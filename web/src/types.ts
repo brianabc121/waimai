@@ -573,7 +573,16 @@ export interface DispatchBoard {
   trip_max: number; pending: number; delivered_today: number; now: string
   // to collect at the door under the middle and right columns, added up by the server (PS1)
   due_mid: number; due_right: number
+  // outside couriers on the way by order (PS5); packed orders on the same way as another (Q7); how busy (Q14)
+  couriers: Record<string, CourierJob> | null; near: Record<string, NearOrder> | null; busy: DispatchBusy
 }
+// An order sent with an outside courier (§20): the fee is for reference only (PS5).
+export interface CourierJob { id: number; order_id: number; service: string; ref: string; track_url: string; fee: number
+  currency: string; status: 'active' | 'done' | 'cancelled'; note: string; created_at: string; ended_at: string | null }
+// Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).
+export interface NearOrder { with: number; no: string; zone: boolean; m: number }
+// How busy the store says it is: 0 quiet … 3 very busy, and the minutes each adds.
+export interface DispatchBusy { level: number; minutes: number[]; since: string | null }
 // A rider back at the store (§19): the orders confirmed, the cash they hold after; a hand-in done.
 export interface RiderBackResult { orders: Order[]; owed: number; pending: number }
 export interface HandInResult { owed: number; returned: number; count: number }

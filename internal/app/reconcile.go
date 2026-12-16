@@ -226,6 +226,15 @@ type ReconClaims struct {
 	Total       int64 `json:"total"`
 }
 
+// ReconCouriers is what outside couriers charged for the orders handed to
+// them in the period (docs/DISPATCH_DESIGN.md PS5), as the staff typed it:
+// for reference only. The store paid it in the courier's app, not from the
+// drawer; it is no part of the takings, the totals or the cash expected.
+type ReconCouriers struct {
+	Count int   `json:"count"`
+	Fee   int64 `json:"fee"`
+}
+
 // ReconOverpaid is what orders paid in advance took in beyond what they came
 // to (dishes taken off, or cancelled), and what of it the staff gave back
 // (overpaid.go, docs/PRICING_CHECK.md P6). It is not takings: the orders
@@ -298,6 +307,8 @@ type Reconcile struct {
 	Overpaid ReconOverpaid `json:"overpaid"`
 	// Claims is what parcel claims paid in the period.
 	Claims ReconClaims `json:"claims"`
+	// Couriers is what outside couriers charged, for reference (PS5).
+	Couriers ReconCouriers `json:"couriers"`
 	// Staff is the money between the store and its staff (whole store only).
 	Staff ReconStaff `json:"staff"`
 	// paying the suppliers of the goods taken in (进货付款, the whole store
@@ -525,6 +536,14 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		return nil, err
 	}
 	if err := claimsRecon(ctx, a.DB, branchID, brands, w, &out.Claims); err != nil {
+		return nil, err
+	}
+	// outside couriers' fees, on the day the order went with them, cancelled
+	// ones at what was typed (PS5): counted nowhere else
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), COALESCE(sum(j.fee), 0)
+		FROM courier_jobs j JOIN orders o ON o.id = j.order_id JOIN branches b ON b.id = j.branch_id
+		WHERE j.branch_id = $1 AND `+w.in("j.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		branchID, w.from, w.to, brands).Scan(&out.Couriers.Count, &out.Couriers.Fee); err != nil {
 		return nil, err
 	}
 	if out.Whole {

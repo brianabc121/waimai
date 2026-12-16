@@ -9,6 +9,7 @@ import { api, get } from '../api'
 import { latest } from '../retry'
 import '../bills'
 import './parcel/parcelAftersale'
+import '../dispatch'
 import { channelName, pctText } from '../checkout'
 import { locale, money, pick, t, toMinor } from '../i18n'
 import { session } from '../session'
@@ -54,6 +55,8 @@ interface Summary { timezone: string; from: string; to: string; currency: string
     by_staff: { staff_id: number | null; name: string; count: number; amount: number; refunded?: number }[] }
   // parcel claims paid (JY12): into balances (not cash), outside the app, and balance payments turned into cash
   claims?: { count: number; to_balance: number; offline: number; offline_cash: number; revoked: number; revoked_cash: number; total: number }
+  // outside couriers' fees, for reference only: in no total (docs/DISPATCH_DESIGN.md PS5)
+  couriers?: { count: number; fee: number }
   discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number; hq?: number }
   cash_count: CashCount | null; shift_counts?: { shifts: number; expected: number; counted: number }; platforms: ReconPlatform[]; types: ReconType[]
   whole: boolean; brands: { brand_id: number; name: string; code: string; count: number; amount: number; refunds: number; platform: number; commission: number }[] }
@@ -265,6 +268,9 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <span class="l">{{ t('jy.r.claims') }} · {{ t('jy.r.claims_n', { n: sum.claims.count }) }}</span><b class="v">{{ m(sum.claims.total) }}</b>
           <small class="s">{{ t('jy.r.claims_balance') }} {{ m(sum.claims.to_balance) }} · {{ t('jy.r.claims_offline') }} {{ m(sum.claims.offline) }}</small>
           <small v-if="sum.claims.revoked" class="s">{{ t('jy.r.claims_revoked') }} {{ m(sum.claims.revoked) }}</small></div>
+        <div v-if="sum.couriers && sum.couriers.count" class="ox-stat" data-testid="rc-couriers">
+          <span class="l">{{ t('dsp.recon.courier') }} · {{ t('dsp.recon.courier_n', { n: sum.couriers.count }) }}</span><b class="v">{{ m(sum.couriers.fee) }}</b>
+          <small class="s">{{ t('dsp.recon.courier_hint') }}</small></div>
         <div v-if="sum.overpaid && (sum.overpaid.in || sum.overpaid.out || sum.overpaid.owed)" class="ox-stat" data-testid="rc-overpaid">
           <span class="l">{{ t('op.rc.title') }}</span><b class="v">{{ m(sum.overpaid.in - sum.overpaid.out) }}</b>
           <small class="s">{{ t('op.rc.in') }} {{ m(sum.overpaid.in) }} · {{ t('op.rc.out') }} -{{ m(sum.overpaid.out) }}</small>
