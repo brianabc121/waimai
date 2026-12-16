@@ -320,7 +320,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 | 编号 | 规则 |
 |---|---|
-| KF1 | **推单的单价以平台为准，之后只用快照**（`PushOrder`、`matchPushLines`，表 `platform_push_lines`、`order_items.price_source = 'platform_push'`，检查 `money_check.go` 的 `checkPushedOrder`）：推单建的平台单每一行的单价 = 推单原文那一行的 `unit_price`（一份的价钱，已经含选项加价；选项只写进备注，不另加），行金额 = 单价 × 份数；推来的原样存一份在 `platform_push_lines`（按我们的订单行）。之后退货、取消、重放（R1–R3）都只用订单快照，不读我们的平台价。推单的单不能加单（`addon.go` 回 `INVALID_STATE`，平台那边取消重推）。检查：每一行价钱来源是平台推送、行金额 = 单价 × 份数、（商品，单价）是推来的某一行的；所有行份数和金额合计 = 推来的合计（退货拆出来的行也算）。店员先手录、推单后挂上来的单（`typed_first`，见 KF2）行是店员按我们的平台价录的（S9），不查 KF1、KF4 和 KF5 的佣金，只查 KF2、KF3 |
+| KF1 | **推单的单价以平台为准，之后只用快照**（`PushOrder`、`matchPushLines`，表 `platform_push_lines`、`order_items.price_source = 'platform_push'`，检查 `money_check.go` 的 `checkPushedOrder`）：推单建的平台单每一行的单价 = 推单原文那一行的 `unit_price`（一份的价钱，已经含选项加价；选项只写进备注，不另加），行金额 = 单价 × 份数；推来的原样存一份在 `platform_push_lines`（按我们的订单行）。之后退货、取消、重放（R1–R3）都只用订单快照，不读我们的平台价。推单的单不能加单（`addon.go` 回 `INVALID_STATE`，平台那边取消重推）。检查：每一行价钱来源是平台推送、行金额 = 单价 × 份数、（商品，单价）是推来的某一行的；所有行份数和金额合计 = 推来的合计（退货拆出来的行也算）。店员先手录、推单后挂上来的单（`typed_first`，见 KF2）行是店员按我们的平台价录的（S9），不查 KF1、KF4 和 KF5 的佣金，只查 KF2、KF3。品牌有自己的商品目录时，按编号只在这个品牌卖的商品里找，行名用品牌的叫法、店里的名字记在 `base_name`（和代客单一样），不在目录里的挂未对应商品（审查 a8647ba E2-8）；单价照样是推来的 |
 | KF2 | **一个接入方在一个平台的一个单号永远只有一张单**（`platform_pushes` 唯一约束 `(partner_id, platform_id, platform_order_no)`，推单先拿“接入方 + 平台 + 单号”的 advisory 锁，再拿和手录同一把“门店 + 平台 + 单号”锁）：重推回 200 和第一次的单（`replayed: true`），内容变了也不改单、不改金额；同一个接入方给 Grab 和 foodpanda 推同一个号是两张单，按单号找单时两个平台都有就要带 `?platform=`，不带回 409 `PLATFORM_NEEDED`（审查 a8647ba E-1）。**店员先手录了同一个号**（同一家店、同一个平台、同一个营业日、没取消没拒绝）**→ 推单挂到手录的单上，不建第二张**（`hangPushOn`，`platform_pushes.typed_first = true`，审查 a8647ba E-3）：订单的行和金额照手录的一个不动，不存推来的行，`our_total` = 手录那张单建单时的应付，金额核对照 KF3 标，推单给的佣金不用；这张单已经挂过推单再推回 409 `DUPLICATE`；先推单后手录照旧 `DUPLICATE`；店员照旧能给自己手录的单加单。检查：同一个接入方同一个平台同一个号没有第二张单；同一家店同一个平台同一个号同一个营业日没有第二张还在的单 |
 | KF3 | **金额核对只做标记，不改金额**（`platform_pushes.platform_paid`、`our_total`、`amount_check`，表上有约束 `(amount_check = 'mismatch') = (our_total <> platform_paid)`）：引擎算出的应付 ≠ 平台说的顾客实付 → 照收、标“金额不符”、发 `order.amount_mismatch`（带两边的数）；订单金额一个不动，商家确认平台少给了用现有的“记平台扣款”补（走 D7、D11）。检查：`our_total` = 建单那个事务最后一条金额流水的应付；标记和两边的数一致 |
 | KF4 | **对不上的行挂“未对应商品”**（`placeholderItem`：每家店一个 `menu_items.placeholder`，下架、在隐藏的“未对应商品”分类里，不进任何商品列表、已删除列表、批量和恢复；平台商品号以前对上过的看 `platform_item_maps`）：名字“椰子冻（Grab）”，单价 = 平台单价，照常分摊优惠和税、照常算佣金，不扣库存（没有配方）；事后对上只改对应表，**不改这张单的金额**。检查：`matched = 'none'` 的行在这家店的占位商品上、对上的行不在；没对上的行数 = 单上记的 `unmatched_lines` |
@@ -410,6 +410,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 75 | 平台默认加价变了，跟着平台走的店要通知（审查 a8647ba F-1，规则 KF1，样例 KF-S6）：Grab 默认加价 0 → 5%，加价跟着平台的店发 `catalog.changed`（鸡 177.00），自己设了加价的店不发 | `TestReviewA8647bPlatformMarkupTold` |
 | 76 | 通知之后才提交的目录改动不丢（审查 a8647ba F-2，规则 KF1，样例 KF-S7）：改动时间早于上次通知、但在通知之后才提交 → 下一轮照样发（鸡 209.00），不重复发 | `TestReviewA8647bLateCatalogChangeTold` |
 | 77 | 接口读一个顾客的余额、字段大小写（审查 a8647ba B-6、B-1）：501 个顾客各 100.00、要查的那个 69.00 → `?customer_id=` 回一行 69.00、`wallet.changed` 带 69.00（BALANCE_CHECK.md 样例 KF-B3）；后台同款接口里 `Pay`、`PAY`、`Refund`、`ADJUST` 这样换大小写的动钱字段一样被门口拦下 | httpapi `TestReviewA8647bBalanceOfOne`、`TestOpenBackOffice` |
+| 78 | 推给有自己商品目录的品牌（审查 a8647ba E2-8，规则 KF1，样例 KF-S1）：品牌“好吃党”的目录只有鸡（品牌叫它“招牌鸡”），平台为这个品牌推 KF-S1 → 鸡 205.00 × 2 按编号对上我们的鸡，行名“招牌鸡”、店里的名字记在 `base_name`；水不在这个品牌的目录里 → 挂未对应商品，36.00 照推来的；应付 376.00、金额核对 ok、1 行未对应 | `TestReviewA8647bPushToABrandsMenu` |
 
 ---
 

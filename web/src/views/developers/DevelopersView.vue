@@ -245,6 +245,7 @@ onMounted(async () => {
           <h2>{{ t('dv.nav.webhooks') }}</h2>
           <p>{{ t('dv.w.intro') }}</p>
           <p>{{ t('dv.w.order') }}</p>
+          <p>{{ t('dv.w.poll') }}</p>
           <p>{{ t('dv.w.sign') }}</p>
           <h3>{{ t('dv.w.sample') }}</h3>
           <pre class="code"><code>{{ sampleEvent }}</code></pre>

@@ -185,6 +185,9 @@ func (s *Server) openCountLine(c *gin.Context) {
 	}
 	item, ok := openParam(c, "stock_item")
 	var in app.CountLineInput
+	// place_id here is ours, the store's place of stock, a string as the
+	// reads give it (review a8647ba C2-1)
+	openOwnPlaceID(c)
 	if !ok || !bind(c, &in) {
 		return
 	}

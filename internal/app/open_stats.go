@@ -73,6 +73,10 @@ type OpenStats struct {
 	quarter                        time.Time
 	baseKey, flyKey, pendKey       map[int64]int
 	baseMerch, flyMerch, pendMerch map[int64]int
+	// merchAt is when the merchants' days were last read: once a minute,
+	// and again in each new 15 minutes (a day starts on one of them in
+	// every time zone), not at every write (review a8647ba A-8)
+	merchAt time.Time
 	// instances is how many api processes were seen lately: the buckets of
 	// each are that share of the limits (§8.4).
 	instances int
@@ -85,9 +89,11 @@ func (a *App) NewOpenStats(logf func(string, ...any)) *OpenStats {
 }
 
 // rollQuarter starts new key counts when a new 15 minutes began; mu is held.
+// It never goes back: a call that began in the last 15 minutes and ended in
+// these does not clear these' counts (review a8647ba A-4).
 func (s *OpenStats) rollQuarter(now time.Time) {
 	q := now.UTC().Truncate(openQuarter)
-	if q.Equal(s.quarter) {
+	if !q.After(s.quarter) {
 		return
 	}
 	s.quarter = q
@@ -134,12 +140,15 @@ func (s *OpenStats) Record(r OpenRequest) {
 	c.hist[histIndex(r.DurationMS)]++
 	if r.Status != 429 && !r.NoQuota {
 		s.rollQuarter(r.At)
-		if r.KeyID != 0 {
+		// a call of the 15 minutes before is theirs (its minute is written
+		// under them), not these'
+		thisQuarter := !r.At.UTC().Truncate(openQuarter).Before(s.quarter)
+		if r.KeyID != 0 && thisQuarter {
 			s.pendKey[r.KeyID]++
 		}
 		// a partner's 15 minutes count everything but its pushed orders
 		// (§8.2), kept beside the keys' under the partner's id made negative
-		if r.PartnerID != 0 && !IsPushRoute(r.Method, r.Route) {
+		if r.PartnerID != 0 && !IsPushRoute(r.Method, r.Route) && thisQuarter {
 			s.pendKey[-r.PartnerID]++
 		}
 		if r.MerchantID != 0 {
@@ -270,28 +279,19 @@ func (s *OpenStats) refresh(ctx context.Context, quarter time.Time) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// a merchant's day is its first store's (docs/OPEN_API_DESIGN.md §8.2)
-	merch := map[int64]int{}
-	rows, err = s.app.DB.Query(ctx, `SELECT s.merchant_id, sum(s.count - s.limited) FROM open_api_stats s
-		JOIN LATERAL (SELECT b.timezone FROM branches b WHERE b.merchant_id = s.merchant_id ORDER BY b.id LIMIT 1) t ON true
-		WHERE s.grain='m' AND s.merchant_id <> 0 AND s.bucket >= now() - interval '26 hours'
-			AND s.bucket >= (date_trunc('day', now() AT TIME ZONE t.timezone) AT TIME ZONE t.timezone)
-		GROUP BY s.merchant_id`)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var m int64
-		var n int
-		if err := rows.Scan(&m, &n); err != nil {
-			rows.Close()
+	// a merchant's day is its first store's (docs/OPEN_API_DESIGN.md §8.2):
+	// summing a day of minutes is heavier, read once a minute and in each
+	// new 15 minutes; meanwhile this process's own calls add up (review
+	// a8647ba A-8)
+	s.mu.Lock()
+	now := time.Now()
+	merchDue := now.Sub(s.merchAt) >= openMerchEvery || now.UTC().Truncate(openQuarter).After(s.merchAt.UTC().Truncate(openQuarter))
+	s.mu.Unlock()
+	var merch map[int64]int
+	if merchDue {
+		if merch, err = s.merchantDays(ctx); err != nil {
 			return err
 		}
-		merch[m] = n
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
 	}
 	var live int
 	if err := s.app.DB.QueryRow(ctx, `SELECT count(*) FROM api_instances
@@ -306,9 +306,37 @@ func (s *OpenStats) refresh(ctx context.Context, quarter time.Time) error {
 	if s.quarter.Equal(quarter) {
 		s.baseKey, s.flyKey = keys, map[int64]int{}
 	}
-	s.baseMerch, s.flyMerch = merch, map[int64]int{}
+	if merchDue {
+		s.baseMerch, s.flyMerch, s.merchAt = merch, map[int64]int{}, now
+	}
 	s.mu.Unlock()
 	return nil
+}
+
+// openMerchEvery is how often the merchants' days are read.
+const openMerchEvery = time.Minute
+
+// merchantDays is each merchant's calls of its day so far, every process's.
+func (s *OpenStats) merchantDays(ctx context.Context) (map[int64]int, error) {
+	merch := map[int64]int{}
+	rows, err := s.app.DB.Query(ctx, `SELECT s.merchant_id, sum(s.count - s.limited) FROM open_api_stats s
+		JOIN LATERAL (SELECT b.timezone FROM branches b WHERE b.merchant_id = s.merchant_id ORDER BY b.id LIMIT 1) t ON true
+		WHERE s.grain='m' AND s.merchant_id <> 0 AND s.bucket >= now() - interval '26 hours'
+			AND s.bucket >= (date_trunc('day', now() AT TIME ZONE t.timezone) AT TIME ZONE t.timezone)
+		GROUP BY s.merchant_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m int64
+		var n int
+		if err := rows.Scan(&m, &n); err != nil {
+			return nil, err
+		}
+		merch[m] = n
+	}
+	return merch, rows.Err()
 }
 
 // Run writes every few seconds until ctx is cancelled, then once more.

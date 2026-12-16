@@ -45,13 +45,19 @@ const what = ref<'' | 'mismatch' | 'unmatched'>('')
 const pushes = reactive<{ items: Push[]; from: string; to: string; busy: boolean }>({ items: [], from: '', to: '', busy: false })
 // today's (the store's day), for the shops' list, whatever the filter
 const todays = ref<Push[]>([])
+// a quick change of filter can be answered out of order: only the last
+// request's answer is shown (review a8647ba G-2)
+let askedPushes = 0
 async function loadPushes() {
+  const n = ++askedPushes
   pushes.busy = true
   try {
     const r = await get<{ pushes: Push[]; from: string; to: string }>(`/merchant/branches/${props.bid}/platform-pushes${what.value ? '?what=' + what.value : ''}`)
+    if (n !== askedPushes) return
     Object.assign(pushes, { items: r.pushes, from: r.from, to: r.to })
-    todays.value = (await get<{ pushes: Push[] }>(`/merchant/branches/${props.bid}/platform-pushes?from=${r.to}&to=${r.to}`)).pushes
-  } catch (e) { error.value = errText(e) } finally { pushes.busy = false }
+    const t = (await get<{ pushes: Push[] }>(`/merchant/branches/${props.bid}/platform-pushes?from=${r.to}&to=${r.to}`)).pushes
+    if (n === askedPushes) todays.value = t
+  } catch (e) { if (n === askedPushes) error.value = errText(e) } finally { if (n === askedPushes) pushes.busy = false }
 }
 watch(what, () => loadPushes())
 function today(b: Binding) {

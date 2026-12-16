@@ -162,6 +162,10 @@ func (s *Server) platformAPIDoc(c *gin.Context) {
 			params = append(params, map[string]any{"name": "platform", "in": "query", "required": false, "schema": map[string]any{"type": "string"},
 				"description": "which of your platforms gave the number, when you push for several: two of them may give the same number"})
 		}
+		if strings.Contains(p, "{shop}") {
+			params = append(params, map[string]any{"name": "platform", "in": "query", "required": false, "schema": map[string]any{"type": "string"},
+				"description": "which of your platforms the shop number is of, when two of them use the same number (else 409 PLATFORM_NEEDED)"})
+		}
 		op := map[string]any{"summary": r.Summary, "parameters": params, "x-hippo-limit": r.Class,
 			"responses": map[string]any{"200": map[string]any{"description": "OK"}, "401": map[string]any{"$ref": "#/components/responses/Error"},
 				"403": map[string]any{"$ref": "#/components/responses/Error"}, "404": map[string]any{"$ref": "#/components/responses/Error"},
@@ -253,8 +257,7 @@ func (s *Server) platformDoor(c *gin.Context) {
 	}
 	p, err := s.partnerFor(c, token)
 	if err != nil {
-		var ae *app.Error
-		if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+		if app.PartnerGuess(err) {
 			s.open.fails.add(ip, start)
 		}
 		fail(c, err)
@@ -497,8 +500,7 @@ func (s *Server) platformToken(c *gin.Context) {
 		openCtx(c).partner = p
 	}
 	if err != nil {
-		var ae *app.Error
-		if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+		if app.PartnerGuess(err) {
 			s.open.fails.add(ip, time.Now())
 		}
 		fail(c, err)
@@ -526,7 +528,7 @@ func (s *Server) platformBind(c *gin.Context) {
 }
 
 func (s *Server) platformUnbind(c *gin.Context) {
-	if err := s.App.PartnerUnbind(c, partnerOf(c), c.Param("shop")); err != nil {
+	if err := s.App.PartnerUnbind(c, partnerOf(c), shopRefOf(c)); err != nil {
 		fail(c, err)
 		return
 	}
@@ -534,7 +536,7 @@ func (s *Server) platformUnbind(c *gin.Context) {
 }
 
 func (s *Server) platformStoreStatus(c *gin.Context) {
-	st, err := s.App.PartnerShopStatus(c, partnerOf(c), c.Param("shop"))
+	st, err := s.App.PartnerShopStatus(c, partnerOf(c), shopRefOf(c))
 	if err != nil {
 		fail(c, err)
 		return
@@ -551,7 +553,7 @@ func (s *Server) platformCatalog(c *gin.Context) {
 		"the catalog of one store is read at most this often; catalog.changed says when it changed") {
 		return
 	}
-	cat, err := s.App.PartnerCatalog(c, p, shop, c.Query("lang"))
+	cat, err := s.App.PartnerCatalog(c, p, shopRefOf(c), c.Query("lang"))
 	if err != nil {
 		fail(c, err)
 		return
@@ -619,6 +621,13 @@ func (s *Server) platformSandbox(action string) gin.HandlerFunc {
 		r, err := s.App.SandboxStoreAction(c, partnerOf(c), pushRef(c), action, in.Reason)
 		s.pushReply(c, r, err)
 	}
+}
+
+// shopRefOf is the shop a partner names: its number in the path, the
+// platform in ?platform= when two of its platforms use the number (review
+// a8647ba E-2).
+func shopRefOf(c *gin.Context) app.ShopRef {
+	return app.ShopRef{Ref: c.Param("shop"), Platform: c.Query("platform")}
 }
 
 // pushRef is the order a partner names: its number in the path, the

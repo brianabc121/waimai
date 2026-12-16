@@ -267,20 +267,24 @@ type pushedLine struct {
 // matchPushLines finds our item of each line (§7.5, Q9): by our code, by
 // the platform's number matched before, or the 未对应商品. A line is priced
 // at its unit price as pushed (KF1); its options are what the kitchen
-// reads, priced in the line already.
-func matchPushLines(ctx context.Context, tx pgx.Tx, branchID, brandID, platformID int64, platformName string, items []PushLine) ([]pushedLine, error) {
+// reads, priced in the line already. A brand with a menu of its own finds
+// by code only the goods it sells, and names them as it does, the store's
+// name kept beside as an order of staff or a customer has it (review
+// a8647ba E2-8).
+func matchPushLines(ctx context.Context, tx pgx.Tx, branchID int64, brand *Brand, platformID int64, platformName string, items []PushLine) ([]pushedLine, error) {
 	out := make([]pushedLine, 0, len(items))
 	var placeholder int64
 	for _, l := range items {
 		pl := pushedLine{in: l, matched: "none"}
 		var id int64
-		var name, nameEn string
+		var name, nameEn, baseName string
 		var prep bool
 		err := pgx.ErrNoRows
 		if l.Code != "" {
-			err = tx.QueryRow(ctx, `SELECT id, name, name_en, needs_prep FROM menu_items WHERE branch_id=$1
-				AND upper(code) = upper($2) AND code <> '' AND NOT archived AND NOT placeholder AND kind = 'goods'
-				ORDER BY id LIMIT 1`, branchID, l.Code).Scan(&id, &name, &nameEn, &prep)
+			err = tx.QueryRow(ctx, `SELECT i.id, i.name, i.name_en, i.needs_prep FROM menu_items i WHERE i.branch_id=$1
+				AND upper(i.code) = upper($2) AND i.code <> '' AND NOT i.archived AND NOT i.placeholder AND i.kind = 'goods'
+				AND (NOT $3 OR EXISTS (SELECT 1 FROM brand_items bi WHERE bi.brand_id = $4 AND bi.item_id = i.id))
+				ORDER BY i.id LIMIT 1`, branchID, l.Code, brand.OwnMenu, brand.ID).Scan(&id, &name, &nameEn, &prep)
 			if err == nil {
 				pl.matched = "code"
 			}
@@ -289,13 +293,27 @@ func matchPushLines(ctx context.Context, tx pgx.Tx, branchID, brandID, platformI
 			err = tx.QueryRow(ctx, `SELECT i.id, i.name, i.name_en, i.needs_prep FROM platform_item_maps m
 				JOIN menu_items i ON i.id = m.item_id AND NOT i.archived
 				WHERE m.branch_id=$1 AND m.brand_id=$2 AND m.platform_id=$3 AND m.ref=$4`,
-				branchID, brandID, platformID, l.Ref).Scan(&id, &name, &nameEn, &prep)
+				branchID, brand.ID, platformID, l.Ref).Scan(&id, &name, &nameEn, &prep)
 			if err == nil {
 				pl.matched = "map"
 			}
 		}
 		if err != nil && !isNoRows(err) {
 			return nil, err
+		}
+		if pl.matched != "none" && brand.OwnMenu {
+			// the brand's name of it, as brandItems gives it
+			var bName, bNameEn string
+			err := tx.QueryRow(ctx, `SELECT name, name_en FROM brand_items WHERE brand_id=$1 AND item_id=$2`, brand.ID, id).Scan(&bName, &bNameEn)
+			switch {
+			case err != nil && !isNoRows(err):
+				return nil, err
+			case err != nil:
+			case bName != "" && bName != name:
+				baseName, name, nameEn = name, bName, bNameEn
+			case bNameEn != "":
+				nameEn = bNameEn
+			}
 		}
 		note := l.Note
 		if pl.matched == "none" {
@@ -359,7 +377,7 @@ func matchPushLines(ctx context.Context, tx pgx.Tx, branchID, brandID, platformI
 		}
 		unit := *l.UnitPrice
 		pl.line = QuoteLine{ItemID: id, Name: name, NameEn: nameEn, UnitPrice: unit, Qty: l.Qty, LineTotal: unit * int64(l.Qty),
-			Options: opts, Note: note, NoteTags: []LineNoteTag{}, NeedsPrep: prep}
+			Options: opts, Note: note, NoteTags: []LineNoteTag{}, NeedsPrep: prep, BaseName: baseName}
 		out = append(out, pl)
 	}
 	return out, nil
@@ -454,7 +472,7 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 		if err != nil {
 			return err
 		}
-		pushed, err := matchPushLines(ctx, tx, b.ID, brand.ID, bp.ID, bp.Name, in.Items)
+		pushed, err := matchPushLines(ctx, tx, b.ID, brand, bp.ID, bp.Name, in.Items)
 		if err != nil {
 			return err
 		}
@@ -519,9 +537,10 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 			return err
 		}
 		// auto: taken on the platform already, straight to the kitchen; store:
-		// staff accept or reject it here (§7.8)
+		// staff accept or reject it here (§7.8), the order desk told at once
+		// as of any new order (review a8647ba E2-1)
 		if p.AcceptMode == "store" {
-			return nil
+			return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
 		}
 		o, err := lockOrder(ctx, tx, orderID)
 		if err != nil {
@@ -731,9 +750,36 @@ type PushRiderInput struct {
 
 var pushRiderOrder = map[string]int{"assigned": 1, "arrived": 2, "picked_up": 3, "delivered": 4, "failed": 4}
 
+// pushClockSkew is how far ahead of ours a platform's clock may be.
+const pushClockSkew = 2 * time.Minute
+
+// riderBehind says a rider update at at is behind the one kept: older
+// (but a status further on within pushClockSkew of it is two clocks a
+// little apart: it stands, at the kept time); at the same time and not
+// further on; or going back from taken away. It returns the time to keep.
+func riderBehind(status string, at time.Time, kept string, keptAt time.Time) (bool, time.Time) {
+	rank, keptRank := pushRiderOrder[status], pushRiderOrder[kept]
+	switch {
+	case (kept == "picked_up" || kept == "delivered") && rank < keptRank:
+		return true, at
+	case at.Before(keptAt) && rank > keptRank && keptAt.Sub(at) <= pushClockSkew:
+		return false, keptAt
+	case at.Before(keptAt):
+		return true, at
+	case at.Equal(keptAt) && rank < keptRank:
+		return true, at
+	}
+	return false, at
+}
+
 // PushRider notes the platform's rider. An update older than the newest
-// one kept is ignored (§7.7). When the rider took a packed order away the
-// order is handed over, as staff would tap it.
+// one kept is ignored (§7.7). A time ahead of ours by more than
+// pushClockSkew is taken as now; a status further on stands at the same
+// time or up to pushClockSkew before the kept one (one update with the
+// platform's time, the next without, ours); and once the rider took the
+// order away (picked_up, delivered) no earlier status goes back over it
+// (review a8647ba E-6). When the rider
+// took a packed order away the order is handed over, as staff would tap it.
 func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in PushRiderInput) (*PushResult, error) {
 	if _, ok := pushRiderOrder[in.Status]; !ok {
 		return nil, OpenFieldError("status", "assigned, arrived, picked_up, delivered or failed")
@@ -747,7 +793,7 @@ func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in Push
 		return nil, err
 	}
 	at := time.Now()
-	if in.OccurredAt != nil {
+	if in.OccurredAt != nil && !in.OccurredAt.After(at.Add(pushClockSkew)) {
 		at = *in.OccurredAt
 	}
 	ignored := false
@@ -757,12 +803,16 @@ func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in Push
 			return err
 		}
 		var last *time.Time
-		if err := tx.QueryRow(ctx, `SELECT rider_at FROM platform_pushes WHERE order_id=$1 FOR UPDATE`, id).Scan(&last); err != nil {
+		var kept string
+		if err := tx.QueryRow(ctx, `SELECT rider_at, rider_status FROM platform_pushes WHERE order_id=$1 FOR UPDATE`, id).Scan(&last, &kept); err != nil {
 			return err
 		}
-		if last != nil && at.Before(*last) {
-			ignored = true
-			return nil
+		if last != nil {
+			var behind bool
+			if behind, at = riderBehind(in.Status, at, kept, *last); behind {
+				ignored = true
+				return nil
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET rider_status=$2, rider_name=CASE WHEN $3 <> '' THEN $3 ELSE rider_name END,
 			rider_at=$4 WHERE order_id=$1`, id, in.Status, name, at); err != nil {

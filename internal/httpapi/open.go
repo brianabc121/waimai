@@ -302,8 +302,12 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 		if errors.As(err, &kr) {
 			oc.refused = kr
 		}
+		// only a key that is none of ours is a guess: a real one that
+		// expired, was revoked or is of the other site is a program to be
+		// fixed, and must not lock out the address's other keys (review
+		// a8647ba A-3)
 		var ae *app.Error
-		if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+		if errors.As(err, &ae) && ae.Code == app.ErrKeyInvalid.Code {
 			s.open.fails.add(ip, start)
 		}
 		fail(c, err)
@@ -357,6 +361,13 @@ func (s *Server) openCallerFor(ctx context.Context, token string) (*app.OpenCall
 	var ae *app.Error
 	if err != nil && !errors.As(err, &ae) {
 		return nil, err // the database, not the key: nothing to remember
+	}
+	if errors.Is(err, app.ErrKeyInvalid) {
+		// none of ours: not kept, so that made-up keys cannot fill the
+		// cache and push out the real ones (review a8647ba A-11); a wrong
+		// shape never reaches the database, and guessing is counted by
+		// address
+		return nil, err
 	}
 	s.open.mu.Lock()
 	if now.After(s.open.sweepAfter) {

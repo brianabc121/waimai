@@ -22,3 +22,11 @@ func OpenQueryDocRoutes() []string {
 }
 
 func (s *Server) OpenRouteKnown(k string) bool { _, ok := s.open.routes[k]; return ok }
+
+// OpenCachedCallers is how many keys looked up are kept (review a8647ba
+// A-11).
+func (s *Server) OpenCachedCallers() int {
+	s.open.mu.Lock()
+	defer s.open.mu.Unlock()
+	return len(s.open.callers)
+}

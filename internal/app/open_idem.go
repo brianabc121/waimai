@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // The stable API's Idempotency-Key (docs/OPEN_API_DESIGN.md §6.5): every
@@ -20,6 +21,14 @@ type OpenIdemHit struct {
 	Status int
 	Body   []byte
 }
+
+// OpenIdemStale is how long a key claimed with no answer kept holds: a call
+// runs at most 10 seconds (the HTTP layer's openTimeout), so one claimed
+// longer ago than this was cut short (the process stopped, the answer
+// could not be kept) and the request with the same key may take it over
+// and run (review a8647ba A-2). The writes that move money keep their own
+// key besides (openAppIdem): run again they do it once.
+const OpenIdemStale = 30 * time.Second
 
 func openIdemScope(keyID int64, route string) string { return fmt.Sprintf("open:%d:%s", keyID, route) }
 
@@ -51,6 +60,15 @@ func (a *App) OpenIdemClaim(ctx context.Context, keyID int64, route, key string,
 			map[string]any{"field": "Idempotency-Key"})
 	}
 	if resp == nil {
+		// cut short long ago: this request takes the key over
+		tag, err := a.DB.Exec(ctx, `UPDATE idempotency_records SET created_at = now() WHERE scope=$1 AND key=$2 AND response IS NULL
+			AND created_at < now() - make_interval(secs => $3)`, scope, key, OpenIdemStale.Seconds())
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 1 {
+			return nil, nil
+		}
 		return nil, ErrD(http.StatusConflict, "IDEMPOTENCY_IN_PROGRESS", "the first request with this Idempotency-Key is still running; send it again in a moment",
 			map[string]any{"retry_after": 1})
 	}

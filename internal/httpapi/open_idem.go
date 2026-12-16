@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -81,7 +82,14 @@ func (s *Server) openIdem(c *gin.Context, oc *openContext) (finish func(), ok bo
 			if sec := c.GetString(openIdemSecretKey); sec != "" {
 				body = bytes.ReplaceAll(body, []byte(sec), []byte("whsec_hidden_when_sent_again"))
 			}
-			if err := s.App.OpenIdemSave(ctx, keyID, route, key, st, body); err != nil {
+			// once more after a moment; still failing, the claim is
+			// taken over after app.OpenIdemStale (review a8647ba A-2)
+			err := s.App.OpenIdemSave(ctx, keyID, route, key, st, body)
+			if err != nil {
+				time.Sleep(200 * time.Millisecond)
+				err = s.App.OpenIdemSave(ctx, keyID, route, key, st, body)
+			}
+			if err != nil {
 				log.Printf("open idempotency save: %v", err)
 			}
 			return

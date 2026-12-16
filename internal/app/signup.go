@@ -25,7 +25,8 @@ import (
 // How long a self-service store counts as new (§8.2), how many stores one
 // network address may open in a day (§8.5) and the other limits are the
 // platform's settings (signup_settings, newstore.go). The address's cap, like
-// the cap on codes, is not enforced when OTPDevEcho is on.
+// the cap on codes, is not enforced when OTPDevEcho is on, except on the
+// public sandbox (ipCapsOn).
 
 // Business types (§5.3) and the mall categories each one starts in. Any
 // other industry the platform has on (docs/OPEN_HIRING_DESIGN.md §4.3) is a
@@ -290,7 +291,7 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 				return attempt("country", nil)
 			}
 		}
-		if !a.OTPDevEcho && ip != "" {
+		if a.ipCapsOn() && ip != "" {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM signup_attempts WHERE ip=$1 AND outcome='created'
 				AND at > now() - interval '24 hours'`, ip).Scan(&n); err != nil {

@@ -381,11 +381,11 @@ func TestOpenWebhooks(t *testing.T) {
 	}
 
 	// the events read back: only those the key may read (an order key reads
-	// the catalog, not members or stock), oldest first, not the last two
-	// seconds
+	// the catalog, not members or stock), in the order they were published
 	if _, err := a.DB.Exec(ctx, `UPDATE open_events SET created_at = created_at - interval '5 seconds' WHERE branch_id=$1`, f.branchID); err != nil {
 		t.Fatal(err)
 	}
+	publishEvents(t) // read once handed out (review a8647ba D-6)
 	_, ev := oc.want(200, "", "GET", "/events?limit=100")
 	prev := 0
 	orders := []map[string]any{}

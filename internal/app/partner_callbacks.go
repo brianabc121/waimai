@@ -166,13 +166,15 @@ type DueCallback struct {
 }
 
 // ClaimPartnerCallbacks takes up to n callbacks due, at most per of a
-// partner, for a minute (another API server leaves them meanwhile).
+// partner, for a minute (another API server leaves them meanwhile: a row
+// is checked again on its own conditions when locked, review a8647ba D-5).
 func (a *App) ClaimPartnerCallbacks(ctx context.Context, n, per int) ([]DueCallback, error) {
 	rows, err := a.DB.Query(ctx, `WITH cand AS (
 			SELECT id, row_number() OVER (PARTITION BY partner_id ORDER BY next_at, id) AS rn FROM partner_callbacks
 			WHERE status = 'pending' AND next_at <= now() AND (locked_until IS NULL OR locked_until < now())),
 		due AS (
 			SELECT c.id FROM partner_callbacks c JOIN cand ON cand.id = c.id WHERE cand.rn <= $2
+				AND c.status = 'pending' AND c.next_at <= now() AND (c.locked_until IS NULL OR c.locked_until < now())
 			ORDER BY c.next_at, c.id LIMIT $1 FOR UPDATE OF c SKIP LOCKED)
 		UPDATE partner_callbacks c SET locked_until = now() + interval '1 minute' FROM due WHERE c.id = due.id
 		RETURNING c.id, c.partner_id, c.branch_id, c.platform_id, c.shop_ref, c.type, c.object_id, c.data, c.attempts, c.created_at`, n, per)
@@ -213,6 +215,13 @@ func (a *App) PartnerCallbackDone(ctx context.Context, d DueCallback, r Delivery
 		last_at=now(), done_at=CASE WHEN $2 = 'failed' THEN now() END, locked_until=NULL WHERE id=$1`,
 		d.ID, status, n, next, r.Code, r.Error, r.Ms)
 	return err
+}
+
+// PartnerCallbackNotMade writes a try that never reached the partner (its
+// secret could not be opened, the message could not be made): a failed
+// try, not one taken again every second (review a8647ba D-4).
+func (a *App) PartnerCallbackNotMade(ctx context.Context, d DueCallback, why string) error {
+	return a.PartnerCallbackDone(ctx, d, DeliveryResult{Error: why})
 }
 
 // ReleasePartnerCallbacks hands back callbacks taken and not sent this turn.

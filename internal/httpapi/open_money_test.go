@@ -395,6 +395,7 @@ func TestOpenStoredWrites(t *testing.T) {
 	if _, err := a.DB.Exec(ctx, `UPDATE open_events SET created_at = created_at - interval '5 seconds' WHERE branch_id=$1`, f.branchID); err != nil {
 		t.Fatal(err)
 	}
+	publishEvents(t) // read once handed out (review a8647ba D-6)
 	_, ev := m.want(200, "", "GET", "/events?types=wallet.changed")
 	if es := ev["data"].([]any); len(es) != 1 {
 		t.Fatalf("wallet events: %v", ev)

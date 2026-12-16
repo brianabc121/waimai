@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"errors"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -41,7 +42,10 @@ const (
 
 // Partner errors (§5.5).
 var (
-	ErrPartnerInvalid  = Err(http.StatusUnauthorized, "TOKEN_INVALID", "the token is not one of ours or has expired; get a new one at /platform/v1/oauth/token")
+	ErrPartnerInvalid = Err(http.StatusUnauthorized, "TOKEN_INVALID", "the token is not one of ours or has expired; get a new one at /platform/v1/oauth/token")
+	// errPartnerTokenOld is a token of ours whose hour is over: the same
+	// answer, but not a guess (review a8647ba A-3)
+	errPartnerTokenOld = Err(http.StatusUnauthorized, "TOKEN_INVALID", "the token has expired; get a new one at /platform/v1/oauth/token")
 	ErrPartnerClient   = Err(http.StatusUnauthorized, "CLIENT_INVALID", "the client id or secret is wrong")
 	ErrPartnerPaused   = Err(http.StatusForbidden, "PARTNER_PAUSED", "the platform paused this partner; ask the platform's administrators")
 	ErrPartnerDisabled = Err(http.StatusUnauthorized, "PARTNER_DISABLED", "this partner was turned off")
@@ -165,13 +169,13 @@ const partnerCols = `p.id, p.name, p.contact, p.platform_ids, p.mode, p.client_i
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id', d.id, 'name', d.name, 'prefix', d.prefix) ORDER BY d.sort, d.id)
 		FROM delivery_platforms d WHERE d.id = ANY(p.platform_ids)), '[]')`
 
-func scanPartner(row pgx.Row) (*OpenPartner, error) {
+func scanPartner(row pgx.Row, extra ...any) (*OpenPartner, error) {
 	var p OpenPartner
 	var last4, oldLast4, cbLast4 string
 	var plats []PartnerPlatform
-	if err := row.Scan(&p.ID, &p.Name, &p.Contact, &p.PlatformIDs, &p.Mode, &p.ClientID, &last4, &oldLast4, &p.OldUntil,
+	if err := row.Scan(append([]any{&p.ID, &p.Name, &p.Contact, &p.PlatformIDs, &p.Mode, &p.ClientID, &last4, &oldLast4, &p.OldUntil,
 		&p.AcceptMode, &p.AllowedIPs, &p.CallbackURL, &p.Status, &p.StatusReason, &p.StatusAt, &p.CreatedAt, &p.LastUsedAt,
-		&p.LastUsedIP, &cbLast4, &p.OldCallbackUntil, &p.Shops, &plats); err != nil {
+		&p.LastUsedIP, &cbLast4, &p.OldCallbackUntil, &p.Shops, &plats}, extra...)...); err != nil {
 		return nil, err
 	}
 	if cbLast4 != "" {
@@ -460,17 +464,29 @@ func (a *App) PartnerByToken(ctx context.Context, token string) (*OpenPartner, e
 	if !strings.HasPrefix(token, partnerTokenPrefix) || len(token) != len(partnerTokenPrefix)+40 {
 		return nil, ErrPartnerInvalid
 	}
-	p, err := scanPartner(a.DB.QueryRow(ctx, `SELECT `+partnerCols+` FROM open_partner_tokens t
-		JOIN open_partners p ON p.id = t.partner_id WHERE t.hash=$1 AND t.expires_at > now()`, a.partnerHash("token", token)))
+	var live bool
+	p, err := scanPartner(a.DB.QueryRow(ctx, `SELECT `+partnerCols+`, t.expires_at > now() FROM open_partner_tokens t
+		JOIN open_partners p ON p.id = t.partner_id WHERE t.hash=$1`, a.partnerHash("token", token)), &live)
 	if isNoRows(err) {
 		return nil, ErrPartnerInvalid
 	} else if err != nil {
 		return nil, err
 	}
+	if !live {
+		return nil, errPartnerTokenOld
+	}
 	if err := partnerState(p); err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+// PartnerGuess says a refused platform sign-in was a guess: a token or a
+// client none of ours, or a wrong secret; not a token whose hour is over, a
+// partner turned off or the other site's credentials, which are a program
+// to be fixed (review a8647ba A-3).
+func PartnerGuess(err error) bool {
+	return errors.Is(err, ErrPartnerInvalid) || errors.Is(err, ErrPartnerClient)
 }
 
 // TouchPartner notes when and from where a partner last called.
@@ -687,17 +703,39 @@ func (a *App) BindShop(ctx context.Context, p *OpenPartner, code, shopRef string
 			map[string]any{"partner_id": p.ID, "partner": p.Name, "brand_id": brandID, "platform_id": platformID, "shop_ref": shopRef}); err != nil {
 			return err
 		}
-		shop, err = partnerShopIn(ctx, tx, p, 0, shopRef)
+		// the shop just connected, of the code's platform (another of the
+		// partner's platforms may use the same number: review a8647ba E-2)
+		shop, err = partnerShopIn(ctx, tx, p, platformID, shopRef)
 		return err
 	})
 	return shop, err
 }
 
+// ShopRef is a shop a partner names: its number, and which of its
+// platforms when two of them gave the same number (review a8647ba E-2).
+type ShopRef struct {
+	Ref      string
+	Platform string
+}
+
+// partnerShopOf is the shop of a partner's number; without the platform, a
+// number two of the partner's platforms use is not guessed (PLATFORM_NEEDED).
+func partnerShopOf(ctx context.Context, q Querier, p *OpenPartner, ref ShopRef) (*PartnerShop, error) {
+	var platformID int64
+	if strings.TrimSpace(ref.Platform) != "" {
+		var err error
+		if platformID, err = pushPlatform(ctx, q, p, ref.Platform); err != nil {
+			return nil, err
+		}
+	}
+	return partnerShopIn(ctx, q, p, platformID, ref.Ref)
+}
+
 // PartnerUnbind is the partner taking a shop off (the store closed on the
 // platform): its number is no longer connected.
-func (a *App) PartnerUnbind(ctx context.Context, p *OpenPartner, shopRef string) error {
+func (a *App) PartnerUnbind(ctx context.Context, p *OpenPartner, ref ShopRef) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		shop, err := partnerShopIn(ctx, tx, p, 0, shopRef)
+		shop, err := partnerShopOf(ctx, tx, p, ref)
 		if err != nil {
 			return err
 		}
@@ -706,7 +744,7 @@ func (a *App) PartnerUnbind(ctx context.Context, p *OpenPartner, shopRef string)
 			return err
 		}
 		return audit(ctx, tx, shop.branchID, 0, partnerActor(p), "platform_binding.removed",
-			map[string]any{"partner_id": p.ID, "partner": p.Name, "brand_id": shop.brandID, "platform_id": shop.platformID, "shop_ref": shopRef})
+			map[string]any{"partner_id": p.ID, "partner": p.Name, "brand_id": shop.brandID, "platform_id": shop.platformID, "shop_ref": shop.ShopRef})
 	})
 }
 
@@ -729,24 +767,37 @@ func (a *App) shopStatus(ctx context.Context, shop *PartnerShop) (string, error)
 func partnerActor(p *OpenPartner) Actor { return Actor{Type: "system", Via: "platform"} }
 
 // partnerShopIn finds the shop a partner pushes for under a number: of one
-// platform when platformID is not 0. Not connected: STORE_NOT_BOUND.
+// platform when platformID is not 0. Not connected: STORE_NOT_BOUND; the
+// platform not said and two of the partner's platforms use the number:
+// PLATFORM_NEEDED, not the first one's (review a8647ba E-2).
 func partnerShopIn(ctx context.Context, q Querier, p *OpenPartner, platformID int64, shopRef string) (*PartnerShop, error) {
-	var s PartnerShop
-	err := q.QueryRow(ctx, `SELECT bp.shop_ref, d.name, b.name, br.name, b.currency, b.timezone, bp.branch_id, bp.brand_id, bp.platform_id,
+	rows, err := q.Query(ctx, `SELECT bp.shop_ref, d.name, b.name, br.name, b.currency, b.timezone, bp.branch_id, bp.brand_id, bp.platform_id,
 			bp.enabled
 		FROM branch_platforms bp JOIN branches b ON b.id = bp.branch_id JOIN brands br ON br.id = bp.brand_id
 		JOIN delivery_platforms d ON d.id = bp.platform_id
 		WHERE bp.partner_id=$1 AND bp.shop_ref=$2 AND ($3 = 0 OR bp.platform_id = $3) AND bp.platform_id = ANY($4)
 			AND b.deleted_at IS NULL
-		ORDER BY bp.platform_id LIMIT 1`, p.ID, strings.TrimSpace(shopRef), platformID, p.PlatformIDs).
-		Scan(&s.ShopRef, &s.Platform, &s.StoreName, &s.BrandName, &s.Currency, &s.Timezone, &s.branchID, &s.brandID, &s.platformID,
-			&s.enabled)
-	if isNoRows(err) {
-		return nil, ErrStoreNotBound
-	}
+		ORDER BY bp.platform_id LIMIT 2`, p.ID, strings.TrimSpace(shopRef), platformID, p.PlatformIDs)
 	if err != nil {
 		return nil, err
 	}
+	shops, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (PartnerShop, error) {
+		var s PartnerShop
+		err := r.Scan(&s.ShopRef, &s.Platform, &s.StoreName, &s.BrandName, &s.Currency, &s.Timezone, &s.branchID, &s.brandID,
+			&s.platformID, &s.enabled)
+		return s, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	switch len(shops) {
+	case 0:
+		return nil, ErrStoreNotBound
+	case 2:
+		return nil, ErrD(http.StatusConflict, "PLATFORM_NEEDED", "two of your platforms use this shop number: say which with ?platform=",
+			map[string]any{"field": "platform"})
+	}
+	s := shops[0]
 	s.AcceptMode = p.AcceptMode
 	return &s, nil
 }
@@ -754,8 +805,8 @@ func partnerShopIn(ctx context.Context, q Querier, p *OpenPartner, platformID in
 // PartnerShopStatus is a connected store's state for the partner (§7.3):
 // open, paused (not taking orders for a while, or the store stopped selling
 // on the platform) or closed (outside its hours, or not open yet).
-func (a *App) PartnerShopStatus(ctx context.Context, p *OpenPartner, shopRef string) (map[string]any, error) {
-	shop, err := partnerShopIn(ctx, a.DB, p, 0, shopRef)
+func (a *App) PartnerShopStatus(ctx context.Context, p *OpenPartner, ref ShopRef) (map[string]any, error) {
+	shop, err := partnerShopOf(ctx, a.DB, p, ref)
 	if err != nil {
 		return nil, err
 	}

@@ -99,6 +99,8 @@ extend({
   'ad.ol.edit': ['改', 'Edit'], 'ad.ol.by': ['{who} · {at}', '{who} · {at}'],
   'ad.ol.burst_hint': ['读、写、重活、商户、推单、查询、商品目录的桶：一次最多能连着调多少；空着 = 和次数一样。其他层不用填。',
     'For reads, writes, heavy, merchant, pushes, calls and catalog: how many may come at once; empty is the same as the rate. Other layers need none.'],
+  'ad.ol.zero_hint': ['填 0 = 不限（沙箱站的测试密钥也不限）。', '0 = no limit (test keys on the sandbox too).'],
+  'ad.ol.conc_hint': ['至少 1。要让一把密钥不能调，在调用方那里暂停它。', 'At least 1. To stop a key calling, pause it under its caller.'],
   'ad.ol.sandbox': ['这是沙箱站：测试密钥的额度是下面的一半。', 'This is the sandbox: test keys get half of these.'],
 
   // 外卖平台接入方的额度 (§7.9, §8.2)

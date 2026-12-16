@@ -25,7 +25,7 @@ func openQueryDocs() map[string][]openQueryDoc {
 		"GET /open/v1/stores/:store/orders": {
 			{"status", "string", "comma separated: " + strings.Join(app.OpenStatuses, ", ")},
 			{"kind", "string", "goods, service or parcel"},
-			{"updated_since", "string", "RFC 3339: the orders changed after it, oldest change first; not with created_from or created_to"},
+			{"updated_since", "string", "RFC 3339: the orders changed after it, oldest change first; not with created_from or created_to. A change is stamped when its transaction starts and can show up a little later, so start each pull 5 minutes before the last updated_at you saw and drop what you already have"},
 			{"created_from", "string", "RFC 3339; with neither end, the last 7 days"},
 			{"created_to", "string", "RFC 3339; with created_to alone, the 7 days before it"},
 			limit, cursor},
