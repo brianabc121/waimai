@@ -654,8 +654,15 @@ func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64
 		if status != "picked_up" && status != "arrived" {
 			return ErrInvalidState("confirm pickup first")
 		}
+		// cash is taken rounded to the country's smallest unit; paid online
+		// at the door, as it is (LQ3, LQ4)
+		inCash := pay == nil || pay.Type == "cash"
 		if expectDue != nil {
-			due, err := doorDue(ctx, tx, o.ID)
+			at := doorDue
+			if inCash {
+				at = cashDoorDue
+			}
+			due, err := at(ctx, tx, o.ID)
 			if err != nil {
 				return err
 			}
@@ -716,6 +723,11 @@ func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64
 			paid, collected = "paid", 0
 		} else if o.Payment == "unpaid" {
 			if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, o.ID); err != nil {
+				return err
+			}
+			// the cash to the smallest unit, now it is taken (LQ5)
+			var err error
+			if due, err = takeCash(ctx, tx, o.ID, due, Actor{Type: "rider", ID: riderID}); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO cash_collections (order_id, branch_id, rider_id, amount_due,

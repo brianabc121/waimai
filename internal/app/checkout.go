@@ -178,6 +178,15 @@ type PayOptions struct {
 	// Reasons are the discount reasons to tap; nil means the built-in ones.
 	Reasons []string `json:"reasons"`
 	Country string   `json:"country"`
+	// CashRounding is the store's switch for taking cash to the smallest
+	// unit of the country's money (docs/CASH_CHANGE_DESIGN.md §5.2, Q11);
+	// CashUnit and CashMode are the country's rule once the platform checked
+	// it (a unit of 0: nothing to round to, the switch does nothing).
+	CashRounding bool   `json:"cash_rounding"`
+	CashUnit     int64  `json:"cash_unit"`
+	CashMode     string `json:"cash_mode,omitempty"`
+	// Currency is the country's money, the unit's.
+	Currency string `json:"currency"`
 }
 
 func loadPaySettings(ctx context.Context, q Querier, branchID int64) (PaySettings, []string, string, error) {
@@ -215,7 +224,18 @@ func payOptions(ctx context.Context, q Querier, branchID int64) (*PayOptions, er
 		return nil, err
 	}
 	out := &PayOptions{Cash: ps.Cash == nil || *ps.Cash, Card: ps.Card == nil || *ps.Card, All: all,
-		Channels: []PayChannel{}, Off: ps.Off, Reasons: reasons, Country: country}
+		Channels: []PayChannel{}, Off: ps.Off, Reasons: reasons, Country: country, Currency: CurrencyOf(country)}
+	var unit *int64
+	var mode *string
+	if err := q.QueryRow(ctx, `SELECT b.cash_rounding, r.min_unit, r.rounding FROM branches b
+			LEFT JOIN cash_rules r ON r.country = upper(b.country_code) AND r.verified_at IS NOT NULL
+				AND $2 = b.currency
+		WHERE b.id = $1`, branchID, CurrencyOf(country)).Scan(&out.CashRounding, &unit, &mode); err != nil {
+		return nil, err
+	}
+	if unit != nil && *unit > 1 && *mode != "none" {
+		out.CashUnit, out.CashMode = *unit, *mode
+	}
 	if out.Off == nil {
 		out.Off = []int64{}
 	}
@@ -233,6 +253,9 @@ type PaySettingsInput struct {
 	Off  []int64 `json:"off"`
 	// Reasons replaces the discount reasons; nil goes back to the built-in ones.
 	Reasons []string `json:"reasons"`
+	// CashRounding turns taking cash to the smallest unit on or off; nil
+	// leaves it as it is.
+	CashRounding *bool `json:"cash_rounding"`
 }
 
 func (a *App) SavePaySettings(ctx context.Context, branchID int64, in PaySettingsInput, actor Actor) error {
@@ -257,7 +280,8 @@ func (a *App) SavePaySettings(ctx context.Context, branchID int64, in PaySetting
 		if err := checkHQLocks(ctx, tx, branchID, map[string]SettingValue{"pay": pay}); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE branches SET pay_settings=$2, discount_reasons=$3 WHERE id=$1`, branchID, raw, reasons)
+		tag, err := tx.Exec(ctx, `UPDATE branches SET pay_settings=$2, discount_reasons=$3,
+			cash_rounding=COALESCE($4, cash_rounding) WHERE id=$1`, branchID, raw, reasons, in.CashRounding)
 		if err != nil {
 			return err
 		}
@@ -452,7 +476,7 @@ func (a *App) SetOrderAdjustExpect(ctx context.Context, orderID int64, expectedV
 			if err := tx.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('order_changes', 'id'))`).Scan(&changeID); err != nil {
 				return err
 			}
-			if collect0, err = doorDue(ctx, tx, o.ID); err != nil {
+			if collect0, err = cashDoorDue(ctx, tx, o.ID); err != nil {
 				return err
 			}
 		}

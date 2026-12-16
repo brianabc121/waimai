@@ -87,8 +87,8 @@ func TestPricingCheckSamples(t *testing.T) {
 	two := []Line{{Key: "chicken", Amount: 33800}, {Key: "water", Amount: 3000}}
 	pickup := Fees{TaxRateBP: 1200, ServiceChargeBP: 500, Packaging: 1000}
 	type want struct {
-		goods, staff, ship, svc, tax, platform, round, total int64
-		disc, svcs, taxs                                     []int64 // per line
+		goods, staff, ship, svc, tax, platform, round, cash, total int64
+		disc, svcs, taxs                                           []int64 // per line
 	}
 	cases := []struct {
 		name string
@@ -327,6 +327,46 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 8000},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
 			want{goods: 3000, total: 43000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S3 (LQ4, LQ5): goods 379.00, spend 300 save 30, the 49 area: 379 − 30 + 49 = 398.00; 10% off
+		// on the way: (379 − 30) × 10% = 34.90 → 363.10. Cash at the door taken to ₱1, down: 0.10 off,
+		// 363.00 paid. The same order paid online at the door: not rounded, 363.10.
+		{"LQ-S3 出发后 9 折 363.10", Input{
+			Lines: []Line{{Key: "set", Amount: 37900}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "staff_percent", Stage: StageStaff, PercentBP: 9000}}},
+			want{goods: 3000, staff: 3490, total: 36310, disc: []int64{6490}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"LQ-S3 现金收 363，凑掉 0.10", Input{
+			Lines: []Line{{Key: "set", Amount: 37900}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "staff_percent", Stage: StageStaff, PercentBP: 9000},
+				{Kind: "cash_round", Stage: StageCash, Amount: 10}}},
+			want{goods: 3000, staff: 3490, cash: 10, total: 36300, disc: []int64{6490}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S4 (LQ4): the same 363.10 with 40.00 of store balance: cash 323.10 → 323.00, 0.10 off,
+		// 363.00 paid. With 40.10 of balance the cash is 323.00 already: nothing rounded, 363.10.
+		{"LQ-S4 余额付 40，现金 323.10 凑到 323", Input{
+			Lines: []Line{{Key: "set", Amount: 37900}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "staff_percent", Stage: StageStaff, PercentBP: 9000},
+				{Kind: "cash_round", Stage: StageCash, Amount: 10}}},
+			want{goods: 3000, staff: 3490, cash: 10, total: 36300, disc: []int64{6490}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S5 (LQ4, Q10): RM23.48 of cash, the local rule to the nearest 5 sen: 3 sen is more than
+		// half of 5, rounded up to RM23.50, 0.02 added. An order of RM23.48 (goods 23.48).
+		{"LQ-S5 马来西亚 23.48 四舍五入到 23.50", Input{
+			Lines:       []Line{{Key: "a", Amount: 2348}},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: -2}}},
+			want{cash: -2, total: 2350, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"LQ-S5 马来西亚 23.47 向下到 23.45", Input{
+			Lines:       []Line{{Key: "a", Amount: 2347}},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 2}}},
+			want{cash: 2, total: 2345, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ5 with a typed amount to pay: 350.50 taken in cash to ₱1 down: 0.50 off, 350.00
+		// paid (C9 counts the typed amount before the cash rounding).
+		{"LQ5 改实收 350.50 后现金收 350", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "set_total", Stage: StageRound, Amount: 35050},
+				{Kind: "cash_round", Stage: StageCash, Amount: 50}}},
+			want{goods: 3000, round: 4850, cash: 50, total: 35000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{
@@ -709,13 +749,13 @@ func TestPricingCheckSamples(t *testing.T) {
 			}
 			g := r.Totals
 			got := want{goods: g.GoodsDiscount, staff: g.StaffDiscount, ship: g.DeliveryDiscount, svc: g.ServiceCharge,
-				tax: g.Tax, platform: g.PlatformDiscount, round: g.RoundOff, total: g.Total}
+				tax: g.Tax, platform: g.PlatformDiscount, round: g.RoundOff, cash: g.CashRound, total: g.Total}
 			for _, l := range r.Lines {
 				got.disc, got.svcs, got.taxs = append(got.disc, l.Discount), append(got.svcs, l.Service), append(got.taxs, l.Tax)
 			}
 			w := c.want
 			if got.goods != w.goods || got.staff != w.staff || got.ship != w.ship || got.svc != w.svc || got.tax != w.tax ||
-				got.platform != w.platform || got.round != w.round || got.total != w.total ||
+				got.platform != w.platform || got.round != w.round || got.cash != w.cash || got.total != w.total ||
 				!slices.Equal(got.disc, w.disc) || !slices.Equal(got.svcs, w.svcs) || !slices.Equal(got.taxs, w.taxs) {
 				t.Fatalf("\n got %+v\nwant %+v", got, w)
 			}
@@ -1376,5 +1416,34 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	}
 	if x := ls4c.Totals; x.ServiceCharge != 1650 || x.Tax != 4338 || x.Total != 40488 {
 		t.Fatalf("LS-S4 overridden %+v, hand-worked 16.50 service, 43.38 tax, 404.88", x)
+	}
+}
+
+// TestCashRoundSamples: the cash taken to the smallest unit of the country
+// (docs/PRICING_CHECK.md LQ4, samples LQ-S3–LQ-S5), worked out by hand.
+func TestCashRoundSamples(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		due, unit  int64
+		mode       string
+		off, after int64
+	}{
+		{"LQ-S3 ₱363.10 到 ₱1 向下", 36310, 100, "down", 10, 36300},
+		{"LQ-S4 余额付 40 后 ₱323.10", 32310, 100, "down", 10, 32300},
+		{"LQ-S4 余额付 40.10 后 ₱323.00 不用凑", 32300, 100, "down", 0, 32300},
+		{"LQ-S5 RM23.47 向下", 2347, 5, "down", 2, 2345},
+		{"LQ-S5 RM23.48 向下", 2348, 5, "down", 3, 2345},
+		{"LQ-S5 RM23.47 四舍五入", 2347, 5, "nearest", 2, 2345},
+		{"LQ-S5 RM23.48 四舍五入向上", 2348, 5, "nearest", -2, 2350},
+		{"十分位一半向上 NZ$12.35", 1235, 10, "nearest", -5, 1240},
+		{"不凑整", 36310, 100, "none", 0, 36310},
+		{"最小单位是 1 分", 36310, 1, "down", 0, 36310},
+		{"没有要收的", 0, 100, "down", 0, 0},
+		{"越南 ₫185,650 到 ₫1,000 向下", 18565000, 100000, "down", 65000, 18500000},
+	} {
+		off := CashRound(c.due, c.unit, c.mode)
+		if off != c.off || c.due-off != c.after {
+			t.Errorf("%s: %d off, %d after; hand-worked %d, %d", c.name, off, c.due-off, c.off, c.after)
+		}
 	}
 }
