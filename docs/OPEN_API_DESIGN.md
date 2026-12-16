@@ -404,6 +404,7 @@ Content-Type: application/json
 | `order.refunded` | 退款（退到哪：原路、余额、现金） |
 | `order.amount_mismatch` | 平台推来的单金额和平台说的对不上（第 7.6 节） |
 | `order.details_changed` | 店里或接口改了订单资料（联系人、电话、门牌、同区地址、备注、时间），`previous.fields` 只写改了哪几项（docs/ORDER_EDIT_DESIGN.md 第 10 节） |
+| `order.amount_changed` | 骑手出发后（或已付清的单）店里或接口改了结账优惠，应付变了，`previous.total` 是改前的应付（docs/CASH_CHANGE_DESIGN.md 第 9 节） |
 | `table.opened` / `table.closed` | 堂食开台、结账 |
 | `item.updated` / `item.sold_out` / `item.back_in_stock` | 商品改了、售罄、恢复 |
 | `stock.low` / `stock.doc_posted` | 库存低于提醒线、一张出入库单生效 |

@@ -203,6 +203,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.10': ['骑手出发后改结账优惠：PUT /orders/{order}/checkout-discount 在骑手出发后、送达前也能用（要写 reason，只能改低，门口收过钱回 COLLECTED）；已付的单也能改低（余额那份自动退回，预付多收的要退给顾客）；新事件 order.amount_changed。',
+    'The checkout discount after the rider set off: PUT /orders/{order}/checkout-discount works on the way too, until delivered (with a reason, only lower, COLLECTED once the rider took money at the door); a paid order takes a lower amount too (the balance gets its part back, what was paid in advance beyond it is owed to the customer); the event order.amount_changed.'],
   'dv.c.8': ['改订单资料：POST /orders/{order}/details（联系人、电话、门牌、同一配送区里的地址、备注、预约时间，金额不变），GET /orders/{order}/changes；新事件 order.details_changed。',
     'Changing an order\'s details: POST /orders/{order}/details (the contact, phone, unit, the address within its delivery area, the note, the time; the amount stays), GET /orders/{order}/changes; the event order.details_changed.'],
   'dv.c.7': ['沙箱站：新注册的商家自带演示商品、桌台和配送区；外卖平台在沙箱可以替门店接单、拒单、出餐、取消（/platform/v1/sandbox/…）。',

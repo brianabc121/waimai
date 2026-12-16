@@ -681,6 +681,18 @@ func (a *App) RiderDeliver(ctx context.Context, taskID, riderID, collected int64
 // online at the door (pay.Type "online"): then no cash is collected and the
 // method is recorded (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.2).
 func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected int64, pay *PayInput) (*Order, error) {
+	return a.riderDeliver(ctx, taskID, riderID, collected, pay, nil)
+}
+
+// RiderDeliverChecked is RiderDeliverPaid with what the rider's page showed
+// to collect at the door (LQ3, docs/CASH_CHANGE_DESIGN.md §4.4): another
+// amount now (the store changed the discount or the fee on the way) answers
+// 409 AMOUNT_CHANGED with the new one, and nothing is recorded.
+func (a *App) RiderDeliverChecked(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue int64) (*Order, error) {
+	return a.riderDeliver(ctx, taskID, riderID, collected, pay, &expectDue)
+}
+
+func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue *int64) (*Order, error) {
 	if collected < 0 {
 		return nil, ErrValidation("collected_amount must not be negative")
 	}
@@ -693,6 +705,15 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 		}
 		if status != "picked_up" && status != "arrived" {
 			return ErrInvalidState("confirm pickup first")
+		}
+		if expectDue != nil {
+			due, err := doorDue(ctx, tx, o.ID)
+			if err != nil {
+				return err
+			}
+			if due != *expectDue {
+				return errAmountChanged(*expectDue, due)
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
 			return err

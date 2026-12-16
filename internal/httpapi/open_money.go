@@ -67,7 +67,8 @@ func (s *Server) openMoneyRoutes(g *gin.RouterGroup) {
 	for k, v := range adjust {
 		set[k] = v
 	}
-	s.openMoneyWrite(g, "PUT", "/orders/:order/checkout-discount", "Give, change or take away a delivery or pickup order's discount at checkout (打折、抹零、改实收)",
+	s.openMoneyWrite(g, "PUT", "/orders/:order/checkout-discount", "Give, change or take away a delivery or pickup order's discount at checkout (打折、抹零、改实收): before it leaves the store, "+
+		"a delivery also on its way until delivered (with a reason, only lower; 409 COLLECTED once the rider took money at the door, AMOUNT_UP)",
 		pDiscount, obj(set, "expect_total"), s.openSetDiscount)
 	charge := obj(map[string]any{"amount": integer, "reason": str}, "amount", "reason")
 	s.openMoneyWrite(g, "POST", "/orders/:order/platform-fees", "Record another charge of the platform on its order (advertising, packaging)",
@@ -340,7 +341,7 @@ func (s *Server) openDiscountQuote(c *gin.Context) {
 		return
 	}
 	bid, _ := c.Get("open_branch")
-	c.JSON(200, gin.H{"data": openAmountsOf(*t, s.storeCurrency(c, bid.(int64)))})
+	c.JSON(200, gin.H{"data": openAmountsOf(t.Totals, s.storeCurrency(c, bid.(int64)))})
 }
 
 func (s *Server) openSetDiscount(c *gin.Context) {

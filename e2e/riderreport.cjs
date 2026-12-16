@@ -134,9 +134,11 @@ try {
   const points = ride.map((p, i) => ({ lat: p[0], lng: p[1], accuracy: 8, at: new Date(t0 + (i + 1) * 5000).toISOString() }))
   expect((await must(rider, 'POST', '/rider/locations', { points })).accepted, points.length, 'positions accepted')
   await sleepUntil(t0 + 16000)
-  await must(rider, 'POST', `/rider/tasks/${task(noA)}/deliver`, { collected_amount: tasks.filter(o => o.public_no === noA).sort((p, q) => q.id - p.id)[0].totals.total })
+  // what the rider's page shows to collect at the door goes with it (docs/CASH_CHANGE_DESIGN.md §4.4)
+  const atDoor = no => { const o = tasks.filter(x => x.public_no === no).sort((p, q) => q.id - p.id)[0]; const d = o.payment_status === 'unpaid' ? o.due : 0; return { collected_amount: d, expect_due: d } }
+  await must(rider, 'POST', `/rider/tasks/${task(noA)}/deliver`, atDoor(noA))
   await sleepUntil(t0 + 31000)
-  await must(rider, 'POST', `/rider/tasks/${task(noB)}/deliver`, { collected_amount: tasks.filter(o => o.public_no === noB).sort((p, q) => q.id - p.id)[0].totals.total })
+  await must(rider, 'POST', `/rider/tasks/${task(noB)}/deliver`, atDoor(noB))
 
   // ---- owner: Staff > Rider work ----
   await owner.click('.staffbar a:has-text("员工")')

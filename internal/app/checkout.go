@@ -392,37 +392,9 @@ func writeAdjusted(ctx context.Context, tx pgx.Tx, orderID int64, t Totals, reas
 	return err
 }
 
-// adjustable says whether staff may still change an order's discount at
-// checkout: delivery and pickup orders until they leave the store (the same
-// cut-off as an add-on), and not once they were paid.
-func adjustable(o *lockedOrder) error {
-	if open, why := addonOpen(o); !open {
-		return ErrD(http.StatusConflict, "INVALID_STATE", "the order can no longer be changed", map[string]any{"why": why})
-	}
-	if o.Payment == "paid" {
-		return ErrInvalidState("the order was already paid")
-	}
-	return nil
-}
-
-// PreviewOrderAdjust prices an order with a discount at checkout, without saving it.
-func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (*Totals, error) {
-	if err := j.validate(); err != nil {
-		return nil, err
-	}
-	m, err := loadMoney(ctx, a.DB, orderID)
-	if err != nil {
-		return nil, err
-	}
-	p, err := m.withAdjust(j)
-	if err != nil {
-		return nil, err
-	}
-	return &p.Totals, nil
-}
-
 // SetOrderAdjust gives, changes or takes away a delivery or pickup order's
-// discount at checkout from the order page.
+// discount at checkout from the order page: before it leaves the store, and a
+// delivery also on its way until it is delivered (docs/CASH_CHANGE_DESIGN.md §4).
 func (a *App) SetOrderAdjust(ctx context.Context, orderID int64, expectedVersion int, j Adjust, actor Actor) (*Order, error) {
 	return a.SetOrderAdjustExpect(ctx, orderID, expectedVersion, j, nil, actor)
 }
@@ -434,6 +406,7 @@ func (a *App) SetOrderAdjustExpect(ctx context.Context, orderID int64, expectedV
 	if err := j.validate(); err != nil {
 		return nil, err
 	}
+	var riderID int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		o, err := lockOrder(ctx, tx, orderID)
 		if err != nil {
@@ -442,8 +415,14 @@ func (a *App) SetOrderAdjustExpect(ctx context.Context, orderID int64, expectedV
 		if expectedVersion != 0 && expectedVersion != o.Version {
 			return ErrVersion
 		}
-		if err := adjustable(o); err != nil {
+		// a delivery on its way too, until it is delivered (LQ1)
+		departed, err := adjustable(ctx, tx, o)
+		if err != nil {
 			return err
+		}
+		// after the rider set off, say why (LQ2, docs/CASH_CHANGE_DESIGN.md §4.2)
+		if departed && !j.empty() && j.Reason == "" {
+			return Err(http.StatusUnprocessableEntity, "REASON_REQUIRED", "say why the amount changes after the rider set off")
 		}
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, o.BranchID))
 		if err != nil {
@@ -451,9 +430,6 @@ func (a *App) SetOrderAdjustExpect(ctx context.Context, orderID int64, expectedV
 		}
 		m, err := loadMoney(ctx, tx, o.ID)
 		if err != nil {
-			return err
-		}
-		if err := moneyEvent(ctx, tx, "adjust", 0, actor); err != nil {
 			return err
 		}
 		p, err := m.withAdjust(j)
@@ -465,21 +441,53 @@ func (a *App) SetOrderAdjustExpect(ctx context.Context, orderID int64, expectedV
 			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "the order comes to another amount now",
 				map[string]any{"expected_total": *expectTotal, "total": t.Total})
 		}
+		// on its way, or paid: the amount only goes down (LQ1, LQ11)
+		if (departed || o.Payment == "paid") && t.Total > o.Total {
+			return errAmountUp(o.Total, t.Total)
+		}
+		// a new amount on the way is a change the rider is told of; its
+		// line in the money ledger points at it (LQ2)
+		var changeID, collect0 int64
+		if departed && t.Total != o.Total {
+			if err := tx.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('order_changes', 'id'))`).Scan(&changeID); err != nil {
+				return err
+			}
+			if collect0, err = doorDue(ctx, tx, o.ID); err != nil {
+				return err
+			}
+		}
+		if err := moneyEvent(ctx, tx, "adjust", changeID, actor); err != nil {
+			return err
+		}
 		if err := saveMoney(ctx, tx, b, o.ID, p, false); err != nil {
 			return err
 		}
 		if err := writeAdjusted(ctx, tx, o.ID, t, j.Reason, actor); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.adjusted", map[string]any{"adjust": j,
-			"total_before": o.Total, "total_after": t.Total, "staff_discount": t.StaffDiscount, "round_off": t.RoundOff}); err != nil {
+		detail := map[string]any{"adjust": j, "total_before": o.Total, "total_after": t.Total, "staff_discount": t.StaffDiscount,
+			"round_off": t.RoundOff}
+		if departed {
+			detail["after_departure"] = true
+		}
+		if changeID != 0 {
+			detail["change_id"] = changeID
+			if riderID, err = a.amountChanged(ctx, tx, o, changeID, collect0, t.Total, j.Reason, actor); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.adjusted", detail); err != nil {
 			return err
 		}
 		// a key's discount counts against its cap for the day (KF6)
 		if err := keyDiscountMove(ctx, tx, o.ID, t, actor); err != nil {
 			return err
 		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+		ev := Event{BranchID: o.BranchID, OrderID: o.ID}
+		if riderID != 0 {
+			ev.RiderIDs = []int64{riderID}
+		}
+		return notify(ctx, tx, ev)
 	})
 	if err != nil {
 		return nil, err

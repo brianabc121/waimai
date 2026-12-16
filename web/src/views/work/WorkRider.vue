@@ -22,6 +22,7 @@ import { askNotifications } from './push'
 import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
+import { amountLine } from '../../cashChange'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -93,7 +94,11 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
     // store to have packed the order, which only the server knows for sure.
     if (code === 'NETWORK') { enqueue(o, action, body); busy.value = false; void refreshNow(); return true }
     ok = false
-    error.value = code === 'NOT_ASSIGNED' ? t('wk.reassigned') : code === 'NOT_RIDER' ? t('wk.only_rider') : (e as Error).message
+    // the store changed what to collect while the page showed the old amount (docs/CASH_CHANGE_DESIGN.md §4.4)
+    const d = e instanceof ApiError ? e.details as { expected?: number; due?: number } | undefined : undefined
+    error.value = code === 'NOT_ASSIGNED' ? t('wk.reassigned') : code === 'NOT_RIDER' ? t('wk.only_rider')
+      : code === 'AMOUNT_CHANGED' && d ? t('lq.rd.just', { from: money(d.expected ?? 0, o.currency), to: money(d.due ?? 0, o.currency) })
+      : code === 'UPDATE_APP' ? t('lq.rd.update') : (e as Error).message
   }
   await refreshNow()
   busy.value = false
@@ -145,7 +150,10 @@ async function deliver(o: Order) {
   // working out the change (review 5b80f72 F03-1, brian: a ₱500 note for ₱379
   // was recorded as ₱500 collected, ₱121 too much to hand in).
   const kept = Math.min(got.value, collect(o))
-  if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel } } : { collected_amount: due(o) ? kept : 0 })) void back()
+  // what the page shows to collect goes with it: another amount now is refused, nothing recorded (LQ3)
+  const expect_due = due(o) ? collect(o) : 0
+  if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel }, expect_due }
+    : { collected_amount: due(o) ? kept : 0, expect_due })) void back()
 }
 
 // ---- photo at the door (optional) ----
@@ -242,7 +250,10 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="mine(cur)" class="banner stack wk-changed" :class="addrChanged(cur) ? 'bad' : 'warn'" data-testid="rider-changed">
           <b>{{ t('oe.rd.bar', { fields: changedFields(cur), time: changeTime(cur) }) }}</b>
           <div v-if="addrChanged(cur)" data-testid="rider-addr-changed">{{ t('oe.rd.addr') }}</div>
-          <div v-for="d in cur.changed!.diff ?? []" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
+          <div v-for="d in (cur.changed!.diff ?? []).filter(x => x.field !== 'amount')" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
+          <!-- a new discount on the way: what to collect at the door now, and why (mockup 02) -->
+          <div v-if="cur.changed!.amount" class="small" data-testid="rider-amount-changed"><b>{{ amountLine(cur.changed!.amount, cur.currency, 'lq.rd.amount') }}</b>
+            <div>{{ t('lq.rd.why', { s: cur.changed!.amount.why }) }}</div></div>
           <div v-if="cur.changed!.money" class="small" data-testid="rider-fee-changed"><b>{{ t('oe.rd.money', { from: money(cur.changed!.money.fee_from, cur.currency), to: money(cur.changed!.money.fee_to, cur.currency) }) }}</b></div>
           <button v-if="unseen(cur)" class="btn primary block" :disabled="seeing" data-testid="rider-changes-ok" @click="gotIt(cur)">{{ t('oe.rd.ok') }}</button>
           <span v-else class="small" data-testid="rider-changes-seen">✓ {{ t('oe.rd.seen') }}</span>

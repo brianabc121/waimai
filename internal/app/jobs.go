@@ -89,6 +89,9 @@ type orderNews struct {
 	// Money is what the order costs now when a new place moved the delivery
 	// fee (docs/ORDER_EDIT_DESIGN.md §6).
 	Money *orderNewsMoney
+	// Amount is what the order comes to before and after a discount given
+	// after the rider set off (docs/CASH_CHANGE_DESIGN.md §4.3).
+	Amount *orderNewsAmount
 	// Reason is why the store said no to the customer's request, or why it
 	// ended (docs/ORDER_EDIT_DESIGN.md §7): one of RejectReasons, timeout
 	// or picked_up; ReasonNote says "other" in a word.
@@ -107,6 +110,11 @@ func (a *App) reasonText(ctx context.Context, q Querier, lang string, news *orde
 type orderNewsMoney struct {
 	FeeFrom, FeeTo, Total int64
 	Currency              string
+}
+
+type orderNewsAmount struct {
+	From, To int64
+	Currency string
 }
 
 // fieldNames are the names of an order's fields in lang, as a list.
@@ -193,6 +201,12 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 			m.BodyEn += " · " + a.sysTextIn(ctx, tx, "en", "sys.order.fee_changed", "from", from, "to", to, "total", total)
 			m.Args["fee_from"], m.Args["fee_to"], m.Args["total"] = from, to, total
 		}
+		if news != nil && news.Amount != nil {
+			from, to := fmtMoney(news.Amount.From, news.Amount.Currency), fmtMoney(news.Amount.To, news.Amount.Currency)
+			m.Body += " · " + a.sysTextIn(ctx, tx, "zh", "sys.order.total_changed", "from", from, "to", to)
+			m.BodyEn += " · " + a.sysTextIn(ctx, tx, "en", "sys.order.total_changed", "from", from, "to", to)
+			m.Args["from"], m.Args["to"] = from, to
+		}
 		if news != nil && news.Reason != "" {
 			m.Body += " · " + a.reasonText(ctx, tx, "zh", news)
 			m.BodyEn += " · " + a.reasonText(ctx, tx, "en", news)
@@ -208,7 +222,8 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 			}
 		}
 	}
-	if !enabled {
+	// a new amount after the rider set off is no text of its own (docs/CASH_CHANGE_DESIGN.md §4.3)
+	if !enabled || event == "amount_changed" {
 		return nil
 	}
 	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
