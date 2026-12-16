@@ -1105,6 +1105,19 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 商家后台 | “开放接口 › 开发文档”上面加一行链接到开发者页（12 种语言） |
 | 测试 | httpapi `TestOpenDeveloperDocs`（两份说明：查询参数、webhooks、额度、没有 null 的 required、推单正文、换令牌不用令牌、回调齐全）；`TestOpenMonitor` 的来源判断按设计把 `/platform/` 也算开放接口（以前测试只认 `/open/`，现在开发者页会调平台说明）；web `tests/devcode.test.mjs`（接口排序和编号、示例地址、样例正文、Python 字面量、五种语言的示例、两段验签真跑、Postman 集合）；e2e `e2e/open_developers.cjs`（ci.txt 第 2 组 open_api 后面，不用登录）：限流照说明、错误码、事件、每个接口都在，搜索，点开看 curl/Python/Go，复制，`#op-…` 打开，平台接口和回调，两份 Postman 下载，切英文，手机不出横向滚动；`e2e/open_api.cjs` 多查一条链接 |
 
+**第六批下（没有迁移）**：沙箱站（第 10 节，Q23）。
+
+| 事 | 怎么做的 |
+|---|---|
+| 怎么开 | 同一套代码另起一份：`deploy/env.sandbox.example`（`OPEN_SANDBOX=true`、`OTP_DEV_ECHO=true`、`SMS_PROVIDER=log`、地图 `stub`、`SEO_NOINDEX=true`、`COMPOSE_PROJECT_NAME=waimai-sandbox`、端口 8010）；DEPLOY.md 第 27 节写怎么搭、Caddy、定时任务。正式站填 `OPEN_SANDBOX_URL`，开发者页“快速开始”最上面请开发者先去沙箱 |
+| 启动检查 | `OPEN_SANDBOX=true` 时放过 `OTP_DEV_ECHO` 和 `stub`（注册要看得到验证码、不用谷歌密钥），但**必须** `SEO_NOINDEX=true`；`APP_SECRET`、`DATA_KEY`、`WEBHOOK_LOCAL` 等其余检查照旧 |
+| 新店自带东西 | 沙箱上自助注册的店（`Signup` 末尾 `SandboxStarter`）：有外卖/自取/堂食的带 3 个分类、7 个商品（A1 盐酥鸡 ₱169 带辣度和加料……C2 瓶装水 ₱39），堂食加两张桌，外卖加门店周围约 3 公里的配送区（配送费 ₱49）。只招人的店不加。正式站什么都不加 |
+| 替门店操作 | 只在沙箱有：`POST /platform/v1/sandbox/orders/{no}/accept`、`/reject`、`/ready`、`/cancel`（拒单、取消可带 `reason`，最多 200 字），接入方用自己的令牌、只能碰自己推的单；照店员按钮走同一套（接单、拒单、整单出餐、门店取消），回调照常发。正式站这几条是 404，也不出现在 `/platform/v1/openapi.json` |
+| 每周重建 | `deploy/sandbox-rebuild.sh`：构建 → `docker compose down --volumes` → 起 → `admin`（`ADMIN_PASSWORD`）→ `seed` → 等 `/readyz`。`.env` 不是 `OPEN_SANDBOX=true`、项目名不带 `sandbox`、shell 里的变量指向别处、正在跑的 api 不是沙箱，都拒绝，什么都不删。`SANDBOX_PULL=yes` 先 `git pull`，`SANDBOX_DEMO=no` 不载演示店 |
+| 平台管理员 | **我定的**：沙箱开着 `OTP_DEV_ECHO`，但平台入口（`/admin/login`）登录**不给**演示验证码，还是要验证器上的码（沙箱在公网，平台账号能看全站）；店主、员工照样给（方便开发者）。`admin` 命令在沙箱上认 `ADMIN_TWO_STEP_KEY`（只在 `OPEN_SANDBOX=true` 时认，正式站填了直接报错），每周重建后验证器不用重新扫。seed 在沙箱上不建公开密码的 `admin`，演示店照载（密码 `demo1234`，谁都能看） |
+| 页面 | 每个页面顶上一个小标签“沙箱站：测试数据，每周日清空重建”（`/config` 回 `sandbox: true` 时才有，点击穿透，12 种语言）；开发者页在沙箱上说“在这里注册验证码直接显示……”，认证样例写 `hm_test_`；外卖平台一节写替门店操作的四个接口；改动记录加一行 |
+| 测试 | config `TestProductionProblems` 加沙箱几种；seed、admin 命令的单元测试；app `TestSandboxStarter`（正式站空、沙箱 3 分类 7 商品 4 个选项组 2 桌 1 配送区、只招人不加）、`TestSandboxStoreActions`（正式站 NOT_FOUND；接单、出餐、拒单、取消各自的状态和回调，取消记操作日志；不认识的动作、不认识的单号、超长原因）、`TestSandboxAdminTwoStep`；httpapi `TestSandboxOverHTTP`（两边的说明、`/config`、404、422、401）。重建脚本用假的 `docker` 试过每种拒绝和正常顺序；本机按 `env.sandbox.example` 起过一遍（https 地址、启动检查通过、注册的店带商品、顶上标签、平台登录没有演示码）。没有 e2e：CI 的 api 是正式站模式 |
+
 
 ---
 

@@ -9,6 +9,11 @@
 // account whose phone and backup codes were both lost; it sets it up again at
 // its next sign-in (docs/SECURITY_DESIGN.md SEC-6).
 //
+// On the open API's sandbox (OPEN_SANDBOX=true), which deploy/sandbox-rebuild.sh
+// wipes and makes again every week, ADMIN_TWO_STEP_KEY gives the new
+// administrator the authenticator key it had: the entry on the phone goes on
+// working. Never on a real site, where both steps would be in one file.
+//
 // "admin buckets" makes the two buckets of a self-hosted object store (MinIO)
 // from S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET_PUBLIC,
 // S3_BUCKET_PRIVATE and CDN_BASE_URL, the public one readable by anyone. At
@@ -20,6 +25,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
@@ -32,6 +38,23 @@ const usage = `usage:
   admin vapid                              print a new key pair for web push
   admin two-step-off <username>            turn off two-step sign-in of a platform account
   admin buckets                            make the two buckets of a self-hosted object store`
+
+// sandboxKey is the authenticator key the administrator keeps from
+// ADMIN_TWO_STEP_KEY, "" for none; an error on a site that is not the
+// sandbox, or for what is no authenticator key, before anything is done.
+func sandboxKey(cfg config.Config, key string) (string, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return "", nil
+	}
+	if !cfg.OpenSandbox {
+		return "", fmt.Errorf("ADMIN_TWO_STEP_KEY is for the open API's sandbox (OPEN_SANDBOX=true) only: elsewhere the administrator sets up two-step sign-in at the first sign-in")
+	}
+	if _, err := app.ParseTOTPSecret(key); err != nil {
+		return "", fmt.Errorf("ADMIN_TWO_STEP_KEY: %v", err)
+	}
+	return key, nil
+}
 
 // command reads the arguments: "" is the administrator's password, the rest
 // are the subcommands by name. A name it does not know, a subcommand with
@@ -104,14 +127,27 @@ func main() {
 		log.Fatal("set ADMIN_PASSWORD to a password of at least 10 characters")
 	}
 	cfg := config.Load()
+	twoStep, err := sandboxKey(cfg, os.Getenv("ADMIN_TWO_STEP_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("database: %v", err)
 	}
 	defer pool.Close()
-	if err := app.New(pool, cfg.AppSecret).EnsurePlatformAdmin(ctx, username, password); err != nil {
+	a := app.New(pool, cfg.AppSecret)
+	if err := a.EnsurePlatformAdmin(ctx, username, password); err != nil {
 		log.Fatalf("admin: %v", err)
+	}
+	if twoStep != "" {
+		// only an account without two steps gets it: a reset of the
+		// password keeps the key the administrator has
+		a.UseDataKey(cfg.DataKey, cfg.DataKeyOld)
+		if err := a.SetTwoStepSecret(ctx, strings.ToLower(username), twoStep); err != nil {
+			log.Fatalf("two-step: %v", err)
+		}
 	}
 	log.Printf("platform administrator %q is ready", username)
 }

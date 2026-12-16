@@ -66,6 +66,12 @@ await part('the page: quick start, limits, errors, events, every endpoint', asyn
   // every endpoint of the description, in its group
   expect(await desk.locator('#ref .op').count(), count(spec), 'the endpoints')
   if (!(await desk.textContent('#ref')).includes(`${count(spec)} 个接口`)) throw new Error('no count')
+  // the live site: no sandbox tab, no "this is the sandbox"; the sandbox's
+  // address only when OPEN_SANDBOX_URL is set (not in CI)
+  expect(await desk.locator(tid('sandbox-bar')).count(), 0, 'the sandbox tab on the live site')
+  expect(await desk.locator(tid('dv-sandbox')).count() + await desk.locator(tid('dv-try-here')).count(), 0, '"this is the sandbox"')
+  expect(await desk.locator(tid('dv-try')).count(), spec.info['x-hippo-sandbox-url'] ? 1 : 0, 'the way to the sandbox')
+  if (!(await desk.textContent('#basics')).includes('Bearer hm_live_')) throw new Error('the live site\'s keys are hm_live_')
   await shot(desk, 'dv01-desktop')
   step('/developers: quick start, limits from openapi.json, error codes, events, every endpoint')
 })
@@ -112,6 +118,9 @@ await part('the delivery platforms: endpoints, callbacks, the token without a ke
   const code = await token.locator(tid('dv-sample')).textContent()
   if (!code.includes('/platform/v1/oauth/token') || !code.includes('client_secret') || code.includes('Authorization')) throw new Error('the token call: ' + code)
   expect(await desk.locator(`${tid('dv-callbacks')} tbody tr`).count(), Object.keys(plat.webhooks).length, 'the callbacks')
+  // acting for the store is the sandbox's: told about, not in the live list
+  if (!(await desk.textContent(tid('dv-sim'))).includes('/platform/v1/sandbox/orders/{no}/accept')) throw new Error('the sandbox\'s actions are not told')
+  expect(await desk.locator(`${tid('dv-platform-ops')} .op[data-op*="/sandbox/"]`).count(), 0, 'the sandbox\'s actions on the live site')
   step('外卖平台接入: the endpoints and callbacks of /platform/v1/openapi.json')
 })
 

@@ -388,8 +388,12 @@ func (a *App) signIn(ctx context.Context, username, password, kind, entry string
 		}
 		s := a.twoStepSetup(secret, u.Username)
 		out.Step, out.Setup, out.DevCode = "setup", &s, s.DevCode
-	} else if a.OTPDevEcho {
-		// a code of this ticket's own: the app's code works once in its 30 seconds
+	} else if a.OTPDevEcho && !(a.OpenSandbox && entry == EntryAdmin) {
+		// a code of this ticket's own: the app's code works once in its 30 seconds.
+		// Not at the platform's door of the open API's sandbox, which is on
+		// the internet with OTP_DEV_ECHO on for the developers signing up
+		// there (docs/OPEN_API_DESIGN.md §10): its administrator types the
+		// authenticator's code
 		out.DevCode = fmt.Sprintf("%06d", binary.BigEndian.Uint32(randomBytes(4))%1000000)
 		devCode = &out.DevCode
 	}

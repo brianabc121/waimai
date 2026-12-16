@@ -59,6 +59,11 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 	s.platformHandle(g, "POST", "/orders/:no/cancel", classCalls, "The customer or the platform called the order off", s.platformCancel)
 	s.platformHandle(g, "POST", "/orders/:no/rider", classCalls, "Your rider: assigned, arrived, picked up, delivered or failed", s.platformRider)
 	s.platformHandle(g, "POST", "/orders/:no/adjustments", classCalls, "Money you took back from the store after the order", s.platformAdjust)
+	// the sandbox only: the store's side played, for the callbacks (§10);
+	// 404 and out of the description on the live site
+	for _, act := range app.SandboxActions {
+		s.platformHandle(g, "POST", "/sandbox/orders/:no/"+act, classCalls, sandboxSummary[act], s.platformSandbox(act))
+	}
 	s.platformBodies()
 	// the description, read without a token (docs/OPEN_API_DESIGN.md §6.9)
 	r.GET("/platform/v1/openapi.json", s.platformAPIDoc)
@@ -117,6 +122,8 @@ func (s *Server) platformBodies() {
 		{"POST", "/orders/:no/cancel", obj(map[string]any{"reason": str("why"), "occurred_at": when("when")}, "reason")},
 		{"POST", "/orders/:no/rider", obj(map[string]any{"status": str("assigned, arrived, picked_up, delivered or failed"),
 			"rider_name": str("your rider's name"), "occurred_at": when("when; an older update than the latest is ignored")}, "status")},
+		{"POST", "/sandbox/orders/:no/reject", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
+		{"POST", "/sandbox/orders/:no/cancel", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
 		{"POST", "/orders/:no/adjustments", obj(map[string]any{"amount": cents("what you took back"), "reason": str("why"),
 			"ref": str("your number of it: the same number twice is the same adjustment")}, "amount", "reason", "ref")},
 	} {
@@ -139,6 +146,9 @@ func (s *Server) platformAPIDoc(c *gin.Context) {
 	for _, k := range keys {
 		r := s.open.platform[k]
 		p := strings.TrimPrefix(r.Path, "/platform/v1")
+		if strings.HasPrefix(p, "/sandbox/") && !s.App.OpenSandbox {
+			continue
+		}
 		params := []map[string]any{}
 		segs := strings.Split(p, "/")
 		for i, seg := range segs {
@@ -171,7 +181,7 @@ func (s *Server) platformAPIDoc(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{
 		"openapi": "3.1.0",
-		"info": gin.H{"title": "Hippo Order delivery platform API", "version": "v1", "x-hippo-sandbox": s.App.OpenSandbox,
+		"info": gin.H{"title": "Hippo Order delivery platform API", "version": "v1", "x-hippo-sandbox": s.App.OpenSandbox, "x-hippo-sandbox-url": s.Cfg.OpenSandboxURL,
 			"description": "For delivery platforms and aggregators pushing their orders to the stores they connected. " +
 				"Sign in with your client id and secret for a token of an hour; money is whole cents; times are RFC 3339."},
 		"servers":        []gin.H{{"url": "/platform/v1"}},
@@ -584,6 +594,27 @@ func (s *Server) pushReply(c *gin.Context, r *app.PushResult, err error) {
 	}
 	c.Set("open_branch", r.BranchID)
 	c.JSON(200, gin.H{"data": r})
+}
+
+var sandboxSummary = map[string]string{
+	"accept": "Sandbox only: the store accepts the order (order.accepted comes back)",
+	"reject": "Sandbox only: the store rejects the order (order.rejected)",
+	"ready":  "Sandbox only: the store has the order ready (order.ready)",
+	"cancel": "Sandbox only: the store cancels the order (order.cancelled_by_store)",
+}
+
+// platformSandbox has the sandbox's store do something to a pushed order.
+func (s *Server) platformSandbox(action string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var in struct {
+			Reason string `json:"reason"`
+		}
+		if c.Request.ContentLength != 0 && !bind(c, &in) {
+			return
+		}
+		r, err := s.App.SandboxStoreAction(c, partnerOf(c), c.Param("no"), action, in.Reason)
+		s.pushReply(c, r, err)
+	}
 }
 
 func (s *Server) pushedOrder(c *gin.Context) {

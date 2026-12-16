@@ -16613,5 +16613,7 @@
  "oa.p.r.too_long": "Plus de 31 jours choisis : consultez les commandes reçues un mois à la fois",
  "ixp.full": "Plein écran",
  "ixp.full_t": "Ouvrir les messages en plein écran dans un nouvel onglet",
- "oa.d.devpage": "Documentation complète pour les développeurs : exemples de code, codes d’erreur, signatures des webhooks, collections Postman"
+ "oa.d.devpage": "Documentation complète pour les développeurs : exemples de code, codes d’erreur, signatures des webhooks, collections Postman",
+ "oa.d.devpage": "Documentation complète pour les développeurs : exemples de code, codes d’erreur, signatures des webhooks, collections Postman",
+ "sb.bar": "Bac à sable : données de test, effacées chaque dimanche"
 }

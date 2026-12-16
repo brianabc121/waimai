@@ -16613,5 +16613,7 @@
 "oa.p.r.too_long":"選的日期超過 31 天，金額不符的單請分開看",
 "ixp.full":"全螢幕",
 "ixp.full_t":"在新分頁全螢幕開啟訊息",
-"oa.d.devpage":"完整的開發者文件：示例程式碼、錯誤碼、Webhook 驗籤、Postman 集合"
+"oa.d.devpage":"完整的開發者文件：示例程式碼、錯誤碼、Webhook 驗籤、Postman 集合",
+"oa.d.devpage":"完整的開發者文件：示例程式碼、錯誤碼、Webhook 驗籤、Postman 集合",
+"sb.bar":"沙箱站：測試資料，每週日清空重建"
 }

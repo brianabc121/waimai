@@ -31,6 +31,8 @@ services:
       # true only on the open API's sandbox site, whose keys are hm_test_
       # (docs/OPEN_API_DESIGN.md §10)
       OPEN_SANDBOX: ${OPEN_SANDBOX:-false}
+      # on the live site: the sandbox's address, for the developers' page
+      OPEN_SANDBOX_URL: ${OPEN_SANDBOX_URL:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       STORE_SITE_DOMAIN: ${STORE_SITE_DOMAIN:-}
       # The company website's address (the site below): the platform is one
@@ -249,6 +251,8 @@ services:
       <<: *env
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # the open API's sandbox only (deploy/sandbox-rebuild.sh)
+      ADMIN_TWO_STEP_KEY: ${ADMIN_TWO_STEP_KEY:-}
     profiles: ["tools"]
     depends_on:
       migrate:

@@ -31,9 +31,11 @@ const realSiteOK = "yes"
 // refuse is why the demo data is not loaded here, "" when it may be. A real
 // site (PUBLIC_BASE_URL is an https address on the internet) does not get
 // accounts whose password everyone can read, unless the operator says so in
-// so many words: a site that only shows the demo (review 5b80f72 B33-1).
+// so many words: a site that only shows the demo (review 5b80f72 B33-1). The
+// open API's sandbox is made up anyway (docs/OPEN_API_DESIGN.md §10): its
+// demo stores are for anyone to try, but not its platform account (main).
 func refuse(cfg config.Config, realSite string) string {
-	if cfg.Production() && realSite != realSiteOK {
+	if cfg.Production() && realSite != realSiteOK && !cfg.OpenSandbox {
 		return "this is a real site (PUBLIC_BASE_URL=" + cfg.PublicBaseURL + "): the demo data makes store accounts with the public password " +
 			demoPassword + " and is not loaded here. For a site that only shows the demo, run it with SEED_REAL_SITE=" + realSiteOK
 	}
@@ -55,9 +57,14 @@ func main() {
 	a.UseDataKey(cfg.DataKey, cfg.DataKeyOld) // the demo admin's two-step secret is sealed with it
 
 	// an administrator who is already there keeps the password and the two
-	// steps: only a missing account is made
-	adminTheirs, err := a.DemoPlatformAdmin(ctx, "admin", demoPassword, demoTwoStep)
-	must(err)
+	// steps: only a missing account is made. Not on the sandbox, which is on
+	// the internet: its administrator comes from the admin command with a
+	// password of its own (deploy/sandbox-rebuild.sh)
+	adminTheirs := true
+	if !cfg.OpenSandbox {
+		adminTheirs, err = a.DemoPlatformAdmin(ctx, "admin", demoPassword, demoTwoStep)
+		must(err)
+	}
 	seedStore(ctx, a, "makati", "马卡蒂小馆", "Makati Kitchen", "owner1", true)
 	seedStore(ctx, a, "bgc", "BGC 面馆", "BGC Noodle House", "owner2", false)
 	seedPictures(ctx, a)
