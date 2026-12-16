@@ -8468,5 +8468,47 @@
   "ja": "予約時間",
   "my": "ချိန်းထားသော အချိန်",
   "km": "ពេលវេលាកំណត់"
+ },
+ "sys.push.rider.unassigned": {
+  "zh": "这单不用你送了",
+  "en": "You no longer deliver this order",
+  "zh-Hant": "這單不用你送了",
+  "th": "คุณไม่ต้องส่งออเดอร์นี้แล้ว",
+  "vi": "Bạn không cần giao đơn này nữa",
+  "fr": "Vous ne livrez plus cette commande",
+  "ar": "لم تعد مكلفًا بتوصيل هذا الطلب",
+  "es": "Ya no entregas este pedido",
+  "ru": "Этот заказ доставлять не нужно",
+  "ja": "この注文の配達は不要になりました",
+  "my": "ဤအော်ဒါကို သင် ပို့ရန် မလိုတော့ပါ",
+  "km": "អ្នកមិនបាច់ដឹកការកម្ម៉ង់នេះទៀតទេ"
+ },
+ "sys.push.rider.handoff_undone": {
+  "zh": "这单先不走，放回柜台",
+  "en": "Not yet: put this order back on the counter",
+  "zh-Hant": "這單先不走，放回櫃台",
+  "th": "ยังไม่ส่ง วางออเดอร์นี้คืนที่เคาน์เตอร์",
+  "vi": "Chưa đi: để đơn này lại quầy",
+  "fr": "Pas encore : reposez cette commande au comptoir",
+  "ar": "ليس بعد: أعد هذا الطلب إلى المنضدة",
+  "es": "Todavía no: deja este pedido en el mostrador",
+  "ru": "Пока не везите: верните заказ на стойку",
+  "ja": "まだ出発しません。この注文をカウンターに戻してください",
+  "my": "မထွက်သေးပါ၊ ဤအော်ဒါကို ကောင်တာတွင် ပြန်ထားပါ",
+  "km": "មិនទាន់ទេ៖ ដាក់ការកម្ម៉ង់នេះនៅតុវិញ"
+ },
+ "sys.push.rider.failed_by_store": {
+  "zh": "店里替你点了送失败，请把东西带回店里",
+  "en": "The store reported this delivery failed for you: bring it back",
+  "zh-Hant": "店裡替你點了送失敗，請把東西帶回店裡",
+  "th": "ร้านแจ้งส่งไม่สำเร็จแทนคุณแล้ว โปรดนำของกลับร้าน",
+  "vi": "Cửa hàng đã báo giao thất bại giúp bạn, hãy mang hàng về",
+  "fr": "Le magasin a signalé l’échec de la livraison pour vous : rapportez-la",
+  "ar": "أبلغ المتجر عن تعذّر التوصيل نيابةً عنك: أعد الطلب",
+  "es": "La tienda marcó la entrega como fallida por ti: devuélvela",
+  "ru": "Магазин отметил доставку как неудачную: верните заказ",
+  "ja": "店舗があなたの代わりに配達失敗を登録しました。商品を持ち帰ってください",
+  "my": "ဆိုင်က သင့်ကိုယ်စား ပို့မရကြောင်း မှတ်ထားပါပြီ၊ ပစ္စည်းကို ဆိုင်သို့ ပြန်ယူလာပါ",
+  "km": "ហាងបានរាយការណ៍ថាដឹកមិនបានជំនួសអ្នក សូមយកត្រឡប់មកហាងវិញ"
  }
 }

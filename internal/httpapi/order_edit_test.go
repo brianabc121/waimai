@@ -68,6 +68,7 @@ func TestOrderEditOverHTTP(t *testing.T) {
 
 	// the rider: pushed, shown it until they open the task
 	owner.want(200, "", "POST", "/merchant/orders/"+oid+"/accept", map[string]any{})
+	packed(t, id)
 	owner.want(200, "", "POST", "/merchant/orders/"+oid+"/assign-rider", map[string]any{"rider_id": f.riderID})
 	owner.want(200, "", "POST", "/merchant/orders/"+oid+"/details", map[string]any{"address_note": "gate 2", "reason": "call"})
 	rider := login(t, f.rider)

@@ -75,15 +75,19 @@ const (
 	PermReconcile       = "reconcile"
 	// PermCashCount counts the drawer at the end of a shift
 	// (docs/SHIFT_DESIGN.md §8); who reconciles may do it anyway.
-	PermCashCount     = "cash.count"
-	PermRiderView     = "rider.view"
-	PermDeliveryMap   = "delivery.map"
-	PermStaffView     = "staff.view"
-	PermStaffManage   = "staff.manage"
-	PermStaffAttend   = "staff.attendance"
-	PermStaffReports  = "staff.reports"
-	PermSettings      = "settings"
-	PermKitchenScreen = "kitchen.screen"
+	PermCashCount   = "cash.count"
+	PermRiderView   = "rider.view"
+	PermDeliveryMap = "delivery.map"
+	// PermDeliveryDispatch uses the dispatch desk: gives packed orders to
+	// riders, takes them back, reports failed deliveries for them
+	// (docs/DISPATCH_DESIGN.md §5).
+	PermDeliveryDispatch = "delivery.dispatch"
+	PermStaffView        = "staff.view"
+	PermStaffManage      = "staff.manage"
+	PermStaffAttend      = "staff.attendance"
+	PermStaffReports     = "staff.reports"
+	PermSettings         = "settings"
+	PermKitchenScreen    = "kitchen.screen"
 	// PermBrandManage: add, rename and switch off the store's brands
 	// (docs/MULTI_BRAND_DESIGN.md §13); the owner's unless given.
 	PermBrandManage = "brand.manage"
@@ -170,6 +174,7 @@ var PermCatalog = []PermDef{
 	{Code: PermStoredTopup, Group: "money", Cashier: true, Manager: true},
 	{Code: PermStoredCashout, Group: "money", Cashier: false, Manager: true},
 	{Code: PermRiderView, Group: "delivery", Cashier: true, Manager: true},
+	{Code: PermDeliveryDispatch, Group: "delivery", Cashier: true, Manager: true, Requires: []string{PermOrderView}},
 	{Code: PermDeliveryMap, Group: "delivery", Cashier: false, Manager: true},
 	{Code: PermStaffView, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermStaffManage, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermStaffView}},

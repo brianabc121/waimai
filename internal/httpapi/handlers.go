@@ -572,7 +572,8 @@ func (s *Server) listRiders(c *gin.Context) {
 	if !ok {
 		return
 	}
-	riders, store, err := s.App.RiderBoard(c, bid)
+	// in the order they get the next delivery (docs/DISPATCH_DESIGN.md §7.2)
+	riders, store, err := s.App.RiderQueue(c, bid)
 	if err != nil {
 		fail(c, err)
 		return

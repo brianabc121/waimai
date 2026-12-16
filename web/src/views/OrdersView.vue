@@ -164,7 +164,7 @@ async function load() {
     if (!first && [...pending].some(id => !knownPending.has(id))) chime()
     knownPending = pending; first = false
   }
-  // Riders come in the order to pick from: on duty and near the store first.
+  // Riders come in the order to pick from: the next in turn first (docs/DISPATCH_DESIGN.md §7.2).
   riders.value = (await get(`/merchant/branches/${bid}/riders`)).riders
 }
 const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
@@ -269,6 +269,10 @@ function assign(o: Order, e: Event) {
   if (id) void act(o, 'assign-rider', { rider_id: id })
 }
 
+function unassign(o: Order) {
+  if (confirm(t('dp.unassign_q', { no: o.public_no, name: o.delivery?.rider_name ?? '' }))) void act(o, 'unassign')
+}
+
 const failed = (o: Order) => o.acceptance_status === 'accepted' && o.fulfillment_status === 'delivery_failed'
 const redeliverTo = ref(0)
 // the rider picked for one failed order is not carried to the next (review 58fcf7d L24)
@@ -290,7 +294,11 @@ function aftersale(o: Order, status: 'resolved' | 'declined') {
   if (reply !== null) void act(o, 'aftersale', { status, reply })
 }
 const canCancel = (o: Order) => o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
-const canAssign = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff'].includes(o.fulfillment_status)
+// a rider only once it is packed (brian 2026-12-16, docs/DISPATCH_DESIGN.md §7.3)
+const canAssign = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'awaiting_handoff'
+const notPackedYet = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
+// the rider given it, before they collect it, can be taken off (§8)
+const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status === 'accepted' && o.delivery?.status === 'assigned'
 const waited = (o: Order) => { void now.value; return minutesSince(o.created_at) }
 const accTag = (s: string) => ({ pending: 'warn', accepted: 'info', rejected: 'bad', cancelled: 'bad' }[s] ?? '')
 
@@ -609,6 +617,8 @@ const guideCard = computed(() => {
                 <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
               </select>
             </label>
+            <div v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dp.after_pack') }}</div>
+            <button v-if="canUnassign(selected)" class="btn small" style="align-self:flex-start" data-testid="order-unassign" @click="unassign(selected)">{{ t('dp.unassign') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
             <button v-if="canCancel(selected) && can('order.cancel')" class="btn danger" data-testid="cancel-order" data-guide="ord-cancel" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>

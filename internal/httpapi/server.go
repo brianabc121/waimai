@@ -591,6 +591,13 @@ func (s *Server) Router() *gin.Engine {
 	auth.GET("/merchant/orders/:id/details", s.orderEditWindow)
 	auth.POST("/merchant/orders/:id/details", s.editOrderDetails)
 	auth.GET("/merchant/orders/:id/changes", s.orderChanges)
+	// the dispatch desk (docs/DISPATCH_DESIGN.md §14)
+	auth.GET("/merchant/branches/:bid/dispatch", s.dispatchBoard)
+	auth.POST("/merchant/branches/:bid/dispatch/assign", s.dispatchAssign)
+	auth.PUT("/merchant/branches/:bid/dispatch/settings", s.dispatchSettings)
+	auth.POST("/merchant/orders/:id/unassign", s.unassignRider)
+	auth.POST("/merchant/orders/:id/undo-handoff", s.undoHandoff)
+	auth.POST("/merchant/orders/:id/staff-fail", s.staffFail)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)
