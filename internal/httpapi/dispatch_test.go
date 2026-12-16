@@ -135,3 +135,65 @@ func TestDispatchOverHTTP(t *testing.T) {
 		"manager": tb["manager"]})
 	desk.want(403, "FORBIDDEN", "GET", board, nil)
 }
+
+// A rider back at the store over HTTP (docs/DISPATCH_DESIGN.md §8, Q11;
+// PRICING_CHECK.md PS1–PS3): the order desk confirms what they carried,
+// only someone who keeps the cash takes it in, and with one tap only when
+// what was counted is what the rider holds.
+func TestRiderBackOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
+	board := fmt.Sprintf("/merchant/branches/%d/dispatch", f.branchID)
+	back := fmt.Sprintf("/merchant/branches/%d/riders/%d/back", f.branchID, f.riderID)
+	handIn := fmt.Sprintf("/merchant/branches/%d/riders/%d/hand-in", f.branchID, f.riderID)
+
+	id, _ := f.order(t, verifiedCustomer(t))
+	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
+	packed(t, id)
+	desk.want(200, "", "POST", board+"/assign", map[string]any{"rider_id": f.riderID,
+		"orders": []map[string]any{{"id": id, "was": 0}}}, "Idempotency-Key", uniq("k"))
+	o, err := a.GetOrder(ctx, id)
+	noErr(t, err)
+	_, err = a.RiderPickup(ctx, o.Delivery.ID, f.riderID)
+	noErr(t, err)
+	due := float64(o.Due)
+	b := desk.want(200, "", "GET", board, nil)
+	if b["due_right"].(float64) != due || b["due_mid"].(float64) != 0 {
+		t.Fatalf("on the road %v, waiting %v; the order's %v", b["due_right"], b["due_mid"], due)
+	}
+
+	in := map[string]any{"orders": []map[string]any{{"order_id": id, "outcome": "delivered", "due": due, "collected": due}}}
+	kitchen.want(403, "FORBIDDEN", "POST", back, in, "Idempotency-Key", uniq("k"))
+	e := desk.want(409, "AMOUNT_CHANGED", "POST", back, map[string]any{"orders": []map[string]any{
+		{"order_id": id, "outcome": "delivered", "due": due + 100, "collected": due}}}, "Idempotency-Key", uniq("k"))
+	if d := e["error"].(map[string]any)["details"].(map[string]any); d["order_id"].(float64) != float64(id) {
+		t.Fatalf("named %v", d)
+	}
+	out := desk.want(200, "", "POST", back, in, "Idempotency-Key", uniq("k"))
+	if out["owed"].(float64) != due || out["pending"].(float64) != 1 {
+		t.Fatalf("back %v", out)
+	}
+	var held float64
+	for _, r := range desk.want(200, "", "GET", board, nil)["riders"].([]any) {
+		if r := r.(map[string]any); r["id"].(float64) == float64(f.riderID) {
+			held = r["cash_held"].(float64)
+		}
+	}
+	if held != due {
+		t.Fatalf("the rider holds %v, the order's %v", held, due)
+	}
+
+	// the cash is the cash page's: order takers do not take it in
+	desk.want(403, "FORBIDDEN", "POST", handIn, map[string]any{"returned": due}, "Idempotency-Key", uniq("k"))
+	owner.want(422, "VALIDATION", "POST", handIn, map[string]any{}, "Idempotency-Key", uniq("k"))
+	e = owner.want(409, "HAND_IN_DIFF", "POST", handIn, map[string]any{"returned": due - 50}, "Idempotency-Key", uniq("k"))
+	if d := e["error"].(map[string]any)["details"].(map[string]any); d["diff"].(float64) != 50 {
+		t.Fatalf("diff %v", d)
+	}
+	h := owner.want(200, "", "POST", handIn, map[string]any{"returned": due}, "Idempotency-Key", uniq("k"))
+	if h["count"].(float64) != 1 || h["owed"].(float64) != due {
+		t.Fatalf("hand-in %v", h)
+	}
+	owner.want(409, "NOTHING_HELD", "POST", handIn, map[string]any{"returned": 0}, "Idempotency-Key", uniq("k"))
+}
