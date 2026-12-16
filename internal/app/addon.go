@@ -191,7 +191,7 @@ func quoteAddon(ctx context.Context, q Querier, b *Branch, o *lockedOrder, in Ad
 	// by cancelling and pushing it again
 	if pp != nil {
 		var pushed bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1)`, o.ID).Scan(&pushed); err != nil {
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1 AND NOT typed_first)`, o.ID).Scan(&pushed); err != nil {
 			return nil, err
 		}
 		if pushed {
@@ -364,6 +364,11 @@ func (a *App) applyAddon(ctx context.Context, tx pgx.Tx, b *Branch, o *lockedOrd
 	}
 	if err := audit(ctx, tx, b.ID, o.ID, actor, "order.addon", map[string]any{"batch_id": batchID,
 		"lines": len(lines), "batch_total": sub, "total_before": before, "total": t.Total}); err != nil {
+		return Totals{}, err
+	}
+	// a key's add-on that makes the percentage off at checkout take off more
+	// counts that much against its cap (KF6); last, it locks the key
+	if err := keyDiscountGrowth(ctx, tx, o.ID, t, actor); err != nil {
 		return Totals{}, err
 	}
 	return t, notify(ctx, tx, Event{BranchID: b.ID, OrderID: o.ID, RiderIDs: riders})

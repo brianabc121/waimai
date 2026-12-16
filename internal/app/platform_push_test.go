@@ -180,7 +180,7 @@ func TestPlatformPushAtPlatformPrices(t *testing.T) {
 	// see or touch this one
 	other, _, err := a.AdminCreatePartner(ctx, app.AdminActor{ID: 1}, app.OpenPartnerInput{Name: uniq("另一家"), PlatformIDs: []int64{f.grab}})
 	noErr(t, err)
-	_, err = a.PushedOrder(ctx, other, no)
+	_, err = a.PushedOrder(ctx, other, app.PushRef{No: no})
 	wantCode(t, err, "ORDER_NOT_FOUND")
 	_, err = a.PushOrder(ctx, other, f.kfs1(no, 37600), nil)
 	wantCode(t, err, "STORE_NOT_BOUND")
@@ -205,23 +205,23 @@ func TestPlatformPushAtPlatformPrices(t *testing.T) {
 	wantCode(t, err, "INVALID_STATE")
 
 	// the rider: an older update is ignored
-	r, err = a.PushRider(ctx, f.partner, no, app.PushRiderInput{Status: "arrived", RiderName: "Ben"})
+	r, err = a.PushRider(ctx, f.partner, app.PushRef{No: no}, app.PushRiderInput{Status: "arrived", RiderName: "Ben"})
 	noErr(t, err)
 	old := r.CreatedAt.Add(-1)
-	r, err = a.PushRider(ctx, f.partner, no, app.PushRiderInput{Status: "assigned", OccurredAt: &old})
+	r, err = a.PushRider(ctx, f.partner, app.PushRef{No: no}, app.PushRiderInput{Status: "assigned", OccurredAt: &old})
 	noErr(t, err)
 	if !r.Ignored || r.RiderStatus != "arrived" {
 		t.Fatalf("an older rider update: %+v", r)
 	}
 
 	// the platform cancels the rest (the customer called it off)
-	r, err = a.PushCancel(ctx, f.partner, no, "顾客取消", nil)
+	r, err = a.PushCancel(ctx, f.partner, app.PushRef{No: no}, "顾客取消", nil)
 	noErr(t, err)
 	checked(t, "KF-S1 平台取消", id)
 	if r.Status != "cancelled" || r.CancelReason != "顾客取消" {
 		t.Fatalf("cancelled: %+v", r)
 	}
-	r, err = a.PushCancel(ctx, f.partner, no, "顾客取消", nil)
+	r, err = a.PushCancel(ctx, f.partner, app.PushRef{No: no}, "顾客取消", nil)
 	noErr(t, err)
 	if r.Status != "cancelled" {
 		t.Fatalf("cancelled again: %+v", r)
@@ -253,20 +253,20 @@ func TestPlatformPushAmountMismatch(t *testing.T) {
 		t.Fatalf("%d order.amount_mismatch events", events)
 	}
 	// the platform takes 0.50 back: payout 277.20 − 0.50 = 276.70
-	r, err = a.PushAdjust(ctx, f.partner, no, app.PushAdjustInput{Amount: 50, Reason: "选项加价少传", Ref: "ADJ-1"})
+	r, err = a.PushAdjust(ctx, f.partner, app.PushRef{No: no}, app.PushAdjustInput{Amount: 50, Reason: "选项加价少传", Ref: "ADJ-1"})
 	noErr(t, err)
 	checked(t, "KF-S2 平台扣款 0.50", id)
 	if r.Deducted != 50 || r.Payout != 27670 || r.Total != 37600 {
 		t.Fatalf("KF-S2 after the adjustment: %+v", r)
 	}
 	// the same adjustment again is the same one
-	r, err = a.PushAdjust(ctx, f.partner, no, app.PushAdjustInput{Amount: 50, Reason: "选项加价少传", Ref: "ADJ-1"})
+	r, err = a.PushAdjust(ctx, f.partner, app.PushRef{No: no}, app.PushAdjustInput{Amount: 50, Reason: "选项加价少传", Ref: "ADJ-1"})
 	noErr(t, err)
 	if r.Deducted != 50 {
 		t.Fatalf("the adjustment twice: %+v", r)
 	}
 	// more than the order: refused (D7)
-	_, err = a.PushAdjust(ctx, f.partner, no, app.PushAdjustInput{Amount: 37600, Reason: "全退", Ref: "ADJ-2"})
+	_, err = a.PushAdjust(ctx, f.partner, app.PushRef{No: no}, app.PushAdjustInput{Amount: 37600, Reason: "全退", Ref: "ADJ-2"})
 	if err == nil {
 		t.Fatal("taking back more than the order")
 	}
@@ -445,7 +445,7 @@ func TestPlatformPushStoreAccepts(t *testing.T) {
 	}
 	_, err = a.Accept(ctx, id, 0, f.s.staff)
 	noErr(t, err)
-	r, err = a.PushedOrder(ctx, f.partner, no)
+	r, err = a.PushedOrder(ctx, f.partner, app.PushRef{No: no})
 	noErr(t, err)
 	if r.Status != "accepted" {
 		t.Fatalf("accepted: %+v", r)
@@ -453,13 +453,13 @@ func TestPlatformPushStoreAccepts(t *testing.T) {
 	// ready, then the rider took it: handed over
 	_, err = a.ReadyAll(ctx, id, 1, f.s.staff)
 	noErr(t, err)
-	r, err = a.PushRider(ctx, f.partner, no, app.PushRiderInput{Status: "picked_up"})
+	r, err = a.PushRider(ctx, f.partner, app.PushRef{No: no}, app.PushRiderInput{Status: "picked_up"})
 	noErr(t, err)
 	checked(t, "平台骑手取走", id)
 	if r.Status != "completed" {
 		t.Fatalf("picked up: %+v", r)
 	}
-	_, err = a.PushCancel(ctx, f.partner, no, "太晚了", nil)
+	_, err = a.PushCancel(ctx, f.partner, app.PushRef{No: no}, "太晚了", nil)
 	wantCode(t, err, "ALREADY_DELIVERED")
 
 	// the owner disconnects: STORE_NOT_BOUND

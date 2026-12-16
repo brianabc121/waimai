@@ -75,31 +75,31 @@ func TestSandboxStoreActions(t *testing.T) {
 		return no
 	}
 	no := push()
-	_, err := a.SandboxStoreAction(ctx, p, no, "accept", "")
+	_, err := a.SandboxStoreAction(ctx, p, app.PushRef{No: no}, "accept", "")
 	wantCode(t, err, "NOT_FOUND")
 
 	sandbox(t)
 	before := lastCallback(callbacksOf(t, p.ID, 0))
-	r, err := a.SandboxStoreAction(ctx, p, no, "accept", "")
+	r, err := a.SandboxStoreAction(ctx, p, app.PushRef{No: no}, "accept", "")
 	noErr(t, err)
 	if r.Status != "accepted" {
 		t.Fatalf("accepted: %+v", r)
 	}
-	r, err = a.SandboxStoreAction(ctx, p, no, "ready", "")
+	r, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: no}, "ready", "")
 	noErr(t, err)
 	if r.Status != "ready" || r.ReadyAt == nil {
 		t.Fatalf("ready: %+v", r)
 	}
 	other := push()
-	r, err = a.SandboxStoreAction(ctx, p, other, "reject", "试一下拒单")
+	r, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: other}, "reject", "试一下拒单")
 	noErr(t, err)
 	if r.Status != "rejected" {
 		t.Fatalf("rejected: %+v", r)
 	}
 	third := push()
-	_, err = a.SandboxStoreAction(ctx, p, third, "accept", "")
+	_, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: third}, "accept", "")
 	noErr(t, err)
-	r, err = a.SandboxStoreAction(ctx, p, third, "cancel", "")
+	r, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: third}, "cancel", "")
 	noErr(t, err)
 	if r.Status != "cancelled" {
 		t.Fatalf("cancelled: %+v", r)
@@ -118,11 +118,11 @@ func TestSandboxStoreActions(t *testing.T) {
 		t.Fatalf("cancelled by %q", by)
 	}
 
-	_, err = a.SandboxStoreAction(ctx, p, third, "refund", "")
+	_, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: third}, "refund", "")
 	wantCode(t, err, "NOT_FOUND")
-	_, err = a.SandboxStoreAction(ctx, p, "GF-nope", "accept", "")
+	_, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: "GF-nope"}, "accept", "")
 	wantCode(t, err, "ORDER_NOT_FOUND")
-	_, err = a.SandboxStoreAction(ctx, p, no, "reject", string(make([]rune, 201)))
+	_, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: no}, "reject", string(make([]rune, 201)))
 	wantCode(t, err, "VALIDATION")
 }
 

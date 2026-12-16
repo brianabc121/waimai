@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -103,7 +102,11 @@ type PushResult struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	ReadyAt         *time.Time `json:"ready_at"`
 	Replayed        bool       `json:"replayed"`
-	Ignored         bool       `json:"ignored,omitempty"`
+	// TypedFirst: the store had typed this order in from the platform's
+	// tablet before it came: the push hangs on that order, nothing new was
+	// made, the amounts are the store's (review a8647ba E-3).
+	TypedFirst bool `json:"typed_first"`
+	Ignored    bool `json:"ignored,omitempty"`
 	// BranchID is the store's, for the request log only.
 	BranchID int64 `json:"-"`
 
@@ -363,9 +366,10 @@ func matchPushLines(ctx context.Context, tx pgx.Tx, branchID, brandID, platformI
 }
 
 // PushOrder takes a pushed order (§7.2 ①). The same number of the partner
-// again is answered with the order made the first time (replayed), the
-// order unchanged whatever came this time (KF2). raw is what came, kept
-// sealed for 30 days.
+// on the same platform again is answered with the order made the first time
+// (replayed), the order unchanged whatever came this time (KF2): an
+// aggregator's two platforms may give the same number, each is its own order
+// (review a8647ba E-1). raw is what came, kept sealed for 30 days.
 func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw []byte) (*PushResult, error) {
 	if err := in.check(); err != nil {
 		return nil, err
@@ -377,20 +381,20 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 	var orderID int64
 	replayed := false
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
-			fmt.Sprintf("platform-push:%d:%s", p.ID, in.PlatformOrderNo)); err != nil {
+		platformID, err := pushPlatform(ctx, tx, p, in.Platform)
+		if err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_order_no=$2`,
-			p.ID, in.PlatformOrderNo).Scan(&orderID)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
+			fmt.Sprintf("platform-push:%d:%d:%s", p.ID, platformID, in.PlatformOrderNo)); err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_id=$2 AND platform_order_no=$3`,
+			p.ID, platformID, in.PlatformOrderNo).Scan(&orderID)
 		if err == nil {
 			replayed = true
 			return nil
 		} else if !isNoRows(err) {
-			return err
-		}
-		platformID, err := pushPlatform(ctx, tx, p, in.Platform)
-		if err != nil {
 			return err
 		}
 		shop, err := partnerShopIn(ctx, tx, p, platformID, in.ShopRef)
@@ -421,6 +425,30 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 		}
 		if bp == nil {
 			return ErrStoreNotBound
+		}
+		// the store stopped selling on the platform (设置 › 外卖平台), or the
+		// platform is off: its orders are not taken, as staff typing one are
+		// told (review a8647ba E-4); a store paused for a while still takes
+		// them (§7.8)
+		if !bp.Enabled || !bp.Active {
+			return ErrD(http.StatusUnprocessableEntity, "PLATFORM_OFF", "the store does not sell on "+bp.Name+" now",
+				map[string]any{"shop_ref": shop.ShopRef})
+		}
+		// staff typed this order in from the platform's tablet already (the
+		// same number of the platform the same business day): the push hangs
+		// on that order instead of making a second one (review a8647ba E-3).
+		// The lock is the one staff take typing it in.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
+			fmt.Sprintf("platform-no:%d:%d:%s", b.ID, bp.ID, strings.ToLower(in.PlatformOrderNo))); err != nil {
+			return err
+		}
+		typed, err := platformDuplicate(ctx, tx, b, bp.ID, in.PlatformOrderNo)
+		if err != nil {
+			return err
+		}
+		if typed != nil {
+			orderID = typed.OrderID
+			return a.hangPushOn(ctx, tx, p, b, bp, shop, in, raw, typed)
 		}
 		pp, err := loadPlatformPricer(ctx, tx, b.ID, bp.ID, bp.Markup, bp.RoundStep, brand.IsMain)
 		if err != nil {
@@ -512,6 +540,49 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 	return r, nil
 }
 
+// hangPushOn records a push of an order staff typed in already: the order
+// stays as staff made it (its lines, amounts and commission are theirs), the
+// push only says which partner's number it is, so that the platform's
+// cancel, rider and adjustments find it. our_total is what the order came to
+// when it was made (KF3), 金额不符 when the platform says otherwise.
+func (a *App) hangPushOn(ctx context.Context, tx pgx.Tx, p *OpenPartner, b *Branch, bp *BranchPlatform, shop *PartnerShop,
+	in PushInput, raw []byte, typed *PlatformDuplicate) error {
+	var pushed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1)`, typed.OrderID).Scan(&pushed); err != nil {
+		return err
+	}
+	if pushed {
+		// pushed by another partner of the same platform (the shop was
+		// connected again since): one order has one push
+		return ErrD(http.StatusConflict, "DUPLICATE", "this platform order came already", typed)
+	}
+	var ours int64
+	if err := tx.QueryRow(ctx, `SELECT e.total FROM order_money_events e WHERE e.order_id = $1 AND e.tx = (SELECT f.tx
+		FROM order_money_events f WHERE f.order_id = $1 ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1`, typed.OrderID).Scan(&ours); err != nil {
+		return err
+	}
+	check := "ok"
+	if ours != *in.CustomerPaid {
+		check = "mismatch"
+	}
+	body, err := a.seal(ctx, "platform_push", pushBodyWhat(typed.OrderID), raw)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO platform_pushes (order_id, partner_id, branch_id, platform_id, platform_order_no,
+		shop_ref, platform_paid, our_total, amount_check, unmatched_lines, commission_given, body, accept_mode, typed_first)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,NULL,$10,$11,true)`, typed.OrderID, p.ID, b.ID, bp.ID, in.PlatformOrderNo, shop.ShopRef,
+		*in.CustomerPaid, ours, check, body, p.AcceptMode); err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, b.ID, typed.OrderID, partnerActor(p), "order.platform_push_typed", map[string]any{"partner_id": p.ID,
+		"partner": p.Name, "platform": bp.Name, "platform_no": in.PlatformOrderNo, "total": ours,
+		"platform_paid": *in.CustomerPaid, "amount_check": check}); err != nil {
+		return err
+	}
+	return notify(ctx, tx, Event{BranchID: b.ID, OrderID: typed.OrderID})
+}
+
 func pushBodyWhat(orderID int64) string {
 	return "platform_pushes.body:" + strconv.FormatInt(orderID, 10)
 }
@@ -522,10 +593,11 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 	var acc, ful, pack string
 	err := q.QueryRow(ctx, `SELECT pp.order_id, o.public_no, pp.platform_order_no, pp.shop_ref, pp.amount_check, pp.platform_paid,
 		pp.our_total, o.total, o.currency, pp.unmatched_lines, pp.rider_status, pp.cancel_reason, pp.created_at, o.packed_at,
-		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id
+		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).
 		Scan(&r.orderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
-			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID)
+			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID,
+			&r.TypedFirst)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -561,19 +633,45 @@ func pushStatus(acceptance, fulfillment, packing string) string {
 	return "accepted"
 }
 
-// pushOrderOf is the order of a partner's number.
-func pushOrderOf(ctx context.Context, q Querier, p *OpenPartner, no string) (int64, error) {
-	var id int64
-	err := q.QueryRow(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_order_no=$2`,
-		p.ID, strings.TrimSpace(no)).Scan(&id)
-	if isNoRows(err) {
-		return 0, Err(http.StatusNotFound, "ORDER_NOT_FOUND", "no order of yours has this number")
+// PushRef names a partner's order: its number, and the platform when the
+// partner pushes for several (two of them may give the same number: review
+// a8647ba E-1).
+type PushRef struct {
+	No       string
+	Platform string
+}
+
+// pushOrderOf is the order of a partner's number. Without the platform, a
+// number two of the partner's platforms gave is not guessed.
+func pushOrderOf(ctx context.Context, q Querier, p *OpenPartner, ref PushRef) (int64, error) {
+	var platformID int64
+	if strings.TrimSpace(ref.Platform) != "" {
+		var err error
+		if platformID, err = pushPlatform(ctx, q, p, ref.Platform); err != nil {
+			return 0, err
+		}
 	}
-	return id, err
+	rows, err := q.Query(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_order_no=$2
+		AND ($3 = 0 OR platform_id = $3) ORDER BY order_id LIMIT 2`, p.ID, strings.TrimSpace(ref.No), platformID)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return 0, err
+	}
+	switch len(ids) {
+	case 0:
+		return 0, Err(http.StatusNotFound, "ORDER_NOT_FOUND", "no order of yours has this number")
+	case 1:
+		return ids[0], nil
+	}
+	return 0, ErrD(http.StatusConflict, "PLATFORM_NEEDED", "two of your platforms gave this number: say which with ?platform=",
+		map[string]any{"field": "platform"})
 }
 
 // PushedOrder is the partner's look at one of its orders (§7.2 ⑦).
-func (a *App) PushedOrder(ctx context.Context, p *OpenPartner, no string) (*PushResult, error) {
+func (a *App) PushedOrder(ctx context.Context, p *OpenPartner, no PushRef) (*PushResult, error) {
 	id, err := pushOrderOf(ctx, a.DB, p, no)
 	if err != nil {
 		return nil, err
@@ -582,10 +680,11 @@ func (a *App) PushedOrder(ctx context.Context, p *OpenPartner, no string) (*Push
 }
 
 // PushCancel is the platform cancelling an order (§7.2 ⑤): the customer
-// or the platform called it off. Already handed over: ALREADY_DELIVERED, the
-// platform takes the money back with an adjustment instead. Cancelled
-// already: the same answer again.
-func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no, reason string, at *time.Time) (*PushResult, error) {
+// or the platform called it off. Already handed over, or taken away by the
+// platform's rider (handed over or not: review a8647ba E-5):
+// ALREADY_DELIVERED, the platform takes the money back with an adjustment
+// instead. Cancelled already: the same answer again.
+func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no PushRef, reason string, at *time.Time) (*PushResult, error) {
 	reason = strings.TrimSpace(reason)
 	if n := utf8.RuneCountInString(reason); n < 1 || n > 200 {
 		return nil, OpenFieldError("reason", "why, in 1 to 200 characters")
@@ -600,10 +699,14 @@ func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no, reason string,
 		if err != nil {
 			return err
 		}
+		var rider string
+		if err := tx.QueryRow(ctx, `SELECT rider_status FROM platform_pushes WHERE order_id=$1`, id).Scan(&rider); err != nil {
+			return err
+		}
 		switch {
 		case o.Acceptance == "cancelled" || o.Acceptance == "rejected":
 			return nil
-		case o.Fulfillment == "picked_up":
+		case o.Fulfillment == "picked_up" || rider == "picked_up" || rider == "delivered":
 			return Err(http.StatusConflict, "ALREADY_DELIVERED", "the order was handed over already; take the money back with an adjustment")
 		}
 		// first: the platform called it off, it is not told back (order.cancelled_by_store)
@@ -631,7 +734,7 @@ var pushRiderOrder = map[string]int{"assigned": 1, "arrived": 2, "picked_up": 3,
 // PushRider notes the platform's rider. An update older than the newest
 // one kept is ignored (§7.7). When the rider took a packed order away the
 // order is handed over, as staff would tap it.
-func (a *App) PushRider(ctx context.Context, p *OpenPartner, no string, in PushRiderInput) (*PushResult, error) {
+func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in PushRiderInput) (*PushResult, error) {
 	if _, ok := pushRiderOrder[in.Status]; !ok {
 		return nil, OpenFieldError("status", "assigned, arrived, picked_up, delivered or failed")
 	}
@@ -695,8 +798,11 @@ type PushAdjustInput struct {
 }
 
 // PushAdjust records what the platform took back as a platform deduction
-// (KF5: the same RecordPlatformDeduction staff use, D7 and D11 as ever).
-func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no string, in PushAdjustInput) (*PushResult, error) {
+// (KF5: what RecordPlatformDeduction does for staff, D7 and D11 as ever).
+// Its number is kept as long as the order: the same number again, however
+// late, is the same deduction, and with another amount a conflict (review
+// a8647ba E2-5).
+func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no PushRef, in PushAdjustInput) (*PushResult, error) {
 	ref, err := pushText(in.Ref, 80, "ref")
 	if err != nil {
 		return nil, err
@@ -718,8 +824,34 @@ func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no string, in Push
 	if err != nil {
 		return nil, err
 	}
-	key := fmt.Sprintf("push-adj:%d:%x", p.ID, sha256.Sum256([]byte(ref)))
-	if _, err := a.RecordPlatformDeduction(ctx, id, in.Amount, PushCommissionReason+"："+reason, key, partnerActor(p)); err != nil {
+	actor := partnerActor(p)
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		o, err := lockOrder(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		var had int64
+		err = tx.QueryRow(ctx, `SELECT amount FROM platform_adjust_refs WHERE order_id=$1 AND ref=$2`, id, ref).Scan(&had)
+		if err == nil {
+			if had != in.Amount {
+				return ErrD(http.StatusConflict, "IDEMPOTENCY_CONFLICT", "this adjustment number was recorded with another amount",
+					map[string]any{"field": "ref", "amount": had})
+			}
+			return nil
+		} else if !isNoRows(err) {
+			return err
+		}
+		refundID, err := recordPlatformDeduction(ctx, tx, o, in.Amount, PushCommissionReason+"："+reason, actor)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO platform_adjust_refs (order_id, ref, partner_id, amount, refund_id)
+			VALUES ($1,$2,$3,$4,$5)`, id, ref, p.ID, in.Amount, refundID); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+	})
+	if err != nil {
 		return nil, err
 	}
 	return a.pushResult(ctx, a.DB, p, id)

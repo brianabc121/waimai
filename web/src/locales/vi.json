@@ -16608,6 +16608,7 @@
  "oa.p.o.rider_st.failed": "giao không được",
  "oa.p.o.cancelled": "Nền tảng hủy: {why}",
  "oa.p.o.given": "hoa hồng do nền tảng gửi",
+ "oa.p.o.typed_first": "Nhân viên đã nhập tay đơn này trước khi nền tảng gửi đến: đơn gửi đến được gắn vào đơn này, không tạo đơn thứ hai; hàng và số tiền theo đơn nhập tay.",
  "oa.p.r.title": "Đơn gửi đến bị lệch tiền",
  "oa.p.r.hint": "Những đơn mà số khách trả theo nền tảng khác với số chúng tôi tính theo giá nền tảng. Số tiền không tự đổi; nếu nền tảng trả thiếu, hãy ghi khoản nền tảng trừ trong đơn.",
  "oa.p.r.too_long": "Đã chọn hơn 31 ngày: hãy xem đơn gửi đến theo từng tháng",

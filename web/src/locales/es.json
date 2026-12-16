@@ -16608,6 +16608,7 @@
  "oa.p.o.rider_st.failed": "fallido",
  "oa.p.o.cancelled": "Cancelado por la plataforma: {why}",
  "oa.p.o.given": "comisión indicada por la plataforma",
+ "oa.p.o.typed_first": "El personal registró este pedido a mano antes de que la plataforma lo enviara: el envío se vinculó a él y no se creó un segundo pedido; los productos e importes son los registrados.",
  "oa.p.r.title": "Pedidos recibidos con importes distintos",
  "oa.p.r.hint": "Pedidos en los que lo que la plataforma dice que pagó el cliente no coincide con nuestro cálculo a sus precios. Los importes no cambian; si la plataforma pagó menos, registre un descuento en el pedido.",
  "oa.p.r.too_long": "Eligió más de 31 días: vea los pedidos recibidos de mes en mes",

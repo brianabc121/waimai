@@ -99,7 +99,7 @@ var SandboxActions = []string{"accept", "reject", "ready", "cancel"}
 // SandboxStoreAction plays the store for a partner on the sandbox: the order
 // changes as if the store's staff did it, and the partner's callbacks go out
 // as they would. On the live site there is no such thing (404).
-func (a *App) SandboxStoreAction(ctx context.Context, p *OpenPartner, no, action, reason string) (*PushResult, error) {
+func (a *App) SandboxStoreAction(ctx context.Context, p *OpenPartner, no PushRef, action, reason string) (*PushResult, error) {
 	if !a.OpenSandbox {
 		return nil, ErrNotFound
 	}

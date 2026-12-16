@@ -339,6 +339,8 @@ export interface PlatformInfo {
 export interface PlatformPush {
   partner_id: number; partner_name: string; amount_check: 'ok' | 'mismatch'; platform_paid: number; our_total: number; difference: number
   unmatched_lines: number; commission_given: boolean; rider_status: string; rider_name: string; rider_at: string | null; cancel_reason: string
+  // staff typed the order in before it was pushed: the push hangs on it
+  typed_first: boolean
   unmatched: { order_item_ids: number[]; ref: string; name: string }[]
 }
 export interface PlatformQuote {

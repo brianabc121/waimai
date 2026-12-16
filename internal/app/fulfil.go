@@ -519,7 +519,22 @@ func (a *App) packTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, bags int, a
 			return err
 		}
 	}
-	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+	if err := notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders}); err != nil {
+		return err
+	}
+	// a pushed order the platform's rider took away or delivered before it
+	// was packed here is handed over as it is packed, as it would have been
+	// had it been packed first (PushRider; review a8647ba E-5)
+	var gone bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1 AND rider_status IN ('picked_up', 'delivered'))`,
+		o.ID).Scan(&gone); err != nil {
+		return err
+	}
+	if gone && o.ServiceType == "pickup" {
+		o.Packing, o.Fulfillment = "packed", next
+		return a.handoff(ctx, tx, o, actor)
+	}
+	return nil
 }
 
 // ReadyAll is the open API's "the order is ready" (docs/OPEN_API_DESIGN.md

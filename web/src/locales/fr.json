@@ -16608,6 +16608,7 @@
  "oa.p.o.rider_st.failed": "échec",
  "oa.p.o.cancelled": "Annulée par la plateforme : {why}",
  "oa.p.o.given": "commission fournie par la plateforme",
+ "oa.p.o.typed_first": "L’équipe a saisi cette commande avant que la plateforme ne l’envoie : l’envoi y a été rattaché et aucune seconde commande n’a été créée ; les articles et montants sont ceux saisis.",
  "oa.p.r.title": "Commandes reçues aux montants différents",
  "oa.p.r.hint": "Commandes où ce que la plateforme dit que le client a payé diffère de notre calcul à ses prix. Les montants ne sont pas modifiés ; si la plateforme a payé moins, enregistrez une retenue dans la commande.",
  "oa.p.r.too_long": "Plus de 31 jours choisis : consultez les commandes reçues un mois à la fois",

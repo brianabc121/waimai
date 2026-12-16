@@ -301,6 +301,18 @@ func (s *Server) openBalanceRows(ctx context.Context, bid, cust int64, pii bool)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if cust != 0 {
+		// the store's page lists the 500 who hold the most; one customer is
+		// looked up by itself (review a8647ba B-6)
+		credit.Holders = []app.CreditHolder{}
+		h, err := s.App.StoreCreditOf(ctx, bid, cust)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if h != nil {
+			credit.Holders = append(credit.Holders, *h)
+		}
+	}
 	stored, err := s.App.BranchStored(ctx, bid, cust)
 	if err != nil {
 		return nil, nil, nil, err

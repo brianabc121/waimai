@@ -38,6 +38,10 @@ func TestPlatformPrice(t *testing.T) {
 		{300, 1500, 100, 300},   // 好吃党 Grab: 米饭 3.00 × 1.15 = 3.45 → 3.00
 		{5800, 2000, 100, 7000}, // 一品湘 Grab: 小炒肉 58.00 × 1.2 = 69.60 → 70.00
 		{300, 2000, 100, 400},   // 一品湘 Grab: 米饭 3.00 × 1.2 = 3.60 → 4.00
+		// KF-S6, KF-S7 (审查 a8647ba F-1, F-2): the platform's default markup goes 0 → 5%, and a
+		// shop's own markup set to 20% after a catalog already went out
+		{16900, 500, 100, 17700},  // KF-S6: 169.00 × 1.05 = 177.45 → 177.00
+		{17400, 2000, 100, 20900}, // KF-S7: 174.00 × 1.2 = 208.80 → 209.00
 	} {
 		if got := PlatformPrice(c.price, c.markup, c.step); got != c.want {
 			t.Errorf("PlatformPrice(%d, %d, %d) = %d, want %d", c.price, c.markup, c.step, got, c.want)
@@ -176,6 +180,20 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines: []Line{{Key: "chicken", Amount: 41000}, {Key: "unmatched", Amount: 4500}},
 			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true}},
 			want{tax: 4875, total: 45500, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{4393, 482}}},
+		// KF-S5 (审查 a8647ba C2-2): a pickup at a store with no tax, service or packaging, tea
+		// 120.00 + water 180.00 = 300.00, the key's half off: 150.00 off, 120 × 0.5 = 60.00 and
+		// 180 × 0.5 = 90.00 by line, 150.00 to pay.
+		{"KF-S5 密钥打5折", Input{
+			Lines:       []Line{{Key: "tea", Amount: 12000}, {Key: "water", Amount: 18000}},
+			Adjustments: []Adjustment{{Kind: "staff_percent", Stage: StageStaff, PercentBP: 5000}}},
+			want{staff: 15000, total: 15000, disc: []int64{6000, 9000}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// KF-S5 after an add-on of 60 waters (60 × 180.00 = 10,800.00): 11,100.00 half off =
+		// 5,550.00 off, 5,400.00 of it on the new line; 5,550.00 to pay. The key's day counts
+		// 150.00 + 5,400.00 = 5,550.00.
+		{"KF-S5 加单 60 瓶水", Input{
+			Lines:       []Line{{Key: "tea", Amount: 12000}, {Key: "water", Amount: 18000}, {Key: "water60", Amount: 1080000}},
+			Adjustments: []Adjustment{{Kind: "staff_percent", Stage: StageStaff, PercentBP: 5000}}},
+			want{staff: 555000, total: 555000, disc: []int64{6000, 9000, 540000}, svcs: []int64{0, 0, 0}, taxs: []int64{0, 0, 0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{

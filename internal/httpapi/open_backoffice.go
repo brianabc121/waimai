@@ -210,6 +210,8 @@ var keyMoneyOpen = map[string]bool{
 }
 
 // keyBodyMoves reads the body of a route in keyMoneyFields and puts it back.
+// A field is matched as the handler's binding matches it, without regard to
+// case ("Pay" is pay: review a8647ba B-1).
 func keyBodyMoves(c *gin.Context, fields []string) bool {
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 	c.Request.Body = io.NopCloser(bytes.NewReader(body))
@@ -220,9 +222,14 @@ func keyBodyMoves(c *gin.Context, fields []string) bool {
 	if json.Unmarshal(body, &m) != nil {
 		return false
 	}
-	for _, f := range fields {
-		if v, ok := m[f]; ok && strings.TrimSpace(string(v)) != "null" {
-			return true
+	for k, v := range m {
+		if strings.TrimSpace(string(v)) == "null" {
+			continue
+		}
+		for _, f := range fields {
+			if strings.EqualFold(k, f) {
+				return true
+			}
 		}
 	}
 	return false

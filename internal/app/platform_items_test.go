@@ -61,7 +61,7 @@ func TestPlatformMatchLater(t *testing.T) {
 	checked(t, "KC-S36 B 退掉 1 杯", idB)
 	inC := teaPush(f, "g-555", "港式奶茶", 1, 8500)
 	idC := push("KC-S36 C 推来，未对应", inC)
-	_, err = a.PushCancel(ctx, f.partner, inC.PlatformOrderNo, "顾客取消", nil)
+	_, err = a.PushCancel(ctx, f.partner, app.PushRef{No: inC.PlatformOrderNo}, "顾客取消", nil)
 	noErr(t, err)
 	checked(t, "KC-S36 C 平台取消", idC)
 	// two lines of one order reading the same (one name, one price): left
@@ -227,7 +227,7 @@ func TestAdminPushMonitor(t *testing.T) {
 	gone := f.kfs1(uniq("GF-"), 37600)
 	_, err = a.PushOrder(ctx, f.partner, gone, nil)
 	noErr(t, err)
-	_, err = a.PushCancel(ctx, f.partner, gone.PlatformOrderNo, "顾客取消", nil)
+	_, err = a.PushCancel(ctx, f.partner, app.PushRef{No: gone.PlatformOrderNo}, "顾客取消", nil)
 	noErr(t, err)
 
 	sum, err := a.AdminPushSummary(ctx, since)

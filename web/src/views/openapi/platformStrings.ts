@@ -68,6 +68,8 @@ extend({
   'oa.p.o.rider_st.picked_up': ['已取走', 'picked up'], 'oa.p.o.rider_st.delivered': ['已送达', 'delivered'], 'oa.p.o.rider_st.failed': ['送不到', 'failed'],
   'oa.p.o.cancelled': ['平台取消：{why}', 'Called off by the platform: {why}'],
   'oa.p.o.given': ['佣金由平台推来', 'commission given by the platform'],
+  'oa.p.o.typed_first': ['这张单店员先手录过，平台推来时挂到了这张单上，没有再建一张；商品和金额按手录的算。',
+    'Staff typed this order in before the platform pushed it: the push was attached to it and no second order was made; its goods and amounts are as typed.'],
   // the reconciliation page
   'oa.p.r.title': ['平台推单金额不符', 'Pushed orders whose amounts differ'],
   'oa.p.r.hint': ['平台说的顾客实付和我们按平台单价算的不一样的单。订单金额不自动改；确认平台少给了，在订单里记一笔平台扣款。',
