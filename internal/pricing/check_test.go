@@ -246,6 +246,22 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 8000},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
 			want{goods: 3000, total: 43000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// GZ-S9 (GZ4, GZ10): the customer moves the order to 萨尔塞多村 before the store
+		// accepts it, 380 − 30 + 69 = 419.00; asks to move back to 马卡蒂 CBD; the store adds
+		// rice 159.00 (380 + 159 − 30 + 69 = 578.00) and then says yes, priced as the order is
+		// then: 539 − 30 + 49 = 558.00, not the 399.00 quoted to the customer.
+		{"GZ-S9 顾客接单前自己改到萨尔塞多村", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 6900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 41900, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"GZ-S9 店里加单卤肉饭 159", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}, {Key: "rice", Amount: 15900}}, Fees: Fees{Delivery: 6900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 57800, disc: []int64{2115, 885}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		{"GZ-S9 店里同意改回马卡蒂 CBD，按那一刻的订单重算", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}, {Key: "rice", Amount: 15900}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 55800, disc: []int64{2115, 885}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{

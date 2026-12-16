@@ -46,6 +46,7 @@ import { orderNoteText } from '../notes'
 import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import OrderChangeLog from './OrderChangeLog.vue'
+import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
@@ -260,6 +261,12 @@ async function edited() {
   editDone.value = t('oe.saved')
   await refreshNow()
 }
+// the customer's request answered (§7)
+async function requestDone(_o: Order, text: string) {
+  editDone.value = text
+  await refreshNow()
+}
+const waitingRequest = (o: Order) => o.change_request?.status === 'pending' ? o.change_request : null
 
 function assign(o: Order, e: Event) {
   const el = e.target as HTMLSelectElement, id = Number(el.value)
@@ -425,6 +432,8 @@ const guideCard = computed(() => {
           </div>
           <div v-if="pendingAddon(o)" class="banner warn small" style="margin-top:8px" data-testid="addon-pending-tag">
             {{ t('ao.pending_head', { n: lineCount(pendingAddon(o)!.lines), s: money(pendingSum(o), o.currency) }) }}</div>
+          <div v-if="waitingRequest(o)" class="banner warn small" style="margin-top:8px" data-testid="change-request-tag">
+            {{ t('oe.rq.tag', { n: leftMin(waitingRequest(o)!.expires_at) }) }}</div>
         </button>
       </div>
 
@@ -498,6 +507,8 @@ const guideCard = computed(() => {
             <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" :currency="selected.currency" />
           </div>
           <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
+          <ChangeRequestBar v-if="waitingRequest(selected)" :key="'crb' + waitingRequest(selected)!.id" :order="selected"
+            :can-answer="can('order.edit')" @done="requestDone" />
 
           <div v-if="pendingAddon(selected)" class="banner warn stack" data-testid="addon-pending">
             <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>

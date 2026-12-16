@@ -32,6 +32,7 @@ var workerTasks = []struct {
 }{
 	{"expire_pending", workerTick},
 	{"expire_addons", workerTick},
+	{"expire_change_requests", workerTick},
 	{"release_scheduled", workerTick},
 	{"rider_calls", workerTick},
 	{"rider_trips", tripInterval},
@@ -258,6 +259,7 @@ func (w *Worker) tickOrders(ctx context.Context) {
 		return n, err
 	})
 	w.runTask(ctx, "expire_addons", a.ExpireAddons)
+	w.runTask(ctx, "expire_change_requests", a.ExpireChangeRequests)
 	w.runTask(ctx, "release_scheduled", a.ReleaseScheduled)
 	w.runTask(ctx, "rider_calls", a.SweepRiderCalls)
 	if time.Since(w.lastTrips) > tripInterval {
