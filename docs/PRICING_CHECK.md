@@ -354,7 +354,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 编号 | 规则 |
 |---|---|
 | PS1 | **配送页不算钱**（`doorDue`、`doorDueSQL`、`RiderCashHeld`）：每单“门口要收”= 订单的 `due`（应付 − 余额付的 − 次卡付的 − 已预付的），已付的单是 0，外卖平台的单是 0（平台收）；栏底“门口要收合计”：中栏（`awaiting_handoff`、`delivery_failed`、`awaiting_pickup`）和右栏（`out_for_delivery`、`arrived`）各自每单相加（`due_mid`、`due_right`），后端算；“骑手手里现金”= 这个骑手在这家店还没核款（`pending`）的实收相加（`cash_held`），不管哪天收的，和核款页同一张表 |
-| PS2 | **店员替骑手确认送达**（`RiderBack`，`POST /merchant/branches/{bid}/riders/{rid}/back`，要“处理订单”权限）：骑手回到店里，店员一次确认他手里还没点送达的单，每单“送到了”（带现金实收或门口在线付）或“送失败带回”（必须写原因，走 `failTx`）。送到了的走 `deliverTx`，和骑手点送达一模一样（P1、P4、P6、P9、P13 照旧，预付单多扣的余额照样退回 `returnOverpaid`），只是：操作人记店员、审计带骑手；**现金记在送这单的骑手名下**（`cash_collections.rider_id` = 任务的骑手），收钱的日子按点的那一刻（P3）；**不记送达点**（骑手在店里，位置不是顾客门口，`dropPin` 不跑）。每单带店员看到的“门口要收”（`due`），和现在的不一样回 409 `AMOUNT_CHANGED`（带这单和现在的数），整批什么都不记；骑手不是这单的骑手回 `NOT_THEIRS`；骑手自己已经在手机上点了同样结果的单跳过，不重复记。整批一个事务，带 `Idempotency-Key` |
+| PS2 | **店员替骑手确认送达**（`RiderBack`，`POST /merchant/branches/{bid}/riders/{rid}/back`，要“处理订单”权限）：骑手回到店里，店员一次确认骑手手里还没点送达的单，每单“送到了”（带现金实收或门口在线付）或“送失败带回”（必须写原因，走 `failTx`）。送到了的走 `deliverTx`，和骑手点送达一模一样（P1、P4、P6、P9、P13 照旧，预付单多扣的余额照样退回 `returnOverpaid`），只是：操作人记店员、审计带骑手；**现金记在送这单的骑手名下**（`cash_collections.rider_id` = 任务的骑手），收钱的日子按点的那一刻（P3）；**不记送达点**（骑手在店里，位置不是顾客门口，`dropPin` 不跑）。每单带店员看到的“门口要收”（`due`），和现在的不一样回 409 `AMOUNT_CHANGED`（带这单和现在的数），整批什么都不记；骑手不是这单的骑手回 `NOT_THEIRS`；骑手自己已经在手机上点了同样结果的单跳过，不重复记。整批一个事务，带 `Idempotency-Key` |
 | PS3 | **一键交回**（`HandIn`，`POST /merchant/branches/{bid}/riders/{rid}/hand-in`，要“核款”权限）：应交回 = 这个骑手在这家店所有还没核款的实收相加（PS1 的那个数，包括刚确认的）。店员填实交，**等于应交回才做**：每条记交回 = 实收（`reconciled`），按交回那一刻进钱箱（P3），审计每条带 `hand_in`，另记一条 `cash.hand_in`；**不相等回 409 `HAND_IN_DIFF`（带应交回、实交、差多少），什么都不改**，不自动分摊差额，到核款页一单一单记。少收的单（P2）照样交回实收的那份，差额之后在核款页“补收了 / 差额不收了”。骑手手里没有回 `NOTHING_HELD`。同一个 `Idempotency-Key` 再点回第一次的结果 |
 | PS4 | **撤回派单、撤回出发、改派、平台骑手取走不动钱**：都不写金额、现金、余额。撤回出发只在这单没有 `cash_collections`（还没在门口收过钱）时能做，否则 409 `COLLECTED`；撤回出发后换人送，现金记在最后送达的骑手名下（样例 PS-S5） |
 
@@ -2256,7 +2256,7 @@ GZ-S1 的店（马卡蒂 CBD 配送费 49.00），不设税、服务费、包装
 
 ### PS-S5 撤回出发后换人送（`TestPricingCheckSamples`、真库测试 `TestPricingSamplePSS5_UndoThenAnotherRider`，规则 PS4、PS2）
 
-同 PS-S1 的店，商品 F 251.00：应付 251 + 49 = **300.00**，货到付款没付，派给 Jun，Jun 点了确认取餐还没离店；店员“撤回出发”，再派给 Mark，Mark 回来店员替他确认送达、收 300.00。现金 **300.00** 记在 Mark 名下，Jun 手里 **0**；替 Jun 确认这一单回 `NOT_THEIRS`。
+同 PS-S1 的店，商品 F 251.00：应付 251 + 49 = **300.00**，货到付款没付，派给 Jun，Jun 点了确认取餐还没离店；店员“撤回出发”，再派给 Mark，Mark 回来店员替 Mark 确认送达、收 300.00。现金 **300.00** 记在 Mark 名下，Jun 手里 **0**；替 Jun 确认这一单回 `NOT_THEIRS`。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 
