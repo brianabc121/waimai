@@ -641,14 +641,21 @@ function openMap() { hintsOpen.value = false; picking.value = true }
 // The location the customer sent the store in its chat today (§6, Q6).
 interface ChatLoc { lat: number; lng: number; acc?: number; name?: string; addr?: string; note?: string; at: string }
 const chatLoc = ref<ChatLoc | null>(null)
+// The number is a customer's account: the order goes into that account's
+// "My orders", so the staff check they typed it right (brian 2026-12-16).
+const phoneAccount = ref(false)
 let chatTimer = 0
 watch(phoneE164, ph => {
   clearTimeout(chatTimer)
   chatLoc.value = null
+  phoneAccount.value = false
   if (appendId || ph.replace(/\D/g, '').length < 7) return
   chatTimer = window.setTimeout(async () => {
-    const r = await get<{ location: ChatLoc | null }>(`${base}/chat-location?phone=${encodeURIComponent(ph)}`).catch(() => ({ location: null }))
-    if (phoneE164.value === ph) chatLoc.value = r.location
+    const q = encodeURIComponent(ph)
+    const [r, acct] = await Promise.all([
+      get<{ location: ChatLoc | null }>(`${base}/chat-location?phone=${q}`).catch(() => ({ location: null })),
+      get<{ account: boolean }>(`${base}/phone-account?phone=${q}`).catch(() => ({ account: false }))])
+    if (phoneE164.value === ph) { chatLoc.value = r.location; phoneAccount.value = acct.account }
   }, 400)
 })
 const chatAgo = computed(() => chatLoc.value ? Math.max(1, Math.round((now.value - new Date(chatLoc.value.at).getTime()) / 60000)) : 0)
@@ -1269,6 +1276,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
           <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
             <label class="inp"><span class="cc">+{{ dial }}</span><input v-model="f.phone" data-testid="mo-phone" inputmode="tel" @blur="f.phone = f.phone.trim().startsWith('+') ? f.phone : localDigits(dial, f.phone)" /></label></div>
+          <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
           <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
           <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
             <div class="srcs"><button v-for="s in SOURCES" :key="s" :class="{ on: f.source === s }" :data-testid="'mo-src-' + s" @click="f.source = s">{{ t('vo.src.' + s) }}</button></div></div>
@@ -1612,6 +1620,7 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
 .inp.ask { border-color: #d59a00; background: #fff4d6; }
 .inp .got { font-size: 11px; background: #e3f2e8; color: #2f7d4f; border-radius: 5px; padding: 0 6px; font-weight: 600; font-style: normal; white-space: nowrap; }
 .askc { color: #7a5200; }
+.acctc { color: #7a5200; line-height: 1.4; }
 .drop .weak { padding: 6px 12px; font-size: 12px; color: #7a5200; background: #fff4d6; border-bottom: 1px solid var(--row); }
 .drop .hint { padding: 6px 12px; font-size: 12px; color: var(--muted); background: var(--paper); }
 .pick .inp { background: #fff; border-color: var(--brand); font-weight: 700; font-size: 15px; }

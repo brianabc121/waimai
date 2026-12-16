@@ -65,6 +65,8 @@ var keyNeverParts = []string{
 	// customers' and staff's chats: their words stay out of the API
 	"/chats", "/im/", "/support", "/rider-chats", "/messages", "/typing", "/chat-location", "/chat-order",
 	"/chat-unfurl", "/chat-cards", "/memories", "/assist-cases",
+	// whether a number has a customer account: no list to check numbers against
+	"/phone-account",
 	// what spends the platform's AI tokens
 	"/assistant/try", "/image-imports", "/translations/retranslate", "/translate",
 	// a person at work: counting the drawer, their own requests

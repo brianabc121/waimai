@@ -20,6 +20,7 @@ func (s *Server) memberRoutes(auth *gin.RouterGroup) {
 	auth.PUT("/merchant/branches/:bid/members/:no", s.saveMember)
 	auth.GET("/merchant/branches/:bid/address-hints", s.addressHints)
 	auth.GET("/merchant/branches/:bid/chat-location", s.deskChatLocation)
+	auth.GET("/merchant/branches/:bid/phone-account", s.deskPhoneAccount)
 	auth.GET("/merchant/branches/:bid/desk-zones", s.deskZones)
 	auth.POST("/merchant/branches/:bid/address-parse", s.deskAddressParse)
 	auth.POST("/merchant/branches/:bid/staff-quotes", s.staffQuote)
@@ -93,6 +94,15 @@ func (s *Server) deskChatLocation(c *gin.Context) {
 	if bid, ok := branchScope(c, pManual); ok {
 		l, err := s.App.DeskChatLocation(c, bid, c.Query("phone"))
 		reply(c, gin.H{"location": l}, err)
+	}
+}
+
+// deskPhoneAccount: whether the number typed on the order desk is a
+// customer's account, whose "My orders" the order will show in.
+func (s *Server) deskPhoneAccount(c *gin.Context) {
+	if _, ok := branchScope(c, pManual); ok {
+		has, err := s.App.PhoneIsCustomer(c, c.Query("phone"))
+		reply(c, gin.H{"account": has}, err)
 	}
 }
 

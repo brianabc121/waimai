@@ -63,6 +63,21 @@ func (a *App) DeskChatLocation(ctx context.Context, branchID int64, phone string
 	return &DeskLocation{ChatLocation: l, At: at}, nil
 }
 
+// PhoneIsCustomer says whether a customer signs in with this number. An
+// order the store places with it goes into that account's "My orders"
+// (PlaceStaffOrder links it by phone, and a later sign-in takes the ones
+// placed before), so the order desk asks staff to check the number they
+// typed (brian 2026-12-16). Only yes or no: nothing of the account.
+func (a *App) PhoneIsCustomer(ctx context.Context, phone string) (bool, error) {
+	phone = memberPhone(phone)
+	if !memberPhoneRe.MatchString(phone) {
+		return false, nil
+	}
+	var ok bool
+	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE phone=$1)`, phone).Scan(&ok)
+	return ok, err
+}
+
 // ---- short map links ----
 
 const (

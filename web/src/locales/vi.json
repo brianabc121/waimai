@@ -2271,6 +2271,7 @@
  "vo.more_weak": "Tìm kiếm địa điểm của Google chưa được bật, kết quả bên dưới có thể chỉ có tên đường. Hãy nhờ quản trị viên nền tảng kiểm tra trong \"Cài đặt khóa\".",
  "vo.place_tag": "Địa điểm",
  "vo.unit_ask": "Đây là một địa điểm có tên (tòa nhà, khu dân cư, trung tâm thương mại): hãy hỏi khách tòa, tầng và số phòng để tài xế tìm được.",
+ "vo.phone_account": "Số này đã có tài khoản khách hàng: đơn sẽ hiện trong «Đơn hàng của tôi» của chủ số. Hãy kiểm tra lại số.",
  "vo.view": "🔍 Xem",
  "vo.view_short": "Xem",
  "vo.view_hint": "Mở vị trí này trên Google Maps trong cửa sổ mới",
