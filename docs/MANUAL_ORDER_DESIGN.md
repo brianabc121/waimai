@@ -8,6 +8,7 @@
 > - 加料和口味换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）
 > - “看图点菜”PR #118 加过，brian 要求去掉，PR #137 删了，外卖下单只用编号/名称输入
 > - 地址框见 [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)、[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md)；号码已注册平台账号时提示店员核对（PR #480）
+> - 外卖下单页改版（brian 2026-12-17）：规格、加料、口味在每行商品详情里选，去掉最右窄栏（待接单、最近代客单）和底栏的客户来源，见下面“2026-12-17 更新”
 >
 > 还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列
 
