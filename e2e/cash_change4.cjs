@@ -83,8 +83,9 @@ try {
   }
   await set.locator(tid('dp-float-save')).click()
   await set.waitFor({ state: 'detached' })
-  await desk.locator(`${tid('dp-float-set')}:has-text("下班交回")`).waitFor()
-  expect(amounts(await desk.locator(tid('dp-float-set')).innerText()).includes(1000), 'the button says ₱1,000')
+  // the board is read again after saving: wait for the new amount, not the words (下班交回 may be there already)
+  await until(async () => amounts(await desk.locator(tid('dp-float-set')).innerText({ timeout: 1000 })).includes(1000), 'the button says ₱1,000')
+  expect((await desk.locator(tid('dp-float-set')).innerText()).includes('下班交回'), 'the button says 下班交回')
   step('the owner set the float: ₱1,000, back at the end of the shift, ₱100 × 6 + ₱50 × 8')
 
   // ---- rider2 has none yet; the desk gives it ----
