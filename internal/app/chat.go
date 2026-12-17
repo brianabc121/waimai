@@ -1175,13 +1175,16 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 
 // ChatLine is one message of this system's copy.
 type ChatLine struct {
-	ID      int64     `json:"id"`
-	Sender  string    `json:"sender"`
-	Staff   string    `json:"staff,omitempty"`
-	Kind    string    `json:"kind"`
-	Body    string    `json:"body"`     // the text; the address of a picture
-	OrderNo string    `json:"order_no"` // of an order card
-	SentAt  time.Time `json:"sent_at"`
+	ID     int64  `json:"id"`
+	Sender string `json:"sender"`
+	Staff  string `json:"staff,omitempty"`
+	Kind   string `json:"kind"`
+	Body   string `json:"body"` // the text; the address of a picture
+	// OrderNo, PublicNo: an order card's order, by its number (订单编号,
+	// the 订单查询 page opens it) and the store's own (Hippo-5)
+	OrderNo  string    `json:"order_no"`
+	PublicNo string    `json:"public_no"`
+	SentAt   time.Time `json:"sent_at"`
 	// Brand is the brand a customer's message was written to.
 	Brand string `json:"brand,omitempty"`
 	// Bot: the message assistant wrote it; Case is the inquiry it belongs to
@@ -1235,7 +1238,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 		before = 1 << 62
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.sender, COALESCE(NULLIF(u.display_name,''), u.username, ''), m.kind, m.body,
-			COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END,
+			COALESCE(o.order_no, ''), COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END,
 			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, ''), m.recalled_at IS NOT NULL, m.sealed
 		FROM chat_messages m LEFT JOIN users u ON u.id=m.staff_user_id LEFT JOIN orders o ON o.id=m.order_id
 			LEFT JOIN brands mb ON mb.id=m.brand_id
@@ -1247,7 +1250,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	for rows.Next() {
 		var l ChatLine
 		var sealed []byte
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled, &sealed); err != nil {
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.PublicNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled, &sealed); err != nil {
 			return nil, err
 		}
 		l.Body = a.words(ctx, "chat_messages", l.ID, l.Body, sealed)

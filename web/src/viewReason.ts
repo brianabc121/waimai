@@ -7,7 +7,9 @@ import { reactive } from 'vue'
 
 export interface ViewWhy { reason: 'report' | 'support' | 'dispute' | 'other'; note: string }
 
-export const viewAsk = reactive<{ open: boolean; answer: ((w: ViewWhy | null) => void) | null }>({ open: false, answer: null })
+// what is opened: a conversation, or an order's contacts on 订单查询 (docs/ORDER_NO_DESIGN.md §6.3)
+export type ViewWhat = 'chat' | 'contacts'
+export const viewAsk = reactive<{ open: boolean; what: ViewWhat; answer: ((w: ViewWhy | null) => void) | null }>({ open: false, what: 'chat', answer: null })
 
 const KEY = 'view_reasons'
 const KEEP = 30 * 60 * 1000
@@ -20,6 +22,7 @@ function convOf(path: string): string {
   if ((m = /\/rider-chats\/(\d+)/.exec(p))) return `rider:${m[1]}`
   if ((m = /\/groups\/(\d+)/.exec(p))) return `group:${m[1]}`
   if ((m = /^\/admin\/assistant\/(?:debug\/)?cases\/(\d+)/.exec(p))) return `case:${m[1]}`
+  if ((m = /^\/admin\/orders\/(\d+)\/contacts/.exec(p))) return `order:${m[1]}`
   return p
 }
 
@@ -40,6 +43,7 @@ export function askViewReason(path: string): Promise<ViewWhy | null> {
   if (!waiting) {
     waiting = new Promise<ViewWhy | null>(resolve => {
       viewAsk.answer = w => { viewAsk.open = false; viewAsk.answer = null; waiting = null; resolve(w) }
+      viewAsk.what = /^\/admin\/orders\/\d+\/contacts/.test(path) ? 'contacts' : 'chat'
       viewAsk.open = true
     })
   }

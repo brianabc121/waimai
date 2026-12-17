@@ -18,6 +18,7 @@ import { cardKey, cardLine, lookCards, type CardMsg, type CardRef, type CardView
 import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import { stickerLine } from '../../stickers'
+import { orderNoText } from '../../orderNo'
 
 extend({
   'ax.search': ['搜索店名、顾客、手机号、订单号', 'Search store, customer, phone or order no.'],
@@ -48,7 +49,7 @@ interface Row {
   brand_name?: string
 }
 interface Report { id: number; reported_by: 'customer' | 'store'; staff?: string; reason: string; detail: string; created_at: string; resolved_at: string | null }
-interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; sent_at: string; brand?: string; bot?: boolean; case?: number; cards?: CardRef[]; msg?: string; recalled?: boolean }
+interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; public_no: string; sent_at: string; brand?: string; bot?: boolean; case?: number; cards?: CardRef[]; msg?: string; recalled?: boolean }
 // the store, with the brand the customer wrote to when it is not the store's own name (docs/MULTI_BRAND_DESIGN.md §9)
 const storeOf = (r: Row) => r.brand_name && r.brand_name !== r.store_name ? `${r.store_name} · ${r.brand_name}` : r.store_name
 interface Order { id: number; public_no: string; status: string; total: number; currency: string; created_at: string }
@@ -194,7 +195,8 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
               <audio v-else-if="m.kind === 'voice'" class="ax-audio" :src="m.body" controls preload="none" data-testid="ax-voice"></audio>
               <video v-else-if="m.kind === 'video'" class="ax-video" :src="m.body" :poster="m.body + '/poster'" controls playsinline preload="none" data-testid="ax-video"></video>
               <StickerMsg v-else-if="m.kind === 'sticker'" :id="Number(m.body)" :side="{ kind: 'platform' }" :mine="m.sender === 'store'" small data-testid="ax-sticker" />
-              <span v-else data-testid="ax-order">{{ t('ax.order') }} #{{ m.order_no }}</span>
+              <span v-else data-testid="ax-order">{{ t('ax.order') }} {{ m.public_no }}
+                <router-link v-if="m.order_no" class="mono" :to="{ path: '/admin/orders', query: { no: m.order_no } }" data-testid="ax-order-no">{{ orderNoText(m.order_no) }}</router-link></span>
               <em><i v-if="m.recalled" class="ax-recalled" data-testid="ax-recalled">{{ t('ix.recalled_tag') }} · </i>{{ m.bot ? t('ax.bot') : m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em></div>
           </div>
         </div>

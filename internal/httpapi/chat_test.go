@@ -428,7 +428,9 @@ func TestChatCards(t *testing.T) {
 	admin.want(400, "VIEW_REASON", "GET", fmt.Sprintf("/admin/chats/%d", int64(chat["thread_id"].(float64))), nil)
 	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", int64(chat["thread_id"].(float64))), nil)
 	msgs := list(ac, "messages")
-	if len(msgs) != 4 || msgs[0].(map[string]any)["body"] != "/api/v1/chat-images/"+token || msgs[2].(map[string]any)["order_no"] == "" || msgs[3].(map[string]any)["order_no"] == "" {
+	// an order card: the order's number (the 订单查询 page opens it) and the store's own
+	if len(msgs) != 4 || msgs[0].(map[string]any)["body"] != "/api/v1/chat-images/"+token || msgs[2].(map[string]any)["order_no"] != orderNo ||
+		msgs[3].(map[string]any)["order_no"] != orderNo || msgs[3].(map[string]any)["public_no"] == "" {
 		t.Fatalf("the platform sees the picture and the order: %v", msgs)
 	}
 

@@ -63,7 +63,7 @@ export const supportIntent = (k: string) => (has('ast.si.' + k) ? t('ast.si.' + 
 export interface AdminAssistant {
   settings: Record<string, string>; defaults: Record<string, string>; prompt_version: number; model_service: boolean; chat_line: boolean
 }
-export interface CaseLine { id: number; sender: 'customer' | 'store' | 'platform' | 'assistant'; kind: string; body: string; order_no: string; sent_at: string }
+export interface CaseLine { id: number; sender: 'customer' | 'store' | 'platform' | 'assistant'; kind: string; body: string; order_no: string; public_no: string; sent_at: string }
 export interface AdminCase extends AssistCase { messages: CaseLine[] }
 
 export const adminAssistant = () => get<AdminAssistant>('/admin/assistant')

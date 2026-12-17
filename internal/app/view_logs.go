@@ -31,6 +31,9 @@ const (
 	ViewGroup      = "group"
 	ViewAssistCase = "assist_case"
 	ViewSupport    = "support"
+	// ViewOrder: an order's customer contacts seen whole on the platform's
+	// 订单查询 page (docs/ORDER_NO_DESIGN.md §6.3)
+	ViewOrder = "order"
 )
 
 var viewReasons = map[string]bool{"report": true, "support": true, "dispute": true, "other": true}
@@ -84,6 +87,8 @@ func (a *App) LogView(ctx context.Context, actor AdminActor, r ViewRef, why View
 		err = a.DB.QueryRow(ctx, `SELECT id, branch_id, customer_id FROM assist_cases WHERE id=$1`, r.TargetID).Scan(&target, &branch, &customer)
 	case ViewSupport:
 		err = a.DB.QueryRow(ctx, `SELECT id, branch_id, customer_id FROM support_threads WHERE party=$1`, r.Party).Scan(&target, &branch, &customer)
+	case ViewOrder:
+		err = a.DB.QueryRow(ctx, `SELECT id, branch_id, customer_id FROM orders WHERE id=$1`, r.TargetID).Scan(&target, &branch, &customer)
 	default:
 		return fmt.Errorf("view of %q", r.Kind)
 	}
