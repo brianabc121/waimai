@@ -62,12 +62,16 @@ func (a *App) BatchAssign(ctx context.Context, branchID int64, idemKey string, i
 			return nil, ErrValidation("an order is picked twice")
 		}
 	}
+	// the orders answered with, also when the same key comes again and
+	// nothing is done (review 4985cb9 C-1)
 	ids := make([]int64, len(picks))
+	for i, p := range picks {
+		ids[i] = p.ID
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		return idemOnce(ctx, tx, fmt.Sprintf("dispatch-assign:%d", branchID), idemKey, in, func() error {
 			nos := []string{}
-			for i, p := range picks {
-				ids[i] = p.ID
+			for _, p := range picks {
 				o, err := lockOrder(ctx, tx, p.ID)
 				if err != nil {
 					return err
@@ -441,7 +445,8 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 			t.status, t.started_at, t.left_store_at, t.planned_duration_s, t.planned_distance_m,
 			COALESCE((SELECT count(*) FROM rider_trip_orders x WHERE x.trip_id = t.id AND x.outcome = ''), 0)::int,
 			(SELECT max(COALESCE(d.returned_at, d.ended_at)) FROM rider_trips d WHERE d.rider_id = u.id AND d.branch_id = $1
-				AND d.status = 'done' AND d.ended_at > now() - interval '24 hours'),
+				AND d.status = 'done' AND d.ended_at > now() - interval '24 hours'
+				AND NOT (d.end_reason = 'empty' AND d.left_store_at IS NULL)),
 			(SELECT r.duty_since FROM rider_status r WHERE r.user_id = u.id AND r.on_duty),
 			(SELECT count(*) FROM delivery_tasks k WHERE k.rider_id = u.id AND k.branch_id = $1 AND k.status = 'assigned')::int,
 			(SELECT COALESCE(sum(c.amount_collected), 0) FROM cash_collections c WHERE c.rider_id = u.id AND c.branch_id = $1
@@ -725,17 +730,81 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 
 // SetTripMax sets how many orders a trip may have before the desk warns.
 func (a *App) SetTripMax(ctx context.Context, branchID int64, n int, actor Actor) error {
+	if err := checkTripMax(n); err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error { return setTripMaxTx(ctx, tx, branchID, n, actor) })
+}
+
+func checkTripMax(n int) error {
 	if n < 1 || n > tripMaxLimit {
 		return ErrValidation(fmt.Sprintf("a trip holds 1 to %d orders", tripMaxLimit))
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE branches SET trip_max_orders=$2 WHERE id=$1`, branchID, n)
-		if err != nil {
-			return err
+	return nil
+}
+
+func setTripMaxTx(ctx context.Context, tx pgx.Tx, branchID int64, n int, actor Actor) error {
+	tag, err := tx.Exec(ctx, `UPDATE branches SET trip_max_orders=$2 WHERE id=$1`, branchID, n)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return audit(ctx, tx, branchID, 0, actor, "dispatch.trip_max", map[string]any{"orders": n})
+}
+
+// DispatchSettingsInput is the owner's settings of the dispatch desk, any
+// of them: the most orders a trip holds before the desk warns (Q6), what
+// each level of busy adds (Q14), the riders' change float
+// (docs/CASH_CHANGE_DESIGN.md §5.4).
+type DispatchSettingsInput struct {
+	TripMax     *int                `json:"trip_max"`
+	BusyMinutes []int               `json:"busy_minutes"`
+	Float       *FloatSettingsInput `json:"float"`
+}
+
+// SetDispatchSettings sets what was said of them all at once: each is
+// checked before any is written, so a refusal leaves every one as it was
+// (review 4985cb9 C-2). It answers with the float settings when they were
+// set.
+func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in DispatchSettingsInput, actor Actor) (*FloatSettings, error) {
+	if in.TripMax == nil && in.BusyMinutes == nil && in.Float == nil {
+		return nil, ErrValidation("say trip_max, busy_minutes or float")
+	}
+	if in.Float != nil {
+		if err := checkFloatSettings(in.Float); err != nil {
+			return nil, err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+	}
+	if in.TripMax != nil {
+		if err := checkTripMax(*in.TripMax); err != nil {
+			return nil, err
 		}
-		return audit(ctx, tx, branchID, 0, actor, "dispatch.trip_max", map[string]any{"orders": n})
+	}
+	if in.BusyMinutes != nil {
+		if err := checkBusyMinutes(in.BusyMinutes); err != nil {
+			return nil, err
+		}
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.Float != nil {
+			if err := setFloatTx(ctx, tx, branchID, *in.Float, actor); err != nil {
+				return err
+			}
+		}
+		if in.TripMax != nil {
+			if err := setTripMaxTx(ctx, tx, branchID, *in.TripMax, actor); err != nil {
+				return err
+			}
+		}
+		if in.BusyMinutes != nil {
+			return setBusyMinutesTx(ctx, tx, branchID, in.BusyMinutes, actor)
+		}
+		return nil
 	})
+	if err != nil || in.Float == nil {
+		return nil, err
+	}
+	return floatSettings(ctx, a.DB, branchID)
 }

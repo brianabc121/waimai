@@ -77,7 +77,7 @@
 | [VOID_ITEM_DESIGN.md](VOID_ITEM_DESIGN.md) | 退菜（界面现在叫“退货”）、后厨确认、按商品退款、退货记录 | **已落实** | #109、#113 | 后来改过：店铺原因退货时活动金额按剩下商品的比例保留（PR #117）；退到最后一件商品时连包装费、它的税和配送费一起退（PR #154）；界面文案“退菜”统一改成“退货”（PR #165） |
 | [COOKING_PROGRESS_DESIGN.md](COOKING_PROGRESS_DESIGN.md) | 烹饪进度（哪些商品在做、做好了、催单、出餐用时） | **已落实** | #108 | 后来改过：界面文案“催菜”改成“催单”（PR #165） |
 | [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md) | 下单后改联系人、电话、地址、备注、时间（店员改、顾客申请、换区重算配送费） | **已落实** | #473、#477、#481、#482、#484、#486 |  |
-| [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md) | 配送调度页（待配送 · 等待配送 · 配送中三栏、打包好才能派、骑手回来一次确认、外部跑腿） | **已落实** | #479、#483、#489、#493 | 后来改过：三栏最前面加了序号列（旧系统的 ID 栏），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488） |
+| [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md) | 配送调度页（待配送 · 等待配送 · 配送中三栏、打包好才能派、骑手回来一次确认、外部跑腿） | **已落实** | #479、#483、#489、#493 | 后来改过：三栏最前面加了序号列（旧系统的 ID 栏），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488）；代码审查 4985cb9 第 1 批修了交回、重新配送、排队、跑腿几处，见第 21 节 |
 | [QUEUE_DISPLAY_DESIGN.md](QUEUE_DISPLAY_DESIGN.md) | 排队叫号屏（奶茶店取餐屏、饭店按桌型排队） | **已落实** | #135、#136 | 后来改过：奶茶店取餐屏的号码换成门店每日序号 #23，平台单下面小字平台单号，不再撞号，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488） |
 | [MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md) | 一店多品牌（一个堂食品牌 + 多个外卖品牌、品牌代码、品牌菜单和价、按品牌合并或分开看） | **已落实** | #143–#151 | 后来改过：品牌从门店升到总部：一个品牌下的所有分店共用会员和会员号（会员仍按品牌分开），见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批（PR #379–#383）；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307） |
 
@@ -93,7 +93,7 @@
 | [REFUND_BALANCE_DESIGN.md](REFUND_BALANCE_DESIGN.md) | 商家退款到店铺余额（按门店、复式记账、防套现） | **部分落实** | #152–#154 | 后来改过：连锁店的退款余额和储值改成全连锁通用（同币种），见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第五批（PR #390–#393）；余额账本后来加固（哈希链、每小时检查等），见 [BALANCE_REVIEW.md](BALANCE_REVIEW.md)、[BALANCE_CHECK.md](BALANCE_CHECK.md)<br>还没做：附录 A 平台余额（按国家、任何商家可用）：brian 定先不做 |
 | [STORED_VALUE_DESIGN.md](STORED_VALUE_DESIGN.md) | 充值送（店铺储值）、顾客店铺“优惠活动”页、余额页分现金余额和赠送金 | **已落实** | #155–#157 | 后来改过：连锁店的储值方案改在总部定、全连锁通用，见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第五批（PR #390、#392） |
 | [BALANCE_REVIEW.md](BALANCE_REVIEW.md) | 余额架构评审和业内做法（复式账、去向科目、哈希链、受限角色、每小时检查） | **部分落实** | #158 | 后来改过：现行验算规则以 [BALANCE_CHECK.md](BALANCE_CHECK.md) 为准<br>还没做：第四批平台余额（按国家）还没出方案 |
-| [CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md) | 骑手出发后整单改价、货到付款零钱（按国家现金表凑整、顾客说用多少钱付、骑手零钱） | **已落实** | #485、#487、#490、#491、#494、#497、#499 |  |
+| [CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md) | 骑手出发后整单改价、货到付款零钱（按国家现金表凑整、顾客说用多少钱付、骑手零钱） | **已落实** | #485、#487、#490、#491、#494、#497、#499 | 后来改过：金额验算不对的单收现金回 `MONEY_CHECK`，见第 14.7 节（代码审查 4985cb9 第 1 批） |
 
 ## 四、商品
 

@@ -345,3 +345,45 @@ func TestCourierOverHTTP(t *testing.T) {
 		t.Fatalf("board busy %v trip %v", bz, b["trip_max"])
 	}
 }
+
+// The review of e9affd2..4985cb9, first batch, over HTTP: the same batch
+// sent again with its key answers with its orders (C-1); the desk's
+// settings with one refused write none of them (C-2).
+func TestReview4985DispatchOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner, desk := login(t, f.owner), login(t, f.cashier)
+	board := fmt.Sprintf("/merchant/branches/%d/dispatch", f.branchID)
+	cust := verifiedCustomer(t)
+	id1, _ := f.order(t, cust)
+	id2, _ := f.order(t, cust)
+	for _, id := range []int64{id1, id2} {
+		desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
+		packed(t, id)
+	}
+	body := map[string]any{"rider_id": f.riderID, "orders": []map[string]any{{"id": id1, "was": 0}, {"id": id2, "was": 0}}}
+	key := uniq("k")
+	for _, step := range []string{"first", "again"} {
+		out := desk.want(200, "", "POST", board+"/assign", body, "Idempotency-Key", key)
+		if n := len(out["orders"].([]any)); n != 2 {
+			t.Fatalf("%s: %d orders answered, 2 given", step, n)
+		}
+	}
+
+	float := map[string]any{"default": 50000, "return": "trip"}
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"float": float, "trip_max": 50})
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"trip_max": 4, "busy_minutes": []int{30, 0, 10, 20}})
+	b := owner.want(200, "", "GET", board, nil)
+	fl := b["float"].(map[string]any)
+	if b["trip_max"].(float64) != 3 || fl["own"] != nil || fl["return"] != "shift" {
+		t.Fatalf("refused, yet written: trip %v, float %v", b["trip_max"], fl)
+	}
+	out := owner.want(200, "", "PUT", board+"/settings", map[string]any{"float": float, "trip_max": 4,
+		"busy_minutes": []int{-10, 0, 20, 40}})
+	if fl := out["float"].(map[string]any); fl["own"].(float64) != 50000 || fl["return"] != "trip" {
+		t.Fatalf("written: %v", out)
+	}
+	b = owner.want(200, "", "GET", board, nil)
+	if mins := b["busy"].(map[string]any)["minutes"].([]any); b["trip_max"].(float64) != 4 || mins[3].(float64) != 40 {
+		t.Fatalf("written: trip %v, busy %v", b["trip_max"], mins)
+	}
+}

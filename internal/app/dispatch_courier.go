@@ -159,6 +159,10 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 // brought back (cancel) for a rider of the store.
 func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if o.Acceptance != "accepted" {
+			// a closed order is no courier's to deliver (review 4985cb9 C-5)
+			return ErrInvalidState("the order is closed")
+		}
 		j, err := activeCourier(ctx, tx, o.ID)
 		if err != nil {
 			return err
@@ -202,6 +206,10 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 		return nil, ErrValidation("the courier's fee is 0 or more")
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if o.Acceptance != "accepted" {
+			// a closed order never waits at the counter again (C-5)
+			return ErrInvalidState("the order is closed")
+		}
 		j, err := activeCourier(ctx, tx, o.ID)
 		if err != nil {
 			return err
@@ -412,6 +420,13 @@ func (a *App) SetBusy(ctx context.Context, branchID int64, level int, actor Acto
 // SetBusyMinutes sets what each level adds (the owner's, Q14): −60 to 120
 // minutes, each level no fewer than the one before.
 func (a *App) SetBusyMinutes(ctx context.Context, branchID int64, minutes []int, actor Actor) error {
+	if err := checkBusyMinutes(minutes); err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error { return setBusyMinutesTx(ctx, tx, branchID, minutes, actor) })
+}
+
+func checkBusyMinutes(minutes []int) error {
 	if len(minutes) != len(BusyLevels) {
 		return ErrValidation("four levels: quiet, normal, busy, very busy")
 	}
@@ -423,32 +438,34 @@ func (a *App) SetBusyMinutes(ctx context.Context, branchID int64, minutes []int,
 			return ErrValidation("a busier level adds no fewer minutes")
 		}
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var was []int32
-		if err := tx.QueryRow(ctx, `SELECT busy_minutes FROM branches WHERE id=$1 FOR UPDATE`, branchID).Scan(&was); err != nil {
-			if isNoRows(err) {
-				return ErrNotFound
-			}
-			return err
+	return nil
+}
+
+func setBusyMinutesTx(ctx context.Context, tx pgx.Tx, branchID int64, minutes []int, actor Actor) error {
+	var was []int32
+	if err := tx.QueryRow(ctx, `SELECT busy_minutes FROM branches WHERE id=$1 FOR UPDATE`, branchID).Scan(&was); err != nil {
+		if isNoRows(err) {
+			return ErrNotFound
 		}
-		same := len(was) == len(minutes)
-		for i := range was {
-			same = same && int(was[i]) == minutes[i]
-		}
-		if same {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `UPDATE branches SET busy_minutes=$2 WHERE id=$1`, branchID, minutes); err != nil {
-			return err
-		}
-		if err := logBusy(ctx, tx, branchID, actor); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, branchID, 0, actor, "dispatch.busy_minutes", map[string]any{"minutes": minutes}); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: branchID})
-	})
+		return err
+	}
+	same := len(was) == len(minutes)
+	for i := range was {
+		same = same && int(was[i]) == minutes[i]
+	}
+	if same {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE branches SET busy_minutes=$2 WHERE id=$1`, branchID, minutes); err != nil {
+		return err
+	}
+	if err := logBusy(ctx, tx, branchID, actor); err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, branchID, 0, actor, "dispatch.busy_minutes", map[string]any{"minutes": minutes}); err != nil {
+		return err
+	}
+	return notify(ctx, tx, Event{BranchID: branchID})
 }
 
 // busyAtSQL is the minutes how busy the store was when the order was

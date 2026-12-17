@@ -87,40 +87,51 @@ func (a *App) FloatSettingsOf(ctx context.Context, branchID int64) (*FloatSettin
 
 // SetFloatSettings sets the store's float (the owner's, on the dispatch desk).
 func (a *App) SetFloatSettings(ctx context.Context, branchID int64, in FloatSettingsInput, actor Actor) (*FloatSettings, error) {
+	if err := checkFloatSettings(&in); err != nil {
+		return nil, err
+	}
+	if err := a.inTx(ctx, func(tx pgx.Tx) error { return setFloatTx(ctx, tx, branchID, in, actor) }); err != nil {
+		return nil, err
+	}
+	return floatSettings(ctx, a.DB, branchID)
+}
+
+// checkFloatSettings checks the store's float settings before anything is
+// written (an empty mix is none).
+func checkFloatSettings(in *FloatSettingsInput) error {
 	if in.Default != nil && (*in.Default < 0 || *in.Default > floatMax) {
-		return nil, ErrValidation("the float is 0 to " + fmt.Sprint(floatMax/100))
+		return ErrValidation("the float is 0 to " + fmt.Sprint(floatMax/100))
 	}
 	if in.Return != "shift" && in.Return != "trip" {
-		return nil, ErrValidation("the float comes back at the end of the shift or after every trip")
+		return ErrValidation("the float comes back at the end of the shift or after every trip")
 	}
 	if len(in.Mix) > 20 {
-		return nil, ErrValidation("at most 20 lines of notes and coins")
+		return ErrValidation("at most 20 lines of notes and coins")
 	}
 	if in.Mix == nil {
 		in.Mix = []FloatPiece{}
 	}
 	for _, p := range in.Mix {
 		if p.V <= 0 || p.V > floatMax || p.N < 1 || p.N > 1000 {
-			return nil, ErrValidation("a line is a note or coin and 1 to 1000 of it")
+			return ErrValidation("a line is a note or coin and 1 to 1000 of it")
 		}
 	}
+	return nil
+}
+
+// setFloatTx writes float settings checked already.
+func setFloatTx(ctx context.Context, tx pgx.Tx, branchID int64, in FloatSettingsInput, actor Actor) error {
 	mix, _ := json.Marshal(in.Mix)
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE branches SET rider_float_default=$2, rider_float_mix=$3, rider_float_return=$4 WHERE id=$1`,
-			branchID, in.Default, mix, in.Return)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		return audit(ctx, tx, branchID, 0, actor, "dispatch.float_settings",
-			map[string]any{"default": in.Default, "mix": in.Mix, "return": in.Return})
-	})
+	tag, err := tx.Exec(ctx, `UPDATE branches SET rider_float_default=$2, rider_float_mix=$3, rider_float_return=$4 WHERE id=$1`,
+		branchID, in.Default, mix, in.Return)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return floatSettings(ctx, a.DB, branchID)
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return audit(ctx, tx, branchID, 0, actor, "dispatch.float_settings",
+		map[string]any{"default": in.Default, "mix": in.Mix, "return": in.Return})
 }
 
 // RiderFloat is one float given to a rider. Gap is what of it did not come

@@ -627,7 +627,8 @@ export interface DispatchBusy { level: number; minutes: number[]; since: string 
 // What a rider holds (PS1, LQ10): owed is the cash taken at the door, float the change float, held the two together,
 // short the gap of floats come back short.
 export interface RiderCash { owed: number; pending: number; float: number; held: number; short: number }
-export interface RiderBackResult extends RiderCash { orders: Order[] }
+// skipped: orders whose amounts do not check, not recorded with the rest (MONEY_CHECK)
+export interface RiderBackResult extends RiderCash { orders: Order[]; skipped?: { order_id: number; public_no: string; code: string }[] }
 export interface HandInResult { owed: number; returned: number; count: number; float: number }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
