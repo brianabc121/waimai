@@ -66,6 +66,9 @@ func (a *App) ChatDeliver(ctx context.Context, h ChatIn) (ChatIn, error) {
 		a.tellChat(ctx, h.SendID, h.RecvID, false)
 		return h, nil
 	}
+	if err := a.orderCardByNo(ctx, &h); err != nil {
+		return h, err
+	}
 	if err := a.chatCheck(ctx, h); err != nil {
 		return h, err
 	}
@@ -259,7 +262,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who) ORDER BY x.at) FROM msg_reactions x
 			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]'),
 		CASE WHEN m.kind IN ('voice','video') THEN COALESCE((SELECT f.sec FROM chat_media f WHERE f.token=m.body), -1) ELSE 0 END,
-		COALESCE(m.ex->>'lang', ''), m.tr::text`
+		COALESCE(m.ex->>'lang', ''), m.tr::text, COALESCE((SELECT o.order_no FROM orders o WHERE o.id = m.order_id), '')`
 	table += " LEFT JOIN " + msgs + " r ON r.id = m.reply_to"
 	limit := chatPage
 	order := "DESC"
@@ -287,6 +290,8 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	}
 	defer rows.Close()
 	platform := self == platformIM
+	selfKind, _ := imParty(self)
+	customerSide := selfKind == "customer"
 	out := []ChatWire{}
 	var trs []trRow
 	for rows.Next() {
@@ -300,12 +305,12 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			reGone                         bool
 			reacts                         []byte
 			sec                            int
-			lang, tr                       string
+			lang, tr, orderNo              string
 			sealed, reSealed               []byte
 			reRow                          int64
 		)
 		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex, &recalled,
-			&reID, &reSender, &reKind, &reBody, &reGone, &sealed, &reRow, &reSealed, &reacts, &sec, &lang, &tr); err != nil {
+			&reID, &reSender, &reKind, &reBody, &reGone, &sealed, &reRow, &reSealed, &reacts, &sec, &lang, &tr, &orderNo); err != nil {
 			return nil, false, err
 		}
 		body = a.words(ctx, msgs, w.Seq, body, sealed)
@@ -329,9 +334,9 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		w.Recalled = recalled
 		if recalled && !platform {
 			// the words stay for the platform only (§6.9)
-			kind, body, orderID, w.Ex = "text", "", 0, ""
+			kind, body, orderID, orderNo, w.Ex = "text", "", 0, "", ""
 		}
-		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID, sec)
+		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID, orderNo, customerSide, sec)
 		// a message taken back shows nothing of it: not what it quoted, not
 		// the reactions it had (review 58fcf7d L4); the platform sees all
 		hide := recalled && !platform
@@ -364,7 +369,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 
 // wireContent is a kept message as the pages read it: a text, or one of
 // this system's cards.
-func wireContent(kind, body string, orderID int64, sec int) (int, *wireText, *wireCustom) {
+func wireContent(kind, body string, orderID int64, orderNo string, customer bool, sec int) (int, *wireText, *wireCustom) {
 	var card any
 	switch kind {
 	case "voice", "video":
@@ -381,7 +386,14 @@ func wireContent(kind, body string, orderID int64, sec int) (int, *wireText, *wi
 	case "image":
 		card = map[string]string{"t": "image", "token": body}
 	case "order":
-		card = map[string]any{"t": "order", "order": orderID}
+		// the order's number for everyone; its internal id only for the
+		// store and the platform, who open it in the back office
+		// (docs/ORDER_NO_DESIGN.md §5.2)
+		c := map[string]any{"t": "order", "no": orderNo}
+		if !customer {
+			c["order"] = orderID
+		}
+		card = c
 	case "sticker":
 		id, _ := strconv.ParseInt(body, 10, 64)
 		card = map[string]any{"t": "sticker", "id": id}

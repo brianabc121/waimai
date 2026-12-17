@@ -22,7 +22,7 @@ func TestVoidOverHTTP(t *testing.T) {
 		"zone_id": f.zoneID, "items": []map[string]any{{"item_id": f.itemID, "qty": 3}}})
 	out := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": qt["id"],
 		"customer_name": "Ann", "address_line": "1 Main"}, "Idempotency-Key", uniq("key"))
-	id := int64(out["order_id"].(float64))
+	id := placedID(t, out)
 	o := desk.want(200, "", "GET", fmt.Sprintf("/merchant/orders/%d", id), nil)
 	o = desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": o["version"]})
 	if o["void_open"] != true {

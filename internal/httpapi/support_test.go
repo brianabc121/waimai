@@ -262,7 +262,7 @@ func TestSupportBrands(t *testing.T) {
 		"zone_id": f.zoneID, "items": []map[string]any{{"item_id": f.itemID, "qty": 1}}})
 	o := cust.want(200, "", "POST", "/stores/"+slug+"/orders", map[string]any{"quote_id": q["id"],
 		"customer_name": "Ann", "address_line": "1 Main"}, "Idempotency-Key", uniq("key"))
-	orderID := int64(o["order_id"].(float64))
+	orderID := placedID(t, o)
 	s := cust.want(200, "", "GET", "/customer/support", nil)
 	if so := list(s, "orders")[0].(map[string]any); int64(so["brand_id"].(float64)) != hcd || so["brand_name"] != brandName || so["store_name"] != "H" {
 		t.Fatalf("the customer's order names its brand: %v", so)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/orderno"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -177,6 +178,9 @@ type CardEvent struct {
 // tells the store only about the customer's own doing.
 func (a *App) NoteCardEvent(ctx context.Context, customerID int64, ev CardEvent, what string) error {
 	ev.Msg = strings.TrimSpace(ev.Msg)
+	if ev.K == "order" {
+		return nil // a customer opening their own order tells the store nothing
+	}
 	if ev.Msg == "" || len(ev.Msg) > 80 || !cardKinds[ev.K] || ev.ID <= 0 || (what != "open" && what != "claim") {
 		return ErrValidation("unknown card")
 	}
@@ -288,16 +292,17 @@ func (a *App) UnfurlCard(ctx context.Context, v CardViewer, raw string, ownHosts
 		if v.Kind != "customer" {
 			return nil, ErrNotFound
 		}
-		var id int64
-		err := a.DB.QueryRow(ctx, `SELECT id FROM orders WHERE public_no=$1 AND customer_id=$2 ORDER BY id DESC LIMIT 1`,
-			strings.TrimSpace(q.Get("no")), v.CustomerID).Scan(&id)
+		// the link names the order number (docs/ORDER_NO_DESIGN.md §6.1)
+		var no string
+		err := a.DB.QueryRow(ctx, `SELECT order_no FROM orders WHERE order_no=$1 AND customer_id=$2`,
+			orderno.Digits(q.Get("no")), v.CustomerID).Scan(&no)
 		if isNoRows(err) {
 			return nil, Err(http.StatusNotFound, "CARD_NOT_YOURS", "this order is not yours")
 		}
 		if err != nil {
 			return nil, err
 		}
-		ref = CardRef{K: "order", ID: id}
+		ref = CardRef{K: "order", N: no}
 	case slug != "":
 		b, err := branchBySlug(ctx, a.DB, slug)
 		if isNoRows(err) || err == ErrNotFound {
@@ -423,7 +428,7 @@ func (a *App) PasteTargets(ctx context.Context, customerID int64, card CardRef) 
 	case "mycoupon":
 		err = a.DB.QueryRow(ctx, `SELECT COALESCE(branch_id, 0) FROM customer_coupons WHERE id=$1 AND customer_id=$2 AND issuer IN ('store', 'hq')`, card.ID, customerID).Scan(&bid)
 	case "order":
-		err = a.DB.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1 AND customer_id=$2`, card.ID, customerID).Scan(&bid)
+		err = a.DB.QueryRow(ctx, `SELECT branch_id FROM orders WHERE order_no=$1 AND customer_id=$2`, card.N, customerID).Scan(&bid)
 	}
 	if isNoRows(err) {
 		return out, nil

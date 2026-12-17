@@ -312,7 +312,7 @@ func (s *Server) book(c *gin.Context) {
 	}
 	in.OwnSite = site.OwnSite()
 	out, err := s.App.Book(c, c.Param("slug"), phone, c.GetHeader("Idempotency-Key"), in)
-	reply(c, out, err)
+	reply(c, out.ForCustomer(), err) // its order number, not our running number (docs/ORDER_NO_DESIGN.md §5.2)
 }
 
 func (s *Server) customerMoveBooking(c *gin.Context) {

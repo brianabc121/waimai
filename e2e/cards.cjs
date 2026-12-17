@@ -39,6 +39,10 @@ await page.fill('input[autocomplete=name]', '陈小姐')
 await page.click('.bottombar .btn.primary')
 await page.waitForURL('**/o/**')
 await page.waitForSelector(tid('status'))
+// the order number (shown as 20261215 123541 482912) names the order on a card;
+// the store's number (Hippo-5) is what the order list marks each card with
+const orderId = (await page.locator(tid('order-id')).innerText()).trim()
+const orderDigits = orderId.replace(/\s/g, '')
 const orderNo = (await page.locator(tid('order-no')).innerText()).trim()
 const orderPage = new URL(page.url()).pathname
 
@@ -46,9 +50,9 @@ const orderPage = new URL(page.url()).pathname
 await page.click(tid('order-copy-card'))
 await page.waitForSelector(tid('clip-toast'))
 let text = await clipboard()
-expect(text.includes(`/orders?no=${encodeURIComponent(orderNo)}`), 'the order card links to the order list by number: ' + text)
+expect(/^[0-9]{20}$/.test(orderDigits) && text.includes(`/orders?no=${orderDigits}`), 'the order card links to the order list by the order number: ' + text)
 expect(!text.includes(orderPage) && !text.includes('/o/'), 'the order page address must never leave with a copied card: ' + text)
-expect(text.includes(orderNo), 'the line names the order: ' + text)
+expect(text.includes(orderId), 'the line names the order by its number: ' + text)
 step(`the order card copies "${text}"`)
 
 // the link finds the order in the customer's own list

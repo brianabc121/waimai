@@ -12,10 +12,15 @@ export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store'
 // (0: the store's main one), or for a booking card the person (0: anyone);
 // p, kept by the server, the price it was sent with; d the day a booking
 // card's free times start from, with a time or not (the assistant's free times).
-export interface CardRef { k: CardKind; id: number; b?: number; p?: number; d?: string }
+// An order card goes by its order number n, never by our running number: its
+// id is 0 (docs/ORDER_NO_DESIGN.md §5.2).
+export interface CardRef { k: CardKind; id: number; n?: string; b?: number; p?: number; d?: string }
 export const CARD_MAX = 6
 
-export const cardKey = (r: { k: string; id: number; b?: number; d?: string }) => `${r.k}:${r.id}:${r.b || 0}${r.d ? ':' + r.d : ''}`
+export const cardKey = (r: { k: string; id: number; n?: string; b?: number; d?: string }) =>
+  r.k === 'order' ? `order:${r.n ?? ''}` : `${r.k}:${r.id}:${r.b || 0}${r.d ? ':' + r.d : ''}`
+// an order number: 20 digits (orderNo.ts checks the digits themselves)
+const isOrderNo = (s: unknown): s is string => typeof s === 'string' && /^[0-9]{20}$/.test(s)
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(s)
 
 // readRefs keeps what has the shape of a card: known kinds, numbers, six at
@@ -24,7 +29,14 @@ export function readRefs(raw: unknown, max = CARD_MAX): CardRef[] {
   if (!Array.isArray(raw)) return []
   const out: CardRef[] = []
   for (const c of raw) {
-    if (!c || !cardKinds.includes(c.k) || !(Number(c.id) > 0) || !Number.isSafeInteger(Number(c.id))) continue
+    if (!c || !cardKinds.includes(c.k)) continue
+    if (c.k === 'order') {
+      if (!isOrderNo(c.n)) continue
+      const r: CardRef = { k: 'order', id: 0, n: c.n }
+      if (!out.some(x => cardKey(x) === cardKey(r))) out.push(r)
+      continue
+    }
+    if (!(Number(c.id) > 0) || !Number.isSafeInteger(Number(c.id))) continue
     const r: CardRef = { k: c.k, id: Number(c.id) }
     if ((c.k === 'item' || c.k === 'store' || c.k === 'svc') && Number(c.b) > 0) r.b = Number(c.b)
     if (c.k === 'svc' && isDay(c.d)) r.d = c.d
@@ -37,12 +49,12 @@ export function readRefs(raw: unknown, max = CARD_MAX): CardRef[] {
 // (§6.6.2), on the address the customer is at: the store's page (store),
 // its offers page (offers). An order goes as its number, never as the
 // order page's own address, which works like a password (H04).
-export function clipLinkFor(origin: string, card: CardRef, at: { store: string; offers: string }, publicNo = ''): string {
+export function clipLinkFor(origin: string, card: CardRef, at: { store: string; offers: string }): string {
   switch (card.k) {
     case 'item': return `${origin}${at.store}?item=${card.id}`
     case 'coupon': return `${origin}${at.offers}?coupon=${card.id}`
     case 'mycoupon': return `${origin}/me/coupons?c=${card.id}`
-    case 'order': return `${origin}/orders?no=${encodeURIComponent(publicNo)}`
+    case 'order': return `${origin}/orders?no=${card.n ?? ''}`
     case 'listing': return `${origin}/market/${card.id}`
     case 'job': return `${origin}/jobs/${card.id}`
     case 'news': return `${origin}/news/${card.id}`

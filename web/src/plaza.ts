@@ -18,9 +18,9 @@ export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; 
 export interface PostPhoto { url: string; w: number; h: number }
 export interface TagOrderItem { id: number; name: string; name_en?: string }
 // open: its city's plaza takes posts now, for "晒一晒" on the order (§15)
-export interface TagOrder { order_id: number; store: PostFace; brand_id: number; plaza_id: number; at: string; items: TagOrderItem[]; open?: boolean }
+export interface TagOrder { order_no: string; store: PostFace; brand_id: number; plaza_id: number; at: string; items: TagOrderItem[]; open?: boolean }
 export interface CustomerPostIn {
-  body: string; photos: PostPhoto[]; topic: string; order_id: number; items: number[]
+  body: string; photos: PostPhoto[]; topic: string; order_no: string; items: number[]
   at?: [number, number] | null; plaza_id: number; anyway?: boolean; lang?: string
   // a news passed on (docs/NEWS_DESIGN.md §5.5)
   news_id?: number
@@ -83,11 +83,11 @@ export function plazaFeed(id: number, q: { tab: string; topic: string; q: string
 // where a post would go (PLAZA_RADIUS_DESIGN §7): about the store of an order,
 // or from a point of the customer's, or the city they look at
 export interface PostWhere { city: PlazaCity | null; area: string; by: 'store' | 'position' | 'address' | 'order' | 'city' }
-export function postWhere(q: { at?: [number, number] | null; city?: number; order?: number }) {
+export function postWhere(q: { at?: [number, number] | null; city?: number; order?: string }) {
   const p = new URLSearchParams({ lang: locale.value })
   if (q.at) { p.set('lat', String(q.at[0])); p.set('lng', String(q.at[1])) }
   if (q.city) p.set('city', String(q.city))
-  if (q.order) p.set('order', String(q.order))
+  if (q.order) p.set('order', q.order)
   return get<PostWhere>(`/customer/posts/where?${p}`)
 }
 

@@ -67,7 +67,7 @@ func pickupOrder(t *testing.T, f *fixture, c *client) int64 {
 		"items": []map[string]any{{"item_id": f.itemID, "qty": 2}}})
 	out := c.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"], "customer_name": "Ann"},
 		"Idempotency-Key", uniq("key"))
-	return int64(out["order_id"].(float64))
+	return placedID(t, out)
 }
 
 // moneyOK is docs/PRICING_CHECK.md's check of one order (app's checked).

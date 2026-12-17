@@ -634,7 +634,7 @@ func (s *Server) parcelRequest(c *gin.Context) {
 		// (review 5b80f72 B31-3)
 		in.StaffNote, in.Source = "", ""
 		out, err := s.App.RequestPacking(c, slug, c.Query("try"), phone, c.GetHeader("Idempotency-Key"), in)
-		reply(c, out, err)
+		reply(c, out.ForCustomer(), err) // its order number, not our running number (docs/ORDER_NO_DESIGN.md §5.2)
 	}
 }
 

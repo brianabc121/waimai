@@ -678,12 +678,23 @@ func storeMovePolicy(m *orderMoney) promoPolicy {
 	return promoPolicy{at: m.Opened, current: true, pick: true}
 }
 
-// BookedOrder is a booking just made.
+// BookedOrder is a booking just made. The guest gets its order number;
+// our running number (OrderID) goes to the store's staff only
+// (ForCustomer, docs/ORDER_NO_DESIGN.md §5.2).
 type BookedOrder struct {
-	OrderID     int64  `json:"order_id"`
+	OrderID     int64  `json:"order_id,omitempty"`
+	OrderNo     string `json:"order_no"`
 	PublicNo    string `json:"public_no"`
 	AccessToken string `json:"access_token"`
 	Status      string `json:"status"`
+}
+
+// ForCustomer leaves our running number of the order out.
+func (b *BookedOrder) ForCustomer() *BookedOrder {
+	if b != nil {
+		b.OrderID = 0
+	}
+	return b
 }
 
 type bookedRecord struct {
@@ -817,8 +828,8 @@ func (a *App) Book(ctx context.Context, slug, phone, idemKey string, in BookingI
 
 func (a *App) bookedOut(ctx context.Context, q Querier, orderID int64, out *BookedOrder) error {
 	var nonce []byte
-	if err := q.QueryRow(ctx, `SELECT public_no, token_nonce, service_status FROM orders WHERE id=$1`, orderID).
-		Scan(&out.PublicNo, &nonce, &out.Status); err != nil {
+	if err := q.QueryRow(ctx, `SELECT order_no, public_no, token_nonce, service_status FROM orders WHERE id=$1`, orderID).
+		Scan(&out.OrderNo, &out.PublicNo, &nonce, &out.Status); err != nil {
 		return err
 	}
 	out.OrderID, out.AccessToken = orderID, a.orderToken(nonce)

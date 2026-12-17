@@ -110,7 +110,7 @@ type CustomerPack struct {
 // PackUse is one use of a card on an order, or its return.
 type PackUse struct {
 	ID        int64      `json:"id"`
-	OrderID   int64      `json:"order_id"`
+	OrderID   int64      `json:"order_id,omitempty"` // the store's view only (docs/ORDER_NO_DESIGN.md §5.2)
 	PublicNo  string     `json:"public_no"`
 	LineID    int64      `json:"line_id"`
 	Service   string     `json:"service"`
@@ -360,8 +360,14 @@ func (a *App) BranchPacks(ctx context.Context, branchID int64, phone string) ([]
 
 // MyPacks is the customer's cards, at one store or everywhere (branchID 0).
 func (a *App) MyPacks(ctx context.Context, customerID, branchID int64) ([]CustomerPack, error) {
-	return listPacks(ctx, a.DB, `c.customer_id=$1 AND ($2 = 0 OR c.branch_id=$2) AND c.status IN ('active', 'used_up', 'refunded')`,
+	out, err := listPacks(ctx, a.DB, `c.customer_id=$1 AND ($2 = 0 OR c.branch_id=$2) AND c.status IN ('active', 'used_up', 'refunded')`,
 		customerID, branchID)
+	for i := range out {
+		for j := range out[i].Log {
+			out[i].Log[j].OrderID = 0 // the customer's page: no internal ids
+		}
+	}
+	return out, err
 }
 
 // PackSaleInput is a card the staff sell to a customer.

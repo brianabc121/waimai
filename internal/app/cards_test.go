@@ -67,7 +67,7 @@ func TestCardMessages(t *testing.T) {
 	_, err = chatCards(t, cIM, bIM, []app.CardRef{{K: "promo", ID: promo}}, "")
 	wantCode(t, err, "CARD_NOT_HERE")
 	// one kind, six at most
-	_, err = chatCards(t, cIM, bIM, []app.CardRef{{K: "item", ID: s.chicken}, {K: "order", ID: 1}}, "")
+	_, err = chatCards(t, cIM, bIM, []app.CardRef{{K: "item", ID: s.chicken}, {K: "order", N: "20261215123541482912"}}, "")
 	wantCode(t, err, "VALIDATION")
 	seven := []app.CardRef{}
 	for i := 0; i < 7; i++ {
@@ -147,28 +147,28 @@ func TestCardMessages(t *testing.T) {
 
 	// orders: the customer's own, and an order card says nothing to others
 	o := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.chicken, Qty: 1, OptionIDs: []int64{s.spiceMild}}})
-	_, err = chatCards(t, cIM, bIM, []app.CardRef{{K: "order", ID: o.ID}}, "")
+	_, err = chatCards(t, cIM, bIM, []app.CardRef{{K: "order", N: o.OrderNo}}, "")
 	wantCode(t, err, "CARD_NOT_HERE") // placed by another phone
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET customer_id=$2 WHERE id=$1`, o.ID, cust)
 	noErr(t, err)
-	_, err = chatCards(t, cIM, bIM, []app.CardRef{{K: "order", ID: o.ID}}, "")
+	_, err = chatCards(t, cIM, bIM, []app.CardRef{{K: "order", N: o.OrderNo}}, "")
 	noErr(t, err)
-	_, err = chatCards(t, bIM, cIM, []app.CardRef{{K: "order", ID: o.ID}}, staff)
+	_, err = chatCards(t, bIM, cIM, []app.CardRef{{K: "order", N: o.OrderNo}}, staff)
 	noErr(t, err)
-	vs, err = a.CardViews(ctx, app.CardViewer{Kind: "customer", CustomerID: c2}, []app.CardRef{{K: "order", ID: o.ID}}, "zh")
+	vs, err = a.CardViews(ctx, app.CardViewer{Kind: "customer", CustomerID: c2}, []app.CardRef{{K: "order", N: o.OrderNo}}, "zh")
 	noErr(t, err)
 	if vs[0].State != "invalid" || vs[0].PublicNo != "" || vs[0].Total != 0 || vs[0].Token != "" {
 		t.Fatalf("someone else's order: %+v", vs[0])
 	}
-	vs, err = a.CardViews(ctx, app.CardViewer{Kind: "store", BranchID: s.branchID}, []app.CardRef{{K: "order", ID: o.ID}}, "zh")
+	vs, err = a.CardViews(ctx, app.CardViewer{Kind: "store", BranchID: s.branchID}, []app.CardRef{{K: "order", N: o.OrderNo}}, "zh")
 	noErr(t, err)
 	if vs[0].State != "ok" || vs[0].PublicNo == "" || vs[0].Token != "" || vs[0].Total != o.Totals.Total {
 		t.Fatalf("the store's order, without the customer's link: %+v", vs[0])
 	}
-	vs, err = a.CardViews(ctx, app.CardViewer{Kind: "customer", CustomerID: cust}, []app.CardRef{{K: "order", ID: o.ID}}, "zh")
+	vs, err = a.CardViews(ctx, app.CardViewer{Kind: "customer", CustomerID: cust}, []app.CardRef{{K: "order", N: o.OrderNo}}, "zh")
 	noErr(t, err)
-	if vs[0].Token == "" {
-		t.Fatalf("the customer's own order opens: %+v", vs[0])
+	if vs[0].Token == "" || vs[0].N != o.OrderNo || vs[0].ID != 0 {
+		t.Fatalf("the customer's own order opens, by its order number only: %+v", vs[0])
 	}
 
 	// a customer's coupon: their own, where it works; never the store's to send
@@ -231,7 +231,7 @@ func TestCardMessages(t *testing.T) {
 	if len(ts) != 0 {
 		t.Fatalf("someone else's coupon goes nowhere: %+v", ts)
 	}
-	ts, err = a.PasteTargets(ctx, cust, app.CardRef{K: "order", ID: o.ID})
+	ts, err = a.PasteTargets(ctx, cust, app.CardRef{K: "order", N: o.OrderNo})
 	noErr(t, err)
 	if len(ts) != 2 || ts[1].Slug != s.slug {
 		t.Fatalf("an order: the platform and its store: %+v", ts)
@@ -254,12 +254,12 @@ func TestCardMessages(t *testing.T) {
 	if u.Card.K != "store" || u.View.Name == "" {
 		t.Fatalf("a store link: %+v", u)
 	}
-	u, err = a.UnfurlCard(ctx, cv, "https://order.example.test/orders?no="+o.PublicNo, hosts, "zh")
+	u, err = a.UnfurlCard(ctx, cv, "https://order.example.test/orders?no="+o.OrderNo, hosts, "zh")
 	noErr(t, err)
-	if u.Card.K != "order" || u.Card.ID != o.ID {
+	if u.Card.K != "order" || u.Card.N != o.OrderNo || u.Card.ID != 0 {
 		t.Fatalf("an order link: %+v", u)
 	}
-	_, err = a.UnfurlCard(ctx, app.CardViewer{Kind: "customer", CustomerID: c2}, "https://order.example.test/orders?no="+o.PublicNo, hosts, "zh")
+	_, err = a.UnfurlCard(ctx, app.CardViewer{Kind: "customer", CustomerID: c2}, "https://order.example.test/orders?no="+o.OrderNo, hosts, "zh")
 	wantCode(t, err, "CARD_NOT_YOURS")
 	_, err = a.UnfurlCard(ctx, app.CardViewer{Kind: "customer", CustomerID: c2}, fmt.Sprintf("https://order.example.test/me/coupons?c=%d", mine), hosts, "zh")
 	wantCode(t, err, "CARD_NOT_YOURS")

@@ -254,7 +254,7 @@ func TestCommunityOverview(t *testing.T) {
 	tags, err := testApp.TagOrders(ctx, ann)
 	noErr(t, err)
 	mine, err := testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "这家的奶茶不错 " + word("o"), Topic: "show",
-		OrderID: tags[0].OrderID}, uniq("k"))
+		OrderNo: tags[0].OrderNo}, uniq("k"))
 	noErr(t, err)
 	bob, phone := customer(t)
 	events(t, bob, "", app.PostEvent{ID: mine.ID, K: "view", Src: "plaza"}, app.PostEvent{ID: mine.ID, K: "enter", Src: "plaza"})

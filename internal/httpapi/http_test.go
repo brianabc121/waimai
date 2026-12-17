@@ -196,13 +196,28 @@ func verifiedCustomer(t *testing.T) *client {
 	return c
 }
 
+// placedID is our running number of the order a customer just placed: they
+// get its order number only (docs/ORDER_NO_DESIGN.md §5.2), the tests act on
+// it as the store.
+func placedID(t *testing.T, out map[string]any) int64 {
+	t.Helper()
+	if _, ok := out["order_id"]; ok {
+		t.Fatalf("the customer got our running number of the order: %v", out)
+	}
+	var id int64
+	if err := a.DB.QueryRow(context.Background(), `SELECT id FROM orders WHERE order_no=$1`, out["order_no"]).Scan(&id); err != nil {
+		t.Fatalf("order %v: %v", out["order_no"], err)
+	}
+	return id
+}
+
 func (f *fixture) order(t *testing.T, c *client) (id int64, token string) {
 	t.Helper()
 	q := c.want(200, "", "POST", "/stores/"+f.slug+"/quotes", map[string]any{"service_type": "delivery",
 		"zone_id": f.zoneID, "items": []map[string]any{{"item_id": f.itemID, "qty": 1}}})
 	out := c.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"],
 		"customer_name": "Ann", "address_line": "1 Main"}, "Idempotency-Key", uniq("key"))
-	return int64(out["order_id"].(float64)), out["access_token"].(string)
+	return placedID(t, out), out["access_token"].(string)
 }
 
 func TestCustomerMustVerifyPhone(t *testing.T) {
@@ -223,7 +238,7 @@ func TestCustomerMustVerifyPhone(t *testing.T) {
 	key := uniq("key")
 	first := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", body, "Idempotency-Key", key)
 	again := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", body, "Idempotency-Key", key)
-	if first["order_id"] != again["order_id"] || first["access_token"] != again["access_token"] {
+	if first["order_no"] != again["order_no"] || first["access_token"] != again["access_token"] {
 		t.Fatal("retry with the same key must return the same order")
 	}
 
@@ -760,7 +775,7 @@ func TestImportAndScheduleOverHTTP(t *testing.T) {
 	if o["scheduled_for"] == nil {
 		t.Fatalf("order lost its time: %v", o)
 	}
-	oid := fmt.Sprint(int64(placed["order_id"].(float64)))
+	oid := fmt.Sprint(placedID(t, placed))
 	o = cashier.want(200, "", "POST", "/merchant/orders/"+oid+"/accept", map[string]any{})
 	if o["display_status"] != "scheduled" {
 		t.Fatalf("display status: %v", o["display_status"])
@@ -1062,7 +1077,7 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	cust := verifiedCustomer(t)
 	placed := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"],
 		"customer_name": "Ann", "address_line": "1 Main"}, "Idempotency-Key", uniq("key"))
-	o := owner.want(200, "", "GET", "/merchant/orders/"+fmt.Sprint(int64(placed["order_id"].(float64))), nil)
+	o := owner.want(200, "", "GET", "/merchant/orders/"+fmt.Sprint(placedID(t, placed)), nil)
 	if o["dest_lat"] != 14.555 || o["dest_lng"] != 121.025 || o["zone_distance_m"] != nil || o["zone_name"] != "Near" {
 		t.Fatalf("order location: %v", o)
 	}
@@ -1153,7 +1168,7 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	}
 	placed = cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"]},
 		"Idempotency-Key", uniq("key"))
-	o = owner.want(200, "", "GET", "/merchant/orders/"+fmt.Sprint(int64(placed["order_id"].(float64))), nil)
+	o = owner.want(200, "", "GET", "/merchant/orders/"+fmt.Sprint(placedID(t, placed)), nil)
 	if o["customer_name"] != "陈" || o["address_line"] != "Trump Tower, Kalayaan Ave, Makati" || o["address_unit"] != "40F 4001" ||
 		o["address_note"] != "call me" || o["dest_lat"] != 14.555 || o["zone_name"] != "Near" {
 		t.Fatalf("order to an address: %v", o)
@@ -1163,7 +1178,7 @@ func TestMapZonesOverHTTP(t *testing.T) {
 		t.Fatalf("the order's contact details: %v", o)
 	}
 	// A photo of the door: the customer adds it, the store sees it with the order, nobody else does.
-	orderPath := "/merchant/orders/" + fmt.Sprint(int64(placed["order_id"].(float64)))
+	orderPath := "/merchant/orders/" + fmt.Sprint(placedID(t, placed))
 	owns := int64(cust.want(200, "", "GET", "/customer/session", nil)["customer_id"].(float64))
 	nearN := int64(near["id"].(float64))
 	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, make([]byte, 64)...)
@@ -1195,7 +1210,7 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	if err != nil || len(stored) == 0 || stored[0] != 0x02 || bytes.Contains(stored, jpeg[:4]) {
 		t.Fatalf("the door photo is kept as it was sent: %v % x", err, stored[:min(len(stored), 8)])
 	}
-	if ph, err := a.OrderAddressPhoto(context.Background(), int64(placed["order_id"].(float64))); err != nil || !bytes.Equal(ph.Data, jpeg) {
+	if ph, err := a.OrderAddressPhoto(context.Background(), placedID(t, placed)); err != nil || !bytes.Equal(ph.Data, jpeg) {
 		t.Fatalf("the store's copy of the photo: %v", err)
 	}
 	if _, err := a.SaveAddressPhoto(context.Background(), owns, nearN, app.Upload{Token: "straight-to-the-bucket"}); err == nil {
@@ -1242,7 +1257,7 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	cust.want(404, "ADDRESS_NOT_FOUND", "DELETE", "/customer/addresses/"+nearID, nil)
 	cust.want(404, "ADDRESS_NOT_FOUND", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"]},
 		"Idempotency-Key", uniq("key"))
-	if o = owner.want(200, "", "GET", "/merchant/orders/"+fmt.Sprint(int64(placed["order_id"].(float64))), nil); o["address_unit"] != "40F 4001" {
+	if o = owner.want(200, "", "GET", "/merchant/orders/"+fmt.Sprint(placedID(t, placed)), nil); o["address_unit"] != "40F 4001" {
 		t.Fatalf("the order lost its address: %v", o)
 	}
 	// the book holds a limited number

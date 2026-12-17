@@ -8,7 +8,7 @@
 // back as it came (not checked) for the scripts after this one.
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change2.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, deskOrderId } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -98,6 +98,7 @@ step(`customer placed ${orderNo} for ₱${exact}, saying they pay with ₱${tend
 // ---- the desk sees it; made and packed; rider1 takes it ----
 const desk = await open({ width: 1440, height: 900 })
 await login(desk, 'owner1')
+placed.id = await deskOrderId(desk, BASE, placed)
 await desk.goto(BASE + '/merchant/orders')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.waitForSelector(tid('order-tender'))
