@@ -109,10 +109,16 @@ await page.keyboard.press('Enter')
 await page.waitForSelector(tid('mo-done'), { state: 'detached' })
 
 // 3. The same customer again: the saved address keeps who placed its pin; the
-// dropdown says how far, which area, how often.
-await page.fill(tid('mo-member'), String(Number(memberA)))
-await page.press(tid('mo-member'), 'Enter')
+// dropdown says how far, which area, how often. Found by the last digits of
+// the phone, leaving the box: the member with that phone, never a member
+// numbered so (review 4985cb9 E-1)
+let n = 6
+while (phoneA.slice(-n)[0] === '0') n++
+await page.fill(tid('mo-member'), phoneA.slice(-n))
+await page.press(tid('mo-member'), 'Tab')
 await page.waitForSelector(tid('mo-found'))
+expect((await page.locator(tid('mo-member')).inputValue()).trim(), memberA, 'the member whose phone ends ' + phoneA.slice(-n))
+expect(await page.locator(tid('mo-phone')).inputValue(), phoneA, 'with their phone')
 await page.waitForSelector(`${tid('mo-pinned')}[data-pin=paste]`)
 await addr.fill('')
 await addr.pressSequentially(`Salcedo Park ${run}`.slice(0, 12), { delay: 15 })

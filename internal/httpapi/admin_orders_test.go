@@ -55,14 +55,14 @@ func TestAdminFindsOrders(t *testing.T) {
 	day := no[:4] + "-" + no[4:6] + "-" + no[6:8] // the store's day the number starts with
 	only(find(200, "", url.Values{"q": {tail}, "date": {day}}), "the tail on its day")
 	only(find(200, "", url.Values{"q": {tail}, "store": {store}}), "the tail at its store")
-	only(find(200, "", url.Values{"q": {tail}, "phone": {phone[len(phone)-8:]}}), "the tail with the phone")
+	only(find(200, "", url.Values{"q": {tail}, "phone": {phone}}), "the tail with the phone")
 	only(find(200, "", url.Values{"q": {public}, "store": {store}}), "the store's number at the store")
 	only(find(200, "", url.Values{"phone": {phone}}), "the phone alone")
 	if l := find(200, "", url.Values{"q": {tail}, "date": {"2020-01-01"}}); len(l) != 0 {
 		t.Fatalf("another day: %v", l)
 	}
 	find(422, "VALIDATION", url.Values{"q": {tail}, "date": {"15/12/2026"}})
-	find(422, "VALIDATION", url.Values{"q": {tail}, "phone": {"123"}})
+	find(422, "PHONE_WHOLE", url.Values{"q": {tail}, "phone": {"123"}})
 
 	// the order: the customer's phone cut, its store, its conversations
 	card := admin.want(200, "", "GET", fmt.Sprintf("/admin/orders/%d", id), nil)

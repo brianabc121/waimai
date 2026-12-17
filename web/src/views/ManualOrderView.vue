@@ -506,10 +506,20 @@ async function findMember(selectedNo?: number, quiet = false) {
   memberOpen.value = false
   try {
     let no = selectedNo
-    if (no == null && /^\d{1,8}$/.test(query)) no = Number(query)
+    // Enter on 1 to 8 digits asks for that member number; leaving the box
+    // reads them as the hint says, a number, a phone or a name: a member's
+    // number only as it is written (002046), otherwise the members whose
+    // phone or name has them (review 4985cb9 E-1: a phone's last digits,
+    // 2046, filled the form with member 002046)
+    const digits = /^\d{1,8}$/.test(query)
+    if (no == null && digits && !quiet) no = Number(query)
     if (no == null) {
-      const hits = await searchMemberHits(query, brand)
+      let hits = await searchMemberHits(query, brand)
       if (!isCurrent()) return
+      if (digits) {
+        const own = hits.find(h => pad(h.no) === query)
+        hits = own ? [own] : hits.filter(h => (query.length >= 3 && h.phone.replace(/\D/g, '').includes(query)) || h.name.includes(query))
+      }
       memberHits.value = hits
       memberAt.value = 0
       if (hits.length > 1) {

@@ -64,15 +64,16 @@ func (a *App) AdminFindOrders(ctx context.Context, f AdminOrderFind) ([]AdminOrd
 		where = append(where, "o.order_no = "+arg(d))
 	default:
 		date, store := strings.TrimSpace(f.Date), strings.TrimSpace(f.Store)
-		// +63 (917) 123-4567 as 639171234567
-		phone := orderno.Digits(strings.NewReplacer("+", "", "(", "", ")", "").Replace(f.Phone))
-		if strings.TrimSpace(f.Phone) != "" && len(phone) < 6 {
-			return nil, ErrD(http.StatusUnprocessableEntity, "VALIDATION", "at least the last 6 digits of the phone",
+		// +63 (917) 123-4567 as 639171234567; dialled at home, 0917 123 4567
+		// as 9171234567
+		phone := strings.TrimPrefix(phoneDigits(f.Phone), "0")
+		if strings.TrimSpace(f.Phone) != "" && len(phone) < ledgerPhoneMin {
+			// the hits show the phone's last 4 digits: by any ending the
+			// hidden ones were found one at a time, ten tries each, with no
+			// reason asked and nothing in the log (review 4985cb9 D-1), so
+			// only the whole number finds its orders
+			return nil, ErrD(http.StatusUnprocessableEntity, "PHONE_WHOLE", "type the whole phone number",
 				map[string]any{"field": "phone"})
-		}
-		if len(phone) > 10 {
-			// +63 917 123 4567, 0917 123 4567 and 917 123 4567 alike
-			phone = phone[len(phone)-10:]
 		}
 		switch {
 		case kind == orderno.Tail:
@@ -101,8 +102,11 @@ func (a *App) AdminFindOrders(ctx context.Context, f AdminOrderFind) ([]AdminOrd
 			where = append(where, "(b.name ILIKE "+s+" OR m.name ILIKE "+s+" OR b.slug = lower("+arg(store)+"))")
 		}
 		if phone != "" {
+			// the whole number as kept (+639171234567), or without the
+			// country's code (9171234567): what is left in front of it is
+			// a code of 1 to 3 digits
 			p := arg(phone)
-			where = append(where, "(o.customer_phone LIKE '%' || "+p+" OR o.contact_phone LIKE '%' || "+p+")")
+			where = append(where, "("+phoneWholeSQL("o.customer_phone", p)+" OR "+phoneWholeSQL("o.contact_phone", p)+")")
 		}
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.kind, o.order_type, o.service_type,
@@ -129,12 +133,113 @@ func (a *App) AdminFindOrders(ctx context.Context, f AdminOrderFind) ([]AdminOrd
 	return out, rows.Err()
 }
 
+// phoneWholeSQL says the phone in col is the number p (its digits): the same
+// digits, or p after a country's code of 1 to 3 digits or a 0 dialled at
+// home.
+func phoneWholeSQL(col, p string) string {
+	d := `regexp_replace(` + col + `, '\D', '', 'g')`
+	return `(` + d + ` = ` + p + ` OR (length(` + d + `) - length(` + p + `) BETWEEN 1 AND 3 AND right(` + d + `, length(` + p + `)) = ` + p + `))`
+}
+
 // AdminOrderCard is an order as the 订单查询 page shows it: the order with
 // the customer's contacts cut, its store, and the conversations about it.
 type AdminOrderCard struct {
-	Order *Order          `json:"order"`
+	Order *AdminOrderView `json:"order"`
 	Store AdminOrderStore `json:"store"`
 	Chats AdminOrderChats `json:"chats"`
+}
+
+// AdminOrderView is the order on the 订单查询 card: only the fields listed
+// here, so that nothing of the customer goes with it unless it is put here
+// on purpose (review 4985cb9 F1-2, D-2: the whole order carried a change's
+// phones and accounts before and after, the customer's request to change
+// them, and a parcel's claim and packages with the customer's phone, all
+// whole, past the reason asked for the contacts and its log). The phones
+// are cut; the address is the store's to deliver to, as before.
+type AdminOrderView struct {
+	ID            int64  `json:"id"`
+	OrderNo       string `json:"order_no"`
+	PublicNo      string `json:"public_no"`
+	DaySeq        *int   `json:"day_seq,omitempty"`
+	Kind          string `json:"kind"`
+	OrderType     string `json:"order_type"`
+	ServiceType   string `json:"service_type"`
+	DisplayStatus string `json:"display_status"`
+	PaymentStatus string `json:"payment_status"`
+	CloseReason   string `json:"close_reason"`
+	CustomerName  string `json:"customer_name"`
+	// CustomerPhone and ContactPhone are cut (+63••••••0123): whole only
+	// through AdminOrderContactsOf, with a reason
+	CustomerPhone string `json:"customer_phone"`
+	ContactPhone  string `json:"contact_phone"`
+	AddressLine   string `json:"address_line"`
+	AddressUnit   string `json:"address_unit"`
+	Currency      string `json:"currency"`
+	Timezone      string `json:"timezone"`
+	Totals        Totals `json:"totals"`
+	CreditPaid    int64  `json:"credit_paid"`
+	Due           int64  `json:"due"`
+	Refunded      int64  `json:"refunded"`
+
+	CreatedAt        time.Time  `json:"created_at"`
+	ScheduledFor     *time.Time `json:"scheduled_for"`
+	AcceptedAt       *time.Time `json:"accepted_at"`
+	PackedAt         *time.Time `json:"packed_at"`
+	HandedOffAt      *time.Time `json:"handed_off_at"`
+	DetailsChangedAt *time.Time `json:"details_changed_at"`
+	CompletedAt      *time.Time `json:"completed_at"`
+	ClosedAt         *time.Time `json:"closed_at"`
+
+	Items    []AdminOrderLine    `json:"items"`
+	Delivery *AdminOrderDelivery `json:"delivery"`
+	Refunds  []AdminOrderRefund  `json:"refunds"`
+}
+
+// AdminOrderLine is a line of the order.
+type AdminOrderLine struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Qty        int    `json:"qty"`
+	PrepStatus string `json:"prep_status"`
+	LineTotal  int64  `json:"line_total"`
+}
+
+// AdminOrderDelivery is when the rider took the order and brought it.
+type AdminOrderDelivery struct {
+	RiderName   string     `json:"rider_name"`
+	Status      string     `json:"status"`
+	PickedUpAt  *time.Time `json:"picked_up_at"`
+	DeliveredAt *time.Time `json:"delivered_at"`
+}
+
+// AdminOrderRefund is a refund: when, how much and why.
+type AdminOrderRefund struct {
+	At     time.Time `json:"at"`
+	Amount int64     `json:"amount"`
+	Reason string    `json:"reason"`
+}
+
+// adminOrderView copies the listed fields of the order.
+func adminOrderView(o *Order) *AdminOrderView {
+	v := &AdminOrderView{ID: o.ID, OrderNo: o.OrderNo, PublicNo: o.PublicNo, DaySeq: o.DaySeq, Kind: o.Kind,
+		OrderType: o.OrderType, ServiceType: o.ServiceType, DisplayStatus: o.DisplayStatus, PaymentStatus: o.PaymentStatus,
+		CloseReason: o.CloseReason, CustomerName: o.CustomerName,
+		CustomerPhone: OpenMaskPhone(o.CustomerPhone), ContactPhone: OpenMaskPhone(o.ContactPhone),
+		AddressLine: o.AddressLine, AddressUnit: o.AddressUnit, Currency: o.Currency, Timezone: o.Timezone,
+		Totals: o.Totals, CreditPaid: o.CreditPaid, Due: o.Due, Refunded: o.Refunded,
+		CreatedAt: o.CreatedAt, ScheduledFor: o.ScheduledFor, AcceptedAt: o.AcceptedAt, PackedAt: o.PackedAt,
+		HandedOffAt: o.HandedOffAt, DetailsChangedAt: o.DetailsChangedAt, CompletedAt: o.CompletedAt, ClosedAt: o.ClosedAt,
+		Items: []AdminOrderLine{}, Refunds: []AdminOrderRefund{}}
+	for _, it := range o.Items {
+		v.Items = append(v.Items, AdminOrderLine{ID: it.ID, Name: it.Name, Qty: it.Qty, PrepStatus: it.PrepStatus, LineTotal: it.LineTotal})
+	}
+	if d := o.Delivery; d != nil {
+		v.Delivery = &AdminOrderDelivery{RiderName: d.RiderName, Status: d.Status, PickedUpAt: d.PickedUpAt, DeliveredAt: d.DeliveredAt}
+	}
+	for _, r := range o.Refunds {
+		v.Refunds = append(v.Refunds, AdminOrderRefund{At: r.At, Amount: r.Amount, Reason: r.Reason})
+	}
+	return v
 }
 
 // AdminOrderStore is the store that has the order and its merchant.
@@ -167,24 +272,13 @@ type AdminOrderContacts struct {
 	Whatsapp string `json:"whatsapp"`
 }
 
-// cutContact is what is shown of a contact the platform has not asked to see.
-func cutContact(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return ""
-	}
-	return "••••"
-}
-
 // AdminOrder is an order for the 订单查询 page.
 func (a *App) AdminOrder(ctx context.Context, id int64) (*AdminOrderCard, error) {
 	o, err := a.GetOrder(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	o.CustomerPhone, o.ContactPhone = OpenMaskPhone(o.CustomerPhone), OpenMaskPhone(o.ContactPhone)
-	o.ContactWechat, o.ContactTelegram = cutContact(o.ContactWechat), cutContact(o.ContactTelegram)
-	o.ContactLine, o.ContactWhatsapp = cutContact(o.ContactLine), cutContact(o.ContactWhatsapp)
-	out := &AdminOrderCard{Order: o}
+	out := &AdminOrderCard{Order: adminOrderView(o)}
 	err = a.DB.QueryRow(ctx, `SELECT b.id, b.name, b.slug, m.id, m.name,
 			COALESCE((SELECT t.id FROM chat_threads t WHERE t.branch_id = o.branch_id AND t.customer_id = o.customer_id
 				ORDER BY (t.brand_id IS NOT DISTINCT FROM o.brand_id) DESC, t.last_at DESC LIMIT 1), 0),

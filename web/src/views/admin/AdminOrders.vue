@@ -15,11 +15,14 @@ import '../../orderTypes'
 import { qs } from './util'
 
 extend({
-  'ad.ord.hint': ['贴上顾客或门店报的订单编号（带不带空格都行），回车就打开那张单；只有尾号 6 位或店内单号（Hippo-5）时，再加日期、门店或手机号。', 'Paste the order ID a customer or a store reads out (with or without spaces) and press Enter to open it; with only its last 6 digits or the store\'s own number (Hippo-5), add the day, the store or the phone.'],
+  'ad.ord.hint': ['贴上顾客或门店报的订单编号（带不带空格都行），回车就打开那张单；只有尾号 6 位或店内单号（Hippo-5）时，再加日期、门店或完整手机号。', 'Paste the order ID a customer or a store reads out (with or without spaces) and press Enter to open it; with only its last 6 digits or the store\'s own number (Hippo-5), add the day, the store or the whole phone number.'],
   'ad.ord.q': ['订单编号、尾号 6 位或店内单号', 'Order ID, its last 6 digits or the store\'s number'],
   'ad.ord.date': ['下单日期（门店当地）', 'Day ordered (store\'s time)'],
   'ad.ord.store': ['门店或商户名', 'Store or merchant'],
-  'ad.ord.phone': ['手机号或后几位', 'Phone or its last digits'],
+  // the whole number: the hits show its last 4 digits, and a search by
+  // its ending found the hidden ones one at a time (review 4985cb9 D-1)
+  'ad.ord.phone': ['完整手机号', 'Whole phone number'],
+  'ad.ord.phone_whole': ['手机号要输完整（可以带 0 或国家区号）：结果里的号码是打码的，不能按尾号查。', 'Type the whole phone number (with its 0 or the country code): the numbers shown are cut, so they are not found by their last digits.'],
   'ad.ord.find': ['查询', 'Find'],
   'ad.ord.need_more': ['尾号和店内单号全平台每天会重复：再加日期、门店或手机号。', 'Last digits and store numbers repeat over the platform every day: add the day, the store or the phone.'],
   'ad.ord.none': ['没有找到订单', 'No order found'],
@@ -101,7 +104,8 @@ async function find() {
     else void router.replace({ query: ask.q.trim() ? { no: ask.q.trim() } : {} })
   } catch (e) {
     const code = e instanceof ApiError ? e.code : ''
-    error.value = code === 'ORDER_NO_WRONG' ? t('on.wrong') : code === 'ORDER_NEED_MORE' ? t('ad.ord.need_more') : (e as Error).message
+    error.value = code === 'ORDER_NO_WRONG' ? t('on.wrong') : code === 'ORDER_NEED_MORE' ? t('ad.ord.need_more')
+      : code === 'PHONE_WHOLE' ? t('ad.ord.phone_whole') : (e as Error).message
   } finally { busy.value = false }
 }
 
