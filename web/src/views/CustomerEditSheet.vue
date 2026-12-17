@@ -59,13 +59,23 @@ async function choose() {
   if (!shop.value && o.store) shop.value = await get<Storefront>(`/stores/${o.store.slug}`).catch(() => null)
   choosing.value = true
 }
+// what the panel had before another address was picked: picking the
+// order's own address again puts it all back, the name and the phone too
+// (review 4985cb9 F1-1: they stayed the other address's, and went with the
+// change)
+let before: Pick<typeof f, 'customer_name' | 'phone' | 'address_unit' | 'address_note'> | null = null
 function picked(a: Address) {
   choosing.value = false
   if (a.id === win.value?.address_id && !chosen.value) return
+  if (!chosen.value) before = { customer_name: f.customer_name, phone: f.phone, address_unit: f.address_unit, address_note: f.address_note }
   chosen.value = a.id === win.value?.address_id ? null : a
   // the address brings its own unit and way, and who to reach there
   const c = chosen.value
-  if (!c) { f.address_unit = was.address_unit; f.address_note = was.address_note; return }
+  if (!c) {
+    Object.assign(f, before ?? { customer_name: was.customer_name, phone: was.phone, address_unit: was.address_unit, address_note: was.address_note })
+    before = null
+    return
+  }
   if (open('address_unit')) f.address_unit = c.unit
   if (open('address_note')) f.address_note = c.note
   if (c.contact_name && open('customer_name')) f.customer_name = c.contact_name

@@ -258,6 +258,11 @@ func customerView(o *app.Order) *app.Order {
 	}
 	// the store's change of the details: the customer was told which fields
 	o.Changed, o.NoteChange = nil, nil
+	// the address before: not the rider who had the order then, nor when
+	// they saw it (review 4985cb9 A-2: another rider's id, once it changed hands)
+	if oa := o.OldAddress; oa != nil {
+		oa.RiderID, oa.RiderSeenAt = 0, nil
+	}
 	// their own request to change it, without the store's areas and people
 	if o.ChangeRequest != nil {
 		o.ChangeRequest.ForCustomer()

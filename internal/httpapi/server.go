@@ -73,6 +73,10 @@ type Server struct {
 	// openKeyLimit: the owner's changes of open API keys, per address; each
 	// asks the password again, which counts like a sign-in.
 	openKeyLimit *limiter
+	// phoneAskLimit: the order desk asking whether a number is a customer's
+	// account, per person (review 4985cb9 D2-4): typing an order asks a few
+	// times, going down a list of numbers is stopped
+	phoneAskLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -99,6 +103,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		// a store's staff, together
 		deskPasteLimit: newLimiter(60, 30),
 		openKeyLimit:   newLimiter(30, 20),
+		phoneAskLimit:  newLimiter(30, 30),
 		template:       &pageTemplate{},
 		pages:          newPageCache(cfg.PageCacheSeconds),
 		OpenStats:      a.NewOpenStats(log.Printf),
