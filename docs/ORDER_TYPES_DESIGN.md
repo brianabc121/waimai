@@ -6,6 +6,7 @@
 > - 订单又按种类分商品订单、服务订单、集运单，见 [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md)、[PARCEL_DESIGN.md](PARCEL_DESIGN.md)
 > - 加了全平台唯一的 20 位订单编号，对外只给编号；这里的店内单号照旧，见 [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md)
 > - 代客单号前缀从“商家代码”改成品牌代码，见 [MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)
+> - 取餐码 `pickup_code` 删掉，取餐屏、短信、开放接口改用门店每日序号 #23，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488）
 
 > **v0.2（brian 11:36 重新调整）：** 订单改成 5 类。堂食要再分“店员点单 / 顾客扫码”；顾客自己下的单拆成两类：从河马商城进店下的叫**商城订单** `Hippo-1`，从商家分享的链接下的叫**网店订单** `Online-1`；商家分享出去的链接换成一个**只看得到这家店、进不了商城**的新页面，网址用统一域名 `67891.abcfood.com`，也可以向平台买专属域名。订单号不再补零（`DineIn-1`）。v0.1 的“线上订单 Online-”取消。
 >

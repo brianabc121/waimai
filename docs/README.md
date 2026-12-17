@@ -59,18 +59,18 @@
 
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
-| [ORDER_TYPES_DESIGN.md](ORDER_TYPES_DESIGN.md) | 订单分 5 类和店内单号（DineIn-1、品牌码+会员号、GF-123、Hippo-1、Online-1）、店铺专属页面和域名、平台下单 | **已落实** | #138–#142 | 后来改过：订单又按种类分商品订单、服务订单、集运单，见 [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md)、[PARCEL_DESIGN.md](PARCEL_DESIGN.md)；加了全平台唯一的 20 位订单编号，对外只给编号；这里的店内单号照旧，见 [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md)；代客单号前缀从“商家代码”改成品牌代码，见 [MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md) |
+| [ORDER_TYPES_DESIGN.md](ORDER_TYPES_DESIGN.md) | 订单分 5 类和店内单号（DineIn-1、品牌码+会员号、GF-123、Hippo-1、Online-1）、店铺专属页面和域名、平台下单 | **已落实** | #138–#142 | 后来改过：订单又按种类分商品订单、服务订单、集运单，见 [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md)、[PARCEL_DESIGN.md](PARCEL_DESIGN.md)；加了全平台唯一的 20 位订单编号，对外只给编号；这里的店内单号照旧，见 [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md)；代客单号前缀从“商家代码”改成品牌代码，见 [MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)；取餐码 `pickup_code` 删掉，取餐屏、短信、开放接口改用门店每日序号 #23，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md) |
 | [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md) | 商品订单 / 服务订单（S- 编号、服务活动、券适用哪种订单、经营方式） | **已落实** | #266、#267，服务订单本身在 #272 | 后来改过：集运单是第三种订单（kind=parcel，编号 P-），见 [PARCEL_DESIGN.md](PARCEL_DESIGN.md) |
-| [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md) | 全平台唯一订单编号（20 位 = 门店当地时间 + 随机数 + 校验位），对外不再给内部 id | **已落实** | #492、#495、#496、#498、#500、#501 | 后来改过：文中提到的门店每日序号方案 ORDER_SEQ_DESIGN.md 还在 PR #488 里，没有合并到 main |
-| ORDER_SEQ_DESIGN.md（在 PR #488） | 门店每日序号 #23（所有商品订单和外卖品牌共用、每天清零） | **只有方案** | #488（未合并，不在 main） |  |
+| [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md) | 全平台唯一订单编号（20 位 = 门店当地时间 + 随机数 + 校验位），对外不再给内部 id | **已落实** | #492、#495、#496、#498、#500、#501 | 后来改过：文中提到的门店每日序号已落实（PR #488），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)；店员订单页“搜序号”和“订单编号或尾号 6 位”合成一个搜索框 |
+| [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md) | 门店每日序号 #23（所有商品订单和外卖品牌共用、接单时拿号、每天清零） | **已落实** | #488 |  |
 | [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md) | 代客下单（店员替微信顾客下外卖、自取单）、店铺会员和会员号 | **部分落实** | #81、#82、#84、#85、#100 | 后来改过：拆成“堂食下单” `/merchant/order/dine` 和“外卖下单” `/merchant/order/delivery` 两页（PR #133）；商家代码换成品牌代码、会员按品牌分开（[MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)）；连锁店一个品牌的所有分店共用一个会员号（[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批，PR #379）；加料和口味换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；“看图点菜”PR #118 加过，brian 要求去掉，PR #137 删了，外卖下单只用编号/名称输入；地址框见 [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)、[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md)；号码已注册平台账号时提示店员核对（PR #480）<br>还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列 |
 | [DINE_IN_ORDER_DESIGN.md](DINE_IN_ORDER_DESIGN.md) | 堂食下单（桌台图、点选点单、账单、结账、换桌） | **已落实** | #103、#105 | 后来改过：加了“退桌”：开台没点单的桌直接释放（PR #168）；口味模板换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；堂食结账收现金按国家凑整（[CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md)，PR #494） |
 | [ADD_ON_ORDER_DESIGN.md](ADD_ON_ORDER_DESIGN.md) | 加单（外卖骑手取餐前、自取取走前、堂食结账前，同一张单加批次） | **已落实** | #104、#107 | 后来改过：顾客自助加单确认页电脑版改成左右两栏（PR #478） |
 | [VOID_ITEM_DESIGN.md](VOID_ITEM_DESIGN.md) | 退菜（界面现在叫“退货”）、后厨确认、按商品退款、退货记录 | **已落实** | #109、#113 | 后来改过：店铺原因退货时活动金额按剩下商品的比例保留（PR #117）；退到最后一件商品时连包装费、它的税和配送费一起退（PR #154）；界面文案“退菜”统一改成“退货”（PR #165） |
 | [COOKING_PROGRESS_DESIGN.md](COOKING_PROGRESS_DESIGN.md) | 烹饪进度（哪些商品在做、做好了、催单、出餐用时） | **已落实** | #108 | 后来改过：界面文案“催菜”改成“催单”（PR #165） |
 | [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md) | 下单后改联系人、电话、地址、备注、时间（店员改、顾客申请、换区重算配送费） | **已落实** | #473、#477、#481、#482、#484、#486 |  |
-| [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md) | 配送调度页（待配送 · 等待配送 · 配送中三栏、打包好才能派、骑手回来一次确认、外部跑腿） | **已落实** | #479、#483、#489、#493 |  |
-| [QUEUE_DISPLAY_DESIGN.md](QUEUE_DISPLAY_DESIGN.md) | 排队叫号屏（奶茶店取餐屏、饭店按桌型排队） | **已落实** | #135、#136 |  |
+| [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md) | 配送调度页（待配送 · 等待配送 · 配送中三栏、打包好才能派、骑手回来一次确认、外部跑腿） | **已落实** | #479、#483、#489、#493 | 后来改过：三栏最前面加了序号列（旧系统的 ID 栏），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488） |
+| [QUEUE_DISPLAY_DESIGN.md](QUEUE_DISPLAY_DESIGN.md) | 排队叫号屏（奶茶店取餐屏、饭店按桌型排队） | **已落实** | #135、#136 | 后来改过：奶茶店取餐屏的号码换成门店每日序号 #23，平台单下面小字平台单号，不再撞号，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488） |
 | [MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md) | 一店多品牌（一个堂食品牌 + 多个外卖品牌、品牌代码、品牌菜单和价、按品牌合并或分开看） | **已落实** | #143–#151 | 后来改过：品牌从门店升到总部：一个品牌下的所有分店共用会员和会员号（会员仍按品牌分开），见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批（PR #379–#383）；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307） |
 
 ## 三、金额、优惠和余额
