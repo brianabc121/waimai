@@ -61,6 +61,9 @@ func TestPricingSampleS39_ItemPrice(t *testing.T) {
 
 	sf := mustStorefront(t, s.slug)
 	cg, mg := groupOf(findItem(sf, cheese), "杯型"), groupOf(findItem(sf, milk), "杯型")
+	if cg == nil || mg == nil || cg.TemplatePurpose != app.PurposeSpec || mg.TemplatePurpose != app.PurposeSpec {
+		t.Fatalf("cup size template purpose: cheese %+v milk %+v", cg, mg)
+	}
 	if cb, mb, mm := optionOf(cg, "大杯"), optionOf(mg, "大杯"), optionOf(mg, "中杯"); cb == nil || mb == nil || mm == nil ||
 		cb.PriceDelta != 3000 || !cb.PriceCustom || mb.PriceDelta != 2000 || mb.PriceCustom || !mm.Preset || mm.PriceDelta != 0 {
 		t.Fatalf("cheese %+v milk %+v", cg, mg)

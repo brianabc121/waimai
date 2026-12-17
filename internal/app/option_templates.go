@@ -105,17 +105,19 @@ type NoteTag struct {
 // on offer. The item note comes last, with Free set: the customer may also
 // type, up to MaxChars.
 type NoteGroup struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	NameEn      string    `json:"name_en"`
-	Multi       bool      `json:"multi"`
-	MinSelect   int       `json:"min_select,omitempty"`
-	MaxSelect   int       `json:"max_select,omitempty"`
-	Tags        []NoteTag `json:"tags"`
-	NameTr      string    `json:"name_tr,omitempty"`
-	Free        bool      `json:"free,omitempty"`
-	MaxChars    int       `json:"max_chars,omitempty"`
-	Placeholder string    `json:"placeholder,omitempty"`
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	NameEn    string    `json:"name_en"`
+	Multi     bool      `json:"multi"`
+	MinSelect int       `json:"min_select,omitempty"`
+	MaxSelect int       `json:"max_select,omitempty"`
+	Tags      []NoteTag `json:"tags"`
+	NameTr    string    `json:"name_tr,omitempty"`
+	// TemplatePurpose retains the editor type when a free template is renamed.
+	TemplatePurpose string `json:"template_purpose,omitempty"`
+	Free            bool   `json:"free,omitempty"`
+	MaxChars        int    `json:"max_chars,omitempty"`
+	Placeholder     string `json:"placeholder,omitempty"`
 	// PlaceholderTr is the placeholder in the customer's language.
 	PlaceholderTr string `json:"placeholder_tr,omitempty"`
 	// Pos orders it among the item's option groups (OptionGroup.Pos).
@@ -303,7 +305,7 @@ func templatePos(i int) int { return 1000 + i }
 // offer is a free template as an item offers it: the live tags only.
 func (t *OptionTemplate) offer(pos int) NoteGroup {
 	g := NoteGroup{ID: t.ID, Name: t.Title, NameEn: t.TitleEn, Multi: t.MaxSelect != 1, MinSelect: t.MinSelect, MaxSelect: t.MaxSelect,
-		Tags: []NoteTag{}, Pos: pos}
+		Tags: []NoteTag{}, Pos: pos, TemplatePurpose: t.Purpose}
 	if t.Purpose == PurposeItemNote {
 		g.Free, g.MaxChars, g.Placeholder, g.MinSelect = true, t.MaxChars, t.Placeholder, 0
 	}

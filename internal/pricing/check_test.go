@@ -470,6 +470,10 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S63 服务订单用平台券 Mia", Input{Lines: []Line{{Key: "cut", Amount: 38000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
 			Adjustments: []Adjustment{{Kind: "platform_free", Stage: StagePlatform, Amount: 3000}}},
 			want{tax: 4071, platform: 3000, total: 35000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4071}}},
+		// S64: staff pickup, 220 + 30 for a large bowl + 2×40 kelp + 15 egg = 345;
+		// add 10 packaging for a total of 355. The item note is free.
+		{"S64 代客自取选规格与多份加料", Input{Lines: []Line{{Key: "noodles", Amount: 34500}}, Fees: Fees{Packaging: 1000}},
+			want{total: 35500, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

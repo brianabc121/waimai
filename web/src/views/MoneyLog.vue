@@ -32,16 +32,11 @@ interface MoneyEvent {
 }
 
 const props = defineProps<{ orderId: number; version?: number; currency?: string; timezone?: string }>()
-const open = ref(false)
 const rows = ref<MoneyEvent[] | null>(null)
 const error = ref('')
 
-async function toggle() {
-  open.value = !open.value
-  if (open.value) await load()
-}
 // an open history follows the order as it changes
-watch(() => props.version, () => { if (open.value) load() })
+watch(() => props.version, load, { immediate: true })
 async function load() {
   error.value = ''
   try {
@@ -56,15 +51,12 @@ const delta = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '±') + money(Math.a
 
 <template>
   <div class="stack moneylog" data-testid="money-log">
-    <button class="btn small" style="align-self:flex-start" data-testid="money-log-btn" @click="toggle">{{ t('ml.btn') }}</button>
-    <template v-if="open">
-      <div v-if="error" class="banner bad small">{{ error }}</div>
-      <div v-else-if="rows && !rows.length" class="small muted">{{ t('ml.empty') }}</div>
-      <div v-for="r in rows ?? []" :key="r.id" class="row between small" data-testid="money-row">
-        <span>{{ kind(r.kind) }}<span class="muted"> · {{ whenText(r.created_at, timezone) }}<template v-if="r.actor_name"> · {{ r.actor_name }}</template></span></span>
-        <span v-if="r.kind === 'refund'">{{ t('ml.refunded', { s: money(r.refunded, currency) }) }}</span>
-        <span v-else>{{ delta(r.delta_total) }} <span class="muted">{{ t('ml.total', { s: money(r.total, currency) }) }}</span></span>
-      </div>
-    </template>
+    <div v-if="error" class="banner bad small">{{ error }}</div>
+    <div v-else-if="rows && !rows.length" class="small muted">{{ t('ml.empty') }}</div>
+    <div v-for="r in rows ?? []" :key="r.id" class="row between small" data-testid="money-row">
+      <span>{{ kind(r.kind) }}<span class="muted"> · {{ whenText(r.created_at, timezone) }}<template v-if="r.actor_name"> · {{ r.actor_name }}</template></span></span>
+      <span v-if="r.kind === 'refund'">{{ t('ml.refunded', { s: money(r.refunded, currency) }) }}</span>
+      <span v-else>{{ delta(r.delta_total) }} <span class="muted">{{ t('ml.total', { s: money(r.total, currency) }) }}</span></span>
+    </div>
   </div>
 </template>

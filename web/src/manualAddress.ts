@@ -1,6 +1,6 @@
 // The order desk's addresses (docs/MANUAL_ADDRESS_DESIGN.md): who put a pin
 // where it is, and what staff are told about a pin before they order.
-import { contains, dist, plane, type LatLng } from './geo'
+import { contains, dist, nearestOnRing, plane, type LatLng } from './geo'
 import type { Zone } from './types'
 
 // Who put the pin where it is (PinSources on the server).
@@ -27,11 +27,25 @@ export function metres(a: LatLng, b: LatLng): number {
   return dist(p.to(a), p.to(b))
 }
 
-// The store's delivery area a point is in (the first listed, as the server
-// does); null outside all of them. Staff only: customers never see the areas.
-export function zoneAt(zones: Zone[], at: LatLng): Zone | null {
+// The first area containing the pin wins, then the nearest within the store's
+// tolerance, as in the server's matchZone. These outlines are staff only.
+export function zoneAt(zones: Zone[], at: LatLng, toleranceM = 0): Zone | null {
   const p = plane(at)
-  return zones.find(z => z.active && z.polygon.length >= 3 && contains(p.ring(z.polygon), p.to(at))) ?? null
+  const origin = p.to(at)
+  let closest: Zone | null = null
+  let nearest = Infinity
+  for (const z of zones) {
+    if (!z.active || z.polygon.length < 3) continue
+    const ring = p.ring(z.polygon)
+    if (contains(ring, origin)) return z
+    if (toleranceM <= 0) continue
+    const distance = nearestOnRing(origin, ring).d
+    if (distance < nearest - 1e-6) {
+      closest = z
+      nearest = distance
+    }
+  }
+  return nearest <= toleranceM ? closest : null
 }
 
 // farLimit: a pin further from the store than this is probably in the wrong

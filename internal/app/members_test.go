@@ -174,6 +174,59 @@ func TestStaffOrderOptionQuantities(t *testing.T) {
 	wantCode(t, err, "OPTIONS_INVALID")
 }
 
+// S64: a draft may lack its paid bowl choice, but a quote and order need it.
+func TestPricingSampleS64_StaffInlineOptions(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	_, err := a.SaveSettings(ctx, s.branchID, app.SettingsInput{Name: "T", PackagingFee: 1000, AcceptTimeoutMinutes: 10,
+		PickupEnabled: true, OpenTime: "00:00", CloseTime: "00:00"})
+	noErr(t, err)
+	cat, err := a.SaveCategory(ctx, s.branchID, 0, app.CategoryInput{Name: "noodles"})
+	noErr(t, err)
+	cut, err := a.SaveOptionTemplate(ctx, s.branchID, 0, app.OptionTemplateInput{Purpose: app.PurposeSpec, Name: "Noodle cut", Title: "Noodle cut",
+		MinSelect: 1, MaxSelect: 1, Items: []app.OptionItemInput{{Name: "thin"}, {Name: "wide"}}})
+	noErr(t, err)
+	templateIDs := []int64{cut}
+	id, err := a.SaveItem(ctx, s.branchID, 0, app.ItemInput{CategoryID: cat, Name: "noodles", Price: 22000,
+		Published: true, PickupAvailable: true, TemplateIDs: &templateIDs, Groups: []app.OptionGroupInput{
+			{Name: "bowl", MinSelect: 1, MaxSelect: 1, Options: []app.OptionInput{{Name: "large", PriceDelta: 3000}, {Name: "extra large", PriceDelta: 5000}}},
+			{Name: "add-ons", MinSelect: 0, MaxSelect: 2, Options: []app.OptionInput{{Name: "kelp", PriceDelta: 4000}, {Name: "egg", PriceDelta: 1500}}},
+		}})
+	noErr(t, err)
+	it := adminItem(t, s.branchID, id)
+	large := optionOf(groupOf(it, "bowl"), "large").ID
+	addons := groupOf(it, "add-ons")
+	kelp, egg := optionOf(addons, "kelp").ID, optionOf(addons, "egg").ID
+	for _, g := range it.Notes {
+		if g.ID == cut && g.TemplatePurpose != app.PurposeSpec {
+			t.Fatalf("free specification template purpose: %+v", g)
+		}
+	}
+	in := app.StaffOrderInput{Member: app.MemberInput{Phone: "+639450003364", Source: "phone"}, ServiceType: "pickup",
+		Items: []app.StaffLine{{ItemID: id, Qty: 1, OptionIDs: []int64{kelp, kelp, egg}, Note: "no onions"}}}
+	_, err = a.StaffQuote(ctx, s.branchID, in)
+	wantCode(t, err, "OPTIONS_INVALID")
+	_, err = a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), in)
+	wantCode(t, err, "OPTIONS_INVALID")
+
+	in.Items[0].OptionIDs = append(in.Items[0].OptionIDs, large)
+	_, err = a.StaffQuote(ctx, s.branchID, in)
+	wantCode(t, err, "NOTE_TAGS_INVALID")
+	in.Items[0].NoteTagIDs = []int64{tplItems(t, s.branchID, cut)["thin"]}
+	q, err := a.StaffQuote(ctx, s.branchID, in)
+	noErr(t, err)
+	// 220 + 30 + 2×40 + 15 = 345, plus 10 packaging.
+	if q.Totals.Subtotal != 34500 || q.Totals.Total != 35500 {
+		t.Fatalf("S64 quote: %+v", q.Totals)
+	}
+	out, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), in)
+	noErr(t, err)
+	if out.Order.Items[0].UnitPrice != 34500 || out.Order.Items[0].Note != "no onions" || out.Order.Totals.Total != 35500 {
+		t.Fatalf("S64 placed line: %+v, totals: %+v", out.Order.Items[0], out.Order.Totals)
+	}
+	checked(t, "S64 staff order after choosing the bowl", out.Order.ID)
+}
+
 func TestMemberPages(t *testing.T) {
 	s := newStore(t, false)
 	other := newStore(t, false)

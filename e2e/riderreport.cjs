@@ -100,6 +100,7 @@ try {
     await desk.waitForSelector('.detail select')
     await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
     await desk.waitForSelector('.detail :text("小王")')
+    await desk.click('[data-testid=order-back]')
     return no
   }
   const noA = await order('North', A), noB = await order('East', B)
