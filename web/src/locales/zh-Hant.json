@@ -17175,5 +17175,10 @@
 "rf.r.out":"給騎手零錢",
 "rf.r.in":"騎手交回零錢",
 "rf.r.owed":"零錢在外",
-"rf.r.gap":"少交 {s}"
+"rf.r.gap":"少交 {s}",
+"rf.trip":"這趟要找 {s}，手裡 {h}",
+"rf.adj":"{rider} 手裡現金 {s}（含零錢 {f}）",
+"rf.adj_any":"騎手手裡現金 {s}（含零錢 {f}）",
+"rf.my.title":"手裡現金",
+"rf.my.parts":"收了還沒交回 {t} · 我的零錢 {f}"
 }

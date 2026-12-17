@@ -6,6 +6,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { isZh, money, t, toMinor } from '../../i18n'
 import { pctText, reasonList } from '../../checkout'
 import { departedText } from '../../cashChange'
+import '../../riderFloat'
 import type { Adjust, AdjustPreview, Totals } from '../../types'
 
 // onlyDown: the rider set off with it or it is paid, so the amount only goes
@@ -164,7 +165,8 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
           <div class="row between"><span>{{ t('lq.collect') }}</span>
             <b data-testid="adj-collect"><s v-if="door.collect_to !== door.collect_from" class="muted">{{ m(door.collect_from) }}</s> {{ m(door.collect_to) }}</b></div>
           <div v-if="departed && door.collect_to < door.collect_from" class="small" data-testid="adj-more-change">{{ t('lq.more_change', { s: m(door.collect_from - door.collect_to) }) }}</div>
-          <div v-if="departed && door.collect_from > 0" class="small muted" data-testid="adj-rider-cash">{{ door.rider ? t('lq.rider_cash', { rider: door.rider, s: m(door.rider_cash) }) : t('lq.rider_cash_any', { s: m(door.rider_cash) }) }}
+          <div v-if="departed && door.collect_from > 0" class="small muted" data-testid="adj-rider-cash">{{ door.rider_float ? (door.rider ? t('rf.adj', { rider: door.rider, s: m(door.rider_cash), f: m(door.rider_float) }) : t('rf.adj_any', { s: m(door.rider_cash), f: m(door.rider_float) }))
+            : door.rider ? t('lq.rider_cash', { rider: door.rider, s: m(door.rider_cash) }) : t('lq.rider_cash_any', { s: m(door.rider_cash) }) }}
             · {{ t('lq.cash_hint') }}</div>
           <div v-if="door.credit_back" class="small" data-testid="adj-credit-back">{{ t('lq.credit_back', { s: m(door.credit_back) }) }}</div>
           <div v-if="door.overpaid_to > door.overpaid_from" class="small" data-testid="adj-overpaid">{{ t('lq.overpaid', { s: m(door.overpaid_to) }) }}</div>
