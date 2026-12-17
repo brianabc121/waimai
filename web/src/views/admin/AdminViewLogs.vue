@@ -10,12 +10,13 @@ import Pager from './Pager.vue'
 import { fmtDateTime, qs } from './util'
 
 extend({
-  'vl.hint': ['平台打开别人的聊天（店铺和顾客、骑手会话、粉丝群、消息助手的记录）都要选原因并记在这里，保留一年。同一个人 30 分钟内重复打开同一段只记一次。平台客服是平台自己的会话，自动记为“处理客服”。', 'Every time the platform opens someone else\'s conversation (a store and a customer, a rider chat, a customer group, the message assistant\'s record) it says why and it is noted here for a year. Opening the same one again within 30 minutes is one note. Support conversations are the platform\'s own and are noted as "handling support".'],
+  'vl.hint': ['平台打开别人的聊天（店铺和顾客、骑手会话、粉丝群、消息助手的记录）和在“订单查询”看顾客的完整联系方式，都要选原因并记在这里，保留一年。同一个人 30 分钟内重复打开同一段只记一次。平台客服是平台自己的会话，自动记为“处理客服”。', 'Every time the platform opens someone else\'s conversation (a store and a customer, a rider chat, a customer group, the message assistant\'s record) or sees a customer\'s contacts in full on Order lookup, it says why and it is noted here for a year. Opening the same one again within 30 minutes is one note. Support conversations are the platform\'s own and are noted as "handling support".'],
   'vl.alerts': ['一小时内打开超过 50 段聊天的账号', 'Accounts that opened more than 50 conversations in an hour'],
   'vl.alert_line': ['{who} 在 {hour} 这一小时打开了 {n} 段', '{who} opened {n} in the hour from {hour}'],
   'vl.all_kinds': ['全部种类', 'All kinds'],
   'vl.k.store_chat': ['店铺聊天', 'Store chat'], 'vl.k.rider_chat': ['骑手会话', 'Rider chat'], 'vl.k.group': ['粉丝群', 'Customer group'],
   'vl.k.assist_case': ['消息助手记录', 'Assistant record'], 'vl.k.support': ['平台客服', 'Support'],
+  'vl.k.order': ['订单联系方式', 'Order contacts'], 'vl.open_order': ['打开订单', 'Open the order'],
   'vl.r.report': ['处理举报', 'Report'], 'vl.r.support': ['处理客服', 'Support'], 'vl.r.dispute': ['处理纠纷', 'Dispute'], 'vl.r.other': ['其他', 'Other'],
   'vl.who': ['谁', 'Who'], 'vl.what': ['哪段', 'Which'], 'vl.why': ['原因', 'Why'],
   'vl.only': ['只看这个', 'Only this'], 'vl.clear': ['看全部', 'Show all'],
@@ -50,7 +51,7 @@ function only(u: number, target = 0, k = '') { userID.value = u; targetID.value 
     <div class="row wrap">
       <select v-model="kind" style="width:170px" data-testid="view-kind" @change="reload">
         <option value="">{{ t('vl.all_kinds') }}</option>
-        <option v-for="k in ['store_chat', 'rider_chat', 'group', 'assist_case', 'support']" :key="k" :value="k">{{ t('vl.k.' + k) }}</option>
+        <option v-for="k in ['store_chat', 'rider_chat', 'group', 'assist_case', 'support', 'order']" :key="k" :value="k">{{ t('vl.k.' + k) }}</option>
       </select>
       <button v-if="userID || targetID" class="btn small" @click="only(0)">{{ t('vl.clear') }}</button>
     </div>
@@ -63,7 +64,8 @@ function only(u: number, target = 0, k = '') { userID.value = u; targetID.value 
             <td class="num">{{ fmtDateTime(l.at) }}</td>
             <td><a href="#" :title="t('vl.only')" @click.prevent="only(l.user_id)">{{ l.who }}</a></td>
             <td><a href="#" :title="t('vl.only')" @click.prevent="only(0, l.target_id, l.kind)"><span class="tag">{{ t('vl.k.' + l.kind) }}</span> #{{ l.target_id }}</a>
-              <span class="small muted"> {{ l.store }}<template v-if="l.store && l.customer"> · </template>{{ l.customer }}</span></td>
+              <span class="small muted"> {{ l.store }}<template v-if="l.store && l.customer"> · </template>{{ l.customer }}</span>
+              <router-link v-if="l.kind === 'order'" class="small" :to="{ path: '/admin/orders', query: { id: l.target_id } }"> {{ t('vl.open_order') }}</router-link></td>
             <td>{{ t('vl.r.' + l.reason) }}<span v-if="l.note" class="small muted"> · {{ l.note }}</span></td>
             <td class="mono">{{ l.ip }}</td>
           </tr>

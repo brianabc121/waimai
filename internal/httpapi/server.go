@@ -749,6 +749,7 @@ func (s *Server) Router() *gin.Engine {
 	// platform admin
 	admin := auth.Group("/admin", requireAdmin)
 	s.adminRoutes(admin)
+	s.adminOrderRoutes(admin)
 	s.licenceAdminRoutes(admin)
 	s.meAdminRoutes(admin)
 	s.mallAdminRoutes(admin)
