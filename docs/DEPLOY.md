@@ -684,7 +684,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 ## 19. 聊天（顾客和商家发消息）
 
-聊天不用另外开通，也不用另外装聊天服务器：服务器更新后店铺聊天、平台客服、粉丝群、骑手会话就都有了。方案见 `docs/CHAT_DESIGN.md`、`docs/IM_UX_DESIGN.md`。
+聊天不用另外开通，也不用另外装聊天服务器：服务器更新后店铺聊天、平台客服、粉丝群、骑手会话就都有了。方案见 `docs/archive/CHAT_DESIGN.md`、`docs/IM_UX_DESIGN.md`。
 
 消息存在 PostgreSQL 里，通过页面已经在用的实时通道（SSE）告诉对方，不多占内存，也不多容器。原来的聊天服务器 OpenIM 在安全方案第 3 批里删掉了（`docs/SECURITY_DESIGN.md`），`.env` 里的 `OPENIM_*`、`IM_STORE_PASSWORD`、`CHAT_ENGINE` 都不再读，可以删掉；以前用 `--profile im` 起过的话，`docker compose down` 之后 `im-mongo` 等数据卷可以 `docker volume rm` 删掉。
 

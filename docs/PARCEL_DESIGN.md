@@ -9,22 +9,22 @@
 >
 > brian 说：我还要为平台新增一个快递商家的功能，让用户可以在平台选择自己想要的快递商家（目标是做从中国寄到对方目的地的快递小代理商，不是顺丰这种大公司）。给我调研下，业内专家的做法这类商家需要如何设计。
 
-效果图在 [parcel-screens/](parcel-screens/)，可点开的原型在 [parcel-prototype/](parcel-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出）。商家名、人名、地址、价格、时效都是示意，币种用菲律宾比索（₱）举例。
+效果图在 [parcel-screens/](mockups/parcel-screens/)，可点开的原型在 [parcel-prototype/](mockups/parcel-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出）。商家名、人名、地址、价格、时效都是示意，币种用菲律宾比索（₱）举例。
 
 | 图 | 内容 |
 |---|---|
-| [01-choose.png](parcel-screens/01-choose.png) | 顾客选快递商家：寄到哪、寄什么、多重，平台按真实时效、价格、评分列出各家线路和估价 |
-| [02-store.png](parcel-screens/02-store.png) | 商家集运主页：线路价目、禁寄限寄、自提点、真实时效、评价，“开通”拿唛头 |
-| [03-address-forecast.png](parcel-screens/03-address-forecast.png) | 我的仓库地址（带唛头，一键复制）、预报包裹（快递单号、品名、类型、价值） |
-| [04-my-parcels.png](parcel-screens/04-my-parcels.png) | 我的包裹（在库照片、重量、库位、还剩几天免费）→ 申请打包（选线路、实时估价、自提或送货上门、增值服务、保价） |
-| [05-pay-track.png](parcel-screens/05-pay-track.png) | 打包好了：称重照片和报价、付款（余额、在线、到付）；轨迹；取件码；签收后评价 |
-| [06-inbound.png](parcel-screens/06-inbound.png) | 商家后台“入库台”：扫快递单号、自动认人、称重拍照、贴库位标签；无主包裹 |
-| [07-packing.png](parcel-screens/07-packing.png) | 商家后台“打包台”：待打包的申请、合箱、量尺寸称重、自动报价（样例 JY-S1） |
-| [08-lines.png](parcel-screens/08-lines.png) | 商家后台“线路和价格”：三种计费方式、体积重除数、首重续重或阶梯、附加费、收哪些货、试算 |
-| [09-batches.png](parcel-screens/09-batches.png) | 商家后台“出货批次”：扫箱进批次、一键更新整批轨迹、到货上架和取件 |
-| [10-staff-phone.png](parcel-screens/10-staff-phone.png) | 员工工作台手机版：仓库员扫码入库、打包；自提点店员到货扫描、取件核销、收到付 |
-| [11-admin.png](parcel-screens/11-admin.png) | 平台后台：集运商家核对、按目的国的禁寄限寄表、线路文案审核、投诉和赔付监控 |
-| [12-flow-money.png](parcel-screens/12-flow-money.png) | 一张图看全流程和钱怎么算（计费重量、三种计费方式、样例 JY-S1、JY-S2） |
+| [01-choose.png](mockups/parcel-screens/01-choose.png) | 顾客选快递商家：寄到哪、寄什么、多重，平台按真实时效、价格、评分列出各家线路和估价 |
+| [02-store.png](mockups/parcel-screens/02-store.png) | 商家集运主页：线路价目、禁寄限寄、自提点、真实时效、评价，“开通”拿唛头 |
+| [03-address-forecast.png](mockups/parcel-screens/03-address-forecast.png) | 我的仓库地址（带唛头，一键复制）、预报包裹（快递单号、品名、类型、价值） |
+| [04-my-parcels.png](mockups/parcel-screens/04-my-parcels.png) | 我的包裹（在库照片、重量、库位、还剩几天免费）→ 申请打包（选线路、实时估价、自提或送货上门、增值服务、保价） |
+| [05-pay-track.png](mockups/parcel-screens/05-pay-track.png) | 打包好了：称重照片和报价、付款（余额、在线、到付）；轨迹；取件码；签收后评价 |
+| [06-inbound.png](mockups/parcel-screens/06-inbound.png) | 商家后台“入库台”：扫快递单号、自动认人、称重拍照、贴库位标签；无主包裹 |
+| [07-packing.png](mockups/parcel-screens/07-packing.png) | 商家后台“打包台”：待打包的申请、合箱、量尺寸称重、自动报价（样例 JY-S1） |
+| [08-lines.png](mockups/parcel-screens/08-lines.png) | 商家后台“线路和价格”：三种计费方式、体积重除数、首重续重或阶梯、附加费、收哪些货、试算 |
+| [09-batches.png](mockups/parcel-screens/09-batches.png) | 商家后台“出货批次”：扫箱进批次、一键更新整批轨迹、到货上架和取件 |
+| [10-staff-phone.png](mockups/parcel-screens/10-staff-phone.png) | 员工工作台手机版：仓库员扫码入库、打包；自提点店员到货扫描、取件核销、收到付 |
+| [11-admin.png](mockups/parcel-screens/11-admin.png) | 平台后台：集运商家核对、按目的国的禁寄限寄表、线路文案审核、投诉和赔付监控 |
+| [12-flow-money.png](mockups/parcel-screens/12-flow-money.png) | 一张图看全流程和钱怎么算（计费重量、三种计费方式、样例 JY-S1、JY-S2） |
 
 ---
 

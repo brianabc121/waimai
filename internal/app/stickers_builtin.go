@@ -12,7 +12,7 @@ import (
 
 // The stickers the system ships (docs/STICKER_DESIGN.md §16, Q16): the 24
 // of the pack "河马小胖", drawn for this system. The files are made from the
-// mock-ups by docs/sticker-prototype/render.cjs. They are added once, the
+// mock-ups by docs/mockups/sticker-prototype/render.cjs. They are added once, the
 // first time a panel is opened; the platform may then rename them, change
 // their tags, switch them or the pack off, but not delete the pack.
 

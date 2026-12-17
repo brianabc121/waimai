@@ -8,7 +8,7 @@
 > - 界面文案“退菜”统一改成“退货”（PR #165）
 
 > 状态：2026-11-24 v0.1，brian 确认第 12 节全部按推荐（“按推荐来”），已实现（见文末“实现说明”）。
-> 效果图：[docs/void-item-screens/](void-item-screens/)，原型 [docs/void-item-prototype/index.html](void-item-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。
+> 效果图：[docs/mockups/void-item-screens/](mockups/void-item-screens/)，原型 [docs/mockups/void-item-prototype/index.html](mockups/void-item-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。
 >
 > | 效果图 | 内容 |
 > |---|---|

@@ -94,22 +94,22 @@
 > - **消息助手查空档**：顾客问“明天下午 Ken 有空吗”“染发后天上午有位吗”，分流模型多给五样：要不要查空档、哪个服务、找谁、哪天（按店里的“今天”算）、上午/下午/晚上；分流失败时代码按关键词自己认（今天/明天/后天、上午/下午/晚上、店里服务人员的名字、服务名）。**空档由代码按预约页同一套算法查**，挑三个（那段时间里第一个、中间、最后一个），那天没有就往后看三天；没说服务就用这个人做的第一个服务并让助手问清楚；名字对不上、这个人不做这个服务都告诉顾客。课程按场次查有名额的节。回复带“预约卡”，卡片上的时间从问的那天开始显示（卡片多带一个日期 `d`），课程卡点开是店铺课表那一天。**助手不替顾客约、不改约、不取消**，顾客点卡片在预约页自己确认；要看头发、团体、健康问题的转店员。店铺资料里多“能约的服务（价钱、多少分钟、是不是课程）、能约的人、到店还是上门”，助手说价钱只能说这里的价。
 > - **Google 预约**：调研结论写在 BOOKING_DESIGN.md §13.2：现在先用商家资料的“预约链接”（商家自己填、免费、所有行业都能用），Actions Center 合作上线后再申请。
 
-效果图在 [service-screens/](service-screens/)，可点开的原型在 [service-prototype/](service-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出，样式沿用 [booking-prototype/proto.css](booking-prototype/proto.css)）。店名、人名、价格都是示意。
+效果图在 [service-screens/](mockups/service-screens/)，可点开的原型在 [service-prototype/](mockups/service-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出，样式沿用 [booking-prototype/proto.css](mockups/booking-prototype/proto.css)）。店名、人名、价格都是示意。
 
 | 图 | 内容 |
 |---|---|
-| [01-industry-template.png](service-screens/01-industry-template.png) | 开店选行业，行业模板帮你打开哪些功能、叫法、主屏 |
-| [02-massage-book.png](service-screens/02-massage-book.png) | 顾客约按摩：时长档、选技师（性别、点钟费）、两位一起约 |
-| [03-massage-board.png](service-screens/03-massage-board.png) | 按摩足疗的主屏：房态和排钟（房间床位、技师排队、轮钟推荐） |
-| [04-massage-visit.png](service-screens/04-massage-visit.png) | 服务订单到店以后：上钟、加钟、两位一起结账、小费（样例 G-S1、G-S4） |
-| [05-service-setup.png](service-screens/05-service-setup.png) | 服务“需要什么”（几位服务人员、什么房间、时长档）和房间床位设置 |
-| [06-intake-cards.png](service-screens/06-intake-cards.png) | 资料卡和问卷：按摩健康问卷、技师看到的提醒、宠物卡、车辆卡 |
-| [07-class-booking.png](service-screens/07-class-booking.png) | 课程：课表、顾客约名额、满了排候补 |
-| [08-home-service.png](service-screens/08-home-service.png) | 上门服务：顾客约上门和上门费（样例 G-S2）、服务人员行程打卡、安全 |
-| [09-timed-venue.png](service-screens/09-timed-venue.png) | 计时场地：台球桌和包厢开台计时、按块和高峰价结账（样例 G-S3） |
-| [10-model-map.png](service-screens/10-model-map.png) | 通用模型：七个问题、十二块积木、各行业怎么组合、分几批 |
-| [11-massage-options.png](service-screens/11-massage-options.png) | 顾客选“全身按摩 + 精油 + 独立房间”：时长、加项、房间类型、按所选房间找空、确认页（样例 G-S5） |
-| [12-options-setup.png](service-screens/12-options-setup.png) | 商家怎么配：房间类型和房费、选项模板（这家店起名“加项”，加价、加几分钟）、服务套用，服务订单怎么记 |
+| [01-industry-template.png](mockups/service-screens/01-industry-template.png) | 开店选行业，行业模板帮你打开哪些功能、叫法、主屏 |
+| [02-massage-book.png](mockups/service-screens/02-massage-book.png) | 顾客约按摩：时长档、选技师（性别、点钟费）、两位一起约 |
+| [03-massage-board.png](mockups/service-screens/03-massage-board.png) | 按摩足疗的主屏：房态和排钟（房间床位、技师排队、轮钟推荐） |
+| [04-massage-visit.png](mockups/service-screens/04-massage-visit.png) | 服务订单到店以后：上钟、加钟、两位一起结账、小费（样例 G-S1、G-S4） |
+| [05-service-setup.png](mockups/service-screens/05-service-setup.png) | 服务“需要什么”（几位服务人员、什么房间、时长档）和房间床位设置 |
+| [06-intake-cards.png](mockups/service-screens/06-intake-cards.png) | 资料卡和问卷：按摩健康问卷、技师看到的提醒、宠物卡、车辆卡 |
+| [07-class-booking.png](mockups/service-screens/07-class-booking.png) | 课程：课表、顾客约名额、满了排候补 |
+| [08-home-service.png](mockups/service-screens/08-home-service.png) | 上门服务：顾客约上门和上门费（样例 G-S2）、服务人员行程打卡、安全 |
+| [09-timed-venue.png](mockups/service-screens/09-timed-venue.png) | 计时场地：台球桌和包厢开台计时、按块和高峰价结账（样例 G-S3） |
+| [10-model-map.png](mockups/service-screens/10-model-map.png) | 通用模型：七个问题、十二块积木、各行业怎么组合、分几批 |
+| [11-massage-options.png](mockups/service-screens/11-massage-options.png) | 顾客选“全身按摩 + 精油 + 独立房间”：时长、加项、房间类型、按所选房间找空、确认页（样例 G-S5） |
+| [12-options-setup.png](mockups/service-screens/12-options-setup.png) | 商家怎么配：房间类型和房费、选项模板（这家店起名“加项”，加价、加几分钟）、服务套用，服务订单怎么记 |
 
 ---
 

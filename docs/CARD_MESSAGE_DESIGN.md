@@ -19,9 +19,9 @@ brian 的要求：
 >
 > 还有就是用户端的商品详情页/优惠卷页/订单详情页都需要增加一个复制卡片的功能，并可以再会话列表把他粘贴出来生成一张卡片。
 
-“这种卡片”指消息助手发的商品卡和券卡（[message-assistant-v2-screens/01-customer-store.png](message-assistant-v2-screens/01-customer-store.png) 第一张手机）。
+“这种卡片”指消息助手发的商品卡和券卡（[message-assistant-v2-screens/01-customer-store.png](mockups/message-assistant-v2-screens/01-customer-store.png) 第一张手机）。
 
-效果图在 [card-message-screens/](card-message-screens/)，可点开的 HTML 原型在 [card-message-prototype/](card-message-prototype/)（`index.html?s=1…16`）。图里的店名、人名、商品、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
+效果图在 [card-message-screens/](mockups/card-message-screens/)，可点开的 HTML 原型在 [card-message-prototype/](mockups/card-message-prototype/)（`index.html?s=1…16`）。图里的店名、人名、商品、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
 
 ## 1. 一句话方案
 
@@ -47,22 +47,22 @@ brian 的要求：
 
 | 效果图 | 内容 |
 |---|---|
-| [01-card-kinds.png](card-message-screens/01-card-kinds.png) | 顾客：各种卡片长什么样，以及过期、售完、已领完、价格已更新时的样子 |
-| [02-customer-pick.png](card-message-screens/02-customer-pick.png) | 顾客：聊天里“＋”→ 选本店商品（可多选、加一句话）→ 发出后 |
-| [03-customer-share.png](card-message-screens/03-customer-share.png) | 顾客：商品页“联系商家”带上商品；商品页“分享”发给商家、平台客服或站外；站外链接预览 |
-| [04-desk-pick.png](card-message-screens/04-desk-pick.png) | 商家后台：客户消息页右栏“发卡片 · 商品”：顾客刚提到的、最近发过的、搜索、多选 |
-| [05-desk-offers.png](card-message-screens/05-desk-offers.png) | 商家后台：“发卡片 · 优惠”：能发的和不能发的（写原因）；粘贴链接变卡片；会话里看到“已点开”“已领取” |
-| [06-send-to.png](card-message-screens/06-send-to.png) | 商家后台：从营销页“发给顾客”：挑人、看谁会被跳过、今天还能发多少 |
-| [07-send-result.png](card-message-screens/07-send-result.png) | 商家后台：定向发送的确认和结果 |
-| [08-merchant-phone.png](card-message-screens/08-merchant-phone.png) | 商家手机：“＋”面板、卡片抽屉、从商品页发给几个会话 |
-| [09-customer-receive.png](card-message-screens/09-customer-receive.png) | 顾客：收到店铺优惠（消息列表标“店铺优惠”、不再接收、“我的”里的总开关） |
-| [10-admin.png](card-message-screens/10-admin.png) | 平台后台：平台客服发卡片；定向发送监控和平台规则 |
-| [11-location-send.png](card-message-screens/11-location-send.png) | 骑手：发位置（当前位置、拖动微调、附近地点、加说明）和聊天里的定位卡 |
-| [12-location-open.png](card-message-screens/12-location-open.png) | 顾客：点开定位卡的地图页、导航；顾客发自己的位置给骑手 |
-| [13-flow.png](card-message-screens/13-flow.png) | 一张卡片从选、发、检查、显示到统计的流程 |
-| [14-copy-card.png](card-message-screens/14-copy-card.png) | 顾客：商品详情、我的优惠、订单详情的“复制卡片”和复制后的提示 |
-| [15-paste-list.png](card-message-screens/15-paste-list.png) | 顾客：消息列表顶部“刚复制的卡片”，能收的会话后面有“粘贴”；点了进会话等顾客点发送；订单卡发给还没聊过的店 |
-| [16-paste-chat.png](card-message-screens/16-paste-chat.png) | 顾客：会话里“粘贴刚复制的卡片”提示；“我的券”卡发出后店员看到券的状态；粘到不能收的会话时怎么提示 |
+| [01-card-kinds.png](mockups/card-message-screens/01-card-kinds.png) | 顾客：各种卡片长什么样，以及过期、售完、已领完、价格已更新时的样子 |
+| [02-customer-pick.png](mockups/card-message-screens/02-customer-pick.png) | 顾客：聊天里“＋”→ 选本店商品（可多选、加一句话）→ 发出后 |
+| [03-customer-share.png](mockups/card-message-screens/03-customer-share.png) | 顾客：商品页“联系商家”带上商品；商品页“分享”发给商家、平台客服或站外；站外链接预览 |
+| [04-desk-pick.png](mockups/card-message-screens/04-desk-pick.png) | 商家后台：客户消息页右栏“发卡片 · 商品”：顾客刚提到的、最近发过的、搜索、多选 |
+| [05-desk-offers.png](mockups/card-message-screens/05-desk-offers.png) | 商家后台：“发卡片 · 优惠”：能发的和不能发的（写原因）；粘贴链接变卡片；会话里看到“已点开”“已领取” |
+| [06-send-to.png](mockups/card-message-screens/06-send-to.png) | 商家后台：从营销页“发给顾客”：挑人、看谁会被跳过、今天还能发多少 |
+| [07-send-result.png](mockups/card-message-screens/07-send-result.png) | 商家后台：定向发送的确认和结果 |
+| [08-merchant-phone.png](mockups/card-message-screens/08-merchant-phone.png) | 商家手机：“＋”面板、卡片抽屉、从商品页发给几个会话 |
+| [09-customer-receive.png](mockups/card-message-screens/09-customer-receive.png) | 顾客：收到店铺优惠（消息列表标“店铺优惠”、不再接收、“我的”里的总开关） |
+| [10-admin.png](mockups/card-message-screens/10-admin.png) | 平台后台：平台客服发卡片；定向发送监控和平台规则 |
+| [11-location-send.png](mockups/card-message-screens/11-location-send.png) | 骑手：发位置（当前位置、拖动微调、附近地点、加说明）和聊天里的定位卡 |
+| [12-location-open.png](mockups/card-message-screens/12-location-open.png) | 顾客：点开定位卡的地图页、导航；顾客发自己的位置给骑手 |
+| [13-flow.png](mockups/card-message-screens/13-flow.png) | 一张卡片从选、发、检查、显示到统计的流程 |
+| [14-copy-card.png](mockups/card-message-screens/14-copy-card.png) | 顾客：商品详情、我的优惠、订单详情的“复制卡片”和复制后的提示 |
+| [15-paste-list.png](mockups/card-message-screens/15-paste-list.png) | 顾客：消息列表顶部“刚复制的卡片”，能收的会话后面有“粘贴”；点了进会话等顾客点发送；订单卡发给还没聊过的店 |
+| [16-paste-chat.png](mockups/card-message-screens/16-paste-chat.png) | 顾客：会话里“粘贴刚复制的卡片”提示；“我的券”卡发出后店员看到券的状态；粘到不能收的会话时怎么提示 |
 
 ## 2. “发给谁”我是怎么理解的
 

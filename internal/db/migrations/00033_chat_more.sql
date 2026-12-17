@@ -1,6 +1,6 @@
 -- +goose Up
 -- Chat, second part: pictures, quick replies and the answer a closed store
--- gives by itself (docs/CHAT_DESIGN.md).
+-- gives by itself (docs/archive/CHAT_DESIGN.md).
 
 -- A picture sent in a chat. It is uploaded here first; the message that
 -- travels through OpenIM carries only the token.

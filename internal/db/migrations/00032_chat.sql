@@ -1,6 +1,6 @@
 -- +goose Up
 -- Chat between a customer and a store. The messages travel through OpenIM
--- (docs/CHAT_DESIGN.md); these tables are this system's own index and copy,
+-- (docs/archive/CHAT_DESIGN.md); these tables are this system's own index and copy,
 -- written from OpenIM's callbacks. The lists, the unread badges and the
 -- platform's "all conversations" page read them.
 

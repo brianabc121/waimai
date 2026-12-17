@@ -21,19 +21,19 @@
 8. **不做的**：给 AI 爬虫看不同的内容、页面里藏给 AI 的指令、批量生成“城市 × 问题”页面、刷评价、买软文。ChatGPT 应用、WebMCP、Google 的 UCP 点餐都还在早期，先观察（第 12 节、Q12–Q14）。
 9. 分四批做（第 15 节）。第一批只加统计、不改页面，改动小，上线就能开始攒数据。
 
-效果图在 [docs/geo-screens/](geo-screens/)（原型 [docs/geo-prototype/index.html](geo-prototype/index.html)）。AI 回答的界面是示意，不是任何一家产品的真实样子；店名、数字都是示意：
+效果图在 [docs/mockups/geo-screens/](mockups/geo-screens/)（原型 [docs/mockups/geo-prototype/index.html](mockups/geo-prototype/index.html)）。AI 回答的界面是示意，不是任何一家产品的真实样子；店名、数字都是示意：
 
 | 图 | 内容 |
 |---|---|
-| [01-ai-answer.png](geo-screens/01-ai-answer.png) | 顾客问 AI 助手“马卡蒂有什么中餐外卖”：现在和改后的回答 |
-| [02-store-glance.png](geo-screens/02-store-glance.png) | 店铺页“商家”标签的速览、本店资料、评价摘录（手机），旁边是 AI 爬虫读到的首屏 HTML |
-| [03-city-rankings.png](geo-screens/03-city-rankings.png) | 城市页的榜单（手机） |
-| [04-merchant-geo.png](geo-screens/04-merchant-geo.png) | 商家后台“店铺链接 → 搜索和 AI”标签 |
-| [05-store-profile.png](geo-screens/05-store-profile.png) | 门店设置里新加的“店员会说的语言”和“特色” |
-| [06-admin-ai.png](geo-screens/06-admin-ai.png) | 平台后台“搜索引擎 → AI 搜索”：AI 爬虫、AI 来源、告警 |
-| [07-admin-check.png](geo-screens/07-admin-check.png) | 平台后台“AI 抽查”：问题集和结果 |
-| [08-data-article.png](geo-screens/08-data-article.png) | 每月城市外卖数据新闻稿（手机） |
-| [09-site-facts.png](geo-screens/09-site-facts.png) | 官网“一页说明”（电脑） |
+| [01-ai-answer.png](mockups/geo-screens/01-ai-answer.png) | 顾客问 AI 助手“马卡蒂有什么中餐外卖”：现在和改后的回答 |
+| [02-store-glance.png](mockups/geo-screens/02-store-glance.png) | 店铺页“商家”标签的速览、本店资料、评价摘录（手机），旁边是 AI 爬虫读到的首屏 HTML |
+| [03-city-rankings.png](mockups/geo-screens/03-city-rankings.png) | 城市页的榜单（手机） |
+| [04-merchant-geo.png](mockups/geo-screens/04-merchant-geo.png) | 商家后台“店铺链接 → 搜索和 AI”标签 |
+| [05-store-profile.png](mockups/geo-screens/05-store-profile.png) | 门店设置里新加的“店员会说的语言”和“特色” |
+| [06-admin-ai.png](mockups/geo-screens/06-admin-ai.png) | 平台后台“搜索引擎 → AI 搜索”：AI 爬虫、AI 来源、告警 |
+| [07-admin-check.png](mockups/geo-screens/07-admin-check.png) | 平台后台“AI 抽查”：问题集和结果 |
+| [08-data-article.png](mockups/geo-screens/08-data-article.png) | 每月城市外卖数据新闻稿（手机） |
+| [09-site-facts.png](mockups/geo-screens/09-site-facts.png) | 官网“一页说明”（电脑） |
 
 ## 1. GEO 是什么，和 SEO 什么关系
 

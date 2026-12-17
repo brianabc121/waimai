@@ -16,7 +16,7 @@
 
 本稿是 [DESIGN.md](DESIGN.md) 的补充，只讲平台管理员（`platform_admin`）这一端。现在的 `/admin` 页面只有“商户列表 + 新建商户”一张表单（`web/src/views/AdminView.vue`，接口 `GET｜POST /api/v1/admin/merchants`）。本稿把它扩成一个完整后台。
 
-效果图在 [admin-screens/](admin-screens/)，可点开的 HTML 原型在 [admin-prototype/](admin-prototype/)。图里的数字都是示意数据。
+效果图在 [admin-screens/](mockups/admin-screens/)，可点开的 HTML 原型在 [admin-prototype/](mockups/admin-prototype/)。图里的数字都是示意数据。
 
 ## 1. 目标和范围
 
@@ -37,12 +37,12 @@
 
 | 编号 | 路径 | 页面 | 效果图 |
 |---|---|---|---|
-| A01 | `/admin` | 总览 | [01-dashboard.png](admin-screens/01-dashboard.png) |
-| A02 | `/admin/api` | API 监控 | [02-api.png](admin-screens/02-api.png) |
-| A03 | `/admin/worker` | Worker 和任务队列 | [03-worker.png](admin-screens/03-worker.png) |
-| A04 | `/admin/merchants` | 商户列表和新建 | [04-merchants.png](admin-screens/04-merchants.png) · [04b-merchant-new.png](admin-screens/04b-merchant-new.png) |
-| A05 | `/admin/merchants/:id` | 商户详情（门店、账号） | [05-merchant-detail.png](admin-screens/05-merchant-detail.png) |
-| A06 | `/admin/items` | 商品管理 | [06-items.png](admin-screens/06-items.png) |
+| A01 | `/admin` | 总览 | [01-dashboard.png](mockups/admin-screens/01-dashboard.png) |
+| A02 | `/admin/api` | API 监控 | [02-api.png](mockups/admin-screens/02-api.png) |
+| A03 | `/admin/worker` | Worker 和任务队列 | [03-worker.png](mockups/admin-screens/03-worker.png) |
+| A04 | `/admin/merchants` | 商户列表和新建 | [04-merchants.png](mockups/admin-screens/04-merchants.png) · [04b-merchant-new.png](mockups/admin-screens/04b-merchant-new.png) |
+| A05 | `/admin/merchants/:id` | 商户详情（门店、账号） | [05-merchant-detail.png](mockups/admin-screens/05-merchant-detail.png) |
+| A06 | `/admin/items` | 商品管理 | [06-items.png](mockups/admin-screens/06-items.png) |
 | A07 | `/admin/audit` | 操作记录 | 无图，普通表格 |
 
 ### A01 总览

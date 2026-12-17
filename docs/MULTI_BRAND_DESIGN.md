@@ -15,7 +15,7 @@ brian 的要求：一家餐饮实体（一个厨房、一套员工）由**一个
 5. 送餐地址、热力图可以合并看，也可以分品牌看；
 6. 账单、对账也可以合并看或分品牌看。
 
-效果图在 `docs/multi-brand-screens/`（项目文件夹 `multi-brand-screens/` 同一份），原型 `docs/multi-brand-prototype/index.html`（加 `?s=1` 到 `?s=10` 看各屏）：
+效果图在 `docs/mockups/multi-brand-screens/`（项目文件夹 `multi-brand-screens/` 同一份），原型 `docs/mockups/multi-brand-prototype/index.html`（加 `?s=1` 到 `?s=10` 看各屏）：
 
 | 图 | 内容 |
 |---|---|

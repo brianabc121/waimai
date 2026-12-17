@@ -18,18 +18,18 @@
 7. **本地搜索靠 Google 商家资料**：顾客搜“附近的中餐”主要看地图结果。我们在商家后台引导店主把 Google 商家资料的“在线点餐”按钮指向自己的点餐页（Google 允许商家加自定义点餐链接）。
 8. 分五批做（第 16 节）。第一批是急修：把爬虫从空壳页里放出来、补 robots 和 sitemap、补 404，改动小、见效快。
 
-效果图在 [docs/seo-screens/](seo-screens/)（原型 [docs/seo-prototype/index.html](seo-prototype/index.html)），搜索结果的样子是示意，搜索引擎实际怎么显示由它决定：
+效果图在 [docs/mockups/seo-screens/](mockups/seo-screens/)（原型 [docs/mockups/seo-prototype/index.html](mockups/seo-prototype/index.html)），搜索结果的样子是示意，搜索引擎实际怎么显示由它决定：
 
 | 图 | 内容 |
 |---|---|
-| [01-search-store.png](seo-screens/01-search-store.png) | 顾客搜店名：现在和改后的搜索结果 |
-| [02-search-community.png](seo-screens/02-search-community.png) | 二手闲置、附近广场被收录后的搜索结果 |
-| [03-crawler-html.png](seo-screens/03-crawler-html.png) | 爬虫请求店铺页拿到的 HTML：现在和改后 |
-| [04-city-page.png](seo-screens/04-city-page.png) | 新的城市 × 分类页（手机） |
-| [05-privacy-switch.png](seo-screens/05-privacy-switch.png) | 顾客隐私设置里新加的“让搜索引擎显示我发的内容” |
-| [06-merchant-seo.png](seo-screens/06-merchant-seo.png) | 商家后台“店铺链接 → 搜索引擎” |
-| [07-admin-seo.png](seo-screens/07-admin-seo.png) | 平台后台“系统 → 搜索引擎” |
-| [08-search-jobs.png](seo-screens/08-search-jobs.png) | 招聘被收录后：Google 招聘结果和招聘城市页的搜索结果 |
+| [01-search-store.png](mockups/seo-screens/01-search-store.png) | 顾客搜店名：现在和改后的搜索结果 |
+| [02-search-community.png](mockups/seo-screens/02-search-community.png) | 二手闲置、附近广场被收录后的搜索结果 |
+| [03-crawler-html.png](mockups/seo-screens/03-crawler-html.png) | 爬虫请求店铺页拿到的 HTML：现在和改后 |
+| [04-city-page.png](mockups/seo-screens/04-city-page.png) | 新的城市 × 分类页（手机） |
+| [05-privacy-switch.png](mockups/seo-screens/05-privacy-switch.png) | 顾客隐私设置里新加的“让搜索引擎显示我发的内容” |
+| [06-merchant-seo.png](mockups/seo-screens/06-merchant-seo.png) | 商家后台“店铺链接 → 搜索引擎” |
+| [07-admin-seo.png](mockups/seo-screens/07-admin-seo.png) | 平台后台“系统 → 搜索引擎” |
+| [08-search-jobs.png](mockups/seo-screens/08-search-jobs.png) | 招聘被收录后：Google 招聘结果和招聘城市页的搜索结果 |
 
 ## 1. 范围
 

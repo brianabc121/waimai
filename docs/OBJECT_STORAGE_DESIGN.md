@@ -12,7 +12,7 @@
 
 版本 v0.1，2026-11-28。只有方案，没有改业务代码。末尾第 14 节有 15 个问题要 brian 定，每个都给了推荐。
 
-效果图在 [object-storage-screens/](object-storage-screens/)，原型在 [object-storage-prototype/](object-storage-prototype/)。
+效果图在 [object-storage-screens/](mockups/object-storage-screens/)，原型在 [object-storage-prototype/](mockups/object-storage-prototype/)。
 
 ## 1. 一句话结论
 
@@ -266,7 +266,7 @@ stateDiagram-v2
 
 ### 8.1 设置
 
-![设置](object-storage-screens/01-settings.png)
+![设置](mockups/object-storage-screens/01-settings.png)
 
 | 设置项 | 变量名 | 说明 |
 | --- | --- | --- |
@@ -288,13 +288,13 @@ stateDiagram-v2
 
 ### 8.2 文件和清理
 
-![文件和清理](object-storage-screens/02-files.png)
+![文件和清理](mockups/object-storage-screens/02-files.png)
 
 显示在用文件数和大小、等待确认的、回收站、对不上的文件；按用途的统计；最近 7 天自动清理了什么；对不上的文件列表；回收站（可搜索、可恢复）。
 
 ### 8.3 搬迁旧文件
 
-![搬迁旧文件](object-storage-screens/03-migrate.png)
+![搬迁旧文件](mockups/object-storage-screens/03-migrate.png)
 
 见第 10 节。
 

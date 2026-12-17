@@ -15,7 +15,7 @@ brian 的要求：
 
 > 为所有商家以及管理员提供大模型消息助手的功能。当有客户发送消息给商家后，消息助手可以第一时间回复给客户，用于收集客户的具体需求，接着将这个客户需求总结好后等商家查看。先调研业内专家的做法，再写一份设计方案和效果图。
 
-效果图在 [message-assistant-screens/](message-assistant-screens/)，可点开的 HTML 原型在 [message-assistant-prototype/](message-assistant-prototype/)（`index.html?s=1…7`）。图里的店名、人名、订单、价格都是示意数据。
+效果图在 [message-assistant-screens/](mockups/message-assistant-screens/)，可点开的 HTML 原型在 [message-assistant-prototype/](mockups/message-assistant-prototype/)（`index.html?s=1…7`）。图里的店名、人名、订单、价格都是示意数据。
 
 文案按 2026-11-28 的规则写“商品”“点单”“退货”，不写“菜”。功能在界面上叫 **“消息助手”**，顾客看到的名字默认是 **“智能助手”**。
 
@@ -34,13 +34,13 @@ brian 的要求：
 
 | 效果图 | 内容 |
 |---|---|
-| [01-customer-collect.png](message-assistant-screens/01-customer-collect.png) | 顾客：助手接待、点选订单、问清楚、复述确认、交给店员 |
-| [02-customer-cases.png](message-assistant-screens/02-customer-cases.png) | 顾客：直接回答商品咨询、打烊时英文预订大单、过敏紧急转人工 |
-| [03-merchant-desk.png](message-assistant-screens/03-merchant-desk.png) | 商家后台：客户消息页的需求卡片、原话溯源、建议回复、我来处理 |
-| [04-merchant-phone.png](message-assistant-screens/04-merchant-phone.png) | 商家手机：推送、列表状态、需求卡片、店员插话后助手停下 |
-| [05-merchant-settings.png](message-assistant-screens/05-merchant-settings.png) | 商家后台：消息助手设置（开关、接待方式、需求类型、店铺问答、试一试） |
-| [06-admin-support.png](message-assistant-screens/06-admin-support.png) | 平台后台：平台客服里的需求卡片（商家来问对账） |
-| [07-admin-assistant.png](message-assistant-screens/07-admin-assistant.png) | 平台后台：消息助手总设置、接待质量、跳到 token 用量明细 |
+| [01-customer-collect.png](mockups/message-assistant-screens/01-customer-collect.png) | 顾客：助手接待、点选订单、问清楚、复述确认、交给店员 |
+| [02-customer-cases.png](mockups/message-assistant-screens/02-customer-cases.png) | 顾客：直接回答商品咨询、打烊时英文预订大单、过敏紧急转人工 |
+| [03-merchant-desk.png](mockups/message-assistant-screens/03-merchant-desk.png) | 商家后台：客户消息页的需求卡片、原话溯源、建议回复、我来处理 |
+| [04-merchant-phone.png](mockups/message-assistant-screens/04-merchant-phone.png) | 商家手机：推送、列表状态、需求卡片、店员插话后助手停下 |
+| [05-merchant-settings.png](mockups/message-assistant-screens/05-merchant-settings.png) | 商家后台：消息助手设置（开关、接待方式、需求类型、店铺问答、试一试） |
+| [06-admin-support.png](mockups/message-assistant-screens/06-admin-support.png) | 平台后台：平台客服里的需求卡片（商家来问对账） |
+| [07-admin-assistant.png](mockups/message-assistant-screens/07-admin-assistant.png) | 平台后台：消息助手总设置、接待质量、跳到 token 用量明细 |
 
 ## 2. 业内做法调研
 
@@ -124,7 +124,7 @@ brian 的要求：
 
 | 已有的 | 和本方案的关系 |
 |---|---|
-| **顾客和店铺聊天**（OpenIM，`docs/CHAT_DESIGN.md`）：一个顾客和一家门店一个会话，门店账号 `b_<门店>` 全店共用，消息副本存在 `chat_threads` / `chat_messages`，按品牌区分 | 店铺助手就在这里说话。后端已经能以门店身份发消息（打烊自动回复就是这么发的，`chatAutoReply`） |
+| **顾客和店铺聊天**（OpenIM，`docs/archive/CHAT_DESIGN.md`）：一个顾客和一家门店一个会话，门店账号 `b_<门店>` 全店共用，消息副本存在 `chat_threads` / `chat_messages`，按品牌区分 | 店铺助手就在这里说话。后端已经能以门店身份发消息（打烊自动回复就是这么发的，`chatAutoReply`） |
 | **打烊自动回复**：不在营业时间收到消息时回一句固定的话，6 小时一次 | 助手开着时由助手代替；助手关了或超了上限，照旧用它 |
 | **快捷回复**：每店最多 20 条常用句 | 不变。助手的“建议回复”是另一样东西 |
 | **平台客服**（`/admin/support`，平台账号 `p_1` 所有管理员共用，表 `support_threads` / `support_messages`） | 平台客服助手在这里说话 |
@@ -256,11 +256,11 @@ stateDiagram-v2
 
 ## 6. 顾客端
 
-效果图 [01-customer-collect.png](message-assistant-screens/01-customer-collect.png)、[02-customer-cases.png](message-assistant-screens/02-customer-cases.png)
+效果图 [01-customer-collect.png](mockups/message-assistant-screens/01-customer-collect.png)、[02-customer-cases.png](mockups/message-assistant-screens/02-customer-cases.png)
 
-![顾客：接待和收集](message-assistant-screens/01-customer-collect.png)
+![顾客：接待和收集](mockups/message-assistant-screens/01-customer-collect.png)
 
-![顾客：其他情况](message-assistant-screens/02-customer-cases.png)
+![顾客：其他情况](mockups/message-assistant-screens/02-customer-cases.png)
 
 ### 6.1 聊天页
 
@@ -295,9 +295,9 @@ stateDiagram-v2
 
 ### 7.1 客户消息页
 
-效果图 [03-merchant-desk.png](message-assistant-screens/03-merchant-desk.png)
+效果图 [03-merchant-desk.png](mockups/message-assistant-screens/03-merchant-desk.png)
 
-![商家后台：客户消息](message-assistant-screens/03-merchant-desk.png)
+![商家后台：客户消息](mockups/message-assistant-screens/03-merchant-desk.png)
 
 **列表**
 
@@ -341,9 +341,9 @@ stateDiagram-v2
 
 ### 7.3 手机版
 
-效果图 [04-merchant-phone.png](message-assistant-screens/04-merchant-phone.png)
+效果图 [04-merchant-phone.png](mockups/message-assistant-screens/04-merchant-phone.png)
 
-![商家手机](message-assistant-screens/04-merchant-phone.png)
+![商家手机](mockups/message-assistant-screens/04-merchant-phone.png)
 
 - 列表同样有状态标签和“待处理需求”筛选。
 - 进到会话，需求卡片默认收起成一行（标题和标签），点开看全部。
@@ -352,9 +352,9 @@ stateDiagram-v2
 
 ### 7.4 消息助手设置
 
-效果图 [05-merchant-settings.png](message-assistant-screens/05-merchant-settings.png)
+效果图 [05-merchant-settings.png](mockups/message-assistant-screens/05-merchant-settings.png)
 
-![商家：消息助手设置](message-assistant-screens/05-merchant-settings.png)
+![商家：消息助手设置](mockups/message-assistant-screens/05-merchant-settings.png)
 
 位置：后台左侧“消息”分组下新增“消息助手”（`/merchant/assistant`）。
 
@@ -385,9 +385,9 @@ stateDiagram-v2
 
 ## 8. 平台客服助手
 
-效果图 [06-admin-support.png](message-assistant-screens/06-admin-support.png)
+效果图 [06-admin-support.png](mockups/message-assistant-screens/06-admin-support.png)
 
-![平台客服](message-assistant-screens/06-admin-support.png)
+![平台客服](mockups/message-assistant-screens/06-admin-support.png)
 
 ### 8.1 和店铺助手的不同
 
@@ -411,9 +411,9 @@ stateDiagram-v2
 
 ## 9. 平台后台：消息助手设置和质量
 
-效果图 [07-admin-assistant.png](message-assistant-screens/07-admin-assistant.png)
+效果图 [07-admin-assistant.png](mockups/message-assistant-screens/07-admin-assistant.png)
 
-![平台后台：消息助手](message-assistant-screens/07-admin-assistant.png)
+![平台后台：消息助手](mockups/message-assistant-screens/07-admin-assistant.png)
 
 新页面 `/admin/assistant`，三个标签。
 
@@ -677,7 +677,7 @@ stateDiagram-v2
 
 - Claude 模型、价格、思考强度、结构化输出：Anthropic 官方文档（2026-11 的价目）。
 - token 中转站的调用入口和用量记账：本仓库中转站线程的实现（`ai_gateway.go`、`ai_calls`、`/admin/ai-usage`），名字以合并时为准。
-- 现有聊天、平台客服、提醒、自动回复：`docs/CHAT_DESIGN.md` 第 16、17 节和 `internal/app/chat*.go`、`internal/app/support.go`。
+- 现有聊天、平台客服、提醒、自动回复：`docs/archive/CHAT_DESIGN.md` 第 16、17 节和 `internal/app/chat*.go`、`internal/app/support.go`。
 
 没能核实的：GB/T 47746—2026 的条款原文（只看到新闻报道）；Freshdesk“超过 10 条自动摘要”（第三方说法）；美团、饿了么面向顾客消息的商家 AI 客服细节；中转站是否支持提示缓存（影响第 10.5 节的费用）；三种模型在我们场景下的实际准确率和用量（第零批实测）。
 

@@ -18,22 +18,22 @@ brian 的要求：
 3. 员工在**员工工作台**（后厨、打包、骑手、仓库等岗位）和**商家后台**（接单员、经理）都能看。
 4. 再往前走一步（业内都这么做）：店主能指定谁**必须**学、看谁学完了、让老师傅现场确认“真的会了”。
 
-效果图在 [training-screens/](training-screens/)，可点开的 HTML 原型在 [training-prototype/](training-prototype/)（`index.html?s=1…12`）。图里的店名、人名、商品、数字都是示意数据。文案按 2026-11-28 的规则写“商品”“商品目录”“点单”，不写“菜”。
+效果图在 [training-screens/](mockups/training-screens/)，可点开的 HTML 原型在 [training-prototype/](mockups/training-prototype/)（`index.html?s=1…12`）。图里的店名、人名、商品、数字都是示意数据。文案按 2026-11-28 的规则写“商品”“商品目录”“点单”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-library.png](training-screens/01-library.png) | 商家后台“培训手册”：手册库、分类、商品手册覆盖率 |
-| [02-new-assign.png](training-screens/02-new-assign.png) | 新建手册的三个起点；“发给谁”（必学、截止） |
-| [03-step-editor.png](training-screens/03-step-editor.png) | 步骤编辑器：步骤列表、关键点、计时、用料表，右边手机实时预览 |
-| [04-video-doc.png](training-screens/04-video-doc.png) | 一段长视频“边看边打点”切成步骤；上传 PDF 自动转成页 |
-| [05-progress.png](training-screens/05-progress.png) | 学习进度：员工 × 手册一张表、逾期、提醒、导出；查看记录 |
-| [06-item.png](training-screens/06-item.png) | 商品编辑窗口里的“培训手册”；商品管理列表的标记和筛选 |
-| [07-work-learn.png](training-screens/07-work-learn.png) | 员工工作台“学习”标签、看手册、学完和小测 |
-| [08-work-task-signoff.png](training-screens/08-work-task-signoff.png) | 任务卡上的“做法”、做法卡；带教人手机上“实操确认” |
-| [09-kitchen.png](training-screens/09-kitchen.png) | 后厨大屏点商品弹出做法卡（按订单的规格高亮用量） |
-| [10-desk-learning.png](training-screens/10-desk-learning.png) | 接单员在商家后台看“我的学习”；文档带水印 |
-| [11-admin.png](training-screens/11-admin.png) | 平台后台：培训模板和空间用量 |
-| [12-flow.png](training-screens/12-flow.png) | 流程：写 → 发 → 学 → 确认 → 更新；和现有功能的关系 |
+| [01-library.png](mockups/training-screens/01-library.png) | 商家后台“培训手册”：手册库、分类、商品手册覆盖率 |
+| [02-new-assign.png](mockups/training-screens/02-new-assign.png) | 新建手册的三个起点；“发给谁”（必学、截止） |
+| [03-step-editor.png](mockups/training-screens/03-step-editor.png) | 步骤编辑器：步骤列表、关键点、计时、用料表，右边手机实时预览 |
+| [04-video-doc.png](mockups/training-screens/04-video-doc.png) | 一段长视频“边看边打点”切成步骤；上传 PDF 自动转成页 |
+| [05-progress.png](mockups/training-screens/05-progress.png) | 学习进度：员工 × 手册一张表、逾期、提醒、导出；查看记录 |
+| [06-item.png](mockups/training-screens/06-item.png) | 商品编辑窗口里的“培训手册”；商品管理列表的标记和筛选 |
+| [07-work-learn.png](mockups/training-screens/07-work-learn.png) | 员工工作台“学习”标签、看手册、学完和小测 |
+| [08-work-task-signoff.png](mockups/training-screens/08-work-task-signoff.png) | 任务卡上的“做法”、做法卡；带教人手机上“实操确认” |
+| [09-kitchen.png](mockups/training-screens/09-kitchen.png) | 后厨大屏点商品弹出做法卡（按订单的规格高亮用量） |
+| [10-desk-learning.png](mockups/training-screens/10-desk-learning.png) | 接单员在商家后台看“我的学习”；文档带水印 |
+| [11-admin.png](mockups/training-screens/11-admin.png) | 平台后台：培训模板和空间用量 |
+| [12-flow.png](mockups/training-screens/12-flow.png) | 流程：写 → 发 → 学 → 确认 → 更新；和现有功能的关系 |
 
 ## 1. 一句话方案
 

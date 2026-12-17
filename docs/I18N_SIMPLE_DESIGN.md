@@ -8,7 +8,7 @@ brian 的要求：商家端的多语言设置太复杂，改成商家无感。�
 
 本稿是 [I18N_DESIGN.md](I18N_DESIGN.md) 的后续，12 种语言、翻译服务、译文表都沿用，只改商家看到的样子，并把没翻译的内容补齐。
 
-效果图在 [i18n-simple-screens/](i18n-simple-screens/)，可点开的原型在 [i18n-simple-prototype/](i18n-simple-prototype/)（`index.html?s=1…7`）。图里的店名、商品和译文都是示意数据，泰文等译文没有经过母语者核对。
+效果图在 [i18n-simple-screens/](mockups/i18n-simple-screens/)，可点开的原型在 [i18n-simple-prototype/](mockups/i18n-simple-prototype/)（`index.html?s=1…7`）。图里的店名、商品和译文都是示意数据，泰文等译文没有经过母语者核对。
 
 ## 1. 一句话方案
 
@@ -20,13 +20,13 @@ brian 的要求：商家端的多语言设置太复杂，改成商家无感。�
 
 | 效果图 | 内容 |
 |---|---|
-| [01-before-after.png](i18n-simple-screens/01-before-after.png) | 商品编辑窗口改前改后对比 |
-| [02-item-languages.png](i18n-simple-screens/02-item-languages.png) | 点开“多语言”后的窗口 |
-| [03-store-settings.png](i18n-simple-screens/03-store-settings.png) | 店铺设置：店名、公告、简介只填一格；新的“多语言”设置卡 |
-| [04-topup-campaign.png](i18n-simple-screens/04-topup-campaign.png) | 充值活动的多语言 |
-| [05-button-places.png](i18n-simple-screens/05-button-places.png) | 按钮在各个页面的位置 |
-| [06-phone.png](i18n-simple-screens/06-phone.png) | 手机版 |
-| [07-all-translations.png](i18n-simple-screens/07-all-translations.png) | “全部译文”页，按译文搜索 |
+| [01-before-after.png](mockups/i18n-simple-screens/01-before-after.png) | 商品编辑窗口改前改后对比 |
+| [02-item-languages.png](mockups/i18n-simple-screens/02-item-languages.png) | 点开“多语言”后的窗口 |
+| [03-store-settings.png](mockups/i18n-simple-screens/03-store-settings.png) | 店铺设置：店名、公告、简介只填一格；新的“多语言”设置卡 |
+| [04-topup-campaign.png](mockups/i18n-simple-screens/04-topup-campaign.png) | 充值活动的多语言 |
+| [05-button-places.png](mockups/i18n-simple-screens/05-button-places.png) | 按钮在各个页面的位置 |
+| [06-phone.png](mockups/i18n-simple-screens/06-phone.png) | 手机版 |
+| [07-all-translations.png](mockups/i18n-simple-screens/07-all-translations.png) | “全部译文”页，按译文搜索 |
 
 ## 2. 现状盘点
 

@@ -11,20 +11,20 @@ brian 的要求：
 
 > 再给我新增一个配送页面。如图所示，分为左中右三个表格。左边为待配送订单，中间为等待配送订单，右边为配送中订单。先给我调研下业内专家的做法，再给我写一份设计方案和效果图（2026-12-16）
 
-效果图在 [dispatch-screens/](dispatch-screens/)，原型在 [dispatch-prototype/](dispatch-prototype/)（`node render.cjs` 重新导出）。图 00 是 brian 给的旧系统截图；01–08 是商家后台的示意（演示店“马卡蒂小馆”，菲律宾，比索 ₱），09 是流程图。人名、单号、金额都是示意，金额以第 13 节的手算样例为准。界面文案写“商品”，不写“菜”。
+效果图在 [dispatch-screens/](mockups/dispatch-screens/)，原型在 [dispatch-prototype/](mockups/dispatch-prototype/)（`node render.cjs` 重新导出）。图 00 是 brian 给的旧系统截图；01–08 是商家后台的示意（演示店“马卡蒂小馆”，菲律宾，比索 ₱），09 是流程图。人名、单号、金额都是示意，金额以第 13 节的手算样例为准。界面文案写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [00-old-system.png](dispatch-screens/00-old-system.png) | brian 旧系统的配送页：左中右三张表 |
-| [01-overview.png](dispatch-screens/01-overview.png) | 电脑版总览：顶上状态条和骑手条，左“待配送（还在做）”、中“等待配送（打包好了等骑手）”、右“配送中（按骑手分组）” |
-| [02-assign.png](dispatch-screens/02-assign.png) | 派单：中栏勾 3 单，选骑手（按排队顺序）、“下一个骑手”、“派单”和“派单并出发”，一趟超过 3 单提醒 |
-| [03-on-the-road.png](dispatch-screens/03-on-the-road.png) | 配送中：按骑手分组，“地址已改”红标和骑手看没看，超时变红，“联系骑手”，“退回”选项 |
-| [04-change-address.png](dispatch-screens/04-change-address.png) | 在配送页点“改地址”：打开改资料面板（[ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md) 那一套），保存后行上标红 |
-| [05-rider-back.png](dispatch-screens/05-rider-back.png) | 骑手回来了（旧系统的 All Done，第二批）：一次确认骑手手里还没点送达的单、收了多少现金、交回多少 |
-| [06-courier.png](dispatch-screens/06-courier.png) | 交给外部跑腿（Lalamove 等，第二批）：只记录平台、单号、跟踪链接、跑腿费 |
-| [07-platform.png](dispatch-screens/07-platform.png) | 外卖平台的单（Grab 骑手来取）在中栏带平台标；“平台下单”（旧系统的 Create Platform Order）弹窗录单 |
-| [08-tablet-phone.png](dispatch-screens/08-tablet-phone.png) | iPad 竖屏两栏、手机三个标签页加底部派单条 |
-| [09-flow.png](dispatch-screens/09-flow.png) | 一张外卖单在三栏之间怎么走，每个按钮对应系统里哪个动作 |
+| [00-old-system.png](mockups/dispatch-screens/00-old-system.png) | brian 旧系统的配送页：左中右三张表 |
+| [01-overview.png](mockups/dispatch-screens/01-overview.png) | 电脑版总览：顶上状态条和骑手条，左“待配送（还在做）”、中“等待配送（打包好了等骑手）”、右“配送中（按骑手分组）” |
+| [02-assign.png](mockups/dispatch-screens/02-assign.png) | 派单：中栏勾 3 单，选骑手（按排队顺序）、“下一个骑手”、“派单”和“派单并出发”，一趟超过 3 单提醒 |
+| [03-on-the-road.png](mockups/dispatch-screens/03-on-the-road.png) | 配送中：按骑手分组，“地址已改”红标和骑手看没看，超时变红，“联系骑手”，“退回”选项 |
+| [04-change-address.png](mockups/dispatch-screens/04-change-address.png) | 在配送页点“改地址”：打开改资料面板（[ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md) 那一套），保存后行上标红 |
+| [05-rider-back.png](mockups/dispatch-screens/05-rider-back.png) | 骑手回来了（旧系统的 All Done，第二批）：一次确认骑手手里还没点送达的单、收了多少现金、交回多少 |
+| [06-courier.png](mockups/dispatch-screens/06-courier.png) | 交给外部跑腿（Lalamove 等，第二批）：只记录平台、单号、跟踪链接、跑腿费 |
+| [07-platform.png](mockups/dispatch-screens/07-platform.png) | 外卖平台的单（Grab 骑手来取）在中栏带平台标；“平台下单”（旧系统的 Create Platform Order）弹窗录单 |
+| [08-tablet-phone.png](mockups/dispatch-screens/08-tablet-phone.png) | iPad 竖屏两栏、手机三个标签页加底部派单条 |
+| [09-flow.png](mockups/dispatch-screens/09-flow.png) | 一张外卖单在三栏之间怎么走，每个按钮对应系统里哪个动作 |
 
 ## 1. 一句话方案
 

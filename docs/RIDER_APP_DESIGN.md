@@ -13,7 +13,7 @@ v0.2 改动（按 brian 的要求）：骑手端改名“员工工作台”，�
 
 本稿是 [DESIGN.md](DESIGN.md) 的补充，回答一个问题：骑手端怎么做到安卓、iPhone、浏览器三端通用，以及通用之后要补哪些功能。
 
-效果图在 [rider-screens/](rider-screens/)，可点开的 HTML 原型在 [rider-prototype/index.html](rider-prototype/index.html)（骑手身份）和 [rider-prototype/staff.html](rider-prototype/staff.html)（身份切换、商家员工页）。图里的底图是示意图，人名、地址、金额都是示意数据。
+效果图在 [rider-screens/](mockups/rider-screens/)，可点开的 HTML 原型在 [rider-prototype/index.html](mockups/rider-prototype/index.html)（骑手身份）和 [rider-prototype/staff.html](mockups/rider-prototype/staff.html)（身份切换、商家员工页）。图里的底图是示意图，人名、地址、金额都是示意数据。
 
 **一句话结论：继续用现在这套 Vue 页面，一份代码出三个产物。浏览器直接打开是 H5；用 Capacitor 套一层原生壳，打包成安卓 App 和 iPhone App。推送和后台定位这两件网页做不到的事交给壳里的原生插件。**
 
@@ -92,19 +92,19 @@ flowchart LR
 
 1. **复用最多。** 骑手页面、接口封装、中英文、样式都在现有工程里。套壳不用重写界面，以后改一处三端一起变。
 2. **两个硬需求都能满足。** 推送和后台定位由壳里的原生插件做，页面通过一个薄薄的适配层调用。在浏览器里同一个适配层退回到网页推送和前台定位。
-3. **H5 自然保留。** 新骑手、临时帮忙的人、没装 App 的人打开网址照样能接单送餐，只是没有后台定位。见 [04-three-platforms.png](rider-screens/04-three-platforms.png)。
+3. **H5 自然保留。** 新骑手、临时帮忙的人、没装 App 的人打开网址照样能接单送餐，只是没有后台定位。见 [04-three-platforms.png](mockups/rider-screens/04-three-platforms.png)。
 4. **不选 uni-app**：它最大的好处是能出微信小程序，这个项目在菲律宾用不上，却要为它重写页面并另起一套工程。
 5. **不选 Flutter 和 React Native**：它们的原生体验和后台能力最好，但骑手端只有任务列表、几个按钮和一张地图，用不到那么强的界面能力，却要多养一套语言和工程。以后如果骑手端变得很重（比如自己做路线规划），再换也来得及，后端接口不用动。
 
-![三种外壳](rider-screens/04-three-platforms.png)
+![三种外壳](mockups/rider-screens/04-three-platforms.png)
 
 ## 3. 骑手端页面
 
 从“一个长列表”改成三个标签页加任务详情，三端界面一样。
 
-### 3.1 任务首页和新单提醒（[01-tasks-alerts.png](rider-screens/01-tasks-alerts.png)）
+### 3.1 任务首页和新单提醒（[01-tasks-alerts.png](mockups/rider-screens/01-tasks-alerts.png)）
 
-![任务和提醒](rider-screens/01-tasks-alerts.png)
+![任务和提醒](mockups/rider-screens/01-tasks-alerts.png)
 
 - 顶部是上班开关。上班中才会被指派、才采集位置。
 - 开关下面一条状态栏，告诉骑手现在定位正不正常。
@@ -112,26 +112,26 @@ flowchart LR
 - **新单提醒分两种情况**：App 开着时弹全屏提醒，响铃加震动，点了才停；App 在后台或锁屏时走系统推送，点通知直接进这一单。
 - 除了新任务，这些情况也会推送：订单被门店取消、被改派给别人、餐打包好了可以来取。
 
-### 3.2 取餐、配送、送达（[02-pickup-deliver.png](rider-screens/02-pickup-deliver.png)）
+### 3.2 取餐、配送、送达（[02-pickup-deliver.png](mockups/rider-screens/02-pickup-deliver.png)）
 
-![取餐配送送达](rider-screens/02-pickup-deliver.png)
+![取餐配送送达](mockups/rider-screens/02-pickup-deliver.png)
 
 - 一单一页，每页只有一个主按钮，按现有状态走：确认取餐、我已到达、确认送达。
 - 配送页上半部分是地图，画出店、骑手、顾客三个点。“导航”还是跳到手机上的 Google 地图，不在我们 App 里做逐向导航。
 - 送达页的货到付款加快捷金额（刚好、整百、整千）并算出找零。金额框填的是“顾客给了多少”：给得多，找零还给顾客，上报的实收是应收的数；给得少，上报实际收到的，和应收的差额照现有规则记（docs/PRICING_CHECK.md P13，审查 5b80f72 F03-1）。
 - 送达凭证拍照是新增的，选填。
 
-### 3.3 定位授权、“我的”、没信号（[03-location-offline.png](rider-screens/03-location-offline.png)）
+### 3.3 定位授权、“我的”、没信号（[03-location-offline.png](mockups/rider-screens/03-location-offline.png)）
 
-![定位和离线](rider-screens/03-location-offline.png)
+![定位和离线](mockups/rider-screens/03-location-offline.png)
 
 - 第一次点“开始上班”前先出一页说明，讲清楚为什么要位置、什么时候采集、给谁看，然后才弹系统授权框。苹果和 Google 审核都要求这样做，骑手也更愿意点允许。
 - “我的”页放上下班、当日统计、未交店的代收现金，以及一组自检：推送开没开、后台定位是不是“始终允许”、有没有加省电白名单。
 - 没信号时，取餐、到达、送达这些操作先存在手机里，联网后自动提交，时间按点按钮的时刻算。
 
-### 3.4 门店和顾客能看到的（[05-store-customer-tracking.png](rider-screens/05-store-customer-tracking.png)）
+### 3.4 门店和顾客能看到的（[05-store-customer-tracking.png](mockups/rider-screens/05-store-customer-tracking.png)）
 
-![门店和顾客](rider-screens/05-store-customer-tracking.png)
+![门店和顾客](mockups/rider-screens/05-store-customer-tracking.png)
 
 骑手上报位置之后，另外两端才有用处：
 
@@ -295,9 +295,9 @@ flowchart LR
 
 员工不用自己申请身份。店长在员工页勾了岗位，他的工作台里就出现对应的身份。只有一个身份的人看不到切换按钮。
 
-### 9.3 员工工作台（[06-workbench-identity.png](rider-screens/06-workbench-identity.png)）
+### 9.3 员工工作台（[06-workbench-identity.png](mockups/rider-screens/06-workbench-identity.png)）
 
-![员工工作台](rider-screens/06-workbench-identity.png)
+![员工工作台](mockups/rider-screens/06-workbench-identity.png)
 
 - 原来的骑手页 `/rider` 改名“员工工作台”，新地址 `/work`，旧地址自动跳转。三端的 App 名字也叫“员工工作台”。
 - 右上角显示当前身份，点一下弹出切换面板，每个身份下面写着现在有几个任务。
@@ -310,16 +310,16 @@ flowchart LR
 - 上班开关和定位只跟骑手身份走。店内身份不采集位置。
 - 登录后默认进上次用的身份。有后台权限的人登录后还是先进商家后台，后台菜单里有“我的工作台”入口。
 
-### 9.4 商家端员工页（[07-merchant-staff.png](rider-screens/07-merchant-staff.png)、[08-merchant-staff-edit.png](rider-screens/08-merchant-staff-edit.png)）
+### 9.4 商家端员工页（[07-merchant-staff.png](mockups/rider-screens/07-merchant-staff.png)、[08-merchant-staff-edit.png](mockups/rider-screens/08-merchant-staff-edit.png)）
 
-![员工列表](rider-screens/07-merchant-staff.png)
+![员工列表](mockups/rider-screens/07-merchant-staff.png)
 
 商家后台顶部菜单加“员工”，地址 `/merchant/staff`。“设置”页里原来那一小块员工表移到这里。
 
 - **查**：列表显示姓名、账号、手机、岗位、后台权限、现在在做什么（哪个身份、几个任务、没上班）。可以搜索，可以按岗位筛选。
 - 列表下面提醒哪些工作台还没有分人。
 
-![编辑员工](rider-screens/08-merchant-staff-edit.png)
+![编辑员工](mockups/rider-screens/08-merchant-staff-edit.png)
 
 - **增、改**：右侧抽屉里填姓名、手机、登录账号、密码，勾岗位，选后台权限。岗位里的工作台列表就是“设置”里自定义的那些，在那里新增一个工作台，这里马上多一个可勾的选项。
 - **重置密码**：店长给员工设一个新密码，员工原来登录的手机全部退出。

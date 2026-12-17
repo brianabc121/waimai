@@ -14,7 +14,7 @@
 2. 优惠券分四种：**商家无门槛券、商家满减券、满减配送费券、平台无门槛券**。不同种类的券可以在同一单里叠加使用。
 3. 新增**账单**页面（商家端和平台后台）：每一单用了哪些券、各减多少；按天 / 按月汇总时，看到每种券分别用了多少张、减了多少钱、谁承担；平台券的钱由平台补给商家，按月结算。
 
-效果图在 [coupon-screens/](coupon-screens/)，可点开的 HTML 原型在 [coupon-prototype/index.html](coupon-prototype/index.html)。店名、手机号、金额都是示意数据。
+效果图在 [coupon-screens/](mockups/coupon-screens/)，可点开的 HTML 原型在 [coupon-prototype/index.html](mockups/coupon-prototype/index.html)。店名、手机号、金额都是示意数据。
 
 ## 1. 现状和要做的事
 
@@ -30,12 +30,12 @@
 
 | 你要的功能 | 本稿对应 | 效果图 |
 |---|---|---|
-| 商家设置复购优惠：首单后送一张无门槛券，1 个月过期 | 第 3.1 到 3.3 节 | [01-merchant-coupons.png](coupon-screens/01-merchant-coupons.png) |
-| 四种券，可以叠加使用 | 第 2、4、5 节 | [02-checkout.png](coupon-screens/02-checkout.png) |
-| 顾客下次点餐时用券 | 第 5、6 节 | [03-my-coupons.png](coupon-screens/03-my-coupons.png) |
-| 账单里看每一单用了哪些券 | 第 8 节 | [04-bill-orders.png](coupon-screens/04-bill-orders.png) |
-| 汇总时看到每种券分别用了多少 | 第 8 节 | [05-bill-summary.png](coupon-screens/05-bill-summary.png) |
-| （补充）平台券谁出钱、怎么和商家结算 | 第 7、9 节 | [06-admin.png](coupon-screens/06-admin.png) |
+| 商家设置复购优惠：首单后送一张无门槛券，1 个月过期 | 第 3.1 到 3.3 节 | [01-merchant-coupons.png](mockups/coupon-screens/01-merchant-coupons.png) |
+| 四种券，可以叠加使用 | 第 2、4、5 节 | [02-checkout.png](mockups/coupon-screens/02-checkout.png) |
+| 顾客下次点餐时用券 | 第 5、6 节 | [03-my-coupons.png](mockups/coupon-screens/03-my-coupons.png) |
+| 账单里看每一单用了哪些券 | 第 8 节 | [04-bill-orders.png](mockups/coupon-screens/04-bill-orders.png) |
+| 汇总时看到每种券分别用了多少 | 第 8 节 | [05-bill-summary.png](mockups/coupon-screens/05-bill-summary.png) |
+| （补充）平台券谁出钱、怎么和商家结算 | 第 7、9 节 | [06-admin.png](mockups/coupon-screens/06-admin.png) |
 
 ## 2. 四种券
 
@@ -57,7 +57,7 @@
 
 ## 3. 复购礼券（商家设置）
 
-![商家设置复购礼券](coupon-screens/01-merchant-coupons.png)
+![商家设置复购礼券](mockups/coupon-screens/01-merchant-coupons.png)
 
 位置：商家端“优惠”页，上面分成两个标签“**活动**”（现有的，不变）和“**优惠券**”（新增）。“优惠券”标签里第一块就是复购礼券。
 
@@ -148,7 +148,7 @@
 
 ## 5. 顾客结算页
 
-![结算页选券](coupon-screens/02-checkout.png)
+![结算页选券](mockups/coupon-screens/02-checkout.png)
 
 - 金额明细里新增一行“**优惠券**”，写“已选 4 张，共减 ₱115”，点开是选券的弹层。
 - 系统**默认帮顾客选好**：每种券各选一张省得最多的，省得一样就选最快过期的。顾客可以换或者不用。
@@ -159,7 +159,7 @@
 
 ## 6. 顾客“我的优惠”和订单详情
 
-![我的优惠](coupon-screens/03-my-coupons.png)
+![我的优惠](mockups/coupon-screens/03-my-coupons.png)
 
 - “我的优惠”页改成三个标签：**可用（数量）/ 已使用 / 已过期**。可用的按到期时间排序，快过期的在前，3 天内过期的标红“即将过期”。
 - 每张券写：减多少、门槛、哪家店能用（平台券写“全平台通用”）、到期日、“去使用”。
@@ -202,7 +202,7 @@
 
 ### 8.1 订单明细
 
-![账单订单明细](coupon-screens/04-bill-orders.png)
+![账单订单明细](mockups/coupon-screens/04-bill-orders.png)
 
 每单一行，列：
 
@@ -217,7 +217,7 @@
 
 ### 8.2 汇总
 
-![账单汇总](coupon-screens/05-bill-summary.png)
+![账单汇总](mockups/coupon-screens/05-bill-summary.png)
 
 - 顶部卡片：完成订单数、菜品原价合计、优惠合计（商家承担 + 平台承担）、顾客实付合计、平台应补、商家实际收入。
 - “**各种优惠**”表：门店活动、商家无门槛券、商家满减券、满减配送费券、平台无门槛券，每行写**用了多少单、合计减了多少、平均每单减多少、谁承担**，最后是合计行。
@@ -241,7 +241,7 @@
 
 ## 9. 平台后台
 
-![平台后台](coupon-screens/06-admin.png)
+![平台后台](mockups/coupon-screens/06-admin.png)
 
 - “**平台券**”页面：第 7.1 节说的建券、发券、预算。
 - “**账单**”页面：

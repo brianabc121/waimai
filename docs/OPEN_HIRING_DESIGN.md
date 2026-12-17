@@ -26,20 +26,20 @@ brian 的要求（2026-12-01）：
 - 求职者这边（求职名片、投递、应聘会话、面试卡）基本不变，只是岗位变多。名片改版在 SEEKER_CARD_DESIGN.md（PR #246），按城市 100 公里看在 PLAZA_RADIUS_DESIGN.md（PR #247），第 11、12 节写怎么和它们对齐。
 - 配色照顾客端深红、米色、金色；界面文案按 2026-11-28 的规则写（不写“菜”字）。
 
-效果图在 [open-hiring-screens/](open-hiring-screens/)，可点开的原型在 [open-hiring-prototype/](open-hiring-prototype/)（`index.html?s=1…10`，`node render.cjs` 重新导出）。图里的人名、店名、工资都是示意数据。
+效果图在 [open-hiring-screens/](mockups/open-hiring-screens/)，可点开的原型在 [open-hiring-prototype/](mockups/open-hiring-prototype/)（`index.html?s=1…10`，`node render.cjs` 重新导出）。图里的人名、店名、工资都是示意数据。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-channel.png](open-hiring-screens/01-channel.png) | 求职招聘频道：行业一排、选了行业出岗位、门店 / 商家 / 个人的职位卡、右下角“发招聘” |
-| [02-detail.png](open-hiring-screens/02-detail.png) | 职位详情：个人发布（区名和圈、发布人卡、个人提醒）、只招人的商家、认证门店 |
-| [03-post-start.png](open-hiring-screens/03-post-start.png) | 点“发招聘”：选身份、个人的门槛、个人能发的岗位 |
-| [04-person-form.png](open-hiring-screens/04-person-form.png) | 个人写职位：工作地点只公开区名、住家、临时（按次）、发前检查、提交后等审核 |
-| [05-hire-only-merchant.png](open-hiring-screens/05-hire-only-merchant.png) | 公司或店铺招人：自助开店选“只招人”（不要执照）、精简的商家后台、商家小页 |
-| [06-my-hiring.png](open-hiring-screens/06-my-hiring.png) | “我的招聘”（顾客端，个人用）：职位、应聘、看一位和约面试 |
-| [07-seeker.png](open-hiring-screens/07-seeker.png) | 求职者：名片按行业选岗位、投递个人职位、面试卡的三种地点 |
-| [08-admin.png](open-hiring-screens/08-admin.png) | 平台后台：审核队列、招聘发布者（风险标签）、行业和岗位设置、国家设置 |
-| [09-pc-merchant.png](open-hiring-screens/09-pc-merchant.png) | 电脑版频道（左边行业）、商家后台发职位先选行业 |
-| [10-flow.png](open-hiring-screens/10-flow.png) | 门店 / 只招人的商家 / 个人的规则，骗局在哪一步被挡住 |
+| [01-channel.png](mockups/open-hiring-screens/01-channel.png) | 求职招聘频道：行业一排、选了行业出岗位、门店 / 商家 / 个人的职位卡、右下角“发招聘” |
+| [02-detail.png](mockups/open-hiring-screens/02-detail.png) | 职位详情：个人发布（区名和圈、发布人卡、个人提醒）、只招人的商家、认证门店 |
+| [03-post-start.png](mockups/open-hiring-screens/03-post-start.png) | 点“发招聘”：选身份、个人的门槛、个人能发的岗位 |
+| [04-person-form.png](mockups/open-hiring-screens/04-person-form.png) | 个人写职位：工作地点只公开区名、住家、临时（按次）、发前检查、提交后等审核 |
+| [05-hire-only-merchant.png](mockups/open-hiring-screens/05-hire-only-merchant.png) | 公司或店铺招人：自助开店选“只招人”（不要执照）、精简的商家后台、商家小页 |
+| [06-my-hiring.png](mockups/open-hiring-screens/06-my-hiring.png) | “我的招聘”（顾客端，个人用）：职位、应聘、看一位和约面试 |
+| [07-seeker.png](mockups/open-hiring-screens/07-seeker.png) | 求职者：名片按行业选岗位、投递个人职位、面试卡的三种地点 |
+| [08-admin.png](mockups/open-hiring-screens/08-admin.png) | 平台后台：审核队列、招聘发布者（风险标签）、行业和岗位设置、国家设置 |
+| [09-pc-merchant.png](mockups/open-hiring-screens/09-pc-merchant.png) | 电脑版频道（左边行业）、商家后台发职位先选行业 |
+| [10-flow.png](mockups/open-hiring-screens/10-flow.png) | 门店 / 只招人的商家 / 个人的规则，骗局在哪一步被挡住 |
 
 ## 1. 一句话方案
 

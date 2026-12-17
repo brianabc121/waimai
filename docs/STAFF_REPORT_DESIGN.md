@@ -12,7 +12,7 @@
 2. **店内工作汇总**：每个店内员工每天做了多少道菜，以及每一道的明细。
 3. **骑手工作汇总**：每个骑手每天送了多少单、出了几趟车、每趟带几单，每一趟从出发到回店的路线图和里程。路线图有两条：系统推荐的路线，和他实际走过的路线。
 
-效果图在 [staff-report-screens/](staff-report-screens/)，可点开的 HTML 原型在 [staff-report-prototype/index.html](staff-report-prototype/index.html)。图里的人名、订单、数字都是示意数据，地图是示意底图，不是真的 Google 地图。
+效果图在 [staff-report-screens/](mockups/staff-report-screens/)，可点开的 HTML 原型在 [staff-report-prototype/index.html](mockups/staff-report-prototype/index.html)。图里的人名、订单、数字都是示意数据，地图是示意底图，不是真的 Google 地图。
 
 **一句话结论：页面本身不难，难点是现在的系统没有把这些事记下来。所以方案分两半：先补“记录”（上下班历史、每道菜是谁做的、骑手的每一趟），再做“查看”（三个页面）。记录这一半建议尽早上线，因为没记下来的历史事后补不回来。**
 
@@ -48,18 +48,18 @@
 
 ### 3.1 页面
 
-![考勤按天](staff-report-screens/01-attendance-day.png)
+![考勤按天](mockups/staff-report-screens/01-attendance-day.png)
 
-**按天**（[01-attendance-day.png](staff-report-screens/01-attendance-day.png)）：
+**按天**（[01-attendance-day.png](mockups/staff-report-screens/01-attendance-day.png)）：
 
 - 顶上四个数：今天上过班几人、现在在岗几人、合计工时、需要处理几条。
 - 每人一行：上班时间、下班时间、工时、一条时间条（一眼看出这一天哪几段在上班，绿色是店内身份，橙色是骑手身份）、打卡时在不在店里、状态。
 - 一天上了两段班（中午回去休息）会显示两段，工时相加。
 - 骑手这一行后面带“几趟、几单”，点过去就是骑手工作汇总。
 
-![考勤按月](staff-report-screens/02-attendance-month.png)
+![考勤按月](mockups/staff-report-screens/02-attendance-month.png)
 
-**按月**（[02-attendance-month.png](staff-report-screens/02-attendance-month.png)）：
+**按月**（[02-attendance-month.png](mockups/staff-report-screens/02-attendance-month.png)）：
 
 - 一人一行，一天一格，格子里是当天工时。最右边是出勤天数和总工时，发工资时直接看这两列。
 - 黄色格子是需要处理的，蓝色格子是店长改过的。
@@ -111,9 +111,9 @@
 
 ### 4.1 页面
 
-![店内工作汇总](staff-report-screens/03-kitchen-summary.png)
+![店内工作汇总](mockups/staff-report-screens/03-kitchen-summary.png)
 
-（[03-kitchen-summary.png](staff-report-screens/03-kitchen-summary.png)）
+（[03-kitchen-summary.png](mockups/staff-report-screens/03-kitchen-summary.png)）
 
 - 顶上选日期：今天、昨天、近 7 天、本月、自选。
 - **左边是人**：每个店内员工今天做了多少份，按份数排。有打包台岗位的同时显示打包了多少单。
@@ -170,18 +170,18 @@
 
 ### 5.1 页面
 
-![骑手工作汇总](staff-report-screens/04-rider-summary.png)
+![骑手工作汇总](mockups/staff-report-screens/04-rider-summary.png)
 
-**汇总页**（[04-rider-summary.png](staff-report-screens/04-rider-summary.png)）：
+**汇总页**（[04-rider-summary.png](mockups/staff-report-screens/04-rider-summary.png)）：
 
 - 上面一张表，每个骑手一行：在岗时长、出车几趟、送达几单、异常几单、平均每趟几单、实际里程、推荐里程、多走了百分之几、代收现金。最后一行是合计。
 - 点某个骑手，下面列出他这一天的**每一趟**：几点出发、几点回店、用了多久、带了哪几单（按实际送达顺序编号）、实际里程和推荐里程。
 - 选的是一段日期（近 7 天、本月）时，上面的表是这段时间的合计，下面先按天列出，点某一天再展开那天的每一趟。
 - 正在路上的一趟也会显示，标“在路上”。
 
-![一趟的路线图](staff-report-screens/05-trip-route.png)
+![一趟的路线图](mockups/staff-report-screens/05-trip-route.png)
 
-**一趟的路线图**（[05-trip-route.png](staff-report-screens/05-trip-route.png)）：
+**一趟的路线图**（[05-trip-route.png](mockups/staff-report-screens/05-trip-route.png)）：
 
 - 左边是 Google 地图，画两条线：**蓝色虚线是系统推荐路线，橙色实线是他实际走过的路线**。店铺一个图钉，每个送餐点一个带编号的图钉（编号是实际送达顺序，旁边写单号和送达时间）。
 - 右边：
@@ -357,7 +357,7 @@
 - 新增接口和本稿第 6 节一致，另有 `GET /work/shift`（我现在是否在上班）。骑手原来的 `/rider/duty` 保留，和新开关是同一段班。
 - 历史回填在数据迁移里一次完成：过去谁点的“开始做”“做好了”“确认打包”都从操作记录里补到了新字段上。我在测试库上做过核对：把新字段删掉再回填，结果和实时记录的一致。
 - **隐私政策**（`web/public/privacy.html`）加了“考勤”一行：上下班时间、打卡那一刻的位置、做了哪些菜。轨迹保存期的修改随第一批乙一起改了，见下。
-- 浏览器测试 `e2e/attendance.cjs`，截图在 [staff-report-screens/impl/](staff-report-screens/impl/)。`e2e/duty.cjs` 里“骑手一开始没上班”的断言改了：小王先在店内身份打包，这时已经自动上班。
+- 浏览器测试 `e2e/attendance.cjs`，截图在 [staff-report-screens/impl/](mockups/staff-report-screens/impl/)。`e2e/duty.cjs` 里“骑手一开始没上班”的断言改了：小王先在店内身份打包，这时已经自动上班。
 
 第一批乙和本稿不同的地方：
 
@@ -376,7 +376,7 @@
 
 第二批（店内工作汇总页）和本稿不同的地方：
 
-- 页面在“员工 > 店内工作汇总”，截图在 [staff-report-screens/impl/](staff-report-screens/impl/)（`k01` 到 `k03`）。接口是 `GET /merchant/branches/{bid}/reports/kitchen` 和 `.../reports/kitchen/{userId}`，`userId` 为 0 表示后厨大屏。
+- 页面在“员工 > 店内工作汇总”，截图在 [staff-report-screens/impl/](mockups/staff-report-screens/impl/)（`k01` 到 `k03`）。接口是 `GET /merchant/branches/{bid}/reports/kitchen` 和 `.../reports/kitchen/{userId}`，`userId` 为 0 表示后厨大屏。
 - **左边列出谁**：有店内岗位的在职员工都列出，没做菜的显示 0。只有骑手岗位的人不列，除非他这段时间做过菜。已经离职但这段时间做过菜的人也会列出。
 - **在商家后台订单页上点的“做好了”**（没带来源标记）算在点的那个账号头上，明细里“在哪点的”写“后台或来源不明”。上线前回填的历史也归在这一类。
 - **撤回次数**是这个人名下这些菜被撤回过的次数。撤回后一直没有重新做好的菜不在任何人名下，所以不计。
@@ -388,7 +388,7 @@
 
 第三批（骑手工作汇总页和路线图）和本稿不同的地方：
 
-- 页面在“员工 > 骑手工作汇总”，点某一趟的“路线图”进入路线页。截图在 [staff-report-screens/impl/](staff-report-screens/impl/)（`r01` 到 `r03`）。接口是 `GET /merchant/branches/{bid}/reports/riders`、`.../reports/riders/{userId}`、`GET /merchant/branches/{bid}/trips/{id}`。
+- 页面在“员工 > 骑手工作汇总”，点某一趟的“路线图”进入路线页。截图在 [staff-report-screens/impl/](mockups/staff-report-screens/impl/)（`r01` 到 `r03`）。接口是 `GET /merchant/branches/{bid}/reports/riders`、`.../reports/riders/{userId}`、`GET /merchant/branches/{bid}/trips/{id}`。
 - **推荐路线现在是直线估算**：骑手出发后，系统按“店到各送餐点再回店”排出直线总长最短的顺序（8 个点以内把所有顺序都试一遍，更多就每次去最近的）。直线比真实道路短，所以“多走”的比例偏大，页面上写明了只能粗略参考。第四批换成 Google 路线后才有真实意义。
 - **直线估算正着走和反着走一样长**，所以实际顺序正好和推荐顺序相反时，不提示“顺序不同”。
 - **实际路线从店铺算起**：一趟的轨迹第一个点固定是店铺位置（取餐那一刻），即使手机第一个位置点来得晚。

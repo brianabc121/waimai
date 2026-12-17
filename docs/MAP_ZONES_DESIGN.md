@@ -14,7 +14,7 @@ v0.3 改动：处理区域之间的缝。画的时候自动吸附防缝，保存
 
 本稿是 [DESIGN.md](DESIGN.md) 的补充，讲商家端新增的“配送地图”页面：在 Google 地图上设置店铺位置，用连续点击的方式圈出配送区，并给每个区设置名称、配送费、起送金额。
 
-效果图在 [map-screens/](map-screens/)，可点开的 HTML 原型在 [map-prototype/](map-prototype/)（`index.html?s=overview｜draw｜snap｜overlap｜form｜gap｜location` 和 `customer.html`）。效果图里的底图是示意图，不是真的 Google 地图，正式版会换成 Google 地图。图里的区域、金额、地址都是示意数据。
+效果图在 [map-screens/](mockups/map-screens/)，可点开的 HTML 原型在 [map-prototype/](mockups/map-prototype/)（`index.html?s=overview｜draw｜snap｜overlap｜form｜gap｜location` 和 `customer.html`）。效果图里的底图是示意图，不是真的 Google 地图，正式版会换成 Google 地图。图里的区域、金额、地址都是示意数据。
 
 ## 1. 现状和要改的地方
 
@@ -32,13 +32,13 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 
 | 你要的功能 | 本稿对应 | 效果图 |
 |---|---|---|
-| 商家端的 Google 地图页面 | 新页面“配送地图”，顶部导航加一项 | [01-overview.png](map-screens/01-overview.png) |
-| 设置店铺位置 | 搜地址，再把图钉拖到店门口 | [04-store-location.png](map-screens/04-store-location.png) |
-| 连点画圈划分区域 | 在地图上逐点点击，点回起点闭合 | [02-drawing.png](map-screens/02-drawing.png) |
-| （你补充的）重叠时选谁覆盖谁 | 闭合后马上检测，有重叠就弹出选择 | [06-overlap-choice.png](map-screens/06-overlap-choice.png) |
-| （你补充的）区域之间有缝怎么办 | 画时自动吸附，缝隙检查和一键补齐，下单时圈外容差兜底 | [07-snap.png](map-screens/07-snap.png) · [08-gaps.png](map-screens/08-gaps.png) |
-| 每个区设名称、配送费、起送金额等 | 画完后右侧出表单 | [03-zone-form.png](map-screens/03-zone-form.png) |
-| （补充）顾客在地图上定位送餐地址 | 自动判断区域，范围外不能下外卖单 | [05-customer.png](map-screens/05-customer.png) |
+| 商家端的 Google 地图页面 | 新页面“配送地图”，顶部导航加一项 | [01-overview.png](mockups/map-screens/01-overview.png) |
+| 设置店铺位置 | 搜地址，再把图钉拖到店门口 | [04-store-location.png](mockups/map-screens/04-store-location.png) |
+| 连点画圈划分区域 | 在地图上逐点点击，点回起点闭合 | [02-drawing.png](mockups/map-screens/02-drawing.png) |
+| （你补充的）重叠时选谁覆盖谁 | 闭合后马上检测，有重叠就弹出选择 | [06-overlap-choice.png](mockups/map-screens/06-overlap-choice.png) |
+| （你补充的）区域之间有缝怎么办 | 画时自动吸附，缝隙检查和一键补齐，下单时圈外容差兜底 | [07-snap.png](mockups/map-screens/07-snap.png) · [08-gaps.png](mockups/map-screens/08-gaps.png) |
+| 每个区设名称、配送费、起送金额等 | 画完后右侧出表单 | [03-zone-form.png](mockups/map-screens/03-zone-form.png) |
+| （补充）顾客在地图上定位送餐地址 | 自动判断区域，范围外不能下外卖单 | [05-customer.png](mockups/map-screens/05-customer.png) |
 | （补充）骑手一键导航 | 订单带经纬度后，骑手页加“导航”按钮 | 无图 |
 
 不在本稿范围：按距离阶梯计费、按时段调整配送费、骑手实时位置、路线规划和预计到达时间的自动计算。
@@ -49,9 +49,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 
 页面左边是地图，右边是 372px 宽的侧栏。页面以电脑和平板为主，手机上侧栏折到地图下方，只能看和改文字，不能画。
 
-### 2.1 总览（[01-overview.png](map-screens/01-overview.png)）
+### 2.1 总览（[01-overview.png](mockups/map-screens/01-overview.png)）
 
-![总览](map-screens/01-overview.png)
+![总览](mockups/map-screens/01-overview.png)
 
 - 地图上显示店铺图钉和所有配送区。每个区一种颜色，中间的标签写名称、配送费、起送金额。
 - 地图左上角是地址搜索，中间是工具条（浏览、画新区域、按半径生成、店铺位置），右上角切换地图和卫星图。
@@ -59,9 +59,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 - 配送区列表可以拖动排序。点一行，地图会移到那个区并选中它，点“编辑”进入 2.4 的表单。
 - “顾客怎么选配送区”有两个选项：地图定位、列表选择。列表选择就是现在的做法。见 4.1。
 
-### 2.2 画新区域（[02-drawing.png](map-screens/02-drawing.png)）
+### 2.2 画新区域（[02-drawing.png](mockups/map-screens/02-drawing.png)）
 
-![画新区域](map-screens/02-drawing.png)
+![画新区域](mockups/map-screens/02-drawing.png)
 
 1. 点“画新区域”，鼠标变成十字，已有的区域变淡。
 2. 在地图上依次点击，每点一下加一个顶点，顶点之间自动连线。最后一个点到鼠标之间有一条虚线，能看出闭合后的形状。
@@ -71,9 +71,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 
 “按半径生成”是快捷方式：输入 1、2、3 公里这样的半径，系统以店铺为中心生成一个 24 边形，之后和手画的区域一样可以拖动调整。
 
-**自动吸附（[07-snap.png](map-screens/07-snap.png)）**
+**自动吸附（[07-snap.png](mockups/map-screens/07-snap.png)）**
 
-![自动吸附](map-screens/07-snap.png)
+![自动吸附](mockups/map-screens/07-snap.png)
 
 手画两个相邻的区域，边线不可能正好对上，中间会留一条缝。所以画的时候加吸附：
 
@@ -83,9 +83,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 - 编辑已有区域、拖动顶点时同样吸附。
 - 按住 `Alt` 临时关闭吸附，侧栏里也有开关。
 
-### 2.3 闭合后检测重叠（[06-overlap-choice.png](map-screens/06-overlap-choice.png)）
+### 2.3 闭合后检测重叠（[06-overlap-choice.png](mockups/map-screens/06-overlap-choice.png)）
 
-![重叠选择](map-screens/06-overlap-choice.png)
+![重叠选择](mockups/map-screens/06-overlap-choice.png)
 
 区域一闭合，系统马上检查它和已有区域有没有重叠。停用的区域也算在内，因为以后可能再启用。
 
@@ -103,9 +103,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 - 编辑已有区域时，拖动顶点后如果出现了新的重叠（之前没和那个区域重叠），保存时弹同样的选择框，这时“新的”指正在编辑的这个区域。
 - “按半径生成”的区域同样会检测。
 
-### 2.4 区域表单和调整边界（[03-zone-form.png](map-screens/03-zone-form.png)）
+### 2.4 区域表单和调整边界（[03-zone-form.png](mockups/map-screens/03-zone-form.png)）
 
-![区域表单](map-screens/03-zone-form.png)
+![区域表单](mockups/map-screens/03-zone-form.png)
 
 区域闭合后，或者点已有区域的“编辑”，侧栏变成表单：
 
@@ -127,9 +127,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 
 有重叠时，表单里的黄色提示条写明你在 2.3 选的是哪一种、重叠部分按谁计费，旁边有“改选”。
 
-### 2.5 设置店铺位置（[04-store-location.png](map-screens/04-store-location.png)）
+### 2.5 设置店铺位置（[04-store-location.png](mockups/map-screens/04-store-location.png)）
 
-![店铺位置](map-screens/04-store-location.png)
+![店铺位置](mockups/map-screens/04-store-location.png)
 
 1. 在搜索框输入地址，从下拉结果里选一条，地图移过去，图钉落在那里。
 2. 把图钉拖到店门口。搜索结果常常落在楼的中心或路中间，所以一定要能手动拖。
@@ -138,9 +138,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 
 第一次进本页而店铺还没有位置时，直接进入这一步，设好位置才能画区域。之后再改店铺位置不会移动已画好的区域，只影响图钉和骑手导航的起点。
 
-### 2.6 缝隙检查和一键补齐（[08-gaps.png](map-screens/08-gaps.png)）
+### 2.6 缝隙检查和一键补齐（[08-gaps.png](mockups/map-screens/08-gaps.png)）
 
-![缝隙检查](map-screens/08-gaps.png)
+![缝隙检查](mockups/map-screens/08-gaps.png)
 
 吸附只能管以后新画的，已经画好的区域之间可能还有缝。所以每次保存区域后，以及从总览点“查看”时，系统检查区域之间的缝：
 
@@ -154,9 +154,9 @@ DESIGN.md 第 46 行和第 274 行当时的决定是“首版不依赖地图”�
 
 只画区域而顾客端不改，画出来的范围就只是摆设。所以配套改这两处，放在第二批做。
 
-### 3.1 顾客定位送餐地址（[05-customer.png](map-screens/05-customer.png)）
+### 3.1 顾客定位送餐地址（[05-customer.png](mockups/map-screens/05-customer.png)）
 
-![顾客端](map-screens/05-customer.png)
+![顾客端](mockups/map-screens/05-customer.png)
 
 门店开了“地图定位”后，顾客选外卖时，原来的区域下拉框换成“送到哪里”：
 

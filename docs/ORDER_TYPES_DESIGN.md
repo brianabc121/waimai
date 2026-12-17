@@ -13,7 +13,7 @@
 
 brian 的要求：全平台订单以后只分几类，订单号按类型统一；外卖平台（Grab、foodpanda，以及各国其他平台）没法把订单推给我们，所以在后台“点单”下加一个“平台下单”页，店员把平台上的单手动录进来，之后和其他订单一样统一安排备餐。
 
-效果图在 `docs/order-types-screens/`（项目文件夹 `order-types-screens/` 同一份），原型 `docs/order-types-prototype/index.html`（加 `?s=1` 到 `?s=9` 看各屏）：
+效果图在 `docs/mockups/order-types-screens/`（项目文件夹 `order-types-screens/` 同一份），原型 `docs/mockups/order-types-prototype/index.html`（加 `?s=1` 到 `?s=9` 看各屏）：
 
 | 图 | 内容 |
 |---|---|

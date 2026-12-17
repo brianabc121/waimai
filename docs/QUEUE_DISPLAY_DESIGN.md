@@ -3,7 +3,7 @@
 > **状态（2026-12-17 整理）：已落实** · PR #135、#136 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
 
 > 状态：2026-11-25 v0.1，brian 2026-11-26 确认按这一版全面落实，第 13 节全部按推荐。已实现，见文末“实现说明”。
-> 效果图：[docs/queue-display-screens/](queue-display-screens/)，原型 [docs/queue-display-prototype/index.html](queue-display-prototype/index.html)（地址后加 `#s1` 到 `#s7` 切换，数据都是示意）。
+> 效果图：[docs/mockups/queue-display-screens/](mockups/queue-display-screens/)，原型 [docs/mockups/queue-display-prototype/index.html](mockups/queue-display-prototype/index.html)（地址后加 `#s1` 到 `#s7` 切换，数据都是示意）。
 >
 > | 效果图 | 内容 |
 > |---|---|

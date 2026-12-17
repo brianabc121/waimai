@@ -12,18 +12,18 @@
 
 本稿讲全站多语言：顾客、商家、员工页面都能用 12 种语言显示；商家只录一种语言的菜单，系统自动翻译成其他语言，商家可以手动改；店铺名称等店铺信息只做简体中文、英文、繁体中文三种，其他语言一律显示英文；平台后台新增“语言适配”页，管理员核对和纠正每个页面的译文。
 
-效果图在 [i18n-screens/](i18n-screens/)，可点开的 HTML 原型在 [i18n-prototype/](i18n-prototype/)（`index.html?s=mall｜store｜item｜storeinfo｜admin`）。店名、菜名、译文都是示意数据，泰文、阿拉伯文、缅甸文等示意译文没有经过母语者核对。
+效果图在 [i18n-screens/](mockups/i18n-screens/)，可点开的 HTML 原型在 [i18n-prototype/](mockups/i18n-prototype/)（`index.html?s=mall｜store｜item｜storeinfo｜admin`）。店名、菜名、译文都是示意数据，泰文、阿拉伯文、缅甸文等示意译文没有经过母语者核对。
 
 ## 1. 你要的和现状
 
 | 你要的 | 本稿 | 效果图 |
 |---|---|---|
 | 支持中文、英文、繁体中文、泰语、越南语、法语、阿拉伯文、西班牙语、俄语、日语、缅甸语、高棉语 | 第 3 节 | |
-| 菜单、分类只录一种语言，自动翻译成其他语言，商家可以手动改 | 第 6 节 | [03-merchant-dish.png](i18n-screens/03-merchant-dish.png) |
-| 店铺名称等店铺信息只做简中 / 英文 / 繁中，商家自己改；其他语言显示英文，英文兜底 | 第 7 节 | [04-merchant-store-info.png](i18n-screens/04-merchant-store-info.png) |
-| 进商城和点餐页时按浏览器语言自动适配，右上角可以手动改，写 cookie 让下次加载更快 | 第 5 节 | [01-mall-thai.png](i18n-screens/01-mall-thai.png) |
-| 管理员后台新增语言适配页，查看每个页面的系统消息、文字是否准确，并手动纠正 | 第 8 节 | [05-admin-language.png](i18n-screens/05-admin-language.png) |
-| （补充）阿拉伯文从右往左、缅甸文和高棉文的字体和行高 | 第 9 节 | [02-store-arabic-burmese.png](i18n-screens/02-store-arabic-burmese.png) |
+| 菜单、分类只录一种语言，自动翻译成其他语言，商家可以手动改 | 第 6 节 | [03-merchant-dish.png](mockups/i18n-screens/03-merchant-dish.png) |
+| 店铺名称等店铺信息只做简中 / 英文 / 繁中，商家自己改；其他语言显示英文，英文兜底 | 第 7 节 | [04-merchant-store-info.png](mockups/i18n-screens/04-merchant-store-info.png) |
+| 进商城和点餐页时按浏览器语言自动适配，右上角可以手动改，写 cookie 让下次加载更快 | 第 5 节 | [01-mall-thai.png](mockups/i18n-screens/01-mall-thai.png) |
+| 管理员后台新增语言适配页，查看每个页面的系统消息、文字是否准确，并手动纠正 | 第 8 节 | [05-admin-language.png](mockups/i18n-screens/05-admin-language.png) |
+| （补充）阿拉伯文从右往左、缅甸文和高棉文的字体和行高 | 第 9 节 | [02-store-arabic-burmese.png](mockups/i18n-screens/02-store-arabic-burmese.png) |
 
 **你列的“汉语”和“中文”是同一种语言，本稿按重复处理，“中文”即简体中文。** 所以一共 12 种语言，不是 13 种。
 

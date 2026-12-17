@@ -6,7 +6,7 @@
 > - 骑手出发后整单改价、送达核对门口要收，见 [CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md)
 
 > 状态：2026-11-24 v0.1，brian 确认按这个方案全部落实，第 12 节全部按推荐。
-> 效果图：[docs/checkout-discount-screens/](checkout-discount-screens/)，原型 [docs/checkout-discount-prototype/index.html](checkout-discount-prototype/index.html)（地址后加 `#s1` 到 `#s8` 切换）。
+> 效果图：[docs/mockups/checkout-discount-screens/](mockups/checkout-discount-screens/)，原型 [docs/mockups/checkout-discount-prototype/index.html](mockups/checkout-discount-prototype/index.html)（地址后加 `#s1` 到 `#s8` 切换）。
 >
 > | 效果图 | 内容 |
 > |---|---|
