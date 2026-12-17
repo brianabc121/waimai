@@ -138,8 +138,13 @@ expect(await cust.locator(tid('msg-order-no')).count() === 0, 'the customer sees
 await admin.goto(BASE + '/admin/support')
 await admin.waitForSelector(tid('admin-support'))
 await admin.fill(tid('as-search'), o.order_no)
-await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('as-row'))
-await admin.click(tid('as-row'))
+// the number finds the customer's conversation, and the store's with the
+// platform too when the store has one (an earlier script's): open the customer's
+await admin.waitForFunction(([sel, no]) => {
+  const rows = [...document.querySelectorAll(sel)]
+  return rows.length >= 1 && rows.length <= 2 && rows.some(r => r.textContent.includes(no))
+}, [tid('as-row'), spaced])
+await admin.locator(tid('as-row'), { hasText: spaced }).click()
 const link = `${tid('chat-msg')}[data-mine=false] ${tid('msg-order-no')}`
 await admin.waitForSelector(link)
 expect((await admin.locator(link).innerText()).trim() === spaced, 'the number in the message is a link')
