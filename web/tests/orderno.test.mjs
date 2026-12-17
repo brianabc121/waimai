@@ -3,7 +3,7 @@
 // (docs/ORDER_NO_DESIGN.md §4.3, worked out by hand with the Damm table).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { orderNoCheck, orderNoValid, orderNoText, orderNoDigits, readOrderNo } from '../src/orderNo.ts'
+import { orderNoCheck, orderNoValid, orderNoText, orderNoDigits, readOrderNo, splitOrderNos } from '../src/orderNo.ts'
 
 test('check digit examples', () => {
   const cases = [
@@ -61,4 +61,20 @@ test('what people type or paste', () => {
   ]
   for (const [input, kind, digits] of cases) assert.deepEqual(readOrderNo(input), { kind, digits }, input)
   assert.equal(orderNoDigits('2026 1215'), '20261215')
+})
+
+test('order numbers in a message become links where they are right', () => {
+  const s = (t) => splitOrderNos(t).map(p => p.no ? `[${p.text}→${p.no}]` : p.text).join('')
+  assert.equal(s('我的单 20261215123541482912 还没到'), '我的单 [20261215123541482912→20261215123541482912] 还没到')
+  assert.equal(s('单号 20261215 123541 482912。'), '单号 [20261215 123541 482912→20261215123541482912]。')
+  assert.equal(s('20261215-123541-482912'), '[20261215-123541-482912→20261215123541482912]')
+  assert.equal(s('a 20261215123541482912 and 20261215123541720657'),
+    'a [20261215123541482912→20261215123541482912] and [20261215123541720657→20261215123541720657]')
+  assert.equal(s('错一位 20261215123541482913'), '错一位 20261215123541482913') // the check digit is wrong
+  assert.equal(s('1 20261215123541482912 1'), '1 [20261215123541482912→20261215123541482912] 1')
+  assert.equal(s('120261215123541482912'), '120261215123541482912') // a longer run of digits
+  assert.equal(s('202612151235414829120'), '202612151235414829120')
+  assert.equal(s('Hippo-5 #23'), 'Hippo-5 #23')
+  assert.equal(s(''), '')
+  assert.deepEqual(splitOrderNos('20261215123541482912'), [{ text: '20261215123541482912', no: '20261215123541482912' }])
 })

@@ -3,13 +3,14 @@
 // platform sees everything, a store its own accounts. Texts are [zh, en].
 import { get } from './api'
 import { csvCell } from './csv'
+import { orderNoText } from './orderNo'
 import { extend } from './i18n'
 
 export interface LedgerCounter { account_kind: string; amount: number }
 export interface LedgerRow {
   posting_id: number; journal_id: number; at: string; kind: string; account_id: number; account_kind: string; seq: number
   branch_id: number; store_name: string; customer_id: number; phone: string; currency: string; amount: number; balance: number
-  order_id: number; public_no: string; refund_id: number; topup_id: number; cashout_id: number
+  order_id: number; public_no: string; order_no: string; refund_id: number; topup_id: number; cashout_id: number
   actor_type: string; by: string; approved_by: string; note: string; reverses: number; counter: LedgerCounter[]
 }
 export interface LedgerTotal { account_kind: string; currency: string; in: number; out: number; count: number }
@@ -38,10 +39,10 @@ export const accountKinds = ['store_credit', 'stored_principal', 'stored_bonus',
 /** A ledger page as CSV, for a spreadsheet. */
 export function ledgerCSV(rows: LedgerRow[], label: (k: string) => string): string {
   const head = ['posting', 'journal', 'time', 'kind', 'account', 'store', 'customer', 'phone', 'currency', 'amount', 'balance_after',
-    'order', 'refund', 'topup', 'cashout', 'by', 'approved_by', 'note', 'other_side']
+    'order', 'order_no', 'refund', 'topup', 'cashout', 'by', 'approved_by', 'note', 'other_side']
   const lines = rows.map(r => [r.posting_id, r.journal_id, r.at, label('wl.k.' + r.kind), label('wl.a.' + r.account_kind), r.store_name,
     r.customer_id || '', r.phone, r.currency, (r.amount / 100).toFixed(2), (r.balance / 100).toFixed(2), r.public_no || r.order_id || '',
-    r.refund_id || '', r.topup_id || '', r.cashout_id || '', r.by, r.approved_by, r.note,
+    orderNoText(r.order_no), r.refund_id || '', r.topup_id || '', r.cashout_id || '', r.by, r.approved_by, r.note,
     r.counter.map(c => `${label('wl.a.' + c.account_kind)} ${(c.amount / 100).toFixed(2)}`).join('; ')].map(csvCell).join(','))
   return '﻿' + [head.join(','), ...lines].join('\n')
 }
@@ -51,7 +52,7 @@ extend({
   'wl.hint': ['每一笔余额变动一行：哪个账户、变了多少、变动后余额、对方科目、哪张单、谁做的。数字来自只能追加的复式账本。',
     'One row per change of a balance: which account, by how much, the balance after, the other side, the order and who did it. From the append-only double-entry books.'],
   'wl.tab': ['全部流水', 'Ledger'], 'wl.days': ['日终试算', 'Daily trial balance'],
-  'wl.f.phone': ['顾客手机号（可只填尾号）', 'Customer phone (or its last digits)'], 'wl.f.order': ['订单号', 'Order no.'],
+  'wl.f.phone': ['顾客手机号（可只填尾号）', 'Customer phone (or its last digits)'], 'wl.f.order': ['订单编号 / 店内单号', 'Order ID / store order no.'],
   'wl.f.phone_whole': ['顾客手机号（填完整号码）', 'Customer phone (the whole number)'],
   'wl.e.phone_whole': ['请填完整的手机号：这里的号码是打码显示的，不能按尾号查', 'Enter the whole phone number: numbers are shown masked here and cannot be searched by their last digits'],
   'wl.f.kind': ['业务', 'Business'], 'wl.f.account': ['账户', 'Account'], 'wl.f.all': ['全部', 'All'],

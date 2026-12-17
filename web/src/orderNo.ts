@@ -80,3 +80,23 @@ export function readOrderNo(s: string): { kind: OrderNoKind; digits: string } {
   if (d.length === ORDER_NO_TAIL) return { kind: 'tail', digits: d }
   return { kind: 'none', digits: d }
 }
+
+// Order numbers in a message's words (docs/ORDER_NO_DESIGN.md §6.3): 20
+// digits together, or in the three groups with a space or a dash between,
+// not part of a longer run of digits, and with a right check digit. The words
+// come back cut around them; no is the number's 20 digits.
+export function splitOrderNos(text: string): { text: string; no?: string }[] {
+  const out: { text: string; no?: string }[] = []
+  let last = 0
+  for (const m of text.matchAll(/([0-9]{8})[ -]?([0-9]{6})[ -]?([0-9]{6})/g)) {
+    const at = m.index ?? 0, end = at + m[0].length
+    if (/[0-9]/.test(text[at - 1] ?? '') || /[0-9]/.test(text[end] ?? '')) continue
+    const no = m[1] + m[2] + m[3]
+    if (orderNoCheck(no) !== 0) continue
+    if (at > last) out.push({ text: text.slice(last, at) })
+    out.push({ text: m[0], no })
+    last = end
+  }
+  if (last < text.length || !out.length) out.push({ text: text.slice(last) })
+  return out
+}

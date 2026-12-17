@@ -11,6 +11,7 @@ import { seedStickers, type StickerSide, type StickerView } from '../../stickers
 import LocationCard from './LocationCard.vue'
 import LocationView from './LocationView.vue'
 import StickerMsg from './StickerMsg.vue'
+import LinkText from '../im/LinkText.vue'
 import './chatpane.css'
 
 // side is who reads (the store or the platform); stickers come with the messages
@@ -70,7 +71,8 @@ watch(() => props.messages.length, n => {
           <span v-else-if="m.recalled && !m.body" class="muted">{{ t('ix.recalled_tag') }}</span>
           <template v-else>
             <span v-if="m.reply" class="rcl-quote">{{ m.reply.recalled ? t('ix.quote_gone') : riderLine(m.reply.kind, m.reply.text ?? '') }}</span>
-            <span>{{ riderLine(m.kind, m.body) }}</span>
+            <LinkText v-if="side.kind === 'platform' && m.kind === 'text'" :text="m.body" orders />
+            <span v-else>{{ riderLine(m.kind, m.body) }}</span>
             <small v-if="m.tr" class="rc-tr" data-testid="rcd-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
           </template>
         </div>

@@ -16,12 +16,13 @@ import { fmtDate, fmtDateTime, qs } from './util'
 import { assistTag, intentName, type AssistCase } from '../../assist'
 import { cardKey, cardLine, lookCards, type CardMsg, type CardRef, type CardView } from '../../cards'
 import CardMessage from '../chat/CardMessage.vue'
+import LinkText from '../im/LinkText.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import { stickerLine } from '../../stickers'
 import { orderNoText } from '../../orderNo'
 
 extend({
-  'ax.search': ['搜索店名、顾客、手机号、订单号', 'Search store, customer, phone or order no.'],
+  'ax.search': ['搜索店名、顾客、手机号、订单编号或店内单号', 'Search store, customer, phone, order ID or store order no.'],
   'ax.all': ['全部', 'All'], 'ax.today': ['今天', 'Today'], 'ax.all_stores': ['全部门店', 'All stores'],
   'ax.none': ['还没有会话', 'No conversations yet'], 'ax.pick': ['点左边的会话查看内容', 'Choose a conversation on the left'],
   'ax.n_msgs': ['{n} 条', '{n} messages'], 'ax.read_only': ['只读', 'Read-only'],
@@ -188,7 +189,7 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
         <div class="ax-msgs" data-testid="ax-messages">
           <button v-if="more" class="btn link small" style="align-self:center" data-testid="ax-earlier" @click="earlier">{{ t('ax.earlier') }}</button>
           <div v-for="m in detail.messages" :key="m.id" class="ax-msg" :class="[m.sender, { bot: m.bot, lit: lit === m.id }]" data-testid="ax-msg" :data-sender="m.sender" :data-bot="m.bot || null" :data-msg-id="m.id">
-            <div class="bub"><span v-if="m.kind === 'text' || m.kind === 'system'">{{ m.body }}</span>
+            <div class="bub"><LinkText v-if="m.kind === 'text'" :text="m.body" orders /><span v-else-if="m.kind === 'system'">{{ m.body }}</span>
               <span v-else-if="m.kind === 'quick'" data-testid="ax-quick">{{ t('ch.q.' + m.body) }}</span>
               <a v-else-if="m.kind === 'image'" :href="m.body" target="_blank" rel="noopener" data-testid="ax-image"><img :src="m.body" alt="" @error="m.kind = 'system'; m.body = t('ax.img_gone')" /></a>
               <CardMessage v-else-if="m.kind === 'cards' && m.cards?.length" :refs="m.cards" :views="views" :info="m.msg ? infos[m.msg] : undefined" viewer="platform" :mine="m.sender === 'store'" small data-testid="ax-cards" />

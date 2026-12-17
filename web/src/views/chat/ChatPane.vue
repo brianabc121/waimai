@@ -826,7 +826,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
           </div>
           <div v-else class="cp-bub" @click="(m.state === 'failed' || m.state === 'waiting') && deliver(m)">
             <QuoteBlock v-if="m.reply && m.kind === 'text'" :name="quoteName(m.reply)" :text="quoteText(m.reply.kind, m.reply.text, m.reply.recalled)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
-            <LinkText v-if="m.kind === 'text'" :text="m.text" />
+            <LinkText v-if="m.kind === 'text'" :text="m.text" :orders="self === 'platform'" />
             <button v-else-if="m.kind === 'image'" type="button" class="cp-img" data-testid="chat-image" :aria-label="t('ch.kind_image')" @click.stop="view(m)"><img :src="m.image" :alt="t('ch.kind_image')" @load="scroll.grew()" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></button>
             <button v-else-if="m.kind === 'order'" type="button" class="cp-order" data-testid="chat-order-card" :disabled="!orderOf(m)" @click.stop="orderOf(m) && emit('order', orderOf(m)!)">
               <template v-if="orderOf(m)">

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -439,6 +440,23 @@ func TestChatCards(t *testing.T) {
 		t.Fatalf("the order's customer: %v", got)
 	}
 	owner.want(404, "NOT_FOUND", "GET", "/merchant/branches/"+bid+"/chat-order/999999", nil)
+
+	// the conversations' search boxes find by the order number too, with its
+	// spaces or not (docs/ORDER_NO_DESIGN.md §6.3); a wrong check digit finds nothing
+	spaced := url.QueryEscape(orderNo[:8] + " " + orderNo[8:14] + " " + orderNo[14:])
+	wrong := orderNo[:19] + string('0'+(orderNo[19]-'0'+1)%10)
+	thread := chat["thread_id"].(float64)
+	for _, q := range []string{orderNo, spaced} {
+		if got := list(admin.want(200, "", "GET", "/admin/chats?q="+q, nil), "chats"); len(got) != 1 || got[0].(map[string]any)["id"] != thread {
+			t.Fatalf("the platform finds the conversation by %s: %v", q, got)
+		}
+		if got := list(owner.want(200, "", "GET", "/merchant/branches/"+bid+"/chats?q="+q, nil), "chats"); len(got) != 1 {
+			t.Fatalf("the store finds the conversation by %s: %v", q, got)
+		}
+	}
+	if got := list(admin.want(200, "", "GET", "/admin/chats?q="+wrong, nil), "chats"); len(got) != 0 {
+		t.Fatalf("a wrong number: %v", got)
+	}
 
 	// quick replies: the desk keeps them
 	q := cashier.want(200, "", "POST", "/merchant/branches/"+bid+"/chat-quick-replies", map[string]any{"body": "  on its way  "})

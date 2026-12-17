@@ -124,3 +124,13 @@ func (a *App) OrderOfNo(ctx context.Context, no string) (id, branchID int64, err
 	}
 	return id, branchID, err
 }
+
+// searchedOrderNo is what a search box got when it is a whole order number
+// (docs/ORDER_NO_DESIGN.md §6.3: the conversations' and the ledger's search
+// boxes find by it too), its 20 digits; "" for anything else.
+func searchedOrderNo(q string) string {
+	if k, d := orderno.Read(q); k == orderno.Whole {
+		return d
+	}
+	return ""
+}

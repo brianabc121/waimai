@@ -4162,7 +4162,7 @@
  "wl.f.phone": "SĐT khách (hoặc số cuối)",
  "wl.f.phone_whole": "SĐT khách (nhập đủ số)",
  "wl.e.phone_whole": "Hãy nhập đủ số điện thoại: số ở đây được che bớt nên không thể tìm theo số cuối",
- "wl.f.order": "Mã đơn",
+ "wl.f.order": "Mã đơn hàng / Số đơn của quán",
  "wl.f.kind": "Nghiệp vụ",
  "wl.f.account": "Tài khoản",
  "wl.f.all": "Tất cả",

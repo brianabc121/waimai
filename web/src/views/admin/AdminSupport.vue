@@ -3,6 +3,7 @@
 // administrator answers from this one shared inbox (the chat server's p_1).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { orderNoText } from '../../orderNo'
 import { extend, money, t } from '../../i18n'
 import { session } from '../../session'
 import { adminSupport, adminSupportChat, adminSupportRead, adminSupportResolve, connect, day, describeChat, listen, type SupportDetail, type SupportRow } from '../../chat'
@@ -23,7 +24,7 @@ import { useLive } from '../../live'
 import { typingAt, typingIn, typingOf, typingText } from '../../im/typing'
 
 extend({
-  'as.search': ['搜索顾客、门店、商户、手机号、订单号', 'Search customer, store, merchant, phone or order no.'],
+  'as.search': ['搜索顾客、门店、商户、手机号、订单编号或店内单号', 'Search customer, store, merchant, phone, order ID or store order no.'],
   'as.all': ['全部', 'All'], 'as.unread': ['未读', 'Unread'], 'as.open': ['待处理', 'Open'],
   'as.customers': ['顾客', 'Customers'], 'as.stores': ['商家', 'Stores'],
   'as.none': ['还没有人联系平台客服', 'Nobody has contacted support yet'], 'as.pick': ['点左边的会话开始回复', 'Choose a conversation on the left to answer'],
@@ -257,7 +258,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
       <div v-if="detail.resolved_at" class="small">{{ t('as.resolved_by', { who: detail.resolved_by || '—', d: fmtDateTime(detail.resolved_at) }) }}</div>
       <div class="small muted">{{ t('as.resolve_hint') }}</div>
       <h4>{{ t('as.orders') }}</h4>
-      <div v-for="o in detail.orders" :key="o.id" class="small" data-testid="as-order">#{{ o.public_no }}<template v-if="detail.kind === 'customer'"> · {{ o.store_name }}</template><template v-if="o.brand_name && (detail.kind === 'customer' ? o.brand_name !== o.store_name : detail.brands.length > 1)"> · <span class="asp-brand" :style="{ background: o.brand_color || '#a02c20' }">{{ o.brand_name }}</span></template> · {{ fmtDate(o.created_at) }} · {{ money(o.total, o.currency) }} · {{ t('s.' + o.status) }}</div>
+      <div v-for="o in detail.orders" :key="o.id" class="small" data-testid="as-order"><router-link v-if="o.id" :to="{ path: '/admin/orders', query: { id: o.id } }" :title="orderNoText(o.order_no)" data-testid="as-order-open">#{{ o.public_no }}</router-link><template v-else>#{{ o.public_no }}</template><template v-if="detail.kind === 'customer'"> · {{ o.store_name }}</template><template v-if="o.brand_name && (detail.kind === 'customer' ? o.brand_name !== o.store_name : detail.brands.length > 1)"> · <span class="asp-brand" :style="{ background: o.brand_color || '#a02c20' }">{{ o.brand_name }}</span></template> · {{ fmtDate(o.created_at) }} · {{ money(o.total, o.currency) }} · {{ t('s.' + o.status) }}</div>
       <div v-if="!detail.orders.length" class="small muted">—</div>
     </aside>
   </div>
