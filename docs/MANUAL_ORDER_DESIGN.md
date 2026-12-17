@@ -1,5 +1,16 @@
 # 代客下单 设计方案 v0.3（2026-11-23）
 
+> **状态（2026-12-17 整理）：部分落实** · PR #81、#82、#84、#85、#100 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - 拆成“堂食下单” `/merchant/order/dine` 和“外卖下单” `/merchant/order/delivery` 两页（PR #133）
+> - 商家代码换成品牌代码、会员按品牌分开（[MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)）；连锁店一个品牌的所有分店共用一个会员号（[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批，PR #379）
+> - 加料和口味换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）
+> - “看图点菜”PR #118 加过，brian 要求去掉，PR #137 删了，外卖下单只用编号/名称输入
+> - 地址框见 [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)、[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md)；号码已注册平台账号时提示店员核对（PR #480）
+>
+> 还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列
+
 > **2026-11-25 更新：拆成两页。** 商家后台左侧菜单新增一级分类“点单”，下面两个页面：**堂食下单** `/merchant/order/dine`（原堂食模式，要“桌台收银”权限）和 **外卖下单** `/merchant/order/delivery`（外卖和自取，要“代客下单”权限），顶栏不再有“外卖/自取 | 堂食”切换。旧链接 `/merchant/orders/new` 自动转到对应页面：`?mode=dine` 或 `?table=` 去堂食，`?append=` 去外卖，其余去这台设备上次用的那页；只有一种权限的员工直接去那一页。下文的 `/merchant/orders/new` 都按这个理解。测试 e2e/pospages.cjs。
 
 > **2026-12-02 更新：加料和口味换成选项模板。** 商品的加料框、口味面板改成按商品套的选项模板显示（标题是商家自己写的，会加钱的按编号加、可多份），商品备注在最后；整单备注（“不要吸管”“餐具几份”这类）勾了“代客下单”的，在“订单备注”下面点选，记在订单上。见 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)。

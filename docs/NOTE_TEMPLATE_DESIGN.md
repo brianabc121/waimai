@@ -1,5 +1,10 @@
 # 菜品口味备注模板 设计方案 v0.1
 
+> **状态（2026-12-17 整理）：已废弃** · PR #101、#102（2026-12-02 换掉） · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - 整套换成 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；同时期的“加料模板”（PR #119、#124，没有单独文档）也一起换掉了
+
 > 状态：2026-11-24 brian 确认，第 10 节全部按推荐。**2026-12-02 已被 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)（商品选项模板）取代**：口味模板和加料模板合成商家自己起名的“选项模板”，旧表、旧接口、旧页面都已删掉，这份只留作历史。
 > 效果图：[docs/note-template-screens/](note-template-screens/)，原型 [docs/note-template-prototype/index.html](note-template-prototype/index.html)。
 >

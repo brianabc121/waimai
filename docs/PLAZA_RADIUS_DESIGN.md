@@ -1,5 +1,7 @@
 # 广场、二手闲置、求职招聘按“城市附近 100 公里”看 · 设计方案 v0.2
 
+> **状态（2026-12-17 整理）：已落实** · PR #250、#251 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+
 - 日期：2026-12-01
 - 状态：brian 2026-12-02 回“可以”，第 16 节 Q1–Q10 全按推荐；两批都已实现（第 14.1、14.2 节）
 - 相关：[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)（第 7、10 节：广场和城市）、[SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md)（第 5、10、11 节：附近、位置、国家开关）、[SEO_DESIGN.md](SEO_DESIGN.md)（城市页）
