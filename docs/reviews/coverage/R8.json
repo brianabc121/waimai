@@ -1,0 +1,317 @@
+{
+  "id": "R8",
+  "date": "2026-12-16",
+  "tool": "claude /code-review",
+  "mode": "pick",
+  "status": "done",
+  "base": "a8647ba935e14e4a2c48c4df12b6f7f3fac740bd",
+  "note": "只审开放接口 #438–#472：新文件整份，老文件只看这些 PR 的改动；7 块加 C、E 各审两遍，48 个问题；修复 #474–#476。原文在项目文件 code-review/open-api-a8647ba/。",
+  "chunks": [
+    {
+      "code": "A",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/open_idem.go",
+        "internal/app/open_keys.go",
+        "internal/app/open_limits.go",
+        "internal/app/open_stats.go",
+        "internal/db/migrations/00272_open_api.sql",
+        "internal/db/migrations/00273_open_api_hq.sql",
+        "internal/httpapi/open.go",
+        "internal/httpapi/open_idem.go",
+        "internal/httpapi/open_keys.go"
+      ],
+      "diffs": [
+        {
+          "commit": "10e0ea1b6bc69c3f67ac3cb7506c76154ae9a3ac",
+          "pr": 438,
+          "files": [
+            "cmd/api/main.go",
+            "deploy/nginx.conf",
+            "internal/app/app.go",
+            "internal/app/setup.go",
+            "internal/app/worker.go",
+            "internal/config/config.go",
+            "internal/httpapi/metrics.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "c3edae9dd7af543614d959b7133fb447e103031d",
+          "pr": 439,
+          "files": [
+            "internal/app/apistats.go",
+            "internal/httpapi/admin.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "13491eea080930ba90f4abecfed92a1d2d0d203d",
+          "pr": 440,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "17832e05f1fcdc0d8aaa61db2802c378c1c2556a",
+          "pr": 443,
+          "files": [
+            "internal/app/hq_roles.go"
+          ]
+        },
+        {
+          "commit": "29c4df75e2ae244aa00d1ea0b89d2b88326b454a",
+          "pr": 453,
+          "files": [
+            "internal/app/apistats.go",
+            "internal/app/vault.go",
+            "internal/httpapi/metrics.go",
+            "internal/httpapi/server.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/open_reads.go",
+        "internal/httpapi/open_backoffice.go",
+        "internal/httpapi/open_reads.go",
+        "internal/httpapi/open_reads2.go"
+      ],
+      "diffs": [
+        {
+          "commit": "13491eea080930ba90f4abecfed92a1d2d0d203d",
+          "pr": 440,
+          "files": [
+            "internal/app/kitchenreport.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "C",
+      "level": "high",
+      "passes": 2,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/open_money.go",
+        "internal/app/open_writes.go",
+        "internal/db/migrations/00277_open_api_money.sql",
+        "internal/db/migrations/00278_open_wallet_events.sql",
+        "internal/httpapi/open_money.go",
+        "internal/httpapi/open_stored.go",
+        "internal/httpapi/open_writes.go",
+        "internal/httpapi/open_writes2.go",
+        "internal/httpapi/open_writes3.go",
+        "internal/httpapi/open_writes4.go"
+      ],
+      "note": "审了两遍（C2-*、E2-*）。",
+      "diffs": [
+        {
+          "commit": "13491eea080930ba90f4abecfed92a1d2d0d203d",
+          "pr": 440,
+          "files": [
+            "internal/app/fulfil.go"
+          ]
+        },
+        {
+          "commit": "6e77c7fd297167d38df434a0bee92af02c3ab2e7",
+          "pr": 450,
+          "files": [
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/checkout.go",
+            "internal/app/dinein.go",
+            "internal/app/members.go",
+            "internal/app/money_check.go",
+            "internal/app/platform_orders.go",
+            "internal/app/voids.go",
+            "internal/app/wallet.go"
+          ]
+        },
+        {
+          "commit": "41eb6f1030cc78b4ff38f2ae248b80e933c0b790",
+          "pr": 451,
+          "files": [
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/stored.go",
+            "internal/app/wallet.go",
+            "internal/app/wallet_check.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/open_webhooks.go",
+        "internal/db/migrations/00274_open_webhooks.sql",
+        "internal/httpapi/open_webhooks.go"
+      ],
+      "diffs": [
+        {
+          "commit": "b741c3f149281d70e6140a922421a8d568291d06",
+          "pr": 446,
+          "files": [
+            "cmd/api/main.go",
+            "internal/app/app.go",
+            "internal/app/menu.go",
+            "internal/config/config.go",
+            "internal/config/production.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "10e0ea1b6bc69c3f67ac3cb7506c76154ae9a3ac",
+          "pr": 438,
+          "files": [
+            "internal/app/worker.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "E",
+      "level": "high",
+      "passes": 2,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/open_partners.go",
+        "internal/app/platform_push.go",
+        "internal/app/platform_push_admin.go",
+        "internal/db/migrations/00279_open_platform_push.sql",
+        "internal/httpapi/platform_api.go"
+      ],
+      "note": "审了两遍（C2-*、E2-*）。",
+      "diffs": [
+        {
+          "commit": "29c4df75e2ae244aa00d1ea0b89d2b88326b454a",
+          "pr": 453,
+          "files": [
+            "deploy/nginx.conf",
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/addon.go",
+            "internal/app/menu.go",
+            "internal/app/menu_bulk.go",
+            "internal/app/money_check.go",
+            "internal/app/platform_orders.go",
+            "internal/app/platforms.go",
+            "internal/app/voids.go"
+          ]
+        },
+        {
+          "commit": "20cd207d1afad97b0af188689e0261002ef8a7f7",
+          "pr": 467,
+          "files": [
+            "internal/app/platform_orders.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "deploy/env.sandbox.example",
+        "deploy/sandbox-rebuild.sh",
+        "internal/app/open_alerts.go",
+        "internal/app/open_monitor.go",
+        "internal/app/partner_callbacks.go",
+        "internal/app/platform_catalog.go",
+        "internal/app/platform_items.go",
+        "internal/app/sandbox.go",
+        "internal/db/migrations/00281_open_partner_callbacks.sql",
+        "internal/db/migrations/00283_open_alerts.sql",
+        "internal/httpapi/open_docs.go",
+        "internal/httpapi/open_monitor.go"
+      ],
+      "diffs": [
+        {
+          "commit": "6bc305e93f78d9b54f2d9d66ce91718bc01c22a7",
+          "pr": 470,
+          "files": [
+            "internal/app/worker.go",
+            "internal/httpapi/open.go"
+          ]
+        },
+        {
+          "commit": "a8647ba935e14e4a2c48c4df12b6f7f3fac740bd",
+          "pr": 472,
+          "files": [
+            "cmd/admin/main.go",
+            "cmd/media/main.go",
+            "cmd/seed/main.go",
+            "docker-compose.yml",
+            "internal/app/signup.go",
+            "internal/app/twostep.go",
+            "internal/config/config.go",
+            "internal/config/production.go",
+            "internal/httpapi/handlers.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "G",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "web/src/views/admin/AdminOpenApi.vue",
+        "web/src/views/admin/AdminOpenLimits.vue",
+        "web/src/views/admin/AdminOpenPartners.vue",
+        "web/src/views/admin/AdminOpenPushes.vue",
+        "web/src/views/admin/AdminOpenWebhooks.vue",
+        "web/src/views/developers/DevelopersView.vue",
+        "web/src/views/developers/OpBlock.vue",
+        "web/src/views/developers/devCode.ts",
+        "web/src/views/openapi/OpenApiView.vue",
+        "web/src/views/openapi/PlatformPanel.vue",
+        "web/src/views/openapi/WebhooksPanel.vue",
+        "web/src/views/sandbox/SandboxBar.vue"
+      ],
+      "diffs": [
+        {
+          "commit": "20cd207d1afad97b0af188689e0261002ef8a7f7",
+          "pr": 467,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/PlatformBlock.vue",
+            "web/src/views/ReconPlatforms.vue"
+          ]
+        },
+        {
+          "commit": "c3edae9dd7af543614d959b7133fb447e103031d",
+          "pr": 439,
+          "files": [
+            "web/src/perms.ts",
+            "web/src/router.ts",
+            "web/src/views/admin/AdminApi.vue",
+            "web/src/views/admin/monitor.ts"
+          ]
+        },
+        {
+          "commit": "a8647ba935e14e4a2c48c4df12b6f7f3fac740bd",
+          "pr": 472,
+          "files": [
+            "web/src/App.vue"
+          ]
+        }
+      ]
+    }
+  ]
+}

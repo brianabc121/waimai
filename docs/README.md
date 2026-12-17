@@ -221,13 +221,13 @@
 
 ## 十四、审查记录
 
-全仓库审查的核对和修复记录。别的几次审查的报告和回执在项目文件 `code-review/` 和对应的报告页里，没放进仓库；修复都已合并。
+全仓库审查的核对和修复记录。从 2026-12-18 起每次审查都登记在审查台账 [reviews/](reviews/README.md)（总表、每次一页总结）；条目原文和回执仍在项目文件 `code-review/` 里，没放进仓库。
 
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
 | [CODE_REVIEW_FIX_PLAN.md](CODE_REVIEW_FIX_PLAN.md) | codex 第一次全仓库审查（基线 bd3a6ed，31 项）的核对和修复方案 | **历史记录** | #159、#161、#162 | 后来改过：文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：员工独立聊天身份另出方案，还没做 |
 | [SECURITY_REVIEW_NEW_MODULES.md](SECURITY_REVIEW_NEW_MODULES.md) | 新模块安全专项审查（安全方案第 0 批） | **历史记录** | #287、#288 |  |
-| [CODE_REVIEW_DESIGN.md](CODE_REVIEW_DESIGN.md) | 以后怎么做代码审查：审查台账（每次审了哪个提交、哪些代码、总结）、按“PR × 文件”算哪些没审过、发起时选“只审新增”或“全局重审”、分块和档位、工具 `tools/reviewscope` | **只有方案**（brian 已选全按推荐，实现中） | 方案 #507 | 用 main `4985cb9` 试算：约 3.5 万行产品代码从没被审过，其中 1.66 万行是审查修复 PR 写的 |
+| [CODE_REVIEW_DESIGN.md](CODE_REVIEW_DESIGN.md) | 以后怎么做代码审查：审查台账（每次审了哪个提交、哪些代码、总结）、按“PR × 文件”算哪些没审过、发起时选“只审新增”或“全局重审”、分块和档位、工具 `tools/reviewscope` | **已落实** | 方案 #507、实现 #IMPL | 台账在 [reviews/](reviews/README.md)：总表、R1–R10 每次一页总结、覆盖清单、已定的事 [KNOWN.md](reviews/KNOWN.md)、审查和核实简报；`make review-status` 看还有多少没审。实现时改的细节见方案第 15 节 |
 
 ## 没有单独方案文档的改动
 

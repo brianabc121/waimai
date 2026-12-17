@@ -1,0 +1,739 @@
+{
+  "id": "R10",
+  "date": "2026-12-17",
+  "tool": "claude /code-review",
+  "mode": "pick",
+  "status": "done",
+  "base": "4985cb9d88a33f258f85e2c9847dc15fa3b9bb36",
+  "note": "提交范围 e9affd2..4985cb9（PR #473、#477–#506）：新文件整份，老文件只看这些 PR 的改动；8 块加 A、B、C 各审两遍，26 个问题。没加 --include-nits。原文在项目文件 code-review/claude-e9affd2-4985cb9/。",
+  "chunks": [
+    {
+      "code": "A",
+      "level": "high",
+      "passes": 2,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/order_edit.go",
+        "internal/app/order_change_requests.go",
+        "internal/httpapi/order_edit.go",
+        "internal/db/migrations/00287_order_edit.sql",
+        "internal/db/migrations/00288_order_edit_money.sql",
+        "internal/db/migrations/00289_order_change_requests.sql",
+        "internal/db/migrations/00290_order_edit_keys.sql"
+      ],
+      "diffs": [
+        {
+          "commit": "df469e9c4f4632ed91b657811d8f96bb3955234c",
+          "pr": 477,
+          "files": [
+            "internal/app/jobs.go",
+            "internal/app/open_webhooks.go",
+            "internal/app/order.go",
+            "internal/app/perms.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/open_reads.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "a5474c8ce6ca5bcd4b2fdb6857ee373c592c2172",
+          "pr": 481,
+          "files": [
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/jobs.go",
+            "internal/app/money.go",
+            "internal/app/money_check.go",
+            "internal/app/wallet.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "614e52249f4fe236265165d9fbf7c6e1cf6d4c0d",
+          "pr": 482,
+          "files": [
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/addon.go",
+            "internal/app/jobs.go",
+            "internal/app/order.go",
+            "internal/app/worker.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "a87057bfa188c0ce3a79f004e9514c42272fe96e",
+          "pr": 484,
+          "files": [
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md"
+          ]
+        },
+        {
+          "commit": "72221812ea7c08c6f0621bf3a8155a94e132cdbf",
+          "pr": 486,
+          "files": [
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/money_check.go",
+            "internal/app/open_money.go",
+            "internal/app/open_webhooks.go",
+            "internal/app/order.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/open_reads.go"
+          ]
+        }
+      ],
+      "note": "审了两遍（A2-*）。"
+    },
+    {
+      "code": "B",
+      "level": "high",
+      "passes": 2,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/cash_change.go",
+        "internal/app/cash_rules.go",
+        "internal/app/cash_round.go",
+        "internal/app/rider_float.go",
+        "internal/db/migrations/00292_cash_change.sql",
+        "internal/db/migrations/00293_cash_rules.sql",
+        "internal/db/migrations/00295_cash_round.sql",
+        "internal/db/migrations/00298_rider_floats.sql"
+      ],
+      "diffs": [
+        {
+          "commit": "4d7f62b2c319e377194b528c07d64baa167eea5f",
+          "pr": 487,
+          "files": [
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/checkout.go",
+            "internal/app/fulfil.go",
+            "internal/app/jobs.go",
+            "internal/app/money_check.go",
+            "internal/app/open_webhooks.go",
+            "internal/app/order.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/open_money.go"
+          ]
+        },
+        {
+          "commit": "bc379370caa8507eff016787f33bf97f18f75396",
+          "pr": 490,
+          "files": [
+            "docs/PRICING_CHECK.md",
+            "internal/app/members.go",
+            "internal/app/order.go",
+            "internal/httpapi/checkout.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "b9c113bd6a296d5bc6059da6c091132831ba72ad",
+          "pr": 491,
+          "files": [
+            "docs/PRICING_CHECK.md",
+            "internal/app/checkout.go",
+            "internal/app/fulfil.go",
+            "internal/app/hq_sales.go",
+            "internal/app/money.go",
+            "internal/app/money_check.go",
+            "internal/app/order.go",
+            "internal/app/pricing.go",
+            "internal/app/reconcile.go",
+            "internal/app/refund_audit.go",
+            "internal/app/shift_report.go",
+            "internal/app/stock_report.go",
+            "internal/app/voids.go",
+            "internal/pricing/check.go",
+            "internal/pricing/pricing.go"
+          ]
+        },
+        {
+          "commit": "372aaff0f0d8d7207d7c6e7052421a8cd76daa44",
+          "pr": 494,
+          "files": [
+            "docs/PRICING_CHECK.md",
+            "internal/app/checkout.go",
+            "internal/app/dinein.go",
+            "internal/app/fulfil.go",
+            "internal/app/money.go",
+            "internal/app/money_check.go",
+            "internal/app/service_commission.go",
+            "internal/app/service_flow.go"
+          ]
+        },
+        {
+          "commit": "e4ab9f80d8e45a3ed750fa545759045650dab197",
+          "pr": 497,
+          "files": [
+            "docs/PRICING_CHECK.md",
+            "internal/app/reconcile.go",
+            "internal/app/shift_report.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/open_backoffice.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "de62c723c44673af759c8620c628c85bc0e08cd1",
+          "pr": 499,
+          "files": [
+            "docs/PRICING_CHECK.md",
+            "internal/httpapi/handlers.go"
+          ]
+        }
+      ],
+      "note": "审了两遍（B2-*）。"
+    },
+    {
+      "code": "C",
+      "level": "high",
+      "passes": 2,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/dispatch.go",
+        "internal/app/dispatch_back.go",
+        "internal/app/dispatch_courier.go",
+        "internal/httpapi/dispatch.go",
+        "internal/db/migrations/00291_dispatch.sql",
+        "internal/db/migrations/00296_dispatch_courier.sql"
+      ],
+      "diffs": [
+        {
+          "commit": "6210fd8362c8a13e7fc5f89722c8084d8b5850b8",
+          "pr": 483,
+          "files": [
+            "internal/app/fulfil.go",
+            "internal/app/perms.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "718f0623ac377eedb0e6b234300fc06c20b52855",
+          "pr": 489,
+          "files": [
+            "Makefile",
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/fulfil.go",
+            "internal/httpapi/open_backoffice.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "10294b966fe9b555c587cabb9c9b650991a3a224",
+          "pr": 493,
+          "files": [
+            "Makefile",
+            "docs/BALANCE_CHECK.md",
+            "docs/PRICING_CHECK.md",
+            "internal/app/addresses.go",
+            "internal/app/fulfil.go",
+            "internal/app/mall.go",
+            "internal/app/reconcile.go",
+            "internal/app/store.go",
+            "internal/httpapi/open_backoffice.go",
+            "internal/httpapi/server.go"
+          ]
+        }
+      ],
+      "note": "审了两遍（C2-*）。"
+    },
+    {
+      "code": "D",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/app/order_no.go",
+        "internal/orderno/orderno.go",
+        "internal/app/admin_orders.go",
+        "internal/httpapi/admin_orders.go",
+        "internal/db/migrations/00297_order_no.sql",
+        "internal/db/migrations/00299_order_view_log.sql"
+      ],
+      "diffs": [
+        {
+          "commit": "d6f42619a4222ddbb8288995df8e6cfa2fa46a6a",
+          "pr": 492,
+          "files": [
+            "internal/app/bills.go",
+            "internal/app/customer_orders.go",
+            "internal/app/order.go",
+            "internal/app/platform_recon.go",
+            "internal/app/reconcile.go",
+            "internal/httpapi/bills.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/reconcile.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "64ae8d931cf99aa9956fa6abf086e0746feda493",
+          "pr": 495,
+          "files": [
+            "internal/app/cards.go",
+            "internal/app/cards_chat.go",
+            "internal/app/chat.go",
+            "internal/app/chat_engine.go",
+            "internal/app/chat_more.go",
+            "internal/app/order.go",
+            "internal/app/parcel_claims.go",
+            "internal/app/parcel_ship.go",
+            "internal/app/plaza_radius.go",
+            "internal/app/plaza_write.go",
+            "internal/app/service_orders.go",
+            "internal/app/service_packs.go",
+            "internal/app/stored.go",
+            "internal/app/support.go",
+            "internal/app/wallet_views.go",
+            "internal/httpapi/classes.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/parcel.go",
+            "internal/httpapi/parcel_aftersale.go",
+            "internal/httpapi/plaza.go",
+            "internal/httpapi/services.go"
+          ]
+        },
+        {
+          "commit": "ec6d99b4e1eeeb309083ef885ab95a8319206be6",
+          "pr": 496,
+          "files": [
+            "internal/app/conv_find.go",
+            "internal/app/inbox.go",
+            "internal/app/rider_call.go",
+            "internal/app/rider_chat.go",
+            "internal/app/typing.go",
+            "internal/httpapi/inbox.go"
+          ]
+        },
+        {
+          "commit": "71031c346459e536aaece8cddd33fe58a435ee76",
+          "pr": 498,
+          "files": [
+            "internal/app/delivery_stats.go",
+            "internal/app/dinein.go",
+            "internal/app/members_list.go",
+            "internal/app/open_webhooks.go",
+            "internal/app/platform_push.go",
+            "internal/app/stock_docs.go",
+            "internal/httpapi/open_reads.go",
+            "internal/httpapi/open_reads2.go",
+            "internal/httpapi/open_webhooks.go",
+            "internal/httpapi/open_writes3.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "78fb5182bc351ae045d6e23927595faca52a9b6d",
+          "pr": 500,
+          "files": [
+            "internal/app/assist_desk.go",
+            "internal/app/chat.go",
+            "internal/app/view_logs.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "b3822e2923d7d6a6fbd1c096b42c0212922ab50b",
+          "pr": 501,
+          "files": [
+            "internal/app/chat.go",
+            "internal/app/rider_chat_desk.go",
+            "internal/app/support.go",
+            "internal/app/wallet_ledger.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D2",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "internal/db/migrations/00294_order_seq.sql",
+        "internal/app/order_numbers.go"
+      ],
+      "diffs": [
+        {
+          "commit": "02ebe4fcb1dd5e979f65a6819011739030968763",
+          "pr": 488,
+          "files": [
+            "cmd/seed/mall.go",
+            "internal/app/dinein.go",
+            "internal/app/fulfil.go",
+            "internal/app/jobs.go",
+            "internal/app/members.go",
+            "internal/app/order.go",
+            "internal/app/order_edit.go",
+            "internal/app/parcel_aftersale.go",
+            "internal/app/parcel_ship.go",
+            "internal/app/partner_callbacks.go",
+            "internal/app/platform_orders.go",
+            "internal/app/platform_push.go",
+            "internal/app/progress.go",
+            "internal/app/queue_screens.go",
+            "internal/app/service_orders.go",
+            "internal/app/store.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/open_reads.go"
+          ]
+        },
+        {
+          "commit": "da46d1b5dde7fa8c4b084b2d8737406c22967a2d",
+          "pr": 480,
+          "files": [
+            "internal/app/desk_place.go",
+            "internal/httpapi/members.go",
+            "internal/httpapi/open_backoffice.go"
+          ]
+        },
+        {
+          "commit": "1acf8d99495956bb2f54cdbaea13caa08c531701",
+          "pr": 504,
+          "files": [
+            "internal/app/option_templates.go",
+            "internal/app/store.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "E",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "web/src/views/OrdersView.vue",
+        "web/src/views/ManualOrderView.vue",
+        "web/src/views/manual/ChangingAmount.vue",
+        "web/src/views/manual/LineChoiceGroup.vue",
+        "web/src/views/manual/LineOptionSummary.vue",
+        "web/src/views/AddonCheckout.vue"
+      ],
+      "diffs": [
+        {
+          "commit": "1acf8d99495956bb2f54cdbaea13caa08c531701",
+          "pr": 504,
+          "files": [
+            "web/src/manualAddress.ts",
+            "web/src/orderKind.ts",
+            "web/src/orders.ts",
+            "web/src/types.ts",
+            "web/src/views/MoneyLog.vue",
+            "web/src/views/StaffLayout.vue",
+            "web/src/views/manualStrings.ts"
+          ]
+        },
+        {
+          "commit": "da46d1b5dde7fa8c4b084b2d8737406c22967a2d",
+          "pr": 480,
+          "files": [
+            "web/src/views/manualStrings.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F1",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "web/src/views/OrderEditPanel.vue",
+        "web/src/orderEdit.ts",
+        "web/src/orderEditCustomer.ts",
+        "web/src/orderFields.ts",
+        "web/src/views/ChangeRequestBar.vue",
+        "web/src/views/CustomerEditSheet.vue",
+        "web/src/views/OrderChangeLog.vue",
+        "web/src/orderNo.ts",
+        "web/src/orderNoWords.ts",
+        "web/src/views/OrderNoLine.vue",
+        "web/src/views/admin/AdminOrders.vue",
+        "web/src/seq.ts",
+        "web/src/seqDay.ts",
+        "web/src/seqWords.ts",
+        "web/src/views/OrderView.vue"
+      ],
+      "diffs": [
+        {
+          "commit": "df469e9c4f4632ed91b657811d8f96bb3955234c",
+          "pr": 477,
+          "files": [
+            "web/src/assist.ts",
+            "web/src/orders.ts",
+            "web/src/perms.ts",
+            "web/src/types.ts",
+            "web/src/views/MessagesView.vue",
+            "web/src/views/chat/AssistCard.vue",
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/me/me.ts",
+            "web/src/views/me/messageStrings.ts",
+            "web/src/views/openapi/webhookStrings.ts"
+          ]
+        },
+        {
+          "commit": "a5474c8ce6ca5bcd4b2fdb6857ee373c592c2172",
+          "pr": 481,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/MoneyLog.vue",
+            "web/src/views/me/me.ts",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "614e52249f4fe236265165d9fbf7c6e1cf6d4c0d",
+          "pr": 482,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/admin/strings.ts",
+            "web/src/views/me/me.ts",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "a87057bfa188c0ce3a79f004e9514c42272fe96e",
+          "pr": 484,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/parcel/ParcelOrderCard.vue",
+            "web/src/views/parcel/ParcelOrderPanel.vue",
+            "web/src/views/service/ServiceOrderCard.vue",
+            "web/src/views/service/ServiceOrderPanel.vue"
+          ]
+        },
+        {
+          "commit": "72221812ea7c08c6f0621bf3a8155a94e132cdbf",
+          "pr": 486,
+          "files": [
+            "web/src/perms.ts",
+            "web/src/types.ts",
+            "web/src/views/KitchenView.vue",
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/webhookStrings.ts"
+          ]
+        },
+        {
+          "commit": "d6f42619a4222ddbb8288995df8e6cfa2fa46a6a",
+          "pr": 492,
+          "files": [
+            "web/src/orderTypes.ts",
+            "web/src/types.ts",
+            "web/src/views/CustomerOrders.vue",
+            "web/src/views/parcel/ParcelOrderPanel.vue",
+            "web/src/views/service/ServiceOrderPanel.vue"
+          ]
+        },
+        {
+          "commit": "64ae8d931cf99aa9956fa6abf086e0746feda493",
+          "pr": 495,
+          "files": [
+            "web/src/cardClip.ts",
+            "web/src/cardRefs.ts",
+            "web/src/chat.ts",
+            "web/src/classes.ts",
+            "web/src/plaza.ts",
+            "web/src/service.ts",
+            "web/src/views/chat/ChatPane.vue",
+            "web/src/views/plaza/PlazaCompose.vue",
+            "web/src/views/service/StaffBookSheet.vue"
+          ]
+        },
+        {
+          "commit": "ec6d99b4e1eeeb309083ef885ab95a8319206be6",
+          "pr": 496,
+          "files": [
+            "web/src/im/find.ts",
+            "web/src/im/pane.ts",
+            "web/src/im/typing.ts",
+            "web/src/inbox.ts",
+            "web/src/riderCall.ts",
+            "web/src/riderChat.ts",
+            "web/src/views/chat/RiderChat.vue",
+            "web/src/views/im/ConvAbout.vue",
+            "web/src/views/im/ConvAboutPage.vue",
+            "web/src/views/im/ConvFindBar.vue",
+            "web/src/views/im/ConvMediaPage.vue",
+            "web/src/views/im/InboxView.vue"
+          ]
+        },
+        {
+          "commit": "71031c346459e536aaece8cddd33fe58a435ee76",
+          "pr": 498,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devCode.ts",
+            "web/src/views/developers/devStrings.ts"
+          ]
+        },
+        {
+          "commit": "78fb5182bc351ae045d6e23927595faca52a9b6d",
+          "pr": 500,
+          "files": [
+            "web/src/router.ts",
+            "web/src/viewReason.ts",
+            "web/src/views/admin/AdminAssistant.vue",
+            "web/src/views/admin/AdminChats.vue",
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/AdminViewLogs.vue",
+            "web/src/views/admin/ViewReasonDialog.vue",
+            "web/src/views/admin/assistAdmin.ts",
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "b3822e2923d7d6a6fbd1c096b42c0212922ab50b",
+          "pr": 501,
+          "files": [
+            "web/src/views/TicketView.vue",
+            "web/src/views/WalletLedger.vue",
+            "web/src/views/admin/AdminAssistant.vue",
+            "web/src/views/admin/AdminChats.vue",
+            "web/src/views/admin/AdminRiderChats.vue",
+            "web/src/views/admin/AdminSupport.vue",
+            "web/src/views/chat/ChatPane.vue",
+            "web/src/views/chat/RiderChatLog.vue",
+            "web/src/views/im/LinkText.vue",
+            "web/src/walletLedger.ts"
+          ]
+        },
+        {
+          "commit": "02ebe4fcb1dd5e979f65a6819011739030968763",
+          "pr": 488,
+          "files": [
+            "web/src/queue.ts",
+            "web/src/types.ts",
+            "web/src/views/KitchenView.vue",
+            "web/src/views/OrderNumberingCard.vue",
+            "web/src/views/ProgressView.vue",
+            "web/src/views/TablesView.vue",
+            "web/src/views/TicketView.vue",
+            "web/src/views/dine/DineBill.vue",
+            "web/src/views/dine/DineDesk.vue",
+            "web/src/views/dine/dine.css",
+            "web/src/views/queue/QueuePickup.vue",
+            "web/src/views/queue/ScreenView.vue",
+            "web/src/views/work/WorkStore.vue"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F2",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all",
+      "whole": [
+        "web/src/views/DispatchView.vue",
+        "web/src/views/DispatchBack.vue",
+        "web/src/views/DispatchCourier.vue",
+        "web/src/views/DispatchFloat.vue",
+        "web/src/dispatch.ts",
+        "web/src/riderFloat.ts",
+        "web/src/cash.ts",
+        "web/src/cashChange.ts",
+        "web/src/cashKeys.ts",
+        "web/src/views/admin/AdminCashRules.vue",
+        "web/src/views/work/WorkRider.vue",
+        "web/src/views/checkout/AdjustSheet.vue"
+      ],
+      "diffs": [
+        {
+          "commit": "6210fd8362c8a13e7fc5f89722c8084d8b5850b8",
+          "pr": 483,
+          "files": [
+            "web/src/perms.ts",
+            "web/src/router.ts",
+            "web/src/types.ts",
+            "web/src/views/StaffLayout.vue"
+          ]
+        },
+        {
+          "commit": "718f0623ac377eedb0e6b234300fc06c20b52855",
+          "pr": 489,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "10294b966fe9b555c587cabb9c9b650991a3a224",
+          "pr": 493,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/ReconcileView.vue"
+          ]
+        },
+        {
+          "commit": "4d7f62b2c319e377194b528c07d64baa167eea5f",
+          "pr": 487,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/me/messageStrings.ts",
+            "web/src/views/openapi/webhookStrings.ts"
+          ]
+        },
+        {
+          "commit": "bc379370caa8507eff016787f33bf97f18f75396",
+          "pr": 490,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/CheckoutView.vue",
+            "web/src/views/admin/AdminPayMethods.vue",
+            "web/src/views/dine/DineBill.vue"
+          ]
+        },
+        {
+          "commit": "b9c113bd6a296d5bc6059da6c091132831ba72ad",
+          "pr": 491,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/MoneyLog.vue",
+            "web/src/views/ReconcileView.vue",
+            "web/src/views/TotalsTable.vue",
+            "web/src/views/checkout/PaySettingsCard.vue"
+          ]
+        },
+        {
+          "commit": "372aaff0f0d8d7207d7c6e7052421a8cd76daa44",
+          "pr": 494,
+          "files": [
+            "web/src/views/dine/DineBill.vue",
+            "web/src/views/dine/dine.css",
+            "web/src/views/parcel/ParcelArrivalsView.vue",
+            "web/src/views/service/ServicePaySheet.vue"
+          ]
+        },
+        {
+          "commit": "e4ab9f80d8e45a3ed750fa545759045650dab197",
+          "pr": 497,
+          "files": [
+            "web/src/types.ts",
+            "web/src/views/CashView.vue",
+            "web/src/views/ReconcileView.vue",
+            "web/src/views/ShiftReportView.vue",
+            "web/src/workShifts.ts"
+          ]
+        },
+        {
+          "commit": "de62c723c44673af759c8620c628c85bc0e08cd1",
+          "pr": 499,
+          "files": [
+            "web/src/types.ts"
+          ]
+        }
+      ]
+    }
+  ]
+}
