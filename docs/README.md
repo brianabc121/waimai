@@ -227,6 +227,7 @@
 |---|---|---|---|---|
 | [CODE_REVIEW_FIX_PLAN.md](CODE_REVIEW_FIX_PLAN.md) | codex 第一次全仓库审查（基线 bd3a6ed，31 项）的核对和修复方案 | **历史记录** | #159、#161、#162 | 后来改过：文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：员工独立聊天身份另出方案，还没做 |
 | [SECURITY_REVIEW_NEW_MODULES.md](SECURITY_REVIEW_NEW_MODULES.md) | 新模块安全专项审查（安全方案第 0 批） | **历史记录** | #287、#288 |  |
+| [CODE_REVIEW_DESIGN.md](CODE_REVIEW_DESIGN.md) | 以后怎么做代码审查：审查台账（每次审了哪个提交、哪些代码、总结）、按“PR × 文件”算哪些没审过、发起时选“只审新增”或“全局重审”、分块和档位、工具 `tools/reviewscope` | **只有方案** | 方案 PR 见本行 | 用 main `4985cb9` 试算：约 3.5 万行产品代码从没被审过，其中 1.66 万行是审查修复 PR 写的 |
 
 ## 没有单独方案文档的改动
 
