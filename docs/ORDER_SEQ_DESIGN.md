@@ -10,19 +10,19 @@ brian 的要求（2026-12-17）：
 > 1. 每有一个订单的时候，所有平台的订单包括堂食订单，都赋予一个不断递增的序列号。如果这个店铺有多个外卖品牌的话也共用这个递增序号。这样店内员工只需要关注这个序号即可，而不是要去区分是平台订单还是其他订单。
 > 2. 这个序号每天早上凌晨清零。
 
-效果图在 [order-seq-screens/](order-seq-screens/)，原型在 [order-seq-prototype/](order-seq-prototype/)（`node render.cjs` 重新导出，`index.html?s=1` 到 `?s=9` 看各屏）。示意门店“马卡蒂小馆”（菲律宾，比索 ₱），两个外卖品牌：马卡蒂小馆（代码 MAK）、炭火烧烤（BBQ）；营业 10:00 到第二天 02:00，晚班 18:00–02:00，每天清零时间 04:00。人名、单号、地址都是示意。界面文案按规则写“商品”，不写“菜”。
+效果图在 [order-seq-screens/](mockups/order-seq-screens/)，原型在 [order-seq-prototype/](mockups/order-seq-prototype/)（`node render.cjs` 重新导出，`index.html?s=1` 到 `?s=9` 看各屏）。示意门店“马卡蒂小馆”（菲律宾，比索 ₱），两个外卖品牌：马卡蒂小馆（代码 MAK）、炭火烧烤（BBQ）；营业 10:00 到第二天 02:00，晚班 18:00–02:00，每天清零时间 04:00。人名、单号、地址都是示意。界面文案按规则写“商品”，不写“菜”。
 
 | 图 | 内容 |
 |---|---|
-| [01-kitchen.png](order-seq-screens/01-kitchen.png) | 后厨屏：每张卡最上面是大字序号 `#23`，下面一行是订单类型色块、订单号、品牌；堂食写“#21 · A3 桌” |
-| [02-tickets.png](order-seq-screens/02-tickets.png) | 后厨小票、打包小票（贴袋子）、顾客小票：序号印最大 |
-| [03-dispatch.png](order-seq-screens/03-dispatch.png) | 配送调度页：每行最前面一列是序号（brian 旧系统的 ID 栏），订单号放第二列 |
-| [04-rider.png](order-seq-screens/04-rider.png) | 骑手手机：任务卡大字序号，取餐时“到柜台拿 #23、#26” |
-| [05-pickup-screen.png](order-seq-screens/05-pickup-screen.png) | 取餐屏 / 叫号屏：只显示序号，平台单下面小字平台单号；现在会撞号的问题没有了 |
-| [06-orders.png](order-seq-screens/06-orders.png) | 商家后台订单列表和详情：序号一列、搜“23”直接找到今天的 #23、断号写明是哪张取消的单 |
-| [07-settings.png](order-seq-screens/07-settings.png) | 设置 → 订单编号：每天清零时间、营业日时间轴（晚班跨午夜不断号）、清零时间落在营业中的提醒 |
-| [08-customer.png](order-seq-screens/08-customer.png) | 顾客端：自取单、扫码堂食的订单页写“取餐号 #23”，短信也写；外卖单不显示 |
-| [09-flow.png](order-seq-screens/09-flow.png) | 一天里各种订单什么时候拿号（谁拿号、谁不拿号、预约单、04:00 清零） |
+| [01-kitchen.png](mockups/order-seq-screens/01-kitchen.png) | 后厨屏：每张卡最上面是大字序号 `#23`，下面一行是订单类型色块、订单号、品牌；堂食写“#21 · A3 桌” |
+| [02-tickets.png](mockups/order-seq-screens/02-tickets.png) | 后厨小票、打包小票（贴袋子）、顾客小票：序号印最大 |
+| [03-dispatch.png](mockups/order-seq-screens/03-dispatch.png) | 配送调度页：每行最前面一列是序号（brian 旧系统的 ID 栏），订单号放第二列 |
+| [04-rider.png](mockups/order-seq-screens/04-rider.png) | 骑手手机：任务卡大字序号，取餐时“到柜台拿 #23、#26” |
+| [05-pickup-screen.png](mockups/order-seq-screens/05-pickup-screen.png) | 取餐屏 / 叫号屏：只显示序号，平台单下面小字平台单号；现在会撞号的问题没有了 |
+| [06-orders.png](mockups/order-seq-screens/06-orders.png) | 商家后台订单列表和详情：序号一列、搜“23”直接找到今天的 #23、断号写明是哪张取消的单 |
+| [07-settings.png](mockups/order-seq-screens/07-settings.png) | 设置 → 订单编号：每天清零时间、营业日时间轴（晚班跨午夜不断号）、清零时间落在营业中的提醒 |
+| [08-customer.png](mockups/order-seq-screens/08-customer.png) | 顾客端：自取单、扫码堂食的订单页写“取餐号 #23”，短信也写；外卖单不显示 |
+| [09-flow.png](mockups/order-seq-screens/09-flow.png) | 一天里各种订单什么时候拿号（谁拿号、谁不拿号、预约单、04:00 清零） |
 
 ---
 
