@@ -1,5 +1,14 @@
 # 企业官网设计方案 v0.2
 
+> **状态（2026-12-17 整理）：部分落实** · PR #130（GEO 加了事实页和指南页） · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - “申请入驻”改成自助开店，官网“免费开店”直接到 `/signup`（[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)）
+> - 价格页改成“基础功能免费，部分功能需开通商家会员”（[STICKER_DESIGN.md](STICKER_DESIGN.md) Q24）
+> - 文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）
+>
+> 还没做：第 10 节第 2、3 批（其余功能详情页、业态解决方案页、FAQ、App 下载页、更多语言、演示站）
+
 > 状态：brian 2026-11-25 回答了第 12 节的问题（结果见第 13 节），其余按推荐；第一批已实现（第 14 节）。
 > 效果图（v0.1 原型，品牌和价格是占位）：`docs/website-screens/`，原型源码 `docs/website-prototype/`。
 > 实际页面截图：项目文件 `website-screens/batch1/`。

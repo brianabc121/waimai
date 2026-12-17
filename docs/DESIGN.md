@@ -1,5 +1,16 @@
 # 外卖点餐系统 · 首版设计稿（外卖优先）v1.1
 
+> **状态（2026-12-17 整理）：历史记录** · PR #1–#8 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - 界面和商品名从“中英双语”改成 12 种语言，见 [I18N_DESIGN.md](I18N_DESIGN.md)、[I18N_SIMPLE_DESIGN.md](I18N_SIMPLE_DESIGN.md)
+> - 订单类型、单号和编号见 [ORDER_TYPES_DESIGN.md](ORDER_TYPES_DESIGN.md)、[ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md)、[ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md)
+> - 活动和金额计算换成统一计价引擎，见 [PRICING_REVIEW.md](PRICING_REVIEW.md)，现行规则以 [PRICING_CHECK.md](PRICING_CHECK.md) 第 2 节为准
+> - 规格、加料、口味换成选项模板，见 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；界面文案“菜/菜品”统一改成“商品”（PR #165）
+> - 外卖平台订单：店员手录（PR #141）和外卖平台推单接口（[OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) 第五批）
+>
+> 还没做：线上支付、GrabFood / foodpanda 官方对接（要等商户授权）
+
 2026-11-21 · 基于 Codex《Restaurant Claude Development Pack v1.0》修订
 
 原始资料保存在 [docs/reference/codex-pack-v1.0](reference/codex-pack-v1.0/)。本稿是首版开发的唯一依据；两者冲突时以本稿为准。标注 **【假设】** 的地方是业务默认值，已由 brian 于 2026-11-21 全部确认（见第 11 节），全部做成门店级配置或集中在一处，便于调整。

@@ -1,5 +1,10 @@
 # 加单（外卖、自取、堂食）设计方案 v0.2
 
+> **状态（2026-12-17 整理）：已落实** · PR #104、#107 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - 顾客自助加单确认页电脑版改成左右两栏（PR #478）
+
 > 状态：2026-11-24 v0.2，brian 确认按这一版全部落实（第 11 节全部按推荐），已实现（迁移 00058、`internal/app/addon.go`、`e2e/addon.cjs`）。实现和方案的小差别：商家确认/拒绝顾客加菜的接口按订单和批次号走（`POST /merchant/orders/{id}/batches/{seq}/accept|reject`），被拒、撤回、失效的加菜不算进每单 3 次。堂食模式（PR #105）已合并，本方案按它的实际实现整理过。
 > 效果图：[docs/add-on-order-screens/](add-on-order-screens/)，原型 [docs/add-on-order-prototype/index.html](add-on-order-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。
 >

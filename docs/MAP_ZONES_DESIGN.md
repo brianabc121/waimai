@@ -1,5 +1,11 @@
 # 商家配送地图 · 设计方案 v0.3
 
+> **状态（2026-12-17 整理）：已落实** · PR #15–#18 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - 顾客端不显示配送区（[CUSTOMER_LOGIN_ADDRESS_DESIGN.md](CUSTOMER_LOGIN_ADDRESS_DESIGN.md) v0.2，PR #40、#44）
+> - 下单后换配送区重算配送费，见 [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md)
+
 2026-11-21 · brian 已确认，代码已落实。实现时和本稿不同的地方记在第 10 节。
 
 v0.2 改动：重叠规则按 brian 的要求改为“闭合后马上检测，有重叠就让商家选谁覆盖谁”，见 2.3 和 4.2。

@@ -1,8 +1,10 @@
 # waimai · 外卖点餐系统
 
-面向海外华人餐厅的点餐系统，覆盖自营外卖、自取和堂食。外卖闭环：顾客点餐下单，商家接单，后厨制作和打包，骑手配送和代收现金，门店核款。堂食闭环：店员开台，顾客扫桌码或用桌上平板点单和加单，后厨按工作台制作，上桌，柜台收款关台。
+面向海外华人餐厅的点餐系统（品牌名“河马点餐系统”），覆盖自营外卖、自取和堂食。外卖闭环：顾客点餐下单，商家接单，后厨制作和打包，骑手配送和代收现金，门店核款。堂食闭环：店员开台，顾客扫桌码或用桌上平板点单和加单，后厨按工作台制作，上桌，柜台收款关台。
 
-设计依据是 [docs/DESIGN.md](docs/DESIGN.md)。部署到服务器见 [docs/DEPLOY.md](docs/DEPLOY.md)。 配送地图（商家画配送区、顾客地图定位）的设计见 [docs/MAP_ZONES_DESIGN.md](docs/MAP_ZONES_DESIGN.md)，需要 Google 地图密钥，见部署文档第 13 节。
+后来加了服务行业预约（理发、按摩、课程、上门、计时场地）、快递集运、连锁总部、库存、员工管理（考勤、班次、申请奖惩、每日清单、培训考试）、顾客聊天和消息助手、附近广场（动态、新闻、二手闲置、求职招聘）、开放接口和企业官网（`site/`）。
+
+**文档**：全部设计方案按功能列在 [docs/README.md](docs/README.md)（文档总目录，每份写了落实到哪、后来改了什么、还有什么没做）。改功能前先在那里找到对应方案。动金额先读 [docs/PRICING_CHECK.md](docs/PRICING_CHECK.md)，动余额先读 [docs/BALANCE_CHECK.md](docs/BALANCE_CHECK.md)，这两份是铁规则。部署到服务器见 [docs/DEPLOY.md](docs/DEPLOY.md)，配送地图和地址搜索要 Google 地图密钥（部署文档第 13 节）。首版设计稿 [docs/DESIGN.md](docs/DESIGN.md) 现在只是历史基线。
 
 ## 技术栈
 
@@ -92,7 +94,11 @@ docker compose run --rm seed    # 可选：载入演示数据
 ```bash
 export TEST_DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai_test?sslmode=disable'
 make test
+make pricing-check              # 金额验算，动商品价格、订单金额时必须全过（docs/PRICING_CHECK.md）
+make balance-check              # 余额验算（含金额验算），动余额时必须全过（docs/BALANCE_CHECK.md）
 ```
+
+全量测试和整轮 e2e 用时长，平时推分支让 GitHub CI 跑（`.github/workflows/ci.yml`，e2e 分三组并行，名单在 `e2e/ci.txt`）。只改 `docs/` 和 `.md` 的 PR 跳过后端测试和 e2e。
 
 浏览器端到端流程（需要已启动服务、已载入演示数据、开启 `OTP_DEV_ECHO`，并安装 Playwright）：
 
@@ -122,14 +128,15 @@ BASE_URL=http://localhost:8080 make e2e
 ## 目录
 
 ```
-cmd/api  cmd/worker  cmd/migrate  cmd/seed  cmd/admin
-internal/app        业务用例和规则
+cmd/api  cmd/worker  cmd/migrate  cmd/seed  cmd/admin  cmd/media  cmd/pricecheck
+internal/app        业务用例和规则（算钱只走 money.go 和 internal/pricing）
 internal/httpapi    路由、权限、SSE、限流
-internal/db         连接池和迁移 SQL
-web/                Vue 前端
-deploy/             Nginx 配置和前端镜像
-docs/DESIGN.md      设计稿
-docs/reference/     Codex 原始资料
+internal/db         连接池和迁移 SQL（internal/db/migrations）
+web/                Vue 前端（顾客端、商家后台、平台后台、员工工作台）
+site/               企业官网（Astro）
+mobile/             员工工作台安卓 App 外壳（Capacitor）
+deploy/             Nginx 配置、镜像、生产和沙箱站环境变量示例
+docs/README.md      文档总目录（全部设计方案、状态和效果图）
 e2e/                浏览器端到端脚本
 ```
 
