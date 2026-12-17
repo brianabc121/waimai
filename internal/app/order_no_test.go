@@ -2,9 +2,11 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/orderno"
 )
 
@@ -142,5 +144,51 @@ func TestOrderNoCustomerSearch(t *testing.T) {
 	noErr(t, err)
 	if len(page.Orders) != 0 {
 		t.Fatalf("another customer found %+v", page.Orders)
+	}
+}
+
+// The balance ledger's "find by order" box takes the order number, with its
+// spaces or not (docs/ORDER_NO_DESIGN.md §6.3): the store's number is the
+// same at every store, the order number names the one order. Read only: the
+// refund to the balance is how an order gets rows in the ledger.
+func TestOrderNoLedgerSearch(t *testing.T) {
+	s := newStoredStore(t)
+	ctx, a := context.Background(), testApp
+	_, phone := customer(t)
+	o, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.chicken, Qty: 1, OptionIDs: []int64{s.spiceMild}}}, false, nil)
+	noErr(t, err)
+	o = finishPickup(t, o, s.staff)
+	_, _, err = a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(itemByName(o, "chicken").ID, 1), Reason: "x",
+		ToCredit: true, Consent: "in_person", Amount: i64(5000)}, s.staff)
+	noErr(t, err)
+	checked(t, "refund to the balance", o.ID)
+	walletClean(t)
+
+	rows := func(branch int64, q string) []app.LedgerRow {
+		t.Helper()
+		l, err := a.WalletLedger(ctx, app.LedgerFilter{BranchID: branch, Order: q})
+		noErr(t, err)
+		return l.Rows
+	}
+	whole := rows(s.branchID, o.PublicNo)
+	if len(whole) == 0 {
+		t.Fatal("the refund's rows by the store's number")
+	}
+	for _, q := range []string{o.OrderNo, orderno.Format(o.OrderNo), " " + o.OrderNo[:8] + "-" + o.OrderNo[8:] + " ", fmt.Sprint(o.ID)} {
+		for _, branch := range []int64{s.branchID, 0} { // the store's page and the platform's
+			got := rows(branch, q)
+			if len(got) != len(whole) {
+				t.Fatalf("by %q at %d: %d rows, want %d", q, branch, len(got), len(whole))
+			}
+			for _, r := range got {
+				if r.OrderID != o.ID || r.OrderNo != o.OrderNo || r.PublicNo != o.PublicNo {
+					t.Fatalf("by %q: a row of another order or without its number: %+v", q, r)
+				}
+			}
+		}
+	}
+	wrong := o.OrderNo[:19] + string('0'+(o.OrderNo[19]-'0'+1)%10)
+	if got := rows(0, wrong); len(got) != 0 {
+		t.Fatalf("a wrong check digit: %d rows", len(got))
 	}
 }

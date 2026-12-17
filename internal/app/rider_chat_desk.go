@@ -92,9 +92,10 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 		where += ` AND EXISTS (SELECT 1 FROM rider_reports r WHERE r.order_id=t.order_id AND r.resolved_at IS NULL)`
 	}
 	if q := like(f.Q); q != "" {
-		p := arg(q)
-		// people and orders: the words are kept sealed (chat_seal.go)
-		where += ` AND (o.public_no ILIKE ` + p + ` OR o.customer_name ILIKE ` + p + ` OR u.display_name ILIKE ` + p + ` OR u.username ILIKE ` + p + `)`
+		p, no := arg(q), arg(searchedOrderNo(f.Q))
+		// people and orders (the store's number or the order number): the
+		// words are kept sealed (chat_seal.go)
+		where += ` AND (o.public_no ILIKE ` + p + ` OR o.order_no = ` + no + ` OR o.customer_name ILIKE ` + p + ` OR u.display_name ILIKE ` + p + ` OR u.username ILIKE ` + p + `)`
 	}
 	from := ` FROM rider_threads t JOIN orders o ON o.id=t.order_id JOIN branches b ON b.id=t.branch_id JOIN users u ON u.id=t.rider_id WHERE ` + where
 	out := &RiderChatList{Chats: []RiderChatRow{}}

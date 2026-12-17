@@ -96,6 +96,15 @@ func TestPlatformSupport(t *testing.T) {
 		got[0].(map[string]any)["name"] != "H" {
 		t.Fatalf("stores only: %v", got)
 	}
+	// the order number finds the customer's conversation and the store's,
+	// spaces and all (docs/ORDER_NO_DESIGN.md §6.3)
+	no := orderNo(t, orderID)
+	for _, who := range []string{"customer", "store"} {
+		got := list(admin.want(200, "", "GET", "/admin/support?who="+who+"&q="+url.QueryEscape(no[:8]+" "+no[8:14]+" "+no[14:]), nil)["list"].(map[string]any), "chats")
+		if len(got) != 1 || (who == "customer" && got[0].(map[string]any)["party"] != cIM) {
+			t.Fatalf("the %s's conversation by the order number: %v", who, got)
+		}
+	}
 	if n := admin.want(200, "", "GET", "/admin/support/unread", nil)["unread"].(float64); n < 2 {
 		t.Fatalf("admin unread: %v", n)
 	}

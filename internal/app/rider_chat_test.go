@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 func smallJPEG(t *testing.T) []byte {
@@ -408,7 +409,9 @@ func TestRiderChatDesk(t *testing.T) {
 	}
 	// by the order and the people: the words are kept sealed, so they are not
 	// searched (docs/SECURITY_DESIGN.md §6.2.3)
-	for q, want := range map[string]int{"黑狗": 0, o.PublicNo: 1, "R1": 1, "nothing like this": 0} {
+	// and by the order number, spaces and all (docs/ORDER_NO_DESIGN.md §6.3)
+	wrong := o.OrderNo[:19] + string('0'+(o.OrderNo[19]-'0'+1)%10)
+	for q, want := range map[string]int{"黑狗": 0, o.PublicNo: 1, "R1": 1, "nothing like this": 0, o.OrderNo: 1, orderno.Format(o.OrderNo): 1, wrong: 0} {
 		if l, err = a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID, Q: q}); err != nil || l.Total != want {
 			t.Fatalf("search %q: %+v %v", q, l, err)
 		}

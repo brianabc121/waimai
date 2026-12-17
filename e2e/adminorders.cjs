@@ -2,7 +2,9 @@
 // browser: support pastes an order number with spaces and the order opens
 // read only, the customer's phone cut; seeing it whole asks why and is kept on
 // 查看记录; a wrong check digit is caught before anything is looked up; the
-// last 6 digits alone ask for more, with the day they list the order.
+// last 6 digits alone ask for more, with the day they list the order. The
+// number in a customer's message to support is a link there, the support
+// inbox finds the conversation by it, and the customer's receipt prints it.
 // Usage: BASE_URL=http://localhost:8080 node e2e/adminorders.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -123,6 +125,34 @@ await admin.fill(tid('ord-date'), day)
 await admin.click(tid('ord-go'))
 await admin.waitForSelector(`${tid('ord-hits')} tr[data-no="${o.order_no}"], ${tid('ord-card')}[data-id="${o.id}"]`)
 step("the phone's last digits and the day find it too")
+
+// ---- the number in a message to support: the inbox finds it, it opens 订单查询 ----
+await cust.goto(BASE + '/me/support')
+await cust.click(tid('support-online'))
+await cust.waitForSelector(tid('chat-pane') + '[data-state=on]')
+const said = `我的单 ${spaced} 还没好`
+await cust.fill(tid('chat-input'), said)
+await cust.click(tid('chat-send'))
+await cust.waitForSelector(`${tid('chat-msg')}[data-mine=true][data-state=sent]`)
+expect(await cust.locator(tid('msg-order-no')).count() === 0, 'the customer sees the number as words')
+await admin.goto(BASE + '/admin/support')
+await admin.waitForSelector(tid('admin-support'))
+await admin.fill(tid('as-search'), o.order_no)
+await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('as-row'))
+await admin.click(tid('as-row'))
+const link = `${tid('chat-msg')}[data-mine=false] ${tid('msg-order-no')}`
+await admin.waitForSelector(link)
+expect((await admin.locator(link).innerText()).trim() === spaced, 'the number in the message is a link')
+await admin.screenshot({ path: `${SHOTS}/admin-order-support.png` })
+await admin.click(link)
+await admin.waitForSelector(`${tid('ord-card')}[data-id="${o.id}"]`)
+step('support finds the conversation by the number and the number in it opens 订单查询')
+
+// ---- the customer's receipt ends with the number ----
+await desk.goto(BASE + '/ticket/' + o.id)
+await desk.waitForSelector(tid('ticket-order-no'))
+expect((await desk.locator(tid('ticket-order-no')).innerText()).includes(spaced), 'the receipt prints the number')
+step("the customer's receipt prints the number at the bottom")
 
 expect(errors.length === 0, 'page errors:\n' + errors.join('\n'))
 await browser.close()

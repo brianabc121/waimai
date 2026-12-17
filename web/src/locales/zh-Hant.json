@@ -15955,7 +15955,7 @@
 "wl.f.phone":"顧客手機號（可只填尾號）",
 "wl.f.phone_whole":"顧客手機號（填完整號碼）",
 "wl.e.phone_whole":"請填完整的手機號：這裡的號碼是打碼顯示的，不能按尾號查",
-"wl.f.order":"訂單號",
+"wl.f.order":"訂單編號 / 店內單號",
 "wl.f.kind":"業務",
 "wl.f.account":"賬戶",
 "wl.f.all":"全部",

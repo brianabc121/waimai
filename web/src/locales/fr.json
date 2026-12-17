@@ -4162,7 +4162,7 @@
  "wl.f.phone": "Téléphone du client (ou ses derniers chiffres)",
  "wl.f.phone_whole": "Téléphone du client (numéro complet)",
  "wl.e.phone_whole": "Saisissez le numéro complet : les numéros sont masqués ici et ne se cherchent pas par leurs derniers chiffres",
- "wl.f.order": "N° de commande",
+ "wl.f.order": "ID de commande / N° de commande du magasin",
  "wl.f.kind": "Opération",
  "wl.f.account": "Compte",
  "wl.f.all": "Tous",
