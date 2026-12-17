@@ -102,7 +102,7 @@ func TestOpenEventTriggers(t *testing.T) {
 	// the brief objects
 	r, _, err := a.OpenBrief(ctx, "review", review, s.branchID)
 	noErr(t, err)
-	if r["order_id"] != o.ID || r["rating"] != 5 || r["comment"] != "good" {
+	if r["order_id"] != o.OrderNo || r["rating"] != 5 || r["comment"] != "good" { // the order by its number
 		t.Fatalf("review %v", r)
 	}
 	d, _, err := a.OpenBrief(ctx, "stock_doc", doc, s.branchID)

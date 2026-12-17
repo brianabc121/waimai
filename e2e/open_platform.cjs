@@ -191,10 +191,19 @@ await part('the owner gives a binding code; the platform connects with it', asyn
 
 await part('three orders pushed: as priced, ₱0.50 short, an item we do not know', async () => {
   const push = (no, items, paid) => platform('POST', '/orders', { platform_order_no: no, shop_ref: SHOP, customer: { name: 'A***' }, items, customer_paid: paid })
-  orders.ok = must(await push(`${SHOP}-1`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 2, unit_price: 8500 }], 17000), 'the first').data.order_id
-  orders.short = must(await push(`${SHOP}-2`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 }], 8450), 'the second').data.order_id
-  orders.unm = must(await push(`${SHOP}-3`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 },
-    { ref: 'g-9', name: '椰子冻 Coco jelly', qty: 2, unit_price: 5500 }], 19500), 'the third').data.order_id
+  // order_id is our order number (订单编号, 20 digits); the store's desk
+  // finds the order by it (docs/ORDER_NO_DESIGN.md §6.4)
+  const ours = async (r, what) => {
+    const no = must(r, what).data.order_id
+    if (!/^\d{20}$/.test(no)) throw new Error(`${what}: order_id ${no}`)
+    const hit = must(await api(desk, 'GET', `${B}/order-lookup?q=${no}`), `${what} at the desk`).orders[0]
+    if (!hit || hit.order_no !== no) throw new Error(`${what}: the desk does not find ${no}`)
+    return hit.id
+  }
+  orders.ok = await ours(await push(`${SHOP}-1`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 2, unit_price: 8500 }], 17000), 'the first')
+  orders.short = await ours(await push(`${SHOP}-2`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 }], 8450), 'the second')
+  orders.unm = await ours(await push(`${SHOP}-3`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 },
+    { ref: 'g-9', name: '椰子冻 Coco jelly', qty: 2, unit_price: 5500 }], 19500), 'the third')
   await desk.reload()
   const pushes = desk.locator(tid('pp-pushes'))
   await pushes.locator(`tr[data-no="${SHOP}-3"]`).waitFor()

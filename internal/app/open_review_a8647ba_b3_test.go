@@ -246,7 +246,7 @@ func TestReviewA8647bRiderNeverGoesBack(t *testing.T) {
 		no := uniq("GF-")
 		r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37600), nil)
 		noErr(t, err)
-		id := mustID(t, r.OrderID)
+		id := pushedOrder(t, r.OrderID)
 		checked(t, "推单", id)
 		return app.PushRef{No: no}, id
 	}
@@ -321,7 +321,7 @@ func TestReviewA8647bStoreAcceptedPushRings(t *testing.T) {
 	noErr(t, err)
 	r, err := a.PushOrder(ctx, f.partner, f.kfs1(uniq("GF-"), 37600), nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	checked(t, "门店接单的推单", id)
 	if r.Status != "pending" {
 		t.Fatalf("pushed: %+v", r)
@@ -378,7 +378,7 @@ func TestReviewA8647bPushToABrandsMenu(t *testing.T) {
 	fx := &pushFixture{s: s, grab: grab, partner: p, shop: shop}
 	r, err := a.PushOrder(ctx, p, fx.kfs1(uniq("GF-"), 37600), nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	checked(t, "品牌推单", id)
 	type line struct {
 		name, base string

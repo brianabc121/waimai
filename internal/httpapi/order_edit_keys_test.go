@@ -56,8 +56,9 @@ func TestOrderEditOpenAPIMoney(t *testing.T) {
 	_, blind := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms})
 	cust := verifiedCustomer(t)
 	id, token := f.order(t, cust)
-	path := fmt.Sprintf("/orders/%d", id)
-	owner.want(200, "", "POST", "/merchant"+path+"/accept", map[string]any{})
+	path := "/orders/" + orderNo(t, id)
+	desk := fmt.Sprintf("/merchant/orders/%d", id) // the back office keeps our id (Q9)
+	owner.want(200, "", "POST", desk+"/accept", map[string]any{})
 	total := func(want int64, step string) {
 		t.Helper()
 		_, o := newOpenCall(t, full).want(200, "", "GET", path)
@@ -108,10 +109,10 @@ func TestOrderEditOpenAPIMoney(t *testing.T) {
 	as := []string{"Authorization", "Bearer " + rich, "X-Requested-With", ""}
 	bo := keyed(t, rich)
 	bmove := map[string]any{"address_line": "2 Near Rd", "zone_id": near, "reason": "call"}
-	if q := bo.want(200, "", "POST", "/merchant"+path+"/details/quote", bmove, as...); q["money"].(map[string]any)["total_to"] != float64(8900) {
+	if q := bo.want(200, "", "POST", desk+"/details/quote", bmove, as...); q["money"].(map[string]any)["total_to"] != float64(8900) {
 		t.Fatalf("back office quote %v", q["money"])
 	}
-	bo.want(403, "API_MONEY_CAP", "POST", "/merchant"+path+"/details", bmove, append(as, "Idempotency-Key", uniq("k"))...)
+	bo.want(403, "API_MONEY_CAP", "POST", desk+"/details", bmove, append(as, "Idempotency-Key", uniq("k"))...)
 	total(11900, "over the cap, nothing stays")
 
 	// the kitchen sees the note changed, before and after; the customer

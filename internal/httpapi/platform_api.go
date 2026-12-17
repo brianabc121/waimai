@@ -191,7 +191,9 @@ func (s *Server) platformAPIDoc(c *gin.Context) {
 		"openapi": "3.1.0",
 		"info": gin.H{"title": "Hippo Order delivery platform API", "version": "v1", "x-hippo-sandbox": s.App.OpenSandbox, "x-hippo-sandbox-url": s.Cfg.OpenSandboxURL,
 			"description": "For delivery platforms and aggregators pushing their orders to the stores they connected. " +
-				"Sign in with your client id and secret for a token of an hour; money is whole cents; times are RFC 3339."},
+				"Sign in with your client id and secret for a token of an hour; money is whole cents; times are RFC 3339. " +
+				"You name your orders by your own number (platform_order_no); our order_id, in the answers and the callbacks, " +
+				"is our 20-digit order number (订单编号): tell it our support when you ask about an order."},
 		"servers":        []gin.H{{"url": "/platform/v1"}},
 		"security":       []gin.H{{"token": []string{}}},
 		"paths":          paths,

@@ -44,7 +44,7 @@ test('the endpoints: by tag, path and method; a route that signs in with nothing
   assert.equal(a.money, false); assert.equal(ops[0].money, true); assert.equal(a.open, false)
   assert.equal(opsOf(plat).find(o => o.path === '/oauth/token').open, true)
   assert.equal(opID(a), 'op-post-orders-order-accept')
-  assert.equal(urlOf('https://x.test/open/v1/', '/stores/{store}/orders/{order}'), 'https://x.test/open/v1/stores/1001/orders/1001')
+  assert.equal(urlOf('https://x.test/open/v1/', '/stores/{store}/orders/{order}'), 'https://x.test/open/v1/stores/1001/orders/20261215123541482912')
   assert.equal(urlOf('https://x.test/platform/v1', '/bindings/{shop}'), 'https://x.test/platform/v1/bindings/SHOP-1')
   assert.deepEqual(opsOf({}), [])
 })
@@ -133,7 +133,7 @@ test('the Postman collection: a folder a tag, the key, new keys for writes, the 
   assert.deepEqual(c.item.map(f => f.name), ['money', 'orders', 'stores'])
   const acc = c.item[1].item.find(i => i.name === 'POST /orders/{order}/accept')
   assert.deepEqual(acc.request.url.path, ['orders', ':order', 'accept'])
-  assert.deepEqual(acc.request.url.variable, [{ key: 'order', value: '1001' }])
+  assert.deepEqual(acc.request.url.variable, [{ key: 'order', value: '20261215123541482912' }])
   assert.deepEqual(acc.request.header, [{ key: 'Idempotency-Key', value: '{{$guid}}' }, { key: 'Content-Type', value: 'application/json' }])
   assert.deepEqual(JSON.parse(acc.request.body.raw), { version: 1, note: '<note>' })
 

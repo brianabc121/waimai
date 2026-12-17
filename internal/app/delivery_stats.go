@@ -250,7 +250,7 @@ func (a *App) AddressOrders(ctx context.Context, branchID int64, brands []int64,
 		return nil, err
 	}
 	limit, offset := p.limitOffset()
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.created_at, o.channel, o.order_source, o.service_type,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.created_at, o.channel, o.order_source, o.service_type,
 			o.acceptance_status, o.fulfillment_status, o.total, o.currency, o.address_line, o.member_id IS NOT NULL,
 			COALESCE((SELECT string_agg(i.name || ' ×' || i.qty, '、' ORDER BY i.id) FROM order_items i
 				WHERE i.order_id = o.id AND i.void_reason = ''), '')
@@ -261,7 +261,7 @@ func (a *App) AddressOrders(ctx context.Context, branchID int64, brands []int64,
 	}
 	out.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (MemberOrder, error) {
 		var o MemberOrder
-		err := r.Scan(&o.ID, &o.PublicNo, &o.CreatedAt, &o.Channel, &o.OrderSource, &o.ServiceType,
+		err := r.Scan(&o.ID, &o.OrderNo, &o.PublicNo, &o.CreatedAt, &o.Channel, &o.OrderSource, &o.ServiceType,
 			&o.AcceptanceStatus, &o.FulfillmentStatus, &o.Total, &o.Currency, &o.AddressLine, &o.Linked, &o.Items)
 		return o, err
 	})

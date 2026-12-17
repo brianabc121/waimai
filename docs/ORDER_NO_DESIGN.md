@@ -401,3 +401,12 @@ brian 的要求（2026-12-17）：
 - 顾客端的接口 `/customer/inbox/rider/<订单编号>`（置顶、免打扰、归档、删除）、`…/find`（搜聊天记录）、`…/media`（会话信息里的图片链接卡片）收订单编号，服务器只认这位顾客自己的单（`CustomerOrderOfNo`），别人的号、不存在的号、内部 id 都是 404。会话信息页网址 `/messages/about/rider/<订单编号>`。
 - 骑手、门店的骑手会话页、平台后台照旧用内部 id。系统内部（置顶上限、免打扰记录 `inbox_prefs`）照旧按订单 id 存，不改数据库。
 - 测试：`TestCustomerRiderChatByOrderNo`（接口层：顾客的会话、列表、消息列表、搜索、会话信息都找不到内部 id，置顶按编号，内部 id 和别的顾客 404）、`TestRiderChatByOrderNo`（顾客的会话、列表、消息列表都只有编号，骑手的有 id；按编号找自己的单，别人的号、不存在的号、内部 id 都找不到）；`TestTypingRiderAndDeal`、`TestFindInConvs` 和置顶测试改成按编号比。
+
+### 12.4 第二批下：开放接口、Webhook、外卖平台
+
+- **商家开放接口**（`/open/v1`）：订单的 `id` 就是订单编号（字符串），`number` 照旧是店内单号；所有 `/orders/{order}/…` 路径收订单编号（带空格也行，`20261215 123541 482912`），内部 id、校验位错的号、别家门店的单一律 404（`App.OrderOfNo` 先按编号找单，再照原来的规则看密钥管不管这家店）。会员的历史订单、桌台上正在吃的单（`sitting.order_id`）、库存流水（`order_id` 是编号，另加 `order_number` 店内单号，原来的 `order_no` 是店内单号、容易和订单编号搞混，去掉了）也都用编号。
+- **Webhook**：订单事件的 `data.object_id` 是订单编号（和 `object` 里的 `id` 一样）；评价事件的 `order_id` 也是编号；“发送记录”里订单事件的 `object_id` 同样。单子万一被删了，`object_id` 是空字符串，不会退回内部 id。
+- **外卖平台**（`/platform/v1`）：平台照旧用自己的平台单号找单（`/orders/{平台单号}`），我们回给平台的 `order_id`（推单回答、查单、取消、骑手状态、事后扣款的回答）和回调里的 `order_id` 都改成订单编号。回调的数据是发送时现查的（`partner_callbacks.go` 读 `pushResult`），所以不用改数据库触发器，也没有迁移。
+- **说明文档**：两份 `openapi.json` 的说明写了订单的 id 是订单编号；`{order}` 路径参数带了说明；开发者页示例代码里的订单号改成 `20261215123541482912`，更新记录加了一条（`dv.c.11`）。
+- **照旧用内部 id 的**（Q9 A）：商家后台、员工端、平台后台，包括密钥调后台同款接口（`/api/v1/merchant/…`）、平台后台的推单记录和回调记录。开放接口列表的翻页游标里有内部 id，但游标只给这家商家自己，商家在后台网址里本来就看得到内部 id，没改。
+- **测试**：新加 `TestOpenNamesOrdersByNumber`（编号读单、带空格、内部 id/校验位错/别家的密钥都是 404，评价简报和库存流水带编号）；开放接口、Webhook、桌台、动钱、改资料、推单和回调的测试都改成按编号；`e2e/open_platform.cjs` 推单后检查 `order_id` 是 20 位编号，再用编号在后台查到订单；`open_developers.cjs`、`devcode.test.mjs` 跟着示例改。
