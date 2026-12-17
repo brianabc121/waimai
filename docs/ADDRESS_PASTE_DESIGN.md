@@ -5,15 +5,15 @@
 > 2026-12-08 brian：“这里改为由后端负责识别，看看怎么设计合理。”
 > 这里指顾客端“新增收货地址”页最下面的“粘贴文本，自动识别联系人和地址”（[ADDRESS_PICK_DESIGN.md](ADDRESS_PICK_DESIGN.md) 第 9 节，Q11），商家“外卖下单”页把一整段粘进地址框时也用同一套拆法。
 > 2026-12-08 03:29 brian 在决定卡上选“全按推荐落实（Q1–Q11）”：分两批，每批一个 PR、CI 过了合并。第一批已实现，记录在第 18 节；第二轮 7000 条测试集和补的规则在第 19 节；第二批（模型兜底、统计、“识别得不对”、平台页）在第 20 节。
-> 效果图在 [address-paste-screens/](address-paste-screens/)，原型在 [address-paste-prototype/](address-paste-prototype/)，图里的人名、号码、地址都是示意数据。
+> 效果图在 [address-paste-screens/](mockups/address-paste-screens/)，原型在 [address-paste-prototype/](mockups/address-paste-prototype/)，图里的人名、号码、地址都是示意数据。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-customer.png](address-paste-screens/01-customer.png) | 顾客端：粘贴 → 原文颜色标注 + 地址库候选 → 填好的填写页 |
-| [02-unsure.png](address-paste-screens/02-unsure.png) | 点一段改类型、“请核对”、你存过的地址、地图链接、什么都没认出 |
-| [03-desk.png](address-paste-screens/03-desk.png) | 外卖下单页：粘贴会员的一整段，会员存过的地址直接选上 |
-| [04-flow.png](address-paste-screens/04-flow.png) | 新的流程：浏览器 → 后端六步（第二批加模型兜底）→ 回到浏览器 |
-| [05-admin.png](address-paste-screens/05-admin.png) | 平台后台“粘贴识别”页（第二批） |
+| [01-customer.png](mockups/address-paste-screens/01-customer.png) | 顾客端：粘贴 → 原文颜色标注 + 地址库候选 → 填好的填写页 |
+| [02-unsure.png](mockups/address-paste-screens/02-unsure.png) | 点一段改类型、“请核对”、你存过的地址、地图链接、什么都没认出 |
+| [03-desk.png](mockups/address-paste-screens/03-desk.png) | 外卖下单页：粘贴会员的一整段，会员存过的地址直接选上 |
+| [04-flow.png](mockups/address-paste-screens/04-flow.png) | 新的流程：浏览器 → 后端六步（第二批加模型兜底）→ 回到浏览器 |
+| [05-admin.png](mockups/address-paste-screens/05-admin.png) | 平台后台“粘贴识别”页（第二批） |
 
 ## 1. 一句话方案
 

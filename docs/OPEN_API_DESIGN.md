@@ -17,22 +17,22 @@ brian 的要求：
 >
 > 所有 api 功能需要做下限流，避免对服务器产生大量负担。给我根据以上需求，先调研下业内专家的做法，再给我写一份设计方案（2026-12-15）
 
-效果图在 [open-api-screens/](open-api-screens/)，原型在 [open-api-prototype/](open-api-prototype/)（`node render.cjs` 重新导出）。示意数据：商户“一品湘餐饮”，菲律宾，比索 ₱；接入方 Grab、foodpanda、一家本地小平台“KainNow”（虚构）。数字都是示意。界面文案写“商品”，不写“菜”。
+效果图在 [open-api-screens/](mockups/open-api-screens/)，原型在 [open-api-prototype/](mockups/open-api-prototype/)（`node render.cjs` 重新导出）。示意数据：商户“一品湘餐饮”，菲律宾，比索 ₱；接入方 Grab、foodpanda、一家本地小平台“KainNow”（虚构）。数字都是示意。界面文案写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-overview.png](open-api-screens/01-overview.png) | 总体结构：三类调用方 → 一道门（认人、限流、记录）→ 同一套业务 → 往外通知 |
-| [02-keys.png](open-api-screens/02-keys.png) | 商家后台“设置 → 开放接口 → 密钥”：列表和新建密钥（选门店、勾权限、两个开关、IP、到期） |
-| [03-key-created.png](open-api-screens/03-key-created.png) | 密钥建好只显示一次，附一条能直接试的命令 |
-| [04-webhooks.png](open-api-screens/04-webhooks.png) | 商家后台“Webhook”：接收地址、订阅的事件、每次投递和重试、手动重发 |
-| [05-platform-bind.png](open-api-screens/05-platform-bind.png) | 商家后台“外卖平台接入”：生成绑定码、已连接的平台、推单记录、未对应商品 |
-| [06-pushed-order.png](open-api-screens/06-pushed-order.png) | 订单台：平台推来的单（来源“Grab 接口”）、金额不符提示、未对应商品行 |
-| [07-push-flow.png](open-api-screens/07-push-flow.png) | 推单流程：平台推单 → 我们建单 → 后厨 → 回调平台；重复推、取消、骑手、扣款 |
-| [08-ratelimit.png](open-api-screens/08-ratelimit.png) | 限流五层，429 时对方收到什么 |
-| [09-admin-overview.png](open-api-screens/09-admin-overview.png) | 平台后台“开放平台 → 调用监控”总览 |
-| [10-admin-caller.png](open-api-screens/10-admin-caller.png) | 一个调用方的详情：额度用了多少、接口排行、出错、暂停和调额度 |
-| [11-admin-requests.png](open-api-screens/11-admin-requests.png) | 请求记录：按请求号、调用方、接口、状态查；一条请求的详情 |
-| [12-admin-partners.png](open-api-screens/12-admin-partners.png) | 平台后台“接入方”：外卖平台的凭证、绑定门店、推单成功率、金额不符、回调投递 |
+| [01-overview.png](mockups/open-api-screens/01-overview.png) | 总体结构：三类调用方 → 一道门（认人、限流、记录）→ 同一套业务 → 往外通知 |
+| [02-keys.png](mockups/open-api-screens/02-keys.png) | 商家后台“设置 → 开放接口 → 密钥”：列表和新建密钥（选门店、勾权限、两个开关、IP、到期） |
+| [03-key-created.png](mockups/open-api-screens/03-key-created.png) | 密钥建好只显示一次，附一条能直接试的命令 |
+| [04-webhooks.png](mockups/open-api-screens/04-webhooks.png) | 商家后台“Webhook”：接收地址、订阅的事件、每次投递和重试、手动重发 |
+| [05-platform-bind.png](mockups/open-api-screens/05-platform-bind.png) | 商家后台“外卖平台接入”：生成绑定码、已连接的平台、推单记录、未对应商品 |
+| [06-pushed-order.png](mockups/open-api-screens/06-pushed-order.png) | 订单台：平台推来的单（来源“Grab 接口”）、金额不符提示、未对应商品行 |
+| [07-push-flow.png](mockups/open-api-screens/07-push-flow.png) | 推单流程：平台推单 → 我们建单 → 后厨 → 回调平台；重复推、取消、骑手、扣款 |
+| [08-ratelimit.png](mockups/open-api-screens/08-ratelimit.png) | 限流五层，429 时对方收到什么 |
+| [09-admin-overview.png](mockups/open-api-screens/09-admin-overview.png) | 平台后台“开放平台 → 调用监控”总览 |
+| [10-admin-caller.png](mockups/open-api-screens/10-admin-caller.png) | 一个调用方的详情：额度用了多少、接口排行、出错、暂停和调额度 |
+| [11-admin-requests.png](mockups/open-api-screens/11-admin-requests.png) | 请求记录：按请求号、调用方、接口、状态查；一条请求的详情 |
+| [12-admin-partners.png](mockups/open-api-screens/12-admin-partners.png) | 平台后台“接入方”：外卖平台的凭证、绑定门店、推单成功率、金额不符、回调投递 |
 
 ---
 

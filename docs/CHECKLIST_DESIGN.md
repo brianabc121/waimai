@@ -18,22 +18,22 @@ brian 的要求：
 4. **到点提醒**、快截止提醒、逾期提醒；逾期太久告诉经理；店主在后台一眼看到今天哪些做了、哪些没做、谁晚了。
 5. 业内还会多走一步（第 2 节）：数字超出范围要写怎么处理、经理看照片不合格可以“打回重做”、记录可以查和导出、看完成率。
 
-效果图在 [checklist-screens/](checklist-screens/)，可点开的 HTML 原型在 [checklist-prototype/](checklist-prototype/)（`index.html?s=1…12`）。图里的店名、人名、时间、温度都是示意数据。文案按 2026-11-28 的规则写“商品”，不写“菜”。
+效果图在 [checklist-screens/](mockups/checklist-screens/)，可点开的 HTML 原型在 [checklist-prototype/](mockups/checklist-prototype/)（`index.html?s=1…12`）。图里的店名、人名、时间、温度都是示意数据。文案按 2026-11-28 的规则写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-today.png](checklist-screens/01-today.png) | 商家后台“每日清单 → 今天”：按时间轴看全店今天的清单，右边是要处理的事和刚拍的照片 |
-| [02-lists.png](checklist-screens/02-lists.png) | “清单”标签：全部清单、什么时候、谁做、近 7 天完成率；“从模板开始” |
-| [03-editor.png](checklist-screens/03-editor.png) | 编辑一份清单：时间、谁做、提醒；事项按几点几分排；右边手机实时预览 |
-| [04-item.png](checklist-screens/04-item.png) | 一个事项怎么留痕（打勾/拍照/填数字/正常异常/写一句/扫码）、标准照片、超出范围怎么办；时间规则 |
-| [05-work-list.png](checklist-screens/05-work-list.png) | 员工工作台底部“清单”：今天的时间线、打开一份清单、做一项 |
-| [06-work-photo.png](checklist-screens/06-work-photo.png) | 现场拍照（对照标准照片）、照片上的水印、温度超出范围要写处理和复测 |
-| [07-remind.png](checklist-screens/07-remind.png) | 提醒：员工手机推送、工作台顶部提醒条、逾期告诉经理 |
-| [08-desk-kds.png](checklist-screens/08-desk-kds.png) | 接单员在后台右上角看“我的清单”；后厨大屏的到点提醒条 |
-| [09-manager.png](checklist-screens/09-manager.png) | 经理手机上看全店、看照片“打回重做”、员工收到重做 |
-| [10-records.png](checklist-screens/10-records.png) | “记录”：按日期/清单/人/状态筛选，一次清单的明细（谁、几点、晚了、照片、离店距离、可疑标记） |
-| [11-stats.png](checklist-screens/11-stats.png) | “统计”：按人、按清单的准时率和漏做；几家店一张表；导出 Excel |
-| [12-flow.png](checklist-screens/12-flow.png) | 一项事情从“没到点”到“漏做”的时间规则；和现有功能的关系；分批 |
+| [01-today.png](mockups/checklist-screens/01-today.png) | 商家后台“每日清单 → 今天”：按时间轴看全店今天的清单，右边是要处理的事和刚拍的照片 |
+| [02-lists.png](mockups/checklist-screens/02-lists.png) | “清单”标签：全部清单、什么时候、谁做、近 7 天完成率；“从模板开始” |
+| [03-editor.png](mockups/checklist-screens/03-editor.png) | 编辑一份清单：时间、谁做、提醒；事项按几点几分排；右边手机实时预览 |
+| [04-item.png](mockups/checklist-screens/04-item.png) | 一个事项怎么留痕（打勾/拍照/填数字/正常异常/写一句/扫码）、标准照片、超出范围怎么办；时间规则 |
+| [05-work-list.png](mockups/checklist-screens/05-work-list.png) | 员工工作台底部“清单”：今天的时间线、打开一份清单、做一项 |
+| [06-work-photo.png](mockups/checklist-screens/06-work-photo.png) | 现场拍照（对照标准照片）、照片上的水印、温度超出范围要写处理和复测 |
+| [07-remind.png](mockups/checklist-screens/07-remind.png) | 提醒：员工手机推送、工作台顶部提醒条、逾期告诉经理 |
+| [08-desk-kds.png](mockups/checklist-screens/08-desk-kds.png) | 接单员在后台右上角看“我的清单”；后厨大屏的到点提醒条 |
+| [09-manager.png](mockups/checklist-screens/09-manager.png) | 经理手机上看全店、看照片“打回重做”、员工收到重做 |
+| [10-records.png](mockups/checklist-screens/10-records.png) | “记录”：按日期/清单/人/状态筛选，一次清单的明细（谁、几点、晚了、照片、离店距离、可疑标记） |
+| [11-stats.png](mockups/checklist-screens/11-stats.png) | “统计”：按人、按清单的准时率和漏做；几家店一张表；导出 Excel |
+| [12-flow.png](mockups/checklist-screens/12-flow.png) | 一项事情从“没到点”到“漏做”的时间规则；和现有功能的关系；分批 |
 
 ## 1. 一句话方案
 

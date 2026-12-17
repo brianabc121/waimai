@@ -10,7 +10,7 @@
 > 还没做：第 10 节第 2、3 批（其余功能详情页、业态解决方案页、FAQ、App 下载页、更多语言、演示站）
 
 > 状态：brian 2026-11-25 回答了第 12 节的问题（结果见第 13 节），其余按推荐；第一批已实现（第 14 节）。
-> 效果图（v0.1 原型，品牌和价格是占位）：`docs/website-screens/`，原型源码 `docs/website-prototype/`。
+> 效果图（v0.1 原型，品牌和价格是占位）：`docs/mockups/website-screens/`，原型源码 `docs/mockups/website-prototype/`。
 > 实际页面截图：项目文件 `website-screens/batch1/`。
 
 ## 1. 要做什么
@@ -284,7 +284,7 @@
 
 ## 11. 效果图
 
-| 文件（`docs/website-screens/`） | 内容 |
+| 文件（`docs/mockups/website-screens/`） | 内容 |
 |---|---|
 | `01-home-pc.jpg` | 首页电脑版（整页） |
 | `02-home-phone.jpg`、`02b-home-phone-first-screen.jpg` | 首页手机版（整页、第一屏带底部固定按钮） |

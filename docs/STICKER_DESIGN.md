@@ -25,24 +25,24 @@ brian 的要求：
 
 我把“标签图案”理解成**聊天表情（贴纸）**：像微信、LINE 里一点就发出去、不带气泡的小图。下文叫它“**表情**”；会动的叫“**动图**”。如果“标签图案”指的是别的东西（比如给顾客打标签用的小图标），请在 Q1 告诉我。
 
-效果图在 [sticker-screens/](sticker-screens/)，可点开的 HTML 原型在 [sticker-prototype/](sticker-prototype/)（`index.html?s=1…14`）。图里的店名、人名、数字都是示意；表情是我画的“河马小胖”示意稿（原创矢量图，没有版权问题），正式版可以照这个风格细化或请设计师画。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
+效果图在 [sticker-screens/](mockups/sticker-screens/)，可点开的 HTML 原型在 [sticker-prototype/](mockups/sticker-prototype/)（`index.html?s=1…14`）。图里的店名、人名、数字都是示意；表情是我画的“河马小胖”示意稿（原创矢量图，没有版权问题），正式版可以照这个风格细化或请设计师画。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-customer-panel.png](sticker-screens/01-customer-panel.png) | 顾客：输入框多一个 😊、表情面板、长按看大图 |
-| [02-customer-gif.png](sticker-screens/02-customer-gif.png) | 顾客：动图（常用、分类、大家都在发）、点进分类、搜索 |
-| [03-suggest-emoji-play.png](sticker-screens/03-suggest-emoji-play.png) | 顾客：打字联想、表情符号、会话里的动图怎么播 |
-| [04-desk-member.png](sticker-screens/04-desk-member.png) | 商家后台电脑（已开通会员）：搜“马上”、鼠标停住看大图 |
-| [05-desk-locked.png](sticker-screens/05-desk-locked.png) | 商家后台电脑（没开通）：动图带锁、会员说明 |
-| [06-staff-phone.png](sticker-screens/06-staff-phone.png) | 店员手机：表情面板、动图带锁、接单员看到“请店主开通” |
-| [07-merchant-membership.png](sticker-screens/07-merchant-membership.png) | 商家后台“商家会员”页 |
-| [08-admin-library.png](sticker-screens/08-admin-library.png) | 平台后台“表情和动图”素材库 |
-| [09-admin-upload.png](sticker-screens/09-admin-upload.png) | 平台后台：批量上传和自动检查 |
-| [10-admin-edit.png](sticker-screens/10-admin-edit.png) | 平台后台：编辑一个动图 |
-| [11-admin-categories.png](sticker-screens/11-admin-categories.png) | 平台后台：分类、节日分类、表情组 |
-| [12-admin-data.png](sticker-screens/12-admin-data.png) | 平台后台：数据、搜不到的词、同义词 |
-| [13-admin-membership.png](sticker-screens/13-admin-membership.png) | 平台后台“商家会员”：开通、续期 |
-| [14-flow.png](sticker-screens/14-flow.png) | 输入框怎么摆（和卡片方案一起）、发送时服务器查什么 |
+| [01-customer-panel.png](mockups/sticker-screens/01-customer-panel.png) | 顾客：输入框多一个 😊、表情面板、长按看大图 |
+| [02-customer-gif.png](mockups/sticker-screens/02-customer-gif.png) | 顾客：动图（常用、分类、大家都在发）、点进分类、搜索 |
+| [03-suggest-emoji-play.png](mockups/sticker-screens/03-suggest-emoji-play.png) | 顾客：打字联想、表情符号、会话里的动图怎么播 |
+| [04-desk-member.png](mockups/sticker-screens/04-desk-member.png) | 商家后台电脑（已开通会员）：搜“马上”、鼠标停住看大图 |
+| [05-desk-locked.png](mockups/sticker-screens/05-desk-locked.png) | 商家后台电脑（没开通）：动图带锁、会员说明 |
+| [06-staff-phone.png](mockups/sticker-screens/06-staff-phone.png) | 店员手机：表情面板、动图带锁、接单员看到“请店主开通” |
+| [07-merchant-membership.png](mockups/sticker-screens/07-merchant-membership.png) | 商家后台“商家会员”页 |
+| [08-admin-library.png](mockups/sticker-screens/08-admin-library.png) | 平台后台“表情和动图”素材库 |
+| [09-admin-upload.png](mockups/sticker-screens/09-admin-upload.png) | 平台后台：批量上传和自动检查 |
+| [10-admin-edit.png](mockups/sticker-screens/10-admin-edit.png) | 平台后台：编辑一个动图 |
+| [11-admin-categories.png](mockups/sticker-screens/11-admin-categories.png) | 平台后台：分类、节日分类、表情组 |
+| [12-admin-data.png](mockups/sticker-screens/12-admin-data.png) | 平台后台：数据、搜不到的词、同义词 |
+| [13-admin-membership.png](mockups/sticker-screens/13-admin-membership.png) | 平台后台“商家会员”：开通、续期 |
+| [14-flow.png](mockups/sticker-screens/14-flow.png) | 输入框怎么摆（和卡片方案一起）、发送时服务器查什么 |
 
 ## v0.2 实现说明
 
@@ -205,7 +205,7 @@ GIF 文件大、颜色少；WebP 小得多、支持透明。iPhone 的 Safari �
 
 ## 3. 现在系统里有什么
 
-- **顾客和商家聊天**走 OpenIM（`docs/CHAT_DESIGN.md`）。文字是 OpenIM 的文字消息；图片和订单是自定义消息（110），内容是 `{"t":"image","token":…}` 或 `{"t":"order","order":…}`。OpenIM 发送前会回调我们的 `ChatBeforeSend`（`internal/app/chat.go`），我们查完才放行；发送后回调 `ChatAfterSend`，我们在 `chat_messages` 里存一份（kind 现在只有 text / image / order / system）。
+- **顾客和商家聊天**走 OpenIM（`docs/archive/CHAT_DESIGN.md`）。文字是 OpenIM 的文字消息；图片和订单是自定义消息（110），内容是 `{"t":"image","token":…}` 或 `{"t":"order","order":…}`。OpenIM 发送前会回调我们的 `ChatBeforeSend`（`internal/app/chat.go`），我们查完才放行；发送后回调 `ChatAfterSend`，我们在 `chat_messages` 里存一份（kind 现在只有 text / image / order / system）。
 - **平台客服**（`support.go`）也是 OpenIM，存在 `support_messages`，种类同上。
 - **骑手会话**不走 OpenIM，走自己的接口和 SSE（`rider_chat.go`），种类有 text / quick（常用句）/ image / voice / video / call / event。
 - **卡片消息方案（PR #204，brian 已确认 Q1–Q29 全按推荐）** 要把输入框改成“图片”和“＋”，“＋”里放拍照、订单、商品、我的位置、粘贴卡片；商家后台右栏加“发卡片”。本方案只在输入框右边加 😊，不动它的“＋”（效果图 14）。

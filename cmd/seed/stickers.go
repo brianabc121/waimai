@@ -9,7 +9,7 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// The demo GIFs (assets/stickers, drawn by docs/sticker-prototype/render.cjs):
+// The demo GIFs (assets/stickers, drawn by docs/mockups/sticker-prototype/render.cjs):
 // the categories of each and its search words.
 var demoGIFs = map[string]struct {
 	cats []string

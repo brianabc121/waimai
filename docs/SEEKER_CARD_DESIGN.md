@@ -16,16 +16,16 @@ brian 的要求（2026-12-01）：
 - 配色照顾客端深红、米色、金色。顶部按 brian 同一条消息第 3 点的要求，和“我的评价”一样：红色顶栏往下延伸成弧形，卡片压在上面（`MeIntro` 的样式）。
 - 文案按 2026-11-28 的规则写（不写“菜”字的界面文案）；职位名称里的“中餐炒锅师傅”这类是示意数据。
 
-效果图在 [seeker-card-screens/](seeker-card-screens/)，可点开的 HTML 原型在 [seeker-card-prototype/](seeker-card-prototype/)（`index.html?s=1…6`，`node render.cjs` 重新导出）。图里的人名、店名、工资都是示意数据。
+效果图在 [seeker-card-screens/](mockups/seeker-card-screens/)，可点开的 HTML 原型在 [seeker-card-prototype/](mockups/seeker-card-prototype/)（`index.html?s=1…6`，`node render.cjs` 重新导出）。图里的人名、店名、工资都是示意数据。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-overview.png](seeker-card-screens/01-overview.png) | 现在的页面（brian 的截图）和改版后：填好的名片、还没填完的名片（完成度、虚线空项、从投递进来时底部“回去投递”） |
-| [02-edit-sheets.png](seeker-card-screens/02-edit-sheets.png) | 点一项弹出来只改这一项：想做的岗位（图标方格）、上班时间（全职兼职、星期快捷、早中晚班、马上上岗）、会的语言（会说 / 流利） |
-| [03-exp-intro-preview.png](seeker-card-screens/03-exp-intro-preview.png) | 加一段经验、一句话介绍（常用短句点选）、“预览”店家收到的名片 |
-| [04-first-time.png](seeker-card-screens/04-first-time.png) | 第一次：三步做好名片（想做什么 → 什么时候能上班 → 怎么称呼你）→ 做好了，继续投递 |
-| [05-apply-myjobs.png](seeker-card-screens/05-apply-myjobs.png) | 投递弹窗里的精简名片、我的求职顶部的名片、改称呼 |
-| [06-pc-desk.png](seeker-card-screens/06-pc-desk.png) | 电脑版（左边改、右边一直显示店家收到的名片）、商家后台“应聘管理”换成同一张名片 |
+| [01-overview.png](mockups/seeker-card-screens/01-overview.png) | 现在的页面（brian 的截图）和改版后：填好的名片、还没填完的名片（完成度、虚线空项、从投递进来时底部“回去投递”） |
+| [02-edit-sheets.png](mockups/seeker-card-screens/02-edit-sheets.png) | 点一项弹出来只改这一项：想做的岗位（图标方格）、上班时间（全职兼职、星期快捷、早中晚班、马上上岗）、会的语言（会说 / 流利） |
+| [03-exp-intro-preview.png](mockups/seeker-card-screens/03-exp-intro-preview.png) | 加一段经验、一句话介绍（常用短句点选）、“预览”店家收到的名片 |
+| [04-first-time.png](mockups/seeker-card-screens/04-first-time.png) | 第一次：三步做好名片（想做什么 → 什么时候能上班 → 怎么称呼你）→ 做好了，继续投递 |
+| [05-apply-myjobs.png](mockups/seeker-card-screens/05-apply-myjobs.png) | 投递弹窗里的精简名片、我的求职顶部的名片、改称呼 |
+| [06-pc-desk.png](mockups/seeker-card-screens/06-pc-desk.png) | 电脑版（左边改、右边一直显示店家收到的名片）、商家后台“应聘管理”换成同一张名片 |
 
 ## 1. 一句话方案
 

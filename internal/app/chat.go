@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Chat between a customer and a store (docs/CHAT_DESIGN.md). The pages send
+// Chat between a customer and a store (docs/archive/CHAT_DESIGN.md). The pages send
 // and read through this system's API (chat_engine.go). This file is who may
 // chat as whom, the rules a message is checked against before it goes out,
 // and the copy of each message that the lists, the unread badges and the

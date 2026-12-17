@@ -24,17 +24,17 @@ brian 的要求（2026-12-05，附了 5 张参考图，图里是别家外卖 App
 - 文案按 2026-11-28 的规则（不写“菜”字）；项目还没上线，不兼容老数据。
 - **不涉及金额和余额**：配送费还是按图钉位置算，算法不改。
 
-效果图在 [address-pick-screens/](address-pick-screens/)，可以点开看的 HTML 原型在 [address-pick-prototype/](address-pick-prototype/)（`index.html?s=1…7`，`node render.cjs` 重新导出）。图里的地名、人名、号码都是示意数据。
+效果图在 [address-pick-screens/](mockups/address-pick-screens/)，可以点开看的 HTML 原型在 [address-pick-prototype/](mockups/address-pick-prototype/)（`index.html?s=1…7`，`node render.cjs` 重新导出）。图里的地名、人名、号码都是示意数据。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-map-pick.png](address-pick-screens/01-map-pick.png) | 地图选点页（图 1）：附近地址库地点列表、点一条图钉移过去、不在配送范围时 |
-| [02-search.png](address-pick-screens/02-search.png) | 搜索地址页（图 2）：没打字时、打字后地址库在前谷歌补全在后、没找到 |
-| [03-form.png](address-pick-screens/03-form.png) | 填写页（图 3）：刚选好地点、展开“配送补充” |
-| [04-contacts.png](address-pick-screens/04-contacts.png) | 联系人推荐（图 4、图 5）：点联系人框、边打边筛、点手机号框，和去重规则 |
-| [05-paste.png](address-pick-screens/05-paste.png) | 粘贴识别：粘贴一段文字，自动填联系人、手机号、门牌号，地址去搜索里点选 |
-| [06-pc.png](address-pick-screens/06-pc.png) | 电脑版：左边面板（选地点 → 填写），右边一直是大地图 |
-| [07-flow.png](address-pick-screens/07-flow.png) | 整个流程，和“谁的地点会推荐给别人” |
+| [01-map-pick.png](mockups/address-pick-screens/01-map-pick.png) | 地图选点页（图 1）：附近地址库地点列表、点一条图钉移过去、不在配送范围时 |
+| [02-search.png](mockups/address-pick-screens/02-search.png) | 搜索地址页（图 2）：没打字时、打字后地址库在前谷歌补全在后、没找到 |
+| [03-form.png](mockups/address-pick-screens/03-form.png) | 填写页（图 3）：刚选好地点、展开“配送补充” |
+| [04-contacts.png](mockups/address-pick-screens/04-contacts.png) | 联系人推荐（图 4、图 5）：点联系人框、边打边筛、点手机号框，和去重规则 |
+| [05-paste.png](mockups/address-pick-screens/05-paste.png) | 粘贴识别：粘贴一段文字，自动填联系人、手机号、门牌号，地址去搜索里点选 |
+| [06-pc.png](mockups/address-pick-screens/06-pc.png) | 电脑版：左边面板（选地点 → 填写），右边一直是大地图 |
+| [07-flow.png](mockups/address-pick-screens/07-flow.png) | 整个流程，和“谁的地点会推荐给别人” |
 
 ## 1. 一句话方案
 

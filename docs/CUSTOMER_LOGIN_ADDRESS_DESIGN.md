@@ -13,7 +13,7 @@ v0.2 改动：按 brian 的要求，顾客看到的地图上不画配送区的�
 
 本稿是 [DESIGN.md](DESIGN.md) 和 [MAP_ZONES_DESIGN.md](MAP_ZONES_DESIGN.md) 的补充，讲顾客外卖下单流程的五处改动：短信验证码登录、结算页改版、收货地址列表、新增收货地址、地图选点。
 
-效果图在 [checkout-screens/](checkout-screens/)，可点开的 HTML 原型在 [checkout-prototype/](checkout-prototype/)（`index.html?s=login｜checkout｜address｜map｜pc`）。效果图里的底图是示意图，正式版用 Google 地图。店名、菜品、地址、金额都是示意数据。
+效果图在 [checkout-screens/](mockups/checkout-screens/)，可点开的 HTML 原型在 [checkout-prototype/](mockups/checkout-prototype/)（`index.html?s=login｜checkout｜address｜map｜pc`）。效果图里的底图是示意图，正式版用 Google 地图。店名、菜品、地址、金额都是示意数据。
 
 参考图来自别的平台，本稿只取布局和交互。营销图（“新人大礼包”）、“平台配送”、优惠券、红包、配送津贴这些本系统没有的东西不照搬，见第 8 节。
 
@@ -29,12 +29,12 @@ v0.2 改动：按 brian 的要求，顾客看到的地图上不画配送区的�
 
 | 你要的功能 | 本稿对应 | 效果图 |
 |---|---|---|
-| 1. 没登录点下单跳登录页，只用短信验证码 | 第 2 节 | [01-login.png](checkout-screens/01-login.png) |
-| 2. 结算页改版 | 第 3 节 | [02-checkout.png](checkout-screens/02-checkout.png) |
-| 3. 选择收货地址 | 第 4 节 | [03-address.png](checkout-screens/03-address.png) 左 |
-| 4. 新增收货地址 | 第 5 节 | [03-address.png](checkout-screens/03-address.png) 中、右 |
-| 5. 地图选点：输入地址给推荐，或拖图钉推荐附近地址 | 第 6 节 | [04-map-pick.png](checkout-screens/04-map-pick.png) |
-| （补充）电脑和 iPad 上的样子 | 第 7 节 | [05-pc.png](checkout-screens/05-pc.png) |
+| 1. 没登录点下单跳登录页，只用短信验证码 | 第 2 节 | [01-login.png](mockups/checkout-screens/01-login.png) |
+| 2. 结算页改版 | 第 3 节 | [02-checkout.png](mockups/checkout-screens/02-checkout.png) |
+| 3. 选择收货地址 | 第 4 节 | [03-address.png](mockups/checkout-screens/03-address.png) 左 |
+| 4. 新增收货地址 | 第 5 节 | [03-address.png](mockups/checkout-screens/03-address.png) 中、右 |
+| 5. 地图选点：输入地址给推荐，或拖图钉推荐附近地址 | 第 6 节 | [04-map-pick.png](mockups/checkout-screens/04-map-pick.png) |
+| （补充）电脑和 iPad 上的样子 | 第 7 节 | [05-pc.png](mockups/checkout-screens/05-pc.png) |
 
 好消息是短信验证码这套后端已经有了，这次主要是把它从“结算页里的一张卡片”升级成“账号”，再加上地址簿。
 
@@ -277,7 +277,7 @@ v0.2 改动：按 brian 的要求，顾客看到的地图上不画配送区的�
 - 顾客不再选配送区：点餐首页的“配送区域”下拉框去掉了，商家端“配送地图”页的“列表选择”模式也去掉了。所有门店都按收货地址的图钉自动判断配送区和配送费（迁移 `00025_zone_by_pin.sql` 把现有门店都改成这样）。门店没设位置、或没有一个启用的区域画了范围时，顾客下不了外卖单，“配送地图”页会提示商家。第 6.3 节里“门店用文字配送区时顾客在结算页选”的做法作废。
 - 唯一的例外：平台没有填地图密钥时没有图钉可用，结算页仍让顾客按名称选配送区。
 - 演示数据（seed）里的两家店现在自带店铺位置和画好的配送区。
-- 截图：`docs/checkout-screens/region-*.png`。
+- 截图：`docs/mockups/checkout-screens/region-*.png`。
 
 **后续调整（新增收货地址页改版、电话区号、联系方式由商家设置）**
 
@@ -289,7 +289,7 @@ v0.2 改动：按 brian 的要求，顾客看到的地图上不画配送区的�
 - 微信号、Telegram、LINE、WhatsApp 四项由商家在“设置”页勾选（`branches.contact_fields`），勾了哪项地址页就显示哪项，都是选填。一项都不勾就都不显示，新门店默认都不勾。
 - 订单只带走这家店勾选的那几项（`orders.contact_line / contact_whatsapp` 是新加的），商家订单页、小票和骑手送餐页照常显示。
 - 迁移 `00027_contact_fields.sql`。演示数据里的店默认勾了微信号和 Telegram。
-- 测试：`e2e/addressform.cjs`、`web/tests/dial.test.mjs`、`TestMapZonesOverHTTP` 里的地址部分。截图：`docs/checkout-screens/form-*.png`。
+- 测试：`e2e/addressform.cjs`、`web/tests/dial.test.mjs`、`TestMapZonesOverHTTP` 里的地址部分。截图：`docs/mockups/checkout-screens/form-*.png`。
 
 **后续调整（登录手机号可选区号，2026-11-25）**
 

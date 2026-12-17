@@ -1,6 +1,6 @@
 -- +goose Up
 -- Chat, third part: reminders outside the page, reports and blocks
--- (docs/CHAT_DESIGN.md).
+-- (docs/archive/CHAT_DESIGN.md).
 
 -- A customer's browser that asked to be told about answers (web push).
 CREATE TABLE customer_devices (

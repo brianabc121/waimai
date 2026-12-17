@@ -20,25 +20,25 @@ brian 的要求：
 1. 在商城页面（网站首页 `/`）新增“二手闲置”和“求职招聘”两个模块。
 2. 先调研业内的做法，再出设计方案和效果图。
 
-效果图在 [secondhand-jobs-screens/](secondhand-jobs-screens/)，可点开的原型在 [secondhand-jobs-prototype/](secondhand-jobs-prototype/)（`index.html?s=1…15`）。图里的店名、人名、价格、工资都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”；二手里卖的东西叫“闲置”，招聘里叫“职位”。
+效果图在 [secondhand-jobs-screens/](mockups/secondhand-jobs-screens/)，可点开的原型在 [secondhand-jobs-prototype/](mockups/secondhand-jobs-prototype/)（`index.html?s=1…15`）。图里的店名、人名、价格、工资都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”；二手里卖的东西叫“闲置”，招聘里叫“职位”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-mall-entry.png](secondhand-jobs-screens/01-mall-entry.png) | 顾客：商城首页的两个入口、备选的顶部切换、店铺页“本店在招” |
-| [02-market-home.png](secondhand-jobs-screens/02-market-home.png) | 顾客：二手闲置首页、分类和筛选、卖家的“回国清仓” |
-| [03-market-detail.png](secondhand-jobs-screens/03-market-detail.png) | 顾客：闲置详情（卖家信用、大约位置、交易提醒）、举报 |
-| [04-market-post.png](secondhand-jobs-screens/04-market-post.png) | 顾客：发闲置（第一次发的条件、拍照、AI 帮填、禁售提醒） |
-| [05-market-chat.png](secondhand-jobs-screens/05-market-chat.png) | 顾客：买卖会话里的防骗提醒、约见面、我的闲置 |
-| [06-jobs-home.png](secondhand-jobs-screens/06-jobs-home.png) | 顾客：求职招聘首页、岗位和筛选 |
-| [07-job-detail.png](secondhand-jobs-screens/07-job-detail.png) | 顾客：职位详情、平台承诺、投递 |
-| [08-seeker.png](secondhand-jobs-screens/08-seeker.png) | 顾客：求职名片、我的投递、面试卡和录用通知 |
-| [09-merchant-job-post.png](secondhand-jobs-screens/09-merchant-job-post.png) | 商家后台：发职位（岗位、工资、班次、发前检查、预览） |
-| [10-merchant-applicants.png](secondhand-jobs-screens/10-merchant-applicants.png) | 商家后台：应聘管理、会话、约面试、录用后加为员工 |
-| [11-merchant-phone.png](secondhand-jobs-screens/11-merchant-phone.png) | 商家手机版：新投递、回复、约面试 |
-| [12-admin-queue.png](secondhand-jobs-screens/12-admin-queue.png) | 平台后台：二手和招聘的审核队列 |
-| [13-admin-settings.png](secondhand-jobs-screens/13-admin-settings.png) | 平台后台：分类和禁售清单、国家开关、工资参考、额度 |
-| [14-safety-flow.png](secondhand-jobs-screens/14-safety-flow.png) | 流程：五种常见骗局在哪一步被挡住、哪些先审后发、两条闭环 |
-| [15-pc.png](secondhand-jobs-screens/15-pc.png) | 顾客电脑版：商城顶部频道、招聘的岗位筛选加列表加详情（二手同样布局，四列卡片） |
+| [01-mall-entry.png](mockups/secondhand-jobs-screens/01-mall-entry.png) | 顾客：商城首页的两个入口、备选的顶部切换、店铺页“本店在招” |
+| [02-market-home.png](mockups/secondhand-jobs-screens/02-market-home.png) | 顾客：二手闲置首页、分类和筛选、卖家的“回国清仓” |
+| [03-market-detail.png](mockups/secondhand-jobs-screens/03-market-detail.png) | 顾客：闲置详情（卖家信用、大约位置、交易提醒）、举报 |
+| [04-market-post.png](mockups/secondhand-jobs-screens/04-market-post.png) | 顾客：发闲置（第一次发的条件、拍照、AI 帮填、禁售提醒） |
+| [05-market-chat.png](mockups/secondhand-jobs-screens/05-market-chat.png) | 顾客：买卖会话里的防骗提醒、约见面、我的闲置 |
+| [06-jobs-home.png](mockups/secondhand-jobs-screens/06-jobs-home.png) | 顾客：求职招聘首页、岗位和筛选 |
+| [07-job-detail.png](mockups/secondhand-jobs-screens/07-job-detail.png) | 顾客：职位详情、平台承诺、投递 |
+| [08-seeker.png](mockups/secondhand-jobs-screens/08-seeker.png) | 顾客：求职名片、我的投递、面试卡和录用通知 |
+| [09-merchant-job-post.png](mockups/secondhand-jobs-screens/09-merchant-job-post.png) | 商家后台：发职位（岗位、工资、班次、发前检查、预览） |
+| [10-merchant-applicants.png](mockups/secondhand-jobs-screens/10-merchant-applicants.png) | 商家后台：应聘管理、会话、约面试、录用后加为员工 |
+| [11-merchant-phone.png](mockups/secondhand-jobs-screens/11-merchant-phone.png) | 商家手机版：新投递、回复、约面试 |
+| [12-admin-queue.png](mockups/secondhand-jobs-screens/12-admin-queue.png) | 平台后台：二手和招聘的审核队列 |
+| [13-admin-settings.png](mockups/secondhand-jobs-screens/13-admin-settings.png) | 平台后台：分类和禁售清单、国家开关、工资参考、额度 |
+| [14-safety-flow.png](mockups/secondhand-jobs-screens/14-safety-flow.png) | 流程：五种常见骗局在哪一步被挡住、哪些先审后发、两条闭环 |
+| [15-pc.png](mockups/secondhand-jobs-screens/15-pc.png) | 顾客电脑版：商城顶部频道、招聘的岗位筛选加列表加详情（二手同样布局，四列卡片） |
 
 ## 1. 一句话方案
 

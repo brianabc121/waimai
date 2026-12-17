@@ -12,7 +12,7 @@
 
 **状态（2026-11-29）**：brian 回“全面落实”，Q1–Q15 全按推荐。两批一起实现了，做成什么样、和方案不一样的地方见第 17 节。
 
-效果图在 `docs/ai-relay-pool-screens/`，可以点开的原型在 `docs/ai-relay-pool-prototype/index.html?s=1…7`（中转站地址、密钥和数字都是示意）：
+效果图在 `docs/mockups/ai-relay-pool-screens/`，可以点开的原型在 `docs/mockups/ai-relay-pool-prototype/index.html?s=1…7`（中转站地址、密钥和数字都是示意）：
 
 | 图 | 内容 |
 |---|---|

@@ -1,5 +1,5 @@
 // Chat between a customer and a store, and with platform support
-// (docs/CHAT_DESIGN.md). The messages are read and sent through this
+// (docs/archive/CHAT_DESIGN.md). The messages are read and sent through this
 // system's own API, and the other side hears of them on its event stream
 // (docs/IM_UX_DESIGN.md §11.4). The lists and the unread counts come from
 // the same API.

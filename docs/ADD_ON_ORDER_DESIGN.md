@@ -6,7 +6,7 @@
 > - 顾客自助加单确认页电脑版改成左右两栏（PR #478）
 
 > 状态：2026-11-24 v0.2，brian 确认按这一版全部落实（第 11 节全部按推荐），已实现（迁移 00058、`internal/app/addon.go`、`e2e/addon.cjs`）。实现和方案的小差别：商家确认/拒绝顾客加菜的接口按订单和批次号走（`POST /merchant/orders/{id}/batches/{seq}/accept|reject`），被拒、撤回、失效的加菜不算进每单 3 次。堂食模式（PR #105）已合并，本方案按它的实际实现整理过。
-> 效果图：[docs/add-on-order-screens/](add-on-order-screens/)，原型 [docs/add-on-order-prototype/index.html](add-on-order-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。
+> 效果图：[docs/mockups/add-on-order-screens/](mockups/add-on-order-screens/)，原型 [docs/mockups/add-on-order-prototype/index.html](mockups/add-on-order-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。
 >
 > | 效果图 | 内容 |
 > |---|---|
@@ -17,7 +17,7 @@
 > | 05-customer-confirm | 顾客（手机）：加菜结算（只付差价、不另收配送费、满减升档）和“等商家确认” |
 > | 06-kitchen-rider | 后厨屏（按 PR #105 上线后的样子）里外卖加单和堂食轮次并排、打包重新确认、和堂食同一套“轮次”抬头 |
 >
-> 相关：堂食模式 [DINE_IN_ORDER_DESIGN.md](DINE_IN_ORDER_DESIGN.md)（方案 PR #103，实现 PR #105，堂食加菜在那里），代客下单 [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md)，优惠券 [COUPON_DESIGN.md](COUPON_DESIGN.md)，员工权限 [STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)，口味模板 [NOTE_TEMPLATE_DESIGN.md](NOTE_TEMPLATE_DESIGN.md)。
+> 相关：堂食模式 [DINE_IN_ORDER_DESIGN.md](DINE_IN_ORDER_DESIGN.md)（方案 PR #103，实现 PR #105，堂食加菜在那里），代客下单 [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md)，优惠券 [COUPON_DESIGN.md](COUPON_DESIGN.md)，员工权限 [STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)，口味模板 [NOTE_TEMPLATE_DESIGN.md](archive/NOTE_TEMPLATE_DESIGN.md)。
 
 ## 0. v0.2 改了什么（按堂食模式的实际实现）
 

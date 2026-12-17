@@ -17,20 +17,20 @@ brian 的要求：
 2. 参考驾考软件（驾考宝典、驾校一点通、英国 DVSA 官方 App）：一个**题库**，平时**刷题练习**（顺序、随机、错题本、收藏、背题），想检验时做**模拟考试**，到时候参加**正式考试**（100 题 45 分钟 90 分及格那一套）。
 3. 店主要的是：发一场考试给某些人，看谁考过了、谁没过、哪道题大家都错（说明手册没讲清楚）。
 
-效果图在 [exam-screens/](exam-screens/)，可点开的 HTML 原型在 [exam-prototype/](exam-prototype/)（`index.html?s=1…10`）。图里的店名、人名、题目、分数都是示意数据。文案按规则写“商品”，不写“菜”。
+效果图在 [exam-screens/](mockups/exam-screens/)，可点开的 HTML 原型在 [exam-prototype/](mockups/exam-prototype/)（`index.html?s=1…10`）。图里的店名、人名、题目、分数都是示意数据。文案按规则写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-exams.png](exam-screens/01-exams.png) | 商家后台“培训手册 → 考试”：考试列表、合格率、两次没过的人 |
-| [02-new-exam.png](exam-screens/02-new-exam.png) | 新建考试：从哪些手册出题、题数、时间、及格线、机会、发给谁、有效期；右边员工看到的“考试须知” |
-| [03-bank.png](exam-screens/03-bank.png) | 题库：按手册分章节，每题正确率、来源；编辑一道题（解析、对应步骤） |
-| [04-scores.png](exam-screens/04-scores.png) | 成绩：人 × 考试一张表；点开看某次作答 |
-| [05-work-home.png](exam-screens/05-work-home.png) | 员工工作台“学习 → 练习”：像驾考首页（顺序、随机、错题、收藏、模拟考试），待考的考试 |
-| [06-practice.png](exam-screens/06-practice.png) | 练习：答完马上看对错和解析、“去看手册这一步”；背题模式 |
-| [07-exam.png](exam-screens/07-exam.png) | 正式考试：考试须知 → 答题（倒计时、题号）→ 答题卡 |
-| [08-result.png](exam-screens/08-result.png) | 交卷确认、成绩页（合格 / 不合格还有一次机会）、合格证 |
-| [09-wrong-daily.png](exam-screens/09-wrong-daily.png) | 错题本、上班后的“每日 3 题” |
-| [10-flow.png](exam-screens/10-flow.png) | 小测和考试的分工；学 → 练 → 考 → 复考 的流程 |
+| [01-exams.png](mockups/exam-screens/01-exams.png) | 商家后台“培训手册 → 考试”：考试列表、合格率、两次没过的人 |
+| [02-new-exam.png](mockups/exam-screens/02-new-exam.png) | 新建考试：从哪些手册出题、题数、时间、及格线、机会、发给谁、有效期；右边员工看到的“考试须知” |
+| [03-bank.png](mockups/exam-screens/03-bank.png) | 题库：按手册分章节，每题正确率、来源；编辑一道题（解析、对应步骤） |
+| [04-scores.png](mockups/exam-screens/04-scores.png) | 成绩：人 × 考试一张表；点开看某次作答 |
+| [05-work-home.png](mockups/exam-screens/05-work-home.png) | 员工工作台“学习 → 练习”：像驾考首页（顺序、随机、错题、收藏、模拟考试），待考的考试 |
+| [06-practice.png](mockups/exam-screens/06-practice.png) | 练习：答完马上看对错和解析、“去看手册这一步”；背题模式 |
+| [07-exam.png](mockups/exam-screens/07-exam.png) | 正式考试：考试须知 → 答题（倒计时、题号）→ 答题卡 |
+| [08-result.png](mockups/exam-screens/08-result.png) | 交卷确认、成绩页（合格 / 不合格还有一次机会）、合格证 |
+| [09-wrong-daily.png](mockups/exam-screens/09-wrong-daily.png) | 错题本、上班后的“每日 3 题” |
+| [10-flow.png](mockups/exam-screens/10-flow.png) | 小测和考试的分工；学 → 练 → 考 → 复考 的流程 |
 
 ## 1. 一句话方案
 

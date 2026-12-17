@@ -11,7 +11,7 @@ brian 的要求：
 
 > 回复客户消息、检索知识库、查找店铺商品、查找店铺优惠活动、查询对应客户订单信息、维护知识库、压缩知识库等功能上，是不是可以拆分成多个模型去处理，这样尽可能的去花费更小的 token 等费用去完成一件事情。同时知识库这里也不能无限递增，管理员端需要可以对每个店铺进行设置，不能无限增长。超过就需要压缩知识库。
 
-这份方案接在第二版方案（[MESSAGE_ASSISTANT_V2_DESIGN.md](MESSAGE_ASSISTANT_V2_DESIGN.md) v0.2，知识库自动维护）后面，只讲两件事：**每一步用什么来做才最省**，和**知识库怎么限量、超了怎么压缩**。第二版的规矩全部保留。效果图是 [message-assistant-v2-screens/](message-assistant-v2-screens/) 里的 08–14，原型 `message-assistant-v2-prototype/index.html?s=8…14`。图里的店名、数字都是示意。
+这份方案接在第二版方案（[MESSAGE_ASSISTANT_V2_DESIGN.md](MESSAGE_ASSISTANT_V2_DESIGN.md) v0.2，知识库自动维护）后面，只讲两件事：**每一步用什么来做才最省**，和**知识库怎么限量、超了怎么压缩**。第二版的规矩全部保留。效果图是 [message-assistant-v2-screens/](mockups/message-assistant-v2-screens/) 里的 08–14，原型 `message-assistant-v2-prototype/index.html?s=8…14`。图里的店名、数字都是示意。
 
 ## 1. 一句话方案
 
@@ -30,13 +30,13 @@ brian 的要求：
 
 | 效果图 | 内容 |
 |---|---|
-| [08-message-flow.png](message-assistant-v2-screens/08-message-flow.png) | 一条顾客消息怎么走：每一步谁来做（代码 / 哪个模型）、花多少；和不分工的对比 |
-| [09-admin-models.png](message-assistant-v2-screens/09-admin-models.png) | 平台后台：消息助手 > 模型分工：管理员自由选每一步的模型（内置、中转站列表、手动输入）、回复分几档、有没有比过、模型价格、改动记录 |
-| [10-admin-kb-limits.png](message-assistant-v2-screens/10-admin-kb-limits.png) | 平台后台：消息助手 > 知识库上限：默认值（含最多记住 500 位顾客）、每家店的用量和状态、单独设置一家店、压缩记录 |
-| [11-merchant-kb-compress.png](message-assistant-v2-screens/11-merchant-kb-compress.png) | 商家后台：知识库用量条（含记住了多少位顾客）和昨晚的压缩记录（合并了哪些、回放结果、撤回），不用操作 |
-| [12-admin-usage-steps.png](message-assistant-v2-screens/12-admin-usage-steps.png) | 平台后台：Token 用量按步骤看：每次咨询平均花费、代码直接处理的比例、缓存命中、每一步占多少 |
-| [13-admin-debug-one.png](message-assistant-v2-screens/13-admin-debug-one.png) | 平台后台：消息助手 > 调试 > 一条对话：同一段真实对话三种配置并排跑，听懂结果、回复、检查、token、用时、花费，打分和盲评 |
-| [14-admin-debug-batch.png](message-assistant-v2-screens/14-admin-debug-batch.png) | 平台后台：消息助手 > 调试 > 一批对话：评测集一起跑，代码检查、裁判分、人工盲评、花费和用时比一张表，只看答得不一样的 |
+| [08-message-flow.png](mockups/message-assistant-v2-screens/08-message-flow.png) | 一条顾客消息怎么走：每一步谁来做（代码 / 哪个模型）、花多少；和不分工的对比 |
+| [09-admin-models.png](mockups/message-assistant-v2-screens/09-admin-models.png) | 平台后台：消息助手 > 模型分工：管理员自由选每一步的模型（内置、中转站列表、手动输入）、回复分几档、有没有比过、模型价格、改动记录 |
+| [10-admin-kb-limits.png](mockups/message-assistant-v2-screens/10-admin-kb-limits.png) | 平台后台：消息助手 > 知识库上限：默认值（含最多记住 500 位顾客）、每家店的用量和状态、单独设置一家店、压缩记录 |
+| [11-merchant-kb-compress.png](mockups/message-assistant-v2-screens/11-merchant-kb-compress.png) | 商家后台：知识库用量条（含记住了多少位顾客）和昨晚的压缩记录（合并了哪些、回放结果、撤回），不用操作 |
+| [12-admin-usage-steps.png](mockups/message-assistant-v2-screens/12-admin-usage-steps.png) | 平台后台：Token 用量按步骤看：每次咨询平均花费、代码直接处理的比例、缓存命中、每一步占多少 |
+| [13-admin-debug-one.png](mockups/message-assistant-v2-screens/13-admin-debug-one.png) | 平台后台：消息助手 > 调试 > 一条对话：同一段真实对话三种配置并排跑，听懂结果、回复、检查、token、用时、花费，打分和盲评 |
+| [14-admin-debug-batch.png](mockups/message-assistant-v2-screens/14-admin-debug-batch.png) | 平台后台：消息助手 > 调试 > 一批对话：评测集一起跑，代码检查、裁判分、人工盲评、花费和用时比一张表，只看答得不一样的 |
 
 ## 2. 业内做法调研
 

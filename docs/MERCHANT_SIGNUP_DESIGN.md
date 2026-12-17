@@ -12,7 +12,7 @@ brian 的要求：
 >
 > 先给我调研下。业内专家都是怎么做的，再给我写一份设计方案和效果图。
 
-效果图在 [merchant-signup-screens/](merchant-signup-screens/)，可点开的 HTML 原型在 [merchant-signup-prototype/](merchant-signup-prototype/)（`index.html?s=1…7`）。图里的店名、人名、手机号、价格都是示意数据。
+效果图在 [merchant-signup-screens/](mockups/merchant-signup-screens/)，可点开的 HTML 原型在 [merchant-signup-prototype/](mockups/merchant-signup-prototype/)（`index.html?s=1…7`）。图里的店名、人名、手机号、价格都是示意数据。
 
 文案按 2026-11-28 的规则写“商品”“商品目录”“点单”，不写“菜”。功能在界面上叫 **“免费开店”**（注册）和 **“开店引导”**（教程）。
 
@@ -31,13 +31,13 @@ brian 的要求：
 
 | 效果图 | 内容 |
 |---|---|
-| [01-signup.png](merchant-signup-screens/01-signup.png) | 注册开店：登录页入口、手机验证和设密码、店铺信息和经营方式、地图选位置 |
-| [02-guide-desk.png](merchant-signup-screens/02-guide-desk.png) | 商家后台（电脑）：开店引导页，进度 3/8，当前步骤展开，筹备中提示条 |
-| [03-coach-marks.png](merchant-signup-screens/03-coach-marks.png) | 商家后台（电脑）：从引导进入配送地图，手把手提示指着要点的地方 |
-| [04-guide-phone.png](merchant-signup-screens/04-guide-phone.png) | 商家手机：引导清单、添加商品的三种方法、试一单、开始营业 |
-| [05-customer.png](merchant-signup-screens/05-customer.png) | 顾客：筹备中的店铺页“即将开业”、店主试单模式、商城里的“新店”标签 |
-| [06-admin-new-stores.png](merchant-signup-screens/06-admin-new-stores.png) | 平台后台：商户 → 新店巡检（开店进度、风险标签、处理） |
-| [07-admin-settings.png](merchant-signup-screens/07-admin-settings.png) | 平台后台：商户 → 自助开店设置和开店漏斗 |
+| [01-signup.png](mockups/merchant-signup-screens/01-signup.png) | 注册开店：登录页入口、手机验证和设密码、店铺信息和经营方式、地图选位置 |
+| [02-guide-desk.png](mockups/merchant-signup-screens/02-guide-desk.png) | 商家后台（电脑）：开店引导页，进度 3/8，当前步骤展开，筹备中提示条 |
+| [03-coach-marks.png](mockups/merchant-signup-screens/03-coach-marks.png) | 商家后台（电脑）：从引导进入配送地图，手把手提示指着要点的地方 |
+| [04-guide-phone.png](mockups/merchant-signup-screens/04-guide-phone.png) | 商家手机：引导清单、添加商品的三种方法、试一单、开始营业 |
+| [05-customer.png](mockups/merchant-signup-screens/05-customer.png) | 顾客：筹备中的店铺页“即将开业”、店主试单模式、商城里的“新店”标签 |
+| [06-admin-new-stores.png](mockups/merchant-signup-screens/06-admin-new-stores.png) | 平台后台：商户 → 新店巡检（开店进度、风险标签、处理） |
+| [07-admin-settings.png](mockups/merchant-signup-screens/07-admin-settings.png) | 平台后台：商户 → 自助开店设置和开店漏斗 |
 
 ## 2. 业内做法调研
 

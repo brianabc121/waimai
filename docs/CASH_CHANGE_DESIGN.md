@@ -13,17 +13,17 @@ brian 的要求：
 >
 > 骑手出发之后如果改价的话，如果是货到付款的话需要注意收回来的钱和给骑手的零钱。同时按照国家给我设计一套零钱方案（2026-12-16）
 
-效果图在 [cash-change-screens/](cash-change-screens/)，原型在 [cash-change-prototype/](cash-change-prototype/)（`node render.cjs` 导出）。演示店“马卡蒂小馆”（菲律宾，比索 ₱），骑手 Rommel。数字是示意，金额以第 11 节的手算样例为准。界面文案写“商品”，不写“菜”。
+效果图在 [cash-change-screens/](mockups/cash-change-screens/)，原型在 [cash-change-prototype/](mockups/cash-change-prototype/)（`node render.cjs` 导出）。演示店“马卡蒂小馆”（菲律宾，比索 ₱），骑手 Rommel。数字是示意，金额以第 11 节的手算样例为准。界面文案写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-desk-adjust.png](cash-change-screens/01-desk-adjust.png) | 骑手出发后，店员在订单页“改结账优惠”：必须写原因；保存前看到门口要收怎么变、顾客说用多少钱付、要找多少、骑手零钱够不够 |
-| [02-rider-changed.png](cash-change-screens/02-rider-changed.png) | 骑手手机：推送“金额已改”，任务卡黄条写改前改后和原因，点“知道了” |
-| [03-rider-door.png](cash-change-screens/03-rider-door.png) | 骑手在门口：应收已按国家凑整，顾客说的面额和要找的钱，整钞快捷键按国家；页面没刷新时点送达被拦下，显示新金额 |
-| [04-customer-cash.png](cash-change-screens/04-customer-cash.png) | 顾客结算页选货到付款：“你会用多少钱付？”刚好 / 整钞几档 / 其他 |
-| [05-rider-float.png](cash-change-screens/05-rider-float.png) | 配送调度和核款：给骑手零钱、骑手手里现金 = 零钱 + 收的钱、回店一键交回 |
-| [06-admin-cash.png](cash-change-screens/06-admin-cash.png) | 平台后台“付款方式 → 现金和零钱”：按国家配面额、最小现金单位、凑整方式、建议零钱 |
-| [07-flow.png](cash-change-screens/07-flow.png) | 一张货到付款单从下单到交回现金，每一步零钱和金额怎么走 |
+| [01-desk-adjust.png](mockups/cash-change-screens/01-desk-adjust.png) | 骑手出发后，店员在订单页“改结账优惠”：必须写原因；保存前看到门口要收怎么变、顾客说用多少钱付、要找多少、骑手零钱够不够 |
+| [02-rider-changed.png](mockups/cash-change-screens/02-rider-changed.png) | 骑手手机：推送“金额已改”，任务卡黄条写改前改后和原因，点“知道了” |
+| [03-rider-door.png](mockups/cash-change-screens/03-rider-door.png) | 骑手在门口：应收已按国家凑整，顾客说的面额和要找的钱，整钞快捷键按国家；页面没刷新时点送达被拦下，显示新金额 |
+| [04-customer-cash.png](mockups/cash-change-screens/04-customer-cash.png) | 顾客结算页选货到付款：“你会用多少钱付？”刚好 / 整钞几档 / 其他 |
+| [05-rider-float.png](mockups/cash-change-screens/05-rider-float.png) | 配送调度和核款：给骑手零钱、骑手手里现金 = 零钱 + 收的钱、回店一键交回 |
+| [06-admin-cash.png](mockups/cash-change-screens/06-admin-cash.png) | 平台后台“付款方式 → 现金和零钱”：按国家配面额、最小现金单位、凑整方式、建议零钱 |
+| [07-flow.png](mockups/cash-change-screens/07-flow.png) | 一张货到付款单从下单到交回现金，每一步零钱和金额怎么走 |
 
 ## 1. 一句话方案
 

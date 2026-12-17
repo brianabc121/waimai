@@ -2,7 +2,7 @@
 -- Platform support: customers and stores write to the platform, and the
 -- platform's administrators answer from one shared inbox. The messages travel
 -- through OpenIM like the chats between customers and stores
--- (docs/CHAT_DESIGN.md section 17); these tables are this system's index and
+-- (docs/archive/CHAT_DESIGN.md section 17); these tables are this system's index and
 -- copy of them.
 
 -- One conversation per customer or store with the platform.

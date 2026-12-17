@@ -10,7 +10,7 @@
 > v0.3（2026-11-24）：brian 定了网址怎么分。**只有平台管理员后台单独一个网址**（`/admin/login`，登录状态也单独）；商家后台和员工工作台**共用一个登录网址**，登录页两个标签、登录后选身份、两边可以互相切换，照 v0.1 的设计。v0.2 的“三个后台三个网址”作废。
 
 > 状态：方案，待 brian 确认。确认前不写代码。
-> 效果图：[docs/staff-access-screens/](staff-access-screens/)，原型 [docs/staff-access-prototype/index.html](staff-access-prototype/index.html)。
+> 效果图：[docs/mockups/staff-access-screens/](mockups/staff-access-screens/)，原型 [docs/mockups/staff-access-prototype/index.html](mockups/staff-access-prototype/index.html)。
 > 相关：员工工作台方案 [RIDER_APP_DESIGN.md](RIDER_APP_DESIGN.md) 第 9 节（岗位、身份、后台权限）。
 
 ## 1. 要解决什么
@@ -67,7 +67,7 @@ brian 的原话：商家后台还需要有员工可以登入。员工角色是�
 - 后台角色和岗位仍然分开：接单员也可以兼骑手岗位（比如店里人少，接单员顺路送一单），这时他既能登后台，也能在工作台里用骑手身份。
 - 一个人在一家店只有一个后台角色（保持现状），在不同店可以不同。
 
-## 5. 登录和选身份（效果图 [01](staff-access-screens/01-login.png)、[02](staff-access-screens/02-pick-identity.png)）
+## 5. 登录和选身份（效果图 [01](mockups/staff-access-screens/01-login.png)、[02](mockups/staff-access-screens/02-pick-identity.png)）
 
 ### 5.1 登录页
 
@@ -113,7 +113,7 @@ brian 的原话：商家后台还需要有员工可以登入。员工角色是�
 - 上线时已经登录的平台管理员需要在 `/admin/login` 重新登录一次，商家和员工不受影响。
 - 以后想把平台后台换成单独的域名（比如 `admin.xxx.com`）或只对公司网络开放，只改服务器配置，代码不用动。
 
-## 6. 角色权限（效果图 [03](staff-access-screens/03-role-permissions.png)、[04](staff-access-screens/04-staff-edit.png)）
+## 6. 角色权限（效果图 [03](mockups/staff-access-screens/03-role-permissions.png)、[04](mockups/staff-access-screens/04-staff-edit.png)）
 
 ### 6.1 在哪里配
 
@@ -173,19 +173,19 @@ brian 的原话：商家后台还需要有员工可以登入。员工角色是�
 - **每次修改记操作记录**：谁、什么时候、哪个角色、加了哪些、去了哪些。
 - **平台后台** 的门店详情里能看这张表（只读），方便客服帮商家查“为什么我的接单员看不到账单”。
 
-### 6.4 没权限时界面是什么样（效果图 [05](staff-access-screens/05-cashier-view.png)）
+### 6.4 没权限时界面是什么样（效果图 [05](mockups/staff-access-screens/05-cashier-view.png)）
 
 - **整页没权限**：侧栏里不出现这一项。
 - **页面能看但某个操作没权限**：按钮还在，但灰掉，鼠标放上去或点一下提示“需要经理或店主的权限”。按钮不直接消失，是为了让接单员知道这件事可以做，只是要找人。
 - 开了经理授权（第 7 节）时，灰掉的按钮换成“请经理授权”。
 
-### 6.5 员工页的变化（效果图 [04](staff-access-screens/04-staff-edit.png)）
+### 6.5 员工页的变化（效果图 [04](mockups/staff-access-screens/04-staff-edit.png)）
 
 - 员工编辑抽屉里“后台权限”改名 **“后台角色”**，选项：不能登录后台 / 接单员 / 经理 / 店主（店主和经理只有店主能选）。
 - 选了接单员或经理后，下面显示这个角色现在能做的事的摘要（“能：处理订单、取消订单、代客下单……；不能：改菜单、看账单……”），旁边一个“改角色权限”的链接（只有店主看得到）。
 - 员工名单的“后台权限”一列改叫“后台角色”，显示上面的彩色标签。
 
-## 7. 经理授权（第三批，可选，效果图 [05](staff-access-screens/05-cashier-view.png) 右侧）
+## 7. 经理授权（第三批，可选，效果图 [05](mockups/staff-access-screens/05-cashier-view.png) 右侧）
 
 接单员在柜台遇到没权限的事，比如顾客打电话要取消一个已接的单：
 

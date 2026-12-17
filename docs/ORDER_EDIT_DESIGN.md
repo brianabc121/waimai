@@ -13,18 +13,18 @@ brian 的要求：
 
 检查报告（谁能改、在哪改、哪种单不能改）：<https://claude.ai/artifact/418KjARSXwAiPSCBGD9zvz>
 
-效果图在 [order-edit-screens/](order-edit-screens/)。图 00 是现在的真实截图；01–06 是在真实页面上改出来的示意（演示店“马卡蒂小馆”，菲律宾，比索 ₱，含税 12%，包装费 ₱10），07 是画的流程图。数字是示意，金额以第 12 节的手算样例为准。界面文案写“商品”，不写“菜”。
+效果图在 [order-edit-screens/](mockups/order-edit-screens/)。图 00 是现在的真实截图；01–06 是在真实页面上改出来的示意（演示店“马卡蒂小馆”，菲律宾，比索 ₱，含税 12%，包装费 ₱10），07 是画的流程图。数字是示意，金额以第 12 节的手算样例为准。界面文案写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [00-now.png](order-edit-screens/00-now.png) | 现在：订单页能看到收货人、电话、地址，没有任何改的按钮 |
-| [01-desk-edit.png](order-edit-screens/01-desk-edit.png) | 店员点“改资料”：右边打开面板，改过的格子标黄、写原来是什么；底下总结改了几项、保存后谁会收到 |
-| [02-desk-after.png](order-edit-screens/02-desk-after.png) | 保存后：订单列表和详情标“已改”，新电话、新门牌高亮，提示重打小票，“改动记录”按时间列出谁改了什么 |
-| [03-rider.png](order-edit-screens/03-rider.png) | 骑手：手机收到推送，任务卡上黄条“店里改了”，写改前改后 |
-| [04-desk-zone.png](order-edit-screens/04-desk-zone.png) | 换到别的配送区（第二批）：配送费 ₱49 → ₱69、应付 ₱396 → ₱416，保存前就看到 |
-| [05-customer.png](order-edit-screens/05-customer.png) | 顾客（第二批）：商家没接单时直接改；接单后发申请，等店里同意 |
-| [06-desk-request.png](order-edit-screens/06-desk-request.png) | 店里收到顾客的改地址申请：改前改后、配送费和应付怎么变、同意 / 不同意、倒计时 |
-| [07-flow.png](order-edit-screens/07-flow.png) | 外卖单每一步能改什么、谁改、哪一批做 |
+| [00-now.png](mockups/order-edit-screens/00-now.png) | 现在：订单页能看到收货人、电话、地址，没有任何改的按钮 |
+| [01-desk-edit.png](mockups/order-edit-screens/01-desk-edit.png) | 店员点“改资料”：右边打开面板，改过的格子标黄、写原来是什么；底下总结改了几项、保存后谁会收到 |
+| [02-desk-after.png](mockups/order-edit-screens/02-desk-after.png) | 保存后：订单列表和详情标“已改”，新电话、新门牌高亮，提示重打小票，“改动记录”按时间列出谁改了什么 |
+| [03-rider.png](mockups/order-edit-screens/03-rider.png) | 骑手：手机收到推送，任务卡上黄条“店里改了”，写改前改后 |
+| [04-desk-zone.png](mockups/order-edit-screens/04-desk-zone.png) | 换到别的配送区（第二批）：配送费 ₱49 → ₱69、应付 ₱396 → ₱416，保存前就看到 |
+| [05-customer.png](mockups/order-edit-screens/05-customer.png) | 顾客（第二批）：商家没接单时直接改；接单后发申请，等店里同意 |
+| [06-desk-request.png](mockups/order-edit-screens/06-desk-request.png) | 店里收到顾客的改地址申请：改前改后、配送费和应付怎么变、同意 / 不同意、倒计时 |
+| [07-flow.png](mockups/order-edit-screens/07-flow.png) | 外卖单每一步能改什么、谁改、哪一批做 |
 
 ## 1. 一句话方案
 

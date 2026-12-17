@@ -23,25 +23,25 @@ brian 的要求：
 5. 平台管理员要能限制，防止刷屏，及时清理不好的言论。
 6. 目的：提高顾客粘性和在平台点单的概率，提高商家活跃度，做社交电商、兴趣电商。
 
-效果图在 [feed-plaza-screens/](feed-plaza-screens/)，可点开的原型在 [feed-plaza-prototype/](feed-plaza-prototype/)（`index.html?s=1…14`）。图里的店名、人名、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
+效果图在 [feed-plaza-screens/](mockups/feed-plaza-screens/)，可点开的原型在 [feed-plaza-prototype/](mockups/feed-plaza-prototype/)（`index.html?s=1…14`）。图里的店名、人名、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-store-feed.png](feed-plaza-screens/01-store-feed.png) | 顾客：店铺页“动态”标签、一条动态的评论、视频和活动卡 |
-| [02-plaza-home.png](feed-plaza-screens/02-plaza-home.png) | 顾客：附近广场（双列）、切换城市、单列备选样式 |
-| [03-plaza-detail.png](feed-plaza-screens/03-plaza-detail.png) | 顾客：晒单详情和“同款”、商家动态详情、举报 |
-| [04-compose.png](feed-plaza-screens/04-compose.png) | 顾客：第一次发言、写发言、从我的订单选店 |
-| [05-profile-privacy.png](feed-plaza-screens/05-profile-privacy.png) | 顾客：别人的主页、不公开的主页、隐私设置 |
-| [06-merchant-compose.png](feed-plaza-screens/06-merchant-compose.png) | 商家后台：写动态（模板、图片、卡片、发到哪里、预览） |
-| [07-merchant-list.png](feed-plaza-screens/07-merchant-list.png) | 商家后台：动态列表、数据、评论管理 |
-| [08-merchant-phone.png](feed-plaza-screens/08-merchant-phone.png) | 商家手机版：拍照发动态、一条的数据、回复评论 |
-| [09-admin-queue.png](feed-plaza-screens/09-admin-queue.png) | 平台后台：内容审核队列和处理 |
-| [10-admin-users.png](feed-plaza-screens/10-admin-users.png) | 平台后台：用户处罚记录、一键清理 |
-| [11-admin-limits.png](feed-plaza-screens/11-admin-limits.png) | 平台后台：防刷屏设置、城市状态、紧急开关 |
-| [12-admin-words-cities.png](feed-plaza-screens/12-admin-words-cities.png) | 平台后台：词库、广场城市和国家规则 |
-| [13-customer-notices.png](feed-plaza-screens/13-customer-notices.png) | 顾客：发言前提醒、被限制的提示、处理通知和申诉 |
-| [14-flow.png](feed-plaza-screens/14-flow.png) | 流程：一条内容从发出到处理、兴趣电商闭环 |
-| [15-plaza-channels.png](feed-plaza-screens/15-plaza-channels.png) | 2026-12-01 改版：广场分“动态 · 二手闲置 · 求职招聘”三个频道（brian 选的方向 B） |
+| [01-store-feed.png](mockups/feed-plaza-screens/01-store-feed.png) | 顾客：店铺页“动态”标签、一条动态的评论、视频和活动卡 |
+| [02-plaza-home.png](mockups/feed-plaza-screens/02-plaza-home.png) | 顾客：附近广场（双列）、切换城市、单列备选样式 |
+| [03-plaza-detail.png](mockups/feed-plaza-screens/03-plaza-detail.png) | 顾客：晒单详情和“同款”、商家动态详情、举报 |
+| [04-compose.png](mockups/feed-plaza-screens/04-compose.png) | 顾客：第一次发言、写发言、从我的订单选店 |
+| [05-profile-privacy.png](mockups/feed-plaza-screens/05-profile-privacy.png) | 顾客：别人的主页、不公开的主页、隐私设置 |
+| [06-merchant-compose.png](mockups/feed-plaza-screens/06-merchant-compose.png) | 商家后台：写动态（模板、图片、卡片、发到哪里、预览） |
+| [07-merchant-list.png](mockups/feed-plaza-screens/07-merchant-list.png) | 商家后台：动态列表、数据、评论管理 |
+| [08-merchant-phone.png](mockups/feed-plaza-screens/08-merchant-phone.png) | 商家手机版：拍照发动态、一条的数据、回复评论 |
+| [09-admin-queue.png](mockups/feed-plaza-screens/09-admin-queue.png) | 平台后台：内容审核队列和处理 |
+| [10-admin-users.png](mockups/feed-plaza-screens/10-admin-users.png) | 平台后台：用户处罚记录、一键清理 |
+| [11-admin-limits.png](mockups/feed-plaza-screens/11-admin-limits.png) | 平台后台：防刷屏设置、城市状态、紧急开关 |
+| [12-admin-words-cities.png](mockups/feed-plaza-screens/12-admin-words-cities.png) | 平台后台：词库、广场城市和国家规则 |
+| [13-customer-notices.png](mockups/feed-plaza-screens/13-customer-notices.png) | 顾客：发言前提醒、被限制的提示、处理通知和申诉 |
+| [14-flow.png](mockups/feed-plaza-screens/14-flow.png) | 流程：一条内容从发出到处理、兴趣电商闭环 |
+| [15-plaza-channels.png](mockups/feed-plaza-screens/15-plaza-channels.png) | 2026-12-01 改版：广场分“动态 · 二手闲置 · 求职招聘”三个频道（brian 选的方向 B） |
 
 ## 1. 一句话方案
 
@@ -235,7 +235,7 @@ brian 的要求：
   - 关注：只看我收藏的店发的动态
 - 右边搜索：搜店名、商品名、话题
 - 下面一排话题：全部 · 晒单 · 求推荐 · 新店 · 优惠 · 商家动态。话题由平台在后台按城市配，第一版固定这几个
-- 2026-12-01 改（brian 选效果图方向 B，[15-plaza-channels.png](feed-plaza-screens/15-plaza-channels.png)）：广场分三个频道 **动态 · 二手闲置 · 求职招聘**，放在同一条红色顶栏里（`web/src/views/plaza/PlazaFrame.vue`）：
+- 2026-12-01 改（brian 选效果图方向 B，[15-plaza-channels.png](mockups/feed-plaza-screens/15-plaza-channels.png)）：广场分三个频道 **动态 · 二手闲置 · 求职招聘**，放在同一条红色顶栏里（`web/src/views/plaza/PlazaFrame.vue`）：
   - 顶栏第一行：左边城市（广场按城市，二手和招聘按商城位置），中间搜索框（各频道搜自己的），右边“我的”（动态→我的社区、二手→我的闲置、招聘→我的求职）
   - 第二行三个频道标签，当前频道白字加金色下划线；网址不变：动态 `/plaza`、二手闲置 `/market`、求职招聘 `/jobs`，Google 收录不受影响
   - 平台在某个国家关了二手或招聘（docs/SECONDHAND_JOBS_DESIGN.md 第 11 节），那个标签就不出；没问到之前先都出，免得顶栏跳

@@ -13,7 +13,7 @@
 
 2026-11-21 · 基于 Codex《Restaurant Claude Development Pack v1.0》修订
 
-原始资料保存在 [docs/reference/codex-pack-v1.0](reference/codex-pack-v1.0/)。本稿是首版开发的唯一依据；两者冲突时以本稿为准。标注 **【假设】** 的地方是业务默认值，已由 brian 于 2026-11-21 全部确认（见第 11 节），全部做成门店级配置或集中在一处，便于调整。
+原始资料保存在 [docs/archive/codex-pack-v1.0](archive/codex-pack-v1.0/)。本稿是首版开发的唯一依据；两者冲突时以本稿为准。标注 **【假设】** 的地方是业务默认值，已由 brian 于 2026-11-21 全部确认（见第 11 节），全部做成门店级配置或集中在一处，便于调整。
 
 ## 1. 已定决策与首版范围
 
