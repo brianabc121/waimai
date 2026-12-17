@@ -67,7 +67,7 @@ func TestOpenDineInAndDesk(t *testing.T) {
 	_, _, again := o.write(200, "", "POST", "/table-sessions/"+sitting+"/rounds", round, "Idempotency-Key", key)
 	bill = first["data"].(map[string]any)
 	ord := bill["order"].(map[string]any)
-	oid := mustID(ord["id"].(string))
+	oid := openOrderID(t, ord["id"])
 	if string(again) != string(raw) || len(ord["lines"].([]any)) != 1 || ord["amounts"].(map[string]any)["subtotal"].(float64) != 13800 {
 		t.Fatalf("round: %s", raw)
 	}
@@ -87,6 +87,10 @@ func TestOpenDineInAndDesk(t *testing.T) {
 		tv := x.(map[string]any)
 		if (tv["name"] == "09") != (tv["sitting"] != nil) {
 			t.Fatalf("who sits where: %v", tl)
+		}
+		// the table's order by its number, as GET /orders/{order} takes it
+		if st, ok := tv["sitting"].(map[string]any); ok && st["order_id"] != orderNo(t, oid) {
+			t.Fatalf("the sitting's order: %v", st)
 		}
 	}
 	// seated at the free table and freed again: nothing was ordered
@@ -123,7 +127,7 @@ func TestOpenDineInAndDesk(t *testing.T) {
 	delete(desk, "adjust")
 	w(view, 403, "FORBIDDEN", "POST", store+"/manual-orders", desk)
 	placed := w(o, 201, "", "POST", store+"/manual-orders", desk)
-	mid := mustID(placed["id"].(string))
+	mid := openOrderID(t, placed["id"])
 	cust := placed["customer"].(map[string]any)
 	if placed["channel"] != "staff" || placed["acceptance_status"] != "accepted" || cust["phone"] == phone ||
 		!strings.HasSuffix(cust["phone"].(string), phone[len(phone)-4:]) {
@@ -141,17 +145,17 @@ func TestOpenDineInAndDesk(t *testing.T) {
 
 	// goods added: the quote first, then the add-on; no second fee
 	add := map[string]any{"items": []map[string]any{{"item_id": fmt.Sprint(f.itemID), "qty": 1}}}
-	aq := w(o, 200, "", "POST", fmt.Sprintf("/orders/%d/add-on/quote", mid), add)
+	aq := w(o, 200, "", "POST", "/orders/"+orderNo(t, mid)+"/add-on/quote", add)
 	if aq["subtotal"].(float64) != 6900 || aq["after"].(map[string]any)["subtotal"].(float64) != 13800 || aq["extra"].(float64) <= 0 {
 		t.Fatalf("add-on quote: %v", aq)
 	}
-	after := w(o, 200, "", "POST", fmt.Sprintf("/orders/%d/add-on", mid), add)
+	after := w(o, 200, "", "POST", "/orders/"+orderNo(t, mid)+"/add-on", add)
 	if after["amounts"].(map[string]any)["subtotal"].(float64) != 13800 {
 		t.Fatalf("add-on: %v", after)
 	}
 	moneyOK(t, "added by the key", mid)
-	w(view, 403, "FORBIDDEN", "POST", fmt.Sprintf("/orders/%d/add-on", mid), add)
-	w(o, 404, "NOT_FOUND", "POST", fmt.Sprintf("/orders/%d/add-ons/99/accept", mid), map[string]any{})
+	w(view, 403, "FORBIDDEN", "POST", "/orders/"+orderNo(t, mid)+"/add-on", add)
+	w(o, 404, "NOT_FOUND", "POST", "/orders/"+orderNo(t, mid)+"/add-ons/99/accept", map[string]any{})
 
 	// the description has them
 	_, doc := o.want(200, "", "GET", "/openapi.json")

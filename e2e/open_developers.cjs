@@ -85,7 +85,7 @@ await part('an endpoint opens with the call in five languages; copy', async () =
   const code = accept.locator(tid('dv-sample'))
   await code.waitFor()
   const curl = await code.textContent()
-  for (const want of ["curl -X POST '" + BASE + "/open/v1/orders/1001/accept'", 'Authorization: Bearer $HIPPO_KEY', 'Idempotency-Key']) {
+  for (const want of ["curl -X POST '" + BASE + "/open/v1/orders/20261215123541482912/accept'", 'Authorization: Bearer $HIPPO_KEY', 'Idempotency-Key']) {
     if (!curl.includes(want)) throw new Error('curl lacks ' + want + ': ' + curl)
   }
   if (!(await accept.textContent()).includes('order.handle')) throw new Error('no permission shown')

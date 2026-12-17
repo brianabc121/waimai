@@ -625,7 +625,7 @@ func (s *Server) openWebhookDeliveries(c *gin.Context) {
 
 func openDeliveryOf(d *app.WebhookDelivery, loc *time.Location) openDeliveryView {
 	return openDeliveryView{ID: sid(d.ID), EventID: evtID(d.EventID), Type: d.Type, StoreID: sid(d.BranchID),
-		ObjectType: d.Object, ObjectID: sid(d.ObjectID), Status: d.Status, Attempts: d.Attempts, NextAt: tfmtp(loc, d.NextAt),
+		ObjectType: d.Object, ObjectID: objectRef(d.Object, d.ObjectID, d.ObjectNo), Status: d.Status, Attempts: d.Attempts, NextAt: tfmtp(loc, d.NextAt),
 		LastCode: d.LastCode, LastError: d.LastError, LastMs: d.LastMs, LastAt: tfmtp(loc, d.LastAt), DoneAt: tfmtp(loc, d.DoneAt),
 		CreatedAt: tfmt(loc, d.CreatedAt), CanResend: d.Resend}
 }
@@ -862,6 +862,16 @@ func (sh *eventShaper) body(ctx context.Context, e app.OpenEvent, pii bool) ([]b
 	return b, err
 }
 
+// objectRef is an event's object as the stable API names it: an order by
+// its number (docs/ORDER_NO_DESIGN.md §5.2; "" once it is gone), anything
+// else by its id.
+func objectRef(kind string, id int64, orderNo string) string {
+	if kind == "order" {
+		return orderNo
+	}
+	return sid(id)
+}
+
 func (sh *eventShaper) message(ctx context.Context, e app.OpenEvent, pii bool) (*webhookMessage, error) {
 	a := sh.s.App
 	b, err := sh.store(ctx, e.BranchID)
@@ -870,7 +880,7 @@ func (sh *eventShaper) message(ctx context.Context, e app.OpenEvent, pii bool) (
 	}
 	loc := storeLoc(b.Timezone)
 	m := &webhookMessage{ID: evtID(e.ID), Type: e.Type, CreatedAt: tfmt(loc, e.CreatedAt), StoreID: sid(e.BranchID), APIVersion: "v1",
-		Data: webhookData{ObjectType: e.ObjectKind, ObjectID: sid(e.ObjectID), Previous: e.Previous}}
+		Data: webhookData{ObjectType: e.ObjectKind, ObjectID: objectRef(e.ObjectKind, e.ObjectID, ""), Previous: e.Previous}}
 	if m.Data.Previous == nil {
 		m.Data.Previous = map[string]any{}
 	}
@@ -891,6 +901,7 @@ func (sh *eventShaper) message(ctx context.Context, e app.OpenEvent, pii bool) (
 		} else if err != nil {
 			return nil, err
 		}
+		m.Data.ObjectID = o.OrderNo
 		m.Data.Object = openOrderOf(o, meta, pii)
 		brand(o.BrandID)
 	case "item":

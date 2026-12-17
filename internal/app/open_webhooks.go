@@ -650,12 +650,14 @@ func (a *App) KeyWebhooks(ctx context.Context, k *OpenKey) ([]*WebhookEndpoint, 
 
 // WebhookDelivery is an event to an address, as the records show it.
 type WebhookDelivery struct {
-	ID        int64      `json:"id"`
-	EventID   int64      `json:"event_id"`
-	Type      string     `json:"type"`
-	BranchID  int64      `json:"branch_id"`
-	Object    string     `json:"object"`
-	ObjectID  int64      `json:"object_id"`
+	ID       int64  `json:"id"`
+	EventID  int64  `json:"event_id"`
+	Type     string `json:"type"`
+	BranchID int64  `json:"branch_id"`
+	Object   string `json:"object"`
+	ObjectID int64  `json:"object_id"`
+	// ObjectNo: an order's number (订单编号), how the stable API names it
+	ObjectNo  string     `json:"object_no,omitempty"`
 	Status    string     `json:"status"`
 	Attempts  int        `json:"attempts"`
 	NextAt    *time.Time `json:"next_at"`
@@ -687,7 +689,8 @@ func (a *App) WebhookDeliveries(ctx context.Context, w *WebhookEndpoint, status 
 	default:
 		return nil, false, ErrValidation("status is ok, failed or pending")
 	}
-	rows, err := a.DB.Query(ctx, `SELECT d.id, e.id, e.type, e.branch_id, e.object_kind, e.object_id, d.status, d.attempts,
+	rows, err := a.DB.Query(ctx, `SELECT d.id, e.id, e.type, e.branch_id, e.object_kind, e.object_id,
+			COALESCE((SELECT o.order_no FROM orders o WHERE e.object_kind = 'order' AND o.id = e.object_id), ''), d.status, d.attempts,
 			CASE WHEN d.status = 'pending' THEN d.next_at END, d.last_code, d.last_error, d.last_ms, d.last_at, d.done_at, d.created_at,
 			d.status <> 'pending' AND e.created_at > now() - make_interval(days => $3)
 		FROM webhook_deliveries d JOIN open_events e ON e.id = d.event_id
@@ -699,7 +702,7 @@ func (a *App) WebhookDeliveries(ctx context.Context, w *WebhookEndpoint, status 
 	out := []WebhookDelivery{}
 	for rows.Next() {
 		var d WebhookDelivery
-		if err := rows.Scan(&d.ID, &d.EventID, &d.Type, &d.BranchID, &d.Object, &d.ObjectID, &d.Status, &d.Attempts, &d.NextAt,
+		if err := rows.Scan(&d.ID, &d.EventID, &d.Type, &d.BranchID, &d.Object, &d.ObjectID, &d.ObjectNo, &d.Status, &d.Attempts, &d.NextAt,
 			&d.LastCode, &d.LastError, &d.LastMs, &d.LastAt, &d.DoneAt, &d.CreatedAt, &d.Resend); err != nil {
 			return nil, false, err
 		}
@@ -727,12 +730,13 @@ type WebhookAttempt struct {
 func (a *App) WebhookDeliveryDetail(ctx context.Context, w *WebhookEndpoint, id int64) (*WebhookDelivery, OpenEvent, []WebhookAttempt, error) {
 	var d WebhookDelivery
 	var e OpenEvent
-	err := a.DB.QueryRow(ctx, `SELECT d.id, e.id, e.type, e.branch_id, e.object_kind, e.object_id, d.status, d.attempts,
+	err := a.DB.QueryRow(ctx, `SELECT d.id, e.id, e.type, e.branch_id, e.object_kind, e.object_id,
+			COALESCE((SELECT o.order_no FROM orders o WHERE e.object_kind = 'order' AND o.id = e.object_id), ''), d.status, d.attempts,
 			CASE WHEN d.status = 'pending' THEN d.next_at END, d.last_code, d.last_error, d.last_ms, d.last_at, d.done_at, d.created_at,
 			d.status <> 'pending' AND e.created_at > now() - make_interval(days => $3),
 			e.merchant_id, e.previous, e.created_at
 		FROM webhook_deliveries d JOIN open_events e ON e.id = d.event_id WHERE d.id=$1 AND d.endpoint_id=$2`, id, w.ID, WebhookResendDays).
-		Scan(&d.ID, &d.EventID, &d.Type, &d.BranchID, &d.Object, &d.ObjectID, &d.Status, &d.Attempts, &d.NextAt, &d.LastCode, &d.LastError,
+		Scan(&d.ID, &d.EventID, &d.Type, &d.BranchID, &d.Object, &d.ObjectID, &d.ObjectNo, &d.Status, &d.Attempts, &d.NextAt, &d.LastCode, &d.LastError,
 			&d.LastMs, &d.LastAt, &d.DoneAt, &d.CreatedAt, &d.Resend, &e.MerchantID, &e.Previous, &e.CreatedAt)
 	if isNoRows(err) {
 		return nil, e, nil, ErrNotFound
@@ -1029,16 +1033,19 @@ func (a *App) OpenBrief(ctx context.Context, kind string, id, branchID int64) (m
 	var err error
 	switch kind {
 	case "review":
-		var orderID int64
+		var orderNo string
 		var brand *int64
 		var rating, taste, pack int
 		var delivery, speed, service *int
 		var comment, name string
 		var at time.Time
-		err = a.DB.QueryRow(ctx, `SELECT order_id, brand_id, rating, taste, packaging, delivery, speed, service, comment, display_name, created_at
-			FROM reviews WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&orderID, &brand, &rating, &taste, &pack, &delivery, &speed, &service,
+		// the order by its number, as the stable API names orders
+		// (docs/ORDER_NO_DESIGN.md §5.2)
+		err = a.DB.QueryRow(ctx, `SELECT COALESCE(o.order_no, ''), r.brand_id, r.rating, r.taste, r.packaging, r.delivery, r.speed,
+				r.service, r.comment, r.display_name, r.created_at
+			FROM reviews r LEFT JOIN orders o ON o.id = r.order_id WHERE r.id=$1 AND r.branch_id=$2`, id, branchID).Scan(&orderNo, &brand, &rating, &taste, &pack, &delivery, &speed, &service,
 			&comment, &name, &at)
-		out = map[string]any{"id": id, "order_id": orderID, "brand_id": brand, "rating": rating, "taste": taste, "packaging": pack,
+		out = map[string]any{"id": id, "order_id": orderNo, "brand_id": brand, "rating": rating, "taste": taste, "packaging": pack,
 			"delivery": delivery, "speed": speed, "service": service, "comment": comment, "display_name": name, "created_at": at}
 	case "stock_doc":
 		var kindOf, status, name, note string

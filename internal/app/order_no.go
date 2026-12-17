@@ -109,3 +109,18 @@ func (a *App) CustomerOrderOfNo(ctx context.Context, customerID int64, no string
 	}
 	return id, err
 }
+
+// OrderOfNo is an order and its store, named by its number: how the open
+// API names orders (docs/ORDER_NO_DESIGN.md §5.2). Anything that is not the
+// number of an order is not found.
+func (a *App) OrderOfNo(ctx context.Context, no string) (id, branchID int64, err error) {
+	no = orderno.Digits(no)
+	if !orderno.Valid(no) {
+		return 0, 0, ErrNotFound
+	}
+	err = a.DB.QueryRow(ctx, `SELECT id, branch_id FROM orders WHERE order_no=$1`, no).Scan(&id, &branchID)
+	if isNoRows(err) {
+		return 0, 0, ErrNotFound
+	}
+	return id, branchID, err
+}

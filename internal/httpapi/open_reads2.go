@@ -260,7 +260,7 @@ func (s *Server) openMemberOrders(c *gin.Context) {
 	}
 	out := make([]openMemberOrder, len(l.Items))
 	for i, o := range l.Items {
-		out[i] = openMemberOrder{ID: sid(o.ID), StoreID: sid(o.BranchID), Number: o.PublicNo, ServiceType: o.ServiceType,
+		out[i] = openMemberOrder{ID: o.OrderNo, StoreID: sid(o.BranchID), Number: o.PublicNo, ServiceType: o.ServiceType,
 			Status: app.DisplayStatus(o.AcceptanceStatus, o.FulfillmentStatus), Currency: o.Currency, Total: o.Total,
 			Items: o.Items, CreatedAt: tfmt(storeLoc(o.Timezone), o.CreatedAt)}
 	}
@@ -460,9 +460,15 @@ func (s *Server) openStockMoves(c *gin.Context) {
 	loc := storeLoc(s.branchTZ(c, bid))
 	out := make([]gin.H, len(l))
 	for i, m := range l {
+		// the order as GET /orders/{order} names it (its 订单编号) and the
+		// store's own number of it (Hippo-5), as an order's id and number
+		var order, number *string
+		if m.OrderSerial != "" {
+			order, number = &m.OrderSerial, &m.OrderNo
+		}
 		out[i] = gin.H{"id": sid(m.ID), "at": tfmt(loc, m.At), "kind": m.Kind, "stock_item_id": sid(m.StockItemID),
-			"name": m.Name, "unit": m.Unit, "qty": m.Qty, "amount": m.Amount, "order_no": m.OrderNo, "doc_no": m.DocNo,
-			"by": m.By, "note": m.Note}
+			"name": m.Name, "unit": m.Unit, "qty": m.Qty, "amount": m.Amount, "order_id": order, "order_number": number,
+			"doc_no": m.DocNo, "by": m.By, "note": m.Note}
 	}
 	var next *string
 	if len(l) == limit && len(l) > 0 {

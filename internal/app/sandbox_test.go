@@ -113,7 +113,7 @@ func TestSandboxStoreActions(t *testing.T) {
 	// the store's record says who: the system, on the sandbox
 	var by string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT actor_type FROM audit_logs WHERE order_id=$1 AND action='order.cancelled' ORDER BY id DESC LIMIT 1`,
-		mustID(t, r.OrderID)).Scan(&by))
+		pushedOrder(t, r.OrderID)).Scan(&by))
 	if by != "system" {
 		t.Fatalf("cancelled by %q", by)
 	}

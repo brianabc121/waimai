@@ -169,7 +169,7 @@ func TestOpenWebhooks(t *testing.T) {
 	d := hookData(g)
 	obj := d["object"].(map[string]any)
 	if g.body["id"] != g.id || !strings.HasPrefix(g.id, "evt_") || g.body["store_id"] != b || g.body["api_version"] != "v1" ||
-		d["object_type"] != "order" || d["object_id"] != fmt.Sprint(oid) || obj["id"] != fmt.Sprint(oid) || d["version"].(float64) < 1 {
+		d["object_type"] != "order" || d["object_id"] != orderNo(t, oid) || obj["id"] != orderNo(t, oid) || d["version"].(float64) < 1 {
 		t.Fatalf("message %s", g.raw)
 	}
 	cu := obj["customer"].(map[string]any)
@@ -183,7 +183,7 @@ func TestOpenWebhooks(t *testing.T) {
 	// accepted: status_changed with what it was before, a later version
 	key, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{"order.view", "order.handle"}})
 	oc := newOpenCall(t, token)
-	oc.write(200, "", "POST", fmt.Sprintf("/orders/%d/accept", oid), map[string]any{}, "Idempotency-Key", uniq("acc"))
+	oc.write(200, "", "POST", "/orders/"+orderNo(t, oid)+"/accept", map[string]any{}, "Idempotency-Key", uniq("acc"))
 	tick()
 	g = onlyOf(t, hook.take(), "order.status_changed")
 	d = hookData(g)
@@ -376,7 +376,7 @@ func TestOpenWebhooks(t *testing.T) {
 	kfirst := kdl["data"].([]any)[0].(map[string]any)
 	_, kdet := oc.want(200, "", "GET", fmt.Sprintf("/webhooks/%v/deliveries/%v", kd["id"], kfirst["id"]))
 	if a := kdet["data"].(map[string]any)["attempts"].([]any); len(a) != 1 || a[0].(map[string]any)["ok"] != true ||
-		kfirst["event_id"] != got[0].id || kfirst["status"] != "ok" {
+		kfirst["event_id"] != got[0].id || kfirst["status"] != "ok" || kfirst["object_id"] != orderNo(t, oid2) {
 		t.Fatalf("key's delivery %v %v", kfirst, kdet)
 	}
 
@@ -404,7 +404,7 @@ func TestOpenWebhooks(t *testing.T) {
 			orders = append(orders, m)
 		}
 	}
-	if len(orders) != 3 || orders[2]["data"].(map[string]any)["object_id"] != fmt.Sprint(oid2) ||
+	if len(orders) != 3 || orders[2]["data"].(map[string]any)["object_id"] != orderNo(t, oid2) ||
 		orders[2]["data"].(map[string]any)["object"].(map[string]any)["customer"].(map[string]any)["masked"] != true {
 		t.Fatalf("order events %v", orders)
 	}

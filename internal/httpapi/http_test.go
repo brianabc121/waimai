@@ -199,6 +199,27 @@ func verifiedCustomer(t *testing.T) *client {
 // placedID is our running number of the order a customer just placed: they
 // get its order number only (docs/ORDER_NO_DESIGN.md §5.2), the tests act on
 // it as the store.
+// orderNo is an order's number (订单编号): how the open API, its webhooks
+// and the delivery platforms name it (docs/ORDER_NO_DESIGN.md §5.2).
+func orderNo(t *testing.T, id int64) string {
+	t.Helper()
+	var no string
+	if err := a.DB.QueryRow(context.Background(), `SELECT order_no FROM orders WHERE id=$1`, id).Scan(&no); err != nil {
+		t.Fatalf("order %d: %v", id, err)
+	}
+	return no
+}
+
+// openOrderID is our id of the order the open API names by its number.
+func openOrderID(t *testing.T, no any) int64 {
+	t.Helper()
+	var id int64
+	if err := a.DB.QueryRow(context.Background(), `SELECT id FROM orders WHERE order_no=$1`, no).Scan(&id); err != nil {
+		t.Fatalf("no order numbered %v: %v", no, err)
+	}
+	return id
+}
+
 func placedID(t *testing.T, out map[string]any) int64 {
 	t.Helper()
 	if _, ok := out["order_id"]; ok {

@@ -349,7 +349,7 @@ func TestReviewA8647bCustomerReadsTraced(t *testing.T) {
 	sitting := seat["data"].(map[string]any)["id"].(string)
 	_, round, _ := desk.write(200, "", "POST", "/table-sessions/"+sitting+"/rounds", map[string]any{"items": []map[string]any{
 		{"item_id": fmt.Sprint(f.itemID), "qty": 1}}, "expected_total": 6900}, "Idempotency-Key", uniq("r"))
-	oid := mustID(round["data"].(map[string]any)["order"].(map[string]any)["id"].(string))
+	oid := openOrderID(t, round["data"].(map[string]any)["order"].(map[string]any)["id"])
 	var n int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM api_pii_reads WHERE key_id=$1 AND kind='order' AND object_id=$2`, deskID, oid).Scan(&n); err != nil {
 		t.Fatal(err)

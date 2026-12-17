@@ -122,7 +122,8 @@ func TestOrderEditOpenAPI(t *testing.T) {
 	_, viewer := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView}})
 	cust := verifiedCustomer(t)
 	id, _ := f.order(t, cust)
-	path := fmt.Sprintf("/orders/%d", id)
+	path := "/orders/" + orderNo(t, id)
+	desk := fmt.Sprintf("/merchant/orders/%d", id) // the back office keeps our id (Q9)
 
 	// the key's permission, and its customer contacts for a phone
 	_, out, _ := newOpenCall(t, viewer).write(403, "FORBIDDEN", "POST", path+"/details", map[string]any{"note": "x", "reason": "call"},
@@ -157,8 +158,8 @@ func TestOrderEditOpenAPI(t *testing.T) {
 	as := []string{"Authorization", "Bearer " + full, "X-Requested-With", ""}
 	bo := keyed(t, full)
 	move := map[string]any{"address_line": "1 Far Rd", "zone_id": far, "reason": "call"}
-	bo.want(409, "ZONE_CHANGE", "POST", "/merchant"+path+"/details/quote", move, as...)
-	bo.want(409, "ZONE_CHANGE", "POST", "/merchant"+path+"/details", move, append(as, "Idempotency-Key", uniq("k"))...)
+	bo.want(409, "ZONE_CHANGE", "POST", desk+"/details/quote", move, as...)
+	bo.want(409, "ZONE_CHANGE", "POST", desk+"/details", move, append(as, "Idempotency-Key", uniq("k"))...)
 	moneyOK(t, "a key at the back office", id)
 
 	// the changes: a key without contacts sees the phone's ends, no unit

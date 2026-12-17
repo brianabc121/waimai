@@ -177,7 +177,7 @@ func TestOpenKeysAndReads(t *testing.T) {
 	o := l[0].(map[string]any)
 	cu := o["customer"].(map[string]any)
 	addr := o["address"].(map[string]any)
-	if o["id"] != fmt.Sprint(oid) || o["status"] != "pending_acceptance" || cu["masked"] != true ||
+	if o["id"] != orderNo(t, oid) || o["status"] != "pending_acceptance" || cu["masked"] != true ||
 		!strings.Contains(cu["phone"].(string), "•") || addr["line"] != nil {
 		t.Fatalf("an order without contacts: %v", o)
 	}
@@ -185,9 +185,14 @@ func TestOpenKeysAndReads(t *testing.T) {
 	if amounts["currency"] != "PHP" || amounts["subtotal"].(float64) != 6900 || o["lines"].([]any)[0].(map[string]any)["qty"].(float64) != 1 {
 		t.Fatalf("amounts: %v", o)
 	}
-	erp.want(200, "", "GET", fmt.Sprintf("/orders/%d", oid))
-	erp.want(200, "", "GET", fmt.Sprintf("/orders/%d/money-events", oid))
-	erp.want(404, "NOT_FOUND", "GET", fmt.Sprintf("/orders/%d", otherOrder))
+	erp.want(200, "", "GET", "/orders/"+orderNo(t, oid))
+	erp.want(200, "", "GET", "/orders/"+orderNo(t, oid)+"/money-events")
+	erp.want(404, "NOT_FOUND", "GET", "/orders/"+orderNo(t, otherOrder))
+	// our running number is not an order here (docs/ORDER_NO_DESIGN.md §5.2)
+	erp.want(404, "NOT_FOUND", "GET", fmt.Sprintf("/orders/%d", oid))
+	// the number is read with its spaces, as it is shown
+	shown := orderNo(t, oid)
+	erp.want(200, "", "GET", "/orders/"+shown[:8]+"%20"+shown[8:14]+"%20"+shown[14:])
 	erp.want(404, "NOT_FOUND", "GET", fmt.Sprintf("/stores/%d/orders", other.branchID))
 
 	// a key without the permission is told which one it lacks
@@ -199,7 +204,7 @@ func TestOpenKeysAndReads(t *testing.T) {
 
 	// with customer contacts: all of it, and the reading is traced
 	_, full := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView}, "pii": true})
-	_, one := newOpenCall(t, full).want(200, "", "GET", fmt.Sprintf("/orders/%d", oid))
+	_, one := newOpenCall(t, full).want(200, "", "GET", "/orders/"+orderNo(t, oid))
 	fo := one["data"].(map[string]any)
 	if fo["customer"].(map[string]any)["masked"] != false || fo["address"].(map[string]any)["line"] != "1 Main" {
 		t.Fatalf("with contacts: %v", fo)
@@ -356,11 +361,11 @@ func TestOpenOrderPages(t *testing.T) {
 
 	// newest first, two a page
 	_, p1 := erp.want(200, "", "GET", base+"?limit=2")
-	if l := p1["data"].([]any); len(l) != 2 || l[0].(map[string]any)["id"] != fmt.Sprint(ids[2]) || p1["has_more"] != true {
+	if l := p1["data"].([]any); len(l) != 2 || l[0].(map[string]any)["id"] != orderNo(t, ids[2]) || p1["has_more"] != true {
 		t.Fatalf("page 1: %v", p1)
 	}
 	_, p2 := erp.want(200, "", "GET", base+"?limit=2&cursor="+p1["next_cursor"].(string))
-	if l := p2["data"].([]any); len(l) != 1 || l[0].(map[string]any)["id"] != fmt.Sprint(ids[0]) || p2["next_cursor"] != nil {
+	if l := p2["data"].([]any); len(l) != 1 || l[0].(map[string]any)["id"] != orderNo(t, ids[0]) || p2["next_cursor"] != nil {
 		t.Fatalf("page 2: %v", p2)
 	}
 	// what changed since: oldest change first; a change moves the order to the end
@@ -371,7 +376,7 @@ func TestOpenOrderPages(t *testing.T) {
 	}
 	_, ch := erp.want(200, "", "GET", base+"?updated_since="+since)
 	l := ch["data"].([]any)
-	if len(l) != 3 || l[2].(map[string]any)["id"] != fmt.Sprint(ids[0]) {
+	if len(l) != 3 || l[2].(map[string]any)["id"] != orderNo(t, ids[0]) {
 		t.Fatalf("changed since: %v", ch)
 	}
 	// a cursor of one list does not page another

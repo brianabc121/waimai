@@ -46,7 +46,7 @@ func TestPlatformMatchLater(t *testing.T) {
 	push := func(step string, in app.PushInput) int64 {
 		r, err := a.PushOrder(ctx, f.partner, in, nil)
 		noErr(t, err)
-		id := mustID(t, r.OrderID)
+		id := pushedOrder(t, r.OrderID)
 		checked(t, step, id)
 		return id
 	}
@@ -207,7 +207,7 @@ func TestPlatformMatchLater(t *testing.T) {
 	if r.UnmatchedLines != 1 {
 		t.Fatalf("forgotten, still matched: %+v", r)
 	}
-	checked(t, "忘掉以后", mustID(t, r.OrderID))
+	checked(t, "忘掉以后", pushedOrder(t, r.OrderID))
 	st.clean(t, "忘掉以后")
 }
 
@@ -244,7 +244,7 @@ func TestAdminPushMonitor(t *testing.T) {
 	for what, want := range map[string]string{"mismatch": off.OrderID, "unmatched": un.OrderID} {
 		l, _, err := a.AdminPushes(ctx, app.AdminPushFilter{PartnerID: f.partner.ID, What: what, Since: since})
 		noErr(t, err)
-		if len(l) != 1 || l[0].OrderID != mustID(t, want) || l[0].Store == "" || l[0].PartnerID != f.partner.ID {
+		if len(l) != 1 || l[0].OrderID != pushedOrder(t, want) || l[0].Store == "" || l[0].PartnerID != f.partner.ID {
 			t.Fatalf("%s: %+v", what, l)
 		}
 	}
@@ -256,7 +256,7 @@ func TestAdminPushMonitor(t *testing.T) {
 	_, _, err = a.AdminPushes(ctx, app.AdminPushFilter{What: "lost"})
 	wantCode(t, err, "VALIDATION")
 
-	d, err := a.AdminPushDetail(ctx, admin, mustID(t, off.OrderID))
+	d, err := a.AdminPushDetail(ctx, admin, pushedOrder(t, off.OrderID))
 	noErr(t, err)
 	if d.AmountCheck != "mismatch" || d.Difference != 50 || d.AcceptMode != "auto" || len(d.Lines) != 2 || d.Lines[0].Code != "A12" ||
 		d.Lines[0].Matched != "code" || !strings.Contains(string(d.Body), "J*** D.") {

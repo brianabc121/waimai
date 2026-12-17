@@ -60,10 +60,13 @@ type StockMoveRow struct {
 	Amount      *int64    `json:"amount"`
 	OrderID     *int64    `json:"order_id,omitempty"`
 	OrderNo     string    `json:"order_no,omitempty"`
-	DocID       *int64    `json:"doc_id,omitempty"`
-	DocNo       string    `json:"doc_no,omitempty"`
-	By          string    `json:"by"`
-	Note        string    `json:"note"`
+	// OrderSerial is the order's platform-wide number (订单编号), how the
+	// open API names it; OrderNo above is the store's (Hippo-5)
+	OrderSerial string `json:"-"`
+	DocID       *int64 `json:"doc_id,omitempty"`
+	DocNo       string `json:"doc_no,omitempty"`
+	By          string `json:"by"`
+	Note        string `json:"note"`
 	// Forced: sold past an empty book of a 卖完就停 item (仍然卖, by By)
 	Forced bool `json:"forced,omitempty"`
 }
@@ -82,7 +85,7 @@ func (a *App) StockMoves(ctx context.Context, u *User, branchID int64, f StockMo
 	}
 	costs := canCost(u, branchID)
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.created_at, m.kind, m.stock_item_id, s.name, s.unit, m.qty, m.amount, m.order_id,
-		COALESCE(o.public_no, ''), m.doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0), COALESCE(u.display_name, ''), m.note, m.forced
+		COALESCE(o.public_no, ''), COALESCE(o.order_no, ''), m.doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0), COALESCE(u.display_name, ''), m.note, m.forced
 		FROM stock_moves m JOIN stock_items s ON s.id = m.stock_item_id
 		LEFT JOIN orders o ON o.id = m.order_id LEFT JOIN stock_docs d ON d.id = m.doc_id LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.branch_id=$1 AND ($2 = 0 OR m.stock_item_id=$2) AND ($3 = '' OR m.kind=$3) AND ($4 = 0 OR m.id < $4)
@@ -96,7 +99,7 @@ func (a *App) StockMoves(ctx context.Context, u *User, branchID int64, f StockMo
 		var dkind string
 		var seq int
 		if err := r.Scan(&m.ID, &m.At, &m.Kind, &m.StockItemID, &m.Name, &m.Unit, &m.Qty, &amt, &m.OrderID, &m.OrderNo,
-			&m.DocID, &dkind, &seq, &m.By, &m.Note, &m.Forced); err != nil {
+			&m.OrderSerial, &m.DocID, &dkind, &seq, &m.By, &m.Note, &m.Forced); err != nil {
 			return m, err
 		}
 		if dkind != "" {

@@ -45,6 +45,7 @@ type TableDevice struct {
 type SessionSummary struct {
 	ID        int64     `json:"id"`
 	OrderID   int64     `json:"order_id"`
+	OrderNo   string    `json:"order_no"`
 	PublicNo  string    `json:"public_no"`
 	Guests    int       `json:"guests"`
 	OpenedAt  time.Time `json:"opened_at"`
@@ -140,7 +141,7 @@ func (a *App) SaveTable(ctx context.Context, branchID, id int64, in TableInput) 
 // ListTables returns the branch's tables with their open session, if any.
 func (a *App) ListTables(ctx context.Context, branchID int64) ([]Table, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.name, t.qr_token, t.active, t.sort, t.area, t.seats,
-		s.id, s.order_id, o.public_no, s.guests, s.opened_at, o.total,
+		s.id, s.order_id, o.order_no, o.public_no, s.guests, s.opened_at, o.total,
 		(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled'),
 		(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled' AND i.served_at IS NULL),
 		(SELECT COALESCE(sum(i.qty), 0) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled' AND i.served_at IS NULL),
@@ -157,18 +158,18 @@ func (a *App) ListTables(ctx context.Context, branchID int64) ([]Table, error) {
 	for rows.Next() {
 		t := Table{Devices: []TableDevice{}}
 		var sid, oid *int64
-		var no *string
+		var no, orderNo *string
 		var guests, items, unserved, unservedQty, rounds *int
 		var opened *time.Time
 		var total *int64
 		var tags []string
-		if err := rows.Scan(&t.ID, &t.Name, &t.QRToken, &t.Active, &t.Sort, &t.Area, &t.Seats, &sid, &oid, &no, &guests, &opened,
+		if err := rows.Scan(&t.ID, &t.Name, &t.QRToken, &t.Active, &t.Sort, &t.Area, &t.Seats, &sid, &oid, &orderNo, &no, &guests, &opened,
 			&total, &items, &unserved, &unservedQty, &rounds, &tags); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if sid != nil {
-			t.Session = &SessionSummary{ID: *sid, OrderID: *oid, PublicNo: *no, Guests: *guests, OpenedAt: *opened,
+			t.Session = &SessionSummary{ID: *sid, OrderID: *oid, OrderNo: *orderNo, PublicNo: *no, Guests: *guests, OpenedAt: *opened,
 				Total: *total, ItemCount: *items, Unserved: *unserved, UnservedQty: *unservedQty, Rounds: *rounds, Tags: tags}
 			if t.Session.Tags == nil {
 				t.Session.Tags = []string{}

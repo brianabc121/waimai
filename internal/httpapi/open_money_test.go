@@ -67,10 +67,10 @@ func TestOpenMoneyWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	moneyOK(t, "A picked up", aid)
-	_, ord := m.want(200, "", "GET", fmt.Sprintf("/orders/%d", aid))
+	oid := orderNo(t, aid)
+	_, ord := m.want(200, "", "GET", "/orders/"+oid)
 	line := ord["data"].(map[string]any)["lines"].([]any)[0].(map[string]any)["id"].(string)
 	refund := map[string]any{"lines": []map[string]any{{"line_id": line, "qty": 1}}, "reason": "凉了", "pay_type": "cash"}
-	oid := fmt.Sprint(aid)
 
 	// 动钱 off: nothing; another merchant's order is not there
 	if out := w(p, 403, "KEY_NOT_ALLOWED", "POST", "/orders/"+oid+"/refunds/quote", refund); why(out) != "money_off" {
@@ -80,7 +80,7 @@ func TestOpenMoneyWrites(t *testing.T) {
 		t.Fatalf("money off: %v", out)
 	}
 	theirs := pickupOrder(t, other, verifiedCustomer(t))
-	w(m, 404, "NOT_FOUND", "POST", fmt.Sprintf("/orders/%d/refunds/quote", theirs), refund)
+	w(m, 404, "NOT_FOUND", "POST", "/orders/"+orderNo(t, theirs)+"/refunds/quote", refund)
 
 	// worked out, then refunded as expected; the same key again gives the
 	// first answer and refunds nothing more
@@ -124,10 +124,10 @@ func TestOpenMoneyWrites(t *testing.T) {
 	// the order, counts too
 	as := []string{"Authorization", "Bearer " + moneyKey, "X-Requested-With", ""}
 	bo := keyed(t, moneyKey)
-	bq := bo.want(200, "", "POST", "/merchant/orders/"+oid+"/refunds", map[string]any{"lines": []map[string]any{{"item_id": mustID(line), "qty": 1}},
+	bq := bo.want(200, "", "POST", "/merchant/orders/"+fmt.Sprint(aid)+"/refunds", map[string]any{"lines": []map[string]any{{"item_id": mustID(line), "qty": 1}},
 		"dry": true}, as...)
 	last := int64(bq["quote"].(map[string]any)["suggested"].(float64))
-	bo.want(200, "", "POST", "/merchant/orders/"+oid+"/refunds", map[string]any{"lines": []map[string]any{{"item_id": mustID(line), "qty": 1}},
+	bo.want(200, "", "POST", "/merchant/orders/"+fmt.Sprint(aid)+"/refunds", map[string]any{"lines": []map[string]any{{"item_id": mustID(line), "qty": 1}},
 		"reason": "x", "method": "现金"}, append(as, "Idempotency-Key", uniq("bo"))...)
 	moneyOK(t, "A refunded at the back office by the key", aid)
 	if total += last; moved() != total {
@@ -139,7 +139,7 @@ func TestOpenMoneyWrites(t *testing.T) {
 	if _, err := a.Accept(ctx, bid, 0, system); err != nil {
 		t.Fatal(err)
 	}
-	ob := fmt.Sprint(bid)
+	ob := orderNo(t, bid)
 	_, ord = m.want(200, "", "GET", "/orders/"+ob)
 	bv := ord["data"].(map[string]any)
 	bl := bv["lines"].([]any)[0].(map[string]any)["id"].(string)
@@ -204,7 +204,7 @@ func TestOpenMoneyWrites(t *testing.T) {
 	sitting := bill["id"].(string)
 	bill = w(m, 200, "", "POST", "/table-sessions/"+sitting+"/rounds", map[string]any{"items": []map[string]any{{"item_id": fmt.Sprint(f.itemID), "qty": 2}}})
 	to := bill["order"].(map[string]any)
-	tid := mustID(to["id"].(string))
+	tid := openOrderID(t, to["id"])
 	made(tid)
 	// the amount to pay with the round-off
 	due := to["amounts"].(map[string]any)["total"].(float64) - 100
@@ -226,13 +226,13 @@ func TestOpenMoneyWrites(t *testing.T) {
 	sitting = bill["id"].(string)
 	bill = w(p, 200, "", "POST", "/table-sessions/"+sitting+"/rounds", map[string]any{"items": []map[string]any{{"item_id": fmt.Sprint(f.itemID), "qty": 1}}})
 	to = bill["order"].(map[string]any)
-	made(mustID(to["id"].(string)))
+	made(openOrderID(t, to["id"]))
 	if bill = w(p, 200, "", "POST", "/table-sessions/"+sitting+"/checkout", map[string]any{"expected_manifest_version": to["manifest_version"],
 		"expected_total": to["amounts"].(map[string]any)["total"], "amount_received": to["amounts"].(map[string]any)["total"],
 		"pay_type": "cash"}); bill["status"] != "closed" {
 		t.Fatalf("checkout without a discount: %v", bill)
 	}
-	moneyOK(t, "the table paid by the key without 动钱", mustID(to["id"].(string)))
+	moneyOK(t, "the table paid by the key without 动钱", openOrderID(t, to["id"]))
 
 	// an order the store takes with a discount at checkout
 	desk := map[string]any{"service_type": "pickup", "accept": true,
@@ -242,7 +242,7 @@ func TestOpenMoneyWrites(t *testing.T) {
 		t.Fatalf("money off: %v", out)
 	}
 	placed := w(m, 201, "", "POST", "/stores/"+b+"/manual-orders", desk)
-	moneyOK(t, "a manual order with a round-off by the key", mustID(placed["id"].(string)))
+	moneyOK(t, "a manual order with a round-off by the key", openOrderID(t, placed["id"]))
 	if total += 50; moved() != total {
 		t.Fatalf("moved %d, hand-added %d", moved(), total)
 	}
@@ -256,14 +256,15 @@ func TestOpenMoneyWrites(t *testing.T) {
 		"enabled": true, "own_markup_bp": 0, "own_commission_bp": 2500, "round_step": 0}}})
 	po := login(t, f.cashier).want(200, "", "POST", "/merchant/branches/"+b+"/platform-orders", map[string]any{"platform_id": grab,
 		"platform_no": uniq("GF-"), "items": []map[string]any{{"item_id": f.itemID, "qty": 2}}}, "Idempotency-Key", uniq("k"))
-	pid := fmt.Sprint(int64(po["order"].(map[string]any)["id"].(float64)))
+	pno := int64(po["order"].(map[string]any)["id"].(float64))
+	pid := orderNo(t, pno)
 	w(m, 422, "VALIDATION", "POST", "/orders/"+pid+"/platform-fees", map[string]any{"reason": "广告"})
 	w(m, 201, "", "POST", "/orders/"+pid+"/platform-fees", map[string]any{"amount": 500, "reason": "广告"})
 	ded := w(m, 201, "", "POST", "/orders/"+pid+"/platform-deductions", map[string]any{"amount": 1000, "reason": "少了一杯"})
 	if len(ded["refunds"].([]any)) != 1 {
 		t.Fatalf("deduction: %v", ded)
 	}
-	moneyOK(t, "the platform's charges by the key", mustID(pid))
+	moneyOK(t, "the platform's charges by the key", pno)
 	if total += 1500; moved() != total {
 		t.Fatalf("moved %d, hand-added %d", moved(), total)
 	}
@@ -276,10 +277,10 @@ func TestOpenMoneyWrites(t *testing.T) {
 	if dd := out["error"].(map[string]any)["details"].(map[string]any); int64(dd["used"].(float64)) != total || dd["currency"] != cur {
 		t.Fatalf("over the cap: %v", out)
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM order_refunds WHERE order_id=$1`, mustID(pid)).Scan(&refunds); err != nil || refunds != 1 {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM order_refunds WHERE order_id=$1`, pno).Scan(&refunds); err != nil || refunds != 1 {
 		t.Fatalf("over the cap left %d refunds (%v)", refunds, err)
 	}
-	moneyOK(t, "refused over the cap", mustID(pid))
+	moneyOK(t, "refused over the cap", pno)
 	if moved() != total {
 		t.Fatalf("moved %d after the refusal, hand-added %d", moved(), total)
 	}

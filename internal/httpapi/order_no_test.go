@@ -1,10 +1,12 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"testing"
 
+	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/orderno"
 )
 
@@ -151,4 +153,57 @@ func TestCustomerRiderChatByOrderNo(t *testing.T) {
 	cust.want(200, "", "GET", "/customer/inbox/rider/"+no+"/media", nil)
 	cust.want(404, "NOT_FOUND", "PUT", fmt.Sprintf("/customer/inbox/rider/%d", id), map[string]any{"pin": true})
 	verifiedCustomer(t).want(404, "NOT_FOUND", "GET", "/customer/inbox/rider/"+no+"/media", nil)
+}
+
+// The open API, its webhooks and the delivery platforms name an order by
+// its number (docs/ORDER_NO_DESIGN.md §5.2, §6.4): a path takes it, spaces
+// and all; our running number, a number with a wrong check digit and
+// another store's order are not there; a review's brief, a stock move and
+// a member's order history name the order by it too.
+func TestOpenNamesOrdersByNumber(t *testing.T) {
+	ctx := context.Background()
+	f, other := newFixture(t), newFixture(t)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView, app.PermInventoryDaily}})
+	erp := newOpenCall(t, token)
+	_, theirs := newOpenKey(t, twoStepOwner(t, other), other.branchID, map[string]any{"perms": []string{app.PermOrderView}})
+	id, _ := f.order(t, verifiedCustomer(t))
+	no := orderNo(t, id)
+
+	_, got := erp.want(200, "", "GET", "/orders/"+no)
+	if d := got["data"].(map[string]any); d["id"] != no || d["number"] == no {
+		t.Fatalf("the order: id %v, number %v", d["id"], d["number"])
+	}
+	erp.want(200, "", "GET", "/orders/"+no[:8]+"%20"+no[8:14]+"%20"+no[14:])
+	erp.want(404, "NOT_FOUND", "GET", fmt.Sprintf("/orders/%d", id))
+	erp.want(404, "NOT_FOUND", "GET", "/orders/"+no[:19]+string('0'+(no[19]-'0'+1)%10))
+	newOpenCall(t, theirs).want(404, "NOT_FOUND", "GET", "/orders/"+no)
+
+	// a review's brief (review.created)
+	var rid int64
+	if err := a.DB.QueryRow(ctx, `INSERT INTO reviews (branch_id, order_id, rating, taste, packaging, comment, display_name)
+		VALUES ($1, $2, 5, 5, 5, '好喝', 'A') RETURNING id`, f.branchID, id).Scan(&rid); err != nil {
+		t.Fatal(err)
+	}
+	if brief, _, err := a.OpenBrief(ctx, "review", rid, f.branchID); err != nil || brief["order_id"] != no {
+		t.Fatalf("the review's brief: %v %v", brief, err)
+	}
+
+	// a stock move the order made: the order as the paths take it, and the
+	// store's own number of it
+	var stock int64
+	if err := a.DB.QueryRow(ctx, `INSERT INTO stock_items (merchant_id, class, name, unit)
+		SELECT merchant_id, 'raw', 'milk', 'ml' FROM branches WHERE id=$1 RETURNING id`, f.branchID).Scan(&stock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO stock_moves (branch_id, stock_item_id, kind, qty, amount, order_id)
+		VALUES ($1, $2, 'sale', -200, 0, $3)`, f.branchID, stock, id); err != nil {
+		t.Fatal(err)
+	}
+	_, moves := erp.want(200, "", "GET", fmt.Sprintf("/stores/%d/stock/moves", f.branchID))
+	var public string
+	_ = a.DB.QueryRow(ctx, `SELECT public_no FROM orders WHERE id=$1`, id).Scan(&public)
+	if mv := moves["data"].([]any)[0].(map[string]any); mv["order_id"] != no || mv["order_number"] != public || mv["order_no"] != nil {
+		t.Fatalf("the stock move: %v", mv)
+	}
 }
