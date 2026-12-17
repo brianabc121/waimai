@@ -65,7 +65,8 @@ func TestTypingRiderAndDeal(t *testing.T) {
 	}
 	noErr(t, a.RiderChatTyping(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID))
 	ev = heard(3 * time.Second)
-	if ev == nil || ev.CustomerID != cid || len(ev.RiderIDs) != 0 || ev.Typing.Who != "rider" || ev.Typing.ID != o.ID {
+	// the customer's page knows the order by its number, never by our running id
+	if ev == nil || ev.CustomerID != cid || len(ev.RiderIDs) != 0 || ev.Typing.Who != "rider" || ev.Typing.ID != 0 || ev.Typing.No != o.OrderNo {
 		t.Fatalf("customer heard %+v", ev)
 	}
 	// another rider, another customer: not theirs

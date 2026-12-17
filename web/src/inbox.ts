@@ -19,6 +19,7 @@ export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job'
 export interface InboxFace { slug?: string; name: string; name_en?: string; logo?: string; color?: string }
 export interface InboxRow {
   kind: InboxKind; id: number; at: string
+  key?: string // a rider chat: its order's number, id being 0 (docs/ORDER_NO_DESIGN.md §5.2)
   unread: number; red: boolean; official?: boolean
   pinned: boolean; muted: boolean; muted_until?: string; archived: boolean; marked: boolean
   active: boolean; closed: boolean
@@ -30,10 +31,13 @@ export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'o
 // On a store's own page the inbox keeps to that store (§5.9).
 const site = () => ownSite() ? `?site=${encodeURIComponent(ownSlug())}` : ''
 export const loadInbox = () => get<Inbox>('/customer/inbox' + site())
-export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/customer/inbox/${r.kind}/${r.id}${site()}`, body)
+// convId is a conversation as the customer's pages and the server name it:
+// its number, or a rider chat's order number
+export const convId = (r: { id: number; key?: string }) => r.key || String(r.id)
+export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/customer/inbox/${r.kind}/${convId(r)}${site()}`, body)
 
 // the key a conversation's draft is kept under on this device (im/local.ts)
-export const convKey = (r: Pick<InboxRow, 'kind' | 'id'>) => `${r.kind}:${r.id}`
+export const convKey = (r: Pick<InboxRow, 'kind' | 'id' | 'key'>) => `${r.kind}:${convId(r)}`
 
 export const INBOX_PIN_MAX = 3
 export type InboxFilter = 'all' | 'unread' | 'order' | 'group' | 'deal'

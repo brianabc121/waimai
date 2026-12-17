@@ -9,6 +9,7 @@ import { snippetBy, type Snip } from './runs'
 
 export interface ConvHit {
   kind: string; id: number // the conversation, as the inbox names it
+  key?: string // a rider chat: its order's number (id is 0, docs/ORDER_NO_DESIGN.md §5.2)
   msg: string // the message, as its page names it
   what: string // text, image, video, voice, cards, …
   text?: string; url?: string; mine: boolean; at: string
@@ -22,10 +23,11 @@ const qs = (q: string, type: string, before = '') =>
 // words are kept sealed, so the server opens them to look; there are older)
 export interface ConvFound { hits: ConvHit[]; partial?: boolean }
 export const searchInbox = (q: string, type: FindType = '') => get<ConvFound>(`/customer/inbox/search?${qs(q, type)}`)
-export const findInConv = (kind: string, id: number, q: string, type: FindType = '', before = '') =>
+// id: the conversation as convId names it (inbox.ts): a number, or a rider chat's order number
+export const findInConv = (kind: string, id: string, q: string, type: FindType = '', before = '') =>
   get<ConvFound>(`/customer/inbox/${kind}/${id}/find?${qs(q, type, before)}`)
 export interface ConvMedia { count: { photos: number; links: number; cards: number }; latest: ConvHit[] }
-export const convMedia = (kind: string, id: number) => get<ConvMedia>(`/customer/inbox/${kind}/${id}/media`)
+export const convMedia = (kind: string, id: string) => get<ConvMedia>(`/customer/inbox/${kind}/${id}/media`)
 
 export const snippet = (text: string, q: string): Snip => snippetBy(text, q)
 

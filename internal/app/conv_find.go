@@ -19,6 +19,9 @@ import (
 type ConvHit struct {
 	Kind string `json:"kind"` // store, support, rider, deal, job, group (the inbox's kinds)
 	ID   int64  `json:"id"`   // the conversation, as the inbox names it
+	// Key names a rider chat: its order's number, the customer knowing no
+	// internal ids (docs/ORDER_NO_DESIGN.md §5.2); ID is then 0
+	Key string `json:"key,omitempty"`
 	// Msg is the message as its page names it: its client id
 	// (store, support), the message's id (rider, deal, job), its number in
 	// the group (group).
@@ -239,7 +242,33 @@ func (a *App) FindInConvs(ctx context.Context, customerID int64, f ConvFind) (*C
 		}
 		out.Hits = append(out.Hits, h.ConvHit)
 	}
+	if err := riderKeys(ctx, a.DB, out.Hits); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// riderKeys names the rider chats among hits by their orders' numbers.
+func riderKeys(ctx context.Context, q Querier, hits []ConvHit) error {
+	var ids []int64
+	for _, h := range hits {
+		if h.Kind == InboxRider {
+			ids = append(ids, h.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	nos, err := orderNos(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+	for i := range hits {
+		if hits[i].Kind == InboxRider {
+			hits[i].Key, hits[i].ID = nos[hits[i].ID], 0
+		}
+	}
+	return nil
 }
 
 // ConvMediaCount is what a conversation's information page counts.

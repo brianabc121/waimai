@@ -24,7 +24,8 @@ export interface RiderMsg {
 export interface RiderQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
 export interface RiderPeer { name: string; phone: string }
 export interface RiderChat {
-  order_id: number; public_no: string; store: string; token?: string; side: RiderSide
+  // order_id: not on the customer's side, which knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
+  order_id: number; order_no: string; public_no: string; store: string; token?: string; side: RiderSide
   open: boolean; delivering: boolean; closes_at: string | null; can_send: boolean
   why: '' | 'closed' | 'replaced' | 'blocked' | 'readonly'
   peer: RiderPeer; customer?: RiderPeer; rider?: RiderPeer
@@ -37,7 +38,7 @@ export interface RiderChat {
   changed?: RiderMsg[]; now: number
 }
 export interface RiderChatCard {
-  order_id: number; token?: string; public_no: string; store: string; peer: string
+  order_id: number; order_no: string; token?: string; public_no: string; store: string; peer: string // order_id: not on the customer's side
   last_kind: string; last_text: string; last_sender: string; last_at: string; unread: number; open: boolean
 }
 // what an order carries about its conversation

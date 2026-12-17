@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"os"
@@ -470,4 +471,58 @@ func TestRiderChatDesk(t *testing.T) {
 	noErr(t, a.AdminRiderChatOff(ctx, admin, o.ID, false))
 	_, err = a.RiderChatSend(ctx, r1, o.ID, app.RiderChatInput{Kind: "quick", Code: "arrived"})
 	noErr(t, err)
+}
+
+// The customer knows a rider chat by its order's number, never by our running
+// id (docs/ORDER_NO_DESIGN.md §5.2): their view, their list, their inbox; the
+// rider still by the id. A number of someone else's order is not found.
+func TestRiderChatByOrderNo(t *testing.T) {
+	s := newStore(t, true)
+	ctx := context.Background()
+	a := testApp
+	o, cust := riderChatOrder(t, s)
+	_, err := a.RiderChatSend(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, app.RiderChatInput{Kind: "text", Text: "到楼下了"})
+	noErr(t, err)
+
+	v, err := a.RiderChat(ctx, app.RiderChatViewer{CustomerID: cust}, o.ID, 0)
+	noErr(t, err)
+	if v.OrderID != 0 || v.OrderNo != o.OrderNo {
+		t.Fatalf("the customer's view: %d %q", v.OrderID, v.OrderNo)
+	}
+	r, err := a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0)
+	noErr(t, err)
+	if r.OrderID != o.ID || r.OrderNo != o.OrderNo {
+		t.Fatalf("the rider's view: %d %q", r.OrderID, r.OrderNo)
+	}
+	cards, err := a.RiderChats(ctx, app.RiderChatViewer{CustomerID: cust})
+	noErr(t, err)
+	if len(cards) != 1 || cards[0].OrderID != 0 || cards[0].OrderNo != o.OrderNo {
+		t.Fatalf("the customer's list: %+v", cards)
+	}
+	in, err := a.CustomerInbox(ctx, cust, nil)
+	noErr(t, err)
+	var row *app.InboxRow
+	for _, r := range in.Rows {
+		if r.Kind == app.InboxRider {
+			row = r
+		}
+	}
+	if row == nil || row.ID != 0 || row.Key != o.OrderNo || row.Rider.OrderID != 0 {
+		t.Fatalf("the customer's inbox: %+v", row)
+	}
+
+	id, err := a.CustomerOrderOfNo(ctx, cust, o.OrderNo[:8]+" "+o.OrderNo[8:])
+	noErr(t, err)
+	if id != o.ID {
+		t.Fatalf("their own order by its number: %d", id)
+	}
+	other, _ := customer(t)
+	for _, c := range []struct {
+		who int64
+		no  string
+	}{{other, o.OrderNo}, {cust, "20261215123541482912"}, {cust, fmt.Sprint(o.ID)}} {
+		if _, err := a.CustomerOrderOfNo(ctx, c.who, c.no); err != app.ErrNotFound {
+			t.Fatalf("%d %s: %v", c.who, c.no, err)
+		}
+	}
 }

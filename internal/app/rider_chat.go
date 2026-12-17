@@ -106,6 +106,7 @@ type riderThread struct {
 	PublicNo, Store                        string
 	CustomerName, CustomerPhone            string
 	RiderName, RiderPhone                  string
+	OrderNo                                string
 	nonce                                  []byte
 	// for a rider who was replaced: when, and that they only read
 	leftAt *time.Time
@@ -119,7 +120,7 @@ func (t *riderThread) open(window time.Duration) bool {
 const riderThreadCols = `t.order_id, t.branch_id, t.customer_id, t.rider_id, t.ended_at, t.last_at, t.customer_unread, t.rider_unread,
 	t.customer_read_id, t.rider_read_id, t.customer_blocked_at IS NOT NULL, t.rider_blocked_at IS NOT NULL,
 	o.public_no, COALESCE(NULLIF(o.brand_name, ''), b.name), o.customer_name, COALESCE(NULLIF(o.contact_phone, ''), o.customer_phone),
-	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce`
+	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce, o.order_no`
 
 const riderThreadFrom = ` FROM rider_threads t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = t.branch_id
 	JOIN users u ON u.id = t.rider_id `
@@ -127,7 +128,7 @@ const riderThreadFrom = ` FROM rider_threads t JOIN orders o ON o.id = t.order_i
 func (t *riderThread) dest() []any {
 	return []any{&t.OrderID, &t.BranchID, &t.CustomerID, &t.RiderID, &t.EndedAt, &t.LastAt, &t.CustomerUnread, &t.RiderUnread,
 		&t.CustomerReadID, &t.RiderReadID, &t.CustomerBlocked, &t.RiderBlocked,
-		&t.PublicNo, &t.Store, &t.CustomerName, &t.CustomerPhone, &t.RiderName, &t.RiderPhone, &t.nonce}
+		&t.PublicNo, &t.Store, &t.CustomerName, &t.CustomerPhone, &t.RiderName, &t.RiderPhone, &t.nonce, &t.OrderNo}
 }
 
 // riderThreadFor loads an order's conversation for a viewer, or says that
@@ -216,7 +217,10 @@ type RiderChatPeer struct {
 
 // RiderChatView is a conversation as one viewer gets it.
 type RiderChatView struct {
-	OrderID  int64  `json:"order_id"`
+	// OrderID: the rider's, the store's and the platform's pages; the
+	// customer's knows the conversation by OrderNo (docs/ORDER_NO_DESIGN.md §5.2)
+	OrderID  int64  `json:"order_id,omitempty"`
+	OrderNo  string `json:"order_no"`
 	PublicNo string `json:"public_no"`
 	Store    string `json:"store"`
 	// Token is the customer's address of the order page.
@@ -264,7 +268,7 @@ type RiderChatView struct {
 
 func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 	window := a.riderChatWindow()
-	out := &RiderChatView{OrderID: t.OrderID, PublicNo: t.PublicNo, Store: t.Store, Side: v.side(),
+	out := &RiderChatView{OrderID: t.OrderID, OrderNo: t.OrderNo, PublicNo: t.PublicNo, Store: t.Store, Side: v.side(),
 		Open: t.open(window), Delivering: t.EndedAt == nil, WindowHours: int(window / time.Hour),
 		Quick: riderQuick[v.side()], Messages: []RiderMessage{}}
 	if out.Quick == nil {
@@ -276,7 +280,7 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 	}
 	switch out.Side {
 	case "customer":
-		out.Token = a.orderToken(t.nonce)
+		out.Token, out.OrderID = a.orderToken(t.nonce), 0
 		out.Peer = RiderChatPeer{Name: t.RiderName}
 		out.PeerReadID, out.Unread = t.RiderReadID, t.CustomerUnread
 		// the rider's own number is a second way to reach them while the conversation is open
@@ -790,7 +794,9 @@ func (a *App) RiderMediaPoster(ctx context.Context, token string) ([]byte, error
 
 // RiderChatCard is a conversation on someone's list.
 type RiderChatCard struct {
-	OrderID    int64     `json:"order_id"`
+	// OrderID: the rider's list; the customer's knows it by OrderNo
+	OrderID    int64     `json:"order_id,omitempty"`
+	OrderNo    string    `json:"order_no"`
 	Token      string    `json:"token,omitempty"`
 	PublicNo   string    `json:"public_no"`
 	Store      string    `json:"store"`
@@ -804,6 +810,7 @@ type RiderChatCard struct {
 	// ClosedAt: when the conversation closed (or will close), once the order ended
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
 	BranchID int64      `json:"-"`
+	conv     int64      // the order, for the customer's inbox, which does not show it
 }
 
 // RiderChats lists the viewer's conversations: the ones that are open or
@@ -831,13 +838,14 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCar
 			return nil, err
 		}
 		c.LastText = a.lastWords(ctx, "rider_threads", t.OrderID, c.LastText, sealed)
-		c.OrderID, c.PublicNo, c.Store, c.LastAt, c.Open, c.BranchID = t.OrderID, t.PublicNo, t.Store, t.LastAt, t.open(window), t.BranchID
+		c.OrderID, c.OrderNo, c.PublicNo, c.Store, c.LastAt, c.Open, c.BranchID = t.OrderID, t.OrderNo, t.PublicNo, t.Store, t.LastAt, t.open(window), t.BranchID
 		if t.EndedAt != nil {
 			closed := t.EndedAt.Add(window)
 			c.ClosedAt = &closed
 		}
 		if v.side() == "customer" {
 			c.Token, c.Peer, c.Unread = a.orderToken(t.nonce), t.RiderName, t.CustomerUnread
+			c.conv, c.OrderID = t.OrderID, 0
 		} else {
 			c.Peer, c.Unread = t.CustomerName, t.RiderUnread
 		}

@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"fmt"
+	"net/url"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/orderno"
@@ -104,4 +105,50 @@ func orderIDIn(v any, id int64, at string) string {
 		}
 	}
 	return ""
+}
+
+// The customer's rider chat goes by the order's number (docs/ORDER_NO_DESIGN.md
+// §5.2): the chat, the list, the inbox row, the search and the settings; the
+// order's internal id there is not found.
+func TestCustomerRiderChatByOrderNo(t *testing.T) {
+	f := newFixture(t)
+	owner, rider := login(t, f.owner), login(t, f.rider)
+	cust := verifiedCustomer(t)
+	id, token := f.order(t, cust)
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": 1})
+	o := packed(t, id)
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/assign-rider", id), map[string]any{"rider_id": f.riderID, "expected_version": o["version"]})
+	no := o["order_no"].(string)
+	rider.want(200, "", "POST", fmt.Sprintf("/rider/chat/%d/messages", id), map[string]any{"kind": "text", "text": "到楼下了"})
+
+	pages := map[string]map[string]any{
+		"chat":  cust.want(200, "", "GET", "/customer/rider-chat/"+token, nil),
+		"chats": cust.want(200, "", "GET", "/customer/rider-chats", nil),
+		"inbox": cust.want(200, "", "GET", "/customer/inbox", nil),
+		"find":  cust.want(200, "", "GET", "/customer/inbox/rider/"+no+"/find?q="+url.QueryEscape("楼下"), nil),
+	}
+	for name, page := range pages {
+		if where := orderIDIn(page, id, ""); where != "" {
+			t.Fatalf("the customer's %s carries the order's id at %s: %v", name, where, page)
+		}
+	}
+	if pages["chat"]["order_no"] != no {
+		t.Fatalf("the chat's order: %v", pages["chat"]["order_no"])
+	}
+	var row map[string]any
+	for _, r := range pages["inbox"]["rows"].([]any) {
+		if r := r.(map[string]any); r["kind"] == "rider" {
+			row = r
+		}
+	}
+	if row == nil || row["key"] != no || row["id"] != float64(0) {
+		t.Fatalf("the inbox row: %v", row)
+	}
+	if hits := pages["find"]["hits"].([]any); len(hits) != 1 || hits[0].(map[string]any)["key"] != no {
+		t.Fatalf("found in the chat: %v", hits)
+	}
+	cust.want(200, "", "PUT", "/customer/inbox/rider/"+no, map[string]any{"pin": true})
+	cust.want(200, "", "GET", "/customer/inbox/rider/"+no+"/media", nil)
+	cust.want(404, "NOT_FOUND", "PUT", fmt.Sprintf("/customer/inbox/rider/%d", id), map[string]any{"pin": true})
+	verifiedCustomer(t).want(404, "NOT_FOUND", "GET", "/customer/inbox/rider/"+no+"/media", nil)
 }

@@ -10,7 +10,7 @@ import { mmss, type RiderSide } from './riderChat'
 import { native, platform, plugin } from './views/work/native'
 
 export interface Call {
-  id: number; order_id: number; token?: string; public_no: string; store: string
+  id: number; order_id?: number; token?: string; public_no: string; store: string // order_id: the rider's side only
   peer: string; peer_role: 'customer' | 'rider'; mine: boolean
   state: 'ringing' | 'active' | 'ended'; result: '' | 'ok' | 'missed' | 'cancelled' | 'declined' | 'busy' | 'dropped'
   started_at: string; answered_at: string | null; sec: number; now: string; ring_sec: number; max_sec: number

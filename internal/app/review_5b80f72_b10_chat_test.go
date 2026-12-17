@@ -219,7 +219,7 @@ func TestReviewB10PinArchived(t *testing.T) {
 	in, err := a.CustomerInbox(ctx, cust, nil)
 	noErr(t, err)
 	for _, r := range in.Rows {
-		if r.Kind == app.InboxRider && r.ID == o.ID {
+		if r.Kind == app.InboxRider && r.Key == o.OrderNo {
 			if !r.Pinned || r.Archived {
 				t.Fatalf("pinned: %+v", r)
 			}
