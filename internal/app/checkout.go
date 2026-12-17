@@ -554,6 +554,19 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 		if err != nil {
 			return err
 		}
+		// paid another way than cash after all: the cash rounding taken back
+		// (LQ5); what a rider collected stays cash taken
+		if in.Type != "cash" {
+			var rider bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cash_collections WHERE order_id=$1)`, o.ID).Scan(&rider); err != nil {
+				return err
+			}
+			if !rider {
+				if err := undoCash(ctx, tx, o.ID, actor); err != nil {
+					return err
+				}
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type=$2, pay_channel_id=$3, pay_method=$4, version=version+1,
 			updated_at=now() WHERE id=$1`, o.ID, in.Type, ch, name); err != nil {
 			return err

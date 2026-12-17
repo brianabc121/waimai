@@ -3,7 +3,7 @@
 // examples of the design, worked out by hand.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cashKeys } from '../src/cashKeys.ts'
+import { cashKeys, cashRound } from '../src/cashKeys.ts'
 
 const rule = (country, notes, verified = true) => ({ country, currency: '', notes, coins: [], min_unit: 1, rounding: 'down',
   big_notes: [], float_suggest: 0, habit: '', verified })
@@ -29,4 +29,30 @@ test('a country not checked: round 1, 2 and 5 of the currency', () => {
 test('nothing to take, no keys', () => {
   assert.deepEqual(cashKeys(0, PH), [])
   assert.deepEqual(cashKeys(-100, null), [])
+})
+
+// docs/CASH_CHANGE_DESIGN.md §5.2 and the samples LQ-S3, LQ-S5, LQ-S10, worked
+// out by hand; the rule of pricing.CashRound (Go: TestCashRoundSamples)
+test('cash taken to the smallest unit', () => {
+  assert.equal(cashRound(36310, 100, 'down'), 10) // ₱363.10 → 363
+  assert.equal(cashRound(17448, 100, 'down'), 48) // ₱174.48 → 174
+  assert.equal(cashRound(17460, 100, 'nearest'), -40) // ₱174.60 → 175
+  assert.equal(cashRound(17450, 100, 'nearest'), -50) // a half goes up
+  assert.equal(cashRound(17449, 100, 'nearest'), 49)
+  assert.equal(cashRound(22347, 5, 'down'), 2) // RM223.47 → 223.45
+  assert.equal(cashRound(22348, 5, 'down'), 3)
+  assert.equal(cashRound(22347, 5, 'nearest'), 2) // → 223.45
+  assert.equal(cashRound(22348, 5, 'nearest'), -2) // → 223.50
+  assert.equal(cashRound(36300, 100, 'down'), 0) // already whole
+  assert.equal(cashRound(1235, 10, 'nearest'), -5) // NZ$12.35 → 12.40
+  assert.equal(cashRound(18565000, 100000, 'down'), 65000) // ₫185,650 → 185,000
+})
+
+test('nothing to round: no unit, none, nothing due', () => {
+  assert.equal(cashRound(36310, 0, 'down'), 0)
+  assert.equal(cashRound(36310, 1, 'down'), 0)
+  assert.equal(cashRound(36310, 100, 'none'), 0)
+  assert.equal(cashRound(36310, 100, undefined), 0)
+  assert.equal(cashRound(0, 100, 'down'), 0)
+  assert.equal(cashRound(-10, 100, 'down'), 0)
 })

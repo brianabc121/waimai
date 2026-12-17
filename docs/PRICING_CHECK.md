@@ -353,15 +353,17 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 第一批（出发后改价）**不改计价引擎、不另算钱**：改的还是“结账优惠”（打折、抹零、改实收，C9），照旧走 `loadMoney → withAdjust → priceMoney → saveMoney`，只是能改的时候变长了、多记一条改动记录、送达时多一道核对。改价面板的“门口要收 ₱399 → ₱364”是同一段代码在事务里跑一遍再回滚（`PreviewOrderAdjust`，`doorDue`、`paySide` 前后各算一次），页面不算钱。LQ4–LQ10（现金凑整、顾客说用多少钱付、骑手零钱）在第二、三批。
 
-第二批下①（现金凑整，骑手收现金）**给计价引擎加了最后一个阶段 `StageCash`**（C3、C5、C8、C9、C11）：收现金那一刻按国家现金表的最小单位凑整（`pricing.CashRound`），凑掉的钱进订单 `cash_round`，走 `loadMoney → priceMoney（moneyIn.Cash）→ saveMoney`，流水一条 `cash_round`（`takeCash`，`internal/app/cash_round.go`）。骑手页面、改价面板、推送说的门口要收都是凑过的（`cashDoorDue`），门口扫码付的不凑（`doorDue`）。堂食、自取柜台、服务单、集运自提收现金凑整在第二批下②。
+第二批下①（现金凑整，骑手收现金）**给计价引擎加了最后一个阶段 `StageCash`**（C3、C5、C8、C9、C11）：收现金那一刻按国家现金表的最小单位凑整（`pricing.CashRound`），凑掉的钱进订单 `cash_round`，走 `loadMoney → priceMoney（moneyIn.Cash）→ saveMoney`，流水一条 `cash_round`（`takeCash`，`internal/app/cash_round.go`）。骑手页面、改价面板、推送说的门口要收都是凑过的（`cashDoorDue`），门口扫码付的不凑（`doorDue`）。
+
+第二批下②（柜台收现金凑整）**不再改引擎**，同一个 `takeCash` 接到另外几处收现金的地方：堂食结账（`CloseTable`）、服务单收款（`PayService`）、自取单交给顾客（`handoff`，集运自提点交件也走它）。柜台的现金要收在结账优惠存好之后算（`counterCash`），实收不能少于凑过的数；事后把付款方式改成别的（`SetOrderPayment`）时凑整退回（`undoCash`）。凑过整的单不再重新算价（`saveMoney` 只存 `cash_round` 没变的）。页面上堂食结账、服务单收款、订单页、集运自提点都按同一套规则显示“现金收”（前端 `web/src/cashKeys.ts` 的 `cashRound` 和 `pricing.CashRound` 一样算，`web/tests/cashkeys.test.mjs`）。
 
 | 编号 | 规则 |
 |---|---|
 | LQ1 | **骑手出发后能改结账优惠**（`adjustable`、`adjustWhy`）：自己骑手送的外卖单（含代客、商城、网店）在 `out_for_delivery`、`arrived`、`delivery_failed`（送失败带回、没重新出发）时能改，**送达就关**；门口收过钱（有 `cash_collections`）回 409 `COLLECTED`；平台单照旧不能（D10）；自取单取走就关（照旧）。**出发后或已付清的单只能改低**：新应付大于现在的应付回 409 `AMOUNT_UP`（去掉折扣也算变高，要多收只能改地址手填配送费，GZ9）。算法照旧：活动、券、配送费都用订单快照，打折只打商品还剩的钱，抹零、改实收只降应付。检查（`money_check.go` 的 LQ1）：没有一条 `adjust` 流水晚于这张单的核款记录 |
 | LQ2 | **出发后改必须写原因，记一条改动记录**：出发后（订单 `adjust_departed`）改了折扣没写原因回 422 `REASON_REQUIRED`。应付真的变了才在 `order_changes` 记一行：`reason = discount`、原因写 `reason_note`、字段只有 `amount`（门口要收改前改后）、`total_from`、`total_to`，配送费那两列为空（迁移 00292 的约束管着）；当时派了骑手就记 `rider_id`，骑手点“知道了”写 `rider_seen_at`（和改地址共用）。金额流水照旧一条 `adjust`，**`ref_id` = 这行改动记录的 id**；审计 `order.adjusted` 带 `after_departure: true` 和 `change_id`。推送骑手“💵 ₱399 → ₱364 · 原因”，顾客只收站内消息“应付 ₱399 → ₱364”（不发短信、不写原因）；Webhook 发 `order.amount_changed`（`previous.total` 是改前应付）。检查（LQ2）：每行 `discount` 改动记录在流水里正好有一条 `ref_id` 指向它的 `adjust`，流水的应付 = `total_to`、应付 − 变化 = `total_from`；带 `ref_id` 的 `adjust` 条数 = 这种改动记录的行数 |
 | LQ3 | **送达核对门口要收**（`RiderDeliverChecked`）：骑手点送达必须带 `expect_due`（他页面上的门口要收；不带回 422 `UPDATE_APP`），和订单现在的门口要收（`doorDue`，和骑手页面一样算：没付清时 = 应付 − 余额付的 − 次卡付的 − 门口已收的，付清了是 0；**收现金时是凑过整的 `cashDoorDue`**，LQ4）不一样回 409 `AMOUNT_CHANGED{expected, due}`，**什么都不记**（不写核款、不改订单状态）。不只管改价：改地址手填配送费（GZ9）、余额退回（P4）都会让门口要收变，一律核对；在线付的单也核对 |
-| LQ4 | **现金凑整只凑现金那部分**（零钱方案第二批下①，`cashRoundFor`、`pricing.CashRound`）：现金要收 = 门口要收（`doorDue`：应付 − 余额付的 − 次卡付的 − 已预付的）；凑掉的 = 按店铺国家的现金表（`cash_rules`，**平台核对过**、币种就是订单币种）的最小单位：向下 = 现金要收 mod 单位；按当地规则四舍五入 = 余数不到单位一半的减掉，到了一半的向上补齐（为负）；国家没核对、店铺关了“现金收款凑整”（`branches.cash_rounding`，默认开）、店铺币种不是本国的都不凑。门口扫码付、刷卡、余额付不凑。骑手页面、改价面板（`PreviewOrderAdjust` 的门口要收）、骑手推送、改动记录的“门口要收”、顾客说的面额（LQ7 `TENDER_SHORT`）都按凑过的数（`cashDoorDue`；骑手页面 `Order.cash_due`、`cash_off`）；骑手选“顾客在线付”时按没凑的数核对。配送调度页每单的门口要收、栏底合计和店员替骑手确认送达（PS1、PS2）也按凑过的数，确认送达时现金在 `deliverTx` 里凑 |
-| LQ5 | **凑整在收现金那一刻记账**（`takeCash`，骑手点送达选现金时，在写核款记录之前）：用订单自己的快照重新算一遍，最后一个阶段 `StageCash` 减掉凑的钱（C11；抹零、改实收照旧，改实收的数是凑之前的应付，C9），存 `orders.cash_round`（向下为正、向上为负），应付 = 原应付 − `cash_round`，金额流水一条 `cash_round`，变化 = −`cash_round`；核款记录的应收是凑过的。只记一次（已经凑过的不再凑）；送达后不能再改价（LQ1），之后**按商品退款时凑掉的钱和抹零一样留在订单上**：退款建议 =（去掉之前退过的单 − 抹零 − 现金凑整）−（再去掉这次的单 − 抹零 − 现金凑整），都不低于 0（`refundTotal`），最多退收到的（D7b）。检查（`money_check.go` 的 LQ5）：`cash_round` ≠ 0 的单必须收过现金（`pay_type = cash` 或有核款记录），流水里正好一条 `cash_round`、变化 = −`cash_round`；`cash_round` = 0 的单没有这种流水；D2、R2 都把它算进去 |
+| LQ4 | **现金凑整只凑现金那部分**（零钱方案第二批下①，`cashRoundFor`、`pricing.CashRound`）：现金要收 = 门口要收（`doorDue`：应付 − 余额付的 − 次卡付的 − 已预付的）；凑掉的 = 按店铺国家的现金表（`cash_rules`，**平台核对过**、币种就是订单币种）的最小单位：向下 = 现金要收 mod 单位；按当地规则四舍五入 = 余数不到单位一半的减掉，到了一半的向上补齐（为负）；国家没核对、店铺关了“现金收款凑整”（`branches.cash_rounding`，默认开）、店铺币种不是本国的都不凑。门口扫码付、刷卡、余额付不凑。骑手页面、改价面板（`PreviewOrderAdjust` 的门口要收）、骑手推送、改动记录的“门口要收”、顾客说的面额（LQ7 `TENDER_SHORT`）都按凑过的数（`cashDoorDue`；骑手页面 `Order.cash_due`、`cash_off`）；骑手选“顾客在线付”时按没凑的数核对。配送调度页每单的门口要收、栏底合计和店员替骑手确认送达（PS1、PS2）也按凑过的数，确认送达时现金在 `deliverTx` 里凑。**柜台（第二批下②）**：堂食结账、服务单收款、自取交给顾客、集运自提点交件，选现金时现金要收 = 结账优惠之后的应付 − 余额付的 − 次卡付的，按同一个单位凑（`counterCash`）；刷卡、在线付不凑；服务单的小费照给的数，不凑。页面按同一套算（前端 `cashRound`，订单详情 `cash_due`、`cash_off` 给所有没付的非平台单） |
+| LQ5 | **凑整在收现金那一刻记账**（`takeCash`，骑手点送达选现金时，在写核款记录之前）：用订单自己的快照重新算一遍，最后一个阶段 `StageCash` 减掉凑的钱（C11；抹零、改实收照旧，改实收的数是凑之前的应付，C9），存 `orders.cash_round`（向下为正、向上为负），应付 = 原应付 − `cash_round`，金额流水一条 `cash_round`，变化 = −`cash_round`；核款记录的应收是凑过的。只记一次（已经凑过的不再凑）；送达后不能再改价（LQ1），之后**按商品退款时凑掉的钱和抹零一样留在订单上**：退款建议 =（去掉之前退过的单 − 抹零 − 现金凑整）−（再去掉这次的单 − 抹零 − 现金凑整），都不低于 0（`refundTotal`），最多退收到的（D7b）。**柜台**（第二批下②）在结账优惠存好之后凑（堂食、服务单）、交给顾客那一刻凑（自取、集运自提），实收不能少于凑过的数（少了 `VALIDATION`），实收 = 顾客给的，找零按凑过的数算。**事后改付款方式**（`SetOrderPayment`，没有核款记录的单）改成刷卡或在线付：凑整退回（`undoCash`：`cash_round` 回 0，应付回到凑之前，流水一条 `cash_round` 变化 = +原来凑的，实收补到应付）；再改回现金不再凑（不是收现金那一刻）。**凑过整的单不再重新算价**：`saveMoney` 只存 `cash_round` 为 0 或没变的（数据库条件），别的写法一律 `INVALID_STATE`。检查（`money_check.go` 的 LQ5）：`cash_round` ≠ 0 的单必须收过现金（`pay_type = cash` 或有核款记录），流水里 `cash_round` 的变化合计 = −`cash_round`（凑过又退回的是一负一正，合计 0）；D2、R2 都把它算进去 |
 | LQ6 | **凑整进对账另列**：对账“结账优惠”卡片里单独一项“现金凑整”（`ReconDiscounts.cash_round`，店铺出资，算进优惠合计，不进结账优惠记录）；营业额按凑过的应付算；班次报表的优惠、总部销售和库存报表的“抹零”都加上它；按品牌相加 = 合计（规则 R） |
 | LQ7 | **顾客说的面额不进金额**（第二批上，docs/CASH_CHANGE_DESIGN.md 第 5.3 节，Q12）：顾客结算页、代客下单可以填“用多少钱付”，存 `orders.cash_tender`，只有外卖单、下单时门口还要收钱（`doorDue` > 0）才存，少于门口要收回 422 `TENDER_SHORT`（`details.due`），自取单回 `VALIDATION`，已付清的不存。它**不是任何金额的输入**：计价引擎、流水、对账都不读它，订单金额变了也不改它。骑手页面按它算“要找多少”，送达页默认填它（骑手照实改，`collected_amount` 照 P13）；后来门口要收超过了它（如 GZ9 出发后改地址手填配送费），骑手推送标题换成“金额变了，顾客说的钱不够，先联系顾客”（`sys.push.rider.tender_short`），页面写“还差多少”；顾客只给了说的数就照收，少收的照 P2 记在收款记录里。现金表（`cash_rules`，平台核对后才生效）只决定各处收现金的快捷金额，不动钱 |
 | LQ11 | **已付清的单也能改低**（出门前、出发后都能；Q4 A）：余额付的那份先退回余额（P4，`settleTenders`，BALANCE_CHECK.md B-S58）；代客记了已付（`payment_method = prepaid`）的，多收 = 预付的 + 余额付的 − 新应付，按 P6 退给顾客，骑手在路上的门口不收也不退（P9），送达后店员按原方式退。别的方式付清的（网上付、门口扫码已付）照旧不能改（`INVALID_STATE`，why `paid`），只能按商品退款 |
@@ -482,6 +484,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 91 | 撤回出发后换人送（规则 PS4，样例 PS-S5）：F 300.00 Jun 取了还没离店；有现金记录时撤回出发 → `COLLECTED`；撤回、改派 Mark → 替 Jun 确认 `NOT_THEIRS`，替 Mark 确认收 300.00，现金在 Mark 名下，Jun 手里 0 | `TestPricingSamplePSS5_UndoThenAnotherRider` |
 | 92 | 骑手回来了的边界（规则 PS1、PS2）：没有单、结果不对、送失败没写原因、实收是负数、同一单两次 → `VALIDATION`；A 看到的门口要收是 380.00（其实 379.00）→ `AMOUNT_CHANGED` 带 A 和 379.00，和 C 一起什么都不记；别的店的单 → `NOT_FOUND`；C 骑手自己在手机上点了送达，店员再确认就跳过，现金只记一次；A 送失败带回、审计记店员和骑手，中栏门口要收合计 379.00；B 已付，右栏合计 0。预付单老代码多扣的余额，店员替骑手确认和骑手自己点送达一样退回（BALANCE_CHECK.md B-S59） | `TestRiderBackEdges`、`TestBalanceSampleBS59_DeskDeliversForRider` |
 | 93 | 骑手收现金凑整（零钱方案第二批下①，规则 LQ4、LQ5、LQ6，样例 LQ-S3、LQ-S4、LQ-S5）：菲律宾现金表核对后（₱1，向下），379.00 的套餐满 300 减 30 → 398.00 货到付款，出发后 9 折 → 363.10，改价面板和骑手推送“💵 ₱398 → ₱363”、骑手页面门口要收 363.00（已抹去 0.10）；按 363.10 点送达 → `AMOUNT_CHANGED`（`details.due` 36300），按 363.00 → 应付 363.00、`cash_round` 0.10、流水 cash_round −0.10、核款应收 363.00；同一单门口扫码付 → 按 363.00 核对 `AMOUNT_CHANGED`（36310），按 363.10 → 不凑；对账现金凑整 0.10。余额付 40.00 → 现金 323.10 收 323.00、应付 363.00；余额付 40.10 → 现金 323.00 不凑、应付 363.10。5 分单位：223.47 向下 223.45、223.48 向下 223.45，四舍五入 223.47 → 223.45、223.48 → 223.50（`cash_round` −0.02）；店铺关了凑整 → 收 223.48；国家没核对 → 不凑。凑过整的单退款：379.00 + 159.00 打 9 折 506.20 收 506.00（凑 0.20），退卤肉饭（店铺原因）建议 135.12，再退套餐建议 370.88，退完正好 506.00。配送调度（PS-S1 那一趟）：C 门口要收 148.50 → 现金 148.00，右栏合计 379.00 + 148.00 = 527.00；店员按 148.50 替骑手确认 → `AMOUNT_CHANGED`（148.00）整批不记，按 148.00 → C 应付 248.00、凑 0.50，骑手手里 527.00 | `TestPricingSampleLQS3_CashRound`、`TestPricingSampleLQS4_BalanceThenCash`、`TestPricingSampleLQS5_FiveCents`、`TestCashRoundRefund`、`TestCashRoundRiderBack`、`TestCashRoundSamples` |
+| 94 | 柜台收现金凑整（零钱方案第二批下②，规则 LQ4、LQ5，样例 LQ-S10、LQ-S11、LQ-S12）：菲律宾现金表核对后（₱1，向下）：堂食 174.48 选现金，实收 173.99 → `VALIDATION`，200.00 → 应付 174.00、`cash_round` 0.48、流水 cash_round −0.48、实收 200.00（找 26.00）；另一桌刷卡 → 174.48 不凑。代客自取单 174.48 交给顾客（没选付款方式按现金）→ 应付 174.00、实收 174.00，再点一次不变；事后改成刷卡 → 174.48、`cash_round` 0、实收 174.48、流水 cash_round +0.48（合计 0）；再改回现金 → 不凑。台球 180.00（含 12% 税 19.29）收款时改实收 179.60、现金 178.99 → `VALIDATION`，179.00 → 应付 179.00、抹 0.40、凑 0.60、税还是 19.29 | `TestPricingSampleLQS10_TableBill`、`TestPricingSampleLQS11_PickupThenCard`、`TestPricingSampleLQS12_ServiceTyped`、`TestPricingCheckSamples`（LQ-S10、LQ-S12）、`TestDineCheckoutDiscount`、`TestStaffOrderDiscountAndPrepaid`；前端 `web/tests/cashkeys.test.mjs` |
 | 95 | 交给外部跑腿（配送调度第二批下，规则 PS5、PS6，样例 PS-S4）：D 420.00 在线付清、E 300.00 货到付款，都打包好了，中栏门口要收合计 300.00；E 交跑腿 → `NOT_PAID`，E 不动；手填不对（没平台、没跑腿费、跑腿费是负数、跟踪链接不是 http）→ `VALIDATION`；D 交 Lalamove 跑腿费 95.00 → 在路上、没有骑手、仍 420.00 已付，再点一次不重复，换个单号 `COURIER_ALREADY`；右栏门口要收 0；跑腿送达 → 送达已付、不记现金、审计带 courier；G 256.00 已付交 GrabExpress 80.00 后取消、跑腿费改 0 → 回中栏没派；派给 Jun 后再交跑腿 → `HAS_RIDER`；对账营业额只多 G 的 256.00、钱箱不变，外部跑腿费 2 条 95.00 | `TestPricingSamplePSS4_Courier`；httpapi `TestCourierOverHTTP` |
 | 96 | 余额全付的单交外部跑腿（规则 PS5，BALANCE_CHECK.md B-S60）：顾客店铺余额 300.00，C 248.50 全用余额付、门口要收 0 → 能交跑腿；跑腿送达 → 已付（余额），不记现金，余额还是 51.50，账本 `store_refund` −300.00、`store_sales` +248.50，全账本平 | `TestBalanceSampleBS60_CourierBalancePaid` |
 | 97 | 忙碌程度（规则 PS7，样例 PS-S6）：配送区 25 分钟，正常时报价 379.00（配送费 49.00）、预计 25 分钟；切到很忙 → 报价一分不变、预计 55 分钟，很忙之前接的单承诺时间按 +0、之后接的按 +30；不忙 → 10 分钟，配送区 15 分钟时 5 分钟（不少于 5）；店主改分钟：不是 4 个、超出 −60 到 120、越忙越少 → `VALIDATION`；档位 4 → `VALIDATION`；改成 −10、0、20、40 后报价还是一样 | `TestPricingSamplePS7_BusyMovesTimeOnly`；httpapi `TestCourierOverHTTP` |
@@ -2311,6 +2314,28 @@ GZ-S1 的店（马卡蒂 CBD 49.00、萨尔塞多村 69.00），不设税、服�
 
 - 退卤肉饭（店铺原因，活动按剩下的商品留它的那一份）：活动 30.00 × 379 ÷ 538 = **21.13**，379.00 − 21.13 = 357.87，9 折减 **35.79**，剩 322.08 + 49.00 = 371.08；凑掉的 0.20 留在订单上：371.08 − 0.20 = **370.88**；建议退 506.00 − 370.88 = **135.12**（等于卤肉饭自己的：159.00 − 活动分摊 8.87 − 打折分摊 15.01）
 - 再退套餐（最后一件，退还没退的全部）：506.00 − 135.12 = **370.88**；退完合计 **506.00** = 应付（D7）
+
+### LQ-S10 堂食结账收现金（`TestPricingCheckSamples`、真库测试 `TestPricingSampleLQS10_TableBill`，规则 LQ4、LQ5）
+
+菲律宾现金表平台已核对（₱1，向下）。一桌点了一件 174.48 的商品，没有税和服务费，应付 **174.48**。
+
+- 选现金：现金要收 174.48 → 凑掉 **0.48**，收 **174.00**；顾客给 173.99 → 不够（`VALIDATION`）；给 200.00 → 找 **26.00**，应付 **174.00**，`cash_round` 0.48，流水 cash_round **−0.48**，实收 200.00
+- 另一桌一样的单刷卡：不凑，应付 **174.48**
+
+### LQ-S11 自取单交给顾客时收现金，事后改成刷卡（真库测试 `TestPricingSampleLQS11_PickupThenCard`，规则 LQ4、LQ5）
+
+同一家店，代客下的自取单 174.48，没选付款方式（交给顾客时按现金）。
+
+- 交给顾客：应付 **174.00**，`cash_round` 0.48，实收 174.00，流水 cash_round **−0.48**；再点一次交给顾客不变
+- 店员事后改成“刷卡”：凑整退回，应付 **174.48**，`cash_round` 0，实收补到 **174.48**，流水 cash_round **+0.48**（两条合计 0）
+- 再改回“现金”：只是改记录，不是收现金那一刻，不再凑，应付还是 **174.48**
+
+### LQ-S12 服务单收款时改实收再收现金（`TestPricingCheckSamples`、真库测试 `TestPricingSampleLQS12_ServiceTyped`，规则 LQ4、LQ5、C9、C11）
+
+台球桌 40 分钟两段 = **180.00**，含 12% 税：180.00 × 12 ÷ 112 = 19.2857 → **19.29**。
+
+- 收款时改实收 **179.60**（原因“熟客”）：抹掉 **0.40**
+- 选现金：现金要收 179.60 → 凑掉 **0.60**，收 **179.00**；给 178.99 → `VALIDATION`；给 179.00 → 应付 **179.00**，抹零 0.40，`cash_round` 0.60，税还是 **19.29**（C11 不改税）
 
 ### LQ-S8 余额全付的单出发后改实收（`TestPricingCheckSamples`（另有 “LQ5 改实收 350.50 后现金收 350”：改实收 350.50 再现金凑整 0.50，应付 350.00，C9 按凑之前的数）、真库测试 `TestBalanceSampleLQS8_PaidThenLowerOnTheWay`，规则 LQ11、P4、P6、C9；BALANCE_CHECK.md B-S58）
 

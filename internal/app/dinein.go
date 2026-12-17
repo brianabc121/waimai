@@ -808,7 +808,12 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 				in.AmountReceived = due // a card or an online payment is for the exact amount
 			}
 		}
-		if in.AmountReceived < due {
+		// cash taken to the smallest unit of the country (LQ4)
+		cashOff, err := counterCash(ctx, tx, o.ID, due, in.PayType)
+		if err != nil {
+			return err
+		}
+		if in.AmountReceived < due-cashOff {
 			return ErrValidation("the amount received is less than the bill")
 		}
 		// The dine-in promotion takes its quota only now: an open table holds none.
@@ -844,6 +849,13 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 				"round_off": adjusted.Totals.RoundOff}); err != nil {
 				return err
 			}
+		}
+		// the cash rounded now it is taken, after the discount (LQ5)
+		if cashOff != 0 {
+			if _, err := takeCash(ctx, tx, o.ID, due, actor); err != nil {
+				return err
+			}
+			total -= cashOff
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='dined', payment_status='paid',
 			amount_received=$2, payment_note=$3, pay_method=$4, pay_type=$5, pay_channel_id=$6, completed_at=now(),

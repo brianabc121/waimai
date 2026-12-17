@@ -385,6 +385,20 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"PS-S5 F 撤回出发后换人送", Input{
 			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S10 a table's bill of 174.48 (no tax, no service charge) paid in cash at the
+		// counter, to ₱1 down: 0.48 off, 174.00 paid.
+		{"LQ-S10 堂食 174.48 现金收 174", Input{
+			Lines:       []Line{{Key: "a48", Amount: 17448}},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 48}}},
+			want{cash: 48, total: 17400, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S12 a service of 180.00, 12% tax included (180.00 × 12 ÷ 112 = 19.2857 → 19.29),
+		// 179.60 typed at checkout (0.40 off), paid in cash to ₱1 down: 0.60 off, 179.00 paid;
+		// the tax stays 19.29 (C9, C11).
+		{"LQ-S12 服务单改实收 179.60 后现金收 179", Input{
+			Lines: []Line{{Key: "table", Amount: 18000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "set_total", Stage: StageRound, Amount: 17960},
+				{Kind: "cash_round", Stage: StageCash, Amount: 60}}},
+			want{round: 40, cash: 60, tax: 1929, total: 17900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{1929}}},
 		// PS-S4 (rules PS5, PS6): an outside courier takes D, paid online; E, cash at the door, is refused.
 		// The courier's 95.00 is in no total: what the order costs is the same.
 		{"PS-S4 D 在线付清，交 Lalamove", Input{

@@ -61,7 +61,8 @@ func cashDoorDue(ctx context.Context, tx pgx.Tx, orderID int64) (int64, error) {
 // order is priced again from its own snapshot with the rounding as the last
 // stage (after a round-off or a typed amount to pay), the money ledger gets a
 // row cash_round; it returns what is due in cash now. Once only: an order
-// rounded already stays as it is.
+// rounded already stays as it is. Called once what is due is final (a
+// discount at checkout given in the same step already saved).
 func takeCash(ctx context.Context, tx pgx.Tx, orderID, due int64, actor Actor) (int64, error) {
 	r, err := cashRoundFor(ctx, tx, orderID, due)
 	if err != nil || r == 0 {
@@ -74,44 +75,81 @@ func takeCash(ctx context.Context, tx pgx.Tx, orderID, due int64, actor Actor) (
 	if m.CashRound != 0 {
 		return due, nil
 	}
+	if err := saveCash(ctx, tx, orderID, m, r, actor); err != nil {
+		return 0, err
+	}
+	return due - r, nil
+}
+
+// undoCash takes back the rounding of an order whose cash it was rounded
+// for, when the payment is recorded afterwards as made another way (a card,
+// online: LQ5): the order is what it came to before, the ledger has a row
+// cash_round adding it back, and what was received is at least what is
+// paid now.
+func undoCash(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
+	m, err := loadMoney(ctx, tx, orderID)
+	if err != nil || m.CashRound == 0 {
+		return err
+	}
+	// saveMoney prices only an order not rounded, or rounded the same
+	if _, err := tx.Exec(ctx, `UPDATE orders SET cash_round = 0 WHERE id=$1`, orderID); err != nil {
+		return err
+	}
+	if err := saveCash(ctx, tx, orderID, m, 0, actor); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE orders SET amount_received = total - credit_paid - pack_paid
+		WHERE id=$1 AND amount_received IS NOT NULL AND amount_received < total - credit_paid - pack_paid`, orderID)
+	return err
+}
+
+// saveCash prices the order m again from its own snapshot with cash rounded
+// by r (0 for none) and saves it, with its line in the ledger.
+func saveCash(ctx context.Context, tx pgx.Tx, orderID int64, m *orderMoney, r int64, actor Actor) error {
 	var promo *Promotion
 	var off Discount
 	if m.Promo != nil && m.PromoAmount > 0 {
 		promo, off = m.Promo, promoOn(m.Promo.Kind, m.PromoAmount)
 	}
 	in := m.input(nil, m.Dish, promo, off)
+	before := m.Total + m.CashRound // what was to pay before the cash
 	switch m.AdjMode {
 	case "round":
 		in.Round = &Adjust{Mode: "round", Amount: m.RoundOff}
 	case "set_total":
-		// the amount typed is what was to pay before the cash
-		in.Round = &Adjust{Mode: "set_total", Amount: m.Total}
+		in.Round = &Adjust{Mode: "set_total", Amount: before}
 	}
 	in.Cash = r
 	p, err := priceMoney(in)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if p.Totals.Total != m.Total-r {
+	if p.Totals.Total != before-r {
 		// the order does not price again to what it says (the money check
 		// reports those): nothing is taken rather than another amount
-		return 0, fmt.Errorf("cash round: order %d prices again at %d, not %d − %d", orderID, p.Totals.Total, m.Total, r)
+		return fmt.Errorf("cash round: order %d prices again at %d, not %d − %d", orderID, p.Totals.Total, before, r)
 	}
 	var branchID int64
 	if err := tx.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1`, orderID).Scan(&branchID); err != nil {
-		return 0, err
+		return err
 	}
 	b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if err := moneyEvent(ctx, tx, "cash_round", 0, actor); err != nil {
-		return 0, err
+		return err
 	}
-	if err := saveMoney(ctx, tx, b, orderID, p, false); err != nil {
-		return 0, err
+	return saveMoney(ctx, tx, b, orderID, p, false)
+}
+
+// counterCash is what to round the cash of due by at a counter (a table's
+// bill, a service, a pick-up handed over) paid in cash: 0 paid another way.
+func counterCash(ctx context.Context, tx pgx.Tx, orderID, due int64, payType string) (int64, error) {
+	if payType != "cash" || due <= 0 {
+		return 0, nil
 	}
-	return due - r, nil
+	return cashRoundFor(ctx, tx, orderID, due)
 }
 
 // refundTotal is what the order comes to, priced for a refund at total (no
@@ -122,17 +160,16 @@ func (m *orderMoney) refundTotal(total int64) int64 {
 	return max(0, total-m.RoundOff-m.CashRound)
 }
 
-// loadCashDue gives each unpaid delivery of a store that rounds cash what is
-// left to take in cash once rounded (Order.CashDue, CashOff), when the
-// rounding changes it: the rider's door page and the desk show it. Cash
-// taken at the counter (dine-in, pick-up, services, parcels) is rounded in
-// batch 2 below ② (docs/CASH_CHANGE_DESIGN.md §14.3).
+// loadCashDue gives each unpaid order of a store that rounds cash (but a
+// delivery platform's) what is left to take in cash once rounded
+// (Order.CashDue, CashOff), when the rounding changes it: the rider's door
+// page, the desk at a pick-up and the bills show it.
 func loadCashDue(ctx context.Context, q Querier, byID map[int64]*Order, ids []int64) error {
 	rows, err := q.Query(ctx, `SELECT o.id, upper(b.country_code), r.min_unit, r.rounding
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 			JOIN cash_rules r ON r.country = upper(b.country_code) AND r.verified_at IS NOT NULL
 		WHERE o.id = ANY($1) AND b.cash_rounding AND o.payment_status = 'unpaid' AND o.cash_round = 0
-			AND o.service_type = 'delivery'`, ids)
+			AND o.order_type <> 'platform'`, ids)
 	if err != nil {
 		return err
 	}

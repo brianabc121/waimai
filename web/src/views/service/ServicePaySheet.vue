@@ -11,6 +11,7 @@ import { pctText } from '../../checkout'
 import type { Adjust, Order, PayChoice, PayOptions, Totals } from '../../types'
 import { lineName, serviceLines, type ServiceCheckout } from '../../service'
 import { packErr, type PackChoice } from '../../packs'
+import { cashOffLine, payCashOff } from '../../cash'
 import AdjustSheet from '../checkout/AdjustSheet.vue'
 import PayPicker from '../checkout/PayPicker.vue'
 import ApproveDialog from '../ApproveDialog.vue'
@@ -96,11 +97,15 @@ const fromCredit = computed(() => Math.min(props.order.credit_paid ?? 0, Math.ma
 const due = computed(() => Math.max(0, tot.value.total - fromCredit.value - packSum.value))
 // cash tips paid with a cash bill come in the same hand
 const cashTips = computed(() => choice.value.type === 'cash' && tipWay.value.type === 'cash' ? tipSum.value : 0)
+// in cash the bill is taken to the smallest unit of the country's money
+// (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4); the tips are as given
+const cashOff = computed(() => choice.value.type === 'cash' ? payCashOff(due.value, payOpts.value) : 0)
+const toTake = computed(() => due.value - cashOff.value)
 const recv = ref('')
 // what was typed as received counts for cash only: paid another way, the
 // sum is taken as due (review 5b80f72 F08-12)
-const received = computed(() => choice.value.type === 'cash' && recv.value ? toMinor(recv.value) : due.value + cashTips.value)
-const change = computed(() => received.value - due.value - cashTips.value)
+const received = computed(() => choice.value.type === 'cash' && recv.value ? toMinor(recv.value) : toTake.value + cashTips.value)
+const change = computed(() => received.value - toTake.value - cashTips.value)
 const ready = computed(() => !!bill.value && !busy.value && change.value >= 0 && (choice.value.type !== 'online' || !!choice.value.channel_id)
   && (!tipSum.value || tipWay.value.type !== 'online' || !!tipWay.value.channel_id) && tipList.value.length === tips.value.length)
 async function pay() {
@@ -157,6 +162,7 @@ async function pay() {
       <div v-if="packSum" class="kv promo" data-testid="svc-pack-sum"><span>{{ t('pk.k.line') }}</span><span>−{{ m(packSum) }}</span></div>
       <div v-if="fromCredit" class="kv promo"><span>{{ t('co.credit_line') }}</span><span>−{{ m(fromCredit) }}</span></div>
       <div class="due"><span>{{ t('dd.due') }}</span><b data-testid="svc-due">{{ m(due) }}</b></div>
+      <div v-if="cashOff" class="kv cash-off" data-testid="svc-cash-off"><span>{{ cashOffLine(cashOff, order.currency) }}</span><b>{{ m(toTake) }}</b></div>
       <PayPicker v-if="due > 0 || tipSum" v-model="choice" :options="payOpts" />
 
       <div v-if="people.length" class="tips" data-testid="svc-tips">
@@ -175,13 +181,13 @@ async function pay() {
       </div>
 
       <template v-if="choice.type === 'cash' && (due > 0 || cashTips)">
-        <label class="recv"><span class="muted">{{ t('dd.received') }}</span><input v-model="recv" inputmode="decimal" :placeholder="((due + cashTips) / 100).toFixed(2)" data-testid="svc-received" /></label>
+        <label class="recv"><span class="muted">{{ t('dd.received') }}</span><input v-model="recv" inputmode="decimal" :placeholder="((toTake + cashTips) / 100).toFixed(2)" data-testid="svc-received" /></label>
         <div class="kv"><span>{{ t('dd.change') }}</span><b :class="{ bad: change < 0 }">{{ change < 0 ? t('dd.short') : m(change) }}</b></div>
       </template>
       </div>
       <div class="sheet-foot">
-        <div v-if="tipSum" class="small muted with" data-testid="svc-with-tips">{{ t('tip.with', { due: m(due), tips: m(tipSum), all: m(due + tipSum) }) }}</div>
-        <button class="btn primary block" :disabled="!ready" data-testid="svc-pay-go" @click="pay">{{ t('bk.pay_go', { amount: m(due + tipSum) }) }}</button></div>
+        <div v-if="tipSum" class="small muted with" data-testid="svc-with-tips">{{ t('tip.with', { due: m(toTake), tips: m(tipSum), all: m(toTake + tipSum) }) }}</div>
+        <button class="btn primary block" :disabled="!ready" data-testid="svc-pay-go" @click="pay">{{ t('bk.pay_go', { amount: m(toTake + tipSum) }) }}</button></div>
     </div>
     <AdjustSheet v-if="adjOpen" :currency="order.currency" :initial="adjust" :preview="previewAdj" @close="adjOpen = false" @apply="setAdjust" />
     <ApproveDialog v-if="approving" :branch-id="order.branch_id" perm="checkout.discount" :what="t('ck.adj')" @approved="approved" @close="approving = false" />
@@ -199,6 +205,7 @@ async function pay() {
 .cp .grow { flex: 1; }
 .due { display: flex; justify-content: space-between; font-size: 18px; border-top: 1px dashed var(--line, #eadfce); padding-top: 8px; }
 .due b { color: var(--brand); }
+.kv.cash-off { background: #fdf3d6; color: #8a5a12; font-weight: 700; border-radius: 6px; padding: 4px 8px; }
 .recv { display: grid; gap: 4px; }
 .bad { color: var(--bad); }
 .pk { display: flex; gap: 8px; align-items: center; }

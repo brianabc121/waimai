@@ -5,9 +5,10 @@
 // with (§5.3): only their word, the rider works out the change from it.
 import { get } from './api'
 import { extend, money, t } from './i18n'
-import type { CashRule } from './cashKeys'
+import { cashRound, type CashRule } from './cashKeys'
+import type { PayOptions } from './types'
 
-export { cashKeys, type CashRule } from './cashKeys'
+export { cashKeys, cashRound, type CashRule } from './cashKeys'
 
 extend({
   // the customer's "what will you pay with" (mockup 04), the desk's too
@@ -28,6 +29,7 @@ extend({
   'cc.off': ['现金凑整，已抹去 {s}', 'Cash rounded: {s} off'],
   'cc.up': ['按当地规则凑整，多收 {s}', 'Rounded up by the local rule: {s} more'],
   'cc.rc': ['现金凑整', 'Cash rounding'],
+  'cc.take': ['现金收 {s}', 'Take {s} in cash'],
   // the store's switch (pay settings)
   'cc.set_round': ['现金收款凑整', 'Round cash payments'],
   'cc.set_round_hint': ['收现金时凑到 {unit}（{mode}）。凑掉的钱由店里出，对账里单独一行“现金凑整”；扫码、刷卡、余额付不凑。', 'Cash is taken to {unit} ({mode}). What is rounded off is the store\'s, shown on its own line in the reconciliation; online, card and balance payments are not rounded.'],
@@ -41,6 +43,20 @@ export function cashOffLine(off: number, currency: string): string {
   return off > 0 ? t('cc.off', { s: money(off, currency) }) : off < 0 ? t('cc.up', { s: money(-off, currency) }) : ''
 }
 
+
+// cashTakeLine is what the desk reads of an unpaid order paid in cash, when
+// taking it to the smallest unit changes it: "现金收 ₱174.00 · 已抹去 ₱0.48".
+export function cashTakeLine(o: { payment_status: string; pay_type?: string; cash_due?: number; cash_off?: number; currency: string }): string {
+  if (o.payment_status !== 'unpaid' || !o.cash_off || o.cash_due == null || (o.pay_type && o.pay_type !== 'cash')) return ''
+  return `${t('cc.take', { s: money(o.cash_due, o.currency) })} · ${cashOffLine(o.cash_off, o.currency)}`
+}
+
+// payCashOff is what cash of due is taken off by at a counter of the store
+// whose pay options these are (§5.2, LQ4): 0 when the store turned it off or
+// the platform has not checked its country's table.
+export function payCashOff(due: number, o: PayOptions | null | undefined): number {
+  return o?.cash_rounding ? cashRound(due, o.cash_unit, o.cash_mode) : 0
+}
 
 // a store's table, asked once a page
 const rules = new Map<number, Promise<CashRule | null>>()

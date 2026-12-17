@@ -654,18 +654,26 @@ func saveMoney(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, p *pric
 	if manifest {
 		bump = ", manifest_version=manifest_version+1"
 	}
-	if _, err := tx.Exec(ctx, `UPDATE orders SET subtotal=$2, service_charge=$3, tax_amount=$4, tax_inclusive=$5,
+	// An order whose cash was rounded when it was taken (LQ5) is not priced
+	// again but to take the rounding back (undoCash): a pricing without it
+	// would drop it from the total and leave its line in the ledger.
+	tag, err := tx.Exec(ctx, `UPDATE orders SET subtotal=$2, service_charge=$3, tax_amount=$4, tax_inclusive=$5,
 		tax_rate_bp=$6, discount=$7, merchant_discount=$8, platform_subsidy=$9, total=$10, promotion_id=$11,
 		promotion_name=$12, promotion_name_en=$13, adj_percent_bp=$14, staff_discount=$15, adj_mode=$16, round_off=$17,
 		adj_reason = CASE WHEN $14 = 0 AND $16 = '' THEN '' ELSE adj_reason END,
 		adj_by = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_by END,
 		adj_approved_by = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_approved_by END,
 		adj_at = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_at END,
-		delivery_fee=$18, cash_round=$19, version=version+1`+bump+`, updated_at=now() WHERE id=$1`,
+		delivery_fee=$18, cash_round=$19, version=version+1`+bump+`, updated_at=now()
+		WHERE id=$1 AND (cash_round = 0 OR cash_round = $19)`,
 		orderID, t.Subtotal, t.ServiceCharge, t.TaxAmount, t.TaxInclusive, t.TaxRateBP, t.Discount, t.MerchantDiscount,
 		t.PlatformSubsidy, t.Total, promoID, t.PromotionName, t.PromotionNameEn, t.AdjPercentBP, t.StaffDiscount,
-		t.AdjMode, t.RoundOff, t.DeliveryFee, t.CashRound); err != nil {
+		t.AdjMode, t.RoundOff, t.DeliveryFee, t.CashRound)
+	if err != nil {
 		return wrap("save order money", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrInvalidState("the order's cash was rounded when it was taken: it is not priced again")
 	}
 	if err := saveLineShares(ctx, tx, orderID, p.Result, p.ids); err != nil {
 		return err

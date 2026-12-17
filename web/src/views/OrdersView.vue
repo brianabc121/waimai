@@ -52,7 +52,7 @@ import OrderChangeLog from './OrderChangeLog.vue'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 import { amountLine } from '../cashChange'
-import { tenderLine } from '../cash'
+import { cashTakeLine, tenderLine } from '../cash'
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
 
@@ -562,6 +562,7 @@ const guideCard = computed(() => {
             <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad);margin-top:4px" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
             <div v-if="selected.changed?.amount" class="small" style="margin-top:4px" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
               · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
+            <div v-if="cashTakeLine(selected)" class="small" style="margin-top:4px;color:#8a5a12" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
             <div v-if="tenderOf(selected).text" class="small" :style="{ marginTop: '4px', color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
           </div>
           <div class="row wrap oe-acts">

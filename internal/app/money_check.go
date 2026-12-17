@@ -115,8 +115,8 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		fail("LQ1 %d discounts after the rider took money at the door", lqAfterCash)
 	}
 	// LQ5 cash rounded when it was taken (docs/CASH_CHANGE_DESIGN.md §5.2):
-	// only an order cash was taken for, once, with its one line in the
-	// ledger of exactly that much
+	// only an order cash was taken for, its lines in the ledger adding up
+	// to exactly that much (taken back when paid another way after all: 0)
 	var cashRound, crDelta int64
 	var crEvents int
 	var tookCash bool
@@ -127,7 +127,7 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		FROM orders o WHERE o.id = $1`, orderID).Scan(&cashRound, &crEvents, &crDelta, &tookCash); err != nil {
 		return nil, err
 	}
-	if (cashRound != 0 && (!tookCash || crEvents != 1 || crDelta != -cashRound)) || (cashRound == 0 && crEvents != 0) {
+	if crDelta != -cashRound || (cashRound != 0 && !tookCash) {
 		fail("LQ5 cash rounded by %d (cash taken %v), %d ledger lines of %d", cashRound, tookCash, crEvents, crDelta)
 	}
 	// W4–W7 the order's store balance (docs/REFUND_BALANCE_DESIGN.md §11)

@@ -17112,6 +17112,7 @@
  "cc.mode.nearest": "au plus proche, selon la règle locale",
  "cc.set_round_none": "La plateforme n’a pas encore vérifié la table des espèces de ce pays : pas d’arrondi pour l’instant.",
  "ml.k.cash_round": "Arrondi espèces",
+ "cc.take": "Encaisser {s} en espèces",
  "on.id": "ID de commande",
  "on.store_no": "N° de commande du magasin",
  "on.copy": "Copier",
