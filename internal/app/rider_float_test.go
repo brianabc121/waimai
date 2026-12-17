@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -372,5 +373,115 @@ func TestRiderFloatInShifts(t *testing.T) {
 	noErr(t, err)
 	if rc.Cash != k.Cash {
 		t.Fatalf("the reconciliation page %+v, the shift day %+v", rc.Cash, k.Cash)
+	}
+}
+
+// TestRiderFloatTripChange (LQ7, LQ10, batch 3 part two): the change a
+// rider is to give on the orders given to them, from what each customer
+// said they pay with, against what they hold; the rider's own 我的零钱; the
+// adjust sheet's rider cash with the float. Display only: nothing is
+// refused and no money moves.
+func TestRiderFloatTripChange(t *testing.T) {
+	g := newLQShop(t)
+	ctx, a := context.Background(), mapsOn()
+	place := func(item int64, tender int64) *app.Order {
+		t.Helper()
+		at := g.cbd()
+		phone := fmt.Sprintf("+63919%07d", seq.Add(1)%10000000)
+		in := app.StaffOrderInput{Member: app.MemberInput{Phone: phone, Source: "wechat", AddressLine: "1 Ayala Ave", Lat: &at[0],
+			Lng: &at[1], PinSource: "staff"}, ServiceType: "delivery", Accept: true, Items: []app.StaffLine{{ItemID: item, Qty: 1}}}
+		if tender > 0 {
+			in.CashTender = &tender
+		}
+		out, err := a.PlaceStaffOrder(ctx, g.branchID, g.staff, uniq("k"), in)
+		noErr(t, err)
+		o := out.Order
+		for _, it := range o.Items {
+			o, err = a.SetItemStatus(ctx, o.ID, it.ID, "ready", app.Actor{Type: "system"})
+			noErr(t, err)
+		}
+		o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, g.staff)
+		noErr(t, err)
+		o, err = a.AssignRider(ctx, o.ID, g.rider1, g.staff)
+		noErr(t, err)
+		return o
+	}
+	rider := func() app.QueuedRider {
+		t.Helper()
+		b, err := a.Dispatch(ctx, g.branchID)
+		noErr(t, err)
+		for _, r := range b.Riders {
+			if r.ID == g.rider1 {
+				return r
+			}
+		}
+		t.Fatal("rider1 is not on the desk")
+		return app.QueuedRider{}
+	}
+	_, err := a.GiveFloat(ctx, g.branchID, g.rider1, uniq("k"), 50000, g.staff)
+	noErr(t, err)
+
+	b201 := g.item(t, "b201", 20100)
+	c := place(g.set, 100000) // 380.00 − 30.00 + 49.00 = 399.00, ₱1,000 said: 601.00 back
+	d := place(b201, 50000)   // 201.00 + 49.00 = 250.00, ₱500 said: 250.00 back
+	e := place(b201, 25000)   // 250.00, ₱250 said: nothing back
+	f := place(b201, 0)       // nothing said
+	for _, o := range []*app.Order{c, d, e, f} {
+		checked(t, "trip change placed", o.ID)
+	}
+	if c.Totals.Total != 39900 || d.Totals.Total != 25000 {
+		t.Fatalf("C %d D %d; hand-worked 399.00 and 250.00", c.Totals.Total, d.Totals.Total)
+	}
+	r := rider()
+	if r.TripChange != 85100 || r.CashHeld != 50000 {
+		t.Fatalf("trip change %d held %d; hand-worked 601.00 + 250.00 = 851.00 to give back, 500.00 held", r.TripChange, r.CashHeld)
+	}
+
+	// C delivered: 399.00 taken, no longer to give change on
+	c, err = a.RiderPickup(ctx, c.Delivery.ID, g.rider1)
+	noErr(t, err)
+	c, err = a.RiderDeliverChecked(ctx, c.Delivery.ID, g.rider1, 39900, nil, 39900)
+	noErr(t, err)
+	checked(t, "trip change C delivered", c.ID)
+	r = rider()
+	if r.TripChange != 25000 || r.CashHeld != 89900 || r.CashTaken != 39900 || r.Float != 50000 {
+		t.Fatalf("after C: change %d held %d taken %d float %d; hand-worked 250.00 back, 500.00 + 399.00 = 899.00 held",
+			r.TripChange, r.CashHeld, r.CashTaken, r.Float)
+	}
+
+	// D on the way, 10% off: the sheet says what the rider holds, float and all
+	d, err = a.RiderPickup(ctx, d.Delivery.ID, g.rider1)
+	noErr(t, err)
+	pv, err := a.PreviewOrderAdjust(ctx, d.ID, app.Adjust{PercentBP: 9000, Reason: "送晚了"})
+	noErr(t, err)
+	if dr := pv.Door; dr == nil || !dr.Departed || dr.RiderCash != 89900 || dr.RiderFloat != 50000 || dr.CollectTo != 22990 {
+		t.Fatalf("the sheet: %+v; hand-worked 399.00 + 500.00 = 899.00 held, 500.00 of it the float; 201.00 − 20.10 + 49.00 = 229.90", pv.Door)
+	}
+	checked(t, "trip change D previewed", d.ID)
+
+	// the rider's own page: one store, 899.00, 500.00 of it the float
+	mine, err := a.RiderMyCash(ctx, g.rider1)
+	noErr(t, err)
+	if len(mine) != 1 || mine[0].BranchID != g.branchID || mine[0].Taken != 39900 || mine[0].Pending != 1 || mine[0].Float != 50000 ||
+		mine[0].Held != 89900 || mine[0].Short != 0 || mine[0].Currency != "PHP" {
+		t.Fatalf("my cash %+v; hand-worked 399.00 taken in 1, 500.00 float, 899.00 held", mine)
+	}
+	// handed in short: the gap stays on the rider's page, not in hand
+	_, err = a.HandIn(ctx, g.branchID, g.rider1, uniq("k"), app.HandInInput{Returned: 39900}, g.staff)
+	noErr(t, err)
+	_, err = a.ReturnFloat(ctx, g.branchID, g.rider1, uniq("k"), 49000, g.staff)
+	noErr(t, err)
+	mine, err = a.RiderMyCash(ctx, g.rider1)
+	noErr(t, err)
+	if len(mine) != 1 || mine[0].Held != 0 || mine[0].Float != 0 || mine[0].Short != 1000 {
+		t.Fatalf("after hand-in: %+v; hand-worked nothing held, 500.00 − 490.00 = 10.00 short", mine)
+	}
+	other, err := a.RiderMyCash(ctx, g.rider2)
+	noErr(t, err)
+	if len(other) != 0 {
+		t.Fatalf("rider2 holds nothing: %+v", other)
+	}
+	for _, o := range []*app.Order{c, d, e, f} {
+		checked(t, "trip change end", o.ID)
 	}
 }

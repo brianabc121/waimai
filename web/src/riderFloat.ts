@@ -10,6 +10,11 @@ extend({
   'rf.no_float': ['还没领零钱', 'No float yet'],
   'rf.give': ['给零钱', 'Give float'],
   'rf.short': ['上次零钱还差 {s}', 'Last float {s} short'],
+  'rf.trip': ['这趟要找 {s}，手里 {h}', 'Change to give this trip {s}, holds {h}'],
+  'rf.adj': ['{rider} 手里现金 {s}（含零钱 {f}）', '{rider} holds {s} in cash ({f} of it the float)'],
+  'rf.adj_any': ['骑手手里现金 {s}（含零钱 {f}）', 'The rider holds {s} in cash ({f} of it the float)'],
+  'rf.my.title': ['手里现金', 'Cash on me'],
+  'rf.my.parts': ['收了还没交回 {t} · 我的零钱 {f}', 'Taken, not handed in {t} · my float {f}'],
   // giving a float
   'rf.g.title': ['给 {name} 零钱', 'Float for {name}'],
   'rf.g.amount': ['金额', 'Amount'],

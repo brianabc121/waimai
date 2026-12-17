@@ -235,8 +235,18 @@ func TestRiderFloatOverHTTP(t *testing.T) {
 			r = x
 		}
 	}
-	if r["cash_held"].(float64) != 50000 || r["float"].(float64) != 50000 || r["cash_taken"].(float64) != 0 {
+	if r["cash_held"].(float64) != 50000 || r["float"].(float64) != 50000 || r["cash_taken"].(float64) != 0 || r["trip_change"].(float64) != 0 {
 		t.Fatalf("on the desk %v", r)
+	}
+	// the rider's own page: 我的零钱 · 手里现金 (LQ10)
+	rider := login(t, f.rider)
+	mine := rider.want(200, "", "GET", "/rider/tasks", nil)["cash"].([]any)
+	if len(mine) != 1 {
+		t.Fatalf("the rider's cash %v", mine)
+	}
+	if m := mine[0].(map[string]any); m["float"].(float64) != 50000 || m["held"].(float64) != 50000 || m["taken"].(float64) != 0 ||
+		m["branch_id"].(float64) != float64(f.branchID) {
+		t.Fatalf("the rider's cash %v", m)
 	}
 	// 480.00 back: 20.00 short, on the cash page
 	owner.want(409, "HAND_IN_DIFF", "POST", handIn, map[string]any{"returned": 48000, "with_float": true}, "Idempotency-Key", uniq("k"))
@@ -257,6 +267,9 @@ func TestRiderFloatOverHTTP(t *testing.T) {
 		t.Fatalf("let go %v", x)
 	}
 	owner.want(409, "NOTHING_HELD", "POST", give+"/return", map[string]any{"returned": 0}, "Idempotency-Key", uniq("k"))
+	if mine := rider.want(200, "", "GET", "/rider/tasks", nil)["cash"].([]any); len(mine) != 0 {
+		t.Fatalf("let go, the rider holds nothing: %v", mine)
+	}
 }
 
 // An outside courier and how busy the store is over HTTP

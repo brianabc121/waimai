@@ -396,3 +396,43 @@ func floatRecon(ctx context.Context, q Querier, branchID int64, w reconWin, c *R
 	}
 	return list, nil
 }
+
+// MyCash is the store's cash a rider holds at one store (LQ10): what they
+// took at doors and have not handed in, the change float out, the two
+// together, and the gap of a float that came back short (not in their
+// hands). The rider's app shows it as 我的零钱 · 手里现金.
+type MyCash struct {
+	BranchID int64  `json:"branch_id"`
+	Branch   string `json:"branch"`
+	Currency string `json:"currency"`
+	Taken    int64  `json:"taken"`
+	Pending  int    `json:"pending"`
+	Float    int64  `json:"float"`
+	Held     int64  `json:"held"`
+	Short    int64  `json:"short"`
+}
+
+// RiderMyCash is the store's cash the rider holds, store by store: only
+// the stores where they hold some or owe a float's gap.
+func (a *App) RiderMyCash(ctx context.Context, riderID int64) ([]MyCash, error) {
+	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.currency, x.taken, x.pending, x.float, x.short FROM (
+			SELECT branch_id, sum(taken)::bigint AS taken, sum(pending)::int AS pending, sum(float)::bigint AS float,
+				sum(short)::bigint AS short FROM (
+				SELECT branch_id, amount_collected AS taken, 1 AS pending, 0 AS float, 0 AS short FROM cash_collections
+					WHERE rider_id = $1 AND reconcile_status = 'pending'
+				UNION ALL
+				SELECT branch_id, 0, 0, amount, 0 FROM rider_floats WHERE rider_id = $1 AND status = 'out'
+				UNION ALL
+				SELECT branch_id, 0, 0, 0, amount - returned FROM rider_floats WHERE rider_id = $1 AND status = 'short' AND settle = ''
+			) y GROUP BY branch_id) x JOIN branches b ON b.id = x.branch_id
+		ORDER BY b.id`, riderID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (MyCash, error) {
+		var c MyCash
+		err := r.Scan(&c.BranchID, &c.Branch, &c.Currency, &c.Taken, &c.Pending, &c.Float, &c.Short)
+		c.Held = c.Taken + c.Float
+		return c, err
+	})
+}

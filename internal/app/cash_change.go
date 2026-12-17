@@ -130,9 +130,10 @@ type AdjustDoor struct {
 	// back once the customer has it (P6).
 	OverpaidFrom int64 `json:"overpaid_from"`
 	OverpaidTo   int64 `json:"overpaid_to"`
-	// RiderCash is the cash the rider took at doors and has not handed in
-	// (LQ10; the change float comes with batch 3).
-	RiderCash int64 `json:"rider_cash"`
+	// RiderCash is the store's cash the rider holds (LQ10): taken at doors
+	// and not handed in, and the change float out (RiderFloat, LQ8).
+	RiderCash  int64 `json:"rider_cash"`
+	RiderFloat int64 `json:"rider_float"`
 }
 
 // PreviewOrderAdjust prices an order with a discount at checkout, without
@@ -184,14 +185,18 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 		}
 		d.CreditBack = max(0, credit0-credit1)
 		if departed {
+			var taken int64
 			if err := tx.QueryRow(ctx, `SELECT o.handed_off_at, COALESCE(u.display_name, ''),
 					COALESCE((SELECT sum(c.amount_collected) FROM cash_collections c WHERE c.branch_id = o.branch_id
-						AND c.rider_id = t.rider_id AND c.reconcile_status = 'pending'), 0)
+						AND c.rider_id = t.rider_id AND c.reconcile_status = 'pending'), 0)::bigint,
+					COALESCE((SELECT sum(f.amount) FROM rider_floats f WHERE f.branch_id = o.branch_id
+						AND f.rider_id = t.rider_id AND f.status = 'out'), 0)::bigint
 				FROM orders o LEFT JOIN delivery_tasks t ON t.id = (SELECT max(x.id) FROM delivery_tasks x WHERE x.order_id = o.id
 					AND x.status <> 'cancelled')
-				LEFT JOIN users u ON u.id = t.rider_id WHERE o.id=$1`, o.ID).Scan(&d.SetOffAt, &d.Rider, &d.RiderCash); err != nil {
+				LEFT JOIN users u ON u.id = t.rider_id WHERE o.id=$1`, o.ID).Scan(&d.SetOffAt, &d.Rider, &taken, &d.RiderFloat); err != nil {
 				return err
 			}
+			d.RiderCash = taken + d.RiderFloat
 		}
 		out.Door = d
 		return errQuoted

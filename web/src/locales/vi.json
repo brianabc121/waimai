@@ -17173,5 +17173,10 @@
  "rf.r.out": "Tiền lẻ đưa tài xế",
  "rf.r.in": "Tài xế nộp lại tiền lẻ",
  "rf.r.owed": "Tiền lẻ còn ngoài",
- "rf.r.gap": "thiếu {s}"
+ "rf.r.gap": "thiếu {s}",
+ "rf.trip": "Chuyến này phải thối {s}, đang giữ {h}",
+ "rf.adj": "{rider} đang giữ {s} tiền mặt (gồm tiền lẻ {f})",
+ "rf.adj_any": "Tài xế đang giữ {s} tiền mặt (gồm tiền lẻ {f})",
+ "rf.my.title": "Tiền mặt đang giữ",
+ "rf.my.parts": "Đã thu chưa nộp {t} · tiền lẻ của tôi {f}"
 }

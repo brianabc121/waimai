@@ -17173,5 +17173,10 @@
  "rf.r.out": "Monnaie donnée aux livreurs",
  "rf.r.in": "Monnaie rendue par les livreurs",
  "rf.r.owed": "Monnaie dehors",
- "rf.r.gap": "{s} manquants"
+ "rf.r.gap": "{s} manquants",
+ "rf.trip": "Monnaie à rendre sur cette tournée {s}, détient {h}",
+ "rf.adj": "{rider} détient {s} en espèces (dont {f} de monnaie)",
+ "rf.adj_any": "Le livreur détient {s} en espèces (dont {f} de monnaie)",
+ "rf.my.title": "Espèces sur moi",
+ "rf.my.parts": "Encaissé, pas encore rendu {t} · ma monnaie {f}"
 }

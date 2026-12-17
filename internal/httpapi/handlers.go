@@ -1481,7 +1481,13 @@ func (s *Server) riderTasks(c *gin.Context) {
 	for _, o := range orders {
 		riderView(o)
 	}
-	c.JSON(200, gin.H{"tasks": orders})
+	// the store's cash the rider holds, store by store (我的零钱 · 手里现金, LQ10)
+	cash, err := s.App.RiderMyCash(c, currentUser(c).ID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"tasks": orders, "cash": cash})
 }
 
 func (s *Server) riderEvents(c *gin.Context) {

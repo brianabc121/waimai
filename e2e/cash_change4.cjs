@@ -4,7 +4,9 @@
 // the sheet shows what was taken and the float apart, the float ticked to go back with it (the shift is
 // over), counted ₱1 wrong first and refused, then all in one tap. Another float of ₱500 comes back ₱14
 // short on the cash page: the gap in rider2's name, handed in after all. The reconciliation's drawer has
-// the floats out and back, no takings from them. The settings are put back as they came.
+// the floats out and back, no takings from them. The customer said ₱2,000: the desk says the change this
+// trip is more than rider2 holds, and his own page shows what he holds, the float apart (batch 3 part
+// two). The settings are put back as they came.
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change4.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -20,6 +22,11 @@ const errors = []
 const step = (s) => console.log('✓ ' + s)
 const tid = (id) => `[data-testid=${id}]`
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
+// a page that may still show what it kept from before: wait until it says so
+const until = async (fn, what) => {
+  for (let i = 0; i < 50; i++) { if (await fn().catch(() => false)) return; await new Promise(r => setTimeout(r, 200)) }
+  throw new Error(what)
+}
 const uniq = String(Date.now()).slice(-7)
 // every amount written in a text, in order ("₱1,614.00 ₱1,000.00" → [1614, 1000])
 const amounts = (s) => (String(s).match(/\d[\d,]*(\.\d+)?/g) ?? []).map(x => Number(x.replace(/,/g, '')))
@@ -57,6 +64,9 @@ await api(rider, 'POST', '/rider/locations', { points: [{ lat: STORE[0] + 0.0003
 const desk = await open('owner1', { width: 1680, height: 960 })
 const bid = String((await api(desk, 'GET', '/auth/me')).roles[0].branch_id)
 const was = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).float
+// the store's day so far (a run before may have given floats today too)
+const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })   // the demo store's day
+const rc0 = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${day}&to=${day}`)
 const me = () => api(desk, 'GET', `/merchant/branches/${bid}/dispatch`).then(b => b.riders.find(r => r.username === 'rider2'))
 try {
   // ---- the owner: ₱1,000 a rider, back at the end of the shift, made up of ₱100 × 6 and ₱50 × 8 ----
@@ -73,8 +83,9 @@ try {
   }
   await set.locator(tid('dp-float-save')).click()
   await set.waitFor({ state: 'detached' })
-  await desk.locator(`${tid('dp-float-set')}:has-text("下班交回")`).waitFor()
-  expect(amounts(await desk.locator(tid('dp-float-set')).innerText()).includes(1000), 'the button says ₱1,000')
+  // the board is read again after saving: wait for the new amount, not the words (下班交回 may be there already)
+  await until(async () => amounts(await desk.locator(tid('dp-float-set')).innerText({ timeout: 1000 })).includes(1000), 'the button says ₱1,000')
+  expect((await desk.locator(tid('dp-float-set')).innerText()).includes('下班交回'), 'the button says 下班交回')
   step('the owner set the float: ₱1,000, back at the end of the shift, ₱100 × 6 + ₱50 × 8')
 
   // ---- rider2 has none yet; the desk gives it ----
@@ -103,9 +114,26 @@ try {
   const water = menu.categories.flatMap(c => c.items).find(i => i.name === '瓶装水')
   const A = (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
     member: { phone: `+63918${uniq}`, source: 'wechat', name: 'E2E 零钱', address_line: `Tower ${uniq}, 6750 Ayala Ave`, address_unit: '9F', lat: 14.5551, lng: 121.0248 },
-    service_type: 'delivery', items: [{ item_id: water.id, qty: 2 }], accept: true }, K())).order
+    service_type: 'delivery', items: [{ item_id: water.id, qty: 2 }], accept: true, cash_tender: 200000 }, K())).order
   await api(desk, 'POST', `/kitchen/orders/${A.id}/pack`, { bags: 1, manifest_version: A.manifest_version })
   await api(desk, 'POST', `/merchant/branches/${bid}/dispatch/assign`, { rider_id: r2.id, orders: [{ id: A.id, was: 0 }] }, K())
+  // the customer said ₱2,000: more change to give than rider2 holds, said on his card (not refused)
+  r2 = await me()
+  const owe = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).orders.find(o => o.id === A.id)
+  expect(r2.trip_change === 200000 - (owe.cash_due ?? owe.due) && r2.trip_change > r2.cash_held, `the change this trip: ${JSON.stringify(r2)}`)
+  await desk.reload()
+  const hint = card.locator(tid('dp-rider-change'))
+  await hint.waitFor()
+  expect(JSON.stringify(amounts(await hint.innerText())) === JSON.stringify([peso(r2.trip_change), peso(r2.cash_held)]), 'the change and what he holds')
+  await desk.screenshot({ path: `${SHOTS}/cash-change4-05-trip-change.png` })
+  // on his phone: what he holds, the float apart
+  await rider.goto(BASE + '/work')
+  const mine = rider.locator(tid('rider-mycash'))
+  await until(async () => amounts(await mine.locator(tid('rider-mycash-held')).innerText({ timeout: 1000 }))[0] === peso(r2.cash_held),
+    'his page: what he holds')
+  expect(amounts(await mine.locator(tid('rider-mycash-parts')).innerText())[1] === 1000, 'his page: the float apart')
+  await rider.screenshot({ path: `${SHOTS}/cash-change4-06-my-cash.png` })
+  step(`the customer said ₱2,000: 这趟要找 ₱${peso(r2.trip_change)} on rider2's card; his page says he holds ₱${peso(r2.cash_held)}, ₱1,000 of it the float`)
   const task = (await api(rider, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
   await api(rider, 'POST', `/rider/tasks/${task}/pickup`, {})
   const row = desk.locator(`[data-order="${A.public_no}"]`)
@@ -141,6 +169,8 @@ try {
   await sheet.waitFor({ state: 'detached' })
   r2 = await me()
   expect(r2.cash_held === 0 && r2.float === 0 && r2.float_short === 0, `rider2 holds nothing: ${JSON.stringify(r2)}`)
+  await rider.reload()
+  await until(async () => !(await rider.locator(tid('rider-mycash')).count()), 'his page: nothing held')
   step(`rider2 back: ${A.public_no} confirmed, ₱${peso(take)} and the ₱1,000 float handed in with one tap (₱1 wrong refused first)`)
 
   // ---- ₱500 more, back ₱14 short on the cash page: the gap in his name, then handed in ----
@@ -167,12 +197,12 @@ try {
   // ---- the reconciliation: the floats out of the drawer and back, no takings ----
   await desk.goto(BASE + '/merchant/reconcile')
   await desk.waitForSelector(tid('rc-cash-float-out'))
-  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })   // the demo store's day
   const rc = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${day}&to=${day}`)
-  expect(amounts(await desk.locator(tid('rc-cash-float-out')).innerText()).includes(1500), 'given: ₱1,000 + ₱500')
-  expect(amounts(await desk.locator(tid('rc-cash-float-in')).innerText()).includes(1500), 'back: ₱1,000 + ₱486 + ₱14')
+  expect(rc.cash.float_out - rc0.cash.float_out === 150000 && rc.cash.float_in - rc0.cash.float_in === 150000,
+    `the reconciliation's drawer: ${JSON.stringify(rc.cash)}, before ${JSON.stringify(rc0.cash)}; given ₱1,000 + ₱500, back ₱1,000 + ₱486 + ₱14`)
+  expect(amounts(await desk.locator(tid('rc-cash-float-out')).innerText()).includes(peso(rc.cash.float_out)), 'given on the page')
+  expect(amounts(await desk.locator(tid('rc-cash-float-in')).innerText()).includes(peso(rc.cash.float_in)), 'back on the page')
   expect(!(await desk.locator(tid('rc-float-owed')).count()), 'nothing out')
-  expect(rc.cash.float_out === 150000 && rc.cash.float_in === 150000, `the reconciliation's drawer: ${JSON.stringify(rc.cash)}`)
   await desk.locator(tid('rc-cash-float-out')).scrollIntoViewIfNeeded()
   await desk.screenshot({ path: `${SHOTS}/cash-change4-04-reconcile.png` })
   step('the reconciliation: ₱1,500 of float out of the drawer and ₱1,500 back, not takings')
