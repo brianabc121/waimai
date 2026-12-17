@@ -154,7 +154,6 @@ const picture = await cust.screenshot()   // any picture will do
 await rider.setInputFiles('[data-testid=proof] input[type=file]', { name: 'door.png', mimeType: 'image/png', buffer: picture })
 await rider.locator('[data-testid=proof-done]').waitFor()
 await shot(rider, 'd03d-proof')
-await desk.click(`.ord:has-text("${orderNo}")`)
 const proofHref = await desk.locator('[data-testid=proof-row] a').getAttribute('href')
 const proof = await desk.evaluate(async (u) => { const r = await fetch(u); return { type: r.headers.get('content-type'), size: (await r.blob()).size } }, proofHref)
 if (proof.type !== 'image/jpeg' || proof.size < 1000 || proof.size > 600 * 1024) throw new Error('proof photo: ' + JSON.stringify(proof))

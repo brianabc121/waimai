@@ -9,12 +9,12 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
-import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
+import { has, isZh, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
 import { dialOf, e164, localDigits, splitPhone } from '../dial'
-import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, OptionGroup, Order, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
+import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, LineOption, NoteGroup, Option, OptionGroup, Order, OrderItem, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import ApproveDialog from './ApproveDialog.vue'
 import { channelName, pctText } from '../checkout'
@@ -33,10 +33,15 @@ import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddre
 import { fmtDist, type LatLng } from '../geo'
 import AddrText from './AddrText.vue'
 import './manualStrings'
+import '../officeStrings'
 import './manual/strings'
 import './dine/strings'
 import NotePicker from './NotePicker.vue'
-import { cartTagChips, cartTags, itemNote, presets, toggleTag } from '../notes'
+import LineChoiceGroup from './manual/LineChoiceGroup.vue'
+import LineOptionSummary, { type LineOptionRow } from './manual/LineOptionSummary.vue'
+import ChangingAmount from './manual/ChangingAmount.vue'
+import { blocks, cartTags, itemNote, lineTagRows, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
+import '../optionTemplates'
 import { deliveryBrands, useBrandPick } from '../brands'
 import { keepGet, keepSet } from '../keep'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -122,20 +127,117 @@ const targetState = computed(() => {
 })
 
 // ---------- the dishes ----------
-// Options of a group that takes one (大碗/小碗) are the dish's spec, shown
-// after its name; the others are add-ons, each with a count, in the yellow block.
+// A template's purpose decides which editor it belongs to. Older item-local
+// groups have no purpose, so their standard taste and add-on names stay inline.
 interface Line { key: number; item: Item; qty: number; picks: Record<number, number>; note: string; tags: number[] }
 let nextKey = 1
 const lines = ref<Line[]>([])
-const selKey = ref(0)
-const isSpec = (g: OptionGroup) => g.max_select === 1
+const detailKey = ref(0)
+
+// Where the press starts, not where the click ends: pressing in the item note
+// while the add-on list is open closes that list, the note moves up and the
+// click would land on the rows around it.
+function closeOutsideLineDetails(event: MouseEvent) {
+  const target = event.target
+  if (!detailKey.value || !(target instanceof Element) || target.closest('dialog')) return
+  if (target.closest('.order-line')?.getAttribute('data-line-key') !== String(detailKey.value)) detailKey.value = 0
+}
+
+function highlightBlankRow(event: MouseEvent) {
+  const grid = event.currentTarget as HTMLElement
+  const rowHeight = Number.parseFloat(getComputedStyle(grid).getPropertyValue('--line-height'))
+  const rowTop = Math.floor(event.offsetY / rowHeight) * rowHeight
+  grid.style.setProperty('--blank-hover-top', `${rowTop}px`)
+}
+
+const isSingleChoice = (g: OptionGroup) => g.max_select === 1 && !g.qty
+const addonTitle = /加料|加项|加配|加菜|加购|\b(?:toppings?|extras?|add[ -]?ons?)\b/i
+const flavorTitle = /口味|辣度|辣味|甜度|糖度|冰量|冰度|温度|忌口|备注|\b(?:spice|spiciness|spicy|flavou?r|taste|sweetness|sugar|ice|temperature|notes?)\b/i
+function isDialogSpec(g: OptionGroup) {
+  if (g.template_purpose) return g.template_purpose === 'spec'
+  const title = `${g.name} ${g.name_en}`
+  return !g.qty && !addonTitle.test(title) && !flavorTitle.test(title) && (g.min_select > 0 || g.max_select === 1)
+}
+function searchesAddons(g: OptionGroup) {
+  if (g.template_purpose) return g.template_purpose === 'addon'
+  const title = `${g.name} ${g.name_en}`
+  return addonTitle.test(title) || (!isSingleChoice(g) && !flavorTitle.test(title))
+}
+const specGroups = (it: Item) => it.groups.filter(isDialogSpec)
+const inlineGroups = (it: Item) => it.groups.filter(g => !isDialogSpec(g))
+const specTags = (it: Item) => (it.notes ?? []).filter(g => g.template_purpose === 'spec' && g.tags.length)
+const inlineTags = (it: Item) => (it.notes ?? []).filter(g => g.template_purpose !== 'spec' && g.tags.length)
+const hasSpecs = (it: Item) => specGroups(it).length > 0 || specTags(it).length > 0
 const optionsOf = (l: Line) => l.item.groups.flatMap(g => g.options.map(o => ({ g, o, n: l.picks[o.id] ?? 0 })))
-const specText = (l: Line) => optionsOf(l).filter(x => x.n && isSpec(x.g)).map(x => mn(x.o)).join('、')
-const addonsOf = (l: Line) => optionsOf(l).filter(x => x.n && !isSpec(x.g))
-const hasAddons = (l: Line) => l.item.groups.some(g => !isSpec(g))
+const addonAmount = (o: Option, qty: number) => m(o.price_delta * qty)
+function lineOptionRows(l: Line) {
+  const rows: LineOptionRow[] = []
+  const separator = isZh() ? '、' : ', '
+  const note = l.note.trim()
+  for (const block of blocks(l.item)) {
+    if (block.kind === 'group') {
+      const { group } = block
+      const selected = group.options.filter(o => l.picks[o.id])
+      if (!selected.length) continue
+      const value = searchesAddons(group)
+        ? selected.map(o => ({
+          id: o.id, code: o.code?.trim(), label: `${mn(o)} ×${l.picks[o.id]}`, qty: l.picks[o.id], amount: addonAmount(o, l.picks[o.id]),
+        }))
+        : selected.map(o => l.picks[o.id] > 1 ? `${mn(o)} ×${l.picks[o.id]}` : mn(o)).join(separator)
+      rows.push({ key: `group-${group.id}`, title: mn(group), value, animate: true })
+    } else {
+      const { notes } = block
+      const choices = notes.tags.filter(tag => l.tags.includes(tag.id)).map(mn)
+      if (block.kind === 'note' && note) choices.push(note)
+      if (choices.length) rows.push({ key: `note-${notes.id}`, title: mn(notes), value: choices.join(separator), animate: block.kind === 'note' })
+    }
+  }
+  if (note && !itemNote(l.item)) rows.push({ key: 'note', title: t('vo.item_note'), value: note, animate: true })
+  return rows
+}
+function savedOptionRows(it: OrderItem, menuItem?: Item): LineOptionRow[] {
+  const separator = isZh() ? '、' : ', '
+  const optionsByGroup = new Map<string, LineOption[]>()
+  for (const option of it.options) {
+    const key = JSON.stringify([option.group, option.group_en])
+    const group = optionsByGroup.get(key)
+    if (group) group.push(option)
+    else optionsByGroup.set(key, [option])
+  }
+  const rows: LineOptionRow[] = []
+  for (const [key, options] of optionsByGroup) {
+    const { group: name, group_en: nameEn } = options[0]
+    const group = menuItem?.groups.find(g => g.options.some(o => options.some(saved => saved.option_id === o.id)))
+    const names = options.map(o => pick(o.name, o.name_en))
+    const groupNames = `${name} ${nameEn}`
+    const isAddon = group ? searchesAddons(group) : addonTitle.test(groupNames) || (!flavorTitle.test(groupNames) && options.some(o => o.topping))
+    const value = isAddon ? options.map((o, i) => {
+      const qty = o.qty ?? 1
+      const suffix = ` ×${qty}`
+      return { id: i, code: group?.options.find(x => x.id === o.option_id)?.code?.trim(),
+        label: names[i].endsWith(suffix) ? names[i] : names[i] + suffix, qty, amount: m(o.price_delta) }
+    }) : names.join(separator)
+    rows.push({ key, title: pick(name, nameEn), value })
+  }
+  for (const [i, row] of lineTagRows(it).entries()) {
+    rows.push({ key: `note-${i}`, title: row.title || t('vo.item_note'), value: row.names.join(separator) })
+  }
+  return rows
+}
+const menuItemsById = computed(() => new Map(items.value.map(item => [item.id, item])))
+const savedBatches = computed(() => target.value ? itemsByBatch(target.value).map(batch => ({
+  ...batch,
+  items: batch.items.map(item => {
+    const menuItem = menuItemsById.value.get(item.item_id)
+    return { item, code: menuItem?.code, rows: savedOptionRows(item, menuItem) }
+  }),
+})) : [])
 const unit = (l: Line) => l.item.price + optionsOf(l).reduce((s, x) => s + x.o.price_delta * x.n, 0)
 // how many different options of the group are picked: the group's limit is on kinds, not portions
 const groupCount = (l: Line, g: OptionGroup) => g.options.reduce((s, o) => s + (l.picks[o.id] ? 1 : 0), 0)
+const missingChoices = computed(() => new Map(lines.value.map(l => [l.key,
+  l.item.groups.find(g => groupCount(l, g) < g.min_select) ?? tagsMissing(l.item, l.tags)])))
+const incompleteLine = computed(() => lines.value.find(l => missingChoices.value.get(l.key)))
 const count = computed(() => lines.value.reduce((s, l) => s + l.qty, 0))
 const subtotal = computed(() => lines.value.reduce((s, l) => s + unit(l) * l.qty, 0))
 
@@ -151,76 +253,76 @@ function forceOK(x: { name: string; name_en?: string; sold_out?: boolean; auto_o
 }
 watch(() => lines.value.length, n => { if (!n) force.value = false })
 
-function addLine(item: Item, picks: Record<number, number> = {}) {
-  const l: Line = { key: nextKey++, item, qty: 1, picks, note: '', tags: [] }
-  lines.value.push(l)
-  selKey.value = l.key
-}
 function copyLine(l: Line) {
   const c: Line = { ...l, key: nextKey++, picks: { ...l.picks }, tags: [...l.tags] }
   lines.value.splice(lines.value.indexOf(l) + 1, 0, c)
-  selKey.value = c.key
 }
-// The note cell (docs/OPTION_TEMPLATE_DESIGN.md §4.5): every item has its
-// item note; on an item with tags (its free templates, the item note's own)
-// it opens a panel of them under the cell (from the bottom on a phone). What is typed filters the tags; Enter picks the first match, or
-// keeps the words as the note when nothing matches. Tab or Esc closes it.
-const noteKey = ref(0)
-const notePos = ref<Record<string, string>>({})
-const hasNotes = (it: Item) => (it.notes ?? []).some(n => n.tags.length > 0)
+// Free choices and the item note can both be edited in the line's details.
 const noteMax = (it: Item) => itemNote(it)?.max_chars ?? 50
-const noteLine = computed(() => lines.value.find(x => x.key === noteKey.value && hasNotes(x.item)) ?? null)
 const noteTagsOf = (l: Line) => cartTags(l.item, l.tags)
-function openNote(l: Line, e: Event) {
-  selKey.value = l.key
-  if (!hasNotes(l.item)) return
-  const r = ((e.target as HTMLElement).closest('.note-cell') as HTMLElement).getBoundingClientRect()
-  const w = Math.max(r.width, 300), left = Math.min(r.left, window.innerWidth - w - 8)
-  notePos.value = { top: `${r.bottom + 4}px`, left: `${Math.max(8, left)}px`, width: `${w}px` }
-  noteKey.value = l.key
-  // a phone: the panel covers the row, so it has its own box to type in
-  if (window.matchMedia('(max-width: 1000px)').matches) void nextTick(() => notePopIn.value?.focus())
-}
-const notePopIn = ref<HTMLInputElement>()
 function noteMatch(l: Line) {
   const q = l.note.trim().toLowerCase()
   if (!q) return null
-  for (const g of l.item.notes ?? []) for (const x of g.tags) if (mn(x).toLowerCase().includes(q) || x.name.toLowerCase().includes(q)) return { g, x }
+  for (const g of inlineTags(l.item)) for (const x of g.tags) if (mn(x).toLowerCase().includes(q) || x.name.toLowerCase().includes(q)) return { g, x }
   return null
 }
 function noteEnter(l: Line) {
   const hit = noteMatch(l)
   if (hit) { if (!l.tags.includes(hit.x.id)) l.tags = toggleTag(l.tags, hit.g, hit.x.id); l.note = '' }
-  else noteKey.value = 0
 }
-function dropTag(l: Line, id: number) { l.tags = l.tags.filter(x => x !== id) }
-function removeLine(l: Line) { lines.value = lines.value.filter(x => x !== l) }
+function removeLine(l: Line) {
+  lines.value = lines.value.filter(x => x !== l)
+  if (detailKey.value === l.key) detailKey.value = 0
+}
+const removeLineDialog = ref<HTMLDialogElement>()
+const pendingRemoval = ref<Line | null>(null)
+function askRemoveLine(line: Line) {
+  const dialog = removeLineDialog.value
+  if (!dialog || pendingRemoval.value) return
+  pendingRemoval.value = line
+  dialog.returnValue = ''
+  dialog.showModal()
+}
+function finishRemoveLine() {
+  const line = pendingRemoval.value
+  pendingRemoval.value = null
+  if (line && removeLineDialog.value?.returnValue === 'remove') removeLine(line)
+}
 function setQty(l: Line, d: number) { l.qty = Math.max(1, Math.min(999, l.qty + d)) }
-function setAddon(l: Line, g: OptionGroup, id: number, d: number) {
-  const n = (l.picks[id] ?? 0) + d
-  if (d > 0 && !l.picks[id] && groupCount(l, g) >= g.max_select) return
+function setAddon(l: Line, g: OptionGroup, o: Option, d: number) {
+  const n = (l.picks[o.id] ?? 0) + d
   if (n > 20) return
-  if (n <= 0) delete l.picks[id]
-  else l.picks[id] = n
+  if (d > 0 && !l.picks[o.id] && (groupCount(l, g) >= g.max_select || !forceOK(o))) return
+  if (n <= 0) delete l.picks[o.id]
+  else l.picks[o.id] = n
 }
-
-// The add-on box under the selected dish: type a code or a name, Enter adds one.
-const addonQ = ref('')
-const addonHits = computed(() => {
-  const l = lines.value.find(x => x.key === selKey.value)
-  const q = addonQ.value.trim().toLowerCase()
-  if (!l || !q) return []
-  // an exact topping code (AC02) comes first, then codes and names that contain the text
-  const rank = (o: { code?: string; name: string; name_en: string }) => (o.code ?? '').toLowerCase() === q ? 0
-    : (o.code ?? '').toLowerCase().startsWith(q) ? 1 : o.name.toLowerCase().includes(q) || o.name_en.toLowerCase().includes(q) ? 2 : 9
-  return optionsOf(l).filter(x => !isSpec(x.g) && !x.o.sold_out && rank(x.o) < 9)
-    .sort((x, y) => rank(x.o) - rank(y.o)).slice(0, 6)
-})
-function addAddon(l: Line) {
-  const x = addonHits.value[0]
-  if (!x) return
-  setAddon(l, x.g, x.o.id, 1)
-  addonQ.value = ''
+function toggleLineOption(l: Line, g: OptionGroup, o: Option) {
+  if (l.picks[o.id]) {
+    if (!isSingleChoice(g) || !g.min_select) delete l.picks[o.id]
+  } else if (!isSingleChoice(g)) {
+    setAddon(l, g, o, 1)
+  } else if (forceOK(o)) {
+    for (const choice of g.options) delete l.picks[choice.id]
+    l.picks[o.id] = 1
+  }
+}
+function inlineOptionChoices(l: Line, g: OptionGroup) {
+  const atLimit = !isSingleChoice(g) && groupCount(l, g) >= g.max_select
+  return g.options.map(o => ({
+    id: o.id, label: mn(o), code: o.code, searchText: `${o.code ?? ''} ${o.name} ${o.name_en} ${mn(o)}`,
+    selected: !!l.picks[o.id], disabled: !l.picks[o.id] && (atLimit || (o.sold_out && !mayForce(o))),
+    price: o.price_delta ? `${o.price_delta > 0 ? '+' : ''}${m(o.price_delta)}` : '',
+    status: o.sold_out ? t(mayForce(o) ? 'kc.force.tag' : 'vo.sold_out') : '',
+  }))
+}
+function chooseInlineOption(l: Line, g: OptionGroup, id: number, addFromSearch = false) {
+  const option = g.options.find(o => o.id === id)
+  if (!option) return
+  if (addFromSearch && !isSingleChoice(g)) setAddon(l, g, option, 1)
+  else if (!addFromSearch || !l.picks[id]) toggleLineOption(l, g, option)
+}
+function inlineTagChoices(l: Line, g: NoteGroup) {
+  return g.tags.map(tag => ({ id: tag.id, label: mn(tag), searchText: `${tag.name} ${tag.name_en} ${mn(tag)}`, selected: l.tags.includes(tag.id) }))
 }
 
 // ---------- choosing a dish ----------
@@ -239,7 +341,13 @@ function pickFocus(e: FocusEvent) {
   pickOpen.value = true
   if (window.matchMedia('(max-width: 1000px)').matches) (e.target as HTMLElement).closest('.pick')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
+// leaving the box closes the list a moment later, so a click on it still
+// counts; back in the box by then (a quick click elsewhere), it stays open
+function pickBlur() {
+  later(() => { if (document.activeElement !== pickInput.value) pickOpen.value = false })
+}
 function pickKey(e: KeyboardEvent) {
+  if (e.isComposing) return
   if (e.key === 'ArrowDown') { pickAt.value = Math.min(pickAt.value + 1, hits.value.length - 1); e.preventDefault() }
   else if (e.key === 'ArrowUp') { pickAt.value = Math.max(pickAt.value - 1, 0); e.preventDefault() }
   else if (e.key === 'Enter') { e.preventDefault(); const it = hits.value[pickAt.value]; if (it) choose(it) }
@@ -248,36 +356,51 @@ function pickKey(e: KeyboardEvent) {
 function choose(it: Item) {
   if (!forceOK(it)) return
   pickQ.value = ''; pickOpen.value = false
-  if (it.groups.some(g => isSpec(g) || g.min_select > 0)) { openSpec(it); return }
-  addLine(it)
+  const needsChoices = it.groups.some(g => isSingleChoice(g) || g.min_select > 0 || isDialogSpec(g))
+  const picks: Record<number, number> = needsChoices ? presets(it) : {}
+  // Keep the quick default for free required choices such as spice level.
+  // A paid choice without a configured default needs the staff member's selection.
+  for (const g of it.groups) if (isSingleChoice(g) && g.min_select > 0 && !g.options.some(o => picks[o.id])) {
+    const o = g.options.find(o => !o.sold_out && o.price_delta === 0)
+    if (o) picks[o.id] = 1
+  }
+  const line: Line = { key: nextKey++, item: it, qty: 1, picks, note: '', tags: [] }
+  if (hasSpecs(it)) { void openSpecs(line, true); return }
+  insertLine(line)
   void nextTick(() => pickInput.value?.focus())
 }
 
-// The spec sheet: shown for a dish with a size or a choice it must have.
-const spec = ref<{ item: Item; picks: Record<number, number> } | null>(null)
-function openSpec(it: Item) {
-  // the choices the store picked to start with (中杯), else the first of a size the dish must have
-  const picks: Record<number, number> = presets(it)
-  for (const g of it.groups) if (isSpec(g) && g.min_select > 0 && !g.options.some(o => picks[o.id])) {
-    const o = g.options.find(o => !o.sold_out)
-    if (o) picks[o.id] = 1
+function insertLine(line: Line) {
+  lines.value.push(line)
+  detailKey.value = 0
+}
+
+const specDialog = ref<HTMLDialogElement | null>(null)
+const specDraft = ref<{ line: Line; adding: boolean } | null>(null)
+function missingSpecs(l: Line) {
+  return specGroups(l.item).some(g => groupCount(l, g) < g.min_select) ||
+    specTags(l.item).some(g => g.tags.filter(tag => l.tags.includes(tag.id)).length < (g.min_select ?? 0))
+}
+const specMissing = computed(() => !!specDraft.value && missingSpecs(specDraft.value.line))
+async function openSpecs(line: Line, adding = false) {
+  specDraft.value = { line: { ...line, picks: { ...line.picks }, tags: [...line.tags] }, adding }
+  await nextTick()
+  specDialog.value?.showModal()
+}
+function closeSpecs() {
+  const adding = specDraft.value?.adding
+  specDraft.value = null
+  if (adding) void nextTick(() => pickInput.value?.focus())
+}
+function saveSpecs() {
+  const draft = specDraft.value
+  if (!draft || specMissing.value) return
+  if (draft.adding) insertLine(draft.line)
+  else {
+    const line = lines.value.find(l => l.key === draft.line.key)
+    if (line) { line.picks = draft.line.picks; line.tags = draft.line.tags }
   }
-  spec.value = { item: it, picks }
-}
-function specToggle(g: OptionGroup, id: number) {
-  const p = spec.value!.picks
-  const o = g.options.find(x => x.id === id)
-  if (o && !p[id] && !forceOK(o)) return
-  if (isSpec(g)) { for (const o of g.options) delete p[o.id]; p[id] = 1; return }
-  if (p[id]) delete p[id]
-  else if (g.options.reduce((s, o) => s + (p[o.id] ? 1 : 0), 0) < g.max_select) p[id] = 1
-}
-const specMissing = computed(() => spec.value?.item.groups.find(g => g.options.reduce((s, o) => s + (spec.value!.picks[o.id] ?? 0), 0) < g.min_select) ?? null)
-function specAdd() {
-  if (!spec.value || specMissing.value) return
-  addLine(spec.value.item, { ...spec.value.picks })
-  spec.value = null
-  void nextTick(() => pickInput.value?.focus())
+  specDialog.value?.close()
 }
 
 // ---------- the member ----------
@@ -291,25 +414,67 @@ const f = reactive({ no: 0, status: '' as '' | 'temp' | 'active', expires: null 
   pin: '' as PinSource })
 const stats = ref<StoreMember['stats'] | null>(null)
 const memberQ = ref(''), memberHits = ref<StoreMember[]>([]), memberAt = ref(0), memberOpen = ref(false)
-const memberMsg = ref<'' | 'found' | 'not_found'>('')
+const memberMsg = ref<'' | 'found' | 'not_found' | 'multiple'>('')
 const pad = (n: number) => String(n).padStart(6, '0')
-let memberTimer = 0, quietQ = false
+let memberTimer = 0, quietQ = false, memberFocused = false
+let memberSearch: { query: string; brand: string; results: Promise<StoreMember[]> } | null = null
+let memberLookup: { query: string; brand: string; no?: number } | null = null
+
+function searchMemberHits(query: string, brand: string) {
+  if (memberSearch?.query === query && memberSearch.brand === brand) return memberSearch.results
+  const results = get<{ members: StoreMember[] }>(`${base}/members?q=${encodeURIComponent(query)}&${brand}`).then(r => r.members)
+  const search = { query, brand, results }
+  memberSearch = search
+  void results.catch(() => { if (memberSearch === search) memberSearch = null })
+  return results
+}
+
 // the number put in the box by the page itself is not a search
-function showNo(n: number) { quietQ = true; memberQ.value = pad(n); void nextTick(() => { quietQ = false; memberOpen.value = false }) }
+function showNo(n: number) {
+  memberLookup = null
+  memberSearch = null
+  memberOpen.value = false
+  memberHits.value = []
+  quietQ = true
+  memberQ.value = pad(n)
+  void nextTick(() => { quietQ = false })
+}
 watch(memberQ, q => {
   clearTimeout(memberTimer)
-  // hits of what was typed before must not be taken for this
-  memberAt.value = 0; memberHits.value = []
-  if (!q.trim() || quietQ) return
+  const query = q.trim()
+  const brand = bq()
+  if (memberLookup?.query !== query) memberLookup = null
+  if (memberSearch?.query !== query) memberSearch = null
+  memberAt.value = 0; memberHits.value = []; memberOpen.value = false
+  if (quietQ) return
+  memberMsg.value = ''
+  if (!query || !memberFocused) return
   memberTimer = window.setTimeout(async () => {
-    const r = await get<{ members: StoreMember[] }>(`${base}/members?q=${encodeURIComponent(q.trim())}&${bq()}`).catch(() => ({ members: [] }))
-    if (memberQ.value === q) { memberHits.value = r.members; memberOpen.value = true }
+    const hits = await searchMemberHits(query, brand).catch(() => [])
+    if (memberFocused && memberQ.value === q && bq() === brand && !memberLookup) {
+      memberHits.value = hits
+      memberOpen.value = true
+    }
   }, 200)
 })
+function memberFocus() {
+  memberFocused = true
+  memberOpen.value = !!memberHits.value.length
+}
+// Leaving the box looks the member up too, but quietly: a query that finds
+// no one only says so, it never empties a form being filled in (a temporary
+// member's details, typed before checking for an old customer).
+function memberBlur() {
+  memberFocused = false
+  memberOpen.value = false
+  if (!memberMsg.value) void findMember(undefined, true)
+}
 function memberKey(e: KeyboardEvent) {
+  if (e.isComposing) return
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !memberHits.value.length) return
   if (e.key === 'ArrowDown') { memberAt.value = Math.min(memberAt.value + 1, memberHits.value.length - 1); e.preventDefault() }
   else if (e.key === 'ArrowUp') { memberAt.value = Math.max(memberAt.value - 1, 0); e.preventDefault() }
-  else if (e.key === 'Enter') { e.preventDefault(); void findMember() }
+  else if (e.key === 'Enter') { e.preventDefault(); void findMember(memberOpen.value ? memberHits.value[memberAt.value]?.no : undefined) }
   else if (e.key === 'Escape') memberOpen.value = false
 }
 // fill shows member x. The delivery fee the staff set by hand goes with the
@@ -324,31 +489,61 @@ function fill(x: StoreMember, same = false) {
     pin: x.lat != null ? (x.pin_source || 'mine') as PinSource : '',
     phone: sp && sp.dial === dial.value ? sp.local : x.phone })
   savedLine()
+  rememberAddressPin()
   wrongAddr.value = false
   stats.value = x.stats ?? null
   showNo(x.no)
   if (f.line && !same) feeOverride.value = null
 }
-async function openMember(no: number) {
+async function findMember(selectedNo?: number, quiet = false) {
+  const query = memberQ.value.trim(), brand = bq()
+  if (!query || (selectedNo == null && f.no && query === pad(f.no))) return
+  if (memberLookup?.query === query && memberLookup.brand === brand && (selectedNo == null || memberLookup.no === selectedNo)) return
+  const lookup = { query, brand, no: selectedNo }
+  memberLookup = lookup
+  const isCurrent = () => memberLookup === lookup && memberQ.value.trim() === query && bq() === brand
+  clearTimeout(memberTimer)
+  memberOpen.value = false
   try {
-    fill(await get<StoreMember>(`${base}/members/${no}?${bq()}`))
-    memberMsg.value = 'found'
-  } catch {
-    // another customer is being looked for: forget the one shown
-    const q = memberQ.value
-    if (f.no) clearMember()
-    memberQ.value = q; memberMsg.value = 'not_found'
+    let no = selectedNo
+    if (no == null && /^\d{1,8}$/.test(query)) no = Number(query)
+    if (no == null) {
+      const hits = await searchMemberHits(query, brand)
+      if (!isCurrent()) return
+      memberHits.value = hits
+      memberAt.value = 0
+      if (hits.length > 1) {
+        memberOpen.value = memberFocused
+        memberMsg.value = 'multiple'
+        return
+      }
+      no = hits[0]?.no
+    }
+    if (no) {
+      lookup.no = no
+      const member = await get<StoreMember>(`${base}/members/${no}?${brand}`)
+      if (!isCurrent()) return
+      fill(member)
+      memberMsg.value = 'found'
+    } else markMemberNotFound(quiet)
+  } catch (e) {
+    if (!isCurrent()) return
+    if (e instanceof ApiError && e.status === 404) markMemberNotFound(quiet)
+    else error.value = errText(e)
+  } finally {
+    if (memberLookup === lookup) memberLookup = null
   }
 }
-async function findMember() {
-  const hit = memberOpen.value ? memberHits.value[memberAt.value] : undefined
-  if (hit) return openMember(hit.no)
-  const q = memberQ.value.trim()
-  if (/^\d{1,8}$/.test(q)) return openMember(Number(q))
-  if (memberHits.value.length === 1) return openMember(memberHits.value[0].no)
-  memberMsg.value = q ? 'not_found' : ''
+// Enter on a query that finds no one forgets the member shown: another
+// customer is being looked for. Leaving the box (quiet) keeps the form.
+function markMemberNotFound(quiet = false) {
+  const q = memberQ.value
+  if (f.no && !quiet) clearMember()
+  memberQ.value = q
+  memberMsg.value = 'not_found'
 }
 async function newMember() {
+  memberLookup = null
   error.value = ''
   try {
     const x = await post<StoreMember>(`${base}/members?${bq()}`)
@@ -359,14 +554,18 @@ async function newMember() {
   } catch (e) { error.value = errText(e) }
 }
 function clearMember() {
+  memberLookup = null
+  memberSearch = null
+  clearTimeout(memberTimer)
   resetUnit()
   Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
+  rememberAddressPin()
   stats.value = null; memberQ.value = ''; memberMsg.value = ''
   wrongAddr.value = false; chatLoc.value = null; pastedMember.value = 0
 }
 const now = ref(Date.now())
 const clock = window.setInterval(() => (now.value = Date.now()), 20000)
-onBeforeUnmount(() => { clearInterval(clock); clearTimeout(hintTimer); clearTimeout(autoTimer); clearTimeout(chatTimer) })
+onBeforeUnmount(() => { memberLookup = null; clearTimeout(memberTimer); clearInterval(clock); clearTimeout(hintTimer); clearTimeout(autoTimer); clearTimeout(chatTimer) })
 const minutesLeft = computed(() => f.expires ? Math.max(0, Math.ceil((new Date(f.expires).getTime() - now.value) / 60000)) : 0)
 
 const phoneE164 = computed(() => f.phone.trim().startsWith('+') ? '+' + f.phone.replace(/\D/g, '') : f.phone.trim() ? e164(dial.value, f.phone) : '')
@@ -389,6 +588,9 @@ const service = ref<'delivery' | 'pickup'>('delivery')
 const zoneId = ref<number | null>(null)
 const listMode = computed(() => store.value?.branch.zone_mode === 'list')
 const feeOverride = ref<number | null>(null)
+const feeDialog = ref<HTMLDialogElement>()
+const feeDraft = ref('')
+const feeInvalid = ref(false)
 const picking = ref(false)
 const hintsOpen = ref(false), hints = ref<AddressHint[]>([])
 let hintTimer = 0, hintSeq = 0, autoTimer = 0
@@ -447,15 +649,21 @@ const swapUnit = (box: string, was: string, now: string) => {
   return box.replace(new RegExp(`(^|\\s)${w}(?=\\s|$)`, 'i'), (_, a: string) => a + now).replace(/\s+/g, ' ').trim()
 }
 let ownUnit = false
+function setAddressUnit(unit: string) {
+  const next = unit.slice(0, 100)
+  if (next === f.unit) return
+  ownUnit = true
+  f.unit = next
+}
 // the unit box follows the address: what was filled from it changes with it (Q3: after what staff wrote).
-// Only the rules' unit: what staff wrote is theirs, and never changed from here.
+// While the location is the same, keep what staff wrote in the unit box.
 watch(() => ruleSpan.value?.unit ?? '', u => {
   const was = unitAuto.value
   let box = f.unit
   if (was && hasUnit(box, was)) box = swapUnit(box, was, u)
   else if (u && !hasUnit(box, u)) box = [box.trim(), u].filter(Boolean).join(' ')
   unitAuto.value = u
-  if (box !== f.unit) { ownUnit = true; f.unit = box.slice(0, 100) }
+  setAddressUnit(box)
 })
 // staff took it out of the unit box: it is not a unit (Q8)
 watch(() => f.unit, v => {
@@ -506,11 +714,42 @@ const keptFor = (typed: string, span: UnitSpan | null, line: string) =>
 // that comes back after staff typed or chose another is dropped (review
 // 5b80f72 F02-24)
 let addrTurn = 0
+
+// Keep the last confirmed pin through partial edits. It is usable when the
+// address after unit recognition still describes the confirmed location.
+const addressKey = (line: string) => line.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+let addressPin: { line: string; point: { lat: number; lng: number; placeId: string; placeName: string; pin: PinSource } } | null = null
+function rememberAddressPin() {
+  addressPin = f.lat != null && f.lng != null ? {
+    line: addressKey(lineFree.value),
+    point: { lat: f.lat, lng: f.lng, placeId: f.placeId, placeName: f.placeName, pin: f.pin },
+  } : null
+}
+function matchAddressPin() {
+  if (addressPin?.line === addressKey(lineFree.value)) {
+    Object.assign(f, addressPin.point)
+    return
+  }
+  f.lat = f.lng = null; f.placeId = ''; f.pin = ''
+  if (!keepsName(lineFree.value, f.placeName)) f.placeName = ''
+}
+watch(lineFree, () => {
+  // Unit corrections can change the physical address without editing its box.
+  if (addressPin && service.value === 'delivery') matchAddressPin()
+})
+// A pasted new address brings its own unit: the unit box takes the one found in it.
+function useRecognizedUnit() {
+  unitAuto.value = ruleSpan.value?.unit ?? ''
+  setAddressUnit(unitAuto.value)
+}
+// Typing in the address box never touches what staff wrote in the unit box
+// themselves (docs/ADDRESS_UNIT_DESIGN.md Q3): only the part filled from the
+// address follows it, through the watcher on ruleSpan above.
 function lineInput() {
   addrTurn++
-  // a typed address is no longer where the pin is
-  f.lat = f.lng = null; f.placeId = ''; f.pin = ''; pastedMember.value = 0
-  if (!keepsName(lineFree.value, f.placeName)) f.placeName = ''
+  // a typed address is no longer where the pin is, unless typed back to the confirmed one
+  matchAddressPin()
+  pastedMember.value = 0
   // the "more" row of the last words is not still loading (review 5b80f72 F02-23)
   gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false; hintAt.value = -1
   clearTimeout(hintTimer); clearTimeout(autoTimer)
@@ -547,12 +786,20 @@ function useHint(h: AddressHint) {
   addrTurn++
   // the building typed stays: an address without it is its compound, whose pin is not the building's (§20)
   const line = withBuilding(h.line, building.value), compound = line !== h.line
-  // the unit typed now is the one the customer just said (Q4)
-  const kept = keptFor(f.line, uspan.value, line)
-  Object.assign(f, { line: withUnit(kept, line), unit: kept ? f.unit : h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
+  const sameAddress = addressKey(line) === addressKey(lineFree.value)
+  // Another place than the confirmed one: the unit box was that place's and
+  // starts again. While the address is still being typed (no pin yet), what
+  // staff wrote in the unit box stays theirs (docs/ADDRESS_UNIT_DESIGN.md Q3).
+  const moved = !sameAddress && f.lat != null
+  const kept = moved ? '' : keptFor(f.line, uspan.value, line)
+  const unit = kept ? f.unit : h.unit || (moved ? '' : f.unit)
+  if (moved) resetUnit()
+  setAddressUnit(unit)
+  Object.assign(f, { line: withUnit(kept, line), addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
     placeName: h.place_name ?? '', placeId: h.place_id ?? '',
     pin: h.lat != null ? (compound ? 'compound' : (h.pin || h.kind || 'store')) as PinSource : '' })
   if (!kept) savedLine()
+  rememberAddressPin()
   chosenLine = f.line
   hintsOpen.value = false
   if (deskPasted) deskPasted.hinted = true
@@ -561,21 +808,31 @@ async function useGoogle(p: Place) {
   const mine = ++addrTurn
   hintsOpen.value = false
   const typed = f.line, span = uspan.value, bld = building.value
+  const previousPin = addressPin
   // The place's name first, then its full street address (house number,
   // street, district), which only comes once it is chosen. What the list
   // showed beside the name is just enough to tell two places apart.
   const full = p.at ? null : await p.open?.() ?? null
-  if (mine !== addrTurn) return
+  if (mine !== addrTurn || f.line !== typed || addressPin !== previousPin) return
   const at = p.at ?? full?.at ?? null
   const place = joined(p.label, full?.address || p.detail || '').slice(0, 300)
   // the building typed stays with the place; the place's pin is then its compound's (§20)
   const line = withBuilding(place, bld).slice(0, 300)
+  const sameAddress = addressKey(line) === addressKey(lineFree.value)
+  // as in useHint: only a move away from a confirmed place empties the unit box
+  const moved = !sameAddress && f.lat != null
+  const kept = moved ? '' : keptFor(typed, span, line)
+  if (moved) {
+    resetUnit()
+    setAddressUnit('')
+  }
   f.lat = at ? at[0] : null; f.lng = at ? at[1] : null
   f.placeId = at ? full?.id || p.id || '' : ''
   f.pin = at ? (line !== place ? 'compound' : 'google') : ''
   // a suggestion with a second line is a place by name; a bare street address is not
   f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
-  f.line = chosenLine = withUnit(keptFor(typed, span, line), line)
+  f.line = chosenLine = withUnit(kept, line)
+  rememberAddressPin()
   gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false
 }
 function pickRow(r: Row) {
@@ -620,6 +877,7 @@ function picked(p: Picked) {
     f.line = joined(p.name, p.address)
     f.placeName = p.address && keepsName(f.line, p.name) ? p.name : ''
   }
+  rememberAddressPin()
   picking.value = false
 }
 
@@ -677,15 +935,18 @@ async function pinTo(at: LatLng, pin: PinSource, name = '') {
   clearTimeout(hintTimer); clearTimeout(autoTimer); hintSeq++
   hintsOpen.value = false; wrongAddr.value = false; picking.value = false
   f.lat = at[0]; f.lng = at[1]; f.placeId = ''; f.pin = pin
+  rememberAddressPin()
   if (!f.line.trim()) {
     if (name) { f.line = name.slice(0, 300); f.placeName = keepsName(f.line, name) ? name : '' }
     else {
       const k = mapKey.value
+      const placed = addressPin
       const street = k ? await streetAt(k, at).catch(() => '') : ''
       // staff typed or chose another address meanwhile: theirs stays
-      if (mine !== addrTurn || f.line.trim()) return
+      if (mine !== addrTurn || addressPin !== placed || f.line.trim() || f.lat == null || f.lng == null) return
       f.line = street || `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`
     }
+    rememberAddressPin()
   }
 }
 
@@ -693,6 +954,7 @@ async function pinTo(at: LatLng, pin: PinSource, name = '') {
 function useDrop(h: AddressHint) {
   useHint(h)
   Object.assign(f, { lat: h.drop_lat ?? f.lat, lng: h.drop_lng ?? f.lng, placeId: '', pin: 'rider' })
+  rememberAddressPin()
 }
 
 // §6: what staff paste into the address box is read by the server, the same
@@ -744,29 +1006,39 @@ async function fillPaste(r: PasteResult, again: boolean) {
   if (fl.phone?.v && free(f.phone, 'phone')) { const sp = splitPhone(fl.phone.v); f.phone = sp && sp.dial === dial.value ? sp.local : fl.phone.v; got.push(t('mad.got.phone')) }
   if (fl.name?.v && free(f.name, 'name')) { f.name = fl.name.by === 'member' && r.member?.name ? r.member.name : titled(fl.name.v, fl.name.title || undefined); got.push(t('mad.got.name')) }
   const addr = fl.address?.v ?? '', unit = fl.unit?.v ?? ''
+  const replaceLine = !!addr && (!again || free(f.line, 'line'))
+  const at = pointOf(r), point = fl.point
+  const newAddress = replaceLine && addressKey(addr) !== addressKey(lineFree.value)
+  const newPoint = !again && !!(at || point?.name)
   // a unit with the address stays in it, marked, and goes into the unit box from there (§5)
-  const unitIn = !!unit && !!addr
-  if (unit && (unitIn || free(f.unit, 'unit'))) { if (!unitIn) f.unit = unit.slice(0, 100); got.push(t('mad.got.unit')) }
+  const unitIn = !!unit && replaceLine
+  if (unit && (unitIn || free(f.unit, 'unit') || newPoint)) {
+    if (!unitIn) setAddressUnit(unit)
+    got.push(t('mad.got.unit'))
+  } else if (newPoint && !addr) setAddressUnit('')
   const note = noteWith(r, t('mad.alt'))
   if (note && free(f.addrNote, 'note')) f.addrNote = note.slice(0, 300)
-  if (addr && (!again || free(f.line, 'line'))) {
-    resetUnit(); f.line = unitIn ? withUnit(inStreet(unit, addr) ? '' : unit, addr) : addr.slice(0, 300)
+  if (replaceLine) {
+    resetUnit()
+    f.line = unitIn ? withUnit(inStreet(unit, addr) ? '' : unit, addr) : addr.slice(0, 300)
+    if (newAddress || unitIn) useRecognizedUnit()
     // the model's second look fills the street; the pin the first one took
     // from a map link stays (review 5b80f72 F02-10)
-    if (!again) { f.placeName = ''; f.placeId = ''; f.lat = f.lng = null; f.pin = '' }
+    if (again) rememberAddressPin()
+    else matchAddressPin()
   }
   const remember = () => {
     if (r.parse_id) deskPasted = { id: r.parse_id, name: f.name, phone: f.phone, unit: f.unit, note: f.addrNote, line: f.line, hinted: was?.hinted ?? false }
   }
   if (again) { remember(); if (addr && f.line === deskPasted?.line && f.lat == null) void nextTick(() => { addrBox.value?.focus(); lineInput() }); return }
-  const at = pointOf(r), point = fl.point
   if (at) {
     f.line = addr ? f.line : ''
     await pinTo(at, 'paste', point?.name ?? '')
     got.unshift(t(point?.plus ? 'mad.got.plus' : point?.link ? 'mad.got.link' : 'mad.got.point'))
   } else if (point) {
     // a link with only a name, or one that could not be opened: look it up, for staff to choose (§6)
-    f.lat = f.lng = null; f.pin = ''
+    f.lat = f.lng = null; f.placeId = ''; f.pin = ''
+    rememberAddressPin()
     if (!addr && point.name) f.line = point.name.slice(0, 300)
     flash(t('mad.link_no_point'))
     remember()
@@ -791,7 +1063,8 @@ function tellPasted() {
 }
 
 // One line under the address (§9): placed, or what is wrong with the pin (the wrong town, no area).
-const pinZone = computed(() => f.lat != null && f.lng != null && !listMode.value ? zoneAt(deskZones.value, [f.lat, f.lng]) : null)
+const pinZone = computed(() => f.lat != null && f.lng != null && !listMode.value
+  ? zoneAt(deskZones.value, [f.lat, f.lng], store.value?.branch.zone_tolerance_m) : null)
 const fromShop = computed(() => f.lat != null && f.lng != null && shopAt.value ? metres(shopAt.value, [f.lat, f.lng]) : null)
 const tooFar = computed(() => {
   const lim = shopAt.value && !listMode.value ? farLimit(deskZones.value, shopAt.value) : null
@@ -799,7 +1072,7 @@ const tooFar = computed(() => {
 })
 // the server's price has the last word: it takes a pin just outside an area's
 // outline as that area's (the store's tolerance)
-const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value && !quote.value?.zone_name)
+const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value && !deliveryQuote.value?.zone_name)
 const hintOut = (h: AddressHint) => h.lat != null && !h.zone_name && !listMode.value
 // "距店 1.2 公里 · B 区 · 送过 3 次", or "不在配送区" where no area takes it
 function hintFacts(h: AddressHint): { text: string; id?: string }[] {
@@ -811,9 +1084,21 @@ function hintFacts(h: AddressHint): { text: string; id?: string }[] {
   return out
 }
 function adjustFee() {
-  const v = prompt(t('vo.fee_prompt'), feeOverride.value != null ? String(feeOverride.value / 100) : '')
-  if (v === null) return
-  feeOverride.value = v.trim() === '' || isNaN(Number(v)) ? null : Math.max(0, Math.round(Number(v) * 100))
+  if (service.value !== 'delivery' || feeDialog.value?.open) return
+  feeDraft.value = feeOverride.value == null ? '' : String(feeOverride.value / 100)
+  feeInvalid.value = false
+  feeDialog.value?.showModal()
+}
+function saveFee() {
+  const input = feeDraft.value.trim()
+  const value = Number(input)
+  const amount = Math.round(value * 100)
+  if (!Number.isSafeInteger(amount) || value < 0 || amount > 100_000_000) {
+    feeInvalid.value = true
+    return
+  }
+  feeOverride.value = input ? amount : null
+  feeDialog.value?.close()
 }
 
 // ---------- when, notes ----------
@@ -830,6 +1115,20 @@ watch(accept, v => keepSet('mo-accept', v ? 'on' : 'off'))
 const quote = ref<Quote | null>(null)
 const quoteError = ref('')
 const error = ref('')
+const optionError = computed(() => {
+  const l = incompleteLine.value
+  const g = l && missingChoices.value.get(l.key)
+  return l && g ? `${t('vo.err.OPTIONS_INVALID')} · ${mn(l.item)} · ${mn(g)}` : ''
+})
+function showIncompleteLine() {
+  const l = incompleteLine.value
+  if (!l) return false
+  if (missingSpecs(l)) { void openSpecs(l); return true }
+  const toggle = document.getElementById('mo-line-toggle-' + l.key)
+  toggle?.scrollIntoView({ block: 'nearest' })
+  toggle?.focus({ preventScroll: true })
+  return true
+}
 const orderBody = () => ({
   brand_id: brandPick.value, member: memberBody(), service_type: service.value, zone_id: listMode.value ? zoneId.value : null,
   items: lines.value.map(l => ({ item_id: l.item.id, qty: l.qty, note: l.note, note_tag_ids: l.tags,
@@ -856,6 +1155,7 @@ const tenderKeys = computed(() => cashKeys(quote.value?.totals.total ?? 0, cashT
 // the amount grew past it: not said any more
 watch(() => quote.value?.totals.total ?? 0, d => { if (tender.value && tender.value < d) tender.value = 0 })
 function openAdjust() {
+  if (showIncompleteLine()) return
   if (can('checkout.discount') || approval.value) adjOpen.value = true
   else approving.value = true
 }
@@ -887,33 +1187,56 @@ const quoteInputs = () => JSON.stringify([brandPick.value, orderBody().items, se
 let quotedFor = ''
 watch(quoteInputs, () => {
   clearTimeout(quoteTimer)
+  if (!lines.value.length || incompleteLine.value) { void requote(); return }
   quoteTimer = window.setTimeout(requote, 300)
 })
 async function requote() {
   const seq = ++quoteSeq, key = quoteInputs()
+  if (!lines.value.length || incompleteLine.value) { quote.value = null; aq.value = null; quoteError.value = ''; return }
   if (appendId) return requoteAddon(seq, key)
-  if (!lines.value.length) { quote.value = null; quoteError.value = ''; return }
   try {
     const q = await post<Quote>(`${base}/staff-quotes`, orderBody())
-    if (seq === quoteSeq) { quote.value = q; quoteError.value = ''; quotedFor = key }
+    if (seq === quoteSeq && key === quoteInputs()) { quote.value = q; quoteError.value = ''; quotedFor = key }
   } catch (e) {
-    if (seq !== quoteSeq) return
+    if (seq !== quoteSeq || key !== quoteInputs()) return
     quote.value = null
     // a delivery not yet located is the usual state while typing: say nothing
     quoteError.value = e instanceof ApiError && e.code === 'OUT_OF_ZONE' && f.lat == null && !listMode.value ? '' : errText(e)
   }
 }
 async function requoteAddon(seq: number, key: string) {
-  if (!lines.value.length) { aq.value = null; quoteError.value = ''; return }
   try {
     const q = await post<AddonQuote>(`/merchant/orders/${appendId}/append/quote`, { items: orderBody().items, round_tags: roundTags.value, force_stock: force.value })
-    if (seq === quoteSeq) { aq.value = q; quoteError.value = ''; quotedFor = key }
+    if (seq === quoteSeq && key === quoteInputs()) { aq.value = q; quoteError.value = ''; quotedFor = key }
   } catch (e) {
-    if (seq !== quoteSeq) return
+    if (seq !== quoteSeq || key !== quoteInputs()) return
     aq.value = null; quoteError.value = addonErr(e)
   }
 }
 const totals = computed(() => quote.value?.totals ?? null)
+const deliveryQuote = computed(() => {
+  const q = quote.value
+  return q?.service_type === 'delivery' && quotedFor === quoteInputs() ? q : null
+})
+// Before the cart has a quote, the address still has the area's base fee.
+const deliveryZone = computed(() => listMode.value
+  ? store.value?.zones.find(z => z.id === zoneId.value) : pinZone.value)
+const deliveryZoneName = computed(() => deliveryQuote.value?.zone_name ?? (deliveryZone.value ? mn(deliveryZone.value) : ''))
+const summaryContact = computed(() => {
+  const order = appendId ? target.value : null
+  return order
+    ? { no: order.member_no, name: order.customer_name, phone: order.contact_phone || order.customer_phone }
+    : { no: f.no, name: f.name, phone: phoneE164.value }
+})
+const summaryAddress = computed(() => {
+  const order = appendId ? target.value : null
+  if (order?.service_type === 'pickup') return [t('vo.pickup'), seqText(order) || order.public_no].filter(Boolean).join(' · ')
+  if (!appendId && service.value === 'pickup') return t('vo.pickup')
+  const parts = order
+    ? [order.address_unit, order.address_line, order.zone_name]
+    : [f.unit, lineFree.value, deliveryZoneName.value]
+  return parts.map(part => part.trim()).filter(Boolean).join(' · ') || '—'
+})
 // freshQuote makes sure the amounts shown are the server's for what is on
 // screen, asking again when they are not; false when it cannot be priced.
 async function freshQuote(): Promise<boolean> {
@@ -928,19 +1251,28 @@ async function freshQuote(): Promise<boolean> {
 // what the lines come with for free (买赠), as the server priced them
 const giftRows = computed(() => ((appendId ? aq.value?.lines : quote.value?.lines) ?? []).filter(l => l.gift))
 const giftMark = (on?: boolean) => on ? `【${t('gf.tag')}】` : ''
-const total = computed(() => totals.value?.total ?? (lines.value.length ? subtotal.value + (store.value?.branch.packaging_fee ?? 0) : 0))
+// Only the server's figure: before the cart is priced (a line still missing a
+// choice, or the first quote on its way) the total is not shown, so it never
+// sits beside a delivery fee it does not include (AGENTS.md: amounts come from
+// the pricing path).
+const total = computed(() => totals.value?.total ?? null)
 const extra = computed(() => aq.value?.extra ?? subtotal.value)
+const appliedPromoName = computed(() => {
+  const tt = totals.value
+  return tt?.promotion_id ? pick(tt.promotion_name, tt.promotion_name_en) : ''
+})
 const promo = computed(() => {
   // the offer this order gets, else the one it could get
-  const tt = totals.value
-  if (tt?.promotion_id) return pick(tt.promotion_name, tt.promotion_name_en)
+  if (totals.value?.promotion_id) return appliedPromoName.value
   const p = store.value?.promotions?.find(p => p.live_now && (service.value === 'delivery' ? p.applies_delivery : p.applies_pickup))
   return p ? promoLabel(p, cur.value) : ''
 })
 const feeText = computed(() => {
   if (service.value === 'pickup') return '—'
-  if (!totals.value) return t('vo.unknown')
-  return totals.value.delivery_fee ? m(totals.value.delivery_fee) : t('vo.free')
+  const ready = listMode.value ? deliveryZone.value != null : f.lat != null && f.lng != null
+  const fee = deliveryQuote.value?.totals.delivery_fee ?? (ready ? feeOverride.value ?? deliveryZone.value?.fee : null)
+  if (fee == null) return t('vo.unknown')
+  return fee ? m(fee) : t('vo.free')
 })
 
 function errText(e: unknown): string {
@@ -996,6 +1328,8 @@ async function copyDraft() { await copy(message()); flash(t('vo.copied')) }
 
 // ---------- replies (话术) ----------
 const scriptsOpen = ref(false), scriptsEditing = ref(false), scriptsText = ref('')
+const scriptsDialog = ref<HTMLDialogElement | null>(null)
+const scriptsEditor = ref<HTMLTextAreaElement | null>(null)
 // the replies are read again once saved: scriptsVer is read where they are
 // worked out, so a save shows at once (review 5b80f72 F02-9)
 const scriptsVer = ref(0)
@@ -1004,9 +1338,28 @@ const scriptList = computed(() => {
   return (keepGet('mo-scripts') ?? t('vo.scripts_default', { store: (deliveryBrands().length > 1 ? brand.value?.name : '') || store.value?.branch.name || '' }))
     .split('\n').map(s => s.trim()).filter(Boolean)
 })
-function editScripts() { scriptsText.value = scriptList.value.join('\n'); scriptsEditing.value = true }
-function saveScripts() { keepSet('mo-scripts', scriptsText.value); scriptsVer.value++; scriptsEditing.value = false }
-async function copyScript(s: string) { await copy(s); flash(t('vo.copied')); scriptsOpen.value = false }
+async function openScripts() {
+  scriptsOpen.value = true
+  await nextTick()
+  scriptsDialog.value?.showModal()
+}
+function closeScripts() { scriptsOpen.value = false }
+async function editScripts() {
+  scriptsText.value = scriptList.value.join('\n')
+  scriptsEditing.value = true
+  await nextTick()
+  scriptsEditor.value?.focus()
+}
+function saveScripts() {
+  keepSet('mo-scripts', scriptsText.value)
+  scriptsVer.value++
+  scriptsEditing.value = false
+}
+async function copyScript(s: string) {
+  scriptsDialog.value?.close()
+  await copy(s)
+  flash(t('vo.copied'))
+}
 
 // ---------- placing ----------
 const placing = ref(false)
@@ -1020,6 +1373,7 @@ async function place() {
   error.value = ''
   if (!lines.value.length) { error.value = t('vo.need_items'); return }
   if (placing.value) return
+  if (showIncompleteLine()) return
   placing.value = true
   try { await (appendId ? placeAddon() : placeNew()) } finally { placing.value = false }
 }
@@ -1036,7 +1390,6 @@ async function placeNew(): Promise<void> {
     const text = message(r.order, r.access_token)
     done.value = { order: r.order, token: r.access_token, text }
     await copy(text)
-    void loadRecent()
   } catch (e) {
     if (forceAgain(e)) return placeNew()
     error.value = errText(e)
@@ -1087,6 +1440,7 @@ function addonMessage(o: Order, seq: number, token: string): string {
 function next() {
   done.value = null
   lines.value = []; clearMember()
+  detailKey.value = 0
   feeOverride.value = null; zoneId.value = null; when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
   adjust.value = null; payChannel.value = 0; tender.value = 0; approvedNote.value = ''
   // nothing of the last customer's: not their addresses (where the map
@@ -1100,144 +1454,220 @@ function onKey(e: KeyboardEvent) { if (done.value && e.key === 'Enter') { e.prev
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
-// ---------- the column on the right: waiting and recent orders by staff ----------
-const recent = ref<Order[]>([])
-async function loadRecent() {
-  const r = await get<{ orders: Order[] }>(`${base}/orders?scope=active`).catch(() => ({ orders: [] as Order[] }))
-  recent.value = r.orders
-}
-void loadRecent()
-const waiting = computed(() => recent.value.filter(o => o.acceptance_status === 'pending'))
-const byStaff = computed(() => recent.value.filter(o => o.order_source).slice(0, 8))
-const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 </script>
 
 <template>
-  <div class="mo warm" data-testid="manual-order">
-    <div class="mo-top">
+  <div class="mo warm" data-testid="manual-order" @pointerdown="closeOutsideLineDetails">
+    <div v-if="appendId" class="mo-top">
       <button class="back" @click="router.push('/merchant/orders')"><span class="rtl-flip">‹</span> {{ t('vo.back') }}</button>
-      <h1 v-if="appendId" data-testid="ao-title">{{ t('ao.m.title', { no: target?.public_no ?? '' }) }}</h1>
-      <h1 v-else data-testid="mo-title">{{ t('pos.delivery') }}</h1>
-      <span v-if="appendId && target" class="tstate">{{ targetState }}</span>
-      <BrandSeg v-if="!appendId && deliveryBrands().length > 1" v-model="brandPick" :brands="deliveryBrands()" class="mo-brands" data-testid="mo-brands"
-        @update:model-value="clearMember()" />
+      <h1 data-testid="ao-title">{{ t('ao.m.title', { no: target?.public_no ?? '' }) }}</h1>
+      <span v-if="target" class="tstate">{{ targetState }}</span>
       <span class="store">{{ store?.branch.name }}</span>
     </div>
+    <h1 v-else class="sr-only" data-testid="mo-title">{{ t('pos.delivery') }}</h1>
     <div v-if="loadError || targetErr" class="banner bad" style="margin:12px">{{ loadError || targetErr }}</div>
     <div v-if="target?.addon && !target.addon.open" class="banner bad" style="margin:12px" data-testid="ao-closed">{{ t('ao.closed') }}</div>
     <div class="mo-body">
       <!-- the dishes -->
-      <div v-if="noteLine" class="note-mask" @click="noteKey = 0"></div>
-      <div v-if="noteLine" class="note-pop" :style="notePos" data-testid="mo-note-pop" @mousedown.prevent>
-        <div class="np-head"><b>{{ mn(noteLine.item) }}</b><span class="muted small">{{ t('nt.free') }}</span>
-          <button type="button" class="np-done" @click="noteKey = 0">{{ t('nt.done') }}</button></div>
-        <input ref="notePopIn" v-model="noteLine.note" class="note-in np-in" :maxlength="noteMax(noteLine.item)" :placeholder="t('vo.note_ph')" data-testid="mo-note-pop-in"
-          @keydown.enter.prevent="noteEnter(noteLine)" @keydown.esc="noteKey = 0" />
-        <NotePicker v-model="noteLine.tags" :groups="noteLine.item.notes ?? []" :filter="noteLine.note.trim()" />
-        <div v-if="noteLine.note.trim() && !noteMatch(noteLine)" class="muted small np-foot">{{ t('nt.enter_note', { s: noteLine.note.trim() }) }}</div>
-      </div>
       <section class="order">
         <PlaceDesk v-if="picking && store" class="mo-picker" :slug="store.branch.slug" :currency="cur" :start="mapStart"
           :name="f.lat != null ? lineFree : ''" :query="f.lat == null ? lineFree : ''" :zones="listMode ? undefined : deskZones" side firm
           :shop="store.branch.lat != null && store.branch.lng != null ? { lat: store.branch.lat, lng: store.branch.lng, name: store.branch.name, country: store.branch.country_code } : null"
           keepable @done="picked" @close="picking = false" />
-        <div class="thead"><span>{{ t('vo.col.no') }}</span><span>{{ t('vo.col.item') }}</span><span class="c">{{ t('vo.col.qty') }}</span>
-          <span class="r">{{ t('vo.col.price') }}</span><span class="r">{{ t('vo.col.sum') }}</span><span>{{ t('vo.col.note') }}</span><span></span></div>
         <div class="rows" data-testid="mo-lines">
+          <div class="line-grid-head">
+            <span>{{ t('vo.col.item') }}</span>
+            <span class="line-quantity">{{ t('vo.col.qty') }}</span>
+            <span class="line-amount">{{ t('vo.col.sum') }}</span>
+            <span class="line-controls">{{ t('ox.ops') }}</span>
+          </div>
           <template v-if="target">
-            <template v-for="g in itemsByBatch(target)" :key="'b' + g.seq">
+            <template v-for="g in savedBatches" :key="'b' + g.seq">
               <div class="bh" data-testid="ao-batch">🔒 {{ batchTitle(g.seq) }}<template v-if="g.batch"> · {{ whenText(g.batch.at, target.timezone).split(' ').pop() }} · {{ batchSource(target, g.batch) }}</template>
                 <template v-if="g.batch?.round_tags?.length"> · {{ g.batch.round_tags.join(' · ') }}</template></div>
-              <div v-for="it in g.items" :key="it.id" class="tr lock" data-testid="ao-orig">
-                <span class="no"></span>
-                <span class="name"><span v-if="items.find(x => x.id === it.item_id)?.code" class="code">{{ items.find(x => x.id === it.item_id)?.code }}</span><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span><b>{{ pick(it.name, it.name_en) }}</b>
-                  <span v-if="it.options.length" class="spec">{{ it.options.map(o => pick(o.name, o.name_en)).join('、') }}</span></span>
-                <span class="c">{{ it.qty }}</span><span class="r">{{ m(it.unit_price) }}</span><span class="r b">{{ m(it.line_total) }}</span>
-                <span class="muted small">{{ [...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ') }}</span><span></span>
+              <div v-for="{ item: it, code, rows } in g.items" :key="it.id" class="order-line" data-testid="ao-orig">
+                <div class="line-row">
+                  <div class="line-product">
+                    <div class="line-name">
+                      <span v-if="code" class="line-code">{{ code }}</span>
+                      <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+                      <b>{{ pick(it.name, it.name_en) }}</b>
+                    </div>
+                    <LineOptionSummary :rows="rows" />
+                  </div>
+                  <div class="line-quantity line-saved-qty">{{ it.qty }}</div>
+                  <div class="line-amount"><b class="line-subtotal">{{ m(it.line_total) }}</b></div>
+                  <span aria-hidden="true"></span>
+                </div>
               </div>
             </template>
             <div class="bh add" data-testid="ao-this">＋ {{ t('ao.m.this') }} · {{ batchTitle((target.batches?.length ?? 1) + 1) }}</div>
           </template>
-          <div v-if="!lines.length" class="empty muted">{{ t('vo.empty') }}</div>
-          <template v-for="(l, i) in lines" :key="l.key">
-            <div class="tr" :class="{ sel: l.key === selKey }" data-testid="mo-line" @click="selKey = l.key">
-              <span class="no">{{ i + 1 }}</span>
-              <span class="name"><span v-if="l.item.code" class="code">{{ l.item.code }}</span><b>{{ mn(l.item) }}</b>
-                <span v-if="specText(l)" class="spec">{{ specText(l) }}</span></span>
-              <span class="c"><span class="qty"><button :aria-label="'−'" @click.stop="setQty(l, -1)">−</button><b data-testid="mo-qty">{{ l.qty }}</b><button class="f" data-testid="mo-plus" @click.stop="setQty(l, 1)">+</button></span></span>
-              <span class="r">{{ m(unit(l)) }}</span><span class="r b">{{ m(unit(l) * l.qty) }}</span>
-              <div class="note-cell" :class="{ open: noteKey === l.key && hasNotes(l.item), tpl: hasNotes(l.item) }" data-testid="mo-note" @click.stop="openNote(l, $event)">
-                <span v-for="n in cartTagChips(l.item, l.tags)" :key="n.id" class="nchip">{{ n.name }}<button type="button" aria-label="✕" @click.stop="dropTag(l, n.id)">✕</button></span>
-                <input v-model="l.note" class="note-in" :placeholder="l.tags.length ? '' : hasNotes(l.item) ? t('nt.choose') + ' / ' + t('vo.note_ph') : t('vo.note_ph')" :maxlength="noteMax(l.item)"
-                  data-testid="mo-note-in" @focus="openNote(l, $event)" @keydown.enter.prevent="noteEnter(l)" @keydown.esc="noteKey = 0" @keydown.tab="noteKey = 0" />
-              </div>
-              <span class="ops"><button :title="t('vo.copy_line')" @click.stop="copyLine(l)">⧉</button><button class="del" :title="t('vo.remove')" data-testid="mo-remove" @click.stop="removeLine(l)">✕</button></span>
-            </div>
-            <div v-if="hasAddons(l) && (addonsOf(l).length || l.key === selKey)" class="tr sub">
-              <span></span>
-              <div class="addons">
-                <div v-for="a in addonsOf(l)" :key="a.o.id" class="addon" data-testid="mo-addon">
-                  <span>+ {{ mn(a.o) }}</span>
-                  <span class="qty sm"><button @click="setAddon(l, a.g, a.o.id, -1)">−</button>{{ a.n }}<button class="f" @click="setAddon(l, a.g, a.o.id, 1)">+</button></span>
-                  <span class="r">{{ m(a.o.price_delta * a.n) }}</span>
+          <div v-for="l in lines" :key="l.key" class="order-line" :data-line-key="l.key">
+            <div class="line-row" data-testid="mo-line">
+              <div class="line-product">
+                <div class="line-name">
+                  <span v-if="l.item.code" class="line-code"><Transition name="option-text" appear appear-active-class="option-text-enter-active option-text-grow">
+                    <span>{{ l.item.code }}</span>
+                  </Transition></span>
+                  <Transition name="option-text" appear appear-active-class="option-text-enter-active option-text-grow">
+                    <b>{{ mn(l.item) }}</b>
+                  </Transition>
+                  <span v-if="missingChoices.get(l.key)" class="line-required" data-testid="mo-options-required">{{ t('required') }}</span>
                 </div>
-                <div v-if="l.key === selKey" class="addon-add">
-                  <input v-model="addonQ" :placeholder="'＋ ' + t('vo.addon_ph')" data-testid="mo-addon-q" @keydown.enter.prevent="addAddon(l)" />
-                  <span class="addon-hits">
-                    <button v-for="x in (addonQ ? addonHits : optionsOf(l).filter(x => !isSpec(x.g) && !x.o.sold_out).slice(0, 8))" :key="x.o.id" class="chip"
-                      @click="setAddon(l, x.g, x.o.id, 1); addonQ = ''"><small v-if="x.o.code" class="ocode">{{ x.o.code }}</small>{{ mn(x.o) }} {{ x.o.price_delta ? '+' + m(x.o.price_delta) : '' }}</button>
-                  </span>
-                </div>
+                <LineOptionSummary :rows="lineOptionRows(l)" />
+              </div>
+              <div class="line-quantity">
+                <span class="qty">
+                  <button type="button" aria-label="−" @click="setQty(l, -1)">−</button>
+                  <b data-testid="mo-qty">{{ l.qty }}</b>
+                  <button type="button" aria-label="+" data-testid="mo-plus" @click="setQty(l, 1)">+</button>
+                </span>
+              </div>
+              <div class="line-amount"><b class="line-subtotal"><ChangingAmount :value="unit(l) * l.qty" :currency="cur" /></b></div>
+              <div class="line-controls">
+                <button :id="'mo-line-toggle-' + l.key" type="button" class="line-toggle" data-testid="mo-line-toggle" :aria-label="t('vo.line_details')" :aria-expanded="detailKey === l.key"
+                  :aria-controls="detailKey === l.key ? 'mo-line-detail-' + l.key : undefined"
+                  @click="detailKey = detailKey === l.key ? 0 : l.key">
+                  <span class="line-toggle-label">{{ t('vo.line_details') }}</span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+                </button>
+                <button type="button" class="line-remove" :title="t('vo.remove')" :aria-label="t('vo.remove')" data-testid="mo-remove" @click="askRemoveLine(l)">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg>
+                </button>
               </div>
             </div>
-          </template>
-          <div v-for="(g, gi) in giftRows" :key="'g' + gi" class="tr lock" data-testid="mo-gift">
-            <span class="no"></span>
-            <span class="name"><span class="gift-tag">{{ t('gf.tag') }}</span><span v-if="items.find(x => x.id === g.item_id)?.code" class="code">{{ items.find(x => x.id === g.item_id)?.code }}</span><b>{{ pick(g.name, g.name_en) }}</b></span>
-            <span class="c">{{ g.qty }}</span><span class="r">{{ m(0) }}</span><span class="r b">{{ m(0) }}</span>
-            <span></span><span></span>
+            <Transition name="line-detail-slide" @before-enter="el => el.removeAttribute('inert')" @before-leave="el => el.setAttribute('inert', '')">
+              <div v-if="detailKey === l.key" class="line-detail-fold">
+                <div :id="'mo-line-detail-' + l.key" class="line-detail" data-testid="mo-line-detail">
+                  <div class="line-detail-top">
+                    <div class="line-unit"><span>{{ t('vo.col.price') }}</span>{{ m(unit(l)) }}</div>
+                    <button v-if="hasSpecs(l.item)" type="button" class="btn small" data-testid="mo-edit-spec" @click="openSpecs(l)">{{ t('vo.spec_title') }}</button>
+                  </div>
+                  <LineChoiceGroup v-for="g in inlineGroups(l.item)" :key="g.id" data-testid="mo-option-group"
+                    :name="`mo-choices-${l.key}`" :title="mn(g)" :rule="rule(g.min_select, g.max_select)"
+                    :choices="inlineOptionChoices(l, g)" :incomplete="groupCount(l, g) < g.min_select" :addon-search="searchesAddons(g)"
+                    @choose="chooseInlineOption(l, g, $event)" @add-from-search="chooseInlineOption(l, g, $event, true)">
+                    <template v-if="!isSingleChoice(g)" #selected>
+                      <TransitionGroup name="addon-row" @before-leave="el => el.setAttribute('inert', '')">
+                        <div v-for="o in g.options.filter(o => l.picks[o.id])" :key="o.id" class="addon" data-testid="mo-addon">
+                          <Transition name="option-text" appear>
+                            <span :key="l.picks[o.id]" class="addon-name">{{ mn(o) }}</span>
+                          </Transition>
+                          <span class="qty sm">
+                            <button type="button" aria-label="−" @click="setAddon(l, g, o, -1)">−</button>
+                            <Transition name="option-text" appear>
+                              <span :key="l.picks[o.id]" class="addon-qty-value">{{ l.picks[o.id] }}</span>
+                            </Transition>
+                            <button type="button" aria-label="+" :disabled="l.picks[o.id] >= 20" @click="setAddon(l, g, o, 1)">+</button>
+                          </span>
+                          <Transition name="option-text" appear>
+                            <span :key="l.picks[o.id]" class="r addon-price">{{ addonAmount(o, l.picks[o.id]) }}</span>
+                          </Transition>
+                        </div>
+                      </TransitionGroup>
+                    </template>
+                  </LineChoiceGroup>
+                  <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => !g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="mn(g)"
+                    :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" :incomplete="missingChoices.get(l.key) === g" :addon-search="g.template_purpose === 'addon'"
+                    @choose="l.tags = toggleTag(l.tags, g, $event)" @add-from-search="!l.tags.includes($event) && (l.tags = toggleTag(l.tags, g, $event))" />
+                  <div class="line-note">
+                    <div class="line-note-heading"><label :for="'mo-item-note-' + l.key">{{ t('vo.item_note') }}</label>
+                      <span :id="'mo-item-note-hint-' + l.key">{{ t('vo.item_note_hint') }}</span></div>
+                    <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="t('ot.tags')"
+                      :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" @choose="l.tags = toggleTag(l.tags, g, $event)" />
+                    <input :id="'mo-item-note-' + l.key" v-model="l.note" class="note-in" :placeholder="notePlaceholder(itemNote(l.item))" :maxlength="noteMax(l.item)"
+                      :aria-describedby="'mo-item-note-hint-' + l.key"
+                      data-testid="mo-note-in" @keydown.enter.prevent="noteEnter(l)" />
+                  </div>
+                  <div class="line-actions">
+                    <button type="button" class="btn small" data-testid="mo-copy-line" @click="copyLine(l)">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>
+                      {{ t('vo.copy_line') }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </Transition>
           </div>
+          <div v-for="(g, gi) in giftRows" :key="'g' + gi" class="line-row line-gift" data-testid="mo-gift">
+            <div class="line-product"><span class="line-name"><span v-if="items.find(x => x.id === g.item_id)?.code" class="line-code">{{ items.find(x => x.id === g.item_id)?.code }}</span><span class="gift-tag">{{ t('gf.tag') }}</span><b>{{ pick(g.name, g.name_en) }}</b></span></div>
+            <div class="line-quantity">×{{ g.qty }}</div>
+            <div class="line-amount"><b class="line-subtotal">{{ m(0) }}</b></div>
+            <span aria-hidden="true"></span>
+          </div>
+          <p v-if="!lines.length && !giftRows.length" class="line-grid-empty">{{ t('vo.empty') }}</p>
+          <div class="line-grid-fill" aria-hidden="true" @mousemove="highlightBlankRow"></div>
         </div>
-        <div class="foot">
-          <div v-if="appendId" class="tot ao-tot" data-testid="ao-bar">
-            <span><span class="k">{{ t('vo.count') }}</span><b class="n">{{ count }}</b></span>
-            <span><span class="k">{{ t('ao.m.before') }}</span>{{ target ? m(target.totals.total) : '—' }}</span>
-            <span>→</span>
-            <span><span class="k">{{ t('ao.m.after') }}</span><b data-testid="ao-after">{{ aq ? m(aq.after.total) : '—' }}</b></span>
-            <span><span class="k">{{ t('ao.m.extra') }}</span><b class="n" data-testid="ao-extra">{{ aq ? '+' + m(aq.extra) : '—' }}</b></span>
-            <span v-if="aq?.promo_up" class="tag gold" data-testid="ao-promo-up">{{ t('ao.m.promo_up', { s: pick(aq.after.promotion_name, aq.after.promotion_name_en) }) }}</span>
-            <span class="grow"></span>
+        <div class="foot order-summary">
+          <div v-if="appendId" class="summary-main" data-testid="ao-bar">
+            <dl class="summary-fees">
+              <div><dt>{{ t('vo.count') }}</dt><dd>{{ count }}</dd></div>
+              <div><dt>{{ t('ao.m.before') }}</dt><dd>{{ target ? m(target.totals.total) : '—' }}</dd></div>
+              <div><dt>{{ t('ao.m.extra') }}</dt><dd data-testid="ao-extra">{{ aq ? '+' + m(aq.extra) : '—' }}</dd></div>
+            </dl>
+            <dl class="summary-total">
+              <dt>{{ t('ao.m.after') }}</dt>
+              <dd data-testid="ao-after"><ChangingAmount v-if="aq" :value="aq.after.total" :currency="cur" /><template v-else>—</template></dd>
+            </dl>
+            <span v-if="aq?.promo_up" class="tag summary-promo" data-testid="ao-promo-up">{{ t('ao.m.promo_up', { s: pick(aq.after.promotion_name, aq.after.promotion_name_en) }) }}</span>
           </div>
-          <div v-else class="tot">
-            <span><span class="k">{{ t('vo.count') }}</span><b class="n">{{ count }}</b></span>
-            <span><span class="k">{{ t('vo.packaging') }}</span>{{ totals ? m(totals.packaging_fee) : '—' }}</span>
-            <span><span class="k">{{ t('vo.delivery_fee') }}</span>{{ feeText }}</span>
-            <span><span class="k">{{ t('vo.discount') }}</span>{{ totals?.discount ? '−' + m(totals.discount) : '—' }}</span>
-            <span v-if="totals?.staff_discount || totals?.round_off" class="gold-k" data-testid="mo-adj-amt"><span class="k">{{ t('ck.staff_disc') }}</span>−{{ m((totals.staff_discount ?? 0) + (totals.round_off ?? 0)) }}</span>
-            <span><span class="k">{{ t('vo.total') }}</span><b data-testid="mo-total">{{ m(total) }}</b></span>
-            <span class="grow"></span>
-            <button class="btn copy" :disabled="!lines.length" @click="copyDraft">{{ t('vo.copy_order') }}</button>
-          </div>
-          <div v-if="target" class="cust">
-            <span>{{ t('vo.f.name') }}</span><span>{{ target.customer_name || '—' }}</span>
-            <span>{{ t('vo.f.phone') }}</span><span>{{ target.contact_phone || target.customer_phone || '—' }}</span>
-            <span>{{ t('vo.f.address') }}</span><span>{{ target.service_type === 'pickup' ? t('vo.pickup') + ' · ' + (seqText(target) || target.public_no) : addrText(target) }}</span>
-          </div>
-          <div v-else class="cust">
-            <span>{{ t('vo.f.member') }}</span><span>{{ f.no ? pad(f.no) : '—' }}<template v-if="f.status === 'temp'">（{{ t('vo.temp') }}）</template></span>
-            <span>{{ t('vo.f.name') }}</span><span>{{ f.name || '—' }}</span>
-            <span>{{ t('vo.f.source') }}</span><span>{{ f.source ? srcText(f.source) : '—' }}</span>
-            <span>{{ t('vo.f.phone') }}</span><span>{{ phoneE164 || '—' }}</span>
-            <span>{{ t('vo.f.address') }}</span><span>{{ service === 'pickup' ? t('vo.pickup') : [lineFree, f.unit, quote?.zone_name].filter(Boolean).join(' · ') || '—' }}</span>
+          <div v-else class="summary-main">
+            <dl class="summary-fees">
+              <div><dt>{{ t('vo.count') }}</dt><dd>{{ count }}</dd></div>
+              <div><dt>{{ t('vo.packaging') }}</dt><dd>{{ totals ? m(totals.packaging_fee) : '—' }}</dd></div>
+              <div><dt>{{ t('vo.delivery_fee') }}</dt><dd data-testid="mo-summary-fee">{{ feeText }}</dd></div>
+              <div>
+                <dt>{{ t('vo.discount') }}</dt>
+                <dd class="summary-offer" :class="{ 'summary-discount': totals?.discount }">
+                  {{ totals?.discount ? '−' + m(totals.discount) : '—' }}
+                  <span v-if="totals?.discount && appliedPromoName" class="discount-tip">
+                    <button type="button" class="discount-info" :aria-label="t('vo.discount_info')" aria-describedby="mo-discount-name" data-testid="mo-discount-info">
+                      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6" /><path d="M8 7.2v3.6M8 5.25h.01" stroke-linecap="round" />
+                      </svg>
+                    </button>
+                    <span id="mo-discount-name" class="discount-tooltip" role="tooltip">{{ appliedPromoName }}</span>
+                  </span>
+                </dd>
+              </div>
+              <div v-if="totals?.staff_discount || totals?.round_off" data-testid="mo-adj-amt">
+                <dt>{{ t('ck.staff_disc') }}</dt>
+                <dd class="summary-discount">−{{ m((totals.staff_discount ?? 0) + (totals.round_off ?? 0)) }}</dd>
+              </div>
+            </dl>
+            <dl class="summary-total">
+              <dt>{{ t('vo.total') }}</dt>
+              <dd data-testid="mo-total"><ChangingAmount v-if="total != null" :value="total" :currency="cur" /><template v-else>—</template></dd>
+            </dl>
           </div>
           <div v-if="quoteError" class="qerr" data-testid="mo-quote-error">{{ quoteError }}</div>
+          <div v-if="!appendId || target" class="summary-customer">
+            <dl class="summary-customer-fields">
+              <div><dt>{{ t('vo.f.member') }}</dt><dd>{{ summaryContact.no ? pad(summaryContact.no) : '—' }}<template v-if="!appendId && f.status === 'temp'">（{{ t('vo.temp') }}）</template></dd></div>
+              <div><dt>{{ t('vo.f.name') }}</dt><dd>{{ summaryContact.name || '—' }}</dd></div>
+              <div><dt>{{ t('vo.f.phone') }}</dt><dd>{{ summaryContact.phone || '—' }}</dd></div>
+              <div class="summary-address">
+                <dt>{{ t('vo.f.address') }}</dt>
+                <dd>{{ summaryAddress }}</dd>
+              </div>
+            </dl>
+            <button v-if="!appendId" class="btn summary-copy" type="button" :disabled="!lines.length" @click="copyDraft">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+              </svg>{{ t('vo.copy_order') }}
+            </button>
+          </div>
         </div>
       </section>
 
       <!-- the member, the address, the dish search -->
       <section class="panel">
         <div class="pscroll">
-          <template v-if="appendId">
+          <div v-if="!appendId && deliveryBrands().length > 1" class="form-group">
+            <BrandSeg v-model="brandPick" :brands="deliveryBrands()" data-testid="mo-brands" @update:model-value="clearMember()" />
+          </div>
+          <div v-if="appendId" class="form-group">
             <div class="memberbox" data-testid="ao-ro">
               <div class="row between"><b>{{ target?.public_no }} · {{ target ? t(target.service_type) : '' }}</b>
                 <span v-if="target?.member_no" class="muted">#{{ pad(target.member_no) }}</span></div>
@@ -1248,233 +1678,293 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
             </div>
             <div class="sec top"><span class="k">{{ t('ao.m.round_tags') }}</span>
               <div class="srcs"><button v-for="r in roundPresets" :key="r" :class="{ on: roundTags.includes(r) }" data-testid="ao-round" @click="toggleRound(r)">{{ r }}</button></div></div>
-          </template>
+          </div>
           <template v-else>
-          <div class="sec rel idrow">
-            <span class="k">{{ t('vo.member_id') }}</span>
-            <input v-model="memberQ" class="inp idin" data-testid="mo-member" :placeholder="t('vo.member_ph')" @keydown="memberKey"
-              @focus="memberOpen = !!memberHits.length" @blur="later(() => (memberOpen = false))" />
-            <button class="btn" data-testid="mo-find" @click="findMember">🔍 {{ t('vo.find') }}</button>
-            <span class="grow"></span>
-            <button class="btn primary" data-testid="mo-new-member" @click="newMember">{{ t('vo.new_member') }}</button>
-            <div v-if="memberOpen && memberQ" class="drop" style="left:80px;right:0;top:40px">
-              <div v-for="(x, i) in memberHits" :key="x.id" class="it" :class="{ on: i === memberAt }" @mousedown.prevent="openMember(x.no)">
-                <em>{{ pad(x.no) }}</em>　{{ x.name }}　{{ x.phone }}<span class="grow"></span><span v-if="x.status === 'temp'" class="tag warn">{{ t('vo.temp') }}</span>
-              </div>
-              <div v-if="!memberHits.length" class="it muted">{{ t('vo.no_match') }}</div>
-              <div class="hint">{{ t('vo.lookup_hint') }}</div>
-            </div>
-          </div>
-          <div v-if="f.status === 'temp'" class="memberbox temp" data-testid="mo-temp">
-            <div class="row between"><span class="row"><b>#{{ pad(f.no) }}</b><span class="tag warn">{{ t('vo.temp') }}</span></span>
-              <span class="muted small">⏱ {{ t('vo.temp_left', { n: minutesLeft }) }}</span></div>
-            <div class="muted small">{{ t('vo.temp_hint') }}</div>
-          </div>
-          <div v-else-if="f.no" class="memberbox" data-testid="mo-found">
-            <div class="row between"><span class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span></span>
-              <button class="btn small" @click="clearMember">✕</button></div>
-            <div v-if="stats" class="stats"><span class="k">{{ t('vo.stats') }}</span><span>{{ t('vo.week') }} <b>{{ stats.week }}</b></span>
-              <span>{{ t('vo.month') }} <b>{{ stats.month }}</b></span><span>{{ t('vo.quarter') }} <b>{{ stats.quarter }}</b></span>
-              <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span></div>
-            <div v-if="stats && (stats.last_at || stats.favorites.length)" class="muted small">
-              <template v-if="stats.last_at">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</template>
-              <template v-if="stats.favorites.length"> · {{ t('vo.fav', { s: stats.favorites.join('、') }) }}</template></div>
-          </div>
-          <div v-else class="memberbox"><div class="muted small" :class="{ red: memberMsg === 'not_found' }" data-testid="mo-member-hint">
-            {{ memberMsg === 'not_found' ? t('vo.not_found') : t('vo.member_hint') }}</div></div>
-
-          <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
-            <label class="inp"><span class="cc">+{{ dial }}</span><input v-model="f.phone" data-testid="mo-phone" inputmode="tel" @blur="f.phone = f.phone.trim().startsWith('+') ? f.phone : localDigits(dial, f.phone)" /></label></div>
-          <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
-          <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
-          <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
-            <div class="srcs"><button v-for="s in SOURCES" :key="s" :class="{ on: f.source === s }" :data-testid="'mo-src-' + s" @click="f.source = s">{{ t('vo.src.' + s) }}</button></div></div>
-          <div class="sec"><span class="k">{{ t('vo.contact') }}</span><input v-model="f.contact" class="inp" maxlength="80" :placeholder="t('vo.contact_ph')" /></div>
-
-          <div class="sec"><span class="k">{{ t('vo.address') }} <i v-if="service === 'delivery'" class="req">*</i></span>
-            <div class="btnrow rel">
-              <button class="btn blue" :disabled="service === 'pickup'" data-testid="mo-map" @click="openMap">{{ t('mad.find_map') }}</button>
-              <button class="btn blue" :class="{ on: feeOverride != null }" :disabled="service === 'pickup'" data-testid="mo-fee" @click="adjustFee">{{ t('vo.fee_adjust') }}</button>
-              <button class="btn blue" :class="{ on: service === 'pickup' }" data-testid="mo-pickup"
-                @click="service = service === 'pickup' ? 'delivery' : 'pickup'">{{ service === 'pickup' ? t('vo.delivery') : t('vo.pickup') }}</button>
-              <button class="btn blue" @click="scriptsOpen = !scriptsOpen">{{ t('vo.scripts') }}</button>
-              <div v-if="scriptsOpen" class="huashu">
-                <div class="row between"><b>{{ t('vo.scripts_title') }}</b>
-                  <button v-if="!scriptsEditing" class="btn small" @click="editScripts">{{ t('vo.scripts_edit') }}</button></div>
-                <template v-if="scriptsEditing">
-                  <textarea v-model="scriptsText" rows="6" class="inp" style="width:100%;margin-top:6px"></textarea>
-                  <div class="muted small">{{ t('vo.scripts_hint') }}</div>
-                  <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn small" @click="scriptsEditing = false">{{ t('vo.cancel') }}</button>
-                    <button class="btn small primary" @click="saveScripts">{{ t('vo.save') }}</button></div>
-                </template>
-                <button v-for="s in scriptList" v-else :key="s" class="it" @click="copyScript(s)">{{ s }}</button>
-              </div>
-            </div>
-          </div>
-          <template v-if="service === 'delivery'">
-            <div class="sec"><span class="k"></span>
-              <div class="chips">
-                {{ t('vo.zone') }}
-                <select v-if="listMode" v-model="zoneId" class="zsel" data-testid="mo-zone">
-                  <option :value="null">{{ t('vo.unknown') }}</option>
-                  <option v-for="z in store?.zones ?? []" :key="z.id" :value="z.id">{{ mn(z) }} · {{ m(z.fee) }}</option>
-                </select>
-                <span v-else class="tag" :class="{ bad: quote?.zone_name }" data-testid="mo-zone">{{ quote?.zone_name || t('vo.unknown') }}</span>
-                {{ t('vo.delivery_fee') }} <span class="tag">{{ feeText }}<template v-if="feeOverride != null"> · {{ t('vo.fee_set') }}</template></span>
-                <template v-if="promo">{{ t('vo.promo') }} <span class="tag bad">{{ promo }}</span></template>
-              </div>
-            </div>
-            <div class="sec rel"><span class="k kt"></span>
-              <div class="grow stack0">
-                <div class="addrbox">
-                  <textarea ref="addrBox" v-model="f.line" class="inp ta" rows="2" data-testid="mo-address" maxlength="300" :placeholder="t('vo.addr_ph')"
-                    @input="lineInput" @focus="loadHints" @blur="closeHints" @keydown="addrKey" @paste="addrPaste"></textarea>
-                  <a class="btn blue addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
-                    :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
-                    @mousedown.prevent @click="f.lat == null && $event.preventDefault()">{{ t('vo.view') }}</a>
-                  <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :spans="uspan.spans" :title="t('mad.unit_mark')" @cancel="notUnit()" />
-                </div>
-                <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.reading') }}</div>
-                <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
-                  <b class="nc-h">⚠ {{ t('mad.new_title') }}</b>
-                  <button v-if="chatLoc" type="button" class="btn primary small nc-chat" data-testid="mo-use-chat" @click="useChat">📍 {{ t('mad.use_chat', { n: chatAgo }) }}</button>
-                  <div class="nc-acts">
-                    <button type="button" class="btn small" :class="{ primary: !chatLoc }" data-testid="mo-new-map" @click="openMap">🗺 {{ t('mad.find_map') }}</button>
+            <div class="form-group">
+              <div class="sec">
+                <label class="k" for="mo-member-id">{{ t('vo.member_id') }}</label>
+                <div class="member-lookup grow rel">
+                  <input id="mo-member-id" v-model="memberQ" class="inp" data-testid="mo-member" :placeholder="t('vo.member_ph')" @keydown="memberKey"
+                    @focus="memberFocus" @blur="memberBlur" />
+                  <button class="btn panel-action accent-action" data-testid="mo-new-member" @click="newMember">{{ t('vo.new_member') }}</button>
+                  <div v-if="memberOpen && memberQ" class="drop">
+                    <div v-for="(x, i) in memberHits" :key="x.id" class="it" :class="{ on: i === memberAt }" @mousedown.prevent="findMember(x.no)">
+                      <em>{{ pad(x.no) }}</em>　{{ x.name }}　{{ x.phone }}<span class="grow"></span><span v-if="x.status === 'temp'" class="tag warn">{{ t('vo.temp') }}</span>
+                    </div>
+                    <div v-if="!memberHits.length" class="it muted">{{ t('vo.no_match') }}</div>
+                    <div class="hint">{{ t('vo.lookup_hint') }}</div>
                   </div>
-                  <div class="small nc-hint">{{ t('mad.paste_hint') }}</div>
                 </div>
-                <div v-else-if="f.lat != null && f.lng != null" class="small pinline" :class="tooFar || outZone ? 'red' : 'okc'" data-testid="mo-pinned" :data-pin="f.pin">
-                  <template v-if="tooFar && fromShop != null">⚠ {{ t('mad.far', { d: fmtDist(fromShop) }) }}</template>
-                  <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
-                  <template v-else-if="f.pin === 'compound' && building">📍 {{ t('mad.pinned_compound', { b: building }) }}</template>
-                  <span v-else-if="pastedMember" data-testid="mo-member-saved">📍 {{ t('mad.member_saved', { no: pad(pastedMember) }) }}</span>
-                  <template v-else>📍 {{ t('vo.pinned') }}</template>
-                </div>
-                <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" @blur="unitDone" />
-                  <i v-if="unitGot" class="got" data-testid="mo-unit-got">{{ t('mad.unit_got') }}</i></label>
-                <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
-                <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
               </div>
-              <div v-if="hintsOpen && rows.length" class="drop" style="left:80px;right:0;top:64px" data-testid="mo-hints">
-                <template v-for="(r, i) in rows" :key="i">
-                  <div v-if="r.k !== 'more' && r.head" class="grp">{{ r.head }}</div>
-                  <div v-if="r.k === 'hint'" class="it" :class="{ on: i === hintAt, off: hintOut(r.h) }" :data-kind="r.h.kind" data-testid="mo-hint"
-                    @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
-                    <span class="grow gplace">
-                      <span v-if="r.h.place_name"><b>{{ hintParts(r.h).name }}</b><span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
-                      <span v-else>{{ r.h.line }}<span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
-                      <span v-if="r.h.place_name && hintParts(r.h).street" class="muted small">{{ hintParts(r.h).street }}</span>
-                      <!-- how far, which area, how often, and who put the pin there (§10) -->
-                      <span class="hmeta" data-testid="mo-hint-meta">
-                        <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id">{{ x.text }}</span>
-                        <span v-if="pinTag(r.h.pin)" class="tag" :class="pinTag(r.h.pin)!.tone" data-testid="mo-hint-pin">{{ t(pinTag(r.h.pin)!.key) }}</span>
-                      </span>
-                      <span v-if="r.h.drop_m != null" class="hdrop" data-testid="mo-hint-drop">⚠ {{ t('mad.drop', { d: fmtDist(r.h.drop_m) }) }}
-                        <button type="button" class="btn link small" data-testid="mo-use-drop" @mousedown.prevent.stop="useDrop(r.h)">{{ t('mad.use_drop') }}</button></span>
+              <div v-if="f.status === 'temp'" class="memberbox temp" data-testid="mo-temp">
+                <div class="row between"><span class="row"><b>#{{ pad(f.no) }}</b><span class="tag warn">{{ t('vo.temp') }}</span></span>
+                  <span class="muted small">⏱ {{ t('vo.temp_left', { n: minutesLeft }) }}</span></div>
+                <div class="muted small">{{ t('vo.temp_hint') }}</div>
+              </div>
+              <div v-else-if="f.no" class="memberbox" data-testid="mo-found">
+                <div class="row between"><span class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span></span>
+                  <button class="btn small" @click="clearMember">✕</button></div>
+                <div v-if="stats" class="stats"><span class="k">{{ t('vo.stats') }}</span><span>{{ t('vo.week') }} <b>{{ stats.week }}</b></span>
+                  <span>{{ t('vo.month') }} <b>{{ stats.month }}</b></span><span>{{ t('vo.quarter') }} <b>{{ stats.quarter }}</b></span>
+                  <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span></div>
+                <div v-if="stats && (stats.last_at || stats.favorites.length)" class="muted small">
+                  <template v-if="stats.last_at">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</template>
+                  <template v-if="stats.favorites.length"> · {{ t('vo.fav', { s: stats.favorites.join('、') }) }}</template></div>
+              </div>
+              <div v-else-if="memberMsg !== 'multiple'" class="member-hint muted small" :class="{ red: memberMsg === 'not_found' }" data-testid="mo-member-hint">
+                {{ memberMsg === 'not_found' ? t('vo.not_found') : t('vo.member_hint') }}</div>
+              <div v-if="memberMsg === 'multiple'" class="member-hint muted small" role="status">{{ t('vo.member_multiple') }}</div>
+              <div v-else-if="f.no && memberMsg === 'not_found'" class="member-hint small red" role="status" data-testid="mo-member-not-found">{{ t('vo.not_found') }}</div>
+
+              <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
+                <label class="inp"><span class="cc">+{{ dial }}</span><input v-model="f.phone" data-testid="mo-phone" inputmode="tel" @blur="f.phone = f.phone.trim().startsWith('+') ? f.phone : localDigits(dial, f.phone)" /></label></div>
+              <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
+              <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
+              <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
+                <div class="srcs"><button v-for="s in SOURCES" :key="s" :class="{ on: f.source === s }" :aria-pressed="f.source === s" :data-testid="'mo-src-' + s" @click="f.source = s">{{ t('vo.src.' + s) }}</button></div></div>
+              <div class="sec"><span class="k">{{ t('vo.contact') }}</span><input v-model="f.contact" class="inp" maxlength="80" :placeholder="t('vo.contact_ph')" /></div>
+            </div>
+
+            <div class="form-group address-group">
+              <div class="sec"><span class="k">{{ t('vo.address') }} <i v-if="service === 'delivery'" class="req">*</i></span>
+                <div class="btnrow">
+                  <button class="btn panel-action accent-action" :disabled="service === 'pickup'" data-testid="mo-map" @click="openMap">
+                    <svg viewBox="0 0 16 16" class="pin-icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3">
+                      <path d="M12.5 6.5c0 3-4.5 6.5-4.5 6.5S3.5 9.5 3.5 6.5a4.5 4.5 0 1 1 9 0Z" /><circle cx="8" cy="6.5" r="1.5" />
+                    </svg>{{ t('mad.find_map') }}
+                  </button>
+                  <button type="button" class="btn panel-action" :class="{ on: feeOverride != null }" :disabled="service === 'pickup'" aria-haspopup="dialog" data-testid="mo-fee" @click="adjustFee">{{ t('vo.fee_adjust') }}</button>
+                  <button class="btn panel-action" :class="{ on: service === 'pickup' }" data-testid="mo-pickup"
+                    @click="service = service === 'pickup' ? 'delivery' : 'pickup'">{{ service === 'pickup' ? t('vo.delivery') : t('vo.pickup') }}</button>
+                  <button class="btn panel-action" aria-haspopup="dialog" data-testid="mo-scripts" @click="openScripts">{{ t('vo.scripts') }}</button>
+                </div>
+              </div>
+              <template v-if="service === 'delivery'">
+                <div class="sec"><span class="k"></span>
+                  <div class="chips">
+                    <span class="chip-pair">{{ t('vo.zone') }}
+                      <select v-if="listMode" v-model="zoneId" class="zsel" data-testid="mo-zone">
+                        <option :value="null">{{ t('vo.unknown') }}</option>
+                        <option v-for="z in store?.zones ?? []" :key="z.id" :value="z.id">{{ mn(z) }} · {{ m(z.fee) }}</option>
+                      </select>
+                      <span v-else class="tag" data-testid="mo-zone">{{ deliveryZoneName || t('vo.unknown') }}</span>
                     </span>
-                    <a v-if="r.h.lat != null" class="look" :href="viewLink(r.h.lat, r.h.lng, r.h.place_id)" target="_blank" rel="noopener"
-                      @mousedown.stop @click.stop>{{ t('vo.view_short') }}</a>
+                    <span class="chip-pair">{{ t('vo.delivery_fee') }}
+                      <span class="tag" data-testid="mo-address-fee">{{ feeText }}<template v-if="feeOverride != null"> · {{ t('vo.fee_set') }}</template></span>
+                    </span>
+                    <span v-if="promo" class="chip-pair">{{ t('vo.promo') }} <span class="tag bad">{{ promo }}</span></span>
                   </div>
-                  <div v-else-if="r.k === 'more'" class="it more" :class="{ on: i === hintAt }" data-testid="mo-more"
-                    @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
-                    <span class="grow">{{ t('vo.more') }}</span>
-                    <span class="muted small">{{ gq.loading ? t('vo.more_loading') : gq.asked && !gq.list.length ? t('vo.more_none') : t('vo.more_hint') }}</span>
+                </div>
+                <div class="sec"><span class="k kt"></span>
+                  <div class="grow stack0">
+                    <div class="addrbox">
+                      <textarea ref="addrBox" v-model="f.line" class="inp ta" rows="3" data-testid="mo-address" maxlength="300" :placeholder="t('vo.addr_ph')"
+                        @input="lineInput" @focus="loadHints" @blur="closeHints" @keydown="addrKey" @paste="addrPaste"></textarea>
+                      <a class="btn addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
+                        :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
+                        @mousedown.prevent @click="f.lat == null && $event.preventDefault()">
+                        <span class="search-icon" aria-hidden="true"></span>{{ t('vo.view_short') }}
+                      </a>
+                      <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :spans="uspan.spans" :title="t('mad.unit_mark')" @cancel="notUnit()" />
+                      <div v-if="hintsOpen && rows.length" class="drop" data-testid="mo-hints">
+                        <template v-for="(r, i) in rows" :key="i">
+                          <div v-if="r.k !== 'more' && r.head" class="grp">{{ r.head }}</div>
+                          <div v-if="r.k === 'hint'" class="it" :class="{ on: i === hintAt, off: hintOut(r.h) }" :data-kind="r.h.kind" data-testid="mo-hint"
+                            @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
+                            <span class="grow gplace">
+                              <span v-if="r.h.place_name"><b>{{ hintParts(r.h).name }}</b><span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
+                              <span v-else>{{ r.h.line }}<span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
+                              <span v-if="r.h.place_name && hintParts(r.h).street" class="muted small">{{ hintParts(r.h).street }}</span>
+                              <!-- how far, which area, how often, and who put the pin there (§10) -->
+                              <span class="hmeta" data-testid="mo-hint-meta">
+                                <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id">{{ x.text }}</span>
+                                <span v-if="pinTag(r.h.pin)" class="tag" :class="pinTag(r.h.pin)!.tone" data-testid="mo-hint-pin">{{ t(pinTag(r.h.pin)!.key) }}</span>
+                              </span>
+                              <span v-if="r.h.drop_m != null" class="hdrop" data-testid="mo-hint-drop">⚠ {{ t('mad.drop', { d: fmtDist(r.h.drop_m) }) }}
+                                <button type="button" class="btn link small" data-testid="mo-use-drop" @mousedown.prevent.stop="useDrop(r.h)">{{ t('mad.use_drop') }}</button></span>
+                            </span>
+                            <a v-if="r.h.lat != null" class="look" :href="viewLink(r.h.lat, r.h.lng, r.h.place_id)" target="_blank" rel="noopener"
+                              @mousedown.stop @click.stop>{{ t('vo.view_short') }}</a>
+                          </div>
+                          <div v-else-if="r.k === 'more'" class="it more" :class="{ on: i === hintAt }" data-testid="mo-more"
+                            @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
+                            <span class="grow">{{ t('vo.more') }}</span>
+                            <span class="muted small">{{ gq.loading ? t('vo.more_loading') : gq.asked && !gq.list.length ? t('vo.more_none') : t('vo.more_hint') }}</span>
+                          </div>
+                          <div v-else class="it" :class="{ on: i === hintAt }" data-testid="mo-google" @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
+                            <span class="grow gplace"><b>{{ r.p.label }}</b><span v-if="r.p.detail" class="muted small">{{ r.p.detail }}</span></span>
+                          </div>
+                          <div v-if="r.k === 'more' && gq.weak" class="weak" data-testid="mo-weak">⚠ {{ t('vo.more_weak') }}</div>
+                        </template>
+                        <div class="hint row between">{{ t('vo.hints_map') }}
+                          <button v-if="!listMode" type="button" class="btn link small" data-testid="mo-not-these" @mousedown.prevent="notThese">{{ t('mad.not_these') }}</button></div>
+                      </div>
+                    </div>
+                    <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.reading') }}</div>
+                    <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
+                      <b class="nc-h">⚠ {{ t('mad.new_title') }}</b>
+                      <button v-if="chatLoc" type="button" class="btn primary small nc-chat" data-testid="mo-use-chat" @click="useChat">📍 {{ t('mad.use_chat', { n: chatAgo }) }}</button>
+                      <div class="nc-acts">
+                        <button type="button" class="btn small" :class="{ primary: !chatLoc }" data-testid="mo-new-map" @click="openMap">🗺 {{ t('mad.find_map') }}</button>
+                      </div>
+                      <div class="small nc-hint">{{ t('mad.paste_hint') }}</div>
+                    </div>
+                    <div v-else-if="f.lat != null && f.lng != null" class="small pinline" :class="tooFar || outZone ? 'red' : 'okc'" data-testid="mo-pinned" :data-pin="f.pin">
+                      <template v-if="tooFar && fromShop != null">⚠ {{ t('mad.far', { d: fmtDist(fromShop) }) }}</template>
+                      <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
+                      <template v-else-if="f.pin === 'compound' && building">📍 {{ t('mad.pinned_compound', { b: building }) }}</template>
+                      <span v-else-if="pastedMember" data-testid="mo-member-saved">📍 {{ t('mad.member_saved', { no: pad(pastedMember) }) }}</span>
+                      <template v-else>📍 {{ t('vo.pinned') }}</template>
+                    </div>
+                    <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" @blur="unitDone" />
+                      <i v-if="unitGot" class="got" data-testid="mo-unit-got">{{ t('mad.unit_got') }}</i></label>
+                    <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
+                    <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
                   </div>
-                  <div v-else class="it" :class="{ on: i === hintAt }" data-testid="mo-google" @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
-                    <span class="grow gplace"><b>{{ r.p.label }}</b><span v-if="r.p.detail" class="muted small">{{ r.p.detail }}</span></span>
-                  </div>
-                  <div v-if="r.k === 'more' && gq.weak" class="weak" data-testid="mo-weak">⚠ {{ t('vo.more_weak') }}</div>
-                </template>
-                <div class="hint row between">{{ t('vo.hints_map') }}
-                  <button v-if="!listMode" type="button" class="btn link small" data-testid="mo-not-these" @mousedown.prevent="notThese">{{ t('mad.not_these') }}</button></div>
+                </div>
+              </template>
+            </div>
+            <div class="form-group">
+              <div class="sec"><span class="k">{{ t('vo.member_note') }}</span><input v-model="f.note" class="inp" maxlength="300" :placeholder="t('vo.member_note_ph')" /></div>
+              <div v-if="f.status === 'temp'" class="sec"><span class="k"></span>
+                <button class="btn grow" data-testid="mo-save-member" @click="saveMember">{{ saved ? '✓ ' + t('vo.member_saved') : t('vo.save_member') }}</button></div>
+              <div class="sec"><span class="k">{{ t('vo.when') }}</span>
+                <select v-model="when" class="inp">
+                  <option value="">{{ service === 'pickup' ? t('vo.asap_pickup') : t('vo.asap') }}</option>
+                  <option v-for="s in store?.slots ?? []" :key="s" :value="s">{{ whenText(s, store?.branch.timezone) }}</option>
+                </select>
+                <span class="k auto">{{ t('vo.pay') }}</span>
+                <select v-model="payChannel" class="inp" data-testid="mo-pay">
+                  <option :value="0">{{ t(service === 'pickup' ? 'ck.pay_store' : 'ck.cod') }}</option>
+                  <option v-for="c in payOpts?.channels ?? []" :key="c.id" :value="c.id">{{ t('ck.paid_online') }} · {{ channelName(c) }}</option>
+                </select>
               </div>
+              <div v-if="service === 'delivery' && !payChannel && quote" class="sec"><span class="k">{{ t('cc.tender_staff') }}</span>
+                <select v-model.number="tender" class="inp" data-testid="mo-tender">
+                  <option :value="0">{{ t('cc.none') }}</option>
+                  <option :value="quote.totals.total">{{ t('cc.exact', { s: m(quote.totals.total) }) }}</option>
+                  <option v-for="v in tenderKeys" :key="v" :value="v">{{ m(v) }}</option>
+                </select>
+              </div>
+              <div class="sec"><span class="k">{{ t('ck.adj') }}</span>
+                <button class="inp adjbtn" :class="{ set: !!adjust }" data-testid="mo-adj" @click="openAdjust"><span>{{ adjLabel }}</span><span class="field-chevron" aria-hidden="true"></span></button>
+              </div>
+              <div v-if="approvedNote && adjust" class="sec"><span class="k"></span><span class="muted small">{{ approvedNote }}</span></div>
+              <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
+              <div v-if="manualNotes.length" class="sec top"><span class="k"></span>
+                <NotePicker v-model="orderTags" class="grow" :groups="manualNotes" data-testid="mo-order-notes" /></div>
+              <div class="sec"><span class="k">{{ t('vo.staff_note') }}</span><input v-model="staffNote" class="inp" maxlength="300" data-testid="mo-staff-note" :placeholder="t('vo.staff_note_ph')" /></div>
             </div>
           </template>
-          <div class="sec"><span class="k">{{ t('vo.member_note') }}</span><input v-model="f.note" class="inp" maxlength="300" :placeholder="t('vo.member_note_ph')" /></div>
-          <div v-if="f.status === 'temp'" class="sec"><span class="k"></span>
-            <button class="btn grow" data-testid="mo-save-member" @click="saveMember">{{ saved ? '✓ ' + t('vo.member_saved') : t('vo.save_member') }}</button></div>
-          <div class="sec"><span class="k">{{ t('vo.when') }}</span>
-            <select v-model="when" class="inp">
-              <option value="">{{ service === 'pickup' ? t('vo.asap_pickup') : t('vo.asap') }}</option>
-              <option v-for="s in store?.slots ?? []" :key="s" :value="s">{{ whenText(s, store?.branch.timezone) }}</option>
-            </select>
-            <span class="k auto">{{ t('vo.pay') }}</span>
-            <select v-model="payChannel" class="inp" data-testid="mo-pay">
-              <option :value="0">{{ t(service === 'pickup' ? 'ck.pay_store' : 'ck.cod') }}</option>
-              <option v-for="c in payOpts?.channels ?? []" :key="c.id" :value="c.id">{{ t('ck.paid_online') }} · {{ channelName(c) }}</option>
-            </select>
-          </div>
-          <div v-if="service === 'delivery' && !payChannel && quote" class="sec"><span class="k">{{ t('cc.tender_staff') }}</span>
-            <select v-model.number="tender" class="inp" data-testid="mo-tender">
-              <option :value="0">{{ t('cc.none') }}</option>
-              <option :value="quote.totals.total">{{ t('cc.exact', { s: m(quote.totals.total) }) }}</option>
-              <option v-for="v in tenderKeys" :key="v" :value="v">{{ m(v) }}</option>
-            </select>
-          </div>
-          <div class="sec"><span class="k">{{ t('ck.adj') }}</span>
-            <button class="inp adjbtn" :class="{ set: !!adjust }" data-testid="mo-adj" @click="openAdjust">{{ adjLabel }}</button>
-          </div>
-          <div v-if="approvedNote && adjust" class="sec"><span class="k"></span><span class="muted small">{{ approvedNote }}</span></div>
-          <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
-          <div v-if="manualNotes.length" class="sec top"><span class="k"></span>
-            <NotePicker v-model="orderTags" class="grow" :groups="manualNotes" data-testid="mo-order-notes" /></div>
-          <div class="sec"><span class="k">{{ t('vo.staff_note') }}</span><input v-model="staffNote" class="inp" maxlength="300" data-testid="mo-staff-note" :placeholder="t('vo.staff_note_ph')" /></div>
-          </template>
-          <div class="sec pick rel"><span class="k brandc">{{ t('vo.pick') }}</span>
-            <input ref="pickInput" v-model="pickQ" class="inp" data-testid="mo-pick" autocomplete="off" @keydown="pickKey" @focus="pickFocus" @blur="later(() => (pickOpen = false))" />
-            <div v-if="pickOpen && pickQ.trim()" class="drop" style="left:80px;right:0;top:44px" data-testid="mo-pick-drop">
-              <div v-for="(it, i) in hits" :key="it.id" class="it" :class="{ on: i === pickAt, off: it.sold_out }" @mousedown.prevent="choose(it)">
-                <em>{{ it.code }}</em> {{ mn(it) }}<span class="grow"></span>
-                <span v-if="it.sold_out" class="tag">{{ mayForce(it) ? t('kc.force.tag') : t('vo.sold_out') }}</span>{{ m(it.price) }}
+          <div class="form-group pick-area">
+            <div class="sec pick"><label class="k" for="mo-item-search">{{ t('vo.pick') }}</label>
+              <div class="pick-field grow rel">
+                <span class="search-icon" aria-hidden="true"></span>
+                <input id="mo-item-search" ref="pickInput" v-model="pickQ" class="inp" data-testid="mo-pick" :placeholder="t('promo.dish_search')"
+                  autocomplete="off" @keydown="pickKey" @focus="pickFocus" @blur="pickBlur" />
+                <div v-if="pickOpen && pickQ.trim()" class="drop" data-testid="mo-pick-drop">
+                  <div v-for="(it, i) in hits" :key="it.id" class="it" :class="{ on: i === pickAt, off: it.sold_out }" @mousedown.prevent="choose(it)">
+                    <em>{{ it.code }}</em> {{ mn(it) }}<span class="grow"></span>
+                    <span v-if="it.sold_out" class="tag">{{ mayForce(it) ? t('kc.force.tag') : t('vo.sold_out') }}</span>{{ m(it.price) }}
+                  </div>
+                  <div v-if="!hits.length" class="it muted">{{ t('vo.no_match') }}</div>
+                </div>
               </div>
-              <div v-if="!hits.length" class="it muted">{{ t('vo.no_match') }}</div>
             </div>
+            <div class="muted small pickhint">{{ t('vo.pick_hint') }}</div>
           </div>
-          <div class="muted small pickhint">{{ t('vo.pick_hint') }}</div>
         </div>
         <div class="confirmbar">
-          <div v-if="error" class="banner bad" data-testid="mo-error">{{ error }}</div>
+          <div v-if="error || optionError" class="banner bad" data-testid="mo-error">{{ error || optionError }}</div>
           <div v-if="force" class="banner warn small" data-testid="mo-forced">{{ t('kc.force.on') }}</div>
           <label v-if="!appendId" class="row small"><input v-model="accept" type="checkbox" /> {{ t('vo.accept') }}</label>
           <button v-if="appendId" class="btn primary confirm" data-testid="ao-place" :disabled="placing || !target?.addon?.open" @click="place">
             {{ placing ? t('vo.placing') : t('ao.m.confirm', { s: m(extra) }) }}</button>
           <button v-else class="btn primary confirm" data-testid="mo-place" :disabled="placing" @click="place">
-            {{ placing ? t('vo.placing') : t('vo.confirm', { s: m(total) }) }}</button>
+            {{ placing ? t('vo.placing') : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
         </div>
       </section>
 
-      <!-- waiting and recent -->
-      <aside class="queue">
-        <h3>{{ t('vo.waiting') }} <span v-if="waiting.length" class="pill-num">{{ waiting.length }}</span></h3>
-        <router-link v-for="o in waiting.slice(0, 5)" :key="o.id" class="qi" to="/merchant/orders"><b>{{ o.public_no }}</b>
-          <span>{{ t(o.service_type === 'pickup' ? 'vo.pickup' : 'vo.delivery') }} · {{ o.customer_name || o.customer_phone }} · {{ money(o.totals.total, o.currency) }}</span></router-link>
-        <div v-if="!waiting.length" class="qi muted">—</div>
-        <h3>{{ t('vo.recent') }}</h3>
-        <router-link v-for="o in byStaff" :key="o.id" class="qi" to="/merchant/orders"><b>{{ o.public_no }}</b>
-          <span>{{ o.customer_name || o.customer_phone }} · {{ money(o.totals.total, o.currency) }}</span>
-          <span class="muted">{{ srcText(o.order_source ?? '') }} · {{ o.placed_by }}</span></router-link>
-        <div v-if="!byStaff.length" class="qi muted">—</div>
-      </aside>
     </div>
 
-    <!-- options of a dish -->
-    <div v-if="spec" class="sheet-mask" @click.self="spec = null">
-      <div class="sheet" data-testid="mo-spec">
-        <div class="sheet-head"><b>{{ t('vo.spec_title') }} · {{ mn(spec.item) }}</b><button class="btn small" @click="spec = null">✕</button></div>
-        <div class="sheet-body">
-          <div v-for="g in spec.item.groups" :key="g.id" class="sgroup">
-            <div class="row between"><b>{{ mn(g) }}</b>
-              <span class="muted small">{{ g.min_select ? t('vo.spec_need', { n: g.min_select }) : t('vo.spec_upto', { n: g.max_select }) }}</span></div>
-            <div class="row wrap">
-              <button v-for="o in g.options" :key="o.id" class="chip" :class="{ on: spec.picks[o.id] }" :disabled="o.sold_out && !mayForce(o)" @click="specToggle(g, o.id)">
-                <small v-if="o.code" class="ocode">{{ o.code }}</small>{{ mn(o) }}<template v-if="o.price_delta"> +{{ m(o.price_delta) }}</template><template v-if="o.sold_out"> · {{ mayForce(o) ? t('kc.force.tag') : t('vo.sold_out') }}</template></button>
-            </div>
+    <dialog v-if="scriptsOpen" ref="scriptsDialog" class="huashu" aria-labelledby="mo-scripts-title" data-testid="mo-scripts-dialog" @close="closeScripts">
+      <header class="huashu-head">
+        <h2 id="mo-scripts-title">{{ t('vo.scripts_title') }}</h2>
+        <button v-if="!scriptsEditing" type="button" class="btn small" @click="editScripts">{{ t('vo.scripts_edit') }}</button>
+        <button type="button" class="btn small huashu-close" :aria-label="t('close')" autofocus @click="scriptsDialog?.close()">×</button>
+      </header>
+      <div class="huashu-body">
+        <template v-if="scriptsEditing">
+          <textarea ref="scriptsEditor" v-model="scriptsText" class="huashu-editor" rows="6" :aria-label="t('vo.scripts_edit')" aria-describedby="mo-scripts-hint"></textarea>
+          <div id="mo-scripts-hint" class="muted small">{{ t('vo.scripts_hint') }}</div>
+        </template>
+        <template v-else>
+          <button v-for="(s, i) in scriptList" :key="i" type="button" class="huashu-reply" @click="copyScript(s)">{{ s }}</button>
+        </template>
+      </div>
+      <footer v-if="scriptsEditing" class="huashu-foot">
+        <button type="button" class="btn small" @click="scriptsEditing = false">{{ t('vo.cancel') }}</button>
+        <button type="button" class="btn small primary" @click="saveScripts">{{ t('vo.save') }}</button>
+      </footer>
+    </dialog>
+
+    <dialog v-if="specDraft" ref="specDialog" class="spec-dialog" data-testid="mo-spec" aria-labelledby="mo-spec-title"
+      @close="closeSpecs" @click.self="specDialog?.close()">
+      <header class="sheet-head spec-dialog-head">
+        <b id="mo-spec-title">{{ t('vo.spec_title') }} · {{ mn(specDraft.line.item) }}</b>
+        <button type="button" class="btn small" :aria-label="t('vo.cancel')" @click="specDialog?.close()">✕</button>
+      </header>
+      <div class="sheet-body">
+        <div v-for="g in specGroups(specDraft.line.item)" :key="g.id" class="line-option-group" data-testid="mo-spec-group">
+          <div class="line-option-head"><b>{{ mn(g) }}</b>
+            <span :class="{ red: groupCount(specDraft.line, g) < g.min_select }">{{ rule(g.min_select, g.max_select) }}</span></div>
+          <div class="line-option-chips">
+            <button v-for="o in g.options" :key="o.id" type="button" class="chip" :class="{ on: specDraft.line.picks[o.id] }"
+              :aria-pressed="!!specDraft.line.picks[o.id]" :disabled="!specDraft.line.picks[o.id] && ((o.sold_out && !mayForce(o)) || (!isSingleChoice(g) && groupCount(specDraft.line, g) >= g.max_select))"
+              @click="toggleLineOption(specDraft.line, g, o)">
+              {{ mn(o) }}<template v-if="o.price_delta"> {{ o.price_delta > 0 ? '+' : '' }}{{ m(o.price_delta) }}</template>
+              <template v-if="o.sold_out"> · {{ mayForce(o) ? t('kc.force.tag') : t('vo.sold_out') }}</template>
+            </button>
           </div>
         </div>
-        <div class="sheet-foot"><button class="btn primary" style="width:100%" data-testid="mo-spec-add" :disabled="!!specMissing" @click="specAdd">{{ t('vo.spec_add') }}</button></div>
+        <NotePicker v-if="specTags(specDraft.line.item).length" v-model="specDraft.line.tags" :groups="specTags(specDraft.line.item)" />
       </div>
-    </div>
+      <footer class="sheet-foot">
+        <button type="button" class="btn primary spec-confirm" data-testid="mo-spec-add" :disabled="!!specMissing" @click="saveSpecs">
+          {{ t(specDraft.adding ? 'vo.spec_add' : 'vo.save') }}
+        </button>
+      </footer>
+    </dialog>
 
+    <dialog ref="removeLineDialog" class="spec-dialog remove-line-dialog" data-testid="mo-remove-dialog"
+      aria-labelledby="mo-remove-title" aria-describedby="mo-remove-question" @close="finishRemoveLine"
+      @click.self="removeLineDialog?.close('cancel')" @keydown.enter.self.prevent="removeLineDialog?.close('remove')">
+      <form method="dialog">
+        <header class="sheet-head"><b id="mo-remove-title">{{ t('vo.remove_title') }}</b></header>
+        <div id="mo-remove-question" class="sheet-body">{{ pendingRemoval ? t('vo.remove_confirm', { name: mn(pendingRemoval.item) }) : '' }}</div>
+        <footer class="sheet-foot remove-line-actions">
+          <button type="submit" class="btn" value="cancel" data-testid="mo-remove-cancel">{{ t('vo.cancel') }}</button>
+          <button type="submit" class="btn primary" value="remove" autofocus data-testid="mo-remove-confirm">{{ t('vo.remove') }}</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog ref="feeDialog" class="spec-dialog fee-dialog" data-testid="mo-fee-dialog" aria-labelledby="mo-fee-title" @click.self="feeDialog?.close()">
+      <form @submit.prevent="saveFee">
+        <header class="sheet-head"><b id="mo-fee-title">{{ t('vo.fee_adjust') }}</b></header>
+        <div class="sheet-body">
+          <label for="mo-fee-amount">{{ t('vo.delivery_fee') }} · {{ cur }}</label>
+          <input id="mo-fee-amount" v-model="feeDraft" class="inp" type="text" inputmode="decimal" autofocus data-testid="mo-fee-amount"
+            :aria-invalid="feeInvalid" aria-describedby="mo-fee-hint" @input="feeInvalid = false" />
+          <span id="mo-fee-hint" class="small muted">{{ t('vo.fee_prompt') }}</span>
+          <span v-if="feeInvalid" class="small red" role="alert">{{ t('vo.fee_invalid') }}</span>
+        </div>
+        <footer class="sheet-foot fee-dialog-actions">
+          <button type="button" class="btn" @click="feeDialog?.close()">{{ t('vo.cancel') }}</button>
+          <button type="submit" class="btn primary" data-testid="mo-fee-save">{{ t('vo.save') }}</button>
+        </footer>
+      </form>
+    </dialog>
 
     <AdjustSheet v-if="adjOpen" :currency="cur" :reasons="payOpts?.reasons" :initial="adjust" :bottom="isNarrow()" :preview="previewAdj"
       @close="adjOpen = false" @apply="setAdjust" />
@@ -1510,115 +2000,244 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
 <style scoped>
 /* the customer pages' deep red, paper and gold (.warm in styles.css) */
-.mo { --dark: #5a1a12; --dark2: #8f251b; --edge: #dccbb2; --row: #f3e9d8;
-  --addon: #fbe7b3; --addon-line: #ecc96b;
+.mo { --dark: #5a1a12; --dark2: #8f251b; --edge: #dccbb2; --row: #f3e9d8; --addon-line: #ecc96b;
   display: flex; flex-direction: column; height: calc(100vh - var(--shell-top, 0px)); background: var(--bg); position: relative; font-size: 14px; }
 .mo button { font: inherit; cursor: pointer; }
 .mo-top { background: var(--red-bg); color: #fff; display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex: none; }
 .mo-top .back { background: none; border: 0; color: var(--gold-soft); font-weight: 600; }
 .mo-top h1 { font-size: 17px; margin: 0; }
-.mo-top .mo-brands { color: var(--ink, #3b1f14); }
-@media (max-width: 760px) { .mo-top { flex-wrap: wrap; } .mo-top .mo-brands { order: 9; width: 100%; } }
+@media (max-width: 760px) { .mo-top { flex-wrap: wrap; } }
 .mo-top .store { color: var(--gold); }
-.mo-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 470px 190px; min-height: 0; }
-.c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; } .red { color: #b42318; }
+.mo-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 470px; min-height: 0; }
+.r { text-align: right; } .red { color: #b42318; }
 .small { font-size: 12.5px; } .grow { flex: 1; min-width: 0; } .wrap { flex-wrap: wrap; }
 .rel { position: relative; }
 .tstate { color: var(--gold-soft); font-size: 13px; }
 .bh { padding: 6px 12px; font-size: 12.5px; color: #7a5b3a; background: #efe4d0; border-bottom: 1px solid var(--edge); }
 .bh.add { background: #fff3dc; color: #b45309; font-weight: 700; }
-.tr.lock { background: #f4efe6; color: #6b5d4d; }
-.tr.lock .name b { font-weight: 600; }
-.ao-tot .tag.gold { background: var(--gold); color: #5a1010; border: 0; }
 .sec.top { align-items: flex-start; }
 
 .order { display: flex; flex-direction: column; min-height: 0; background: var(--paper); border-right: 1px solid var(--line); }
-.thead, .tr { display: grid; grid-template-columns: 30px minmax(140px, 1fr) 92px 70px 78px minmax(90px, 160px) 62px; gap: 10px; align-items: center; padding: 0 14px; }
-.thead { background: var(--dark2); color: var(--gold-soft); font-size: 12.5px; font-weight: 600; height: 36px; flex: none; }
-.rows { flex: 1; overflow: auto; }
-.empty { padding: 40px 20px; text-align: center; }
-.tr { min-height: 48px; border-bottom: 1px solid var(--row); background: var(--paper); }
-.tr.sel { background: #fdf0d2; box-shadow: inset 3px 0 0 var(--brand); }
-.tr .no { color: var(--muted); }
-.name b { font-size: 14.5px; }
-.code { display: inline-block; min-width: 26px; font-size: 11.5px; font-weight: 700; color: var(--brand-dark); background: var(--brand-soft); border-radius: 4px; padding: 0 4px; margin-inline-end: 6px; text-align: center; }
-.spec { color: var(--muted); font-size: 12.5px; margin-inline-start: 6px; }
-.qty { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
-.qty button { width: 24px; height: 24px; border-radius: 6px; border: 0; display: grid; place-items: center; background: var(--gold-soft); color: var(--brand-dark); font-weight: 700; padding: 0; }
-.qty button.f { background: var(--brand); color: #fff; }
-.qty.sm button { width: 20px; height: 20px; font-size: 12px; }
-.qty.sm button:not(.f) { background: #fff; }
+.rows { --line-surface: #fff; --line-stripe: #f9f9f9; --line-hover: #f5f5f5; --line-rule: #ddd; --line-height: 44px;
+  container: manual-lines / inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+.rows > :not(.line-grid-fill) { flex: none; }
+:is(.line-grid-head, .line-row) { display: grid; grid-template-columns: minmax(0, 1fr) 104px 96px 130px; }
+:is(.line-grid-head, .line-row) > * { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 6px 12px; }
+.line-grid-head { position: sticky; top: 0; z-index: 1; min-height: 38px; border-block-end: 1px solid var(--line-rule);
+  color: var(--ink); background: #ead9bf; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.order-line, .line-gift { background: var(--line-surface); }
+:nth-child(even of .order-line, .line-gift) { background: var(--line-stripe); }
+.line-row { min-height: var(--line-height); border-block-end: 1px solid var(--line-rule); }
+:is(.line-grid-head, .line-row) > .line-quantity { align-items: center; text-align: center; }
+:is(.line-grid-head, .line-row) > .line-amount { align-items: end; text-align: end; overflow-wrap: anywhere; }
+:is(.line-grid-head, .line-row) > .line-controls { flex-direction: row; align-items: center; gap: 6px; text-align: center; }
+.line-grid-empty { display: flex; align-items: center; min-height: var(--line-height); margin: 0; padding: 8px 12px;
+  border-block-end: 1px solid var(--line-rule); background: var(--line-surface); color: var(--muted); font-size: 13px; }
+.line-grid-fill { --blank-first: var(--line-surface); --blank-second: var(--line-stripe); flex: 1 0 auto;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 calc(var(--line-height) - 1px), var(--line-rule) calc(var(--line-height) - 1px) var(--line-height)),
+    linear-gradient(var(--blank-hover-color, transparent), var(--blank-hover-color, transparent))
+      0 var(--blank-hover-top, calc(-1 * var(--line-height))) / 100% var(--line-height) no-repeat,
+    repeating-linear-gradient(to bottom, var(--blank-first) 0 var(--line-height), var(--blank-second) var(--line-height) calc(2 * var(--line-height))); }
+.line-grid-empty + .line-grid-fill { min-height: calc(2 * var(--line-height)); }
+:is(.line-grid-empty, :nth-child(odd of .order-line, .line-gift)) + .line-grid-fill { --blank-first: var(--line-stripe); --blank-second: var(--line-surface); }
+@media (any-hover: hover) {
+  :is(.line-row, .line-grid-empty):hover { background: var(--line-hover); }
+  .line-grid-fill:hover { --blank-hover-color: var(--line-hover); }
+}
+.line-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; overflow-wrap: anywhere; }
+.line-name b { font-size: 14px; font-weight: 650; }
+.line-code, .line-product :deep(.line-addon-list .line-code) { flex: none; padding: 1px 5px; border-radius: 4px; background: #fae9e5;
+  color: var(--red); font-size: 11.5px; font-weight: 700; line-height: 1.35; }
+.line-required { color: var(--brand-dark); background: var(--gold-soft); padding-inline: 5px; border-radius: 4px; font-size: 11px; }
+.line-saved-qty { font-size: 13px; font-variant-numeric: tabular-nums; }
+.line-subtotal { text-align: end; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.line-row button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.qty { display: inline-grid; grid-template-columns: 23px minmax(18px, auto) 23px; align-items: center; padding: 1px; border: 1px solid var(--line);
+  border-radius: 6px; background: #fffdf9; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.qty b { font-weight: 500; }
+.qty button { display: grid; place-items: center; min-height: 23px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--brand-dark); line-height: 1; }
+.qty button:hover { background: #f8e8df; }
+.line-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 5px 3px; border: 0; border-radius: 4px; background: transparent; }
+.line-toggle-label { min-width: 0; overflow-wrap: anywhere; }
+.line-row .line-toggle { color: var(--muted); font-size: 12px; }
+.line-row .line-toggle[aria-expanded="true"] { color: var(--brand-dark); }
+.line-toggle svg, .line-remove svg { width: 14px; height: 14px; flex: none; }
+.line-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.line-remove { display: grid; flex: none; place-items: center; width: 27px; height: 27px; padding: 0; border: 0; border-radius: 5px; background: #f8eae1; color: var(--brand-dark); }
+.line-remove:hover { background: #f3dbcf; }
+.line-detail-fold { display: grid; grid-template-rows: minmax(0, 1fr); }
+.line-detail { display: grid; min-block-size: 0; gap: 9px; padding: 10px 13px; padding-inline-start: 10px;
+  background: var(--gold-soft); border-inline-start: 3px solid #b07924; border-block-end: 1px solid var(--addon-line); }
+@media (prefers-reduced-motion: no-preference) {
+  .line-detail-slide-enter-active, .line-detail-slide-leave-active { overflow: clip; transition: grid-template-rows 240ms ease, opacity 200ms ease; }
+  .line-detail-slide-enter-from, .line-detail-slide-leave-to { grid-template-rows: minmax(0, 0fr); opacity: 0; }
+}
+.line-detail-top, .spec-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.spec-dialog { width: min(560px, calc(100% - 28px)); max-height: 85vh; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); color: var(--ink); }
+.spec-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.spec-dialog .sheet-body { display: grid; gap: 12px; }
+.spec-dialog .line-option-group { border-color: var(--line); }
+.remove-line-dialog, .fee-dialog { width: min(360px, calc(100% - 28px)); overflow-wrap: anywhere; }
+.remove-line-actions, .fee-dialog-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.spec-confirm { width: 100%; }
+.line-unit, .line-note-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; min-width: 0; }
+.line-unit { font-size: 13px; font-variant-numeric: tabular-nums; }
+.line-unit > span, .line-note-heading > span { color: var(--muted); font-size: 12px; }
+.line-note { display: grid; gap: 6px; min-width: 0; padding-block-start: 8px; border-block-start: 1px solid var(--addon-line); }
+.line-note-heading > label { font-size: 13px; font-weight: 650; }
+.line-option-group { display: grid; gap: 6px; padding-block-end: 8px; border-block-end: 1px solid var(--addon-line); }
+.line-option-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; font-size: 13px; }
+.line-option-head span { color: var(--muted); font-size: 12px; }
+.line-option-head span.red { color: var(--brand-dark); font-weight: 600; }
+.line-option-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.line-option-chips .chip:disabled { opacity: .5; cursor: default; }
+.line-option-chips .chip.on .ocode { color: inherit; }
+.line-actions { display: flex; justify-content: flex-end; }
+.line-actions .btn { color: var(--muted); background: #fffdf9; font-size: 12px; }
+@container manual-lines (max-width: 460px) {
+  :is(.line-grid-head, .line-row) { grid-template-columns: minmax(0, 1fr) 96px 66px 76px; }
+  :is(.line-grid-head, .line-row) > * { padding-inline: 5px; }
+  :is(.line-grid-head, .line-row) > .line-controls { gap: 2px; }
+  .line-subtotal { font-size: 13px; }
+  .line-toggle { min-width: 26px; }
+  .line-toggle-label { display: none; }
+}
 .note-in { border: 1px solid var(--edge); background: #fff; border-radius: 6px; padding: 4px 8px; font-size: 12.5px; min-height: 28px; width: 100%; min-width: 0; }
-.note-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.note-cell .note-in { flex: 1 1 60px; }
-.note-cell.tpl:has(.nchip) { border: 1px solid var(--edge); background: #fff; border-radius: 6px; padding: 3px; }
-.note-cell.tpl:has(.nchip) .note-in { border: 0; padding: 1px 4px; min-height: 22px; }
-.note-cell.open { outline: 2px solid var(--brand); outline-offset: 1px; border-radius: 6px; }
-.nchip { display: inline-flex; align-items: center; gap: 2px; background: var(--gold-soft); color: var(--brand-dark); border-radius: 5px; padding: 1px 2px 1px 7px;
-  font-size: 12px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
-.nchip button { border: 0; background: none; color: inherit; font-size: 10px; padding: 0 4px; cursor: pointer; opacity: .7; }
-.note-mask { position: fixed; inset: 0; z-index: 40; }
-.note-pop { position: fixed; z-index: 41; background: var(--paper, #fff); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(59, 31, 20, .18);
-  padding: 12px; max-height: min(60vh, 420px); overflow-y: auto; }
-.np-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
-.np-head b { font-size: 14px; }
-.np-done { margin-inline-start: auto; border: 1px solid var(--brand); color: var(--brand); background: #fff; border-radius: 6px; padding: 3px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-.np-foot { margin-top: 10px; }
-.np-in { display: none; }
-.ops { display: flex; gap: 6px; justify-content: flex-end; }
-.ops button { width: 26px; height: 26px; border-radius: 6px; border: 0; background: var(--row); color: var(--muted); font-weight: 700; padding: 0; }
-.ops button.del { color: #b42318; }
-.tr.sub { min-height: 0; border-bottom: 0; }
-.addons { grid-column: 2 / 6; background: var(--addon); border: 1px solid var(--addon-line); border-radius: 10px; padding: 6px 10px; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
-.addon { display: grid; grid-template-columns: 1fr 90px 70px; align-items: center; font-size: 13.5px; }
-.addon-add { display: flex; flex-direction: column; gap: 4px; }
-.addon-add input { border: 1px dashed #c9a24a; border-radius: 6px; padding: 3px 8px; font-size: 12.5px; background: rgba(255,255,255,.7); max-width: 360px; }
-.addon-hits { display: flex; flex-wrap: wrap; gap: 4px; }
+.addon { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(38px, auto); align-items: center; gap: 9px;
+  min-height: 34px; padding-block: 4px; font-size: 13px; }
+.addon + .addon { border-block-start: 1px solid var(--line); }
+.addon-name { overflow-wrap: anywhere; }
+.addon-price { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.addon-row-leave-active { transition: opacity 200ms ease-out; pointer-events: none; }
+.addon-row-leave-to { opacity: 0; }
+.option-text-leave-active, :deep(.amount-number.option-text-leave-active), .line-product :deep(.line-spec .option-text-leave-active) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .option-text-enter-active, :deep(.amount-number.option-text-enter-active), .line-product :deep(.line-spec .option-text-enter-active) { animation: option-text-highlight 650ms ease-out; }
+  .option-text-enter-active.option-text-grow, :deep(.amount-number.option-text-enter-active.option-text-grow),
+  .line-product :deep(.line-spec .option-text-enter-active.option-text-grow) {
+    display: inline-block; animation-name: option-text-grow;
+  }
+  .addon-row-enter-active { animation: option-text-highlight 650ms ease-out; }
+  .addon-row-enter-active :is(.addon-name, .addon-qty-value, .addon-price) {
+    --option-text-scale: 1.22; animation: option-text-grow 650ms ease-out;
+  }
+  .addon-row-enter-active .addon-name, .addon-row-enter-active .addon-price:dir(rtl) { transform-origin: left center; }
+  .addon-row-enter-active .addon-price, .addon-row-enter-active .addon-name:dir(rtl) { transform-origin: right center; }
+  .addon-row-enter-active .qty button { text-shadow: none; }
+}
+@keyframes option-text-highlight {
+  0%, 20% { color: #c43e19; text-shadow: 0 0 .6px currentColor; }
+}
+@keyframes option-text-grow {
+  from { color: #c43e19; transform: scale(1); }
+  25% { color: #c43e19; text-shadow: 0 0 .6px currentColor; transform: scale(var(--option-text-scale, 1.18)); }
+  to { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .addon-row-leave-active { transition: none; }
+}
+.qty.sm button { min-height: 20px; }
 .ocode { font-size: 11px; font-weight: 700; color: var(--red, #b3261e); margin-inline-end: 4px; }
 .chip { border: 1px solid var(--edge); background: #fff; color: var(--ink); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; }
 .chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 .chip:disabled { opacity: .45; }
 
-.foot { background: var(--dark); color: #f3e6d0; padding: 10px 16px 12px; flex: none; }
-.tot { display: flex; align-items: baseline; gap: 22px; flex-wrap: wrap; }
-.tot b { color: #fff; font-size: 22px; } .tot b.n { font-size: 17px; } .tot .k { color: #d9b98a; font-size: 12.5px; margin-inline-end: 4px; }
-.cust { margin-top: 6px; display: grid; grid-template-columns: 130px 1fr; row-gap: 2px; font-size: 13px; color: #f3e6d0; }
-.cust span:nth-child(odd) { color: #d9b98a; }
-.btn.copy { background: var(--gold); color: var(--dark); border: none; }
-.qerr { margin-top: 6px; color: #fecaca; font-size: 13px; }
+.foot { flex: none; }
+.order-summary { container-type: inline-size; border-block-start: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.order-summary dl, .order-summary dd { margin: 0; }
+.order-summary dt { color: var(--muted); font-size: 12px; }
+.order-summary dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.summary-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 13px 15px; }
+.summary-fees { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(64px, 100%), 1fr)); gap: 6px; min-width: 0; }
+.summary-fees dd { margin-top: 2px; font-size: 16px; font-weight: 650; line-height: 1.3; }
+.summary-discount { color: var(--red); }
+.summary-offer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.discount-tip { position: relative; display: inline-flex; }
+.discount-info { display: grid; place-items: center; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
+.discount-info:focus-visible { outline: 2px solid var(--brand); }
+.discount-tooltip { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-end: 100%; width: max-content; max-inline-size: min(220px, 60vw);
+  padding: 5px 8px; border-radius: 5px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 400; visibility: hidden; }
+.discount-tip:hover .discount-tooltip, .discount-tip:focus-within .discount-tooltip { visibility: visible; }
+.summary-total { display: grid; gap: 1px; padding-inline-start: 16px; border-inline-start: 1px solid var(--line); }
+.summary-total dd { color: var(--red); font-size: 25px; line-height: 1.15; font-weight: 700; }
+.summary-promo { grid-column: 1 / -1; justify-self: start; white-space: normal; background: #fdf3d6; color: #8a5a12; border-color: #e8c97a; }
+.btn.summary-copy { gap: 6px; min-height: 35px; padding: 6px 11px; border-color: #ecd1c2; border-radius: 7px; background: #f8e8df; color: var(--brand-dark); font-size: 13px; font-weight: 600; }
+.summary-copy svg { flex: none; }
+.btn.summary-copy:hover:not(:disabled) { background: #f3dbcf; }
+.summary-customer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 10px 15px max(5%, 40px);
+  border-block-start: 1px solid var(--line); background: #f6eddf; font-size: 13px; }
+.summary-customer-fields { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.summary-customer-fields > div { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; }
+.summary-customer dt { flex: none; }
+.summary-customer .summary-address { flex: 0 0 100%; }
+.qerr { margin: 0; padding: 5px 15px 9px; color: var(--bad); font-size: 13px; }
+@container (max-width: 420px) {
+  .summary-main { grid-template-columns: minmax(0, 1fr) auto; gap: 9px 12px; }
+  .summary-fees { grid-column: 1 / -1; padding-block-end: 9px; border-block-end: 1px solid var(--line); }
+  .summary-total { grid-column: 2; padding-inline-start: 0; border-inline-start: 0; }
+  .summary-customer-fields { gap: 5px 11px; }
+}
 
-.panel { background: var(--paper); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
-.pscroll { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; }
-.sec { display: flex; align-items: center; gap: 8px; }
-.sec .k { width: 72px; flex: none; color: var(--muted); font-size: 13px; font-weight: 600; }
+.panel {
+  --form-label: 70px;
+  --form-gap: 8px;
+  --form-pad: 14px;
+  --field-bg: #fffdf9;
+  --field-line: #e6d8c8;
+  --form-rule: #ecdfd0;
+  --action-bg: #f4eadc;
+  --action-red: #f8e7df;
+  --action-red-line: #edcfbf;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--paper); border-inline-end: 1px solid var(--line);
+}
+.pscroll { flex: 1; min-height: 0; overflow: auto; }
+.form-group { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--form-pad); }
+.form-group + .form-group { border-block-start: 1px solid var(--form-rule); }
+.address-group { gap: 6px; }
+.sec { display: flex; align-items: center; gap: var(--form-gap); min-width: 0; }
+.sec .k { width: var(--form-label); flex: none; color: #624838; font-size: 13px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
 .sec .k.kt { align-self: flex-start; }
 .sec .k.auto { width: auto; }
-.brandc { color: var(--brand-dark) !important; }
-.inp { flex: 1; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; background: #fff; min-height: 34px; display: flex; align-items: center; gap: 6px; min-width: 0; font: inherit; }
-.adjbtn { cursor: pointer; color: var(--muted, #8a7a70); text-align: start; border-style: dashed; }
+.inp { flex: 1; border: 1px solid var(--field-line); border-radius: 7px; padding: 6px 9px; background: var(--field-bg); min-height: 34px; display: flex; align-items: center; gap: 6px; min-width: 0; font: inherit; }
+.inp::placeholder, .inp input::placeholder { color: var(--muted); opacity: 1; }
+.adjbtn { justify-content: space-between; cursor: pointer; color: var(--muted); text-align: start; }
 .adjbtn.set { border-style: solid; border-color: #e8c97a; background: #fdf3d6; color: #8a5a12; font-weight: 600; }
-.gold-k { color: #8a5a12; font-weight: 600; }
+.field-chevron { width: 6px; height: 6px; flex: none; margin-inline-end: 3px; border-block-start: 1px solid; border-inline-end: 1px solid; transform: rotate(45deg); }
+.field-chevron:dir(rtl) { transform: rotate(-45deg); }
 .inp:focus, .inp:focus-within { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(160, 44, 32, .15); }
-.inp input { border: 0; outline: 0; flex: 1; min-width: 0; font: inherit; padding: 0; }
-.inp .cc { background: var(--row); border-radius: 5px; padding: 0 6px; font-weight: 600; }
-.inp.ta { min-height: 56px; resize: vertical; }
+.inp input { border: 0; outline: 0; flex: 1; min-width: 0; font: inherit; padding: 0; background: transparent; }
+.inp .cc { flex: none; min-width: 37px; padding-inline-end: 6px; border-inline-end: 1px solid var(--form-rule); color: #624838; font-weight: 600; }
+.inp.ta { min-block-size: calc(3lh + 14px); resize: vertical; }
 .inp.ro { background: var(--row); color: var(--ink); }
-.idin { flex: 0 0 130px; font-weight: 700; font-size: 15px; }
+.member-lookup { display: flex; flex-wrap: wrap; gap: 5px; }
+.member-lookup > .inp { flex: 1 1 130px; }
+.member-lookup > .btn { min-height: 34px; }
+.member-hint, .pickhint { margin-inline-start: calc(var(--form-label) + var(--form-gap)); font-size: 12px; line-height: 1.45; }
 .stack0 { display: flex; flex-direction: column; gap: 6px; }
-.memberbox { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
+.memberbox { border: 1px solid var(--field-line); border-radius: 8px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; background: var(--field-bg); }
 .memberbox.temp { background: #fdf3dc; border-color: var(--addon-line); }
-.stats { display: grid; grid-template-columns: 72px repeat(4, auto); gap: 6px; font-size: 13px; align-items: center; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 13px; align-items: center; }
 .stats .k { color: var(--muted); font-weight: 600; }
-.btnrow { display: flex; gap: 5px; flex-wrap: wrap; }
-.btn.blue { background: #fff; border-color: var(--red); color: var(--red); padding: 5px 9px; font-size: 13px; }
-.btn.blue.on { background: var(--red); color: #fff; }
-.chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
-.zsel { border: 1px solid var(--edge); background: #fff; border-radius: 6px; padding: 2px 6px; font: inherit; }
+.btnrow { display: flex; gap: 5px; flex-wrap: wrap; min-width: 0; }
+.btn.panel-action { min-height: 30px; padding: 4px 8px; border-radius: 7px; border-color: var(--field-line); background: var(--field-bg); color: #624838; font-size: 12px; }
+.btn.accent-action, .btn.panel-action.on { background: var(--action-red); border-color: var(--action-red-line); color: var(--brand-dark); font-weight: 600; }
+.btn.panel-action:hover:not(:disabled) { border-color: #cd9c83; }
+.pin-icon { width: 14px; height: 14px; flex: none; }
+.search-icon { display: inline-block; width: 13px; height: 13px; flex: none; position: relative; }
+.search-icon::before { content: ''; position: absolute; top: 1px; left: 1px; width: 8px; height: 8px; border: 1px solid; border-radius: 50%; }
+.search-icon::after { content: ''; position: absolute; top: 8px; left: 8px; width: 4px; border-top: 1px solid; transform: rotate(45deg); transform-origin: left center; }
+.chips { display: flex; gap: 4px 9px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); min-width: 0; }
+.chip-pair { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.chips .tag { background: var(--action-bg); color: #624838; border: 0; border-radius: 5px; padding: 1px 6px; white-space: normal; }
+.chips .tag.bad { background: var(--action-red); color: var(--brand-dark); }
+.zsel { border: 1px solid var(--field-line); background: var(--field-bg); border-radius: 5px; padding: 2px 6px; font: inherit; max-width: 100%; }
 .srcs { display: flex; gap: 5px; flex-wrap: wrap; }
-.srcs button { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--edge); background: #fff; font-size: 13px; font-weight: 600; color: var(--ink); }
-.srcs button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.srcs button { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--field-line); background: var(--field-bg); font-size: 12px; color: var(--ink); }
+.srcs button.on { background: var(--action-red); border-color: #d69a88; color: var(--brand-dark); }
 .req { color: #b42318; font-style: normal; }
-.drop { position: absolute; background: #fff; border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.16); overflow: hidden; z-index: 5; }
+.drop { position: absolute; inset-inline: 0; inset-block-start: calc(100% + 4px); background: var(--field-bg); border: 1px solid var(--field-line); border-radius: 8px; box-shadow: 0 10px 28px rgba(0,0,0,.16); max-height: min(50vh, 340px); overflow: auto; z-index: 5; }
 .drop .it { padding: 7px 12px; border-bottom: 1px solid var(--row); display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
 .drop .it.on, .drop .it:hover { background: var(--brand-soft); }
 .drop .it.off { opacity: .5; }
@@ -1626,11 +2245,11 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 .drop .grp { padding: 4px 12px; background: var(--row); font-size: 11.5px; color: var(--muted); font-weight: 700; }
 .drop .it.more { color: var(--brand-dark); font-weight: 700; border-top: 1px dashed var(--edge); }
 .drop .it .look { font-size: 12px; white-space: nowrap; }
-a.btn.off { opacity: .45; cursor: not-allowed; }
 /* "View" sits inside the address box, at its end, so it is one tap from the address */
 .addrbox { position: relative; display: flex; }
-.addrbox .ta { flex: 1; min-width: 0; padding-inline-end: 84px; }
-.addrbox .addrview { position: absolute; inset-inline-end: 8px; top: 8px; white-space: nowrap; text-decoration: none; }
+.addrbox .ta { flex: 1; min-width: 0; padding-inline-end: 80px; }
+.addrbox .addrview { position: absolute; inset-inline-end: 7px; inset-block-start: 7px; gap: 3px; min-height: 25px; max-width: 72px; padding: 3px 6px; border: 0; border-radius: 5px; background: var(--action-bg); color: var(--brand-dark); font-size: 12px; text-decoration: none; }
+.addrbox .addrview.off { color: var(--muted); opacity: .7; cursor: not-allowed; }
 .drop .it .gplace { display: flex; flex-direction: column; min-width: 0; }
 .placetag { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13.5px; }
 .inp.ask { border-color: #d59a00; background: #fff4d6; }
@@ -1639,21 +2258,31 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
 .acctc { color: #7a5200; line-height: 1.4; }
 .drop .weak { padding: 6px 12px; font-size: 12px; color: #7a5200; background: #fff4d6; border-bottom: 1px solid var(--row); }
 .drop .hint { padding: 6px 12px; font-size: 12px; color: var(--muted); background: var(--paper); }
-.pick .inp { background: #fff; border-color: var(--brand); font-weight: 700; font-size: 15px; }
-.pickhint { padding-inline-start: 80px; }
-.huashu { position: absolute; top: 38px; right: 0; width: 380px; max-width: 90vw; background: #fff; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.18); z-index: 6; padding: 10px; }
-.huashu .it { display: block; width: 100%; text-align: start; padding: 7px 9px; border-radius: 8px; font-size: 13px; border: 1px solid var(--line); margin-top: 6px; background: #fff; white-space: pre-wrap; }
-.huashu .it:hover { background: var(--brand-soft); }
-.confirmbar { padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: none; }
-.confirm { padding: 12px; font-size: 17px; border-radius: 10px; width: 100%; }
+.pick-area { background: #f8efe3; gap: 5px; }
+.pick .k { color: var(--brand-dark); }
+.pick-field > .search-icon { position: absolute; top: 50%; inset-inline-start: 9px; transform: translateY(-50%); color: var(--brand-dark); pointer-events: none; }
+.pick-field .inp { width: 100%; border-color: #ce9a83; padding-inline-start: 27px; }
+.pick-field .inp:focus { border-color: var(--brand); }
+.huashu { width: min(460px, calc(100% - 28px)); max-height: 85vh; max-height: 85dvh; margin: auto; padding: 0; overflow: hidden;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(59,31,20,.24); }
+.huashu[open] { display: flex; flex-direction: column; }
+.huashu::backdrop { background: rgba(39,24,18,.38); }
+.huashu-head, .huashu-foot { display: flex; align-items: center; gap: 6px; padding: 10px 14px; flex: none; }
+.huashu-head { border-block-end: 1px solid var(--line); }
+.huashu-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.huashu-head .huashu-close { flex: none; width: 32px; padding: 0; font-size: 20px; color: var(--muted); }
+.huashu-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; }
+.huashu-reply, .huashu-editor { background: #fffdf9; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
+.huashu-reply { flex: none; width: 100%; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
+.huashu-reply:hover { background: var(--brand-soft); }
+.huashu-editor { flex: none; width: 100%; resize: vertical; }
+.huashu-foot { justify-content: flex-end; border-block-start: 1px solid var(--line); }
+.confirmbar { padding: 11px var(--form-pad) 13px; display: flex; flex-direction: column; gap: 8px; flex: none; background: var(--paper); border-block-start: 1px solid var(--field-line); }
+.confirmbar label { gap: 7px; color: #624838; font-size: 12px; }
+.confirmbar label input { width: 14px; height: 14px; margin: 0; }
+.confirmbar .confirm { min-height: 42px; padding: 8px 12px; font-size: 14px; font-weight: 650; border-radius: 8px; width: 100%; }
 
-.queue { background: var(--bg); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-.queue h3 { margin: 0; font-size: 13.5px; background: var(--dark2); color: var(--gold-soft); padding: 9px 12px; display: flex; justify-content: space-between; }
-.qi { padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; background: var(--paper); color: inherit; text-decoration: none; }
-.qi b { font-size: 13.5px; }
-.pill-num { background: var(--gold); color: var(--dark); border-radius: 999px; padding: 0 8px; font-weight: 700; font-size: 12px; }
 
-.sgroup { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .sheet-mask.center { display: grid; place-items: center; }
 .modal { width: 520px; max-width: calc(100vw - 32px); background: var(--paper); border-radius: 14px; padding: 22px 24px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
 .modal h2 { margin: 0 0 4px; font-size: 19px; }
@@ -1677,10 +2306,8 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
 .drop .it .hmeta .tag.ok { background: #dff3e7; color: #18794e; border-color: #b9dcc6; }
 .drop .it .hmeta .tag.warn { background: #fdecc8; color: #8a5a00; border-color: #ecc96b; }
 
-/* the column of waiting orders only where the dishes still have room */
 @media (max-width: 1700px) {
   .mo-body { grid-template-columns: minmax(0, 1fr) 440px; }
-  .queue { display: none; }
 }
 @media (max-width: 1300px) {
   .mo-body { grid-template-columns: minmax(0, 1fr) 400px; }
@@ -1692,53 +2319,38 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
   .mo { height: auto; min-height: calc(100vh - var(--shell-top, 0px)); }
   .mo-body { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
   .panel, .pscroll { display: contents; }
-  .pscroll > * { margin-inline: 14px; }
-  .pick { order: 2; margin-top: 8px; padding-top: 14px; border-top: 6px solid var(--row); margin-inline: 0; padding-inline: 14px; }
-  .pickhint { order: 2; margin-top: -4px; padding-inline-start: 0; }
+  .form-group { padding-block: 8px; }
+  .pick-area { order: 2; margin-top: 4px; }
   .order { order: 3; border-right: 0; border-top: 1px solid var(--line); }
-  .confirmbar { order: 4; position: sticky; bottom: 0; z-index: 6; background: var(--paper); border-top: 1px solid var(--line);
+  .confirmbar { order: 4; position: sticky; bottom: 0; z-index: 6;
     box-shadow: 0 -6px 16px rgba(59, 31, 20, .08); padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-  .queue { display: none; }
   /* fields stay clear of the bar at the bottom while typing */
-  .inp, .note-in, .addon-add input { scroll-margin-bottom: 150px; }
+  .inp, .note-in { scroll-margin-bottom: 150px; }
   .pick { scroll-margin-top: calc(var(--shell-top, 0px) + 4px); }
-  .drop { z-index: 7; max-height: 50vh; overflow-y: auto; }
-  .sec.rel > .drop { left: 0 !important; right: 0 !important; top: 100% !important; margin-top: 4px; }
-  .sec.pick > .drop { left: 14px !important; right: 14px !important; }
+  .drop { z-index: 7; }
   .rows { overflow: visible; }
-  .thead { display: none; }
-  .tr { grid-template-columns: 24px minmax(0, 1fr) auto auto; row-gap: 6px; padding: 10px 12px; }
-  .tr > .r:not(.b) { display: none; }
-  .tr .note-cell { grid-column: 2 / 4; }
-  .tr .note-in { min-height: 34px; }
-  .note-pop { top: auto !important; left: 0 !important; width: auto !important; right: 0; bottom: 0; border-radius: 14px 14px 0 0; max-height: 60vh;
-    padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
-  .note-mask { background: rgba(0, 0, 0, .3); }
-  .np-in { display: block; min-height: 40px; font-size: 15px; margin-bottom: 12px; }
-  .addons { grid-column: 1 / -1; }
-  .qty { gap: 10px; }
-  .qty button { width: 32px; height: 32px; border-radius: 8px; font-size: 16px; }
-  .qty.sm button { width: 28px; height: 28px; }
-  .ops button { width: 34px; height: 34px; }
+  .line-grid-head { position: static; }
+  .line-note .note-in { min-height: 34px; }
+  .qty { grid-template-columns: 32px minmax(18px, auto) 32px; }
+  .qty button { min-height: 32px; }
+  .qty.sm button { min-height: 28px; }
+  .line-remove { width: 34px; height: 34px; }
+  .line-toggle { min-height: 34px; }
   .chip { padding: 6px 12px; }
-  .foot .cust { display: none; }
-  .foot { padding: 10px 14px; }
-  .tot { gap: 6px 16px; }
   .sec { flex-wrap: wrap; }
-  .idin { flex: 1 0 130px; }
 }
 @media (pointer: coarse) { .pickhint { display: none; } }
 /* Phone: each label above its field, fields full width and taller. */
 @media (max-width: 767px) {
-  .sec:not(.idrow) { flex-direction: column; align-items: stretch; gap: 4px; }
+  .sec { flex-direction: column; align-items: stretch; gap: 4px; }
   .sec .k { width: auto; }
   .sec .k:empty { display: none; }
   .sec .k.kt { display: none; }
   .inp { min-height: 42px; }
-  .idrow .grow { display: none; }
-  .idrow .btn { min-height: 42px; }
-  .btnrow .btn.blue { flex: 1 1 auto; min-height: 40px; }
+  .member-hint, .pickhint { margin-inline-start: 0; }
+  .member-lookup > .btn { min-height: 42px; }
+  .btnrow .btn.panel-action { flex: 1 1 auto; min-height: 40px; }
   .srcs button { padding: 7px 13px; }
-  .confirm { font-size: 16px; }
+  .confirmbar .confirm { font-size: 16px; }
 }
 </style>

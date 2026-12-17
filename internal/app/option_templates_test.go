@@ -226,7 +226,7 @@ func TestPricedTemplates(t *testing.T) {
 		return nil
 	}
 	g := group()
-	if g == nil || g.Name != "加菜" || g.MinSelect != 0 || g.MaxSelect != 2 || !g.Qty || len(g.Options) != 2 ||
+	if g == nil || g.TemplatePurpose != app.PurposeAddon || g.Name != "加菜" || g.MinSelect != 0 || g.MaxSelect != 2 || !g.Qty || len(g.Options) != 2 ||
 		g.Options[0].Code != "AC02" || g.Options[0].PriceDelta != 2000 {
 		t.Fatalf("template group on the item: %+v", g)
 	}

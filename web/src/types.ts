@@ -44,7 +44,7 @@ export interface OptionGroup { id: number; name: string; name_en: string; min_se
   // set when the group comes from a priced option template (选项模板); qty:
   // one choice may be taken more than once (珍珠 ×2); pos orders it among the
   // item's groups and note templates (docs/OPTION_TEMPLATE_DESIGN.md)
-  template_id?: number; qty?: boolean; pos?: number }
+  template_id?: number; template_purpose?: TemplatePurpose; qty?: boolean; pos?: number }
 // Option templates (docs/OPTION_TEMPLATE_DESIGN.md): a set of choices a store
 // names itself; purpose is where it started, item_note the note every item has.
 export type TemplatePurpose = 'spec' | 'addon' | 'flavor' | 'order_note' | 'item_note'
@@ -114,7 +114,7 @@ export interface NoteTag { id: number; name: string; name_en: string; active: bo
 // A free template as an item offers it (its id is the template's); the item
 // note has free set: customers may also type, up to max_chars.
 export interface NoteGroup { id: number; name: string; name_en: string; multi: boolean; min_select?: number; max_select?: number
-  tags: NoteTag[]; name_tr?: string; free?: boolean; max_chars?: number; placeholder?: string; placeholder_tr?: string; pos: number }
+  tags: NoteTag[]; name_tr?: string; template_purpose?: TemplatePurpose; free?: boolean; max_chars?: number; placeholder?: string; placeholder_tr?: string; pos: number }
 // A chosen tag as the order line keeps it, under the template's title then;
 // note marks the item note's tags.
 export interface LineNoteTag { id: number; group: string; name: string; group_tr?: string; name_tr?: string; note?: boolean }

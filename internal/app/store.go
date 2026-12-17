@@ -311,6 +311,8 @@ type OptionGroup struct {
 	// TemplateID is set when the group comes from a priced option template
 	// (option_templates.go): the item form does not edit it, the template does.
 	TemplateID *int64 `json:"template_id,omitempty"`
+	// TemplatePurpose keeps a priced template's role even when the store renames it.
+	TemplatePurpose string `json:"template_purpose,omitempty"`
 	// Qty: one choice may be taken more than once (珍珠 ×2), as the template says.
 	Qty bool `json:"qty,omitempty"`
 	// Pos orders the item's option groups and its free templates (NoteGroup.Pos).
@@ -480,7 +482,7 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 	}
 
 	rows, err = q.Query(ctx, `SELECT g.id, g.item_id, g.name, g.name_en, g.min_select, g.max_select, g.template_id,
-		COALESCE(t.allow_qty, false), g.sort
+		COALESCE(t.purpose, ''), COALESCE(t.allow_qty, false), g.sort
 		FROM option_groups g JOIN menu_items i ON i.id = g.item_id LEFT JOIN option_templates t ON t.id = g.template_id
 		WHERE i.branch_id=$1 AND NOT i.archived ORDER BY g.sort, g.id`, branchID)
 	if err != nil {
@@ -494,7 +496,7 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 	for rows.Next() {
 		var g OptionGroup
 		var itemID int64
-		if err := rows.Scan(&g.ID, &itemID, &g.Name, &g.NameEn, &g.MinSelect, &g.MaxSelect, &g.TemplateID, &g.Qty, &g.Pos); err != nil {
+		if err := rows.Scan(&g.ID, &itemID, &g.Name, &g.NameEn, &g.MinSelect, &g.MaxSelect, &g.TemplateID, &g.TemplatePurpose, &g.Qty, &g.Pos); err != nil {
 			rows.Close()
 			return nil, err
 		}

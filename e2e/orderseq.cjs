@@ -122,6 +122,7 @@ await desk.waitForFunction((want) => document.querySelector('.ord [data-testid=o
 await desk.click(`.ord:has(${tid('ord-seq')}:text-is("#${n + 2}"))`)
 await desk.locator(`${tid('detail-seq')}:text-is("#${n + 2}")`).waitFor()
 await desk.screenshot({ path: `${SHOTS}/sq-04-orders-search.png` })
+await desk.click(tid('order-back')) // the order's window closed, back to the list
 await desk.fill(tid('ord-search'), '')
 await desk.click(tid('ord-sort-seq'))
 const seqs = await desk.locator(`.ord ${tid('ord-seq')}`).allTextContents()

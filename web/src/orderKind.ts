@@ -13,7 +13,7 @@ export const kindsValue = (k?: string[] | null) => !k?.length ? 'goods' : k.leng
 export const kindsOf = (v: string): OrderKind[] => v === 'both' ? ['goods', 'service'] : v === 'service' || v === 'parcel' ? [v] : ['goods']
 
 extend({
-  'ok.goods_orders': ['商品订单', 'Goods orders'],
+  'ok.order_list': ['订单列表', 'Order list'],
   'ok.service_orders': ['服务订单', 'Service orders'],
   'ok.tab_service': ['服务活动', 'Service offers'],
   'ok.new_svc': ['新建服务活动', 'New service offer'],

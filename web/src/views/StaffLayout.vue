@@ -137,7 +137,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 // Menu groups with pages under them fold; all start folded except the one the
 // open page is in, which opens by itself.
 const groupPages: Record<string, string[]> = {
-  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
+  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/orders', '/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit'],
   dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
@@ -379,12 +379,13 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/order/topup')" to="/merchant/order/topup" class="navsub" data-testid="nav-topup">{{ t('sv.desk') }}</router-link>
           </template>
         </template>
-        <div v-if="show('/merchant/orders')" class="navrow">
-          <router-link to="/merchant/orders" data-testid="nav-orders">{{ t('ok.goods_orders') }}</router-link>
-          <button v-if="show('/merchant/progress') || show('/merchant/voids')" class="navfold" :class="{ open: isOpen('orders') }" :aria-expanded="isOpen('orders')"
-            :aria-label="t(isOpen('orders') ? 'nav.collapse' : 'nav.expand')" data-testid="nav-orders-fold" @click="toggleGrp('orders')"><i class="caret"></i></button>
-        </div>
+        <button v-if="show('/merchant/orders')" type="button" class="navgrp" :class="{ open: isOpen('orders') }"
+          :aria-expanded="isOpen('orders')" data-testid="nav-orders-fold" @click="toggleGrp('orders')">
+          <span class="grow">{{ t('ok.order_list') }}</span><i class="caret" aria-hidden="true"></i>
+        </button>
         <template v-if="isOpen('orders') || !show('/merchant/orders')">
+          <router-link v-if="show('/merchant/orders')" to="/merchant/orders" class="navsub" data-testid="nav-orders"
+            @click="shell.open.value = false">{{ t('bl.f.all') }}</router-link>
           <router-link v-if="show('/merchant/progress')" to="/merchant/progress" class="navsub" data-testid="nav-progress">{{ t('kp.nav') }}</router-link>
           <router-link v-if="show('/merchant/voids')" to="/merchant/voids" class="navsub" data-testid="nav-voids">{{ t('vd.log.title') }}</router-link>
         </template>

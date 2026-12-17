@@ -68,8 +68,8 @@ const orderId = await deskOrderId(desk, BASE, mine)
 await desk.goto(BASE + '/merchant/orders')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')
-await desk.waitForSelector(tid('adj-edit'))
-const before = amount(await desk.locator(`.ord:has-text("${orderNo}") .price`).innerText())
+await desk.locator(tid('adj-edit')).waitFor({ state: 'attached' }) // under 更多 in the order's window
+const before = amount(await desk.locator(`.ord:has-text("${orderNo}") .order-amount`).innerText())
 const order = await (await desk.request.get(`${BASE}/api/v1/merchant/orders/${orderId}`, { headers: H })).json()
 for (const it of order.items) {
   const r = await desk.request.post(`${BASE}/api/v1/kitchen/items/${it.id}/ready`, { headers: H, data: {} })
@@ -92,6 +92,7 @@ expect(amounts(await rider.locator('[data-act=deliver]').innerText()).includes(b
 step(`rider1 set off and is at the door to collect ₱${before}`)
 
 // ---- the desk gives 10% off on the way: a reason, and the door before and after ----
+await desk.click(tid('detail-more'))
 await desk.click(tid('adj-edit'))
 await desk.waitForSelector(tid('adj-departed'))
 expect((await desk.locator(tid('adj-departed')).innerText()).includes('已出发'), 'the sheet says the rider set off')
@@ -109,7 +110,7 @@ await shot(desk, 'cash-change-01-sheet')
 await desk.click(tid('adj-apply'))
 await desk.waitForSelector(tid('adj-sheet'), { state: 'detached' })
 await desk.waitForFunction(([no, want]) => [...document.querySelectorAll('.ord')].some(e => e.textContent.includes(no) &&
-  Number(e.querySelector('.price')?.textContent.replace(/[^\d.]/g, '')) === want), [orderNo, after])
+  Number(e.querySelector('.order-amount')?.textContent.replace(/[^\d.]/g, '')) === want), [orderNo, after])
 await desk.waitForSelector(`.ord:has-text("${orderNo}") ${tid('amount-changed-tag')}`)
 const line = await desk.locator(tid('amount-changed')).innerText()
 expect(amounts(line).includes(before) && amounts(line).includes(after), `the order says ₱${before} → ₱${after}: ${line}`)
