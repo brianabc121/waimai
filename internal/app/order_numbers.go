@@ -270,6 +270,20 @@ type OrderNumbering struct {
 	DayResetTime string `json:"day_reset_time"`
 }
 
+// nextResetDay is the first day a new reset time hhmm can begin: the day
+// after today's business day, or the day after that when its hhmm has
+// already gone by. Saved after midnight and before the old time, a reset
+// moved earlier (04:00 to 01:00 at 02:00) would otherwise end today's
+// business day on the spot (review 4985cb9 D2-1).
+func (b *Branch) nextResetDay(now time.Time, hhmm string) time.Time {
+	day := b.businessDay(now).AddDate(0, 0, 1)
+	from, err := time.ParseInLocation("2006-01-02", dateOf(day), b.location())
+	if err == nil && !now.Before(from.Add(resetOffset(hhmm))) {
+		day = day.AddDate(0, 0, 1)
+	}
+	return day
+}
+
 // SaveOrderNumbering sets the store code and the daily reset time. A new
 // reset time takes effect from the next business day, so that today's
 // numbers run on (docs/ORDER_SEQ_DESIGN.md §4.3); asking for today's time
@@ -289,8 +303,7 @@ func (a *App) SaveOrderNumbering(ctx context.Context, branchID int64, in OrderNu
 		}
 		var next, from *string
 		if in.DayResetTime != b.DayResetTime {
-			day := b.businessDay(time.Now()).AddDate(0, 0, 1)
-			n, f := in.DayResetTime, dateOf(day)
+			n, f := in.DayResetTime, dateOf(b.nextResetDay(time.Now(), in.DayResetTime))
 			next, from = &n, &f
 		}
 		_, err = tx.Exec(ctx, `UPDATE branches SET store_code=$2, day_reset_time=$3, day_reset_next=$4,
