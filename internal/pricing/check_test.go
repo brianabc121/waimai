@@ -87,8 +87,8 @@ func TestPricingCheckSamples(t *testing.T) {
 	two := []Line{{Key: "chicken", Amount: 33800}, {Key: "water", Amount: 3000}}
 	pickup := Fees{TaxRateBP: 1200, ServiceChargeBP: 500, Packaging: 1000}
 	type want struct {
-		goods, staff, ship, svc, tax, platform, round, total int64
-		disc, svcs, taxs                                     []int64 // per line
+		goods, staff, ship, svc, tax, platform, round, cash, total int64
+		disc, svcs, taxs                                           []int64 // per line
 	}
 	cases := []struct {
 		name string
@@ -320,6 +320,97 @@ func TestPricingCheckSamples(t *testing.T) {
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
 				{Kind: "set_total", Stage: StageRound, Amount: 35000}}},
 			want{goods: 3000, round: 4900, total: 35000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S9 (LQ7, GZ9): the customer said they pay with ₱400 for 399.00; on the way the
+		// address moves at a fee of 80.00 typed: 380 − 30 + 80 = 430.00. What they said is no
+		// input of the engine (in no amount): the rider is told 430 − 400 = 30.00 short.
+		{"LQ-S9 顾客说用 400 付，出发后改地址手填配送费 80", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 8000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 43000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S3 (LQ4, LQ5): goods 379.00, spend 300 save 30, the 49 area: 379 − 30 + 49 = 398.00; 10% off
+		// on the way: (379 − 30) × 10% = 34.90 → 363.10. Cash at the door taken to ₱1, down: 0.10 off,
+		// 363.00 paid. The same order paid online at the door: not rounded, 363.10.
+		{"LQ-S3 出发后 9 折 363.10", Input{
+			Lines: []Line{{Key: "set", Amount: 37900}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "staff_percent", Stage: StageStaff, PercentBP: 9000}}},
+			want{goods: 3000, staff: 3490, total: 36310, disc: []int64{6490}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"LQ-S3 现金收 363，凑掉 0.10", Input{
+			Lines: []Line{{Key: "set", Amount: 37900}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "staff_percent", Stage: StageStaff, PercentBP: 9000},
+				{Kind: "cash_round", Stage: StageCash, Amount: 10}}},
+			want{goods: 3000, staff: 3490, cash: 10, total: 36300, disc: []int64{6490}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S4 (LQ4): the same 363.10 with 40.00 of store balance: cash 323.10 → 323.00, 0.10 off,
+		// 363.00 paid. With 40.10 of balance the cash is 323.00 already: nothing rounded, 363.10.
+		{"LQ-S4 余额付 40，现金 323.10 凑到 323", Input{
+			Lines: []Line{{Key: "set", Amount: 37900}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "staff_percent", Stage: StageStaff, PercentBP: 9000},
+				{Kind: "cash_round", Stage: StageCash, Amount: 10}}},
+			want{goods: 3000, staff: 3490, cash: 10, total: 36300, disc: []int64{6490}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S5 (LQ4, Q10): RM23.48 of cash, the local rule to the nearest 5 sen: 3 sen is more than
+		// half of 5, rounded up to RM23.50, 0.02 added. An order of RM23.48 (goods 23.48).
+		{"LQ-S5 马来西亚 23.48 四舍五入到 23.50", Input{
+			Lines:       []Line{{Key: "a", Amount: 2348}},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: -2}}},
+			want{cash: -2, total: 2350, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"LQ-S5 马来西亚 23.47 向下到 23.45", Input{
+			Lines:       []Line{{Key: "a", Amount: 2347}},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 2}}},
+			want{cash: 2, total: 2345, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ5 with a typed amount to pay: 350.50 taken in cash to ₱1 down: 0.50 off, 350.00
+		// paid (C9 counts the typed amount before the cash rounding).
+		{"LQ5 改实收 350.50 后现金收 350", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "set_total", Stage: StageRound, Amount: 35050},
+				{Kind: "cash_round", Stage: StageCash, Amount: 50}}},
+			want{goods: 3000, round: 4850, cash: 50, total: 35000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S1–PS-S6 (docs/DISPATCH_DESIGN.md §13.2; rules PS1–PS7): the dispatch desk
+		// works out no money, the orders are what the engine makes of them, 马卡蒂 CBD 49.00, no
+		// tax: A 330 + 49 = 379.00, B 207 + 49 = 256.00, C 199.50 + 49 = 248.50, F 251 + 49 =
+		// 300.00. At the door A 379.00, B 0 (paid when ordered), C 248.50 − 100.00 of the
+		// balance = 148.50; Jun holds 379.00 + 148.50 = 527.50 (350.00 + 148.50 = 498.50 when A's
+		// customer gave 350.00, 29.00 short; counted 500.00, 27.50 apart and no hand-in).
+		{"PS-S1 A 货到付款", Input{
+			Lines: []Line{{Key: "a", Amount: 33000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 37900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S1 B 下单时已付", Input{
+			Lines: []Line{{Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S1 C 余额付 100，门口收 148.50", Input{
+			Lines: []Line{{Key: "c", Amount: 19950}}, Fees: Fees{Delivery: 4900}},
+			want{total: 24850, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S5 F 撤回出发后换人送", Input{
+			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S10 a table's bill of 174.48 (no tax, no service charge) paid in cash at the
+		// counter, to ₱1 down: 0.48 off, 174.00 paid.
+		{"LQ-S10 堂食 174.48 现金收 174", Input{
+			Lines:       []Line{{Key: "a48", Amount: 17448}},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 48}}},
+			want{cash: 48, total: 17400, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S12 a service of 180.00, 12% tax included (180.00 × 12 ÷ 112 = 19.2857 → 19.29),
+		// 179.60 typed at checkout (0.40 off), paid in cash to ₱1 down: 0.60 off, 179.00 paid;
+		// the tax stays 19.29 (C9, C11).
+		{"LQ-S12 服务单改实收 179.60 后现金收 179", Input{
+			Lines: []Line{{Key: "table", Amount: 18000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "set_total", Stage: StageRound, Amount: 17960},
+				{Kind: "cash_round", Stage: StageCash, Amount: 60}}},
+			want{round: 40, cash: 60, tax: 1929, total: 17900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{1929}}},
+		// PS-S4 (rules PS5, PS6): an outside courier takes D, paid online; E, cash at the door, is refused.
+		// The courier's 95.00 is in no total: what the order costs is the same.
+		{"PS-S4 D 在线付清，交 Lalamove", Input{
+			Lines: []Line{{Key: "d", Amount: 37100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 42000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S4 E 货到付款，不能交跑腿", Input{
+			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S6 (rule PS7): very busy is +30 minutes; the same cart costs the same, 330.00 + 49.00.
+		{"PS-S6 很忙：时间多 30 分钟，钱一样", Input{
+			Lines: []Line{{Key: "a", Amount: 33000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 37900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{
@@ -702,13 +793,13 @@ func TestPricingCheckSamples(t *testing.T) {
 			}
 			g := r.Totals
 			got := want{goods: g.GoodsDiscount, staff: g.StaffDiscount, ship: g.DeliveryDiscount, svc: g.ServiceCharge,
-				tax: g.Tax, platform: g.PlatformDiscount, round: g.RoundOff, total: g.Total}
+				tax: g.Tax, platform: g.PlatformDiscount, round: g.RoundOff, cash: g.CashRound, total: g.Total}
 			for _, l := range r.Lines {
 				got.disc, got.svcs, got.taxs = append(got.disc, l.Discount), append(got.svcs, l.Service), append(got.taxs, l.Tax)
 			}
 			w := c.want
 			if got.goods != w.goods || got.staff != w.staff || got.ship != w.ship || got.svc != w.svc || got.tax != w.tax ||
-				got.platform != w.platform || got.round != w.round || got.total != w.total ||
+				got.platform != w.platform || got.round != w.round || got.cash != w.cash || got.total != w.total ||
 				!slices.Equal(got.disc, w.disc) || !slices.Equal(got.svcs, w.svcs) || !slices.Equal(got.taxs, w.taxs) {
 				t.Fatalf("\n got %+v\nwant %+v", got, w)
 			}
@@ -1369,5 +1460,34 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	}
 	if x := ls4c.Totals; x.ServiceCharge != 1650 || x.Tax != 4338 || x.Total != 40488 {
 		t.Fatalf("LS-S4 overridden %+v, hand-worked 16.50 service, 43.38 tax, 404.88", x)
+	}
+}
+
+// TestCashRoundSamples: the cash taken to the smallest unit of the country
+// (docs/PRICING_CHECK.md LQ4, samples LQ-S3–LQ-S5), worked out by hand.
+func TestCashRoundSamples(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		due, unit  int64
+		mode       string
+		off, after int64
+	}{
+		{"LQ-S3 ₱363.10 到 ₱1 向下", 36310, 100, "down", 10, 36300},
+		{"LQ-S4 余额付 40 后 ₱323.10", 32310, 100, "down", 10, 32300},
+		{"LQ-S4 余额付 40.10 后 ₱323.00 不用凑", 32300, 100, "down", 0, 32300},
+		{"LQ-S5 RM23.47 向下", 2347, 5, "down", 2, 2345},
+		{"LQ-S5 RM23.48 向下", 2348, 5, "down", 3, 2345},
+		{"LQ-S5 RM23.47 四舍五入", 2347, 5, "nearest", 2, 2345},
+		{"LQ-S5 RM23.48 四舍五入向上", 2348, 5, "nearest", -2, 2350},
+		{"十分位一半向上 NZ$12.35", 1235, 10, "nearest", -5, 1240},
+		{"不凑整", 36310, 100, "none", 0, 36310},
+		{"最小单位是 1 分", 36310, 1, "down", 0, 36310},
+		{"没有要收的", 0, 100, "down", 0, 0},
+		{"越南 ₫185,650 到 ₫1,000 向下", 18565000, 100000, "down", 65000, 18500000},
+	} {
+		off := CashRound(c.due, c.unit, c.mode)
+		if off != c.off || c.due-off != c.after {
+			t.Errorf("%s: %d off, %d after; hand-worked %d, %d", c.name, off, c.due-off, c.off, c.after)
+		}
 	}
 }

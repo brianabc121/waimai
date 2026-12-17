@@ -473,6 +473,7 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 	if withTokens {
 		for i := range out.Orders {
 			out.Orders[i].Token = a.orderToken(out.Orders[i].nonce)
+			out.Orders[i].ID = 0 // a customer's page: no internal ids
 		}
 	}
 	err = a.DB.QueryRow(ctx, `SELECT id, party_unread, platform_read_at FROM support_threads WHERE party=$1`, party).
@@ -491,7 +492,7 @@ func supportOrders(ctx context.Context, q Querier, kind string, id int64) ([]Cha
 	if kind == "store" {
 		col = "o.branch_id"
 	}
-	rows, err := q.Query(ctx, `SELECT o.id, o.public_no, o.acceptance_status, o.fulfillment_status, o.service_type, o.total, o.currency, o.created_at,
+	rows, err := q.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.acceptance_status, o.fulfillment_status, o.service_type, o.total, o.currency, o.created_at,
 			o.closed_at IS NULL AND o.acceptance_status IN ('pending','accepted'), o.token_nonce, b.name,
 			COALESCE(br.id,0), COALESCE(br.name,''), COALESCE(br.color,'')
 		FROM orders o JOIN branches b ON b.id=o.branch_id LEFT JOIN brands br ON br.id=o.brand_id WHERE `+col+`=$1 AND o.channel <> 'dine_in' ORDER BY o.id DESC LIMIT $2`, id, supportOrdersShown)
@@ -503,7 +504,7 @@ func supportOrders(ctx context.Context, q Querier, kind string, id int64) ([]Cha
 	for rows.Next() {
 		var o ChatOrder
 		var acc, ful string
-		if err := rows.Scan(&o.ID, &o.PublicNo, &acc, &ful, &o.Service, &o.Total, &o.Currency, &o.CreatedAt, &o.Open, &o.nonce, &o.StoreName,
+		if err := rows.Scan(&o.ID, &o.OrderNo, &o.PublicNo, &acc, &ful, &o.Service, &o.Total, &o.Currency, &o.CreatedAt, &o.Open, &o.nonce, &o.StoreName,
 			&o.BrandID, &o.BrandName, &o.BrandColor); err != nil {
 			return nil, err
 		}
@@ -685,14 +686,15 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	}
 	where += assistListFilter("support", f.Need, f.Bot)
 	if q := strings.TrimSpace(f.Q); q != "" {
-		args = append(args, like(q))
-		n := len(args)
-		// people, phones, a store's address, orders: the words are kept
-		// sealed (chat_seal.go)
+		args = append(args, like(q), searchedOrderNo(q))
+		n := len(args) - 1
+		// people, phones, a store's address, orders (the store's number or
+		// the order number): the words are kept sealed (chat_seal.go)
 		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR b.phone ILIKE $%d OR m.name ILIKE $%d OR b.slug ILIKE $%d
 			OR tb.name ILIKE $%d OR EXISTS (SELECT 1 FROM brands xb WHERE xb.branch_id=t.branch_id AND xb.name ILIKE $%d)
-			OR EXISTS (SELECT 1 FROM orders o WHERE o.public_no ILIKE $%d AND (o.customer_id=t.customer_id OR o.branch_id=t.branch_id)))`,
-			supportName, n, n, n, n, n, n, n, n)
+			OR EXISTS (SELECT 1 FROM orders o WHERE (o.public_no ILIKE $%d OR o.order_no = $%d)
+				AND (o.customer_id=t.customer_id OR o.branch_id=t.branch_id)))`,
+			supportName, n, n, n, n, n, n, n, n, n+1)
 	}
 	out := &SupportList{Chats: []SupportRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+supportFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {

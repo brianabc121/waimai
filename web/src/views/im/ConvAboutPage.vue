@@ -10,6 +10,6 @@ defineProps<{ kind: string; id: string }>()
 
 <template>
   <MePage :title="t('ix.ab_title')" back="/messages" active="messages">
-    <ConvAbout :kind="kind" :id="Number(id)" />
+    <ConvAbout :kind="kind" :id="id" />
   </MePage>
 </template>

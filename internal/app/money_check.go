@@ -42,6 +42,7 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		incl, hasRows                                           bool
 		otype                                                   string
 		platfRows                                               int64
+		cashRound                                               int64
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT o.acceptance_status, o.subtotal, o.packaging_fee, o.delivery_fee,
 		o.service_charge, o.tax_amount, o.discount, o.merchant_discount, o.platform_subsidy, o.staff_discount,
@@ -53,10 +54,11 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		COALESCE((SELECT sum(e.delta_total) FROM order_money_events e WHERE e.order_id = o.id), 0),
 		COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0),
 		(SELECT count(*) FROM order_discounts d WHERE d.order_id = o.id AND d.amount < 0),
-		o.order_type, (SELECT count(*) FROM order_discounts d WHERE d.order_id = o.id AND d.funded_by = 'platform')
+		o.order_type, (SELECT count(*) FROM order_discounts d WHERE d.order_id = o.id AND d.funded_by = 'platform'),
+		o.cash_round
 		FROM orders o WHERE o.id = $1`, orderID).Scan(&o.status, &o.sub, &o.pack, &o.ship, &o.svc, &o.tax, &o.disc,
 		&o.merch, &o.platf, &o.staff, &o.round, &o.total, &o.incl, &o.hasRows, &o.rows, &o.perLine, &o.ledger,
-		&o.refunded, &o.negative, &o.otype, &o.platfRows); err != nil {
+		&o.refunded, &o.negative, &o.otype, &o.platfRows, &o.cashRound); err != nil {
 		return nil, err
 	}
 	// D1 no amount below 0
@@ -111,6 +113,22 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	}
 	if lqAfterCash != 0 {
 		fail("LQ1 %d discounts after the rider took money at the door", lqAfterCash)
+	}
+	// LQ5 cash rounded when it was taken (docs/CASH_CHANGE_DESIGN.md §5.2):
+	// only an order cash was taken for, its lines in the ledger adding up
+	// to exactly that much (taken back when paid another way after all: 0)
+	var cashRound, crDelta int64
+	var crEvents int
+	var tookCash bool
+	if err := a.DB.QueryRow(ctx, `SELECT o.cash_round,
+			(SELECT count(*) FROM order_money_events e WHERE e.order_id = o.id AND e.kind = 'cash_round'),
+			COALESCE((SELECT sum(e.delta_total) FROM order_money_events e WHERE e.order_id = o.id AND e.kind = 'cash_round'), 0),
+			o.pay_type = 'cash' OR EXISTS (SELECT 1 FROM cash_collections k WHERE k.order_id = o.id)
+		FROM orders o WHERE o.id = $1`, orderID).Scan(&cashRound, &crEvents, &crDelta, &tookCash); err != nil {
+		return nil, err
+	}
+	if crDelta != -cashRound || (cashRound != 0 && !tookCash) {
+		fail("LQ5 cash rounded by %d (cash taken %v), %d ledger lines of %d", cashRound, tookCash, crEvents, crDelta)
 	}
 	// W4–W7 the order's store balance (docs/REFUND_BALANCE_DESIGN.md §11)
 	for _, b := range checkOrderCredit(ctx, a.DB, orderID) {
@@ -348,8 +366,8 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if o.status == "rejected" || o.status == "cancelled" {
 		return bad, nil // nothing is owed; their amounts are what they were
 	}
-	// D2 what is paid adds up from its parts
-	parts := o.sub + o.pack + o.ship + o.svc - o.disc - o.staff - o.round
+	// D2 what is paid adds up from its parts (the cash rounded off last, LQ5)
+	parts := o.sub + o.pack + o.ship + o.svc - o.disc - o.staff - o.round - o.cashRound
 	if !o.incl {
 		parts += o.tax
 	}
@@ -433,6 +451,7 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if m.AdjMode != "" {
 		in.Round = &Adjust{Mode: "round", Amount: m.RoundOff}
 	}
+	in.Cash = m.CashRound
 	p, err := priceMoney(in)
 	if err != nil {
 		fail("R1 the order does not price again: %v", err)
@@ -446,11 +465,11 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	t := p.Totals
 	if t.Subtotal != o.sub || t.ServiceCharge != o.svc || t.TaxAmount != o.tax || t.Discount != o.disc ||
 		t.MerchantDiscount != o.merch || t.PlatformSubsidy != o.platf || t.StaffDiscount != o.staff ||
-		t.RoundOff != o.round || t.Total != o.total {
-		fail("R2 replayed subtotal %d service %d tax %d discount %d (store %d platform %d) staff %d round %d total %d; "+
-			"stored %d %d %d %d (%d %d) %d %d %d", t.Subtotal, t.ServiceCharge, t.TaxAmount, t.Discount,
-			t.MerchantDiscount, t.PlatformSubsidy, t.StaffDiscount, t.RoundOff, t.Total, o.sub, o.svc, o.tax, o.disc,
-			o.merch, o.platf, o.staff, o.round, o.total)
+		t.RoundOff != o.round || t.CashRound != o.cashRound || t.Total != o.total {
+		fail("R2 replayed subtotal %d service %d tax %d discount %d (store %d platform %d) staff %d round %d cash %d total %d; "+
+			"stored %d %d %d %d (%d %d) %d %d %d %d", t.Subtotal, t.ServiceCharge, t.TaxAmount, t.Discount,
+			t.MerchantDiscount, t.PlatformSubsidy, t.StaffDiscount, t.RoundOff, t.CashRound, t.Total, o.sub, o.svc, o.tax, o.disc,
+			o.merch, o.platf, o.staff, o.round, o.cashRound, o.total)
 	}
 	// R3 and gives every dish the share it has stored
 	for _, l := range p.Result.Lines {

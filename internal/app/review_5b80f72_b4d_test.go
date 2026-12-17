@@ -541,7 +541,7 @@ func TestLocationOnlyForItsStore(t *testing.T) {
 func TestBannerLinkStaysOnSite(t *testing.T) {
 	need(t)
 	ctx := context.Background()
-	title := "B" + word("t")[:5]
+	title := "B" + wordOf("t", 5)
 	t.Cleanup(func() { _, _ = testApp.DB.Exec(context.Background(), `DELETE FROM mall_banners WHERE title=$1`, title) })
 	for _, link := range []string{`/\evil.example/path`, `/\\evil.example`, "/menu\\x", "/a\tb"} {
 		_, err := testApp.AdminSaveBanner(ctx, adminActor(t), 0, app.MallBannerInput{Title: title, LinkURL: link})

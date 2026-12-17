@@ -9,6 +9,8 @@ import { viewAsk, type ViewWhy } from '../../viewReason'
 extend({
   'vr.title': ['为什么打开这段聊天？', 'Why do you open this conversation?'],
   'vr.hint': ['平台每次打开别人的聊天都会记下谁、什么时候、为什么，平台管理员能在“查看记录”里看到。', 'Every time the platform opens someone\'s conversation, who, when and why are kept on the "Views" page for the administrators.'],
+  'vr.title_contacts': ['为什么看这位顾客的完整联系方式？', 'Why do you look at this customer\'s contacts in full?'],
+  'vr.hint_contacts': ['平台每次看订单上完整的手机号和联系方式都会记下谁、什么时候、为什么，平台管理员能在“查看记录”里看到。', 'Every time the platform sees the whole phone and contacts on an order, who, when and why are kept on the "Views" page for the administrators.'],
   'vr.report': ['处理举报', 'Handling a report'],
   'vr.support': ['处理客服', 'Handling a support request'],
   'vr.dispute': ['处理纠纷', 'Handling a dispute'],
@@ -27,8 +29,8 @@ const answer = (w: ViewWhy | null) => viewAsk.answer?.(w)
 <template>
   <div class="drawer-mask" @click="answer(null)"></div>
   <form class="reasonbox card stack" role="dialog" aria-modal="true" data-testid="view-reason" @submit.prevent="ok && answer({ reason: reason as ViewWhy['reason'], note: note.trim() })">
-    <h2>{{ t('vr.title') }}</h2>
-    <p class="muted small" style="margin:0">{{ t('vr.hint') }}</p>
+    <h2>{{ t(viewAsk.what === 'contacts' ? 'vr.title_contacts' : 'vr.title') }}</h2>
+    <p class="muted small" style="margin:0">{{ t(viewAsk.what === 'contacts' ? 'vr.hint_contacts' : 'vr.hint') }}</p>
     <div class="reasons">
       <label v-for="r in ['report', 'support', 'dispute', 'other'] as const" :key="r" class="reason" :class="{ on: reason === r }">
         <input v-model="reason" type="radio" name="vr" :value="r" :data-testid="'view-reason-' + r" />{{ t('vr.' + r) }}</label>

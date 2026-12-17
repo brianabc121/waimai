@@ -183,10 +183,15 @@ type CashCollection struct {
 // Order is the full staff-facing view. Customer and rider views are trimmed
 // from it in views.go.
 type Order struct {
-	ID         int64  `json:"id"`
-	MerchantID int64  `json:"-"`
-	BranchID   int64  `json:"branch_id"`
-	PublicNo   string `json:"public_no"`
+	// ID is our database's running number: never on a customer's page
+	// (customerView leaves it out, docs/ORDER_NO_DESIGN.md §5.2)
+	ID         int64 `json:"id,omitempty"`
+	MerchantID int64 `json:"-"`
+	BranchID   int64 `json:"branch_id"`
+	// OrderNo is the platform-wide order number (docs/ORDER_NO_DESIGN.md):
+	// 20 digits, given by the database when the order is made, never changed.
+	OrderNo  string `json:"order_no"`
+	PublicNo string `json:"public_no"`
 	// DaySeq is the store's number of the day, one count for every brand
 	// and type (#23), taken when the store takes the order on; SeqDay is the
 	// business day it is of, SeqToday whether that is the store's today
@@ -269,8 +274,11 @@ type Order struct {
 	SessionID      *int64 `json:"session_id"`
 	TableName      string `json:"table_name"`
 	AmountReceived *int64 `json:"amount_received"`
-	PaymentNote    string `json:"payment_note"`
-	PayMethod      string `json:"pay_method"`
+	// CashTender is what the customer said they will pay the rider with
+	// (docs/CASH_CHANGE_DESIGN.md §5.3): their word only, in no amount.
+	CashTender  *int64 `json:"cash_tender,omitempty"`
+	PaymentNote string `json:"payment_note"`
+	PayMethod   string `json:"pay_method"`
 	// PayType is how the order was paid: cash, card or online (PayChannelID
 	// says which method, PayMethod its name then); "" when not recorded.
 	PayType      string `json:"pay_type"`
@@ -291,6 +299,12 @@ type Order struct {
 	PackDiscountPaid  int64      `json:"pack_discount_paid"`
 	Tips              []OrderTip `json:"tips,omitempty"`
 	Due               int64      `json:"due"`
+	// CashDue is what is left to take in cash once rounded to the smallest
+	// unit of the country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4),
+	// when that is not Due; CashOff is by how much (less than 0 when rounded
+	// up). Paid online or by card, Due is taken as it is.
+	CashDue *int64 `json:"cash_due,omitempty"`
+	CashOff int64  `json:"cash_off,omitempty"`
 	// PayCheck is the owner's check of an online payment on the
 	// reconciliation page: "", ok or problem (with PayCheckNote).
 	PayCheck     string `json:"pay_check"`
@@ -417,7 +431,7 @@ func DisplayStatus(acceptance, fulfillment string) string {
 	return "preparing"
 }
 
-const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
+const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
 	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), o.channel, o.service_type,
 	o.customer_name, o.customer_phone, o.zone_name, o.address_line, o.address_unit, o.address_note, o.note,
 	o.currency, o.subtotal, o.packaging_fee, o.delivery_fee, o.service_charge, o.tax_amount, o.tax_inclusive,
@@ -431,7 +445,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.day_seq, COA
 	o.merchant_discount, o.platform_subsidy, (SELECT m.member_no FROM store_members m WHERE m.id = o.member_id),
 	o.order_source, COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.placed_by), ''), o.staff_note,
 	o.pay_method, COALESCE((SELECT s.tags FROM dining_sessions s WHERE s.id = o.session_id), '{}'),
-	o.adj_percent_bp, o.staff_discount, o.adj_mode, o.round_off, o.adj_reason,
+	o.adj_percent_bp, o.staff_discount, o.adj_mode, o.round_off, o.cash_round, o.adj_reason,
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_by), ''),
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_approved_by), ''), o.adj_at, o.pay_type,
 	COALESCE(o.pay_channel_id, 0), COALESCE((SELECT pc.status FROM payment_checks pc WHERE pc.order_id = o.id), ''),
@@ -446,7 +460,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.day_seq, COA
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at`
+	o.class_session_id, o.details_changed_at, o.cash_tender`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -455,7 +469,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	var svcStatus *string
 	var svcFrom, svcTo *time.Time
 	svc := ServiceInfo{}
-	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.PublicNo, &o.DaySeq, &o.SeqDay, &o.SeqToday, &o.Channel, &o.ServiceType,
+	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.OrderNo, &o.PublicNo, &o.DaySeq, &o.SeqDay, &o.SeqToday, &o.Channel, &o.ServiceType,
 		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
 		&o.Currency, &t.Subtotal, &t.PackagingFee, &t.DeliveryFee, &t.ServiceCharge, &t.TaxAmount, &t.TaxInclusive,
 		&t.TaxRateBP, &t.Discount, &t.Total, &o.PaymentMethod, &o.AcceptanceStatus, &o.PackingStatus,
@@ -466,13 +480,13 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.ZoneDistanceM, &o.ContactPhone, &o.ContactTitle, &o.ContactWechat, &o.ContactTelegram, &o.ContactLine,
 		&o.ContactWhatsapp, &o.AddressPhoto, &t.MerchantDiscount, &t.PlatformSubsidy, &o.MemberNo, &o.OrderSource,
 		&o.PlacedBy, &o.StaffNote, &o.PayMethod, &o.TableTags,
-		&t.AdjPercentBP, &t.StaffDiscount, &t.AdjMode, &t.RoundOff, &o.AdjReason, &o.AdjBy, &o.AdjApprovedBy, &o.AdjAt,
+		&t.AdjPercentBP, &t.StaffDiscount, &t.AdjMode, &t.RoundOff, &t.CashRound, &o.AdjReason, &o.AdjBy, &o.AdjApprovedBy, &o.AdjAt,
 		&o.PayType, &o.PayChannelID, &o.PayCheck, &o.PayCheckNote, &o.OrderType, &o.DineSource,
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender)
 	if err != nil {
 		return nil, err
 	}
@@ -635,6 +649,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 	if err := loadChanged(ctx, q, byID); err != nil {
 		return nil, err
 	}
+	if err := loadCashDue(ctx, q, byID, ids); err != nil {
+		return nil, err
+	}
 	if err := loadChangeRequests(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
@@ -740,6 +757,9 @@ type PlaceOrderInput struct {
 	// checkout page showed: another amount means the balance changed.
 	UseCredit      bool   `json:"use_credit"`
 	CreditExpected *int64 `json:"credit_expected"`
+	// CashTender is what the customer says they will pay the rider with
+	// (docs/CASH_CHANGE_DESIGN.md §5.3, Q12): only their word, in no amount.
+	CashTender *int64 `json:"cash_tender"`
 	// OwnSite: ordered on the store's own page, set by the server.
 	OwnSite bool `json:"-"`
 	// CameFrom is where the customer came from this visit (search, gbp,
@@ -749,8 +769,11 @@ type PlaceOrderInput struct {
 	CameAI string `json:"came_ai"`
 }
 
+// PlacedOrder is what a customer gets back for their order: its order
+// number, never our running number (docs/ORDER_NO_DESIGN.md §5.2).
 type PlacedOrder struct {
-	OrderID     int64  `json:"order_id"`
+	OrderID     int64  `json:"-"`
+	OrderNo     string `json:"order_no"`
 	PublicNo    string `json:"public_no"`
 	AccessToken string `json:"access_token"`
 }
@@ -769,10 +792,10 @@ func (a *App) PlacedOrder(ctx context.Context, slug, phone, idemKey string) (*Pl
 	}
 	var out PlacedOrder
 	var nonce []byte
-	err = a.DB.QueryRow(ctx, `SELECT o.id, o.public_no, o.token_nonce FROM idempotency_records r
+	err = a.DB.QueryRow(ctx, `SELECT o.id, o.order_no, o.public_no, o.token_nonce FROM idempotency_records r
 		JOIN orders o ON o.id = (r.response->>'order_id')::bigint
 		WHERE r.scope=$1 AND r.key=$2 AND r.response IS NOT NULL`,
-		fmt.Sprintf("place-order:%d:%s", b.ID, phone), idemKey).Scan(&out.OrderID, &out.PublicNo, &nonce)
+		fmt.Sprintf("place-order:%d:%s", b.ID, phone), idemKey).Scan(&out.OrderID, &out.OrderNo, &out.PublicNo, &nonce)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -821,8 +844,8 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		}
 		if replayed {
 			var nonce []byte
-			if err := tx.QueryRow(ctx, `SELECT public_no, token_nonce FROM orders WHERE id=$1`, rec.OrderID).
-				Scan(&out.PublicNo, &nonce); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT order_no, public_no, token_nonce FROM orders WHERE id=$1`, rec.OrderID).
+				Scan(&out.OrderNo, &out.PublicNo, &nonce); err != nil {
 				return err
 			}
 			out.OrderID, out.AccessToken = rec.OrderID, a.orderToken(nonce)
@@ -926,6 +949,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 		var orderID int64
+		var orderNo string
 		err = tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, service_type, customer_name, customer_phone, zone_id, zone_name,
 			address_line, address_unit, address_note, note, currency, subtotal, packaging_fee, delivery_fee,
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
@@ -936,14 +960,14 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 				now() + make_interval(mins => $26), NULLIF($27, 0), $28, $29,
 				$30::timestamptz, $30::timestamptz - make_interval(mins => $31), $32, $33, $34, $35, $36, $37, $38, $39,
 				$40, $41, $42, NULLIF($43, 0), $44, NULLIF($45, 0), $46)
-			RETURNING id`,
+			RETURNING id, order_no`,
 			b.MerchantID, b.ID, publicNo, hashToken(token), nonce, cur.ServiceType, in.CustomerName,
 			phone, cur.ZoneID, cur.ZoneName, in.AddressLine, in.AddressUnit, in.AddressNote, in.Note, b.Currency,
 			t.Subtotal, t.PackagingFee, t.DeliveryFee, t.ServiceCharge, t.TaxAmount, t.TaxInclusive, t.TaxRateBP,
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,
 			t.PromotionNameEn, cur.ScheduledFor, b.PrepMinutes, destLat, destLng, cur.ZoneDistanceM,
 			addressID, contact.Phone, contact.Title, contact.Wechat, contact.Telegram,
-			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, cur.Input.RelayID, placeID).Scan(&orderID)
+			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, cur.Input.RelayID, placeID).Scan(&orderID, &orderNo)
 		if err != nil {
 			return wrap("insert order", err)
 		}
@@ -985,6 +1009,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 				return ErrD(http.StatusConflict, "CREDIT_CHANGED", "your store balance changed, please confirm again",
 					map[string]any{"credit": used})
 			}
+		}
+		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
+			return err
 		}
 		if addressID != nil {
 			if _, err := tx.Exec(ctx, `UPDATE customer_addresses SET last_used_at=now() WHERE id=$1`, *addressID); err != nil {
@@ -1034,7 +1061,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := idemSave(ctx, tx, scope, idemKey, placedRecord{OrderID: orderID}); err != nil {
 			return err
 		}
-		out = PlacedOrder{OrderID: orderID, PublicNo: publicNo, AccessToken: token}
+		out = PlacedOrder{OrderID: orderID, OrderNo: orderNo, PublicNo: publicNo, AccessToken: token}
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
 	})
 	if err != nil {

@@ -45,7 +45,7 @@ func TestReviewA8647bPushHangsOnTypedOrder(t *testing.T) {
 	r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37600), nil)
 	noErr(t, err)
 	checked(t, "KF-S4 推单挂到手录的单", typed.ID)
-	if mustID(t, r.OrderID) != typed.ID || !r.TypedFirst || r.Replayed || r.Total != 37200 || r.OurTotal != 37200 ||
+	if pushedOrder(t, r.OrderID) != typed.ID || !r.TypedFirst || r.Replayed || r.Total != 37200 || r.OurTotal != 37200 ||
 		r.PlatformPaid != 37600 || r.AmountCheck != "mismatch" || r.Difference != -400 || r.Commission != 11760 || r.Payout != 27440 {
 		t.Fatalf("KF-S4 pushed onto the typed order: %+v", r)
 	}
@@ -90,7 +90,7 @@ func TestReviewA8647bPushHangsOnTypedOrder(t *testing.T) {
 	no2 := uniq("GF-")
 	r, err = a.PushOrder(ctx, f.partner, f.kfs1(no2, 37600), nil)
 	noErr(t, err)
-	pushed := mustID(t, r.OrderID)
+	pushed := pushedOrder(t, r.OrderID)
 	checked(t, "KF-S4 先推单", pushed)
 	if r.TypedFirst {
 		t.Fatalf("a push of its own says typed first: %+v", r)
@@ -125,7 +125,7 @@ func TestReviewA8647bNoCancelOnceTheRiderHasIt(t *testing.T) {
 		no := uniq("GF-")
 		r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37600), nil)
 		noErr(t, err)
-		id := mustID(t, r.OrderID)
+		id := pushedOrder(t, r.OrderID)
 		checked(t, how+" 推单", id)
 		ref := app.PushRef{No: no}
 		_, err = a.PushRider(ctx, f.partner, ref, app.PushRiderInput{Status: "picked_up", RiderName: "Ben"})
@@ -175,7 +175,7 @@ func TestReviewA8647bNoCancelOnceTheRiderHasIt(t *testing.T) {
 	noErr(t, err)
 	r, err = a.PushCancel(ctx, f.partner, app.PushRef{No: no}, "顾客取消", nil)
 	noErr(t, err)
-	checked(t, "骑手到店未取走可以取消", mustID(t, r.OrderID))
+	checked(t, "骑手到店未取走可以取消", pushedOrder(t, r.OrderID))
 	if r.Status != "cancelled" {
 		t.Fatalf("cancelled before the rider took it: %+v", r)
 	}
@@ -189,7 +189,7 @@ func TestReviewA8647bAdjustmentNumberKept(t *testing.T) {
 	no := uniq("GF-")
 	r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37550), nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	ref := app.PushRef{No: no}
 	r, err = a.PushAdjust(ctx, f.partner, ref, app.PushAdjustInput{Amount: 50, Reason: "选项加价少传", Ref: "ADJ-9"})
 	noErr(t, err)
@@ -276,7 +276,7 @@ func TestReviewA8647bTwoPlatformsOneNumber(t *testing.T) {
 	inF.Platform, inF.ShopRef = "foodpanda", fpShop
 	rf, err := a.PushOrder(ctx, f.partner, inF, nil)
 	noErr(t, err)
-	g, fo := mustID(t, rg.OrderID), mustID(t, rf.OrderID)
+	g, fo := pushedOrder(t, rg.OrderID), pushedOrder(t, rf.OrderID)
 	checked(t, "Grab 1001", g)
 	checked(t, "foodpanda 1001", fo)
 	// KF-S1 each: 376.00, payout 277.20; together 554.40
@@ -361,7 +361,7 @@ func TestReviewA8647bPushToPlatformOff(t *testing.T) {
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE branches SET paused=false WHERE id=$1`, f.s.branchID)
 	noErr(t, err)
-	checked(t, "暂停接单照收", mustID(t, r.OrderID))
+	checked(t, "暂停接单照收", pushedOrder(t, r.OrderID))
 	if r.Total != 37600 {
 		t.Fatalf("paused: %+v", r)
 	}

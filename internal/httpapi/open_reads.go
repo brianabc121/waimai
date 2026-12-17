@@ -62,14 +62,11 @@ func (s *Server) openStoreScope(c *gin.Context, perms []string) (int64, bool) {
 	return bid, true
 }
 
-// openOrderScope reads :order and checks its store.
+// openOrderScope reads :order, the order number (docs/ORDER_NO_DESIGN.md
+// §5.2; spaces allowed), and checks its store. Our running number is not
+// an order here: not found, as any other.
 func (s *Server) openOrderScope(c *gin.Context, perms []string) (int64, bool) {
-	id, err := strconv.ParseInt(c.Param("order"), 10, 64)
-	if err != nil || id <= 0 {
-		fail(c, app.ErrNotFound)
-		return 0, false
-	}
-	bid, err := s.App.OrderBranch(c, id)
+	id, bid, err := s.App.OrderOfNo(c, c.Param("order"))
 	if err != nil {
 		fail(c, err)
 		return 0, false
@@ -635,7 +632,9 @@ func roundCoord(p *float64) *float64 {
 func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 	loc := storeLoc(o.Timezone)
 	cur := o.Currency
-	v := openOrderView{ID: sid(o.ID), StoreID: sid(o.BranchID), Number: o.PublicNo, DaySeq: o.DaySeq, SeqDay: o.SeqDay, Kind: o.Kind,
+	// id: the platform-wide order number, never our running number
+	// (docs/ORDER_NO_DESIGN.md §5.2); number: the store's own (Hippo-5)
+	v := openOrderView{ID: o.OrderNo, StoreID: sid(o.BranchID), Number: o.PublicNo, DaySeq: o.DaySeq, SeqDay: o.SeqDay, Kind: o.Kind,
 		Type: o.OrderType, Channel: o.Channel, ServiceType: o.ServiceType, Status: o.DisplayStatus,
 		Acceptance: o.AcceptanceStatus, Packing: o.PackingStatus, Fulfillment: o.FulfillmentStatus, Payment: o.PaymentStatus,
 		PaymentMethod: o.PaymentMethod, PayType: o.PayType, CloseReason: o.CloseReason, Note: o.Note, Table: o.TableName,
@@ -930,6 +929,10 @@ func specObj(props map[string]any, required ...string) map[string]any {
 	return out
 }
 
+// orderParamDoc says what names an order in a path: its number
+// (docs/ORDER_NO_DESIGN.md §5.2), as the order's id.
+const orderParamDoc = "the order's id: its 20-digit order number (订单编号), as 20261215123541482912; spaces are let through"
+
 func (s *Server) openAPIDoc(c *gin.Context) {
 	paths := map[string]map[string]any{}
 	queries := openQueryDocs()
@@ -939,8 +942,12 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 		segs := strings.Split(p, "/")
 		for i, seg := range segs {
 			if strings.HasPrefix(seg, ":") {
-				params = append(params, map[string]any{"name": seg[1:], "in": "path", "required": true,
-					"schema": map[string]any{"type": "string"}})
+				param := map[string]any{"name": seg[1:], "in": "path", "required": true,
+					"schema": map[string]any{"type": "string"}}
+				if seg == ":order" {
+					param["description"] = orderParamDoc
+				}
+				params = append(params, param)
 				segs[i] = "{" + seg[1:] + "}"
 			}
 		}
@@ -999,6 +1006,8 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 		"openapi": "3.1.0",
 		"info": gin.H{"title": "Hippo Order open API", "version": "v1",
 			"description": "Merchants' API. Ids are strings, money is whole cents with its currency, times are RFC 3339. " +
+				"An order's id is its 20-digit order number (订单编号), the number customers and our support name it by; " +
+				"its number is the store's own (Hippo-5). " +
 				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers.",
 			// this site is the sandbox: keys are hm_test_ and get half (§10)
 			"x-hippo-sandbox": s.App.OpenSandbox,
@@ -1015,10 +1024,11 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 				"webhook-signature (v1,base64 HMAC-SHA256 of id.timestamp.body with the address's whsec_ secret)",
 				"properties": gin.H{"id": gin.H{"type": "string"}, "type": gin.H{"type": "string"}, "created_at": gin.H{"type": "string", "format": "date-time"},
 					"store_id": gin.H{"type": "string"}, "brand_id": gin.H{"type": []string{"string", "null"}}, "api_version": gin.H{"type": "string"},
-					"data": gin.H{"type": "object", "properties": gin.H{"object_type": gin.H{"type": "string"}, "object_id": gin.H{"type": "string"},
-						"version":  gin.H{"type": "integer", "description": "drop a message older than the one you have: the order of arrival is not promised"},
-						"object":   gin.H{"type": "object", "description": "the object as the reads show it now"},
-						"previous": gin.H{"type": "object", "description": "what changed, as it was"}}}}}},
+					"data": gin.H{"type": "object", "properties": gin.H{"object_type": gin.H{"type": "string"},
+						"object_id": gin.H{"type": "string", "description": "the object's id; an order's is its order number"},
+						"version":   gin.H{"type": "integer", "description": "drop a message older than the one you have: the order of arrival is not promised"},
+						"object":    gin.H{"type": "object", "description": "the object as the reads show it now"},
+						"previous":  gin.H{"type": "object", "description": "what changed, as it was"}}}}}},
 			"securitySchemes": gin.H{"key": gin.H{"type": "http", "scheme": "bearer", "description": "hm_live_… (hm_test_… on the sandbox)"}},
 			"responses": gin.H{"Error": gin.H{"description": "An error", "content": gin.H{"application/json": gin.H{"schema": gin.H{
 				"type": "object", "properties": gin.H{"error": gin.H{"type": "object", "properties": gin.H{

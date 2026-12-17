@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../cash'
 // Reconciliation (docs/CHECKOUT_DISCOUNT_DESIGN.md §8): what came in by payment
 // method, the owner's check of each online payment against the wallet or bank
 // app, the cash counted in the drawer, and who gave which discounts.
@@ -9,6 +10,7 @@ import { api, get } from '../api'
 import { latest } from '../retry'
 import '../bills'
 import './parcel/parcelAftersale'
+import '../dispatch'
 import { channelName, pctText } from '../checkout'
 import { locale, money, pick, t, toMinor } from '../i18n'
 import { session } from '../session'
@@ -27,6 +29,7 @@ import '../workShifts'
 import '../overpaid'
 import '../hqPromos'
 import './request/moneyStrings'
+import '../riderFloat'
 
 interface Row { pay_type: string; channel_id: number; platform_id: number; name: string; names: Record<string, string>; count: number; amount: number
   dine: number; takeaway: number; ok: number; problem: number; unchecked: number }
@@ -34,7 +37,10 @@ interface CashCount { day: string; expected: number; counted: number; note: stri
 interface Summary { timezone: string; from: string; to: string; currency: string; count: number; total: number; rows: Row[]; problems: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_earlier?: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
     stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number
-    staff_out?: number; staff_in?: number; supplier_out?: number; supplier_in?: number }
+    staff_out?: number; staff_in?: number; supplier_out?: number; supplier_in?: number
+    // the riders' change float (LQ8): out of the drawer, back into it; what is out now and short, of any day
+    float_out?: number; float_in?: number; float_owed?: number }
+  floats?: { rider_id: number; name: string; out: number; gap: number }[]
   // money between the store and its staff (docs/PRICING_CHECK.md P7), the whole store only: the drawer's cash counts
   staff?: { count: number; cash_out: number; cash_back: number; cash_in: number; bank_out: number; bank_in: number; owner_out: number; owner_in: number
     supplier_count: number; supplier_cash: number; supplier_back: number; supplier_bank: number; supplier_owner: number }
@@ -54,7 +60,9 @@ interface Summary { timezone: string; from: string; to: string; currency: string
     by_staff: { staff_id: number | null; name: string; count: number; amount: number; refunded?: number }[] }
   // parcel claims paid (JY12): into balances (not cash), outside the app, and balance payments turned into cash
   claims?: { count: number; to_balance: number; offline: number; offline_cash: number; revoked: number; revoked_cash: number; total: number }
-  discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number; hq?: number }
+  // outside couriers' fees, for reference only: in no total (docs/DISPATCH_DESIGN.md PS5)
+  couriers?: { count: number; fee: number }
+  discounts: { promotion: number; coupon: number; staff: number; round_off: number; cash_round?: number; platform_merchant: number; platform_subsidy: number; total: number; hq?: number }
   cash_count: CashCount | null; shift_counts?: { shifts: number; expected: number; counted: number }; platforms: ReconPlatform[]; types: ReconType[]
   whole: boolean; brands: { brand_id: number; name: string; code: string; count: number; amount: number; refunds: number; platform: number; commission: number }[] }
 interface Payment { order_id: number; public_no: string; paid_at: string; service_type: string; table_name: string; channel_id: number
@@ -216,7 +224,8 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
         <div v-for="r in sum.rows" :key="r.pay_type + r.channel_id + '-' + r.platform_id" class="ox-stat"><span class="l">{{ rowName(r) }}</span><b class="v">{{ m(r.amount) }}</b>
           <small class="s">{{ t('rc.c.count', { n: r.count }) }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('rc.c.discount') }}</span><b class="v neg">{{ m(sum.discounts.total) }}</b>
-          <small class="s">{{ t('rc.d.promo') }} {{ m(sum.discounts.promotion) }} · {{ t('rc.d.staff') }} {{ m(sum.discounts.staff) }} · {{ t('rc.d.round') }} {{ m(sum.discounts.round_off) }}<template v-if="sum.discounts.platform_merchant">
+          <small class="s">{{ t('rc.d.promo') }} {{ m(sum.discounts.promotion) }} · {{ t('rc.d.staff') }} {{ m(sum.discounts.staff) }} · {{ t('rc.d.round') }} {{ m(sum.discounts.round_off) }}<template v-if="sum.discounts.cash_round">
+            · <span data-testid="rc-cash-round">{{ t('cc.rc') }} {{ m(sum.discounts.cash_round) }}</span></template><template v-if="sum.discounts.platform_merchant">
             · {{ t('po.merchant') }} {{ m(sum.discounts.platform_merchant) }}</template></small>
           <small v-if="sum.discounts.hq" class="s" data-testid="rc-hq-part">{{ t('ls.rc.hq_part', { m: m(sum.discounts.hq) }) }}</small></div>
         <div v-if="sum.refunds.count" class="ox-stat" data-testid="rc-refunds"><span class="l">{{ t('rc.c.refunds') }}</span><b class="v neg">-{{ m(sum.refunds.total) }}</b>
@@ -265,6 +274,9 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <span class="l">{{ t('jy.r.claims') }} · {{ t('jy.r.claims_n', { n: sum.claims.count }) }}</span><b class="v">{{ m(sum.claims.total) }}</b>
           <small class="s">{{ t('jy.r.claims_balance') }} {{ m(sum.claims.to_balance) }} · {{ t('jy.r.claims_offline') }} {{ m(sum.claims.offline) }}</small>
           <small v-if="sum.claims.revoked" class="s">{{ t('jy.r.claims_revoked') }} {{ m(sum.claims.revoked) }}</small></div>
+        <div v-if="sum.couriers && sum.couriers.count" class="ox-stat" data-testid="rc-couriers">
+          <span class="l">{{ t('dsp.recon.courier') }} · {{ t('dsp.recon.courier_n', { n: sum.couriers.count }) }}</span><b class="v">{{ m(sum.couriers.fee) }}</b>
+          <small class="s">{{ t('dsp.recon.courier_hint') }}</small></div>
         <div v-if="sum.overpaid && (sum.overpaid.in || sum.overpaid.out || sum.overpaid.owed)" class="ox-stat" data-testid="rc-overpaid">
           <span class="l">{{ t('op.rc.title') }}</span><b class="v">{{ m(sum.overpaid.in - sum.overpaid.out) }}</b>
           <small class="s">{{ t('op.rc.in') }} {{ m(sum.overpaid.in) }} · {{ t('op.rc.out') }} -{{ m(sum.overpaid.out) }}</small>
@@ -313,6 +325,10 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <div v-if="sum.cash.staff_in" class="kv"><span>{{ t('jc.r.staff_in') }}</span><b data-testid="rc-cash-staff-in">{{ m(sum.cash.staff_in) }}</b></div>
           <div v-if="sum.cash.supplier_out" class="kv"><span>{{ t('jc.r.supplier_out') }}</span><b class="neg" data-testid="rc-cash-supplier">-{{ m(sum.cash.supplier_out) }}</b></div>
           <div v-if="sum.cash.supplier_in" class="kv"><span>{{ t('kc.pr.supplier_in') }}</span><b data-testid="rc-cash-supplier-in">{{ m(sum.cash.supplier_in) }}</b></div>
+          <div v-if="sum.cash.float_out" class="kv"><span>{{ t('rf.r.out') }}</span><b class="neg" data-testid="rc-cash-float-out">-{{ m(sum.cash.float_out) }}</b></div>
+          <div v-if="sum.cash.float_in" class="kv"><span>{{ t('rf.r.in') }}</span><b data-testid="rc-cash-float-in">{{ m(sum.cash.float_in) }}</b></div>
+          <div v-if="sum.floats?.length" class="kv sub" data-testid="rc-float-owed"><span>{{ t('rf.r.owed') }}</span>
+            <span><template v-for="(f, i) in sum.floats" :key="f.rider_id">{{ i ? '，' : '' }}{{ f.name }}<template v-if="f.out"> {{ m(f.out) }}</template><template v-if="f.gap"> {{ t('rf.r.gap', { s: m(f.gap) }) }}</template></template></span></div>
           <div v-if="sum.cash.overpaid" class="kv"><span>{{ t('op.rc.cash') }}</span><b :class="{ neg: sum.cash.overpaid < 0 }" data-testid="rc-cash-overpaid">{{ m(sum.cash.overpaid) }}</b></div>
           <router-link class="small" to="/merchant/cash">{{ t('rc.to_cash') }} ›</router-link>
           <h2 style="margin-top:8px">{{ t('rc.count') }}</h2>

@@ -16,6 +16,8 @@ import CustomerTabs from './me/CustomerTabs.vue'
 import { closedSvc, dayLabel, dayOf, hm } from '../service'
 import { bookPath } from '../site'
 import './parcel/parcelBrief'
+import { orderNoText } from '../orderNo'
+import '../orderNoWords'
 
 const router = useRouter(), route = useRoute()
 // ?no=<order number>: an order card's link (docs/CARD_MESSAGE_DESIGN.md §6.6.2),
@@ -154,7 +156,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
             <div v-if="!o.parcel" class="ol-count">{{ t('ol.n_items', { n: o.item_count }) }}</div>
           </div>
         </div>
-        <div class="ol-meta"><span>{{ shortStamp(o.created_at, o.timezone) }}</span><i>•</i><span>{{ t('od.no') }}: {{ o.public_no }}</span></div>
+        <div class="ol-meta"><span>{{ shortStamp(o.created_at, o.timezone) }}</span><i>•</i><span class="ol-oid">{{ t('on.id') }} {{ orderNoText(o.order_no) || o.public_no }}</span></div>
         <div class="ol-acts" @click.stop>
           <div class="ol-more">
             <button class="ol-morebtn" :aria-expanded="menu === o.token" data-testid="card-more" @click.stop="menu = menu === o.token ? '' : o.token"><b>•••</b>{{ t('ol.more') }}</button>
@@ -230,6 +232,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
 .ol-count { color: var(--muted); font-size: 12px; }
 .ol-meta { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--muted); font-size: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .ol-meta i { font-style: normal; }
+.ol-oid { font-variant-numeric: tabular-nums; }
 .ol-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .ol-more { position: relative; }
 .ol-morebtn { border: 0; background: none; color: var(--muted); padding: 6px 4px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 13px; }

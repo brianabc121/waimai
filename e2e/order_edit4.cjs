@@ -13,6 +13,7 @@
 // Usage: BASE_URL=http://localhost:8080 node e2e/order_edit4.cjs   (needs seed data, OTP_DEV_ECHO=true, GOOGLE_MAPS_API_KEY=stub)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { deskOrderId } = require('./lib.cjs')
 
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 const pages = []
@@ -107,6 +108,9 @@ try {
   const pick = await api(cust, 'POST', '/stores/parcel/parcel/request', { parcel_ids: [ids[1]], line_id: line.id, how: 'pickup',
     point_id: seedPoint.id }, { 'Idempotency-Key': 'oe4-p-' + stamp })
   step(`the customer asked for ${door.public_no} to Binondo Tower and ${pick.public_no} at 王彬街自提点`)
+  // the customer got the order numbers only; the desk finds its own ids with them
+  door.order_id = await deskOrderId(desk, BASE, { branch_id: bid, order_no: door.order_no })
+  pick.order_id = await deskOrderId(desk, BASE, { branch_id: bid, order_no: pick.order_no })
 
   // ---- the desk moves the door one to 黎刹: ₱150 → ₱250 before saving ----
   await desk.goto(`${BASE}/merchant/parcel/orders?o=${door.order_id}`)

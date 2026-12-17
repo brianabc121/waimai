@@ -71,8 +71,8 @@ func (k *liveKit) pass(room, identity, name string, now time.Time) (string, erro
 // RiderCall is a call as one of its two sides sees it.
 type RiderCall struct {
 	ID       int64  `json:"id"`
-	OrderID  int64  `json:"order_id"`
-	Token    string `json:"token,omitempty"` // of the order's page, for the customer
+	OrderID  int64  `json:"order_id,omitempty"` // the rider's (docs/ORDER_NO_DESIGN.md §5.2)
+	Token    string `json:"token,omitempty"`    // of the order's page, for the customer
 	PublicNo string `json:"public_no"`
 	Store    string `json:"store"`
 	// Peer is the other side's name, PeerRole what they are (customer or rider).
@@ -151,7 +151,7 @@ func (a *App) riderCallView(c *riderCall, v RiderChatViewer) *RiderCall {
 		RingSec: int(riderCallRing.Seconds()), MaxSec: int(riderCallMax.Seconds())}
 	identity, name := fmt.Sprintf("rider-%d", c.RiderID), c.Rider
 	if side == "customer" {
-		out.Token, out.Peer, out.PeerRole = a.orderToken(c.nonce), c.Rider, "rider"
+		out.Token, out.Peer, out.PeerRole, out.OrderID = a.orderToken(c.nonce), c.Rider, "rider", 0
 		identity, name = fmt.Sprintf("customer-%d", c.CustomerID), c.Customer
 	} else {
 		out.Peer, out.PeerRole = c.Customer, "customer"

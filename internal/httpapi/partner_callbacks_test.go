@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 // What a delivery platform hears and reads (docs/OPEN_API_DESIGN.md §7.3,
@@ -94,9 +95,12 @@ func TestPartnerCallbacksAPI(t *testing.T) {
 			{"ref": "g-9", "name": "椰子冻", "qty": 1, "unit_price": 4500}},
 		"customer_paid": 21500}
 	_, r := pc.want(201, "", "POST", "/orders", push)
+	// our order_id is the order's number (订单编号), never our running id
 	oid := dataOf(r)["order_id"].(string)
-	var id int64
-	fmt.Sscan(oid, &id)
+	id := openOrderID(t, oid)
+	if !orderno.Valid(oid) {
+		t.Fatalf("order_id %q", oid)
+	}
 	hook.take()
 	tick()
 	if l := hook.take(); len(l) != 0 {
@@ -206,7 +210,7 @@ func TestPartnerCallbacksAPI(t *testing.T) {
 	if l := out["pushes"].([]any); len(l) != 1 || l[0].(map[string]any)["order_id"].(float64) != float64(id) {
 		t.Fatalf("pushes %v", out)
 	}
-	out = admin.want(200, "", "GET", "/admin/open-api/pushes/"+oid, nil)
+	out = admin.want(200, "", "GET", fmt.Sprintf("/admin/open-api/pushes/%d", id), nil) // the platform's pages keep our id (Q9)
 	d := out["push"].(map[string]any)
 	if d["accept_mode"] != "store" || len(d["lines"].([]any)) != 2 || d["body"] == nil {
 		t.Fatalf("detail %v", d)

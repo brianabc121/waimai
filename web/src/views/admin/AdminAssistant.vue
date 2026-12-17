@@ -6,10 +6,12 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { day } from '../../chat'
+import { orderNoText } from '../../orderNo'
 import { intentName, type AssistCase, type AssistFAQ, type AssistStats, type AssistTryOut } from '../../assist'
 import { adminAssistant, adminAssistCase, adminAssistCases, adminAssistStats, adminAssistTry, adminFAQs, deleteAdminFAQ, saveAdminAssistant, saveAdminFAQ,
   supportIntent, type AdminAssistant, type AdminCase } from './assistAdmin'
 import Pager from './Pager.vue'
+import LinkText from '../im/LinkText.vue'
 import { fmtDateTime } from './util'
 import { tokens } from './aiUsage'
 import AssistModelsTab from './AssistModelsTab.vue'
@@ -257,8 +259,9 @@ onMounted(loadSettings)
               <span v-if="m.kind === 'image'"><a :href="m.body" target="_blank" rel="noopener">[{{ t('ch.kind_image') }}]</a></span>
               <span v-else-if="m.kind === 'quick'">{{ t('ch.q.' + m.body) }}</span>
               <span v-else-if="m.kind === 'voice' || m.kind === 'video'"><a :href="m.body" target="_blank" rel="noopener">{{ t('ch.kind_' + m.kind) }}</a></span>
-              <span v-else-if="m.kind === 'order'">{{ t('ch.order_card', { no: m.order_no }) }}</span>
-              <span v-else>{{ m.body }}</span></div>
+              <span v-else-if="m.kind === 'order'">{{ t('ch.order_card', { no: m.public_no }) }}
+                <router-link v-if="m.order_no" class="mono" :to="{ path: '/admin/orders', query: { no: m.order_no } }">{{ orderNoText(m.order_no) }}</router-link></span>
+              <LinkText v-else :text="m.body" orders /></div>
           </div>
         </div>
       </aside>

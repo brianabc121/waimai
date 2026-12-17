@@ -161,13 +161,22 @@ type ReconCash struct {
 	// less what of it was undone.
 	SupplierOut int64 `json:"supplier_out"`
 	SupplierIn  int64 `json:"supplier_in"`
+	// FloatOut is the change float given to riders from the drawer; FloatIn
+	// what of floats came back into it, with gaps handed in after all
+	// (LQ8, docs/CASH_CHANGE_DESIGN.md §5.4). FloatOwed is all that is out
+	// now and the gaps not settled, of any day (Reconcile.Floats by rider).
+	// Not takings.
+	FloatOut  int64 `json:"float_out"`
+	FloatIn   int64 `json:"float_in"`
+	FloatOwed int64 `json:"float_owed"`
 	// Expected is what the drawer should hold: cash at the store plus what
 	// riders handed in, less cash refunds, plus stored value in cash less
 	// stored value paid back in cash, plus cash taken in advance beyond what
 	// the orders came to and not given back, plus cards sold in cash less
 	// cards given back in cash, plus cash tips, less cash paid for claims,
 	// less cash paid to the staff and to suppliers, plus cash the staff
-	// handed back and suppliers gave back.
+	// handed back and suppliers gave back, less the riders' floats given
+	// plus what of them came back.
 	Expected int64 `json:"expected"`
 }
 
@@ -226,6 +235,15 @@ type ReconClaims struct {
 	Total       int64 `json:"total"`
 }
 
+// ReconCouriers is what outside couriers charged for the orders handed to
+// them in the period (docs/DISPATCH_DESIGN.md PS5), as the staff typed it:
+// for reference only. The store paid it in the courier's app, not from the
+// drawer; it is no part of the takings, the totals or the cash expected.
+type ReconCouriers struct {
+	Count int   `json:"count"`
+	Fee   int64 `json:"fee"`
+}
+
 // ReconOverpaid is what orders paid in advance took in beyond what they came
 // to (dishes taken off, or cancelled), and what of it the staff gave back
 // (overpaid.go, docs/PRICING_CHECK.md P6). It is not takings: the orders
@@ -268,6 +286,10 @@ type ReconDiscounts struct {
 	Coupon    int64 `json:"coupon"`
 	Staff     int64 `json:"staff"`     // percentage off at checkout
 	RoundOff  int64 `json:"round_off"` // round-offs and typed amounts
+	// CashRound is what cash was rounded by when it was taken (LQ6): the
+	// store's, on its own line, not a discount at checkout; less than 0 when
+	// the local rule rounded up more than down.
+	CashRound int64 `json:"cash_round"`
 	// PlatformMerchant is the store's own offers on delivery platforms;
 	// PlatformSubsidy the platforms' discounts on them, which the platforms pay
 	// and so are not part of Total.
@@ -298,8 +320,13 @@ type Reconcile struct {
 	Overpaid ReconOverpaid `json:"overpaid"`
 	// Claims is what parcel claims paid in the period.
 	Claims ReconClaims `json:"claims"`
+	// Couriers is what outside couriers charged, for reference (PS5).
+	Couriers ReconCouriers `json:"couriers"`
 	// Staff is the money between the store and its staff (whole store only).
 	Staff ReconStaff `json:"staff"`
+	// Floats is the riders' change float out now and the gaps not settled,
+	// by rider (whole store only, LQ8).
+	Floats []ReconFloat `json:"floats"`
 	// paying the suppliers of the goods taken in (进货付款, the whole store
 	// only, KC15)
 	Suppliers ReconSuppliers `json:"suppliers"`
@@ -356,7 +383,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		return nil, err
 	}
 	out := &Reconcile{Timezone: b.Timezone, From: from, To: to, Currency: b.Currency, Rows: []ReconRow{}, Whole: brands == nil,
-		Brands: []ReconBrand{}}
+		Brands: []ReconBrand{}, Floats: []ReconFloat{}}
 	rows, err := a.DB.Query(ctx, `SELECT `+payTypeSQL+` AS pt, COALESCE(o.pay_channel_id, 0),
 			CASE WHEN `+payTypeSQL+` = 'platform' THEN COALESCE(o.platform_id, 0) ELSE 0 END,
 			COALESCE(max(c.name), max(dp.name), max(o.pay_method), ''), COALESCE(max(c.names::text), max(dp.names::text), '{}'),
@@ -466,11 +493,11 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 			COALESCE(sum(o.late_cash), 0), COALESCE(sum(o.short_waived), 0),
 			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d
 				WHERE d.order_id = o.id AND d.kind NOT IN ('promotion','dish_promotion') AND d.funded_by = 'store'), 0))), 0),
-			COALESCE(sum(o.staff_discount), 0), COALESCE(sum(o.round_off), 0)
+			COALESCE(sum(o.staff_discount), 0), COALESCE(sum(o.round_off), 0), COALESCE(sum(o.cash_round), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 			LEFT JOIN cash_collections cc ON cc.order_id = o.id
 		WHERE `+paidInPeriod, branchID, from, to, brands).Scan(&out.Cash.Counter, &out.Cash.LateCash, &out.Cash.Waived,
-		&out.Discounts.Promotion, &out.Discounts.Staff, &out.Discounts.RoundOff); err != nil {
+		&out.Discounts.Promotion, &out.Discounts.Staff, &out.Discounts.RoundOff, &out.Discounts.CashRound); err != nil {
 		return nil, err
 	}
 	// What riders took in counts on the day they took it, whether or not it
@@ -527,11 +554,22 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	if err := claimsRecon(ctx, a.DB, branchID, brands, w, &out.Claims); err != nil {
 		return nil, err
 	}
+	// outside couriers' fees, on the day the order went with them, cancelled
+	// ones at what was typed (PS5): counted nowhere else
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), COALESCE(sum(j.fee), 0)
+		FROM courier_jobs j JOIN orders o ON o.id = j.order_id JOIN branches b ON b.id = j.branch_id
+		WHERE j.branch_id = $1 AND `+w.in("j.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		branchID, w.from, w.to, brands).Scan(&out.Couriers.Count, &out.Couriers.Fee); err != nil {
+		return nil, err
+	}
 	if out.Whole {
 		if err := staffRecon(ctx, a.DB, branchID, w, &out.Staff); err != nil {
 			return nil, err
 		}
 		if err := supplierRecon(ctx, a.DB, branchID, w, &out.Suppliers); err != nil {
+			return nil, err
+		}
+		if out.Floats, err = floatRecon(ctx, a.DB, branchID, w, &out.Cash); err != nil {
 			return nil, err
 		}
 	}
@@ -547,7 +585,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.SupplierIn = out.Suppliers.RefundCash - out.Suppliers.RefundBack
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
 		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
-		out.Cash.SupplierOut + out.Cash.SupplierIn
+		out.Cash.SupplierOut + out.Cash.SupplierIn - out.Cash.FloatOut + out.Cash.FloatIn
 	// coupons the store paid for; and of what the store gave, what the head
 	// office pays for (LS4, docs/CHAIN_DESIGN.md §10.1)
 	if err := a.DB.QueryRow(ctx, `SELECT
@@ -567,7 +605,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		return nil, err
 	}
 	out.Discounts.Total = out.Discounts.Promotion + out.Discounts.Coupon + out.Discounts.Staff + out.Discounts.RoundOff +
-		out.Discounts.PlatformMerchant
+		out.Discounts.CashRound + out.Discounts.PlatformMerchant
 	if w.shift {
 		if !out.Whole {
 			out.Cash = ReconCash{}
@@ -734,6 +772,7 @@ func (a *App) SaveCashCount(ctx context.Context, branchID int64, day string, cou
 // OnlinePayment is one order paid online, with the owner's check.
 type OnlinePayment struct {
 	OrderID     int64             `json:"order_id"`
+	OrderNo     string            `json:"order_no"`
 	PublicNo    string            `json:"public_no"`
 	PaidAt      time.Time         `json:"paid_at"`
 	ServiceType string            `json:"service_type"`
@@ -767,7 +806,7 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 	default:
 		return nil, ErrValidation("unknown status")
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.paid_at, o.service_type, o.table_name,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.paid_at, o.service_type, o.table_name,
 			COALESCE(o.pay_channel_id, 0), COALESCE(c.name, o.pay_method), COALESCE(c.names::text, '{}'), `+takenSQL+`, `+overpaidSQL+`,
 			COALESCE((SELECT u.display_name FROM delivery_tasks t JOIN users u ON u.id = t.rider_id
 				WHERE t.order_id = o.id AND t.status = 'delivered'), (SELECT u.display_name FROM users u WHERE u.id = o.placed_by), ''),
@@ -786,7 +825,7 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 	for rows.Next() {
 		var p OnlinePayment
 		var names string
-		if err := rows.Scan(&p.OrderID, &p.PublicNo, &p.PaidAt, &p.ServiceType, &p.TableName, &p.ChannelID, &p.Method, &names,
+		if err := rows.Scan(&p.OrderID, &p.OrderNo, &p.PublicNo, &p.PaidAt, &p.ServiceType, &p.TableName, &p.ChannelID, &p.Method, &names,
 			&p.Amount, &p.Overpaid, &p.Staff, &p.Status, &p.Note, &p.CheckedBy, &p.CheckedAt); err != nil {
 			return nil, err
 		}
@@ -874,6 +913,7 @@ func (a *App) OrderPaymentCheck(ctx context.Context, orderID int64) (*PaymentChe
 // DiscountEntry is one order's discount at checkout.
 type DiscountEntry struct {
 	OrderID     int64     `json:"order_id"`
+	OrderNo     string    `json:"order_no"`
 	PublicNo    string    `json:"public_no"`
 	At          time.Time `json:"at"`
 	ServiceType string    `json:"service_type"`
@@ -917,7 +957,7 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 		return nil, err
 	}
 	out := &DiscountLog{Entries: []DiscountEntry{}, ByStaff: []DiscountByStaff{}, ByPromo: []DiscountByPromo{}}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.paid_at, o.service_type, o.table_name, o.adj_percent_bp,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.paid_at, o.service_type, o.table_name, o.adj_percent_bp,
 			o.adj_mode, o.staff_discount, o.round_off, o.total, o.adj_reason, o.adj_by,
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_by), ''),
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_approved_by), '')
@@ -934,7 +974,7 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 	for rows.Next() {
 		var e DiscountEntry
 		var by *int64
-		if err := rows.Scan(&e.OrderID, &e.PublicNo, &e.At, &e.ServiceType, &e.TableName, &e.PercentBP, &e.Mode, &e.Staff,
+		if err := rows.Scan(&e.OrderID, &e.OrderNo, &e.PublicNo, &e.At, &e.ServiceType, &e.TableName, &e.PercentBP, &e.Mode, &e.Staff,
 			&e.RoundOff, &e.Total, &e.Reason, &by, &e.By, &e.ApprovedBy); err != nil {
 			rows.Close()
 			return nil, err

@@ -7,7 +7,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
-import { canDelete, loadInbox, merchantRow, rowLink, rowName, setInboxPref, type InboxRow } from '../../inbox'
+import { canDelete, convId, loadInbox, merchantRow, rowLink, rowName, setInboxPref, type InboxRow } from '../../inbox'
 import { customerChat, type CustomerChat } from '../../chat'
 import { riderChat, type RiderChat } from '../../riderChat'
 import { convMedia, type ConvMedia } from '../../im/find'
@@ -18,7 +18,8 @@ import OfficialBadge from './OfficialBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
 import './im.css'
 
-const props = defineProps<{ kind: string; id: number; side?: boolean }>()
+// id: the conversation as convId names it (a rider chat: its order's number)
+const props = defineProps<{ kind: string; id: string; side?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
 
@@ -30,11 +31,11 @@ async function load() {
   error.value = ''; gone.value = false; store.value = null; rider.value = null; media.value = null
   try {
     const box = await loadInbox()
-    row.value = box.rows.find(r => r.kind === props.kind && r.id === props.id) ?? null
+    row.value = box.rows.find(r => r.kind === props.kind && convId(r) === props.id) ?? null
     if (!row.value) { gone.value = true; return }
     const r = row.value
     const [m] = await Promise.all([
-      r.kind === 'notices' ? null : convMedia(r.kind, r.id).catch(() => null),
+      r.kind === 'notices' ? null : convMedia(r.kind, convId(r)).catch(() => null),
       r.kind === 'store' && r.store?.slug ? customerChat(r.store.slug).then(v => { store.value = v }, () => null) : null,
       // only what the conversation is about: no messages (after the last there can be)
       r.kind === 'rider' && r.rider?.token ? riderChat(`/customer/rider-chat/${r.rider.token}`, Number.MAX_SAFE_INTEGER).then(v => { rider.value = v }, () => null) : null,
@@ -95,7 +96,7 @@ async function pref(body: Parameters<typeof setInboxPref>[1]) {
   busy.value = true; error.value = ''
   try {
     const box = await setInboxPref(row.value, body)
-    row.value = box.rows.find(r => r.kind === props.kind && r.id === props.id) ?? row.value
+    row.value = box.rows.find(r => r.kind === props.kind && convId(r) === props.id) ?? row.value
     if (store.value && body.mute) store.value.quiet = body.mute !== 'off'
   } catch (e) { error.value = (e as { code?: string }).code === 'INBOX_PIN_LIMIT' ? t('ix.pin_limit') : (e as Error).message }
   busy.value = false
@@ -134,7 +135,7 @@ const go = (to: string) => { void router.push(to) }
         </div>
       </section>
 
-      <router-link v-if="media" class="ab-sec ab-media" :to="`/messages/media/${row.kind}/${row.id}`" data-testid="about-media">
+      <router-link v-if="media" class="ab-sec ab-media" :to="`/messages/media/${row.kind}/${convId(row)}`" data-testid="about-media">
         <span class="ab-row"><span>{{ t('ix.ab_media') }}</span><span class="muted">{{ total }} ›</span></span>
         <span v-if="media.latest.length" class="ab-thumbs">
           <img v-for="h in media.latest.slice(0, side ? 4 : 5)" :key="h.msg" :src="h.url" alt="" loading="lazy" />

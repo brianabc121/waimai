@@ -6,7 +6,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { findInConv, type ConvHit } from '../../im/find'
 
-const props = defineProps<{ kind: string; id: number; q?: string }>()
+// id: the conversation as convId names it (inbox.ts)
+const props = defineProps<{ kind: string; id: number | string; q?: string }>()
 const emit = defineEmits<{ go: [msg: string]; close: [] }>()
 const q = ref(props.q ?? ''), hits = ref<ConvHit[]>([]), at = ref(0), busy = ref(false)
 const input = ref<HTMLInputElement | null>(null)
@@ -16,7 +17,7 @@ async function look() {
   if (!words) { hits.value = []; return }
   busy.value = true
   try {
-    const r = await findInConv(props.kind, props.id, words)
+    const r = await findInConv(props.kind, String(props.id), words)
     if (mine !== seq) return
     hits.value = r.hits; at.value = 0
     if (r.hits.length) emit('go', r.hits[0].msg)

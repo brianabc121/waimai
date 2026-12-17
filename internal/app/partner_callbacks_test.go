@@ -95,7 +95,7 @@ func TestPartnerCallbacks(t *testing.T) {
 	// no address: nothing is written
 	r, err := a.PushOrder(ctx, f.partner, f.kfs1(uniq("GF-"), 37600), nil)
 	noErr(t, err)
-	_, err = a.Accept(ctx, mustID(t, r.OrderID), 0, staff)
+	_, err = a.Accept(ctx, pushedOrder(t, r.OrderID), 0, staff)
 	noErr(t, err)
 	if l := callbacksOf(t, f.partner.ID, 0); len(l) != 0 {
 		t.Fatalf("callbacks with no address: %s", cbTypes(l))
@@ -129,7 +129,7 @@ func TestPartnerCallbacks(t *testing.T) {
 		if r.Status != "pending" {
 			t.Fatalf("%s pushed %s", no, r.Status)
 		}
-		return mustID(t, r.OrderID)
+		return pushedOrder(t, r.OrderID)
 	}
 	id1, id2, id3, id4 := push(no1), push(no2), push(no3), push(no4)
 	if l := callbacksOf(t, p.ID, 0); len(l) != 0 {
@@ -193,11 +193,11 @@ func TestPartnerCallbacks(t *testing.T) {
 	}
 	all := callbacksOf(t, p.ID, 0)
 	want := []map[string]any{
-		{"order_id": strconv.FormatInt(id1, 10), "platform_order_no": no1, "status": "ready"}, // its state now
-		{"order_id": strconv.FormatInt(id1, 10), "status": "ready"},
-		{"order_id": strconv.FormatInt(id2, 10), "status": "rejected", "reason": "太忙了"},
-		{"order_id": strconv.FormatInt(id4, 10), "status": "cancelled"},
-		{"order_id": strconv.FormatInt(id4, 10), "status": "cancelled", "reason": "没有鸡了"},
+		{"order_id": orderNoOf(t, id1), "platform_order_no": no1, "status": "ready"}, // its state now
+		{"order_id": orderNoOf(t, id1), "status": "ready"},
+		{"order_id": orderNoOf(t, id2), "status": "rejected", "reason": "太忙了"},
+		{"order_id": orderNoOf(t, id4), "status": "cancelled"},
+		{"order_id": orderNoOf(t, id4), "status": "cancelled", "reason": "没有鸡了"},
 		{"sold_out": false, "code": "A12"}, // sold out by hand and back since: false now
 		{"sold_out": false},
 		{"sold_out": false, "code": "D03"},

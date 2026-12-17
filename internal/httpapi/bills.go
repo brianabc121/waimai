@@ -66,7 +66,8 @@ func (s *Server) bills(c *gin.Context) {
 		app.CouponStoreThreshold: w("商家满减券", "Spend-and-save coupon"), app.CouponStoreDelivery: w("满减配送费券", "Delivery fee coupon"),
 		app.CouponPlatformFree: w("平台无门槛券", "Platform coupon")}
 	payer := map[string]string{"store": w("商家", "store"), "platform": w("平台", "platform")}
-	head := []any{w("订单号", "Order"), w("下单时间（服务订单为预约时间）", "Placed (a service: booked for)"), w("方式", "Type"), w("状态", "Status"), w("商品原价", "Food"),
+	// the platform-wide order number first, as text (docs/ORDER_NO_DESIGN.md §6.2)
+	head := []any{w("订单编号", "Order ID"), w("店内单号", "Store order no."), w("下单时间（服务订单为预约时间）", "Placed (a service: booked for)"), w("方式", "Type"), w("状态", "Status"), w("商品原价", "Food"),
 		w("配送费", "Delivery fee"), w("门店活动和商品活动", "Promotions"), w("商家无门槛券", "Store coupon"), w("商家满减券", "Spend-and-save"),
 		w("满减配送费券", "Delivery coupon"), w("平台券", "Platform coupon"), w("外卖平台优惠", "Delivery app's discount"), w("顾客实付", "Customer paid"),
 		w("商家应收", "Store takings"), w("用了哪些券", "Coupons used")}
@@ -88,11 +89,11 @@ func (s *Server) bills(c *gin.Context) {
 				used += fmt.Sprintf("%s %s %.2f", kindName[d.Kind], n, m(d.Amount))
 			}
 		}
-		rows = append(rows, []any{o.PublicNo, stamp(&o.At, loc), kind[o.ServiceType], state[o.State], m(o.Food), m(o.DeliveryFee),
+		rows = append(rows, []any{o.OrderNo, o.PublicNo, stamp(&o.At, loc), kind[o.ServiceType], state[o.State], m(o.Food), m(o.DeliveryFee),
 			m(o.Promotion + o.DishPromotion), m(o.StoreFree), m(o.StoreThreshold), m(o.StoreDelivery), m(o.PlatformFree), m(o.DeliveryPlatform), m(o.Paid), m(o.Takings), used})
 	}
 	t := l.Sum
-	rows = append(rows, []any{w("合计（已完成）", "Total (completed)"), nil, nil, nil, m(t.Food), m(t.DeliveryFee), m(t.Promotion + t.DishPromotion),
+	rows = append(rows, []any{w("合计（已完成）", "Total (completed)"), nil, nil, nil, nil, m(t.Food), m(t.DeliveryFee), m(t.Promotion + t.DishPromotion),
 		m(t.StoreFree), m(t.StoreThreshold), m(t.StoreDelivery), m(t.PlatformFree), m(t.DeliveryPlatform), m(t.Paid), m(t.Takings), nil})
 	sums := [][]any{
 		{w("期间", "Period"), sum.From + " ~ " + sum.To},

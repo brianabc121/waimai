@@ -11,6 +11,7 @@ import { extend, t } from '../i18n'
 export interface Typing {
   k: string // store, support, rider, deal, job
   id?: number // the conversation as this side knows it
+  no?: string // a rider chat on the customer's side: its order's number
   p?: string // support, on the platform's desk: c_<id> or s_<id>
   w: string // who writes: customer, store, platform, rider, bot
   s?: number // seconds it holds
@@ -18,8 +19,8 @@ export interface Typing {
 
 // A conversation's key, as the pages name it: store:<thread> (the store's
 // desk: store:<customer>), support:0 (the platform's desk: support:c_5),
-// rider:<order>, deal:<thread>, job:<application>.
-export const typingKey = (x: Typing) => x.k === 'support' && x.p ? `support:${x.p}` : `${x.k}:${x.id ?? 0}`
+// rider:<order> (the customer's side: the order's number), deal:<thread>, job:<application>.
+export const typingKey = (x: Typing) => x.k === 'support' && x.p ? `support:${x.p}` : `${x.k}:${x.no || (x.id ?? 0)}`
 
 const now = reactive(new Map<string, { w: string; until: number }>())
 let listening = false

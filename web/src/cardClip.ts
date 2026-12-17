@@ -55,8 +55,8 @@ export function dismissHere(where: string) {
 
 // The text and the link for the system clipboard, as §6.6.2 writes them.
 export interface ClipText { text: string; link: string }
-export function clipLink(card: CardRef, slug: string, publicNo = ''): string {
-  return clipLinkFor(location.origin, card, { store: ownSite() ? '/' : `/mall/s/${slug}`, offers: offersPath(slug) }, publicNo)
+export function clipLink(card: CardRef, slug: string): string {
+  return clipLinkFor(location.origin, card, { store: ownSite() ? '/' : `/mall/s/${slug}`, offers: offersPath(slug) })
 }
 
 export async function toClipboard(s: string): Promise<boolean> {
@@ -85,8 +85,8 @@ export function rememberCard(c: Omit<Clip, 'who' | 'at'>) {
 let hide = 0
 // copyCard remembers the card and writes its text and link to the clipboard;
 // a toast says where to paste it.
-export async function copyCard(c: Omit<Clip, 'who' | 'at'>, words: string, publicNo = ''): Promise<void> {
-  const link = clipLink(c.card, c.slug ?? '', publicNo)
+export async function copyCard(c: Omit<Clip, 'who' | 'at'>, words: string): Promise<void> {
+  const link = clipLink(c.card, c.slug ?? '')
   const written = toClipboard(`${words} ${link}`) // started in the tap itself, before anything waits
   // remembered for the customer signed in, whom the page may not have asked about yet
   await loadCustomer()

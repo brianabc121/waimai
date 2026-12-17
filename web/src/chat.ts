@@ -24,7 +24,8 @@ export interface ChatThread {
   assist?: ThreadAssist
   promo?: boolean // the last message is one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.4)
 }
-export interface ChatOrder { id: number; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; done_at?: string; token?: string; store_name?: string
+// id: the store's and the platform's pages only; a customer's knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
+export interface ChatOrder { id?: number; order_no: string; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; done_at?: string; token?: string; store_name?: string
   brand_id?: number; brand_name?: string; brand_color?: string }
 export interface CustomerChat {
   branch_id: number; slug: string; store_name: string; store_name_en: string; phone: string; open_now: boolean; open_time: string
@@ -69,7 +70,8 @@ export interface ChatMsg {
   state: 'sent' | 'sending' | 'failed' | 'waiting'; staff?: string; error?: string
   cid?: string // a message waiting to be sent without signal (im/outbox.ts)
   image?: string   // the picture's address
-  orderId?: number
+  orderId?: number // the store's and the platform's pages only
+  orderNo?: string
   stickerId?: number // a sticker or a GIF (docs/STICKER_DESIGN.md §13.1)
   // a voice message or a video (§6.11): where it plays from, its still, how long; gone when it expired
   media?: string; poster?: string; sec?: number; gone?: boolean
@@ -184,7 +186,7 @@ function toMsg(m: any, self: string): ChatMsg {
     try {
       const card = JSON.parse(m.customElem?.data || '{}')
       if (card.t === 'image' && /^[0-9a-f]+$/.test(card.token ?? '')) { out.kind = 'image'; out.image = chatImageUrl(card.token) }
-      else if (card.t === 'order' && Number(card.order) > 0) { out.kind = 'order'; out.orderId = Number(card.order) }
+      else if (card.t === 'order' && (typeof card.no === 'string' || Number(card.order) > 0)) { out.kind = 'order'; out.orderNo = card.no || ''; out.orderId = Number(card.order) || undefined }
       else if (card.t === 'sticker' && Number(card.id) > 0) { out.kind = 'sticker'; out.stickerId = Number(card.id) }
       // a quick sentence: words, in the reader's language (§6.5)
       else if (card.t === 'quick' && chatQuick.includes(card.code)) { out.kind = 'text'; out.text = t('ch.q.' + card.code) }
@@ -334,8 +336,9 @@ export const sendVideo = (branchId: Side, peer: string, file: File, extra?: Chat
 export const chatQuick = ['eta', 'door', 'thanks']
 export const sendQuick = (branchId: Side, peer: string, code: string, extra?: ChatEx) => sendCard(branchId, peer, { t: 'quick', code }, extra)
 
-export const sendOrder = (branchId: Side, peer: string, orderId: number, extra?: ChatEx) =>
-  sendCard(branchId, peer, { t: 'order', order: orderId }, extra)
+// an order card names the order by its number (docs/ORDER_NO_DESIGN.md §5.2)
+export const sendOrder = (branchId: Side, peer: string, orderNo: string, extra?: ChatEx) =>
+  sendCard(branchId, peer, { t: 'order', no: orderNo }, extra)
 
 // sendSticker sends a sticker or a GIF: its number only, the pages look it up
 export const sendSticker = (branchId: Side, peer: string, id: number, extra?: ChatEx) =>

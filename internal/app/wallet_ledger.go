@@ -43,6 +43,7 @@ type LedgerRow struct {
 	Balance    int64           `json:"balance"`
 	OrderID    int64           `json:"order_id"`
 	PublicNo   string          `json:"public_no"`
+	OrderNo    string          `json:"order_no"` // the order number (订单编号) of OrderID
 	RefundID   int64           `json:"refund_id"`
 	TopupID    int64           `json:"topup_id"`
 	CashoutID  int64           `json:"cashout_id"`
@@ -60,7 +61,7 @@ type LedgerFilter struct {
 	BranchID int64  // 0: every store (the platform only)
 	Platform bool   // the platform's own balance and rewards only
 	Phone    string // a customer's phone, or its last digits
-	Order    string // an order's public number or id
+	Order    string // an order's number (订单编号), its store's number or its id
 	Kind     string // a journal kind
 	Account  string // an account kind
 	Staff    int64  // who did it
@@ -138,7 +139,13 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		add(`w.customer_id IN (SELECT id FROM customers WHERE phone LIKE ?)`, "%"+likeEscape(p))
 	}
 	if o := strings.TrimSpace(f.Order); o != "" {
-		add(`j.order_id IN (SELECT id FROM orders WHERE public_no = ? OR id::text = ?)`, o)
+		// the order number (with its spaces or not), the store's own number
+		// or the id; the store's number is the same at every store, the
+		// order number names one order (docs/ORDER_NO_DESIGN.md §6.3)
+		if no := searchedOrderNo(o); no != "" {
+			o = no
+		}
+		add(`j.order_id IN (SELECT id FROM orders WHERE order_no = ? OR public_no = ? OR id::text = ?)`, o)
 	}
 	if f.Kind != "" {
 		add(`j.kind = ?`, f.Kind)
@@ -169,7 +176,7 @@ func (a *App) WalletLedger(ctx context.Context, f LedgerFilter) (*Ledger, error)
 		JOIN wallet_journals j ON j.id = p.journal_id LEFT JOIN branches b ON b.id = COALESCE(w.branch_id, j.branch_id) `
 	rows, err := a.DB.Query(ctx, `SELECT p.id, j.id, j.created_at, j.kind, w.id, w.kind, p.seq, COALESCE(b.id, 0),
 			COALESCE(b.name, ''), COALESCE(w.merchant_id, 0), COALESCE(w.customer_id, 0), COALESCE(c.phone, ''), w.currency, p.amount, p.balance_after,
-			COALESCE(j.order_id, 0), COALESCE(o.public_no, ''), COALESCE(j.refund_id, 0), COALESCE(j.topup_id, 0),
+			COALESCE(j.order_id, 0), COALESCE(o.public_no, ''), COALESCE(o.order_no, ''), COALESCE(j.refund_id, 0), COALESCE(j.topup_id, 0),
 			COALESCE(j.cashout_id, 0), j.actor_type, COALESCE(u.display_name, ''), COALESCE(ua.display_name, ''), j.note,
 			COALESCE(j.reverses, 0),
 			COALESCE((SELECT jsonb_agg(jsonb_build_object('account_kind', w2.kind, 'amount', p2.amount) ORDER BY p2.id)
@@ -185,7 +192,7 @@ func (a *App) WalletLedger(ctx context.Context, f LedgerFilter) (*Ledger, error)
 	out.Rows, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (LedgerRow, error) {
 		var l LedgerRow
 		err := r.Scan(&l.PostingID, &l.JournalID, &l.At, &l.Kind, &l.AccountID, &l.AccountKind, &l.Seq, &l.BranchID,
-			&l.StoreName, &l.MerchantID, &l.CustomerID, &l.Phone, &l.Currency, &l.Amount, &l.Balance, &l.OrderID, &l.PublicNo,
+			&l.StoreName, &l.MerchantID, &l.CustomerID, &l.Phone, &l.Currency, &l.Amount, &l.Balance, &l.OrderID, &l.PublicNo, &l.OrderNo,
 			&l.RefundID, &l.TopupID, &l.CashoutID, &l.ActorType, &l.By, &l.ApprovedBy, &l.Note, &l.Reverses, &l.Counter)
 		if f.Mask && l.Phone != "" {
 			l.Phone = maskPhone(l.Phone)

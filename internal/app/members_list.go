@@ -208,6 +208,7 @@ func (a *App) MemberByNo(ctx context.Context, branchID, brandID int64, no int) (
 // MemberOrder is a line of a member's order history.
 type MemberOrder struct {
 	ID                int64     `json:"id"`
+	OrderNo           string    `json:"order_no"`
 	PublicNo          string    `json:"public_no"`
 	CreatedAt         time.Time `json:"created_at"`
 	Channel           string    `json:"channel"`
@@ -268,7 +269,7 @@ func (a *App) MemberOrderHistoryIn(ctx context.Context, memberID int64, stores [
 		return nil, err
 	}
 	limit, offset := p.limitOffset()
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.created_at, o.channel, o.order_source, o.service_type,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.created_at, o.channel, o.order_source, o.service_type,
 			o.acceptance_status, o.fulfillment_status, o.total, o.currency, o.address_line,
 			COALESCE(o.member_id = $2, false),
 			COALESCE((SELECT string_agg(i.name || ' ×' || i.qty, '、' ORDER BY i.id) FROM order_items i
@@ -280,7 +281,7 @@ func (a *App) MemberOrderHistoryIn(ctx context.Context, memberID int64, stores [
 	}
 	out.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (MemberOrder, error) {
 		var o MemberOrder
-		err := r.Scan(&o.ID, &o.PublicNo, &o.CreatedAt, &o.Channel, &o.OrderSource, &o.ServiceType,
+		err := r.Scan(&o.ID, &o.OrderNo, &o.PublicNo, &o.CreatedAt, &o.Channel, &o.OrderSource, &o.ServiceType,
 			&o.AcceptanceStatus, &o.FulfillmentStatus, &o.Total, &o.Currency, &o.AddressLine, &o.Linked, &o.Items,
 			&o.BranchID, &o.StoreName, &o.Timezone)
 		return o, err

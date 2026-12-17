@@ -29,7 +29,7 @@ import { FIND_TYPES, searchInbox, snippet, type ConvHit, type FindType } from '.
 import '../../im/msgs' // its words: 我, [草稿]
 import './im.css'
 import {
-  INBOX_FILTERS, canArchive, canDelete, convKey, inFilter, loadInbox, markRead, merchantRow, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
+  INBOX_FILTERS, canArchive, canDelete, convId, convKey, inFilter, loadInbox, markRead, merchantRow, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
 } from '../../inbox'
 
@@ -111,7 +111,7 @@ const all = computed(() => box.value?.rows ?? [])
 // the conversation open on the right: its information beside it (§6.16)
 watch([openPath, all], ([p, rows]) => {
   const r = p ? rows.find(x => rowLink(x) === p) : undefined
-  openConv.value = r && r.kind !== 'notices' ? { kind: r.kind, id: r.id } : null
+  openConv.value = r && r.kind !== 'notices' ? { kind: r.kind, id: convId(r) } : null
 }, { immediate: true })
 onBeforeUnmount(() => { openConv.value = null })
 const needle = computed(() => q.value.trim().toLowerCase())
@@ -164,7 +164,7 @@ const hitWhat = (h: ConvHit) => h.what === 'image' ? t('ix.find_photo') : h.what
   : h.what === 'cards' ? t('ix.find_card') : ''
 const snip = (h: ConvHit) => snippet(h.text ?? '', needle.value)
 
-const keyOf = (r: InboxRow) => `${r.kind}-${r.id}`
+const keyOf = (r: InboxRow) => `${r.kind}-${convId(r)}`
 const num = (n: number) => n > 99 ? '99+' : String(n)
 // the test ids the list had before, kept for each kind
 const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', notices: 'notices-row' }
@@ -351,7 +351,7 @@ function back() { void router.replace('/messages') }
             {{ t('ix.more') }}</button>
         </div>
         <a :href="rowLink(r)" class="ib-row" :class="['k-' + r.kind, { pin: r.pinned, muted: r.muted, red: r.red, on: !!openPath && openPath === rowLink(r) }]" :style="{ transform: x(r) ? `translateX(${x(r)}px)` : '' }"
-          :data-testid="TID[r.kind]" :data-kind="r.kind" :data-id="r.id" :data-slug="r.store?.slug" :data-side="r.deal?.side" :data-pinned="r.pinned" :data-muted="r.muted" :data-archived="r.archived"
+          :data-testid="TID[r.kind]" :data-kind="r.kind" :data-id="convId(r)" :data-slug="r.store?.slug" :data-side="r.deal?.side" :data-pinned="r.pinned" :data-muted="r.muted" :data-archived="r.archived"
           @click="open($event, r)" @contextmenu.prevent="openSheet(r)" @pointerdown="down($event, r)" @pointermove="move" @pointerup="up" @pointercancel="up">
           <span class="ava" :class="'a-' + r.kind" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
             <template v-if="r.kind === 'store'"><img v-if="pic(r.face?.logo)" :src="r.face!.logo" alt="" @error="noPic(r.face!.logo)" /><template v-else>{{ initial(rowName(r)) }}</template></template>
@@ -390,7 +390,7 @@ function back() { void router.replace('/messages') }
 
       <template v-if="hits && (needle || ftype)">
         <p v-if="hitRows.length" class="ib-sec" data-testid="find-msgs">{{ t('ix.find_msgs', { n: hitRows.length }) }}</p>
-        <a v-for="x in hitRows" :key="x.h.kind + x.h.id + ':' + x.h.msg" :href="hitLink(x)" class="ib-row ib-hit" :class="'k-' + x.r.kind" data-testid="inbox-hit"
+        <a v-for="x in hitRows" :key="x.h.kind + convId(x.h) + ':' + x.h.msg" :href="hitLink(x)" class="ib-row ib-hit" :class="'k-' + x.r.kind" data-testid="inbox-hit"
           :data-kind="x.h.kind" :data-id="x.h.id" :data-msg="x.h.msg" @click="openHit($event, x)">
           <span class="ava" :class="'a-' + x.r.kind" :style="x.r.kind === 'store' && x.r.face?.color && !x.r.face.logo ? { background: x.r.face.color } : undefined">
             <img v-if="x.r.kind === 'store' && x.r.face?.logo" :src="x.r.face.logo" alt="" />

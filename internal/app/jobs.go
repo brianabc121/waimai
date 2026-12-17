@@ -144,7 +144,7 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 	var store, phone, publicNo, pickupCode, lang string
 	var nonce []byte
 	var customerID *int64
-	if err := tx.QueryRow(ctx, `SELECT b.id, b.notify_sms, b.name, o.customer_phone, o.public_no, COALESCE(o.day_seq::text, ''), o.token_nonce,
+	if err := tx.QueryRow(ctx, `SELECT b.id, b.notify_sms, b.name, o.customer_phone, o.public_no, COALESCE('#' || o.day_seq::text, ''), o.token_nonce,
 		o.customer_id, o.customer_lang FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID).
 		Scan(&branchID, &enabled, &store, &phone, &publicNo, &pickupCode, &nonce, &customerID, &lang); err != nil {
 		return err

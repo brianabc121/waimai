@@ -62,6 +62,11 @@ func eater(t *testing.T, s *store) int64 {
 // thing the market does not let anyone sell (market.go): such a word is
 // passed over, or a listing named with it is turned down (TestMarketChecks
 // failed so on CI, 2026-12-14).
+// wordOf is a fresh word cut to n letters (a word can be shorter).
+func wordOf(prefix string, n int) string {
+	return (word(prefix) + strings.Repeat("z", n))[:n]
+}
+
 func word(prefix string) string {
 	for {
 		n := seq.Add(1) + time.Now().UnixNano()%1e6

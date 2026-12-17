@@ -82,6 +82,9 @@ type PushOption struct {
 
 // PushResult is what the partner is told of a pushed order.
 type PushResult struct {
+	// OrderID is the order's platform-wide number (订单编号), never our
+	// running number (docs/ORDER_NO_DESIGN.md §5.2, §6.4): the one the
+	// partner's support and ours name the order by
 	OrderID  string `json:"order_id"`
 	PublicNo string `json:"public_no"`
 	// DaySeq is the store's number of the day once it took the order on
@@ -613,11 +616,11 @@ func pushBodyWhat(orderID int64) string {
 func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID int64) (*PushResult, error) {
 	var r PushResult
 	var acc, ful, pack string
-	err := q.QueryRow(ctx, `SELECT pp.order_id, o.public_no, pp.platform_order_no, pp.shop_ref, pp.amount_check, pp.platform_paid,
+	err := q.QueryRow(ctx, `SELECT pp.order_id, o.order_no, o.public_no, pp.platform_order_no, pp.shop_ref, pp.amount_check, pp.platform_paid,
 		pp.our_total, o.total, o.currency, pp.unmatched_lines, pp.rider_status, pp.cancel_reason, pp.created_at, o.packed_at,
 		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first, o.day_seq
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).
-		Scan(&r.orderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
+		Scan(&r.orderID, &r.OrderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
 			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID,
 			&r.TypedFirst, &r.DaySeq)
 	if isNoRows(err) {
@@ -625,7 +628,6 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 	} else if err != nil {
 		return nil, err
 	}
-	r.OrderID = strconv.FormatInt(r.orderID, 10)
 	r.Difference = r.OurTotal - r.PlatformPaid
 	r.Status = pushStatus(acc, ful, pack)
 	info, err := platformInfo(ctx, q, []int64{orderID})

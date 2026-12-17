@@ -152,7 +152,7 @@ func TestPlazaRadius(t *testing.T) {
 	// city of the nearest store; written while looking at another city, it is still theirs
 	ann := eater(t, s)
 	at := app.LatLng{p.lat + 0.05, p.lng}
-	where, err := testApp.PostWhereOf(ctx, ann, &at, farCity, 0, "zh")
+	where, err := testApp.PostWhereOf(ctx, ann, &at, farCity, "", "zh")
 	noErr(t, err)
 	if where.City == nil || where.City.ID != manila || where.Area != p.city+"-Makati" || where.By != "position" {
 		t.Fatalf("where a post would go: the city they are in, not the one they look at: %+v %+v", where, where.City)
@@ -177,13 +177,13 @@ func TestPlazaRadius(t *testing.T) {
 	_, err = testApp.DB.Exec(ctx, `INSERT INTO customer_addresses (customer_id, contact_name, phone, place_name, lat, lng, is_default)
 		VALUES ($1, '安', '+639170000000', 'Home', $2, $3, true)`, ann, p.lat+1.4, p.lng)
 	noErr(t, err)
-	where, err = testApp.PostWhereOf(ctx, ann, nil, manila, 0, "zh")
+	where, err = testApp.PostWhereOf(ctx, ann, nil, manila, "", "zh")
 	noErr(t, err)
 	if where.City == nil || where.City.ID != farCity || where.By != "address" {
 		t.Fatalf("no position: the address: %+v", where)
 	}
 	bob := eater(t, s)
-	where, err = testApp.PostWhereOf(ctx, bob, nil, farCity, 0, "zh")
+	where, err = testApp.PostWhereOf(ctx, bob, nil, farCity, "", "zh")
 	noErr(t, err)
 	if where.City == nil || where.City.ID != manila || where.By != "order" {
 		t.Fatalf("no position, no address: the last order's store: %+v", where)
@@ -192,12 +192,12 @@ func TestPlazaRadius(t *testing.T) {
 	cy, _ := customer(t)
 	_, err = testApp.JoinCommunity(ctx, cy, app.CommunityJoin{AgeOK: true, RulesOK: true})
 	noErr(t, err)
-	where, err = testApp.PostWhereOf(ctx, cy, nil, manila, 0, "zh")
+	where, err = testApp.PostWhereOf(ctx, cy, nil, manila, "", "zh")
 	noErr(t, err)
 	if where.City == nil || where.City.ID != manila || where.By != "city" {
 		t.Fatalf("the city they look at: %+v", where)
 	}
-	_, err = testApp.PostWhereOf(ctx, cy, nil, 0, 0, "zh")
+	_, err = testApp.PostWhereOf(ctx, cy, nil, 0, "", "zh")
 	wantCode(t, err, "PLAZA_UNKNOWN")
 	mid, err := testApp.CreateCustomerPost(ctx, cy, app.CustomerPostIn{Body: "第一次来广场 " + word("b"), Topic: "ask", PlazaID: manila}, uniq("k"))
 	noErr(t, err)
@@ -206,9 +206,9 @@ func TestPlazaRadius(t *testing.T) {
 		t.Fatal("written at the middle of the city they look at")
 	}
 	// tagging a store: where the store is
-	var orderID int64
-	noErr(t, testApp.DB.QueryRow(ctx, `SELECT id FROM orders WHERE customer_id=$1 ORDER BY id DESC LIMIT 1`, bob).Scan(&orderID))
-	where, err = testApp.PostWhereOf(ctx, bob, &app.LatLng{p.lat + 1.4, p.lng}, 0, orderID, "zh")
+	var orderNo string
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT order_no FROM orders WHERE customer_id=$1 ORDER BY id DESC LIMIT 1`, bob).Scan(&orderNo))
+	where, err = testApp.PostWhereOf(ctx, bob, &app.LatLng{p.lat + 1.4, p.lng}, 0, orderNo, "zh")
 	noErr(t, err)
 	if where.City == nil || where.City.ID != manila || where.By != "store" || where.Area != p.city {
 		t.Fatalf("a tagged store's place: %+v", where)

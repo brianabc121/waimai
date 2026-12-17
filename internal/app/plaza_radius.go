@@ -179,7 +179,7 @@ type PostWhere struct {
 
 // PostWhereOf says where a customer's post would go: about the store of an
 // order of theirs, or from where they are (at), or the city they look at.
-func (a *App) PostWhereOf(ctx context.Context, customerID int64, at *LatLng, viewing, orderID int64, lang string) (*PostWhere, error) {
+func (a *App) PostWhereOf(ctx context.Context, customerID int64, at *LatLng, viewing int64, orderNo, lang string) (*PostWhere, error) {
 	rules, err := a.communityRules(ctx)
 	if err != nil {
 		return nil, err
@@ -189,9 +189,9 @@ func (a *App) PostWhereOf(ctx context.Context, customerID int64, at *LatLng, vie
 	}
 	out := &PostWhere{}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if orderID != 0 {
+		if orderNo != "" {
 			var branchID int64
-			err := tx.QueryRow(ctx, `SELECT o.branch_id FROM orders o WHERE o.id = $2 AND `+tagOrderSQL, customerID, orderID).Scan(&branchID)
+			err := tx.QueryRow(ctx, `SELECT o.branch_id FROM orders o WHERE o.order_no = $2 AND `+tagOrderSQL, customerID, orderNo).Scan(&branchID)
 			if isNoRows(err) {
 				return errTagNotYours
 			}

@@ -63,7 +63,7 @@ func termsOf(b *Branch, loc *Location) *DeliveryTerms {
 		return &DeliveryTerms{}
 	}
 	return &DeliveryTerms{Deliverable: true, Fee: loc.Zone.Fee, MinOrder: max(b.MinOrderAmount, loc.Zone.MinOrder),
-		EtaMinutes: loc.Zone.EtaMinutes}
+		EtaMinutes: b.etaFor(loc.Zone.EtaMinutes)}
 }
 
 // DeliveryTermsAt answers a customer's "do you deliver here?".

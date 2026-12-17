@@ -67,7 +67,7 @@ func pickupOrder(t *testing.T, f *fixture, c *client) int64 {
 		"items": []map[string]any{{"item_id": f.itemID, "qty": 2}}})
 	out := c.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"], "customer_name": "Ann"},
 		"Idempotency-Key", uniq("key"))
-	return int64(out["order_id"].(float64))
+	return placedID(t, out)
 }
 
 // moneyOK is docs/PRICING_CHECK.md's check of one order (app's checked).
@@ -197,7 +197,7 @@ func TestOpenOrderWritesHTTP(t *testing.T) {
 	erp := newOpenCall(t, token)
 	cust := verifiedCustomer(t)
 	id := pickupOrder(t, f, cust)
-	path := fmt.Sprintf("/orders/%d", id)
+	path := "/orders/" + orderNo(t, id)
 
 	// every write needs its Idempotency-Key
 	erp.write(422, "VALIDATION", "POST", path+"/accept", map[string]any{})
@@ -207,7 +207,7 @@ func TestOpenOrderWritesHTTP(t *testing.T) {
 	if fmt.Sprint(out["error"].(map[string]any)["details"]) != "map[permissions:[order.handle]]" {
 		t.Fatalf("lacks: %v", out)
 	}
-	newOpenCall(t, token).write(404, "NOT_FOUND", "POST", fmt.Sprintf("/orders/%d/accept", pickupOrder(t, other, cust)), map[string]any{},
+	newOpenCall(t, token).write(404, "NOT_FOUND", "POST", "/orders/"+orderNo(t, pickupOrder(t, other, cust))+"/accept", map[string]any{},
 		"Idempotency-Key", uniq("k"))
 
 	// accepted once; the same key again answers the same, marked replayed;
@@ -215,7 +215,7 @@ func TestOpenOrderWritesHTTP(t *testing.T) {
 	k1 := uniq("k")
 	h, out, raw := erp.write(200, "", "POST", path+"/accept", map[string]any{"expected_version": 0}, "Idempotency-Key", k1)
 	d := out["data"].(map[string]any)
-	if d["acceptance_status"] != "accepted" || d["id"] != fmt.Sprint(id) || h.Get("Idempotent-Replayed") != "" {
+	if d["acceptance_status"] != "accepted" || d["id"] != orderNo(t, id) || h.Get("Idempotent-Replayed") != "" {
 		t.Fatalf("accepted: %s", raw)
 	}
 	moneyOK(t, "accepted", id)
@@ -255,7 +255,7 @@ func TestOpenOrderWritesHTTP(t *testing.T) {
 
 	// another order: cancelled with a reason, rejected with one
 	id2 := pickupOrder(t, f, cust)
-	p2 := fmt.Sprintf("/orders/%d", id2)
+	p2 := "/orders/" + orderNo(t, id2)
 	erp.write(422, "VALIDATION", "POST", p2+"/reject", map[string]any{}, "Idempotency-Key", uniq("k"))
 	erp.write(200, "", "POST", p2+"/accept", nil, "Idempotency-Key", uniq("k"))
 	erp.write(422, "VALIDATION", "POST", p2+"/cancel", map[string]any{"reason": " "}, "Idempotency-Key", uniq("k"))
@@ -265,7 +265,7 @@ func TestOpenOrderWritesHTTP(t *testing.T) {
 	}
 	moneyOK(t, "cancelled", id2)
 	id3 := pickupOrder(t, f, cust)
-	_, out, _ = erp.write(200, "", "POST", fmt.Sprintf("/orders/%d/reject", id3), map[string]any{"reason": "太忙"}, "Idempotency-Key", uniq("k"))
+	_, out, _ = erp.write(200, "", "POST", "/orders/"+orderNo(t, id3)+"/reject", map[string]any{"reason": "太忙"}, "Idempotency-Key", uniq("k"))
 	if d = out["data"].(map[string]any); d["acceptance_status"] != "rejected" {
 		t.Fatalf("rejected: %v", d)
 	}

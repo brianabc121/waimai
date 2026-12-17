@@ -23,7 +23,7 @@ type CreditEntry struct {
 	Kind      string    `json:"kind"` // refund, spend, return, revoke
 	Amount    int64     `json:"amount"`
 	Balance   int64     `json:"balance"`
-	OrderID   int64     `json:"order_id"`
+	OrderID   int64     `json:"order_id,omitempty"` // the store's view only (docs/ORDER_NO_DESIGN.md §5.2)
 	PublicNo  string    `json:"public_no"`
 	BrandName string    `json:"brand_name"`
 	RefundID  int64     `json:"refund_id"`
@@ -177,6 +177,7 @@ func (a *App) MyStoreCreditEntries(ctx context.Context, customerID, branchID int
 		if err != nil {
 			return nil, err
 		}
+		e.OrderID = 0 // the customer's page: no internal ids
 		out = append(out, e)
 	}
 	return out, rows.Err()

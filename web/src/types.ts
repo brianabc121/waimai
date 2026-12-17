@@ -190,9 +190,13 @@ export interface Totals {
   // of the dishes still charged (9000 = 10% off), staff_discount what it took off, round_off
   // what the round-off or the typed amount took off what is paid
   adj_percent_bp?: number; staff_discount?: number; adj_mode?: '' | 'round' | 'set_total'; round_off?: number
+  // what the cash was rounded by when it was taken (docs/CASH_CHANGE_DESIGN.md §5.2): off, less than 0 when rounded up
+  cash_round?: number
 }
 export interface PayChannel { id: number; country: string; name: string; names: Record<string, string>; icon_url: string; sort: number; active: boolean; stores?: number; uses?: number }
-export interface PayOptions { cash: boolean; card: boolean; channels: PayChannel[]; all: PayChannel[]; off: number[]; reasons: string[] | null; country: string }
+export interface PayOptions { cash: boolean; card: boolean; channels: PayChannel[]; all: PayChannel[]; off: number[]; reasons: string[] | null; country: string
+  // taking cash to the smallest unit (docs/CASH_CHANGE_DESIGN.md §5.2): the store's switch, the country's rule once checked
+  cash_rounding?: boolean; cash_unit?: number; cash_mode?: 'down' | 'nearest'; currency?: string }
 export interface Adjust { percent_bp: number; mode: '' | 'round' | 'set_total'; amount: number; reason: string }
 export interface PayChoice { type: 'cash' | 'card' | 'online'; channel_id: number }
 export interface LineOption { option_id?: number; group: string; group_en: string; name: string; name_en: string; price_delta: number; group_tr?: string; name_tr?: string; qty?: number; topping?: boolean
@@ -252,7 +256,8 @@ export interface OrderItem {
 export interface Aftersale { id: number; reason: string; detail: string; status: 'open' | 'resolved' | 'declined'; reply: string; created_at: string; handled_at: string | null }
 export interface OrderStore { slug: string; name: string; name_en: string; name_tr?: string; phone: string; address: string; logo_url: string }
 export interface OrderCard {
-  token: string; public_no: string; store: OrderStore; service_type: 'delivery' | 'pickup'; display_status: string
+  // the platform-wide order number (docs/ORDER_NO_DESIGN.md)
+  token: string; order_no: string; public_no: string; store: OrderStore; service_type: 'delivery' | 'pickup'; display_status: string
   created_at: string; timezone: string; total: number; currency: string; item_count: number
   items: { name: string; name_en: string; name_tr?: string; qty: number; image_url: string }[]
   can_review: boolean; reviewed: boolean; aftersale: '' | 'open' | 'resolved' | 'declined'
@@ -268,6 +273,11 @@ export interface DeliveryTask {
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
   picked_up_at?: string | null; arrived_at?: string | null
 }
+// an order found by its order number or the tail of it (docs/ORDER_NO_DESIGN.md §4.6)
+export interface OrderHit {
+  id: number; order_no: string; public_no: string; kind: string; order_type: string; service_type: string
+  display_status: string; total: number; currency: string; created_at: string; timezone: string
+}
 export interface Cash {
   id: number; order_id: number; public_no: string; rider_name: string; amount_due: number; amount_collected: number
   reconcile_status: string; amount_returned: number | null; note: string; created_at: string
@@ -275,7 +285,8 @@ export interface Cash {
   short?: number; late_cash?: number; waived?: number
 }
 export interface Order {
-  id: number; branch_id: number; public_no: string
+  // order_no: the platform-wide order number, 20 digits (docs/ORDER_NO_DESIGN.md); public_no: the store's own
+  id: number; branch_id: number; order_no: string; public_no: string
   // the store's number of the day, #23 (docs/ORDER_SEQ_DESIGN.md): seq.ts writes it
   day_seq?: number; seq_day?: string; seq_today?: boolean
   service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit' | 'home'
@@ -304,6 +315,10 @@ export interface Order {
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
   relay_id?: number; relay_title?: string
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
+  // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
+  cash_tender?: number
+  // what is left to take in cash once rounded to the country's smallest unit, when not due; by how much (docs/CASH_CHANGE_DESIGN.md §5.2)
+  cash_due?: number; cash_off?: number
   pay_method?: string; table_tags?: string[]
   // how it was paid and who gave the discount at checkout (staff only)
   pay_type?: '' | 'cash' | 'card' | 'online' | 'platform' | 'credit'; pay_channel_id?: number; adj_reason?: string; adj_by?: string; adj_approved_by?: string; adj_at?: string | null
@@ -355,7 +370,9 @@ export interface ChangeAmount { collect_from: number; collect_to: number; total_
 // the order priced with a discount at checkout and what it does to what is left to take (docs/CASH_CHANGE_DESIGN.md §4.3)
 export interface AdjustDoor {
   departed: boolean; set_off_at?: string; rider?: string; total_from: number
-  collect_from: number; collect_to: number; credit_back: number; overpaid_from: number; overpaid_to: number; rider_cash: number
+  collect_from: number; collect_to: number; credit_back: number; overpaid_from: number; overpaid_to: number
+  // what the rider holds of the store's cash (LQ10): taken and not handed in, and the change float out (rider_float)
+  rider_cash: number; rider_float: number
 }
 export type AdjustPreview = Totals & { door?: AdjustDoor }
 // rider_id: a rider had the order when its address changed, so it is marked out until they say they saw it
@@ -566,13 +583,52 @@ export interface StaffMember { id: number; username: string; display_name: strin
 export interface QueuedRider extends RiderInfo {
   state: 'in' | 'away' | 'out' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
   carrying: number; waiting: number; next: boolean
+  // the store's cash the rider holds (LQ10): taken at the door and not handed back yet (cash_taken, PS1) and the
+  // change float out (float, LQ8); float_short: the gap of floats that came back short, still in their name;
+  // no_float: on duty, the store gives a float and they have none now (docs/CASH_CHANGE_DESIGN.md §5.4)
+  cash_held: number; cash_taken: number; float: number; float_short: number; no_float: boolean
+  // trip_change: the change to give on the orders given to them and not delivered, from what the customers said they
+  // pay with (LQ7); the desk warns when it is more than cash_held and lets them go
+  trip_change: number
 }
+// The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
+// (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).
+export interface MyCash {
+  branch_id: number; branch: string; currency: string; taken: number; pending: number; float: number; held: number; short: number
+}
+// The store's change float for riders (§5.4, Q14, Q15): what a rider is given unless typed otherwise (the store's own,
+// else the country's suggestion), how to make it up (v: a note or coin in cents, n: how many), when it comes back.
+export interface FloatPiece { v: number; n: number }
+export interface FloatSettings { default: number; own: number | null; suggest: number; mix: FloatPiece[]; return: 'shift' | 'trip' }
+// A float given to a rider: out, back in full, or short (its gap in the rider's name until handed in or let go).
+export interface RiderFloat { id: number; rider_id: number; rider_name: string; currency: string; amount: number; given_by: string
+  given_at: string; status: 'out' | 'returned' | 'short'; returned: number; returned_by: string; returned_at: string | null
+  settle: '' | 'paid' | 'waived'; settle_note: string; settled_at: string | null; gap: number }
 // The dispatch desk (§6, §14): the delivery orders, when each was promised, the riders in turn, the orders handed
 // over whose rider is still at the store, the most a trip holds before it warns, and the counts on top.
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
   trip_max: number; pending: number; delivered_today: number; now: string
+  // to collect at the door under the middle and right columns, added up by the server (PS1)
+  due_mid: number; due_right: number
+  // outside couriers on the way by order (PS5); packed orders on the same way as another (Q7); how busy (Q14)
+  couriers: Record<string, CourierJob> | null; near: Record<string, NearOrder> | null; busy: DispatchBusy
+  // the riders' change float (LQ8)
+  float: FloatSettings
 }
+// An order sent with an outside courier (§20): the fee is for reference only (PS5).
+export interface CourierJob { id: number; order_id: number; service: string; ref: string; track_url: string; fee: number
+  currency: string; status: 'active' | 'done' | 'cancelled'; note: string; created_at: string; ended_at: string | null }
+// Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).
+export interface NearOrder { with: number; no: string; zone: boolean; m: number }
+// How busy the store says it is: 0 quiet … 3 very busy, and the minutes each adds.
+export interface DispatchBusy { level: number; minutes: number[]; since: string | null }
+// A rider back at the store (§19): the orders confirmed, the cash they hold after; a hand-in done.
+// What a rider holds (PS1, LQ10): owed is the cash taken at the door, float the change float, held the two together,
+// short the gap of floats come back short.
+export interface RiderCash { owed: number; pending: number; float: number; held: number; short: number }
+export interface RiderBackResult extends RiderCash { orders: Order[] }
+export interface HandInResult { owed: number; returned: number; count: number; float: number }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean

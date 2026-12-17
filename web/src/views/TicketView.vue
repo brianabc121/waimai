@@ -18,6 +18,8 @@ import { lineTagRows, orderNoteText } from '../notes'
 import { extend } from '../i18n'
 import { seqText } from '../seq'
 import '../seqWords'
+import { orderNoText } from '../orderNo'
+import '../orderNoWords'
 
 // A browser-printable ticket (80mm-friendly). There is no printer integration
 // in the first version; staff print from the browser when they need paper.
@@ -113,6 +115,9 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
       <p><b>{{ t('tk.group_join') }}</b></p>
       <p v-if="group.gift">{{ t('tk.group_gift', { what: group.gift }) }}</p>
     </div>
+    <!-- the customer's receipt ends with the order number in small print (docs/ORDER_NO_DESIGN.md Q8):
+         what to read out to the store or the platform's support; a batch or a void slip is for the kitchen -->
+    <p v-if="!batch && o.order_no" class="tk-no" data-testid="ticket-order-no">{{ t('on.id') }} {{ orderNoText(o.order_no) }}</p>
   </div>
 </template>
 
@@ -130,4 +135,5 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
 hr { border: 0; border-top: 1px dashed #000; margin: 8px 0; }
 .gqr { text-align: center; }
 .gqr img { width: 32mm; height: 32mm; image-rendering: pixelated; }
+.tk-no { text-align: center; font-size: 11px; margin-top: 8px; letter-spacing: .02em; }
 </style>

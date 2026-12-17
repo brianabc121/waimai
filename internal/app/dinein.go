@@ -45,6 +45,7 @@ type TableDevice struct {
 type SessionSummary struct {
 	ID       int64  `json:"id"`
 	OrderID  int64  `json:"order_id"`
+	OrderNo  string `json:"order_no"`
 	PublicNo string `json:"public_no"`
 	// DaySeq: the table's number of the day, from its first round (docs/ORDER_SEQ_DESIGN.md §5.1)
 	DaySeq    *int      `json:"day_seq,omitempty"`
@@ -142,7 +143,7 @@ func (a *App) SaveTable(ctx context.Context, branchID, id int64, in TableInput) 
 // ListTables returns the branch's tables with their open session, if any.
 func (a *App) ListTables(ctx context.Context, branchID int64) ([]Table, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.name, t.qr_token, t.active, t.sort, t.area, t.seats,
-		s.id, s.order_id, o.public_no, o.day_seq, s.guests, s.opened_at, o.total,
+		s.id, s.order_id, o.order_no, o.public_no, o.day_seq, s.guests, s.opened_at, o.total,
 		(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled'),
 		(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled' AND i.served_at IS NULL),
 		(SELECT COALESCE(sum(i.qty), 0) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled' AND i.served_at IS NULL),
@@ -159,18 +160,18 @@ func (a *App) ListTables(ctx context.Context, branchID int64) ([]Table, error) {
 	for rows.Next() {
 		t := Table{Devices: []TableDevice{}}
 		var sid, oid *int64
-		var no *string
+		var no, orderNo *string
 		var guests, items, unserved, unservedQty, rounds, daySeq *int
 		var opened *time.Time
 		var total *int64
 		var tags []string
-		if err := rows.Scan(&t.ID, &t.Name, &t.QRToken, &t.Active, &t.Sort, &t.Area, &t.Seats, &sid, &oid, &no, &daySeq, &guests, &opened,
+		if err := rows.Scan(&t.ID, &t.Name, &t.QRToken, &t.Active, &t.Sort, &t.Area, &t.Seats, &sid, &oid, &orderNo, &no, &daySeq, &guests, &opened,
 			&total, &items, &unserved, &unservedQty, &rounds, &tags); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if sid != nil {
-			t.Session = &SessionSummary{ID: *sid, OrderID: *oid, PublicNo: *no, DaySeq: daySeq, Guests: *guests, OpenedAt: *opened,
+			t.Session = &SessionSummary{ID: *sid, OrderID: *oid, OrderNo: *orderNo, PublicNo: *no, DaySeq: daySeq, Guests: *guests, OpenedAt: *opened,
 				Total: *total, ItemCount: *items, Unserved: *unserved, UnservedQty: *unservedQty, Rounds: *rounds, Tags: tags}
 			if t.Session.Tags == nil {
 				t.Session.Tags = []string{}
@@ -814,7 +815,12 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 				in.AmountReceived = due // a card or an online payment is for the exact amount
 			}
 		}
-		if in.AmountReceived < due {
+		// cash taken to the smallest unit of the country (LQ4)
+		cashOff, err := counterCash(ctx, tx, o.ID, due, in.PayType)
+		if err != nil {
+			return err
+		}
+		if in.AmountReceived < due-cashOff {
 			return ErrValidation("the amount received is less than the bill")
 		}
 		// The dine-in promotion takes its quota only now: an open table holds none.
@@ -850,6 +856,13 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 				"round_off": adjusted.Totals.RoundOff}); err != nil {
 				return err
 			}
+		}
+		// the cash rounded now it is taken, after the discount (LQ5)
+		if cashOff != 0 {
+			if _, err := takeCash(ctx, tx, o.ID, due, actor); err != nil {
+				return err
+			}
+			total -= cashOff
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='dined', payment_status='paid',
 			amount_received=$2, payment_note=$3, pay_method=$4, pay_type=$5, pay_channel_id=$6, completed_at=now(),

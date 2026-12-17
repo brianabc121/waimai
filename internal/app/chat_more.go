@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"log"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 // Chat, second part: pictures, order cards, quick replies and the answer a
@@ -20,6 +23,10 @@ type chatCard struct {
 	T     string `json:"t"`               // image, order, cards or sticker
 	Token string `json:"token,omitempty"` // of a picture uploaded with AddChatImage
 	Order int64  `json:"order,omitempty"`
+	// No names an order by its number (docs/ORDER_NO_DESIGN.md §5.2): what a
+	// customer's page sends, having no internal ids. orderCardByNo turns it
+	// into Order before the message is checked and kept.
+	No string `json:"no,omitempty"`
 	// ID is a sticker's number (stickers.go); its name and files are looked up
 	ID int64 `json:"id,omitempty"`
 	// C are the cards of a card message (cards.go). The names the browser
@@ -239,4 +246,36 @@ func (a *App) chatAutoReply(ctx context.Context, branchID, customerID int64) {
 	if err := a.sendText(ctx, branchIM(branchID), customerIM(customerID), text, `{"auto":true}`); err != nil {
 		log.Printf("chat: automatic answer of store %d: %v", branchID, err)
 	}
+}
+
+// orderCardByNo turns an order card that names its order by number
+// ({"t":"order","no":"2026…"}) into the one kept, by the order's id. Whose
+// order it is is checked after, as for any order card; a number no order has
+// is answered the same as someone else's order.
+func (a *App) orderCardByNo(ctx context.Context, h *ChatIn) error {
+	if h.ContentType != imCustom {
+		return nil
+	}
+	var c struct {
+		Data string `json:"data"`
+	}
+	var card chatCard
+	if json.Unmarshal([]byte(h.Content), &c) != nil || json.Unmarshal([]byte(c.Data), &card) != nil || card.T != "order" || card.No == "" {
+		return nil
+	}
+	no := orderno.Digits(card.No)
+	var id int64
+	if orderno.Valid(no) {
+		if err := a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM orders WHERE order_no=$1), 0)`, no).Scan(&id); err != nil {
+			return err
+		}
+	}
+	if id == 0 {
+		return ErrValidation("the picture or the order does not belong to this conversation")
+	}
+	card.No, card.Order = "", id
+	data, _ := json.Marshal(card)
+	content, _ := json.Marshal(map[string]string{"data": string(data)})
+	h.Content = string(content)
+	return nil
 }

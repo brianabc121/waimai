@@ -116,7 +116,7 @@ func (s *Server) parcelReturn(c *gin.Context) {
 	if slug, phone, ok := s.parcelSignedIn(c); ok {
 		in.Lang = reqLang(c)
 		out, err := s.App.RequestReturn(c, slug, c.Query("try"), phone, c.GetHeader("Idempotency-Key"), in)
-		reply(c, out, err)
+		reply(c, out.ForCustomer(), err) // its order number, not our running number (docs/ORDER_NO_DESIGN.md §5.2)
 	}
 }
 

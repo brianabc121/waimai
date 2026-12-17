@@ -35,6 +35,7 @@ extend({
   'ab.err.PIN_REQUIRED': ['请填写经纬度，或者在地图上选', 'Give a latitude and longitude, or pick on the map'],
   'ab.err.ADDRESS_REQUIRED': ['请填写详细地址（最多 300 字）', 'Give the address (up to 300 characters)'],
   'ad.mall': ['商城', 'Marketplace'], 'ad.coupons': ['平台优惠券', 'Platform coupons'], 'ad.chats': ['所有会话', 'All chats'], 'ad.support': ['平台客服', 'Platform support'],
+  'ad.ord.nav': ['订单查询', 'Find an order'],
   'adm.intro': ['商城首页按顾客的位置列出能送到的店。这里管顶部的活动图、分类，以及哪些店在商城里展示。', 'The marketplace lists the stores that deliver to where the customer is. Manage its banners, its categories and which stores show.'],
   'adm.open': ['打开商城', 'Open the marketplace'],
   'adm.banners': ['活动图', 'Banners'], 'adm.banners_hint': ['最多 5 张，按排序从小到大轮播。没有图片的用主题色显示。', 'Up to 5, shown in order. One without a picture is drawn in the theme colour.'],

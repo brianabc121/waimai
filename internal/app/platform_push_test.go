@@ -2,11 +2,11 @@ package app_test
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 // The delivery platforms' pushed orders (docs/OPEN_API_DESIGN.md §7, rules
@@ -79,10 +79,24 @@ func pushOn(t *testing.T, s *store, accept string) *pushFixture {
 	return &pushFixture{s: s, grab: grab, partner: p, shop: shop}
 }
 
-func mustID(t *testing.T, s string) int64 {
+// orderNoOf is an order's number (订单编号), as the partners hear it.
+func orderNoOf(t *testing.T, id int64) string {
 	t.Helper()
-	id, err := strconv.ParseInt(s, 10, 64)
-	noErr(t, err)
+	var no string
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT order_no FROM orders WHERE id=$1`, id).Scan(&no))
+	return no
+}
+
+// pushedOrder is our id of the order a partner was answered with: the
+// answer's order_id is the order's number (订单编号), never our id
+// (docs/ORDER_NO_DESIGN.md §6.4).
+func pushedOrder(t *testing.T, no string) int64 {
+	t.Helper()
+	if !orderno.Valid(no) {
+		t.Fatalf("the partner's order_id %q is not an order number", no)
+	}
+	var id int64
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT id FROM orders WHERE order_no=$1`, no).Scan(&id))
 	return id
 }
 
@@ -124,7 +138,7 @@ func TestPlatformPushAtPlatformPrices(t *testing.T) {
 	no := uniq("GF-")
 	r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37600), nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	checked(t, "KF-S1 推单", id)
 	// KF-S1 by hand: 446.00 of goods, the store's 50.00 as 45.96 / 4.04, tax
 	// 42.43 as 39.01 / 3.42, paid 376.00; commission 30% × 396.00 = 118.80,
@@ -240,7 +254,7 @@ func TestPlatformPushAmountMismatch(t *testing.T) {
 	no := uniq("GF-")
 	r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37550), nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	checked(t, "KF-S2 金额不符", id)
 	if r.AmountCheck != "mismatch" || r.OurTotal != 37600 || r.PlatformPaid != 37550 || r.Difference != 50 || r.Total != 37600 ||
 		r.Commission != 11880 || r.Payout != 27720 {
@@ -307,7 +321,7 @@ func TestPlatformPushUnmatchedLine(t *testing.T) {
 		CustomerPaid: i64p(45500)}
 	r, err := a.PushOrder(ctx, f.partner, in, nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	checked(t, "KF-S3 有未对应商品", id)
 	// KF-S3 by hand: 455.00, tax 48.75 as 43.93 / 4.82; commission 136.50,
 	// payout 318.50
@@ -371,7 +385,7 @@ func TestPlatformPushUnmatchedLine(t *testing.T) {
 	in.CustomerPaid = i64p(4500)
 	r, err = a.PushOrder(ctx, f.partner, in, nil)
 	noErr(t, err)
-	id2 := mustID(t, r.OrderID)
+	id2 := pushedOrder(t, r.OrderID)
 	checked(t, "KF-S3 对上以后", id2)
 	if r.UnmatchedLines != 0 || r.Total != 4500 {
 		t.Fatalf("matched since: %+v", r)
@@ -389,7 +403,7 @@ func TestPlatformPushGivenCommission(t *testing.T) {
 	in.Commission = i64p(10000)
 	r, err := a.PushOrder(ctx, f.partner, in, nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	checked(t, "平台给佣金 100.00", id)
 	// 396.00 − 100.00 = 296.00
 	if r.Commission != 10000 || r.Payout != 29600 {
@@ -438,7 +452,7 @@ func TestPlatformPushStoreAccepts(t *testing.T) {
 	no := uniq("GF-")
 	r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37600), nil)
 	noErr(t, err)
-	id := mustID(t, r.OrderID)
+	id := pushedOrder(t, r.OrderID)
 	checked(t, "在河马接单：待接单", id)
 	if r.Status != "pending" {
 		t.Fatalf("waiting: %+v", r)

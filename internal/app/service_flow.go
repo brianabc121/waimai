@@ -1740,7 +1740,13 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 				cashTips = tipSum
 			}
 		}
-		if in.AmountReceived < due+cashTips {
+		// the bill's cash taken to the smallest unit of the country (LQ4);
+		// the tips are as given
+		cashOff, err := counterCash(ctx, tx, s.ID, due, in.PayType)
+		if err != nil {
+			return err
+		}
+		if in.AmountReceived < due-cashOff+cashTips {
 			return ErrValidation("the amount received is less than the bill")
 		}
 		// what was handed over for the bill: the change is worked out from it
@@ -1772,6 +1778,13 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 				"total_after": total, "staff_discount": adjusted.Totals.StaffDiscount, "round_off": adjusted.Totals.RoundOff}); err != nil {
 				return err
 			}
+		}
+		// the cash rounded now it is taken, after the discount (LQ5)
+		if cashOff != 0 {
+			if _, err := takeCash(ctx, tx, s.ID, due, actor); err != nil {
+				return err
+			}
+			total -= cashOff
 		}
 		// what nobody ticked off was done as booked
 		if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='done', started_at=COALESCE(started_at, LEAST(starts_at, now())),

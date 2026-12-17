@@ -502,6 +502,7 @@ func (s *Server) Router() *gin.Engine {
 	// customer
 	api.GET("/config", s.publicConfig)
 	api.GET("/stores/:slug", s.cdnImages, s.storefront)
+	api.GET("/cash-rules", s.cashRule)
 	api.POST("/stores/:slug/locate", s.limit(s.publicWrites), s.locate)
 	api.GET("/address-suggest", s.limit(s.mallLimit), s.addressSuggest)
 	api.POST("/address-book/:id/report", s.limit(s.publicWrites), s.reportBookAddress)
@@ -574,6 +575,7 @@ func (s *Server) Router() *gin.Engine {
 
 	// merchant order desk
 	auth.GET("/merchant/branches/:bid/orders", s.listOrders)
+	auth.GET("/merchant/branches/:bid/order-lookup", s.orderLookup)
 	auth.GET("/merchant/branches/:bid/events", s.branchEvents)
 	auth.GET("/merchant/branches/:bid/riders", s.listRiders)
 	auth.GET("/merchant/orders/:id", s.getOrder)
@@ -605,6 +607,18 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/unassign", s.unassignRider)
 	auth.POST("/merchant/orders/:id/undo-handoff", s.undoHandoff)
 	auth.POST("/merchant/orders/:id/staff-fail", s.staffFail)
+	// a rider back at the store: the orders they carried, the cash they hold (PS2, PS3)
+	auth.POST("/merchant/branches/:bid/riders/:rid/back", s.riderBack)
+	auth.POST("/merchant/branches/:bid/riders/:rid/hand-in", s.riderHandIn)
+	// the riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, LQ8–LQ10)
+	auth.POST("/merchant/branches/:bid/riders/:rid/float", s.riderFloat)
+	auth.POST("/merchant/branches/:bid/riders/:rid/float/return", s.riderFloatReturn)
+	auth.POST("/merchant/rider-floats/:id/settle", s.settleFloat)
+	// an outside courier, how busy the store is (PS5–PS7)
+	auth.PUT("/merchant/branches/:bid/dispatch/busy", s.dispatchBusy)
+	auth.POST("/merchant/orders/:id/courier", s.courierHand)
+	auth.POST("/merchant/orders/:id/courier/done", s.courierDone)
+	auth.POST("/merchant/orders/:id/courier/cancel", s.courierCancel)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)
@@ -735,6 +749,7 @@ func (s *Server) Router() *gin.Engine {
 	// platform admin
 	admin := auth.Group("/admin", requireAdmin)
 	s.adminRoutes(admin)
+	s.adminOrderRoutes(admin)
 	s.licenceAdminRoutes(admin)
 	s.meAdminRoutes(admin)
 	s.mallAdminRoutes(admin)

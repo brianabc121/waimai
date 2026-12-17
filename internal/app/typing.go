@@ -17,11 +17,14 @@ import (
 
 // Typing is the hint, as the side told reads it.
 type Typing struct {
-	Kind  string `json:"k"`            // store, support, rider, deal, job
-	ID    int64  `json:"id,omitempty"` // the conversation as that side knows it
-	Party string `json:"p,omitempty"`  // support, for the platform: c_<id> or s_<id>
-	Who   string `json:"w"`            // customer, store, platform, rider, bot
-	Secs  int    `json:"s,omitempty"`  // how long it holds; 6 when 0
+	Kind string `json:"k"`            // store, support, rider, deal, job
+	ID   int64  `json:"id,omitempty"` // the conversation as that side knows it
+	// No is a rider chat's order number: the customer's page knows it so
+	// (docs/ORDER_NO_DESIGN.md §5.2)
+	No    string `json:"no,omitempty"`
+	Party string `json:"p,omitempty"` // support, for the platform: c_<id> or s_<id>
+	Who   string `json:"w"`           // customer, store, platform, rider, bot
+	Secs  int    `json:"s,omitempty"` // how long it holds; 6 when 0
 }
 
 // TypingGap is how often a page may say it is still writing. Pages say it
@@ -203,9 +206,10 @@ func (a *App) RiderChatTyping(ctx context.Context, v RiderChatViewer, orderID in
 	if err != nil || t.former || !t.open(a.riderChatWindow()) {
 		return err
 	}
-	ty := &Typing{Kind: InboxRider, ID: orderID, Who: side}
-	ev := Event{Typing: ty, CustomerID: t.CustomerID}
+	// the rider knows the order by its id, the customer by its number
+	ev := Event{Typing: &Typing{Kind: InboxRider, No: t.OrderNo, Who: side}, CustomerID: t.CustomerID}
 	if side == "customer" {
+		ty := &Typing{Kind: InboxRider, ID: orderID, Who: side}
 		if t.RiderID == 0 {
 			return nil
 		}

@@ -130,9 +130,10 @@ type AdjustDoor struct {
 	// back once the customer has it (P6).
 	OverpaidFrom int64 `json:"overpaid_from"`
 	OverpaidTo   int64 `json:"overpaid_to"`
-	// RiderCash is the cash the rider took at doors and has not handed in
-	// (LQ10; the change float comes with batch 3).
-	RiderCash int64 `json:"rider_cash"`
+	// RiderCash is the store's cash the rider holds (LQ10): taken at doors
+	// and not handed in, and the change float out (RiderFloat, LQ8).
+	RiderCash  int64 `json:"rider_cash"`
+	RiderFloat int64 `json:"rider_float"`
 }
 
 // PreviewOrderAdjust prices an order with a discount at checkout, without
@@ -166,7 +167,7 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 		if _, credit0, d.OverpaidFrom, err = paySide(ctx, tx, o.ID); err != nil {
 			return err
 		}
-		if d.CollectFrom, err = doorDue(ctx, tx, o.ID); err != nil {
+		if d.CollectFrom, err = cashDoorDue(ctx, tx, o.ID); err != nil {
 			return err
 		}
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, o.BranchID))
@@ -179,19 +180,23 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 		if _, credit1, d.OverpaidTo, err = paySide(ctx, tx, o.ID); err != nil {
 			return err
 		}
-		if d.CollectTo, err = doorDue(ctx, tx, o.ID); err != nil {
+		if d.CollectTo, err = cashDoorDue(ctx, tx, o.ID); err != nil {
 			return err
 		}
 		d.CreditBack = max(0, credit0-credit1)
 		if departed {
+			var taken int64
 			if err := tx.QueryRow(ctx, `SELECT o.handed_off_at, COALESCE(u.display_name, ''),
 					COALESCE((SELECT sum(c.amount_collected) FROM cash_collections c WHERE c.branch_id = o.branch_id
-						AND c.rider_id = t.rider_id AND c.reconcile_status = 'pending'), 0)
+						AND c.rider_id = t.rider_id AND c.reconcile_status = 'pending'), 0)::bigint,
+					COALESCE((SELECT sum(f.amount) FROM rider_floats f WHERE f.branch_id = o.branch_id
+						AND f.rider_id = t.rider_id AND f.status = 'out'), 0)::bigint
 				FROM orders o LEFT JOIN delivery_tasks t ON t.id = (SELECT max(x.id) FROM delivery_tasks x WHERE x.order_id = o.id
 					AND x.status <> 'cancelled')
-				LEFT JOIN users u ON u.id = t.rider_id WHERE o.id=$1`, o.ID).Scan(&d.SetOffAt, &d.Rider, &d.RiderCash); err != nil {
+				LEFT JOIN users u ON u.id = t.rider_id WHERE o.id=$1`, o.ID).Scan(&d.SetOffAt, &d.Rider, &taken, &d.RiderFloat); err != nil {
 				return err
 			}
+			d.RiderCash = taken + d.RiderFloat
 		}
 		out.Door = d
 		return errQuoted
@@ -242,7 +247,7 @@ func amountChange(raw []byte, totalFrom, totalTo *int64, why string) *ChangeAmou
 // customer's message. collect0 is what was left to take at the door before.
 func (a *App) amountChanged(ctx context.Context, tx pgx.Tx, o *lockedOrder, changeID, collect0, totalTo int64, why string,
 	actor Actor) (int64, error) {
-	collect1, err := doorDue(ctx, tx, o.ID)
+	collect1, err := cashDoorDue(ctx, tx, o.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -293,8 +298,14 @@ func (a *App) amountChanged(ctx context.Context, tx pgx.Tx, o *lockedOrder, chan
 			if r := []rune(body); len(r) > 160 {
 				body = string(r[:159]) + "…"
 			}
+			title := "sys.push.rider.amount_changed"
+			if short, err := tenderShort(ctx, tx, o.ID, collect1); err != nil {
+				return 0, err
+			} else if short {
+				title = "sys.push.rider.tender_short" // LQ7
+			}
 			if err := enqueue(ctx, tx, "push", pushJob{UserID: riderID, Message: PushMessage{
-				TitleKey: "sys.push.rider.amount_changed", Body: body, Tag: fmt.Sprintf("order-%d", o.ID), URL: "/work"}}); err != nil {
+				TitleKey: title, Body: body, Tag: fmt.Sprintf("order-%d", o.ID), URL: "/work"}}); err != nil {
 				return 0, err
 			}
 		}

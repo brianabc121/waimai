@@ -27,7 +27,7 @@ export interface ClassItem { id: number; name: string; name_en: string; price: n
 export interface ClassRules { wait_min: number; late_min: number; deduct: boolean }
 export interface ClassWeek { from: string; days: number; timezone: string; sessions: ClassSession[]; items: ClassItem[]; rules: ClassRules }
 export interface StoreClasses { from: string; days: number; timezone: string; sessions: ClassSession[]; rules: ClassRules }
-export interface SeatResult { seat_id: number; status: SeatStatus; wait_pos?: number; order?: { order_id: number; public_no: string; access_token: string; status: string } }
+export interface SeatResult { seat_id: number; status: SeatStatus; wait_pos?: number; order?: { order_no: string; public_no: string; access_token: string; status: string } }
 
 export const SEAT_STATUSES = ['booked', 'waitlist', 'attended', 'cancelled', 'late_cancel', 'no_show', 'wait_expired'] as const
 export type SeatStatus = typeof SEAT_STATUSES[number]

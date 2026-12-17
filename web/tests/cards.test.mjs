@@ -20,15 +20,17 @@ test('readRefs keeps known kinds with numbers, each once, six at most', () => {
   assert.deepEqual(readRefs('[{"k":"item","id":1}]'), [])
   assert.deepEqual(readRefs([{ k: 'item', id: 1 }, { k: 'item', id: 2 }], 1), [{ k: 'item', id: 1 }])
   assert.equal(cardKey({ k: 'item', id: 12 }), cardKey({ k: 'item', id: 12, b: 0 }))
+  // an order card goes by its order number only, never by our running number (docs/ORDER_NO_DESIGN.md §5.2)
+  assert.deepEqual(readRefs([{ k: 'order', id: 31 }, { k: 'order', id: 31, n: '20261215123541482912' }, { k: 'order', n: '2026' }]),
+    [{ k: 'order', id: 0, n: '20261215123541482912' }])
 })
 
 test('the copied link of an order is its number, never the order page', () => {
   const at = { store: '/mall/s/yipinxiang', offers: '/mall/s/yipinxiang/offers' }
   const o = 'https://order.example.com'
-  const order = clipLinkFor(o, { k: 'order', id: 31 }, at, 'Hippo-1023')
-  assert.equal(order, 'https://order.example.com/orders?no=Hippo-1023')
+  const order = clipLinkFor(o, { k: 'order', id: 0, n: '20261215123541482912' }, at)
+  assert.equal(order, 'https://order.example.com/orders?no=20261215123541482912')
   assert.ok(!order.includes('/o/'))
-  assert.equal(clipLinkFor(o, { k: 'order', id: 31 }, at, 'A&B 1'), 'https://order.example.com/orders?no=A%26B%201')
   assert.equal(clipLinkFor(o, { k: 'item', id: 12, b: 3 }, at), 'https://order.example.com/mall/s/yipinxiang?item=12')
   assert.equal(clipLinkFor(o, { k: 'coupon', id: 5 }, at), 'https://order.example.com/mall/s/yipinxiang/offers?coupon=5')
   assert.equal(clipLinkFor(o, { k: 'mycoupon', id: 881 }, at), 'https://order.example.com/me/coupons?c=881')

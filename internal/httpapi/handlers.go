@@ -266,6 +266,10 @@ func customerView(o *app.Order) *app.Order {
 	if o.Parcel != nil {
 		o.Parcel.ForCustomer()
 	}
+	// the order's running number in our database would tell anyone how many
+	// orders the platform takes (docs/ORDER_NO_DESIGN.md §5.2, Q9): the
+	// customer knows the order by its order number and its link
+	o.ID = 0
 	return o
 }
 
@@ -550,6 +554,21 @@ func (s *Server) logout(c *gin.Context) {
 }
 
 // ---- merchant order desk ----
+
+// orderLookup finds the store's orders by their platform-wide number, whole
+// or its last 6 digits (docs/ORDER_NO_DESIGN.md §4.6, §6.2).
+func (s *Server) orderLookup(c *gin.Context) {
+	bid, ok := branchScope(c, pOrderRead)
+	if !ok {
+		return
+	}
+	hits, err := s.App.LookupOrderNo(c, bid, c.Query("q"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"orders": hits})
+}
 
 func (s *Server) listOrders(c *gin.Context) {
 	bid, ok := branchScope(c, pOrderView)
@@ -1292,7 +1311,13 @@ func (s *Server) listCash(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"collections": cash, "overpaid": over})
+	// the riders' change floats: out, short, and the last ones back (LQ9)
+	floats, err := s.App.ListFloats(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"collections": cash, "overpaid": over, "floats": floats})
 }
 
 // settleShort closes an order the rider collected too little for: the store
@@ -1461,7 +1486,13 @@ func (s *Server) riderTasks(c *gin.Context) {
 	for _, o := range orders {
 		riderView(o)
 	}
-	c.JSON(200, gin.H{"tasks": orders})
+	// the store's cash the rider holds, store by store (我的零钱 · 手里现金, LQ10)
+	cash, err := s.App.RiderMyCash(c, currentUser(c).ID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"tasks": orders, "cash": cash})
 }
 
 func (s *Server) riderEvents(c *gin.Context) {

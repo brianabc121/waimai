@@ -10,6 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
+import { cashKeys, cashRule, type CashRule } from '../cash'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
 import { dialOf, e164, localDigits, splitPhone } from '../dial'
@@ -836,7 +837,7 @@ const orderBody = () => ({
   scheduled_for: when.value || null, delivery_fee: service.value === 'delivery' ? feeOverride.value : null,
   note: orderNote.value, note_tag_ids: orderTags.value, staff_note: staffNote.value, accept: accept.value,
   adjust: adjust.value, pay: payChannel.value ? { type: 'online', channel_id: payChannel.value } : null,
-  force_stock: force.value,
+  force_stock: force.value, cash_tender: service.value === 'delivery' && !payChannel.value && tender.value ? tender.value : null,
 })
 
 // ---------- discount at checkout, paid online (docs/CHECKOUT_DISCOUNT_DESIGN.md §5, §6.2) ----------
@@ -847,6 +848,13 @@ const approving = ref(false)
 const approvedNote = ref('')
 const payOpts = ref<PayOptions | null>(null)
 const payChannel = ref(0)
+// what the customer says they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3, Q13): asked, may be skipped
+const tender = ref(0)
+const cashTable = ref<CashRule | null>(null)
+watch(() => store.value?.branch.id, async b => { if (b) cashTable.value = await cashRule(b) }, { immediate: true })
+const tenderKeys = computed(() => cashKeys(quote.value?.totals.total ?? 0, cashTable.value))
+// the amount grew past it: not said any more
+watch(() => quote.value?.totals.total ?? 0, d => { if (tender.value && tender.value < d) tender.value = 0 })
 function openAdjust() {
   if (can('checkout.discount') || approval.value) adjOpen.value = true
   else approving.value = true
@@ -1080,7 +1088,7 @@ function next() {
   done.value = null
   lines.value = []; clearMember()
   feeOverride.value = null; zoneId.value = null; when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
-  adjust.value = null; payChannel.value = 0; approvedNote.value = ''
+  adjust.value = null; payChannel.value = 0; tender.value = 0; approvedNote.value = ''
   // nothing of the last customer's: not their addresses (where the map
   // starts), nor the manager's approval given for their order (review
   // 5b80f72 F02-27)
@@ -1394,6 +1402,13 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
             <select v-model="payChannel" class="inp" data-testid="mo-pay">
               <option :value="0">{{ t(service === 'pickup' ? 'ck.pay_store' : 'ck.cod') }}</option>
               <option v-for="c in payOpts?.channels ?? []" :key="c.id" :value="c.id">{{ t('ck.paid_online') }} · {{ channelName(c) }}</option>
+            </select>
+          </div>
+          <div v-if="service === 'delivery' && !payChannel && quote" class="sec"><span class="k">{{ t('cc.tender_staff') }}</span>
+            <select v-model.number="tender" class="inp" data-testid="mo-tender">
+              <option :value="0">{{ t('cc.none') }}</option>
+              <option :value="quote.totals.total">{{ t('cc.exact', { s: m(quote.totals.total) }) }}</option>
+              <option v-for="v in tenderKeys" :key="v" :value="v">{{ m(v) }}</option>
             </select>
           </div>
           <div class="sec"><span class="k">{{ t('ck.adj') }}</span>

@@ -170,6 +170,19 @@ var keyMoneyRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/stock/suppliers/:id/money":        true,
 	"POST /api/v1/merchant/branches/:bid/stock/supplier-moves/:id/undo":    true,
 	"POST /api/v1/merchant/branches/:bid/stock/receipts/:id/correct":       true,
+	// a rider back at the store: cash taken at the door, the cash handed in
+	// (docs/DISPATCH_DESIGN.md PS2, PS3)
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/back":    true,
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/hand-in": true,
+	// the riders' change float: the drawer's cash (LQ8, LQ9)
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/float":        true,
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/float/return": true,
+	"POST /api/v1/merchant/rider-floats/:id/settle":                true,
+	// an order sent with an outside courier: what the courier charged is
+	// written down (docs/DISPATCH_DESIGN.md PS5, PS6)
+	"POST /api/v1/merchant/orders/:id/courier":        true,
+	"POST /api/v1/merchant/orders/:id/courier/done":   true,
+	"POST /api/v1/merchant/orders/:id/courier/cancel": true,
 }
 
 // keyMoneyFields are writes that move money only with some fields: a

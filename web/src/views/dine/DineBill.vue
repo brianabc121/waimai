@@ -21,6 +21,7 @@ import { presetList, sinceText } from './strings'
 import VoidSheet from '../VoidSheet.vue'
 import { session } from '../../session'
 import { voidNote, voidsOf } from '../../voids'
+import { cashKeys, cashOffLine, cashRule, payCashOff, type CashRule } from '../../cash'
 
 const props = defineProps<{ bill: Bill; presets: DinePresets | null; currency: string; country: string; phone: boolean; payFirst: boolean; items?: Map<number, Item> }>()
 const emit = defineEmits<{ back: []; update: [bill: Bill]; again: [line: DeskLine]; closed: []; add: [] }>()
@@ -135,18 +136,17 @@ const total = computed(() => tot.value.total)
 const due = computed(() => Math.max(0, tot.value.total - (o.value.credit_paid ?? 0)))
 const spending = ref(false)
 function spent(order: Order) { spending.value = false; own(order); emit('update', { ...props.bill, order }); resetPay(order.manifest_version) }
-const received = computed(() => pay.digits ? toMinor(pay.digits) : due.value)
-const change = computed(() => received.value - due.value)
+// in cash, taken to the smallest unit of the country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4)
+const cashOff = computed(() => cashLike.value ? payCashOff(due.value, payOpts.value) : 0)
+const cashDue = computed(() => due.value - cashOff.value)
+const received = computed(() => pay.digits ? toMinor(pay.digits) : cashDue.value)
+const change = computed(() => received.value - cashDue.value)
 const canClose = computed(() => !cooking.value && change.value >= 0 && !pay.busy && (choice.value.type !== 'online' || !!choice.value.channel_id))
-// the quick amounts: round numbers just above the bill
-const quick = computed(() => {
-  const due = Math.max(0, tot.value.total - (o.value.credit_paid ?? 0)) / 100
-  const steps = due < 100 ? [10, 50, 100] : due < 1000 ? [50, 100, 500] : [100, 500, 1000]
-  const out: number[] = []
-  for (const s of steps) { const v = Math.ceil(due / s) * s; if (v > due && !out.includes(v)) out.push(v) }
-  for (const v of [due * 2, Math.ceil(due / steps[2]) * steps[2] + steps[2]]) if (out.length < 3 && !out.includes(v)) out.push(Math.ceil(v))
-  return out.slice(0, 3)
-})
+// the quick amounts: the notes of the store's country just above the bill
+// (docs/CASH_CHANGE_DESIGN.md §5.1), in whole units of money
+const rule = ref<CashRule | null>(null)
+watch(() => o.value.branch_id, async b => { rule.value = await cashRule(b) }, { immediate: true })
+const quick = computed(() => cashKeys(cashDue.value, rule.value).map(v => v / 100))
 function key(k: string) {
   if (k === '⌫') { pay.digits = pay.digits.slice(0, -1); return }
   if (pay.digits.length >= 9) return
@@ -234,6 +234,7 @@ const done = ref(false)
         <div class="due"><span>{{ t('dd.due') }}</span><b data-testid="dd-due"><s v-if="adjTotals && adjTotals.total !== o.totals.total" class="was">{{ m(o.totals.total) }}</s>{{ m(due) }}</b></div>
         <PayPicker v-model="choice" :options="payOpts" class="methods" />
         <template v-if="cashLike">
+          <div v-if="cashOff" class="kv cash-off" data-testid="dd-cash-off"><span>{{ cashOffLine(cashOff, currency) }}</span><b data-testid="dd-cash-due">{{ m(cashDue) }}</b></div>
           <div class="recv"><span class="muted">{{ t('dd.received') }}</span><b data-testid="dd-received">{{ m(received) }}</b></div>
           <div class="quick"><button :class="{ on: !pay.digits }" @click="pay.digits = ''">{{ t('dd.exact') }}</button>
             <button v-for="v in quick" :key="v" :class="{ on: pay.digits === String(v) }" data-testid="dd-quick" @click="pay.digits = String(v)">{{ m(v * 100) }}</button></div>
@@ -263,6 +264,7 @@ const done = ref(false)
           <!-- the staff's discount at checkout, percent and round-off or a set total together, as the order page names it (J17) -->
           <div v-if="o.totals.staff_discount || o.totals.round_off" class="kv"><span>{{ t('ck.staff_disc') }}</span><b>−{{ m((o.totals.staff_discount ?? 0) + (o.totals.round_off ?? 0)) }}</b></div>
           <div v-if="o.credit_paid" class="kv"><span>{{ t('co.credit_line') }}</span><b>−{{ m(o.credit_paid) }}</b></div>
+          <div v-if="o.totals.cash_round" class="kv" data-testid="dd-closed-cash-round"><span>{{ t('cc.rc') }}</span><b>{{ o.totals.cash_round > 0 ? '−' : '+' }}{{ m(Math.abs(o.totals.cash_round)) }}</b></div>
           <div class="kv"><span>{{ t('dd.due') }}</span><b data-testid="dd-closed-due">{{ m(Math.max(0, o.totals.total - (o.credit_paid ?? 0))) }}</b></div>
           <div class="kv"><span>{{ t('dd.received') }} · {{ payText(o) }}</span><b data-testid="dd-closed-received">{{ m(o.amount_received ?? 0) }}</b></div>
           <div v-if="(o.amount_received ?? 0) > o.totals.total - (o.credit_paid ?? 0)" class="kv"><span>{{ t('dd.change') }}</span><b>{{ m((o.amount_received ?? 0) - o.totals.total + (o.credit_paid ?? 0)) }}</b></div>

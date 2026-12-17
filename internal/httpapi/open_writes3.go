@@ -106,7 +106,7 @@ func (s *Server) openTables(c *gin.Context) {
 		// never the table's QR token: whoever has it orders at the table
 		v := openTableView{ID: sid(t.ID), Name: t.Name, Area: t.Area, Seats: t.Seats, Active: t.Active}
 		if x := t.Session; x != nil {
-			v.Sitting = &openSittingView{ID: sid(x.ID), OrderID: sid(x.OrderID), Number: x.PublicNo, Guests: x.Guests,
+			v.Sitting = &openSittingView{ID: sid(x.ID), OrderID: x.OrderNo, Number: x.PublicNo, Guests: x.Guests,
 				OpenedAt: tfmt(loc, x.OpenedAt), Currency: cur, Total: x.Total, Lines: x.ItemCount, Unserved: x.Unserved,
 				UnservedQ: x.UnservedQty, Rounds: x.Rounds, Tags: x.Tags}
 		}

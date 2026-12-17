@@ -181,7 +181,7 @@ func (a *App) ShiftDay(ctx context.Context, branchID int64, brands []int64, day 
 			CASE WHEN o.kind = 'service' THEN 'svc_' ELSE '' END || COALESCE(NULLIF(o.order_type, ''), 'web'),
 			count(*) FILTER (WHERE `+shiftSold+`), count(*) FILTER (WHERE NOT `+shiftSold+`),
 			COALESCE(sum(o.subtotal) FILTER (WHERE `+shiftSold+`), 0),
-			COALESCE(sum(o.discount + o.staff_discount + o.round_off) FILTER (WHERE `+shiftSold+`), 0),
+			COALESCE(sum(o.discount + o.staff_discount + o.round_off + o.cash_round) FILTER (WHERE `+shiftSold+`), 0),
 			COALESCE(sum(o.total) FILTER (WHERE `+shiftSold+`), 0)
 		FROM orders o
 		WHERE o.branch_id = $1 AND o.shift_day = $2::date AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))
@@ -254,7 +254,8 @@ func (a *App) ShiftDay(ctx context.Context, branchID int64, brands []int64, day 
 	t := outside.Takings
 	if span := int(out.Total.To.Sub(out.Total.From) / time.Minute); covered < span || outside.Sales.Orders+outside.Sales.Cancelled > 0 ||
 		t.Count > 0 || t.Total != 0 || t.Refunds.Count > 0 || t.Stored.Count > 0 || t.Stored.Cashouts > 0 || t.Stored.Revoked != 0 ||
-		t.Cash.Expected != 0 || t.Cash.RiderCollected != 0 || t.Staff.Count > 0 || t.Staff.SupplierCount > 0 {
+		t.Cash.Expected != 0 || t.Cash.RiderCollected != 0 || t.Staff.Count > 0 || t.Staff.SupplierCount > 0 ||
+		t.Cash.FloatOut != 0 || t.Cash.FloatIn != 0 {
 		out.Shifts = append(out.Shifts, outside)
 	}
 	return out, nil

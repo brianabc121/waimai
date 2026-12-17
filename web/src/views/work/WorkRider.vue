@@ -2,6 +2,7 @@
 // Rider identity: the deliveries assigned to this person. A list of task
 // cards, and one page per delivery with a single main button for the next
 // step: pick up, arrived, delivered (with the cash collected).
+import OrderNoLine from '../OrderNoLine.vue'
 import AddrText from '../AddrText.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -12,7 +13,7 @@ import { addons, totalBefore } from '../../addon'
 import { useLive } from '../../live'
 import { currentRole, reloadUser, session } from '../../session'
 import { multiBrand } from '../../brands'
-import type { Order, PayChannel, PayOptions } from '../../types'
+import type { MyCash, Order, PayChannel, PayOptions } from '../../types'
 import { channelName } from '../../checkout'
 import { contactApps, contactName, contactPhone } from '../../addresses'
 import { shrink } from '../../photo'
@@ -22,9 +23,11 @@ import { askNotifications } from './push'
 import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
+import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
 import { seqText } from '../../seq'
 import '../../seqWords'
+import '../../riderFloat'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -38,6 +41,9 @@ const cached = (): Order[] => { try { return JSON.parse(localStorage.getItem(CAC
 // the unsent steps of THIS account, never the last person's
 useQueue(session.user?.id ?? 0)
 const fetched = ref<Order[]>(cached())
+// the store's cash on the rider, store by store (我的零钱 · 手里现金, LQ10): worked out by the server
+const CASH = `work-cash-${session.user?.id}`
+const mycash = ref<MyCash[]>((() => { try { return JSON.parse(localStorage.getItem(CASH) || '[]') } catch { return [] } })())
 // Steps taken offline are shown as done while they wait to be sent.
 const tasks = computed(() => overlay(fetched.value))
 const error = ref('')
@@ -49,8 +55,11 @@ const { online, refreshNow } = useLive(() => '/rider/events', async () => {
     notice.value = t(r.code === 'NOT_ASSIGNED' ? 'wk.op_reassigned' : 'wk.op_refused', { no: r.no, why: r.message })
   }
   await reloadUser() // posts may have been changed by a manager
-  fetched.value = (await get<{ tasks: Order[] }>('/rider/tasks')).tasks
+  const res = await get<{ tasks: Order[]; cash?: MyCash[] }>('/rider/tasks')
+  fetched.value = res.tasks
+  mycash.value = res.cash ?? []
   localStorage.setItem(CACHE, JSON.stringify(fetched.value))
+  localStorage.setItem(CASH, JSON.stringify(mycash.value))
   void loadDuty(); void flush()
 })
 window.addEventListener('online', refreshNow)
@@ -77,8 +86,11 @@ watch([openId, tasks], () => {
 })
 
 // what the rider collects: the total less what the store balance paid (docs/REFUND_BALANCE_DESIGN.md §5)
-const collect = (o: Order) => o.due ?? o.totals.total
-const due = (o: Order) => o.payment_status === 'unpaid' && collect(o) > 0
+// what to take in cash: rounded to the smallest unit of the country's money when the store does
+// (docs/CASH_CHANGE_DESIGN.md §5.2, the server works it out); paid online at the door, as it is
+const collect = (o: Order) => o.cash_due ?? o.due ?? o.totals.total
+const collectOnline = (o: Order) => o.due ?? o.totals.total
+const due = (o: Order) => o.payment_status === 'unpaid' && collectOnline(o) > 0
 const itemsText = (o: Order) => o.items.map(i => `${i.qty}× ${both(i.name, i.name_en)}`).join('、')
 // The customer's pin when there is one: an exact point beats a typed address.
 const mapUrl = (o: Order) => 'https://www.google.com/maps/dir/?api=1&destination=' +
@@ -111,14 +123,16 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
 const cash = reactive<{ id: number; value: string }>({ id: 0, value: '' })
 // an add-on changes what is due: the box follows the new total
 const cashTotal = ref(0)
-watch(cur, o => { if (o && (cash.id !== o.id || cashTotal.value !== collect(o))) { cash.id = o.id; cashTotal.value = collect(o); cash.value = String(toMajor(collect(o))) } }, { immediate: true })
+// the box starts at what the customer said they pay with, when it covers it (docs/CASH_CHANGE_DESIGN.md §5.3)
+const handed = (o: Order) => o.cash_tender && o.cash_tender >= collect(o) ? o.cash_tender : collect(o)
+watch(cur, o => { if (o && (cash.id !== o.id || cashTotal.value !== collect(o))) { cash.id = o.id; cashTotal.value = collect(o); cash.value = String(toMajor(handed(o))) } }, { immediate: true })
+// the store's country's cash table: the quick amounts (§5.1)
+const rule = ref<CashRule | null>(null)
+watch(() => cur.value?.branch_id, async b => { const r = b ? await cashRule(b) : null; if (cur.value?.branch_id === b) rule.value = r }, { immediate: true })
+const said = (o: Order) => tenderLine(o.cash_tender, due(o) ? collect(o) : 0, o.currency)
 // "was ₱379" next to the amount of an order with dishes added (docs/ADD_ON_ORDER_DESIGN.md §7.3)
 const was = (o: Order) => { const b = totalBefore(o); return b != null && b !== o.totals.total ? t('ao.was', { s: money(b, o.currency) }) : '' }
-const quick = computed(() => {
-  const d = cur.value ? toMajor(collect(cur.value)) : 0
-  const ups = [100, 500, 1000].map(n => Math.ceil((d + 0.001) / n) * n)
-  return [...new Set(ups)].filter(v => v > d).slice(0, 3)
-})
+const quick = computed(() => cur.value ? cashKeys(collect(cur.value), rule.value).map(toMajor) : [])
 const got = computed(() => toMinor(cash.value))
 const diff = computed(() => cur.value ? got.value - collect(cur.value) : 0)
 // a customer may pay the rider online at the door (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.2)
@@ -153,7 +167,7 @@ async function deliver(o: Order) {
   // was recorded as ₱500 collected, ₱121 too much to hand in).
   const kept = Math.min(got.value, collect(o))
   // what the page shows to collect goes with it: another amount now is refused, nothing recorded (LQ3)
-  const expect_due = due(o) ? collect(o) : 0
+  const expect_due = due(o) ? (online ? collectOnline(o) : collect(o)) : 0
   if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel }, expect_due }
     : { collected_amount: due(o) ? kept : 0, expect_due })) void back()
 }
@@ -243,6 +257,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
         <div v-if="queue.ops.length" class="banner warn" data-testid="ops-waiting">{{ t('wk.ops_waiting', { n: queue.ops.length }) }}</div>
         <div v-if="error" class="banner bad" data-testid="task-error">{{ error }}</div>
+        <OrderNoLine :no="cur.order_no" />
         <!-- write to the customer: from the moment the order is this rider's -->
         <router-link v-if="cur.rider_chat" class="btn block wk-chat" data-testid="rider-chat-open" :to="`/work/chat/${cur.id}`">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.500 0 0 1 17 16h-5l-4.500 4v-4H7a2.500 2.500 0 0 1-2.500-2.500z" /></svg>
@@ -301,8 +316,10 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 
           <template v-else>
             <div v-if="due(cur)" class="card stack cash">
-              <div class="row between"><span class="k">{{ t('wk.due') }}</span><b class="amt" style="font-size:28px">{{ money(collect(cur), cur.currency) }}</b></div>
-              <div class="seg" data-testid="door-pay">
+              <div class="row between"><span class="k">{{ t('wk.due') }}</span><b class="amt" style="font-size:28px" data-testid="rider-due">{{ money(door.online ? collectOnline(cur) : collect(cur), cur.currency) }}</b></div>
+              <div v-if="!door.online && cur.cash_off" class="small muted" data-testid="rider-cash-off">{{ cashOffLine(cur.cash_off, cur.currency) }}</div>
+              <div v-if="said(cur).text" class="small" :style="{ color: said(cur).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender">{{ said(cur).text }}</div>
+              <div class="seg light" data-testid="door-pay">
                 <button :class="{ on: !door.online }" data-testid="door-cash" @click="door.online = false">{{ t('ck.rider_cash') }}</button>
                 <button :class="{ on: door.online }" data-testid="door-online" @click="payOnline">{{ t('ck.rider_online') }}</button>
               </div>
@@ -370,6 +387,12 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
       </div>
 
       <template v-if="tab === 'tasks'">
+        <div v-for="c in mycash" :key="c.branch_id" class="card stack wk-mycash" data-testid="rider-mycash" :data-branch="c.branch_id">
+          <div v-if="c.held" class="row between"><b>{{ t('rf.my.title') }}<span v-if="mycash.length > 1" class="small muted"> · {{ c.branch }}</span></b>
+            <b class="amt" data-testid="rider-mycash-held">{{ money(c.held, c.currency) }}</b></div>
+          <div v-if="c.held" class="small muted" data-testid="rider-mycash-parts">{{ t('rf.my.parts', { t: money(c.taken, c.currency), f: money(c.float, c.currency) }) }}</div>
+          <div v-if="c.short" class="small" style="color:var(--bad)" data-testid="rider-mycash-short">{{ mycash.length > 1 && !c.held ? c.branch + ' · ' : '' }}{{ t('rf.short', { s: money(c.short, c.currency) }) }}</div>
+        </div>
         <div v-if="!current.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
         <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
           <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq" data-testid="rider-seq">{{ seqText(o) }}</span>{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
@@ -383,6 +406,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="unseen(o)" class="banner small" :class="addrChanged(o) ? 'bad' : 'warn'" data-testid="rider-changed-card">{{ t('oe.rd.bar', { fields: changedFields(o), time: changeTime(o) }) }}</div>
           <div class="row between small muted"><span>{{ itemsText(o) }}</span>
             <span style="white-space:nowrap">{{ due(o) ? t('wk.cod_short') : t('wk.prepaid') }} <span v-if="due(o) && was(o)" class="small muted">{{ was(o) }} </span><b v-if="due(o)" style="color:var(--brand-dark);font-size:16px">{{ money(collect(o), o.currency) }}</b></span></div>
+          <div v-if="said(o).text" class="small" :style="{ color: said(o).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender-card">{{ said(o).text }}</div>
           <button class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
         </div>
       </template>

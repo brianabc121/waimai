@@ -362,9 +362,10 @@ const picking = ref(false)
 function pickOrder(o: ChatOrder) {
   picking.value = false
   const peer = props.peer, branch = props.branchId, staff = extra()
-  void deliver(local('order', { orderId: o.id, retry: () => sendOrder(branch, peer, o.id, staff) }))
+  void deliver(local('order', { orderNo: o.order_no, orderId: o.id, retry: () => sendOrder(branch, peer, o.order_no, staff) }))
 }
-const orderOf = (id?: number) => props.orders?.find(o => o.id === id)
+// the order a card names: by its number; a card kept before numbers came, by its id
+const orderOf = (m: ChatMsg) => props.orders?.find(o => m.orderNo ? o.order_no === m.orderNo : o.id !== undefined && o.id === m.orderId)
 // put fills the box (a quick reply), ready to be changed or sent
 const input = ref<HTMLTextAreaElement | null>(null)
 function put(text: string) { draft.value = text; void nextTick(() => input.value?.focus()) }
@@ -825,12 +826,12 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
           </div>
           <div v-else class="cp-bub" @click="(m.state === 'failed' || m.state === 'waiting') && deliver(m)">
             <QuoteBlock v-if="m.reply && m.kind === 'text'" :name="quoteName(m.reply)" :text="quoteText(m.reply.kind, m.reply.text, m.reply.recalled)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
-            <LinkText v-if="m.kind === 'text'" :text="m.text" />
+            <LinkText v-if="m.kind === 'text'" :text="m.text" :orders="self === 'platform'" />
             <button v-else-if="m.kind === 'image'" type="button" class="cp-img" data-testid="chat-image" :aria-label="t('ch.kind_image')" @click.stop="view(m)"><img :src="m.image" :alt="t('ch.kind_image')" @load="scroll.grew()" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></button>
-            <button v-else-if="m.kind === 'order'" type="button" class="cp-order" data-testid="chat-order-card" :disabled="!orderOf(m.orderId)" @click.stop="orderOf(m.orderId) && emit('order', orderOf(m.orderId)!)">
-              <template v-if="orderOf(m.orderId)">
-                <b>{{ t('ch.order_card', { no: orderOf(m.orderId)!.public_no }) }}<i v-if="orderOf(m.orderId)!.brand_name && (brands?.length ?? 0) > 1" class="cp-obrand" data-testid="chat-order-brand" :style="{ background: orderOf(m.orderId)!.brand_color || '#a02c20' }">{{ orderOf(m.orderId)!.brand_name }}</i></b><i class="tag warn">{{ t('s.' + orderOf(m.orderId)!.status) }}</i>
-                <small>{{ clock(orderOf(m.orderId)!.created_at) }} · {{ money(orderOf(m.orderId)!.total, orderOf(m.orderId)!.currency) }}</small>
+            <button v-else-if="m.kind === 'order'" type="button" class="cp-order" data-testid="chat-order-card" :disabled="!orderOf(m)" @click.stop="orderOf(m) && emit('order', orderOf(m)!)">
+              <template v-if="orderOf(m)">
+                <b>{{ t('ch.order_card', { no: orderOf(m)!.public_no }) }}<i v-if="orderOf(m)!.brand_name && (brands?.length ?? 0) > 1" class="cp-obrand" data-testid="chat-order-brand" :style="{ background: orderOf(m)!.brand_color || '#a02c20' }">{{ orderOf(m)!.brand_name }}</i></b><i class="tag warn">{{ t('s.' + orderOf(m)!.status) }}</i>
+                <small>{{ clock(orderOf(m)!.created_at) }} · {{ money(orderOf(m)!.total, orderOf(m)!.currency) }}</small>
                 <small class="go">{{ t('ch.view_order') }}</small>
               </template>
               <b v-else>{{ t('ch.order_gone') }}</b>
@@ -865,7 +866,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
         </div>
         <div v-if="m.id === lastBot && m.picker && orders?.length && !blocked" class="cp-picks" data-testid="chat-bot-orders">
           <small>{{ t('ast.pick_order') }}</small>
-          <button v-for="o in orders.slice(0, 3)" :key="o.id" type="button" data-testid="chat-bot-order" @click="pickOrder(o)">
+          <button v-for="o in orders.slice(0, 3)" :key="o.order_no" type="button" data-testid="chat-bot-order" @click="pickOrder(o)">
             <b>#{{ o.public_no }}</b><span class="small muted">{{ clock(o.created_at) }}</span><span class="tag warn">{{ t('s.' + o.status) }}</span>
           </button>
         </div>
@@ -928,7 +929,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <div v-if="picking && !blocked" class="cp-orders" data-testid="chat-order-picker">
       <div class="row between"><b>{{ t('ch.pick_order') }}</b><button type="button" class="btn link small" @click="picking = false">{{ t('close') }}</button></div>
       <div v-if="!orders?.length" class="small muted">{{ t('ch.no_orders_here') }}</div>
-      <button v-for="o in orders ?? []" :key="o.id" type="button" data-testid="chat-order-pick" @click="pickOrder(o)">
+      <button v-for="o in orders ?? []" :key="o.order_no" type="button" data-testid="chat-order-pick" @click="pickOrder(o)">
         <b>#{{ o.public_no }}</b><span v-if="o.store_name" class="small">{{ o.brand_name || o.store_name }}</span><span class="tag warn">{{ t('s.' + o.status) }}</span><span class="small muted">{{ clock(o.created_at) }} · {{ money(o.total, o.currency) }}</span>
       </button>
     </div>

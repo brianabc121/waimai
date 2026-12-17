@@ -1,15 +1,18 @@
 <script setup lang="ts">
 // The words of a message with its links (docs/IM_UX_DESIGN.md §6.15, Q14):
 // a link of ours opens here; another site's asks first, with a warning that
-// it is not ours.
+// it is not ours. On the platform's pages (orders) an order number in the
+// words opens 订单查询 (docs/ORDER_NO_DESIGN.md §6.3).
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { pieces, type Piece } from '../../im/msgs'
+import { splitOrderNos } from '../../orderNo'
 
-const props = defineProps<{ text: string; mark?: string }>()
+const props = defineProps<{ text: string; mark?: string; orders?: boolean }>()
 const router = useRouter()
-const parts = computed(() => pieces(props.text))
+const parts = computed<(Piece & { no?: string })[]>(() => pieces(props.text)
+  .flatMap(p => p.href || !props.orders ? [p] : splitOrderNos(p.text)))
 const asking = ref<Piece | null>(null)
 const host = computed(() => { try { return asking.value?.href ? new URL(asking.value.href).host : '' } catch { return '' } })
 
@@ -48,7 +51,8 @@ function lit(s: string): { s: string; on: boolean }[] {
 
 <template>
   <span class="ix-text"><template v-for="(p, i) in parts" :key="i"><a v-if="p.href" :href="p.href" class="ix-link" :class="{ away: !p.ours }" rel="noopener noreferrer" target="_blank"
-    data-testid="msg-link" :data-ours="p.ours || null" @click="go(p, $event)">{{ p.text }}</a><template v-else><template v-for="(x, j) in lit(p.text)" :key="j"><mark v-if="x.on">{{ x.s }}</mark><template v-else>{{ x.s }}</template></template></template></template></span>
+    data-testid="msg-link" :data-ours="p.ours || null" @click="go(p, $event)">{{ p.text }}</a><router-link v-else-if="p.no" :to="{ path: '/admin/orders', query: { no: p.no } }"
+    class="ix-link" style="white-space:nowrap" data-testid="msg-order-no" @click.stop>{{ p.text }}</router-link><template v-else><template v-for="(x, j) in lit(p.text)" :key="j"><mark v-if="x.on">{{ x.s }}</mark><template v-else>{{ x.s }}</template></template></template></template></span>
   <Teleport v-if="asking" to="body">
     <div class="ix-mask" @click.self="asking = null">
       <div class="ix-dialog" role="alertdialog" :aria-label="t('ix.link_q', { host })" data-testid="link-confirm">

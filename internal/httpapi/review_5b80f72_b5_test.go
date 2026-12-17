@@ -30,7 +30,7 @@ func startedLine(t *testing.T, f *fixture, owner, desk *client) (orderID int64, 
 		"zone_id": f.zoneID, "items": []map[string]any{{"item_id": f.itemID, "qty": 2}}})
 	out := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": qt["id"],
 		"customer_name": "Ann", "address_line": "1 Main"}, "Idempotency-Key", uniq("key"))
-	orderID = int64(out["order_id"].(float64))
+	orderID = placedID(t, out)
 	o := desk.want(200, "", "GET", fmt.Sprintf("/merchant/orders/%d", orderID), nil)
 	o = desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", orderID), map[string]any{"expected_version": o["version"]})
 	line = fmt.Sprint(int64(o["items"].([]any)[0].(map[string]any)["id"].(float64)))

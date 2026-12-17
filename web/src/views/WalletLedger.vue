@@ -6,6 +6,7 @@ import { accountKinds, journalKinds, ledgerCSV, loadLedger, type LedgerRow, type
 import { ApiError } from '../api'
 import { money, t, whenText } from '../i18n'
 import { latest } from '../retry'
+import { orderNoText } from '../orderNo'
 
 const props = defineProps<{ branch: number | null }>()
 const rows = ref<LedgerRow[]>([])
@@ -56,7 +57,6 @@ onMounted(load)
 
 function ref_(r: LedgerRow): string[] {
   const out: string[] = []
-  if (r.public_no || r.order_id) out.push(t('wl.ref.order', { n: r.public_no || String(r.order_id) }))
   if (r.refund_id) out.push(t('wl.ref.refund', { n: r.refund_id }))
   if (r.topup_id) out.push(t('wl.ref.topup', { n: r.topup_id }))
   if (r.cashout_id) out.push(t('wl.ref.cashout', { n: r.cashout_id }))
@@ -119,7 +119,11 @@ function csv() {
             <td class="num"><span class="amt" :class="r.amount > 0 ? 'in' : 'out'">{{ r.amount > 0 ? '+' : '−' }}{{ money(Math.abs(r.amount), r.currency) }}</span></td>
             <td class="num">{{ money(r.balance, r.currency) }}<div class="muted small">№{{ r.seq }}</div></td>
             <td class="small"><div v-for="(c, i) in r.counter" :key="i">{{ t('wl.a.' + c.account_kind) }} {{ c.amount > 0 ? '+' : '−' }}{{ money(Math.abs(c.amount), r.currency) }}</div></td>
-            <td class="small"><div v-for="x in ref_(r)" :key="x">{{ x }}</div></td>
+            <td class="small"><div v-if="r.public_no || r.order_id">{{ t('wl.ref.order', { n: r.public_no || String(r.order_id) }) }}
+              <!-- the order number names the one order (docs/ORDER_NO_DESIGN.md §6.3): on the platform's page it opens 订单查询 -->
+              <router-link v-if="branch === null && r.order_no" class="wl-no" :to="{ path: '/admin/orders', query: { no: r.order_no } }" data-testid="wl-order-no">{{ orderNoText(r.order_no) }}</router-link>
+              <span v-else-if="r.order_no" class="wl-no muted">{{ orderNoText(r.order_no) }}</span></div>
+              <div v-for="x in ref_(r)" :key="x">{{ x }}</div></td>
             <td class="small">{{ r.by || (r.actor_type === 'system' ? t('wl.system') : r.actor_type) }}
               <div v-if="r.approved_by" class="muted">{{ t('wl.approved', { n: r.approved_by }) }}</div></td>
           </tr>
@@ -134,6 +138,8 @@ function csv() {
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
 .filters .field { margin: 0; }
 .filters .field input:not([type=checkbox]), .filters .field select { min-width: 0; max-width: 180px; }
+.filters .field input[data-testid=wl-order] { max-width: 230px; }
+.wl-no { display: block; font-family: ui-monospace, monospace; font-size: 11px; white-space: nowrap; }
 .filters .check { flex-direction: row; align-items: center; gap: 6px; }
 .acts { display: flex; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }

@@ -334,13 +334,14 @@ func TestCustomerPosts(t *testing.T) {
 
 	// tagging a store: an order of their own, and its products
 	var orderID int64
-	noErr(t, testApp.DB.QueryRow(ctx, `SELECT id FROM orders WHERE customer_id=$1 ORDER BY id DESC LIMIT 1`, ann).Scan(&orderID))
+	var orderNo string
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT id, order_no FROM orders WHERE customer_id=$1 ORDER BY id DESC LIMIT 1`, ann).Scan(&orderID, &orderNo))
 	orders, err := testApp.TagOrders(ctx, ann)
 	noErr(t, err)
-	if len(orders) == 0 || orders[0].OrderID != orderID || len(orders[0].Items) != 1 || orders[0].Items[0].ID != s.tea {
+	if len(orders) == 0 || orders[0].OrderID != orderID || orders[0].OrderNo != orderNo || len(orders[0].Items) != 1 || orders[0].Items[0].ID != s.tea {
 		t.Fatalf("orders to tag: %+v", orders)
 	}
-	tagged, err := testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "奶茶不错", Topic: "show", OrderID: orderID,
+	tagged, err := testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "奶茶不错", Topic: "show", OrderNo: orderNo,
 		Items: []int64{s.tea}}, uniq("k"))
 	noErr(t, err)
 	detail, err := testApp.PostDetail(ctx, app.PostViewer{Lang: "zh"}, tagged.ID)
@@ -349,9 +350,9 @@ func TestCustomerPosts(t *testing.T) {
 		t.Fatalf("the store and \"同款\": %+v", detail.Tag)
 	}
 	bob := eater(t, s)
-	_, err = testApp.CreateCustomerPost(ctx, bob, app.CustomerPostIn{Body: "别人的单", Topic: "show", OrderID: orderID}, uniq("k"))
+	_, err = testApp.CreateCustomerPost(ctx, bob, app.CustomerPostIn{Body: "别人的单", Topic: "show", OrderNo: orderNo}, uniq("k"))
 	wantCode(t, err, "TAG_NOT_YOURS")
-	_, err = testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "不是这单的", Topic: "show", OrderID: orderID,
+	_, err = testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "不是这单的", Topic: "show", OrderNo: orderNo,
 		Items: []int64{s.chicken}}, uniq("k"))
 	wantCode(t, err, "VALIDATION")
 
