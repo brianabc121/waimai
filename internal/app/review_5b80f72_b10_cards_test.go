@@ -138,7 +138,7 @@ func TestReviewB10OrderCardToItsCustomer(t *testing.T) {
 	o := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}})
 	_, err := a.DB.Exec(ctx, `UPDATE orders SET customer_id=$2 WHERE id=$1`, o.ID, cs[0])
 	noErr(t, err)
-	card := []app.CardRef{{K: "order", ID: o.ID}}
+	card := []app.CardRef{{K: "order", N: o.OrderNo}} // an order's card names it by its number
 	_, err = a.SendCards(ctx, s.branchID, owner, true, app.CardSendIn{Mode: "pick", Cards: card, Customers: cs}, "")
 	wantCode(t, err, "CARD_NOT_HERE")
 	_, err = a.SendCards(ctx, s.branchID, owner, true, app.CardSendIn{Mode: "target", Cards: card, DryRun: true}, "")
@@ -237,7 +237,7 @@ func TestReviewB10StickerCustomerFilter(t *testing.T) {
 	noErr(t, err)
 	name := "rv" + word("g")
 	g := addSticker(t, "gif", name, nil)
-	pack, err := a.AdminSaveStickerPack(ctx, adminActor(t), 0, app.StickerGroupInput{Name: "p" + word("p")[:6], Status: "on", CustomerOK: new(bool)})
+	pack, err := a.AdminSaveStickerPack(ctx, adminActor(t), 0, app.StickerGroupInput{Name: "p" + wordOf("p", 6), Status: "on", CustomerOK: new(bool)})
 	noErr(t, err)
 	up, err := a.AdminUploadSticker(ctx, adminActor(t), app.StickerUpload{Kind: "static", FileName: name + "s.png", Name: name + "s",
 		PackID: pack, Status: "on"}, testPNG(t, nextSeed()))
@@ -327,9 +327,9 @@ func TestReviewB10StickerFavAgainWhenFull(t *testing.T) {
 func TestReviewB10StickerPackRenameKeeps(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	no := false
-	id, err := a.AdminSaveStickerPack(ctx, adminActor(t), 0, app.StickerGroupInput{Name: "p" + word("k")[:6], Status: "off", CustomerOK: &no})
+	id, err := a.AdminSaveStickerPack(ctx, adminActor(t), 0, app.StickerGroupInput{Name: "p" + wordOf("k", 6), Status: "off", CustomerOK: &no})
 	noErr(t, err)
-	_, err = a.AdminSaveStickerPack(ctx, adminActor(t), id, app.StickerGroupInput{Name: "q" + word("k")[:6]})
+	_, err = a.AdminSaveStickerPack(ctx, adminActor(t), id, app.StickerGroupInput{Name: "q" + wordOf("k", 6)})
 	noErr(t, err)
 	var status string
 	var ok bool
