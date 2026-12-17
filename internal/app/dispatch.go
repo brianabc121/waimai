@@ -402,6 +402,12 @@ type QueuedRider struct {
 	Float      int64 `json:"float"`
 	FloatShort int64 `json:"float_short"`
 	NoFloat    bool  `json:"no_float"`
+	// TripChange is the change the rider is to give on the orders given
+	// to them and not delivered yet: what each customer said they will pay
+	// with, less what is to take at that door, where it is more (LQ7,
+	// LQ10). Only the board fills it; the desk warns when it is more than
+	// CashHeld and lets them go all the same.
+	TripChange int64 `json:"trip_change"`
 }
 
 // awayMeters: a rider without a trip this far from the store is not at it.
@@ -677,6 +683,21 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	}
 	if b.Riders, b.Store, err = a.RiderQueue(ctx, branchID); err != nil {
 		return nil, err
+	}
+	change := map[int64]int64{}
+	for _, o := range orders {
+		if o.Delivery == nil || o.Delivery.RiderID == 0 || o.CashTender == nil {
+			continue
+		}
+		switch o.Delivery.Status {
+		case "assigned", "picked_up", "arrived":
+			if due := boardDue(o); due > 0 && *o.CashTender > due {
+				change[o.Delivery.RiderID] += *o.CashTender - due
+			}
+		}
+	}
+	for i := range b.Riders {
+		b.Riders[i].TripChange = change[b.Riders[i].ID]
 	}
 	if b.Couriers, err = couriersOn(ctx, a.DB, branchID); err != nil {
 		return nil, err

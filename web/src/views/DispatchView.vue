@@ -395,6 +395,7 @@ const when = (iso: string) => whenText(iso, tz.value)
             <small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
             <small v-if="r.cash_held" class="cash" data-testid="dp-rider-cash">{{ r.float ? t('rf.held', { s: money(r.cash_held, cur), f: money(r.float, cur) }) : t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
               <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-hand-in" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small>
+            <small v-if="r.trip_change > r.cash_held" class="d-trip" data-testid="dp-rider-change">{{ t('rf.trip', { s: money(r.trip_change, cur), h: money(r.cash_held, cur) }) }}</small>
             <small v-if="r.no_float || (keepsCash && r.float_short)" class="fl" data-testid="dp-rider-float">
               <em v-if="r.no_float" class="d-nofl">{{ t('rf.no_float') }}</em>
               <em v-if="r.float_short" class="d-flshort">{{ t('rf.short', { s: money(r.float_short, cur) }) }}</em>
@@ -620,6 +621,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-rc small.fl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .d-nofl { font-style: normal; font-size: 11px; font-weight: 800; color: var(--d-warn); background: var(--d-warn-bg); border-radius: 6px; padding: 0 5px; }
 .d-flshort { font-style: normal; font-size: 11px; font-weight: 700; color: var(--d-bad); }
+.d-rc small.d-trip { font-size: 11px; font-weight: 800; color: var(--d-warn); background: var(--d-warn-bg); border-radius: 6px; padding: 0 5px; align-self: flex-start; }
 .d-hand.lite { border-color: transparent; font-weight: 700; padding: 0; }
 .d-hand { font-size: 11px; font-weight: 800; color: var(--brand); border: 1px solid var(--brand); border-radius: 6px; padding: 0 5px; line-height: 16px; }
 .d-rc .next { font-size: 10.5px; font-weight: 800; background: var(--brand); color: #fff; border-radius: 5px; padding: 0 5px; line-height: 16px; }

@@ -13,7 +13,7 @@ import { addons, totalBefore } from '../../addon'
 import { useLive } from '../../live'
 import { currentRole, reloadUser, session } from '../../session'
 import { multiBrand } from '../../brands'
-import type { Order, PayChannel, PayOptions } from '../../types'
+import type { MyCash, Order, PayChannel, PayOptions } from '../../types'
 import { channelName } from '../../checkout'
 import { contactApps, contactName, contactPhone } from '../../addresses'
 import { shrink } from '../../photo'
@@ -25,6 +25,7 @@ import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
 import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
+import '../../riderFloat'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -38,6 +39,9 @@ const cached = (): Order[] => { try { return JSON.parse(localStorage.getItem(CAC
 // the unsent steps of THIS account, never the last person's
 useQueue(session.user?.id ?? 0)
 const fetched = ref<Order[]>(cached())
+// the store's cash on the rider, store by store (我的零钱 · 手里现金, LQ10): worked out by the server
+const CASH = `work-cash-${session.user?.id}`
+const mycash = ref<MyCash[]>((() => { try { return JSON.parse(localStorage.getItem(CASH) || '[]') } catch { return [] } })())
 // Steps taken offline are shown as done while they wait to be sent.
 const tasks = computed(() => overlay(fetched.value))
 const error = ref('')
@@ -49,8 +53,11 @@ const { online, refreshNow } = useLive(() => '/rider/events', async () => {
     notice.value = t(r.code === 'NOT_ASSIGNED' ? 'wk.op_reassigned' : 'wk.op_refused', { no: r.no, why: r.message })
   }
   await reloadUser() // posts may have been changed by a manager
-  fetched.value = (await get<{ tasks: Order[] }>('/rider/tasks')).tasks
+  const res = await get<{ tasks: Order[]; cash?: MyCash[] }>('/rider/tasks')
+  fetched.value = res.tasks
+  mycash.value = res.cash ?? []
   localStorage.setItem(CACHE, JSON.stringify(fetched.value))
+  localStorage.setItem(CASH, JSON.stringify(mycash.value))
   void loadDuty(); void flush()
 })
 window.addEventListener('online', refreshNow)
@@ -378,6 +385,12 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
       </div>
 
       <template v-if="tab === 'tasks'">
+        <div v-for="c in mycash" :key="c.branch_id" class="card stack wk-mycash" data-testid="rider-mycash" :data-branch="c.branch_id">
+          <div v-if="c.held" class="row between"><b>{{ t('rf.my.title') }}<span v-if="mycash.length > 1" class="small muted"> · {{ c.branch }}</span></b>
+            <b class="amt" data-testid="rider-mycash-held">{{ money(c.held, c.currency) }}</b></div>
+          <div v-if="c.held" class="small muted" data-testid="rider-mycash-parts">{{ t('rf.my.parts', { t: money(c.taken, c.currency), f: money(c.float, c.currency) }) }}</div>
+          <div v-if="c.short" class="small" style="color:var(--bad)" data-testid="rider-mycash-short">{{ mycash.length > 1 && !c.held ? c.branch + ' · ' : '' }}{{ t('rf.short', { s: money(c.short, c.currency) }) }}</div>
+        </div>
         <div v-if="!current.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
         <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
           <div class="row between"><b class="no">{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>

@@ -17173,5 +17173,10 @@
  "rf.r.out": "Cambio dado a repartidores",
  "rf.r.in": "Cambio devuelto por repartidores",
  "rf.r.owed": "Cambio fuera",
- "rf.r.gap": "faltan {s}"
+ "rf.r.gap": "faltan {s}",
+ "rf.trip": "Cambio a dar en este viaje {s}, lleva {h}",
+ "rf.adj": "{rider} lleva {s} en efectivo ({f} de cambio)",
+ "rf.adj_any": "El repartidor lleva {s} en efectivo ({f} de cambio)",
+ "rf.my.title": "Efectivo que llevo",
+ "rf.my.parts": "Cobrado sin entregar {t} · mi cambio {f}"
 }

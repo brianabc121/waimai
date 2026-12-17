@@ -365,7 +365,9 @@ export interface ChangeAmount { collect_from: number; collect_to: number; total_
 // the order priced with a discount at checkout and what it does to what is left to take (docs/CASH_CHANGE_DESIGN.md §4.3)
 export interface AdjustDoor {
   departed: boolean; set_off_at?: string; rider?: string; total_from: number
-  collect_from: number; collect_to: number; credit_back: number; overpaid_from: number; overpaid_to: number; rider_cash: number
+  collect_from: number; collect_to: number; credit_back: number; overpaid_from: number; overpaid_to: number
+  // what the rider holds of the store's cash (LQ10): taken and not handed in, and the change float out (rider_float)
+  rider_cash: number; rider_float: number
 }
 export type AdjustPreview = Totals & { door?: AdjustDoor }
 // rider_id: a rider had the order when its address changed, so it is marked out until they say they saw it
@@ -580,6 +582,14 @@ export interface QueuedRider extends RiderInfo {
   // change float out (float, LQ8); float_short: the gap of floats that came back short, still in their name;
   // no_float: on duty, the store gives a float and they have none now (docs/CASH_CHANGE_DESIGN.md §5.4)
   cash_held: number; cash_taken: number; float: number; float_short: number; no_float: boolean
+  // trip_change: the change to give on the orders given to them and not delivered, from what the customers said they
+  // pay with (LQ7); the desk warns when it is more than cash_held and lets them go
+  trip_change: number
+}
+// The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
+// (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).
+export interface MyCash {
+  branch_id: number; branch: string; currency: string; taken: number; pending: number; float: number; held: number; short: number
 }
 // The store's change float for riders (§5.4, Q14, Q15): what a rider is given unless typed otherwise (the store's own,
 // else the country's suggestion), how to make it up (v: a note or coin in cents, n: how many), when it comes back.
