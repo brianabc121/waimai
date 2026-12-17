@@ -33,3 +33,4 @@
 - 测试需要真库：`TEST_DATABASE_URL=postgres://.../waimai_test`，`go test -count=1 -p 1 ./...`；CI 见 `.github/workflows/ci.yml`。提交前 `gofmt -l .` 为空、`go vet ./...` 通过。
 - 设计文档都在 `docs/`，总目录是 [docs/README.md](docs/README.md)（按功能分组，写了每份落实到哪、后来改了什么）。改功能前先在总目录找到对应方案，读它顶部的“状态”格再读正文。
 - 文档要跟着代码走：新方案在总目录加一行；方案落实、推翻旧决定、整份被取代时，同一个 PR 里更新总目录那一行和旧文档顶部的状态格（规矩见总目录文末“维护规矩”）。
+- 代码审查按审查台账 [docs/reviews/](docs/reviews/README.md) 做（方案 [docs/CODE_REVIEW_DESIGN.md](docs/CODE_REVIEW_DESIGN.md)）：发起前 `make review-status` 看还有多少没审、让 brian 选只审新增还是全局重审；审完 `make review-record` 登记覆盖清单、写一页总结；以前定过的事查 [docs/reviews/KNOWN.md](docs/reviews/KNOWN.md)，不再问一遍。
