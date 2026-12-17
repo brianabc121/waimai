@@ -216,18 +216,18 @@ function videoTime(e: Event) {
           <div class="tea">
             <div class="tcol wait" data-testid="qs-wait">
               <h2>{{ T('qu.pk.wait') }} <small>{{ lang2 ? T2('qu.pk.wait') : T('qu.sc.wait_d') }}</small><span class="cnt num">{{ tea.wait.length }}</span></h2>
-              <div class="nums num"><span v-for="n in tea.wait.slice(0, caps.wait)" :key="n.order_id">{{ n.code }}</span></div>
+              <div class="nums num"><span v-for="n in tea.wait.slice(0, caps.wait)" :key="n.order_id">{{ n.code }}<small v-if="n.platform" class="pf">{{ n.platform }}</small></span></div>
               <div v-if="tea.wait.length > caps.wait" class="more">{{ T('qu.sc.more', { n: tea.wait.length - caps.wait }) }}</div>
             </div>
             <div class="tcol cook" data-testid="qs-cook">
               <h2>{{ T('qu.pk.cook') }} <small>{{ lang2 ? T2('qu.pk.cook') : T('qu.sc.cook_d') }}</small><span class="cnt num">{{ tea.cook.length }}</span></h2>
-              <div class="nums num"><span v-for="n in tea.cook.slice(0, caps.cook)" :key="n.order_id">{{ n.code }}</span></div>
+              <div class="nums num"><span v-for="n in tea.cook.slice(0, caps.cook)" :key="n.order_id">{{ n.code }}<small v-if="n.platform" class="pf">{{ n.platform }}</small></span></div>
               <div v-if="tea.cook.length > caps.cook" class="more">{{ T('qu.sc.more', { n: tea.cook.length - caps.cook }) }}</div>
             </div>
             <div class="tcol ready" data-testid="qs-ready">
               <h2>{{ T('qu.pk.ready') }} <small>{{ lang2 ? T2('qu.pk.ready') : T('qu.sc.ready_d') }}</small><span class="cnt num">{{ tea.ready.length }}</span></h2>
-              <div v-if="hero" class="hero" :class="{ pulse: flash === hero.code }"><b class="num" data-testid="qs-hero">{{ hero.code }}</b><em>🔔 {{ T('qu.sc.say_ready', { no: hero.code }) }}</em></div>
-              <div class="nums num"><span v-for="n in readyRest" :key="n.order_id">{{ n.code }}</span></div>
+              <div v-if="hero" class="hero" :class="{ pulse: flash === hero.code }"><b class="num" data-testid="qs-hero">{{ hero.code }}</b><small v-if="hero.platform" class="pf">{{ hero.platform }}</small><em>🔔 {{ T('qu.sc.say_ready', { no: hero.code }) }}</em></div>
+              <div class="nums num"><span v-for="n in readyRest" :key="n.order_id">{{ n.code }}<small v-if="n.platform" class="pf">{{ n.platform }}</small></span></div>
               <div v-if="readyMore" class="more">{{ T('qu.sc.more', { n: readyMore }) }}</div>
             </div>
           </div>
@@ -243,19 +243,19 @@ function videoTime(e: Event) {
         <template v-else>
           <div class="pready" data-testid="qs-ready">
             <h2>{{ T('qu.pk.ready') }} <small>{{ lang2 ? T2('qu.pk.ready') : T('qu.sc.ready_d') }}</small></h2>
-            <div v-if="hero" class="hero" :class="{ pulse: flash === hero.code }"><b class="num" data-testid="qs-hero">{{ hero.code }}</b><em>🔔 {{ T('qu.sc.say_ready', { no: hero.code }) }}</em></div>
+            <div v-if="hero" class="hero" :class="{ pulse: flash === hero.code }"><b class="num" data-testid="qs-hero">{{ hero.code }}</b><small v-if="hero.platform" class="pf">{{ hero.platform }}</small><em>🔔 {{ T('qu.sc.say_ready', { no: hero.code }) }}</em></div>
             <div v-else class="pnone">{{ T('qu.sc.none') }}</div>
-            <div class="g num"><span v-for="n in readyRest" :key="n.order_id">{{ n.code }}</span></div>
+            <div class="g num"><span v-for="n in readyRest" :key="n.order_id">{{ n.code }}<small v-if="n.platform" class="pf">{{ n.platform }}</small></span></div>
           </div>
           <div class="p2">
             <div class="tcol cook" data-testid="qs-cook">
               <h2>{{ T('qu.pk.cook') }}<span class="cnt num">{{ tea.cook.length }}</span></h2>
-              <div class="nums num"><span v-for="n in tea.cook.slice(0, caps.cook)" :key="n.order_id">{{ n.code }}</span></div>
+              <div class="nums num"><span v-for="n in tea.cook.slice(0, caps.cook)" :key="n.order_id">{{ n.code }}<small v-if="n.platform" class="pf">{{ n.platform }}</small></span></div>
               <div v-if="tea.cook.length > caps.cook" class="more">{{ T('qu.sc.more', { n: tea.cook.length - caps.cook }) }}</div>
             </div>
             <div class="tcol wait" data-testid="qs-wait">
               <h2>{{ T('qu.pk.wait') }}<span class="cnt num">{{ tea.wait.length }}</span></h2>
-              <div class="nums num"><span v-for="n in tea.wait.slice(0, caps.wait)" :key="n.order_id">{{ n.code }}</span></div>
+              <div class="nums num"><span v-for="n in tea.wait.slice(0, caps.wait)" :key="n.order_id">{{ n.code }}<small v-if="n.platform" class="pf">{{ n.platform }}</small></span></div>
               <div v-if="tea.wait.length > caps.wait" class="more">{{ T('qu.sc.more', { n: tea.wait.length - caps.wait }) }}</div>
             </div>
           </div>
@@ -390,6 +390,9 @@ function videoTime(e: Event) {
 .hero { margin: 26px 26px 6px; border-radius: 22px; background: var(--gold); color: var(--red-deep); text-align: center; padding: 18px 0 14px; box-shadow: 0 0 0 8px rgba(244,207,115,.3), 0 18px 40px rgba(0,0,0,.25); }
 .hero b { display: block; font-size: 150px; line-height: 1; font-weight: 900; }
 .hero em { font-style: normal; font-size: 30px; font-weight: 700; }
+/* a platform order's own number under the store's, for the platform's rider (docs/ORDER_SEQ_DESIGN.md §5.2) */
+.pf { display: block; font-size: 18px; font-weight: 700; line-height: 1.2; opacity: .8; }
+.hero .pf { font-size: 30px; }
 .pulse { animation: qs-pulse 1s ease-in-out 5; }
 @keyframes qs-pulse { 50% { transform: scale(1.06); box-shadow: 0 0 0 22px rgba(244,207,115,.45), 0 18px 40px rgba(0,0,0,.25); } }
 .tvfoot { height: 170px; flex: none; margin: 0 36px 26px; display: flex; gap: 20px; }

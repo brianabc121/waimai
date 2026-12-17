@@ -184,14 +184,26 @@ func seedMallHistory(ctx context.Context, a *app.App, merchantID, bid int64, s m
 		return
 	}
 	price := s.dishes[0].price
-	_, err := a.DB.Exec(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, pickup_code, service_type,
+	_, err := a.DB.Exec(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, service_type,
 			customer_name, customer_phone, currency, subtotal, packaging_fee, delivery_fee, service_charge, tax_amount, tax_inclusive, tax_rate_bp, total,
 			payment_method, accept_deadline, acceptance_status, packing_status, fulfillment_status, payment_status, created_at, accepted_at, completed_at, closed_at)
-		SELECT $1, $2::bigint, 'M' || lpad(g::text, 4, '0'), sha256(('demo-' || $2::bigint::text || '-' || g)::bytea), decode(md5('demo' || $2::bigint::text || g), 'hex'), lpad(g::text, 4, '0'), 'pickup',
+		SELECT $1, $2::bigint, 'M' || lpad(g::text, 4, '0'), sha256(('demo-' || $2::bigint::text || '-' || g)::bytea), decode(md5('demo' || $2::bigint::text || g), 'hex'), 'pickup',
 			'演示顾客', '+639170000000', 'PHP', $3::bigint, 0, 0, 0, 0, true, 1200, $3::bigint,
 			'pay_at_pickup', x.t, 'accepted', 'packed', 'picked_up', 'paid', x.t, x.t, x.t + interval '40 minutes', x.t + interval '40 minutes'
 		FROM generate_series(1, $4::int) g, LATERAL (SELECT now() - interval '3 hours' - g * interval '25 days' / $4::int AS t) x`,
 		merchantID, bid, price, s.sold)
+	must(err)
+	// each took the store's number of its day when accepted, and the counts
+	// go on from there (docs/ORDER_SEQ_DESIGN.md §3.4)
+	_, err = a.DB.Exec(ctx, `WITH n AS (
+			SELECT id, branch_biz_day(branch_id, accepted_at) AS d,
+				row_number() OVER (PARTITION BY branch_biz_day(branch_id, accepted_at) ORDER BY accepted_at, id) AS k
+			FROM orders WHERE branch_id = $1 AND kind = 'goods' AND accepted_at IS NOT NULL AND day_seq IS NULL)
+		UPDATE orders o SET day_seq = n.k, seq_day = n.d FROM n WHERE o.id = n.id`, bid)
+	must(err)
+	_, err = a.DB.Exec(ctx, `INSERT INTO order_counters (branch_id, kind, period, seq)
+		SELECT branch_id, 'day', seq_day, max(day_seq) FROM orders WHERE branch_id = $1 AND day_seq IS NOT NULL GROUP BY branch_id, seq_day
+		ON CONFLICT (branch_id, kind, period) DO UPDATE SET seq = GREATEST(order_counters.seq, EXCLUDED.seq)`, bid)
 	must(err)
 	for i, n := range s.stars {
 		_, err := a.DB.Exec(ctx, `INSERT INTO reviews (branch_id, order_id, rating, taste, packaging, comment, display_name, created_at)

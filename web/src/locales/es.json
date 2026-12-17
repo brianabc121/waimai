@@ -17178,5 +17178,20 @@
  "rf.adj": "{rider} lleva {s} en efectivo ({f} de cambio)",
  "rf.adj_any": "El repartidor lleva {s} en efectivo ({f} de cambio)",
  "rf.my.title": "Efectivo que llevo",
- "rf.my.parts": "Cobrado sin entregar {t} · mi cambio {f}"
+ "rf.my.parts": "Cobrado sin entregar {t} · mi cambio {f}",
+ "sq.seq": "N.º",
+ "sq.pickup_no": "Número de recogida",
+ "sq.pickup_wait": "Tendrás un número de recogida cuando la tienda acepte el pedido",
+ "sq.no_seq": "Aún sin número",
+ "sq.sort_seq": "Por número",
+ "sq.sort_new": "Por hora",
+ "sq.search": "Número, n.º de pedido o teléfono",
+ "sq.biz_day": "Día comercial {day}",
+ "sq.set.seq_title": "Número del día",
+ "sq.set.seq_hint": "Todos los pedidos de la tienda (cada marca, plataforma, centro comercial, pedidos del personal y mesas) comparten un mismo número, #1, #2…, que se asigna al aceptar y vuelve a #1 a esta hora cada día; los pedidos anteriores cuentan para el día anterior",
+ "sq.set.next": "Desde el {day} la cuenta se reinicia a las {time}; hoy sigue siendo a las {now}",
+ "sq.set.saved_next": "Guardado: la nueva hora se aplica desde el próximo día comercial, los números de hoy siguen",
+ "sq.set.warn_open": "La tienda sigue abierta de {from} a {to}: los pedidos de ese rato vuelven a empezar en #1. Mejor reiniciar después de las {to} (08:00 como muy tarde)",
+ "sq.set.open": "Abierto",
+ "sq.set.reset_at": "Reinicio {time}"
 }

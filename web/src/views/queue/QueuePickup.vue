@@ -32,7 +32,7 @@ const leaves = (n: PickupNumber) => n.leaves_at ? Math.max(0, Math.ceil((new Dat
       <div class="ox-panel-h"><h2>{{ t('qu.pk.ready') }} <span class="n">{{ board?.ready.length ?? 0 }}</span></h2></div>
       <div v-if="board && !board.ready.length" class="ox-empty">{{ t('qu.pk.empty') }}</div>
       <div v-for="(n, i) in board?.ready ?? []" :key="n.order_id" class="rd" :class="{ new: i === 0 && !!n.stamp && minsSince(n.stamp, now) < 2 }" :data-code="n.code" data-testid="qp-ready">
-        <div class="no">{{ n.code }}</div>
+        <div class="no">#{{ n.code }}<small v-if="n.platform" class="small muted" style="display:block;font-size:13px" data-testid="qp-platform">{{ n.platform }}</small></div>
         <div class="tx">
           <b>{{ n.items || '—' }}</b>
           <span>{{ t(n.service_type) }} · {{ t('qu.ago', { n: minsSince(n.stamp ?? n.since, now) }) }}<template v-if="n.calls"> · {{ t('qu.pk.called', { n: n.calls }) }}</template>
@@ -45,11 +45,11 @@ const leaves = (n: PickupNumber) => n.leaves_at ? Math.max(0, Math.ceil((new Dat
     <div class="ox-split">
       <section class="ox-panel">
         <div class="ox-panel-h"><h2>{{ t('qu.pk.cook') }} <span class="n">{{ board?.cook.length ?? 0 }}</span></h2></div>
-        <div class="smallnums cook"><span v-for="n in board?.cook ?? []" :key="n.order_id" :title="n.items">{{ n.code }}<i v-if="n.service_type === 'delivery'">🛵</i></span></div>
+        <div class="smallnums cook"><span v-for="n in board?.cook ?? []" :key="n.order_id" :title="n.items">#{{ n.code }}<i v-if="n.service_type === 'delivery'">🛵</i></span></div>
       </section>
       <section class="ox-panel">
         <div class="ox-panel-h"><h2>{{ t('qu.pk.wait') }} <span class="n">{{ board?.wait.length ?? 0 }}</span></h2></div>
-        <div class="smallnums"><span v-for="n in board?.wait ?? []" :key="n.order_id" :title="n.items">{{ n.code }}<i v-if="n.service_type === 'delivery'">🛵</i></span></div>
+        <div class="smallnums"><span v-for="n in board?.wait ?? []" :key="n.order_id" :title="n.items">#{{ n.code }}<i v-if="n.service_type === 'delivery'">🛵</i></span></div>
       </section>
     </div>
   </div>

@@ -85,8 +85,11 @@ type PushResult struct {
 	// OrderID is the order's platform-wide number (订单编号), never our
 	// running number (docs/ORDER_NO_DESIGN.md §5.2, §6.4): the one the
 	// partner's support and ours name the order by
-	OrderID         string     `json:"order_id"`
-	PublicNo        string     `json:"public_no"`
+	OrderID  string `json:"order_id"`
+	PublicNo string `json:"public_no"`
+	// DaySeq is the store's number of the day once it took the order on
+	// (docs/ORDER_SEQ_DESIGN.md §5.4): what its kitchen and counter call it.
+	DaySeq          *int       `json:"day_seq,omitempty"`
 	PlatformOrderNo string     `json:"platform_order_no"`
 	ShopRef         string     `json:"shop_ref"`
 	Status          string     `json:"status"`
@@ -615,11 +618,11 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 	var acc, ful, pack string
 	err := q.QueryRow(ctx, `SELECT pp.order_id, o.order_no, o.public_no, pp.platform_order_no, pp.shop_ref, pp.amount_check, pp.platform_paid,
 		pp.our_total, o.total, o.currency, pp.unmatched_lines, pp.rider_status, pp.cancel_reason, pp.created_at, o.packed_at,
-		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first
+		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first, o.day_seq
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).
 		Scan(&r.orderID, &r.OrderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
 			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID,
-			&r.TypedFirst)
+			&r.TypedFirst, &r.DaySeq)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

@@ -219,7 +219,7 @@ for (const no of orders) {
 const prep = o => o.items.filter(i => i.needs_prep)
 for (const it of prep(mine[0])) expect((await api(desk, 'POST', `/kitchen/items/${it.id}/ready`, {})).status, 200, 'ready')
 for (const it of prep(mine[1])) expect((await api(desk, 'POST', `/kitchen/items/${it.id}/start`, {})).status, 200, 'start')
-const code0 = mine[0].pickup_code
+const code0 = String(mine[0].day_seq) // the store's number of the day (docs/ORDER_SEQ_DESIGN.md §5.2)
 await pad.locator(`[data-testid=qs-hero]:text-is("${code0}")`).waitFor()
 await pad.locator('[data-testid=qs-cook] .nums span').first().waitFor()
 await pad.locator('[data-testid=qs-wait] .nums span').first().waitFor()

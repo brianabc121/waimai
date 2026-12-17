@@ -16,6 +16,8 @@ import QRCode from 'qrcode'
 import { couponTitle } from '../coupons'
 import { lineTagRows, orderNoteText } from '../notes'
 import { extend } from '../i18n'
+import { seqText } from '../seq'
+import '../seqWords'
 import { orderNoText } from '../orderNo'
 import '../orderNoWords'
 
@@ -59,6 +61,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
   <div class="ticket" v-if="o && slip" data-testid="ticket-void">
     <button class="btn primary no-print" @click="print">{{ t('print') }}</button>
     <h1 class="bhead vhead">{{ t('vd.t.head') }}</h1>
+    <p v-if="o.day_seq" class="tseq">{{ seqText(o) }}</p>
     <p><b>{{ o.service_type === 'dine_in' ? t('table') + ' ' + o.table_name + ' · ' + o.public_no : t('vd.t.no', { no: o.public_no }) }}</b></p>
     <hr />
     <p class="vline"><b>{{ slip.qty }} × {{ slip.name }}</b></p>
@@ -70,8 +73,14 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <button class="btn primary no-print" @click="print">{{ t('print') }}</button>
     <template v-if="batch">
       <h1 class="bhead" data-testid="ticket-batch">{{ o.service_type === 'dine_in' ? t('dd.round_head', { n: batch }) : t('ao.t.head', { n: addonNo(batch) }) }}</h1>
+      <p v-if="o.day_seq" class="tseq">{{ seqText(o) }}<template v-if="o.service_type === 'dine_in'"> · {{ t('table') }} {{ o.table_name }}</template></p>
       <p><b>{{ o.service_type === 'dine_in' ? o.public_no : t('ao.t.with', { no: o.public_no }) }}</b></p>
       <p v-if="batchInfo?.round_tags?.length"><b>※ {{ batchInfo.round_tags.join(' · ') }}</b></p>
+    </template>
+    <!-- the store's number of the day, biggest on the slip (docs/ORDER_SEQ_DESIGN.md §5.1) -->
+    <template v-else-if="o.day_seq">
+      <h1 class="tseq" data-testid="ticket-seq">{{ seqText(o) }}<template v-if="o.service_type === 'dine_in'"> · {{ t('table') }} {{ o.table_name }}</template></h1>
+      <p><b>{{ o.public_no }}</b></p>
     </template>
     <h1 v-else>{{ o.public_no }}</h1>
     <p v-if="o.scheduled_for"><b>{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</b></p>
@@ -81,7 +90,6 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <p v-else>{{ contactName(o) }} · {{ contactPhone(o) }}
       <template v-for="c in contactApps(o)" :key="c.field"><br />{{ c.label }} {{ c.value }}</template></p>
     <p v-if="o.service_type === 'delivery'"><AddrText :o="o" :lead="o.zone_name ? o.zone_name + ' · ' : ''" /><br v-if="o.address_note" />{{ o.address_note }}</p>
-    <p v-else-if="o.service_type === 'pickup'">{{ t('pickup_code') }}: <b>{{ o.pickup_code }}</b></p>
     <p v-if="orderNoteText(o)"><b>{{ t('order_note') }}: {{ orderNoteText(o) }}</b></p>
     <hr />
     <div v-for="(it, i) in sorted" :key="it.id" class="line">
@@ -123,6 +131,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
 .bhead { font-size: 26px; text-align: center; border: 2px solid #000; padding: 4px; }
 .vhead { font-size: 32px; letter-spacing: 6px; }
 .vline { font-size: 20px; }
+.tseq { font-size: 36px; font-weight: 800; text-align: center; margin: 6px 0; }
 hr { border: 0; border-top: 1px dashed #000; margin: 8px 0; }
 .gqr { text-align: center; }
 .gqr img { width: 32mm; height: 32mm; image-rendering: pixelated; }

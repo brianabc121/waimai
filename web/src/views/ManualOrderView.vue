@@ -4,6 +4,7 @@
 // Left: the dishes as a table. Right: the store member, the address and the
 // dish search. The store's own members are found by number, phone or name;
 // "new member" holds the next number for an hour.
+import { seqText } from '../seq'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
@@ -984,7 +985,7 @@ function message(o?: Order, token?: string): string {
     out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : svc === 'pickup' ? 'pay_at_pickup' : 'cod') }))
   }
   if (o) {
-    if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: o.pickup_code }))
+    if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
     else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
     if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
     if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
@@ -1220,7 +1221,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
           <div v-if="target" class="cust">
             <span>{{ t('vo.f.name') }}</span><span>{{ target.customer_name || '—' }}</span>
             <span>{{ t('vo.f.phone') }}</span><span>{{ target.contact_phone || target.customer_phone || '—' }}</span>
-            <span>{{ t('vo.f.address') }}</span><span>{{ target.service_type === 'pickup' ? t('vo.pickup') + ' · ' + target.pickup_code : addrText(target) }}</span>
+            <span>{{ t('vo.f.address') }}</span><span>{{ target.service_type === 'pickup' ? t('vo.pickup') + ' · ' + (seqText(target) || target.public_no) : addrText(target) }}</span>
           </div>
           <div v-else class="cust">
             <span>{{ t('vo.f.member') }}</span><span>{{ f.no ? pad(f.no) : '—' }}<template v-if="f.status === 'temp'">（{{ t('vo.temp') }}）</template></span>

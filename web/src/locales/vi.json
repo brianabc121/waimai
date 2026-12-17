@@ -17178,5 +17178,20 @@
  "rf.adj": "{rider} đang giữ {s} tiền mặt (gồm tiền lẻ {f})",
  "rf.adj_any": "Tài xế đang giữ {s} tiền mặt (gồm tiền lẻ {f})",
  "rf.my.title": "Tiền mặt đang giữ",
- "rf.my.parts": "Đã thu chưa nộp {t} · tiền lẻ của tôi {f}"
+ "rf.my.parts": "Đã thu chưa nộp {t} · tiền lẻ của tôi {f}",
+ "sq.seq": "STT",
+ "sq.pickup_no": "Số nhận hàng",
+ "sq.pickup_wait": "Bạn sẽ có số nhận hàng khi cửa hàng nhận đơn",
+ "sq.no_seq": "Chưa có số thứ tự",
+ "sq.sort_seq": "Theo số thứ tự",
+ "sq.sort_new": "Theo thời gian",
+ "sq.search": "Số thứ tự, mã đơn hoặc số điện thoại",
+ "sq.biz_day": "Ngày kinh doanh {day}",
+ "sq.set.seq_title": "Số thứ tự trong ngày",
+ "sq.set.seq_hint": "Mọi đơn của cửa hàng (mọi thương hiệu, nền tảng, trung tâm mua sắm, đơn đặt hộ và ăn tại chỗ) dùng chung một số thứ tự #1, #2…, lấy số khi nhận đơn và quay về #1 vào giờ này mỗi ngày; đơn trước giờ đó tính cho ngày hôm trước",
+ "sq.set.next": "Từ {day} đếm lại lúc {time}; hôm nay vẫn là {now}",
+ "sq.set.saved_next": "Đã lưu: giờ đếm lại mới áp dụng từ ngày kinh doanh tiếp theo, số thứ tự hôm nay vẫn tiếp tục",
+ "sq.set.warn_open": "Cửa hàng vẫn mở từ {from} đến {to}: đơn lúc đó sẽ bắt đầu lại từ #1. Nên đặt sau {to} (muộn nhất 08:00)",
+ "sq.set.open": "Mở cửa",
+ "sq.set.reset_at": "Đếm lại {time}"
 }

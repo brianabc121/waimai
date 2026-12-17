@@ -4,13 +4,15 @@ import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
 import { ORDER_TYPES, colorOf, typeLabel } from '../orderTypes'
+import { bySeq, seqMatch, seqText } from '../seq'
+import '../seqWords'
 import { OUTSIDE_COLOR } from '../workShifts'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import KitchenNote from './KitchenNote.vue'
 import OrderNoLine from './OrderNoLine.vue'
-import { orderNoText, readOrderNo } from '../orderNo'
+import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { both, has, minutesSince, money, reasonText, t, whenText } from '../i18n'
@@ -143,7 +145,27 @@ const shiftTabs = computed(() => {
   return [...m.values()]
 })
 watch(shiftTabs, l => { if (shiftFilter.value && !l.some(x => x.id === shiftFilter.value)) shiftFilter.value = '' })
-const shown = computed(() => shiftFilter.value ? byType.value.filter(o => shiftKey(o) === shiftFilter.value) : byType.value)
+const byShift = computed(() => shiftFilter.value ? byType.value.filter(o => shiftKey(o) === shiftFilter.value) : byType.value)
+// staff find an order by the store's number of the day (docs/ORDER_SEQ_DESIGN.md §5.1): "23" or "#23" is
+// today's #23 first; the order number, platform number, member number and phone are found too
+const q = ref('')
+const sortSeq = ref((() => { try { return localStorage.getItem('order-sort') === 'seq' } catch { return false } })())
+function setSort(v: boolean) { sortSeq.value = v; try { localStorage.setItem('order-sort', v ? 'seq' : 'time') } catch { /* this visit only */ } }
+const shown = computed(() => {
+  const s = q.value.trim().toLowerCase()
+  let l = byShift.value
+  if (s) {
+    const digits = s.replace(/\D/g, '')
+    const orderDigits = orderNoDigits(s)
+    const hit = (o: Order) => seqMatch(o, s) || o.public_no.toLowerCase().includes(s) ||
+      (!!digits && digits.length >= 3 && ((o.customer_phone ?? '').replace(/\D/g, '').includes(digits) ||
+        String(o.member_no ?? '').padStart(6, '0').includes(digits))) ||
+      (orderDigits.length >= 6 && (o.order_no ?? '').includes(orderDigits))
+    l = l.filter(hit)
+    l = [...l.filter(o => seqMatch(o, s)), ...l.filter(o => !seqMatch(o, s))]
+  }
+  return sortSeq.value && !s ? [...l].sort(bySeq) : l
+})
 const riders = ref<RiderInfo[]>([])
 // ?order=ID opens that order (from the cooking progress page)
 const route = useRoute()
@@ -199,7 +221,8 @@ const unread = (o: Order) => !!o.delivery && o.delivery.status === 'assigned' &&
 // Find an order by its order number or the last 6 digits of it, in this store
 // (docs/ORDER_NO_DESIGN.md §4.6): a whole number opens the order even when it
 // is older than the list; 20 digits with a wrong check digit are not looked up.
-const noQ = ref('')
+// the same box as the list's search (q): an order number or its last 6 digits is also looked up
+const noQ = q
 const noHits = ref<OrderHit[] | null>(null)
 const noKind = ref<'' | 'whole' | 'wrong' | 'tail'>('')
 // an order found by number that is not in the list
@@ -457,7 +480,13 @@ const guideCard = computed(() => {
           <button v-for="x in shiftTabs" :key="x.id" :class="{ on: shiftFilter === x.id }" :data-testid="'ws-tab-' + x.id" @click="shiftFilter = x.id"><i class="wsdot" :style="{ background: x.color }"></i>{{ x.id === '-' ? t('ws.outside') : x.id }} {{ x.n }}</button>
         </div>
         <div class="onfind">
-          <input v-model="noQ" type="search" inputmode="numeric" maxlength="40" :placeholder="t('on.search')" data-testid="ono-search" />
+          <div class="ordtools">
+            <input v-model="q" type="search" maxlength="40" :placeholder="t('sq.search') + ' · ' + t('on.search')" data-testid="ord-search" />
+            <div class="ottabs" style="margin:0">
+              <button :class="{ on: !sortSeq }" data-testid="ord-sort-time" @click="setSort(false)">{{ t('sq.sort_new') }}</button>
+              <button :class="{ on: sortSeq }" data-testid="ord-sort-seq" @click="setSort(true)">{{ t('sq.sort_seq') }}</button>
+            </div>
+          </div>
           <div v-if="noKind === 'wrong'" class="small" style="color:var(--bad)" data-testid="ono-wrong">{{ t('on.wrong') }}</div>
           <div v-else-if="noHits && !noHits.length" class="small muted" data-testid="ono-none">{{ t(noKind === 'whole' ? 'on.none_whole' : 'on.none_tail') }}</div>
           <button v-for="h in noHits ?? []" :key="h.id" type="button" class="onhit" :class="{ sel: h.id === selectedId }" data-testid="ono-hit" @click="openHit(h)">
@@ -465,7 +494,7 @@ const guideCard = computed(() => {
         </div>
         <div v-if="shown.length === 0" class="card muted">{{ t('no_orders') }}</div>
         <button v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="card ord" :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="selectedId = o.id">
-          <div class="row between"><b>{{ o.public_no }}</b><span class="price bold">{{ money(o.totals.total, o.currency) }}</span></div>
+          <div class="row between"><b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">{{ seqText(o) }}</span>{{ o.public_no }}</b><span class="price bold">{{ money(o.totals.total, o.currency) }}</span></div>
           <div class="row between small" style="margin-top:4px">
             <span>{{ svcText(o) }}<template v-if="o.customer_name"> · {{ o.customer_name }}</template></span>
             <span class="muted" v-if="scope === 'active'">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
@@ -499,7 +528,7 @@ const guideCard = computed(() => {
         <div class="stack">
           <button class="btn link backlist" data-testid="order-back" @click="selectedId = null">‹ {{ t('back') }}</button>
           <div class="row between">
-            <h2><BrandTag :name="selected.brand_name" :color="selected.brand_color" big /> {{ selected.public_no }}<template v-if="!selected.platform"> · {{ typeLabel(selected) }}</template> · {{ svcText(selected) }}</h2>
+            <h2><span v-if="selected.day_seq" class="oseq" data-testid="detail-seq">{{ seqText(selected) }}</span><BrandTag :name="selected.brand_name" :color="selected.brand_color" big /> {{ selected.public_no }}<template v-if="!selected.platform"> · {{ typeLabel(selected) }}</template> · {{ svcText(selected) }}</h2>
             <a class="btn small" :href="`/ticket/${selected.id}`" target="_blank">{{ t('print') }}</a>
           </div>
           <OrderNoLine :no="selected.order_no" />
@@ -550,7 +579,8 @@ const guideCard = computed(() => {
               <span v-if="addrMarked(selected)" class="tag bad">{{ t('oe.tag.addr') }}</span>
               {{ t('oe.old_addr') }}: <s>{{ oldAddrText(selected) }}</s> <span class="muted">· {{ t('oe.old_at', { time: whenText(selected.old_address.at, selected.timezone) }) }}</span>
               <template v-if="addrMarked(selected)"> · <b :style="{ color: selected.old_address.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="old-address-rider">{{ selected.old_address.rider_seen_at ? t('oe.rider_seen', { time: whenText(selected.old_address.rider_seen_at, selected.timezone) }) : t('oe.rider_unseen') }}</b></template></div>
-            <div v-else-if="!selected.platform">{{ t('pickup_code') }} <b>{{ selected.pickup_code }}</b></div>
+            <div v-else-if="selected.day_seq" class="small muted" data-testid="detail-seq-day">{{ t('sq.seq') }} <b>{{ seqText(selected) }}</b> · {{ t('sq.biz_day', { day: (selected.seq_day ?? '').slice(5) }) }}</div>
+            <div v-else-if="selected.acceptance_status === 'pending'" class="small muted">{{ t('sq.no_seq') }}</div>
             <div v-if="selected.address_note" class="small">{{ t('address_note') }}: {{ selected.address_note }}</div>
             <div v-if="selected.address_photo" class="small" data-testid="door-photo">{{ t('oc.door_photo') }} <a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.view') }}</a></div>
             <div v-if="orderNoteText(selected)" class="banner warn small" style="margin-top:6px" data-testid="ord-order-note">{{ t('order_note') }}: {{ orderNoteText(selected) }}</div>
@@ -766,6 +796,10 @@ const guideCard = computed(() => {
 .onfind input { width: 100%; }
 .onhit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); cursor: pointer; font-variant-numeric: tabular-nums; }
 .onhit.sel { border-color: var(--brand); }
+.ordtools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.ordtools input { flex: 1; min-width: 160px; }
+.oseq { font-size: 1.35em; font-weight: 800; margin-inline-end: 8px; }
+.oseq.gone { text-decoration: line-through; opacity: .55; }
 .ord.sel { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
 .ord.pend { border-inline-start: 5px solid var(--warn); }
 .detail { position: sticky; top: calc(var(--shell-top, 0px) + 14px); max-width: 640px; }

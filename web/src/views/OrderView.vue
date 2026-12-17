@@ -40,6 +40,8 @@ import { copyCard as copyOrderCard } from '../cardClip'
 import { orderNoText } from '../orderNo'
 import '../orderNoWords'
 import GroupEntry from './groups/GroupEntry.vue'
+import { seqText } from '../seq'
+import '../seqWords'
 
 // The "contact store" entry shows only where chat is set up.
 
@@ -296,8 +298,9 @@ async function copyNo() {
                 <p v-if="order.scheduled_for" class="od-sched" data-testid="scheduled">{{ t(order.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} {{ whenText(order.scheduled_for, order.timezone) }}</p>
                 <p v-if="order.relay_id" class="od-sched" data-testid="relay">{{ t('od.relay_from', { title: order.relay_title ?? '' }) }}</p>
               </div>
-              <div v-if="order.service_type === 'pickup' && !closed && !finished" class="od-code">
-                <small>{{ t('pickup_code') }}</small><b>{{ order.pickup_code }}</b>
+              <!-- the store's number of the day is the pickup number; a delivery has none to show (docs/ORDER_SEQ_DESIGN.md §5.3) -->
+              <div v-if="(order.service_type === 'pickup' || order.service_type === 'dine_in') && !closed && !finished" class="od-code" data-testid="pickup-seq">
+                <small>{{ t('sq.pickup_no') }}</small><b v-if="order.day_seq">{{ seqText(order) }}</b><span v-else class="wait">{{ t('sq.pickup_wait') }}</span>
               </div>
             </div>
             <ol v-if="!closed && !finished" class="steps">
@@ -537,6 +540,7 @@ async function copyNo() {
 .od-title .od-sched { justify-self: start; margin-top: 2px; padding: 1px 8px; border-radius: 6px; background: var(--gold-soft); color: var(--red-deep); font-size: 12px; font-weight: 600; opacity: 1; }
 .od-code { flex: none; display: grid; justify-items: center; padding: 6px 12px; border-radius: 10px; background: var(--red); color: #fff6e3; }
 .od-code small { font-size: 11px; opacity: .85; }
+.od-code .wait { font-size: 12px; font-weight: 600; max-width: 8em; text-align: center; line-height: 1.3; }
 .od-code b { font-size: 22px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
 
 /* the progress */

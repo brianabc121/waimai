@@ -56,7 +56,7 @@ export interface GuestTicket {
   // a number for a service: the service and who the guest waits for ('' anyone); table is then the person it was called to
   service?: string; want_staff?: string
 }
-export interface PickupNumber { order_id: number; code: string; service_type: string; stage: 'wait' | 'cook' | 'ready'
+export interface PickupNumber { order_id: number; code: string; platform?: string; service_type: string; stage: 'wait' | 'cook' | 'ready'
   since: string; stamp?: string; calls: number; items?: string; leaves_at?: string; can_hand_over: boolean }
 export interface TeaBoard { wait: PickupNumber[]; cook: PickupNumber[]; ready: PickupNumber[]; now: string }
 export interface QueueScreen { id: number; name: string; mode: 'tea' | 'restaurant' | 'service'; orientation: 'landscape' | 'portrait'

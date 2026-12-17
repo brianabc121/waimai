@@ -268,6 +268,9 @@ func (a *App) PartnerCallbackMessage(ctx context.Context, p *OpenPartner, d DueC
 			data["order_id"] = r.OrderID
 			data["platform_order_no"] = r.PlatformOrderNo
 			data["status"] = r.Status
+			if r.DaySeq != nil {
+				data["day_seq"] = *r.DaySeq
+			}
 			if d.Type == "order.rejected" || d.Type == "order.cancelled_by_store" {
 				var why string
 				if err := a.DB.QueryRow(ctx, `SELECT COALESCE(close_reason, '') FROM orders WHERE id=$1`, *d.ObjectID).Scan(&why); err != nil {

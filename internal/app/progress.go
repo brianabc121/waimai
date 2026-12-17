@@ -32,6 +32,9 @@ type Progress struct {
 type DoneBatch struct {
 	OrderID     int64     `json:"order_id"`
 	PublicNo    string    `json:"public_no"`
+	DaySeq      *int      `json:"day_seq,omitempty"`
+	SeqDay      string    `json:"seq_day,omitempty"`
+	SeqToday    bool      `json:"seq_today,omitempty"`
 	ServiceType string    `json:"service_type"`
 	TableName   string    `json:"table_name"`
 	BatchSeq    int       `json:"batch_seq"`
@@ -182,7 +185,7 @@ func doneBatches(o *Order, target int, from, to time.Time) []DoneBatch {
 		}
 		mins := int(b.done.Sub(*b.kitchen).Round(time.Minute) / time.Minute)
 		mins = max(mins, 0)
-		d := DoneBatch{OrderID: o.ID, PublicNo: o.PublicNo, ServiceType: o.ServiceType, TableName: o.TableName,
+		d := DoneBatch{OrderID: o.ID, PublicNo: o.PublicNo, DaySeq: o.DaySeq, SeqDay: o.SeqDay, SeqToday: o.SeqToday, ServiceType: o.ServiceType, TableName: o.TableName,
 			BatchSeq: s, Batches: maxSeq, Qty: b.qty, KitchenAt: *b.kitchen, DoneAt: b.done, Minutes: mins,
 			Late: mins > target, Cooks: b.cooks, AcceptanceStatus: o.AcceptanceStatus,
 			FulfillmentStatus: o.FulfillmentStatus, PackingStatus: o.PackingStatus,

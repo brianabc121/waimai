@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useNow } from '../now'
 import { colorOf, typeLabel } from '../orderTypes'
+import { seqText } from '../seq'
+import '../seqWords'
 import './dine/strings'
 import '../officeStrings'
 import KitchenNote from './KitchenNote.vue'
@@ -188,14 +190,14 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
     <div v-if="unacked.length" class="stack" data-testid="k-voids">
       <div v-for="x in unacked" :key="x.v.id" class="kvoidalert" data-testid="k-void-alert">
         <span class="grow"><b>{{ t('vd.k.alert', { n: x.v.qty, name: x.v.name, r: x.v.reason }) }}</b>
-          <span class="small"> · {{ dine(x.o) ? t('table') + ' ' + x.o.table_name : x.o.public_no }} · {{ whenText(x.v.at, x.o.timezone).split(' ').pop() }}</span></span>
+          <span class="small"> · {{ [seqText(x.o), dine(x.o) ? t('table') + ' ' + x.o.table_name : x.o.public_no].filter(Boolean).join(' · ') }} · {{ whenText(x.v.at, x.o.timezone).split(' ').pop() }}</span></span>
         <button class="btn" data-testid="k-void-ack" @click="ack(x.v.id)">{{ t('vd.k.ack') }}</button>
       </div>
     </div>
 
     <div class="cols" v-if="cancelled.length">
       <div v-for="o in cancelled" :key="o.id" class="card" style="border-color:var(--bad);background:var(--bad-soft)">
-        <h2>{{ o.public_no }}</h2>
+        <h2><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b>{{ o.public_no }}</h2>
         <p class="bold" style="color:var(--bad)">{{ t('cancelled_notice') }}</p>
         <div v-for="it in o.items" :key="it.id" class="strike">{{ it.qty }} × {{ both(it.name, it.name_en) }}</div>
       </div>
@@ -219,7 +221,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <div class="cols">
         <div v-for="o in shown" :key="o.id" class="card stack" :class="{ kfresh: freshAdd(o), kvoid: hasUnacked(o) }">
           <div class="row between">
-            <h2><template v-if="dine(o)">{{ t('table') }} {{ o.table_name }}<span v-for="g in o.table_tags ?? []" :key="g" class="tag warn" style="margin-inline-start:4px">{{ g }}</span></template><template v-else>{{ o.public_no }} <span class="tag" style="color:#fff;border:0" :style="{ background: colorOf(o) }">{{ typeLabel(o) }}</span></template>
+            <h2><template v-if="dine(o)"><span v-if="o.day_seq" data-testid="k-seq">{{ seqText(o) }} · </span>{{ t('table') }} {{ o.table_name }}<span v-for="g in o.table_tags ?? []" :key="g" class="tag warn" style="margin-inline-start:4px">{{ g }}</span></template><template v-else><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag" style="color:#fff;border:0" :style="{ background: colorOf(o) }">{{ typeLabel(o) }}</span></template>
               <span class="tag brand" style="margin-inline-start:4px">{{ t(o.service_type) }}</span>
               <span v-if="addedTo(o)" class="tag kaddtag" style="margin-inline-start:4px" data-testid="k-addon">{{ t('ao.tag') }}</span>
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
@@ -259,7 +261,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <div v-if="serving.length === 0 && screen !== 'never'" class="card muted ox-empty">{{ t('kitchen_empty') }}</div>
       <div class="cols">
         <div v-for="o in serving" :key="o.id" class="card stack">
-          <div class="row between"><h2>{{ t('table') }} {{ o.table_name }}</h2><span class="small muted">{{ o.public_no }}</span></div>
+          <div class="row between"><h2><span v-if="o.day_seq" data-testid="k-seq">{{ seqText(o) }} · </span>{{ t('table') }} {{ o.table_name }}</h2><span class="small muted">{{ o.public_no }}</span></div>
           <div v-for="it in toServe(o)" :key="it.id" class="kline ready">
             <div class="grow">
               <div class="kname"><span v-if="it.rush_at" class="tag bad krush">{{ t('dd.k.rush') }}</span>{{ it.qty }} × {{ both(it.name, it.name_en) }}<span v-if="it.base_name" class="small muted" style="font-weight:400">（{{ it.base_name }}）</span></div>
@@ -278,7 +280,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <div class="cols">
         <div v-for="o in packing" :key="o.id" class="card stack">
           <div class="row between">
-            <h2>{{ o.public_no }} <span class="tag brand">{{ t(o.service_type) }}</span>
+            <h2><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag brand">{{ t(o.service_type) }}</span>
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
             <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
           </div>
@@ -308,7 +310,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <template v-else>
             <div class="row between"><span class="muted">{{ t('bags') }}</span><b>{{ o.bags }}</b></div>
             <template v-if="o.service_type === 'pickup'">
-              <div class="row between"><span class="muted">{{ t('pickup_code') }}</span><b style="font-size:22px">{{ o.pickup_code }}</b></div>
+              <div class="row between"><span class="muted">{{ t('sq.seq') }}</span><b style="font-size:22px" data-testid="k-pickup-seq">{{ seqText(o) || '—' }}</b></div>
               <button class="btn primary block" @click="handoff(o)">{{ t('handoff_customer') }}</button>
             </template>
             <template v-else>
@@ -326,6 +328,9 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
 </template>
 
 <style scoped>
+/* the store's number of the day leads every card (docs/ORDER_SEQ_DESIGN.md §5.1) */
+.kseq { font-size: 1.45em; margin-inline-end: 8px; }
+.ksub { font-size: .8em; font-weight: 600; opacity: .85; }
 .kck { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; width: 100%; margin: 0 0 10px; padding: 9px 14px; border-radius: 10px; border: 1px solid #f1c3a6;
   background: #fff4ec; color: #a23d0b; font: inherit; font-weight: 700; text-align: start; cursor: pointer; }
 .kck.late { border-color: #efb4ab; background: #fdecea; }

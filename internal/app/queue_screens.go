@@ -363,8 +363,12 @@ var errScreenNotPaired = Err(http.StatusUnauthorized, "SCREEN_NOT_PAIRED", "this
 
 // PickupNumber is one order on the tea board.
 type PickupNumber struct {
-	OrderID     int64  `json:"order_id"`
+	OrderID int64 `json:"order_id"`
+	// Code is the store's number of the day (23, docs/ORDER_SEQ_DESIGN.md
+	// §5.2); Platform the platform's order number under it (Grab GF-123), for
+	// the platform's rider.
 	Code        string `json:"code"`
+	Platform    string `json:"platform,omitempty"`
 	ServiceType string `json:"service_type"`
 	// Stage is wait, cook or ready.
 	Stage string `json:"stage"`
@@ -409,7 +413,8 @@ func (a *App) TeaBoard(ctx context.Context, branchID int64, withItems bool) (*Te
 	// Dishes the kitchen makes and that are still in the store: for dine-in
 	// not served yet. An order without any (bottled drinks only) is ready.
 	const k = `i.needs_prep AND i.prep_status <> 'cancelled' AND i.served_at IS NULL`
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.pickup_code, o.service_type, o.packing_status, o.fulfillment_status,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, COALESCE(o.day_seq::text, ''), CASE WHEN o.platform_id IS NOT NULL THEN o.public_no ELSE '' END,
+		o.service_type, o.packing_status, o.fulfillment_status,
 		COALESCE(GREATEST(o.accepted_at, o.release_at), o.created_at),
 		count(*) FILTER (WHERE `+k+`),
 		count(*) FILTER (WHERE `+k+` AND i.prep_status = 'ready'),
@@ -440,7 +445,7 @@ func (a *App) TeaBoard(ctx context.Context, branchID int64, withItems bool) (*Te
 		var lines, ready, started, open int
 		var readyAt, calledAt *time.Time
 		var accepted time.Time
-		if err := rows.Scan(&n.OrderID, &n.Code, &n.ServiceType, &packing, &fulfil, &accepted, &lines, &ready, &started,
+		if err := rows.Scan(&n.OrderID, &n.Code, &n.Platform, &n.ServiceType, &packing, &fulfil, &accepted, &lines, &ready, &started,
 			&readyAt, &open, &calledAt, &n.Calls, &items); err != nil {
 			return nil, err
 		}

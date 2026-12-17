@@ -22,6 +22,7 @@
 .dd-chip { background: var(--gold); color: var(--red-deep); border-radius: 10px; padding: 6px 12px; font-weight: 800; font-size: 17px; white-space: nowrap; }
 .dd-chip small { font-weight: 600; font-size: 13px; margin-inline-start: 6px; }
 .dd-pill { background: rgba(255,255,255,.14); border: 1px solid rgba(244,207,115,.5); border-radius: 999px; padding: 5px 12px; font-weight: 600; font-size: 13.5px; white-space: nowrap; }
+.dd-pill.seq { font-size: 16px; font-weight: 800; }
 .dd-topbtn { background: rgba(255,255,255,.12); border: 1px solid rgba(244,207,115,.5); border-radius: 10px; padding: 7px 12px; color: #fff !important; font-weight: 600; white-space: nowrap; }
 .dd-banner { margin: 8px 16px 0; }
 .dd-empty { padding: 24px 16px; color: var(--muted); text-align: center; }

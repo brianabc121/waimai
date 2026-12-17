@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>门店每日序号效果图</title>
+<link rel="stylesheet" href="seq.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 门店每日序号 · 效果图原型。?s=1..9 每一张图（docs/ORDER_SEQ_DESIGN.md）。
+// 示意门店：马卡蒂小馆（菲律宾，比索 ₱），外卖品牌 马卡蒂小馆（MAK）、炭火烧烤（BBQ）；营业 10:00–02:00，每天清零时间 04:00。现在 12-17 12:41。
+// 店名、人名、单号、地址、金额都是示意数据。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  warn: (s = 15) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2.2),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  ok: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>', s, 2.2),
+  back: (s = 20) => sv('<path d="m15 6-6 6 6 6"/>', s, 2.4),
+  search: (s = 15) => sv('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', s, 2.2),
+  bell: (s = 13) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 2),
+  bag: (s = 15) => sv('<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', s, 2),
+  pin: (s = 13) => sv('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', s, 2),
+  spk: (s = 22) => sv('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>', s, 2),
+  chev: (s = 13) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.6),
+  clock: (s = 13) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', s, 2.2),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+
+// ---- 示意数据 ----
+const TY = { dine: ['#2f7d4f', '堂食'], staff: ['#8a5a2b', '代客'], grab: ['#00b14f', 'Grab'], fp: ['#d70f64', 'foodpanda'], mall: ['#c2410c', '商城'], web: ['#2463a6', '网店'] }
+const BR = { mak: ['#c7402d', '马卡蒂小馆'], bbq: ['#2f5f8a', '炭火烧烤'] }
+const ty = (k, extra = '') => `<span class="ty" style="background:${TY[k][0]}">${TY[k][1]}${extra}</span>`
+const bd = (b) => `<span class="bd" style="--c:${BR[b][0]}">${BR[b][1]}</span>`
+const seq = (n, style = '') => `<span class="seq" style="${style}"><i>#</i>${n}</span>`
+const side = (on) => {
+  const items = [['gp', '点单'], ['sub', '堂食下单'], ['sub', '外卖下单'], ['sub', '平台下单'], ['gp', '订单'], ['sub', '商品订单'], ['sub', '烹饪进度'], ['gp', '配送管理'], ['sub', '配送调度'], ['sub', '骑手'], ['gp', '商品'], ['gp', '财务'], ['gp', '员工'], ['gp', '设置'], ['sub', '店铺设置'], ['sub', '订单编号']]
+  return `<div class="side"><div class="shop">马卡蒂小馆<small>餐饮 · Makati · 经理 Anna</small></div>${items.map(([c, t]) => `<div class="${c}${t === on ? ' on' : ''}">${t}</div>`).join('')}</div>`
+}
+
+// ---- 1 后厨屏 ----
+function s1() {
+  const card = (o) => `<div class="kc" style="--c:${o.c}">
+    <div class="h">${seq(o.n)}${o.tbl ? `<span class="tbl">· ${o.tbl}</span>` : ''}<span class="t">${o.at}<b class="${o.late ? 'late' : ''}">${o.wait}</b></span></div>
+    <div class="s">${o.tag}<span class="ono">${o.no}</span>${o.brand ? bd(o.brand) : ''}<span class="pill">${o.way}</span></div>
+    <div class="its">${o.items.map(x => `<div class="${x.d ? 'done' : ''}">${x.bt ? `<span class="bt">${x.bt}</span>` : `${x.q} × ${x.n}${x.m ? `<small>${x.m}</small>` : ''}`}</div>`).join('')}</div>
+    <div class="f">${o.foot}${o.b ? `<span class="b">${o.b}</span>` : ''}</div></div>`
+  const os = [
+    { n: 21, tbl: 'A3 桌', c: TY.dine[0], at: '12:28 送厨', wait: '13 分', late: false, tag: ty('dine', ' · 店员点单'), no: 'DineIn-12', way: '4 人', items: [{ q: 1, n: '三杯鸡', d: true }, { q: 2, n: '白饭', d: true }, { bt: '加单第 2 批 · 12:39' }, { q: 1, n: '水煮鱼', m: '微辣' }, { q: 2, n: '柠檬茶', m: '少冰' }], foot: '堂食 · 店员 Anna', b: '加单' },
+    { n: 22, c: TY.grab[0], at: '12:30', wait: '11 分', tag: ty('grab'), no: 'Grab GF-123', brand: 'bbq', way: '平台骑手取餐', items: [{ q: 2, n: '烤鸡腿饭', m: '少辣' }, { q: 1, n: '烤玉米' }, { q: 1, n: '珍珠奶茶 大杯', m: '半糖' }], foot: '备注：不要葱，餐具 2 份' },
+    { n: 23, c: TY.staff[0], at: '12:31', wait: '10 分', tag: ty('staff'), no: 'MAK000123', brand: 'mak', way: '外卖', items: [{ q: 2, n: '牛肉面' }, { q: 1, n: '卤蛋' }], foot: '代客 · 微信 · 会员 000123 王先生', b: '已做好' },
+    { n: 24, c: TY.mall[0], at: '12:33', wait: '8 分', tag: ty('mall'), no: 'Hippo-5', brand: 'bbq', way: '自取', items: [{ q: 1, n: '烤鸡腿饭' }, { q: 1, n: '柠檬茶' }], foot: '顾客 12:50 来取' },
+    { n: 25, c: TY.web[0], at: '12:36', wait: '5 分', tag: ty('web'), no: 'Online-3', brand: 'mak', way: '外卖', items: [{ q: 2, n: '卤肉饭' }, { q: 1, n: '盐酥鸡' }], foot: '网店 · 马卡蒂 CBD' },
+    { n: 26, c: TY.fp[0], at: '12:38', wait: '3 分', tag: ty('fp'), no: 'FP a8kx-21qe', brand: 'mak', way: '平台骑手取餐', items: [{ q: 1, n: '三杯鸡饭' }, { q: 1, n: '冬瓜茶' }], foot: '平台单 · 已付' },
+    { n: 27, tbl: 'B2 桌', c: TY.dine[0], at: '12:40', wait: '1 分', tag: ty('dine', ' · 扫码'), no: 'DineIn-13', way: '2 人', items: [{ q: 1, n: '牛肉面', m: '不要葱花' }, { q: 1, n: '炒豆苗' }], foot: '堂食 · 顾客扫码点单' },
+    { n: 28, c: TY.staff[0], at: '12:41', wait: '刚刚', tag: ty('staff'), no: 'BBQ000045', brand: 'bbq', way: '外卖', items: [{ q: 3, n: '烤串拼盘' }, { q: 1, n: '烤茄子' }], foot: '代客 · 电话 · 会员 000045' },
+  ]
+  const kds = `<div class="kds"><div class="kbar"><b>后厨屏 · 热厨</b><span>马卡蒂小馆 · 两个外卖品牌共用一个序号</span><span class="pill" style="background:#2c323a;color:#cfd5dc">今天到 #28</span><span class="now">12-17 12:41</span></div>
+    <div class="kgrid">${os.map(card).join('')}</div></div>`
+  const cmp = `<div class="cmp" style="width:1460px">
+    <div><h4>以前：标题是五种订单号，还要分品牌</h4><div class="mini">${[['dine', 'DineIn-12'], ['grab', 'Grab GF-123'], ['staff', 'MAK000123'], ['mall', 'Hippo-5'], ['web', 'Online-3'], ['fp', 'FP a8kx-21qe']].map(([k, t]) => `<span style="--c:${TY[k][0]}">${t}</span>`).join('')}</div></div>
+    <div><h4>现在：标题统一是今天的序号，订单号和类型放第二行</h4><div class="mini">${[['dine', 21], ['grab', 22], ['staff', 23], ['mall', 24], ['web', 25], ['fp', 26]].map(([k, n]) => `<span class="n" style="--c:${TY[k][0]}">#${n}</span>`).join('')}</div></div></div>`
+  return board('图 01 · 后厨屏：每张卡最上面是大字序号',
+    '所有商品订单（堂食、代客、平台、商城、网店）和两个外卖品牌共用门店的一个序号，按接单先后往上加。第二行是类型色块（平台用平台颜色）、订单号、品牌、方式。堂食卡写“#21 · A3 桌”，序号和桌号一样大（Q9）；加单不换号。',
+    `<div class="colc">${kds}${cmp}</div>`)
+}
+
+// ---- 2 小票 ----
+function s2() {
+  const t1 = `<div class="tk"><div class="shop">马卡蒂小馆</div><div class="kind">后厨单</div><hr>
+    <div class="big"><small>#</small>22</div><div class="mid">Grab GF-123</div><div class="kind">平台订单 · 平台骑手取餐 · 炭火烧烤</div><hr>
+    <div>2 x 烤鸡腿饭</div><div>&nbsp; - 少辣</div><div>1 x 烤玉米</div><div>1 x 珍珠奶茶 (大杯)</div><div>&nbsp; - 半糖</div><hr>
+    <div>备注：不要葱，餐具 2 份</div><div>录入：Lina 12:30</div></div>`
+  const t2 = `<div class="tk"><div class="shop">马卡蒂小馆</div><div class="kind">后厨单 · 加单</div><hr>
+    <div class="big"><small>#</small>21 · A3</div><div class="mid">加单第 2 批</div><div class="kind">DineIn-12 · 堂食 · 店员点单 · 4 人</div><hr>
+    <div>1 x 水煮鱼</div><div>&nbsp; - 微辣</div><div>2 x 柠檬茶</div><div>&nbsp; - 少冰</div><hr>
+    <div>店员：Anna 12:39</div></div>`
+  const t3 = `<div class="tk"><div class="inv">外卖 · 第 1 袋 / 共 2 袋</div>
+    <div class="big"><small>#</small>23</div><div class="mid">MAK000123</div><div class="kind">代客下单 · 马卡蒂小馆</div><hr>
+    <div class="r"><span>骑手</span><b>Jun</b></div><div class="r"><span>区域</span><span>马卡蒂 CBD</span></div><div class="r"><span>门口要收</span><b>₱396.00</b></div><hr>
+    <div>王先生 · 门牌 12B</div><div>The Residences, 6750 Ayala Ave</div><hr><div class="c">2 x 牛肉面　1 x 卤蛋</div></div>`
+  const t4 = `<div class="tk"><div class="shop">炭火烧烤</div><div class="kind">顾客小票</div><hr>
+    <div class="c" style="font-size:13px">取餐号</div><div class="big" style="margin-top:-2px"><small>#</small>24</div><div class="kind">订单号 Hippo-5 · 商城订单 · 自取</div><hr>
+    <div class="r"><span>1 x 烤鸡腿饭</span><span>₱159.00</span></div><div class="r"><span>1 x 柠檬茶</span><span>₱79.00</span></div><hr>
+    <div class="r"><b>合计</b><b>₱238.00</b></div><div class="r"><span>付款</span><span>到店付</span></div><hr>
+    <div class="c" style="font-size:12px">听到叫“24 号”或看到取餐屏上的 24<br>请到柜台取餐</div></div>`
+  const cap = (t, s) => `<div class="cap"><b>${t}</b><br>${s}</div>`
+  return board('图 02 · 小票：序号印最大，订单号放第二行',
+    '后厨单、加单小票、打包小票（贴在袋子上）、顾客小票都把序号放最上面最大；平台单第二行印平台名和平台单号，平台骑手照平台的号也对得上；堂食印“#21 · A3”。订单号照旧印，顾客、平台对账用。',
+    `<div class="frames">
+      <div class="colc">${t1}${cap('后厨单 · 平台单', '序号 #22，下面 Grab GF-123 和品牌')}</div>
+      <div class="colc">${t2}${cap('后厨单 · 堂食加单', '加单不换号，写“加单第 2 批”')}</div>
+      <div class="colc">${t3}${cap('打包小票 · 贴袋子', '柜台、骑手对袋子只看 #23')}</div>
+      <div class="colc">${t4}${cap('顾客小票 · 自取', '顾客看到的叫“取餐号”，就是序号（Q7）')}</div></div>`)
+}
+
+// ---- 3 配送调度 ----
+function s3() {
+  const zone = (c, t) => `<span class="pill" style="background:${c};color:#fff">${t}</span>`
+  const ZN = { cbd: zone('#2a78d6', '马卡蒂 CBD'), pob: zone('#18794e', 'Poblacion'), bgc: zone('#c2255c', 'BGC'), sal: zone('#7c3aed', '萨尔塞多村') }
+  const sq = (n) => `<td style="width:62px">${seq(n, 'font-size:26px')}</td>`
+  const no = (b, t, sub = '') => `<td><span class="ono"><span class="bd" style="--c:${BR[b][0]};margin-right:4px"></span>${t}</span>${sub ? `<div class="small muted">${sub}</div>` : ''}</td>`
+  const left = `<div class="ocard" style="padding:0;flex:0.95;overflow:hidden"><div class="row" style="padding:9px 12px;border-bottom:1px solid var(--o-line);background:#fbf6ee"><b style="font-size:16px">待配送</b><span class="muted small">还在做</span><span class="pill" style="background:#2b211c;color:#f4cf73">3</span></div>
+    <table class="ot"><tr><th style="color:var(--red)">序号</th><th>时间</th><th>订单号</th><th>区域 · 进度</th></tr>
+    <tr>${sq(25)}<td><b>5 分</b><div class="small muted">13:05 前</div></td>${no('mak', 'Online-3')}<td>${ZN.cbd}<div class="small muted">1/3 做好</div></td></tr>
+    <tr>${sq(28)}<td><b>刚刚</b><div class="small muted">13:10 前</div></td>${no('bbq', 'BBQ000045')}<td>${ZN.pob}<div class="small muted">0/4 做好</div></td></tr>
+    <tr>${sq(29)}<td><b>刚刚</b><div class="small muted">13:12 前</div></td>${no('mak', 'Hippo-7')}<td>${ZN.bgc}<div class="small muted">0/1 做好</div></td></tr></table></div>`
+  const mid = `<div class="ocard" style="padding:0;flex:1.75;overflow:hidden"><div class="row" style="padding:9px 12px;border-bottom:1px solid var(--o-line);background:#fbf6ee"><b style="font-size:16px">等待配送</b><span class="muted small">打包好了等骑手</span><span class="pill" style="background:#2b211c;color:#f4cf73">3</span><span class="sp"></span><span class="ob">Rommel <span class="pill bad">下一个</span></span><span class="ob pri">派单 1</span></div>
+    <table class="ot"><tr><th style="color:var(--red)">序号</th><th>时间</th><th>订单号</th><th>门口要收</th><th>地址</th><th>骑手</th></tr>
+    <tr class="sel">${sq(23)}<td><b>6 分</b><div class="small muted">12:58 前</div></td>${no('mak', 'MAK000123', '代客 · 微信')}<td><b>₱396.00</b></td><td style="white-space:normal;max-width:190px">${ZN.cbd} <b>门牌 12B</b><div class="small muted">The Residences, Ayala Ave</div></td><td style="color:var(--bad)">没派</td></tr>
+    <tr>${sq(19)}<td><b>9 分</b><div class="small muted">12:52 前</div></td>${no('mak', 'Online-1')}<td><span class="pill ok">已付</span></td><td style="white-space:normal;max-width:190px">${ZN.pob} <b>门牌 Unit 3</b><div class="small muted">5734 P. Burgos St</div></td><td><b>Arnel</b><div class="small muted">等取餐 3 分 · 已看</div></td></tr>
+    <tr>${sq(22)}<td><b>4 分</b><div class="small muted">骑手 12:45 到</div></td><td><span class="ono"><span class="ty" style="background:${TY.grab[0]}">G</span> Grab GF-123</span><div class="small muted">炭火烧烤</div></td><td><span class="pill ok">平台已付</span></td><td class="muted" style="white-space:normal;max-width:190px">平台骑手来取 · 顾客 Ana</td><td style="color:var(--ok)">平台骑手</td></tr></table></div>`
+  const right = `<div class="ocard" style="padding:0;flex:1;overflow:hidden"><div class="row" style="padding:9px 12px;border-bottom:1px solid var(--o-line);background:#fbf6ee"><b style="font-size:16px">配送中</b><span class="muted small">骑手在路上</span><span class="pill" style="background:#2b211c;color:#f4cf73">2</span></div>
+    <table class="ot"><tr><th style="color:var(--red)">序号</th><th>出发</th><th>订单号</th><th>门口要收</th></tr>
+    <tr><td colspan="4" style="background:#f3eee6"><b>Jun</b> <span class="muted small">2 单 · 出发 9 分 · 预计 13:02 回店 ·</span> <b>#18 #20</b></td></tr>
+    <tr>${sq(18)}<td><b>9 分</b></td>${no('bbq', 'Hippo-2')}<td><b>₱379.00</b></td></tr>
+    <tr>${sq(20)}<td><b>9 分</b></td>${no('mak', 'MAK000101')}<td><span class="pill ok">已付</span></td></tr></table></div>`
+  const pc = `<div class="pc" style="width:1640px;height:570px">${side('配送调度')}<div class="main">
+    <div class="ohd"><div><h1>配送调度</h1><p>外卖单从做好到送达，一屏看完 · 实时刷新</p></div><span class="sp"></span><span class="ob">声音开</span></div>
+    <div class="row" style="gap:8px"><span class="ob">待接单 1</span><span class="ob">还在做 3</span><span class="ob">等骑手 3（没派 1）</span><span class="ob">在路上 2</span><span class="ob">今天已送达 14</span></div>
+    <div class="bar warn" style="align-self:flex-start">${I.bell()}<span>提示音和提醒也用序号：<b>“#23 打包好了 6 分钟，还没派骑手”</b></span></div>
+    <div class="row" style="align-items:stretch;gap:10px;flex:1;min-height:0">${left}${mid}${right}</div></div></div>`
+  return board('图 03 · 配送调度：每行第一列是序号（brian 旧系统的 ID 栏）',
+    '三栏都在订单号前面加一列序号，大字；订单号带品牌色点放第二列。骑手组头列出他手里的序号（Jun · #18 #20），喊单、派单、对袋子都说序号。配送调度第一批（PR #483）合并后补上这一列。',
+    pc)
+}
+
+// ---- 4 骑手端 ----
+function s4() {
+  const task = (o) => `<div class="wc"><div class="top">${seq(o.n)}${bd(o.b)}<span class="due">${o.paid ? '已付' : '门口要收'}<b>${o.paid ? '—' : o.due}</b></span></div>
+    <div class="l2"><span class="ono" style="color:var(--o-ink)">${o.no}</span><span>·</span><span>${o.z}</span><span>·</span><span>${o.km}</span><span>· ${o.bags} 袋</span></div>
+    <div class="addr">${I.pin()} <b>${o.door}</b> ${o.addr}</div></div>`
+  const p1 = `<div class="phone work short"><div class="psb dark"><span>12:47</span><span>5G ▮▮▮ 82%</span></div><div class="pbar dark"><b>我的配送 · 待取餐 2</b></div><div class="pbody">
+    <div class="push"><div class="app"><span>${I.bell(12)} 河马员工工作台</span><span>刚刚</span></div><div class="t">新派单 #23、#28</div><div>马卡蒂 CBD、Poblacion · 到柜台拿 3 袋</div></div>
+    ${task({ n: 23, b: 'mak', no: 'MAK000123', z: '马卡蒂 CBD', km: '1.6 公里', bags: 2, due: '₱396.00', door: '门牌 12B', addr: 'The Residences, 6750 Ayala Ave' })}
+    ${task({ n: 28, b: 'bbq', no: 'BBQ000045', z: 'Poblacion', km: '2.4 公里', bags: 1, paid: true, door: 'Unit 3', addr: '5734 P. Burgos St' })}
+    <div class="wbtn">去柜台取餐</div>
+    <div class="small muted" style="text-align:center">任务卡最大的是序号，下面才是订单号；推送也写序号</div></div></div>`
+  const p2 = `<div class="phone work short"><div class="psb dark"><span>12:49</span><span>5G ▮▮▮ 81%</span></div><div class="pbar dark">${I.back()}<b>到柜台取餐</b><span style="width:20px"></span></div><div class="pbody">
+    <div class="cc" style="background:#fff;text-align:center"><div class="muted small">跟柜台说这两个号</div>
+      <div class="row" style="justify-content:center;gap:24px;margin:6px 0 2px">${seq(23, 'font-size:54px')}${seq(28, 'font-size:54px')}</div>
+      <div class="muted small">共 3 袋 · 袋子上贴的就是这个号</div></div>
+    <div class="wc"><div class="top">${I.bag()} ${seq(23, 'font-size:24px')}<span class="small muted">MAK000123 · 2 袋</span><span class="sp"></span><span class="pill ok">已打包</span></div>
+      <div class="l2">核对：第 1 袋 牛肉面 ×2 · 第 2 袋 卤蛋 ×1</div></div>
+    <div class="wc"><div class="top">${I.bag()} ${seq(28, 'font-size:24px')}<span class="small muted">BBQ000045 · 1 袋</span><span class="sp"></span><span class="pill warn">还在装</span></div>
+      <div class="l2">烤串拼盘 ×3、烤茄子 ×1</div></div>
+    <div class="wbtn">都拿到了，出发</div><div class="wbtn ghost">只拿 #23，先走</div></div></div>`
+  return board('图 04 · 骑手手机：任务卡和取餐页都看序号',
+    '骑手到柜台说“#23、#28”，店员看袋子上的大字就能找到，不用念 MAK000123、BBQ000045。品牌色块还在（两个品牌的单一起送时分得清）；历史记录里跨天的写“12-15 #23”。',
+    `<div class="frames"><div class="colc">${p1}<div class="cap"><b>待取餐列表</b><br>推送“新派单 #23、#28”</div></div><div class="colc">${p2}<div class="cap"><b>取餐页</b><br>大字列出要拿的序号和袋数</div></div></div>`)
+}
+
+// ---- 5 取餐屏 ----
+function s5() {
+  const n = (x, sub = '') => `<div>${x}${sub ? `<small>${sub}</small>` : ''}</div>`
+  const tv = `<div class="tv"><div class="tvh"><b>马卡蒂小馆 · 炭火烧烤</b><span>取餐屏</span><span class="clk">12:47</span></div>
+    <div class="tvc">
+      <div><h3>等待制作 <small>WAITING</small></h3><div class="nums">${n(30)}${n(31)}${n(32)}${n(33, 'Grab GF-130')}</div></div>
+      <div><h3>制作中 <small>PREPARING</small></h3><div class="nums">${n(26, 'FP a8kx-21qe')}${n(27)}${n(29)}</div></div>
+      <div class="rdy"><h3>请取餐 <small>READY</small></h3>
+        <div class="hero"><b>24</b><em>${I.spk(24)}<span>请 24 号取餐</span><small>Order 24, please collect</small></em></div>
+        <div class="nums">${n(22, 'Grab GF-123')}${n(17)}${n(15)}</div></div></div></div>`
+  const before = `<div class="cmp" style="width:1320px">
+    <div><h4>以前：取餐屏显示“订单号里的数字”，会撞号</h4>
+      <div class="mini"><span style="--c:#2f7d4f">DineIn-5 → 5</span><span style="--c:#c2410c">Hippo-5 → 5</span><span style="--c:#2463a6">Online-5 → 5</span><span style="--c:#8a5a2b">MAK000123 → 0123</span><span style="--c:#00b14f">Grab GF-123 → GF-123</span></div>
+      <div class="small muted" style="margin-top:6px">三个不同的人都在等“5 号”；代客单的号是会员号后 4 位，顾客记不住</div></div>
+    <div><h4>现在：同一天同一家店只有一个 24</h4>
+      <div class="mini"><span class="n" style="--c:#2f7d4f">21</span><span class="n" style="--c:#00b14f">22</span><span class="n" style="--c:#8a5a2b">23</span><span class="n" style="--c:#c2410c">24</span><span class="n" style="--c:#2463a6">25</span></div>
+      <div class="small muted" style="margin-top:6px">屏上不写 #，只写数字；语音“请 24 号取餐”；平台单下面小字平台单号（Q8）</div></div></div>`
+  return board('图 05 · 取餐屏 / 叫号屏：只显示序号，不再撞号',
+    '奶茶店取餐屏三栏都显示序号。平台单数字下面一行小字平台单号，平台骑手照 Grab、foodpanda 上的号也找得到。堂食、外卖单上不上屏照现有设置。饭店排队取号（A12、B3）是另一种号，不受影响。',
+    `<div class="colc">${tv}${before}</div>`)
+}
+
+// ---- 6 订单列表 ----
+function s6() {
+  const rows = [
+    { s: '', no: 'Hippo-8', t: 'mall', b: 'bbq', way: '外卖', st: '<span class="pill bad">待接单</span>', amt: '₱245.00', at: '12:46' },
+    { s: 29, no: 'Hippo-7', t: 'mall', b: 'mak', way: '外卖', st: '<span class="pill warn">备餐中</span>', amt: '₱188.00', at: '12:44' },
+    { s: 28, no: 'BBQ000045', t: 'staff', b: 'bbq', way: '外卖', st: '<span class="pill warn">备餐中</span>', amt: '₱520.00', at: '12:41' },
+    { s: 27, no: 'DineIn-13', t: 'dine', way: 'B2 桌 · 扫码', st: '<span class="pill warn">用餐中</span>', amt: '₱210.00', at: '12:40' },
+    { s: 26, no: 'FP a8kx-21qe', t: 'fp', b: 'mak', way: '平台骑手', st: '<span class="pill warn">备餐中</span>', amt: '₱265.00', at: '12:38' },
+    { s: 25, no: 'Online-3', t: 'web', b: 'mak', way: '外卖', st: '<span class="pill warn">备餐中</span>', amt: '₱415.00', at: '12:36' },
+    { s: 24, no: 'Hippo-5', t: 'mall', b: 'bbq', way: '自取', st: '<span class="pill ok">请取餐</span>', amt: '₱238.00', at: '12:33' },
+    { s: 23, no: 'MAK000123', t: 'staff', b: 'mak', way: '外卖', st: '<span class="pill blue">等骑手</span>', amt: '₱396.00', at: '12:31', sel: true },
+    { s: 22, no: 'Grab GF-123', t: 'grab', b: 'bbq', way: '平台骑手', st: '<span class="pill ok">请取餐</span>', amt: '₱435.00', at: '12:30' },
+    { s: 21, no: 'DineIn-12', t: 'dine', way: 'A3 桌 · 店员', st: '<span class="pill warn">用餐中</span>', amt: '₱1,062.00', at: '12:22' },
+    { gap: '… #20 到 #16 …' },
+    { s: 15, no: 'Online-2', t: 'web', b: 'mak', way: '自取', st: '<span class="pill ok">已取走</span>', amt: '₱150.00', at: '11:52' },
+    { s: 14, no: 'MAK000088-2', t: 'staff', b: 'mak', way: '外卖', st: '<span class="pill">已取消 · 顾客取消</span>', amt: '₱0.00', at: '11:40', cx: true },
+    { s: 13, no: 'Grab GF-097', t: 'grab', b: 'mak', way: '平台骑手', st: '<span class="pill ok">平台骑手已取走</span>', amt: '₱310.00', at: '11:31' },
+  ]
+  const tr = (r) => r.gap ? `<tr><td colspan="8" class="muted small" style="text-align:center;padding:4px">${r.gap}</td></tr>` : `<tr class="${r.sel ? 'sel' : ''} ${r.cx ? 'cx' : ''}"><td>${r.s ? seq(r.s, 'font-size:20px') : '<span class="muted">—</span>'}</td><td><span class="ono">${r.no}</span></td><td>${ty(r.t)}</td><td>${r.b ? bd(r.b) : '<span class="muted small">堂食</span>'}</td><td>${r.way}</td><td>${r.st}</td><td class="num" style="text-align:right">${r.amt}</td><td class="num muted">${r.at}</td></tr>`
+  const drop = `<div style="position:absolute;top:38px;left:0;width:460px;background:#fff;border:1px solid #d9c7ae;border-radius:10px;box-shadow:0 10px 26px rgba(0,0,0,.16);padding:6px;z-index:2;font-size:13px">
+    <div class="small muted" style="padding:4px 8px">今天的序号</div>
+    <div class="row" style="padding:6px 8px;background:#fff1ec;border-radius:7px">${seq(23, 'font-size:20px')}<span class="ono">MAK000123</span>${ty('staff')}${bd('mak')}<span class="sp"></span><span class="muted small">等骑手</span></div>
+    <div class="small muted" style="padding:6px 8px 4px">订单号、平台单号、会员号、电话里有“23”</div>
+    <div class="row" style="padding:5px 8px">${seq(22, 'font-size:16px')}<span class="ono">Grab GF-<u>123</u></span>${ty('grab')}</div>
+    <div class="row" style="padding:5px 8px"><span class="muted small" style="width:48px">12-16</span>${seq(23, 'font-size:16px')}<span class="ono">Online-<u>23</u></span>${ty('web')}<span class="muted small">昨天</span></div></div>`
+  const detail = `<div class="ocard" style="width:380px;flex:none;display:grid;gap:10px;align-content:start">
+    <div class="row">${seq(23, 'font-size:34px')}<span class="ono" style="font-size:17px">MAK000123</span></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px">${ty('staff')}${bd('mak')}<span class="pill">外卖</span><span class="pill blue">打包好了等骑手</span></div>
+    <div style="display:grid;grid-template-columns:76px 1fr;gap:5px 10px;font-size:13px">
+      <span class="muted">序号</span><span><b>#23</b> · 12-17 营业日 · 12:31 建单时拿号</span>
+      <span class="muted">来源</span><span>代客下单 · 微信 · 店员 Anna</span>
+      <span class="muted">会员</span><span>000123 王先生 · 今天第 1 单</span>
+      <span class="muted">地址</span><span>马卡蒂 CBD · 门牌 12B · The Residences</span>
+      <span class="muted">门口要收</span><span><b>₱396.00</b></span></div>
+    <div class="bar gray">${I.info()}<span>序号是店里员工看的号；顾客、对账还用订单号 MAK000123。外卖单的顾客看不到序号。</span></div>
+    <div class="row"><span class="ob">打印后厨单</span><span class="ob">打印打包单</span><span class="sp"></span><span class="ob pri">派骑手</span></div></div>`
+  const pc = `<div class="pc" style="height:760px">${side('商品订单')}<div class="main">
+    <div class="ohd"><div><h1>商品订单</h1><p>今天 12-17 营业日（04:00 起）· 已排到 #29 · 待接单 1</p></div></div>
+    <div class="row"><div style="position:relative"><span class="inp" style="width:440px;border-color:var(--red);box-shadow:0 0 0 2px #f6d3cc">${I.search()} 23<span class="sp"></span><span class="small muted">序号、订单号、平台单号、电话</span></span>${drop}</div><div class="tabs"><span class="on">全部 30</span><span>堂食 6</span><span>代客 8</span><span>平台 7</span><span>商城 5</span><span>网店 4</span></div><span class="sp"></span><span class="ob">按序号排 ${I.chev()}</span><span class="ob">12-17 ${I.chev()}</span></div>
+    <div class="row" style="align-items:flex-start;gap:12px;flex:1;min-height:0">
+      <div class="ocard" style="padding:0;flex:1;overflow:hidden"><table class="ot"><tr><th>序号</th><th>订单号</th><th>类型</th><th>品牌</th><th>方式</th><th>状态</th><th style="text-align:right">金额</th><th>时间</th></tr>${rows.map(tr).join('')}
+      <tr><td colspan="8" class="muted small" style="text-align:center">… #12 到 #1 …</td></tr></table></div>${detail}</div></div></div>`
+  return board('图 06 · 商家后台订单列表：序号一列、搜“23”先出今天的 #23',
+    '第一列是序号，默认按序号倒排；待接单的单还没有序号（Q2）；接了又取消的单号码不回收，灰色划线留在原位（#14），店员知道这个号去哪了（Q6）。搜索框输“23”或“#23”，第一条是今天的 #23，下面才是订单号里带 23 的单；跨天的写日期。',
+    pc)
+}
+
+// ---- 7 设置 ----
+function s7() {
+  const pos = (h) => ((h - 4 + 24) % 24) / 24 * 100 // 04:00 在最左边
+  // 一段时间画成色条；跨过 04:00（时间轴两头）的拆成两段
+  const seg = (a, b, c, t, top, t2 = '') => {
+    const l = pos(a), w = ((b - a + 24) % 24 || 24) / 24 * 100
+    const one = (l1, w1, txt) => `<div class="seg" style="left:${l1}%;width:${w1}%;background:${c};top:${top}px">${txt}</div>`
+    return l + w <= 100.01 ? one(l, w, t) : one(l, 100 - l, t) + one(0, l + w - 100, t2)
+  }
+  const ticks = [4, 8, 12, 16, 20, 0, 4].map((h, i) => `<span class="tick" style="left:${i * 100 / 6}%">${String(h).padStart(2, '0')}:00</span>`).join('')
+  const tl = (open, warn) => `<div class="tl">
+    ${seg(open[0], open[1], '#2f7d4f', `营业 ${String(open[0]).padStart(2, '0')}:00–${String(open[1]).padStart(2, '0')}:00`, 22)}
+    ${warn ? `<div class="seg" style="left:0;width:${100 / 24}%;top:40px;background:repeating-linear-gradient(45deg,#b3261e 0 4px,#e8a39b 4px 8px)"></div>` : `${seg(10, 14, '#c9a227', '早班', 40)}${seg(14, 18, '#d98a1e', '午班', 40)}${seg(18, 2, '#8a5a2b', '晚班 18:00–02:00（跨午夜）', 40)}`}
+    <div class="axis"></div>${ticks}
+    <div class="rst" style="left:0%"><span>清零 04:00</span></div>
+    <div class="rst" style="left:100%"><span style="left:auto;right:5px">下一次清零</span></div></div>`
+  const card = `<div class="ocard" style="width:820px;display:grid;gap:14px">
+    <div class="row"><h2 style="font-size:18px">订单编号</h2><span class="sp"></span><span class="ob pri">保存</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <label class="field"><span>商家代码</span><span class="inp">MAK</span><small class="muted">代客单号用：MAK000123</small></label>
+      <label class="field"><span>每天清零时间</span><span class="inp" style="justify-content:space-between">04:00 ${I.chev()}</span><small class="muted">今日序号、堂食、网店单号都在这个时间从 1 重新开始；之前的单算前一天</small></label></div>
+    <div><div class="row"><b>营业日</b><span class="muted small">12-17 营业日 = 12-17 04:00 到 12-18 04:00</span></div>${tl([10, 2])}</div>
+    <div class="bar ok">${I.ok()}<span>营业时间和三个班次都在同一个营业日里，<b>凌晨 01:30 的单还是 12-17 的号</b>（接着 #127、#128 往下排），不会半夜从 #1 重来。</span></div>
+    <div><b>编号预览</b><div class="prev" style="margin-top:8px">
+      <div><span class="ty" style="background:#2b211c;color:#f4cf73">今日序号</span><b style="font-size:20px">#1、#2、#3…</b><span class="muted small">所有订单共用：堂食、代客、平台、商城、网店；马卡蒂小馆、炭火烧烤两个品牌也共用</span></div>
+      <div>${ty('dine')}<b>DineIn-1</b><span class="muted small">堂食单号，每天清零</span></div>
+      <div>${ty('staff')}<b>MAK000123</b><span class="muted small">代客单号，同一会员当天第二单 -2</span></div>
+      <div>${ty('grab')}<b>Grab GF-123</b><span class="muted small">照平台抄</span></div>
+      <div>${ty('mall')}<b>Hippo-1</b><span class="muted small">商城单号，当地 00:00 清零（不变）</span></div>
+      <div>${ty('web')}<b>Online-1</b><span class="muted small">网店单号，每天清零</span></div></div></div>
+    <div class="bar gray">${I.clock()}<span>今天已排到 <b>#128</b>。已经接了 2 张 12-18 的预约单，占了 12-18 的 <b>#1、#2</b>；12-18 第一张普通单从 #3 开始。</span></div></div>`
+  const warnCard = `<div class="ocard" style="width:560px;display:grid;gap:12px">
+    <b>如果清零时间落在营业时间里（例：营业到 05:00，清零 04:00）</b>
+    ${tl([10, 5], true)}
+    <div class="bar warn">${I.warn()}<span><b>04:00–05:00 下的单会从 #1 重新排。</b>建议改到 05:00 以后（最晚 08:00）。只提醒，不拦。</span></div>
+    <b style="margin-top:6px">24 小时营业的店</b>
+    <div class="bar gray">${I.info()}<span>24 小时营业的店，选一天里单最少的时间清零（比如 06:00）。</span></div>
+    <b style="margin-top:6px">保存后</b>
+    <div class="bar blue">${I.info()}<span>已保存：<b>从 12-18 起按 05:00 清零，今天还按 04:00</b>。改清零时间从下一个营业日生效，今天的序号不会跳。</span></div></div>`
+  return board('图 07 · 设置 → 订单编号：每天清零时间、营业日时间轴',
+    '序号共用现有的“每天清零时间”（默认 04:00，可选 00:00–08:00，Q4）。时间轴画出营业时间和班次，晚班跨午夜也在同一个营业日里；清零时间落在营业时间或班次中间时黄条提醒；改了从明天起生效。',
+    `<div class="frames">${card}${warnCard}</div>`)
+}
+
+// ---- 8 顾客端 ----
+function s8() {
+  const ph = (title, body) => `<div class="phone short"><div class="psb"><span>12:52</span><span>5G ▮▮▮ 76%</span></div><div class="pbar">${I.back()}<b>${title}</b><span style="width:20px"></span></div><div class="pbody">${body}</div></div>`
+  const items = `<div class="cc"><h4>炭火烧烤</h4><div class="row small"><span>烤鸡腿饭 × 1</span><span class="sp"></span><span>₱159.00</span></div><div class="row small"><span>柠檬茶 × 1</span><span class="sp"></span><span>₱79.00</span></div><div class="row" style="margin-top:6px"><b>合计</b><span class="sp"></span><b>₱238.00</b></div></div>`
+  const p1 = ph('订单详情', `<div class="cc" style="text-align:center"><div class="muted small">等商家接单</div><h4 style="font-size:18px;margin:4px 0">商家确认后开始做</h4>
+      <div style="border:1.5px dashed #e0c98f;border-radius:12px;padding:10px;color:var(--gold-ink);background:#fff8e6">取餐号<br><b style="font-size:17px">接单后给你取餐号</b></div></div>
+    <div class="cc small"><div class="row"><span class="muted">订单号</span><span class="sp"></span><b>Hippo-8</b></div><div class="row"><span class="muted">方式</span><span class="sp"></span>自取 · 13:10</div></div>${items}`)
+  const p2 = ph('订单详情', `<div class="cc" style="text-align:center;background:linear-gradient(#fff6df,#fffaf2)"><div class="muted small">商家已接单 · 正在做</div>
+      <div style="margin:6px 0 2px;color:var(--gold-ink);font-weight:700">取餐号</div><div style="font-size:72px;font-weight:900;line-height:1;color:var(--red)"><span style="color:#d9b36a;font-size:44px">#</span>24</div>
+      <div class="small muted" style="margin-top:8px">看到取餐屏上的 24 或听到叫号，到柜台取餐</div></div>
+    <div class="cc small"><div class="row"><span class="muted">订单号</span><span class="sp"></span><b>Hippo-5</b></div><div class="row"><span class="muted">方式</span><span class="sp"></span>自取 · 12:50</div></div>${items}`)
+  const p3 = `<div class="phone short" style="background:linear-gradient(#5b6b82,#2c3546)"><div class="psb" style="background:transparent"><span></span><span>5G ▮▮▮ 75%</span></div>
+    <div style="color:#fff;text-align:center;margin-top:40px;font-size:64px;font-weight:300">12:55</div><div style="color:#e5e7eb;text-align:center">12 月 17 日 星期四</div>
+    <div class="pbody" style="margin-top:30px"><div class="push"><div class="app"><span>短信</span><span>刚刚</span></div><div class="t">炭火烧烤</div><div>【炭火烧烤】你的订单可以取餐了，取餐号 24，请到柜台取餐。订单 Hippo-5</div></div>
+    <div class="push" style="opacity:.85"><div class="app"><span>河马点餐</span><span>8 分钟前</span></div><div class="t">商家已接单</div><div>取餐号 #24，做好了会通知你</div></div></div></div>`
+  const p4 = ph('订单详情', `<div class="cc" style="text-align:center"><div class="muted small">骑手正在送</div><h4 style="font-size:18px;margin:4px 0">预计 13:05 送达</h4><div class="small muted">骑手 Jun · 联系骑手</div></div>
+    <div class="cc small"><div class="row"><span class="muted">订单号</span><span class="sp"></span><b>Online-3</b></div><div class="row"><span class="muted">方式</span><span class="sp"></span>外卖 · 马卡蒂 CBD</div><div class="row"><span class="muted">门口要付</span><span class="sp"></span>已付</div></div>
+    <div class="cc"><h4>马卡蒂小馆</h4><div class="row small"><span>卤肉饭 × 2</span><span class="sp"></span><span>₱318.00</span></div><div class="row small"><span>盐酥鸡 × 1</span><span class="sp"></span><span>₱97.00</span></div></div>
+    <div class="bar gray small">${I.info(13)}<span>外卖单不显示取餐号：骑手送到门口，顾客用不上，也免得和订单号搞混（Q7）。</span></div>`)
+  const cap = (t, s) => `<div class="cap"><b>${t}</b><br>${s}</div>`
+  return board('图 08 · 顾客端：自取和扫码堂食看到“取餐号 #24”，外卖单不显示',
+    '顾客看到的叫“取餐号”，就是门店序号。接单前写“接单后给你取餐号”（Q2）；接单后大字显示，“可以取餐了”的短信也写取餐号。订单号照旧显示在下面。外卖单不显示序号（Q7）。',
+    `<div class="frames"><div class="colc">${p1}${cap('自取 · 等接单', '还没有序号')}</div><div class="colc">${p2}${cap('自取 · 已接单', '取餐号 #24，和取餐屏一致')}</div><div class="colc">${p3}${cap('可以取餐了', '短信和推送写取餐号')}</div><div class="colc">${p4}${cap('外卖单', '不显示序号')}</div></div>`)
+}
+
+// ---- 9 流程 ----
+function s9() {
+  const r = (t, what, no, res) => `<tr><td class="t">${t}</td><td>${what}</td><td>${no}</td><td class="n">${res}</td></tr>`
+  const tag = (k, t) => `<span class="ty" style="background:${TY[k][0]}">${TY[k][1]}</span> <b>${t}</b>`
+  const got = (n, note = '') => `${seq(n)}${note ? ` <span class="small muted">${note}</span>` : ''}`
+  const none = (t, gap) => `<span class="no ${gap ? 'gap' : ''}">${t}</span>`
+  const rows = [
+    `<tr class="day"><td colspan="4">12-16（前一天）</td></tr>`,
+    r('20:10', '店员接了一张 <b>12-17 12:00 送达</b>的预约单（代客）', tag('staff', 'MAK000088'), got(1, '12-17 的号（Q3）')),
+    `<tr class="reset"><td class="t">12-17 04:00</td><td colspan="3">清零：12-17 营业日开始（预约单已经占了 #1）</td></tr>`,
+    r('10:02', '网店单，店员点“接单”', tag('web', 'Online-1'), got(2)),
+    r('10:05', 'A3 开台（还没点单）', tag('dine', 'DineIn-1'), none('还没有号')),
+    r('10:09', 'A3 第一次送厨', tag('dine', 'DineIn-1'), got(3)),
+    r('10:15', 'B2 开台后客人走了，退桌', tag('dine', 'DineIn-2'), none('不占号')),
+    r('10:20', '录入 Grab 单（<b>炭火烧烤</b>品牌，另一个品牌也从同一个序号拿号）', tag('grab', 'Grab GF-123'), got(4)),
+    r('10:31', '商城单，顾客下单，等商家接单', tag('mall', 'Hippo-1'), none('待接单，没有号')),
+    r('10:33', '店员接单', tag('mall', 'Hippo-1'), got(5)),
+    r('10:40', '商城单，店员拒单（没货了）', tag('mall', 'Hippo-2'), none('不占号')),
+    r('10:44', '网店单 10 分钟没人接，系统取消', tag('web', 'Online-2'), none('不占号')),
+    r('11:02', '代客单（建好就是已接单）', tag('staff', 'MAK000123'), got(6)),
+    r('11:30', '顾客打电话取消 MAK000123', tag('staff', 'MAK000123'), none('#6 空着，不回收', true)),
+    r('11:31', '下一张单：扫码堂食', tag('dine', 'DineIn-3'), got(7)),
+    r('12:39', 'A3 加单第 2 批', tag('dine', 'DineIn-1'), got(3, '还是 #3')),
+    r('12-18 01:30', '夜宵单（凌晨 1 点半，还没到清零时间）', tag('web', 'Online-58'), got(128, '还算 12-17，不断号')),
+    `<tr class="reset"><td class="t">12-18 04:00</td><td colspan="3">清零：12-18 营业日开始。12-17 白天已经接了两张 12-18 的预约单，占了 12-18 的 #1、#2</td></tr>`,
+    r('10:01', '12-18 第一张普通单', tag('web', 'Online-1'), got(3)),
+  ]
+  const flow = `<div class="flow"><table class="ft"><tr><th>时间</th><th>发生了什么</th><th>订单号（照旧）</th><th>序号</th></tr>${rows.join('')}</table>
+    <div class="row" style="margin-top:12px;gap:16px;font-size:13px;flex-wrap:wrap">
+      <span><b>拿号：</b>店里接下这单时（店员建的单建好就拿；顾客下的单点“接单”时拿；堂食第一次送厨时拿）</span>
+      <span><b>不占号：</b>被拒、超时没接、开台后退桌</span><span><b>不换号：</b>加单、换桌、改资料、改价、退货</span><span><b>不回收：</b>接了再取消，号空着</span></div></div>`
+  return board('图 09 · 一天里什么时候拿号',
+    '示意：马卡蒂小馆，营业 10:00 到第二天 02:00，每天清零时间 04:00。服务订单 S-、集运单 P- 不拿序号（Q1）。',
+    flow)
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [s1, s2, s3, s4, s5, s6, s7, s8, s9][s - 1]()
+</script>
+</body>
+</html>
