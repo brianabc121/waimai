@@ -1,5 +1,14 @@
 # 大模型消息助手 · 设计方案 v0.1
 
+> **状态（2026-12-17 整理）：已落实** · PR #184、#187 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - 升级见 [MESSAGE_ASSISTANT_V2_DESIGN.md](MESSAGE_ASSISTANT_V2_DESIGN.md) 和 [MESSAGE_ASSISTANT_COST_DESIGN.md](MESSAGE_ASSISTANT_COST_DESIGN.md)
+> - 连锁店的助手开关和通用问答由总部下发（[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第五批，PR #397）
+> - 文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）
+>
+> 还没做：平台总开关默认关；真模型评测等填好中转站后跑
+
 2026-11-29 · brian 回“给我按照这个方案 全面落实代码”，第 16 节 Q1–Q17 全部按推荐。三批已全部实现，实现时和方案不一样的地方见第 18 节“实现记录”。
 
 brian 的要求：
