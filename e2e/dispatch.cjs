@@ -158,8 +158,9 @@ await desk.screenshot({ path: `${SHOTS}/dsp-05-fail-sheet.png` })
 await desk.click(`${tid('dp-fail-sheet')} [data-reason=unreachable]`)
 await desk.click(tid('dp-fail-go'))
 await row(A).and(desk.locator('[data-col=mid]')).waitFor()
-await row(A).locator(tid('dp-redeliver')).waitFor()
-step(`${A.public_no} reported failed for the rider: back in the middle, to send again`)
+// sent again with the rider it had, named on the button (review 4985cb9 F2-1)
+await row(A).locator(`${tid('dp-redeliver')}:has-text("重新配送给 ${tasks[0].delivery.rider_name}")`).waitFor()
+step(`${A.public_no} reported failed for the rider: back in the middle, to send again with them`)
 
 // ---- second batch: rider1 back at the store, the desk confirms for them and takes the cash in ----
 const taskC = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === C.public_no).delivery.id
@@ -178,6 +179,21 @@ await desk.screenshot({ path: `${SHOTS}/dsp-08-back.png` })
 await sheet.locator(tid('dp-back-go')).click()
 await sheet.locator(tid('dp-back-held')).waitFor()
 await row(C).waitFor({ state: 'detached' })
+// closed before the cash: the board was read again, yet it says how many were confirmed (review 4985cb9 F2-3)
+await sheet.locator(tid('dp-back-close')).click()
+await desk.locator(`${tid('dp-toast')}:has-text("确认 1 单")`).waitFor()
+await sheet.waitFor({ state: 'detached' })
+// A goes out again with rider1, who still holds C's cash
+await row(A).locator(tid('dp-redeliver')).click()
+await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
+const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
+await api(riders.rider1, 'POST', `/rider/tasks/${taskA2}/pickup`, {})
+await row(A).and(desk.locator('[data-col=right]')).waitFor()
+// the card's hand-in takes the cash alone: A, still on the road, is not confirmed for it (review 4985cb9 F2-2)
+await desk.locator(`${tid('dp-riders')} [data-rider=rider1] ${tid('dp-rider-hand-in')}`).click()
+await sheet.locator(tid('dp-back-held')).waitFor()
+expect(!(await sheet.locator(`[data-back="${A.public_no}"]`).count()) && !(await sheet.locator(tid('dp-back-go')).count()),
+  `the card's hand-in lists no order on the road: ${A.public_no} not confirmed`)
 const held = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held
 expect(held >= cNow.due, `rider1 holds at least ${C.public_no}'s cash: ${held}`)
 // counted wrong: no hand-in, the difference said
@@ -194,7 +210,12 @@ expect((await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.fin
 const cash = (await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.find(c => c.order_id === C.id)
 expect(cash && cash.rider_id === tasks[0].delivery.rider_id && cash.reconcile_status === 'reconciled' && cash.amount_returned === cNow.due,
   `${C.public_no}'s cash is rider1's and handed in: ${JSON.stringify(cash)}`)
-step(`rider1 back: ${C.public_no} confirmed delivered at the desk, the cash rider1 held handed in with one tap (counted wrong first: refused)`)
+const aNow = await api(desk, 'GET', `/merchant/orders/${A.id}`)
+expect(aNow.fulfillment_status === 'out_for_delivery' && aNow.payment_status === 'unpaid', `${A.public_no} still on the road, unpaid: ${aNow.fulfillment_status}`)
+// A comes back again: as it was
+await api(riders.rider1, 'POST', `/rider/tasks/${taskA2}/fail`, { reason: 'nobody home' })
+await row(A).and(desk.locator('[data-col=mid]')).waitFor()
+step(`rider1 back: ${C.public_no} confirmed delivered at the desk; ${A.public_no} sent again with rider1; the card's hand-in took the cash he held with one tap (counted wrong first: refused), ${A.public_no} on the road untouched`)
 
 // ---- an outside courier: only an order with nothing to collect at the door (PS5), the fee kept apart ----
 const opts = await api(desk, 'GET', `/merchant/branches/${bid}/pay-options`)

@@ -111,7 +111,10 @@ func (a *App) CashRuleOf(ctx context.Context, country string) (*CashRule, error)
 // (the pages work out quick amounts from the currency) and no rounding.
 func (a *App) BranchCashRule(ctx context.Context, branchID int64) (*CashRule, error) {
 	var country, currency string
-	if err := a.DB.QueryRow(ctx, `SELECT upper(country_code), currency FROM branches WHERE id=$1`, branchID).
+	// a store taken down, or of a merchant taken down, is none: as its
+	// shop page (review 4985cb9 B-2)
+	if err := a.DB.QueryRow(ctx, `SELECT upper(b.country_code), b.currency FROM branches b JOIN merchants m ON m.id = b.merchant_id
+		WHERE b.id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL`, branchID).
 		Scan(&country, &currency); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -185,6 +188,10 @@ func (a *App) SaveCashRule(ctx context.Context, actor AdminActor, country string
 	}
 	// the most common first, as typed
 	in.BigNotes = slices.DeleteFunc(slices.Compact(slices.Clone(in.BigNotes)), func(b int64) bool { return !slices.Contains(big, b) })
+	if in.BigNotes == nil {
+		// left out or null: none (the column holds a list, review 4985cb9 B-1)
+		in.BigNotes = []int64{}
+	}
 	if in.MinUnit <= 0 || in.MinUnit > in.Notes[0] {
 		return nil, ErrValidation("cash is taken to more than 0 and no more than the smallest note")
 	}

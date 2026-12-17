@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"fmt"
+	"net/http"
 
 	"github.com/brianabc121/waimai/internal/pricing"
 	"github.com/jackc/pgx/v5"
@@ -126,8 +126,9 @@ func saveCash(ctx context.Context, tx pgx.Tx, orderID int64, m *orderMoney, r in
 	}
 	if p.Totals.Total != before-r {
 		// the order does not price again to what it says (the money check
-		// reports those): nothing is taken rather than another amount
-		return fmt.Errorf("cash round: order %d prices again at %d, not %d − %d", orderID, p.Totals.Total, before, r)
+		// reports those, R2): nothing is taken rather than another amount,
+		// and the staff is told so (review 4985cb9 B2-1, brian 2026-12-17)
+		return errMoneyCheck(orderID, p.Totals.Total, before, r)
 	}
 	var branchID int64
 	if err := tx.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1`, orderID).Scan(&branchID); err != nil {
@@ -141,6 +142,15 @@ func saveCash(ctx context.Context, tx pgx.Tx, orderID int64, m *orderMoney, r in
 		return err
 	}
 	return saveMoney(ctx, tx, b, orderID, p, false)
+}
+
+// errMoneyCheck refuses to take cash for an order whose stored amounts do
+// not price again from its own snapshot (the money check's R2 reports it):
+// an order written wrong before, not one this code writes. Nothing is
+// taken; the staff asks the platform (LQ5).
+func errMoneyCheck(orderID, priced, before, r int64) error {
+	return ErrD(http.StatusConflict, "MONEY_CHECK", "this order's amounts do not check: no cash is taken for it, ask the platform",
+		map[string]any{"order_id": orderID, "priced": priced, "stored": before, "cash_round": r})
 }
 
 // counterCash is what to round the cash of due by at a counter (a table's

@@ -55,38 +55,15 @@ func (s *Server) dispatchSettings(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var in struct {
-		TripMax     *int                    `json:"trip_max"`
-		BusyMinutes []int                   `json:"busy_minutes"`
-		Float       *app.FloatSettingsInput `json:"float"`
-	}
+	var in app.DispatchSettingsInput
 	if !bind(c, &in) {
 		return
 	}
-	if in.TripMax == nil && in.BusyMinutes == nil && in.Float == nil {
-		fail(c, app.ErrValidation("say trip_max, busy_minutes or float"))
+	// all checked before any is written (review 4985cb9 C-2)
+	float, err := s.App.SetDispatchSettings(c, bid, in, staffActor(c))
+	if err != nil {
+		fail(c, err)
 		return
-	}
-	var float *app.FloatSettings
-	if in.Float != nil {
-		f, err := s.App.SetFloatSettings(c, bid, *in.Float, staffActor(c))
-		if err != nil {
-			fail(c, err)
-			return
-		}
-		float = f
-	}
-	if in.TripMax != nil {
-		if err := s.App.SetTripMax(c, bid, *in.TripMax, staffActor(c)); err != nil {
-			fail(c, err)
-			return
-		}
-	}
-	if in.BusyMinutes != nil {
-		if err := s.App.SetBusyMinutes(c, bid, in.BusyMinutes, staffActor(c)); err != nil {
-			fail(c, err)
-			return
-		}
 	}
 	c.JSON(200, gin.H{"trip_max": in.TripMax, "busy_minutes": in.BusyMinutes, "float": float})
 }

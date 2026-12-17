@@ -115,18 +115,20 @@ const offDuty = computed(() => riders.value.filter(r => r.state === 'off'))
 const showOff = ref(false)
 const riderId = ref(0)
 const rider = computed(() => riders.value.find(r => r.id === riderId.value))
+// a rider the desk picked itself (a card, the list, "next"), not the next in turn put there
+const byHand = ref(0)
 // the next in turn, unless somebody was picked
 watch(riders, rs => {
-  if (!riderId.value || !rs.some(r => r.id === riderId.value)) riderId.value = rs.find(r => r.next)?.id ?? 0
+  if (!riderId.value || !rs.some(r => r.id === riderId.value)) { riderId.value = rs.find(r => r.next)?.id ?? 0; byHand.value = 0 }
 }, { immediate: true })
 function nextRider() {
   const list = onDuty.value
   if (!list.length) return
   const i = list.findIndex(r => r.id === riderId.value)
-  riderId.value = list[(i + 1) % list.length].id
+  riderId.value = byHand.value = list[(i + 1) % list.length].id
 }
 function pickRider(r: QueuedRider) {
-  riderId.value = r.id
+  riderId.value = byHand.value = r.id
   rightFor.value = groups.value.some(g => g.id === r.id) ? r.id : 0
 }
 const km = (m: number | null) => m == null ? '' : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
@@ -212,9 +214,15 @@ async function confirmFail() {
   failing.value = null
   await act(o, 'staff-fail', { reason: failText.value })
 }
-// a failed delivery goes out again with the rider picked above, or the one it had
+// a failed delivery goes out again with the rider it had, as on the orders page, unless the desk picked
+// another one above by hand (the next in turn put there is not); the button says who (review 4985cb9 F2-1)
+const redeliverTo = (o: Order) => (byHand.value && byHand.value === riderId.value ? riderId.value : 0) || o.delivery?.rider_id || riderId.value
+const redeliverName = (o: Order) => {
+  const id = redeliverTo(o)
+  return riders.value.find(r => r.id === id)?.display_name ?? (id === o.delivery?.rider_id ? o.delivery?.rider_name : '') ?? ''
+}
 function redeliver(o: Order) {
-  const id = riderId.value || o.delivery?.rider_id || 0
+  const id = redeliverTo(o)
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
 function closeFailed(o: Order) {
@@ -228,12 +236,16 @@ function closeFailed(o: Order) {
 const cur = computed(() => orders.value[0]?.currency ?? currentRole()?.currency ?? 'PHP')
 const keepsCash = computed(() => can('cash'))
 const backFor = ref(0)
+// from the rider's card: the cash alone; the orders still on the road are not confirmed delivered for it
+// (review 4985cb9 F2-2). From the group's "back": the orders first, then the cash.
+const backCashOnly = ref(false)
+function openBack(id: number, cashOnly: boolean) { backFor.value = id; backCashOnly.value = cashOnly }
 const backing = computed(() => {
   if (!backFor.value) return null
   const r = riders.value.find(x => x.id === backFor.value)
   const g = groups.value.find(x => x.id === backFor.value)
   return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, taken: r?.cash_taken ?? 0,
-    float: r?.float ?? 0, orders: g?.orders ?? [] }
+    float: r?.float ?? 0, orders: backCashOnly.value ? [] : g?.orders ?? [] }
 })
 function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
 
@@ -396,7 +408,7 @@ const when = (iso: string) => whenText(iso, tz.value)
             <b><i class="d-dot" :class="r.state"></i>{{ r.display_name }}<span v-if="r.next" class="next">{{ t('dsp.r.next') }}</span></b>
             <small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
             <small v-if="r.cash_held" class="cash" data-testid="dp-rider-cash">{{ r.float ? t('rf.held', { s: money(r.cash_held, cur), f: money(r.float, cur) }) : t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
-              <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-hand-in" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small>
+              <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-hand-in" @click.stop="openBack(r.id, true)" @keydown.enter.stop="openBack(r.id, true)">{{ t('dsp.r.hand_in') }}</span></small>
             <small v-if="r.trip_change > r.cash_held" class="d-trip" data-testid="dp-rider-change">{{ t('rf.trip', { s: money(r.trip_change, cur), h: money(r.cash_held, cur) }) }}</small>
             <small v-if="r.no_float || (keepsCash && r.float_short)" class="fl" data-testid="dp-rider-float">
               <em v-if="r.no_float" class="d-nofl">{{ t('rf.no_float') }}</em>
@@ -411,7 +423,7 @@ const when = (iso: string) => whenText(iso, tz.value)
             <span class="av">{{ r.display_name.slice(0, 1) }}</span>
             <span class="tx"><b><i class="d-dot off"></i>{{ r.display_name }}</b><small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
               <small v-if="r.cash_held" class="cash">{{ r.float ? t('rf.held', { s: money(r.cash_held, cur), f: money(r.float, cur) }) : t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
-                <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small></span>
+                <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" @click.stop="openBack(r.id, true)" @keydown.enter.stop="openBack(r.id, true)">{{ t('dsp.r.hand_in') }}</span></small></span>
           </button>
         </template>
       </div>
@@ -463,7 +475,7 @@ const when = (iso: string) => whenText(iso, tz.value)
             <button v-if="handles" type="button" class="btn small" :disabled="!picked.length" :title="t('dsp.cr.hint')" data-testid="dp-courier" @click="couriering = true">{{ t('dsp.cr.btn') }}</button></div>
           <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
             <label class="ck"><input type="checkbox" :checked="allPicked" :disabled="!mid.some(pickable)" data-testid="dp-pick-all" @change="toggleAll">{{ t('dsp.picked', { n: picked.length }) }}</label>
-            <select v-model.number="riderId" class="d-sel" data-testid="dp-rider">
+            <select v-model.number="riderId" class="d-sel" data-testid="dp-rider" @change="byHand = riderId">
               <option :value="0" disabled>{{ t('dsp.pick_rider') }}</option>
               <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderOption(r) }}</option>
             </select>
@@ -503,7 +515,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
                   <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small>
                   <span v-else-if="handles" class="d-fa">
-                    <button type="button" class="d-bk" data-testid="dp-redeliver" @click="redeliver(o)">{{ t('dsp.redeliver') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
                     <button type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
                   </span></template>
                 <template v-else>{{ t('dsp.no_rider') }}</template>
@@ -528,7 +540,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
-                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="backFor = g.id">{{ t('dsp.bk.btn') }}</button>
+                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(g.id, false)">{{ t('dsp.bk.btn') }}</button>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
                 <b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b>

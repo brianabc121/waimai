@@ -16,6 +16,10 @@ const SERVICES = ['Lalamove', 'GrabExpress', 'Borzo'] as const
 // nothing to collect at the door: paid, or the balance paid it all (PS5)
 const nothingDue = (o: Order) => o.payment_status === 'paid' || (o.due ?? 0) <= 0
 const unpaid = computed(() => props.orders.filter(o => !nothingDue(o)))
+// what is left is less than the smallest cash: the board shows it taken to 0 in cash (LQ4), yet it is not
+// paid, and a courier takes nothing (PS5, review 4985cb9 C-4): say how much
+const short = computed(() => unpaid.value.filter(o => o.cash_due === 0))
+const owing = computed(() => unpaid.value.filter(o => o.cash_due !== 0))
 const withRider = computed(() => props.orders.filter(o => nothingDue(o) && !!o.delivery))
 const ok = computed(() => props.orders.filter(o => nothingDue(o) && !o.delivery))
 const order = computed(() => ok.value.length === 1 ? ok.value[0] : null)
@@ -87,7 +91,8 @@ async function send() {
       <p v-else-if="ok.length > 1" class="d-alert warn" data-testid="dp-courier-one">{{ t('dsp.cr.one') }}</p>
       <p v-else class="d-alert warn">{{ t('dsp.cr.none') }}</p>
 
-      <div v-if="unpaid.length" class="d-alert warn" data-testid="dp-courier-unpaid">{{ t('dsp.cr.unpaid', { nos: unpaid.map(o => o.public_no).join('、') }) }}</div>
+      <div v-if="owing.length" class="d-alert warn" data-testid="dp-courier-unpaid">{{ t('dsp.cr.unpaid', { nos: owing.map(o => o.public_no).join('、') }) }}</div>
+      <div v-for="o in short" :key="o.id" class="d-alert warn" data-testid="dp-courier-short">{{ t('dsp.cr.short', { no: o.public_no, s: money(o.due ?? 0, o.currency) }) }}</div>
       <div v-if="withRider.length" class="d-alert warn">{{ t('dsp.cr.has_rider', { nos: withRider.map(o => o.public_no).join('、') }) }}</div>
 
       <div class="row"><span class="muted small foot">{{ t('dsp.cr.foot') }}</span><span class="sp"></span>

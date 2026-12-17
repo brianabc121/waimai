@@ -39,6 +39,12 @@ watch(() => props.orders, os => {
   }
 })
 const step = ref<'orders' | 'cash'>(rows.length ? 'orders' : 'cash')
+// the rider finished every one on the phone meanwhile: nothing left to confirm, on to the cash (review 4985cb9 F2-3)
+watch(() => rows.length, n => { if (!n && step.value === 'orders' && !busy.value) step.value = 'cash' })
+// how many the desk confirmed: the rows leave once the board is read again
+const confirmed = ref(0)
+// passed over: their amounts do not check, no cash taken (MONEY_CHECK, review 4985cb9 B2-1)
+const skipped = ref<string[]>([])
 // what the rider holds, as the server says: the cash taken at the door, the float, the two together
 const cash = reactive({ taken: props.taken, float: props.float, held: props.held })
 // the float comes back with it after every trip, or when the desk says the shift is over
@@ -88,6 +94,8 @@ async function confirmOrders() {
       { 'Idempotency-Key': backKey.for(body) })
     backKey.done()
     Object.assign(cash, { taken: res.owed, float: res.float, held: res.held })
+    skipped.value = (res.skipped ?? []).map(x => x.public_no)
+    confirmed.value = body.orders.length - skipped.value.length
     step.value = 'cash'
     emit('changed')
   } catch (e) {
@@ -134,7 +142,7 @@ async function handIn() {
   } finally { busy.value = false }
 }
 function finish() {
-  if (step.value === 'cash' && rows.length) emit('done', t('dsp.bk.done', { name: props.name, n: rows.length }))
+  if (step.value === 'cash' && confirmed.value) emit('done', t('dsp.bk.done', { name: props.name, n: confirmed.value }))
   else emit('close')
 }
 </script>
@@ -184,6 +192,7 @@ function finish() {
       </template>
 
       <template v-else>
+        <div v-if="skipped.length" class="d-alert warn" data-testid="dp-back-skipped">{{ t('dsp.bk.skipped', { nos: skipped.join('、'), n: confirmed }) }}</div>
         <div class="bk-held" data-testid="dp-back-held">
           <span>{{ t('dsp.bk.held', { name }) }}</span><b class="d-money">{{ money(owed, currency) }}</b>
         </div>

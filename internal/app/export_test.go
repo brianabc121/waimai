@@ -650,3 +650,13 @@ func ObjectRefColumns() []string {
 // BizDayOf is the store's business day at t (YYYY-MM-DD), for the tests to
 // hold the SQL branch_biz_day to it.
 func (b *Branch) BizDayOf(t time.Time) string { return dateOf(b.businessDay(t)) }
+
+// CloseForTest closes an order whatever state it is in, as a lost parcel's
+// claim paid out or a delivery platform's cancel does (closeOrder): the
+// tests reach a closed order on the road without the long way round
+// (review 4985cb9 C-5).
+func (a *App) CloseForTest(ctx context.Context, orderID int64, reason string, actor Actor) (*Order, error) {
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		return a.closeOrder(ctx, tx, o, "cancelled", reason, actor)
+	})
+}

@@ -765,6 +765,11 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 			return err
 		}
 		paid, collected = "paid", 0
+	} else if o.Payment == "unpaid" && riderID == 0 && due <= 0 {
+		// an outside courier and nothing to collect at the door (an
+		// order of nothing, the amount to pay set to 0): delivered paid,
+		// nothing taken (PS6, review 4985cb9 C-3)
+		paid, collected = "paid", 0
 	} else if o.Payment == "unpaid" {
 		if riderID == 0 {
 			// a courier collects nothing for the store (PS5)

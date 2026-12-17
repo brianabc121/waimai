@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -63,17 +64,32 @@ type RiderCash struct {
 	Short   int64 `json:"short"`
 }
 
-// RiderBackResult is the orders as they are now, and the cash the rider
-// holds after them.
+// RiderBackResult is the orders as they are now, the ones passed over
+// (their amounts do not check, MONEY_CHECK) and the cash the rider holds
+// after them.
 type RiderBackResult struct {
-	Orders []*Order `json:"orders"`
+	Orders  []*Order      `json:"orders"`
+	Skipped []BackSkipped `json:"skipped"`
 	RiderCash
+}
+
+// BackSkipped is an order of a rider back at the store that was not
+// recorded with the rest: no cash is taken for an order whose amounts do
+// not check (LQ5, review 4985cb9 B2-1); it stays on the road for the
+// platform to look at.
+type BackSkipped struct {
+	OrderID  int64  `json:"order_id"`
+	PublicNo string `json:"public_no"`
+	Code     string `json:"code"`
 }
 
 // RiderBack confirms, for the rider, the orders they carried (PS2): each
 // as the rider's own tap at the door would, under the rider's name (the
 // cash is in their hands) and on the day it is tapped (P3), without where
-// it was handed over. One that cannot be is named and none is recorded.
+// it was handed over. One that cannot be is named and none is recorded,
+// but for an order whose amounts do not check (MONEY_CHECK): that one is
+// passed over and named, the rest recorded (brian 2026-12-17, review
+// 4985cb9 B2-1); all of them so, it is refused as one would be.
 // An order the rider already finished the same way is passed over.
 func (a *App) RiderBack(ctx context.Context, branchID, riderID int64, idemKey string, in RiderBackInput, actor Actor) (*RiderBackResult, error) {
 	if riderID == 0 {
@@ -109,15 +125,46 @@ func (a *App) RiderBack(ctx context.Context, branchID, riderID int64, idemKey st
 			return nil, ErrValidation("outcome is delivered or failed")
 		}
 	}
+	scope := fmt.Sprintf("rider-back:%d:%d", branchID, riderID)
+	var skipped []BackSkipped
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		return idemOnce(ctx, tx, fmt.Sprintf("rider-back:%d:%d", branchID, riderID), idemKey, in, func() error {
-			for _, p := range picks {
-				if err := a.backOne(ctx, tx, branchID, riderID, p, actor); err != nil {
+		skipped = []BackSkipped{}
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &skipped); err != nil || replayed {
+			return err
+		}
+		var first error
+		for _, p := range picks {
+			// each order on its own savepoint: one whose amounts do not
+			// check is undone alone
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			err = a.backOne(ctx, sp, branchID, riderID, p, actor)
+			var ae *Error
+			if errors.As(err, &ae) && ae.Code == "MONEY_CHECK" {
+				if err := sp.Rollback(ctx); err != nil {
 					return err
 				}
+				d, _ := ae.Details.(map[string]any)
+				no, _ := d["public_no"].(string)
+				skipped = append(skipped, BackSkipped{OrderID: p.OrderID, PublicNo: no, Code: ae.Code})
+				if first == nil {
+					first = err
+				}
+				continue
 			}
-			return nil
-		})
+			if err != nil {
+				return err
+			}
+			if err := sp.Commit(ctx); err != nil {
+				return err
+			}
+		}
+		if len(skipped) == len(picks) {
+			return first
+		}
+		return idemSave(ctx, tx, scope, idemKey, skipped)
 	})
 	if err != nil {
 		return nil, err
@@ -130,7 +177,7 @@ func (a *App) RiderBack(ctx context.Context, branchID, riderID int64, idemKey st
 	if err != nil {
 		return nil, err
 	}
-	return &RiderBackResult{Orders: orders, RiderCash: *cash}, nil
+	return &RiderBackResult{Orders: orders, Skipped: skipped, RiderCash: *cash}, nil
 }
 
 // backOne confirms one order of a rider back at the store.
