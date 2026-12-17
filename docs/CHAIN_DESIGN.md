@@ -24,24 +24,24 @@ brian 的要求：
 4. 一个员工能在几家店上班；**区域经理**只管自己那几家店。
 5. 老板**自己开分店**，开的时候从老店把设置、商品、权限一起带过去。
 
-效果图在 [chain-screens/](chain-screens/)，可点开的 HTML 原型在 [chain-prototype/](chain-prototype/)（`index.html?s=1…14`）。图里的商户、门店、人名、商品、数字都是示意数据（一品湘餐饮，菲律宾 5 家店 + 新加坡 1 家店）。文案按 2026-11-28 的规则写“商品”“商品目录”“点单”，不写“菜”。
+效果图在 [chain-screens/](mockups/chain-screens/)，可点开的 HTML 原型在 [chain-prototype/](mockups/chain-prototype/)（`index.html?s=1…14`）。图里的商户、门店、人名、商品、数字都是示意数据（一品湘餐饮，菲律宾 5 家店 + 新加坡 1 家店）。文案按 2026-11-28 的规则写“商品”“商品目录”“点单”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-identity.png](chain-screens/01-identity.png) | 登录选身份多一行“总部 · 老板”；总部侧栏；从总部一键进某家门店 |
-| [02-overview.png](chain-screens/02-overview.png) | 总部首页：今天各店营业额、单量、客单价、排名、要处理的事 |
-| [03-stores.png](chain-screens/03-stores.png) | 门店和门店组（区域）；老板自己开分店，从老店复制什么 |
-| [04-catalog.png](chain-screens/04-catalog.png) | 总部商品库：适用门店、各店价格、门店改过的价 |
-| [05-item-price.png](chain-screens/05-item-price.png) | 总部商品编辑：价格方案、各店价格、门店能改什么 |
-| [06-publish.png](chain-screens/06-publish.png) | 下发到门店：改动预览、门店改过的价、立即或定时生效 |
-| [07-store-menu.png](chain-screens/07-store-menu.png) | 门店后台看到的商品目录：来自总部的锁住、能改的价格和售罄、自己的本地商品 |
-| [08-brands.png](chain-screens/08-brands.png) | 总部“品牌”：品牌升到总部，每家门店开通哪些品牌 |
-| [09-customer.png](chain-screens/09-customer.png) | 顾客端：品牌页自动选最近的分店、切换分店、商城一个品牌一张卡 |
-| [10-members-wallet.png](chain-screens/10-members-wallet.png) | 会员全品牌一个号；储值全连锁通用；店间往来 |
-| [11-promos.png](chain-screens/11-promos.png) | 总部活动和连锁券：适用门店、谁出钱、门店能不能自己做活动 |
-| [12-staff.png](chain-screens/12-staff.png) | 员工：一个人在几家店、总部角色（总部管理员、区域经理、财务） |
-| [13-reports.png](chain-screens/13-reports.png) | 合并报表：按店对比、商品跨店排行、币种分开 |
-| [14-flow.png](chain-screens/14-flow.png) | 结构：什么在总部、什么在门店；分五批 |
+| [01-identity.png](mockups/chain-screens/01-identity.png) | 登录选身份多一行“总部 · 老板”；总部侧栏；从总部一键进某家门店 |
+| [02-overview.png](mockups/chain-screens/02-overview.png) | 总部首页：今天各店营业额、单量、客单价、排名、要处理的事 |
+| [03-stores.png](mockups/chain-screens/03-stores.png) | 门店和门店组（区域）；老板自己开分店，从老店复制什么 |
+| [04-catalog.png](mockups/chain-screens/04-catalog.png) | 总部商品库：适用门店、各店价格、门店改过的价 |
+| [05-item-price.png](mockups/chain-screens/05-item-price.png) | 总部商品编辑：价格方案、各店价格、门店能改什么 |
+| [06-publish.png](mockups/chain-screens/06-publish.png) | 下发到门店：改动预览、门店改过的价、立即或定时生效 |
+| [07-store-menu.png](mockups/chain-screens/07-store-menu.png) | 门店后台看到的商品目录：来自总部的锁住、能改的价格和售罄、自己的本地商品 |
+| [08-brands.png](mockups/chain-screens/08-brands.png) | 总部“品牌”：品牌升到总部，每家门店开通哪些品牌 |
+| [09-customer.png](mockups/chain-screens/09-customer.png) | 顾客端：品牌页自动选最近的分店、切换分店、商城一个品牌一张卡 |
+| [10-members-wallet.png](mockups/chain-screens/10-members-wallet.png) | 会员全品牌一个号；储值全连锁通用；店间往来 |
+| [11-promos.png](mockups/chain-screens/11-promos.png) | 总部活动和连锁券：适用门店、谁出钱、门店能不能自己做活动 |
+| [12-staff.png](mockups/chain-screens/12-staff.png) | 员工：一个人在几家店、总部角色（总部管理员、区域经理、财务） |
+| [13-reports.png](mockups/chain-screens/13-reports.png) | 合并报表：按店对比、商品跨店排行、币种分开 |
+| [14-flow.png](mockups/chain-screens/14-flow.png) | 结构：什么在总部、什么在门店；分五批 |
 
 ## 1. 一句话方案
 

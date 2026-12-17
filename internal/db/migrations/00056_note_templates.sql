@@ -1,5 +1,5 @@
 -- +goose Up
--- Flavour note templates (docs/NOTE_TEMPLATE_DESIGN.md): tags such as "less
+-- Flavour note templates (docs/archive/NOTE_TEMPLATE_DESIGN.md): tags such as "less
 -- sugar" or "no onion" a store writes once and many dishes share. They never
 -- change the price and are never required.
 CREATE TABLE note_templates (

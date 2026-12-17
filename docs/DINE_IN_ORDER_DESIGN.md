@@ -10,7 +10,7 @@
 > **2026-11-25 更新：拆成两页。** 商家后台左侧菜单新增一级分类“点单”，下面两个页面：**堂食下单** `/merchant/order/dine`（原堂食模式，要“桌台收银”权限）和 **外卖下单** `/merchant/order/delivery`（外卖和自取，要“代客下单”权限），顶栏不再有“外卖/自取 | 堂食”切换。旧链接 `/merchant/orders/new` 自动转到对应页面：`?mode=dine` 或 `?table=` 去堂食，`?append=` 去外卖，其余去这台设备上次用的那页；只有一种权限的员工直接去那一页。下文的 `/merchant/orders/new` 都按这个理解。测试 e2e/pospages.cjs。
 
 > 状态：2026-11-24 brian 确认，第 12 节全部按推荐（菜品格带图片也已定）。
-> 效果图：[docs/dine-in-order-screens/](dine-in-order-screens/)，原型 [docs/dine-in-order-prototype/index.html](dine-in-order-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。
+> 效果图：[docs/mockups/dine-in-order-screens/](mockups/dine-in-order-screens/)，原型 [docs/mockups/dine-in-order-prototype/index.html](mockups/dine-in-order-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。
 >
 > | 效果图 | 内容 |
 > |---|---|
@@ -21,7 +21,7 @@
 > | 05-bill-pay | 账单和结账：按轮次看菜、上桌/再来一份/催菜/退菜、付款方式、快捷金额、数字键 |
 > | 06-phone | 手机版：桌台、点菜、退菜原因 |
 >
-> 相关：代客下单 [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md)，堂食后端 [DESIGN.md 第 15 节](DESIGN.md)，口味模板 [NOTE_TEMPLATE_DESIGN.md](NOTE_TEMPLATE_DESIGN.md)，员工权限 [STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)。
+> 相关：代客下单 [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md)，堂食后端 [DESIGN.md 第 15 节](DESIGN.md)，口味模板 [NOTE_TEMPLATE_DESIGN.md](archive/NOTE_TEMPLATE_DESIGN.md)，员工权限 [STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)。
 
 ## 1. 要解决什么
 

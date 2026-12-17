@@ -6,6 +6,8 @@ import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
 import { ORDER_TYPES, colorOf, typeLabel } from '../orderTypes'
+import { bySeq, seqMatch, seqText } from '../seq'
+import '../seqWords'
 import { OUTSIDE_COLOR } from '../workShifts'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -13,7 +15,7 @@ import BrandTag from './brands/BrandTag.vue'
 import KitchenNote from './KitchenNote.vue'
 import MxIcon from './MxIcon.vue'
 import OrderNoLine from './OrderNoLine.vue'
-import { orderNoText, readOrderNo } from '../orderNo'
+import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { both, has, minutesSince, money, reasonText, t, whenText } from '../i18n'
@@ -150,17 +152,28 @@ watch(shiftTabs, l => { if (shiftFilter.value && !l.some(x => x.id === shiftFilt
 const search = ref('')
 const dateFrom = ref(''), dateTo = ref('')
 const memberNo = (o: Order) => o.member_no ? String(o.member_no).padStart(6, '0') : ''
+// staff find an order by the store's number of the day (docs/ORDER_SEQ_DESIGN.md §5.1): "23" or "#23" is
+// today's #23 first; the store order no., order number, member number, name and phone are found too
+const sortSeq = ref((() => { try { return localStorage.getItem('order-sort') === 'seq' } catch { return false } })())
+function setSort(v: boolean) { sortSeq.value = v; try { localStorage.setItem('order-sort', v ? 'seq' : 'time') } catch { /* this visit only */ } }
 const shown = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return byType.value.filter(o => {
+  const digits = q.replace(/\D/g, '')
+  const orderDigits = orderNoDigits(q)
+  const hit = (o: Order) => seqMatch(o, q) || [o.public_no, memberNo(o), o.customer_name, o.contact_phone, o.customer_phone]
+    .some(value => (value ?? '').toLowerCase().includes(q)) ||
+    (digits.length >= 3 && [o.contact_phone, o.customer_phone].some(p => (p ?? '').replace(/\D/g, '').includes(digits))) ||
+    (orderDigits.length >= 6 && (o.order_no ?? '').includes(orderDigits))
+  const l = byType.value.filter(o => {
     if (shiftFilter.value && shiftKey(o) !== shiftFilter.value) return false
     if (dateFrom.value || dateTo.value) {
       const day = dayOf(o.created_at, o.timezone)
       if ((dateFrom.value && day < dateFrom.value) || (dateTo.value && day > dateTo.value)) return false
     }
-    return !q || [o.public_no, memberNo(o), o.customer_name, o.contact_phone, o.customer_phone]
-      .some(value => value.toLowerCase().includes(q))
+    return !q || hit(o)
   })
+  if (q) return [...l.filter(o => seqMatch(o, q)), ...l.filter(o => !seqMatch(o, q))]
+  return sortSeq.value ? [...l].sort(bySeq) : l
 })
 const overview = computed(() => ({
   pending: shown.value.filter(o => o.acceptance_status === 'pending').length,
@@ -564,8 +577,12 @@ const guideCard = computed(() => {
           <button type="button" class="btn small" @click="useToday">{{ t('today') }}</button>
           <button v-if="dateFrom || dateTo" type="button" class="btn link small" @click="clearDates">{{ t('clear') }}</button>
         </div>
+        <div class="ottabs order-sort">
+          <button type="button" :class="{ on: !sortSeq }" data-testid="ord-sort-time" @click="setSort(false)">{{ t('sq.sort_new') }}</button>
+          <button type="button" :class="{ on: sortSeq }" data-testid="ord-sort-seq" @click="setSort(true)">{{ t('sq.sort_seq') }}</button>
+        </div>
         <input v-model="search" class="order-search" type="search" maxlength="40" :aria-label="t('search')"
-          :placeholder="[t('on.id'), t('order_no'), t('vo.member_no'), t('phone')].join(' / ')" data-testid="ono-search">
+          :placeholder="t('sq.search') + ' · ' + t('on.search')" data-testid="ord-search">
       </div>
       <div v-if="search.trim() || dateFrom || dateTo" class="onfind">
         <div v-if="noKind === 'wrong'" class="small" style="color:var(--bad)" data-testid="ono-wrong">{{ t('on.wrong') }}</div>
@@ -614,7 +631,7 @@ const guideCard = computed(() => {
               <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="ord"
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
                 <th scope="row" class="order-id">
-                  <b>{{ o.public_no }}</b>
+                  <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">{{ seqText(o) }}</span>{{ o.public_no }}</b>
                   <span class="order-tags">
                     <BrandTag :name="o.brand_name" :color="o.brand_color" />
                     <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
@@ -641,7 +658,6 @@ const guideCard = computed(() => {
                   <span v-if="o.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(o.zone_name) }">{{ o.zone_name }}</span>
                   <span v-else class="order-subtext">{{ svcText(o) }}</span>
                   <AddrText v-if="o.address_line" :o="o" />
-                  <span v-else-if="o.pickup_code">{{ t('pickup_code') }} {{ o.pickup_code }}</span>
                 </td>
                 <td>{{ o.delivery?.rider_name || '—' }}</td>
                 <td>
@@ -683,7 +699,7 @@ const guideCard = computed(() => {
           <div class="detail-identity">
             <span class="detail-kicker">{{ t('ol.detail') }}</span>
             <div class="detail-title">
-              <h2 id="desk-order-title">{{ selected.public_no }}</h2>
+              <h2 id="desk-order-title"><span v-if="selected.day_seq" class="oseq" data-testid="detail-seq">{{ seqText(selected) }}</span>{{ selected.public_no }}</h2>
               <span class="tag" :class="selected.acceptance_status === 'accepted' ? 'ok' : accTag(selected.acceptance_status)">{{ t('a.' + selected.acceptance_status) }}</span>
               <BrandTag :name="selected.brand_name" :color="selected.brand_color" />
             </div>
@@ -749,8 +765,10 @@ const guideCard = computed(() => {
                 <span v-if="selected.address_photo" data-testid="door-photo"><a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.door_photo') }}</a></span>
               </div>
             </section>
-            <section v-else-if="!selected.platform && selected.pickup_code" class="detail-address">
-              <h3>{{ t('pickup_code') }}</h3><b>{{ selected.pickup_code }}</b>
+            <section v-else-if="!selected.platform && (selected.day_seq || selected.acceptance_status === 'pending')" class="detail-address">
+              <h3>{{ t('sq.seq') }}</h3>
+              <div v-if="selected.day_seq" data-testid="detail-seq-day"><b>{{ seqText(selected) }}</b> <span class="small muted">· {{ t('sq.biz_day', { day: (selected.seq_day ?? '').slice(5) }) }}</span></div>
+              <div v-else class="small muted">{{ t('sq.no_seq') }}</div>
             </section>
             <section v-if="!selected.platform || selected.customer_name" class="detail-contact">
               <h3>{{ t('ch.info_open') }}</h3>
@@ -1020,6 +1038,9 @@ const guideCard = computed(() => {
 .onhits { display: flex; flex-wrap: wrap; gap: 6px; }
 .onhit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); cursor: pointer; font-variant-numeric: tabular-nums; }
 .onhit.sel { border-color: var(--brand); }
+.order-sort { margin: 0; }
+.oseq { font-size: 1.2em; font-weight: 800; margin-inline-end: 8px; }
+.oseq.gone { text-decoration: line-through; opacity: .55; }
 .orders-head, .orders-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-block-end: 12px; }
 .orders-head { justify-content: space-between; }
 .orders-head h1 { margin: 0; font-size: 23px; line-height: 1.3; }

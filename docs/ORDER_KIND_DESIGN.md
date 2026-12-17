@@ -11,15 +11,15 @@
 >
 > 这份改的是**订单的总结构**。理发方案 [BOOKING_DESIGN.md](BOOKING_DESIGN.md) 和服务行业方案 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 原来是“预约单独一张表，到店再开一张 `Visit-1` 到店服务单”，现在改成“**约好就是一张服务订单**”，两份文档里相关的地方已经跟着改（第 12.6 节）。不兼容老数据的部分见第 13 节，选项模板方案 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md) 也一起去掉了迁移。
 
-效果图在 [order-kind-screens/](order-kind-screens/)，可点开的原型在 [order-kind-prototype/](order-kind-prototype/)（`index.html?s=1…5`，`node render.cjs` 重新导出）。店名、人名、价格都是示意。
+效果图在 [order-kind-screens/](mockups/order-kind-screens/)，可点开的原型在 [order-kind-prototype/](mockups/order-kind-prototype/)（`index.html?s=1…5`，`node render.cjs` 重新导出）。店名、人名、价格都是示意。
 
 | 图 | 内容 |
 |---|---|
-| [01-two-kinds.png](order-kind-screens/01-two-kinds.png) | 两种订单：下单方式、状态、谁来做、后台在哪看，一张对照 |
-| [02-customer.png](order-kind-screens/02-customer.png) | 顾客端：两样都卖的店铺页（预约服务 / 买商品）、“订单”页分商品和服务、服务订单详情 |
-| [03-service-orders.png](order-kind-screens/03-service-orders.png) | 商家后台“服务订单”页：今天的单、状态、服务人员和房间、右边详情（上钟下钟、加项目、卖商品、结账） |
-| [04-nav-and-staff.png](order-kind-screens/04-nav-and-staff.png) | 经营方式分“卖商品 / 卖服务”，后台左侧按经营方式显示；后厨、骑手和服务人员的手机 |
-| [05-money.png](order-kind-screens/05-money.png) | 钱：同一家店商品订单和服务订单的活动互不串（样例 K-S1）；约时的预计和到店核价（样例 K-S2） |
+| [01-two-kinds.png](mockups/order-kind-screens/01-two-kinds.png) | 两种订单：下单方式、状态、谁来做、后台在哪看，一张对照 |
+| [02-customer.png](mockups/order-kind-screens/02-customer.png) | 顾客端：两样都卖的店铺页（预约服务 / 买商品）、“订单”页分商品和服务、服务订单详情 |
+| [03-service-orders.png](mockups/order-kind-screens/03-service-orders.png) | 商家后台“服务订单”页：今天的单、状态、服务人员和房间、右边详情（上钟下钟、加项目、卖商品、结账） |
+| [04-nav-and-staff.png](mockups/order-kind-screens/04-nav-and-staff.png) | 经营方式分“卖商品 / 卖服务”，后台左侧按经营方式显示；后厨、骑手和服务人员的手机 |
+| [05-money.png](mockups/order-kind-screens/05-money.png) | 钱：同一家店商品订单和服务订单的活动互不串（样例 K-S1）；约时的预计和到店核价（样例 K-S2） |
 
 ---
 

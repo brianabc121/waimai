@@ -16,7 +16,7 @@ brian 的要求：
 
 本方案建在已经上线的第一版上（[MESSAGE_ASSISTANT_DESIGN.md](MESSAGE_ASSISTANT_DESIGN.md)，PR #187）。第一版的规矩全部保留：标明 AI、随时找店员、店员插话就停、不承诺钱、总结带原话、商户之间完全隔开。
 
-效果图在 [message-assistant-v2-screens/](message-assistant-v2-screens/)，可点开的 HTML 原型在 [message-assistant-v2-prototype/](message-assistant-v2-prototype/)（`index.html?s=1…14`，8–14 属于模型分工、调试和知识库上限方案）。图里的店名、人名、订单、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”“退货”。
+效果图在 [message-assistant-v2-screens/](mockups/message-assistant-v2-screens/)，可点开的 HTML 原型在 [message-assistant-v2-prototype/](mockups/message-assistant-v2-prototype/)（`index.html?s=1…14`，8–14 属于模型分工、调试和知识库上限方案）。图里的店名、人名、订单、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”“退货”。
 
 ## 1. 一句话方案
 
@@ -36,13 +36,13 @@ brian 的要求：
 
 | 效果图 | 内容 |
 |---|---|
-| [01-customer-store.png](message-assistant-v2-screens/01-customer-store.png) | 顾客：问商品和活动，助手发商品卡片、提一次相关活动和手里的券；问“多少钱”时以结算页为准 |
-| [02-customer-memory.png](message-assistant-v2-screens/02-customer-memory.png) | 顾客：老顾客回来，助手记得“不要香菜、上次 6 位”少问几句；“我的 > 店铺记得的信息”能看能删 |
-| [03-merchant-desk.png](message-assistant-v2-screens/03-merchant-desk.png) | 商家后台：客户消息页。昨天店员回复过的问题，今天助手直接答，气泡下写着“学到的 · 小林 11-28 的回复”；右栏“助手记得”，需求卡片里“这位顾客说过” |
-| [04-merchant-knowledge.png](message-assistant-v2-screens/04-merchant-knowledge.png) | 商家后台：消息助手 > 知识库：助手最近自动学会、更新、停用、没学的，每条带原因和来源，能撤回但不用操作 |
-| [05-merchant-weekly.png](message-assistant-v2-screens/05-merchant-weekly.png) | 商家后台：助手周报：直接答完的比例、自动学会和停用了什么、还没有店员答过的问题 |
-| [06-merchant-phone.png](message-assistant-v2-screens/06-merchant-phone.png) | 商家手机：店员插话纠正助手（不用点按钮）、知识库时间线、顾客记忆 |
-| [07-admin-learning.png](message-assistant-v2-screens/07-admin-learning.png) | 平台后台：消息助手 > 学习：各店自动学会、拦下、停用多少，每天上限，难例库，开关 |
+| [01-customer-store.png](mockups/message-assistant-v2-screens/01-customer-store.png) | 顾客：问商品和活动，助手发商品卡片、提一次相关活动和手里的券；问“多少钱”时以结算页为准 |
+| [02-customer-memory.png](mockups/message-assistant-v2-screens/02-customer-memory.png) | 顾客：老顾客回来，助手记得“不要香菜、上次 6 位”少问几句；“我的 > 店铺记得的信息”能看能删 |
+| [03-merchant-desk.png](mockups/message-assistant-v2-screens/03-merchant-desk.png) | 商家后台：客户消息页。昨天店员回复过的问题，今天助手直接答，气泡下写着“学到的 · 小林 11-28 的回复”；右栏“助手记得”，需求卡片里“这位顾客说过” |
+| [04-merchant-knowledge.png](mockups/message-assistant-v2-screens/04-merchant-knowledge.png) | 商家后台：消息助手 > 知识库：助手最近自动学会、更新、停用、没学的，每条带原因和来源，能撤回但不用操作 |
+| [05-merchant-weekly.png](mockups/message-assistant-v2-screens/05-merchant-weekly.png) | 商家后台：助手周报：直接答完的比例、自动学会和停用了什么、还没有店员答过的问题 |
+| [06-merchant-phone.png](mockups/message-assistant-v2-screens/06-merchant-phone.png) | 商家手机：店员插话纠正助手（不用点按钮）、知识库时间线、顾客记忆 |
+| [07-admin-learning.png](mockups/message-assistant-v2-screens/07-admin-learning.png) | 平台后台：消息助手 > 学习：各店自动学会、拦下、停用多少，每天上限，难例库，开关 |
 
 ## 2. 业内做法调研
 

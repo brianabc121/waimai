@@ -5,13 +5,13 @@
 - 日期：2026-12-01
 - 状态：brian 2026-12-02 回“可以”，第 16 节 Q1–Q10 全按推荐；两批都已实现（第 14.1、14.2 节）
 - 相关：[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)（第 7、10 节：广场和城市）、[SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md)（第 5、10、11 节：附近、位置、国家开关）、[SEO_DESIGN.md](SEO_DESIGN.md)（城市页）
-- 效果图：[plaza-radius-screens/](plaza-radius-screens/)，原型 [plaza-radius-prototype/index.html](plaza-radius-prototype/index.html)（`?s=1..3`）
+- 效果图：[plaza-radius-screens/](mockups/plaza-radius-screens/)，原型 [plaza-radius-prototype/index.html](mockups/plaza-radius-prototype/index.html)（`?s=1..3`）
 
 | 效果图 | 内容 |
 |---|---|
-| [01-view.png](plaza-radius-screens/01-view.png) | 顾客：选城市（附近的市合成一个）、列表卡片带“区名 · 距离”、圈里看完接着看“更远的动态” |
-| [02-write.png](plaza-radius-screens/02-write.png) | 发的时候：顾客发言自动带位置、二手闲置和职位不变、商家门店没设位置时的提示 |
-| [03-admin.png](plaza-radius-screens/03-admin.png) | 平台后台“广场城市”：中心点、半径、自动合并和拆开、圈里的店和内容数 |
+| [01-view.png](mockups/plaza-radius-screens/01-view.png) | 顾客：选城市（附近的市合成一个）、列表卡片带“区名 · 距离”、圈里看完接着看“更远的动态” |
+| [02-write.png](mockups/plaza-radius-screens/02-write.png) | 发的时候：顾客发言自动带位置、二手闲置和职位不变、商家门店没设位置时的提示 |
+| [03-admin.png](mockups/plaza-radius-screens/03-admin.png) | 平台后台“广场城市”：中心点、半径、自动合并和拆开、圈里的店和内容数 |
 
 ## 1. 一句话方案
 

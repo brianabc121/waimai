@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Chat, third part (docs/CHAT_DESIGN.md sections 8 to 10): telling someone
+// Chat, third part (docs/archive/CHAT_DESIGN.md sections 8 to 10): telling someone
 // who is not looking at the page that a message came, blocks, reports, and
 // what is thrown away when.
 

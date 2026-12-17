@@ -16,16 +16,16 @@ brian 的要求：
 
 **先说一件事**：系统里已经有一个最小版的“拍送货单，自动填”（库存第五批下，迁移 00224，docs/INVENTORY_DESIGN.md 第 27.12 节），开关在平台后台“库存起步模板”页，**默认关**，所以店里看不到。这份方案是把它改成店员每天真能用的样子，不是另起一套。
 
-效果图在 [invoice-scan-screens/](invoice-scan-screens/)，原型在 [invoice-scan-prototype/](invoice-scan-prototype/)（`index.html?s=1…6`，`node render.cjs` 重新导出）。图 01 是真实截图，其余是示意数据（马卡蒂小馆，菲律宾，比索 ₱）。界面文案写“商品 / 库存品”，不写“菜”。
+效果图在 [invoice-scan-screens/](mockups/invoice-scan-screens/)，原型在 [invoice-scan-prototype/](mockups/invoice-scan-prototype/)（`index.html?s=1…6`，`node render.cjs` 重新导出）。图 01 是真实截图，其余是示意数据（马卡蒂小馆，菲律宾，比索 ₱）。界面文案写“商品 / 库存品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-now.png](invoice-scan-screens/01-now.png) | 现在的最小版（真实截图）：带规格、中英文的对不上，单位空着，运费漏掉 |
-| [02-capture.png](invoice-scan-screens/02-capture.png) | 第一步 拍：收货页一个大按钮，能拍几页，等十几秒 |
-| [03-review.png](invoice-scan-screens/03-review.png) | 第二步 看：认好的填进收货单，只有标了“要看”的几行要点一下 |
-| [04-fix.png](invoice-scan-screens/04-fix.png) | 点开“要看”的那一行：换库存品、单位问一次、照着照片改数 |
-| [05-submit.png](invoice-scan-screens/05-submit.png) | 第三步 入库：合计自动对，运费和整单优惠自动处理，同一张不能入两次 |
-| [06-order.png](invoice-scan-screens/06-order.png) | 第二批：按订货单收货时也能拍，和订货单不一样的标出来 |
+| [01-now.png](mockups/invoice-scan-screens/01-now.png) | 现在的最小版（真实截图）：带规格、中英文的对不上，单位空着，运费漏掉 |
+| [02-capture.png](mockups/invoice-scan-screens/02-capture.png) | 第一步 拍：收货页一个大按钮，能拍几页，等十几秒 |
+| [03-review.png](mockups/invoice-scan-screens/03-review.png) | 第二步 看：认好的填进收货单，只有标了“要看”的几行要点一下 |
+| [04-fix.png](mockups/invoice-scan-screens/04-fix.png) | 点开“要看”的那一行：换库存品、单位问一次、照着照片改数 |
+| [05-submit.png](mockups/invoice-scan-screens/05-submit.png) | 第三步 入库：合计自动对，运费和整单优惠自动处理，同一张不能入两次 |
+| [06-order.png](mockups/invoice-scan-screens/06-order.png) | 第二批：按订货单收货时也能拍，和订货单不一样的标出来 |
 
 ## 1. 一句话方案
 

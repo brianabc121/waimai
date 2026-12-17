@@ -17,7 +17,7 @@ brian 的要求（2026-12-06）：
 
 > 还需要一个功能，当用户在地址输入框中输入 4001 trump tower makati / makati Trump tower 4001 这样的地址的时候。系统需要把它解析成 地址：trump tower makati 门牌：4001 这样的形式。给我看看业内专家都是怎么做到，再给我写一份方案和设计图
 
-效果图在 `docs/address-unit-screens/`（项目文件 `address-unit-screens/` 也有一份），原型 `docs/address-unit-prototype/`（`node render.cjs` 出图）。
+效果图在 `docs/mockups/address-unit-screens/`（项目文件 `address-unit-screens/` 也有一份），原型 `docs/mockups/address-unit-prototype/`（`node render.cjs` 出图）。
 
 | 图 | 内容 |
 |---|---|

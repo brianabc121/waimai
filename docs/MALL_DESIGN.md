@@ -12,7 +12,7 @@ v0.3 改动：按 brian 的要求，恢复顶部的地址功能，布局改成�
 
 本稿是 [DESIGN.md](DESIGN.md)、[MAP_ZONES_DESIGN.md](MAP_ZONES_DESIGN.md)、[CUSTOMER_LOGIN_ADDRESS_DESIGN.md](CUSTOMER_LOGIN_ADDRESS_DESIGN.md) 的补充，讲一个新页面：顾客打开商城，系统自动定位（也可以自己换地址），列出能送到那里的所有商家，点进去就是每家店现有的点餐页。
 
-效果图在 [mall-screens/](mall-screens/)，可点开的 HTML 原型在 [mall-prototype/](mall-prototype/)（`index.html?s=home｜location｜ipad｜pc｜manage`）。店名、菜品、地址、金额、评分都是示意数据。
+效果图在 [mall-screens/](mockups/mall-screens/)，可点开的 HTML 原型在 [mall-prototype/](mockups/mall-prototype/)（`index.html?s=home｜location｜ipad｜pc｜manage`）。店名、菜品、地址、金额、评分都是示意数据。
 
 ## 1. 现状和要做的事
 
@@ -27,15 +27,15 @@ v0.3 改动：按 brian 的要求，恢复顶部的地址功能，布局改成�
 
 | 你要的功能 | 本稿对应 | 效果图 |
 |---|---|---|
-| 一个外卖商城页面 | 第 2、3 节 | [01-home.png](mall-screens/01-home.png) |
-| 根据顾客所在的区域自动展示商家 | 第 4、5 节 | [02-location.png](mall-screens/02-location.png) |
+| 一个外卖商城页面 | 第 2、3 节 | [01-home.png](mockups/mall-screens/01-home.png) |
+| 根据顾客所在的区域自动展示商家 | 第 4、5 节 | [02-location.png](mockups/mall-screens/02-location.png) |
 | 从这个页面进每家店的点餐页下单 | 第 6 节 | |
-| （补充）iPad 和电脑上的样子 | 第 7 节 | [03-ipad.png](mall-screens/03-ipad.png)、[04-pc.png](mall-screens/04-pc.png) |
-| （补充）商家和平台怎么管理 | 第 8 节 | [05-manage.png](mall-screens/05-manage.png) |
+| （补充）iPad 和电脑上的样子 | 第 7 节 | [03-ipad.png](mockups/mall-screens/03-ipad.png)、[04-pc.png](mockups/mall-screens/04-pc.png) |
+| （补充）商家和平台怎么管理 | 第 8 节 | [05-manage.png](mockups/mall-screens/05-manage.png) |
 
 ## 2. 商城首页长什么样
 
-![商城首页](mall-screens/01-home.png)
+![商城首页](mockups/mall-screens/01-home.png)
 
 从上到下：
 
@@ -79,7 +79,7 @@ v0.3 改动：按 brian 的要求，恢复顶部的地址功能，布局改成�
 
 ## 4. 顶部的位置
 
-![位置](mall-screens/02-location.png)
+![位置](mockups/mall-screens/02-location.png)
 
 ### 4.1 默认：自动定位
 
@@ -140,9 +140,9 @@ v0.3 改动：按 brian 的要求，恢复顶部的地址功能，布局改成�
 
 ## 7. iPad 和电脑
 
-![iPad](mall-screens/03-ipad.png)
+![iPad](mockups/mall-screens/03-ipad.png)
 
-![电脑](mall-screens/04-pc.png)
+![电脑](mockups/mall-screens/04-pc.png)
 
 断点沿用全站的规则：手机 <768，平板 768 到 1023，电脑 ≥1024。
 
@@ -154,7 +154,7 @@ v0.3 改动：按 brian 的要求，恢复顶部的地址功能，布局改成�
 
 ## 8. 商家和平台怎么管理
 
-![管理](mall-screens/05-manage.png)
+![管理](mockups/mall-screens/05-manage.png)
 
 ### 8.1 商家后台（设置页新增“商城展示”一栏）
 

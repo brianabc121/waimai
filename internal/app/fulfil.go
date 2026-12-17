@@ -104,7 +104,12 @@ func (a *App) Accept(ctx context.Context, orderID int64, expectedVersion int, ac
 }
 
 // acceptTx sends a pending order to the kitchen in the caller's transaction.
+// It takes the store's number of the day first, for everything that hears of
+// the acceptance to have it (docs/ORDER_SEQ_DESIGN.md §3.2).
 func (a *App) acceptTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Actor) error {
+	if err := takeDaySeq(ctx, tx, o.ID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready' WHERE order_id=$1 AND NOT needs_prep
 		AND prep_status <> 'cancelled'`, o.ID); err != nil {
 		return err

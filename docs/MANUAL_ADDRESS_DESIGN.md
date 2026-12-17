@@ -15,7 +15,7 @@ brian 的要求（2026-12-06）：
 
 > 再给我为外卖商家代客下单这里优化一下地址选择功能，如果出现不熟悉的地址需要怎么做。先给我写一份设计方案和效果图
 
-效果图在 `docs/manual-address-screens/`（项目文件 `manual-address-screens/` 也有一份），原型 `docs/manual-address-prototype/`。
+效果图在 `docs/mockups/manual-address-screens/`（项目文件 `manual-address-screens/` 也有一份），原型 `docs/mockups/manual-address-prototype/`。
 
 | 图 | 内容 |
 |---|---|
@@ -33,7 +33,7 @@ brian 的要求（2026-12-06）：
 
 ## 2. 现在是怎么做的
 
-页面：后台“点单 → 外卖下单”（`/merchant/order/delivery`，`ManualOrderView.vue`）。截图 `docs/manual-address-screens/00-now.png`。
+页面：后台“点单 → 外卖下单”（`/merchant/order/delivery`，`ManualOrderView.vue`）。截图 `docs/mockups/manual-address-screens/00-now.png`。
 
 1. 店员在地址框打字，下拉按顺序推荐：这个号码用过的 → 地址库（平台共用）→ 本店送过的 → “更多…”（谷歌）。前三类一条都没有时，停打字约 0.6 秒自动问谷歌（ADDRESS_BOOK_DESIGN.md 第 4 节）。
 2. 选中一条就带出坐标、区域、配送费、满减标准。

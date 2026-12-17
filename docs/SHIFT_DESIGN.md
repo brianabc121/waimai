@@ -6,7 +6,7 @@
 
 brian 的要求：给所有员工和订单加“班次”。店主可以给整个店设班次时间，例如早班 08:00–17:00、中班 17:00–次日 00:00、晚班 00:00–08:00，或者早班 09:00–21:00、晚班 21:00–次日 09:00，时间由店主自己定。班次功能默认关闭，店主手动开启。财务里能看每个班次的销售等数据。
 
-效果图在 [shift-screens/](shift-screens/)，可点开的原型在 [shift-prototype/](shift-prototype/)（`index.html?s=1…9`）。图里的店名、人名、订单、金额都是示意数据。
+效果图在 [shift-screens/](mockups/shift-screens/)，可点开的原型在 [shift-prototype/](mockups/shift-prototype/)（`index.html?s=1…9`）。图里的店名、人名、订单、金额都是示意数据。
 
 文案按 2026-11-28 的规则写“商品”，不写“菜”。
 
@@ -22,15 +22,15 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
 
 | 效果图 | 内容 |
 |---|---|
-| [01-settings-off.png](shift-screens/01-settings-off.png) | 设置 → 班次：默认关闭，说明开启后多出什么 |
-| [02-settings-three-shifts.png](shift-screens/02-settings-three-shifts.png) | 开启后设三个班，24 小时时间条 |
-| [03-change-times.png](shift-screens/03-change-times.png) | 改时间：有空档的提示，保存前说明从哪天生效 |
-| [04-report-day.png](shift-screens/04-report-day.png) | 财务 → 班次报表：一天各班并排 |
-| [05-shift-detail.png](shift-screens/05-shift-detail.png) | 一个班的明细：销售、收款、钱箱、当班员工 |
-| [06-cash-count.png](shift-screens/06-cash-count.png) | 交班点钞 |
-| [07-report-range.png](shift-screens/07-report-range.png) | 按时间段：一个月里各班的对比 |
-| [08-orders-attendance.png](shift-screens/08-orders-attendance.png) | 订单列表和考勤里的班次标记 |
-| [09-phone.png](shift-screens/09-phone.png) | 手机版 |
+| [01-settings-off.png](mockups/shift-screens/01-settings-off.png) | 设置 → 班次：默认关闭，说明开启后多出什么 |
+| [02-settings-three-shifts.png](mockups/shift-screens/02-settings-three-shifts.png) | 开启后设三个班，24 小时时间条 |
+| [03-change-times.png](mockups/shift-screens/03-change-times.png) | 改时间：有空档的提示，保存前说明从哪天生效 |
+| [04-report-day.png](mockups/shift-screens/04-report-day.png) | 财务 → 班次报表：一天各班并排 |
+| [05-shift-detail.png](mockups/shift-screens/05-shift-detail.png) | 一个班的明细：销售、收款、钱箱、当班员工 |
+| [06-cash-count.png](mockups/shift-screens/06-cash-count.png) | 交班点钞 |
+| [07-report-range.png](mockups/shift-screens/07-report-range.png) | 按时间段：一个月里各班的对比 |
+| [08-orders-attendance.png](mockups/shift-screens/08-orders-attendance.png) | 订单列表和考勤里的班次标记 |
+| [09-phone.png](mockups/shift-screens/09-phone.png) | 手机版 |
 
 ## 2. 业内做法调研
 
@@ -181,7 +181,7 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
 
 位置：**财务 → 班次报表**（新标签，开启班次后才出现）。权限跟对账页走（有对账权限的人能看）。可以选全店或某个品牌，可以导出 Excel。
 
-### 6.1 按天（[04](shift-screens/04-report-day.png)）
+### 6.1 按天（[04](mockups/shift-screens/04-report-day.png)）
 
 选一个班次日，各班并排：
 
@@ -192,7 +192,7 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
   - 退款、净收款
   - 交班点钞状态
 
-### 6.2 一个班的明细（[05](shift-screens/05-shift-detail.png)）
+### 6.2 一个班的明细（[05](mockups/shift-screens/05-shift-detail.png)）
 
 - 销售：单数、销售额、客单价、优惠，按订单类型（堂食、代客下单、商城、网店、外卖平台）分。
 - 收款：按付款方式（在线支付细到 GCash、Maya 等）的笔数和金额，退款，净收款。
@@ -202,7 +202,7 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
 
 钱箱只在看全店时显示，按品牌看时不显示（和对账页一样，钱箱是全店共用的）。
 
-### 6.3 按时间段（[07](shift-screens/07-report-range.png)）
+### 6.3 按时间段（[07](mockups/shift-screens/07-report-range.png)）
 
 选一段日期（本周、本月、上月、自定义，最长 366 天）：
 

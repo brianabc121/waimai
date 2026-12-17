@@ -30,19 +30,55 @@ var typePrefix = map[string]string{TypeDineIn: "DineIn-", TypeMall: "Hippo-", Ty
 type orderNo struct {
 	Type    string
 	Public  string
-	Code    string // the number part: what fits on a pickup slip or a short display
 	BizDate string // YYYY-MM-DD
 }
 
+// resetOffset is how long after midnight a reset time (04:00) is.
+func resetOffset(hhmm string) time.Duration {
+	h, m := 4, 0
+	if hhmmRe.MatchString(hhmm) {
+		fmt.Sscanf(hhmm, "%d:%d", &h, &m)
+	}
+	return time.Duration(h)*time.Hour + time.Duration(m)*time.Minute
+}
+
 // businessDay is the business day at t: before the store's reset time it is
-// still the day before.
+// still the day before. Its date is the day; the clock is not meant to be
+// read. A reset time set for later (DayResetNext) applies from DayResetFrom
+// at its own time, the day before running until then (docs/ORDER_SEQ_DESIGN.md
+// §4.3); SQL's branch_biz_day says the same.
 func (b *Branch) businessDay(t time.Time) time.Time {
 	local := t.In(b.location())
-	h, m := 4, 0
-	if hhmmRe.MatchString(b.DayResetTime) {
-		fmt.Sscanf(b.DayResetTime, "%d:%d", &h, &m)
+	if b.DayResetNext == "" || b.DayResetFrom == "" {
+		return local.Add(-resetOffset(b.DayResetTime))
 	}
-	return local.Add(-time.Duration(h)*time.Hour - time.Duration(m)*time.Minute)
+	from, err := time.ParseInLocation("2006-01-02", b.DayResetFrom, local.Location())
+	if err != nil {
+		return local.Add(-resetOffset(b.DayResetTime))
+	}
+	if !local.Before(from.Add(resetOffset(b.DayResetNext))) {
+		return local.Add(-resetOffset(b.DayResetNext))
+	}
+	day := local.Add(-resetOffset(b.DayResetTime))
+	if last := from.AddDate(0, 0, -1); dateOf(day) > dateOf(last) {
+		return last
+	}
+	return day
+}
+
+func dateOf(t time.Time) string { return t.Format("2006-01-02") }
+
+// settleDayReset makes a reset time set for later the store's own once its
+// day has begun.
+func (b *Branch) settleDayReset(now time.Time) {
+	if b.DayResetNext == "" {
+		return
+	}
+	from, err := time.ParseInLocation("2006-01-02", b.DayResetFrom, b.location())
+	if err == nil && now.Before(from.Add(resetOffset(b.DayResetNext))) {
+		return
+	}
+	b.DayResetTime, b.DayResetNext, b.DayResetFrom = b.DayResetNext, "", ""
 }
 
 // counter takes the next number of a store's running number for kind in period.
@@ -75,8 +111,7 @@ func nextOrderNo(ctx context.Context, tx pgx.Tx, b *Branch, brand *Brand, typ st
 	if err != nil {
 		return orderNo{}, err
 	}
-	code := fmt.Sprint(seq)
-	return orderNo{Type: typ, Public: prefix + code, Code: code, BizDate: biz}, nil
+	return orderNo{Type: typ, Public: prefix + fmt.Sprint(seq), BizDate: biz}, nil
 }
 
 // staffOrderNo numbers an order staff place for a member: the brand's code
@@ -116,11 +151,66 @@ func staffOrderNo(ctx context.Context, tx pgx.Tx, b *Branch, brand *Brand, membe
 	if n > 1 {
 		public += fmt.Sprintf("-%d", n)
 	}
-	short := no
-	if len(short) > 4 {
-		short = short[len(short)-4:]
+	return orderNo{Type: TypeStaff, Public: public, BizDate: biz}, nil
+}
+
+// seqDay is the business day an order starts being made on: its release
+// time's (a pre-order is made on its day), or now's (docs/ORDER_SEQ_DESIGN.md §3.3).
+func (b *Branch) seqDay(start *time.Time, now time.Time) string {
+	t := now
+	if start != nil && start.After(now) {
+		t = *start
 	}
-	return orderNo{Type: TypeStaff, Public: public, Code: short, BizDate: biz}, nil
+	return dateOf(b.businessDay(t))
+}
+
+// takeDaySeq gives a goods order the store's next number of the day it
+// starts being made on (docs/ORDER_SEQ_DESIGN.md §3, §6): every brand and
+// type of the store counts on one number. An order with a number keeps it;
+// service and parcel orders take none. The callers call it when the store
+// takes the order on: accepting it (staff and platform orders are accepted
+// as they are made) and a table's first round to the kitchen.
+func takeDaySeq(ctx context.Context, tx pgx.Tx, orderID int64) error {
+	var kind string
+	var seq *int
+	var start *time.Time
+	var b Branch
+	err := tx.QueryRow(ctx, `SELECT o.kind, o.day_seq, COALESCE(o.release_at, o.scheduled_for), b.id, b.timezone,
+			b.day_reset_time, COALESCE(b.day_reset_next, ''), COALESCE(to_char(b.day_reset_from, 'YYYY-MM-DD'), '')
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID).
+		Scan(&kind, &seq, &start, &b.ID, &b.Timezone, &b.DayResetTime, &b.DayResetNext, &b.DayResetFrom)
+	if err != nil {
+		return err
+	}
+	if kind != KindGoods || seq != nil {
+		return nil
+	}
+	day := b.seqDay(start, time.Now())
+	n, err := counter(ctx, tx, b.ID, "day", day)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE orders SET day_seq=$2, seq_day=$3::date WHERE id=$1`, orderID, n, day)
+	return err
+}
+
+// moveDaySeq numbers an order again when its time moved it to another
+// business day; its old number stays unused (§3.3). Another time on the
+// same day keeps the number.
+func moveDaySeq(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) error {
+	var seqDay *string
+	var start *time.Time
+	if err := tx.QueryRow(ctx, `SELECT to_char(seq_day, 'YYYY-MM-DD'), COALESCE(release_at, scheduled_for) FROM orders
+		WHERE id=$1`, orderID).Scan(&seqDay, &start); err != nil {
+		return err
+	}
+	if seqDay == nil || *seqDay == b.seqDay(start, time.Now()) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET day_seq=NULL, seq_day=NULL WHERE id=$1`, orderID); err != nil {
+		return err
+	}
+	return takeDaySeq(ctx, tx, orderID)
 }
 
 // stampOrder writes the type, the business day and, for dine-in, who opened it.
@@ -180,7 +270,10 @@ type OrderNumbering struct {
 	DayResetTime string `json:"day_reset_time"`
 }
 
-// SaveOrderNumbering sets the store code and the daily reset time.
+// SaveOrderNumbering sets the store code and the daily reset time. A new
+// reset time takes effect from the next business day, so that today's
+// numbers run on (docs/ORDER_SEQ_DESIGN.md §4.3); asking for today's time
+// again drops one set for later.
 func (a *App) SaveOrderNumbering(ctx context.Context, branchID int64, in OrderNumbering) (*Branch, error) {
 	in.StoreCode = strings.ToUpper(strings.TrimSpace(in.StoreCode))
 	if !storeCodeRe.MatchString(in.StoreCode) {
@@ -189,16 +282,26 @@ func (a *App) SaveOrderNumbering(ctx context.Context, branchID int64, in OrderNu
 	if !hhmmRe.MatchString(in.DayResetTime) || in.DayResetTime > "08:00" {
 		return nil, ErrValidation("the reset time must be between 00:00 and 08:00")
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE branches SET store_code=$2, day_reset_time=$3 WHERE id=$1`,
-		branchID, in.StoreCode, in.DayResetTime)
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1 FOR UPDATE`, branchID))
+		if err != nil {
+			return err
+		}
+		var next, from *string
+		if in.DayResetTime != b.DayResetTime {
+			day := b.businessDay(time.Now()).AddDate(0, 0, 1)
+			n, f := in.DayResetTime, dateOf(day)
+			next, from = &n, &f
+		}
+		_, err = tx.Exec(ctx, `UPDATE branches SET store_code=$2, day_reset_time=$3, day_reset_next=$4,
+			day_reset_from=$5::date WHERE id=$1`, branchID, in.StoreCode, b.DayResetTime, next, from)
+		return err
+	})
 	if isUnique(err, "branches_store_code") || isUnique(err, "brands_code") {
 		return nil, Err(http.StatusConflict, "STORE_CODE_TAKEN", "another store already uses this code")
 	}
 	if err != nil {
 		return nil, err
-	}
-	if tag.RowsAffected() == 0 {
-		return nil, ErrNotFound
 	}
 	return a.BranchByID(ctx, branchID)
 }

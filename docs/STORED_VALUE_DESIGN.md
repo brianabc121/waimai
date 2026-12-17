@@ -10,7 +10,7 @@
 > 2. 顾客端新增“店铺营销活动”页面，把这家店的优惠券、充值活动等都放在这一页。
 > 3. 先调研业内做法，再出方案和效果图。
 
-效果图：`docs/stored-value-screens/`（原型 `docs/stored-value-prototype/index.html?s=1…9`）。需要你决定的问题在**第 13 节**，每题都有推荐。
+效果图：`docs/mockups/stored-value-screens/`（原型 `docs/mockups/stored-value-prototype/index.html?s=1…9`）。需要你决定的问题在**第 13 节**，每题都有推荐。
 
 ---
 

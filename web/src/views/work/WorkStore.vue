@@ -15,6 +15,8 @@ import '../staff/strings'
 import { orderNoteText } from '../../notes'
 import RecipeCard from '../training/RecipeCard.vue'
 import '../training/itemStrings'
+import { seqText } from '../../seq'
+import '../../seqWords'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; riderTasks: number }>()
 const emit = defineEmits<{ count: [n: number]; switch: [] }>()
@@ -66,7 +68,8 @@ const showPacking = computed(() => filter.value === 'all' || filter.value === 'p
 watch(() => cooking.value.length + toPack.value.length, n => emit('count', n), { immediate: true })
 watch(posts, () => { if (typeof filter.value === 'number' && !myStations.value.some(p => p.station_id === filter.value)) filter.value = 'all' })
 
-const source = (o: Order) => o.service_type === 'dine_in' ? `${t('wk.table', { n: o.table_name })} ${t('wk.dine_in')}` : `${o.public_no} ${t(o.service_type)}`
+// the store's number of the day first (docs/ORDER_SEQ_DESIGN.md §5.1)
+const source = (o: Order) => [seqText(o), o.service_type === 'dine_in' ? `${t('wk.table', { n: o.table_name })} ${t('wk.dine_in')}` : `${o.public_no} ${t(o.service_type)}`].filter(Boolean).join(' · ')
 const readyCount = (o: Order) => live(o).filter(i => i.prep_status === 'ready').length
 const missingCount = (o: Order) => live(o).length - readyCount(o)
 
@@ -150,10 +153,10 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
 
       <template v-if="showPacking">
         <div v-for="o in packing" :key="o.id" class="card task" :data-pack="o.public_no">
-          <div><span class="q">{{ o.public_no }}</span> <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
+          <div><span class="q"><template v-if="o.day_seq">{{ seqText(o) }} · </template>{{ o.public_no }}</span> <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
             <span v-if="o.scheduled_for" class="tag info" style="margin-inline-start:4px">{{ whenText(o.scheduled_for, o.timezone) }}</span>
             <div class="src">{{ t(o.service_type) }} ·
-              <template v-if="o.packing_status === 'packed'">{{ t('bags') }} {{ o.bags }}<template v-if="o.service_type === 'pickup'"> · {{ t('pickup_code') }} <b>{{ o.pickup_code }}</b></template><template v-else> · {{ t('rider') }} {{ o.delivery?.rider_name ?? '—' }}</template></template>
+              <template v-if="o.packing_status === 'packed'">{{ t('bags') }} {{ o.bags }}<template v-if="o.service_type === 'pickup'"> · {{ t('sq.seq') }} <b>{{ seqText(o) || '—' }}</b></template><template v-else> · {{ t('rider') }} {{ o.delivery?.rider_name ?? '—' }}</template></template>
               <template v-else-if="missingCount(o)">{{ t('wk.items_short', { n: missingCount(o) }) }}</template>
               <template v-else>{{ t('wk.items_ready', { n: readyCount(o) }) }}</template></div></div>
           <button v-if="o.packing_status === 'ready_to_pack'" class="btn primary" data-act="pack" @click="openPack(o)">{{ t('wk.go_pack') }}</button>
@@ -178,7 +181,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
 
     <div v-if="packOrder" class="sheet-mask" @click.self="packId = 0">
       <div class="sheet" data-testid="pack-sheet">
-        <div class="sheet-head row between"><h2>{{ packOrder.public_no }} <span class="tag brand">{{ t(packOrder.service_type) }}</span></h2>
+        <div class="sheet-head row between"><h2><template v-if="packOrder.day_seq">{{ seqText(packOrder) }} · </template>{{ packOrder.public_no }} <span class="tag brand">{{ t(packOrder.service_type) }}</span></h2>
           <button class="btn link" @click="packId = 0">✕</button></div>
         <div class="sheet-body stack">
           <div v-if="orderNoteText(packOrder)" class="banner warn small">{{ t('order_note') }}: {{ orderNoteText(packOrder) }}</div>

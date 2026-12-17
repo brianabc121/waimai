@@ -214,13 +214,13 @@ func (a *App) requestReturn(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand
 	nonce := randomBytes(16)
 	tax := b.taxConfig()
 	var orderID int64
-	if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code, access_token_hash, token_nonce,
+	if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce,
 		channel, service_type, kind, customer_name, customer_phone, note, currency, subtotal, packaging_fee, delivery_fee,
 		service_charge, tax_amount, tax_inclusive, tax_rate_bp, total, payment_method, acceptance_status, accepted_at,
 		accept_deadline, service_charge_bp, brand_id, customer_lang, member_id, order_source, placed_by, staff_note)
-		VALUES ($1,$2,$3,$4,$5,$6,'web','pickup','parcel',$7,$8,$9,$10,0,0,0,0,0,$11,$12,0,'pay_at_pickup','accepted',now(),now(),0,
-			$13,$14,$15,'',NULL,'') RETURNING id`,
-		b.MerchantID, b.ID, publicNo, strconv.Itoa(seq), hashToken(a.orderToken(nonce)), nonce, m.Name, phone, in.Note, b.Currency,
+		VALUES ($1,$2,$3,$4,$5,'web','pickup','parcel',$6,$7,$8,$9,0,0,0,0,0,$10,$11,0,'pay_at_pickup','accepted',now(),now(),0,
+			$12,$13,$14,'',NULL,'') RETURNING id`,
+		b.MerchantID, b.ID, publicNo, hashToken(a.orderToken(nonce)), nonce, m.Name, phone, in.Note, b.Currency,
 		tax.TaxInclusive, tax.TaxRateBP, br.ID, langOrEmpty(in.Lang), m.ID).Scan(&orderID); err != nil {
 		return 0, wrap("insert return order", err)
 	}

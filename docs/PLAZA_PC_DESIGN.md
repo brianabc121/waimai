@@ -3,28 +3,28 @@
 > **状态（2026-12-17 整理）：已落实** · PR #259、#261、#268、#269 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
 >
 > 后来改过：
-> - 2026-12-16 去掉左侧栏，频道放顶上（brian 选方向 A，PR #445；效果图在 docs/plaza-simple-screens/）
+> - 2026-12-16 去掉左侧栏，频道放顶上（brian 选方向 A，PR #445；效果图在 docs/mockups/plaza-simple-screens/）
 
 - 日期：2026-12-02
 - 状态：brian 2026-12-02 回“给我按照这个方案 全面落实代码”，第 18 节 Q1–Q15 全按推荐；按第 16 节分三批实现，实现记录见第 20 节
 - **2026-12-16 改版**：brian 说左侧栏太复杂，选了效果图方向 A“频道放顶上，去掉左栏”。电脑上不再有左侧栏，城市、频道、搜索、主按钮、“我的”放顶上一行，排序和筛选放第二行。见第 21 节；第 5 节的左侧栏和第 9、10 节里“筛选在侧栏”作废
 - 相关：[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)（广场和动态）、[PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)（城市 100 公里）、[SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md)（二手、招聘）、[NEWS_DESIGN.md](NEWS_DESIGN.md)（新闻）、[SEO_DESIGN.md](SEO_DESIGN.md)（服务器首屏）、[GEO_DESIGN.md](GEO_DESIGN.md)
-- 效果图：[plaza-pc-screens/](plaza-pc-screens/)，原型 [plaza-pc-prototype/index.html](plaza-pc-prototype/index.html)（`?s=1..10`，`node docs/plaza-pc-prototype/render.cjs` 重新导出）
+- 效果图：[plaza-pc-screens/](mockups/plaza-pc-screens/)，原型 [plaza-pc-prototype/index.html](mockups/plaza-pc-prototype/index.html)（`?s=1..10`，`node docs/mockups/plaza-pc-prototype/render.cjs` 重新导出）
 
 | 效果图 | 内容 |
 |---|---|
-| [01-now.png](plaza-pc-screens/01-now.png) | 现状：电脑上 12 个问题，标在截图上 |
-| [02-feed.png](plaza-pc-screens/02-feed.png) | 动态（1440 宽）：左侧栏放城市、发言、频道；上面只留一行；卡片 4 列 |
-| [03-post.png](plaza-pc-screens/03-post.png) | 点开动态：在当前页弹出大窗口，左图右文，网址变成 /p/编号 |
-| [04-news.png](plaza-pc-screens/04-news.png) | 新闻：主栏 + 右边快讯和热门，头条图在左、字在右 |
-| [05-article.png](plaza-pc-screens/05-article.png) | 新闻文章页：不再套“个人中心”，正文 640 宽，右边相关新闻 |
-| [06-market.png](plaza-pc-screens/06-market.png) | 二手闲置：筛选直接摆在左侧栏，物品 4 列 |
-| [07-listing.png](plaza-pc-screens/07-listing.png) | 点开闲置：同样弹出大窗口，价格和“聊一聊”第一屏就看到 |
-| [08-jobs.png](plaza-pc-screens/08-jobs.png) | 求职招聘：左边职位列表、右边职位详情 |
-| [09-person.png](plaza-pc-screens/09-person.png) | 别人的主页：左边资料卡、右边 4 列卡片 |
-| [10-laptop-ipad.png](plaza-pc-screens/10-laptop-ipad.png) | 小笔记本（1024 宽）和 iPad 竖屏（820 宽） |
+| [01-now.png](mockups/plaza-pc-screens/01-now.png) | 现状：电脑上 12 个问题，标在截图上 |
+| [02-feed.png](mockups/plaza-pc-screens/02-feed.png) | 动态（1440 宽）：左侧栏放城市、发言、频道；上面只留一行；卡片 4 列 |
+| [03-post.png](mockups/plaza-pc-screens/03-post.png) | 点开动态：在当前页弹出大窗口，左图右文，网址变成 /p/编号 |
+| [04-news.png](mockups/plaza-pc-screens/04-news.png) | 新闻：主栏 + 右边快讯和热门，头条图在左、字在右 |
+| [05-article.png](mockups/plaza-pc-screens/05-article.png) | 新闻文章页：不再套“个人中心”，正文 640 宽，右边相关新闻 |
+| [06-market.png](mockups/plaza-pc-screens/06-market.png) | 二手闲置：筛选直接摆在左侧栏，物品 4 列 |
+| [07-listing.png](mockups/plaza-pc-screens/07-listing.png) | 点开闲置：同样弹出大窗口，价格和“聊一聊”第一屏就看到 |
+| [08-jobs.png](mockups/plaza-pc-screens/08-jobs.png) | 求职招聘：左边职位列表、右边职位详情 |
+| [09-person.png](mockups/plaza-pc-screens/09-person.png) | 别人的主页：左边资料卡、右边 4 列卡片 |
+| [10-laptop-ipad.png](mockups/plaza-pc-screens/10-laptop-ipad.png) | 小笔记本（1024 宽）和 iPad 竖屏（820 宽） |
 
-现状截图（2026-12-02 本地演示数据）：[动态 1440](plaza-pc-screens/now-feed-1440.png)、[动态 820](plaza-pc-screens/now-feed-820.png)、[动态 390](plaza-pc-screens/now-feed-390.png)、[新闻](plaza-pc-screens/now-news-1440.png)、[二手](plaza-pc-screens/now-market-1440.png)、[招聘](plaza-pc-screens/now-jobs-1440.png)、[动态详情](plaza-pc-screens/now-post-1440.png)、[闲置详情](plaza-pc-screens/now-listing-1440.png)、[职位详情](plaza-pc-screens/now-job-1440.png)、[别人的主页](plaza-pc-screens/now-person-1440.png)。
+现状截图（2026-12-02 本地演示数据）：[动态 1440](mockups/plaza-pc-screens/now-feed-1440.png)、[动态 820](mockups/plaza-pc-screens/now-feed-820.png)、[动态 390](mockups/plaza-pc-screens/now-feed-390.png)、[新闻](mockups/plaza-pc-screens/now-news-1440.png)、[二手](mockups/plaza-pc-screens/now-market-1440.png)、[招聘](mockups/plaza-pc-screens/now-jobs-1440.png)、[动态详情](mockups/plaza-pc-screens/now-post-1440.png)、[闲置详情](mockups/plaza-pc-screens/now-listing-1440.png)、[职位详情](mockups/plaza-pc-screens/now-job-1440.png)、[别人的主页](mockups/plaza-pc-screens/now-person-1440.png)。
 
 ## 1. 一句话方案
 
@@ -32,7 +32,7 @@
 
 ## 2. 现在电脑上的问题（实测）
 
-2026-12-02 在本地演示数据上，用 1440 × 900 的浏览器窗口检查（[01-now.png](plaza-pc-screens/01-now.png)）。手机版（390 宽）没问题，问题都在 1024 以上。
+2026-12-02 在本地演示数据上，用 1440 × 900 的浏览器窗口检查（[01-now.png](mockups/plaza-pc-screens/01-now.png)）。手机版（390 宽）没问题，问题都在 1024 以上。
 
 | 地方 | 现在 | 问题 |
 |---|---|---|
@@ -105,7 +105,7 @@
 
 左侧栏跟着页面固定（sticky），往下翻时城市、发言和频道一直看得到；侧栏比窗口高时侧栏自己滚动。
 
-## 5. 左侧栏（[02-feed.png](plaza-pc-screens/02-feed.png) 标 1、2、3、5）
+## 5. 左侧栏（[02-feed.png](mockups/plaza-pc-screens/02-feed.png) 标 1、2、3、5）
 
 > 2026-12-16 起作废：电脑上改成顶上两行，没有左侧栏了，见第 21 节。
 
@@ -118,7 +118,7 @@
 5. **我的**：动态是社区记录、屏蔽的人、隐私设置；二手是我的闲置；招聘是我的求职、我的名片；新闻是我的新闻、我的评论。
 6. 最下面一行小字：社区规则、关于广场、举报。
 
-## 6. 动态（[02-feed.png](plaza-pc-screens/02-feed.png)）
+## 6. 动态（[02-feed.png](mockups/plaza-pc-screens/02-feed.png)）
 
 - 内容区上面**只留一行**：话题（全部、晒单、求推荐、新店、优惠、商家动态）、搜索框、推荐/最新/关注。原来四行变一行，内容从第 140 像素开始。
 - 卡片 **4 列**，每张约 226 宽，图最高 3:4（约 300 高）；第一屏看到 8–10 张。内容区窄于 900 时 3 列（1024 宽的小笔记本）。列数按内容区宽度算，不再按窗口宽度。
@@ -126,7 +126,7 @@
 - 鼠标移上去：卡片浮起一点、底部出现“点开看详情”；图片不放大，免得晃。键盘 Tab 能走到每张卡，回车打开。
 - 圈里看完接“更远的动态”，和现在一样，只是也是 4 列。
 
-## 7. 点开动态和闲置：弹出大窗口（[03-post.png](plaza-pc-screens/03-post.png)、[07-listing.png](plaza-pc-screens/07-listing.png)）
+## 7. 点开动态和闲置：弹出大窗口（[03-post.png](mockups/plaza-pc-screens/03-post.png)、[07-listing.png](mockups/plaza-pc-screens/07-listing.png)）
 
 - **从列表点开**（电脑）：在当前页弹出 1040 × 780 的大窗口，后面的列表变暗但还在。浏览器网址照样变成 /p/编号、/market/编号，可以复制分享。
 - **动态**：左边图片和视频（多张左右翻，视频在这里播放）；右边作者和“关注”、正文、话题、晒单的店铺卡（“同款”+“进店点单”）、位置，评论和回复在右边滚动；点赞、收藏、转发和写评论固定在右下。纯文字的动态没有左边，窗口变成 640 宽一栏。商家的动态最上面是店铺名和“进店”。
@@ -137,7 +137,7 @@
 - 弹窗里点“进店点单”“聊一聊”“想要”这些会离开广场的按钮，照现在一样跳页。
 - 无障碍：弹窗打开时焦点进窗口、Tab 不跑到后面；关掉后焦点回到原来那张卡。
 
-## 8. 新闻和文章（[04-news.png](plaza-pc-screens/04-news.png)、[05-article.png](plaza-pc-screens/05-article.png)）
+## 8. 新闻和文章（[04-news.png](mockups/plaza-pc-screens/04-news.png)、[05-article.png](mockups/plaza-pc-screens/05-article.png)）
 
 新闻首页（像 Google 新闻）：
 
@@ -154,14 +154,14 @@
 - 写评论、有用、收藏、转发固定在正文下方，和正文一样宽。
 - 新闻文章**不用弹窗**：文章长、要读完，Google 新闻和今日头条也是进页面。
 
-## 9. 二手闲置（[06-market.png](plaza-pc-screens/06-market.png)）
+## 9. 二手闲置（[06-market.png](mockups/plaza-pc-screens/06-market.png)）
 
 - 像 Facebook Marketplace：“发闲置”和筛选在左侧栏，分类竖着排、带数量。
 - 上面一行：附近/最新/免费送、当前条件的一句话（“Makati 附近 5 公里 · 几乎全新 · 126 件”）、搜索；“我的闲置”在右上角。
 - 物品 4 列，图 1:1；标题、价格、成色和距离、谁在卖和几人想要；鼠标移上去浮起，点开弹出大窗口（第 7 节）。
 - 卖家自己的页面（我的闲置、交易页、发闲置）仍然是页面。
 
-## 10. 求职招聘（[08-jobs.png](plaza-pc-screens/08-jobs.png)）
+## 10. 求职招聘（[08-jobs.png](mockups/plaza-pc-screens/08-jobs.png)）
 
 - 左边职位列表 384 宽：职位名和工资挨在一起，下面店名、距离、标签；已投递的标绿色。
 - 右边职位详情：店铺、地图、班次、工作身份、福利、描述和平台承诺；“投递”在详情右下角，220 宽。
@@ -170,12 +170,12 @@
 - 求职名片的提示缩小放进左侧栏。
 - 投递仍然弹出现在的投递面板。
 
-## 11. 别人的主页和其他页面（[09-person.png](plaza-pc-screens/09-person.png)）
+## 11. 别人的主页和其他页面（[09-person.png](mockups/plaza-pc-screens/09-person.png)）
 
 - **别人的主页**：左边资料卡 300 宽（头像、名字、城市、发言/获赞/在卖、屏蔽和举报、常去的店——对方设了不公开就不显示），上面“返回广场”；右边发言用广场一样的卡片 4 列，点开也弹窗；“在卖”用二手的卡片。不再有手机的返回箭头。
 - **发言、发闲置、发职位、投递、我的闲置、我的求职、社区记录**：仍然是页面，电脑上外面套广场的左侧栏（顶栏亮“广场”），表单 640 宽居中。不改成弹窗（第 3.2 节：写的东西不能因为点到外面就丢）。没有效果图，按同一套样式做。
 
-## 12. 小笔记本和 iPad（[10-laptop-ipad.png](plaza-pc-screens/10-laptop-ipad.png)）
+## 12. 小笔记本和 iPad（[10-laptop-ipad.png](mockups/plaza-pc-screens/10-laptop-ipad.png)）
 
 - **1024–1279（小笔记本、iPad 横屏）**：同样有左侧栏（窄一点，196 宽），动态和二手 3 列，搜索框缩短。
 - **768–1023（iPad 竖屏）**：不加左侧栏（820 宽放侧栏后内容太挤）。城市和搜索一行、频道一行、话题和排序合成一行（原来两行）；“发言”仍然是右下角浮动按钮（手指够得着）。点开动态、闲置不弹窗，跳到同样左图右文的页面；招聘不分栏，点开是单独的职位页。详情同样不套个人中心。
@@ -312,14 +312,14 @@
 
 ## 21. 2026-12-16 改版：频道放顶上，去掉左栏
 
-brian 2026-12-16 说电脑版左栏（城市卡、发言、四个频道、“我的”三项、社区规范，二手和招聘还有一长串筛选）太复杂，先出效果图。效果图 9 张在 [plaza-simple-screens/](plaza-simple-screens/)，原型 [plaza-simple-prototype/index.html](plaza-simple-prototype/index.html)（`?s=1..9`，`node docs/plaza-simple-prototype/render.cjs` 重新导出）。brian 选方向 A“频道放顶上，去掉左栏”。
+brian 2026-12-16 说电脑版左栏（城市卡、发言、四个频道、“我的”三项、社区规范，二手和招聘还有一长串筛选）太复杂，先出效果图。效果图 9 张在 [plaza-simple-screens/](mockups/plaza-simple-screens/)，原型 [plaza-simple-prototype/index.html](mockups/plaza-simple-prototype/index.html)（`?s=1..9`，`node docs/mockups/plaza-simple-prototype/render.cjs` 重新导出）。brian 选方向 A“频道放顶上，去掉左栏”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-now.png](plaza-simple-screens/01-now.png) | 改之前：左栏的问题标在截图上 |
-| [02-compare.png](plaza-simple-screens/02-compare.png) | 两个方向的结构对比 |
-| [03-a-feed.png](plaza-simple-screens/03-a-feed.png)–[06-a-news.png](plaza-simple-screens/06-a-news.png) | 方向 A：动态、二手、招聘、新闻 |
-| [09-a-1024.png](plaza-simple-screens/09-a-1024.png) | 方向 A 在 1024 宽 |
+| [01-now.png](mockups/plaza-simple-screens/01-now.png) | 改之前：左栏的问题标在截图上 |
+| [02-compare.png](mockups/plaza-simple-screens/02-compare.png) | 两个方向的结构对比 |
+| [03-a-feed.png](mockups/plaza-simple-screens/03-a-feed.png)–[06-a-news.png](mockups/plaza-simple-screens/06-a-news.png) | 方向 A：动态、二手、招聘、新闻 |
+| [09-a-1024.png](mockups/plaza-simple-screens/09-a-1024.png) | 方向 A 在 1024 宽 |
 | 07、08 | 方向 B（左栏只留导航），没选 |
 
 ### 21.1 做了什么

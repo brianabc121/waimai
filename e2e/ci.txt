@@ -98,6 +98,7 @@ cash_change.cjs  A discount after the rider set off: the sheet says the rider se
 dispatch.cjs  The dispatch desk: three columns, no rider before an order is packed, two orders to a rider in one tap, sent out at once and taken back, a rider taken off, a delivery failed for the rider, on an iPad and a phone
 cash_change3.cjs  Cash taken to the smallest unit of the country's money at the door
 cash_change4.cjs  The riders' change float: the owner sets ₱1,000 back at the end of the shift, the desk gives it to a rider who has none, the rider back hands the takings and the float in with one tap (₱1 wrong refused first), another float back ₱14 short on the cash page and the gap handed in later, the reconciliation's drawer with the floats out and back
+orderseq.cjs  The store's number of the day: a staff pickup accepted at once, one waiting with none until accepted (the customer told it comes then), a Grab order, a table's first round kept on the second, a delivery on the dispatch desk, all one count; found by #n and sorted by number on the orders page, big in the kitchen; a new reset time waiting for the next business day
 
 [3]
 optiontemplates.cjs  Option templates: sizes, extras and flavours written once, the item note on every item, a different note a line of its own

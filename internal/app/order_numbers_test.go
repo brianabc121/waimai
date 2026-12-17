@@ -25,8 +25,9 @@ func TestOrderTypesAndNumbers(t *testing.T) {
 	code := fmt.Sprintf("T%07d", time.Now().UnixNano()%1e7)
 	b, err := a.SaveOrderNumbering(ctx, s.branchID, app.OrderNumbering{StoreCode: code, DayResetTime: "03:00"})
 	noErr(t, err)
-	if b.StoreCode != code || b.DayResetTime != "03:00" {
-		t.Fatalf("saved numbering: %q %q", b.StoreCode, b.DayResetTime)
+	// a new reset time takes effect on the next business day (docs/ORDER_SEQ_DESIGN.md §4.3)
+	if b.StoreCode != code || b.DayResetTime != "04:00" || b.DayResetNext != "03:00" || b.DayResetFrom == "" {
+		t.Fatalf("saved numbering: %q %q %q %q", b.StoreCode, b.DayResetTime, b.DayResetNext, b.DayResetFrom)
 	}
 	other := newStore(t, false)
 	_, err = a.SaveOrderNumbering(ctx, other.branchID, app.OrderNumbering{StoreCode: code, DayResetTime: "04:00"})
@@ -35,8 +36,9 @@ func TestOrderTypesAndNumbers(t *testing.T) {
 	// Customers' own orders: Hippo-1, Hippo-2, each with its type.
 	o1 := s.place(t, "pickup", s.cart())
 	o2 := s.place(t, "delivery", s.cart())
-	if o1.PublicNo != "Hippo-1" || o2.PublicNo != "Hippo-2" || o1.OrderType != app.TypeMall || o1.PickupCode != "1" {
-		t.Fatalf("mall numbers: %s %s %s %s", o1.PublicNo, o2.PublicNo, o1.OrderType, o1.PickupCode)
+	// no number of the day until the store accepts them (docs/ORDER_SEQ_DESIGN.md §3.2)
+	if o1.PublicNo != "Hippo-1" || o2.PublicNo != "Hippo-2" || o1.OrderType != app.TypeMall || o1.DaySeq != nil {
+		t.Fatalf("mall numbers: %s %s %s %v", o1.PublicNo, o2.PublicNo, o1.OrderType, o1.DaySeq)
 	}
 	checked(t, "mall order", o1.ID)
 
@@ -50,9 +52,10 @@ func TestOrderTypesAndNumbers(t *testing.T) {
 	noErr(t, err)
 	p2, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), in)
 	noErr(t, err)
+	// accepted as they are placed: #1 and #2 of the day
 	if p1.Order.PublicNo != code+"000123" || p2.Order.PublicNo != code+"000123-2" || p1.Order.OrderType != app.TypeStaff ||
-		p1.Order.PickupCode != "0123" {
-		t.Fatalf("staff numbers: %s %s %s", p1.Order.PublicNo, p2.Order.PublicNo, p1.Order.PickupCode)
+		p1.Order.DaySeq == nil || *p1.Order.DaySeq != 1 || p2.Order.DaySeq == nil || *p2.Order.DaySeq != 2 || !p2.Order.SeqToday {
+		t.Fatalf("staff numbers: %s %s %v %v", p1.Order.PublicNo, p2.Order.PublicNo, p1.Order.DaySeq, p2.Order.DaySeq)
 	}
 	checked(t, "staff order", p2.Order.ID)
 

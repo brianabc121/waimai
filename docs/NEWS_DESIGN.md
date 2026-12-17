@@ -10,21 +10,21 @@
 - 相关：[SEO_DESIGN.md](SEO_DESIGN.md)（首屏 HTML、sitemap、IndexNow）、[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)（广场、评论、审核、防刷屏）、[PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)（城市 100 公里）、[CARD_MESSAGE_DESIGN.md](CARD_MESSAGE_DESIGN.md)（卡片和复制卡片）、[IM_UX_DESIGN.md](IM_UX_DESIGN.md)（“官方”标识、推送）、[CUSTOMER_GROUP_DESIGN.md](CUSTOMER_GROUP_DESIGN.md)（粉丝群）
 - 不涉及金额和余额：新闻里不卖东西、不发券、不算钱（第 12 节）。
 
-效果图在 [news-screens/](news-screens/)，可点开的原型在 [news-prototype/index.html](news-prototype/index.html)（`?s=1..11`，`node render.cjs` 出图）。图里的新闻、人名、数字都是示意，不是真实新闻。
+效果图在 [news-screens/](mockups/news-screens/)，可点开的原型在 [news-prototype/index.html](mockups/news-prototype/index.html)（`?s=1..11`，`node render.cjs` 出图）。图里的新闻、人名、数字都是示意，不是真实新闻。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-channel.png](news-screens/01-channel.png) | 顾客：广场里的“新闻”频道、按栏目看、商城首页的“今日要闻” |
-| [02-article.png](news-screens/02-article.png) | 顾客：新闻详情（标题、编辑和时间、封面、正文、“对你有什么影响”、信息来源、更正记录） |
-| [03-comments.png](news-screens/03-comments.png) | 顾客：评论区（编辑精选、热门和最新、官方回复）、写评论、先审和已关闭 |
-| [04-share-in.png](news-screens/04-share-in.png) | 顾客：转发面板、发到广场（加一句话）、广场里和粉丝群里看到的新闻卡 |
-| [05-share-out.png](news-screens/05-share-out.png) | 站外：WhatsApp 里的链接预览、分享图（带二维码，给微信用）、在微信里打开 |
-| [06-me-news.png](news-screens/06-me-news.png) | 顾客：我的 → 新闻（收藏、我的评论、推送设置）和安全提醒推送 |
-| [07-pc.png](news-screens/07-pc.png) | 电脑版：新闻详情（左边栏目和专题、右边快讯和 24 小时最多人看） |
-| [08-admin-write.png](news-screens/08-admin-write.png) | 平台后台：稿件列表、写稿页（AI 初稿、来源、核对清单、封面、预览） |
-| [09-admin-collect.png](news-screens/09-admin-collect.png) | 平台后台：采集箱（同一件事合在一起）、来源管理（能怎么用） |
-| [10-admin-ops.png](news-screens/10-admin-ops.png) | 平台后台：新闻评论审核、新闻数据、版权和内容投诉、新闻编辑账号 |
-| [11-seo-flow.png](news-screens/11-seo-flow.png) | 搜索引擎里的样子和一篇新闻从采集到下架的流程 |
+| [01-channel.png](mockups/news-screens/01-channel.png) | 顾客：广场里的“新闻”频道、按栏目看、商城首页的“今日要闻” |
+| [02-article.png](mockups/news-screens/02-article.png) | 顾客：新闻详情（标题、编辑和时间、封面、正文、“对你有什么影响”、信息来源、更正记录） |
+| [03-comments.png](mockups/news-screens/03-comments.png) | 顾客：评论区（编辑精选、热门和最新、官方回复）、写评论、先审和已关闭 |
+| [04-share-in.png](mockups/news-screens/04-share-in.png) | 顾客：转发面板、发到广场（加一句话）、广场里和粉丝群里看到的新闻卡 |
+| [05-share-out.png](mockups/news-screens/05-share-out.png) | 站外：WhatsApp 里的链接预览、分享图（带二维码，给微信用）、在微信里打开 |
+| [06-me-news.png](mockups/news-screens/06-me-news.png) | 顾客：我的 → 新闻（收藏、我的评论、推送设置）和安全提醒推送 |
+| [07-pc.png](mockups/news-screens/07-pc.png) | 电脑版：新闻详情（左边栏目和专题、右边快讯和 24 小时最多人看） |
+| [08-admin-write.png](mockups/news-screens/08-admin-write.png) | 平台后台：稿件列表、写稿页（AI 初稿、来源、核对清单、封面、预览） |
+| [09-admin-collect.png](mockups/news-screens/09-admin-collect.png) | 平台后台：采集箱（同一件事合在一起）、来源管理（能怎么用） |
+| [10-admin-ops.png](mockups/news-screens/10-admin-ops.png) | 平台后台：新闻评论审核、新闻数据、版权和内容投诉、新闻编辑账号 |
+| [11-seo-flow.png](mockups/news-screens/11-seo-flow.png) | 搜索引擎里的样子和一篇新闻从采集到下架的流程 |
 
 ## 0. 先说结论
 

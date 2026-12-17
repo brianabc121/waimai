@@ -6,8 +6,16 @@
 
 - **动金额、余额之前**：先读 [PRICING_CHECK.md](PRICING_CHECK.md) 和 [BALANCE_CHECK.md](BALANCE_CHECK.md)，这是 brian 定的铁规则，没有例外。
 - **改某个功能之前**：在下面找到它的方案，先看方案顶部的“状态”格（落实到哪、后来改了什么、还有什么没做），再读正文。正文是当时写的，和状态格或后来的方案不一样的地方，以状态格和后来的方案为准；方案里“实现记录”一节也比前面的方案部分新。
-- **看效果图**：每份方案的效果图在 `docs/<名字>-screens/`，可点开的原型在 `docs/<名字>-prototype/`，方案开头有图表。
+- **看效果图**：每份方案的效果图在 `docs/mockups/<名字>-screens/`，可点开的原型在 `docs/mockups/<名字>-prototype/`，方案开头有图表。
 - **项目还没上线**：重构直接换掉旧表、旧接口，不写数据搬运，所以老方案里“兼容老数据”的说法都不用管。
+
+文件夹：
+
+| 位置 | 放什么 |
+|---|---|
+| `docs/` 顶层 | 本目录、两份铁规则、部署教程和全部现行方案（代码注释按 `docs/XXX_DESIGN.md` 引用它们，所以不分子文件夹） |
+| `docs/mockups/` | 每份方案的效果图（`<名字>-screens/`）和可点开的原型（`<名字>-prototype/`） |
+| `docs/archive/` | 已废弃的方案和 Codex 原始资料，只留着查当时为什么这样定 |
 
 状态的意思：
 
@@ -51,7 +59,7 @@
 | [DEPLOY.md](DEPLOY.md) | 部署教程：服务器、Docker Compose、HTTPS、备份恢复、托管数据库、对象存储、沙箱站等 | **现行** | #7 起，随功能更新 |  |
 | [DESIGN.md](DESIGN.md) | 首版设计稿 v1.1：首版范围（外卖优先）、基础业务规则、首批假设 | **历史记录** | #1–#8 | 后来改过：界面和商品名从“中英双语”改成 12 种语言，见 [I18N_DESIGN.md](I18N_DESIGN.md)、[I18N_SIMPLE_DESIGN.md](I18N_SIMPLE_DESIGN.md)；订单类型、单号和编号见 [ORDER_TYPES_DESIGN.md](ORDER_TYPES_DESIGN.md)、[ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md)、[ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md)；活动和金额计算换成统一计价引擎，见 [PRICING_REVIEW.md](PRICING_REVIEW.md)，现行规则以 [PRICING_CHECK.md](PRICING_CHECK.md) 第 2 节为准；规格、加料、口味换成选项模板，见 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；界面文案“菜/菜品”统一改成“商品”（PR #165）；外卖平台订单：店员手录（PR #141）和外卖平台推单接口（[OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) 第五批）<br>还没做：线上支付、GrabFood / foodpanda 官方对接（要等商户授权） |
 | [APP_STORE_LISTING.md](APP_STORE_LISTING.md) | 员工工作台上架 Google Play / App Store 要填的内容草稿 | **草稿** | #25 | 还没做：提交商店（由 brian 自己提交） |
-| [reference/codex-pack-v1.0](reference/codex-pack-v1.0/) | Codex 原始资料包（首版设计稿的来源） | **历史记录** | #1 |  |
+| [archive/codex-pack-v1.0](archive/codex-pack-v1.0/) | Codex 原始资料包（首版设计稿的来源） | **历史记录** | #1 |  |
 
 ## 二、订单和点单
 
@@ -63,7 +71,7 @@
 | [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md) | 商品订单 / 服务订单（S- 编号、服务活动、券适用哪种订单、经营方式） | **已落实** | #266、#267，服务订单本身在 #272 | 后来改过：集运单是第三种订单（kind=parcel，编号 P-），见 [PARCEL_DESIGN.md](PARCEL_DESIGN.md) |
 | [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md) | 全平台唯一订单编号（20 位 = 门店当地时间 + 随机数 + 校验位），对外不再给内部 id | **已落实** | #492、#495、#496、#498、#500、#501 | 后来改过：文中提到的门店每日序号方案 ORDER_SEQ_DESIGN.md 还在 PR #488 里，没有合并到 main |
 | ORDER_SEQ_DESIGN.md（在 PR #488） | 门店每日序号 #23（所有商品订单和外卖品牌共用、每天清零） | **只有方案** | #488（未合并，不在 main） |  |
-| [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md) | 代客下单（店员替微信顾客下外卖、自取单）、店铺会员和会员号 | **部分落实** | #81、#82、#84、#85、#100 | 后来改过：拆成“堂食下单” `/merchant/order/dine` 和“外卖下单” `/merchant/order/delivery` 两页（PR #133）；商家代码换成品牌代码、会员按品牌分开（[MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)）；连锁店一个品牌的所有分店共用一个会员号（[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批，PR #379）；加料和口味换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；“看图点菜”PR #118 加过，brian 要求去掉，PR #137 删了，外卖下单只用编号/名称输入；地址框见 [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)、[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md)；号码已注册平台账号时提示店员核对（PR #480）<br>还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列 |
+| [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md) | 代客下单（店员替微信顾客下外卖、自取单）、店铺会员和会员号 | **部分落实** | #81、#82、#84、#85、#100 | 后来改过：拆成“堂食下单” `/merchant/order/dine` 和“外卖下单” `/merchant/order/delivery` 两页（PR #133）；商家代码换成品牌代码、会员按品牌分开（[MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)）；连锁店一个品牌的所有分店共用一个会员号（[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批，PR #379）；加料和口味换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；“看图点菜”PR #118 加过，brian 要求去掉，PR #137 删了，外卖下单只用编号/名称输入；地址框见 [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)、[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md)；号码已注册平台账号时提示店员核对（PR #480）；外卖下单页改版（brian 2026-12-17，PR #504）：规格、加料、口味在每行商品详情里选，去掉最右窄栏（待接单、最近代客单）和底栏的客户来源<br>还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列 |
 | [DINE_IN_ORDER_DESIGN.md](DINE_IN_ORDER_DESIGN.md) | 堂食下单（桌台图、点选点单、账单、结账、换桌） | **已落实** | #103、#105 | 后来改过：加了“退桌”：开台没点单的桌直接释放（PR #168）；口味模板换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；堂食结账收现金按国家凑整（[CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md)，PR #494） |
 | [ADD_ON_ORDER_DESIGN.md](ADD_ON_ORDER_DESIGN.md) | 加单（外卖骑手取餐前、自取取走前、堂食结账前，同一张单加批次） | **已落实** | #104、#107 | 后来改过：顾客自助加单确认页电脑版改成左右两栏（PR #478） |
 | [VOID_ITEM_DESIGN.md](VOID_ITEM_DESIGN.md) | 退菜（界面现在叫“退货”）、后厨确认、按商品退款、退货记录 | **已落实** | #109、#113 | 后来改过：店铺原因退货时活动金额按剩下商品的比例保留（PR #117）；退到最后一件商品时连包装费、它的税和配送费一起退（PR #154）；界面文案“退菜”统一改成“退货”（PR #165） |
@@ -94,7 +102,7 @@
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
 | [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md) | 商品选项模板（加料、口味、规格、整单备注合成商家自己起名的模板；每个商品自带“商品备注”） | **已落实** | #266、#270、#271 |  |
-| [NOTE_TEMPLATE_DESIGN.md](NOTE_TEMPLATE_DESIGN.md) | 商品口味备注模板（少糖、去冰） | **已废弃** | #101、#102（2026-12-02 换掉） | 后来改过：整套换成 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；同时期的“加料模板”（PR #119、#124，没有单独文档）也一起换掉了 |
+| [archive/NOTE_TEMPLATE_DESIGN.md](archive/NOTE_TEMPLATE_DESIGN.md) | 商品口味备注模板（少糖、去冰） | **已废弃** | #101、#102（2026-12-02 换掉） | 后来改过：整套换成 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；同时期的“加料模板”（PR #119、#124，没有单独文档）也一起换掉了 |
 | [MENU_IMAGE_IMPORT_DESIGN.md](MENU_IMAGE_IMPORT_DESIGN.md) | 批量导入（Excel）和图片识别导入（上传价目表图片、识别、商家确认、可撤销） | **已落实** | #172、#175 | 还没做：真模型没实测，等填好模型中转站密钥后试 |
 | [BULK_OFFSALE_DESIGN.md](BULK_OFFSALE_DESIGN.md) | 商品批量上架/下架、总部在门店下架、上下架记录 | **已落实** | #412–#414 |  |
 
@@ -135,7 +143,7 @@
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
 | [IM_UX_DESIGN.md](IM_UX_DESIGN.md) | 顾客端聊天像 WhatsApp（一个收件箱、一套聊天页、引用/回应/撤回/语音/翻译/离线、推送） | **已落实** | #226、#229、#231、#232、#234–#238 | 后来改过：OpenIM 删掉以后没有“消息通道”开关了，文中 OpenIM 和切换通道的部分已过时（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12）；翻译改成长按点“翻译”才翻（PR #238）；电脑版消息按钮改成弹出消息小窗和“全屏”（PR #444） |
-| [CHAT_DESIGN.md](CHAT_DESIGN.md) | 顾客和商家聊天（基于 OpenIM 的第一版） | **已废弃** | #51、#53、#54、#58 | 后来改过：OpenIM 整套在 2026-12-05 删掉（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307），现在的聊天看 [IM_UX_DESIGN.md](IM_UX_DESIGN.md)；商家消息页、平台“所有会话”、举报拉黑这些功能还在，做法以 IM_UX 和后来的方案为准 |
+| [archive/CHAT_DESIGN.md](archive/CHAT_DESIGN.md) | 顾客和商家聊天（基于 OpenIM 的第一版） | **已废弃** | #51、#53、#54、#58 | 后来改过：OpenIM 整套在 2026-12-05 删掉（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307），现在的聊天看 [IM_UX_DESIGN.md](IM_UX_DESIGN.md)；商家消息页、平台“所有会话”、举报拉黑这些功能还在，做法以 IM_UX 和后来的方案为准 |
 | [RIDER_CHAT_DESIGN.md](RIDER_CHAT_DESIGN.md) | 顾客联系骑手（按订单的会话、语音视频、网络通话、商家只读“骑手会话”） | **已落实** | #177、#182、#183 | 后来改过：语音视频存进对象存储（PR #468）；会话按订单编号认（PR #496）；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：网络通话和安卓 App 麦克风没在真手机上试 |
 | [CARD_MESSAGE_DESIGN.md](CARD_MESSAGE_DESIGN.md) | 卡片消息（选卡片、发给谁、防骚扰、定位卡、复制粘贴卡片） | **已落实** | #204、#207–#209 | 后来改过：文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：静态地图要谷歌密钥开 Maps Static API；链接预览等上线实测 |
 | [STICKER_DESIGN.md](STICKER_DESIGN.md) | 聊天表情和动图、“商家会员” | **已落实** | #205、#211、#215 | 后来改过：文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：上传时 AI 建议默认关，真模型没实测 |
@@ -152,7 +160,7 @@
 |---|---|---|---|---|
 | [FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md) | 商家动态和附近广场（店铺动态、顾客发言和晒单、个人主页隐私、审核防刷屏） | **已落实** | #206、#210、#214、#216 | 后来改过：所有国家默认开放顾客发言，没下过单也能发，前 3 条先审（PR #247）；按城市看改成看城市中心 100 公里内，见 [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)；广场分成动态、新闻、二手闲置、求职招聘几个频道（PR #244、#252）；电脑版见 [PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md) |
 | [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md) | 广场、二手、招聘按“城市附近 100 公里”看（自动合并附近城市、后台设中心和半径） | **已落实** | #250、#251 |  |
-| [PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md) | 广场电脑版（大窗口、招聘左列表右详情、新闻两栏、返回不丢位置） | **已落实** | #259、#261、#268、#269 | 后来改过：2026-12-16 去掉左侧栏，频道放顶上（brian 选方向 A，PR #445；效果图在 docs/plaza-simple-screens/） |
+| [PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md) | 广场电脑版（大窗口、招聘左列表右详情、新闻两栏、返回不丢位置） | **已落实** | #259、#261、#268、#269 | 后来改过：2026-12-16 去掉左侧栏，频道放顶上（brian 选方向 A，PR #445；效果图在 docs/mockups/plaza-simple-screens/） |
 | [NEWS_DESIGN.md](NEWS_DESIGN.md) | 新闻页（平台编辑采集发布、评论点赞、转发、推送、今日要闻） | **已落实** | #249、#252、#253、#255 | 还没做：推送要配好 VAPID 推送密钥才会发 |
 | [SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md) | 二手闲置和求职招聘（发布、会话、见面点、互评、降价提醒） | **已落实** | #213、#218、#219、#221 | 后来改过：入口从商城首页移到广场（PR #244）；招聘开放给所有人和各行业，见 [OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md)；全城看改成按城市中心 100 公里，见 [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307） |
 | [OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md) | 招聘对所有人和各行业开放（“只招人”的商家、个人发布、14 个行业，不要营业执照） | **已落实** | #248、#260、#264 |  |
@@ -235,7 +243,7 @@
 | 货币和地区 | 店铺国家地区、地址搜索限定国家 #44；货币跟随店铺国家 #63；登录区号 #132 |
 | 平台客服 | #58（当时走 OpenIM，后来搬到本系统，见 IM_UX_DESIGN.md） |
 | 电脑版消息小窗 | #444 |
-| 广场电脑版去掉左栏 | #445（效果图 docs/plaza-simple-screens/） |
+| 广场电脑版去掉左栏 | #445（效果图 docs/mockups/plaza-simple-screens/） |
 | 集运店铺页先估价 | #447 |
 | 代客单挂到同号码顾客 | #480（外卖下单页号码已注册时提示） |
 | 长译文和字号 | #79、#80 |
@@ -243,8 +251,8 @@
 
 ## 维护规矩
 
-1. **新方案**：写在 `docs/<主题>_DESIGN.md`，效果图放 `docs/<主题>-screens/`、原型放 `docs/<主题>-prototype/`；同一个 PR 在本目录对应分组加一行，状态写“只有方案”。
+1. **新方案**：写在 `docs/<主题>_DESIGN.md`，效果图放 `docs/mockups/<主题>-screens/`、原型放 `docs/mockups/<主题>-prototype/`（原型引用 `web/` 的样式要写 `../../../web/...`）；同一个 PR 在本目录对应分组加一行，状态写“只有方案”。
 2. **方案落实**：每批合并时把本目录这一行的状态和 PR 更新；全部落实后，文档顶部状态格写“已落实”和 PR。实现和方案不一样的地方写进方案的“实现记录”一节。
 3. **推翻旧决定**：在旧文档顶部状态格的“后来改过”加一条，指向新方案或 PR；本目录那一行的“要注意”同步加。不要只改新文档。
-4. **整份被换掉**：旧文档状态改成“已废弃”，写明被哪份取代。
+4. **整份被换掉**：旧文档状态改成“已废弃”，写明被哪份取代，挪进 `docs/archive/`，代码注释和其他文档里指向它的路径一起改。
 5. **铁规则文档**（PRICING_CHECK.md、BALANCE_CHECK.md）只按 AGENTS.md 的规矩改，不在这里整理。

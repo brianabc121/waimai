@@ -23,22 +23,22 @@ brian 的要求（2026-12-09）：
 3. 要和现有功能接上：下单、加单、退货、取消自动扣和退；退货里“已经做了的算损耗”已经有了，要进库存；员工“采购申请”（只管钱）买回来的东西要能入库；商品售罄、限量、买赠“赠品没货不送”要跟着库存走；对账钱箱里多一项“付给供应商”；一店多品牌共用一个后厨，库存按门店算。
 4. 进价、成本、欠供应商的钱、从钱箱付的货款都是钱。按两条铁规则，第 20 节写清楚怎么验算。**库存不改任何订单金额**。
 
-效果图在 [inventory-screens/](inventory-screens/)，可点开的 HTML 原型在 [inventory-prototype/](inventory-prototype/)（`index.html?s=1…12`）。图里的店名、人名、数量、价钱都是示意数据。文案按 2026-11-28 的规则写“商品”，不写“菜”；订单的“退货”和给供应商的“退回供应商”是两件事，名字分开。
+效果图在 [inventory-screens/](mockups/inventory-screens/)，可点开的 HTML 原型在 [inventory-prototype/](mockups/inventory-prototype/)（`index.html?s=1…12`）。图里的店名、人名、数量、价钱都是示意数据。文案按 2026-11-28 的规则写“商品”，不写“菜”；订单的“退货”和给供应商的“退回供应商”是两件事，名字分开。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-overview.png](inventory-screens/01-overview.png) | 商家后台新的“库存 → 库存总览”：库存金额、要补货、缺货、临期、本周损耗；每件东西还剩多少、够用几天；右边是要处理的事 |
-| [02-item.png](inventory-screens/02-item.png) | 一件库存品：单位换算（盒、箱）、条码、放在哪、预警量和标准量（可以按“够用几天”）、卖完就停、保质期、供应商和进价走势、用在哪些商品里、流水 |
-| [03-recipe.png](inventory-screens/03-recipe.png) | 商品管理里多一个“用料”：按规格分列用量、选项带用料（加珍珠 +40 g、少糖 −50%）、只在外卖才扣的包材、每一杯的成本和成本率、还能做几杯 |
-| [04-purchase.png](inventory-screens/04-purchase.png) | “进货 → 订货建议”：低于预警量的按供应商分组，一键补到标准量，生成一段文字发 WhatsApp / 微信 / LINE；菜市场的东西“让员工去买” |
-| [05-receive.png](inventory-screens/05-receive.png) | 收货入库：员工手机上按订货单逐行点数、改单价、填到期日、拍送货单；后台的入库单和欠供应商 |
-| [06-count.png](inventory-screens/06-count.png) | 盘点：手机上按存放位置一格一格盘（盲盘，看不到账面）、混着写“2 箱 3 盒”；后台看差异、超线的让人复盘、确认生效 |
-| [07-waste.png](inventory-screens/07-waste.png) | 损耗：手机上报损（选原因、拍照）；后台按原因看本周损耗，退货里做了的自动记“退货损耗” |
-| [08-report.png](inventory-screens/08-report.png) | 报表“理论 vs 实际”：两次盘点之间，该用多少（按销量和配方）、实际用了多少、登记的损耗、说不清的差异；实际成本率 vs 理论成本率 |
-| [09-transfer.png](inventory-screens/09-transfer.png) | 调拨和要货：分店向总店要货，总店发出（在途），分店收货少了 200 g 记途中损耗 |
-| [10-soldout.png](inventory-screens/10-soldout.png) | 售罄联动：原料不够，商品和选项自动售罄；顾客端“仅剩 3 份”；店员点单页“还能做几份”；提醒去 Grab、foodpanda 也关掉 |
-| [11-mart.png](inventory-screens/11-mart.png) | 超市、便利店：商品本身就是库存，扫箱码收货、批次和到期日、先到期先出、临期提醒 |
-| [12-flow.png](inventory-screens/12-flow.png) | 库存流水和现有功能怎么接（下单、退货、采购申请、每日清单、做法卡、对账、余额账本），以及分批 |
+| [01-overview.png](mockups/inventory-screens/01-overview.png) | 商家后台新的“库存 → 库存总览”：库存金额、要补货、缺货、临期、本周损耗；每件东西还剩多少、够用几天；右边是要处理的事 |
+| [02-item.png](mockups/inventory-screens/02-item.png) | 一件库存品：单位换算（盒、箱）、条码、放在哪、预警量和标准量（可以按“够用几天”）、卖完就停、保质期、供应商和进价走势、用在哪些商品里、流水 |
+| [03-recipe.png](mockups/inventory-screens/03-recipe.png) | 商品管理里多一个“用料”：按规格分列用量、选项带用料（加珍珠 +40 g、少糖 −50%）、只在外卖才扣的包材、每一杯的成本和成本率、还能做几杯 |
+| [04-purchase.png](mockups/inventory-screens/04-purchase.png) | “进货 → 订货建议”：低于预警量的按供应商分组，一键补到标准量，生成一段文字发 WhatsApp / 微信 / LINE；菜市场的东西“让员工去买” |
+| [05-receive.png](mockups/inventory-screens/05-receive.png) | 收货入库：员工手机上按订货单逐行点数、改单价、填到期日、拍送货单；后台的入库单和欠供应商 |
+| [06-count.png](mockups/inventory-screens/06-count.png) | 盘点：手机上按存放位置一格一格盘（盲盘，看不到账面）、混着写“2 箱 3 盒”；后台看差异、超线的让人复盘、确认生效 |
+| [07-waste.png](mockups/inventory-screens/07-waste.png) | 损耗：手机上报损（选原因、拍照）；后台按原因看本周损耗，退货里做了的自动记“退货损耗” |
+| [08-report.png](mockups/inventory-screens/08-report.png) | 报表“理论 vs 实际”：两次盘点之间，该用多少（按销量和配方）、实际用了多少、登记的损耗、说不清的差异；实际成本率 vs 理论成本率 |
+| [09-transfer.png](mockups/inventory-screens/09-transfer.png) | 调拨和要货：分店向总店要货，总店发出（在途），分店收货少了 200 g 记途中损耗 |
+| [10-soldout.png](mockups/inventory-screens/10-soldout.png) | 售罄联动：原料不够，商品和选项自动售罄；顾客端“仅剩 3 份”；店员点单页“还能做几份”；提醒去 Grab、foodpanda 也关掉 |
+| [11-mart.png](mockups/inventory-screens/11-mart.png) | 超市、便利店：商品本身就是库存，扫箱码收货、批次和到期日、先到期先出、临期提醒 |
+| [12-flow.png](mockups/inventory-screens/12-flow.png) | 库存流水和现有功能怎么接（下单、退货、采购申请、每日清单、做法卡、对账、余额账本），以及分批 |
 
 ## 1. 一句话方案
 

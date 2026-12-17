@@ -220,13 +220,15 @@ func TestReviewB5ParcelNoAddonNoAftersale(t *testing.T) {
 		noErr(t, tx.Commit(ctx))
 	}
 	var pack, charge int64
-	var chargeBP int
-	noErr(t, a.DB.QueryRow(ctx, `SELECT packaging_fee, service_charge, service_charge_bp FROM orders WHERE id=$1`, p.OrderID).
-		Scan(&pack, &charge, &chargeBP))
-	behind(`UPDATE orders SET kind='parcel', packaging_fee=0, service_charge=0, service_charge_bp=0 WHERE id=$1`)
+	var chargeBP, daySeq int
+	var seqDay string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT packaging_fee, service_charge, service_charge_bp, day_seq, seq_day::text FROM orders WHERE id=$1`, p.OrderID).
+		Scan(&pack, &charge, &chargeBP, &daySeq, &seqDay))
+	// a parcel order has no number of the day (docs/ORDER_SEQ_DESIGN.md §3.1)
+	behind(`UPDATE orders SET kind='parcel', packaging_fee=0, service_charge=0, service_charge_bp=0, day_seq=NULL, seq_day=NULL WHERE id=$1`)
 	// put back as it was: the checks over every order read it after the tests
-	defer behind(fmt.Sprintf(`UPDATE orders SET kind='goods', packaging_fee=%d, service_charge=%d, service_charge_bp=%d WHERE id=$1`,
-		pack, charge, chargeBP))
+	defer behind(fmt.Sprintf(`UPDATE orders SET kind='goods', packaging_fee=%d, service_charge=%d, service_charge_bp=%d, day_seq=%d, seq_day='%s' WHERE id=$1`,
+		pack, charge, chargeBP, daySeq, seqDay))
 	aq, err := a.StaffAddonQuote(ctx, p.OrderID, app.StaffAddonInput{Items: []app.StaffLine{{ItemID: s.water, Qty: 1}}})
 	if err == nil && (aq.State == nil || aq.State.Open) {
 		t.Fatalf("a parcel order quoted as open: %+v", aq.State)

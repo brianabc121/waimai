@@ -8,9 +8,9 @@ brian 的问题：外卖代客下单（`/merchant/order/delivery`）地址框输
 
 本文先说原因，再说业内怎么做，最后是优化方案和 brian 决定的问题。
 
-效果图：`docs/address-place-screens/01-overview.png`（原型 `docs/address-place-prototype/index.html`）。
+效果图：`docs/mockups/address-place-screens/01-overview.png`（原型 `docs/mockups/address-place-prototype/index.html`）。
 
-![效果图](address-place-screens/01-overview.png)
+![效果图](mockups/address-place-screens/01-overview.png)
 
 ## 1. 原因
 

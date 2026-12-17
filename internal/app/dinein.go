@@ -43,10 +43,12 @@ type TableDevice struct {
 }
 
 type SessionSummary struct {
-	ID        int64     `json:"id"`
-	OrderID   int64     `json:"order_id"`
-	OrderNo   string    `json:"order_no"`
-	PublicNo  string    `json:"public_no"`
+	ID       int64  `json:"id"`
+	OrderID  int64  `json:"order_id"`
+	OrderNo  string `json:"order_no"`
+	PublicNo string `json:"public_no"`
+	// DaySeq: the table's number of the day, from its first round (docs/ORDER_SEQ_DESIGN.md §5.1)
+	DaySeq    *int      `json:"day_seq,omitempty"`
 	Guests    int       `json:"guests"`
 	OpenedAt  time.Time `json:"opened_at"`
 	Total     int64     `json:"total"`
@@ -141,7 +143,7 @@ func (a *App) SaveTable(ctx context.Context, branchID, id int64, in TableInput) 
 // ListTables returns the branch's tables with their open session, if any.
 func (a *App) ListTables(ctx context.Context, branchID int64) ([]Table, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.name, t.qr_token, t.active, t.sort, t.area, t.seats,
-		s.id, s.order_id, o.order_no, o.public_no, s.guests, s.opened_at, o.total,
+		s.id, s.order_id, o.order_no, o.public_no, o.day_seq, s.guests, s.opened_at, o.total,
 		(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled'),
 		(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled' AND i.served_at IS NULL),
 		(SELECT COALESCE(sum(i.qty), 0) FROM order_items i WHERE i.order_id = o.id AND i.prep_status <> 'cancelled' AND i.served_at IS NULL),
@@ -159,17 +161,17 @@ func (a *App) ListTables(ctx context.Context, branchID int64) ([]Table, error) {
 		t := Table{Devices: []TableDevice{}}
 		var sid, oid *int64
 		var no, orderNo *string
-		var guests, items, unserved, unservedQty, rounds *int
+		var guests, items, unserved, unservedQty, rounds, daySeq *int
 		var opened *time.Time
 		var total *int64
 		var tags []string
-		if err := rows.Scan(&t.ID, &t.Name, &t.QRToken, &t.Active, &t.Sort, &t.Area, &t.Seats, &sid, &oid, &orderNo, &no, &guests, &opened,
+		if err := rows.Scan(&t.ID, &t.Name, &t.QRToken, &t.Active, &t.Sort, &t.Area, &t.Seats, &sid, &oid, &orderNo, &no, &daySeq, &guests, &opened,
 			&total, &items, &unserved, &unservedQty, &rounds, &tags); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if sid != nil {
-			t.Session = &SessionSummary{ID: *sid, OrderID: *oid, OrderNo: *orderNo, PublicNo: *no, Guests: *guests, OpenedAt: *opened,
+			t.Session = &SessionSummary{ID: *sid, OrderID: *oid, OrderNo: *orderNo, PublicNo: *no, DaySeq: daySeq, Guests: *guests, OpenedAt: *opened,
 				Total: *total, ItemCount: *items, Unserved: *unserved, UnservedQty: *unservedQty, Rounds: *rounds, Tags: tags}
 			if t.Session.Tags == nil {
 				t.Session.Tags = []string{}
@@ -368,18 +370,17 @@ func (a *App) openTableTx(ctx context.Context, tx pgx.Tx, tableID int64, guests 
 		if err != nil {
 			return err
 		}
-		publicNo, code := no.Public, no.Code
+		publicNo := no.Public
 		// The bill starts empty; fees and tax are recomputed with every batch.
 		t := ComputeTotals(0, 0, b.dineInTax(), Discount{})
 		orderNonce := randomBytes(16)
 		var orderID int64
-		if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code,
-			access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, currency, subtotal,
+		if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, currency, subtotal,
 			packaging_fee, delivery_fee, service_charge, tax_amount, tax_inclusive, tax_rate_bp, total, payment_method,
 			acceptance_status, accepted_at, accept_deadline, table_name)
-			VALUES ($1,$2,$3,$4,$5,$6,'dine_in','dine_in','','',$7,0,0,0,0,0,$8,$9,0,'pay_at_counter',
-				'accepted', now(), now(), $10) RETURNING id`,
-			b.MerchantID, b.ID, publicNo, code, hashToken(a.orderToken(orderNonce)), orderNonce, b.Currency,
+			VALUES ($1,$2,$3,$4,$5,'dine_in','dine_in','','',$6,0,0,0,0,0,$7,$8,0,'pay_at_counter',
+				'accepted', now(), now(), $9) RETURNING id`,
+			b.MerchantID, b.ID, publicNo, hashToken(a.orderToken(orderNonce)), orderNonce, b.Currency,
 			t.TaxInclusive, t.TaxRateBP, name).Scan(&orderID); err != nil {
 			return wrap("insert dine-in order", err)
 		}
@@ -597,6 +598,11 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 			if _, err := tx.Exec(ctx, `UPDATE orders SET dine_source='self' WHERE id=$1`, s.OrderID); err != nil {
 				return err
 			}
+		}
+		// the table takes the store's number of the day with its first round
+		// to the kitchen; later rounds keep it (docs/ORDER_SEQ_DESIGN.md §3.2)
+		if err := takeDaySeq(ctx, tx, s.OrderID); err != nil {
+			return err
 		}
 		lineIDs := []int64{}
 		for _, l := range lines {

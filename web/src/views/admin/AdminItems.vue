@@ -131,7 +131,7 @@ async function edit(row: AdminItemRow | null) {
 async function saved() { form.open = false; await load() }
 
 // ---- the store's menu in other languages ----
-// The store's flavour note templates (docs/NOTE_TEMPLATE_DESIGN.md 5.4), edited as the platform.
+// The store's flavour note templates (docs/archive/NOTE_TEMPLATE_DESIGN.md 5.4), edited as the platform.
 const notes = reactive<{ open: boolean; cats: Category[] }>({ open: false, cats: [] })
 async function openNotes() {
   try { notes.cats = (await get(`${base(branchId.value)}/menu`)).categories; notes.open = true } catch (e) { error.value = (e as Error).message }

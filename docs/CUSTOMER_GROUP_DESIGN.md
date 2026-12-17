@@ -16,11 +16,11 @@ brian 的要求：
 
 “每天群组”我理解成**“微信群”**（拼音输入或语音输入时容易打成“每天”）：商家建一个群，顾客自己进来，店员在群里说话、发券、搞活动，顾客也能在群里聊。这是外卖平台常说的“商家粉丝群”，美团 2021 年、饿了么 2024 年都做了（第 3.1 节）。如果 brian 指的是别的东西，Q1 改一下就行。
 
-效果图在 [customer-group-screens/](customer-group-screens/)，可点开的 HTML 原型在 [customer-group-prototype/](customer-group-prototype/)（`index.html?s=1…12`）。图里的店名、人名、商品、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
+效果图在 [customer-group-screens/](mockups/customer-group-screens/)，可点开的 HTML 原型在 [customer-group-prototype/](mockups/customer-group-prototype/)（`index.html?s=1…12`）。图里的店名、人名、商品、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
 
 ## 1. 一句话方案
 
-1. **在我们自己的系统里建群，不是去管商家的微信群**。微信、WhatsApp 都没有给第三方管群的正式接口，用外挂会被封号（企业微信 2026 年还在严打外挂群发，第 3.3 节）。我们的聊天本来就是 OpenIM，OpenIM 自带群聊，当初选它的理由之一就是“以后加群聊现成”（`docs/CHAT_DESIGN.md` 第 2 节）。站内群的好处是：券、商品、订单、会员全通，顾客点一下就下单，数据也看得到。
+1. **在我们自己的系统里建群，不是去管商家的微信群**。微信、WhatsApp 都没有给第三方管群的正式接口，用外挂会被封号（企业微信 2026 年还在严打外挂群发，第 3.3 节）。我们的聊天本来就是 OpenIM，OpenIM 自带群聊，当初选它的理由之一就是“以后加群聊现成”（`docs/archive/CHAT_DESIGN.md` 第 2 节）。站内群的好处是：券、商品、订单、会员全通，顾客点一下就下单，数据也看得到。
 2. **群属于品牌**（一店多品牌时每个品牌自己的群），每个品牌最多 5 个群、每群 500 人，满了自动开新群。顾客端叫“**粉丝群**”（和美团、饿了么一样，顾客熟悉），商家后台叫“**客户群**”。
 3. **只能顾客自己进群，商家不能拉人**。入口放在顾客最容易想加入的地方：店铺页一条“加入粉丝群，领 ₱20 券”、下单成功页和订单详情、店里桌贴和外卖袋上的二维码、店铺动态、店员在一对一聊天里发的“邀请卡”。点一下“加入”就进，进群礼当场到账。
 4. **群里有三种说话方式，商家随时切换**：所有人都能说；**下过单的顾客才能说（推荐默认）**；只有店员说（像公告频道）。另外有“慢速”：顾客每 30 秒只能发一条，店员不受限。
@@ -39,18 +39,18 @@ brian 的要求：
 
 | 效果图 | 内容 |
 |---|---|
-| [01-entry.png](customer-group-screens/01-entry.png) | 顾客：从哪里进群（店铺页、下单成功页、桌贴二维码） |
-| [02-join.png](customer-group-screens/02-join.png) | 顾客：进群页（群介绍、群规、进群礼）→ 进群后只有自己看到的欢迎语和到账的券 |
-| [03-group-chat.png](customer-group-screens/03-group-chat.png) | 顾客：群聊页（公告条、店员的商品和活动卡、顾客说话、@店铺、慢速、下过单才能说） |
-| [04-perks.png](customer-group-screens/04-perks.png) | 顾客：限时抢券、投票、预订接龙 |
-| [05-list-settings.png](customer-group-screens/05-list-settings.png) | 顾客：消息列表里的群（灰色数字）、群资料和设置（提醒、退群）、举报一条消息 |
-| [06-desk-list.png](customer-group-screens/06-desk-list.png) | 商家后台：客户群列表和建群三步 |
-| [07-desk-chat.png](customer-group-screens/07-desk-chat.png) | 商家后台：群聊工作台（群列表、群聊、右栏成员和顾客资料） |
-| [08-desk-perks.png](customer-group-screens/08-desk-perks.png) | 商家后台：发福利（进群礼、群专享券、限时抢券、投票、预订接龙） |
-| [09-desk-plan-data.png](customer-group-screens/09-desk-plan-data.png) | 商家后台：福利日历（定时发送）和群数据 |
-| [10-merchant-phone.png](customer-group-screens/10-merchant-phone.png) | 商家手机：群列表、群聊、管一位顾客 |
-| [11-admin.png](customer-group-screens/11-admin.png) | 平台后台：社区管理里的“客户群”（全部群、举报、按国家开关和默认值） |
-| [12-flow.png](customer-group-screens/12-flow.png) | 一条群消息发出前的检查，和“进群 → 领券 → 下单 → 复购”的闭环 |
+| [01-entry.png](mockups/customer-group-screens/01-entry.png) | 顾客：从哪里进群（店铺页、下单成功页、桌贴二维码） |
+| [02-join.png](mockups/customer-group-screens/02-join.png) | 顾客：进群页（群介绍、群规、进群礼）→ 进群后只有自己看到的欢迎语和到账的券 |
+| [03-group-chat.png](mockups/customer-group-screens/03-group-chat.png) | 顾客：群聊页（公告条、店员的商品和活动卡、顾客说话、@店铺、慢速、下过单才能说） |
+| [04-perks.png](mockups/customer-group-screens/04-perks.png) | 顾客：限时抢券、投票、预订接龙 |
+| [05-list-settings.png](mockups/customer-group-screens/05-list-settings.png) | 顾客：消息列表里的群（灰色数字）、群资料和设置（提醒、退群）、举报一条消息 |
+| [06-desk-list.png](mockups/customer-group-screens/06-desk-list.png) | 商家后台：客户群列表和建群三步 |
+| [07-desk-chat.png](mockups/customer-group-screens/07-desk-chat.png) | 商家后台：群聊工作台（群列表、群聊、右栏成员和顾客资料） |
+| [08-desk-perks.png](mockups/customer-group-screens/08-desk-perks.png) | 商家后台：发福利（进群礼、群专享券、限时抢券、投票、预订接龙） |
+| [09-desk-plan-data.png](mockups/customer-group-screens/09-desk-plan-data.png) | 商家后台：福利日历（定时发送）和群数据 |
+| [10-merchant-phone.png](mockups/customer-group-screens/10-merchant-phone.png) | 商家手机：群列表、群聊、管一位顾客 |
+| [11-admin.png](mockups/customer-group-screens/11-admin.png) | 平台后台：社区管理里的“客户群”（全部群、举报、按国家开关和默认值） |
+| [12-flow.png](mockups/customer-group-screens/12-flow.png) | 一条群消息发出前的检查，和“进群 → 领券 → 下单 → 复购”的闭环 |
 
 ## 2. “群组”我是怎么理解的
 

@@ -24,22 +24,22 @@ brian 的要求（2026-12-08）：
 
 **先说清楚“排班”的现状**（第 3 节）：系统里现在**只有服务店（理发、按摩等）的“服务人员排班”**，餐饮店、超市这些卖商品的店**没有按人排班**。现有的“班次”只是把一天切成早班、晚班几个时间段（给报表分班用），不管谁上哪个班；“考勤”只记实际几点上下班。所以“请假和排班联动”在餐饮店里现在没有东西可联，方案里推荐**补一个所有店都能用的排班表**（Q4），请假批准后自动盖在排班上。
 
-效果图在 [staff-request-screens/](staff-request-screens/)，可点开的 HTML 原型在 [staff-request-prototype/](staff-request-prototype/)（`index.html?s=1…12`）。图里的店名、人名、日期、金额都是示意数据。文案按 2026-11-28 的规则写“商品”，不写“菜”。
+效果图在 [staff-request-screens/](mockups/staff-request-screens/)，可点开的 HTML 原型在 [staff-request-prototype/](mockups/staff-request-prototype/)（`index.html?s=1…12`）。图里的店名、人名、日期、金额都是示意数据。文案按 2026-11-28 的规则写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-inbox.png](staff-request-screens/01-inbox.png) | 商家后台“员工 → 申请审批 → 待处理”：要批的单子，打开一张请假单，看它撞了哪些班、人手够不够，三种处理办法 |
-| [02-rota.png](staff-request-screens/02-rota.png) | 新的“员工 → 排班”：一周一张表，请假盖在格子上，缺人的班发给大家认领，换班 |
-| [03-work-new.png](staff-request-screens/03-work-new.png) | 员工工作台“我的”里的申请入口、选申请种类、填请假单（自动列出受影响的班和剩余假期） |
-| [04-work-mine.png](staff-request-screens/04-work-mine.png) | 员工看自己的申请和进度、报销到账后点“我收到了”、手机推送 |
-| [05-expense.png](staff-request-screens/05-expense.png) | 后台批报销：收据照片、重复收据提醒、冲借款、付款方式（钱箱现金 / 转账 / 店主自己付） |
-| [06-purchase.png](staff-request-screens/06-purchase.png) | 采购：先批买什么、预计多少钱，三种买法，买完交收据，多退少补 |
-| [07-ledger.png](staff-request-screens/07-ledger.png) | “往来账”：每个员工欠店里多少、店里欠他多少；一个人的流水；月结单（发工资时用） |
-| [08-discipline.png](staff-request-screens/08-discipline.png) | “奖惩”：警告信、罚款单、奖励单列表；开一封警告信（依据店规、事实从考勤带出来）、打印预览 |
-| [09-work-discipline.png](staff-request-screens/09-work-discipline.png) | 员工手机上收到警告信签收、罚款单写说明、奖励单确认收到奖金 |
-| [10-settings.png](staff-request-screens/10-settings.png) | “设置”：申请种类和谁来批、金额线；假期种类和额度；店规；罚款的当地规定提示 |
-| [11-links.png](staff-request-screens/11-links.png) | 和现有页面怎么接：对账钱箱、交班点钞、考勤（请假、迟到、缺勤）、服务预约日历 |
-| [12-flow.png](staff-request-screens/12-flow.png) | 一张申请从提交到完成、请假批准后连带改哪些地方、钱怎么走、分批 |
+| [01-inbox.png](mockups/staff-request-screens/01-inbox.png) | 商家后台“员工 → 申请审批 → 待处理”：要批的单子，打开一张请假单，看它撞了哪些班、人手够不够，三种处理办法 |
+| [02-rota.png](mockups/staff-request-screens/02-rota.png) | 新的“员工 → 排班”：一周一张表，请假盖在格子上，缺人的班发给大家认领，换班 |
+| [03-work-new.png](mockups/staff-request-screens/03-work-new.png) | 员工工作台“我的”里的申请入口、选申请种类、填请假单（自动列出受影响的班和剩余假期） |
+| [04-work-mine.png](mockups/staff-request-screens/04-work-mine.png) | 员工看自己的申请和进度、报销到账后点“我收到了”、手机推送 |
+| [05-expense.png](mockups/staff-request-screens/05-expense.png) | 后台批报销：收据照片、重复收据提醒、冲借款、付款方式（钱箱现金 / 转账 / 店主自己付） |
+| [06-purchase.png](mockups/staff-request-screens/06-purchase.png) | 采购：先批买什么、预计多少钱，三种买法，买完交收据，多退少补 |
+| [07-ledger.png](mockups/staff-request-screens/07-ledger.png) | “往来账”：每个员工欠店里多少、店里欠他多少；一个人的流水；月结单（发工资时用） |
+| [08-discipline.png](mockups/staff-request-screens/08-discipline.png) | “奖惩”：警告信、罚款单、奖励单列表；开一封警告信（依据店规、事实从考勤带出来）、打印预览 |
+| [09-work-discipline.png](mockups/staff-request-screens/09-work-discipline.png) | 员工手机上收到警告信签收、罚款单写说明、奖励单确认收到奖金 |
+| [10-settings.png](mockups/staff-request-screens/10-settings.png) | “设置”：申请种类和谁来批、金额线；假期种类和额度；店规；罚款的当地规定提示 |
+| [11-links.png](mockups/staff-request-screens/11-links.png) | 和现有页面怎么接：对账钱箱、交班点钞、考勤（请假、迟到、缺勤）、服务预约日历 |
+| [12-flow.png](mockups/staff-request-screens/12-flow.png) | 一张申请从提交到完成、请假批准后连带改哪些地方、钱怎么走、分批 |
 
 ## 1. 一句话方案
 

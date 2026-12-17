@@ -16,7 +16,7 @@ brian 的要求：
 2. 聊天页能发图片、视频、文字、语音，能打语音电话。打电话时要能像微信那样把通话页缩小，通话的同时还能做别的事。
 3. 商家端新增一个页面，能看到骑手和顾客之间的聊天，但不能介入。
 
-效果图在 [rider-chat-screens/](rider-chat-screens/)，可点开的原型在 [rider-chat-prototype/](rider-chat-prototype/)（`index.html?s=1…8`）。图里的店名、人名、订单、金额都是示意数据。
+效果图在 [rider-chat-screens/](mockups/rider-chat-screens/)，可点开的原型在 [rider-chat-prototype/](mockups/rider-chat-prototype/)（`index.html?s=1…8`）。图里的店名、人名、订单、金额都是示意数据。
 
 文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
 
@@ -33,14 +33,14 @@ brian 的要求：
 
 | 效果图 | 内容 |
 |---|---|
-| [01-customer-entry-chat.png](rider-chat-screens/01-customer-entry-chat.png) | 顾客：订单详情入口、聊天页、“＋”面板 |
-| [02-voice-video-mic.png](rider-chat-screens/02-voice-video-mic.png) | 顾客：录语音、视频和语音消息、第一次用麦克风的说明 |
-| [03-call.png](rider-chat-screens/03-call.png) | 通话：顾客呼出、骑手来电、通话中 |
-| [04-call-minimized.png](rider-chat-screens/04-call-minimized.png) | 缩小成悬浮窗：顾客、骑手、骑手切到导航 App |
-| [05-window-closed.png](rider-chat-screens/05-window-closed.png) | 送达后 3 小时内、关闭后的顾客端和骑手端 |
-| [06-rider.png](rider-chat-screens/06-rider.png) | 骑手端：任务页、聊天页、没接通和页内来电 |
-| [07-merchant-readonly.png](rider-chat-screens/07-merchant-readonly.png) | 商家后台：骑手会话（只读） |
-| [08-merchant-phone-customer-list.png](rider-chat-screens/08-merchant-phone-customer-list.png) | 商家手机版、顾客消息列表 |
+| [01-customer-entry-chat.png](mockups/rider-chat-screens/01-customer-entry-chat.png) | 顾客：订单详情入口、聊天页、“＋”面板 |
+| [02-voice-video-mic.png](mockups/rider-chat-screens/02-voice-video-mic.png) | 顾客：录语音、视频和语音消息、第一次用麦克风的说明 |
+| [03-call.png](mockups/rider-chat-screens/03-call.png) | 通话：顾客呼出、骑手来电、通话中 |
+| [04-call-minimized.png](mockups/rider-chat-screens/04-call-minimized.png) | 缩小成悬浮窗：顾客、骑手、骑手切到导航 App |
+| [05-window-closed.png](mockups/rider-chat-screens/05-window-closed.png) | 送达后 3 小时内、关闭后的顾客端和骑手端 |
+| [06-rider.png](mockups/rider-chat-screens/06-rider.png) | 骑手端：任务页、聊天页、没接通和页内来电 |
+| [07-merchant-readonly.png](mockups/rider-chat-screens/07-merchant-readonly.png) | 商家后台：骑手会话（只读） |
+| [08-merchant-phone-customer-list.png](mockups/rider-chat-screens/08-merchant-phone-customer-list.png) | 商家手机版、顾客消息列表 |
 
 ## 2. 业内做法调研
 
@@ -89,7 +89,7 @@ brian 的要求：
 
 | 已有 | 情况 |
 |---|---|
-| 顾客和商家聊天 | 基于 OpenIM（[CHAT_DESIGN.md](CHAT_DESIGN.md)）。顾客账号 `c_<编号>`，门店账号 `b_<门店>` 全店共用，平台客服 `p_1`。能发文字、图片、订单卡片。**没有语音、视频、通话** |
+| 顾客和商家聊天 | 基于 OpenIM（[CHAT_DESIGN.md](archive/CHAT_DESIGN.md)）。顾客账号 `c_<编号>`，门店账号 `b_<门店>` 全店共用，平台客服 `p_1`。能发文字、图片、订单卡片。**没有语音、视频、通话** |
 | 顾客联系骑手 | 只有电话。订单详情在配送中显示骑手姓名和**真实手机号**，点了就拨号 |
 | 骑手联系顾客 | 只有电话。骑手任务页显示顾客**真实手机号**；“已完成”里最近 12 小时的单也还看得到 |
 | 骑手的身份 | 骑手是员工账号加“骑手”岗位，在员工工作台（`/work`）里干活。安卓 App 是打开 `/work` 网页的外壳，iPhone 还没有 App |
@@ -102,7 +102,7 @@ brian 的要求：
 ### 4.1 一张订单一个会话
 
 - 会话属于订单，不属于“某个顾客和某个骑手”。同一个骑手今天给同一位顾客送两单，是两个会话。这样开放时间、商家查看、纠纷取证都按订单来，不会混。
-- 顾客的消息列表里，骑手会话按订单列出，标题是“骑手 + 名字”，下面一行写订单号和店名（[08 图 ③](rider-chat-screens/08-merchant-phone-customer-list.png)）。
+- 顾客的消息列表里，骑手会话按订单列出，标题是“骑手 + 名字”，下面一行写订单号和店名（[08 图 ③](mockups/rider-chat-screens/08-merchant-phone-customer-list.png)）。
 - 顾客端只显示骑手的名字（不带姓）和头像字母；骑手端显示收货人称呼。
 
 ### 4.2 什么时候能联系
@@ -112,9 +112,9 @@ brian 的要求：
 | 还没指派骑手 | 没有入口。有事“联系商家” |
 | 骑手已指派，还没取餐 | **开放**（推荐，见 Q1）。brian 说的是“派送中”；业内（foodpanda、Grab）从指派起就开放，因为这时顾客最常问“到哪了”“能不能帮我带瓶水” |
 | 骑手已取餐、配送中、已到达 | 开放 |
-| 已送达 | 再开放 **3 小时**，顶部显示倒计时（[05 图 ①](rider-chat-screens/05-window-closed.png)） |
+| 已送达 | 再开放 **3 小时**，顶部显示倒计时（[05 图 ①](mockups/rider-chat-screens/05-window-closed.png)） |
 | 配送中被取消、配送失败 | 同样从那一刻起再开放 3 小时，方便说清楚餐怎么处理 |
-| 结束超过 3 小时 | **关闭**：输入框和通话按钮消失，顶部和底部写“会话已关闭”，记录还能看（[05 图 ②③](rider-chat-screens/05-window-closed.png)） |
+| 结束超过 3 小时 | **关闭**：输入框和通话按钮消失，顶部和底部写“会话已关闭”，记录还能看（[05 图 ②③](mockups/rider-chat-screens/05-window-closed.png)） |
 
 - 3 小时这个数做成平台设置里的一项，默认 3，不给商家改（见 Q2）。
 - 关闭是服务器说了算：到点后发消息和发起通话都会被拒绝，不只是页面上藏按钮。正在进行的通话到点不强行挂断，挂了以后不能再打。
@@ -144,7 +144,7 @@ brian 的要求：
 
 ## 5. 聊天页
 
-顾客端 [01](rider-chat-screens/01-customer-entry-chat.png)、[02](rider-chat-screens/02-voice-video-mic.png)，骑手端 [06](rider-chat-screens/06-rider.png)。两边是同一个页面，只是配色不同：顾客端深红米金，骑手端跟工作台。
+顾客端 [01](mockups/rider-chat-screens/01-customer-entry-chat.png)、[02](mockups/rider-chat-screens/02-voice-video-mic.png)，骑手端 [06](mockups/rider-chat-screens/06-rider.png)。两边是同一个页面，只是配色不同：顾客端深红米金，骑手端跟工作台。
 
 ### 5.1 入口
 
@@ -177,7 +177,7 @@ brian 的要求：
 
 ### 5.4 麦克风和相机
 
-- 第一次用到麦克风（语音消息或通话）时，先出一页说明用途，再弹浏览器的授权框（[02 图 ③](rider-chat-screens/02-voice-video-mic.png)）。拒绝了照样能打字、发图。
+- 第一次用到麦克风（语音消息或通话）时，先出一页说明用途，再弹浏览器的授权框（[02 图 ③](mockups/rider-chat-screens/02-voice-video-mic.png)）。拒绝了照样能打字、发图。
 - 以后被系统禁用时，按钮点了会提示去哪里打开。
 
 ### 5.5 已读、未读、提醒
@@ -193,7 +193,7 @@ brian 的要求：
 
 ## 6. 语音通话
 
-效果图 [03](rider-chat-screens/03-call.png)、[04](rider-chat-screens/04-call-minimized.png)。
+效果图 [03](mockups/rider-chat-screens/03-call.png)、[04](mockups/rider-chat-screens/04-call-minimized.png)。
 
 ### 6.1 流程
 
@@ -201,7 +201,7 @@ brian 的要求：
 |---|---|
 | 发起 | 顾客或骑手点“语音通话”。服务器先查：会话还开着吗、对方有没有拉黑、对方是不是正在通话。通过了才开始呼叫 |
 | 响铃 | 对方页面开着：全屏来电（在别的页面时从顶部弹出），响铃加震动。页面没开：推送“骑手正在呼叫你”，点通知打开页面就是来电页 |
-| 没接 | 30 秒没接自动挂断，聊天里留“未接通”，并给“再打一次”和“普通电话”（[06 图 ③](rider-chat-screens/06-rider.png)） |
+| 没接 | 30 秒没接自动挂断，聊天里留“未接通”，并给“再打一次”和“普通电话”（[06 图 ③](mockups/rider-chat-screens/06-rider.png)） |
 | 骑手不方便 | 来电页有“回消息”，一键回“正在骑车，稍后联系” |
 | 通话中 | 静音、扬声器、挂断、缩小。显示时长。网络差时自动降音质，断线 15 秒内自动重连，连不回来就挂断并提示 |
 | 结束 | 聊天里留一条通话记录（谁发起、多长）。**不录音**（见 Q7） |
@@ -216,7 +216,7 @@ brian 的要求：
 
 - 通话页左上角是“缩小”按钮，呼叫中、通话中都能点。
 - 缩小后是一个绿色悬浮窗，显示通话时长，可以拖到屏幕任意一边，点一下回到全屏通话页。
-- 悬浮窗浮在我们所有页面之上：顾客可以看订单地图、回聊天、看别的订单、逛商城；骑手可以看任务、点“我已到达”、确认送达和收款（[04 图 ①②](rider-chat-screens/04-call-minimized.png)）。
+- 悬浮窗浮在我们所有页面之上：顾客可以看订单地图、回聊天、看别的订单、逛商城；骑手可以看任务、点“我已到达”、确认送达和收款（[04 图 ①②](mockups/rider-chat-screens/04-call-minimized.png)）。
 - 技术上通话不属于任何一个页面，挂在整个应用的最外层，所以站内切页面不会断。
 
 ### 6.3 能做到什么程度（要先说清楚的限制）
@@ -226,7 +226,7 @@ brian 的要求：
 | 场景 | 能不能边通话边做别的 | 说明 |
 |---|---|---|
 | 在我们的页面之间切换（顾客和骑手都一样） | **能** | 悬浮窗方案，本稿的主体 |
-| 骑手安卓 App，切到 Google 地图导航 | **能，要加一个安卓“前台服务”** | 安卓规定 App 到后台后要有一个“麦克风”类型的前台服务才能继续用麦克风，并且必须在 App 还在前台时启动。通话开始时启动，通知栏常驻“通话中”，带“返回通话”“挂断”（[04 图 ③](rider-chat-screens/04-call-minimized.png)）。现在的后台定位已经用了同类机制。**实测** |
+| 骑手安卓 App，切到 Google 地图导航 | **能，要加一个安卓“前台服务”** | 安卓规定 App 到后台后要有一个“麦克风”类型的前台服务才能继续用麦克风，并且必须在 App 还在前台时启动。通话开始时启动，通知栏常驻“通话中”，带“返回通话”“挂断”（[04 图 ③](mockups/rider-chat-screens/04-call-minimized.png)）。现在的后台定位已经用了同类机制。**实测** |
 | 顾客在安卓 Chrome，切到别的标签页或别的 App | 一般能 | Chrome 在占用麦克风时会保持页面活着并显示提示。**实测** |
 | 顾客在 iPhone Safari，切到别的 App 或锁屏 | 不保证 | WebKit 的问题记录里说 Safari 里能继续，但各版本表现不一。**实测**后把结果写进方案 |
 | 顾客把网站“添加到主屏幕”后打开（iPhone） | **不能** | WebKit 的问题记录明确写了：主屏幕网页应用一到后台或锁屏就失去麦克风，目前没有网页层面的办法。通话页会提示“通话中请不要离开这个页面” |
@@ -239,7 +239,7 @@ brian 的要求：
 
 ## 7. 商家端：骑手会话（只读）
 
-效果图 [07](rider-chat-screens/07-merchant-readonly.png)、[08 图 ①②](rider-chat-screens/08-merchant-phone-customer-list.png)。
+效果图 [07](mockups/rider-chat-screens/07-merchant-readonly.png)、[08 图 ①②](mockups/rider-chat-screens/08-merchant-phone-customer-list.png)。
 
 - 位置：后台左侧“消息”分组下，加一项“**骑手会话**”，排在“客户消息”和“平台消息”之间。网址 `/merchant/rider-chats`。
 - 电脑和平板三栏：

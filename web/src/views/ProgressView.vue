@@ -15,9 +15,11 @@ import { can, session } from '../session'
 import { batchSource, batchTitle, itemsByBatch, pendingAddon } from '../addon'
 import { column, counts, kitchenLines, timerClass, type Column } from '../progress'
 import type { Order, OrderBatch, OrderItem } from '../types'
+import { seqText } from '../seq'
+import '../seqWords'
 
 interface DoneBatch {
-  order_id: number; public_no: string; service_type: string; table_name: string; batch_seq: number; batches: number
+  order_id: number; public_no: string; day_seq?: number; seq_day?: string; seq_today?: boolean; service_type: string; table_name: string; batch_seq: number; batches: number
   qty: number; kitchen_at: string; done_at: string; minutes: number; late: boolean; cooks: string[]
   acceptance_status: string; fulfillment_status: string; packing_status: string; rider_name: string; picked_up_at: string | null; served: boolean
 }
@@ -135,7 +137,9 @@ function lineText(o: Order, i: OrderItem): { text: string; cls: string } {
 }
 const dot = (i: OrderItem) => !i.needs_prep ? 'x' : i.prep_status === 'ready' || i.served_at ? 'd' : i.prep_status === 'preparing' ? 'p' : ''
 const optText = (i: OrderItem) => i.options.map(x => both(x.name, x.name_en)).join(' · ')
-const title = (o: Order) => o.service_type === 'dine_in' ? `${t('table')} ${o.table_name}` : o.public_no
+const base = (o: Order) => o.service_type === 'dine_in' ? `${t('table')} ${o.table_name}` : o.public_no
+// the number of the day first, as on the kitchen screen (docs/ORDER_SEQ_DESIGN.md §5.1)
+const title = (o: Order) => [seqText(o), base(o)].filter(Boolean).join(' · ')
 function outStatus(o: Order): string {
   if (o.service_type === 'dine_in') return t('kp.st.to_serve')
   if (o.fulfillment_status === 'awaiting_handoff') return t('kp.st.to_rider')
@@ -209,7 +213,7 @@ const dishGroups = computed(() => {
       else if (i.prep_status === 'preparing') { r.cook += i.qty; g.cook += i.qty }
       else { r.wait += i.qty; g.wait += i.qty }
       if (i.prep_status !== 'ready') r.longest = Math.max(r.longest, since(i.kitchen_at))
-      const label = title(c.o) + (i.batch_seq > 1 && c.o.service_type !== 'dine_in' ? ' ' + batchTitle(i.batch_seq) : '')
+      const label = (seqText(c.o) || base(c.o)) + (i.batch_seq > 1 && c.o.service_type !== 'dine_in' ? ' ' + batchTitle(i.batch_seq) : '')
       if (!r.orders.some(x => x.id === c.o.id)) r.orders.push({ id: c.o.id, label, late: c.minutes > target.value })
     }
   }
@@ -223,8 +227,9 @@ const maxLoad = computed(() => Math.max(1, ...dishGroups.value.map(g => g.cook +
 const doneRows = computed(() => (done.value?.batches ?? [])
   .filter(b => (doneType.value === 'all' || b.service_type === doneType.value) && (!doneLate.value || b.late)))
 function doneTitle(b: DoneBatch): string {
-  if (b.service_type === 'dine_in') return `${t('table')} ${b.table_name} · ${t('kp.round', { n: b.batch_seq })}`
-  return b.batches > 1 ? `${b.public_no} · ${batchTitle(b.batch_seq)}` : b.public_no
+  const no = seqText(b)
+  if (b.service_type === 'dine_in') return [no, `${t('table')} ${b.table_name}`, t('kp.round', { n: b.batch_seq })].filter(Boolean).join(' · ')
+  return [no, b.public_no, b.batches > 1 ? batchTitle(b.batch_seq) : ''].filter(Boolean).join(' · ')
 }
 function doneNow(b: DoneBatch): string {
   if (b.acceptance_status === 'cancelled') return t('kp.done.cancelled')

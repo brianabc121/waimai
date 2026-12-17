@@ -544,10 +544,14 @@ type openCustomer struct {
 }
 
 type openOrderView struct {
-	ID            string             `json:"id"`
-	StoreID       string             `json:"store_id"`
-	Number        string             `json:"number"`
-	PickupCode    string             `json:"pickup_code"`
+	ID      string `json:"id"`
+	StoreID string `json:"store_id"`
+	Number  string `json:"number"`
+	// DaySeq is the store's number of the day (#23) on its kitchen tickets
+	// and pickup screen, SeqDay the business day it is of; none until the
+	// store takes the order on (docs/ORDER_SEQ_DESIGN.md §5.4).
+	DaySeq        *int               `json:"day_seq,omitempty"`
+	SeqDay        string             `json:"seq_day,omitempty"`
 	Kind          string             `json:"kind"`
 	Type          string             `json:"type"`
 	Channel       string             `json:"channel"`
@@ -630,7 +634,7 @@ func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 	cur := o.Currency
 	// id: the platform-wide order number, never our running number
 	// (docs/ORDER_NO_DESIGN.md §5.2); number: the store's own (Hippo-5)
-	v := openOrderView{ID: o.OrderNo, StoreID: sid(o.BranchID), Number: o.PublicNo, PickupCode: o.PickupCode, Kind: o.Kind,
+	v := openOrderView{ID: o.OrderNo, StoreID: sid(o.BranchID), Number: o.PublicNo, DaySeq: o.DaySeq, SeqDay: o.SeqDay, Kind: o.Kind,
 		Type: o.OrderType, Channel: o.Channel, ServiceType: o.ServiceType, Status: o.DisplayStatus,
 		Acceptance: o.AcceptanceStatus, Packing: o.PackingStatus, Fulfillment: o.FulfillmentStatus, Payment: o.PaymentStatus,
 		PaymentMethod: o.PaymentMethod, PayType: o.PayType, CloseReason: o.CloseReason, Note: o.Note, Table: o.TableName,

@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Platform support (docs/CHAT_DESIGN.md section 17): a customer or a store
+// Platform support (docs/archive/CHAT_DESIGN.md section 17): a customer or a store
 // writes to the platform, and the platform's administrators answer from one
 // shared inbox, the account p_1. Like a store's inbox, the other side
 // sees only "platform support"; which administrator answered travels in the

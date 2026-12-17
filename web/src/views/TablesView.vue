@@ -2,6 +2,7 @@
 // The tables of a store: managers add them (name, area, seats) and pair
 // tablets; everyone sees which are in use and the bills closed today. Opening,
 // ordering and payment are on the dine-in desk (代客下单 > 堂食).
+import { seqText } from '../seq'
 import { useNow } from '../now'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -175,7 +176,7 @@ async function setActive(tb: DiningTable, active: boolean) {
           <thead><tr><th>{{ t('table') }}</th><th>{{ t('order_no') }}</th><th class="num">{{ t('total') }}</th><th class="num">{{ t('amount_received') }}</th><th>{{ t('closed_at') }}</th><th class="right">{{ t('ox.ops') }}</th></tr></thead>
           <tbody>
             <tr v-for="b in recent" :key="b.session_id">
-              <td><b class="ox-strong">{{ b.table_name }}</b></td><td><span class="ox-code">{{ b.order.public_no }}</span></td><td class="num"><span class="ox-money">{{ money(b.order.totals.total, cur) }}</span></td>
+              <td><b class="ox-strong">{{ b.table_name }}</b></td><td><span class="ox-code"><template v-if="b.order.day_seq">{{ seqText(b.order) }} · </template>{{ b.order.public_no }}</span></td><td class="num"><span class="ox-money">{{ money(b.order.totals.total, cur) }}</span></td>
               <td class="num">{{ b.order.amount_received != null ? money(b.order.amount_received, cur) : '—' }}<span v-if="b.order.pay_method" class="muted"> · {{ b.order.pay_method }}</span></td>
               <td>{{ b.closed_at ? new Date(b.closed_at).toLocaleString(undefined, { timeZone: b.order.timezone || undefined }) : '' }}</td>
               <td class="right"><span class="ox-ops"><button class="op red" @click="bill = b">{{ t('bill') }}</button></span></td>
@@ -189,7 +190,7 @@ async function setActive(tb: DiningTable, active: boolean) {
     <div class="sheet-mask" v-if="bill" @click.self="bill = null">
       <div class="sheet center">
         <div class="sheet-head row between">
-          <h2>{{ t('table') }} {{ bill.table_name }} · {{ bill.order.public_no }}
+          <h2><template v-if="bill.order.day_seq">{{ seqText(bill.order) }} · </template>{{ t('table') }} {{ bill.table_name }} · {{ bill.order.public_no }}
             <span class="tag" :class="bill.status === 'open' ? 'brand' : 'ok'" data-test="bill-status">{{ bill.status === 'open' ? t('occupied') : t('f.dined') }}</span></h2>
           <button class="btn link" @click="bill = null">✕</button>
         </div>

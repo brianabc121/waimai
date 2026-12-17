@@ -11,20 +11,20 @@ brian 的要求：
 >
 > 要不要把批量下架缺的几处补上？→ 选“全部补上”：商家后台整批提交并显示跳过原因、勾选不被清空、统一叫“下架”，总部也能批量停用和让各店暂时下架。先出方案再写代码。（2026-12-14）
 
-效果图在 [bulk-offsale-screens/](bulk-offsale-screens/)。图 00 是现在的真实截图；其余是在真实页面上改出来的示意（演示连锁“湘味小厨”，四家店，菲律宾，比索 ₱），数字是示意。界面文案写“商品”，不写“菜”。
+效果图在 [bulk-offsale-screens/](mockups/bulk-offsale-screens/)。图 00 是现在的真实截图；其余是在真实页面上改出来的示意（演示连锁“湘味小厨”，四家店，菲律宾，比索 ₱），数字是示意。界面文案写“商品”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [00-now.png](bulk-offsale-screens/00-now.png) | 现在：勾选后有一条批量栏，按钮叫“发布 / 转为草稿 / 下架删除” |
-| [01-pick-across.png](bulk-offsale-screens/01-pick-across.png) | 商家后台：换了分类，前面勾的还在；提交前就提示哪几件会跳过 |
-| [02-pick-all-results.png](bulk-offsale-screens/02-pick-all-results.png) | 商家后台：本页全选后，一下选中全部筛选结果 |
-| [03-result.png](bulk-offsale-screens/03-result.png) | 商家后台：做完告诉你改了几件、跳过几件、为什么 |
-| [04-deleted.png](bulk-offsale-screens/04-deleted.png) | 商家后台：“已删除”筛选，删错了能恢复 |
-| [05-admin.png](bulk-offsale-screens/05-admin.png) | 平台后台：跨页勾选、选中全部、跳过原因 |
-| [06-hq-pick.png](bulk-offsale-screens/06-hq-pick.png) | 总部商品：勾选后可以下发、在门店下架、在门店上架、停用；每件看得到几家店在卖 |
-| [07-hq-off-dialog.png](bulk-offsale-screens/07-hq-off-dialog.png) | 总部“在门店下架”：选商品、选门店，马上生效 |
-| [08-store-hq-off.png](bulk-offsale-screens/08-store-hq-off.png) | 门店看到总部下架的商品：锁住，门店不能自己上架 |
-| [09-hq-stop.png](bulk-offsale-screens/09-hq-stop.png) | 总部批量停用：停用后直接打开下发预览，各店“从门店删除” |
+| [00-now.png](mockups/bulk-offsale-screens/00-now.png) | 现在：勾选后有一条批量栏，按钮叫“发布 / 转为草稿 / 下架删除” |
+| [01-pick-across.png](mockups/bulk-offsale-screens/01-pick-across.png) | 商家后台：换了分类，前面勾的还在；提交前就提示哪几件会跳过 |
+| [02-pick-all-results.png](mockups/bulk-offsale-screens/02-pick-all-results.png) | 商家后台：本页全选后，一下选中全部筛选结果 |
+| [03-result.png](mockups/bulk-offsale-screens/03-result.png) | 商家后台：做完告诉你改了几件、跳过几件、为什么 |
+| [04-deleted.png](mockups/bulk-offsale-screens/04-deleted.png) | 商家后台：“已删除”筛选，删错了能恢复 |
+| [05-admin.png](mockups/bulk-offsale-screens/05-admin.png) | 平台后台：跨页勾选、选中全部、跳过原因 |
+| [06-hq-pick.png](mockups/bulk-offsale-screens/06-hq-pick.png) | 总部商品：勾选后可以下发、在门店下架、在门店上架、停用；每件看得到几家店在卖 |
+| [07-hq-off-dialog.png](mockups/bulk-offsale-screens/07-hq-off-dialog.png) | 总部“在门店下架”：选商品、选门店，马上生效 |
+| [08-store-hq-off.png](mockups/bulk-offsale-screens/08-store-hq-off.png) | 门店看到总部下架的商品：锁住，门店不能自己上架 |
+| [09-hq-stop.png](mockups/bulk-offsale-screens/09-hq-stop.png) | 总部批量停用：停用后直接打开下发预览，各店“从门店删除” |
 
 ## 1. 一句话方案
 

@@ -4,6 +4,7 @@
 // Left: the dishes as a table. Right: the store member, the address and the
 // dish search. The store's own members are found by number, phone or name;
 // "new member" holds the next number for an hour.
+import { seqText } from '../seq'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
@@ -1229,7 +1230,7 @@ const summaryContact = computed(() => {
 })
 const summaryAddress = computed(() => {
   const order = appendId ? target.value : null
-  if (order?.service_type === 'pickup') return [t('vo.pickup'), order.pickup_code].filter(Boolean).join(' · ')
+  if (order?.service_type === 'pickup') return [t('vo.pickup'), seqText(order) || order.public_no].filter(Boolean).join(' · ')
   if (!appendId && service.value === 'pickup') return t('vo.pickup')
   const parts = order
     ? [order.address_unit, order.address_line, order.zone_name]
@@ -1316,7 +1317,7 @@ function message(o?: Order, token?: string): string {
     out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : svc === 'pickup' ? 'pay_at_pickup' : 'cod') }))
   }
   if (o) {
-    if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: o.pickup_code }))
+    if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
     else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
     if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
     if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))

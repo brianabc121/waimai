@@ -662,24 +662,23 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 func insertPlatformOrder(ctx context.Context, tx pgx.Tx, a *App, b *Branch, actor Actor, cur *PlatformQuote, in PlatformOrderInput, source string) (int64, []int64, error) {
 	bp := cur.platform
 	biz := b.businessDay(time.Now()).Format("2006-01-02")
-	no := orderNo{Type: TypePlatform, Public: bp.Prefix + " " + in.PlatformNo, Code: in.PlatformNo, BizDate: biz}
+	no := orderNo{Type: TypePlatform, Public: bp.Prefix + " " + in.PlatformNo, BizDate: biz}
 	nonce := randomBytes(16)
 	if err := moneyEvent(ctx, tx, "placed", 0, actor); err != nil {
 		return 0, nil, err
 	}
 	t := cur.Totals
 	var orderID int64
-	err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code,
-		access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, note, currency,
+	err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, note, currency,
 		subtotal, packaging_fee, delivery_fee, service_charge, service_charge_bp, tax_amount, tax_inclusive, tax_rate_bp,
 		discount, total, payment_method, payment_status, pay_type, amount_received, accept_deadline,
 		scheduled_for, release_at, placed_by, staff_note,
 		platform_id, platform_order_no, platform_pickup, platform_markup_bp, platform_round_step, brand_id)
-		VALUES ($1,$2,$3,$4,$5,$6,'staff','pickup',$7,'',$8,$9,$10,$11,0,0,0,$12,true,$13,$14,$15,'prepaid','paid','platform',$15,
-			now() + make_interval(mins => $16), $17::timestamptz, $17::timestamptz - make_interval(mins => $18),
-			NULLIF($19, 0), $20, $21, $22, $23, $24, $25, $26)
+		VALUES ($1,$2,$3,$4,$5,'staff','pickup',$6,'',$7,$8,$9,$10,0,0,0,$11,true,$12,$13,$14,'prepaid','paid','platform',$14,
+			now() + make_interval(mins => $15), $16::timestamptz, $16::timestamptz - make_interval(mins => $17),
+			NULLIF($18, 0), $19, $20, $21, $22, $23, $24, $25)
 		RETURNING id`,
-		b.MerchantID, b.ID, no.Public, no.Code, hashToken(a.orderToken(nonce)), nonce, in.CustomerName, in.Note,
+		b.MerchantID, b.ID, no.Public, hashToken(a.orderToken(nonce)), nonce, in.CustomerName, in.Note,
 		b.Currency, t.Subtotal, t.PackagingFee, t.TaxAmount, t.TaxRateBP, t.Discount, t.Total,
 		b.AcceptTimeoutMinutes, in.ScheduledFor, b.PrepMinutes, actor.ID, in.StaffNote,
 		bp.ID, in.PlatformNo, in.Pickup, cur.pricer.MarkupBP, cur.pricer.Step, cur.brand.ID).Scan(&orderID)

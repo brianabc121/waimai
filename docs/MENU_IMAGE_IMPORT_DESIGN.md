@@ -8,7 +8,7 @@
 
 brian 的要求：商品管理页新增一个“批量导入”子分类，把现有的 Excel 导入放进去；再新增图片导入：商家批量上传菜单图片，后端用 OCR + 大模型把图片里的商品解析出来，让商家确认；要检测店里是不是已经有这件商品，有的话标识清楚；确认后批量导入。
 
-效果图在 [menu-image-import-screens/](menu-image-import-screens/)，可点开的原型在 [menu-image-import-prototype/](menu-image-import-prototype/)（`index.html?s=1…8`）。图里的店名、商品、价格、用量都是示意数据。
+效果图在 [menu-image-import-screens/](mockups/menu-image-import-screens/)，可点开的原型在 [menu-image-import-prototype/](mockups/menu-image-import-prototype/)（`index.html?s=1…8`）。图里的店名、商品、价格、用量都是示意数据。
 
 v0.2（2026-11-29）：brian 发来一份带编号的真实价目表（一品湘）问怎么处理，补了第 5.5 节“带编号的价目表”，确认页加了编号一列，第 13 节加了 Q15、Q16。
 
@@ -25,14 +25,14 @@ v0.2（2026-11-29）：brian 发来一份带编号的真实价目表（一品湘
 
 | 效果图 | 内容 |
 |---|---|
-| [01-batch-import-tab.png](menu-image-import-screens/01-batch-import-tab.png) | “批量导入”标签：两种导入方式和导入记录 |
-| [02-upload.png](menu-image-import-screens/02-upload.png) | 上传图片，每张图各自的识别进度，一张失败不影响其他 |
-| [03-review.png](menu-image-import-screens/03-review.png) | 确认页：左边原图，右边识别结果和五种状态 |
-| [04-duplicate-compare.png](menu-image-import-screens/04-duplicate-compare.png) | “可能重复”的对比窗口，三选一 |
-| [05-confirm.png](menu-image-import-screens/05-confirm.png) | 导入前核对：新增几件、改价几件，改价的逐条列出 |
-| [06-done-undo.png](menu-image-import-screens/06-done-undo.png) | 导入完成和撤销 |
-| [07-phone.png](menu-image-import-screens/07-phone.png) | 手机版：拍照上传，一件一张卡片 |
-| [08-admin-settings.png](menu-image-import-screens/08-admin-settings.png) | 平台后台：密钥设置里的“图片识别导入”和用量 |
+| [01-batch-import-tab.png](mockups/menu-image-import-screens/01-batch-import-tab.png) | “批量导入”标签：两种导入方式和导入记录 |
+| [02-upload.png](mockups/menu-image-import-screens/02-upload.png) | 上传图片，每张图各自的识别进度，一张失败不影响其他 |
+| [03-review.png](mockups/menu-image-import-screens/03-review.png) | 确认页：左边原图，右边识别结果和五种状态 |
+| [04-duplicate-compare.png](mockups/menu-image-import-screens/04-duplicate-compare.png) | “可能重复”的对比窗口，三选一 |
+| [05-confirm.png](mockups/menu-image-import-screens/05-confirm.png) | 导入前核对：新增几件、改价几件，改价的逐条列出 |
+| [06-done-undo.png](mockups/menu-image-import-screens/06-done-undo.png) | 导入完成和撤销 |
+| [07-phone.png](mockups/menu-image-import-screens/07-phone.png) | 手机版：拍照上传，一件一张卡片 |
+| [08-admin-settings.png](mockups/menu-image-import-screens/08-admin-settings.png) | 平台后台：密钥设置里的“图片识别导入”和用量 |
 
 ## 2. 业内做法调研
 

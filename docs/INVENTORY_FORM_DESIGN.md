@@ -27,29 +27,29 @@ brian 的要求（2026-12-12）：
 2. **流程本身不改**：单据种类（RK 入库、BS 报损、PD 盘点、SC 加工、TG 退回、DB 调拨）、账怎么记、成本怎么算，都照 docs/INVENTORY_DESIGN.md，不推倒重来。这次改的是“表怎么填”和“该填的时候有没有人提醒”。
 3. **动钱的几处要按铁规则**：单价默认值、按 ₱0 入库、店员当场从钱箱付货款，会改到平均成本、欠供应商（余额账本 supplier_due）和钱箱，第 15 节写清楚怎么验算。**订单金额一分不动。**
 
-效果图在 [inventory-form-screens/](inventory-form-screens/)，可点开的 HTML 原型在 [inventory-form-prototype/](inventory-form-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出）。图里的店名、人名、数量、价钱都是示意数据，演示店是马卡蒂小馆。
+效果图在 [inventory-form-screens/](mockups/inventory-form-screens/)，可点开的 HTML 原型在 [inventory-form-prototype/](mockups/inventory-form-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出）。图里的店名、人名、数量、价钱都是示意数据，演示店是马卡蒂小馆。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-research.png](inventory-form-screens/01-research.png) | 调研结论：八个环节，业内怎么做、我们现在怎样、这次怎么改 |
-| [02-entry.png](inventory-form-screens/02-entry.png) | 工作台“任务”页顶部的“库存待办”；“我的 → 库存”改成四个大按钮 + 扫一扫 |
-| [03-receive-order.png](inventory-form-screens/03-receive-order.png) | 按订货单收货：全对一键收；哪行不对点“不对”，四种情况（少送、拒收、送成别的、价钱不对） |
-| [04-receive-check.png](inventory-form-screens/04-receive-check.png) | 收完先看小结：差异分开写、没到的还补不补、有差异必须拍送货单；入库后自动告诉店主 |
-| [05-receive-direct.png](inventory-form-screens/05-receive-direct.png) | 没有订货单的收货：格子都有名字、单价默认上次的价、涨价标出、“送的”要勾、现结当场从钱箱付；和现在对比 |
-| [06-receipts.png](inventory-form-screens/06-receipts.png) | 后台“收货入库”：差异、涨价、送的、现结付款一眼看到；各家供应商送货准不准 |
-| [07-waste.png](inventory-form-screens/07-waste.png) | 报损：常报的 8 格、常用份量、原因大按钮；报的人 10 分钟内自己能撤 |
-| [08-count.png](inventory-form-screens/08-count.png) | 盘点：带 ＋ × − 的键盘和“没有了”键；按位置分给几个人同时盘 |
-| [09-count-sheet.png](inventory-form-screens/09-count-sheet.png) | 盘点表设置：位置先后和每处的先后照货架拖、每处谁来盘 |
-| [10-make.png](inventory-form-screens/10-make.png) | 半成品：“该做了”提醒，一键记一批；设成管库存时提醒线默认半批 |
-| [11-return.png](inventory-form-screens/11-return.png) | 退货：店员在手机上拍照申请，店主或经理在后台确认 / 转报损 / 驳回 |
-| [12-perms.png](inventory-form-screens/12-perms.png) | 员工权限：库存从一个勾拆成按动作的七个勾；经理默认能确认退货 |
-| [13-templates.png](inventory-form-screens/13-templates.png) | 后台“库存 → 模板”：订货、收货、要货和调拨、报损的模板；每样补到标准量 / 固定数 / 空着；系统发现重复时提示存成模板 |
-| [14-template-use.png](inventory-form-screens/14-template-use.png) | 店员用模板：打开报损先选模板或“照上次”，只填有剩的；交完一张单存成模板 |
-| [15-template-when.png](inventory-form-screens/15-template-when.png) | 模板什么时候用：挂在每日清单上；订货按供应商的订货时间生成草稿 |
-| [16-pc-now.png](inventory-form-screens/16-pc-now.png) | 现在的电脑版（真实截图）：手机表单放大成弹窗，七处慢 |
-| [17-pc-receive.png](inventory-form-screens/17-pc-receive.png) | 电脑版收货入库改成整页表格：表头 + 表格 + 合计行，打字搜库存品（拼音首字母、编号），回车路线，右边“要注意的” |
-| [18-pc-tools.png](inventory-form-screens/18-pc-tools.png) | 批量选（列表里直接填数量）、从 Excel 粘贴、每个人自己定列 |
-| [19-pc-docs.png](inventory-form-screens/19-pc-docs.png) | 同一个表格用在订货、报损、盘点录入、调拨上，每种单只换列和回车路线 |
+| [01-research.png](mockups/inventory-form-screens/01-research.png) | 调研结论：八个环节，业内怎么做、我们现在怎样、这次怎么改 |
+| [02-entry.png](mockups/inventory-form-screens/02-entry.png) | 工作台“任务”页顶部的“库存待办”；“我的 → 库存”改成四个大按钮 + 扫一扫 |
+| [03-receive-order.png](mockups/inventory-form-screens/03-receive-order.png) | 按订货单收货：全对一键收；哪行不对点“不对”，四种情况（少送、拒收、送成别的、价钱不对） |
+| [04-receive-check.png](mockups/inventory-form-screens/04-receive-check.png) | 收完先看小结：差异分开写、没到的还补不补、有差异必须拍送货单；入库后自动告诉店主 |
+| [05-receive-direct.png](mockups/inventory-form-screens/05-receive-direct.png) | 没有订货单的收货：格子都有名字、单价默认上次的价、涨价标出、“送的”要勾、现结当场从钱箱付；和现在对比 |
+| [06-receipts.png](mockups/inventory-form-screens/06-receipts.png) | 后台“收货入库”：差异、涨价、送的、现结付款一眼看到；各家供应商送货准不准 |
+| [07-waste.png](mockups/inventory-form-screens/07-waste.png) | 报损：常报的 8 格、常用份量、原因大按钮；报的人 10 分钟内自己能撤 |
+| [08-count.png](mockups/inventory-form-screens/08-count.png) | 盘点：带 ＋ × − 的键盘和“没有了”键；按位置分给几个人同时盘 |
+| [09-count-sheet.png](mockups/inventory-form-screens/09-count-sheet.png) | 盘点表设置：位置先后和每处的先后照货架拖、每处谁来盘 |
+| [10-make.png](mockups/inventory-form-screens/10-make.png) | 半成品：“该做了”提醒，一键记一批；设成管库存时提醒线默认半批 |
+| [11-return.png](mockups/inventory-form-screens/11-return.png) | 退货：店员在手机上拍照申请，店主或经理在后台确认 / 转报损 / 驳回 |
+| [12-perms.png](mockups/inventory-form-screens/12-perms.png) | 员工权限：库存从一个勾拆成按动作的七个勾；经理默认能确认退货 |
+| [13-templates.png](mockups/inventory-form-screens/13-templates.png) | 后台“库存 → 模板”：订货、收货、要货和调拨、报损的模板；每样补到标准量 / 固定数 / 空着；系统发现重复时提示存成模板 |
+| [14-template-use.png](mockups/inventory-form-screens/14-template-use.png) | 店员用模板：打开报损先选模板或“照上次”，只填有剩的；交完一张单存成模板 |
+| [15-template-when.png](mockups/inventory-form-screens/15-template-when.png) | 模板什么时候用：挂在每日清单上；订货按供应商的订货时间生成草稿 |
+| [16-pc-now.png](mockups/inventory-form-screens/16-pc-now.png) | 现在的电脑版（真实截图）：手机表单放大成弹窗，七处慢 |
+| [17-pc-receive.png](mockups/inventory-form-screens/17-pc-receive.png) | 电脑版收货入库改成整页表格：表头 + 表格 + 合计行，打字搜库存品（拼音首字母、编号），回车路线，右边“要注意的” |
+| [18-pc-tools.png](mockups/inventory-form-screens/18-pc-tools.png) | 批量选（列表里直接填数量）、从 Excel 粘贴、每个人自己定列 |
+| [19-pc-docs.png](mockups/inventory-form-screens/19-pc-docs.png) | 同一个表格用在订货、报损、盘点录入、调拨上，每种单只换列和回车路线 |
 
 ## 1. 一句话方案
 

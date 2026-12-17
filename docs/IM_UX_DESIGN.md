@@ -23,24 +23,24 @@ brian 的要求：
 - “像 WhatsApp 一样方便”拆成四件事：**一个列表装下所有聊天**；**每个聊天里的动作都一样**（长按、引用、回应、撤回、语音、多图）；**打开就有、没网也能写**；**锁屏也能收到**。
 - 现在的规矩（顾客之间不私信、群里不能发链接、店铺优惠的次数、平台能看聊天）**一条不放松**，见第 10 节。
 
-效果图在 [im-ux-screens/](im-ux-screens/)，可点开的 HTML 原型在 [im-ux-prototype/](im-ux-prototype/)（`index.html?s=1…13`）。图里的店名、人名、商品、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
+效果图在 [im-ux-screens/](mockups/im-ux-screens/)，可点开的 HTML 原型在 [im-ux-prototype/](mockups/im-ux-prototype/)（`index.html?s=1…13`）。图里的店名、人名、商品、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”，不写“菜”。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-inbox.png](im-ux-screens/01-inbox.png) | 顾客：底部新增“消息”，一个收件箱装下店铺、骑手、客服、粉丝群、闲置、招聘和通知；筛选、置顶、免打扰、草稿 |
-| [02-chat.png](im-ux-screens/02-chat.png) | 顾客：新的店铺聊天页（进行中订单条、时间和勾、连续消息合并、新消息分割线、引用、回应、译文、回到底部） |
-| [03-menu-recall.png](im-ux-screens/03-menu-recall.png) | 长按菜单（对方的、自己的）、撤回后重新编辑、右滑引用 |
-| [04-photos.png](im-ux-screens/04-photos.png) | 一次选 9 张图、发前预览加说明、拼图显示、全屏看图 |
-| [05-voice.png](im-ux-screens/05-voice.png) | 按住说话、上滑锁定、左滑取消、播放倍速、“正在输入…” |
-| [06-info.png](im-ux-screens/06-info.png) | 会话资料页（媒体和卡片、我的订单、免打扰、自动翻译、搜索聊天、举报） |
-| [07-search.png](im-ux-screens/07-search.png) | 搜索全部聊天：会话、消息（带前后文，点开跳到那条） |
-| [08-push-app.png](im-ux-screens/08-push-app.png) | 锁屏提醒、图标角标、iPhone“添加到主屏幕”引导、消息设置 |
-| [09-offline.png](im-ux-screens/09-offline.png) | 没网时照样能写（排队发出）、草稿、打开先显示本机的 |
-| [10-desktop.png](im-ux-screens/10-desktop.png) | 电脑和 iPad：左边收件箱、右边聊天、最右资料（像 WhatsApp 网页版） |
-| [11-same-shell.png](im-ux-screens/11-same-shell.png) | 同一套聊天页装下骑手会话、粉丝群、闲置买卖 |
-| [12-desk.png](im-ux-screens/12-desk.png) | 商家后台消息页：看到顾客的回应、引用回复、撤回提示、正在输入 |
-| [13-architecture.png](im-ux-screens/13-architecture.png) | 架构：现在五套聊天、两套实时通道 → 一个收件箱、一套聊天页、一个实时通道 |
-| [14-inbox-restyle.png](im-ux-screens/14-inbox-restyle.png) | 2026-12-01 收件箱样式改版：红色搜索框、下划线筛选、客服头像金色盾牌、会话少时的引导卡 |
+| [01-inbox.png](mockups/im-ux-screens/01-inbox.png) | 顾客：底部新增“消息”，一个收件箱装下店铺、骑手、客服、粉丝群、闲置、招聘和通知；筛选、置顶、免打扰、草稿 |
+| [02-chat.png](mockups/im-ux-screens/02-chat.png) | 顾客：新的店铺聊天页（进行中订单条、时间和勾、连续消息合并、新消息分割线、引用、回应、译文、回到底部） |
+| [03-menu-recall.png](mockups/im-ux-screens/03-menu-recall.png) | 长按菜单（对方的、自己的）、撤回后重新编辑、右滑引用 |
+| [04-photos.png](mockups/im-ux-screens/04-photos.png) | 一次选 9 张图、发前预览加说明、拼图显示、全屏看图 |
+| [05-voice.png](mockups/im-ux-screens/05-voice.png) | 按住说话、上滑锁定、左滑取消、播放倍速、“正在输入…” |
+| [06-info.png](mockups/im-ux-screens/06-info.png) | 会话资料页（媒体和卡片、我的订单、免打扰、自动翻译、搜索聊天、举报） |
+| [07-search.png](mockups/im-ux-screens/07-search.png) | 搜索全部聊天：会话、消息（带前后文，点开跳到那条） |
+| [08-push-app.png](mockups/im-ux-screens/08-push-app.png) | 锁屏提醒、图标角标、iPhone“添加到主屏幕”引导、消息设置 |
+| [09-offline.png](mockups/im-ux-screens/09-offline.png) | 没网时照样能写（排队发出）、草稿、打开先显示本机的 |
+| [10-desktop.png](mockups/im-ux-screens/10-desktop.png) | 电脑和 iPad：左边收件箱、右边聊天、最右资料（像 WhatsApp 网页版） |
+| [11-same-shell.png](mockups/im-ux-screens/11-same-shell.png) | 同一套聊天页装下骑手会话、粉丝群、闲置买卖 |
+| [12-desk.png](mockups/im-ux-screens/12-desk.png) | 商家后台消息页：看到顾客的回应、引用回复、撤回提示、正在输入 |
+| [13-architecture.png](mockups/im-ux-screens/13-architecture.png) | 架构：现在五套聊天、两套实时通道 → 一个收件箱、一套聊天页、一个实时通道 |
+| [14-inbox-restyle.png](mockups/im-ux-screens/14-inbox-restyle.png) | 2026-12-01 收件箱样式改版：红色搜索框、下划线筛选、客服头像金色盾牌、会话少时的引导卡 |
 
 ## 1. 一句话方案
 

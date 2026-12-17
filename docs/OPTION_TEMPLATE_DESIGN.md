@@ -16,16 +16,16 @@
 >
 > brian 2026-12-02 又定：**所有商品都要有一个备注模板**，因为要能输入自定义备注。所以每家店有一个系统自带的“商品备注”，自动套到所有商品和服务（第 4.3 节）。
 
-效果图在 [option-template-screens/](option-template-screens/)，可点开的原型在 [option-template-prototype/](option-template-prototype/)（`index.html?s=1…6`，`node render.cjs` 重新导出）。店名、价格都是示意。
+效果图在 [option-template-screens/](mockups/option-template-screens/)，可点开的原型在 [option-template-prototype/](mockups/option-template-prototype/)（`index.html?s=1…6`，`node render.cjs` 重新导出）。店名、价格都是示意。
 
 | 图 | 内容 |
 |---|---|
-| [01-template-page.png](option-template-screens/01-template-page.png) | 商家后台“选项模板”一个页面：最上面固定“商品备注”，下面按用途分组、编辑、顾客预览、用在哪些商品 |
-| [02-new-template.png](option-template-screens/02-new-template.png) | 新建模板：四个起点、行业示例一键加（商品备注系统自带，不用建） |
-| [03-customer-three-shops.png](option-template-screens/03-customer-three-shops.png) | 顾客端：奶茶店、按摩店、洗车店用的是同一套模板，名字各不一样；最后一块都是商品备注（按摩店叫“给技师的话”） |
-| [04-cart-checkout-ticket.png](option-template-screens/04-cart-checkout-ticket.png) | 购物车、结算页、后厨小票都按模板名显示；商品备注最后一行，备注不同的同一件商品分两行（T-S1） |
-| [05-item-apply.png](option-template-screens/05-item-apply.png) | 商品套用模板、拖动排序、单个商品改某个选项的价钱；最后一行固定“备注”，拿不掉 |
-| [06-item-note.png](option-template-screens/06-item-note.png) | 商品备注：每个商品都有，店里改标题、提示语、常用标签和字数；顾客和店员看到的样子 |
+| [01-template-page.png](mockups/option-template-screens/01-template-page.png) | 商家后台“选项模板”一个页面：最上面固定“商品备注”，下面按用途分组、编辑、顾客预览、用在哪些商品 |
+| [02-new-template.png](mockups/option-template-screens/02-new-template.png) | 新建模板：四个起点、行业示例一键加（商品备注系统自带，不用建） |
+| [03-customer-three-shops.png](mockups/option-template-screens/03-customer-three-shops.png) | 顾客端：奶茶店、按摩店、洗车店用的是同一套模板，名字各不一样；最后一块都是商品备注（按摩店叫“给技师的话”） |
+| [04-cart-checkout-ticket.png](mockups/option-template-screens/04-cart-checkout-ticket.png) | 购物车、结算页、后厨小票都按模板名显示；商品备注最后一行，备注不同的同一件商品分两行（T-S1） |
+| [05-item-apply.png](mockups/option-template-screens/05-item-apply.png) | 商品套用模板、拖动排序、单个商品改某个选项的价钱；最后一行固定“备注”，拿不掉 |
+| [06-item-note.png](mockups/option-template-screens/06-item-note.png) | 商品备注：每个商品都有，店里改标题、提示语、常用标签和字数；顾客和店员看到的样子 |
 
 ---
 

@@ -6,7 +6,7 @@
 
 - v0.1（2026-12-02）：业内调研、方案、效果图和第 18 节要 brian 定的 22 个问题。**只有文档和效果图，没有改代码。** 每题都有推荐，确认后按第 16 节分四批写代码。
 - 2026-12-02 补充：brian 又问按摩这类其他服务行业怎么办，要一套通用方法。通用方法写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md)：这份理发方案是用那套方法做出来的第一个行业样板；资源（房间床位）提前到第一批，**分批以 SERVICE_DESIGN.md 第 12 节为准**，问题接着编号 Q23–Q41。
-- 2026-12-02 再改：brian 要求订单分“商品订单”和“服务订单”，下单方式不一样，不需要兼容老数据。订单结构以 [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md) 为准：**约好就是一张服务订单**（编号 `S-1532`，状态已预约 → 已到店 → 服务中 → 待结账 → 已完成），不再有单独的 `bookings` 表和到店才开的 `Visit-1` 单。下文说的“预约”和“到店服务单”是同一张服务订单；第 1、3、7.6、8.3、8.4、14、15 节和 Q10 已经改过，效果图里的 `Visit-` 编号按 `S-` 理解，顾客“订单”页以 [order-kind-screens/02-customer.png](order-kind-screens/02-customer.png) 为准（分“商品 / 服务”两栏）。
+- 2026-12-02 再改：brian 要求订单分“商品订单”和“服务订单”，下单方式不一样，不需要兼容老数据。订单结构以 [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md) 为准：**约好就是一张服务订单**（编号 `S-1532`，状态已预约 → 已到店 → 服务中 → 待结账 → 已完成），不再有单独的 `bookings` 表和到店才开的 `Visit-1` 单。下文说的“预约”和“到店服务单”是同一张服务订单；第 1、3、7.6、8.3、8.4、14、15 节和 Q10 已经改过，效果图里的 `Visit-` 编号按 `S-` 理解，顾客“订单”页以 [order-kind-screens/02-customer.png](mockups/order-kind-screens/02-customer.png) 为准（分“商品 / 服务”两栏）。
 - 2026-12-02 确认：brian 回“可以了 给我按照这个方案。全面落实代码”，Q1–Q22 全按推荐（和 SERVICE_DESIGN.md、OPTION_TEMPLATE_DESIGN.md、ORDER_KIND_DESIGN.md 一起），按 ORDER_KIND_DESIGN.md 第 14 节的顺序分批写代码。
 - 2026-12-03 服务第一批（这份的第一批全部，加 SERVICE_DESIGN.md 第一批）已实现，实现时定的细节写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。和这份不一样的一处：服务人员单独一张表、可以挂员工账号，没有给员工加“服务”岗位（6.1 节）。
 - 2026-12-03 服务第二批（这份的第二批：到店排队、叫号屏、扫码“我到了”、评价服务人员、服务档案、商城“到店服务”、聊天预约卡，加 SERVICE_DESIGN.md 第二批：轮钟、排钟板、资料卡问卷、执照和合规）已实现，细节同样写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。取号上钟里店里按轮钟派的人按不指定算钱（规则 BK2，样例 S45）。
@@ -28,22 +28,22 @@ brian 的要求（2026-12-02）：
 - 招聘那边已经有“美容美发”行业（发型师、美甲师、美容师、按摩师、学徒），这次是把它们对应的商家也接进来。
 - 配色照顾客端深红、米色、金色；界面文案按 2026-11-28 的规则写（不写“菜”字）。
 
-效果图在 [booking-screens/](booking-screens/)，可点开的原型在 [booking-prototype/](booking-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出）。图里的店名、人名、价格都是示意数据。
+效果图在 [booking-screens/](mockups/booking-screens/)，可点开的原型在 [booking-prototype/](mockups/booking-prototype/)（`index.html?s=1…12`，`node render.cjs` 重新导出）。图里的店名、人名、价格都是示意数据。
 
 | 效果图 | 内容 |
 |---|---|
-| [01-customer-book.png](booking-screens/01-customer-book.png) | 顾客预约：店铺页（服务、发型师）、选人（级别价、不指定）、选时间 |
-| [02-customer-confirm.png](booking-screens/02-customer-confirm.png) | 确认预约、约好了、“订单”里的我的预约和提醒 |
-| [03-calendar.png](booking-screens/03-calendar.png) | 商家后台：预约日历（按服务人员分列、等待时间、锁定时间、右边今天到店） |
-| [04-staff-book.png](booking-screens/04-staff-book.png) | 店员代客预约（顾客在微信里约）：查会员、选服务、选人、系统给空档 |
-| [05-visit-checkout.png](booking-screens/05-visit-checkout.png) | 到店开单、服务中加项目和卖洗发水、结账（复用堂食结账） |
-| [06-service-item.png](booking-screens/06-service-item.png) | 商品管理里的“服务”：时长三段、收尾时间、级别价、谁能做 |
-| [07-schedule-rules.png](booking-screens/07-schedule-rules.png) | 排班（每周模板和请假）、服务人员和级别、预约规则 |
-| [08-walkin-queue.png](booking-screens/08-walkin-queue.png) | 不预约直接来：到店排队、轮牌推荐、叫号屏 |
-| [09-staff-phone.png](booking-screens/09-staff-phone.png) | 服务人员手机（员工工作台）：我的今天、顾客档案、开始和完成 |
-| [10-packs-commission.png](booking-screens/10-packs-commission.png) | 第三批：次卡（卖卡、我的次卡、结账用卡）和业绩提成报表 |
-| [11-signup-mall.png](booking-screens/11-signup-mall.png) | 自助开店选“预约到店”、开店引导、商城“到店服务” |
-| [12-flow.png](booking-screens/12-flow.png) | 一次预约从约到结账的全过程，哪些是现有功能、哪些是新加的 |
+| [01-customer-book.png](mockups/booking-screens/01-customer-book.png) | 顾客预约：店铺页（服务、发型师）、选人（级别价、不指定）、选时间 |
+| [02-customer-confirm.png](mockups/booking-screens/02-customer-confirm.png) | 确认预约、约好了、“订单”里的我的预约和提醒 |
+| [03-calendar.png](mockups/booking-screens/03-calendar.png) | 商家后台：预约日历（按服务人员分列、等待时间、锁定时间、右边今天到店） |
+| [04-staff-book.png](mockups/booking-screens/04-staff-book.png) | 店员代客预约（顾客在微信里约）：查会员、选服务、选人、系统给空档 |
+| [05-visit-checkout.png](mockups/booking-screens/05-visit-checkout.png) | 到店开单、服务中加项目和卖洗发水、结账（复用堂食结账） |
+| [06-service-item.png](mockups/booking-screens/06-service-item.png) | 商品管理里的“服务”：时长三段、收尾时间、级别价、谁能做 |
+| [07-schedule-rules.png](mockups/booking-screens/07-schedule-rules.png) | 排班（每周模板和请假）、服务人员和级别、预约规则 |
+| [08-walkin-queue.png](mockups/booking-screens/08-walkin-queue.png) | 不预约直接来：到店排队、轮牌推荐、叫号屏 |
+| [09-staff-phone.png](mockups/booking-screens/09-staff-phone.png) | 服务人员手机（员工工作台）：我的今天、顾客档案、开始和完成 |
+| [10-packs-commission.png](mockups/booking-screens/10-packs-commission.png) | 第三批：次卡（卖卡、我的次卡、结账用卡）和业绩提成报表 |
+| [11-signup-mall.png](mockups/booking-screens/11-signup-mall.png) | 自助开店选“预约到店”、开店引导、商城“到店服务” |
+| [12-flow.png](mockups/booking-screens/12-flow.png) | 一次预约从约到结账的全过程，哪些是现有功能、哪些是新加的 |
 
 ## 1. 一句话方案
 

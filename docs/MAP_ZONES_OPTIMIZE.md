@@ -16,7 +16,7 @@
 
 ## 1. 重叠部分真正切掉
 
-![切割示意](map-screens/09-cut.png)
+![切割示意](mockups/map-screens/09-cut.png)
 
 ### 1.1 现在是怎么做的，为什么要改
 
