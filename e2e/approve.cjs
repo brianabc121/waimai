@@ -78,6 +78,7 @@ const desk = await open()
 await signIn(desk, 'cashier1')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click(`.detail:has-text("${orderNo}") button:has-text("接单")`)
+await desk.click(tid('detail-more'))
 await desk.locator(tid('cancel-locked')).waitFor()
 step('the order taker accepted the order and sees cancelling locked')
 

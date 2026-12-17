@@ -94,7 +94,7 @@ try {
   await desk.goto(BASE + '/merchant/orders')
   await desk.click(`.ord:has-text("${orderNo}")`)
   await desk.click('.detail button:has-text("接单")')
-  await desk.waitForSelector(tid('adj-edit'))
+  await desk.locator(tid('adj-edit')).waitFor({ state: 'attached' }) // under 更多 in the order's window
   const order = await (await desk.request.get(`${BASE}/api/v1/merchant/orders/${placed.id}`, { headers: H })).json()
   for (const it of order.items) {
     const r = await desk.request.post(`${BASE}/api/v1/kitchen/items/${it.id}/ready`, { headers: H, data: {} })
@@ -168,6 +168,7 @@ try {
   await desk.waitForSelector(tid('cash-round-line'))
   const line = await desk.locator(tid('cash-round-line')).innerText()
   expect(line.includes('现金凑整') && amounts(line).includes(peso(off)), `the money table: ${line}`)
+  await desk.click(tid('detail-more'))
   await desk.click(tid('money-log-btn'))
   await desk.waitForSelector(`${tid('money-row')}:has-text("现金凑整")`)
   await shot(desk, 'cash-change3-03-order', true)

@@ -44,6 +44,8 @@ extend({
   'od.relay_from': ['来自接龙：{title}', 'From the relay: {title}'], 'od.relay_tag': ['接龙', 'Relay'],
   'od.wanted': ['期望时间', 'Wanted for'], 'od.asap': ['尽快送达', 'As soon as possible'], 'od.asap_pickup': ['尽快取餐', 'As soon as possible'],
   'od.done_at': ['完成时间', 'Completed'], 'od.all_orders': ['全部订单', 'All orders'],
+  'od.desk_items': ['商品明细', 'Items'], 'od.desk_amounts': ['金额明细', 'Amount details'],
+  'od.search_scope': ['单号、会员号、电话和日期只在最近 100 单里找；订单编号（整号或尾号 6 位）也能找到更早的单。', 'Store order no., member no., phone and dates look through the latest 100 orders only. An order ID (whole or its last 6 digits) also finds older ones.'],
   // 集运单的状态（docs/PARCEL_DESIGN.md §4.8）
   's.parcel_requested': ['待打包', 'To be packed'],
   's.parcel_quoted': ['待付款', 'To pay'],
@@ -67,11 +69,11 @@ export function stamp(iso: string, timeZone?: string): string {
   } catch { return d.toLocaleString(intlTag()) }
 }
 
-// "11月22日 19:30" / "22 Nov 19:30" on the store's clock.
-export function shortStamp(iso: string, timeZone?: string): string {
+// "11月22日 19:30" / "22 Nov 19:30" on the store's clock, optionally with seconds.
+export function shortStamp(iso: string, timeZone?: string, withSeconds = false): string {
   const d = new Date(iso)
   try {
-    const time = d.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' })
+    const time = d.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', second: withSeconds ? '2-digit' : undefined })
     if (!isZh()) return d.toLocaleDateString(intlTag() === 'en' ? 'en-GB' : intlTag(), { timeZone, day: 'numeric', month: 'short' }) + ' ' + time
     const [, m, day] = d.toLocaleDateString('en-CA', { timeZone }).split('-').map(Number)
     return `${m}月${day}日 ${time}`

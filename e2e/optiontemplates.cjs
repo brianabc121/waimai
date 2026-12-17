@@ -230,7 +230,7 @@ step(`checkout and the order show the extras, the tags and the notes on rows of 
 
 // ---------- the store sees them on the order ----------
 await owner.goto(BASE + '/merchant/orders')
-await owner.click(`button.ord:has-text("${orderNo}")`)
+await owner.click(`.ord:has-text("${orderNo}")`)
 const notes = owner.locator(`.detail ${tid('line-notes')}`)
 await notes.first().waitFor()
 const all = (await notes.allInnerTexts()).join(' / ')
@@ -247,11 +247,18 @@ await desk.fill(tid('mo-pick'), 'b1')
 await desk.waitForSelector(`${tid('mo-pick-drop')} .it.on:has-text("卤肉饭")`)
 await desk.press(tid('mo-pick'), 'Enter')
 await desk.waitForSelector(`${tid('mo-line')}:has-text("卤肉饭")`)
-for (const code of ['ac02', 'AC02', 'AC03']) { await desk.fill(tid('mo-addon-q'), code); await desk.press(tid('mo-addon-q'), 'Enter') }
+await desk.click(`${tid('mo-line')}:has-text("卤肉饭") ${tid('mo-line-toggle')}`)
+const staffToppings = desk.locator(tid('mo-option-group')).filter({ hasText: '加小料' })
+await staffToppings.locator(tid('mo-expand-options')).click()
+const staffToppingSearch = staffToppings.locator(tid('mo-addon-q'))
+for (const code of ['ac02', 'AC02', 'AC03']) { await staffToppingSearch.fill(code); await staffToppingSearch.press('Enter') }
 await desk.locator(`${tid('mo-addon')}:has-text("上海青")`).waitFor()
 await desk.locator(`${tid('mo-addon')}:has-text("油麦菜")`).waitFor()
 await expectText(desk.locator(`${tid('mo-addon')}:has-text("上海青")`), /2/, 'two portions of 上海青')
 await expectText(desk.locator(`${tid('mo-line')}:has-text("卤肉饭")`), /229/, 'the rice with its extras')
+const staffToppingSummaries = desk.locator(`${tid('mo-line')}:has-text("卤肉饭") ${tid('mo-line-addon-summary')}`)
+await expectText(staffToppingSummaries.filter({ hasText: '上海青' }).locator('.line-code'), /^AC02$/, 'the 上海青 summary shows its code')
+await expectText(staffToppingSummaries.filter({ hasText: '油麦菜' }).locator('.line-code'), /^AC03$/, 'the 油麦菜 summary shows its own code')
 await shot(desk, 'ot-12-staff-order')
 step('typing AC02 twice and AC03 under the rice: 上海青 ×2 and 油麦菜, the line is 229')
 

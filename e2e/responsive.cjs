@@ -115,7 +115,7 @@ for (const size of Object.keys(SIZES)) {
     await p.reload(); await p.waitForSelector('.shell-top')
     if (await visible(p, '.staffbar')) throw new Error('office pc: the folded navigation should stay folded')
     await p.click('[data-testid=nav-open]')
-    await p.locator('.staffbar a:has-text("商品订单")').waitFor()
+    await p.locator('.staffbar [data-testid=nav-orders-fold]').waitFor()
   } else {
     if (await visible(p, '.staffbar')) throw new Error(`office ${size}: the navigation should be closed`)
     await p.click('[data-testid=nav-open]')

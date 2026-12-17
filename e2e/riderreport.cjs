@@ -98,6 +98,7 @@ try {
     await desk.click(`.ord:has-text("${no}")`)
     await desk.click('.detail button:has-text("接单")')
     await desk.waitForSelector('[data-testid=assign-after-pack]')
+    await desk.click('[data-testid=order-back]')
     return no
   }
   const noA = await order('North', A), noB = await order('East', B)
@@ -118,6 +119,7 @@ try {
     await desk.waitForSelector('.detail select')
     await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
     await desk.waitForSelector('.detail :text("小王")')
+    await desk.click('[data-testid=order-back]')
   }
   const tasks = (await must(rider, 'GET', '/rider/tasks')).tasks
   const task = (no) => tasks.filter(o => o.public_no === no).sort((p, q) => q.id - p.id)[0].delivery.id

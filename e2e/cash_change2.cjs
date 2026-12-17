@@ -105,7 +105,7 @@ await desk.waitForSelector(tid('order-tender'))
 const deskLine = await desk.locator(tid('order-tender')).innerText()
 expect(amounts(deskLine).join() === `${tender},${change}`, `the order page: ${deskLine}`)
 await desk.click('.detail button:has-text("接单")')
-await desk.waitForSelector(tid('adj-edit'))
+await desk.locator(tid('adj-edit')).waitFor({ state: 'attached' }) // under 更多 in the order's window
 const order = await (await desk.request.get(`${BASE}/api/v1/merchant/orders/${placed.id}`, { headers: H })).json()
 for (const it of order.items) {
   const r = await desk.request.post(`${BASE}/api/v1/kitchen/items/${it.id}/ready`, { headers: H, data: {} })

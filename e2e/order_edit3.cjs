@@ -40,7 +40,7 @@ async function login(page, user) {
 }
 const shot = (page, name, full = false) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: full })
 const priceIs = (page, no, want) => page.waitForFunction(([no, want]) => [...document.querySelectorAll('.ord')].some(e => e.textContent.includes(no) &&
-  Number(e.querySelector('.price')?.textContent.replace(/[^\d.]/g, '')) === want), [no, want], { timeout: 15000 })
+  Number(e.querySelector('.order-amount')?.textContent.replace(/[^\d.]/g, '')) === want), [no, want], { timeout: 15000 })
 
 // ---- the customer orders in 马卡蒂 CBD ----
 const cust = await open({ width: 390, height: 844 })
@@ -76,7 +76,7 @@ await login(desk, 'owner1')
 await desk.goto(BASE + '/merchant/orders')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.waitForSelector('.detail:has-text("10F")')
-const before = amount(await desk.locator(`.ord:has-text("${orderNo}") .price`).innerText())
+const before = amount(await desk.locator(`.ord:has-text("${orderNo}") .order-amount`).innerText())
 await desk.click('.detail button:has-text("接单")')
 await desk.waitForSelector(tid('oe-open'))
 // the customer's page asks once the store has the order: wait for it accepted

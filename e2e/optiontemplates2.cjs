@@ -203,7 +203,7 @@ step(`the milk tea goes in with 中杯 (119); at checkout 不要吸管 and 2 份
 
 // ---------- the store's order, the staff order page ----------
 await owner.goto(BASE + '/merchant/orders')
-await owner.click(`button.ord:has-text("${orderNo}")`)
+await owner.click(`.ord:has-text("${orderNo}")`)
 await expectText(owner.locator(tid('ord-order-note')), /备注：不要吸管.*餐具：2 份/, 'the store\'s order')
 await shot(owner, 'ot2-08-store-order')
 const desk = await open({ width: 1440, height: 900 })

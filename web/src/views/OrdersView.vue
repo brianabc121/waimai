@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import '../riderChatDesk'
+import '../officeStrings'
+import '../im/msgs'
 import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
@@ -9,6 +11,7 @@ import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import KitchenNote from './KitchenNote.vue'
+import MxIcon from './MxIcon.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoText, readOrderNo } from '../orderNo'
 import { computed, ref, watch } from 'vue'
@@ -22,7 +25,7 @@ import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
 import './work/strings'
-import '../orders'
+import { shortStamp, stamp } from '../orders'
 import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
@@ -46,6 +49,7 @@ import { guide } from '../onboarding'
 import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
 import { orderNoteText } from '../notes'
+import { dayOf } from './staff/time'
 import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import OrderChangeLog from './OrderChangeLog.vue'
@@ -143,15 +147,54 @@ const shiftTabs = computed(() => {
   return [...m.values()]
 })
 watch(shiftTabs, l => { if (shiftFilter.value && !l.some(x => x.id === shiftFilter.value)) shiftFilter.value = '' })
-const shown = computed(() => shiftFilter.value ? byType.value.filter(o => shiftKey(o) === shiftFilter.value) : byType.value)
+const search = ref('')
+const dateFrom = ref(''), dateTo = ref('')
+const memberNo = (o: Order) => o.member_no ? String(o.member_no).padStart(6, '0') : ''
+const shown = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return byType.value.filter(o => {
+    if (shiftFilter.value && shiftKey(o) !== shiftFilter.value) return false
+    if (dateFrom.value || dateTo.value) {
+      const day = dayOf(o.created_at, o.timezone)
+      if ((dateFrom.value && day < dateFrom.value) || (dateTo.value && day > dateTo.value)) return false
+    }
+    return !q || [o.public_no, memberNo(o), o.customer_name, o.contact_phone, o.customer_phone]
+      .some(value => value.toLowerCase().includes(q))
+  })
+})
+const overview = computed(() => ({
+  pending: shown.value.filter(o => o.acceptance_status === 'pending').length,
+  delivering: shown.value.filter(o => o.fulfillment_status === 'out_for_delivery' || o.fulfillment_status === 'arrived').length,
+  paid: shown.value.filter(o => o.payment_status === 'paid').length,
+  unpaid: shown.value.filter(o => o.payment_status === 'unpaid').length,
+}))
+const zoneHues = computed(() => {
+  const names = [...new Set(orders.value.map(o => o.zone_name).filter(Boolean))].sort()
+  const hues = new Map<string, number>()
+  const used = new Set<number>()
+  for (const name of names) {
+    let hash = 0
+    for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) >>> 0
+    let hue = (hash % 12) * 30
+    const step = used.size < 12 ? 150 : 137
+    while (used.has(hue) && used.size < 360) hue = (hue + step) % 360
+    used.add(hue)
+    hues.set(name, hue)
+  }
+  return hues
+})
 const riders = ref<RiderInfo[]>([])
 // ?order=ID opens that order (from the cooking progress page)
 const route = useRoute()
 const selectedId = ref<number | null>(Number(route.query.order) || null)
+watch(() => route.query.order, id => { selectedId.value = Number(id) || null })
 const error = ref('')
 // storage the browser refuses (a private window, blocked site data) does not stop the page (review 58fcf7d L25)
 const sound = ref((() => { try { return localStorage.getItem('order-sound') !== 'off' } catch { return true } })())
 const now = useNow(15000)
+const today = computed(() => dayOf(now.value, orders.value[0]?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone))
+function clearDates() { dateFrom.value = ''; dateTo.value = '' }
+function useToday() { dateFrom.value = today.value; dateTo.value = today.value }
 
 let knownPending = new Set<number | string>()
 let first = true
@@ -199,13 +242,14 @@ const unread = (o: Order) => !!o.delivery && o.delivery.status === 'assigned' &&
 // Find an order by its order number or the last 6 digits of it, in this store
 // (docs/ORDER_NO_DESIGN.md §4.6): a whole number opens the order even when it
 // is older than the list; 20 digits with a wrong check digit are not looked up.
-const noQ = ref('')
+// It is the same box as the list's search (order no, member no, phone), which
+// only goes through the orders listed: the latest 100 (fulfil.go ListOrders).
 const noHits = ref<OrderHit[] | null>(null)
 const noKind = ref<'' | 'whole' | 'wrong' | 'tail'>('')
 // an order found by number that is not in the list
 const found = ref<Order | null>(null)
 let noTimer: ReturnType<typeof setTimeout> | undefined
-watch(noQ, v => {
+watch(search, v => {
   clearTimeout(noTimer)
   const r = readOrderNo(v)
   noKind.value = r.kind === 'none' ? '' : r.kind
@@ -215,13 +259,14 @@ watch(noQ, v => {
 async function lookup(v: string, digits: string, whole: boolean) {
   try {
     const r = await get<{ orders: OrderHit[] }>(`/merchant/branches/${bid}/order-lookup?q=${digits}`)
-    if (noQ.value !== v) return
+    if (search.value !== v) return
     noHits.value = r.orders
     if (whole && r.orders.length === 1) await openHit(r.orders[0])
   } catch (e) { error.value = (e as Error).message }
 }
 async function openHit(h: OrderHit) {
   if (!orders.value.some(o => o.id === h.id)) found.value = await get<Order>(`/merchant/orders/${h.id}`)
+  detailOpener = null
   selectedId.value = h.id
 }
 const selected = computed(() => orders.value.find(o => o.id === selectedId.value) ??
@@ -348,6 +393,8 @@ const canAssign = (o: Order) => can('order.handle') && o.service_type === 'deliv
 const notPackedYet = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
 // the rider given it, before they collect it, can be taken off (§8)
 const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status === 'accepted' && o.delivery?.status === 'assigned'
+const canRecordPay = (o: Order) => o.payment_status === 'paid' && o.service_type !== 'dine_in' && !o.platform && can('order.handle')
+const canAdd = (o: Order) => !!o.addon && can('order.manual') && (o.addon.open || addons(o).length > 0)
 const waited = (o: Order) => { void now.value; return minutesSince(o.created_at) }
 const accTag = (s: string) => ({ pending: 'warn', accepted: 'info', rejected: 'bad', cancelled: 'bad' }[s] ?? '')
 
@@ -416,6 +463,69 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
   await refreshNow()
 }
 
+const detailClose = ref<HTMLButtonElement | null>(null)
+const detailActions = ref<HTMLDetailsElement | null>(null)
+const moneyLogOpen = ref(false)
+const moneyLogBox = ref<HTMLElement | null>(null)
+const detailOptions = computed(() => !!selected.value && (can('order.view') || canCancel(selected.value) ||
+  canAdjust(selected.value) || canRecordPay(selected.value) || canSpendCredit(selected.value)))
+const detailProgress = computed(() => selected.value && scope.value === 'active' ? readyTag(selected.value) : null)
+const sheetLayer = ref<HTMLElement | null>(null)
+const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || voidDone.value || editing.value ||
+  (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value))))
+let detailOpener: HTMLButtonElement | null = null
+let sheetOpener: HTMLElement | null = null
+
+function openOrder(id: number, event: MouseEvent) {
+  const target = event.currentTarget as HTMLElement
+  detailOpener = target instanceof HTMLButtonElement ? target : target.querySelector('.order-details')
+  selectedId.value = id
+}
+function closeOrder() {
+  if (!sheetOpen.value) selectedId.value = null
+}
+function closeDetailActions(restoreFocus = false) {
+  const actions = detailActions.value
+  if (!actions?.open) return
+  actions.open = false
+  if (restoreFocus) actions.querySelector('summary')?.focus({ preventScroll: true })
+}
+function dismissDetailActions(e: MouseEvent) {
+  if (e.target instanceof Node && !detailActions.value?.contains(e.target)) closeDetailActions()
+}
+function onDetailEscape() {
+  if (detailActions.value?.open) closeDetailActions(true)
+  else closeOrder()
+}
+watch(() => selected.value?.id, () => { moneyLogOpen.value = false })
+watch(moneyLogOpen, open => {
+  if (open) moneyLogBox.value?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
+watch(() => selected.value?.id, (id, previous) => {
+  if (id) detailClose.value?.focus({ preventScroll: true })
+  else if (previous && !sheetOpen.value) detailOpener?.focus({ preventScroll: true })
+}, { flush: 'post' })
+watch(sheetOpen, open => {
+  if (open) sheetOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+})
+watch(sheetOpen, open => {
+  if (open) sheetLayer.value?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea')?.focus()
+  else if (sheetOpener?.isConnected) sheetOpener.focus({ preventScroll: true })
+  else (detailClose.value ?? detailOpener)?.focus({ preventScroll: true })
+}, { flush: 'post' })
+
+function keepFocus(event: KeyboardEvent) {
+  const container = event.currentTarget as HTMLElement
+  const controls = [...container.querySelectorAll<HTMLElement>('a[href], button, input, select, summary, textarea, [tabindex]')]
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length && !el.closest('[inert]'))
+  const first = controls[0], last = controls[controls.length - 1]
+  if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+    event.preventDefault()
+    const next = event.shiftKey ? last : first
+    next?.focus()
+  }
+}
+
 // the owner's opening guide while it is not done (docs/MERCHANT_SIGNUP_DESIGN.md §7.4)
 const guideCard = computed(() => {
   const g = guide.branch === session.branchId ? guide.info : null
@@ -426,26 +536,55 @@ const guideCard = computed(() => {
 </script>
 
 <template>
-  <div class="page">
-    <div class="row between wrap" style="margin-bottom:12px">
-      <div class="seg light">
-        <button :class="{ on: scope === 'active' }" @click="setScope('active')">{{ t('active') }}<span v-if="scope === 'active' && pendingCount"> · {{ pendingCount }}</span></button>
-        <button :class="{ on: scope === 'history' }" @click="setScope('history')">{{ t('history') }}</button>
+  <div>
+    <div class="page orders-page" :inert="!!selected || sheetOpen">
+      <header class="orders-head">
+        <h1>{{ t('od.all_orders') }}</h1>
+        <div class="row wrap orders-actions">
+          <label class="check"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
+          <router-link v-if="can('delivery.dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
+          <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
+        </div>
+      </header>
+      <dl class="orders-overview">
+        <div><dt>{{ t('wr.orders') }}</dt><dd>{{ shown.length }}</dd></div>
+        <div><dt>{{ t('a.pending') }}</dt><dd>{{ overview.pending }}</dd></div>
+        <div><dt>{{ t('f.out_for_delivery') }}</dt><dd>{{ overview.delivering }}</dd></div>
+        <div><dt>{{ t('paid') }}</dt><dd>{{ overview.paid }}</dd></div>
+        <div><dt>{{ t('unpaid') }}</dt><dd>{{ overview.unpaid }}</dd></div>
+      </dl>
+      <div class="orders-toolbar">
+        <div class="seg light">
+          <button type="button" :class="{ on: scope === 'active' }" :aria-pressed="scope === 'active'" @click="setScope('active')">{{ t('active') }}<span v-if="scope === 'active' && pendingCount"> · {{ pendingCount }}</span></button>
+          <button type="button" :class="{ on: scope === 'history' }" :aria-pressed="scope === 'history'" @click="setScope('history')">{{ t('history') }}</button>
+        </div>
+        <div class="order-date-filter">
+          <label>{{ t('sc.p.from') }} <input v-model="dateFrom" type="date" :max="dateTo || undefined" data-testid="orders-from"></label>
+          <label>{{ t('sc.p.to') }} <input v-model="dateTo" type="date" :min="dateFrom || undefined" data-testid="orders-to"></label>
+          <button type="button" class="btn small" @click="useToday">{{ t('today') }}</button>
+          <button v-if="dateFrom || dateTo" type="button" class="btn link small" @click="clearDates">{{ t('clear') }}</button>
+        </div>
+        <input v-model="search" class="order-search" type="search" maxlength="40" :aria-label="t('search')"
+          :placeholder="[t('on.id'), t('order_no'), t('vo.member_no'), t('phone')].join(' / ')" data-testid="ono-search">
       </div>
-      <div class="row wrap">
-        <label class="check" style="margin:0"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
-        <router-link v-if="can('delivery.dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
-        <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
+      <div v-if="search.trim() || dateFrom || dateTo" class="onfind">
+        <div v-if="noKind === 'wrong'" class="small" style="color:var(--bad)" data-testid="ono-wrong">{{ t('on.wrong') }}</div>
+        <div v-else-if="noHits && !noHits.length && (noKind === 'whole' || !shown.length)" class="small muted" data-testid="ono-none">{{ t(noKind === 'whole' ? 'on.none_whole' : 'on.none_tail') }}</div>
+        <div v-if="noHits?.length" class="onhits">
+          <button v-for="h in noHits" :key="h.id" type="button" class="onhit" :class="{ sel: h.id === selectedId }" data-testid="ono-hit" @click="openHit(h)">
+            <b>{{ orderNoText(h.order_no) }}</b><span class="muted">{{ h.public_no }} · {{ whenText(h.created_at, h.timezone) }} · {{ money(h.total, h.currency) }}</span></button>
+        </div>
+        <div class="small muted" data-testid="orders-search-scope">{{ t('od.search_scope') }}</div>
       </div>
-    </div>
-    <router-link v-if="guideCard" class="guidecard" to="/merchant/start" data-testid="guide-card">
-      <span class="grow">{{ guideCard }}</span><b>{{ t('og.continue') }} ›</b></router-link>
-    <PostNudge v-else-if="can('post.write')" :bid="bid" />
-    <div v-if="!online" class="banner warn" style="margin-bottom:12px">{{ t('offline') }}</div>
-    <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
-    <div v-else-if="approvedBy" class="banner ok" style="margin-bottom:12px" data-testid="approved-by">{{ approvedBy }}</div>
+      <router-link v-if="guideCard" class="guidecard" to="/merchant/start" data-testid="guide-card">
+        <span class="grow">{{ guideCard }}</span><b>{{ t('og.continue') }} ›</b></router-link>
+      <PostNudge v-else-if="can('post.write')" :bid="bid" />
+      <div v-if="!online" class="banner warn" style="margin-bottom:12px">{{ t('offline') }}</div>
+      <template v-if="!selected">
+        <div v-if="error" class="banner bad" style="margin-bottom:12px" role="alert">{{ error }}</div>
+        <div v-else-if="approvedBy" class="banner ok" style="margin-bottom:12px" data-testid="approved-by">{{ approvedBy }}</div>
+      </template>
 
-    <div class="desk" :class="{ picked: !!selected }">
       <div class="list">
         <BrandSeg v-if="multiBrand()" v-model="brandFilter" :brands="brandsHere()" all class="ord-brands" />
         <div class="ottabs" data-testid="ot-tabs">
@@ -456,330 +595,613 @@ const guideCard = computed(() => {
           <button :class="{ on: !shiftFilter }" @click="shiftFilter = ''">{{ t('ws.all') }} {{ byType.length }}</button>
           <button v-for="x in shiftTabs" :key="x.id" :class="{ on: shiftFilter === x.id }" :data-testid="'ws-tab-' + x.id" @click="shiftFilter = x.id"><i class="wsdot" :style="{ background: x.color }"></i>{{ x.id === '-' ? t('ws.outside') : x.id }} {{ x.n }}</button>
         </div>
-        <div class="onfind">
-          <input v-model="noQ" type="search" inputmode="numeric" maxlength="40" :placeholder="t('on.search')" data-testid="ono-search" />
-          <div v-if="noKind === 'wrong'" class="small" style="color:var(--bad)" data-testid="ono-wrong">{{ t('on.wrong') }}</div>
-          <div v-else-if="noHits && !noHits.length" class="small muted" data-testid="ono-none">{{ t(noKind === 'whole' ? 'on.none_whole' : 'on.none_tail') }}</div>
-          <button v-for="h in noHits ?? []" :key="h.id" type="button" class="onhit" :class="{ sel: h.id === selectedId }" data-testid="ono-hit" @click="openHit(h)">
-            <b>{{ orderNoText(h.order_no) }}</b><span class="muted">{{ h.public_no }} · {{ whenText(h.created_at, h.timezone) }} · {{ money(h.total, h.currency) }}</span></button>
+        <div class="orders-register" role="region" :aria-label="t('od.all_orders')" tabindex="0">
+          <table class="orders-table" data-testid="orders-table">
+            <thead>
+              <tr>
+                <th scope="col">{{ t('order_no') }}</th>
+                <th scope="col">{{ t('ol.ordered_at') }}</th>
+                <th scope="col">{{ t('customer') }}</th>
+                <th scope="col" class="order-amount">{{ t('vo.total') }}</th>
+                <th scope="col" class="order-address">{{ t('address') }}</th>
+                <th scope="col">{{ t('rider') }}</th>
+                <th scope="col">{{ t('ck.pay_type') }}</th>
+                <th scope="col">{{ t('bl.state') }}</th>
+                <th scope="col">{{ t('ox.ops') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="ord"
+                :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
+                <th scope="row" class="order-id">
+                  <b>{{ o.public_no }}</b>
+                  <span class="order-tags">
+                    <BrandTag :name="o.brand_name" :color="o.brand_color" />
+                    <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
+                    <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
+                    <span v-if="o.shift_day" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
+                    <span v-if="o.relay_id" class="tag info" data-testid="relay-tag">{{ t('od.relay_tag') }}</span>
+                    <span v-if="addrMarked(o)" class="tag bad" data-testid="addr-changed-tag">{{ t('oe.tag.addr') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
+                    <span v-else-if="otherMarked(o)" class="tag warn" :data-testid="o.changed?.amount ? 'amount-changed-tag' : 'details-changed-tag'">{{ markText(o) }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
+                  </span>
+                </th>
+                <td class="order-time">
+                  <time :datetime="o.created_at">{{ stamp(o.created_at, o.timezone) }}</time>
+                  <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
+                  <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
+                </td>
+                <td class="order-person">
+                  <b v-if="o.customer_name">{{ o.customer_name }}</b>
+                  <span v-if="o.member_no" :class="{ 'order-subtext': o.customer_name }">{{ memberNo(o) }}</span>
+                  <span v-if="o.contact_phone || o.customer_phone" class="order-subtext">{{ o.contact_phone || o.customer_phone }}</span>
+                  <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
+                </td>
+                <td class="order-amount"><b>{{ money(o.totals.total, o.currency) }}</b></td>
+                <td class="order-address">
+                  <span v-if="o.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(o.zone_name) }">{{ o.zone_name }}</span>
+                  <span v-else class="order-subtext">{{ svcText(o) }}</span>
+                  <AddrText v-if="o.address_line" :o="o" />
+                  <span v-else-if="o.pickup_code">{{ t('pickup_code') }} {{ o.pickup_code }}</span>
+                </td>
+                <td>{{ o.delivery?.rider_name || '—' }}</td>
+                <td>
+                  <span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''">{{ t(o.payment_status) }}</span>
+                  <span v-if="o.payment_method" class="order-subtext">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
+                </td>
+                <td class="order-state">
+                  <div class="order-tags">
+                    <span class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
+                    <span v-if="unread(o)" class="tag bad" :data-unread="o.public_no">{{ t('rd.unread') }}</span>
+                    <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
+                    <span v-if="scope === 'active' && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
+                    <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
+                    <span v-if="o.aftersale" class="tag" :class="o.aftersale.status === 'open' ? 'bad' : ''" data-testid="aftersale-tag">{{ t('as.d.' + o.aftersale.status) }}</span>
+                    <span v-if="addons(o).length && o.service_type !== 'dine_in'" class="tag addon" data-testid="addon-tag">{{ t('ao.tag') }}<template v-if="addons(o).length > 1"> ×{{ addons(o).length }}</template></span>
+                  </div>
+                  <span v-if="pendingAddon(o)" class="order-pending-addon" data-testid="addon-pending-tag">
+                    {{ t('ao.pending_head', { n: lineCount(pendingAddon(o)!.lines), s: money(pendingSum(o), o.currency) }) }}
+                  </span>
+                  <span v-if="waitingRequest(o)" class="order-pending-addon" data-testid="change-request-tag">
+                    {{ t('oe.rq.tag', { n: leftMin(waitingRequest(o)!.expires_at) }) }}
+                  </span>
+                </td>
+                <td><button type="button" class="btn small order-details" aria-haspopup="dialog"
+                  @click.stop="openOrder(o.id, $event)">{{ t('vo.line_details') }}</button></td>
+              </tr>
+              <tr v-if="shown.length === 0"><td class="orders-empty" colspan="9">{{ t('no_orders') }}</td></tr>
+            </tbody>
+          </table>
+          <div class="orders-grid-fill" :class="{ 'starts-shaded': shown.length % 2 === 1 }" aria-hidden="true"></div>
         </div>
-        <div v-if="shown.length === 0" class="card muted">{{ t('no_orders') }}</div>
-        <button v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="card ord" :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="selectedId = o.id">
-          <div class="row between"><b>{{ o.public_no }}</b><span class="price bold">{{ money(o.totals.total, o.currency) }}</span></div>
-          <div class="row between small" style="margin-top:4px">
-            <span>{{ svcText(o) }}<template v-if="o.customer_name"> · {{ o.customer_name }}</template></span>
-            <span class="muted" v-if="scope === 'active'">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
-          </div>
-          <div class="row wrap" style="margin-top:8px;gap:6px">
-            <BrandTag :name="o.brand_name" :color="o.brand_color" />
-            <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
-            <span v-if="o.shift_day" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
-            <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
-            <span class="tag brand" v-if="o.scheduled_for">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
-            <span v-if="o.relay_id" class="tag info" data-testid="relay-tag">{{ t('od.relay_tag') }}</span>
-            <span v-if="addrMarked(o)" class="tag bad" data-testid="addr-changed-tag">{{ t('oe.tag.addr') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
-            <span v-else-if="otherMarked(o)" class="tag warn" :data-testid="o.changed?.amount ? 'amount-changed-tag' : 'details-changed-tag'">{{ markText(o) }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
-            <span class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
-            <span v-if="unread(o)" class="tag bad" :data-unread="o.public_no">{{ t('rd.unread') }}</span>
-            <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
-            <span v-if="scope === 'active' && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
-            <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
-            <span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''">{{ t(o.payment_status) }}</span>
-            <span v-if="o.aftersale" class="tag" :class="o.aftersale.status === 'open' ? 'bad' : ''" data-testid="aftersale-tag">{{ t('as.d.' + o.aftersale.status) }}</span>
-            <span v-if="addons(o).length && o.service_type !== 'dine_in'" class="tag addon" data-testid="addon-tag">{{ t('ao.tag') }}<template v-if="addons(o).length > 1"> ×{{ addons(o).length }}</template></span>
-          </div>
-          <div v-if="pendingAddon(o)" class="banner warn small" style="margin-top:8px" data-testid="addon-pending-tag">
-            {{ t('ao.pending_head', { n: lineCount(pendingAddon(o)!.lines), s: money(pendingSum(o), o.currency) }) }}</div>
-          <div v-if="waitingRequest(o)" class="banner warn small" style="margin-top:8px" data-testid="change-request-tag">
-            {{ t('oe.rq.tag', { n: leftMin(waitingRequest(o)!.expires_at) }) }}</div>
-        </button>
       </div>
+    </div>
 
-      <div class="detail card" v-if="selected">
-        <div class="stack">
-          <button class="btn link backlist" data-testid="order-back" @click="selectedId = null">‹ {{ t('back') }}</button>
-          <div class="row between">
-            <h2><BrandTag :name="selected.brand_name" :color="selected.brand_color" big /> {{ selected.public_no }}<template v-if="!selected.platform"> · {{ typeLabel(selected) }}</template> · {{ svcText(selected) }}</h2>
-            <a class="btn small" :href="`/ticket/${selected.id}`" target="_blank">{{ t('print') }}</a>
-          </div>
-          <OrderNoLine :no="selected.order_no" />
-          <div v-if="selected.details_changed_at" class="small muted" data-testid="reprint-hint">🖨 {{ t('oe.reprint') }}</div>
-          <div class="row wrap" style="gap:6px">
-            <span v-if="selected.shift_day" class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span>
-            <span class="tag" :class="accTag(selected.acceptance_status)">{{ t('a.' + selected.acceptance_status) }}</span>
-            <span class="tag">{{ t('p.' + selected.packing_status) }}</span>
-            <span class="tag">{{ t('f.' + selected.fulfillment_status) }}</span>
-            <span class="tag" :class="selected.payment_status === 'paid' ? 'ok' : 'warn'">{{ selected.pay_type === 'platform' ? t('ck.pt.platform') : t(selected.payment_method) + ' · ' + t(selected.payment_status) }}</span>
-            <router-link v-if="readyTag(selected) && can('order.progress') && scope === 'active'" class="tag cp-tag" :class="{ ok: readyTag(selected)!.ready === readyTag(selected)!.total }" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">{{ t('kp.order_tag', { a: readyTag(selected)!.ready, b: readyTag(selected)!.total }) }} ›</router-link>
-          </div>
-          <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
-          <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
-            <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>
-            <div v-if="selected.aftersale.detail" style="white-space:pre-wrap">{{ selected.aftersale.detail }}</div>
-            <div v-if="selected.aftersale.reply">{{ t('as.d.reply') }}: {{ selected.aftersale.reply }}</div>
-            <template v-if="selected.aftersale.status === 'open'">
-              <div class="small">{{ t('as.d.hint') }}</div>
-              <div class="row wrap">
-                <template v-if="can('order.aftersale')">
-                <button class="btn primary small" data-testid="aftersale-resolve" @click="aftersale(selected, 'resolved')">{{ t('as.d.resolve') }}</button>
-                <button class="btn danger small" data-testid="aftersale-decline" @click="aftersale(selected, 'declined')">{{ t('as.d.decline') }}</button>
-                </template>
-                <template v-else>
-                  <button class="btn small need" :title="t('rp.need')" data-testid="aftersale-locked" @click="aftersaleApproved(selected, 'resolved')">🔒 {{ t('as.d.resolve') }} · {{ t('ap.ask') }}</button>
-                  <button class="btn small need" :title="t('rp.need')" @click="aftersaleApproved(selected, 'declined')">🔒 {{ t('as.d.decline') }} · {{ t('ap.ask') }}</button>
-                </template>
-              </div>
-            </template>
-          </div>
-          <div v-if="selected.relay_id" class="banner info" data-testid="relay-banner">{{ t('od.relay_from', { title: selected.relay_title ?? '' }) }}</div>
-          <div v-if="selected.scheduled_for" class="banner info">{{ t(selected.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} <b>{{ whenText(selected.scheduled_for, selected.timezone) }}</b>
-            <span v-if="selected.release_at"> · {{ t('kitchen_from') }} {{ whenText(selected.release_at, selected.timezone) }}</span></div>
-
-          <PlatformBlock v-if="selected.platform" :order="selected" @changed="refreshNow" />
-          <div v-if="!selected.platform || selected.customer_name || selected.note || selected.staff_note">
-            <div class="muted small">{{ t('customer') }}</div>
-            <div v-if="!selected.platform || selected.customer_name" data-testid="order-contact">{{ contactName(selected) }} · <a :href="'tel:' + contactPhone(selected)">{{ contactPhone(selected) }}</a>
-              <router-link v-if="selected.service_type !== 'dine_in' && !selected.platform" class="btn link small" style="margin-inline-start:6px" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }">{{ t('ch.contact_customer') }}</router-link>
-              <span v-if="selected.contact_phone && selected.contact_phone !== selected.customer_phone" class="small muted"> · {{ t('oc.ordered_by') }} {{ selected.customer_phone }}</span></div>
-            <div v-if="contactApps(selected).length" class="small" data-testid="order-im">
-              <span v-for="(c, i) in contactApps(selected)" :key="c.field"><template v-if="i"> · </template>{{ c.label }} <b>{{ c.value }}</b></span></div>
-            <div v-if="selected.service_type === 'delivery'"><AddrText :o="selected" :lead="selected.zone_name ? selected.zone_name + ' · ' : ''" />
-              <span v-if="selected.zone_distance_m" class="tag warn" data-testid="outside-zone">{{ t('outside_zone', { n: selected.zone_distance_m }) }}</span>
-              <a v-if="selected.dest_lat != null" class="small" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }}</a></div>
-            <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
-              <span v-if="addrMarked(selected)" class="tag bad">{{ t('oe.tag.addr') }}</span>
-              {{ t('oe.old_addr') }}: <s>{{ oldAddrText(selected) }}</s> <span class="muted">· {{ t('oe.old_at', { time: whenText(selected.old_address.at, selected.timezone) }) }}</span>
-              <template v-if="addrMarked(selected)"> · <b :style="{ color: selected.old_address.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="old-address-rider">{{ selected.old_address.rider_seen_at ? t('oe.rider_seen', { time: whenText(selected.old_address.rider_seen_at, selected.timezone) }) : t('oe.rider_unseen') }}</b></template></div>
-            <div v-else-if="!selected.platform">{{ t('pickup_code') }} <b>{{ selected.pickup_code }}</b></div>
-            <div v-if="selected.address_note" class="small">{{ t('address_note') }}: {{ selected.address_note }}</div>
-            <div v-if="selected.address_photo" class="small" data-testid="door-photo">{{ t('oc.door_photo') }} <a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.view') }}</a></div>
-            <div v-if="orderNoteText(selected)" class="banner warn small" style="margin-top:6px" data-testid="ord-order-note">{{ t('order_note') }}: {{ orderNoteText(selected) }}</div>
-            <div v-if="selected.order_source" class="small" style="margin-top:6px" data-testid="by-staff">
-              <span class="tag info">{{ t('vo.tag', { s: srcText(selected.order_source) }) }}</span>
-              <template v-if="selected.member_no"> · {{ t('vo.member_no') }} <b>{{ String(selected.member_no).padStart(6, '0') }}</b></template>
-              <template v-if="selected.placed_by"> · {{ t('vo.placed_by') }} {{ selected.placed_by }}</template></div>
-            <div v-if="selected.staff_note" class="banner info small" style="margin-top:6px">{{ t('vo.d.staff_note') }}: {{ selected.staff_note }}</div>
-            <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad);margin-top:4px" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
-            <div v-if="selected.changed?.amount" class="small" style="margin-top:4px" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
-              · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
-            <div v-if="cashTakeLine(selected)" class="small" style="margin-top:4px;color:#8a5a12" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
-            <div v-if="tenderOf(selected).text" class="small" :style="{ marginTop: '4px', color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
-          </div>
-          <div class="row wrap oe-acts">
-            <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
-            <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" :currency="selected.currency" />
-          </div>
-          <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
-          <ChangeRequestBar v-if="waitingRequest(selected)" :key="'crb' + waitingRequest(selected)!.id" :order="selected"
-            :can-answer="can('order.edit')" @done="requestDone" />
-
-          <div v-if="pendingAddon(selected)" class="banner warn stack" data-testid="addon-pending">
-            <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>
-              <span class="small">⏱ {{ t('ao.pending_left', { n: leftMin(pendingAddon(selected)!.expires_at) }) }}</span></div>
-            <div v-for="(l, i) in pendingAddon(selected)!.lines" :key="i" class="row between small">
-              <span><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}<span v-if="l.options.length" class="muted"> · {{ l.options.map(o => both(o.name, o.name_en)).join(' · ') }}</span>
-                <span v-if="l.note_tags?.length || l.note" class="muted"> · {{ [...(l.note_tags ?? []).map(x => x.name), l.note].filter(Boolean).join(' · ') }}</span></span>
-              <span>{{ money(l.line_total, selected.currency) }}</span></div>
-            <div class="small">{{ money(pendingAddon(selected)!.total_before ?? 0, selected.currency) }} → <b>{{ money(pendingAddon(selected)!.total_after ?? 0, selected.currency) }}</b></div>
-            <div v-if="can('order.handle')" class="row wrap">
-              <button class="btn primary grow" data-testid="addon-accept" @click="decideAddon(selected, pendingAddon(selected)!.seq, 'accept')">{{ t('ao.accept') }}</button>
-              <button class="btn danger" data-testid="addon-reject" @click="rejecting = !rejecting">{{ t('ao.reject') }}</button>
+    <div v-if="selected" class="detail-mask" @click.self="closeOrder">
+      <section id="desk-order-detail" :key="selected.id" class="detail card" role="dialog" aria-modal="true" aria-labelledby="desk-order-title"
+        :inert="sheetOpen" @click.capture="dismissDetailActions" @keydown.esc.stop="onDetailEscape" @keydown.tab="keepFocus">
+        <header class="detail-head">
+          <div class="detail-identity">
+            <span class="detail-kicker">{{ t('ol.detail') }}</span>
+            <div class="detail-title">
+              <h2 id="desk-order-title">{{ selected.public_no }}</h2>
+              <span class="tag" :class="selected.acceptance_status === 'accepted' ? 'ok' : accTag(selected.acceptance_status)">{{ t('a.' + selected.acceptance_status) }}</span>
+              <BrandTag :name="selected.brand_name" :color="selected.brand_color" />
             </div>
-            <div v-if="rejecting" class="stack" data-testid="addon-reasons"><span class="small">{{ t('ao.reject_title') }}</span>
-              <div class="row wrap"><button v-for="r in presetSplit('ao.reasons')" :key="r" class="btn small" @click="decideAddon(selected, pendingAddon(selected)!.seq, 'reject', r)">{{ r }}</button></div></div>
-          </div>
-          <div v-if="selected.addon && can('order.manual') && (selected.addon.open || addons(selected).length)" class="addonbar" data-testid="addon-box">
-            <template v-if="selected.addon.open">
-              <router-link class="btn primary small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }">{{ t('ao.btn') }}</router-link>
-              <span class="small muted">{{ selected.addon.repack ? t('ao.repack') : t(selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery') }}</span>
-            </template>
-            <span v-else class="small muted" data-testid="addon-closed">{{ t('ao.closed') }}</span>
-          </div>
-
-          <div class="stack" style="border-top:1px solid var(--line);padding-top:10px">
-            <template v-for="g in itemsByBatch(selected)" :key="g.seq">
-              <div v-if="grouped(selected)" class="bhead" :class="{ add: g.seq > 1 }" data-testid="batch-head">
-                <b>{{ batchTitle(g.seq) }}</b>
-                <span v-if="g.batch"> {{ whenText(g.batch.at, selected.timezone).split(' ').pop() }} · {{ batchSource(selected, g.batch) }}</span>
-                <span v-if="g.batch?.round_tags?.length"> · {{ g.batch.round_tags.join(' · ') }}</span>
-                <span v-if="g.seq > 1 && g.batch?.total_before != null" class="muted"> · {{ money(g.batch.total_before, selected.currency) }} → {{ money(g.batch.total_after ?? 0, selected.currency) }}</span>
-                <a v-if="g.seq > 1" class="small" style="margin-inline-start:auto" :href="`/ticket/${selected.id}?batch=${g.seq}`" target="_blank" data-testid="batch-print">{{ t('ao.print_batch') }}</a>
-              </div>
-              <div v-for="it in g.items" :key="it.id" class="row top between" :class="{ voidline: it.prep_status === 'cancelled' }" data-testid="order-line">
-                <div class="grow"><span v-if="baskets(selected)" class="tag info" style="margin-inline-end:4px">{{ t('basket_short', { n: it.basket }) }}</span><b>{{ it.qty }} ×</b> {{ both(it.name, it.name_en) }}
-                  <span v-if="unmatchedLine(selected, it)" class="tag bad" data-testid="line-unmatched">{{ t('oa.p.o.tag') }}</span>
-                  <div class="muted small" v-if="it.options.length">{{ it.options.map(o => both(o.name, o.name_en)).join(' · ') }}</div>
-                  <KitchenNote :it="it" />
-                  <div v-for="v in voidsOf(selected, it)" :key="v.id" class="small voidnote" data-testid="void-note">{{ voidNote(v, selected.timezone) }}
-                    <a v-if="v.wasted" :href="`/ticket/${selected.id}?void=${v.id}`" target="_blank" rel="noopener">{{ t('vd.print') }}</a></div></div>
-                <span class="tag" v-if="selected.acceptance_status === 'accepted'" :class="it.prep_status === 'ready' ? 'ok' : ''">{{ t('i.' + it.prep_status) }}</span>
-                <button v-if="canVoid(selected, it)" class="btn small voidbtn" data-testid="void-btn" @click="voiding = it">{{ t('vd.btn') }}</button>
-                <span class="price">{{ money(it.line_total, selected.currency) }}</span>
-              </div>
-            </template>
-            <div v-for="b in (selected.batches ?? []).filter(b => b.seq > 1 && b.status !== 'accepted' && b.status !== 'pending')" :key="'x' + b.seq" class="small muted" data-testid="batch-dropped">
-              {{ batchTitle(b.seq) }} · {{ t('ao.src.customer') }} · {{ t('ao.st.' + b.status) }}<template v-if="b.reject_reason">（{{ b.reject_reason }}）</template></div>
-          </div>
-          <div v-if="voidClosed(selected)" class="small muted" data-testid="void-closed">{{ t('vd.closed') }}</div>
-          <TotalsTable :totals="selected.totals" :currency="selected.currency" :delivery="selected.service_type === 'delivery'" :discounts="selected.discounts" :credit-paid="selected.credit_paid" />
-          <div v-if="selected.refunds?.length || selected.refund_open" class="stack refunds" data-testid="refunds">
-            <div v-for="r in selected.refunds" :key="r.id" class="small">{{ r.method === 'platform' ? t('po.o.deduct_row', { s: money(r.amount, selected.currency), r: r.reason, at: whenText(r.at, selected.timezone) })
-              : t('vd.r.row', { s: money(r.amount, selected.currency), m: r.method, r: r.reason, at: whenText(r.at, selected.timezone) }) }}
-              <span class="muted"> · {{ r.lines.map(l => `${l.name} ×${l.qty}`).join('、') }}</span>
-              <span v-if="r.to_credit" class="tag" data-testid="refund-to-credit-tag">{{ t('co.credit_line') }} {{ money(r.to_credit, selected.currency) }}</span></div>
-            <div v-if="refundDone" class="banner ok small">{{ refundDone }}</div>
-            <button v-if="selected.refund_open" class="btn small" style="align-self:flex-start" data-testid="refund-btn" @click="refundDone = ''; refunding = true">{{ t('vd.r.btn') }}</button>
-          </div>
-          <div v-if="selected.overpaid_owed || selected.overpaid_refunds?.length || overpaidDone" class="stack refunds" data-testid="overpaid">
-            <div v-if="selected.overpaid_owed" class="banner warn stack" data-testid="overpaid-owed">
-              <div><b>{{ overpaidHead(selected) }}</b></div>
-              <div class="small">{{ t(closedOrder(selected) ? 'op.detail_closed' : 'op.detail', { r: money((selected.overpaid ?? 0) + prepaidCost(selected), selected.currency),
-                t: money(prepaidCost(selected), selected.currency), b: money(selected.overpaid_back ?? 0, selected.currency) }) }}</div>
-              <div class="small">{{ t(selected.overpaid_open ? 'op.how' : 'op.wait', { m: howPaid(selected) }) }}</div>
-              <div v-if="selected.overpaid_open"><button class="btn primary small" data-testid="overpaid-btn" @click="overpaidDone = ''; overpaying = true">
-                {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ t('op.btn') }}</button></div>
+            <div class="detail-meta">
+              <span>{{ svcText(selected) }}</span>
+              <span v-if="selected.order_source" data-testid="detail-order-source">{{ t('vo.tag', { s: srcText(selected.order_source) }) }}</span>
+              <span v-else-if="!selected.platform">{{ typeLabel(selected) }}</span>
+              <time :datetime="selected.created_at" data-testid="detail-ordered-at">{{ shortStamp(selected.created_at, selected.timezone, true) }}</time>
+              <span v-if="selected.shift_day" class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span>
             </div>
-            <div v-for="r in selected.overpaid_refunds" :key="r.id" class="small" data-testid="overpaid-row">
-              {{ t('op.row', { s: money(r.amount, selected.currency), m: methodText(r.pay_type, r.method), at: whenText(r.at, selected.timezone) }) }}<template v-if="r.by"> · {{ r.by }}</template><template v-if="r.note"> · {{ r.note }}</template></div>
-            <div v-if="overpaidDone" class="banner ok small">{{ overpaidDone }}</div>
+            <OrderNoLine :no="selected.order_no" />
+            <div v-if="selected.details_changed_at" class="small muted" data-testid="reprint-hint">🖨 {{ t('oe.reprint') }}</div>
           </div>
-          <button v-if="canSpendCredit(selected)" class="btn small" style="align-self:flex-start" data-testid="credit-spend-btn" @click="spending = true">{{ t('sc.s.btn') }}</button>
-          <div v-if="spentNote" class="banner ok small">{{ spentNote }}</div>
-          <MoneyLog v-if="can('order.view')" :key="'ml' + selected.id" :order-id="selected.id" :version="selected.version" :currency="selected.currency" :timezone="selected.timezone" />
-          <div v-if="selected.totals.adj_percent_bp || selected.totals.adj_mode" class="row between adjrow" data-testid="adj-row">
-            <span class="muted">{{ t('ck.adj') }}</span><span>{{ adjText(selected) }}</span></div>
-          <div v-if="selected.payment_status === 'paid' && selected.pay_type" class="row between" data-testid="pay-row">
-            <span class="muted">{{ t('ck.pay_type') }}</span><span>{{ payText(selected) }}
-              <span v-if="selected.pay_check" class="tag" :class="selected.pay_check === 'ok' ? 'ok' : 'bad'" data-testid="pay-check">{{ t('rc.check_tag', { s: t('rc.st.' + selected.pay_check) }) }}<template v-if="selected.pay_check_note"> · {{ selected.pay_check_note }}</template></span></span></div>
-          <div v-if="canAdjust(selected) || (selected.payment_status === 'paid' && selected.service_type !== 'dine_in' && !selected.platform && can('order.handle'))" class="row wrap" style="gap:8px">
-            <button v-if="canAdjust(selected)" class="btn small" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('ck.edit_adj') }}</button>
-            <button v-if="selected.payment_status === 'paid' && selected.service_type !== 'dine_in' && !selected.platform && can('order.handle')" class="btn small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
+          <div class="detail-head-actions">
+            <a class="btn small" :href="`/ticket/${selected.id}`" target="_blank" rel="noopener">{{ t('print') }}</a>
+            <button ref="detailClose" type="button" class="btn small detail-close" :aria-label="t('close')" :title="t('close')"
+              data-testid="order-back" @click="closeOrder">×</button>
+          </div>
+        </header>
+        <div class="detail-scroll">
+          <div class="detail-messages stack">
+            <div v-if="error" class="banner bad" role="alert">{{ error }}</div>
+            <div v-else-if="approvedBy" class="banner ok" data-testid="approved-by">{{ approvedBy }}</div>
+            <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
+            <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
+              <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>
+              <div v-if="selected.aftersale.detail" style="white-space:pre-wrap">{{ selected.aftersale.detail }}</div>
+              <div v-if="selected.aftersale.reply">{{ t('as.d.reply') }}: {{ selected.aftersale.reply }}</div>
+              <template v-if="selected.aftersale.status === 'open'">
+                <div class="small">{{ t('as.d.hint') }}</div>
+                <div class="row wrap">
+                  <template v-if="can('order.aftersale')">
+                  <button class="btn primary small" data-testid="aftersale-resolve" @click="aftersale(selected, 'resolved')">{{ t('as.d.resolve') }}</button>
+                  <button class="btn danger small" data-testid="aftersale-decline" @click="aftersale(selected, 'declined')">{{ t('as.d.decline') }}</button>
+                  </template>
+                  <template v-else>
+                    <button class="btn small need" :title="t('rp.need')" data-testid="aftersale-locked" @click="aftersaleApproved(selected, 'resolved')">🔒 {{ t('as.d.resolve') }} · {{ t('ap.ask') }}</button>
+                    <button class="btn small need" :title="t('rp.need')" @click="aftersaleApproved(selected, 'declined')">🔒 {{ t('as.d.decline') }} · {{ t('ap.ask') }}</button>
+                  </template>
+                </div>
+              </template>
+            </div>
+            <div v-if="selected.relay_id" class="banner info" data-testid="relay-banner">{{ t('od.relay_from', { title: selected.relay_title ?? '' }) }}</div>
+            <div v-if="selected.scheduled_for" class="banner info">{{ t(selected.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} <b>{{ whenText(selected.scheduled_for, selected.timezone) }}</b>
+              <span v-if="selected.release_at"> · {{ t('kitchen_from') }} {{ whenText(selected.release_at, selected.timezone) }}</span></div>
           </div>
 
-          <div v-if="selected.delivery" class="row between">
-            <span class="muted">{{ t('rider') }}</span>
-            <span>{{ selected.delivery.rider_name }} <span class="tag">{{ selected.delivery.status }}</span>
-              <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
-              <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="btn link small" style="margin-inline-start:6px" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">{{ t('rcd.open_chat') }}</router-link></span>
+          <div v-if="!selected.platform || selected.customer_name || selected.address_line" class="detail-info">
+            <section v-if="selected.service_type === 'delivery' && (!selected.platform || selected.address_line)" class="detail-address" data-testid="detail-address">
+              <div class="detail-address-title">
+                <h3>{{ t('od.address') }}</h3>
+                <span v-if="selected.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(selected.zone_name) }">{{ selected.zone_name }}</span>
+              </div>
+              <AddrText v-if="selected.address_line" :o="selected" />
+              <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
+                <span v-if="addrMarked(selected)" class="tag bad">{{ t('oe.tag.addr') }}</span>
+                {{ t('oe.old_addr') }}: <s>{{ oldAddrText(selected) }}</s> <span class="muted">· {{ t('oe.old_at', { time: whenText(selected.old_address.at, selected.timezone) }) }}</span>
+                <template v-if="addrMarked(selected)"> · <b :style="{ color: selected.old_address.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="old-address-rider">{{ selected.old_address.rider_seen_at ? t('oe.rider_seen', { time: whenText(selected.old_address.rider_seen_at, selected.timezone) }) : t('oe.rider_unseen') }}</b></template></div>
+              <div v-if="selected.zone_distance_m"><span class="tag warn" data-testid="outside-zone">{{ t('outside_zone', { n: selected.zone_distance_m }) }}</span></div>
+              <div v-if="selected.address_note" class="small muted">{{ t('address_note') }} · {{ selected.address_note }}</div>
+              <div v-if="selected.dest_lat != null || selected.address_photo" class="detail-links">
+                <a v-if="selected.dest_lat != null" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }} <span aria-hidden="true">↗</span></a>
+                <span v-if="selected.address_photo" data-testid="door-photo"><a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.door_photo') }}</a></span>
+              </div>
+            </section>
+            <section v-else-if="!selected.platform && selected.pickup_code" class="detail-address">
+              <h3>{{ t('pickup_code') }}</h3><b>{{ selected.pickup_code }}</b>
+            </section>
+            <section v-if="!selected.platform || selected.customer_name" class="detail-contact">
+              <h3>{{ t('ch.info_open') }}</h3>
+              <div v-if="contactName(selected) || contactPhone(selected)" class="detail-contact-name" data-testid="order-contact">
+                <b v-if="contactName(selected)">{{ contactName(selected) }}</b>
+                <a v-if="contactPhone(selected)" :href="'tel:' + contactPhone(selected)">{{ contactPhone(selected) }}</a>
+              </div>
+              <div v-if="selected.contact_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ selected.customer_phone }}</div>
+              <div v-if="selected.member_no || selected.placed_by" class="detail-contact-meta small muted" :data-testid="selected.order_source ? 'by-staff' : undefined">
+                <span v-if="selected.member_no">{{ t('vo.member_no') }} <b>{{ memberNo(selected) }}</b></span>
+                <span v-if="selected.placed_by">{{ t('vo.placed_by') }} {{ selected.placed_by }}</span>
+              </div>
+              <div v-if="contactApps(selected).length" class="small muted" data-testid="order-im">
+                <span v-for="(c, i) in contactApps(selected)" :key="c.field"><template v-if="i"> · </template>{{ c.label }} <b>{{ c.value }}</b></span>
+              </div>
+              <div v-if="selected.service_type !== 'dine_in' && !selected.platform" class="detail-links">
+                <router-link data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }">{{ t('ch.contact_customer') }} <span aria-hidden="true">↗</span></router-link>
+              </div>
+            </section>
           </div>
-          <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
-            <a v-if="selected.delivery.rider_phone" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a></div>
-          <div v-if="selected.delivery?.proof_at" class="row between" data-testid="proof-row"><span class="muted">{{ t('rd.proof') }}</span>
-            <a :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof_view') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></div>
-          <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
-          <div v-if="selected.bags" class="row between"><span class="muted">{{ t('bags') }}</span><b>{{ selected.bags }}</b></div>
-          <div v-if="selected.cash" class="row between"><span class="muted">{{ t('collected') }}</span>
-            <span>{{ money(selected.cash.amount_collected, selected.currency) }} · <span class="tag">{{ t('c.' + selected.cash.reconcile_status) }}</span></span></div>
 
-          <div class="row wrap" v-if="selected.acceptance_status === 'pending' && can('order.handle')">
-            <button class="btn primary grow big" data-guide="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
-            <button class="btn danger big" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
+          <div class="detail-messages stack">
+            <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad)" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
+            <div v-if="(editable(selected) && can('order.edit')) || can('order.view')" class="row wrap oe-acts">
+              <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
+              <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" :currency="selected.currency" />
+            </div>
+            <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
+            <ChangeRequestBar v-if="waitingRequest(selected)" :key="'crb' + waitingRequest(selected)!.id" :order="selected"
+              :can-answer="can('order.edit')" @done="requestDone" />
+            <PlatformBlock v-if="selected.platform" :order="selected" @changed="refreshNow" />
+            <div v-if="pendingAddon(selected)" class="banner warn stack" data-testid="addon-pending">
+              <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>
+                <span class="small">⏱ {{ t('ao.pending_left', { n: leftMin(pendingAddon(selected)!.expires_at) }) }}</span></div>
+              <div v-for="(l, i) in pendingAddon(selected)!.lines" :key="i" class="row between small">
+                <span><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}<span v-if="l.options.length" class="muted"> · {{ l.options.map(o => both(o.name, o.name_en)).join(' · ') }}</span>
+                  <span v-if="l.note_tags?.length || l.note" class="muted"> · {{ [...(l.note_tags ?? []).map(x => x.name), l.note].filter(Boolean).join(' · ') }}</span></span>
+                <span>{{ money(l.line_total, selected.currency) }}</span></div>
+              <div class="small">{{ money(pendingAddon(selected)!.total_before ?? 0, selected.currency) }} → <b>{{ money(pendingAddon(selected)!.total_after ?? 0, selected.currency) }}</b></div>
+              <div v-if="can('order.handle')" class="row wrap">
+                <button class="btn primary grow" data-testid="addon-accept" @click="decideAddon(selected, pendingAddon(selected)!.seq, 'accept')">{{ t('ao.accept') }}</button>
+                <button class="btn danger" data-testid="addon-reject" @click="rejecting = !rejecting">{{ t('ao.reject') }}</button>
+              </div>
+              <div v-if="rejecting" class="stack" data-testid="addon-reasons"><span class="small">{{ t('ao.reject_title') }}</span>
+                <div class="row wrap"><button v-for="r in presetSplit('ao.reasons')" :key="r" class="btn small" @click="decideAddon(selected, pendingAddon(selected)!.seq, 'reject', r)">{{ r }}</button></div></div>
+            </div>
           </div>
-          <div class="stack" v-else-if="selected.acceptance_status === 'accepted'">
-            <label class="field" v-if="canAssign(selected)" style="margin:0">
-              <span>{{ selected.delivery ? t('reassign') : t('assign_rider') }}</span>
-              <select :value="selected.delivery?.rider_id ?? 0" @change="assign(selected, $event)">
-                <option :value="0">—</option>
-                <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
-              </select>
-            </label>
-            <div v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</div>
-            <button v-if="canUnassign(selected)" class="btn small" style="align-self:flex-start" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
-            <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
-            <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
-            <button v-if="canCancel(selected) && can('order.cancel')" class="btn danger" data-testid="cancel-order" data-guide="ord-cancel" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
-            <button v-else-if="canCancel(selected)" class="btn need" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
+
+          <div class="detail-grid">
+            <section class="detail-items" aria-labelledby="detail-items-title">
+              <div class="detail-section-head">
+                <h3 id="detail-items-title">{{ t('od.desk_items') }}</h3>
+                <div v-if="detailProgress" class="detail-progress" :class="{ complete: detailProgress.ready === detailProgress.total }">
+                  <progress :value="detailProgress.ready" :max="detailProgress.total" aria-hidden="true"></progress>
+                  <router-link v-if="can('order.progress')" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">
+                    {{ t('kp.order_tag', { a: detailProgress.ready, b: detailProgress.total }) }} <span aria-hidden="true">›</span>
+                  </router-link>
+                  <span v-else>{{ t('kp.order_tag', { a: detailProgress.ready, b: detailProgress.total }) }}</span>
+                </div>
+              </div>
+              <table class="detail-lines">
+                <thead><tr><th scope="col">{{ t('vo.col.item') }}</th><th scope="col">{{ t('vo.col.qty') }}</th><th scope="col">{{ t('vo.col.sum') }}</th><th scope="col" :aria-label="t('ox.ops')"></th></tr></thead>
+                <tbody v-for="g in itemsByBatch(selected)" :key="g.seq">
+                  <tr v-if="grouped(selected)">
+                    <td colspan="4"><div class="bhead" :class="{ add: g.seq > 1 }" data-testid="batch-head">
+                      <b>{{ batchTitle(g.seq) }}</b>
+                      <span v-if="g.batch">{{ whenText(g.batch.at, selected.timezone).split(' ').pop() }} · {{ batchSource(selected, g.batch) }}</span>
+                      <span v-if="g.batch?.round_tags?.length"> · {{ g.batch.round_tags.join(' · ') }}</span>
+                      <span v-if="g.seq > 1 && g.batch?.total_before != null" class="muted"> · {{ money(g.batch.total_before, selected.currency) }} → {{ money(g.batch.total_after ?? 0, selected.currency) }}</span>
+                      <a v-if="g.seq > 1" class="small batch-print" :href="`/ticket/${selected.id}?batch=${g.seq}`" target="_blank" rel="noopener" data-testid="batch-print">{{ t('ao.print_batch') }}</a>
+                    </div></td>
+                  </tr>
+                  <tr v-for="it in g.items" :key="it.id" :class="{ voidline: it.prep_status === 'cancelled' }" data-testid="order-line">
+                    <th scope="row">
+                      <div class="detail-line-name">
+                        <span v-if="baskets(selected)" class="tag info">{{ t('basket_short', { n: it.basket }) }}</span>
+                        <b>{{ it.name }}</b>
+                        <span v-if="unmatchedLine(selected, it)" class="tag bad" data-testid="line-unmatched">{{ t('oa.p.o.tag') }}</span>
+                      </div>
+                      <div v-if="it.name_en && it.name_en !== it.name" class="muted small">{{ it.name_en }}</div>
+                      <div v-if="it.options.length" class="muted small detail-line-options">{{ it.options.map(o => both(o.name, o.name_en)).join(' · ') }}</div>
+                      <KitchenNote :it="it" />
+                      <div v-for="v in voidsOf(selected, it)" :key="v.id" class="small voidnote" data-testid="void-note">{{ voidNote(v, selected.timezone) }}
+                        <a v-if="v.wasted" :href="`/ticket/${selected.id}?void=${v.id}`" target="_blank" rel="noopener">{{ t('vd.print') }}</a>
+                      </div>
+                    </th>
+                    <td>{{ it.qty }}<div v-if="selected.acceptance_status === 'accepted' && it.prep_status !== 'pending'" class="detail-line-state muted">{{ t('i.' + it.prep_status) }}</div></td>
+                    <td class="detail-line-price">{{ money(it.line_total, selected.currency) }}</td>
+                    <td><button v-if="canVoid(selected, it)" type="button" class="btn link small voidbtn" data-testid="void-btn" @click="voiding = it">{{ t('vd.btn') }}</button></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div v-for="b in (selected.batches ?? []).filter(b => b.seq > 1 && b.status !== 'accepted' && b.status !== 'pending')" :key="b.seq" class="small muted" data-testid="batch-dropped">
+                {{ batchTitle(b.seq) }} · {{ t('ao.src.customer') }} · {{ t('ao.st.' + b.status) }}<template v-if="b.reject_reason">（{{ b.reject_reason }}）</template>
+              </div>
+              <div v-if="voidClosed(selected)" class="small muted" data-testid="void-closed">{{ t('vd.closed') }}</div>
+              <details v-if="orderNoteText(selected) || selected.staff_note" class="detail-notes" open>
+                <summary>{{ t('note') }}<span class="detail-chevron" aria-hidden="true"></span></summary>
+                <dl>
+                  <div v-if="orderNoteText(selected)" data-testid="ord-order-note"><dt>{{ t('order_note') }}</dt><dd>{{ orderNoteText(selected) }}</dd></div>
+                  <div v-if="selected.staff_note"><dt>{{ t('vo.d.staff_note') }}</dt><dd>{{ selected.staff_note }}</dd></div>
+                </dl>
+              </details>
+            </section>
+            <section class="detail-money" aria-labelledby="detail-money-title">
+              <div class="detail-section-head">
+                <h3 id="detail-money-title">{{ t('od.desk_amounts') }}</h3>
+                <span class="tag" :class="selected.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(selected.payment_status) }}</span>
+              </div>
+              <TotalsTable :totals="selected.totals" :currency="selected.currency" :delivery="selected.service_type === 'delivery'" :discounts="selected.discounts" :credit-paid="selected.credit_paid" />
+              <div v-if="selected.payment_status === 'paid' && selected.pay_type" class="detail-payment" data-testid="pay-row">
+                {{ payText(selected) }}
+                <span v-if="selected.pay_check" class="tag" :class="selected.pay_check === 'ok' ? 'ok' : 'bad'">{{ t('rc.check_tag', { s: t('rc.st.' + selected.pay_check) }) }}</span>
+                <template v-if="selected.pay_check_note"> · {{ selected.pay_check_note }}</template>
+              </div>
+              <div v-else-if="selected.payment_method || selected.pay_type === 'platform'" class="detail-payment">{{ selected.pay_type === 'platform' ? t('ck.pt.platform') : t(selected.payment_method) }}</div>
+              <div v-if="selected.totals.adj_percent_bp || selected.totals.adj_mode" class="row between adjrow" data-testid="adj-row">
+                <span class="muted">{{ t('ck.adj') }}</span><span>{{ adjText(selected) }}</span>
+              </div>
+              <div v-if="selected.changed?.amount" class="small detail-payment" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
+                · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
+              <div v-if="cashTakeLine(selected)" class="small detail-payment" style="color:#8a5a12" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
+              <div v-if="tenderOf(selected).text" class="small detail-payment" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
+            </section>
+          </div>
+
+          <div class="detail-messages stack">
+            <div v-if="selected.refunds?.length || selected.refund_open" class="stack refunds" data-testid="refunds">
+              <div v-for="r in selected.refunds" :key="r.id" class="small">{{ r.method === 'platform' ? t('po.o.deduct_row', { s: money(r.amount, selected.currency), r: r.reason, at: whenText(r.at, selected.timezone) })
+                : t('vd.r.row', { s: money(r.amount, selected.currency), m: r.method, r: r.reason, at: whenText(r.at, selected.timezone) }) }}
+                <span class="muted"> · {{ r.lines.map(l => `${l.name} ×${l.qty}`).join('、') }}</span>
+                <span v-if="r.to_credit" class="tag" data-testid="refund-to-credit-tag">{{ t('co.credit_line') }} {{ money(r.to_credit, selected.currency) }}</span></div>
+              <div v-if="refundDone" class="banner ok small">{{ refundDone }}</div>
+              <button v-if="selected.refund_open" class="btn small" style="align-self:flex-start" data-testid="refund-btn" @click="refundDone = ''; refunding = true">{{ t('vd.r.btn') }}</button>
+            </div>
+            <div v-if="selected.overpaid_owed || selected.overpaid_refunds?.length || overpaidDone" class="stack refunds" data-testid="overpaid">
+              <div v-if="selected.overpaid_owed" class="banner warn stack" data-testid="overpaid-owed">
+                <div><b>{{ overpaidHead(selected) }}</b></div>
+                <div class="small">{{ t(closedOrder(selected) ? 'op.detail_closed' : 'op.detail', { r: money((selected.overpaid ?? 0) + prepaidCost(selected), selected.currency),
+                  t: money(prepaidCost(selected), selected.currency), b: money(selected.overpaid_back ?? 0, selected.currency) }) }}</div>
+                <div class="small">{{ t(selected.overpaid_open ? 'op.how' : 'op.wait', { m: howPaid(selected) }) }}</div>
+                <div v-if="selected.overpaid_open"><button class="btn primary small" data-testid="overpaid-btn" @click="overpaidDone = ''; overpaying = true">
+                  {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ t('op.btn') }}</button></div>
+              </div>
+              <div v-for="r in selected.overpaid_refunds" :key="r.id" class="small" data-testid="overpaid-row">
+                {{ t('op.row', { s: money(r.amount, selected.currency), m: methodText(r.pay_type, r.method), at: whenText(r.at, selected.timezone) }) }}<template v-if="r.by"> · {{ r.by }}</template><template v-if="r.note"> · {{ r.note }}</template></div>
+              <div v-if="overpaidDone" class="banner ok small">{{ overpaidDone }}</div>
+            </div>
+            <div v-if="spentNote" class="banner ok small">{{ spentNote }}</div>
+            <div v-if="selected.delivery" class="row between">
+              <span class="muted">{{ t('rider') }}</span>
+              <span>{{ selected.delivery.rider_name }} <span class="tag">{{ selected.delivery.status }}</span>
+                <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
+                <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="btn link small" style="margin-inline-start:6px" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">{{ t('rcd.open_chat') }}</router-link></span>
+            </div>
+            <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
+              <a v-if="selected.delivery.rider_phone" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a></div>
+            <div v-if="selected.delivery?.proof_at" class="row between" data-testid="proof-row"><span class="muted">{{ t('rd.proof') }}</span>
+              <a :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof_view') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></div>
+            <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
+            <div v-if="selected.bags" class="row between"><span class="muted">{{ t('bags') }}</span><b>{{ selected.bags }}</b></div>
+            <div v-if="selected.cash" class="row between"><span class="muted">{{ t('collected') }}</span>
+              <span>{{ money(selected.cash.amount_collected, selected.currency) }} · <span class="tag">{{ t('c.' + selected.cash.reconcile_status) }}</span></span></div>
             <template v-if="failed(selected)">
               <div class="banner warn">{{ t('failed_hint') }}</div>
               <div class="row wrap">
                 <select :value="redeliverTo || selected.delivery?.rider_id || 0" :aria-label="t('choose_rider')" style="flex:1 1 160px" @change="redeliverTo = Number(($event.target as HTMLSelectElement).value)">
+                  <option :value="0">—</option>
                   <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
                 </select>
                 <button class="btn primary" @click="redeliver(selected)">{{ t('redeliver') }}</button>
               </div>
               <button class="btn danger" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
             </template>
+            <section v-if="moneyLogOpen && can('order.view')" ref="moneyLogBox" class="detail-history stack" id="detail-money-history" aria-labelledby="detail-history-title">
+              <div class="detail-section-head">
+                <h3 id="detail-history-title">{{ t('ml.btn') }}</h3>
+                <button type="button" class="btn link small detail-close" :aria-label="t('close')" @click="moneyLogOpen = false; detailActions?.querySelector('summary')?.focus()">×</button>
+              </div>
+              <MoneyLog :order-id="selected.id" :version="selected.version" :currency="selected.currency" :timezone="selected.timezone" />
+            </section>
           </div>
         </div>
-      </div>
-      <div v-else-if="orders.length" class="detail card muted nopick">{{ t('pick_order') }}</div>
+        <footer class="detail-footer">
+          <details v-if="detailOptions" ref="detailActions" class="detail-more">
+            <summary class="btn small" data-testid="detail-more" :data-guide="canCancel(selected) && can('order.cancel') ? 'ord-cancel' : undefined">
+              <MxIcon name="dots" :size="15" />{{ t('ix.a_actions') }}
+            </summary>
+            <div class="detail-action-list" @click="closeDetailActions(true)">
+              <button v-if="can('order.view')" type="button" class="btn link small" data-testid="money-log-btn"
+                :aria-expanded="moneyLogOpen" :aria-controls="moneyLogOpen ? 'detail-money-history' : undefined"
+                @click="moneyLogOpen = !moneyLogOpen">{{ t('ml.btn') }}</button>
+              <button v-if="canAdjust(selected)" type="button" class="btn link small" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('ck.edit_adj') }}</button>
+              <button v-if="canRecordPay(selected)" type="button" class="btn link small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
+              <button v-if="canSpendCredit(selected)" type="button" class="btn link small" data-testid="credit-spend-btn" @click="spending = true">{{ t('sc.s.btn') }}</button>
+              <button v-if="canCancel(selected) && can('order.cancel')" type="button" class="btn link small detail-cancel" data-testid="cancel-order" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
+              <button v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
+            </div>
+          </details>
+          <span class="detail-fulfillment muted">{{ t('p.' + selected.packing_status) }} · {{ t('f.' + selected.fulfillment_status) }}</span>
+          <div class="detail-footer-actions">
+            <template v-if="selected.acceptance_status === 'pending' && can('order.handle')">
+              <button class="btn danger small" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
+              <button class="btn primary small" data-guide="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
+            </template>
+            <template v-else-if="selected.acceptance_status === 'accepted'">
+              <select v-if="canAssign(selected)" class="detail-rider" :aria-label="t(selected.delivery ? 'reassign' : 'assign_rider')"
+                :value="selected.delivery?.rider_id ?? 0" @change="assign(selected, $event)">
+                <option :value="0">{{ t('assign_rider') }}</option>
+                <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
+              </select>
+              <span v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</span>
+              <button v-if="canUnassign(selected)" class="btn small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
+              <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
+              <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary small" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
+            </template>
+            <div v-if="canAdd(selected)" data-testid="addon-box">
+              <router-link v-if="selected.addon?.open" class="btn primary small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
+                :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
+              <span v-else class="small muted" data-testid="addon-closed">{{ t('ao.closed') }}</span>
+            </div>
+          </div>
+        </footer>
+      </section>
     </div>
-    <AdjustSheet v-if="adjFor" :currency="adjFor.currency" :reasons="payOpts?.reasons" :initial="adjInitial(adjFor)" :preview="adjPreview"
-      :only-down="adjFor.adjust_departed || adjFor.payment_status === 'paid'"
-      @close="adjFor = null" @apply="saveAdjust" />
-    <div v-if="payFor" class="drawer-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40" @click="payFor = null"></div>
-    <div v-if="payFor" class="card stack paybox" data-testid="pay-dialog">
-      <h2 style="margin:0;font-size:17px">{{ t('ck.record_pay') }} · {{ payFor.public_no }}</h2>
-      <PayPicker v-model="payPick" :options="payOpts" />
-      <div class="row" style="justify-content:flex-end;gap:8px">
-        <button class="btn" @click="payFor = null">{{ t('ck.cancel') }}</button>
-        <button class="btn primary" :disabled="payPick.type === 'online' && !payPick.channel_id" data-testid="pay-save" @click="savePay">{{ t('ck.save') }}</button>
-      </div>
-    </div>
-    <VoidSheet v-if="voiding && selected" :item="voiding" :branch-id="bid" :currency="selected.currency" @done="voided" @close="voiding = null" />
-    <CreditSpend v-if="spending && selected" :order="selected" @done="spent" @close="spending = false" />
-    <RefundSheet v-if="refunding && selected" :order="selected" :branch-id="bid" @done="refunded" @close="refunding = false" />
-    <OverpaidSheet v-if="overpaying && selected" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.overpaid_owed ?? 0" :currency="selected.currency"
-      :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />
-    <div v-if="voidDone" class="vdone-mask" @click.self="voidDone = null">
-      <div class="card stack vdone" data-testid="void-done">
-        <h3 style="margin:0">{{ t('vd.done') }} · {{ voidDone.v.name }} ×{{ voidDone.v.qty }}</h3>
-        <div class="small muted">{{ t('vd.done_hint') }}</div>
-        <textarea v-model="voidDone.text" rows="5" data-testid="void-message"></textarea>
+    <div v-if="sheetOpen" ref="sheetLayer" class="order-sheet-layer" @keydown.tab="keepFocus">
+      <AdjustSheet v-if="adjFor" :currency="adjFor.currency" :reasons="payOpts?.reasons" :initial="adjInitial(adjFor)" :preview="adjPreview"
+        :only-down="adjFor.adjust_departed || adjFor.payment_status === 'paid'"
+        @close="adjFor = null" @apply="saveAdjust" />
+      <div v-if="payFor" class="drawer-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40" @click="payFor = null"></div>
+      <div v-if="payFor" class="card stack paybox" data-testid="pay-dialog">
+        <h2 style="margin:0;font-size:17px">{{ t('ck.record_pay') }} · {{ payFor.public_no }}</h2>
+        <PayPicker v-model="payPick" :options="payOpts" />
         <div class="row" style="justify-content:flex-end;gap:8px">
-          <a v-if="voidDone.v.wasted" class="btn" :href="`/ticket/${voidDone.order.id}?void=${voidDone.v.id}`" target="_blank" rel="noopener">{{ t('vd.print') }}</a>
-          <button class="btn" @click="copyVoid">{{ voidDone.copied ? t('vd.copied') : t('vd.copy') }}</button>
-          <button class="btn primary" data-testid="void-done-ok" @click="voidDone = null">{{ t('vd.close') }}</button></div>
+          <button class="btn" @click="payFor = null">{{ t('ck.cancel') }}</button>
+          <button class="btn primary" :disabled="payPick.type === 'online' && !payPick.channel_id" data-testid="pay-save" @click="savePay">{{ t('ck.save') }}</button>
+        </div>
       </div>
+      <VoidSheet v-if="voiding && selected" :item="voiding" :branch-id="bid" :currency="selected.currency" @done="voided" @close="voiding = null" />
+      <CreditSpend v-if="spending && selected" :order="selected" @done="spent" @close="spending = false" />
+      <RefundSheet v-if="refunding && selected" :order="selected" :branch-id="bid" @done="refunded" @close="refunding = false" />
+      <OverpaidSheet v-if="overpaying && selected" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.overpaid_owed ?? 0" :currency="selected.currency"
+        :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />
+      <div v-if="voidDone" class="vdone-mask" @click.self="voidDone = null">
+        <div class="card stack vdone" data-testid="void-done">
+          <h3 style="margin:0">{{ t('vd.done') }} · {{ voidDone.v.name }} ×{{ voidDone.v.qty }}</h3>
+          <div class="small muted">{{ t('vd.done_hint') }}</div>
+          <textarea v-model="voidDone.text" rows="5" data-testid="void-message"></textarea>
+          <div class="row" style="justify-content:flex-end;gap:8px">
+            <a v-if="voidDone.v.wasted" class="btn" :href="`/ticket/${voidDone.order.id}?void=${voidDone.v.id}`" target="_blank" rel="noopener">{{ t('vd.print') }}</a>
+            <button class="btn" @click="copyVoid">{{ voidDone.copied ? t('vd.copied') : t('vd.copy') }}</button>
+            <button class="btn primary" data-testid="void-done-ok" @click="voidDone = null">{{ t('vd.close') }}</button></div>
+        </div>
+      </div>
+      <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
+      <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
     </div>
-    <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
-    <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
   </div>
 </template>
 
 <style scoped>
+.orders-page { max-width: none; }
 .oe-acts { gap: 8px; align-items: flex-start; }
 .oldaddr { margin-top: 4px; color: #6b7280; }
 .oldaddr.marked { color: inherit; background: #fff1f0; border: 1px solid #f5c2bd; border-radius: 8px; padding: 6px 8px; }
-.ord-brands { margin-bottom: 8px; }
-.ottabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.onfind { display: flex; flex-direction: column; gap: 6px; margin-block-end: 12px; }
+.onhits { display: flex; flex-wrap: wrap; gap: 6px; }
+.onhit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); cursor: pointer; font-variant-numeric: tabular-nums; }
+.onhit.sel { border-color: var(--brand); }
+.orders-head, .orders-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-block-end: 12px; }
+.orders-head { justify-content: space-between; }
+.orders-head h1 { margin: 0; font-size: 23px; line-height: 1.3; }
+.orders-actions .check { margin: 0; }
+.orders-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); margin: 0 0 12px;
+  background: #fbf4e9; border: 1px solid #e5d7c6; border-radius: 9px; }
+.orders-overview > div { padding: 10px 14px; border-inline-start: 1px solid #e5d7c6; }
+.orders-overview > div:first-child { border-inline-start: 0; }
+.orders-overview dt, .order-date-filter label { color: var(--muted); font-size: 12px; }
+.orders-overview dd { margin: 2px 0 0; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.orders-toolbar { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); }
+.order-date-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.order-date-filter label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.order-date-filter input, .order-search { border: 1px solid var(--line); border-radius: 6px; background: var(--card);
+  color: var(--ink); padding: 5px 8px; min-height: 32px; font: inherit; font-size: 13px; }
+.order-search { flex: 0 1 250px; min-width: 0; margin-inline-start: auto; }
+.ord-brands { margin: 0; }
+.ottabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .ottabs button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ottabs button.on { border-color: var(--brand); color: var(--brand); }
 .ottag { color: #fff; border: 0; }
 .wsdot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
 .paybox { position: fixed; left: 50%; top: 16vh; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); z-index: 41; }
 .adjrow span:last-child { color: #8a5a12; text-align: end; }
-.voidline > .grow > b, .voidline > .grow { text-decoration: line-through; color: var(--muted); }
-.voidline .voidnote, .voidline :deep(*) { text-decoration: none; }
+.voidline .detail-line-name b, .voidline .detail-line-price { text-decoration: line-through; color: var(--muted); }
 .voidnote { color: #b42318; text-decoration: none; display: inline-block; width: 100%; }
 .voidnote a { margin-inline-start: 6px; }
-.voidbtn { color: #b42318; border-color: #f1b4ae; }
+.voidbtn { color: #a43a27; }
 .refunds { border-top: 1px dashed var(--line); padding-top: 8px; }
 .vdone-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .vdone { width: min(440px, 100%); }
 .vdone textarea { width: 100%; font: inherit; }
-.cp-tag { cursor: pointer; border: 1px solid currentColor; }
-.desk { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 14px; align-items: start; }
-.list { display: flex; flex-direction: column; gap: 10px; }
-.ord { text-align: start; cursor: pointer; width: 100%; }
-.onfind { display: flex; flex-direction: column; gap: 6px; }
-.onfind input { width: 100%; }
-.onhit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); cursor: pointer; font-variant-numeric: tabular-nums; }
-.onhit.sel { border-color: var(--brand); }
-.ord.sel { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
-.ord.pend { border-inline-start: 5px solid var(--warn); }
-.detail { position: sticky; top: calc(var(--shell-top, 0px) + 14px); max-width: 640px; }
-.nopick { text-align: center; padding: 48px 16px; }
+.list { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.orders-register { --register-width: 1020px; --register-row: 44px; --register-paper: #fff; --register-stripe: #f7f6f4;
+  display: flex; flex-direction: column; overflow-x: auto; min-height: 44vh; border: 1px solid var(--line); border-radius: 9px; background: var(--register-paper); }
+.orders-register:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.orders-table { width: 100%; min-width: var(--register-width); border-spacing: 0; font-size: 13px; }
+.orders-table thead { background: #4a3634; color: #fff7ee; }
+.orders-table th, .orders-table td { padding: 9px 11px; text-align: start; vertical-align: top; }
+.orders-table thead th { font-size: 12px; font-weight: 650; white-space: nowrap; }
+.orders-table .order-amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.orders-table :is(tbody th, td) { border-block-end: 1px solid var(--line); }
+.ord { cursor: pointer; background: var(--register-paper); }
+.ord:nth-child(even) { background: var(--register-stripe); }
+.ord:hover { background: #fcf1e4; }
+.ord.sel { background: #f8e7db; }
+.ord.pend .order-id, .ord.sel .order-id { box-shadow: inset 3px 0 0 var(--brand); }
+.ord.pend:dir(rtl) .order-id, .ord.sel:dir(rtl) .order-id { box-shadow: inset -3px 0 0 var(--brand); }
+.order-id { min-width: 132px; font-weight: 400; }
+.order-id > b { display: block; color: var(--brand); overflow-wrap: anywhere; }
+.order-time { min-width: 130px; font-variant-numeric: tabular-nums; }
+.order-person { min-width: 92px; overflow-wrap: anywhere; }
+.order-address { min-width: 166px; overflow-wrap: anywhere; }
+.order-zone { display: inline-block; margin-block-end: 3px; padding: 1px 6px; border-radius: 5px;
+  border: 1px solid hsl(var(--zone-hue) 50% 65%); background: hsl(var(--zone-hue) 58% 92%);
+  color: hsl(var(--zone-hue) 55% 24%); font-size: 11.5px; font-weight: 650; }
+.order-address :deep(.addr-text) { display: block; }
+.order-state { width: 190px; min-width: 150px; }
+.order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.order-id .order-tags { margin-block-start: 4px; }
+.order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
+.order-pending-addon { display: block; color: #8a5a12; margin-block-start: 4px; }
+.order-details { white-space: nowrap; }
+.orders-table .orders-empty { padding: 16px 12px; color: var(--muted); }
+.orders-grid-fill { --fill-first: var(--register-paper); --fill-second: var(--register-stripe);
+  flex: 1 0 88px; min-width: var(--register-width); background:
+    repeating-linear-gradient(to bottom, transparent 0 calc(var(--register-row) - 1px), var(--line) calc(var(--register-row) - 1px) var(--register-row)),
+    repeating-linear-gradient(to bottom, var(--fill-first) 0 var(--register-row), var(--fill-second) var(--register-row) calc(2 * var(--register-row))); }
+.orders-grid-fill.starts-shaded { --fill-first: var(--register-stripe); --fill-second: var(--register-paper); }
+.detail-mask { position: fixed; inset: 0; z-index: 51; display: grid; place-items: center; padding: 16px;
+  overflow: hidden; overscroll-behavior: contain;
+  background: rgba(31, 24, 20, .42); }
+.detail { --detail-paper: #fffdf9; --detail-muted: #6e625b; --detail-quiet: #f9f7f3; --detail-money: #faf4ec; --detail-border: #e9dfd4; --detail-accent: #953c27;
+  width: min(720px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
+  padding: 0; background: var(--detail-paper); border-color: var(--detail-border); border-radius: 15px;
+  box-shadow: 0 16px 48px rgba(31, 24, 20, .24); }
+.detail h2, .detail h3, .detail dl, .detail dd { margin: 0; }
+.detail h3 { font-size: 14px; line-height: 1.4; }
+.detail-head { flex: none; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  padding: 16px 19px 14px; border-block-end: 1px solid var(--detail-border); }
+.detail-identity { min-width: 0; }
+.detail-kicker, .detail-meta, .detail-fulfillment { color: var(--detail-muted); font-size: 12px; }
+.detail-kicker { font-weight: 600; }
+.detail-title, .detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; }
+.detail-title { margin-block: 3px 5px; }
+.detail-title h2 { font-size: clamp(20px, 4vw, 27px); line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.detail-meta time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.detail-meta > span + span:not(.tag)::before { content: '·'; margin-inline-end: 9px; }
+.detail-head-actions, .detail-footer-actions { display: flex; align-items: center; gap: 7px; }
+.detail-head-actions .btn, .detail-footer .btn, .detail-rider { min-height: 34px; border-radius: 7px; }
+.detail-head-actions .btn { white-space: nowrap; }
+.detail-close { min-width: 34px; font-size: 21px; line-height: 1; }
+.detail-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.detail-info { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 12px 15px;
+  background: var(--detail-quiet); border-block-end: 1px solid var(--detail-border); padding: 12px 19px; }
+.detail-info > :only-child { grid-column: 1 / -1; }
+.detail-address, .detail-contact { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.detail-address-title, .detail-contact-name, .detail-contact-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.detail-address-title .order-zone { margin: 0; }
+.detail-contact:not(:only-child) { border-inline-start: 1px solid var(--detail-border); padding-inline-start: 15px; }
+.detail-contact-name a { font-weight: 680; color: var(--ink); font-variant-numeric: tabular-nums; }
+.detail-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 650; }
+.detail-links a { color: var(--detail-accent); }
+.detail-messages { padding: 10px 19px; }
+.detail-messages:empty { display: none; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(190px, 1fr); gap: 16px; align-items: start; padding: 16px 19px; }
+.detail-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.detail-items > .detail-section-head { min-height: 27px; }
+.detail-progress { display: flex; gap: 5px; align-items: center; color: var(--detail-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.detail-progress a { color: inherit; }
+.detail-progress.complete { color: #28704c; }
+.detail-progress progress { inline-size: 24px; block-size: 4px; border: 0; background: var(--detail-border); border-radius: 4px; overflow: hidden; }
+.detail-progress progress::-webkit-progress-bar { background: var(--detail-border); }
+.detail-progress progress::-webkit-progress-value { background: #458665; }
+.detail-progress progress::-moz-progress-bar { background: #458665; }
+.detail-lines { width: 100%; margin-block: 5px 0; border-collapse: collapse; font-size: 12px; }
+.detail-lines th, .detail-lines td { vertical-align: top; text-align: start; padding: 8px 5px; }
+.detail-lines th:first-child { padding-inline-start: 7px; }
+.detail-lines thead { background: var(--detail-quiet); color: var(--detail-muted); }
+.detail-lines thead th { font-size: 11px; font-weight: 650; white-space: nowrap; }
+.detail-lines tbody th { font-weight: 400; }
+.detail-lines tbody td, .detail-lines tbody th { border-block-end: 1px solid var(--detail-border); }
+.detail-lines tr > :nth-child(2) { text-align: center; }
+.detail-lines tr > :nth-child(3) { text-align: end; }
+.detail-lines td:not([colspan]) { font-variant-numeric: tabular-nums; }
+.detail-lines tr > :last-child:not([colspan]) { padding-inline-end: 0; }
+.detail-lines .voidbtn { min-height: 24px; padding: 0 4px; white-space: nowrap; }
+.detail-line-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+.detail-line-options { margin-block-start: 3px; }
+.detail-line-price { white-space: nowrap; font-weight: 680; }
+.detail-line-state { margin-block-start: 3px; font-size: 11px; }
+.detail-notes, .detail-money { background: var(--detail-quiet); border-radius: 8px; }
+.detail-notes { margin-block-start: 9px; padding: 6px 9px; font-size: 12px; }
+.detail-notes summary, .detail-more summary { list-style: none; }
+.detail-notes summary::-webkit-details-marker, .detail-more summary::-webkit-details-marker { display: none; }
+.detail-notes summary { display: flex; justify-content: space-between; align-items: center; min-height: 24px; cursor: pointer; font-weight: 650; }
+.detail-chevron { display: inline-block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.detail-notes[open] .detail-chevron { transform: rotate(225deg); }
+.detail-notes dl { display: grid; gap: 4px; padding-block: 3px; }
+.detail-notes dl div { display: flex; gap: 6px 10px; }
+.detail-notes dt { flex: none; color: var(--detail-muted); }
+.detail-notes dd { white-space: pre-wrap; }
+.detail-money { background: var(--detail-money); border: 1px solid var(--detail-border); padding: 11px 12px; font-size: 12px; }
+.detail-money :deep(.totals) { margin-block-start: 7px; }
+.detail-money :deep(.totals .sum td) { border-color: var(--detail-border); font-size: 14px; }
+.detail-money :deep(.totals .sum td:last-child) { color: var(--detail-accent); font-size: 24px; letter-spacing: -.03em; }
+.detail-money :deep(.totals td:last-child) { white-space: nowrap; }
+.detail-payment { margin-block-start: 3px; color: var(--detail-muted); }
+.detail-money .adjrow { margin-block-start: 6px; }
+.detail-history { scroll-margin-block: 10px; border: 1px solid var(--detail-border); background: var(--detail-quiet); border-radius: 8px; padding: 8px 10px; }
+.detail-footer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; padding: 10px 19px;
+  background: var(--detail-quiet); border-block-start: 1px solid var(--detail-border); border-radius: 0 0 15px 15px; }
+.detail-footer-actions { flex-wrap: wrap; margin-inline-start: auto; }
+.detail-footer .btn.primary { background: #a23e29; border-color: #a23e29; color: #fff8f2; }
+.detail-footer .btn.primary:hover { background: #8d321f; border-color: #8d321f; }
+.detail-rider { width: min(155px, 100%); padding: 5px 8px; font: inherit; font-size: 12px; background: var(--detail-paper); color: var(--ink); border: 1px solid var(--detail-border); }
+.detail-more { position: relative; }
+.detail-more[open] summary { background: var(--detail-money); }
+.detail-action-list { position: absolute; z-index: 2; inset-inline-start: 0; bottom: calc(100% + 6px); display: grid;
+  padding: 4px; min-width: max-content; max-width: min(300px, calc(100vw - 46px)); border: 1px solid var(--detail-border); border-radius: 8px;
+  background: var(--detail-paper); box-shadow: 0 5px 20px rgba(31, 24, 20, .16); }
+.detail-action-list .btn { justify-content: flex-start; padding-inline: 9px; color: var(--ink); text-align: start; }
+.detail-action-list .btn:hover { background: var(--detail-quiet); }
+.detail-action-list .detail-cancel { border-block-start: 1px solid var(--detail-border); color: var(--detail-accent); border-radius: 0 0 6px 6px; }
+.order-sheet-layer { position: relative; z-index: 52; }
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
-.addonbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .bhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 12.5px; color: var(--muted); padding: 4px 0 2px; border-bottom: 1px dashed var(--line); }
 .bhead.add b { color: #b45309; }
-.backlist { display: none; align-self: flex-start; }
-/* on a phone the list and the order take turns on the screen */
+.batch-print { margin-inline-start: auto; }
 @media (max-width: 767px) {
-  .desk { grid-template-columns: 1fr; } .detail { position: static; max-width: none; }
-  .desk.picked .list, .nopick { display: none; }
-  .backlist { display: inline-flex; margin: -4px 0 -6px -4px; }
+  .detail-mask { padding: 8px; }
+  .detail { max-height: calc(100dvh - 16px); }
+  .order-search { margin-inline-start: 0; flex-grow: 1; }
+}
+@media (max-width: 575px) {
+  .detail-head, .detail-info, .detail-messages, .detail-grid, .detail-footer { padding-inline: 12px; }
+  .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 410px) {
+  .detail-info { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .detail-contact:not(:only-child) { padding: 8px 0 0; border-inline-start: 0; border-block-start: 1px solid var(--detail-border); }
+  .detail-footer-actions { margin-inline-start: 0; }
 }
 .guidecard { display: flex; gap: 10px; align-items: center; background: #fff7e8; border: 1px solid #f0c98d; color: #5c1a0f; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; text-decoration: none; font-size: 14.5px; }
 .guidecard b { color: #8c2214; white-space: nowrap; }
