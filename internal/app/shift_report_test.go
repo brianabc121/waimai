@@ -120,6 +120,8 @@ func shiftsAddUp(t *testing.T, r *app.ShiftDayReport) {
 		sum.Cash.StoredIn += k.Cash.StoredIn
 		sum.Cash.StoredOut += k.Cash.StoredOut
 		sum.Cash.Expected += k.Cash.Expected
+		sum.Cash.FloatOut += k.Cash.FloatOut
+		sum.Cash.FloatIn += k.Cash.FloatIn
 		sum.Discounts.Total += k.Discounts.Total
 		sum.Stored.Paid += k.Stored.Paid
 		sum.Stored.Bonus += k.Stored.Bonus
@@ -146,7 +148,7 @@ func shiftsAddUp(t *testing.T, r *app.ShiftDayReport) {
 	}
 	if sum.Cash.Counter != k.Cash.Counter || sum.Cash.RiderCollected != k.Cash.RiderCollected || sum.Cash.RiderReturned != k.Cash.RiderReturned ||
 		sum.Cash.Refunded != k.Cash.Refunded || sum.Cash.StoredIn != k.Cash.StoredIn || sum.Cash.StoredOut != k.Cash.StoredOut ||
-		sum.Cash.Expected != k.Cash.Expected {
+		sum.Cash.Expected != k.Cash.Expected || sum.Cash.FloatOut != k.Cash.FloatOut || sum.Cash.FloatIn != k.Cash.FloatIn {
 		t.Fatalf("the shifts' drawers %+v do not add up to the day's %+v", sum.Cash, k.Cash)
 	}
 	var total int64

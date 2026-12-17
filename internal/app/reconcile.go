@@ -161,13 +161,22 @@ type ReconCash struct {
 	// less what of it was undone.
 	SupplierOut int64 `json:"supplier_out"`
 	SupplierIn  int64 `json:"supplier_in"`
+	// FloatOut is the change float given to riders from the drawer; FloatIn
+	// what of floats came back into it, with gaps handed in after all
+	// (LQ8, docs/CASH_CHANGE_DESIGN.md §5.4). FloatOwed is all that is out
+	// now and the gaps not settled, of any day (Reconcile.Floats by rider).
+	// Not takings.
+	FloatOut  int64 `json:"float_out"`
+	FloatIn   int64 `json:"float_in"`
+	FloatOwed int64 `json:"float_owed"`
 	// Expected is what the drawer should hold: cash at the store plus what
 	// riders handed in, less cash refunds, plus stored value in cash less
 	// stored value paid back in cash, plus cash taken in advance beyond what
 	// the orders came to and not given back, plus cards sold in cash less
 	// cards given back in cash, plus cash tips, less cash paid for claims,
 	// less cash paid to the staff and to suppliers, plus cash the staff
-	// handed back and suppliers gave back.
+	// handed back and suppliers gave back, less the riders' floats given
+	// plus what of them came back.
 	Expected int64 `json:"expected"`
 }
 
@@ -315,6 +324,9 @@ type Reconcile struct {
 	Couriers ReconCouriers `json:"couriers"`
 	// Staff is the money between the store and its staff (whole store only).
 	Staff ReconStaff `json:"staff"`
+	// Floats is the riders' change float out now and the gaps not settled,
+	// by rider (whole store only, LQ8).
+	Floats []ReconFloat `json:"floats"`
 	// paying the suppliers of the goods taken in (进货付款, the whole store
 	// only, KC15)
 	Suppliers ReconSuppliers `json:"suppliers"`
@@ -371,7 +383,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		return nil, err
 	}
 	out := &Reconcile{Timezone: b.Timezone, From: from, To: to, Currency: b.Currency, Rows: []ReconRow{}, Whole: brands == nil,
-		Brands: []ReconBrand{}}
+		Brands: []ReconBrand{}, Floats: []ReconFloat{}}
 	rows, err := a.DB.Query(ctx, `SELECT `+payTypeSQL+` AS pt, COALESCE(o.pay_channel_id, 0),
 			CASE WHEN `+payTypeSQL+` = 'platform' THEN COALESCE(o.platform_id, 0) ELSE 0 END,
 			COALESCE(max(c.name), max(dp.name), max(o.pay_method), ''), COALESCE(max(c.names::text), max(dp.names::text), '{}'),
@@ -557,6 +569,9 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		if err := supplierRecon(ctx, a.DB, branchID, w, &out.Suppliers); err != nil {
 			return nil, err
 		}
+		if out.Floats, err = floatRecon(ctx, a.DB, branchID, w, &out.Cash); err != nil {
+			return nil, err
+		}
 	}
 	out.Net = out.Total - out.Refunds.Total
 	out.Cash.StoredIn = out.Stored.Cash - out.Stored.RevokedCash
@@ -570,7 +585,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.SupplierIn = out.Suppliers.RefundCash - out.Suppliers.RefundBack
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
 		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
-		out.Cash.SupplierOut + out.Cash.SupplierIn
+		out.Cash.SupplierOut + out.Cash.SupplierIn - out.Cash.FloatOut + out.Cash.FloatIn
 	// coupons the store paid for; and of what the store gave, what the head
 	// office pays for (LS4, docs/CHAIN_DESIGN.md §10.1)
 	if err := a.DB.QueryRow(ctx, `SELECT

@@ -1306,7 +1306,13 @@ func (s *Server) listCash(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"collections": cash, "overpaid": over})
+	// the riders' change floats: out, short, and the last ones back (LQ9)
+	floats, err := s.App.ListFloats(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"collections": cash, "overpaid": over, "floats": floats})
 }
 
 // settleShort closes an order the rider collected too little for: the store
