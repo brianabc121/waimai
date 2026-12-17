@@ -21,6 +21,8 @@ import '../orderFields'
 import OrderEditPanel from './OrderEditPanel.vue'
 import DispatchBack from './DispatchBack.vue'
 import DispatchCourier from './DispatchCourier.vue'
+import DispatchFloat from './DispatchFloat.vue'
+import { whenBack } from '../riderFloat'
 import '../orders'
 
 const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
@@ -228,9 +230,17 @@ const backing = computed(() => {
   if (!backFor.value) return null
   const r = riders.value.find(x => x.id === backFor.value)
   const g = groups.value.find(x => x.id === backFor.value)
-  return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, orders: g?.orders ?? [] }
+  return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, taken: r?.cash_taken ?? 0,
+    float: r?.float ?? 0, orders: g?.orders ?? [] }
 })
 function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
+
+// ---- the riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, LQ8–LQ10): who keeps the cash gives it; the owner
+// sets how much and when it comes back ----
+const floatFor = ref(0)
+const floatSet = ref(false)
+const floatRider = computed(() => floatFor.value ? riders.value.find(x => x.id === floatFor.value) : undefined)
+function floatDone(msg: string) { floatFor.value = 0; floatSet.value = false; say(msg); void refreshNow() }
 
 // ---- an outside courier (§20, Q13, PS5, PS6) ----
 const couriering = ref(false)
@@ -350,6 +360,8 @@ const when = (iso: string) => whenText(iso, tz.value)
           <button type="button" class="btn small" data-testid="dp-sound" @click="toggleSound">{{ sound ? t('dsp.sound_on') : t('dsp.sound_off') }}</button>
           <button v-if="can('settings')" type="button" class="btn small" data-testid="dp-trip-max" @click="setTripMax">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</button>
           <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
+          <button v-if="can('settings') && board" type="button" class="btn small" data-testid="dp-float-set" @click="floatSet = true">{{ t('rf.s.btn', {
+            s: board.float.default ? money(board.float.default, cur) : t('rf.s.none'), when: whenBack(board.float.return) }) }}</button>
           <router-link class="btn small" to="/merchant/orders">{{ t('dsp.to_orders') }} ›</router-link>
         </div>
       </div>
@@ -381,15 +393,22 @@ const when = (iso: string) => whenText(iso, tz.value)
           <span class="tx">
             <b><i class="d-dot" :class="r.state"></i>{{ r.display_name }}<span v-if="r.next" class="next">{{ t('dsp.r.next') }}</span></b>
             <small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
-            <small v-if="r.cash_held" class="cash" data-testid="dp-rider-cash">{{ t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
+            <small v-if="r.cash_held" class="cash" data-testid="dp-rider-cash">{{ r.float ? t('rf.held', { s: money(r.cash_held, cur), f: money(r.float, cur) }) : t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
               <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-hand-in" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small>
+            <small v-if="r.no_float || (keepsCash && r.float_short)" class="fl" data-testid="dp-rider-float">
+              <em v-if="r.no_float" class="d-nofl">{{ t('rf.no_float') }}</em>
+              <em v-if="r.float_short" class="d-flshort">{{ t('rf.short', { s: money(r.float_short, cur) }) }}</em>
+              <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-give" @click.stop="floatFor = r.id" @keydown.enter.stop="floatFor = r.id">{{ t('rf.give') }}</span></small>
+            <small v-else-if="keepsCash" class="fl"><span class="d-hand lite" role="button" tabindex="0" data-testid="dp-rider-give" @click.stop="floatFor = r.id" @keydown.enter.stop="floatFor = r.id">+ {{ t('rf.give') }}</span></small>
           </span>
         </button>
         <button v-if="offDuty.length" type="button" class="d-more" data-testid="dp-off" @click="showOff = !showOff">{{ t('dsp.r.off_n', { n: offDuty.length }) }} {{ showOff ? '‹' : '›' }}</button>
         <template v-if="showOff">
           <button v-for="r in offDuty" :key="r.id" type="button" class="d-rc off" :class="{ on: r.id === riderId }" :data-rider="r.username" data-state="off" @click="pickRider(r)">
             <span class="av">{{ r.display_name.slice(0, 1) }}</span>
-            <span class="tx"><b><i class="d-dot off"></i>{{ r.display_name }}</b><small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small></span>
+            <span class="tx"><b><i class="d-dot off"></i>{{ r.display_name }}</b><small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
+              <small v-if="r.cash_held" class="cash">{{ r.float ? t('rf.held', { s: money(r.cash_held, cur), f: money(r.float, cur) }) : t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
+                <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small></span>
           </button>
         </template>
       </div>
@@ -563,7 +582,11 @@ const when = (iso: string) => whenText(iso, tz.value)
     <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" @close="couriering = false" @done="courierSent" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
-      :held="backing.held" :currency="cur" @close="backFor = 0" @changed="refreshNow" @done="backDone" />
+      :held="backing.held" :taken="backing.taken" :float="backing.float" :float-return="board?.float.return ?? 'shift'" :currency="cur"
+      @close="backFor = 0" @changed="refreshNow" @done="backDone" />
+
+    <DispatchFloat v-if="board && (floatRider || floatSet)" :key="'fl' + floatFor" :branch-id="bid" :currency="cur" :settings="board.float"
+      :rider="floatRider" @close="floatFor = 0; floatSet = false" @done="floatDone" />
 
     <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
   </div>
@@ -594,6 +617,10 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-rc.out { background: #f4f7fb; border-color: #d6e1ee; }
 .d-rc.lost, .d-rc.off { background: #f1efec; opacity: .85; }
 .d-rc small.cash { color: #6b4b00; font-weight: 700; display: flex; gap: 6px; align-items: center; }
+.d-rc small.fl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.d-nofl { font-style: normal; font-size: 11px; font-weight: 800; color: var(--d-warn); background: var(--d-warn-bg); border-radius: 6px; padding: 0 5px; }
+.d-flshort { font-style: normal; font-size: 11px; font-weight: 700; color: var(--d-bad); }
+.d-hand.lite { border-color: transparent; font-weight: 700; padding: 0; }
 .d-hand { font-size: 11px; font-weight: 800; color: var(--brand); border: 1px solid var(--brand); border-radius: 6px; padding: 0 5px; line-height: 16px; }
 .d-rc .next { font-size: 10.5px; font-weight: 800; background: var(--brand); color: #fff; border-radius: 5px; padding: 0 5px; line-height: 16px; }
 .d-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }

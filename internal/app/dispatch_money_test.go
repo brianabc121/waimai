@@ -213,7 +213,7 @@ func TestPricingSamplePSS1_RiderBack(t *testing.T) {
 		t.Fatalf("before the hand-in: %+v", before.Cash)
 	}
 	hkey := uniq("k")
-	h, err := a.HandIn(ctx, p.branchID, p.rider1, hkey, 52750, p.staff)
+	h, err := a.HandIn(ctx, p.branchID, p.rider1, hkey, app.HandInInput{Returned: 52750}, p.staff)
 	noErr(t, err)
 	if h.Owed != 52750 || h.Returned != 52750 || h.Count != 2 {
 		t.Fatalf("hand-in %+v; hand-worked 527.50 in 2", h)
@@ -232,14 +232,14 @@ func TestPricingSamplePSS1_RiderBack(t *testing.T) {
 		t.Fatalf("Jun still holds %d", held)
 	}
 	// asked again with the same key: the same answer; with a new one: nothing held
-	again, err := a.HandIn(ctx, p.branchID, p.rider1, hkey, 52750, p.staff)
+	again, err := a.HandIn(ctx, p.branchID, p.rider1, hkey, app.HandInInput{Returned: 52750}, p.staff)
 	noErr(t, err)
 	if *again != *h {
 		t.Fatalf("again: %+v", again)
 	}
-	_, err = a.HandIn(ctx, p.branchID, p.rider1, hkey, 50000, p.staff)
+	_, err = a.HandIn(ctx, p.branchID, p.rider1, hkey, app.HandInInput{Returned: 50000}, p.staff)
 	wantCode(t, err, "IDEMPOTENCY_CONFLICT")
-	_, err = a.HandIn(ctx, p.branchID, p.rider1, uniq("k"), 0, p.staff)
+	_, err = a.HandIn(ctx, p.branchID, p.rider1, uniq("k"), app.HandInInput{Returned: 0}, p.staff)
 	wantCode(t, err, "NOTHING_HELD")
 }
 
@@ -261,7 +261,7 @@ func TestPricingSamplePSS2_ShortAtTheDoor(t *testing.T) {
 		t.Fatalf("A: %+v, %s %s; hand-worked 350.00 collected, 29.00 short, unpaid", c, o.PaymentStatus, o.FulfillmentStatus)
 	}
 	checked(t, "PS-S2 A short", oa.ID)
-	h, err := a.HandIn(ctx, p.branchID, p.rider1, uniq("k"), 49850, p.staff)
+	h, err := a.HandIn(ctx, p.branchID, p.rider1, uniq("k"), app.HandInInput{Returned: 49850}, p.staff)
 	noErr(t, err)
 	if h.Count != 2 {
 		t.Fatalf("hand-in %+v", h)
@@ -291,7 +291,7 @@ func TestPricingSamplePSS3_CountedDifferent(t *testing.T) {
 	_, err := a.RiderBack(ctx, p.branchID, p.rider1, uniq("k"), backAll(oa, ob, oc, 37900), p.staff)
 	noErr(t, err)
 	before := reconToday(t, p.store)
-	_, err = a.HandIn(ctx, p.branchID, p.rider1, uniq("k"), 50000, p.staff)
+	_, err = a.HandIn(ctx, p.branchID, p.rider1, uniq("k"), app.HandInInput{Returned: 50000}, p.staff)
 	wantCode(t, err, "HAND_IN_DIFF")
 	if d := detailOf(t, err); d["owed"] != int64(52750) || d["returned"] != int64(50000) || d["diff"] != int64(2750) {
 		t.Fatalf("the difference: %+v; hand-worked 527.50 − 500.00 = 27.50", d)

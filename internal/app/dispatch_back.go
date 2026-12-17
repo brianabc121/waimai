@@ -52,10 +52,15 @@ type RiderBackInput struct {
 
 // RiderCash is the store's cash a rider holds: what they took at the door
 // and have not handed back (cash collections still pending), in how many
-// collections (PS1, PS3).
+// collections (PS1, PS3); the change float they were given and still have
+// (LQ8), and the two together (Held, LQ10); Short is the gap of floats that
+// came back short, still in their name (not in their hands).
 type RiderCash struct {
 	Owed    int64 `json:"owed"`
 	Pending int   `json:"pending"`
+	Float   int64 `json:"float"`
+	Held    int64 `json:"held"`
+	Short   int64 `json:"short"`
 }
 
 // RiderBackResult is the orders as they are now, and the cash the rider
@@ -179,35 +184,56 @@ func (a *App) backOne(ctx context.Context, tx pgx.Tx, branchID, riderID int64, p
 }
 
 // RiderCashHeld is the store's cash the rider holds at the branch: taken at
-// the door, not handed back yet (PS1), whatever day it was taken.
+// the door, not handed back yet (PS1), whatever day it was taken, and the
+// change float out (LQ10).
 func (a *App) RiderCashHeld(ctx context.Context, branchID, riderID int64) (*RiderCash, error) {
 	c := &RiderCash{}
-	err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(amount_collected), 0)::bigint, count(*)::int FROM cash_collections
-		WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending'`, branchID, riderID).Scan(&c.Owed, &c.Pending)
+	err := a.DB.QueryRow(ctx, `SELECT
+			(SELECT COALESCE(sum(amount_collected), 0) FROM cash_collections
+				WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending')::bigint,
+			(SELECT count(*) FROM cash_collections WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending')::int,
+			(SELECT COALESCE(sum(amount), 0) FROM rider_floats WHERE branch_id=$1 AND rider_id=$2 AND status='out')::bigint,
+			(SELECT COALESCE(sum(amount - returned), 0) FROM rider_floats
+				WHERE branch_id=$1 AND rider_id=$2 AND status='short' AND settle='')::bigint`,
+		branchID, riderID).Scan(&c.Owed, &c.Pending, &c.Float, &c.Short)
+	c.Held = c.Owed + c.Float
 	return c, err
 }
 
+// HandInInput is what was counted of what a rider hands in, and whether
+// their change float comes back with it (the end of the shift, or every
+// trip as the store says, Q14).
+type HandInInput struct {
+	Returned  int64 `json:"returned"`
+	WithFloat bool  `json:"with_float"`
+}
+
 // HandInResult is a hand-in done: what the rider held, what was counted
-// (the same), and how many collections it closed.
+// (the same), how many collections it closed and the float that came back
+// with it.
 type HandInResult struct {
 	Owed     int64 `json:"owed"`
 	Returned int64 `json:"returned"`
 	Count    int   `json:"count"`
+	Float    int64 `json:"float"`
 }
 
-// HandIn takes in all the cash the rider holds with one tap (PS3): only
-// when what was counted is exactly what they hold, each collection then
-// handed back in full, in the cash box from this moment (P3). Counted
-// otherwise, nothing changes: the difference is not spread over the
-// orders, they are handed in one by one on the cash page.
-func (a *App) HandIn(ctx context.Context, branchID, riderID int64, idemKey string, returned int64, actor Actor) (*HandInResult, error) {
+// HandIn takes in all the cash the rider holds with one tap (PS3, LQ9):
+// the cash taken at the door and, with the float, the change float too;
+// only when what was counted is exactly that, each collection then handed
+// back in full and the float written down as back, in the cash box from
+// this moment (P3, LQ8). Counted otherwise, nothing changes: the
+// difference is not spread over the orders or the float, they are handed
+// in one by one on the cash page.
+func (a *App) HandIn(ctx context.Context, branchID, riderID int64, idemKey string, in HandInInput, actor Actor) (*HandInResult, error) {
+	returned := in.Returned
 	if returned < 0 {
 		return nil, ErrValidation("returned must not be negative")
 	}
 	out := &HandInResult{}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		scope := fmt.Sprintf("hand-in:%d:%d", branchID, riderID)
-		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(returned), out); err != nil || replayed {
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), out); err != nil || replayed {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, amount_collected FROM cash_collections
@@ -223,27 +249,43 @@ func (a *App) HandIn(ctx context.Context, branchID, riderID int64, idemKey strin
 		if err != nil {
 			return err
 		}
-		if len(list) == 0 {
+		var float int64
+		if in.WithFloat {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::bigint FROM (SELECT amount FROM rider_floats
+				WHERE branch_id=$1 AND rider_id=$2 AND status='out' FOR UPDATE) f`, branchID, riderID).Scan(&float); err != nil {
+				return err
+			}
+		}
+		if len(list) == 0 && float == 0 {
 			return Err(http.StatusConflict, "NOTHING_HELD", "the rider holds no cash of the store")
 		}
-		var owed int64
+		var taken int64
 		for _, h := range list {
-			owed += h.amount
+			taken += h.amount
 		}
+		owed := taken + float
 		if returned != owed {
 			return ErrD(http.StatusConflict, "HAND_IN_DIFF", "what was counted is not what the rider holds: hand it in order by order on the cash page",
-				map[string]any{"owed": owed, "returned": returned, "diff": owed - returned})
+				map[string]any{"owed": owed, "returned": returned, "diff": owed - returned, "taken": taken, "float": float})
 		}
 		for _, h := range list {
 			if err := reconcileTx(ctx, tx, h.id, h.amount, "", actor, map[string]any{"hand_in": true}); err != nil {
 				return err
 			}
 		}
+		if float > 0 {
+			if _, err := returnFloatTx(ctx, tx, branchID, riderID, float, actor); err != nil {
+				return err
+			}
+		}
 		if err := audit(ctx, tx, branchID, 0, actor, "cash.hand_in",
-			map[string]any{"rider_id": riderID, "owed": owed, "count": len(list)}); err != nil {
+			map[string]any{"rider_id": riderID, "owed": owed, "count": len(list), "float": float}); err != nil {
 			return err
 		}
-		*out = HandInResult{Owed: owed, Returned: returned, Count: len(list)}
+		if err := notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{riderID}}); err != nil {
+			return err
+		}
+		*out = HandInResult{Owed: owed, Returned: returned, Count: len(list), Float: float}
 		return idemSave(ctx, tx, scope, idemKey, out)
 	})
 	if err != nil {

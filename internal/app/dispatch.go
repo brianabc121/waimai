@@ -392,9 +392,16 @@ type QueuedRider struct {
 	Waiting  int `json:"waiting"`
 	// Next marks the first in turn.
 	Next bool `json:"next"`
-	// CashHeld: the store's cash the rider took at the door and has not
-	// handed back yet (PS1), the same as the cash page's.
-	CashHeld int64 `json:"cash_held"`
+	// CashHeld: the store's cash the rider holds (LQ10): taken at the door
+	// and not handed back yet (CashTaken, PS1, the same as the cash page's)
+	// and the change float out (Float, LQ8). FloatShort is the gap of floats
+	// that came back short, still in their name; NoFloat: on duty, the store
+	// gives a float and they have none now ("还没领零钱").
+	CashHeld   int64 `json:"cash_held"`
+	CashTaken  int64 `json:"cash_taken"`
+	Float      int64 `json:"float"`
+	FloatShort int64 `json:"float_short"`
+	NoFloat    bool  `json:"no_float"`
 }
 
 // awayMeters: a rider without a trip this far from the store is not at it.
@@ -421,6 +428,7 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		lastEnd, duty   *time.Time
 		waiting         int
 		cash            int64
+		float, short    int64
 	}
 	info := map[int64]*tripInfo{}
 	rows, err := a.DB.Query(ctx, `SELECT u.id,
@@ -431,7 +439,11 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 			(SELECT r.duty_since FROM rider_status r WHERE r.user_id = u.id AND r.on_duty),
 			(SELECT count(*) FROM delivery_tasks k WHERE k.rider_id = u.id AND k.branch_id = $1 AND k.status = 'assigned')::int,
 			(SELECT COALESCE(sum(c.amount_collected), 0) FROM cash_collections c WHERE c.rider_id = u.id AND c.branch_id = $1
-				AND c.reconcile_status = 'pending')::bigint
+				AND c.reconcile_status = 'pending')::bigint,
+			(SELECT COALESCE(sum(f.amount), 0) FROM rider_floats f WHERE f.rider_id = u.id AND f.branch_id = $1
+				AND f.status = 'out')::bigint,
+			(SELECT COALESCE(sum(f.amount - f.returned), 0) FROM rider_floats f WHERE f.rider_id = u.id AND f.branch_id = $1
+				AND f.status = 'short' AND f.settle = '')::bigint
 		FROM unnest($2::bigint[]) AS u(id)
 		LEFT JOIN rider_trips t ON t.rider_id = u.id AND t.status <> 'done' AND t.branch_id = $1`, branchID, ids)
 	if err != nil {
@@ -441,7 +453,8 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		var id int64
 		var status *string
 		ti := &tripInfo{}
-		if err := rows.Scan(&id, &status, &ti.started, &ti.left, &ti.durationS, &ti.dist, &ti.pending, &ti.lastEnd, &ti.duty, &ti.waiting, &ti.cash); err != nil {
+		if err := rows.Scan(&id, &status, &ti.started, &ti.left, &ti.durationS, &ti.dist, &ti.pending, &ti.lastEnd, &ti.duty, &ti.waiting, &ti.cash,
+			&ti.float, &ti.short); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -454,6 +467,10 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
+	fs, err := floatSettings(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, nil, err
+	}
 	now := time.Now()
 	out := make([]QueuedRider, 0, len(board))
 	for _, r := range board {
@@ -462,7 +479,9 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		if ti == nil {
 			ti = &tripInfo{}
 		}
-		q.Carrying, q.Waiting, q.CashHeld = ti.pending, ti.waiting, ti.cash
+		q.Carrying, q.Waiting = ti.pending, ti.waiting
+		q.CashTaken, q.Float, q.FloatShort, q.CashHeld = ti.cash, ti.float, ti.short, ti.cash+ti.float
+		q.NoFloat = r.OnDuty && fs.Default > 0 && ti.float == 0
 		switch {
 		case !r.OnDuty:
 			q.State = "off"
@@ -586,6 +605,8 @@ type DispatchBoard struct {
 	Couriers map[int64]*CourierJob `json:"couriers"`
 	Near     map[int64]NearOrder   `json:"near"`
 	Busy     DispatchBusy          `json:"busy"`
+	// Float is the store's change float for riders (LQ8, Q14, Q15).
+	Float *FloatSettings `json:"float"`
 	// Pending: orders not accepted yet; DeliveredToday: delivered since
 	// midnight on the store's clock.
 	Pending        int       `json:"pending"`
@@ -664,6 +685,9 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 		return nil, err
 	}
 	if b.Busy, err = readBusy(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	if b.Float, err = floatSettings(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders,

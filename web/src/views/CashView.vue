@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { get, post } from '../api'
+import { ApiError, get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
 import { currentRole, session } from '../session'
-import type { Cash, OverpaidOrder } from '../types'
+import type { Cash, OverpaidOrder, RiderFloat } from '../types'
+import { stableKey } from '../retry'
+import '../riderFloat'
 import '../officeStrings'
 import '../checkout'
 import { methodText } from '../overpaid'
@@ -21,13 +23,56 @@ const error = ref('')
 // so, with a retry (review 5b80f72 F03-13)
 const failed = ref(false)
 async function load() {
-  let r: { collections: Cash[]; overpaid?: OverpaidOrder[] }
+  let r: { collections: Cash[]; overpaid?: OverpaidOrder[]; floats?: RiderFloat[] }
   try { r = await get(`/merchant/branches/${bid}/cash-collections`); failed.value = false } catch { failed.value = true; return }
   rows.value = r.collections
   over.value = r.overpaid ?? []
+  floats.value = r.floats ?? []
+  for (const f of openFloats.value) if (f.status === 'out' && floatBack[f.rider_id] === undefined && outOf(f.rider_id).length === 1)
+    floatBack[f.rider_id] = String(toMajor(f.amount))
   for (const r of rows.value) if (input[r.id] === undefined) input[r.id] = String(toMajor(r.amount_collected))
 }
 onMounted(load)
+
+// The riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, LQ8, LQ9): the drawer's cash lent for change. What came
+// back is written down a rider at a time; less leaves the gap in the rider's name, settled here later (Q16).
+const floats = ref<RiderFloat[]>([])
+const openFloats = computed(() => floats.value.filter(f => f.status === 'out' || (f.status === 'short' && !f.settle)))
+const outOf = (rider: number) => floats.value.filter(f => f.status === 'out' && f.rider_id === rider)
+// the first float out of a rider carries the box for all of theirs
+const firstOut = (f: RiderFloat) => f.status === 'out' && outOf(f.rider_id)[0]?.id === f.id
+const floatBack = reactive<Record<number, string>>({})
+const floatNote = ref('')
+const backKey = stableKey()
+async function returnFloat(f: RiderFloat) {
+  error.value = ''; floatNote.value = ''
+  const typed = String(floatBack[f.rider_id] ?? '').trim()
+  if (typed === '' || !isFinite(Number(typed)) || Number(typed) < 0) { error.value = t('cs.back_need'); return }
+  const back = toMinor(typed)
+  const mine = outOf(f.rider_id)
+  if (mine.length === 1 && back < f.amount && !confirm(t('rf.c.short_ask', { s: money(f.amount - back, cur), name: f.rider_name }))) return
+  const body = { rider: f.rider_id, returned: back }
+  try {
+    await post(`/merchant/branches/${bid}/riders/${f.rider_id}/float/return`, { returned: back }, { 'Idempotency-Key': backKey.for(body) })
+    backKey.done()
+    delete floatBack[f.rider_id]
+    floatNote.value = t('rf.c.back_done', { name: f.rider_name, s: money(back, cur) })
+  } catch (e) {
+    if (e instanceof ApiError) backKey.done()
+    error.value = e instanceof ApiError && e.code === 'FLOAT_OVER' ? t('rf.c.over') : (e as Error).message
+  }
+  await load()
+}
+async function settleFloat(f: RiderFloat, action: 'paid' | 'waived') {
+  error.value = ''; floatNote.value = ''
+  let note = ''
+  if (action === 'waived') {
+    note = (prompt(t('rf.c.waive_q')) ?? '').trim()
+    if (!note) return
+  }
+  try { await post(`/merchant/rider-floats/${f.id}/settle`, { action, note }) } catch (e) { error.value = (e as Error).message }
+  await load()
+}
 
 // a status in the rail, and numbers for the tiles (just the rows added up)
 const STATES = ['pending', 'reconciled', 'discrepancy'] as const
@@ -115,6 +160,33 @@ async function settle() {
               <td class="right">
                 <button v-if="x.open" class="btn small primary" data-testid="overpaid-cash-btn" @click="gaveNote = ''; giving = x">{{ t('op.btn') }}</button>
                 <span v-else class="tag">{{ t('op.tag.wait') }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section v-if="openFloats.length || floatNote" class="ox-panel op-panel" data-testid="float-list">
+      <div class="op-h"><b>{{ t('rf.c.title') }}</b><span class="small muted grow">{{ t('rf.c.tip') }}</span></div>
+      <div v-if="floatNote" class="banner ok small" data-testid="float-note">{{ floatNote }}</div>
+      <div v-if="openFloats.length" class="ox-scroll">
+        <table class="data">
+          <thead><tr><th>{{ t('rider') }}</th><th class="num">{{ t('rf.b.float') }}</th><th>{{ t('rf.c.back') }}</th><th class="right"></th></tr></thead>
+          <tbody>
+            <tr v-for="f in openFloats" :key="f.id" :data-float="f.status" data-testid="float-row">
+              <td><b>{{ f.rider_name }}</b><div class="muted small">{{ t('rf.c.given', { time: new Date(f.given_at).toLocaleString(), by: f.given_by }) }}</div></td>
+              <td class="num"><span class="ox-money">{{ money(f.amount, cur) }}</span></td>
+              <td v-if="f.status === 'out'" style="width:170px">
+                <input v-if="firstOut(f)" v-model="floatBack[f.rider_id]" type="number" min="0" step="0.01" data-testid="float-back" /></td>
+              <td v-else><span class="small" style="color:var(--bad)" data-testid="float-gap">{{ t('rf.c.gap', { s: money(f.gap, cur) }) }}</span>
+                <div class="muted small">{{ t('rf.c.gap_of', { a: money(f.amount, cur), b: money(f.returned, cur) }) }}</div></td>
+              <td class="right">
+                <button v-if="firstOut(f)" class="btn small primary" data-testid="float-return" @click="returnFloat(f)">{{ t('rf.c.return') }}</button>
+                <template v-else-if="f.status === 'short'">
+                  <button class="btn small" data-testid="float-paid" @click="settleFloat(f, 'paid')">{{ t('rf.c.paid') }}</button>
+                  <button class="btn small" data-testid="float-waive" @click="settleFloat(f, 'waived')">{{ t('rf.c.waive') }}</button>
+                </template>
+              </td>
             </tr>
           </tbody>
         </table>

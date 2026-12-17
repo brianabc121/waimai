@@ -576,9 +576,19 @@ export interface StaffMember { id: number; username: string; display_name: strin
 export interface QueuedRider extends RiderInfo {
   state: 'in' | 'away' | 'out' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
   carrying: number; waiting: number; next: boolean
-  // the store's cash taken at the door and not handed back yet (PS1)
-  cash_held: number
+  // the store's cash the rider holds (LQ10): taken at the door and not handed back yet (cash_taken, PS1) and the
+  // change float out (float, LQ8); float_short: the gap of floats that came back short, still in their name;
+  // no_float: on duty, the store gives a float and they have none now (docs/CASH_CHANGE_DESIGN.md §5.4)
+  cash_held: number; cash_taken: number; float: number; float_short: number; no_float: boolean
 }
+// The store's change float for riders (§5.4, Q14, Q15): what a rider is given unless typed otherwise (the store's own,
+// else the country's suggestion), how to make it up (v: a note or coin in cents, n: how many), when it comes back.
+export interface FloatPiece { v: number; n: number }
+export interface FloatSettings { default: number; own: number | null; suggest: number; mix: FloatPiece[]; return: 'shift' | 'trip' }
+// A float given to a rider: out, back in full, or short (its gap in the rider's name until handed in or let go).
+export interface RiderFloat { id: number; rider_id: number; rider_name: string; currency: string; amount: number; given_by: string
+  given_at: string; status: 'out' | 'returned' | 'short'; returned: number; returned_by: string; returned_at: string | null
+  settle: '' | 'paid' | 'waived'; settle_note: string; settled_at: string | null; gap: number }
 // The dispatch desk (§6, §14): the delivery orders, when each was promised, the riders in turn, the orders handed
 // over whose rider is still at the store, the most a trip holds before it warns, and the counts on top.
 export interface DispatchBoard {
@@ -588,6 +598,8 @@ export interface DispatchBoard {
   due_mid: number; due_right: number
   // outside couriers on the way by order (PS5); packed orders on the same way as another (Q7); how busy (Q14)
   couriers: Record<string, CourierJob> | null; near: Record<string, NearOrder> | null; busy: DispatchBusy
+  // the riders' change float (LQ8)
+  float: FloatSettings
 }
 // An order sent with an outside courier (§20): the fee is for reference only (PS5).
 export interface CourierJob { id: number; order_id: number; service: string; ref: string; track_url: string; fee: number
@@ -597,8 +609,11 @@ export interface NearOrder { with: number; no: string; zone: boolean; m: number 
 // How busy the store says it is: 0 quiet … 3 very busy, and the minutes each adds.
 export interface DispatchBusy { level: number; minutes: number[]; since: string | null }
 // A rider back at the store (§19): the orders confirmed, the cash they hold after; a hand-in done.
-export interface RiderBackResult { orders: Order[]; owed: number; pending: number }
-export interface HandInResult { owed: number; returned: number; count: number }
+// What a rider holds (PS1, LQ10): owed is the cash taken at the door, float the change float, held the two together,
+// short the gap of floats come back short.
+export interface RiderCash { owed: number; pending: number; float: number; held: number; short: number }
+export interface RiderBackResult extends RiderCash { orders: Order[] }
+export interface HandInResult { owed: number; returned: number; count: number; float: number }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean

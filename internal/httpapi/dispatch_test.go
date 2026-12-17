@@ -198,6 +198,67 @@ func TestRiderBackOverHTTP(t *testing.T) {
 	owner.want(409, "NOTHING_HELD", "POST", handIn, map[string]any{"returned": 0}, "Idempotency-Key", uniq("k"))
 }
 
+// The riders' change float over HTTP (docs/CASH_CHANGE_DESIGN.md §5.4;
+// PRICING_CHECK.md LQ8–LQ10): who keeps the cash gives and takes it, the
+// owner sets it up, the desk sees what each rider holds, the cash page lists
+// the floats and the gap of a short one is settled there.
+func TestRiderFloatOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner, desk := login(t, f.owner), login(t, f.cashier)
+	board := fmt.Sprintf("/merchant/branches/%d/dispatch", f.branchID)
+	give := fmt.Sprintf("/merchant/branches/%d/riders/%d/float", f.branchID, f.riderID)
+	handIn := fmt.Sprintf("/merchant/branches/%d/riders/%d/hand-in", f.branchID, f.riderID)
+
+	// the settings are the owner's
+	in := map[string]any{"float": map[string]any{"default": 50000, "return": "trip", "mix": []map[string]any{{"v": 10000, "n": 5}}}}
+	desk.want(403, "FORBIDDEN", "PUT", board+"/settings", in)
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"float": map[string]any{"return": "daily"}})
+	s := owner.want(200, "", "PUT", board+"/settings", in)
+	if fl := s["float"].(map[string]any); fl["default"].(float64) != 50000 || fl["return"] != "trip" {
+		t.Fatalf("settings %v", s)
+	}
+	b := desk.want(200, "", "GET", board, nil)
+	if fl := b["float"].(map[string]any); fl["default"].(float64) != 50000 || len(fl["mix"].([]any)) != 1 {
+		t.Fatalf("the desk's float %v", b["float"])
+	}
+
+	// the drawer's cash: who keeps it
+	desk.want(403, "FORBIDDEN", "POST", give, map[string]any{"amount": 50000}, "Idempotency-Key", uniq("k"))
+	owner.want(422, "VALIDATION", "POST", give, map[string]any{}, "Idempotency-Key", uniq("k"))
+	c := owner.want(200, "", "POST", give, map[string]any{"amount": 50000}, "Idempotency-Key", uniq("k"))
+	if c["float"].(float64) != 50000 || c["held"].(float64) != 50000 {
+		t.Fatalf("given %v", c)
+	}
+	var r map[string]any
+	for _, x := range desk.want(200, "", "GET", board, nil)["riders"].([]any) {
+		if x := x.(map[string]any); x["id"].(float64) == float64(f.riderID) {
+			r = x
+		}
+	}
+	if r["cash_held"].(float64) != 50000 || r["float"].(float64) != 50000 || r["cash_taken"].(float64) != 0 {
+		t.Fatalf("on the desk %v", r)
+	}
+	// 480.00 back: 20.00 short, on the cash page
+	owner.want(409, "HAND_IN_DIFF", "POST", handIn, map[string]any{"returned": 48000, "with_float": true}, "Idempotency-Key", uniq("k"))
+	desk.want(403, "FORBIDDEN", "POST", give+"/return", map[string]any{"returned": 48000}, "Idempotency-Key", uniq("k"))
+	back := owner.want(200, "", "POST", give+"/return", map[string]any{"returned": 48000}, "Idempotency-Key", uniq("k"))
+	if back["short"].(float64) != 2000 {
+		t.Fatalf("back %v", back)
+	}
+	floats := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/cash-collections", f.branchID), nil)["floats"].([]any)
+	fl := floats[0].(map[string]any)
+	if len(floats) != 1 || fl["status"] != "short" || fl["gap"].(float64) != 2000 {
+		t.Fatalf("the cash page %v", floats)
+	}
+	settle := fmt.Sprintf("/merchant/rider-floats/%.0f/settle", fl["id"].(float64))
+	desk.want(403, "FORBIDDEN", "POST", settle, map[string]any{"action": "paid"})
+	owner.want(422, "VALIDATION", "POST", settle, map[string]any{"action": "waived"})
+	if x := owner.want(200, "", "POST", settle, map[string]any{"action": "waived", "note": "算了"}); x["settle"] != "waived" {
+		t.Fatalf("let go %v", x)
+	}
+	owner.want(409, "NOTHING_HELD", "POST", give+"/return", map[string]any{"returned": 0}, "Idempotency-Key", uniq("k"))
+}
+
 // An outside courier and how busy the store is over HTTP
 // (docs/DISPATCH_DESIGN.md §20, PS5–PS7): the order desk hands over, only
 // an order with nothing to collect at the door; the busy level is the
