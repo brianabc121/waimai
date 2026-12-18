@@ -17283,5 +17283,18 @@
  "hc.dp.by.key": "L’API ouverte",
  "ls.st.g.delivery": "Livraison",
  "ls.st.k.handoff_check": "Vérifier le n° de commande avant le départ",
- "ls.st.handoff_hint": "Livreurs et employés saisissent les 3 derniers chiffres du n° de commande du ticket avant le départ, pour qu’aucun sac ne parte à la mauvaise porte"
+ "ls.st.handoff_hint": "Livreurs et employés saisissent les 3 derniers chiffres du n° de commande du ticket avant le départ, pour qu’aucun sac ne parte à la mauvaise porte",
+ "odx.accept": "Accepter",
+ "odx.cook": "Préparer",
+ "odx.pack": "Emballer",
+ "odx.deliver": "Livrer",
+ "odx.delivered": "Livrée",
+ "odx.picked": "Retirée",
+ "odx.paid": "Payer",
+ "odx.left": "Parti à {time}",
+ "odx.no_rider": "Pas encore de livreur",
+ "odx.people": "Client et livraison",
+ "odx.items": "Articles",
+ "odx.count": "{k} articles · {n} au total",
+ "odx.money": "Montant"
 }

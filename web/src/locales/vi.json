@@ -17283,5 +17283,18 @@
  "hc.dp.by.key": "Open API",
  "ls.st.g.delivery": "Giao hàng",
  "ls.st.k.handoff_check": "Kiểm tra mã đơn trước khi đi",
- "ls.st.handoff_hint": "Tài xế và nhân viên nhập 3 số cuối của mã đơn trên phiếu trước khi đơn rời quán, tránh lấy nhầm"
+ "ls.st.handoff_hint": "Tài xế và nhân viên nhập 3 số cuối của mã đơn trên phiếu trước khi đơn rời quán, tránh lấy nhầm",
+ "odx.accept": "Nhận đơn",
+ "odx.cook": "Chuẩn bị",
+ "odx.pack": "Đóng gói",
+ "odx.deliver": "Giao hàng",
+ "odx.delivered": "Đã giao",
+ "odx.picked": "Đã lấy",
+ "odx.paid": "Thanh toán",
+ "odx.left": "Xuất phát {time}",
+ "odx.no_rider": "Chưa có tài xế",
+ "odx.people": "Khách hàng & giao hàng",
+ "odx.items": "Sản phẩm",
+ "odx.count": "{k} loại · {n} phần",
+ "odx.money": "Số tiền"
 }

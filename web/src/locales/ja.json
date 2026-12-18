@@ -17283,5 +17283,18 @@
  "hc.dp.by.key": "オープン API",
  "ls.st.g.delivery": "配達",
  "ls.st.k.handoff_check": "出発前の注文番号確認",
- "ls.st.handoff_hint": "配達員とスタッフは出発前に伝票の注文番号の下 3 桁を入力し、袋の取り違えを防ぎます"
+ "ls.st.handoff_hint": "配達員とスタッフは出発前に伝票の注文番号の下 3 桁を入力し、袋の取り違えを防ぎます",
+ "odx.accept": "受注",
+ "odx.cook": "調理",
+ "odx.pack": "梱包",
+ "odx.deliver": "配達",
+ "odx.delivered": "配達完了",
+ "odx.picked": "受取済み",
+ "odx.paid": "会計",
+ "odx.left": "{time} 出発",
+ "odx.no_rider": "配達員未定",
+ "odx.people": "お客様と配達",
+ "odx.items": "商品",
+ "odx.count": "{k} 種類 · {n} 点",
+ "odx.money": "金額"
 }

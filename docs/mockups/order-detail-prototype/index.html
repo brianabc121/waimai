@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>商家订单详情弹窗改版效果图</title>
+<link rel="stylesheet" href="detail.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 商家后台订单详情弹窗改版 · 效果图原型。?s=1..4 每一张图。
+// 第 1 张用 brian 2026-12-19 发来的截图（now.png）；第 2、4 张是同一张单改版后的样子；第 3 张是一张复杂的单（示意数据）。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  print: (s = 16) => sv('<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>', s, 1.9),
+  copy: (s = 14) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 1.9),
+  pin: (s = 14) => sv('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', s, 2),
+  user: (s = 14) => sv('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', s, 2),
+  dots: (s = 16) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.4),
+  edit: (s = 13) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2),
+  hist: (s = 13) => sv('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>', s, 2),
+  check: (s = 12) => sv('<path d="m5 12.5 4.5 4.5L19 7"/>', s, 3),
+  chat: (s = 14) => sv('<path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.5z"/>', s, 1.9),
+  phone: (s = 14) => sv('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>', s, 1.9),
+  bike: (s = 16) => sv('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17h5l3-7h3l1 7M14 10l-2-4H9"/>', s, 1.9),
+  out: (s = 11) => sv('<path d="M7 17 17 7M9 7h8v8"/>', s, 2.4),
+  photo: (s = 13) => sv('<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>', s, 1.9),
+  wifi: (s = 14) => sv('<path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0"/><path d="M12 19h.01"/>', s, 2.2),
+}
+const mk = (n, style, g = true) => `<i class="mk${g ? ' g' : ''}" style="${style}">${n}</i>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+
+// ---------- 订单数据 ----------
+// A：brian 截图里那张单（代客、货到付款、刚接单）
+const A = {
+  title: '<h2>MAK000001</h2>',
+  meta: ['外卖', '代客 · 微信', '12月15日 23:38'],
+  no: '20261215 233820 908318',
+  steps: [['接单', '23:38', 'done'], ['出餐', '<a>0/12 份做好 ›</a>', 'cur'], ['打包', '', ''], ['配送', '', ''], ['送达', '', '']],
+  edits: 0,
+  addr: { zone: '马卡蒂 CBD', big: 'trump tower makati', sub: 'Makati Ave, Makati City, Metro Manila, Philippines', links: [`<a class="lk">在地图上看 ${I.out()}</a>`] },
+  cust: { big: '+639668029171', sub: '会员号 000001 · 代下店员 店长 owner1', links: [`<a class="lk">${I.chat(13)} 发消息</a>`, `<a class="lk gray">${I.phone(13)} 打电话</a>`] },
+  notes: [['订单备注', '这是个测试订单备注'], ['店内备注', '测试店内备注']],
+  count: '2 种 · 12 份',
+  batches: [{ lines: [
+    { q: 11, n: '盐酥鸡', en: 'Popcorn Chicken', p: '₱2,189', op: [['辣度', '中辣'], ['加料', '加九层塔 ×2 · 加蒜 ×2']], note: '212121221' },
+    { q: 1, n: '无盐地瓜条', en: 'Sweet Potato Fries', p: '₱99', note: '21212121' },
+  ] }],
+  money: [['商品小计', '₱2,288'], ['包装费', '₱10'], ['配送费', '₱49']],
+  disc: [['夜宵九折', '−₱100']],
+  total: '₱2,247',
+  pay: '<span class="pill warn">未付款</span> 货到付款 · 现金',
+  foot: `<span class="sp"></span><span class="why">打包好了才能派骑手</span><span class="btn">＋ 加单</span><span class="btn dis">派骑手 <i class="caret"></i></span>`,
+}
+// B：一张复杂的单（商城单、骑手配送中、地址改过、退过一样、顾客加过一次单、货到付款要找零）
+// 金额：小计 398 + 267 + 129 = 794，包装 10，配送 49，满 500 减 50 → 803；加单前 398 + 267 + 10 + 49 − 50 = 674。顾客付 1,000，找零 197。
+const B = {
+  title: '<span class="seq"><i>#</i>23</span><h2>Hippo-1532</h2><span class="bd" style="--c:#c7402d">马卡蒂小馆</span>',
+  meta: ['外卖', '商城', '12月18日 12:20'],
+  no: '20261218 122004 551273',
+  steps: [['接单', '12:21', 'done'], ['出餐', '12:38', 'done'], ['打包', '12:40', 'done'], ['配送', '12:44 出发', 'cur'], ['送达', '约 12:58', '']],
+  rider: true,
+  edits: 1,
+  addr: { zone: '萨尔塞多村', chg: true, big: '128 Valero St, Salcedo Village', unit: '1203 室', sub: 'Makati City, Metro Manila',
+    old: '原地址 <s>110 Rada St, Legazpi Village</s> · 12:25 顾客改的 · <b style="color:var(--ok)">骑手已看到</b>',
+    links: [`<a class="lk">在地图上看 ${I.out()}</a>`, `<a class="lk gray">${I.photo()} 门口照片</a>`] },
+  cust: { big: 'Maria Santos', sub: '+639178223301', links: [`<a class="lk">${I.chat(13)} 发消息</a>`, `<a class="lk gray">${I.phone(13)} 打电话</a>`] },
+  notes: [['订单备注', '不要按门铃，到了打电话']],
+  count: '3 种 · 6 份',
+  batches: [
+    { head: '<b>第 1 批</b><span>12:20 · 顾客下单</span>', lines: [
+      { q: 2, n: '盐酥鸡', en: 'Popcorn Chicken', p: '₱398', op: [['辣度', '中辣']], st: ['ok', '做好'] },
+      { q: 1, n: '无盐地瓜条', en: 'Sweet Potato Fries', p: '₱99', void: '已退货 1 份 · 卖完了（店铺原因）· 12:26 Anna' },
+      { q: 3, n: '珍珠奶茶', en: 'Pearl Milk Tea', p: '₱267', op: [['甜度', '少糖'], ['冰块', '去冰']], st: ['ok', '做好'] },
+    ] },
+    { head: '<b>第 2 批 · 加单</b><span>12:31 · 顾客加单 · ₱674 → ₱803</span><span class="sp"></span><a class="lk gray">打印这批</a>', add: true, lines: [
+      { q: 1, n: '炸鸡翅', en: 'Chicken Wings', p: '₱129', st: ['ok', '做好'] },
+    ] },
+  ],
+  money: [['商品小计', '₱794'], ['包装费', '₱10'], ['配送费', '₱49']],
+  disc: [['满 ₱500 减 ₱50', '−₱50']],
+  total: '₱803',
+  pay: '<span class="pill warn">未付款</span> 货到付款 · 现金<span style="flex-basis:100%;color:var(--amber);font-weight:650">顾客付 ₱1,000，骑手带零钱 ₱197</span>',
+  foot: `<span class="sp"></span><span class="btn">改派骑手 <i class="caret"></i></span>`,
+  menu: true,
+}
+
+// ---------- 弹窗各块 ----------
+const head = (o, m, ph) => `<header class="dh rel">${m ? mk(3, 'left:-12px;top:18px') : ''}
+  <div class="top"><div class="t1">${o.title}</div>
+    <div class="hbtns"><span class="btn${ph ? ' sq' : ''}">${I.print()}${ph ? '' : ' 打印小票'}</span><span class="btn sq">×</span></div></div>
+  <div class="meta">${o.meta.map(x => `<span>${x}</span>`).join('')}<span class="no">订单编号 <b>${o.no}</b><span class="ic-btn" title="复制">${I.copy()}</span></span></div>
+</header>`
+const steps = (o, m) => `<div class="steps rel">${m ? mk(1, 'left:-12px;top:16px') : ''}${o.steps.map(([l, s, c]) => `<div class="st ${c}"><span class="dot">${c === 'done' ? I.check() : ''}</span><span class="lb">${l}</span>${s ? `<span class="sub">${s}</span>` : ''}</div>`).join('')}</div>`
+const rider = () => `<div class="rider"><span class="av">${I.bike()}</span><span><span class="muted">骑手</span> <b>Jun</b></span><span class="pill">配送中</span><span class="muted">12:44 取餐出发 · 预计 12:58 送到</span><span class="sp"></span><a class="lk">${I.chat(13)} 聊天</a><a class="lk gray">${I.phone(13)} 打电话</a></div>`
+const card = (ic, title, c, extra = '') => `<div class="card">${extra}<div class="ch">${ic}${title}${c.zone ? `<span class="zone">${c.zone}</span>` : ''}${c.chg ? '<span class="chg">地址已改</span>' : ''}</div>
+  <div class="big">${c.big}${c.unit ? ` <span style="font-weight:650;color:#5b4e45">· ${c.unit}</span>` : ''}</div><div class="sub">${c.sub}</div>${c.old ? `<div class="old">${c.old}</div>` : ''}
+  <div class="links">${c.links.join('')}</div></div>`
+const info = (o, m) => `<section class="rel">${m ? mk(4, 'right:-14px;top:-6px') : ''}
+  <div class="sh"><h3>顾客和配送</h3><span class="tools"><span class="btn sm">${I.edit()} 改资料</span><span class="btn sm">${I.hist()} 改动记录${o.edits ? ` <b style="color:var(--accent)">${o.edits}</b>` : ''}</span></span></div>
+  <div class="cards">${card(I.pin(), '配送地址', o.addr)}${card(I.user(), '顾客', o.cust)}</div>
+  <dl class="notes rel">${m ? mk(7, 'right:-14px;top:6px') : ''}${o.notes.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+</section>`
+const line = (l, m, i) => `<div class="ln${l.void ? ' void' : ''} rel">${m && i === 0 ? mk(6, 'left:-30px;top:8px') : ''}
+  <div class="q">${l.q}<small>×</small></div>
+  <div class="nm"><div class="n1"><b>${l.n}</b><span class="en">${l.en}</span></div>
+    ${l.op || l.note ? `<dl class="op rel">${m && i === 0 ? mk(5, 'left:230px;top:10px') : ''}${(l.op || []).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}${l.note ? `<dt class="nt">备注</dt><dd class="nt">${l.note}</dd>` : ''}</dl>` : ''}
+    ${l.void ? `<div class="vnote">${l.void}</div>` : ''}${l.st ? `<span class="pst ${l.st[0]}">${l.st[1]}</span>` : ''}</div>
+  <div class="pr">${l.p}</div>
+  <div class="act">${l.void ? '' : '<span class="btn vb">退货</span>'}</div></div>`
+const items = (o, m) => `<section>
+  <div class="sh"><h3>商品</h3><span class="cnt">${o.count}</span></div>
+  <div class="lines">${o.batches.map(b => `${b.head ? `<div class="batch${b.add ? ' add' : ''}">${b.head}</div>` : ''}${b.lines.map((l, i) => line(l, m, i)).join('')}`).join('')}</div>
+</section>`
+const money = (o, m) => `<section class="money rel">${m ? mk(2, 'right:-12px;top:-12px') : ''}
+  <div class="sh"><h3>金额</h3></div>
+  ${o.money.map(([k, v]) => `<div class="mr"><span>${k}</span><span class="v">${v}</span></div>`).join('')}
+  ${o.disc.map(([k, v]) => `<div class="mr disc"><span>${k}<i class="tg">活动</i></span><span class="v">${v}</span></div>`).join('')}
+  <div class="total"><span>应付</span><b>${o.total}</b></div>
+  <div class="pay">${o.pay}</div>
+</section>`
+const menu = () => `<div class="menu"><div class="mi hl">金额记录</div><div class="mi">改价 · 打折 · 抹零</div><div class="mi">记收款</div><div class="mi">用店铺余额付</div><div class="mi red">取消订单</div></div>`
+const foot = (o, m) => `<footer class="df">${m ? mk(1, 'left:-12px;top:14px') : ''}<span class="btn"${o.menu ? ' style="background:var(--accent-bg);border-color:#e6c4b8"' : ''}>${I.dots()} 更多</span>${o.foot}</footer>`
+const dialog = (o, m = false) => `<div class="dlg">${head(o, m)}${steps(o, m)}${o.rider ? rider() : ''}
+  <div class="body">${info(o, m)}<div class="grid">${items(o, m)}${money(o, m)}</div></div>${foot(o, m)}</div>`
+const desk = (inner) => `<div class="desk"><div class="list"><div class="hd"></div>${'<div class="r"></div>'.repeat(30)}</div><div class="mask">${inner}</div></div>`
+
+// ---------- 第 1 张：现在的问题 ----------
+const NOW = [
+  // [编号, 左, 上, 宽, 高, 标记放哪边]  坐标按原图 1125 × 1131；r 右、l 左、t 上
+  [1, 306, 96, 80, 34, 'r'], [1, 531, 500, 160, 30, 'l'], [1, 208, 1056, 115, 30, 'r'], [1, 798, 1056, 182, 30, 'l'],
+  [2, 902, 53, 110, 52, 'l'], [2, 422, 170, 46, 30, 'r'], [2, 64, 720, 175, 30, 'r'], [2, 727, 663, 52, 28, 'l'], [2, 150, 238, 118, 33, 'r'],
+  [3, 52, 86, 246, 52, 't'],
+  [4, 52, 403, 248, 56, 'r'],
+  [5, 60, 630, 438, 94, 'r'],
+  [6, 508, 600, 38, 30, 'l'], [6, 636, 604, 50, 32, 'r'], [6, 636, 774, 50, 32, 'r'],
+  [7, 54, 882, 636, 124, 'r'],
+]
+const pct = (v, all) => (v / all * 100).toFixed(2) + '%'
+const MK = 36 // 标记在原图里大约多宽
+const mkAt = (x, y, w, h, side) => side === 'l' ? [x - MK - 4, y + h / 2 - MK / 2] : side === 't' ? [x + w / 2 - MK / 2, y - MK - 2] : [x + w + 4, y + h / 2 - MK / 2]
+const nowShot = () => `<div class="shot"><img src="now.png" alt="现在的订单详情弹窗" />${NOW.map(([n, x, y, w, h, side]) => {
+  const [mx, my] = mkAt(x, y, w, h, side)
+  return `<span class="box" style="left:${pct(x, 1125)};top:${pct(y, 1131)};width:${pct(w, 1125)};height:${pct(h, 1131)}"></span><i class="mk" style="left:${pct(mx, 1125)};top:${pct(my, 1131)}">${n}</i>`
+}).join('')}</div>`
+const PROBLEMS = [
+  ['状态分在 4 个地方', '顶上“已接单”、商品区“0/12 份做好”、底部“待齐 · 未出餐”和“打包好了才能派骑手”。要看好几处才知道这单走到哪一步。', '合成一条进度条：接单 → 出餐 → 打包 → 配送 → 送达，当前这一步标红，下面写进度。'],
+  ['颜色太多', '橙色、砖红、大红、绿、黄绿、黄一起出现：打印、复制、配送区、商品备注、活动标签都是彩色，眼睛不知道先看哪里。', '只留三种：深红（应付金额和主要按钮）、琥珀黄（备注）、绿色（做好了），其余都用灰；红字只留给出了问题的地方。'],
+  ['单号太大，两个号上下挤', '单号是特大号字，下面又一行 20 位订单编号和红字“复制”，再加一个“订单详情”小标题，顶部占了四行。', '单号缩小一号；订单编号放进下面一行小字，“复制”换成小图标；去掉“订单详情”几个字，顶部只占两行。'],
+  ['“改资料、改动记录”孤零零一行', '夹在地址和商品中间，看不出改的是什么。', '放到“顾客和配送”标题右边，一看就知道改的是地址、电话、备注。'],
+  ['规格加料中英文连成一长串', '“中辣 / Medium · 加九层塔 ×2 / Extra basil ×2 · 加蒜 ×2 / Extra garlic ×2”，读起来很累。', '按组分行（辣度、加料、备注），只显示后台语言；英文名小字跟在商品名后面。'],
+  ['数量在中间，每行一个红色“退货”', '看一道商品要左右来回扫；红字“退货”比商品名还显眼，也容易点错。', '像小票一样把“11×”放在商品名前面；“退货”换成灰色小按钮。'],
+  ['整单备注在最底下，还能收起', '订单备注、店内备注压在商品表下面，店员容易漏看。', '放到顾客和地址下面，黄色便签，不收起。'],
+]
+const s1 = () => board('现在的订单详情弹窗：哪里乱', '截图是 brian 发来的那张单。红框是有问题的地方，编号对应右边的说明；绿色字是改法，第 2 张图同样的编号就是改好的地方。',
+  `<div class="frames">${nowShot()}<div class="legend">${PROBLEMS.map(([t, p, f], i) => `<div class="it"><i class="mk">${i + 1}</i><div><b>${t}</b><p>${p}</p><p><em>改：</em>${f}</p></div></div>`).join('')}</div></div>`)
+
+// ---------- 第 2 张：改版后，同一张单 ----------
+const AFTER = [
+  ['一条进度条看状态', '当前在“出餐”，下面写 0/12 份做好（点了去烹饪进度）。底部只留按钮，还不能按的“派骑手”是灰的，旁边写为什么。'],
+  ['颜色收成三种', '应付金额、主要按钮、当前步骤用深红；备注用琥珀黄；做好了用绿；其余灰色。活动只剩一个小框。出了问题（地址改了、退掉的商品）才用红字。'],
+  ['顶部两行', '单号小一号，订单编号和复制图标并进第二行。'],
+  ['改资料在“顾客和配送”旁边', '改动记录也在这里，改过几次就显示数字。'],
+  ['规格加料分行', '辣度、加料、备注各占一行，只显示一种语言。商品备注琥珀色加粗。'],
+  ['数量在前，退货变灰', '“11×”在商品名前面，跟后厨小票一样；退货是灰色小按钮。'],
+  ['备注放到上面', '订单备注、店内备注在顾客和地址下面，黄色便签，一打开就看到。'],
+]
+const s2 = () => board('改版后：同一张单', '弹窗宽 800（原来 720）。从上到下按店员看单的顺序：这单走到哪一步 → 送给谁、有什么要求 → 做什么菜 → 收多少钱 → 下一步按什么。',
+  `<div class="frames"><div class="colc">${desk(dialog(A, true))}</div><div class="legend" style="width:390px"><h3>改了什么（绿色编号）</h3>${AFTER.map(([t, p], i) => `<div class="it"><i class="mk g">${i + 1}</i><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div></div>`)
+
+// ---------- 第 3 张：复杂的单 ----------
+const s3 = () => board('改版后：复杂的单也不乱', '示意一张商城单：骑手已出发、顾客改过地址、有一样卖完退掉了、顾客加过一次单、货到付款要找零。',
+  `<div class="frames">${desk(dialog(B))}<div class="side">
+  <div class="note"><b>骑手一行</b>派了骑手才出现，配送中能直接聊天、打电话。</div>
+  <div class="note"><b>地址改过</b>新地址上标“地址已改”，下面划掉旧地址，写谁几点改的、骑手看到没有。</div>
+  <div class="note"><b>加单按批分开</b>每批写时间、谁加的、金额从多少变多少，能单独打印这一批。</div>
+  <div class="note"><b>退掉的商品</b>整行划掉变灰，下面红字写原因、时间和谁退的。</div>
+  <div class="note"><b>点“更多”弹出</b>不常用的放这里，跟现在一样：${menu()}</div>
+  </div></div>`)
+
+// ---------- 第 4 张：手机 ----------
+const phone = (top, cap) => `<div class="colc"><div class="phone"><div class="screen">
+  <div class="sbar"><span>23:41</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid #222;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:#222;border-radius:1px"></i></span></span></div>
+  <div class="scroll"><div class="inner"${top === 'end' ? ' data-end="1"' : ' style="top:0"'}>${head(A, false, true)}${steps(A)}<div class="body">${info(A)}<div class="grid">${items(A)}${money(A)}</div></div></div></div>
+  <footer class="df"><span class="btn sq">${I.dots(18)}</span><span class="sp"></span><span class="btn">＋ 加单</span><span class="btn dis">派骑手 <i class="caret"></i></span></footer>
+  <span class="home"></span></div></div><div class="cap">${cap}</div></div>`
+const s4 = () => board('改版后：手机', '手机上弹窗铺满整屏，内容一列往下排；打印只留图标；底部按钮一直贴在最下面，往下滑也能按到。',
+  `<div class="frames">${phone(0, '<b>打开时</b>：单号、进度、顾客和地址、备注一屏看完')}${phone('end', '<b>滑到底</b>：商品和金额；点灰色的“派骑手”会提示“打包好了才能派骑手”')}</div>`)
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [s1, s2, s3, s4][s - 1]()
+document.querySelectorAll('[data-end]').forEach(el => { el.style.top = -(el.scrollHeight - el.parentElement.clientHeight) + 'px' })
+</script>
+</body>
+</html>
