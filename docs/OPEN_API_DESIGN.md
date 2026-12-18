@@ -5,7 +5,7 @@
 > 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭
 >
 > 后来改过：
-> - 出发前核对订单号（2026-12-18）：门店开着这项时，`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（袋子上小票的订单编号后 3 位）；错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`（422）、`CHECK_WAIT`（429），不说是哪一单的袋子。见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #PRNO）
+> - 出发前核对订单号（2026-12-18）：门店开着这项时，`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（袋子上小票的订单编号后 3 位）；错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`（422）、`CHECK_WAIT`（429），不说是哪一单的袋子。见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514）
 
 - v0.1（2026-12-15）：调研、现状、方案、12 张效果图、24 个问题（第 15 节）。**只有文档，不改代码**，等 brian 确认。
 - brian 2026-12-15 选“全部按推荐落实”（Q1–Q24 全 A），六批按顺序写。第一批拆三个 PR：上（底座和门店/商品/订单的读）、中（其余的读）、下（两边后台的页面）。落实时定下的细节记在第 14.1 节。
