@@ -12,6 +12,7 @@
 flow.cjs  Delivery order, start to finish
 addresspick.cjs  A new address: the map first, places nearby, the search, a wrong place reported
 manualaddress.cjs  An address nobody knows at the order desk: a pasted map link, the chat location, the map on the left
+orderpicture.cjs  复制订单图片 on the order desk: a picture of the order on the clipboard, unpriced, picked up, placed on the map, downloaded where it cannot be copied
 lostorder.cjs  Order whose answer is lost
 imageimport.cjs  Import from pictures of a price list
 aiusage.cjs  Token relay and token usage
