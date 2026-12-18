@@ -227,7 +227,7 @@ func TestPricingSampleS72_StaffInlineOptions(t *testing.T) {
 	checked(t, "S72 staff order after choosing the bowl", out.Order.ID)
 }
 
-func TestPricingSampleS73_StaffDeliveryDiscountBreakdown(t *testing.T) {
+func TestPricingSampleS74_StaffDeliveryDiscountBreakdown(t *testing.T) {
 	s := newStore(t, false)
 	ctx, a := context.Background(), testApp
 	_, err := a.SaveSettings(ctx, s.branchID, app.SettingsInput{Name: "T", PackagingFee: 1000, AcceptTimeoutMinutes: 10,
@@ -258,7 +258,7 @@ func TestPricingSampleS73_StaffDeliveryDiscountBreakdown(t *testing.T) {
 	if out.Order.Totals.DeliveryFee != 4900 || out.Order.Totals.Discount != 8280 || out.Order.Totals.Total != 31420 {
 		t.Fatalf("placed order totals: %+v", out.Order.Totals)
 	}
-	checked(t, "S73 staff delivery with both discounts", out.Order.ID)
+	checked(t, "S74 staff delivery with both discounts", out.Order.ID)
 }
 
 func TestMemberPages(t *testing.T) {
