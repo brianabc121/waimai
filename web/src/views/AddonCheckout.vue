@@ -13,6 +13,9 @@ import { stableKey } from '../retry'
 import { keeper } from '../keep'
 import { clearLines, moveCart, quoteItems, useCart } from '../cart'
 import { money, mn, pick, t } from '../i18n'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { customerWords } from '../itemWords'
 import { addonErr } from '../addon'
 import type { AddonQuote, Order } from '../types'
 import './storeStrings'
@@ -114,7 +117,7 @@ function newOrder() {
             <div class="ac-sep"></div>
             <div class="ac-row"><b>{{ t('ao.c.this', { n: count }) }}</b><b>{{ quote ? money(quote.subtotal, quote.currency) : '—' }}</b></div>
             <div v-for="(l, i) in quote?.lines ?? []" :key="i" class="ac-line" data-testid="addon-line">
-              <span class="grow"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(l) }}<small v-if="l.options.length"> · {{ l.options.map(o => mn(o)).join(' · ') }}</small></span>
+              <div class="grow"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(l) }}<ItemRows :rows="savedRows(l, customerWords(order.currency))" tid="ac" /></div>
               <span class="q">×{{ l.qty }}</span><span class="r">{{ money(l.line_total, order.currency) }}</span>
             </div>
             <div v-if="!quote && !error" class="muted">{{ t('ao.c.empty') }}</div>
@@ -156,7 +159,7 @@ function newOrder() {
 .ac-row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .ac-row.gold { color: #9a6b00; font-weight: 700; background: #fff4d6; margin: 0 -8px; padding: 2px 8px; border-radius: 6px; }
 .ac-line { display: flex; gap: 10px; font-size: 13.5px; } .ac-line .r { min-width: 70px; text-align: end; }
-.ac-line small { color: var(--muted); }
+.ac-line .item-rows { margin-block-start: 2px; }
 .ac-sep { border-top: 1px dashed var(--line); margin: 4px 0; }
 .ac-more { align-self: flex-start; }
 .ac-bar { position: fixed; inset-inline: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -2px 10px rgba(0,0,0,.08); }
