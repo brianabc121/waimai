@@ -134,6 +134,17 @@ func TestDispatchOverHTTP(t *testing.T) {
 		t.Fatalf("trip max %v", b["trip_max"])
 	}
 
+	// the riders' queue moved by hand (§22): those who handle orders, with a
+	// reason, from what the queue is now
+	_, err := a.SetDuty(context.Background(), f.riderID, true, "")
+	noErr(t, err)
+	queue := board + "/rider-queue"
+	one := []int64{f.riderID}
+	kitchen.want(403, "FORBIDDEN", "PUT", queue, map[string]any{"before": one, "order": one, "reason": "吃饭"})
+	desk.want(422, "VALIDATION", "PUT", queue, map[string]any{"before": one, "order": one, "reason": " "})
+	desk.want(409, "RIDER_QUEUE_CHANGED", "PUT", queue, map[string]any{"before": []int64{}, "order": one, "reason": "吃饭"})
+	desk.want(204, "", "PUT", queue, map[string]any{"before": one, "order": one, "reason": "吃饭"})
+
 	// the owner can take the page away from order takers
 	tb := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/role-perms", f.branchID), nil)
 	if !slices.Contains(tb["cashier"].([]any), any(app.PermDeliveryDispatch)) ||

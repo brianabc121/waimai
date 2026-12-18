@@ -64,10 +64,11 @@ const desk = await open('owner1', { width: 1680, height: 960 })
 const bid = String((await api(desk, 'GET', '/auth/me')).roles[0].branch_id)
 const menu = await api(desk, 'GET', `/merchant/branches/${bid}/menu`)
 const items = menu.categories.flatMap(c => c.items)
+const zone = menu.zones.find(z => z.name === '马卡蒂 CBD')
 const water = items.find(i => i.name === '瓶装水'), tea = items.find(i => i.name === '冰柠檬茶')
 const place = async (item, n) => (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
   member: { phone: `+63917${uniq}`, source: 'wechat', name: `E2E 调度 ${n}`, address_line: `Tower ${uniq}, 6750 Ayala Ave`, address_unit: `${n}F`, lat: 14.5551, lng: 121.0248 },
-  service_type: 'delivery', items: [{ item_id: item.id, qty: 1 }], accept: true,
+  service_type: 'delivery', zone_id: zone.id, items: [{ item_id: item.id, qty: 1 }], accept: true,
 }, { 'Idempotency-Key': `dsp-${uniq}-${n}` })).order
 const A = await place(water, 1), B = await place(water, 2), C = await place(water, 3), D = await place(tea, 4)
 for (const o of [A, B, C]) await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
@@ -90,6 +91,11 @@ for (const o of [A, B, C]) {
 const board = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
 const next = board.riders.find(r => r.next)
 expect(next, 'someone is next in turn')
+const queue = desk.locator(tid('dp-queue'))
+const nextHint = desk.locator(tid('dp-queue-open'))
+await nextHint.getByText(next.display_name, { exact: true }).waitFor()
+await desk.screenshot({ path: `${SHOTS}/dsp-01-overview.png` })
+await nextHint.click()
 await desk.locator(`${tid('dp-riders')} [data-rider=${next.username}] :text("下一个")`).waitFor()
 expect(await desk.locator(tid('dp-rider')).inputValue() === String(next.id), 'the next rider in turn is picked')
 // the queue is how long each has waited, nothing else (brian 2026-12-17)
@@ -99,9 +105,32 @@ if (r1.since && board.riders.find(r => r.username === 'rider2').since)   // neit
 const waits = board.riders.filter(r => r.since).map(r => Date.parse(r.since))
 expect(waits.every((w, i) => !i || waits[i - 1] <= w) && board.riders.slice(0, waits.length).every(r => r.since),
   'those at the store first, longest waiting first')
-await desk.screenshot({ path: `${SHOTS}/dsp-01-overview.png` })
+const second = board.riders.filter(r => r.since)[1]
+if (second) {
+  const save = queue.locator(tid('dp-queue-save'))
+  const reason = queue.locator(tid('dp-queue-reason'))
+  const riderRow = r => queue.locator(`[data-rider=${r.username}]`)
+  await riderRow(second).locator('[data-queue-move="-1"]').click()
+  expect(await save.isDisabled(), 'the queue requires a reason')
+  await queue.getByRole('button', { name: '吃饭', exact: true }).click()
+  expect(await reason.inputValue() === '吃饭', 'a preset fills the reason')
+  await save.click()
+  await nextHint.getByText(second.display_name, { exact: true }).waitFor()
+  await desk.reload()
+  await nextHint.getByText(second.display_name, { exact: true }).waitFor()
+  await nextHint.click()
+  await riderRow(second).locator(tid('dp-queue-note')).filter({ hasText: '第 2 位 → 第 1 位 · 吃饭' }).waitFor()
+  await desk.screenshot({ path: `${SHOTS}/dsp-13-queue.png` })
+  await riderRow(next).locator('[data-queue-move="-1"]').click()
+  await reason.fill('休息结束，恢复排队')
+  await save.click()
+  await nextHint.getByText(next.display_name, { exact: true }).waitFor()
+  await nextHint.click()
+  await riderRow(next).locator(tid('dp-queue-note')).filter({ hasText: '第 2 位 → 第 1 位 · 休息结束，恢复排队' }).waitFor()
+  step('queue saves both preset and custom reasons, marks positions, and updates the next rider')
+}
 // the rider standing at the counter is rider1: tap the card
-await desk.click(`${tid('dp-riders')} [data-rider=rider1]`)
+await queue.locator('[data-rider=rider1] .dq-pick').click()
 expect(await desk.locator(tid('dp-rider')).inputValue() === String(board.riders.find(r => r.username === 'rider1').id), 'tapping a rider picks them')
 step(`three columns: the order being made on the left without a checkbox, the packed ones in the middle; ${next.username} is next`)
 
@@ -120,7 +149,11 @@ step(`${A.public_no} and ${B.public_no} given to rider1 in one tap`)
 
 // ---- over the most a trip holds: a warning, not a stop ----
 await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { trip_max: 2 })
+await desk.reload()
+const settings = desk.locator(`${tid('dp-settings')} > summary`)
+await settings.click()
 await desk.locator(`${tid('dp-trip-max')}:has-text("2")`).waitFor()
+await settings.click()
 await row(C).locator('input[type=checkbox]').check()
 await desk.locator(`${tid('dp-warn')}:has-text("超过每趟 2 单")`).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-03-trip-warning.png` })
@@ -198,7 +231,12 @@ const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x =>
 await setOff(taskA2, A)
 await row(A).and(desk.locator('[data-col=right]')).waitFor()
 // the card's hand-in takes the cash alone: A, still on the road, is not confirmed for it (review 4985cb9 F2-2)
-await desk.locator(`${tid('dp-riders')} [data-rider=rider1] ${tid('dp-rider-hand-in')}`).click()
+// the riders are in the queue dialog now (§22); rider1 is on the road, under "other riders"
+await nextHint.click()
+const r1card = queue.locator('[data-rider=rider1]')
+await r1card.or(queue.locator(tid('dp-off'))).first().waitFor()
+if (!(await r1card.isVisible())) await queue.locator(tid('dp-off')).click()
+await r1card.locator(tid('dp-rider-hand-in')).click()
 await sheet.locator(tid('dp-back-held')).waitFor()
 expect(!(await sheet.locator(`[data-back="${A.public_no}"]`).count()) && !(await sheet.locator(tid('dp-back-go')).count()),
   `the card's hand-in lists no order on the road: ${A.public_no} not confirmed`)
@@ -215,6 +253,10 @@ await desk.locator(`${tid('dp-toast')}:has-text("交回")`).waitFor()
 await sheet.waitFor({ state: 'detached' })
 expect((await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held === 0,
   'rider1 holds nothing after the hand-in')
+// the queue dialog comes back after the hand-in: close it
+await queue.waitFor()
+await desk.keyboard.press('Escape')
+await queue.waitFor({ state: 'detached' })
 const cash = (await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.find(c => c.order_id === C.id)
 expect(cash && cash.rider_id === tasks[0].delivery.rider_id && cash.reconcile_status === 'reconciled' && cash.amount_returned === cNow.due,
   `${C.public_no}'s cash is rider1's and handed in: ${JSON.stringify(cash)}`)
@@ -230,7 +272,7 @@ const opts = await api(desk, 'GET', `/merchant/branches/${bid}/pay-options`)
 expect(opts.channels.length, 'the store takes an online payment')
 const E = (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
   member: { phone: `+63918${uniq}`, source: 'wechat', name: 'E2E 跑腿', address_line: `Tower ${uniq}, 6750 Ayala Ave`, address_unit: '12F', lat: 14.5553, lng: 121.0249 },
-  service_type: 'delivery', items: [{ item_id: water.id, qty: 1 }], accept: true, pay: { type: 'online', channel_id: opts.channels[0].id },
+  service_type: 'delivery', zone_id: zone.id, items: [{ item_id: water.id, qty: 1 }], accept: true, pay: { type: 'online', channel_id: opts.channels[0].id },
 }, { 'Idempotency-Key': `dsp-${uniq}-paid` })).order
 const F = await place(water, 5)
 for (const o of [E, F]) await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
@@ -277,11 +319,13 @@ expect(refused.error?.code === 'NOT_PAID', 'an order with cash to collect never 
 step(`${E.public_no} (paid) sent with Lalamove, fee ₱95 kept apart, delivered with one tap; ${F.public_no} (cash at the door) refused`)
 
 // ---- how busy the kitchen is: moves the time customers see, never the money (PS7) ----
+await settings.click()
 await desk.click(`${tid('dp-busy')} [data-busy="2"]`)
 await desk.locator(`${tid('dp-busy')} [data-busy="2"].on`).waitFor()
 b2 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
 expect(b2.busy.level === 2, 'busy now: ' + JSON.stringify(b2.busy))
 await desk.screenshot({ path: `${SHOTS}/dsp-12-busy.png` })
+await settings.click()
 await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/busy`, { level: 1 })
 step('the desk says the kitchen is busy (+15 minutes) with one tap, then back to normal')
 

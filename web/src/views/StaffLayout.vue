@@ -609,3 +609,8 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
 .ckdesk { width: min(440px, 100vw); height: 100%; overflow-y: auto; background: var(--bg, #faf6f0); box-shadow: -4px 0 18px rgba(0, 0, 0, .15); }
 .ckdesk-h { padding: 14px 16px 0; font-size: 17px; } .ckdesk-s { padding: 0 16px; margin: 4px 0 0; }
 </style>
+
+<style scoped>
+.staffbar { scrollbar-width: none; }
+.staffbar::-webkit-scrollbar { display: none; }
+</style>

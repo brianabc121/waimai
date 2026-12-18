@@ -498,6 +498,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 100 | 外卖下单页改版（代客自取，规格在确认框选、加料和口味在商品详情里选，样例 S72）：面条 220.00 没选必选的碗型 → 报价和下单都要先补选；选大碗 +30.00、细面 +0.00、海带两份 2 × 40.00、鸡蛋一份 +15.00 → 单价、小计 345.00，“不加葱” 0.00，包装费 10.00，应付 355.00；报价和下单后的订单一样，`checked` | `TestPricingSampleS72_StaffInlineOptions`；e2e `manualorder.cjs` |
 | 101 | 代码审查 4985cb9 第 1 批（规则 PS2、PS4、PS5、PS6、LQ5，样例 PS-S7）：F 300.00 货到付款，出发前改实收 0.00（抹零 300.00），交 Lalamove 跑腿费 90.00 → 跑腿送达记已付、不记现金（原来 `NOT_PAID`）；菲律宾现金表核对后（₱1，向下），C 248.50 余额付 248.20、剩 0.30、现金 0.00 → 中栏门口要收 0，交跑腿仍 `NOT_PAID`，Jun 收 0.00 → 应付 248.20、凑掉 0.30、核款 0。C 余额全付交跑腿后订单被关闭 → 跑腿标取消、跑腿费 90.00 照旧、余额 300.00 全退，再点跑腿取消、送达 → `INVALID_STATE`。PS-S1 那一趟 C 的商品行被改过（金额验算 R2 报）：Jun 自己点送达 → `MONEY_CHECK`；店员替 Jun 确认 A、B、C → A 收 379.00、B 送达、C 跳过（`skipped`），Jun 手里 379.00，同一个键再点一样；只确认 C → `MONEY_CHECK`。撤回出发后骑手排队时间不变；同一个键批量派单再发回 2 单；配送设置一项不对一项都不写；现金表不带大钞存空列表；已删除的店查现金表 404 | `TestPricingSamplePSS7_CourierNothingDue`、`TestReview4985CourierOfAClosedOrder`、`TestReview4985MoneyCheckPassedOver`、`TestReview4985UndoKeepsTurn`、`TestReview4985AssignAgainAnswers`、`TestReview4985SettingsAtOnce`、`TestReview4985CashRuleEdges`；httpapi `TestReview4985DispatchOverHTTP` |
 | 102 | 代码审查 4985cb9 第 2 批（规则 GZ8、GZ13，样例 GZ-S2 的数字）：满 300 免配送费的店，顾客在马卡蒂 CBD 下 380.00 的套餐（配送费 49.00 全免，应付 380.00），接单后申请换到萨尔塞多村（69.00 的区）：申请记配送费 49.00 → 69.00、应付 380.00 不变，`order.change_requested` 说 `moves_money: true`（原来 false）；没开动钱的密钥同意 → `ZONE_CHANGE`，申请还在、配送费 49.00、不记额度；店员同意 → 配送费 69.00、优惠 69.00、应付 380.00、流水 `address` 0.00；再申请只改门牌 → `moves_money: false` | `TestReview4985ChangeRequestMovesMoney` |
+| 103 | 外卖下单分开显示配送费优惠（codex 分支 dispatch-and-ordering，样例 S74）：两份鸡 338.00、包装费 10.00、手调配送费 49.00 → 没活动应付 397.00；加“满 300 免配送费” → 配送费优惠 49.00、应付 348.00；再加鸡九折（商品优惠 33.80，折后 304.20 仍满 300）→ 报价优惠合计 82.80 = 配送费 49.00 + 商品 33.80，应付 314.20；报价里 `delivery_discount` 49.00，下单后订单金额和报价一样，`checked` | `TestPricingSampleS74_StaffDeliveryDiscountBreakdown` |
 
 ---
 
@@ -1327,6 +1328,10 @@ S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也�
 ### S72 代客自取确认规格后在商品详情内加料（真库测试 `TestPricingSampleS72_StaffInlineOptions`）
 
 面条原价 220.00。未选必选碗型时，报价和下单均提示补选。选大碗 +30.00、细面 +0.00、海带两份 2 × 40.00、鸡蛋一份 +15.00，商品单价和小计都是 **345.00**。「不加葱」备注 0.00，包装费 10.00，配送费、服务费、税和折扣均为 0.00，应付 **355.00**。报价和落单后的金额一致。
+
+### S74 代客外卖分开显示配送费优惠（真库测试 `TestPricingSampleS74_StaffDeliveryDiscountBreakdown`）
+
+两份鸡共 338.00，包装费 10.00，手调配送费 49.00，无税和服务费。无优惠应付 **397.00**；满 300 免配送费时应付 **348.00**，配送费显示原 49.00、优惠后 0.00。再加鸡九折，商品优惠 33.80，折后 304.20 仍满 300。报价与下单均为 **314.20**，合计优惠 82.80，其中 49.00 显示在配送费栏，33.80 显示在优惠栏。
 
 ### KC-S1 一杯奶茶扣什么、多少钱（`TestStockCheckSamples`、真库测试 `TestStockSampleKCS1_RecipeSale`，规则 KC4、KC7，docs/INVENTORY_DESIGN.md 第 20.5 节）
 

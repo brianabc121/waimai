@@ -187,6 +187,8 @@ step(`no signal: …${tail(D)} checked on the phone, the pickup sent and checked
 let E
 try {
   await desk.goto(BASE + '/merchant/dispatch')
+  // the switch is in 调度设置 (docs/DISPATCH_DESIGN.md §22)
+  await desk.locator(`${tid('dp-settings')} > summary`).click()
   const sw = desk.locator(tid('dp-handoff-check'))
   await desk.locator(`${tid('dp-handoff-check')}[data-on=true]`).waitFor()
   await sw.click()

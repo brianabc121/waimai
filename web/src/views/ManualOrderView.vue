@@ -42,6 +42,8 @@ import ItemRows from './ItemRows.vue'
 import { pickedRows, savedRows, type ItemRow } from '../itemRows'
 import { staffWords } from '../itemWords'
 import ChangingAmount from './manual/ChangingAmount.vue'
+import SummaryDiscountTip from './manual/SummaryDiscountTip.vue'
+import { useLineReorder } from './manual/useLineReorder'
 import { copyPicture, drawOrderPicture, pictureFile, stamp, totalLines, type PicLine, type PicRow } from './manual/orderImage'
 import { itemNote, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
 import '../optionTemplates'
@@ -136,6 +138,28 @@ interface Line { key: number; item: Item; qty: number; picks: Record<number, num
 let nextKey = 1
 const lines = ref<Line[]>([])
 const detailKey = ref(0)
+const lineReorder = useLineReorder(moveLine)
+const { liftedKey, dropHint } = lineReorder
+
+function moveLine(key: number, target: number, after: boolean) {
+  const from = lines.value.findIndex(l => l.key === key)
+  const to = lines.value.findIndex(l => l.key === target)
+  if (placing.value || from < 0 || to < 0 || from === to) return
+  const reordered = [...lines.value]
+  const [line] = reordered.splice(from, 1)
+  reordered.splice(to - Number(from < to) + Number(after), 0, line)
+  lines.value = reordered
+}
+
+async function moveLineBy(event: KeyboardEvent, key: number, step: -1 | 1) {
+  const target = lines.value[lines.value.findIndex(l => l.key === key) + step]
+  if (!target || liftedKey.value) return
+  const product = event.currentTarget as HTMLElement
+  moveLine(key, target.key, step > 0)
+  await nextTick()
+  product.focus({ preventScroll: true })
+  product.scrollIntoView({ block: 'nearest' })
+}
 
 // Where the press starts, not where the click ends: pressing in the item note
 // while the add-on list is open closes that list, the note moves up and the
@@ -1097,10 +1121,11 @@ function showIncompleteLine() {
   toggle?.focus({ preventScroll: true })
   return true
 }
+const orderItem = (l: Line) => ({ item_id: l.item.id, qty: l.qty, note: l.note, note_tag_ids: l.tags,
+  option_ids: Object.entries(l.picks).flatMap(([id, n]) => Array(n).fill(Number(id))) })
 const orderBody = () => ({
   brand_id: brandPick.value, member: memberBody(), service_type: service.value, zone_id: listMode.value ? zoneId.value : null,
-  items: lines.value.map(l => ({ item_id: l.item.id, qty: l.qty, note: l.note, note_tag_ids: l.tags,
-    option_ids: Object.entries(l.picks).flatMap(([id, n]) => Array(n).fill(Number(id))) })),
+  items: lines.value.map(orderItem),
   scheduled_for: when.value || null, delivery_fee: service.value === 'delivery' ? feeOverride.value : null,
   note: orderNote.value, note_tag_ids: orderTags.value, staff_note: staffNote.value, accept: accept.value,
   adjust: adjust.value, pay: payChannel.value ? { type: 'online', channel_id: payChannel.value } : null,
@@ -1135,7 +1160,8 @@ const previewAdj = async (a: Adjust): Promise<Totals> => (await post<Quote>(`${b
 const isNarrow = () => window.matchMedia('(max-width: 700px)').matches
 function setAdjust(a: Adjust | null) { adjOpen.value = false; adjust.value = a }
 // a round-off or a typed amount no longer fits once the dishes change (§5.4)
-watch(() => JSON.stringify(orderBody().items), () => {
+// Compare by creation order so moving a line keeps the checkout adjustment.
+watch(() => JSON.stringify([...lines.value].sort((a, b) => a.key - b.key).map(orderItem)), () => {
   const a = adjust.value
   if (a?.mode) adjust.value = a.percent_bp ? { ...a, mode: '', amount: 0 } : null
 })
@@ -1182,10 +1208,11 @@ async function requoteAddon(seq: number, key: string) {
   }
 }
 const totals = computed(() => quote.value?.totals ?? null)
-const deliveryQuote = computed(() => {
+const currentQuote = computed(() => {
   const q = quote.value
-  return q?.service_type === 'delivery' && quotedFor === quoteInputs() ? q : null
+  return q && quotedFor === quoteInputs() ? q : null
 })
+const deliveryQuote = computed(() => currentQuote.value?.service_type === 'delivery' ? currentQuote.value : null)
 // Before the cart has a quote, the address still has the area's base fee.
 const deliveryZone = computed(() => listMode.value
   ? store.value?.zones.find(z => z.id === zoneId.value) : pinZone.value)
@@ -1241,6 +1268,20 @@ const feeText = computed(() => {
   const fee = deliveryQuote.value?.totals.delivery_fee ?? (ready ? feeOverride.value ?? deliveryZone.value?.fee : null)
   if (fee == null) return t('vo.unknown')
   return fee ? m(fee) : t('vo.free')
+})
+const summaryOffers = computed(() => {
+  const q = currentQuote.value
+  const deliveryDiscount = deliveryQuote.value?.delivery_discount ?? 0
+  const otherDiscount = (q?.totals.discount ?? 0) - deliveryDiscount
+  const originalFee = deliveryQuote.value?.totals.delivery_fee ?? 0
+  return [
+    { key: 'fee', label: t('vo.delivery_fee'), original: deliveryDiscount ? m(originalFee) : '',
+      value: deliveryDiscount ? m(originalFee - deliveryDiscount) : feeText.value,
+      discounted: !!deliveryDiscount, name: deliveryDiscount ? appliedPromoName.value : '' },
+    { key: 'discount', label: t('vo.discount'), original: '',
+      value: otherDiscount ? '−' + m(otherDiscount) : '—', discounted: !!otherDiscount,
+      name: deliveryDiscount ? q?.dish_discounts?.map(d => pick(d.name, d.name_en)).filter(Boolean).join(' · ') : appliedPromoName.value },
+  ]
 })
 
 function errText(e: unknown): string {
@@ -1478,7 +1519,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           :name="f.lat != null ? lineFree : ''" :query="f.lat == null ? lineFree : ''" :zones="listMode ? undefined : deskZones" side firm
           :shop="store.branch.lat != null && store.branch.lng != null ? { lat: store.branch.lat, lng: store.branch.lng, name: store.branch.name, country: store.branch.country_code } : null"
           keepable @done="picked" @close="picking = false" />
-        <div class="rows" data-testid="mo-lines">
+        <div class="rows" data-testid="mo-lines" :class="{ 'can-reorder': lines.length > 1 && !placing }"
+          @pointerdown="lines.length > 1 && !placing && lineReorder.begin($event)"
+          @pointermove="lineReorder.follow" @pointerup="lineReorder.finish" @pointerleave="lineReorder.leave"
+          @pointercancel="lineReorder.cancelPointer" @lostpointercapture="lineReorder.cancelPointer"
+          @touchmove="lineReorder.preventPan" @contextmenu="lineReorder.preventMenu">
           <div class="line-grid-head">
             <span>{{ t('vo.col.item') }}</span>
             <span class="line-quantity">{{ t('vo.col.qty') }}</span>
@@ -1507,9 +1552,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </template>
             <div class="bh add" data-testid="ao-this">＋ {{ t('ao.m.this') }} · {{ batchTitle((target.batches?.length ?? 1) + 1) }}</div>
           </template>
-          <div v-for="l in lines" :key="l.key" class="order-line" :data-line-key="l.key">
-            <div class="line-row" data-testid="mo-line">
-              <div class="line-product">
+          <div v-for="l in lines" :key="l.key" class="order-line" :data-line-key="l.key"
+            :class="{ 'line-drop-before': dropHint?.key === l.key && !dropHint.after, 'line-drop-after': dropHint?.key === l.key && dropHint.after }">
+            <div class="line-row" :class="{ 'line-lifted': liftedKey === l.key }" data-testid="mo-line">
+              <div class="line-product" :tabindex="lines.length > 1 ? 0 : undefined"
+                :title="lines.length > 1 ? t('vo.reorder_line') : undefined"
+                :aria-keyshortcuts="lines.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
+                @keydown.alt.up.prevent="moveLineBy($event, l.key, -1)" @keydown.alt.down.prevent="moveLineBy($event, l.key, 1)">
                 <div class="line-name">
                   <span v-if="l.item.code" class="line-code"><Transition name="option-text" appear appear-active-class="option-text-enter-active option-text-grow">
                     <span>{{ l.item.code }}</span>
@@ -1550,7 +1599,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <LineChoiceGroup v-for="g in inlineGroups(l.item)" :key="g.id" data-testid="mo-option-group"
                     :name="`mo-choices-${l.key}`" :title="mn(g)" :rule="rule(g.min_select, g.max_select)"
-                    :choices="inlineOptionChoices(l, g)" :incomplete="groupCount(l, g) < g.min_select" :addon-search="searchesAddons(g)"
+                    :choices="inlineOptionChoices(l, g)" :incomplete="groupCount(l, g) < g.min_select" :addon-search="searchesAddons(g)" :single-choice="isSingleChoice(g)"
                     @choose="chooseInlineOption(l, g, $event)" @add-from-search="chooseInlineOption(l, g, $event, true)">
                     <template v-if="!isSingleChoice(g)" #selected>
                       <TransitionGroup name="addon-row" @before-leave="el => el.setAttribute('inert', '')">
@@ -1574,12 +1623,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </LineChoiceGroup>
                   <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => !g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="mn(g)"
                     :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" :incomplete="missingChoices.get(l.key) === g" :addon-search="g.template_purpose === 'addon'"
+                    :single-choice="!g.multi || g.max_select === 1"
                     @choose="l.tags = toggleTag(l.tags, g, $event)" @add-from-search="!l.tags.includes($event) && (l.tags = toggleTag(l.tags, g, $event))" />
                   <div class="line-note">
                     <div class="line-note-heading"><label :for="'mo-item-note-' + l.key">{{ t('vo.item_note') }}</label>
                       <span :id="'mo-item-note-hint-' + l.key">{{ t('vo.item_note_hint') }}</span></div>
                     <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="t('ot.tags')"
-                      :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" @choose="l.tags = toggleTag(l.tags, g, $event)" />
+                      :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" :single-choice="!g.multi || g.max_select === 1" @choose="l.tags = toggleTag(l.tags, g, $event)" />
                     <input :id="'mo-item-note-' + l.key" v-model="l.note" class="note-in" :placeholder="notePlaceholder(itemNote(l.item))" :maxlength="noteMax(l.item)"
                       :aria-describedby="'mo-item-note-hint-' + l.key"
                       data-testid="mo-note-in" @keydown.enter.prevent="noteEnter(l)" />
@@ -1620,19 +1670,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <dl class="summary-fees">
               <div><dt>{{ t('vo.count') }}</dt><dd>{{ count }}</dd></div>
               <div><dt>{{ t('vo.packaging') }}</dt><dd>{{ totals ? m(totals.packaging_fee) : '—' }}</dd></div>
-              <div><dt>{{ t('vo.delivery_fee') }}</dt><dd data-testid="mo-summary-fee">{{ feeText }}</dd></div>
-              <div>
-                <dt>{{ t('vo.discount') }}</dt>
-                <dd class="summary-offer" :class="{ 'summary-discount': totals?.discount }">
-                  {{ totals?.discount ? '−' + m(totals.discount) : '—' }}
-                  <span v-if="totals?.discount && appliedPromoName" class="discount-tip">
-                    <button type="button" class="discount-info" :aria-label="t('vo.discount_info')" aria-describedby="mo-discount-name" data-testid="mo-discount-info">
-                      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
-                        <circle cx="8" cy="8" r="6" /><path d="M8 7.2v3.6M8 5.25h.01" stroke-linecap="round" />
-                      </svg>
-                    </button>
-                    <span id="mo-discount-name" class="discount-tooltip" role="tooltip">{{ appliedPromoName }}</span>
-                  </span>
+              <div v-for="offer in summaryOffers" :key="offer.key">
+                <dt :class="{ 'summary-fee-label': offer.key === 'fee' }">
+                  {{ offer.label }}
+                  <SummaryDiscountTip v-if="offer.key === 'fee' && offer.discounted && offer.name" id="mo-discount-name-fee" :name="offer.name" />
+                </dt>
+                <dd class="summary-offer" :data-testid="'mo-summary-' + offer.key">
+                  <del v-if="offer.original" class="summary-fee-original">{{ offer.original }}</del>
+                  <span :class="{ 'summary-discount': offer.discounted }">{{ offer.value }}</span>
+                  <SummaryDiscountTip v-if="offer.key === 'discount' && offer.discounted && offer.name" id="mo-discount-name-discount" :name="offer.name" />
                 </dd>
               </div>
               <div v-if="totals?.staff_discount || totals?.round_off" data-testid="mo-adj-amt">
@@ -2005,14 +2051,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 /* the customer pages' deep red, paper and gold (.warm in styles.css) */
 .mo { --dark: #5a1a12; --dark2: #8f251b; --edge: #dccbb2; --row: #f3e9d8; --addon-line: #ecc96b;
-  display: flex; flex-direction: column; height: calc(100vh - var(--shell-top, 0px)); background: var(--bg); position: relative; font-size: 14px; }
+  --workspace-radius: 12px;
+  display: flex; flex-direction: column; height: calc(100vh - var(--shell-top, 0px)); padding: 16px;
+  background: #cd933c; position: relative; font-size: 14px; }
 .mo button { font: inherit; cursor: pointer; }
-.mo-top { background: var(--red-bg); color: #fff; display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex: none; }
+.mo-top { background: var(--red-bg); color: #fff; display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex: none;
+  border-radius: var(--workspace-radius) var(--workspace-radius) 0 0; }
 .mo-top .back { background: none; border: 0; color: var(--gold-soft); font-weight: 600; }
 .mo-top h1 { font-size: 17px; margin: 0; }
 @media (max-width: 760px) { .mo-top { flex-wrap: wrap; } }
 .mo-top .store { color: var(--gold); }
-.mo-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 470px; min-height: 0; }
+.mo-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 470px; min-height: 0;
+  border-radius: var(--workspace-radius); background: var(--bg); overflow: clip; }
+.mo-top + .mo-body { border-start-start-radius: 0; border-start-end-radius: 0; }
 .r { text-align: right; } .red { color: #b42318; }
 .small { font-size: 12.5px; } .grow { flex: 1; min-width: 0; } .wrap { flex-wrap: wrap; }
 .rel { position: relative; }
@@ -2023,7 +2074,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 .order { display: flex; flex-direction: column; min-height: 0; background: var(--paper); border-right: 1px solid var(--line); }
 .rows { --line-surface: #fff; --line-stripe: #f9f9f9; --line-hover: #f5f5f5; --line-rule: #ddd; --line-height: 44px;
+  --scrollbar-track: #f6eddf; --scrollbar-thumb: #9c805c;
   container: manual-lines / inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+@supports not selector(::-webkit-scrollbar) {
+  .rows { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
+}
+@media (forced-colors: none) {
+  .rows::-webkit-scrollbar { width: 8px; height: 8px; }
+  .rows::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+  .rows::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border: 1px solid var(--scrollbar-track); border-radius: 999px; }
+  .rows::-webkit-scrollbar-thumb:hover { background: #795e3d; }
+  .rows::-webkit-scrollbar-button { display: none; }
+}
 .rows > :not(.line-grid-fill) { flex: none; }
 :is(.line-grid-head, .line-row) { display: grid; grid-template-columns: minmax(0, 1fr) 104px 96px 130px; }
 :is(.line-grid-head, .line-row) > * { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 6px 12px; }
@@ -2032,6 +2094,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .order-line, .line-gift { background: var(--line-surface); }
 :nth-child(even of .order-line, .line-gift) { background: var(--line-stripe); }
 .line-row { min-height: var(--line-height); border-block-end: 1px solid var(--line-rule); }
+.can-reorder .order-line[data-line-key] > .line-row {
+  cursor: grab; user-select: none; -webkit-touch-callout: none;
+}
+.can-reorder .line-product:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.rows .line-row.line-lifted {
+  position: relative; z-index: 2; cursor: grabbing; border-radius: 7px;
+  background: #fff7e7; box-shadow: 0 6px 18px #5a1a1233, inset 0 0 0 1px #cd933c;
+  transform: translateY(var(--line-drag-y, 0px)); scale: .985 1.035;
+}
+.line-drop-before, .line-drop-after { position: relative; }
+:is(.line-drop-before, .line-drop-after)::after {
+  content: ''; position: absolute; z-index: 1; inset-inline: 8px; height: 3px;
+  border-radius: 3px; background: #a97123; pointer-events: none;
+}
+.line-drop-before::after { inset-block-start: 0; }
+.line-drop-after::after { inset-block-end: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .line-row.line-lifted { animation: line-lift 160ms ease-out; }
+  @keyframes line-lift { from { scale: 1; box-shadow: none; } }
+}
 :is(.line-grid-head, .line-row) > .line-quantity { align-items: center; text-align: center; }
 :is(.line-grid-head, .line-row) > .line-amount { align-items: end; text-align: end; overflow-wrap: anywhere; }
 :is(.line-grid-head, .line-row) > .line-controls { flex-direction: row; align-items: center; gap: 6px; text-align: center; }
@@ -2156,13 +2238,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .summary-fees { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(64px, 100%), 1fr)); gap: 6px; min-width: 0; }
 .summary-fees dd { margin-top: 2px; font-size: 16px; font-weight: 650; line-height: 1.3; }
 .summary-discount { color: var(--red); }
+.summary-fee-original { color: var(--muted); font-size: 13px; font-weight: 500; }
+.summary-fee-label { display: flex; align-items: center; gap: 4px; --discount-info-padding: 1px; }
 .summary-offer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.discount-tip { position: relative; display: inline-flex; }
-.discount-info { display: grid; place-items: center; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
-.discount-info:focus-visible { outline: 2px solid var(--brand); }
-.discount-tooltip { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-end: 100%; width: max-content; max-inline-size: min(220px, 60vw);
-  padding: 5px 8px; border-radius: 5px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 400; visibility: hidden; }
-.discount-tip:hover .discount-tooltip, .discount-tip:focus-within .discount-tooltip { visibility: visible; }
 .summary-total { display: grid; gap: 1px; padding-inline-start: 16px; border-inline-start: 1px solid var(--line); }
 .summary-total dd { color: var(--red); font-size: 25px; line-height: 1.15; font-weight: 700; }
 .summary-promo { grid-column: 1 / -1; justify-self: start; white-space: normal; background: #fdf3d6; color: #8a5a12; border-color: #e8c97a; }
@@ -2320,8 +2398,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
    customer, then the dish search and the dishes, with the total and "place
    order" kept at the bottom of the screen. */
 @media (max-width: 1000px) {
-  .mo { height: auto; min-height: calc(100vh - var(--shell-top, 0px)); }
-  .mo-body { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+  .mo { height: auto; min-height: calc(100vh - var(--shell-top, 0px)); padding: 8px; }
+  .mo-body { display: flex; flex-direction: column; gap: 8px; }
   .panel, .pscroll { display: contents; }
   .form-group { padding-block: 8px; }
   .pick-area { order: 2; margin-top: 4px; }

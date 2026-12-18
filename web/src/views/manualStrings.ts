@@ -13,6 +13,7 @@ extend({
   'vo.item_note_hint': ['仅适用于这件商品。', 'Applies only to this item.'],
   'vo.option_search': ['搜索名称或编号', 'Search by name or code'],
   'vo.line_details': ['详情', 'Details'],
+  'vo.reorder_line': ['长按后拖动，或按 Alt＋↑／↓ 调整顺序', 'Hold and drag, or press Alt+Up/Down to reorder'],
   'vo.copy_line': ['再来一份', 'One more like this'], 'vo.remove': ['删除', 'Remove'],
   'vo.remove_title': ['删除商品', 'Remove item'],
   'vo.remove_confirm': ['确定从本单删除「{name}」？', 'Remove “{name}” from this order?'],

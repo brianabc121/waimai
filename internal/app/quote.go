@@ -154,6 +154,8 @@ type Quote struct {
 	ScheduledFor  *time.Time  `json:"scheduled_for"`
 	Lines         []QuoteLine `json:"lines"`
 	Totals        Totals      `json:"totals"`
+	// DeliveryDiscount is the delivery part of Totals.Discount shown on staff quotes.
+	DeliveryDiscount int64 `json:"delivery_discount,omitempty"`
 	// Coupons are the coupons used; CouponChoices are all of the customer's
 	// coupons that work at this store, for the picker.
 	Coupons []AppliedCoupon `json:"coupons"`

@@ -418,13 +418,17 @@ type RiderInfo struct {
 // the nearest to the store, then whoever carries the least.
 // It also returns where the store is, when that is set.
 func (a *App) RiderBoard(ctx context.Context, branchID int64) ([]RiderInfo, *LatLng, error) {
-	staff, err := a.ListRiders(ctx, branchID)
+	return riderBoard(ctx, a.DB, branchID)
+}
+
+func riderBoard(ctx context.Context, q Querier, branchID int64) ([]RiderInfo, *LatLng, error) {
+	staff, err := listRiders(ctx, q, branchID)
 	if err != nil {
 		return nil, nil, err
 	}
 	var store *LatLng
 	var lat, lng *float64
-	if err := a.DB.QueryRow(ctx, `SELECT lat, lng FROM branches WHERE id=$1`, branchID).Scan(&lat, &lng); err != nil {
+	if err := q.QueryRow(ctx, `SELECT lat, lng FROM branches WHERE id=$1`, branchID).Scan(&lat, &lng); err != nil {
 		return nil, nil, err
 	}
 	if lat != nil && lng != nil {
@@ -435,7 +439,7 @@ func (a *App) RiderBoard(ctx context.Context, branchID int64) ([]RiderInfo, *Lat
 	for _, m := range staff {
 		r := RiderInfo{StaffMember: m}
 		if m.OnDuty {
-			st, err := riderStatus(ctx, a.DB, m.ID)
+			st, err := riderStatus(ctx, q, m.ID)
 			if err != nil {
 				return nil, nil, err
 			}
