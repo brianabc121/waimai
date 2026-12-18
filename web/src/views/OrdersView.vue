@@ -17,6 +17,9 @@ import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { staffWords } from '../itemWords'
 import { both, has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
 import { useLive } from '../live'
 import { can, session } from '../session'
@@ -525,18 +528,8 @@ const detailOptions = computed(() => !!selected.value && (can('order.view') || c
 // a clock time in the store's time zone: "14:05"
 const hm = (iso: string | null | undefined, tz?: string) =>
   iso ? new Date(iso).toLocaleTimeString('en-GB', { timeZone: tz || undefined, hour: '2-digit', minute: '2-digit' }) : ''
-// a line's choices one group a row ("规格  大份", "加料  鸡蛋 ×2 · 青菜"), then its tags and note (KitchenNote's rows)
-type LineRow = { title: string; text: string; note?: boolean }
-function lineRows(it: OrderItem): LineRow[] {
-  const rows: LineRow[] = []
-  for (const o of it.options) {
-    const title = pick(o.group, o.group_en), name = pick(o.name, o.name_en)
-    const r = rows.find(r => r.title === title)
-    if (r) r.text += ' · ' + name; else rows.push({ title, text: name })
-  }
-  for (const r of lineTagRows(it)) rows.push({ title: r.title || t('note'), text: r.names.join(r.note ? ' · ' : ' '), note: r.note })
-  return rows
-}
+// a line's choices as every page writes them (itemRows.ts, the order desk's table)
+const lineRows = (it: Parameters<typeof savedRows>[0], currency: string) => savedRows(it, staffWords(currency))
 const lineTotals = (o: Order) => {
   const live = o.items.filter(i => i.prep_status !== 'cancelled')
   return { k: live.length, n: live.reduce((n, i) => n + i.qty, 0) }
@@ -960,8 +953,8 @@ const guideCard = computed(() => {
               <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>
                 <span class="small">⏱ {{ t('ao.pending_left', { n: leftMin(pendingAddon(selected)!.expires_at) }) }}</span></div>
               <div v-for="(l, i) in pendingAddon(selected)!.lines" :key="i" class="row between small">
-                <span><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}<span v-if="l.options.length" class="muted"> · {{ l.options.map(o => pick(o.name, o.name_en)).join(' · ') }}</span>
-                  <span v-if="l.note_tags?.length || l.note" class="muted"> · {{ [...(l.note_tags ?? []).map(x => x.name), l.note].filter(Boolean).join(' · ') }}</span></span>
+                <div><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}
+                  <ItemRows :rows="lineRows(l, selected.currency)" /></div>
                 <span>{{ money(l.line_total, selected.currency) }}</span></div>
               <div class="small">{{ money(pendingAddon(selected)!.total_before ?? 0, selected.currency) }} → <b>{{ money(pendingAddon(selected)!.total_after ?? 0, selected.currency) }}</b></div>
               <div v-if="can('order.handle')" class="row wrap">
@@ -999,9 +992,7 @@ const guideCard = computed(() => {
                         <span v-if="it.name_en && it.name_en !== it.name" class="detail-line-en">{{ it.name_en }}</span>
                         <span v-if="unmatchedLine(selected, it)" class="tag bad" data-testid="line-unmatched">{{ t('oa.p.o.tag') }}</span>
                       </div>
-                      <dl v-if="lineRows(it).length" class="detail-line-opts" :data-testid="lineTagRows(it).length ? 'line-notes' : undefined">
-                        <template v-for="(r, i) in lineRows(it)" :key="i"><dt :class="{ note: r.note }">{{ r.title }}</dt><dd :class="{ note: r.note }">{{ r.text }}</dd></template>
-                      </dl>
+                      <ItemRows :rows="lineRows(it, selected.currency)" class="detail-line-opts" :data-testid="lineTagRows(it).length ? 'line-notes' : undefined" />
                       <div v-for="v in voidsOf(selected, it)" :key="v.id" class="small voidnote" data-testid="void-note">{{ voidNote(v, selected.timezone) }}
                         <a v-if="v.wasted" :href="`/ticket/${selected.id}?void=${v.id}`" target="_blank" rel="noopener">{{ t('vd.print') }}</a>
                       </div>
@@ -1326,11 +1317,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-line-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .detail-line-name b { font-size: 14.5px; font-weight: 750; }
 .detail-line-en { font-size: 12px; color: var(--detail-muted); }
-.detail-line-opts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin-block-start: 5px; font-size: 12.5px; }
-.detail-line-opts dt { color: var(--detail-muted); white-space: nowrap; }
-.detail-line-opts dd { color: #3d322b; }
-.detail-line-opts .note { color: var(--detail-amber); font-weight: 750; }
-.detail-line-opts dd.note { color: #5b3a07; }
+.detail-line-opts { margin-block-start: 2px; }
 .detail-line-state { display: inline-block; margin-block-start: 4px; padding: 0 5px; border-radius: 4px; background: #f1ebe3; color: #6b5d53; font-size: 11px; font-weight: 700; line-height: 17px; }
 .detail-line-state.ready, .detail-line-state.served { background: var(--detail-ok-bg); color: var(--detail-ok); }
 .detail-line-state.preparing { background: var(--detail-warn-bg); color: var(--detail-warn); }

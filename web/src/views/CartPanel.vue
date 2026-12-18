@@ -5,9 +5,9 @@ import { computed, ref } from 'vue'
 import { cart, linePrice, MAX_BASKETS, moveLine, setLineNote, type CartLine } from '../cart'
 import { money, pick, t, mn } from '../i18n'
 import type { Item, Storefront } from '../types'
-import { cartTagRows, itemNote, notePlaceholder } from '../notes'
-import { fromCart } from '../extras'
-import LineExtras from './LineExtras.vue'
+import { itemNote, notePlaceholder } from '../notes'
+import ItemRows from './ItemRows.vue'
+import { cartRows } from '../itemWords'
 import NotePicker from './NotePicker.vue'
 import { giftsOf } from '../gifts'
 
@@ -25,7 +25,6 @@ const sum = (ls: CartLine[]) => ls.reduce((s, l) => s + (linePrice(l, props.item
 const used = computed(() => new Set(cart.lines.map(l => l.basket)).size)
 const bad = (l: CartLine) => { const it = props.items.get(l.item_id); return !it || !props.orderable(it) || linePrice(l, props.items) === null }
 const name = (l: CartLine) => { const it = props.items.get(l.item_id); return it ? mn(it) : '—' }
-const extras = (l: CartLine) => fromCart(props.items.get(l.item_id), l.option_ids)
 
 function change(l: CartLine, d: number) {
   l.qty = Math.min(99, l.qty + d)
@@ -82,7 +81,7 @@ function saveNote(l: CartLine) {
         <div v-else class="ph">{{ name(l).slice(0, 1) }}</div>
         <div class="grow">
           <div class="nm">{{ name(l) }}</div>
-          <LineExtras v-bind="extras(l)" :rows="cartTagRows(items.get(l.item_id), l.note_tags, l.note)" :cur="currency" tid="cart" />
+          <ItemRows :rows="cartRows(items.get(l.item_id), l.option_ids, l.note_tags, l.note, currency)" tid="cart" />
           <div v-if="noting?.key === l.key" class="cnote" data-testid="cart-note-edit">
             <NotePicker v-if="noteOf(l)?.tags.length" v-model="noting.tags" :groups="[noteOf(l)!]" />
             <input v-model="noting.note" :maxlength="noteOf(l)?.max_chars ?? 50" :placeholder="notePlaceholder(noteOf(l))" data-testid="cart-note-in" @keydown.enter.prevent="saveNote(l)" />

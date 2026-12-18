@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // One table's bill, grouped by ordering round. Staff also get serve and void.
-import KitchenNote from './KitchenNote.vue'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { customerWords, staffWords } from '../itemWords'
 import { computed } from 'vue'
-import { both, money, pick, t, mn } from '../i18n'
+import { both, money, t, mn } from '../i18n'
 import type { Order, OrderItem } from '../types'
 
 const props = defineProps<{ order: Order; staff?: boolean; readonly?: boolean }>()
@@ -23,6 +25,8 @@ function state(it: OrderItem): [string, string] {
   return [t('i.' + it.prep_status), it.prep_status === 'preparing' ? 'warn' : '']
 }
 const name = (it: OrderItem) => props.staff ? both(it.name, it.name_en) : mn(it)
+// its choices as every page writes them (itemRows.ts)
+const rows = (it: OrderItem) => savedRows(it, (props.staff ? staffWords : customerWords)(props.order.currency))
 </script>
 
 <template>
@@ -35,8 +39,8 @@ const name = (it: OrderItem) => props.staff ? both(it.name, it.name_en) : mn(it)
       <div v-for="it in b.items" :key="it.id" class="bline" :class="{ strike: it.prep_status === 'cancelled' }">
         <div class="grow">
           <div>{{ it.qty }} × {{ name(it) }}</div>
-          <div class="small muted" v-if="it.options.length">{{ it.options.map(x => props.staff ? pick(x.name, x.name_en) : mn(x)).join(' · ') }}</div>
-          <KitchenNote :it="it" />
+          <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+          <ItemRows :rows="rows(it)" />
           <div class="small voidr" v-if="it.void_reason">{{ t('reason') }}: {{ it.void_reason }}</div>
         </div>
         <span class="tag" :class="state(it)[1]">{{ state(it)[0] }}</span>

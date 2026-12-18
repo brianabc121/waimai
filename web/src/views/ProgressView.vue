@@ -5,7 +5,9 @@
 import '../progress'
 import '../addon'
 import './dine/strings'
-import KitchenNote from './KitchenNote.vue'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { kitchenWords } from '../itemWords'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
@@ -136,6 +138,8 @@ function lineText(o: Order, i: OrderItem): { text: string; cls: string } {
   return { text: st + (m >= 1 ? t('kp.d.wait_min', { n: m }) : t('kp.d.wait')), cls: m > target.value ? 'r' : '' }
 }
 const dot = (i: OrderItem) => !i.needs_prep ? 'x' : i.prep_status === 'ready' || i.served_at ? 'd' : i.prep_status === 'preparing' ? 'p' : ''
+// a line's choices as every page writes them (itemRows.ts), both names, no prices
+const kRows = (i: OrderItem) => savedRows(i, kitchenWords())
 const optText = (i: OrderItem) => i.options.map(x => both(x.name, x.name_en)).join(' · ')
 const base = (o: Order) => o.service_type === 'dine_in' ? `${t('table')} ${o.table_name}` : o.public_no
 // the number of the day first, as on the kitchen screen (docs/ORDER_SEQ_DESIGN.md §5.1)
@@ -406,8 +410,7 @@ function doneNow(b: DoneBatch): string {
               <span class="m" :class="lineText(selected.o, i).cls">{{ lineText(selected.o, i).text }}</span>
               <button v-if="canRush && i.needs_prep && !i.rush_at && (i.prep_status === 'pending' || i.prep_status === 'preparing')" class="btn small cp-rushbtn" data-testid="cp-rush" @click="rush(i)">{{ t('kp.rush') }}</button>
             </div>
-            <div v-if="optText(i)" class="cp-tl">{{ optText(i) }}</div>
-            <div class="cp-tl"><KitchenNote :it="i" /></div>
+            <div class="cp-tl"><span v-if="i.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span><ItemRows :rows="kRows(i)" data-testid="line-notes" /></div>
             <div class="cp-tl" v-if="timeline(i)">{{ timeline(i) }}</div>
           </div>
         </template>

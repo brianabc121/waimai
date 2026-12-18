@@ -1,4 +1,4 @@
-// Texts of the rows under an item on the customer's pages (LineExtras.vue).
+// Texts of the rows under an item on the customer's pages (itemWords.ts).
 // Texts are [zh, en]; the other languages are in locales/*.json.
 import { extend } from './i18n'
 

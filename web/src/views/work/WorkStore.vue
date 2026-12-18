@@ -3,7 +3,9 @@
 // orders to pack when they hold the packing post. It reads the same kitchen
 // board as the big kitchen screen, so both always agree.
 import { useNow } from '../../now'
-import KitchenNote from '../KitchenNote.vue'
+import ItemRows from '../ItemRows.vue'
+import { savedRows } from '../../itemRows'
+import { kitchenWords } from '../../itemWords'
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { both, minutesSince, pick, t, whenText } from '../../i18n'
@@ -120,6 +122,8 @@ async function loadManuals() {
 void loadManuals()
 const howTo = (it: OrderItem) => manuals.value[it.item_id]?.[0]?.template
 const card = ref<{ it: OrderItem } | null>(null)
+// a line's choices as every page writes them (itemRows.ts), both names, no prices
+const kRows = (it: OrderItem) => savedRows(it, kitchenWords())
 const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_en)), ...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ')
 </script>
 
@@ -146,8 +150,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <div v-for="x in shownCooking" :key="x.it.id" class="card task" :class="x.it.prep_status" :data-task="x.it.name">
         <div><span class="q">{{ x.it.qty }} × {{ both(x.it.name, x.it.name_en) }}</span>
           <span v-if="x.it.prep_status === 'preparing'" class="tag info" style="margin-inline-start:6px">{{ t('i.preparing') }}</span>
-          <div v-if="x.it.options.length" class="small">{{ x.it.options.map(o => both(o.name, o.name_en)).join(' · ') }}</div>
-          <KitchenNote :it="x.it" />
+          <span v-if="x.it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+          <ItemRows :rows="kRows(x.it)" size="lg" data-testid="line-notes" />
           <div class="src">{{ x.it.station_name }} · {{ source(x.o) }} · <span :class="{ late: x.waited >= 8 }">{{ t('wk.waited', { n: x.waited }) }}</span></div></div>
         <div class="task-acts">
           <button v-if="howTo(x.it)" class="btn small howto" data-act="how-to" @click="card = { it: x.it }">📖 {{ t('trn.card.' + (howTo(x.it) === 'none' ? 'recipe' : howTo(x.it))) }}</button>
@@ -193,9 +197,9 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <div v-if="orderNoteText(packOrder)" class="banner warn small">{{ t('order_note') }}: {{ orderNoteText(packOrder) }}</div>
           <label v-for="it in live(packOrder)" :key="it.id" class="check" style="align-items:flex-start">
             <input type="checkbox" :checked="pk.ticked.has(it.id)" @change="tick(it)" />
-            <span><span v-if="packOrder.items.some(x => x.basket > 1)" class="tag info" style="margin-inline-end:4px">{{ t('basket_short', { n: it.basket }) }}</span><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b>
-              <span v-if="it.options.length" class="small muted"><br />{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</span>
-              <template v-if="it.note || it.note_tags?.length || it.gift"><br /><KitchenNote :it="it" inline /></template></span>
+            <div><span v-if="packOrder.items.some(x => x.basket > 1)" class="tag info" style="margin-inline-end:4px">{{ t('basket_short', { n: it.basket }) }}</span><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b>
+              <span v-if="it.gift" class="gift-tag" data-testid="gift-tag" style="margin-inline-start:4px">{{ t('gf.tag') }}</span>
+              <ItemRows :rows="kRows(it)" size="lg" data-testid="line-notes" /></div>
           </label>
           <div class="row between"><span>{{ t('bags') }}</span>
             <span class="stepper"><button @click="pk.bags = Math.max(1, pk.bags - 1)">−</button><b>{{ pk.bags }}</b><button class="fill" @click="pk.bags++">+</button></span></div>

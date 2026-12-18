@@ -14,7 +14,10 @@ import '../voids'
 import '../orders'
 import QRCode from 'qrcode'
 import { couponTitle } from '../coupons'
-import { lineTagRows, orderNoteText } from '../notes'
+import { orderNoteText } from '../notes'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { kitchenWords } from '../itemWords'
 import { extend } from '../i18n'
 import { seqText } from '../seq'
 import '../seqWords'
@@ -124,11 +127,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <div v-for="(it, i) in sorted" :key="it.id" class="line">
       <p v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="bk"><b>—— {{ t('basket_n', { n: it.basket }) }} ——</b></p>
       <div :class="{ strike: it.prep_status === 'cancelled' }"><b>{{ it.qty }} × <template v-if="it.gift">【{{ t('gf.tag') }}】</template>{{ both(it.name, it.name_en) }}</b><span>{{ money(it.line_total, o.currency) }}</span></div>
-      <small v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</small>
-      <template v-for="(r, ri) in lineTagRows(it)" :key="ri">
-        <small v-if="!r.note" class="nt" data-testid="ticket-notes">{{ r.title }}: {{ r.names.join(' ') }}</small>
-        <small v-else class="nt" data-testid="ticket-memo"><b>{{ r.title || t('note') }}: {{ r.names.join(' · ') }}</b></small>
-      </template>
+      <ItemRows :rows="savedRows(it, kitchenWords(o.currency))" ink />
       <small v-if="it.prep_status === 'cancelled'" class="nt">✕ {{ t('dd.voided', { r: it.void_reason || '—' }) }}</small>
     </div>
     <hr />
@@ -154,9 +153,10 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
 .ticket { width: 80mm; max-width: 100%; margin: 0 auto; padding: 8px; background: #fff; font-size: 13px; }
 .ticket p { margin: 4px 0; }
 .ticket .bk { text-align: center; margin: 6px 0 2px; }
-.line { margin: 6px 0; } .line > div { display: flex; justify-content: space-between; gap: 8px; }
+.line { margin: 6px 0; } .line > div:not(.item-rows) { display: flex; justify-content: space-between; gap: 8px; }
 .line small { display: block; }
 .line small.nt { font-weight: 700; padding-inline-start: 10px; }
+.line .item-rows { margin-block-start: 2px; }
 .bhead { font-size: 26px; text-align: center; border: 2px solid #000; padding: 4px; }
 .vhead { font-size: 32px; letter-spacing: 6px; }
 .vline { font-size: 20px; }

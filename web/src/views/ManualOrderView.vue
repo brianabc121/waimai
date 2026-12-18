@@ -9,12 +9,12 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
-import { has, isZh, mn, money, pick, promoLabel, t, whenText } from '../i18n'
+import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
 import { dialOf, e164, localDigits, splitPhone } from '../dial'
-import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, LineOption, NoteGroup, Option, OptionGroup, Order, OrderItem, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
+import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, NoteGroup, Option, OptionGroup, Order, OrderItem, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import ApproveDialog from './ApproveDialog.vue'
 import { channelName, pctText } from '../checkout'
@@ -38,10 +38,12 @@ import './manual/strings'
 import './dine/strings'
 import NotePicker from './NotePicker.vue'
 import LineChoiceGroup from './manual/LineChoiceGroup.vue'
-import LineOptionSummary, { type LineOptionRow } from './manual/LineOptionSummary.vue'
+import ItemRows from './ItemRows.vue'
+import { pickedRows, savedRows, type ItemRow } from '../itemRows'
+import { staffWords } from '../itemWords'
 import ChangingAmount from './manual/ChangingAmount.vue'
-import { copyPicture, drawOrderPicture, extraText, pictureFile, stamp, totalLines, type PicLine, type PicRow } from './manual/orderImage'
-import { blocks, cartTags, itemNote, lineTagRows, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
+import { copyPicture, drawOrderPicture, pictureFile, stamp, totalLines, type PicLine, type PicRow } from './manual/orderImage'
+import { itemNote, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
 import '../optionTemplates'
 import { deliveryBrands, useBrandPick } from '../brands'
 import { keepGet, keepSet } from '../keep'
@@ -171,59 +173,15 @@ const inlineTags = (it: Item) => (it.notes ?? []).filter(g => g.template_purpose
 const hasSpecs = (it: Item) => specGroups(it).length > 0 || specTags(it).length > 0
 const optionsOf = (l: Line) => l.item.groups.flatMap(g => g.options.map(o => ({ g, o, n: l.picks[o.id] ?? 0 })))
 const addonAmount = (o: Option, qty: number) => m(o.price_delta * qty)
-function lineOptionRows(l: Line) {
-  const rows: LineOptionRow[] = []
-  const separator = isZh() ? '、' : ', '
-  const note = l.note.trim()
-  for (const block of blocks(l.item)) {
-    if (block.kind === 'group') {
-      const { group } = block
-      const selected = group.options.filter(o => l.picks[o.id])
-      if (!selected.length) continue
-      const value = searchesAddons(group)
-        ? selected.map(o => ({
-          id: o.id, code: o.code?.trim(), label: `${mn(o)} ×${l.picks[o.id]}`, qty: l.picks[o.id], amount: addonAmount(o, l.picks[o.id]),
-        }))
-        : selected.map(o => l.picks[o.id] > 1 ? `${mn(o)} ×${l.picks[o.id]}` : mn(o)).join(separator)
-      rows.push({ key: `group-${group.id}`, title: mn(group), value, animate: true })
-    } else {
-      const { notes } = block
-      const choices = notes.tags.filter(tag => l.tags.includes(tag.id)).map(mn)
-      if (block.kind === 'note' && note) choices.push(note)
-      if (choices.length) rows.push({ key: `note-${notes.id}`, title: mn(notes), value: choices.join(separator), animate: block.kind === 'note' })
-    }
-  }
-  if (note && !itemNote(l.item)) rows.push({ key: 'note', title: t('vo.item_note'), value: note, animate: true })
-  return rows
+// a line's choices as every page writes them (itemRows.ts): specs and tags,
+// then the extras with their codes and prices, the item note last
+const rowWords = () => staffWords(cur.value)
+function lineOptionRows(l: Line): ItemRow[] {
+  return pickedRows(l.item, l.picks, l.tags, l.note, rowWords(), { option: mn, code: true }).map(r => ({ ...r, animate: true }))
 }
-function savedOptionRows(it: OrderItem, menuItem?: Item): LineOptionRow[] {
-  const separator = isZh() ? '、' : ', '
-  const optionsByGroup = new Map<string, LineOption[]>()
-  for (const option of it.options) {
-    const key = JSON.stringify([option.group, option.group_en])
-    const group = optionsByGroup.get(key)
-    if (group) group.push(option)
-    else optionsByGroup.set(key, [option])
-  }
-  const rows: LineOptionRow[] = []
-  for (const [key, options] of optionsByGroup) {
-    const { group: name, group_en: nameEn } = options[0]
-    const group = menuItem?.groups.find(g => g.options.some(o => options.some(saved => saved.option_id === o.id)))
-    const names = options.map(o => pick(o.name, o.name_en))
-    const groupNames = `${name} ${nameEn}`
-    const isAddon = group ? searchesAddons(group) : addonTitle.test(groupNames) || (!flavorTitle.test(groupNames) && options.some(o => o.topping))
-    const value = isAddon ? options.map((o, i) => {
-      const qty = o.qty ?? 1
-      const suffix = ` ×${qty}`
-      return { id: i, code: group?.options.find(x => x.id === o.option_id)?.code?.trim(),
-        label: names[i].endsWith(suffix) ? names[i] : names[i] + suffix, qty, amount: m(o.price_delta) }
-    }) : names.join(separator)
-    rows.push({ key, title: pick(name, nameEn), value })
-  }
-  for (const [i, row] of lineTagRows(it).entries()) {
-    rows.push({ key: `note-${i}`, title: row.title || t('vo.item_note'), value: row.names.join(separator) })
-  }
-  return rows
+function savedOptionRows(it: OrderItem, menuItem?: Item): ItemRow[] {
+  const codes = new Map((menuItem?.groups ?? []).flatMap(g => g.options).map(o => [o.id, o.code]))
+  return savedRows(it, rowWords(), o => o.option_id ? codes.get(o.option_id) : undefined)
 }
 const menuItemsById = computed(() => new Map(items.value.map(item => [item.id, item])))
 const savedBatches = computed(() => target.value ? itemsByBatch(target.value).map(batch => ({
@@ -260,7 +218,6 @@ function copyLine(l: Line) {
 }
 // Free choices and the item note can both be edited in the line's details.
 const noteMax = (it: Item) => itemNote(it)?.max_chars ?? 50
-const noteTagsOf = (l: Line) => cartTags(l.item, l.tags)
 function noteMatch(l: Line) {
   const q = l.note.trim().toLowerCase()
   if (!q) return null
@@ -1337,12 +1294,14 @@ function message(o: Order, token?: string): string {
 async function draftPicture(): Promise<Blob> {
   if (lines.value.length && !incompleteLine.value && quotedFor !== quoteInputs()) { clearTimeout(quoteTimer); await requote() }
   const q = quote.value && quotedFor === quoteInputs() ? quote.value : null
+  // the choices as on the table above (no codes: the customer reads it)
+  const plain = (rows: ItemRow[]) => rows.map(r => typeof r.value === 'string' ? r : { ...r, value: r.value.map(a => ({ ...a, code: undefined })) })
   const rows: PicRow[] = q
     ? q.lines.map(l => ({ code: codeOf(l.item_id), name: giftMark(l.gift) + l.name, qty: l.qty, sum: m(l.line_total),
       // the server's name of several portions already says "×2"
-      extra: extraText(l.options.map(x => ({ name: x.name })), (l.note_tags ?? []).map(x => x.name), l.note) }))
+      opts: savedRows(l, rowWords()) }))
     : lines.value.map(l => ({ code: l.item.code ?? '', name: l.item.name, qty: l.qty, sum: m(unit(l) * l.qty),
-      extra: extraText(optionsOf(l).filter(x => x.n).map(x => ({ name: x.o.name, n: x.n })), noteTagsOf(l), l.note) }))
+      opts: plain(lineOptionRows(l)) }))
   const delivery = service.value === 'delivery'
   const tz = store.value?.branch.timezone
   const note = [...manualNotes.value.flatMap(g => g.tags).filter(x => orderTags.value.includes(x.id)).map(x => x.name), orderNote.value.trim()].filter(Boolean).join('，')
@@ -1538,7 +1497,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
                       <b>{{ pick(it.name, it.name_en) }}</b>
                     </div>
-                    <LineOptionSummary :rows="rows" />
+                    <ItemRows :rows="rows" />
                   </div>
                   <div class="line-quantity line-saved-qty">{{ it.qty }}</div>
                   <div class="line-amount"><b class="line-subtotal">{{ m(it.line_total) }}</b></div>
@@ -1560,7 +1519,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </Transition>
                   <span v-if="missingChoices.get(l.key)" class="line-required" data-testid="mo-options-required">{{ t('required') }}</span>
                 </div>
-                <LineOptionSummary :rows="lineOptionRows(l)" />
+                <ItemRows :rows="lineOptionRows(l)" />
               </div>
               <div class="line-quantity">
                 <span class="qty">

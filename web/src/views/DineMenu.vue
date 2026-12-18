@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // Menu, cart and "send to kitchen" for one table. Shared by the scanned phone,
 // the table tablet and the staff desk; the parent decides where the batch goes.
-import { cartTags, hasChoices } from '../notes'
-import { fromCart } from '../extras'
+import { hasChoices } from '../notes'
+import ItemRows from './ItemRows.vue'
+import { cartRows } from '../itemWords'
 import ChoiceSheet from './ChoiceSheet.vue'
 import NotePicker from './NotePicker.vue'
 import { computed, reactive, ref, watch } from 'vue'
@@ -67,10 +68,6 @@ function addFromSheet(ids: number[], qty: number, note: string, tags: number[]) 
   add(sheetItem.value!, ids, qty, note, tags)
   sheetItem.value = null
 }
-function optionNames(l: CartLine) {
-  const ex = fromCart(items.value.get(l.item_id), l.option_ids)
-  return [...ex.specs, ...ex.adds.flatMap(r => r.items.map(x => x.name))].join(' · ')
-}
 function changeQty(i: number, d: number) {
   const l = state.lines[i]
   l.qty = Math.min(99, l.qty + d)
@@ -109,8 +106,7 @@ defineExpose({ clear, count })
           <div v-for="(l, i) in state.lines" :key="l.key" class="row top between">
             <div class="grow">
               <div class="bold">{{ items.get(l.item_id) ? mn(items.get(l.item_id)!) : '—' }}</div>
-              <div class="muted small" v-if="optionNames(l)">{{ optionNames(l) }}</div>
-              <div class="note-line" v-if="l.note || l.note_tags?.length">{{ [...cartTags(items.get(l.item_id), l.note_tags), l.note].filter(Boolean).join(' · ') }}</div>
+              <ItemRows :rows="cartRows(items.get(l.item_id), l.option_ids, l.note_tags, l.note, currency)" />
               <div v-if="bad(l)" class="small" style="color:var(--bad)">{{ t('unavailable') }}</div>
               <div v-else class="price small">{{ money(linePrice(l, items)! * l.qty, currency) }}</div>
             </div>
