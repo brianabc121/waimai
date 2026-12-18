@@ -411,6 +411,18 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"PS-S6 很忙：时间多 30 分钟，钱一样", Input{
 			Lines: []Line{{Key: "a", Amount: 33000}}, Fees: Fees{Delivery: 4900}},
 			want{total: 37900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S7 (rules PS5, PS6, review 4985cb9 C-3, C-4): F 251 + 49 = 300.00, the amount to pay set to
+		// 0.00 before it leaves: 300.00 off, 0 at the door, a courier delivers it paid. C 199.50 + 49 =
+		// 248.50 with 248.20 of balance: 0.30 left, no courier; a rider takes 0.00 in cash (₱1 down),
+		// 0.30 rounded off, 248.20 paid.
+		{"PS-S7 F 改实收 0，跑腿送达", Input{
+			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "set_total", Stage: StageRound, Amount: 0}}},
+			want{round: 30000, total: 0, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S7 C 余额付 248.20 剩 0.30，骑手现金收 0", Input{
+			Lines: []Line{{Key: "c", Amount: 19950}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 30}}},
+			want{cash: 30, total: 24820, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{
@@ -1493,6 +1505,7 @@ func TestCashRoundSamples(t *testing.T) {
 		{"最小单位是 1 分", 36310, 1, "down", 0, 36310},
 		{"没有要收的", 0, 100, "down", 0, 0},
 		{"越南 ₫185,650 到 ₫1,000 向下", 18565000, 100000, "down", 65000, 18500000},
+		{"PS-S7 余额付后剩 ₱0.30 到 ₱1 向下", 30, 100, "down", 30, 0},
 	} {
 		off := CashRound(c.due, c.unit, c.mode)
 		if off != c.off || c.due-off != c.after {

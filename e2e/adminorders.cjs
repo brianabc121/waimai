@@ -118,13 +118,18 @@ if (await admin.locator(tid('ord-hits')).count()) {
 }
 step('the last 6 digits ask for the day, with it the order is found')
 
-// ---- the phone's last digits with the day ----
+// ---- the whole phone with the day; its last digits are not enough ----
+// (review 4985cb9 D-1: the hits show the last 4 digits, and by its ending
+// the hidden ones were found one at a time)
 await admin.goto(BASE + '/admin/orders')
-await admin.fill(tid('ord-phone'), phone.slice(-7))
+await admin.fill(tid('ord-phone'), phone.slice(-6))
 await admin.fill(tid('ord-date'), day)
 await admin.click(tid('ord-go'))
+await admin.waitForSelector(`${tid('ord-error')}:has-text("完整")`)
+await admin.fill(tid('ord-phone'), '0' + phone)
+await admin.click(tid('ord-go'))
 await admin.waitForSelector(`${tid('ord-hits')} tr[data-no="${o.order_no}"], ${tid('ord-card')}[data-id="${o.id}"]`)
-step("the phone's last digits and the day find it too")
+step('the whole phone (dialled with its 0) and the day find it; its last digits ask for the whole number')
 
 // ---- the number in a message to support: the inbox finds it, it opens 订单查询 ----
 await cust.goto(BASE + '/me/support')

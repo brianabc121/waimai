@@ -5,7 +5,9 @@ import { seqText } from '../seq'
 import '../seqWords'
 import './dine/strings'
 import '../officeStrings'
-import KitchenNote from './KitchenNote.vue'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { kitchenWords } from '../itemWords'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { both, locale, minutesSince, t, whenText } from '../i18n'
@@ -20,6 +22,8 @@ import '../checklist'
 import { orderNoteText } from '../notes'
 import '../orderEdit'
 import RecipeCard from './training/RecipeCard.vue'
+import HandoffCheckSheet from './HandoffCheckSheet.vue'
+import { useHandoffCheck } from '../handoffStaff'
 import './training/itemStrings'
 import { tones } from '../tones'
 import { keepJSON, keepSet } from '../keep'
@@ -145,7 +149,10 @@ async function run(fn: () => Promise<unknown>) {
 const itemAction = (it: OrderItem, action: string) => run(() => post(`/kitchen/items/${it.id}/${action}?via=board`))
 const pack = (o: Order) => run(() => post(`/kitchen/orders/${o.id}/pack?via=board`, { bags: check(o).bags, manifest_version: o.manifest_version }))
 const serve = (it: OrderItem) => run(() => post(`/merchant/bill-items/${it.id}/serve`))
-const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`))
+// a delivery to its rider: the bag's ticket first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+const hc = useHandoffCheck()
+const handoff = (o: Order) => run(() => hc.withCheck({ title: t('hc.sh.hand_t', { name: o.delivery?.rider_name ?? '' }), go: t('handoff_rider') },
+  d => post(`/merchant/orders/${o.id}/handoff`, d[o.id] ? { check_digits: d[o.id] } : {})))
 
 function tick(o: Order, it: OrderItem) {
   const c = check(o)
@@ -159,6 +166,8 @@ const manuals = ref<Record<number, { id: number; template: string }[]>>({})
 get<{ items: typeof manuals.value }>(`/work/training-items?branch=${bid}`).then(r => { manuals.value = r.items ?? {} }).catch(() => { /* the screen works without */ })
 const howTo = (it: OrderItem) => manuals.value[it.item_id]?.[0]?.template
 const card = ref<OrderItem | null>(null)
+// a line's choices as every page writes them (itemRows.ts), both names, no prices
+const kRows = (it: OrderItem) => savedRows(it, kitchenWords())
 const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_en)), ...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ')
 </script>
 
@@ -171,7 +180,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
     </div>
     <nav class="ox-tabs seg">
       <button :class="{ on: tab === 'cook' }" @click="tab = 'cook'">{{ t('to_cook') }} <span class="kn">{{ cooking.length }}</span></button>
-      <button :class="{ on: tab === 'pack' }" @click="tab = 'pack'">{{ t('to_pack') }} <span class="kn">{{ packing.length }}</span></button>
+      <button :class="{ on: tab === 'pack' }" data-test="tab-pack" @click="tab = 'pack'">{{ t('to_pack') }} <span class="kn">{{ packing.length }}</span></button>
       <button :class="{ on: tab === 'serve' }" data-test="tab-serve" @click="tab = 'serve'">{{ t('to_serve') }} <span class="kn">{{ serveCount }}</span></button>
     </nav>
     <div v-if="screen === 'never' || screen === 'stale' || screen === 'failing'" class="banner bad" data-testid="k-sync-bad">
@@ -240,8 +249,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
                   <option v-for="s in stations.filter(s => s.active || s.id === it.station_id)" :key="s.id" :value="s.id">{{ t('move_to') }} {{ s.name }}</option>
                 </select>
               </div>
-              <div class="small" v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</div>
-              <KitchenNote :it="it" />
+              <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+              <ItemRows :rows="kRows(it)" size="lg" data-testid="line-notes" />
             </div>
             <span v-if="!it.needs_prep" class="tag">{{ t('no_prep') }}</span>
             <template v-else>
@@ -265,8 +274,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <div v-for="it in toServe(o)" :key="it.id" class="kline ready">
             <div class="grow">
               <div class="kname"><span v-if="it.rush_at" class="tag bad krush">{{ t('dd.k.rush') }}</span>{{ it.qty }} × {{ both(it.name, it.name_en) }}<span v-if="it.base_name" class="small muted" style="font-weight:400">（{{ it.base_name }}）</span></div>
-              <div class="small" v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</div>
-              <KitchenNote :it="it" />
+              <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+              <ItemRows :rows="kRows(it)" size="lg" data-testid="line-notes" />
             </div>
             <button class="btn small ok" @click="serve(it)">{{ t('serve') }}</button>
           </div>
@@ -278,7 +287,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
     <template v-else>
       <div v-if="packing.length === 0 && screen !== 'never'" class="card muted ox-empty">{{ t('kitchen_empty') }}</div>
       <div class="cols">
-        <div v-for="o in packing" :key="o.id" class="card stack">
+        <div v-for="o in packing" :key="o.id" class="card stack" :data-k-order="o.public_no">
           <div class="row between">
             <h2><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag brand">{{ t(o.service_type) }}</span>
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
@@ -298,9 +307,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <template v-else-if="o.packing_status === 'ready_to_pack'">
             <label v-for="it in live(o)" :key="it.id" class="check top">
               <input type="checkbox" :checked="check(o).ticked.has(it.id)" @change="tick(o, it)" />
-              <span><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b>
-                <span class="small muted" v-if="it.options.length"><br />{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</span>
-                <template v-if="it.note || it.note_tags?.length || it.gift"><br /><KitchenNote :it="it" inline /></template></span>
+              <div><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+                <ItemRows :rows="kRows(it)" size="lg" data-testid="line-notes" /></div>
             </label>
             <div class="row between"><span>{{ t('bags') }}</span>
               <span class="stepper"><button @click="check(o).bags = Math.max(1, check(o).bags - 1)">−</button><b>{{ check(o).bags }}</b><button class="fill" @click="check(o).bags++">+</button></span></div>
@@ -315,7 +323,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
             </template>
             <template v-else>
               <div class="row between"><span class="muted">{{ t('rider') }}</span><b>{{ o.delivery?.rider_name ?? '—' }}</b></div>
-              <button class="btn primary block" :disabled="!o.delivery" @click="handoff(o)">{{ t('handoff_rider') }}</button>
+              <button class="btn primary block" :disabled="!o.delivery" data-testid="k-handoff" @click="handoff(o)">{{ t('handoff_rider') }}</button>
             </template>
           </template>
         </div>
@@ -323,6 +331,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
     </template>
     <RecipeCard v-if="card" big :item-id="card.item_id" :name="both(card.name, card.name_en)" :mark="card.options.map(o => o.name)"
       :extras="extrasOf(card)" :read-to="id => `/merchant/training/read/${id}`" @close="card = null" />
+    <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
   </div>
   </div>
 </template>

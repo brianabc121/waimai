@@ -9,7 +9,7 @@
 // (batch 2 below ②). The table is put back as it came (not checked).
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change3.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 
@@ -110,6 +110,7 @@ try {
   const card = rider.locator(`[data-delivery="${orderNo}"]`)
   await card.waitFor()
   await card.locator('[data-act=open]').click()
+  await checkTicket(rider, order.order_no)   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
   await rider.click('[data-act=pickup]')
   await rider.click('[data-act=arrive]')
   await rider.waitForSelector('[data-act=deliver]')

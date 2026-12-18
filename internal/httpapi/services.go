@@ -586,9 +586,25 @@ func (s *Server) myServiceDay(c *gin.Context) {
 func workerView(o *app.Order) *app.Order {
 	o.CustomerPhone, o.ContactPhone = "", ""
 	o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", ""
-	if o.Service != nil && (o.Service.Status == "to_pay" || o.Service.Status == "done") {
+	over := o.Service != nil && (o.Service.Status == "to_pay" || o.Service.Status == "done")
+	if over {
 		o.AddressLine, o.AddressUnit, o.AddressNote, o.PlaceName, o.PlaceID = "", "", "", "", ""
 		o.AddressPhoto, o.DestLat, o.DestLng = false, nil, nil
+		o.OldAddress = nil
+	}
+	// a change of the details, as the rest: never the phone or the other
+	// ways to reach the guest before or after, and the place before and
+	// after only while the place is shown (review 4985cb9 A-1); a customer's
+	// request is the desk's
+	o.ChangeRequest = nil
+	if ch := o.Changed; ch != nil {
+		var keep []app.FieldChange
+		for _, d := range ch.Diff {
+			if !app.ContactField(d.Field) || (!over && app.PlaceField(d.Field)) {
+				keep = append(keep, d)
+			}
+		}
+		ch.Diff = keep
 	}
 	return o
 }

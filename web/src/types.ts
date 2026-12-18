@@ -1,4 +1,5 @@
 import type { ParcelInfo, ParcelPoint } from './parcel'
+import type { HandoffOrder } from './handoffCheck'
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
   timezone: string; currency: string; tax_rate_bp: number; tax_inclusive: boolean; service_charge_bp: number
@@ -268,10 +269,15 @@ export interface OrderCard {
 }
 export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
   lines: { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[]; basket: number }[]; missing: { name: string; name_en: string }[] }
+// what the rider's phone checks a ticket with (docs/HANDOFF_CHECK_DESIGN.md §5.1, §5.5): the order number
+// without its last 3 digits, a salt and hash of them for a phone without signal, checked, printed
+export interface RiderCheck { no_head: string; print: string; checked: boolean; printed: boolean }
 export interface DeliveryTask {
   id: number; rider_id: number; rider_name: string; rider_phone: string; assignment_version: number
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
   picked_up_at?: string | null; arrived_at?: string | null
+  // when this rider typed the right digits of the ticket (docs/HANDOFF_CHECK_DESIGN.md §5.2)
+  checked_at?: string | null
 }
 // an order found by its order number or the tail of it (docs/ORDER_NO_DESIGN.md §4.6)
 export interface OrderHit {
@@ -350,6 +356,9 @@ export interface Order {
   // its details changed after it was placed (docs/ORDER_EDIT_DESIGN.md §5.3): when last, that change (not on the customer's
   // page), and the address before its latest change of address (every page that shows the address)
   details_changed_at?: string | null; changed?: OrderChanged; old_address?: OldAddress
+  // 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md): when a ticket was last printed (Q12); on the rider's
+  // phone, while the order waits at the counter, what the ticket is checked with (§5.1, §5.5)
+  ticket_printed_at?: string | null; check?: RiderCheck
   // the note before and after its latest change: the kitchen's 备注已改
   note_change?: { from: string; to: string; at: string }
   // the customer's own changes (docs/ORDER_EDIT_DESIGN.md §7, at most 2) and their latest request
@@ -581,8 +590,10 @@ export interface StaffMember { id: number; username: string; display_name: strin
 // A rider as the dispatch desk lines them up (docs/DISPATCH_DESIGN.md §7.2): in (at the store, free), away (far from
 // the store), out (on a trip), lost (no position for a while), off (off duty); since: at the store since; left_at and
 // back_at: on a trip; carrying: on the trip, not dropped yet; waiting: given and not collected; next: first in turn.
+// elsewhere: on a trip for another store they ride for, named in elsewhere (docs/ORDERS_RIDER_BAR_DESIGN.md Q9).
 export interface QueuedRider extends RiderInfo {
-  state: 'in' | 'away' | 'out' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
+  state: 'in' | 'away' | 'out' | 'elsewhere' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
+  elsewhere?: string
   carrying: number; waiting: number; next: boolean
   queue_adjustment?: { from: number; to: number; reason: string }
   // the store's cash the rider holds (LQ10): taken at the door and not handed back yet (cash_taken, PS1) and the
@@ -592,6 +603,25 @@ export interface QueuedRider extends RiderInfo {
   // trip_change: the change to give on the orders given to them and not delivered, from what the customers said they
   // pay with (LQ7); the desk warns when it is more than cash_held and lets them go
   trip_change: number
+  // the rider bar on the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md §3, §11), with ?bar=1 only: the lane, the
+  // store's orders on their hands, where their trip is, today's shift on the store's rota and a leave on now
+  lane?: RiderLane; orders?: RiderBarOrder[]; trip?: '' | 'loading' | 'out' | 'returning'
+  shift?: { starts_at: string; ends_at: string; label: string } | null
+  leave?: { ends_at: string; last_day: string; unit: 'day' | 'half' | 'hour' } | null
+}
+export type RiderLane = 'out' | 'wait' | 'free' | 'off'
+// One of the store's orders on a rider's hands (assigned, picked_up, arrived) or out with an outside courier
+// (courier, named in courier); repacking: given, then back in the kitchen for an add-on; promise: when it was
+// promised to the customer, as the dispatch desk has it. No money (§12).
+export interface RiderBarOrder {
+  id: number; public_no: string; day_seq?: number | null; seq_day?: string; seq_today?: boolean; brand_color: string
+  zone_name: string; address_line: string; customer_name: string
+  status: 'assigned' | 'picked_up' | 'arrived' | 'courier'; courier?: string; repacking: boolean
+  assigned_at: string | null; seen_at: string | null; picked_up_at: string | null; arrived_at: string | null; promise: string | null
+}
+// GET /merchant/branches/:bid/riders?bar=1: the riders in turn and what the bar needs besides
+export interface RiderBarData {
+  riders: QueuedRider[]; couriers: RiderBarOrder[]; rota_kept: boolean; delivers: boolean
 }
 // The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
 // (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).
@@ -611,6 +641,10 @@ export interface RiderFloat { id: number; rider_id: number; rider_name: string; 
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
   trip_max: number; pending: number; delivered_today: number; now: string
+  // the ticket is checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md Q2); orders whose rider typed
+  // wrong digits 5 times and waits (§6.2); today's tries that named another order's bag, the last 20 (Q10)
+  handoff_check?: boolean
+  check_stuck?: number[] | null; stopped?: StoppedTry[] | null; stopped_today?: number
   // to collect at the door under the middle and right columns, added up by the server (PS1)
   due_mid: number; due_right: number
   // outside couriers on the way by order (PS5); packed orders on the same way as another (Q7); how busy (Q14)
@@ -618,6 +652,9 @@ export interface DispatchBoard {
   // the riders' change float (LQ8)
   float: FloatSettings
 }
+// A try at the counter that named the bag of another order (docs/HANDOFF_CHECK_DESIGN.md §6.2): bag is
+// whose bag it was, for the order it was typed for (none from the rider's list).
+export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by: string; typed: string; bag: HandoffOrder; for?: HandoffOrder }
 // An order sent with an outside courier (§20): the fee is for reference only (PS5).
 export interface CourierJob { id: number; order_id: number; service: string; ref: string; track_url: string; fee: number
   currency: string; status: 'active' | 'done' | 'cancelled'; note: string; created_at: string; ended_at: string | null }
@@ -629,7 +666,8 @@ export interface DispatchBusy { level: number; minutes: number[]; since: string 
 // What a rider holds (PS1, LQ10): owed is the cash taken at the door, float the change float, held the two together,
 // short the gap of floats come back short.
 export interface RiderCash { owed: number; pending: number; float: number; held: number; short: number }
-export interface RiderBackResult extends RiderCash { orders: Order[] }
+// skipped: orders whose amounts do not check, not recorded with the rest (MONEY_CHECK)
+export interface RiderBackResult extends RiderCash { orders: Order[]; skipped?: { order_id: number; public_no: string; code: string }[] }
 export interface HandInResult { owed: number; returned: number; count: number; float: number }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }

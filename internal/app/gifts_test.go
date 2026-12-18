@@ -135,7 +135,7 @@ func TestPricingSampleS20_BuyOneGetAnother(t *testing.T) {
 	}
 	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
 	noErr(t, err)
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	checked(t, "collected", o.ID)
 	_, _, err = a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(gifts(o)[0].ID, 1), Reason: "x", Method: "现金", Dry: true}, s.staff)

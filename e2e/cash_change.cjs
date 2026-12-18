@@ -8,7 +8,7 @@
 // refused and nothing is recorded; the new amount is collected.
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -85,6 +85,7 @@ await rider.waitForURL('**/work**')
 const card = rider.locator(`[data-delivery="${orderNo}"]`)
 await card.waitFor()
 await card.locator('[data-act=open]').click()
+await checkTicket(rider, order.order_no)   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.click('[data-act=pickup]')
 await rider.click('[data-act=arrive]')
 await rider.waitForSelector('[data-act=deliver]')

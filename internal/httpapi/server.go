@@ -73,6 +73,10 @@ type Server struct {
 	// openKeyLimit: the owner's changes of open API keys, per address; each
 	// asks the password again, which counts like a sign-in.
 	openKeyLimit *limiter
+	// phoneAskLimit: the order desk asking whether a number is a customer's
+	// account, per person (review 4985cb9 D2-4): typing an order asks a few
+	// times, going down a list of numbers is stopped
+	phoneAskLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -99,6 +103,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		// a store's staff, together
 		deskPasteLimit: newLimiter(60, 30),
 		openKeyLimit:   newLimiter(30, 20),
+		phoneAskLimit:  newLimiter(30, 30),
 		template:       &pageTemplate{},
 		pages:          newPageCache(cfg.PageCacheSeconds),
 		OpenStats:      a.NewOpenStats(log.Printf),
@@ -591,6 +596,8 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/aftersale", s.handleAftersale)
 	auth.POST("/merchant/orders/:id/assign-rider", s.assignRider)
 	auth.POST("/merchant/orders/:id/handoff", s.handoffOrder)
+	auth.POST("/merchant/orders/:id/printed", s.ticketPrinted)
+	auth.POST("/merchant/orders/:id/check", s.staffCheckOrder)
 	auth.POST("/merchant/orders/:id/redeliver", s.redeliverOrder)
 	auth.POST("/merchant/orders/:id/close-failed", s.closeFailedOrder)
 	// changing the details after it was placed (docs/ORDER_EDIT_DESIGN.md §5)
@@ -737,6 +744,8 @@ func (s *Server) Router() *gin.Engine {
 	auth.GET("/rider/tasks", s.riderTasks)
 	auth.GET("/rider/events", s.riderEvents)
 	auth.POST("/rider/tasks/:id/:action", s.riderAction)
+	// the ticket checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §5.2)
+	auth.POST("/rider/check", s.riderCheck)
 	auth.GET("/rider/tasks/:id/proof", s.riderProofPhoto)
 	auth.POST("/rider/uploads", s.riderBeginUpload)
 	auth.GET("/rider/tasks/:id/address-photo", s.riderAddressPhoto)

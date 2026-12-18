@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AddrText from './AddrText.vue'
-import { computed, onMounted, ref } from 'vue'
-import { get } from '../api'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { get, post } from '../api'
 import { both, money, t, whenText } from '../i18n'
 import type { Order } from '../types'
 import { contactApps, contactName, contactPhone } from '../addresses'
@@ -14,12 +14,17 @@ import '../voids'
 import '../orders'
 import QRCode from 'qrcode'
 import { couponTitle } from '../coupons'
-import { lineTagRows, orderNoteText } from '../notes'
+import { orderNoteText } from '../notes'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { kitchenWords } from '../itemWords'
 import { extend } from '../i18n'
 import { seqText } from '../seq'
 import '../seqWords'
 import { orderNoText } from '../orderNo'
 import '../orderNoWords'
+import { ticketCheckNo } from '../handoffCheck'
+import '../handoffWords'
 
 // A browser-printable ticket (80mm-friendly). There is no printer integration
 // in the first version; staff print from the browser when they need paper.
@@ -43,7 +48,21 @@ async function groupCode() {
   const qr = await QRCode.toDataURL(`${location.origin}/g/${r.code}`, { width: 240, margin: 1 }).catch(() => '')
   if (qr) group.value = { qr, code: r.code, gift: r.gift ? couponTitle(r.gift, r.gift.currency) : '' }
 }
-const print = () => window.print()
+// A ticket printed is recorded (docs/HANDOFF_CHECK_DESIGN.md Q12): the
+// rider checks the order number on it before leaving. The button, or the
+// browser's own print (beforeprint), at most once in a few seconds; a void
+// slip is the kitchen's and is not the order's ticket.
+let printedAt = 0
+function printed() {
+  if (!o.value || voidId || Date.now() - printedAt < 5000) return
+  printedAt = Date.now()
+  post(`/merchant/orders/${o.value.id}/printed`, {}).catch(() => { printedAt = 0 })
+}
+window.addEventListener('beforeprint', printed)
+onBeforeUnmount(() => window.removeEventListener('beforeprint', printed))
+const print = () => { printed(); window.print() }
+// a delivery the store's riders take: the number with its last 3 digits big, under #23 (§4.1)
+const checkNo = computed(() => o.value ? ticketCheckNo(o.value) : null)
 // An order split into baskets is printed basket by basket.
 // ?batch=N prints that batch only: an add-on, or a dine-in round (docs/ADD_ON_ORDER_DESIGN.md §7.1).
 const batch = Number(useRoute().query.batch) || 0
@@ -76,6 +95,12 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
       <p v-if="o.day_seq" class="tseq">{{ seqText(o) }}<template v-if="o.service_type === 'dine_in'"> · {{ t('table') }} {{ o.table_name }}</template></p>
       <p><b>{{ o.service_type === 'dine_in' ? o.public_no : t('ao.t.with', { no: o.public_no }) }}</b></p>
       <p v-if="batchInfo?.round_tags?.length"><b>※ {{ batchInfo.round_tags.join(' · ') }}</b></p>
+      <!-- an add-on's bag goes with the same order: the same number to check (docs/HANDOFF_CHECK_DESIGN.md §4.1) -->
+      <div v-if="checkNo" class="tk-hc" data-testid="ticket-check">
+        <div class="tk-hc-k">{{ t('on.id') }}</div>
+        <div class="tk-hc-n"><span>{{ checkNo.head }}</span><b class="tk-hc-t" data-testid="ticket-check-tail">{{ checkNo.tail }}</b></div>
+        <div class="tk-hc-k">{{ t('hc.tk.type') }}</div>
+      </div>
     </template>
     <!-- the store's number of the day, biggest on the slip (docs/ORDER_SEQ_DESIGN.md §5.1) -->
     <template v-else-if="o.day_seq">
@@ -83,6 +108,13 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
       <p><b>{{ o.public_no }}</b></p>
     </template>
     <h1 v-else>{{ o.public_no }}</h1>
+    <!-- the rider types the last 3 before leaving: big, in a box, near the top that shows when the ticket
+         is folded on the bag (docs/HANDOFF_CHECK_DESIGN.md §4.1, mockup 01) -->
+    <div v-if="!batch && checkNo" class="tk-hc" data-testid="ticket-check">
+      <div class="tk-hc-k">{{ t('on.id') }}</div>
+      <div class="tk-hc-n"><span>{{ checkNo.head }}</span><b class="tk-hc-t" data-testid="ticket-check-tail">{{ checkNo.tail }}</b></div>
+      <div class="tk-hc-k">{{ t('hc.tk.type') }}</div>
+    </div>
     <p v-if="o.scheduled_for"><b>{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</b></p>
     <p v-if="o.relay_id" data-testid="ticket-relay"><b>{{ t('od.relay_from', { title: o.relay_title ?? '' }) }}</b></p>
     <p><b>{{ t(o.service_type) }}</b> · {{ new Date(o.created_at).toLocaleString(undefined, { timeZone: o.timezone || undefined }) }}</p>
@@ -95,11 +127,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <div v-for="(it, i) in sorted" :key="it.id" class="line">
       <p v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="bk"><b>—— {{ t('basket_n', { n: it.basket }) }} ——</b></p>
       <div :class="{ strike: it.prep_status === 'cancelled' }"><b>{{ it.qty }} × <template v-if="it.gift">【{{ t('gf.tag') }}】</template>{{ both(it.name, it.name_en) }}</b><span>{{ money(it.line_total, o.currency) }}</span></div>
-      <small v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</small>
-      <template v-for="(r, ri) in lineTagRows(it)" :key="ri">
-        <small v-if="!r.note" class="nt" data-testid="ticket-notes">{{ r.title }}: {{ r.names.join(' ') }}</small>
-        <small v-else class="nt" data-testid="ticket-memo"><b>{{ r.title || t('note') }}: {{ r.names.join(' · ') }}</b></small>
-      </template>
+      <ItemRows :rows="savedRows(it, kitchenWords(o.currency))" ink />
       <small v-if="it.prep_status === 'cancelled'" class="nt">✕ {{ t('dd.voided', { r: it.void_reason || '—' }) }}</small>
     </div>
     <hr />
@@ -117,7 +145,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     </div>
     <!-- the customer's receipt ends with the order number in small print (docs/ORDER_NO_DESIGN.md Q8):
          what to read out to the store or the platform's support; a batch or a void slip is for the kitchen -->
-    <p v-if="!batch && o.order_no" class="tk-no" data-testid="ticket-order-no">{{ t('on.id') }} {{ orderNoText(o.order_no) }}</p>
+    <p v-if="!batch && o.order_no && !checkNo" class="tk-no" data-testid="ticket-order-no">{{ t('on.id') }} {{ orderNoText(o.order_no) }}</p>
   </div>
 </template>
 
@@ -125,9 +153,10 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
 .ticket { width: 80mm; max-width: 100%; margin: 0 auto; padding: 8px; background: #fff; font-size: 13px; }
 .ticket p { margin: 4px 0; }
 .ticket .bk { text-align: center; margin: 6px 0 2px; }
-.line { margin: 6px 0; } .line > div { display: flex; justify-content: space-between; gap: 8px; }
+.line { margin: 6px 0; } .line > div:not(.item-rows) { display: flex; justify-content: space-between; gap: 8px; }
 .line small { display: block; }
 .line small.nt { font-weight: 700; padding-inline-start: 10px; }
+.line .item-rows { margin-block-start: 2px; }
 .bhead { font-size: 26px; text-align: center; border: 2px solid #000; padding: 4px; }
 .vhead { font-size: 32px; letter-spacing: 6px; }
 .vline { font-size: 20px; }
@@ -135,5 +164,9 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
 hr { border: 0; border-top: 1px dashed #000; margin: 8px 0; }
 .gqr { text-align: center; }
 .gqr img { width: 32mm; height: 32mm; image-rendering: pixelated; }
+.tk-hc { border: 2px solid #000; border-radius: 4px; padding: 4px 6px; margin: 6px 0; }
+.tk-hc-k { font-size: 11px; }
+.tk-hc-n { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.tk-hc-t { font-size: 36px; font-weight: 900; line-height: 1.1; border: 3px solid #000; padding: 0 6px; letter-spacing: .06em; }
 .tk-no { text-align: center; font-size: 11px; margin-top: 8px; letter-spacing: .02em; }
 </style>

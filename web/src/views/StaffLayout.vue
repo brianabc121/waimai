@@ -135,8 +135,11 @@ const counting = ref(false)
 const mayCount = computed(() => can('cash.count', 'reconcile'))
 const showPlatform = computed(() => show('/merchant/order/platform') && !!currentRole()?.platforms)
 // Menu groups with pages under them fold; all start folded except the one the
-// open page is in, which opens by itself.
+// open page is in, which opens by itself. 员工 and 设置 are pages themselves with
+// an arrow beside them (like 服务订单): only the pages under them open the group.
 const groupPages: Record<string, string[]> = {
+  staff: ['/merchant/hiring', '/merchant/training', '/merchant/checklists', '/merchant/rota', '/merchant/requests'],
+  set: ['/merchant/open-api', '/merchant/membership'],
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/orders', '/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit'],
@@ -291,6 +294,13 @@ const officePage = computed(() => route.path === '/merchant' || route.path.start
 const owner = computed(() => role.value === 'owner' && !viewing.value)
 const myGuide = computed(() => owner.value && guide.branch === session.branchId ? guide.info : null)
 const guidePinned = computed(() => !!myGuide.value?.pinned)
+// 员工 and 设置 fold like the groups above. Folded, 员工 carries the numbers of
+// the pages under it, so nothing waiting is hidden; 设置 gets an arrow only when
+// something is under it, and the guide under it opens it too.
+const staffBadge = computed(() => (show('/merchant/hiring') ? hireNew.value : 0) + (show('/merchant/checklists') ? ckBadge.value : 0) + (show('/merchant/requests') ? rqBadge.value : 0))
+const guideUnder = computed(() => !!myGuide.value?.listed && !guidePinned.value)
+const settingsSubs = computed(() => show('/merchant/open-api') || show('/merchant/membership') || guideUnder.value)
+watch(() => guideUnder.value && route.path === '/merchant/start', on => { if (on) openGrps.value = { ...openGrps.value, set: true } }, { immediate: true })
 watch([() => session.branchId, owner, () => route.path], ([b, o], old) => {
   if (!b || !o) return
   const sameStore = old && old[0] === b && old[1] === o
@@ -490,17 +500,29 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/delivery-map')" to="/merchant/delivery-map" class="navsub" data-testid="nav-delivery-map">{{ t('delivery_map') }}</router-link>
           </template>
         </template>
-        <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
-        <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" class="navsub" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
-        <router-link to="/merchant/training" :class="{ navsub: show('/merchant/staff') }" data-testid="nav-training">{{ t('trn.nav') }}</router-link>
-        <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists" @click="countChecklists">{{ t('dk.nav') }}<span v-if="ckBadge" class="navnum" data-testid="nav-checklists-n">{{ ckBadge > 99 ? '99+' : ckBadge }}</span></router-link>
-        <router-link v-if="show('/merchant/rota')" to="/merchant/rota" class="navsub" data-testid="nav-rota">{{ t('ro.nav') }}</router-link>
-        <router-link v-if="show('/merchant/requests')" to="/merchant/requests" class="navsub" data-testid="nav-requests" @click="countRequests">{{ t('rq.nav') }}<span v-if="rqBadge" class="navnum" data-testid="nav-requests-n">{{ rqBadge > 99 ? '99+' : rqBadge }}</span></router-link>
+        <div v-if="show('/merchant/staff')" class="navrow" data-testid="nav-staff-row">
+          <router-link to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}<span v-if="!isOpen('staff') && staffBadge" class="navnum" data-testid="nav-staff-n">{{ staffBadge > 99 ? '99+' : staffBadge }}</span></router-link>
+          <button type="button" class="navfold" :class="{ open: isOpen('staff') }" :aria-expanded="isOpen('staff')"
+            :aria-label="t(isOpen('staff') ? 'nav.collapse' : 'nav.expand')" data-testid="nav-staff-fold" @click="toggleGrp('staff')"><i class="caret"></i></button>
+        </div>
+        <template v-if="isOpen('staff') || !show('/merchant/staff')">
+          <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" class="navsub" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
+          <router-link to="/merchant/training" :class="{ navsub: show('/merchant/staff') }" data-testid="nav-training">{{ t('trn.nav') }}</router-link>
+          <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists" @click="countChecklists">{{ t('dk.nav') }}<span v-if="ckBadge" class="navnum" data-testid="nav-checklists-n">{{ ckBadge > 99 ? '99+' : ckBadge }}</span></router-link>
+          <router-link v-if="show('/merchant/rota')" to="/merchant/rota" class="navsub" data-testid="nav-rota">{{ t('ro.nav') }}</router-link>
+          <router-link v-if="show('/merchant/requests')" to="/merchant/requests" class="navsub" data-testid="nav-requests" @click="countRequests">{{ t('rq.nav') }}<span v-if="rqBadge" class="navnum" data-testid="nav-requests-n">{{ rqBadge > 99 ? '99+' : rqBadge }}</span></router-link>
+        </template>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
-        <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
-        <router-link v-if="show('/merchant/open-api')" to="/merchant/open-api" class="navsub" data-testid="nav-open-api">{{ t('oa.nav') }}</router-link>
-        <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>
-        <router-link v-if="myGuide?.listed && !guidePinned" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
+        <div v-if="show('/merchant/settings')" class="navrow" data-testid="nav-settings-row">
+          <router-link to="/merchant/settings" data-testid="nav-settings">{{ t('settings') }}</router-link>
+          <button v-if="settingsSubs" type="button" class="navfold" :class="{ open: isOpen('set') }" :aria-expanded="isOpen('set')"
+            :aria-label="t(isOpen('set') ? 'nav.collapse' : 'nav.expand')" data-testid="nav-settings-fold" @click="toggleGrp('set')"><i class="caret"></i></button>
+        </div>
+        <template v-if="isOpen('set') || !show('/merchant/settings')">
+          <router-link v-if="show('/merchant/open-api')" to="/merchant/open-api" class="navsub" data-testid="nav-open-api">{{ t('oa.nav') }}</router-link>
+          <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>
+          <router-link v-if="guideUnder" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
+        </template>
         </template>
         <router-link v-if="posts.length || ckMine" to="/work">{{ t('my_workbench') }}</router-link>
         <button v-if="ckMine" class="ckmine" :class="{ late: ckLate }" data-testid="my-checklists" @click="ckOpen = true; shell.open.value = false">

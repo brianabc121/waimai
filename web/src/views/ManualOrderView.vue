@@ -9,12 +9,12 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
-import { has, isZh, mn, money, pick, promoLabel, t, whenText } from '../i18n'
+import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
 import { dialOf, e164, localDigits, splitPhone } from '../dial'
-import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, LineOption, NoteGroup, Option, OptionGroup, Order, OrderItem, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
+import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, NoteGroup, Option, OptionGroup, Order, OrderItem, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import ApproveDialog from './ApproveDialog.vue'
 import { channelName, pctText } from '../checkout'
@@ -38,11 +38,14 @@ import './manual/strings'
 import './dine/strings'
 import NotePicker from './NotePicker.vue'
 import LineChoiceGroup from './manual/LineChoiceGroup.vue'
-import LineOptionSummary, { type LineOptionRow } from './manual/LineOptionSummary.vue'
+import ItemRows from './ItemRows.vue'
+import { pickedRows, savedRows, type ItemRow } from '../itemRows'
+import { staffWords } from '../itemWords'
 import ChangingAmount from './manual/ChangingAmount.vue'
 import SummaryDiscountTip from './manual/SummaryDiscountTip.vue'
 import { useLineReorder } from './manual/useLineReorder'
-import { blocks, cartTags, itemNote, lineTagRows, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
+import { copyPicture, drawOrderPicture, pictureFile, stamp, totalLines, type PicLine, type PicRow } from './manual/orderImage'
+import { itemNote, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
 import '../optionTemplates'
 import { deliveryBrands, useBrandPick } from '../brands'
 import { keepGet, keepSet } from '../keep'
@@ -194,59 +197,15 @@ const inlineTags = (it: Item) => (it.notes ?? []).filter(g => g.template_purpose
 const hasSpecs = (it: Item) => specGroups(it).length > 0 || specTags(it).length > 0
 const optionsOf = (l: Line) => l.item.groups.flatMap(g => g.options.map(o => ({ g, o, n: l.picks[o.id] ?? 0 })))
 const addonAmount = (o: Option, qty: number) => m(o.price_delta * qty)
-function lineOptionRows(l: Line) {
-  const rows: LineOptionRow[] = []
-  const separator = isZh() ? '、' : ', '
-  const note = l.note.trim()
-  for (const block of blocks(l.item)) {
-    if (block.kind === 'group') {
-      const { group } = block
-      const selected = group.options.filter(o => l.picks[o.id])
-      if (!selected.length) continue
-      const value = searchesAddons(group)
-        ? selected.map(o => ({
-          id: o.id, code: o.code?.trim(), label: `${mn(o)} ×${l.picks[o.id]}`, qty: l.picks[o.id], amount: addonAmount(o, l.picks[o.id]),
-        }))
-        : selected.map(o => l.picks[o.id] > 1 ? `${mn(o)} ×${l.picks[o.id]}` : mn(o)).join(separator)
-      rows.push({ key: `group-${group.id}`, title: mn(group), value, animate: true })
-    } else {
-      const { notes } = block
-      const choices = notes.tags.filter(tag => l.tags.includes(tag.id)).map(mn)
-      if (block.kind === 'note' && note) choices.push(note)
-      if (choices.length) rows.push({ key: `note-${notes.id}`, title: mn(notes), value: choices.join(separator), animate: block.kind === 'note' })
-    }
-  }
-  if (note && !itemNote(l.item)) rows.push({ key: 'note', title: t('vo.item_note'), value: note, animate: true })
-  return rows
+// a line's choices as every page writes them (itemRows.ts): specs and tags,
+// then the extras with their codes and prices, the item note last
+const rowWords = () => staffWords(cur.value)
+function lineOptionRows(l: Line): ItemRow[] {
+  return pickedRows(l.item, l.picks, l.tags, l.note, rowWords(), { option: mn, code: true }).map(r => ({ ...r, animate: true }))
 }
-function savedOptionRows(it: OrderItem, menuItem?: Item): LineOptionRow[] {
-  const separator = isZh() ? '、' : ', '
-  const optionsByGroup = new Map<string, LineOption[]>()
-  for (const option of it.options) {
-    const key = JSON.stringify([option.group, option.group_en])
-    const group = optionsByGroup.get(key)
-    if (group) group.push(option)
-    else optionsByGroup.set(key, [option])
-  }
-  const rows: LineOptionRow[] = []
-  for (const [key, options] of optionsByGroup) {
-    const { group: name, group_en: nameEn } = options[0]
-    const group = menuItem?.groups.find(g => g.options.some(o => options.some(saved => saved.option_id === o.id)))
-    const names = options.map(o => pick(o.name, o.name_en))
-    const groupNames = `${name} ${nameEn}`
-    const isAddon = group ? searchesAddons(group) : addonTitle.test(groupNames) || (!flavorTitle.test(groupNames) && options.some(o => o.topping))
-    const value = isAddon ? options.map((o, i) => {
-      const qty = o.qty ?? 1
-      const suffix = ` ×${qty}`
-      return { id: i, code: group?.options.find(x => x.id === o.option_id)?.code?.trim(),
-        label: names[i].endsWith(suffix) ? names[i] : names[i] + suffix, qty, amount: m(o.price_delta) }
-    }) : names.join(separator)
-    rows.push({ key, title: pick(name, nameEn), value })
-  }
-  for (const [i, row] of lineTagRows(it).entries()) {
-    rows.push({ key: `note-${i}`, title: row.title || t('vo.item_note'), value: row.names.join(separator) })
-  }
-  return rows
+function savedOptionRows(it: OrderItem, menuItem?: Item): ItemRow[] {
+  const codes = new Map((menuItem?.groups ?? []).flatMap(g => g.options).map(o => [o.id, o.code]))
+  return savedRows(it, rowWords(), o => o.option_id ? codes.get(o.option_id) : undefined)
 }
 const menuItemsById = computed(() => new Map(items.value.map(item => [item.id, item])))
 const savedBatches = computed(() => target.value ? itemsByBatch(target.value).map(batch => ({
@@ -283,7 +242,6 @@ function copyLine(l: Line) {
 }
 // Free choices and the item note can both be edited in the line's details.
 const noteMax = (it: Item) => itemNote(it)?.max_chars ?? 50
-const noteTagsOf = (l: Line) => cartTags(l.item, l.tags)
 function noteMatch(l: Line) {
   const q = l.note.trim().toLowerCase()
   if (!q) return null
@@ -530,10 +488,20 @@ async function findMember(selectedNo?: number, quiet = false) {
   memberOpen.value = false
   try {
     let no = selectedNo
-    if (no == null && /^\d{1,8}$/.test(query)) no = Number(query)
+    // Enter on 1 to 8 digits asks for that member number; leaving the box
+    // reads them as the hint says, a number, a phone or a name: a member's
+    // number only as it is written (002046), otherwise the members whose
+    // phone or name has them (review 4985cb9 E-1: a phone's last digits,
+    // 2046, filled the form with member 002046)
+    const digits = /^\d{1,8}$/.test(query)
+    if (no == null && digits && !quiet) no = Number(query)
     if (no == null) {
-      const hits = await searchMemberHits(query, brand)
+      let hits = await searchMemberHits(query, brand)
       if (!isCurrent()) return
+      if (digits) {
+        const own = hits.find(h => pad(h.no) === query)
+        hits = own ? [own] : hits.filter(h => (query.length >= 3 && h.phone.replace(/\D/g, '').includes(query)) || h.name.includes(query))
+      }
       memberHits.value = hits
       memberAt.value = 0
       if (hits.length > 1) {
@@ -1334,38 +1302,74 @@ async function copy(text: string) {
 const toast = ref('')
 function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value === s) toast.value = '' }, 2200) }
 
-// The message for the customer. Before ordering it lists what was put in; after, it is the order itself.
-function message(o?: Order, token?: string): string {
-  const name = brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
-  const out: string[] = []
-  if (o) out.push(t('vo.msg.head', { store: name, no: o.public_no }))
-  const rows = o ? o.items.filter(i => i.prep_status !== 'cancelled').map(i => ({ code: items.value.find(x => x.id === i.item_id)?.code ?? '', name: giftMark(i.gift) + i.name, qty: i.qty, sum: i.line_total,
-    opts: [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name)], note: i.note }))
-    : lines.value.map(l => ({ code: l.item.code ?? '', name: l.item.name, qty: l.qty, sum: unit(l) * l.qty,
-      opts: [...optionsOf(l).filter(x => x.n).map(x => x.n > 1 ? `${x.o.name} ×${x.n}` : x.o.name), ...noteTagsOf(l)], note: l.note }))
-      .concat(giftRows.value.map(g => ({ code: items.value.find(x => x.id === g.item_id)?.code ?? '', name: giftMark(true) + g.name, qty: g.qty, sum: 0, opts: [], note: '' })))
-  for (const r of rows) {
-    const extra = [...r.opts, r.note].filter(Boolean).join('，')
-    out.push(`${r.code ? r.code + ' ' : ''}${r.name}${extra ? `（${extra}）` : ''} ×${r.qty}　${m(r.sum)}`)
+// whose order it is, on the message and on the picture: the brand where the
+// store has more than one for delivery
+const sender = () => brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
+const codeOf = (id: number) => items.value.find(x => x.id === id)?.code ?? ''
+
+// The message for the customer once the order is placed: the order itself.
+function message(o: Order, token?: string): string {
+  const out = [t('vo.msg.head', { store: sender(), no: o.public_no })]
+  for (const i of o.items.filter(i => i.prep_status !== 'cancelled')) {
+    const extra = [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name), i.note].filter(Boolean).join('，')
+    out.push(`${codeOf(i.item_id) ? codeOf(i.item_id) + ' ' : ''}${giftMark(i.gift)}${i.name}${extra ? `（${extra}）` : ''} ×${i.qty}　${m(i.line_total)}`)
   }
-  const tt = o?.totals ?? totals.value
-  if (tt) {
-    const svc = o?.service_type ?? service.value
-    out.push(t('vo.msg.fees', { p: m(tt.packaging_fee), d: tt.discount ? '−' + m(tt.discount) : '—',
-      f: svc === 'pickup' ? '—' : tt.delivery_fee ? m(tt.delivery_fee) : t('vo.free') }))
-    // paid online already: the message says so, not "cash on delivery" (review 5b80f72 F02-12)
-    const paid = o ? o.pay_type === 'online' || o.payment_status === 'paid' : !!payChannel.value
-    out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : svc === 'pickup' ? 'pay_at_pickup' : 'cod') }))
-  }
-  if (o) {
-    if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
-    else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
-    if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
-    if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
-  } else if (service.value === 'delivery' && f.line) out.push(t('vo.msg.addr', { s: addrText({ address_line: lineFree.value, address_unit: f.unit, place_name: f.placeName }, '，') }))
+  const tt = o.totals
+  out.push(t('vo.msg.fees', { p: m(tt.packaging_fee), d: tt.discount ? '−' + m(tt.discount) : '—',
+    f: o.service_type === 'pickup' ? '—' : tt.delivery_fee ? m(tt.delivery_fee) : t('vo.free') }))
+  // paid online already: the message says so, not "cash on delivery" (review 5b80f72 F02-12)
+  const paid = o.pay_type === 'online' || o.payment_status === 'paid'
+  out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : o.service_type === 'pickup' ? 'pay_at_pickup' : 'cod') }))
+  if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
+  else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
+  if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
+  if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
   return out.join('\n')
 }
-async function copyDraft() { await copy(message()); flash(t('vo.copied')) }
+
+// The order before it is placed, as a picture for the customer (复制订单图片,
+// brian 2026-12-19): the table of what was put in, the amounts, who it is for.
+// The lines and amounts are the server's quote for what is on screen, asked
+// again first when it is not; an order not yet priced (a delivery without its
+// place) shows its lines as the table above does and the total as "—".
+async function draftPicture(): Promise<Blob> {
+  if (lines.value.length && !incompleteLine.value && quotedFor !== quoteInputs()) { clearTimeout(quoteTimer); await requote() }
+  const q = quote.value && quotedFor === quoteInputs() ? quote.value : null
+  // the choices as on the table above (no codes: the customer reads it)
+  const plain = (rows: ItemRow[]) => rows.map(r => typeof r.value === 'string' ? r : { ...r, value: r.value.map(a => ({ ...a, code: undefined })) })
+  const rows: PicRow[] = q
+    ? q.lines.map(l => ({ code: codeOf(l.item_id), name: giftMark(l.gift) + l.name, qty: l.qty, sum: m(l.line_total),
+      // the server's name of several portions already says "×2"
+      opts: savedRows(l, rowWords()) }))
+    : lines.value.map(l => ({ code: l.item.code ?? '', name: l.item.name, qty: l.qty, sum: m(unit(l) * l.qty),
+      opts: plain(lineOptionRows(l)) }))
+  const delivery = service.value === 'delivery'
+  const tz = store.value?.branch.timezone
+  const note = [...manualNotes.value.flatMap(g => g.tags).filter(x => orderTags.value.includes(x.id)).map(x => x.name), orderNote.value.trim()].filter(Boolean).join('，')
+  const info: PicLine[] = [
+    { label: t('vo.f.name'), value: f.name.trim() },
+    { label: t('vo.f.phone'), value: phoneE164.value },
+    { label: t('vo.f.address'), value: delivery ? f.line.trim() ? addrText({ address_line: lineFree.value, address_unit: f.unit, place_name: f.placeName }, '，') : '' : t('vo.pickup') },
+    { label: t('vo.when'), value: when.value ? whenText(when.value, tz) : '' },
+    { label: t('vo.order_note'), value: note },
+  ].filter(l => l.value)
+  return drawOrderPicture({
+    title: sender(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
+    head: [t('vo.col.no'), t('vo.col.item'), t('vo.col.qty'), t('vo.col.sum')],
+    rows,
+    fees: q ? totalLines(q.totals, delivery, m, t, appliedPromoName.value) : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
+    total: { label: t('vo.total'), value: q ? m(q.totals.total) : '—' },
+    pay: t(payChannel.value ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
+    info,
+  })
+}
+// copyDraft is the press of 复制订单图片: the picture goes on the clipboard
+// (downloaded where the browser cannot), started in the click for Safari.
+function copyDraft() {
+  copyPicture(draftPicture(), pictureFile(new Date(), store.value?.branch.timezone))
+    .then(how => flash(t(how === 'copied' ? 'vo.pic.copied' : 'vo.pic.saved')))
+    .catch(() => flash(t('vo.pic.failed')))
+}
 
 // ---------- replies (话术) ----------
 const scriptsOpen = ref(false), scriptsEditing = ref(false), scriptsText = ref('')
@@ -1538,7 +1542,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
                       <b>{{ pick(it.name, it.name_en) }}</b>
                     </div>
-                    <LineOptionSummary :rows="rows" />
+                    <ItemRows :rows="rows" />
                   </div>
                   <div class="line-quantity line-saved-qty">{{ it.qty }}</div>
                   <div class="line-amount"><b class="line-subtotal">{{ m(it.line_total) }}</b></div>
@@ -1564,7 +1568,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </Transition>
                   <span v-if="missingChoices.get(l.key)" class="line-required" data-testid="mo-options-required">{{ t('required') }}</span>
                 </div>
-                <LineOptionSummary :rows="lineOptionRows(l)" />
+                <ItemRows :rows="lineOptionRows(l)" />
               </div>
               <div class="line-quantity">
                 <span class="qty">
@@ -1698,10 +1702,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <dd>{{ summaryAddress }}</dd>
               </div>
             </dl>
-            <button v-if="!appendId" class="btn summary-copy" type="button" :disabled="!lines.length" @click="copyDraft">
+            <button v-if="!appendId" class="btn summary-copy" type="button" :disabled="!lines.length" data-testid="mo-copy-pic" @click="copyDraft">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
-              </svg>{{ t('vo.copy_order') }}
+              </svg>{{ t('vo.copy_pic') }}
             </button>
           </div>
         </div>

@@ -19,6 +19,9 @@ import '../../stockForce'
 import { blocks, cartTags, itemNote, minsOf, presets, tagsMissing, type Block } from '../../notes'
 import type { Bill, DinePresets, Item, OptionGroup, Storefront } from '../../types'
 import NotePicker from '../NotePicker.vue'
+import ItemRows from '../ItemRows.vue'
+import { pickedRows } from '../../itemRows'
+import { staffWords } from '../../itemWords'
 import { presetList, sinceText } from './strings'
 
 const props = defineProps<{ bill: Bill; store: Storefront | null; presets: DinePresets | null; top: number[]; phone: boolean
@@ -100,7 +103,14 @@ function optText(l: DeskLine) {
   return [...n].map(([id, k]) => [all.get(id), k] as const).filter(([o]) => !!o)
     .map(([o, k]) => mn(o!) + (k > 1 ? ` ×${k}` : '') + (o!.price_delta ? ` +${m(o!.price_delta * k)}` : '')).join(' · ')
 }
-const tagText = (l: DeskLine) => [...cartTags(items.value.get(l.item_id), l.note_tags), l.note].filter(Boolean)
+// a line's choices as every page writes them (itemRows.ts): portions counted from the ids
+function lineRows(l: DeskLine) {
+  const it = items.value.get(l.item_id)
+  if (!it) return []
+  const picks: Record<number, number> = {}
+  for (const id of l.option_ids) picks[id] = (picks[id] ?? 0) + 1
+  return pickedRows(it, picks, l.note_tags, l.note, staffWords(cur.value), { option: mn })
+}
 // − on the phone's list: the plain line of the item, else its last line
 // (one with a note has no plain one; review 5b80f72 F02-15)
 function less(it: Item) {
@@ -318,8 +328,7 @@ const cartOpen = ref(false)
           <div v-for="l in round.lines" :key="l.key" class="dd-ln" :class="{ on: l.key === sel }" data-testid="dd-line" @click="editLine(l)">
             <img v-if="photos && items.get(l.item_id)?.image_url" class="th" :src="items.get(l.item_id)!.image_url" alt="" />
             <div class="lt"><b>{{ items.get(l.item_id) ? mn(items.get(l.item_id)!) : '—' }}</b>
-              <div v-if="optText(l)" class="opt">{{ optText(l) }}</div>
-              <div v-if="tagText(l).length" class="tags"><span v-for="x in tagText(l)" :key="x">{{ x }}</span></div></div>
+              <ItemRows :rows="lineRows(l)" /></div>
             <div class="lp">{{ m(unit(l) * l.qty) }}
               <span class="dd-stp s" @click.stop><button @click="setQty(l, -1)">−</button><b>{{ l.qty }}</b><button class="f" @click="setQty(l, 1)">＋</button></span></div>
           </div>

@@ -68,6 +68,10 @@ var contactFields = map[string]bool{FieldPhone: true, FieldWechat: true, FieldTe
 // their address, which a key without the customer's contacts may not see.
 func ContactField(f string) bool { return contactFields[f] }
 
+// PlaceField says whether a field is of the address: the place, its unit
+// and the way in.
+func PlaceField(f string) bool { return f == FieldAddress || f == FieldUnit || f == FieldWayIn }
+
 // OrderDetailsInput is a change of an order's details: a field left out
 // stays as it is.
 type OrderDetailsInput struct {

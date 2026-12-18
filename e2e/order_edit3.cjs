@@ -125,8 +125,32 @@ await cust.waitForSelector(`${tid('change-request-ended')}:has-text("太远了")
 await cust.waitForSelector(`${tid('act-self-edit')} ~ small:has-text("还能自己改 1 次")`)
 step('the desk declines (太远了): the customer sees why and keeps the change')
 
-// ---- sent again, accepted at the amount the customer saw ----
+// ---- another address, then the order's own again: all of it back ----
+// (review 4985cb9 F1-1: the other address's name and phone stayed, and went
+// with the change)
 await cust.click(tid('act-self-edit'))
+await cust.waitForSelector(`${tid('self-edit-mode')}[data-mode=request]`)
+const phoneWas = await cust.locator(tid('self-edit-phone')).inputValue()
+const nameWas = await cust.locator(tid('self-edit-name')).inputValue()
+await cust.fill(tid('self-edit-name'), '林生')
+await cust.click(tid('self-edit-swap'))
+await cust.click(`${tid('address-row')}:has-text("3F")`)
+await cust.waitForSelector(`${tid('self-edit-money')}:has-text("远了一点")`)
+expect((await cust.locator(tid('self-edit-phone')).inputValue()) === '9171234567' && phoneWas !== '9171234567',
+  `the other address brings its phone (was ${phoneWas})`)
+expect((await cust.locator(tid('self-edit-name')).inputValue()) === '林先生', 'and its name')
+await cust.click(tid('self-edit-swap'))
+await cust.click(`${tid('address-row')}:has-text("8B")`)
+await cust.waitForSelector(tid('address-sheet'), { state: 'detached' })
+await cust.waitForSelector(`${tid('self-edit-money')}:not(:has-text("远了一点"))`)
+expect((await cust.locator(tid('self-edit-phone')).inputValue()) === phoneWas, 'the order\'s own address: its phone back')
+expect((await cust.locator(tid('self-edit-name')).inputValue()) === '林生', 'the name as typed before the other address')
+expect((await cust.locator(tid('self-edit-unit')).inputValue()) === '10F', 'and its unit')
+await cust.fill(tid('self-edit-name'), nameWas)
+expect(await cust.locator(tid('self-edit-save')).isDisabled(), 'nothing left to send')
+step('another address and back: the name, phone and unit are the order\'s again, nothing to send')
+
+// ---- sent again, accepted at the amount the customer saw ----
 await cust.click(tid('self-edit-swap'))
 await cust.click(`${tid('address-row')}:has-text("3F")`)
 await cust.waitForSelector(`${tid('self-edit-money')}:has-text("远了一点")`)

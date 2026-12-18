@@ -80,7 +80,7 @@ func TestPricingSampleS27_PrepaidVoidGivesBack(t *testing.T) {
 	}
 	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
 	noErr(t, err)
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	if o.PaymentStatus != "paid" || *o.AmountReceived != 12762 || o.OverpaidOwed != 3528 || !o.OverpaidOpen {
 		t.Fatalf("collected: %s received %d owed %d open %v", o.PaymentStatus, *o.AmountReceived, o.OverpaidOwed, o.OverpaidOpen)

@@ -1,0 +1,262 @@
+package app
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The rider bar on top of the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md):
+// the store's riders in four lanes (on the road, waiting to collect, free,
+// off duty), the store's orders on their hands, today's shift on the store's
+// rota, a leave they are on, and the orders out with outside couriers. It
+// only reads; no money is shown or worked out (§12).
+
+// RiderBarOrder is one of the store's orders on a rider's hands, or out with
+// an outside courier: enough to name it (the number of the day, the order
+// number, the brand's colour) and to say where it is.
+type RiderBarOrder struct {
+	ID           int64  `json:"id"`
+	PublicNo     string `json:"public_no"`
+	DaySeq       *int   `json:"day_seq,omitempty"`
+	SeqDay       string `json:"seq_day,omitempty"`
+	SeqToday     bool   `json:"seq_today,omitempty"`
+	BrandColor   string `json:"brand_color"`
+	ZoneName     string `json:"zone_name"`
+	AddressLine  string `json:"address_line"`
+	CustomerName string `json:"customer_name"`
+	// Status: assigned (given, not collected), picked_up, arrived (at the
+	// door); courier: out with an outside courier (Courier names it).
+	Status  string `json:"status"`
+	Courier string `json:"courier,omitempty"`
+	// Repacking: given to the rider, then back in the kitchen (an add-on,
+	// a dish made again) until it is packed again (docs/DISPATCH_DESIGN.md Q19).
+	Repacking  bool       `json:"repacking"`
+	AssignedAt *time.Time `json:"assigned_at"`
+	SeenAt     *time.Time `json:"seen_at"`
+	PickedUpAt *time.Time `json:"picked_up_at"`
+	ArrivedAt  *time.Time `json:"arrived_at"`
+	// Promise: when it was promised to the customer (the dispatch desk's).
+	Promise *time.Time `json:"promise"`
+}
+
+// RiderShift is a rider's shift today on the store's rota (§4): the one on
+// now, else the next today, else the last that ended today.
+type RiderShift struct {
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
+	Label    string    `json:"label"`
+}
+
+// RiderLeave is an approved leave the rider is on now (§4): until EndsAt,
+// LastDay its last day, Unit day, half or hour.
+type RiderLeave struct {
+	EndsAt  time.Time `json:"ends_at"`
+	LastDay string    `json:"last_day"`
+	Unit    string    `json:"unit"`
+}
+
+// RiderBar is what the bar needs besides the riders: the orders out with
+// outside couriers (Q6), whether the store keeps a rota this week (when it
+// does not, an off-duty rider shows the name alone), and whether it delivers
+// at all (a store that does not shows no bar, §6).
+type RiderBar struct {
+	Couriers []RiderBarOrder `json:"couriers"`
+	RotaKept bool            `json:"rota_kept"`
+	Delivers bool            `json:"delivers"`
+}
+
+// barOrder is an order as the bar shows it.
+func barOrder(o *Order, promise map[int64]time.Time) RiderBarOrder {
+	b := RiderBarOrder{ID: o.ID, PublicNo: o.PublicNo, DaySeq: o.DaySeq, SeqDay: o.SeqDay, SeqToday: o.SeqToday,
+		BrandColor: o.BrandColor, ZoneName: o.ZoneName, AddressLine: o.AddressLine, CustomerName: o.CustomerName}
+	if at, ok := promise[o.ID]; ok {
+		b.Promise = &at
+	}
+	return b
+}
+
+// laneOf puts a rider in a lane (§3.3), the first that fits: the store's
+// orders collected and not delivered, or a trip of the store not back yet,
+// or on a trip for another store: on the road; orders given and not
+// collected: waiting to collect; on duty: free; off duty.
+func laneOf(r *QueuedRider) string {
+	for _, o := range r.Orders {
+		if o.Status == "picked_up" || o.Status == "arrived" {
+			return "out"
+		}
+	}
+	switch {
+	case r.Trip != "" || r.State == "elsewhere":
+		return "out"
+	case len(r.Orders) > 0:
+		return "wait"
+	case r.OnDuty:
+		return "free"
+	}
+	return "off"
+}
+
+// RiderBar fills the bar's part of the riders in turn (RiderQueue's) and
+// reads the orders out with outside couriers.
+func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider) (*RiderBar, error) {
+	bar := &RiderBar{Couriers: []RiderBarOrder{}}
+	ids := make([]int64, len(riders))
+	at := map[int64]int{}
+	for i, r := range riders {
+		ids[i], at[r.ID] = r.ID, i
+	}
+	// the store's orders on riders' hands and with outside couriers
+	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND (
+		EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status IN ('assigned','picked_up','arrived'))
+		OR EXISTS (SELECT 1 FROM courier_jobs c WHERE c.order_id = o.id AND c.status = 'active')) ORDER BY o.id`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	promise := map[int64]time.Time{}
+	if len(orders) > 0 {
+		oids := make([]int64, len(orders))
+		for i, o := range orders {
+			oids[i] = o.ID
+		}
+		if err := rowsEach(ctx, a.DB, `SELECT o.id, `+promiseSQL+`
+			FROM orders o JOIN branches br ON br.id = o.branch_id LEFT JOIN delivery_zones z ON z.id = o.zone_id
+			WHERE o.id = ANY($1)`, []any{oids}, func(r pgx.Rows) error {
+			var id int64
+			var t time.Time
+			if err := r.Scan(&id, &t); err != nil {
+				return err
+			}
+			promise[id] = t
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	couriers, err := couriersOn(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range orders {
+		if j := couriers[o.ID]; j != nil {
+			b := barOrder(o, promise)
+			b.Status, b.Courier = "courier", j.Service
+			left := j.CreatedAt
+			b.PickedUpAt = &left
+			bar.Couriers = append(bar.Couriers, b)
+			continue
+		}
+		d := o.Delivery
+		if d == nil {
+			continue
+		}
+		i, ok := at[d.RiderID]
+		if !ok {
+			continue
+		}
+		switch d.Status {
+		case "assigned", "picked_up", "arrived":
+		default:
+			continue
+		}
+		b := barOrder(o, promise)
+		assigned := d.AssignedAt
+		b.Status, b.AssignedAt, b.SeenAt, b.PickedUpAt, b.ArrivedAt = d.Status, &assigned, d.SeenAt, d.PickedUpAt, d.ArrivedAt
+		b.Repacking = d.Status == "assigned" && o.FulfillmentStatus == "none"
+		riders[i].Orders = append(riders[i].Orders, b)
+	}
+	// the store's trips not back yet: still at the counter, on the road, or
+	// everything delivered and on the way back (a trip the worker has not
+	// seen leave the store yet, all delivered, is on the way back too)
+	if err := rowsEach(ctx, a.DB, `SELECT t.rider_id, t.status,
+			(SELECT count(*) FROM rider_trip_orders x WHERE x.trip_id = t.id AND x.outcome = '')::int
+		FROM rider_trips t WHERE t.branch_id = $1 AND t.status <> 'done' AND t.rider_id = ANY($2)`,
+		[]any{branchID, ids}, func(r pgx.Rows) error {
+			var id int64
+			var status string
+			var open int
+			if err := r.Scan(&id, &status, &open); err != nil {
+				return err
+			}
+			trip := status
+			if open == 0 {
+				trip = "returning"
+			}
+			riders[at[id]].Trip = trip
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// today's shift on the store's rota (§4): on now, else the next today,
+	// else the last that ended today; "today" on the store's clock
+	if err := rowsEach(ctx, a.DB, `WITH d AS (SELECT br.id, (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone) AS day0
+			FROM branches br WHERE br.id = $1)
+		SELECT DISTINCT ON (s.user_id) s.user_id, s.starts_at, s.ends_at, s.label
+		FROM rota_shifts s JOIN d ON d.id = s.branch_id
+		WHERE s.user_id = ANY($2) AND s.ends_at > d.day0 AND s.starts_at < d.day0 + interval '1 day'
+		ORDER BY s.user_id,
+			CASE WHEN s.starts_at <= now() AND s.ends_at > now() THEN 0 WHEN s.starts_at > now() THEN 1 ELSE 2 END,
+			CASE WHEN s.starts_at > now() THEN s.starts_at END, s.ends_at DESC`,
+		[]any{branchID, ids}, func(r pgx.Rows) error {
+			var id int64
+			var sh RiderShift
+			if err := r.Scan(&id, &sh.StartsAt, &sh.EndsAt, &sh.Label); err != nil {
+				return err
+			}
+			riders[at[id]].Shift = &sh
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// a leave they are on now, at whichever store it was asked
+	if err := rowsEach(ctx, a.DB, `SELECT DISTINCT ON (user_id) user_id, ends_at, last_day::text, unit FROM staff_leaves
+		WHERE status = 'approved' AND user_id = ANY($1) AND starts_at <= now() AND ends_at > now()
+		ORDER BY user_id, ends_at DESC`, []any{ids}, func(r pgx.Rows) error {
+		var id int64
+		var l RiderLeave
+		if err := r.Scan(&id, &l.EndsAt, &l.LastDay, &l.Unit); err != nil {
+			return err
+		}
+		riders[at[id]].Leave = &l
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rota_weeks w JOIN branches br ON br.id = w.branch_id
+			WHERE w.branch_id = $1 AND w.monday = date_trunc('week', now() AT TIME ZONE br.timezone)::date),
+		(SELECT delivery_enabled FROM branches WHERE id = $1)`, branchID).Scan(&bar.RotaKept, &bar.Delivers); err != nil {
+		return nil, err
+	}
+	// a rider's orders: at the door first, then on the way by when they were
+	// collected, then those still to collect by when they were given
+	rank := func(o RiderBarOrder) int {
+		switch o.Status {
+		case "arrived":
+			return 0
+		case "picked_up":
+			return 1
+		}
+		return 2
+	}
+	when := func(o RiderBarOrder) time.Time {
+		for _, t := range []*time.Time{o.ArrivedAt, o.PickedUpAt, o.AssignedAt} {
+			if t != nil {
+				return *t
+			}
+		}
+		return time.Time{}
+	}
+	for i := range riders {
+		os := riders[i].Orders
+		sort.SliceStable(os, func(x, y int) bool {
+			if rank(os[x]) != rank(os[y]) {
+				return rank(os[x]) < rank(os[y])
+			}
+			return when(os[x]).Before(when(os[y]))
+		})
+		riders[i].Lane = laneOf(&riders[i])
+	}
+	return bar, nil
+}

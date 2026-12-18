@@ -6,6 +6,7 @@
 // order's own "due" from the server.
 import { seqText } from '../seq'
 import '../seqWords'
+import '../handoffWords'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { money, t, toMinor, whenText } from '../i18n'
@@ -26,6 +27,11 @@ import DispatchCourier from './DispatchCourier.vue'
 import DispatchFloat from './DispatchFloat.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import { whenBack } from '../riderFloat'
+import HandoffCheckSheet from './HandoffCheckSheet.vue'
+import { useHandoffCheck, type Digits } from '../handoffStaff'
+import type { StoppedTry } from '../types'
+import type { StoreHQSettings } from '../hqSettings'
+import '../hqSettings' // the head office's lock texts
 import '../orders'
 
 const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
@@ -120,24 +126,20 @@ const queueOpen = ref(false)
 let returnToQueue = false
 const riderId = ref(0)
 const rider = computed(() => riders.value.find(r => r.id === riderId.value))
-let followNext = true
-// Keep the default in sync with the queue until another rider is picked.
+// a rider the desk picked itself (a card, the list, "next"), not the next in turn put there;
+// until then the pick follows the queue, also after the desk reorders it (§22)
+const byHand = ref(0)
 watch(riders, rs => {
-  if (!riderId.value || followNext || !rs.some(r => r.id === riderId.value)) {
-    followNext = true
-    riderId.value = rs.find(r => r.next)?.id ?? 0
-  }
+  if (!riderId.value || !byHand.value || !rs.some(r => r.id === riderId.value)) { riderId.value = rs.find(r => r.next)?.id ?? 0; byHand.value = 0 }
 }, { immediate: true })
 function nextRider() {
   const list = onDuty.value
   if (!list.length) return
   const i = list.findIndex(r => r.id === riderId.value)
-  followNext = false
-  riderId.value = list[(i + 1) % list.length].id
+  riderId.value = byHand.value = list[(i + 1) % list.length].id
 }
 function pickRider(r: QueuedRider) {
-  followNext = false
-  riderId.value = r.id
+  riderId.value = byHand.value = r.id
   rightFor.value = groups.value.some(g => g.id === r.id) ? r.id : 0
   queueOpen.value = false
 }
@@ -162,6 +164,7 @@ function riderLine(r: QueuedRider): string[] {
     case 'away': return [t('dsp.r.away', { d: km(r.distance_m) }), wait]
     case 'out': return [t('dsp.r.out', { n: r.carrying, m: minsFrom(r.left_at, n) }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : '']
     case 'lost': return [r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos'), wait]
+    case 'elsewhere': return [t('dsp.r.elsewhere', { store: r.elsewhere ?? '' }), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
     default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
   }
 }
@@ -183,18 +186,23 @@ const adding = computed(() => pickedOrders.value.filter(o => o.delivery?.rider_i
 const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value))
 const busy = ref(false)
 const assignKey = stableKey()
+// 派单并出发 types every bag's ticket in a sheet first (docs/HANDOFF_CHECK_DESIGN.md §6.1); 派单 alone does not
+const hc = useHandoffCheck()
 async function assign(handoff: boolean) {
   const r = rider.value
   if (!r || !pickedOrders.value.length || busy.value) return
-  const body = { rider_id: r.id, handoff, orders: pickedOrders.value.map(o => ({ id: o.id, was: o.delivery?.rider_id ?? 0 })) }
+  const list = pickedOrders.value.map(o => ({ id: o.id, was: o.delivery?.rider_id ?? 0 }))
+  const send = async (d: Digits) => {
+    const body = { rider_id: r.id, handoff, orders: list.map(x => d[x.id] ? { ...x, check_digits: d[x.id] } : x) }
+    try { await post(`/merchant/branches/${bid}/dispatch/assign`, body, { 'Idempotency-Key': assignKey.for(body) }) } finally { assignKey.done() }
+  }
   busy.value = true; error.value = ''
   try {
-    await post(`/merchant/branches/${bid}/dispatch/assign`, body, { 'Idempotency-Key': assignKey.for(body) })
-    assignKey.done()
-    say(t(handoff ? 'dsp.done_go' : 'dsp.done', { name: r.display_name, n: body.orders.length }))
-    picked.value = []
+    if (await hc.withCheck({ title: t('hc.sh.go_t', { name: r.display_name }), go: t('hc.sh.go_out'), note: t('hc.sh.only_assign') }, send)) {
+      say(t(handoff ? 'dsp.done_go' : 'dsp.done', { name: r.display_name, n: list.length }))
+      picked.value = []
+    }
   } catch (e) {
-    assignKey.done()
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
     if (e instanceof ApiError && e.code === 'TAKEN') {
       say(d?.rider_name ? t('dsp.taken', { no: String(d.public_no), name: String(d.rider_name) }) : t('dsp.taken_off', { no: String(d?.public_no ?? '') }))
@@ -234,9 +242,15 @@ async function confirmFail() {
   failing.value = null
   await act(o, 'staff-fail', { reason: failText.value })
 }
-// a failed delivery goes out again with the rider picked above, or the one it had
+// a failed delivery goes out again with the rider it had, as on the orders page, unless the desk picked
+// another one above by hand (the next in turn put there is not); the button says who (review 4985cb9 F2-1)
+const redeliverTo = (o: Order) => (byHand.value && byHand.value === riderId.value ? riderId.value : 0) || o.delivery?.rider_id || riderId.value
+const redeliverName = (o: Order) => {
+  const id = redeliverTo(o)
+  return riders.value.find(r => r.id === id)?.display_name ?? (id === o.delivery?.rider_id ? o.delivery?.rider_name : '') ?? ''
+}
 function redeliver(o: Order) {
-  const id = riderId.value || o.delivery?.rider_id || 0
+  const id = redeliverTo(o)
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
 function closeFailed(o: Order) {
@@ -250,12 +264,16 @@ function closeFailed(o: Order) {
 const cur = computed(() => orders.value[0]?.currency ?? currentRole()?.currency ?? 'PHP')
 const keepsCash = computed(() => can('cash'))
 const backFor = ref(0)
+// from the rider's card: the cash alone; the orders still on the road are not confirmed delivered for it
+// (review 4985cb9 F2-2). From the group's "back": the orders first, then the cash.
+const backCashOnly = ref(false)
+function openBack(id: number, cashOnly: boolean) { backFor.value = id; backCashOnly.value = cashOnly }
 const backing = computed(() => {
   if (!backFor.value) return null
   const r = riders.value.find(x => x.id === backFor.value)
   const g = groups.value.find(x => x.id === backFor.value)
   return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, taken: r?.cash_taken ?? 0,
-    float: r?.float ?? 0, orders: g?.orders ?? [] }
+    float: r?.float ?? 0, orders: backCashOnly.value ? [] : g?.orders ?? [] }
 })
 function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
 
@@ -268,7 +286,8 @@ function floatDone(msg: string) { floatFor.value = 0; floatSet.value = false; sa
 function queueCash(id: number, action: 'back' | 'float') {
   queueOpen.value = false
   returnToQueue = true
-  if (action === 'back') backFor.value = id
+  // the rider's "hand in" from the queue is the cash alone, like the card was (review 4985cb9 F2-2)
+  if (action === 'back') openBack(id, true)
   else floatFor.value = id
 }
 watch([backFor, floatFor], ([back, float]) => {
@@ -347,6 +366,33 @@ async function setTripMax() {
   await refreshNow()
 }
 
+// ---- the ticket checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §7, Q2) ----
+// a chain's head office may lock it for every store (设置下发)
+const hqLock = ref(false)
+void get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).then(x => { hqLock.value = !!x.locks?.handoff_check }).catch(() => null)
+async function toggleCheck() {
+  if (hqLock.value) return
+  const on = !board.value?.handoff_check
+  if (!on && !confirm(t('hc.set.off_q'))) return
+  try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: on }) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
+
+// what the desk shows of the checks (§6.2, 图 05): checked, waiting after 5 wrong tries, no ticket printed; the
+// bags stopped today; a bell for each new one
+const checking = (o: Order) => !!board.value?.handoff_check && !isPlatform(o) && o.kind !== 'parcel' && !failed(o)
+const stuck = computed(() => new Set(board.value?.check_stuck ?? []))
+const stopped = computed(() => board.value?.stopped ?? [])
+const showStopped = ref(false)
+// the rider's or staff's name as the store wrote it ("骑手 Juan"); a key's tries are the open API's
+const whoTried = (x: StoppedTry) => x.by_type === 'key' || !x.by ? t('hc.dp.by.key') : x.by
+// the last stopped try of a bag still at the counter, for its row and, the first 10 minutes, the banner
+const stopOf = (o: Order) => stopped.value.find(x => x.bag.order_id === o.id)
+const hcAlerts = computed(() => { void now.value; return mid.value.filter(o => {
+  const x = stopOf(o)
+  return x && Date.now() - new Date(x.at).getTime() < 10 * 60000
+}) })
+
 // ---- a platform's order typed in here (§10, Q12) ----
 const showPlatform = computed(() => can('order.platform') && !!currentRole()?.platforms)
 const placing = ref(false)
@@ -371,6 +417,9 @@ const alerts = computed(() => {
   for (const o of [...mid.value, ...right.value]) {
     if (riderUnseen(o) && o.changed && n - new Date(o.changed.at).getTime() > 120000) out.push(`c${o.id}.${o.changed.id}`)
   }
+  // a rider waiting after 5 wrong tries, a wrong bag stopped at the counter (docs/HANDOFF_CHECK_DESIGN.md §6.2)
+  for (const id of stuck.value) out.push(`k${id}`)
+  for (const x of stopped.value) out.push(`x${x.at}`)
   return out
 })
 let rang: Set<string> | null = null
@@ -405,6 +454,11 @@ const when = (iso: string) => whenText(iso, tz.value)
               <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
               <button v-if="can('settings') && board?.float" type="button" class="btn small" data-testid="dp-float-set" @click="floatSet = true">{{ t('rf.s.btn', {
                 s: board.float.default ? money(board.float.default, cur) : t('rf.s.none'), when: whenBack(board.float.return) }) }}</button>
+              <button v-if="can('settings') && board" type="button" class="btn small" :class="{ 'd-hc-off': !board.handoff_check }"
+                :title="hqLock ? t('ls.st.locked_hint') : t('hc.set.hint')" :disabled="hqLock"
+                data-testid="dp-handoff-check" :data-on="board.handoff_check" @click="toggleCheck">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}<span
+                  v-if="hqLock" class="d-tg dk" style="margin-inline-start:4px" data-testid="dp-handoff-check-hq">{{ t('ls.st.locked') }}</span></button>
+              <span v-else-if="board" class="muted small" :title="t('hc.set.hint')">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}</span>
               <div class="d-busy" data-testid="dp-busy" :title="t('dsp.busy.hint')">
                 <span class="l">{{ t('dsp.busy') }}</span>
                 <button v-for="(m, i) in busyMinutes" :key="i" type="button" :class="{ on: busyLevel === i }" :data-busy="i" :disabled="!handles" @click="setBusy(i)">{{ t('dsp.busy.' + i) }} {{ signed(m) }}</button>
@@ -417,6 +471,18 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
 
       <div v-if="error" class="banner bad" data-testid="dp-error">{{ error }}</div>
+      <!-- the bags stopped at the counter today (docs/HANDOFF_CHECK_DESIGN.md §6.2) -->
+      <button v-if="board?.stopped_today" type="button" class="d-hc-stopped" data-testid="dp-hc-stopped" :data-n="board.stopped_today"
+        @click="showStopped = !showStopped">{{ t('hc.dp.stopped', { n: board.stopped_today }) }} {{ showStopped ? '‹' : '›' }}</button>
+      <div v-for="o in hcAlerts" :key="'hc' + o.id" class="d-alert warn d-hc-alert" data-testid="dp-hc-alert">🔔 {{ t('hc.dp.alert', {
+        seq: seqText(o) || o.public_no, who: whoTried(stopOf(o)!) }) }}</div>
+      <div v-if="showStopped && stopped.length" class="d-hc-list" data-testid="dp-hc-list">
+        <b>{{ t('hc.dp.list_t') }}</b>
+        <div v-for="(x, i) in stopped" :key="i" class="small" data-testid="dp-hc-li">{{ t('hc.dp.li', { time: hm(x.at, tz), who: whoTried(x), bag: seqText(x.bag) || x.bag.public_no })
+          }}{{ x.for ? t('hc.dp.li_for', { seq: seqText(x.for) || x.for.public_no }) : '' }} <span class="muted">· {{ t('hc.dp.li_typed', { d: x.typed }) }}</span></div>
+        <div v-if="(board?.stopped_today ?? 0) > stopped.length" class="muted small">{{ t('hc.dp.list_more') }}</div>
+      </div>
+
       <!-- phone: one column at a time -->
       <div class="d-ptabs" role="tablist">
         <button type="button" :class="{ on: tab === 'left' }" data-testid="dp-tab-left" @click="tab = 'left'">{{ t('dsp.tab.left', { n: left.length }) }}</button>
@@ -505,10 +571,17 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
                   <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small>
                   <span v-else-if="handles" class="d-fa">
-                    <button type="button" class="d-bk" data-testid="dp-redeliver" @click="redeliver(o)">{{ t('dsp.redeliver') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
                     <button type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
                   </span></template>
                 <template v-else>{{ t(failed(o) ? 'dsp.failed' : 'dsp.no_rider') }}</template>
+                <span v-if="checking(o)" class="d-hc">
+                  <em v-if="stuck.has(o.id)" class="d-tg bad" data-testid="dp-hc-stuck">{{ t('hc.dp.stuck') }}</em>
+                  <em v-else-if="o.delivery?.status === 'assigned' && o.delivery.checked_at" class="d-tg ok" data-testid="dp-hc-checked">{{ t('hc.dp.checked') }}</em>
+                  <em v-else-if="o.delivery?.status === 'assigned'" class="d-tg" data-testid="dp-hc-todo">{{ t('hc.todo') }}</em>
+                  <em v-if="!o.ticket_printed_at" class="d-tg warn" data-testid="dp-hc-no-ticket">{{ t('hc.dp.no_ticket') }}</em>
+                  <small v-if="stopOf(o)" class="d-hc-took" data-testid="dp-hc-took">{{ t('hc.dp.took', { time: hm(stopOf(o)!.at, tz), who: whoTried(stopOf(o)!) }) }}</small>
+                </span>
               </span>
               <button v-if="o.delivery?.status === 'assigned' && handles && !isPlatform(o)" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
               </div>
@@ -517,7 +590,7 @@ const when = (iso: string) => whenText(iso, tz.value)
           </div>
           <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
             <div class="d-tool-row">
-              <select v-model.number="riderId" class="d-sel" :aria-label="t('dsp.pick_rider')" data-testid="dp-rider" @change="followNext = !riderId">
+              <select v-model.number="riderId" class="d-sel" :aria-label="t('dsp.pick_rider')" data-testid="dp-rider" @change="byHand = riderId">
                 <option :value="0" disabled>{{ t('dsp.pick_rider') }}</option>
                 <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderOption(r) }}</option>
               </select>
@@ -551,7 +624,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
-                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="backFor = g.id">{{ t('dsp.bk.btn') }}</button>
+                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(g.id, false)">{{ t('dsp.bk.btn') }}</button>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
                 <div class="d-row-top">
@@ -614,7 +687,8 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
     </div>
 
-    <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" @close="couriering = false" @done="courierSent" />
+    <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" :check="!!board?.handoff_check" @close="couriering = false" @done="courierSent" />
+    <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
       :held="backing.held" :taken="backing.taken" :float="backing.float" :float-return="board?.float.return ?? 'shift'" :currency="cur"
@@ -633,6 +707,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-live { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--d-ok); font-weight: 700; }
 .d-live i { width: 8px; height: 8px; border-radius: 50%; background: #2fb05a; box-shadow: 0 0 0 3px #d7f0de; display: inline-block; }
 .d-live.off { color: var(--muted); } .d-live.off i { background: #b9b2a9; box-shadow: none; }
+.d-hc-off { color: var(--bad, #c0392b); border-color: #f0b4ad; }
 .bad { color: var(--d-bad); } .ok { color: var(--d-ok); }
 .d-page-name { display: flex; align-items: center; gap: 10px; }
 .d-next-hint.btn { gap: 6px; background: #fbedd6; border-color: #dec49c; color: #79501a; }
@@ -643,6 +718,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-settings-body { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: calc(100% + 5px); width: min(310px, 86vw); display: grid; gap: 7px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); box-shadow: 0 10px 28px #36251a26; }
 
 .d-busy { display: flex; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); font-size: 12.5px; }
+.d-hc-stopped { align-self: flex-start; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--d-bad); background: var(--d-bad-bg); border: 1px solid #efb4a9; border-radius: 9px; padding: 4px 10px; cursor: pointer; }
 .d-busy .l { padding: 4px 9px; color: #6b5a4e; background: #f3ece2; white-space: nowrap; }
 .d-busy button { font: inherit; font-size: 12.5px; border: 0; border-inline-start: 1px solid var(--line); background: none; padding: 4px 9px; color: #4a3a30; cursor: pointer; white-space: nowrap; }
 .d-busy button.on { background: #2f1810; color: #fff; font-weight: 800; }
@@ -733,6 +809,12 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-tg { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; line-height: 16px; white-space: nowrap; background: #f3e8d8; color: #6f5a4b; }
 .d-tg.warn { background: var(--d-warn-bg); color: var(--d-warn); } .d-tg.blue { background: var(--d-blue-bg); color: var(--d-blue); }
 .d-tg.pur { background: #efe9ff; color: #5b4b8a; } .d-tg.dk { background: #2b211c; color: #f4cf73; }
+.d-tg.ok { background: var(--d-ok-bg); color: var(--d-ok); } .d-tg.bad { background: var(--d-bad-bg); color: var(--d-bad); }
+.d-hc { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; font-style: normal; }
+.d-hc em { font-style: normal; }
+.d-rd .d-hc-took, .c-mid .d-rd .d-hc-took { display: block; flex-basis: 100%; margin: 0; color: var(--d-bad); font-weight: 600; }
+.d-hc-alert { margin: 0 0 8px; }
+.d-hc-list { background: var(--card); border: 1px solid #efb4a9; border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; display: grid; gap: 3px; }
 .d-gh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; background: #f7f1e6; padding: 7px 10px; border-bottom: 1px solid #e6dccd; }
 .d-gh b { font-size: 13.5px; } .d-gh .m { font-size: 11.5px; color: #6b5a4e; }
 .d-later { padding: 8px 12px; font-size: 12.5px; color: #5b4636; }

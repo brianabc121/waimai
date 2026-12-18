@@ -148,6 +148,8 @@ func TestDeliveryProofOverHTTP(t *testing.T) {
 	}
 	o = owner.want(200, "", "GET", fmt.Sprintf("/merchant/orders/%d", id), nil)
 	owner.want(200, "", "POST", fmt.Sprintf("/kitchen/orders/%d/pack", id), map[string]any{"bags": 1, "manifest_version": o["manifest_version"]})
+	// the ticket's last 3 digits first (docs/HANDOFF_CHECK_DESIGN.md)
+	rider.want(200, "", "POST", fmt.Sprintf("/rider/tasks/%d/check", task), map[string]any{"digits": o["order_no"].(string)[17:]})
 	rider.want(200, "", "POST", fmt.Sprintf("/rider/tasks/%d/pickup", task), nil)
 
 	if st, code := send(rider, []byte("GIF89a not a jpeg")); st != 422 || code != "VALIDATION" {

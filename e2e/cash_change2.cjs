@@ -4,11 +4,14 @@
 // cash on delivery says they pay with a round note; the desk's order page and
 // the rider's card say it and the change to bring; at the door the rider's
 // cash box starts at that note, with the quick amounts of the country's
-// notes; delivered, what is kept is the amount due (P13). The table is put
-// back as it came (not checked) for the scripts after this one.
+// notes; delivered, what is kept is the amount due (P13), rounded to the
+// smallest coin once the table is checked (LQ4: from 22:00 to 02:00 the demo
+// store's 夜宵九折 leaves centavos, so the change is counted from the rounded
+// cash). The table is put back as it came (not checked) for the scripts after
+// this one.
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change2.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -92,13 +95,18 @@ const placed = await cust.evaluate(async (tk) => (await fetch('/api/v1/customer/
 const door = placed.totals.total - (placed.credit_paid ?? 0)
 expect(placed.cash_tender === cents(tender) && door === cents(exact),
   `kept ₱${tender}, in no amount (₱${exact} at the door): ${placed.cash_tender} ${placed.totals.total} ${placed.credit_paid}`)
-const change = Math.round((tender - exact) * 100) / 100
 step(`customer placed ${orderNo} for ₱${exact}, saying they pay with ₱${tender}`)
 
 // ---- the desk sees it; made and packed; rider1 takes it ----
 const desk = await open({ width: 1440, height: 900 })
 await login(desk, 'owner1')
 placed.id = await deskOrderId(desk, BASE, placed)
+// the cash taken at the door: with the table checked it is rounded to the
+// smallest coin (LQ4, cash_due), so a total with centavos (夜宵九折 from 22:00
+// to 02:00 makes ₱183.2) is taken as ₱183 and the change counted from that
+const first = await (await desk.request.get(`${BASE}/api/v1/merchant/orders/${placed.id}`, { headers: H })).json()
+const cash = (first.cash_due ?? door) / 100
+const change = Math.round((tender - cash) * 100) / 100
 await desk.goto(BASE + '/merchant/orders')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.waitForSelector(tid('order-tender'))
@@ -126,6 +134,7 @@ await card.waitFor()
 const cardLine = await card.locator(tid('rider-tender-card')).innerText()
 expect(amounts(cardLine).join() === `${tender},${change}`, `the rider's card: ${cardLine}`)
 await card.locator('[data-act=open]').click()
+await checkTicket(rider, order.order_no)   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.click('[data-act=pickup]')
 await rider.click('[data-act=arrive]')
 await rider.waitForSelector('[data-act=deliver]')
@@ -144,9 +153,10 @@ for (let i = 0; i < 20; i++) {
   if (done.fulfillment_status === 'delivered') break
   await rider.waitForTimeout(500)
 }
-expect(done.fulfillment_status === 'delivered' && done.payment_status === 'paid' && done.cash?.amount_collected === cents(exact)
-  && done.totals.total === placed.totals.total, `delivered, ₱${exact} kept: ${done.fulfillment_status} ${JSON.stringify(done.cash)}`)
-step(`delivered: ₱${exact} kept, the note was only the customer's word`)
+expect(done.fulfillment_status === 'delivered' && done.payment_status === 'paid' && done.cash?.amount_collected === cents(cash)
+  && done.totals.total === placed.totals.total - (door - cents(cash)) && (done.totals.cash_round ?? 0) === door - cents(cash),
+  `delivered, ₱${cash} taken of ₱${exact}: ${done.fulfillment_status} ${JSON.stringify(done.cash)} ${JSON.stringify(done.totals)}`)
+step(`delivered: ₱${cash} taken of ₱${exact} (rounded off ₱${Math.round((exact - cash) * 100) / 100}), the note was only the customer's word`)
 
 // ---- the table goes back as it came (not checked) ----
 await admin.uncheck(tid('cash-verified'))

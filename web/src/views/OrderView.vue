@@ -5,9 +5,10 @@
 import AddrText from './AddrText.vue'
 import { addrText } from '../place'
 import { storePath } from '../site'
-import { lineTagRows, orderNoteText } from '../notes'
-import { fromLineOptions } from '../extras'
-import LineExtras from './LineExtras.vue'
+import { orderNoteText } from '../notes'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { customerWords } from '../itemWords'
 import LangButton from './LangButton.vue'
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -434,7 +435,7 @@ async function copyNo() {
                 <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="ph">{{ mn(it).slice(0, 1) }}</span>
                 <div class="grow">
                   <div class="od-nrow"><span class="od-iname"><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(it) }}</span><span class="price">{{ money(it.line_total, order.currency) }}</span></div>
-                  <LineExtras v-bind="fromLineOptions(it.options, it.unit_price)" :rows="lineTagRows(it, true)" :cur="order.currency" tid="od" />
+                  <ItemRows :rows="savedRows(it, customerWords(order.currency))" tid="od" />
                   <div v-if="it.prep_status === 'cancelled'" class="voidtag" data-testid="od-voided">{{ t('vd.c.struck') }}<template v-if="it.void_reason"> · {{ it.void_reason }}</template></div>
                   <div class="qty">×{{ it.qty }}</div>
                 </div>

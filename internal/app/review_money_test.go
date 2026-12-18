@@ -350,7 +350,7 @@ func TestPricingSampleS16_PrepaidOrderAddon(t *testing.T) {
 	o = ready(o)
 	o, err := a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, 3528)
 	noErr(t, err)
@@ -396,7 +396,7 @@ func TestPricingSampleS16_PrepaidOrderAddon(t *testing.T) {
 		t.Fatalf("pickup add-on: total %d %s due %d", p.Totals.Total, p.PaymentStatus, p.Due)
 	}
 	p = ready(p)
-	p, err = a.StaffHandoff(ctx, p.ID, s.staff)
+	p, err = checkedHandoff(a, ctx, p.ID, s.staff)
 	noErr(t, err)
 	if p.PaymentStatus != "paid" || *p.AmountReceived != 12762 || p.PayType != "online" {
 		t.Fatalf("picked up: %s received %d by %s", p.PaymentStatus, *p.AmountReceived, p.PayType)

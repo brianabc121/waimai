@@ -21,7 +21,7 @@ func (s *store) finishPickup(t *testing.T) (*app.Order, string) {
 	noErr(t, err)
 	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
 	noErr(t, err)
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	return o, p.AccessToken
 }

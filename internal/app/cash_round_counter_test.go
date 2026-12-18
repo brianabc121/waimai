@@ -92,7 +92,7 @@ func TestPricingSampleLQS11_PickupThenCard(t *testing.T) {
 	}
 	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, g.staff)
 	noErr(t, err)
-	o, err = a.StaffHandoff(ctx, o.ID, g.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, g.staff)
 	noErr(t, err)
 	if o.Totals.Total != 17400 || o.Totals.CashRound != 48 || o.PaymentStatus != "paid" || o.PayType != "cash" ||
 		*o.AmountReceived != 17400 || o.CashDue != nil || cashSum(t, o.ID) != -48 {
@@ -101,7 +101,7 @@ func TestPricingSampleLQS11_PickupThenCard(t *testing.T) {
 	}
 	checked(t, "LQ-S11 handed over, cash", o.ID)
 	// handed over again: nothing more
-	o, err = a.StaffHandoff(ctx, o.ID, g.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, g.staff)
 	noErr(t, err)
 	if o.Totals.Total != 17400 || cashSum(t, o.ID) != -48 {
 		t.Fatalf("handed over twice: %d", o.Totals.Total)

@@ -28,6 +28,9 @@ import { amountLine } from '../../cashChange'
 import { seqText } from '../../seq'
 import '../../seqWords'
 import '../../riderFloat'
+import HandoffDigits from '../HandoffDigits.vue'
+import { maskedNo, printOk, waitLeft, type HandoffCheckResult, type HandoffOrder } from '../../handoffCheck'
+import '../../handoffWords'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -52,7 +55,9 @@ const busy = ref(false)
 
 const { online, refreshNow } = useLive(() => '/rider/events', async () => {
   for (const r of await send()) {
-    notice.value = t(r.code === 'NOT_ASSIGNED' ? 'wk.op_reassigned' : 'wk.op_refused', { no: r.no, why: r.message })
+    // a ticket checked on the phone without signal that the server found wrong (docs/HANDOFF_CHECK_DESIGN.md §5.5)
+    notice.value = r.code === 'CHECK_WRONG' ? t('hc.offline_wrong', { no: r.no })
+      : t(r.code === 'NOT_ASSIGNED' ? 'wk.op_reassigned' : 'wk.op_refused', { no: r.no, why: r.message })
   }
   await reloadUser() // posts may have been changed by a manager
   const res = await get<{ tasks: Order[]; cash?: MyCash[] }>('/rider/tasks')
@@ -111,12 +116,108 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
     // the store changed what to collect while the page showed the old amount (docs/CASH_CHANGE_DESIGN.md §4.4)
     const d = e instanceof ApiError ? e.details as { expected?: number; due?: number } | undefined : undefined
     error.value = code === 'NOT_ASSIGNED' ? t('wk.reassigned') : code === 'NOT_RIDER' ? t('wk.only_rider')
+      : code === 'CHECK_REQUIRED' ? t('hc.required') : code === 'CHECK_WRONG' ? t('hc.bad.plain')
       : code === 'AMOUNT_CHANGED' && d ? t('lq.rd.just', { from: money(d.expected ?? 0, o.currency), to: money(d.due ?? 0, o.currency) })
       : code === 'UPDATE_APP' ? t('lq.rd.update') : (e as Error).message
   }
   await refreshNow()
   busy.value = false
   return ok
+}
+
+// ---- 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md §5) ----
+// An order at the counter of a store that checks: the rider types the last 3
+// digits of the order number on the bag's ticket before it leaves.
+const checking = (o: Order) => st(o) === 'assigned' && !!o.check
+// digits typed without signal that the phone's print took (Q9), by order:
+// they go with the pickup, which the server checks again
+const typedOff = reactive<Record<number, string>>({})
+const isChecked = (o: Order) => !!o.check?.checked || !!typedOff[o.id]
+// the bags at the counter: this rider's packed orders to check (§5.2)
+const counter = computed(() => current.value.filter(o => checking(o) && o.packing_status === 'packed'))
+const counterChecked = computed(() => counter.value.filter(isChecked))
+const seqOf = (h: HandoffOrder | Order) => seqText(h) || h.public_no
+const goText = computed(() => {
+  const ok = counterChecked.value, bags = ok.reduce((n, o) => n + (o.bags ?? 0), 0)
+  if (ok.length < counter.value.length) return t('hc.go_some', { seqs: ok.map(seqOf).join('、') })
+  return ok.length > 1 ? t('hc.go_n', { n: ok.length, b: bags }) : t('hc.go_b', { b: bags })
+})
+const hc = reactive<{ msg: string; tone: '' | 'ok' | 'bad' | 'warn'; choose: HandoffOrder[]; digits: string; fails: number; wait: string; now: number; busy: boolean }>(
+  { msg: '', tone: '', choose: [], digits: '', fails: 0, wait: '', now: Date.now(), busy: false })
+const box = ref<InstanceType<typeof HandoffDigits> | null>(null)
+const waiting = computed(() => !!hc.wait && new Date(hc.wait).getTime() > hc.now)
+const waitText = computed(() => waitLeft(hc.wait, hc.now))
+const clock = setInterval(() => { if (hc.wait) hc.now = Date.now() }, 1000)
+onBeforeUnmount(() => clearInterval(clock))
+watch(openId, () => { hc.msg = ''; hc.tone = ''; hc.choose = []; hc.digits = '' })
+const say = (msg: string, tone: typeof hc.tone) => { hc.msg = msg; hc.tone = tone }
+// what the server said of the digits (§5.4)
+function told(res: HandoffCheckResult, o: Order | null) {
+  hc.fails = res.fails
+  if (res.wait_until) { hc.wait = res.wait_until; hc.now = Date.now() }
+  if (res.waiting) return say('', '')
+  if (res.choose?.length) { hc.choose = res.choose; return say(t('hc.choose', { list: res.choose.map(seqOf).join(' / ') }), 'warn') }
+  if (res.checked) {
+    if (o && res.checked.order_id !== o.id) return say(t('hc.mine_other', { other: seqOf(res.checked), seq: seqOf(o) }), 'warn')
+    return say(o ? t('hc.ok') : t('hc.mine_ok', { seq: seqOf(res.checked) }), 'ok')
+  }
+  if (res.ok) return say('', '')
+  const x = res.other
+  say(!x ? t('hc.bad.plain') : x.state === 'rider' ? t('hc.bad.rider', { seq: seqOf(x), name: x.rider_name ?? '' })
+    : x.state === 'none' ? t('hc.bad.none', { seq: seqOf(x) }) : t('hc.bad.gone', { seq: seqOf(x) }), 'bad')
+}
+// Without signal the phone checks the digits with each order's print (Q9):
+// right or wrong only, not whose.
+function checkHere(d: string, o: Order | null) {
+  const mineAll = current.value.filter(checking)
+  const hits = mineAll.filter(x => printOk(x.check?.print, d))
+  const pick = o && hits.some(x => x.id === o.id) ? [o] : hits
+  if (pick.length > 1) {
+    hc.choose = pick.map(x => ({ task_id: x.delivery!.id, order_id: x.id, public_no: x.public_no, day_seq: x.day_seq, seq_day: x.seq_day, seq_today: x.seq_today }))
+    return say(t('hc.choose', { list: pick.map(seqOf).join(' / ') }), 'warn')
+  }
+  if (!pick.length) return say(t('hc.offline_bad'), 'bad')
+  typedOff[pick[0].id] = d
+  if (o && pick[0].id !== o.id) return say(t('hc.mine_other', { other: seqOf(pick[0]), seq: seqOf(o) }), 'warn')
+  say(t('hc.offline_ok'), 'ok')
+}
+// 3 digits typed: on a delivery's page (o) or on the list (null)
+async function typed(d: string, o: Order | null) {
+  say('', ''); hc.choose = []; hc.digits = d; hc.busy = true; error.value = ''
+  try {
+    told(await post<HandoffCheckResult>(o ? `/rider/tasks/${o.delivery!.id}/check` : '/rider/check', { digits: d }), o)
+    void refreshNow()
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : ''
+    if (code === 'NETWORK') checkHere(d, o)
+    else say(code === 'NOTHING_TO_CHECK' ? t('hc.nothing') : code === 'NOT_ASSIGNED' ? t('wk.reassigned') : (e as Error).message, 'bad')
+  }
+  hc.busy = false
+  box.value?.clear()
+}
+// two of the rider's own orders end alike: the one they say they hold
+async function chose(h: HandoffOrder, o: Order | null) {
+  const d = hc.digits
+  hc.choose = []
+  try {
+    told(await post<HandoffCheckResult>(`/rider/tasks/${h.task_id}/check`, { digits: d }), o)
+    void refreshNow()
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'NETWORK' && h.order_id) { typedOff[h.order_id] = d; say(t('hc.offline_ok'), 'ok') }
+    else say((e as Error).message, 'bad')
+  }
+}
+// out with what was checked: the pickup of each, as the old button did
+const pickBody = (o: Order) => typedOff[o.id] ? { check_digits: typedOff[o.id] } : {}
+async function pickup(o: Order) {
+  if (await act(o, 'pickup', pickBody(o))) delete typedOff[o.id]
+}
+async function goAll() {
+  for (const o of [...counterChecked.value]) {
+    if (!(await act(o, 'pickup', pickBody(o)))) break
+    delete typedOff[o.id]
+  }
+  say('', '')
 }
 
 // ---- cash on delivery ----
@@ -258,6 +359,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="queue.ops.length" class="banner warn" data-testid="ops-waiting">{{ t('wk.ops_waiting', { n: queue.ops.length }) }}</div>
         <div v-if="error" class="banner bad" data-testid="task-error">{{ error }}</div>
         <OrderNoLine :no="cur.order_no" />
+        <!-- at the counter: the last 3 digits are on the ticket only (docs/HANDOFF_CHECK_DESIGN.md Q7) -->
+        <div v-if="!cur.order_no && cur.check" class="small" data-testid="order-id-masked"><span class="muted">{{ t('on.id') }}</span> <b class="hc-no">{{ maskedNo(cur.check.no_head) }}</b></div>
         <!-- write to the customer: from the moment the order is this rider's -->
         <router-link v-if="cur.rider_chat" class="btn block wk-chat" data-testid="rider-chat-open" :to="`/work/chat/${cur.id}`">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.500 0 0 1 17 16h-5l-4.500 4v-4H7a2.500 2.500 0 0 1-2.500-2.500z" /></svg>
@@ -287,7 +390,25 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div class="card"><div class="k">{{ t('wk.payment') }}</div>
             <div class="row between"><span>{{ due(cur) ? t('wk.cod') : t('wk.prepaid') }}</span>
               <span v-if="due(cur)"><span v-if="was(cur)" class="small muted" data-testid="rider-was">{{ was(cur) }} </span><b class="amt">{{ money(collect(cur), cur.currency) }}</b></span><b v-else style="color:var(--ok)">{{ t('wk.no_cash') }}</b></div></div>
-          <button class="btn primary block big" :disabled="cur.packing_status !== 'packed' || busy" data-act="pickup" @click="act(cur, 'pickup')">{{ t('wk.confirm_pickup_n', { n: cur.bags ?? 0 }) }}</button>
+          <!-- the ticket's last 3 digits first (docs/HANDOFF_CHECK_DESIGN.md §5.3, mockup 03) -->
+          <template v-if="cur.check">
+            <div v-if="!cur.check.printed" class="banner warn small" data-testid="hc-not-printed">{{ t('hc.not_printed') }}</div>
+            <div class="card stack hc-card" data-testid="hc-task" :data-checked="isChecked(cur)">
+              <template v-if="!isChecked(cur)">
+                <b>{{ t('hc.type_one', { seq: seqOf(cur) }) }}</b>
+                <HandoffDigits ref="box" :state="hc.tone === 'bad' ? 'bad' : ''" :disabled="waiting || hc.busy" :label="t('hc.type_one', { seq: seqOf(cur) })" @done="d => typed(d, cur)" />
+                <div class="small muted">{{ t('hc.where') }}</div>
+              </template>
+              <b v-else class="hc-ok" data-testid="hc-ok">✓ {{ t('hc.ok') }}</b>
+              <div v-if="hc.msg" class="banner small" :class="hc.tone === 'ok' ? 'ok' : hc.tone === 'bad' ? 'bad' : 'warn'" data-testid="hc-msg">{{ hc.msg }}</div>
+              <div v-if="hc.choose.length" class="quick"><button v-for="h in hc.choose" :key="h.task_id" type="button" data-testid="hc-choose" @click="chose(h, cur)">{{ t('hc.choose_btn', { seq: seqOf(h) }) }}</button></div>
+              <div v-if="waiting" class="small hc-wait" data-testid="hc-wait">{{ t('hc.wait', { time: waitText }) }}</div>
+              <div v-else-if="hc.fails >= 2 && hc.tone === 'bad'" class="small muted">{{ t('hc.fails', { n: hc.fails }) }}</div>
+            </div>
+            <button class="btn primary block big" :disabled="cur.packing_status !== 'packed' || busy || !isChecked(cur)" data-act="pickup" @click="pickup(cur)">
+              {{ isChecked(cur) ? t('hc.go_b', { b: cur.bags ?? 0 }) : t('hc.first') }}</button>
+          </template>
+          <button v-else class="btn primary block big" :disabled="cur.packing_status !== 'packed' || busy" data-act="pickup" @click="act(cur, 'pickup')">{{ t('wk.confirm_pickup_n', { n: cur.bags ?? 0 }) }}</button>
         </template>
 
         <!-- on the way, then at the door -->
@@ -393,6 +514,25 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="c.held" class="small muted" data-testid="rider-mycash-parts">{{ t('rf.my.parts', { t: money(c.taken, c.currency), f: money(c.float, c.currency) }) }}</div>
           <div v-if="c.short" class="small" style="color:var(--bad)" data-testid="rider-mycash-short">{{ mycash.length > 1 && !c.held ? c.branch + ' · ' : '' }}{{ t('rf.short', { s: money(c.short, c.currency) }) }}</div>
         </div>
+        <!-- at the counter: one box for every bag, then out with all of them (docs/HANDOFF_CHECK_DESIGN.md §5.2, mockup 02) -->
+        <div v-if="counter.length" class="card stack hc-card" data-testid="hc-counter">
+          <b>{{ t('hc.counter') }}</b>
+          <div v-for="o in counter" :key="o.id" class="row between hc-row" :data-hc="o.public_no" :data-checked="isChecked(o)">
+            <span><b class="rseq">{{ seqOf(o) }}</b><span class="small muted">{{ o.public_no }} · {{ o.bags ?? 0 }} {{ t('bags') }}</span>
+              <span v-if="!o.check!.printed" class="small hc-warn"> · {{ t('hc.not_printed') }}</span></span>
+            <span class="tag" :class="isChecked(o) ? 'ok' : 'warn'">{{ isChecked(o) ? '✓ ' + t('hc.done') : t('hc.todo') }}</span>
+          </div>
+          <template v-if="counter.some(o => !isChecked(o))">
+            <div class="small">{{ t('hc.type') }}</div>
+            <HandoffDigits ref="box" :state="hc.tone === 'bad' ? 'bad' : ''" :disabled="waiting || hc.busy" :label="t('hc.type')" @done="d => typed(d, null)" />
+            <div class="small muted">{{ t('hc.where') }}</div>
+          </template>
+          <div v-if="hc.msg" class="banner small" :class="hc.tone === 'ok' ? 'ok' : hc.tone === 'bad' ? 'bad' : 'warn'" data-testid="hc-msg">{{ hc.msg }}</div>
+          <div v-if="hc.choose.length" class="quick"><button v-for="h in hc.choose" :key="h.task_id" type="button" data-testid="hc-choose" @click="chose(h, null)">{{ t('hc.choose_btn', { seq: seqOf(h) }) }}</button></div>
+          <div v-if="waiting" class="small hc-wait" data-testid="hc-wait">{{ t('hc.wait', { time: waitText }) }}</div>
+          <div v-else-if="hc.fails >= 2 && hc.tone === 'bad'" class="small muted">{{ t('hc.fails', { n: hc.fails }) }}</div>
+          <button v-if="counterChecked.length" class="btn primary block big" :disabled="busy" data-testid="hc-go" @click="goAll">{{ goText }}</button>
+        </div>
         <div v-if="!current.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
         <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
           <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq" data-testid="rider-seq">{{ seqText(o) }}</span>{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
@@ -438,5 +578,11 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 .wk-old { display: block; color: #6b7280; }
 .wk-old.marked { color: inherit; }
 .wk-chat { display: flex; gap: 6px; align-items: center; justify-content: center; }
+.hc-card { border: 2px solid #f0d9b5; background: #fffaf2; }
+.hc-row { padding: 4px 0; border-bottom: 1px dashed #eadfcd; }
+.hc-row .rseq { font-size: 1.25em; }
+.hc-warn, .hc-wait { color: var(--bad); }
+.hc-ok { color: var(--ok); font-size: 16px; }
+.hc-no { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .wk-num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; margin-inline-start: 6px; }
 </style>

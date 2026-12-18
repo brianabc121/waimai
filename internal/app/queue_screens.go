@@ -397,7 +397,9 @@ type TeaBoard struct {
 }
 
 // TeaBoard lists today's pickup numbers by stage. withItems adds the dishes
-// (the staff tab); the screen gets numbers only.
+// (the staff tab); the screen gets numbers only. Only goods orders take a
+// pickup number: a parcel picked up at the store goes by its own pickup
+// code (review 4985cb9 D2-3).
 func (a *App) TeaBoard(ctx context.Context, branchID int64, withItems bool) (*TeaBoard, error) {
 	set, err := queueSettings(ctx, a.DB, branchID)
 	if err != nil {
@@ -426,7 +428,7 @@ func (a *App) TeaBoard(ctx context.Context, branchID int64, withItems bool) (*Te
 			THEN i.name || ' ×' || i.qty END, '、' ORDER BY i.id), '')
 		FROM orders o JOIN order_items i ON i.order_id = o.id
 		LEFT JOIN pickup_calls pc ON pc.order_id = o.id
-		WHERE o.branch_id=$1 AND o.acceptance_status='accepted'
+		WHERE o.branch_id=$1 AND o.kind = 'goods' AND o.acceptance_status='accepted'
 			AND o.fulfillment_status IN ('none', 'awaiting_handoff', 'awaiting_pickup')
 			AND o.accepted_at > now() - interval '18 hours'
 			AND (o.release_at IS NULL OR o.release_at <= now())

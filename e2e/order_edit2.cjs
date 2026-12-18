@@ -7,7 +7,7 @@
 // by the desk (GZ9, brian 2026-12-16), ₱80, and the rider is told.
 // Usage: BASE_URL=http://localhost:8080 node e2e/order_edit2.cjs   (needs seed data, OTP_DEV_ECHO=true, GOOGLE_MAPS_API_KEY=stub)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -123,6 +123,7 @@ await rider.waitForURL('**/work**')
 const card = rider.locator(`[data-delivery="${orderNo}"]`)
 await card.waitFor()
 await card.locator('[data-act=open]').click()
+await checkTicket(rider, order.order_no)   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.click('[data-act=pickup]')
 await rider.waitForSelector('[data-act=arrive]')
 step('rider1 picked it up and set off')

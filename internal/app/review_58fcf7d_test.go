@@ -71,7 +71,7 @@ func TestBalanceSampleFailedDeliveryGivesBack(t *testing.T) {
 	noErr(t, err)
 	d, err = a.AssignRider(ctx, d.ID, s.rider1, s.staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, d.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, d.Delivery.ID, s.rider1)
 	noErr(t, err)
 	d, err = a.RiderFail(ctx, d.Delivery.ID, s.rider1, "no answer")
 	noErr(t, err)

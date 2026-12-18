@@ -45,7 +45,7 @@ func (p *pickShop) deliverAt(t *testing.T, o *app.Order, track *app.LatLng, acc 
 	noErr(t, err)
 	o, err = a.AssignRider(ctx, o.ID, p.rider1, p.staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, p.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, p.rider1)
 	noErr(t, err)
 	_, err = a.RiderArrive(ctx, o.Delivery.ID, p.rider1)
 	noErr(t, err)

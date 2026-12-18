@@ -149,6 +149,9 @@ try {
   await rider.screenshot({ path: `${SHOTS}/cash-change4-06-my-cash.png` })
   step(`the customer said ₱2,000: 这趟要找 ₱${peso(r2.trip_change)} on rider2's card; his page says he holds ₱${peso(r2.cash_held)}, ₱1,000 of it the float`)
   const task = (await api(rider, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
+  // at the counter he types the last 3 digits on the ticket (docs/HANDOFF_CHECK_DESIGN.md §5.3)
+  const checked = await api(rider, 'POST', `/rider/tasks/${task}/check`, { digits: A.order_no.slice(-3) })
+  expect(checked.ok, `the ticket checks: ${JSON.stringify(checked)}`)
   await api(rider, 'POST', `/rider/tasks/${task}/pickup`, {})
   const row = desk.locator(`[data-order="${A.public_no}"]`)
   await row.and(desk.locator('[data-col=right]')).waitFor()

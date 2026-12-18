@@ -45,6 +45,12 @@ extend({
   'od.wanted': ['期望时间', 'Wanted for'], 'od.asap': ['尽快送达', 'As soon as possible'], 'od.asap_pickup': ['尽快取餐', 'As soon as possible'],
   'od.done_at': ['完成时间', 'Completed'], 'od.all_orders': ['全部订单', 'All orders'],
   'od.desk_items': ['商品明细', 'Items'], 'od.desk_amounts': ['金额明细', 'Amount details'],
+  // the store's order details: the steps of an order, its sections (OrdersView, mockups order-detail-screens)
+  'odx.accept': ['接单', 'Accept'], 'odx.cook': ['出餐', 'Prepare'], 'odx.pack': ['打包', 'Pack'], 'odx.deliver': ['配送', 'Deliver'],
+  'odx.delivered': ['送达', 'Delivered'], 'odx.picked': ['取走', 'Collected'], 'odx.paid': ['结账', 'Pay'],
+  'odx.left': ['{time} 出发', 'Left {time}'], 'odx.no_rider': ['待派骑手', 'No rider yet'],
+  'odx.people': ['顾客和配送', 'Customer & delivery'], 'odx.items': ['商品', 'Items'], 'odx.count': ['{k} 种 · {n} 份', '{k} kinds · {n} in all'],
+  'odx.money': ['金额', 'Amount'],
   'od.search_scope': ['单号、会员号、电话和日期只在最近 100 单里找；订单编号（整号或尾号 6 位）也能找到更早的单。', 'Store order no., member no., phone and dates look through the latest 100 orders only. An order ID (whole or its last 6 digits) also finds older ones.'],
   // 集运单的状态（docs/PARCEL_DESIGN.md §4.8）
   's.parcel_requested': ['待打包', 'To be packed'],

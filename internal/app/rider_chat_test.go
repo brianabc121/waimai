@@ -171,7 +171,7 @@ func TestRiderChat(t *testing.T) {
 	}
 
 	// delivered: the conversation stays open for a while
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider2)
 	noErr(t, err)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider2, o.Totals.Total)
 	noErr(t, err)
@@ -492,10 +492,20 @@ func TestRiderChatByOrderNo(t *testing.T) {
 	if v.OrderID != 0 || v.OrderNo != o.OrderNo {
 		t.Fatalf("the customer's view: %d %q", v.OrderID, v.OrderNo)
 	}
+	// at the counter the rider has not the last 3 digits of it, which are
+	// on the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md Q7); on the way the
+	// whole number
 	r, err := a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0)
 	noErr(t, err)
+	if r.OrderID != o.ID || r.OrderNo != "" {
+		t.Fatalf("the rider's view at the counter: %d %q", r.OrderID, r.OrderNo)
+	}
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
+	noErr(t, err)
+	r, err = a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0)
+	noErr(t, err)
 	if r.OrderID != o.ID || r.OrderNo != o.OrderNo {
-		t.Fatalf("the rider's view: %d %q", r.OrderID, r.OrderNo)
+		t.Fatalf("the rider's view on the way: %d %q", r.OrderID, r.OrderNo)
 	}
 	cards, err := a.RiderChats(ctx, app.RiderChatViewer{CustomerID: cust})
 	noErr(t, err)

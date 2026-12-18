@@ -69,16 +69,18 @@
 |---|---|---|---|---|
 | [ORDER_TYPES_DESIGN.md](ORDER_TYPES_DESIGN.md) | 订单分 5 类和店内单号（DineIn-1、品牌码+会员号、GF-123、Hippo-1、Online-1）、店铺专属页面和域名、平台下单 | **已落实** | #138–#142 | 后来改过：订单又按种类分商品订单、服务订单、集运单，见 [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md)、[PARCEL_DESIGN.md](PARCEL_DESIGN.md)；加了全平台唯一的 20 位订单编号，对外只给编号；这里的店内单号照旧，见 [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md)；代客单号前缀从“商家代码”改成品牌代码，见 [MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)；取餐码 `pickup_code` 删掉，取餐屏、短信、开放接口改用门店每日序号 #23，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md) |
 | [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md) | 商品订单 / 服务订单（S- 编号、服务活动、券适用哪种订单、经营方式） | **已落实** | #266、#267，服务订单本身在 #272 | 后来改过：集运单是第三种订单（kind=parcel，编号 P-），见 [PARCEL_DESIGN.md](PARCEL_DESIGN.md) |
-| [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md) | 全平台唯一订单编号（20 位 = 门店当地时间 + 随机数 + 校验位），对外不再给内部 id | **已落实** | #492、#495、#496、#498、#500、#501 | 后来改过：文中提到的门店每日序号已落实（PR #488），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)；店员订单页“搜序号”和“订单编号或尾号 6 位”合成一个搜索框 |
-| [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md) | 门店每日序号 #23（所有商品订单和外卖品牌共用、接单时拿号、每天清零） | **已落实** | #488 |  |
-| [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md) | 代客下单（店员替微信顾客下外卖、自取单）、店铺会员和会员号 | **部分落实** | #81、#82、#84、#85、#100 | 后来改过：拆成“堂食下单” `/merchant/order/dine` 和“外卖下单” `/merchant/order/delivery` 两页（PR #133）；商家代码换成品牌代码、会员按品牌分开（[MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)）；连锁店一个品牌的所有分店共用一个会员号（[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批，PR #379）；加料和口味换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；“看图点菜”PR #118 加过，brian 要求去掉，PR #137 删了，外卖下单只用编号/名称输入；地址框见 [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)、[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md)；号码已注册平台账号时提示店员核对（PR #480）；外卖下单页改版（brian 2026-12-17，PR #504）：规格、加料、口味在每行商品详情里选，去掉最右窄栏（待接单、最近代客单）和底栏的客户来源<br>还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列 |
+| [ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md) | 全平台唯一订单编号（20 位 = 门店当地时间 + 随机数 + 校验位），对外不再给内部 id | **已落实** | #492、#495、#496、#498、#500、#501 | 后来改过：文中提到的门店每日序号已落实（PR #488），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)；店员订单页“搜序号”和“订单编号或尾号 6 位”合成一个搜索框；代码审查 4985cb9 第 2 批：平台订单查询按手机号只认完整号码、订单卡片改成后台白名单视图、开放接口翻页游标改用时间加订单编号（12.7） |
+| [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md) | 门店每日序号 #23（所有商品订单和外卖品牌共用、接单时拿号、每天清零） | **已落实** | #488 | 后来改过：代码审查 4985cb9 第 3 批：清零时间改早、新时间今天已过的，生效日再推一天；开新店复制设置连待生效的清零时间一起复制；取餐屏只列商品订单（12.1） |
+| [MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md) | 代客下单（店员替微信顾客下外卖、自取单）、店铺会员和会员号 | **部分落实** | #81、#82、#84、#85、#100 | 后来改过：拆成“堂食下单” `/merchant/order/dine` 和“外卖下单” `/merchant/order/delivery` 两页（PR #133）；商家代码换成品牌代码、会员按品牌分开（[MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)）；连锁店一个品牌的所有分店共用一个会员号（[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批，PR #379）；加料和口味换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；“看图点菜”PR #118 加过，brian 要求去掉，PR #137 删了，外卖下单只用编号/名称输入；地址框见 [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)、[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md)；号码已注册平台账号时提示店员核对（PR #480）；外卖下单页改版（brian 2026-12-17，PR #504）：规格、加料、口味在每行商品详情里选，去掉最右窄栏（待接单、最近代客单）和底栏的客户来源；底栏“复制订单”改成复制订单表格图片（brian 2026-12-19）<br>还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列；代码审查 4985cb9 第 2 批：会员框离开时数字按会员号样子、电话、称呼查（不再一律当会员号）；号码已注册查询每人每分钟 30 次 |
 | [DINE_IN_ORDER_DESIGN.md](DINE_IN_ORDER_DESIGN.md) | 堂食下单（桌台图、点选点单、账单、结账、换桌） | **已落实** | #103、#105 | 后来改过：加了“退桌”：开台没点单的桌直接释放（PR #168）；口味模板换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）；堂食结账收现金按国家凑整（[CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md)，PR #494） |
 | [ADD_ON_ORDER_DESIGN.md](ADD_ON_ORDER_DESIGN.md) | 加单（外卖骑手取餐前、自取取走前、堂食结账前，同一张单加批次） | **已落实** | #104、#107 | 后来改过：顾客自助加单确认页电脑版改成左右两栏（PR #478） |
 | [VOID_ITEM_DESIGN.md](VOID_ITEM_DESIGN.md) | 退菜（界面现在叫“退货”）、后厨确认、按商品退款、退货记录 | **已落实** | #109、#113 | 后来改过：店铺原因退货时活动金额按剩下商品的比例保留（PR #117）；退到最后一件商品时连包装费、它的税和配送费一起退（PR #154）；界面文案“退菜”统一改成“退货”（PR #165） |
 | [COOKING_PROGRESS_DESIGN.md](COOKING_PROGRESS_DESIGN.md) | 烹饪进度（哪些商品在做、做好了、催单、出餐用时） | **已落实** | #108 | 后来改过：界面文案“催菜”改成“催单”（PR #165） |
-| [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md) | 下单后改联系人、电话、地址、备注、时间（店员改、顾客申请、换区重算配送费） | **已落实** | #473、#477、#481、#482、#484、#486 |  |
-| [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md) | 配送调度页（待配送 · 等待配送 · 配送中三栏、骑手调序、外部跑腿） | **已落实** | #479、#483、#489、#493 | 序号见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488）。三栏卡片和骑手调序见第 21 节。 |
-| [QUEUE_DISPLAY_DESIGN.md](QUEUE_DISPLAY_DESIGN.md) | 排队叫号屏（奶茶店取餐屏、饭店按桌型排队） | **已落实** | #135、#136 | 后来改过：奶茶店取餐屏的号码换成门店每日序号 #23，平台单下面小字平台单号，不再撞号，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488） |
+| [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md) | 下单后改联系人、电话、地址、备注、时间（店员改、顾客申请、换区重算配送费） | **已落实** | #473、#477、#481、#482、#484、#486 | 后来改过：代码审查 4985cb9 第 2 批：服务人员看不到改前改后的电话和聊天账号、顾客的旧地址不带骑手、顾客选回原地址恢复联系人电话、申请事件按配送费算动不动钱（16.7，迁移 00300） |
+| [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md) | 配送调度页（待配送 · 等待配送 · 配送中三栏、打包好才能派、骑手回来一次确认、外部跑腿） | **已落实** | #479、#483、#489、#493 | 后来改过：三栏最前面加了序号列（旧系统的 ID 栏），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488）；代码审查 4985cb9 第 1 批修了交回、重新配送、排队、跑腿几处，见第 21 节；出发前核对订单号：“派单并出发”“交给骑手”“交跑腿”要输袋子上小票的后 3 位，中栏写已核对、没打小票，顶上“今天拦下拿错”，见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #513、#514）；连锁两家店的骑手正在给别的店送单时不算空闲、不排成“下一个”，骑手卡写“在 X 店送单”，见 [ORDERS_RIDER_BAR_DESIGN.md](ORDERS_RIDER_BAR_DESIGN.md) Q9（PR #516）；三栏改成卡片、顶部只留“下一位骑手”、骑手排队可以手动调序（要写原因，迁移 00303），见第 22 节 |
+| [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md) | 骑手出发前核对订单号（输袋子上小票的订单编号后 3 位才能开始送餐，小票后 3 位大字，店员替骑手出发也要输） | **已落实** | #513、#514 | 方案 PR #512，brian 选全部按推荐（Q1–Q12 全 A）；和方案不一样的地方见第 15 节（连错次数现算不加列、店员弹窗一袋一袋核对、错误码） |
+| [ORDERS_RIDER_BAR_DESIGN.md](ORDERS_RIDER_BAR_DESIGN.md) | 全部订单页顶部去掉订单数等五个数字，换成骑手栏（送餐中在送哪几单 · 等取餐 · 空闲 · 没上班和今天排班） | **已落实** | #516 | brian 选四栏分组、全部按推荐（Q1–Q9 全 A）；和方案不一样的地方见第 16 节；顺带改了配送调度：在别的店送单的骑手不算空闲（Q9） |
+| [QUEUE_DISPLAY_DESIGN.md](QUEUE_DISPLAY_DESIGN.md) | 排队叫号屏（奶茶店取餐屏、饭店按桌型排队） | **已落实** | #135、#136 | 后来改过：奶茶店取餐屏的号码换成门店每日序号 #23，平台单下面小字平台单号，不再撞号，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488）；取餐屏只列商品订单，集运单不上屏（同文 12.1） |
 | [MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md) | 一店多品牌（一个堂食品牌 + 多个外卖品牌、品牌代码、品牌菜单和价、按品牌合并或分开看） | **已落实** | #143–#151 | 后来改过：品牌从门店升到总部：一个品牌下的所有分店共用会员和会员号（会员仍按品牌分开），见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第三批（PR #379–#383）；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307） |
 
 ## 三、金额、优惠和余额
@@ -93,7 +95,7 @@
 | [REFUND_BALANCE_DESIGN.md](REFUND_BALANCE_DESIGN.md) | 商家退款到店铺余额（按门店、复式记账、防套现） | **部分落实** | #152–#154 | 后来改过：连锁店的退款余额和储值改成全连锁通用（同币种），见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第五批（PR #390–#393）；余额账本后来加固（哈希链、每小时检查等），见 [BALANCE_REVIEW.md](BALANCE_REVIEW.md)、[BALANCE_CHECK.md](BALANCE_CHECK.md)<br>还没做：附录 A 平台余额（按国家、任何商家可用）：brian 定先不做 |
 | [STORED_VALUE_DESIGN.md](STORED_VALUE_DESIGN.md) | 充值送（店铺储值）、顾客店铺“优惠活动”页、余额页分现金余额和赠送金 | **已落实** | #155–#157 | 后来改过：连锁店的储值方案改在总部定、全连锁通用，见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第五批（PR #390、#392） |
 | [BALANCE_REVIEW.md](BALANCE_REVIEW.md) | 余额架构评审和业内做法（复式账、去向科目、哈希链、受限角色、每小时检查） | **部分落实** | #158 | 后来改过：现行验算规则以 [BALANCE_CHECK.md](BALANCE_CHECK.md) 为准<br>还没做：第四批平台余额（按国家）还没出方案 |
-| [CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md) | 骑手出发后整单改价、货到付款零钱（按国家现金表凑整、顾客说用多少钱付、骑手零钱） | **已落实** | #485、#487、#490、#491、#494、#497、#499 |  |
+| [CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md) | 骑手出发后整单改价、货到付款零钱（按国家现金表凑整、顾客说用多少钱付、骑手零钱） | **已落实** | #485、#487、#490、#491、#494、#497、#499 | 后来改过：金额验算不对的单收现金回 `MONEY_CHECK`，见第 14.7 节（代码审查 4985cb9 第 1 批） |
 
 ## 四、商品
 
@@ -101,7 +103,7 @@
 
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
-| [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md) | 商品选项模板（加料、口味、规格、整单备注合成商家自己起名的模板；每个商品自带“商品备注”） | **已落实** | #266、#270、#271 |  |
+| [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md) | 商品选项模板（加料、口味、规格、整单备注合成商家自己起名的模板；每个商品自带“商品备注”） | **已落实** | #266、#270、#271 | 后来改过：4.4 节购物车、结算、订单详情、后厨屏、小票的写法换成外卖下单表格的统一写法（brian 2026-12-19，#519），不再分红/金标签 |
 | [archive/NOTE_TEMPLATE_DESIGN.md](archive/NOTE_TEMPLATE_DESIGN.md) | 商品口味备注模板（少糖、去冰） | **已废弃** | #101、#102（2026-12-02 换掉） | 后来改过：整套换成 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；同时期的“加料模板”（PR #119、#124，没有单独文档）也一起换掉了 |
 | [MENU_IMAGE_IMPORT_DESIGN.md](MENU_IMAGE_IMPORT_DESIGN.md) | 批量导入（Excel）和图片识别导入（上传价目表图片、识别、商家确认、可撤销） | **已落实** | #172、#175 | 还没做：真模型没实测，等填好模型中转站密钥后试 |
 | [BULK_OFFSALE_DESIGN.md](BULK_OFFSALE_DESIGN.md) | 商品批量上架/下架、总部在门店下架、上下架记录 | **已落实** | #412–#414 |  |
@@ -200,7 +202,7 @@
 | [INVENTORY_DESIGN.md](INVENTORY_DESIGN.md) | 库存管理（配方扣减、自动售罄、进货、盘点、损耗、调拨、保质期、成本） | **已落实** | #341、#344、#347、#351、#352、#354、#356、#358、#359 | 后来改过：要货单 2026-12-13 取消，门店之间只写调拨单（PR #407）；文中“要货”的部分已过时；调拨改成对方确认收货才扣调出店、只在同币种门店之间（PR #408、#409）；盘点修正（两张盘点单不重复扣、盲盘不显示数量、营业中盘点，PR #410、#411）；商品按件选扣哪样库存品（PR #415–#417） |
 | [INVENTORY_FORM_DESIGN.md](INVENTORY_FORM_DESIGN.md) | 出入库填表优化、出入库模板、电脑版表格录入、店员申请退货、库存权限拆开 | **已落实** | #381、#384、#386、#388、#389、#391、#394、#395、#398–#403 | 后来改过：要货单 2026-12-13 取消（PR #407）；文中“要货”的部分已过时 |
 | [INVOICE_SCAN_DESIGN.md](INVOICE_SCAN_DESIGN.md) | 供应商票据拍照识别（手机三步，收货时拍送货单/发票自动填） | **已落实** | #404–#406 | 还没做：真模型等填密钥、给 30 张以上真票据再测 |
-| [CHAIN_DESIGN.md](CHAIN_DESIGN.md) | 连锁店（总部后台、商品库下发和价格方案、品牌和分店、会员一个号、全连锁钱包和店间往来、总部活动和连锁券、设置下发） | **已落实** | #368–#380、#382、#383、#385、#387、#390、#392、#393、#396、#397 | 后来改过：要货单取消，门店之间只写调拨单（PR #407） |
+| [CHAIN_DESIGN.md](CHAIN_DESIGN.md) | 连锁店（总部后台、商品库下发和价格方案、品牌和分店、会员一个号、全连锁钱包和店间往来、总部活动和连锁券、设置下发） | **已落实** | #368–#380、#382、#383、#385、#387、#390、#392、#393、#396、#397 | 后来改过：要货单取消，门店之间只写调拨单（PR #407）；设置下发加了“出发前核对订单号”一项，见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514） |
 
 ## 十二、商家开店、平台后台和开放接口
 
@@ -208,7 +210,7 @@
 |---|---|---|---|---|
 | [MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md) | 商家自助开店（不用审批）、开店引导、新店期和平台巡检 | **已落实** | #186、#188、#191、#194 |  |
 | [ADMIN_DESIGN.md](ADMIN_DESIGN.md) | 平台管理员后台第一版（商户门店账号商品、Worker 和任务队列、API 监控） | **已落实** | #11–#14 | 后来改过：商家现在自己注册开店，不用平台审批，见 [MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)；后台后来加的页面（密钥设置、存储、模型接入、Token 用量、AI 搜索、开放平台等）见各自方案 |
-| [OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) | 开放接口（商家 API、外卖平台推单 API、Webhook、限流、平台监控、开发者页、沙箱站） | **已落实** | #436、#438–#441、#443、#446、#448、#450、#451、#453、#455、#467、#470–#472，审查修复 #474–#476 | 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭 |
+| [OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) | 开放接口（商家 API、外卖平台推单 API、Webhook、限流、平台监控、开发者页、沙箱站） | **已落实** | #436、#438–#441、#443、#446、#448、#450、#451、#453、#455、#467、#470–#472，审查修复 #474–#476 | 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭。后来改过：订单列表翻页游标改用时间加订单编号，没有内部 id（代码审查 4985cb9 D-4）；`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`、`CHECK_WAIT`），见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514） |
 
 ## 十三、存储、模型和安全
 
@@ -221,13 +223,13 @@
 
 ## 十四、审查记录
 
-全仓库审查的核对和修复记录。别的几次审查的报告和回执在项目文件 `code-review/` 和对应的报告页里，没放进仓库；修复都已合并。
+全仓库审查的核对和修复记录。从 2026-12-18 起每次审查都登记在审查台账 [reviews/](reviews/README.md)（总表、每次一页总结）；条目原文和回执仍在项目文件 `code-review/` 里，没放进仓库。
 
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
 | [CODE_REVIEW_FIX_PLAN.md](CODE_REVIEW_FIX_PLAN.md) | codex 第一次全仓库审查（基线 bd3a6ed，31 项）的核对和修复方案 | **历史记录** | #159、#161、#162 | 后来改过：文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：员工独立聊天身份另出方案，还没做 |
 | [SECURITY_REVIEW_NEW_MODULES.md](SECURITY_REVIEW_NEW_MODULES.md) | 新模块安全专项审查（安全方案第 0 批） | **历史记录** | #287、#288 |  |
-| [CODE_REVIEW_DESIGN.md](CODE_REVIEW_DESIGN.md) | 以后怎么做代码审查：审查台账（每次审了哪个提交、哪些代码、总结）、按“PR × 文件”算哪些没审过、发起时选“只审新增”或“全局重审”、分块和档位、工具 `tools/reviewscope` | **只有方案**（brian 已选全按推荐，实现中） | 方案 #507 | 用 main `4985cb9` 试算：约 3.5 万行产品代码从没被审过，其中 1.66 万行是审查修复 PR 写的 |
+| [CODE_REVIEW_DESIGN.md](CODE_REVIEW_DESIGN.md) | 以后怎么做代码审查：审查台账（每次审了哪个提交、哪些代码、总结）、按“PR × 文件”算哪些没审过、发起时选“只审新增”或“全局重审”、分块和档位、工具 `tools/reviewscope` | **已落实** | 方案 #507、实现 #508 | 台账在 [reviews/](reviews/README.md)：总表、R1–R10 每次一页总结、覆盖清单、已定的事 [KNOWN.md](reviews/KNOWN.md)、审查和核实简报；`make review-status` 看还有多少没审。实现时改的细节见方案第 15 节 |
 
 ## 没有单独方案文档的改动
 
@@ -237,6 +239,8 @@
 |---|---|
 | 顾客端页面外观和细节 | 点餐页 #36、#56、#57、#68、#76、#87；订单 #47、#88、#93；我的 #48、#52、#55、#67、#69、#74、#245；结算页 #89；收货地址列表 #90；新增地址表单 #46 |
 | 商家后台外观 | 商品管理页改版 #127；后台各页统一样式 #128、#129；左侧菜单分组 #134 |
+| 商家订单详情弹窗 | 进度条、顾客和配送卡片、商品像小票、金额卡、手机铺满整屏 #517（效果图 docs/mockups/order-detail-screens/，原型 order-detail-prototype/） |
+| 商品详情写法统一 | 规格、加料、口味、备注在各处都照外卖下单表格写：每组一行蓝色小标签，规格口味用“、”连，加料一行一样写“×份数 · 价钱”，备注最后（订单详情弹窗、后厨屏、烹饪进度、员工工作台、小票、复制订单图片、堂食下单，顾客购物车、结算、订单详情、扫码点餐、加单确认；共用 web/src/itemRows.ts + views/ItemRows.vue）#519 |
 | 会员 | 会员管理页 #83；会员多地址 #85 |
 | 商品营销 | 每单限购、每日限购、第二件半价 #169；买赠 #174（金额规则在 PRICING_CHECK.md） |
 | 加料模板 | #119、#124（已被选项模板取代） |

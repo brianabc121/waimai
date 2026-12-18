@@ -52,6 +52,8 @@ extend({
   'dsp.r.waiting': ['{n} 单等取餐', '{n} to collect'],
   'dsp.r.off_n': ['没上班 {n}', 'Off duty {n}'],
   'dsp.r.off': ['没上班', 'Off duty'],
+  // on a trip for another store they ride for (docs/ORDERS_RIDER_BAR_DESIGN.md Q9): not free here
+  'dsp.r.elsewhere': ['在 {store} 送单', 'Delivering for {store}'],
   'dsp.r.none': ['还没有骑手。先在“员工”里给员工加上骑手岗位。', 'No riders yet. Give someone the rider post under Staff.'],
   // the columns
   'dsp.c.left': ['待配送', 'To deliver'],
@@ -88,6 +90,7 @@ extend({
   'dsp.platform_took': ['平台骑手已取走', 'Platform rider took it'],
   'dsp.failed': ['送失败带回', 'Came back'],
   'dsp.redeliver': ['重新配送', 'Send again'],
+  'dsp.redeliver_to': ['重新配送给 {name}', 'Send again with {name}'],
   'dsp.close_failed': ['关闭', 'Close'],
   'dsp.arrived': ['已到门口 {n} 分', 'At the door {n} min'],
   'dsp.total': ['共 {n} 单', '{n} orders'],
@@ -109,6 +112,7 @@ extend({
   'dsp.w.out_nt': ['{name} 还在送，回来就取。', '{name} is still out; they collect when back.'],
   'dsp.w.lost': ['{name} 定位断了，可能看不到推送。', '{name} has no position: they may not see the push.'],
   'dsp.w.off': ['{name} 没上班，看不到推送。', '{name} is off duty and will not see the push.'],
+  'dsp.w.elsewhere': ['{name} 正在给 {store} 送单，回来才能取。', '{name} is on a trip for {store}; they collect when back.'],
   'dsp.done': ['已派给 {name} {n} 单，已推送到骑手手机', '{n} given to {name}; their phone was told'],
   'dsp.done_go': ['已派给 {name} {n} 单，已出发', '{n} given to {name} and on the way'],
   'dsp.taken': ['{no} 刚被派给 {name} 了，已刷新', '{no} was just given to {name}; refreshed'],
@@ -160,6 +164,7 @@ extend({
   'dsp.bk.go': ['确认 {n} 单', 'Confirm {n}'],
   'dsp.bk.changed': ['{no} 的门口要收刚变了，已刷新，请再看一遍', '{no}: what is due at the door just changed. Refreshed; look again'],
   'dsp.bk.done': ['已替 {name} 确认 {n} 单', '{n} confirmed for {name}'],
+  'dsp.bk.skipped': ['{nos} 金额验算不对，没有记送达和收款，单子还在路上，请先联系平台；其他 {n} 单已确认', '{nos}: the amounts do not check, so nothing was recorded and it stays on the road; ask the platform. The other {n} were confirmed.'],
   'dsp.bk.held': ['{name} 手里现金（还没交回）', 'Cash {name} holds (not handed in)'],
   'dsp.bk.returned': ['实交', 'Counted'],
   'dsp.bk.hand_in': ['一键交回', 'Hand in all'],
@@ -197,6 +202,7 @@ extend({
   'dsp.cr.copy': ['复制地址和电话，贴到跑腿 App', 'Copy the address and phone for the courier app'],
   'dsp.cr.copied': ['已复制', 'Copied'],
   'dsp.cr.unpaid': ['{nos} 门口还要收钱，不能交给跑腿：跑腿不替店里收钱，让自己的骑手送（规则 PS5）。', '{nos}: money to collect at the door. A courier collects nothing for the store: send it with a rider (PS5).'],
+  'dsp.cr.short': ['{no} 还差 {s} 没付：现金凑整后门口收 0，但跑腿不替店里收钱，让自己的骑手送', '{no}: {s} is still unpaid. In cash it comes to 0 at the door, but a courier collects nothing: send it with a rider.'],
   'dsp.cr.has_rider': ['{nos} 已经派了骑手，先撤回派单。', '{nos}: a rider has it; take it back from them first.'],
   'dsp.cr.one': ['跑腿一次交一单：只勾一单门口不用收钱的单。', 'One order at a time: pick one with nothing to collect at the door.'],
   'dsp.cr.none': ['勾的单里没有能交给跑腿的。', 'None of the picked orders can go with a courier.'],
@@ -255,5 +261,6 @@ export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMa
   if (r.state === 'out') out.push(r.back_at ? t('dsp.w.out', { name: r.display_name, time: hm(r.back_at, tz) }) : t('dsp.w.out_nt', { name: r.display_name }))
   if (r.state === 'lost') out.push(t('dsp.w.lost', { name: r.display_name }))
   if (r.state === 'off') out.push(t('dsp.w.off', { name: r.display_name }))
+  if (r.state === 'elsewhere') out.push(t('dsp.w.elsewhere', { name: r.display_name, store: r.elsewhere ?? '' }))
   return out
 }

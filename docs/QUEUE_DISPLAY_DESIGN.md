@@ -4,6 +4,7 @@
 >
 > 后来改过：
 > - 奶茶店取餐屏的号码换成门店每日序号 #23，平台单下面小字平台单号，不再撞号，见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md)（PR #488）
+> - 取餐屏只列商品订单，门店自取的集运单不上屏（集运单不拿序号，取件用集运的取件码），见 [ORDER_SEQ_DESIGN.md](ORDER_SEQ_DESIGN.md) 12.1
 
 > 状态：2026-11-25 v0.1，brian 2026-11-26 确认按这一版全面落实，第 13 节全部按推荐。已实现，见文末“实现说明”。
 > 效果图：[docs/mockups/queue-display-screens/](mockups/queue-display-screens/)，原型 [docs/mockups/queue-display-prototype/index.html](mockups/queue-display-prototype/index.html)（地址后加 `#s1` 到 `#s7` 切换，数据都是示意）。

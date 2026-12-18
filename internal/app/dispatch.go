@@ -34,6 +34,9 @@ const (
 type DispatchPick struct {
 	ID  int64 `json:"id"`
 	Was int64 `json:"was"`
+	// CheckDigits: handed over at once (Handoff), the last 3 digits of the
+	// order number on its bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1).
+	CheckDigits string `json:"check_digits,omitempty"`
 }
 
 // DispatchAssign gives the picked orders to one rider; Handoff also hands
@@ -62,12 +65,26 @@ func (a *App) BatchAssign(ctx context.Context, branchID int64, idemKey string, i
 			return nil, ErrValidation("an order is picked twice")
 		}
 	}
+	// the orders answered with, also when the same key comes again and
+	// nothing is done (review 4985cb9 C-1)
 	ids := make([]int64, len(picks))
+	for i, p := range picks {
+		ids[i] = p.ID
+	}
+	// handed over at once: the staff check the ticket of every bag first (§6.1)
+	if in.Handoff {
+		checks := make([]checkPick, len(picks))
+		for i, p := range picks {
+			checks[i] = checkPick{OrderID: p.ID, Typed: p.CheckDigits}
+		}
+		if err := a.staffCheck(ctx, checks, in.RiderID, false, actor); err != nil {
+			return nil, err
+		}
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		return idemOnce(ctx, tx, fmt.Sprintf("dispatch-assign:%d", branchID), idemKey, in, func() error {
 			nos := []string{}
-			for i, p := range picks {
-				ids[i] = p.ID
+			for _, p := range picks {
 				o, err := lockOrder(ctx, tx, p.ID)
 				if err != nil {
 					return err
@@ -186,8 +203,9 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 		return false, nil
 	default:
 		riders = append(riders, prev)
+		// the new rider checks the ticket again (docs/HANDOFF_CHECK_DESIGN.md §5.6)
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
-			status='assigned', assigned_at=now(), seen_at=NULL WHERE order_id=$1`, o.ID, riderID); err != nil {
+			status='assigned', assigned_at=now(), seen_at=NULL, checked_at=NULL, checked_by=NULL WHERE order_id=$1`, o.ID, riderID); err != nil {
 			return false, err
 		}
 	}
@@ -294,7 +312,9 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 		if trip != "loading" {
 			return Err(http.StatusConflict, "RIDER_LEFT", "the rider has left the store: report it failed to bring it back")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='assigned', picked_up_at=NULL WHERE order_id=$1`, o.ID); err != nil {
+		// back at the counter: the ticket is checked again (docs/HANDOFF_CHECK_DESIGN.md §5.6)
+		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='assigned', picked_up_at=NULL, checked_at=NULL, checked_by=NULL
+			WHERE order_id=$1`, o.ID); err != nil {
 			return err
 		}
 		if err := tripDrop(ctx, tx, o.ID, "removed", ""); err != nil {
@@ -379,8 +399,11 @@ func failTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID int6
 type QueuedRider struct {
 	RiderInfo
 	// State: in (at the store, free), away (no trip but far from the
-	// store), out (on a trip), lost (no position for a while), off (off duty).
-	State string `json:"state"`
+	// store), out (on a trip), elsewhere (on a trip for another store they
+	// ride for, Elsewhere names it; docs/ORDERS_RIDER_BAR_DESIGN.md Q9), lost
+	// (no position for a while), off (off duty).
+	State     string `json:"state"`
+	Elsewhere string `json:"elsewhere,omitempty"`
 	// Since: at the store since (back from the last trip, or on duty).
 	Since *time.Time `json:"since"`
 	// LeftAt and BackAt: on a trip, when they left and when they should be back.
@@ -410,6 +433,15 @@ type QueuedRider struct {
 	// LQ10). Only the board fills it; the desk warns when it is more than
 	// CashHeld and lets them go all the same.
 	TripChange int64 `json:"trip_change"`
+	// The rider bar on the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md §3);
+	// only RiderBar fills these: the lane (out, wait, free, off), the store's
+	// orders on their hands, where their trip is (loading, out, returning),
+	// today's shift on the store's rota and a leave they are on now.
+	Lane   string          `json:"lane,omitempty"`
+	Orders []RiderBarOrder `json:"orders,omitempty"`
+	Trip   string          `json:"trip,omitempty"`
+	Shift  *RiderShift     `json:"shift,omitempty"`
+	Leave  *RiderLeave     `json:"leave,omitempty"`
 }
 
 // awayMeters: a rider without a trip this far from the store is not at it.
@@ -444,7 +476,8 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 			t.status, t.started_at, t.left_store_at, t.planned_duration_s, t.planned_distance_m,
 			COALESCE((SELECT count(*) FROM rider_trip_orders x WHERE x.trip_id = t.id AND x.outcome = ''), 0)::int,
 			(SELECT max(COALESCE(d.returned_at, d.ended_at)) FROM rider_trips d WHERE d.rider_id = u.id AND d.branch_id = $1
-				AND d.status = 'done' AND d.ended_at > now() - interval '24 hours'),
+				AND d.status = 'done' AND d.ended_at > now() - interval '24 hours'
+				AND NOT (d.end_reason = 'empty' AND d.left_store_at IS NULL)),
 			COALESCE((SELECT r.duty_since FROM rider_status r WHERE r.user_id = u.id AND r.on_duty),
 				(SELECT max(sh.started_at) FROM staff_shifts sh WHERE sh.user_id = u.id
 					AND sh.branch_id = $1 AND sh.ended_at IS NULL AND NOT sh.voided)),
@@ -478,6 +511,22 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
+	// on a trip for another store they ride for: not free here (Q9)
+	elsewhere := map[int64]string{}
+	if err := rowsEach(ctx, db, `SELECT DISTINCT ON (t.rider_id) t.rider_id, b.name FROM rider_trips t
+		JOIN branches b ON b.id = t.branch_id
+		WHERE t.rider_id = ANY($2) AND t.status <> 'done' AND t.branch_id <> $1
+		ORDER BY t.rider_id, t.started_at DESC`, []any{branchID, ids}, func(r pgx.Rows) error {
+		var id int64
+		var name string
+		if err := r.Scan(&id, &name); err != nil {
+			return err
+		}
+		elsewhere[id] = name
+		return nil
+	}); err != nil {
+		return nil, nil, err
+	}
 	fs, err := floatSettings(ctx, db, branchID)
 	if err != nil {
 		return nil, nil, err
@@ -496,6 +545,8 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 		switch {
 		case !r.OnDuty:
 			q.State = "off"
+		case ti.status == "" && elsewhere[r.ID] != "":
+			q.State, q.Elsewhere = "elsewhere", elsewhere[r.ID]
 		case r.Contact == "lost":
 			q.State = "lost"
 		case ti.status == "out":
@@ -512,8 +563,11 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 			}
 			q.BackAt = expectBack(q.LeftAt, ti.durationS, ti.dist, ti.pending)
 		}
-		if r.OnDuty && ti.status != "out" {
-			// A wait starts at the later of going on duty or returning from a trip.
+		if r.OnDuty && ti.status != "out" && q.State != "elsewhere" {
+			// in the queue (brian 2026-12-17: by this alone): on duty
+			// since or back from the last trip, whichever is later;
+			// collecting now counts from when that began. The desk can move
+			// riders within this wait (dispatch_rider_queue, §21).
 			since := ti.duty
 			if ti.lastEnd != nil && (since == nil || ti.lastEnd.After(*since)) {
 				since = ti.lastEnd
@@ -615,6 +669,15 @@ type DispatchBoard struct {
 	AtStore []int64 `json:"at_store"`
 	// TripMax: at most this many orders a trip before the desk warns.
 	TripMax int `json:"trip_max"`
+	// HandoffCheck: the ticket is checked before a delivery leaves
+	// (docs/HANDOFF_CHECK_DESIGN.md Q2). CheckStuck: orders at the counter
+	// whose rider typed wrong digits 5 times in a row and not the right ones
+	// since (§6.2, Q6); Stopped: today's tries that named the bag of another
+	// order, newest first (at most 20), StoppedToday how many (Q10).
+	HandoffCheck bool         `json:"handoff_check"`
+	CheckStuck   []int64      `json:"check_stuck"`
+	Stopped      []StoppedTry `json:"stopped"`
+	StoppedToday int          `json:"stopped_today"`
 	// DueMid and DueRight: what is to be collected at the door of the
 	// orders waiting for a rider and of those on the road, added up here
 	// (PS1): the page adds up no money.
@@ -650,6 +713,14 @@ const dispatchWhere = `o.branch_id=$1 AND o.acceptance_status = 'accepted' AND (
 	OR (o.kind = 'goods' AND o.order_type = 'platform' AND o.platform_pickup = 'rider'
 		AND o.fulfillment_status IN ('none','awaiting_pickup')))`
 
+// promiseSQL is when an order was promised to the customer (§6.1): the time
+// asked for, or accepted + preparing + the delivery area's minutes and what
+// how busy the store was then adds (Q14). It reads orders o, branches br and
+// delivery_zones z.
+const promiseSQL = `COALESCE(o.scheduled_for,
+	COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
+		+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) + ` + busyAtSQL + ` ELSE 0 END))`
+
 // Dispatch reads the board of a branch.
 func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, error) {
 	orders, err := queryOrders(ctx, a.DB, dispatchWhere+` ORDER BY o.created_at`, branchID)
@@ -667,9 +738,7 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	}
 	// how busy the store was when it was accepted moves the promise (Q14);
 	// an order asked for a time is promised that time
-	rows, err := a.DB.Query(ctx, `SELECT o.id, COALESCE(o.scheduled_for,
-			COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
-				+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) + `+busyAtSQL+` ELSE 0 END))
+	rows, err := a.DB.Query(ctx, `SELECT o.id, `+promiseSQL+`
 		FROM orders o JOIN branches br ON br.id = o.branch_id LEFT JOIN delivery_zones z ON z.id = o.zone_id
 		WHERE `+dispatchWhere, branchID)
 	if err != nil {
@@ -726,12 +795,15 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if b.Float, err = floatSettings(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders,
+	if b.CheckStuck, b.Stopped, b.StoppedToday, err = boardChecks(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in')::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.fulfillment_status = 'delivered'
 				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int
-		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.Pending, &b.DeliveredToday)
+		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.Pending, &b.DeliveredToday)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -740,17 +812,89 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 
 // SetTripMax sets how many orders a trip may have before the desk warns.
 func (a *App) SetTripMax(ctx context.Context, branchID int64, n int, actor Actor) error {
+	if err := checkTripMax(n); err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error { return setTripMaxTx(ctx, tx, branchID, n, actor) })
+}
+
+func checkTripMax(n int) error {
 	if n < 1 || n > tripMaxLimit {
 		return ErrValidation(fmt.Sprintf("a trip holds 1 to %d orders", tripMaxLimit))
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE branches SET trip_max_orders=$2 WHERE id=$1`, branchID, n)
-		if err != nil {
-			return err
+	return nil
+}
+
+func setTripMaxTx(ctx context.Context, tx pgx.Tx, branchID int64, n int, actor Actor) error {
+	tag, err := tx.Exec(ctx, `UPDATE branches SET trip_max_orders=$2 WHERE id=$1`, branchID, n)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return audit(ctx, tx, branchID, 0, actor, "dispatch.trip_max", map[string]any{"orders": n})
+}
+
+// DispatchSettingsInput is the owner's settings of the dispatch desk, any
+// of them: the most orders a trip holds before the desk warns (Q6), what
+// each level of busy adds (Q14), the riders' change float
+// (docs/CASH_CHANGE_DESIGN.md §5.4).
+type DispatchSettingsInput struct {
+	TripMax     *int                `json:"trip_max"`
+	BusyMinutes []int               `json:"busy_minutes"`
+	Float       *FloatSettingsInput `json:"float"`
+	// HandoffCheck: the ticket is checked before a delivery leaves
+	// (docs/HANDOFF_CHECK_DESIGN.md Q2).
+	HandoffCheck *bool `json:"handoff_check"`
+}
+
+// SetDispatchSettings sets what was said of them all at once: each is
+// checked before any is written, so a refusal leaves every one as it was
+// (review 4985cb9 C-2). It answers with the float settings when they were
+// set.
+func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in DispatchSettingsInput, actor Actor) (*FloatSettings, error) {
+	if in.TripMax == nil && in.BusyMinutes == nil && in.Float == nil && in.HandoffCheck == nil {
+		return nil, ErrValidation("say trip_max, busy_minutes, float or handoff_check")
+	}
+	if in.Float != nil {
+		if err := checkFloatSettings(in.Float); err != nil {
+			return nil, err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+	}
+	if in.TripMax != nil {
+		if err := checkTripMax(*in.TripMax); err != nil {
+			return nil, err
 		}
-		return audit(ctx, tx, branchID, 0, actor, "dispatch.trip_max", map[string]any{"orders": n})
+	}
+	if in.BusyMinutes != nil {
+		if err := checkBusyMinutes(in.BusyMinutes); err != nil {
+			return nil, err
+		}
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.Float != nil {
+			if err := setFloatTx(ctx, tx, branchID, *in.Float, actor); err != nil {
+				return err
+			}
+		}
+		if in.TripMax != nil {
+			if err := setTripMaxTx(ctx, tx, branchID, *in.TripMax, actor); err != nil {
+				return err
+			}
+		}
+		if in.HandoffCheck != nil {
+			if err := setHandoffCheckTx(ctx, tx, branchID, *in.HandoffCheck, actor); err != nil {
+				return err
+			}
+		}
+		if in.BusyMinutes != nil {
+			return setBusyMinutesTx(ctx, tx, branchID, in.BusyMinutes, actor)
+		}
+		return nil
 	})
+	if err != nil || in.Float == nil {
+		return nil, err
+	}
+	return floatSettings(ctx, a.DB, branchID)
 }

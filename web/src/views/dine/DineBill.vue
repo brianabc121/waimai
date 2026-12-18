@@ -21,6 +21,9 @@ import { presetList, sinceText } from './strings'
 import VoidSheet from '../VoidSheet.vue'
 import { session } from '../../session'
 import { voidNote, voidsOf } from '../../voids'
+import ItemRows from '../ItemRows.vue'
+import { savedRows } from '../../itemRows'
+import { staffWords } from '../../itemWords'
 import { cashKeys, cashOffLine, cashRule, payCashOff, type CashRule } from '../../cash'
 
 const props = defineProps<{ bill: Bill; presets: DinePresets | null; currency: string; country: string; phone: boolean; payFirst: boolean; items?: Map<number, Item> }>()
@@ -51,7 +54,8 @@ function st(it: OrderItem): [string, string] {
   const n = it.batch_at ? Math.max(0, Math.floor((now.value - new Date(it.batch_at).getTime()) / 60000)) : 0
   return ['cook', it.batch_at ? t('dd.st.cook_m', { n }) : t('dd.st.cook')]
 }
-const detail = (it: OrderItem) => [...it.options.map(o => o.name), ...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ')
+// a line's choices as every page writes them (itemRows.ts)
+const billRows = (it: OrderItem) => savedRows(it, staffWords(props.currency))
 
 const sel = ref<number | null>(null)
 async function act(it: OrderItem, action: 'serve' | 'rush') {
@@ -201,7 +205,7 @@ const done = ref(false)
               data-testid="dd-bill-item" @click="sel = sel === it.id ? null : it.id">
               <span class="nm"><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ it.name }}<small v-if="it.prep_status === 'cancelled' && voidsOf(bill.order, it).length" data-testid="dd-void-note">{{ voidsOf(bill.order, it).map(v => voidNote(v)).join(' / ') }}</small>
                 <small v-else-if="it.prep_status === 'cancelled' && it.void_reason">{{ t('dd.voided', { r: it.void_reason }) }}</small>
-                <small v-else-if="detail(it)">{{ detail(it) }}</small></span>
+                <ItemRows v-else :rows="billRows(it)" /></span>
               <span class="q">×{{ it.qty }}</span>
               <span><span class="dd-st" :class="st(it)[0]">{{ st(it)[1] }}</span><span v-if="it.rush_at && !it.served_at && it.prep_status !== 'cancelled'" class="dd-st rush">{{ t('dd.st.rush') }}</span></span>
               <span class="p">{{ m(it.line_total) }}</span>

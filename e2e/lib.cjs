@@ -134,4 +134,34 @@ async function deskOrderId(desk, base, mine) {
   return hit.id
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId }
+// checkTicket is the rider at the counter (docs/HANDOFF_CHECK_DESIGN.md §5.3):
+// on the open delivery's page they type the last 3 digits of the order
+// number on the bag's ticket before "开始送餐". no is that order number, in
+// any form ("20261218 123104 583919" from a customer's page will do).
+async function checkTicket(rider, no) {
+  const box = rider.locator('[data-testid=hc-task] [data-testid=hc-input]')
+  await box.waitFor()
+  await box.fill(String(no).replace(/\D/g, '').slice(-3))
+  await rider.waitForSelector('[data-testid=hc-task][data-checked=true]')
+}
+
+// customerOrderNo is the order number on a customer's order page.
+async function customerOrderNo(cust) {
+  return ((await cust.locator('[data-testid=order-id]').first().textContent()) || '').replace(/\D/g, '')
+}
+
+// checkSheet is the desk's sheet of 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md
+// §6.1, 图 05): "交给骑手" or "派单并出发" opens it; every bag's 3 digits are
+// typed, each row checked at once, then the button. orders: { id, order_no }.
+async function checkSheet(page, orders) {
+  const sheet = page.locator('[data-testid=hc-sheet]')
+  await sheet.waitFor()
+  for (const o of orders) {
+    await sheet.locator(`[data-hc-row="${o.id}"] [data-testid=hc-input]`).fill(String(o.order_no).slice(-3))
+    await sheet.locator(`[data-hc-row="${o.id}"][data-state=ok]`).waitFor()
+  }
+  await sheet.locator('[data-testid=hc-sheet-go]').click()
+  await sheet.waitFor({ state: 'detached' })
+}
+
+module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet }

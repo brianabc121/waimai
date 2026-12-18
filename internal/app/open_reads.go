@@ -48,10 +48,13 @@ func OpenFieldError(field, msg string) *Error {
 	return ErrD(http.StatusUnprocessableEntity, "VALIDATION", msg, map[string]any{"field": field})
 }
 
-// OpenCursor is where a page ended: the time it was sorted by and the id.
+// OpenCursor is where a page ended: the time it was sorted by and the
+// order number. Not the id: the cursor goes to whoever has the key, and the
+// ids of two cursors would tell how many orders the platform took between
+// them (docs/ORDER_NO_DESIGN.md §5.2, Q9; review 4985cb9 D-4).
 type OpenCursor struct {
 	At time.Time
-	ID int64
+	No string
 }
 
 // OpenOrderQuery is one page of a store's orders.
@@ -111,19 +114,19 @@ func (a *App) OpenOrders(ctx context.Context, q OpenOrderQuery) ([]*Order, map[i
 		col, desc = "o.created_at", true
 		where += ` AND o.created_at >= ` + arg(q.CreatedFrom) + ` AND o.created_at < ` + arg(q.CreatedTo)
 	}
-	order := ` ORDER BY ` + col + `, o.id`
+	order := ` ORDER BY ` + col + `, o.order_no`
 	if desc {
-		order = ` ORDER BY ` + col + ` DESC, o.id DESC`
+		order = ` ORDER BY ` + col + ` DESC, o.order_no DESC`
 	}
 	if q.After != nil {
 		cmp := ">"
 		if desc {
 			cmp = "<"
 		}
-		where += ` AND (` + col + `, o.id) ` + cmp + ` (` + arg(q.After.At) + `::timestamptz, ` + arg(q.After.ID) + `::bigint)`
+		where += ` AND (` + col + `, o.order_no) ` + cmp + ` (` + arg(q.After.At) + `::timestamptz, ` + arg(q.After.No) + `::text)`
 	}
 	// the page's ids first: the full loader then reads only those
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.updated_at, COALESCE(o.biz_date::text, ''), `+col+`
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.updated_at, COALESCE(o.biz_date::text, ''), `+col+`
 		FROM orders o WHERE `+where+order+` LIMIT `+strconv.Itoa(q.Limit+1), args...)
 	if err != nil {
 		return nil, nil, nil, err
@@ -134,9 +137,10 @@ func (a *App) OpenOrders(ctx context.Context, q OpenOrderQuery) ([]*Order, map[i
 	more := false
 	for rows.Next() {
 		var id int64
+		var no string
 		var m OpenOrderMeta
 		var at time.Time
-		if err := rows.Scan(&id, &m.UpdatedAt, &m.BusinessDate, &at); err != nil {
+		if err := rows.Scan(&id, &no, &m.UpdatedAt, &m.BusinessDate, &at); err != nil {
 			rows.Close()
 			return nil, nil, nil, err
 		}
@@ -146,7 +150,7 @@ func (a *App) OpenOrders(ctx context.Context, q OpenOrderQuery) ([]*Order, map[i
 		}
 		ids = append(ids, id)
 		meta[id] = m
-		last = OpenCursor{At: at, ID: id}
+		last = OpenCursor{At: at, No: no}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

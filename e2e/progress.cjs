@@ -58,7 +58,7 @@ const desk = await open({ width: 1440, height: 900 })
 await login(desk, 'cashier1')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')
-await desk.waitForSelector('.detail select')
+await desk.waitForSelector('.detail [data-testid=assign-after-pack]')
 step(`order ${orderNo} placed and accepted`)
 
 // ---- the desk opens cooking progress: the order has not started ----

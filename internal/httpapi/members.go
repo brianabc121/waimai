@@ -101,6 +101,10 @@ func (s *Server) deskChatLocation(c *gin.Context) {
 // customer's account, whose "My orders" the order will show in.
 func (s *Server) deskPhoneAccount(c *gin.Context) {
 	if _, ok := branchScope(c, pManual); ok {
+		if !s.phoneAskLimit.allow(strconv.FormatInt(currentUser(c).ID, 10)) {
+			fail(c, app.Err(http.StatusTooManyRequests, "RATE_LIMITED", "too many numbers asked, wait a moment"))
+			return
+		}
 		has, err := s.App.PhoneIsCustomer(c, c.Query("phone"))
 		reply(c, gin.H{"account": has}, err)
 	}

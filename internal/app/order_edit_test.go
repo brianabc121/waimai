@@ -235,7 +235,7 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 
 	// the rider took it: the place only at a fee typed (GZ9, brian
 	// 2026-12-16; batch 2), never by a key; the contacts until delivered (Q3)
-	_, err = a.RiderPickup(ctx, task, p.rider1)
+	_, err = checkedPickup(a, ctx, task, p.rider1)
 	noErr(t, err)
 	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressLine: sp("Tower C"), Lat: &b[0], Lng: &b[1],
 		Reason: "call"}, p.staff)

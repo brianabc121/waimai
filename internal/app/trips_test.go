@@ -92,9 +92,9 @@ func TestRiderTrips(t *testing.T) {
 
 	// ---- two orders collected at the store ride on one trip ----
 	o1, o2 := s.packed(t, s.rider1), s.packed(t, s.rider1)
-	_, err = a.RiderPickup(ctx, o1.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o1.Delivery.ID, s.rider1)
 	noErr(t, err)
-	_, err = a.StaffHandoff(ctx, o2.ID, s.staff) // the counter hands over the second one
+	_, err = checkedHandoff(a, ctx, o2.ID, s.staff) // the counter hands over the second one
 	noErr(t, err)
 	tr := one(s.rider1)
 	t0 = tr.started
@@ -184,7 +184,7 @@ func TestRiderTrips(t *testing.T) {
 
 	// ---- the next order starts the next trip ----
 	o3 := s.packed(t, s.rider1)
-	_, err = a.RiderPickup(ctx, o3.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o3.Delivery.ID, s.rider1)
 	noErr(t, err)
 	all := tripsOf(t, s.rider1)
 	if len(all) != 2 || all[1].status != "loading" || all[1].orders != 1 {
@@ -202,7 +202,7 @@ func TestRiderTrips(t *testing.T) {
 	// ---- a trip that was not seen coming back is closed by the next pickup ----
 	t0 = time.Now()
 	o4 := s.packed(t, s.rider2)
-	_, err = a.RiderPickup(ctx, o4.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, o4.Delivery.ID, s.rider2)
 	noErr(t, err)
 	// no positions at all: ten minutes after collecting they are taken to have left
 	advance(5 * time.Minute)
@@ -216,7 +216,7 @@ func TestRiderTrips(t *testing.T) {
 	_, err = a.RiderDeliver(ctx, o4.Delivery.ID, s.rider2, o4.Totals.Total)
 	noErr(t, err)
 	o5 := s.packed(t, s.rider2)
-	_, err = a.RiderPickup(ctx, o5.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, o5.Delivery.ID, s.rider2)
 	noErr(t, err)
 	all = tripsOf(t, s.rider2)
 	if len(all) != 2 || all[0].status != "done" || all[0].reason != "next_trip" || all[0].returned == nil || all[0].distance != nil {
@@ -239,7 +239,7 @@ func TestRiderTrips(t *testing.T) {
 	// ---- a failed order that goes out again is on both trips ----
 	_, err = a.Redeliver(ctx, o2.ID, s.rider2, s.staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o2.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, o2.Delivery.ID, s.rider2)
 	noErr(t, err)
 	var n int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(DISTINCT trip_id) FROM rider_trip_orders WHERE order_id=$1`, o2.ID).Scan(&n))
@@ -277,9 +277,9 @@ func TestRiderReport(t *testing.T) {
 	near, far := s.packed(t, s.rider1), s.packed(t, s.rider1)
 	at(near, 0.009, 0)
 	at(far, 0.018, 0)
-	_, err = a.RiderPickup(ctx, near.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, near.Delivery.ID, s.rider1)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, far.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, far.Delivery.ID, s.rider1)
 	noErr(t, err)
 	tr := tripsOf(t, s.rider1)[0]
 	t0 := tr.started
@@ -357,7 +357,7 @@ func TestRiderReport(t *testing.T) {
 	// a trip that ended on the road is compared without the way back
 	solo := s.packed(t, s.rider2)
 	at(solo, 0.009, 0)
-	_, err = a.RiderPickup(ctx, solo.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, solo.Delivery.ID, s.rider2)
 	noErr(t, err)
 	_, err = a.RiderDeliver(ctx, solo.Delivery.ID, s.rider2, 0)
 	noErr(t, err)
@@ -374,7 +374,7 @@ func TestRiderReport(t *testing.T) {
 
 	// an order without a position on the map: no planned route
 	blind := s.packed(t, s.rider2)
-	_, err = a.RiderPickup(ctx, blind.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, blind.Delivery.ID, s.rider2)
 	noErr(t, err)
 	_, err = a.RiderDeliver(ctx, blind.Delivery.ID, s.rider2, 0)
 	noErr(t, err)
@@ -432,7 +432,7 @@ func TestPlannedRouteFromService(t *testing.T) {
 				_, err := a.DB.Exec(ctx, `UPDATE orders SET dest_lat=$2, dest_lng=$3 WHERE id=$1`, o.ID, lat+0.009*float64(i+1), lng)
 				noErr(t, err)
 			}
-			_, err := a.RiderPickup(ctx, o.Delivery.ID, rider)
+			_, err := checkedPickup(a, ctx, o.Delivery.ID, rider)
 			noErr(t, err)
 			orders = append(orders, o)
 		}

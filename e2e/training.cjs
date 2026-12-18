@@ -79,7 +79,9 @@ function pdf(pages) {
 // ---- the owner writes a manual
 const owner = await open({ width: 1440, height: 960 })
 await login(owner, 'owner1')
-await owner.waitForSelector(tid('nav-training'))
+// 员工 starts folded: its arrow shows the pages under it
+await owner.waitForSelector(tid('nav-staff-fold'))
+if (!(await owner.locator(tid('nav-training')).isVisible())) await owner.click(tid('nav-staff-fold'))
 await owner.click(tid('nav-training'))
 await owner.waitForSelector(tid('training-page'))
 await owner.waitForSelector('.ox-cat[data-cat=trash]')

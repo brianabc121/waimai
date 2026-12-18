@@ -75,6 +75,8 @@ await owner.waitForSelector(`[data-custom="${POST}"]`)
 step('the cook has an other post')
 
 // ---- the back office: write a checklist ----
+// 员工 starts folded: its arrow shows the pages under it
+if (!(await owner.locator('[data-testid=nav-checklists]').isVisible())) await owner.click('[data-testid=nav-staff-fold]')
 await owner.click('[data-testid=nav-checklists]')
 await owner.waitForSelector('[data-testid=ck-board]')
 await owner.click('[data-testid=ck-new]')

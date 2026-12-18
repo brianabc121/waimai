@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 // The stable open API's reads of batch 1 (docs/OPEN_API_DESIGN.md §6.2,
@@ -713,7 +714,7 @@ func encodeCursor(mode string, cur *app.OpenCursor) *string {
 	if cur == nil {
 		return nil
 	}
-	s := base64.RawURLEncoding.EncodeToString([]byte(mode + ":" + strconv.FormatInt(cur.At.UnixMicro(), 10) + ":" + sid(cur.ID)))
+	s := base64.RawURLEncoding.EncodeToString([]byte(mode + ":" + strconv.FormatInt(cur.At.UnixMicro(), 10) + ":" + cur.No))
 	return &s
 }
 
@@ -730,12 +731,15 @@ func decodeCursor(mode, s string) (*app.OpenCursor, error) {
 	if len(parts) != 3 || parts[0] != mode {
 		return nil, bad
 	}
-	us, err1 := strconv.ParseInt(parts[1], 10, 64)
-	id, err2 := strconv.ParseInt(parts[2], 10, 64)
-	if err1 != nil || err2 != nil {
+	us, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
 		return nil, bad
 	}
-	return &app.OpenCursor{At: time.UnixMicro(us), ID: id}, nil
+	// the order number (review 4985cb9 D-4)
+	if !orderno.Valid(parts[2]) {
+		return nil, bad
+	}
+	return &app.OpenCursor{At: time.UnixMicro(us), No: parts[2]}, nil
 }
 
 func openTime(c *gin.Context, name string) (*time.Time, error) {

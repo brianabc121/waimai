@@ -196,7 +196,7 @@ func TestAutoClockOnAndWhoCooked(t *testing.T) {
 	if st, _ := a.ShiftState(ctx, s.rider1); st.OnDuty {
 		t.Fatal("being assigned an order is not clocking on")
 	}
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	if rs, _ := a.RiderStatus(ctx, s.rider1); !rs.OnDuty {
 		t.Fatal("collecting an order should put the rider on duty")

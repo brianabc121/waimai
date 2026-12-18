@@ -237,7 +237,7 @@ func TestRepurchaseGift(t *testing.T) {
 		noErr(t, err)
 		o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
 		noErr(t, err)
-		_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+		_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 		noErr(t, err)
 		o, err = a.OrderByToken(ctx, p.AccessToken)
 		noErr(t, err)

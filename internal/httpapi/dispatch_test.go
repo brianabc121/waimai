@@ -94,7 +94,20 @@ func TestDispatchOverHTTP(t *testing.T) {
 		t.Fatalf("unassigned %v", o["delivery"])
 	}
 	desk.want(409, "NO_RIDER", "POST", fmt.Sprintf("/merchant/orders/%d/unassign", id1), map[string]any{})
-	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{})
+	// handed over for the rider: the desk types the digits on the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+	e = desk.want(422, "CHECK_REQUIRED", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{})
+	if l := e["error"].(map[string]any)["details"].(map[string]any)["orders"].([]any); len(l) != 1 || l[0].(map[string]any)["order_id"].(float64) != float64(id2) {
+		t.Fatalf("the order to check %v", e)
+	}
+	tail2 := ticketTail(a, context.Background(), id2)
+	// the sheet's row first: the digits looked at, nothing handed over
+	row := fmt.Sprintf("/merchant/orders/%d/check", id2)
+	desk.want(422, "CHECK_DIGITS", "POST", row, map[string]any{"check_digits": "1"})
+	desk.want(200, "", "POST", row, map[string]any{"check_digits": tail2})
+	if o := desk.want(200, "", "GET", fmt.Sprintf("/merchant/orders/%d", id2), nil); o["fulfillment_status"] != "awaiting_handoff" {
+		t.Fatalf("a row hands nothing over: %v", o["fulfillment_status"])
+	}
+	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{"check_digits": tail2})
 	b = desk.want(200, "", "GET", board, nil)
 	if !slices.Contains(b["at_store"].([]any), any(float64(id2))) {
 		t.Fatalf("at the store %v", b["at_store"])
@@ -103,7 +116,9 @@ func TestDispatchOverHTTP(t *testing.T) {
 	if o["fulfillment_status"] != "awaiting_handoff" {
 		t.Fatalf("undone %v", o["fulfillment_status"])
 	}
-	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{})
+	// taken back: checked again
+	desk.want(422, "CHECK_REQUIRED", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{})
+	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{"check_digits": tail2})
 	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": ""})
 	o = desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": "phone died"})
 	if o["fulfillment_status"] != "delivery_failed" {
@@ -118,6 +133,17 @@ func TestDispatchOverHTTP(t *testing.T) {
 	if b = desk.want(200, "", "GET", board, nil); b["trip_max"].(float64) != 4 {
 		t.Fatalf("trip max %v", b["trip_max"])
 	}
+
+	// the riders' queue moved by hand (§22): those who handle orders, with a
+	// reason, from what the queue is now
+	_, err := a.SetDuty(context.Background(), f.riderID, true, "")
+	noErr(t, err)
+	queue := board + "/rider-queue"
+	one := []int64{f.riderID}
+	kitchen.want(403, "FORBIDDEN", "PUT", queue, map[string]any{"before": one, "order": one, "reason": "吃饭"})
+	desk.want(422, "VALIDATION", "PUT", queue, map[string]any{"before": one, "order": one, "reason": " "})
+	desk.want(409, "RIDER_QUEUE_CHANGED", "PUT", queue, map[string]any{"before": []int64{}, "order": one, "reason": "吃饭"})
+	desk.want(204, "", "PUT", queue, map[string]any{"before": one, "order": one, "reason": "吃饭"})
 
 	// the owner can take the page away from order takers
 	tb := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/role-perms", f.branchID), nil)
@@ -155,7 +181,7 @@ func TestRiderBackOverHTTP(t *testing.T) {
 		"orders": []map[string]any{{"id": id, "was": 0}}}, "Idempotency-Key", uniq("k"))
 	o, err := a.GetOrder(ctx, id)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, f.riderID)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, f.riderID)
 	noErr(t, err)
 	due := float64(o.Due)
 	b := desk.want(200, "", "GET", board, nil)
@@ -308,9 +334,18 @@ func TestCourierOverHTTP(t *testing.T) {
 	in := map[string]any{"service": "Lalamove", "ref": "LLM-1", "track_url": "https://share.lalamove.com/1", "fee": 9500}
 	url := func(id int64, s string) string { return fmt.Sprintf("/merchant/orders/%d/courier%s", id, s) }
 	kitchen.want(403, "FORBIDDEN", "POST", url(paid, ""), in)
-	desk.want(409, "NOT_PAID", "POST", url(unpaid, ""), in)
+	// the bag's ticket first (docs/HANDOFF_CHECK_DESIGN.md §6.3)
+	desk.want(422, "CHECK_REQUIRED", "POST", url(paid, ""), in)
+	with := func(id int64) map[string]any {
+		m := map[string]any{"check_digits": ticketTail(a, ctx, id)}
+		for k, v := range in {
+			m[k] = v
+		}
+		return m
+	}
+	desk.want(409, "NOT_PAID", "POST", url(unpaid, ""), with(unpaid))
 	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": "Lalamove"})
-	o := desk.want(200, "", "POST", url(paid, ""), in)
+	o := desk.want(200, "", "POST", url(paid, ""), with(paid))
 	if o["fulfillment_status"] != "out_for_delivery" {
 		t.Fatalf("handed %v", o["fulfillment_status"])
 	}
@@ -343,5 +378,47 @@ func TestCourierOverHTTP(t *testing.T) {
 	bz := b["busy"].(map[string]any)
 	if bz["level"].(float64) != 2 || bz["minutes"].([]any)[2].(float64) != 20 || b["trip_max"].(float64) != 4 {
 		t.Fatalf("board busy %v trip %v", bz, b["trip_max"])
+	}
+}
+
+// The review of e9affd2..4985cb9, first batch, over HTTP: the same batch
+// sent again with its key answers with its orders (C-1); the desk's
+// settings with one refused write none of them (C-2).
+func TestReview4985DispatchOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner, desk := login(t, f.owner), login(t, f.cashier)
+	board := fmt.Sprintf("/merchant/branches/%d/dispatch", f.branchID)
+	cust := verifiedCustomer(t)
+	id1, _ := f.order(t, cust)
+	id2, _ := f.order(t, cust)
+	for _, id := range []int64{id1, id2} {
+		desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
+		packed(t, id)
+	}
+	body := map[string]any{"rider_id": f.riderID, "orders": []map[string]any{{"id": id1, "was": 0}, {"id": id2, "was": 0}}}
+	key := uniq("k")
+	for _, step := range []string{"first", "again"} {
+		out := desk.want(200, "", "POST", board+"/assign", body, "Idempotency-Key", key)
+		if n := len(out["orders"].([]any)); n != 2 {
+			t.Fatalf("%s: %d orders answered, 2 given", step, n)
+		}
+	}
+
+	float := map[string]any{"default": 50000, "return": "trip"}
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"float": float, "trip_max": 50})
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"trip_max": 4, "busy_minutes": []int{30, 0, 10, 20}})
+	b := owner.want(200, "", "GET", board, nil)
+	fl := b["float"].(map[string]any)
+	if b["trip_max"].(float64) != 3 || fl["own"] != nil || fl["return"] != "shift" {
+		t.Fatalf("refused, yet written: trip %v, float %v", b["trip_max"], fl)
+	}
+	out := owner.want(200, "", "PUT", board+"/settings", map[string]any{"float": float, "trip_max": 4,
+		"busy_minutes": []int{-10, 0, 20, 40}})
+	if fl := out["float"].(map[string]any); fl["own"].(float64) != 50000 || fl["return"] != "trip" {
+		t.Fatalf("written: %v", out)
+	}
+	b = owner.want(200, "", "GET", board, nil)
+	if mins := b["busy"].(map[string]any)["minutes"].([]any); b["trip_max"].(float64) != 4 || mins[3].(float64) != 40 {
+		t.Fatalf("written: trip %v, busy %v", b["trip_max"], mins)
 	}
 }

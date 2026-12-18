@@ -422,7 +422,7 @@ func TestDeliveryFlow(t *testing.T) {
 	wantCode(t, err, "MANIFEST_CHANGED")
 
 	// handoff needs packing first
-	_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	wantCode(t, err, "ITEMS_NOT_READY")
 
 	o, err = a.Pack(ctx, o.ID, 2, o.ManifestVersion, s.staff)
@@ -434,7 +434,7 @@ func TestDeliveryFlow(t *testing.T) {
 	_, err = a.SetItemStatus(ctx, o.ID, tea.ID, "undo", s.staff)
 	wantCode(t, err, "INVALID_STATE")
 	// handoff needs a rider
-	_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	wantCode(t, err, "INVALID_STATE")
 
 	// assign rider1, then reassign to rider2: rider1 is locked out
@@ -446,17 +446,17 @@ func TestDeliveryFlow(t *testing.T) {
 	if o.Delivery.AssignmentVersion != 2 {
 		t.Fatalf("assignment version = %d", o.Delivery.AssignmentVersion)
 	}
-	_, err = a.RiderPickup(ctx, task, s.rider1)
+	_, err = checkedPickup(a, ctx, task, s.rider1)
 	wantCode(t, err, "NOT_ASSIGNED")
 	if tasks, _ := a.RiderTasks(ctx, s.rider1); len(tasks) != 0 {
 		t.Fatalf("old rider still sees %d tasks", len(tasks))
 	}
 
 	// both sides confirm the handoff; it advances once
-	o, err = a.RiderPickup(ctx, task, s.rider2)
+	o, err = checkedPickup(a, ctx, task, s.rider2)
 	noErr(t, err)
 	v := o.Version
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	if o.DisplayStatus != "out_for_delivery" || o.Version != v {
 		t.Fatalf("second handoff changed the order: %s v%d->%d", o.DisplayStatus, v, o.Version)
@@ -507,7 +507,7 @@ func TestShortCollectionStaysUnpaid(t *testing.T) {
 	noErr(t, err)
 	_, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, 0)
 	wantCode(t, err, "INVALID_STATE") // not picked up yet
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, o.Totals.Total-100)
 	noErr(t, err)
@@ -535,7 +535,7 @@ func TestPickupFlowAndCancel(t *testing.T) {
 	if o.DisplayStatus != "ready_for_pickup" {
 		t.Fatalf("status %s", o.DisplayStatus)
 	}
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	if o.DisplayStatus != "picked_up" || o.PaymentStatus != "paid" {
 		t.Fatalf("picked up: %s %s", o.DisplayStatus, o.PaymentStatus)

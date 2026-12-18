@@ -33,14 +33,16 @@ const PermHQSettings = "hq.settings"
 // hqSettingKeys are the settings the head office can hand down, in the
 // page's order.
 var hqSettingKeys = []string{"tax", "service", "packaging", "min_order", "accept", "addon", "prep", "cook_target",
-	"kitchen_slow", "hours", "pay", "assist"}
+	"kitchen_slow", "hours", "pay", "handoff_check", "assist"}
 
 // SettingValue is one setting's value; each key uses its own fields:
 // tax rate_bp + inclusive; service rate_bp; packaging, min_order amount (in
 // the head office's currency); accept, addon, prep, cook_target,
 // kitchen_slow minutes; hours open + close; pay cash + card + off (the online
 // methods turned off); assist on + when (the message assistant on or off,
-// and when it answers: instant, idle or closed; 第五批下②).
+// and when it answers: instant, idle or closed; 第五批下②); handoff_check
+// on (the ticket checked before a delivery leaves,
+// docs/HANDOFF_CHECK_DESIGN.md §7).
 type SettingValue struct {
 	RateBP    *int    `json:"rate_bp,omitempty"`
 	Inclusive *bool   `json:"inclusive,omitempty"`
@@ -115,6 +117,8 @@ func cleanSetting(key string, v SettingValue) (SettingValue, error) {
 		default:
 			return bad("the assistant answers instant, idle or closed")
 		}
+	case "handoff_check":
+		out.On = ptr(v.On == nil || *v.On)
 	default:
 		return bad("no such setting")
 	}
@@ -129,14 +133,14 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 	var pack, minOrder int64
 	var open, close string
 	var raw []byte
-	var assistOn bool
+	var assistOn, handoffCheck bool
 	var assistWhen string
 	// the assistant's switch as its page shows it: on, at once, until the store saves it
 	err := q.QueryRow(ctx, `SELECT b.tax_rate_bp, b.tax_inclusive, b.service_charge_bp, b.packaging_fee, b.min_order_amount,
 			b.accept_timeout_minutes, b.addon_confirm_minutes, b.prep_minutes, b.cook_target_minutes, b.kitchen_slow_minutes,
-			b.open_time, b.close_time, b.pay_settings, COALESCE(a.enabled, true), COALESCE(a.mode, 'instant')
+			b.open_time, b.close_time, b.pay_settings, COALESCE(a.enabled, true), COALESCE(a.mode, 'instant'), b.handoff_check
 		FROM branches b LEFT JOIN assist_settings a ON a.branch_id = b.id WHERE b.id=$1`, branchID).Scan(&tax, &incl, &service,
-		&pack, &minOrder, &accept, &addon, &prep, &cook, &slow, &open, &close, &raw, &assistOn, &assistWhen)
+		&pack, &minOrder, &accept, &addon, &prep, &cook, &slow, &open, &close, &raw, &assistOn, &assistWhen, &handoffCheck)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -149,18 +153,19 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 	}
 	pay, _ := cleanSetting("pay", SettingValue{Cash: ps.Cash, Card: ps.Card, Off: ps.Off})
 	return map[string]SettingValue{
-		"tax":          {RateBP: ptr(tax), Inclusive: ptr(incl)},
-		"service":      {RateBP: ptr(service)},
-		"packaging":    {Amount: ptr(pack)},
-		"min_order":    {Amount: ptr(minOrder)},
-		"accept":       {Minutes: ptr(accept)},
-		"addon":        {Minutes: ptr(addon)},
-		"prep":         {Minutes: ptr(prep)},
-		"cook_target":  {Minutes: ptr(cook)},
-		"kitchen_slow": {Minutes: ptr(slow)},
-		"hours":        {Open: open, Close: close},
-		"pay":          pay,
-		"assist":       {On: ptr(assistOn), When: assistWhen},
+		"tax":           {RateBP: ptr(tax), Inclusive: ptr(incl)},
+		"service":       {RateBP: ptr(service)},
+		"packaging":     {Amount: ptr(pack)},
+		"min_order":     {Amount: ptr(minOrder)},
+		"accept":        {Minutes: ptr(accept)},
+		"addon":         {Minutes: ptr(addon)},
+		"prep":          {Minutes: ptr(prep)},
+		"cook_target":   {Minutes: ptr(cook)},
+		"kitchen_slow":  {Minutes: ptr(slow)},
+		"hours":         {Open: open, Close: close},
+		"pay":           pay,
+		"assist":        {On: ptr(assistOn), When: assistWhen},
+		"handoff_check": {On: ptr(handoffCheck)},
 	}, nil
 }
 
@@ -196,6 +201,8 @@ func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key strin
 		}
 		raw, _ := json.Marshal(PaySettings{Cash: v.Cash, Card: v.Card, Off: off})
 		sql, args = `pay_settings=$2`, []any{raw}
+	case "handoff_check":
+		sql, args = `handoff_check=$2`, []any{*v.On}
 	case "assist":
 		// the store's own assistant settings keep the rest (name, greeting, ...)
 		_, err := tx.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode) VALUES ($1,$2,$3)

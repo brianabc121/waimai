@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>骑手出发前核对订单号效果图</title>
+<link rel="stylesheet" href="check.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 骑手出发前核对订单号 · 效果图原型。?s=1..7 每一张图（docs/HANDOFF_CHECK_DESIGN.md）。
+// 示意门店：马卡蒂小馆（菲律宾，比索 ₱），外卖品牌 马卡蒂小馆（MAK）、炭火烧烤（BBQ）；骑手 Jun、Mark、Arnel；店员 Anna。现在 12-18 12:46。
+// 订单编号都按 Damm 校验位算过，是能通过校验的号；店名、人名、单号、地址、金额都是示意数据。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  warn: (s = 15) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2.2),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  ok: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>', s, 2.2),
+  x: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>', s, 2.2),
+  back: (s = 20) => sv('<path d="m15 6-6 6 6 6"/>', s, 2.4),
+  bell: (s = 13) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 2),
+  bag: (s = 15) => sv('<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', s, 2),
+  pin: (s = 13) => sv('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', s, 2),
+  tk: (s = 16) => sv('<path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>', s, 2),
+  lock: (s = 15) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2.2),
+  chat: (s = 16) => sv('<path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.5z"/>', s, 1.9),
+  wifi: (s = 14) => sv('<path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0"/><path d="M12 19h.01"/><path d="m3 3 18 18"/>', s, 2.2),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const BR = { mak: ['#c7402d', '马卡蒂小馆'], bbq: ['#2f5f8a', '炭火烧烤'] }
+const bd = (b) => `<span class="bd" style="--c:${BR[b][0]}">${BR[b][1]}</span>`
+const seq = (n, style = '') => `<span class="seq" style="${style}"><i>#</i>${n}</span>`
+const cap = (t, s) => `<div class="cap"><b>${t}</b><br>${s}</div>`
+const dg = (v = '', cls = '', cur = true) => {
+  const ds = [0, 1, 2].map(i => v[i] ? `<span class="d">${v[i]}</span>` : `<span class="d${cur && i === v.length ? ' cur' : ''}"></span>`)
+  return `<div class="dg ${cls}">${ds.join('')}</div>`
+}
+// 示意订单（编号最后一段拆成 前 3 位 + 后 3 位）
+const O = {
+  23: { no: 'MAK000123', head: '20261218 123104 583', last: '919', brand: 'mak', bags: 2, due: '₱396.00', items: '2× 牛肉面、1× 卤蛋', addr: '门牌 12B The Residences, 6750 Ayala Ave', zone: '马卡蒂 CBD', km: '1.6 公里', who: '王先生' },
+  26: { no: 'Online-4', head: '20261218 123552 077', last: '144', brand: 'mak', bags: 1, due: '', items: '2× 卤肉饭、1× 盐酥鸡', addr: 'Unit 3 5734 P. Burgos St', zone: 'Poblacion', km: '2.4 公里', who: 'Ana' },
+  32: { no: 'Hippo-9', head: '20261218 124027 610', last: '483', brand: 'bbq', bags: 1, due: '₱238.00', items: '1× 烤鸡腿饭、1× 柠檬茶', addr: '18F Ayala Tower One', zone: 'BGC', km: '3.1 公里', who: 'Carlo' },
+  28: { no: 'BBQ000045', head: '20261218 123802 365', last: '202', brand: 'bbq', bags: 2, due: '₱512.00', items: '3× 烤串拼盘、1× 烤茄子', addr: 'Rockwell Center', zone: 'Poblacion', km: '2.2 公里', who: '李小姐' },
+}
+const phone = (title, body, opt = {}) => `<div class="phone work${opt.short ? ' short' : ''}">
+  <div class="psb dark"><span>${opt.time || '12:46'}</span><span>${opt.net || '5G ▮▮▮ 78%'}</span></div>
+  <div class="pbar dark">${opt.back ? I.back() : '<span style="width:20px"></span>'}<b>${title}</b><span style="width:20px"></span></div>
+  ${opt.tabs ? `<div class="wtabs"><span class="on">我的配送 · 待取餐 ${opt.tabs}</span><span>已完成</span></div>` : ''}
+  <div class="pbody">${body}</div></div>`
+const onoLine = (o, full) => `<div class="onoline">订单编号 <b>${o.head}</b>${full ? `<b class="last">${o.last}</b>` : '<span class="mask">···</span>'}${full ? '' : '<span class="pill" style="margin-left:auto">后 3 位看小票</span>'}</div>`
+
+// ---- 1 小票 ----
+function s1() {
+  const o = O[23]
+  const head = (kind) => `<div class="inv">${kind}</div>
+    <div class="big"><small>#</small>23</div><div class="mid">${o.no}</div><div class="kind">代客下单 · 马卡蒂小馆</div>`
+  const block = (cls = '') => `<div class="noblk ${cls}"><div class="lb">订单编号</div><div class="nr"><span>${o.head}</span><b>${o.last}</b></div><div class="hint">骑手出发前输入这 3 位</div></div>`
+  const body = `<div>外卖 · 12-18 12:31:04</div><div>王先生 · +63 917 555 0123</div><div>马卡蒂 CBD · ${o.addr}</div><hr>
+    <div class="r"><span>2 x 牛肉面</span><span>₱318.00</span></div><div class="r"><span>1 x 卤蛋</span><span>₱38.00</span></div><hr>
+    <div class="r"><span>商品</span><span>₱356.00</span></div><div class="r"><span>配送费</span><span>₱40.00</span></div><div class="r"><b>合计</b><b>₱396.00</b></div><div>货到付款 · 未付</div>`
+  const before = `<div class="tk">${head('外卖 · 共 2 袋')}<hr>${body}<hr><div class="smallno">订单编号 ${o.head}${o.last}</div></div>`
+  const after = `<div class="tk" style="position:relative">${head('外卖 · 共 2 袋')}${block('new')}<hr>${body}</div>`
+  const addon = `<div class="tk" style="position:relative"><div class="inv">加单第 1 批 · 随 ${o.no}</div>
+    <div class="big"><small>#</small>23</div><div class="mid">外卖 · 骑手取餐前加的</div>${block('new')}<hr>
+    <div class="r"><span>2 x 柠檬茶</span><span>₱158.00</span></div><div>&nbsp; - 少冰</div><hr>
+    <div class="r"><b>本批</b><b>₱158.00</b></div><div>店员：Anna 12:39</div></div>`
+  const p = O[32]
+  const pickup = `<div class="tk"><div class="shop">炭火烧烤</div><div class="kind">顾客小票 · 自取</div><hr>
+    <div class="c" style="font-size:13px">取餐号</div><div class="big" style="margin-top:-2px"><small>#</small>24</div><div class="kind">Hippo-5 · 商城订单</div><hr>
+    <div class="r"><span>1 x 烤鸡腿饭</span><span>₱159.00</span></div><div class="r"><span>1 x 柠檬茶</span><span>₱79.00</span></div><hr>
+    <div class="r"><b>合计</b><b>₱238.00</b></div><div>到店付</div><hr><div class="smallno">订单编号 20261218 123315 902467</div></div>`
+  return board('图 01 · 小票：外卖单在 #23 下面印订单编号，最后 3 位大字加框',
+    '只有自己送的外卖单（自己的骑手、外部跑腿）这样印，加单小票也印（加单的袋子跟着同一张单走）。这块放在上面不放最下面：小票订在袋子上常折起来，上面一截最容易看到。原来最下面那行小字，外卖单就不再印第二遍。自取、堂食、平台骑手来取的平台单照旧（Q8）。',
+    `<div class="frames">
+      <div class="colc">${before}${cap('以前 · 外卖小票', '订单编号只在最下面一行小字，没人看')}</div>
+      <div class="colc">${after}${cap('以后 · 外卖小票', '#23 用来找袋子，919 用来核对；大字约 36px、粗框')}</div>
+      <div class="colc">${addon}${cap('以后 · 外卖加单小票', '同一张单同一个号，骑手核对一次就行')}</div>
+      <div class="colc">${pickup}${cap('不变 · 自取 / 堂食 / 平台单', '编号照旧小字印在最下面')}</div></div>`)
+}
+
+// ---- 2 骑手一次取两单 ----
+function s2() {
+  const row = (n, st) => {
+    const o = O[n]
+    const s = st === 'ok' ? `<span class="pill ok">✓ 已核对</span>` : st === 'pack' ? `<span class="pill warn">还在装</span>` : `<span class="pill">待核对</span>`
+    return `<div class="ckrow${st === 'ok' ? ' done' : ''}">${seq(n)}<div class="meta">${bd(o.brand)}<br>${o.no} · ${o.bags} 袋</div><span class="st">${s}</span></div>`
+  }
+  const tip = `<div class="tip">输入袋子上小票的订单编号 <b>后 3 位</b>（框里的大字）</div>`
+  const task = (n, extra = '') => {
+    const o = O[n]
+    return `<div class="wc"><div class="top">${seq(n)}${bd(o.brand)}<span class="due">${o.due ? '门口要收' : '已付'}<b>${o.due || '—'}</b></span></div>
+      <div class="l2">${o.no} · ${o.zone} · ${o.km} · ${o.bags} 袋</div>${onoLine(o, false)}${extra}</div>`
+  }
+  const p1 = phone('员工工作台', `
+    <div class="push"><div class="app"><span>河马员工工作台</span><span>刚刚</span></div><div class="t">新派单 #23、#26</div><div>到柜台拿 3 袋，出发前核对小票</div></div>
+    <div class="ck"><h4>${I.bag(17)} 到柜台取餐 · 核对小票</h4>${row(23)}${row(26)}${tip}${dg('')}</div>
+    ${task(23)}${task(26)}`, { tabs: 2 })
+  const p2 = phone('员工工作台', `
+    <div class="ck"><h4>${I.bag(17)} 到柜台取餐 · 核对小票</h4>${row(23, 'ok')}${row(26)}
+      <div class="okline">${I.ok(17)} 919 是 #23 · 已核对，接着输下一袋</div>${dg('1')}</div>
+    <div class="wbtn ghost">只带已核对的 #23 出发</div>
+    <div class="kp">${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(k => `<span>${k}</span>`).join('')}<span class="fn">清空</span><span>0</span><span class="fn">删除</span></div>`, { tabs: 2 })
+  const p3 = phone('员工工作台', `
+    <div class="ck" style="border-color:#b7e1c8"><h4>${I.bag(17)} 到柜台取餐 · 核对小票</h4>${row(23, 'ok')}${row(26, 'ok')}
+      <div class="okline">${I.ok(17)} 两单都核对了，共 3 袋</div></div>
+    <div class="wbtn okb" style="font-size:17px;padding:13px">开始送餐（2 单 3 袋）</div>
+    <div class="bar gray small">${I.info()}<span>点了以后两单都算“已出发”，顾客收到“骑手已出发”；离店多远照现在的定位算。</span></div>
+    ${task(23)}${task(26)}`, { tabs: 2 })
+  return board('图 02 · 骑手一次取两单：输一个袋子的 3 位，核对一单',
+    '有打包好的“待取餐”单时，任务列表最上面多一张“到柜台取餐”卡。骑手照 #23、#26 找到袋子，看小票输 3 位，不用先点开是哪一单：输的是哪单的号，哪单就打勾。都对了，“开始送餐”才亮；只核对了一部分，可以“只带已核对的先走”（Q5）。取餐前手机上编号最后 3 位不显示（Q7）。',
+    `<div class="frames">
+      <div class="colc">${p1}${cap('① 收到派单', '推送写序号；卡上列出要拿的单，下面 3 格框')}</div>
+      <div class="colc">${p2}${cap('② 输了第一袋', '919 是 #23 的号，#23 打勾，框清空等下一袋')}</div>
+      <div class="colc">${p3}${cap('③ 都核对了', '“开始送餐（2 单 3 袋）”亮起，点一下两单一起出发')}</div></div>`)
+}
+
+// ---- 3 单张任务页 ----
+function s3() {
+  const o = O[23]
+  const items = `<div class="card" style="background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 1px 6px rgba(0,0,0,.06)"><div class="small muted">商品</div><div>2 × 牛肉面</div><div>1 × 卤蛋</div>
+    <div class="row" style="margin-top:6px"><span class="muted">货到付款</span><span class="sp"></span><b style="color:var(--red-deep);font-size:17px">${o.due}</b></div></div>`
+  const top = `<div class="row"><span class="pill ok">已打包，共 2 袋</span><span class="sp"></span><span class="small muted">取餐点 马卡蒂小馆 · ${bd('mak')}</span></div>`
+  const p1 = phone(`#23 · ${o.no}`, `
+    ${onoLine(o, false)}${top}
+    <div class="ck"><h4>${I.tk(17)} 核对小票</h4><div class="tip">输入 <b>#23</b> 袋子上小票的订单编号 <b>后 3 位</b></div>${dg('')}</div>
+    ${items}
+    <div class="wbtn off" style="font-size:16px;padding:12px">先核对小票，才能开始送餐</div>
+    <div class="small muted row" style="justify-content:center">${I.chat(14)} 联系顾客（会话页顶部同样不显示后 3 位）</div>`, { back: true, short: true })
+  const p2 = phone(`#23 · ${o.no}`, `
+    ${onoLine(o, false)}${top}
+    <div class="ck" style="border-color:#b7e1c8"><h4>${I.tk(17)} 核对小票</h4>${dg('919', 'ok')}<div class="okline">${I.ok(17)} 小票核对通过</div></div>
+    ${items}
+    <div class="wbtn okb" style="font-size:17px;padding:13px">开始送餐（2 袋）</div>
+    <div class="small muted" style="text-align:center">两袋都拿了吗？袋数照旧提醒</div>`, { back: true, short: true })
+  const p3 = phone(`#23 · ${o.no}`, `
+    ${onoLine(o, true)}
+    <div class="row"><span class="pill blue">配送中 · 12:47 出发</span><span class="sp"></span><span class="small ok" style="color:var(--ok);font-weight:700">✓ 12:46 核对小票</span></div>
+    <div class="wc"><b style="font-size:16px">${o.who}</b><div class="addr">${I.pin()} ${o.addr}</div><div class="l2">${o.zone} · ${o.km}</div>
+      <div class="row"><span class="wbtn ghost" style="flex:1;padding:8px">导航</span><span class="wbtn ghost" style="flex:1;padding:8px">打电话</span></div>
+      <div class="row small muted"><span>2 袋 · 货到付款</span><span class="sp"></span><b style="color:var(--red-deep);font-size:16px">${o.due}</b></div></div>
+    <div class="wbtn" style="font-size:16px;padding:12px">我到了</div>`, { back: true, time: '12:47', short: true })
+  return board('图 03 · 单张任务页：输对了，“开始送餐”才能点',
+    '骑手点开某一单，原来的“确认取餐（2 袋）”上面加 3 格框。没核对时按钮是灰的；输对了变绿“小票核对通过”，按钮变“开始送餐（2 袋）”。出发后编号显示完整，最上面记一笔“12:46 核对小票”（Q7）。',
+    `<div class="frames">
+      <div class="colc">${p1}${cap('① 到柜台', '编号最后 3 位是 ···，只能看小票；按钮灰着')}</div>
+      <div class="colc">${p2}${cap('② 输对了', '框变绿，按钮变“开始送餐（2 袋）”')}</div>
+      <div class="colc">${p3}${cap('③ 已出发', '完整编号出来了，和小票上一样')}</div></div>`)
+}
+
+// ---- 4 输错了 ----
+function s4() {
+  const o = O[23]
+  const head = `${onoLine(o, false)}<div class="row"><span class="pill ok">已打包，共 2 袋</span></div>`
+  const p1 = phone(`#23 · ${o.no}`, `${head}
+    <div class="ck" style="border-color:#f3b4ab"><h4>${I.tk(17)} 核对小票</h4>${dg('483', 'bad')}</div>
+    <div class="badbox"><div class="big">${I.x(18)} 拿错了</div><div>你手里的是 ${seq(32)}　<b>Hippo-9 · 炭火烧烤</b></div><div>这单派给了 <b>Mark</b>，不是你的。<b>请放回柜台</b>，找袋子上写 <b>#23</b> 的。</div></div>
+    <div class="bar gray small">${I.bell()}<span>配送调度页同时提示店员：“Jun 拿了 #32 的袋子，已拦下”。</span></div>
+    <div class="wbtn ghost">重新输入</div>`, { back: true, short: true })
+  const mtk = `<div class="mtk"><div class="s">#23</div><div style="text-align:center">MAK000123</div><div class="n"><span>…583</span><b>919</b></div><div style="text-align:center">骑手出发前输入这 3 位</div></div>`
+  const p2 = phone(`#23 · ${o.no}`, `${head}
+    <div class="ck" style="border-color:#f3b4ab"><h4>${I.tk(17)} 核对小票</h4>${dg('591', 'bad')}</div>
+    <div class="warnbox"><b style="font-size:16px">号码不对</b><div>再看一下小票上<b>框里大字的 3 位</b>，不是 #23，也不是电话号码。</div>
+      <div class="row" style="justify-content:center;margin-top:4px">${mtk}</div></div>
+    <div class="small muted" style="text-align:center">已错 2 次 · 连错 5 次要等 1 分钟</div>
+    <div class="wbtn ghost">重新输入</div>`, { back: true, short: true })
+  const p3 = phone(`#23 · ${o.no}`, `${head}
+    <div class="ck" style="border-color:#f3b4ab"><h4>${I.lock(17)} 核对小票</h4>${dg('', 'wait', false)}<div class="cnt">0:48</div>
+      <div class="tip">连错 5 次，请 <b>0:48</b> 后再试</div></div>
+    <div class="badbox"><div>已通知店员过来帮你找袋子。</div><div class="small">不用店员解锁，1 分钟后自己就能再输。</div></div>
+    <div class="wbtn off">先核对小票，才能开始送餐</div>`, { back: true, short: true })
+  const p4 = phone(`#23 · ${o.no}`, `${head}
+    <div class="ck"><h4>${I.tk(17)} 核对小票</h4>${dg('144', 'ok')}</div>
+    <div class="bar ok">${I.ok()}<span>这是你的另一单 <b>#26</b> 的小票，<b>已帮你核对 #26</b>。<br>#23 还没核对，请找袋子上写 <b>#23</b> 的。</span></div>
+    <div class="bar gray small">${I.wifi()}<span>没信号时只能说“对 / 不对”，说不出是哪一单；手机先核对、排队，有信号了服务器再核一遍（Q9）。</span></div>
+    <div class="wbtn off">先核对 #23 的小票</div>`, { back: true, short: true })
+  return board('图 04 · 输错了：直接告诉骑手拿的是哪一单',
+    '输的 3 位在本店最近 12 小时的外卖单里找：是别人的单就说是哪一单、派给谁，请他放回柜台；谁的都不是就提示看小票框里的大字；是他自己的另一单就顺手核对那一单，不算错。同一单连错 5 次，1 分钟后才能再输，配送调度页标红提醒店员（Q6）。不锁死、不扣分。',
+    `<div class="frames" style="gap:22px">
+      <div class="colc">${p1}${cap('拿了别人的袋子', '“你手里的是 #32，派给了 Mark”')}</div>
+      <div class="colc">${p2}${cap('谁的都不是', '多半是看错了位置，配一张小票示意图')}</div>
+      <div class="colc">${p3}${cap('连错 5 次', '等 1 分钟；店员那边响一声')}</div>
+      <div class="colc">${p4}${cap('自己的另一单', '顺手核对 #26，不算错')}</div></div>`)
+}
+
+// ---- 5 配送调度 ----
+function s5() {
+  const side = (on) => {
+    const items = [['gp', '点单'], ['sub', '外卖下单'], ['sub', '平台下单'], ['gp', '订单'], ['sub', '商品订单'], ['sub', '烹饪进度'], ['gp', '配送管理'], ['sub', '配送调度'], ['sub', '骑手'], ['gp', '商品'], ['gp', '财务'], ['gp', '员工'], ['gp', '设置']]
+    return `<div class="side"><div class="shop">马卡蒂小馆<small>餐饮 · Makati · 经理 Anna</small></div>${items.map(([c, t]) => `<div class="${c}${t === on ? ' on' : ''}">${t}</div>`).join('')}</div>`
+  }
+  const zone = (c, t) => `<span class="pill" style="background:${c};color:#fff">${t}</span>`
+  const ZN = { cbd: zone('#2a78d6', '马卡蒂 CBD'), pob: zone('#18794e', 'Poblacion'), bgc: zone('#c2255c', 'BGC') }
+  const sq = (n) => `<td style="width:56px">${seq(n, 'font-size:24px')}</td>`
+  const no = (b, t) => `<td><span class="ono"><span class="bd" style="--c:${BR[b][0]};margin-right:4px"></span>${t}</span></td>`
+  const mid = `<div class="ocard" style="padding:0;flex:1.9;overflow:hidden"><div class="row" style="padding:9px 12px;border-bottom:1px solid var(--o-line);background:#fbf6ee"><b style="font-size:16px">等待配送</b><span class="muted small">打包好了等骑手</span><span class="pill" style="background:#2b211c;color:#f4cf73">6</span><span class="sp"></span><span class="ob">Arnel <span class="pill bad">下一个</span></span><span class="ob">派单</span><span class="ob pri">派单并出发</span></div>
+    <table class="ot"><tr><th></th><th style="color:var(--red)">序号</th><th>时间</th><th>订单号</th><th>地址</th><th>骑手 · 核对</th></tr>
+    <tr><td></td>${sq(23)}<td><b>6 分</b></td>${no('mak', 'MAK000123')}<td>${ZN.cbd} 门牌 12B</td><td><b>Jun</b> 等取餐 · <span class="pill ok">✓ 已核对</span></td></tr>
+    <tr><td></td>${sq(26)}<td><b>4 分</b></td>${no('mak', 'Online-4')}<td>${ZN.pob} Unit 3</td><td><b>Jun</b> 等取餐 · <span class="pill">待核对</span></td></tr>
+    <tr style="background:#fff1ef"><td></td>${sq(32)}<td><b>3 分</b></td>${no('bbq', 'Hippo-9')}<td>${ZN.bgc} 18F</td><td><b>Mark</b> 等取餐 · <span class="pill bad">核对 5 次不对</span><div class="small" style="color:var(--bad)">12:45 Jun 拿了这袋，已拦下</div></td></tr>
+    <tr class="sel"><td>☑</td>${sq(28)}<td><b>2 分</b></td>${no('bbq', 'BBQ000045')}<td>${ZN.pob} Rockwell</td><td style="color:var(--bad)">没派</td></tr>
+    <tr class="sel"><td>☑</td>${sq(25)}<td><b>1 分</b></td>${no('mak', 'Online-3')}<td>${ZN.cbd} 7F</td><td style="color:var(--bad)">没派</td></tr>
+    <tr><td></td>${sq(29)}<td><b>刚刚</b></td>${no('mak', 'Hippo-10')}<td>${ZN.bgc} 5F</td><td style="color:var(--bad)">没派 · <span class="pill warn">没打小票</span></td></tr></table></div>`
+  const right = `<div class="ocard" style="padding:0;flex:1;overflow:hidden"><div class="row" style="padding:9px 12px;border-bottom:1px solid var(--o-line);background:#fbf6ee"><b style="font-size:16px">配送中</b><span class="pill" style="background:#2b211c;color:#f4cf73">2</span></div>
+    <table class="ot"><tr><th style="color:var(--red)">序号</th><th>出发</th><th>订单号</th></tr>
+    <tr><td colspan="3" style="background:#f3eee6"><b>Arnel</b> <span class="muted small">2 单 · 出发 9 分</span></td></tr>
+    <tr>${sq(18)}<td><b>9 分</b></td>${no('bbq', 'Hippo-2')}</tr>
+    <tr>${sq(20)}<td><b>9 分</b></td>${no('mak', 'MAK000101')}</tr></table></div>`
+  const dr = (n, v, cls, msg) => `<div class="dr ${cls}"><div>${seq(n)}<div class="small muted">${O[n] ? O[n].no : 'Online-3'} · ${n === 28 ? 2 : 1} 袋</div></div><div class="row" style="gap:12px">${dg(v, 'sm ' + cls, cls === '')}<span class="small" style="${cls === 'bad' ? 'color:var(--bad);font-weight:700' : cls === 'ok' ? 'color:var(--ok);font-weight:700' : 'color:var(--o-muted)'}">${msg}</span></div></div>`
+  const dlg = `<div class="dlg">
+    <h3>派单并出发 · Arnel</h3>
+    <div class="bar warn">${I.tk()}<span>拿起每个袋子看小票，输<b>订单编号后 3 位</b>。全对了才能出发。</span></div>
+    ${dr(28, '202', 'ok', '✓ 对了')}
+    ${dr(25, '144', 'bad', '这是 #26 的小票（派给 Jun），不是 #25')}
+    <div class="small muted">输错了照样告诉店员是哪一单；全对了“出发”才亮。</div>
+    <div class="foot"><span class="small muted" style="margin-right:auto">只派单不出发不用输，骑手取餐时输</span><span class="ob">取消</span><span class="ob dis">出发（1/2 已核对）</span></div></div>`
+  const cour = `<div class="dlg">
+    <h3>交给跑腿 · ${seq(26, 'font-size:22px')} Online-4</h3>
+    <div class="row" style="gap:10px"><span class="inp" style="flex:1">Lalamove</span><span class="inp" style="flex:1">司机 Rey · 0917 222 3344</span></div>
+    <div class="row" style="gap:10px"><span class="inp" style="flex:1">跑腿费 ₱85.00</span><span class="inp" style="flex:1">跑腿单号 LLM-88213</span></div>
+    <div class="dr ok"><div><b>袋子上的小票</b><div class="small muted">订单编号后 3 位</div></div><div class="row" style="gap:12px">${dg('144', 'sm ok', false)}<span class="small" style="color:var(--ok);font-weight:700">✓ 对了</span></div></div>
+    <div class="foot"><span class="ob">取消</span><span class="ob pri">交给跑腿，出发</span></div></div>`
+  const pc = `<div class="pc" style="width:1640px;height:610px">${side('配送调度')}<div class="main">
+    <div class="ohd"><div><h1>配送调度</h1><p>外卖单从做好到送达，一屏看完 · 实时刷新</p></div><span class="sp"></span><span class="ob">每趟最多 3 单</span><span class="ob">骑手零钱</span><span class="ob"><span class="sw"></span>出发前核对订单号</span></div>
+    <div class="row" style="gap:8px"><span class="ob">还在做 2</span><span class="ob">等骑手 6（没派 3）</span><span class="ob">在路上 2</span><span class="ob">今天已送达 14</span><span class="ob" style="border-color:#f3b4ab;color:var(--bad)">今天拦下拿错 2 次 ›</span></div>
+    <div class="bar warn" style="align-self:flex-start">${I.bell()}<span><b>#32 Mark 等取餐：Jun 拿了这袋，核对没过</b>，请到柜台看一下</span></div>
+    <div class="row" style="align-items:stretch;gap:10px;flex:1;min-height:0">${mid}${right}</div></div></div>`
+  return board('图 05 · 配送调度：核对状态、拦下提醒，“派单并出发”也要输',
+    '中栏骑手一列写“已核对 / 待核对 / 核对 5 次不对”，拿错被拦下的单标红并响一声；顶上“今天拦下拿错 2 次”点开看是哪几次。店员“派单并出发”、员工工作台和后厨屏“交给骑手”、“交给跑腿”都弹同样的输入框，店员拿起袋子看小票输；只“派单”的不用输（Q3）。没打小票的单写“没打小票”（Q12）。',
+    `<div class="colc">${pc}<div class="dlgs"><div class="colc">${dlg}${cap('派单并出发', '店员拿起每个袋子输 3 位；输错照样说是哪一单，全对才能出发')}</div><div class="colc">${cour}${cap('交给跑腿', '把袋子交给跑腿司机时，店员输 3 位')}</div></div></div>`)
+}
+
+// ---- 6 开关、记录、小票没打 ----
+function s6() {
+  const set = `<div class="ocard" style="width:460px;display:grid;gap:10px">
+    <h3 style="font-size:17px">配送调度 · 设置</h3>
+    <div class="row"><span class="sw"></span><b>出发前核对订单号</b><span class="pill ok">默认打开</span></div>
+    <div class="small muted">骑手取餐、店员替骑手出发、交给跑腿时，都要输入袋子上小票的订单编号后 3 位。只管自己送的外卖单；平台骑手来取的平台单、自取、堂食不管。</div>
+    <div class="bar warn small">${I.warn()}<span>点关时先问：“关了以后骑手和店员交单不用核对，拿错要等顾客投诉才知道。确定关闭？”</span></div>
+    <div class="small muted">要“设置”权限；连锁店能由总部下发。开关关了，小票照样印大号 3 位。</div></div>`
+  const log = `<div class="ocard" style="width:520px;display:grid;gap:8px">
+    <div class="row"><h3 style="font-size:17px">${seq(23, 'font-size:22px')} MAK000123 · 记录</h3><span class="sp"></span><span class="ob">打印</span></div>
+    <div class="onoline">订单编号 <b>20261218 123104 583</b><b class="last">919</b></div>
+    <div class="log">
+      <div><b class="t">12:47</b><span>骑手 <b>Jun</b> 开始送餐（2 袋）</span></div>
+      <div><b class="t">12:46</b><span class="ok">骑手 Jun 核对小票通过</span></div>
+      <div><b class="t">12:44</b><span class="bad">骑手 Mark 输入 919：这是 #23 的号，不是他的单（他的是 #32），已拦下</span></div>
+      <div><b class="t">12:40</b><span>店员 Anna 派单给 Jun</span></div>
+      <div><b class="t">12:39</b><span>打印小票（第 2 次，加单第 1 批）</span></div>
+      <div><b class="t">12:36</b><span>打印小票 · 打包好了，共 2 袋</span></div></div></div>`
+  const ph = phone('#29 · Hippo-10', `
+    <div class="onoline">订单编号 <b>20261218 124511 726</b><span class="mask">···</span></div>
+    <div class="row"><span class="pill ok">已打包，共 1 袋</span></div>
+    <div class="warnbox"><b style="font-size:16px">${I.tk(16)} 这单还没打小票</b><div>没有小票就没法核对。请店员在订单页点“打印”，贴到袋子上。</div></div>
+    <div class="ck"><h4>${I.tk(17)} 核对小票</h4>${dg('')}</div>
+    <div class="wbtn off">先核对小票，才能开始送餐</div>`, { back: true, short: true })
+  return board('图 06 · 开关、订单记录、小票没打',
+    '开关放在配送调度页顶上那排设置里，默认打开（Q2）。每次输入都记在订单记录里：谁、几点、输了什么、对不对、是哪一单（Q10）。小票页点“打印”会记一笔，打包好了还没打小票的外卖单，骑手手机和配送调度都提醒（Q12）；不设“跳过核对”按钮，实在打不出来，店员看订单详情把编号写在袋子上。',
+    `<div class="frames" style="align-items:flex-start">
+      <div class="colc">${set}${cap('开关', '一个开关管骑手、店员、跑腿、开放接口')}</div>
+      <div class="colc">${log}${cap('订单详情 · 记录', '拦下的那次也记在被拿错的这一单上')}</div>
+      <div class="colc">${ph}${cap('骑手手机 · 没打小票', '提醒店员打印，不给跳过')}</div></div>`)
+}
+
+// ---- 7 流程 ----
+function s7() {
+  const st = (cls, h, t) => `<div class="stp ${cls}"><h5>${h}</h5>${t}</div>`
+  const ar = '<div class="ar">→</div>'
+  const or = '<div class="or">或</div>'
+  const main = `<div class="lane"><b>正常</b><div class="steps">
+    ${st('', '① 打包好', '后厨/打包台点“打包好了，共 2 袋”')}${ar}
+    ${st('', '② 打印小票', '外卖单小票：大字 #23，下面编号最后 3 位大字加框；贴在袋子上（系统记下打过）')}${ar}
+    ${st('', '③ 派单', '配送调度派给 Jun；Jun 手机上看到 #23，编号最后 3 位是 ···')}${ar}
+    ${st('', '④ 到柜台找袋子', '照 #23 找；一次取几单就找几袋')}${ar}
+    ${st('key', '⑤ 看小票输 3 位', '列表顶上的框或单张任务页；手机里没有这 3 位，只能看袋子')}${ar}
+    ${st('ok', '⑥ 开始送餐', '全部核对完点一下：订单“配送中”、顾客收到“已出发”、加进这一趟')}</div></div>`
+  const wrong = `<div class="lane"><b>⑤ 输错了</b><div class="steps">
+    ${st('bad', '别人的单 / 没派的单', '“你手里的是 #32，派给了 Mark，请放回柜台”；配送调度标红、响一声')}${or}
+    ${st('warn', '谁的都不是', '“再看一下小票框里大字的 3 位”')}${or}
+    ${st('warn', '同一单连错 5 次', '1 分钟后才能再输；店员收到提醒，过去帮忙找')}${or}
+    ${st('ok', '自己的另一单', '顺手核对那一单，不算错')}</div></div>`
+  const staff = `<div class="lane"><b>店员交出</b><div class="steps">
+    ${st('blue', '派单并出发', '配送调度勾几单、选骑手：每单输袋子上的 3 位，全对才出发')}${or}
+    ${st('blue', '交给骑手', '员工工作台“店内”、后厨屏打包页：同样输 3 位')}${or}
+    ${st('blue', '交给跑腿', 'Lalamove 等：交袋子时店员输 3 位')}${or}
+    ${st('blue', '开放接口', 'POST /orders/:order/handoff 带 check_digits，没带 422 CHECK_REQUIRED')}</div></div>`
+  const other = `<div class="lane"><b>其他情况</b><div class="steps">
+    ${st('', '没信号', '手机用核对指纹先判断对不对，“开始送餐”排队；有信号服务器再核一遍')}${or}
+    ${st('', '撤回出发 / 换骑手 / 送失败再派', '核对作废，重新输')}${or}
+    ${st('', '核对后改地址、加单', '核对照样有效（袋子没变，加单小票同一个号）')}${or}
+    ${st('', '不核对的单', '平台骑手来取的平台单、自取、堂食、集运送货上门；开关关了的店')}</div></div>`
+  return board('图 07 · 从打包到出发：谁在哪一步做什么',
+    '核对就在“交给骑手”这一下：骑手自己点“开始送餐”，或者店员替他点“派单并出发 / 交给骑手 / 交给跑腿”，都要先输袋子上小票的 3 位。不加新的订单状态，不动钱。',
+    `<div class="fl">${main}${wrong}${staff}${other}</div>`)
+}
+
+const s = Number(new URLSearchParams(location.search).get('s')) || 1
+document.getElementById('app').innerHTML = [s1, s2, s3, s4, s5, s6, s7][s - 1]()
+</script>
+</body>
+</html>

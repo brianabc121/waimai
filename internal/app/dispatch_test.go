@@ -188,7 +188,7 @@ func TestDispatchBatchAssign(t *testing.T) {
 
 	// handed over at once: the rider is at the counter
 	got, err = a.BatchAssign(ctx, s.branchID, uniq("k"), app.DispatchAssign{RiderID: s.rider2, Handoff: true,
-		Orders: []app.DispatchPick{{ID: o3.ID}}}, s.staff)
+		Orders: []app.DispatchPick{{ID: o3.ID, CheckDigits: tailOf(o3)}}}, s.staff)
 	noErr(t, err)
 	if got[0].FulfillmentStatus != "out_for_delivery" || got[0].Delivery.Status != "picked_up" {
 		t.Fatalf("assigned and handed over: %s %+v", got[0].FulfillmentStatus, got[0].Delivery)
@@ -228,17 +228,17 @@ func TestDispatchTakeBack(t *testing.T) {
 	if d := auditOf(t, o.ID, "delivery.unassigned"); d["rider_id"] != float64(s.rider1) {
 		t.Fatalf("audit: %+v", d)
 	}
-	_, err = a.RiderPickup(ctx, taskID, s.rider1)
+	_, err = checkedPickup(a, ctx, taskID, s.rider1)
 	wantCode(t, err, "NOT_ASSIGNED")
 	_, err = a.UnassignRider(ctx, o.ID, s.staff)
 	wantCode(t, err, "NO_RIDER")
-	_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	wantCode(t, err, "INVALID_STATE")
 
 	// ---- undo a handover while the rider is at the store ----
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	_, err = a.UnassignRider(ctx, o.ID, s.staff)
 	wantCode(t, err, "RIDER_HAS_IT")
@@ -262,7 +262,7 @@ func TestDispatchTakeBack(t *testing.T) {
 	wantCode(t, err, "INVALID_STATE")
 
 	// once the rider left, it cannot be taken back
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE rider_trips SET status='out', left_store_at=now()
 		WHERE rider_id=$1 AND status='loading'`, s.rider1)
@@ -319,13 +319,13 @@ func TestDispatchBoard(t *testing.T) {
 	noErr(t, err)
 	waiting := s.packed(t, s.rider1)
 	gone := s.packed(t, s.rider2)
-	_, err = a.RiderPickup(ctx, gone.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, gone.Delivery.ID, s.rider2)
 	noErr(t, err)
 	pickup := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
 	_, err = a.Accept(ctx, pickup.ID, pickup.Version, s.staff)
 	noErr(t, err)
 	done := s.packed(t, s.rider1)
-	_, err = a.RiderPickup(ctx, done.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, done.Delivery.ID, s.rider1)
 	noErr(t, err)
 	_, err = a.RiderDeliver(ctx, done.Delivery.ID, s.rider1, done.Totals.Total)
 	noErr(t, err)
@@ -363,9 +363,9 @@ func TestDispatchBoard(t *testing.T) {
 	}
 }
 
-// The riders in turn (§7.2, Q5): free at the store, waiting longest first;
-// then far from the store; on a trip by when they should be back; out of
-// contact; off duty. The first is marked next.
+// The desk moves riders within the queue with a reason (§22): saved per
+// store, audited, refused on a stale view, and dropped once a rider's wait
+// starts again.
 func TestRiderQueueAdjustment(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)
@@ -414,6 +414,9 @@ func TestRiderQueueAdjustment(t *testing.T) {
 	}
 }
 
+// The riders in turn (§7.2, Q5): free at the store, waiting longest first;
+// then far from the store; on a trip by when they should be back; out of
+// contact; off duty. The first is marked next.
 func TestRiderQueue(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)

@@ -1,0 +1,594 @@
+{
+  "_说明": "分块规则和审查范围（docs/CODE_REVIEW_DESIGN.md 第 7 节）。块按顺序认文件，第一个对上的块拿走它；编号固定，前后两次审查的结果才能对着看。新模块请加进具体的块，别留在兜底块（fallback）里。money 的块是金额、余额、库存：全局重审审两遍，只审新增时只和动钱的块合并。",
+  "scope": {
+    "include": [
+      "^internal/",
+      "^cmd/",
+      "^tools/",
+      "^web/src/",
+      "^web/(?:index\\.html|vite\\.config\\.ts|public/sw\\.js)$",
+      "^mobile/",
+      "^site/src/",
+      "^site/(?:astro\\.config\\.mjs|vite\\.config\\.ts)$",
+      "^deploy/",
+      "^(?:Dockerfile|docker-compose\\.yml|Makefile)$",
+      "^\\.github/workflows/"
+    ],
+    "exclude": [
+      "_test\\.go$",
+      "\\.test\\.(?:ts|mjs|js)$",
+      "/testdata/",
+      "^web/tests/",
+      "^e2e/",
+      "\\.(?:json|png|jpe?g|gif|webp|svg|ico|mp3|mp4|webm|wav|ttf|otf|woff2?|xlsx|pdf|jar|bat|css|md|txt|sum|lock)$",
+      "/(?:locales?|i18n)/",
+      "(?:^|/)gradlew$",
+      "(?:^|/)\\.gitignore$",
+      "^internal/app/systexts/"
+    ]
+  },
+  "split_lines": 12000,
+  "merge_up_to": 2500,
+  "whole_ratio": 0.5,
+  "windows_per_chunk": {
+    "medium": 0.08,
+    "high": 0.13,
+    "xhigh": 0.25,
+    "max": 0.5
+  },
+  "flags": {
+    "full": "--max-findings all --include-nits --include-pre-existing",
+    "new": "--max-findings all --include-nits"
+  },
+  "chunks": [
+    {
+      "code": "B34",
+      "title": "开放接口后端：密钥、限流、读写接口、动钱、Webhook、外卖平台推单和回调、告警、沙箱",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:open_[^/]*|platform_push[^/]*|partner_callbacks|platform_catalog|platform_items|sandbox)\\.go$",
+        "^internal/httpapi/(?:open[^/]*|platform_api)\\.go$",
+        "^deploy/(?:sandbox-rebuild\\.sh|env\\.sandbox\\.example)$"
+      ]
+    },
+    {
+      "code": "B35",
+      "title": "订单改资料、配送调度、骑手出发后改价和零钱、订单编号、平台订单查询",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:order_edit|order_change_requests|dispatch[^/]*|cash_[^/]*|rider_float|order_no|admin_orders)\\.go$",
+        "^internal/httpapi/(?:order_edit|dispatch|admin_orders)\\.go$",
+        "^internal/orderno/"
+      ]
+    },
+    {
+      "code": "B01",
+      "title": "金额核心：计价、活动、券",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:money|money_check|pricing|quote|promos|deals|rules|gifts|item_limits|coupons|coupon_rules|coupon_batches|overpaid|currency|order_kind|order_numbers|checkout|offer_text)\\.go$",
+        "^internal/pricing/"
+      ]
+    },
+    {
+      "code": "B02",
+      "title": "下单、履约、加单、退货、堂食",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:order|fulfil|addon|voids|dinein|dinedesk|refund_audit|customer_orders|progress|kitchenreport|stations|desk_place)\\.go$"
+      ]
+    },
+    {
+      "code": "B03",
+      "title": "骑手、平台单、渠道",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:rider|riderreport|trips|platform_orders|platform_recon|platforms|channels|delivery_stats)\\.go$"
+      ]
+    },
+    {
+      "code": "B04",
+      "title": "余额钱包、储值、会员",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:wallet[^/]*|stored|chain_wallet|hq_stored|hq_interstore|hq_finance|membership|members|members_list)\\.go$"
+      ]
+    },
+    {
+      "code": "B05",
+      "title": "对账、账单、班次、员工往来账、供应商欠款",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:reconcile|bills|shifts|shift_[^/]*|work_shifts|staff_money[^/]*|staff_payroll|staff_purchase|supplier_[^/]*|discipline_money)\\.go$"
+      ]
+    },
+    {
+      "code": "B06",
+      "title": "库存一：库存品、配方、卖出扣减、现做",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:stock_items|stock_recipe[^/]*|stock_sell|stock_avail|stock_make|stock_batches|stock_check|stock_alerts|stock_link|stock_starter|stock_opening)\\.go$"
+      ]
+    },
+    {
+      "code": "B07",
+      "title": "库存二：订货、收货、退货、票据、模板",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:stock_receive|stock_orders|stock_notes|stock_docs|stock_invoice|stock_paste|stock_receipts_look|stock_returns|stock_return_requests|stock_suppliers|stock_buy_ask|stock_template[^/]*|stock_todo)\\.go$"
+      ]
+    },
+    {
+      "code": "B08",
+      "title": "库存三：盘点、报损、调拨、报表、按库存下架",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:stock_count[^/]*|stock_waste[^/]*|stock_transfers|stock_report|stock_goods_off|hq_stock|checklist_stock)\\.go$",
+        "^internal/stock/"
+      ]
+    },
+    {
+      "code": "B09",
+      "title": "连锁总部一：商品库、品牌目录、模板、下发、导入",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:hq_items|hq_brand_menu|hq_brands|hq_store_items|hq_store_off|hq_templates|hq_publish_more|hq_import|hq_imgimport)\\.go$"
+      ]
+    },
+    {
+      "code": "B10",
+      "title": "连锁总部二：开店、角色权限、活动券、设置下发、报表",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:hq_[^/]*|brands|brand_menu)\\.go$"
+      ]
+    },
+    {
+      "code": "B11",
+      "title": "商品目录、选项模板、导入、图片识别",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:menu[^/]*|option_[^/]*|templates|imports[^/]*|imgimport[^/]*|admin_items|sheets)\\.go$"
+      ]
+    },
+    {
+      "code": "B12a",
+      "title": "账号、权限、两步验证、开店注册、平台后台（上）",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:auth|perms|twostep|vault|staff|approvals|view_logs|file_seal|app|routes)\\.go$"
+      ]
+    },
+    {
+      "code": "B12b",
+      "title": "账号、权限、两步验证、开店注册、平台后台（下）",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:signup|newstore|onboarding|setup|settings|admin|adminmon|worker|apimetrics|apistats|mail)\\.go$"
+      ]
+    },
+    {
+      "code": "B13",
+      "title": "服务行业一：服务订单、次卡、提成、课程",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:service_flow|service_orders|service_desk|service_packs[^/]*|service_commission|service_tips|class_forfeits|classes)\\.go$"
+      ]
+    },
+    {
+      "code": "B14",
+      "title": "服务行业二：预约时段、计时场地、排队叫号",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:booking_slots|service_[^/]*|timed|queue[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B15a",
+      "title": "快递集运（上）",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:parcel|parcel_pay|parcel_aftersale|parcel_claims|parcel_check|parcel_ship|parcel_batch)\\.go$"
+      ]
+    },
+    {
+      "code": "B15b",
+      "title": "快递集运（下）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:parcel[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B16",
+      "title": "员工申请、奖惩、请假、排班",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:staff_request|staff_resign|discipline[^/]*|leave|rota[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B17a",
+      "title": "培训手册和考试（上）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:training[^/]*(?:exam|bank|practice)[^/]*|training_check)\\.go$"
+      ]
+    },
+    {
+      "code": "B17b",
+      "title": "培训手册和考试（下）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:training[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B18",
+      "title": "每日清单",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:checklist[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B19",
+      "title": "聊天、收件箱、客服、骑手会话、推送",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:chat[^/]*|inbox|conv_find|msg_actions[^/]*|typing|support|rider_chat[^/]*|rider_call|rider_media|rider_stickers|webpush|fcm|push_preview|link_preview)\\.go$"
+      ]
+    },
+    {
+      "code": "B20",
+      "title": "表情、卡片消息",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:stickers[^/]*|cards[^/]*|card_sends[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B21",
+      "title": "客户群（粉丝群）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:groups[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B22a",
+      "title": "消息助手（上）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:assist|assist_brain|assist_flow|assist_run|assist_desk|assist_offers|assist_parcel|assist_platform|assist_seal|assist_times|assist_jobs|assist_models|hq_assist)\\.go$"
+      ]
+    },
+    {
+      "code": "B22b",
+      "title": "消息助手（下）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:assist[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B23",
+      "title": "模型接入、中转站、用量、AI 搜索",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:ai_[^/]*|aisearch)\\.go$"
+      ]
+    },
+    {
+      "code": "B24",
+      "title": "动态、广场、社区审核、评价",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:posts|post_[^/]*|plaza[^/]*|community[^/]*|moderation|reviews)\\.go$"
+      ]
+    },
+    {
+      "code": "B25",
+      "title": "二手闲置、求职招聘",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:market[^/]*|hire[^/]*|jobs)\\.go$"
+      ]
+    },
+    {
+      "code": "B26",
+      "title": "新闻",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:news[^/]*)\\.go$"
+      ]
+    },
+    {
+      "code": "B27",
+      "title": "地址、地图、地址识别",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:address[^/]*|addresses|geo|geocheck|locations|map_links|pin_drop|place|citydata|citylists|timezones|dial)\\.go$",
+        "^internal/addrtext/"
+      ]
+    },
+    {
+      "code": "B28a",
+      "title": "商城、店铺页、SEO、我的、翻译（上）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:seo[^/]*|site|leads|storefacts)\\.go$"
+      ]
+    },
+    {
+      "code": "B28b",
+      "title": "商城、店铺页、SEO、我的、翻译（下）",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:mall[^/]*|home|store|me|me_admin|langs|translate|platform_translate|texts_translate|ui_translations|systexts)\\.go$"
+      ]
+    },
+    {
+      "code": "B29",
+      "title": "上传、对象存储、媒体",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:uploads|media|storage_[^/]*|image_links)\\.go$",
+        "^internal/(?:media|storage)/"
+      ]
+    },
+    {
+      "code": "B30",
+      "title": "接口层 httpapi（1/3：a–h）",
+      "level": "high",
+      "match": [
+        "^internal/httpapi/[a-h][^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B31",
+      "title": "接口层 httpapi（2/3：i–rn）",
+      "level": "high",
+      "match": [
+        "^internal/httpapi/(?:[i-q]|r[a-n])[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B32",
+      "title": "接口层 httpapi（3/3：ro–z）",
+      "level": "high",
+      "match": [
+        "^internal/httpapi/[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B36",
+      "title": "没归块的后端文件（新模块请在 chunks.json 归块）",
+      "level": "high",
+      "fallback": true,
+      "match": [
+        "^internal/app/",
+        "^internal/httpapi/"
+      ]
+    },
+    {
+      "code": "F13",
+      "title": "开放接口页面、开发者页、沙箱提示",
+      "level": "medium",
+      "match": [
+        "^web/src/views/(?:openapi|developers|sandbox)/",
+        "^web/src/views/admin/(?:AdminOpen[^/]*|openAdminStrings\\.ts)$"
+      ]
+    },
+    {
+      "code": "F14",
+      "title": "配送调度、改资料、出发后改价和零钱、订单编号页面",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/(?:cash|cashChange|cashKeys|dispatch|orderEdit|orderEditCustomer|orderFields|orderNo|orderNoWords|riderFloat|seq|seqDay|seqWords)\\.ts$",
+        "^web/src/views/(?:Dispatch[^/]*|OrderEditPanel|OrderChangeLog|ChangeRequestBar|CustomerEditSheet|OrderNoLine)\\.vue$",
+        "^web/src/views/admin/(?:AdminCashRules|AdminOrders)\\.vue$",
+        "^web/src/views/manual/ChangingAmount\\.vue$"
+      ]
+    },
+    {
+      "code": "F01",
+      "title": "顾客下单、结算、订单、余额（顾客端算钱的页面）",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/(cart|checkout|coupons|credit|customer|dishPromo|gifts|extras|addon|moneyFmt|offerText|overpaid|orders|orderKind|orderTypes|voids|notes|noteSpread|toppings|packs|stored|walletLedger)\\.ts$|^web/src/views/(AddonCheckout|CartPanel|CheckoutView|ChoiceSheet|CouponSheet|CreditSpend|CreditView|CustomerOrders|DishDetail|OrderView|StoreView|StoreCoupons|StoreOffers|StoreReviews|LineExtras|TrackRider|WalletDays|WalletLedger|MoneyLog|TotalsTable|OverpaidSheet|RefundSheet|VoidSheet|VoidsView|BillLines|NotePicker|storeStrings)\\.|^web/src/views/(checkout|me)/"
+      ]
+    },
+    {
+      "code": "F02",
+      "title": "商家点单台、订单台、堂食、后厨、排队",
+      "level": "high",
+      "match": [
+        "^web/src/(manualAddress|platformOrders|platforms|progress|prep|tables|paste|pasteAsk|place|placeList|picked|queue)\\.ts$|^web/src/views/(ManualOrderView|OrdersView|PlatformOrderView|PlatformBlock|PlatformsCard|DineMenu|DineOrderView|TableView|TablesView|TicketView|KitchenView|KitchenNote|ProgressView|PlaceDesk|PlacePicker|PasteSheet|MembersView|manualStrings|AddrText)\\.|^web/src/views/(dine|manual|prep|members|queue)/"
+      ]
+    },
+    {
+      "code": "F03",
+      "title": "商家财务、营销、员工、登录和权限",
+      "level": "high",
+      "match": [
+        "^web/src/(bills|workShifts|rota|session|perms|approve|onboarding|guide|tryMode)\\.ts$|^web/src/views/(BillsView|CashView|ReconcileView|ReconPlatforms|ShiftReportView|ShiftCountSheet|CommissionView|WorkShiftsCard|PromosView|CouponRules|ClaimBatches|MembershipView|StaffView|StaffLayout|RidersView|WorkView|AccountLogin|Login\\w+|TwoStep\\w+|BackupCodes|ApproveDialog|ApprovePinDialog|loginStrings|twoStepStrings)\\.|^web/src/views/(marketing|staff|work|rota|signup|start)/"
+      ]
+    },
+    {
+      "code": "F04",
+      "title": "商品目录、选项模板、导入、店铺设置、翻译、物料",
+      "level": "medium",
+      "match": [
+        "^web/src/(menuPage|bulkImport|unitSplit|stationSale|optionTemplates|scale|cut|brands|i18n|langs|langStatus|media|photo|directUpload|officeStrings|csv)\\.ts$|^web/src/views/(MenuView|MenuList|MenuSaleLog|MenuStationSale|ItemForm|OptionTemplates|TemplatesView|BulkImport|ImageImport|MenuImportDialog|UnitMark|SettingsView|OrderNumberingCard|OutletSwitch|Langs?\\w+|AllTranslations|SiteLinkView|SiteSEO|StoreFactsCard|Media\\w+|PhotoList|ImageUpload|cropUpload|StoreLocalPrice|langsStrings|translateStrings|PostsView)\\.|^web/src/views/brands/"
+      ]
+    },
+    {
+      "code": "F05a",
+      "title": "库存页面（上）",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/views/stock/[A-Rr]|^web/src/(stock|stockActs|stockBuy|stockCount|stockCountLive|stockExpiry|stockForce|stockGoodsOff)\\.ts$"
+      ]
+    },
+    {
+      "code": "F05b",
+      "title": "库存页面（下）",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/views/stock/|^web/src/stock\\w*\\.ts$|^web/src/(grid|gridCalc|gridPaste|countPad|countRows)\\.ts$|^web/src/views/StoreHQStock\\."
+      ]
+    },
+    {
+      "code": "F06",
+      "title": "连锁总部页面",
+      "level": "high",
+      "match": [
+        "^web/src/views/hq/|^web/src/hq\\w*\\.ts$"
+      ]
+    },
+    {
+      "code": "F07a",
+      "title": "平台后台（上）",
+      "level": "medium",
+      "match": [
+        "^web/src/views/admin/(A[A-Ia-i]|AdminL|AdminM|AIEvents|AIKey|AIRelay|AIRoute|aiRelays|aiUsage|assist|Assist|Debug|KB|Model|ChatKinds|cardAdmin|cardSend|chainAdmin)"
+      ]
+    },
+    {
+      "code": "F07b",
+      "title": "平台后台（下）",
+      "level": "medium",
+      "match": [
+        "^web/src/views/admin/"
+      ]
+    },
+    {
+      "code": "F08",
+      "title": "服务行业、集运页面",
+      "level": "medium",
+      "match": [
+        "^web/src/views/(service|parcel)/|^web/src/(service|parcel|classes)\\.ts$"
+      ]
+    },
+    {
+      "code": "F09a",
+      "title": "培训手册和考试页面",
+      "level": "medium",
+      "match": [
+        "^web/src/views/training/|^web/src/training\\.ts$"
+      ]
+    },
+    {
+      "code": "F09b",
+      "title": "每日清单、员工申请奖惩页面",
+      "level": "medium",
+      "match": [
+        "^web/src/views/(checklist|request)/|^web/src/(checklist|requests|discipline)\\.ts$"
+      ]
+    },
+    {
+      "code": "F10a",
+      "title": "聊天、收件箱、表情、卡片",
+      "level": "medium",
+      "match": [
+        "^web/src/views/(chat|im)/|^web/src/im/|^web/src/(chat|inbox|inboxBadge|stickers|cards|cardClip|cardRecent|cardRefs|cardSends|relay|riderCall|riderChat|riderChatDesk)\\.ts$|^web/src/views/(MessagesView|SupportDesk|RiderChatsView|CardSendsView)\\."
+      ]
+    },
+    {
+      "code": "F10b",
+      "title": "粉丝群、消息助手页面",
+      "level": "medium",
+      "match": [
+        "^web/src/views/(groups|assist)/|^web/src/(groups|assist|aiNames)\\.ts$|^web/src/views/AssistantSettings\\."
+      ]
+    },
+    {
+      "code": "F11a",
+      "title": "广场、动态、新闻、商城",
+      "level": "medium",
+      "match": [
+        "^web/src/views/(plaza|feed|news|mall)/|^web/src/(plaza\\w*|posts|postStats|news|mall|mallBrand|homeApp|seo|site|cities|cameFrom)\\.ts$|^web/src/views/HomeView\\."
+      ]
+    },
+    {
+      "code": "F11b",
+      "title": "二手闲置、求职招聘",
+      "level": "medium",
+      "match": [
+        "^web/src/views/(jobs|market|hiring)/|^web/src/(jobs|hiring|market|seekerCard|personHire)\\.ts$|^web/src/views/MeetSpotCard\\."
+      ]
+    },
+    {
+      "code": "F12",
+      "title": "地址、地图、路由和基础模块（前端兜底）",
+      "level": "medium",
+      "fallback": true,
+      "match": [
+        "^web/src/"
+      ]
+    },
+    {
+      "code": "M1",
+      "title": "数据库迁移 00001–00110",
+      "level": "medium",
+      "match": [
+        "^internal/db/migrations/00(?:0\\d\\d|10\\d|110)_"
+      ]
+    },
+    {
+      "code": "M2",
+      "title": "数据库迁移 00111–00190",
+      "level": "high",
+      "match": [
+        "^internal/db/migrations/00(?:11[1-9]|1[2-8]\\d|190)_"
+      ]
+    },
+    {
+      "code": "M3",
+      "title": "数据库迁移 00191–最新",
+      "level": "high",
+      "match": [
+        "^internal/db/migrations/"
+      ]
+    },
+    {
+      "code": "X1",
+      "title": "员工手机壳（安卓）、企业官网、前端构建配置",
+      "level": "medium",
+      "match": [
+        "^mobile/",
+        "^site/",
+        "^web/(?:index\\.html|vite\\.config\\.ts|public/)"
+      ]
+    },
+    {
+      "code": "B33",
+      "title": "其他包、命令、部署文件、CI、工具（后端兜底）",
+      "level": "medium",
+      "fallback": true,
+      "match": [
+        "^internal/",
+        "^cmd/",
+        "^tools/",
+        "^deploy/",
+        "^(?:Dockerfile|docker-compose\\.yml|Makefile)$",
+        "^\\.github/"
+      ]
+    }
+  ]
+}

@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 // The open API's door without a database (docs/OPEN_API_DESIGN.md §8).
@@ -107,12 +109,23 @@ func TestOpenLatencyWindow(t *testing.T) {
 
 func TestOpenCursor(t *testing.T) {
 	at := time.Date(2026, 12, 15, 10, 0, 0, 123456000, time.UTC)
-	s := encodeCursor("u", &app.OpenCursor{At: at, ID: 42})
+	no := "2026121510000012345"
+	no += string(rune('0' + orderno.Check(no)))
+	s := encodeCursor("u", &app.OpenCursor{At: at, No: no})
 	c, err := decodeCursor("u", *s)
-	if err != nil || !c.At.Equal(at) || c.ID != 42 {
+	if err != nil || !c.At.Equal(at) || c.No != no {
 		t.Fatalf("round trip: %v %v", c, err)
 	}
-	for _, bad := range []string{*s + "x", "bm9wZQ", "%%%"} {
+	// the order number, never the id (review 4985cb9 D-4): an id or a
+	// number with its check digit wrong is not a cursor
+	raw, _ := base64.RawURLEncoding.DecodeString(*s)
+	if strings.Contains(string(raw), ":42") || !strings.HasSuffix(string(raw), ":"+no) {
+		t.Fatalf("the cursor reads %q", raw)
+	}
+	wrong := no[:19] + string(rune('0'+(no[19]-'0'+1)%10))
+	for _, bad := range []string{*s + "x", "bm9wZQ", "%%%",
+		base64.RawURLEncoding.EncodeToString([]byte("u:1765792800123456:42")),
+		base64.RawURLEncoding.EncodeToString([]byte("u:1765792800123456:" + wrong))} {
 		if _, err := decodeCursor("u", bad); err == nil {
 			t.Errorf("%q read as a cursor", bad)
 		}

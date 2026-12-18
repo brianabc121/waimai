@@ -291,6 +291,17 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 }
 
 func (a *App) StaffHandoff(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
+	return a.StaffHandoffChecked(ctx, orderID, "", actor)
+}
+
+// StaffHandoffChecked hands the order over for its rider or its customer.
+// A delivery of a store that checks the ticket takes the last 3 digits of
+// the order number on the bag, typed by the staff (typed;
+// docs/HANDOFF_CHECK_DESIGN.md §6.1), unless its rider checked them.
+func (a *App) StaffHandoffChecked(ctx context.Context, orderID int64, typed string, actor Actor) (*Order, error) {
+	if err := a.staffCheck(ctx, []checkPick{{OrderID: orderID, Typed: typed}}, 0, false, actor); err != nil {
+		return nil, err
+	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if err := notDineIn(o); err != nil {
 			return err
@@ -609,7 +620,31 @@ func (a *App) riderCommand(ctx context.Context, taskID, riderID int64, fn func(t
 }
 
 func (a *App) RiderPickup(ctx context.Context, taskID, riderID int64) (*Order, error) {
+	return a.RiderPickupChecked(ctx, taskID, riderID, "")
+}
+
+// RiderPickupChecked is the rider taking the order out. In a store that
+// checks the ticket first (docs/HANDOFF_CHECK_DESIGN.md), the rider typed
+// its last 3 digits before (RiderCheckTask), or typed is what they typed on
+// a phone without signal, which checked them there: they are checked again
+// here (Q9), and wrong ones take nothing out.
+func (a *App) RiderPickupChecked(ctx context.Context, taskID, riderID int64, typed string) (*Order, error) {
+	if typed != "" {
+		if _, err := a.riderCheckOffline(ctx, taskID, riderID, typed); err != nil {
+			return nil, err
+		}
+	}
 	return a.riderCommand(ctx, taskID, riderID, func(tx pgx.Tx, o *lockedOrder, status string) error {
+		// an order not packed yet, or gone, says so first (handoff)
+		if status == "assigned" && o.Fulfillment == "awaiting_handoff" {
+			need, err := checkNeeded(ctx, tx, o, taskID)
+			if err != nil {
+				return err
+			}
+			if need {
+				return errCheckRequired
+			}
+		}
 		if err := a.handoff(ctx, tx, o, Actor{Type: "rider", ID: riderID}); err != nil {
 			return err
 		}
@@ -764,6 +799,11 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 			amount_received=total - credit_paid WHERE id=$1`, o.ID, ch, name); err != nil {
 			return err
 		}
+		paid, collected = "paid", 0
+	} else if o.Payment == "unpaid" && riderID == 0 && due <= 0 {
+		// an outside courier and nothing to collect at the door (an
+		// order of nothing, the amount to pay set to 0): delivered paid,
+		// nothing taken (PS6, review 4985cb9 C-3)
 		paid, collected = "paid", 0
 	} else if o.Payment == "unpaid" {
 		if riderID == 0 {
@@ -1033,8 +1073,10 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		if err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev); err != nil {
 			return err
 		}
+		// a check of the ticket is the rider's who typed it before it left (§5.6)
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
-			status='assigned', fail_reason='', assigned_at=now(), picked_up_at=NULL, arrived_at=NULL, seen_at=NULL
+			status='assigned', fail_reason='', assigned_at=now(), picked_up_at=NULL, arrived_at=NULL, seen_at=NULL,
+			checked_at=NULL, checked_by=NULL
 			WHERE order_id=$1`,
 			o.ID, riderID); err != nil {
 			return err

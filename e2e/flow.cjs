@@ -4,7 +4,7 @@
 // identity, picks up and delivers with cash -> owner reconciles.
 // Usage: BASE_URL=http://localhost:8080 node e2e/flow.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, checkTicket, customerOrderNo } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -80,6 +80,9 @@ await desk.click('.detail button:has-text("接单")')
 // a rider is given once the order is packed (docs/DISPATCH_DESIGN.md §7.3)
 await desk.waitForSelector('[data-testid=assign-after-pack]')
 if (await desk.locator('.detail select').count()) throw new Error('no rider before the order is packed')
+// one line of steps on the order details: taken, now being made (mockups order-detail-screens)
+await desk.locator('[data-testid=detail-steps] [data-step=accept].done').waitFor()
+await desk.locator('[data-testid=detail-steps] [data-step=cook][aria-current=step]').waitFor()
 await expectStatus('备餐中')   // pushed to the customer page over SSE, no reload
 step('cashier accepted; no rider before packing; customer page updated live to "preparing"')
 
@@ -143,6 +146,8 @@ step('workbench: packed in store; customer sees "waiting for rider", not "out fo
 await desk.waitForSelector('.detail select')
 await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
 await desk.waitForSelector('.detail :text("小王")')
+await desk.locator('[data-testid=detail-rider]:has-text("小王")').waitFor()
+await desk.locator('[data-testid=detail-steps] [data-step=deliver][aria-current=step]').waitFor()
 await rider.locator('[data-testid=rider-busy]').waitFor()   // told about the delivery waiting under the other identity
 step('desk gave the packed order to 小王')
 
@@ -154,6 +159,7 @@ const task = rider.locator(`[data-delivery="${orderNo}"]`)
 await task.waitFor()
 await shot(rider, '08-rider-pickup')
 await task.locator('[data-act=open]').click()
+await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.click('[data-act=pickup]')
 await expectStatus('配送中')
 // a failed attempt: rider reports a problem, the desk sends the order out again
@@ -162,10 +168,12 @@ await rider.click('[data-testid=problem-sheet] button:has-text("联系不上顾�
 await rider.click('[data-act=submit-problem]')
 await expectStatus('配送异常')
 await desk.locator('.detail button:has-text("重新配送")').waitFor()
+await desk.locator('[data-testid=detail-steps] [data-step=deliver].bad').waitFor()
 await shot(desk, '09a-delivery-failed')
 await desk.click('.detail button:has-text("重新配送")')
 await expectStatus('等待骑手取餐')
 await task.locator('[data-act=open]').click()
+await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.click('[data-act=pickup]')
 await expectStatus('配送中')
 step('failed delivery was sent out again')

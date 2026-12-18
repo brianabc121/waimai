@@ -104,6 +104,8 @@ let token = '', keyId = 0
 
 await part('two-step sign-in first, then a key shown once', async () => {
   await desk.goto(BASE + '/merchant/settings')
+  // 设置 starts folded: its arrow shows 开放接口 under it
+  await desk.click(tid('nav-settings-fold'))
   await desk.click(tid('nav-open-api'))
   await desk.waitForURL('**/merchant/open-api')
   await desk.locator(tid('oa-two-step')).waitFor()

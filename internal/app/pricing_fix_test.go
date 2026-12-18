@@ -19,7 +19,7 @@ func pickupDone(t *testing.T, o *app.Order) *app.Order {
 	}
 	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, staff)
 	noErr(t, err)
-	o, err = a.StaffHandoff(ctx, o.ID, staff)
+	o, err = checkedHandoff(a, ctx, o.ID, staff)
 	noErr(t, err)
 	return o
 }

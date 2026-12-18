@@ -1,4 +1,4 @@
-.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check
+.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check review-status review-plan review-record review-prs
 
 # Tests need a real PostgreSQL: TEST_DATABASE_URL=postgres://.../waimai_test
 test:
@@ -20,6 +20,25 @@ balance-check: pricing-check
 # 对一个真实数据库（DATABASE_URL）做只读的逐单重放验算，默认最近 30 天，DAYS=0 为全部。
 pricing-check-db:
 	go run ./cmd/pricecheck -days $(or $(DAYS),30)
+
+# 代码审查台账（docs/reviews/，docs/CODE_REVIEW_DESIGN.md）：只读 git 和 docs/reviews/，不碰数据库。
+# 在最新 main 上跑；REV= 可以换成别的提交。
+#   make review-status                                    还有多少没审：只审新增、全局重审各多大，按块、按 PR
+#   make review-plan MODE=new|full|pick [ID=R11] [PLAN=目录] [CHUNKS=B01,F02] [PRS=483-493]
+#   make review-record PLAN=目录 DONE=all|B01,B02 [INCOMPLETE=B05] [FINISH=1]   写 docs/reviews/coverage/R11.json
+#   make review-prs [SINCE=R7]                            上次全局重审之后每个 PR 还有多少没审
+REVIEW = go run ./tools/reviewscope
+review-status:
+	$(REVIEW) status -rev '$(or $(REV),HEAD)'
+
+review-plan:
+	$(REVIEW) plan -rev '$(or $(REV),HEAD)' -mode '$(or $(MODE),new)' -id '$(ID)' -out '$(PLAN)' -chunks '$(CHUNKS)' -prs '$(PRS)'
+
+review-record:
+	$(REVIEW) record -plan '$(PLAN)' -done '$(DONE)' -incomplete '$(INCOMPLETE)' $(if $(FINISH),-finish)
+
+review-prs:
+	$(REVIEW) prs -rev '$(or $(REV),HEAD)' -since '$(SINCE)'
 
 build:
 	go build -o bin/ ./cmd/...
@@ -92,6 +111,7 @@ e2e:
 	$(E2E_NODE) e2e/addressbook.cjs
 	$(E2E_NODE) e2e/placename.cjs
 	$(E2E_NODE) e2e/manualaddress.cjs
+	$(E2E_NODE) e2e/orderpicture.cjs
 	$(E2E_NODE) e2e/deliverystats.cjs
 	$(E2E_NODE) e2e/menuimport.cjs
 	$(E2E_NODE) e2e/coupons.cjs

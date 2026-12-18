@@ -5,37 +5,13 @@
 // Drawn here on a canvas; nothing is sent.
 import QRCode from 'qrcode'
 import { t } from '../../i18n'
+import { lines } from '../../canvasText'
 
 const W = 750, PAD = 48
 const RED = '#a02c20', CREAM = '#fbf3e6', INK = '#3b1d14', MUTED = '#8a6a55', GOLD = '#f4cf73'
 const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif'
 
 export interface NewsImageIn { title: string; dek: string; section: string; place?: string; date: string; cover?: string; link: string }
-
-// punctuation that does not begin a line: it hangs at the end of the one before
-const NO_START = '，。、；：！？）」』”’》,.;:!?)%'
-
-// lines breaks text to the width, a character at a time (Chinese has no
-// spaces), at most max lines, the last one cut with "…"
-export function lines(measure: (s: string) => number, text: string, width: number, max: number): string[] {
-  const out: string[] = []
-  let line = ''
-  const chars = [...text.replace(/\s+/g, ' ').trim()]
-  for (let i = 0; i < chars.length; i++) {
-    const next = line + chars[i]
-    if (measure(next) <= width || line && NO_START.includes(chars[i])) { line = next; continue }
-    if (out.length === max - 1) {
-      let cut = line
-      while (cut && measure(cut + '…') > width) cut = cut.slice(0, -1)
-      out.push(cut + '…')
-      return out
-    }
-    out.push(line)
-    line = chars[i] === ' ' ? '' : chars[i]
-  }
-  if (line) out.push(line)
-  return out
-}
 
 function picture(src: string): Promise<HTMLImageElement | null> {
   return new Promise(resolve => {

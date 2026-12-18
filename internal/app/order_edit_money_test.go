@@ -389,7 +389,7 @@ func (g *gzShop) readyAndOut(t *testing.T, o *app.Order) *app.Order {
 	noErr(t, err)
 	o, err = a.AssignRider(ctx, o.ID, g.rider1, g.staff)
 	noErr(t, err)
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, g.rider1)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, g.rider1)
 	noErr(t, err)
 	return o
 }
@@ -419,7 +419,7 @@ func TestPricingSampleGZS7_FailedThenAnotherArea(t *testing.T) {
 	checked(t, "GZ-S7 moved after the failure", o.ID)
 	o, err = a.Redeliver(ctx, o.ID, g.rider1, g.staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, g.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, g.rider1)
 	noErr(t, err)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, g.rider1, 41900)
 	noErr(t, err)

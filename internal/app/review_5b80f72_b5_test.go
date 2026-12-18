@@ -83,7 +83,7 @@ func TestReviewB5RedeliverPushAndReason(t *testing.T) {
 		noErr(t, err)
 	}
 	o := s.packed(t, s.rider1)
-	_, err := a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err := checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	_, err = a.RiderFail(ctx, o.Delivery.ID, s.rider1, "nobody home")
 	noErr(t, err)
@@ -98,7 +98,7 @@ func TestReviewB5RedeliverPushAndReason(t *testing.T) {
 	if pushes(s.rider2) != before2+1 || pushes(s.rider1) != before1+1 {
 		t.Fatalf("pushes: rider2 %d→%d, rider1 %d→%d", before2, pushes(s.rider2), before1, pushes(s.rider1))
 	}
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider2)
 	noErr(t, err)
 	_, err = a.RiderFail(ctx, o.Delivery.ID, s.rider2, "wrong address")
 	noErr(t, err)
@@ -265,7 +265,7 @@ func TestReviewB5PickupsAtOnce(t *testing.T) {
 			wg.Add(1)
 			go func(i int, o *app.Order) {
 				defer wg.Done()
-				_, errs[i] = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+				_, errs[i] = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 			}(i, o)
 		}
 		wg.Wait()
@@ -295,7 +295,7 @@ func TestReviewB5TripPlannedAgain(t *testing.T) {
 	o1 := s.packed(t, s.rider1)
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET dest_lat=$2, dest_lng=$3 WHERE id=$1`, o1.ID, lat+0.01, lng)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o1.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o1.Delivery.ID, s.rider1)
 	noErr(t, err)
 	tr := tripsOf(t, s.rider1)[0]
 	_, err = a.DB.Exec(ctx, `INSERT INTO rider_tracks (user_id, lat, lng, accuracy, at) VALUES ($1,$2,$3,10,$4)`,
@@ -312,7 +312,7 @@ func TestReviewB5TripPlannedAgain(t *testing.T) {
 	o2 := s.packed(t, s.rider1)
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET dest_lat=$2, dest_lng=$3 WHERE id=$1`, o2.ID, lat-0.02, lng)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o2.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o2.Delivery.ID, s.rider1)
 	noErr(t, err)
 	if all := tripsOf(t, s.rider1); len(all) != 1 {
 		t.Fatalf("%d trips", len(all))
@@ -332,7 +332,7 @@ func TestReviewB5QuietTripLeavesLoading(t *testing.T) {
 	_, err := a.DB.Exec(ctx, `UPDATE branches SET lat=$2, lng=$3 WHERE id=$1`, s.branchID, lat, lng)
 	noErr(t, err)
 	o := s.packed(t, s.rider1)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	tr := tripsOf(t, s.rider1)[0]
 	_, err = a.DB.Exec(ctx, `INSERT INTO rider_tracks (user_id, lat, lng, accuracy, at) VALUES ($1,$2,$3,10,$4)`,
@@ -521,7 +521,7 @@ func TestReviewB5ManagerEndsShiftEndsTrip(t *testing.T) {
 	s := newStore(t, true)
 	ctx, a := context.Background(), testApp
 	o := s.packed(t, s.rider1)
-	_, err := a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err := checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	_, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, o.Totals.Total)
 	noErr(t, err)

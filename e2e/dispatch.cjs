@@ -12,6 +12,7 @@
 // Usage: BASE_URL=http://localhost:8080 node e2e/dispatch.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { checkSheet } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -156,8 +157,9 @@ await settings.click()
 await row(C).locator('input[type=checkbox]').check()
 await desk.locator(`${tid('dp-warn')}:has-text("超过每趟 2 单")`).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-03-trip-warning.png` })
-// the rider is at the counter: assign and hand over at once
+// the rider is at the counter: assign and hand over at once, the bag's ticket typed first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 await desk.click(tid('dp-assign-go'))
+await checkSheet(desk, [C])
 await row(C).and(desk.locator('[data-col=right]')).waitFor()
 await desk.locator(`[data-group="${tasks[0].delivery.rider_name}"]`).waitFor()
 step('a third order warns over 2 a trip, and goes out at once with "assign and hand over"')
@@ -181,8 +183,14 @@ await row(C).locator('.old:has-text("3F")').waitFor()
 step(`${C.public_no}: the unit changed after a rider had it, marked, the old one struck out`)
 
 // ---- on the road, then reported failed by the store for the rider ----
+// at the counter rider1 types the last 3 digits on the bag's ticket, then sets off (docs/HANDOFF_CHECK_DESIGN.md §5.3)
+const setOff = async (task, o) => {
+  const c = await api(riders.rider1, 'POST', `/rider/tasks/${task}/check`, { digits: o.order_no.slice(-3) })
+  expect(c.ok, `the ticket of ${o.public_no} checks: ${JSON.stringify(c)}`)
+  await api(riders.rider1, 'POST', `/rider/tasks/${task}/pickup`, {})
+}
 const taskA = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
-await api(riders.rider1, 'POST', `/rider/tasks/${taskA}/pickup`, {})
+await setOff(taskA, A)
 await row(A).and(desk.locator('[data-col=right]')).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-04-on-the-road.png` })
 await row(A).locator(tid('dp-fail')).click()
@@ -191,12 +199,13 @@ await desk.screenshot({ path: `${SHOTS}/dsp-05-fail-sheet.png` })
 await desk.click(`${tid('dp-fail-sheet')} [data-reason=unreachable]`)
 await desk.click(tid('dp-fail-go'))
 await row(A).and(desk.locator('[data-col=mid]')).waitFor()
-await row(A).locator(tid('dp-redeliver')).waitFor()
-step(`${A.public_no} reported failed for the rider: back in the middle, to send again`)
+// sent again with the rider it had, named on the button (review 4985cb9 F2-1)
+await row(A).locator(`${tid('dp-redeliver')}:has-text("重新配送给 ${tasks[0].delivery.rider_name}")`).waitFor()
+step(`${A.public_no} reported failed for the rider: back in the middle, to send again with them`)
 
 // ---- second batch: rider1 back at the store, the desk confirms for them and takes the cash in ----
 const taskC = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === C.public_no).delivery.id
-await api(riders.rider1, 'POST', `/rider/tasks/${taskC}/pickup`, {})
+await setOff(taskC, C)
 await row(C).and(desk.locator('[data-col=right]')).waitFor()
 const cNow = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).orders.find(o => o.id === C.id)
 expect(cNow.payment_status === 'unpaid' && cNow.due > 0, `${C.public_no} is cash on delivery`)
@@ -211,6 +220,26 @@ await desk.screenshot({ path: `${SHOTS}/dsp-08-back.png` })
 await sheet.locator(tid('dp-back-go')).click()
 await sheet.locator(tid('dp-back-held')).waitFor()
 await row(C).waitFor({ state: 'detached' })
+// closed before the cash: the board was read again, yet it says how many were confirmed (review 4985cb9 F2-3)
+await sheet.locator(tid('dp-back-close')).click()
+await desk.locator(`${tid('dp-toast')}:has-text("确认 1 单")`).waitFor()
+await sheet.waitFor({ state: 'detached' })
+// A goes out again with rider1, who still holds C's cash
+await row(A).locator(tid('dp-redeliver')).click()
+await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
+const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
+await setOff(taskA2, A)
+await row(A).and(desk.locator('[data-col=right]')).waitFor()
+// the card's hand-in takes the cash alone: A, still on the road, is not confirmed for it (review 4985cb9 F2-2)
+// the riders are in the queue dialog now (§22); rider1 is on the road, under "other riders"
+await nextHint.click()
+const r1card = queue.locator('[data-rider=rider1]')
+await r1card.or(queue.locator(tid('dp-off'))).first().waitFor()
+if (!(await r1card.isVisible())) await queue.locator(tid('dp-off')).click()
+await r1card.locator(tid('dp-rider-hand-in')).click()
+await sheet.locator(tid('dp-back-held')).waitFor()
+expect(!(await sheet.locator(`[data-back="${A.public_no}"]`).count()) && !(await sheet.locator(tid('dp-back-go')).count()),
+  `the card's hand-in lists no order on the road: ${A.public_no} not confirmed`)
 const held = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held
 expect(held >= cNow.due, `rider1 holds at least ${C.public_no}'s cash: ${held}`)
 // counted wrong: no hand-in, the difference said
@@ -224,10 +253,19 @@ await desk.locator(`${tid('dp-toast')}:has-text("交回")`).waitFor()
 await sheet.waitFor({ state: 'detached' })
 expect((await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held === 0,
   'rider1 holds nothing after the hand-in')
+// the queue dialog comes back after the hand-in: close it
+await queue.waitFor()
+await desk.keyboard.press('Escape')
+await queue.waitFor({ state: 'detached' })
 const cash = (await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.find(c => c.order_id === C.id)
 expect(cash && cash.rider_id === tasks[0].delivery.rider_id && cash.reconcile_status === 'reconciled' && cash.amount_returned === cNow.due,
   `${C.public_no}'s cash is rider1's and handed in: ${JSON.stringify(cash)}`)
-step(`rider1 back: ${C.public_no} confirmed delivered at the desk, the cash rider1 held handed in with one tap (counted wrong first: refused)`)
+const aNow = await api(desk, 'GET', `/merchant/orders/${A.id}`)
+expect(aNow.fulfillment_status === 'out_for_delivery' && aNow.payment_status === 'unpaid', `${A.public_no} still on the road, unpaid: ${aNow.fulfillment_status}`)
+// A comes back again: as it was
+await api(riders.rider1, 'POST', `/rider/tasks/${taskA2}/fail`, { reason: 'nobody home' })
+await row(A).and(desk.locator('[data-col=mid]')).waitFor()
+step(`rider1 back: ${C.public_no} confirmed delivered at the desk; ${A.public_no} sent again with rider1; the card's hand-in took the cash he held with one tap (counted wrong first: refused), ${A.public_no} on the road untouched`)
 
 // ---- an outside courier: only an order with nothing to collect at the door (PS5), the fee kept apart ----
 const opts = await api(desk, 'GET', `/merchant/branches/${bid}/pay-options`)
@@ -252,6 +290,10 @@ await cr.locator('[data-service=Lalamove]').click()
 await cr.locator(tid('dp-courier-ref')).fill(`LLM-${uniq}`)
 await cr.locator(tid('dp-courier-fee')).fill('95')
 await cr.locator(tid('dp-courier-track')).fill('https://share.lalamove.com/e2e')
+// the bag handed to the courier: its ticket's 3 digits first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+expect(await cr.locator(tid('dp-courier-go')).isDisabled(), 'no courier before the ticket is checked')
+await cr.locator(`[data-hc-row="${E.id}"] ${tid('hc-input')}`).fill(E.order_no.slice(-3))
+await cr.locator(`[data-hc-row="${E.id}"][data-state=ok]`).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-10-courier.png` })
 await cr.locator(tid('dp-courier-go')).click()
 await cr.waitFor({ state: 'detached' })
@@ -270,8 +312,9 @@ const eDone = await api(desk, 'GET', `/merchant/orders/${E.id}`)
 expect(eDone.fulfillment_status === 'delivered' && eDone.payment_status === 'paid', `${E.public_no} delivered, paid: ${eDone.fulfillment_status} ${eDone.payment_status}`)
 expect(!(await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.some(c => c.order_id === E.id), 'no cash for an order a courier took')
 // cash to collect at the door: refused by the server too
-const refused = await desk.evaluate(async (id) => (await fetch(`/api/v1/merchant/orders/${id}/courier`, { method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' }, body: JSON.stringify({ service: 'Lalamove', fee: 0 }) })).json(), F.id)
+const refused = await desk.evaluate(async ([id, digits]) => (await fetch(`/api/v1/merchant/orders/${id}/courier`, { method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' }, body: JSON.stringify({ service: 'Lalamove', fee: 0, check_digits: digits }) })).json(),
+  [F.id, F.order_no.slice(-3)])
 expect(refused.error?.code === 'NOT_PAID', 'an order with cash to collect never goes with a courier: ' + JSON.stringify(refused))
 step(`${E.public_no} (paid) sent with Lalamove, fee ₱95 kept apart, delivered with one tap; ${F.public_no} (cash at the door) refused`)
 
