@@ -117,7 +117,7 @@ extend({
   'dv.e.CHECK_REQUIRED': ['门店开了“出发前核对订单号”：外卖单交出时要带 check_digits（袋子上小票的订单编号后 3 位）', 'The store checks the ticket before a delivery leaves: send check_digits, the last 3 digits of the order number on the bag\'s ticket'],
   'dv.e.CHECK_DIGITS': ['check_digits 要是 3 位数字', 'check_digits is 3 digits'],
   'dv.e.CHECK_WRONG': ['check_digits 不是这一单小票上的号：拿错袋子了，没有交出', 'check_digits is not this order\'s ticket: the wrong bag, nothing was handed over'],
-  'dv.e.CHECK_WAIT': ['连续 5 次 check_digits 不对：等 1 分钟（details.wait_until）再试', 'check_digits wrong 5 times in a row: wait a minute (details.wait_until)'],
+  'dv.e.CHECK_WAIT': ['连续 5 次 check_digits 不对：等 1 分钟再试，能试的时间看 details.wait_until', 'check_digits wrong 5 times in a row: wait a minute; details.wait_until says till when'],
   'dv.e.QUOTE_CHANGED': ['金额和你报价时不一样了：重新报价', 'The money is not what was quoted: quote again'],
   'dv.e.RATE_LIMITED': ['超过额度：按 Retry-After 等', 'Over a limit: wait as Retry-After says'],
   'dv.e.SERVER_BUSY': ['服务器忙：按 Retry-After 等', 'The servers are busy: wait as Retry-After says'],
