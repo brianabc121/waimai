@@ -12,13 +12,12 @@ import { OUTSIDE_COLOR } from '../workShifts'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
-import KitchenNote from './KitchenNote.vue'
 import MxIcon from './MxIcon.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
-import { both, has, minutesSince, money, reasonText, t, whenText } from '../i18n'
+import { both, has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
 import { useLive } from '../live'
 import { can, session } from '../session'
 import type { Adjust, AdjustPreview, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
@@ -52,7 +51,7 @@ import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
 import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
-import { orderNoteText } from '../notes'
+import { lineTagRows, orderNoteText } from '../notes'
 import { dayOf } from './staff/time'
 import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
@@ -522,7 +521,72 @@ const moneyLogOpen = ref(false)
 const moneyLogBox = ref<HTMLElement | null>(null)
 const detailOptions = computed(() => !!selected.value && (can('order.view') || canCancel(selected.value) ||
   canAdjust(selected.value) || canRecordPay(selected.value) || canSpendCredit(selected.value)))
-const detailProgress = computed(() => selected.value && scope.value === 'active' ? readyTag(selected.value) : null)
+// ---- the order details (docs/mockups/order-detail-screens) ----
+// a clock time in the store's time zone: "14:05"
+const hm = (iso: string | null | undefined, tz?: string) =>
+  iso ? new Date(iso).toLocaleTimeString('en-GB', { timeZone: tz || undefined, hour: '2-digit', minute: '2-digit' }) : ''
+// a line's choices one group a row ("规格  大份", "加料  鸡蛋 ×2 · 青菜"), then its tags and note (KitchenNote's rows)
+type LineRow = { title: string; text: string; note?: boolean }
+function lineRows(it: OrderItem): LineRow[] {
+  const rows: LineRow[] = []
+  for (const o of it.options) {
+    const title = pick(o.group, o.group_en), name = pick(o.name, o.name_en)
+    const r = rows.find(r => r.title === title)
+    if (r) r.text += ' · ' + name; else rows.push({ title, text: name })
+  }
+  for (const r of lineTagRows(it)) rows.push({ title: r.title || t('note'), text: r.names.join(r.note ? ' · ' : ' '), note: r.note })
+  return rows
+}
+const lineTotals = (o: Order) => {
+  const live = o.items.filter(i => i.prep_status !== 'cancelled')
+  return { k: live.length, n: live.reduce((n, i) => n + i.qty, 0) }
+}
+// the customer and delivery cards: where it goes, the store's number for the day, who to call
+const infoCards = computed(() => {
+  const o = selected.value
+  if (!o) return false
+  const address = o.service_type === 'delivery' && (!o.platform || !!o.address_line)
+  const seq = !o.platform && (!!o.day_seq || o.acceptance_status === 'pending')
+  return address || seq || !o.platform || !!o.customer_name
+})
+const detailTools = computed(() => !!selected.value && ((editable(selected.value) && can('order.edit')) || can('order.view')))
+// one row of steps in place of the status in four places: taken, made, packed, on the way, there
+type Step = { key: string; label: string; sub: string; state: 'done' | 'cur' | 'bad' | ''; count?: boolean }
+function stepsOf(o: Order): Step[] | null {
+  if ((o.kind ?? 'goods') !== 'goods' || !['delivery', 'pickup', 'dine_in'].includes(o.service_type)) return null
+  if (o.acceptance_status !== 'pending' && o.acceptance_status !== 'accepted') return null
+  const tz = o.timezone, f = o.fulfillment_status, taken = o.acceptance_status === 'accepted'
+  const prog = readyTag(o)
+  const out: Step[] = [taken
+    ? { key: 'accept', label: t('odx.accept'), sub: hm(o.accepted_at, tz), state: 'done' }
+    : { key: 'accept', label: t('odx.accept'), sub: t('a.pending'), state: 'cur' }]
+  const packed = o.packing_status === 'packed' || f !== 'none'
+  const cooked = taken && (packed || !prog || prog.ready >= prog.total)
+  out.push({ key: 'cook', label: t('odx.cook'), sub: prog ? t('kp.order_tag', { a: prog.ready, b: prog.total }) : '',
+    state: cooked ? 'done' : taken ? 'cur' : '', count: !!prog })
+  if (o.service_type === 'dine_in') {
+    const paid = o.payment_status === 'paid' || f === 'dined'
+    out.push({ key: 'paid', label: t('odx.paid'), sub: '', state: paid ? 'done' : cooked ? 'cur' : '' })
+    return out
+  }
+  out.push({ key: 'pack', label: t('odx.pack'), sub: packed ? hm(o.packed_at, tz) : cooked ? t('p.ready_to_pack') : '',
+    state: packed ? 'done' : cooked ? 'cur' : '' })
+  if (o.service_type === 'pickup') {
+    out.push({ key: 'picked', label: t('odx.picked'), sub: f === 'picked_up' ? hm(o.completed_at, tz) : f === 'awaiting_pickup' ? t('f.awaiting_pickup') : '',
+      state: f === 'picked_up' ? 'done' : f === 'awaiting_pickup' ? 'cur' : '' })
+    return out
+  }
+  const deliver: Step = { key: 'deliver', label: t('odx.deliver'), sub: '', state: '' }
+  if (f === 'awaiting_handoff') { deliver.state = 'cur'; deliver.sub = o.delivery ? t('f.awaiting_handoff') : t('odx.no_rider') }
+  else if (f === 'out_for_delivery') { deliver.state = 'cur'; deliver.sub = t('odx.left', { time: hm(o.handed_off_at, tz) }) }
+  else if (f === 'arrived') { deliver.state = 'cur'; deliver.sub = t('f.arrived') }
+  else if (f === 'delivery_failed') { deliver.state = 'bad'; deliver.sub = t('f.delivery_failed') }
+  else if (f === 'delivered') { deliver.state = 'done'; deliver.sub = hm(o.handed_off_at, tz) }
+  out.push(deliver)
+  out.push({ key: 'delivered', label: t('odx.delivered'), sub: f === 'delivered' ? hm(o.completed_at, tz) : '', state: f === 'delivered' ? 'done' : '' })
+  return out
+}
+const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || voidDone.value || editing.value || hc.sheet.value ||
   (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value))))
@@ -742,35 +806,61 @@ const guideCard = computed(() => {
     <div v-if="selected" class="detail-mask" @click.self="closeOrder">
       <section id="desk-order-detail" :key="selected.id" class="detail card" role="dialog" aria-modal="true" aria-labelledby="desk-order-title"
         :inert="sheetOpen" @click.capture="dismissDetailActions" @keydown.esc.stop="onDetailEscape" @keydown.tab="keepFocus">
+        <!-- two lines: the store's number and what kind of order, then the order number (mockups order-detail-screens 02) -->
         <header class="detail-head">
-          <div class="detail-identity">
-            <span class="detail-kicker">{{ t('ol.detail') }}</span>
+          <div class="detail-top">
             <div class="detail-title">
               <h2 id="desk-order-title"><span v-if="selected.day_seq" class="oseq" data-testid="detail-seq">{{ seqText(selected) }}</span>{{ selected.public_no }}</h2>
-              <span class="tag" :class="selected.acceptance_status === 'accepted' ? 'ok' : accTag(selected.acceptance_status)">{{ t('a.' + selected.acceptance_status) }}</span>
+              <span v-if="!detailSteps" class="tag" :class="selected.acceptance_status === 'accepted' ? 'ok' : accTag(selected.acceptance_status)" data-testid="detail-status">{{ t('a.' + selected.acceptance_status) }}</span>
               <BrandTag :name="selected.brand_name" :color="selected.brand_color" />
             </div>
-            <div class="detail-meta">
-              <span>{{ svcText(selected) }}</span>
-              <span v-if="selected.order_source" data-testid="detail-order-source">{{ t('vo.tag', { s: srcText(selected.order_source) }) }}</span>
-              <span v-else-if="!selected.platform">{{ typeLabel(selected) }}</span>
-              <time :datetime="selected.created_at" data-testid="detail-ordered-at">{{ shortStamp(selected.created_at, selected.timezone, true) }}</time>
-              <span v-if="selected.shift_day" class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span>
+            <div class="detail-head-actions">
+              <a class="btn small detail-print" :href="`/ticket/${selected.id}`" target="_blank" rel="noopener" :title="t('print')" :aria-label="t('print')">
+                <MxIcon name="print" :size="16" /><span class="detail-print-text">{{ t('print') }}</span></a>
+              <button ref="detailClose" type="button" class="btn small detail-close" :aria-label="t('close')" :title="t('close')"
+                data-testid="order-back" @click="closeOrder">×</button>
             </div>
-            <OrderNoLine :no="selected.order_no" />
-            <div v-if="selected.details_changed_at" class="small muted" data-testid="reprint-hint">🖨 {{ t('oe.reprint') }}</div>
           </div>
-          <div class="detail-head-actions">
-            <a class="btn small" :href="`/ticket/${selected.id}`" target="_blank" rel="noopener">{{ t('print') }}</a>
-            <button ref="detailClose" type="button" class="btn small detail-close" :aria-label="t('close')" :title="t('close')"
-              data-testid="order-back" @click="closeOrder">×</button>
+          <div class="detail-meta">
+            <span>{{ svcText(selected) }}</span>
+            <span v-if="selected.order_source" data-testid="detail-order-source">{{ t('vo.tag', { s: srcText(selected.order_source) }) }}</span>
+            <span v-else-if="!selected.platform">{{ typeLabel(selected) }}</span>
+            <span><time :datetime="selected.created_at" data-testid="detail-ordered-at">{{ shortStamp(selected.created_at, selected.timezone, true) }}</time></span>
+            <span v-if="selected.shift_day"><span class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span></span>
+            <span v-if="selected.order_no" class="detail-no-at"><OrderNoLine class="detail-no" :no="selected.order_no" icon /></span>
           </div>
+          <div v-if="selected.details_changed_at" class="small muted detail-reprint" data-testid="reprint-hint">🖨 {{ t('oe.reprint') }}</div>
         </header>
         <div class="detail-scroll">
+          <!-- where the order is: one line of steps instead of four places (mockup 01, problem 1) -->
+          <ol v-if="detailSteps" class="detail-steps" data-testid="detail-steps">
+            <li v-for="s in detailSteps" :key="s.key" class="detail-step" :class="s.state" :data-step="s.key" :aria-current="s.state === 'cur' || s.state === 'bad' ? 'step' : undefined">
+              <span class="detail-step-dot" aria-hidden="true"><MxIcon v-if="s.state === 'done'" name="check" :size="12" /></span>
+              <span class="detail-step-label">{{ s.label }}</span>
+              <router-link v-if="s.key === 'cook' && s.count && scope === 'active' && can('order.progress')" class="detail-step-sub" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">{{ s.sub }} ›</router-link>
+              <span v-else-if="s.sub" class="detail-step-sub">{{ s.sub }}</span>
+            </li>
+          </ol>
+          <div v-if="selected.delivery" class="detail-rider-row" data-testid="detail-rider">
+            <span class="detail-rider-icon" aria-hidden="true"><MxIcon name="bike" :size="16" /></span>
+            <span><span class="muted">{{ t('rider') }}</span> <b>{{ selected.delivery.rider_name }}</b></span>
+            <span v-if="!detailSteps" class="tag">{{ t('f.' + selected.fulfillment_status) }}</span>
+            <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
+            <span v-if="selected.handed_off_at && selected.fulfillment_status !== 'awaiting_handoff'" class="muted small">{{ t('odx.left', { time: hm(selected.handed_off_at, selected.timezone) }) }}</span>
+            <span class="detail-rider-links">
+              <a v-if="selected.delivery.rider_phone" class="detail-link quiet" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a>
+              <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="detail-link" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">
+                <MxIcon name="chat" :size="14" />{{ t('rcd.open_chat') }}</router-link>
+              <span v-if="selected.delivery.proof_at" data-testid="proof-row"><a class="detail-link quiet" :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></span>
+            </span>
+          </div>
           <div class="detail-messages stack">
             <div v-if="error" class="banner bad" role="alert">{{ error }}</div>
             <div v-else-if="approvedBy" class="banner ok" data-testid="approved-by">{{ approvedBy }}</div>
             <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
+            <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
+              <a v-if="selected.delivery.rider_phone" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a></div>
+            <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
               <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>
               <div v-if="selected.aftersale.detail" style="white-space:pre-wrap">{{ selected.aftersale.detail }}</div>
@@ -792,57 +882,76 @@ const guideCard = computed(() => {
             <div v-if="selected.relay_id" class="banner info" data-testid="relay-banner">{{ t('od.relay_from', { title: selected.relay_title ?? '' }) }}</div>
             <div v-if="selected.scheduled_for" class="banner info">{{ t(selected.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} <b>{{ whenText(selected.scheduled_for, selected.timezone) }}</b>
               <span v-if="selected.release_at"> · {{ t('kitchen_from') }} {{ whenText(selected.release_at, selected.timezone) }}</span></div>
+            <template v-if="failed(selected)">
+              <div class="banner warn">{{ t('failed_hint') }}</div>
+              <div class="row wrap">
+                <select :value="redeliverTo || selected.delivery?.rider_id || 0" :aria-label="t('choose_rider')" style="flex:1 1 160px" @change="redeliverTo = Number(($event.target as HTMLSelectElement).value)">
+                  <option :value="0">—</option>
+                  <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
+                </select>
+                <button class="btn primary" @click="redeliver(selected)">{{ t('redeliver') }}</button>
+              </div>
+              <button class="btn danger" style="align-self:flex-start" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
+            </template>
           </div>
 
-          <div v-if="!selected.platform || selected.customer_name || selected.address_line" class="detail-info">
-            <section v-if="selected.service_type === 'delivery' && (!selected.platform || selected.address_line)" class="detail-address" data-testid="detail-address">
-              <div class="detail-address-title">
-                <h3>{{ t('od.address') }}</h3>
-                <span v-if="selected.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(selected.zone_name) }">{{ selected.zone_name }}</span>
-              </div>
-              <AddrText v-if="selected.address_line" :o="selected" />
-              <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
-                <span v-if="addrMarked(selected)" class="tag bad">{{ t('oe.tag.addr') }}</span>
-                {{ t('oe.old_addr') }}: <s>{{ oldAddrText(selected) }}</s> <span class="muted">· {{ t('oe.old_at', { time: whenText(selected.old_address.at, selected.timezone) }) }}</span>
-                <template v-if="addrMarked(selected)"> · <b :style="{ color: selected.old_address.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="old-address-rider">{{ selected.old_address.rider_seen_at ? t('oe.rider_seen', { time: whenText(selected.old_address.rider_seen_at, selected.timezone) }) : t('oe.rider_unseen') }}</b></template></div>
-              <div v-if="selected.zone_distance_m"><span class="tag warn" data-testid="outside-zone">{{ t('outside_zone', { n: selected.zone_distance_m }) }}</span></div>
-              <div v-if="selected.address_note" class="small muted">{{ t('address_note') }} · {{ selected.address_note }}</div>
-              <div v-if="selected.dest_lat != null || selected.address_photo" class="detail-links">
-                <a v-if="selected.dest_lat != null" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }} <span aria-hidden="true">↗</span></a>
-                <span v-if="selected.address_photo" data-testid="door-photo"><a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.door_photo') }}</a></span>
-              </div>
-            </section>
-            <section v-else-if="!selected.platform && (selected.day_seq || selected.acceptance_status === 'pending')" class="detail-address">
-              <h3>{{ t('sq.seq') }}</h3>
-              <div v-if="selected.day_seq" data-testid="detail-seq-day"><b>{{ seqText(selected) }}</b> <span class="small muted">· {{ t('sq.biz_day', { day: (selected.seq_day ?? '').slice(5) }) }}</span></div>
-              <div v-else class="small muted">{{ t('sq.no_seq') }}</div>
-            </section>
-            <section v-if="!selected.platform || selected.customer_name" class="detail-contact">
-              <h3>{{ t('ch.info_open') }}</h3>
-              <div v-if="contactName(selected) || contactPhone(selected)" class="detail-contact-name" data-testid="order-contact">
-                <b v-if="contactName(selected)">{{ contactName(selected) }}</b>
-                <a v-if="contactPhone(selected)" :href="'tel:' + contactPhone(selected)">{{ contactPhone(selected) }}</a>
-              </div>
-              <div v-if="selected.contact_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ selected.customer_phone }}</div>
-              <div v-if="selected.member_no || selected.placed_by" class="detail-contact-meta small muted" :data-testid="selected.order_source ? 'by-staff' : undefined">
-                <span v-if="selected.member_no">{{ t('vo.member_no') }} <b>{{ memberNo(selected) }}</b></span>
-                <span v-if="selected.placed_by">{{ t('vo.placed_by') }} {{ selected.placed_by }}</span>
-              </div>
-              <div v-if="contactApps(selected).length" class="small muted" data-testid="order-im">
-                <span v-for="(c, i) in contactApps(selected)" :key="c.field"><template v-if="i"> · </template>{{ c.label }} <b>{{ c.value }}</b></span>
-              </div>
-              <div v-if="selected.service_type !== 'dine_in' && !selected.platform" class="detail-links">
-                <router-link data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }">{{ t('ch.contact_customer') }} <span aria-hidden="true">↗</span></router-link>
-              </div>
-            </section>
-          </div>
+          <!-- who and where, with 改资料 and 改动记录 beside the title, the notes under it (problems 4, 7) -->
+          <section v-if="infoCards || detailTools || orderNoteText(selected) || selected.staff_note" class="detail-info" aria-labelledby="detail-info-title">
+            <div class="detail-section-head detail-info-head">
+              <h3 id="detail-info-title">{{ t(selected.service_type === 'delivery' ? 'odx.people' : 'customer') }}</h3>
+              <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
+              <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" class="detail-log" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" :currency="selected.currency" />
+            </div>
+            <div v-if="infoCards" class="detail-cards">
+              <section v-if="selected.service_type === 'delivery' && (!selected.platform || selected.address_line)" class="detail-card detail-address" data-testid="detail-address">
+                <div class="detail-card-head">
+                  <MxIcon name="pin" :size="14" /><h4>{{ t('od.address') }}</h4>
+                  <span v-if="selected.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(selected.zone_name) }">{{ selected.zone_name }}</span>
+                </div>
+                <AddrText v-if="selected.address_line" class="detail-card-main" :o="selected" />
+                <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
+                  <span v-if="addrMarked(selected)" class="tag bad">{{ t('oe.tag.addr') }}</span>
+                  {{ t('oe.old_addr') }}: <s>{{ oldAddrText(selected) }}</s> <span class="muted">· {{ t('oe.old_at', { time: whenText(selected.old_address.at, selected.timezone) }) }}</span>
+                  <template v-if="addrMarked(selected)"> · <b :style="{ color: selected.old_address.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="old-address-rider">{{ selected.old_address.rider_seen_at ? t('oe.rider_seen', { time: whenText(selected.old_address.rider_seen_at, selected.timezone) }) : t('oe.rider_unseen') }}</b></template></div>
+                <div v-if="selected.zone_distance_m"><span class="tag warn" data-testid="outside-zone">{{ t('outside_zone', { n: selected.zone_distance_m }) }}</span></div>
+                <div v-if="selected.address_note" class="small muted">{{ t('address_note') }} · {{ selected.address_note }}</div>
+                <div v-if="selected.dest_lat != null || selected.address_photo" class="detail-links">
+                  <a v-if="selected.dest_lat != null" class="detail-link" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }} <span aria-hidden="true">↗</span></a>
+                  <span v-if="selected.address_photo" data-testid="door-photo"><a class="detail-link quiet" :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.door_photo') }}</a></span>
+                </div>
+              </section>
+              <section v-else-if="!selected.platform && (selected.day_seq || selected.acceptance_status === 'pending')" class="detail-card detail-address">
+                <div class="detail-card-head"><h4>{{ t('sq.seq') }}</h4></div>
+                <div v-if="selected.day_seq" class="detail-card-main" data-testid="detail-seq-day"><b>{{ seqText(selected) }}</b> <span class="small muted">· {{ t('sq.biz_day', { day: (selected.seq_day ?? '').slice(5) }) }}</span></div>
+                <div v-else class="small muted">{{ t('sq.no_seq') }}</div>
+              </section>
+              <section v-if="!selected.platform || selected.customer_name" class="detail-card detail-contact">
+                <div class="detail-card-head"><MxIcon name="user" :size="14" /><h4>{{ t('customer') }}</h4></div>
+                <div v-if="contactName(selected) || contactPhone(selected)" class="detail-card-main detail-contact-name" data-testid="order-contact">
+                  <b v-if="contactName(selected)">{{ contactName(selected) }}</b>
+                  <a v-if="contactPhone(selected)" :href="'tel:' + contactPhone(selected)">{{ contactPhone(selected) }}</a>
+                </div>
+                <div v-if="selected.contact_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ selected.customer_phone }}</div>
+                <div v-if="selected.member_no || selected.placed_by" class="detail-contact-meta small muted" :data-testid="selected.order_source ? 'by-staff' : undefined">
+                  <span v-if="selected.member_no">{{ t('vo.member_no') }} <b>{{ memberNo(selected) }}</b></span>
+                  <span v-if="selected.placed_by">{{ t('vo.placed_by') }} {{ selected.placed_by }}</span>
+                </div>
+                <div v-if="contactApps(selected).length" class="small muted" data-testid="order-im">
+                  <span v-for="(c, i) in contactApps(selected)" :key="c.field"><template v-if="i"> · </template>{{ c.label }} <b>{{ c.value }}</b></span>
+                </div>
+                <div v-if="selected.service_type !== 'dine_in' && !selected.platform" class="detail-links">
+                  <router-link class="detail-link" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }"><MxIcon name="chat" :size="14" />{{ t('ch.contact_customer') }}</router-link>
+                </div>
+              </section>
+            </div>
+            <dl v-if="orderNoteText(selected) || selected.staff_note" class="detail-notes">
+              <div v-if="orderNoteText(selected)" data-testid="ord-order-note"><dt>{{ t('order_note') }}</dt><dd>{{ orderNoteText(selected) }}</dd></div>
+              <div v-if="selected.staff_note"><dt>{{ t('vo.d.staff_note') }}</dt><dd>{{ selected.staff_note }}</dd></div>
+            </dl>
+          </section>
 
           <div class="detail-messages stack">
             <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad)" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
-            <div v-if="(editable(selected) && can('order.edit')) || can('order.view')" class="row wrap oe-acts">
-              <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
-              <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" :currency="selected.currency" />
-            </div>
             <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
             <ChangeRequestBar v-if="waitingRequest(selected)" :key="'crb' + waitingRequest(selected)!.id" :order="selected"
               :can-answer="can('order.edit')" @done="requestDone" />
@@ -851,7 +960,7 @@ const guideCard = computed(() => {
               <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>
                 <span class="small">⏱ {{ t('ao.pending_left', { n: leftMin(pendingAddon(selected)!.expires_at) }) }}</span></div>
               <div v-for="(l, i) in pendingAddon(selected)!.lines" :key="i" class="row between small">
-                <span><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}<span v-if="l.options.length" class="muted"> · {{ l.options.map(o => both(o.name, o.name_en)).join(' · ') }}</span>
+                <span><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}<span v-if="l.options.length" class="muted"> · {{ l.options.map(o => pick(o.name, o.name_en)).join(' · ') }}</span>
                   <span v-if="l.note_tags?.length || l.note" class="muted"> · {{ [...(l.note_tags ?? []).map(x => x.name), l.note].filter(Boolean).join(' · ') }}</span></span>
                 <span>{{ money(l.line_total, selected.currency) }}</span></div>
               <div class="small">{{ money(pendingAddon(selected)!.total_before ?? 0, selected.currency) }} → <b>{{ money(pendingAddon(selected)!.total_after ?? 0, selected.currency) }}</b></div>
@@ -865,80 +974,70 @@ const guideCard = computed(() => {
           </div>
 
           <div class="detail-grid">
+            <!-- the count first as on a ticket, each choice on a row of its own in one language, 退货 quiet (problems 5, 6) -->
             <section class="detail-items" aria-labelledby="detail-items-title">
               <div class="detail-section-head">
-                <h3 id="detail-items-title">{{ t('od.desk_items') }}</h3>
-                <div v-if="detailProgress" class="detail-progress" :class="{ complete: detailProgress.ready === detailProgress.total }">
-                  <progress :value="detailProgress.ready" :max="detailProgress.total" aria-hidden="true"></progress>
-                  <router-link v-if="can('order.progress')" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">
-                    {{ t('kp.order_tag', { a: detailProgress.ready, b: detailProgress.total }) }} <span aria-hidden="true">›</span>
-                  </router-link>
-                  <span v-else>{{ t('kp.order_tag', { a: detailProgress.ready, b: detailProgress.total }) }}</span>
-                </div>
+                <h3 id="detail-items-title">{{ t('odx.items') }}</h3>
+                <span class="detail-count">{{ t('odx.count', lineTotals(selected)) }}</span>
               </div>
-              <table class="detail-lines">
-                <thead><tr><th scope="col">{{ t('vo.col.item') }}</th><th scope="col">{{ t('vo.col.qty') }}</th><th scope="col">{{ t('vo.col.sum') }}</th><th scope="col" :aria-label="t('ox.ops')"></th></tr></thead>
-                <tbody v-for="g in itemsByBatch(selected)" :key="g.seq">
-                  <tr v-if="grouped(selected)">
-                    <td colspan="4"><div class="bhead" :class="{ add: g.seq > 1 }" data-testid="batch-head">
-                      <b>{{ batchTitle(g.seq) }}</b>
-                      <span v-if="g.batch">{{ whenText(g.batch.at, selected.timezone).split(' ').pop() }} · {{ batchSource(selected, g.batch) }}</span>
-                      <span v-if="g.batch?.round_tags?.length"> · {{ g.batch.round_tags.join(' · ') }}</span>
-                      <span v-if="g.seq > 1 && g.batch?.total_before != null" class="muted"> · {{ money(g.batch.total_before, selected.currency) }} → {{ money(g.batch.total_after ?? 0, selected.currency) }}</span>
-                      <a v-if="g.seq > 1" class="small batch-print" :href="`/ticket/${selected.id}?batch=${g.seq}`" target="_blank" rel="noopener" data-testid="batch-print">{{ t('ao.print_batch') }}</a>
-                    </div></td>
-                  </tr>
-                  <tr v-for="it in g.items" :key="it.id" :class="{ voidline: it.prep_status === 'cancelled' }" data-testid="order-line">
-                    <th scope="row">
+              <div class="detail-lines">
+                <template v-for="g in itemsByBatch(selected)" :key="g.seq">
+                  <div v-if="grouped(selected)" class="bhead" :class="{ add: g.seq > 1 }" data-testid="batch-head">
+                    <b>{{ batchTitle(g.seq) }}</b>
+                    <span v-if="g.batch">{{ hm(g.batch.at, selected.timezone) }} · {{ batchSource(selected, g.batch) }}</span>
+                    <span v-if="g.batch?.round_tags?.length">· {{ g.batch.round_tags.join(' · ') }}</span>
+                    <span v-if="g.seq > 1 && g.batch?.total_before != null">· {{ money(g.batch.total_before, selected.currency) }} → {{ money(g.batch.total_after ?? 0, selected.currency) }}</span>
+                    <a v-if="g.seq > 1" class="small batch-print" :href="`/ticket/${selected.id}?batch=${g.seq}`" target="_blank" rel="noopener" data-testid="batch-print">{{ t('ao.print_batch') }}</a>
+                  </div>
+                  <div v-for="it in g.items" :key="it.id" class="detail-line" :class="{ voidline: it.prep_status === 'cancelled' }" data-testid="order-line">
+                    <span class="detail-line-qty">{{ it.qty }}<small>×</small></span>
+                    <div class="detail-line-main">
                       <div class="detail-line-name">
                         <span v-if="baskets(selected)" class="tag info">{{ t('basket_short', { n: it.basket }) }}</span>
+                        <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
                         <b>{{ it.name }}</b>
+                        <span v-if="it.name_en && it.name_en !== it.name" class="detail-line-en">{{ it.name_en }}</span>
                         <span v-if="unmatchedLine(selected, it)" class="tag bad" data-testid="line-unmatched">{{ t('oa.p.o.tag') }}</span>
                       </div>
-                      <div v-if="it.name_en && it.name_en !== it.name" class="muted small">{{ it.name_en }}</div>
-                      <div v-if="it.options.length" class="muted small detail-line-options">{{ it.options.map(o => both(o.name, o.name_en)).join(' · ') }}</div>
-                      <KitchenNote :it="it" />
+                      <dl v-if="lineRows(it).length" class="detail-line-opts" :data-testid="lineTagRows(it).length ? 'line-notes' : undefined">
+                        <template v-for="(r, i) in lineRows(it)" :key="i"><dt :class="{ note: r.note }">{{ r.title }}</dt><dd :class="{ note: r.note }">{{ r.text }}</dd></template>
+                      </dl>
                       <div v-for="v in voidsOf(selected, it)" :key="v.id" class="small voidnote" data-testid="void-note">{{ voidNote(v, selected.timezone) }}
                         <a v-if="v.wasted" :href="`/ticket/${selected.id}?void=${v.id}`" target="_blank" rel="noopener">{{ t('vd.print') }}</a>
                       </div>
-                    </th>
-                    <td>{{ it.qty }}<div v-if="selected.acceptance_status === 'accepted' && it.prep_status !== 'pending'" class="detail-line-state muted">{{ t('i.' + it.prep_status) }}</div></td>
-                    <td class="detail-line-price">{{ money(it.line_total, selected.currency) }}</td>
-                    <td><button v-if="canVoid(selected, it)" type="button" class="btn link small voidbtn" data-testid="void-btn" @click="voiding = it">{{ t('vd.btn') }}</button></td>
-                  </tr>
-                </tbody>
-              </table>
-              <div v-for="b in (selected.batches ?? []).filter(b => b.seq > 1 && b.status !== 'accepted' && b.status !== 'pending')" :key="b.seq" class="small muted" data-testid="batch-dropped">
+                      <span v-if="selected.acceptance_status === 'accepted' && it.prep_status !== 'pending' && it.prep_status !== 'cancelled'" class="detail-line-state" :class="it.prep_status">{{ t('i.' + it.prep_status) }}</span>
+                    </div>
+                    <span class="detail-line-price">{{ money(it.line_total, selected.currency) }}</span>
+                    <span class="detail-line-act"><button v-if="canVoid(selected, it)" type="button" class="btn small voidbtn" data-testid="void-btn" @click="voiding = it">{{ t('vd.btn') }}</button></span>
+                  </div>
+                </template>
+              </div>
+              <div v-for="b in (selected.batches ?? []).filter(b => b.seq > 1 && b.status !== 'accepted' && b.status !== 'pending')" :key="b.seq" class="small muted detail-dropped" data-testid="batch-dropped">
                 {{ batchTitle(b.seq) }} · {{ t('ao.src.customer') }} · {{ t('ao.st.' + b.status) }}<template v-if="b.reject_reason">（{{ b.reject_reason }}）</template>
               </div>
-              <div v-if="voidClosed(selected)" class="small muted" data-testid="void-closed">{{ t('vd.closed') }}</div>
-              <details v-if="orderNoteText(selected) || selected.staff_note" class="detail-notes" open>
-                <summary>{{ t('note') }}<span class="detail-chevron" aria-hidden="true"></span></summary>
-                <dl>
-                  <div v-if="orderNoteText(selected)" data-testid="ord-order-note"><dt>{{ t('order_note') }}</dt><dd>{{ orderNoteText(selected) }}</dd></div>
-                  <div v-if="selected.staff_note"><dt>{{ t('vo.d.staff_note') }}</dt><dd>{{ selected.staff_note }}</dd></div>
-                </dl>
-              </details>
+              <div v-if="voidClosed(selected)" class="small muted detail-dropped" data-testid="void-closed">{{ t('vd.closed') }}</div>
             </section>
             <section class="detail-money" aria-labelledby="detail-money-title">
               <div class="detail-section-head">
-                <h3 id="detail-money-title">{{ t('od.desk_amounts') }}</h3>
-                <span class="tag" :class="selected.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(selected.payment_status) }}</span>
+                <h3 id="detail-money-title">{{ t('odx.money') }}</h3>
               </div>
               <TotalsTable :totals="selected.totals" :currency="selected.currency" :delivery="selected.service_type === 'delivery'" :discounts="selected.discounts" :credit-paid="selected.credit_paid" />
-              <div v-if="selected.payment_status === 'paid' && selected.pay_type" class="detail-payment" data-testid="pay-row">
-                {{ payText(selected) }}
-                <span v-if="selected.pay_check" class="tag" :class="selected.pay_check === 'ok' ? 'ok' : 'bad'">{{ t('rc.check_tag', { s: t('rc.st.' + selected.pay_check) }) }}</span>
-                <template v-if="selected.pay_check_note"> · {{ selected.pay_check_note }}</template>
-              </div>
-              <div v-else-if="selected.payment_method || selected.pay_type === 'platform'" class="detail-payment">{{ selected.pay_type === 'platform' ? t('ck.pt.platform') : t(selected.payment_method) }}</div>
               <div v-if="selected.totals.adj_percent_bp || selected.totals.adj_mode" class="row between adjrow" data-testid="adj-row">
                 <span class="muted">{{ t('ck.adj') }}</span><span>{{ adjText(selected) }}</span>
               </div>
-              <div v-if="selected.changed?.amount" class="small detail-payment" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
-                · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
-              <div v-if="cashTakeLine(selected)" class="small detail-payment" style="color:#8a5a12" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
-              <div v-if="tenderOf(selected).text" class="small detail-payment" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
+              <div class="detail-pay">
+                <div class="detail-pay-head">
+                  <span class="tag" :class="selected.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(selected.payment_status) }}</span>
+                  <span v-if="selected.payment_status === 'paid' && selected.pay_type" data-testid="pay-row">{{ payText(selected) }}
+                    <span v-if="selected.pay_check" class="tag" :class="selected.pay_check === 'ok' ? 'ok' : 'bad'">{{ t('rc.check_tag', { s: t('rc.st.' + selected.pay_check) }) }}</span>
+                    <template v-if="selected.pay_check_note"> · {{ selected.pay_check_note }}</template></span>
+                  <span v-else-if="selected.payment_method || selected.pay_type === 'platform'">{{ selected.pay_type === 'platform' ? t('ck.pt.platform') : t(selected.payment_method) }}</span>
+                </div>
+                <div v-if="selected.changed?.amount" class="small" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
+                  · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
+                <div v-if="cashTakeLine(selected)" class="small detail-cash" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
+                <div v-if="tenderOf(selected).text" class="small detail-cash" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
+              </div>
             </section>
           </div>
 
@@ -965,31 +1064,9 @@ const guideCard = computed(() => {
               <div v-if="overpaidDone" class="banner ok small">{{ overpaidDone }}</div>
             </div>
             <div v-if="spentNote" class="banner ok small">{{ spentNote }}</div>
-            <div v-if="selected.delivery" class="row between">
-              <span class="muted">{{ t('rider') }}</span>
-              <span>{{ selected.delivery.rider_name }} <span class="tag">{{ selected.delivery.status }}</span>
-                <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
-                <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="btn link small" style="margin-inline-start:6px" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">{{ t('rcd.open_chat') }}</router-link></span>
-            </div>
-            <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
-              <a v-if="selected.delivery.rider_phone" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a></div>
-            <div v-if="selected.delivery?.proof_at" class="row between" data-testid="proof-row"><span class="muted">{{ t('rd.proof') }}</span>
-              <a :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof_view') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></div>
-            <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
             <div v-if="selected.bags" class="row between"><span class="muted">{{ t('bags') }}</span><b>{{ selected.bags }}</b></div>
             <div v-if="selected.cash" class="row between"><span class="muted">{{ t('collected') }}</span>
               <span>{{ money(selected.cash.amount_collected, selected.currency) }} · <span class="tag">{{ t('c.' + selected.cash.reconcile_status) }}</span></span></div>
-            <template v-if="failed(selected)">
-              <div class="banner warn">{{ t('failed_hint') }}</div>
-              <div class="row wrap">
-                <select :value="redeliverTo || selected.delivery?.rider_id || 0" :aria-label="t('choose_rider')" style="flex:1 1 160px" @change="redeliverTo = Number(($event.target as HTMLSelectElement).value)">
-                  <option :value="0">—</option>
-                  <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
-                </select>
-                <button class="btn primary" @click="redeliver(selected)">{{ t('redeliver') }}</button>
-              </div>
-              <button class="btn danger" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
-            </template>
             <section v-if="moneyLogOpen && can('order.view')" ref="moneyLogBox" class="detail-history stack" id="detail-money-history" aria-labelledby="detail-history-title">
               <div class="detail-section-head">
                 <h3 id="detail-history-title">{{ t('ml.btn') }}</h3>
@@ -999,10 +1076,11 @@ const guideCard = computed(() => {
             </section>
           </div>
         </div>
+        <!-- buttons only: what cannot be done yet is grey with why beside it, the next step last (problem 1) -->
         <footer class="detail-footer">
           <details v-if="detailOptions" ref="detailActions" class="detail-more">
             <summary class="btn small" data-testid="detail-more" :data-guide="canCancel(selected) && can('order.cancel') ? 'ord-cancel' : undefined">
-              <MxIcon name="dots" :size="15" />{{ t('ix.a_actions') }}
+              <MxIcon name="dots" :size="15" /><span class="detail-more-text">{{ t('ol.more') }}</span>
             </summary>
             <div class="detail-action-list" @click="closeDetailActions(true)">
               <button v-if="can('order.view')" type="button" class="btn link small" data-testid="money-log-btn"
@@ -1015,28 +1093,31 @@ const guideCard = computed(() => {
               <button v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
             </div>
           </details>
-          <span class="detail-fulfillment muted">{{ t('p.' + selected.packing_status) }} · {{ t('f.' + selected.fulfillment_status) }}</span>
+          <span v-if="!detailSteps" class="detail-fulfillment muted">{{ t('p.' + selected.packing_status) }} · {{ t('f.' + selected.fulfillment_status) }}</span>
           <div class="detail-footer-actions">
+            <div v-if="canAdd(selected)" class="detail-addon" data-testid="addon-box">
+              <router-link v-if="selected.addon?.open" class="btn small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
+                :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
+              <span v-else class="small muted" data-testid="addon-closed">{{ t('ao.closed') }}</span>
+            </div>
             <template v-if="selected.acceptance_status === 'pending' && can('order.handle')">
               <button class="btn danger small" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
               <button class="btn primary small" data-guide="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
+              <template v-if="notPackedYet(selected)">
+                <span class="muted small detail-why" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</span>
+                <button type="button" class="btn small detail-rider-off" disabled :title="t('dsp.after_pack')">{{ t('assign_rider') }}</button>
+              </template>
+              <button v-if="canUnassign(selected)" class="btn small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
               <select v-if="canAssign(selected)" class="detail-rider" :aria-label="t(selected.delivery ? 'reassign' : 'assign_rider')"
                 :value="selected.delivery?.rider_id ?? 0" @change="assign(selected, $event)">
                 <option :value="0">{{ t('assign_rider') }}</option>
                 <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
               </select>
-              <span v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</span>
-              <button v-if="canUnassign(selected)" class="btn small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
               <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-testid="handoff-rider" @click="handRider(selected)">{{ t('handoff_rider') }}</button>
               <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary small" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
             </template>
-            <div v-if="canAdd(selected)" data-testid="addon-box">
-              <router-link v-if="selected.addon?.open" class="btn primary small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
-                :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
-              <span v-else class="small muted" data-testid="addon-closed">{{ t('ao.closed') }}</span>
-            </div>
           </div>
         </footer>
       </section>
@@ -1109,12 +1190,6 @@ const guideCard = computed(() => {
 .ottag { color: #fff; border: 0; }
 .wsdot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
 .paybox { position: fixed; left: 50%; top: 16vh; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); z-index: 41; }
-.adjrow span:last-child { color: #8a5a12; text-align: end; }
-.voidline .detail-line-name b, .voidline .detail-line-price { text-decoration: line-through; color: var(--muted); }
-.voidnote { color: #b42318; text-decoration: none; display: inline-block; width: 100%; }
-.voidnote a { margin-inline-start: 6px; }
-.voidbtn { color: #a43a27; }
-.refunds { border-top: 1px dashed var(--line); padding-top: 8px; }
 .vdone-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .vdone { width: min(440px, 100%); }
 .vdone textarea { width: 100%; font: inherit; }
@@ -1155,119 +1230,198 @@ const guideCard = computed(() => {
     repeating-linear-gradient(to bottom, transparent 0 calc(var(--register-row) - 1px), var(--line) calc(var(--register-row) - 1px) var(--register-row)),
     repeating-linear-gradient(to bottom, var(--fill-first) 0 var(--register-row), var(--fill-second) var(--register-row) calc(2 * var(--register-row))); }
 .orders-grid-fill.starts-shaded { --fill-first: var(--register-stripe); --fill-second: var(--register-paper); }
+/* the order details (docs/mockups/order-detail-screens): three colours only, deep red for what to look at
+   and act on, amber for what the customer wrote, green for done; the rest is grey */
 .detail-mask { position: fixed; inset: 0; z-index: 51; display: grid; place-items: center; padding: 16px;
   overflow: hidden; overscroll-behavior: contain;
   background: rgba(31, 24, 20, .42); }
-.detail { --detail-paper: #fffdf9; --detail-muted: #6e625b; --detail-quiet: #f9f7f3; --detail-money: #faf4ec; --detail-border: #e9dfd4; --detail-accent: #953c27;
-  width: min(720px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
+.detail { --detail-paper: #fffdf9; --detail-muted: #7a6c62; --detail-quiet: #f8f5f0; --detail-money: #fbf7f1; --detail-border: #ebe2d7;
+  --detail-line: #f1ebe3; --detail-accent: #953c27; --detail-amber: #8a5a12; --detail-amber-bg: #fdf3dc; --detail-amber-line: #f0d9a6;
+  --detail-ok: #24734a; --detail-ok-bg: #e4f3ea; --detail-warn: #a35c00; --detail-warn-bg: #fdeccb;
+  width: min(800px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
   padding: 0; background: var(--detail-paper); border-color: var(--detail-border); border-radius: 15px;
   box-shadow: 0 16px 48px rgba(31, 24, 20, .24); }
-.detail h2, .detail h3, .detail dl, .detail dd { margin: 0; }
-.detail h3 { font-size: 14px; line-height: 1.4; }
-.detail-head { flex: none; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
-  padding: 16px 19px 14px; border-block-end: 1px solid var(--detail-border); }
-.detail-identity { min-width: 0; }
-.detail-kicker, .detail-meta, .detail-fulfillment { color: var(--detail-muted); font-size: 12px; }
-.detail-kicker { font-weight: 600; }
-.detail-title, .detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; }
-.detail-title { margin-block: 3px 5px; }
-.detail-title h2 { font-size: clamp(20px, 4vw, 27px); line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; }
+:where(.detail) :is(h2, h3, h4, dl, dd) { margin: 0; }
+.detail h3 { font-size: 14.5px; font-weight: 800; line-height: 1.4; }
+.detail-head { flex: none; padding: 16px 20px 13px; }
+.detail-top { display: flex; align-items: center; gap: 12px; }
+.detail-title { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.detail-title h2 { font-size: 22px; font-weight: 800; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.detail-title .oseq { font-size: 1em; font-weight: 900; margin-inline-end: 10px; }
+.detail-meta { margin-block-start: 5px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 0; color: var(--detail-muted); font-size: 12.5px; }
+.detail-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+.detail-meta > span + span::before { content: '·'; margin-inline: 8px; color: #c4b6aa; }
 .detail-meta time { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.detail-meta > span + span:not(.tag)::before { content: '·'; margin-inline-end: 9px; }
-.detail-head-actions, .detail-footer-actions { display: flex; align-items: center; gap: 7px; }
-.detail-head-actions .btn, .detail-footer .btn, .detail-rider { min-height: 34px; border-radius: 7px; }
-.detail-head-actions .btn { white-space: nowrap; }
+.detail-no { display: inline-flex; gap: 2px 6px; font-size: inherit; }
+.detail-no :deep(.onl-no) { color: var(--ink); font-weight: 600; }
+.detail-reprint { margin-block-start: 4px; }
+.detail-head-actions, .detail-footer-actions { display: flex; align-items: center; gap: 8px; }
+.detail-head-actions .btn, .detail-footer .btn, .detail-rider { min-height: 34px; border-radius: 8px; }
+.detail-head-actions .btn { white-space: nowrap; gap: 6px; color: var(--ink); }
 .detail-close { min-width: 34px; font-size: 21px; line-height: 1; }
 .detail-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
-.detail-info { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 12px 15px;
-  background: var(--detail-quiet); border-block-end: 1px solid var(--detail-border); padding: 12px 19px; }
-.detail-info > :only-child { grid-column: 1 / -1; }
-.detail-address, .detail-contact { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.detail-address-title, .detail-contact-name, .detail-contact-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.detail-address-title .order-zone { margin: 0; }
-.detail-contact:not(:only-child) { border-inline-start: 1px solid var(--detail-border); padding-inline-start: 15px; }
-.detail-contact-name a { font-weight: 680; color: var(--ink); font-variant-numeric: tabular-nums; }
-.detail-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 650; }
-.detail-links a { color: var(--detail-accent); }
-.detail-messages { padding: 10px 19px; }
+
+/* one line of steps: 接单 → 出餐 → 打包 → 配送 → 送达 */
+.detail-steps { display: flex; align-items: flex-start; margin: 0; padding: 12px 20px; list-style: none;
+  background: var(--detail-quiet); border-block: 1px solid var(--detail-border); }
+.detail-step { flex: 1; min-width: 0; position: relative; display: grid; justify-items: center; text-align: center; }
+.detail-step::before { content: ''; position: absolute; inset-block-start: 10px; inset-inline-end: 50%; width: 100%; height: 2px; background: #ddd3c8; }
+.detail-step:first-child::before { display: none; }
+.detail-step.done::before, .detail-step.cur::before, .detail-step.bad::before { background: var(--detail-accent); }
+.detail-step-dot { position: relative; z-index: 1; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #d4c8bb; background: var(--detail-paper);
+  display: grid; place-items: center; color: #fff; }
+.detail-step.done .detail-step-dot { background: var(--detail-accent); border-color: var(--detail-accent); }
+.detail-step-dot svg { stroke-width: 3; }
+.detail-step.cur .detail-step-dot, .detail-step.bad .detail-step-dot { border-color: var(--detail-accent); box-shadow: 0 0 0 4px rgba(149, 60, 39, .14); }
+.detail-step.cur .detail-step-dot::after, .detail-step.bad .detail-step-dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--detail-accent); }
+.detail-step-label { margin-block-start: 5px; font-size: 13px; font-weight: 650; color: #a3958a; white-space: nowrap; }
+.detail-step.done .detail-step-label { color: var(--ink); }
+.detail-step.cur .detail-step-label, .detail-step.bad .detail-step-label { color: var(--detail-accent); font-weight: 800; }
+.detail-step-sub { max-width: 100%; font-size: 11.5px; color: var(--detail-muted); font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.detail-step.cur .detail-step-sub, .detail-step.bad .detail-step-sub { color: var(--detail-accent); font-weight: 650; }
+a.detail-step-sub { color: inherit; text-decoration: none; }
+a.detail-step-sub:hover { text-decoration: underline; }
+.detail-rider-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 20px; border-block-end: 1px solid var(--detail-border); font-size: 13px; }
+.detail-rider-icon { width: 28px; height: 28px; border-radius: 50%; background: #e8ded2; display: grid; place-items: center; color: #5b4636; }
+.detail-rider-row b { font-size: 14px; }
+.detail-rider-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-inline-start: auto; }
+.detail-link { display: inline-flex; align-items: center; gap: 4px; color: var(--detail-accent); font-size: 12.5px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.detail-link:hover { text-decoration: underline; }
+.detail-link.quiet { color: #5b4e45; }
+.detail-messages { padding: 10px 20px 0; }
 .detail-messages:empty { display: none; }
-.detail-grid { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(190px, 1fr); gap: 16px; align-items: start; padding: 16px 19px; }
-.detail-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
-.detail-items > .detail-section-head { min-height: 27px; }
-.detail-progress { display: flex; gap: 5px; align-items: center; color: var(--detail-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.detail-progress a { color: inherit; }
-.detail-progress.complete { color: #28704c; }
-.detail-progress progress { inline-size: 24px; block-size: 4px; border: 0; background: var(--detail-border); border-radius: 4px; overflow: hidden; }
-.detail-progress progress::-webkit-progress-bar { background: var(--detail-border); }
-.detail-progress progress::-webkit-progress-value { background: #458665; }
-.detail-progress progress::-moz-progress-bar { background: #458665; }
-.detail-lines { width: 100%; margin-block: 5px 0; border-collapse: collapse; font-size: 12px; }
-.detail-lines th, .detail-lines td { vertical-align: top; text-align: start; padding: 8px 5px; }
-.detail-lines th:first-child { padding-inline-start: 7px; }
-.detail-lines thead { background: var(--detail-quiet); color: var(--detail-muted); }
-.detail-lines thead th { font-size: 11px; font-weight: 650; white-space: nowrap; }
-.detail-lines tbody th { font-weight: 400; }
-.detail-lines tbody td, .detail-lines tbody th { border-block-end: 1px solid var(--detail-border); }
-.detail-lines tr > :nth-child(2) { text-align: center; }
-.detail-lines tr > :nth-child(3) { text-align: end; }
-.detail-lines td:not([colspan]) { font-variant-numeric: tabular-nums; }
-.detail-lines tr > :last-child:not([colspan]) { padding-inline-end: 0; }
-.detail-lines .voidbtn { min-height: 24px; padding: 0 4px; white-space: nowrap; }
-.detail-line-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
-.detail-line-options { margin-block-start: 3px; }
-.detail-line-price { white-space: nowrap; font-weight: 680; }
-.detail-line-state { margin-block-start: 3px; font-size: 11px; }
-.detail-notes, .detail-money { background: var(--detail-quiet); border-radius: 8px; }
-.detail-notes { margin-block-start: 9px; padding: 6px 9px; font-size: 12px; }
-.detail-notes summary, .detail-more summary { list-style: none; }
-.detail-notes summary::-webkit-details-marker, .detail-more summary::-webkit-details-marker { display: none; }
-.detail-notes summary { display: flex; justify-content: space-between; align-items: center; min-height: 24px; cursor: pointer; font-weight: 650; }
-.detail-chevron { display: inline-block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
-.detail-notes[open] .detail-chevron { transform: rotate(225deg); }
-.detail-notes dl { display: grid; gap: 4px; padding-block: 3px; }
-.detail-notes dl div { display: flex; gap: 6px 10px; }
-.detail-notes dt { flex: none; color: var(--detail-muted); }
-.detail-notes dd { white-space: pre-wrap; }
-.detail-money { background: var(--detail-money); border: 1px solid var(--detail-border); padding: 11px 12px; font-size: 12px; }
-.detail-money :deep(.totals) { margin-block-start: 7px; }
-.detail-money :deep(.totals .sum td) { border-color: var(--detail-border); font-size: 14px; }
-.detail-money :deep(.totals .sum td:last-child) { color: var(--detail-accent); font-size: 24px; letter-spacing: -.03em; }
+
+/* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them */
+.detail-info { padding: 14px 20px 0; }
+.detail-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; margin-block-end: 8px; }
+.detail-info-head h3 { margin-inline-end: auto; }
+.detail-info-head .detail-log { display: contents; }
+.detail-info-head .detail-log > :deep(:not(button)) { flex: 1 0 100%; }
+.detail-cards { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
+.detail-cards > :only-child { grid-column: 1 / -1; }
+.detail-card { display: grid; gap: 3px; align-content: start; padding: 10px 12px; border: 1px solid var(--detail-border); border-radius: 10px; background: #fff; }
+.detail-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-end: 2px; color: var(--detail-muted); font-size: 12px; font-weight: 650; }
+.detail-card-head h4 { font-size: inherit; font-weight: inherit; }
+.detail-card-head svg { color: #a08e80; }
+.detail-card-head .order-zone { margin: 0 0 0 2px; border-color: transparent; background: #f1ebe3; color: #5b4e45; }
+.detail-card-main { font-size: 15px; font-weight: 700; line-height: 1.35; }
+.detail-contact-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.detail-contact-name a { color: var(--ink); font-variant-numeric: tabular-nums; }
+.detail-contact-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.detail-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-block-start: 4px; }
+.detail-notes { display: grid; gap: 3px; margin-block-start: 10px; padding: 8px 12px; border: 1px solid var(--detail-amber-line); border-radius: 10px;
+  background: var(--detail-amber-bg); font-size: 13px; }
+.detail-notes div { display: flex; gap: 10px; }
+.detail-notes dt { flex: none; min-width: 58px; color: var(--detail-amber); font-weight: 700; }
+.detail-notes dd { color: #3e2c13; white-space: pre-wrap; }
+
+/* items as on a ticket: the count first, each choice on a row, 退货 quiet; the money on its own card */
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 16px; align-items: start; padding: 16px 20px; }
+.detail-count { color: var(--detail-muted); font-size: 12.5px; }
+.detail-lines { border-block-start: 1px solid var(--detail-border); }
+.detail-line { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 50px; gap: 0 10px; align-items: start; padding: 10px 0 10px 2px; border-block-end: 1px solid var(--detail-line); }
+.detail-line-qty { font-size: 15px; font-weight: 800; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.detail-line-qty small { margin-inline-start: 1px; font-size: 12px; font-weight: 700; color: var(--detail-muted); }
+.detail-line-main { min-width: 0; }
+.detail-line-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.detail-line-name b { font-size: 14.5px; font-weight: 750; }
+.detail-line-en { font-size: 12px; color: var(--detail-muted); }
+.detail-line-opts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin-block-start: 5px; font-size: 12.5px; }
+.detail-line-opts dt { color: var(--detail-muted); white-space: nowrap; }
+.detail-line-opts dd { color: #3d322b; }
+.detail-line-opts .note { color: var(--detail-amber); font-weight: 750; }
+.detail-line-opts dd.note { color: #5b3a07; }
+.detail-line-state { display: inline-block; margin-block-start: 4px; padding: 0 5px; border-radius: 4px; background: #f1ebe3; color: #6b5d53; font-size: 11px; font-weight: 700; line-height: 17px; }
+.detail-line-state.ready, .detail-line-state.served { background: var(--detail-ok-bg); color: var(--detail-ok); }
+.detail-line-state.preparing { background: var(--detail-warn-bg); color: var(--detail-warn); }
+.detail-line-price { text-align: end; white-space: nowrap; font-weight: 750; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.detail-line-act { text-align: end; }
+.voidline .detail-line-name b, .voidline .detail-line-price { text-decoration: line-through; color: #a3958a; }
+.voidline .detail-line-qty { color: #a3958a; }
+.voidnote { margin-block-start: 4px; color: #b42318; }
+.voidnote a { margin-inline-start: 6px; }
+.voidbtn { min-height: 24px; padding: 0 8px; border: 1px solid var(--detail-border); border-radius: 6px; background: #fff; color: #6b5d53; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.detail-dropped { margin-block-start: 6px; }
+.bhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 9px 0 5px; border-block-end: 1px solid var(--detail-line); font-size: 12.5px; color: var(--detail-muted); }
+.bhead b { color: var(--ink); font-size: 13px; }
+.bhead.add b { color: var(--detail-accent); }
+.batch-print { margin-inline-start: auto; }
+.detail-money { padding: 12px 14px; border: 1px solid var(--detail-border); border-radius: 12px; background: var(--detail-money); font-size: 13px; }
+.detail-money .detail-section-head { margin-block-end: 6px; }
+.detail-money :deep(.totals td) { padding: 3px 0; }
+.detail-money :deep(.totals td:first-child) { color: #5b4e45; }
 .detail-money :deep(.totals td:last-child) { white-space: nowrap; }
-.detail-payment { margin-block-start: 3px; color: var(--detail-muted); }
+.detail-money :deep(.totals tr.disc td) { color: var(--detail-accent); }
+.detail-money :deep(.totals tr.disc td:last-child) { font-weight: 650; }
+.detail-money :deep(.totals .badge) { background: none; color: var(--detail-accent); border: 1px solid #e6c4b8; font-weight: 700; font-size: 10.5px; line-height: 15px; }
+.detail-money :deep(.totals .plat td), .detail-money :deep(.totals .plat .badge) { color: #6d28d9; border-color: #d8c8f2; }
+.detail-money :deep(.totals .sum td) { padding-top: 9px; border-color: var(--detail-border); font-size: 14px; font-weight: 800; color: var(--ink); }
+.detail-money :deep(.totals .sum td:last-child) { color: var(--detail-accent); font-size: 26px; font-weight: 850; letter-spacing: -.02em; }
 .detail-money .adjrow { margin-block-start: 6px; }
+.adjrow span:last-child { color: var(--detail-amber); text-align: end; }
+.detail-pay { display: grid; gap: 4px; margin-block-start: 8px; padding: 7px 9px; border: 1px solid var(--detail-border); border-radius: 8px; background: #fff; color: #4b3f37; font-size: 12.5px; }
+.detail-pay-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
+.refunds { border-top: 1px dashed var(--line); padding-top: 8px; }
 .detail-history { scroll-margin-block: 10px; border: 1px solid var(--detail-border); background: var(--detail-quiet); border-radius: 8px; padding: 8px 10px; }
-.detail-footer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; padding: 10px 19px;
+.detail-history .detail-section-head { justify-content: space-between; margin: 0; }
+
+/* buttons only at the bottom: what cannot be done yet is grey with why beside it, the next step last */
+.detail-footer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 11px 20px;
   background: var(--detail-quiet); border-block-start: 1px solid var(--detail-border); border-radius: 0 0 15px 15px; }
+.detail-fulfillment, .detail-why { color: var(--detail-muted); font-size: 12.5px; }
 .detail-footer-actions { flex-wrap: wrap; margin-inline-start: auto; }
-.detail-footer .btn.primary { background: #a23e29; border-color: #a23e29; color: #fff8f2; }
-.detail-footer .btn.primary:hover { background: #8d321f; border-color: #8d321f; }
-.detail-rider { width: min(155px, 100%); padding: 5px 8px; font: inherit; font-size: 12px; background: var(--detail-paper); color: var(--ink); border: 1px solid var(--detail-border); }
+.detail-footer a.btn:not(.primary) { color: var(--ink); }
+.detail-footer .btn.primary { background: var(--detail-accent); border-color: var(--detail-accent); color: #fff8f2; }
+.detail-footer .btn.primary:hover { background: #7f321f; border-color: #7f321f; }
+.detail-rider-off, .detail-rider-off:disabled { background: #efe9e2; border-color: #e5ddd3; color: #a3958a; opacity: 1; cursor: not-allowed; }
+.detail-addon { display: flex; align-items: center; }
+.detail-rider { width: 160px; max-width: 100%; padding: 5px 8px; font: inherit; font-size: 12.5px; background: var(--detail-paper); color: var(--ink); border: 1px solid var(--detail-border); }
 .detail-more { position: relative; }
-.detail-more[open] summary { background: var(--detail-money); }
+.detail-more summary { list-style: none; gap: 5px; }
+.detail-more summary::-webkit-details-marker { display: none; }
+.detail-more[open] summary { background: #f1ebe3; }
 .detail-action-list { position: absolute; z-index: 2; inset-inline-start: 0; bottom: calc(100% + 6px); display: grid;
-  padding: 4px; min-width: max-content; max-width: min(300px, calc(100vw - 46px)); border: 1px solid var(--detail-border); border-radius: 8px;
-  background: var(--detail-paper); box-shadow: 0 5px 20px rgba(31, 24, 20, .16); }
-.detail-action-list .btn { justify-content: flex-start; padding-inline: 9px; color: var(--ink); text-align: start; }
+  padding: 5px; min-width: max-content; max-width: min(300px, calc(100vw - 46px)); border: 1px solid var(--detail-border); border-radius: 10px;
+  background: #fff; box-shadow: 0 6px 22px rgba(31, 24, 20, .18); }
+.detail-action-list .btn { justify-content: flex-start; padding-inline: 10px; color: var(--ink); text-align: start; }
 .detail-action-list .btn:hover { background: var(--detail-quiet); }
-.detail-action-list .detail-cancel { border-block-start: 1px solid var(--detail-border); color: var(--detail-accent); border-radius: 0 0 6px 6px; }
+.detail-action-list .detail-cancel { border-block-start: 1px solid var(--detail-border); color: var(--detail-accent); border-radius: 0 0 6px 6px; margin-block-start: 3px; }
 .order-sheet-layer { position: relative; z-index: 52; }
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
-.bhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 12.5px; color: var(--muted); padding: 4px 0 2px; border-bottom: 1px dashed var(--line); }
-.bhead.add b { color: #b45309; }
-.batch-print { margin-inline-start: auto; }
 @media (max-width: 767px) {
-  .detail-mask { padding: 8px; }
-  .detail { max-height: calc(100dvh - 16px); }
   .order-search { margin-inline-start: 0; flex-grow: 1; }
 }
+/* a phone: the whole screen, print as an icon, one column, the buttons at the bottom */
 @media (max-width: 575px) {
-  .detail-head, .detail-info, .detail-messages, .detail-grid, .detail-footer { padding-inline: 12px; }
-  .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-}
-@media (max-width: 410px) {
-  .detail-info { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .detail-contact:not(:only-child) { padding: 8px 0 0; border-inline-start: 0; border-block-start: 1px solid var(--detail-border); }
-  .detail-footer-actions { margin-inline-start: 0; }
+  .detail-mask { padding: 0; place-items: stretch; }
+  .detail { width: 100%; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+  .detail-head { padding: 10px 14px; }
+  .detail-title h2 { font-size: 20px; }
+  .detail-print-text { display: none; }
+  .detail-print { min-width: 34px; padding-inline: 0; justify-content: center; }
+  .detail-meta { font-size: 12px; }
+  .detail-meta > .detail-no-at { flex-basis: 100%; }
+  .detail-meta > .detail-no-at::before { display: none; }
+  .detail-steps { padding: 10px 8px; }
+  .detail-step-label { font-size: 12px; }
+  .detail-step-sub { font-size: 10.5px; }
+  .detail-rider-row, .detail-messages { padding-inline: 14px; }
+  .detail-rider-links { margin-inline-start: 0; }
+  .detail-info { padding: 12px 14px 0; }
+  .detail-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
+  .detail-line { grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-rows: auto 1fr; }
+  .detail-line-qty { grid-column: 1; grid-row: 1; }
+  .detail-line-main { grid-column: 2; grid-row: 1 / span 2; }
+  .detail-line-price { grid-column: 3; grid-row: 1; }
+  .detail-line-act { grid-column: 3; grid-row: 2; align-self: start; margin-block-start: 6px; }
+  .detail-footer { padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-radius: 0; }
+  .detail-footer .btn, .detail-footer .detail-rider { min-height: 40px; }
+  .detail-footer { flex-wrap: nowrap; }
+  .detail-more-text { display: none; }
+  .detail-more summary { min-width: 40px; padding-inline: 0; justify-content: center; }
+  .detail-footer-actions { flex: 1 1 auto; min-width: 0; justify-content: flex-end; gap: 6px; }
+  .detail-why { flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 1.3; text-align: end; }
 }
 .guidecard { display: flex; gap: 10px; align-items: center; background: #fff7e8; border: 1px solid #f0c98d; color: #5c1a0f; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; text-decoration: none; font-size: 14.5px; }
 .guidecard b { color: #8c2214; white-space: nowrap; }

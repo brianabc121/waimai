@@ -17348,5 +17348,18 @@
 "orb.only_courier":"只看外部跑腿 · {n} 單",
 "orb.empty":"{name} 手上沒有單",
 "orb.clear":"看全部騎手的單",
-"orb.pick":"只看這個騎手的單"
+"orb.pick":"只看這個騎手的單",
+"odx.accept":"接單",
+"odx.cook":"出餐",
+"odx.pack":"打包",
+"odx.deliver":"配送",
+"odx.delivered":"送達",
+"odx.picked":"取走",
+"odx.paid":"結帳",
+"odx.left":"{time} 出發",
+"odx.no_rider":"待派騎手",
+"odx.people":"顧客和配送",
+"odx.items":"商品",
+"odx.count":"{k} 種 · {n} 份",
+"odx.money":"金額"
 }
