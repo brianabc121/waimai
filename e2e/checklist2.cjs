@@ -146,6 +146,7 @@ await shot(cook, 'checklist2-work-run')
 step('the cook: a number out of range with a retest, ok, skipped, a photo')
 
 // ---- the owner: abnormal, the photo sent back ----
+if (!(await owner.locator('[data-testid=nav-checklists]').isVisible())) await owner.click('[data-testid=nav-staff-fold]')
 await owner.click('[data-testid=nav-checklists]')
 await owner.click('[data-tab=today]')
 await owner.waitForSelector('[data-testid=ck-attention] [data-kind=abnormal][data-mark="冷藏柜温度"]')

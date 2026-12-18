@@ -2,7 +2,8 @@
 // dine-in desk) and 外卖下单 (delivery and pickup). Each is its own page with
 // no switch between them; old /merchant/orders/new links land on the page they
 // meant; each page follows its own permission. Run on a computer, a tablet and
-// a phone. Each group can fold and the current page's group opens on load. 消息 groups 客户消息 (customers' chats) and 平台消息 (platform support).
+// a phone. Each group can fold and the current page's group opens on load; 员工 and 设置
+// are links with an arrow beside them that start folded too. 消息 groups 客户消息 (customers' chats) and 平台消息 (platform support).
 // Usage: BASE_URL=http://localhost:8080 node e2e/pospages.cjs   (needs seed data)
 const { chromium, devices } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -77,11 +78,17 @@ for (const [name, opts] of sizes) {
     expect(await page.locator(tid(id)).count(), 0, `${name}: ${id} folded away`)
   await page.waitForTimeout(300)   // the drawer slides in
   await page.screenshot({ path: `${SHOTS}/fold-${name}-folded.png` })
-  for (const id of ['nav-pos', 'nav-orders-fold', 'nav-cm', 'nav-msg', 'nav-deco', 'nav-fin', 'nav-dlv']) await page.click(tid(id))
+  // 员工 and 设置 are pages with an arrow beside them: folded at first, the arrow opens them
+  for (const id of ['nav-hiring', 'nav-training', 'nav-checklists', 'nav-rota', 'nav-requests', 'nav-open-api', 'nav-membership'])
+    expect(await page.locator(tid(id)).count(), 0, `${name}: ${id} folded under 员工 or 设置`)
+  for (const id of ['nav-staff-fold', 'nav-settings-fold'])
+    expect(await page.locator(tid(id)).getAttribute('aria-expanded'), 'false', `${name}: ${id} starts folded`)
+  for (const id of ['nav-pos', 'nav-orders-fold', 'nav-cm', 'nav-msg', 'nav-deco', 'nav-fin', 'nav-dlv', 'nav-staff-fold', 'nav-settings-fold']) await page.click(tid(id))
   expect(await page.locator(tid('nav-pos')).getAttribute('aria-expanded'), 'true', `${name}: 点单 opened`)
   const opened = await menu()
   for (const want of ['nav-pos,nav-pos-dine,nav-pos-delivery', 'nav-orders-fold,nav-orders,nav-progress,nav-voids,nav-cm,nav-members,nav-addresses',
-    'nav-msg,nav-messages,nav-support', 'nav-deco,nav-media,nav-templates', 'nav-fin,nav-cash,nav-bills,nav-reconcile', 'nav-dlv,nav-riders,nav-delivery-map']) {
+    'nav-msg,nav-messages,nav-groups', 'nav-deco,nav-media,nav-templates', 'nav-fin,nav-cash,nav-bills,nav-reconcile', 'nav-dlv,nav-dispatch,nav-riders,nav-delivery-map',
+    'nav-staff-row,nav-hiring,nav-training,nav-checklists,nav-rota,nav-requests', 'nav-settings-row,nav-open-api,nav-membership']) {
     const first = want.split(',')[0], i = opened.indexOf(first)
     expect(opened.slice(i, i + want.split(',').length).join(','), want, `${name}: ${first} opened`)
   }
@@ -97,6 +104,9 @@ for (const [name, opts] of sizes) {
   await page.screenshot({ path: `${SHOTS}/fold-${name}-open.png` })
   await page.click(tid('nav-deco'))
   expect(await page.locator(tid('nav-media')).count(), 0, `${name}: 店铺装修 folds again`)
+  await page.click(tid('nav-staff-fold'))
+  expect(await page.locator(tid('nav-rota')).count(), 0, `${name}: 员工 folds again`)
+  expect(await page.locator(tid('nav-staff')).count(), 1, `${name}: 员工 itself stays a link`)
   // a page opened from a link opens its own group and only that one
   await page.goto(BASE + '/merchant/bills')
   await page.locator(`${tid('nav-open')}:visible, ${tid('nav-fin')}:visible`).first().waitFor()
@@ -105,6 +115,15 @@ for (const [name, opts] of sizes) {
   expect(await page.locator(`${tid('nav-pos-dine')}, ${tid('nav-members')}, ${tid('nav-messages')}, ${tid('nav-media')}`).count(), 0, `${name}: other groups stay folded`)
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${SHOTS}/fold-${name}-bills.png` })
+  // a page under 员工 opens 员工 by itself; 设置 stays folded
+  await page.goto(BASE + '/merchant/rota')
+  await page.locator(`${tid('nav-open')}:visible, ${tid('nav-staff-fold')}:visible`).first().waitFor()
+  if (await page.locator(tid('nav-open')).isVisible()) await page.click(tid('nav-open'))
+  await page.locator(tid('nav-rota')).waitFor({ state: 'visible' })
+  expect(await page.locator(tid('nav-staff-fold')).getAttribute('aria-expanded'), 'true', `${name}: 员工 opens on 排班`)
+  expect(await page.locator(`${tid('nav-open-api')}, ${tid('nav-bills')}`).count(), 0, `${name}: 设置 and 财务 stay folded on 排班`)
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${SHOTS}/fold-${name}-rota.png` })
   await nav(page, 'nav-orders')
   await page.waitForURL(u => u.pathname === '/merchant/orders')
   await page.getByTestId('orders-table').waitFor()

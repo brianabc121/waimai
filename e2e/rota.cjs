@@ -71,6 +71,8 @@ const mon = W, tue = addDays(W, 1)
 step(`the week of ${W}; 小张 ${zhang}, 小王 ${wang}`)
 
 // ---- the owner: the menu, the week, a tap, written times ----
+// 员工 starts folded: its arrow shows the pages under it
+if (!(await owner.locator('[data-testid=nav-rota]').isVisible())) await owner.click('[data-testid=nav-staff-fold]')
 await owner.click('[data-testid=nav-rota]')
 await owner.waitForSelector('[data-testid=rota] [data-testid=ro-range]')
 await owner.goto(BASE + `/merchant/rota?week=${W}`)
