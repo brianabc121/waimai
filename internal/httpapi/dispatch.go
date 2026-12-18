@@ -47,6 +47,22 @@ func (s *Server) dispatchAssign(c *gin.Context) {
 	c.JSON(200, gin.H{"orders": orders})
 }
 
+func (s *Server) dispatchRiderQueue(c *gin.Context) {
+	bid, ok := branchScope(c, pDispatch)
+	if !ok || !allowed(c, bid, pDispatchAct) {
+		return
+	}
+	var in app.RiderQueueChange
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.SetRiderQueue(c, bid, in, staffActor(c)); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(204)
+}
+
 // dispatchSettings sets the most orders a trip holds before the desk warns,
 // what each level of busy adds (the owner's, Q6, Q14) and the riders'
 // change float (docs/CASH_CHANGE_DESIGN.md §5.4); any of them.

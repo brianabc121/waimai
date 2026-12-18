@@ -391,7 +391,9 @@ type QueuedRider struct {
 	Carrying int `json:"carrying"`
 	Waiting  int `json:"waiting"`
 	// Next marks the first in turn.
-	Next bool `json:"next"`
+	Next            bool                  `json:"next"`
+	QueueAdjustment *RiderQueueAdjustment `json:"queue_adjustment,omitempty"`
+	queueSince      time.Time
 	// CashHeld: the store's cash the rider holds (LQ10): taken at the door
 	// and not handed back yet (CashTaken, PS1, the same as the cash page's)
 	// and the change float out (Float, LQ8). FloatShort is the gap of floats
@@ -413,12 +415,13 @@ type QueuedRider struct {
 // awayMeters: a rider without a trip this far from the store is not at it.
 const awayMeters = 300
 
-// RiderQueue lines the branch's riders up for the next delivery: free at the
-// store first, the one waiting longest in front; then those far from the
-// store, those on a trip by when they should be back; out of contact and
-// off duty last. The order desk's list of riders is in the same order.
+// RiderQueue returns the same queue for the dispatch and order desks.
 func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *LatLng, error) {
-	board, store, err := a.RiderBoard(ctx, branchID)
+	return readRiderQueue(ctx, a.DB, branchID)
+}
+
+func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRider, *LatLng, error) {
+	board, store, err := riderBoard(ctx, db, branchID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -437,12 +440,14 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		float, short    int64
 	}
 	info := map[int64]*tripInfo{}
-	rows, err := a.DB.Query(ctx, `SELECT u.id,
+	rows, err := db.Query(ctx, `SELECT u.id,
 			t.status, t.started_at, t.left_store_at, t.planned_duration_s, t.planned_distance_m,
 			COALESCE((SELECT count(*) FROM rider_trip_orders x WHERE x.trip_id = t.id AND x.outcome = ''), 0)::int,
 			(SELECT max(COALESCE(d.returned_at, d.ended_at)) FROM rider_trips d WHERE d.rider_id = u.id AND d.branch_id = $1
 				AND d.status = 'done' AND d.ended_at > now() - interval '24 hours'),
-			(SELECT r.duty_since FROM rider_status r WHERE r.user_id = u.id AND r.on_duty),
+			COALESCE((SELECT r.duty_since FROM rider_status r WHERE r.user_id = u.id AND r.on_duty),
+				(SELECT max(sh.started_at) FROM staff_shifts sh WHERE sh.user_id = u.id
+					AND sh.branch_id = $1 AND sh.ended_at IS NULL AND NOT sh.voided)),
 			(SELECT count(*) FROM delivery_tasks k WHERE k.rider_id = u.id AND k.branch_id = $1 AND k.status = 'assigned')::int,
 			(SELECT COALESCE(sum(c.amount_collected), 0) FROM cash_collections c WHERE c.rider_id = u.id AND c.branch_id = $1
 				AND c.reconcile_status = 'pending')::bigint,
@@ -473,7 +478,7 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	fs, err := floatSettings(ctx, a.DB, branchID)
+	fs, err := floatSettings(ctx, db, branchID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -508,13 +513,15 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 			q.BackAt = expectBack(q.LeftAt, ti.durationS, ti.dist, ti.pending)
 		}
 		if r.OnDuty && ti.status != "out" {
-			// in the queue (brian 2026-12-17: by this alone): on duty
-			// since or back from the last trip, whichever is later;
-			// collecting now counts from when that began
+			// A wait starts at the later of going on duty or returning from a trip.
 			since := ti.duty
 			if ti.lastEnd != nil && (since == nil || ti.lastEnd.After(*since)) {
 				since = ti.lastEnd
 			}
+			if since != nil {
+				q.queueSince = *since
+			}
+			// Loading can affect automatic order without starting a new wait.
 			if ti.status == "loading" && ti.started != nil && (since == nil || ti.started.Before(*since)) {
 				since = ti.started
 			}
@@ -545,7 +552,10 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		}
 		switch group(x) {
 		case 0:
-			return x.Since.Before(*y.Since)
+			if !x.Since.Equal(*y.Since) {
+				return x.Since.Before(*y.Since)
+			}
+			return x.ID < y.ID
 		case 1:
 			if (x.LeftAt != nil) != (y.LeftAt != nil) {
 				return x.LeftAt != nil
@@ -556,6 +566,11 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		}
 		return false
 	})
+	var saved []riderQueueEntry
+	if err := db.QueryRow(ctx, `SELECT dispatch_rider_queue FROM branches WHERE id=$1`, branchID).Scan(&saved); err != nil {
+		return nil, nil, err
+	}
+	applyRiderQueue(out, saved)
 	if len(out) > 0 && group(out[0]) == 0 {
 		out[0].Next = true
 	}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { t } from '../../i18n'
 
 const props = defineProps<{
@@ -8,6 +8,7 @@ const props = defineProps<{
   rule: string
   incomplete?: boolean
   addonSearch?: boolean
+  singleChoice?: boolean
   choices: {
     id: number
     label: string
@@ -23,6 +24,8 @@ const emit = defineEmits<{ choose: [id: number]; addFromSearch: [id: number] }>(
 const query = ref('')
 const addonListOpen = ref(false)
 const addonToggle = ref<HTMLButtonElement>()
+const disclosure = ref<HTMLDetailsElement>()
+const heading = ref<HTMLElement>()
 const bodyId = useId()
 const listId = useId()
 const searchLabel = computed(() => t(props.addonSearch ? 'vo.addon_ph' : 'vo.option_search'))
@@ -70,16 +73,26 @@ function dismissAddonList(event: KeyboardEvent) {
   addonListOpen.value = false
   addonToggle.value?.focus()
 }
-function addMatch(event: KeyboardEvent) {
+async function collapseSelected(id: number) {
+  await nextTick()
+  if (!disclosure.value?.open || !props.choices.some(choice => choice.id === id && choice.selected)) return false
+  disclosure.value.open = false
+  closeAddonList()
+  heading.value?.focus()
+  return true
+}
+async function addMatch(event: KeyboardEvent) {
   if (!props.addonSearch || event.isComposing) return
   event.preventDefault()
   const match = visible.value[0]
   if (!addonListOpen.value || !query.value.trim() || !match || match.disabled) return
   emit('addFromSearch', match.id)
+  if (props.singleChoice && await collapseSelected(match.id)) return
   closeAddonList()
 }
-function choose(id: number) {
+async function choose(id: number) {
   emit('choose', id)
+  if (props.singleChoice && await collapseSelected(id)) return
   if (props.addonSearch) {
     closeAddonList()
     addonToggle.value?.focus()
@@ -89,8 +102,8 @@ function choose(id: number) {
 
 <template>
   <div class="choice-group" :class="{ incomplete }">
-    <details :name="name" class="choice-disclosure" @toggle="onDisclosureToggle">
-      <summary class="choice-heading" data-testid="mo-expand-options" :aria-controls="bodyId">
+    <details ref="disclosure" :name="name" class="choice-disclosure" @toggle="onDisclosureToggle">
+      <summary ref="heading" class="choice-heading" data-testid="mo-expand-options" :aria-controls="bodyId">
         <span class="choice-title"><b>{{ title }}</b><span class="choice-rule">{{ rule }}</span></span>
         <span class="choice-summary" :class="{ 'is-selected': selected.length > 0 }" :title="selected.join(' · ')">{{ summary || '—' }}</span>
         <svg class="choice-arrow" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>

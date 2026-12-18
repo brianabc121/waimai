@@ -366,6 +366,54 @@ func TestDispatchBoard(t *testing.T) {
 // The riders in turn (§7.2, Q5): free at the store, waiting longest first;
 // then far from the store; on a trip by when they should be back; out of
 // contact; off duty. The first is marked next.
+func TestRiderQueueAdjustment(t *testing.T) {
+	a, ctx := need(t), context.Background()
+	s := newStore(t, true)
+	for _, id := range []int64{s.rider1, s.rider2} {
+		_, err := a.SetDuty(ctx, id, true, "")
+		noErr(t, err)
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE rider_status SET duty_since=now()-interval '10 minutes' WHERE user_id=$1`, s.rider1)
+	noErr(t, err)
+	in := app.RiderQueueChange{Before: []int64{s.rider1, s.rider2}, Order: []int64{s.rider2, s.rider1}, Reason: "  吃饭  "}
+	actor := app.Actor{Type: "staff"}
+	missing := in
+	missing.Reason = "   "
+	if err := a.SetRiderQueue(ctx, s.branchID, missing, actor); err == nil {
+		t.Fatal("a reason is required")
+	}
+	invalid := in
+	invalid.Order = []int64{s.rider2, s.rider2}
+	if err := a.SetRiderQueue(ctx, s.branchID, invalid, actor); err == nil {
+		t.Fatal("each waiting rider must appear exactly once")
+	}
+	noErr(t, a.SetRiderQueue(ctx, s.branchID, in, actor))
+	b, err := a.Dispatch(ctx, s.branchID)
+	noErr(t, err)
+	first := b.Riders[0]
+	if first.ID != s.rider2 || !first.Next || first.QueueAdjustment == nil ||
+		first.QueueAdjustment.From != 2 || first.QueueAdjustment.To != 1 || first.QueueAdjustment.Reason != "吃饭" {
+		t.Fatalf("wrong next rider or adjustment: %+v", first)
+	}
+	var reason string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT detail->>'reason' FROM audit_logs
+		WHERE branch_id=$1 AND action='dispatch.rider_queue'`, s.branchID).Scan(&reason))
+	if reason != "吃饭" {
+		t.Fatalf("audit reason: %q", reason)
+	}
+	if err := a.SetRiderQueue(ctx, s.branchID, in, actor); err == nil {
+		t.Fatal("stale order was accepted")
+	}
+	// A new turn uses the normal waiting order rather than inheriting the old override.
+	_, err = a.DB.Exec(ctx, `UPDATE rider_status SET duty_since=now() WHERE user_id=$1`, s.rider2)
+	noErr(t, err)
+	queue, _, err := a.RiderQueue(ctx, s.branchID)
+	noErr(t, err)
+	if queue[0].ID != s.rider1 || !queue[0].Next || queue[1].QueueAdjustment != nil {
+		t.Fatalf("old position carried over into a new turn: %+v", queue)
+	}
+}
+
 func TestRiderQueue(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)

@@ -785,6 +785,11 @@ func TestPricingCheckSamples(t *testing.T) {
 		// add 10 packaging for a total of 355. The item note is free.
 		{"S72 代客自取选规格与多份加料", Input{Lines: []Line{{Key: "noodles", Amount: 34500}}, Fees: Fees{Packaging: 1000}},
 			want{total: 35500, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// S73: 338.00 − 33.80 for the dishes + 10.00 packaging + (49.00 − 49.00) delivery = 314.20.
+		{"S73 代客外卖商品和配送费优惠分开", Input{Lines: []Line{{Key: "chicken", Amount: 33800}}, Fees: Fees{Packaging: 1000, Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "dish_percent", Stage: StageItem, PercentBP: 1000, Lines: []string{"chicken"}},
+				{Kind: "promotion", Stage: StageDelivery, Amount: 4900}}},
+			want{goods: 3380, ship: 4900, total: 31420, disc: []int64{3380}, svcs: []int64{0}, taxs: []int64{0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

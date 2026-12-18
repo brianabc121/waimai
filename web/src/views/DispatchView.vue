@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The dispatch desk (docs/DISPATCH_DESIGN.md, mockup 01–04, 08): delivery
 // orders in three columns, still being made, packed and waiting for a rider,
-// on the road; the riders in turn on top. A rider is given only a packed
+// on the road. A rider is given only a packed
 // order (§7.3). Nothing here works out money: what is due at the door is the
 // order's own "due" from the server.
 import { seqText } from '../seq'
@@ -24,6 +24,7 @@ import OrderEditPanel from './OrderEditPanel.vue'
 import DispatchBack from './DispatchBack.vue'
 import DispatchCourier from './DispatchCourier.vue'
 import DispatchFloat from './DispatchFloat.vue'
+import DispatchQueue from './DispatchQueue.vue'
 import { whenBack } from '../riderFloat'
 import '../orders'
 
@@ -41,8 +42,11 @@ function say(s: string) {
 }
 const now = useNow(15000)
 
+let loadSeq = 0
 async function load() {
-  board.value = await get<DispatchBoard>(`/merchant/branches/${bid}/dispatch`)
+  const seq = ++loadSeq
+  const snapshot = await get<DispatchBoard>(`/merchant/branches/${bid}/dispatch`)
+  if (seq === loadSeq) board.value = snapshot
 }
 const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
 
@@ -92,8 +96,8 @@ const groups = computed(() => {
 const shownGroups = computed(() => rightFor.value ? groups.value.filter(g => g.id === rightFor.value) : groups.value)
 watch(groups, gs => { if (rightFor.value && !gs.some(g => g.id === rightFor.value)) rightFor.value = 0 })
 
-const lateCount = computed(() => [...left.value, ...mid.value, ...right.value].filter(o => late(o) === 'late').length)
 const unassignedCount = computed(() => mid.value.filter(unassigned).length)
+const leftLate = computed(() => left.value.filter(o => late(o) === 'late').length)
 const midLate = computed(() => mid.value.filter(o => late(o) === 'late').length)
 const rightLate = computed(() => right.value.filter(o => late(o) === 'late').length)
 
@@ -111,23 +115,41 @@ const unseenAssign = (o: Order) => { void now.value; return !!o.delivery && o.de
 // ---- riders (§6.2, §7.2) ----
 const riders = computed(() => board.value?.riders ?? [])
 const onDuty = computed(() => riders.value.filter(r => r.state !== 'off'))
-const offDuty = computed(() => riders.value.filter(r => r.state === 'off'))
-const showOff = ref(false)
+const nextInQueue = computed(() => riders.value.find(r => r.next))
+const queueOpen = ref(false)
+let returnToQueue = false
 const riderId = ref(0)
 const rider = computed(() => riders.value.find(r => r.id === riderId.value))
-// the next in turn, unless somebody was picked
+let followNext = true
+// Keep the default in sync with the queue until another rider is picked.
 watch(riders, rs => {
-  if (!riderId.value || !rs.some(r => r.id === riderId.value)) riderId.value = rs.find(r => r.next)?.id ?? 0
+  if (!riderId.value || followNext || !rs.some(r => r.id === riderId.value)) {
+    followNext = true
+    riderId.value = rs.find(r => r.next)?.id ?? 0
+  }
 }, { immediate: true })
 function nextRider() {
   const list = onDuty.value
   if (!list.length) return
   const i = list.findIndex(r => r.id === riderId.value)
+  followNext = false
   riderId.value = list[(i + 1) % list.length].id
 }
 function pickRider(r: QueuedRider) {
+  followNext = false
   riderId.value = r.id
   rightFor.value = groups.value.some(g => g.id === r.id) ? r.id : 0
+  queueOpen.value = false
+}
+async function queueSaved() {
+  queueOpen.value = false
+  say(t('dsp.queue.saved'))
+  try {
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+    void refreshNow()
+  }
 }
 const km = (m: number | null) => m == null ? '' : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
 function riderLine(r: QueuedRider): string[] {
@@ -243,6 +265,18 @@ const floatFor = ref(0)
 const floatSet = ref(false)
 const floatRider = computed(() => floatFor.value ? riders.value.find(x => x.id === floatFor.value) : undefined)
 function floatDone(msg: string) { floatFor.value = 0; floatSet.value = false; say(msg); void refreshNow() }
+function queueCash(id: number, action: 'back' | 'float') {
+  queueOpen.value = false
+  returnToQueue = true
+  if (action === 'back') backFor.value = id
+  else floatFor.value = id
+}
+watch([backFor, floatFor], ([back, float]) => {
+  if (returnToQueue && !back && !float) {
+    returnToQueue = false
+    queueOpen.value = true
+  }
+})
 
 // ---- an outside courier (§20, Q13, PS5, PS6) ----
 const couriering = ref(false)
@@ -356,66 +390,33 @@ const when = (iso: string) => whenText(iso, tz.value)
   <div class="ox warm dsp" data-testid="dispatch">
     <div class="page ox-page">
       <div class="ox-head">
-        <div><h1>{{ t('dsp.title') }}</h1><p class="ox-sub">{{ t('dsp.sub') }}</p></div>
-        <div class="ox-acts">
+        <div><div class="d-page-name"><h1>{{ t('dsp.title') }}</h1>
           <span class="d-live" :class="{ off: !online }" data-testid="dp-live"><i></i>{{ online ? t('dsp.live') : t('dsp.offline') }}</span>
+        </div><p class="ox-sub">{{ t('dsp.sub') }}</p></div>
+        <div class="ox-acts">
+          <button type="button" class="btn small d-next-hint" data-testid="dp-queue-open" aria-haspopup="dialog" @click="queueOpen = true">
+            <span>{{ t('dsp.queue.next') }}</span><b>{{ nextInQueue?.display_name || '—' }}</b><span aria-hidden="true">⌄</span>
+          </button>
           <button type="button" class="btn small" data-testid="dp-sound" @click="toggleSound">{{ sound ? t('dsp.sound_on') : t('dsp.sound_off') }}</button>
-          <button v-if="can('settings')" type="button" class="btn small" data-testid="dp-trip-max" @click="setTripMax">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</button>
-          <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
-          <button v-if="can('settings') && board" type="button" class="btn small" data-testid="dp-float-set" @click="floatSet = true">{{ t('rf.s.btn', {
-            s: board.float.default ? money(board.float.default, cur) : t('rf.s.none'), when: whenBack(board.float.return) }) }}</button>
+          <details class="d-settings" data-testid="dp-settings">
+            <summary class="btn small">{{ t('dsp.settings') }} ⌄</summary>
+            <div class="d-settings-body">
+              <button v-if="can('settings')" type="button" class="btn small" data-testid="dp-trip-max" @click="setTripMax">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</button>
+              <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
+              <button v-if="can('settings') && board?.float" type="button" class="btn small" data-testid="dp-float-set" @click="floatSet = true">{{ t('rf.s.btn', {
+                s: board.float.default ? money(board.float.default, cur) : t('rf.s.none'), when: whenBack(board.float.return) }) }}</button>
+              <div class="d-busy" data-testid="dp-busy" :title="t('dsp.busy.hint')">
+                <span class="l">{{ t('dsp.busy') }}</span>
+                <button v-for="(m, i) in busyMinutes" :key="i" type="button" :class="{ on: busyLevel === i }" :data-busy="i" :disabled="!handles" @click="setBusy(i)">{{ t('dsp.busy.' + i) }} {{ signed(m) }}</button>
+                <button v-if="can('settings')" type="button" class="ed" data-testid="dp-busy-edit" @click="editBusy">{{ t('dsp.busy.edit') }}</button>
+              </div>
+            </div>
+          </details>
           <router-link class="btn small" to="/merchant/orders">{{ t('dsp.to_orders') }} ›</router-link>
         </div>
       </div>
 
-      <!-- the counts on top -->
-      <div class="d-stat" data-testid="dp-stats">
-        <router-link class="d-st link" to="/merchant/orders" data-testid="dp-pending">{{ t('dsp.s.pending') }} <b>{{ board?.pending ?? 0 }}</b> ›</router-link>
-        <span class="d-st">{{ t('dsp.s.making') }} <b>{{ left.length }}</b></span>
-        <span class="d-st">{{ t('dsp.s.waiting') }} <b>{{ mid.length }}</b><em v-if="unassignedCount" class="bad">{{ t('dsp.s.unassigned', { n: unassignedCount }) }}</em></span>
-        <span class="d-st">{{ t('dsp.s.road') }} <b>{{ right.length }}</b></span>
-        <span class="d-st" :class="{ bad: lateCount }" data-testid="dp-late">{{ t('dsp.s.late') }} <b>{{ lateCount }}</b></span>
-        <span class="d-st">{{ t('dsp.s.done') }} <b>{{ board?.delivered_today ?? 0 }}</b></span>
-        <span class="sp"></span>
-        <span class="d-busy" data-testid="dp-busy" :title="t('dsp.busy.hint')">
-          <span class="l">{{ t('dsp.busy') }}</span>
-          <button v-for="(m, i) in busyMinutes" :key="i" type="button" :class="{ on: busyLevel === i }" :data-busy="i" :disabled="!handles" @click="setBusy(i)">{{ t('dsp.busy.' + i) }} {{ signed(m) }}</button>
-          <button v-if="can('settings')" type="button" class="ed" data-testid="dp-busy-edit" @click="editBusy">{{ t('dsp.busy.edit') }}</button>
-        </span>
-      </div>
-
       <div v-if="error" class="banner bad" data-testid="dp-error">{{ error }}</div>
-
-      <!-- the riders in turn -->
-      <div class="d-riders" data-testid="dp-riders">
-        <div v-if="!riders.length" class="muted small">{{ t('dsp.r.none') }}</div>
-        <button v-for="r in onDuty" :key="r.id" type="button" class="d-rc" :class="[r.state, { on: r.id === riderId }]"
-          :data-rider="r.username" :data-state="r.state" @click="pickRider(r)">
-          <span class="av">{{ r.display_name.slice(0, 1) }}</span>
-          <span class="tx">
-            <b><i class="d-dot" :class="r.state"></i>{{ r.display_name }}<span v-if="r.next" class="next">{{ t('dsp.r.next') }}</span></b>
-            <small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
-            <small v-if="r.cash_held" class="cash" data-testid="dp-rider-cash">{{ r.float ? t('rf.held', { s: money(r.cash_held, cur), f: money(r.float, cur) }) : t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
-              <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-hand-in" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small>
-            <small v-if="r.trip_change > r.cash_held" class="d-trip" data-testid="dp-rider-change">{{ t('rf.trip', { s: money(r.trip_change, cur), h: money(r.cash_held, cur) }) }}</small>
-            <small v-if="r.no_float || (keepsCash && r.float_short)" class="fl" data-testid="dp-rider-float">
-              <em v-if="r.no_float" class="d-nofl">{{ t('rf.no_float') }}</em>
-              <em v-if="r.float_short" class="d-flshort">{{ t('rf.short', { s: money(r.float_short, cur) }) }}</em>
-              <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-give" @click.stop="floatFor = r.id" @keydown.enter.stop="floatFor = r.id">{{ t('rf.give') }}</span></small>
-            <small v-else-if="keepsCash" class="fl"><span class="d-hand lite" role="button" tabindex="0" data-testid="dp-rider-give" @click.stop="floatFor = r.id" @keydown.enter.stop="floatFor = r.id">+ {{ t('rf.give') }}</span></small>
-          </span>
-        </button>
-        <button v-if="offDuty.length" type="button" class="d-more" data-testid="dp-off" @click="showOff = !showOff">{{ t('dsp.r.off_n', { n: offDuty.length }) }} {{ showOff ? '‹' : '›' }}</button>
-        <template v-if="showOff">
-          <button v-for="r in offDuty" :key="r.id" type="button" class="d-rc off" :class="{ on: r.id === riderId }" :data-rider="r.username" data-state="off" @click="pickRider(r)">
-            <span class="av">{{ r.display_name.slice(0, 1) }}</span>
-            <span class="tx"><b><i class="d-dot off"></i>{{ r.display_name }}</b><small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
-              <small v-if="r.cash_held" class="cash">{{ r.float ? t('rf.held', { s: money(r.cash_held, cur), f: money(r.float, cur) }) : t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
-                <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small></span>
-          </button>
-        </template>
-      </div>
-
       <!-- phone: one column at a time -->
       <div class="d-ptabs" role="tablist">
         <button type="button" :class="{ on: tab === 'left' }" data-testid="dp-tab-left" @click="tab = 'left'">{{ t('dsp.tab.left', { n: left.length }) }}</button>
@@ -426,18 +427,20 @@ const when = (iso: string) => whenText(iso, tz.value)
       <div class="d-cols" :class="{ act: picked.length }" :data-tab="tab">
         <!-- left: still being made; no rider before it is packed -->
         <section class="d-col c-left" data-testid="dp-left">
-          <div class="d-ch"><h2>{{ t('dsp.c.left') }}<small>{{ t('dsp.c.left_sub') }}</small></h2><span class="cnt">{{ left.length }}</span><span class="sp"></span><span class="muted small">{{ t('dsp.c.left_hint') }}</span></div>
+          <div class="d-ch">
+            <span class="d-stage-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 13h16v2a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-2Zm-2 0h2m16 0h2M8 9c0-1 1-2 1-3m3 3c0-1 1-2 1-3m3 3c0-1 1-2 1-3"/></svg></span>
+            <div><h2>{{ t('dsp.c.left') }} <span class="cnt">{{ left.length }}</span></h2><small>{{ t('dsp.c.left_hint') }}</small></div>
+          </div>
           <div class="d-body">
-            <div class="dr hd"><span>{{ t('sq.seq') }}</span><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span>{{ t('dsp.h.zone') }}</span></div>
             <div v-for="o in left" :key="o.id" class="dr" :class="late(o)" :data-order="o.public_no" data-col="left">
-              <b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b>
-              <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'left') }) }}
-                <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
-              <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
-                <small v-if="o.scheduled_for" class="d-sub">{{ t('dsp.sched_at', { time: hm(o.scheduled_for, tz) }) }}</small></span>
+              <div class="d-row-top">
+                <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
+                <span class="d-t" :class="late(o)">{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.min', { n: since(o, 'left') }) }}</span>
+              </div>
               <span class="oth">
                 <span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span>
-                <span class="d-prog-t">{{ t('dsp.ready', { r: readyN(o), n: live(o).length }) }}</span>
+                <small v-if="o.scheduled_for" class="muted">{{ t('dsp.sched_at', { time: hm(o.scheduled_for, tz) }) }}</small>
+                <small v-else class="muted">{{ late(o) === 'late' ? t('dsp.min', { n: since(o, 'left') }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small>
                 <span v-if="rushed(o)" class="d-tg warn">{{ t('dsp.rushed1') }}</span>
                 <span v-if="pendingAddon(o)" class="d-tg pur">{{ t('dsp.addon') }}</span>
                 <span v-if="o.note" class="d-tg">{{ t('dsp.has_note') }}</span>
@@ -446,6 +449,8 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span v-if="o.delivery" class="d-tg blue" data-testid="dp-rider-kept">{{ t('dsp.rider_kept', { name: o.delivery.rider_name }) }}</span>
                 <button v-if="o.delivery && handles && o.delivery.status === 'assigned'" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
               </span>
+              <span class="d-prog-t">{{ t('dsp.ready', { r: readyN(o), n: live(o).length }) }}</span>
+              <progress v-if="live(o).length" class="d-progress" :value="readyN(o)" :max="live(o).length" :aria-label="t('dsp.ready', { r: readyN(o), n: live(o).length })"></progress>
             </div>
             <div v-if="!left.length" class="d-none">{{ t('dsp.empty') }}</div>
             <details v-if="later.length" class="d-later" data-testid="dp-later">
@@ -453,42 +458,35 @@ const when = (iso: string) => whenText(iso, tz.value)
               <div v-for="o in later" :key="o.id" class="small">{{ hm(o.scheduled_for, tz) }} · {{ o.public_no }}</div>
             </details>
           </div>
-          <div class="d-foot">{{ t('dsp.total', { n: left.length }) }}<span v-if="later.length">{{ t('dsp.sched_n', { n: later.length }) }}</span></div>
+          <div class="d-foot">{{ t('dsp.total', { n: left.length }) }}<span v-if="later.length">{{ t('dsp.sched_n', { n: later.length }) }}</span><span v-if="leftLate" class="bad" data-testid="dp-late">{{ t('dsp.late_n', { n: leftLate }) }}</span></div>
         </section>
 
         <!-- middle: packed, waiting for a rider -->
         <section class="d-col c-mid" data-testid="dp-mid">
-          <div class="d-ch"><h2>{{ t('dsp.c.mid') }}<small>{{ t('dsp.c.mid_sub') }}</small></h2><span class="cnt">{{ mid.length }}</span><span class="sp"></span>
+          <div class="d-ch">
+            <span class="d-stage-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5m8 4.5v9M8 5.2l8 4.5"/></svg></span>
+            <div><h2>{{ t('dsp.c.mid') }} <span class="cnt">{{ mid.length }}</span></h2><small>{{ t('dsp.c.mid_sub') }}</small></div><span class="sp"></span>
             <button v-if="showPlatform" type="button" class="btn small" data-testid="dp-platform" @click="placing = true">＋ {{ t('dsp.platform_order') }}</button>
             <button v-if="handles" type="button" class="btn small" :disabled="!picked.length" :title="t('dsp.cr.hint')" data-testid="dp-courier" @click="couriering = true">{{ t('dsp.cr.btn') }}</button></div>
-          <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
-            <label class="ck"><input type="checkbox" :checked="allPicked" :disabled="!mid.some(pickable)" data-testid="dp-pick-all" @change="toggleAll">{{ t('dsp.picked', { n: picked.length }) }}</label>
-            <select v-model.number="riderId" class="d-sel" data-testid="dp-rider">
-              <option :value="0" disabled>{{ t('dsp.pick_rider') }}</option>
-              <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderOption(r) }}</option>
-            </select>
-            <button type="button" class="btn small" :disabled="onDuty.length < 2" data-testid="dp-next" @click="nextRider">{{ t('dsp.next_rider') }} ›</button>
-            <span class="sp"></span>
-            <button type="button" class="btn small danger" :disabled="!picked.length || !riderId || busy" :title="t('dsp.assign_go_hint')" data-testid="dp-assign-go" @click="assign(true)">{{ t('dsp.assign_go') }}</button>
-            <button type="button" class="btn small primary" :disabled="!picked.length || !riderId || busy" data-testid="dp-assign" @click="assign(false)">{{ t('dsp.assign', { n: picked.length }) }}</button>
-            <div v-for="(w, i) in warnings" :key="i" class="d-alert warn" data-testid="dp-warn">{{ w }}</div>
+          <div v-if="handles" class="d-select-bar">
+            <label class="ck"><input type="checkbox" :checked="allPicked" :indeterminate="picked.length > 0 && !allPicked" :disabled="!mid.some(pickable)" data-testid="dp-pick-all" @change="toggleAll">{{ t('dsp.picked', { n: picked.length }) }}</label>
+            <span>{{ t('dsp.unassigned_n', { n: unassignedCount }) }}</span>
           </div>
           <div class="d-body">
-            <div class="dr hd"><span></span><span>{{ t('sq.seq') }}</span><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span class="r">{{ t('dsp.h.due') }}</span><span>{{ t('dsp.h.addr') }}</span><span class="c">{{ t('dsp.h.edit') }}</span><span>{{ t('dsp.h.rider') }}</span><span class="c">{{ t('dsp.h.back') }}</span></div>
             <div v-for="o in mid" :key="o.id" class="dr" :class="[late(o), { sel: picked.includes(o.id), fail: failed(o), chg: addrMarked(o) }]" :data-order="o.public_no" data-col="mid">
-              <span><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" @change="togglePick(o)"></span>
-              <b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b>
-              <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'mid') }) }}
-                <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
-              <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
-                <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
-              <span class="r"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b></span>
+              <span class="d-check"><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" :aria-label="o.public_no" @change="togglePick(o)"></span>
+              <div class="d-row-top">
+                <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
+                  <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
+                <span class="d-t" :class="late(o)">{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.min', { n: since(o, 'mid') }) }}</span>
+              </div>
+              <div class="d-row-details">
               <span class="d-addr" :title="isPlatform(o) ? undefined : addrText(o)">
                 <template v-if="isPlatform(o)"><span class="d-tg dk">{{ o.platform?.name }}</span> {{ t('dsp.platform_no', { s: o.platform?.order_no || o.public_no }) }}
                   <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-platform-took" @click="act(o, 'handoff')">{{ t('dsp.platform_took') }}</button></template>
                 <template v-else>
-                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span class="a2">{{ o.address_line }}</span>
+                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
                   <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
@@ -497,7 +495,11 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
                 </template>
               </span>
-              <span class="c"><button v-if="canEdit(o)" type="button" class="d-ib" :class="{ red: addrMarked(o) }" :title="t('oe.btn')" :data-edit="o.public_no" @click="editing = o">✎</button></span>
+              <span class="d-due"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
+                <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
+              </div>
+              <div class="d-row-actions">
+              <button v-if="canEdit(o)" type="button" class="d-inline" :class="{ red: addrMarked(o) }" :data-edit="o.public_no" @click="editing = o">{{ t('oe.btn') }}</button>
               <span class="d-rd" :class="{ none: unassigned(o) }">
                 <template v-if="isPlatform(o)">{{ t('dsp.platform_rider') }}</template>
                 <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
@@ -506,20 +508,41 @@ const when = (iso: string) => whenText(iso, tz.value)
                     <button type="button" class="d-bk" data-testid="dp-redeliver" @click="redeliver(o)">{{ t('dsp.redeliver') }}</button>
                     <button type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
                   </span></template>
-                <template v-else>{{ t('dsp.no_rider') }}</template>
+                <template v-else>{{ t(failed(o) ? 'dsp.failed' : 'dsp.no_rider') }}</template>
               </span>
-              <span class="c"><button v-if="o.delivery?.status === 'assigned' && handles && !isPlatform(o)" type="button" class="d-ib" :title="t('dsp.unassign')" :aria-label="t('dsp.unassign')" data-testid="dp-unassign" @click="unassign(o)">↶</button></span>
+              <button v-if="o.delivery?.status === 'assigned' && handles && !isPlatform(o)" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
+              </div>
             </div>
             <div v-if="!mid.length" class="d-none">{{ t('dsp.empty') }}</div>
+          </div>
+          <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
+            <div class="d-tool-row">
+              <select v-model.number="riderId" class="d-sel" :aria-label="t('dsp.pick_rider')" data-testid="dp-rider" @change="followNext = !riderId">
+                <option :value="0" disabled>{{ t('dsp.pick_rider') }}</option>
+                <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderOption(r) }}</option>
+              </select>
+              <button type="button" class="btn small" :disabled="onDuty.length < 2" data-testid="dp-next" @click="nextRider">{{ t('dsp.next_rider') }}</button>
+            </div>
+            <div v-for="(w, i) in warnings" :key="i" class="d-alert warn" data-testid="dp-warn">{{ w }}</div>
+            <div class="d-tool-row">
+              <span class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span><span class="sp"></span>
+              <button type="button" class="btn small d-outline" :disabled="!picked.length || !riderId || busy" :title="t('dsp.assign_go_hint')" data-testid="dp-assign-go" @click="assign(true)">{{ t('dsp.assign_go') }}</button>
+              <button type="button" class="btn small primary" :disabled="!picked.length || !riderId || busy" data-testid="dp-assign" @click="assign(false)">{{ t('dsp.assign', { n: picked.length }) }}</button>
+            </div>
           </div>
           <div class="d-foot">{{ t('dsp.total', { n: mid.length }) }}<span v-if="board?.due_mid" data-testid="dp-due-mid">{{ t('dsp.due_sum', { s: money(board.due_mid, cur) }) }}</span><span v-if="unassignedCount" class="bad">{{ t('dsp.unassigned_n', { n: unassignedCount }) }}</span><span v-if="midLate" class="bad">{{ t('dsp.late_n', { n: midLate }) }}</span></div>
         </section>
 
         <!-- right: on the road, by rider -->
         <section class="d-col c-right" data-testid="dp-right">
-          <div class="d-ch"><h2>{{ t('dsp.c.right') }}<small>{{ t('dsp.c.right_sub') }}</small></h2><span class="cnt">{{ right.length }}</span><span class="sp"></span>
-            <span class="d-chips"><button type="button" :class="{ on: !rightFor }" @click="rightFor = 0">{{ t('dsp.c.all') }}</button>
-              <button v-for="g in groups" :key="g.id" type="button" :class="{ on: rightFor === g.id }" @click="rightFor = g.id">{{ g.name }} {{ g.orders.length }}</button></span></div>
+          <div class="d-ch">
+            <span class="d-stage-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="m5 17 4-8 5 8m-5-8h6l4 8m-4-8-1-4h4"/></svg></span>
+            <div><h2>{{ t('dsp.c.right') }} <span class="cnt">{{ right.length }}</span></h2><small>{{ t('dsp.c.right_sub') }}</small></div><span class="sp"></span>
+            <select v-model.number="rightFor" class="d-filter" :aria-label="t('dsp.h.rider')">
+              <option :value="0">{{ t('dsp.c.all') }}</option>
+              <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }} · {{ g.orders.length }}</option>
+            </select>
+          </div>
           <div class="d-body">
             <template v-for="g in shownGroups" :key="g.id">
               <div class="d-gh" :class="{ cr: g.courier }" :data-group="g.name" :data-courier="g.courier">
@@ -531,14 +554,14 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="backFor = g.id">{{ t('dsp.bk.btn') }}</button>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
-                <b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b>
-                <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'right') }) }}
-                  <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
-                <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
-                <span class="r"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b></span>
+                <div class="d-row-top">
+                  <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
+                  <span v-if="late(o) === 'late'" class="d-t late">{{ t('dsp.over', { n: lateBy(o) }) }}</span>
+                </div>
+                <div class="d-row-details">
                 <span class="d-addr" :title="addrText(o)">
-                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span class="a2">{{ o.address_line }}</span>
+                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
                   <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
@@ -546,15 +569,18 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="o.fulfillment_status === 'arrived'" class="d-tg blue">{{ t('dsp.arrived', { n: minsFrom(o.delivery?.arrived_at, now) }) }}</span>
                   <span v-if="atStore.has(o.id)" class="d-tg">{{ t('dsp.at_store') }}</span>
                   <span v-if="courierOf(o)" class="d-cr" data-testid="dp-courier-ref">{{ courierOf(o)!.ref }}<a v-if="courierOf(o)!.track_url" :href="courierOf(o)!.track_url" target="_blank" rel="noopener noreferrer"> · {{ t('dsp.cr.track_link') }} ↗</a></span></span>
-                <span class="c"><button v-if="canEdit(o)" type="button" class="d-ib" :class="{ red: addrMarked(o) }" :title="t('oe.btn')" :data-edit="o.public_no" @click="editing = o">✎</button></span>
-                <span class="c acts">
+                <span class="d-due"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
+                  <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
+                </div>
+                <div class="d-row-actions">
+                  <button v-if="canEdit(o)" type="button" class="d-inline" :class="{ red: addrMarked(o) }" :data-edit="o.public_no" @click="editing = o">{{ t('oe.btn') }}</button>
                   <button v-if="handles && atStore.has(o.id)" type="button" class="d-bk" data-testid="dp-undo" @click="undo(o)">↶ {{ t('dsp.undo') }}</button>
                   <button v-if="handles && o.delivery" type="button" class="d-bk" data-testid="dp-fail" @click="openFail(o)">{{ t('dsp.fail') }}</button>
                   <template v-if="handles && courierOf(o)">
                     <button type="button" class="d-bk ok" data-testid="dp-courier-done" @click="courierDone(o)">{{ t('dsp.cr.delivered') }}</button>
                     <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
                   </template>
-                </span>
+                </div>
               </div>
             </template>
             <div v-if="!right.length" class="d-none">{{ t('dsp.empty') }}</div>
@@ -564,6 +590,9 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
     </div>
 
+    <DispatchQueue v-if="queueOpen" :riders="riders" :branch-id="bid" :editable="handles" :keeps-cash="keepsCash"
+      :currency="cur" :rider-lines="riderLine" :refresh="load" @close="queueOpen = false" @saved="queueSaved"
+      @pick="pickRider" @cash="queueCash($event, 'back')" @float="queueCash($event, 'float')" />
     <div v-if="toast" class="d-toast" data-testid="dp-toast">{{ toast }}</div>
 
     <!-- the store reports the delivery failed for the rider -->
@@ -605,36 +634,15 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-live i { width: 8px; height: 8px; border-radius: 50%; background: #2fb05a; box-shadow: 0 0 0 3px #d7f0de; display: inline-block; }
 .d-live.off { color: var(--muted); } .d-live.off i { background: #b9b2a9; box-shadow: none; }
 .bad { color: var(--d-bad); } .ok { color: var(--d-ok); }
+.d-page-name { display: flex; align-items: center; gap: 10px; }
+.d-next-hint.btn { gap: 6px; background: #fbedd6; border-color: #dec49c; color: #79501a; }
+.d-next-hint b { color: #34271d; }
+.d-settings { position: relative; }
+.d-settings summary { cursor: pointer; list-style: none; }
+.d-settings summary::-webkit-details-marker { display: none; }
+.d-settings-body { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: calc(100% + 5px); width: min(310px, 86vw); display: grid; gap: 7px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); box-shadow: 0 10px 28px #36251a26; }
 
-.d-stat { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.d-st { display: inline-flex; align-items: baseline; gap: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px; font-size: 12.5px; color: #6b5a4e; white-space: nowrap; text-decoration: none; }
-.d-st b { font-size: 17px; color: #2f1810; font-variant-numeric: tabular-nums; }
-.d-st em { font-style: normal; font-weight: 700; margin-inline-start: 4px; }
-.d-st.bad { background: var(--d-bad-bg); border-color: #efb4a9; } .d-st.bad b { color: var(--d-bad); }
-.d-st.link { color: var(--d-blue); }
-
-.d-riders { display: flex; gap: 8px; align-items: stretch; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
-.d-rc { background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 6px 10px 6px 8px; display: flex; gap: 8px; align-items: center; flex: none; cursor: pointer; font: inherit; text-align: start; color: inherit; }
-.d-rc .av { width: 30px; height: 30px; border-radius: 50%; background: #2f5f8a; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; }
-.d-rc .tx { display: grid; }
-.d-rc b { font-size: 13.5px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.d-rc small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.d-rc.on { border-color: var(--brand); box-shadow: 0 0 0 2px #f6d3cc; }
-.d-rc.out { background: #f4f7fb; border-color: #d6e1ee; }
-.d-rc.lost, .d-rc.off { background: #f1efec; opacity: .85; }
-.d-rc small.cash { color: #6b4b00; font-weight: 700; display: flex; gap: 6px; align-items: center; }
-.d-rc small.fl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.d-nofl { font-style: normal; font-size: 11px; font-weight: 800; color: var(--d-warn); background: var(--d-warn-bg); border-radius: 6px; padding: 0 5px; }
-.d-flshort { font-style: normal; font-size: 11px; font-weight: 700; color: var(--d-bad); }
-.d-rc small.d-trip { font-size: 11px; font-weight: 800; color: var(--d-warn); background: var(--d-warn-bg); border-radius: 6px; padding: 0 5px; align-self: flex-start; }
-.d-hand.lite { border-color: transparent; font-weight: 700; padding: 0; }
-.d-hand { font-size: 11px; font-weight: 800; color: var(--brand); border: 1px solid var(--brand); border-radius: 6px; padding: 0 5px; line-height: 16px; }
-.d-rc .next { font-size: 10.5px; font-weight: 800; background: var(--brand); color: #fff; border-radius: 5px; padding: 0 5px; line-height: 16px; }
-.d-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-.d-dot.in { background: #2fb05a; } .d-dot.away { background: #d99a1e; } .d-dot.out { background: #3a7bd5; } .d-dot.lost { background: #b9b2a9; } .d-dot.off { background: #d6d0c8; }
-.d-more { display: flex; align-items: center; padding: 0 10px; border: 1px dashed #d9c7ae; border-radius: 11px; color: #6b5a4e; font-size: 12.5px; white-space: nowrap; background: none; cursor: pointer; flex: none; }
-
-.d-busy { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); font-size: 12.5px; }
+.d-busy { display: flex; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); font-size: 12.5px; }
 .d-busy .l { padding: 4px 9px; color: #6b5a4e; background: #f3ece2; white-space: nowrap; }
 .d-busy button { font: inherit; font-size: 12.5px; border: 0; border-inline-start: 1px solid var(--line); background: none; padding: 4px 9px; color: #4a3a30; cursor: pointer; white-space: nowrap; }
 .d-busy button.on { background: #2f1810; color: #fff; font-weight: 800; }
@@ -646,65 +654,77 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-cr a { color: var(--d-blue); }
 .d-gh.cr { background: #f3eee6; }
 .d-ptabs { display: none; }
-.d-cols { display: grid; gap: 10px; grid-template-columns: minmax(0, .8fr) minmax(0, 1.8fr) minmax(0, 1.4fr); align-items: start; }
+.d-cols { display: grid; gap: 10px; grid-template-columns: minmax(0, .83fr) minmax(0, 1.35fr) minmax(0, 1fr); align-items: stretch; }
 .d-col { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.d-ch { padding: 8px 12px 7px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; background: #fbf6ee; flex-wrap: wrap; }
-.d-ch h2 { font-size: 16px; white-space: nowrap; margin: 0; }
-.d-ch h2 small { font-size: 12px; font-weight: 500; color: var(--muted); margin-inline-start: 6px; }
-.d-ch .cnt { font-size: 12px; font-weight: 800; background: #2b211c; color: #f4cf73; border-radius: 9px; padding: 0 8px; line-height: 19px; }
+.d-ch { min-height: 61px; padding: 9px 11px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; background: #fbf3e3; flex-wrap: wrap; }
+.c-mid .d-ch { background: #fcf0ea; }
+.c-right .d-ch { background: #eef4f9; }
+.d-ch h2 { font-size: 16px; margin: 0; }
+.d-ch small { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.d-ch .cnt { display: inline-block; min-width: 20px; text-align: center; font-size: 11px; font-weight: 800; background: #f3e5ca; color: #805715; border-radius: 10px; padding: 0 5px; line-height: 19px; vertical-align: 1px; }
+.c-mid .cnt { background: #f9e0d9; color: var(--d-bad); }
+.c-right .cnt { background: #e0ebf7; color: var(--d-blue); }
+.d-stage-icon { display: grid; place-items: center; flex: none; width: 29px; height: 29px; border-radius: 8px; color: #805715; background: #f4e7ce; }
+.c-mid .d-stage-icon { color: var(--d-bad); background: #f9e0d9; }
+.c-right .d-stage-icon { color: var(--d-blue); background: #e0ebf7; }
+.d-stage-icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.d-filter { width: auto; max-width: 100%; font-size: 12px; padding: 4px 7px; }
 .sp { flex: 1; }
-.d-tools { padding: 7px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 7px; align-items: center; flex-wrap: wrap; background: #fffdf9; }
-.d-tools .ck { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap; }
-.d-sel { border: 1px solid #d9c7ae; border-radius: 8px; background: #fff; padding: 5px 8px; font-size: 13px; font-weight: 600; max-width: 200px; min-width: 140px; }
-.d-tools .d-alert { flex-basis: 100%; }
+.d-select-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: #faf5ec; color: var(--muted); font-size: 12px; }
+.d-select-bar .ck { display: inline-flex; gap: 6px; align-items: center; }
+.d-tools { padding: 8px 10px; border-top: 1px solid var(--line); display: grid; gap: 6px; background: #faf5ec; }
+.d-tool-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.d-sel { border: 1px solid #decab3; border-radius: 7px; background: var(--card); padding: 5px 8px; font-size: 13px; font-weight: 600; flex: 1 1 110px; min-width: 0; width: auto; }
+.d-outline.btn { color: var(--brand); border-color: #dfae9f; }
 .d-alert { border-radius: 8px; padding: 5px 9px; font-size: 12.5px; line-height: 1.45; }
 .d-alert.warn { background: var(--d-warn-bg); color: #6b3c00; }
 .d-chips { display: flex; gap: 5px; flex-wrap: wrap; }
-.d-chips button { font: inherit; font-size: 12px; border: 1px solid #e3d6c3; border-radius: 12px; padding: 1px 9px; background: #fff; white-space: nowrap; color: #5b4636; cursor: pointer; }
-.d-chips button.on { background: #2b211c; color: #f4cf73; border-color: #2b211c; font-weight: 700; }
-.d-body { min-height: 120px; max-height: calc(100vh - var(--shell-top, 0px) - 300px); overflow-y: auto; }
-.d-foot { padding: 7px 12px; border-top: 1px solid var(--line); background: #f6eedf; font-size: 12.5px; color: #5b4636; display: flex; gap: 12px; }
+.d-body { flex: 1; min-height: 135px; max-height: calc(100dvh - var(--shell-top, 0px) - 240px); overflow: auto; scrollbar-width: thin; scrollbar-color: #aa8d67 #f5ede1; }
+.d-foot { padding: 7px 11px; border-top: 1px solid var(--line); background: #faf5ec; font-size: 11.5px; color: #695748; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 9px; }
 .d-none { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
 
-/* rows: a grid a column, cards on a phone */
-.dr { display: grid; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #f1e8da; font-size: 12.8px; align-items: start; }
-.c-left .dr { grid-template-columns: 40px 52px 106px minmax(0, 1fr); }
-.c-mid .dr { grid-template-columns: 18px 40px 50px 106px 64px minmax(0, 1fr) 28px 88px 30px; }
-.c-right .dr { grid-template-columns: 40px 50px 106px 64px minmax(0, 1fr) 28px 70px; }
-/* the store's number of the day, the old system's ID column (docs/ORDER_SEQ_DESIGN.md §5.1) */
-.d-seq { font-size: 15px; font-weight: 800; white-space: nowrap; }
+.dr { display: grid; min-width: 0; gap: 5px; padding: 9px 11px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.c-mid .dr { grid-template-columns: 15px minmax(0, 1fr); column-gap: 8px; }
+.c-mid .dr > :not(.d-check) { grid-column: 2; }
+.d-check { grid-row: 1 / span 3; padding-top: 3px; }
+.d-row-top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.d-row-details { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; }
+.d-due { display: flex; align-items: end; flex-direction: column; }
+.d-due small { color: var(--muted); font-size: 10.5px; }
+.d-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.d-row-actions:empty { display: none; }
+.d-seq { min-width: 22px; text-align: center; padding: 1px 4px; border-radius: 5px; color: var(--muted); background: #f4eee4; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.d-progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: 6px; overflow: hidden; background: #e9dfd1; color: #a06922; }
+.d-progress::-webkit-progress-bar { background: #e9dfd1; }
+.d-progress::-webkit-progress-value { background: #a06922; }
+.d-progress::-moz-progress-bar { background: #a06922; }
 .d-gseq { font-weight: 800; margin-inline-start: 6px; }
 .dr input[type=checkbox] { margin: 2px 0 0; }
-.dr.hd { font-size: 11.5px; color: var(--muted); font-weight: 700; background: #fffdf9; position: sticky; top: 0; z-index: 1; }
-.dr .r { text-align: end; } .dr .c { text-align: center; }
 .dr.sel { background: #fff6f1; }
 .dr.late { box-shadow: inset 3px 0 #c0392b; } .dr.soon { box-shadow: inset 3px 0 #d99a1e; }
 .dr.chg .d-addr { background: #fff0ed; border-radius: 6px; }
 .dr.fail { background: #fff8e6; }
-.d-t { font-variant-numeric: tabular-nums; font-weight: 800; white-space: nowrap; }
-.d-t small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
-.d-t.late { color: var(--d-bad); } .d-t.late small { color: var(--d-bad); font-weight: 700; }
-.d-t.soon { color: var(--d-warn); } .d-t.soon small { color: var(--d-warn); font-weight: 700; }
+.d-t { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted); }
+.d-t.late { padding: 1px 5px; border-radius: 4px; color: var(--d-bad); background: var(--d-bad-bg); font-weight: 800; }
+.d-t.soon { color: var(--d-warn); }
 .d-no { font-weight: 800; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
 .d-no a { color: inherit; text-decoration: none; } .d-no a:hover { text-decoration: underline; }
 .d-bd { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; }
-.d-sub { display: block; font-size: 11px; color: var(--muted); font-weight: 500; flex-basis: 100%; }
 .d-money { font-variant-numeric: tabular-nums; font-weight: 800; white-space: nowrap; }
 .d-paid { font-size: 11.5px; font-weight: 700; color: var(--d-ok); background: var(--d-ok-bg); border-radius: 9px; padding: 0 7px; white-space: nowrap; }
-.d-zone { display: inline-block; font-size: 10.5px; font-weight: 800; border-radius: 4px; padding: 0 5px; line-height: 16px; color: #fff; background: #2f5f8a; white-space: nowrap; margin-inline-end: 4px; vertical-align: 1px; }
+.d-zone { display: inline-block; font-size: 10.5px; font-weight: 800; border-radius: 4px; padding: 0 5px; line-height: 16px; color: var(--d-blue); background: var(--d-blue-bg); margin-inline-end: 4px; vertical-align: 1px; }
 .d-addr { line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
 .d-addr .a1 { display: block; } .d-addr .a1 b { font-weight: 800; }
-.d-addr .a2, .d-addr .old { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-addr .a2, .d-addr .old { display: block; overflow-wrap: anywhere; }
 .d-addr .old { color: #9b8d82; text-decoration: line-through; font-size: 11.5px; }
 .d-bk.ok { color: var(--d-ok); border-color: #9fd3b4; margin-top: 3px; }
 .d-fa { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; margin-top: 3px; }
 .d-chg { display: inline-block; font-size: 11px; font-weight: 800; color: #fff; background: #c0392b; border-radius: 4px; padding: 0 5px; line-height: 17px; white-space: nowrap; margin-inline-end: 4px; }
 .d-chg.y { background: var(--d-warn-bg); color: #8a5a00; }
 .d-seen { display: block; font-size: 11px; font-weight: 700; } .d-seen.no { color: var(--d-bad); }
-.d-ib { width: 26px; height: 26px; border-radius: 7px; border: 1px solid #e3d6c3; background: #fff; display: inline-grid; place-items: center; color: #5b4636; cursor: pointer; }
-.d-ib.red { border-color: #efb4a9; color: var(--d-bad); }
+.d-inline { padding: 2px 0; border: 0; background: none; font: inherit; font-size: 11.5px; font-weight: 700; color: var(--brand); cursor: pointer; }
+.d-inline:hover { text-decoration: underline; }
 .d-bk { font: inherit; font-size: 11.5px; border: 1px solid #e3d6c3; border-radius: 7px; padding: 2px 7px; background: #fff; white-space: nowrap; color: #5b4636; cursor: pointer; text-decoration: none; display: inline-block; }
-.acts { display: flex; flex-direction: column; gap: 4px; align-items: center; }
 .d-rd { font-size: 12px; font-weight: 700; min-width: 0; }
 .d-rd small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
 .d-rd.none { color: var(--d-bad); }
@@ -713,7 +733,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-tg { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; line-height: 16px; white-space: nowrap; background: #f3e8d8; color: #6f5a4b; }
 .d-tg.warn { background: var(--d-warn-bg); color: var(--d-warn); } .d-tg.blue { background: var(--d-blue-bg); color: var(--d-blue); }
 .d-tg.pur { background: #efe9ff; color: #5b4b8a; } .d-tg.dk { background: #2b211c; color: #f4cf73; }
-.d-gh { display: flex; align-items: center; gap: 8px; background: #f3eee6; padding: 6px 8px; border-bottom: 1px solid #e6dccd; }
+.d-gh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; background: #f7f1e6; padding: 7px 10px; border-bottom: 1px solid #e6dccd; }
 .d-gh b { font-size: 13.5px; } .d-gh .m { font-size: 11.5px; color: #6b5a4e; }
 .d-later { padding: 8px 12px; font-size: 12.5px; color: #5b4636; }
 .d-later summary { cursor: pointer; }
@@ -727,24 +747,9 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-big { background: var(--bg); border-radius: 14px; width: min(1280px, 100%); max-height: 92vh; overflow: auto; position: relative; }
 .d-big .x { position: sticky; top: 8px; float: right; margin: 8px; z-index: 2; border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; }
 
-/* iPad: making and waiting on the left, on the road on the right (§12) */
-@media (max-width: 1279px) {
-  .d-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "left right" "mid right"; }
-  .c-left { grid-area: left; } .c-mid { grid-area: mid; } .c-right { grid-area: right; }
-  /* a row is a small card: number and money, the address under it, the rider last */
-  .c-mid .dr.hd, .c-right .dr.hd { display: none; }
-  .c-mid .dr { grid-template-columns: 18px 40px 50px minmax(0, 1fr) auto 28px; grid-template-areas: "ck sq t no due ed" ". ad ad ad ad ad" ". rd rd rd rd bk"; row-gap: 3px; }
-  .c-mid .dr > :nth-child(1) { grid-area: ck; } .c-mid .dr > :nth-child(2) { grid-area: sq; } .c-mid .dr > :nth-child(3) { grid-area: t; }
-  .c-mid .dr > :nth-child(4) { grid-area: no; } .c-mid .dr > :nth-child(5) { grid-area: due; } .c-mid .dr > :nth-child(6) { grid-area: ad; }
-  .c-mid .dr > :nth-child(7) { grid-area: ed; } .c-mid .dr > :nth-child(8) { grid-area: rd; } .c-mid .dr > :nth-child(9) { grid-area: bk; }
-  .c-mid .d-rd small { display: inline; margin-inline-start: 6px; }
-  .c-mid .d-fa { display: inline-flex; flex-direction: row; margin: 0 0 0 6px; vertical-align: middle; }
-  .c-right .dr { grid-template-columns: 40px 50px minmax(0, 1fr) auto 28px; grid-template-areas: "sq t no due ed" ". ad ad ad ad" ". ac ac ac ac"; row-gap: 3px; }
-  .c-right .dr > :nth-child(1) { grid-area: sq; } .c-right .dr > :nth-child(2) { grid-area: t; } .c-right .dr > :nth-child(3) { grid-area: no; }
-  .c-right .dr > :nth-child(4) { grid-area: due; } .c-right .dr > :nth-child(5) { grid-area: ad; } .c-right .dr > :nth-child(6) { grid-area: ed; }
-  .c-right .dr > :nth-child(7) { grid-area: ac; }
-  .c-right .acts { flex-direction: row; justify-content: flex-start; }
-  .d-addr .a2, .d-addr .old { white-space: normal; }
+@media (max-width: 900px) {
+  .d-cols { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+  .c-right { grid-column: 1 / -1; }
   .d-body { max-height: none; }
 }
 /* phone: one column at a time, rows as cards (§12) */
@@ -753,16 +758,12 @@ const when = (iso: string) => whenText(iso, tz.value)
   .d-ptabs button { flex: 1; border: 0; background: none; padding: 9px 0; font: inherit; font-size: 13.5px; font-weight: 700; color: #6b5a4e; border-bottom: 3px solid transparent; }
   .d-ptabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
   .d-cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
-  .c-left, .c-mid, .c-right { grid-area: auto; }
+  .c-right { grid-column: auto; }
   .d-cols[data-tab="left"] .c-mid, .d-cols[data-tab="left"] .c-right,
   .d-cols[data-tab="mid"] .c-left, .d-cols[data-tab="mid"] .c-right,
   .d-cols[data-tab="right"] .c-left, .d-cols[data-tab="right"] .c-mid { display: none; }
-  .dr.hd { display: none; }
-  .c-left .dr { grid-template-columns: auto minmax(0, 1fr); }
-  .c-left .dr .oth { grid-column: 1 / -1; }
-  .d-tools.act { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: #2b211c; color: #fff; padding: 9px 12px 14px; }
-  .d-tools.act .d-sel { flex: 1; color: #2b211c; }
-  .d-tools.act .btn:not(.primary):not(.danger) { color: #2b211c; background: #fff; }
-  .d-cols.act { padding-bottom: 110px; }
+  .d-cols.act[data-tab="mid"] { padding-bottom: calc(125px + env(safe-area-inset-bottom)); }
+  .d-tools.act { position: fixed; inset: auto 0 0; z-index: 40; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .d-settings-body { inset-inline-end: auto; inset-inline-start: 0; }
 }
 </style>

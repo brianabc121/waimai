@@ -227,6 +227,40 @@ func TestPricingSampleS72_StaffInlineOptions(t *testing.T) {
 	checked(t, "S72 staff order after choosing the bowl", out.Order.ID)
 }
 
+func TestPricingSampleS73_StaffDeliveryDiscountBreakdown(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	_, err := a.SaveSettings(ctx, s.branchID, app.SettingsInput{Name: "T", PackagingFee: 1000, AcceptTimeoutMinutes: 10,
+		DeliveryEnabled: true, PickupEnabled: true, OpenTime: "00:00", CloseTime: "00:00"})
+	noErr(t, err)
+	fee := int64(4900)
+	in := app.StaffOrderInput{
+		Member:      app.MemberInput{Phone: "+639450003373", Source: "phone", AddressLine: "2621 Zamora St"},
+		ServiceType: "delivery", ZoneID: &s.zoneID, DeliveryFee: &fee,
+		Items: []app.StaffLine{{ItemID: s.chicken, Qty: 2, OptionIDs: []int64{s.spiceMild}}},
+	}
+	checkQuote := func(deliveryOff, discount, total int64) {
+		t.Helper()
+		q, err := a.StaffQuote(ctx, s.branchID, in)
+		noErr(t, err)
+		if q.DeliveryDiscount != deliveryOff || q.Totals.DeliveryFee != 4900 || q.Totals.Discount != discount || q.Totals.Total != total {
+			t.Fatalf("delivery discount %d, totals %+v, want delivery discount %d, discount %d and total %d",
+				q.DeliveryDiscount, q.Totals, deliveryOff, discount, total)
+		}
+	}
+	checkQuote(0, 0, 39700)
+	s.promo(t, app.PromotionInput{Name: "Free delivery over 300", Kind: "free_delivery", Threshold: 30000, AppliesDelivery: true})
+	checkQuote(4900, 4900, 34800)
+	s.promo(t, app.PromotionInput{Name: "10% off chicken", Kind: "dish_percent", Value: 1000, ItemIDs: []int64{s.chicken}})
+	checkQuote(4900, 8280, 31420)
+	out, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), in)
+	noErr(t, err)
+	if out.Order.Totals.DeliveryFee != 4900 || out.Order.Totals.Discount != 8280 || out.Order.Totals.Total != 31420 {
+		t.Fatalf("placed order totals: %+v", out.Order.Totals)
+	}
+	checked(t, "S73 staff delivery with both discounts", out.Order.ID)
+}
+
 func TestMemberPages(t *testing.T) {
 	s := newStore(t, false)
 	other := newStore(t, false)
