@@ -148,6 +148,7 @@ function riderLine(r: QueuedRider): string[] {
     case 'away': return [t('dsp.r.away', { d: km(r.distance_m) }), wait]
     case 'out': return [t('dsp.r.out', { n: r.carrying, m: minsFrom(r.left_at, n) }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : '']
     case 'lost': return [r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos'), wait]
+    case 'elsewhere': return [t('dsp.r.elsewhere', { store: r.elsewhere ?? '' }), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
     default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
   }
 }
@@ -698,7 +699,7 @@ button.d-st { font: inherit; font-size: 12.5px; cursor: pointer; } .d-st.bad.lin
 .d-rc b { font-size: 13.5px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .d-rc small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .d-rc.on { border-color: var(--brand); box-shadow: 0 0 0 2px #f6d3cc; }
-.d-rc.out { background: #f4f7fb; border-color: #d6e1ee; }
+.d-rc.out, .d-rc.elsewhere { background: #f4f7fb; border-color: #d6e1ee; }
 .d-rc.lost, .d-rc.off { background: #f1efec; opacity: .85; }
 .d-rc small.cash { color: #6b4b00; font-weight: 700; display: flex; gap: 6px; align-items: center; }
 .d-rc small.fl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -710,6 +711,7 @@ button.d-st { font: inherit; font-size: 12.5px; cursor: pointer; } .d-st.bad.lin
 .d-rc .next { font-size: 10.5px; font-weight: 800; background: var(--brand); color: #fff; border-radius: 5px; padding: 0 5px; line-height: 16px; }
 .d-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 .d-dot.in { background: #2fb05a; } .d-dot.away { background: #d99a1e; } .d-dot.out { background: #3a7bd5; } .d-dot.lost { background: #b9b2a9; } .d-dot.off { background: #d6d0c8; }
+.d-dot.elsewhere { background: #8fb0da; }
 .d-more { display: flex; align-items: center; padding: 0 10px; border: 1px dashed #d9c7ae; border-radius: 11px; color: #6b5a4e; font-size: 12.5px; white-space: nowrap; background: none; cursor: pointer; flex: none; }
 
 .d-busy { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); font-size: 12.5px; }

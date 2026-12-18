@@ -589,8 +589,10 @@ export interface StaffMember { id: number; username: string; display_name: strin
 // A rider as the dispatch desk lines them up (docs/DISPATCH_DESIGN.md §7.2): in (at the store, free), away (far from
 // the store), out (on a trip), lost (no position for a while), off (off duty); since: at the store since; left_at and
 // back_at: on a trip; carrying: on the trip, not dropped yet; waiting: given and not collected; next: first in turn.
+// elsewhere: on a trip for another store they ride for, named in elsewhere (docs/ORDERS_RIDER_BAR_DESIGN.md Q9).
 export interface QueuedRider extends RiderInfo {
-  state: 'in' | 'away' | 'out' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
+  state: 'in' | 'away' | 'out' | 'elsewhere' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
+  elsewhere?: string
   carrying: number; waiting: number; next: boolean
   // the store's cash the rider holds (LQ10): taken at the door and not handed back yet (cash_taken, PS1) and the
   // change float out (float, LQ8); float_short: the gap of floats that came back short, still in their name;
@@ -599,6 +601,25 @@ export interface QueuedRider extends RiderInfo {
   // trip_change: the change to give on the orders given to them and not delivered, from what the customers said they
   // pay with (LQ7); the desk warns when it is more than cash_held and lets them go
   trip_change: number
+  // the rider bar on the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md §3, §11), with ?bar=1 only: the lane, the
+  // store's orders on their hands, where their trip is, today's shift on the store's rota and a leave on now
+  lane?: RiderLane; orders?: RiderBarOrder[]; trip?: '' | 'loading' | 'out' | 'returning'
+  shift?: { starts_at: string; ends_at: string; label: string } | null
+  leave?: { ends_at: string; last_day: string; unit: 'day' | 'half' | 'hour' } | null
+}
+export type RiderLane = 'out' | 'wait' | 'free' | 'off'
+// One of the store's orders on a rider's hands (assigned, picked_up, arrived) or out with an outside courier
+// (courier, named in courier); repacking: given, then back in the kitchen for an add-on; promise: when it was
+// promised to the customer, as the dispatch desk has it. No money (§12).
+export interface RiderBarOrder {
+  id: number; public_no: string; day_seq?: number | null; seq_day?: string; seq_today?: boolean; brand_color: string
+  zone_name: string; address_line: string; customer_name: string
+  status: 'assigned' | 'picked_up' | 'arrived' | 'courier'; courier?: string; repacking: boolean
+  assigned_at: string | null; seen_at: string | null; picked_up_at: string | null; arrived_at: string | null; promise: string | null
+}
+// GET /merchant/branches/:bid/riders?bar=1: the riders in turn and what the bar needs besides
+export interface RiderBarData {
+  riders: QueuedRider[]; couriers: RiderBarOrder[]; rota_kept: boolean; delivers: boolean
 }
 // The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
 // (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).

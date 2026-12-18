@@ -399,8 +399,11 @@ func failTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID int6
 type QueuedRider struct {
 	RiderInfo
 	// State: in (at the store, free), away (no trip but far from the
-	// store), out (on a trip), lost (no position for a while), off (off duty).
-	State string `json:"state"`
+	// store), out (on a trip), elsewhere (on a trip for another store they
+	// ride for, Elsewhere names it; docs/ORDERS_RIDER_BAR_DESIGN.md Q9), lost
+	// (no position for a while), off (off duty).
+	State     string `json:"state"`
+	Elsewhere string `json:"elsewhere,omitempty"`
 	// Since: at the store since (back from the last trip, or on duty).
 	Since *time.Time `json:"since"`
 	// LeftAt and BackAt: on a trip, when they left and when they should be back.
@@ -428,6 +431,15 @@ type QueuedRider struct {
 	// LQ10). Only the board fills it; the desk warns when it is more than
 	// CashHeld and lets them go all the same.
 	TripChange int64 `json:"trip_change"`
+	// The rider bar on the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md §3);
+	// only RiderBar fills these: the lane (out, wait, free, off), the store's
+	// orders on their hands, where their trip is (loading, out, returning),
+	// today's shift on the store's rota and a leave they are on now.
+	Lane   string          `json:"lane,omitempty"`
+	Orders []RiderBarOrder `json:"orders,omitempty"`
+	Trip   string          `json:"trip,omitempty"`
+	Shift  *RiderShift     `json:"shift,omitempty"`
+	Leave  *RiderLeave     `json:"leave,omitempty"`
 }
 
 // awayMeters: a rider without a trip this far from the store is not at it.
@@ -494,6 +506,22 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
+	// on a trip for another store they ride for: not free here (Q9)
+	elsewhere := map[int64]string{}
+	if err := rowsEach(ctx, a.DB, `SELECT DISTINCT ON (t.rider_id) t.rider_id, b.name FROM rider_trips t
+		JOIN branches b ON b.id = t.branch_id
+		WHERE t.rider_id = ANY($2) AND t.status <> 'done' AND t.branch_id <> $1
+		ORDER BY t.rider_id, t.started_at DESC`, []any{branchID, ids}, func(r pgx.Rows) error {
+		var id int64
+		var name string
+		if err := r.Scan(&id, &name); err != nil {
+			return err
+		}
+		elsewhere[id] = name
+		return nil
+	}); err != nil {
+		return nil, nil, err
+	}
 	fs, err := floatSettings(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, nil, err
@@ -512,6 +540,8 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		switch {
 		case !r.OnDuty:
 			q.State = "off"
+		case ti.status == "" && elsewhere[r.ID] != "":
+			q.State, q.Elsewhere = "elsewhere", elsewhere[r.ID]
 		case r.Contact == "lost":
 			q.State = "lost"
 		case ti.status == "out":
@@ -528,7 +558,7 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 			}
 			q.BackAt = expectBack(q.LeftAt, ti.durationS, ti.dist, ti.pending)
 		}
-		if r.OnDuty && ti.status != "out" {
+		if r.OnDuty && ti.status != "out" && q.State != "elsewhere" {
 			// in the queue (brian 2026-12-17: by this alone): on duty
 			// since or back from the last trip, whichever is later;
 			// collecting now counts from when that began
@@ -665,6 +695,14 @@ const dispatchWhere = `o.branch_id=$1 AND o.acceptance_status = 'accepted' AND (
 	OR (o.kind = 'goods' AND o.order_type = 'platform' AND o.platform_pickup = 'rider'
 		AND o.fulfillment_status IN ('none','awaiting_pickup')))`
 
+// promiseSQL is when an order was promised to the customer (§6.1): the time
+// asked for, or accepted + preparing + the delivery area's minutes and what
+// how busy the store was then adds (Q14). It reads orders o, branches br and
+// delivery_zones z.
+const promiseSQL = `COALESCE(o.scheduled_for,
+	COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
+		+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) + ` + busyAtSQL + ` ELSE 0 END))`
+
 // Dispatch reads the board of a branch.
 func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, error) {
 	orders, err := queryOrders(ctx, a.DB, dispatchWhere+` ORDER BY o.created_at`, branchID)
@@ -682,9 +720,7 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	}
 	// how busy the store was when it was accepted moves the promise (Q14);
 	// an order asked for a time is promised that time
-	rows, err := a.DB.Query(ctx, `SELECT o.id, COALESCE(o.scheduled_for,
-			COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
-				+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) + `+busyAtSQL+` ELSE 0 END))
+	rows, err := a.DB.Query(ctx, `SELECT o.id, `+promiseSQL+`
 		FROM orders o JOIN branches br ON br.id = o.branch_id LEFT JOIN delivery_zones z ON z.id = o.zone_id
 		WHERE `+dispatchWhere, branchID)
 	if err != nil {
