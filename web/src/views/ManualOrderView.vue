@@ -40,6 +40,7 @@ import NotePicker from './NotePicker.vue'
 import LineChoiceGroup from './manual/LineChoiceGroup.vue'
 import LineOptionSummary, { type LineOptionRow } from './manual/LineOptionSummary.vue'
 import ChangingAmount from './manual/ChangingAmount.vue'
+import { copyPicture, drawOrderPicture, extraText, pictureFile, stamp, totalLines, type PicLine, type PicRow } from './manual/orderImage'
 import { blocks, cartTags, itemNote, lineTagRows, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
 import '../optionTemplates'
 import { deliveryBrands, useBrandPick } from '../brands'
@@ -1303,38 +1304,72 @@ async function copy(text: string) {
 const toast = ref('')
 function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value === s) toast.value = '' }, 2200) }
 
-// The message for the customer. Before ordering it lists what was put in; after, it is the order itself.
-function message(o?: Order, token?: string): string {
-  const name = brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
-  const out: string[] = []
-  if (o) out.push(t('vo.msg.head', { store: name, no: o.public_no }))
-  const rows = o ? o.items.filter(i => i.prep_status !== 'cancelled').map(i => ({ code: items.value.find(x => x.id === i.item_id)?.code ?? '', name: giftMark(i.gift) + i.name, qty: i.qty, sum: i.line_total,
-    opts: [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name)], note: i.note }))
-    : lines.value.map(l => ({ code: l.item.code ?? '', name: l.item.name, qty: l.qty, sum: unit(l) * l.qty,
-      opts: [...optionsOf(l).filter(x => x.n).map(x => x.n > 1 ? `${x.o.name} ×${x.n}` : x.o.name), ...noteTagsOf(l)], note: l.note }))
-      .concat(giftRows.value.map(g => ({ code: items.value.find(x => x.id === g.item_id)?.code ?? '', name: giftMark(true) + g.name, qty: g.qty, sum: 0, opts: [], note: '' })))
-  for (const r of rows) {
-    const extra = [...r.opts, r.note].filter(Boolean).join('，')
-    out.push(`${r.code ? r.code + ' ' : ''}${r.name}${extra ? `（${extra}）` : ''} ×${r.qty}　${m(r.sum)}`)
+// whose order it is, on the message and on the picture: the brand where the
+// store has more than one for delivery
+const sender = () => brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
+const codeOf = (id: number) => items.value.find(x => x.id === id)?.code ?? ''
+
+// The message for the customer once the order is placed: the order itself.
+function message(o: Order, token?: string): string {
+  const out = [t('vo.msg.head', { store: sender(), no: o.public_no })]
+  for (const i of o.items.filter(i => i.prep_status !== 'cancelled')) {
+    const extra = [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name), i.note].filter(Boolean).join('，')
+    out.push(`${codeOf(i.item_id) ? codeOf(i.item_id) + ' ' : ''}${giftMark(i.gift)}${i.name}${extra ? `（${extra}）` : ''} ×${i.qty}　${m(i.line_total)}`)
   }
-  const tt = o?.totals ?? totals.value
-  if (tt) {
-    const svc = o?.service_type ?? service.value
-    out.push(t('vo.msg.fees', { p: m(tt.packaging_fee), d: tt.discount ? '−' + m(tt.discount) : '—',
-      f: svc === 'pickup' ? '—' : tt.delivery_fee ? m(tt.delivery_fee) : t('vo.free') }))
-    // paid online already: the message says so, not "cash on delivery" (review 5b80f72 F02-12)
-    const paid = o ? o.pay_type === 'online' || o.payment_status === 'paid' : !!payChannel.value
-    out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : svc === 'pickup' ? 'pay_at_pickup' : 'cod') }))
-  }
-  if (o) {
-    if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
-    else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
-    if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
-    if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
-  } else if (service.value === 'delivery' && f.line) out.push(t('vo.msg.addr', { s: addrText({ address_line: lineFree.value, address_unit: f.unit, place_name: f.placeName }, '，') }))
+  const tt = o.totals
+  out.push(t('vo.msg.fees', { p: m(tt.packaging_fee), d: tt.discount ? '−' + m(tt.discount) : '—',
+    f: o.service_type === 'pickup' ? '—' : tt.delivery_fee ? m(tt.delivery_fee) : t('vo.free') }))
+  // paid online already: the message says so, not "cash on delivery" (review 5b80f72 F02-12)
+  const paid = o.pay_type === 'online' || o.payment_status === 'paid'
+  out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : o.service_type === 'pickup' ? 'pay_at_pickup' : 'cod') }))
+  if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
+  else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
+  if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
+  if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
   return out.join('\n')
 }
-async function copyDraft() { await copy(message()); flash(t('vo.copied')) }
+
+// The order before it is placed, as a picture for the customer (复制订单图片,
+// brian 2026-12-19): the table of what was put in, the amounts, who it is for.
+// The lines and amounts are the server's quote for what is on screen, asked
+// again first when it is not; an order not yet priced (a delivery without its
+// place) shows its lines as the table above does and the total as "—".
+async function draftPicture(): Promise<Blob> {
+  if (lines.value.length && !incompleteLine.value && quotedFor !== quoteInputs()) { clearTimeout(quoteTimer); await requote() }
+  const q = quote.value && quotedFor === quoteInputs() ? quote.value : null
+  const rows: PicRow[] = q
+    ? q.lines.map(l => ({ code: codeOf(l.item_id), name: giftMark(l.gift) + l.name, qty: l.qty, sum: m(l.line_total),
+      // the server's name of several portions already says "×2"
+      extra: extraText(l.options.map(x => ({ name: x.name })), (l.note_tags ?? []).map(x => x.name), l.note) }))
+    : lines.value.map(l => ({ code: l.item.code ?? '', name: l.item.name, qty: l.qty, sum: m(unit(l) * l.qty),
+      extra: extraText(optionsOf(l).filter(x => x.n).map(x => ({ name: x.o.name, n: x.n })), noteTagsOf(l), l.note) }))
+  const delivery = service.value === 'delivery'
+  const tz = store.value?.branch.timezone
+  const note = [...manualNotes.value.flatMap(g => g.tags).filter(x => orderTags.value.includes(x.id)).map(x => x.name), orderNote.value.trim()].filter(Boolean).join('，')
+  const info: PicLine[] = [
+    { label: t('vo.f.name'), value: f.name.trim() },
+    { label: t('vo.f.phone'), value: phoneE164.value },
+    { label: t('vo.f.address'), value: delivery ? f.line.trim() ? addrText({ address_line: lineFree.value, address_unit: f.unit, place_name: f.placeName }, '，') : '' : t('vo.pickup') },
+    { label: t('vo.when'), value: when.value ? whenText(when.value, tz) : '' },
+    { label: t('vo.order_note'), value: note },
+  ].filter(l => l.value)
+  return drawOrderPicture({
+    title: sender(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
+    head: [t('vo.col.no'), t('vo.col.item'), t('vo.col.qty'), t('vo.col.sum')],
+    rows,
+    fees: q ? totalLines(q.totals, delivery, m, t, appliedPromoName.value) : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
+    total: { label: t('vo.total'), value: q ? m(q.totals.total) : '—' },
+    pay: t(payChannel.value ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
+    info,
+  })
+}
+// copyDraft is the press of 复制订单图片: the picture goes on the clipboard
+// (downloaded where the browser cannot), started in the click for Safari.
+function copyDraft() {
+  copyPicture(draftPicture(), pictureFile(new Date(), store.value?.branch.timezone))
+    .then(how => flash(t(how === 'copied' ? 'vo.pic.copied' : 'vo.pic.saved')))
+    .catch(() => flash(t('vo.pic.failed')))
+}
 
 // ---------- replies (话术) ----------
 const scriptsOpen = ref(false), scriptsEditing = ref(false), scriptsText = ref('')
@@ -1662,10 +1697,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <dd>{{ summaryAddress }}</dd>
               </div>
             </dl>
-            <button v-if="!appendId" class="btn summary-copy" type="button" :disabled="!lines.length" @click="copyDraft">
+            <button v-if="!appendId" class="btn summary-copy" type="button" :disabled="!lines.length" data-testid="mo-copy-pic" @click="copyDraft">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
-              </svg>{{ t('vo.copy_order') }}
+              </svg>{{ t('vo.copy_pic') }}
             </button>
           </div>
         </div>
