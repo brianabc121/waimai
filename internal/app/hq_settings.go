@@ -33,7 +33,7 @@ const PermHQSettings = "hq.settings"
 // hqSettingKeys are the settings the head office can hand down, in the
 // page's order.
 var hqSettingKeys = []string{"tax", "service", "packaging", "min_order", "accept", "addon", "prep", "cook_target",
-	"kitchen_slow", "hours", "pay", "assist", "handoff_check"}
+	"kitchen_slow", "hours", "pay", "handoff_check", "assist"}
 
 // SettingValue is one setting's value; each key uses its own fields:
 // tax rate_bp + inclusive; service rate_bp; packaging, min_order amount (in
