@@ -84,7 +84,8 @@ const openErrors: [string, number][] = [
   ['KEY_PAUSED', 403], ['IP_NOT_ALLOWED', 403], ['FORBIDDEN', 403], ['KEY_NOT_ALLOWED', 403], ['CUSTOMER_CONTACTS_OFF', 403],
   ['API_MONEY_CAP', 403], ['NOT_FOUND', 404], ['IDEMPOTENCY_CONFLICT', 409], ['IDEMPOTENCY_IN_PROGRESS', 409],
   ['INVALID_STATE', 409], ['VERSION_CONFLICT', 409], ['QUOTE_CHANGED', 409], ['VALIDATION', 422], ['RANGE_TOO_LONG', 422],
-  ['RATE_LIMITED', 429], ['INTERNAL', 500], ['SERVER_BUSY', 503],
+  ['CHECK_REQUIRED', 422], ['CHECK_DIGITS', 422], ['CHECK_WRONG', 422],
+  ['RATE_LIMITED', 429], ['CHECK_WAIT', 429], ['INTERNAL', 500], ['SERVER_BUSY', 503],
 ]
 const platformErrors: [string, number][] = [
   ['CLIENT_INVALID', 401], ['TOKEN_INVALID', 401], ['PARTNER_DISABLED', 401], ['PARTNER_WRONG_SITE', 401],
@@ -109,7 +110,7 @@ const firstCall = computed(() => {
 
 // ---- changelog, newest first ----
 const changes: [string, string][] = [
-  ['2026-12-17', 'dv.c.11'], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-18', 'dv.c.12'], ['2026-12-17', 'dv.c.11'], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 

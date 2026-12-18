@@ -39,6 +39,10 @@ type CourierInput struct {
 	Ref      string `json:"ref"`
 	TrackURL string `json:"track_url"`
 	Fee      *int64 `json:"fee"`
+	// CheckDigits: the last 3 digits of the order number on the bag's
+	// ticket, typed as it is handed to the courier
+	// (docs/HANDOFF_CHECK_DESIGN.md §6.1).
+	CheckDigits string `json:"check_digits"`
 }
 
 const courierFeeMax = 10_000_000
@@ -89,6 +93,9 @@ var errNotPaid = Err(http.StatusConflict, "NOT_PAID", "a courier collects nothin
 // it. It is on the road at once, in the courier's group.
 func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput, actor Actor) (*Order, error) {
 	if err := in.check(); err != nil {
+		return nil, err
+	}
+	if err := a.staffCheck(ctx, []checkPick{{OrderID: orderID, Typed: in.CheckDigits}}, 0, true, actor); err != nil {
 		return nil, err
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {

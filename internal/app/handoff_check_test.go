@@ -2,7 +2,10 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -25,6 +28,28 @@ func checkedPickup(a *app.App, ctx context.Context, taskID, riderID int64) (*app
 		_, _ = a.RiderCheckTask(ctx, taskID, riderID, no[len(no)-3:])
 	}
 	return a.RiderPickup(ctx, taskID, riderID)
+}
+
+// ticketTail is the last 3 digits of the order's number, as on its ticket.
+func ticketTail(a *app.App, ctx context.Context, orderID int64) string {
+	var no string
+	if err := a.DB.QueryRow(ctx, `SELECT order_no FROM orders WHERE id=$1`, orderID).Scan(&no); err != nil || len(no) < 3 {
+		return ""
+	}
+	return no[len(no)-3:]
+}
+
+// checkedHandoff is the staff handing an order over after typing the last
+// 3 digits on its bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1).
+func checkedHandoff(a *app.App, ctx context.Context, orderID int64, actor app.Actor) (*app.Order, error) {
+	return a.StaffHandoffChecked(ctx, orderID, ticketTail(a, ctx, orderID), actor)
+}
+
+// checkedCourier is the staff handing an order to a courier after typing
+// the last 3 digits on its bag's ticket (§6.1).
+func checkedCourier(a *app.App, ctx context.Context, orderID int64, in app.CourierInput, actor app.Actor) (*app.Order, error) {
+	in.CheckDigits = ticketTail(a, ctx, orderID)
+	return a.HandToCourier(ctx, orderID, in, actor)
 }
 
 func tailOf(o *app.Order) string { return o.OrderNo[len(o.OrderNo)-3:] }
@@ -311,6 +336,12 @@ func TestHandoffCheckWait(t *testing.T) {
 	if tripped != 1 {
 		t.Fatalf("the 5th made them wait: %d", tripped)
 	}
+	// the dispatch desk marks the rider's order red (§6.2)
+	b, err := a.Dispatch(ctx, s.branchID)
+	noErr(t, err)
+	if !slices.Contains(b.CheckStuck, o.ID) {
+		t.Fatalf("stuck on the desk: %v", b.CheckStuck)
+	}
 	// a minute later
 	_, err = a.DB.Exec(ctx, `UPDATE handoff_checks SET created_at = created_at - interval '61 seconds' WHERE actor_type='rider' AND actor_id=$1`, s.rider1)
 	noErr(t, err)
@@ -323,6 +354,9 @@ func TestHandoffCheckWait(t *testing.T) {
 	noErr(t, err)
 	if !res.OK {
 		t.Fatalf("then the right digits: %+v", res)
+	}
+	if b, err = a.Dispatch(ctx, s.branchID); err != nil || len(b.CheckStuck) != 0 {
+		t.Fatalf("no longer stuck: %v %v", b.CheckStuck, err)
 	}
 }
 
@@ -457,9 +491,202 @@ func TestHandoffCheckSwitch(t *testing.T) {
 	noErr(t, err)
 	p, err = a.Pack(ctx, p.ID, 1, p.ManifestVersion, s.staff)
 	noErr(t, err)
-	p, err = a.StaffHandoff(ctx, p.ID, s.staff)
+	p, err = checkedHandoff(a, ctx, p.ID, s.staff)
 	noErr(t, err)
 	if p.FulfillmentStatus != "picked_up" {
 		t.Fatalf("collected at the counter: %s", p.FulfillmentStatus)
+	}
+}
+
+// checkErr is an error's details as JSON gives them.
+func checkErr(t *testing.T, err error) map[string]any {
+	t.Helper()
+	var ae *app.Error
+	if !errors.As(err, &ae) {
+		t.Fatalf("want an error with details, got %v", err)
+	}
+	b, _ := json.Marshal(ae.Details)
+	var d map[string]any
+	noErr(t, json.Unmarshal(b, &d))
+	return d
+}
+
+// packedFree is a packed delivery nobody has yet, ending in digits none of
+// the others end in.
+func (s *store) packedFree(t *testing.T, others ...*app.Order) *app.Order {
+	t.Helper()
+	a, ctx := testApp, context.Background()
+	for {
+		o := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
+		o, err := a.Accept(ctx, o.ID, o.Version, s.staff)
+		noErr(t, err)
+		if clashes(o, others...) {
+			_, err = a.StaffCancel(ctx, o.ID, 0, "test", s.staff)
+			noErr(t, err)
+			continue
+		}
+		o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
+		noErr(t, err)
+		return o
+	}
+}
+
+// Staff handing a bag over type its digits too (§6.1, Q3): for the rider at
+// the counter, all at once on the dispatch desk, over the open API (told no
+// more than wrong); not when the rider checked it, nor with the check off.
+func TestHandoffCheckStaff(t *testing.T) {
+	a, ctx := need(t), context.Background()
+	s := newStore(t, true)
+	o := s.packed(t, s.rider1)
+	his := s.packedApart(t, s.rider2, o)
+
+	// no digits: the order to type them for
+	_, err := a.StaffHandoff(ctx, o.ID, s.staff)
+	wantCode(t, err, "CHECK_REQUIRED")
+	if l, _ := checkErr(t, err)["orders"].([]any); len(l) != 1 || l[0].(map[string]any)["order_id"] != float64(o.ID) {
+		t.Fatalf("the order to check: %v", checkErr(t, err))
+	}
+	// the bag of rider2's order: said whose, nothing handed over
+	_, err = a.StaffHandoffChecked(ctx, o.ID, tailOf(his), s.staff)
+	wantCode(t, err, "CHECK_WRONG")
+	d := checkErr(t, err)
+	other, _ := d["other"].(map[string]any)
+	if d["order_id"] != float64(o.ID) || d["fails"] != float64(1) || other == nil || other["state"] != "rider" || other["public_no"] != his.PublicNo {
+		t.Fatalf("whose bag: %v", d)
+	}
+	if x, _ := a.GetOrder(ctx, o.ID); x.FulfillmentStatus != "awaiting_handoff" {
+		t.Fatalf("not handed over: %s", x.FulfillmentStatus)
+	}
+	if l := auditOf(t, his.ID, "handoff.check_wrong"); l["for_order_id"] != float64(o.ID) || l["matched"] != true || l["typed"] != tailOf(his) {
+		t.Fatalf("the log of the bag's order: %v", l)
+	}
+	// the right digits: handed over, kept as the staff's check
+	o, err = a.StaffHandoffChecked(ctx, o.ID, tailOf(o), s.staff)
+	noErr(t, err)
+	if o.FulfillmentStatus != "out_for_delivery" || o.Delivery.CheckedAt == nil {
+		t.Fatalf("handed over: %s %+v", o.FulfillmentStatus, o.Delivery)
+	}
+	var by string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT actor_type FROM handoff_checks WHERE order_id=$1 AND ok`, o.ID).Scan(&by))
+	if by != "staff" || auditOf(t, o.ID, "handoff.checked")["typed"] != tailOf(o) {
+		t.Fatalf("kept as the staff's: %s", by)
+	}
+
+	// checked by its rider: the desk hands it over without typing
+	mine := s.packedApart(t, s.rider1, his)
+	_, err = a.RiderCheckTask(ctx, mine.Delivery.ID, s.rider1, tailOf(mine))
+	noErr(t, err)
+	mine, err = a.StaffHandoff(ctx, mine.ID, s.staff)
+	noErr(t, err)
+	if mine.FulfillmentStatus != "out_for_delivery" {
+		t.Fatalf("checked by the rider: %s", mine.FulfillmentStatus)
+	}
+
+	// 派单并出发: every bag typed in one sheet; one wrong hands none over
+	p1 := s.packedFree(t, his)
+	p2 := s.packedFree(t, his, p1)
+	key1 := uniq("k")
+	assign := func(d1, d2 string) ([]*app.Order, error) {
+		return a.BatchAssign(ctx, s.branchID, key1, app.DispatchAssign{RiderID: s.rider1, Handoff: true,
+			Orders: []app.DispatchPick{{ID: p1.ID, CheckDigits: d1}, {ID: p2.ID, CheckDigits: d2}}}, s.staff)
+	}
+	_, err = assign("", "")
+	wantCode(t, err, "CHECK_REQUIRED")
+	if l, _ := checkErr(t, err)["orders"].([]any); len(l) != 2 {
+		t.Fatalf("both to type: %v", checkErr(t, err))
+	}
+	_, err = assign(tailOf(p1), tailOf(p1))
+	wantCode(t, err, "CHECK_WRONG")
+	if d = checkErr(t, err); d["order_id"] != float64(p2.ID) || d["other"].(map[string]any)["state"] != "none" {
+		t.Fatalf("p2's box has p1's digits: %v", d)
+	}
+	if x, _ := a.GetOrder(ctx, p1.ID); x.Delivery != nil {
+		t.Fatal("none given while one is wrong")
+	}
+	got, err := assign(tailOf(p1), tailOf(p2))
+	noErr(t, err)
+	if got[0].FulfillmentStatus != "out_for_delivery" || got[1].FulfillmentStatus != "out_for_delivery" {
+		t.Fatalf("both out: %s %s", got[0].FulfillmentStatus, got[1].FulfillmentStatus)
+	}
+	// the same call again (the same key) is no new try
+	n, _ := checks(t, p1.ID)
+	_, err = assign(tailOf(p1), tailOf(p2))
+	noErr(t, err)
+	if m, _ := checks(t, p1.ID); m != n {
+		t.Fatal("nothing to check once it left")
+	}
+
+	// the dispatch desk: today's bags stopped at the counter, whose and for which order (Q10)
+	b, err := a.Dispatch(ctx, s.branchID)
+	noErr(t, err)
+	if b.StoppedToday != 2 || len(b.Stopped) != 2 || b.Stopped[0].Bag.PublicNo != p1.PublicNo || b.Stopped[0].For == nil ||
+		b.Stopped[0].For.PublicNo != p2.PublicNo || b.Stopped[1].Bag.PublicNo != his.PublicNo || b.Stopped[1].ByType != "staff" {
+		t.Fatalf("stopped today: %d %+v", b.StoppedToday, b.Stopped)
+	}
+
+	// the desk's sheet, a row at a time (图 05): wrong says whose bag, right
+	// is kept, nothing is handed over; "出发" after it keeps no second line
+	q := s.packedApart(t, s.rider1, his)
+	wantCode(t, a.StaffCheckOrder(ctx, q.ID, "12", s.staff), "CHECK_DIGITS")
+	err = a.StaffCheckOrder(ctx, q.ID, tailOf(his), s.staff)
+	wantCode(t, err, "CHECK_WRONG")
+	if d = checkErr(t, err); d["order_id"] != float64(q.ID) || d["other"].(map[string]any)["public_no"] != his.PublicNo {
+		t.Fatalf("a row's wrong bag: %v", d)
+	}
+	noErr(t, a.StaffCheckOrder(ctx, q.ID, tailOf(q), s.staff))
+	if x, _ := a.GetOrder(ctx, q.ID); x.FulfillmentStatus != "awaiting_handoff" || x.Delivery.CheckedAt != nil {
+		t.Fatalf("a row hands nothing over: %s %+v", x.FulfillmentStatus, x.Delivery)
+	}
+	n, ok := checks(t, q.ID)
+	q, err = a.StaffHandoffChecked(ctx, q.ID, tailOf(q), s.staff)
+	noErr(t, err)
+	var lines int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE order_id=$1 AND action='handoff.checked'`, q.ID).Scan(&lines))
+	if m, k := checks(t, q.ID); m != n || k != ok || lines != 1 || q.FulfillmentStatus != "out_for_delivery" || q.Delivery.CheckedAt == nil {
+		t.Fatalf("out once checked: %d/%d tries, %d lines, %s", m, n, lines, q.FulfillmentStatus)
+	}
+
+	// an open API key is told no more than wrong, and keeps its own count
+	key := app.Actor{Type: "staff", ID: s.staff.ID, Via: "api"}
+	k := s.packedApart(t, s.rider1, his)
+	_, err = a.StaffHandoffChecked(ctx, k.ID, "", key)
+	wantCode(t, err, "CHECK_REQUIRED")
+	if d = checkErr(t, err); d["orders"] != nil {
+		t.Fatalf("a key is not told the orders: %v", d)
+	}
+	_, err = a.StaffHandoffChecked(ctx, k.ID, tailOf(his), key)
+	wantCode(t, err, "CHECK_WRONG")
+	if d = checkErr(t, err); d["other"] != nil || d["fails"] != float64(1) {
+		t.Fatalf("a key is not told whose: %v", d)
+	}
+	noErr(t, a.DB.QueryRow(ctx, `SELECT actor_type FROM handoff_checks WHERE order_id=$1`, k.ID).Scan(&by))
+	if by != "key" {
+		t.Fatalf("kept as the key's: %s", by)
+	}
+	_, err = a.StaffHandoffChecked(ctx, k.ID, tailOf(k), key)
+	noErr(t, err)
+
+	// five wrong in a row: a minute to wait
+	w := s.packedApart(t, s.rider1, his)
+	for i := 1; i <= 5; i++ {
+		_, err = a.StaffHandoffChecked(ctx, w.ID, notTail(w, his), s.staff)
+		wantCode(t, err, "CHECK_WRONG")
+		if d = checkErr(t, err); d["fails"] != float64(i) || (i == 5) != (d["wait_until"] != nil) {
+			t.Fatalf("try %d: %v", i, d)
+		}
+	}
+	_, err = a.StaffHandoffChecked(ctx, w.ID, tailOf(w), s.staff)
+	wantCode(t, err, "CHECK_WAIT")
+	_, err = a.DB.Exec(ctx, `UPDATE handoff_checks SET created_at = created_at - interval '61 seconds' WHERE actor_type='staff' AND actor_id=$1`, s.staff.ID)
+	noErr(t, err)
+
+	// the check off: handed over as before
+	off := false
+	_, err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff)
+	noErr(t, err)
+	w, err = a.StaffHandoff(ctx, w.ID, s.staff)
+	noErr(t, err)
+	if w.FulfillmentStatus != "out_for_delivery" {
+		t.Fatalf("with the check off: %s", w.FulfillmentStatus)
 	}
 }

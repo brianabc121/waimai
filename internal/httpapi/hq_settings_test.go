@@ -24,7 +24,7 @@ func TestHQSettingsRoutes(t *testing.T) {
 	owner := login(t, f.owner)
 
 	p := owner.want(200, "", "GET", base+"/settings", nil)
-	if len(p["rows"].([]any)) != 12 || p["can_edit"] != true || p["unpublished"] != false {
+	if len(p["rows"].([]any)) != 13 || p["can_edit"] != true || p["unpublished"] != false {
 		t.Fatalf("the page: %v", p)
 	}
 	owner.want(409, "HQ_SETTINGS_EMPTY", "POST", base+"/settings/publish", map[string]any{})
@@ -33,9 +33,11 @@ func TestHQSettingsRoutes(t *testing.T) {
 	owner.want(200, "", "PUT", base+"/settings", map[string]any{"rows": []map[string]any{
 		{"key": "tax", "mode": "lock", "value": map[string]any{"rate_bp": 1200, "inclusive": true}},
 		{"key": "accept", "mode": "suggest", "value": map[string]any{"minutes": 7}},
+		// the ticket checked before a delivery leaves, off for every store (docs/HANDOFF_CHECK_DESIGN.md §7)
+		{"key": "handoff_check", "mode": "lock", "value": map[string]any{"on": false}},
 	}})
 	pv := owner.want(200, "", "GET", base+"/settings/preview", nil)
-	if pv["stores"].(float64) != 2 || len(pv["lines"].([]any)) != 4 {
+	if pv["stores"].(float64) != 2 || len(pv["lines"].([]any)) != 6 {
 		t.Fatalf("the preview: %v", pv)
 	}
 	out := owner.want(200, "", "POST", base+"/settings/publish", map[string]any{"override": false})
@@ -49,7 +51,7 @@ func TestHQSettingsRoutes(t *testing.T) {
 	}
 	id := int64(pubs[0].(map[string]any)["id"].(float64))
 	r := owner.want(200, "", "GET", fmt.Sprintf("%s/settings/publishes/%d", base, id), nil)
-	if len(r["lines"].([]any)) != 4 {
+	if len(r["lines"].([]any)) != 6 {
 		t.Fatalf("the record: %v", r)
 	}
 
@@ -62,6 +64,13 @@ func TestHQSettingsRoutes(t *testing.T) {
 		"tax_rate_bp": 0, "accept_timeout_minutes": 7, "open_time": "00:00", "close_time": "00:00"})
 	owner.want(200, "", "PUT", fmt.Sprintf("/merchant/branches/%d/settings", b2), map[string]any{"name": "Two",
 		"tax_rate_bp": 1200, "tax_inclusive": true, "accept_timeout_minutes": 9, "open_time": "00:00", "close_time": "00:00"})
+	// the check handed down off, and locked: the dispatch desk's switch cannot turn it on
+	dsp := fmt.Sprintf("/merchant/branches/%d/dispatch", b2)
+	if d := owner.want(200, "", "GET", dsp, nil); d["handoff_check"] != false {
+		t.Fatalf("handed down off: %v", d["handoff_check"])
+	}
+	owner.want(409, "HQ_SETTING", "PUT", dsp+"/settings", map[string]any{"handoff_check": true})
+	owner.want(200, "", "PUT", dsp+"/settings", map[string]any{"handoff_check": false})
 
 	// the area manager has no 下发设置; the platform reads and may not write
 	g := owner.want(200, "", "POST", base+"/groups", map[string]any{"name": "二店", "branches": []int64{b2}})

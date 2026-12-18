@@ -55,6 +55,8 @@ import { dayOf } from './staff/time'
 import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import OrderChangeLog from './OrderChangeLog.vue'
+import HandoffCheckSheet from './HandoffCheckSheet.vue'
+import { useHandoffCheck } from '../handoffStaff'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 import { amountLine } from '../cashChange'
@@ -304,6 +306,19 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {},
   await refreshNow()
 }
 
+// a delivery to its rider: the bag's ticket first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+const hc = useHandoffCheck()
+async function handRider(o: Order) {
+  error.value = ''
+  try {
+    await hc.withCheck({ title: t('hc.sh.hand_t', { name: o.delivery?.rider_name ?? '' }), go: t('handoff_rider') },
+      d => post(`/merchant/orders/${o.id}/handoff`, { expected_version: o.version, ...(d[o.id] ? { check_digits: d[o.id] } : {}) }))
+  } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict') : (e as Error).message
+  }
+  await refreshNow()
+}
+
 // reasonOf asks why: null when the person cancelled or left it empty where
 // it is needed.
 function reasonOf(required: boolean, label = 'reason'): string | null {
@@ -484,7 +499,7 @@ const detailOptions = computed(() => !!selected.value && (can('order.view') || c
   canAdjust(selected.value) || canRecordPay(selected.value) || canSpendCredit(selected.value)))
 const detailProgress = computed(() => selected.value && scope.value === 'active' ? readyTag(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
-const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || voidDone.value || editing.value ||
+const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || voidDone.value || editing.value || hc.sheet.value ||
   (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
@@ -982,7 +997,7 @@ const guideCard = computed(() => {
               </select>
               <span v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</span>
               <button v-if="canUnassign(selected)" class="btn small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
-              <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
+              <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-testid="handoff-rider" @click="handRider(selected)">{{ t('handoff_rider') }}</button>
               <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary small" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
             </template>
             <div v-if="canAdd(selected)" data-testid="addon-box">
@@ -1023,6 +1038,7 @@ const guideCard = computed(() => {
             <button class="btn primary" data-testid="void-done-ok" @click="voidDone = null">{{ t('vd.close') }}</button></div>
         </div>
       </div>
+      <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
       <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
       <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
     </div>

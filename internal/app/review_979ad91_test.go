@@ -85,7 +85,7 @@ func TestPricingSampleS25_CorrectedToCash(t *testing.T) {
 	}
 	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
 	noErr(t, err)
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	checked(t, "S25 picked up", o.ID)
 	rc := reconToday(t, s)

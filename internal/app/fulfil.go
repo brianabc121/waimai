@@ -291,6 +291,17 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 }
 
 func (a *App) StaffHandoff(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
+	return a.StaffHandoffChecked(ctx, orderID, "", actor)
+}
+
+// StaffHandoffChecked hands the order over for its rider or its customer.
+// A delivery of a store that checks the ticket takes the last 3 digits of
+// the order number on the bag, typed by the staff (typed;
+// docs/HANDOFF_CHECK_DESIGN.md §6.1), unless its rider checked them.
+func (a *App) StaffHandoffChecked(ctx context.Context, orderID int64, typed string, actor Actor) (*Order, error) {
+	if err := a.staffCheck(ctx, []checkPick{{OrderID: orderID, Typed: typed}}, 0, false, actor); err != nil {
+		return nil, err
+	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if err := notDineIn(o); err != nil {
 			return err

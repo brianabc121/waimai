@@ -1,4 +1,5 @@
 import type { ParcelInfo, ParcelPoint } from './parcel'
+import type { HandoffOrder } from './handoffCheck'
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
   timezone: string; currency: string; tax_rate_bp: number; tax_inclusive: boolean; service_charge_bp: number
@@ -617,8 +618,10 @@ export interface RiderFloat { id: number; rider_id: number; rider_name: string; 
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
   trip_max: number; pending: number; delivered_today: number; now: string
-  // the ticket is checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md Q2)
+  // the ticket is checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md Q2); orders whose rider typed
+  // wrong digits 5 times and waits (§6.2); today's tries that named another order's bag, the last 20 (Q10)
   handoff_check?: boolean
+  check_stuck?: number[] | null; stopped?: StoppedTry[] | null; stopped_today?: number
   // to collect at the door under the middle and right columns, added up by the server (PS1)
   due_mid: number; due_right: number
   // outside couriers on the way by order (PS5); packed orders on the same way as another (Q7); how busy (Q14)
@@ -626,6 +629,9 @@ export interface DispatchBoard {
   // the riders' change float (LQ8)
   float: FloatSettings
 }
+// A try at the counter that named the bag of another order (docs/HANDOFF_CHECK_DESIGN.md §6.2): bag is
+// whose bag it was, for the order it was typed for (none from the rider's list).
+export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by: string; typed: string; bag: HandoffOrder; for?: HandoffOrder }
 // An order sent with an outside courier (§20): the fee is for reference only (PS5).
 export interface CourierJob { id: number; order_id: number; service: string; ref: string; track_url: string; fee: number
   currency: string; status: 'active' | 'done' | 'cancelled'; note: string; created_at: string; ended_at: string | null }

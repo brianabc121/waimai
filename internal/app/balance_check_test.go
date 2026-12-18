@@ -544,7 +544,7 @@ func TestBalanceSamplePrepaidAddonFromBalance(t *testing.T) {
 	c = spend(c, 116472)
 	paidAs("C paid from the balance", c, 12762, 3528, 2940, 588, 9234)
 	holds("C", 94120, 18824)
-	c, err = a.StaffHandoff(ctx, ready(c).ID, s.staff)
+	c, err = checkedHandoff(a, ctx, ready(c).ID, s.staff)
 	noErr(t, err)
 	paidAs("C picked up", c, 12762, 3528, 2940, 588, 9234)
 
@@ -589,7 +589,7 @@ func TestBalanceSamplePrepaidAddonFromBalance(t *testing.T) {
 	}
 	tamper(t, `UPDATE orders SET amount_received=9234, pay_type='online', pay_channel_id=$2, pay_method='GCash' WHERE id=$1`,
 		f.ID, gcash)
-	f, err = a.StaffHandoff(ctx, ready(f).ID, s.staff)
+	f, err = checkedHandoff(a, ctx, ready(f).ID, s.staff)
 	noErr(t, err)
 	paidAs("F picked up", f, 12762, 3528, 2940, 588, 9234)
 	holds("F", 88240, 17648)

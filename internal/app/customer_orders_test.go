@@ -53,7 +53,7 @@ func TestCustomerOrdersReorderAftersale(t *testing.T) {
 	noErr(t, err)
 	_, err = a.Pack(ctx, done.ID, 1, done.ManifestVersion, s.staff)
 	noErr(t, err)
-	_, err = a.StaffHandoff(ctx, done.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, done.ID, s.staff)
 	noErr(t, err)
 
 	all := list("all", "")

@@ -396,7 +396,7 @@ func TestPricingSampleS16_PrepaidOrderAddon(t *testing.T) {
 		t.Fatalf("pickup add-on: total %d %s due %d", p.Totals.Total, p.PaymentStatus, p.Due)
 	}
 	p = ready(p)
-	p, err = a.StaffHandoff(ctx, p.ID, s.staff)
+	p, err = checkedHandoff(a, ctx, p.ID, s.staff)
 	noErr(t, err)
 	if p.PaymentStatus != "paid" || *p.AmountReceived != 12762 || p.PayType != "online" {
 		t.Fatalf("picked up: %s received %d by %s", p.PaymentStatus, *p.AmountReceived, p.PayType)

@@ -14,6 +14,8 @@ import { duty, loadDuty, setDuty } from './duty'
 import '../staff/strings'
 import { orderNoteText } from '../../notes'
 import RecipeCard from '../training/RecipeCard.vue'
+import HandoffCheckSheet from '../HandoffCheckSheet.vue'
+import { useHandoffCheck } from '../../handoffStaff'
 import '../training/itemStrings'
 import { seqText } from '../../seq'
 import '../../seqWords'
@@ -104,7 +106,10 @@ async function confirmPack() {
   await run(() => post(`/kitchen/orders/${o.id}/pack?via=work`, { bags: pk.bags, manifest_version: o.manifest_version }), 'pack:' + o.id)
   if (!error.value) packId.value = 0
 }
-const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`), 'handoff:' + o.id)
+// to its rider: the bag's ticket first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+const hc = useHandoffCheck()
+const handoff = (o: Order) => run(() => hc.withCheck({ title: t('hc.sh.hand_t', { name: o.delivery?.rider_name ?? '' }), go: t('handoff_rider') },
+  d => post(`/merchant/orders/${o.id}/handoff`, d[o.id] ? { check_digits: d[o.id] } : {})), 'handoff:' + o.id)
 
 // ---- "做法" (docs/TRAINING_DESIGN.md §7.3): the goods with a manual this
 // person may read open its recipe card over the task list
@@ -178,6 +183,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
 
     <RecipeCard v-if="card" :item-id="card.it.item_id" :name="both(card.it.name, card.it.name_en)" :mark="card.it.options.map(o => o.name)"
       :extras="extrasOf(card.it)" :read-to="id => `/work/training/${id}`" @close="card = null" />
+    <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
 
     <div v-if="packOrder" class="sheet-mask" @click.self="packId = 0">
       <div class="sheet" data-testid="pack-sheet">

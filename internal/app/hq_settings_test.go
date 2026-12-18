@@ -70,7 +70,7 @@ func TestHQSettings(t *testing.T) {
 	// the page before a template: each setting as the stores have it, nothing to hand down
 	p, err := a.HQSettingsOf(ctx, boss)
 	noErr(t, err)
-	if p.Currency != "PHP" || len(p.Rows) != 12 || p.Unpublished || !p.CanEdit || len(p.Stores) != 3 || p.Country != "PH" {
+	if p.Currency != "PHP" || len(p.Rows) != 13 || p.Unpublished || !p.CanEdit || len(p.Stores) != 3 || p.Country != "PH" {
 		t.Fatalf("the page: %+v", p)
 	}
 	for _, r := range p.Rows {

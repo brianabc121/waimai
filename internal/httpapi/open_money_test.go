@@ -63,7 +63,7 @@ func TestOpenMoneyWrites(t *testing.T) {
 	if _, err := a.ReadyAll(ctx, aid, 1, system); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.StaffHandoff(ctx, aid, system); err != nil {
+	if _, err := checkedHandoff(a, ctx, aid, system); err != nil {
 		t.Fatal(err)
 	}
 	moneyOK(t, "A picked up", aid)

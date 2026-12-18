@@ -42,6 +42,7 @@ function toValue(r: FormRow): SettingValue {
     case 'hours': return { open: r.open, close: r.close }
     case 'pay': return { cash: r.cash, card: r.card, off: r.off }
     case 'assist': return { on: r.on, when: r.when }
+    case 'handoff_check': return { on: r.on }
     default: return { minutes: r.minutes }
   }
 }
@@ -178,7 +179,8 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
               <tr v-for="k in g.keys" :key="k" :data-key="k" data-testid="hq-st-row">
                 <td :data-label="t('ls.st.c.setting')"><b>{{ t('ls.st.k.' + k) }}</b>
                   <div v-if="k === 'hours'" class="muted small">{{ t('ls.st.hours_hint') }}</div>
-                  <div v-if="k === 'assist'" class="muted small">{{ t('ls.st.assist_hint') }}</div></td>
+                  <div v-if="k === 'assist'" class="muted small">{{ t('ls.st.assist_hint') }}</div>
+                  <div v-if="k === 'handoff_check'" class="muted small">{{ t('ls.st.handoff_hint') }}</div></td>
                 <td :data-label="t('ls.st.c.mode')">
                   <div class="seg" role="radiogroup">
                     <button v-for="m in modes(k)" :key="m" type="button" :class="{ on: row(k).mode === m, lock: m === 'lock' }" :data-mode="m || 'none'"
@@ -210,6 +212,7 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
                         <option v-for="w in WHEN" :key="w" :value="w">{{ t('ast.s.mode_' + w) }}</option>
                       </select>
                     </div>
+                    <label v-else-if="k === 'handoff_check'" class="check"><input v-model="row(k).on" type="checkbox" data-f="on" />{{ t('ls.st.v.on') }}</label>
                     <label v-else class="inl"><input v-model.number="row(k).minutes" type="number" :min="MIN_RANGE[k]?.[0]" :max="MIN_RANGE[k]?.[1]" data-f="minutes" />{{ t('ls.st.v.min', { n: '' }).trim() }}</label>
                   </fieldset>
                 </td>

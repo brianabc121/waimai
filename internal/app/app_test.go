@@ -422,7 +422,7 @@ func TestDeliveryFlow(t *testing.T) {
 	wantCode(t, err, "MANIFEST_CHANGED")
 
 	// handoff needs packing first
-	_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	wantCode(t, err, "ITEMS_NOT_READY")
 
 	o, err = a.Pack(ctx, o.ID, 2, o.ManifestVersion, s.staff)
@@ -434,7 +434,7 @@ func TestDeliveryFlow(t *testing.T) {
 	_, err = a.SetItemStatus(ctx, o.ID, tea.ID, "undo", s.staff)
 	wantCode(t, err, "INVALID_STATE")
 	// handoff needs a rider
-	_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	wantCode(t, err, "INVALID_STATE")
 
 	// assign rider1, then reassign to rider2: rider1 is locked out
@@ -456,7 +456,7 @@ func TestDeliveryFlow(t *testing.T) {
 	o, err = checkedPickup(a, ctx, task, s.rider2)
 	noErr(t, err)
 	v := o.Version
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	if o.DisplayStatus != "out_for_delivery" || o.Version != v {
 		t.Fatalf("second handoff changed the order: %s v%d->%d", o.DisplayStatus, v, o.Version)
@@ -535,7 +535,7 @@ func TestPickupFlowAndCancel(t *testing.T) {
 	if o.DisplayStatus != "ready_for_pickup" {
 		t.Fatalf("status %s", o.DisplayStatus)
 	}
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	if o.DisplayStatus != "picked_up" || o.PaymentStatus != "paid" {
 		t.Fatalf("picked up: %s %s", o.DisplayStatus, o.PaymentStatus)

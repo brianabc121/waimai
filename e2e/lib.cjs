@@ -150,4 +150,18 @@ async function customerOrderNo(cust) {
   return ((await cust.locator('[data-testid=order-id]').first().textContent()) || '').replace(/\D/g, '')
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo }
+// checkSheet is the desk's sheet of 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md
+// §6.1, 图 05): "交给骑手" or "派单并出发" opens it; every bag's 3 digits are
+// typed, each row checked at once, then the button. orders: { id, order_no }.
+async function checkSheet(page, orders) {
+  const sheet = page.locator('[data-testid=hc-sheet]')
+  await sheet.waitFor()
+  for (const o of orders) {
+    await sheet.locator(`[data-hc-row="${o.id}"] [data-testid=hc-input]`).fill(String(o.order_no).slice(-3))
+    await sheet.locator(`[data-hc-row="${o.id}"][data-state=ok]`).waitFor()
+  }
+  await sheet.locator('[data-testid=hc-sheet-go]').click()
+  await sheet.waitFor({ state: 'detached' })
+}
+
+module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet }
