@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Line icons of the menu page (MenuView, OptionTemplates).
-defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'eye' | 'trash' | 'plus' | 'info' | 'sliders' | 'book'; size?: number }>()
+// Line icons of the menu page (MenuView, OptionTemplates) and the order details (OrdersView).
+defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'eye' | 'trash' | 'plus' | 'info' | 'sliders' | 'book'
+  | 'print' | 'copy' | 'pin' | 'user' | 'check' | 'chat' | 'bike'; size?: number }>()
 </script>
 
 <template>
@@ -20,6 +21,13 @@ defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'e
     <template v-else-if="name === 'info'"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></template>
     <path v-else-if="name === 'sliders'" d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4" />
     <path v-else-if="name === 'book'" d="M12 6.5C10.3 5.2 7.8 4.8 4 5v13c3.8-.2 6.3.2 8 1.5 1.7-1.3 4.2-1.7 8-1.5V5c-3.8-.2-6.3.2-8 1.5zM12 6.5v13" />
+    <template v-else-if="name === 'print'"><path d="M7 9V3h10v6" /><rect x="3" y="9" width="18" height="8" rx="2" /><path d="M7 14h10v7H7z" /></template>
+    <template v-else-if="name === 'copy'"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></template>
+    <template v-else-if="name === 'pin'"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></template>
+    <template v-else-if="name === 'user'"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></template>
+    <path v-else-if="name === 'check'" d="m5 12.5 4.5 4.5L19 7" />
+    <path v-else-if="name === 'chat'" d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.5z" />
+    <template v-else-if="name === 'bike'"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17h5l3-7h3l1 7M14 10l-2-4H9" /></template>
   </svg>
 </template>
 

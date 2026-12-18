@@ -17279,5 +17279,18 @@
  "hc.dp.by.key": "La API abierta",
  "ls.st.g.delivery": "Reparto",
  "ls.st.k.handoff_check": "Comprobar el n.º de pedido antes de salir",
- "ls.st.handoff_hint": "Repartidores y empleados escriben los 3 últimos dígitos del número de pedido del ticket antes de que salga, para que ninguna bolsa vaya a la puerta equivocada"
+ "ls.st.handoff_hint": "Repartidores y empleados escriben los 3 últimos dígitos del número de pedido del ticket antes de que salga, para que ninguna bolsa vaya a la puerta equivocada",
+ "odx.accept": "Aceptar",
+ "odx.cook": "Preparar",
+ "odx.pack": "Empacar",
+ "odx.deliver": "Entregar",
+ "odx.delivered": "Entregado",
+ "odx.picked": "Recogido",
+ "odx.paid": "Pagar",
+ "odx.left": "Salió a las {time}",
+ "odx.no_rider": "Sin repartidor aún",
+ "odx.people": "Cliente y entrega",
+ "odx.items": "Artículos",
+ "odx.count": "{k} tipos · {n} en total",
+ "odx.money": "Importe"
 }

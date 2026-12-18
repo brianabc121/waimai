@@ -1,10 +1,6 @@
-<script setup lang="ts">
-// An order's money history (docs/PRICING_REVIEW.md §5.3): every change to
-// its amounts, written by the database, oldest first.
-import { ref, watch } from 'vue'
-import { get } from '../api'
-import { latest } from '../retry'
-import { extend, money, t, whenText } from '../i18n'
+<script lang="ts">
+// the words, as the module loads: the order details name the money history before it opens
+import { extend } from '../i18n'
 
 extend({
   'ml.btn': ['金额记录', 'Money history'],
@@ -23,6 +19,15 @@ extend({
   'ml.k.cash_round': ['现金凑整', 'Cash rounding'],
   'ml.k.change': ['改动', 'Change'],
 })
+</script>
+
+<script setup lang="ts">
+// An order's money history (docs/PRICING_REVIEW.md §5.3): every change to
+// its amounts, written by the database, oldest first.
+import { ref, watch } from 'vue'
+import { get } from '../api'
+import { latest } from '../retry'
+import { money, t, whenText } from '../i18n'
 
 interface MoneyEvent {
   id: number
