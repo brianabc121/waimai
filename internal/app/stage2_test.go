@@ -138,7 +138,7 @@ func TestFailedDelivery(t *testing.T) {
 		noErr(t, err)
 		o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 		noErr(t, err)
-		_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+		_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 		noErr(t, err)
 		o, err = a.RiderFail(ctx, o.Delivery.ID, s.rider1, "no answer")
 		noErr(t, err)
@@ -156,9 +156,9 @@ func TestFailedDelivery(t *testing.T) {
 	if o.DisplayStatus != "awaiting_rider" || o.Delivery.RiderID != s.rider2 || o.Delivery.Status != "assigned" {
 		t.Fatalf("after redeliver: %s %+v", o.DisplayStatus, o.Delivery)
 	}
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	wantCode(t, err, "NOT_ASSIGNED")
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider2)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider2)
 	noErr(t, err)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider2, o.Totals.Total)
 	noErr(t, err)

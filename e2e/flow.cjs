@@ -4,7 +4,7 @@
 // identity, picks up and delivers with cash -> owner reconciles.
 // Usage: BASE_URL=http://localhost:8080 node e2e/flow.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, checkTicket, customerOrderNo } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -154,6 +154,7 @@ const task = rider.locator(`[data-delivery="${orderNo}"]`)
 await task.waitFor()
 await shot(rider, '08-rider-pickup')
 await task.locator('[data-act=open]').click()
+await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.click('[data-act=pickup]')
 await expectStatus('配送中')
 // a failed attempt: rider reports a problem, the desk sends the order out again
@@ -166,6 +167,7 @@ await shot(desk, '09a-delivery-failed')
 await desk.click('.detail button:has-text("重新配送")')
 await expectStatus('等待骑手取餐')
 await task.locator('[data-act=open]').click()
+await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.click('[data-act=pickup]')
 await expectStatus('配送中')
 step('failed delivery was sent out again')

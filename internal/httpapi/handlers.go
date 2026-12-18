@@ -1488,6 +1488,11 @@ func (s *Server) riderTasks(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	// an order at the counter: the rider checks its ticket before it leaves (docs/HANDOFF_CHECK_DESIGN.md §5.1)
+	if err := s.App.ForRider(c, orders...); err != nil {
+		fail(c, err)
+		return
+	}
 	for _, o := range orders {
 		riderView(o)
 	}
@@ -1521,6 +1526,11 @@ func (s *Server) riderAction(c *gin.Context) {
 		// ExpectDue is what the rider's page showed to collect at the door
 		// (docs/CASH_CHANGE_DESIGN.md §4.4, LQ3)
 		ExpectDue *int64 `json:"expect_due"`
+		// CheckDigits: the last 3 digits of the ticket, typed and checked on
+		// a phone without signal (docs/HANDOFF_CHECK_DESIGN.md Q9); Digits:
+		// typed on the delivery's page (§5.3)
+		CheckDigits string `json:"check_digits"`
+		Digits      string `json:"digits"`
 	}
 	if c.Request.ContentLength != 0 && !bind(c, &in) {
 		return
@@ -1529,8 +1539,16 @@ func (s *Server) riderAction(c *gin.Context) {
 	var o *app.Order
 	var err error
 	switch c.Param("action") {
+	case "check":
+		res, err := s.App.RiderCheckTask(c, taskID, riderID, in.Digits)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(200, res)
+		return
 	case "pickup":
-		o, err = s.App.RiderPickup(c, taskID, riderID)
+		o, err = s.App.RiderPickupChecked(c, taskID, riderID, in.CheckDigits)
 	case "arrive":
 		o, err = s.App.RiderArrive(c, taskID, riderID)
 	case "deliver":
@@ -1549,11 +1567,45 @@ func (s *Server) riderAction(c *gin.Context) {
 	default:
 		err = app.ErrNotFound
 	}
+	if err == nil {
+		err = s.App.ForRider(c, o)
+	}
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	c.JSON(200, riderView(o))
+}
+
+// riderCheck checks 3 digits typed on the rider's list against every order
+// of theirs waiting at the counter (docs/HANDOFF_CHECK_DESIGN.md §5.2).
+func (s *Server) riderCheck(c *gin.Context) {
+	var in struct {
+		Digits string `json:"digits"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	res, err := s.App.RiderCheck(c, currentUser(c).ID, in.Digits)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, res)
+}
+
+// ticketPrinted records that a ticket of the order was printed
+// (docs/HANDOFF_CHECK_DESIGN.md Q12).
+func (s *Server) ticketPrinted(c *gin.Context) {
+	id, ok := s.orderScope(c, pOrderRead)
+	if !ok {
+		return
+	}
+	if err := s.App.TicketPrinted(c, id); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
 }
 
 // ---- failed deliveries ----

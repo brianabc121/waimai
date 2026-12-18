@@ -7,7 +7,7 @@
 // built with WORKBENCH_URL=http://10.0.2.2:8080, adb on PATH.
 // Usage: node e2e/android.cjs   (.github/workflows/android-emulator.yml runs it)
 const { chromium, _android: android } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, checkTicket, customerOrderNo } = require('./lib.cjs')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 
@@ -179,6 +179,9 @@ const onApp = async f => {
 await sleep(3000)
 if (!(await app.evaluate(() => true).catch(() => false))) await retake()
 await onApp(() => app.locator(`[data-delivery="${orderNo}"] [data-act=open]`).click())
+// The rider types the last 3 digits on the ticket before "开始送餐".
+const ticketNo = await customerOrderNo(cust)
+await onApp(() => checkTicket(app, ticketNo))
 await onApp(() => app.waitForSelector('[data-act=pickup]:not([disabled])'))
 await shot('a05-pickup')
 await onApp(() => app.click('[data-act=pickup]'))

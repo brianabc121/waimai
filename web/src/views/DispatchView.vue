@@ -6,6 +6,7 @@
 // order's own "due" from the server.
 import { seqText } from '../seq'
 import '../seqWords'
+import '../handoffWords'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { money, t, toMinor, whenText } from '../i18n'
@@ -325,6 +326,14 @@ async function setTripMax() {
   await refreshNow()
 }
 
+// ---- the ticket checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §7, Q2) ----
+async function toggleCheck() {
+  const on = !board.value?.handoff_check
+  if (!on && !confirm(t('hc.set.off_q'))) return
+  try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: on }) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
+
 // ---- a platform's order typed in here (§10, Q12) ----
 const showPlatform = computed(() => can('order.platform') && !!currentRole()?.platforms)
 const placing = ref(false)
@@ -374,6 +383,9 @@ const when = (iso: string) => whenText(iso, tz.value)
           <button type="button" class="btn small" data-testid="dp-sound" @click="toggleSound">{{ sound ? t('dsp.sound_on') : t('dsp.sound_off') }}</button>
           <button v-if="can('settings')" type="button" class="btn small" data-testid="dp-trip-max" @click="setTripMax">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</button>
           <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
+          <button v-if="can('settings') && board" type="button" class="btn small" :class="{ 'd-hc-off': !board.handoff_check }" :title="t('hc.set.hint')"
+            data-testid="dp-handoff-check" :data-on="board.handoff_check" @click="toggleCheck">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}</button>
+          <span v-else-if="board" class="muted small" :title="t('hc.set.hint')">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}</span>
           <button v-if="can('settings') && board" type="button" class="btn small" data-testid="dp-float-set" @click="floatSet = true">{{ t('rf.s.btn', {
             s: board.float.default ? money(board.float.default, cur) : t('rf.s.none'), when: whenBack(board.float.return) }) }}</button>
           <router-link class="btn small" to="/merchant/orders">{{ t('dsp.to_orders') }} ›</router-link>
@@ -616,6 +628,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-live { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--d-ok); font-weight: 700; }
 .d-live i { width: 8px; height: 8px; border-radius: 50%; background: #2fb05a; box-shadow: 0 0 0 3px #d7f0de; display: inline-block; }
 .d-live.off { color: var(--muted); } .d-live.off i { background: #b9b2a9; box-shadow: none; }
+.d-hc-off { color: var(--bad, #c0392b); border-color: #f0b4ad; }
 .bad { color: var(--d-bad); } .ok { color: var(--d-ok); }
 
 .d-stat { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

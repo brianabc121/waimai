@@ -30,7 +30,7 @@ func TestStoreCreditRoutes(t *testing.T) {
 	noErr(t, err)
 	o, err = a.AssignRider(ctx, id, f.riderID, staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, f.riderID)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, f.riderID)
 	noErr(t, err)
 	_, err = a.StaffHandoff(ctx, id, staff)
 	noErr(t, err)

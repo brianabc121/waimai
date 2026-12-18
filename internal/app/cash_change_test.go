@@ -308,7 +308,7 @@ func TestCashChangeEdges(t *testing.T) {
 	checked(t, "round-off after the failure", o.ID)
 	o, err = a.Redeliver(ctx, o.ID, g.rider1, g.staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, g.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, g.rider1)
 	noErr(t, err)
 	o, err = a.RiderDeliverChecked(ctx, o.Delivery.ID, g.rider1, 39000, nil, 39000)
 	noErr(t, err)

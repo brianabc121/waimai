@@ -125,7 +125,7 @@ func TestStaffAddonDelivery(t *testing.T) {
 	wantCode(t, err, "MANIFEST_CHANGED")
 	o, err = a.Pack(ctx, o.ID, 2, o.ManifestVersion, s.staff)
 	noErr(t, err)
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	if o.Addon.Open || o.Addon.Why != "handed_off" {
 		t.Fatalf("after handoff: %+v", o.Addon)

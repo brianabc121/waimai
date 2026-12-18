@@ -549,7 +549,7 @@ func TestParcelCashOnDelivery(t *testing.T) {
 	}
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	checked(t, "on the way", o.ID)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, 507000)

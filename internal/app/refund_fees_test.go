@@ -69,7 +69,7 @@ func TestRefundLastDishTakesFees(t *testing.T) {
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
 	task := o.Delivery.ID
-	_, err = a.RiderPickup(ctx, task, s.rider1)
+	_, err = checkedPickup(a, ctx, task, s.rider1)
 	noErr(t, err)
 	_, err = a.RiderArrive(ctx, task, s.rider1)
 	noErr(t, err)

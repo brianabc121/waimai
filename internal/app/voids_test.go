@@ -153,7 +153,7 @@ func TestVoidDelivery(t *testing.T) {
 
 	// the rider takes it: no more voids
 	task := o.Delivery.ID
-	o, err = a.RiderPickup(ctx, task, s.rider1)
+	o, err = checkedPickup(a, ctx, task, s.rider1)
 	noErr(t, err)
 	if o.VoidOpen {
 		t.Fatal("void still open after pickup")

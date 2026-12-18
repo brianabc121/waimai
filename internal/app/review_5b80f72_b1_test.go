@@ -565,7 +565,7 @@ func TestPrepaidDeliveryRecordsNoCashAtTheDoor(t *testing.T) {
 	noErr(t, err)
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	o, err = a.RiderDeliverPaid(ctx, o.Delivery.ID, s.rider1, 20000, nil)
 	noErr(t, err)

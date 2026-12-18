@@ -411,7 +411,26 @@ func TestTenantIsolationAndRoles(t *testing.T) {
 	// assigning a rider from another store is refused
 	cashier.want(422, "VALIDATION", "POST", "/merchant/orders/"+oid+"/assign-rider", map[string]any{"rider_id": f2.riderID})
 
-	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", nil)
+	// the ticket is checked before it leaves (docs/HANDOFF_CHECK_DESIGN.md): the rider's phone
+	// does not show the last 3 digits of the number before then (Q7)
+	no := o["order_no"].(string)
+	mine := rider.want(200, "", "GET", "/rider/tasks", nil)["tasks"].([]any)[0].(map[string]any)
+	if chk, _ := mine["check"].(map[string]any); mine["order_no"] != "" || chk == nil || chk["no_head"] != no[:17] || chk["checked"] != false {
+		t.Fatalf("the rider's task at the counter: %v %v", mine["order_no"], mine["check"])
+	}
+	rider.want(409, "CHECK_REQUIRED", "POST", "/rider/tasks/"+taskID+"/pickup", nil)
+	wrong := fmt.Sprintf("%03d", (mustAtoi(t, no[17:])+1)%1000)
+	if r := rider.want(200, "", "POST", "/rider/check", map[string]any{"digits": wrong}); r["ok"] != false || r["fails"] != 1.0 {
+		t.Fatalf("wrong digits: %v", r)
+	}
+	rider.want(422, "CHECK_DIGITS", "POST", "/rider/check", map[string]any{"digits": "12"})
+	rider2.want(404, "NOT_ASSIGNED", "POST", "/rider/tasks/"+taskID+"/check", map[string]any{"digits": no[17:]})
+	if r := rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/check", map[string]any{"digits": no[17:]}); r["ok"] != true {
+		t.Fatalf("right digits: %v", r)
+	}
+	if out := rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", nil); out["order_no"] != no || out["check"] != nil {
+		t.Fatalf("on the way the number is whole again: %v %v", out["order_no"], out["check"])
+	}
 	total := o["totals"].(map[string]any)["total"]
 	// the rider's page says what it showed to collect (docs/CASH_CHANGE_DESIGN.md §4.4): none is an
 	// out-of-date app, another amount is refused and nothing is recorded
@@ -602,7 +621,10 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 	o = cashier.want(200, "", "POST", "/merchant/orders/"+oid+"/assign-rider", map[string]any{"rider_id": f1.riderID})
 	taskID := fmt.Sprint(int64(o["delivery"].(map[string]any)["id"].(float64)))
 	cashier.want(409, "INVALID_STATE", "POST", "/merchant/orders/"+oid+"/redeliver", map[string]any{"rider_id": f1.riderID})
-	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", nil)
+	// typed and checked on a phone without signal, checked again as it is sent (docs/HANDOFF_CHECK_DESIGN.md Q9)
+	tail := o["order_no"].(string)[17:]
+	rider.want(422, "CHECK_WRONG", "POST", "/rider/tasks/"+taskID+"/pickup", map[string]any{"check_digits": fmt.Sprintf("%03d", (mustAtoi(t, tail)+1)%1000)})
+	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", map[string]any{"check_digits": tail})
 	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"reason": "nobody home"})
 	kitchen.want(403, "FORBIDDEN", "POST", "/merchant/orders/"+oid+"/redeliver", map[string]any{"rider_id": f1.riderID})
 	owner2.want(404, "NOT_FOUND", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": "x"})
@@ -611,7 +633,7 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 	if o["fulfillment_status"] != "awaiting_handoff" {
 		t.Fatalf("redeliver: %v", o["fulfillment_status"])
 	}
-	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", nil)
+	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", map[string]any{"check_digits": tail})
 	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"reason": "wrong address"})
 	cashier.want(422, "VALIDATION", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": " "})
 	o = cashier.want(200, "", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": "customer unreachable"})

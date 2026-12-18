@@ -108,6 +108,10 @@ type riderThread struct {
 	RiderName, RiderPhone                  string
 	OrderNo                                string
 	nonce                                  []byte
+	// atCounter: the order waits at the counter of a store that checks the
+	// ticket before it leaves; its rider does not see the last 3 digits of
+	// its number yet (docs/HANDOFF_CHECK_DESIGN.md §5.1)
+	atCounter bool
 	// for a rider who was replaced: when, and that they only read
 	leftAt *time.Time
 	former bool
@@ -120,7 +124,8 @@ func (t *riderThread) open(window time.Duration) bool {
 const riderThreadCols = `t.order_id, t.branch_id, t.customer_id, t.rider_id, t.ended_at, t.last_at, t.customer_unread, t.rider_unread,
 	t.customer_read_id, t.rider_read_id, t.customer_blocked_at IS NOT NULL, t.rider_blocked_at IS NOT NULL,
 	o.public_no, COALESCE(NULLIF(o.brand_name, ''), b.name), o.customer_name, COALESCE(NULLIF(o.contact_phone, ''), o.customer_phone),
-	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce, o.order_no`
+	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce, o.order_no,
+	(b.handoff_check AND o.kind = 'goods' AND EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status = 'assigned'))`
 
 const riderThreadFrom = ` FROM rider_threads t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = t.branch_id
 	JOIN users u ON u.id = t.rider_id `
@@ -128,7 +133,7 @@ const riderThreadFrom = ` FROM rider_threads t JOIN orders o ON o.id = t.order_i
 func (t *riderThread) dest() []any {
 	return []any{&t.OrderID, &t.BranchID, &t.CustomerID, &t.RiderID, &t.EndedAt, &t.LastAt, &t.CustomerUnread, &t.RiderUnread,
 		&t.CustomerReadID, &t.RiderReadID, &t.CustomerBlocked, &t.RiderBlocked,
-		&t.PublicNo, &t.Store, &t.CustomerName, &t.CustomerPhone, &t.RiderName, &t.RiderPhone, &t.nonce, &t.OrderNo}
+		&t.PublicNo, &t.Store, &t.CustomerName, &t.CustomerPhone, &t.RiderName, &t.RiderPhone, &t.nonce, &t.OrderNo, &t.atCounter}
 }
 
 // riderThreadFor loads an order's conversation for a viewer, or says that
@@ -273,6 +278,9 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		Quick: riderQuick[v.side()], Messages: []RiderMessage{}}
 	if out.Quick == nil {
 		out.Quick = []string{}
+	}
+	if out.Side == "rider" && t.atCounter {
+		out.OrderNo = ""
 	}
 	if t.EndedAt != nil {
 		at := t.EndedAt.Add(window)
@@ -848,6 +856,9 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCar
 			c.conv, c.OrderID = t.OrderID, 0
 		} else {
 			c.Peer, c.Unread = t.CustomerName, t.RiderUnread
+			if t.atCounter {
+				c.OrderNo = ""
+			}
 		}
 		out = append(out, c)
 	}
