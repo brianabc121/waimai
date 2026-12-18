@@ -123,6 +123,14 @@ try {
   }
   const tasks = (await must(rider, 'GET', '/rider/tasks')).tasks
   const task = (no) => tasks.filter(o => o.public_no === no).sort((p, q) => q.id - p.id)[0].delivery.id
+  // at the counter the rider types the last 3 digits on each ticket (docs/HANDOFF_CHECK_DESIGN.md §5.3)
+  const ticketCheck = async (no) => {
+    const id = tasks.filter(o => o.public_no === no).sort((p, q) => q.id - p.id)[0].id
+    const full = (await must(owner, 'GET', `/merchant/orders/${id}`)).order_no
+    expect((await must(rider, 'POST', `/rider/tasks/${task(no)}/check`, { digits: full.slice(-3) })).ok, true, 'the ticket checks')
+  }
+  await ticketCheck(noA)
+  await ticketCheck(noB)
   await must(rider, 'POST', `/rider/tasks/${task(noA)}/pickup`)
   await must(rider, 'POST', `/rider/tasks/${task(noB)}/pickup`)
   const t0 = Date.now()

@@ -489,7 +489,7 @@ func TestBalanceSamplePrepaidAddonFromBalance(t *testing.T) {
 		o = ready(o)
 		o, err := a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 		noErr(t, err)
-		_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+		_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 		noErr(t, err)
 		o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, collected)
 		noErr(t, err)

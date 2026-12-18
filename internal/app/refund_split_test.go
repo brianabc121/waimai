@@ -339,7 +339,7 @@ func deliverCollect(t *testing.T, s *store, o *app.Order, collected int64) *app.
 	noErr(t, err)
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	_, err = a.RiderArrive(ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)

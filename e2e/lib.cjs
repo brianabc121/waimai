@@ -134,4 +134,20 @@ async function deskOrderId(desk, base, mine) {
   return hit.id
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId }
+// checkTicket is the rider at the counter (docs/HANDOFF_CHECK_DESIGN.md §5.3):
+// on the open delivery's page they type the last 3 digits of the order
+// number on the bag's ticket before "开始送餐". no is that order number, in
+// any form ("20261218 123104 583919" from a customer's page will do).
+async function checkTicket(rider, no) {
+  const box = rider.locator('[data-testid=hc-task] [data-testid=hc-input]')
+  await box.waitFor()
+  await box.fill(String(no).replace(/\D/g, '').slice(-3))
+  await rider.waitForSelector('[data-testid=hc-task][data-checked=true]')
+}
+
+// customerOrderNo is the order number on a customer's order page.
+async function customerOrderNo(cust) {
+  return ((await cust.locator('[data-testid=order-id]').first().textContent()) || '').replace(/\D/g, '')
+}
+
+module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo }

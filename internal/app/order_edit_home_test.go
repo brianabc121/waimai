@@ -149,7 +149,7 @@ func TestPricingSampleGZS10_ParcelAddress(t *testing.T) {
 	checked(t, "GZ-S10 same area, nothing moves", o.ID)
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	// out for delivery: the place stays, the unit still changes
 	w, err = a.OrderEditWindow(ctx, o.ID)

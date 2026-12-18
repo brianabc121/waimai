@@ -155,7 +155,7 @@ func TestRiderBackOverHTTP(t *testing.T) {
 		"orders": []map[string]any{{"id": id, "was": 0}}}, "Idempotency-Key", uniq("k"))
 	o, err := a.GetOrder(ctx, id)
 	noErr(t, err)
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, f.riderID)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, f.riderID)
 	noErr(t, err)
 	due := float64(o.Due)
 	b := desk.want(200, "", "GET", board, nil)

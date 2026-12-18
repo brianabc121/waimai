@@ -79,7 +79,7 @@ func TestPricingSamplePSS7_CourierNothingDue(t *testing.T) {
 	// a rider takes 0.00 in cash: 248.20 to pay, 0.30 rounded off
 	c, err = a.AssignRider(ctx, c.ID, p.rider1, p.staff)
 	noErr(t, err)
-	c, err = a.RiderPickup(ctx, c.Delivery.ID, p.rider1)
+	c, err = checkedPickup(a, ctx, c.Delivery.ID, p.rider1)
 	noErr(t, err)
 	c, err = a.RiderDeliver(ctx, c.Delivery.ID, p.rider1, 0)
 	noErr(t, err)

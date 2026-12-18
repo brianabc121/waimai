@@ -268,10 +268,15 @@ export interface OrderCard {
 }
 export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
   lines: { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[]; basket: number }[]; missing: { name: string; name_en: string }[] }
+// what the rider's phone checks a ticket with (docs/HANDOFF_CHECK_DESIGN.md §5.1, §5.5): the order number
+// without its last 3 digits, a salt and hash of them for a phone without signal, checked, printed
+export interface RiderCheck { no_head: string; print: string; checked: boolean; printed: boolean }
 export interface DeliveryTask {
   id: number; rider_id: number; rider_name: string; rider_phone: string; assignment_version: number
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
   picked_up_at?: string | null; arrived_at?: string | null
+  // when this rider typed the right digits of the ticket (docs/HANDOFF_CHECK_DESIGN.md §5.2)
+  checked_at?: string | null
 }
 // an order found by its order number or the tail of it (docs/ORDER_NO_DESIGN.md §4.6)
 export interface OrderHit {
@@ -350,6 +355,9 @@ export interface Order {
   // its details changed after it was placed (docs/ORDER_EDIT_DESIGN.md §5.3): when last, that change (not on the customer's
   // page), and the address before its latest change of address (every page that shows the address)
   details_changed_at?: string | null; changed?: OrderChanged; old_address?: OldAddress
+  // 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md): when a ticket was last printed (Q12); on the rider's
+  // phone, while the order waits at the counter, what the ticket is checked with (§5.1, §5.5)
+  ticket_printed_at?: string | null; check?: RiderCheck
   // the note before and after its latest change: the kitchen's 备注已改
   note_change?: { from: string; to: string; at: string }
   // the customer's own changes (docs/ORDER_EDIT_DESIGN.md §7, at most 2) and their latest request
@@ -609,6 +617,8 @@ export interface RiderFloat { id: number; rider_id: number; rider_name: string; 
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
   trip_max: number; pending: number; delivered_today: number; now: string
+  // the ticket is checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md Q2)
+  handoff_check?: boolean
   // to collect at the door under the middle and right columns, added up by the server (PS1)
   due_mid: number; due_right: number
   // outside couriers on the way by order (PS5); packed orders on the same way as another (Q7); how busy (Q14)

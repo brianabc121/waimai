@@ -157,6 +157,9 @@ type DeliveryTask struct {
 	PickedUpAt  *time.Time `json:"picked_up_at"`
 	ArrivedAt   *time.Time `json:"arrived_at"`
 	DeliveredAt *time.Time `json:"delivered_at"`
+	// CheckedAt is when this rider typed the right digits of the ticket
+	// (docs/HANDOFF_CHECK_DESIGN.md §5.2); nil when not (yet).
+	CheckedAt *time.Time `json:"checked_at"`
 }
 
 type CashCollection struct {
@@ -385,6 +388,13 @@ type Order struct {
 	// placed, Changed that change (docs/ORDER_EDIT_DESIGN.md §5.3).
 	DetailsChangedAt *time.Time    `json:"details_changed_at"`
 	Changed          *OrderChanged `json:"changed,omitempty"`
+	// TicketPrintedAt is when a ticket of the order was last printed
+	// (docs/HANDOFF_CHECK_DESIGN.md Q12): the check before it leaves reads
+	// the ticket on the bag.
+	TicketPrintedAt *time.Time `json:"ticket_printed_at"`
+	// Check is what the rider's phone gets to check the ticket with while
+	// the order waits at the counter (§5.1, §5.5); for riders only.
+	Check *RiderCheck `json:"check,omitempty"`
 	// OldAddress is where the order went before its address last changed:
 	// every order whose address changed shows it (brian 2026-12-16).
 	OldAddress *OrderOldAddress `json:"old_address,omitempty"`
@@ -460,7 +470,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at, o.cash_tender`
+	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -486,7 +496,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -602,7 +612,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 
 	rows, err = q.Query(ctx, `SELECT t.id, t.order_id, t.rider_id, u.display_name, u.phone, t.assignment_version,
 		t.status, t.fail_reason, t.assigned_at, t.picked_up_at, t.arrived_at, t.delivered_at, t.seen_at,
-		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id)
+		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id), t.checked_at
 		FROM delivery_tasks t JOIN users u ON u.id = t.rider_id WHERE t.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -611,7 +621,8 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		var t DeliveryTask
 		var orderID int64
 		if err := rows.Scan(&t.ID, &orderID, &t.RiderID, &t.RiderName, &t.RiderPhone, &t.AssignmentVersion,
-			&t.Status, &t.FailReason, &t.AssignedAt, &t.PickedUpAt, &t.ArrivedAt, &t.DeliveredAt, &t.SeenAt, &t.ProofAt); err != nil {
+			&t.Status, &t.FailReason, &t.AssignedAt, &t.PickedUpAt, &t.ArrivedAt, &t.DeliveredAt, &t.SeenAt, &t.ProofAt,
+			&t.CheckedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

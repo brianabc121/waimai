@@ -438,7 +438,7 @@ func TestRiderFloatTripChange(t *testing.T) {
 	}
 
 	// C delivered: 399.00 taken, no longer to give change on
-	c, err = a.RiderPickup(ctx, c.Delivery.ID, g.rider1)
+	c, err = checkedPickup(a, ctx, c.Delivery.ID, g.rider1)
 	noErr(t, err)
 	c, err = a.RiderDeliverChecked(ctx, c.Delivery.ID, g.rider1, 39900, nil, 39900)
 	noErr(t, err)
@@ -450,7 +450,7 @@ func TestRiderFloatTripChange(t *testing.T) {
 	}
 
 	// D on the way, 10% off: the sheet says what the rider holds, float and all
-	d, err = a.RiderPickup(ctx, d.Delivery.ID, g.rider1)
+	d, err = checkedPickup(a, ctx, d.Delivery.ID, g.rider1)
 	noErr(t, err)
 	pv, err := a.PreviewOrderAdjust(ctx, d.ID, app.Adjust{PercentBP: 9000, Reason: "送晚了"})
 	noErr(t, err)

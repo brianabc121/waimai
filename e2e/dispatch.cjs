@@ -148,8 +148,14 @@ await row(C).locator('.old:has-text("3F")').waitFor()
 step(`${C.public_no}: the unit changed after a rider had it, marked, the old one struck out`)
 
 // ---- on the road, then reported failed by the store for the rider ----
+// at the counter rider1 types the last 3 digits on the bag's ticket, then sets off (docs/HANDOFF_CHECK_DESIGN.md §5.3)
+const setOff = async (task, o) => {
+  const c = await api(riders.rider1, 'POST', `/rider/tasks/${task}/check`, { digits: o.order_no.slice(-3) })
+  expect(c.ok, `the ticket of ${o.public_no} checks: ${JSON.stringify(c)}`)
+  await api(riders.rider1, 'POST', `/rider/tasks/${task}/pickup`, {})
+}
 const taskA = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
-await api(riders.rider1, 'POST', `/rider/tasks/${taskA}/pickup`, {})
+await setOff(taskA, A)
 await row(A).and(desk.locator('[data-col=right]')).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-04-on-the-road.png` })
 await row(A).locator(tid('dp-fail')).click()
@@ -164,7 +170,7 @@ step(`${A.public_no} reported failed for the rider: back in the middle, to send 
 
 // ---- second batch: rider1 back at the store, the desk confirms for them and takes the cash in ----
 const taskC = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === C.public_no).delivery.id
-await api(riders.rider1, 'POST', `/rider/tasks/${taskC}/pickup`, {})
+await setOff(taskC, C)
 await row(C).and(desk.locator('[data-col=right]')).waitFor()
 const cNow = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).orders.find(o => o.id === C.id)
 expect(cNow.payment_status === 'unpaid' && cNow.due > 0, `${C.public_no} is cash on delivery`)
@@ -187,7 +193,7 @@ await sheet.waitFor({ state: 'detached' })
 await row(A).locator(tid('dp-redeliver')).click()
 await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
 const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
-await api(riders.rider1, 'POST', `/rider/tasks/${taskA2}/pickup`, {})
+await setOff(taskA2, A)
 await row(A).and(desk.locator('[data-col=right]')).waitFor()
 // the card's hand-in takes the cash alone: A, still on the road, is not confirmed for it (review 4985cb9 F2-2)
 await desk.locator(`${tid('dp-riders')} [data-rider=rider1] ${tid('dp-rider-hand-in')}`).click()

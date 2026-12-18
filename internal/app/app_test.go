@@ -446,14 +446,14 @@ func TestDeliveryFlow(t *testing.T) {
 	if o.Delivery.AssignmentVersion != 2 {
 		t.Fatalf("assignment version = %d", o.Delivery.AssignmentVersion)
 	}
-	_, err = a.RiderPickup(ctx, task, s.rider1)
+	_, err = checkedPickup(a, ctx, task, s.rider1)
 	wantCode(t, err, "NOT_ASSIGNED")
 	if tasks, _ := a.RiderTasks(ctx, s.rider1); len(tasks) != 0 {
 		t.Fatalf("old rider still sees %d tasks", len(tasks))
 	}
 
 	// both sides confirm the handoff; it advances once
-	o, err = a.RiderPickup(ctx, task, s.rider2)
+	o, err = checkedPickup(a, ctx, task, s.rider2)
 	noErr(t, err)
 	v := o.Version
 	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
@@ -507,7 +507,7 @@ func TestShortCollectionStaysUnpaid(t *testing.T) {
 	noErr(t, err)
 	_, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, 0)
 	wantCode(t, err, "INVALID_STATE") // not picked up yet
-	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, o.Totals.Total-100)
 	noErr(t, err)

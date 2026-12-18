@@ -190,8 +190,9 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 		return false, nil
 	default:
 		riders = append(riders, prev)
+		// the new rider checks the ticket again (docs/HANDOFF_CHECK_DESIGN.md §5.6)
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
-			status='assigned', assigned_at=now(), seen_at=NULL WHERE order_id=$1`, o.ID, riderID); err != nil {
+			status='assigned', assigned_at=now(), seen_at=NULL, checked_at=NULL, checked_by=NULL WHERE order_id=$1`, o.ID, riderID); err != nil {
 			return false, err
 		}
 	}
@@ -298,7 +299,9 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 		if trip != "loading" {
 			return Err(http.StatusConflict, "RIDER_LEFT", "the rider has left the store: report it failed to bring it back")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='assigned', picked_up_at=NULL WHERE order_id=$1`, o.ID); err != nil {
+		// back at the counter: the ticket is checked again (docs/HANDOFF_CHECK_DESIGN.md §5.6)
+		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='assigned', picked_up_at=NULL, checked_at=NULL, checked_by=NULL
+			WHERE order_id=$1`, o.ID); err != nil {
 			return err
 		}
 		if err := tripDrop(ctx, tx, o.ID, "removed", ""); err != nil {
@@ -605,6 +608,9 @@ type DispatchBoard struct {
 	AtStore []int64 `json:"at_store"`
 	// TripMax: at most this many orders a trip before the desk warns.
 	TripMax int `json:"trip_max"`
+	// HandoffCheck: the ticket is checked before a delivery leaves
+	// (docs/HANDOFF_CHECK_DESIGN.md Q2).
+	HandoffCheck bool `json:"handoff_check"`
 	// DueMid and DueRight: what is to be collected at the door of the
 	// orders waiting for a rider and of those on the road, added up here
 	// (PS1): the page adds up no money.
@@ -716,12 +722,12 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if b.Float, err = floatSettings(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders,
+	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in')::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.fulfillment_status = 'delivered'
 				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int
-		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.Pending, &b.DeliveredToday)
+		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.Pending, &b.DeliveredToday)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -762,6 +768,9 @@ type DispatchSettingsInput struct {
 	TripMax     *int                `json:"trip_max"`
 	BusyMinutes []int               `json:"busy_minutes"`
 	Float       *FloatSettingsInput `json:"float"`
+	// HandoffCheck: the ticket is checked before a delivery leaves
+	// (docs/HANDOFF_CHECK_DESIGN.md Q2).
+	HandoffCheck *bool `json:"handoff_check"`
 }
 
 // SetDispatchSettings sets what was said of them all at once: each is
@@ -769,8 +778,8 @@ type DispatchSettingsInput struct {
 // (review 4985cb9 C-2). It answers with the float settings when they were
 // set.
 func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in DispatchSettingsInput, actor Actor) (*FloatSettings, error) {
-	if in.TripMax == nil && in.BusyMinutes == nil && in.Float == nil {
-		return nil, ErrValidation("say trip_max, busy_minutes or float")
+	if in.TripMax == nil && in.BusyMinutes == nil && in.Float == nil && in.HandoffCheck == nil {
+		return nil, ErrValidation("say trip_max, busy_minutes, float or handoff_check")
 	}
 	if in.Float != nil {
 		if err := checkFloatSettings(in.Float); err != nil {
@@ -795,6 +804,11 @@ func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in Dispat
 		}
 		if in.TripMax != nil {
 			if err := setTripMaxTx(ctx, tx, branchID, *in.TripMax, actor); err != nil {
+				return err
+			}
+		}
+		if in.HandoffCheck != nil {
+			if err := setHandoffCheckTx(ctx, tx, branchID, *in.HandoffCheck, actor); err != nil {
 				return err
 			}
 		}

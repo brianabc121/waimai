@@ -3,7 +3,7 @@
 // steps taken without signal, and the installable page.
 // Usage: BASE_URL=http://localhost:8080 node e2e/duty.cjs   (needs seed data)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, checkTicket, customerOrderNo } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -137,6 +137,7 @@ await rider.waitForSelector('[data-testid=duty][data-on=true]')
 // ---- no signal: pickup, arrival and delivery are kept on the phone ----
 const task = rider.locator(`[data-delivery="${orderNo}"]`)
 await task.locator('[data-act=open]').click()
+await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
 await rider.waitForSelector('[data-act=pickup]:not([disabled])')
 if (await cust.locator('[data-testid=tracking]').count()) throw new Error('the customer must not see the rider before pickup')
 await rider.click('[data-act=pickup]')
@@ -184,8 +185,12 @@ if (mine.length > 1) throw new Error('the cash was recorded more than once')
 step('back online: the saved step was sent and the order is delivered')
 
 // ---- a step for a delivery that was reassigned meanwhile does not count ----
-await rider.evaluate(() => localStorage.setItem('work-ops', JSON.stringify([
-  { id: 'x1', task: 999999, order: 999999, no: 'TEST-000', action: 'arrive', body: {}, at: new Date().toISOString() }])))
+// the queue is kept per account (work-ops:<user id>, CODE_REVIEW_FIX_PLAN M16)
+await rider.evaluate(() => {
+  const user = Object.keys(localStorage).find(k => k.startsWith('work-tasks-')).slice('work-tasks-'.length)
+  localStorage.setItem(`work-ops:${user}`, JSON.stringify([
+    { id: 'x1', task: 999999, order: 999999, no: 'TEST-000', action: 'arrive', body: {}, at: new Date().toISOString() }]))
+})
 await rider.reload()
 await rider.locator('[data-testid=rider-notice]:has-text("TEST-000")').waitFor()
 if (await rider.locator('[data-testid=ops-waiting]').count()) throw new Error('a refused step must leave the queue')

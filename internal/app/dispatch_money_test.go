@@ -334,7 +334,7 @@ func TestPricingSamplePSS5_UndoThenAnotherRider(t *testing.T) {
 	checked(t, "PS-S5 back on the counter", o.ID)
 	o, err = a.AssignRider(ctx, o.ID, p.rider2, p.staff)
 	noErr(t, err)
-	o, err = a.RiderPickup(ctx, o.Delivery.ID, p.rider2)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, p.rider2)
 	noErr(t, err)
 	// Jun cannot be confirmed for an order Mark carries
 	in := app.RiderBackInput{Orders: []app.BackOrder{{OrderID: o.ID, Outcome: "delivered", Due: 30000, Collected: 30000}}}
@@ -496,7 +496,7 @@ func TestBalanceSampleBS59_DeskDeliversForRider(t *testing.T) {
 		o = readyPack(t, o, s.staff)
 		o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 		noErr(t, err)
-		o, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+		o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 		noErr(t, err)
 		return o
 	}
