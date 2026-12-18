@@ -32,6 +32,8 @@ extend({
   'dsp.r.waiting': ['{n} 单等取餐', '{n} to collect'],
   'dsp.r.off_n': ['没上班 {n}', 'Off duty {n}'],
   'dsp.r.off': ['没上班', 'Off duty'],
+  // on a trip for another store they ride for (docs/ORDERS_RIDER_BAR_DESIGN.md Q9): not free here
+  'dsp.r.elsewhere': ['在 {store} 送单', 'Delivering for {store}'],
   'dsp.r.none': ['还没有骑手。先在“员工”里给员工加上骑手岗位。', 'No riders yet. Give someone the rider post under Staff.'],
   // the columns
   'dsp.c.left': ['待配送', 'To deliver'],
@@ -90,6 +92,7 @@ extend({
   'dsp.w.out_nt': ['{name} 还在送，回来就取。', '{name} is still out; they collect when back.'],
   'dsp.w.lost': ['{name} 定位断了，可能看不到推送。', '{name} has no position: they may not see the push.'],
   'dsp.w.off': ['{name} 没上班，看不到推送。', '{name} is off duty and will not see the push.'],
+  'dsp.w.elsewhere': ['{name} 正在给 {store} 送单，回来才能取。', '{name} is on a trip for {store}; they collect when back.'],
   'dsp.done': ['已派给 {name} {n} 单，已推送到骑手手机', '{n} given to {name}; their phone was told'],
   'dsp.done_go': ['已派给 {name} {n} 单，已出发', '{n} given to {name} and on the way'],
   'dsp.taken': ['{no} 刚被派给 {name} 了，已刷新', '{no} was just given to {name}; refreshed'],
@@ -238,5 +241,6 @@ export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMa
   if (r.state === 'out') out.push(r.back_at ? t('dsp.w.out', { name: r.display_name, time: hm(r.back_at, tz) }) : t('dsp.w.out_nt', { name: r.display_name }))
   if (r.state === 'lost') out.push(t('dsp.w.lost', { name: r.display_name }))
   if (r.state === 'off') out.push(t('dsp.w.off', { name: r.display_name }))
+  if (r.state === 'elsewhere') out.push(t('dsp.w.elsewhere', { name: r.display_name, store: r.elsewhere ?? '' }))
   return out
 }

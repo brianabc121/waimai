@@ -15,12 +15,14 @@ import BrandTag from './brands/BrandTag.vue'
 import MxIcon from './MxIcon.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { both, has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
 import { useLive } from '../live'
 import { can, session } from '../session'
-import type { Adjust, AdjustPreview, Order, OrderHit, PayChoice, PayOptions, RiderInfo } from '../types'
+import type { Adjust, AdjustPreview, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
+import OrdersRiderBar from './OrdersRiderBar.vue'
+import '../riderBarStrings'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
@@ -167,6 +169,7 @@ const shown = computed(() => {
     (orderDigits.length >= 6 && (o.order_no ?? '').includes(orderDigits))
   const l = byType.value.filter(o => {
     if (shiftFilter.value && shiftKey(o) !== shiftFilter.value) return false
+    if (!riderMatch(o)) return false
     if (dateFrom.value || dateTo.value) {
       const day = dayOf(o.created_at, o.timezone)
       if ((dateFrom.value && day < dateFrom.value) || (dateTo.value && day > dateTo.value)) return false
@@ -176,12 +179,6 @@ const shown = computed(() => {
   if (q) return [...l.filter(o => seqMatch(o, q)), ...l.filter(o => !seqMatch(o, q))]
   return sortSeq.value ? [...l].sort(bySeq) : l
 })
-const overview = computed(() => ({
-  pending: shown.value.filter(o => o.acceptance_status === 'pending').length,
-  delivering: shown.value.filter(o => o.fulfillment_status === 'out_for_delivery' || o.fulfillment_status === 'arrived').length,
-  paid: shown.value.filter(o => o.payment_status === 'paid').length,
-  unpaid: shown.value.filter(o => o.payment_status === 'unpaid').length,
-}))
 const zoneHues = computed(() => {
   const names = [...new Set(orders.value.map(o => o.zone_name).filter(Boolean))].sort()
   const hues = new Map<string, number>()
@@ -197,7 +194,31 @@ const zoneHues = computed(() => {
   }
   return hues
 })
-const riders = ref<RiderInfo[]>([])
+// Riders come in the order to pick from: the next in turn first (docs/DISPATCH_DESIGN.md §7.2); with them what the
+// rider bar on top shows (docs/ORDERS_RIDER_BAR_DESIGN.md): the orders on their hands, today's rota, the couriers.
+const riders = ref<QueuedRider[]>([])
+const bar = ref<RiderBarData | null>(null)
+// who may see riders (§6): the rider list or handling orders; nobody else gets the bar
+const seesRiders = can('rider.view', 'order.handle')
+async function loadRiders() {
+  if (!seesRiders) return
+  try {
+    const r = await get<RiderBarData>(`/merchant/branches/${bid}/riders?bar=1`)
+    riders.value = r.riders; bar.value = r
+  } catch { /* the list of orders stands without the bar */ }
+}
+// the rider bar's pick narrows the list to that rider's orders, -1 to those out with outside couriers (§5)
+const riderFilter = ref(0)
+const courierIds = computed(() => new Set((bar.value?.couriers ?? []).map(o => o.id)))
+const riderMatch = (o: Order) => !riderFilter.value ||
+  (riderFilter.value === -1 ? courierIds.value.has(o.id) : o.delivery?.rider_id === riderFilter.value)
+const pickedName = computed(() => riderFilter.value > 0 ? riders.value.find(r => r.id === riderFilter.value)?.display_name ?? '' : '')
+// the bar is the store's riders now (§6, Q8): in history too; not for a store that does not deliver
+const showBar = computed(() => !!bar.value && bar.value.delivers)
+// what goes by the clock (late, no position) and the rota, which sends no event: the riders again every 30 s
+// while the page is in front (§8)
+const riderTimer = setInterval(() => { if (document.visibilityState === 'visible') void loadRiders() }, 30000)
+onBeforeUnmount(() => clearInterval(riderTimer))
 // ?order=ID opens that order (from the cooking progress page)
 const route = useRoute()
 const selectedId = ref<number | null>(Number(route.query.order) || null)
@@ -235,8 +256,7 @@ async function load() {
     if (!first && [...pending].some(id => !knownPending.has(id))) chime()
     knownPending = pending; first = false
   }
-  // Riders come in the order to pick from: the next in turn first (docs/DISPATCH_DESIGN.md §7.2).
-  riders.value = (await get(`/merchant/branches/${bid}/riders`)).riders
+  await loadRiders()
 }
 const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
 
@@ -292,7 +312,12 @@ function toggleSound() {
   try { localStorage.setItem('order-sound', sound.value ? 'on' : 'off') } catch { /* for this visit only */ }
   if (sound.value) chime()
 }
-function setScope(s: 'active' | 'history') { scope.value = s; selectedId.value = null; first = true; void refreshNow() }
+function setScope(s: 'active' | 'history') {
+  scope.value = s; selectedId.value = null; first = true
+  // the bar is now; history's orders are not on anyone's hands (§5)
+  if (s === 'history') riderFilter.value = 0
+  void refreshNow()
+}
 
 async function act(o: Order, action: string, body: Record<string, unknown> = {}, headers?: Record<string, string>) {
   error.value = ''
@@ -568,6 +593,16 @@ const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.va
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
 
+// an order's tag on the rider bar opens it as the list's 详情 does (§5); in history it is fetched
+async function openFromBar(id: number, el: HTMLElement) {
+  if (!orders.value.some(o => o.id === id)) {
+    const o = await get<Order>(`/merchant/orders/${id}`).catch(() => null)
+    if (!o) return
+    found.value = o
+  }
+  detailOpener = el instanceof HTMLButtonElement ? el : null
+  selectedId.value = id
+}
 function openOrder(id: number, event: MouseEvent) {
   const target = event.currentTarget as HTMLElement
   detailOpener = target instanceof HTMLButtonElement ? target : target.querySelector('.order-details')
@@ -638,13 +673,8 @@ const guideCard = computed(() => {
           <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
       </header>
-      <dl class="orders-overview">
-        <div><dt>{{ t('wr.orders') }}</dt><dd>{{ shown.length }}</dd></div>
-        <div><dt>{{ t('a.pending') }}</dt><dd>{{ overview.pending }}</dd></div>
-        <div><dt>{{ t('f.out_for_delivery') }}</dt><dd>{{ overview.delivering }}</dd></div>
-        <div><dt>{{ t('paid') }}</dt><dd>{{ overview.paid }}</dd></div>
-        <div><dt>{{ t('unpaid') }}</dt><dd>{{ overview.unpaid }}</dd></div>
-      </dl>
+      <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="orders[0]?.timezone"
+        :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
       <div class="orders-toolbar">
         <div class="seg light">
           <button type="button" :class="{ on: scope === 'active' }" :aria-pressed="scope === 'active'" @click="setScope('active')">{{ t('active') }}<span v-if="scope === 'active' && pendingCount"> · {{ pendingCount }}</span></button>
@@ -686,6 +716,8 @@ const guideCard = computed(() => {
         <div class="ottabs" data-testid="ot-tabs">
           <button :class="{ on: !typeFilter }" @click="typeFilter = ''">{{ t('ot.all') }} {{ byBrand.length }}</button>
           <button v-for="x in typeTabs" :key="x.id" :class="{ on: typeFilter === x.id }" :data-testid="'ot-tab-' + x.id" @click="typeFilter = x.id">{{ t('ot.t.' + x.id) }} {{ x.n }}</button>
+          <button v-if="riderFilter" type="button" class="orb-only" data-testid="orb-filter" :aria-label="t('orb.clear')" @click="riderFilter = 0">
+            {{ riderFilter === -1 ? t('orb.only_courier', { n: shown.length }) : t('orb.only', { name: pickedName, n: shown.length }) }}<span class="x" aria-hidden="true">×</span></button>
         </div>
         <div v-if="shiftTabs.length" class="ottabs" data-testid="ws-tabs">
           <button :class="{ on: !shiftFilter }" @click="shiftFilter = ''">{{ t('ws.all') }} {{ byType.length }}</button>
@@ -763,7 +795,7 @@ const guideCard = computed(() => {
                 <td><button type="button" class="btn small order-details" aria-haspopup="dialog"
                   @click.stop="openOrder(o.id, $event)">{{ t('vo.line_details') }}</button></td>
               </tr>
-              <tr v-if="shown.length === 0"><td class="orders-empty" colspan="9">{{ t('no_orders') }}</td></tr>
+              <tr v-if="shown.length === 0"><td class="orders-empty" colspan="9">{{ pickedName ? t('orb.empty', { name: pickedName }) : t('no_orders') }}</td></tr>
             </tbody>
           </table>
           <div class="orders-grid-fill" :class="{ 'starts-shaded': shown.length % 2 === 1 }" aria-hidden="true"></div>
@@ -1142,12 +1174,7 @@ const guideCard = computed(() => {
 .orders-head { justify-content: space-between; }
 .orders-head h1 { margin: 0; font-size: 23px; line-height: 1.3; }
 .orders-actions .check { margin: 0; }
-.orders-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); margin: 0 0 12px;
-  background: #fbf4e9; border: 1px solid #e5d7c6; border-radius: 9px; }
-.orders-overview > div { padding: 10px 14px; border-inline-start: 1px solid #e5d7c6; }
-.orders-overview > div:first-child { border-inline-start: 0; }
-.orders-overview dt, .order-date-filter label { color: var(--muted); font-size: 12px; }
-.orders-overview dd { margin: 2px 0 0; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.order-date-filter label { color: var(--muted); font-size: 12px; }
 .orders-toolbar { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); }
 .order-date-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .order-date-filter label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -1158,6 +1185,8 @@ const guideCard = computed(() => {
 .ottabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .ottabs button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ottabs button.on { border-color: var(--brand); color: var(--brand); }
+.ottabs .orb-only { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid #2f6fbf; background: #eef4fc; color: #1d4f8f; padding: 2px 6px 2px 10px; font-weight: 700; }
+.orb-only .x { width: 18px; height: 18px; border-radius: 50%; background: #fff; display: grid; place-items: center; line-height: 1; }
 .ottag { color: #fff; border: 0; }
 .wsdot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
 .paybox { position: fixed; left: 50%; top: 16vh; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); z-index: 41; }

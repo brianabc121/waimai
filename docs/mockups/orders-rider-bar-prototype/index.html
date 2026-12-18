@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>全部订单页 · 骑手栏 · 效果图</title>
+<link rel="stylesheet" href="bar.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 全部订单页顶部的骑手栏 · 效果图原型。?s=1..5 每一张图（docs/ORDERS_RIDER_BAR_DESIGN.md）。
+// 店名、人名、单号、地址、金额都是示意数据。示意门店：马卡蒂小馆（菲律宾，比索 ₱），两个外卖品牌 MAK、BBQ。现在 18:26。
+const sv = (d, s = 14, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  check: (s = 11) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  up: (s = 12) => sv('<path d="m6 15 6-6 6 6"/>', s, 2.6),
+  down: (s = 12) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.6),
+  right: (s = 12) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.6),
+  cal: (s = 13) => sv('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', s, 2),
+  bike: (s = 14) => sv('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17 9 9h5l4 8M9 9 7 6H5M14 9l1-3h3"/>', s, 2),
+  x: (s = 11) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.6),
+  pin: (s = 12) => sv('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', s, 2),
+  rider: (s = 14) => sv('<circle cx="12" cy="7" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/>', s, 2),
+}
+const BR = { mak: '#c7402d', bbq: '#2f5f8a' }
+const ZN = { cbd: [212, '马卡蒂 CBD'], pob: [150, 'Poblacion'], sal: [270, '萨尔塞多村'], bgc: [330, 'BGC'] }
+const AV = { Jun: '#2a78d6', Mark: '#c2255c', Arnel: '#7c3aed', Rommel: '#0f766e', Leo: '#b45309', Ben: '#8a8178', Mia: '#db2777', Paolo: '#4b5563', Kim: '#0891b2', Dan: '#65a30d', Joy: '#9333ea', Nico: '#0d9488' }
+const av = (n, cls = '') => `<span class="av ${cls}" style="background:${AV[n] || '#888'}">${n[0]}</span>`
+const zone = (z) => `<span class="zone" style="border-color:hsl(${ZN[z][0]} 50% 65%);background:hsl(${ZN[z][0]} 58% 92%);color:hsl(${ZN[z][0]} 55% 24%)">${ZN[z][1]}</span>`
+const bd = (b) => `<i class="bd" style="background:${BR[b]}"></i>`
+
+// ---- 示意订单（进行中） ----
+const O = {
+  26: { seq: '#26', no: 'Hippo-17', brand: 'mak', type: ['商城', '#d9480f'], t: '18:24', w: 2, cust: 'Grace', ph: '+63 917 555 0181', total: '₱468.00', zone: 'pob', addr: '5734 P. Burgos St, Poblacion', pay: ['已付款', 'GCash'], st: [['', '待接单']], pend: 1 },
+  25: { seq: '#25', no: 'MAK000021', brand: 'mak', type: ['代客', '#7a4a3a'], src: '代客 · 微信', t: '18:12', w: 14, cust: '000031', ph: '+63 917 555 0123', total: '₱612.00', zone: 'cbd', addr: 'The Residences, 6750 Ayala Ave', pay: ['未付款', '货到付款（现金）'], st: [['info', '已接单'], ['', '3/5 份做好'], ['', '未出餐']] },
+  24: { seq: '#24', no: 'MAK000012', brand: 'mak', type: ['代客', '#7a4a3a'], src: '代客 · 电话', t: '18:05', w: 21, cust: '000018', ph: '+63 917 555 0167', total: '₱512.00', zone: 'sal', addr: 'Salcedo Village, 120 Valero St', rider: 'Arnel', pay: ['未付款', '货到付款（现金）'], st: [['info', '已接单'], ['ok', '打包好了'], ['', '等骑手取餐']] },
+  23: { seq: '#23', no: 'MAK000040', brand: 'mak', type: ['网店', '#2f7d4f'], t: '17:58', w: 28, cust: 'Paul', ph: '+63 917 555 0109', total: '₱256.00', zone: 'bgc', addr: '8 Forbestown Rd, BGC', rider: 'Lalamove 跑腿', pay: ['已付款', 'GCash'], st: [['info', '已接单'], ['', '配送中']] },
+  22: { seq: '#22', no: 'MAK000015', brand: 'mak', type: ['代客', '#7a4a3a'], src: '代客 · 微信', t: '17:55', w: 31, cust: '000007', ph: '+63 917 555 0151', total: '₱455.00', zone: 'sal', addr: 'Valero Tower, 122 Valero St', rider: 'Mark', pay: ['未付款', '货到付款（现金）'], st: [['info', '已接单'], ['', '配送中']] },
+  21: { seq: '#21', no: 'BBQ000031', brand: 'bbq', type: ['代客', '#7a4a3a'], src: '代客 · 微信', t: '17:52', w: 34, cust: '000044', ph: '+63 917 555 0198', total: '₱390.00', zone: 'sal', addr: 'Salcedo Village, 88 Rada St', rider: 'Mark', pay: ['已付款', '现金'], st: [['info', '已接单'], ['', '配送中']] },
+  20: { seq: '#20', no: 'Hippo-11', brand: 'mak', type: ['商城', '#d9480f'], t: '17:41', w: 45, cust: 'Leah', ph: '+63 917 555 0175', total: '₱148.50', zone: 'cbd', addr: 'Greenbelt 5, Legaspi St', rider: 'Jun', pay: ['已付款', 'GCash'], st: [['info', '已接单'], ['', '配送中'], ['bad', '超 4 分']] },
+  19: { seq: '#19', no: 'Online-4', brand: 'mak', type: ['网店', '#2f7d4f'], t: '17:40', w: 46, cust: 'Mike', ph: '+63 917 555 0133', total: '₱320.00', zone: 'pob', addr: 'Rockwell, Power Plant Mall', rider: 'Jun', pay: ['已付款', 'GCash'], st: [['info', '已接单'], ['', '配送中']] },
+  18: { seq: '#18', no: 'MAK000002', brand: 'mak', type: ['代客', '#7a4a3a'], src: '代客 · 微信', t: '17:36', w: 50, cust: '000001', ph: '+63 966 802 9171', total: '₱379.00', zone: 'cbd', addr: 'PBCom Tower, 6795 Ayala Ave', rider: 'Jun', pay: ['未付款', '货到付款（现金）'], st: [['info', '已接单'], ['ok', '已到门口']] },
+}
+function row(id, hit) {
+  const o = O[id]
+  return `<tr class="${o.pend ? 'pend' : ''} ${hit ? 'hit' : ''}">
+    <th class="no"><b><span class="seq">${o.seq}</span>${o.no}</b><span class="tag ot" style="background:${o.type[1]}">${o.type[0]}</span>${o.src ? `<span class="tag info">${o.src}</span>` : ''}</th>
+    <td>2026-12-18 ${o.t}<span class="sub">已等 ${o.w} 分钟</span></td>
+    <td>${o.cust}<span class="sub">${o.ph}</span></td>
+    <td class="r"><b>${o.total}</b></td>
+    <td>${zone(o.zone)}<span style="display:block">${o.addr}</span></td>
+    <td>${o.rider || '—'}</td>
+    <td><span class="tag ${o.pay[0] === '已付款' ? 'ok' : ''}">${o.pay[0]}</span><span class="sub">${o.pay[1]}</span></td>
+    <td>${o.st.map(([c, s]) => `<span class="tag ${c}">${s}</span>`).join('')}</td>
+    <td><span class="dbtn">详情</span></td></tr>`
+}
+function table(ids, hit = []) {
+  return `<table class="ot"><thead><tr><th>订单号</th><th>下单时间</th><th>顾客</th><th style="text-align:right">总计</th><th>地址</th><th>骑手</th><th>付款</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>${ids.map(i => row(i, hit.includes(i))).join('')}</tbody></table>`
+}
+
+// ---- 骑手栏（方案 A） ----
+const oc = (id, extra = '', cls = '') => { const o = O[id]; return `<span class="oc ${cls}" data-o="${id}"><span class="sq">${o.seq}</span>${bd(o.brand)}${o.no}${extra}</span>` }
+const OUT = [
+  { n: 'Jun', l: '3 单 · 出发 14 分 · 预计 18:41 回店', chips: [oc(18, '<em class="door">到门口 1 分</em>'), oc(19), oc(20, '<em class="late">超 4 分</em>')] },
+  { n: 'Mark', l: '2 单 · 出发 6 分 · 预计 18:52 回店', chips: [oc(21), oc(22)] },
+]
+const FREE = [
+  { n: 'Rommel', next: 1, l: '在店 · 等了 14 分' },
+  { n: 'Leo', l: '不在店 · 离店 1.2 km · 等了 5 分' },
+  { n: 'Ben', lost: 1, l: '4 分钟没定位 · 等了 31 分' },
+]
+const OFF = [
+  { n: 'Mia', l: '应 18:00 上班 · 晚了 26 分', bad: 1 },
+  { n: 'Paolo', l: '今天 19:00 上班' },
+  { n: 'Kim', l: '请假 · 到 12 月 20 日' },
+  { n: 'Dan', l: '今天没排班' },
+]
+function riderRow(r, on) {
+  return `<div class="rr ${on ? 'on' : ''}">${av(r.n)}<div class="tx"><div class="nm"><b>${r.n}</b>${r.next ? '<span class="nx">下一个</span>' : ''}${r.lost ? '<span class="lost">定位断了</span>' : ''}<span class="ln">${r.l}</span></div>${r.chips ? `<div class="chips">${r.chips.join('')}</div>` : ''}</div></div>`
+}
+function bar(o = {}) {
+  const outRows = OUT.map(r => riderRow(r, o.pick === r.n)).join('') +
+    `<div class="rr">${`<span class="av cr">${I.bike(14)}</span>`}<div class="tx"><div class="nm"><b>外部跑腿</b><span class="ln">Lalamove · 出发 9 分</span></div><div class="chips">${oc(23)}</div></div></div>`
+  const waitRows = `<div class="rr">${av('Arnel')}<div class="tx"><div class="nm"><b>Arnel</b><span class="ln">在店 · 派了 3 分</span></div><div class="chips">${oc(24, '<em class="pk">打包好了</em>', 'wait')}</div></div></div>`
+  const freeRows = FREE.map(r => `<div class="rr">${av(r.n, r.lost ? 'g' : '')}<div class="tx"><div class="nm"><b>${r.n}</b>${r.next ? '<span class="nx">下一个</span>' : ''}${r.lost ? '<span class="lost">定位断了</span>' : ''}</div><div class="ln ${r.lost ? 'mute' : ''}">${r.l}</div></div></div>`).join('')
+  const offRows = OFF.map(r => `<div class="offrow">${av(r.n, 'g')}<b>${r.n}</b><span class="ln ${r.bad ? 'bad' : ''}">${r.l}</span></div>`).join('')
+  const head = `<div class="rb-h"><h3>${I.rider(15)} 骑手</h3><span class="tot">上班 6 人 · 共 10 人</span>
+      <span class="cnt"><i style="background:var(--s-out)"></i>送餐中 <b>2</b> 人 · <b>5</b> 单</span>
+      <span class="cnt late"><b>1</b> 单超时</span>
+      <span class="cnt"><i style="background:var(--s-wait)"></i>等取餐 <b>1</b> 人</span>
+      <span class="cnt"><i style="background:var(--s-free)"></i>空闲 <b>3</b> 人</span>
+      <span class="cnt"><i style="background:var(--s-off)"></i>没上班 <b>4</b> 人</span>
+      <span class="sp"></span><span class="fold">收起 ${I.up(11)}</span></div>`
+  if (o.folded) return `<div class="rb">${head.replace('收起 ' + I.up(11), '展开 ' + I.down(11)).replace('border-bottom', '')}</div>`
+  return `<div class="rb">${head}<div class="lanes">
+      <div class="lane out"><div class="lane-h"><span class="k"></span>送餐中<small>2 人 · 跑腿 1 单</small><span class="hint">先出发的在前</span></div>${outRows}</div>
+      <div class="lane wait"><div class="lane-h"><span class="k"></span>等取餐<small>1 人</small><span class="hint">派了单还没出发</span></div>${waitRows}</div>
+      <div class="lane free"><div class="lane-h"><span class="k"></span>空闲<small>3 人</small><span class="hint">按排队，第一个先派</span></div>${freeRows}</div>
+      <div class="lane off"><div class="lane-h"><span class="k"></span>没上班<small>4 人</small><span class="hint">看今天排班</span></div>${offRows}</div>
+    </div></div>`
+}
+
+// ---- 页面骨架 ----
+function side() {
+  return `<aside class="side"><div class="shop">马卡蒂小馆<small>餐饮 · Makati · 接单员 小王</small></div>
+    <div class="it">点单</div><div class="it">订单</div><div class="sub on">全部订单</div><div class="sub">烹饪进度</div><div class="sub">退货记录</div>
+    <div class="it">客户管理</div><div class="it">消息</div><div class="it">商品</div><div class="it">库存</div><div class="it">店铺装修</div><div class="it">市场营销</div><div class="it">财务</div><div class="it">配送管理</div><div class="it">员工</div><div class="it">设置</div></aside>`
+}
+const head = () => `<div class="ohead"><h1>全部订单</h1><div class="oacts"><span><span class="ck">${I.check(10)}</span>新单提示音</span><span class="btn link">配送调度 ›</span><span class="btn pri">+ 外卖下单</span></div></div>`
+const toolbar = (n = 1) => `<div class="toolbar"><span class="seg"><span class="on">进行中 · ${n}</span><span>历史</span></span><span style="color:#888">从</span><span class="date">年 /月/日 ${I.cal(12)}</span><span style="color:#888">到</span><span class="date">年 /月/日 ${I.cal(12)}</span><span class="pill">今天</span><span class="pill on">按时间</span><span class="pill">按序号</span><span class="search">搜索序号、订单号、电话 · 订单编号或尾</span></div>`
+const nudge = () => `<div class="nudge">还没发过动态。发一条新品照片，顾客在点单页和附近广场都能看到。<b>去发动态 ›</b><small>今天不再提醒</small></div>`
+const tabs = (extra = '') => `<div class="tabs"><span class="pill on">全部 9</span><span class="pill">代客 5</span><span class="pill">平台 0</span><span class="pill">商城 2</span><span class="pill">网店 2</span>${extra}</div>`
+const ALL = [26, 25, 24, 23, 22, 21, 20, 19, 18]
+
+function page(o = {}) {
+  return `<div class="win" style="width:${o.w || 1640}px">${side()}<div class="main" style="position:relative">
+    ${head()}${bar(o)}${toolbar()}${o.noNudge ? '' : nudge()}${tabs(o.filter || '')}${table(o.ids || ALL, o.hit || [])}
+    ${o.extra || ''}</div></div>`
+}
+
+const S = {}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+
+// 图 01：电脑版总览
+S[1] = () => board('图 01　全部订单页：去掉顶部五个数字，换成“骑手栏”（推荐样式：四栏分组）',
+  '顶部原来的“订单数 / 待接单 / 配送中 / 已付款 / 未付款”去掉。骑手栏分四栏：<b>送餐中</b>（每个骑手在送哪几单，小标签是序号和订单号，到门口绿、超时红）、<b>等取餐</b>（派了单还没出发）、<b>空闲</b>（上班了手上没单，按排队，第一个写“下一个”）、<b>没上班</b>（写今天排班：几点上班、迟到、请假）。外部跑腿的单放在送餐中最后一行。',
+  `<div class="frames">${page()}</div>`)
+
+// 图 02：点骑手 / 鼠标放在订单小标签上
+S[2] = () => {
+  const tip = `<div class="tip" style="left:283px;top:197px"><h4><span class="sq">#20</span> Hippo-11 ${bd('mak')}<span class="tag bad" style="margin:0">超 4 分</span></h4>
+    <div class="l">${zone('cbd')} Greenbelt 5, Legaspi St</div><div class="m">顾客 Leah · 承诺 18:22 前送到 · Jun 17:57 出发</div><div class="go">点一下打开订单详情 ›</div></div>`
+  const c1 = `<div class="callout left" style="left:580px;top:368px;width:330px">点了骑手栏里的 <b>Jun</b>：这里多一个“只看骑手 Jun · 3 单”，订单表只剩他的 3 单（序号、订单号和小标签对得上）；点 × 或再点一次 Jun 取消</div>`
+  const c2 = `<div class="callout left" style="left:560px;top:205px;width:300px">鼠标放在<b>订单小标签</b>上：看地址、承诺时间、哪个骑手几点出发；点一下打开订单详情（和点表格“详情”同一个弹窗）</div>`
+  const filter = `<span class="filter">${av('Jun')}只看骑手 Jun · 3 单<span class="x">${I.x(10)}</span></span>`
+  return board('图 02　点骑手：订单表只看他的单；鼠标放在订单小标签上：看地址和时间，点了打开详情',
+    '骑手栏只看不改：派骑手、撤回、交回现金还是在订单详情和配送调度里做。点骑手和下面的“全部 / 代客 / 平台…”、品牌、班次筛选一起生效；换到“历史”时自动取消。',
+    `<div class="frames">${page({ pick: 'Jun', ids: [20, 19, 18], filter, noNudge: 1, extra: tip + c1 + c2 })}</div>`)
+}
+
+// 图 03：骑手在四栏之间怎么走、每栏写什么、特殊情况
+S[3] = () => {
+  const flow = `<div class="flow">
+    <div class="st off">没上班<small>没打开上班开关</small></div>
+    <div class="arr">骑手在工作台<br>打开“上班”<div class="line"></div></div>
+    <div class="st free">空闲<small>上班了、手上没单</small></div>
+    <div class="arr">打包好了，在订单详情<br>或配送调度派单<div class="line"></div></div>
+    <div class="st wait">等取餐<small>派了单、还没出发</small></div>
+    <div class="arr">骑手核对小票后点“确认取餐”<br>或店员点“交给骑手”<div class="line"></div></div>
+    <div class="st out">送餐中<small>这一趟离店了</small></div></div>
+    <div class="back">← 这一趟的单都送完：还在<b style="color:var(--s-out)">送餐中</b>，写“送完了 · 回店路上”；回到店里（定位到店，或店员点“骑手回来了”）：回到<b style="color:var(--s-free)">空闲</b>，排到队尾</div><div class="back" style="margin-top:4px">← 关掉“上班”：回到<b style="color:#6b645c">没上班</b>；手上还有单就下班的，留在原来那一栏，红字“已下班 · 还有 1 单”</div>`
+  const rules = `<table class="rules"><thead><tr><th>栏</th><th>谁在这一栏</th><th>排序</th><th>名字后面写什么</th><th>小标签（订单）</th></tr></thead><tbody>
+    <tr><td class="k" style="color:var(--s-out)">送餐中</td><td>手上有已经取走、还没送达的单，或者这一趟还没回到店的骑手；最后一行“外部跑腿”列出交给跑腿还没送到的单</td><td>先出发的在前（先回来）</td><td>几单 · 出发几分 · 预计几点回店（系统算的路线时间，算不出就不写）；取了单还没离店写“取了 2 单 · 还在店里”；单都送完了写“送完了 · 回店路上”；回店后还有派给他的单写“回来还要取 1 单”</td><td>这一趟还没送达的单：<span class="oc"><span class="sq">#18</span>${bd('mak')}MAK000002<em class="door">到门口 1 分</em></span> 超过承诺时间 <span class="oc"><span class="sq">#20</span>${bd('mak')}Hippo-11<em class="late">超 4 分</em></span></td></tr>
+    <tr><td class="k" style="color:var(--s-wait)">等取餐</td><td>派了单、还没取走的骑手（打包好了等他来拿）</td><td>派得早的在前</td><td>在店 / 离店多远 · 派了几分（超过 2 分钟骑手还没看写“骑手没看”）</td><td>派给他的单：打包好了 <span class="oc wait"><span class="sq">#24</span>${bd('mak')}MAK000012<em class="pk">打包好了</em></span>，派了以后又加单的写“等重新打包”</td></tr>
+    <tr><td class="k" style="color:var(--s-free)">空闲</td><td>上班、手上没有单的骑手</td><td>和配送调度、派单下拉同一个排队：等得最久的在前，第一个写“下一个”</td><td>在店 · 等了几分；不在店写离店多远；定位断了灰色写几分钟没定位</td><td>—</td></tr>
+    <tr><td class="k" style="color:#6b645c">没上班</td><td>有骑手岗位、没打开上班、手上也没有单的人</td><td>排班上班早的在前，没排班的最后</td><td>今天排了班：“19:00 上班”；过了上班时间还没上：红字“应 18:00 上班 · 晚了 26 分”；请假：“请假 · 到 12 月 20 日”；没排班：“今天没排班”；没用排班表的店只写名字</td><td>—</td></tr>
+    </tbody></table>`
+  const edge = (t, inner, w = 520) => `<div style="width:${w}px"><div style="font-weight:800;font-size:13px;margin-bottom:6px">${t}</div>${inner}</div>`
+  const none = `<div class="rb"><div class="rb-h" style="border:0">${'<h3>' + I.rider(15) + ' 骑手</h3>'}<span class="tot">还没有骑手。给员工加上“骑手”岗位后，他们就会出现在这里。</span><span class="sp"></span><span class="btn link">去员工 ›</span></div></div>`
+  const many = `<div class="rb"><div class="lanes" style="grid-template-columns:1fr 1fr"><div class="lane free"><div class="lane-h"><span class="k"></span>空闲<small>7 人</small></div>
+      ${['Rommel', 'Leo', 'Ben', 'Dan'].map((n, i) => `<div class="rr">${av(n)}<div class="tx"><div class="nm"><b>${n}</b>${i ? '' : '<span class="nx">下一个</span>'}<span class="ln">在店 · 等了 ${[14, 9, 6, 2][i]} 分</span></div></div></div>`).join('')}
+      <div class="more">还有 3 人 ${I.down(11)}</div></div>
+      <div class="lane off"><div class="lane-h"><span class="k"></span>没上班<small>9 人</small></div>${['Mia', 'Paolo', 'Kim', 'Joy'].map((n, i) => `<div class="offrow">${av(n, 'g')}<b>${n}</b><span class="ln ${i ? '' : 'bad'}">${['应 18:00 上班 · 晚了 26 分', '今天 19:00 上班', '请假 · 到 12 月 20 日', '今天没排班'][i]}</span></div>`).join('')}<div class="more">还有 5 人 ${I.down(11)}</div></div></div></div>`
+  const twoStores = `<div class="rb"><div class="lanes" style="grid-template-columns:1fr"><div class="lane out"><div class="lane-h"><span class="k"></span>送餐中</div>
+      <div class="rr">${av('Mark')}<div class="tx"><div class="nm"><b>Mark</b><span class="ln">2 单 · 出发 6 分 · 预计 18:52 回店</span></div><div class="chips">${oc(21)}${oc(22)}</div><div class="ln" style="margin-top:3px;color:var(--s-wait)">回来还要取 1 单：<span class="oc wait"><span class="sq">#27</span>${bd('bbq')}BBQ000046<em class="pk">打包好了</em></span></div></div></div>
+      <div class="rr">${av('Nico')}<div class="tx"><div class="nm"><b>Nico</b><span class="ln">1 单 · 出发 22 分</span><span class="ln bad">已下班 · 还有 1 单没点送达</span></div><div class="chips">${oc(19)}</div></div></div>
+      <div class="rr">${av('Paolo')}<div class="tx"><div class="nm"><b>Paolo</b><span class="ln mute">在 BGC 分店送单 · 本店没有他的单</span></div></div></div>
+      <div class="rr">${av('Leo')}<div class="tx"><div class="nm"><b>Leo</b><span class="ln">送完了 · 回店路上 · 预计 18:33 回店</span></div></div></div></div></div></div>`
+  return board('图 03　骑手在四栏之间怎么走、每栏写什么、几种特殊情况',
+    '四栏按骑手现在的情况自动归类，店员不用操作。数据都是系统里已有的：上班开关、派单、确认取餐、一趟（离店、回店）、定位、排班表、请假。',
+    `<div style="display:grid;gap:14px;max-width:1480px;margin:0 auto">
+      <div class="paper"><h3>一个骑手怎么在四栏之间走</h3>${flow}</div>
+      <div class="paper"><h3>每一栏写什么</h3>${rules}</div>
+      <div class="paper"><h3>特殊情况</h3><div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
+        ${edge('店里还没有骑手：一行字和“去员工”链接；没开外卖的店整栏不显示', none, 640)}
+        ${edge('收起后只剩一行数字（记在这台机器上，默认展开）', `<div class="rb" style="margin:0">${bar({ folded: 1 }).replace('<div class="rb">', '').replace(/<\/div>$/, '')}</div>`, 760)}
+        ${edge('人多：每栏最多显示 4 行，多的点“还有 N 人”展开', many, 640)}
+        ${edge('回来还要取单；下班了手上还有单；在连锁另一家店送单；送完了在回店路上', twoStores, 760)}
+      </div></div></div>`)
+}
+
+// 图 04：iPad 和手机
+S[4] = () => {
+  const ipadBar = `<div class="rb">${bar().match(/<div class="rb-h">[\s\S]*?<\/div>/)[0].replace(/<span class="tot">.*?<\/span>/, '').replace(/<span class="cnt late">.*?<\/span>/, '')}
+    <div class="lanes" style="grid-template-columns:1.25fr 1fr">
+      <div class="lane out" style="border-bottom:1px solid #efe6da"><div class="lane-h"><span class="k"></span>送餐中<small>2 人 · 跑腿 1 单</small></div>${OUT.map(r => riderRow(r)).join('')}<div class="rr"><span class="av cr">${I.bike(14)}</span><div class="tx"><div class="nm"><b>外部跑腿</b><span class="ln">Lalamove · 出发 9 分</span></div><div class="chips">${oc(23)}</div></div></div></div>
+      <div class="lane wait" style="border-bottom:1px solid #efe6da"><div class="lane-h"><span class="k"></span>等取餐<small>1 人</small></div><div class="rr">${av('Arnel')}<div class="tx"><div class="nm"><b>Arnel</b><span class="ln">在店 · 派了 3 分</span></div><div class="chips">${oc(24, '<em class="pk">打包好了</em>', 'wait')}</div></div></div></div>
+      <div class="lane free" style="border-left:0"><div class="lane-h"><span class="k"></span>空闲<small>3 人</small></div>${FREE.map(r => `<div class="rr">${av(r.n, r.lost ? 'g' : '')}<div class="tx"><div class="nm"><b>${r.n}</b>${r.next ? '<span class="nx">下一个</span>' : ''}${r.lost ? '<span class="lost">定位断了</span>' : ''}</div><div class="ln">${r.l}</div></div></div>`).join('')}</div>
+      <div class="lane off"><div class="lane-h"><span class="k"></span>没上班<small>4 人</small></div>${OFF.map(r => `<div class="offrow">${av(r.n, 'g')}<b>${r.n}</b><span class="ln ${r.bad ? 'bad' : ''}">${r.l}</span></div>`).join('')}</div>
+    </div></div>`
+  const ipad = `<div class="tablet"><div class="phone-tb" style="height:44px;background:#2b211c;color:#fff;display:flex;align-items:center;gap:10px;padding:0 14px;font-weight:700"><span style="display:grid;gap:3px"><i style="width:16px;height:2px;background:#fff;display:block"></i><i style="width:16px;height:2px;background:#fff;display:block"></i><i style="width:16px;height:2px;background:#fff;display:block"></i></span>马卡蒂小馆</div>
+    <div style="padding:12px">${head()}${ipadBar}${toolbar().replace('<span class="search">搜索序号、订单号、电话 · 订单编号或尾</span>', '')}<div style="overflow:hidden;height:250px;border-radius:9px"><div style="width:1020px">${table([26, 25, 24, 23, 22])}</div></div></div></div>`
+  const phTop = `<div class="tb"><span class="mn"><i></i><i></i><i></i></span>全部订单<span style="margin-left:auto;font-size:12px;font-weight:600;color:#ffd5c2">+ 外卖下单</span></div>`
+  const sum = (open) => `<div class="sumline"><b class="t">骑手</b><span class="cnt"><i style="background:var(--s-out)"></i>送 <b>2</b></span><span class="cnt"><i style="background:var(--s-wait)"></i>等 <b>1</b></span><span class="cnt"><i style="background:var(--s-free)"></i>闲 <b>3</b></span><span class="cnt"><i style="background:var(--s-off)"></i>休 <b>4</b></span><span style="margin-left:auto;color:var(--muted)">${open ? I.up(12) : I.down(12)}</span></div>`
+  const ordCard = (id) => { const o = O[id]; return `<div class="mcard"><div class="hd"><b style="font-size:15px">${o.seq}</b><b style="color:var(--brand)">${o.no}</b><span class="tag ot" style="background:${o.type[1]};margin:0">${o.type[0]}</span><span style="margin-left:auto;font-weight:700">${o.total}</span></div><div class="meta">${o.t} · ${o.cust} · ${ZN[o.zone][1]} · 骑手 ${o.rider || '—'}</div><div style="margin-top:3px">${o.st.map(([c, s]) => `<span class="tag ${c}">${s}</span>`).join('')}</div></div>` }
+  const phoneA = `<div class="phone">${phTop}<div class="pb">${sum(false)}<div style="height:8px"></div><div class="toolbar" style="padding:6px 8px;font-size:12px"><span class="seg"><span class="on">进行中 · 1</span><span>历史</span></span><span class="pill on">按时间</span><span class="pill">按序号</span></div><div style="overflow:hidden;border-radius:9px;margin-top:8px"><div style="width:1020px">${table([26, 25, 24, 23, 22, 21, 20, 19])}</div></div><div class="caption" style="font-size:11.5px;margin-top:4px">订单表和现在一样，左右滑看后面的列</div></div></div>`
+  const mRider = (r, cls) => `<div class="mcard" style="border-left:3px solid var(--s-${cls})"><div class="hd">${av(r.n, cls === 'off' || r.lost ? 'g' : '')}<b>${r.n}</b>${r.next ? '<span class="nx">下一个</span>' : ''}${r.lost ? '<span class="lost">定位断了</span>' : ''}<span class="meta ${r.bad ? '' : ''}" style="${r.bad ? 'color:var(--bad);font-weight:700' : ''}">${r.l}</span></div>${r.chips ? `<div class="chips">${r.chips.join('')}</div>` : ''}</div>`
+  const lh = (t, n, c) => `<div style="font-size:12px;font-weight:800;color:var(--s-${c});margin:6px 2px 4px">${t} · ${n}</div>`
+  const phoneB = `<div class="phone">${phTop}<div class="pb">${sum(true)}<div style="height:4px"></div>
+    ${lh('送餐中', '2 人 · 跑腿 1 单', 'out')}${OUT.map(r => mRider(r, 'out')).join('')}
+    ${lh('等取餐', '1 人', 'wait')}${mRider({ n: 'Arnel', l: '在店 · 派了 3 分', chips: [oc(24, '<em class="pk">打包好了</em>', 'wait')] }, 'wait')}
+    ${lh('空闲', '3 人', 'free')}${FREE.slice(0, 2).map(r => mRider(r, 'free')).join('')}<div class="more" style="padding:0 2px 6px">还有 1 人 · 没上班 4 人 ${I.down(11)}</div></div></div>`
+  return board('图 04　iPad 和手机',
+    'iPad：四栏排成两行两列（送餐中、等取餐在上，空闲、没上班在下）。手机：默认收起成一行“送 2 · 等 1 · 闲 3 · 休 4”，点开是按栏分组的骑手列表，点骑手同样筛订单；收起展开记在这台机器上。',
+    `<div class="frames" style="gap:30px">
+      <div><div>${ipad}</div><div class="caption"><b>iPad 横竖屏</b>：两行两列，订单表照旧可左右滑</div></div>
+      <div><div>${phoneA}</div><div class="caption"><b>手机 · 默认收起</b>：一行数字，不挤占订单</div></div>
+      <div><div>${phoneB}</div><div class="caption"><b>手机 · 点开</b>：按栏分组的骑手卡片</div></div></div>`)
+}
+
+// 图 05：另一种样式（一行骑手卡片，和配送调度一样）
+S[5] = () => {
+  const card = (n, cls, l1, l2, chips = [], tag = '') => `<div class="rc ${cls}">${av(n, cls === 'off' ? 'g' : '')}<div class="tx"><b><i class="dot" style="background:var(--s-${cls})"></i>${n}${tag}</b><small>${l1}</small>${l2 ? `<small>${l2}</small>` : ''}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}</div></div>`
+  const cards = `<div class="rb"><div class="rb-h">${'<h3>' + I.rider(15) + ' 骑手</h3>'}<span class="tot">上班 6 人 · 共 10 人</span><span class="sp"></span><span class="fold">收起 ${I.up(11)}</span></div><div class="cards">
+    ${card('Jun', 'out', '送餐中 3 单 · 出发 14 分', '预计 18:41 回店', [oc(18, '<em class="door">到门口</em>'), oc(19), oc(20, '<em class="late">超 4 分</em>')])}
+    ${card('Mark', 'out', '送餐中 2 单 · 出发 6 分', '预计 18:52 回店', [oc(21), oc(22)])}
+    ${card('Arnel', 'wait', '等取餐 · 在店 · 派了 3 分', '', [oc(24, '<em class="pk">打包好了</em>', 'wait')])}
+    ${card('Rommel', 'free', '空闲 · 在店', '等了 14 分', [], '<span class="nx">下一个</span>')}
+    ${card('Leo', 'free', '空闲 · 离店 1.2 km', '等了 5 分')}
+    ${card('Ben', 'free', '空闲 · 定位断了 4 分', '等了 31 分')}
+    <div class="offmore">没上班 4 人 ›</div></div></div>`
+  return board('图 05　另一种样式（不推荐）：一行骑手卡片，和配送调度顶上的骑手条一样',
+    '好处：和配送调度长得一样，店员不用学两套。坏处：送餐中的骑手卡片要放下订单小标签会很宽，骑手一多就要左右滑，看不全；没上班的人只能收起来，一眼看不到谁迟到了。所以推荐图 01 的四栏分组。',
+    `<div class="frames"><div class="win" style="width:1640px">${side()}<div class="main" style="position:relative">${head()}${cards}${toolbar()}${tabs()}${table([26, 25, 24, 23])}
+      <div class="callout up" style="right:18px;top:212px;width:300px">右边还有 Ben 和“没上班 4 人”，要左右滑才看得到；骑手一多，谁在送哪几单要一张张卡片找</div></div></div></div>`)
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>

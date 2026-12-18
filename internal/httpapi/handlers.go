@@ -611,7 +611,20 @@ func (s *Server) listRiders(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"riders": riders, "store": store})
+	if c.Query("bar") != "1" {
+		c.JSON(200, gin.H{"riders": riders, "store": store})
+		return
+	}
+	// the rider bar on the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md §11):
+	// the store's orders on their hands, their trip, today's shift, and the
+	// orders out with outside couriers
+	bar, err := s.App.RiderBar(c, bid, riders)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"riders": riders, "store": store, "couriers": bar.Couriers, "rota_kept": bar.RotaKept,
+		"delivers": bar.Delivers})
 }
 
 // getOrder is the whole order, contact details and money included: for the
