@@ -188,7 +188,7 @@ func paidPickup(t *testing.T, f *fixture, c *client) int64 {
 	if o, err = a.Pack(ctx, id, 1, o.ManifestVersion, staff); err != nil {
 		t.Fatal(err)
 	}
-	if o, err = a.StaffHandoff(ctx, id, staff); err != nil || o.PaymentStatus != "paid" {
+	if o, err = checkedHandoff(a, ctx, id, staff); err != nil || o.PaymentStatus != "paid" {
 		t.Fatalf("handed over: %v %v", o, err)
 	}
 	return id

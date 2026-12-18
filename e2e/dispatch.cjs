@@ -12,6 +12,7 @@
 // Usage: BASE_URL=http://localhost:8080 node e2e/dispatch.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { checkSheet } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -123,8 +124,9 @@ await desk.locator(`${tid('dp-trip-max')}:has-text("2")`).waitFor()
 await row(C).locator('input[type=checkbox]').check()
 await desk.locator(`${tid('dp-warn')}:has-text("超过每趟 2 单")`).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-03-trip-warning.png` })
-// the rider is at the counter: assign and hand over at once
+// the rider is at the counter: assign and hand over at once, the bag's ticket typed first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 await desk.click(tid('dp-assign-go'))
+await checkSheet(desk, [C])
 await row(C).and(desk.locator('[data-col=right]')).waitFor()
 await desk.locator(`[data-group="${tasks[0].delivery.rider_name}"]`).waitFor()
 step('a third order warns over 2 a trip, and goes out at once with "assign and hand over"')
@@ -246,6 +248,10 @@ await cr.locator('[data-service=Lalamove]').click()
 await cr.locator(tid('dp-courier-ref')).fill(`LLM-${uniq}`)
 await cr.locator(tid('dp-courier-fee')).fill('95')
 await cr.locator(tid('dp-courier-track')).fill('https://share.lalamove.com/e2e')
+// the bag handed to the courier: its ticket's 3 digits first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+expect(await cr.locator(tid('dp-courier-go')).isDisabled(), 'no courier before the ticket is checked')
+await cr.locator(`[data-hc-row="${E.id}"] ${tid('hc-input')}`).fill(E.order_no.slice(-3))
+await cr.locator(`[data-hc-row="${E.id}"][data-state=ok]`).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-10-courier.png` })
 await cr.locator(tid('dp-courier-go')).click()
 await cr.waitFor({ state: 'detached' })
@@ -264,8 +270,9 @@ const eDone = await api(desk, 'GET', `/merchant/orders/${E.id}`)
 expect(eDone.fulfillment_status === 'delivered' && eDone.payment_status === 'paid', `${E.public_no} delivered, paid: ${eDone.fulfillment_status} ${eDone.payment_status}`)
 expect(!(await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.some(c => c.order_id === E.id), 'no cash for an order a courier took')
 // cash to collect at the door: refused by the server too
-const refused = await desk.evaluate(async (id) => (await fetch(`/api/v1/merchant/orders/${id}/courier`, { method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' }, body: JSON.stringify({ service: 'Lalamove', fee: 0 }) })).json(), F.id)
+const refused = await desk.evaluate(async ([id, digits]) => (await fetch(`/api/v1/merchant/orders/${id}/courier`, { method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' }, body: JSON.stringify({ service: 'Lalamove', fee: 0, check_digits: digits }) })).json(),
+  [F.id, F.order_no.slice(-3)])
 expect(refused.error?.code === 'NOT_PAID', 'an order with cash to collect never goes with a courier: ' + JSON.stringify(refused))
 step(`${E.public_no} (paid) sent with Lalamove, fee ₱95 kept apart, delivered with one tap; ${F.public_no} (cash at the door) refused`)
 

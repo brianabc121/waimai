@@ -635,6 +635,9 @@ type orderCommand struct {
 	ExpectedVersion int    `json:"expected_version"`
 	Reason          string `json:"reason"`
 	RiderID         int64  `json:"rider_id"`
+	// CheckDigits: handing a delivery to its rider, the last 3 digits on
+	// the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+	CheckDigits string `json:"check_digits"`
 }
 
 func (s *Server) orderCmd(c *gin.Context, roles []string, fn func(id int64, in orderCommand) (*app.Order, error)) {
@@ -722,8 +725,8 @@ func (s *Server) assignRider(c *gin.Context) {
 }
 
 func (s *Server) handoffOrder(c *gin.Context) {
-	s.orderCmd(c, pHandoff, func(id int64, _ orderCommand) (*app.Order, error) {
-		return s.App.StaffHandoff(c, id, staffActor(c))
+	s.orderCmd(c, pHandoff, func(id int64, in orderCommand) (*app.Order, error) {
+		return s.App.StaffHandoffChecked(c, id, in.CheckDigits, staffActor(c))
 	})
 }
 
@@ -1602,6 +1605,27 @@ func (s *Server) ticketPrinted(c *gin.Context) {
 		return
 	}
 	if err := s.App.TicketPrinted(c, id); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
+}
+
+// staffCheckOrder checks one row of the desk's sheet: the 3 digits typed
+// from one bag before "出发" is sent (docs/HANDOFF_CHECK_DESIGN.md §6.1).
+// Whoever hands bags over may, at the counter or the kitchen's screen.
+func (s *Server) staffCheckOrder(c *gin.Context) {
+	id, ok := s.orderScope(c, pHandoff)
+	if !ok {
+		return
+	}
+	var in struct {
+		CheckDigits string `json:"check_digits"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.StaffCheckOrder(c, id, in.CheckDigits, staffActor(c)); err != nil {
 		fail(c, err)
 		return
 	}

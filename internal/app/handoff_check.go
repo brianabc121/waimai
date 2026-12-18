@@ -173,7 +173,7 @@ type ownTask struct {
 }
 
 const handoffSeqCols = `o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
-	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), o.bags`
+	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), COALESCE(o.bags, 0)`
 
 func ownCheckTasks(ctx context.Context, q Querier, riderID int64) ([]ownTask, error) {
 	rows, err := q.Query(ctx, `SELECT t.id, o.id, o.branch_id, o.order_no, t.checked_at IS NOT NULL, `+handoffSeqCols+`
@@ -248,6 +248,7 @@ func whoseDigits(ctx context.Context, q Querier, branches []int64, tail string, 
 // checkTries, until when they wait. Tries older than 10 minutes and those
 // before a right one or before a wait no longer count.
 func checkStreak(ctx context.Context, q Querier, actor Actor) (int, *time.Time, error) {
+	actor = triedBy(actor)
 	rows, err := q.Query(ctx, `SELECT ok, tripped, created_at + make_interval(secs => $3), created_at + make_interval(secs => $3) > now()
 		FROM handoff_checks WHERE actor_type = $1 AND actor_id = $2 AND created_at > now() - interval '10 minutes'
 		ORDER BY id DESC LIMIT $4`, actor.Type, actor.ID, checkWaitFor.Seconds(), checkTries)
@@ -284,7 +285,17 @@ type handoffTry struct {
 	ok, offline, tripped         bool
 }
 
+// triedBy is who a try is kept under: the calls of an open API key apart
+// from the people of the store (actor_type key, the key's user).
+func triedBy(a Actor) Actor {
+	if a.Via == "api" {
+		return Actor{Type: "key", ID: a.ID}
+	}
+	return a
+}
+
 func recordTry(ctx context.Context, tx pgx.Tx, c handoffTry) (time.Time, error) {
+	c.actor = triedBy(c.actor)
 	var at time.Time
 	err := tx.QueryRow(ctx, `INSERT INTO handoff_checks (branch_id, order_id, actor_type, actor_id, typed, ok, matched_order_id, offline, tripped)
 		VALUES ($1, NULLIF($2, 0::bigint), $3, NULLIF($4, 0::bigint), $5, $6, NULLIF($7, 0::bigint), $8, $9) RETURNING created_at`,
@@ -335,7 +346,12 @@ func (a *App) checkOwn(ctx context.Context, t ownTask, riderID int64, typed stri
 // nobody's.
 func (a *App) checkWrong(ctx context.Context, branches []int64, asked, branch int64, actor Actor, typed string,
 	fails int, offline bool) (*HandoffCheckResult, error) {
-	other, otherID, otherBranch, err := whoseDigits(ctx, a.DB, branches, typed, actor.ID)
+	// a rider's own orders at the counter are not someone else's bag
+	self := int64(0)
+	if actor.Type == "rider" {
+		self = actor.ID
+	}
+	other, otherID, otherBranch, err := whoseDigits(ctx, a.DB, branches, typed, self)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +376,8 @@ func (a *App) checkWrong(ctx context.Context, branches []int64, asked, branch in
 		if on == 0 {
 			on = asked
 		}
-		detail := map[string]any{"typed": typed, "offline": offline, "tripped": tripped}
+		// matched: the line is on the order whose bag it was
+		detail := map[string]any{"typed": typed, "offline": offline, "tripped": tripped, "matched": otherID != 0}
 		if asked != 0 && asked != otherID {
 			detail["for_order_id"] = asked
 		}
@@ -582,12 +599,19 @@ func (a *App) TicketPrinted(ctx context.Context, orderID int64) error {
 // setHandoffCheckTx turns the store's check on or off (Q2). The riders with
 // orders at the counter hear of it: their phones show or hide the box.
 func setHandoffCheckTx(ctx context.Context, tx pgx.Tx, branchID int64, on bool, actor Actor) error {
-	tag, err := tx.Exec(ctx, `UPDATE branches SET handoff_check=$2 WHERE id=$1`, branchID, on)
-	if err != nil {
+	var was bool
+	err := tx.QueryRow(ctx, `SELECT handoff_check FROM branches WHERE id=$1 FOR UPDATE`, branchID).Scan(&was)
+	if isNoRows(err) {
+		return ErrNotFound
+	} else if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+	// a chain's head office may lock it for every store (§7, 设置下发)
+	if err := checkHQLocks(ctx, tx, branchID, map[string]SettingValue{"handoff_check": {On: ptr(on)}}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE branches SET handoff_check=$2 WHERE id=$1`, branchID, on); err != nil {
+		return err
 	}
 	if err := audit(ctx, tx, branchID, 0, actor, "dispatch.handoff_check", map[string]any{"on": on}); err != nil {
 		return err
@@ -601,4 +625,275 @@ func setHandoffCheckTx(ctx context.Context, tx pgx.Tx, branchID int64, on bool, 
 		return err
 	}
 	return notify(ctx, tx, Event{BranchID: branchID, RiderIDs: riders})
+}
+
+// ---- staff handing a bag over (§6.1, Q3) ----
+
+// checkPick is an order staff hand over and the 3 digits they typed from
+// the ticket on its bag.
+type checkPick struct {
+	OrderID int64
+	Typed   string
+}
+
+// staffNeed is an order of a staff hand-over the ticket is to be checked
+// for.
+type staffNeed struct {
+	HandoffOrder
+	branchID int64
+	tail     string
+	typed    string
+	taskID   int64
+	checked  bool
+}
+
+// errCheckWait: the person typed wrong digits checkTries times in a row
+// and waits (Q6).
+func errCheckWait(until *time.Time) error {
+	return ErrD(http.StatusTooManyRequests, "CHECK_WAIT", "wrong digits 5 times in a row: wait a minute",
+		map[string]any{"wait_until": until})
+}
+
+// staffCheck checks the digits staff typed from the bags they hand over
+// (§6.1, Q3): to a rider (rider: the one they go to, 0 the order's own) or
+// to an outside courier. An order that needs no check passes: not a
+// delivery of goods of a store that checks, not packed and waiting at the
+// counter, already checked by the rider it goes to, or one the hand-over
+// itself refuses (no rider yet, a rider when it goes with a courier).
+//
+// Missing digits are CHECK_REQUIRED, naming the orders to type them for;
+// wrong ones CHECK_WRONG, naming the order and, at the back office, whose
+// bag it is (an open API key is told no more than wrong, §6.1); someone
+// waiting after checkTries wrong tries is CHECK_WAIT. Every try is kept,
+// right ones as the order's "核对小票通过".
+func (a *App) staffCheck(ctx context.Context, picks []checkPick, rider int64, courier bool, actor Actor) error {
+	how := toRider
+	if courier {
+		how = toCourier
+	}
+	return a.staffCheckAs(ctx, picks, rider, how, actor)
+}
+
+// what staff check a bag for
+type checkHow int
+
+const (
+	toRider   checkHow = iota // the hand-over to a rider
+	toCourier                 // the hand-over to an outside courier
+	// one row of the desk's sheet, before the hand-over is sent (§6.1, 图
+	// 05): the try is kept, nothing else is done
+	sheetRow
+)
+
+// StaffCheckOrder checks the 3 digits staff typed from the bag of one order
+// in the desk's sheet, row by row, before "出发" is sent with all of them
+// (§6.1). Right is nil, also for an order that needs no check; wrong is
+// CHECK_WRONG naming whose bag it is, as the hand-over itself would.
+func (a *App) StaffCheckOrder(ctx context.Context, orderID int64, typed string, actor Actor) error {
+	if checkTail(typed) == "" {
+		return ErrD(http.StatusUnprocessableEntity, "CHECK_DIGITS", "type the last 3 digits of the order number",
+			map[string]any{"field": "check_digits", "order_id": orderID})
+	}
+	return a.staffCheckAs(ctx, []checkPick{{OrderID: orderID, Typed: typed}}, 0, sheetRow, actor)
+}
+
+func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, how checkHow, actor Actor) error {
+	if len(picks) == 0 {
+		return nil
+	}
+	courier := how == toCourier
+	ids := make([]int64, len(picks))
+	typed := map[int64]string{}
+	for i, p := range picks {
+		ids[i] = p.OrderID
+		typed[p.OrderID] = p.Typed
+	}
+	needs := []staffNeed{}
+	err := rowsEach(ctx, a.DB, `SELECT o.id, o.branch_id, o.order_no, COALESCE(t.id, 0), COALESCE(t.rider_id, 0),
+			t.checked_at IS NOT NULL, `+handoffSeqCols+`
+		FROM orders o JOIN branches b ON b.id = o.branch_id
+			LEFT JOIN delivery_tasks t ON t.order_id = o.id AND t.status = 'assigned'
+		WHERE o.id = ANY($1) AND b.handoff_check AND o.kind = 'goods' AND o.service_type = 'delivery'
+			AND o.acceptance_status = 'accepted' AND o.fulfillment_status = 'awaiting_handoff'
+			AND length(o.order_no) = $2
+		ORDER BY o.id`, []any{ids, orderno.Len}, func(r pgx.Rows) error {
+		var n staffNeed
+		var no string
+		var taskRider int64
+		if err := r.Scan(&n.OrderID, &n.branchID, &no, &n.taskID, &taskRider, &n.checked,
+			&n.PublicNo, &n.DaySeq, &n.SeqDay, &n.SeqToday, &n.Bags); err != nil {
+			return err
+		}
+		switch {
+		case how == sheetRow:
+			// every bag waiting at the counter is looked at
+		case courier && n.taskID != 0:
+			return nil // a rider of the store has it: the courier hand-over says so
+		case !courier && rider == 0 && n.taskID == 0:
+			return nil // no rider yet: the hand-over says so
+		case !courier && n.checked && (rider == 0 || rider == taskRider):
+			return nil // the rider it goes to checked it already
+		}
+		n.tail, n.typed = noTail(no), typed[n.OrderID]
+		needs = append(needs, n)
+		return nil
+	})
+	if err != nil || len(needs) == 0 {
+		return err
+	}
+	reveal := actor.Via != "api"
+	// the orders to type the digits for, all at once (the desk asks for them in one sheet)
+	var missing []HandoffOrder
+	for _, n := range needs {
+		if n.typed == "" {
+			missing = append(missing, n.HandoffOrder)
+		}
+	}
+	if len(missing) > 0 {
+		details := map[string]any{"field": "check_digits"}
+		if reveal {
+			details["orders"] = missing
+		}
+		return ErrD(http.StatusUnprocessableEntity, "CHECK_REQUIRED",
+			"check the ticket first: type the last 3 digits of the order number on the bag", details)
+	}
+	for _, n := range needs {
+		if checkTail(n.typed) == "" {
+			return ErrD(http.StatusUnprocessableEntity, "CHECK_DIGITS", "type the last 3 digits of the order number",
+				map[string]any{"field": "check_digits", "order_id": n.OrderID, "public_no": n.PublicNo})
+		}
+	}
+	fails, wait, err := checkStreak(ctx, a.DB, actor)
+	if err != nil {
+		return err
+	}
+	if wait != nil {
+		return errCheckWait(wait)
+	}
+	for _, n := range needs {
+		tail := checkTail(n.typed)
+		if tail == n.tail {
+			if err := a.staffChecked(ctx, n, tail, how != sheetRow, actor); err != nil {
+				return err
+			}
+			fails = 0
+			continue
+		}
+		res, err := a.checkWrong(ctx, []int64{n.branchID}, n.OrderID, n.branchID, actor, tail, fails, false)
+		if err != nil {
+			return err
+		}
+		details := map[string]any{"order_id": n.OrderID, "public_no": n.PublicNo, "fails": res.Fails}
+		if n.DaySeq != nil {
+			details["day_seq"], details["seq_day"], details["seq_today"] = *n.DaySeq, n.SeqDay, n.SeqToday
+		}
+		if res.WaitUntil != nil {
+			details["wait_until"] = res.WaitUntil
+		}
+		if reveal && res.Other != nil {
+			details["other"] = res.Other
+		}
+		return ErrD(http.StatusUnprocessableEntity, "CHECK_WRONG", "the digits are not those of this order's ticket", details)
+	}
+	return nil
+}
+
+// staffChecked keeps a right try of staff's: a line on the order, and, on
+// the hand-over (handing), the rider's task marked checked when it has one.
+// The hand-over after the sheet's rows checked the same digits a moment
+// before keeps no second line.
+func (a *App) staffChecked(ctx context.Context, n staffNeed, tail string, handing bool, actor Actor) error {
+	by := triedBy(actor)
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var again bool
+		if handing {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM handoff_checks WHERE order_id=$1 AND ok
+					AND actor_type=$2 AND actor_id IS NOT DISTINCT FROM NULLIF($3, 0::bigint) AND typed=$4
+					AND created_at > now() - interval '10 minutes')`,
+				n.OrderID, by.Type, by.ID, tail).Scan(&again); err != nil {
+				return err
+			}
+		}
+		if !again {
+			if _, err := recordTry(ctx, tx, handoffTry{branchID: n.branchID, orderID: n.OrderID, matchedID: n.OrderID,
+				actor: actor, typed: tail, ok: true}); err != nil {
+				return err
+			}
+			if err := audit(ctx, tx, n.branchID, n.OrderID, actor, "handoff.checked", map[string]any{"typed": tail, "offline": false}); err != nil {
+				return err
+			}
+		}
+		if handing && n.taskID != 0 {
+			if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET checked_at=now(), checked_by=$2
+				WHERE id=$1 AND status='assigned' AND checked_at IS NULL`, n.taskID, actor.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ---- the dispatch desk (§6.2) ----
+
+// StoppedTry is a try that named the bag of another order: someone held the
+// wrong bag and was stopped at the counter (Q10).
+type StoppedTry struct {
+	At     time.Time `json:"at"`
+	ByType string    `json:"by_type"` // rider, staff or key
+	By     string    `json:"by"`
+	Typed  string    `json:"typed"`
+	// Bag is the order whose bag it was; For the order they checked it for,
+	// none when typed in the rider's list.
+	Bag HandoffOrder  `json:"bag"`
+	For *HandoffOrder `json:"for,omitempty"`
+}
+
+// boardChecks reads what the dispatch desk shows of the checks: the orders
+// whose rider is waiting after wrong tries, and today's stopped tries (a
+// bag of an order that had not left yet, on the store's clock).
+func boardChecks(ctx context.Context, q Querier, branchID int64) ([]int64, []StoppedTry, int, error) {
+	rows, err := q.Query(ctx, `SELECT t.order_id FROM delivery_tasks t
+		WHERE t.branch_id = $1 AND t.status = 'assigned' AND t.checked_at IS NULL
+			AND EXISTS (SELECT 1 FROM handoff_checks c WHERE c.actor_type = 'rider' AND c.actor_id = t.rider_id AND c.tripped
+				AND c.created_at > now() - interval '10 minutes'
+				AND NOT EXISTS (SELECT 1 FROM handoff_checks k WHERE k.actor_type = 'rider' AND k.actor_id = t.rider_id
+					AND k.ok AND k.id > c.id))
+		ORDER BY t.order_id`, branchID)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	stuck, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	stopped := []StoppedTry{}
+	total := 0
+	err = rowsEach(ctx, q, `SELECT c.created_at, c.actor_type, COALESCE(NULLIF(u.display_name, ''), u.username, ''), c.typed,
+			m.id, COALESCE(f.id, 0), m.public_no, m.day_seq, COALESCE(to_char(m.seq_day, 'YYYY-MM-DD'), ''),
+			COALESCE(m.seq_day = branch_biz_day(m.branch_id, now()), false), COALESCE(m.bags, 0),
+			COALESCE(f.public_no, ''), f.day_seq, COALESCE(to_char(f.seq_day, 'YYYY-MM-DD'), ''),
+			COALESCE(f.seq_day = branch_biz_day(f.branch_id, now()), false),
+			count(*) OVER ()
+		FROM handoff_checks c JOIN branches br ON br.id = c.branch_id
+			JOIN orders m ON m.id = c.matched_order_id
+			LEFT JOIN orders f ON f.id = c.order_id AND c.order_id <> c.matched_order_id
+			LEFT JOIN users u ON u.id = c.actor_id
+		WHERE c.branch_id = $1 AND NOT c.ok
+			AND c.created_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone)
+			AND (m.handed_off_at IS NULL OR m.handed_off_at > c.created_at)
+			AND (m.closed_at IS NULL OR m.closed_at > c.created_at)
+		ORDER BY c.id DESC LIMIT 20`, []any{branchID}, func(r pgx.Rows) error {
+		var x StoppedTry
+		var f HandoffOrder
+		if err := r.Scan(&x.At, &x.ByType, &x.By, &x.Typed, &x.Bag.OrderID, &f.OrderID, &x.Bag.PublicNo, &x.Bag.DaySeq, &x.Bag.SeqDay, &x.Bag.SeqToday,
+			&x.Bag.Bags, &f.PublicNo, &f.DaySeq, &f.SeqDay, &f.SeqToday, &total); err != nil {
+			return err
+		}
+		if f.PublicNo != "" {
+			x.For = &f
+		}
+		stopped = append(stopped, x)
+		return nil
+	})
+	return stuck, stopped, total, err
 }

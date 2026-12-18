@@ -94,7 +94,7 @@ func TestRiderTrips(t *testing.T) {
 	o1, o2 := s.packed(t, s.rider1), s.packed(t, s.rider1)
 	_, err = checkedPickup(a, ctx, o1.Delivery.ID, s.rider1)
 	noErr(t, err)
-	_, err = a.StaffHandoff(ctx, o2.ID, s.staff) // the counter hands over the second one
+	_, err = checkedHandoff(a, ctx, o2.ID, s.staff) // the counter hands over the second one
 	noErr(t, err)
 	tr := one(s.rider1)
 	t0 = tr.started

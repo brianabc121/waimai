@@ -114,6 +114,10 @@ extend({
   'dv.e.IDEMPOTENCY_IN_PROGRESS': ['同一个键的上一次还在办：等一下再发', 'The call with this key is still at work: send again a little later'],
   'dv.e.INVALID_STATE': ['对象现在的状态不能这么做（比如订单已经送达）', 'Not in its present state (an order already delivered, say)'],
   'dv.e.VERSION_CONFLICT': ['你看到的版本之后有人改过：重新读一次再决定', 'Changed since the version you saw: read it again, then decide'],
+  'dv.e.CHECK_REQUIRED': ['门店开了“出发前核对订单号”：外卖单交出时要带 check_digits（袋子上小票的订单编号后 3 位）', 'The store checks the ticket before a delivery leaves: send check_digits, the last 3 digits of the order number on the bag\'s ticket'],
+  'dv.e.CHECK_DIGITS': ['check_digits 要是 3 位数字', 'check_digits is 3 digits'],
+  'dv.e.CHECK_WRONG': ['check_digits 不是这一单小票上的号：拿错袋子了，没有交出', 'check_digits is not this order\'s ticket: the wrong bag, nothing was handed over'],
+  'dv.e.CHECK_WAIT': ['连续 5 次 check_digits 不对：等 1 分钟再试，能试的时间看 details.wait_until', 'check_digits wrong 5 times in a row: wait a minute; details.wait_until says till when'],
   'dv.e.QUOTE_CHANGED': ['金额和你报价时不一样了：重新报价', 'The money is not what was quoted: quote again'],
   'dv.e.RATE_LIMITED': ['超过额度：按 Retry-After 等', 'Over a limit: wait as Retry-After says'],
   'dv.e.SERVER_BUSY': ['服务器忙：按 Retry-After 等', 'The servers are busy: wait as Retry-After says'],
@@ -203,6 +207,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.12': ['出发前核对订单号：门店开着这项时（默认开），POST /orders/{order}/handoff 交出外卖单要带 check_digits（袋子上小票的订单编号后 3 位）。没带回 422 CHECK_REQUIRED，不对回 422 CHECK_WRONG（不说是哪一单），连错 5 次回 429 CHECK_WAIT 等 1 分钟。自取单不变。',
+    'Check the order number before a delivery leaves: while a store has it on (the default), POST /orders/{order}/handoff of a delivery takes check_digits, the last 3 digits of the order number on the bag\'s ticket. Without it the answer is 422 CHECK_REQUIRED, wrong ones 422 CHECK_WRONG (naming no order), 5 wrong in a row 429 CHECK_WAIT for a minute. Pickups are as before.'],
   'dv.c.11': ['订单改用订单编号：订单的 id 现在是 20 位订单编号（如 20261215123541482912，顾客和平台客服都报它），所有 /orders/{order} 路径都用它，number 照旧是店内单号（Hippo-5）；Webhook 订单事件的 object_id、评价的 order_id、库存流水的 order_id 和桌台的 order_id 也是它；外卖平台推单回答和回调里的 order_id 同样改成订单编号（平台照旧用自己的单号找单）。',
     "Orders by their order number: an order's id is now its 20-digit order number (as 20261215123541482912, the one customers and our support name it by), and every /orders/{order} path takes it; number is still the store's own (Hippo-5). An order event's object_id, a review's order_id, a stock move's order_id and a table's order_id are the order number too; so is order_id in the delivery platform's answers and callbacks (platforms still find their orders by their own number)."],
   'dv.c.9': ['改订单资料动钱：开了“动钱”的密钥能把订单改到别的配送区（配送费按新区重算，顾客少付的算进每天上限）；先报价 POST /orders/{order}/details/quote；顾客的申请 POST /orders/{order}/change-requests/{request}/accept、reject，订单详情带 change_request；新事件 order.change_requested。',

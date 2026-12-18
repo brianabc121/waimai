@@ -35,7 +35,9 @@ func (s *Server) openWriteRoutes(g *gin.RouterGroup) {
 	s.openWrite(g, "POST", "/orders/:order/ready", "orders", "Every dish is made and the order is packed in its bags",
 		pReady, body(map[string]any{"bags": map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "default": 1}}), s.openReady)
 	s.openWrite(g, "POST", "/orders/:order/handoff", "orders", "Handed to the rider (delivery) or picked up and paid at the counter (pickup)",
-		pHandle, body(map[string]any{}), s.openHandoff)
+		pHandle, body(map[string]any{"check_digits": map[string]any{"type": "string", "pattern": "^[0-9]{3}$",
+			"description": "a delivery of a store that checks the ticket before it leaves: the last 3 digits of the order number on the bag's ticket. " +
+				"Missing answers 422 CHECK_REQUIRED, wrong 422 CHECK_WRONG (5 wrong in a row: 429 CHECK_WAIT for a minute). Not needed when the rider checked it on their phone, nor for a pickup"}}), s.openHandoff)
 	s.openWrite(g, "POST", "/orders/:order/cancel", "orders", "Cancel an accepted order before it left the store; what it was paid from the store's balance goes back",
 		pCancel, body(map[string]any{"expected_version": ver, "reason": reason}, "reason"), s.openCancel)
 }
@@ -58,6 +60,9 @@ type openOrderIn struct {
 	ExpectedVersion int    `json:"expected_version"`
 	Reason          string `json:"reason"`
 	Bags            int    `json:"bags"`
+	// CheckDigits: a delivery handed to its rider, the last 3 digits of the
+	// order number on the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+	CheckDigits string `json:"check_digits"`
 }
 
 // openOrderWrite reads the body, runs fn as the key, and answers with the
@@ -112,8 +117,8 @@ func (s *Server) openReady(c *gin.Context) {
 }
 
 func (s *Server) openHandoff(c *gin.Context) {
-	s.openOrderWrite(c, pHandle, func(id int64, _ openOrderIn, actor app.Actor) error {
-		_, err := s.App.StaffHandoff(c, id, actor)
+	s.openOrderWrite(c, pHandle, func(id int64, in openOrderIn, actor app.Actor) error {
+		_, err := s.App.StaffHandoffChecked(c, id, in.CheckDigits, actor)
 		return err
 	})
 }

@@ -7,7 +7,8 @@ import { ref } from 'vue'
 import { typedDigits } from '../handoffCheck'
 
 defineProps<{ state?: '' | 'ok' | 'bad'; disabled?: boolean; label?: string }>()
-const emit = defineEmits<{ done: [digits: string] }>()
+// typed: what the boxes hold after each key, for a page that keeps them
+const emit = defineEmits<{ done: [digits: string]; typed: [digits: string] }>()
 const v = ref('')
 const el = ref<HTMLInputElement | null>(null)
 function input(e: Event) {
@@ -15,6 +16,7 @@ function input(e: Event) {
   const d = typedDigits(box.value)
   v.value = d
   box.value = d
+  emit('typed', d)
   if (d.length === 3) emit('done', d)
 }
 function clear() { v.value = ''; if (el.value) el.value.value = '' }

@@ -188,7 +188,7 @@ func TestDispatchBatchAssign(t *testing.T) {
 
 	// handed over at once: the rider is at the counter
 	got, err = a.BatchAssign(ctx, s.branchID, uniq("k"), app.DispatchAssign{RiderID: s.rider2, Handoff: true,
-		Orders: []app.DispatchPick{{ID: o3.ID}}}, s.staff)
+		Orders: []app.DispatchPick{{ID: o3.ID, CheckDigits: tailOf(o3)}}}, s.staff)
 	noErr(t, err)
 	if got[0].FulfillmentStatus != "out_for_delivery" || got[0].Delivery.Status != "picked_up" {
 		t.Fatalf("assigned and handed over: %s %+v", got[0].FulfillmentStatus, got[0].Delivery)
@@ -232,7 +232,7 @@ func TestDispatchTakeBack(t *testing.T) {
 	wantCode(t, err, "NOT_ASSIGNED")
 	_, err = a.UnassignRider(ctx, o.ID, s.staff)
 	wantCode(t, err, "NO_RIDER")
-	_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	wantCode(t, err, "INVALID_STATE")
 
 	// ---- undo a handover while the rider is at the store ----

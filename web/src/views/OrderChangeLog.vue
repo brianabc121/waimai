@@ -9,6 +9,7 @@ import { money, t, whenText } from '../i18n'
 import { fieldName } from '../orderFields'
 import { actionText, valueText } from '../orderEdit'
 import '../cashChange'
+import '../handoffWords'
 import type { OrderLogEntry } from '../types'
 
 const props = defineProps<{ orderId: number; version?: number; count?: number; timezone?: string; currency?: string }>()
@@ -34,6 +35,14 @@ async function load() {
   }
 }
 defineExpose({ show: () => { if (!open.value) void toggle() } })
+
+// a ticket checked before the delivery left (docs/HANDOFF_CHECK_DESIGN.md §8): what was typed, whose bag it was
+function checkLine(e: OrderLogEntry): string {
+  const d = e.detail ?? {}
+  return [t('hc.l.typed', { d: String(d.typed ?? '') }),
+    e.action === 'handoff.check_wrong' ? t(d.matched ? 'hc.l.matched' : 'hc.l.nobody') : '',
+    d.tripped ? t('hc.l.tripped') : '', d.offline ? t('hc.l.offline') : ''].filter(Boolean).join(' · ')
+}
 
 function who(e: OrderLogEntry): string {
   if (e.by_type === 'staff' || e.by_type === 'admin') return e.by
@@ -71,6 +80,7 @@ const cash = (v: number) => money(v, props.currency)
         </template>
         <div v-else-if="e.action === 'order.change_rejected' && e.detail" class="muted" data-testid="change-row-why">{{ t('oe.l.why', { s: e.detail.reason === 'other' ? String(e.detail.note ?? '') : t('oe.rq.r.' + e.detail.reason) }) }}</div>
         <div v-else-if="e.action === 'order.change_expired' && e.detail" class="muted" data-testid="change-row-why">{{ t('oe.l.why', { s: t('oe.l.end.' + e.detail.why) }) }}</div>
+        <div v-else-if="e.action.startsWith('handoff.check') && e.detail" class="muted" data-testid="change-row-check">{{ checkLine(e) }}</div>
         <div v-else-if="actionText(e.action) === t('oe.a.other')" class="muted">{{ e.action }}</div>
       </div>
     </template>

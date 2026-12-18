@@ -8,6 +8,7 @@ import { channelName } from './checkout'
 import type { PayChannel } from './types'
 
 export type SettingKey = 'tax' | 'service' | 'packaging' | 'min_order' | 'accept' | 'addon' | 'prep' | 'cook_target' | 'kitchen_slow' | 'hours' | 'pay' | 'assist'
+  | 'handoff_check'
 export type SettingMode = '' | 'lock' | 'suggest'
 export interface SettingValue {
   rate_bp?: number; inclusive?: boolean; amount?: number; minutes?: number; open?: string; close?: string
@@ -36,6 +37,7 @@ export const SETTING_GROUPS: { id: string; keys: SettingKey[] }[] = [
   { id: 'timing', keys: ['accept', 'addon', 'prep', 'cook_target', 'kitchen_slow'] },
   { id: 'hours', keys: ['hours'] },
   { id: 'pay', keys: ['pay'] },
+  { id: 'delivery', keys: ['handoff_check'] },
   { id: 'assist', keys: ['assist'] },
 ]
 
@@ -57,6 +59,7 @@ export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, 
       return on.join(' · ') || '—'
     }
     case 'assist': return v.on === false ? t('ls.st.v.off') : t('ls.st.v.w.' + (v.when || 'instant'))
+    case 'handoff_check': return t(v.on === false ? 'ls.st.v.off' : 'ls.st.v.on')
     default: return t('ls.st.v.min', { n: v.minutes ?? 0 })
   }
 }
@@ -143,6 +146,10 @@ extend({
   'ls.st.v.w.instant': ['开启 · 立即接待', 'On · right away'],
   'ls.st.v.w.idle': ['开启 · 没人回复时接待', 'On · when nobody answers'],
   'ls.st.v.w.closed': ['开启 · 只在打烊时接待', 'On · only while closed'],
+  // 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md §7)
+  'ls.st.g.delivery': ['配送', 'Delivery'],
+  'ls.st.k.handoff_check': ['出发前核对订单号', 'Check the order no. before leaving'],
+  'ls.st.handoff_hint': ['骑手和店员交单前输入小票上订单编号的后 3 位，防拿错单', 'Riders and staff type the last 3 digits of the order number on the ticket before a delivery leaves, so no bag goes to the wrong door'],
   'ls.st.assist_hint': ['店铺自己的问答、名字、开场白还是各店自己写', 'Each store keeps its own questions, name and first sentence'],
   'ls.af.title': ['总部通用问答', 'Questions for every store'],
   'ls.af.sub': ['写一次，各店的消息助手都会用（和店铺自己的问答一起）。保存就生效，不用下发；门店改不了。', 'Written once, every store\'s assistant answers from them as well as from the store\'s own. They work once saved, with no hand-down; the stores cannot change them.'],

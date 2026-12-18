@@ -117,7 +117,7 @@ func TestStaffAddonDelivery(t *testing.T) {
 	if added.PrepStatus != "pending" {
 		t.Fatalf("added chicken: %+v", added)
 	}
-	_, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	_, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	wantCode(t, err, "ITEMS_NOT_READY")
 	o, err = a.SetItemStatus(ctx, o.ID, added.ID, "ready", s.staff)
 	noErr(t, err)

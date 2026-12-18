@@ -34,6 +34,9 @@ const (
 type DispatchPick struct {
 	ID  int64 `json:"id"`
 	Was int64 `json:"was"`
+	// CheckDigits: handed over at once (Handoff), the last 3 digits of the
+	// order number on its bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1).
+	CheckDigits string `json:"check_digits,omitempty"`
 }
 
 // DispatchAssign gives the picked orders to one rider; Handoff also hands
@@ -67,6 +70,16 @@ func (a *App) BatchAssign(ctx context.Context, branchID int64, idemKey string, i
 	ids := make([]int64, len(picks))
 	for i, p := range picks {
 		ids[i] = p.ID
+	}
+	// handed over at once: the staff check the ticket of every bag first (§6.1)
+	if in.Handoff {
+		checks := make([]checkPick, len(picks))
+		for i, p := range picks {
+			checks[i] = checkPick{OrderID: p.ID, Typed: p.CheckDigits}
+		}
+		if err := a.staffCheck(ctx, checks, in.RiderID, false, actor); err != nil {
+			return nil, err
+		}
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		return idemOnce(ctx, tx, fmt.Sprintf("dispatch-assign:%d", branchID), idemKey, in, func() error {
@@ -609,8 +622,14 @@ type DispatchBoard struct {
 	// TripMax: at most this many orders a trip before the desk warns.
 	TripMax int `json:"trip_max"`
 	// HandoffCheck: the ticket is checked before a delivery leaves
-	// (docs/HANDOFF_CHECK_DESIGN.md Q2).
-	HandoffCheck bool `json:"handoff_check"`
+	// (docs/HANDOFF_CHECK_DESIGN.md Q2). CheckStuck: orders at the counter
+	// whose rider typed wrong digits 5 times in a row and not the right ones
+	// since (§6.2, Q6); Stopped: today's tries that named the bag of another
+	// order, newest first (at most 20), StoppedToday how many (Q10).
+	HandoffCheck bool         `json:"handoff_check"`
+	CheckStuck   []int64      `json:"check_stuck"`
+	Stopped      []StoppedTry `json:"stopped"`
+	StoppedToday int          `json:"stopped_today"`
 	// DueMid and DueRight: what is to be collected at the door of the
 	// orders waiting for a rider and of those on the road, added up here
 	// (PS1): the page adds up no money.
@@ -720,6 +739,9 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 		return nil, err
 	}
 	if b.Float, err = floatSettings(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	if b.CheckStuck, b.Stopped, b.StoppedToday, err = boardChecks(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check,

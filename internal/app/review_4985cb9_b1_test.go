@@ -31,7 +31,7 @@ func TestPricingSamplePSS7_CourierNothingDue(t *testing.T) {
 			o.Totals.RoundOff, o.PaymentStatus, o.Due)
 	}
 	checked(t, "PS-S7 treated", o.ID)
-	o, err = a.HandToCourier(ctx, o.ID, lalamove("LLM-0", 9000), p.staff)
+	o, err = checkedCourier(a, ctx, o.ID, lalamove("LLM-0", 9000), p.staff)
 	noErr(t, err)
 	checked(t, "PS-S7 with the courier", o.ID)
 	// delivered by the courier: paid, nothing taken (it was NOT_PAID)
@@ -74,7 +74,7 @@ func TestPricingSamplePSS7_CourierNothingDue(t *testing.T) {
 	}
 	// a courier takes nothing: 0.30 is not paid (brian 2026-12-17: the
 	// courier goes by what is left unrounded, PS5)
-	_, err = a.HandToCourier(ctx, c.ID, lalamove("LLM-1", 9000), p.staff)
+	_, err = checkedCourier(a, ctx, c.ID, lalamove("LLM-1", 9000), p.staff)
 	wantCode(t, err, "NOT_PAID")
 	// a rider takes 0.00 in cash: 248.20 to pay, 0.30 rounded off
 	c, err = a.AssignRider(ctx, c.ID, p.rider1, p.staff)
@@ -112,7 +112,7 @@ func TestReview4985CourierOfAClosedOrder(t *testing.T) {
 	o, err = a.Accept(ctx, o.ID, 0, p.staff)
 	noErr(t, err)
 	o = p.packed(t, o)
-	o, err = a.HandToCourier(ctx, o.ID, lalamove("LLM-5", 9000), p.staff)
+	o, err = checkedCourier(a, ctx, o.ID, lalamove("LLM-5", 9000), p.staff)
 	noErr(t, err)
 	checked(t, "C-5 with the courier", o.ID)
 
@@ -187,7 +187,7 @@ func TestReview4985UndoKeepsTurn(t *testing.T) {
 		t.Fatalf("before: %s next", r.DisplayName)
 	}
 	o := s.packed(t, s.rider1)
-	o, err = a.StaffHandoff(ctx, o.ID, s.staff)
+	o, err = checkedHandoff(a, ctx, o.ID, s.staff)
 	noErr(t, err)
 	_, err = a.UndoHandoff(ctx, o.ID, s.staff)
 	noErr(t, err)

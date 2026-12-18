@@ -2,8 +2,10 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -18,6 +20,21 @@ func checkedPickup(a *app.App, ctx context.Context, taskID, riderID int64) (*app
 		_, _ = a.RiderCheckTask(ctx, taskID, riderID, no[len(no)-3:])
 	}
 	return a.RiderPickup(ctx, taskID, riderID)
+}
+
+// ticketTail is the last 3 digits of the order's number, as on its ticket.
+func ticketTail(a *app.App, ctx context.Context, orderID int64) string {
+	var no string
+	if err := a.DB.QueryRow(ctx, `SELECT order_no FROM orders WHERE id=$1`, orderID).Scan(&no); err != nil || len(no) < 3 {
+		return ""
+	}
+	return no[len(no)-3:]
+}
+
+// checkedHandoff is the staff handing an order over after typing the last
+// 3 digits on its bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1).
+func checkedHandoff(a *app.App, ctx context.Context, orderID int64, actor app.Actor) (*app.Order, error) {
+	return a.StaffHandoffChecked(ctx, orderID, ticketTail(a, ctx, orderID), actor)
 }
 
 func mustAtoi(t *testing.T, s string) int {
@@ -66,5 +83,44 @@ func TestHandoffCheckOverHTTP(t *testing.T) {
 	}
 	if o := desk.want(200, "", "GET", fmt.Sprintf("/merchant/orders/%d", id), nil); o["ticket_printed_at"] == nil || o["order_no"] == "" {
 		t.Fatalf("the desk sees when, and the whole number: %v %v", o["ticket_printed_at"], o["order_no"])
+	}
+}
+
+// The open API hands a delivery over with the digits too (§6.1): missing,
+// wrong (and not whose), right; its description says so.
+func TestHandoffCheckOpenAPI(t *testing.T) {
+	f := newFixture(t)
+	desk := login(t, f.cashier)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView, app.PermOrderHandle}})
+	erp := newOpenCall(t, token)
+
+	id, _ := f.order(t, verifiedCustomer(t))
+	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
+	packed(t, id)
+	desk.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/dispatch/assign", f.branchID), map[string]any{"rider_id": f.riderID,
+		"orders": []map[string]any{{"id": id, "was": 0}}}, "Idempotency-Key", uniq("k"))
+	path := "/orders/" + orderNo(t, id) + "/handoff"
+	tail := ticketTail(a, context.Background(), id)
+	wrong := "000"
+	for i := 1; wrong == tail; i++ {
+		wrong = fmt.Sprintf("%03d", i)
+	}
+
+	_, out, _ := erp.write(422, "CHECK_REQUIRED", "POST", path, nil, "Idempotency-Key", uniq("k"))
+	if d := out["error"].(map[string]any)["details"].(map[string]any); d["orders"] != nil || d["field"] != "check_digits" {
+		t.Fatalf("a key is told the field, not the orders: %v", d)
+	}
+	_, out, _ = erp.write(422, "CHECK_WRONG", "POST", path, map[string]any{"check_digits": wrong}, "Idempotency-Key", uniq("k"))
+	if d := out["error"].(map[string]any)["details"].(map[string]any); d["other"] != nil {
+		t.Fatalf("a key is not told whose bag: %v", d)
+	}
+	_, out, _ = erp.write(200, "", "POST", path, map[string]any{"check_digits": tail}, "Idempotency-Key", uniq("k"))
+	if d := out["data"].(map[string]any); d["fulfillment_status"] != "out_for_delivery" {
+		t.Fatalf("handed over: %v", d)
+	}
+	_, _, doc := newOpenCall(t, "").do("GET", "/openapi.json")
+	if raw, _ := json.Marshal(doc); !strings.Contains(string(raw), "check_digits") || !strings.Contains(string(raw), "CHECK_REQUIRED") {
+		t.Fatal("the description says check_digits")
 	}
 }

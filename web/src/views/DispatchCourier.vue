@@ -8,8 +8,12 @@ import { money, t, toMinor } from '../i18n'
 import { addrText } from '../place'
 import type { Order } from '../types'
 import '../dispatch'
+import HandoffCheckRow from './HandoffCheckRow.vue'
+import { checkText, isCheckError } from '../handoffStaff'
 
-const props = defineProps<{ orders: Order[]; currency: string }>()
+// check: the store checks the ticket before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §6.1, 图 05): the staff
+// types the 3 digits from the bag they hand the courier
+const props = defineProps<{ orders: Order[]; currency: string; check?: boolean }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
 
 const SERVICES = ['Lalamove', 'GrabExpress', 'Borzo'] as const
@@ -35,7 +39,10 @@ const busy = ref(false)
 const copied = ref(false)
 const name = computed(() => (other.value ? otherName.value : service.value).trim())
 const feeMinor = computed(() => fee.value.trim() === '' ? null : toMinor(fee.value))
-const ready = computed(() => !!order.value && !!name.value && feeMinor.value !== null && Number.isFinite(feeMinor.value) && feeMinor.value >= 0)
+const digits = ref('')
+const row = ref<InstanceType<typeof HandoffCheckRow> | null>(null)
+const ready = computed(() => !!order.value && !!name.value && feeMinor.value !== null && Number.isFinite(feeMinor.value) && feeMinor.value >= 0
+  && (!props.check || digits.value.length === 3))
 
 function pick(s: string) { other.value = false; service.value = s }
 // what the courier's app asks for: where, which door, who and their number
@@ -49,15 +56,18 @@ async function copy() {
 async function send() {
   const o = order.value
   if (!o || busy.value) return
-  if (!ready.value) { error.value = t('dsp.cr.need'); return }
+  if (!ready.value) { error.value = props.check && !digits.value ? t('hc.required') : t('dsp.cr.need'); return }
   const url = track.value.trim()
   if (url && !/^https?:\/\//.test(url)) { error.value = t('dsp.cr.bad_url'); return }
   busy.value = true; error.value = ''
   try {
-    await post(`/merchant/orders/${o.id}/courier`, { service: name.value, ref: ref_.value.trim(), track_url: url, fee: feeMinor.value })
+    await post(`/merchant/orders/${o.id}/courier`, { service: name.value, ref: ref_.value.trim(), track_url: url, fee: feeMinor.value,
+      ...(digits.value ? { check_digits: digits.value } : {}) })
     emit('done', t('dsp.cr.sent', { no: o.public_no, s: name.value }))
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'NOT_PAID' ? t('dsp.cr.unpaid', { nos: o.public_no }) : (e as Error).message
+    if (e instanceof ApiError && e.code === 'CHECK_WRONG') { row.value?.wrong(checkText(e)); return }
+    error.value = e instanceof ApiError && e.code === 'NOT_PAID' ? t('dsp.cr.unpaid', { nos: o.public_no })
+      : isCheckError(e) ? checkText(e) : (e as Error).message
   } finally { busy.value = false }
 }
 </script>
@@ -87,6 +97,8 @@ async function send() {
             <span class="d-paid">{{ t('dsp.paid') }}</span> · {{ t('dsp.cr.paid_fee', { fee: money(order.totals.delivery_fee, order.currency) }) }}</div>
           <button type="button" class="lnk" data-testid="dp-courier-copy" @click="copy">{{ copied ? t('dsp.cr.copied') : t('dsp.cr.copy') }}</button>
         </div>
+        <HandoffCheckRow v-if="check" ref="row" :order="{ order_id: order.id, public_no: order.public_no }" :head="t('hc.sh.cr')" :sub="t('hc.sh.cr_sub')"
+          @ok="d => digits = d" @reset="digits = ''" />
       </template>
       <p v-else-if="ok.length > 1" class="d-alert warn" data-testid="dp-courier-one">{{ t('dsp.cr.one') }}</p>
       <p v-else class="d-alert warn">{{ t('dsp.cr.none') }}</p>

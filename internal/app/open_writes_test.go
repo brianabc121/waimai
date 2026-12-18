@@ -75,7 +75,7 @@ func TestOpenOrderWrites(t *testing.T) {
 	if clocked {
 		t.Fatal("the key was clocked on")
 	}
-	o, err = a.StaffHandoff(ctx, o.ID, key)
+	o, err = checkedHandoff(a, ctx, o.ID, key)
 	noErr(t, err)
 	if o.FulfillmentStatus != "picked_up" || o.PaymentStatus != "paid" {
 		t.Fatalf("picked up: %s %s", o.FulfillmentStatus, o.PaymentStatus)

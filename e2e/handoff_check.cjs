@@ -7,10 +7,13 @@
 // one box checks whichever bag is typed and "开始送餐" takes the checked ones.
 // Without signal the phone checks the digits itself and the pickup waits to
 // be sent, checked again on the server. The dispatch desk turns it off (with
-// a question) and on again.
+// a question) and on again. The desk (second batch) marks the bags checked,
+// not printed and stopped; "交给骑手" and "派单并出发" ask the staff for every
+// bag's digits in a sheet, row by row, and the order's log says so.
 // Usage: BASE_URL=http://localhost:8080 node e2e/handoff_check.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { checkSheet } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -181,6 +184,7 @@ expect(d.delivery?.status === 'picked_up' && !!d.delivery.checked_at, `D went ou
 step(`no signal: …${tail(D)} checked on the phone, the pickup sent and checked again once back online`)
 
 // ---- the dispatch desk turns it off (with a question) and on again ----
+let E
 try {
   await desk.goto(BASE + '/merchant/dispatch')
   const sw = desk.locator(tid('dp-handoff-check'))
@@ -189,7 +193,7 @@ try {
   await desk.locator(`${tid('dp-handoff-check')}[data-on=false]`).waitFor()
   await shot(desk, '07-dispatch-off')
   // off: an order goes without typing, its full number on the phone
-  const E = await place(9)
+  E = await place(9)
   await api(desk, 'POST', `/kitchen/orders/${E.id}/pack`, { bags: 1, manifest_version: E.manifest_version })
   await assign(E, 'rider1')
   await rider.click(tid('task-back'))
@@ -206,6 +210,82 @@ try {
 } finally {
   await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: true })
 }
+
+// ---- the desk (second batch): what it shows of the checks (§6.2, 图 05) ----
+await desk.goto(BASE + '/merchant/dispatch')
+const drow = (o, col = 'mid') => desk.locator(`[data-order="${o.public_no}"][data-col=${col}]`)
+// C: rider2 has not typed yet, no ticket printed, and rider1 held its bag for A a moment ago
+await drow(C).locator(tid('dp-hc-todo')).waitFor()
+await drow(C).locator(tid('dp-hc-no-ticket')).waitFor()
+await drow(C).locator(tid('dp-hc-took')).waitFor()
+await desk.locator(tid('dp-hc-alert')).first().waitFor()
+const stoppedBtn = desk.locator(tid('dp-hc-stopped'))
+const n0 = Number(await stoppedBtn.getAttribute('data-n'))
+expect(n0 >= 1, `today's wrong bags stopped: ${n0}`)
+await stoppedBtn.click()
+await desk.locator(tid('dp-hc-li')).first().waitFor()
+await shot(desk, '08-dispatch-checks')
+step(`the desk: ${C.public_no} 待核对 · 没打小票, rider1 held its bag and was stopped; 今天拦下拿错 ${n0} 次`)
+
+// ---- 交给骑手 at the desk: the bag's ticket first, row by row (§6.1) ----
+await desk.goto(`${BASE}/merchant/orders?order=${C.id}`)
+await desk.click(tid('handoff-rider'))
+const sheet = desk.locator(tid('hc-sheet'))
+await sheet.waitFor()
+const crow = sheet.locator(`[data-hc-row="${C.id}"]`)
+expect(await sheet.locator(tid('hc-sheet-go')).isDisabled(), 'nothing handed over before the digits')
+// E's bag (rider1's, still at the counter) for C: said whose, nothing handed over
+const other = tail(E) !== tail(C) ? tail(E) : wrong
+await crow.locator(tid('hc-input')).fill(other)
+await sheet.locator(`[data-hc-row="${C.id}"][data-state=bad]`).waitFor()
+const told = (await crow.locator(tid('hc-row-msg')).innerText()).trim()
+expect(told.length > 0, 'the row says why')
+await shot(desk, '09-desk-wrong')
+await crow.locator(tid('hc-input')).fill(tail(C))
+await sheet.locator(`[data-hc-row="${C.id}"][data-state=ok]`).waitFor()
+await sheet.locator(tid('hc-sheet-go')).click()
+await sheet.waitFor({ state: 'detached' })
+const c2 = await api(desk, 'GET', `/merchant/orders/${C.id}`)
+expect(c2.fulfillment_status === 'out_for_delivery' && !!c2.delivery.checked_at, `C handed over checked: ${c2.fulfillment_status}`)
+// the order's log: rider1 stopped with its bag, the desk's check
+await desk.click(tid('change-log-btn'))
+await desk.locator(`${tid('change-row')}[data-action="handoff.checked"] ${tid('change-row-check')}:has-text("${tail(C)}")`).waitFor()
+await desk.locator(`${tid('change-row')}[data-action="handoff.check_wrong"]`).first().waitFor()
+step(`交给骑手 at the desk: …${other} said "${told}", …${tail(C)} handed ${C.public_no} over; its log says both`)
+
+// ---- 派单并出发: every bag in one sheet ----
+const two = []
+for (let n = 21; two.length < 2; n++) {
+  const o = await place(n)
+  if (!two.some(x => tail(x) === tail(o))) two.push(o)
+}
+for (const o of two) await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
+await desk.goto(BASE + '/merchant/dispatch')
+for (const o of two) await drow(o).locator(`[data-pick="${o.public_no}"]`).check()
+await desk.locator(tid('dp-rider')).selectOption(String(riderId('rider1')))
+await desk.click(tid('dp-assign-go'))
+await desk.locator(tid('hc-sheet')).waitFor()
+await shot(desk, '10-assign-go')
+await checkSheet(desk, two)
+for (const o of two) await drow(o, 'right').waitFor()
+for (const o of two) expect((await api(desk, 'GET', `/merchant/orders/${o.id}`)).fulfillment_status === 'out_for_delivery', `${o.public_no} out`)
+const n1 = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).stopped_today
+expect(other === wrong || n1 > n0, `the desk's wrong bag counted too: ${n0} → ${n1}`)
+step(`派单并出发: ${two.map(o => o.public_no).join(', ')} typed in one sheet and out with rider1`)
+
+// ---- the kitchen's packing screen: 交给骑手 asks the same ----
+const H = await place(31)
+await api(desk, 'POST', `/kitchen/orders/${H.id}/pack`, { bags: 2, manifest_version: H.manifest_version })
+await assign(H, 'rider2')
+await desk.goto(BASE + '/kitchen')
+await desk.click('[data-test=tab-pack]')
+await desk.locator(`[data-k-order="${H.public_no}"] ${tid('k-handoff')}`).click()
+await desk.locator(`${tid('hc-sheet')} [data-hc-row="${H.id}"]:has-text("2")`).waitFor()
+await shot(desk, '11-kitchen')
+await checkSheet(desk, [H])
+await desk.locator(`[data-k-order="${H.public_no}"]`).waitFor({ state: 'detached' })
+expect((await api(desk, 'GET', `/merchant/orders/${H.id}`)).fulfillment_status === 'out_for_delivery', `${H.public_no} handed over from the kitchen`)
+step(`the kitchen's 交给骑手: ${H.public_no} (2 bags) typed and handed to rider2`)
 
 for (const r of Object.values(riders)) await api(r, 'POST', '/rider/duty', { on_duty: false }).catch(() => {})
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))

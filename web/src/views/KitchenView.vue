@@ -20,6 +20,8 @@ import '../checklist'
 import { orderNoteText } from '../notes'
 import '../orderEdit'
 import RecipeCard from './training/RecipeCard.vue'
+import HandoffCheckSheet from './HandoffCheckSheet.vue'
+import { useHandoffCheck } from '../handoffStaff'
 import './training/itemStrings'
 import { tones } from '../tones'
 import { keepJSON, keepSet } from '../keep'
@@ -145,7 +147,10 @@ async function run(fn: () => Promise<unknown>) {
 const itemAction = (it: OrderItem, action: string) => run(() => post(`/kitchen/items/${it.id}/${action}?via=board`))
 const pack = (o: Order) => run(() => post(`/kitchen/orders/${o.id}/pack?via=board`, { bags: check(o).bags, manifest_version: o.manifest_version }))
 const serve = (it: OrderItem) => run(() => post(`/merchant/bill-items/${it.id}/serve`))
-const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`))
+// a delivery to its rider: the bag's ticket first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
+const hc = useHandoffCheck()
+const handoff = (o: Order) => run(() => hc.withCheck({ title: t('hc.sh.hand_t', { name: o.delivery?.rider_name ?? '' }), go: t('handoff_rider') },
+  d => post(`/merchant/orders/${o.id}/handoff`, d[o.id] ? { check_digits: d[o.id] } : {})))
 
 function tick(o: Order, it: OrderItem) {
   const c = check(o)
@@ -171,7 +176,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
     </div>
     <nav class="ox-tabs seg">
       <button :class="{ on: tab === 'cook' }" @click="tab = 'cook'">{{ t('to_cook') }} <span class="kn">{{ cooking.length }}</span></button>
-      <button :class="{ on: tab === 'pack' }" @click="tab = 'pack'">{{ t('to_pack') }} <span class="kn">{{ packing.length }}</span></button>
+      <button :class="{ on: tab === 'pack' }" data-test="tab-pack" @click="tab = 'pack'">{{ t('to_pack') }} <span class="kn">{{ packing.length }}</span></button>
       <button :class="{ on: tab === 'serve' }" data-test="tab-serve" @click="tab = 'serve'">{{ t('to_serve') }} <span class="kn">{{ serveCount }}</span></button>
     </nav>
     <div v-if="screen === 'never' || screen === 'stale' || screen === 'failing'" class="banner bad" data-testid="k-sync-bad">
@@ -278,7 +283,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
     <template v-else>
       <div v-if="packing.length === 0 && screen !== 'never'" class="card muted ox-empty">{{ t('kitchen_empty') }}</div>
       <div class="cols">
-        <div v-for="o in packing" :key="o.id" class="card stack">
+        <div v-for="o in packing" :key="o.id" class="card stack" :data-k-order="o.public_no">
           <div class="row between">
             <h2><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag brand">{{ t(o.service_type) }}</span>
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
@@ -315,7 +320,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
             </template>
             <template v-else>
               <div class="row between"><span class="muted">{{ t('rider') }}</span><b>{{ o.delivery?.rider_name ?? '—' }}</b></div>
-              <button class="btn primary block" :disabled="!o.delivery" @click="handoff(o)">{{ t('handoff_rider') }}</button>
+              <button class="btn primary block" :disabled="!o.delivery" data-testid="k-handoff" @click="handoff(o)">{{ t('handoff_rider') }}</button>
             </template>
           </template>
         </div>
@@ -323,6 +328,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
     </template>
     <RecipeCard v-if="card" big :item-id="card.item_id" :name="both(card.name, card.name_en)" :mark="card.options.map(o => o.name)"
       :extras="extrasOf(card)" :read-to="id => `/merchant/training/read/${id}`" @close="card = null" />
+    <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
   </div>
   </div>
 </template>
