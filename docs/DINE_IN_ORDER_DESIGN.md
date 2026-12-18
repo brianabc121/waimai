@@ -6,6 +6,7 @@
 > - 加了“退桌”：开台没点单的桌直接释放（PR #168）
 > - 口味模板换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）
 > - 堂食结账收现金按国家凑整（[CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md)，PR #494）
+> - 选规格的弹框里，可多选的加料同一样能加多份：再点一下加一份，旁边“−”减一份，最多 20 份（像外卖下单；顾客扫码点餐不变，金额样例 S73，PR #PRNUM）
 
 > **2026-11-25 更新：拆成两页。** 商家后台左侧菜单新增一级分类“点单”，下面两个页面：**堂食下单** `/merchant/order/dine`（原堂食模式，要“桌台收银”权限）和 **外卖下单** `/merchant/order/delivery`（外卖和自取，要“代客下单”权限），顶栏不再有“外卖/自取 | 堂食”切换。旧链接 `/merchant/orders/new` 自动转到对应页面：`?mode=dine` 或 `?table=` 去堂食，`?append=` 去外卖，其余去这台设备上次用的那页；只有一种权限的员工直接去那一页。下文的 `/merchant/orders/new` 都按这个理解。测试 e2e/pospages.cjs。
 

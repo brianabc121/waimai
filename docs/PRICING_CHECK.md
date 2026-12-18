@@ -401,7 +401,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 3 | 指定菜品打折、第二份优惠（两件一组：第 2、4 件优惠，第 3、5 件原价）；菜品活动之后满减按折后金额算门槛；商品限购（每单、每人每天）只拦下单、不改金额，被拦下的加单不动订单；店铺券的门槛也按减完商品活动后的商品金额判断，和整单满减活动一样（2026-12-01 brian 定，审查 D2） | 样例 S5、S19；`TestDishPromotions`、`TestDishPromotionAddon`、`TestPricingSampleS19_SecondHalfInPairs`、`TestItemLimitPerOrder`、`TestItemLimitPerDay`、`TestItemLimitDineIn`；样例 S34；`TestPricingSampleS34_CouponAfterDishPromotions` |
 | 4 | 店铺券（满减券、无门槛券、配送费券）、平台券，固定顺序叠加；平台券在税后；满减券、满减配送费券的门槛按减完商品活动后的商品金额（D2） | 样例 S3；`TestCouponsStackInOrder`、`TestPricingCheckChain`、`TestPricingSampleS34_CouponAfterDishPromotions` |
 | 5 | 结账打折、抹零、改实收；打折只打菜品，抹零和改实收不影响税；堂食结账的打折和别处一样校验：改实收要原因、不能和百分比打折叠加、不认识的方式不当抹零（审查 J2） | 样例 S3、S6；`TestDineCheckoutDiscount`、`TestStaffOrderDiscountAndPrepaid`、`TestCloseTableChecksTheDiscount` |
-| 6 | 规格加价、加料；图片识别导入写进来的商品（多个价格转成“最低价 + 规格加价”）、导入改价和撤销改价之后，新单按新价、老单不变 | `TestStaffOrderOptionQuantities`、`TestToppingTemplates`；样例 S21，`TestPricingSampleS21_ImageImport`、`TestParseMenuPrice`、`TestImageRowSpecs` |
+| 6 | 规格加价、加料；店员下的单（代客下单、店员加单、堂食下单送厨）同一样加料可以加多份（每样最多 20 份，组的上限按种类算），顾客自己点（含扫码点餐）只在模板允许多份时才行；图片识别导入写进来的商品（多个价格转成“最低价 + 规格加价”）、导入改价和撤销改价之后，新单按新价、老单不变 | `TestStaffOrderOptionQuantities`、`TestToppingTemplates`；样例 S72、S73，`TestPricingSampleS73_TableExtraPortions`；样例 S21，`TestPricingSampleS21_ImageImport`、`TestParseMenuPrice`、`TestImageRowSpecs` |
 | 7 | 代客下单 | `TestStoreMembersAndStaffOrders`、`TestPricingFixStaffOrderPromotion` |
 | 8 | 加单：活动只升不降、配送费不另收、打折跟着走、抹零清掉、新加的菜能凑第二份；顾客加单没收到回复再发一次、重新打开页面再发，都只加一次（同一个幂等键） | `TestStaffAddonDelivery`、`TestAddonPromotionOnlyGoesUp`、`TestDishPromotionAddon`、`TestCustomerAddonSentAgainAddsOnce` |
 | 9 | 退菜：顾客原因按剩下的菜重算门槛；店铺原因活动按比例保留；券封顶到活动减完后的剩余；接单前退掉的菜接单后仍是退掉的；顾客原因退菜重新挑活动时，同一个活动只用存下来的条款，能换的只有别的活动（D1）；手动退赠品不改金额、不算活动降了（J19） | 样例 S24；`TestVoidDelivery`、`TestVoidDineIn`、`TestPricingFixVoidDiscountLines`、`TestPricingSampleS24_VoidBeforeAccept`；样例 S31、S33；`TestPricingSampleS31_SamePromotionKeepsItsTerms`、`TestPricingSampleS33_ReorderLeavesGiftOut` |
@@ -1327,6 +1327,21 @@ S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也�
 ### S72 代客自取确认规格后在商品详情内加料（真库测试 `TestPricingSampleS72_StaffInlineOptions`）
 
 面条原价 220.00。未选必选碗型时，报价和下单均提示补选。选大碗 +30.00、细面 +0.00、海带两份 2 × 40.00、鸡蛋一份 +15.00，商品单价和小计都是 **345.00**。「不加葱」备注 0.00，包装费 10.00，配送费、服务费、税和折扣均为 0.00，应付 **355.00**。报价和落单后的金额一致。
+
+### S73 堂食下单同一样加料加多份（真库测试 `TestPricingSampleS73_TableExtraPortions`，brian 2026-12-19 要求“像外卖下单一样”）
+
+含税价 12%、服务费 5% 的店，堂食没有包装费。盐酥鸡 169.00，辣度必选（微辣 0.00），加料最多两样：加九层塔 +10.00、加蒜 +5.00。这组加料是商品自己的，不是“允许多份”的模板，所以顾客扫码点餐时同一样只能点一次；店员在堂食下单页再点一下加一份。
+
+| 步骤 | 商品合计 | 服务费 | 应付（含税） | 税 |
+|---|---|---|---|---|
+| 盐酥鸡 × 2：微辣、加九层塔 × 3、加蒜 × 1 | 每份 169.00 + 3 × 10.00 + 5.00 = 204.00，× 2 = 408.00 | 408.00 × 5% = 20.40 | **428.40** | 428.40 × 12/112 = **45.90** |
+| 顾客原因退掉一份（还没做） | 204.00 | 10.20 | **214.20** | 214.20 × 12/112 = **22.95** |
+| 现金 220.00 结账 | 204.00 | 10.20 | **214.20**，找零 5.80 | 22.95 |
+
+- 订单行上加料存成“加九层塔 ×3”，份数 3，加价合计 30.00；加蒜一份 5.00
+- 加料组上限 2 按种类算：九层塔 × 3 加蒜是两种，可以；同一样最多 20 份，21 份回 `OPTIONS_INVALID`
+- 顾客扫码点餐（`qr`）同一样点两次仍回 `VALIDATION`
+- 改之前：堂食下单页这组加料点一下选上、再点一下取消，加不了多份；就算页面送了重复的，后端也回“duplicate option”。外卖下单（代客下单）一直可以
 
 ### KC-S1 一杯奶茶扣什么、多少钱（`TestStockCheckSamples`、真库测试 `TestStockSampleKCS1_RecipeSale`，规则 KC4、KC7，docs/INVENTORY_DESIGN.md 第 20.5 节）
 

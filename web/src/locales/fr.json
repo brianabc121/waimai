@@ -2585,6 +2585,7 @@
  "dd.required": "Obligatoire",
  "dd.paid_multi": "Plusieurs choix, supplément",
  "dd.paid_single": "Un choix",
+ "dd.tap_more": "Touchez encore pour en ajouter une",
  "dd.tpl_single": "Goûts · un choix, gratuit",
  "dd.tpl_multi": "Plusieurs choix",
  "dd.add_round": "Ajouter · {amt}",

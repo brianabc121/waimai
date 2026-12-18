@@ -2585,6 +2585,7 @@
  "dd.required": "Bắt buộc",
  "dd.paid_multi": "Chọn nhiều, có phụ thu",
  "dd.paid_single": "Chọn một",
+ "dd.tap_more": "Chạm lần nữa để thêm một phần",
  "dd.tpl_single": "Khẩu vị · chọn một, miễn phí",
  "dd.tpl_multi": "Chọn nhiều",
  "dd.add_round": "Thêm · {amt}",
