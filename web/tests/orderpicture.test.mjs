@@ -3,7 +3,7 @@
 // under an item; the time on it and the name it is downloaded under.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extraText, pictureFile, stamp, totalLines } from '../src/views/manual/orderImage.ts'
+import { optLines, OPT_GAP, OPT_LINE, pictureFile, stamp, totalLines } from '../src/views/manual/orderImage.ts'
 import { lines } from '../src/canvasText.ts'
 
 const money = v => '₱' + (v / 100).toFixed(2)
@@ -42,9 +42,21 @@ test('a tax inside the prices is not a line; a typed total is the staff discount
   assert.deepEqual(totalLines(tt, false, money, say, '').map(l => l.label), ['[subtotal]', '[discount]', '[ck.staff_disc]'])
 })
 
-test('under the name: choices (two of one as ×2), tags, then the note', () => {
-  assert.equal(extraText([{ name: '大份' }, { name: '加蛋', n: 2 }, { name: '加菜', n: 1 }], ['少辣'], ' 不要葱 '), '大份，加蛋 ×2，加菜，少辣，不要葱')
-  assert.equal(extraText([], [], ''), '')
+test('under the name: a label a group, the extras one a line with their price', () => {
+  const w = s => [...s].length // one unit a character
+  const rows = [
+    { key: 'a', title: '杯型', value: '大杯' },
+    { key: 'b', title: '加料', value: [{ id: 1, label: '珍珠 ×1', qty: 1, amount: '₱15' }, { id: 2, label: '椰果 ×2', qty: 2 }] },
+    { key: 'n', title: '备注', value: '分两袋装', note: true },
+  ]
+  const laid = optLines(rows, 60, w, w)
+  assert.deepEqual(laid.map(l => l.text), [['大杯'], ['珍珠 ×1 · ₱15', '椰果 ×2'], ['分两袋装']])
+  assert.deepEqual(laid.map(l => l.list), [false, true, false])
+  assert.equal(laid[1].h, 2 * OPT_LINE + OPT_GAP)
+  // the label takes at most 42% of the width, the words wrap beside it
+  const long = optLines([{ key: 'x', title: '任选两款炸物和饮品', value: '地瓜条、鸡排、珍珠奶茶' }], 20, w, w)[0]
+  assert.equal(long.tagW, 8)
+  assert.deepEqual(long.text, ['地瓜条、鸡排、', '珍珠奶茶']) // no line starts with 、
 })
 
 test('the time in the store\'s zone', () => {

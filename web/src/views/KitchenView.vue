@@ -5,7 +5,9 @@ import { seqText } from '../seq'
 import '../seqWords'
 import './dine/strings'
 import '../officeStrings'
-import KitchenNote from './KitchenNote.vue'
+import ItemRows from './ItemRows.vue'
+import { savedRows } from '../itemRows'
+import { kitchenWords } from '../itemWords'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { both, locale, minutesSince, t, whenText } from '../i18n'
@@ -164,6 +166,8 @@ const manuals = ref<Record<number, { id: number; template: string }[]>>({})
 get<{ items: typeof manuals.value }>(`/work/training-items?branch=${bid}`).then(r => { manuals.value = r.items ?? {} }).catch(() => { /* the screen works without */ })
 const howTo = (it: OrderItem) => manuals.value[it.item_id]?.[0]?.template
 const card = ref<OrderItem | null>(null)
+// a line's choices as every page writes them (itemRows.ts), both names, no prices
+const kRows = (it: OrderItem) => savedRows(it, kitchenWords())
 const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_en)), ...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ')
 </script>
 
@@ -245,8 +249,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
                   <option v-for="s in stations.filter(s => s.active || s.id === it.station_id)" :key="s.id" :value="s.id">{{ t('move_to') }} {{ s.name }}</option>
                 </select>
               </div>
-              <div class="small" v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</div>
-              <KitchenNote :it="it" />
+              <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+              <ItemRows :rows="kRows(it)" size="lg" data-testid="line-notes" />
             </div>
             <span v-if="!it.needs_prep" class="tag">{{ t('no_prep') }}</span>
             <template v-else>
@@ -270,8 +274,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <div v-for="it in toServe(o)" :key="it.id" class="kline ready">
             <div class="grow">
               <div class="kname"><span v-if="it.rush_at" class="tag bad krush">{{ t('dd.k.rush') }}</span>{{ it.qty }} × {{ both(it.name, it.name_en) }}<span v-if="it.base_name" class="small muted" style="font-weight:400">（{{ it.base_name }}）</span></div>
-              <div class="small" v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</div>
-              <KitchenNote :it="it" />
+              <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+              <ItemRows :rows="kRows(it)" size="lg" data-testid="line-notes" />
             </div>
             <button class="btn small ok" @click="serve(it)">{{ t('serve') }}</button>
           </div>
@@ -303,9 +307,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <template v-else-if="o.packing_status === 'ready_to_pack'">
             <label v-for="it in live(o)" :key="it.id" class="check top">
               <input type="checkbox" :checked="check(o).ticked.has(it.id)" @change="tick(o, it)" />
-              <span><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b>
-                <span class="small muted" v-if="it.options.length"><br />{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</span>
-                <template v-if="it.note || it.note_tags?.length || it.gift"><br /><KitchenNote :it="it" inline /></template></span>
+              <div><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+                <ItemRows :rows="kRows(it)" size="lg" data-testid="line-notes" /></div>
             </label>
             <div class="row between"><span>{{ t('bags') }}</span>
               <span class="stepper"><button @click="check(o).bags = Math.max(1, check(o).bags - 1)">−</button><b>{{ check(o).bags }}</b><button class="fill" @click="check(o).bags++">+</button></span></div>
