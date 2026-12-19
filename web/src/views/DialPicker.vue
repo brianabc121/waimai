@@ -15,8 +15,8 @@ extend({
 })
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ modelValue: string; first?: string; label?: string; testid?: string }>()
-const emit = defineEmits<{ 'update:modelValue': [dial: string] }>()
+const props = defineProps<{ modelValue: string; first?: string; label?: string; testid?: string; country?: string }>()
+const emit = defineEmits<{ 'update:modelValue': [dial: string]; pick: [country: string] }>()
 
 const open = ref(false), q = ref('')
 const box = ref<HTMLInputElement | null>(null)
@@ -25,6 +25,8 @@ const picked = ref('')
 // a code set from outside (a saved number) that is not the picked country's:
 // the pick is forgotten, so the rows of that code are ticked (F12-16)
 watch(() => props.modelValue, d => { if (picked.value && CODES[picked.value] !== d) picked.value = '' })
+// the number box says which of the countries of a code its number is of
+watch(() => props.country, c => { if (c && CODES[c] === props.modelValue) picked.value = c }, { immediate: true })
 
 interface Row { cc: string; dial: string; name: string; en: string }
 const rows = computed<Row[]>(() => {
@@ -58,6 +60,7 @@ async function show() {
 function choose(r: Row) {
   picked.value = r.cc
   emit('update:modelValue', r.dial)
+  emit('pick', r.cc)
   open.value = false
 }
 </script>

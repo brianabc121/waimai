@@ -222,7 +222,7 @@ await page.waitForFunction(expected => document.querySelector('[data-testid=mo-s
 expect((await text(page, tid('mo-zone'))) !== '未知', true, 'the saved address has a zone before adding an item')
 expect(await text(page, tid('mo-address-fee')), savedFee, 'the form and the summary show the same base delivery fee')
 expect(await page.locator(tid('mo-line')).count(), 0, 'zone and base fee are visible with an empty cart')
-expect(await page.locator(tid('mo-phone')).inputValue(), '9175552046', 'phone of the found member')
+expect((await page.locator(tid('mo-phone')).inputValue()).replace(/\D/g, ''), '9175552046', 'phone of the found member')
 expect(await page.locator(tid('mo-name')).inputValue(), '陈小姐', 'name of the found member')
 if (!(await text(page, tid('mo-found'))).includes('本周')) throw new Error('member stats missing')
 await shot('manual-order-member-found')
@@ -256,7 +256,7 @@ step('room edits keep the pin and changing the delivery location invalidates it'
 await page.fill(tid('mo-member'), '999999')
 await page.press(tid('mo-member'), 'Tab')
 await page.waitForSelector(tid('mo-member-not-found'))
-expect(await page.locator(tid('mo-phone')).inputValue(), '9175552046', 'leaving the box with an unknown number keeps the member filled in')
+expect((await page.locator(tid('mo-phone')).inputValue()).replace(/\D/g, ''), '9175552046', 'leaving the box with an unknown number keeps the member filled in')
 step('an unknown number says so, and leaving the box clears nothing')
 
 // the desk shows who placed it

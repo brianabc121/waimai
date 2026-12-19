@@ -3,12 +3,14 @@
 // that has no account yet gets one when the code checks out.
 import { storePath } from '../site'
 import LangButton from './LangButton.vue'
-import DialPicker from './DialPicker.vue'
+import PhoneInput from './PhoneInput.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../api'
 import { loadCustomer, prettyPhone } from '../customer'
-import { browserCountry, dialOf, e164, HOME_DIAL, phoneOk as validPhone, SAMPLE, splitPhone } from '../dial'
+import { browserCountry } from '../dial'
+import type { PhoneResult } from '../phone'
+import { isPhoneCheck } from '../phoneMsg'
 import { mall, mallRegions } from '../mall'
 import { homeStore } from './me/me'
 import { extend, locale, pick, setLocale, t, sn } from '../i18n'
@@ -26,8 +28,6 @@ extend({
   'al.and': ['和', ' and '], 'al.privacy': ['《隐私政策》', 'Privacy Policy'],
   'al.need_agree': ['请先阅读并勾选同意协议', 'Please tick the box to agree first'],
   'al.login': ['登录', 'Log in'], 'al.logging': ['登录中…', 'Logging in…'], 'al.clear': ['清空', 'Clear'],
-  'al.e.phone': ['请输入正确的 +63 手机号，例如 917 555 0123', 'Enter a valid +63 mobile number, e.g. 917 555 0123'],
-  'al.e.phone_dial': ['请输入正确的 +{dial} 手机号', 'Enter a valid +{dial} mobile number'],
   'al.dial': ['手机号的国家或地区区号', 'Country code of the mobile number'],
   'al.e.code': ['验证码不对或已过期，请重新获取', 'That code is wrong or has expired. Get a new one.'],
   'al.e.wait': ['发送太频繁，请一分钟后再试', 'Please wait a minute before asking for another code'],
@@ -43,49 +43,39 @@ const store = ref<Storefront | null>(null)
 const tpl = computed(() => store.value?.templates?.delivery ?? defaultTemplate('delivery'))
 const name = computed(() => store.value ? sn(store.value.branch) : '')
 
-// The number used last time, with its own code. Otherwise the code starts on
-// the store's country, then on where the customer seems to be (see guessDial).
-const saved = splitPhone(localStorage.getItem('phone') || '')
-const dial = ref(saved?.dial ?? HOME_DIAL)
-const phone = ref(saved?.local ?? '')
-let dialSet = !!saved
+// The number used last time, with its own code. Otherwise the box starts on
+// the store's country, then on where the customer seems to be (see guessCountry).
+const saved = localStorage.getItem('phone') || ''
+const phone = ref(saved.startsWith('+') ? saved : '')
+const country = ref('')
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneRes = ref<PhoneResult | null>(null)
 const code = ref('')
 const agreed = ref(false)
 const sentTo = ref(''), devCode = ref(''), error = ref('')
 const wait = ref(0), busy = ref(false)
 let timer = 0
 
-// What is sent: the whole number, +<code><national number without a leading 0>.
-const phoneOk = computed(() => validPhone(dial.value, phone.value, true))
-const full = computed(() => e164(dial.value, phone.value))
-const phoneError = () => dial.value === HOME_DIAL ? t('al.e.phone') : t('al.e.phone_dial', { dial: dial.value })
-
-function pickDial(d: string) { dial.value = d; dialSet = true }
-// A whole number pasted or typed with its code (+86 138…, 0086 138…) moves the code to the picker.
-function takeCode() {
-  const v = phone.value.trim().replace(/^00/, '+')
-  if (!v.startsWith('+')) return
-  const sp = splitPhone(v)
-  if (sp && sp.local) { pickDial(sp.dial); phone.value = sp.local }
-}
+// What is sent: the whole number, E.164. Yellow (a range not seen yet) can still be sent.
+const phoneOk = computed(() => !!phone.value && !phoneRes.value?.error)
 
 // Without a store: the country of the store last visited or the place chosen
 // in the marketplace, then the browser's region when the platform has stores
 // there, then the country with the most stores.
-async function guessDial(): Promise<string> {
+async function guessCountry(): Promise<string> {
   const known = homeStore()?.country || mall.loc?.region?.country_code
-  if (known) return dialOf(known)
+  if (known) return known
   const countries = await mallRegions().catch(() => [])
   const mine = browserCountry()
   const c = countries.find(x => x.country_code === mine) ?? [...countries].sort((a, b) => b.stores - a.stores)[0]
-  return dialOf(c?.country_code)
+  return c?.country_code || 'PH'
 }
 
 function describe(e: unknown): string {
   if (!(e instanceof ApiError)) return String(e)
+  if (isPhoneCheck(e.code)) { phoneBox.value?.showError(e.code, e.details as never); return '' }
   switch (e.code) {
     case 'NETWORK': return t('offline')
-    case 'PHONE_INVALID': case 'VALIDATION': return phoneError()
     case 'OTP_INVALID': return t('al.e.code')
     case 'OTP_DAILY_LIMIT': return t('al.e.daily')
     case 'SMS_FAILED': return t('al.e.sms')
@@ -103,22 +93,21 @@ function countdown(n: number) {
 
 async function sendCode() {
   error.value = ''
-  takeCode()
-  if (!phoneOk.value) { error.value = phoneError(); return }
+  if (!phoneBox.value?.check()) return
   if (!agreed.value) { error.value = t('al.need_agree'); return }
   if (wait.value > 0 || busy.value) return
   busy.value = true
   try {
-    const r = await post<{ dev_code?: string }>('/otp/request', { phone: full.value })
-    sentTo.value = full.value
-    localStorage.setItem('phone', full.value)
+    const r = await post<{ dev_code?: string }>('/otp/request', { phone: phone.value })
+    sentTo.value = phone.value
+    localStorage.setItem('phone', phone.value)
     countdown(60)
     devCode.value = r.dev_code ?? ''
     code.value = r.dev_code ?? ''
   } catch (e) {
     error.value = describe(e)
     // A code sent less than a minute ago is still good: let them type it.
-    if (e instanceof ApiError && e.code === 'OTP_WAIT') { sentTo.value = full.value; countdown(60) }
+    if (e instanceof ApiError && e.code === 'OTP_WAIT') { sentTo.value = phone.value; countdown(60) }
   } finally { busy.value = false }
 }
 
@@ -127,7 +116,7 @@ async function login() {
   if (!agreed.value) { error.value = t('al.need_agree'); return }
   busy.value = true; error.value = ''
   try {
-    await post('/otp/verify', { phone: full.value, code: code.value })
+    await post('/otp/verify', { phone: phone.value, code: code.value })
     await loadCustomer(true)
     router.replace(next.value || (slug.value ? storePath(slug.value) : '/me'))
   } catch (e) {
@@ -146,9 +135,7 @@ function back() {
 onMounted(async () => {
   if (await loadCustomer(true)) { router.replace(next.value || (slug.value ? storePath(slug.value) : '/me')); return }
   if (slug.value) store.value = await get<Storefront>(`/stores/${slug.value}`).catch(() => null)
-  if (dialSet) return
-  const d = store.value ? dialOf(store.value.branch.country_code) : await guessDial()
-  if (!dialSet) dial.value = d
+  country.value = store.value?.branch.country_code || await guessCountry()
 })
 onBeforeUnmount(() => clearInterval(timer))
 </script>
@@ -170,11 +157,10 @@ onBeforeUnmount(() => clearInterval(timer))
       <form class="body" @submit.prevent="login">
         <h1>{{ t('al.title') }}</h1>
         <div class="small muted">{{ t('al.hint') }}</div>
-        <div class="inp">
-          <DialPicker :model-value="dial" :first="store?.branch.country_code" :label="t('al.dial')" testid="login-dial" @update:model-value="pickDial" />
-          <input v-model="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" :placeholder="SAMPLE[dial] ?? t('al.phone_ph')" data-testid="login-phone" @blur="takeCode" />
-          <button v-if="phone" type="button" class="x" :aria-label="t('al.clear')" @click="phone = ''">×</button>
-        </div>
+        <PhoneInput ref="phoneBox" v-model="phone" class="pinp" use="sms" required :country="country" :first="store?.branch.country_code" :label="t('al.phone_ph')"
+          :dial-label="t('al.dial')" testid="login-phone" dial-testid="login-dial" @result="r => phoneRes = r">
+          <template #end><button v-if="phone" type="button" class="x" :aria-label="t('al.clear')" @click="phone = ''">×</button></template>
+        </PhoneInput>
         <label class="inp">
           <input v-model="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :placeholder="t('al.code_ph')" data-testid="login-code"
             @input="code = code.replace(/[^0-9]/g, '')" />
@@ -207,6 +193,8 @@ onBeforeUnmount(() => clearInterval(timer))
 .inp { display: flex; align-items: center; gap: 10px; border: 1px solid #cfd4da; border-radius: 12px; height: 54px; padding: 0 14px; background: #fff; }
 .inp:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
 .inp input { border: 0; outline: 0; flex: 1; min-width: 0; font-size: 16px; padding: 0; background: none; height: 100%; }
+.pinp :deep(.pi-row) { gap: 10px; border-radius: 12px; height: 54px; padding: 0 14px; }
+.pinp :deep(.pi-row:focus-within) { box-shadow: 0 0 0 3px var(--brand-soft); }
 .x { border: 0; background: none; color: #9aa1ab; font-size: 22px; cursor: pointer; padding: 4px; }
 .act { border: 0; background: none; color: var(--brand); font-weight: 600; font-size: 15px; white-space: nowrap; cursor: pointer; padding: 6px 0; }
 .act.wait, .act:disabled { color: #9aa1ab; font-weight: 400; cursor: default; }

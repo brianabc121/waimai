@@ -969,7 +969,7 @@ func (a *App) StaffAddSeat(ctx context.Context, branchID, sessionID int64, idemK
 	if idemKey == "" || len(idemKey) > 100 {
 		return nil, ErrValidation("Idempotency-Key header is required")
 	}
-	if err := in.Member.clean(false); err != nil {
+	if err := a.cleanMember(ctx, a.DB, branchID, &in.Member, false); err != nil {
 		return nil, err
 	}
 	var out SeatResult

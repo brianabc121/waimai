@@ -324,7 +324,7 @@ func (a *App) AdminSaveMember(ctx context.Context, actor AdminActor, id int64, i
 		return nil, err
 	}
 	in.No = no
-	if err := in.clean(false); err != nil {
+	if err := a.cleanMember(ctx, a.DB, branchID, &in, false); err != nil {
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {

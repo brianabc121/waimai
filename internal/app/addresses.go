@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/phone"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -163,11 +164,20 @@ func (in *AddressInput) check() error {
 	for _, f := range []*string{&in.ContactName, &in.PlaceName, &in.PlaceAddress, &in.PlaceID, &in.Unit, &in.Note, &in.Wechat, &in.Telegram, &in.Line, &in.Whatsapp} {
 		*f = strings.TrimSpace(*f)
 	}
-	phone, err := normalizeContactPhone(in.Phone)
+	ph, err := normalizeContactPhone(in.Phone)
 	if err != nil {
 		return err
 	}
-	in.Phone = phone
+	in.Phone = ph
+	// WhatsApp is a number too, kept whole; one written without its code is
+	// of the country of the phone number (docs/PHONE_CHECK_DESIGN.md §5).
+	if in.Whatsapp != "" {
+		wa, err := phoneOf(in.Whatsapp, phone.Check(ph, homeCountry, phone.Contact).Country, phone.WhatsApp)
+		if err != nil {
+			return phoneField(err, "whatsapp")
+		}
+		in.Whatsapp = wa
+	}
 	n := func(s string) int { return len([]rune(s)) }
 	switch {
 	case in.ContactName == "" || n(in.ContactName) > 80:

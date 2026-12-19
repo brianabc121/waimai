@@ -5,15 +5,18 @@
 // store gets ready there until the owner opens it.
 import './signupStrings'
 import '../../orderKind'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../../api'
-import { countryName, dialOf, e164, HOME_DIAL, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } from '../../dial'
+import { countryName, dialOf, prettyPhone } from '../../dial'
+import { splitE164 } from '../../phone'
+import type { PhoneResult } from '../../phone'
+import { isPhoneCheck } from '../../phoneMsg'
 import { intlTag, locale, t } from '../../i18n'
 import { mallSpot } from '../../mall'
 import { mapsKey, type Region } from '../../maps'
 import { signedUp } from '../../session'
-import DialPicker from '../DialPicker.vue'
+import PhoneInput from '../PhoneInput.vue'
 import LangButton from '../LangButton.vue'
 import PlacePicker from '../PlacePicker.vue'
 import type { Picked } from '../../picked'
@@ -32,28 +35,22 @@ const error = ref(''), busy = ref(false)
 // hire_only_off: where a business may not sign up only to hire (docs/OPEN_HIRING_DESIGN.md §4.3)
 const cfg = ref<{ open: boolean; contact?: string; countries: string[]; approval: boolean; captcha_key?: string; hire_only_off?: string[] } | null>(null)
 const allowed = (cc: string) => !cfg.value?.countries.length || cfg.value.countries.includes(cc.toUpperCase())
-const dialAllowed = computed(() => !cfg.value?.countries.length || cfg.value.countries.some(cc => dialOf(cc) === dial.value))
+const dialAllowed = computed(() => !cfg.value?.countries.length || cfg.value.countries.some(cc => dialOf(cc) === (splitE164(phone.value)?.dial ?? '')))
 // From "My": the customer's number is already verified and is used as it is.
 const mine = reactive({ checked: false, phone: '', hasAccount: false })
 const asCustomer = computed(() => !!mine.phone)
 
 // ---- the first screen ----
-const dial = ref(HOME_DIAL)
-let dialSet = false
-function pickDial(d: string) { dial.value = d; dialSet = true }
+// phone is the whole number (E.164); the box starts on the country guessed.
+const country = ref('')
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneRes = ref<PhoneResult | null>(null)
 const phone = ref(''), code = ref(''), password = ref(''), name = ref(''), agreed = ref(false)
 const sentTo = ref(''), devCode = ref(''), wait = ref(0), sending = ref(false)
 const taken = ref(false)
 let timer = 0
-const full = computed(() => e164(dial.value, phone.value))
-const phoneOk = computed(() => validPhone(dial.value, phone.value, true))
-// A whole number typed with its code (+86 138…, 0086 138…) moves the code to the picker.
-function takeCode() {
-  const v = phone.value.trim().replace(/^00/, '+')
-  if (!v.startsWith('+')) return
-  const sp = splitPhone(v)
-  if (sp && sp.local) { dial.value = sp.dial; dialSet = true; phone.value = sp.local }
-}
+const full = computed(() => phone.value)
+const phoneOk = computed(() => !!phone.value && !phoneRes.value?.error)
 function countdown(n: number) {
   wait.value = n
   clearInterval(timer)
@@ -63,9 +60,9 @@ onBeforeUnmount(() => clearInterval(timer))
 
 function describe(e: unknown): string {
   if (!(e instanceof ApiError)) return String(e)
+  if (isPhoneCheck(e.code)) { void nextTick(() => phoneBox.value?.showError(e.code, e.details)); return '' }
   switch (e.code) {
     case 'NETWORK': return t('offline')
-    case 'PHONE_INVALID': return t('su.e.phone_bad')
     case 'PHONE_REGISTERED': taken.value = true; return t('su.e.phone_taken')
     case 'OTP_INVALID': return t('su.e.bad_code')
     case 'OTP_WAIT': return t('su.e.wait')
@@ -115,8 +112,7 @@ async function showCaptcha() {
 
 async function sendCode() {
   error.value = ''; taken.value = false
-  takeCode()
-  if (!phoneOk.value) { error.value = t('su.e.phone_bad'); return }
+  if (!phoneBox.value?.check()) return
   if (!dialAllowed.value) { error.value = t('su.e.not_here'); return }
   if (wait.value > 0 || sending.value) return
   sending.value = true
@@ -138,7 +134,6 @@ watch(full, f => { if (sentTo.value && f !== sentTo.value) { sentTo.value = ''; 
 
 function check1(): string {
   if (!asCustomer.value) {
-    if (!phoneOk.value) return t('su.e.phone_bad')
     if (!/^\d{6}$/.test(code.value)) return t('su.e.code')
   }
   if (password.value.length < 8) return t('su.e.password')
@@ -271,6 +266,7 @@ function check3(): string {
 }
 
 function next() {
+  if (step.value === 1 && !asCustomer.value && !phoneBox.value?.check()) { error.value = ''; return }
   const e = step.value === 1 ? check1() : check2()
   error.value = e
   if (!e) step.value++
@@ -326,7 +322,7 @@ async function create() {
   } catch (e) {
     error.value = describe(e)
     // The number or its code was the trouble: back to where they are typed.
-    if (e instanceof ApiError && ['OTP_INVALID', 'PHONE_REGISTERED', 'PHONE_INVALID', 'PHONE_NOT_VERIFIED'].includes(e.code)) {
+    if (e instanceof ApiError && (['OTP_INVALID', 'PHONE_REGISTERED', 'PHONE_NOT_VERIFIED'].includes(e.code) || isPhoneCheck(e.code))) {
       step.value = 1
       if (e.code === 'OTP_INVALID') code.value = ''
     }
@@ -344,7 +340,7 @@ onMounted(async () => {
   mine.checked = true
   cfg.value = await get<NonNullable<typeof cfg.value>>('/signup/config').catch(() => null)
   const cc = await guessCountry()
-  if (!dialSet) dial.value = dialOf(cc)
+  country.value = cc
   hasMap.value = !!(await mapsKey().catch(() => ''))
   if (!hasMap.value) {
     const r = await get<{ countries: string[] }>('/signup/where').catch(() => null)
@@ -393,12 +389,10 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
             <div class="banner ok" data-testid="su-verified">{{ t('su.verified', { phone: prettyPhone(mine.phone) }) }}</div>
           </template>
           <template v-else>
-            <label class="su-field"><span>{{ t('su.phone') }}</span>
-              <div class="su-inp">
-                <DialPicker :model-value="dial" :label="t('su.phone')" testid="su-dial" @update:model-value="pickDial" />
-                <input v-model="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" :placeholder="SAMPLE[dial] ?? ''" data-testid="su-phone" @blur="takeCode" />
-              </div>
-            </label>
+            <div class="su-field"><span>{{ t('su.phone') }}</span>
+              <PhoneInput ref="phoneBox" v-model="phone" class="su-pinp" use="sms" required :country="country" :label="t('su.phone')" :dial-label="t('su.phone')"
+                testid="su-phone" dial-testid="su-dial" @result="r => phoneRes = r" />
+            </div>
             <label class="su-field"><span>{{ t('su.code') }}</span>
               <div class="su-inp">
                 <input v-model="code" class="su-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :placeholder="t('su.code_ph')" data-testid="su-code"
@@ -522,6 +516,8 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
 .su-inp { display: flex; align-items: center; gap: 10px; border: 1px solid #d5d9de; border-radius: 10px; height: 50px; padding: 0 12px; background: #fff; }
 .su-inp:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
 .su-inp input { border: 0; outline: 0; flex: 1; min-width: 0; font-size: 16px; padding: 0; background: none; height: 100%; }
+.su-pinp :deep(.pi-row) { gap: 10px; border-color: #d5d9de; height: 50px; padding: 0 12px; }
+.su-pinp :deep(.pi-row:focus-within) { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
 .su-code { letter-spacing: .3em; font-variant-numeric: tabular-nums; }
 .su-act { border: 0; background: none; color: var(--brand); font-weight: 600; font-size: 14px; white-space: nowrap; cursor: pointer; padding: 6px 0; }
 .su-act:disabled { color: #9aa1ab; font-weight: 400; cursor: default; }

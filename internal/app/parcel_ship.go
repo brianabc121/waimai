@@ -229,7 +229,7 @@ func (a *App) StaffRequestPacking(ctx context.Context, branchID, memberID int64,
 			return err
 		}
 		if m.Phone == "" {
-			return Err(http.StatusUnprocessableEntity, "PHONE_REQUIRED", "the member needs a phone number")
+			return Err(http.StatusUnprocessableEntity, "PHONE_EMPTY", "the member needs a phone number")
 		}
 		id, err := a.requestPacking(ctx, tx, b, br, m, m.Phone, in, actor)
 		if err != nil {

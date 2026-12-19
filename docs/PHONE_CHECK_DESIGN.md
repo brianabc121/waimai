@@ -1,6 +1,6 @@
 # 全平台号码校验和整理 · 方案 v0.1
 
-> **状态（2026-12-20）：落实中** · brian 选“全按推荐落实”（Q1–Q12 全 A），分两批，每批一个 PR、CI 过了合并 · 方案 PR #525 · 全部文档见[总目录](README.md)。
+> **状态（2026-12-20）：部分落实** · brian 选“全按推荐落实”（Q1–Q12 全 A），分两批，每批一个 PR、CI 过了合并 · 方案 PR #525 · **第一批已落实**（号码模块、号码框、顾客端、外卖下单、会员资料，见第 18 节）· 第二批（其余号码框、显示、数据库约束）还没做 · 全部文档见[总目录](README.md)。
 
 > 2026-12-19 brian：“给我为平台新增一个号码监测和格式化的功能，在所有需要输入号码的地方，如果用户输入错误的号码能够提示用户号码输入是否有误。或者如用户输入的是 +639668029171 的时候能够自动格式化成 +6309668029171 这种格式。先给我调研下业内专家的做法，再给我写一份设计方案和效果图。”
 >
@@ -232,3 +232,27 @@ Telegram、LINE、微信是账号不是号码，不在这次范围。平台后�
 - 短信国家白名单（防刷国际短信），以后有需要再加。
 - 在一段文字里找号码（广场藏号码、发给模型前遮号码）换成号码库的找号码功能。
 - Telegram、LINE、微信账号格式检查。
+
+## 18. 落实记录
+
+### 第一批（2026-12-20）
+
+**后端**
+- `internal/phone`：`Check(raw, country, use)` 和 `Normalize`，四种用途 `SMS / Contact / WhatsApp / Business`（搜索用 `Normalize`）。红色原因码 `EMPTY NOT_NUMBER NO_COUNTRY TOO_SHORT TOO_LONG BAD_LENGTH NOT_MOBILE`，黄色 `UNKNOWN_RANGE OTHER_COUNTRY LANDLINE`，灰色 `DIGITS INTL_PREFIX TRUNK_ZERO DOUBLE_CODE`。
+- 少几位、多几位：位数按号码库“通用号码”的可能位数自己判断（前后端同一条规则；号码库自带的“只能本地拨”会让两边说法不同）；在末尾补或去 1–3 位试成有效号码，位数本来就可能时只认试出来的手机号。
+- `internal/app/phone.go`：`phoneOf`（保存时用，错误回 `422 PHONE_<原因>`，details 带 `country`、`need`、`suggest`、`suggest_country`）、`phoneField`（一张表有两个号码时 details 加 `field`，如 `whatsapp`、`contact_whatsapp`）、`lookupPhone`（按号码找人）、`storeCountry`（店员打的不带区号的号码按店铺国家读）。
+- 改走新模块：顾客登录和验证码、注册、找回密码、绑定手机、收货地址（电话和 WhatsApp）、订单改资料（店员和顾客，电话和 WhatsApp）、粘贴识别里的号码、会员资料和代客下单（按店铺国家）、预约/课程/场地/服务台登记会员、按号码找会员和顾客、聊天定位和“已注册平台账号”提示。`PHONE_INVALID`、`PHONE_REQUIRED` 删掉，`normalizeE164`、`memberPhone` 删掉。
+
+**前端**
+- `web/src/phone.ts`（`checkPhone`，和后端同一套算法）、`web/src/phoneMsg.ts`（红黄灰绿四种文案，11 种语言）、`web/src/views/PhoneInput.vue`（区号按钮 + 一个框，边打边分组，带区号粘贴自动换区号，离开时检查，红色改对后变绿 2 秒，`check()` 给表单提交前用，`showError()` 显示后端退回的原因）。
+- `libphonenumber-js` 1.13.19（max 元数据和手机号示例）只打进号码框那一块，压缩后约 65 KB，没有号码框的页面不加载。
+- 换了号码框的页面：登录、商家注册、找回密码、绑定手机、收货地址（电话和 WhatsApp）、店员改订单资料、顾客改订单资料、外卖下单（修了“+63 0966…”原样存成 +6309668029171 的问题）、会员资料。
+- `dial.ts` 里旧的手写规则（`phoneOk`、`localDigits`、`e164`、`SAMPLE`）删掉，只留区号表和国家名；店员看订单时 WhatsApp 按号码写法显示。
+
+**测试**
+- 共用测试集 `internal/phone/testdata/cases.json`：手写 43 条（brian 的例子、DITO 0895、座机、分机、泰缅高棉阿拉伯数字、零宽字符、别国号码、意大利保留 0 等）加 27 个常用国家各 30 种写法共 810 条，Go（`internal/phone`）和前端（`web/tests/phone.test.mjs`）都必须全对。随机 6960 个号码两边比对 6955 个一致，5 个是两个号码库版本的号段差别（老挝 30x、中国 852x、新西兰）。
+- 端到端测试里号码框的值按数字比对（框里现在有分组空格），错误看号码框下面的 `<testid>-bad`。
+
+### 第二批（还没做）
+
+其余号码框（预约、课程、场地、排队、充值套餐、退款验证码、员工、总部、供应商、集运、店铺设置、平台后台）、搜索框和平台券名单、开放接口和平台推单（`customer_phone_raw`）、各处显示（本地写法、外国号码标国家、拨号和 WhatsApp 链接、导出为文本）、数据库约束、演示数据。

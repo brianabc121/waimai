@@ -556,7 +556,7 @@ func pastePhone(raw, country string, mobile bool) (string, bool) {
 	}
 	home := dialCodes[strings.ToUpper(country)]
 	if home == "" {
-		home = customerCountryCode
+		home = dialCodes[homeCountry]
 	}
 	var dial string
 	var locals []string
@@ -589,9 +589,9 @@ func pastePhone(raw, country string, mobile bool) (string, bool) {
 		if !ok {
 			continue
 		}
-		e := "+" + dial + l
 		// what a rider's number must be (the address form checks it the same way)
-		if _, err := normalizeContactPhone(e); err != nil {
+		e, err := normalizeContactPhone("+" + dial + l)
+		if err != nil {
 			continue
 		}
 		return e, true
