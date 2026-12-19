@@ -2,7 +2,7 @@
 // balance, the other side of it, and the closed days of the books. The
 // platform sees everything, a store its own accounts. Texts are [zh, en].
 import { get } from './api'
-import { csvCell } from './csv'
+import { csvCell, csvPhone } from './csv'
 import { orderNoText } from './orderNo'
 import { extend } from './i18n'
 
@@ -43,7 +43,7 @@ export function ledgerCSV(rows: LedgerRow[], label: (k: string) => string): stri
   const lines = rows.map(r => [r.posting_id, r.journal_id, r.at, label('wl.k.' + r.kind), label('wl.a.' + r.account_kind), r.store_name,
     r.customer_id || '', r.phone, r.currency, (r.amount / 100).toFixed(2), (r.balance / 100).toFixed(2), r.public_no || r.order_id || '',
     orderNoText(r.order_no), r.refund_id || '', r.topup_id || '', r.cashout_id || '', r.by, r.approved_by, r.note,
-    r.counter.map(c => `${label('wl.a.' + c.account_kind)} ${(c.amount / 100).toFixed(2)}`).join('; ')].map(csvCell).join(','))
+    r.counter.map(c => `${label('wl.a.' + c.account_kind)} ${(c.amount / 100).toFixed(2)}`).join('; ')].map((v, i) => i === 7 ? csvPhone(String(v)) : csvCell(v)).join(','))
   return '﻿' + [head.join(','), ...lines].join('\n')
 }
 

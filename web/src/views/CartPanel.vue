@@ -10,8 +10,14 @@ import ItemRows from './ItemRows.vue'
 import { cartRows } from '../itemWords'
 import NotePicker from './NotePicker.vue'
 import { giftsOf } from '../gifts'
+import NoteMemoryChips from './NoteMemoryChips.vue'
+import CustomerMemoryManage from './CustomerMemoryManage.vue'
+import { customerMemory, loadCustomerMemory } from '../customerMemory'
+import { memShown } from '../noteMemory'
 
-const props = defineProps<{ store: Storefront; items: Map<number, Item>; currency: string; orderable: (it: Item) => boolean }>()
+// memory: a signed-in customer, offered 我常写的 when writing a line's note
+// (docs/NOTE_MEMORY_DESIGN.md §6.3)
+const props = defineProps<{ store: Storefront; items: Map<number, Item>; currency: string; orderable: (it: Item) => boolean; memory?: boolean }>()
 const emit = defineEmits<{ empty: [] }>()
 
 const baskets = computed(() => {
@@ -52,7 +58,10 @@ const noting = ref<{ key: string; note: string; tags: number[] } | null>(null)
 const noteOf = (l: CartLine) => itemNote(props.items.get(l.item_id))
 function startNote(l: CartLine) {
   noting.value = noting.value?.key === l.key ? null : { key: l.key, note: l.note, tags: [...(l.note_tags ?? [])] }
+  if (noting.value && props.memory) void loadCustomerMemory()
 }
+const memOf = (l: CartLine) => memShown(customerMemory.value, 'item', { itemId: l.item_id, skip: (noteOf(l)?.tags ?? []).flatMap(x => [x.name, x.name_en, mn(x)]) })
+const memItem = ref<CartLine | null>(null) // 管理 open for this line's item
 function saveNote(l: CartLine) {
   if (!noting.value) return
   const n = noteOf(l)
@@ -84,6 +93,8 @@ function saveNote(l: CartLine) {
           <ItemRows :rows="cartRows(items.get(l.item_id), l.option_ids, l.note_tags, l.note, currency)" tid="cart" />
           <div v-if="noting?.key === l.key" class="cnote" data-testid="cart-note-edit">
             <NotePicker v-if="noteOf(l)?.tags.length" v-model="noting.tags" :groups="[noteOf(l)!]" />
+            <NoteMemoryChips v-if="memory" v-model="noting.note" pill manage :label="t('nm.c.mine')" :mine="memOf(l)" :max="noteOf(l)?.max_chars ?? 50"
+              @manage="memItem = l" />
             <input v-model="noting.note" :maxlength="noteOf(l)?.max_chars ?? 50" :placeholder="notePlaceholder(noteOf(l))" data-testid="cart-note-in" @keydown.enter.prevent="saveNote(l)" />
             <button class="btn small primary" data-testid="cart-note-save" @click="saveNote(l)">{{ t('nt.done') }}</button>
           </div>
@@ -111,6 +122,7 @@ function saveNote(l: CartLine) {
       <div v-if="baskets.length" data-testid="basket-subtotal" class="sub"><span>{{ t('sf.basket_subtotal') }}</span><b>{{ money(sum(lines), currency) }}</b></div>
       <div v-if="!baskets.length || used > 1" data-testid="cart-subtotal" class="sub"><span>{{ baskets.length ? t('sf.all_baskets') : t('subtotal') }}</span><b>{{ money(sum(cart.lines), currency) }}</b></div>
     </div>
+    <CustomerMemoryManage v-if="memItem" :fields="['item', 'order']" :item-id="memItem.item_id" :item-name="name(memItem)" @close="memItem = null" />
   </div>
 </template>
 

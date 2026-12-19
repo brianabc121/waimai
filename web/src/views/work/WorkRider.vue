@@ -17,6 +17,8 @@ import { multiBrand } from '../../brands'
 import type { MyCash, Order, PayChannel, PayOptions } from '../../types'
 import { channelName } from '../../checkout'
 import { contactApps, contactName, contactPhone } from '../../addresses'
+import { telHref } from '../../dial'
+import { shopPhone } from '../../phoneText'
 import { shrink } from '../../photo'
 import { duty, flush, loadDuty, openAppSettings, setDuty, track } from './duty'
 import { native } from './native'
@@ -415,7 +417,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <!-- on the way, then at the door -->
         <template v-else>
           <div class="card stack">
-            <div><b style="font-size:16px">{{ contactName(cur) }}</b>
+            <div><b style="font-size:16px">{{ contactName(cur) }}</b> <span v-if="contactPhone(cur)" class="muted" data-testid="rider-phone">{{ shopPhone(contactPhone(cur)) }}</span>
               <div class="wk-addr"><AddrText :o="cur" />
                 <ZoneTag v-if="cur.zone_name" :name="cur.zone_name" :color="cur.zone_color" />
                 <span v-if="cur.zone_distance_m" class="tag warn">{{ t('outside_zone', { n: cur.zone_distance_m }) }}</span></div>
@@ -424,7 +426,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div v-if="cur.address_note" class="banner warn small" style="margin-top:6px">{{ t('wk.customer_note') }}：{{ cur.address_note }}</div></div>
             <div class="row">
               <a class="btn grow" :href="mapUrl(cur)" target="_blank" rel="noopener" data-act="navigate">{{ t('navigate') }}</a>
-              <a class="btn grow" :href="'tel:' + contactPhone(cur)">{{ t('call') }}</a>
+              <a class="btn grow" :href="telHref(contactPhone(cur))">{{ t('call') }}</a>
             </div>
             <div v-if="contactApps(cur).length || cur.address_photo" class="small" data-testid="rider-contact">
               <span v-for="c in contactApps(cur)" :key="c.field">{{ c.label }} <b>{{ c.value }}</b>　</span>

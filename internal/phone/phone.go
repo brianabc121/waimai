@@ -134,6 +134,18 @@ func digitOf(r rune) (rune, bool) {
 	return 0, false
 }
 
+// Digits is the digits of raw in 0-9, whatever script they were typed in
+// (０９１７, ๐๙๑๗ → 0917); everything else is left out. For search boxes.
+func Digits(raw string) string {
+	out := make([]rune, 0, len(raw))
+	for _, r := range raw {
+		if d, ok := digitOf(r); ok {
+			out = append(out, d)
+		}
+	}
+	return string(out)
+}
+
 // separators people put between digits; anything else (a letter, a word)
 // makes the text not a number.
 const separators = "-‐‑‒–—―−﹣－()（）[]［］.．/／·・'"
@@ -480,4 +492,33 @@ func Normalize(raw, region string) string {
 		return ""
 	}
 	return r.E164
+}
+
+// International is a number kept whole (+6621234567) written with its code
+// and spaces, as anyone anywhere reads it ("+66 2 123 4567"; pages the server
+// writes itself, docs/PHONE_CHECK_DESIGN.md §9). Anything else is as it is.
+func International(e164 string) string {
+	if !strings.HasPrefix(e164, "+") {
+		return e164
+	}
+	n, err := parse(e164, "ZZ")
+	if err != nil {
+		return e164
+	}
+	return phonenumbers.Format(n, phonenumbers.INTERNATIONAL)
+}
+
+// Local is a number kept whole as it is dialled at home in its country, the
+// digits only ("+8613800000000" → "13800000000", "+639171234567" →
+// "09171234567"): for an address a seller's shop reads in that country.
+// Anything else is as it is.
+func Local(e164 string) string {
+	if !strings.HasPrefix(e164, "+") {
+		return e164
+	}
+	n, err := parse(e164, "ZZ")
+	if err != nil {
+		return e164
+	}
+	return Digits(phonenumbers.Format(n, phonenumbers.NATIONAL))
 }

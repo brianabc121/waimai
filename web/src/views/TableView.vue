@@ -14,10 +14,14 @@ import { giftsOf } from '../gifts'
 import BillLines from './BillLines.vue'
 import DineMenu from './DineMenu.vue'
 import TotalsTable from './TotalsTable.vue'
+import { customer, loadCustomer } from '../customer'
+import { customerMemoryStale } from '../customerMemory'
 
 const props = defineProps<{ code?: string }>()
 const ipad = !props.code
 const via = ipad ? '?via=device' : ''
+// a phone signed in gets the notes it wrote before (常用备注, Q5); a tablet is nobody's
+if (!ipad) void loadCustomer()
 
 type Phase = 'loading' | 'ready' | 'idle' | 'not_open' | 'closed' | 'bad_code' | 'pair' | 'offline' | 'soon'
 const phase = ref<Phase>('loading')
@@ -95,6 +99,7 @@ async function submit(lines: BatchLine[], expectedTotal: number, key: string, no
     bill.value = await post<Bill>('/table-sessions/current/batches' + via, { items: lines, expected_total: expectedTotal, lang: locale.value, note_tag_ids: noteTagIds },
       { 'Idempotency-Key': key })
     menu.value?.clear()
+    customerMemoryStale()
     notice.value = t('sent_ok'); tab.value = 'bill'
   } catch (e) {
     // the menu read again may fail too (the wifi): the button comes back
@@ -161,7 +166,7 @@ const liveCount = computed(() => bill.value?.order.items.filter(i => i.prep_stat
         <div class="section" v-if="store.branch.paused" style="padding-bottom:0"><div class="banner warn">{{ t('paused') }}</div></div>
         <div class="section" v-if="store.dine_promotions?.length" style="padding-bottom:0" data-test="dine-promos">
           <div class="banner warn"><b>{{ t('ck.dine_offers') }}</b> · {{ store.dine_promotions.map(p => promoLabel(p, cur)).join(' · ') }}</div></div>
-        <DineMenu ref="menu" :categories="store.categories" :currency="cur" :busy="busy" :layout="tpl.layout" :deal-of="giftDeal"
+        <DineMenu ref="menu" :categories="store.categories" :currency="cur" :busy="busy" :layout="tpl.layout" :deal-of="giftDeal" :memory="!ipad && customer.verified"
           :order-notes="(store.order_notes ?? []).filter(n => n.modes.includes('dine_in'))"
           :storage-key="`table-cart:${ipad ? 'ipad' : code}:${bill.session_id}`" @submit="submit">
           <template #notice><div v-if="error" class="banner bad">{{ error }}</div></template>

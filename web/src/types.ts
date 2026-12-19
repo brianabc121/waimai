@@ -2,6 +2,8 @@ import type { ParcelInfo, ParcelPoint } from './parcel'
 import type { HandoffOrder } from './handoffCheck'
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
+  // the phone's extension, kept apart ("转 12")
+  phone_ext?: string
   timezone: string; currency: string; tax_rate_bp: number; tax_inclusive: boolean; service_charge_bp: number
   packaging_fee: number; min_order_amount: number; accept_timeout_minutes: number; addon_confirm_minutes?: number
   delivery_enabled: boolean; pickup_enabled: boolean; paused: boolean
@@ -308,7 +310,7 @@ export interface Order {
   shift_day?: string; shift_id?: number; shift_name?: string; shift_color?: string
   // the brand it was placed under (docs/MULTI_BRAND_DESIGN.md §6)
   brand_id?: number; brand_name?: string; brand_color?: string
-  customer_name: string; customer_phone: string; zone_name: string; zone_color?: string; address_line: string; address_unit: string
+  customer_name: string; customer_phone: string; customer_phone_raw?: string; zone_name: string; zone_color?: string; address_line: string; address_unit: string
   // the leading part of address_line that names the place (a tower, a mall), and Google's id of it
   place_name?: string; place_id?: string
   // from the saved address: who to call (may differ from the account that ordered), other ways to reach them, a photo of the door
@@ -561,7 +563,10 @@ export interface Post { kind: 'station' | 'packing' | 'rider' | 'warehouse' | 'p
   // a parcel store's post kept to one warehouse or pickup point, and someone from a partner (sees marks, not customers)
   warehouse_id?: number; warehouse_name?: string; point_id?: number; point_name?: string; partner?: boolean }
 // role is back-office access (owner, manager, cashier, staff); posts say what the person works on.
-export interface BranchRole { branch_id: number; branch_name: string; slug: string; currency: string; role: string; posts: Post[]; perms?: string[]; platforms?: boolean; brand_ids?: number[] | null; brands?: BrandRef[]
+export interface BranchRole { branch_id: number; branch_name: string; slug: string; currency: string
+  // where the store is (ISO, "PH"): a number its staff type without the code is of this country
+  country?: string
+  role: string; posts: Post[]; perms?: string[]; platforms?: boolean; brand_ids?: number[] | null; brands?: BrandRef[]
   // the store's merchant; via: the role comes from its head office (docs/CHAIN_DESIGN.md §5)
   merchant_id?: number; via?: '' | 'boss' | 'admin' | 'area'
   // preparing: the store is getting ready, not open yet (docs/MERCHANT_SIGNUP_DESIGN.md §6)

@@ -5,6 +5,7 @@ import { get, post } from '../api'
 import { both, money, t, whenText } from '../i18n'
 import type { Order } from '../types'
 import { contactApps, contactName, contactPhone } from '../addresses'
+import { shopPhone } from '../phoneText'
 import TotalsTable from './TotalsTable.vue'
 import './dine/strings'
 import { useRoute } from 'vue-router'
@@ -119,7 +120,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <p v-if="o.relay_id" data-testid="ticket-relay"><b>{{ t('od.relay_from', { title: o.relay_title ?? '' }) }}</b></p>
     <p><b>{{ t(o.service_type) }}</b> · {{ new Date(o.created_at).toLocaleString(undefined, { timeZone: o.timezone || undefined }) }}</p>
     <p v-if="o.service_type === 'dine_in'" data-testid="ticket-table"><b>{{ t('table') }} {{ o.table_name }}</b><template v-if="o.table_tags?.length"> · {{ o.table_tags.join(' · ') }}</template></p>
-    <p v-else>{{ contactName(o) }} · {{ contactPhone(o) }}
+    <p v-else>{{ contactName(o) }} · {{ shopPhone(contactPhone(o) || o.customer_phone_raw) }}
       <template v-for="c in contactApps(o)" :key="c.field"><br />{{ c.label }} {{ c.value }}</template></p>
     <p v-if="o.service_type === 'delivery'"><AddrText :o="o" :lead="o.zone_name ? o.zone_name + ' · ' : ''" /><br v-if="o.address_note" />{{ o.address_note }}</p>
     <p v-if="orderNoteText(o)"><b>{{ t('order_note') }}: {{ orderNoteText(o) }}</b></p>

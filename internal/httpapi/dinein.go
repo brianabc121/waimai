@@ -349,6 +349,11 @@ func (s *Server) guestBatch(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	// a phone that scanned the code while signed in: its notes are kept for
+	// the customer (常用备注, Q5); a tablet's are nobody's
+	if acc.Mode == "qr" {
+		in.Customer = s.customerID(c)
+	}
 	bill, err := s.App.AddBatch(c, acc.SessionID, acc.Mode, c.GetHeader("Idempotency-Key"), in, app.Actor{Type: "guest"})
 	if err != nil {
 		fail(c, err)

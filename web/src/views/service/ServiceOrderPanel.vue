@@ -8,6 +8,7 @@ import ZoneTag from '../ZoneTag.vue'
 import { computed, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { can } from '../../session'
 import type { Order, OrderItem } from '../../types'
 import { canServe, chosenText, closedSvc, feeLines, goodsLines, hm, optText, serviceLines, svcStatusText, svcTone } from '../../service'
@@ -141,7 +142,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
       </div>
       <OrderNoLine :no="o.order_no" />
       <div class="who">{{ o.customer_name || t('bk.walkin_guest') }}<span v-if="o.member_no" class="muted"> · {{ t('bk.member_no', { no: o.member_no }) }}</span>
-        <span v-if="o.customer_phone" class="muted"> · {{ o.customer_phone }}</span><span class="muted"> · {{ fromWhere }}</span></div>
+        <span v-if="o.customer_phone" class="muted"> · {{ shopPhone(o.customer_phone) }}</span><span class="muted"> · {{ fromWhere }}</span></div>
       <div class="when">{{ hm(o.service.starts_at, tz) }}–{{ hm(o.service.ends_at, tz) }}
         <span v-if="o.service.checked_in_at" class="muted"> · {{ t('bk.arrived_at', { time: hm(o.service.checked_in_at, tz) }) }}</span>
         <span v-if="o.service.guests > 1" class="muted"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</span></div>

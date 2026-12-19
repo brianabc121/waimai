@@ -37,9 +37,15 @@ func TestWebsiteLeads(t *testing.T) {
 	bad(func(in *app.LeadInput) { in.ContactName = "" })
 	bad(func(in *app.LeadInput) { in.CountryCode = "" })
 	bad(func(in *app.LeadInput) { in.CountryCode = "MYS" })
-	bad(func(in *app.LeadInput) { in.Phone = "12345" })
-	bad(func(in *app.LeadInput) { in.Phone = "call me 12345678" })
 	bad(func(in *app.LeadInput) { in.StoreType = "bar" })
+	// a number is checked as everywhere (docs/PHONE_CHECK_DESIGN.md)
+	for raw, code := range map[string]string{"12345": "PHONE_TOO_SHORT", "call me 12345678": "PHONE_NOT_NUMBER"} {
+		in := ok
+		in.Wants = append([]string(nil), ok.Wants...)
+		in.Phone = raw
+		_, err := a.SubmitLead(ctx, in)
+		wantCode(t, err, code)
+	}
 	bad(func(in *app.LeadInput) { in.StoreCount = "3" })
 	bad(func(in *app.LeadInput) { in.Wants = []string{"catering"} })
 	bad(func(in *app.LeadInput) { in.IMKind = "qq" })
@@ -79,7 +85,7 @@ func TestWebsiteLeads(t *testing.T) {
 		t.Fatalf("website applications: %+v", l)
 	}
 	got := l.Items[0]
-	if got.StoreName != "河马小馆" || got.Phone != "+60 12-345 6789" || got.CountryCode != "MY" || got.City != "Kuala Lumpur" ||
+	if got.StoreName != "河马小馆" || got.Phone != "+60123456789" || got.CountryCode != "MY" || got.City != "Kuala Lumpur" ||
 		got.CustomerID != 0 || got.AccountPhone != "" || got.Status != "pending" || got.Lead == nil {
 		t.Fatalf("application: %+v", got)
 	}
@@ -125,7 +131,7 @@ func TestWebsiteLeads(t *testing.T) {
 
 	// at most LeadsPerHour new ones an hour from everyone together
 	_, err = a.DB.Exec(ctx, `INSERT INTO merchant_applications (source, store_name, contact_name, phone)
-		SELECT 'website', 'x', 'y', '+63 900 000 ' || g FROM generate_series(1, $1) g`, app.LeadsPerHour)
+		SELECT 'website', 'x', 'y', '+63900' || lpad(g::text, 7, '0') FROM generate_series(1, $1) g`, app.LeadsPerHour)
 	noErr(t, err)
 	other := ok
 	other.Phone = "+63 917 000 0001"

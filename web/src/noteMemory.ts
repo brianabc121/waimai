@@ -22,6 +22,8 @@ export interface NoteMemory {
   table?: MemRow[]
   order: MemRow[]
   inner?: MemRow[]
+  // a customer's 记住我写的备注 (Q10); staff have none
+  remember?: boolean
 }
 
 // How many a note shows (§5); the rest are in 管理.

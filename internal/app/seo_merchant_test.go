@@ -24,7 +24,7 @@ func TestSEOMerchantTab(t *testing.T) {
 		noErr(t, err)
 	}
 	exec(`UPDATE branches SET country_code='TH', currency='THB', city='Bangkok', district='Sukhumvit', address='1 Sukhumvit Rd',
-		phone='+66 2 123 4567', open_time='10:00', close_time='22:00' WHERE id=$1`, s.branchID)
+		phone='+6621234567', open_time='10:00', close_time='22:00' WHERE id=$1`, s.branchID)
 	var brandID int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, s.branchID).Scan(&brandID))
 	own, err := a.StoreHome(ctx, brandID, "https://order.test")

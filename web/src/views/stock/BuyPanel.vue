@@ -12,6 +12,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, newKey, post } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { qtyNum, qtyText, stockError, type StockDoc, type StockOverview, unitLabel } from '../../stock'
 import { dayText, daysText, docSupplier, orderPill, supplierName, termsText, type BuyPerson, type SuggestGroup, type Supplier } from '../../stockBuy'
 import OrderSheet from './OrderSheet.vue'
@@ -289,7 +290,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
         <div v-for="s in suppliers" :key="s.id" class="row between srow" data-testid="supplier-row" :data-supplier="supplierName(s)">
           <div class="grow"><b>{{ supplierName(s) }}</b>
             <div class="small muted">{{ termsText(s) }} · {{ daysText(s.deliver_days) }}<span v-if="s.next_delivery"> · {{ t('kc.b.next', { day: dayText(s.next_delivery) }) }}</span>
-              · {{ t('kc.b.s.items_n', { n: s.items.length }) }}<span v-if="s.phone"> · {{ s.phone }}</span><span v-if="s.chat"> · {{ t('kc.b.s.chat.' + s.chat) }}</span></div></div>
+              · {{ t('kc.b.s.items_n', { n: s.items.length }) }}<span v-if="s.phone"> · {{ shopPhone(s.phone) }}</span><span v-if="s.chat"> · {{ t('kc.b.s.chat.' + s.chat) }}</span></div></div>
           <span class="row acts">
             <span v-if="s.due_late" class="ox-pill bad">{{ t('kc.b.p.late') }}</span><span v-else-if="s.due_soon" class="ox-pill warn">{{ t('kc.b.p.soon') }}</span>
             <span v-if="s.due" class="ox-money" data-testid="supplier-due">{{ t('kc.b.d.due', { amount: money(s.due, cur) }) }}</span>

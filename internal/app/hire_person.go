@@ -1033,8 +1033,8 @@ func (a *App) HirePersons(ctx context.Context, q, filter string) ([]HirePosterPe
 		SELECT c.id, coalesce(nullif(c.nickname, ''), s.poster_name, ''), c.phone, s.country, s.city, s.open, s.total, s.applies, s.hired, s.reports, s.blocks, s.removed,
 			c.hire_off_until, s.last, s.live_in
 		FROM s JOIN customers c ON c.id = s.customer_id
-		WHERE ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR s.poster_name ILIKE '%' || $1 || '%' OR c.phone LIKE '%' || $1 || '%')`+where+`
-		ORDER BY (c.hire_off_until > now()) DESC NULLS LAST, s.reports + s.blocks DESC, s.open DESC, s.last DESC LIMIT 300`, strings.TrimSpace(q))
+		WHERE ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR s.poster_name ILIKE '%' || $1 || '%' OR `+phoneHas("c.phone", "$2")+`)`+where+`
+		ORDER BY (c.hire_off_until > now()) DESC NULLS LAST, s.reports + s.blocks DESC, s.open DESC, s.last DESC LIMIT 300`, strings.TrimSpace(q), phoneSearch(q))
 	if err != nil {
 		return nil, err
 	}

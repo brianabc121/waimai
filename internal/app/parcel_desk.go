@@ -431,9 +431,9 @@ func (a *App) DeskParcels(ctx context.Context, branchID int64, f DeskFilter) ([]
 		if len(q) > 40 {
 			return nil, ErrValidation("search too long")
 		}
-		args = append(args, strings.ToUpper(q))
-		n := len(args)
-		phone := ` OR m.phone LIKE '%' || $` + strconv.Itoa(n) + ` || '%'`
+		args = append(args, strings.ToUpper(q), phoneSearch(q))
+		n := len(args) - 1
+		phone := ` OR ` + phoneHas("m.phone", "$"+strconv.Itoa(len(args)))
 		if f.Scope.Partner {
 			phone = ""
 		}

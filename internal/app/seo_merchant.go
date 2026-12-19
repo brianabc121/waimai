@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/phone"
 )
 
 // SameAsKeys are a brand's pages elsewhere, in the order the tab shows them.
@@ -232,7 +234,7 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 	if br.OpenTime == br.CloseTime {
 		hours = "24h"
 	}
-	out.NAP = strings.Join(nonEmpty(br.Name, br.Address, br.Phone, hours), " · ")
+	out.NAP = strings.Join(nonEmpty(br.Name, br.Address, phone.International(br.Phone), hours), " · ")
 
 	// an order of the main brand may name no brand
 	rows, err = a.DB.Query(ctx, `SELECT came_from, count(*) FROM orders

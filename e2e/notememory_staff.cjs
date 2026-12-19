@@ -1,7 +1,7 @@
 // 常用备注 for staff (docs/NOTE_MEMORY_DESIGN.md, batch 1): what a staff member
 // wrote by hand comes back under 常用 for them. At the dine-in desk a table
 // opened with 其他 written, 盐酥鸡's note and a round note written by hand and
-// sent; next round 盐酥鸡's sheet offers this item's phrases first, a tap puts
+// sent; next round 盐酥鸡's sheet offers this item's phrases, a tap puts
 // one in the box; 我常写 offers the round note; 管理 lists them and ✕ takes one
 // out. A pickup taken with an order note and a staff note: the delivery desk
 // offers both, and 盐酥鸡's phrases from the dine-in desk on its line. Another
@@ -92,7 +92,7 @@ expect(has(mem.item, crisp, chicken.id) && has(mem.item, mild, chicken.id) && ha
   'kept: ' + JSON.stringify(mem))
 step(`round 1 sent: ${crisp}，${mild} on 盐酥鸡, 整轮备注 ${early}, 这桌备注 ${kids} are the cashier's now`)
 
-// 2. next round: 盐酥鸡's 常用 has them first, a tap puts one in the box
+// 2. next round: 盐酥鸡's 常用 has them, a tap puts one in the box
 if (await pad.locator(tid('dd-back')).count()) await pad.click(tid('dd-back'))
 await pad.click(tid(`dd-table-${table}`))
 await pad.click(tid('dd-add'))
@@ -103,12 +103,13 @@ sheet = sheetOf(pad)
 await sheet.waitFor()
 await sheet.locator(`${tid('dd-opt')}:has-text("微辣")`).click()
 const mine = sheet.locator(tid('nm-mine'))
-const first = (await texts(mine)).slice(0, 2)
-expect(first.includes(crisp) && first.includes(mild), '盐酥鸡 offers its own first: ' + JSON.stringify(await texts(mine)))
+// the cashier's own are all there (by use; other scripts write for the demo cashier too)
+const own = await texts(mine)
+expect(own.includes(crisp) && own.includes(mild), '盐酥鸡 offers its own: ' + JSON.stringify(own))
 await mine.filter({ hasText: mild }).click()
 expect(await sheet.locator(tid('dd-note-in')).inputValue() === mild, 'a tap on 常用 puts it in the box')
 await shot(pad, 'nm01-sheet')
-step(`盐酥鸡's 常用: ${first.join('、')} first; a tap put ${mild} in the box`)
+step(`盐酥鸡's 常用 offers ${crisp} and ${mild}; a tap put ${mild} in the box`)
 
 // 3. 管理: the cashier's own list; ✕ takes 少辣 out of every item
 await sheet.locator(tid('nm-manage')).click()

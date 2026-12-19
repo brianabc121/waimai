@@ -2,10 +2,14 @@
 // "我的 → 隐私设置" (docs/FEED_PLAZA_DESIGN.md §9.2, 效果图 05): who sees the
 // customer's page, whether it shows their city and the stores they ordered
 // from; whether search engines may show what they write (docs/SEO_DESIGN.md
-// §8.5); the block list, the community record and rules, closing the account.
-import { onMounted, reactive, ref } from 'vue'
+// §8.5); whether the notes they write are kept to tap again (常用备注,
+// docs/NOTE_MEMORY_DESIGN.md §7, Q10); the block list, the community record
+// and rules, closing the account.
+import { computed, onMounted, reactive, ref } from 'vue'
 import { t } from '../../i18n'
 import { myBlocks, myPrivacy, plazaError, savePrivacy, type Privacy } from '../../plaza'
+import { loadCustomer } from '../../customer'
+import { customerMemory, loadCustomerMemory, setRememberNotes } from '../../customerMemory'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 
@@ -18,8 +22,17 @@ onMounted(async () => {
     Object.assign(p, pv)
     blocked.value = bl.people.length + bl.brands.length
   } catch (e) { error.value = plazaError(e) }
+  if (await loadCustomer()) await loadCustomerMemory(true)
   ready.value = true
 })
+const keepNotes = computed(() => customerMemory.value?.remember !== false)
+async function saveNotes(e: Event) {
+  const box = e.target as HTMLInputElement
+  error.value = ''
+  if (!(await setRememberNotes(box.checked))) { box.checked = keepNotes.value; error.value = t('nm.c.save_failed'); return }
+  saved.value = true
+  clearTimeout(timer); timer = window.setTimeout(() => { saved.value = false }, 1600)
+}
 let timer = 0
 async function save() {
   error.value = ''
@@ -50,6 +63,9 @@ const tiers = ['all', 'month', 'self'] as const
       </div>
       <div class="card me-rows">
         <label class="sw"><span>{{ t('pz.search_ok') }}<small>{{ t('pz.search_ok_sub') }}</small></span><input v-model="p.search" type="checkbox" role="switch" data-testid="privacy-search" @change="save" /></label>
+      </div>
+      <div v-if="customerMemory" class="card me-rows">
+        <label class="sw"><span>{{ t('nm.c.keep') }}<small>{{ t('nm.c.keep_sub') }}</small></span><input :checked="keepNotes" type="checkbox" role="switch" data-testid="privacy-notes" @change="saveNotes" /></label>
       </div>
       <div class="card me-rows">
         <router-link to="/me/blocks" data-testid="privacy-blocks">{{ t('pz.blocklist') }}<span class="v">{{ t('pz.people_n', { n: blocked }) }} ›</span></router-link>

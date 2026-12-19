@@ -7,13 +7,19 @@
 // last: the store's tags and a box to type in. Choices the store picked to
 // start with (中杯) come picked; a choice that adds time says so. The price
 // at the bottom follows the choices. Used by the store page and the table menu.
-import { computed, reactive } from 'vue'
+// A signed-in customer (memory) gets 我常写的 above the box: the phrases they
+// wrote before, this item's first (docs/NOTE_MEMORY_DESIGN.md §6.3).
+import { computed, onMounted, reactive, ref } from 'vue'
 import { money, mn, mt, t } from '../i18n'
 import { blocks, minsOf, notePlaceholder, presets, rule, tagRule, tagsMissing, type Block } from '../notes'
 import type { Item, OptionGroup } from '../types'
 import NotePicker from './NotePicker.vue'
+import NoteMemoryChips from './NoteMemoryChips.vue'
+import CustomerMemoryManage from './CustomerMemoryManage.vue'
+import { customerMemory, loadCustomerMemory } from '../customerMemory'
+import { memShown } from '../noteMemory'
 
-const props = defineProps<{ item: Item; currency: string }>()
+const props = defineProps<{ item: Item; currency: string; memory?: boolean }>()
 const emit = defineEmits<{ add: [optionIds: number[], qty: number, note: string, tags: number[]]; close: [] }>()
 
 // chosen counts each option: 1 normally, more for several portions
@@ -51,6 +57,14 @@ const mins = computed(() => {
   const all = new Map(props.item.groups.flatMap(g => g.options).map(o => [o.id, o.extra_min ?? 0]))
   return optionIds.value.reduce((s, id) => s + (all.get(id) ?? 0), 0)
 })
+
+// 我常写的: none of the store's own tags of this note
+const memOpen = ref(false)
+onMounted(() => { if (props.memory) void loadCustomerMemory() })
+function mine(b: Block): string[] {
+  if (!props.memory || b.kind === 'group') return []
+  return memShown(customerMemory.value, 'item', { itemId: props.item.id, skip: b.notes.tags.flatMap(x => [x.name, x.name_en, mn(x)]) })
+}
 
 function add() {
   if (missing.value) return
@@ -94,6 +108,8 @@ function add() {
           <div v-else class="cs-block cs-note" data-testid="sheet-item-note">
             <div class="row between"><h3>{{ mn(b.notes) }}</h3><span class="muted small">{{ t('nt.chars', { n: [...st.note].length, max: b.notes.max_chars ?? 50 }) }}</span></div>
             <NotePicker v-if="b.notes.tags.length" v-model="st.tags" :groups="[b.notes]" bare />
+            <NoteMemoryChips v-if="memory" v-model="st.note" class="cs-mem" pill manage :label="t('nm.c.mine')" :mine="mine(b)"
+              :max="b.notes.max_chars ?? 50" @manage="memOpen = true" />
             <textarea v-model="st.note" rows="2" :maxlength="b.notes.max_chars ?? 50" :placeholder="notePlaceholder(b.notes)" data-testid="sheet-note"></textarea>
           </div>
         </template>
@@ -106,6 +122,7 @@ function add() {
         </button>
       </div>
     </div>
+    <CustomerMemoryManage v-if="memOpen" :fields="['item', 'order']" :item-id="item.id" :item-name="mn(item)" @close="memOpen = false" />
   </div>
 </template>
 
@@ -113,6 +130,7 @@ function add() {
 .cs-block h3 { margin: 0 0 6px; overflow-wrap: anywhere; min-width: 0; }
 .cs-block .row > .small { flex: none; }
 .cs-block + .cs-block { border-top: 1px solid var(--line); padding-top: 10px; }
+.cs-mem { margin-top: 8px; }
 .cs-note textarea { width: 100%; margin-top: 8px; resize: vertical; font: inherit; }
 .opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .opt.off { opacity: .5; }

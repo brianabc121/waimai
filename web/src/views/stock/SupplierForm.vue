@@ -6,7 +6,10 @@
 // is the main supplier of the item, whose suggestions it gets). Shared by
 // the merchant's stores. 菜市场 / 零买 has no name and is paid on the spot.
 import { computed, reactive, ref } from 'vue'
-import { post, put } from '../../api'
+import { ApiError, post, put } from '../../api'
+import { storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { t, toMinor } from '../../i18n'
 import { finePrice, qtyNum, stockError, toMilli, type StockOverview, unitLabel } from '../../stock'
 import { CHATS, dayName, LANG_CHOICES, WEEKDAYS, type Supplier } from '../../stockBuy'
@@ -17,7 +20,7 @@ const emit = defineEmits<{ close: []; saved: [number] }>()
 const s = props.supplier
 interface Row { stock_item_id: number; code: string; name: string; unit_id: number; min_qty: string; main: boolean; last: number | null }
 const f = reactive({
-  name: s?.name ?? '', contact: s?.contact ?? '', phone: s?.phone ?? '', chat: s?.chat ?? '', chat_id: s?.chat_id ?? '', lang: s?.lang ?? '',
+  name: s?.name ?? '', contact: s?.contact ?? '', phone: s?.phone ?? '', phone_ext: s?.phone_ext ?? '', chat: s?.chat ?? '', chat_id: s?.chat_id ?? '', lang: s?.lang ?? '',
   terms: s?.terms ?? 'cash', terms_days: s?.terms_days || 30, deliver_days: s?.deliver_days ?? 0, order_before: s?.order_before ?? '',
   min_amount: s?.min_amount ? String(s.min_amount / 100) : '', note: s?.note ?? '',
   items: (s?.items ?? []).map((x): Row => ({ stock_item_id: x.stock_item_id, code: x.code, name: x.name, unit_id: x.unit_id ?? 0,
@@ -37,15 +40,21 @@ function add(ev: Event) {
   f.items.push({ stock_item_id: id, code: '', name: '', unit_id: (it.units.find(u => u.buy_default) ?? it.units[0])?.id ?? 0, min_qty: '', main: true, last: null })
 }
 
+// the supplier's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function save() {
   if (!market.value && !f.name.trim()) { error.value = t('kc.b.s.name'); return }
+  if (f.phone && phoneBox.value && !phoneBox.value.check()) return
   error.value = ''; busy.value = true
   const body = { ...f, min_amount: toMinor(f.min_amount), terms_days: f.terms === 'month' ? Number(f.terms_days) : 0,
     items: f.items.map(r => ({ stock_item_id: r.stock_item_id, code: r.code, name: r.name, unit_id: r.unit_id || null, min_qty: toMilli(r.min_qty), main: r.main })) }
   try {
     const r = s ? await put<{ id: number }>(`${props.base}/stock/suppliers/${s.id}`, body) : await post<{ id: number }>(`${props.base}/stock/suppliers`, body)
     emit('saved', r.id)
-  } catch (e) { error.value = stockError(e) } finally { busy.value = false }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = stockError(e)
+  } finally { busy.value = false }
 }
 </script>
 
@@ -59,7 +68,7 @@ async function save() {
         <div class="grid2">
           <label v-if="!market" class="field"><span>{{ t('kc.b.s.name') }}</span><input v-model="f.name" maxlength="60" required data-testid="supplier-name" /></label>
           <label class="field"><span>{{ t('kc.b.s.contact') }}</span><input v-model="f.contact" maxlength="40" /></label>
-          <label class="field"><span>{{ t('kc.b.s.phone') }}</span><input v-model="f.phone" maxlength="30" inputmode="tel" data-testid="supplier-phone" /></label>
+          <div class="pfield"><span>{{ t('kc.b.s.phone') }}</span><PhoneInput ref="phoneBox" v-model="f.phone" v-model:ext="f.phone_ext" use="business" :country="storeCountry()" :label="t('kc.b.s.phone')" testid="supplier-phone" /></div>
           <label class="field"><span>{{ t('kc.b.s.chat') }}</span>
             <select v-model="f.chat" data-testid="supplier-chat"><option value="">{{ t('kc.b.s.chat_none') }}</option>
               <option v-for="c in CHATS" :key="c" :value="c">{{ t('kc.b.s.chat.' + c) }}</option></select></label>

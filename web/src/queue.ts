@@ -38,6 +38,8 @@ export interface PublicGroup { id: number; letter: string; preset: string; label
 export interface QueueCall { number: string; people: number; table: string; calls: number; at: string }
 export interface QueuePublic {
   slug: string; store: string; store_en: string; logo: string; open: boolean; paused: boolean
+  // where the store is (ISO): the number box starts there
+  country?: string
   // the store is getting ready (docs/MERCHANT_SIGNUP_DESIGN.md §6.1): no numbers to take yet
   preparing?: boolean
   groups: PublicGroup[]; calling: QueueCall[]; skipped: string[]
