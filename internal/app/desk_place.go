@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/phone"
 	"github.com/brianabc121/waimai/internal/safeurl"
 )
 
@@ -38,18 +39,23 @@ type DeskLocation struct {
 // DeskChatLocation is the last location the customer with this phone number
 // sent this store in its chat within a day; nil when there is none (or it
 // was cleared, or its key is gone).
-func (a *App) DeskChatLocation(ctx context.Context, branchID int64, phone string) (*DeskLocation, error) {
-	phone = strings.TrimSpace(phone)
-	if !memberPhoneRe.MatchString(phone) {
+func (a *App) DeskChatLocation(ctx context.Context, branchID int64, raw string) (*DeskLocation, error) {
+	cc, err := storeCountry(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	// the number as staff typed it (0966 802 9171), as the account keeps it
+	ph := phone.Normalize(raw, cc)
+	if ph == "" {
 		return nil, nil
 	}
 	var id int64
 	var sealed []byte
 	var at time.Time
-	err := a.DB.QueryRow(ctx, `SELECT l.id, l.sealed, l.created_at FROM chat_locations l JOIN customers c ON c.id = l.customer_id
+	err = a.DB.QueryRow(ctx, `SELECT l.id, l.sealed, l.created_at FROM chat_locations l JOIN customers c ON c.id = l.customer_id
 		WHERE l.branch_id=$1 AND c.phone=$2 AND l.cleared_at IS NULL AND l.sealed IS NOT NULL
 			AND l.created_at > now() - make_interval(secs => $3)
-		ORDER BY l.created_at DESC LIMIT 1`, branchID, phone, chatLocationFresh.Seconds()).Scan(&id, &sealed, &at)
+		ORDER BY l.created_at DESC LIMIT 1`, branchID, ph, chatLocationFresh.Seconds()).Scan(&id, &sealed, &at)
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -68,13 +74,17 @@ func (a *App) DeskChatLocation(ctx context.Context, branchID int64, phone string
 // (PlaceStaffOrder links it by phone, and a later sign-in takes the ones
 // placed before), so the order desk asks staff to check the number they
 // typed (brian 2026-12-16). Only yes or no: nothing of the account.
-func (a *App) PhoneIsCustomer(ctx context.Context, phone string) (bool, error) {
-	phone = memberPhone(phone)
-	if !memberPhoneRe.MatchString(phone) {
+func (a *App) PhoneIsCustomer(ctx context.Context, branchID int64, raw string) (bool, error) {
+	cc, err := storeCountry(ctx, a.DB, branchID)
+	if err != nil {
+		return false, err
+	}
+	p := phone.Normalize(raw, cc)
+	if p == "" {
 		return false, nil
 	}
 	var ok bool
-	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE phone=$1)`, phone).Scan(&ok)
+	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE phone=$1)`, p).Scan(&ok)
 	return ok, err
 }
 

@@ -130,8 +130,9 @@ func TestPhoneIsCustomer(t *testing.T) {
 	for _, c := range []struct {
 		phone string
 		want  bool
-	}{{phone, true}, {" " + phone[:6] + " " + phone[6:] + " ", true}, {"+639170000997", false}, {"x", false}, {"", false}} {
-		has, err := a.PhoneIsCustomer(ctx, c.phone)
+	}{{phone, true}, {" " + phone[:6] + " " + phone[6:] + " ", true}, {"0" + phone[3:], true}, {"+63 0" + phone[3:], true},
+		{"+639170000997", false}, {"x", false}, {"", false}} {
+		has, err := a.PhoneIsCustomer(ctx, s.branchID, c.phone)
 		noErr(t, err)
 		if has != c.want {
 			t.Fatalf("%q: account %v, want %v", c.phone, has, c.want)
@@ -150,7 +151,7 @@ func TestPhoneIsCustomer(t *testing.T) {
 	// a closed account gives its number up
 	_, err = a.DB.Exec(ctx, `UPDATE customers SET phone = 'closed:' || id, closed_at = now() WHERE id=$1`, cust)
 	noErr(t, err)
-	has, err := a.PhoneIsCustomer(ctx, phone)
+	has, err := a.PhoneIsCustomer(ctx, s.branchID, phone)
 	noErr(t, err)
 	if has {
 		t.Fatal("a closed account still has the number")

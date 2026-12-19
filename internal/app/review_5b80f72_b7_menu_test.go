@@ -271,7 +271,7 @@ func TestReviewB7StaffAccount(t *testing.T) {
 	wantCode(t, a.UpdateStaff(ctx, c.b2, c.rider1, app.StaffPatch{Active: &off}, c.boss), "STAFF_HAS_DELIVERIES")
 
 	bad, typed := "call me", "0917 123 4567"
-	wantCode(t, a.UpdateStaff(ctx, c.b2, c.rider1, app.StaffPatch{Phone: &bad}, c.boss), "PHONE_INVALID")
+	wantCode(t, a.UpdateStaff(ctx, c.b2, c.rider1, app.StaffPatch{Phone: &bad}, c.boss), "PHONE_NOT_NUMBER")
 	noErr(t, a.UpdateStaff(ctx, c.b2, c.rider1, app.StaffPatch{Phone: &typed}, c.boss))
 	var phone string
 	var detail []byte

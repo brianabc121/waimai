@@ -281,7 +281,7 @@ func TestCustomerAccount(t *testing.T) {
 	if s := anon.want(200, "", "GET", "/customer/session", nil); s["verified"] != false {
 		t.Fatalf("anonymous session: %v", s)
 	}
-	anon.want(422, "PHONE_INVALID", "POST", "/otp/request", map[string]string{"phone": "+86 138 0013 800"})
+	anon.want(422, "PHONE_TOO_SHORT", "POST", "/otp/request", map[string]string{"phone": "+86 138 0013 800"})
 
 	cust := verifiedCustomer(t)
 	s := cust.want(200, "", "GET", "/customer/session", nil)
@@ -1138,7 +1138,13 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/addresses", addr(14.555, 121.025))
 	bad := addr(14.555, 121.025)
 	bad["phone"] = "12345"
-	cust.want(422, "PHONE_INVALID", "POST", "/customer/addresses", bad)
+	cust.want(422, "PHONE_TOO_SHORT", "POST", "/customer/addresses", bad)
+	// WhatsApp is a number too: checked, and the error says it is WhatsApp's.
+	bad = addr(14.555, 121.025)
+	bad["whatsapp"] = "0917"
+	if e := cust.want(422, "PHONE_TOO_SHORT", "POST", "/customer/addresses", bad); e["error"].(map[string]any)["details"].(map[string]any)["field"] != "whatsapp" {
+		t.Fatalf("whatsapp refused: %v", e)
+	}
 	bad = addr(14.555, 121.025)
 	bad["unit"] = ""
 	cust.want(422, "VALIDATION", "POST", "/customer/addresses", bad)
@@ -1150,7 +1156,7 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	}
 	cust.want(200, "", "DELETE", "/customer/addresses/"+fmt.Sprint(int64(cust.want(200, "", "GET", "/customer/addresses", nil)["addresses"].([]any)[0].(map[string]any)["id"].(float64))), nil)
 	abroad["phone"] = "+86 12"
-	cust.want(422, "PHONE_INVALID", "POST", "/customer/addresses", abroad)
+	cust.want(422, "PHONE_TOO_SHORT", "POST", "/customer/addresses", abroad)
 	// The store says which other ways to reach the customer it asks for; none at first.
 	if got := anon.want(200, "", "GET", "/stores/"+f.slug, nil)["branch"].(map[string]any)["contact_fields"].([]any); len(got) != 0 {
 		t.Fatalf("a new store asks for %v", got)
@@ -1168,7 +1174,7 @@ func TestMapZonesOverHTTP(t *testing.T) {
 		t.Fatalf("kept: %v", got)
 	}
 	near := cust.want(200, "", "POST", "/customer/addresses", addr(14.555, 121.025))
-	if near["is_default"] != true || near["phone"] != "+639175550123" {
+	if near["is_default"] != true || near["phone"] != "+639175550123" || near["whatsapp"] != "+639175550123" {
 		t.Fatalf("the first address is the default: %v", near)
 	}
 	far := cust.want(200, "", "POST", "/customer/addresses", addr(14.60, 121.025))

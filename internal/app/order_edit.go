@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/phone"
 )
 
 // Changing an order's details after it was placed (docs/ORDER_EDIT_DESIGN.md),
@@ -683,14 +685,29 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	if err := text(FieldName, in.CustomerName, 80, "customer_name"); err != nil {
 		return err
 	}
+	// numbers as they are kept; one without its code is of the store's country
+	cc := ""
+	if in.ContactPhone != nil || in.ContactWhatsapp != nil {
+		var err error
+		if cc, err = storeCountry(ctx, tx, o.BranchID); err != nil {
+			return err
+		}
+	}
 	if in.ContactPhone != nil {
-		p := memberPhone(*in.ContactPhone)
-		if !memberPhoneRe.MatchString(p) {
-			return Err(http.StatusUnprocessableEntity, "PHONE_REQUIRED", "a phone number is required")
+		p, err := phoneOf(*in.ContactPhone, cc, phone.Contact)
+		if err != nil {
+			return err
 		}
 		if err := text(FieldPhone, &p, 20, "contact_phone"); err != nil {
 			return err
 		}
+	}
+	if in.ContactWhatsapp != nil && strings.TrimSpace(*in.ContactWhatsapp) != "" {
+		p, err := phoneOf(*in.ContactWhatsapp, cc, phone.WhatsApp)
+		if err != nil {
+			return phoneField(err, "contact_whatsapp")
+		}
+		in.ContactWhatsapp = &p
 	}
 	for _, x := range []struct {
 		field, col string

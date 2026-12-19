@@ -12,7 +12,9 @@ import { money, t } from '../i18n'
 import { amountMinor } from '../amountText'
 import { currentRole } from '../session'
 import { stableKey } from '../retry'
-import { dialOf, e164, splitPhone } from '../dial'
+import { splitE164 } from '../phone'
+import type { PhoneResult } from '../phone'
+import { isPhoneCheck } from '../phoneMsg'
 import { joined } from '../maps'
 import { keepsName } from '../place'
 import { zoneAt } from '../manualAddress'
@@ -23,6 +25,7 @@ import type { EditQuote, Order, OrderEdit, Storefront, Zone } from '../types'
 import type { Picked } from '../picked'
 import AddrText from './AddrText.vue'
 import ZoneTag from './ZoneTag.vue'
+import PhoneInput from './PhoneInput.vue'
 import PlaceDesk from './PlaceDesk.vue'
 
 const props = defineProps<{ order: Order }>()
@@ -38,16 +41,18 @@ onMounted(async () => {
 const why = (f: string) => win.value?.fields[f] ?? ''
 const open = (f: string) => !!win.value && !win.value.why && why(f) === ''
 
-// the phone is typed after the code of the number it replaces
+// the numbers are kept whole (+639171234567); a new one without its code is
+// of the country of the number it replaces, else of the store's
 const phoneNow = o.contact_phone || o.customer_phone
-const split = splitPhone(phoneNow)
-const dial = split?.dial ?? dialOf(undefined)
+const phoneCountry = computed(() => splitE164(phoneNow)?.country || shop.value?.branch.country_code || 'PH')
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null), waBox = ref<InstanceType<typeof PhoneInput>[]>([])
+const phoneRes = ref<PhoneResult | null>(null), waRes = ref<PhoneResult | null>(null)
 const IM = ['wechat', 'telegram', 'line', 'whatsapp'] as const
 type Im = typeof IM[number]
 const im = (k: Im) => (o[`contact_${k}`] ?? '') as string
 
 const was = {
-  customer_name: o.customer_name, phone: split ? split.local : phoneNow,
+  customer_name: o.customer_name, phone: phoneNow,
   wechat: im('wechat'), telegram: im('telegram'), line: im('line'), whatsapp: im('whatsapp'),
   address_unit: o.address_unit, address_note: o.address_note, note: o.note, scheduled_for: o.scheduled_for ?? '',
 }
@@ -159,15 +164,11 @@ const zoneName = (z: string) => z || t('oe.m.outside')
 const zoneTint = computed(() => zones.value.find(z => z.id === win.value?.zone_id)?.color ?? o.zone_color)
 
 // ---- what changed ----
-const phoneValue = () => {
-  const s = f.phone.trim()
-  return s.startsWith('+') ? '+' + s.replace(/\D/g, '') : e164(dial, s)
-}
 const changes = computed(() => {
   const out: { field: string; from: string; to: string }[] = []
   const add = (field: string, from: string, to: string) => { if (from.trim() !== to.trim()) out.push({ field, from, to: to.trim() }) }
   add('customer_name', was.customer_name, f.customer_name)
-  if (f.phone.trim() !== was.phone.trim()) out.push({ field: 'contact_phone', from: phoneNow, to: phoneValue() })
+  if (f.phone.trim() !== was.phone.trim()) out.push({ field: 'contact_phone', from: phoneNow, to: f.phone.trim() })
   for (const k of IM) add('contact_' + k, was[k], f[k])
   if (placeChanged.value) out.push({ field: 'address_line', from: o.address_line, to: place.value!.line.trim() })
   add('address_unit', was.address_unit, f.address_unit)
@@ -197,7 +198,7 @@ const told = computed(() => {
 const key = stableKey()
 // a new place is saved once the server has worked out what it does
 const placeReady = computed(() => !placeChanged.value || (!!quote.value && !quoting.value && !quoteError.value && (!feeAsk.value || fee.value != null)))
-const canSave = computed(() => !busy.value && changes.value.length > 0 && !!f.reason && (f.reason !== 'other' || !!f.reason_note.trim()) && placeReady.value)
+const canSave = computed(() => !busy.value && changes.value.length > 0 && !(changed('contact_phone') && phoneRes.value?.error) && !(changed('contact_whatsapp') && waRes.value?.error) && !!f.reason && (f.reason !== 'other' || !!f.reason_note.trim()) && placeReady.value)
 async function save() {
   if (!canSave.value) return
   const body: Record<string, unknown> = { expected_version: o.version, reason: f.reason, reason_note: f.reason_note.trim() }
@@ -222,6 +223,7 @@ async function save() {
 function problem(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message
   const d = (e.details ?? {}) as Record<string, string>
+  if (isPhoneCheck(e.code)) { (d.field === 'contact_whatsapp' ? waBox.value[0] : phoneBox.value)?.showError(e.code, e.details); return '' }
   switch (e.code) {
     case 'VERSION_CONFLICT': return t('conflict')
     case 'OUT_OF_ZONE': return t('oe.out_of_zone')
@@ -257,11 +259,14 @@ const nameOf = (f: string) => visit && f === 'address_line' ? t('oe.home.address
               <input v-model="f.customer_name" maxlength="80" :disabled="!open('customer_name')" data-testid="oe-name" />
               <small v-if="why('customer_name')" class="muted">{{ whyText(o, 'customer_name', why('customer_name')) }}</small></label>
             <label class="field" :class="{ chg: changed('contact_phone') }"><span>{{ fieldName('contact_phone') }}<i v-if="changed('contact_phone')">{{ t('oe.was', { s: phoneNow }) }}</i></span>
-              <span class="oe-phone"><b v-if="split">+{{ dial }}</b><input v-model="f.phone" inputmode="tel" maxlength="24" :disabled="!open('contact_phone')" data-testid="oe-phone" /></span>
+              <PhoneInput ref="phoneBox" v-model="f.phone" class="oe-phone" required :country="phoneCountry" :first="shop?.branch.country_code" :label="fieldName('contact_phone')"
+                :disabled="!open('contact_phone')" testid="oe-phone" @result="r => phoneRes = r" />
               <small v-if="why('contact_phone')" class="muted">{{ whyText(o, 'contact_phone', why('contact_phone')) }}</small></label>
-            <label v-for="k in IM.filter(k => win!.contact_fields.includes(k))" :key="k" class="field" :class="{ chg: changed('contact_' + k) }">
+            <component :is="k === 'whatsapp' ? 'div' : 'label'" v-for="k in IM.filter(k => win!.contact_fields.includes(k))" :key="k" class="field" :class="{ chg: changed('contact_' + k) }">
               <span>{{ fieldName('contact_' + k) }}<i v-if="changed('contact_' + k)">{{ t('oe.was', { s: valueText('x', was[k]) }) }}</i></span>
-              <input v-model="f[k]" maxlength="100" :disabled="!open('contact_' + k)" :data-testid="'oe-' + k" /></label>
+              <PhoneInput v-if="k === 'whatsapp'" ref="waBox" v-model="f.whatsapp" class="oe-phone" use="whatsapp" :country="phoneCountry" :first="shop?.branch.country_code"
+                :label="fieldName('contact_whatsapp')" :disabled="!open('contact_whatsapp')" testid="oe-whatsapp" @result="r => waRes = r" />
+              <input v-else v-model="f[k]" maxlength="100" :disabled="!open('contact_' + k)" :data-testid="'oe-' + k" /></component>
             <div class="small muted" data-testid="oe-account">{{ t('oe.account', { s: [o.customer_phone || contactName(o), memberNo ? t('oe.member', { n: memberNo }) : ''].filter(Boolean).join(' · ') }) }}</div>
           </section>
 
@@ -387,8 +392,8 @@ const nameOf = (f: string) => visit && f === 'address_line' ? t('oe.home.address
 .field.chg input, .field.chg textarea, .field.chg select { background: #fff8db; border-color: #e5b93c; }
 .field.chg > div:first-of-type { background: #fff8db; }
 .field small { display: block; margin-top: 3px; }
-.oe-phone { display: flex; align-items: center; gap: 6px; }
-.oe-phone input { flex: 1; }
+.field.chg .oe-phone :deep(.pi-row) { background: #fff8db; border-color: #e5b93c; }
+.oe-phone :deep(.pi-row input) { border: 0; background: none; padding: 0; }
 .oe-picker { position: fixed; inset: 0; z-index: 70; background: #fff; }
 .oe-zone-pick { width: auto; min-width: 160px; }
 .oe-money { border: 1px solid #e5b93c; background: #fffbeb; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }

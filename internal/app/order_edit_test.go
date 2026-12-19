@@ -94,7 +94,7 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressUnit: sp(" 12B "), Reason: "typo"}, p.staff)
 	wantCode(t, err, "NOTHING_CHANGED")
 	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{ContactPhone: sp("12"), Reason: "typo"}, p.staff)
-	wantCode(t, err, "PHONE_REQUIRED")
+	wantCode(t, err, "PHONE_TOO_SHORT")
 
 	o, err = a.Accept(ctx, o.ID, 0, p.staff)
 	noErr(t, err)

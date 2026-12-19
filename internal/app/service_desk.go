@@ -1117,7 +1117,7 @@ func (a *App) startTicket(ctx context.Context, branchID int64, in DeskStartInput
 		var out BookedOrder
 		anon := t.Phone == ""
 		if !anon {
-			if err := bi.Member.clean(false); err != nil {
+			if err := a.cleanMember(ctx, tx, branchID, &bi.Member, false); err != nil {
 				anon, bi.Member = true, MemberInput{}
 			}
 		}
