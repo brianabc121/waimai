@@ -150,6 +150,7 @@ type Quote struct {
 	ServiceType string `json:"service_type"`
 	ZoneID      *int64 `json:"zone_id"`
 	ZoneName    string `json:"zone_name"`
+	ZoneColor   string `json:"zone_color"`
 	// ZoneDistanceM is set when the pin is outside the zone's outline and was
 	// matched by tolerance.
 	ZoneDistanceM *int        `json:"zone_distance_m"`
@@ -253,8 +254,8 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 			if in.ZoneID == nil {
 				return nil, Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "choose a delivery area")
 			}
-			err := q.QueryRow(ctx, `SELECT id, name, name_en, fee, min_order FROM delivery_zones
-				WHERE id=$1 AND branch_id=$2 AND active`, *in.ZoneID, b.ID).Scan(&z.ID, &z.Name, &z.NameEn, &z.Fee, &z.MinOrder)
+			err := q.QueryRow(ctx, `SELECT id, name, name_en, fee, min_order, color FROM delivery_zones
+				WHERE id=$1 AND branch_id=$2 AND active`, *in.ZoneID, b.ID).Scan(&z.ID, &z.Name, &z.NameEn, &z.Fee, &z.MinOrder, &z.Color)
 			if isNoRows(err) {
 				return nil, Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this area is not served")
 			} else if err != nil {
@@ -262,7 +263,7 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 			}
 		}
 		if z.ID != 0 {
-			quote.ZoneID, quote.ZoneName = &z.ID, z.Name
+			quote.ZoneID, quote.ZoneName, quote.ZoneColor = &z.ID, z.Name, z.Color
 		}
 		deliveryFee = z.Fee
 		if in.feeOverride != nil {

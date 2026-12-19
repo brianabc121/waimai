@@ -17452,5 +17452,10 @@
  "pn.took":"{country}の番号と認識し、国番号を +{dial} にしました",
  "pn.ok.mobile":"{country}の携帯電話番号",
  "pn.ok.landline":"{country}の固定電話番号",
- "pn.ok":"{country}の番号"
+ "pn.ok":"{country}の番号",
+ "mz.color_pick":"色を変更",
+ "mz.color_preview":"注文ではこう表示",
+ "mz.color_used":"「{name}」が使用中",
+ "mz.color_saved":"「{name}」の色を変更しました。各画面のラベルも変わります。",
+ "mz.color_hint":"エリアの前の色の四角をクリックして色を変更します。注文一覧、配車、配達員アプリ、デリバリー受付のエリアラベルはすべてこの色になります。"
 }
