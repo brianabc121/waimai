@@ -3,15 +3,15 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
 import { currentRole, session } from '../session'
-import type { Cash, FloatRider, FloatSettings, OverpaidOrder, RiderFloat } from '../types'
+import type { Cash, OverpaidOrder, RiderFloat } from '../types'
 import { stableKey } from '../retry'
 import '../riderFloat'
+import { seqText } from '../seq'
 import '../officeStrings'
 import '../checkout'
 import '../dispatch'
 import { methodText } from '../overpaid'
 import OverpaidSheet from './OverpaidSheet.vue'
-import DispatchFloat from './DispatchFloat.vue'
 
 const bid = session.branchId!
 const cur = currentRole()?.currency ?? 'PHP'
@@ -25,48 +25,36 @@ const error = ref('')
 // so, with a retry (review 5b80f72 F03-13)
 const failed = ref(false)
 async function load() {
-  let r: { collections: Cash[]; overpaid?: OverpaidOrder[]; floats?: RiderFloat[]; riders?: FloatRider[]; float?: FloatSettings }
+  let r: { collections: Cash[]; overpaid?: OverpaidOrder[]; floats?: RiderFloat[] }
   try { r = await get(`/merchant/branches/${bid}/cash-collections`); failed.value = false } catch { failed.value = true; return }
   rows.value = r.collections
   over.value = r.overpaid ?? []
   floats.value = r.floats ?? []
-  fRiders.value = r.riders ?? []
-  fSettings.value = r.float ?? null
-  if (!fRiders.value.some(x => x.id === giveTo.value)) giveTo.value = (fRiders.value.find(x => x.no_float) ?? fRiders.value.find(x => x.on_duty))?.id ?? 0
-  for (const f of openFloats.value) if (f.status === 'out' && floatBack[f.rider_id] === undefined && outOf(f.rider_id).length === 1)
-    floatBack[f.rider_id] = String(toMajor(f.amount))
+  for (const f of openFloats.value) if (firstOut(f) && floatBack[f.rider_id] === undefined)
+    floatBack[f.rider_id] = String(toMajor(outOf(f.rider_id).reduce((n, x) => n + x.amount, 0)))
   for (const r of rows.value) if (input[r.id] === undefined) input[r.id] = String(toMajor(r.amount_collected))
 }
 onMounted(load)
 
-// The riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, LQ8, LQ9): the drawer's cash lent for change. What came
-// back is written down a rider at a time; less leaves the gap in the rider's name, settled here later (Q16).
+// The change the store gives riders, one order at a time (docs/RIDER_FINISH_DESIGN.md §4.5, LQ8, LQ9, PS8): given on
+// the dispatch desk with the order, it comes back with the takings; what came back here is written down a rider at
+// a time, of the orders they no longer carry; less leaves the gap in the rider's name, settled here later (Q16).
 const floats = ref<RiderFloat[]>([])
 const openFloats = computed(() => floats.value.filter(f => f.status === 'out' || (f.status === 'short' && !f.settle)))
-const outOf = (rider: number) => floats.value.filter(f => f.status === 'out' && f.rider_id === rider)
-// the first float out of a rider carries the box for all of theirs
-const firstOut = (f: RiderFloat) => f.status === 'out' && outOf(f.rider_id)[0]?.id === f.id
+// what is to come back now: out, of an order the rider no longer carries
+const outOf = (rider: number) => floats.value.filter(f => f.status === 'out' && !f.carried && f.rider_id === rider)
+// the first of a rider carries the box for all of theirs
+const firstOut = (f: RiderFloat) => f.status === 'out' && !f.carried && outOf(f.rider_id)[0]?.id === f.id
 const floatBack = reactive<Record<number, string>>({})
 const floatNote = ref('')
-// giving one: here, beside taking it back (the dispatch desk's queue no longer has it, docs/DISPATCH_DESIGN.md §24);
-// shown when the store gives floats or one is out
-const fRiders = ref<FloatRider[]>([])
-const fSettings = ref<FloatSettings | null>(null)
-const giveTo = ref(0)
-const floatGiving = ref(false)
-const gives = computed(() => !!fSettings.value && fRiders.value.length > 0 && (fSettings.value.default > 0 || openFloats.value.length > 0))
-const giveRider = computed(() => floatGiving.value ? fRiders.value.find(x => x.id === giveTo.value) : undefined)
-const riderLabel = (x: FloatRider) => [x.display_name, x.float ? `${t('rf.b.float')} ${money(x.float, cur)}` : x.no_float ? t('rf.no_float') : '',
-  x.on_duty ? '' : t('dsp.r.off')].filter(Boolean).join(' · ')
-function given(msg: string) { floatGiving.value = false; floatNote.value = msg; void load() }
 const backKey = stableKey()
 async function returnFloat(f: RiderFloat) {
   error.value = ''; floatNote.value = ''
   const typed = String(floatBack[f.rider_id] ?? '').trim()
   if (typed === '' || !isFinite(Number(typed)) || Number(typed) < 0) { error.value = t('cs.back_need'); return }
   const back = toMinor(typed)
-  const mine = outOf(f.rider_id)
-  if (mine.length === 1 && back < f.amount && !confirm(t('rf.c.short_ask', { s: money(f.amount - back, cur), name: f.rider_name }))) return
+  const all = outOf(f.rider_id).reduce((n, x) => n + x.amount, 0)
+  if (back < all && !confirm(t('rf.c.short_ask', { s: money(all - back, cur), name: f.rider_name }))) return
   const body = { rider: f.rider_id, returned: back }
   try {
     await post(`/merchant/branches/${bid}/riders/${f.rider_id}/float/return`, { returned: back }, { 'Idempotency-Key': backKey.for(body) })
@@ -182,23 +170,19 @@ async function settle() {
       </div>
     </section>
 
-    <section v-if="openFloats.length || floatNote || gives" class="ox-panel op-panel" data-testid="float-list">
-      <div class="op-h"><b>{{ t('rf.c.title') }}</b><span class="small muted grow">{{ t('rf.c.tip') }}</span>
-        <span v-if="gives" class="fl-give">
-          <select v-model.number="giveTo" class="input" :aria-label="t('rider')" data-testid="float-give-rider">
-            <option v-for="x in fRiders" :key="x.id" :value="x.id">{{ riderLabel(x) }}</option>
-          </select>
-          <button type="button" class="btn small primary" :disabled="!giveTo" data-testid="float-give" @click="floatNote = ''; floatGiving = true">{{ t('rf.give') }}</button>
-        </span></div>
+    <section v-if="openFloats.length || floatNote" class="ox-panel op-panel" data-testid="float-list">
+      <div class="op-h"><b>{{ t('rf.c.title') }}</b><span class="small muted grow">{{ t('rf.c.tip2') }}</span></div>
       <div v-if="floatNote" class="banner ok small" data-testid="float-note">{{ floatNote }}</div>
       <div v-if="openFloats.length" class="ox-scroll">
         <table class="data">
-          <thead><tr><th>{{ t('rider') }}</th><th class="num">{{ t('rf.b.float') }}</th><th>{{ t('rf.c.back') }}</th><th class="right"></th></tr></thead>
+          <thead><tr><th>{{ t('rider') }}</th><th>{{ t('order_no') }}</th><th class="num">{{ t('rf.b.float') }}</th><th>{{ t('rf.c.back') }}</th><th class="right"></th></tr></thead>
           <tbody>
-            <tr v-for="f in openFloats" :key="f.id" :data-float="f.status" data-testid="float-row">
+            <tr v-for="f in openFloats" :key="f.id" :data-float="f.status" :data-order="f.public_no" data-testid="float-row">
               <td><b>{{ f.rider_name }}</b><div class="muted small">{{ t('rf.c.given', { time: new Date(f.given_at).toLocaleString(), by: f.given_by }) }}</div></td>
+              <td><b class="ox-code">{{ seqText(f) || f.public_no }}</b><div v-if="seqText(f)" class="muted small">{{ f.public_no }}</div></td>
               <td class="num"><span class="ox-money">{{ money(f.amount, cur) }}</span></td>
-              <td v-if="f.status === 'out'" style="width:170px">
+              <td v-if="f.status === 'out' && f.carried"><span class="tag" data-testid="float-on-way">{{ t('rf.c.on_way') }}</span></td>
+              <td v-else-if="f.status === 'out'" style="width:170px">
                 <input v-if="firstOut(f)" v-model="floatBack[f.rider_id]" type="number" min="0" step="0.01" data-testid="float-back" /></td>
               <td v-else><span class="small" style="color:var(--bad)" data-testid="float-gap">{{ t('rf.c.gap', { s: money(f.gap, cur) }) }}</span>
                 <div class="muted small">{{ t('rf.c.gap_of', { a: money(f.amount, cur), b: money(f.returned, cur) }) }}</div></td>
@@ -261,8 +245,6 @@ async function settle() {
       </section>
     </div>
   </div>
-  <DispatchFloat v-if="giveRider && fSettings" :branch-id="bid" :currency="cur" :settings="fSettings" :rider="giveRider"
-    @close="floatGiving = false" @done="given" />
   <OverpaidSheet v-if="giving" :order-id="giving.order_id" :public-no="giving.public_no" :owed="giving.owed" :currency="cur" :pay-type="giving.pay_type"
     :method="giving.method" :branch-id="bid" @done="gave" @close="giving = null" />
   <div v-if="settling" class="sheet-mask" @click.self="settling = null">
@@ -283,8 +265,6 @@ async function settle() {
 </template>
 
 <style scoped>
-.fl-give { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.fl-give select { width: auto; max-width: 240px; padding-block: 4px; }
 .op-panel { margin-bottom: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .op-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .op-h .grow { flex: 1 1 240px; min-width: 0; }

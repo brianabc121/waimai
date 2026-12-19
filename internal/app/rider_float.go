@@ -2,144 +2,218 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/pricing"
 	"github.com/jackc/pgx/v5"
 )
 
-// The riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, §14.5; rules
-// LQ8–LQ10 in docs/PRICING_CHECK.md §2.2k): the drawer's cash lent to a
-// rider to give change with. It leaves the drawer the moment it is given and
-// comes back the moment it is handed in (LQ8, like the staff's cash, P7);
-// it is not takings and no order, bill or statement reads it. What a rider
-// holds is the float out plus the cash taken at the door not handed in yet
-// (LQ10), worked out here and shown as it is. A float that comes back short
+// The change the store gives a rider (docs/CASH_CHANGE_DESIGN.md §5.4,
+// §14.5; rules LQ8–LQ10 in docs/PRICING_CHECK.md §2.2k), since
+// docs/RIDER_FINISH_DESIGN.md (Q1, rules PS8, PS9 in §2.2l) for one order at
+// a time: each order paid in cash at the door gets its change from the
+// drawer when it is given to a rider, what the customer said they will pay
+// with less what is to take there, or worked out to a note customers
+// usually hold (pricing.ChangeFor). It leaves the drawer the moment it is
+// given and comes back the moment it is handed in (LQ8, like the staff's
+// cash, P7); it is not takings and no order, bill or statement reads it.
+// Taken off the rider before they left with it (the order taken back, given
+// to another, cancelled), it comes back by itself (PS9). What a rider holds
+// is the change out plus the cash taken at the door not handed in yet
+// (LQ10), worked out here and shown as it is. Change that comes back short
 // keeps its gap in the rider's name until it is handed in after all or the
 // owner lets it go (Q16): the system only keeps the record.
 
-// floatMax bounds one float (a typing slip of a few zeros).
+// floatMax bounds the change of one order (a typing slip of a few zeros).
 const floatMax = 100_000_000_00
 
-// FloatPiece is one line of how a float is made up: so many notes or coins
-// of a value, in cents. A hint for whoever counts it; only the amount counts.
-type FloatPiece struct {
-	V int64 `json:"v"`
-	N int   `json:"n"`
-}
+// changeNotes is how many of the biggest note customers usually hold the
+// change of an order the customer said nothing of may come to at most
+// (₱10,000 in the Philippines, §7).
+const changeNotes = 10
 
-// FloatSettings is the store's float: what a rider is given unless the desk
-// types another amount (the store's own, else the country's suggestion once
-// the platform checked the cash table; 0 gives none), how to make it up and
-// when it comes back: at the end of the shift (shift) or after every trip
-// (trip, Q14).
-type FloatSettings struct {
-	Default int64        `json:"default"`
-	Own     *int64       `json:"own"`
-	Suggest int64        `json:"suggest"`
-	Mix     []FloatPiece `json:"mix"`
-	Return  string       `json:"return"`
-}
-
-// FloatSettingsInput sets the three; Default nil goes back to the country's
-// suggestion.
-type FloatSettingsInput struct {
-	Default *int64       `json:"default"`
-	Mix     []FloatPiece `json:"mix"`
-	Return  string       `json:"return"`
-}
-
-func floatSettings(ctx context.Context, q Querier, branchID int64) (*FloatSettings, error) {
-	out := &FloatSettings{}
-	var mix []byte
+// branchBigNotes is the notes customers usually hold in the store's country,
+// once the platform checked its cash table and the store takes its money;
+// none otherwise (a table counts only once checked, as for rounding: the
+// change of an order the customer said nothing of is then not worked out,
+// the desk types it).
+func branchBigNotes(ctx context.Context, q Querier, branchID int64) ([]int64, error) {
 	var country, currency string
-	var suggest *int64
-	err := q.QueryRow(ctx, `SELECT b.rider_float_default, b.rider_float_mix, b.rider_float_return, upper(b.country_code), b.currency,
-			r.float_suggest
-		FROM branches b LEFT JOIN cash_rules r ON r.country = upper(b.country_code) AND r.verified_at IS NOT NULL
-		WHERE b.id = $1`, branchID).Scan(&out.Own, &mix, &out.Return, &country, &currency, &suggest)
+	var big []int64
+	err := q.QueryRow(ctx, `SELECT upper(b.country_code), b.currency, r.big_notes FROM branches b
+		LEFT JOIN cash_rules r ON r.country = upper(b.country_code) AND r.verified_at IS NOT NULL
+		WHERE b.id = $1`, branchID).Scan(&country, &currency, &big)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
+	if err != nil || CurrencyOf(country) != currency {
+		return nil, err
+	}
+	return big, nil
+}
+
+// changeCap is the most change one order may be given: what the customer
+// said they will pay with; said nothing, changeNotes of the biggest note
+// customers hold; no such notes, floatMax.
+func changeCap(tender *int64, big []int64) int64 {
+	if tender != nil {
+		return *tender
+	}
+	if len(big) > 0 {
+		return changeNotes * slices.Max(big)
+	}
+	return floatMax
+}
+
+// errChangeOver: the change typed is more than the order may be given.
+func errChangeOver(max int64) error {
+	return ErrD(http.StatusUnprocessableEntity, "CHANGE_OVER", "more change than this order may be given",
+		map[string]any{"max": max})
+}
+
+// giveChangeTx gives the rider the change of the locked order the moment it
+// is given to them (PS8): typed, what the desk showed and typed for an
+// order whose amount to take was due (AMOUNT_CHANGED when it is not now);
+// nil, worked out. An order with nothing to take in cash (paid, a delivery
+// platform's) gets none; a rider who holds this order's change already (it
+// came back to them undelivered and goes out with them again) keeps it.
+func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, typed, due *int64, actor Actor) error {
+	var held bool
+	var orderType string
+	var tender *int64
+	if err := tx.QueryRow(ctx, `SELECT order_type, cash_tender,
+			EXISTS (SELECT 1 FROM rider_floats WHERE order_id = $1 AND rider_id = $2 AND status = 'out')
+		FROM orders WHERE id = $1`, o.ID, riderID).Scan(&orderType, &tender, &held); err != nil {
+		return err
+	}
+	if held {
+		return nil
+	}
+	now := int64(0)
+	if orderType != TypePlatform {
+		var err error
+		if now, err = cashDoorDue(ctx, tx, o.ID); err != nil {
+			return err
+		}
+	}
+	if typed != nil && (due == nil || *due != now) {
+		var expected int64
+		if due != nil {
+			expected = *due
+		}
+		return errAmountChanged(expected, now)
+	}
+	if now == 0 {
+		if typed != nil && *typed > 0 {
+			return ErrValidation("an order with nothing to take at the door gets no change")
+		}
+		return nil
+	}
+	big, err := branchBigNotes(ctx, tx, o.BranchID)
+	if err != nil {
+		return err
+	}
+	amount, guess := pricing.ChangeFor(now, tender, big)
+	if typed != nil {
+		if max := changeCap(tender, big); *typed > max {
+			return errChangeOver(max)
+		}
+		amount, guess = *typed, false
+	}
+	if amount == 0 {
+		return nil
+	}
+	var id int64
+	if err := tx.QueryRow(ctx, `INSERT INTO rider_floats (branch_id, rider_id, order_id, currency, amount, given_by)
+		SELECT branch_id, $2, id, currency, $3, NULLIF($4, 0) FROM orders WHERE id = $1 RETURNING id`,
+		o.ID, riderID, amount, actor.ID).Scan(&id); err != nil {
+		return err
+	}
+	return audit(ctx, tx, o.BranchID, o.ID, actor, "cash.float_out",
+		map[string]any{"rider_id": riderID, "float_id": id, "amount": amount, "due": now, "typed": typed != nil, "guess": guess})
+}
+
+// changeBackTx writes down as back in the drawer the change of the order
+// the rider holds, all of it, when the order is taken off them before they
+// left with it (PS9): taken back, given to another rider, cancelled. why
+// says which. Nothing when they hold none.
+func changeBackTx(ctx context.Context, tx pgx.Tx, orderID, riderID int64, why string, actor Actor) error {
+	var id, branchID, amount int64
+	err := tx.QueryRow(ctx, `UPDATE rider_floats SET status='returned', returned=amount, returned_by=NULLIF($3, 0),
+			returned_at=now()
+		WHERE order_id=$1 AND rider_id=$2 AND status='out' RETURNING id, branch_id, amount`,
+		orderID, riderID, actor.ID).Scan(&id, &branchID, &amount)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return audit(ctx, tx, branchID, orderID, actor, "cash.float_in",
+		map[string]any{"rider_id": riderID, "float_id": id, "float": amount, "returned": amount, "short": 0, "why": why})
+}
+
+// BoardChange is the change of one order on the dispatch desk (PS8, PS10).
+type BoardChange struct {
+	// Change: what the rider was given for it (Given), else what they will
+	// be given; Guess: worked out to a note customers usually hold, the
+	// customer said nothing (the desk may type another, at most Max).
+	Change int64 `json:"change"`
+	Given  bool  `json:"given"`
+	Guess  bool  `json:"guess"`
+	Max    int64 `json:"max"`
+	// Back is what the rider brings back for it: the cash to take at the
+	// door and the change (PS10).
+	Back int64 `json:"back"`
+}
+
+// boardChange is the change of the orders on the desk that have cash to
+// take at the door or change given (the platform's have neither).
+func boardChange(ctx context.Context, q Querier, branchID int64, orders []*Order) (map[int64]BoardChange, error) {
+	big, err := branchBigNotes(ctx, q, branchID)
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(mix, &out.Mix); err != nil {
-		return nil, err
-	}
-	if suggest != nil && CurrencyOf(country) == currency {
-		out.Suggest = *suggest
-	}
-	out.Default = out.Suggest
-	if out.Own != nil {
-		out.Default = *out.Own
+	out := map[int64]BoardChange{}
+	for _, o := range orders {
+		due := boardDue(o)
+		c := BoardChange{Max: changeCap(o.CashTender, big)}
+		if d := o.Delivery; d != nil && d.Change > 0 && slices.Contains([]string{"assigned", "picked_up", "arrived"}, d.Status) {
+			c.Change, c.Given = d.Change, true
+		} else if due > 0 {
+			c.Change, c.Guess = pricing.ChangeFor(due, o.CashTender, big)
+		} else {
+			continue
+		}
+		c.Back = due + c.Change
+		out[o.ID] = c
 	}
 	return out, nil
 }
 
-// FloatSettingsOf reads the store's float settings.
-func (a *App) FloatSettingsOf(ctx context.Context, branchID int64) (*FloatSettings, error) {
-	return floatSettings(ctx, a.DB, branchID)
-}
+// floatsBackSQL picks the change a rider is to hand in (rider_floats f):
+// out, of an order they do not carry now (delivered, brought back, taken
+// off them on the way); the change of the orders they still carry stays
+// with them.
+const floatsBackSQL = `f.status = 'out' AND NOT EXISTS (SELECT 1 FROM delivery_tasks t WHERE t.order_id = f.order_id
+	AND t.rider_id = f.rider_id AND t.status IN ('assigned', 'picked_up', 'arrived'))`
 
-// SetFloatSettings sets the store's float (the owner's, on the dispatch desk).
-func (a *App) SetFloatSettings(ctx context.Context, branchID int64, in FloatSettingsInput, actor Actor) (*FloatSettings, error) {
-	if err := checkFloatSettings(&in); err != nil {
-		return nil, err
-	}
-	if err := a.inTx(ctx, func(tx pgx.Tx) error { return setFloatTx(ctx, tx, branchID, in, actor) }); err != nil {
-		return nil, err
-	}
-	return floatSettings(ctx, a.DB, branchID)
-}
-
-// checkFloatSettings checks the store's float settings before anything is
-// written (an empty mix is none).
-func checkFloatSettings(in *FloatSettingsInput) error {
-	if in.Default != nil && (*in.Default < 0 || *in.Default > floatMax) {
-		return ErrValidation("the float is 0 to " + fmt.Sprint(floatMax/100))
-	}
-	if in.Return != "shift" && in.Return != "trip" {
-		return ErrValidation("the float comes back at the end of the shift or after every trip")
-	}
-	if len(in.Mix) > 20 {
-		return ErrValidation("at most 20 lines of notes and coins")
-	}
-	if in.Mix == nil {
-		in.Mix = []FloatPiece{}
-	}
-	for _, p := range in.Mix {
-		if p.V <= 0 || p.V > floatMax || p.N < 1 || p.N > 1000 {
-			return ErrValidation("a line is a note or coin and 1 to 1000 of it")
-		}
-	}
-	return nil
-}
-
-// setFloatTx writes float settings checked already.
-func setFloatTx(ctx context.Context, tx pgx.Tx, branchID int64, in FloatSettingsInput, actor Actor) error {
-	mix, _ := json.Marshal(in.Mix)
-	tag, err := tx.Exec(ctx, `UPDATE branches SET rider_float_default=$2, rider_float_mix=$3, rider_float_return=$4 WHERE id=$1`,
-		branchID, in.Default, mix, in.Return)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return audit(ctx, tx, branchID, 0, actor, "dispatch.float_settings",
-		map[string]any{"default": in.Default, "mix": in.Mix, "return": in.Return})
-}
-
-// RiderFloat is one float given to a rider. Gap is what of it did not come
-// back and is still in the rider's name (a short float not settled).
+// RiderFloat is the change given to a rider for an order. Gap is what of
+// it did not come back and is still in the rider's name (short, not
+// settled).
 type RiderFloat struct {
-	ID         int64      `json:"id"`
-	RiderID    int64      `json:"rider_id"`
-	RiderName  string     `json:"rider_name"`
+	ID        int64  `json:"id"`
+	RiderID   int64  `json:"rider_id"`
+	RiderName string `json:"rider_name"`
+	// OrderID is the order it was given for; PublicNo and DaySeq (the
+	// store's number of the day, #23) name it.
+	OrderID    int64      `json:"order_id"`
+	PublicNo   string     `json:"public_no"`
+	DaySeq     *int       `json:"day_seq,omitempty"`
 	Currency   string     `json:"currency"`
 	Amount     int64      `json:"amount"`
 	GivenBy    string     `json:"given_by"`
@@ -152,14 +226,20 @@ type RiderFloat struct {
 	SettleNote string     `json:"settle_note"`
 	SettledAt  *time.Time `json:"settled_at"`
 	Gap        int64      `json:"gap"`
+	// Carried: out with an order the rider still carries, to give change
+	// with; not to hand in yet (floatsBackSQL).
+	Carried bool `json:"carried"`
 }
 
 func queryFloats(ctx context.Context, q Querier, where string, args ...any) ([]*RiderFloat, error) {
-	rows, err := q.Query(ctx, `SELECT f.id, f.rider_id, COALESCE(r.display_name, ''), f.currency, f.amount,
+	rows, err := q.Query(ctx, `SELECT f.id, f.rider_id, COALESCE(r.display_name, ''), f.order_id, o.public_no,
+			o.day_seq, f.currency, f.amount,
 			COALESCE(g.display_name, ''), f.given_at, f.status, f.returned, COALESCE(k.display_name, ''), f.returned_at,
 			f.settle, f.settle_note, f.settled_at,
-			CASE WHEN f.status = 'short' AND f.settle = '' THEN f.amount - f.returned ELSE 0 END
-		FROM rider_floats f LEFT JOIN users r ON r.id = f.rider_id LEFT JOIN users g ON g.id = f.given_by
+			CASE WHEN f.status = 'short' AND f.settle = '' THEN f.amount - f.returned ELSE 0 END,
+			f.status = 'out' AND NOT (`+floatsBackSQL+`)
+		FROM rider_floats f JOIN orders o ON o.id = f.order_id
+			LEFT JOIN users r ON r.id = f.rider_id LEFT JOIN users g ON g.id = f.given_by
 			LEFT JOIN users k ON k.id = f.returned_by
 		WHERE `+where, args...)
 	if err != nil {
@@ -167,8 +247,8 @@ func queryFloats(ctx context.Context, q Querier, where string, args ...any) ([]*
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*RiderFloat, error) {
 		f := &RiderFloat{}
-		return f, r.Scan(&f.ID, &f.RiderID, &f.RiderName, &f.Currency, &f.Amount, &f.GivenBy, &f.GivenAt, &f.Status, &f.Returned,
-			&f.ReturnedBy, &f.ReturnedAt, &f.Settle, &f.SettleNote, &f.SettledAt, &f.Gap)
+		return f, r.Scan(&f.ID, &f.RiderID, &f.RiderName, &f.OrderID, &f.PublicNo, &f.DaySeq, &f.Currency, &f.Amount, &f.GivenBy, &f.GivenAt, &f.Status, &f.Returned,
+			&f.ReturnedBy, &f.ReturnedAt, &f.Settle, &f.SettleNote, &f.SettledAt, &f.Gap, &f.Carried)
 	})
 }
 
@@ -190,50 +270,8 @@ func (a *App) FloatBranch(ctx context.Context, id int64) (int64, error) {
 	return b, err
 }
 
-func riderOfBranch(ctx context.Context, q Querier, branchID, riderID int64) error {
-	var ok bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts p JOIN users u ON u.id = p.user_id
-		WHERE p.user_id=$1 AND p.branch_id=$2 AND p.kind='rider' AND u.active)`, riderID, branchID).Scan(&ok); err != nil {
-		return err
-	}
-	if !ok {
-		return ErrValidation("rider not found in this branch")
-	}
-	return nil
-}
-
-// GiveFloat gives a rider a float from the drawer (LQ8): out of it from
-// this moment. A rider may be given more while one is out (it adds up).
-func (a *App) GiveFloat(ctx context.Context, branchID, riderID int64, idemKey string, amount int64, actor Actor) (*RiderCash, error) {
-	if amount <= 0 || amount > floatMax {
-		return nil, ErrValidation("the float is more than 0 and at most " + fmt.Sprint(floatMax/100))
-	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		return idemOnce(ctx, tx, fmt.Sprintf("rider-float:%d:%d", branchID, riderID), idemKey, amount, func() error {
-			if err := riderOfBranch(ctx, tx, branchID, riderID); err != nil {
-				return err
-			}
-			var id int64
-			if err := tx.QueryRow(ctx, `INSERT INTO rider_floats (branch_id, rider_id, currency, amount, given_by)
-				SELECT id, $2, currency, $3, NULLIF($4, 0) FROM branches WHERE id = $1 RETURNING id`,
-				branchID, riderID, amount, actor.ID).Scan(&id); err != nil {
-				return err
-			}
-			if err := audit(ctx, tx, branchID, 0, actor, "cash.float_out",
-				map[string]any{"rider_id": riderID, "float_id": id, "amount": amount}); err != nil {
-				return err
-			}
-			return notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{riderID}})
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return a.RiderCashHeld(ctx, branchID, riderID)
-}
-
-// FloatBack is a float taken back: what was out, what came back, and the
-// gap now in the rider's name.
+// FloatBack is change taken back: what was to come back, what did, and
+// the gap now in the rider's name.
 type FloatBack struct {
 	Float    int64 `json:"float"`
 	Returned int64 `json:"returned"`
@@ -241,10 +279,12 @@ type FloatBack struct {
 	Count    int   `json:"count"`
 }
 
-// ReturnFloat writes down what of the rider's float came back (LQ9): into
-// the drawer from this moment. All of it closes the floats; less leaves the
-// gap in the rider's name (the oldest float is made up first). More than
-// was out is not a float: the takings are handed in order by order.
+// ReturnFloat writes down what of the change the rider is to hand in came
+// back (LQ9): into the drawer from this moment. All of it closes it; less
+// leaves the gap in the rider's name (the change given first is made up
+// first). More than was to come back is not change: the takings are handed
+// in order by order. The change of the orders they still carry stays with
+// them (floatsBackSQL).
 func (a *App) ReturnFloat(ctx context.Context, branchID, riderID int64, idemKey string, returned int64, actor Actor) (*FloatBack, error) {
 	if returned < 0 {
 		return nil, ErrValidation("returned must not be negative")
@@ -260,7 +300,7 @@ func (a *App) ReturnFloat(ctx context.Context, branchID, riderID int64, idemKey 
 			return err
 		}
 		if b.Count == 0 {
-			return Err(http.StatusConflict, "NOTHING_HELD", "the rider holds no change float")
+			return Err(http.StatusConflict, "NOTHING_HELD", "the rider holds no change to hand in")
 		}
 		*out = *b
 		if err := notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{riderID}}); err != nil {
@@ -274,11 +314,11 @@ func (a *App) ReturnFloat(ctx context.Context, branchID, riderID int64, idemKey 
 	return out, nil
 }
 
-// returnFloatTx takes back the rider's floats out with returned: nothing
-// when none is out (Count 0).
+// returnFloatTx takes back the change the rider is to hand in with
+// returned: nothing when there is none (Count 0).
 func returnFloatTx(ctx context.Context, tx pgx.Tx, branchID, riderID, returned int64, actor Actor) (*FloatBack, error) {
-	rows, err := tx.Query(ctx, `SELECT id, amount FROM rider_floats WHERE branch_id=$1 AND rider_id=$2 AND status='out'
-		ORDER BY id FOR UPDATE`, branchID, riderID)
+	rows, err := tx.Query(ctx, `SELECT f.id, f.amount FROM rider_floats f WHERE f.branch_id=$1 AND f.rider_id=$2 AND `+
+		floatsBackSQL+` ORDER BY f.id FOR UPDATE OF f`, branchID, riderID)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +335,7 @@ func returnFloatTx(ctx context.Context, tx pgx.Tx, branchID, riderID, returned i
 		b.Float += f.amount
 	}
 	if returned > b.Float {
-		return nil, ErrD(http.StatusConflict, "FLOAT_OVER", "more came back than the float: hand the takings in on the cash page",
+		return nil, ErrD(http.StatusConflict, "FLOAT_OVER", "more came back than the change: hand the takings in on the cash page",
 			map[string]any{"float": b.Float, "returned": returned})
 	}
 	left := returned

@@ -230,31 +230,28 @@ func TestReview4985SettingsAtOnce(t *testing.T) {
 		t.Helper()
 		var n int
 		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE branch_id=$1
-			AND action IN ('dispatch.float_settings', 'dispatch.trip_max', 'dispatch.busy_minutes')`, s.branchID).Scan(&n))
+			AND action IN ('dispatch.handoff_check', 'dispatch.trip_max', 'dispatch.busy_minutes')`, s.branchID).Scan(&n))
 		return n
 	}
-	float := app.FloatSettingsInput{Default: i64(50000), Return: "trip"}
-	_, err := a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{Float: &float, TripMax: intp(50)}, s.staff)
+	err := a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: boolp(false), TripMax: intp(50)}, s.staff)
 	wantCode(t, err, "VALIDATION")
-	_, err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{TripMax: intp(4), BusyMinutes: []int{30, 0, 10, 20}}, s.staff)
+	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{TripMax: intp(4), BusyMinutes: []int{30, 0, 10, 20}}, s.staff)
 	wantCode(t, err, "VALIDATION")
-	_, err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{}, s.staff)
+	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{}, s.staff)
 	wantCode(t, err, "VALIDATION")
-	fs, err := a.FloatSettingsOf(ctx, s.branchID)
-	noErr(t, err)
 	b, err := a.Dispatch(ctx, s.branchID)
 	noErr(t, err)
-	if fs.Own != nil || fs.Return != "shift" || b.TripMax != app.TripMaxDefault || b.Busy.Minutes[0] != -15 || audits() != 0 {
-		t.Fatalf("refused, yet written: float %v %s, trip %d, busy %v, %d audits", fs.Own, fs.Return, b.TripMax, b.Busy.Minutes, audits())
+	if !b.HandoffCheck || b.TripMax != app.TripMaxDefault || b.Busy.Minutes[0] != -15 || audits() != 0 {
+		t.Fatalf("refused, yet written: check %v, trip %d, busy %v, %d audits", b.HandoffCheck, b.TripMax, b.Busy.Minutes, audits())
 	}
 	// all three right: all three written
-	got, err := a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{Float: &float, TripMax: intp(4),
+	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: boolp(false), TripMax: intp(4),
 		BusyMinutes: []int{-10, 0, 20, 40}}, s.staff)
 	noErr(t, err)
 	b, err = a.Dispatch(ctx, s.branchID)
 	noErr(t, err)
-	if got == nil || got.Own == nil || *got.Own != 50000 || got.Return != "trip" || b.TripMax != 4 || b.Busy.Minutes[3] != 40 || audits() != 3 {
-		t.Fatalf("written: float %+v, trip %d, busy %v, %d audits", got, b.TripMax, b.Busy.Minutes, audits())
+	if b.HandoffCheck || b.TripMax != 4 || b.Busy.Minutes[3] != 40 || audits() != 3 {
+		t.Fatalf("written: check %v, trip %d, busy %v, %d audits", b.HandoffCheck, b.TripMax, b.Busy.Minutes, audits())
 	}
 }
 
@@ -332,12 +329,12 @@ func TestReview4985CashRuleEdges(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_, err := a.DB.Exec(context.Background(), `UPDATE cash_rules SET notes=$2, coins=$3, min_unit=$4, rounding=$5,
-			big_notes=$6, float_suggest=$7, habit=$8, verified_by=NULL, verified_at=NULL WHERE country=$1`,
-			"JP", jp.Notes, jp.Coins, jp.MinUnit, jp.Rounding, jp.BigNotes, jp.FloatSuggest, jp.Habit)
+			big_notes=$6, habit=$7, verified_by=NULL, verified_at=NULL WHERE country=$1`,
+			"JP", jp.Notes, jp.Coins, jp.MinUnit, jp.Rounding, jp.BigNotes, jp.Habit)
 		noErr(t, err)
 	})
 	r, err := a.SaveCashRule(ctx, admin, "JP", app.CashRuleInput{Notes: jp.Notes, Coins: jp.Coins, MinUnit: jp.MinUnit,
-		Rounding: jp.Rounding, FloatSuggest: jp.FloatSuggest, Habit: jp.Habit})
+		Rounding: jp.Rounding, Habit: jp.Habit})
 	noErr(t, err)
 	if r.BigNotes == nil || len(r.BigNotes) != 0 {
 		t.Fatalf("big notes left out: %v", r.BigNotes)
@@ -363,3 +360,5 @@ func TestReview4985CashRuleEdges(t *testing.T) {
 }
 
 func intp(n int) *int { return &n }
+
+func boolp(b bool) *bool { return &b }

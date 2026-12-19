@@ -1499,6 +1499,41 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	}
 }
 
+// TestPricingCheckChangeFor: the change given for an order (docs/RIDER_FINISH_DESIGN.md
+// §4.1, §8.2, rule PS8), hand-worked: the customer's word less what is to
+// take, else made up to a note customers usually hold (₱500, ₱1,000 in the
+// Philippines), else nothing worked out.
+func TestPricingCheckChangeFor(t *testing.T) {
+	php := []int64{50000, 100000}
+	p := func(v int64) *int64 { return &v }
+	for _, c := range []struct {
+		name   string
+		due    int64
+		tender *int64
+		big    []int64
+		change int64
+		guess  bool
+	}{
+		{"PS-S9 H 门口收 380 顾客用 500 付", 38000, p(50000), php, 12000, false},
+		{"PS-S9 J 门口收 255 顾客用 300 付", 25500, p(30000), php, 4500, false},
+		{"PS-S9 K 已付", 0, nil, php, 0, false},
+		{"没说：380 凑到 500", 38000, nil, php, 12000, true},
+		{"没说：620 凑到 1,000", 62000, nil, php, 38000, true},
+		{"没说：1,240 凑到 1,500", 124000, nil, php, 26000, true},
+		{"没说：正好 1,000 不找", 100000, nil, php, 0, true},
+		{"顾客说的正好", 25000, p(25000), php, 0, false},
+		{"顾客说的不够了（出发后改了地址）：按大钞推算", 41000, p(40000), php, 9000, true},
+		{"现金表没核对：不推算，店员自己填", 38000, nil, nil, 0, false},
+		{"现金表没核对：顾客说了照说的", 38000, p(100000), nil, 62000, false},
+		{"有零头 ₱363.50 凑到 500", 36350, nil, php, 13650, true},
+	} {
+		change, guess := ChangeFor(c.due, c.tender, c.big)
+		if change != c.change || guess != c.guess {
+			t.Errorf("%s: %d, guess %v; hand-worked %d, %v", c.name, change, guess, c.change, c.guess)
+		}
+	}
+}
+
 // TestCashRoundSamples: the cash taken to the smallest unit of the country
 // (docs/PRICING_CHECK.md LQ4, samples LQ-S3–LQ-S5), worked out by hand.
 func TestCashRoundSamples(t *testing.T) {

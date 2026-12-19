@@ -460,7 +460,7 @@ func TestHandoffCheckSwitch(t *testing.T) {
 	}
 
 	off := false
-	_, err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff)
+	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff)
 	noErr(t, err)
 	if b, _ = a.Dispatch(ctx, s.branchID); b.HandoffCheck {
 		t.Fatal("turned off")
@@ -484,7 +484,7 @@ func TestHandoffCheckSwitch(t *testing.T) {
 
 	// a pickup order has no rider and nothing to check
 	on := true
-	_, err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &on}, s.staff)
+	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &on}, s.staff)
 	noErr(t, err)
 	p := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
 	p, err = a.Accept(ctx, p.ID, p.Version, s.staff)
@@ -682,7 +682,7 @@ func TestHandoffCheckStaff(t *testing.T) {
 
 	// the check off: handed over as before
 	off := false
-	_, err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff)
+	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff)
 	noErr(t, err)
 	w, err = a.StaffHandoff(ctx, w.ID, s.staff)
 	noErr(t, err)

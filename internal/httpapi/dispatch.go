@@ -64,8 +64,8 @@ func (s *Server) dispatchRiderQueue(c *gin.Context) {
 }
 
 // dispatchSettings sets the most orders a trip holds before the desk warns,
-// what each level of busy adds (the owner's, Q6, Q14) and the riders'
-// change float (docs/CASH_CHANGE_DESIGN.md §5.4); any of them.
+// what each level of busy adds (the owner's, Q6, Q14) and whether the
+// ticket is checked; any of them.
 func (s *Server) dispatchSettings(c *gin.Context) {
 	bid, ok := branchScope(c, pSettings)
 	if !ok {
@@ -76,12 +76,11 @@ func (s *Server) dispatchSettings(c *gin.Context) {
 		return
 	}
 	// all checked before any is written (review 4985cb9 C-2)
-	float, err := s.App.SetDispatchSettings(c, bid, in, staffActor(c))
-	if err != nil {
+	if err := s.App.SetDispatchSettings(c, bid, in, staffActor(c)); err != nil {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"trip_max": in.TripMax, "busy_minutes": in.BusyMinutes, "float": float, "handoff_check": in.HandoffCheck})
+	c.JSON(200, gin.H{"trip_max": in.TripMax, "busy_minutes": in.BusyMinutes, "handoff_check": in.HandoffCheck})
 }
 
 // dispatchBusy says how busy the store is now (Q14): who runs the desk.
@@ -199,8 +198,7 @@ func (s *Server) riderHandIn(c *gin.Context) {
 		return
 	}
 	var in struct {
-		Returned  *int64 `json:"returned"`
-		WithFloat bool   `json:"with_float"`
+		Returned *int64 `json:"returned"`
 	}
 	if !bind(c, &in) {
 		return
@@ -210,36 +208,12 @@ func (s *Server) riderHandIn(c *gin.Context) {
 		return
 	}
 	out, err := s.App.HandIn(c, bid, rid, c.GetHeader("Idempotency-Key"),
-		app.HandInInput{Returned: *in.Returned, WithFloat: in.WithFloat}, staffActor(c))
+		app.HandInInput{Returned: *in.Returned}, staffActor(c))
 	reply(c, out, err)
 }
 
-// riderFloat gives a rider a change float from the drawer (LQ8): who keeps
-// the cash, like the hand-in.
-func (s *Server) riderFloat(c *gin.Context) {
-	bid, ok := branchScope(c, pCash)
-	if !ok {
-		return
-	}
-	rid, ok := idParam(c, "rid")
-	if !ok {
-		return
-	}
-	var in struct {
-		Amount *int64 `json:"amount"`
-	}
-	if !bind(c, &in) {
-		return
-	}
-	if in.Amount == nil {
-		fail(c, app.ErrValidation("amount is required"))
-		return
-	}
-	out, err := s.App.GiveFloat(c, bid, rid, c.GetHeader("Idempotency-Key"), *in.Amount, staffActor(c))
-	reply(c, out, err)
-}
-
-// riderFloatReturn writes down what of a rider's float came back (LQ9).
+// riderFloatReturn writes down what of the change a rider is to hand in
+// came back (LQ9).
 func (s *Server) riderFloatReturn(c *gin.Context) {
 	bid, ok := branchScope(c, pCash)
 	if !ok {
@@ -263,7 +237,7 @@ func (s *Server) riderFloatReturn(c *gin.Context) {
 	reply(c, out, err)
 }
 
-// settleFloat closes the gap of a float that came back short (Q16): handed
+// settleFloat closes the gap of change that came back short (Q16): handed
 // in after all, or let go.
 func (s *Server) settleFloat(c *gin.Context) {
 	id, ok := idParam(c, "id")

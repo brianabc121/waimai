@@ -160,6 +160,9 @@ type DeliveryTask struct {
 	// CheckedAt is when this rider typed the right digits of the ticket
 	// (docs/HANDOFF_CHECK_DESIGN.md §5.2); nil when not (yet).
 	CheckedAt *time.Time `json:"checked_at"`
+	// Change is what the store gave this rider for this order to give
+	// change with (docs/RIDER_FINISH_DESIGN.md §4.1, PS8); 0 none.
+	Change int64 `json:"change"`
 }
 
 type CashCollection struct {
@@ -621,7 +624,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 
 	rows, err = q.Query(ctx, `SELECT t.id, t.order_id, t.rider_id, u.display_name, u.phone, t.assignment_version,
 		t.status, t.fail_reason, t.assigned_at, t.picked_up_at, t.arrived_at, t.delivered_at, t.seen_at,
-		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id), t.checked_at
+		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id), t.checked_at,
+		COALESCE((SELECT f.amount FROM rider_floats f WHERE f.order_id = t.order_id AND f.rider_id = t.rider_id
+			ORDER BY f.id DESC LIMIT 1), 0)
 		FROM delivery_tasks t JOIN users u ON u.id = t.rider_id WHERE t.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -631,7 +636,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		var orderID int64
 		if err := rows.Scan(&t.ID, &orderID, &t.RiderID, &t.RiderName, &t.RiderPhone, &t.AssignmentVersion,
 			&t.Status, &t.FailReason, &t.AssignedAt, &t.PickedUpAt, &t.ArrivedAt, &t.DeliveredAt, &t.SeenAt, &t.ProofAt,
-			&t.CheckedAt); err != nil {
+			&t.CheckedAt, &t.Change); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1139,6 +1144,18 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 	}
 	if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='cancelled' WHERE order_id=$1`, o.ID); err != nil {
 		return err
+	}
+	// a rider given it, still at the store with it, hands its change back
+	// (PS9); one on the road hands it in with what they hold
+	var waiting int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT rider_id FROM delivery_tasks WHERE order_id=$1 AND status='assigned'), 0)`,
+		o.ID).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting != 0 {
+		if err := changeBackTx(ctx, tx, o.ID, waiting, "cancelled", actor); err != nil {
+			return err
+		}
 	}
 	riders := []int64{}
 	var riderID int64

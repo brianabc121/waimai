@@ -53,15 +53,18 @@ type RiderBackInput struct {
 
 // RiderCash is the store's cash a rider holds: what they took at the door
 // and have not handed back (cash collections still pending), in how many
-// collections (PS1, PS3); the change float they were given and still have
-// (LQ8), and the two together (Held, LQ10); Short is the gap of floats that
-// came back short, still in their name (not in their hands).
+// collections (PS1, PS3); the change of the orders they were given and
+// still have (Float, LQ8, PS8), of it FloatBack to hand in now (of the
+// orders they no longer carry, the rest they give change with still), and
+// the cash in their hands (Held = Owed + Float, LQ10); Short is the gap of
+// change that came back short, still in their name (not in their hands).
 type RiderCash struct {
-	Owed    int64 `json:"owed"`
-	Pending int   `json:"pending"`
-	Float   int64 `json:"float"`
-	Held    int64 `json:"held"`
-	Short   int64 `json:"short"`
+	Owed      int64 `json:"owed"`
+	Pending   int   `json:"pending"`
+	Float     int64 `json:"float"`
+	FloatBack int64 `json:"float_back"`
+	Held      int64 `json:"held"`
+	Short     int64 `json:"short"`
 }
 
 // RiderBackResult is the orders as they are now, the ones passed over
@@ -232,7 +235,7 @@ func (a *App) backOne(ctx context.Context, tx pgx.Tx, branchID, riderID int64, p
 
 // RiderCashHeld is the store's cash the rider holds at the branch: taken at
 // the door, not handed back yet (PS1), whatever day it was taken, and the
-// change float out (LQ10).
+// change out (LQ10), of it what is to hand in now.
 func (a *App) RiderCashHeld(ctx context.Context, branchID, riderID int64) (*RiderCash, error) {
 	c := &RiderCash{}
 	err := a.DB.QueryRow(ctx, `SELECT
@@ -240,23 +243,21 @@ func (a *App) RiderCashHeld(ctx context.Context, branchID, riderID int64) (*Ride
 				WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending')::bigint,
 			(SELECT count(*) FROM cash_collections WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending')::int,
 			(SELECT COALESCE(sum(amount), 0) FROM rider_floats WHERE branch_id=$1 AND rider_id=$2 AND status='out')::bigint,
+			(SELECT COALESCE(sum(f.amount), 0) FROM rider_floats f WHERE f.branch_id=$1 AND f.rider_id=$2 AND `+floatsBackSQL+`)::bigint,
 			(SELECT COALESCE(sum(amount - returned), 0) FROM rider_floats
 				WHERE branch_id=$1 AND rider_id=$2 AND status='short' AND settle='')::bigint`,
-		branchID, riderID).Scan(&c.Owed, &c.Pending, &c.Float, &c.Short)
+		branchID, riderID).Scan(&c.Owed, &c.Pending, &c.Float, &c.FloatBack, &c.Short)
 	c.Held = c.Owed + c.Float
 	return c, err
 }
 
-// HandInInput is what was counted of what a rider hands in, and whether
-// their change float comes back with it (the end of the shift, or every
-// trip as the store says, Q14).
+// HandInInput is what was counted of what a rider hands in.
 type HandInInput struct {
-	Returned  int64 `json:"returned"`
-	WithFloat bool  `json:"with_float"`
+	Returned int64 `json:"returned"`
 }
 
 // HandInResult is a hand-in done: what the rider held, what was counted
-// (the same), how many collections it closed and the float that came back
+// (the same), how many collections it closed and the change that came back
 // with it.
 type HandInResult struct {
 	Owed     int64 `json:"owed"`
@@ -265,13 +266,14 @@ type HandInResult struct {
 	Float    int64 `json:"float"`
 }
 
-// HandIn takes in all the cash the rider holds with one tap (PS3, LQ9):
-// the cash taken at the door and, with the float, the change float too;
-// only when what was counted is exactly that, each collection then handed
-// back in full and the float written down as back, in the cash box from
-// this moment (P3, LQ8). Counted otherwise, nothing changes: the
-// difference is not spread over the orders or the float, they are handed
-// in one by one on the cash page.
+// HandIn takes in all the cash the rider is to hand in with one tap (PS3,
+// LQ9): the cash taken at the door and the change of the orders they no
+// longer carry (floatsBackSQL; the change of those they still carry stays
+// with them); only when what was counted is exactly that, each collection
+// then handed back in full and the change written down as back, in the
+// cash box from this moment (P3, LQ8). Counted otherwise, nothing changes:
+// the difference is not spread over the orders or the change, they are
+// handed in one by one on the cash page.
 func (a *App) HandIn(ctx context.Context, branchID, riderID int64, idemKey string, in HandInInput, actor Actor) (*HandInResult, error) {
 	returned := in.Returned
 	if returned < 0 {
@@ -297,11 +299,9 @@ func (a *App) HandIn(ctx context.Context, branchID, riderID int64, idemKey strin
 			return err
 		}
 		var float int64
-		if in.WithFloat {
-			if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::bigint FROM (SELECT amount FROM rider_floats
-				WHERE branch_id=$1 AND rider_id=$2 AND status='out' FOR UPDATE) f`, branchID, riderID).Scan(&float); err != nil {
-				return err
-			}
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::bigint FROM (SELECT f.amount FROM rider_floats f
+			WHERE f.branch_id=$1 AND f.rider_id=$2 AND `+floatsBackSQL+` FOR UPDATE OF f) f`, branchID, riderID).Scan(&float); err != nil {
+			return err
 		}
 		if len(list) == 0 && float == 0 {
 			return Err(http.StatusConflict, "NOTHING_HELD", "the rider holds no cash of the store")

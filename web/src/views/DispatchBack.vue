@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // A rider back at the store (docs/DISPATCH_DESIGN.md §8, Q11, §19; PRICING_CHECK.md PS2, PS3): the desk
 // confirms for them the orders they carried, delivered with what was taken at the door or brought back, and
-// someone who keeps the cash takes in all they hold with one tap, when what was counted is exactly that: the cash
-// taken at the door and, at the end of the shift or after every trip as the store says, the change float with it
-// (docs/CASH_CHANGE_DESIGN.md §5.4, LQ9). Nothing here works out money: what is due at the door is each order's own
-// due, and what the rider holds, with or without the float, comes from the server.
+// someone who keeps the cash takes in all they are to hand in with one tap, when what was counted is exactly that:
+// the cash taken at the door and the change of the orders they no longer carry (docs/RIDER_FINISH_DESIGN.md §4.1,
+// LQ9, PS8); the change of the orders still out stays with them. Nothing here works out money: what is due at the
+// door is each order's own due, and what the rider holds and hands in comes from the server.
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
@@ -15,7 +15,7 @@ import type { HandInResult, Order, PayChannel, PayOptions, RiderBackResult } fro
 import '../dispatch'
 
 const props = defineProps<{ branchId: number; riderId: number; name: string; orders: Order[]; held: number; taken: number; float: number
-  floatReturn: 'shift' | 'trip'; currency: string }>()
+  floatBack: number; currency: string }>()
 const emit = defineEmits<{ close: []; changed: []; done: [msg: string] }>()
 
 const REASONS = ['unreachable', 'not_found', 'refused', 'other'] as const
@@ -45,15 +45,14 @@ watch(() => rows.length, n => { if (!n && step.value === 'orders' && !busy.value
 const confirmed = ref(0)
 // passed over: their amounts do not check, no cash taken (MONEY_CHECK, review 4985cb9 B2-1)
 const skipped = ref<string[]>([])
-// what the rider holds, as the server says: the cash taken at the door, the float, the two together
-const cash = reactive({ taken: props.taken, float: props.float, held: props.held })
-// the float comes back with it after every trip, or when the desk says the shift is over
-const withFloat = ref(props.floatReturn === 'trip')
-const owed = computed(() => withFloat.value && cash.float > 0 ? cash.held : cash.taken)
+// what the rider holds, as the server says: the cash taken at the door, the change out, of it what is to hand in
+// now (floatBack: of the orders they no longer carry), and the two together
+const cash = reactive({ taken: props.taken, float: props.float, floatBack: props.floatBack, held: props.held })
+const owed = computed(() => cash.taken + cash.floatBack)
 const handedIn = ref(false)
 // the board read again (the rider tapped one more on the phone): what they hold now
-watch(() => [props.held, props.taken, props.float], () => {
-  if (!handedIn.value) Object.assign(cash, { taken: props.taken, float: props.float, held: props.held })
+watch(() => [props.held, props.taken, props.float, props.floatBack], () => {
+  if (!handedIn.value) Object.assign(cash, { taken: props.taken, float: props.float, floatBack: props.floatBack, held: props.held })
 })
 const error = ref('')
 const busy = ref(false)
@@ -93,7 +92,7 @@ async function confirmOrders() {
     const res = await post<RiderBackResult>(`/merchant/branches/${props.branchId}/riders/${props.riderId}/back`, body,
       { 'Idempotency-Key': backKey.for(body) })
     backKey.done()
-    Object.assign(cash, { taken: res.owed, float: res.float, held: res.held })
+    Object.assign(cash, { taken: res.owed, float: res.float, floatBack: res.float_back, held: res.held })
     skipped.value = (res.skipped ?? []).map(x => x.public_no)
     confirmed.value = body.orders.length - skipped.value.length
     step.value = 'cash'
@@ -117,7 +116,7 @@ async function handIn() {
   if (busy.value) return
   const s = counted.value.trim()
   if (s === '' || !isFinite(Number(s)) || Number(s) < 0) { error.value = t('dsp.bk.need_amount'); return }
-  const body = { returned: toMinor(s), with_float: withFloat.value && cash.float > 0 }
+  const body = { returned: toMinor(s) }
   busy.value = true; error.value = ''; diff.value = null
   try {
     const h = await post<HandInResult>(`/merchant/branches/${props.branchId}/riders/${props.riderId}/hand-in`, body,
@@ -130,12 +129,11 @@ async function handIn() {
     if (e instanceof ApiError) handKey.done()
     const d = e instanceof ApiError ? e.details as Record<string, number> | undefined : undefined
     if (e instanceof ApiError && e.code === 'HAND_IN_DIFF' && d) {
-      // what the server counted: the takings, and with the float the whole of it
-      cash.taken = d.taken
-      if (d.float) Object.assign(cash, { float: d.float, held: d.owed })
+      // what the server counted: the takings and the change to hand in
+      Object.assign(cash, { taken: d.taken, floatBack: d.float })
       diff.value = d.diff
     } else if (e instanceof ApiError && e.code === 'NOTHING_HELD') {
-      Object.assign(cash, { taken: 0, held: cash.float })
+      Object.assign(cash, { taken: 0, floatBack: 0, held: cash.float })
       error.value = t('dsp.bk.nothing', { name: props.name })
     } else error.value = (e as Error).message
     emit('changed')
@@ -196,12 +194,11 @@ function finish() {
         <div class="bk-held" data-testid="dp-back-held">
           <span>{{ t('dsp.bk.held', { name }) }}</span><b class="d-money">{{ money(owed, currency) }}</b>
         </div>
-        <template v-if="cash.float > 0">
+        <template v-if="cash.floatBack > 0">
           <div class="bk-line"><span>{{ t('rf.b.taken') }}</span><span class="d-money" data-testid="dp-back-taken">{{ money(cash.taken, currency) }}</span></div>
-          <div class="bk-line" :class="{ off: !withFloat }"><span>{{ t('rf.b.float') }}</span><span class="d-money" data-testid="dp-back-float">{{ money(cash.float, currency) }}</span></div>
-          <label class="bk-with"><input v-model="withFloat" type="checkbox" data-testid="dp-back-with-float" @change="diff = null">
-            {{ floatReturn === 'trip' ? t('rf.b.with') : t('rf.b.with_shift') }}</label>
+          <div class="bk-line"><span>{{ t('rf.b.float') }}</span><span class="d-money" data-testid="dp-back-float">{{ money(cash.floatBack, currency) }}</span></div>
         </template>
+        <p v-if="cash.float > cash.floatBack" class="muted small" data-testid="dp-back-still">{{ t('rf.b.still', { s: money(cash.float - cash.floatBack, currency) }) }}</p>
         <template v-if="!handedIn && (owed > 0 || diff !== null)">
           <template v-if="keeps">
             <label class="bk-got">{{ t('dsp.bk.returned') }}
@@ -237,8 +234,6 @@ function finish() {
 .bk-held { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; background: #f6eedf; border-radius: 10px; padding: 10px 12px; }
 .bk-held b { font-size: 20px; }
 .bk-line { display: flex; justify-content: space-between; font-size: 13px; padding: 0 12px; }
-.bk-line.off { color: var(--muted); text-decoration: line-through; }
-.bk-with { display: flex; gap: 6px; align-items: center; font-size: 13.5px; font-weight: 700; }
 .d-money { font-variant-numeric: tabular-nums; font-weight: 800; white-space: nowrap; }
 .d-paid { font-size: 11.5px; font-weight: 700; color: #1d7a46; background: #e3f4ea; border-radius: 9px; padding: 0 7px; white-space: nowrap; }
 .d-chg.y { font-size: 11.5px; font-weight: 700; color: #8a5a00; background: #fff4d6; border-radius: 6px; padding: 1px 6px; }

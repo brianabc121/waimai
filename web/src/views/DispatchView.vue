@@ -7,15 +7,15 @@
 import { seqText } from '../seq'
 import '../seqWords'
 import '../handoffWords'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
-import { money, t, toMinor, whenText } from '../i18n'
+import { money, t, toMajor, toMinor, whenText } from '../i18n'
 import { useLive } from '../live'
 import { useNow } from '../now'
 import { stableKey } from '../retry'
 import { can, currentRole, session } from '../session'
 import { tones } from '../tones'
-import type { DispatchBoard, Order, QueuedRider } from '../types'
+import type { BoardChange, DispatchBoard, Order, QueuedRider } from '../types'
 import { columnOf, hm, lateness, minsFrom, riderWarnings } from '../dispatch'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 import { pendingAddon } from '../addon'
@@ -24,10 +24,9 @@ import '../orderFields'
 import OrderEditPanel from './OrderEditPanel.vue'
 import DispatchBack from './DispatchBack.vue'
 import DispatchCourier from './DispatchCourier.vue'
-import DispatchFloat from './DispatchFloat.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import ZoneTag from './ZoneTag.vue'
-import { whenBack } from '../riderFloat'
+import '../riderFloat'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import ReasonSheet from './ReasonSheet.vue'
 import { reasonPicks } from '../reasonPicks'
@@ -199,15 +198,66 @@ function togglePick(o: Order) {
 function toggleAll() { picked.value = allPicked.value ? [] : mid.value.filter(pickable).map(o => o.id) }
 // orders already the rider's do not count twice against the trip
 const adding = computed(() => pickedOrders.value.filter(o => o.delivery?.rider_id !== riderId.value).length)
-const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value, cur.value))
+const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value))
 const busy = ref(false)
 const assignKey = stableKey()
 // 派单并出发 types every bag's ticket in a sheet first (docs/HANDOFF_CHECK_DESIGN.md §6.1); 派单 alone does not
 const hc = useHandoffCheck()
-async function assign(handoff: boolean) {
+
+// ---- each order's change (docs/RIDER_FINISH_DESIGN.md §4.1, PS8): the server's, given or worked out; the desk may
+// type another before the order is given, sent with what it showed was to take at the door ----
+const changeOf = (o: Order): BoardChange | undefined => board.value?.change?.[String(o.id)]
+const typedChange = reactive<Record<number, string>>({})
+const changeEdit = ref(0)
+const badTyped = (s: string, c: BoardChange) => s.trim() === '' || !isFinite(Number(s)) || Number(s) < 0 || toMinor(s) > c.max
+// the change shown: as typed (while it is a good amount), else the server's
+const shownChange = (o: Order) => {
+  const c = changeOf(o)
+  if (!c) return 0
+  const s = typedChange[o.id]
+  return s !== undefined && !c.given && !badTyped(s, c) ? toMinor(s) : c.change
+}
+// to take at the door, as the server has it: what comes back less the change
+const doorOf = (c: BoardChange) => c.back - c.change
+const changeEditable = (o: Order) => pickable(o) && !!changeOf(o) && !changeOf(o)!.given
+function editChange(o: Order) {
+  if (typedChange[o.id] === undefined) typedChange[o.id] = String(toMajor(changeOf(o)?.change ?? 0))
+  changeEdit.value = o.id
+}
+watch(mid, l => { for (const k in typedChange) if (!l.some(o => o.id === Number(k) && changeEditable(o))) delete typedChange[k] })
+// before the orders go, the change out of the drawer said in one line (Q3); all paid: none
+const changeAsk = ref<{ handoff: boolean; name: string; sum: number; lines: { no: string; s: number }[] } | null>(null)
+function assign(handoff: boolean) {
   const r = rider.value
   if (!r || !pickedOrders.value.length || busy.value) return
-  const list = pickedOrders.value.map(o => ({ id: o.id, was: o.delivery?.rider_id ?? 0 }))
+  error.value = ''
+  for (const o of pickedOrders.value) {
+    const c = changeOf(o), s = typedChange[o.id]
+    if (c && !c.given && s !== undefined && badTyped(s, c)) {
+      error.value = t('rf.d.bad', { no: seqText(o) || o.public_no, s: money(c.max, o.currency) })
+      return
+    }
+  }
+  // the change the rider is given now: not of orders they hold already
+  const lines = pickedOrders.value.filter(o => changeOf(o) && !(changeOf(o)!.given && o.delivery?.rider_id === r.id))
+    .map(o => ({ no: seqText(o) || o.public_no, s: shownChange(o) })).filter(x => x.s > 0)
+  const sum = lines.reduce((n, x) => n + x.s, 0)
+  if (sum > 0) changeAsk.value = { handoff, name: r.display_name, sum, lines }
+  else void doAssign(handoff)
+}
+function changeGo() {
+  const a = changeAsk.value
+  changeAsk.value = null
+  if (a) void doAssign(a.handoff)
+}
+async function doAssign(handoff: boolean) {
+  const r = rider.value
+  if (!r || !pickedOrders.value.length || busy.value) return
+  const list = pickedOrders.value.map(o => {
+    const c = changeOf(o)
+    const p = { id: o.id, was: o.delivery?.rider_id ?? 0 }
+    return c ? { ...p, change: shownChange(o), due: doorOf(c) } : p
+  })
   const send = async (d: Digits) => {
     const body = { rider_id: r.id, handoff, orders: list.map(x => d[x.id] ? { ...x, check_digits: d[x.id] } : x) }
     try { await post(`/merchant/branches/${bid}/dispatch/assign`, body, { 'Idempotency-Key': assignKey.for(body) }) } finally { assignKey.done() }
@@ -216,12 +266,15 @@ async function assign(handoff: boolean) {
   try {
     if (await hc.withCheck({ title: t('hc.sh.go_t', { name: r.display_name }), go: t('hc.sh.go_out'), note: t('hc.sh.only_assign') }, send)) {
       say(t(handoff ? 'dsp.done_go' : 'dsp.done', { name: r.display_name, n: list.length }))
+      for (const x of list) delete typedChange[x.id]
       picked.value = []
     }
   } catch (e) {
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
     if (e instanceof ApiError && e.code === 'TAKEN') {
       say(d?.rider_name ? t('dsp.taken', { no: String(d.public_no), name: String(d.rider_name) }) : t('dsp.taken_off', { no: String(d?.public_no ?? '') }))
+    } else if (e instanceof ApiError && e.code === 'CHANGE_OVER' && d?.public_no) {
+      error.value = t('rf.d.bad', { no: String(d.public_no), s: money(Number((d.detail as Record<string, unknown> | undefined)?.max ?? 0), cur.value) })
     } else if (d?.public_no) {
       error.value = t('dsp.err_no', { no: String(d.public_no), s: (e as Error).message })
     } else error.value = (e as Error).message
@@ -288,14 +341,9 @@ const backing = computed(() => {
   const r = riders.value.find(x => x.id === backFor.value)
   const g = groups.value.find(x => x.id === backFor.value)
   return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, taken: r?.cash_taken ?? 0,
-    float: r?.float ?? 0, orders: g?.orders ?? [] }
+    float: r?.float ?? 0, floatBack: r?.float_back ?? 0, orders: g?.orders ?? [] }
 })
 function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
-
-// ---- the riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, LQ8–LQ10): the owner sets how much and when it
-// comes back; it is given and taken back on the cash page (§24) ----
-const floatSet = ref(false)
-function floatDone(msg: string) { floatSet.value = false; say(msg); void refreshNow() }
 
 // ---- an outside courier (§20, Q13, PS5, PS6) ----
 const couriering = ref(false)
@@ -454,8 +502,6 @@ const when = (iso: string) => whenText(iso, tz.value)
             <div class="d-settings-body">
               <button v-if="can('settings')" type="button" class="btn small" data-testid="dp-trip-max" @click="setTripMax">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</button>
               <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
-              <button v-if="can('settings') && board?.float" type="button" class="btn small" data-testid="dp-float-set" @click="floatSet = true">{{ t('rf.s.btn', {
-                s: board.float.default ? money(board.float.default, cur) : t('rf.s.none'), when: whenBack(board.float.return) }) }}</button>
               <button v-if="can('settings') && board" type="button" class="btn small" :class="{ 'd-hc-off': !board.handoff_check }"
                 :title="hqLock ? t('ls.st.locked_hint') : t('hc.set.hint')" :disabled="hqLock"
                 data-testid="dp-handoff-check" :data-on="board.handoff_check" @click="toggleCheck">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}<span
@@ -566,6 +612,15 @@ const when = (iso: string) => whenText(iso, tz.value)
               <span class="d-due"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
                 <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
               </div>
+              <div v-if="changeOf(o) && !isPlatform(o)" class="d-cl" data-testid="dp-change" :data-change="shownChange(o)">
+                <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
+                <span class="d-cl-c">{{ t('rf.d.change_l') }}<input v-if="changeEdit === o.id && changeEditable(o)" v-model="typedChange[o.id]" class="d-cl-in"
+                    :class="{ bad: badTyped(typedChange[o.id] ?? '', changeOf(o)!) }" inputmode="decimal" :aria-label="t('rf.d.edit')" data-testid="dp-change-in"
+                    @keydown.enter="changeEdit = 0" @blur="changeEdit = 0"><b v-else class="d-money">{{ money(shownChange(o), o.currency) }}</b><button
+                    v-if="changeEditable(o) && changeEdit !== o.id" type="button" class="d-cl-e" :title="t('rf.d.edit')" :aria-label="t('rf.d.edit')"
+                    data-testid="dp-change-edit" @click="editChange(o)">✎</button><small v-if="changeOf(o)!.guess && typedChange[o.id] === undefined">（{{ t('rf.d.guess', { s: money(changeOf(o)!.back, o.currency) }) }}）</small></span>
+                <span>{{ t('rf.d.back', { s: money(doorOf(changeOf(o)!) + shownChange(o), o.currency) }) }}</span>
+              </div>
               <div class="d-row-actions">
               <button v-if="canEdit(o)" type="button" class="d-inline" :class="{ red: addrMarked(o) }" :data-edit="o.public_no" @click="editing = o">{{ t('oe.btn') }}</button>
               <span class="d-rd" :class="{ none: unassigned(o) }">
@@ -647,6 +702,11 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span class="d-due"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
                   <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
                 </div>
+                <div v-if="changeOf(o)" class="d-cl" data-testid="dp-change" :data-change="changeOf(o)!.change">
+                  <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
+                  <span>{{ t('rf.d.change', { s: money(changeOf(o)!.change, o.currency) }) }}</span>
+                  <span>{{ t('rf.d.back', { s: money(changeOf(o)!.back, o.currency) }) }}</span>
+                </div>
                 <div class="d-row-actions">
                   <button v-if="canEdit(o)" type="button" class="d-inline" :class="{ red: addrMarked(o) }" :data-edit="o.public_no" @click="editing = o">{{ t('oe.btn') }}</button>
                   <button v-if="handles && atStore.has(o.id)" type="button" class="d-bk" data-testid="dp-undo" @click="undo(o)">↶ {{ t('dsp.undo') }}</button>
@@ -694,11 +754,20 @@ const when = (iso: string) => whenText(iso, tz.value)
       :label="t('reason')" :picks="reasonPicks('close', closing.service_type)" required seen :go-text="t('rs.go_close')" @done="closeGiven" @close="closing = null" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
-      :held="backing.held" :taken="backing.taken" :float="backing.float" :float-return="board?.float.return ?? 'shift'" :currency="cur"
+      :held="backing.held" :taken="backing.taken" :float="backing.float" :float-back="backing.floatBack" :currency="cur"
       @close="backFor = 0" @changed="refreshNow" @done="backDone" />
 
-    <DispatchFloat v-if="board?.float && floatSet" :branch-id="bid" :currency="cur" :settings="board.float"
-      @close="floatSet = false" @done="floatDone" />
+    <!-- the change out of the drawer before the orders go (Q3) -->
+    <div v-if="changeAsk" class="d-mask" @click.self="changeAsk = null">
+      <div class="d-dlg" data-testid="dp-change-sheet">
+        <h3>{{ t('rf.d.c_title', { name: changeAsk.name }) }}</h3>
+        <div class="d-cs-sum" data-testid="dp-change-sum">{{ t('rf.d.c_sum', { s: money(changeAsk.sum, cur) }) }}</div>
+        <div class="d-cs-lines"><span v-for="x in changeAsk.lines" :key="x.no">{{ x.no }} {{ money(x.s, cur) }}</span></div>
+        <p class="muted small">{{ t('rf.d.c_tip') }}</p>
+        <div class="row"><span class="sp"></span><button type="button" class="btn" @click="changeAsk = null">{{ t('dsp.cancel') }}</button>
+          <button type="button" class="btn primary" data-testid="dp-change-go" @click="changeGo">{{ changeAsk.handoff ? t('dsp.assign_go') : t('dsp.assign', { n: picked.length }) }}</button></div>
+      </div>
+    </div>
 
     <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
   </div>
@@ -829,6 +898,15 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-dlg h3 { margin: 0; font-size: 17px; }
 .d-dlg .rad { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .d-dlg .row { display: flex; gap: 8px; margin-top: 4px; }
+/* each order's change (docs/RIDER_FINISH_DESIGN.md §4.1) */
+.d-cl { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; color: var(--muted); }
+.d-cl-c { display: inline-flex; align-items: center; gap: 3px; color: var(--ink, #2a1d14); }
+.d-cl-c small { color: var(--muted); font-size: 11px; }
+.d-cl-in { width: 76px; font: inherit; font-weight: 700; padding: 1px 4px; border: 1px solid var(--line); border-radius: 6px; }
+.d-cl-in.bad { border-color: var(--d-bad); }
+.d-cl-e { border: 0; background: none; color: var(--brand); cursor: pointer; font-size: 12px; padding: 0 2px; }
+.d-cs-sum { font-size: 18px; font-weight: 800; }
+.d-cs-lines { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .d-big { background: var(--bg); border-radius: 14px; width: min(1280px, 100%); max-height: 92vh; overflow: auto; position: relative; }
 .d-big .x { position: sticky; top: 8px; float: right; margin: 8px; z-index: 2; border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; }
 
