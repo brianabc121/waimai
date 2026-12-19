@@ -233,6 +233,9 @@ type Order struct {
 	DestLat       *float64 `json:"dest_lat"`
 	DestLng       *float64 `json:"dest_lng"`
 	ZoneDistanceM *int     `json:"zone_distance_m"`
+	// ZoneColor is the area's colour as the delivery map page sets it now
+	// (docs/MAP_ZONES_DESIGN.md §11); '' once the area is deleted.
+	ZoneColor string `json:"zone_color"`
 	// Who the rider calls and how else to reach them; from the saved address.
 	// ContactPhone may differ from CustomerPhone, the account that ordered.
 	ContactPhone    string `json:"contact_phone"`
@@ -443,7 +446,7 @@ func DisplayStatus(acceptance, fulfillment string) string {
 
 const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
 	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), o.channel, o.service_type,
-	o.customer_name, o.customer_phone, o.zone_name, o.address_line, o.address_unit, o.address_note, o.note,
+	o.customer_name, o.customer_phone, o.zone_name, COALESCE((SELECT z.color FROM delivery_zones z WHERE z.id = o.zone_id), ''), o.address_line, o.address_unit, o.address_note, o.note,
 	o.currency, o.subtotal, o.packaging_fee, o.delivery_fee, o.service_charge, o.tax_amount, o.tax_inclusive,
 	o.tax_rate_bp, o.discount, o.total, o.payment_method, o.acceptance_status, o.packing_status,
 	o.fulfillment_status, o.payment_status, o.close_reason, o.bags, o.version, o.manifest_version,
@@ -480,7 +483,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	var svcFrom, svcTo *time.Time
 	svc := ServiceInfo{}
 	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.OrderNo, &o.PublicNo, &o.DaySeq, &o.SeqDay, &o.SeqToday, &o.Channel, &o.ServiceType,
-		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
+		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.ZoneColor, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
 		&o.Currency, &t.Subtotal, &t.PackagingFee, &t.DeliveryFee, &t.ServiceCharge, &t.TaxAmount, &t.TaxInclusive,
 		&t.TaxRateBP, &t.Discount, &t.Total, &o.PaymentMethod, &o.AcceptanceStatus, &o.PackingStatus,
 		&o.FulfillmentStatus, &o.PaymentStatus, &o.CloseReason, &o.Bags, &o.Version, &o.ManifestVersion,

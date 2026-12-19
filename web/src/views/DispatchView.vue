@@ -26,6 +26,7 @@ import DispatchBack from './DispatchBack.vue'
 import DispatchCourier from './DispatchCourier.vue'
 import DispatchFloat from './DispatchFloat.vue'
 import DispatchQueue from './DispatchQueue.vue'
+import ZoneTag from './ZoneTag.vue'
 import { whenBack } from '../riderFloat'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import ReasonSheet from './ReasonSheet.vue'
@@ -508,7 +509,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span class="d-t" :class="late(o)">{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.min', { n: since(o, 'left') }) }}</span>
               </div>
               <span class="oth">
-                <span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span>
+                <ZoneTag v-if="o.zone_name" class="d-zone" :name="o.zone_name" :color="o.zone_color" />
                 <small v-if="o.scheduled_for" class="muted">{{ t('dsp.sched_at', { time: hm(o.scheduled_for, tz) }) }}</small>
                 <small v-else class="muted">{{ late(o) === 'late' ? t('dsp.min', { n: since(o, 'left') }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small>
                 <span v-if="rushed(o)" class="d-tg warn">{{ t('dsp.rushed1') }}</span>
@@ -556,7 +557,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-platform-took" @click="act(o, 'handoff')">{{ t('dsp.platform_took') }}</button></template>
                 <template v-else>
                   <span class="a2">{{ o.address_line }}</span>
-                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
+                  <span v-if="o.zone_name || o.address_unit" class="a1"><ZoneTag v-if="o.zone_name" class="d-zone" :name="o.zone_name" :color="o.zone_color" /><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
                   <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
@@ -638,7 +639,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <div class="d-row-details">
                 <span class="d-addr" :title="addrText(o)">
                   <span class="a2">{{ o.address_line }}</span>
-                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
+                  <span v-if="o.zone_name || o.address_unit" class="a1"><ZoneTag v-if="o.zone_name" class="d-zone" :name="o.zone_name" :color="o.zone_color" /><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
                   <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
@@ -794,7 +795,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-bd { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; }
 .d-money { font-variant-numeric: tabular-nums; font-weight: 800; white-space: nowrap; }
 .d-paid { font-size: 11.5px; font-weight: 700; color: var(--d-ok); background: var(--d-ok-bg); border-radius: 9px; padding: 0 7px; white-space: nowrap; }
-.d-zone { display: inline-block; font-size: 10.5px; font-weight: 800; border-radius: 4px; padding: 0 5px; line-height: 16px; color: var(--d-blue); background: var(--d-blue-bg); margin-inline-end: 4px; vertical-align: 1px; }
+.d-zone { font-size: 10.5px; font-weight: 800; border-radius: 4px; padding: 0 5px; line-height: 16px; margin-inline-end: 4px; vertical-align: 1px; }
 .d-addr { line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
 .d-addr .a1 { display: block; } .d-addr .a1 b { font-weight: 800; }
 .d-addr .a2, .d-addr .old { display: block; overflow-wrap: anywhere; }

@@ -13,6 +13,7 @@ import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import MxIcon from './MxIcon.vue'
+import ZoneTag from './ZoneTag.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -183,21 +184,6 @@ const shown = computed(() => {
   })
   if (q) return [...l.filter(o => seqMatch(o, q)), ...l.filter(o => !seqMatch(o, q))]
   return sortSeq.value ? [...l].sort(bySeq) : l
-})
-const zoneHues = computed(() => {
-  const names = [...new Set(orders.value.map(o => o.zone_name).filter(Boolean))].sort()
-  const hues = new Map<string, number>()
-  const used = new Set<number>()
-  for (const name of names) {
-    let hash = 0
-    for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) >>> 0
-    let hue = (hash % 12) * 30
-    const step = used.size < 12 ? 150 : 137
-    while (used.has(hue) && used.size < 360) hue = (hue + step) % 360
-    used.add(hue)
-    hues.set(name, hue)
-  }
-  return hues
 })
 // Riders come in the order to pick from: the next in turn first (docs/DISPATCH_DESIGN.md §7.2); with them what the
 // rider bar on top shows (docs/ORDERS_RIDER_BAR_DESIGN.md): the orders on their hands, today's rota, the couriers.
@@ -781,7 +767,7 @@ const guideCard = computed(() => {
                 </td>
                 <td class="order-amount"><b>{{ money(o.totals.total, o.currency) }}</b></td>
                 <td class="order-address">
-                  <span v-if="o.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(o.zone_name) }">{{ o.zone_name }}</span>
+                  <ZoneTag v-if="o.zone_name" class="order-zone" :name="o.zone_name" :color="o.zone_color" />
                   <span v-else class="order-subtext">{{ svcText(o) }}</span>
                   <AddrText v-if="o.address_line" :o="o" />
                 </td>
@@ -921,7 +907,7 @@ const guideCard = computed(() => {
               <section v-if="selected.service_type === 'delivery' && (!selected.platform || selected.address_line)" class="detail-card detail-address" data-testid="detail-address">
                 <div class="detail-card-head">
                   <MxIcon name="pin" :size="14" /><h4>{{ t('od.address') }}</h4>
-                  <span v-if="selected.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(selected.zone_name) }">{{ selected.zone_name }}</span>
+                  <ZoneTag v-if="selected.zone_name" class="order-zone" :name="selected.zone_name" :color="selected.zone_color" />
                 </div>
                 <AddrText v-if="selected.address_line" class="detail-card-main" :o="selected" />
                 <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
@@ -1232,9 +1218,7 @@ const guideCard = computed(() => {
 .order-time :is(.order-clock, .order-date) { display: block; }
 .order-person { min-width: 92px; overflow-wrap: anywhere; }
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
-.order-zone { display: inline-block; margin-block-end: 3px; padding: 1px 6px; border-radius: 5px;
-  border: 1px solid hsl(var(--zone-hue) 50% 65%); background: hsl(var(--zone-hue) 58% 92%);
-  color: hsl(var(--zone-hue) 55% 24%); font-size: 11.5px; font-weight: 650; }
+.order-zone { margin-block-end: 3px; }
 .order-address :deep(.addr-text) { display: block; }
 .order-state { width: 190px; min-width: 150px; }
 .order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
@@ -1323,7 +1307,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-end: 2px; color: var(--detail-muted); font-size: 12px; font-weight: 650; }
 .detail-card-head h4 { font-size: inherit; font-weight: inherit; }
 .detail-card-head svg { color: #a08e80; }
-.detail-card-head .order-zone { margin: 0 0 0 2px; border-color: transparent; background: #f1ebe3; color: #5b4e45; }
+.detail-card-head .order-zone { margin: 0 0 0 2px; }
 .detail-card-main { font-size: 15px; font-weight: 700; line-height: 1.35; }
 .detail-contact-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .detail-contact-name a { color: var(--ink); font-variant-numeric: tabular-nums; }

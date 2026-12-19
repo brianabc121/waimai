@@ -73,6 +73,10 @@ extend({
   'mz.new_zone': ['新区域', 'New area'], 'mz.unsaved': ['未保存', 'Unsaved'], 'mz.name': ['名称', 'Name'],
   'mz.fee_f': ['配送费（{c}）', 'Fee ({c})'], 'mz.min_f': ['起送金额（{c}）', 'Minimum order ({c})'], 'mz.eta_f': ['预计送达（分钟）', 'Estimated minutes'],
   'mz.color': ['颜色', 'Colour'], 'mz.enable': ['启用这个区域', 'Enable this area'],
+  // the area's colour shows on every tag that names it (docs/MAP_ZONES_DESIGN.md §11)
+  'mz.color_pick': ['改颜色', 'Change colour'], 'mz.color_preview': ['订单里这样显示', 'Orders show it as'],
+  'mz.color_used': ['“{name}”在用', 'Used by "{name}"'], 'mz.color_saved': ['“{name}”的颜色已改，各处标签跟着变。', 'The colour of "{name}" is changed everywhere it shows.'],
+  'mz.color_hint': ['点区域前面的色块改颜色。全部订单、配送调度、骑手、外卖下单里的区域标签都用这里的颜色。', 'Click the colour square to change an area\'s colour. Area tags on orders, dispatch, the rider app and the order desk all use it.'],
   'mz.hint_edit': ['拖动圆点调整边界 · 拖动边中间的小圆点加一个点 · 右键（或长按）圆点删除', 'Drag a corner to reshape · drag a small dot to add a corner · right-click (or long-press) a corner to remove it'],
   'mz.small_area': ['这个区域很小，确认没有画错吗？', 'This area is very small. Is it drawn as intended?'],
   'mz.store_outside': ['店铺不在任何一个配送区里。', 'The store is not inside any delivery area.'],

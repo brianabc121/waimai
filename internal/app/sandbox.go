@@ -83,7 +83,7 @@ func (a *App) sandboxStarter(ctx context.Context, branchID int64, modes []string
 			const d = 0.027
 			s, n, w, e := *lat-d, *lat+d, *lng-d, *lng+d
 			if _, err := a.SaveZone(ctx, branchID, 0, ZoneInput{Name: "附近 3 公里", NameEn: "Within 3 km", Fee: 4900, Active: true,
-				Polygon: Polygon{{n, w}, {n, e}, {s, e}, {s, w}}, Color: "#2563eb"}); err != nil {
+				Polygon: Polygon{{n, w}, {n, e}, {s, e}, {s, w}}, Color: "#2a78d6"}); err != nil {
 				return err
 			}
 		}

@@ -32,6 +32,7 @@ import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
 import { fmtDist, type LatLng } from '../geo'
 import AddrText from './AddrText.vue'
+import ZoneTag from './ZoneTag.vue'
 import PhoneInput from './PhoneInput.vue'
 import './manualStrings'
 import '../officeStrings'
@@ -1151,10 +1152,10 @@ const tooFar = computed(() => {
 const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value && !deliveryQuote.value?.zone_name)
 const hintOut = (h: AddressHint) => h.lat != null && !h.zone_name && !listMode.value
 // "距店 1.2 公里 · B 区 · 送过 3 次", or "不在配送区" where no area takes it
-function hintFacts(h: AddressHint): { text: string; id?: string }[] {
-  const out: { text: string; id?: string }[] = []
+function hintFacts(h: AddressHint): { text: string; id?: string; zone?: string }[] {
+  const out: { text: string; id?: string; zone?: string }[] = []
   if (h.store_m != null) out.push({ text: t('mad.from_store', { d: fmtDist(h.store_m) }) })
-  if (h.zone_name) out.push({ text: h.zone_name })
+  if (h.zone_name) out.push({ text: h.zone_name, zone: h.zone_color ?? '' })
   else if (hintOut(h)) out.push({ text: t('mad.out'), id: 'mo-hint-out' })
   if (h.uses) out.push({ text: t('mad.uses', { n: h.uses }) })
   return out
@@ -1301,6 +1302,7 @@ const deliveryQuote = computed(() => currentQuote.value?.service_type === 'deliv
 const deliveryZone = computed(() => listMode.value
   ? store.value?.zones.find(z => z.id === zoneId.value) : pinZone.value)
 const deliveryZoneName = computed(() => deliveryQuote.value?.zone_name ?? (deliveryZone.value ? mn(deliveryZone.value) : ''))
+const deliveryZoneColor = computed(() => deliveryQuote.value ? deliveryQuote.value.zone_color : deliveryZone.value?.color)
 const summaryContact = computed(() => {
   const order = appendId ? target.value : null
   return order
@@ -1890,7 +1892,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         <option :value="null">{{ t('vo.unknown') }}</option>
                         <option v-for="z in store?.zones ?? []" :key="z.id" :value="z.id">{{ mn(z) }} · {{ m(z.fee) }}</option>
                       </select>
-                      <span v-else class="tag" data-testid="mo-zone">{{ deliveryZoneName || t('vo.unknown') }}</span>
+                      <ZoneTag v-else-if="deliveryZoneName" :name="deliveryZoneName" :color="deliveryZoneColor" data-testid="mo-zone" />
+                      <span v-else class="tag" data-testid="mo-zone">{{ t('vo.unknown') }}</span>
                     </span>
                     <span class="chip-pair">{{ t('vo.delivery_fee') }}
                       <span class="tag" data-testid="mo-address-fee">{{ feeText }}<template v-if="feeOverride != null"> · {{ t('vo.fee_set') }}</template></span>
@@ -1920,7 +1923,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                               <span v-if="r.h.place_name && hintParts(r.h).street" class="muted small">{{ hintParts(r.h).street }}</span>
                               <!-- how far, which area, how often, and who put the pin there (§10) -->
                               <span class="hmeta" data-testid="mo-hint-meta">
-                                <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id">{{ x.text }}</span>
+                                <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id"><ZoneTag v-if="x.zone != null" :name="x.text" :color="x.zone" /><template v-else>{{ x.text }}</template></span>
                                 <span v-if="pinTag(r.h.pin)" class="tag" :class="pinTag(r.h.pin)!.tone" data-testid="mo-hint-pin">{{ t(pinTag(r.h.pin)!.key) }}</span>
                               </span>
                               <span v-if="r.h.drop_m != null" class="hdrop" data-testid="mo-hint-drop">⚠ {{ t('mad.drop', { d: fmtDist(r.h.drop_m) }) }}

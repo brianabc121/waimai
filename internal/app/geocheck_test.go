@@ -333,18 +333,20 @@ func TestGEOCheck(t *testing.T) {
 		t.Fatalf("over the cap: %v", err)
 	}
 	// a scheduled week at the cap is kept as capped, asking nothing. The cap
-	// is the month's (Manila) and the week after next is in the next month in
-	// the last days of one, so what was spent is moved to that month for it.
+	// is the month's (Manila), and the week after can be in the next month:
+	// then the answer that cost $1 is spent in that month, at the lowest cap
 	later := sunday.AddDate(0, 0, 7).Add(time.Minute)
-	shift := app.GeoMonthStart(later).Sub(app.GeoMonthStart(time.Now())).Seconds()
-	exec(`UPDATE geo_check_answers SET asked_at = asked_at + make_interval(secs => $1)`, shift)
+	manila, _ := time.LoadLocation("Asia/Manila")
+	if later.In(manila).Month() != time.Now().In(manila).Month() {
+		exec(`UPDATE geo_check_answers SET asked_at = $1 WHERE id = $2`, later.Add(-time.Minute), lateQ[1].ID)
+		exec(`UPDATE geo_check_settings SET cap_usd = 1`)
+	}
 	if n, err := a.GeoCheckDueAt(ctx, later); err != nil || n != 1 {
 		t.Fatalf("capped week: %d %v", n, err)
 	}
 	if n := count(`SELECT count(*) FROM geo_check_runs WHERE status = 'capped' AND trigger = 'schedule' AND questions = 0`); n != 1 {
 		t.Fatalf("capped runs %d", n)
 	}
-	exec(`UPDATE geo_check_answers SET asked_at = asked_at - make_interval(secs => $1)`, shift)
 
 	// turned off in the middle: it stops
 	exec(`UPDATE geo_check_settings SET cap_usd = 100`)
