@@ -91,34 +91,30 @@ try {
   await settings.click()
   step('the owner set the float: ₱1,000, back at the end of the shift, ₱100 × 6 + ₱50 × 8')
 
-  // ---- rider2 has none yet; the desk gives it ----
-  const card = desk.locator(`${tid('dp-riders')} [data-rider=rider2]`)
-  const queue = desk.locator(tid('dp-queue'))
-  async function openRiderQueue() {
-    await desk.click(tid('dp-queue-open'))
-    const others = queue.locator(tid('dp-off'))
-    await card.or(others).first().waitFor()
-    if (!(await card.isVisible())) await others.click()
-  }
+  // ---- rider2 has none yet; it is given on the cash page, beside taking it back (the queue no longer has it,
+  // docs/DISPATCH_DESIGN.md §24) ----
   let r2 = await me()
   const before = { taken: r2.cash_taken }
   if (r2.float) {   // left by a run before: take it back first
     await api(desk, 'POST', `/merchant/branches/${bid}/riders/${r2.id}/float/return`, { returned: r2.float }, K())
     await desk.reload()
   }
-  await openRiderQueue()
-  await card.locator(`${tid('dp-rider-float')}:has-text("还没领零钱")`).waitFor()
-  await card.locator(tid('dp-rider-give')).click()
+  await desk.goto(BASE + '/merchant/cash')
+  const pick = desk.locator(tid('float-give-rider'))
+  await pick.locator(`option[value="${r2.id}"]:has-text("还没领零钱")`).waitFor({ state: 'attached' })
+  await pick.selectOption(String(r2.id))
+  await desk.locator(tid('float-give')).click()
   const give = desk.locator(tid('dp-float-sheet'))
   expect(Number(await give.locator(tid('dp-float-amount')).inputValue()) === 1000, 'the store\'s ₱1,000 by default')
   await give.locator('.fl-mix:has-text("× 6")').waitFor()
   await desk.screenshot({ path: `${SHOTS}/cash-change4-01-give.png` })
   await give.locator(tid('dp-float-go')).click()
-  await desk.locator(`${tid('dp-toast')}:has-text("零钱")`).waitFor()
+  await desk.locator(`${tid('float-note')}:has-text("零钱")`).waitFor()
   r2 = await me()
   expect(r2.float === 100000 && !r2.no_float && r2.cash_held === before.taken + 100000, `rider2 holds the float: ${JSON.stringify(r2)}`)
-  await card.locator(`${tid('dp-rider-cash')}:has-text("零钱 ₱1,000")`).waitFor()
-  step('rider2 had no float yet: ₱1,000 given from the dispatch desk, on his card')
+  await desk.locator(`${tid('float-row')}[data-float=out]:has-text("${r2.display_name}")`).waitFor()
+  await pick.locator(`option[value="${r2.id}"]:has-text("零钱 ₱1,000")`).waitFor({ state: 'attached' })
+  step('rider2 had no float yet: ₱1,000 given on the cash page, listed there to take back')
 
   // ---- a cash order, packed, given to rider2 and on its way ----
   const menu = await api(desk, 'GET', `/merchant/branches/${bid}/menu`)
@@ -129,17 +125,19 @@ try {
     service_type: 'delivery', zone_id: zone.id, items: [{ item_id: water.id, qty: 2 }], accept: true, cash_tender: 200000 }, K())).order
   await api(desk, 'POST', `/kitchen/orders/${A.id}/pack`, { bags: 1, manifest_version: A.manifest_version })
   await api(desk, 'POST', `/merchant/branches/${bid}/dispatch/assign`, { rider_id: r2.id, orders: [{ id: A.id, was: 0 }] }, K())
-  // the customer said ₱2,000: more change to give than rider2 holds, said on his card (not refused)
+  // the customer said ₱2,000: more change to give than rider2 holds, said on the desk (not refused)
   r2 = await me()
   const owe = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).orders.find(o => o.id === A.id)
   expect(r2.trip_change === 200000 - (owe.cash_due ?? owe.due) && r2.trip_change > r2.cash_held, `the change this trip: ${JSON.stringify(r2)}`)
-  await desk.reload()
-  await openRiderQueue()
-  const hint = card.locator(tid('dp-rider-change'))
+  // said under the rider picked on the dispatch desk (it was on his card in the queue, docs/DISPATCH_DESIGN.md §24)
+  await desk.goto(BASE + '/merchant/dispatch')
+  await desk.locator(`${tid('dp-rider')} option[value="${r2.id}"]`).waitFor({ state: 'attached' })
+  await desk.selectOption(tid('dp-rider'), String(r2.id))
+  const hint = desk.locator(`${tid('dp-warn')}:has-text("找零")`)
   await hint.waitFor()
-  expect(JSON.stringify(amounts(await hint.innerText())) === JSON.stringify([peso(r2.trip_change), peso(r2.cash_held)]), 'the change and what he holds')
+  const said = await hint.innerText()
+  expect(JSON.stringify(amounts(said.slice(said.indexOf('找零')))) === JSON.stringify([peso(r2.trip_change), peso(r2.cash_held)]), `the change and what he holds: ${said}`)
   await desk.screenshot({ path: `${SHOTS}/cash-change4-05-trip-change.png` })
-  await desk.keyboard.press('Escape')
   // on his phone: what he holds, the float apart
   await rider.goto(BASE + '/work')
   const mine = rider.locator(tid('rider-mycash'))
@@ -147,7 +145,7 @@ try {
     'his page: what he holds')
   expect(amounts(await mine.locator(tid('rider-mycash-parts')).innerText())[1] === 1000, 'his page: the float apart')
   await rider.screenshot({ path: `${SHOTS}/cash-change4-06-my-cash.png` })
-  step(`the customer said ₱2,000: 这趟要找 ₱${peso(r2.trip_change)} on rider2's card; his page says he holds ₱${peso(r2.cash_held)}, ₱1,000 of it the float`)
+  step(`the customer said ₱2,000: 这趟要找零 ₱${peso(r2.trip_change)} under rider2 on the desk; his page says he holds ₱${peso(r2.cash_held)}, ₱1,000 of it the float`)
   const task = (await api(rider, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
   // at the counter he types the last 3 digits on the ticket (docs/HANDOFF_CHECK_DESIGN.md §5.3)
   const checked = await api(rider, 'POST', `/rider/tasks/${task}/check`, { digits: A.order_no.slice(-3) })
@@ -203,14 +201,10 @@ try {
   await desk.screenshot({ path: `${SHOTS}/cash-change4-03-short.png`, fullPage: true })
   r2 = await me()
   expect(r2.float === 0 && r2.float_short === 1400, `₱14 short in his name: ${JSON.stringify(r2)}`)
-  await desk.goto(BASE + '/merchant/dispatch')
-  await openRiderQueue()
-  await desk.locator(`${tid('dp-riders')} [data-rider=rider2] ${tid('dp-rider-float')}:has-text("上次零钱还差 ₱14")`).waitFor()
-  await desk.goto(BASE + '/merchant/cash')
   await gap.locator(tid('float-paid')).click()
   await gap.waitFor({ state: 'detached' })
   expect((await me()).float_short === 0, 'the gap handed in')
-  step('₱500 more, ₱486 back on the cash page: ₱14 short in rider2\'s name (上次零钱还差 on the desk), then handed in')
+  step('₱500 more, ₱486 back on the cash page: ₱14 short in rider2\'s name (少交 ₱14 on the cash page), then handed in')
 
   // ---- the reconciliation: the floats out of the drawer and back, no takings ----
   await desk.goto(BASE + '/merchant/reconcile')

@@ -281,8 +281,25 @@ func TestRiderFloatOverHTTP(t *testing.T) {
 	if back["short"].(float64) != 2000 {
 		t.Fatalf("back %v", back)
 	}
-	floats := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/cash-collections", f.branchID), nil)["floats"].([]any)
+	page := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/cash-collections", f.branchID), nil)
+	floats := page["floats"].([]any)
 	fl := floats[0].(map[string]any)
+	// the float is given on the cash page too (brian 2026-12-20): the riders and what the store gives
+	if fs := page["float"].(map[string]any); fs["default"].(float64) != 50000 || fs["return"] != "trip" {
+		t.Fatalf("the cash page's float settings %v", page["float"])
+	}
+	var onPage map[string]any
+	for _, x := range page["riders"].([]any) {
+		if x := x.(map[string]any); x["id"].(float64) == float64(f.riderID) {
+			onPage = x
+		}
+	}
+	if onPage == nil || onPage["float"].(float64) != 0 || onPage["float_short"].(float64) != 2000 || onPage["display_name"] == "" {
+		t.Fatalf("the rider on the cash page %v", page["riders"])
+	}
+	if _, ok := onPage["lat"]; ok {
+		t.Fatalf("the cash page has no rider positions: %v", onPage)
+	}
 	if len(floats) != 1 || fl["status"] != "short" || fl["gap"].(float64) != 2000 {
 		t.Fatalf("the cash page %v", floats)
 	}

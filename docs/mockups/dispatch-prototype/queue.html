@@ -1,0 +1,86 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--soft:#fbf7ef}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei",sans-serif;color:var(--ink);background:#fff}
+.stage{width:560px;padding:40px 50px;background:#9d948b;display:flex;justify-content:center}
+.dlg{width:460px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 64px #30211755;overflow:hidden}
+.hd{display:flex;align-items:flex-start;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+.hd h2{margin:0;font-size:20px;-webkit-text-stroke:.6px var(--ink)}
+.hd p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.x{margin-inline-start:auto;width:34px;height:34px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:16px;display:grid;place-items:center}
+ol{list-style:none;margin:0;padding:6px 10px 10px}
+li{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;padding:10px 8px;border:1px solid transparent}
+li+li{border-top:1px solid #f1e8da}
+li.moved{background:#edf4fa;border:1px solid #a9bdcb;border-radius:10px}
+li.moved+li{border-top-color:transparent}
+.rk{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:14px;background:#f4ebde;color:var(--ink)}
+li.first .rk{background:var(--brand);color:#fff}
+.nm{font-size:15.5px;-webkit-text-stroke:.45px currentColor}
+.tag{display:inline-block;margin-inline-start:6px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:700;vertical-align:1px}
+.tag.next{background:#e5f4e9;color:#166345}
+.tag.chg{background:#f7e6c5;color:#754811}
+.tag.new{background:#dcecfb;color:#285b82}
+.sub{font-size:12.5px;color:var(--muted);margin-top:3px}
+.sub b{color:var(--ink);font-weight:700}
+.rt{display:flex;gap:8px;align-items:center}
+.handle{color:#b6a592;font-size:20px;letter-spacing:-3px;cursor:grab;padding:0 4px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 9px;font-size:12.5px;font-weight:700;color:var(--ink);white-space:nowrap}
+li.road{opacity:.62}
+li.road .rk{background:transparent;border:1.5px dashed #cdbba6;color:var(--muted)}
+li.road .nm{-webkit-text-stroke:0}
+.sep{display:flex;align-items:center;gap:8px;margin:4px 8px 0;color:var(--muted);font-size:12px}
+.sep::before,.sep::after{content:"";flex:1;border-top:1px dashed #dccbb5}
+.why{border-top:1px solid var(--line);padding:12px 18px 14px;background:#fffaf2}
+.why .l{font-size:13px;font-weight:700;margin-bottom:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chips .chip.on{background:#faecd4;border-color:#d4b17d;color:#754811}
+.chips input{flex:1;min-width:120px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font:inherit;font-size:13px;color:var(--muted);background:#fff}
+.ft{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.btn{-webkit-text-stroke:.3px currentColor;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 16px;font-weight:800;font-size:14px;color:var(--ink)}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.empty{padding:6px 18px 0;color:var(--muted);font-size:13px}
+.cap{width:560px;padding:12px 18px 16px;background:#fff;font-size:14px;line-height:1.6;color:#333}
+.cap b{color:var(--brand)}
+</style></head><body>
+
+<!-- 1. normal -->
+<div class="shot" id="s1"><div class="stage"><div class="dlg">
+ <div class="hd"><div><h2>骑手排队</h2><p>在店里等得最久的先派，拖动 ⠿ 可以调整顺序</p></div><div class="x">×</div></div>
+ <ol>
+  <li class="first"><span class="rk">1</span><div><span class="nm">阿明</span><span class="tag next">下一位</span><div class="sub">在店里等了 <b>18 分钟</b></div></div><div class="rt"><span class="handle">⠿</span></div></li>
+  <li><span class="rk">2</span><div><span class="nm">小李</span><div class="sub">在店里等了 <b>9 分钟</b></div></div><div class="rt"><span class="handle">⠿</span></div></li>
+  <li><span class="rk">3</span><div><span class="nm">Rico</span><span class="tag chg">调过 · 吃饭</span><div class="sub">在店里等了 <b>2 分钟</b></div></div><div class="rt"><span class="handle">⠿</span></div></li>
+  <li class="road"><span class="rk">4</span><div><span class="nm">阿强</span><div class="sub">在路上 2 单 · 约 12:40 回店</div></div><div class="rt"></div></li>
+  <li class="road"><span class="rk">5</span><div><span class="nm">Jun</span><div class="sub">在路上 1 单 · 约 12:55 回店</div></div><div class="rt"></div></li>
+ </ol>
+</div></div>
+<div class="cap"><b>① 平时：</b>一个列表从上到下就是派单顺序。在店里等的在前面，可以拖；在路上的接在后面、变淡，回店后自动排进来。没上班的不显示。没有“其他骑手”展开、没有原因框、没有保存按钮，也不再显示现金和零钱。</div></div>
+
+<!-- 2. moved -->
+<div class="shot" id="s2"><div class="stage"><div class="dlg">
+ <div class="hd"><div><h2>骑手排队</h2><p>在店里等得最久的先派，拖动 ⠿ 可以调整顺序</p></div><div class="x">×</div></div>
+ <ol>
+  <li class="first moved"><span class="rk">1</span><div><span class="nm">小李</span><span class="tag new">原来第 2 位</span><div class="sub">在店里等了 <b>9 分钟</b></div></div><div class="rt"><span class="handle">⠿</span></div></li>
+  <li><span class="rk">2</span><div><span class="nm">阿明</span><div class="sub">在店里等了 <b>18 分钟</b></div></div><div class="rt"><span class="handle">⠿</span></div></li>
+  <li><span class="rk">3</span><div><span class="nm">Rico</span><div class="sub">在店里等了 <b>2 分钟</b></div></div><div class="rt"><span class="handle">⠿</span></div></li>
+  <li class="road"><span class="rk">4</span><div><span class="nm">阿强</span><div class="sub">在路上 2 单 · 约 12:40 回店</div></div><div class="rt"></div></li>
+  <li class="road"><span class="rk">5</span><div><span class="nm">Jun</span><div class="sub">在路上 1 单 · 约 12:55 回店</div></div><div class="rt"></div></li>
+ </ol>
+ <div class="why"><div class="l">为什么调整？</div>
+  <div class="chips"><span class="chip on">吃饭</span><span class="chip">上厕所</span><span class="chip">临时离开</span><input value="或者写别的原因"></div>
+  <div class="ft"><span class="btn">撤销</span><span class="btn p">保存顺序</span></div>
+ </div>
+</div></div>
+<div class="cap"><b>② 拖动以后：</b>动过的人变蓝、写“原来第 2 位”，下面才出现“为什么调整？”和“撤销 / 保存顺序”。点一个常用原因就能保存。</div></div>
+
+<!-- 3. all out -->
+<div class="shot" id="s3"><div class="stage"><div class="dlg">
+ <div class="hd"><div><h2>骑手排队</h2><p>现在没有骑手在店里，谁先回店就先派谁</p></div><div class="x">×</div></div>
+ <ol>
+  <li class="road"><span class="rk">1</span><div><span class="nm">阿强</span><div class="sub">在路上 2 单 · 约 12:40 回店</div></div><div class="rt"></div></li>
+  <li class="road"><span class="rk">2</span><div><span class="nm">Jun</span><div class="sub">在路上 1 单 · 约 12:55 回店</div></div><div class="rt"></div></li>
+  <li class="road"><span class="rk">3</span><div><span class="nm">阿明</span><div class="sub">在路上 3 单 · 约 13:05 回店</div></div><div class="rt"></div></li>
+ </ol>
+</div></div>
+<div class="cap"><b>③ 骑手都出去了（你截图的情况）：</b>不再写“暂无可派骑手”再让你点“其他骑手”展开，直接看到三位在路上的骑手和大概几点回来。</div></div>
+</body></html>

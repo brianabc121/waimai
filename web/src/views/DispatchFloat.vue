@@ -10,7 +10,7 @@ import { mixLine, whenBack } from '../riderFloat'
 import type { FloatSettings, QueuedRider, RiderCash } from '../types'
 import '../dispatch'
 
-const props = defineProps<{ branchId: number; currency: string; settings: FloatSettings; rider?: QueuedRider }>()
+const props = defineProps<{ branchId: number; currency: string; settings: FloatSettings; rider?: Pick<QueuedRider, 'id' | 'display_name' | 'float_short'> }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
 
 const error = ref('')

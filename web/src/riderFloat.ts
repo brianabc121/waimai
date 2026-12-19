@@ -6,11 +6,9 @@ import type { FloatPiece } from './types'
 
 extend({
   // the dispatch desk's rider cards
-  'rf.held': ['手里 {s} · 零钱 {f}', 'Holds {s} · float {f}'],
   'rf.no_float': ['还没领零钱', 'No float yet'],
   'rf.give': ['给零钱', 'Give float'],
   'rf.short': ['上次零钱还差 {s}', 'Last float {s} short'],
-  'rf.trip': ['这趟要找 {s}，手里 {h}', 'Change to give this trip {s}, holds {h}'],
   'rf.adj': ['{rider} 手里现金 {s}（含零钱 {f}）', '{rider} holds {s} in cash ({f} of it the float)'],
   'rf.adj_any': ['骑手手里现金 {s}（含零钱 {f}）', 'The rider holds {s} in cash ({f} of it the float)'],
   'rf.my.title': ['手里现金', 'Cash on me'],
