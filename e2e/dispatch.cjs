@@ -96,7 +96,17 @@ const nextHint = desk.locator(tid('dp-queue-open'))
 await nextHint.getByText(next.display_name, { exact: true }).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-01-overview.png` })
 await nextHint.click()
-await desk.locator(`${tid('dp-riders')} [data-rider=${next.username}] :text("下一个")`).waitFor()
+// one list (§24): the next in turn on top, marked; no cash, no float, no "other riders", nothing to save yet
+await desk.locator(`${tid('dp-riders')} [data-rider=${next.username}][data-rank="1"] ${tid('dp-queue-first')}`).waitFor()
+expect(!(await queue.locator(tid('dp-off')).count()) && !(await queue.locator(tid('dp-rider-hand-in')).count())
+  && !(await queue.locator(tid('dp-queue-save')).count()) && !(await queue.locator(tid('dp-queue-reason')).count()),
+  'the queue alone: no other riders to open, no hand-in, no reason or save until someone is moved')
+const ranks = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.dataset.state, Number(e.dataset.rank), !!e.querySelector('[data-testid=dp-queue-handle]')]))
+expect(ranks.every(([, r], i) => r === i + 1) && !ranks.some(([st]) => st === 'off'), `numbered top to bottom, nobody off duty: ${JSON.stringify(ranks)}`)
+// out on a trip (left by other scripts, or none): after everyone waiting, faded, not moved by hand
+const roads = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.classList.contains('road'), !!e.querySelector('[data-testid=dp-queue-handle]')]))
+expect(roads.findIndex(([road]) => road) < 0 || roads.slice(roads.findIndex(([road]) => road)).every(([road, handle]) => road && !handle),
+  `those on the road come last, without a handle: ${JSON.stringify(roads)}`)
 expect(await desk.locator(tid('dp-rider')).inputValue() === String(next.id), 'the next rider in turn is picked')
 // the queue is how long each has waited, nothing else (brian 2026-12-17)
 const turn = board.riders.map(r => r.username), r1 = board.riders.find(r => r.username === 'rider1')
@@ -110,8 +120,17 @@ if (second) {
   const save = queue.locator(tid('dp-queue-save'))
   const reason = queue.locator(tid('dp-queue-reason'))
   const riderRow = r => queue.locator(`[data-rider=${r.username}]`)
-  await riderRow(second).locator('[data-queue-move="-1"]').click()
+  // ↑ on the handle moves the second up; it says where it was, and only now the reason and save show
+  await riderRow(second).locator(tid('dp-queue-handle')).press('ArrowUp')
+  await riderRow(second).locator(`${tid('dp-queue-was')}:has-text("原来第 2 位")`).waitFor()
+  expect(await riderRow(second).getAttribute('data-rank') === '1', 'moved to the top')
   expect(await save.isDisabled(), 'the queue requires a reason')
+  await desk.screenshot({ path: `${SHOTS}/dsp-13a-queue-moved.png` })
+  // undo puts it back and hides them again
+  await queue.locator(tid('dp-queue-undo')).click()
+  await save.waitFor({ state: 'detached' })
+  expect(await riderRow(next).getAttribute('data-rank') === '1', 'undone')
+  await riderRow(second).locator(tid('dp-queue-handle')).press('ArrowUp')
   await queue.getByRole('button', { name: '吃饭', exact: true }).click()
   expect(await reason.inputValue() === '吃饭', 'a preset fills the reason')
   await save.click()
@@ -119,15 +138,25 @@ if (second) {
   await desk.reload()
   await nextHint.getByText(second.display_name, { exact: true }).waitFor()
   await nextHint.click()
-  await riderRow(second).locator(tid('dp-queue-note')).filter({ hasText: '第 2 位 → 第 1 位 · 吃饭' }).waitFor()
+  const adjusted = riderRow(second).locator(tid('dp-queue-adjusted'))
+  await adjusted.filter({ hasText: '调过 · 吃饭' }).waitFor()
+  expect(await adjusted.getAttribute('title') === '第 2 位 → 第 1 位 · 吃饭', 'the positions on hover')
   await desk.screenshot({ path: `${SHOTS}/dsp-13-queue.png` })
-  await riderRow(next).locator('[data-queue-move="-1"]').click()
+  // dragged by the handle this time: the first back on top
+  const from = await riderRow(next).locator(tid('dp-queue-handle')).boundingBox()
+  const to = await riderRow(second).boundingBox()
+  await desk.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await desk.mouse.down()
+  await desk.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 8 })
+  await desk.mouse.up()
+  await riderRow(next).locator(`${tid('dp-queue-was')}:has-text("原来第 2 位")`).waitFor()
+  expect(await riderRow(next).getAttribute('data-rank') === '1', 'dragged to the top')
   await reason.fill('休息结束，恢复排队')
   await save.click()
   await nextHint.getByText(next.display_name, { exact: true }).waitFor()
   await nextHint.click()
-  await riderRow(next).locator(tid('dp-queue-note')).filter({ hasText: '第 2 位 → 第 1 位 · 休息结束，恢复排队' }).waitFor()
-  step('queue saves both preset and custom reasons, marks positions, and updates the next rider')
+  await riderRow(next).locator(tid('dp-queue-adjusted')).filter({ hasText: '调过 · 休息结束，恢复排队' }).waitFor()
+  step('queue: moved with ↑ and by dragging, undone, saved with a preset and a typed reason, marked, the next rider updated')
 }
 // the rider standing at the counter is rider1: tap the card
 await queue.locator('[data-rider=rider1] .dq-pick').click()
@@ -220,26 +249,7 @@ await desk.screenshot({ path: `${SHOTS}/dsp-08-back.png` })
 await sheet.locator(tid('dp-back-go')).click()
 await sheet.locator(tid('dp-back-held')).waitFor()
 await row(C).waitFor({ state: 'detached' })
-// closed before the cash: the board was read again, yet it says how many were confirmed (review 4985cb9 F2-3)
-await sheet.locator(tid('dp-back-close')).click()
-await desk.locator(`${tid('dp-toast')}:has-text("确认 1 单")`).waitFor()
-await sheet.waitFor({ state: 'detached' })
-// A goes out again with rider1, who still holds C's cash
-await row(A).locator(tid('dp-redeliver')).click()
-await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
-const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
-await setOff(taskA2, A)
-await row(A).and(desk.locator('[data-col=right]')).waitFor()
-// the card's hand-in takes the cash alone: A, still on the road, is not confirmed for it (review 4985cb9 F2-2)
-// the riders are in the queue dialog now (§22); rider1 is on the road, under "other riders"
-await nextHint.click()
-const r1card = queue.locator('[data-rider=rider1]')
-await r1card.or(queue.locator(tid('dp-off'))).first().waitFor()
-if (!(await r1card.isVisible())) await queue.locator(tid('dp-off')).click()
-await r1card.locator(tid('dp-rider-hand-in')).click()
-await sheet.locator(tid('dp-back-held')).waitFor()
-expect(!(await sheet.locator(`[data-back="${A.public_no}"]`).count()) && !(await sheet.locator(tid('dp-back-go')).count()),
-  `the card's hand-in lists no order on the road: ${A.public_no} not confirmed`)
+// the cash in the same sheet (the queue no longer takes it in, §24)
 const held = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held
 expect(held >= cNow.due, `rider1 holds at least ${C.public_no}'s cash: ${held}`)
 // counted wrong: no hand-in, the difference said
@@ -253,19 +263,27 @@ await desk.locator(`${tid('dp-toast')}:has-text("交回")`).waitFor()
 await sheet.waitFor({ state: 'detached' })
 expect((await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held === 0,
   'rider1 holds nothing after the hand-in')
-// the queue dialog comes back after the hand-in: close it
-await queue.waitFor()
-await desk.keyboard.press('Escape')
-await queue.waitFor({ state: 'detached' })
 const cash = (await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.find(c => c.order_id === C.id)
 expect(cash && cash.rider_id === tasks[0].delivery.rider_id && cash.reconcile_status === 'reconciled' && cash.amount_returned === cNow.due,
   `${C.public_no}'s cash is rider1's and handed in: ${JSON.stringify(cash)}`)
-const aNow = await api(desk, 'GET', `/merchant/orders/${A.id}`)
-expect(aNow.fulfillment_status === 'out_for_delivery' && aNow.payment_status === 'unpaid', `${A.public_no} still on the road, unpaid: ${aNow.fulfillment_status}`)
-// A comes back again: as it was
-await api(riders.rider1, 'POST', `/rider/tasks/${taskA2}/fail`, { reason: 'nobody home' })
+step(`rider1 back: ${C.public_no} confirmed delivered at the desk, then the cash he held handed in with one tap (counted wrong first: refused)`)
+
+// A goes out again with rider1
+await row(A).locator(tid('dp-redeliver')).click()
+await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
+const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
+await setOff(taskA2, A)
+await row(A).and(desk.locator('[data-col=right]')).waitFor()
+// back again with A not delivered: closed before the cash, the toast still says how many were confirmed (review 4985cb9 F2-3)
+await group.locator(tid('dp-back')).click()
+await sheet.locator(`[data-back="${A.public_no}"] [data-act=failed]`).click()
+await sheet.locator(tid('dp-back-go')).click()
+await sheet.locator(tid('dp-back-held')).waitFor()
+await sheet.locator(tid('dp-back-close')).click()
+await desk.locator(`${tid('dp-toast')}:has-text("确认 1 单")`).waitFor()
+await sheet.waitFor({ state: 'detached' })
 await row(A).and(desk.locator('[data-col=mid]')).waitFor()
-step(`rider1 back: ${C.public_no} confirmed delivered at the desk; ${A.public_no} sent again with rider1; the card's hand-in took the cash he held with one tap (counted wrong first: refused), ${A.public_no} on the road untouched`)
+step(`${A.public_no} sent again with rider1; back without delivering it, confirmed at the desk and closed before the cash: back in the middle`)
 
 // ---- an outside courier: only an order with nothing to collect at the door (PS5); the platform, the rider and the
 // link typed by the staff, the fee may be left out and is kept apart (docs/DISPATCH_DESIGN.md §23) ----

@@ -1,6 +1,6 @@
 // The dispatch desk (docs/DISPATCH_DESIGN.md): its texts, and which column an
 // order is in, when it was promised, how late it is.
-import { extend, t } from './i18n'
+import { extend, money, t } from './i18n'
 import type { Order, QueuedRider } from './types'
 
 extend({
@@ -15,23 +15,28 @@ extend({
   'dsp.settings': ['调度设置', 'Dispatch settings'],
   'dsp.queue.title': ['骑手排队', 'Rider queue'],
   'dsp.queue.next': ['下一位骑手', 'Next rider'],
-  'dsp.queue.order': ['派单顺序', 'Dispatch order'],
-  'dsp.queue.none': ['暂无可派骑手', 'No riders available'],
-  'dsp.queue.others': ['其他骑手 {n}', 'Other riders ({n})'],
-  'dsp.queue.changed': ['顺序已调整', 'Order adjusted'],
   'dsp.queue.positions': ['第 {from} 位 → 第 {to} 位 · {reason}', 'Position {from} → {to} · {reason}'],
-  'dsp.queue.reason': ['调整原因（必填）', 'Reason for reordering (required)'],
-  'dsp.queue.placeholder': ['点选常用原因，或填写其他原因', 'Choose a common reason or enter your own'],
+  'dsp.queue.reason': ['为什么调整？', 'Why the change?'],
+  'dsp.queue.placeholder': ['或者写别的原因', 'Or type another reason'],
   'dsp.queue.meal': ['吃饭', 'Meal break'],
   'dsp.queue.restroom': ['上厕所', 'Restroom break'],
   'dsp.queue.away': ['临时离开', 'Stepped away'],
-  'dsp.queue.up': ['{name}上移', 'Move {name} up'],
-  'dsp.queue.down': ['{name}下移', 'Move {name} down'],
-  'dsp.queue.pending': ['待保存', 'Unsaved'],
   'dsp.queue.save': ['保存顺序', 'Save order'],
   'dsp.queue.saved': ['骑手顺序已保存', 'Rider order saved'],
   'dsp.queue.stale': ['队列已变化，请载入最新顺序后再调整。', 'The queue changed. Load the latest order before editing.'],
   'dsp.queue.reload': ['载入最新顺序', 'Load latest order'],
+  // one list (§24): who waits at the store first, then those out on a trip
+  'dsp.queue.hint': ['在店里等得最久的先派', 'Whoever has waited longest at the store goes first'],
+  'dsp.queue.hint_drag': ['在店里等得最久的先派，拖动 ⠿ 可以调整顺序', 'Whoever has waited longest at the store goes first. Drag ⠿ to change the order.'],
+  'dsp.queue.all_out': ['现在没有骑手在店里，谁先回店就先派谁', 'No rider is at the store now. Whoever gets back first goes first.'],
+  'dsp.queue.nobody': ['现在没有上班的骑手', 'No rider is on duty now.'],
+  'dsp.queue.first': ['下一位', 'Next'],
+  'dsp.queue.was': ['原来第 {n} 位', 'was {n}'],
+  'dsp.queue.adjusted': ['调过 · {reason}', 'Moved · {reason}'],
+  'dsp.queue.undo': ['撤销', 'Undo'],
+  'dsp.queue.drag': ['拖动或按 ↑↓ 调整{name}的位置', 'Drag, or press ↑ or ↓, to move {name}'],
+  'dsp.queue.waited': ['在店里等了 {n} 分钟', 'Waiting at the store {n} min'],
+  'dsp.queue.out': ['在路上 {n} 单', 'Out with {n}'],
   // the counts on top
   'dsp.s.pending': ['待接单', 'To accept'],
   'dsp.s.making': ['还在做', 'Being made'],
@@ -113,6 +118,7 @@ extend({
   'dsp.w.lost': ['{name} 定位断了，可能看不到推送。', '{name} has no position: they may not see the push.'],
   'dsp.w.off': ['{name} 没上班，看不到推送。', '{name} is off duty and will not see the push.'],
   'dsp.w.elsewhere': ['{name} 正在给 {store} 送单，回来才能取。', '{name} is on a trip for {store}; they collect when back.'],
+  'dsp.w.change': ['{name} 这趟要找零 {s}，手里只有 {h}。照样能派。', '{name} has {s} of change to give this trip and holds {h}. You can still assign.'],
   'dsp.done': ['已派给 {name} {n} 单，已推送到骑手手机', '{n} given to {name}; their phone was told'],
   'dsp.done_go': ['已派给 {name} {n} 单，已出发', '{n} given to {name} and on the way'],
   'dsp.taken': ['{no} 刚被派给 {name} 了，已刷新', '{no} was just given to {name}; refreshed'],
@@ -150,8 +156,6 @@ extend({
   'dsp.tab.right': ['在路上 {n}', 'Out {n}'],
   // a rider back at the store, the cash they hold (§8, Q11, §19)
   'dsp.due_sum': ['门口要收合计 {s}', 'To collect {s}'],
-  'dsp.r.cash': ['手里 {s}', 'Holds {s}'],
-  'dsp.r.hand_in': ['交回', 'Hand in'],
   'dsp.bk.btn': ['回来了', 'Back'],
   'dsp.bk.title': ['{name} 回来了', '{name} is back'],
   'dsp.bk.hint': ['替骑手确认手里还没点送达的单：默认送到了、收齐；收少了改实收，没送到选“送失败带回”。现金记在骑手名下。', "Confirm for the rider the orders they have not tapped delivered: delivered and collected in full unless you change it. The cash is under the rider's name."],
@@ -253,7 +257,7 @@ export const minsFrom = (iso: string | null | undefined, now: number) =>
 
 // the rider a warning is about, when one is picked (§7.1): over the trip's
 // orders, still out, out of contact, off duty
-export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMax: number, tz?: string): string[] {
+export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMax: number, tz?: string, currency?: string): string[] {
   if (!r) return []
   const out: string[] = []
   const n = r.carrying + r.waiting + picked
@@ -262,5 +266,8 @@ export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMa
   if (r.state === 'lost') out.push(t('dsp.w.lost', { name: r.display_name }))
   if (r.state === 'off') out.push(t('dsp.w.off', { name: r.display_name }))
   if (r.state === 'elsewhere') out.push(t('dsp.w.elsewhere', { name: r.display_name, store: r.elsewhere ?? '' }))
+  // more change to give on the orders they have than cash on them (LQ7): said, not refused; it was on the rider's
+  // card, then in the queue, now here when they are picked (§24)
+  if (currency && r.trip_change > r.cash_held) out.push(t('dsp.w.change', { name: r.display_name, s: money(r.trip_change, currency), h: money(r.cash_held, currency) }))
   return out
 }

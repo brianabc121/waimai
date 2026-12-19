@@ -1338,7 +1338,39 @@ func (s *Server) listCash(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"collections": cash, "overpaid": over, "floats": floats})
+	// giving a float is done here, beside taking it back (the dispatch desk's
+	// queue no longer has it, brian 2026-12-20): the store's riders, on duty
+	// first, and what the store gives
+	queue, _, err := s.App.RiderQueue(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	riders := make([]floatRider, 0, len(queue))
+	for _, r := range queue {
+		if r.Active {
+			riders = append(riders, floatRider{ID: r.ID, Name: r.DisplayName, OnDuty: r.OnDuty, Float: r.Float,
+				FloatShort: r.FloatShort, NoFloat: r.NoFloat})
+		}
+	}
+	fs, err := s.App.FloatSettingsOf(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"collections": cash, "overpaid": over, "floats": floats, "riders": riders, "float": fs})
+}
+
+// floatRider is a rider as the cash page needs them to give a float: who,
+// on duty or not, the float out, a short one's gap still in their name, and
+// whether the store gives one and they have none (docs/CASH_CHANGE_DESIGN.md §5.4).
+type floatRider struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"display_name"`
+	OnDuty     bool   `json:"on_duty"`
+	Float      int64  `json:"float"`
+	FloatShort int64  `json:"float_short"`
+	NoFloat    bool   `json:"no_float"`
 }
 
 // settleShort closes an order the rider collected too little for: the store

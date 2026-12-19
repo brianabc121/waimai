@@ -642,6 +642,9 @@ export interface MyCash {
 export interface FloatPiece { v: number; n: number }
 export interface FloatSettings { default: number; own: number | null; suggest: number; mix: FloatPiece[]; return: 'shift' | 'trip' }
 // A float given to a rider: out, back in full, or short (its gap in the rider's name until handed in or let go).
+// A rider as the cash page lists them to give a float (docs/DISPATCH_DESIGN.md §24): on duty or not, the float out,
+// a short one's gap still in their name, and none yet while the store gives one.
+export interface FloatRider { id: number; display_name: string; on_duty: boolean; float: number; float_short: number; no_float: boolean }
 export interface RiderFloat { id: number; rider_id: number; rider_name: string; currency: string; amount: number; given_by: string
   given_at: string; status: 'out' | 'returned' | 'short'; returned: number; returned_by: string; returned_at: string | null
   settle: '' | 'paid' | 'waived'; settle_note: string; settled_at: string | null; gap: number }

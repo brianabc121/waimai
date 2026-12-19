@@ -126,7 +126,6 @@ const riders = computed(() => board.value?.riders ?? [])
 const onDuty = computed(() => riders.value.filter(r => r.state !== 'off'))
 const nextInQueue = computed(() => riders.value.find(r => r.next))
 const queueOpen = ref(false)
-let returnToQueue = false
 const riderId = ref(0)
 const rider = computed(() => riders.value.find(r => r.id === riderId.value))
 // a rider the desk picked itself (a card, the list, "next"), not the next in turn put there;
@@ -171,6 +170,20 @@ function riderLine(r: QueuedRider): string[] {
     default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
   }
 }
+// the one line under each name in the queue (§24): how long they have waited, or when they should be back
+function queueLine(r: QueuedRider): string {
+  void now.value
+  const n = Date.now()
+  const collect = r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : ''
+  if (r.since) {
+    const where = r.state === 'away' ? t('dsp.r.away', { d: km(r.distance_m) })
+      : r.state === 'lost' ? r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos') : ''
+    const wait = where ? t('dsp.r.waited', { n: minsFrom(r.since, n) }) : t('dsp.queue.waited', { n: minsFrom(r.since, n) })
+    return [where, wait, collect].filter(Boolean).join(' · ')
+  }
+  if (r.state === 'elsewhere') return [t('dsp.r.elsewhere', { store: r.elsewhere ?? '' }), collect].filter(Boolean).join(' · ')
+  return [t('dsp.queue.out', { n: r.carrying }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : ''].filter(Boolean).join(' · ')
+}
 const riderOption = (r: QueuedRider) => [r.display_name, r.next ? t('dsp.r.next') : '', riderLine(r)[0]].filter(Boolean).join(' · ')
 
 // ---- giving packed orders to a rider (§7.1) ----
@@ -186,7 +199,7 @@ function togglePick(o: Order) {
 function toggleAll() { picked.value = allPicked.value ? [] : mid.value.filter(pickable).map(o => o.id) }
 // orders already the rider's do not count twice against the trip
 const adding = computed(() => pickedOrders.value.filter(o => o.delivery?.rider_id !== riderId.value).length)
-const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value))
+const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value, cur.value))
 const busy = ref(false)
 const assignKey = stableKey()
 // 派单并出发 types every bag's ticket in a sheet first (docs/HANDOFF_CHECK_DESIGN.md §6.1); 派单 alone does not
@@ -267,40 +280,22 @@ function closeGiven(reason: string) {
 
 // ---- a rider back at the store (§8, Q11, §19): the orders they carried, the cash they hold ----
 const cur = computed(() => orders.value[0]?.currency ?? currentRole()?.currency ?? 'PHP')
-const keepsCash = computed(() => can('cash'))
 const backFor = ref(0)
-// from the rider's card: the cash alone; the orders still on the road are not confirmed delivered for it
-// (review 4985cb9 F2-2). From the group's "back": the orders first, then the cash.
-const backCashOnly = ref(false)
-function openBack(id: number, cashOnly: boolean) { backFor.value = id; backCashOnly.value = cashOnly }
+// from the group's "back": the orders first, then the cash (the queue no longer takes cash in, §24)
+function openBack(id: number) { backFor.value = id }
 const backing = computed(() => {
   if (!backFor.value) return null
   const r = riders.value.find(x => x.id === backFor.value)
   const g = groups.value.find(x => x.id === backFor.value)
   return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, taken: r?.cash_taken ?? 0,
-    float: r?.float ?? 0, orders: backCashOnly.value ? [] : g?.orders ?? [] }
+    float: r?.float ?? 0, orders: g?.orders ?? [] }
 })
 function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
 
-// ---- the riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, LQ8–LQ10): who keeps the cash gives it; the owner
-// sets how much and when it comes back ----
-const floatFor = ref(0)
+// ---- the riders' change float (docs/CASH_CHANGE_DESIGN.md §5.4, LQ8–LQ10): the owner sets how much and when it
+// comes back; it is given and taken back on the cash page (§24) ----
 const floatSet = ref(false)
-const floatRider = computed(() => floatFor.value ? riders.value.find(x => x.id === floatFor.value) : undefined)
-function floatDone(msg: string) { floatFor.value = 0; floatSet.value = false; say(msg); void refreshNow() }
-function queueCash(id: number, action: 'back' | 'float') {
-  queueOpen.value = false
-  returnToQueue = true
-  // the rider's "hand in" from the queue is the cash alone, like the card was (review 4985cb9 F2-2)
-  if (action === 'back') openBack(id, true)
-  else floatFor.value = id
-}
-watch([backFor, floatFor], ([back, float]) => {
-  if (returnToQueue && !back && !float) {
-    returnToQueue = false
-    queueOpen.value = true
-  }
-})
+function floatDone(msg: string) { floatSet.value = false; say(msg); void refreshNow() }
 
 // ---- an outside courier (§20, Q13, PS5, PS6) ----
 const couriering = ref(false)
@@ -631,7 +626,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
-                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(g.id, false)">{{ t('dsp.bk.btn') }}</button>
+                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(g.id)">{{ t('dsp.bk.btn') }}</button>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
                 <div class="d-row-top">
@@ -670,9 +665,8 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
     </div>
 
-    <DispatchQueue v-if="queueOpen" :riders="riders" :branch-id="bid" :editable="handles" :keeps-cash="keepsCash"
-      :currency="cur" :rider-lines="riderLine" :refresh="load" @close="queueOpen = false" @saved="queueSaved"
-      @pick="pickRider" @cash="queueCash($event, 'back')" @float="queueCash($event, 'float')" />
+    <DispatchQueue v-if="queueOpen" :riders="riders" :branch-id="bid" :editable="handles" :line="queueLine" :refresh="load"
+      @close="queueOpen = false" @saved="queueSaved" @pick="pickRider" />
     <div v-if="toast" class="d-toast" data-testid="dp-toast">{{ toast }}</div>
 
     <!-- the store reports the delivery failed for the rider -->
@@ -703,8 +697,8 @@ const when = (iso: string) => whenText(iso, tz.value)
       :held="backing.held" :taken="backing.taken" :float="backing.float" :float-return="board?.float.return ?? 'shift'" :currency="cur"
       @close="backFor = 0" @changed="refreshNow" @done="backDone" />
 
-    <DispatchFloat v-if="board && (floatRider || floatSet)" :key="'fl' + floatFor" :branch-id="bid" :currency="cur" :settings="board.float"
-      :rider="floatRider" @close="floatFor = 0; floatSet = false" @done="floatDone" />
+    <DispatchFloat v-if="board?.float && floatSet" :branch-id="bid" :currency="cur" :settings="board.float"
+      @close="floatSet = false" @done="floatDone" />
 
     <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
   </div>
