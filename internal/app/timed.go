@@ -1030,7 +1030,7 @@ func (a *App) OpenVenueTable(ctx context.Context, branchID int64, idemKey string
 	bi := BookingInput{Lines: lines, BrandID: in.BrandID, Member: in.Member, StaffNote: in.StaffNote, WalkIn: true, Force: true}
 	anon := strings.TrimSpace(in.Member.Phone) == ""
 	if !anon {
-		if err := bi.Member.clean(false); err != nil {
+		if err := a.cleanMember(ctx, a.DB, branchID, &bi.Member, false); err != nil {
 			return nil, err
 		}
 	}

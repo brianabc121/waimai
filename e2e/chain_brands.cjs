@@ -42,8 +42,8 @@ const tag = String(Date.now()).slice(-6)
 const OWNER = `e2elsb${tag}`
 const CHAIN = `E2E 品牌 ${tag}`
 const CODE = `Y${tag}`
-const phoneA = `+6391771${tag.slice(-4)}`
-const phoneC = `+6391772${tag.slice(-4)}`
+const phoneA = `+63917710${tag.slice(-4)}`
+const phoneC = `+63917720${tag.slice(-4)}`
 
 // ---- the platform makes a merchant with two stores ----
 const admin = await open({ width: 1280, height: 800 })

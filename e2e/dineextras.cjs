@@ -77,6 +77,11 @@ await sheet.locator(`${tid('dd-opt')}:has-text("加蒜")`).click()
 // one portion: 169 + 3 × 10 + 5 = 204, as S73
 const unit = chicken.price + 3 * price('加九层塔') + price('加蒜')
 await expectText(pad.locator(tid('dd-sheet-add')), new RegExp(String(unit / 100)), 'the sheet adds one portion at 204')
+// what is chosen shows at the top, under the item's name, as the round's line writes it (ItemRows)
+const sum = sheet.locator(tid('dd-sheet-sum'))
+await expectText(sum, /辣度[\s\S]*微辣/, 'the top says 辣度 微辣')
+await expectText(sum, /加九层塔\s*×\s*3[\s\S]*₱\s*30/, 'the top says 加九层塔 ×3 · ₱30')
+await expectText(sum, /加蒜\s*×\s*1/, 'the top says 加蒜 ×1')
 await shot(pad, 'dx01-sheet')
 step('盐酥鸡: 微辣, 加九层塔 three taps (×3, − to ×2, again ×3) and 加蒜: 204 a portion')
 
