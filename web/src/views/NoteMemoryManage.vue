@@ -5,7 +5,7 @@ import { intlTag, t } from '../i18n'
 import type { MemField, MemSection } from '../noteMemory'
 import '../noteMemoryStrings'
 
-const props = defineProps<{ title: string; sub: string; foot: string; sections: MemSection[]; itemName?: string; bottom?: boolean }>()
+const props = defineProps<{ title: string; sub: string; foot: string; sections: MemSection[]; itemName?: string; bottom?: boolean; empty?: string }>()
 const emit = defineEmits<{ close: []; forget: [field: MemField, text: string] }>()
 const head = (s: MemSection) => s.key === 'item_this' ? t('nm.f.item_this', { name: props.itemName ?? '' }) : t('nm.f.' + s.key)
 const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag() === 'en' ? 'en-GB' : intlTag(), { month: 'short', day: 'numeric' })
@@ -18,7 +18,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag() === 'en'
         <button type="button" class="x" :aria-label="t('nm.close')" data-testid="nm-close" @click="emit('close')">✕</button></div>
       <div class="bd">
         <slot />
-        <p v-if="!sections.length" class="empty">{{ t('nm.empty') }}</p>
+        <p v-if="!sections.length" class="empty" data-testid="nm-empty">{{ empty || t('nm.empty') }}</p>
         <section v-for="s in sections" :key="s.key">
           <h4>{{ head(s) }}</h4>
           <div v-for="l in s.lines" :key="l.text" class="r" data-testid="nm-row">
@@ -39,6 +39,10 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag() === 'en'
 .nmm { background: #fffaf2; border-radius: 16px; width: min(520px, 94vw); max-height: 86vh; display: flex; flex-direction: column;
   box-shadow: 0 12px 40px rgba(40, 20, 10, .3); color: #3b1f14; }
 .bottom .nmm { width: 100%; border-radius: 16px 16px 0 0; }
+@media (min-width: 720px) {
+  .nmm-mask.bottom { place-items: center; }
+  .bottom .nmm { width: min(520px, 94vw); border-radius: 16px; }
+}
 .hd { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 18px 10px; border-bottom: 1px solid #eadcc8; }
 .hd b { font-size: 18px; display: block; }
 .hd small { color: #8a7362; font-size: 13px; }

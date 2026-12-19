@@ -115,7 +115,7 @@ func TestStaffNoteMemory(t *testing.T) {
 		Items: []app.StaffLine{{ItemID: s.chicken, Qty: 1, OptionIDs: []int64{s.spiceMild}, Note: "少放辣"}},
 		Note:  "到了打电话 09171234567，放保安亭", StaffNote: "熟客，现金到付"})
 	noErr(t, err)
-	// 小林 writes his own
+	// 小林 writes their own
 	_, err = a.PlaceStaffOrder(ctx, s.branchID, lin, uniq("k"), app.StaffOrderInput{Member: member, ServiceType: "delivery", ZoneID: &s.zoneID,
 		Items: []app.StaffLine{{ItemID: s.tea, Qty: 1, Note: "去冰"}}, Note: "放门口"})
 	noErr(t, err)
@@ -170,7 +170,7 @@ func TestStaffNoteMemory(t *testing.T) {
 
 	// taken out: every item's 少放辣 goes; the others stay; another's untouched
 	noErr(t, a.ForgetNote(ctx, app.NoteOwnerStaff, chen.ID, app.MemItem, "少放辣"))
-	noErr(t, a.ForgetNote(ctx, app.NoteOwnerStaff, chen.ID, app.MemOrder, "放门口")) // 小林's, not his
+	noErr(t, a.ForgetNote(ctx, app.NoteOwnerStaff, chen.ID, app.MemOrder, "放门口")) // 小林's, not 小陈's
 	m, err = a.NoteMemory(ctx, app.NoteOwnerStaff, chen.ID)
 	noErr(t, err)
 	if texts(m.Item) != fmt.Sprintf("[炸脆一点@%d×2]", s.chicken) {
@@ -196,5 +196,123 @@ func TestStaffNoteMemory(t *testing.T) {
 	noErr(t, err)
 	if len(m.Table) != 0 || len(m.Inner) != 200 || m.Inner[0].Text != "第205句" || slices.ContainsFunc(m.Inner, func(r app.NoteMemoryRow) bool { return r.Text == "熟客" }) {
 		t.Fatalf("after cleanup: table %d, inner %d first %s", len(m.Table), len(m.Inner), m.Inner[0].Text)
+	}
+}
+
+// A customer's own phrases (docs/NOTE_MEMORY_DESIGN.md §3, §7, Q5, Q10,
+// Q12): kept from the orders they place themselves and the rounds they send
+// from a table they scanned signed in, the item's and the order's notes; not
+// a retry, not what staff placed for their number, not a tablet's; read by
+// them alone; turned off, what was kept goes and nothing more is kept;
+// cleared at once; gone with the account.
+func TestCustomerNoteMemory(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	ann, annPhone := customer(t)
+	bob, _ := customer(t)
+
+	// the store has 不要葱 as a tag of the item note
+	var tpl int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM option_templates WHERE branch_id=$1 AND purpose='item_note'`, s.branchID).Scan(&tpl))
+	_, err := a.DB.Exec(ctx, `INSERT INTO option_template_items (template_id, name) VALUES ($1, '不要葱')`, tpl)
+	noErr(t, err)
+
+	chicken := func(note string) app.QuoteLineInput {
+		return app.QuoteLineInput{ItemID: s.chicken, Qty: 1, OptionIDs: []int64{s.spiceMild}, Note: note}
+	}
+	order := func(key, note string, lines ...app.QuoteLineInput) {
+		t.Helper()
+		q, err := a.CreateQuote(ctx, s.slug, app.QuoteInput{ServiceType: "pickup", Items: lines}, annPhone)
+		noErr(t, err)
+		_, err = a.PlaceOrder(ctx, s.slug, annPhone, key, app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Ann", Note: note})
+		noErr(t, err)
+	}
+	mem := func(id int64) *app.NoteMemoryList {
+		t.Helper()
+		m, err := a.CustomerNoteMemory(ctx, id)
+		noErr(t, err)
+		return m
+	}
+
+	// Ann orders: 不要葱 is the store's tag; the same order again (a retry) counts nothing
+	key := uniq("k")
+	tea := app.QuoteLineInput{ItemID: s.tea, Qty: 1, Note: "去冰"}
+	order(key, "少放辣，分开打包", chicken("炸脆一点，不要葱"), tea)
+	order(key, "少放辣，分开打包", chicken("炸脆一点，不要葱"), tea)
+	// staff take a delivery for Ann's number: the staff's words, not Ann's (Q12)
+	_, err = a.PlaceStaffOrder(ctx, s.branchID, person(t), uniq("k"), app.StaffOrderInput{ServiceType: "delivery", ZoneID: &s.zoneID,
+		Member: app.MemberInput{Phone: annPhone, Source: "wechat", AddressLine: "1 Test St"},
+		Items:  []app.StaffLine{{ItemID: s.tea, Qty: 1, Note: "店员写的"}}, Note: "店员的备注"})
+	noErr(t, err)
+	m := mem(ann)
+	if want := fmt.Sprintf("[去冰@%d×1 炸脆一点@%d×1]", s.tea, s.chicken); texts(m.Item) != want || texts(m.Order) != "[分开打包×1 少放辣×1]" {
+		t.Fatalf("after ordering: item %s, order %s", texts(m.Item), texts(m.Order))
+	}
+	if m.Remember == nil || !*m.Remember || m.Round != nil || m.Inner != nil {
+		t.Fatalf("a customer's list: %+v", m)
+	}
+
+	// Ann scans a table signed in (Q5): kept; on the table's tablet: nobody's
+	tb, err := a.SaveTable(ctx, s.branchID, 0, app.TableInput{Name: uniq("C"), Active: true})
+	noErr(t, err)
+	bill, err := a.OpenTable(ctx, tb, 2, nil, s.staff)
+	noErr(t, err)
+	round := func(source string, who int64, note string) {
+		t.Helper()
+		in := batch(chicken(note))
+		in.Customer = who
+		_, err := a.AddBatch(ctx, bill.SessionID, source, uniq("k"), in, app.Actor{Type: "guest"})
+		noErr(t, err)
+	}
+	round("qr", ann, "少放辣")
+	round("ipad", ann, "平板写的")
+	m = mem(ann)
+	if want := fmt.Sprintf("[少放辣@%d×1 去冰@%d×1 炸脆一点@%d×1]", s.chicken, s.tea, s.chicken); texts(m.Item) != want {
+		t.Fatalf("after the table: %s, want %s", texts(m.Item), want)
+	}
+	// Bob reads only Bob's own: none
+	if mb := mem(bob); len(mb.Item)+len(mb.Order) != 0 {
+		t.Fatalf("Bob reads Ann's: %+v", mb)
+	}
+
+	// turned off: what was kept goes, and nothing more is kept
+	m, err = a.SetRememberNotes(ctx, ann, false)
+	noErr(t, err)
+	if len(m.Item)+len(m.Order) != 0 || *m.Remember {
+		t.Fatalf("turned off: %+v", m)
+	}
+	order(uniq("k"), "放门口", chicken("炸脆一点"))
+	round("qr", ann, "少放辣")
+	if m = mem(ann); len(m.Item)+len(m.Order) != 0 {
+		t.Fatalf("kept while off: %+v", m)
+	}
+	// on again: kept again; one taken out, then all
+	_, err = a.SetRememberNotes(ctx, ann, true)
+	noErr(t, err)
+	order(uniq("k"), "放门口，不用敲门", chicken("炸脆一点"))
+	noErr(t, a.ForgetNote(ctx, app.NoteOwnerCustomer, ann, app.MemOrder, "放门口"))
+	if m = mem(ann); texts(m.Order) != "[不用敲门×1]" || len(m.Item) != 1 {
+		t.Fatalf("one taken out: order %s, item %s", texts(m.Order), texts(m.Item))
+	}
+	if err := a.ForgetNote(ctx, app.NoteOwnerCustomer, ann, app.MemRound, "x"); err == nil {
+		t.Fatal("customers have no round notes")
+	}
+	noErr(t, a.ForgetAllNotes(ctx, app.NoteOwnerCustomer, ann))
+	if m = mem(ann); len(m.Item)+len(m.Order) != 0 || !*m.Remember {
+		t.Fatalf("cleared: %+v", m)
+	}
+
+	// Bob's phrases go with the account, and none are kept after
+	round("qr", bob, "多给纸巾")
+	if texts(mem(bob).Item) != fmt.Sprintf("[多给纸巾@%d×1]", s.chicken) {
+		t.Fatalf("Bob at the table: %s", texts(mem(bob).Item))
+	}
+	noErr(t, a.CloseAccount(ctx, bob, "注销"))
+	round("qr", bob, "注销以后")
+	var left int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM note_memory WHERE owner_kind='customer' AND owner_id=$1`, bob).Scan(&left))
+	if _, err := a.CustomerNoteMemory(ctx, bob); err == nil || left != 0 {
+		t.Fatalf("closed account: %d phrases left, read %v", left, err)
 	}
 }

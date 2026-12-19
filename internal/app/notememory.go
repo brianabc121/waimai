@@ -169,6 +169,18 @@ func (a *App) rememberNotes(ctx context.Context, ownerKind string, ownerID, bran
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// a customer who turned it off, or closed the account, keeps none;
+		// the row stays locked so a switch turned off meanwhile waits and
+		// then takes these too (SetRememberNotes)
+		if ownerKind == NoteOwnerCustomer {
+			var on bool
+			err := tx.QueryRow(ctx, `SELECT remember_notes FROM customers WHERE id=$1 AND closed_at IS NULL FOR SHARE`, ownerID).Scan(&on)
+			if isNoRows(err) || (err == nil && !on) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+		}
 		for _, k := range keys {
 			if tags[k.text] {
 				continue
@@ -205,6 +217,8 @@ type NoteMemoryList struct {
 	Table []NoteMemoryRow `json:"table,omitempty"`
 	Order []NoteMemoryRow `json:"order"`
 	Inner []NoteMemoryRow `json:"inner,omitempty"`
+	// Remember: a customer's 记住我写的备注 (Q10); staff have no switch
+	Remember *bool `json:"remember,omitempty"`
 }
 
 // NoteMemory lists one person's own phrases; nobody reads another's (Q11).
@@ -298,6 +312,51 @@ func (a *App) ForgetNote(ctx context.Context, ownerKind string, ownerID int64, f
 	}
 	_, err := a.DB.Exec(ctx, `DELETE FROM note_memory WHERE owner_kind=$1 AND owner_id=$2 AND field=$3 AND text=$4`,
 		ownerKind, ownerID, field, strings.TrimSpace(text))
+	return err
+}
+
+// CustomerNoteMemory is a customer's own phrases and whether they are kept.
+func (a *App) CustomerNoteMemory(ctx context.Context, customerID int64) (*NoteMemoryList, error) {
+	on := false
+	if err := a.DB.QueryRow(ctx, `SELECT remember_notes FROM customers WHERE id=$1 AND closed_at IS NULL`, customerID).Scan(&on); isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	out, err := a.NoteMemory(ctx, NoteOwnerCustomer, customerID)
+	if err != nil {
+		return nil, err
+	}
+	out.Remember = &on
+	return out, nil
+}
+
+// SetRememberNotes turns a customer's 记住我写的备注 on or off (Q10): off,
+// what was kept goes at once and nothing more is kept.
+func (a *App) SetRememberNotes(ctx context.Context, customerID int64, on bool) (*NoteMemoryList, error) {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE customers SET remember_notes=$2 WHERE id=$1 AND closed_at IS NULL`, customerID, on)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if !on {
+			_, err = tx.Exec(ctx, `DELETE FROM note_memory WHERE owner_kind=$1 AND owner_id=$2`, NoteOwnerCustomer, customerID)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.CustomerNoteMemory(ctx, customerID)
+}
+
+// ForgetAllNotes empties one person's phrases (清空全部); what they write
+// next is kept again, as long as they keep it on.
+func (a *App) ForgetAllNotes(ctx context.Context, ownerKind string, ownerID int64) error {
+	_, err := a.DB.Exec(ctx, `DELETE FROM note_memory WHERE owner_kind=$1 AND owner_id=$2`, ownerKind, ownerID)
 	return err
 }
 

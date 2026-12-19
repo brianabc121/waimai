@@ -845,7 +845,10 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 	}
 
 	var out PlacedOrder
+	var remember []NoteEntry // what the customer wrote, once this call placed it
+	var rememberAt int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		remember, rememberAt = nil, 0
 		b, err := branchBySlug(ctx, tx, slug)
 		if err != nil {
 			return err
@@ -1082,10 +1085,19 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 		out = PlacedOrder{OrderID: orderID, OrderNo: orderNo, PublicNo: publicNo, AccessToken: token}
+		remember, rememberAt = append(lineNotes(cur.Input.Items), NoteEntry{Field: MemOrder, Text: in.Note}), b.ID
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
 	})
 	if err != nil {
 		return nil, wrap("place order", err)
+	}
+	// what the customer wrote, for them to tap next time (常用备注,
+	// docs/NOTE_MEMORY_DESIGN.md): the account the order went to
+	if rememberAt != 0 {
+		var cust *int64
+		if err := a.DB.QueryRow(ctx, `SELECT customer_id FROM orders WHERE id=$1`, out.OrderID).Scan(&cust); err == nil && cust != nil {
+			a.RememberNotes(ctx, NoteOwnerCustomer, *cust, rememberAt, remember)
+		}
 	}
 	return &out, nil
 }

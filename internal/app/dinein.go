@@ -485,6 +485,10 @@ type BatchInput struct {
 	// tapped from the store's list: the staff member's own words, kept for
 	// them to tap next time (常用备注, docs/NOTE_MEMORY_DESIGN.md).
 	HandTags []string `json:"hand_tags,omitempty"`
+	// Customer is the signed-in customer who ordered this round by scanning
+	// the table's code, set by the server: what they wrote is kept for them
+	// (常用备注, Q5).
+	Customer int64 `json:"-"`
 	// NoteTagIDs are the tags a guest picked from the store's notes for the
 	// whole order offered at the table (整单备注, mode dine_in); they join
 	// the table's order.
@@ -505,6 +509,9 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		in.RoundTags, in.HandTags, in.ForceStock = nil, nil, false
 	} else {
 		in.NoteTagIDs = nil
+	}
+	if source != "qr" {
+		in.Customer = 0 // a tablet is nobody's
 	}
 	// a copy: the caller's lines stay as they were (two tries of one round
 	// may be on their way at once)
@@ -672,6 +679,9 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 			}
 		}
 		a.RememberNotes(ctx, NoteOwnerStaff, *placedBy, addedAt, notes)
+	}
+	if addedAt != 0 && in.Customer != 0 {
+		a.RememberNotes(ctx, NoteOwnerCustomer, in.Customer, addedAt, lineNotes(in.Items))
 	}
 	return loadBill(ctx, a.DB, sessionID)
 }

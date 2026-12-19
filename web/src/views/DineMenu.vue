@@ -18,7 +18,9 @@ const props = defineProps<{ categories: Category[]; currency: string; busy: bool
   // what an item comes with (买赠), as a short label
   dealOf?: (it: Item) => string
   // the store's notes for the whole order offered at the table (整单备注)
-  orderNotes?: NoteGroup[] }>()
+  orderNotes?: NoteGroup[]
+  // a phone signed in: the item sheet offers what the customer wrote before (常用备注)
+  memory?: boolean }>()
 const emit = defineEmits<{ submit: [lines: BatchLine[], expectedTotal: number, key: string, noteTagIds: number[]] }>()
 
 // The cart and its idempotency key survive a reload, so a batch whose answer
@@ -97,7 +99,7 @@ defineExpose({ clear, count })
       <button class="btn primary" @click="review = true">{{ t('send_to_kitchen') }}</button>
     </div>
 
-    <ChoiceSheet v-if="sheetItem" :item="sheetItem" :currency="currency" @add="addFromSheet" @close="sheetItem = null" />
+    <ChoiceSheet v-if="sheetItem" :item="sheetItem" :currency="currency" :memory="memory" @add="addFromSheet" @close="sheetItem = null" />
 
     <div class="sheet-mask" v-if="review" @click.self="review = false">
       <div class="sheet">
