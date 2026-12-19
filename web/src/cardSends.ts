@@ -50,12 +50,14 @@ export const cardSend = (bid: number, id: number) => get<{ send: CardSendRow; ta
 export const setCardSend = (bid: number, id: number, action: 'pause' | 'resume' | 'stop') => post(`/merchant/branches/${bid}/card-sends/${id}/${action}`)
 
 // the customer (§8.3)
-export interface MessageSettings { promo_on: boolean; push_preview: boolean; optouts: { brand_id: number; store: string; slug: string; at: string }[] }
+export interface MessageSettings { promo_on: boolean; push_preview: boolean; show_online: boolean; optouts: { brand_id: number; store: string; slug: string; at: string }[] }
 export const cardOptOut = (slug: string, msg: string) => post<{ store: string }>('/customer/card-optout', { slug, msg })
 export const messageSettings = () => get<MessageSettings>('/customer/message-settings')
 export const setPromoOn = (on: boolean) => put<MessageSettings>('/customer/message-settings', { promo_on: on })
 // the reminders show the first words of a message, or only who wrote (docs/IM_UX_DESIGN.md §7.2)
 export const setPushPreview = (on: boolean) => put<MessageSettings>('/customer/message-settings', { push_preview: on })
+// others in a chat see whether the customer is here and when last (docs/IM_UX_DESIGN.md §6.18)
+export const setShowOnline = (on: boolean) => put<MessageSettings>('/customer/message-settings', { show_online: on })
 export const cardOptIn = (brand: number) => del(`/customer/card-optouts/${brand}`)
 
 // "2 days without a word": how long since the customer wrote

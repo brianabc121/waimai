@@ -269,6 +269,20 @@ type RiderChatView struct {
 	// page's next since (docs/IM_UX_DESIGN.md §6.8, §6.9).
 	Changed []RiderMessage `json:"changed,omitempty"`
 	Now     int64          `json:"now"`
+	// Presence: the other side, for the customer and the rider (presence.go)
+	Presence *Presence `json:"presence,omitempty"`
+}
+
+// riderPeerPresence is what a side of the conversation sees of the other:
+// not someone who blocked them, not by a rider who was replaced.
+func (a *App) riderPeerPresence(ctx context.Context, t *riderThread, side string) (*Presence, error) {
+	switch {
+	case side == "customer" && t.RiderID != 0 && !t.RiderBlocked:
+		return a.seatPresence(ctx, UserSeat(t.RiderID))
+	case side == "rider" && !t.former && !t.CustomerBlocked:
+		return a.customerPresence(ctx, t.CustomerID, presenceViewer{})
+	}
+	return nil, nil
 }
 
 func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
@@ -378,6 +392,9 @@ func (a *App) RiderChatSince(ctx context.Context, v RiderChatViewer, orderID, af
 	}
 	out := a.riderChatView(t, v)
 	if out.Now, err = a.ChangesSince(ctx); err != nil {
+		return nil, err
+	}
+	if out.Presence, err = a.riderPeerPresence(ctx, t, out.Side); err != nil {
 		return nil, err
 	}
 	var dlat, dlng *float64
@@ -819,6 +836,8 @@ type RiderChatCard struct {
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
 	BranchID int64      `json:"-"`
 	conv     int64      // the order, for the customer's inbox, which does not show it
+	// the rider, unless they blocked the customer: whose "在线" the inbox shows
+	riderSeat string
 }
 
 // RiderChats lists the viewer's conversations: the ones that are open or
@@ -854,6 +873,9 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCar
 		if v.side() == "customer" {
 			c.Token, c.Peer, c.Unread = a.orderToken(t.nonce), t.RiderName, t.CustomerUnread
 			c.conv, c.OrderID = t.OrderID, 0
+			if t.RiderID != 0 && !t.RiderBlocked {
+				c.riderSeat = UserSeat(t.RiderID)
+			}
 		} else {
 			c.Peer, c.Unread = t.CustomerName, t.RiderUnread
 			if t.atCounter {

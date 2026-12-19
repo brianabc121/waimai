@@ -17426,5 +17426,17 @@
  "rs.go_decline": "Xác nhận từ chối",
  "rs.go_approve": "Tiếp: xin quản lý duyệt",
  "rs.t_resolve": "Đã xử lý yêu cầu hậu mãi",
- "rs.t_decline": "Từ chối yêu cầu hậu mãi"
+ "rs.t_decline": "Từ chối yêu cầu hậu mãi",
+ "onl.online": "Đang trực tuyến",
+ "onl.just": "Vừa trực tuyến",
+ "onl.min": "Trực tuyến {n} phút trước",
+ "onl.hour": "Trực tuyến {n} giờ trước",
+ "onl.day": "Trực tuyến {n} ngày trước",
+ "onl.date": "Trực tuyến ngày {date}",
+ "onl.store_online": "Nhân viên đang trực tuyến",
+ "onl.store_ago": "Nhân viên: {t}",
+ "onl.support_online": "Hỗ trợ đang trực tuyến",
+ "onl.support_ago": "Hỗ trợ: {t}",
+ "mst.online": "Hiện trạng thái trực tuyến của tôi",
+ "mst.online_hint": "Khi tắt, cửa hàng, tài xế và những người trò chuyện với bạn về đồ cũ hay việc làm sẽ không thấy bạn có đang trực tuyến hay trực tuyến lúc nào, và bạn cũng không thấy của khách hàng khác. Bộ phận hỗ trợ của nền tảng vẫn thấy."
 }
