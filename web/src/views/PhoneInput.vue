@@ -91,7 +91,13 @@ function load(v: string) {
 const result = computed(() => text.value.trim() ? checkPhone(text.value, region.value, props.use) : null)
 
 // (the form hears what the number loaded is, so a bad one kept before stops its save)
-watch(() => props.modelValue, v => { synced = v; if (v !== emitted) { load(v); emit('result', result.value) } }, { immediate: true })
+// (what the box sent coming back is not loaded again, once: the same number
+// set later from outside, a member found after the form was cleared, is)
+watch(() => props.modelValue, v => {
+  synced = v
+  if (v === emitted) { emitted = null; return }
+  load(v); emit('result', result.value)
+}, { immediate: true })
 // the store's country may come after the box is shown
 watch(() => props.country, c => {
   if (!c || text.value) return
