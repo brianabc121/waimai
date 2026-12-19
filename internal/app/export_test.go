@@ -262,6 +262,9 @@ func (a *App) GeoCitiesOnly(ids ...int64) { a.geoCitiesOnly = ids }
 // GeoNextAt is when the AI check's next scheduled run starts.
 func GeoNextAt(now time.Time) time.Time { return geoNextAt(now) }
 
+// GeoMonthStart is the start of the month (Manila) the check's cap counts.
+func GeoMonthStart(now time.Time) time.Time { return geoMonthStart(now) }
+
 // SetLineStatsMin lets a test show a line's real times with fewer
 // shipments; the returned func puts it back.
 func SetLineStatsMin(n int) func() {

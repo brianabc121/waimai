@@ -281,6 +281,12 @@ func TestReviewB10RiderTextCap(t *testing.T) {
 	s := newStore(t, true)
 	ctx := context.Background()
 	a := app.New(testApp.DB, "test-secret")
+	// what earlier tests queued runs first and the saved keys are read now:
+	// a job that reads them again (freshSettings, the message assistant's)
+	// would put the configured sender back in the middle of the test, the
+	// text then going nowhere (as fakePushOn)
+	noErr(t, a.RunJobs(ctx))
+	noErr(t, a.ReloadSettings(ctx))
 	sms := &fakeSMS{}
 	a.SMS = sms
 	o, cust := riderChatOrder(t, s)
