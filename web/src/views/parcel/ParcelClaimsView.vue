@@ -10,6 +10,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, newKey, post, upload } from '../../api'
 import { money, t, whenText } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { shrink } from '../../photo'
 import { parcelBase, staffPhoto, type ParcelClaim } from '../../parcel'
 
@@ -123,7 +124,7 @@ const tone = (s: string) => s === 'open' ? 'warn' : s === 'paid' ? 'ok' : 'bad'
           <h2 class="no">{{ cur.public_no }} <span class="ox-pill" :class="tone(cur.status)">{{ t('jy.cl.s.' + cur.status) }}</span></h2>
           <button class="btn link" :aria-label="t('close')" @click="picked = 0">×</button>
         </div>
-        <div class="small"><b>{{ cur.mark }}</b> {{ cur.customer_name }} · {{ cur.customer_phone }}</div>
+        <div class="small"><b>{{ cur.mark }}</b> {{ cur.customer_name }} · {{ shopPhone(cur.customer_phone) }}</div>
         <router-link class="small" :to="{ path: '/merchant/parcel/orders', query: { o: cur.order_id } }">{{ t('jy.cl.m.order', { no: cur.public_no }) }} ›</router-link>
         <div v-if="notice" class="banner ok">{{ notice }}</div>
         <h3>{{ t('jy.cl.k.' + cur.kind) }}</h3>

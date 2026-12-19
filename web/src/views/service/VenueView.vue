@@ -7,9 +7,11 @@
 // order panel. Nothing here works out money: the blocks, the lines and the
 // amount to pay come from the server.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { get, post } from '../../api'
+import { ApiError, get, post } from '../../api'
 import { money, pick, t } from '../../i18n'
-import { currentRole, session } from '../../session'
+import { currentRole, session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { hm, type VenueBoard, type VenueKind, type VenueTable } from '../../service'
 import type { Order } from '../../types'
 import { useDesk } from './desk'
@@ -48,7 +50,11 @@ const peakToday = (k: VenueKind) => {
 async function run(fn: () => Promise<unknown>) {
   busy.value = true; error.value = ''
   let ok = true
-  try { await fn() } catch (e) { error.value = venueErr(e); ok = false }
+  try { await fn() } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = venueErr(e)
+    ok = false
+  }
   busy.value = false
   await load()
   void panel.value?.load()
@@ -64,12 +70,15 @@ function tap(x: VenueTable) {
   if (x.state === 'free') { opening.value = x; form.value = { phone: '', name: '', guests: 2 } } else opening.value = null
 }
 const keyOf = () => `venue-${Date.now()}-${Math.random().toString(36).slice(2)}`
+// the guest's number (optional), checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 function open() {
   const x = opening.value
   if (!x) return
+  if (form.value.phone && phoneBox.value && !phoneBox.value.check()) return
   void run(async () => {
     const f = form.value
-    const member = f.phone.trim() ? { phone: f.phone.trim(), name: f.name.trim(), source: 'other' } : { name: f.name.trim() }
+    const member = f.phone ? { phone: f.phone, name: f.name.trim(), source: 'other' } : { name: f.name.trim() }
     const b = await post<{ order_id: number }>(`${base.value}/venues/open`, { resource_id: x.id, guests: f.guests, member }, { 'Idempotency-Key': keyOf() })
     opening.value = null
     panelId.value = b.order_id
@@ -163,7 +172,7 @@ function changed() { void load() }
           <h3>{{ t('vn.open_title', { name: opening.name }) }}</h3>
           <div v-if="opening.next" class="ox-tip small">{{ t('vn.next', { time: hm(opening.next.start, tz), name: opening.next.customer, n: opening.next.guests }) }}
             <button class="btn small" :disabled="busy" data-testid="venue-open-booking" @click="openBooking(opening)">{{ t('vn.open_booking') }}</button></div>
-          <label>{{ t('vn.open_phone') }}<input v-model="form.phone" inputmode="tel" data-testid="venue-phone" /></label>
+          <div class="pf">{{ t('vn.open_phone') }}<PhoneInput ref="phoneBox" v-model="form.phone" :country="storeCountry()" :label="t('vn.open_phone')" testid="venue-phone" /></div>
           <label>{{ t('vn.open_name') }}<input v-model="form.name" maxlength="40" /></label>
           <label>{{ t('vn.open_guests') }}<input v-model.number="form.guests" type="number" min="1" max="9" /></label>
           <button class="btn primary block" :disabled="busy" data-testid="venue-open-go" @click="open">▷ {{ t('vn.open_go') }}</button>
@@ -227,7 +236,7 @@ function changed() { void load() }
 .tile .tm { font-size: 26px; font-weight: 800; letter-spacing: .5px; }
 .tile .nx { color: #8a5a00; }
 .side { display: grid; gap: 12px; }
-.side label { display: grid; gap: 4px; margin-bottom: 8px; }
+.side label, .side .pf { display: grid; gap: 4px; margin-bottom: 8px; }
 .clockcard { display: grid; gap: 8px; }
 .h { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 17px; }
 .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; }

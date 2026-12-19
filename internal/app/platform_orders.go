@@ -359,12 +359,17 @@ type PlatformOrderInput struct {
 	// PlatformNo is the platform's own number of the order (GF-123).
 	PlatformNo string `json:"platform_no"`
 	// Pickup is who collects it: the platform's rider (default) or the customer.
-	Pickup       string      `json:"pickup"`
-	ScheduledFor *time.Time  `json:"scheduled_for"`
-	CustomerName string      `json:"customer_name"`
-	Note         string      `json:"note"`
-	StaffNote    string      `json:"staff_note"`
-	Items        []StaffLine `json:"items"`
+	Pickup       string     `json:"pickup"`
+	ScheduledFor *time.Time `json:"scheduled_for"`
+	CustomerName string     `json:"customer_name"`
+	// CustomerPhoneRaw: the number a platform pushed, as it came (pushes
+	// only); ContactPhone: that number kept whole when it reads as one (the
+	// number staff and the rider call, never the order's customer_phone)
+	CustomerPhoneRaw string      `json:"-"`
+	ContactPhone     string      `json:"-"`
+	Note             string      `json:"note"`
+	StaffNote        string      `json:"staff_note"`
+	Items            []StaffLine `json:"items"`
 	// PackagingFee is what the platform lets the store charge for packing.
 	PackagingFee int64 `json:"packaging_fee"`
 	// MerchantPromo is the store's own offer on the platform, PlatformPromo
@@ -673,15 +678,15 @@ func insertPlatformOrder(ctx context.Context, tx pgx.Tx, a *App, b *Branch, acto
 		subtotal, packaging_fee, delivery_fee, service_charge, service_charge_bp, tax_amount, tax_inclusive, tax_rate_bp,
 		discount, total, payment_method, payment_status, pay_type, amount_received, accept_deadline,
 		scheduled_for, release_at, placed_by, staff_note,
-		platform_id, platform_order_no, platform_pickup, platform_markup_bp, platform_round_step, brand_id)
+		platform_id, platform_order_no, platform_pickup, platform_markup_bp, platform_round_step, brand_id, customer_phone_raw, contact_phone)
 		VALUES ($1,$2,$3,$4,$5,'staff','pickup',$6,'',$7,$8,$9,$10,0,0,0,$11,true,$12,$13,$14,'prepaid','paid','platform',$14,
 			now() + make_interval(mins => $15), $16::timestamptz, $16::timestamptz - make_interval(mins => $17),
-			NULLIF($18, 0), $19, $20, $21, $22, $23, $24, $25)
+			NULLIF($18, 0), $19, $20, $21, $22, $23, $24, $25, $26, $27)
 		RETURNING id`,
 		b.MerchantID, b.ID, no.Public, hashToken(a.orderToken(nonce)), nonce, in.CustomerName, in.Note,
 		b.Currency, t.Subtotal, t.PackagingFee, t.TaxAmount, t.TaxRateBP, t.Discount, t.Total,
 		b.AcceptTimeoutMinutes, in.ScheduledFor, b.PrepMinutes, actor.ID, in.StaffNote,
-		bp.ID, in.PlatformNo, in.Pickup, cur.pricer.MarkupBP, cur.pricer.Step, cur.brand.ID).Scan(&orderID)
+		bp.ID, in.PlatformNo, in.Pickup, cur.pricer.MarkupBP, cur.pricer.Step, cur.brand.ID, in.CustomerPhoneRaw, in.ContactPhone).Scan(&orderID)
 	if err != nil {
 		return 0, nil, wrap("insert platform order", err)
 	}

@@ -7,6 +7,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { get, post, put } from '../../api'
 import { countryName, couponTitle, regionName } from '../../coupons'
 import { extend, money, t, toMajor, toMinor } from '../../i18n'
+import { phoneApiText } from '../../phoneMsg'
 import type { CouponBatch, CouponCountry, PlatformCouponSummary } from '../../types'
 
 extend({
@@ -25,7 +26,9 @@ extend({
   'apc.pause': ['暂停', 'Pause'], 'apc.resume': ['继续', 'Resume'], 'apc.end': ['结束', 'End'],
   'apc.end_confirm': ['结束后不能再发，已发出的券到期前仍可用。确定结束“{name}”？', 'Once ended it cannot be given again; coupons already given stay usable. End "{name}"?'],
   'apc.issue': ['发放', 'Give out'], 'apc.issue_title': ['发放“{name}”', 'Give out "{name}"'],
-  'apc.phones': ['手机号，每行一个（带国家区号，如 +639171234567）', 'Phone numbers, one a line (with the country code, e.g. +639171234567)'],
+  'apc.phones': ['手机号，每行一个（{country}号码可以不写区号）', 'Phone numbers, one a line ({country} numbers need no country code)'],
+  'apc.bad': ['这些行不是号码，没有发（已留在框里，改好再发）：', 'These lines are not phone numbers and got nothing (they are left in the box to fix and give again):'],
+  'apc.bad_line': ['第 {n} 行“{text}”：{why}', 'Line {n} "{text}": {why}'],
   'apc.all': ['发给该国家所有顾客（按手机号区号）', 'Everyone with a phone number of that country'],
   'apc.issued': ['发出 {given} 张，跳过 {skipped} 位（已领过或预算用完）', 'Gave {given}; skipped {skipped} (already had one, or the budget ran out)'],
   'apc.not_found': ['没找到这些号码：{list}', 'No customer with: {list}'],
@@ -69,19 +72,29 @@ const status = (b: CouponBatch, to: string) => {
 const region = (b: { country_code: string; country: string; province: string }) => b.province ? regionName(b) : `${regionName(b)} · ${t('apc.whole')}`
 
 // ---- giving out ----
+// One number a line, read as a number of the batch's country when written
+// without its code; the lines that are not numbers come back by their place
+// (docs/PHONE_CHECK_DESIGN.md §10) and stay in the box, the others are given.
 const giving = ref<CouponBatch | null>(null)
 const g = reactive({ phones: '', all: false })
+interface BadLine { line: number; text: string; code: string; need?: number; country?: string }
+type Issued = { given: number; skipped: number; not_found: string[]; bad: BadLine[] }
+const bad = ref<{ line: number; text: string; why: string }[]>([])
+function open(b: CouponBatch) { giving.value = b; g.phones = ''; g.all = false; bad.value = [] }
 async function give() {
   const b = giving.value!
-  let r: { given: number; skipped: number; not_found: string[] } | null = null
+  const lines = g.phones.split('\n')
+  let r: Issued | null = null
   const ok = await run(async () => {
-    r = await post(`/admin/coupons/${b.id}/issue`, { all: g.all, phones: g.all ? [] : g.phones.split(/[\s,;]+/).filter(Boolean) })
+    r = await post(`/admin/coupons/${b.id}/issue`, { all: g.all, phones: g.all || !g.phones.trim() ? [] : lines })
   })
-  const res = r as { given: number; skipped: number; not_found: string[] } | null
-  if (ok && res) {
-    note.value = t('apc.issued', { given: res.given, skipped: res.skipped }) + (res.not_found.length ? ' ' + t('apc.not_found', { list: res.not_found.join(', ') }) : '')
-    giving.value = null; g.phones = ''; g.all = false
-  }
+  const res = r as Issued | null
+  if (!ok || !res) return
+  note.value = t('apc.issued', { given: res.given, skipped: res.skipped }) + (res.not_found.length ? ' ' + t('apc.not_found', { list: res.not_found.join(', ') }) : '')
+  bad.value = (res.bad ?? []).map(x => ({ line: x.line, text: x.text,
+    why: phoneApiText({ code: x.code, details: { need: x.need, country: x.country } }, 'contact', b.country_code) || x.code }))
+  if (bad.value.length) { g.phones = bad.value.map(x => x.text).join('\n'); return }
+  giving.value = null; g.phones = ''; g.all = false
 }
 </script>
 
@@ -136,7 +149,7 @@ async function give() {
             <td><span class="tag" :class="{ ok: b.status === 'active' }">{{ t('apc.st.' + b.status) }}</span></td>
             <td class="right nowrap">
               <template v-if="b.status !== 'ended'">
-                <button v-if="b.source === 'manual' && b.status === 'active'" class="btn small primary" data-testid="apc-give" @click="giving = b">{{ t('apc.issue') }}</button>
+                <button v-if="b.source === 'manual' && b.status === 'active'" class="btn small primary" data-testid="apc-give" @click="open(b)">{{ t('apc.issue') }}</button>
                 <button class="btn small" @click="edit(b)">{{ t('edit') }}</button>
                 <button v-if="b.status === 'active'" class="btn small" @click="status(b, 'paused')">{{ t('apc.pause') }}</button>
                 <button v-else class="btn small" @click="status(b, 'active')">{{ t('apc.resume') }}</button>
@@ -149,7 +162,9 @@ async function give() {
         <form v-if="giving" class="stack give" data-testid="apc-give-form" @submit.prevent="give">
           <h3>{{ t('apc.issue_title', { name: giving.name }) }} · {{ region(giving) }}</h3>
           <label class="check"><input v-model="g.all" type="checkbox" data-testid="apc-all" />{{ t('apc.all') }}</label>
-          <label v-if="!g.all" class="field"><span>{{ t('apc.phones') }}</span><textarea v-model="g.phones" rows="4" data-testid="apc-phones"></textarea></label>
+          <label v-if="!g.all" class="field"><span>{{ t('apc.phones', { country: countryName(giving.country_code, giving.country) }) }}</span><textarea v-model="g.phones" rows="4" data-testid="apc-phones"></textarea></label>
+          <div v-if="bad.length" class="banner bad" data-testid="apc-bad"><div>{{ t('apc.bad') }}</div>
+            <div v-for="x in bad" :key="x.line" data-testid="apc-bad-line">{{ t('apc.bad_line', { n: x.line, text: x.text, why: x.why }) }}</div></div>
           <div class="row" style="gap:8px"><button class="btn primary" data-testid="apc-give-go">{{ t('apc.issue') }}</button>
             <button type="button" class="btn" @click="giving = null">{{ t('cancel') }}</button></div>
         </form>

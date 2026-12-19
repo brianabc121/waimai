@@ -131,6 +131,15 @@ func (in *MemberInput) clean(delivery bool, country string) error {
 	}
 	in.Phone = p
 	in.Name, in.Contact = strings.TrimSpace(in.Name), strings.TrimSpace(in.Contact)
+	// a WhatsApp contact is a number (§5), kept whole like the phone: it
+	// becomes the order's WhatsApp
+	if in.Source == "whatsapp" && in.Contact != "" {
+		w, err := phoneOf(in.Contact, country, phone.WhatsApp)
+		if err != nil {
+			return phoneField(err, "contact")
+		}
+		in.Contact = w
+	}
 	in.AddressLine, in.AddressUnit = strings.TrimSpace(in.AddressLine), strings.TrimSpace(in.AddressUnit)
 	in.AddressNote, in.Note = strings.TrimSpace(in.AddressNote), strings.TrimSpace(in.Note)
 	if in.No < 0 || in.No > 99999999 {
@@ -219,7 +228,6 @@ func (a *App) SearchMembers(ctx context.Context, branchID, brandID int64, q stri
 	if err != nil {
 		return nil, err
 	}
-	digits := strings.TrimLeft(q, "+0")
 	n, _ := strconv.Atoi(strings.TrimLeft(q, "0"))
 	if n < 1 || n > 99999999 {
 		n = 0 // a phone number, not a member number (which is an INT)
@@ -227,8 +235,8 @@ func (a *App) SearchMembers(ctx context.Context, branchID, brandID int64, q stri
 	rows, err := a.DB.Query(ctx, `SELECT `+memberCols+` FROM store_members
 		WHERE brand_id=$1 AND `+liveMember+` AND (
 			lpad(member_no::text, greatest(6, length(member_no::text)), '0') LIKE $2 || '%' OR member_no = $3
-			OR ($4 <> '' AND phone LIKE '%' || $4 || '%') OR name ILIKE '%' || $2 || '%')
-		ORDER BY (member_no = $3) DESC, updated_at DESC LIMIT 10`, brandID, q, n, onlyDigits(digits))
+			OR `+phoneHas("phone", "$4")+` OR name ILIKE '%' || $2 || '%')
+		ORDER BY (member_no = $3) DESC, updated_at DESC LIMIT 10`, brandID, q, n, phoneSearch(q))
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +620,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		case "line":
 			line = m.Contact
 		case "whatsapp":
-			whatsapp = m.Contact
+			whatsapp = keptPhone(m.Contact, "") // kept whole since §5; one kept before, if it reads as one
 		}
 		addrLine, addrUnit, addrNote := m.AddressLine, m.AddressUnit, m.AddressNote
 		placeName, placeID := m.PlaceName, m.PlaceID

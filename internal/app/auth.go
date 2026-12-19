@@ -43,6 +43,9 @@ type BranchRole struct {
 	Via      string `json:"via,omitempty"`
 	Slug     string `json:"slug"`
 	Currency string `json:"currency"`
+	// Country is where the store is (ISO, "PH"): a number its staff type
+	// without its code is of this country (docs/PHONE_CHECK_DESIGN.md §8).
+	Country string `json:"country"`
 	// Role is back-office access: owner, manager, cashier or staff (none).
 	// What the person works on is in Posts.
 	Role  string `json:"role"`
@@ -188,7 +191,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.merchant_id, COALESCE(r.via, ''), b.slug, b.currency, r.role,
+	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.merchant_id, COALESCE(r.via, ''), b.slug, b.currency, upper(b.country_code), r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
 			WHERE bp.branch_id = b.id AND bp.enabled), `+ownBrandIDs+`, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
@@ -204,7 +207,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	for rows.Next() {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes []string
-		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
+		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Country, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
 			&modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit); err != nil {
 			return nil, err
 		}
@@ -495,6 +498,16 @@ func createUser(ctx context.Context, tx pgx.Tx, in NewUser, branchID int64) (int
 		in.Role = "staff"
 	default:
 		return 0, ErrValidation("unknown role")
+	}
+	// a number written without its code is of the store's country (docs/PHONE_CHECK_DESIGN.md §5)
+	if strings.TrimSpace(in.Phone) != "" {
+		p, err := phoneAt(ctx, tx, branchID, in.Phone, forContact)
+		if err != nil {
+			return 0, err
+		}
+		in.Phone = p
+	} else {
+		in.Phone = ""
 	}
 	hash, err := hashPassword(in.Password)
 	if err != nil {

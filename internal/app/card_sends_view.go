@@ -48,14 +48,14 @@ func (a *App) CardRecipients(ctx context.Context, branchID int64, q string, prom
 		rows, err = a.DB.Query(ctx, `SELECT id FROM (
 				SELECT c.id, max(t.last_at) AS at FROM customers c LEFT JOIN chat_threads t ON t.customer_id=c.id AND t.branch_id=$1
 				WHERE (t.id IS NOT NULL OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id))
-				  AND (($3 AND length($2) >= 3 AND c.phone LIKE '%' || $2)
+				  AND (($6 <> '' AND c.phone LIKE '%' || $6)
 				    OR (NOT $3 AND (c.nickname ILIKE '%' || $2 || '%'
 				      OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.customer_name ILIKE '%' || $2 || '%')))
 				    OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND upper(o.public_no) = upper($2))
 				    OR ($4 > 0 AND EXISTS (SELECT 1 FROM store_members sm WHERE sm.brand_id IN `+storeMemberBrands("$1")+`
 				      AND sm.member_no=$4 AND sm.phone <> '' AND sm.phone = c.phone)))
 				GROUP BY c.id) x
-			ORDER BY at DESC NULLS LAST, id DESC LIMIT $5`, branchID, q, digits, no, cardRecipientMax)
+			ORDER BY at DESC NULLS LAST, id DESC LIMIT $5`, branchID, q, digits, no, cardRecipientMax, phoneSearch(q))
 	}
 	if err != nil {
 		return nil, err

@@ -4,9 +4,12 @@
 // the area managers with their groups, finance. Only the boss gives them.
 import { computed, onMounted, ref, watch } from 'vue'
 import { latest } from '../../retry'
-import { del, get, post } from '../../api'
+import { ApiError, del, get, post } from '../../api'
 import { t } from '../../i18n'
-import { currentHQ, session } from '../../session'
+import { shopPhone } from '../../phoneText'
+import { currentHQ, session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { hqError, type HQCandidate, type HQGroup, type HQPerson, type HQRoles } from '../../hq'
 import type { HQRoleName } from '../../types'
 
@@ -70,9 +73,12 @@ async function search() {
 }
 const where = (c: HQCandidate) => c.where.filter(w => !w.via).map(w => `${w.branch_name} · ${t('role.' + w.role)}`).join('、') || t('ls.r.nowhere')
 function choose(c: HQCandidate) { if (form.value) { form.value.user_id = c.user_id; form.value.name = c.display_name; form.value.fresh = false } }
+// the new person's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function save() {
   const f = form.value
   if (!f) return
+  if (f.fresh && f.phone && phoneBox.value && !phoneBox.value.check()) return
   busy.value = true; formErr.value = ''
   try {
     const body: Record<string, unknown> = { role: f.role, group_ids: f.role === 'area' || f.role === 'finance' ? f.group_ids : [], perms: f.role === 'admin' ? f.perms : [] }
@@ -81,7 +87,10 @@ async function save() {
     await post(`/hq/${hq.value.merchant_id}/roles`, body)
     form.value = null
     await load()
-  } catch (e) { formErr.value = hqError(e) }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else formErr.value = hqError(e)
+  }
   busy.value = false
 }
 async function remove() {
@@ -115,7 +124,7 @@ const ready = computed(() => {
           <tbody>
             <tr v-for="p in data?.people ?? []" :key="p.user_id" :data-user="p.user_id" :data-role="p.role">
               <td><b>{{ p.display_name }}</b><span v-if="p.user_id === session.user?.id" class="small muted"> · {{ t('ls.r.you') }}</span>
-                <div class="small muted">{{ p.username }}<template v-if="p.phone"> · {{ p.phone }}</template></div></td>
+                <div class="small muted">{{ p.username }}<template v-if="p.phone"> · {{ shopPhone(p.phone) }}</template></div></td>
               <td><span class="rtag hqtag" :class="p.role">{{ t('ls.role.' + p.role) }}</span></td>
               <td class="small">{{ reach(p) }}</td>
               <td class="small">{{ can(p) }}</td>
@@ -143,7 +152,7 @@ const ready = computed(() => {
               <label class="stack">{{ t('ls.r.name') }}<input v-model="form.display_name" required data-testid="hq-new-name" /></label>
               <label class="stack">{{ t('ls.r.username') }}<input v-model="form.username" required autocomplete="off" data-testid="hq-new-username" /></label>
               <label class="stack">{{ t('ls.r.password') }}<input v-model="form.password" type="password" required minlength="8" autocomplete="new-password" data-testid="hq-new-password" /></label>
-              <label class="stack">{{ t('ls.r.phone') }}<input v-model="form.phone" inputmode="tel" /></label>
+              <div class="stack">{{ t('ls.r.phone') }}<PhoneInput ref="phoneBox" v-model="form.phone" :country="storeCountry()" :label="t('ls.r.phone')" testid="hq-role-phone" /></div>
             </template>
           </template>
           <div class="stack">{{ t('ls.r.role_pick') }}

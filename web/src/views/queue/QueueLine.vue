@@ -3,10 +3,12 @@
 // left, numbers in the middle, free tables with whom to call on the right.
 import QRCode from 'qrcode'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { post } from '../../api'
+import { ApiError, post } from '../../api'
 import { stableKey } from '../../retry'
 import { t } from '../../i18n'
-import { can, currentRole } from '../../session'
+import { can, currentRole, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import '../service/svcStrings2'
 import {
   estText, groupName, groupRange, minsSince, qErr, REASONS, TAGS, tagText,
@@ -97,8 +99,11 @@ function openTake() {
 const takeGroup = computed(() => props.desk.groups.find(g => tk.value.people >= g.min_people && tk.value.people <= g.max_people))
 function toggleTag(s: string) { const l = tk.value.tags; const i = l.indexOf(s); if (i >= 0) l.splice(i, 1); else l.push(s) }
 const reasonText = (r: string, other: string) => r === 'other' ? other.trim() : r ? t('qu.r.' + r) : ''
+// the guest's number (optional), checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function giveNumber(print: boolean) {
   const v = tk.value
+  if (v.phone && phoneBox.value && !phoneBox.value.check()) return
   const tags = [...v.tags, ...(v.custom.trim() ? [v.custom.trim()] : [])]
   const reason = v.priority ? reasonText(v.reason, v.other) : ''
   error.value = ''
@@ -106,12 +111,15 @@ async function giveNumber(print: boolean) {
   try {
     // one key per form: giving the number again after a lost answer gives
     // the same number, not a second one (review 5b80f72 F02-38)
-    const body = { people: v.people, phone: v.phone.trim(), tags, priority: v.priority, reason, source: 'paper' }
+    const body = { people: v.people, phone: v.phone, tags, priority: v.priority, reason, source: 'paper' }
     taken.value = await post<QueueTicket>(`${props.base}/tickets`, body, { 'Idempotency-Key': takeKeys.for(body) })
     takeKeys.done()
     emit('reload')
     if (print) await printSlip(taken.value)
-  } catch (e) { error.value = qErr(e) } finally { busy.value = 0 }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = qErr(e)
+  } finally { busy.value = 0 }
 }
 
 // ---- the printed slip ----
@@ -280,7 +288,7 @@ async function savePeople() {
             <template v-else>{{ t('qu.err.QUEUE_NO_GROUP') }}</template>
           </div>
           <div class="lab2">{{ t('qu.t.phone') }} <small>{{ t('qu.t.phone_hint') }}</small></div>
-          <input v-model="tk.phone" type="tel" inputmode="tel" data-testid="qt-phone" />
+          <PhoneInput ref="phoneBox" v-model="tk.phone" class="qt-phone" :country="storeCountry()" :label="t('qu.t.phone')" testid="qt-phone" />
           <div class="lab2">{{ t('qu.t.tags') }}</div>
           <div class="ox-chips">
             <button v-for="g in TAGS" :key="g" :class="{ on: tk.tags.includes(g) }" @click="toggleTag(g)">{{ tagText(g) }}</button>

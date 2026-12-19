@@ -59,10 +59,65 @@ export function browserCountry(): string {
   return ''
 }
 
-// "+63 917 555 0123"; other countries as the code and the number.
-export function prettyPhone(p: string): string {
-  const m = p.match(/^\+63(\d{3})(\d{3})(\d{4})$/)
-  if (m) return `+63 ${m[1]} ${m[2]} ${m[3]}`
-  const s = splitPhone(p)
-  return s && s.local ? `+${s.dial} ${s.local}` : p
+// ---- showing a number (docs/PHONE_CHECK_DESIGN.md §9) ----
+// Kept light (no libphonenumber): the digits are never changed, only spaced,
+// so a grouping a little off the country's own still dials the same.
+
+// how the digits after the code are grouped: [the code, a test on them, the
+// sizes of the groups]; the first that fits is used, the last group takes the rest
+const GROUPS: [string, RegExp, number[]][] = [
+  ['63', /^9\d{9}$/, [3, 3, 4]], ['63', /^2\d{8}$/, [1, 4, 4]], ['63', /^\d{9}$/, [2, 3, 4]],
+  ['86', /^1\d{10}$/, [3, 4, 4]], ['86', /^(10|2\d)\d{8}$/, [2, 4, 4]], ['86', /^\d{10,11}$/, [3, 4, 4]],
+  ['886', /^9\d{8}$/, [3, 3, 3]], ['886', /^2\d{8}$/, [1, 4, 4]],
+  ['66', /^\d{9}$/, [2, 3, 4]], ['66', /^\d{8}$/, [1, 3, 4]],
+  ['84', /^\d{9}$/, [3, 3, 3]], ['60', /^1\d{8,9}$/, [2, 3, 4]], ['62', /^8\d{8,11}$/, [3, 4, 4]],
+  ['95', /^9\d{7,9}$/, [1, 3, 4]], ['855', /^\d{8,9}$/, [2, 3, 3]], ['856', /^20\d{8}$/, [2, 4, 4]],
+  ['61', /^4\d{8}$/, [3, 3, 3]], ['61', /^\d{9}$/, [1, 4, 4]], ['64', /^2\d{7,9}$/, [2, 3, 4]],
+  ['44', /^7\d{9}$/, [4, 6]], ['33', /^\d{9}$/, [1, 2, 2, 2, 2]], ['81', /^[789]0\d{8}$/, [2, 4, 4]], ['82', /^1\d{9}$/, [2, 4, 4]],
+  ['971', /^5\d{8}$/, [2, 3, 4]], ['1', /^\d{10}$/, [3, 3, 4]],
+]
+const ANY: [RegExp, number[]][] = [[/^\d{8}$/, [4, 4]], [/^\d{9}$/, [3, 3, 3]], [/^\d{10}$/, [3, 3, 4]], [/^\d{11}$/, [3, 4, 4]], [/^\d{12,}$/, [3, 4, 5]], [/^\d{5,7}$/, [3, 4]]]
+
+// "63", "9668029171" → "966 802 9171"
+export function groupNational(dial: string, digits: string): string {
+  const sizes = GROUPS.find(([d, re]) => d === dial && re.test(digits))?.[2] ?? ANY.find(([re]) => re.test(digits))?.[1]
+  if (!sizes) return digits
+  const out: string[] = []
+  let i = 0
+  sizes.forEach((n, k) => { if (i < digits.length) { out.push(k === sizes.length - 1 ? digits.slice(i) : digits.slice(i, i + n)); i += n } })
+  return out.join(' ')
 }
+
+// Countries whose numbers are written at home without a 0 in front: the
+// codes shared with North America, Singapore, Hong Kong, Macau, Brunei,
+// Italy (its 0 is part of the number), Spain, Portugal, the Nordics, Greece,
+// the Gulf, Mexico, Russia (8, not 0); China only for mobiles (1…).
+const NO_TRUNK = new Set(['1', '65', '852', '853', '673', '39', '34', '351', '45', '47', '46', '30', '974', '965', '973', '968', '352', '354', '356', '52', '7'])
+
+// "+639668029171" → "+63 966 802 9171": the number as anyone anywhere reads
+// it (the customer's own, the platform's pages); not a number, as it is.
+export function prettyPhone(p: string): string {
+  const s = splitPhone(p)
+  return s && s.local ? `+${s.dial} ${groupNational(s.dial, s.local)}` : p
+}
+
+// "+639668029171", "PH" → "0966 802 9171": as it is dialled at home in the
+// country home, where the number is of it; '' when it is of another (or not a number).
+export function localPhone(p: string, home: string): string {
+  const s = splitPhone(p)
+  if (!s || !s.local || s.dial !== dialOf(home)) return ''
+  const trunk = NO_TRUNK.has(s.dial) || (s.dial === '86' && s.local.startsWith('1')) ? '' : '0'
+  return trunk + groupNational(s.dial, s.local)
+}
+
+// The country a number is of, by its code: the main one of those sharing it.
+const MAIN: Record<string, string> = { '1': 'US', '7': 'RU', '44': 'GB', '39': 'IT', '61': 'AU', '47': 'NO', '590': 'GP', '262': 'RE', '599': 'CW', '212': 'MA', '358': 'FI' }
+export function phoneCountryOf(p: string): string {
+  const s = splitPhone(p)
+  if (!s) return ''
+  return MAIN[s.dial] ?? Object.keys(CODES).find(c => CODES[c] === s.dial) ?? ''
+}
+
+// Links: a number kept whole dials from any phone; WhatsApp wants the digits.
+export const telHref = (p: string) => 'tel:' + p.replace(/[^+\d]/g, '')
+export const waHref = (p: string) => 'https://wa.me/' + p.replace(/\D/g, '')

@@ -25,6 +25,8 @@ const props = withDefaults(defineProps<{
   modelValue: string
   // what the number is for: sms (receives a code), contact, whatsapp, business (may have an extension)
   use?: PhoneUse
+  // a business number's extension, kept on its own (v-model:ext): shown after the number
+  ext?: string
   // the country the box starts on when there is no number yet (ISO, "PH")
   country?: string
   // the country first in the picker's list
@@ -82,7 +84,7 @@ function load(v: string) {
   const sp = s.startsWith('+') ? splitE164(s) : null
   if (sp) {
     dial.value = sp.dial; region.value = regionFor(sp.dial, sp.country)
-    text.value = groupDigits(sp.dial, sp.national)
+    text.value = groupDigits(sp.dial, sp.national) + (props.ext ? (isZh() ? ' 转 ' : ' ext. ') + props.ext : '')
     return
   }
   // something kept before numbers were tidied: shown as it is, checked when left

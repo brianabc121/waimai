@@ -541,7 +541,7 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 		if in.Phone != nil && strings.TrimSpace(*in.Phone) != curPhone {
 			p := strings.TrimSpace(*in.Phone)
 			if p != "" {
-				if p, err = normalizeContactPhone(p); err != nil {
+				if p, err = phoneAt(ctx, tx, branchID, p, forContact); err != nil {
 					return err
 				}
 			}

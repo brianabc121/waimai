@@ -36,6 +36,9 @@ func TestStoreMembersAndStaffOrders(t *testing.T) {
 	wantCode(t, err, "PHONE_EMPTY")
 	_, err = a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: 1, Phone: "+63 917 555 2046"})
 	wantCode(t, err, "SOURCE_REQUIRED")
+	// a WhatsApp contact is a number too (docs/PHONE_CHECK_DESIGN.md §5)
+	_, err = a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: 1, Phone: "+63 917 555 2046", Source: "whatsapp", Contact: "chen"})
+	wantCode(t, err, "PHONE_NOT_NUMBER")
 	saved, err := a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: 1, Phone: "+63 917 555 2046", Source: "wechat", Contact: "chen"})
 	noErr(t, err)
 	if saved.Status != "active" || saved.ExpiresAt != nil || saved.Phone != "+639175552046" {

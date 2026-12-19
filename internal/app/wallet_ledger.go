@@ -93,16 +93,6 @@ const ledgerPhoneMin = 7
 
 var errLedgerPhone = Err(http.StatusUnprocessableEntity, "PHONE_WHOLE", "type the whole phone number: the numbers here are shown masked")
 
-// phoneDigits is the digits of a number as typed: no +, spaces or dashes.
-func phoneDigits(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, s)
-}
-
 func (f *LedgerFilter) where() (string, []any, error) {
 	if f.From == "" && f.To == "" {
 		now := time.Now()
@@ -129,14 +119,14 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		// its rows (as it is kept, or the way it is dialled at home, with
 		// the 0 in front): looked up by any ending, the hidden digits were
 		// found one at a time, ten tries each (review 5b80f72 B32-10)
-		d := phoneDigits(p)
+		// (docs/PHONE_CHECK_DESIGN.md §10: written at home or with its code)
+		d := phoneSearch(p)
 		if len(d) < ledgerPhoneMin {
 			return "", nil, errLedgerPhone
 		}
-		add(`w.customer_id IN (SELECT c.id FROM customers c, LATERAL (SELECT regexp_replace(c.phone, '\D', '', 'g') AS d) n
-			WHERE n.d = ? OR (left(?, 1) = '0' AND right(n.d, length(?) - 1) = substr(?, 2) AND length(n.d) - length(?) BETWEEN 0 AND 2))`, d)
+		add(`w.customer_id IN (SELECT c.id FROM customers c WHERE `+phoneWholeSQL("c.phone", "?")+`)`, d)
 	} else if p != "" {
-		add(`w.customer_id IN (SELECT id FROM customers WHERE phone LIKE ?)`, "%"+likeEscape(p))
+		add(`w.customer_id IN (SELECT id FROM customers WHERE `+phoneHas("phone", "?")+`)`, phoneSearch(p))
 	}
 	if o := strings.TrimSpace(f.Order); o != "" {
 		// the order number (with its spaces or not), the store's own number

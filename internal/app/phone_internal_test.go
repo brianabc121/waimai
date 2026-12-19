@@ -57,3 +57,28 @@ func TestNormalizePhones(t *testing.T) {
 		t.Errorf("one digit short: %#v", err)
 	}
 }
+
+// A search box (docs/PHONE_CHECK_DESIGN.md §10): what a number is looked for
+// by, whatever the store's country; a name finds no number.
+func TestPhoneSearch(t *testing.T) {
+	for in, want := range map[string]string{
+		"0917 123 4567":     "9171234567",   // at home, with the 0
+		"(0917) 123-4567":   "9171234567",   // brackets, dashes
+		"+63 917 123 4567":  "639171234567", // with its code
+		"+63 0917 123 4567": "639171234567", // the 0 after the code
+		"0063 917 123 4567": "639171234567", // 00 for +
+		"＋６３ ９１７ １２３ ４５６７": "639171234567", // full-width
+		"๐๘๑ ๒๓๔ ๕๖๗๘":     "812345678",    // Thai digits, at home in Thailand
+		"+63 917":          "63917",        // part of one with its code
+		"4567":             "4567",         // its end
+		"081 234 5678":     "812345678",    // a Thai number at home: not read as one of the Philippines
+		"12":               "",             // too few
+		"Lisa":             "",             // a name
+		"A1203":            "",             // an order number
+		"":                 "",
+	} {
+		if got := phoneSearch(in); got != want {
+			t.Errorf("phoneSearch(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

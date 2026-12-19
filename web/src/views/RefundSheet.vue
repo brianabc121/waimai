@@ -6,7 +6,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../api'
 import { creditErr, requestCreditCode } from '../credit'
 import { has, money, t, toMinor } from '../i18n'
-import { can } from '../session'
+import { can, storeCountry } from '../session'
+import { isPhoneCheck } from '../phoneMsg'
+import PhoneInput from './PhoneInput.vue'
 import type { Order, RefundQuote } from '../types'
 import { customerReasons, kindOf, splitList, voidErr } from '../voids'
 import ApproveDialog from './ApproveDialog.vue'
@@ -78,13 +80,17 @@ const packPart = computed(() => quote.value?.pack_part ?? 0)
 const ready = computed(() => !pricing.value && !!quote.value && !!reason.value && !tooMuch.value && (amount.value > 0 || (amount.value === 0 && packPart.value > 0)) &&
   (!s.toCredit || (needCode.value ? s.codeID > 0 && /^\d{6}$/.test(s.code) : !!s.consent)))
 
+// the number a code goes to when the order has none that takes a text (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function sendCode() {
   error.value = ''
+  if (phoneBox.value && !phoneBox.value.check()) return
   try {
-    const r = await requestCreditCode(props.order.id, 'refund', s.phone.trim())
+    const r = await requestCreditCode(props.order.id, 'refund', s.phone)
     s.codeID = r.id; s.sentTo = r.phone; s.code = r.dev_code ?? ''
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CREDIT_PHONE') s.needPhone = true
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) { phoneBox.value.showError(e.code, e.details); return }
     error.value = creditErr(e)
   }
 }
@@ -160,8 +166,8 @@ async function go(headers?: Record<string, string>) {
           </template>
           <div v-else class="stack code" data-testid="refund-code">
             <div class="small">{{ t('sc.r.code_need') }}</div>
-            <label v-if="s.needPhone || !order.customer_phone" class="field" style="margin:0"><span>{{ t('sc.r.phone') }}</span>
-              <input v-model="s.phone" inputmode="tel" data-testid="refund-code-phone" /></label>
+            <div v-if="s.needPhone || !order.customer_phone" class="pfield" style="margin:0"><span>{{ t('sc.r.phone') }}</span>
+              <PhoneInput ref="phoneBox" v-model="s.phone" use="sms" required :country="storeCountry()" :label="t('sc.r.phone')" testid="refund-code-phone" /></div>
             <div class="row"><button class="btn small" data-testid="refund-code-send" @click="sendCode">{{ t(s.codeID ? 'sc.r.resend' : 'sc.r.send') }}</button>
               <span v-if="s.sentTo" class="small muted">{{ t('sc.r.sent', { p: s.sentTo }) }}</span></div>
             <label v-if="s.codeID" class="field" style="margin:0"><span>{{ t('sc.r.code') }}</span>

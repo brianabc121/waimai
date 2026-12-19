@@ -168,7 +168,7 @@ func textMatch(q string, args *sqlArgs) string {
 		cond = append(cond, `NOT EXISTS (SELECT 1 FROM unnest(`+n+`::text[]) t
 			WHERE addr_key(o.address_line || ' ' || o.address_unit) NOT LIKE '%' || addr_key(t) || '%')`)
 	}
-	if d := onlyDigits(strings.TrimLeft(strings.NewReplacer(" ", "", "-", "").Replace(q), "+0")); len(d) >= 3 {
+	if d := phoneSearch(q); d != "" {
 		cond = append(cond, "o.customer_phone LIKE "+args.add("%"+d+"%"))
 	}
 	return "(" + strings.Join(cond, " OR ") + ")"

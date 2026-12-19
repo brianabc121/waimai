@@ -116,11 +116,15 @@ try {
 
   // the platform gives the manual coupon to this customer by phone number
   await admin.click(tid('apc-give'))
-  await admin.fill(tid('apc-phones'), '+63' + phone + '\n+639000000009')
+  // written as at home (0 …, spaces), one not found, one too short (docs/PHONE_CHECK_DESIGN.md §10)
+  await admin.fill(tid('apc-phones'), '0' + phone.slice(0, 3) + ' ' + phone.slice(3) + '\n+639000000009\n0917 555 01')
   await admin.click(tid('apc-give-go'))
   await admin.waitForSelector(tid('apc-note'))
   expect((await text(admin, tid('apc-note'))).includes('发出 1 张'), true, 'given by phone')
-  step('the platform gives the Metro Manila coupon by phone number')
+  const badLine = await text(admin, tid('apc-bad-line'))
+  if (!badLine.startsWith('第 3 行“0917 555 01”') || !badLine.includes('少了 2 位')) throw new Error('the bad line: ' + badLine)
+  expect(await admin.inputValue(tid('apc-phones')), '0917 555 01', 'the bad line is left to fix')
+  step('the platform gives the Metro Manila coupon by phone number, written as at home; a line too short is said by its place')
 
   await cust.goto(BASE + '/me/coupons')
   await cust.waitForSelector(tid('my-coupon'))

@@ -6,8 +6,11 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, newKey } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { useRoute, useRouter } from 'vue-router'
-import { sellsServices, session } from '../../session'
+import { sellsServices, session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import type { PayChoice, PayOptions } from '../../types'
 import '../../officeStrings'
 import '../../checkout'
@@ -65,13 +68,20 @@ async function find() {
   sel.value = l[0] ?? null
   if (!sel.value && !error.value) error.value = t('sv.d.not_found')
 }
+// the customer's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function send() {
-  error.value = ''; done.value = ''; busy.value = true
+  error.value = ''; done.value = ''
+  if (phoneBox.value && !phoneBox.value.check()) return
+  busy.value = true
   try {
     const r = await startStaffTopup(bid, { phone: ph.phone, tier_id: ph.tier || undefined, amount: ph.tier ? undefined : toMinor(ph.amount) })
     sel.value = r.topup; ph.verifyID = r.verify.id; ph.sentTo = r.verify.phone
     if (r.verify.dev_code) ph.otp = r.verify.dev_code
-  } catch (e) { error.value = storedErr(e) } finally { busy.value = false }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = storedErr(e)
+  } finally { busy.value = false }
 }
 async function confirm(headers?: Record<string, string>) {
   if (!sel.value) return
@@ -111,7 +121,8 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
           <button class="btn primary" :disabled="code.length !== 6" data-testid="td-find">{{ t('sv.d.find') }}</button>
         </form>
         <h2 style="margin-top:8px">{{ t('sv.d.by_phone') }}</h2>
-        <label class="field" style="margin:0"><span>{{ t('sv.d.phone') }}</span><input v-model="ph.phone" inputmode="tel" data-testid="td-phone" /></label>
+        <div class="pfield" style="margin:0"><span>{{ t('sv.d.phone') }}</span>
+          <PhoneInput ref="phoneBox" v-model="ph.phone" use="sms" required :country="storeCountry()" :label="t('sv.d.phone')" testid="td-phone" /></div>
         <div v-if="running" class="tiers">
           <button v-for="x in running.tiers" :key="x.id" class="tb" :class="{ on: ph.tier === x.id }" data-testid="td-tier" @click="ph.tier = x.id">
             <b>{{ m(x.pay) }}</b><span>{{ t('sv.t.give', { amt: m(x.bonus) }) }}</span></button>
@@ -128,7 +139,7 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
         <h2>{{ t('sv.d.confirm') }}</h2>
         <div v-if="!sel" class="ox-empty">—</div>
         <template v-else>
-          <div class="who"><span class="muted">{{ t('sv.c.customer') }}</span> <b>{{ sel.phone }}</b><span v-if="sel.brand_name" class="muted"> · {{ sel.brand_name }}</span></div>
+          <div class="who"><span class="muted">{{ t('sv.c.customer') }}</span> <b>{{ shopPhone(sel.phone) }}</b><span v-if="sel.brand_name" class="muted"> · {{ sel.brand_name }}</span></div>
           <div class="big" data-testid="td-get">{{ t('sv.d.get', { pay: m(sel.pay), total: m(sel.pay + sel.bonus) }) }}</div>
           <div v-if="sel.coupon_qty" class="small cp">{{ tierCoupon(sel, cur) }}</div>
           <label v-if="sel.source === 'staff'" class="field" style="margin:0"><span>{{ t('sc.r.code') }}</span>
@@ -147,7 +158,7 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
       <table v-else class="data">
         <tbody>
           <tr v-for="x in today" :key="x.id" data-testid="td-row">
-            <td class="small">{{ whenText(x.paid_at ?? x.created_at) }}</td><td>{{ x.phone }}</td>
+            <td class="small">{{ whenText(x.paid_at ?? x.created_at) }}</td><td>{{ shopPhone(x.phone) }}</td>
             <td class="num"><span class="ox-money">{{ m(x.pay) }}</span> + {{ m(x.bonus) }}</td>
             <td>{{ x.pay_type ? (x.pay_type === 'online' ? x.pay_method : t('ck.pt.' + x.pay_type)) : '' }}</td>
             <td>{{ x.received_by }}</td><td><span class="tag">{{ t('sv.ts.' + x.status) }}</span></td>

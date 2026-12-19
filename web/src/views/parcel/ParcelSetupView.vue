@@ -7,9 +7,12 @@
 // platform's check (the licence form, the rules for 快递集运).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { del, get, post, put } from '../../api'
+import { ApiError, del, get, post, put } from '../../api'
 import { money, t } from '../../i18n'
-import { can, currentRole, isOwner, session } from '../../session'
+import { shopPhone } from '../../phoneText'
+import { can, currentRole, isOwner, session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { days, departText, extraName, goodsText, kg, lineName, parcelBase, parcelErr, perText, ruleName, ruleNote, tierText,
   type ParcelExtra, type ParcelLine, type ParcelPoint, type ParcelRuleSet, type ParcelSettings, type ParcelWarehouse, type StoreParcelRule } from '../../parcel'
 import ParcelLineForm from './ParcelLineForm.vue'
@@ -43,9 +46,14 @@ async function load() {
   } catch (e) { error.value = parcelErr(e) }
 }
 onMounted(load)
-async function run(fn: () => Promise<unknown>) {
+// box: the form's number box, which shows a number the server refused under itself
+async function run(fn: () => Promise<unknown>, box?: InstanceType<typeof PhoneInput> | null) {
   busy.value = true; error.value = ''; notice.value = ''
-  try { await fn(); notice.value = t('jy.s.saved'); await load(); return true } catch (e) { error.value = parcelErr(e); return false } finally { busy.value = false }
+  try { await fn(); notice.value = t('jy.s.saved'); await load(); return true } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && box) box.showError(e.code, e.details)
+    else error.value = parcelErr(e)
+    return false
+  } finally { busy.value = false }
 }
 
 // ---- the usual lines, off and without prices (§5.1) ----
@@ -87,16 +95,20 @@ function lineSaved() { editing.value = null; notice.value = t('jy.s.saved'); voi
 // ---- warehouses ----
 const wForm = ref<ParcelWarehouse | null>(null)
 const newWarehouse = (): ParcelWarehouse => ({ id: 0, name: '', contact: '{store} {mark}', phone: '', region: '', address: '', postcode: '', timezone: 'Asia/Shanghai', active: true, sort: 0 })
+// the numbers, checked as the server does (PhoneInput): a warehouse's is Chinese unless written with its code
+const whPhone = ref<InstanceType<typeof PhoneInput> | null>(null), ptPhone = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function saveWarehouse() {
   const w = wForm.value!
-  if (await run(() => w.id ? put(`${parcelBase()}/warehouses/${w.id}`, w) : post(`${parcelBase()}/warehouses`, w))) wForm.value = null
+  if (whPhone.value && !whPhone.value.check()) return
+  if (await run(() => w.id ? put(`${parcelBase()}/warehouses/${w.id}`, w) : post(`${parcelBase()}/warehouses`, w), whPhone.value)) wForm.value = null
 }
 // ---- pickup points ----
 const pForm = ref<ParcelPoint | null>(null)
 const newPoint = (): ParcelPoint => ({ id: 0, name: '', address: '', lat: null, lng: null, hours: '', phone: '', keep_days: 7, active: true, sort: 0 })
 async function savePoint() {
   const p = pForm.value!
-  if (await run(() => p.id ? put(`${parcelBase()}/points/${p.id}`, p) : post(`${parcelBase()}/points`, p))) pForm.value = null
+  if (ptPhone.value && !ptPhone.value.check()) return
+  if (await run(() => p.id ? put(`${parcelBase()}/points/${p.id}`, p) : post(`${parcelBase()}/points`, p), ptPhone.value)) pForm.value = null
 }
 // ---- extras ----
 const xForm = ref<(ParcelExtra & { priceIn: string }) | null>(null)
@@ -158,7 +170,7 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
         <div class="ox-panel-h"><h2>{{ t('jy.s.wh') }}</h2><span class="grow"></span><button v-if="mayEditWarehouses" class="btn small primary" data-testid="wh-new" @click="wForm = newWarehouse()">{{ t('jy.s.add') }}</button></div>
         <div v-for="w in warehouses" :key="w.id" class="item" data-testid="wh-row">
           <div class="row between"><b>{{ w.name }}</b><button v-if="mayEditWarehouses" class="btn small" @click="wForm = { ...w }">{{ t('jy.s.edit') }}</button></div>
-          <div class="small">{{ w.contact }} · {{ w.phone }}</div><div class="small muted">{{ w.region }} {{ w.address }} {{ w.postcode }}</div>
+          <div class="small">{{ w.contact }} · {{ shopPhone(w.phone) }}<template v-if="w.phone_ext"> {{ t('ph.ext', { ext: w.phone_ext }) }}</template></div><div class="small muted">{{ w.region }} {{ w.address }} {{ w.postcode }}</div>
           <span v-if="!w.active" class="tag">{{ t('jy.s.off') }}</span>
         </div>
       </div>
@@ -167,7 +179,7 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
         <p v-if="!points.length" class="muted small">{{ t('jy.s.pt_none') }}</p>
         <div v-for="p in points" :key="p.id" class="item" data-testid="pt-row">
           <div class="row between"><b>{{ p.name }}</b><button v-if="mayEdit" class="btn small" @click="pForm = { ...p }">{{ t('jy.s.edit') }}</button></div>
-          <div class="small">{{ p.address }}</div><div class="small muted">{{ p.hours }} · {{ p.phone }} · {{ t('jy.c.o.keep', { n: p.keep_days }) }}</div>
+          <div class="small">{{ p.address }}</div><div class="small muted">{{ p.hours }} · {{ shopPhone(p.phone) }}<template v-if="p.phone_ext"> {{ t('ph.ext', { ext: p.phone_ext }) }}</template> · {{ t('jy.c.o.keep', { n: p.keep_days }) }}</div>
           <span v-if="!p.active" class="tag">{{ t('jy.s.off') }}</span>
         </div>
       </div>
@@ -266,7 +278,7 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
         <div class="sheet-body">
           <label class="field"><span>{{ t('jy.s.wh_name') }}</span><input v-model="wForm.name" maxlength="30" data-testid="wh-name" /></label>
           <label class="field"><span>{{ t('jy.s.wh_contact') }}</span><input v-model="wForm.contact" maxlength="60" /></label>
-          <label class="field"><span>{{ t('jy.s.wh_phone') }}</span><input v-model="wForm.phone" maxlength="30" data-testid="wh-phone" /></label>
+          <div class="pfield"><span>{{ t('jy.s.wh_phone') }}</span><PhoneInput ref="whPhone" v-model="wForm.phone" v-model:ext="wForm.phone_ext" use="business" required country="CN" :label="t('jy.s.wh_phone')" testid="wh-phone" /></div>
           <label class="field"><span>{{ t('jy.s.wh_region') }}</span><input v-model="wForm.region" maxlength="60" data-testid="wh-region" /></label>
           <label class="field"><span>{{ t('jy.s.wh_address') }}</span><input v-model="wForm.address" maxlength="200" data-testid="wh-address" /></label>
           <div class="g2"><label class="field"><span>{{ t('jy.s.wh_postcode') }}</span><input v-model="wForm.postcode" maxlength="12" /></label>
@@ -285,7 +297,7 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
           <label class="field"><span>{{ t('jy.s.pt_name') }}</span><input v-model="pForm.name" maxlength="30" data-testid="pt-name" /></label>
           <label class="field"><span>{{ t('jy.s.pt_address') }}</span><input v-model="pForm.address" maxlength="200" data-testid="pt-address" /></label>
           <div class="g2"><label class="field"><span>{{ t('jy.s.pt_hours') }}</span><input v-model="pForm.hours" maxlength="60" /></label>
-            <label class="field"><span>{{ t('jy.s.pt_phone') }}</span><input v-model="pForm.phone" maxlength="30" /></label>
+            <div class="pfield"><span>{{ t('jy.s.pt_phone') }}</span><PhoneInput ref="ptPhone" v-model="pForm.phone" v-model:ext="pForm.phone_ext" use="business" :country="storeCountry()" :label="t('jy.s.pt_phone')" testid="pt-phone" /></div>
             <label class="field"><span>{{ t('jy.s.pt_keep') }}</span><input v-model.number="pForm.keep_days" type="number" min="1" max="60" /></label></div>
           <label class="check"><input v-model="pForm.active" type="checkbox" />{{ t('jy.s.active') }}</label>
         </div>

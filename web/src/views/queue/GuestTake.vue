@@ -16,6 +16,8 @@ import { customer, loadCustomer, loginRoute } from '../../customer'
 import { locale, pick, t } from '../../i18n'
 import { useLive } from '../../live'
 import LangButton from '../LangButton.vue'
+import PhoneInput from '../PhoneInput.vue'
+import { isPhoneCheck } from '../../phoneMsg'
 import { estText, groupName, groupRange, qErr, type QueuePublic } from '../../queue'
 import { guestClient, savedToken, saveToken } from './guest'
 
@@ -95,13 +97,16 @@ const hmOf = (iso: string) => new Date(iso).toLocaleTimeString(locale.value, { h
 // one key for the same form: pressing again after a lost answer gets back
 // the number taken, with its link (review 5b80f72 F02-19)
 const takeKeys = stableKey(keeper('session'), 'queue-take:' + props.slug)
+// the guest's number (optional), checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function take() {
   if (!people.value || !agree.value || (serviceMode.value && !itemId.value)) return
+  if (phone.value && phoneBox.value && !phoneBox.value.check()) return
   busy.value = true
   error.value = ''
   try {
     const svcPart = serviceMode.value ? { item_id: itemId.value, staff_id: staffId.value, gender: staffId.value ? '' : gender.value } : {}
-    const body = { people: people.value, phone: phone.value.trim(), client: guestClient(), lang: locale.value, ...svcPart }
+    const body = { people: people.value, phone: phone.value, client: guestClient(), lang: locale.value, ...svcPart }
     const r = await post<{ token: string }>(`/queue/${encodeURIComponent(props.slug)}/tickets`, body, { 'Idempotency-Key': takeKeys.for(body) })
     takeKeys.done()
     saveToken(props.slug, r.token)
@@ -109,7 +114,8 @@ async function take() {
   } catch (e) {
     const tok = savedToken(props.slug)
     if (e instanceof ApiError && e.code === 'QUEUE_HAS_TICKET' && tok) { void router.replace(`/q/t/${tok}`); return }
-    error.value = qErr(e)
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = qErr(e)
   }
   busy.value = false
 }
@@ -187,7 +193,7 @@ async function take() {
             <input v-if="more" v-model.number="people" type="number" min="13" max="99" inputmode="numeric" />
           </div>
           <h2 class="mt">{{ t('qu.t.phone') }} <small>{{ t('qu.g.phone_hint') }}</small></h2>
-          <input v-model="phone" class="pin" type="tel" inputmode="tel" autocomplete="tel" data-testid="qg-phone" />
+          <PhoneInput ref="phoneBox" v-model="phone" class="qg-phone" :country="q?.country || 'PH'" :label="t('qu.t.phone')" testid="qg-phone" />
           <label class="agree"><input v-model="agree" type="checkbox" data-testid="qg-agree" /> {{ t('qu.g.agree', { n: q.settings.requeue_after }) }}</label>
           <p v-if="error" class="err" data-testid="qg-error">{{ error }}</p>
           <button class="pbtn" :disabled="busy || !people || !agree || (serviceMode && !itemId)" data-testid="qg-take" @click="take">{{ t('qu.g.take') }}</button>

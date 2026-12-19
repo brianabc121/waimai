@@ -2083,8 +2083,8 @@ func (a *App) CommunityPeople(ctx context.Context, q, filter string) ([]Communit
 			(SELECT count(*) FROM posts WHERE customer_id=c.id) + (SELECT count(*) FROM post_comments WHERE customer_id=c.id),
 			greatest((SELECT max(created_at) FROM posts WHERE customer_id=c.id), (SELECT max(created_at) FROM post_comments WHERE customer_id=c.id))
 		FROM community_profiles p JOIN customers c ON c.id = p.customer_id
-		WHERE `+where+` AND ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR p.handle = lower($1) OR c.phone LIKE '%' || $1 || '%')
-		ORDER BY p.struck_at DESC NULLS LAST, c.id DESC LIMIT 100`, q)
+		WHERE `+where+` AND ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR p.handle = lower($1) OR `+phoneHas("c.phone", "$2")+`)
+		ORDER BY p.struck_at DESC NULLS LAST, c.id DESC LIMIT 100`, q, phoneSearch(q))
 	if err != nil {
 		return nil, err
 	}
