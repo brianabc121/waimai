@@ -252,7 +252,7 @@ Telegram、LINE、微信是账号不是号码，不在这次范围。平台后�
 - `dial.ts` 里旧的手写规则（`phoneOk`、`localDigits`、`e164`、`SAMPLE`）删掉，只留区号表和国家名；店员看订单时 WhatsApp 按号码写法显示。
 
 **测试**
-- 共用测试集 `internal/phone/testdata/cases.json`：手写 43 条（brian 的例子、DITO 0895、座机、分机、泰缅高棉阿拉伯数字、零宽字符、别国号码、意大利保留 0 等）加 27 个常用国家各 30 种写法共 810 条，Go（`internal/phone`）和前端（`web/tests/phone.test.mjs`）都必须全对。随机 6960 个号码两边比对 6955 个一致，5 个是两个号码库版本的号段差别（老挝 30x、中国 852x、新西兰）。
+- 共用测试集 `internal/phone/testdata/cases.json`：手写 45 条（brian 的例子、DITO 0895、座机、分机、泰缅高棉阿拉伯数字、零宽字符、别国号码、意大利保留 0、缅甸 09 595… 等）加 27 个常用国家各 30 种写法共 810 条，Go（`internal/phone`）和前端（`web/tests/phone.test.mjs`）都必须全对。随机 6960 个号码两边比对 6955 个一致，5 个是两个号码库版本的号段差别（老挝 30x、中国 852x、新西兰）。
 - 端到端测试里号码框的值按数字比对（框里现在有分组空格），错误看号码框下面的 `<testid>-bad`。
 
 ### 第二批（还没做）
