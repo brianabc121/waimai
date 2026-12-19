@@ -17406,5 +17406,16 @@
  "nm.del": "Eliminar «{s}»",
  "nm.empty": "Aún nada. Lo que escribes a mano en los pedidos se guarda aquí, a un toque la próxima vez.",
  "nm.foot_staff": "Solo lo que escribes tú; te sigue en cualquier iPad u ordenador donde inicies sesión. Tus compañeros y el dueño no lo ven. Una frase eliminada solo vuelve si la escribes de nuevo.",
- "nm.close": "Cerrar"
+ "nm.close": "Cerrar",
+ "nm.c.mine": "Escribo a menudo",
+ "nm.c.title": "Notas que escribo a menudo",
+ "nm.c.sub": "Lo que escribes al pedir se guarda, a un toque la próxima vez",
+ "nm.c.keep": "Recordar las notas que escribo",
+ "nm.c.keep_sub": "Si lo apagas no se guarda nada más y se borra lo guardado",
+ "nm.c.foot": "Solo tú ves esta lista; las tiendas no. Una frase eliminada solo vuelve si la escribes de nuevo.",
+ "nm.c.off": "Apagado: las notas que escribes al pedir no se guardan.",
+ "nm.c.clear": "Borrar todo",
+ "nm.c.clear_ask": "¿Borrar todas las notas que escribes a menudo?",
+ "nm.c.clear_yes": "Borrar",
+ "nm.c.save_failed": "No se cambió, inténtalo de nuevo"
 }

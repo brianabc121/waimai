@@ -585,7 +585,7 @@ async function sendReport() {
       <aside class="sidecart" v-if="tab === 'menu' && !onSvc && !parcelOnly" data-testid="side-cart">
         <div class="card">
           <h2>{{ t('cart') }}<span v-if="count" class="cnt" data-testid="side-count">{{ count }}</span></h2>
-          <CartPanel :store="store" :items="items" :currency="cur" :orderable="orderable" />
+          <CartPanel :store="store" :items="items" :currency="cur" :orderable="orderable" :memory="customer.verified" />
           <div class="foot">
             <div v-if="count" class="sumline">
               <b class="now">{{ money(deal.now, cur) }}</b>
@@ -636,7 +636,7 @@ async function sendReport() {
         @add="addFromDish" @dec="dec(dish!)" @close="dish = null" />
 
       <!-- item options (C04/C05) -->
-      <ChoiceSheet v-if="sheetItem" :item="sheetItem" :currency="cur" @add="addFromSheet" @close="sheetItem = null" />
+      <ChoiceSheet v-if="sheetItem" :item="sheetItem" :currency="cur" :memory="customer.verified" @add="addFromSheet" @close="sheetItem = null" />
 
       <!-- cart (C06): rises above the cart bar, which stays in reach -->
       <div class="sheet-mask cartmask" v-if="showCart" @click.self="showCart = false">
@@ -649,7 +649,7 @@ async function sendReport() {
             <button class="x" :aria-label="t('close')" data-testid="close-cart" @click="showCart = false">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
           </div>
-          <CartPanel :store="store" :items="items" :currency="cur" :orderable="orderable" @empty="showCart = false" />
+          <CartPanel :store="store" :items="items" :currency="cur" :orderable="orderable" :memory="customer.verified" @empty="showCart = false" />
         </div>
       </div>
 

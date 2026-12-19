@@ -21,4 +21,17 @@ extend({
   'nm.foot_staff': ['只记你自己写的，换 iPad、换电脑登录都在；同事和老板都看不到。删掉的句子再写一次才会再记。',
     "Only what you write; it follows your login to any iPad or computer. Colleagues and the owner can't see it. A deleted phrase comes back only when you write it again."],
   'nm.close': ['关闭', 'Close'],
+  // customers (§6.3, §7)
+  'nm.c.mine': ['我常写的', 'I often write'],
+  'nm.c.title': ['我常写的备注', 'Notes I often write'],
+  'nm.c.sub': ['下单时写过的会自动记下，点一下就能再用', 'What you write when you order is kept, a tap away next time'],
+  'nm.c.keep': ['记住我写的备注', 'Remember the notes I write'],
+  'nm.c.keep_sub': ['关掉后不再记，已经记的也清空', "Turned off, nothing more is kept and what was kept is cleared"],
+  'nm.c.foot': ['只有你自己看得到，商家看不到这个列表。删掉的句子再写一次才会再记。',
+    "Only you see this list; stores don't. A deleted phrase comes back only when you write it again."],
+  'nm.c.off': ['已关闭：下单时写的备注不会再记。', "Off: the notes you write when ordering aren't kept."],
+  'nm.c.clear': ['清空全部', 'Clear all'],
+  'nm.c.clear_ask': ['清空你常写的全部备注？', 'Clear all the notes you often write?'],
+  'nm.c.clear_yes': ['清空', 'Clear'],
+  'nm.c.save_failed': ['没有改成，请再试一次', "Not changed, please try again"],
 })
