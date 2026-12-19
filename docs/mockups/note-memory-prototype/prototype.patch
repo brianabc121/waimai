@@ -1,0 +1,334 @@
+diff --git a/web/src/proto/NoteMemoryChips.vue b/web/src/proto/NoteMemoryChips.vue
+new file mode 100644
+index 0000000..6c924a0
+--- /dev/null
++++ b/web/src/proto/NoteMemoryChips.vue
+@@ -0,0 +1,42 @@
++<script setup lang="ts">
++// Prototype for docs/NOTE_MEMORY_DESIGN.md: the words this person wrote before
++// (and, at the desk, the store's 常写的 after them); a tap puts one in the box,
++// another tap takes it out. Mock data; not for merging.
++import { computed } from 'vue'
++import { noteParts, toggleUsual } from '../handNote'
++const props = withDefaults(defineProps<{ modelValue: string; mine: string[]; store?: string[]; max?: number; label: string
++  manage?: string; size?: 'lg' | 'md'; pill?: boolean; tags?: boolean }>(), { store: () => [], max: 50, size: 'md', manage: '' })
++const emit = defineEmits<{ 'update:modelValue': [v: string]; manage: []; tag: [s: string] }>()
++const on = (s: string) => noteParts(props.modelValue).includes(s)
++const mineShown = computed(() => [...new Set(props.mine)])
++const storeShown = computed(() => props.store.filter(s => !props.mine.includes(s)))
++function tap(s: string) { if (props.tags) emit('tag', s); else emit('update:modelValue', toggleUsual(props.modelValue, s, props.max, '，')) }
++</script>
++
++<template>
++  <div class="nm" :class="[size, { pill }]" data-testid="note-memory">
++    <span class="k">{{ label }}</span>
++    <button v-for="s in mineShown" :key="'m' + s" type="button" class="c" :class="{ on: on(s) }" data-testid="nm-mine" @click="tap(s)">
++      <template v-if="on(s)">✓ </template>{{ s }}</button>
++    <template v-if="storeShown.length">
++      <span class="sep">店里常写</span>
++      <button v-for="s in storeShown" :key="'s' + s" type="button" class="c shop" :class="{ on: on(s) }" data-testid="nm-store" @click="tap(s)">
++        <template v-if="on(s)">✓ </template>{{ s }}</button>
++    </template>
++    <button v-if="manage" type="button" class="mg" data-testid="nm-manage" @click="emit('manage')">{{ manage }}</button>
++  </div>
++</template>
++
++<style scoped>
++.nm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
++.k { font-size: 13px; font-weight: 700; color: #7b6657; margin-inline-end: 2px; }
++.c { border: 1.5px solid #d9c8b0; background: #fff; color: #3b1f14; border-radius: 10px; padding: 0 12px; min-height: 36px; font: inherit; font-size: 14px; cursor: pointer; }
++.c.on { border-color: #a02c20; background: #fbeed6; color: #8f251b; font-weight: 700; }
++.c.shop { border-style: dashed; color: #6b5444; }
++.c.shop.on { color: #8f251b; }
++.sep { font-size: 12px; color: #9a8573; padding-inline-start: 4px; border-inline-start: 1px solid #e6d8c4; margin-inline-start: 2px; }
++.mg { border: 0; background: none; color: #a02c20; font: inherit; font-size: 13px; padding: 4px 2px; cursor: pointer; margin-inline-start: auto; }
++.lg .c { min-height: 44px; font-size: 15px; padding: 0 14px; }
++.pill .c { border-radius: 999px; min-height: 32px; font-size: 13.5px; border-width: 1px; }
++.pill .k { font-size: 12.5px; }
++</style>
+diff --git a/web/src/proto/NoteMemoryManage.vue b/web/src/proto/NoteMemoryManage.vue
+new file mode 100644
+index 0000000..43e8556
+--- /dev/null
++++ b/web/src/proto/NoteMemoryManage.vue
+@@ -0,0 +1,54 @@
++<script setup lang="ts">
++// Prototype for docs/NOTE_MEMORY_DESIGN.md: the list of one person's 常用备注,
++// each with ✕; for customers a switch to stop remembering. Not for merging.
++import { ref } from 'vue'
++import type { MemSection } from './noteMemoryMock'
++const props = defineProps<{ title: string; sub: string; sections: MemSection[]; customer?: boolean; bottom?: boolean }>()
++const emit = defineEmits<{ close: [] }>()
++const gone = ref<string[]>([])
++const keep = ref(true)
++void props
++</script>
++
++<template>
++  <div class="nmm-mask" :class="{ bottom }" @click.self="emit('close')">
++    <div class="nmm" data-testid="nm-sheet">
++      <div class="hd"><div><b>{{ title }}</b><small>{{ sub }}</small></div><button class="x" @click="emit('close')">✕</button></div>
++      <div class="bd">
++        <div v-if="customer" class="sw"><span><b>记住我写的备注</b><small>关掉后不再记，已经记的也清空</small></span><button class="tg" :class="{ on: keep }" @click="keep = !keep"><i></i></button></div>
++        <section v-for="s in sections" :key="s.title">
++          <h4>{{ s.title }}</h4>
++          <div v-for="r in s.rows.filter(r => !gone.includes(s.title + r.text))" :key="r.text" class="r">
++            <span class="t">{{ r.text }}</span><span class="m">{{ r.meta }}</span>
++            <button class="del" data-testid="nm-del" @click="gone.push(s.title + r.text)">✕</button>
++          </div>
++        </section>
++        <p class="ft">{{ customer ? '只有你自己看得到，商家看不到这个列表。删掉的句子再写一次才会再记。' : '只记你自己写的，换 iPad、换电脑登录都在；同事看不到。删掉的句子再写一次才会再记。' }}</p>
++        <button v-if="customer" class="clear">清空全部</button>
++      </div>
++    </div>
++  </div>
++</template>
++
++<style scoped>
++.nmm-mask { position: fixed; inset: 0; background: rgba(40,20,10,.42); display: grid; place-items: center; z-index: 90; }
++.nmm-mask.bottom { place-items: end stretch; }
++.nmm { background: #fffaf2; border-radius: 16px; width: min(520px, 94vw); max-height: 86vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(40,20,10,.3); color: #3b1f14; }
++.bottom .nmm { width: 100%; border-radius: 16px 16px 0 0; }
++.hd { display: flex; justify-content: space-between; align-items: flex-start; padding: 16px 18px 10px; border-bottom: 1px solid #eadcc8; }
++.hd b { font-size: 18px; display: block; } .hd small { color: #8a7362; font-size: 13px; }
++.x { border: 0; background: #f1e6d6; width: 34px; height: 34px; border-radius: 50%; font-size: 15px; color: #6b5444; }
++.bd { overflow: auto; padding: 6px 18px 18px; }
++.sw { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px dashed #eadcc8; }
++.sw b { display: block; font-size: 15px; } .sw small { color: #8a7362; font-size: 12.5px; }
++.tg { width: 48px; height: 28px; border-radius: 999px; border: 0; background: #cdbfae; position: relative; flex: none; }
++.tg i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
++.tg.on { background: #a02c20; } .tg.on i { left: 23px; }
++h4 { margin: 14px 0 6px; font-size: 13px; color: #8a7362; font-weight: 700; }
++.r { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #eadcc8; border-radius: 10px; padding: 8px 8px 8px 12px; margin-bottom: 6px; }
++.r .t { font-size: 15px; font-weight: 600; flex: 1; min-width: 0; }
++.r .m { font-size: 12.5px; color: #8a7362; white-space: nowrap; }
++.del { border: 0; background: #f6ece0; color: #8f251b; width: 30px; height: 30px; border-radius: 50%; font-size: 13px; flex: none; }
++.ft { font-size: 12.5px; color: #8a7362; margin: 12px 0 0; line-height: 1.6; }
++.clear { margin-top: 10px; border: 1px solid #a02c20; color: #a02c20; background: #fff; border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 13.5px; }
++</style>
+diff --git a/web/src/proto/noteMemoryMock.ts b/web/src/proto/noteMemoryMock.ts
+new file mode 100644
+index 0000000..a421209
+--- /dev/null
++++ b/web/src/proto/noteMemoryMock.ts
+@@ -0,0 +1,28 @@
++// Prototype data for the 常用备注 mockups (docs/NOTE_MEMORY_DESIGN.md). Not for merging.
++export const staffItem: Record<string, string[]> = {
++  '盐酥鸡': ['炸脆一点', '鸡皮另外装'],
++  '无盐地瓜条': ['番茄酱多给'],
++  '牛肉面': ['面硬一点', '汤分开装'],
++}
++export const staffAny = ['少放辣', '打包带走']
++export const staffRound = ['8点前上完', '小孩的先上', '一起上']
++export const staffOrder = ['到了打电话', '放保安亭', '送到 Lobby']
++export const staffInner = ['熟客', '送快点', '要发票', '现金到付']
++export const customerItem: Record<string, string[]> = {
++  '牛肉面': ['面硬一点', '汤多一点'],
++  '珍珠奶茶': ['珍珠多一点'],
++}
++export const customerAny = ['少放辣', '辣椒另外放']
++export const customerOrder = ['少放辣', '分开打包', '放门口', '不用敲门', '多给纸巾']
++
++export interface MemRow { text: string; meta: string }
++export interface MemSection { title: string; rows: MemRow[] }
++export const staffManage: MemSection[] = [
++  { title: '商品备注 · 盐酥鸡', rows: [{ text: '炸脆一点', meta: '写过 6 次 · 昨天' }, { text: '鸡皮另外装', meta: '写过 2 次 · 12月12日' }] },
++  { title: '商品备注 · 其他商品也常写', rows: [{ text: '少放辣', meta: '写过 9 次 · 今天' }, { text: '打包带走', meta: '写过 3 次 · 12月17日' }] },
++  { title: '整轮备注', rows: [{ text: '8点前上完', meta: '写过 2 次 · 12月15日' }, { text: '小孩的先上', meta: '写过 4 次 · 昨天' }] },
++]
++export const customerManage: MemSection[] = [
++  { title: '订单备注', rows: [{ text: '少放辣', meta: '写过 7 次 · 今天' }, { text: '分开打包', meta: '写过 5 次 · 今天' }, { text: '放门口', meta: '写过 3 次 · 12月16日' }, { text: '多给纸巾', meta: '写过 2 次 · 12月10日' }] },
++  { title: '商品备注', rows: [{ text: '面硬一点', meta: '写过 4 次 · 牛肉面' }, { text: '辣椒另外放', meta: '写过 3 次 · 多个商品' }, { text: '珍珠多一点', meta: '写过 2 次 · 珍珠奶茶' }] },
++]
+diff --git a/web/src/views/CheckoutView.vue b/web/src/views/CheckoutView.vue
+index ba48d53..dabc819 100644
+--- a/web/src/views/CheckoutView.vue
++++ b/web/src/views/CheckoutView.vue
+@@ -24,6 +24,10 @@ import { discountLabel, kindBadge } from '../coupons'
+ import './storeStrings'
+ import '../hqWallet'
+ import { cashKeys, cashRule, type CashRule } from '../cash'
++import NoteMemoryChips from '../proto/NoteMemoryChips.vue'
++import NoteMemoryManage from '../proto/NoteMemoryManage.vue'
++import { customerManage, customerOrder } from '../proto/noteMemoryMock'
++const memOpen = ref(false) // prototype (docs/NOTE_MEMORY_DESIGN.md)
+ 
+ const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
+ const CouponSheet = defineAsyncComponent(() => import('./CouponSheet.vue'))
+@@ -407,6 +411,7 @@ async function submit() {
+         <label class="field" style="margin:0"><span>{{ t('order_note') }}</span><input v-model="cart.note" maxlength="300" :placeholder="t('co.note_ph')" /></label>
+         <NotePicker v-if="orderNotes.length" class="co-ntags" :groups="orderNotes" :model-value="orderTagIds" data-testid="co-order-notes"
+           @update:model-value="cart.noteTags = $event" />
++        <NoteMemoryChips v-model="cart.note" class="co-mem" pill label="我常写的" manage="管理" :mine="customerOrder" :max="300" @manage="memOpen = true" />
+       </div>
+ 
+       <div class="card co-card co-pay">
+@@ -517,6 +522,7 @@ async function submit() {
+         </div>
+       </div>
+     </div>
++    <NoteMemoryManage v-if="memOpen" title="我常写的备注" sub="下单时写过的会自动记下，点一下就能再用" :sections="customerManage" customer bottom @close="memOpen = false" />
+   </div>
+ </template>
+ 
+@@ -599,6 +605,7 @@ async function submit() {
+ 
+ .co-note .field > span { font-size: 15px; font-weight: 600; color: var(--ink); }
+ .co-note input { background: #fff; }
++.co-mem { margin-top: 10px; }
+ .co-ntags { margin-top: 10px; }
+ .co-paywith { display: flex; align-items: center; gap: 12px; }
+ .co-upsell { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #fff1d6; border: 1px dashed #e3b766;
+diff --git a/web/src/views/ChoiceSheet.vue b/web/src/views/ChoiceSheet.vue
+index aac824e..405576d 100644
+--- a/web/src/views/ChoiceSheet.vue
++++ b/web/src/views/ChoiceSheet.vue
+@@ -10,6 +10,11 @@
+ import { computed, reactive } from 'vue'
+ import { money, mn, mt, t } from '../i18n'
+ import { blocks, minsOf, notePlaceholder, presets, rule, tagRule, tagsMissing, type Block } from '../notes'
++import NoteMemoryChips from '../proto/NoteMemoryChips.vue'
++import NoteMemoryManage from '../proto/NoteMemoryManage.vue'
++import { customerAny, customerItem, customerManage } from '../proto/noteMemoryMock'
++import { ref as pref } from 'vue'
++const memOpen = pref(false) // prototype (docs/NOTE_MEMORY_DESIGN.md)
+ import type { Item, OptionGroup } from '../types'
+ import NotePicker from './NotePicker.vue'
+ 
+@@ -94,6 +99,7 @@ function add() {
+           <div v-else class="cs-block cs-note" data-testid="sheet-item-note">
+             <div class="row between"><h3>{{ mn(b.notes) }}</h3><span class="muted small">{{ t('nt.chars', { n: [...st.note].length, max: b.notes.max_chars ?? 50 }) }}</span></div>
+             <NotePicker v-if="b.notes.tags.length" v-model="st.tags" :groups="[b.notes]" bare />
++            <NoteMemoryChips v-model="st.note" class="cs-mem" pill label="我常写的" manage="管理" :mine="[...(customerItem[item.name] ?? []), ...customerAny]" :max="b.notes.max_chars ?? 50" @manage="memOpen = true" />
+             <textarea v-model="st.note" rows="2" :maxlength="b.notes.max_chars ?? 50" :placeholder="notePlaceholder(b.notes)" data-testid="sheet-note"></textarea>
+           </div>
+         </template>
+@@ -106,6 +112,7 @@ function add() {
+         </button>
+       </div>
+     </div>
++    <NoteMemoryManage v-if="memOpen" title="我常写的备注" sub="下单时写过的会自动记下，点一下就能再用" :sections="customerManage" customer bottom @close="memOpen = false" />
+   </div>
+ </template>
+ 
+@@ -113,6 +120,7 @@ function add() {
+ .cs-block h3 { margin: 0 0 6px; overflow-wrap: anywhere; min-width: 0; }
+ .cs-block .row > .small { flex: none; }
+ .cs-block + .cs-block { border-top: 1px solid var(--line); padding-top: 10px; }
++.cs-mem { margin-top: 8px; }
+ .cs-note textarea { width: 100%; margin-top: 8px; resize: vertical; font: inherit; }
+ .opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+ .opt.off { opacity: .5; }
+diff --git a/web/src/views/ManualOrderView.vue b/web/src/views/ManualOrderView.vue
+index ff43cfa..5fcea4f 100644
+--- a/web/src/views/ManualOrderView.vue
++++ b/web/src/views/ManualOrderView.vue
+@@ -46,6 +46,9 @@ import SummaryDiscountTip from './manual/SummaryDiscountTip.vue'
+ import { useLineReorder } from './manual/useLineReorder'
+ import { copyPicture, drawOrderPicture, pictureFile, stamp, totalLines, type PicLine, type PicRow } from './manual/orderImage'
+ import { itemNote, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
++import NoteMemoryChips from '../proto/NoteMemoryChips.vue'
++import NoteMemoryManage from '../proto/NoteMemoryManage.vue'
++import { staffAny, staffInner, staffItem, staffManage, staffOrder } from '../proto/noteMemoryMock'
+ import '../optionTemplates'
+ import { deliveryBrands, useBrandPick } from '../brands'
+ import { keepGet, keepSet } from '../keep'
+@@ -242,6 +245,7 @@ function copyLine(l: Line) {
+ }
+ // Free choices and the item note can both be edited in the line's details.
+ const noteMax = (it: Item) => itemNote(it)?.max_chars ?? 50
++const memOpen = ref(false) // prototype (docs/NOTE_MEMORY_DESIGN.md)
+ function noteMatch(l: Line) {
+   const q = l.note.trim().toLowerCase()
+   if (!q) return null
+@@ -1630,6 +1634,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+                       <span :id="'mo-item-note-hint-' + l.key">{{ t('vo.item_note_hint') }}</span></div>
+                     <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="t('ot.tags')"
+                       :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" :single-choice="!g.multi || g.max_select === 1" @choose="l.tags = toggleTag(l.tags, g, $event)" />
++                    <NoteMemoryChips v-model="l.note" label="常用" manage="管理" :mine="[...(staffItem[l.item.name] ?? []), ...staffAny]" :max="noteMax(l.item)" @manage="memOpen = true" />
+                     <input :id="'mo-item-note-' + l.key" v-model="l.note" class="note-in" :placeholder="notePlaceholder(itemNote(l.item))" :maxlength="noteMax(l.item)"
+                       :aria-describedby="'mo-item-note-hint-' + l.key"
+                       data-testid="mo-note-in" @keydown.enter.prevent="noteEnter(l)" />
+@@ -1903,7 +1908,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+               <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
+               <div v-if="manualNotes.length" class="sec top"><span class="k"></span>
+                 <NotePicker v-model="orderTags" class="grow" :groups="manualNotes" data-testid="mo-order-notes" /></div>
++              <div class="sec top" data-testid="mo-order-mem"><span class="k"></span><NoteMemoryChips v-model="orderNote" class="grow" label="常用" :mine="staffOrder" :max="300" /></div>
+               <div class="sec"><span class="k">{{ t('vo.staff_note') }}</span><input v-model="staffNote" class="inp" maxlength="300" data-testid="mo-staff-note" :placeholder="t('vo.staff_note_ph')" /></div>
++              <div class="sec top" data-testid="mo-staff-mem"><span class="k"></span><NoteMemoryChips v-model="staffNote" class="grow" label="常用" :mine="staffInner" :max="300" /></div>
+             </div>
+           </template>
+           <div class="form-group pick-area">
+@@ -2045,6 +2052,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+         </div>
+       </div>
+     </div>
++    <NoteMemoryManage v-if="memOpen" title="我的常用备注" sub="收银 小陈 · 只记你自己在堂食下单、外卖下单写的" :sections="staffManage" @close="memOpen = false" />
+   </div>
+ </template>
+ 
+diff --git a/web/src/views/dine/DineOrder.vue b/web/src/views/dine/DineOrder.vue
+index a6ae99a..51d6ad6 100644
+--- a/web/src/views/dine/DineOrder.vue
++++ b/web/src/views/dine/DineOrder.vue
+@@ -23,6 +23,9 @@ import ItemRows from '../ItemRows.vue'
+ import { pickedRows } from '../../itemRows'
+ import { staffWords } from '../../itemWords'
+ import { dropTyping, findTag, noteParts, sentNote, toggleUsual as togglePart, typingPart, usualShown } from '../../handNote'
++import NoteMemoryChips from '../../proto/NoteMemoryChips.vue'
++import NoteMemoryManage from '../../proto/NoteMemoryManage.vue'
++import { staffAny, staffItem, staffManage, staffRound } from '../../proto/noteMemoryMock'
+ import { presetList, sinceText } from './strings'
+ 
+ const props = defineProps<{ bill: Bill; store: Storefront | null; presets: DinePresets | null; top: number[]; usual: UsualNotes; phone: boolean
+@@ -182,6 +185,10 @@ const noteMax = computed(() => sheetNote.value?.max_chars ?? 50)
+ const usual = computed(() => sheet.item
+   ? usualShown(props.usual[sheet.item.id], (sheetNote.value?.tags ?? []).flatMap(x => [x.name, mn(x)])) : [])
+ const usualOn = (u: { text: string }) => noteParts(sheet.text).includes(u.text)
++// prototype (docs/NOTE_MEMORY_DESIGN.md): this staff member's own words first, the store's after
++const mine = computed(() => sheet.item ? [...(staffItem[sheet.item.name] ?? []), ...staffAny] : [])
++const memOpen = ref(false)
++const roundMine = computed(() => staffRound.filter(x => !round.tags.includes(x)))
+ function toggleUsual(u: { text: string }) { sheet.text = togglePart(sheet.text, u.text, noteMax.value, isZh() ? '，' : ', ') }
+ // while typing: what the store has that fits stands out, the rest fades
+ const noteFocus = ref(false)
+@@ -385,6 +392,8 @@ const cartOpen = ref(false)
+         <div class="whole"><div class="wl">{{ t('dd.round_tags') }} <small>{{ t('dd.round_hint') }}</small></div>
+           <div class="dd-chs sm"><button v-for="x in roundTags" :key="x" class="dd-ch" :class="{ on: round.tags.includes(x) }" data-testid="dd-round-tag" @click="toggleRound(x)">{{ x }}</button>
+             <button v-for="x in roundWritten" :key="'w' + x" class="dd-ch on" data-testid="dd-round-written" @click="toggleRound(x)">{{ x }} ✕</button>
++            <template v-if="roundMine.length"><i class="dd-br"></i><span class="dd-mine-k">我常写</span>
++              <button v-for="x in roundMine" :key="'m' + x" class="dd-ch mine" data-testid="dd-round-mine" @click="toggleRound(x)">{{ x }}</button></template>
+             <button v-if="!roundWrite.open && round.tags.length < MAX_ROUND_TAGS" class="dd-ch add" data-testid="dd-round-write" @click="roundWrite.open = true">{{ t('dd.round_write') }}</button>
+             <span v-else-if="roundWrite.open" class="dd-write"><input v-model="roundWrite.text" maxlength="20" :placeholder="t('dd.round_write_ph')" @keydown.enter.prevent="addRoundWritten" />
+               <button class="dd-ch on sm" @click="addRoundWritten">{{ t('dd.write_add') }}</button></span></div></div>
+@@ -429,9 +438,7 @@ const cartOpen = ref(false)
+             <div v-else class="grp notes" data-testid="dd-item-note">
+               <div class="dd-lbl">{{ mn(b.notes) }} <small>{{ t('dd.note_hint') }}</small></div>
+               <NotePicker v-if="b.notes.tags.length" v-model="sheet.tags" :groups="[b.notes]" bare :filter="typedDone ? typing : ''" :hit="tagHit?.id" />
+-              <div v-if="usual.length" class="dd-usual"><span class="k">{{ t('dd.usual') }}</span>
+-                <button v-for="u in usual" :key="u.text" class="dd-ch usual" :class="{ on: usualOn(u), dim: typedDone && !u.text.includes(typing) }" data-testid="dd-usual" @click="toggleUsual(u)">
+-                  <template v-if="usualOn(u)">✓ </template>{{ u.text }}</button></div>
++              <NoteMemoryChips v-model="sheet.text" class="dd-usual" size="lg" label="常用" manage="管理" :mine="mine" :store="usual.map(u => u.text)" :max="noteMax" @manage="memOpen = true" />
+               <label class="dd-notebox" :class="{ has: sheet.text }">
+                 <input v-model="sheet.text" :maxlength="noteMax" :placeholder="b.notes.placeholder || t('dd.note_ph')" data-testid="dd-note-in" @keydown.enter.prevent="noteEnter" @focus="noteFocus = true" @blur="noteFocus = false" />
+                 <button v-if="sheet.text" type="button" class="clr" :aria-label="t('dd.clear')" @click.prevent="sheet.text = ''">✕</button>
+@@ -462,5 +469,6 @@ const cartOpen = ref(false)
+         </div>
+       </div>
+     </div>
++    <NoteMemoryManage v-if="memOpen" title="我的常用备注" sub="收银 小陈 · 只记你自己在堂食下单、外卖下单写的" :sections="staffManage" :bottom="phone" @close="memOpen = false" />
+   </div>
+ </template>
+diff --git a/web/src/views/dine/dine.css b/web/src/views/dine/dine.css
+index 1283055..abb4dd5 100644
+--- a/web/src/views/dine/dine.css
++++ b/web/src/views/dine/dine.css
+@@ -314,3 +314,8 @@
+ .dd-lnote { display: block; width: fit-content; margin-top: 5px; border: 1px dashed #d9c8b0; background: #fff; border-radius: 6px; padding: 2px 9px; font-size: 12.5px; color: var(--muted) !important; }
+ .dd-cart .whole .wl small { font-weight: 500; color: var(--muted); font-size: 12px; margin-inline-start: 4px; }
+ .dd-modal .grp.notes .np-chip.hit { border-color: var(--red); border-style: dashed; box-shadow: 0 0 0 3px rgba(160, 44, 32, .12); }
++/* prototype (docs/NOTE_MEMORY_DESIGN.md) */
++.dd-mine-k { font-size: 12px; color: #9a8573; align-self: center; padding-inline-start: 4px; border-inline-start: 1px solid #e6d8c4; }
++.dd-ch.mine { border-style: dashed; border-color: #c9a96a; }
++.dd-br { flex-basis: 100%; height: 0; }
++.dd-mine-k { border-inline-start: 0 !important; padding-inline-start: 0 !important; }
