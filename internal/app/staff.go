@@ -267,17 +267,21 @@ type StaffMember struct {
 
 // ListStaff returns everyone with a role in the branch, active people first.
 func (a *App) ListStaff(ctx context.Context, branchID int64) ([]StaffMember, error) {
-	return a.listStaff(ctx, branchID, "")
+	return listStaff(ctx, a.DB, branchID, "")
 }
 
 // ListRiders returns the active staff who hold the rider post.
 func (a *App) ListRiders(ctx context.Context, branchID int64) ([]StaffMember, error) {
-	return a.listStaff(ctx, branchID, ` AND u.active AND EXISTS (SELECT 1 FROM staff_posts p
+	return listRiders(ctx, a.DB, branchID)
+}
+
+func listRiders(ctx context.Context, q Querier, branchID int64) ([]StaffMember, error) {
+	return listStaff(ctx, q, branchID, ` AND u.active AND EXISTS (SELECT 1 FROM staff_posts p
 		WHERE p.user_id = u.id AND p.branch_id = r.branch_id AND p.kind = 'rider')`)
 }
 
-func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]StaffMember, error) {
-	rows, err := a.DB.Query(ctx, `SELECT u.id, u.username, u.display_name, u.phone, r.role, u.active,
+func listStaff(ctx context.Context, q Querier, branchID int64, extra string) ([]StaffMember, error) {
+	rows, err := q.Query(ctx, `SELECT u.id, u.username, u.display_name, u.phone, r.role, u.active,
 		(SELECT count(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id
 			JOIN staff_posts p ON p.station_id = oi.station_id AND p.user_id = u.id AND p.branch_id = r.branch_id
 			WHERE oi.branch_id = r.branch_id AND oi.prep_status IN ('pending','preparing') AND o.acceptance_status = 'accepted'),
@@ -306,7 +310,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	posts, err := loadPosts(ctx, a.DB, `p.branch_id=$1`, branchID)
+	posts, err := loadPosts(ctx, q, `p.branch_id=$1`, branchID)
 	if err != nil {
 		return nil, err
 	}

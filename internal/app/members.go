@@ -500,6 +500,7 @@ func (a *App) StaffQuote(ctx context.Context, branchID int64, in StaffOrderInput
 	if err := staffAdjust(ctx, a.DB, b, q, in.Adjust); err != nil {
 		return nil, err
 	}
+	q.DeliveryDiscount = q.pr.Result.Totals.DeliveryDiscount
 	return q, nil
 }
 

@@ -610,6 +610,7 @@ func (s *Server) Router() *gin.Engine {
 	// the dispatch desk (docs/DISPATCH_DESIGN.md §14)
 	auth.GET("/merchant/branches/:bid/dispatch", s.dispatchBoard)
 	auth.POST("/merchant/branches/:bid/dispatch/assign", s.dispatchAssign)
+	auth.PUT("/merchant/branches/:bid/dispatch/rider-queue", s.dispatchRiderQueue)
 	auth.PUT("/merchant/branches/:bid/dispatch/settings", s.dispatchSettings)
 	auth.POST("/merchant/orders/:id/unassign", s.unassignRider)
 	auth.POST("/merchant/orders/:id/undo-handoff", s.undoHandoff)

@@ -525,6 +525,7 @@ export interface DinePresets { table_tags: string[] | null; round_tags: string[]
 export interface TableAccess { slug: string; store_name: string; table_name: string; mode: 'qr' | 'ipad' }
 export interface BatchLine { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[] }
 export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
+  delivery_discount?: number
   // the logged-in customer's balance at this store, and how much of it would pay this order
   store_credit?: number; credit?: number
   // the balance is a chain's shared wallet, good at all its stores (docs/CHAIN_DESIGN.md §9.2)
@@ -594,6 +595,7 @@ export interface QueuedRider extends RiderInfo {
   state: 'in' | 'away' | 'out' | 'elsewhere' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
   elsewhere?: string
   carrying: number; waiting: number; next: boolean
+  queue_adjustment?: { from: number; to: number; reason: string }
   // the store's cash the rider holds (LQ10): taken at the door and not handed back yet (cash_taken, PS1) and the
   // change float out (float, LQ8); float_short: the gap of floats that came back short, still in their name;
   // no_float: on duty, the store gives a float and they have none now (docs/CASH_CHANGE_DESIGN.md §5.4)
