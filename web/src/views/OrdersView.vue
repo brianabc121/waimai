@@ -1228,8 +1228,8 @@ const guideCard = computed(() => {
   background: rgba(31, 24, 20, .42); }
 .detail { --detail-paper: #fffdf9; --detail-muted: #7a6c62; --detail-quiet: #f8f5f0; --detail-money: #fbf7f1; --detail-border: #ebe2d7;
   --detail-line: #f1ebe3; --detail-accent: #953c27; --detail-amber: #8a5a12; --detail-amber-bg: #fdf3dc; --detail-amber-line: #f0d9a6;
-  --detail-ok: #24734a; --detail-ok-bg: #e4f3ea; --detail-warn: #a35c00; --detail-warn-bg: #fdeccb;
-  width: min(800px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
+  --detail-ok: #24734a; --detail-ok-bg: #e4f3ea; --detail-warn: #a35c00; --detail-warn-bg: #fdeccb; --detail-divider: #d3c1ad;
+  width: min(1040px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
   padding: 0; background: var(--detail-paper); border-color: var(--detail-border); border-radius: 15px;
   box-shadow: 0 16px 48px rgba(31, 24, 20, .24); }
 :where(.detail) :is(h2, h3, h4, dl, dd) { margin: 0; }
@@ -1282,8 +1282,9 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-messages { padding: 10px 20px 0; }
 .detail-messages:empty { display: none; }
 
-/* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them */
-.detail-info { padding: 14px 20px 0; }
+/* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them;
+   a line across the window under them, so what was ordered and what it costs stand apart (brian 2026-12-20) */
+.detail-info { padding: 14px 20px 18px; border-block-end: 1px solid var(--detail-divider); }
 .detail-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; margin-block-end: 8px; }
 .detail-info-head h3 { margin-inline-end: auto; }
 .detail-info-head .detail-log { display: contents; }
@@ -1307,7 +1308,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-notes dd { color: #3e2c13; white-space: pre-wrap; }
 
 /* items as on a ticket: the count first, each choice on a row, 退货 quiet; the money on its own card */
-.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 16px; align-items: start; padding: 16px 20px; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(262px, 30%, 300px); gap: 20px; align-items: start; padding: 18px 20px; }
 .detail-count { color: var(--detail-muted); font-size: 12.5px; }
 .detail-lines { border-block-start: 1px solid var(--detail-border); }
 .detail-line { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 50px; gap: 0 10px; align-items: start; padding: 10px 0 10px 2px; border-block-end: 1px solid var(--detail-line); }
@@ -1394,7 +1395,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
   .detail-step-sub { font-size: 10.5px; }
   .detail-rider-row, .detail-messages { padding-inline: 14px; }
   .detail-rider-links { margin-inline-start: 0; }
-  .detail-info { padding: 12px 14px 0; }
+  .detail-info { padding: 12px 14px 14px; }
   .detail-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
   .detail-line { grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-rows: auto 1fr; }
