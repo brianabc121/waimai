@@ -83,8 +83,15 @@ await desk.locator(tid('cancel-locked')).waitFor()
 step('the order taker accepted the order and sees cancelling locked')
 
 // ---- approval: the reason first (review 5b80f72 F02-29), a wrong code, then the right one ----
-desk.once('dialog', d => d.accept('顾客来电取消'))
 await desk.click(tid('cancel-locked'))
+// the reason in the page's own dialog: nothing to send until one is given, a common one tapped
+await desk.locator(tid('reason-sheet')).waitFor()
+if (!(await desk.locator(tid('reason-go')).isDisabled())) throw new Error('the dialog sends without a reason')
+if (!/经理授权/.test(await desk.locator(tid('reason-go')).innerText())) throw new Error('the dialog does not say a manager comes next')
+await desk.click(`${tid('reason-pick')}[data-reason=customer_asked]`)
+if ((await desk.inputValue(`${tid('reason-sheet')} textarea`)) !== '顾客要求取消') throw new Error('the tapped reason is not in the box')
+await shot(desk, 'a01b-reason')
+await desk.click(tid('reason-go'))
 await desk.locator(tid('approve-dialog')).waitFor()
 await desk.locator('[data-approver] .rtag.owner').waitFor()
 await desk.fill(tid('approve-pin'), '111111')
