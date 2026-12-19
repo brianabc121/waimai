@@ -175,6 +175,7 @@ var keyMoneyRoutes = map[string]bool{
 	// (docs/DISPATCH_DESIGN.md PS2, PS3)
 	"POST /api/v1/merchant/branches/:bid/riders/:rid/back":    true,
 	"POST /api/v1/merchant/branches/:bid/riders/:rid/hand-in": true,
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/finish":  true,
 	// the riders' change float: the drawer's cash (LQ8, LQ9)
 	"POST /api/v1/merchant/branches/:bid/riders/:rid/float/return": true,
 	"POST /api/v1/merchant/rider-floats/:id/settle":                true,
