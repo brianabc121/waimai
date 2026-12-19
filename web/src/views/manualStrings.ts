@@ -36,6 +36,13 @@ extend({
   'vo.temp': ['临时会员', 'Temporary'], 'vo.temp_left': ['{n} 分钟内不补资料会自动回收', 'Released in {n} min unless filled in'],
   'vo.temp_hint': ['新会员号已占用。填好带 * 的资料后点“保存会员资料”，或者直接下单（下单时一起保存）。', 'The number is held. Fill in the fields marked * and press "Save member", or just place the order (it saves the member too).'],
   'vo.lookup_hint': ['也可以输入电话号码或称呼查找 · 只查本店会员', 'You can also type a phone number or a name · this store only'],
+  // a store with several delivery brands: members are each brand's (docs/MULTI_BRAND_DESIGN.md §8)
+  'vo.lookup_hint_brand': ['也可以输入电话号码或称呼查找 · 只查{brand}的会员', 'You can also type a phone number or a name · {brand} members only'],
+  'vo.not_found_brand': ['{brand}没有这个会员', 'No such member at {brand}'],
+  'vo.member_hint_brand': ['输入会员ID、电话或称呼，按回车或离开输入框查询；带品牌代码的号码（如 {eg}）会换到那个品牌。', 'Enter a member ID, phone number or name, then press Enter or leave the field; a number with a brand code ({eg}) moves to that brand.'],
+  'vo.brand_new_member': ['{brand}还没有这个电话的会员，下单时会新建会员号', '{brand} has no member with this phone yet; placing the order makes one'],
+  'vo.brand_dropped': ['{brand}不卖：{items}，已从购物车拿掉', '{brand} does not sell {items}; taken out of the order'],
+  'vo.confirm_brand': ['确认下单 · {brand} · {s}', 'Place order · {brand} · {s}'],
   'vo.stats': ['消费次数', 'Orders'], 'vo.week': ['本周', 'This week'], 'vo.month': ['本月', 'This month'], 'vo.quarter': ['近三月', '3 months'],
   'vo.spent': ['共 {s}', '{s} in all'], 'vo.last': ['上次 {d}', 'Last {d}'], 'vo.fav': ['常点：{s}', 'Usually: {s}'],
   'vo.phone': ['电话', 'Phone'], 'vo.name': ['称呼', 'Name'], 'vo.name_ph': ['请输入称呼（选填）', 'Name (optional)'],
