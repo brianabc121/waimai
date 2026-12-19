@@ -16,7 +16,7 @@ import { ApiError, newKey, post } from '../../api'
 import { isZh, mn, money, t } from '../../i18n'
 import { can } from '../../session'
 import '../../stockForce'
-import { blocks, cartTags, itemNote, minsOf, presets, tagsMissing, toggleTag, type Block } from '../../notes'
+import { blocks, itemNote, minsOf, presets, tagsMissing, toggleTag, type Block } from '../../notes'
 import type { Bill, DinePresets, Item, OptionGroup, Storefront, UsualNotes } from '../../types'
 import NotePicker from '../NotePicker.vue'
 import ItemRows from '../ItemRows.vue'
@@ -99,15 +99,6 @@ const count = computed(() => round.lines.reduce((s, l) => s + l.qty, 0))
 const total = computed(() => round.lines.reduce((s, l) => s + unit(l) * l.qty, 0))
 const qtyOf = (it: Item) => round.lines.filter(l => l.item_id === it.id).reduce((s, l) => s + l.qty, 0)
 const catCount = (c: { items: Item[]; id: number }) => c.id === TOP ? 0 : c.items.reduce((s, i) => s + qtyOf(i), 0)
-function optText(l: DeskLine) {
-  const it = items.value.get(l.item_id)
-  if (!it) return ''
-  const all = new Map(it.groups.flatMap(g => g.options).map(o => [o.id, o]))
-  const n = new Map<number, number>()
-  for (const id of l.option_ids) n.set(id, (n.get(id) ?? 0) + 1)
-  return [...n].map(([id, k]) => [all.get(id), k] as const).filter(([o]) => !!o)
-    .map(([o, k]) => mn(o!) + (k > 1 ? ` ×${k}` : '') + (o!.price_delta ? ` +${m(o!.price_delta * k)}` : '')).join(' · ')
-}
 // a line's choices as every page writes them (itemRows.ts): portions counted from the ids
 function lineRows(l: DeskLine) {
   const it = items.value.get(l.item_id)
@@ -237,10 +228,10 @@ const missing = computed(() => {
   return g ?? tagsMissing(sheet.item, sheet.tags)
 })
 const sheetUnit = computed(() => sheet.item ? unit({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }) : 0)
-const sheetSummary = computed(() => {
-  if (!sheet.item) return ''
-  return [optText({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }), ...cartTags(sheet.item, sheet.tags), sheet.text.trim()].filter(Boolean).join(' · ')
-})
+// what is chosen so far, under the item's name at the top and written as the
+// round's line will be (brian 2026-12-19: one way of showing an item's details)
+const sheetRows = computed(() => sheet.item
+  ? lineRows({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: sheet.tags, note: sentNote(sheet.text) }) : [])
 function groupHint(g: OptionGroup) {
   const kind = g.max_select === 1 ? t('dd.paid_single') : t('dd.paid_multi')
   return several(g) ? `${kind} · ${t('dd.tap_more')}` : kind
@@ -425,7 +416,8 @@ const cartOpen = ref(false)
         <div v-if="photos && sheet.item.image_url" class="mpic" :style="{ backgroundImage: `url(${sheet.item.image_url})` }"></div>
         <div class="mh"><span v-if="sheet.item.code" class="code">{{ sheet.item.code }}</span><h3>{{ mn(sheet.item) }}</h3>
           <span class="price">{{ minFrom(sheet.item) ? t('dd.from_price', { p: m(sheet.item.price) }) : m(sheet.item.price) }}</span>
-          <button class="x" @click="sheet.item = null">✕</button></div>
+          <button class="x" @click="sheet.item = null">✕</button>
+          <ItemRows v-if="sheetRows.length" class="msum" :rows="sheetRows" data-testid="dd-sheet-sum" /></div>
         <div class="mb">
           <template v-for="b in sheetBlocks" :key="b.kind + (b.kind === 'group' ? b.group.id : b.notes.id)">
             <div v-if="b.kind === 'group'" class="grp" :class="{ miss: missing?.id === b.group.id }">
@@ -457,7 +449,7 @@ const cartOpen = ref(false)
         </div>
         <div class="mf">
           <span class="dd-stp big"><button @click="sheet.qty = Math.max(1, sheet.qty - 1)">−</button><b>{{ sheet.qty }}</b><button class="f" @click="sheet.qty = Math.min(99, sheet.qty + 1)">＋</button></span>
-          <span class="sum">{{ sheetSummary }}</span>
+          <span class="sp"></span>
           <button v-if="sheet.editing" class="dd-big ghost sm" @click="removeEditing">{{ t('dd.remove') }}</button>
           <button class="dd-big" :disabled="!!missing" data-testid="dd-sheet-add" @click="confirmSheet">
             {{ missing ? t('dd.choose_first', { g: mn(missing) }) : t(sheet.editing ? 'dd.update_round' : 'dd.add_round', { amt: m(sheetUnit * sheet.qty) }) }}</button>
