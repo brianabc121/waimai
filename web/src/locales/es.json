@@ -17438,5 +17438,10 @@
  "onl.support_online": "Soporte en línea",
  "onl.support_ago": "Soporte: {t}",
  "mst.online": "Mostrar cuándo estoy en línea",
- "mst.online_hint": "Desactivado, las tiendas, los repartidores y quienes te escriben por segunda mano o empleo no ven si estás en línea ni cuándo lo estuviste, y tú tampoco lo ves de otros clientes. El soporte de la plataforma sí lo ve."
+ "mst.online_hint": "Desactivado, las tiendas, los repartidores y quienes te escriben por segunda mano o empleo no ven si estás en línea ni cuándo lo estuviste, y tú tampoco lo ves de otros clientes. El soporte de la plataforma sí lo ve.",
+ "mz.color_pick": "Cambiar color",
+ "mz.color_preview": "En los pedidos se ve así",
+ "mz.color_used": "Lo usa «{name}»",
+ "mz.color_saved": "El color de «{name}» se cambió en todas partes.",
+ "mz.color_hint": "Haz clic en el cuadro de color de una zona para cambiarlo. Las etiquetas de zona en pedidos, despacho, la app del repartidor y la toma de pedidos usan este color."
 }

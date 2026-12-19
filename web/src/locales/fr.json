@@ -17438,5 +17438,10 @@
  "onl.support_online": "Support en ligne",
  "onl.support_ago": "Support : {t}",
  "mst.online": "Afficher quand je suis en ligne",
- "mst.online_hint": "Désactivé, les boutiques, les livreurs et les personnes avec qui vous discutez d’occasion ou d’emploi ne voient pas si vous êtes en ligne ni quand vous l’étiez, et vous ne le voyez pas non plus pour les autres clients. Le support de la plateforme le voit toujours."
+ "mst.online_hint": "Désactivé, les boutiques, les livreurs et les personnes avec qui vous discutez d’occasion ou d’emploi ne voient pas si vous êtes en ligne ni quand vous l’étiez, et vous ne le voyez pas non plus pour les autres clients. Le support de la plateforme le voit toujours.",
+ "mz.color_pick": "Changer la couleur",
+ "mz.color_preview": "Sur les commandes :",
+ "mz.color_used": "Utilisée par « {name} »",
+ "mz.color_saved": "La couleur de « {name} » est changée partout où elle apparaît.",
+ "mz.color_hint": "Cliquez sur le carré de couleur d’une zone pour la changer. Les étiquettes de zone des commandes, de la répartition, de l’appli livreur et de la prise de commande utilisent cette couleur."
 }

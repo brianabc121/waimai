@@ -22,6 +22,7 @@ import { valueText, whyText } from '../orderEdit'
 import type { EditQuote, Order, OrderEdit, Storefront, Zone } from '../types'
 import type { Picked } from '../picked'
 import AddrText from './AddrText.vue'
+import ZoneTag from './ZoneTag.vue'
 import PlaceDesk from './PlaceDesk.vue'
 
 const props = defineProps<{ order: Order }>()
@@ -154,6 +155,8 @@ const moneyMoves = computed(() => {
   return !!m && (m.fee_from !== m.fee_to || m.total_from !== m.total_to)
 })
 const zoneName = (z: string) => z || t('oe.m.outside')
+// the area's colour from the delivery map page (docs/MAP_ZONES_DESIGN.md §11)
+const zoneTint = computed(() => zones.value.find(z => z.id === win.value?.zone_id)?.color ?? o.zone_color)
 
 // ---- what changed ----
 const phoneValue = () => {
@@ -266,7 +269,7 @@ const nameOf = (f: string) => visit && f === 'address_line' ? t('oe.home.address
           <section v-if="delivers" class="oe-sec">
             <h3>{{ t('oe.sec.place') }}</h3>
             <div class="field" :class="{ chg: placeChanged }">
-              <span>{{ nameOf('address_line') }}<template v-if="win.zone_name"> · {{ win.zone_name }}</template>
+              <span>{{ nameOf('address_line') }}<template v-if="win.zone_name"> <ZoneTag :name="win.zone_name" :color="zoneTint" /></template>
                 <i v-if="placeChanged">{{ t('oe.was', { s: o.address_line }) }}</i></span>
               <div v-if="!place" class="row between wrap" style="gap:8px">
                 <AddrText :o="o" />
