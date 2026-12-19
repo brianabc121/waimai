@@ -530,7 +530,9 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	}
 	var orderID, memberID int64
 	var token string
+	placed := false // this call placed it (not a retry of one placed)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		placed = false
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
 		if err != nil {
 			return err
@@ -729,10 +731,20 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		if err := idemSave(ctx, tx, scope, idemKey, staffPlaced{OrderID: orderID}); err != nil {
 			return err
 		}
+		placed = true
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
 	})
 	if err != nil {
 		return nil, wrap("place staff order", err)
+	}
+	// the words this staff member wrote, for them to tap next time
+	// (docs/NOTE_MEMORY_DESIGN.md); not what a key sent
+	if placed && actor.Via != "api" {
+		notes := []NoteEntry{{Field: MemOrder, Text: in.Note}, {Field: MemInner, Text: in.StaffNote}}
+		for _, l := range in.Items {
+			notes = append(notes, NoteEntry{Field: MemItem, ItemID: l.ItemID, Text: l.Note})
+		}
+		a.RememberNotes(ctx, NoteOwnerStaff, actor.ID, branchID, notes)
 	}
 	if in.Accept {
 		if _, err := a.Accept(ctx, orderID, 0, actor); err != nil {

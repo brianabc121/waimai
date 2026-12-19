@@ -69,8 +69,9 @@ var keyNeverParts = []string{
 	"/phone-account",
 	// what spends the platform's AI tokens
 	"/assistant/try", "/image-imports", "/translations/retranslate", "/translate",
-	// a person at work: counting the drawer, their own requests
-	"/shift-count", "/requests",
+	// a person at work: counting the drawer, their own requests, the notes
+	// they write often (常用备注)
+	"/shift-count", "/requests", "/note-memory",
 	// managers' codes
 	"/approvals",
 }
