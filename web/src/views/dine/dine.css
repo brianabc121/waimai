@@ -125,10 +125,13 @@
 .dd-modal .mh .price { color: var(--red); font-weight: 800; font-size: 17px; }
 .dd-modal .mh .code, .dd-dt .code, .dd-pi .code { font-size: 11.5px; font-weight: 700; background: var(--ink); color: var(--gold-soft); border-radius: 4px; padding: 0 5px; }
 .dd-modal .mh .x { margin-inline-start: auto; width: 36px; height: 36px; border-radius: 50%; background: #f3e7d4; border: 0; font-size: 16px; color: var(--muted) !important; flex: none; }
+/* what is chosen so far, under the item's name (ItemRows, as the round's line) */
+.dd-modal .mh .msum { flex: 1 1 100%; margin-top: -6px; max-height: 30vh; overflow-y: auto; }
+.dd-modal .mh .msum .line-spec { font-size: 14px; }
+.dd-modal .mh .msum .line-spec-tag, .dd-modal .mh .msum .line-addon-amount { font-size: 12.5px; }
 .dd-modal .mb { padding: 16px 18px; overflow: auto; }
 .dd-modal .mf { padding: 12px 18px 16px; border-top: 1px solid var(--line); display: flex; gap: 12px; align-items: center; flex: none; }
 .dd-modal .mf .dd-big { flex: 1; }
-.dd-modal .mf .sum { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; }
 .dd-modal.dish .mf .dd-big:last-child { flex: 0 0 auto; min-width: 200px; }
 .dd-modal .mpic { height: 130px; background: #f3e7d4 center / cover no-repeat; flex: none; }
 .dd-modal .grp { padding: 4px 0 12px; }
