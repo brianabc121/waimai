@@ -470,6 +470,11 @@ const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status ===
 const canRecordPay = (o: Order) => o.payment_status === 'paid' && o.service_type !== 'dine_in' && !o.platform && can('order.handle')
 const canAdd = (o: Order) => !!o.addon && can('order.manual') && (o.addon.open || addons(o).length > 0)
 const waited = (o: Order) => { void now.value; return minutesSince(o.created_at) }
+// the list's "ordered" cell, on the store's clock: the time to the second on top, the date under it (brian)
+function placedAt(o: Order): { clock: string; date: string } {
+  const s = stamp(o.created_at, o.timezone, true), at = s.lastIndexOf(' ')
+  return at < 0 ? { clock: s, date: '' } : { clock: s.slice(at + 1), date: s.slice(0, at) }
+}
 const accTag = (s: string) => ({ pending: 'warn', accepted: 'info', rejected: 'bad', cancelled: 'bad' }[s] ?? '')
 
 // ---- add-ons (docs/ADD_ON_ORDER_DESIGN.md) ----
@@ -754,7 +759,7 @@ const guideCard = computed(() => {
               <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="ord"
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
                 <td class="order-time">
-                  <time :datetime="o.created_at">{{ stamp(o.created_at, o.timezone, true) }}</time>
+                  <time :datetime="o.created_at" data-testid="ord-time"><span class="order-clock">{{ placedAt(o).clock }}</span><span class="order-date">{{ placedAt(o).date }}</span></time>
                   <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
                   <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
                 </td>
@@ -1225,8 +1230,9 @@ const guideCard = computed(() => {
 .ord.pend:dir(rtl) > :first-child, .ord.sel:dir(rtl) > :first-child { box-shadow: inset -3px 0 0 var(--brand); }
 .order-id { min-width: 132px; font-weight: 400; }
 .order-id > b { display: block; color: var(--brand); overflow-wrap: anywhere; }
-.order-time { min-width: 140px; font-variant-numeric: tabular-nums; }
-.order-time time { white-space: nowrap; }
+.order-time { min-width: 96px; font-variant-numeric: tabular-nums; }
+.order-time time { display: block; white-space: nowrap; }
+.order-time :is(.order-clock, .order-date) { display: block; }
 .order-person { min-width: 92px; overflow-wrap: anywhere; }
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
 .order-zone { display: inline-block; margin-block-end: 3px; padding: 1px 6px; border-radius: 5px;
