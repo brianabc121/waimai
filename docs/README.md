@@ -115,7 +115,7 @@
 
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
-| [MAP_ZONES_DESIGN.md](MAP_ZONES_DESIGN.md) | 商家配送地图（定位店铺、画配送区、重叠选择、防缝） | **已落实** | #15–#18 | 后来改过：顾客端不显示配送区（[CUSTOMER_LOGIN_ADDRESS_DESIGN.md](CUSTOMER_LOGIN_ADDRESS_DESIGN.md) v0.2，PR #40、#44）；下单后换配送区重算配送费，见 [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md) |
+| [MAP_ZONES_DESIGN.md](MAP_ZONES_DESIGN.md) | 商家配送地图（定位店铺、画配送区、重叠选择、防缝） | **已落实** | #15–#18 | 后来改过：顾客端不显示配送区（[CUSTOMER_LOGIN_ADDRESS_DESIGN.md](CUSTOMER_LOGIN_ADDRESS_DESIGN.md) v0.2，PR #40、#44）；下单后换配送区重算配送费，见 [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md)；配送区颜色只在配送地图页设、各处区域标签统一用它（第 11 节，2026-12-20） |
 | [MAP_ZONES_OPTIMIZE.md](MAP_ZONES_OPTIMIZE.md) | 配送地图优化（重叠部分真正切掉、画区时鼠标变笔、图层跟随缩放） | **已落实** | #39、#42、#43 | 还没做：第 3 节没在真的 Google 地图上看过，要在配了密钥的服务器上看 |
 | [DELIVERY_ADDRESS_STATS_DESIGN.md](DELIVERY_ADDRESS_STATS_DESIGN.md) | 客户地址和送餐热力图（商家和平台两页、31 天排行、地图标点） | **已落实** | #94、#95 | 后来改过：按品牌合并或分开看、地图点按品牌上色（PR #148、#149） |
 | [CUSTOMER_LOGIN_ADDRESS_DESIGN.md](CUSTOMER_LOGIN_ADDRESS_DESIGN.md) | 顾客短信登录、收货地址簿、结算页改版、门口照片 | **已落实** | #37、#38、#40、#41 | 后来改过：顾客不再选配送区，去掉“列表选择”模式（PR #44）；登录手机号可选国家或地区区号，不再固定 +63（PR #132）；新增收货地址整页改成先地图选点再填写，见 [ADDRESS_PICK_DESIGN.md](ADDRESS_PICK_DESIGN.md) |
@@ -244,7 +244,7 @@
 | 商家订单详情弹窗 | 进度条、顾客和配送卡片、商品像小票、金额卡、手机铺满整屏 #517（效果图 docs/mockups/order-detail-screens/，原型 order-detail-prototype/）；取消订单、拒单、结束订单、售后的原因弹窗（常用原因点一下就填，替代浏览器自带的输入框，配送调度的“结束订单”也用它）#527；弹窗加宽到 1040、“顾客和配送”下面一条横贯窗口的分割线、商品区块加边框、商品和金额两张卡片加阴影 #529 |
 | 商品详情写法统一 | 规格、加料、口味、备注在各处都照外卖下单表格写：每组一行蓝色小标签，规格口味用“、”连，加料一行一样写“×份数 · 价钱”，备注最后（订单详情弹窗、后厨屏、烹饪进度、员工工作台、小票、复制订单图片、堂食下单（含选规格弹框顶部），顾客购物车、结算、订单详情、扫码点餐、加单确认；共用 web/src/itemRows.ts + views/ItemRows.vue）#519 |
 | 会员 | 会员管理页 #83；会员多地址 #85 |
-| 商家全部订单列表 | 下单时间放第一列、精确到秒 #531 |
+| 商家全部订单列表 | 下单时间放第一列、精确到秒 #531；分两行，时间在上、日期在下 #535 |
 | 商品营销 | 每单限购、每日限购、第二件半价 #169；买赠 #174（金额规则在 PRICING_CHECK.md） |
 | 加料模板 | #119、#124（已被选项模板取代） |
 | 宣传物料和图片 | 点餐页宣传物料区 #45；图片上传裁剪 #49 |

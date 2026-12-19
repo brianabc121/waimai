@@ -17465,5 +17465,10 @@
 "pn.took":"已認出{country}號碼，區號改成 +{dial}",
 "pn.ok.mobile":"{country}手機號",
 "pn.ok.landline":"{country}座機號碼",
-"pn.ok":"{country}號碼"
+"pn.ok":"{country}號碼",
+"mz.color_pick":"改顏色",
+"mz.color_preview":"訂單裡這樣顯示",
+"mz.color_used":"“{name}”在用",
+"mz.color_saved":"“{name}”的顏色已改，各處標籤跟著變。",
+"mz.color_hint":"點區域前面的色塊改顏色。全部訂單、配送調度、騎手、外賣下單裡的區域標籤都用這裡的顏色。"
 }
