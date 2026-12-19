@@ -17452,5 +17452,10 @@
  "pn.took":"Đã nhận ra số của {country}, mã vùng đổi thành +{dial}",
  "pn.ok.mobile":"Số di động {country}",
  "pn.ok.landline":"Số máy bàn {country}",
- "pn.ok":"Số {country}"
+ "pn.ok":"Số {country}",
+ "mz.color_pick":"Đổi màu",
+ "mz.color_preview":"Trên đơn hàng hiển thị thế này",
+ "mz.color_used":"\"{name}\" đang dùng",
+ "mz.color_saved":"Đã đổi màu của \"{name}\", nhãn ở mọi nơi đổi theo.",
+ "mz.color_hint":"Bấm ô màu trước khu vực để đổi màu. Nhãn khu vực trong đơn hàng, điều phối giao hàng, ứng dụng tài xế và trang đặt giao hàng đều dùng màu này."
 }

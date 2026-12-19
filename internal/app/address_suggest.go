@@ -127,8 +127,9 @@ type AddressHint struct {
 	// Mine: this phone number used it before (Kind "mine").
 	Mine bool `json:"mine"`
 	// The delivery area and fee at the pin, when it has one.
-	ZoneName string `json:"zone_name"`
-	Fee      *int64 `json:"fee"`
+	ZoneName  string `json:"zone_name"`
+	ZoneColor string `json:"zone_color"`
+	Fee       *int64 `json:"fee"`
 	// For a place of the book: its id (to report it), whether people use it
 	// often, and how far it is from the point asked about.
 	BookID    int64 `json:"book_id,omitempty"`
@@ -295,7 +296,7 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 		}
 		if hit, _ := matchZone(zones, LatLng{*h.Lat, *h.Lng}, b.ZoneToleranceM); hit != nil {
 			fee := hit.Zone.Fee
-			h.ZoneName, h.Fee = hit.Zone.Name, &fee
+			h.ZoneName, h.ZoneColor, h.Fee = hit.Zone.Name, hit.Zone.Color, &fee
 		}
 		if b.Lat != nil && b.Lng != nil {
 			m := int(math.Round(metresBetween(LatLng{*b.Lat, *b.Lng}, LatLng{*h.Lat, *h.Lng})))

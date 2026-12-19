@@ -309,8 +309,8 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 	must(err)
 	box := func(s, w, n, e float64) app.Polygon { return app.Polygon{{n, w}, {n, e}, {s, e}, {s, w}} }
 	for i, z := range []app.ZoneInput{
-		{Name: "马卡蒂 CBD", NameEn: "Makati CBD", Fee: 4900, Active: true, Polygon: box(14.5480, 121.0150, 14.5600, 121.0280), Color: "#2563eb"},
-		{Name: "萨尔塞多村", NameEn: "Salcedo Village", Fee: 6900, Active: true, Polygon: box(14.5600, 121.0150, 14.5680, 121.0280), Color: "#15803d"},
+		{Name: "马卡蒂 CBD", NameEn: "Makati CBD", Fee: 4900, Active: true, Polygon: box(14.5480, 121.0150, 14.5600, 121.0280), Color: "#2a78d6"},
+		{Name: "萨尔塞多村", NameEn: "Salcedo Village", Fee: 6900, Active: true, Polygon: box(14.5600, 121.0150, 14.5680, 121.0280), Color: "#18794e"},
 		{Name: "BGC", NameEn: "BGC", Fee: 9900, MinOrder: 50000, Active: true, Polygon: box(14.5400, 121.0400, 14.5600, 121.0600), Color: "#7c3aed"},
 	} {
 		z.Sort = i

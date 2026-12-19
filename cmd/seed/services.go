@@ -223,7 +223,7 @@ func seedClean(ctx context.Context, a *app.App) {
 	sys := app.Actor{Type: "system"}
 	_, err := a.SaveModes(ctx, bid, []string{"home"}, sys)
 	must(err)
-	_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "马卡蒂", NameEn: "Makati", Fee: 10000, Active: true, Color: "#2563eb",
+	_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "马卡蒂", NameEn: "Makati", Fee: 10000, Active: true, Color: "#2a78d6",
 		Polygon: app.Polygon{{14.5800, 121.0000}, {14.5800, 121.0500}, {14.5350, 121.0500}, {14.5350, 121.0000}}})
 	must(err)
 	_, err = a.AddServiceExamples(ctx, bid, "services", sys)

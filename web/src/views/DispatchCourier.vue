@@ -10,6 +10,7 @@ import { addrText } from '../place'
 import type { Order } from '../types'
 import '../dispatch'
 import HandoffCheckRow from './HandoffCheckRow.vue'
+import ZoneTag from './ZoneTag.vue'
 import { checkText, isCheckError } from '../handoffStaff'
 
 // check: the store checks the ticket before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §6.1, 图 05): the staff
@@ -91,7 +92,7 @@ async function send() {
         <label><span class="cr-l">{{ t('dsp.cr.fee') }}</span>
           <input v-model="fee" class="input fee" inputmode="decimal" placeholder="0.00" data-testid="dp-courier-fee"></label>
         <div class="cr-card">
-          <div><span v-if="order.zone_name" class="d-zone">{{ order.zone_name }}</span> <b>{{ order.address_line }}</b><template v-if="order.address_unit"> · {{ t('of.address_unit') }} {{ order.address_unit }}</template></div>
+          <div><ZoneTag v-if="order.zone_name" class="d-zone" :name="order.zone_name" :color="order.zone_color" /> <b>{{ order.address_line }}</b><template v-if="order.address_unit"> · {{ t('of.address_unit') }} {{ order.address_unit }}</template></div>
           <div class="muted small">{{ order.customer_name }} · {{ order.contact_phone || order.customer_phone }} ·
             <span class="d-paid">{{ t('dsp.paid') }}</span></div>
           <button type="button" class="lnk" data-testid="dp-courier-copy" @click="copy">{{ copied ? t('dsp.cr.copied') : t('dsp.cr.copy') }}</button>
@@ -130,7 +131,7 @@ label .input.fee { max-width: 160px; }
 .cr-used button { font: inherit; font-size: 12.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: inherit; cursor: pointer; }
 .cr-used button.on { border-color: var(--brand); color: var(--brand); font-weight: 700; }
 .cr-card { border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; display: grid; gap: 4px; font-size: 13.5px; }
-.d-zone { font-size: 11px; font-weight: 800; color: #fff; background: #2f6d4f; border-radius: 5px; padding: 0 5px; }
+.d-zone { font-size: 11px; font-weight: 800; padding: 0 5px; }
 .d-paid { font-size: 11.5px; font-weight: 700; color: #1d7a46; background: #e3f4ea; border-radius: 9px; padding: 0 7px; white-space: nowrap; }
 .lnk { justify-self: start; background: none; border: 0; padding: 0; color: var(--d-blue, #2f5f8a); font: inherit; font-size: 12.5px; cursor: pointer; }
 .d-alert.warn { margin: 0; background: #fff4d6; color: #7a5200; border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }

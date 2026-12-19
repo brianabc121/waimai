@@ -52,7 +52,7 @@ func seedParcelStore(ctx context.Context, a *app.App) {
 	parcelChecked(ctx, a, bid, "91440111MA5")
 	_, err = a.SaveStoreParcelRule(ctx, bid, 0, app.StoreParcelRule{Name: "整箱香烟、酒", Note: "我们的线路都不收，零散几条也不收"}, sys)
 	must(err)
-	_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "大马尼拉", NameEn: "Metro Manila", Fee: 15000, Active: true, Color: "#2563eb",
+	_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "大马尼拉", NameEn: "Metro Manila", Fee: 15000, Active: true, Color: "#2a78d6",
 		Polygon: app.Polygon{{14.7600, 120.9300}, {14.7600, 121.1300}, {14.4000, 121.1300}, {14.4000, 120.9300}}})
 	must(err)
 	_, err = a.SaveParcelSettings(ctx, bid, app.ParcelSettings{FreeDays: 30, PerDay: 500, MaxDays: 90, QuoteDays: 7, CnyRate: 7500,
