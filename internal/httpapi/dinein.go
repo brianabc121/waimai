@@ -88,15 +88,20 @@ func (s *Server) openTable(c *gin.Context) {
 	var in struct {
 		Guests int      `json:"guests"`
 		Tags   []string `json:"tags"`
+		// HandTags are those of Tags written by hand (其他), kept for this
+		// staff member to tap next time (docs/NOTE_MEMORY_DESIGN.md Q13)
+		HandTags []string `json:"hand_tags"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	bill, err := s.App.OpenTable(c, id, in.Guests, in.Tags, staffActor(c))
+	actor := staffActor(c)
+	bill, err := s.App.OpenTable(c, id, in.Guests, in.Tags, actor)
 	if err != nil {
 		fail(c, err)
 		return
 	}
+	s.App.RememberTableNotes(c, actor, bill, in.HandTags)
 	c.JSON(200, bill)
 }
 
