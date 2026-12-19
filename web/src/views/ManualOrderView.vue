@@ -46,6 +46,10 @@ import SummaryDiscountTip from './manual/SummaryDiscountTip.vue'
 import { useLineReorder } from './manual/useLineReorder'
 import { copyPicture, drawOrderPicture, pictureFile, stamp, totalLines, type PicLine, type PicRow } from './manual/orderImage'
 import { itemNote, notePlaceholder, presets, rule, tagRule, tagsMissing, toggleTag } from '../notes'
+import { memSections, memShown } from '../noteMemory'
+import { forgetStaffNote, loadStaffMemory, staffMemory } from '../staffMemory'
+import NoteMemoryChips from './NoteMemoryChips.vue'
+import NoteMemoryManage from './NoteMemoryManage.vue'
 import '../optionTemplates'
 import { deliveryBrands, useBrandPick } from '../brands'
 import { keepGet, keepSet } from '../keep'
@@ -242,6 +246,17 @@ function copyLine(l: Line) {
 }
 // Free choices and the item note can both be edited in the line's details.
 const noteMax = (it: Item) => itemNote(it)?.max_chars ?? 50
+// 常用 (docs/NOTE_MEMORY_DESIGN.md §6.2): this staff member's own words, the
+// same list as at the dine-in desk; the store's tags are chips of their own
+const freeTagNames = (it: Item) => inlineTags(it).filter(g => g.free).flatMap(g => g.tags.flatMap(x => [x.name, mn(x)]))
+const lineMine = (l: Line) => memShown(staffMemory.value, 'item', { itemId: l.item.id, skip: freeTagNames(l.item) })
+const orderMine = computed(() => memShown(staffMemory.value, 'order', { skip: manualNotes.value.flatMap(g => g.tags.flatMap(x => [x.name, mn(x)])) }))
+const innerMine = computed(() => memShown(staffMemory.value, 'inner'))
+const memItem = ref<Item | null>(null)
+const memOpen = ref(false)
+const memList = computed(() => memSections(staffMemory.value, ['item', 'round', 'table', 'order', 'inner'], memItem.value?.id))
+function openMem(it: Item | null) { memItem.value = it; memOpen.value = true }
+onMounted(() => { void loadStaffMemory() })
 function noteMatch(l: Line) {
   const q = l.note.trim().toLowerCase()
   if (!q) return null
@@ -1431,6 +1446,7 @@ async function placeNew(): Promise<void> {
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
     tellPasted()
+    void loadStaffMemory() // what was written just now is a tap away next time
     if (adjust.value) approval.value = ''
     const text = message(r.order, r.access_token)
     done.value = { order: r.order, token: r.access_token, text }
@@ -1630,6 +1646,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       <span :id="'mo-item-note-hint-' + l.key">{{ t('vo.item_note_hint') }}</span></div>
                     <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="t('ot.tags')"
                       :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" :single-choice="!g.multi || g.max_select === 1" @choose="l.tags = toggleTag(l.tags, g, $event)" />
+                    <NoteMemoryChips v-model="l.note" manage :mine="lineMine(l)" :max="noteMax(l.item)" data-testid="mo-item-mem" @manage="openMem(l.item)" />
                     <input :id="'mo-item-note-' + l.key" v-model="l.note" class="note-in" :placeholder="notePlaceholder(itemNote(l.item))" :maxlength="noteMax(l.item)"
                       :aria-describedby="'mo-item-note-hint-' + l.key"
                       data-testid="mo-note-in" @keydown.enter.prevent="noteEnter(l)" />
@@ -1903,7 +1920,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
               <div v-if="manualNotes.length" class="sec top"><span class="k"></span>
                 <NotePicker v-model="orderTags" class="grow" :groups="manualNotes" data-testid="mo-order-notes" /></div>
+              <div v-if="orderMine.length" class="sec top" data-testid="mo-order-mem"><span class="k"></span>
+                <NoteMemoryChips v-model="orderNote" class="grow" manage :mine="orderMine" :max="300" @manage="openMem(null)" /></div>
               <div class="sec"><span class="k">{{ t('vo.staff_note') }}</span><input v-model="staffNote" class="inp" maxlength="300" data-testid="mo-staff-note" :placeholder="t('vo.staff_note_ph')" /></div>
+              <div v-if="innerMine.length" class="sec top" data-testid="mo-staff-mem"><span class="k"></span>
+                <NoteMemoryChips v-model="staffNote" class="grow" manage :mine="innerMine" :max="300" @manage="openMem(null)" /></div>
             </div>
           </template>
           <div class="form-group pick-area">
@@ -2045,6 +2066,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </div>
       </div>
     </div>
+    <!-- this staff member's own 常用备注 (docs/NOTE_MEMORY_DESIGN.md §7) -->
+    <NoteMemoryManage v-if="memOpen" :title="t('nm.title_staff')" :sub="t('nm.sub_staff')" :foot="t('nm.foot_staff')" :sections="memList"
+      :item-name="memItem ? mn(memItem) : ''" @close="memOpen = false" @forget="forgetStaffNote" />
   </div>
 </template>
 

@@ -15,7 +15,7 @@ import BrandTag from './brands/BrandTag.vue'
 import MxIcon from './MxIcon.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
@@ -60,6 +60,8 @@ import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import OrderChangeLog from './OrderChangeLog.vue'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
+import ReasonSheet from './ReasonSheet.vue'
+import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
@@ -346,29 +348,48 @@ async function handRider(o: Order) {
   await refreshNow()
 }
 
-// reasonOf asks why: null when the person cancelled or left it empty where
-// it is needed.
-function reasonOf(required: boolean, label = 'reason'): string | null {
-  const r = prompt(t(label))
-  if (r === null) return null
-  if (required && !r.trim()) { error.value = t('reason_required'); return null }
-  return r
+// Why, asked in the page's own dialog (ReasonSheet): the order, the common
+// reasons to tap, the box. then runs once it is given; closing the dialog
+// does nothing.
+interface ReasonAsk { kind: ReasonKind; title: string; no: string; sub: string; label: string; picks: string[]
+  required: boolean; seen: boolean; goText: string; tone: 'bad' | 'primary'; then: (reason: string) => void }
+const reasonAsk = ref<ReasonAsk | null>(null)
+function askReason(o: Order, kind: ReasonKind, then: (reason: string) => void, approve = false) {
+  const platform = !!o.platform
+  const aftersale = kind === 'resolve' || kind === 'decline'
+  reasonAsk.value = {
+    kind, no: o.public_no, sub: money(o.totals.total, o.currency), then,
+    title: kind === 'cancel' ? t(platform ? 'po.o.cancel' : 'cancel_order') : kind === 'reject' ? t('reject')
+      : kind === 'close' ? t('close_failed') : t(kind === 'resolve' ? 'rs.t_resolve' : 'rs.t_decline'),
+    label: aftersale ? t(kind === 'resolve' ? 'as.d.how' : 'as.d.why') : t('reason'),
+    picks: reasonPicks(kind, o.service_type),
+    required: kind !== 'resolve',
+    // the platform's customers read the platform; after-sales says it in its label
+    seen: !platform && !aftersale,
+    goText: approve ? t('rs.go_approve') : t(kind === 'cancel' ? (platform ? 'rs.go_platform' : 'rs.go_cancel') : 'rs.go_' + kind),
+    tone: kind === 'resolve' ? 'primary' : 'bad',
+  }
+}
+function reasonGiven(reason: string) {
+  const a = reasonAsk.value
+  reasonAsk.value = null
+  a?.then(reason)
+  // a manager's approval follows in the same layer: it gets the focus the dialog had
+  if (approving.value) void nextTick(() => sheetLayer.value?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea')?.focus())
 }
 function withReason(o: Order, action: 'reject' | 'cancel') {
-  const reason = reasonOf(true)
-  if (reason !== null) void act(o, action, { reason })
+  askReason(o, action, reason => void act(o, action, { reason }))
 }
 // With a manager's approval: the reason first, then the manager, for the
-// order on screen when asked. A prompt cancelled costs no approval, and an
+// order on screen when asked. A dialog closed costs no approval, and an
 // order that left the list meanwhile is still the one done (review 5b80f72
 // F02-29).
 function cancelApproved(o: Order) {
-  const reason = reasonOf(true)
-  if (reason !== null) askApproval('order.cancel', t('cancel_order'), h => void act(o, 'cancel', { reason }, h))
+  askReason(o, 'cancel', reason => askApproval('order.cancel', t('cancel_order'), h => void act(o, 'cancel', { reason }, h)), true)
 }
 function aftersaleApproved(o: Order, status: 'resolved' | 'declined') {
-  const reply = reasonOf(status === 'declined', status === 'resolved' ? 'as.d.how' : 'as.d.why')
-  if (reply !== null) askApproval('order.aftersale', t(status === 'resolved' ? 'as.d.resolve' : 'as.d.decline'), h => void act(o, 'aftersale', { status, reply }, h))
+  askReason(o, status === 'resolved' ? 'resolve' : 'decline',
+    reply => askApproval('order.aftersale', t(status === 'resolved' ? 'as.d.resolve' : 'as.d.decline'), h => void act(o, 'aftersale', { status, reply }, h)), true)
 }
 
 // What this role may not do, a manager approves on the spot (docs/STAFF_ACCESS_DESIGN.md §7).
@@ -431,16 +452,12 @@ function redeliver(o: Order) {
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
 function closeFailed(o: Order) {
-  const reason = prompt(t('reason'))
-  if (reason === null) return
-  if (!reason.trim()) { error.value = t('reason_required'); return }
-  void act(o, 'close-failed', { reason })
+  askReason(o, 'close', reason => void act(o, 'close-failed', { reason }))
 }
 // The customer's after-sales request: the desk settles it with the customer
 // (orders are paid in cash) and records what was agreed.
 function aftersale(o: Order, status: 'resolved' | 'declined') {
-  const reply = reasonOf(status === 'declined', status === 'resolved' ? 'as.d.how' : 'as.d.why')
-  if (reply !== null) void act(o, 'aftersale', { status, reply })
+  askReason(o, status === 'resolved' ? 'resolve' : 'decline', reply => void act(o, 'aftersale', { status, reply }))
 }
 const canCancel = (o: Order) => o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
 // a rider only once it is packed (brian 2026-12-16, docs/DISPATCH_DESIGN.md §7.3)
@@ -581,7 +598,7 @@ function stepsOf(o: Order): Step[] | null {
 }
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
-const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || voidDone.value || editing.value || hc.sheet.value ||
+const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
   (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
@@ -1143,6 +1160,9 @@ const guideCard = computed(() => {
         </div>
       </div>
       <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+      <ReasonSheet v-if="reasonAsk" :key="reasonAsk.kind + reasonAsk.no" :title="reasonAsk.title" :no="reasonAsk.no" :sub="reasonAsk.sub" :label="reasonAsk.label"
+        :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
+        @done="reasonGiven" @close="reasonAsk = null" />
       <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
       <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
     </div>
