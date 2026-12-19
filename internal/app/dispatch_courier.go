@@ -16,14 +16,16 @@ import (
 // same way, and how busy the store is.
 
 // CourierJob is an order sent with a courier app (Q13): booked in that app
-// by the staff and written down here. Fee is what the courier charged the
-// store, for reference only: no part of the order, the takings, the bills
-// or the drawer (PS5).
+// by the staff and written down here (§23): Service is the platform's name
+// as typed (any, no list: the platforms differ by country), Rider who came
+// for the bag (name, phone, plate, as typed), TrackURL the courier's link.
+// Fee is what the courier charged the store, 0 when not typed, for reference
+// only: no part of the order, the takings, the bills or the drawer (PS5).
 type CourierJob struct {
 	ID        int64      `json:"id"`
 	OrderID   int64      `json:"order_id"`
 	Service   string     `json:"service"`
-	Ref       string     `json:"ref"`
+	Rider     string     `json:"rider"`
 	TrackURL  string     `json:"track_url"`
 	Fee       int64      `json:"fee"`
 	Currency  string     `json:"currency"`
@@ -33,10 +35,12 @@ type CourierJob struct {
 	EndedAt   *time.Time `json:"ended_at"`
 }
 
-// CourierInput is what the staff typed when they booked the courier.
+// CourierInput is what the staff typed when they booked the courier: the
+// platform's name (required), who came for it and the tracking link (may be
+// left out), the fee (may be left out: 0).
 type CourierInput struct {
 	Service  string `json:"service"`
-	Ref      string `json:"ref"`
+	Rider    string `json:"rider"`
 	TrackURL string `json:"track_url"`
 	Fee      *int64 `json:"fee"`
 	// CheckDigits: the last 3 digits of the order number on the bag's
@@ -48,29 +52,32 @@ type CourierInput struct {
 const courierFeeMax = 10_000_000
 
 func (in *CourierInput) check() error {
-	in.Service, in.Ref, in.TrackURL = strings.TrimSpace(in.Service), strings.TrimSpace(in.Ref), strings.TrimSpace(in.TrackURL)
+	in.Service, in.Rider, in.TrackURL = strings.TrimSpace(in.Service), strings.TrimSpace(in.Rider), strings.TrimSpace(in.TrackURL)
 	switch {
 	case in.Service == "" || utf8.RuneCountInString(in.Service) > 40:
-		return ErrValidation("say which courier: 1 to 40 characters")
-	case utf8.RuneCountInString(in.Ref) > 60:
-		return ErrValidation("the courier's order number is at most 60 characters")
+		return ErrValidation("type the courier platform's name: 1 to 40 characters")
+	case utf8.RuneCountInString(in.Rider) > 100:
+		return ErrValidation("who came for it is at most 100 characters")
 	case len(in.TrackURL) > 500:
 		return ErrValidation("the tracking link is at most 500 characters")
 	case in.TrackURL != "" && !strings.HasPrefix(in.TrackURL, "https://") && !strings.HasPrefix(in.TrackURL, "http://"):
 		return ErrValidation("the tracking link starts with https://")
-	case in.Fee == nil:
-		return ErrValidation("type what the courier charges, 0 when not known")
-	case *in.Fee < 0 || *in.Fee > courierFeeMax:
+	case in.Fee != nil && (*in.Fee < 0 || *in.Fee > courierFeeMax):
 		return ErrValidation("the courier's fee is 0 or more")
+	}
+	if in.Fee == nil {
+		// not typed: nothing to put in the reconciliation's reference line
+		zero := int64(0)
+		in.Fee = &zero
 	}
 	return nil
 }
 
-const courierCols = `id, order_id, service, ref, track_url, fee, currency, status, note, created_at, ended_at`
+const courierCols = `id, order_id, service, rider, track_url, fee, currency, status, note, created_at, ended_at`
 
 func scanCourier(row pgx.Row) (*CourierJob, error) {
 	var j CourierJob
-	err := row.Scan(&j.ID, &j.OrderID, &j.Service, &j.Ref, &j.TrackURL, &j.Fee, &j.Currency, &j.Status, &j.Note,
+	err := row.Scan(&j.ID, &j.OrderID, &j.Service, &j.Rider, &j.TrackURL, &j.Fee, &j.Currency, &j.Status, &j.Note,
 		&j.CreatedAt, &j.EndedAt)
 	return &j, err
 }
@@ -106,7 +113,7 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 		if j, err := activeCourier(ctx, tx, o.ID); err != nil {
 			return err
 		} else if j != nil {
-			if j.Service == in.Service && j.Ref == in.Ref {
+			if j.Service == in.Service && j.Rider == in.Rider {
 				return nil
 			}
 			return Err(http.StatusConflict, "COURIER_ALREADY", "a courier has this order already")
@@ -140,8 +147,8 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 		if err := a.endPendingAddons(ctx, tx, o.ID, "expired"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, ref, track_url, fee, currency, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, o.BranchID, o.ID, in.Service, in.Ref, in.TrackURL, *in.Fee, currency, actor.ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, rider, track_url, fee, currency, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, o.BranchID, o.ID, in.Service, in.Rider, in.TrackURL, *in.Fee, currency, actor.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='out_for_delivery', handed_off_at=now(),
@@ -149,7 +156,7 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 			return err
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.handed", map[string]any{
-			"service": in.Service, "ref": in.Ref, "fee": *in.Fee}); err != nil {
+			"service": in.Service, "rider": in.Rider, "fee": *in.Fee}); err != nil {
 			return err
 		}
 		if err := a.notifyCustomer(ctx, tx, o.ID, "out_for_delivery"); err != nil {
@@ -197,7 +204,7 @@ func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Ord
 			j.ID, actor.ID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, o.BranchID, o.ID, actor, "courier.done", map[string]any{"service": j.Service, "ref": j.Ref})
+		return audit(ctx, tx, o.BranchID, o.ID, actor, "courier.done", map[string]any{"service": j.Service, "rider": j.Rider})
 	})
 }
 
@@ -243,7 +250,7 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 			return err
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.cancelled", map[string]any{
-			"service": j.Service, "ref": j.Ref, "fee": newFee, "fee_was": j.Fee, "note": note}); err != nil {
+			"service": j.Service, "rider": j.Rider, "fee": newFee, "fee_was": j.Fee, "note": note}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
@@ -264,6 +271,26 @@ func couriersOn(ctx context.Context, q Querier, branchID int64) (map[int64]*Cour
 			return nil, err
 		}
 		out[j.OrderID] = j
+	}
+	return out, rows.Err()
+}
+
+// courierNames are the courier platforms a store typed before, the last
+// used first, at most 6 (§23).
+func courierNames(ctx context.Context, q Querier, branchID int64) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT service FROM courier_jobs WHERE branch_id=$1
+		GROUP BY service ORDER BY max(id) DESC LIMIT 6`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
 	}
 	return out, rows.Err()
 }

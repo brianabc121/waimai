@@ -331,7 +331,7 @@ func TestCourierOverHTTP(t *testing.T) {
 	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", unpaid), map[string]any{})
 	packed(t, unpaid)
 
-	in := map[string]any{"service": "Lalamove", "ref": "LLM-1", "track_url": "https://share.lalamove.com/1", "fee": 9500}
+	in := map[string]any{"service": "Lalamove", "rider": "Rico 0917 555 0101", "track_url": "https://share.lalamove.com/1", "fee": 9500}
 	url := func(id int64, s string) string { return fmt.Sprintf("/merchant/orders/%d/courier%s", id, s) }
 	kitchen.want(403, "FORBIDDEN", "POST", url(paid, ""), in)
 	// the bag's ticket first (docs/HANDOFF_CHECK_DESIGN.md §6.3)
@@ -344,15 +344,18 @@ func TestCourierOverHTTP(t *testing.T) {
 		return m
 	}
 	desk.want(409, "NOT_PAID", "POST", url(unpaid, ""), with(unpaid))
-	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": "Lalamove"})
+	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": " ", "check_digits": ticketTail(a, ctx, paid)})
 	o := desk.want(200, "", "POST", url(paid, ""), with(paid))
 	if o["fulfillment_status"] != "out_for_delivery" {
 		t.Fatalf("handed %v", o["fulfillment_status"])
 	}
 	b := desk.want(200, "", "GET", board, nil)
 	j, _ := b["couriers"].(map[string]any)[fmt.Sprint(paid)].(map[string]any)
-	if j == nil || j["fee"].(float64) != 9500 || j["service"] != "Lalamove" {
+	if j == nil || j["fee"].(float64) != 9500 || j["service"] != "Lalamove" || j["rider"] != "Rico 0917 555 0101" {
 		t.Fatalf("the board's couriers %v", b["couriers"])
+	}
+	if names, _ := b["courier_names"].([]any); len(names) != 1 || names[0] != "Lalamove" {
+		t.Fatalf("the names typed before %v", b["courier_names"])
 	}
 	o = desk.want(200, "", "POST", url(paid, "/done"), nil)
 	if o["fulfillment_status"] != "delivered" || o["payment_status"] != "paid" {

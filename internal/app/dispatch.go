@@ -689,6 +689,9 @@ type DispatchBoard struct {
 	Couriers map[int64]*CourierJob `json:"couriers"`
 	Near     map[int64]NearOrder   `json:"near"`
 	Busy     DispatchBusy          `json:"busy"`
+	// CourierNames: the courier platforms this store typed before, the last
+	// used first (§23): one tap in the courier's form instead of typing.
+	CourierNames []string `json:"courier_names"`
 	// Float is the store's change float for riders (LQ8, Q14, Q15).
 	Float *FloatSettings `json:"float"`
 	// Pending: orders not accepted yet; DeliveredToday: delivered since
@@ -784,6 +787,9 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 		b.Riders[i].TripChange = change[b.Riders[i].ID]
 	}
 	if b.Couriers, err = couriersOn(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	if b.CourierNames, err = courierNames(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
 	if b.Near, err = nearOrders(ctx, a.DB, branchID); err != nil {

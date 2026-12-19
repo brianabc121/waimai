@@ -312,10 +312,12 @@ function courierDone(o: Order) {
 function courierCancel(o: Order) {
   const c = courierOf(o)
   if (!c) return
+  // no fee written down: nothing to ask, the fee stays 0
+  if (!c.fee) { if (confirm(t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }))) void courierAct(o, 'cancel', {}); return }
   const s = prompt(t('dsp.cr.cancel_q', { s: c.service, no: o.public_no }), (c.fee / 100).toFixed(2))
   if (s === null) return
   const fee = toMinor(s)
-  if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.need'); return }
+  if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.bad_fee'); return }
   void courierAct(o, 'cancel', { fee })
 }
 async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string, unknown>) {
@@ -624,7 +626,7 @@ const when = (iso: string) => whenText(iso, tz.value)
           <div class="d-body">
             <template v-for="g in shownGroups" :key="g.id">
               <div class="d-gh" :class="{ cr: g.courier }" :data-group="g.name" :data-courier="g.courier">
-                <b>{{ g.name }}</b><span class="d-gseq" data-testid="dp-group-seq">{{ g.orders.map(seqText).filter(Boolean).join(' ') }}</span><span v-if="g.courier" class="m">{{ t('dsp.cr.group_meta', { n: g.orders.length, fee: money(g.fee, cur) }) }}</span>
+                <b>{{ g.name }}</b><span class="d-gseq" data-testid="dp-group-seq">{{ g.orders.map(seqText).filter(Boolean).join(' ') }}</span><span v-if="g.courier" class="m">{{ g.fee ? t('dsp.cr.group_meta', { n: g.orders.length, fee: money(g.fee, cur) }) : t('dsp.recon.courier_n', { n: g.orders.length }) }}</span>
                 <span v-else class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
@@ -646,7 +648,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
                   <span v-if="o.fulfillment_status === 'arrived'" class="d-tg blue">{{ t('dsp.arrived', { n: minsFrom(o.delivery?.arrived_at, now) }) }}</span>
                   <span v-if="atStore.has(o.id)" class="d-tg">{{ t('dsp.at_store') }}</span>
-                  <span v-if="courierOf(o)" class="d-cr" data-testid="dp-courier-ref">{{ courierOf(o)!.ref }}<a v-if="courierOf(o)!.track_url" :href="courierOf(o)!.track_url" target="_blank" rel="noopener noreferrer"> · {{ t('dsp.cr.track_link') }} ↗</a></span></span>
+                  <span v-if="courierOf(o)" class="d-cr" data-testid="dp-courier-rider">{{ courierOf(o)!.rider }}<a v-if="courierOf(o)!.track_url" :href="courierOf(o)!.track_url" target="_blank" rel="noopener noreferrer"><template v-if="courierOf(o)!.rider"> · </template>{{ t('dsp.cr.track_link') }} ↗</a></span></span>
                 <span class="d-due"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
                   <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
                 </div>
@@ -692,7 +694,7 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
     </div>
 
-    <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" :check="!!board?.handoff_check" @close="couriering = false" @done="courierSent" />
+    <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" :check="!!board?.handoff_check" :names="board?.courier_names ?? []" @close="couriering = false" @done="courierSent" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
     <ReasonSheet v-if="closing" :key="'rs' + closing.id" :title="t('close_failed')" :no="closing.public_no" :sub="money(closing.totals.total, closing.currency)"
       :label="t('reason')" :picks="reasonPicks('close', closing.service_type)" required seen :go-text="t('rs.go_close')" @done="closeGiven" @close="closing = null" />
@@ -836,6 +838,14 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-big { background: var(--bg); border-radius: 14px; width: min(1280px, 100%); max-height: 92vh; overflow: auto; position: relative; }
 .d-big .x { position: sticky; top: 8px; float: right; margin: 8px; z-index: 2; border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; }
 
+/* a computer: the three columns reach the bottom of the screen however few orders there are, each scrolling
+   inside (brian 2026-12-20: a big empty space under them); a short window keeps them at least 420 px */
+@media (min-width: 901px) {
+  .dsp .page { display: flex; flex-direction: column; box-sizing: border-box; height: calc(100dvh - var(--shell-top, 0px)); }
+  .d-cols { flex: 1 1 0; min-height: 420px; grid-template-rows: minmax(0, 1fr); }
+  .d-col { min-height: 0; }
+  .d-body { min-height: 0; max-height: none; }
+}
 @media (max-width: 900px) {
   .d-cols { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
   .c-right { grid-column: 1 / -1; }
