@@ -21,6 +21,7 @@ import '../../brands'
 import { latest } from '../../retry'
 import './cardAdmin'
 import { useLive } from '../../live'
+import PresenceText from '../im/PresenceText.vue'
 import { typingAt, typingIn, typingOf, typingText } from '../../im/typing'
 
 extend({
@@ -58,7 +59,7 @@ async function load() {
     list.value = r.list
     // keep the "read" mark of the open conversation current
     const row = r.list.chats.find(c => c.party === party.value)
-    if (row && loaded.value?.party === row.party) loaded.value.peer_read_at = row.peer_read_at
+    if (row && loaded.value?.party === row.party) { loaded.value.peer_read_at = row.peer_read_at; loaded.value.presence = row.presence }
   } catch (e) { error.value = (e as Error).message }
 }
 let typing = 0
@@ -183,7 +184,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
       <div v-if="list && !list.chats.length" class="asp-empty" data-testid="as-empty">{{ t('as.none') }}</div>
       <button v-for="r in list?.chats ?? []" :key="r.id" class="asp-row" :class="{ on: r.party === party }" data-testid="as-row" :data-party="r.party"
         @click="router.push({ query: { party: r.party } })">
-        <span class="asp-ava" :class="r.kind">{{ name(r).slice(0, 1) }}</span>
+        <span class="asp-ava" :class="r.kind">{{ name(r).slice(0, 1) }}<i v-if="r.presence?.online" class="ix-on" data-testid="as-row-online" aria-hidden="true"></i></span>
         <span class="grow">
           <span class="row between"><b>{{ name(r) }}<template v-if="r.kind === 'customer' && r.phone_tail"> · {{ r.phone_tail }}</template></b><span class="small muted">{{ day(r.last_at) }}</span></span>
           <span class="row between"><span v-if="typingIn(`support:${r.party}`)" class="last ix-typing" data-testid="as-row-typing">{{ typingText(typingIn(`support:${r.party}`), true) }}</span><span v-else class="last">{{ last(r) }}</span><i v-if="r.unread" class="num" data-testid="as-row-unread">{{ r.unread > 99 ? '99+' : r.unread }}</i></span>
@@ -211,6 +212,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
           <span v-if="detail.brand_name" class="asp-brand" data-testid="as-brand" :style="{ background: detail.brand_color || '#a02c20' }">{{ detail.brand_name }}</span>
           <span v-if="detail.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
           <span v-if="theyType" class="small ix-typing" data-testid="as-typing">{{ typingText(theyType, true) }}</span>
+          <span v-else-if="detail.presence" class="small"><PresenceText :p="detail.presence" :who="detail.kind === 'store' ? 'store' : ''" /></span>
           <button class="btn small asp-resolve" data-testid="as-resolve" :disabled="!detail.id" @click="resolve">{{ t(detail.resolved_at ? 'as.reopen' : 'as.resolve') }}</button>
         </header>
         <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order :remembered="topFacts(memories)"
@@ -282,7 +284,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
 .asp-row .grow > .row { min-width: 0; }
 .asp-row .last { flex: 1; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .asp-row .num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; flex: none; }
-.asp-ava { width: 42px; height: 42px; border-radius: 50%; background: #1971c2; color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
+.asp-ava { position: relative; width: 42px; height: 42px; border-radius: 50%; background: #1971c2; color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
 .asp-ava.store { border-radius: 12px; background: var(--brand); }
 .asp-empty { color: var(--muted); text-align: center; padding: 48px 20px; font-size: 14px; }
 .asp-shared { font-size: 12px; color: #a3a9b2; text-align: center; padding: 14px; }

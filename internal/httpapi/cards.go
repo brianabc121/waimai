@@ -257,6 +257,7 @@ func (s *Server) customerSetMessageSettings(c *gin.Context) {
 	var in struct {
 		PromoOn     *bool `json:"promo_on"`
 		PushPreview *bool `json:"push_preview"`
+		ShowOnline  *bool `json:"show_online"`
 	}
 	if !ok || !bind(c, &in) {
 		return
@@ -269,6 +270,12 @@ func (s *Server) customerSetMessageSettings(c *gin.Context) {
 	}
 	if in.PushPreview != nil {
 		if err := s.App.SetPushPreview(c, cu.ID, *in.PushPreview); err != nil {
+			reply(c, nil, err)
+			return
+		}
+	}
+	if in.ShowOnline != nil {
+		if err := s.App.SetShowOnline(c, cu.ID, *in.ShowOnline); err != nil {
 			reply(c, nil, err)
 			return
 		}

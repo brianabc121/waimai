@@ -16,6 +16,7 @@ import { clientId } from '../../riderChat'
 import JobReport from './JobReport.vue'
 import MsgMeta from '../im/MsgMeta.vue'
 import JumpDown from '../im/JumpDown.vue'
+import PresenceText from '../im/PresenceText.vue'
 import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import ConvFindBar from '../im/ConvFindBar.vue'
 import { dayLabel, layout } from '../../im/msgs'
@@ -176,7 +177,7 @@ function key(e: KeyboardEvent) {
     <div class="dhead small">
       <span v-if="!deal.open" class="muted">{{ t('dl.closed') }}</span>
       <span v-else-if="theyType" class="ix-typing" data-testid="deal-typing">{{ typingText(theyType, side === 'store') }}</span>
-      <span v-else-if="deal.closes_at" class="muted">{{ t('dl.closes', { day: dayOf(deal.closes_at) }) }}</span>
+      <span v-else-if="deal.presence || deal.closes_at" class="muted"><PresenceText :p="deal.presence" /><template v-if="deal.presence && deal.closes_at"> · </template><template v-if="deal.closes_at">{{ t('dl.closes', { day: dayOf(deal.closes_at) }) }}</template></span>
       <span v-else></span>
       <span class="dtools">
         <button v-if="findIn" type="button" class="btn link small" data-testid="chat-find" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" @click="searching = !searching">

@@ -3,7 +3,8 @@
 // A person's posts decide which identities they have; they switch between
 // "in store" (their stations, the packing counter) and "rider" (deliveries).
 import LangButton from './LangButton.vue'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { dropHere, keepHere } from '../presence'
 import { useRoute, useRouter } from 'vue-router'
 import { locale, pick, setLocale, t } from '../i18n'
 import { currentRole, identities, logout, session, type Identity } from '../session'
@@ -40,6 +41,9 @@ import { loadWorkShifts, workShifts } from '../workShifts'
 
 const router = useRouter()
 const route = useRoute()
+// 在线 (docs/IM_UX_DESIGN.md §6.18): the customer of an order sees its rider online
+onMounted(() => keepHere('/work/presence'))
+onBeforeUnmount(() => dropHere('/work/presence'))
 const role = computed(() => currentRole())
 const ids = computed(() => identities())
 const posts = computed(() => role.value?.posts ?? [])

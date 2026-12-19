@@ -10,6 +10,7 @@ import './addresses/deliveryStrings'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
+import { dropHere, keepHere } from '../presence'
 import { locale, setLocale, t } from '../i18n'
 import './service/homeStrings'
 import '../parcel'
@@ -249,6 +250,12 @@ const countSoon = () => { clearTimeout(chatSoon); chatSoon = window.setTimeout(c
 let shiftTimer = 0
 const readShifts = () => { if (session.branchId && role.value) void loadWorkShifts(session.branchId) }
 onMounted(() => { readShifts(); shiftTimer = window.setInterval(readShifts, 300000) })
+// 在线 (docs/IM_UX_DESIGN.md §6.18): the store's customers see "店员在线"
+// while someone who answers them has the back office in view (the server
+// says which of the store's desks this person counts at)
+const herePath = computed(() => session.branchId ? `/merchant/branches/${session.branchId}/presence` : null)
+watch(herePath, (p, was) => { if (was) dropHere(was); keepHere(p) }, { immediate: true })
+onBeforeUnmount(() => { if (herePath.value) dropHere(herePath.value) })
 onBeforeUnmount(() => window.clearInterval(shiftTimer))
 onMounted(() => { void countChats(); chatTimer = window.setInterval(countChats, 20000); window.addEventListener('live-refresh', countSoon) })
 onBeforeUnmount(() => { clearInterval(chatTimer); clearTimeout(chatSoon); clearTimeout(permSoon); window.removeEventListener('live-refresh', countSoon) })

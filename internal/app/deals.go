@@ -644,6 +644,8 @@ type DealView struct {
 	ReadID    int64         `json:"other_read_id"`
 	// Me is the reader's side (customer, other): reactions name the side (docs/IM_UX_DESIGN.md §6.8).
 	Me string `json:"me"`
+	// Presence: the other side (presence.go)
+	Presence *Presence `json:"presence,omitempty"`
 }
 
 func (a *App) dealView(ctx context.Context, p DealParty, t *dealThread, before int64) (*DealView, error) {
@@ -665,6 +667,9 @@ func (a *App) dealView(ctx context.Context, p DealParty, t *dealThread, before i
 		return nil, err
 	}
 	v.Messages = msgs
+	if v.Presence, err = a.dealPresence(ctx, t, p); err != nil {
+		return nil, err
+	}
 	return v, nil
 }
 
