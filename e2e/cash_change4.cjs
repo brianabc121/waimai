@@ -213,7 +213,9 @@ expect(rc.cash.float_out - rc0.cash.float_out === out && rc.cash.float_in - rc0.
   `the reconciliation's drawer: ${JSON.stringify(rc.cash)}, before ${JSON.stringify(rc0.cash)}; given A's and B's twice, all back`)
 expect(amounts(await desk.locator(tid('rc-cash-float-out')).innerText()).includes(peso(rc.cash.float_out)), 'given on the page')
 expect(amounts(await desk.locator(tid('rc-cash-float-in')).innerText()).includes(peso(rc.cash.float_in)), 'back on the page')
-expect(!(await desk.locator(tid('rc-float-owed')).count()), 'nothing out')
+// nothing of rider2's out (other scripts on this database may leave change with riders on the way: every cash
+// order given to a rider takes its change with it now)
+expect(!(rc.floats ?? []).some(f => f.rider_id === r2.id), `nothing of rider2's out: ${JSON.stringify(rc.floats)}`)
 await desk.locator(tid('rc-cash-float-out')).scrollIntoViewIfNeeded()
 await desk.screenshot({ path: `${SHOTS}/cash-change4-06-reconcile.png` })
 step(`the reconciliation: ₱${peso(out)} of change out of the drawer and back, not takings`)
