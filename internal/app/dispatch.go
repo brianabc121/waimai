@@ -711,6 +711,12 @@ type DispatchBoard struct {
 	// customer's word or a note they usually hold, Guess). The page adds
 	// up no money (PS1).
 	Change map[int64]BoardChange `json:"change"`
+	// Finish: by rider carrying orders on the road, what they hand in when
+	// every one of them is delivered and paid in cash as due (PS10): each
+	// order's due and change, and Before, what they held to hand in before
+	// (cash taken not handed in yet, the change of orders they no longer
+	// carry). The finish sheet starts from these (§4.2, §4.3).
+	Finish map[int64]RiderFinish `json:"finish"`
 	// Pending: orders not accepted yet; DeliveredToday: delivered since
 	// midnight on the store's clock.
 	Pending        int       `json:"pending"`
@@ -740,6 +746,44 @@ const dispatchWhere = `o.branch_id=$1 AND o.acceptance_status = 'accepted' AND (
 const promiseSQL = `COALESCE(o.scheduled_for,
 	COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
 		+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) + ` + busyAtSQL + ` ELSE 0 END))`
+
+// RiderFinish is what a rider on the road hands in when they are back (PS10):
+// Back = Before + each order's due at the door and change; Count orders.
+type RiderFinish struct {
+	Back   int64 `json:"back"`
+	Before int64 `json:"before"`
+	Count  int   `json:"count"`
+}
+
+// boardFinish works out RiderFinish for each rider carrying orders on the
+// road (out_for_delivery, arrived), from the board's dues and change.
+func (a *App) boardFinish(ctx context.Context, branchID int64, orders []*Order, change map[int64]BoardChange) (map[int64]RiderFinish, error) {
+	out := map[int64]RiderFinish{}
+	for _, o := range orders {
+		d := o.Delivery
+		if d == nil || d.RiderID == 0 || o.FulfillmentStatus != "out_for_delivery" && o.FulfillmentStatus != "arrived" {
+			continue
+		}
+		f := out[d.RiderID]
+		f.Count++
+		if c, ok := change[o.ID]; ok {
+			f.Back += c.Back
+		} else {
+			f.Back += boardDue(o)
+		}
+		out[d.RiderID] = f
+	}
+	for id, f := range out {
+		c, err := a.RiderCashHeld(ctx, branchID, id)
+		if err != nil {
+			return nil, err
+		}
+		f.Before = c.Owed + c.FloatBack
+		f.Back += f.Before
+		out[id] = f
+	}
+	return out, nil
+}
 
 // Dispatch reads the board of a branch.
 func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, error) {
@@ -789,6 +833,9 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 		return nil, err
 	}
 	if b.Change, err = boardChange(ctx, a.DB, branchID, orders); err != nil {
+		return nil, err
+	}
+	if b.Finish, err = a.boardFinish(ctx, branchID, orders, b.Change); err != nil {
 		return nil, err
 	}
 	if b.Couriers, err = couriersOn(ctx, a.DB, branchID); err != nil {

@@ -212,6 +212,33 @@ func (s *Server) riderHandIn(c *gin.Context) {
 	reply(c, out, err)
 }
 
+// riderFinish is a rider back at the store done in one sheet (PS10, PS11):
+// the orders confirmed as riderBack does, and with what was counted the
+// cash taken in as riderHandIn does, so that part needs the cash page's
+// permission; without it the orders alone are confirmed (Q7).
+func (s *Server) riderFinish(c *gin.Context) {
+	bid, ok := branchScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	var in app.FinishInput
+	if !bind(c, &in) {
+		return
+	}
+	if in.Counted != nil {
+		if err := permError(c, bid, pCash); err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	out, err := s.App.Finish(c, bid, rid, c.GetHeader("Idempotency-Key"), in, staffActor(c))
+	reply(c, out, err)
+}
+
 // riderFloatReturn writes down what of the change a rider is to hand in
 // came back (LQ9).
 func (s *Server) riderFloatReturn(c *gin.Context) {
