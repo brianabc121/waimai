@@ -9,6 +9,8 @@ import { extend, locale } from './i18n'
 import { inboxCount } from './inboxBadge'
 import { ding } from './im/prefs'
 import { me } from './views/me/me'
+import { customer, loadCustomer } from './customer'
+import { dropHere, keepHere } from './presence'
 
 extend({
   'hg.app': ['河马点餐', 'Hippo Order'],
@@ -111,8 +113,19 @@ function badge(n: number) {
   } catch { /* not every browser has it */ }
 }
 
+// 在线 (docs/IM_UX_DESIGN.md §6.18): a signed-in customer on the customers'
+// pages says they are here; the back office and the workbench say it for
+// their people themselves (StaffLayout, WorkView, AdminLayout).
+const HERE = '/customer/presence'
+function customerHere() {
+  if (customerArea && customer.verified) keepHere(HERE)
+  else dropHere(HERE)
+}
+
 export function setupHomeApp(router: Router) {
-  router.afterEach(to => forPage(to.path))
+  router.afterEach(to => { forPage(to.path); customerHere() })
+  watch(() => customer.verified, customerHere)
+  void router.isReady().then(() => { customerHere(); if (customerArea) void loadCustomer() })
   // it loads beside the entry script: the first page may be there already
   void router.isReady().then(() => forPage(router.currentRoute.value.path))
   watch(locale, () => { if (customerArea) forPage(router.currentRoute.value.path) })

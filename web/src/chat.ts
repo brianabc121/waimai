@@ -10,6 +10,7 @@ import { shrink } from './photo'
 import { extend, locale, t } from './i18n'
 import type { BrandRef } from './types'
 import type { AssistCase } from './assist'
+import type { Presence } from './presence'
 import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
 import './im/msgs' // the words of a recalled message
@@ -23,6 +24,7 @@ export interface ChatThread {
   brand_id?: number; brand_name?: string; brand_color?: string
   assist?: ThreadAssist
   promo?: boolean // the last message is one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.4)
+  presence?: Presence // the customer, on the store's desk (docs/IM_UX_DESIGN.md §6.18)
 }
 // id: the store's and the platform's pages only; a customer's knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
 export interface ChatOrder { id?: number; order_no: string; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; done_at?: string; token?: string; store_name?: string
@@ -33,6 +35,7 @@ export interface CustomerChat {
   peer: string; enabled: boolean; muted: boolean; thread_id: number; peer_read_at: string | null; orders: ChatOrder[]; quiet: boolean
   reply_in?: 'minutes' | 'hour' | 'hours' // how soon the store usually answers (§6.3, Q17)
   brand_id?: number; assist?: AssistState
+  presence?: Presence // someone at the store who answers customers (§6.18)
 }
 // AssistState is the message assistant in one conversation, as the customer
 // sees it (docs/MESSAGE_ASSISTANT_DESIGN.md §6): on, and the inquiry in progress.
@@ -116,13 +119,15 @@ export const storeChatBlock = (bid: number, customerId: number, blocked: boolean
 export const storeChatRead = (bid: number, customerId: number) => post(`/merchant/branches/${bid}/chats/${customerId}/read`)
 
 // ---- platform support (the platform's shared inbox, p_1) ----
-export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_at: string | null; orders: ChatOrder[]; assist?: AssistState }
+export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_at: string | null; orders: ChatOrder[]; assist?: AssistState
+  presence?: Presence } // an administrator (§6.18)
 export interface SupportRow {
   id: number; party: string; kind: 'customer' | 'store'; customer_id?: number; branch_id?: number; name: string; phone: string; phone_tail: string; merchant?: string
   last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'platform'; last_at: string; unread: number; count: number
   peer_read_at: string | null; resolved_at: string | null; resolved_by?: string
   brand_id?: number; brand_name?: string; brand_color?: string; store_name?: string // the brand the latest message was about
   assist?: ThreadAssist
+  presence?: Presence // the customer, or the store's "平台消息" desk (§6.18)
 }
 export interface SupportDetail extends SupportRow { started_at: string | null; orders: ChatOrder[]; slug?: string; merchant_id?: number; muted: boolean; since: string; chat_enabled: boolean
   brands: BrandRef[]; cases?: AssistCase[] }

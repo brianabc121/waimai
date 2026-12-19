@@ -13,6 +13,7 @@ import MemberTag from './chat/MemberTag.vue'
 import AssistBar from './chat/AssistBar.vue'
 import BrandSeg from './brands/BrandSeg.vue'
 import OfficialBadge from './im/OfficialBadge.vue'
+import PresenceText from './im/PresenceText.vue'
 import { typingAt, typingOf, typingText } from '../im/typing'
 
 const router = useRouter(), route = useRoute()
@@ -61,7 +62,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
   <div class="spd" data-testid="store-support">
     <header class="spd-head">
       <span class="spd-ava">{{ t('sp.ava') }}</span>
-      <span class="grow"><b>{{ t('sp.title') }} <OfficialBadge /></b><span v-if="theyType" class="small ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</span><span v-else class="small muted">{{ t('ox.sp.shared') }}</span></span>
+      <span class="grow"><b>{{ t('sp.title') }} <OfficialBadge /></b><span v-if="theyType" class="small ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</span><span v-else class="small muted"><template v-if="info?.presence"><PresenceText :p="info.presence" who="support" /> · </template>{{ t('ox.sp.shared') }}</span></span>
       <MemberTag />
     </header>
     <div v-if="multiBrand()" class="spd-brands" data-testid="support-brand">

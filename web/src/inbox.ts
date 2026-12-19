@@ -23,6 +23,7 @@ export interface InboxRow {
   unread: number; red: boolean; official?: boolean
   pinned: boolean; muted: boolean; muted_until?: string; archived: boolean; marked: boolean
   active: boolean; closed: boolean
+  online?: boolean // the other side has the site in view (docs/IM_UX_DESIGN.md §6.18)
   store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; notice?: Message
 }
 export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number }
