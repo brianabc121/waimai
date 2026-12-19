@@ -57,6 +57,10 @@ const shown = ref<PhoneResult | null>(null)
 const took = ref('')
 const good = ref('')
 let emitted: string | null = null
+// synced: the number the form holds as far as the box knows (loaded or sent).
+// Leaving the box sends only a change, so a number the form set just before
+// (a pick from a list that also blurs the box) is not put back to the old one.
+let synced: string | null = null
 let goodTimer = 0
 
 // The country of a code: the one picked or given when it has that code.
@@ -87,7 +91,7 @@ function load(v: string) {
 const result = computed(() => text.value.trim() ? checkPhone(text.value, region.value, props.use) : null)
 
 // (the form hears what the number loaded is, so a bad one kept before stops its save)
-watch(() => props.modelValue, v => { if (v !== emitted) { load(v); emit('result', result.value) } }, { immediate: true })
+watch(() => props.modelValue, v => { synced = v; if (v !== emitted) { load(v); emit('result', result.value) } }, { immediate: true })
 // the store's country may come after the box is shown
 watch(() => props.country, c => {
   if (!c || text.value) return
@@ -103,8 +107,8 @@ function value(r: PhoneResult | null): string {
 
 function send() {
   const r = result.value
-  emitted = value(r)
-  emit('update:modelValue', emitted)
+  const v = value(r)
+  if (v !== synced) { emitted = v; synced = v; emit('update:modelValue', v) }
   if (props.use === 'business') emit('update:ext', r?.ext ?? '')
   emit('result', r)
 }
