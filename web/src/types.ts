@@ -91,6 +91,8 @@ export interface Item {
   name_tr?: string; description_tr?: string; details_tr?: string
   // a short code staff type to find the dish, such as B1
   code?: string
+  // the store's own name of a dish a brand renamed (docs/MULTI_BRAND_DESIGN.md §5)
+  base_name?: string
   // Option templates the item uses, in order (the item note is not among
   // them: every item has it). Priced ones are in groups; free ones and the
   // item note (last, free set) are in notes.

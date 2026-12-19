@@ -17471,5 +17471,11 @@
  "mz.color_saved":"Đã đổi màu của \"{name}\", nhãn ở mọi nơi đổi theo.",
  "mz.color_hint":"Bấm ô màu trước khu vực để đổi màu. Nhãn khu vực trong đơn hàng, điều phối giao hàng, ứng dụng tài xế và trang đặt giao hàng đều dùng màu này.",
  "ph.of":"Số {country}",
- "ph.ext":"máy lẻ {ext}"
+ "ph.ext":"máy lẻ {ext}",
+ "vo.lookup_hint_brand":"Cũng có thể nhập số điện thoại hoặc tên · chỉ thành viên của {brand}",
+ "vo.not_found_brand":"{brand} không có thành viên này",
+ "vo.member_hint_brand":"Nhập mã thành viên, số điện thoại hoặc tên rồi nhấn Enter hoặc rời ô để tìm; số có mã thương hiệu ({eg}) sẽ chuyển sang thương hiệu đó.",
+ "vo.brand_new_member":"{brand} chưa có thành viên với số này; khi đặt đơn sẽ tạo thành viên mới",
+ "vo.brand_dropped":"{brand} không bán {items}; đã bỏ khỏi đơn",
+ "vo.confirm_brand":"Đặt đơn · {brand} · {s}"
 }
