@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>全平台号码校验和整理 · 效果图</title>
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+<div id="root"></div>
+<script>
+// 效果图原型：?s=1..6 只显示一张，不带参数全部显示（docs/PHONE_CHECK_DESIGN.md）。
+// 示意门店：马卡蒂小馆（菲律宾）；顾客陈志明、王女士；店名、人名、号码、地址都是示意数据。
+const P = {
+  back: 'm15 5-7 7 7 7', check: 'M5 12.5l4.5 4.5L19 7.5', checkc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6',
+  xc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+  warn: 'M12 4 2.5 20h19zM12 10v4M12 17h.01', phone: 'M7 3h3l1.5 4.5-2.2 1.3a11 11 0 0 0 4.9 4.9l1.3-2.2L20 13v3a2 2 0 0 1-2 2A15 15 0 0 1 5 5a2 2 0 0 1 2-2z',
+  wa: 'M4 20l1.3-4A8 8 0 1 1 8 18.7zM9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z', copy: 'M8 8h11v12H8zM5 16V4h11',
+  clip: 'M9 3h6v3H9zM8 4.5H5V21h14V4.5h-3', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', wand: 'M4 20 15 9M14 4v3M19 9h-3M17.5 5.5l-2 2M18 14v3M20 15.5h-4',
+}
+const I = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24"><path d="${P[k]}"/></svg>`
+const SB = () => `<div class="sb"><span>9:41</span><span class="row" style="gap:5px">●●●● <i class="bat"></i></span></div>`
+const BAR = t => `<div class="bar"><span>${I('back')}</span><b>${t}</b><span></span></div>`
+const board = (n, title, lead, inner) => `<div class="board" data-n="${n}"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const cap = (n, t, s) => `<div class="caption"><span class="n">${n}</span><b>${t}</b><br>${s}</div>`
+// 号码框：dial 区号、num 号码、cls 状态、end 右边的小标签
+const PF = (o) => `<div class="pf ${o.cls || ''}"><span class="dl ${o.flash ? 'flash' : ''}">+${o.dial || '63'}<small>▼</small></span><span class="nm">${o.num ? o.num : `<span class="ph">${o.ph || '905 123 4567'}</span>`}${o.caret ? '<i class="caret"></i>' : ''}</span>${o.end ? `<span class="end">${o.end}</span>` : ''}</div>`
+const MSG = (k, html, box) => {
+  const ic = { bad: 'xc', warn: 'warn', fix: 'wand', good: 'checkc' }[k]
+  return `<div class="msg ${k} ${box ? (k === 'bad' ? 'badbox' : 'warnbox') : ''}">${I(ic)}<span>${html}</span></div>`
+}
+const CN = '<span class="tagc cn">中国号码</span>'
+// 顾客端“新增收货地址”填写页（地址、门牌照 ADDRESS_PICK 的样子，只画到联系方式）
+function addrForm(phoneRow, o = {}) {
+  return `<div class="phone">${SB()}${BAR('新增收货地址')}<div class="hero"></div><div class="scroll">
+  <div class="card lift"><div class="fr"><div class="l">地址</div><div class="v t"><b style="font-size:15.5px">Asten Residences Tower 2</b><span class="sub">Makati, Metro Manila</span></div></div>
+    <div class="fr"><div class="l">门牌号</div><div class="v t">12楼1203室</div></div></div>
+  <div class="card"><div class="fr"><div class="l">联系人</div><div class="v t">陈志明 <span class="faint" style="font-size:13px">先生</span></div></div>
+    <div class="fr" style="${o.hl ? 'background:#fff7ec;margin:0 -14px;padding:12px 14px' : ''}"><div class="l">电话</div><div class="v">${phoneRow}</div></div>
+    ${o.wa === false ? '' : `<div class="fr"><div class="l">WhatsApp</div><div class="v">${o.waRow || PF({ ph: '和电话一样可以不填' })}</div></div>`}</div>
+  ${o.extra || ''}</div>
+  ${o.kb ? KB : `<div class="foot"><div class="big ${o.soft ? 'soft' : ''}">保存地址</div></div>`}${o.over || ''}</div>`
+}
+const KB = `<div class="kb">${[['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'], ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ'], ['+*#', ''], ['0', ''], ['⌫', '']].map(([a, b]) => `<span${a === '+*#' || a === '⌫' ? ' class="g"' : ''}><div>${a}${b ? `<small>${b}</small>` : ''}</div></span>`).join('')}</div>`
+
+const S = []
+// 01 输入
+S[1] = () => board(1, '01 · 顾客端号码框：随便怎么打，自动整理', '左边区号按钮，右边一个框。边打边按这个国家的习惯加空格；粘贴的整串自动认国家、去掉多写的 0 和符号，灰字说明改了什么。',
+  `<div class="phones">
+  <div class="col">${addrForm(`${PF({ num: '0966 802 9', caret: true, cls: 'focus' })}<div class="hint2">打字时只加空格，不报错</div>`, { kb: true, wa: false, hl: true })}
+    ${cap(1, '边打边分组', '打 0966802… 显示成 0966 802 9…；光标不跳，删空格会连前一位一起删。')}</div>
+  <div class="col">${addrForm(`${PF({ num: '966 802 9171', cls: 'ok' })}${MSG('fix', '已整理成 <b>+63 966 802 9171</b>：+63 后面不用再写 0')}`,
+    { hl: true, over: `<div class="clip" style="left:178px;top:264px">粘贴：<b>+63 0966-802-9171</b></div>` })}
+    ${cap(2, '粘贴 “+63 0966-802-9171”（你举的例子）', '整理成国际标准 +639668029171 存起来；横线、多写的 0 都去掉，灰字告诉顾客改了什么。')}</div>
+  <div class="col">${addrForm(`${PF({ dial: '86', num: '138 1234 5678', flash: true })}${MSG('fix', `已认出中国号码，区号从 +63 改成 +86 ${CN}`)}`,
+    { hl: true, over: `<div class="clip" style="left:178px;top:264px">粘贴：<b>+86 138 1234 5678</b></div>` })}
+    ${cap(3, '粘贴别的国家的号码', '+ 或 00 开头没有歧义，区号按钮直接跟着变；店在菲律宾，号码旁标“中国号码”。')}</div>
+  </div>`)
+
+// 02 三种提示
+S[2] = () => board(2, '02 · 打错了怎么提示：红色挡住、黄色提醒、改对变绿', '离开输入框才检查；已经报了错的框边改边查，改对马上变绿。文案说清楚哪里错、差几位，带这个国家的例子号码。',
+  `<div class="phones">
+  <div class="col">${addrForm(`${PF({ num: '966 802 917', cls: 'err' })}${MSG('bad', '号码少了 1 位。菲律宾手机号是 9 开头的 10 位，例如 905 123 4567')}`,
+    { hl: true, wa: false, extra: `<div class="card" style="border-style:dashed;padding:10px 14px"><div class="faint" style="font-size:12px;margin-bottom:6px">补上一位以后，马上变成：</div>${PF({ num: '966 802 9171', cls: 'ok' })}${MSG('good', '菲律宾手机号')}</div>` })}
+    ${cap(1, '红色：挡住保存', '少几位、多几位、有字母、区号不存在。点保存时页面滚到这个框。')}</div>
+  <div class="col">${addrForm(`${PF({ num: '901 802 9171', cls: 'warn' })}${MSG('warn', '菲律宾好像没有 0901 开头的号码，请再看一眼。没错的话可以直接保存', true)}`, { hl: true, wa: false })}
+    ${cap(2, '黄色：号段好像不存在', '谷歌号码库里没有这个号段。只提醒不挡：号码库偶尔跟不上新号段。')}</div>
+  <div class="col">${addrForm(`${PF({ num: '1381 234 5678', cls: 'warn' })}<div class="msg warn warnbox">${I('warn')}<span>这像是中国的手机号<br><span class="fixbtn">改成 +86 138 1234 5678</span></span></div>`, { hl: true, wa: false })}
+    ${cap(3, '黄色：像别的国家的号码', '忘了改区号时，按常用国家试一遍，只给一个最可能的。点一下区号和号码一起改好。')}</div>
+  <div class="col"><div class="phone">${SB()}<div class="login"><div class="lhead"><div class="logo">河马</div><b>河马点餐</b></div>
+    <div class="lbody"><h3>手机号登录</h3>${PF({ num: '2 8123 4567', cls: 'err' })}${MSG('bad', '这是座机号码，收不到验证码短信，请换一个手机号', true)}
+    <div class="code">${PF({ ph: '6 位验证码' }).replace('<span class="dl ">+63<small>▼</small></span>', '')}<span class="sendc">获取验证码</span></div>
+    <div class="big soft" style="margin-top:6px">登录</div>
+    <div class="faint" style="font-size:12px;text-align:center">号段不存在时按钮改成“仍然发送”</div></div></div></div>
+    ${cap(4, '登录、注册、找回密码', '这几处一定要能收短信：座机直接挡住，不浪费一条验证码。')}</div>
+  </div>`)
+
+// 03 商家后台外卖下单
+const deskTable = () => `<div class="thead"><span>编号</span><span>商品</span><span>数量</span><span>单价</span><span>小计</span><span>备注</span></div>
+  <div class="tr"><span>1</span><span><span class="cd">B1</span><b>卤肉饭</b></span><span class="qty"><i>−</i>1<i class="p">+</i></span><span>₱159</span><b>₱159</b><span class="nin">选口味 / 口味备注</span></div>
+  <div class="tr"><span>2</span><span><span class="cd">D3</span><b>珍珠奶茶</b></span><span class="qty"><i>−</i>2<i class="p">+</i></span><span>₱90</span><b>₱180</b><span class="nin">少冰</span></div><div style="flex:1"></div>
+  <div class="sum"><div class="t"><span>数量 <b>3</b></span><span>包装费 <b>₱10</b></span><span>配送费 <b>₱69</b></span><span class="tot">总计 <b>₱418</b></span></div>
+  <dl><dt>会员</dt><dd>000031 陈志明</dd><dt>电话</dt><dd>0966 802 9171</dd><dt>地址</dt><dd>Asten Residences Tower 2，12楼1203室</dd></dl></div>`
+S[3] = () => board(3, '03 · 商家“外卖下单”页：店员粘贴的号码先整理、再找会员', '店员从微信、WhatsApp 复制来的各种写法都整理成同一个号码，找到会员就带出资料。外国号码标国家，会员列表按号码怎么打都能搜到。',
+  `<div class="row" style="align-items:flex-start;gap:22px;margin-top:14px"><div class="dk" style="position:relative">
+  <div class="desk"><div class="dtop"><span class="back">‹ 订单</span><h1>外卖下单</h1><span class="store">马卡蒂小馆</span></div>
+  <div class="body"><div class="left">${deskTable()}</div><div class="right"><div class="form">
+    <div class="f top"><span class="k">电话 <i>*</i></span><div>${PF({ num: '966 802 9171', cls: 'ok', end: '<span class="got">已整理</span>' })}${MSG('fix', '粘贴的 +63 0966-802-9171 已整理成 +63 966 802 9171')}</div></div>
+    <div class="f"><span></span><div class="mem">${I('checkc')}<span>会员 <b>000031 陈志明</b> · 送过 6 次 · 存过 2 个地址</span></div></div>
+    <div class="f"><span class="k">称呼</span><div class="inp">陈志明</div></div>
+    <div class="f"><span class="k">客户来源 <i>*</i></span><div class="srcs"><span class="on">微信</span><span>LINE</span><span>WhatsApp</span><span>电话</span><span>其他</span></div></div>
+    <div class="f top"><span class="k">地址 <i>*</i></span><div class="inp" style="min-height:52px;align-items:flex-start">Asten Residences Tower 2</div></div>
+    <div class="f"><span class="k">门牌号</span><div class="inp">12楼1203室</div></div>
+    <div class="f"><span class="k">会员备注</span><div class="inp"><span class="ph">只有店员看得到</span></div></div>
+  </div><div class="foot"><div class="big">确认下单 · ₱418</div></div></div></div></div>
+  <div class="toast" style="left:250px;top:300px">${I('checkc')}认出会员 000031 陈志明</div>
+  <div class="note" style="left:250px;top:370px;max-width:330px">店员粘贴 <b>+63 0966-802-9171</b> → 整理成 +639668029171 再找会员。<br>现在会原样存成 <b>+6309668029171</b>，找不到会员、挂不到顾客账号。</div>
+  </div>
+  <div class="insets">
+    <div class="inset"><h4>${I('warn')} 号码像别的国家的</h4><p>区号默认店铺国家 +63，店员打了中国手机号：</p><div class="dk"><div class="f top"><span class="k">电话 <i>*</i></span><div>${PF({ num: '1381 234 5678', cls: 'warn' })}<div class="msg warn">${I('warn')}<span>这像是中国的手机号 <span class="fixbtn" style="margin:0 0 0 4px">改成 +86</span></span></div></div></div></div></div>
+    <div class="inset"><h4>${I('info')} 外国号码标国家</h4><p>点“改成 +86”以后，下单页、订单详情、骑手端都标出来，免得当成本地号码拨：</p><div class="dk"><div class="f top"><span class="k">电话 <i>*</i></span><div>${PF({ dial: '86', num: '138 1234 5678', cls: 'ok', end: CN })}</div></div></div></div>
+    <div class="inset"><h4>${I('search')} 会员列表按号码搜</h4><p>打 0966…、966…、+63966… 都找到同一个人；只打后 4 位照样能搜。</p>
+      <div class="dk"><div class="inp" style="margin-bottom:8px">${I('search')} 0966 802</div>
+      <table class="mtable"><tr><th>会员号</th><th>称呼</th><th>电话</th></tr><tr><td>000031</td><td>陈志明</td><td>0966 802 9171</td></tr><tr><td>000058</td><td>王女士</td><td>+86 138 1234 5678 ${CN}</td></tr></table></div></div>
+  </div></div>`)
+
+// 04 显示
+const who = (name, num, tag = '', acts = true) => `<div class="who"><div><div class="nm2">${name}</div><div class="pn">${num} ${tag}</div></div>${acts ? `<div class="acts"><span class="ab call">${I('phone')}拨打</span><span class="ab wa">${I('wa')}WhatsApp</span></div>` : ''}</div>`
+S[4] = () => board(4, '04 · 同一个号码在各处怎么显示', '数据库里只有一种写法 +639668029171；显示按看的人在哪个国家换写法。店里、骑手、小票看本地人习惯的写法，外国号码一律写区号并标国家。',
+  `<div class="grid4">
+  <div class="tile"><h4>店员 · 订单详情、配送调度（菲律宾店）</h4><p>本国号码用本地写法，外国号码用国际写法加国家名。</p>${who('陈志明', '0966 802 9171')}${who('王女士', '+86 138 1234 5678', CN)}</div>
+  <div class="tile"><h4>骑手端</h4><p>和店里一样；拨打用 tel:+639668029171，任何手机卡都能拨。</p><div class="rider">${who('陈志明', '0966 802 9171')}${who('王女士', '+86 138 1234 5678', CN)}</div></div>
+  <div class="tile"><h4>小票</h4><p>本地写法，骑手照着拨。</p><div class="ticket"><div class="c"><b>马卡蒂小馆</b><br>外卖 <span class="big2">#23</span></div><hr>陈志明 先生<br>电话 <b>0966 802 9171</b><br>Asten Residences Tower 2<br>12楼1203室<hr>卤肉饭 ×1　　　₱159<br>珍珠奶茶 ×2　　₱180</div></div>
+  <div class="tile"><h4>顾客自己看（我的 → 收货地址、订单详情）</h4><p>顾客可能出国、可能在别国的店下单，一律带区号。</p>${who('陈志明 · 默认', '+63 966 802 9171', '', false)}${who('陈志明 · 父母家', '+86 138 1234 5678', '', false)}</div>
+  <div class="tile"><h4>平台后台（看各国的店）</h4><p>一律国际写法，一眼看出哪国号码。</p>
+    <table class="rules"><tr><th>门店</th><th>顾客电话</th></tr><tr><td>马卡蒂小馆</td><td>+63 966 802 9171</td></tr><tr><td>Sukhumvit 小厨</td><td>+66 81 234 5678</td></tr><tr><td>新山茶餐室</td><td>+60 12 345 6789</td></tr></table></div>
+  <div class="tile"><h4>链接、导出、接口</h4><p>机器读的地方一律标准写法。</p>
+    <table class="rules"><tr><td>存库、短信、开放接口</td><td><code>+639668029171</code></td></tr><tr><td>拨号链接</td><td><code>tel:+639668029171</code></td></tr><tr><td>WhatsApp</td><td><code>wa.me/639668029171</code></td></tr></table>
+    <div style="font-size:12.5px;color:#6b7280;margin-top:8px">导出 Excel 存成文本，不然 Excel 会把 0966… 变成 9668029171：</div>
+    <div class="xl"><span class="h">会员号</span><span class="h">称呼</span><span class="h">电话</span><span>000031</span><span>陈志明</span><span>+639668029171</span></div></div>
+  </div>`)
+
+// 05 流程
+S[5] = () => board(5, '05 · 整套流程和五种用途', '前端、后端用同一个号码库（谷歌 libphonenumber）、同一份测试集、同一套原因码。前端为了快，后端保存时再查一遍为准。',
+  `<div class="flow"><div class="steps">
+  <div class="step"><h4><span class="n">1</span>打字或粘贴</h4><p>区号按钮默认店铺国家；边打边按这个国家加空格。</p></div><span class="arr">→</span>
+  <div class="step"><h4><span class="n">2</span>整理文字</h4><p>全角、阿拉伯、泰、缅、高棉、老挝数字转成 0–9；去掉空格横线括号点；00 / 011 开头改成 +；“转 12”“ext 12”拆成分机。</p></div><span class="arr">→</span>
+  <div class="step"><h4><span class="n">3</span>认国家</h4><p>+ 开头按号码认，区号按钮跟着变；没写 + 按区号按钮；区号写了两遍去掉一个；+63 后面多写的 0 去掉（意大利的 0 保留）。</p></div><span class="arr">→</span>
+  <div class="step"><h4><span class="n">4</span>查号码库</h4><p>位数对不对、号段存不存在、手机还是座机；按当前区号不成立时试常用国家。</p></div><span class="arr">→</span>
+  <div class="step g"><h4><span class="n">5</span>存标准写法</h4><p>只存 E.164 <b>+639668029171</b>，分机另一栏；不存“有没有效”“是不是手机”。</p></div><span class="arr">→</span>
+  <div class="step b"><h4><span class="n">6</span>按看的人显示</h4><p>店里和骑手 0966 802 9171；外国号码 +86 138 1234 5678 · 中国号码；后台 +63 966 802 9171。</p></div>
+  </div>
+  <div class="lane"><h3>第 4 步的结果，四种颜色</h3><div class="three">
+    <div class="c-red"><b>红色 · 挡住</b>位数不对（说清少几位、多几位）、有字母、区号不存在、要收验证码却是座机、必填没填</div>
+    <div class="c-y"><b>黄色 · 提醒，能保存</b>号段好像不存在、像别国号码（一点就改）、联系电话是座机</div>
+    <div class="c-g"><b>灰色 · 说明自动改了什么</b>“+63 后面不用写 0，已去掉”“区号写了两遍”“已认出中国号码，区号改成 +86”</div>
+    <div class="c-ok"><b>绿色 · 通过</b>只在报过错又改对时显示“✓ 菲律宾手机号”，两秒后淡掉</div></div></div>
+  <div class="lane"><h3>五种用途</h3><table class="rules">
+    <tr><th style="width:110px">用途</th><th>哪些框</th><th style="width:170px">红色挡住</th><th style="width:250px">黄色提醒</th></tr>
+    <tr><td><b>收验证码</b></td><td>登录、注册、找回密码、绑定手机、退款和余额抵扣的验证码号码</td><td>位数、字母、区号、<b>座机</b></td><td>号段不存在（按钮改“仍然发送”）</td></tr>
+    <tr><td><b>联系顾客</b></td><td>收货地址、订单改电话、顾客改资料、外卖和堂食下单、会员资料、预约课程场地、排队、充值套餐柜台、集运收件人</td><td>位数、字母、区号</td><td>号段不存在、座机、像别国号码</td></tr>
+    <tr><td><b>WhatsApp</b></td><td>收货地址和订单的 WhatsApp</td><td>位数、字母、区号</td><td>号段不存在、座机</td></tr>
+    <tr><td><b>商家和员工</b></td><td>店铺和门店电话、商户联系电话、供应商、集运仓库和自提点、员工、总部人员、招聘电话（可以带分机）</td><td>位数、字母、区号</td><td>号段不存在</td></tr>
+    <tr><td><b>搜索</b></td><td>平台订单、余额账本、套餐、会员搜索</td><td colspan="2">不报错：认得出按标准号码找，同时按原文“包含”找（尾号 4 位也行）</td></tr>
+  </table></div></div>`)
+
+// 06 你举的例子：三种做法
+const li = (k, t) => `<li><span class="${k}">${{ y: '✓', x: '✗', m: '?' }[k]}</span><span>${t}</span></li>`
+S[6] = () => board(6, '06 · 你举的例子：+639668029171 和 +6309668029171 选哪种', '+63 后面要不要写 0。国际标准（ITU E.164 / E.123）和谷歌号码库都是不写 0：0 是菲律宾国内打长途才加的前缀。',
+  `<div class="opts">
+  <div class="opt rec"><span class="badge">推荐</span><h3>A · 存标准，按看的人显示</h3>
+    <dl><dt>存</dt><dd>+639668029171</dd><dt>号码框</dt><dd>〔+63〕966 802 9171</dd><dt>店里、骑手、小票</dt><dd>0966 802 9171</dd><dt>顾客打成</dt><dd>+6309668029171 → 自动去掉 0</dd></dl>
+    <ul>${li('y', '验证码短信：标准写法')}${li('y', 'WhatsApp 链接 wa.me/639668029171')}${li('y', '外国手机照着拨 +63 966 802 9171')}${li('y', '和顾客登录的号码对得上（现在就这么存）')}${li('y', '本地人看到熟悉的 0966 802 9171')}</ul></div>
+  <div class="opt"><h3>B · 照原话存成带 0 的</h3>
+    <dl><dt>存</dt><dd>+6309668029171</dd><dt>号码框</dt><dd>〔+63〕0966 802 9171</dd><dt>店里、骑手、小票</dt><dd>+6309668029171</dd><dt>顾客打成</dt><dd>+639668029171 → 加上 0</dd></dl>
+    <ul>${li('m', '验证码短信：不是标准写法，短信接口要标准写法，要另转一次')}${li('x', 'WhatsApp 官方说明要去掉 0')}${li('x', 'ITU 规定从国外拨号不拨对方的 0，有的网络拨不通')}${li('x', '顾客登录、地址、会员都要跟着改，否则对不上')}${li('x', '谷歌号码库会把它整理回 +639668029171')}</ul></div>
+  <div class="opt"><h3>C · 存标准，显示带 0</h3>
+    <dl><dt>存</dt><dd>+639668029171</dd><dt>号码框</dt><dd>〔+63〕966 802 9171</dd><dt>店里、骑手、小票</dt><dd>+63 0966 802 9171</dd><dt>顾客打成</dt><dd>+6309668029171 → 自动去掉 0</dd></dl>
+    <ul>${li('y', '短信、WhatsApp、对得上账号都没问题')}${li('m', '本地人好认，但不是标准写法')}${li('x', '外国人照着拨会多拨一个 0')}${li('m', '菲律宾店里其实 0966 802 9171 就够了，+63 是多余的')}</ul></div>
+  </div>`)
+
+const q = new URLSearchParams(location.search).get('s')
+document.getElementById('root').innerHTML = S.slice(1).map(f => f()).join('')
+if (q) document.querySelector(`.board[data-n="${q}"]`).classList.add('show'); else document.body.dataset.s = 'all'
+</script>
+</body>
+</html>
