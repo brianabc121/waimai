@@ -1,7 +1,8 @@
 // The dine-in desk's notes (docs/DINE_IN_ORDER_DESIGN.md §14): the item
 // note's box is always open and what is typed goes with the line without an
 // "Add"; ✎ 备注 opens the note of a line added with one tap; 整轮备注 takes
-// words written by hand; what staff wrote twice comes back under 常写的; typed
+// words written by hand; what staff wrote comes back under 常用 (the
+// cashier's own, docs/NOTE_MEMORY_DESIGN.md, or the store's 常写的); typed
 // words find the store's tag and Enter picks it; two portions are told the note
 // is for both. On a phone the same. The table is paid and free at the end.
 //
@@ -112,7 +113,8 @@ expect(r1.find(i => i.item_id === chicken.id)?.note === '炸老一点' && r1.fin
 expect(JSON.stringify(r1[0].round_tags) === JSON.stringify(['先上饮料', '8点前上完']), 'round 1 notes for the whole round: ' + JSON.stringify(r1[0].round_tags))
 step('round 1 sent: the notes and 整轮备注 先上饮料 · 8点前上完 are on the bill')
 
-// 4. written a second time, 炸老一点 comes back under 常写的 (the desk reads them again on opening the table)
+// 4. written a second time, 炸老一点 comes back under 常用: the cashier's own
+// and the store's 常写的 (the desk reads them again on opening the table)
 if (await pad.locator(tid('dd-back')).count()) await pad.click(tid('dd-back'))
 await pad.click(tid(`dd-table-${table}`))
 await pad.click(tid('dd-add'))
@@ -131,12 +133,12 @@ await pad.click(tid(`dd-dish-${chicken.id}`))
 const sheet = sheetOf(pad)
 await sheet.waitFor()
 await sheet.locator(`${tid('dd-opt')}:has-text("微辣")`).click()
-const usual = sheet.locator(`${tid('dd-usual')}:has-text("炸老一点")`)
+const usual = sheet.locator(`${tid('note-memory')} button:has-text("炸老一点")`).first()
 await usual.click()
-expect(await sheet.locator(tid('dd-note-in')).inputValue() === '炸老一点', 'a tap on 常写的 puts it in the box')
+expect(await sheet.locator(tid('dd-note-in')).inputValue() === '炸老一点', 'a tap on 常用 puts it in the box')
 await usual.click()
 expect(await sheet.locator(tid('dd-note-in')).inputValue() === '', 'a second tap takes it out')
-step('炸老一点 written twice: 常写的 offers it, a tap puts it in the box and takes it out')
+step('炸老一点 written twice: 常用 offers it, a tap puts it in the box and takes it out')
 
 // 5. typed words find the store's tag: Enter picks it
 const box = sheet.locator(tid('dd-note-in'))
@@ -156,7 +158,7 @@ bill = await api(pad, 'GET', `/merchant/table-sessions/${sid}`)
 const r3 = bill.order.items.filter(i => i.batch_seq === 3)
 expect(r3.length === 1 && r3[0].qty === 2 && r3[0].note === '炸老一点' && (r3[0].note_tags ?? []).some(x => x.tag_id === sorry.id || x.name === '不要葱'),
   'round 3: ' + JSON.stringify(r3))
-step('typed 葱, Enter picked 不要葱; 常写的 炸老一点; two portions sent with both')
+step('typed 葱, Enter picked 不要葱; 常用 炸老一点; two portions sent with both')
 
 // 6. on a phone: the box under the item note and ✎ 备注 on a line added with one tap
 const phone = await open({ width: 390, height: 844 })
