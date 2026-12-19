@@ -15,6 +15,8 @@ import DineOrder, { type DeskLine } from './DineOrder.vue'
 import DineBill from './DineBill.vue'
 import DineSettings from './DineSettings.vue'
 import { longMinutes, presetList, sinceText } from './strings'
+import { memShown } from '../../noteMemory'
+import { loadStaffMemory, staffMemory } from '../../staffMemory'
 import './dine.css'
 
 const props = defineProps<{ store: Storefront | null }>()
@@ -87,7 +89,7 @@ async function loadDesk(quiet = false) {
     loadedDesk = true
   } catch (e) { if (!quiet) error.value = (e as Error).message }
 }
-onMounted(() => loadDesk())
+onMounted(() => { void loadDesk(); void loadStaffMemory() })
 
 // ---- areas ----
 const live = computed(() => tables.value.filter(x => x.active || x.session))
@@ -131,6 +133,10 @@ function startOpen(tb: DiningTable) {
   Object.assign(opening, { table: tb, guests: Math.min(tb.seats || 2, 99), more: (tb.seats || 2) > 11, tags: [], extra: [], writing: false, text: '', busy: false })
 }
 const tableTags = computed(() => [...presetList(presets.value, 'table_tags'), ...opening.extra])
+// 我常写: the table notes this staff member wrote before (其他), a tap to add
+// (docs/NOTE_MEMORY_DESIGN.md Q13)
+const tableMine = computed(() => memShown(staffMemory.value, 'table', { skip: presetList(presets.value, 'table_tags') }).filter(x => !opening.extra.includes(x)))
+function useMine(x: string) { opening.extra.push(x); if (!opening.tags.includes(x)) opening.tags.push(x) }
 function toggleTag(list: string[], x: string) { const i = list.indexOf(x); if (i >= 0) list.splice(i, 1); else list.push(x) }
 function addWritten() {
   const s = opening.text.trim().slice(0, 20)
@@ -142,7 +148,10 @@ async function openTable(order: boolean) {
   const tb = opening.table!
   opening.busy = true
   try {
-    bill.value = await post<Bill>(`/merchant/tables/${tb.id}/open`, { guests: opening.guests, tags: opening.tags })
+    const preset = presetList(presets.value, 'table_tags')
+    const hand = opening.tags.filter(x => !preset.includes(x))
+    bill.value = await post<Bill>(`/merchant/tables/${tb.id}/open`, { guests: opening.guests, tags: opening.tags, hand_tags: hand })
+    if (hand.length) void loadStaffMemory()
     sel.value = tb.id
     opening.table = null
     again.value = null
@@ -339,6 +348,8 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
           <div class="dd-lbl" style="margin-top:18px">{{ t('dd.table_tags') }} <small>{{ t('dd.table_tags_hint') }}</small></div>
           <div class="dd-chs">
             <button v-for="x in tableTags" :key="x" class="dd-ch" :class="{ on: opening.tags.includes(x) }" @click="toggleTag(opening.tags, x)">{{ x }}</button>
+            <template v-if="tableMine.length"><i class="dd-br"></i><span class="dd-mine-k">{{ t('nm.round_mine') }}</span>
+              <button v-for="x in tableMine" :key="'m' + x" class="dd-ch mine" data-testid="dd-table-mine" @click="useMine(x)">{{ x }}</button><i class="dd-br"></i></template>
             <button v-if="!opening.writing" class="dd-ch add" @click="opening.writing = true">{{ t('dd.other') }}</button>
             <span v-else class="dd-write"><input v-model="opening.text" maxlength="20" :placeholder="t('dd.write_ph')" @keydown.enter.prevent="addWritten" />
               <button class="dd-ch on" @click="addWritten">{{ t('dd.write_add') }}</button></span>

@@ -22,7 +22,11 @@ import NotePicker from '../NotePicker.vue'
 import ItemRows from '../ItemRows.vue'
 import { pickedRows } from '../../itemRows'
 import { staffWords } from '../../itemWords'
-import { dropTyping, findTag, noteParts, sentNote, toggleUsual as togglePart, typingPart, usualShown } from '../../handNote'
+import { dropTyping, findTag, sentNote, typingPart, usualShown } from '../../handNote'
+import { MEM_LIMIT, memSections, memShown, storeFill } from '../../noteMemory'
+import { forgetStaffNote, loadStaffMemory, staffMemory } from '../../staffMemory'
+import NoteMemoryChips from '../NoteMemoryChips.vue'
+import NoteMemoryManage from '../NoteMemoryManage.vue'
 import { presetList, sinceText } from './strings'
 
 const props = defineProps<{ bill: Bill; store: Storefront | null; presets: DinePresets | null; top: number[]; usual: UsualNotes; phone: boolean
@@ -125,6 +129,9 @@ function toggleRound(x: string) {
   else if (round.tags.length < MAX_ROUND_TAGS) round.tags.push(x)
 }
 const roundWritten = computed(() => round.tags.filter(x => !roundTags.value.includes(x)))
+// 我常写: the round notes this staff member wrote before, a tap to add
+// (docs/NOTE_MEMORY_DESIGN.md §6.1)
+const roundMine = computed(() => memShown(staffMemory.value, 'round', { skip: roundTags.value }).filter(x => !round.tags.includes(x)))
 const roundWrite = reactive({ open: false, text: '' })
 function addRoundWritten() {
   const x = roundWrite.text.trim().slice(0, 20)
@@ -167,17 +174,22 @@ function editLine(l: Line, toNote = false) { const it = items.value.get(l.item_i
 
 // ---- the item note: the store's tags, what staff write often, and a box ----
 // (docs/DINE_IN_ORDER_DESIGN.md §14) The box is always open and what is in it
-// goes with the line, with no "Add" to press first. 常写的 are the words staff
-// wrote most on this item (the server counts them); a tap puts them in the box.
+// goes with the line, with no "Add" to press first. 常用 (docs/NOTE_MEMORY_DESIGN.md
+// §6.1) are this staff member's own words, this item's first; the store's
+// 常写的 (what all staff wrote most on it) fill up the row, dashed. A tap puts
+// one in the box.
 const noteMax = computed(() => sheetNote.value?.max_chars ?? 50)
+const tagNames = computed(() => (sheetNote.value?.tags ?? []).flatMap(x => [x.name, mn(x)]))
+const mine = computed(() => sheet.item ? memShown(staffMemory.value, 'item', { itemId: sheet.item.id, skip: tagNames.value }) : [])
 const usual = computed(() => sheet.item
-  ? usualShown(props.usual[sheet.item.id], (sheetNote.value?.tags ?? []).flatMap(x => [x.name, mn(x)])) : [])
-const usualOn = (u: { text: string }) => noteParts(sheet.text).includes(u.text)
-function toggleUsual(u: { text: string }) { sheet.text = togglePart(sheet.text, u.text, noteMax.value, isZh() ? '，' : ', ') }
+  ? storeFill(mine.value, usualShown(props.usual[sheet.item.id], tagNames.value).map(u => u.text), MEM_LIMIT.item) : [])
+const memOpen = ref(false)
+const memList = computed(() => memSections(staffMemory.value, ['item', 'round', 'table', 'order', 'inner'], sheet.item?.id))
+onMounted(() => { if (!staffMemory.value) void loadStaffMemory() })
 // while typing: what the store has that fits stands out, the rest fades
 const noteFocus = ref(false)
 const typing = computed(() => typingPart(sheet.text))
-const typedDone = computed(() => noteFocus.value && !!typing.value && !/[，,]\s*$/.test(sheet.text) && !usual.value.some(u => u.text === typing.value))
+const typedDone = computed(() => noteFocus.value && !!typing.value && !/[，,]\s*$/.test(sheet.text) && ![...mine.value, ...usual.value].includes(typing.value))
 // a store tag the typed words find: Enter picks it, as on the delivery desk
 const tagHit = computed(() => typedDone.value ? findTag(sheetNote.value?.tags ?? [], x => mn(x), typing.value) : null)
 function noteEnter() {
@@ -275,10 +287,11 @@ async function send(expected = round.expect ?? total.value, key = round.key) {
   try {
     const b = await post<Bill>(`/merchant/table-sessions/${props.bill.session_id}/batches`, {
       items: round.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags })),
-      expected_total: expected, round_tags: round.tags, force_stock: !!round.force,
+      expected_total: expected, round_tags: round.tags, hand_tags: roundWritten.value, force_stock: !!round.force,
     }, { 'Idempotency-Key': key })
     const no = roundNo.value
     reset()
+    void loadStaffMemory() // what was written just now is a tap away next time
     changed.value = null; cartOpen.value = false
     emit('sent', b, no)
   } catch (e) {
@@ -376,6 +389,8 @@ const cartOpen = ref(false)
         <div class="whole"><div class="wl">{{ t('dd.round_tags') }} <small>{{ t('dd.round_hint') }}</small></div>
           <div class="dd-chs sm"><button v-for="x in roundTags" :key="x" class="dd-ch" :class="{ on: round.tags.includes(x) }" data-testid="dd-round-tag" @click="toggleRound(x)">{{ x }}</button>
             <button v-for="x in roundWritten" :key="'w' + x" class="dd-ch on" data-testid="dd-round-written" @click="toggleRound(x)">{{ x }} ✕</button>
+            <template v-if="roundMine.length && round.tags.length < MAX_ROUND_TAGS"><i class="dd-br"></i><span class="dd-mine-k">{{ t('nm.round_mine') }}</span>
+              <button v-for="x in roundMine" :key="'m' + x" class="dd-ch mine" data-testid="dd-round-mine" @click="toggleRound(x)">{{ x }}</button></template>
             <button v-if="!roundWrite.open && round.tags.length < MAX_ROUND_TAGS" class="dd-ch add" data-testid="dd-round-write" @click="roundWrite.open = true">{{ t('dd.round_write') }}</button>
             <span v-else-if="roundWrite.open" class="dd-write"><input v-model="roundWrite.text" maxlength="20" :placeholder="t('dd.round_write_ph')" @keydown.enter.prevent="addRoundWritten" />
               <button class="dd-ch on sm" @click="addRoundWritten">{{ t('dd.write_add') }}</button></span></div></div>
@@ -421,9 +436,8 @@ const cartOpen = ref(false)
             <div v-else class="grp notes" data-testid="dd-item-note">
               <div class="dd-lbl">{{ mn(b.notes) }} <small>{{ t('dd.note_hint') }}</small></div>
               <NotePicker v-if="b.notes.tags.length" v-model="sheet.tags" :groups="[b.notes]" bare :filter="typedDone ? typing : ''" :hit="tagHit?.id" />
-              <div v-if="usual.length" class="dd-usual"><span class="k">{{ t('dd.usual') }}</span>
-                <button v-for="u in usual" :key="u.text" class="dd-ch usual" :class="{ on: usualOn(u), dim: typedDone && !u.text.includes(typing) }" data-testid="dd-usual" @click="toggleUsual(u)">
-                  <template v-if="usualOn(u)">✓ </template>{{ u.text }}</button></div>
+              <NoteMemoryChips v-model="sheet.text" class="dd-usual" size="lg" manage :mine="mine" :store="usual" :max="noteMax" :filter="typedDone ? typing : ''"
+                @manage="memOpen = true" />
               <label class="dd-notebox" :class="{ has: sheet.text }">
                 <input v-model="sheet.text" :maxlength="noteMax" :placeholder="b.notes.placeholder || t('dd.note_ph')" data-testid="dd-note-in" @keydown.enter.prevent="noteEnter" @focus="noteFocus = true" @blur="noteFocus = false" />
                 <button v-if="sheet.text" type="button" class="clr" :aria-label="t('dd.clear')" @click.prevent="sheet.text = ''">✕</button>
@@ -454,5 +468,9 @@ const cartOpen = ref(false)
         </div>
       </div>
     </div>
+
+    <!-- this staff member's own 常用备注 (docs/NOTE_MEMORY_DESIGN.md §7) -->
+    <NoteMemoryManage v-if="memOpen" :title="t('nm.title_staff')" :sub="t('nm.sub_staff')" :foot="t('nm.foot_staff')" :sections="memList"
+      :item-name="sheet.item ? mn(sheet.item) : ''" :bottom="phone" @close="memOpen = false" @forget="forgetStaffNote" />
   </div>
 </template>
