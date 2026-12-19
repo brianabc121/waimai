@@ -17470,5 +17470,11 @@
  "mz.color_saved":"La couleur de « {name} » est changée partout où elle apparaît.",
  "mz.color_hint":"Cliquez sur le carré de couleur d’une zone pour la changer. Les étiquettes de zone des commandes, de la répartition, de l’appli livreur et de la prise de commande utilisent cette couleur.",
  "ph.of":"Numéro ({country})",
- "ph.ext":"poste {ext}"
+ "ph.ext":"poste {ext}",
+ "vo.lookup_hint_brand":"Vous pouvez aussi taper un téléphone ou un nom · membres de {brand} uniquement",
+ "vo.not_found_brand":"Aucun membre de ce type chez {brand}",
+ "vo.member_hint_brand":"Tapez un n° de membre, un téléphone ou un nom, puis Entrée ou quittez le champ ; un numéro avec un code de marque ({eg}) passe à cette marque.",
+ "vo.brand_new_member":"{brand} n'a pas encore de membre avec ce téléphone ; la commande en crée un",
+ "vo.brand_dropped":"{brand} ne vend pas {items} ; retiré de la commande",
+ "vo.confirm_brand":"Commander · {brand} · {s}"
 }

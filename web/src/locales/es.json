@@ -17470,5 +17470,11 @@
  "mz.color_saved":"El color de «{name}» se cambió en todas partes.",
  "mz.color_hint":"Haz clic en el cuadro de color de una zona para cambiarlo. Las etiquetas de zona en pedidos, despacho, la app del repartidor y la toma de pedidos usan este color.",
  "ph.of":"Número ({country})",
- "ph.ext":"ext. {ext}"
+ "ph.ext":"ext. {ext}",
+ "vo.lookup_hint_brand":"También puedes escribir un teléfono o un nombre · solo miembros de {brand}",
+ "vo.not_found_brand":"No existe ese miembro en {brand}",
+ "vo.member_hint_brand":"Escribe un n.º de miembro, un teléfono o un nombre y pulsa Intro o sal del campo; un número con código de marca ({eg}) cambia a esa marca.",
+ "vo.brand_new_member":"{brand} aún no tiene un miembro con este teléfono; al hacer el pedido se crea uno",
+ "vo.brand_dropped":"{brand} no vende {items}; se quitó del pedido",
+ "vo.confirm_brand":"Hacer pedido · {brand} · {s}"
 }
