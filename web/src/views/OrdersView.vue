@@ -737,8 +737,8 @@ const guideCard = computed(() => {
           <table class="orders-table" data-testid="orders-table">
             <thead>
               <tr>
-                <th scope="col">{{ t('order_no') }}</th>
                 <th scope="col">{{ t('ol.ordered_at') }}</th>
+                <th scope="col">{{ t('order_no') }}</th>
                 <th scope="col">{{ t('customer') }}</th>
                 <th scope="col" class="order-amount">{{ t('vo.total') }}</th>
                 <th scope="col" class="order-address">{{ t('address') }}</th>
@@ -751,6 +751,11 @@ const guideCard = computed(() => {
             <tbody>
               <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="ord"
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
+                <td class="order-time">
+                  <time :datetime="o.created_at">{{ stamp(o.created_at, o.timezone, true) }}</time>
+                  <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
+                  <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
+                </td>
                 <th scope="row" class="order-id">
                   <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">{{ seqText(o) }}</span>{{ o.public_no }}</b>
                   <span class="order-tags">
@@ -763,11 +768,6 @@ const guideCard = computed(() => {
                     <span v-else-if="otherMarked(o)" class="tag warn" :data-testid="o.changed?.amount ? 'amount-changed-tag' : 'details-changed-tag'">{{ markText(o) }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
                   </span>
                 </th>
-                <td class="order-time">
-                  <time :datetime="o.created_at">{{ stamp(o.created_at, o.timezone) }}</time>
-                  <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
-                  <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
-                </td>
                 <td class="order-person">
                   <b v-if="o.customer_name">{{ o.customer_name }}</b>
                   <span v-if="o.member_no" :class="{ 'order-subtext': o.customer_name }">{{ memberNo(o) }}</span>
@@ -1218,11 +1218,12 @@ const guideCard = computed(() => {
 .ord:nth-child(even) { background: var(--register-stripe); }
 .ord:hover { background: #fcf1e4; }
 .ord.sel { background: #f8e7db; }
-.ord.pend .order-id, .ord.sel .order-id { box-shadow: inset 3px 0 0 var(--brand); }
-.ord.pend:dir(rtl) .order-id, .ord.sel:dir(rtl) .order-id { box-shadow: inset -3px 0 0 var(--brand); }
+.ord.pend > :first-child, .ord.sel > :first-child { box-shadow: inset 3px 0 0 var(--brand); }
+.ord.pend:dir(rtl) > :first-child, .ord.sel:dir(rtl) > :first-child { box-shadow: inset -3px 0 0 var(--brand); }
 .order-id { min-width: 132px; font-weight: 400; }
 .order-id > b { display: block; color: var(--brand); overflow-wrap: anywhere; }
-.order-time { min-width: 130px; font-variant-numeric: tabular-nums; }
+.order-time { min-width: 140px; font-variant-numeric: tabular-nums; }
+.order-time time { white-space: nowrap; }
 .order-person { min-width: 92px; overflow-wrap: anywhere; }
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
 .order-zone { display: inline-block; margin-block-end: 3px; padding: 1px 6px; border-radius: 5px;
