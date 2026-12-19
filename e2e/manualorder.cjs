@@ -210,14 +210,19 @@ if (!rows[1].startsWith('地址：') || !rows[1].includes('2621 Zamora St, Pasay
 if (!/^在线查看订单：https?:\/\/.+\/o\/.+/.test(rows[2])) throw new Error('confirmation link: ' + rows[2])
 for (const no of ['卤肉饭', '包装费', '配送费', '货到付款']) if (msg.includes(no)) throw new Error(`confirmation still has ${no}:\n${msg}`)
 const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
-expect(clip, head + '\n' + msg.trim(), 'copied text')
+expect(clip, msg.trim(), 'copied text')
+// two buttons only: 复制告诉客户 copies the three lines again, 确认 clears the page
+expect(await page.locator(`${tid('mo-done')} button, ${tid('mo-done')} a`).allInnerTexts().then(b => b.join('|')), '复制告诉客户|确认', 'popup buttons')
+await page.evaluate(() => navigator.clipboard.writeText('—'))
+await page.click(tid('mo-copy-tell'))
+await page.waitForFunction(want => navigator.clipboard.readText().then(c => c === want), msg.trim())
 await shot('manual-order-done')
-step('order placed; the confirmation is copied')
+step('order placed; the confirmation is copied, and again with 复制告诉客户')
 
-// next order: Enter clears the page
-await page.keyboard.press('Enter')
+// 确认 clears the page (Enter does the same elsewhere in these tests)
+await page.click(tid('mo-next'))
 await page.waitForSelector(tid('mo-done'), { state: 'detached' })
-expect(await page.locator(tid('mo-line')).count(), 0, 'lines after "next order"')
+expect(await page.locator(tid('mo-line')).count(), 0, 'lines after 确认')
 
 // find the member again by number
 await page.fill(tid('mo-member'), String(Number(no)))

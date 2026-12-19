@@ -856,7 +856,6 @@ const hintParts = (h: AddressHint) => addrParts({ address_line: h.line, place_na
 const viewLink = (lat: number | null, lng: number | null, placeId = '') => lat != null && lng != null ? googleMapsLink(lat, lng, placeId) : ''
 const later = (fn: () => void) => setTimeout(fn, 150)
 const closeHints = () => later(() => (hintsOpen.value = false))
-const origin = location.origin
 function picked(p: Picked) {
   // the map opened on the pin and was confirmed as it was: it is still whoever's it was
   const same = f.lat != null && f.lng != null && !!f.pin && metres([f.lat, f.lng], [p.lat, p.lng]) < 3
@@ -1307,12 +1306,13 @@ function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value 
 const sender = () => brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
 const codeOf = (id: number) => items.value.find(x => x.id === id)?.code ?? ''
 
-// The message for the customer once the order is placed (brian 2026-12-20,
-// only these): whose order and its number, the total, where it goes (or the
-// pickup code), and the link to the order online. The lines, fees and payment
-// are on that page.
+// The popup once the order is placed (brian 2026-12-20, only these): its
+// title is whose order and its number; what is copied for the customer is the
+// total, where it goes (or the pickup code) and the link to the order online.
+// The lines, fees and payment are on that page.
+function doneTitle(o: Order): string { return t('vo.msg.head', { store: sender(), no: o.public_no }) }
 function message(o: Order, token?: string): string {
-  const out = [t('vo.msg.head', { store: sender(), no: o.public_no }), t('vo.msg.total', { s: m(o.totals.total) })]
+  const out = [t('vo.msg.total', { s: m(o.totals.total) })]
   if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
   else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
   if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
@@ -1403,7 +1403,8 @@ const placing = ref(false)
 // Pressing again with nothing changed is the same request: after a lost
 // answer it finds the order the first try made instead of making another.
 const placeKeys = stableKey(), addonKeys = stableKey()
-const done = ref<{ order: Order; token: string; text: string } | null>(null)
+// text: what is copied for the customer; title: the new order's popup title
+const done = ref<{ order: Order; token: string; text: string; title?: string } | null>(null)
 // placing stays on through a second try (sold anyway): the button is not
 // pressable again half way (review 5b80f72 F02-25)
 async function place() {
@@ -1425,8 +1426,8 @@ async function placeNew(): Promise<void> {
     tellPasted()
     if (adjust.value) approval.value = ''
     const text = message(r.order, r.access_token)
-    done.value = { order: r.order, token: r.access_token, text }
-    // the popup no longer says it is copied: a toast does, when it is
+    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order) }
+    // copied at once as before; 复制告诉客户 copies it again
     if (await copy(text)) flash(t('vo.copied'))
   } catch (e) {
     if (forceAgain(e)) return placeNew()
@@ -1474,6 +1475,9 @@ function addonMessage(o: Order, seq: number, token: string): string {
   out.push(t(o.service_type === 'pickup' ? 'ao.msg.total_p' : 'ao.msg.total_d', { s: m(o.totals.total), o: m(b?.total_before ?? o.totals.total) }))
   if (token) out.push(t('ao.msg.link', { s: `${location.origin}/o/${token}` }))
   return out.join('\n')
+}
+async function copyTell() {
+  if (done.value && await copy(done.value.text)) flash(t('vo.copied'))
 }
 function next() {
   done.value = null
@@ -2026,18 +2030,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </div>
     <div v-else-if="done" class="sheet-mask center">
-      <!-- the message's first line is the title, the rest under it: together what is copied -->
+      <!-- only the title, what the customer is told, and two buttons (brian 2026-12-20) -->
       <div class="modal" data-testid="mo-done">
-        <h2>{{ done.text.split('\n')[0] }}</h2>
+        <h2>{{ done.title }}</h2>
         <!-- the link carries on after its label rather than starting a line of its own -->
         <div class="copytext" data-testid="mo-done-text">
-          <div v-for="(l, i) in done.text.split('\n').slice(1)" :key="i" :class="{ link: l.includes('://') }">{{ l }}</div>
+          <div v-for="(l, i) in done.text.split('\n')" :key="i" :class="{ link: l.includes('://') }">{{ l }}</div>
         </div>
         <div class="row wrap" style="justify-content:flex-end;margin-top:14px">
-          <a class="btn" :href="`/ticket/${done.order.id}`" target="_blank">{{ t('vo.print') }}</a>
-          <button class="btn" @click="copy(`${origin}/o/${done.token}`); flash(t('vo.copied'))">{{ t('vo.copy_link') }}</button>
-          <button class="btn" @click="copy(done.text); flash(t('vo.copied'))">{{ t('vo.copy_again') }}</button>
-          <button class="btn primary" data-testid="mo-next" @click="next">{{ t('vo.next') }}</button>
+          <button class="btn" data-testid="mo-copy-tell" @click="copyTell">{{ t('vo.copy_tell') }}</button>
+          <!-- clears the page for the next order, nothing else (Enter does the same) -->
+          <button class="btn primary" data-testid="mo-next" @click="next">{{ t('vo.done_ok') }}</button>
         </div>
       </div>
     </div>
