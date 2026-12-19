@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -480,6 +481,10 @@ type BatchInput struct {
 	Lang string `json:"lang"`
 	// RoundTags are notes for the whole round (drinks first); staff only.
 	RoundTags []string `json:"round_tags"`
+	// HandTags are those of RoundTags staff wrote by hand rather than
+	// tapped from the store's list: the staff member's own words, kept for
+	// them to tap next time (常用备注, docs/NOTE_MEMORY_DESIGN.md).
+	HandTags []string `json:"hand_tags,omitempty"`
 	// NoteTagIDs are the tags a guest picked from the store's notes for the
 	// whole order offered at the table (整单备注, mode dine_in); they join
 	// the table's order.
@@ -497,7 +502,7 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		return nil, ErrValidation("Idempotency-Key header is required")
 	}
 	if source != "staff" {
-		in.RoundTags, in.ForceStock = nil, false
+		in.RoundTags, in.HandTags, in.ForceStock = nil, nil, false
 	} else {
 		in.NoteTagIDs = nil
 	}
@@ -517,7 +522,9 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 	if source == "staff" && actor.ID != 0 {
 		placedBy = &actor.ID
 	}
+	var addedAt int64 // the branch, once this call added the round
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		addedAt = 0
 		s, err := lockSession(ctx, tx, sessionID)
 		if err != nil {
 			return err
@@ -650,10 +657,21 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		if err := idemSave(ctx, tx, scope, idemKey, rec); err != nil {
 			return err
 		}
+		addedAt = b.ID
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: s.OrderID})
 	})
 	if err != nil {
 		return nil, wrap("add batch", err)
+	}
+	// the words this staff member wrote, for them to tap next time
+	if addedAt != 0 && placedBy != nil && actor.Via != "api" {
+		notes := lineNotes(in.Items)
+		for _, x := range in.HandTags {
+			if slices.Contains(roundTags, strings.TrimSpace(x)) {
+				notes = append(notes, NoteEntry{Field: MemRound, Text: x})
+			}
+		}
+		a.RememberNotes(ctx, NoteOwnerStaff, *placedBy, addedAt, notes)
 	}
 	return loadBill(ctx, a.DB, sessionID)
 }

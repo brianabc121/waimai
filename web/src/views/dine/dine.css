@@ -314,3 +314,7 @@
 .dd-lnote { display: block; width: fit-content; margin-top: 5px; border: 1px dashed #d9c8b0; background: #fff; border-radius: 6px; padding: 2px 9px; font-size: 12.5px; color: var(--muted) !important; }
 .dd-cart .whole .wl small { font-weight: 500; color: var(--muted); font-size: 12px; margin-inline-start: 4px; }
 .dd-modal .grp.notes .np-chip.hit { border-color: var(--red); border-style: dashed; box-shadow: 0 0 0 3px rgba(160, 44, 32, .12); }
+/* 我常写: the round and table notes this staff member wrote before (docs/NOTE_MEMORY_DESIGN.md §6.1) */
+.dd-br { flex-basis: 100%; height: 0; }
+.dd-mine-k { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.dd-ch.mine { border-style: dashed; border-color: #d8b36a; background: #fffdf6; }
