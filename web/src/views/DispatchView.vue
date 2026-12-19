@@ -334,16 +334,22 @@ function closeGiven(reason: string) {
 // ---- a rider back at the store (§8, Q11, §19): the orders they carried, the cash they hold ----
 const cur = computed(() => orders.value[0]?.currency ?? currentRole()?.currency ?? 'PHP')
 const backFor = ref(0)
-// from the group's "back": the orders first, then the cash (the queue no longer takes cash in, §24)
-function openBack(id: number) { backFor.value = id }
+// "完成": at the top of the right column pick the rider, or the rider's own group (docs/RIDER_FINISH_DESIGN.md
+// §4.2, Q4); one sheet confirms the orders and takes in what they hand in (§4.3)
+function openBack(id: number) { backFor.value = id; finPick.value = false }
+const finPick = ref(false)
+const riderGroups = computed(() => groups.value.filter(g => g.id > 0 && !g.courier))
+// what the rider hands in if every order goes as due (PS10): the server's
+const finishOf = (id: number) => board.value?.finish?.[String(id)] ?? { back: 0, before: 0, count: 0 }
 const backing = computed(() => {
   if (!backFor.value) return null
   const r = riders.value.find(x => x.id === backFor.value)
   const g = groups.value.find(x => x.id === backFor.value)
-  return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, taken: r?.cash_taken ?? 0,
-    float: r?.float ?? 0, floatBack: r?.float_back ?? 0, orders: g?.orders ?? [] }
+  const f = board.value?.finish?.[String(backFor.value)]
+  return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', float: r?.float ?? 0, floatBack: r?.float_back ?? 0,
+    before: f?.before ?? (r?.cash_taken ?? 0) + (r?.float_back ?? 0), orders: g?.orders ?? [] }
 })
-function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
+function backDone(msg: string) { backFor.value = 0; if (msg) say(msg); void refreshNow() }
 
 // ---- an outside courier (§20, Q13, PS5, PS6) ----
 const couriering = ref(false)
@@ -668,6 +674,14 @@ const when = (iso: string) => whenText(iso, tz.value)
           <div class="d-ch">
             <span class="d-stage-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="m5 17 4-8 5 8m-5-8h6l4 8m-4-8-1-4h4"/></svg></span>
             <div><h2>{{ t('dsp.c.right') }} <span class="cnt">{{ right.length }}</span></h2><small>{{ t('dsp.c.right_sub') }}</small></div><span class="sp"></span>
+            <div v-if="handles && riderGroups.length" class="d-fin">
+              <button type="button" class="btn small primary" data-testid="dp-finish" @click="finPick = !finPick">{{ t('dsp.fin.btn') }}</button>
+              <div v-if="finPick" class="d-fin-pop" data-testid="dp-finish-pop">
+                <b>{{ t('dsp.fin.pick') }}</b>
+                <button v-for="g in riderGroups" :key="g.id" type="button" class="d-fin-r" :data-rider="g.name" @click="openBack(g.id)">
+                  <span>{{ g.name }}</span><span class="muted">{{ t('dsp.fin.pick_row', { n: g.orders.length, s: money(finishOf(g.id).back, cur) }) }}</span></button>
+              </div>
+            </div>
             <select v-model.number="rightFor" class="d-filter" :aria-label="t('dsp.h.rider')">
               <option :value="0">{{ t('dsp.c.all') }}</option>
               <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }} · {{ g.orders.length }}</option>
@@ -681,7 +695,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
-                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(g.id)">{{ t('dsp.bk.btn') }}</button>
+                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(g.id)">{{ t('dsp.fin.btn') }}</button>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
                 <div class="d-row-top">
@@ -754,7 +768,7 @@ const when = (iso: string) => whenText(iso, tz.value)
       :label="t('reason')" :picks="reasonPicks('close', closing.service_type)" required seen :go-text="t('rs.go_close')" @done="closeGiven" @close="closing = null" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
-      :held="backing.held" :taken="backing.taken" :float="backing.float" :float-back="backing.floatBack" :currency="cur"
+      :changes="board?.change ?? {}" :before="backing.before" :float="backing.float" :float-back="backing.floatBack" :currency="cur"
       @close="backFor = 0" @changed="refreshNow" @done="backDone" />
 
     <!-- the change out of the drawer before the orders go (Q3) -->
@@ -817,6 +831,12 @@ const when = (iso: string) => whenText(iso, tz.value)
 .c-right .d-stage-icon { color: var(--d-blue); background: #e0ebf7; }
 .d-stage-icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .d-filter { width: auto; max-width: 100%; font-size: 12px; padding: 4px 7px; }
+.d-fin { position: relative; }
+.d-fin-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(40, 25, 15, .18); padding: 10px; display: grid; gap: 6px; min-width: 240px; }
+.d-fin-pop b { font-size: 13px; }
+.d-fin-r { font: inherit; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: inherit; cursor: pointer; text-align: left; }
+.d-fin-r:hover { border-color: var(--brand); }
+.d-fin-r .muted { font-size: 12px; white-space: nowrap; }
 .sp { flex: 1; }
 .d-select-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: #faf5ec; color: var(--muted); font-size: 12px; }
 .d-select-bar .ck { display: inline-flex; gap: 6px; align-items: center; }

@@ -24,10 +24,8 @@ extend({
   'rf.d.c_sum': ['这趟备零钱 {s}', 'Change for this trip: {s}'],
   'rf.d.c_tip': ['钱箱应有跟着减少，不算营业额；送完回店和收的钱一起交回。', 'What the drawer should hold goes down; not takings. It comes back with the takings after the trip.'],
   // a rider back at the store
-  'rf.b.taken': ['收的钱（还没交回）', 'Taken at the door (not handed in)'],
   'rf.b.float': ['零钱', 'Float'],
   'rf.b.still': ['还在送的单的零钱 {s} 留在骑手手里', 'The change of orders still out, {s}, stays with the rider'],
-  'rf.b.handed': ['{name} 交回 {s}（含零钱 {f}），{n} 单已核款', '{name} handed in {s} (float {f} included); {n} checked'],
   // the rider's phone (Q8)
   'rf.w.change': ['店里备了零钱 {s}', 'The store gave you {s} of change'],
   // the cash page
