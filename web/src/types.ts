@@ -522,6 +522,8 @@ export interface Bill { session_id: number; table_id: number; table_name: string
 // The dine-in desk's tap-to-choose lists (docs/DINE_IN_ORDER_DESIGN.md); null lists mean the built-in ones.
 export interface DinePresets { table_tags: string[] | null; round_tags: string[] | null; void_reasons: string[] | null; pay_methods: string[] | null
   long_minutes: number; stay_after_send: boolean; show_photos: boolean | null }
+// 常写的: what staff wrote by hand most on each item, by item id (GET …/dine-desk)
+export type UsualNotes = Record<number, { text: string; n: number }[]>
 export interface TableAccess { slug: string; store_name: string; table_name: string; mode: 'qr' | 'ipad' }
 export interface BatchLine { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[] }
 export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string

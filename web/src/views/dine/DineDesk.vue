@@ -10,7 +10,7 @@ import { ApiError, get, patch, post } from '../../api'
 import { money, t } from '../../i18n'
 import { useLive } from '../../live'
 import { can, currentRole, session } from '../../session'
-import type { Bill, DiningTable, DinePresets, Storefront } from '../../types'
+import type { Bill, DiningTable, DinePresets, Storefront, UsualNotes } from '../../types'
 import DineOrder, { type DeskLine } from './DineOrder.vue'
 import DineBill from './DineBill.vue'
 import DineSettings from './DineSettings.vue'
@@ -30,6 +30,7 @@ const manager = can('table.manage')
 const tables = ref<DiningTable[]>([])
 const presets = ref<DinePresets | null>(null)
 const top = ref<number[]>([])
+const usual = ref<UsualNotes>({})
 // free tables kept for a called queue number (docs/QUEUE_DISPLAY_DESIGN.md §6.4)
 const holds = ref<Record<string, string>>({})
 const loaded = ref(false)
@@ -81,8 +82,8 @@ const { online, refreshNow } = useLive(() => `${base}/events`, async () => {
 let loadedDesk = false
 async function loadDesk(quiet = false) {
   try {
-    const r = await get<{ presets: DinePresets; top: number[]; holds?: Record<string, string> }>(`${base}/dine-desk`)
-    presets.value = r.presets; top.value = r.top; holds.value = r.holds ?? {}
+    const r = await get<{ presets: DinePresets; top: number[]; holds?: Record<string, string>; usual?: UsualNotes }>(`${base}/dine-desk`)
+    presets.value = r.presets; top.value = r.top; holds.value = r.holds ?? {}; usual.value = r.usual ?? {}
     loadedDesk = true
   } catch (e) { if (!quiet) error.value = (e as Error).message }
 }
@@ -316,7 +317,7 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
       </div>
     </template>
 
-    <DineOrder v-else-if="screen === 'order' && bill" :key="bill.session_id" :bill="bill" :store="store" :presets="presets" :top="top" :phone="phone" :again="again"
+    <DineOrder v-else-if="screen === 'order' && bill" :key="bill.session_id" :bill="bill" :store="store" :presets="presets" :top="top" :usual="usual" :phone="phone" :again="again"
       :sent="sentTotals" @back="back" @sent="onSent" @bill="goBill(false)" @pay="goBill(true)" @move="moving = true" @guests="startGuests" @release="releaseAsk = true" />
     <DineBill v-else-if="screen === 'bill' && bill" :bill="bill" :presets="presets" :currency="cur" :country="store?.branch.country_code ?? ''" :phone="phone" :pay-first="payFirst" :items="menuItems"
       @back="back" @update="b => (bill = b)" @again="onAgain" @closed="onClosed" @add="goOrder" />
