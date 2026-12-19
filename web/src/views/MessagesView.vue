@@ -16,6 +16,7 @@ import ChatReport from './chat/ChatReport.vue'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
+import PresenceText from './im/PresenceText.vue'
 import AssistCard from './chat/AssistCard.vue'
 import { assistTag, deleteStoreMemory, intentName, isFact, memoryDay, storeAssistAct, storeChatCases, storeMemories, topFacts,
   type AssistCase, type AssistDo, type AssistMemory } from '../assist'
@@ -184,6 +185,8 @@ onBeforeUnmount(() => stop())
 // The list is refreshed on every event of the store, so it knows first when
 // the customer has read: the chat server's own receipt can be missed.
 const peerReadAt = computed(() => chats.value?.find(c => c.customer_id === selectedId.value)?.peer_read_at ?? current.value?.peer_read_at ?? null)
+// online or how long ago, from the list too: it is read again every 30 seconds
+const presence = computed(() => chats.value?.find(c => c.customer_id === selectedId.value)?.presence ?? current.value?.presence)
 const name = (c: { customer?: string }) => c.customer || t('ch.guest')
 const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
 </script>
@@ -208,7 +211,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="chat-brand" /></div>
       <div v-if="chats && !chats.length" class="ms-empty" data-testid="chats-empty">{{ t('ch.none_desk') }}</div>
       <button v-for="c in chats ?? []" :key="c.id" class="ms-row" :class="{ on: c.customer_id === selectedId }" data-testid="chat-row" :data-customer="c.customer_id" @click="pick(c)">
-        <span class="ms-ava">{{ name(c).slice(0, 1) }}</span>
+        <span class="ms-ava">{{ name(c).slice(0, 1) }}<i v-if="c.presence?.online" class="ix-on" data-testid="chat-row-online" aria-hidden="true"></i></span>
         <span class="grow">
           <span class="row between"><b><BrandTag :name="c.brand_name" :color="c.brand_color" /> {{ name(c) }} · {{ t('ch.tail', { n: c.phone_tail ?? '' }) }}</b><span class="small muted">{{ day(c.last_at) }}</span></span>
           <span class="row between"><span v-if="typingIn(`store:${c.customer_id}`)" class="last ix-typing" data-testid="chat-row-typing">{{ typingText(typingIn(`store:${c.customer_id}`), true) }}</span><span v-else class="last">{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
@@ -232,7 +235,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
           <button class="btn link ms-back" data-testid="chat-back" @click="router.push({ query: {} })">‹ {{ t('back') }}</button>
           <b data-testid="chat-with"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ name(current) }} · {{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</b>
           <span v-if="theyType" class="small ix-typing" data-testid="chat-typing">{{ typingText(theyType, true) }}</span>
-          <span v-else class="small muted">{{ t('ch.orders_here', { n: current.order_count }) }}</span>
+          <span v-else class="small muted"><template v-if="presence"><PresenceText :p="presence" /> · </template>{{ t('ch.orders_here', { n: current.order_count }) }}</span>
           <MemberTag />
           <button type="button" class="btn link small ms-info-open" data-testid="chat-info-open" @click="infoOpen = !infoOpen">{{ t('ch.info_open') }}</button>
           <span v-if="!readOnly" class="ms-acts">

@@ -7,7 +7,7 @@
 // device's own.
 import { onMounted, ref, watch } from 'vue'
 import { extend, intlTag, t } from '../../i18n'
-import { cardOptIn, messageSettings, setPromoOn, setPushPreview, type MessageSettings } from '../../cardSends'
+import { cardOptIn, messageSettings, setPromoOn, setPushPreview, setShowOnline, type MessageSettings } from '../../cardSends'
 import { setTrTarget } from '../../chat'
 import { LANGS } from '../../langs'
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../../webpush'
@@ -36,6 +36,8 @@ extend({
   'mst.tr_hint': ['长按店铺或客服用别的语言写的消息，点“翻译”，下面就加一行这种语言的译文。', 'Long-press a message from a store or support in another language and pick “Translate” to see its translation in this one.'],
   'mst.enter': ['回车键发送', 'Enter sends'],
   'mst.enter_hint': ['关掉后回车换行，点发送键才发出', 'When off, Enter starts a new line and the send button sends'],
+  'mst.online': ['显示我的在线状态', 'Show when I’m online'],
+  'mst.online_hint': ['关掉后，商家、骑手和二手、招聘里聊天的人都看不到你是否在线、多久前在线，你也看不到其他顾客的。平台客服仍能看到。', 'When off, stores, riders and people you chat with about second-hand items or jobs can’t see whether or when you were last online, and you can’t see other customers’. Platform support still can.'],
   'mst.kept': ['本机存了 {n} 个聊天，约 {size}', '{n} chats kept on this device, about {size}'],
   'mst.kept_none': ['本机没有存聊天记录', 'Nothing kept on this device'],
   'mst.clear': ['清除本机聊天记录', 'Clear chats on this device'],
@@ -56,6 +58,7 @@ async function run(fn: () => Promise<unknown>) {
 }
 const toggle = (on: boolean) => run(() => setPromoOn(on))
 const preview = (on: boolean) => run(() => setPushPreview(on))
+const showOnline = (on: boolean) => run(() => setShowOnline(on))
 const restore = (brand: number) => run(() => cardOptIn(brand))
 const day = (at: string) => new Date(at).toLocaleDateString(intlTag(), { month: 'long', day: 'numeric' })
 const on = (e: Event) => (e.target as HTMLInputElement).checked
@@ -115,6 +118,8 @@ async function clearDevice() {
         </select></label>
       <label class="mst-on"><span class="grow">{{ t('mst.enter') }}<small>{{ t('mst.enter_hint') }}</small></span>
         <input type="checkbox" class="switch" :checked="enterSends" data-testid="mst-enter" @change="setEnterSends(on($event))" /></label>
+      <label v-if="set" class="mst-on"><span class="grow">{{ t('mst.online') }}<small>{{ t('mst.online_hint') }}</small></span>
+        <input type="checkbox" class="switch" :checked="set.show_online" :disabled="busy" data-testid="mst-online" @change="showOnline(on($event))" /></label>
     </div>
     <p class="note mst-note">{{ t('mst.tr_hint') }}</p>
 

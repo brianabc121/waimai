@@ -280,3 +280,10 @@ button.ab-row, a.ab-row { cursor: pointer; }
 
 /* a short word in the middle of the pane: copied, could not be sent */
 .ix-toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; background: rgba(40, 20, 10, .84); color: #fff; font-size: 13.5px; padding: 8px 14px; border-radius: 18px; pointer-events: none; max-width: 80%; text-align: center; }
+
+/* 在线 (§6.18): green with a dot while online, grey "5 分钟前在线" after;
+   a green dot on the avatar of a list's row */
+.ix-pres { color: var(--muted, #8a7a6c); font-style: normal; white-space: nowrap; }
+.ix-pres.on { color: var(--ok, #18794e); }
+.ix-pres.on::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2fb344; margin-inline-end: 4px; vertical-align: 1px; }
+.ix-on { position: absolute; inset-inline-end: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: #2fb344; border: 2px solid #fff; box-sizing: border-box; }

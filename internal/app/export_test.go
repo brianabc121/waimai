@@ -660,3 +660,9 @@ func (a *App) CloseForTest(ctx context.Context, orderID int64, reason string, ac
 		return a.closeOrder(ctx, tx, o, "cancelled", reason, actor)
 	})
 }
+
+// ForgetPresence lets a test write a seat again at once (presence.go writes
+// one that stays the same at most every 20 seconds).
+func ForgetPresence() {
+	presenceWrote.Range(func(k, _ any) bool { presenceWrote.Delete(k); return true })
+}

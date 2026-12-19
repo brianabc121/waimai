@@ -44,6 +44,7 @@ import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
+import PresenceText from '../im/PresenceText.vue'
 import { sendKey } from '../../im/prefs'
 
 const props = defineProps<{ order: string; side: 'customer' | 'rider' }>()
@@ -413,7 +414,7 @@ function goBack() {
           <template v-else>{{ [...peerName][0] || '' }}</template></span>
         <span class="ch-ttl"><b data-testid="rc-peer">{{ peerName }}</b>
           <small v-if="theyType" class="ix-typing" data-testid="rc-typing">{{ typingText(theyType) }}</small>
-          <small v-else>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></span>
+          <small v-else><template v-if="info.presence"><PresenceText :p="info.presence" /> · </template>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></span>
       </component>
       <b v-else class="ch-who">{{ t(side === 'customer' ? 'rc.title' : 'rc.contact_customer') }}</b>
       <span class="right row"><button v-if="info?.calls && info.can_send" class="ch-call" :aria-label="t('rc.call')" :title="t('rc.call')" data-testid="rc-call" @click="call">

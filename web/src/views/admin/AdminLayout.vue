@@ -16,6 +16,7 @@ import '../../bills'
 import '../../walletLedger'
 import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { dropHere, keepHere } from '../../presence'
 import TwoStepDialog from '../TwoStepDialog.vue'
 import '../twoStepStrings'
 import { locale, setLocale, t } from '../../i18n'
@@ -26,6 +27,9 @@ import { deskCounts, loadDeskCounts } from './news/newsAdmin'
 
 const router = useRouter()
 const route = useRoute()
+// 在线 (docs/IM_UX_DESIGN.md §6.18): those who write to the platform see "客服在线"
+onMounted(() => keepHere('/admin/presence'))
+onUnmounted(() => dropHere('/admin/presence'))
 const shell = useShell('admin')
 const title = computed(() => t(String(route.meta.title ?? 'ad.title')))
 // a news editor signs in here too and sees the news only (docs/NEWS_DESIGN.md §6.10)

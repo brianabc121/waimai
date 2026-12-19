@@ -17426,5 +17426,17 @@
  "rs.go_decline": "Rechazar",
  "rs.go_approve": "Siguiente: pedir a un encargado",
  "rs.t_resolve": "Solicitud resuelta",
- "rs.t_decline": "Rechazar la solicitud"
+ "rs.t_decline": "Rechazar la solicitud",
+ "onl.online": "En línea",
+ "onl.just": "En línea hace un momento",
+ "onl.min": "En línea hace {n} min",
+ "onl.hour": "En línea hace {n} h",
+ "onl.day": "En línea hace {n} días",
+ "onl.date": "En línea el {date}",
+ "onl.store_online": "Personal en línea",
+ "onl.store_ago": "Personal: {t}",
+ "onl.support_online": "Soporte en línea",
+ "onl.support_ago": "Soporte: {t}",
+ "mst.online": "Mostrar cuándo estoy en línea",
+ "mst.online_hint": "Desactivado, las tiendas, los repartidores y quienes te escriben por segunda mano o empleo no ven si estás en línea ni cuándo lo estuviste, y tú tampoco lo ves de otros clientes. El soporte de la plataforma sí lo ve."
 }

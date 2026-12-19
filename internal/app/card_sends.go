@@ -1212,8 +1212,11 @@ type MessageSettings struct {
 	PromoOn bool `json:"promo_on"`
 	// PushPreview: reminders show the first words of the message
 	// (docs/IM_UX_DESIGN.md §7.2, Q15).
-	PushPreview bool         `json:"push_preview"`
-	OptOuts     []CardOptRow `json:"optouts"`
+	PushPreview bool `json:"push_preview"`
+	// ShowOnline: stores, riders and other customers see whether the
+	// customer is online, and since when not (docs/IM_UX_DESIGN.md §6.18)
+	ShowOnline bool         `json:"show_online"`
+	OptOuts    []CardOptRow `json:"optouts"`
 }
 
 type CardOptRow struct {
@@ -1225,7 +1228,7 @@ type CardOptRow struct {
 
 func (a *App) MessageSettings(ctx context.Context, customerID int64) (*MessageSettings, error) {
 	out := &MessageSettings{OptOuts: []CardOptRow{}}
-	if err := a.DB.QueryRow(ctx, `SELECT promo_off_at IS NULL, push_preview FROM customers WHERE id=$1`, customerID).Scan(&out.PromoOn, &out.PushPreview); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT promo_off_at IS NULL, push_preview, NOT online_hidden FROM customers WHERE id=$1`, customerID).Scan(&out.PromoOn, &out.PushPreview, &out.ShowOnline); err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT x.brand_id, CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, x.at
