@@ -8,7 +8,7 @@ import { mn } from '../i18n'
 import { tagRule, toggleTag } from '../notes'
 import type { NoteGroup } from '../types'
 
-const props = defineProps<{ groups: NoteGroup[]; modelValue: number[]; filter?: string; bare?: boolean }>()
+const props = defineProps<{ groups: NoteGroup[]; modelValue: number[]; filter?: string; bare?: boolean; hit?: number }>()
 const emit = defineEmits<{ 'update:modelValue': [ids: number[]] }>()
 
 const shown = (name: string) => !props.filter || name.toLowerCase().includes(props.filter.toLowerCase())
@@ -19,7 +19,7 @@ const shown = (name: string) => !props.filter || name.toLowerCase().includes(pro
     <div v-for="g in groups.filter(g => g.tags.length)" :key="g.id" class="np-g">
       <div v-if="!bare" class="np-gn"><b>{{ mn(g) }}</b><small>{{ tagRule(g) }}</small></div>
       <div class="np-chips">
-        <button v-for="x in g.tags" :key="x.id" type="button" class="np-chip" :class="{ on: modelValue.includes(x.id), dim: !shown(mn(x)) && !modelValue.includes(x.id) }"
+        <button v-for="x in g.tags" :key="x.id" type="button" class="np-chip" :class="{ on: modelValue.includes(x.id), dim: !shown(mn(x)) && !modelValue.includes(x.id), hit: hit === x.id }"
           :aria-pressed="modelValue.includes(x.id)" data-testid="note-tag" @click="emit('update:modelValue', toggleTag(modelValue, g, x.id))">{{ mn(x) }}</button>
       </div>
     </div>
