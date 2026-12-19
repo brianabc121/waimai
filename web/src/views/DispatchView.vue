@@ -28,6 +28,8 @@ import DispatchFloat from './DispatchFloat.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import { whenBack } from '../riderFloat'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
+import ReasonSheet from './ReasonSheet.vue'
+import { reasonPicks } from '../reasonPicks'
 import { useHandoffCheck, type Digits } from '../handoffStaff'
 import type { StoppedTry } from '../types'
 import type { StoreHQSettings } from '../hqSettings'
@@ -253,11 +255,13 @@ function redeliver(o: Order) {
   const id = redeliverTo(o)
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
-function closeFailed(o: Order) {
-  const reason = prompt(t('reason'))
-  if (reason === null) return
-  if (!reason.trim()) { error.value = t('reason_required'); return }
-  void act(o, 'close-failed', { reason })
+// a failed delivery closed: why, in the page's own dialog (ReasonSheet)
+const closing = ref<Order | null>(null)
+function closeFailed(o: Order) { closing.value = o }
+function closeGiven(reason: string) {
+  const o = closing.value
+  closing.value = null
+  if (o) void act(o, 'close-failed', { reason })
 }
 
 // ---- a rider back at the store (§8, Q11, §19): the orders they carried, the cash they hold ----
@@ -689,6 +693,8 @@ const when = (iso: string) => whenText(iso, tz.value)
 
     <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" :check="!!board?.handoff_check" @close="couriering = false" @done="courierSent" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+    <ReasonSheet v-if="closing" :key="'rs' + closing.id" :title="t('close_failed')" :no="closing.public_no" :sub="money(closing.totals.total, closing.currency)"
+      :label="t('reason')" :picks="reasonPicks('close', closing.service_type)" required seen :go-text="t('rs.go_close')" @done="closeGiven" @close="closing = null" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
       :held="backing.held" :taken="backing.taken" :float="backing.float" :float-return="board?.float.return ?? 'shift'" :currency="cur"
