@@ -234,6 +234,23 @@ func e164(n *phonenumbers.PhoneNumber) string {
 	return "+" + strconv.Itoa(int(n.GetCountryCode())) + phonenumbers.GetNationalSignificantNumber(n)
 }
 
+// twice: the code is written a second time on its own ("+63 63 966…",
+// "+63+63 966…", "0063 (63) 966…").
+func twice(raw, cc string) bool {
+	var b strings.Builder
+	for _, r := range raw {
+		if d, ok := digitOf(r); ok {
+			b.WriteRune(d)
+		} else if r == '＋' {
+			b.WriteRune('+')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	re := regexp.MustCompile(`^[^0-9+]*(?:\+|00)[^0-9]*` + cc + `[^0-9]+(?:\+|00)?[^0-9]*` + cc + `(?:[^0-9]|$)`)
+	return re.MatchString(b.String())
+}
+
 // missing finds how many digits are missing or extra: adding k (up to 3) of
 // the same digit at the end, or taking the last k off, makes a real number.
 // Adding is tried first, and fewer before more. With mobile only a mobile
@@ -389,8 +406,10 @@ func Check(raw, region string, use Use) Result {
 			r.Fixes = append(r.Fixes, FixTrunk)
 		}
 	}
-	if !phonenumbers.IsValidNumber(n) && intl && strings.HasPrefix(nsn, cc) {
-		// "+63 63 966 802 9171"
+	// "+63 63 966 802 9171": the code written twice, the second on its own. A
+	// number may itself start with the code's digits (+95 9595…, Myanmar's
+	// 09 595…), so the digits alone do not say it.
+	if !phonenumbers.IsValidNumber(n) && intl && strings.HasPrefix(nsn, cc) && twice(raw, cc) {
 		if m, ok := valid("+"+cc+nsn[len(cc):], ""); ok {
 			n, nsn = m, phonenumbers.GetNationalSignificantNumber(m)
 			r.E164, r.Country = e164(n), regionOf(n, region)

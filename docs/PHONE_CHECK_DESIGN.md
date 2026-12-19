@@ -239,6 +239,8 @@ Telegram、LINE、微信是账号不是号码，不在这次范围。平台后�
 
 **后端**
 - `internal/phone`：`Check(raw, country, use)` 和 `Normalize`，四种用途 `SMS / Contact / WhatsApp / Business`（搜索用 `Normalize`）。红色原因码 `EMPTY NOT_NUMBER NO_COUNTRY TOO_SHORT TOO_LONG BAD_LENGTH NOT_MOBILE`，黄色 `UNKNOWN_RANGE OTHER_COUNTRY LANDLINE`，灰色 `DIGITS INTL_PREFIX TRUNK_ZERO DOUBLE_CODE`。
+- 区号写了两遍（“+63 63 966…”“+63+63 966…”）只在第二个区号单独写出来时才去掉：缅甸号码本身就以 95 开头（09 595…），光看数字分不出来。
+- 粘贴识别认出的号码即使号码库说不对（多一位）也照样填进号码框，由号码框说哪里不对。
 - 少几位、多几位：位数按号码库“通用号码”的可能位数自己判断（前后端同一条规则；号码库自带的“只能本地拨”会让两边说法不同）；在末尾补或去 1–3 位试成有效号码，位数本来就可能时只认试出来的手机号。
 - `internal/app/phone.go`：`phoneOf`（保存时用，错误回 `422 PHONE_<原因>`，details 带 `country`、`need`、`suggest`、`suggest_country`）、`phoneField`（一张表有两个号码时 details 加 `field`，如 `whatsapp`、`contact_whatsapp`）、`lookupPhone`（按号码找人）、`storeCountry`（店员打的不带区号的号码按店铺国家读）。
 - 改走新模块：顾客登录和验证码、注册、找回密码、绑定手机、收货地址（电话和 WhatsApp）、订单改资料（店员和顾客，电话和 WhatsApp）、粘贴识别里的号码、会员资料和代客下单（按店铺国家）、预约/课程/场地/服务台登记会员、按号码找会员和顾客、聊天定位和“已注册平台账号”提示。`PHONE_INVALID`、`PHONE_REQUIRED` 删掉，`normalizeE164`、`memberPhone` 删掉。

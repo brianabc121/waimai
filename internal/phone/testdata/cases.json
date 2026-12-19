@@ -11,6 +11,8 @@
   {"note":"00 当 +","in":"0063 966 802 9171","region":"PH","use":"sms","want":{"e164":"+639668029171","fixes":["INTL_PREFIX"]}},
   {"note":"区号写了两遍","in":"+63 63 966 802 9171","region":"PH","use":"contact","want":{"e164":"+639668029171","fixes":["DOUBLE_CODE"]}},
   {"note":"粘贴了两个 +","in":"+63+63 966 802 9171","region":"PH","use":"contact","want":{"e164":"+639668029171","fixes":["DOUBLE_CODE"]}},
+  {"note":"缅甸号码本身以 95 开头：区号没有单独再写一遍，不算写了两遍","in":"+959595081172","region":"MM","use":"contact","want":{"e164":"+959595081172","warn":"UNKNOWN_RANGE"}},
+  {"note":"同上，本地写法","in":"09 595 081 172","region":"MM","use":"contact","want":{"e164":"+959595081172","warn":"UNKNOWN_RANGE"}},
   {"note":"C3 少一位","in":"0966 802 917","region":"PH","use":"sms","want":{"error":"TOO_SHORT","need":1}},
   {"note":"多一位","in":"0966 802 91711","region":"PH","use":"sms","want":{"error":"TOO_LONG","need":1}},
   {"note":"C4 DITO 新号段 0895 是手机号","in":"0895 123 4567","region":"PH","use":"sms","want":{"e164":"+638951234567","kind":"mobile"}},

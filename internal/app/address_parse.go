@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/brianabc121/waimai/internal/addrtext"
+	"github.com/brianabc121/waimai/internal/phone"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -589,12 +590,13 @@ func pastePhone(raw, country string, mobile bool) (string, bool) {
 		if !ok {
 			continue
 		}
-		// what a rider's number must be (the address form checks it the same way)
-		e, err := normalizeContactPhone("+" + dial + l)
-		if err != nil {
-			continue
+		// as numbers are kept (docs/PHONE_CHECK_DESIGN.md); one the number rules
+		// say is wrong (a digit too many) is still the number of the message:
+		// it goes into the number box as written, which says what is wrong
+		if r := phone.Check("+"+dial+l, "", phone.Contact); r.Error == "" {
+			return r.E164, true
 		}
-		return e, true
+		return "+" + dial + l, true
 	}
 	return "", false
 }

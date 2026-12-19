@@ -129,6 +129,14 @@ function lengthOf(cc: string, nsn: string): PhoneError | undefined {
   return l.indexOf(n, 1) >= 0 ? undefined : 'BAD_LENGTH'
 }
 
+// twice: the code is written a second time on its own ("+63 63 966…",
+// "+63+63 966…", "0063 (63) 966…"). The same as internal/phone twice.
+function twice(raw: string, cc: string): boolean {
+  let t = ''
+  for (const c of raw) t += digitOf(c) ?? (c === '＋' ? '+' : c)
+  return new RegExp('^[^0-9+]*(?:\\+|00)[^0-9]*' + cc + '[^0-9]+(?:\\+|00)?[^0-9]*' + cc + '(?:[^0-9]|$)').test(t)
+}
+
 // How many digits are missing or extra: k (up to 3) of the same digit added
 // at the end, or the last k taken off, make a real number (with mobile, a
 // mobile number). The same as internal/phone missing.
@@ -223,7 +231,10 @@ export function checkPhone(raw: string, region: string, use: PhoneUse): PhoneRes
     const after = s.startsWith('+' + cc) ? s.slice(1 + cc.length) : s
     if (after.startsWith('0') && !nsn.startsWith('0') && after !== nsn) r.fixes!.push('TRUNK_ZERO')
   }
-  if (!n.isValid() && intl && nsn.startsWith(cc)) {
+  // "+63 63 966 802 9171": the code written twice, the second on its own. A
+  // number may itself start with the code's digits (+95 9595…, Myanmar's
+  // 09 595…), so the digits alone do not say it.
+  if (!n.isValid() && intl && nsn.startsWith(cc) && twice(raw, cc)) {
     const m = valid('+' + cc + nsn.slice(cc.length), '')
     if (m) { n = m; nsn = m.nationalNumber; r.e164 = m.number; r.country = regionOf(m, region); r.fixes!.push('DOUBLE_CODE') }
   }
