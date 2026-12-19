@@ -1,6 +1,6 @@
 # 常用备注（记住自己写过的备注）设计方案 v0.1（2026-12-19）
 
-> **状态（2026-12-19）：已落实** · 方案 PR #524 · 第一批（店员）PR #526 · 第二批（顾客）PR #PRNUM · 全部文档见[总目录](README.md)。brian 2026-12-19 选“全部按推荐落实”（Q1–Q13 全 A）；落实时和方案不一样的地方见第 15 节。
+> **状态（2026-12-19）：已落实** · 方案 PR #524 · 第一批（店员）PR #526 · 第二批（顾客）PR #530 · 全部文档见[总目录](README.md)。brian 2026-12-19 选“全部按推荐落实”（Q1–Q13 全 A）；落实时和方案不一样的地方见第 15 节。
 
 brian 的要求（2026-12-19）：
 
@@ -218,7 +218,7 @@ ALTER TABLE customers ADD COLUMN remember_notes BOOLEAN NOT NULL DEFAULT true;
 | 批 | 内容 | 测试 |
 |---|---|---|
 | 第一批 店员（PR #526） | 迁移（`note_memory` 表）、`RememberNotes` 和清理任务、店员接口；堂食下单（商品弹框“常用”合并“店里常写”、整轮备注和这桌备注“我常写”）、外卖下单三栏“常用”、“我的常用备注”管理弹框；12 种语言 | 真库测试、纯函数测试、`e2e/notememory_staff.cjs` |
-| 第二批 顾客（PR #PRNUM） | `customers.remember_notes`、顾客记的地方、顾客接口；商品弹框和结算页“我常写的”、管理弹框、隐私设置开关、注销账号清空；扫码点餐（Q5）；12 种语言 | 真库测试、`e2e/notememory_customer.cjs` |
+| 第二批 顾客（PR #530） | `customers.remember_notes`、顾客记的地方、顾客接口；商品弹框和结算页“我常写的”、管理弹框、隐私设置开关、注销账号清空；扫码点餐（Q5）；12 种语言 | 真库测试、`e2e/notememory_customer.cjs` |
 
 两批都不动金额、余额，不用金额验算和余额验算。每批一个 PR，CI 过了合并。
 
@@ -235,7 +235,7 @@ ALTER TABLE customers ADD COLUMN remember_notes BOOLEAN NOT NULL DEFAULT true;
 - `customers.remember_notes` 放到第二批的迁移里。
 - 接口 `GET/DELETE /merchant/note-memory` 加进开放接口永远不能调的清单（`keyNeverParts`）。
 
-第二批（顾客，PR #PRNUM，迁移 00305）：
+第二批（顾客，PR #530，迁移 00305）：
 
 - **购物车里写备注也出“我常写的”**：没有规格、加料可选的商品点“+”直接进购物车，商品备注只能在购物车那行点“备注”写，方案只写了商品弹框和结算页，落实时购物车这里也加了，不然这类商品用不上。
 - **记在哪个账号**：顾客下单时订单挂到登录手机号的账号（`orders.customer_id`），就记在这个账号上。扫码点餐时页面带着顾客登录的 cookie，服务器认出是谁才记；平板点的不记（`BatchInput.Customer` 只在扫码时由服务器填，页面传不进来）。
