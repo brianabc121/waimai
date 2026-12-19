@@ -332,8 +332,12 @@ func TestGEOCheck(t *testing.T) {
 	if _, err := a.StartGeoCheck(ctx, actor); codeOf(err) != "GEO_CHECK_CAP" {
 		t.Fatalf("over the cap: %v", err)
 	}
-	// a scheduled week at the cap is kept as capped, asking nothing
-	if n, err := a.GeoCheckDueAt(ctx, sunday.AddDate(0, 0, 7).Add(time.Minute)); err != nil || n != 1 {
+	// a scheduled week at the cap is kept as capped, asking nothing. The cap
+	// counts by the month (Manila): in a month's last weeks the next scheduled
+	// week is in the next month, so what was spent is moved to that week first
+	nextWeek := sunday.AddDate(0, 0, 7).Add(time.Minute)
+	exec(`UPDATE geo_check_answers SET asked_at = $1 WHERE run_id >= $2 AND asked_at < $1`, nextWeek.Add(-time.Hour), r.ID)
+	if n, err := a.GeoCheckDueAt(ctx, nextWeek); err != nil || n != 1 {
 		t.Fatalf("capped week: %d %v", n, err)
 	}
 	if n := count(`SELECT count(*) FROM geo_check_runs WHERE status = 'capped' AND trigger = 'schedule' AND questions = 0`); n != 1 {
