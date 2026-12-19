@@ -25,6 +25,8 @@ const step = (s) => console.log('✓ ' + s)
 const tid = (id) => `[data-testid=${id}]`
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
 const uniq = String(Date.now()).slice(-7)
+// every amount written in a text, in order ("₱1,614.00 ₱1,000.00" → [1614, 1000])
+const amounts = (s) => (String(s).match(/\d[\d,]*(\.\d+)?/g) ?? []).map(x => Number(x.replace(/,/g, '')))
 
 async function open(user, viewport) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: Number(process.env.DPR || 1), locale: 'zh-CN',
@@ -240,33 +242,34 @@ const cNow = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).orde
 expect(cNow.payment_status === 'unpaid' && cNow.due > 0, `${C.public_no} is cash on delivery`)
 await desk.locator(tid('dp-due-right')).waitFor()
 const group = desk.locator(`[data-group="${tasks[0].delivery.rider_name}"]`)
+// 完成 on the group (docs/RIDER_FINISH_DESIGN.md §4.2, Q4): one sheet, every order collected in full by default
+const fin = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).finish[String(r1.id)]
+expect(fin && fin.back >= cNow.due, `the board's finish for rider1: ${JSON.stringify(fin)}`)
 await group.locator(tid('dp-back')).click()
 const sheet = desk.locator(tid('dp-back-sheet'))
 await sheet.locator(`[data-back="${C.public_no}"]`).waitFor()
-expect(Number(await sheet.locator(`[data-back="${C.public_no}"] ${tid('dp-back-got')}`).inputValue()) * 100 === cNow.due,
+expect(Math.round(amounts(await sheet.locator(`[data-back="${C.public_no}"] ${tid('dp-back-door')}`).innerText())[0] * 100) === cNow.due,
   'collected in full by default: what is due at the door')
+expect(Math.round(Number(await sheet.locator(tid('dp-back-counted')).inputValue()) * 100) === fin.back, 'counted: what is due, by default')
 await desk.screenshot({ path: `${SHOTS}/dsp-08-back.png` })
+// counted wrong: the order confirmed all the same, the cash not taken, the difference said (Q5)
+await sheet.locator(tid('dp-back-counted')).fill(((fin.back + 100) / 100).toFixed(2))
 await sheet.locator(tid('dp-back-go')).click()
-await sheet.locator(tid('dp-back-held')).waitFor()
-await row(C).waitFor({ state: 'detached' })
-// the cash in the same sheet (the queue no longer takes it in, §24)
-const held = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held
-expect(held >= cNow.due, `rider1 holds at least ${C.public_no}'s cash: ${held}`)
-// counted wrong: no hand-in, the difference said
-await sheet.locator(tid('dp-back-counted')).fill(((held + 100) / 100).toFixed(2))
-await sheet.locator(tid('dp-back-hand-in')).click()
 await sheet.locator(`${tid("dp-back-diff")}:has-text("差 ₱1，")`).waitFor()
+await row(C).waitFor({ state: 'detached' })
 await desk.screenshot({ path: `${SHOTS}/dsp-09-hand-in-diff.png` })
-await sheet.locator(tid('dp-back-counted')).fill((held / 100).toFixed(2))
-await sheet.locator(tid('dp-back-hand-in')).click()
-await desk.locator(`${tid('dp-toast')}:has-text("交回")`).waitFor()
+await sheet.locator(tid('dp-back-close')).click()
 await sheet.waitFor({ state: 'detached' })
+const held = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1')
+expect(held.cash_taken + held.float_back === fin.back, `rider1 still holds it all: ${JSON.stringify(held)}`)
+// handed in later, as counted again
+await api(desk, 'POST', `/merchant/branches/${bid}/riders/${r1.id}/hand-in`, { returned: fin.back }, { 'Idempotency-Key': `dsp-${uniq}-hand-in` })
 expect((await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held === 0,
   'rider1 holds nothing after the hand-in')
 const cash = (await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.find(c => c.order_id === C.id)
 expect(cash && cash.rider_id === tasks[0].delivery.rider_id && cash.reconcile_status === 'reconciled' && cash.amount_returned === cNow.due,
   `${C.public_no}'s cash is rider1's and handed in: ${JSON.stringify(cash)}`)
-step(`rider1 back: ${C.public_no} confirmed delivered at the desk, then the cash he held handed in with one tap (counted wrong first: refused)`)
+step(`rider1 back: 完成 confirmed ${C.public_no} delivered; counted ₱1 over, the cash left for the cash page, then handed in`)
 
 // A goes out again with rider1
 await row(A).locator(tid('dp-redeliver')).click()
@@ -274,16 +277,16 @@ await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
 const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
 await setOff(taskA2, A)
 await row(A).and(desk.locator('[data-col=right]')).waitFor()
-// back again with A not delivered: closed before the cash, the toast still says how many were confirmed (review 4985cb9 F2-3)
-await group.locator(tid('dp-back')).click()
+// back again with A not delivered: 完成 at the top, rider1 picked, 没送到 (Q6); its change, if any, handed in
+await desk.locator(tid('dp-finish')).click()
+await desk.locator(`${tid('dp-finish-pop')} [data-rider="${tasks[0].delivery.rider_name}"]`).click()
 await sheet.locator(`[data-back="${A.public_no}"] [data-act=failed]`).click()
+await sheet.locator(`[data-back="${A.public_no}"] ${tid('dp-back-failed')}`).waitFor()
 await sheet.locator(tid('dp-back-go')).click()
-await sheet.locator(tid('dp-back-held')).waitFor()
-await sheet.locator(tid('dp-back-close')).click()
-await desk.locator(`${tid('dp-toast')}:has-text("确认 1 单")`).waitFor()
+await desk.locator(tid('dp-toast')).filter({ hasText: tasks[0].delivery.rider_name }).waitFor()
 await sheet.waitFor({ state: 'detached' })
 await row(A).and(desk.locator('[data-col=mid]')).waitFor()
-step(`${A.public_no} sent again with rider1; back without delivering it, confirmed at the desk and closed before the cash: back in the middle`)
+step(`${A.public_no} sent again with rider1; 完成 with it not delivered: back in the middle`)
 
 // ---- an outside courier: only an order with nothing to collect at the door (PS5); the platform, the rider and the
 // link typed by the staff, the fee may be left out and is kept apart (docs/DISPATCH_DESIGN.md §23) ----
