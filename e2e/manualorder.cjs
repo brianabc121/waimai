@@ -198,13 +198,19 @@ step(`new member ${no}, phone, source and address filled`)
 // place it: the confirmation is shown and copied
 await page.click(tid('mo-place'))
 await page.waitForSelector(tid('mo-done'))
+// only the title (store, order number) and three lines: total, address, link (brian 2026-12-20)
+const head = (await page.locator(`${tid('mo-done')} h2`).innerText()).trim()
 const msg = await page.locator(tid('mo-done-text')).innerText()
-const orderNo = (await text(page, `${tid('mo-done')} h2`)).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
-for (const want of ['订单确认', 'B1 卤肉饭 ×2', '微辣', '加九层塔 ×2', '地址：2621 Zamora St, Pasay', '/o/']) {
-  if (!msg.includes(want)) throw new Error(`confirmation lacks ${want}:\n${msg}`)
-}
+const orderNo = head.match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
+if (!/^【.+】订单确认 /.test(head)) throw new Error('confirmation title: ' + head)
+const rows = msg.trim().split('\n')
+expect(rows.length, 3, 'confirmation lines:\n' + msg)
+if (!/^订单总价：₱[0-9,.]+$/.test(rows[0])) throw new Error('confirmation total: ' + rows[0])
+if (!rows[1].startsWith('地址：') || !rows[1].includes('2621 Zamora St, Pasay')) throw new Error('confirmation address: ' + rows[1])
+if (!/^在线查看订单：https?:\/\/.+\/o\/.+/.test(rows[2])) throw new Error('confirmation link: ' + rows[2])
+for (const no of ['卤肉饭', '包装费', '配送费', '货到付款']) if (msg.includes(no)) throw new Error(`confirmation still has ${no}:\n${msg}`)
 const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
-expect(clip, msg, 'copied text')
+expect(clip, head + '\n' + msg.trim(), 'copied text')
 await shot('manual-order-done')
 step('order placed; the confirmation is copied')
 

@@ -1293,11 +1293,11 @@ function errText(e: unknown): string {
 }
 
 // ---------- copying ----------
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); return } catch { /* fall back below */ }
+async function copy(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true } catch { /* fall back below */ }
   const ta = document.createElement('textarea')
   ta.value = text; document.body.appendChild(ta); ta.select()
-  try { document.execCommand('copy') } finally { ta.remove() }
+  try { return document.execCommand('copy') } catch { return false } finally { ta.remove() }
 }
 const toast = ref('')
 function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value === s) toast.value = '' }, 2200) }
@@ -1307,22 +1307,14 @@ function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value 
 const sender = () => brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
 const codeOf = (id: number) => items.value.find(x => x.id === id)?.code ?? ''
 
-// The message for the customer once the order is placed: the order itself.
+// The message for the customer once the order is placed (brian 2026-12-20,
+// only these): whose order and its number, the total, where it goes (or the
+// pickup code), and the link to the order online. The lines, fees and payment
+// are on that page.
 function message(o: Order, token?: string): string {
-  const out = [t('vo.msg.head', { store: sender(), no: o.public_no })]
-  for (const i of o.items.filter(i => i.prep_status !== 'cancelled')) {
-    const extra = [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name), i.note].filter(Boolean).join('，')
-    out.push(`${codeOf(i.item_id) ? codeOf(i.item_id) + ' ' : ''}${giftMark(i.gift)}${i.name}${extra ? `（${extra}）` : ''} ×${i.qty}　${m(i.line_total)}`)
-  }
-  const tt = o.totals
-  out.push(t('vo.msg.fees', { p: m(tt.packaging_fee), d: tt.discount ? '−' + m(tt.discount) : '—',
-    f: o.service_type === 'pickup' ? '—' : tt.delivery_fee ? m(tt.delivery_fee) : t('vo.free') }))
-  // paid online already: the message says so, not "cash on delivery" (review 5b80f72 F02-12)
-  const paid = o.pay_type === 'online' || o.payment_status === 'paid'
-  out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : o.service_type === 'pickup' ? 'pay_at_pickup' : 'cod') }))
+  const out = [t('vo.msg.head', { store: sender(), no: o.public_no }), t('vo.msg.total', { s: m(o.totals.total) })]
   if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
   else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
-  if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
   if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
   return out.join('\n')
 }
@@ -1434,7 +1426,8 @@ async function placeNew(): Promise<void> {
     if (adjust.value) approval.value = ''
     const text = message(r.order, r.access_token)
     done.value = { order: r.order, token: r.access_token, text }
-    await copy(text)
+    // the popup no longer says it is copied: a toast does, when it is
+    if (await copy(text)) flash(t('vo.copied'))
   } catch (e) {
     if (forceAgain(e)) return placeNew()
     error.value = errText(e)
@@ -2033,10 +2026,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </div>
     <div v-else-if="done" class="sheet-mask center">
+      <!-- the message's first line is the title, the rest under it: together what is copied -->
       <div class="modal" data-testid="mo-done">
-        <h2>{{ t('vo.done_title', { no: done.order.public_no }) }}</h2>
-        <div class="muted">{{ done.order.acceptance_status === 'accepted' ? t('vo.done_accepted') : t('vo.done_pending') }}</div>
-        <pre class="copytext" data-testid="mo-done-text">{{ done.text }}</pre>
+        <h2>{{ done.text.split('\n')[0] }}</h2>
+        <!-- the link carries on after its label rather than starting a line of its own -->
+        <div class="copytext" data-testid="mo-done-text">
+          <div v-for="(l, i) in done.text.split('\n').slice(1)" :key="i" :class="{ link: l.includes('://') }">{{ l }}</div>
+        </div>
         <div class="row wrap" style="justify-content:flex-end;margin-top:14px">
           <a class="btn" :href="`/ticket/${done.order.id}`" target="_blank">{{ t('vo.print') }}</a>
           <button class="btn" @click="copy(`${origin}/o/${done.token}`); flash(t('vo.copied'))">{{ t('vo.copy_link') }}</button>
@@ -2368,8 +2364,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .sheet-mask.center { display: grid; place-items: center; }
 .modal { width: 520px; max-width: calc(100vw - 32px); background: var(--paper); border-radius: 14px; padding: 22px 24px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
 .modal h2 { margin: 0 0 4px; font-size: 19px; }
+.copytext .link { word-break: break-all; }
 .copytext { background: #fff; border: 1px solid var(--edge); border-radius: 10px; padding: 12px 14px; line-height: 1.7; font-size: 13.5px; margin: 12px 0 0; white-space: pre-wrap; font-family: inherit; max-height: 50vh; overflow: auto; }
-.toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: #18794e; color: #fff; padding: 8px 18px; border-radius: 999px; font-weight: 700; z-index: 60; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
+.toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: #18794e; color: #fff; padding: 8px 18px; border-radius: 999px; font-weight: 700; z-index: 61; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
 /* the map opens over the items, the customer stays in sight (docs/MANUAL_ADDRESS_DESIGN.md §8) */
 .order { position: relative; }
 .mo-picker { position: absolute; inset: 0; z-index: 8; background: #fff; }
