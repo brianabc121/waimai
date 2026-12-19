@@ -17406,5 +17406,17 @@
  "nm.del": "Eliminar «{s}»",
  "nm.empty": "Aún nada. Lo que escribes a mano en los pedidos se guarda aquí, a un toque la próxima vez.",
  "nm.foot_staff": "Solo lo que escribes tú; te sigue en cualquier iPad u ordenador donde inicies sesión. Tus compañeros y el dueño no lo ven. Una frase eliminada solo vuelve si la escribes de nuevo.",
- "nm.close": "Cerrar"
+ "nm.close": "Cerrar",
+ "onl.online": "En línea",
+ "onl.just": "En línea hace un momento",
+ "onl.min": "En línea hace {n} min",
+ "onl.hour": "En línea hace {n} h",
+ "onl.day": "En línea hace {n} días",
+ "onl.date": "En línea el {date}",
+ "onl.store_online": "Personal en línea",
+ "onl.store_ago": "Personal: {t}",
+ "onl.support_online": "Soporte en línea",
+ "onl.support_ago": "Soporte: {t}",
+ "mst.online": "Mostrar cuándo estoy en línea",
+ "mst.online_hint": "Desactivado, las tiendas, los repartidores y quienes te escriben por segunda mano o empleo no ven si estás en línea ni cuándo lo estuviste, y tú tampoco lo ves de otros clientes. El soporte de la plataforma sí lo ve."
 }

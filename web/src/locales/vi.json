@@ -17406,5 +17406,17 @@
  "nm.del": "Xóa “{s}”",
  "nm.empty": "Chưa có. Ghi chú bạn tự viết khi đặt đơn sẽ được lưu ở đây, lần sau chạm một cái là dùng.",
  "nm.foot_staff": "Chỉ ghi nhớ những gì bạn viết; đăng nhập trên iPad hay máy tính nào cũng còn. Đồng nghiệp và chủ quán không xem được. Câu đã xóa chỉ được ghi nhớ lại khi bạn viết lại.",
- "nm.close": "Đóng"
+ "nm.close": "Đóng",
+ "onl.online": "Đang trực tuyến",
+ "onl.just": "Vừa trực tuyến",
+ "onl.min": "Trực tuyến {n} phút trước",
+ "onl.hour": "Trực tuyến {n} giờ trước",
+ "onl.day": "Trực tuyến {n} ngày trước",
+ "onl.date": "Trực tuyến ngày {date}",
+ "onl.store_online": "Nhân viên đang trực tuyến",
+ "onl.store_ago": "Nhân viên: {t}",
+ "onl.support_online": "Hỗ trợ đang trực tuyến",
+ "onl.support_ago": "Hỗ trợ: {t}",
+ "mst.online": "Hiện trạng thái trực tuyến của tôi",
+ "mst.online_hint": "Khi tắt, cửa hàng, tài xế và những người trò chuyện với bạn về đồ cũ hay việc làm sẽ không thấy bạn có đang trực tuyến hay trực tuyến lúc nào, và bạn cũng không thấy của khách hàng khác. Bộ phận hỗ trợ của nền tảng vẫn thấy."
 }

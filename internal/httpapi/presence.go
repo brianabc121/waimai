@@ -1,0 +1,66 @@
+package httpapi
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// 在线和多久前在线 (internal/app/presence.go, docs/IM_UX_DESIGN.md §6.18). A
+// page in view says so every 45 seconds, and {"away": true} when it goes out
+// of view; the answer is always an empty ok. Nothing comes back: what the
+// other side of a conversation sees comes with the conversation.
+
+func (s *Server) presenceRoutes(api, auth, admin *gin.RouterGroup) {
+	api.POST("/customer/presence", s.customerHere)
+	// the back office of one store: the person, and the store's desks they may answer at
+	auth.POST("/merchant/branches/:bid/presence", s.staffHere)
+	// the workbench: the rider of an order
+	auth.POST("/work/presence", s.workHere)
+	// the platform's back office: those who write to the platform see it
+	admin.POST("/presence", s.adminHere)
+}
+
+type hereIn struct {
+	Away bool `json:"away"`
+}
+
+func (s *Server) customerHere(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in hereIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.Here(c, []string{app.CustomerSeat(cu.ID)}, in.Away))
+}
+
+func (s *Server) staffHere(c *gin.Context) {
+	bid, ok := idParam(c, "bid")
+	var in hereIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	u := currentUser(c)
+	seats := []string{app.UserSeat(u.ID)}
+	// the platform looking at a store's back office is not the store; nor is
+	// a workbench sign-in, which answers no messages (permError says no)
+	if u.RoleIn(bid) != "" {
+		may := func(p []string) bool { return permError(c, bid, p) == nil }
+		seats = app.StaffSeats(u.ID, bid, may(pChat), may(pSupport), may(pHire))
+	}
+	reply(c, gin.H{"ok": true}, s.App.Here(c, seats, in.Away))
+}
+
+func (s *Server) workHere(c *gin.Context) {
+	var in hereIn
+	if bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.Here(c, []string{app.UserSeat(currentUser(c).ID)}, in.Away))
+	}
+}
+
+func (s *Server) adminHere(c *gin.Context) {
+	var in hereIn
+	if bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.Here(c, []string{app.UserSeat(currentUser(c).ID), app.PlatformSeat}, in.Away))
+	}
+}

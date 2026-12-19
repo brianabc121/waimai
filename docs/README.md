@@ -146,7 +146,7 @@
 
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
-| [IM_UX_DESIGN.md](IM_UX_DESIGN.md) | 顾客端聊天像 WhatsApp（一个收件箱、一套聊天页、引用/回应/撤回/语音/翻译/离线、推送） | **已落实** | #226、#229、#231、#232、#234–#238 | 后来改过：OpenIM 删掉以后没有“消息通道”开关了，文中 OpenIM 和切换通道的部分已过时（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12）；翻译改成长按点“翻译”才翻（PR #238）；电脑版消息按钮改成弹出消息小窗和“全屏”（PR #444） |
+| [IM_UX_DESIGN.md](IM_UX_DESIGN.md) | 顾客端聊天像 WhatsApp（一个收件箱、一套聊天页、引用/回应/撤回/语音/翻译/离线、推送） | **已落实** | #226、#229、#231、#232、#234–#238 | 后来改过：OpenIM 删掉以后没有“消息通道”开关了，文中 OpenIM 和切换通道的部分已过时（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12）；翻译改成长按点“翻译”才翻（PR #238）；电脑版消息按钮改成弹出消息小窗和“全屏”（PR #444）；加了对方“在线 / 多久前在线”和顾客的隐藏开关（§6.18） |
 | [archive/CHAT_DESIGN.md](archive/CHAT_DESIGN.md) | 顾客和商家聊天（基于 OpenIM 的第一版） | **已废弃** | #51、#53、#54、#58 | 后来改过：OpenIM 整套在 2026-12-05 删掉（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307），现在的聊天看 [IM_UX_DESIGN.md](IM_UX_DESIGN.md)；商家消息页、平台“所有会话”、举报拉黑这些功能还在，做法以 IM_UX 和后来的方案为准 |
 | [RIDER_CHAT_DESIGN.md](RIDER_CHAT_DESIGN.md) | 顾客联系骑手（按订单的会话、语音视频、网络通话、商家只读“骑手会话”） | **已落实** | #177、#182、#183 | 后来改过：语音视频存进对象存储（PR #468）；会话按订单编号认（PR #496）；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：网络通话和安卓 App 麦克风没在真手机上试 |
 | [CARD_MESSAGE_DESIGN.md](CARD_MESSAGE_DESIGN.md) | 卡片消息（选卡片、发给谁、防骚扰、定位卡、复制粘贴卡片） | **已落实** | #204、#207–#209 | 后来改过：文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：静态地图要谷歌密钥开 Maps Static API；链接预览等上线实测 |

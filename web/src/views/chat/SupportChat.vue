@@ -16,6 +16,7 @@ import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import AssistBar from './AssistBar.vue'
 import OfficialBadge from '../im/OfficialBadge.vue'
+import PresenceText from '../im/PresenceText.vue'
 import { clipView, currentClip } from '../../cardClip'
 import './chatpage.css'
 import '../im/im.css'
@@ -79,7 +80,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
       <a class="ch-who" :href="aboutPath('support', 0)" data-testid="chat-who" @click.prevent="showAbout(router, 'support', 0)">
         <span class="ch-ava support" aria-hidden="true">{{ t('sp.ava') }}</span>
-        <span class="ch-ttl"><span class="ch-name">{{ t('sp.title') }}<OfficialBadge /></span><small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small><small v-else-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</small></span>
+        <span class="ch-ttl"><span class="ch-name">{{ t('sp.title') }}<OfficialBadge /></span><small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small><small v-else-if="info?.presence || platform?.support_hours"><PresenceText :p="info?.presence" who="support" /><template v-if="info?.presence && platform?.support_hours"> · </template><template v-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</template></small></span>
       </a>
       <span class="right row"><button v-if="info?.thread_id" class="ch-call" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" data-testid="chat-find" @click="searching = !searching">
         <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg></button>

@@ -17406,5 +17406,17 @@
  "nm.del": "Supprimer « {s} »",
  "nm.empty": "Rien pour l’instant. Ce que vous écrivez à la main sur les commandes est gardé ici, à un clic la prochaine fois.",
  "nm.foot_staff": "Seulement ce que vous écrivez ; vous le retrouvez sur n’importe quel iPad ou ordinateur où vous vous connectez. Vos collègues et le patron ne le voient pas. Une phrase supprimée ne revient que si vous l’écrivez de nouveau.",
- "nm.close": "Fermer"
+ "nm.close": "Fermer",
+ "onl.online": "En ligne",
+ "onl.just": "En ligne à l’instant",
+ "onl.min": "En ligne il y a {n} min",
+ "onl.hour": "En ligne il y a {n} h",
+ "onl.day": "En ligne il y a {n} jours",
+ "onl.date": "En ligne le {date}",
+ "onl.store_online": "Équipe en ligne",
+ "onl.store_ago": "Équipe : {t}",
+ "onl.support_online": "Support en ligne",
+ "onl.support_ago": "Support : {t}",
+ "mst.online": "Afficher quand je suis en ligne",
+ "mst.online_hint": "Désactivé, les boutiques, les livreurs et les personnes avec qui vous discutez d’occasion ou d’emploi ne voient pas si vous êtes en ligne ni quand vous l’étiez, et vous ne le voyez pas non plus pour les autres clients. Le support de la plateforme le voit toujours."
 }

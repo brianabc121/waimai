@@ -17408,5 +17408,17 @@
 "nm.del":"刪掉「{s}」",
 "nm.empty":"還沒有。下單時手寫的備註會自動記在這裡，下次點一下就用。",
 "nm.foot_staff":"只記你自己寫的，換 iPad、換電腦登入都在；同事和老闆都看不到。刪掉的句子再寫一次才會再記。",
-"nm.close":"關閉"
+"nm.close":"關閉",
+"onl.online":"在線",
+"onl.just":"剛剛在線",
+"onl.min":"{n} 分鐘前在線",
+"onl.hour":"{n} 小時前在線",
+"onl.day":"{n} 天前在線",
+"onl.date":"{date} 在線",
+"onl.store_online":"店員在線",
+"onl.store_ago":"店員{t}",
+"onl.support_online":"客服在線",
+"onl.support_ago":"客服{t}",
+"mst.online":"顯示我的在線狀態",
+"mst.online_hint":"關掉後，商家、騎手和二手、招聘裡聊天的人都看不到你是否在線、多久前在線，你也看不到其他顧客的。平台客服仍能看到。"
 }

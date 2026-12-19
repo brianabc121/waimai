@@ -179,6 +179,8 @@ type ChatThread struct {
 	Assist *ThreadAssist `json:"assist,omitempty"`
 	// Promo: the last message is one of the store's offers (§8.4)
 	Promo bool `json:"promo,omitempty"`
+	// Presence: the customer, on the store's list and pane (presence.go)
+	Presence *Presence `json:"presence,omitempty"`
 }
 
 // threadBrand joins a conversation's brand (the main brand when it has none).
@@ -350,8 +352,17 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	if err != nil {
 		return nil, 0, err
 	}
+	cids := make([]int64, len(out))
 	for i := range out {
 		out[i].Assist = as[out[i].ID]
+		cids[i] = out[i].CustomerID
+	}
+	seen, err := a.customersPresence(ctx, cids, presenceViewer{})
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range out {
+		out[i].Presence = seen[out[i].CustomerID]
 	}
 	unread, err := a.StoreUnread(ctx, branchID)
 	return out, unread, err
@@ -449,6 +460,10 @@ type CustomerChat struct {
 	Orders []ChatOrder `json:"orders"`
 	// Assist: whether the message assistant answers here, and its inquiry
 	Assist *AssistState `json:"assist"`
+	// Presence: whether someone at the store who answers its customers has
+	// the back office in view, or when last (presence.go); none when the
+	// store blocked the customer
+	Presence *Presence `json:"presence,omitempty"`
 }
 
 func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (*CustomerChat, error) {
@@ -489,6 +504,15 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	}
 	if out.Assist, err = a.assistStateOf(ctx, "store", out.ThreadID, b.ID); err != nil {
 		return nil, err
+	}
+	var blocked bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_blocks WHERE branch_id=$1 AND customer_id=$2)`, b.ID, customerID).Scan(&blocked); err != nil {
+		return nil, err
+	}
+	if !blocked {
+		if out.Presence, err = a.seatPresence(ctx, StoreSeat(b.ID, DeskChat)); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -544,6 +568,9 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, bra
 			out.Order = &OrderTag{ID: o.ID, PublicNo: o.PublicNo, Status: o.Status}
 			break
 		}
+	}
+	if out.Presence, err = a.customerPresence(ctx, customerID, presenceViewer{}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
