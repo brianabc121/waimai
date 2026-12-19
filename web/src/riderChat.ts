@@ -10,6 +10,7 @@ import type { ChatLoc } from './locations'
 import { shrink } from './photo'
 import { stickerLine, type StickerView } from './stickers'
 import { toUnicode } from './zawgyi'
+import type { Presence } from './presence'
 
 export type RiderSide = 'customer' | 'rider' | 'staff'
 export interface RiderMsg {
@@ -36,6 +37,7 @@ export interface RiderChat {
   stickers?: Record<string, StickerView> // the stickers the messages name, as the reader sees them (docs/STICKER_DESIGN.md §5)
   // the messages the page has that were recalled or reacted to since it last read, and when this was read
   changed?: RiderMsg[]; now: number
+  presence?: Presence // the other side, for the customer and the rider (docs/IM_UX_DESIGN.md §6.18)
 }
 export interface RiderChatCard {
   order_id: number; order_no: string; token?: string; public_no: string; store: string; peer: string // order_id: not on the customer's side

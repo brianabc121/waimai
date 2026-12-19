@@ -457,6 +457,8 @@ type SupportChat struct {
 	Orders     []ChatOrder `json:"orders"`
 	// Assist: whether the platform's assistant answers, and its inquiry
 	Assist *AssistState `json:"assist"`
+	// Presence: whether an administrator has the platform's back office in view (presence.go)
+	Presence *Presence `json:"presence,omitempty"`
 }
 
 // SupportOf opens a customer's (c_<id>) or a store's (b_<id>) conversation
@@ -482,6 +484,9 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 		return nil, err
 	}
 	if out.Assist, err = a.assistStateOf(ctx, "support", out.ThreadID, 0); err != nil {
+		return nil, err
+	}
+	if out.Presence, err = a.seatPresence(ctx, PlatformSeat); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -618,6 +623,37 @@ type SupportRow struct {
 	Resolver   string     `json:"resolved_by,omitempty"`
 	// Assist is the platform assistant's latest inquiry here
 	Assist *ThreadAssist `json:"assist,omitempty"`
+	// Presence: the customer or the store (its "平台消息" desk), presence.go
+	Presence *Presence `json:"presence,omitempty"`
+}
+
+// supportPresence fills in the rows' customers and stores, as the platform sees them.
+func (a *App) supportPresence(ctx context.Context, rows []*SupportRow) error {
+	var cids []int64
+	var seats []string
+	for _, r := range rows {
+		if r.Kind == "store" {
+			seats = append(seats, StoreSeat(r.BranchID, DeskSupport))
+		} else {
+			cids = append(cids, r.CustomerID)
+		}
+	}
+	cs, err := a.customersPresence(ctx, cids, presenceViewer{platform: true})
+	if err != nil {
+		return err
+	}
+	ss, err := a.presenceOf(ctx, seats)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if r.Kind == "store" {
+			r.Presence = ss[StoreSeat(r.BranchID, DeskSupport)]
+		} else {
+			r.Presence = cs[r.CustomerID]
+		}
+	}
+	return nil
 }
 
 type SupportList struct {
@@ -732,10 +768,12 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	if err != nil {
 		return nil, err
 	}
+	rs := make([]*SupportRow, len(out.Chats))
 	for i := range out.Chats {
 		out.Chats[i].Assist = as[out.Chats[i].ID]
+		rs[i] = &out.Chats[i]
 	}
-	return out, nil
+	return out, a.supportPresence(ctx, rs)
 }
 
 // AdminSupportUnread is the number on the platform's "support" entry.
@@ -809,7 +847,7 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 	if out.Cases, err = a.SupportCases(ctx, party); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out, a.supportPresence(ctx, []*SupportRow{&out.SupportRow})
 }
 
 // AdminResolveSupport marks a support conversation dealt with, or open again.

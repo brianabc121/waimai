@@ -115,7 +115,7 @@ must(await api(boss, 'PUT', `/merchant/branches/${bgcID}/location`, { lat: 14.55
   region: { country_code: 'PH', country: 'Philippines', city: 'Taguig' } }), 'BGC 店 in the Philippines')
 const gcash = (must(await api(boss, 'GET', `/merchant/branches/${bgcID}/pay-options`), 'the ways to pay').channels ?? []).find(c => c.enabled !== false)
 ok(gcash, 'an online way to pay in the Philippines')
-const taken = must(await api(boss, 'POST', `/merchant/branches/${bgcID}/staff-orders`, { member: { phone: '+6391788' + tag, source: 'wechat',
+const taken = must(await api(boss, 'POST', `/merchant/branches/${bgcID}/staff-orders`, { member: { phone: '+639178' + tag, source: 'wechat',
   name: 'E2E 报表' }, service_type: 'pickup', items: [{ item_id: bgc.plum, qty: 2 }], accept: true, pay: { type: 'online', channel_id: gcash.id } }),
 'taken for a customer').order
 expect(taken.payment_status, 'paid', 'paid when taken')

@@ -13,7 +13,7 @@ import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
-import { dialOf, e164, localDigits, splitPhone } from '../dial'
+import { isPhoneCheck, phoneApiText } from '../phoneMsg'
 import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, NoteGroup, Option, OptionGroup, Order, OrderItem, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import ApproveDialog from './ApproveDialog.vue'
@@ -32,6 +32,7 @@ import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
 import { fmtDist, type LatLng } from '../geo'
 import AddrText from './AddrText.vue'
+import PhoneInput from './PhoneInput.vue'
 import './manualStrings'
 import '../officeStrings'
 import './manual/strings'
@@ -77,7 +78,6 @@ const loadError = ref('')
 const cur = computed(() => store.value?.branch.currency ?? currentRole()?.currency ?? 'PHP')
 const m = (v: number) => money(v, cur.value)
 const items = computed<Item[]>(() => (store.value?.categories ?? []).flatMap(c => c.items))
-const dial = computed(() => dialOf(store.value?.branch.country_code))
 // The menu is the brand's (docs/MULTI_BRAND_DESIGN.md §5): its dishes, names
 // and prices; dishes the brand does not sell leave the cart when it changes.
 // Only the menu asked for last is used: a late answer for the brand picked
@@ -479,12 +479,11 @@ function memberKey(e: KeyboardEvent) {
 // the same member saved (same) keeps it (review 5b80f72 F02-11: "save the
 // member" dropped a fee of 15 back to the zone's 49 without a word).
 function fill(x: StoreMember, same = false) {
-  const sp = splitPhone(x.phone)
   resetUnit()
   Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at, name: x.name, source: x.source, contact: x.contact,
     line: x.address_line, unit: x.address_unit, addrNote: x.address_note, lat: x.lat, lng: x.lng, note: x.note, placeName: x.place_name ?? '', placeId: x.place_id ?? '',
     pin: x.lat != null ? (x.pin_source || 'mine') as PinSource : '',
-    phone: sp && sp.dial === dial.value ? sp.local : x.phone })
+    phone: x.phone })
   savedLine()
   rememberAddressPin()
   wrongAddr.value = false
@@ -575,7 +574,9 @@ const clock = window.setInterval(() => (now.value = Date.now()), 20000)
 onBeforeUnmount(() => { memberLookup = null; clearTimeout(memberTimer); clearInterval(clock); clearTimeout(hintTimer); clearTimeout(autoTimer); clearTimeout(chatTimer) })
 const minutesLeft = computed(() => f.expires ? Math.max(0, Math.ceil((new Date(f.expires).getTime() - now.value) / 60000)) : 0)
 
-const phoneE164 = computed(() => f.phone.trim().startsWith('+') ? '+' + f.phone.replace(/\D/g, '') : f.phone.trim() ? e164(dial.value, f.phone) : '')
+// the number box gives the number whole (+639171234567), checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneE164 = computed(() => f.phone.trim())
 const memberBody = () => ({ no: f.no, phone: phoneE164.value, name: f.name, source: f.source, contact: f.contact,
   // the address without the unit typed in it: the unit is in its own box (docs/ADDRESS_UNIT_DESIGN.md §5)
   address_line: service.value === 'delivery' || f.line ? lineFree.value : '', address_unit: f.unit.trim(), address_note: f.addrNote,
@@ -584,6 +585,7 @@ const memberBody = () => ({ no: f.no, phone: phoneE164.value, name: f.name, sour
 const saved = ref(false)
 async function saveMember() {
   error.value = ''
+  if (phoneBox.value && !phoneBox.value.check()) return
   try {
     fill(await put<StoreMember>(`${base}/members/${f.no}?${bq()}`, memberBody()), true)
     saved.value = true; setTimeout(() => (saved.value = false), 2500)
@@ -1009,7 +1011,7 @@ async function fillPaste(r: PasteResult, again: boolean) {
   // a box is filled when empty, and again (the model) when it still has what the paste put there
   const free = (now: string, k: 'name' | 'phone' | 'unit' | 'note' | 'line') => !now.trim() || (again && !!was && now === was[k])
   const fl = r.fields, got: string[] = []
-  if (fl.phone?.v && free(f.phone, 'phone')) { const sp = splitPhone(fl.phone.v); f.phone = sp && sp.dial === dial.value ? sp.local : fl.phone.v; got.push(t('mad.got.phone')) }
+  if (fl.phone?.v && free(f.phone, 'phone')) { f.phone = fl.phone.v; got.push(t('mad.got.phone')) }
   if (fl.name?.v && free(f.name, 'name')) { f.name = fl.name.by === 'member' && r.member?.name ? r.member.name : titled(fl.name.v, fl.name.title || undefined); got.push(t('mad.got.name')) }
   const addr = fl.address?.v ?? '', unit = fl.unit?.v ?? ''
   const replaceLine = !!addr && (!again || free(f.line, 'line'))
@@ -1299,6 +1301,10 @@ const summaryOffers = computed(() => {
 })
 
 function errText(e: unknown): string {
+  if (e instanceof ApiError && isPhoneCheck(e.code)) {
+    phoneBox.value?.showError(e.code, e.details)
+    return phoneApiText(e, 'contact', store.value?.branch.country_code)
+  }
   if (e instanceof ApiError) {
     const k = `vo.err.${e.code}`
     if (has(k)) return t(k, { s: e.details?.minimum != null ? m(e.details.minimum) : '' })
@@ -1427,6 +1433,8 @@ async function place() {
   if (!lines.value.length) { error.value = t('vo.need_items'); return }
   if (placing.value) return
   if (showIncompleteLine()) return
+  // a number that cannot be called is said under it (an add-on keeps the order's)
+  if (!appendId && phoneBox.value && !phoneBox.value.check()) return
   placing.value = true
   try { await (appendId ? placeAddon() : placeNew()) } finally { placing.value = false }
 }
@@ -1781,7 +1789,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <div v-else-if="f.no && memberMsg === 'not_found'" class="member-hint small red" role="status" data-testid="mo-member-not-found">{{ t('vo.not_found') }}</div>
 
               <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
-                <label class="inp"><span class="cc">+{{ dial }}</span><input v-model="f.phone" data-testid="mo-phone" inputmode="tel" @blur="f.phone = f.phone.trim().startsWith('+') ? f.phone : localDigits(dial, f.phone)" /></label></div>
+                <PhoneInput ref="phoneBox" v-model="f.phone" class="mo-pinp" required :country="store?.branch.country_code || 'PH'" :first="store?.branch.country_code"
+                  :label="t('vo.phone')" testid="mo-phone" /></div>
               <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
               <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
               <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
@@ -2314,6 +2323,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .inp:focus, .inp:focus-within { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(160, 44, 32, .15); }
 .inp input { border: 0; outline: 0; flex: 1; min-width: 0; font: inherit; padding: 0; background: transparent; }
 .inp .cc { flex: none; min-width: 37px; padding-inline-end: 6px; border-inline-end: 1px solid var(--form-rule); color: #624838; font-weight: 600; }
+/* the number box (PhoneInput) dressed as the other boxes, its code as .cc */
+.mo-pinp { flex: 1; min-width: 0; }
+.mo-pinp :deep(.pi-row) { border: 1px solid var(--field-line); border-radius: 7px; padding: 0 9px 0 0; background: var(--field-bg); min-height: 34px; gap: 6px; }
+.mo-pinp :deep(.pi-row:focus-within) { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(160, 44, 32, .15); }
+.mo-pinp :deep(.pi-row input) { height: 32px; font-size: inherit; }
+.mo-pinp :deep(.dp-btn) { background: none; border-radius: 0; padding: 0 6px 0 9px; border-inline-end: 1px solid var(--form-rule); color: #624838; font-weight: 600; }
+.mo-pinp.bad :deep(.pi-row), .mo-pinp :deep(.pi.bad .pi-row) { border-color: #b42318; }
 .inp.ta { min-block-size: calc(3lh + 14px); resize: vertical; }
 .inp.ro { background: var(--row); color: var(--ink); }
 .member-lookup { display: flex; flex-wrap: wrap; gap: 5px; }

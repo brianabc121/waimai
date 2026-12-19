@@ -54,7 +54,6 @@ extend({
   'oe.c.e.changed': ['订单金额刚刚变了，请看一眼新的金额再保存', "The order's amount just changed: check it and save again"],
   'oe.c.e.login': ['请用下单的手机号登录后再改', 'Log in with the number you ordered with to change it'],
   'oe.c.e.not_yours': ['这单不是用你现在登录的号码下的', 'This order was not placed with the number you are logged in with'],
-  'oe.c.e.phone': ['请填一个能打通的电话', 'Enter a phone number that can be called'],
   // why it cannot be changed now
   'oe.c.why.on_the_way': ['骑手已出发，位置请在骑手会话里告诉骑手', 'The rider has set off: tell the rider in the chat'],
   'oe.c.why.failed': ['这单没送到，商家会联系你', 'The delivery failed: the store will contact you'],

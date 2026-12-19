@@ -850,7 +850,7 @@ func (a *App) StaffBook(ctx context.Context, branchID int64, idemKey string, in 
 	// someone here now may stay a name only; a booking needs a way to reach them
 	anon := in.WalkIn && strings.TrimSpace(in.Member.Phone) == ""
 	if !anon {
-		if err := in.Member.clean(false); err != nil {
+		if err := a.cleanMember(ctx, a.DB, branchID, &in.Member, false); err != nil {
 			return nil, err
 		}
 	}

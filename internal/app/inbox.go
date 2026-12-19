@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -65,6 +66,8 @@ type InboxRow struct {
 	// Active: about an order under way (the "订单" filter)
 	Active bool `json:"active"`
 	Closed bool `json:"closed"`
+	// Online: the other side has the site in view now (docs/IM_UX_DESIGN.md §6.18)
+	Online bool `json:"online,omitempty"`
 
 	Store  *ChatThread    `json:"store,omitempty"` // also the platform's (Kind support)
 	Face   *PostFace      `json:"face,omitempty"`  // the store's brand: its picture and colour
@@ -284,7 +287,102 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 		}
 		return x.At.After(y.At)
 	})
-	return in, nil
+	return in, a.inboxOnline(ctx, customerID, in.Rows)
+}
+
+// inboxOnline marks the rows whose other side is online and may be seen
+// (presence.go): a store's customers' desk, the platform, the order's rider,
+// the other side of a deal or a job.
+func (a *App) inboxOnline(ctx context.Context, customerID int64, rows []*InboxRow) error {
+	seats := map[*InboxRow]string{}
+	threads := map[int64][]*InboxRow{} // deal, job and hiring rows by their conversation
+	for _, r := range rows {
+		switch r.Kind {
+		case InboxStore:
+			seats[r] = StoreSeat(r.Store.BranchID, DeskChat)
+		case InboxSupport:
+			seats[r] = PlatformSeat
+		case InboxRider:
+			seats[r] = r.Rider.riderSeat
+		case InboxDeal:
+			threads[r.Deal.ID] = append(threads[r.Deal.ID], r)
+		case InboxJob:
+			threads[r.Job.ThreadID] = append(threads[r.Job.ThreadID], r)
+		case InboxHiring:
+			threads[r.Hiring.ThreadID] = append(threads[r.Hiring.ThreadID], r)
+		}
+	}
+	if len(seats) > 0 {
+		// a store that blocked the customer is not shown to them
+		rs, err := a.DB.Query(ctx, `SELECT branch_id FROM chat_blocks WHERE customer_id=$1`, customerID)
+		if err != nil {
+			return err
+		}
+		blocked, err := scanIDs(rs)
+		if err != nil {
+			return err
+		}
+		for r := range seats {
+			if r.Kind == InboxStore && slices.Contains(blocked, r.Store.BranchID) {
+				delete(seats, r)
+			}
+		}
+	}
+	custs := map[*InboxRow]int64{}
+	if len(threads) > 0 {
+		ids := make([]int64, 0, len(threads))
+		for id := range threads {
+			ids = append(ids, id)
+		}
+		rs, err := a.DB.Query(ctx, `SELECT id, kind, coalesce(application_id, 0), customer_id, coalesce(branch_id, 0), coalesce(seller_id, 0),
+				customer_blocked_at IS NOT NULL, other_blocked_at IS NOT NULL FROM deal_threads WHERE id = ANY($1)`, ids)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			t := &dealThread{}
+			if err := rs.Scan(&t.ID, &t.Kind, &t.ApplicationID, &t.CustomerID, &t.BranchID, &t.SellerID, &t.CustBlocked, &t.OtherBlocked); err != nil {
+				return err
+			}
+			seat, cust := dealOther(t, t.sideOf(DealParty{CustomerID: customerID}))
+			for _, r := range threads[t.ID] {
+				if cust != 0 {
+					custs[r] = cust
+				} else if seat != "" {
+					seats[r] = seat
+				}
+			}
+		}
+		if err := rs.Err(); err != nil {
+			return err
+		}
+	}
+	list := make([]string, 0, len(seats))
+	for _, s := range seats {
+		if s != "" {
+			list = append(list, s)
+		}
+	}
+	seen, err := a.presenceOf(ctx, list)
+	if err != nil {
+		return err
+	}
+	for r, s := range seats {
+		r.Online = seen[s] != nil && seen[s].Online
+	}
+	ids := make([]int64, 0, len(custs))
+	for _, id := range custs {
+		ids = append(ids, id)
+	}
+	cs, err := a.customersPresence(ctx, ids, presenceViewer{customer: customerID})
+	if err != nil {
+		return err
+	}
+	for r, id := range custs {
+		r.Online = cs[id] != nil && cs[id].Online
+	}
+	return nil
 }
 
 // add applies the customer's settings to a row and counts it. archiveAt is

@@ -144,7 +144,7 @@ func TestOpenStableWrites2(t *testing.T) {
 	// members: made with what is sent, changed by what is sent; a key that
 	// may not see contacts gets the phone masked, one that may is noted
 	phone := fmt.Sprintf("+63917%07d", n*7919%10000000)
-	w(o, 422, "PHONE_REQUIRED", "POST", store+"/members", map[string]any{"name": "Ben"})
+	w(o, 422, "PHONE_EMPTY", "POST", store+"/members", map[string]any{"name": "Ben"})
 	mem := w(o, 201, "", "POST", store+"/members", map[string]any{"name": "Ben", "phone": phone, "source": "wechat",
 		"address_line": "1 Ayala Ave", "lat": 14.5547, "lng": 121.0244})
 	no := fmt.Sprint(mem["no"])

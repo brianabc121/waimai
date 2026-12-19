@@ -74,7 +74,7 @@ const shown = async () => {
   return out.join(',')
 }
 if ((await shown()) !== 'wechat,line,whatsapp') throw new Error('the form asks for ' + await shown())
-if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '63' || (await page.inputValue(tid('af-phone'))) !== local) throw new Error('the phone should start as +63 and the login number')
+if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '63' || (await page.inputValue(tid('af-phone'))).replace(/\D/g, '') !== local) throw new Error('the phone should start as +63 and the login number')
 await page.screenshot({ path: `${SHOTS}/af2-form-empty.png` })
 await page.fill(tid('af-line'), 'wang.line')
 await page.fill(tid('af-whatsapp'), '+63 917 555 0123')
@@ -124,7 +124,7 @@ await page.click(tid('my-addresses'))
 await page.click(tid('address-new'))
 await page.waitForSelector(tid('address-form'))
 // the login number is not a number of that country, so it is not filled in
-if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '65' || (await page.inputValue(tid('af-phone'))) !== '') throw new Error('a store in Singapore should start on +65 with no number')
+if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '65' || (await page.inputValue(tid('af-phone'))).replace(/\D/g, '') !== '') throw new Error('a store in Singapore should start on +65 with no number')
 await pinAddress(page)
 await page.click(tid('af-save'))
 await page.fill(tid('af-phone'), '12')
@@ -135,7 +135,7 @@ await addAddress(page, { name: '陈大文', unit: '5A' })
 await page.locator(`${tid('address-row')}:has-text("+65 91234567")`).waitFor()
 // an address keeps the code it was saved with, whatever store it is opened from
 await page.click(`${tid('address-row')}:has-text("12F") ${tid('address-edit')}`)
-if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '63' || (await page.inputValue(tid('af-phone'))) !== local) throw new Error('a saved number keeps its own code')
+if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '63' || (await page.inputValue(tid('af-phone'))).replace(/\D/g, '') !== local) throw new Error('a saved number keeps its own code')
 step('a store in Singapore starts on +65; saved numbers keep their own code')
 await ctx.close()
 } finally {

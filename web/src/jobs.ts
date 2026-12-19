@@ -2,6 +2,7 @@
 // read and send, the conversation of an application, and the texts of the
 // customer's pages. The store's side is in hiring.ts.
 import { ref } from 'vue'
+import type { Presence } from './presence'
 import { ApiError, get, newKey, post, put } from './api'
 import { extend, has, intlTag, isZh, money, pick, shown, t } from './i18n'
 import type { PostFace, PostMedia } from './posts'
@@ -72,6 +73,7 @@ export interface DealView {
   id: number; kind: string; open: boolean; closes_at?: string; blocked: boolean; blocked_me: boolean
   messages: DealMessage[]; other_read_id: number
   me?: 'customer' | 'other' // the reader's side
+  presence?: Presence // the other side (docs/IM_UX_DESIGN.md §6.18)
 }
 export interface MyApplication {
   id: number; status: string; job: JobCard; thread_id: number; unread: number; last_text: string; last_at: string

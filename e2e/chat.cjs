@@ -78,6 +78,37 @@ await desk.waitForSelector(tid('chat-row-typing'))
 await page.fill(tid('chat-input'), '')
 step('the customer writes: the desk sees "顾客正在输入…" in the title and the list')
 
+// 在线 both ways (docs/IM_UX_DESIGN.md §6.18): the customer's page is open, so
+// the desk sees 在线 and a green dot on the row; the desk is open, so the
+// customer sees 店员在线 (their page asks again every few seconds)
+await desk.waitForSelector(`.ms-head ${tid('presence')}[data-online="1"]`, { timeout: 15000 })
+expect((await desk.textContent(`.ms-head ${tid('presence')}`)).trim() === '在线', 'the desk should read 在线')
+await desk.waitForSelector(`${rowSel} ${tid('chat-row-online')}`)
+await page.waitForSelector(`${tid('chat-open')} ${tid('presence')}[data-online="1"]`, { timeout: 15000 })
+expect((await page.textContent(`${tid('chat-open')} ${tid('presence')}`)).trim() === '店员在线', 'the customer should read 店员在线')
+// the customer hides it in 消息设置: the desk no longer sees whether they are here
+const sets = await ctx.newPage()
+watch(sets)
+await sets.goto(BASE + '/me/message-settings')
+await sets.waitForSelector(`${tid('mst-online')}:checked`)
+const hidden = sets.waitForResponse(r => r.url().endsWith('/customer/message-settings') && r.request().method() === 'PUT')
+await sets.uncheck(tid('mst-online'))
+await hidden
+await desk.reload()
+await desk.waitForSelector(tid('chat-with'))
+await desk.waitForSelector(`.ms-head ${tid('presence')}`, { state: 'detached' })
+expect(await desk.locator(`${rowSel} ${tid('chat-row-online')}`).count() === 0, 'a hidden customer has no green dot')
+const saved = sets.waitForResponse(r => r.url().endsWith('/customer/message-settings') && r.request().method() === 'PUT')
+await sets.check(tid('mst-online'))
+await saved
+// closing a tab puts its person away; the chat's tab, still in view, says "here" again
+const back = page.waitForResponse(r => r.url().endsWith('/customer/presence'))
+await sets.close()
+await back
+await desk.reload()
+await desk.waitForSelector(`.ms-head ${tid('presence')}[data-online="1"]`, { timeout: 15000 })
+step('在线 both ways: the desk sees the customer online, the customer sees 店员在线; hidden in 消息设置, the desk sees nothing; closing another tab leaves them online')
+
 const answer = '可以的，给您做微辣'
 await desk.type(tid('chat-input'), '可以')
 await page.waitForSelector(tid('chat-typing'), { timeout: 8000 })

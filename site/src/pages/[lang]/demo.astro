@@ -74,7 +74,14 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
 </Base>
 
 <script>
-  import { CODES, localDigits } from '../../../../web/src/dial'
+  import { CODES } from '../../../../web/src/dial'
+  // the digits after the calling code; the server checks the number whole (docs/PHONE_CHECK_DESIGN.md)
+  function localDigits(dial: string, typed: string): string {
+    let d = typed.replace(/\D/g, '')
+    if (typed.trim().startsWith('+') && d.startsWith(dial)) d = d.slice(dial.length)
+    else if (typed.trim().startsWith('00') && d.startsWith('00' + dial)) d = d.slice(2 + dial.length)
+    return dial === '39' ? d : d.replace(/^0+/, '')
+  }
 
   const form = document.getElementById('lead') as HTMLFormElement
   // First of all: the browser never submits this form by itself. Whatever
