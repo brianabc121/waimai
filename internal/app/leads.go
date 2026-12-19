@@ -51,7 +51,6 @@ var (
 	followUps   = map[string]bool{"new": true, "contacted": true, "demoed": true, "invalid": true}
 	countryRe   = regexp.MustCompile(`^[A-Z]{2}$`)
 	// "+63 917 555 0123", "(02) 8123-4567": digits with the usual separators, 6 to 20 digits.
-	leadPhoneRe = regexp.MustCompile(`^\+?[0-9 ()\-.]+$`)
 )
 
 // LeadInput is the form on the website.
@@ -100,12 +99,6 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 		}
 	}
 	n := utf8.RuneCountInString
-	digits := 0
-	for _, r := range in.Phone {
-		if r >= '0' && r <= '9' {
-			digits++
-		}
-	}
 	switch {
 	case !in.Agree:
 		return 0, ErrValidation("please agree to the privacy policy")
@@ -115,8 +108,6 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 		return 0, ErrValidation("enter who to contact")
 	case !countryRe.MatchString(in.CountryCode) || n(in.Country) > 100:
 		return 0, ErrValidation("choose the country")
-	case n(in.Phone) > 40 || !leadPhoneRe.MatchString(in.Phone) || digits < 6 || digits > 20:
-		return 0, ErrValidation("enter a phone number")
 	case !storeTypes[in.StoreType]:
 		return 0, ErrValidation("unknown type of store")
 	case !storeCounts[in.StoreCount]:
@@ -128,8 +119,15 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 	case n(in.City) > 100 || n(in.Note) > 1000 || n(in.Lang) > 10:
 		return 0, ErrValidation("one of the fields is too long")
 	}
+	// the number as kept, of the country chosen when written without its code
+	// (docs/PHONE_CHECK_DESIGN.md §5): a business's, which may have an extension
+	ph, err := phoneOf(in.Phone, in.CountryCode, forBusiness)
+	if err != nil {
+		return 0, err
+	}
+	in.Phone = ph
 	var id int64
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		// One at a time, so that two sends of the same form cannot both add a row.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('website_leads'))`); err != nil {
 			return err

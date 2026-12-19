@@ -17452,5 +17452,7 @@
 "pn.took":"{country} နံပါတ်ဟု သိရှိ၍ ကုဒ်ကို +{dial} သို့ ပြောင်းပြီးပါပြီ",
 "pn.ok.mobile":"{country} မိုဘိုင်းနံပါတ်",
 "pn.ok.landline":"{country} အိမ်ဖုန်းနံပါတ်",
-"pn.ok":"{country} နံပါတ်"
+"pn.ok":"{country} နံပါတ်",
+"ph.of":"{country} နံပါတ်",
+"ph.ext":"ext. {ext}"
 }

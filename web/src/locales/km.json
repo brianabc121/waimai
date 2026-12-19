@@ -17452,5 +17452,7 @@
 "pn.took":"បានស្គាល់ថាជាលេខ{country} លេខកូដប្ដូរទៅ +{dial} ហើយ",
 "pn.ok.mobile":"លេខទូរសព្ទដៃ{country}",
 "pn.ok.landline":"លេខទូរសព្ទលើតុ{country}",
-"pn.ok":"លេខ{country}"
+"pn.ok":"លេខ{country}",
+"ph.of":"លេខ{country}",
+"ph.ext":"បន្ត {ext}"
 }

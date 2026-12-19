@@ -227,7 +227,13 @@ type Order struct {
 	ServiceType   string `json:"service_type"`
 	CustomerName  string `json:"customer_name"`
 	CustomerPhone string `json:"customer_phone"`
-	ZoneName      string `json:"zone_name"`
+	// CustomerPhoneRaw is the number a delivery platform pushed, as it came
+	// (often hidden in part, a relay number or with an extension;
+	// docs/PHONE_CHECK_DESIGN.md §10): the order is never refused for it,
+	// and it is not put in customer_phone, so a customer who signs in with
+	// that number does not take the platform's order as theirs.
+	CustomerPhoneRaw string `json:"customer_phone_raw,omitempty"`
+	ZoneName         string `json:"zone_name"`
 	// DestLat/DestLng is the customer's pin (map-mode stores only);
 	// ZoneDistanceM is how far outside the zone it was, nil when inside.
 	DestLat       *float64 `json:"dest_lat"`
@@ -470,7 +476,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at`
+	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -496,7 +502,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw)
 	if err != nil {
 		return nil, err
 	}

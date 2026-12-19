@@ -17452,5 +17452,7 @@
  "pn.took":"تم التعرف على رقم من {country}: أصبح الرمز +{dial}",
  "pn.ok.mobile":"رقم جوال من {country}",
  "pn.ok.landline":"رقم أرضي من {country}",
- "pn.ok":"رقم من {country}"
+ "pn.ok":"رقم من {country}",
+ "ph.of":"رقم من {country}",
+ "ph.ext":"تحويلة {ext}"
 }

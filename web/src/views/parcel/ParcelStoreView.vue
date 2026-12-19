@@ -14,6 +14,8 @@ import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
 import type { Address } from '../../addresses'
 import AddressSheet from '../AddressSheet.vue'
+import PhoneInput from '../PhoneInput.vue'
+import { isPhoneCheck } from '../../phoneMsg'
 import ParcelHome from './ParcelHome.vue'
 import MePage from '../me/MePage.vue'
 import { describe, me } from '../me/me'
@@ -174,19 +176,25 @@ async function decide(p: ParcelView, decision: 'ship' | 'dispose') {
 const returning = ref<ParcelView | null>(null), rt = ref({ name: '', phone: '', address: '', note: '' })
 let returnKey = ''
 function startReturn(p: ParcelView) { returning.value = p; rt.value = { name: '', phone: '', address: '', note: '' }; returnKey = ''; error.value = '' }
-const returnReady = computed(() => !!rt.value.name.trim() && !!rt.value.phone.trim() && !!rt.value.address.trim())
+const returnReady = computed(() => !!rt.value.name.trim() && !!rt.value.phone && !!rt.value.address.trim())
+// the seller's number, checked as the server does (PhoneInput); the seller is in China
+const rtPhone = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function submitReturn() {
   const p = returning.value
   if (!p || !returnReady.value) return
+  if (rtPhone.value && !rtPhone.value.check()) return
   returnKey ||= newKey()
   busy.value = true; error.value = ''
   try {
     const r = await post<{ access_token: string }>(at(`/return`), {
-      parcel_id: p.id, to: { name: rt.value.name.trim(), phone: rt.value.phone.trim(), address: rt.value.address.trim() }, note: rt.value.note.trim(),
+      parcel_id: p.id, to: { name: rt.value.name.trim(), phone: rt.value.phone, address: rt.value.address.trim() }, note: rt.value.note.trim(),
     }, { 'Idempotency-Key': returnKey })
     returnKey = ''
     void router.push(`/o/${r.access_token}`)
-  } catch (e) { error.value = describe(e) }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && rtPhone.value) rtPhone.value.showError(e.code, e.details)
+    else error.value = describe(e)
+  }
   busy.value = false
 }
 const decideBy = (p: ParcelView) => p.decide_by ? t('jy.as.decide_by', { date: day(p.decide_by), what: t('jy.as.def.' + (store.value?.problem_default ?? 'dispose')) }) : ''
@@ -385,7 +393,7 @@ const insurePct = (bp: number) => `${bp / 100}%`
         <div class="sheet-body">
           <p class="small muted">{{ t('jy.as.r.sub', { fee: m(store.return_fee ?? 0) }) }}</p>
           <label class="field"><span>{{ t('jy.as.r.name') }}</span><input v-model="rt.name" maxlength="80" data-testid="rt-name" /></label>
-          <label class="field"><span>{{ t('jy.as.r.phone') }}</span><input v-model="rt.phone" maxlength="30" inputmode="tel" data-testid="rt-phone" /></label>
+          <div class="pfield"><span>{{ t('jy.as.r.phone') }}</span><PhoneInput ref="rtPhone" v-model="rt.phone" required country="CN" :label="t('jy.as.r.phone')" testid="rt-phone" /></div>
           <label class="field"><span>{{ t('jy.as.r.address') }}</span><textarea v-model="rt.address" maxlength="300" rows="3" data-testid="rt-address"></textarea></label>
           <label class="field"><span>{{ t('jy.as.r.note') }}</span><input v-model="rt.note" maxlength="200" /></label>
           <div v-if="error" class="banner bad">{{ error }}</div>

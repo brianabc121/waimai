@@ -626,6 +626,16 @@ func createHQUser(ctx context.Context, tx pgx.Tx, in NewUser) (int64, error) {
 	if strings.TrimSpace(in.DisplayName) == "" {
 		return 0, ErrValidation("display_name is required")
 	}
+	// the head office's people type their numbers whole (+63…) in the number box
+	if strings.TrimSpace(in.Phone) != "" {
+		p, err := phoneOf(in.Phone, "", forContact)
+		if err != nil {
+			return 0, err
+		}
+		in.Phone = p
+	} else {
+		in.Phone = ""
+	}
 	hash, err := hashPassword(in.Password)
 	if err != nil {
 		return 0, err
@@ -633,7 +643,7 @@ func createHQUser(ctx context.Context, tx pgx.Tx, in NewUser) (int64, error) {
 	var id int64
 	err = tx.QueryRow(ctx, `INSERT INTO users (username, password_hash, display_name, phone)
 		VALUES ($1,$2,$3,$4) ON CONFLICT (username) DO NOTHING RETURNING id`,
-		in.Username, hash, strings.TrimSpace(in.DisplayName), strings.TrimSpace(in.Phone)).Scan(&id)
+		in.Username, hash, strings.TrimSpace(in.DisplayName), in.Phone).Scan(&id)
 	if isNoRows(err) {
 		return 0, Err(http.StatusConflict, "USERNAME_TAKEN", "username already exists")
 	}
@@ -690,8 +700,8 @@ func (a *App) storePeople(ctx context.Context, merchantID int64, q string, notHQ
 		FROM user_branch_roles r JOIN users u ON u.id = r.user_id JOIN branches b ON b.id = r.branch_id
 		WHERE b.merchant_id = $1 AND b.deleted_at IS NULL AND u.deleted_at IS NULL AND u.active
 		  AND NOT ($3 AND EXISTS (SELECT 1 FROM merchant_roles mr WHERE mr.merchant_id = $1 AND mr.user_id = u.id))
-		  AND ($2 = '' OR u.display_name ILIKE '%' || $2 || '%' OR u.username ILIKE '%' || $2 || '%' OR u.phone LIKE '%' || $2 || '%')
-		ORDER BY u.display_name, u.id, b.id LIMIT 400`, []any{merchantID, likeEscape(q), notHQ}, func(r pgx.Rows) error {
+		  AND ($2 = '' OR u.display_name ILIKE '%' || $2 || '%' OR u.username ILIKE '%' || $2 || '%' OR `+phoneHas("u.phone", "$4")+`)
+		ORDER BY u.display_name, u.id, b.id LIMIT 400`, []any{merchantID, likeEscape(q), notHQ, phoneSearch(q)}, func(r pgx.Rows) error {
 		var c HQCandidate
 		var p HQPlace
 		if err := r.Scan(&c.UserID, &c.DisplayName, &c.Username, &c.Phone, &p.BranchID, &p.BranchName, &p.Role, &p.Via); err != nil {

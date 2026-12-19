@@ -26,6 +26,7 @@ type Supplier struct {
 	Name        string `json:"name"`
 	Contact     string `json:"contact"`
 	Phone       string `json:"phone"`
+	PhoneExt    string `json:"phone_ext"`
 	Chat        string `json:"chat"`
 	ChatID      string `json:"chat_id"`
 	Lang        string `json:"lang"`
@@ -79,6 +80,7 @@ type SupplierInput struct {
 	Name        string              `json:"name"`
 	Contact     string              `json:"contact"`
 	Phone       string              `json:"phone"`
+	PhoneExt    string              `json:"phone_ext"`
 	Chat        string              `json:"chat"`
 	ChatID      string              `json:"chat_id"`
 	Lang        string              `json:"lang"`
@@ -102,12 +104,12 @@ func ensureMarket(ctx context.Context, q Querier, merchantID int64) error {
 // with what each supplies.
 func suppliersOf(ctx context.Context, q Querier, merchantID int64, id *int64, archived bool) ([]Supplier, error) {
 	out := []Supplier{}
-	err := rowsEach(ctx, q, `SELECT id, name, contact, phone, chat, chat_id, lang, terms, terms_days, deliver_days, order_before,
+	err := rowsEach(ctx, q, `SELECT id, name, contact, phone, phone_ext, chat, chat_id, lang, terms, terms_days, deliver_days, order_before,
 			min_amount, note, market, archived FROM suppliers
 		WHERE merchant_id=$1 AND ($2::bigint IS NULL OR id=$2) AND (NOT archived OR $3 OR $2::bigint IS NOT NULL)
 		ORDER BY archived, market DESC, name, id`, []any{merchantID, id, archived}, func(r pgx.Rows) error {
 		s := Supplier{Items: []SupplierItem{}}
-		if err := r.Scan(&s.ID, &s.Name, &s.Contact, &s.Phone, &s.Chat, &s.ChatID, &s.Lang, &s.Terms, &s.TermsDays, &s.DeliverDays,
+		if err := r.Scan(&s.ID, &s.Name, &s.Contact, &s.Phone, &s.PhoneExt, &s.Chat, &s.ChatID, &s.Lang, &s.Terms, &s.TermsDays, &s.DeliverDays,
 			&s.OrderBefore, &s.MinAmount, &s.Note, &s.Market, &s.Archived); err != nil {
 			return err
 		}
@@ -306,6 +308,14 @@ func (a *App) SaveSupplier(ctx context.Context, branchID, id int64, in SupplierI
 	if err != nil {
 		return 0, err
 	}
+	// the supplier's number as kept, one without its code of the store's country (docs/PHONE_CHECK_DESIGN.md §8)
+	cc, err := storeCountry(ctx, a.DB, branchID)
+	if err != nil {
+		return 0, err
+	}
+	if in.Phone, in.PhoneExt, err = bizPhone(in.Phone, in.PhoneExt, cc); err != nil {
+		return 0, err
+	}
 	var saved int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		sid := id // a try run again starts from the id asked for
@@ -321,9 +331,9 @@ func (a *App) SaveSupplier(ctx context.Context, branchID, id int64, in SupplierI
 				return ErrValidation("up to 200 suppliers")
 			}
 			if err := tx.QueryRow(ctx, `INSERT INTO suppliers (merchant_id, name, contact, phone, chat, chat_id, lang, terms, terms_days,
-				deliver_days, order_before, min_amount, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+				deliver_days, order_before, min_amount, note, created_by, phone_ext) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
 				mid, in.Name, in.Contact, in.Phone, in.Chat, in.ChatID, in.Lang, in.Terms, in.TermsDays, in.DeliverDays, in.OrderBefore,
-				in.MinAmount, in.Note, nullID(actor.ID)).Scan(&sid); err != nil {
+				in.MinAmount, in.Note, nullID(actor.ID), in.PhoneExt).Scan(&sid); err != nil {
 				return err
 			}
 		} else {
@@ -340,9 +350,9 @@ func (a *App) SaveSupplier(ctx context.Context, branchID, id int64, in SupplierI
 				return ErrValidation("a supplier needs a name")
 			}
 			if _, err = tx.Exec(ctx, `UPDATE suppliers SET name=$2, contact=$3, phone=$4, chat=$5, chat_id=$6, lang=$7, terms=$8, terms_days=$9,
-				deliver_days=$10, order_before=$11, min_amount=$12, note=$13, updated_at=now() WHERE id=$1`,
+				deliver_days=$10, order_before=$11, min_amount=$12, note=$13, phone_ext=$14, updated_at=now() WHERE id=$1`,
 				sid, in.Name, in.Contact, in.Phone, in.Chat, in.ChatID, in.Lang, in.Terms, in.TermsDays, in.DeliverDays, in.OrderBefore,
-				in.MinAmount, in.Note); err != nil {
+				in.MinAmount, in.Note, in.PhoneExt); err != nil {
 				return err
 			}
 		}

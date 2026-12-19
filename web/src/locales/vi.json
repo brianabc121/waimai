@@ -17452,5 +17452,7 @@
  "pn.took":"Đã nhận ra số của {country}, mã vùng đổi thành +{dial}",
  "pn.ok.mobile":"Số di động {country}",
  "pn.ok.landline":"Số máy bàn {country}",
- "pn.ok":"Số {country}"
+ "pn.ok":"Số {country}",
+ "ph.of":"Số {country}",
+ "ph.ext":"máy lẻ {ext}"
 }

@@ -243,7 +243,7 @@ func TestPromotionQuotaUnderConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = a.PlaceOrder(ctx, s.slug, uniq("+6391"), uniq("k"),
+			_, errs[i] = a.PlaceOrder(ctx, s.slug, newPhone(), uniq("k"),
 				app.PlaceOrderInput{QuoteID: quotes[i].ID, CustomerName: "Ann"})
 		}()
 	}

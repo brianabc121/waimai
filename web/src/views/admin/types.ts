@@ -1,6 +1,6 @@
 import type { AdminChain } from './chainAdminStrings'
 export interface MerchantRow {
-  id: number; name: string; status: 'active' | 'suspended' | 'deleted'; contact_name: string; contact_phone: string; note: string
+  id: number; name: string; status: 'active' | 'suspended' | 'deleted'; contact_name: string; contact_phone: string; contact_phone_ext?: string; note: string
   suspend_reason: string; suspended_at: string | null; deleted_at: string | null; created_at: string
   branch_count: number; slugs: string[]; orders_today: number; orders_7d: number
   // who opened it, and a store still getting ready or new (docs/MERCHANT_SIGNUP_DESIGN.md §9.2)
@@ -10,7 +10,7 @@ export interface MerchantRow {
 }
 export interface AdminBranch {
   id: number; merchant_id: number; merchant_name: string; slug: string; name: string; name_en: string; timezone: string; currency: string; country_code: string
-  address: string; phone: string; paused: boolean; open_now: boolean; orders_today: number; items_on_sale: number
+  address: string; phone: string; phone_ext?: string; paused: boolean; open_now: boolean; orders_today: number; items_on_sale: number
   // daily checklists on, and the per cent done of the last 7 days (no photos)
   checklists?: number; checklist_rate?: number | null
   // stock on, and the merchant's stock items (docs/INVENTORY_DESIGN.md §19)

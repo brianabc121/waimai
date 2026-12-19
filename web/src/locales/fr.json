@@ -17452,5 +17452,7 @@
  "pn.took":"Numéro reconnu ({country}) : l’indicatif est maintenant +{dial}",
  "pn.ok.mobile":"Numéro de mobile ({country})",
  "pn.ok.landline":"Numéro fixe ({country})",
- "pn.ok":"Numéro ({country})"
+ "pn.ok":"Numéro ({country})",
+ "ph.of":"Numéro ({country})",
+ "ph.ext":"poste {ext}"
 }

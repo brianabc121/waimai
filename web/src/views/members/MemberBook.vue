@@ -8,6 +8,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, put } from '../../api'
 import { latest } from '../../retry'
 import { has, money, t } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { session, sellsServices } from '../../session'
 import MemberServiceBox from './MemberServiceBox.vue'
 import OxPager from '../OxPager.vue'
@@ -18,9 +19,11 @@ import { brandsHere, multiBrand, useBrandPick } from '../../brands'
 import BrandSeg from '../brands/BrandSeg.vue'
 import PhoneInput from '../PhoneInput.vue'
 import { splitE164 } from '../../phone'
-import { isPhoneCheck } from '../../phoneMsg'
+import { isPhoneCheck, phoneApiText } from '../../phoneMsg'
 
 const props = defineProps<{ admin?: boolean }>()
+// the store sees its own country's numbers as dialled there, the platform every one with its code (docs/PHONE_CHECK_DESIGN.md §9)
+const shownPhone = (p: string) => props.admin ? shopPhone(p, '') : shopPhone(p)
 // Members are kept per brand and never shown merged (docs/MULTI_BRAND_DESIGN.md §8).
 const { pick: brandPick } = useBrandPick('members')
 
@@ -83,6 +86,8 @@ const filtered = computed(() => !!(f.q || f.status || f.source || f.branch))
 
 function errText(e: unknown): string {
   // a number the server refused: said under the number
+  // (a WhatsApp written as the contact is a number too: said above the form)
+  if (e instanceof ApiError && isPhoneCheck(e.code) && e.details?.field === 'contact') return `${t('vo.contact')}：${phoneApiText(e, 'whatsapp')}`
   if (e instanceof ApiError && isPhoneCheck(e.code)) { phoneBox.value?.showError(e.code, e.details); return '' }
   if (e instanceof ApiError && has(`vo.err.${e.code}`)) return t(`vo.err.${e.code}`, { s: '' })
   return (e as Error).message
@@ -255,7 +260,7 @@ async function save() {
               <td><a href="#" class="mono mb-no ox-code" @click.prevent="show(m)">{{ (multiBrand() && !admin ? m.brand_code : '') + pad(m.no) }}</a>
                 <span v-if="m.status === 'temp'" class="tag warn ox-pill" :title="t('sm.temp_hint')">{{ t('sm.temp') }} · {{ t('sm.temp_left', { n: minutesLeft(m) }) }}</span></td>
               <td><span class="ox-strong">{{ m.name || '—' }}</span></td>
-              <td class="nowrap">{{ m.phone || '—' }}</td>
+              <td class="nowrap">{{ shownPhone(m.phone) || '—' }}</td>
               <td><span v-if="m.source" class="ox-tag" :class="srcTone(m.source)">{{ srcText(m.source) }}</span><span v-else>—</span><span v-if="m.contact" class="muted small"> {{ m.contact }}</span></td>
               <td v-if="admin"><a href="#" @click.prevent="onlyStore(m.branch_id)">{{ m.branch_name }}</a><span v-if="m.brand_name && m.brand_name !== m.branch_name" class="small"> · {{ m.brand_name }}</span><div v-if="m.merchant_name !== m.branch_name" class="muted small">{{ m.merchant_name }}</div></td>
               <td class="mb-addr">{{ address(m) || '—' }}<span v-if="m.address_count > 1" class="tag" :title="t('sm.a.more_title')">{{ t('sm.a.more', { n: m.address_count - 1 }) }}</span></td>
@@ -291,7 +296,7 @@ async function save() {
           <div v-if="open.m.status === 'temp'" class="banner warn small">{{ t('sm.temp_hint') }}</div>
           <dl class="mb-info">
             <template v-if="admin"><dt>{{ t('sm.col.store') }}</dt><dd>{{ open.m.branch_name }}<template v-if="open.m.brand_name && open.m.brand_name !== open.m.branch_name"> · {{ open.m.brand_name }}</template> <span v-if="open.m.merchant_name !== open.m.branch_name" class="muted small">· {{ open.m.merchant_name }}</span></dd></template>
-            <dt>{{ t('sm.col.phone') }}</dt><dd>{{ open.m.phone || '—' }}</dd>
+            <dt>{{ t('sm.col.phone') }}</dt><dd>{{ shownPhone(open.m.phone) || '—' }}</dd>
             <dt>{{ t('sm.col.source') }}</dt><dd>{{ srcText(open.m.source) }}</dd>
             <template v-if="open.m.contact"><dt>{{ t('sm.d.contact') }}</dt><dd>{{ open.m.contact }}</dd></template>
             <template v-if="open.m.note"><dt>{{ t('sm.d.note') }}</dt><dd class="pre">{{ open.m.note }}</dd></template>

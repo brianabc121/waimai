@@ -132,7 +132,7 @@ func TestSEOStorePage(t *testing.T) {
 		noErr(t, err)
 	}
 	exec(`UPDATE branches SET country_code='TH', currency='THB', city='Bangkok', district='Sukhumvit', address='1 Sukhumvit Rd',
-		phone='+66 2 123 4567', notice='<script>alert(1)</script> & more' WHERE id=$1`, s.branchID)
+		phone='+6621234567', notice='<script>alert(1)</script> & more' WHERE id=$1`, s.branchID)
 	exec(`UPDATE delivery_zones SET name='ZONE-NEVER-SHOWN' WHERE id=$1`, s.zoneID)
 	var brandID int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, s.branchID).Scan(&brandID))

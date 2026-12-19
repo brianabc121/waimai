@@ -21,6 +21,7 @@ type Branch struct {
 	NameEn               string `json:"name_en"`
 	Address              string `json:"address"`
 	Phone                string `json:"phone"`
+	PhoneExt             string `json:"phone_ext"`
 	Timezone             string `json:"timezone"`
 	Currency             string `json:"currency"`
 	TaxRateBP            int    `json:"tax_rate_bp"`
@@ -201,7 +202,7 @@ func (b *Branch) checkSchedule(now, at time.Time) error {
 	return nil
 }
 
-const branchCols = `id, merchant_id, slug, name, name_en, address, phone, timezone, currency, tax_rate_bp,
+const branchCols = `id, merchant_id, slug, name, name_en, address, phone, phone_ext, timezone, currency, tax_rate_bp,
 	tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, accept_timeout_minutes,
 	delivery_enabled, pickup_enabled, paused, open_time, close_time, notify_sms, scheduling_enabled, prep_minutes,
 	lat, lng, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent, detour_meters,
@@ -213,7 +214,7 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, timezo
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
-	err := row.Scan(&b.ID, &b.MerchantID, &b.Slug, &b.Name, &b.NameEn, &b.Address, &b.Phone, &b.Timezone,
+	err := row.Scan(&b.ID, &b.MerchantID, &b.Slug, &b.Name, &b.NameEn, &b.Address, &b.Phone, &b.PhoneExt, &b.Timezone,
 		&b.Currency, &b.TaxRateBP, &b.TaxInclusive, &b.ServiceChargeBP, &b.PackagingFee, &b.MinOrderAmount,
 		&b.AcceptTimeoutMinutes, &b.DeliveryEnabled, &b.PickupEnabled, &b.Paused, &b.OpenTime, &b.CloseTime, &b.NotifySMS,
 		&b.SchedulingEnabled, &b.PrepMinutes, &b.Lat, &b.Lng, &b.ZoneMode, &b.ZoneToleranceM,

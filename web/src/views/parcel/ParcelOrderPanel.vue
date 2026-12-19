@@ -10,6 +10,7 @@ import OrderNoLine from '../OrderNoLine.vue'
 import { computed, ref, watch } from 'vue'
 import { get, post, put, upload } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { shrink } from '../../photo'
 import { can } from '../../session'
 import { allowedPay } from '../../payDefault'
@@ -215,7 +216,7 @@ const tz = computed(() => o.value?.timezone)
           <button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button></span>
       </div>
       <OrderNoLine :no="o.order_no" />
-      <div class="small"><b>{{ p.mark }}</b> {{ o.customer_name }} · {{ o.contact_phone || o.customer_phone }}</div>
+      <div class="small"><b>{{ p.mark }}</b> {{ o.customer_name }} · {{ shopPhone(o.contact_phone || o.customer_phone) }}</div>
       <template v-if="isReturn">
         <div class="small"><b>{{ t('jy.as.o.title') }}</b> · {{ t('jy.as.m.return_to') }} {{ p.return_to?.name }} · {{ p.return_to?.phone }}</div>
         <div class="small muted" data-testid="panel-return-to">{{ p.return_to?.address }}</div>

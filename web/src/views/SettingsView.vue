@@ -6,7 +6,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import '../officeStrings'
 import { ApiError, get, patch, post, put } from '../api'
 import { both, extend, money, pick, t, toMajor, toMinor } from '../i18n'
-import { can, currentRole, isOwner, reloadUser, session } from '../session'
+import { can, currentRole, isOwner, reloadUser, session, storeCountry } from '../session'
+import { isPhoneCheck, phoneApiText } from '../phoneMsg'
+import PhoneInput from './PhoneInput.vue'
 import { GOODS_MODES, SERVICE_MODES } from '../orderKind'
 import { CONTACT_FIELDS } from '../addresses'
 import type { Branch, Station, Zone } from '../types'
@@ -31,7 +33,7 @@ const error = ref('')
 const saved = ref(false)
 const texts = ref<InstanceType<typeof LangsCard> | null>(null)
 
-const s = reactive({ name: '', name_en: '', address: '', phone: '', tax: 12, tax_inclusive: true, service: 0, packaging: 0,
+const s = reactive({ name: '', name_en: '', address: '', phone: '', phone_ext: '', tax: 12, tax_inclusive: true, service: 0, packaging: 0,
   min_order: 0, accept_timeout_minutes: 10, addon_confirm_minutes: 5, cook_target_minutes: 15, delivery_enabled: true, pickup_enabled: true, paused: false, open_time: '00:00', close_time: '00:00', notify_sms: true, scheduling_enabled: false, prep_minutes: 30,
   kitchen_slow_minutes: 15, detour_percent: 30, detour_km: 1, notice: '', intro: '', baskets_enabled: true, contact_fields: [] as string[] })
 const st = reactive({ id: 0, name: '', name_en: '', active: true })
@@ -106,7 +108,7 @@ async function load() {
   const b: Branch = m.branch
   branch.value = b; zones.value = m.zones; stations.value = m.stations
   modes.value = b.service_modes?.length ? [...b.service_modes] : ['delivery', 'pickup']
-  Object.assign(s, { name: b.name, name_en: b.name_en, address: b.address, phone: b.phone, tax: b.tax_rate_bp / 100,
+  Object.assign(s, { name: b.name, name_en: b.name_en, address: b.address, phone: b.phone, phone_ext: b.phone_ext ?? '', tax: b.tax_rate_bp / 100,
     tax_inclusive: b.tax_inclusive, service: b.service_charge_bp / 100, packaging: toMajor(b.packaging_fee), min_order: toMajor(b.min_order_amount),
     accept_timeout_minutes: b.accept_timeout_minutes, addon_confirm_minutes: b.addon_confirm_minutes ?? 5, cook_target_minutes: b.cook_target_minutes ?? 15, delivery_enabled: b.delivery_enabled, pickup_enabled: b.pickup_enabled,
     paused: b.paused, open_time: b.open_time, close_time: b.close_time, notify_sms: b.notify_sms,
@@ -116,26 +118,32 @@ async function load() {
 }
 onMounted(load)
 
+// the store's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function run(fn: () => Promise<unknown>) {
   error.value = ''; saved.value = false
   try { await fn(); await load(); saved.value = true; return true } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code)) { phoneBox.value?.showError(e.code, e.details); error.value = phoneApiText(e, 'business', storeCountry()); return false }
     error.value = e instanceof ApiError && e.code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING') : (e as Error).message
     return false
   }
 }
 
-const saveSettings = () => run(() => put(`/merchant/branches/${bid}/settings`, {
-  name: s.name, name_en: s.name_en, address: s.address, phone: s.phone, tax_rate_bp: Math.round(s.tax * 100), tax_inclusive: s.tax_inclusive,
+function saveSettings() {
+  if (phoneBox.value && !phoneBox.value.check()) return
+  return run(() => put(`/merchant/branches/${bid}/settings`, {
+  name: s.name, name_en: s.name_en, address: s.address, phone: s.phone, phone_ext: s.phone_ext, tax_rate_bp: Math.round(s.tax * 100), tax_inclusive: s.tax_inclusive,
   service_charge_bp: Math.round(s.service * 100), packaging_fee: toMinor(s.packaging), min_order_amount: toMinor(s.min_order),
   accept_timeout_minutes: s.accept_timeout_minutes, addon_confirm_minutes: s.addon_confirm_minutes, cook_target_minutes: s.cook_target_minutes, delivery_enabled: s.delivery_enabled, pickup_enabled: s.pickup_enabled,
   paused: s.paused, open_time: s.open_time, close_time: s.close_time, notify_sms: s.notify_sms,
   scheduling_enabled: s.scheduling_enabled, prep_minutes: s.prep_minutes,
   kitchen_slow_minutes: s.kitchen_slow_minutes, detour_percent: s.detour_percent, detour_meters: Math.round(s.detour_km * 1000),
   notice: s.notice, intro: s.intro, baskets_enabled: s.baskets_enabled, contact_fields: s.contact_fields })).then(ok => {
-  // the other languages follow a few seconds after the save
-  if (ok) void texts.value?.load()
-  return ok
-})
+    // the other languages follow a few seconds after the save
+    if (ok) void texts.value?.load()
+    return ok
+  })
+}
 
 function editStation(x: Station | null) {
   Object.assign(st, x ? { id: x.id, name: x.name, name_en: x.name_en, active: x.active } : { id: 0, name: '', name_en: '', active: true })
@@ -236,7 +244,8 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <div class="grid2">
         <label class="field"><span>{{ t('mtr.store_name') }}</span><input v-model="s.name" name="store_name" required /></label>
         <label class="field"><span>{{ t('address') }}</span><input v-model="s.address" /></label>
-        <label class="field" data-guide="set-phone"><span>{{ t('phone') }}</span><input v-model="s.phone" name="phone" /></label>
+        <div class="pfield" data-guide="set-phone"><span>{{ t('phone') }}</span><PhoneInput ref="phoneBox" v-model="s.phone" v-model:ext="s.phone_ext"
+          use="business" :country="branch?.country_code || storeCountry()" :label="t('phone')" :input-attrs="{ name: 'phone' }" testid="set-phone" /></div>
         <label class="field" data-guide="set-hours"><span>{{ t('open_time') }} <span v-if="hqMark('hours')" class="hq-mark" :class="{ lock: locked('hours') }" :data-hq="'hours'" :title="locked('hours') ? t('ls.st.locked_hint') : ''">{{ hqMark('hours') }}</span></span><input type="time" v-model="s.open_time" required :disabled="locked('hours')" /></label>
         <label class="field" data-guide="set-hours"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required :disabled="locked('hours')" /></label>
       </div>

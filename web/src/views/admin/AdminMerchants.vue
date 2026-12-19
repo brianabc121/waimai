@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post } from '../../api'
+import { ApiError, get, post } from '../../api'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { t } from '../../i18n'
+import { prettyPhone } from '../../dial'
+import '../../phoneText'
 import './newStoreStrings'
 import AdminNewStores from './AdminNewStores.vue'
 import AdminSignupSettings from './AdminSignupSettings.vue'
@@ -41,7 +45,7 @@ async function act(fn: (m: MerchantRow) => Promise<boolean>, m: MerchantRow) {
 }
 
 // ---- new merchant ----
-const blank = () => ({ merchant_name: '', contact_name: '', contact_phone: '', note: '', branch_name: '', branch_name_en: '', slug: '',
+const blank = () => ({ merchant_name: '', contact_name: '', contact_phone: '', contact_phone_ext: '', note: '', branch_name: '', branch_name_en: '', slug: '',
   timezone: 'Asia/Manila', currency: 'PHP', owner: { username: '', password: '', display_name: '' }, self_guide: false })
 const create = reactive({ open: false, error: '', f: blank() })
 function openCreate() { Object.assign(create, { open: true, error: '', f: blank() }) }
@@ -57,9 +61,15 @@ onMounted(() => {
   create.f.owner.display_name = s('contact')
   void router.replace({ query: {} })
 })
+// the contact's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function submitCreate() {
   create.error = ''
-  try { await post('/admin/merchants', create.f); create.open = false; tab('') } catch (e) { create.error = (e as Error).message }
+  if (create.f.contact_phone && phoneBox.value && !phoneBox.value.check()) return
+  try { await post('/admin/merchants', create.f); create.open = false; tab('') } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else create.error = (e as Error).message
+  }
 }
 const origin = location.origin
 
@@ -109,7 +119,7 @@ function counted(c: Record<string, number>) { monitor.newStores = c.todo ?? 0 }
           <tr v-for="m in list.items" :key="m.id" :data-merchant="m.name">
             <td><router-link :to="`/admin/merchants/${m.id}`" class="bold">{{ m.name }}</router-link>
               <div class="small muted mono">{{ m.slugs.length === 0 ? t('ad.no_branch') : m.slugs.length === 1 ? '/s/' + m.slugs[0] : t('ad.n_links', { slug: '/s/' + m.slugs[0], n: m.slugs.length }) }}</div></td>
-            <td>{{ m.contact_name || '—' }}<div class="small muted num">{{ m.contact_phone }}</div></td>
+            <td>{{ m.contact_name || '—' }}<div class="small muted num">{{ prettyPhone(m.contact_phone) }}<template v-if="m.contact_phone_ext"> {{ t('ph.ext', { ext: m.contact_phone_ext }) }}</template></div></td>
             <td data-testid="merchant-source" :data-source="m.source">{{ t(m.source === 'self' ? 'ad.src_self' : 'ad.src_platform') }}</td>
             <td class="right num">{{ m.branch_count }}</td>
             <td><span class="tag" :class="m.status === 'active' ? 'ok' : m.status === 'suspended' ? 'warn' : ''">{{ t('ad.st.' + m.status) }}</span>
@@ -153,7 +163,8 @@ function counted(c: Record<string, number>) { monitor.newStores = c.todo ?? 0 }
           <label class="field"><span>{{ t('merchant_name') }}</span><input v-model="create.f.merchant_name" name="merchant_name" required /></label>
           <div class="f2">
             <label class="field"><span>{{ t('ad.contact') }}</span><input v-model="create.f.contact_name" name="contact_name" /></label>
-            <label class="field"><span>{{ t('ad.contact_phone') }}</span><input v-model="create.f.contact_phone" name="contact_phone" /></label>
+            <div class="pfield"><span>{{ t('ad.contact_phone') }}</span><PhoneInput ref="phoneBox" v-model="create.f.contact_phone" v-model:ext="create.f.contact_phone_ext" use="business" country="PH"
+              :label="t('ad.contact_phone')" :input-attrs="{ name: 'contact_phone' }" testid="adm-contact-phone" /></div>
           </div>
           <label class="field"><span>{{ t('ad.note_private') }}</span><input v-model="create.f.note" name="note" /></label>
           <h2 style="margin:14px 0 8px">{{ t('ad.first_branch') }}</h2>

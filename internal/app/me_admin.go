@@ -250,19 +250,20 @@ func (a *App) AdminCustomers(ctx context.Context, q string, p Page) (*CustomerLi
 			byID = byID*10 + int64(d-'0')
 		}
 	}
-	const where = `($1 = '' OR c.phone ILIKE $1 OR c.nickname ILIKE $1 OR c.id = $2)`
+	where := `($1 = '' OR ` + phoneHas("c.phone", "$P") + ` OR c.nickname ILIKE $1 OR c.id = $2)`
 	pat := ""
 	if q != "" {
 		pat = like(q)
 	}
 	out := &CustomerList{Items: []AdminCustomer{}}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customers c WHERE `+where, pat, byID).Scan(&out.Total); err != nil {
+	ph := phoneSearch(q)
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customers c WHERE `+strings.ReplaceAll(where, "$P", "$3"), pat, byID, ph).Scan(&out.Total); err != nil {
 		return nil, err
 	}
 	limit, offset := p.limitOffset()
 	rows, err := a.DB.Query(ctx, `SELECT c.id, c.phone, c.nickname, c.created_at, c.last_login_at,
 		(SELECT count(*) FROM orders o WHERE o.customer_id = c.id)
-		FROM customers c WHERE `+where+` ORDER BY c.id DESC LIMIT $3 OFFSET $4`, pat, byID, limit, offset)
+		FROM customers c WHERE `+strings.ReplaceAll(where, "$P", "$5")+` ORDER BY c.id DESC LIMIT $3 OFFSET $4`, pat, byID, limit, offset, ph)
 	if err != nil {
 		return nil, err
 	}

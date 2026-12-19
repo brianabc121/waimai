@@ -719,10 +719,12 @@ func (a *App) SaveZoneMode(ctx context.Context, branchID int64, in ZoneModeInput
 }
 
 type SettingsInput struct {
-	Name                 string `json:"name"`
-	NameEn               string `json:"name_en"`
-	Address              string `json:"address"`
-	Phone                string `json:"phone"`
+	Name    string `json:"name"`
+	NameEn  string `json:"name_en"`
+	Address string `json:"address"`
+	Phone   string `json:"phone"`
+	// PhoneExt is the phone's extension; it may also be typed in Phone ("… 转 12")
+	PhoneExt             string `json:"phone_ext"`
 	TaxRateBP            int    `json:"tax_rate_bp"`
 	TaxInclusive         bool   `json:"tax_inclusive"`
 	ServiceChargeBP      int    `json:"service_charge_bp"`
@@ -767,6 +769,14 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 	}
 	if in.AcceptTimeoutMinutes < 1 || in.AcceptTimeoutMinutes > 120 {
 		return nil, ErrValidation("accept timeout must be 1 to 120 minutes")
+	}
+	// the store's number as kept, its extension apart (docs/PHONE_CHECK_DESIGN.md §8)
+	cc, err := storeCountry(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Phone, in.PhoneExt, err = bizPhone(in.Phone, in.PhoneExt, cc); err != nil {
+		return nil, err
 	}
 	if !hhmmRe.MatchString(in.OpenTime) || !hhmmRe.MatchString(in.CloseTime) {
 		return nil, ErrValidation("opening hours must be HH:MM")
@@ -836,7 +846,7 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 	}
 	// the settings the head office locks stay as it handed them (docs/CHAIN_DESIGN.md §13, LS14)
 	var tag pgconn.CommandTag
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
 			return err
 		}
@@ -852,12 +862,12 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 		notice=coalesce($23, notice), intro=coalesce($24, intro), baskets_enabled=coalesce($25, baskets_enabled),
 		contact_fields=coalesce($26::text[], contact_fields),
 		addon_confirm_minutes=coalesce(nullif($27, 0), addon_confirm_minutes),
-		cook_target_minutes=coalesce(nullif($28, 0), cook_target_minutes) WHERE id=$1`,
+		cook_target_minutes=coalesce(nullif($28, 0), cook_target_minutes), phone_ext=$29 WHERE id=$1`,
 			branchID, in.Name, in.NameEn, in.Address, in.Phone, in.TaxRateBP, in.TaxInclusive, in.ServiceChargeBP,
 			in.PackagingFee, in.MinOrderAmount, in.AcceptTimeoutMinutes, in.DeliveryEnabled, in.PickupEnabled,
 			in.Paused, in.OpenTime, in.CloseTime, in.NotifySMS, in.SchedulingEnabled, in.PrepMinutes,
 			in.KitchenSlowMinutes, in.DetourPercent, in.DetourMeters, in.Notice, in.Intro, in.BasketsEnabled, contactFields, in.AddonConfirmMinutes,
-			in.CookTargetMinutes)
+			in.CookTargetMinutes, in.PhoneExt)
 		return err
 	})
 	if err != nil {

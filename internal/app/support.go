@@ -722,15 +722,15 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	}
 	where += assistListFilter("support", f.Need, f.Bot)
 	if q := strings.TrimSpace(f.Q); q != "" {
-		args = append(args, like(q), searchedOrderNo(q))
-		n := len(args) - 1
+		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		n, ph := len(args)-2, fmt.Sprintf("$%d", len(args))
 		// people, phones, a store's address, orders (the store's number or
 		// the order number): the words are kept sealed (chat_seal.go)
-		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR b.phone ILIKE $%d OR m.name ILIKE $%d OR b.slug ILIKE $%d
+		where += fmt.Sprintf(` AND (%s ILIKE $%d OR %s OR %s OR m.name ILIKE $%d OR b.slug ILIKE $%d
 			OR tb.name ILIKE $%d OR EXISTS (SELECT 1 FROM brands xb WHERE xb.branch_id=t.branch_id AND xb.name ILIKE $%d)
 			OR EXISTS (SELECT 1 FROM orders o WHERE (o.public_no ILIKE $%d OR o.order_no = $%d)
 				AND (o.customer_id=t.customer_id OR o.branch_id=t.branch_id)))`,
-			supportName, n, n, n, n, n, n, n, n, n+1)
+			supportName, n, phoneHas("c.phone", ph), phoneHas("b.phone", ph), n, n, n, n, n, n+1)
 	}
 	out := &SupportList{Chats: []SupportRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+supportFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {

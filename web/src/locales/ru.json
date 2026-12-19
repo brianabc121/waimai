@@ -17452,5 +17452,7 @@
  "pn.took":"Распознан номер ({country}): код изменён на +{dial}",
  "pn.ok.mobile":"Мобильный номер ({country})",
  "pn.ok.landline":"Стационарный номер ({country})",
- "pn.ok":"Номер ({country})"
+ "pn.ok":"Номер ({country})",
+ "ph.of":"Номер ({country})",
+ "ph.ext":"доб. {ext}"
 }

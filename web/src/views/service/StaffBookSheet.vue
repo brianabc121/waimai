@@ -7,7 +7,10 @@ import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../../api'
 import { money, pick, t } from '../../i18n'
 import type { Order } from '../../types'
-import { currentRole, sellsHome } from '../../session'
+import { currentRole, sellsHome, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import type { PhoneResult } from '../../phone'
+import PhoneInput from '../PhoneInput.vue'
 import { addDays, atZone, canServe, dayLabel, doneAt, hm, listPrice, presetOptions, serviceLines, serviceMinutes, todayIn, toggleOption,
   type BookedOrder, type BookingEstimate, type ServiceLineInput, type SlotDay } from '../../service'
 import type { Desk } from './desk'
@@ -111,10 +114,13 @@ function errText(e: unknown) {
   return (e as Error).message
 }
 
+// the guest's number, checked as the server does (PhoneInput): needed for a booking, not for a walk-in
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneRes = ref<PhoneResult | null>(null)
 const ready = computed(() => {
   if (busy.value) return false
   switch (props.mode) {
-    case 'new': return lines.value.length > 0 && !!time.value && !!estimate.value && /^\+?\d{6,}$/.test(guest.phone.replace(/[\s-]/g, ''))
+    case 'new': return lines.value.length > 0 && !!time.value && !!estimate.value && !!guest.phone && !phoneRes.value?.error
     case 'walkin': return lines.value.length > 0 && !!estimate.value
     case 'move': return !!time.value
     case 'add': return lines.value.length > 0 || goods.value.some(g => g.qty > 0)
@@ -126,10 +132,11 @@ const ready = computed(() => {
 let key = newKey()
 async function go() {
   if (!ready.value) return
+  if ((props.mode === 'new' || guest.phone) && phoneBox.value && !phoneBox.value.check()) return
   busy.value = true; error.value = ''
   try {
     if (props.mode === 'new' || props.mode === 'walkin') {
-      const phone = guest.phone.replace(/[\s-]/g, '')
+      const phone = guest.phone
       const r = await post<BookedOrder>(`${props.desk.base.value}/service-orders`, {
         start: start.value, lines: asked.value, walk_in: props.mode === 'walkin', force: force.value, ...whereBody(),
         customer_name: guest.name.trim(), expected_total: estimate.value?.totals.total,
@@ -148,6 +155,7 @@ async function go() {
     if (e instanceof ApiError && e.code === 'SLOT_TAKEN') { error.value = t('bk.taken'); void loadSlots() }
     else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') error.value = t('bk.changed')
     else if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { error.value = t('bk.sheet.maybe'); key = newKey() }
+    else if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
     else error.value = errText(e)
   }
   busy.value = false
@@ -170,7 +178,8 @@ function setQty(id: number, d: number) {
       <section v-if="mode === 'new' || mode === 'walkin'" class="sec">
         <h3>{{ t('bk.guest') }}</h3>
         <div class="row2">
-          <input v-model="guest.phone" inputmode="tel" :placeholder="mode === 'walkin' ? t('bk.phone_opt') : t('bk.phone')" data-testid="bk-phone" />
+          <PhoneInput ref="phoneBox" v-model="guest.phone" :required="mode === 'new'" :country="storeCountry()" :label="mode === 'walkin' ? t('bk.phone_opt') : t('bk.phone')"
+            testid="bk-phone" @result="phoneRes = $event" />
           <input v-model="guest.name" :placeholder="t('bk.name')" data-testid="bk-name" />
         </div>
         <div class="ox-chips"><button v-for="s in SOURCES" :key="s" :class="{ on: guest.source === s }" @click="guest.source = s">{{ t('vo.src.' + s) }}</button></div>

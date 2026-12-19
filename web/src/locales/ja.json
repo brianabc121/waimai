@@ -17452,5 +17452,7 @@
  "pn.took":"{country}の番号と認識し、国番号を +{dial} にしました",
  "pn.ok.mobile":"{country}の携帯電話番号",
  "pn.ok.landline":"{country}の固定電話番号",
- "pn.ok":"{country}の番号"
+ "pn.ok":"{country}の番号",
+ "ph.of":"{country}の番号",
+ "ph.ext":"内線 {ext}"
 }

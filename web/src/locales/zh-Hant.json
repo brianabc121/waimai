@@ -17454,5 +17454,7 @@
 "pn.took":"已認出{country}號碼，區號改成 +{dial}",
 "pn.ok.mobile":"{country}手機號",
 "pn.ok.landline":"{country}座機號碼",
-"pn.ok":"{country}號碼"
+"pn.ok":"{country}號碼",
+"ph.of":"{country}號碼",
+"ph.ext":"轉 {ext}"
 }

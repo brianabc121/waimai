@@ -17452,5 +17452,7 @@
  "pn.took":"Número reconocido ({country}): el prefijo ahora es +{dial}",
  "pn.ok.mobile":"Móvil ({country})",
  "pn.ok.landline":"Fijo ({country})",
- "pn.ok":"Número ({country})"
+ "pn.ok":"Número ({country})",
+ "ph.of":"Número ({country})",
+ "ph.ext":"ext. {ext}"
 }

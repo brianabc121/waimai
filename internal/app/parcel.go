@@ -240,6 +240,7 @@ type ParcelWarehouse struct {
 	Name     string `json:"name"`
 	Contact  string `json:"contact"`
 	Phone    string `json:"phone"`
+	PhoneExt string `json:"phone_ext"`
 	Region   string `json:"region"`
 	Address  string `json:"address"`
 	Postcode string `json:"postcode"`
@@ -248,11 +249,11 @@ type ParcelWarehouse struct {
 	Sort     int    `json:"sort"`
 }
 
-const warehouseCols = `id, name, contact, phone, region, address, postcode, timezone, active, sort`
+const warehouseCols = `id, name, contact, phone, phone_ext, region, address, postcode, timezone, active, sort`
 
 func scanWarehouse(row interface{ Scan(...any) error }) (*ParcelWarehouse, error) {
 	w := &ParcelWarehouse{}
-	err := row.Scan(&w.ID, &w.Name, &w.Contact, &w.Phone, &w.Region, &w.Address, &w.Postcode, &w.Timezone, &w.Active, &w.Sort)
+	err := row.Scan(&w.ID, &w.Name, &w.Contact, &w.Phone, &w.PhoneExt, &w.Region, &w.Address, &w.Postcode, &w.Timezone, &w.Active, &w.Sort)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -273,7 +274,7 @@ func (w *ParcelWarehouse) clean() error {
 		return ErrValidation("a warehouse needs a name of up to 30 characters")
 	case !strings.Contains(w.Contact, "{mark}") || len([]rune(w.Contact)) > 60:
 		return Err(http.StatusUnprocessableEntity, "MARK_MISSING", "the name to write must hold the mark ({mark})")
-	case len(w.Phone) < 3 || len(w.Phone) > 30:
+	case w.Phone == "":
 		return ErrValidation("a warehouse needs a phone number")
 	case w.Region == "" || len([]rune(w.Region)) > 60 || w.Address == "" || len([]rune(w.Address)) > 200:
 		return ErrValidation("a warehouse needs its province, city and district and its address")
@@ -283,7 +284,10 @@ func (w *ParcelWarehouse) clean() error {
 	if _, err := time.LoadLocation(w.Timezone); err != nil {
 		return ErrValidation("invalid time zone")
 	}
-	return nil
+	// the warehouse is at home in China (国内仓): a number without its code is Chinese
+	var err error
+	w.Phone, w.PhoneExt, err = bizPhone(w.Phone, w.PhoneExt, "CN")
+	return err
 }
 
 // ParcelWarehouses lists the warehouses of the store's merchant.
@@ -323,14 +327,14 @@ func (a *App) SaveParcelWarehouse(ctx context.Context, branchID, id int64, in Pa
 		var err error
 		if id == 0 {
 			out, err = scanWarehouse(tx.QueryRow(ctx, `INSERT INTO parcel_warehouses (merchant_id, name, contact, phone, region,
-				address, postcode, timezone, active, sort) SELECT merchant_id, $2,$3,$4,$5,$6,$7,$8,$9,$10 FROM branches WHERE id=$1
+				address, postcode, timezone, active, sort, phone_ext) SELECT merchant_id, $2,$3,$4,$5,$6,$7,$8,$9,$10,$11 FROM branches WHERE id=$1
 				RETURNING `+warehouseCols, branchID, in.Name, in.Contact, in.Phone, in.Region, in.Address, in.Postcode, in.Timezone,
-				in.Active, in.Sort))
+				in.Active, in.Sort, in.PhoneExt))
 		} else {
 			out, err = scanWarehouse(tx.QueryRow(ctx, `UPDATE parcel_warehouses SET name=$3, contact=$4, phone=$5, region=$6,
-				address=$7, postcode=$8, timezone=$9, active=$10, sort=$11
+				address=$7, postcode=$8, timezone=$9, active=$10, sort=$11, phone_ext=$12
 				WHERE id=$2 AND merchant_id = (SELECT merchant_id FROM branches WHERE id=$1) RETURNING `+warehouseCols,
-				branchID, id, in.Name, in.Contact, in.Phone, in.Region, in.Address, in.Postcode, in.Timezone, in.Active, in.Sort))
+				branchID, id, in.Name, in.Contact, in.Phone, in.Region, in.Address, in.Postcode, in.Timezone, in.Active, in.Sort, in.PhoneExt))
 		}
 		if err != nil {
 			return err
@@ -759,16 +763,17 @@ type ParcelPoint struct {
 	Lng      *float64 `json:"lng"`
 	Hours    string   `json:"hours"`
 	Phone    string   `json:"phone"`
+	PhoneExt string   `json:"phone_ext"`
 	KeepDays int      `json:"keep_days"`
 	Active   bool     `json:"active"`
 	Sort     int      `json:"sort"`
 }
 
-const pointCols = `id, name, address, lat, lng, hours, phone, keep_days, active, sort`
+const pointCols = `id, name, address, lat, lng, hours, phone, phone_ext, keep_days, active, sort`
 
 func scanPoint(row interface{ Scan(...any) error }) (*ParcelPoint, error) {
 	p := &ParcelPoint{}
-	err := row.Scan(&p.ID, &p.Name, &p.Address, &p.Lat, &p.Lng, &p.Hours, &p.Phone, &p.KeepDays, &p.Active, &p.Sort)
+	err := row.Scan(&p.ID, &p.Name, &p.Address, &p.Lat, &p.Lng, &p.Hours, &p.Phone, &p.PhoneExt, &p.KeepDays, &p.Active, &p.Sort)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -810,22 +815,30 @@ func (a *App) SaveParcelPoint(ctx context.Context, branchID, id int64, in Parcel
 	switch {
 	case in.Name == "" || len([]rune(in.Name)) > 30 || in.Address == "" || len([]rune(in.Address)) > 200:
 		return nil, ErrValidation("a pickup point needs a name and an address")
-	case len([]rune(in.Hours)) > 60 || len(in.Phone) > 30 || in.KeepDays < 1 || in.KeepDays > 60:
-		return nil, ErrValidation("invalid hours, phone or days kept")
+	case len([]rune(in.Hours)) > 60 || in.KeepDays < 1 || in.KeepDays > 60:
+		return nil, ErrValidation("invalid hours or days kept")
 	case (in.Lat == nil) != (in.Lng == nil) || (in.Lat != nil && !validLatLng(LatLng{*in.Lat, *in.Lng})):
 		return nil, ErrValidation("invalid coordinates")
 	}
+	// the point's number, one without its code of the store's country
+	cc, err := storeCountry(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Phone, in.PhoneExt, err = bizPhone(in.Phone, in.PhoneExt, cc); err != nil {
+		return nil, err
+	}
 	var out *ParcelPoint
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if id == 0 {
 			out, err = scanPoint(tx.QueryRow(ctx, `INSERT INTO parcel_points (branch_id, name, address, lat, lng, hours, phone,
-				keep_days, active, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+pointCols, branchID, in.Name,
-				in.Address, in.Lat, in.Lng, in.Hours, in.Phone, in.KeepDays, in.Active, in.Sort))
+				keep_days, active, sort, phone_ext) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+pointCols, branchID, in.Name,
+				in.Address, in.Lat, in.Lng, in.Hours, in.Phone, in.KeepDays, in.Active, in.Sort, in.PhoneExt))
 		} else {
 			out, err = scanPoint(tx.QueryRow(ctx, `UPDATE parcel_points SET name=$3, address=$4, lat=$5, lng=$6, hours=$7,
-				phone=$8, keep_days=$9, active=$10, sort=$11 WHERE id=$2 AND branch_id=$1 RETURNING `+pointCols, branchID, id,
-				in.Name, in.Address, in.Lat, in.Lng, in.Hours, in.Phone, in.KeepDays, in.Active, in.Sort))
+				phone=$8, keep_days=$9, active=$10, sort=$11, phone_ext=$12 WHERE id=$2 AND branch_id=$1 RETURNING `+pointCols, branchID, id,
+				in.Name, in.Address, in.Lat, in.Lng, in.Hours, in.Phone, in.KeepDays, in.Active, in.Sort, in.PhoneExt))
 		}
 		if err != nil {
 			return err

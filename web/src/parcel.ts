@@ -34,7 +34,7 @@ export interface ParcelLevel { no: number; name: string; rate_bp: number }
 // 9700 → "97", 9750 → "97.5", 9000 → "9": the Chinese way of saying a discount (97折)
 export const levelRate = (bp: number) => bp % 1000 === 0 ? String(bp / 1000) : String(bp / 100)
 export const levelText = (l: ParcelLevel) => t('jy.lv.badge', { name: l.name, rate: levelRate(l.rate_bp), off: String((10000 - l.rate_bp) / 100) })
-export interface ParcelWarehouse { id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; timezone: string; active: boolean; sort: number }
+export interface ParcelWarehouse { id: number; name: string; contact: string; phone: string; phone_ext?: string; region: string; address: string; postcode: string; timezone: string; active: boolean; sort: number }
 export interface ParcelLine {
   id: number; warehouse_id: number; warehouse_name: string; name: string; name_en: string; mode: string
   days_min: number; days_max: number; depart_days: number[]; cutoff_days: number; cutoff_time: string; tax_included: boolean
@@ -59,7 +59,7 @@ export interface ShipOffer {
 }
 export interface ShipList { country: string; offers: ShipOffer[]; rules: ParcelRuleSet; assumed: boolean; countries: { code: string; stores: number }[] }
 export interface ParcelExtra { id: number; name: string; name_en: string; price: number; per: 'order' | 'box' | 'parcel'; line_ids: number[]; active: boolean; sort: number }
-export interface ParcelPoint { id: number; name: string; address: string; lat: number | null; lng: number | null; hours: string; phone: string; keep_days: number; active: boolean; sort: number }
+export interface ParcelPoint { id: number; name: string; address: string; lat: number | null; lng: number | null; hours: string; phone: string; phone_ext?: string; keep_days: number; active: boolean; sort: number }
 
 export interface ParcelAddress { warehouse_id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; full: string }
 export interface ParcelMe { mark: string; no: number; cod: boolean; addresses: ParcelAddress[]; level: ParcelLevel | null }

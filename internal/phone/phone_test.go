@@ -106,3 +106,21 @@ func TestNormalize(t *testing.T) {
 		}
 	}
 }
+
+func TestShown(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"+6621234567":    {"+66 2 123 4567", "021234567"},
+		"+639171234567":  {"+63 917 123 4567", "09171234567"},
+		"+8613800000000": {"+86 138 0000 0000", "13800000000"},
+		"+862012345678":  {"+86 20 1234 5678", "02012345678"},
+		"J*** 4567":      {"J*** 4567", "J*** 4567"},
+		"":               {"", ""},
+	} {
+		if got := International(in); got != want[0] {
+			t.Errorf("International(%q) = %q, want %q", in, got, want[0])
+		}
+		if got := Local(in); got != want[1] {
+			t.Errorf("Local(%q) = %q, want %q", in, got, want[1])
+		}
+	}
+}

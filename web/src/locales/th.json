@@ -17452,5 +17452,7 @@
  "pn.took":"พบว่าเป็นเบอร์ของ{country} เปลี่ยนรหัสเป็น +{dial} แล้ว",
  "pn.ok.mobile":"เบอร์มือถือ{country}",
  "pn.ok.landline":"เบอร์โทรศัพท์บ้าน{country}",
- "pn.ok":"เบอร์{country}"
+ "pn.ok":"เบอร์{country}",
+ "ph.of":"เบอร์{country}",
+ "ph.ext":"ต่อ {ext}"
 }
