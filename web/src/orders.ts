@@ -68,10 +68,10 @@ extend({
 })
 
 // "2026-11-18 17:41" on the store's clock.
-export function stamp(iso: string, timeZone?: string): string {
+export function stamp(iso: string, timeZone?: string, withSeconds = false): string {
   const d = new Date(iso)
   try {
-    return d.toLocaleDateString('en-CA', { timeZone }) + ' ' + d.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' })
+    return d.toLocaleDateString('en-CA', { timeZone }) + ' ' + d.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', second: withSeconds ? '2-digit' : undefined })
   } catch { return d.toLocaleString(intlTag()) }
 }
 

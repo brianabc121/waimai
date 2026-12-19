@@ -15,7 +15,7 @@ import BrandTag from './brands/BrandTag.vue'
 import MxIcon from './MxIcon.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
@@ -60,6 +60,8 @@ import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import OrderChangeLog from './OrderChangeLog.vue'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
+import ReasonSheet from './ReasonSheet.vue'
+import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
@@ -346,29 +348,48 @@ async function handRider(o: Order) {
   await refreshNow()
 }
 
-// reasonOf asks why: null when the person cancelled or left it empty where
-// it is needed.
-function reasonOf(required: boolean, label = 'reason'): string | null {
-  const r = prompt(t(label))
-  if (r === null) return null
-  if (required && !r.trim()) { error.value = t('reason_required'); return null }
-  return r
+// Why, asked in the page's own dialog (ReasonSheet): the order, the common
+// reasons to tap, the box. then runs once it is given; closing the dialog
+// does nothing.
+interface ReasonAsk { kind: ReasonKind; title: string; no: string; sub: string; label: string; picks: string[]
+  required: boolean; seen: boolean; goText: string; tone: 'bad' | 'primary'; then: (reason: string) => void }
+const reasonAsk = ref<ReasonAsk | null>(null)
+function askReason(o: Order, kind: ReasonKind, then: (reason: string) => void, approve = false) {
+  const platform = !!o.platform
+  const aftersale = kind === 'resolve' || kind === 'decline'
+  reasonAsk.value = {
+    kind, no: o.public_no, sub: money(o.totals.total, o.currency), then,
+    title: kind === 'cancel' ? t(platform ? 'po.o.cancel' : 'cancel_order') : kind === 'reject' ? t('reject')
+      : kind === 'close' ? t('close_failed') : t(kind === 'resolve' ? 'rs.t_resolve' : 'rs.t_decline'),
+    label: aftersale ? t(kind === 'resolve' ? 'as.d.how' : 'as.d.why') : t('reason'),
+    picks: reasonPicks(kind, o.service_type),
+    required: kind !== 'resolve',
+    // the platform's customers read the platform; after-sales says it in its label
+    seen: !platform && !aftersale,
+    goText: approve ? t('rs.go_approve') : t(kind === 'cancel' ? (platform ? 'rs.go_platform' : 'rs.go_cancel') : 'rs.go_' + kind),
+    tone: kind === 'resolve' ? 'primary' : 'bad',
+  }
+}
+function reasonGiven(reason: string) {
+  const a = reasonAsk.value
+  reasonAsk.value = null
+  a?.then(reason)
+  // a manager's approval follows in the same layer: it gets the focus the dialog had
+  if (approving.value) void nextTick(() => sheetLayer.value?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea')?.focus())
 }
 function withReason(o: Order, action: 'reject' | 'cancel') {
-  const reason = reasonOf(true)
-  if (reason !== null) void act(o, action, { reason })
+  askReason(o, action, reason => void act(o, action, { reason }))
 }
 // With a manager's approval: the reason first, then the manager, for the
-// order on screen when asked. A prompt cancelled costs no approval, and an
+// order on screen when asked. A dialog closed costs no approval, and an
 // order that left the list meanwhile is still the one done (review 5b80f72
 // F02-29).
 function cancelApproved(o: Order) {
-  const reason = reasonOf(true)
-  if (reason !== null) askApproval('order.cancel', t('cancel_order'), h => void act(o, 'cancel', { reason }, h))
+  askReason(o, 'cancel', reason => askApproval('order.cancel', t('cancel_order'), h => void act(o, 'cancel', { reason }, h)), true)
 }
 function aftersaleApproved(o: Order, status: 'resolved' | 'declined') {
-  const reply = reasonOf(status === 'declined', status === 'resolved' ? 'as.d.how' : 'as.d.why')
-  if (reply !== null) askApproval('order.aftersale', t(status === 'resolved' ? 'as.d.resolve' : 'as.d.decline'), h => void act(o, 'aftersale', { status, reply }, h))
+  askReason(o, status === 'resolved' ? 'resolve' : 'decline',
+    reply => askApproval('order.aftersale', t(status === 'resolved' ? 'as.d.resolve' : 'as.d.decline'), h => void act(o, 'aftersale', { status, reply }, h)), true)
 }
 
 // What this role may not do, a manager approves on the spot (docs/STAFF_ACCESS_DESIGN.md §7).
@@ -431,16 +452,12 @@ function redeliver(o: Order) {
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
 function closeFailed(o: Order) {
-  const reason = prompt(t('reason'))
-  if (reason === null) return
-  if (!reason.trim()) { error.value = t('reason_required'); return }
-  void act(o, 'close-failed', { reason })
+  askReason(o, 'close', reason => void act(o, 'close-failed', { reason }))
 }
 // The customer's after-sales request: the desk settles it with the customer
 // (orders are paid in cash) and records what was agreed.
 function aftersale(o: Order, status: 'resolved' | 'declined') {
-  const reply = reasonOf(status === 'declined', status === 'resolved' ? 'as.d.how' : 'as.d.why')
-  if (reply !== null) void act(o, 'aftersale', { status, reply })
+  askReason(o, status === 'resolved' ? 'resolve' : 'decline', reply => void act(o, 'aftersale', { status, reply }))
 }
 const canCancel = (o: Order) => o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
 // a rider only once it is packed (brian 2026-12-16, docs/DISPATCH_DESIGN.md §7.3)
@@ -581,7 +598,7 @@ function stepsOf(o: Order): Step[] | null {
 }
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
-const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || voidDone.value || editing.value || hc.sheet.value ||
+const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
   (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
@@ -720,8 +737,8 @@ const guideCard = computed(() => {
           <table class="orders-table" data-testid="orders-table">
             <thead>
               <tr>
-                <th scope="col">{{ t('order_no') }}</th>
                 <th scope="col">{{ t('ol.ordered_at') }}</th>
+                <th scope="col">{{ t('order_no') }}</th>
                 <th scope="col">{{ t('customer') }}</th>
                 <th scope="col" class="order-amount">{{ t('vo.total') }}</th>
                 <th scope="col" class="order-address">{{ t('address') }}</th>
@@ -734,6 +751,11 @@ const guideCard = computed(() => {
             <tbody>
               <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="ord"
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
+                <td class="order-time">
+                  <time :datetime="o.created_at">{{ stamp(o.created_at, o.timezone, true) }}</time>
+                  <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
+                  <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
+                </td>
                 <th scope="row" class="order-id">
                   <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">{{ seqText(o) }}</span>{{ o.public_no }}</b>
                   <span class="order-tags">
@@ -746,11 +768,6 @@ const guideCard = computed(() => {
                     <span v-else-if="otherMarked(o)" class="tag warn" :data-testid="o.changed?.amount ? 'amount-changed-tag' : 'details-changed-tag'">{{ markText(o) }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
                   </span>
                 </th>
-                <td class="order-time">
-                  <time :datetime="o.created_at">{{ stamp(o.created_at, o.timezone) }}</time>
-                  <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
-                  <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
-                </td>
                 <td class="order-person">
                   <b v-if="o.customer_name">{{ o.customer_name }}</b>
                   <span v-if="o.member_no" :class="{ 'order-subtext': o.customer_name }">{{ memberNo(o) }}</span>
@@ -1143,6 +1160,9 @@ const guideCard = computed(() => {
         </div>
       </div>
       <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+      <ReasonSheet v-if="reasonAsk" :key="reasonAsk.kind + reasonAsk.no" :title="reasonAsk.title" :no="reasonAsk.no" :sub="reasonAsk.sub" :label="reasonAsk.label"
+        :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
+        @done="reasonGiven" @close="reasonAsk = null" />
       <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
       <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
     </div>
@@ -1198,11 +1218,12 @@ const guideCard = computed(() => {
 .ord:nth-child(even) { background: var(--register-stripe); }
 .ord:hover { background: #fcf1e4; }
 .ord.sel { background: #f8e7db; }
-.ord.pend .order-id, .ord.sel .order-id { box-shadow: inset 3px 0 0 var(--brand); }
-.ord.pend:dir(rtl) .order-id, .ord.sel:dir(rtl) .order-id { box-shadow: inset -3px 0 0 var(--brand); }
+.ord.pend > :first-child, .ord.sel > :first-child { box-shadow: inset 3px 0 0 var(--brand); }
+.ord.pend:dir(rtl) > :first-child, .ord.sel:dir(rtl) > :first-child { box-shadow: inset -3px 0 0 var(--brand); }
 .order-id { min-width: 132px; font-weight: 400; }
 .order-id > b { display: block; color: var(--brand); overflow-wrap: anywhere; }
-.order-time { min-width: 130px; font-variant-numeric: tabular-nums; }
+.order-time { min-width: 140px; font-variant-numeric: tabular-nums; }
+.order-time time { white-space: nowrap; }
 .order-person { min-width: 92px; overflow-wrap: anywhere; }
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
 .order-zone { display: inline-block; margin-block-end: 3px; padding: 1px 6px; border-radius: 5px;
@@ -1228,8 +1249,9 @@ const guideCard = computed(() => {
   background: rgba(31, 24, 20, .42); }
 .detail { --detail-paper: #fffdf9; --detail-muted: #7a6c62; --detail-quiet: #f8f5f0; --detail-money: #fbf7f1; --detail-border: #ebe2d7;
   --detail-line: #f1ebe3; --detail-accent: #953c27; --detail-amber: #8a5a12; --detail-amber-bg: #fdf3dc; --detail-amber-line: #f0d9a6;
-  --detail-ok: #24734a; --detail-ok-bg: #e4f3ea; --detail-warn: #a35c00; --detail-warn-bg: #fdeccb;
-  width: min(800px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
+  --detail-ok: #24734a; --detail-ok-bg: #e4f3ea; --detail-warn: #a35c00; --detail-warn-bg: #fdeccb; --detail-divider: #d3c1ad;
+  --detail-shadow: 0 1px 3px rgba(31, 24, 20, .07), 0 8px 22px rgba(31, 24, 20, .1);
+  width: min(1040px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
   padding: 0; background: var(--detail-paper); border-color: var(--detail-border); border-radius: 15px;
   box-shadow: 0 16px 48px rgba(31, 24, 20, .24); }
 :where(.detail) :is(h2, h3, h4, dl, dd) { margin: 0; }
@@ -1282,8 +1304,9 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-messages { padding: 10px 20px 0; }
 .detail-messages:empty { display: none; }
 
-/* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them */
-.detail-info { padding: 14px 20px 0; }
+/* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them;
+   a line across the window under them, so what was ordered and what it costs stand apart (brian 2026-12-20) */
+.detail-info { padding: 14px 20px 18px; border-block-end: 1px solid var(--detail-divider); }
 .detail-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; margin-block-end: 8px; }
 .detail-info-head h3 { margin-inline-end: auto; }
 .detail-info-head .detail-log { display: contents; }
@@ -1307,9 +1330,12 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-notes dd { color: #3e2c13; white-space: pre-wrap; }
 
 /* items as on a ticket: the count first, each choice on a row, 退货 quiet; the money on its own card */
-.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 16px; align-items: start; padding: 16px 20px; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(262px, 30%, 300px); gap: 20px; align-items: start; padding: 18px 20px; }
 .detail-count { color: var(--detail-muted); font-size: 12.5px; }
 .detail-lines { border-block-start: 1px solid var(--detail-border); }
+/* the items in a card of their own beside the money, both lifted a little off the page (brian 2026-12-20) */
+.detail-items { padding: 12px 14px 4px; border: 1px solid var(--detail-border); border-radius: 12px; background: #fff; box-shadow: var(--detail-shadow); }
+.detail-items .detail-line:last-child { border-block-end: 0; }
 .detail-line { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 50px; gap: 0 10px; align-items: start; padding: 10px 0 10px 2px; border-block-end: 1px solid var(--detail-line); }
 .detail-line-qty { font-size: 15px; font-weight: 800; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .detail-line-qty small { margin-inline-start: 1px; font-size: 12px; font-weight: 700; color: var(--detail-muted); }
@@ -1329,11 +1355,12 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .voidnote a { margin-inline-start: 6px; }
 .voidbtn { min-height: 24px; padding: 0 8px; border: 1px solid var(--detail-border); border-radius: 6px; background: #fff; color: #6b5d53; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .detail-dropped { margin-block-start: 6px; }
+.detail-items .detail-dropped:last-child { margin-block-end: 8px; }
 .bhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 9px 0 5px; border-block-end: 1px solid var(--detail-line); font-size: 12.5px; color: var(--detail-muted); }
 .bhead b { color: var(--ink); font-size: 13px; }
 .bhead.add b { color: var(--detail-accent); }
 .batch-print { margin-inline-start: auto; }
-.detail-money { padding: 12px 14px; border: 1px solid var(--detail-border); border-radius: 12px; background: var(--detail-money); font-size: 13px; }
+.detail-money { padding: 12px 14px; border: 1px solid var(--detail-border); border-radius: 12px; background: var(--detail-money); box-shadow: var(--detail-shadow); font-size: 13px; }
 .detail-money .detail-section-head { margin-block-end: 6px; }
 .detail-money :deep(.totals td) { padding: 3px 0; }
 .detail-money :deep(.totals td:first-child) { color: #5b4e45; }
@@ -1394,7 +1421,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
   .detail-step-sub { font-size: 10.5px; }
   .detail-rider-row, .detail-messages { padding-inline: 14px; }
   .detail-rider-links { margin-inline-start: 0; }
-  .detail-info { padding: 12px 14px 0; }
+  .detail-info { padding: 12px 14px 14px; }
   .detail-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
   .detail-line { grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-rows: auto 1fr; }

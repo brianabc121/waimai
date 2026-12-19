@@ -156,6 +156,8 @@ await owner.click(`.ord:has-text("${first}")`)   // an unanswered request keeps 
 await owner.locator(`${tid('aftersale-box')}:has-text("袋子里没有冰柠檬茶")`).waitFor()
 await shot(owner, 'o4-desk-request')
 await owner.click(tid('aftersale-resolve'))
+await owner.fill(`${tid('reason-sheet')} textarea`, REPLY)
+await owner.click(tid('reason-go'))
 await cust.waitForSelector(`${tid('aftersale')}[data-status=resolved]`, { timeout: 8000 })
 if (!(await text(cust, tid('aftersale-reply'))).includes(REPLY)) throw new Error('the store\'s reply is missing')
 await cust.click(tid('order-back'))
