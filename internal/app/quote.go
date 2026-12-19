@@ -21,7 +21,9 @@ type QuoteLineInput struct {
 	// Basket is 1 to 4; 0 means the first.
 	Basket int `json:"basket,omitempty"`
 	// repeat lets an option be named more than once, for as many of it
-	// (two portions of extra beef). Only orders placed by staff use it.
+	// (two portions of extra beef). Only orders placed by staff use it: the
+	// order desk, a staff add-on, a platform order and a table's round sent
+	// by staff.
 	repeat bool
 	// force: staff sell it although it sold out by its stock (仍然卖,
 	// docs/INVENTORY_DESIGN.md §7.3); the caller checked who may.

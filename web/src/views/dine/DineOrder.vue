@@ -156,14 +156,19 @@ function openSheet(it: Item, l?: Line) {
 // every dish has its item note, so every line opens again
 function editLine(l: Line) { const it = items.value.get(l.item_id); sel.value = l.key; if (it) openSheet(it, l) }
 const portions = (id: number) => sheet.chosen.filter(x => x === id).length
-// one more of a choice: a template that allows several portions adds another (珍珠 ×2)
+// Staff may take one choice more than once wherever more than one may be
+// picked, as on the delivery desk (九层塔 ×3); a single choice stays one, unless
+// its template allows portions. The group's limit counts kinds, not portions.
+const MAX_PORTIONS = 20
+const several = (g: OptionGroup) => g.max_select !== 1 || !!g.qty
+// a tap on a chosen one: one more of it, where portions are allowed (− takes one off)
 function toggleOpt(g: OptionGroup, id: number) {
   const o = g.options.find(x => x.id === id)
   if (o && !sheet.chosen.includes(id) && !forceOK(o)) return
   const inGroup = g.options.filter(o => sheet.chosen.includes(o.id)).map(o => o.id)
   if (sheet.chosen.includes(id)) {
-    if (g.qty && portions(id) < 20) sheet.chosen = [...sheet.chosen, id]
-    else sheet.chosen = sheet.chosen.filter(x => x !== id)
+    if (!several(g)) sheet.chosen = sheet.chosen.filter(x => x !== id)
+    else if (portions(id) < MAX_PORTIONS) sheet.chosen = [...sheet.chosen, id]
     return
   }
   if (g.max_select === 1) sheet.chosen = sheet.chosen.filter(x => !inGroup.includes(x))
@@ -183,7 +188,10 @@ const sheetSummary = computed(() => {
   if (!sheet.item) return ''
   return [optText({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }), ...cartTags(sheet.item, sheet.tags), sheet.note].filter(Boolean).join(' · ')
 })
-function groupHint(g: OptionGroup) { return g.max_select === 1 ? t('dd.paid_single') : t('dd.paid_multi') }
+function groupHint(g: OptionGroup) {
+  const kind = g.max_select === 1 ? t('dd.paid_single') : t('dd.paid_multi')
+  return several(g) ? `${kind} · ${t('dd.tap_more')}` : kind
+}
 function confirmSheet() {
   if (!sheet.item || missing.value) return
   const l = { item_id: sheet.item.id, option_ids: [...sheet.chosen], note_tags: [...sheet.tags], note: sheet.note.trim() }
@@ -366,7 +374,7 @@ const cartOpen = ref(false)
                 <template v-for="o in b.group.options" :key="o.id">
                   <button class="dd-ch" :class="{ on: sheet.chosen.includes(o.id) }" :disabled="o.sold_out && !mayForce(o)" data-testid="dd-opt" @click="toggleOpt(b.group, o.id)">
                     <i v-if="o.code" class="dd-ocode">{{ o.code }}</i>{{ mn(o) }}<b v-if="portions(o.id) > 1"> ×{{ portions(o.id) }}</b><small v-if="o.extra_min">{{ minsOf(o.extra_min) }}</small><small v-if="o.price_delta">+{{ m(o.price_delta) }}</small><small v-if="o.sold_out">{{ mayForce(o) ? t('kc.force.tag') : t('sold_out') }}</small></button>
-                  <button v-if="b.group.qty && portions(o.id)" class="dd-ch sm" :aria-label="t('ax.less', { name: mn(o) })" data-testid="dd-opt-less" @click="lessOpt(o.id)">−</button>
+                  <button v-if="several(b.group) && portions(o.id)" class="dd-ch sm" :aria-label="t('ax.less', { name: mn(o) })" data-testid="dd-opt-less" @click="lessOpt(o.id)">−</button>
                 </template>
               </div>
             </div>

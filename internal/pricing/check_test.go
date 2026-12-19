@@ -797,6 +797,16 @@ func TestPricingCheckSamples(t *testing.T) {
 		// add 10 packaging for a total of 355. The item note is free.
 		{"S72 代客自取选规格与多份加料", Input{Lines: []Line{{Key: "noodles", Amount: 34500}}, Fees: Fees{Packaging: 1000}},
 			want{total: 35500, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// S73: a table, tax 12% included, service 5%. 盐酥鸡 169.00 with basil × 3 (3 × 10.00) and garlic
+		// 5.00 is 204.00 a portion, two portions 408.00; service 408.00 × 5% = 20.40; payable 428.40;
+		// tax 428.40 × 12/112 = 45.90. One sent back (the guests' reason): 204.00, service 10.20,
+		// payable 214.20, tax 214.20 × 12/112 = 22.95.
+		{"S73 堂食加九层塔三份", Input{Lines: []Line{{Key: "chicken", Amount: 40800}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}},
+			want{svc: 2040, tax: 4590, total: 42840, disc: []int64{0}, svcs: []int64{2040}, taxs: []int64{4590}}},
+		{"S73 退掉一份", Input{Lines: []Line{{Key: "chicken", Amount: 20400}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}},
+			want{svc: 1020, tax: 2295, total: 21420, disc: []int64{0}, svcs: []int64{1020}, taxs: []int64{2295}}},
 		// S74: 338.00 − 33.80 for the dishes + 10.00 packaging + (49.00 − 49.00) delivery = 314.20.
 		{"S74 代客外卖商品和配送费优惠分开", Input{Lines: []Line{{Key: "chicken", Amount: 33800}}, Fees: Fees{Packaging: 1000, Delivery: 4900},
 			Adjustments: []Adjustment{{Kind: "dish_percent", Stage: StageItem, PercentBP: 1000, Lines: []string{"chicken"}},

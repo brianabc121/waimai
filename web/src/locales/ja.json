@@ -2606,6 +2606,7 @@
  "dd.required": "必須",
  "dd.paid_multi": "複数可・追加料金",
  "dd.paid_single": "1つ選択",
+ "dd.tap_more": "もう一度タップで1つ追加",
  "dd.tpl_single": "味 · 1つ選択・無料",
  "dd.tpl_multi": "複数可",
  "dd.add_round": "追加 {amt}",

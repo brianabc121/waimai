@@ -2606,6 +2606,7 @@
  "dd.required": "إلزامي",
  "dd.paid_multi": "عدة خيارات، برسوم إضافية",
  "dd.paid_single": "خيار واحد",
+ "dd.tap_more": "اضغط مرة أخرى لإضافة واحدة",
  "dd.tpl_single": "النكهة · خيار واحد، مجانًا",
  "dd.tpl_multi": "عدة خيارات",
  "dd.add_round": "إضافة · {amt}",

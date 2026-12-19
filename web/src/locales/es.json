@@ -2606,6 +2606,7 @@
  "dd.required": "Obligatorio",
  "dd.paid_multi": "Varias, con recargo",
  "dd.paid_single": "Elija una",
+ "dd.tap_more": "Toque otra vez para añadir una más",
  "dd.tpl_single": "Sabor · una, gratis",
  "dd.tpl_multi": "Varias",
  "dd.add_round": "Añadir · {amt}",

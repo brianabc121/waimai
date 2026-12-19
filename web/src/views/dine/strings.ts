@@ -32,6 +32,7 @@ extend({
   'dd.discard': ['清空这一轮，回到桌台？', 'Clear this round and go back?'], 'dd.top': ['常点', 'Popular'],
   'dd.from_price': ['{p} 起', 'from {p}'], 'dd.spec': ['规格', 'Options'], 'dd.notes': ['口味', 'Notes'], 'dd.left': ['剩 {n}', '{n} left'],
   'dd.required': ['必选', 'Required'], 'dd.paid_multi': ['可多选，加价', 'Pick any, extra charge'], 'dd.paid_single': ['单选', 'Pick one'],
+  'dd.tap_more': ['再点一下加一份', 'Tap again for one more'],
   'dd.tpl_single': ['口味 · 单选，不加钱', 'Notes · pick one, free'], 'dd.tpl_multi': ['可多选', 'Pick any'],
   'dd.add_round': ['加入这一轮 {amt}', 'Add · {amt}'], 'dd.update_round': ['改好了 {amt}', 'Update · {amt}'], 'dd.choose_first': ['先选：{g}', 'Choose: {g}'],
   'dd.remove': ['删掉', 'Remove'], 'dd.price_changed': ['价格有变化，这一轮现在是 {amt}。', 'Prices changed; this round is now {amt}.'],

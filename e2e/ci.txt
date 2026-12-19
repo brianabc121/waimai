@@ -14,6 +14,7 @@ addresspick.cjs  A new address: the map first, places nearby, the search, a wron
 manualaddress.cjs  An address nobody knows at the order desk: a pasted map link, the chat location, the map on the left
 orderpicture.cjs  复制订单图片 on the order desk: a picture of the order on the clipboard, unpriced, picked up, placed on the map, downloaded where it cannot be copied
 lostorder.cjs  Order whose answer is lost
+dineextras.cjs  堂食下单: 加九层塔 tapped three times on 盐酥鸡 is ×3 (− takes one off), sent at 204 a portion, the bill keeps ×3, paid and the table free again
 imageimport.cjs  Import from pictures of a price list
 aiusage.cjs  Token relay and token usage
 airelays.cjs  Relay pool, moving on to another line

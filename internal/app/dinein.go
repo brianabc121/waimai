@@ -505,7 +505,9 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 	// may be on their way at once)
 	in.Items = append([]QuoteLineInput(nil), in.Items...)
 	for i := range in.Items {
-		in.Items[i].force = in.ForceStock
+		// staff may add one extra more than once (九层塔 ×3), as on the
+		// order desk; guests at the table only where the template allows it
+		in.Items[i].force, in.Items[i].repeat = in.ForceStock, source == "staff"
 	}
 	roundTags, err := cleanTags(in.RoundTags)
 	if err != nil {
