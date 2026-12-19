@@ -4,6 +4,7 @@
 // step: pick up, arrived, delivered (with the cash collected).
 import OrderNoLine from '../OrderNoLine.vue'
 import AddrText from '../AddrText.vue'
+import ZoneTag from '../ZoneTag.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../../api'
@@ -418,7 +419,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div class="card stack">
             <div><b style="font-size:16px">{{ contactName(cur) }}</b> <span v-if="contactPhone(cur)" class="muted" data-testid="rider-phone">{{ shopPhone(contactPhone(cur)) }}</span>
               <div class="wk-addr"><AddrText :o="cur" />
-                <span class="small muted">{{ cur.zone_name }}</span>
+                <ZoneTag v-if="cur.zone_name" :name="cur.zone_name" :color="cur.zone_color" />
                 <span v-if="cur.zone_distance_m" class="tag warn">{{ t('outside_zone', { n: cur.zone_distance_m }) }}</span></div>
               <div v-if="cur.old_address" class="small wk-old" :class="{ marked: addrChanged(cur) }" data-testid="rider-old-address">
                 <span v-if="addrChanged(cur)" class="tag bad">{{ t('oe.tag.addr') }}</span> {{ t('oe.old_addr') }}: <s>{{ oldAddrText(cur) }}</s></div>
@@ -542,7 +543,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <span class="tag" :class="st(o) === 'assigned' ? 'brand' : 'info'">{{ st(o) === 'assigned' ? t('wk.to_pickup') : t('f.' + o.fulfillment_status) }}</span></div>
           <div v-if="st(o) === 'assigned'" class="line"><span class="pt s"></span><span>{{ branchName }} ·
             <b :style="{ color: o.packing_status === 'packed' ? 'var(--ok)' : 'var(--warn)' }">{{ o.packing_status === 'packed' ? `${t('p.packed')} ${o.bags ?? ''} ${t('bags')}` : t('not_packed') }}</b></span></div>
-          <div class="line"><span class="pt"></span><span><AddrText :o="o" :lead="o.zone_name ? o.zone_name + ' · ' : ''" />
+          <div class="line"><span class="pt"></span><span><ZoneTag v-if="o.zone_name" :name="o.zone_name" :color="o.zone_color" /> <AddrText :o="o" />
             <span v-if="addrChanged(o)" class="tag bad" data-testid="rider-addr-tag">{{ t('oe.tag.addr') }}</span>
             <span v-if="o.old_address" class="small muted wk-old"> {{ t('oe.old_addr') }}: <s>{{ oldAddrText(o) }}</s></span></span></div>
           <div v-if="unseen(o)" class="banner small" :class="addrChanged(o) ? 'bad' : 'warn'" data-testid="rider-changed-card">{{ t('oe.rd.bar', { fields: changedFields(o), time: changeTime(o) }) }}</div>
@@ -560,7 +561,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         </div>
         <div class="muted small">{{ t('wk.today') }}</div>
         <div v-for="o in done" :key="o.id" class="card row between" :data-done="o.public_no">
-          <span><b><template v-if="o.day_seq">{{ seqText(o) }} · </template>{{ o.public_no }}</b> <i v-if="brandOf(o)" class="wbrand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> · {{ o.zone_name }}</span>
+          <span><b><template v-if="o.day_seq">{{ seqText(o) }} · </template>{{ o.public_no }}</b> <i v-if="brandOf(o)" class="wbrand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <ZoneTag v-if="o.zone_name" :name="o.zone_name" :color="o.zone_color" /></span>
           <span class="row" style="gap:8px">
             <router-link v-if="o.rider_chat" class="btn small" data-testid="rider-chat-done" :to="`/work/chat/${o.id}`">{{ t(o.rider_chat.open ? 'rc.contact_customer' : 'rc.history') }}<i v-if="o.rider_chat.unread" class="wk-num">{{ o.rider_chat.unread > 99 ? '99+' : o.rider_chat.unread }}</i></router-link>
             <span class="tag" :class="st(o) === 'delivered' ? 'ok' : 'bad'">{{ t('f.' + o.fulfillment_status) }}</span></span>

@@ -3,6 +3,7 @@ import { storeURL } from '../site'
 import '../addon'
 import '../progress'
 import { computed, onMounted, reactive, ref } from 'vue'
+import ZoneTag from './ZoneTag.vue'
 import '../officeStrings'
 import { ApiError, get, patch, post, put } from '../api'
 import { both, extend, money, pick, t, toMajor, toMinor } from '../i18n'
@@ -328,7 +329,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     <div v-if="can('delivery.map')" id="set-zones" class="ox-panel stack">
       <h2>{{ t('zones') }}</h2>
       <p class="muted">{{ t('zones_moved') }}</p>
-      <div><span v-for="zone in zones" :key="zone.id" class="tag" :class="zone.active ? 'ok' : ''" style="margin:0 6px 6px 0">{{ both(zone.name, zone.name_en) }} · {{ money(zone.fee, branch.currency) }}</span></div>
+      <div><ZoneTag v-for="zone in zones" :key="zone.id" class="set-zone" :class="{ off: !zone.active }" :name="`${both(zone.name, zone.name_en)} · ${money(zone.fee, branch.currency)}`" :color="zone.color" /></div>
       <router-link class="btn" to="/merchant/delivery-map" data-testid="to-delivery-map">{{ t('delivery_map') }}</router-link>
     </div>
 
@@ -362,6 +363,8 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
 </template>
 
 <style scoped>
+.set-zone { margin: 0 6px 6px 0; font-size: 12.5px; line-height: 22px; padding: 0 8px; }
+.set-zone.off { opacity: .5; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .grid2.checks { gap: 4px 12px; margin-bottom: 12px; }
 .setpage h3 { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; color: #2f1810; }

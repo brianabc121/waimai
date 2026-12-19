@@ -4,6 +4,7 @@
 // start and finish, goods sold there, the amounts, and the buttons of its
 // state. The services page, the calendar and the workbench open the same.
 import OrderNoLine from '../OrderNoLine.vue'
+import ZoneTag from '../ZoneTag.vue'
 import { computed, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
@@ -145,7 +146,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
       <div class="when">{{ hm(o.service.starts_at, tz) }}–{{ hm(o.service.ends_at, tz) }}
         <span v-if="o.service.checked_in_at" class="muted"> · {{ t('bk.arrived_at', { time: hm(o.service.checked_in_at, tz) }) }}</span>
         <span v-if="o.service.guests > 1" class="muted"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</span></div>
-      <div v-if="o.service_type === 'home'" class="small" data-testid="svc-panel-home">🏠 {{ [o.address_line, o.address_unit].filter(Boolean).join(' · ') }}<template v-if="o.zone_name"> · {{ o.zone_name }}</template>
+      <div v-if="o.service_type === 'home'" class="small" data-testid="svc-panel-home">🏠 {{ [o.address_line, o.address_unit].filter(Boolean).join(' · ') }}<template v-if="o.zone_name"> <ZoneTag :name="o.zone_name" :color="o.zone_color" /></template>
         <div v-if="o.old_address" style="color:#92400e" data-testid="svc-panel-old-address">{{ t('od.old_address', { s: oldAddrText(o) }) }}</div></div>
       <div v-if="closedSvc(st)" class="ox-tip" data-testid="svc-closed"><b>{{ svcStatusText(st) }}</b>{{ o.service.cancel_reason || '' }} {{ t('bk.closed_no_money') }}</div>
 

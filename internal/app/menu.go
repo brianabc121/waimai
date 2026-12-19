@@ -467,12 +467,51 @@ type ZoneInput struct {
 	Active   bool   `json:"active"`
 	Sort     int    `json:"sort"`
 	// Polygon nil keeps a zone without an outline (list mode only).
-	Polygon    Polygon `json:"polygon"`
-	Color      string  `json:"color"`
-	EtaMinutes *int    `json:"eta_minutes"`
+	Polygon Polygon `json:"polygon"`
+	// Color is the area's colour on the map and on every tag that names it
+	// (docs/MAP_ZONES_DESIGN.md §11). '' gives a new area the first colour of
+	// ZonePalette no other area of the store has, and keeps an area's own.
+	Color      string `json:"color"`
+	EtaMinutes *int   `json:"eta_minutes"`
 }
 
 var zoneColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// ZonePalette is the colours the delivery map page offers, in the order a new
+// area is given them. Keep in step with ZONE_COLORS in web/src/zoneColor.ts
+// (and migration 00308, which coloured the areas that had none).
+var ZonePalette = []string{"#2a78d6", "#18794e", "#7c3aed", "#c2255c", "#e0a100", "#0b7285",
+	"#e8590c", "#e03131", "#66a80f", "#364fc7", "#8d5a3b", "#495057"}
+
+// freeZoneColor is the first colour of ZonePalette no area of the branch
+// has; when all are taken, they go round again.
+func freeZoneColor(ctx context.Context, q Querier, branchID int64) (string, error) {
+	rows, err := q.Query(ctx, `SELECT lower(color) FROM delivery_zones WHERE branch_id=$1`, branchID)
+	if err != nil {
+		return "", err
+	}
+	used := map[string]bool{}
+	n := 0
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			rows.Close()
+			return "", err
+		}
+		used[c] = true
+		n++
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	for _, c := range ZonePalette {
+		if !used[c] {
+			return c, nil
+		}
+	}
+	return ZonePalette[n%len(ZonePalette)], nil
+}
 
 // SaveZone creates (id 0) or replaces a delivery zone. A new zone goes to the
 // end of the priority order unless Sort says otherwise; ReorderZones moves it.
@@ -549,6 +588,11 @@ func saveZone(ctx context.Context, q Querier, branchID, id int64, in ZoneInput) 
 		poly = string(raw)
 	}
 	var err error
+	if id == 0 && in.Color == "" {
+		if in.Color, err = freeZoneColor(ctx, q, branchID); err != nil {
+			return 0, err
+		}
+	}
 	if id == 0 {
 		err = q.QueryRow(ctx, `INSERT INTO delivery_zones (branch_id, name, name_en, fee, min_order, active, sort,
 			polygon, color, eta_minutes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10) RETURNING id`,
@@ -556,7 +600,7 @@ func saveZone(ctx context.Context, q Querier, branchID, id int64, in ZoneInput) 
 			in.EtaMinutes).Scan(&id)
 	} else {
 		err = q.QueryRow(ctx, `UPDATE delivery_zones SET name=$3, name_en=$4, fee=$5, min_order=$6, active=$7, sort=$8,
-			polygon=$9::jsonb, color=$10, eta_minutes=$11 WHERE id=$1 AND branch_id=$2 RETURNING id`,
+			polygon=$9::jsonb, color=COALESCE(NULLIF($10::text, ''), color), eta_minutes=$11 WHERE id=$1 AND branch_id=$2 RETURNING id`,
 			id, branchID, in.Name, in.NameEn, in.Fee, in.MinOrder, in.Active, in.Sort, poly, in.Color,
 			in.EtaMinutes).Scan(&id)
 	}

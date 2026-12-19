@@ -308,7 +308,7 @@ export interface Order {
   shift_day?: string; shift_id?: number; shift_name?: string; shift_color?: string
   // the brand it was placed under (docs/MULTI_BRAND_DESIGN.md §6)
   brand_id?: number; brand_name?: string; brand_color?: string
-  customer_name: string; customer_phone: string; customer_phone_raw?: string; zone_name: string; address_line: string; address_unit: string
+  customer_name: string; customer_phone: string; customer_phone_raw?: string; zone_name: string; zone_color?: string; address_line: string; address_unit: string
   // the leading part of address_line that names the place (a tower, a mall), and Google's id of it
   place_name?: string; place_id?: string
   // from the saved address: who to call (may differ from the account that ordered), other ways to reach them, a photo of the door
@@ -507,7 +507,7 @@ export interface StoreMember {
   expires_at: string | null; created_at: string
   stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[] }
 }
-export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; fee: number | null
+export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; zone_color?: string; fee: number | null
   book_id?: number; popular?: boolean; distance_m?: number
   // a pasted message's places (docs/ADDRESS_PASTE_DESIGN.md): the most likely one, and the customer's own saved address it is
   best?: boolean; address_id?: number
@@ -528,7 +528,7 @@ export interface DinePresets { table_tags: string[] | null; round_tags: string[]
 export type UsualNotes = Record<number, { text: string; n: number }[]>
 export interface TableAccess { slug: string; store_name: string; table_name: string; mode: 'qr' | 'ipad' }
 export interface BatchLine { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[] }
-export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
+export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_color?: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
   delivery_discount?: number
   // the logged-in customer's balance at this store, and how much of it would pay this order
   store_credit?: number; credit?: number
@@ -622,7 +622,7 @@ export type RiderLane = 'out' | 'wait' | 'free' | 'off'
 // promised to the customer, as the dispatch desk has it. No money (§12).
 export interface RiderBarOrder {
   id: number; public_no: string; day_seq?: number | null; seq_day?: string; seq_today?: boolean; brand_color: string
-  zone_name: string; address_line: string; customer_name: string
+  zone_name: string; zone_color?: string; address_line: string; customer_name: string
   status: 'assigned' | 'picked_up' | 'arrived' | 'courier'; courier?: string; repacking: boolean
   assigned_at: string | null; seen_at: string | null; picked_up_at: string | null; arrived_at: string | null; promise: string | null
 }
