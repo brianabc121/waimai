@@ -16,6 +16,9 @@ import '../manualStrings'
 import './memberStrings'
 import { brandsHere, multiBrand, useBrandPick } from '../../brands'
 import BrandSeg from '../brands/BrandSeg.vue'
+import PhoneInput from '../PhoneInput.vue'
+import { splitE164 } from '../../phone'
+import { isPhoneCheck } from '../../phoneMsg'
 
 const props = defineProps<{ admin?: boolean }>()
 // Members are kept per brand and never shown merged (docs/MULTI_BRAND_DESIGN.md §8).
@@ -79,6 +82,8 @@ const srcTone = (s: string) => ({ wechat: 'gold', line: 'blue', whatsapp: 'blue'
 const filtered = computed(() => !!(f.q || f.status || f.source || f.branch))
 
 function errText(e: unknown): string {
+  // a number the server refused: said under the number
+  if (e instanceof ApiError && isPhoneCheck(e.code)) { phoneBox.value?.showError(e.code, e.details); return '' }
   if (e instanceof ApiError && has(`vo.err.${e.code}`)) return t(`vo.err.${e.code}`, { s: '' })
   return (e as Error).message
 }
@@ -166,10 +171,13 @@ function edit(m: Member) {
   Object.assign(ed, { m, phone: m.phone, name: m.name, source: m.source, contact: m.contact, address_line: m.address_line,
     address_unit: m.address_unit, address_note: m.address_note, note: m.note, error: '', saving: false })
 }
+// the number box: a number kept whole; one typed without its code is of the member's number's country
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneCountry = computed(() => splitE164(ed.m?.phone ?? '')?.country || 'PH')
 const addrChanged = computed(() => !!ed.m && ed.m.lat != null && ed.address_line.trim() !== ed.m.address_line)
 async function save() {
   const m = ed.m
-  if (!m) return
+  if (!m || (phoneBox.value && !phoneBox.value.check())) return
   ed.saving = true
   const keepPin = !addrChanged.value
   try {
@@ -361,7 +369,8 @@ async function save() {
           <div v-if="ed.error" class="banner bad" style="margin-bottom:12px" data-testid="member-form-error">{{ ed.error }}</div>
           <div v-if="ed.m.status === 'temp'" class="banner warn small" style="margin-bottom:12px">{{ t('sm.temp_hint') }}</div>
           <div class="mb-two">
-            <label class="field"><span>{{ t('vo.phone') }} *</span><input v-model="ed.phone" inputmode="tel" maxlength="20" data-testid="member-phone" /></label>
+            <div class="field"><span>{{ t('vo.phone') }} *</span>
+              <PhoneInput ref="phoneBox" v-model="ed.phone" class="mb-phone" required :country="phoneCountry" :label="t('vo.phone')" testid="member-phone" /></div>
             <label class="field"><span>{{ t('vo.name') }}</span><input v-model="ed.name" maxlength="80" :placeholder="t('vo.name_ph')" data-testid="member-name" /></label>
             <label class="field"><span>{{ t('vo.source') }} *</span>
               <select v-model="ed.source" data-testid="member-source"><option value="" disabled>—</option>

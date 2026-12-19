@@ -14,9 +14,12 @@ func freshPhone() string { return fmt.Sprintf("+6394%08d", time.Now().UnixNano()
 func TestCustomerPhoneFormats(t *testing.T) {
 	a := need(t)
 	ctx := context.Background()
-	for _, bad := range []string{"12345", "+86 138 0013 800", "+999 1234 5678", "+63 2 8123 4567", "0917 555 012", "+63917555012345"} {
+	// the reason is said (docs/PHONE_CHECK_DESIGN.md §7)
+	for bad, code := range map[string]string{"12345": "PHONE_TOO_SHORT", "+86 138 0013 800": "PHONE_TOO_SHORT",
+		"+999 1234 5678": "PHONE_NO_COUNTRY", "+63 2 8123 4567": "PHONE_NOT_MOBILE", "0917 555 012": "PHONE_TOO_SHORT",
+		"+63917555012345": "PHONE_TOO_LONG", "call me": "PHONE_NOT_NUMBER", "": "PHONE_EMPTY"} {
 		_, err := a.RequestOTP(ctx, bad, "")
-		wantCode(t, err, "PHONE_INVALID")
+		wantCode(t, err, code)
 	}
 	// the same number written three ways is one account
 	local := fmt.Sprintf("95%08d", time.Now().UnixNano()%1e8)

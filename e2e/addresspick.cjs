@@ -227,7 +227,7 @@ await page.waitForFunction(() => document.querySelectorAll('[data-testid=af-pers
 await people.locator(`${tid('af-person-phone')}:has-text("998 210 4567")`).click()
 await people.waitFor({ state: 'detached' })
 expect(await page.inputValue(tid('af-name')), '陈志明先生', 'the name, as last written')
-expect(await page.inputValue(tid('af-phone')), '9982104567', 'that number')
+expect((await page.inputValue(tid('af-phone'))).replace(/\D/g, ''), '9982104567', 'that number')
 expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'af-unit', 'on to the unit')
 step('the name box offers the people of the customer\'s own addresses, one person with two numbers; a number fills in both')
 
@@ -239,7 +239,7 @@ if (!/998 210 4567/.test(listed[0]) || !/917 555 0123/.test(listed[1]) || !liste
 await phones.locator(':text("陈志明先生的号码")').waitFor()
 await page.screenshot({ path: `${SHOTS}/ap10-phones.png` })
 await phones.locator(`${tid('af-phone-row')}:has-text("917 888 2468")`).click()
-expect(await page.inputValue(tid('af-phone')), '9178882468', 'the number')
+expect((await page.inputValue(tid('af-phone'))).replace(/\D/g, ''), '9178882468', 'the number')
 expect(await page.inputValue(tid('af-name')), '陈志明先生', 'the name stays')
 step('the phone box offers the named person\'s numbers first, then the others with whose they are; a number changes only the number')
 
@@ -260,7 +260,7 @@ expect((await part('note').innerText()).trim(), '到楼下打电话', 'the note 
 if (!(await part('address').first().innerText()).includes(garden.name)) throw new Error('the address in red: ' + await part('address').first().innerText())
 // the form is filled in at once
 expect(await page.inputValue(tid('af-name')), '王小虎', 'name')
-expect(await page.inputValue(tid('af-phone')), '9171234567', 'number')
+expect((await page.inputValue(tid('af-phone'))).replace(/\D/g, ''), '9171234567', 'number')
 expect(await page.inputValue(tid('af-unit')), '12楼1203室', 'unit')
 // the place of the book the address is, the most likely
 await sheet.locator(`${tid('paste-place')}[data-best]:has-text("${garden.name}")`).waitFor()
@@ -292,7 +292,7 @@ await page.locator(`${tid('pin-list')} ${tid('pin-place')}.on:has-text("${garden
 await page.click(tid('pin-confirm') + ':not([disabled])')
 await page.locator(`${tid('af-place')} b:has-text("${garden.name}")`).waitFor()
 expect(await page.inputValue(tid('af-name')), '王小虎', 'name')
-expect(await page.inputValue(tid('af-phone')), '9171234567', 'number')
+expect((await page.inputValue(tid('af-phone'))).replace(/\D/g, ''), '9171234567', 'number')
 expect(await page.inputValue(tid('af-unit')), '12楼1203室', 'unit')
 expect(await page.inputValue(tid('af-note')), '到楼下打电话', 'the rest is for the rider')
 for (const x of ['name', 'phone', 'unit', 'note']) await page.waitForSelector(tid('af-got-' + x))

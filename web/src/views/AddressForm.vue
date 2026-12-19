@@ -12,7 +12,10 @@ import { CONTACT_FIELDS, deleteAddress, deletePhoto, listAddresses, photoUrl, sa
 import { cart } from '../cart'
 import { contactsOf, peopleFor, phonesFor, saysTitle, type Person, type Phone } from '../contacts'
 import { customer } from '../customer'
-import { dialOf, e164, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } from '../dial'
+import { dialOf, prettyPhone } from '../dial'
+import { splitE164 } from '../phone'
+import type { PhoneResult } from '../phone'
+import { isPhoneCheck, phoneApiText } from '../phoneMsg'
 import { extend, t } from '../i18n'
 import { mallSpot } from '../mall'
 import { mapsKey, metresBetween } from '../maps'
@@ -24,7 +27,7 @@ import type { AddressHint } from '../types'
 import { shrink } from '../photo'
 import { far } from '../placeList'
 import { northOf, type LatLng } from '../geo'
-import DialPicker from './DialPicker.vue'
+import PhoneInput from './PhoneInput.vue'
 import PlacePicker from './PlacePicker.vue'
 import PasteSheet from './PasteSheet.vue'
 import type { Picked } from '../picked'
@@ -41,18 +44,17 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [a: Address]; deleted: [id: number]; close: [] }>()
 
 const a = props.address
-// A saved number keeps the country code it was saved with. A new address
-// starts on the code of the store's country, with the login number when that
-// is a number of this country.
+// A saved number keeps the country code it was saved with (numbers are kept
+// whole, +639171234567). A new address starts on the store's country, with
+// the login number when that is a number of this country.
 const storeDial = dialOf(props.country)
-const had = splitPhone(a?.phone ?? customer.phone)
-const dial = ref(a && had ? had.dial : storeDial)
-const prefilled = !a && had?.dial === storeDial
+const login = customer.phone ?? ''
+const prefilled = !a && !!login && splitE164(login)?.dial === storeDial
 const asked = computed(() => CONTACT_FIELDS.filter(x => props.fields?.includes(x)))
 const f = reactive<AddressInput>({
-  // a saved number that does not split into a known code stays in the box as
-  // it was saved, rather than an empty box (review 5b80f72 F12-10)
-  contact_name: a?.contact_name ?? '', title: a?.title ?? 'mr', phone: had && (a || prefilled) ? had.local : a && !had ? (a.phone ?? '') : '',
+  // a saved number that is not whole stays in the box as it was saved, to be
+  // checked when left, rather than an empty box (review 5b80f72 F12-10)
+  contact_name: a?.contact_name ?? '', title: a?.title ?? 'mr', phone: a ? (a.phone ?? '') : prefilled ? login : '',
   place_name: a?.place_name ?? '', place_address: a?.place_address ?? '', place_id: a?.place_id ?? '', lat: a?.lat ?? null, lng: a?.lng ?? null,
   unit: a?.unit ?? '', note: a?.note ?? '', wechat: a?.wechat ?? '', telegram: a?.telegram ?? '', line: a?.line ?? '', whatsapp: a?.whatsapp ?? '',
   label: a?.label ?? '', is_default: a?.is_default ?? false,
@@ -175,8 +177,7 @@ function focusOn(k: 'name' | 'phone') {
   })
 }
 function setPhone(phone: string) {
-  const s = splitPhone(phone)
-  if (s) { dial.value = s.dial; f.phone = s.local }
+  if (phone) f.phone = phone
   miss.phone = false; got.phone = false
 }
 function fillPerson(p: Person, phone: string) {
@@ -299,7 +300,7 @@ function fillFrom(r: PasteResult, again: boolean, quiet = false) {
   const addr = r.fields.address?.v ?? ''
   // no map: the address goes into the address box as it is (P9)
   const found = { place: hasMap.value === false ? addr : '', name: r.fields.name?.v ?? '', phone: r.fields.phone?.v ?? '', unit: r.fields.unit?.v ?? '', note: noteWith(r, t('af.p.alt')) }
-  const now = { place: hasMap.value === false ? f.place_name.trim() : '', name: f.contact_name.trim(), phone: f.phone.trim() ? e164(dial.value, f.phone) : '', unit: f.unit.trim(), note: f.note.trim() }
+  const now = { place: hasMap.value === false ? f.place_name.trim() : '', name: f.contact_name.trim(), phone: f.phone.trim(), unit: f.unit.trim(), note: f.note.trim() }
   const keys = Object.keys(found) as (keyof typeof found)[]
   if (quiet) for (const k of keys) if (!got[k] && now[k] && found[k] !== now[k]) keep.add(k)
   // what the customer filled in is only replaced when they say so, asked once a paste
@@ -377,7 +378,7 @@ async function pasteWrong() {
 function tellSaved() {
   const id = res.value?.parse_id
   if (!id || !pasted) return
-  const now = { name: f.contact_name.trim(), phone: f.phone.trim() ? e164(dial.value, f.phone) : '', unit: f.unit.trim(), note: f.note.trim() }
+  const now = { name: f.contact_name.trim(), phone: f.phone.trim(), unit: f.unit.trim(), note: f.note.trim() }
   const changed: Changed = changedFields(pasted, now, ['name', 'phone', 'unit', 'note'])
   // the address: a place the paste offered (or its map link), else the customer looked for another
   const addr = res.value?.fields.address?.v || pointOf(res.value!)
@@ -398,8 +399,12 @@ function say(text: string, bad = false) {
   if (bad) { error.value = text; info.value = '' } else { info.value = text; error.value = '' }
   toastTimer = window.setTimeout(() => { info.value = ''; error.value = '' }, bad ? 4000 : 3000)
 }
-const phoneOk = computed(() => validPhone(dial.value, f.phone))
-const phoneError = () => t(dial.value === '63' ? 'ad.e.phone' : 'ad.e.phone_any')
+// the number box says what is wrong with the number under it (red stops, yellow saves)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneRes = ref<PhoneResult | null>(null)
+const phoneOk = computed(() => !!f.phone && !phoneRes.value?.error)
+const waBox = ref<InstanceType<typeof PhoneInput>[]>([])
+const phoneTyped = { onInput: () => { miss.phone = false; got.phone = false } }
 // miss: the fields still wanted, marked once "save" was pressed
 const miss = reactive({ place: false, unit: false, name: false, phone: false })
 const rowsEl = reactive<Record<'place' | 'unit' | 'name' | 'phone', HTMLElement | null>>({ place: null, unit: null, name: null, phone: null })
@@ -413,15 +418,19 @@ async function save() {
   for (const k of FIELDS) miss[k] = w.includes(k)
   if (w.length) {
     const onlyPhone = w.length === 1 && w[0] === 'phone' && f.phone.trim()
-    say(onlyPhone ? phoneError() : t('af.missing', { n: w.length, what: w.map(k => t('af.l.' + k)).join(t('af.c.and')) }), true)
+    if (w.includes('phone')) phoneBox.value?.check()
+    say(onlyPhone ? phoneApiText({ code: 'PHONE_' + (phoneRes.value?.error ?? 'EMPTY'), details: phoneRes.value ?? undefined }, 'contact', props.country)
+      : t('af.missing', { n: w.length, what: w.map(k => t('af.l.' + k)).join(t('af.c.and')) }), true)
     rowsEl[w[0]]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     return
   }
+  // a WhatsApp number that cannot be one stops the save too (an empty one is fine)
+  if (waBox.value.some(b => !b.check())) return
   if (busy.value) return
   clearTimeout(toastTimer); error.value = ''
   busy.value = true
   try {
-    let saved = await saveAddress(a?.id ?? 0, { ...f, phone: e164(dial.value, f.phone) })
+    let saved = await saveAddress(a?.id ?? 0, { ...f })
     try {
       if (photo.fresh) saved = { ...saved, ...(await savePhoto(saved.id, photo.fresh)) }
       else if (photo.removed && a?.photo_at) { await deletePhoto(saved.id); saved.photo_at = null }
@@ -429,8 +438,13 @@ async function save() {
     tellSaved()
     emit('saved', { ...saved, delivery: f.lat != null ? terms.value : saved.delivery })
   } catch (e) {
-    error.value = e instanceof ApiError
-      ? e.code === 'ADDRESS_LIMIT' ? t('ad.full', { n: e.details?.limit ?? 20 }) : e.code === 'PHONE_INVALID' ? phoneError() : e.code === 'NETWORK' ? t('offline') : e.message
+    if (e instanceof ApiError && isPhoneCheck(e.code)) {
+      // which number: the server says WhatsApp's in its details (internal/app/addresses.go)
+      const wa = e.details?.field === 'whatsapp'
+      ;(wa ? waBox.value[0] : phoneBox.value)?.showError(e.code, e.details)
+      error.value = phoneApiText(e, wa ? 'whatsapp' : 'contact', props.country)
+    } else error.value = e instanceof ApiError
+      ? e.code === 'ADDRESS_LIMIT' ? t('ad.full', { n: e.details?.limit ?? 20 }) : e.code === 'NETWORK' ? t('offline') : e.message
       : String(e)
   } finally { busy.value = false }
 }
@@ -448,7 +462,7 @@ extend({
   'af.unit_remind': ['记得填门牌号，方便骑手准确送达', 'Add your unit so the rider finds your door'],
   'af.e.unit': ['请填写门牌号，骑手要知道送到哪一户', 'Enter the unit: the rider needs to know which door'],
   'af.e.place': ['请在地图上选择收货地址', 'Pick the address on the map'], 'af.e.name': ['请填写收货人姓名', 'Enter who receives the order'],
-  'af.name_ph': ['请输入收货人姓名', 'Who receives the order'], 'af.phone_ph': ['请输入收货人手机号', 'Their mobile number'],
+  'af.name_ph': ['请输入收货人姓名', 'Who receives the order'],
   'af.missing': ['还有 {n} 项没填：{what}', '{n} more to fill in: {what}'],
   'af.from_you': ['距你 {d}', '{d} from you'],
   'af.search': ['搜索', 'Search'],
@@ -562,15 +576,13 @@ extend({
           <div :ref="el => rowsEl.phone = el as HTMLElement" class="af-row af-drops" :class="{ miss: miss.phone }">
             <label class="l" for="af-phone">{{ t('af.l.phone') }}<i class="req">*</i></label>
             <span class="v">
-              <span class="af-phone">
-                <DialPicker v-model="dial" :first="country" :label="t('ad.f.dial')" testid="af-dial" class="af-dial" />
-                <input id="af-phone" v-model="f.phone" type="tel" inputmode="tel" maxlength="18" :autocomplete="phonesShown ? 'off' : 'tel-national'" :placeholder="SAMPLE[dial] ?? t('af.phone_ph')" data-testid="af-phone"
-                  role="combobox" :aria-expanded="phonesShown" aria-controls="af-phones"
-                  @focus="focusOn('phone')" @blur="focus = ''" @keydown="keys" @input="miss.phone = false; got.phone = false" />
-                <i v-if="got.phone" class="got" :class="{ chk: check.phone }" data-testid="af-got-phone">{{ t(check.phone ? 'af.check' : 'af.got') }}</i>
-              </span>
-              <span v-if="miss.phone" class="err">{{ phoneError() }}</span>
-              <span class="hint" v-else-if="prefilled && dial === had?.dial && f.phone === had?.local">{{ t('ad.f.phone_hint') }}</span>
+              <PhoneInput ref="phoneBox" v-model="f.phone" class="af-phone" required :country="country || 'PH'" :first="country" :label="t('af.l.phone')" :dial-label="t('ad.f.dial')"
+                testid="af-phone" dial-testid="af-dial" @result="r => phoneRes = r" @blur="focus = ''"
+                :input-attrs="{ id: 'af-phone', role: 'combobox', 'aria-expanded': phonesShown, 'aria-controls': 'af-phones', autocomplete: phonesShown ? 'off' : 'tel-national',
+                  onFocus: () => focusOn('phone'), onKeydown: keys, ...phoneTyped }">
+                <template #end><i v-if="got.phone" class="got" :class="{ chk: check.phone }" data-testid="af-got-phone">{{ t(check.phone ? 'af.check' : 'af.got') }}</i></template>
+              </PhoneInput>
+              <span class="hint" v-if="!miss.phone && prefilled && f.phone === login">{{ t('ad.f.phone_hint') }}</span>
             </span>
             <div v-if="phonesShown" id="af-phones" class="af-drop" role="listbox" data-testid="af-phones">
               <template v-for="(part, pi) in [numbers.mine, numbers.others]" :key="pi">
@@ -622,11 +634,19 @@ extend({
                 <div class="hint" v-if="!photo.url">{{ t('ad.f.photo_hint') }}</div>
               </div>
             </div>
-            <label v-for="x in asked" :key="x" class="af-row">
-              <span class="l">{{ t('ad.f.' + x) }}</span>
-              <span class="v"><input v-model="f[x]" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false" :inputmode="x === 'whatsapp' ? 'tel' : undefined"
-                :placeholder="t(x === 'wechat' ? 'ad.f.wechat_ph' : x === 'whatsapp' ? 'ad.f.whatsapp_ph' : 'ad.f.account_ph')" :data-testid="'af-' + x" /></span>
-            </label>
+            <template v-for="x in asked" :key="x">
+              <!-- WhatsApp is a number: the same box as the phone, checked for WhatsApp -->
+              <div v-if="x === 'whatsapp'" class="af-row">
+                <span class="l">{{ t('ad.f.whatsapp') }}</span>
+                <span class="v"><PhoneInput ref="waBox" v-model="f.whatsapp" class="af-phone" use="whatsapp" :country="country || 'PH'" :first="country" :label="t('ad.f.whatsapp')"
+                  :dial-label="t('ad.f.dial')" testid="af-whatsapp" /></span>
+              </div>
+              <label v-else class="af-row">
+                <span class="l">{{ t('ad.f.' + x) }}</span>
+                <span class="v"><input v-model="f[x]" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false"
+                  :placeholder="t(x === 'wechat' ? 'ad.f.wechat_ph' : 'ad.f.account_ph')" :data-testid="'af-' + x" /></span>
+              </label>
+            </template>
             <label class="af-row af-default"><span>{{ t('ad.f.default') }}</span><input v-model="f.is_default" type="checkbox" class="switch" data-testid="af-default" /></label>
           </template>
         </div>
@@ -729,9 +749,11 @@ extend({
 .dot.on i::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--brand-dark); }
 .dot:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 
-/* telephone: the country code, then the number */
-.af-phone { display: flex; align-items: center; gap: 6px; }
-.af-phone :deep(.af-dial) { background: none; border-radius: 0; border-inline-end: 1px solid var(--af-line); padding: 4px 12px 4px 0; margin-inline-end: 8px; font-size: 15px; font-weight: 600; }
+/* telephone: the country code, then the number (the number box without its frame) */
+.af-phone { display: block; }
+.af-phone :deep(.pi-row) { border: 0; background: none; padding: 0; min-height: 0; gap: 6px; }
+.af-phone :deep(.pi-row input) { height: auto; font-size: inherit; }
+.af-phone :deep(.dp-btn) { background: none; border-radius: 0; border-inline-end: 1px solid var(--af-line); padding: 4px 12px 4px 0; margin-inline-end: 8px; font-size: 15px; font-weight: 600; }
 
 /* the people and numbers offered under the name and phone boxes */
 .af-drops:focus-within { z-index: 5; }
