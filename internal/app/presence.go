@@ -11,7 +11,7 @@ import (
 // front of its person says so every 45 seconds, and once more when it goes
 // out of view; the other side of a one-to-one conversation then sees "在线",
 // or how long ago they were. Who is behind a page is a seat (the presence
-// table, migration 00305):
+// table, migration 00306):
 //
 //	c<id>          a customer
 //	u<id>          a member of staff, a rider, an administrator

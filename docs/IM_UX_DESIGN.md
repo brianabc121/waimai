@@ -834,7 +834,7 @@ brian 要：电脑上点消息按钮默认弹出聊天小窗，再加一个“�
 
 规则见 §6.18。
 
-- **存在哪**：新表 `presence`（迁移 00305），一行一个“座位”：`c<顾客号>`、`u<员工号>`（员工、骑手、管理员）、`b<门店号>.chat|support|hire`（店铺三个会话各一个，店员共用）、`p.support`（平台）。列只有 `seen_at` 和 `away`。在线 = `away` 为假且 `seen_at` 在 90 秒内。存数据库而不是实时通道的内存，所以多台服务器也对；同一个座位同一种状态 20 秒内只写一次（进程里记着），写库不多。顾客的开关是 `customers.online_hidden`。
+- **存在哪**：新表 `presence`（迁移 00306），一行一个“座位”：`c<顾客号>`、`u<员工号>`（员工、骑手、管理员）、`b<门店号>.chat|support|hire`（店铺三个会话各一个，店员共用）、`p.support`（平台）。列只有 `seen_at` 和 `away`。在线 = `away` 为假且 `seen_at` 在 90 秒内。存数据库而不是实时通道的内存，所以多台服务器也对；同一个座位同一种状态 20 秒内只写一次（进程里记着），写库不多。顾客的开关是 `customers.online_hidden`。
 - **谁来报到**：`web/src/presence.ts` 的 `keepHere(地址)`：前台时立刻报一次、之后每 45 秒一次，`visibilitychange`/`pagehide` 时带 `away` 报“离开”（`fetch keepalive`，关页也送得出去）；`BroadcastChannel` 让同一浏览器别的标签页重新报到。顾客页由 `homeApp.ts` 管（登录了、在顾客页面），商家后台由 `StaffLayout.vue`，员工工作台 `WorkView.vue`，平台后台 `AdminLayout.vue`。消息小窗（§12.8）的 iframe 不报，下面的页面报。
 - **接口**：`POST /customer/presence`、`/merchant/branches/:bid/presence`（店里的人才算店铺；按 chat/support/hire 三个权限各报各的座位）、`/work/presence`、`/admin/presence`（再加平台座位），都只收 `{away}`。管理员报到不带 `X-Active`，所以开着不动不会延长登录。
 - **怎么带给页面**：不另开接口，各会话原有的接口多一个 `presence: {online, seen_at, who}`（`who` 是 store 或 support 时前面加“店员”“客服”）：店铺聊天两边、商家会话列表每行、平台客服两边和列表每行、骑手会话两边、闲置和招聘会话、顾客收件箱每行的 `online`。页面本来就定时重读（顾客聊天页 6 秒，商家和平台列表 20–30 秒，收件箱 30 秒），在线状态跟着更新，不加新的推送。隐藏、对等、拉黑都在后端判断（`internal/app/presence.go` 的 `customersPresence`、`dealOther`，骑手的 `riderPeerPresence`）。
