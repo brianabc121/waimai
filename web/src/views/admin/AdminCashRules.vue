@@ -23,8 +23,7 @@ extend({
   'ad.cash.r.down': ['向下（顾客不多付）', 'Down (the customer never pays more)'],
   'ad.cash.r.nearest': ['按当地规则四舍五入', 'To the nearest, as local rules say'],
   'ad.cash.r.none': ['不凑整', 'None'],
-  'ad.cash.big': ['顾客常拿的大钞（最常见的在前）', 'Notes customers usually hold (most common first)'],
-  'ad.cash.float': ['建议骑手零钱', "Suggested rider's change"],
+  'ad.cash.big': ['顾客常拿的大钞（最常见的在前；顾客没说用多少钱付时，按它给骑手备零钱）', 'Notes customers usually hold (most common first; the change a rider is given for a customer who said nothing is worked out to them)'],
   'ad.cash.habit': ['当地习惯', 'Local habit'],
   'ad.cash.check': ['已核对，这张表对这个国家的店生效', 'Checked: it counts for the stores of this country'],
   'ad.cash.by': ['{who} 核对于 {at}', 'Checked by {who} on {at}'],
@@ -39,7 +38,7 @@ const cc = ref('')
 const error = ref('')
 const notice = ref('')
 const rule = computed(() => rules.value.find(r => r.country === cc.value) ?? null)
-const f = reactive({ notes: '', coins: '', min_unit: '', rounding: 'down' as CashRule['rounding'], big: '', float: '', habit: '', verified: false })
+const f = reactive({ notes: '', coins: '', min_unit: '', rounding: 'down' as CashRule['rounding'], big: '', habit: '', verified: false })
 
 // amounts in whole units of money, the way people write them; cents kept
 const major = (v: number[]) => v.map(x => String(x / 100)).join(', ')
@@ -54,7 +53,7 @@ function choose(c: string) {
   cc.value = c; notice.value = ''; error.value = ''
   const r = rule.value
   Object.assign(f, { notes: major(r?.notes ?? []), coins: major(r?.coins ?? []), min_unit: r ? String(r.min_unit / 100) : '',
-    rounding: r?.rounding ?? 'down', big: major(r?.big_notes ?? []), float: r ? String(r.float_suggest / 100) : '', habit: r?.habit ?? '',
+    rounding: r?.rounding ?? 'down', big: major(r?.big_notes ?? []), habit: r?.habit ?? '',
     verified: !!r?.verified })
 }
 onMounted(() => load().catch(e => { error.value = (e as Error).message }))
@@ -74,7 +73,7 @@ async function save() {
   error.value = ''; notice.value = ''
   try {
     await put(`/admin/cash-rules/${cc.value}`, { notes: notes.value, coins: minor(f.coins), min_unit: Math.round(Number(f.min_unit) * 100),
-      rounding: f.rounding, big_notes: minor(f.big), float_suggest: Math.round(Number(f.float || 0) * 100), habit: f.habit, verified: f.verified })
+      rounding: f.rounding, big_notes: minor(f.big), habit: f.habit, verified: f.verified })
     const c = cc.value
     await load()
     choose(c)
@@ -107,7 +106,6 @@ async function save() {
         </div>
         <div class="cr-two">
           <label class="field"><span>{{ t('ad.cash.big') }}</span><input v-model="f.big" data-testid="cash-big" /></label>
-          <label class="field"><span>{{ t('ad.cash.float') }}</span><input v-model="f.float" inputmode="decimal" data-testid="cash-float" /></label>
         </div>
         <label class="field"><span>{{ t('ad.cash.habit') }}</span><input v-model="f.habit" maxlength="200" /></label>
         <div v-if="sample.length" class="small muted" data-testid="cash-sample">{{ t('ad.cash.keys') }}:

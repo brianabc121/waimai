@@ -4,7 +4,7 @@
 // A country's cash table, as the platform keeps it (amounts in cents).
 export interface CashRule {
   country: string; currency: string; notes: number[]; coins: number[]; min_unit: number
-  rounding: 'down' | 'nearest' | 'none'; big_notes: number[]; float_suggest: number; habit: string; verified: boolean
+  rounding: 'down' | 'nearest' | 'none'; big_notes: number[]; habit: string; verified: boolean
   verified_at?: string; verified_by?: string; updated_at?: string; stores?: number
 }
 

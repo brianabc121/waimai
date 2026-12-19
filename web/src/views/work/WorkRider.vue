@@ -443,6 +443,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div class="row between"><span class="k">{{ t('wk.due') }}</span><b class="amt" style="font-size:28px" data-testid="rider-due">{{ money(door.online ? collectOnline(cur) : collect(cur), cur.currency) }}</b></div>
               <div v-if="!door.online && cur.cash_off" class="small muted" data-testid="rider-cash-off">{{ cashOffLine(cur.cash_off, cur.currency) }}</div>
               <div v-if="said(cur).text" class="small" :style="{ color: said(cur).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender">{{ said(cur).text }}</div>
+              <div v-if="cur.delivery?.change" class="small muted" data-testid="rider-change">{{ t('rf.w.change', { s: money(cur.delivery.change, cur.currency) }) }}</div>
               <div class="seg light" data-testid="door-pay">
                 <button :class="{ on: !door.online }" data-testid="door-cash" @click="door.online = false">{{ t('ck.rider_cash') }}</button>
                 <button :class="{ on: door.online }" data-testid="door-online" @click="payOnline">{{ t('ck.rider_online') }}</button>
@@ -550,6 +551,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div class="row between small muted"><span>{{ itemsText(o) }}</span>
             <span style="white-space:nowrap">{{ due(o) ? t('wk.cod_short') : t('wk.prepaid') }} <span v-if="due(o) && was(o)" class="small muted">{{ was(o) }} </span><b v-if="due(o)" style="color:var(--brand-dark);font-size:16px">{{ money(collect(o), o.currency) }}</b></span></div>
           <div v-if="said(o).text" class="small" :style="{ color: said(o).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender-card">{{ said(o).text }}</div>
+          <div v-if="o.delivery?.change" class="small muted" data-testid="rider-change-card">{{ t('rf.w.change', { s: money(o.delivery.change, o.currency) }) }}</div>
           <button class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
         </div>
       </template>

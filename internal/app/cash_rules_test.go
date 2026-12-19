@@ -29,8 +29,8 @@ func TestCashRules(t *testing.T) {
 	// the other tests see PH as it came
 	t.Cleanup(func() {
 		_, err := a.DB.Exec(context.Background(), `UPDATE cash_rules SET notes=$2, coins=$3, min_unit=$4, rounding=$5,
-			big_notes=$6, float_suggest=$7, habit=$8, verified_by=NULL, verified_at=NULL WHERE country=$1`,
-			"PH", ph.Notes, ph.Coins, ph.MinUnit, ph.Rounding, ph.BigNotes, ph.FloatSuggest, ph.Habit)
+			big_notes=$6, habit=$7, verified_by=NULL, verified_at=NULL WHERE country=$1`,
+			"PH", ph.Notes, ph.Coins, ph.MinUnit, ph.Rounding, ph.BigNotes, ph.Habit)
 		noErr(t, err)
 	})
 	p := newPickShop(t)
@@ -54,7 +54,7 @@ func TestCashRules(t *testing.T) {
 	}
 
 	good := app.CashRuleInput{Notes: []int64{50000, 5000, 10000, 5000, 20000, 100000}, Coins: []int64{100, 500, 1000, 2000},
-		MinUnit: 100, Rounding: "down", BigNotes: []int64{100000, 50000}, FloatSuggest: 100000, Habit: "  不凑整  ", Verified: true}
+		MinUnit: 100, Rounding: "down", BigNotes: []int64{100000, 50000}, Habit: "  不凑整  ", Verified: true}
 	bad := func(country string, change func(in *app.CashRuleInput)) {
 		t.Helper()
 		in := good
@@ -74,12 +74,11 @@ func TestCashRules(t *testing.T) {
 	bad("PH", func(in *app.CashRuleInput) { in.MinUnit = 0 })
 	bad("PH", func(in *app.CashRuleInput) { in.MinUnit = 6000 }) // more than the smallest note, 50.00
 	bad("PH", func(in *app.CashRuleInput) { in.Rounding = "up" })
-	bad("PH", func(in *app.CashRuleInput) { in.FloatSuggest = -1 })
 
 	r, err := a.SaveCashRule(ctx, admin, " ph ", good)
 	noErr(t, err)
 	if !r.Verified || r.VerifiedAt == nil || r.VerifiedBy == "" || !slices.Equal(r.Notes, []int64{5000, 10000, 20000, 50000, 100000}) ||
-		!slices.Equal(r.BigNotes, []int64{100000, 50000}) || r.Habit != "不凑整" || r.FloatSuggest != 100000 {
+		!slices.Equal(r.BigNotes, []int64{100000, 50000}) || r.Habit != "不凑整" {
 		t.Fatalf("saved, checked: %+v", r)
 	}
 	var audits int

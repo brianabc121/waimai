@@ -1,6 +1,6 @@
 // The dispatch desk (docs/DISPATCH_DESIGN.md): its texts, and which column an
 // order is in, when it was promised, how late it is.
-import { extend, money, t } from './i18n'
+import { extend, t } from './i18n'
 import type { Order, QueuedRider } from './types'
 
 extend({
@@ -118,7 +118,6 @@ extend({
   'dsp.w.lost': ['{name} 定位断了，可能看不到推送。', '{name} has no position: they may not see the push.'],
   'dsp.w.off': ['{name} 没上班，看不到推送。', '{name} is off duty and will not see the push.'],
   'dsp.w.elsewhere': ['{name} 正在给 {store} 送单，回来才能取。', '{name} is on a trip for {store}; they collect when back.'],
-  'dsp.w.change': ['{name} 这趟要找零 {s}，手里只有 {h}。照样能派。', '{name} has {s} of change to give this trip and holds {h}. You can still assign.'],
   'dsp.done': ['已派给 {name} {n} 单，已推送到骑手手机', '{n} given to {name}; their phone was told'],
   'dsp.done_go': ['已派给 {name} {n} 单，已出发', '{n} given to {name} and on the way'],
   'dsp.taken': ['{no} 刚被派给 {name} 了，已刷新', '{no} was just given to {name}; refreshed'],
@@ -257,7 +256,7 @@ export const minsFrom = (iso: string | null | undefined, now: number) =>
 
 // the rider a warning is about, when one is picked (§7.1): over the trip's
 // orders, still out, out of contact, off duty
-export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMax: number, tz?: string, currency?: string): string[] {
+export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMax: number, tz?: string): string[] {
   if (!r) return []
   const out: string[] = []
   const n = r.carrying + r.waiting + picked
@@ -266,8 +265,5 @@ export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMa
   if (r.state === 'lost') out.push(t('dsp.w.lost', { name: r.display_name }))
   if (r.state === 'off') out.push(t('dsp.w.off', { name: r.display_name }))
   if (r.state === 'elsewhere') out.push(t('dsp.w.elsewhere', { name: r.display_name, store: r.elsewhere ?? '' }))
-  // more change to give on the orders they have than cash on them (LQ7): said, not refused; it was on the rider's
-  // card, then in the queue, now here when they are picked (§24)
-  if (currency && r.trip_change > r.cash_held) out.push(t('dsp.w.change', { name: r.display_name, s: money(r.trip_change, currency), h: money(r.cash_held, currency) }))
   return out
 }

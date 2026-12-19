@@ -13,11 +13,11 @@ import (
 
 // The cash tables of the countries (docs/CASH_CHANGE_DESIGN.md §5.1, §6, batch
 // 2): the notes and coins people use, what cash is taken to, the notes
-// customers usually hold and the change a rider is given. The platform keeps
-// them on 付款方式 → 现金和零钱; a country's table counts once the platform
-// checked it (Q9). The quick amounts of every cash box (the rider at the
-// door, the bill at the table, the customer's "what will you pay with") come
-// from the store's country.
+// customers usually hold (the change given for an order is worked out to
+// them). The platform keeps them on 付款方式 → 现金和零钱; a country's table
+// counts once the platform checked it (Q9). The quick amounts of every cash
+// box (the rider at the door, the bill at the table, the customer's "what
+// will you pay with") come from the store's country.
 
 // CashRule is a country's cash table. Amounts in the currency's cents.
 type CashRule struct {
@@ -29,11 +29,11 @@ type CashRule struct {
 	// MinUnit is what cash is taken to; Rounding how (down, nearest, none).
 	MinUnit  int64  `json:"min_unit"`
 	Rounding string `json:"rounding"`
-	// BigNotes: the notes customers usually hold, the most common first.
+	// BigNotes: the notes customers usually hold, the most common first;
+	// the change given for an order the customer said nothing of is worked
+	// out to one of them (docs/RIDER_FINISH_DESIGN.md §4.1, PS8).
 	BigNotes []int64 `json:"big_notes"`
-	// FloatSuggest is the change a rider is given to start with.
-	FloatSuggest int64  `json:"float_suggest"`
-	Habit        string `json:"habit"`
+	Habit    string  `json:"habit"`
 	// Verified: the platform checked it, so it counts.
 	Verified   bool       `json:"verified"`
 	VerifiedAt *time.Time `json:"verified_at,omitempty"`
@@ -43,12 +43,12 @@ type CashRule struct {
 	Stores int `json:"stores,omitempty"`
 }
 
-const cashRuleCols = `r.country, r.notes, r.coins, r.min_unit, r.rounding, r.big_notes, r.float_suggest, r.habit,
+const cashRuleCols = `r.country, r.notes, r.coins, r.min_unit, r.rounding, r.big_notes, r.habit,
 	r.verified_at, COALESCE(v.display_name, v.username, ''), r.updated_at`
 
 func scanCashRule(row pgx.Row, extra ...any) (*CashRule, error) {
 	r := &CashRule{}
-	err := row.Scan(append([]any{&r.Country, &r.Notes, &r.Coins, &r.MinUnit, &r.Rounding, &r.BigNotes, &r.FloatSuggest,
+	err := row.Scan(append([]any{&r.Country, &r.Notes, &r.Coins, &r.MinUnit, &r.Rounding, &r.BigNotes,
 		&r.Habit, &r.VerifiedAt, &r.VerifiedBy, &r.UpdatedAt}, extra...)...)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func (a *App) CashRules(ctx context.Context) ([]*CashRule, error) {
 			(SELECT count(*) FROM branches b WHERE upper(b.country_code) = c.c)
 		FROM (SELECT country FROM cash_rules UNION SELECT upper(country_code) FROM branches WHERE country_code <> '') c(c)
 		LEFT JOIN cash_rules r ON r.country = c.c LEFT JOIN users v ON v.id = r.verified_by
-		ORDER BY 13 DESC, 1`)
+		ORDER BY 12 DESC, 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -73,10 +73,10 @@ func (a *App) CashRules(ctx context.Context) ([]*CashRule, error) {
 	for rows.Next() {
 		var cc string
 		var notes, coins, big []int64
-		var minUnit, float *int64
+		var minUnit *int64
 		var rounding, habit, by *string
 		r := &CashRule{}
-		if err := rows.Scan(&cc, new(*string), &notes, &coins, &minUnit, &rounding, &big, &float, &habit, &r.VerifiedAt, &by,
+		if err := rows.Scan(&cc, new(*string), &notes, &coins, &minUnit, &rounding, &big, &habit, &r.VerifiedAt, &by,
 			&r.UpdatedAt, &r.Stores); err != nil {
 			return nil, err
 		}
@@ -85,7 +85,7 @@ func (a *App) CashRules(ctx context.Context) ([]*CashRule, error) {
 			// a country with stores and no table yet: an empty one, not checked
 			r.MinUnit, r.Rounding = 1, "down"
 		} else {
-			r.MinUnit, r.Rounding, r.FloatSuggest, r.Habit = *minUnit, *rounding, *float, *habit
+			r.MinUnit, r.Rounding, r.Habit = *minUnit, *rounding, *habit
 		}
 		if by != nil {
 			r.VerifiedBy = *by
@@ -136,13 +136,12 @@ func (a *App) BranchCashRule(ctx context.Context, branchID int64) (*CashRule, er
 
 // CashRuleInput is the platform's form for one country.
 type CashRuleInput struct {
-	Notes        []int64 `json:"notes"`
-	Coins        []int64 `json:"coins"`
-	MinUnit      int64   `json:"min_unit"`
-	Rounding     string  `json:"rounding"`
-	BigNotes     []int64 `json:"big_notes"`
-	FloatSuggest int64   `json:"float_suggest"`
-	Habit        string  `json:"habit"`
+	Notes    []int64 `json:"notes"`
+	Coins    []int64 `json:"coins"`
+	MinUnit  int64   `json:"min_unit"`
+	Rounding string  `json:"rounding"`
+	BigNotes []int64 `json:"big_notes"`
+	Habit    string  `json:"habit"`
 	// Verified: checked by the platform; saving without it takes the check away.
 	Verified bool `json:"verified"`
 }
@@ -198,21 +197,18 @@ func (a *App) SaveCashRule(ctx context.Context, actor AdminActor, country string
 	if !slices.Contains([]string{"down", "nearest", "none"}, in.Rounding) {
 		return nil, ErrValidation("rounding is down, nearest or none")
 	}
-	if in.FloatSuggest < 0 || in.FloatSuggest > 100_000_000_00 {
-		return nil, ErrValidation("the rider's change is 0 or more")
-	}
 	if in.Habit = strings.TrimSpace(in.Habit); len([]rune(in.Habit)) > 200 {
 		return nil, ErrValidation("the habit is at most 200 characters")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO cash_rules (country, notes, coins, min_unit, rounding, big_notes, float_suggest, habit,
+		if _, err := tx.Exec(ctx, `INSERT INTO cash_rules (country, notes, coins, min_unit, rounding, big_notes, habit,
 				verified_by, verified_at, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9 THEN $10::bigint END, CASE WHEN $9 THEN now() END, $10, now())
+			VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN $9::bigint END, CASE WHEN $8 THEN now() END, $9, now())
 			ON CONFLICT (country) DO UPDATE SET notes=EXCLUDED.notes, coins=EXCLUDED.coins, min_unit=EXCLUDED.min_unit,
-				rounding=EXCLUDED.rounding, big_notes=EXCLUDED.big_notes, float_suggest=EXCLUDED.float_suggest, habit=EXCLUDED.habit,
+				rounding=EXCLUDED.rounding, big_notes=EXCLUDED.big_notes, habit=EXCLUDED.habit,
 				verified_by=EXCLUDED.verified_by, verified_at=EXCLUDED.verified_at, updated_by=EXCLUDED.updated_by,
 				updated_at=EXCLUDED.updated_at`,
-			country, in.Notes, in.Coins, in.MinUnit, in.Rounding, in.BigNotes, in.FloatSuggest, in.Habit, in.Verified,
+			country, in.Notes, in.Coins, in.MinUnit, in.Rounding, in.BigNotes, in.Habit, in.Verified,
 			actor.ID); err != nil {
 			return err
 		}
