@@ -27,7 +27,7 @@ extend({
   'dd.this_round': ['这一轮', 'This round'], 'dd.not_sent': ['还没送厨', 'Not sent yet'], 'dd.clear': ['清空', 'Clear'],
   'dd.round_tags': ['整轮备注', 'Round notes'], 'dd.round_hint': ['这一轮所有商品都按这个做', 'For everything in this round'],
   'dd.note_hint': ['不加钱，可多选 · 后厨和小票都看得到', 'Free, pick any · shown to the kitchen and on receipts'],
-  'dd.usual': ['常写的', 'Often written'], 'dd.note_ph': ['写别的要求，几句用逗号隔开', 'Anything else; commas between requests'],
+  'dd.note_ph': ['写别的要求，几句用逗号隔开', 'Anything else; commas between requests'],
   'dd.note_enter': ['按回车选“{s}”', 'Enter picks "{s}"'],
   'dd.qty_note': ['这 {n} 份都按这些备注做；只有其中 1 份不一样，就分开加', 'All {n} get these notes; if one differs, add it separately'],
   'dd.line_note': ['✎ 备注', '✎ Note'], 'dd.round_write': ['＋ 手写', '+ Write'], 'dd.round_write_ph': ['20 字以内', 'Up to 20 characters'],
