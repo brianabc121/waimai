@@ -294,3 +294,23 @@
 }
 /* 仍然卖: this round sells something sold out by its stock */
 .kc-force { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: #fdecea; color: #b3261e; white-space: nowrap; }
+
+/* the item note: the store's tags, what staff write often, a box always open */
+.dd-usual { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.dd-usual .k { font-size: 12.5px; color: var(--muted); font-weight: 600; margin-inline-end: 2px; }
+.dd-ch.usual { min-height: 40px; border-style: dashed; font-size: 14px; }
+.dd-ch.usual small { background: #f3e9da; border-radius: 999px; padding: 0 6px; font-size: 11px; margin-inline-start: 2px; }
+.dd-ch.usual.on { border-style: solid; }
+.dd-ch.usual.on small { background: #fff; }
+.dd-ch.dim { opacity: .35; }
+.dd-notebox { display: flex; align-items: center; gap: 8px; margin-top: 12px; border: 1.5px solid #d9c8b0; border-radius: 10px; background: #fff; padding: 0 12px; min-height: 48px; cursor: text; }
+.dd-notebox:focus-within { border-color: var(--red); box-shadow: 0 0 0 3px rgba(160, 44, 32, .12); }
+.dd-notebox.has { border-color: var(--red); }
+.dd-notebox input { flex: 1; border: 0; outline: 0; font-size: 16px; background: none; color: var(--ink); min-width: 0; padding: 10px 0; }
+.dd-notebox .cnt { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.dd-notebox .clr { border: 0; background: #f3e9da; border-radius: 50%; width: 26px; height: 26px; font-size: 12px; color: var(--muted) !important; flex: none; }
+.dd-notehint { margin-top: 6px; font-size: 12.5px; color: var(--red-deep); }
+.dd-notehint.qty { color: #8a5a00; background: #fdf0cf; border-radius: 8px; padding: 6px 10px; }
+.dd-lnote { display: block; width: fit-content; margin-top: 5px; border: 1px dashed #d9c8b0; background: #fff; border-radius: 6px; padding: 2px 9px; font-size: 12.5px; color: var(--muted) !important; }
+.dd-cart .whole .wl small { font-weight: 500; color: var(--muted); font-size: 12px; margin-inline-start: 4px; }
+.dd-modal .grp.notes .np-chip.hit { border-color: var(--red); border-style: dashed; box-shadow: 0 0 0 3px rgba(160, 44, 32, .12); }

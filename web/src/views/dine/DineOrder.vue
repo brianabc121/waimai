@@ -11,20 +11,21 @@ export interface DeskLine { item_id: number; option_ids: number[]; note_tags: nu
 // the round opens it again, to change it or write its item note. A phone shows the
 // dishes as a list and the round in a bar at the bottom.
 import { useNow } from '../../now'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../../api'
-import { mn, money, t } from '../../i18n'
+import { isZh, mn, money, t } from '../../i18n'
 import { can } from '../../session'
 import '../../stockForce'
-import { blocks, cartTags, itemNote, minsOf, presets, tagsMissing, type Block } from '../../notes'
-import type { Bill, DinePresets, Item, OptionGroup, Storefront } from '../../types'
+import { blocks, cartTags, itemNote, minsOf, presets, tagsMissing, toggleTag, type Block } from '../../notes'
+import type { Bill, DinePresets, Item, OptionGroup, Storefront, UsualNotes } from '../../types'
 import NotePicker from '../NotePicker.vue'
 import ItemRows from '../ItemRows.vue'
 import { pickedRows } from '../../itemRows'
 import { staffWords } from '../../itemWords'
+import { dropTyping, findTag, noteParts, sentNote, toggleUsual as togglePart, typingPart, usualShown } from '../../handNote'
 import { presetList, sinceText } from './strings'
 
-const props = defineProps<{ bill: Bill; store: Storefront | null; presets: DinePresets | null; top: number[]; phone: boolean
+const props = defineProps<{ bill: Bill; store: Storefront | null; presets: DinePresets | null; top: number[]; usual: UsualNotes; phone: boolean
   again: DeskLine | null; sent: { n: number; amt: number } }>()
 const emit = defineEmits<{ back: []; sent: [bill: Bill, round: number]; bill: []; pay: []; move: []; guests: []; release: [] }>()
 
@@ -124,7 +125,23 @@ function setQty(l: Line, d: number) {
 }
 const roundNo = computed(() => new Set(props.bill.order.items.map(i => i.batch_seq)).size + 1)
 const roundTags = computed(() => presetList(props.presets, 'round_tags'))
-function toggleRound(x: string) { const i = round.tags.indexOf(x); if (i >= 0) round.tags.splice(i, 1); else round.tags.push(x) }
+// 整轮备注: the store's choices and what was written by hand for this round,
+// each up to 20 characters, ten at most (the server's limits, cleanTags)
+const MAX_ROUND_TAGS = 10
+function toggleRound(x: string) {
+  const i = round.tags.indexOf(x)
+  if (i >= 0) round.tags.splice(i, 1)
+  else if (round.tags.length < MAX_ROUND_TAGS) round.tags.push(x)
+}
+const roundWritten = computed(() => round.tags.filter(x => !roundTags.value.includes(x)))
+const roundWrite = reactive({ open: false, text: '' })
+function addRoundWritten() {
+  const x = roundWrite.text.trim().slice(0, 20)
+  if (x && !round.tags.includes(x) && round.tags.length < MAX_ROUND_TAGS) round.tags.push(x)
+  Object.assign(roundWrite, { open: false, text: '' })
+}
+// a line with nothing in its item note shows ✎ 备注, which opens it there
+const lineHasNote = (l: DeskLine) => !!l.note || (itemNote(items.value.get(l.item_id))?.tags ?? []).some(x => l.note_tags.includes(x.id))
 
 // ---- sold out by its stock: 仍然卖, for those who may set items sold out ----
 const mayForce = (x: { sold_out?: boolean; auto_out?: boolean }) => !!x.sold_out && !!x.auto_out && can('menu.soldout')
@@ -146,15 +163,39 @@ function tapDish(it: Item) {
 }
 
 // the choice sheet: options (paid, maybe required), flavour notes (free), how many
-const sheet = reactive<{ item: Item | null; chosen: number[]; tags: number[]; note: string; qty: number; editing: string; writing: boolean; text: string }>(
-  { item: null, chosen: [], tags: [], note: '', qty: 1, editing: '', writing: false, text: '' })
-function openSheet(it: Item, l?: Line) {
+const sheet = reactive<{ item: Item | null; chosen: number[]; tags: number[]; qty: number; editing: string; text: string }>(
+  { item: null, chosen: [], tags: [], qty: 1, editing: '', text: '' })
+function openSheet(it: Item, l?: Line, toNote = false) {
   // a new line starts with the choices the store picked to start with (中杯)
-  Object.assign(sheet, { item: it, chosen: l ? [...l.option_ids] : Object.keys(presets(it)).map(Number), tags: l ? [...l.note_tags] : [], note: l?.note ?? '', qty: l?.qty ?? 1,
-    editing: l?.key ?? '', writing: false, text: '' })
+  Object.assign(sheet, { item: it, chosen: l ? [...l.option_ids] : Object.keys(presets(it)).map(Number), tags: l ? [...l.note_tags] : [], qty: l?.qty ?? 1,
+    editing: l?.key ?? '', text: l?.note ?? '' })
+  if (toNote) void nextTick(() => document.querySelector('[data-testid="dd-item-note"]')?.scrollIntoView({ block: 'nearest' }))
 }
 // every dish has its item note, so every line opens again
-function editLine(l: Line) { const it = items.value.get(l.item_id); sel.value = l.key; if (it) openSheet(it, l) }
+function editLine(l: Line, toNote = false) { const it = items.value.get(l.item_id); sel.value = l.key; if (it) openSheet(it, l, toNote) }
+
+// ---- the item note: the store's tags, what staff write often, and a box ----
+// (docs/DINE_IN_ORDER_DESIGN.md §14) The box is always open and what is in it
+// goes with the line, with no "Add" to press first. 常写的 are the words staff
+// wrote most on this item (the server counts them); a tap puts them in the box.
+const noteMax = computed(() => sheetNote.value?.max_chars ?? 50)
+const usual = computed(() => sheet.item
+  ? usualShown(props.usual[sheet.item.id], (sheetNote.value?.tags ?? []).flatMap(x => [x.name, mn(x)])) : [])
+const usualOn = (u: { text: string }) => noteParts(sheet.text).includes(u.text)
+function toggleUsual(u: { text: string }) { sheet.text = togglePart(sheet.text, u.text, noteMax.value, isZh() ? '，' : ', ') }
+// while typing: what the store has that fits stands out, the rest fades
+const noteFocus = ref(false)
+const typing = computed(() => typingPart(sheet.text))
+const typedDone = computed(() => noteFocus.value && !!typing.value && !/[，,]\s*$/.test(sheet.text) && !usual.value.some(u => u.text === typing.value))
+// a store tag the typed words find: Enter picks it, as on the delivery desk
+const tagHit = computed(() => typedDone.value ? findTag(sheetNote.value?.tags ?? [], x => mn(x), typing.value) : null)
+function noteEnter() {
+  const g = sheetNote.value, x = tagHit.value
+  if (!g || !x) return
+  if (!sheet.tags.includes(x.id)) sheet.tags = toggleTag(sheet.tags, g, x.id)
+  sheet.text = dropTyping(sheet.text)
+}
+const hasNote = computed(() => !!sheet.text.trim() || (sheetNote.value?.tags ?? []).some(x => sheet.tags.includes(x.id)))
 const portions = (id: number) => sheet.chosen.filter(x => x === id).length
 // Staff may take one choice more than once wherever more than one may be
 // picked, as on the delivery desk (九层塔 ×3); a single choice stays one, unless
@@ -186,7 +227,7 @@ const missing = computed(() => {
 const sheetUnit = computed(() => sheet.item ? unit({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }) : 0)
 const sheetSummary = computed(() => {
   if (!sheet.item) return ''
-  return [optText({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }), ...cartTags(sheet.item, sheet.tags), sheet.note].filter(Boolean).join(' · ')
+  return [optText({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }), ...cartTags(sheet.item, sheet.tags), sheet.text.trim()].filter(Boolean).join(' · ')
 })
 function groupHint(g: OptionGroup) {
   const kind = g.max_select === 1 ? t('dd.paid_single') : t('dd.paid_multi')
@@ -194,7 +235,7 @@ function groupHint(g: OptionGroup) {
 }
 function confirmSheet() {
   if (!sheet.item || missing.value) return
-  const l = { item_id: sheet.item.id, option_ids: [...sheet.chosen], note_tags: [...sheet.tags], note: sheet.note.trim() }
+  const l = { item_id: sheet.item.id, option_ids: [...sheet.chosen], note_tags: [...sheet.tags], note: sentNote(sheet.text) }
   if (sheet.editing) {
     const old = round.lines.find(x => x.key === sheet.editing)
     if (old) round.lines.splice(round.lines.indexOf(old), 1)
@@ -207,7 +248,6 @@ function removeEditing() {
   if (old) round.lines.splice(round.lines.indexOf(old), 1)
   sheet.item = null
 }
-function addWritten() { sheet.note = sheet.text.trim().slice(0, sheetNote.value?.max_chars ?? 50); sheet.writing = false }
 const minFrom = (it: Item) => it.groups.some(g => g.min_select > 0 && g.options.some(o => o.price_delta > 0))
 
 // "one more" from the bill
@@ -336,13 +376,18 @@ const cartOpen = ref(false)
           <div v-for="l in round.lines" :key="l.key" class="dd-ln" :class="{ on: l.key === sel }" data-testid="dd-line" @click="editLine(l)">
             <img v-if="photos && items.get(l.item_id)?.image_url" class="th" :src="items.get(l.item_id)!.image_url" alt="" />
             <div class="lt"><b>{{ items.get(l.item_id) ? mn(items.get(l.item_id)!) : '—' }}</b>
-              <ItemRows :rows="lineRows(l)" /></div>
+              <ItemRows :rows="lineRows(l)" />
+              <button v-if="!lineHasNote(l)" class="dd-lnote" data-testid="dd-line-note" @click.stop="editLine(l, true)">{{ t('dd.line_note') }}</button></div>
             <div class="lp">{{ m(unit(l) * l.qty) }}
               <span class="dd-stp s" @click.stop><button @click="setQty(l, -1)">−</button><b>{{ l.qty }}</b><button class="f" @click="setQty(l, 1)">＋</button></span></div>
           </div>
         </div>
-        <div class="whole"><div class="wl">{{ t('dd.round_tags') }}</div>
-          <div class="dd-chs sm"><button v-for="x in roundTags" :key="x" class="dd-ch" :class="{ on: round.tags.includes(x) }" data-testid="dd-round-tag" @click="toggleRound(x)">{{ x }}</button></div></div>
+        <div class="whole"><div class="wl">{{ t('dd.round_tags') }} <small>{{ t('dd.round_hint') }}</small></div>
+          <div class="dd-chs sm"><button v-for="x in roundTags" :key="x" class="dd-ch" :class="{ on: round.tags.includes(x) }" data-testid="dd-round-tag" @click="toggleRound(x)">{{ x }}</button>
+            <button v-for="x in roundWritten" :key="'w' + x" class="dd-ch on" data-testid="dd-round-written" @click="toggleRound(x)">{{ x }} ✕</button>
+            <button v-if="!roundWrite.open && round.tags.length < MAX_ROUND_TAGS" class="dd-ch add" data-testid="dd-round-write" @click="roundWrite.open = true">{{ t('dd.round_write') }}</button>
+            <span v-else-if="roundWrite.open" class="dd-write"><input v-model="roundWrite.text" maxlength="20" :placeholder="t('dd.round_write_ph')" @keydown.enter.prevent="addRoundWritten" />
+              <button class="dd-ch on sm" @click="addRoundWritten">{{ t('dd.write_add') }}</button></span></div></div>
         <button v-if="sent.n" class="sent" @click="emit('bill')">{{ t('dd.sent_summary', { r: roundNo - 1, n: sent.n, amt: m(sent.amt) }) }}<span class="sp"></span>{{ t('dd.view') }}</button>
         <div class="cfoot">
           <div v-if="error" class="banner bad small">{{ error }}</div>
@@ -382,14 +427,17 @@ const cartOpen = ref(false)
               <NotePicker v-model="sheet.tags" :groups="[b.notes]" />
             </div>
             <div v-else class="grp notes" data-testid="dd-item-note">
-              <div class="dd-lbl">{{ mn(b.notes) }}</div>
-              <NotePicker v-if="b.notes.tags.length" v-model="sheet.tags" :groups="[b.notes]" bare />
-              <div class="dd-chs" style="margin-top:8px">
-                <button v-if="sheet.note && !sheet.writing" class="dd-ch on" @click="sheet.note = ''">{{ sheet.note }} ✕</button>
-                <button v-if="!sheet.writing" class="dd-ch add" data-testid="dd-write" @click="sheet.writing = true; sheet.text = sheet.note">{{ t('dd.write') }}</button>
-                <span v-else class="dd-write"><input v-model="sheet.text" :maxlength="b.notes.max_chars ?? 50" :placeholder="b.notes.placeholder || t('dd.write_ph')" @keydown.enter.prevent="addWritten" />
-                  <button class="dd-ch on" @click="addWritten">{{ t('dd.write_add') }}</button></span>
-              </div>
+              <div class="dd-lbl">{{ mn(b.notes) }} <small>{{ t('dd.note_hint') }}</small></div>
+              <NotePicker v-if="b.notes.tags.length" v-model="sheet.tags" :groups="[b.notes]" bare :filter="typedDone ? typing : ''" :hit="tagHit?.id" />
+              <div v-if="usual.length" class="dd-usual"><span class="k">{{ t('dd.usual') }}</span>
+                <button v-for="u in usual" :key="u.text" class="dd-ch usual" :class="{ on: usualOn(u), dim: typedDone && !u.text.includes(typing) }" data-testid="dd-usual" @click="toggleUsual(u)">
+                  <template v-if="usualOn(u)">✓ </template>{{ u.text }}</button></div>
+              <label class="dd-notebox" :class="{ has: sheet.text }">
+                <input v-model="sheet.text" :maxlength="noteMax" :placeholder="b.notes.placeholder || t('dd.note_ph')" data-testid="dd-note-in" @keydown.enter.prevent="noteEnter" @focus="noteFocus = true" @blur="noteFocus = false" />
+                <button v-if="sheet.text" type="button" class="clr" :aria-label="t('dd.clear')" @click.prevent="sheet.text = ''">✕</button>
+                <span class="cnt">{{ sheet.text.length }}/{{ noteMax }}</span></label>
+              <div v-if="tagHit" class="dd-notehint">{{ t('dd.note_enter', { s: mn(tagHit) }) }}</div>
+              <div v-if="sheet.qty > 1 && hasNote" class="dd-notehint qty">{{ t('dd.qty_note', { n: sheet.qty }) }}</div>
             </div>
           </template>
         </div>

@@ -435,8 +435,8 @@ func (s *Server) releaseTable(c *gin.Context) {
 	c.JSON(200, bill)
 }
 
-// dineDesk is what the desk needs besides the tables: the presets and the
-// dishes eaten in most often.
+// dineDesk is what the desk needs besides the tables: the presets, the
+// dishes eaten in most often and the notes staff often write on them.
 func (s *Server) dineDesk(c *gin.Context) {
 	bid, ok := branchScope(c, pTable)
 	if !ok {
@@ -458,7 +458,13 @@ func (s *Server) dineDesk(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"presets": p, "top": top, "holds": holds})
+	// What staff often write by hand on each item (常写的).
+	usual, err := s.App.UsualNotes(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"presets": p, "top": top, "holds": holds, "usual": usual})
 }
 
 func (s *Server) saveDinePresets(c *gin.Context) {

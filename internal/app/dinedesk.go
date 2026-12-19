@@ -200,6 +200,56 @@ func (a *App) DineTop(ctx context.Context, branchID int64) ([]int64, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
+// UsualNote is a few words staff often write by hand on one item (常写的 under
+// the item note of the dine-in desk, docs/DINE_IN_ORDER_DESIGN.md §14).
+type UsualNote struct {
+	Text string `json:"text"`
+	N    int    `json:"n"`
+}
+
+const (
+	usualDays    = 30 // looked back over
+	usualMin     = 2  // written at least this often
+	usualPerItem = 6  // shown at most
+	usualMaxLen  = 50 // longer parts are not offered
+)
+
+// UsualNotes are what staff wrote by hand on each item at this branch over the
+// last 30 days: lines staff took (the dine-in desk, the delivery desk, their
+// add-ons), each part between commas counted once a line, those written at
+// least twice, the six most often per item. Customers' own words are left
+// out: they may hold a phone number or a name.
+func (a *App) UsualNotes(ctx context.Context, branchID int64) (map[int64][]UsualNote, error) {
+	rows, err := a.DB.Query(ctx, `
+		SELECT item_id, part, n FROM (
+			SELECT item_id, part, n, row_number() OVER (PARTITION BY item_id ORDER BY n DESC, part) AS k FROM (
+				SELECT i.item_id, btrim(p) AS part, count(*) AS n
+				FROM orders o
+				JOIN order_items i ON i.order_id = o.id
+				JOIN order_batches b ON b.id = i.batch_id
+				CROSS JOIN LATERAL regexp_split_to_table(i.note, '[，,]') AS p
+				WHERE o.branch_id = $1 AND o.created_at > now() - make_interval(days => $2)
+					AND (o.channel = 'staff' OR b.source = 'staff')
+					AND i.note <> '' AND i.prep_status <> 'cancelled' AND NOT i.is_gift
+				GROUP BY 1, 2
+			) c WHERE part <> '' AND char_length(part) <= $3 AND n >= $4
+		) r WHERE k <= $5 ORDER BY item_id, k`, branchID, usualDays, usualMaxLen, usualMin, usualPerItem)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]UsualNote{}
+	for rows.Next() {
+		var id int64
+		var u UsualNote
+		if err := rows.Scan(&id, &u.Text, &u.N); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], u)
+	}
+	return out, rows.Err()
+}
+
 // DinePresets are the desk's tap-to-choose lists. A nil list means the
 // built-in defaults, which the page shows in the staff member's language.
 type DinePresets struct {
