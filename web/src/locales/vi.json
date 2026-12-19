@@ -17457,5 +17457,7 @@
  "mz.color_preview":"Trên đơn hàng hiển thị thế này",
  "mz.color_used":"\"{name}\" đang dùng",
  "mz.color_saved":"Đã đổi màu của \"{name}\", nhãn ở mọi nơi đổi theo.",
- "mz.color_hint":"Bấm ô màu trước khu vực để đổi màu. Nhãn khu vực trong đơn hàng, điều phối giao hàng, ứng dụng tài xế và trang đặt giao hàng đều dùng màu này."
+ "mz.color_hint":"Bấm ô màu trước khu vực để đổi màu. Nhãn khu vực trong đơn hàng, điều phối giao hàng, ứng dụng tài xế và trang đặt giao hàng đều dùng màu này.",
+ "ph.of":"Số {country}",
+ "ph.ext":"máy lẻ {ext}"
 }

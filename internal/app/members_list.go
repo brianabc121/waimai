@@ -134,7 +134,7 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 		if n, err := strconv.Atoi(strings.TrimLeft(q, "0")); err == nil && n > 0 && n <= 99999999 {
 			cond = append(cond, "m.member_no = "+arg(n))
 		}
-		if d := onlyDigits(strings.TrimLeft(strings.NewReplacer(" ", "", "-", "").Replace(q), "+0")); d != "" && !f.NameOnly {
+		if d := phoneSearch(q); d != "" && !f.NameOnly {
 			cond = append(cond, "m.phone LIKE "+arg("%"+d+"%"))
 		}
 		where = append(where, "("+strings.Join(cond, " OR ")+")")

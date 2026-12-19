@@ -31,6 +31,8 @@ import AdjustSheet from './checkout/AdjustSheet.vue'
 import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
+import { telHref } from '../dial'
+import { shopPhone } from '../phoneText'
 import './work/strings'
 import { shortStamp, stamp } from '../orders'
 import '../dispatch'
@@ -762,7 +764,7 @@ const guideCard = computed(() => {
                 <td class="order-person">
                   <b v-if="o.customer_name">{{ o.customer_name }}</b>
                   <span v-if="o.member_no" :class="{ 'order-subtext': o.customer_name }">{{ memberNo(o) }}</span>
-                  <span v-if="o.contact_phone || o.customer_phone" class="order-subtext">{{ o.contact_phone || o.customer_phone }}</span>
+                  <span v-if="o.contact_phone || o.customer_phone || o.customer_phone_raw" class="order-subtext">{{ shopPhone(o.contact_phone || o.customer_phone || o.customer_phone_raw) }}</span>
                   <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
                 </td>
                 <td class="order-amount"><b>{{ money(o.totals.total, o.currency) }}</b></td>
@@ -849,7 +851,7 @@ const guideCard = computed(() => {
             <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
             <span v-if="selected.handed_off_at && selected.fulfillment_status !== 'awaiting_handoff'" class="muted small">{{ t('odx.left', { time: hm(selected.handed_off_at, selected.timezone) }) }}</span>
             <span class="detail-rider-links">
-              <a v-if="selected.delivery.rider_phone" class="detail-link quiet" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a>
+              <a v-if="selected.delivery.rider_phone" class="detail-link quiet" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a>
               <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="detail-link" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">
                 <MxIcon name="chat" :size="14" />{{ t('rcd.open_chat') }}</router-link>
               <span v-if="selected.delivery.proof_at" data-testid="proof-row"><a class="detail-link quiet" :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></span>
@@ -860,7 +862,7 @@ const guideCard = computed(() => {
             <div v-else-if="approvedBy" class="banner ok" data-testid="approved-by">{{ approvedBy }}</div>
             <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
             <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
-              <a v-if="selected.delivery.rider_phone" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a></div>
+              <a v-if="selected.delivery.rider_phone" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a></div>
             <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
               <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>
@@ -926,13 +928,14 @@ const guideCard = computed(() => {
                 <div v-if="selected.day_seq" class="detail-card-main" data-testid="detail-seq-day"><b>{{ seqText(selected) }}</b> <span class="small muted">· {{ t('sq.biz_day', { day: (selected.seq_day ?? '').slice(5) }) }}</span></div>
                 <div v-else class="small muted">{{ t('sq.no_seq') }}</div>
               </section>
-              <section v-if="!selected.platform || selected.customer_name" class="detail-card detail-contact">
+              <section v-if="!selected.platform || selected.customer_name || selected.customer_phone_raw" class="detail-card detail-contact">
                 <div class="detail-card-head"><MxIcon name="user" :size="14" /><h4>{{ t('customer') }}</h4></div>
-                <div v-if="contactName(selected) || contactPhone(selected)" class="detail-card-main detail-contact-name" data-testid="order-contact">
+                <div v-if="contactName(selected) || contactPhone(selected) || selected.customer_phone_raw" class="detail-card-main detail-contact-name" data-testid="order-contact">
                   <b v-if="contactName(selected)">{{ contactName(selected) }}</b>
-                  <a v-if="contactPhone(selected)" :href="'tel:' + contactPhone(selected)">{{ contactPhone(selected) }}</a>
+                  <a v-if="contactPhone(selected)" :href="telHref(contactPhone(selected))" data-testid="od-phone">{{ shopPhone(contactPhone(selected)) }}</a>
+                  <span v-else-if="selected.customer_phone_raw" data-testid="od-phone-raw">{{ selected.customer_phone_raw }}</span>
                 </div>
-                <div v-if="selected.contact_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ selected.customer_phone }}</div>
+                <div v-if="selected.contact_phone && selected.customer_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ shopPhone(selected.customer_phone) }}</div>
                 <div v-if="selected.member_no || selected.placed_by" class="detail-contact-meta small muted" :data-testid="selected.order_source ? 'by-staff' : undefined">
                   <span v-if="selected.member_no">{{ t('vo.member_no') }} <b>{{ memberNo(selected) }}</b></span>
                   <span v-if="selected.placed_by">{{ t('vo.placed_by') }} {{ selected.placed_by }}</span>

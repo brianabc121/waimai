@@ -160,10 +160,16 @@ func TestPlatformCoupons(t *testing.T) {
 		Source: "manual", CountryCode: "PH", Province: prov})
 	noErr(t, err)
 	defer func() { _ = a.SetPlatformBatchStatus(ctx, admin, man, "ended") }()
-	res, err := a.IssuePlatform(ctx, admin, man, app.IssueInput{Phones: []string{phone, phone, phone2, "+639000000001"}})
+	// one written as at home (docs/PHONE_CHECK_DESIGN.md §10), one not a
+	// number: said by its line, the others given all the same
+	home := "0" + phone2[3:6] + " " + phone2[6:]
+	res, err := a.IssuePlatform(ctx, admin, man, app.IssueInput{Phones: []string{phone, phone, home, "+639000000001", "", "0917 555 01"}})
 	noErr(t, err)
 	if res.Given != 2 || res.Skipped != 0 || len(res.NotFound) != 1 {
 		t.Fatalf("issue: %+v", res)
+	}
+	if len(res.Bad) != 1 || res.Bad[0].Line != 6 || res.Bad[0].Code != "PHONE_TOO_SHORT" || res.Bad[0].Need != 2 || res.Bad[0].Text != "0917 555 01" {
+		t.Fatalf("bad lines: %+v", res.Bad)
 	}
 	res, err = a.IssuePlatform(ctx, admin, man, app.IssueInput{Phones: []string{phone}})
 	noErr(t, err)

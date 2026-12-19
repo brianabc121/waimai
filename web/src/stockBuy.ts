@@ -13,7 +13,7 @@ export interface SupplierItem {
   factor: number; min_qty: number; main: boolean; last_price: number | null
 }
 export interface Supplier {
-  id: number; name: string; contact: string; phone: string; chat: Chat; chat_id: string; lang: string
+  id: number; name: string; contact: string; phone: string; phone_ext?: string; chat: Chat; chat_id: string; lang: string
   terms: 'cash' | 'month'; terms_days: number; deliver_days: number; order_before: string; min_amount: number; note: string
   market: boolean; archived?: boolean; next_delivery?: string; due?: number; items: SupplierItem[]
   // what is owed by when (月结): late, due within 3 days, the first open receipt's day

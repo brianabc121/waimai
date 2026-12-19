@@ -10,6 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
+import { shopPhone } from '../phoneText'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
@@ -1303,6 +1304,10 @@ const summaryOffers = computed(() => {
 })
 
 function errText(e: unknown): string {
+  if (e instanceof ApiError && isPhoneCheck(e.code) && e.details?.field === 'contact') {
+    // a WhatsApp written as the contact is a number too
+    return `${t('vo.contact')}：${phoneApiText(e, 'whatsapp', store.value?.branch.country_code)}`
+  }
   if (e instanceof ApiError && isPhoneCheck(e.code)) {
     phoneBox.value?.showError(e.code, e.details)
     return phoneApiText(e, 'contact', store.value?.branch.country_code)
@@ -1745,7 +1750,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <div class="memberbox" data-testid="ao-ro">
               <div class="row between"><b>{{ target?.public_no }} · {{ target ? t(target.service_type) : '' }}</b>
                 <span v-if="target?.member_no" class="muted">#{{ pad(target.member_no) }}</span></div>
-              <div>{{ target?.customer_name }} · {{ target?.contact_phone || target?.customer_phone }}</div>
+              <div>{{ target?.customer_name }} · {{ shopPhone(target?.contact_phone || target?.customer_phone) }}</div>
               <div v-if="target?.service_type === 'delivery'"><AddrText :o="target" /></div>
               <div v-if="target?.service_type === 'delivery'" class="small">{{ t('vo.delivery_fee') }}: {{ t('ao.m.fee_same', { s: target.totals.delivery_fee ? m(target.totals.delivery_fee) : t('vo.free') }) }}</div>
               <div class="muted small">{{ t('ao.m.ro') }}</div>

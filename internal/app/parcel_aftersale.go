@@ -44,9 +44,15 @@ func (r *ReturnTo) clean() error {
 	if r.Name == "" || r.Phone == "" || r.Address == "" {
 		return ErrValidation("write who the parcel goes back to, their phone and address")
 	}
-	if len([]rune(r.Name)) > 80 || len([]rune(r.Phone)) > 30 || len([]rune(r.Address)) > 300 {
+	if len([]rune(r.Name)) > 80 || len([]rune(r.Address)) > 300 {
 		return ErrValidation("text too long")
 	}
+	// the seller is in China, where the parcel was bought: a number without its code is Chinese
+	p, err := phoneOf(r.Phone, "CN", forContact)
+	if err != nil {
+		return err
+	}
+	r.Phone = p
 	return nil
 }
 

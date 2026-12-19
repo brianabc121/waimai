@@ -26,6 +26,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/brianabc121/waimai/internal/phone"
 )
 
 // PageHead is what the server says about a public page.
@@ -528,7 +530,7 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.address"), Text: br.Address})
 	}
 	if br.Phone != "" {
-		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.phone"), Text: br.Phone, Href: telHref(br.Phone)})
+		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.phone"), Text: phone.International(br.Phone), Href: telHref(br.Phone)})
 	}
 	// an outlet: its head office brand's page (docs/CHAIN_DESIGN.md §8.3)
 	brandFact, parent := p.brandParent(sf)

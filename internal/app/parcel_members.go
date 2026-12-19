@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/brianabc121/waimai/internal/phone"
 	"github.com/brianabc121/waimai/internal/pricing"
 )
 
@@ -36,11 +37,14 @@ type ParcelAddress struct {
 func addressFor(w *ParcelWarehouse, store, mark string) ParcelAddress {
 	contact := strings.NewReplacer("{store}", store, "{mark}", mark).Replace(w.Contact)
 	addr := w.Address + "（" + mark + "）"
-	full := contact + "，" + w.Phone + "，" + w.Region + " " + addr
+	// the number as it is dialled in the warehouse's country (13800000000):
+	// the sellers' address readers there take it so
+	ph := phone.Local(w.Phone)
+	full := contact + "，" + ph + "，" + w.Region + " " + addr
 	if w.Postcode != "" {
 		full += "，" + w.Postcode
 	}
-	return ParcelAddress{WarehouseID: w.ID, Name: w.Name, Contact: contact, Phone: w.Phone, Region: w.Region, Address: addr,
+	return ParcelAddress{WarehouseID: w.ID, Name: w.Name, Contact: contact, Phone: ph, Region: w.Region, Address: addr,
 		Postcode: w.Postcode, Full: full}
 }
 

@@ -3,7 +3,10 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, patch, post, put } from '../api'
 import { brandsHere, multiBrand } from '../brands'
 import { money, pick, t, toMinor } from '../i18n'
-import { can, currentRole, isOwner, sellsParcel, session } from '../session'
+import { shopPhone } from '../phoneText'
+import { can, currentRole, isOwner, sellsParcel, session, storeCountry } from '../session'
+import { isPhoneCheck, phoneApiText } from '../phoneMsg'
+import PhoneInput from './PhoneInput.vue'
 import '../perms'
 import type { Post, StaffMember, Station } from '../types'
 import '../officeStrings'
@@ -48,8 +51,11 @@ async function load() {
 }
 onMounted(() => load().catch(e => (error.value = (e as Error).message)))
 
+// the person's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 const errText = (e: unknown) => {
   const code = e instanceof ApiError ? e.code : ''
+  if (e instanceof ApiError && isPhoneCheck(code)) { phoneBox.value?.showError(code, e.details); return phoneApiText(e, 'contact', storeCountry()) }
   // one's own password is changed with the one had now, counted like a sign-in
   if (code === 'BAD_PASSWORD') return t('lg.bad_password')
   if (code === 'ACCOUNT_LOCKED') return t('ts.locked')
@@ -168,6 +174,7 @@ function toggleAct(a: string) {
   f.acts = f.acts.includes(a) ? f.acts.filter(x => x !== a) : STAFF_ACTS.filter(x => x === a || f.acts.includes(x))
 }
 function save() {
+  if (f.phone && phoneBox.value && !phoneBox.value.check()) return
   const posts = [...f.stations.map(id => ({ kind: 'station', station_id: id })), ...(f.packing ? [{ kind: 'packing' }] : []), ...(f.rider ? [{ kind: 'rider' }] : []),
     ...f.customs.map(id => ({ kind: 'custom', custom_post_id: id })),
     ...(f.warehouse ? [{ kind: 'warehouse', warehouse_id: f.wh || null, partner: f.partner }] : []),
@@ -253,7 +260,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
               <tr v-for="m in shown" :key="m.id" :class="{ off: !m.active }" :data-staff="m.username">
                 <td><span class="who"><span class="av" :style="{ background: m.active ? colors[m.id % colors.length] : '#b9aa9a' }">{{ m.display_name.slice(0, 1) }}</span>
                   <span><b class="ox-strong">{{ m.display_name }}</b><span class="muted small uname">{{ m.username }}<template v-if="m.id === session.user?.id"> · {{ t('st.you') }}</template></span></span></span></td>
-                <td>{{ m.phone || '—' }}</td>
+                <td>{{ shopPhone(m.phone) || '—' }}</td>
                 <td data-col="posts">
                   <span v-for="p in m.posts" :key="p.kind + (p.station_id ?? '') + (p.custom_post_id ?? '')" class="post" :class="p.kind">{{ postName(p) }}</span>
                   <span v-if="!m.posts.length" class="post none">{{ t('st.no_posts') }}</span></td>
@@ -283,7 +290,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
         <div v-if="f.error" class="banner bad" data-testid="staff-error">{{ f.error }}</div>
         <div class="two">
           <label class="field"><span>{{ t('display_name') }}</span><input v-model="f.display_name" name="display_name" required /></label>
-          <label class="field"><span>{{ t('phone') }}</span><input v-model="f.phone" name="phone" inputmode="tel" /></label>
+          <div class="pfield"><span>{{ t('phone') }}</span><PhoneInput ref="phoneBox" v-model="f.phone" :country="storeCountry()" :label="t('phone')" :input-attrs="{ name: 'phone' }" testid="staff-phone" /></div>
           <label v-if="f.role !== 'owner'" class="field" :title="t('rq.staff.hired_hint')"><span>{{ t('rq.staff.hired') }}</span><input v-model="f.hired" name="hired_on" type="date" data-testid="staff-hired" /></label>
           <label class="field"><span>{{ t('st.username') }}</span><input v-model="f.username" name="username" required autocapitalize="none" /></label>
           <label v-if="!f.id" class="field"><span>{{ t('st.password') }}</span><input v-model="f.password" name="password" type="password" required minlength="8" autocomplete="new-password" /></label>

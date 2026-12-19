@@ -104,7 +104,7 @@ func pushedOrder(t *testing.T, no string) int64 {
 // 36.00, the store's 50.00, Grab's 20.00, the customer paid 376.00.
 func (f *pushFixture) kfs1(no string, paid int64) app.PushInput {
 	return app.PushInput{PlatformOrderNo: no, Platform: "grab", ShopRef: f.shop, Currency: "PHP",
-		Customer: app.PushCustomer{Name: "J*** D."},
+		Customer: app.PushCustomer{Name: "J*** D.", Phone: "+63 917 *** 4567 ext 12"},
 		Items: []app.PushLine{{Ref: "g-778", Code: "A12", Name: "辣子鸡", Qty: 2, UnitPrice: i64p(20500),
 			Options: []app.PushOption{{Code: "S2", Name: "大份", Qty: 1}}, Note: "少辣"},
 			{Ref: "g-901", Code: "D03", Name: "矿泉水", Qty: 1, UnitPrice: i64p(3600)}},
@@ -140,6 +140,13 @@ func TestPlatformPushAtPlatformPrices(t *testing.T) {
 	noErr(t, err)
 	id := pushedOrder(t, r.OrderID)
 	checked(t, "KF-S1 推单", id)
+	// the number as it came, not refused for being hidden in part, and not
+	// the order's customer_phone (docs/PHONE_CHECK_DESIGN.md §10)
+	var ph, raw, contact string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT customer_phone, customer_phone_raw, contact_phone FROM orders WHERE id=$1`, id).Scan(&ph, &raw, &contact))
+	if ph != "" || raw != "+63 917 *** 4567 ext 12" || contact != "" {
+		t.Fatalf("pushed phone: %q, raw %q, contact %q", ph, raw, contact)
+	}
 	// KF-S1 by hand: 446.00 of goods, the store's 50.00 as 45.96 / 4.04, tax
 	// 42.43 as 39.01 / 3.42, paid 376.00; commission 30% × 396.00 = 118.80,
 	// payout 277.20
@@ -252,10 +259,17 @@ func TestPlatformPushAmountMismatch(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	moneyKey(t, f.s.branchID, 100000) // someone listens: the event is written
 	no := uniq("GF-")
-	r, err := a.PushOrder(ctx, f.partner, f.kfs1(no, 37550), nil)
+	in := f.kfs1(no, 37550)
+	in.Customer.Phone = "0917 123 4567" // one that reads as a number: also the number to call (Q9)
+	r, err := a.PushOrder(ctx, f.partner, in, nil)
 	noErr(t, err)
 	id := pushedOrder(t, r.OrderID)
 	checked(t, "KF-S2 金额不符", id)
+	var ph, contact string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT customer_phone, contact_phone FROM orders WHERE id=$1`, id).Scan(&ph, &contact))
+	if ph != "" || contact != "+639171234567" {
+		t.Fatalf("pushed phone that reads: customer %q, contact %q", ph, contact)
+	}
 	if r.AmountCheck != "mismatch" || r.OurTotal != 37600 || r.PlatformPaid != 37550 || r.Difference != 50 || r.Total != 37600 ||
 		r.Commission != 11880 || r.Payout != 27720 {
 		t.Fatalf("KF-S2: %+v", r)

@@ -591,7 +591,7 @@ const nsStoreOrder = `ORDER BY (b.open_requested_at IS NOT NULL AND b.opened_at 
 const newStoreListSQL = `FROM merchants m
 	JOIN LATERAL (SELECT * FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL ` + nsStoreOrder + ` LIMIT 1) b ON true
 	WHERE m.source = 'self' AND m.deleted_at IS NULL
-		AND ($1 = '' OR m.name ILIKE $1 OR m.contact_phone ILIKE $1 OR b.name ILIKE $1 OR b.slug ILIKE $1)`
+		AND ($1 = '' OR m.name ILIKE $1 OR (length($P) >= 3 AND m.contact_phone LIKE '%' || $P || '%') OR b.name ILIKE $1 OR b.slug ILIKE $1)`
 
 const (
 	nsFlagged   = `EXISTS (SELECT 1 FROM merchant_flags f WHERE f.merchant_id = m.id AND f.cleared_at IS NULL)`
@@ -612,7 +612,7 @@ func (a *App) AdminNewStores(ctx context.Context, f NewStoreFilter) (*NewStoreLi
 	default:
 		return nil, ErrValidation("show must be flagged, opened, preparing, requested or reviewed")
 	}
-	pat := like(f.Q)
+	pat, ph := like(f.Q), phoneSearch(f.Q)
 	out := &NewStoreList{Items: []NewStoreRow{}}
 	var all, flagged, opened, preparing, requested, reviewed, todo int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+newStoreSQL+`),
@@ -621,7 +621,7 @@ func (a *App) AdminNewStores(ctx context.Context, f NewStoreFilter) (*NewStoreLi
 		count(*) FILTER (WHERE `+newStoreSQL+` AND b.opened_at IS NULL),
 		count(*) FILTER (WHERE `+nsRequested+`),
 		count(*) FILTER (WHERE `+nsReviewed+`),
-		count(*) FILTER (WHERE (`+newStoreSQL+` AND `+nsFlagged+`) OR `+nsRequested+`) `+newStoreListSQL, pat).
+		count(*) FILTER (WHERE (`+newStoreSQL+` AND `+nsFlagged+`) OR `+nsRequested+`) `+strings.ReplaceAll(newStoreListSQL, "$P", "$2"), pat, ph).
 		Scan(&all, &flagged, &opened, &preparing, &requested, &reviewed, &todo); err != nil {
 		return nil, err
 	}
@@ -636,9 +636,9 @@ func (a *App) AdminNewStores(ctx context.Context, f NewStoreFilter) (*NewStoreLi
 	limit, offset := f.limitOffset()
 	// those with a warning sign first, then those waiting to open, then the
 	// ones that opened last
-	rows, err := a.DB.Query(ctx, `SELECT m.id, b.id `+newStoreListSQL+` AND `+newStoreShow+`
+	rows, err := a.DB.Query(ctx, `SELECT m.id, b.id `+strings.ReplaceAll(newStoreListSQL, "$P", "$5")+` AND `+newStoreShow+`
 		ORDER BY `+nsFlagged+` DESC, `+nsRequested+` DESC, b.opened_at DESC NULLS LAST, m.id DESC
-		LIMIT $3 OFFSET $4`, pat, f.Show, limit, offset)
+		LIMIT $3 OFFSET $4`, pat, f.Show, limit, offset, ph)
 	if err != nil {
 		return nil, err
 	}

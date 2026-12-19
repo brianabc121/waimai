@@ -6,6 +6,7 @@
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../api'
 import { money, t, toMinor } from '../i18n'
+import { shopPhone } from '../phoneText'
 import { addrText } from '../place'
 import type { Order } from '../types'
 import '../dispatch'
@@ -93,7 +94,7 @@ async function send() {
           <input v-model="fee" class="input fee" inputmode="decimal" placeholder="0.00" data-testid="dp-courier-fee"></label>
         <div class="cr-card">
           <div><ZoneTag v-if="order.zone_name" class="d-zone" :name="order.zone_name" :color="order.zone_color" /> <b>{{ order.address_line }}</b><template v-if="order.address_unit"> · {{ t('of.address_unit') }} {{ order.address_unit }}</template></div>
-          <div class="muted small">{{ order.customer_name }} · {{ order.contact_phone || order.customer_phone }} ·
+          <div class="muted small">{{ order.customer_name }} · {{ shopPhone(order.contact_phone || order.customer_phone) }} ·
             <span class="d-paid">{{ t('dsp.paid') }}</span></div>
           <button type="button" class="lnk" data-testid="dp-courier-copy" @click="copy">{{ copied ? t('dsp.cr.copied') : t('dsp.cr.copy') }}</button>
         </div>
