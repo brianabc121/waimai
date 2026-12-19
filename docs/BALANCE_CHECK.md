@@ -1119,6 +1119,7 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 | 改派给 Juan，再备 45.00 | 不记 | **0** | **−100.00** | **100.00** |
 
 - 最后：−100.00 + 100.00 + 0 = **0**；每一步 `checked`，最后 `walletClean`
+- 配送中“完成”（PRICING_CHECK.md 样例 PS-S9、PS-S10、PS-S11）同一个 J：送到收齐、没送到、实交对不上，备零钱交回、收的钱核款都只动钱箱，顾客店铺余额一直 **0**（`TestPricingSamplePSS9_FinishAll`、`TestPricingSamplePSS10_FinishOneFailed`、`TestPricingSamplePSS11_FinishDiff` 每步 `checked`，最后 `walletClean`）
 
 ## 5. 运行时的保护（不靠测试也成立的）
 
