@@ -198,20 +198,31 @@ step(`new member ${no}, phone, source and address filled`)
 // place it: the confirmation is shown and copied
 await page.click(tid('mo-place'))
 await page.waitForSelector(tid('mo-done'))
+// only the title (store, order number) and three lines: total, address, link (brian 2026-12-20)
+const head = (await page.locator(`${tid('mo-done')} h2`).innerText()).trim()
 const msg = await page.locator(tid('mo-done-text')).innerText()
-const orderNo = (await text(page, `${tid('mo-done')} h2`)).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
-for (const want of ['订单确认', 'B1 卤肉饭 ×2', '微辣', '加九层塔 ×2', '地址：2621 Zamora St, Pasay', '/o/']) {
-  if (!msg.includes(want)) throw new Error(`confirmation lacks ${want}:\n${msg}`)
-}
+const orderNo = head.match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
+if (!/^【.+】订单确认 /.test(head)) throw new Error('confirmation title: ' + head)
+const rows = msg.trim().split('\n')
+expect(rows.length, 3, 'confirmation lines:\n' + msg)
+if (!/^订单总价：₱[0-9,.]+$/.test(rows[0])) throw new Error('confirmation total: ' + rows[0])
+if (!rows[1].startsWith('地址：') || !rows[1].includes('2621 Zamora St, Pasay')) throw new Error('confirmation address: ' + rows[1])
+if (!/^在线查看订单：https?:\/\/.+\/o\/.+/.test(rows[2])) throw new Error('confirmation link: ' + rows[2])
+for (const no of ['卤肉饭', '包装费', '配送费', '货到付款']) if (msg.includes(no)) throw new Error(`confirmation still has ${no}:\n${msg}`)
 const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
-expect(clip, msg, 'copied text')
+expect(clip, msg.trim(), 'copied text')
+// two buttons only: 复制告诉客户 copies the three lines again, 确认 clears the page
+expect(await page.locator(`${tid('mo-done')} button, ${tid('mo-done')} a`).allInnerTexts().then(b => b.join('|')), '复制告诉客户|确认', 'popup buttons')
+await page.evaluate(() => navigator.clipboard.writeText('—'))
+await page.click(tid('mo-copy-tell'))
+await page.waitForFunction(want => navigator.clipboard.readText().then(c => c === want), msg.trim())
 await shot('manual-order-done')
-step('order placed; the confirmation is copied')
+step('order placed; the confirmation is copied, and again with 复制告诉客户')
 
-// next order: Enter clears the page
-await page.keyboard.press('Enter')
+// 确认 clears the page (Enter does the same elsewhere in these tests)
+await page.click(tid('mo-next'))
 await page.waitForSelector(tid('mo-done'), { state: 'detached' })
-expect(await page.locator(tid('mo-line')).count(), 0, 'lines after "next order"')
+expect(await page.locator(tid('mo-line')).count(), 0, 'lines after 确认')
 
 // find the member again by number
 await page.fill(tid('mo-member'), String(Number(no)))

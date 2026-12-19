@@ -79,6 +79,8 @@ step(`item taken off: the order page says ${(owed / 100).toFixed(2)} goes back o
 // ---- cancelled: all of it goes back, recorded from the order page ----
 await page.click(tid('detail-more'))
 await page.click(tid('cancel-order'))
+await page.fill(`${tid('reason-sheet')} textarea`, '顾客不要了')
+await page.click(tid('reason-go'))
 await page.locator('#desk-order-detail').waitFor({ state: 'hidden' })
 await page.click('.seg button:nth-child(2)')
 await page.click(`.ord:has-text("${o.public_no}")`)

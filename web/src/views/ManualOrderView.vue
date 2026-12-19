@@ -873,7 +873,6 @@ const hintParts = (h: AddressHint) => addrParts({ address_line: h.line, place_na
 const viewLink = (lat: number | null, lng: number | null, placeId = '') => lat != null && lng != null ? googleMapsLink(lat, lng, placeId) : ''
 const later = (fn: () => void) => setTimeout(fn, 150)
 const closeHints = () => later(() => (hintsOpen.value = false))
-const origin = location.origin
 function picked(p: Picked) {
   // the map opened on the pin and was confirmed as it was: it is still whoever's it was
   const same = f.lat != null && f.lng != null && !!f.pin && metres([f.lat, f.lng], [p.lat, p.lng]) < 3
@@ -1314,11 +1313,11 @@ function errText(e: unknown): string {
 }
 
 // ---------- copying ----------
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); return } catch { /* fall back below */ }
+async function copy(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true } catch { /* fall back below */ }
   const ta = document.createElement('textarea')
   ta.value = text; document.body.appendChild(ta); ta.select()
-  try { document.execCommand('copy') } finally { ta.remove() }
+  try { return document.execCommand('copy') } catch { return false } finally { ta.remove() }
 }
 const toast = ref('')
 function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value === s) toast.value = '' }, 2200) }
@@ -1328,22 +1327,15 @@ function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value 
 const sender = () => brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
 const codeOf = (id: number) => items.value.find(x => x.id === id)?.code ?? ''
 
-// The message for the customer once the order is placed: the order itself.
+// The popup once the order is placed (brian 2026-12-20, only these): its
+// title is whose order and its number; what is copied for the customer is the
+// total, where it goes (or the pickup code) and the link to the order online.
+// The lines, fees and payment are on that page.
+function doneTitle(o: Order): string { return t('vo.msg.head', { store: sender(), no: o.public_no }) }
 function message(o: Order, token?: string): string {
-  const out = [t('vo.msg.head', { store: sender(), no: o.public_no })]
-  for (const i of o.items.filter(i => i.prep_status !== 'cancelled')) {
-    const extra = [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name), i.note].filter(Boolean).join('，')
-    out.push(`${codeOf(i.item_id) ? codeOf(i.item_id) + ' ' : ''}${giftMark(i.gift)}${i.name}${extra ? `（${extra}）` : ''} ×${i.qty}　${m(i.line_total)}`)
-  }
-  const tt = o.totals
-  out.push(t('vo.msg.fees', { p: m(tt.packaging_fee), d: tt.discount ? '−' + m(tt.discount) : '—',
-    f: o.service_type === 'pickup' ? '—' : tt.delivery_fee ? m(tt.delivery_fee) : t('vo.free') }))
-  // paid online already: the message says so, not "cash on delivery" (review 5b80f72 F02-12)
-  const paid = o.pay_type === 'online' || o.payment_status === 'paid'
-  out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : o.service_type === 'pickup' ? 'pay_at_pickup' : 'cod') }))
+  const out = [t('vo.msg.total', { s: m(o.totals.total) })]
   if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
   else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
-  if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
   if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
   return out.join('\n')
 }
@@ -1432,7 +1424,8 @@ const placing = ref(false)
 // Pressing again with nothing changed is the same request: after a lost
 // answer it finds the order the first try made instead of making another.
 const placeKeys = stableKey(), addonKeys = stableKey()
-const done = ref<{ order: Order; token: string; text: string } | null>(null)
+// text: what is copied for the customer; title: the new order's popup title
+const done = ref<{ order: Order; token: string; text: string; title?: string } | null>(null)
 // placing stays on through a second try (sold anyway): the button is not
 // pressable again half way (review 5b80f72 F02-25)
 async function place() {
@@ -1457,8 +1450,9 @@ async function placeNew(): Promise<void> {
     void loadStaffMemory() // what was written just now is a tap away next time
     if (adjust.value) approval.value = ''
     const text = message(r.order, r.access_token)
-    done.value = { order: r.order, token: r.access_token, text }
-    await copy(text)
+    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order) }
+    // copied at once as before; 复制告诉客户 copies it again
+    if (await copy(text)) flash(t('vo.copied'))
   } catch (e) {
     if (forceAgain(e)) return placeNew()
     error.value = errText(e)
@@ -1505,6 +1499,9 @@ function addonMessage(o: Order, seq: number, token: string): string {
   out.push(t(o.service_type === 'pickup' ? 'ao.msg.total_p' : 'ao.msg.total_d', { s: m(o.totals.total), o: m(b?.total_before ?? o.totals.total) }))
   if (token) out.push(t('ao.msg.link', { s: `${location.origin}/o/${token}` }))
   return out.join('\n')
+}
+async function copyTell() {
+  if (done.value && await copy(done.value.text)) flash(t('vo.copied'))
 }
 function next() {
   done.value = null
@@ -2063,15 +2060,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </div>
     <div v-else-if="done" class="sheet-mask center">
+      <!-- only the title, what the customer is told, and two buttons (brian 2026-12-20) -->
       <div class="modal" data-testid="mo-done">
-        <h2>{{ t('vo.done_title', { no: done.order.public_no }) }}</h2>
-        <div class="muted">{{ done.order.acceptance_status === 'accepted' ? t('vo.done_accepted') : t('vo.done_pending') }}</div>
-        <pre class="copytext" data-testid="mo-done-text">{{ done.text }}</pre>
+        <h2>{{ done.title }}</h2>
+        <!-- the link carries on after its label rather than starting a line of its own -->
+        <div class="copytext" data-testid="mo-done-text">
+          <div v-for="(l, i) in done.text.split('\n')" :key="i" :class="{ link: l.includes('://') }">{{ l }}</div>
+        </div>
         <div class="row wrap" style="justify-content:flex-end;margin-top:14px">
-          <a class="btn" :href="`/ticket/${done.order.id}`" target="_blank">{{ t('vo.print') }}</a>
-          <button class="btn" @click="copy(`${origin}/o/${done.token}`); flash(t('vo.copied'))">{{ t('vo.copy_link') }}</button>
-          <button class="btn" @click="copy(done.text); flash(t('vo.copied'))">{{ t('vo.copy_again') }}</button>
-          <button class="btn primary" data-testid="mo-next" @click="next">{{ t('vo.next') }}</button>
+          <button class="btn" data-testid="mo-copy-tell" @click="copyTell">{{ t('vo.copy_tell') }}</button>
+          <!-- clears the page for the next order, nothing else (Enter does the same) -->
+          <button class="btn primary" data-testid="mo-next" @click="next">{{ t('vo.done_ok') }}</button>
         </div>
       </div>
     </div>
@@ -2408,8 +2407,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .sheet-mask.center { display: grid; place-items: center; }
 .modal { width: 520px; max-width: calc(100vw - 32px); background: var(--paper); border-radius: 14px; padding: 22px 24px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
 .modal h2 { margin: 0 0 4px; font-size: 19px; }
+.copytext .link { word-break: break-all; }
 .copytext { background: #fff; border: 1px solid var(--edge); border-radius: 10px; padding: 12px 14px; line-height: 1.7; font-size: 13.5px; margin: 12px 0 0; white-space: pre-wrap; font-family: inherit; max-height: 50vh; overflow: auto; }
-.toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: #18794e; color: #fff; padding: 8px 18px; border-radius: 999px; font-weight: 700; z-index: 60; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
+.toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: #18794e; color: #fff; padding: 8px 18px; border-radius: 999px; font-weight: 700; z-index: 61; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
 /* the map opens over the items, the customer stays in sight (docs/MANUAL_ADDRESS_DESIGN.md §8) */
 .order { position: relative; }
 .mo-picker { position: absolute; inset: 0; z-index: 8; background: #fff; }
