@@ -267,7 +267,8 @@ await api(riders.rider1, 'POST', `/rider/tasks/${taskA2}/fail`, { reason: 'nobod
 await row(A).and(desk.locator('[data-col=mid]')).waitFor()
 step(`rider1 back: ${C.public_no} confirmed delivered at the desk; ${A.public_no} sent again with rider1; the card's hand-in took the cash he held with one tap (counted wrong first: refused), ${A.public_no} on the road untouched`)
 
-// ---- an outside courier: only an order with nothing to collect at the door (PS5), the fee kept apart ----
+// ---- an outside courier: only an order with nothing to collect at the door (PS5); the platform, the rider and the
+// link typed by the staff, the fee may be left out and is kept apart (docs/DISPATCH_DESIGN.md §23) ----
 const opts = await api(desk, 'GET', `/merchant/branches/${bid}/pay-options`)
 expect(opts.channels.length, 'the store takes an online payment')
 const E = (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
@@ -281,13 +282,23 @@ await row(F).and(desk.locator('[data-col=mid]')).waitFor()
 // two orders a few doors apart, nobody has them yet: marked as on the way of each other
 await row(E).locator(tid('dp-near')).waitFor()
 expect(await desk.locator(tid('dp-courier')).isDisabled(), 'nothing picked: no courier')
-await row(E).locator('input[type=checkbox]').check()
+// only an order with cash at the door picked: why it cannot go, one line, and a button to close; no form
 await row(F).locator('input[type=checkbox]').check()
 await desk.click(tid('dp-courier'))
 const cr = desk.locator(tid('dp-courier-sheet'))
 await cr.locator(`${tid('dp-courier-unpaid')}:has-text("${F.public_no}")`).waitFor()
-await cr.locator('[data-service=Lalamove]').click()
-await cr.locator(tid('dp-courier-ref')).fill(`LLM-${uniq}`)
+expect(!(await cr.locator(tid('dp-courier-go')).count()) && !(await cr.locator(tid('dp-courier-name')).count()),
+  'nothing can go: no form, no send button')
+await desk.screenshot({ path: `${SHOTS}/dsp-10a-courier-none.png` })
+await cr.locator(tid('dp-courier-close')).click()
+await cr.waitFor({ state: 'detached' })
+await row(E).locator('input[type=checkbox]').check()
+await desk.click(tid('dp-courier'))
+await cr.locator(`${tid('dp-courier-unpaid')}:has-text("${F.public_no}")`).waitFor()
+// the platform is any name typed (no list), the rider as typed
+expect(await cr.locator(tid('dp-courier-go')).isDisabled(), 'no platform typed: cannot send')
+await cr.locator(tid('dp-courier-name')).fill('Lalamove')
+await cr.locator(tid('dp-courier-rider')).fill(`Rico 0917 ${uniq}`)
 await cr.locator(tid('dp-courier-fee')).fill('95')
 await cr.locator(tid('dp-courier-track')).fill('https://share.lalamove.com/e2e')
 // the bag handed to the courier: its ticket's 3 digits first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
@@ -300,10 +311,12 @@ await cr.waitFor({ state: 'detached' })
 await row(E).and(desk.locator('[data-col=right]')).waitFor()
 const crGroup = desk.locator('[data-courier=Lalamove]')
 await crGroup.waitFor()
-await row(E).locator(`${tid('dp-courier-ref')}:has-text("LLM-${uniq}")`).waitFor()
+await row(E).locator(`${tid('dp-courier-rider')}:has-text("Rico 0917 ${uniq}")`).waitFor()
 await row(F).and(desk.locator('[data-col=mid]')).waitFor()
 let b2 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
-expect(b2.couriers[E.id] && b2.couriers[E.id].fee === 9500 && b2.couriers[E.id].service === 'Lalamove', `the courier and its fee are kept: ${JSON.stringify(b2.couriers)}`)
+expect(b2.couriers[E.id] && b2.couriers[E.id].fee === 9500 && b2.couriers[E.id].service === 'Lalamove' && b2.couriers[E.id].rider === `Rico 0917 ${uniq}`,
+  `the courier, its rider and its fee are kept: ${JSON.stringify(b2.couriers)}`)
+expect((b2.courier_names || []).includes('Lalamove'), `the platform is offered next time: ${JSON.stringify(b2.courier_names)}`)
 await desk.screenshot({ path: `${SHOTS}/dsp-11-courier-road.png` })
 // the courier's app says delivered: tap it, nothing collected, no cash anywhere
 await row(E).locator(tid('dp-courier-done')).click()
@@ -316,7 +329,7 @@ const refused = await desk.evaluate(async ([id, digits]) => (await fetch(`/api/v
   headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' }, body: JSON.stringify({ service: 'Lalamove', fee: 0, check_digits: digits }) })).json(),
   [F.id, F.order_no.slice(-3)])
 expect(refused.error?.code === 'NOT_PAID', 'an order with cash to collect never goes with a courier: ' + JSON.stringify(refused))
-step(`${E.public_no} (paid) sent with Lalamove, fee ₱95 kept apart, delivered with one tap; ${F.public_no} (cash at the door) refused`)
+step(`${F.public_no} alone (cash at the door): only why, no form; ${E.public_no} (paid) sent with a typed platform and rider, fee ₱95 kept apart, delivered with one tap; ${F.public_no} refused by the server too`)
 
 // ---- how busy the kitchen is: moves the time customers see, never the money (PS7) ----
 await settings.click()

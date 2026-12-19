@@ -651,14 +651,17 @@ export interface DispatchBoard {
   due_mid: number; due_right: number
   // outside couriers on the way by order (PS5); packed orders on the same way as another (Q7); how busy (Q14)
   couriers: Record<string, CourierJob> | null; near: Record<string, NearOrder> | null; busy: DispatchBusy
+  // the courier platforms the store typed before, the last first (§23)
+  courier_names?: string[] | null
   // the riders' change float (LQ8)
   float: FloatSettings
 }
 // A try at the counter that named the bag of another order (docs/HANDOFF_CHECK_DESIGN.md §6.2): bag is
 // whose bag it was, for the order it was typed for (none from the rider's list).
 export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by: string; typed: string; bag: HandoffOrder; for?: HandoffOrder }
-// An order sent with an outside courier (§20): the fee is for reference only (PS5).
-export interface CourierJob { id: number; order_id: number; service: string; ref: string; track_url: string; fee: number
+// An order sent with an outside courier (§20, §23): the platform's name and who came for it as the staff typed
+// them; the fee (0 when not typed) is for reference only (PS5).
+export interface CourierJob { id: number; order_id: number; service: string; rider: string; track_url: string; fee: number
   currency: string; status: 'active' | 'done' | 'cancelled'; note: string; created_at: string; ended_at: string | null }
 // Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).
 export interface NearOrder { with: number; no: string; zone: boolean; m: number }

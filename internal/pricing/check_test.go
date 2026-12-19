@@ -407,6 +407,11 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"PS-S4 E 货到付款，不能交跑腿", Input{
 			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S8 (rule PS5, docs/DISPATCH_DESIGN.md §23): the platform, the rider and the link are typed, the fee
+		// left out: H 207.00 + 49.00 = 256.00 paid online costs the same with any courier, no fee or 60.00.
+		{"PS-S8 H 在线付清，交自己写的平台", Input{
+			Lines: []Line{{Key: "h", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S6 (rule PS7): very busy is +30 minutes; the same cart costs the same, 330.00 + 49.00.
 		{"PS-S6 很忙：时间多 30 分钟，钱一样", Input{
 			Lines: []Line{{Key: "a", Amount: 33000}}, Fees: Fees{Delivery: 4900}},
