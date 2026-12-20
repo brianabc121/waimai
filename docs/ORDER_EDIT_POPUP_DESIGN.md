@@ -1,6 +1,6 @@
 # 订单详情“改资料”移进卡片 · 优化方案 v0.1
 
-> **状态（2026-12-20）：只有方案**，等 brian 看效果图定 Q1–Q7 · 效果图 [mockups/order-edit-popup-screens/](mockups/order-edit-popup-screens/)，原型 [mockups/order-edit-popup-prototype/](mockups/order-edit-popup-prototype/)（`node render.cjs` 出图）· 全部文档见[总目录](README.md)。
+> **状态（2026-12-20）：只有方案**（PR #552），等 brian 看效果图定 Q1–Q7 · 效果图 [mockups/order-edit-popup-screens/](mockups/order-edit-popup-screens/)，原型 [mockups/order-edit-popup-prototype/](mockups/order-edit-popup-prototype/)（`node render.cjs` 出图）· 全部文档见[总目录](README.md)。
 >
 > 只改店员后台的入口和样子，不动改资料的规则、算钱和接口（Q5 只多读一个数）。改资料本身的规则见 [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md)。
 
