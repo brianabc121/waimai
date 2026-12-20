@@ -1,0 +1,52 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "tablet",
+  "version": "1.0.0",
+  "sdk": "^1.1",
+  "name": {
+    "zh": "平板点单",
+    "en": "Tablet"
+  },
+  "summary": {
+    "zh": "给店里的平板和扫码点单：横屏左边分类、中间大图、右边“本次下单”一直开着，点完直接下单送厨；正餐、火锅",
+    "en": "For the tablets on the tables and ordering by QR: categories down the side, big pictures in the middle and this round always open beside them, sent to the kitchen from there; for restaurants and hot pot"
+  },
+  "author": "河马官方",
+  "builtin": true,
+  "fit": [
+    "full"
+  ],
+  "channels": [
+    "ipad",
+    "qr"
+  ],
+  "kinds": [
+    "goods"
+  ],
+  "needs": {
+    "item_photos": 6
+  },
+  "fonts": [
+    "system",
+    "rounded"
+  ],
+  "presets": [
+    "wood",
+    "stone"
+  ],
+  "settings": [
+    {
+      "id": "hot",
+      "type": "toggle",
+      "default": true
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": []
+    }
+  },
+  "sections": {},
+  "migrate": {}
+}

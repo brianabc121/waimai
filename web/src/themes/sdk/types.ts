@@ -83,9 +83,11 @@ export interface ItemDeal { label: string; kind: 'percent' | 'second'; price: nu
 // an offer of the store: on the whole order (amount_off, percent_off,
 // free_delivery) or on items (onItems: dish_percent, dish_second…); label is
 // its rule in words; liveNow false: not running at this hour; hours: every
-// day's hours, as words ("" for all day); endsAt: ISO
+// day's hours, as words ("" for all day); daily (SDK 1.1): the same hours as
+// 'HH:MM' in the store's time zone, a to before the from being the next
+// day's, null for all day; endsAt: ISO
 export interface Deal { id: number; name: string; label: string; kind: string; onItems: boolean
-  threshold: number; liveNow: boolean; hours: string; endsAt: string | null }
+  threshold: number; liveNow: boolean; hours: string; daily: { from: string; to: string } | null; endsAt: string | null }
 
 export interface Media { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster: string; title: string }
 

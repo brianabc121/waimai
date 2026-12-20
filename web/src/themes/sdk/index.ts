@@ -20,7 +20,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.0.0'
+export const SDK_VERSION = '1.1.0'
 
 // ---- reading the store ----
 
@@ -148,13 +148,19 @@ function dealOf(p: Promotion, cur: string): ItemDeal {
   return { label: dishTag(p, cur, platformT), kind: p.kind === 'dish_second' ? 'second' : 'percent', price: null }
 }
 
+// a promotion's hours each day, when it is not all day
+function dailyOf(p: Promotion): Deal['daily'] {
+  const from = (p.daily_start ?? '').slice(0, 5), to = (p.daily_end ?? '').slice(0, 5)
+  return from && to && from !== to ? { from, to } : null
+}
+
 // useDeals is the store's offers (推荐): all of them for the cart's service
 // (the store card's chips), those on the whole order, and an item's.
 export function useDeals() {
   const sh = useShell()
   const all = computed<Deal[]>(() => sh.promos.value.map(p => ({
     id: p.id, name: mn(p), label: promoLabel(p, sh.currency.value), kind: p.kind, onItems: isDishPromo(p),
-    threshold: p.threshold, liveNow: p.live_now !== false, hours: promoHours(p, platformT), endsAt: p.ends_at })))
+    threshold: p.threshold, liveNow: p.live_now !== false, hours: promoHours(p, platformT), daily: dailyOf(p), endsAt: p.ends_at })))
   const orderDeals = computed(() => all.value.filter(d => d.kind === 'amount_off' || d.kind === 'percent_off' || d.kind === 'free_delivery'))
   const itemDeal = (id: number) => { const p = dishPromoOf(sh.livePromos.value, id); return p ? dealOf(p, sh.currency.value) : null }
   const ok = (it: Item) => sh.orderable(it)

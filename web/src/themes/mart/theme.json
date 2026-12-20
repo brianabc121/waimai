@@ -1,0 +1,108 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "mart",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "name": {
+    "zh": "超市货架",
+    "en": "Mart"
+  },
+  "summary": {
+    "zh": "顾客是来找东西的：搜索第一、分类宫格、今天特价和我常买几排货架横滑、三列小卡，规格写在名字下面；超市、便利店、生鲜",
+    "en": "For customers who come to find things: search first, a grid of categories, shelves of today's deals and their usual buys, goods three a row with their size under the name; for supermarkets, convenience stores and fresh food"
+  },
+  "author": "河马官方",
+  "builtin": true,
+  "fit": [
+    "mart"
+  ],
+  "channels": [
+    "delivery"
+  ],
+  "kinds": [
+    "goods"
+  ],
+  "needs": {
+    "items": 50
+  },
+  "fonts": [
+    "system",
+    "rounded"
+  ],
+  "presets": [
+    "green",
+    "orange"
+  ],
+  "settings": [
+    {
+      "id": "columns",
+      "type": "select",
+      "options": [
+        "3",
+        "2"
+      ],
+      "default": "3"
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": [
+        "cats",
+        "deals",
+        "usual",
+        "goods"
+      ]
+    }
+  },
+  "sections": {
+    "cats": {
+      "file": "sections/Cats.vue",
+      "settings": []
+    },
+    "deals": {
+      "file": "sections/Deals.vue",
+      "settings": [
+        {
+          "id": "title",
+          "type": "text",
+          "default": "",
+          "max": 40
+        }
+      ]
+    },
+    "usual": {
+      "file": "sections/Usual.vue",
+      "settings": []
+    },
+    "picks": {
+      "file": "sections/Picks.vue",
+      "max": 3,
+      "settings": [
+        {
+          "id": "title",
+          "type": "text",
+          "default": "",
+          "max": 40
+        },
+        {
+          "id": "items",
+          "type": "items",
+          "default": [],
+          "max": 24
+        },
+        {
+          "id": "category",
+          "type": "category",
+          "default": 0
+        }
+      ]
+    },
+    "goods": {
+      "file": "sections/Goods.vue",
+      "required": true,
+      "settings": []
+    }
+  },
+  "migrate": {}
+}

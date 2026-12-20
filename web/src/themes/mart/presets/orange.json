@@ -1,0 +1,20 @@
+{
+  "key": "orange",
+  "name": {
+    "zh": "活力橙",
+    "en": "Bright orange"
+  },
+  "tokens": {
+    "bg": "#f7f4f0",
+    "surface": "#ffffff",
+    "ink": "#211c18",
+    "muted": "#625a52",
+    "line": "#ebe4dc",
+    "brand": "#c2410c",
+    "on_brand": "#ffffff",
+    "accent": "#b91c1c",
+    "radius": 12,
+    "font": "rounded",
+    "density": "compact"
+  }
+}

@@ -4,11 +4,13 @@
 // the bar along the foot of the screen; "side" the cart beside the goods on a
 // tablet or a computer, with the cart's lines in it. The numbers are the
 // platform's (src/cartSums.ts): a template places the bar, never works them out.
-// At a table (the qr and ipad channels) the bar sends the round to the kitchen.
+// At a table (the qr and ipad channels) the bar sends the round to the kitchen;
+// "side" there (SDK 1.1) is the round itself beside the goods, always open.
 import { computed } from 'vue'
 import { customer } from '../../../customer'
 import { mn, money, promoLabel, t } from '../../../i18n'
 import CartPanel from '../../../views/CartPanel.vue'
+import HmTableRound from './HmTableRound.vue'
 import { useShell } from '../shell'
 
 withDefaults(defineProps<{ place?: 'bottom' | 'side' }>(), { place: 'bottom' })
@@ -32,7 +34,9 @@ const canOrder = computed(() => sh.canOrder.value)
 <template>
   <!-- at a table: this round, and the way to send it to the kitchen (looked over first) -->
   <template v-if="sh.table">
-    <div v-if="count > 0" class="hm-cart dbar" data-hm="cart">
+    <!-- beside the goods (SDK 1.1): the round always open, sent from here -->
+    <div v-if="place === 'side'" class="hm-cart hm-round-at" data-hm="cart"><HmTableRound inline /></div>
+    <div v-else-if="count > 0" class="hm-cart dbar" data-hm="cart">
       <button class="btn" @click="ui.cart = true">{{ t('cart') }} · {{ count }}</button>
       <span class="price bold grow right">{{ money(deal.now, cur) }}</span>
       <button class="btn primary" @click="ui.cart = true">{{ t('send_to_kitchen') }}</button>
