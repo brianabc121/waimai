@@ -1223,7 +1223,7 @@ const guideCard = computed(() => {
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
 .order-zone { margin-block-end: 3px; }
 .order-address :deep(.addr-text) { display: block; }
-.order-state { width: 190px; min-width: 150px; }
+.order-state { width: 220px; min-width: 150px; }
 .order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .order-id .order-tags { margin-block-start: 4px; }
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
