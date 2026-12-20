@@ -1,0 +1,341 @@
+<script setup lang="ts">
+// The store page's shell (docs/STORE_THEME_DESIGN.md §4): it reads the store,
+// keeps the cart and works out what the cart bar shows, takes the customer
+// to log in and to checkout, and draws the page with the store's template
+// through the SDK (themes/sdk). The template decides only how the page looks.
+// A template that does not come within 3 seconds, or breaks while drawing,
+// gives way to the classic one, with the same data and the same cart (§9).
+import { ownSite, checkoutPath, storePath } from '../site'
+import { canonical, pageTitle } from '../seo'
+import { computed, defineAsyncComponent, onErrorCaptured, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, get } from '../api'
+import { addLine, linePrice, pruneNoteTags, useCart } from '../cart'
+import { cartSums } from '../cartSums'
+import { hasChoices } from '../notes'
+import { locale, menuOriginal, pick, t, sn } from '../i18n'
+import { mallSpot } from '../mall'
+import { customer, customerLogout, loadCustomer, loginRoute } from '../customer'
+import { termsAt, type DeliveryTerms } from '../addresses'
+import type { Item, Order, Storefront } from '../types'
+import '../addon'
+import '../mallBrand'
+import './service/svcStrings'
+import { feedIsNew } from '../posts'
+import { storeStored, type StoredOffers } from '../stored'
+import './storeStrings'
+import './signup/signupStrings'
+import { withTry } from '../tryMode'
+import { isFavorite, loadProfile, rememberStore, setFavorite } from './me/me'
+import '../orders'
+import '../media'
+import { shareUrl } from '../share'
+import './parcel/parcelBrief'
+import type { ParcelStoreInfo } from '../parcel'
+import { topLine } from './parcel/parcelPick'
+import { SHELL, active, type ShellApi, type ShellParcel, type ShellUi } from '../themes/sdk/shell'
+import type { StoreFacts } from '../themes/sdk/types'
+import { HmPage } from '../themes/sdk'
+import { CLASSIC, THEMES, THEME_WAIT_MS, type ThemeEntry } from '../themes/registry'
+
+const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
+
+const props = defineProps<{ slug: string }>()
+const router = useRouter()
+const route = useRoute()
+// ?append=<order link> adds dishes to that order (docs/ADD_ON_ORDER_DESIGN.md §8):
+// a cart of its own, the order's service, no minimum and no required dishes.
+const appendTok = typeof route.query.append === 'string' ? String(route.query.append) : ''
+// ?item=<id> opens that product, once: a card the message assistant sent
+let openItem = Number(route.query.item) || 0
+const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : props.slug)
+const appendOrder = ref<Order | null>(null)
+if (appendTok) void get<Order>(`/customer/orders/${appendTok}`).then(o => {
+  appendOrder.value = o
+  if (o.service_type === 'delivery' || o.service_type === 'pickup') cart.service = o.service_type
+}).catch(() => null)
+
+const store = ref<Storefront | null>(null)
+const error = ref('')
+const ui = reactive<ShellUi>({ cart: false, deals: false, outlets: false, addresses: false, account: false, report: false, toast: '', dish: null, choose: null })
+
+// A store that sells services, or forwards parcels (docs/ORDER_KIND_DESIGN.md §7.1, docs/PARCEL_DESIGN.md §4.2)
+const modes = computed(() => store.value?.branch.service_modes ?? [])
+const svcOn = computed(() => modes.value.includes('visit') || modes.value.includes('home'))
+const parcelOn = computed(() => modes.value.includes('parcel'))
+const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
+// one that only forwards parcels has no goods to list and no cart: its page leads to the parcels
+const parcelOnly = computed(() => parcelOn.value && !goodsOn.value && !svcOn.value)
+// its page (docs/PARCEL_DESIGN.md §23): the header shows what it is and three
+// numbers, read with the page's lines; the parcel words come with them
+const pinfo = ref<ParcelStoreInfo | null>(null), pfail = ref(false)
+watch(parcelOnly, async on => {
+  if (!on || pinfo.value) return
+  try {
+    const [, info] = await Promise.all([import('../parcel'), get<ParcelStoreInfo>(withTry(props.slug, `/stores/${props.slug}/parcel`))])
+    pinfo.value = info
+  } catch { pfail.value = true }
+})
+// the line with real times that shipped the most speaks for the store
+const kpis = computed(() => {
+  const p = pinfo.value, out: { v: string; k: string }[] = []
+  if (!p) return out
+  if (p.shipped_90) out.push({ v: String(p.shipped_90), k: t('jy.h.k_shipped') })
+  const top = topLine(p.lines)
+  if (top) {
+    const line = pick(top.name, top.name_en || top.name)
+    out.push({ v: `${top.stats!.on_time ?? 0}%`, k: t('jy.h.k_ontime', { line }) })
+    out.push({ v: t('jy.days_n', { n: Math.round(top.stats!.median! * 10) / 10 }), k: t('jy.h.k_median', { line }) })
+  }
+  return out
+})
+const parcel = reactive({
+  only: parcelOnly, on: parcelOn, info: pinfo, failed: pfail, kpis,
+  warehouses: computed(() => [...new Set((pinfo.value?.lines ?? []).map(l => l.warehouse_name).filter(Boolean))]),
+  // a forwarder resting or closed: only its people do not answer; joining and
+  // forecasting parcels go on (the parcel pages do not look at the hours)
+  restOff: computed(() => parcelOnly.value && !soon.value && (!!store.value?.branch.paused || !store.value?.branch.open_now)),
+}) as unknown as ShellParcel
+
+// the brand's posts: a dot on the tab for one this customer has not seen
+const feedUnseen = ref(false)
+// what the page says about the store first, the same words search engines
+// and AI read (docs/GEO_DESIGN.md §6.2, §6.3): read when the template asks
+const facts = ref<StoreFacts | null>(null)
+let factsLang = '', factsWanted = false
+async function loadFacts() {
+  factsWanted = true
+  if (factsLang === locale.value) return
+  factsLang = locale.value
+  const r = await get<{ lang: string; glance: string; facts: { label?: string; text: string }[] }>(`/stores/${props.slug}/facts?lang=${locale.value}`).catch(() => null)
+  facts.value = r ? { glance: r.glance, facts: r.facts.map(x => ({ label: x.label ?? '', text: x.text })) } : null
+}
+watch(locale, () => { if (factsWanted) void loadFacts() })
+
+onUnmounted(() => document.querySelector('link[rel=canonical]')?.remove())
+
+// the store's top-up offer, for the bar that leads to its offers page
+const stored = ref<StoredOffers | null>(null)
+
+async function load() {
+  error.value = ''
+  try {
+    const s = await get<Storefront>(withTry(props.slug, `/stores/${props.slug}?lang=${locale.value}`))
+    store.value = s
+    feedUnseen.value = feedIsNew(props.slug, s.feed?.latest)
+    if (openItem) {
+      const it = items.value.get(openItem)
+      if (it) ui.dish = it
+      openItem = 0
+    }
+    void storeStored(props.slug).then(r => { stored.value = r }).catch(() => null)
+    pruneNoteTags(items.value)
+    pageTitle(sn(s.branch))
+    // the address search engines should know the store by: its own domain,
+    // its own page, or here (docs/SEO_DESIGN.md §5.2)
+    if (s.canonical) canonical(s.canonical)
+    // "Home" in the bottom navigation comes back to the store last looked at.
+    rememberStore({ slug: props.slug, name: sn(s.branch), currency: s.branch.currency, country: s.branch.country_code })
+    void isFavorite(props.slug).then(on => { favorite.value = on }).catch(() => null)
+    void loadProfile()
+    // Fall back to a service the store actually offers.
+    if (cart.service === 'delivery' && !s.branch.delivery_enabled) cart.service = 'pickup'
+    if (cart.service === 'pickup' && !s.branch.pickup_enabled) cart.service = 'delivery'
+    if (cart.zoneId && !s.zones.some(z => z.id === cart.zoneId)) cart.zoneId = null
+    if (s.branch.zone_mode === 'map') await relocate()
+  } catch (e) {
+    error.value = e instanceof ApiError && e.status === 404 ? t('not_found') : t('offline')
+  }
+}
+onMounted(load)
+// the goods come in the customer's language: read them again when that changes
+watch(locale, () => { menuOriginal.value = false; void load() })
+onMounted(() => { void loadCustomer() })
+
+// In map mode the delivery terms (the minimum order) follow the spot the
+// customer is at: the pin saved in the cart, else where the marketplace placed
+// them. Areas may have been redrawn since the last visit, so the server is
+// asked again. The address itself is chosen at checkout.
+const mapMode = computed(() => store.value?.branch.zone_mode === 'map')
+// What the store says about delivering there. Which of its areas that is stays with the store.
+const terms = ref<DeliveryTerms | null>(null)
+async function relocate() {
+  cart.zoneId = null
+  const pinned = cart.lat != null && cart.lng != null
+  const at = pinned ? { lat: cart.lat!, lng: cart.lng! } : mallSpot()
+  if (!at) { terms.value = null; return }
+  const r = await termsAt(props.slug, at.lat, at.lng).catch(() => null)
+  if (!r) return
+  terms.value = r.deliverable ? r : null
+  if (!r.deliverable && pinned) cart.lat = cart.lng = null
+}
+async function checkout() {
+  if (appendTok) { router.push(`/o/${appendTok}/append`); return }
+  const to = checkoutPath(props.slug)
+  // Ordering needs an account; the cart is kept while the customer logs in.
+  if (!(await loadCustomer())) router.push(loginRoute(to, props.slug))
+  else router.push(to)
+}
+
+// The account button: log in, or see who is logged in and log out.
+async function account() {
+  if (await loadCustomer()) ui.account = !ui.account
+  else router.push(loginRoute(storePath(props.slug), props.slug))
+}
+async function logout() { if (await customerLogout()) ui.account = false }
+// Keeping the store among the customer's favourites needs an account.
+const favorite = ref(false)
+function toast(text: string) {
+  ui.toast = text
+  setTimeout(() => { ui.toast = '' }, 2000)
+}
+async function toggleFavorite() {
+  if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
+  try {
+    await setFavorite(props.slug, !favorite.value)
+    favorite.value = !favorite.value
+    // an outlet keeps its head office brand, every outlet of it (§8.3)
+    const brand = store.value?.chain ? pick(store.value.chain.name, store.value.chain.name_en) : ''
+    toast(brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off'))
+  } catch { /* stays as it was */ }
+}
+async function share() {
+  // on its own page the store shares that page, never the mall
+  // The page's own address without its query: ?append= carries the link to
+  // an order, which must never leave with a shared store (docs/CODE_REVIEW_FIX_PLAN.md H04).
+  const url = ownSite() ? location.origin + '/' : shareUrl(location.origin, location.pathname)
+  const data = { title: store.value ? sn(store.value.branch) : '', url }
+  try {
+    if (navigator.share) { await navigator.share(data); return }
+    await navigator.clipboard.writeText(url)
+    toast(t('sf.link_copied'))
+  } catch { /* the customer closed the share sheet */ }
+}
+
+const cur = computed(() => store.value?.branch.currency ?? 'PHP')
+const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map(i => [i.id, i])))
+// A closed store can still take orders for later when it offers time slots.
+// A store getting ready takes orders only through its owner's link to try (docs/MERCHANT_SIGNUP_DESIGN.md §6.1).
+const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_mode)
+// a merchant who only hires sells nothing: its page is its card and jobs
+const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
+const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || store.value.branch.open_now || store.value.slots.length > 0))
+const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
+
+function orderable(it: Item) {
+  return !it.sold_out && (cart.service === 'delivery' ? it.delivery_available : it.pickup_available)
+}
+
+const zone = computed(() => store.value?.zones.find(z => z.id === cart.zoneId) ?? null)
+// Promotions for the chosen service; only those running right now count on the cart bar.
+const promos = computed(() => (store.value?.promotions ?? []).filter(p => cart.service === 'delivery' ? p.applies_delivery : p.applies_pickup && p.kind !== 'free_delivery'))
+const livePromos = computed(() => promos.value.filter(p => p.live_now !== false))
+// The delivery fee is known only once there is an address, so free delivery
+// is weighed with the fee of where the customer is.
+const deliveryFee = computed(() => cart.service === 'delivery' ? (mapMode.value ? terms.value?.fee : zone.value?.fee) ?? 0 : 0)
+const sums = computed(() => cartSums({ lines: cart.lines.map(l => ({ item_id: l.item_id, unit: linePrice(l, items.value), qty: l.qty })),
+  promos: livePromos.value, deliveryFee: deliveryFee.value, append: !!appendTok }))
+const minimum = computed(() => cart.service === 'delivery' && store.value && !appendTok
+  ? Math.max(store.value.branch.min_order_amount, (mapMode.value ? terms.value?.min_order : zone.value?.min_order) ?? 0) : 0)
+const hasUnavailable = computed(() => cart.lines.some(l => {
+  const it = items.value.get(l.item_id)
+  return !it || !orderable(it) || linePrice(l, items.value) === null
+}))
+// categories the order must contain something from
+const onlineCats = computed(() => (store.value?.categories ?? []).map(c => ({ ...c, items: c.items.filter(i => i.kind !== 'service' && (i.delivery_available || i.pickup_available)) })))
+const missing = computed(() => onlineCats.value.filter(c => !appendTok && c.required && c.items.some(orderable)
+  && !cart.lines.some(l => items.value.get(l.item_id)?.category_id === c.id)))
+const blocked = computed(() => !canOrder.value || hasUnavailable.value || minimum.value > sums.value.subtotal || sums.value.count === 0)
+
+// ---- adding and taking away ----
+function add(id: number) {
+  const it = items.value.get(id)
+  if (!it || !orderable(it)) return
+  if (!hasChoices(it)) { addLine(it, [], 1, ''); return }
+  ui.choose = it
+}
+// The − on an item takes one from the basket that is being filled.
+function dec(id: number) {
+  const l = cart.lines.find(x => x.item_id === id && x.basket === cart.basket)
+  if (!l) return
+  if (--l.qty <= 0) cart.lines.splice(cart.lines.indexOf(l), 1)
+}
+const qtyOf = (id: number) => cart.lines.filter(l => l.item_id === id && l.basket === cart.basket).reduce((n, l) => n + l.qty, 0)
+function show(id: number) {
+  const it = items.value.get(id)
+  if (it) ui.dish = it
+}
+let showCategory: ((id: number) => void) | null = null
+function toRequired() {
+  ui.cart = false
+  const c = missing.value[0]
+  if (!c) return
+  if (showCategory) showCategory(c.id)
+  else document.querySelector(`[data-hm="cat-items"][data-id="${c.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// ---- the template ----
+const wanted = computed(() => store.value?.theme?.key || CLASSIC.key)
+const loaded = shallowRef<ThemeEntry | null>(null)
+const fellBack = ref('')
+function fallBack(key: string, why: unknown) {
+  // the shell's statistics count these per template version (§9, the third batch)
+  console.warn(`store theme ${key} fell back to classic`, why)
+  fellBack.value = key
+}
+watch(wanted, async key => {
+  loaded.value = null
+  const get = THEMES[key]
+  if (key === CLASSIC.key || !get) return
+  let timer = 0
+  try {
+    loaded.value = await Promise.race([get(), new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error('timeout')), THEME_WAIT_MS) })])
+  } catch (e) { fallBack(key, e) } finally { clearTimeout(timer) }
+}, { immediate: true })
+// while another template comes, nothing; when it does not, the classic one
+const theme = computed<ThemeEntry | null>(() => wanted.value === CLASSIC.key || !THEMES[wanted.value] || fellBack.value === wanted.value ? CLASSIC : loaded.value)
+onErrorCaptured((e) => {
+  if (theme.value && theme.value !== CLASSIC) { fallBack(theme.value.key, e); return false }
+})
+
+const api: ShellApi = {
+  slug: props.slug, channel: 'delivery', store: store as ShellApi['store'],
+  append: { tok: appendTok, order: appendOrder },
+  cart, items, currency: cur, orderable, qtyOf, add, dec, show,
+  promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, ahead,
+  ui, checkout, toRequired, onCategory: fn => { showCategory = fn },
+  favorite, toggleFavorite, share, account, logout: () => { void logout() }, report: () => { ui.report = true },
+  parcel, stored, feedUnseen, facts, loadFacts: () => { void loadFacts() },
+  entry: { tab: route.query.tab === 'feed' ? 'feed' : '', side: route.query.side === 'goods' ? 'goods' : route.query.side === 'svc' || route.query.tab === 'classes' ? 'svc' : '' },
+  theme: computed(() => theme.value?.key ?? CLASSIC.key),
+  strings: computed(() => theme.value?.strings ?? {}),
+}
+provide(SHELL, api)
+active.value = api
+onUnmounted(() => { if (active.value === api) active.value = null })
+</script>
+
+<template>
+  <div v-if="error || !store || !theme" class="phone wide shop shell warm">
+    <div v-if="error" class="section stack">
+      <div class="banner bad">{{ error }}</div>
+      <button class="btn" @click="load">{{ t('retry') }}</button>
+    </div>
+    <div v-else class="section muted">{{ t('loading') }}</div>
+  </div>
+  <!-- a merchant who only hires: its card and jobs, no goods (docs/OPEN_HIRING_DESIGN.md §4.3) -->
+  <HmPage v-else-if="hireOnly" class="phone wide shop shell">
+    <HireOnlyStore :store="store" :slug="slug" @report="ui.report = true" />
+  </HmPage>
+  <component :is="theme.home" v-else :key="theme.key" />
+</template>
+
+<style scoped>
+/* the page while it loads, and a merchant who only hires (its card and jobs);
+   .shell, not .shop, so that these rules stay off a template's own page */
+.shell { --star: #f5a623; --menu-top: 50px; background: var(--bg); --menu-bg: var(--paper); --rail-bg: #f3e6d2; --price: var(--red); --soft-red: #f9e4dc;
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+@media (max-width: 767.98px) {
+  .shell { --tabs: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: 0; --menu-pad: calc(96px + var(--tabs)); }
+}
+</style>

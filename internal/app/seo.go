@@ -186,7 +186,7 @@ func (a *App) home(p *pageBrand, reqOrigin string) string {
 }
 
 // StoreHome is home for one brand, for the storefront to point search
-// engines at (StoreView sets it as the page's canonical address).
+// engines at (StoreShell sets it as the page's canonical address).
 func (a *App) StoreHome(ctx context.Context, brandID int64, reqOrigin string) (string, error) {
 	p, err := scanPageBrand(a.DB.QueryRow(ctx, `SELECT `+pageBrandCols+` WHERE br.id=$1`, brandID))
 	if err != nil {

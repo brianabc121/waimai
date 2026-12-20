@@ -1,0 +1,60 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "classic",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "name": {
+    "zh": "经典",
+    "en": "Classic"
+  },
+  "summary": {
+    "zh": "商城的深红米金：店铺卡站在宣传图上，左边分类右边商品，电脑上购物车一直在右边",
+    "en": "The marketplace's deep red and cream: the store card on its pictures, categories beside the goods, the cart beside them on a computer"
+  },
+  "author": "河马官方",
+  "builtin": true,
+  "fit": [],
+  "channels": [
+    "delivery",
+    "qr",
+    "ipad"
+  ],
+  "kinds": [
+    "goods",
+    "service",
+    "parcel"
+  ],
+  "needs": {},
+  "fonts": [
+    "system"
+  ],
+  "presets": [
+    "orange",
+    "red",
+    "teal",
+    "violet"
+  ],
+  "settings": [
+    {
+      "id": "layout",
+      "type": "select",
+      "options": [
+        "list",
+        "featured",
+        "grid"
+      ],
+      "default": "list",
+      "channel_default": {
+        "ipad": "grid"
+      }
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": []
+    }
+  },
+  "sections": {},
+  "migrate": {}
+}

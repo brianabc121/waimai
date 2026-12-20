@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { source } from './scripts/i18n.mjs'
 
 // virtual:i18n-source is every interface text with its Chinese and English,
@@ -25,6 +26,8 @@ const api = process.env.API_URL || 'http://localhost:8080'
 // In development the API runs on :8080; requests stay same-origin through this proxy.
 export default defineConfig({
   plugins: [vue(), i18nSource()],
+  // a store page's template imports the SDK by this name (docs/STORE_THEME_API.md)
+  resolve: { alias: { '@hm/theme': fileURLToPath(new URL('./src/themes/sdk/index.ts', import.meta.url)) } },
   server: {
     proxy: {
       '/api': { target: api, changeOrigin: false },

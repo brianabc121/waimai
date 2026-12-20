@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "店铺模板清单 theme.json（docs/STORE_THEME_API.md §6.2）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["key", "version", "sdk", "name", "summary", "author", "channels", "kinds", "presets", "settings", "pages", "sections"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,30}$", "description": "英文小写，全平台唯一，定了不改；和文件夹同名" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "主.次.修" },
+    "sdk": { "type": "string", "pattern": "^\\^\\d+\\.\\d+$", "description": "用的 SDK 版本，如 ^1.0" },
+    "name": { "$ref": "#/$defs/words" },
+    "summary": { "$ref": "#/$defs/words" },
+    "author": { "type": "string", "minLength": 1 },
+    "builtin": { "type": "boolean", "description": "平台自带的模板：平台的模板清单（internal/app/store_themes.go Themes）里要有它" },
+    "fit": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "适合的业态（business_type），空 = 都行" },
+    "channels": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["delivery", "qr", "ipad"] } },
+    "kinds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["goods", "service", "parcel"] },
+      "description": "parcel（集运店）只有经典模板支持" },
+    "needs": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "item_photos": { "type": "integer", "minimum": 0 },
+        "items": { "type": "integer", "minimum": 0 },
+        "media": { "type": "integer", "minimum": 0 },
+        "intro": { "type": "boolean" }
+      }
+    },
+    "fonts": { "type": "array", "items": { "enum": ["system", "rounded", "serif", "condensed"] }, "uniqueItems": true },
+    "presets": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+      "description": "presets/<key>.json 的文件名，第一个是默认" },
+    "settings": { "type": "array", "items": { "$ref": "#/$defs/setting" } },
+    "pages": {
+      "type": "object", "additionalProperties": false, "required": ["home"],
+      "properties": {
+        "home": {
+          "type": "object", "additionalProperties": false, "required": ["file", "sections"],
+          "properties": {
+            "file": { "type": "string", "pattern": "\\.vue$" },
+            "sections": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "默认的区块顺序" }
+          }
+        }
+      }
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["file"],
+        "properties": {
+          "file": { "type": "string", "pattern": "^sections/[A-Za-z0-9_]+\\.vue$" },
+          "required": { "type": "boolean", "description": "店主不能关" },
+          "max": { "type": "integer", "minimum": 1 },
+          "settings": { "type": "array", "items": { "$ref": "#/$defs/setting" } }
+        }
+      }
+    },
+    "migrate": { "type": "object", "description": "设置改名时旧设置怎么搬到新版本（MB14）" }
+  },
+  "$defs": {
+    "words": {
+      "type": "object", "required": ["zh", "en"],
+      "additionalProperties": { "type": "string" },
+      "properties": { "zh": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 } }
+    },
+    "setting": {
+      "type": "object", "additionalProperties": false, "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "type": { "enum": ["text", "textarea", "select", "toggle", "number", "color", "media", "items", "category"] },
+        "options": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "type": "string" } },
+        "default": {},
+        "channel_default": { "type": "object", "propertyNames": { "enum": ["delivery", "qr", "ipad"] } },
+        "min": { "type": "number" },
+        "max": { "type": "number" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "select" } } }, "then": { "required": ["options", "default"] } },
+        { "if": { "properties": { "type": { "const": "number" } } }, "then": { "required": ["min", "max", "default"] } }
+      ]
+    }
+  }
+}

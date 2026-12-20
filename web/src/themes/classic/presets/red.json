@@ -1,0 +1,20 @@
+{
+  "key": "red",
+  "name": {
+    "zh": "中国红",
+    "en": "Red"
+  },
+  "tokens": {
+    "bg": "#f6f6f4",
+    "surface": "#ffffff",
+    "ink": "#1f2328",
+    "muted": "#6b7280",
+    "line": "#e5e7eb",
+    "brand": "#a02c20",
+    "on_brand": "#ffffff",
+    "accent": "#c2410c",
+    "radius": 12,
+    "font": "system",
+    "density": "normal"
+  }
+}

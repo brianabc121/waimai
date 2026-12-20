@@ -1,0 +1,319 @@
+// @hm/theme: the store page's template SDK, v1 (docs/STORE_THEME_API.md).
+// A template imports this and the files of its own folder, nothing else
+// (MB2). The data are the store's as the customer sees it; money, choices,
+// checkout, logging in and everything about the customer stay with the
+// platform, which a template only opens (§4.3).
+import { computed, reactive, type ComputedRef } from 'vue'
+import { customer } from '../../customer'
+import { hasChoices } from '../../notes'
+import { dishPromoOf, isDishPromo } from '../../dishPromo'
+import { giftsOf } from '../../gifts'
+import { locale, menuOriginal, mn, mt, pick, promoLabel, setLocale, sn, t as platformT } from '../../i18n'
+import type { Locale } from '../../i18n'
+import { money as fmtMoney } from '../../moneyFmt'
+import { dishTag, limitTexts, promoHours } from '../../offerText'
+import { ownSite } from '../../site'
+import type { Item, Promotion, Storefront } from '../../types'
+import { active, useShell, type ShellApi } from './shell'
+import './strings'
+import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
+
+export * from './types'
+export const SDK_VERSION = '1.0.0'
+
+// ---- reading the store ----
+
+// the business types whose stores open on their services (docs/ORDER_KIND_DESIGN.md §7.1)
+const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'domestic', 'repair', 'fitness', 'tutor', 'service']
+
+export function storeInfo(sh: ShellApi): StoreInfo {
+  const s = sh.store.value, b = s.branch
+  const modes = b.service_modes ?? []
+  const services = modes.includes('visit') || modes.includes('home')
+  const parcels = modes.includes('parcel')
+  const goods = !modes.length || modes.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in')
+  const c = s.chain
+  return {
+    slug: sh.slug, name: sn(b), logo: s.logo ?? '', cover: s.cover ?? '',
+    notice: b.notice_tr || b.notice, intro: b.intro_tr || b.intro, address: b.address, phone: b.phone,
+    currency: b.currency, timezone: b.timezone,
+    status: sh.canOrder.value ? 'open' : sh.soon.value ? 'preparing' : b.paused ? 'paused' : 'closed',
+    openNow: b.open_now,
+    hours: { open: b.open_time, close: b.close_time },
+    services: { delivery: b.delivery_enabled, pickup: b.pickup_enabled, dineIn: modes.includes('dine_in') },
+    canSchedule: s.slots.length > 0,
+    minOrder: b.min_order_amount,
+    rating: s.rating.count ? { average: s.rating.average, count: s.rating.count } : null,
+    sales: s.sales,
+    businessType: b.business_type ?? '',
+    sells: { goods, services, parcels, parcelsOnly: parcels && !goods && !services, servicesFirst: SERVICE_TYPES.includes(b.business_type ?? '') },
+    brand: s.brand && !s.brand.is_main ? { name: s.brand.name, code: s.brand.code, color: s.brand.color } : null,
+    chain: !ownSite() && c && (c.outlets ?? 0) > 1 ? { name: pick(c.name, c.name_en), outlet: c.store ?? '', outlets: c.outlets ?? 0 } : null,
+    zones: s.zones.map(z => ({ name: pick(z.name, z.name_en), fee: z.fee })),
+    meetSpot: !!b.meet_spot,
+    tryMode: !!s.try_mode,
+  }
+}
+
+export function themeItem(sh: ShellApi, it: Item): ThemeItem {
+  return {
+    id: it.id, code: it.code ?? '', name: mn(it),
+    description: mt(it.description, it.description_tr), details: mt(it.details, it.details_tr),
+    image: it.image_url, photos: it.photos ?? [], price: it.price,
+    soldOut: it.sold_out, available: sh.orderable(it), left: it.left ?? null,
+    hasOptions: hasChoices(it), sold: it.sold ?? 0, kind: it.kind ?? 'goods',
+  }
+}
+
+// the goods sold online: an item offered only at the table is not here, nor a service (<HmBooking> lists those)
+function onlineCategories(s: Storefront) {
+  return s.categories.map(c => ({ ...c, items: c.items.filter(i => i.kind !== 'service' && (i.delivery_available || i.pickup_available)) }))
+}
+
+// useStore is the store (必用); a ref: store.name in a template, store.value.name in a script.
+export function useStore(): ComputedRef<StoreInfo> {
+  const sh = useShell()
+  return computed(() => storeInfo(sh))
+}
+
+// useCatalog is the goods by category (必用); search(q) finds them by name in any of the store's languages.
+export function useCatalog() {
+  const sh = useShell()
+  const raw = computed(() => onlineCategories(sh.store.value))
+  const categories = computed<ThemeCategory[]>(() => raw.value.map(c => ({ id: c.id, name: mn(c), required: !!c.required, items: c.items.map(i => themeItem(sh, i)) })))
+  function search(q: string): ThemeCategory[] {
+    const s = q.trim().toLowerCase()
+    if (!s) return categories.value
+    return raw.value.map(c => ({ id: c.id, name: mn(c), required: !!c.required,
+      items: c.items.filter(i => (i.name + ' ' + i.name_en + ' ' + (i.name_tr ?? '')).toLowerCase().includes(s)).map(i => themeItem(sh, i)) })).filter(c => c.items.length)
+  }
+  const byId = (id: number) => { const it = sh.items.value.get(id); return it ? themeItem(sh, it) : null }
+  return reactive({ categories, search, byId })
+}
+
+// useChannel is where the page is shown (必用).
+export function useChannel(): ComputedRef<ChannelInfo> {
+  const sh = useShell()
+  return computed(() => ({ channel: sh.channel, service: sh.channel === 'delivery' ? sh.cart.service : 'dine_in', ownSite: ownSite(), inMall: !ownSite() }))
+}
+
+// useTable is the table a guest orders at (必用 on the qr and ipad channels); null on delivery.
+export function useTable(): ComputedRef<TableInfo | null> {
+  return computed(() => null)
+}
+
+// useEntry is how the page was opened (a link to its posts, to its services).
+export const useEntry = (): Entry => useShell().entry
+
+// useSettings is the owner's settings of the template; useTokens its colour scheme.
+export function useSettings(): ComputedRef<Record<string, unknown>> {
+  const sh = useShell()
+  return computed(() => sh.store.value.theme?.settings ?? {})
+}
+export function useTokens(): ComputedRef<Tokens> {
+  const sh = useShell()
+  return computed(() => (sh.store.value.theme?.tokens ?? {}) as Tokens)
+}
+
+function dealOf(p: Promotion, cur: string): ItemDeal {
+  return { label: dishTag(p, cur, platformT), kind: p.kind === 'dish_second' ? 'second' : 'percent', price: null }
+}
+
+// useDeals is the store's offers (推荐): all of them for the cart's service
+// (the store card's chips), those on the whole order, and an item's.
+export function useDeals() {
+  const sh = useShell()
+  const all = computed<Deal[]>(() => sh.promos.value.map(p => ({
+    id: p.id, name: mn(p), label: promoLabel(p, sh.currency.value), kind: p.kind, onItems: isDishPromo(p),
+    threshold: p.threshold, liveNow: p.live_now !== false, hours: promoHours(p, platformT), endsAt: p.ends_at })))
+  const orderDeals = computed(() => all.value.filter(d => d.kind === 'amount_off' || d.kind === 'percent_off' || d.kind === 'free_delivery'))
+  const itemDeal = (id: number) => { const p = dishPromoOf(sh.livePromos.value, id); return p ? dealOf(p, sh.currency.value) : null }
+  const ok = (it: Item) => sh.orderable(it)
+  const gift = (id: number) => giftsOf(sh.store.value.item_gifts, sh.items.value, id, ok).map(g => g.text)
+  const limit = (id: number) => limitTexts((sh.store.value.item_limits ?? []).find(x => x.item_id === id), platformT)
+  // every tag of an item: its dish promotion, what comes with it, its limits
+  const tags = (id: number) => [itemDeal(id)?.label ?? '', ...gift(id), ...limit(id)].filter(Boolean)
+  return reactive({ all, orderDeals, itemDeal, gift, limit, tags })
+}
+
+// useMedia is the store's promotional pictures and videos (推荐), as <HmMedia> plays them.
+export function useMedia(): ComputedRef<Media[]> {
+  const sh = useShell()
+  return computed(() => (sh.store.value.media ?? []).map(m => ({ kind: m.kind, url: m.url, poster: m.poster_url, title: m.title_tr || m.title })))
+}
+
+// useCustomer is the customer (推荐): logged in or not, and the store among their favourites.
+// Nothing more: their phone, addresses, orders and balances stay with the platform (R9).
+export function useCustomer() {
+  const sh = useShell()
+  return reactive({
+    loggedIn: computed(() => customer.verified),
+    // the account menu (<HmAccountMenu>) is open
+    menuOpen: computed(() => sh.ui.account),
+    favorite: computed(() => sh.favorite.value),
+    toggleFavorite: () => sh.toggleFavorite(),
+  })
+}
+
+// useFeed is the store's posts (推荐): how many, the latest, and whether there is one this customer has not seen.
+export function useFeed() {
+  const sh = useShell()
+  return reactive({
+    count: computed(() => sh.store.value.feed?.count ?? 0),
+    latest: computed(() => sh.store.value.feed?.latest ?? null),
+    unseen: computed(() => sh.feedUnseen.value),
+  })
+}
+
+// useStoredOffer is the store's top-up offer (可选): what paying in gives, never the customer's balance.
+export function useStoredOffer() {
+  const sh = useShell()
+  const campaign = computed(() => sh.stored.value?.campaign ?? null)
+  // the tier that gives the most for what is paid
+  const best = computed(() => [...(campaign.value?.tiers ?? [])].filter(x => !x.closed).sort((a, b) => b.bonus * a.pay - a.bonus * b.pay)[0] ?? null)
+  return reactive({
+    on: computed(() => !!campaign.value),
+    name: computed(() => campaign.value ? campaign.value.name_tr || campaign.value.name : ''),
+    best: computed(() => best.value ? { pay: best.value.pay, bonus: best.value.bonus } : null),
+  })
+}
+
+// useFacts is what the page says about the store first, the words search
+// engines and AI read (可选); read it with load() when it is to be shown.
+export function useFacts() {
+  const sh = useShell()
+  return reactive({ facts: computed<StoreFacts | null>(() => sh.facts.value), load: () => sh.loadFacts() })
+}
+
+// useParcel is a parcel forwarder's page (可选; the classic template only: forwarders keep it, docs/STORE_THEME_DESIGN.md Q9).
+export function useParcel() {
+  const sh = useShell()
+  return sh.parcel
+}
+
+// ---- the cart (必用) ----
+
+// useCart is the cart as the platform works it out (the same code as the
+// checkout's quote): show its numbers, never work out your own (R3, MB4).
+export function useCart() {
+  const sh = useShell()
+  const s = sh.sums
+  const next = computed(() => s.value.next ? { label: promoLabel(s.value.next, sh.currency.value), gap: s.value.next.threshold - s.value.goods } : null)
+  const blockReason = computed(() => {
+    if (!sh.canOrder.value) return sh.soon.value ? platformT('sf.soon') : sh.store.value.branch.paused ? platformT('paused') : platformT('closed')
+    if (!s.value.count) return platformT('cart_empty')
+    if (sh.hasUnavailable.value) return platformT('sf.has_unavailable')
+    if (sh.minimum.value > s.value.subtotal) return platformT('below_min', { amt: fmtMoney(sh.minimum.value - s.value.subtotal, sh.currency.value) })
+    if (sh.missing.value.length) return `${platformT('sf.required_pick')} · ${mn(sh.missing.value[0])}`
+    return ''
+  })
+  return reactive({
+    count: computed(() => s.value.count),
+    total: computed(() => s.value.now),
+    original: computed(() => s.value.subtotal),
+    saved: computed(() => s.value.off),
+    nextDeal: next,
+    belowMin: computed(() => Math.max(0, sh.minimum.value - s.value.subtotal)),
+    canCheckout: computed(() => !sh.blocked.value && !sh.missing.value.length),
+    blockReason,
+    // the cart sheet is open
+    open: computed(() => sh.ui.cart),
+    qtyOf: (id: number) => sh.qtyOf(id),
+    // add one: an item with choices opens the platform's choices sheet; one that cannot be ordered does nothing
+    add: (id: number) => sh.add(id),
+    dec: (id: number) => sh.dec(id),
+    show: () => { if (s.value.count) sh.ui.cart = true },
+    checkout: () => sh.checkout(),
+  })
+}
+
+// ---- what the platform does; a template only opens it ----
+
+export function openItem(id: number) { useShellNow().show(id) }
+export function login() { useShellNow().account() }
+export function report() { useShellNow().report() }
+export function share() { useShellNow().share() }
+export function pickOutlet() { useShellNow().ui.outlets = true }
+export function showDeals() { useShellNow().ui.deals = true }
+export function setLang(l: Locale) { setLocale(l) }
+// the template shows a category when the platform asks (the cart's "pick a required one")
+export function onShowCategory(fn: (id: number) => void) { useShell().onCategory(fn) }
+
+function useShellNow(): ShellApi {
+  const s = active.value
+  if (!s) throw new ThemeError('NO_STORE', '')
+  return s
+}
+
+// ---- tools ----
+
+// money shows an amount in the store's currency.
+export function money(v: number): string {
+  return fmtMoney(v, active.value?.currency.value ?? 'PHP')
+}
+
+// text picks a raw object's text in the customer's language: o.name_tr, else
+// o.name or o.name_en as the language reads.
+export function text(o: Record<string, unknown>, field: string): string {
+  const s = (k: string) => typeof o[k] === 'string' ? o[k] as string : ''
+  if (field === 'name') return mn({ name: s('name'), name_en: s('name_en'), name_tr: s('name_tr') })
+  if (menuOriginal.value) return s(field)
+  return s(field + '_tr') || pick(s(field), s(field + '_en'))
+}
+
+// when shows a time in the store's time zone: time 14:30, day 12月20日, ago 3 天前.
+export function when(iso: string, style: 'time' | 'day' | 'ago' = 'time'): string {
+  const d = new Date(iso)
+  if (isNaN(+d)) return ''
+  const tz = active.value?.store.value.branch.timezone
+  if (style === 'ago') {
+    const s = Math.round((d.getTime() - Date.now()) / 1000), a = Math.abs(s)
+    const [v, u]: [number, Intl.RelativeTimeFormatUnit] = a < 3600 ? [Math.round(s / 60), 'minute'] : a < 86400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86400), 'day']
+    return new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' }).format(v, u)
+  }
+  return new Intl.DateTimeFormat(locale.value, style === 'day' ? { month: 'short', day: 'numeric', timeZone: tz } : { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(d)
+}
+
+// t is the template's own words (strings.json), else the platform's.
+export function t(key: string, vars: Record<string, string | number> = {}): string {
+  const own = active.value?.strings.value[key]
+  if (own) {
+    const s = own[locale.value] || own.en || own.zh || key
+    return s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m))
+  }
+  return platformT(key, vars)
+}
+
+// remember keeps a little on this device for the template (up to 2 KB a template).
+export function remember(key: string, value?: string): string {
+  const k = `hm-theme:${active.value?.theme.value ?? ''}:${key}`
+  try {
+    if (value === undefined) return localStorage.getItem(k) ?? ''
+    if (value.length > 2048) throw new ThemeError('TOO_BIG', '')
+    localStorage.setItem(k, value)
+  } catch (e) { if (e instanceof ThemeError) throw e }
+  return value ?? ''
+}
+
+// ---- the platform's components ----
+export { default as HmPage } from './components/HmPage.vue'
+export { default as HmStatusBar } from './components/HmStatusBar.vue'
+export { default as HmCartBar } from './components/HmCartBar.vue'
+export { default as HmLangButton } from './components/HmLangButton.vue'
+export { default as HmMoney } from './components/HmMoney.vue'
+export { default as HmImg } from './components/HmImg.vue'
+export { default as HmAdd } from './components/HmAdd.vue'
+export { default as HmDealTag } from './components/HmDealTag.vue'
+export { default as HmReportLink } from './components/HmReportLink.vue'
+export { default as HmSkipLink } from './components/HmSkipLink.vue'
+export { default as HmLink } from './components/HmLink.vue'
+export { default as HmAccountMenu } from './components/HmAccountMenu.vue'
+// ready-made blocks: a template may use them or draw its own from the data above
+export { default as HmMedia } from './components/HmMedia.vue'
+export { default as HmCoupons } from './components/HmCoupons.vue'
+export { default as HmGroupEntry } from './components/HmGroupEntry.vue'
+export { default as HmReviews } from './components/HmReviews.vue'
+export { default as HmFeed } from './components/HmFeed.vue'
+export { default as HmJobs } from './components/HmJobs.vue'
+export { default as HmBooking } from './components/HmBooking.vue'
+export { default as HmParcelHome } from './components/HmParcelHome.vue'
