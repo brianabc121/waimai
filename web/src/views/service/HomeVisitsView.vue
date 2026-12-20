@@ -9,6 +9,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { session } from '../../session'
 import type { Order } from '../../types'
 import { addDays, dayLabel, hm, mapLink, serviceLines, svcStatusText, svcTone, type HelpCall, type HomeDay } from '../../service'
@@ -92,7 +93,7 @@ const when = (h: HelpCall) => hm(h.created_at, h.timezone)
         <tbody>
           <tr v-for="o in orders" :key="o.id" data-testid="hv-row" :data-no="o.public_no">
             <td class="nowrap"><b>{{ hm(o.service?.starts_at, tz(o)) }}</b>–{{ hm(o.service?.ends_at, tz(o)) }}</td>
-            <td>{{ o.customer_name }}<div class="muted small">{{ o.contact_phone || o.customer_phone }}</div></td>
+            <td>{{ o.customer_name }}<div class="muted small">{{ shopPhone(o.contact_phone || o.customer_phone) }}</div></td>
             <td>{{ o.address_line }}<template v-if="o.address_unit"> · {{ o.address_unit }}</template>
               <div v-if="o.address_note" class="muted small">{{ o.address_note }}</div>
               <a v-if="mapLink(o.dest_lat, o.dest_lng)" class="small nav" :href="mapLink(o.dest_lat, o.dest_lng)" target="_blank" rel="noopener">{{ t('hv.navigate') }} ›</a></td>

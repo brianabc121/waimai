@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,8 +29,10 @@ func (p *psShop) packed(t *testing.T, o *app.Order) *app.Order {
 	return o
 }
 
-func lalamove(ref string, fee int64) app.CourierInput {
-	return app.CourierInput{Service: "Lalamove", Ref: ref, TrackURL: "https://share.lalamove.com/x", Fee: i64(fee)}
+// lalamove: the staff type the platform's name, who came for the bag and the
+// tracking link (§23).
+func lalamove(rider string, fee int64) app.CourierInput {
+	return app.CourierInput{Service: "Lalamove", Rider: rider, TrackURL: "https://share.lalamove.com/x", Fee: i64(fee)}
 }
 
 // PS-S4: D 371.00 + 49.00 = 420.00 paid online goes with Lalamove for 95.00;
@@ -63,23 +66,25 @@ func TestPricingSamplePSS4_Courier(t *testing.T) {
 	before := reconToday(t, p.store)
 
 	// E: the courier would have to collect 300.00 for the store
-	_, err = checkedCourier(a, ctx, oe.ID, lalamove("LLM-1", 9500), p.staff)
+	_, err = checkedCourier(a, ctx, oe.ID, lalamove("Rico", 9500), p.staff)
 	wantCode(t, err, "NOT_PAID")
 	if o, _ := a.GetOrder(ctx, oe.ID); o.FulfillmentStatus != "awaiting_handoff" {
 		t.Fatalf("E moved: %s", o.FulfillmentStatus)
 	}
-	// what was typed is checked first
-	for _, in := range []app.CourierInput{{Ref: "x", Fee: i64(1)}, {Service: "Lalamove"}, {Service: "Lalamove", Fee: i64(-1)},
+	// what was typed is checked first: a platform's name, a rider of 100 characters at most, a fee of 0 or
+	// more, a link that is a web page
+	for _, in := range []app.CourierInput{{Rider: "x", Fee: i64(1)}, {Service: "  ", Fee: i64(1)},
+		{Service: "Lalamove", Rider: strings.Repeat("骑", 101)}, {Service: "Lalamove", Fee: i64(-1)},
 		{Service: "Lalamove", Fee: i64(1), TrackURL: "javascript:alert(1)"}} {
 		_, err = checkedCourier(a, ctx, od.ID, in, p.staff)
 		wantCode(t, err, "VALIDATION")
 	}
 
 	// the bag's ticket is checked as it goes to the courier (docs/HANDOFF_CHECK_DESIGN.md §6.1)
-	_, err = a.HandToCourier(ctx, od.ID, lalamove("LLM-8851-PH", 9500), p.staff)
+	_, err = a.HandToCourier(ctx, od.ID, lalamove("Rico 0917 555 0101", 9500), p.staff)
 	wantCode(t, err, "CHECK_REQUIRED")
 	// D goes with Lalamove for 95.00
-	od, err = checkedCourier(a, ctx, od.ID, lalamove("LLM-8851-PH", 9500), p.staff)
+	od, err = checkedCourier(a, ctx, od.ID, lalamove("Rico 0917 555 0101", 9500), p.staff)
 	noErr(t, err)
 	if od.FulfillmentStatus != "out_for_delivery" || od.Delivery != nil || od.Totals.Total != 42000 || od.PaymentStatus != "paid" {
 		t.Fatalf("D handed: %s rider %+v %d %s; on the road, no rider, 420.00 paid", od.FulfillmentStatus, od.Delivery,
@@ -87,13 +92,13 @@ func TestPricingSamplePSS4_Courier(t *testing.T) {
 	}
 	checked(t, "PS-S4 D with the courier", od.ID)
 	// the same tap again; another courier for it
-	_, err = checkedCourier(a, ctx, od.ID, lalamove("LLM-8851-PH", 9500), p.staff)
+	_, err = checkedCourier(a, ctx, od.ID, lalamove("Rico 0917 555 0101", 9500), p.staff)
 	noErr(t, err)
-	_, err = checkedCourier(a, ctx, od.ID, lalamove("LLM-2", 9500), p.staff)
+	_, err = checkedCourier(a, ctx, od.ID, lalamove("Ben", 9500), p.staff)
 	wantCode(t, err, "COURIER_ALREADY")
 	b, err := a.Dispatch(ctx, p.branchID)
 	noErr(t, err)
-	if j := b.Couriers[od.ID]; j == nil || j.Fee != 9500 || j.Service != "Lalamove" || j.Ref != "LLM-8851-PH" || len(b.Couriers) != 1 {
+	if j := b.Couriers[od.ID]; j == nil || j.Fee != 9500 || j.Service != "Lalamove" || j.Rider != "Rico 0917 555 0101" || len(b.Couriers) != 1 {
 		t.Fatalf("the board's couriers: %+v", b.Couriers)
 	}
 	if b.DueRight != 0 || b.DueMid != 30000 {
@@ -138,7 +143,7 @@ func TestPricingSamplePSS4_Courier(t *testing.T) {
 	// it goes with one of the store's riders now; a courier cannot take it from them
 	og, err = a.AssignRider(ctx, og.ID, p.rider1, p.staff)
 	noErr(t, err)
-	_, err = checkedCourier(a, ctx, og.ID, lalamove("LLM-3", 9000), p.staff)
+	_, err = checkedCourier(a, ctx, og.ID, lalamove("Ben", 9000), p.staff)
 	wantCode(t, err, "HAS_RIDER")
 	checked(t, "PS-S4 G with Jun", og.ID)
 
@@ -150,6 +155,78 @@ func TestPricingSamplePSS4_Courier(t *testing.T) {
 	}
 	if before.Couriers.Count != 0 || after.Couriers.Count != 2 || after.Couriers.Fee != 9500 {
 		t.Fatalf("couriers %+v → %+v; hand-worked 2, 95.00", before.Couriers, after.Couriers)
+	}
+}
+
+// PS-S8 (rule PS5, §23): the staff type any platform's name, who came for
+// the bag and the link; the fee may be left out. H 207.00 + 49.00 = 256.00
+// paid online goes with "Move It" (a name no list has), Rico on a
+// motorbike, no fee: on the road, 256.00 paid; delivered, no cash. K, the
+// same 256.00 paid, goes with Lalamove for 60.00. The takings +512.00 (H, K
+// paid online today), the drawer the same; the reconciliation lists 2
+// couriers, 0 + 60.00 = 60.00, in no total. The form offers the names typed
+// before, the last first: Lalamove, Move It.
+func TestPricingSamplePSS8_CourierTyped(t *testing.T) {
+	p := newPSShop(t)
+	ctx, a := context.Background(), mapsOn()
+	before := reconToday(t, p.store)
+	oh := p.packed(t, p.staffOrder(t, p.cbd(), p.gcash, app.StaffLine{ItemID: p.b, Qty: 1}))
+	if oh.Totals.Total != 25600 || oh.Totals.DeliveryFee != 4900 || oh.PaymentStatus != "paid" {
+		t.Fatalf("H: %d fee %d %s; hand-worked 256.00, 49.00, paid", oh.Totals.Total, oh.Totals.DeliveryFee, oh.PaymentStatus)
+	}
+	checked(t, "PS-S8 H packed", oh.ID)
+	// at the door: nothing (paid)
+	if _, mid, _ := boardCash(t, p.branchID, p.rider1); mid != 0 {
+		t.Fatalf("waiting: %d at the door, hand-worked 0", mid)
+	}
+	moveIt := app.CourierInput{Service: " Move It ", Rider: " Rico · 0917 555 0101 · ABC 1234 ", TrackURL: "https://moveit.ph/t/x"}
+	oh, err := checkedCourier(a, ctx, oh.ID, moveIt, p.staff)
+	noErr(t, err)
+	if oh.FulfillmentStatus != "out_for_delivery" || oh.Delivery != nil || oh.Totals.Total != 25600 || oh.PaymentStatus != "paid" {
+		t.Fatalf("H handed: %s rider %+v %d %s; on the road, no rider, 256.00 paid", oh.FulfillmentStatus, oh.Delivery,
+			oh.Totals.Total, oh.PaymentStatus)
+	}
+	checked(t, "PS-S8 H with Move It", oh.ID)
+	// the same tap again: nothing more; the same platform with another rider is another courier
+	_, err = checkedCourier(a, ctx, oh.ID, moveIt, p.staff)
+	noErr(t, err)
+	_, err = checkedCourier(a, ctx, oh.ID, app.CourierInput{Service: "Move It", Rider: "Ben"}, p.staff)
+	wantCode(t, err, "COURIER_ALREADY")
+	b, err := a.Dispatch(ctx, p.branchID)
+	noErr(t, err)
+	if j := b.Couriers[oh.ID]; j == nil || j.Service != "Move It" || j.Rider != "Rico · 0917 555 0101 · ABC 1234" ||
+		j.TrackURL != "https://moveit.ph/t/x" || j.Fee != 0 {
+		t.Fatalf("the board's courier: %+v; Move It, Rico as typed, the link, no fee", b.Couriers[oh.ID])
+	}
+	if b.DueRight != 0 {
+		t.Fatalf("on the road at the door %d, hand-worked 0 (paid)", b.DueRight)
+	}
+	oh, err = a.CourierDone(ctx, oh.ID, p.staff)
+	noErr(t, err)
+	if oh.FulfillmentStatus != "delivered" || oh.PaymentStatus != "paid" || oh.Totals.Total != 25600 {
+		t.Fatalf("H delivered: %s %s %d", oh.FulfillmentStatus, oh.PaymentStatus, oh.Totals.Total)
+	}
+	if c := cashOf(t, p.branchID, oh.ID); c != nil {
+		t.Fatalf("cash recorded for H: %+v", c)
+	}
+	checked(t, "PS-S8 H delivered", oh.ID)
+
+	ok := p.packed(t, p.staffOrder(t, p.cbd(), p.gcash, app.StaffLine{ItemID: p.b, Qty: 1}))
+	ok, err = checkedCourier(a, ctx, ok.ID, lalamove("", 6000), p.staff)
+	noErr(t, err)
+	checked(t, "PS-S8 K with Lalamove", ok.ID)
+	b, err = a.Dispatch(ctx, p.branchID)
+	noErr(t, err)
+	if len(b.CourierNames) != 2 || b.CourierNames[0] != "Lalamove" || b.CourierNames[1] != "Move It" {
+		t.Fatalf("the names typed before %v; hand-worked Lalamove, Move It", b.CourierNames)
+	}
+	after := reconToday(t, p.store)
+	if after.Total != before.Total+51200 || after.Cash != before.Cash {
+		t.Fatalf("takings %d → %d, drawer %+v → %+v; hand-worked +512.00 (H, K paid online), the drawer the same",
+			before.Total, after.Total, before.Cash, after.Cash)
+	}
+	if after.Couriers.Count != before.Couriers.Count+2 || after.Couriers.Fee != before.Couriers.Fee+6000 {
+		t.Fatalf("couriers %+v → %+v; hand-worked 2 more, 0 + 60.00", before.Couriers, after.Couriers)
 	}
 }
 
@@ -180,7 +257,7 @@ func TestBalanceSampleBS60_CourierBalancePaid(t *testing.T) {
 	}
 	o = p.packed(t, o)
 	checked(t, "B-S60 packed", o.ID)
-	o, err = checkedCourier(a, ctx, o.ID, lalamove("LLM-9", 7000), p.staff)
+	o, err = checkedCourier(a, ctx, o.ID, lalamove("Rico", 7000), p.staff)
 	noErr(t, err)
 	checked(t, "B-S60 with the courier", o.ID)
 	o, err = a.CourierDone(ctx, o.ID, p.staff)

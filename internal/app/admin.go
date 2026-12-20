@@ -73,16 +73,18 @@ func likeEscape(s string) string {
 // ---- merchants ----
 
 type NewMerchant struct {
-	MerchantName string  `json:"merchant_name"`
-	ContactName  string  `json:"contact_name"`
-	ContactPhone string  `json:"contact_phone"`
-	Note         string  `json:"note"`
-	BranchName   string  `json:"branch_name"`
-	BranchNameEn string  `json:"branch_name_en"`
-	Slug         string  `json:"slug"`
-	Timezone     string  `json:"timezone"`
-	Currency     string  `json:"currency"`
-	Owner        NewUser `json:"owner"`
+	MerchantName string `json:"merchant_name"`
+	ContactName  string `json:"contact_name"`
+	ContactPhone string `json:"contact_phone"`
+	// ContactPhoneExt: the contact number's extension (docs/PHONE_CHECK_DESIGN.md §8)
+	ContactPhoneExt string  `json:"contact_phone_ext"`
+	Note            string  `json:"note"`
+	BranchName      string  `json:"branch_name"`
+	BranchNameEn    string  `json:"branch_name_en"`
+	Slug            string  `json:"slug"`
+	Timezone        string  `json:"timezone"`
+	Currency        string  `json:"currency"`
+	Owner           NewUser `json:"owner"`
 	// SelfGuide: the store starts getting ready and the owner goes through
 	// the opening guide and opens it (docs/MERCHANT_SIGNUP_DESIGN.md §6.3).
 	SelfGuide bool `json:"self_guide"`
@@ -106,6 +108,7 @@ type BranchInput struct {
 	Currency string `json:"currency"`
 	Address  string `json:"address"`
 	Phone    string `json:"phone"`
+	PhoneExt string `json:"phone_ext"`
 	// Preparing: the store starts getting ready and its owner opens it
 	// (docs/MERCHANT_SIGNUP_DESIGN.md §6.3). Only when it is created.
 	Preparing bool `json:"preparing"`
@@ -140,6 +143,11 @@ var errSlugTaken = Err(http.StatusConflict, "SLUG_TAKEN", "this store link is al
 
 func insertBranch(ctx context.Context, tx pgx.Tx, merchantID int64, in BranchInput) (int64, error) {
 	var id int64
+	// the store has no country yet: a number without its code is of homeCountry
+	var err error
+	if in.Phone, in.PhoneExt, err = bizPhone(in.Phone, in.PhoneExt, ""); err != nil {
+		return 0, err
+	}
 	// a brand's link or a store's old link is taken too, not only a store's
 	// (review 5b80f72 B12b-6)
 	if ok, err := slugFree(ctx, tx, in.Slug); err != nil {
@@ -149,9 +157,9 @@ func insertBranch(ctx context.Context, tx pgx.Tx, merchantID int64, in BranchInp
 	}
 	// A store the platform opens takes orders at once, unless the platform
 	// lets the owner open it after the opening guide (Preparing).
-	err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, name_en, timezone, currency, address, phone, opened_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8, CASE WHEN $9 THEN NULL ELSE now() END) ON CONFLICT (slug) DO NOTHING RETURNING id`,
-		merchantID, in.Slug, in.Name, in.NameEn, in.Timezone, in.Currency, in.Address, in.Phone, in.Preparing).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, name_en, timezone, currency, address, phone, phone_ext, opened_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$10, CASE WHEN $9 THEN NULL ELSE now() END) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+		merchantID, in.Slug, in.Name, in.NameEn, in.Timezone, in.Currency, in.Address, in.Phone, in.Preparing, in.PhoneExt).Scan(&id)
 	if isNoRows(err) {
 		return 0, errSlugTaken
 	}
@@ -169,13 +177,16 @@ func createMerchant(ctx context.Context, tx pgx.Tx, in NewMerchant) (*MerchantSu
 		return nil, err
 	}
 	in.Owner.Role = "owner"
-	out := &MerchantSummary{MerchantName: in.MerchantName, BranchName: br.Name, Slug: br.Slug}
-	if err := tx.QueryRow(ctx, `INSERT INTO merchants (name, contact_name, contact_phone, note) VALUES ($1,$2,$3,$4)
-		RETURNING id`, in.MerchantName, strings.TrimSpace(in.ContactName), strings.TrimSpace(in.ContactPhone),
-		strings.TrimSpace(in.Note)).Scan(&out.MerchantID); err != nil {
+	var err error
+	if in.ContactPhone, in.ContactPhoneExt, err = bizPhone(in.ContactPhone, in.ContactPhoneExt, ""); err != nil {
 		return nil, err
 	}
-	var err error
+	out := &MerchantSummary{MerchantName: in.MerchantName, BranchName: br.Name, Slug: br.Slug}
+	if err := tx.QueryRow(ctx, `INSERT INTO merchants (name, contact_name, contact_phone, contact_phone_ext, note) VALUES ($1,$2,$3,$5,$4)
+		RETURNING id`, in.MerchantName, strings.TrimSpace(in.ContactName), in.ContactPhone,
+		strings.TrimSpace(in.Note), in.ContactPhoneExt).Scan(&out.MerchantID); err != nil {
+		return nil, err
+	}
 	if out.BranchID, err = insertBranch(ctx, tx, out.MerchantID, br); err != nil {
 		return nil, err
 	}
@@ -218,20 +229,21 @@ func (a *App) AdminCreateMerchant(ctx context.Context, actor AdminActor, in NewM
 
 // MerchantRow is one line of the merchant list. Status is active, suspended or deleted.
 type MerchantRow struct {
-	ID            int64      `json:"id"`
-	Name          string     `json:"name"`
-	Status        string     `json:"status"`
-	ContactName   string     `json:"contact_name"`
-	ContactPhone  string     `json:"contact_phone"`
-	Note          string     `json:"note"`
-	SuspendReason string     `json:"suspend_reason"`
-	SuspendedAt   *time.Time `json:"suspended_at"`
-	DeletedAt     *time.Time `json:"deleted_at"`
-	CreatedAt     time.Time  `json:"created_at"`
-	BranchCount   int        `json:"branch_count"`
-	Slugs         []string   `json:"slugs"`
-	OrdersToday   int        `json:"orders_today"`
-	Orders7d      int        `json:"orders_7d"`
+	ID              int64      `json:"id"`
+	Name            string     `json:"name"`
+	Status          string     `json:"status"`
+	ContactName     string     `json:"contact_name"`
+	ContactPhone    string     `json:"contact_phone"`
+	ContactPhoneExt string     `json:"contact_phone_ext"`
+	Note            string     `json:"note"`
+	SuspendReason   string     `json:"suspend_reason"`
+	SuspendedAt     *time.Time `json:"suspended_at"`
+	DeletedAt       *time.Time `json:"deleted_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	BranchCount     int        `json:"branch_count"`
+	Slugs           []string   `json:"slugs"`
+	OrdersToday     int        `json:"orders_today"`
+	Orders7d        int        `json:"orders_7d"`
 	// Source: platform (opened by the platform) or self (the owner signed up,
 	// docs/MERCHANT_SIGNUP_DESIGN.md §9.2). Preparing: a store of the
 	// merchant is still getting ready. NewUntil: the end of its time as a
@@ -267,7 +279,7 @@ const merchantStatus = `CASE WHEN m.deleted_at IS NOT NULL THEN 'deleted' ELSE m
 // localDayStart is the start of today in a branch's own time zone.
 const localDayStart = `(date_trunc('day', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone)`
 
-const merchantRowCols = `m.id, m.name, ` + merchantStatus + `, m.contact_name, m.contact_phone, m.note, m.suspend_reason,
+const merchantRowCols = `m.id, m.name, ` + merchantStatus + `, m.contact_name, m.contact_phone, m.contact_phone_ext, m.note, m.suspend_reason,
 	m.suspended_at, m.deleted_at, m.created_at,
 	(SELECT count(*) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL),
 	coalesce((SELECT array_agg(b.slug ORDER BY b.id) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL), '{}'),
@@ -280,7 +292,7 @@ const merchantRowCols = `m.id, m.name, ` + merchantStatus + `, m.contact_name, m
 
 func scanMerchantRow(row interface{ Scan(...any) error }) (*MerchantRow, error) {
 	var r MerchantRow
-	err := row.Scan(&r.ID, &r.Name, &r.Status, &r.ContactName, &r.ContactPhone, &r.Note, &r.SuspendReason,
+	err := row.Scan(&r.ID, &r.Name, &r.Status, &r.ContactName, &r.ContactPhone, &r.ContactPhoneExt, &r.Note, &r.SuspendReason,
 		&r.SuspendedAt, &r.DeletedAt, &r.CreatedAt, &r.BranchCount, &r.Slugs, &r.OrdersToday, &r.Orders7d,
 		&r.Source, &r.Preparing, &r.NewUntil, &r.Flags, &r.Archived)
 	if r.NewUntil != nil && r.NewUntil.Before(time.Now()) {
@@ -306,17 +318,17 @@ func (a *App) ListMerchants(ctx context.Context, f MerchantFilter) (*MerchantLis
 		return nil, ErrValidation("kind must be self, preparing, new or flagged")
 	}
 	// $5 is the kind; the counts by status are of that kind too.
-	const match = `($1 = '' OR m.name ILIKE $1 OR m.contact_name ILIKE $1 OR m.contact_phone ILIKE $1 OR EXISTS (
+	match := `($1 = '' OR m.name ILIKE $1 OR m.contact_name ILIKE $1 OR ` + phoneHas("m.contact_phone", "$P") + ` OR EXISTS (
 		SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND (b.name ILIKE $1 OR b.name_en ILIKE $1 OR b.slug ILIKE $1)))
 		AND ($5 = '' OR ($5 = 'self' AND m.source = 'self') OR ($5 = 'new' AND m.new_until > now() AND m.reviewed_at IS NULL)
 			OR ($5 = 'flagged' AND EXISTS (SELECT 1 FROM merchant_flags f WHERE f.merchant_id = m.id AND f.cleared_at IS NULL))
 			OR ($5 = 'preparing' AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL)))`
 	const statusIs = `(CASE WHEN $2 = '' THEN m.deleted_at IS NULL ELSE ` + merchantStatus + ` = $2 END)`
 	out := &MerchantList{Items: []MerchantRow{}, Counts: map[string]int{"active": 0, "suspended": 0, "deleted": 0}}
-	pat := like(f.Q)
+	pat, ph := like(f.Q), phoneSearch(f.Q)
 
 	rows, err := a.DB.Query(ctx, `SELECT `+merchantStatus+`, count(*) FROM merchants m WHERE `+
-		strings.ReplaceAll(match, "$5", "$2")+` GROUP BY 1`, pat, f.Kind)
+		strings.NewReplacer("$5", "$2", "$P", "$3").Replace(match)+` GROUP BY 1`, pat, f.Kind, ph)
 	if err != nil {
 		return nil, err
 	}
@@ -341,8 +353,8 @@ func (a *App) ListMerchants(ctx context.Context, f MerchantFilter) (*MerchantLis
 	}
 
 	limit, offset := f.limitOffset()
-	rows, err = a.DB.Query(ctx, `SELECT `+merchantRowCols+` FROM merchants m WHERE `+match+` AND `+statusIs+`
-		ORDER BY m.id DESC LIMIT $3 OFFSET $4`, pat, f.Status, limit, offset, f.Kind)
+	rows, err = a.DB.Query(ctx, `SELECT `+merchantRowCols+` FROM merchants m WHERE `+strings.ReplaceAll(match, "$P", "$6")+` AND `+statusIs+`
+		ORDER BY m.id DESC LIMIT $3 OFFSET $4`, pat, f.Status, limit, offset, f.Kind, ph)
 	if err != nil {
 		return nil, err
 	}
@@ -372,6 +384,7 @@ type AdminBranch struct {
 	CountryCode string     `json:"country_code"`
 	Address     string     `json:"address"`
 	Phone       string     `json:"phone"`
+	PhoneExt    string     `json:"phone_ext"`
 	Paused      bool       `json:"paused"`
 	OpenNow     bool       `json:"open_now"`
 	DeletedAt   *time.Time `json:"deleted_at"`
@@ -388,7 +401,7 @@ type AdminBranch struct {
 	StockItems int  `json:"stock_items"`
 }
 
-const adminBranchCols = `b.id, b.merchant_id, m.name, b.slug, b.name, b.name_en, b.timezone, b.currency, b.country_code, b.address, b.phone,
+const adminBranchCols = `b.id, b.merchant_id, m.name, b.slug, b.name, b.name_en, b.timezone, b.currency, b.country_code, b.address, b.phone, b.phone_ext,
 	b.paused, b.open_time, b.close_time, b.deleted_at,
 	(SELECT count(*) FROM orders o WHERE o.branch_id = b.id AND o.created_at >= ` + localDayStart + `),
 	(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published),
@@ -403,7 +416,7 @@ func scanAdminBranch(row interface{ Scan(...any) error }) (*AdminBranch, error) 
 	var b AdminBranch
 	var open, closeAt string
 	err := row.Scan(&b.ID, &b.MerchantID, &b.MerchantName, &b.Slug, &b.Name, &b.NameEn, &b.Timezone, &b.Currency, &b.CountryCode,
-		&b.Address, &b.Phone, &b.Paused, &open, &closeAt, &b.DeletedAt, &b.OrdersToday, &b.ItemsOnSale, &b.Checklists, &b.ChecklistRate,
+		&b.Address, &b.Phone, &b.PhoneExt, &b.Paused, &open, &closeAt, &b.DeletedAt, &b.OrdersToday, &b.ItemsOnSale, &b.Checklists, &b.ChecklistRate,
 		&b.StockOn, &b.StockItems)
 	if isNoRows(err) {
 		return nil, ErrNotFound
@@ -586,10 +599,11 @@ func (a *App) GetMerchant(ctx context.Context, id int64) (*MerchantDetail, error
 }
 
 type MerchantInput struct {
-	Name         string `json:"name"`
-	ContactName  string `json:"contact_name"`
-	ContactPhone string `json:"contact_phone"`
-	Note         string `json:"note"`
+	Name            string `json:"name"`
+	ContactName     string `json:"contact_name"`
+	ContactPhone    string `json:"contact_phone"`
+	ContactPhoneExt string `json:"contact_phone_ext"`
+	Note            string `json:"note"`
 }
 
 func (a *App) UpdateMerchant(ctx context.Context, actor AdminActor, id int64, in MerchantInput) error {
@@ -597,19 +611,23 @@ func (a *App) UpdateMerchant(ctx context.Context, actor AdminActor, id int64, in
 	if in.Name == "" {
 		return ErrValidation("name is required")
 	}
+	var err error
+	if in.ContactPhone, in.ContactPhoneExt, err = bizPhone(in.ContactPhone, in.ContactPhoneExt, ""); err != nil {
+		return err
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var before MerchantInput
-		err := tx.QueryRow(ctx, `SELECT name, contact_name, contact_phone, note FROM merchants
+		err := tx.QueryRow(ctx, `SELECT name, contact_name, contact_phone, contact_phone_ext, note FROM merchants
 			WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, id).
-			Scan(&before.Name, &before.ContactName, &before.ContactPhone, &before.Note)
+			Scan(&before.Name, &before.ContactName, &before.ContactPhone, &before.ContactPhoneExt, &before.Note)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE merchants SET name=$2, contact_name=$3, contact_phone=$4, note=$5,
-			updated_at=now() WHERE id=$1`, id, in.Name, strings.TrimSpace(in.ContactName),
-			strings.TrimSpace(in.ContactPhone), strings.TrimSpace(in.Note)); err != nil {
+			contact_phone_ext=$6, updated_at=now() WHERE id=$1`, id, in.Name, strings.TrimSpace(in.ContactName),
+			in.ContactPhone, strings.TrimSpace(in.Note), in.ContactPhoneExt); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "merchant.update", "merchant", id, map[string]any{"before": before, "after": in})
@@ -882,13 +900,16 @@ func (a *App) UpdateBranch(ctx context.Context, actor AdminActor, id int64, in B
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var before BranchInput
 		var country string
-		err := tx.QueryRow(ctx, `SELECT b.name, b.name_en, b.slug, b.timezone, b.currency, b.address, b.phone, b.country_code
+		err := tx.QueryRow(ctx, `SELECT b.name, b.name_en, b.slug, b.timezone, b.currency, b.address, b.phone, b.phone_ext, b.country_code
 			FROM branches b JOIN merchants m ON m.id = b.merchant_id
 			WHERE b.id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL FOR UPDATE OF b`, id).
-			Scan(&before.Name, &before.NameEn, &before.Slug, &before.Timezone, &before.Currency, &before.Address, &before.Phone, &country)
+			Scan(&before.Name, &before.NameEn, &before.Slug, &before.Timezone, &before.Currency, &before.Address, &before.Phone, &before.PhoneExt, &country)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
+			return err
+		}
+		if in.Phone, in.PhoneExt, err = bizPhone(in.Phone, in.PhoneExt, country); err != nil {
 			return err
 		}
 		if in.Slug != before.Slug {
@@ -911,8 +932,8 @@ func (a *App) UpdateBranch(ctx context.Context, actor AdminActor, id int64, in B
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE branches SET name=$2, name_en=$3, slug=$4, timezone=$5,
-			currency=$6, address=$7, phone=$8 WHERE id=$1`, id, in.Name, in.NameEn, in.Slug, in.Timezone, in.Currency,
-			in.Address, in.Phone); err != nil {
+			currency=$6, address=$7, phone=$8, phone_ext=$9 WHERE id=$1`, id, in.Name, in.NameEn, in.Slug, in.Timezone, in.Currency,
+			in.Address, in.Phone, in.PhoneExt); err != nil {
 			return err
 		}
 		if err := branchChanged(ctx, tx, id); err != nil {

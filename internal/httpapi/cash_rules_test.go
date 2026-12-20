@@ -13,14 +13,14 @@ func TestCashRuleRoutes(t *testing.T) {
 	admin, owner := adminClient(t), login(t, f.owner)
 	t.Cleanup(func() {
 		_, err := a.DB.Exec(context.Background(), `UPDATE cash_rules SET notes='{500,1000,2000,5000,10000}',
-			coins='{10,20,50,100,200}', min_unit=10, rounding='down', big_notes='{5000,2000}', float_suggest=10000,
+			coins='{10,20,50,100,200}', min_unit=10, rounding='down', big_notes='{5000,2000}',
 			habit='现金凑到 10 分', verified_by=NULL, verified_at=NULL WHERE country='NZ'`)
 		if err != nil {
 			t.Error(err)
 		}
 	})
 	rule := map[string]any{"notes": []int64{500, 1000, 2000, 5000, 10000}, "coins": []int64{10, 20, 50, 100, 200}, "min_unit": 10,
-		"rounding": "nearest", "big_notes": []int64{5000, 2000}, "float_suggest": 10000, "habit": "凑到 10 分", "verified": true}
+		"rounding": "nearest", "big_notes": []int64{5000, 2000}, "habit": "凑到 10 分", "verified": true}
 	for _, c := range []*client{newClient(t), owner} {
 		c.want(401, "UNAUTHENTICATED", "GET", "/admin/cash-rules", nil)
 		c.want(401, "UNAUTHENTICATED", "PUT", "/admin/cash-rules/NZ", rule)

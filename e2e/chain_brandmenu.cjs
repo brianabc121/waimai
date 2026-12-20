@@ -182,9 +182,9 @@ async function staffOrder(branch, brand, c, phone) {
     items: [{ item_id: c.beef.id, qty: 1 }, { item_id: c.tea.id, qty: 1 }], accept: true }), 'a staff order').order
 }
 // T3 好吃党 415 + 50 = 465; T3 店's own brand 440 + 50 = 490; 总店 好吃党 360 + 42 = 402
-expect((await staffOrder(t3, o3, c3, `+6391773${tag.slice(-4)}`)).totals.total, 46500, 'T3 好吃党')
-expect((await staffOrder(t3, 0, c3, `+6391774${tag.slice(-4)}`)).totals.total, 49000, 'T3 店 itself')
-expect((await staffOrder(mainID, oMain, cm, `+6391775${tag.slice(-4)}`)).totals.total, 40200, '总店 好吃党')
+expect((await staffOrder(t3, o3, c3, `+63917730${tag.slice(-4)}`)).totals.total, 46500, 'T3 好吃党')
+expect((await staffOrder(t3, 0, c3, `+63917740${tag.slice(-4)}`)).totals.total, 49000, 'T3 店 itself')
+expect((await staffOrder(mainID, oMain, cm, `+63917750${tag.slice(-4)}`)).totals.total, 40200, '总店 好吃党')
 step('代客单: T3 好吃党 ₱465、T3 店本身 ₱490、总店 好吃党 ₱402')
 
 // a phone

@@ -6,7 +6,10 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, newKey } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
-import { session } from '../../session'
+import { shopPhone } from '../../phoneText'
+import { session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import type { PayChoice, PayOptions } from '../../types'
 import '../../officeStrings'
 import '../../checkout'
@@ -46,13 +49,20 @@ onMounted(async () => {
 // one key per card being confirmed: a retry after a lost answer is not a second card
 let idem = ''
 function reset() { idem = ''; sel.value = null; verifyID.value = 0; Object.assign(f, { phone: '', plan: 0, otp: '', sentTo: '' }) }
+// the customer's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function send() {
-  error.value = ''; done.value = ''; busy.value = true
+  error.value = ''; done.value = ''
+  if (phoneBox.value && !phoneBox.value.check()) return
+  busy.value = true
   try {
-    const r = await startPackSale(bid, { phone: f.phone.trim(), plan_id: f.plan })
+    const r = await startPackSale(bid, { phone: f.phone, plan_id: f.plan })
     sel.value = r.pack; verifyID.value = r.verify.id; f.sentTo = r.verify.phone; idem = newKey()
     if (r.verify.dev_code) f.otp = r.verify.dev_code
-  } catch (e) { error.value = packErr(e) } finally { busy.value = false }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = packErr(e)
+  } finally { busy.value = false }
 }
 async function confirm(headers?: Record<string, string>) {
   if (!sel.value) return
@@ -80,7 +90,8 @@ const perUse = (p: PackPlan) => Math.round(p.price / Math.max(1, p.uses))
       <section class="ox-panel stack">
         <h2>{{ t('pk.d.pick') }}</h2>
         <p class="small muted" style="margin:0">{{ t('pk.d.hint') }}</p>
-        <label class="field" style="margin:0"><span>{{ t('sv.d.phone') }}</span><input v-model="f.phone" inputmode="tel" :disabled="!!sel" data-testid="pd-phone" /></label>
+        <div class="pfield" style="margin:0"><span>{{ t('sv.d.phone') }}</span>
+          <PhoneInput ref="phoneBox" v-model="f.phone" use="sms" required :country="storeCountry()" :label="t('sv.d.phone')" :disabled="!!sel" testid="pd-phone" /></div>
         <div v-if="!onSale.length" class="ox-empty">{{ t('pk.d.none') }}</div>
         <div class="tiers">
           <button v-for="p in onSale" :key="p.id" type="button" class="tb" :class="{ on: f.plan === p.id }" :disabled="!!sel" data-testid="pd-plan" @click="f.plan = p.id">
@@ -89,7 +100,7 @@ const perUse = (p: PackPlan) => Math.round(p.price / Math.max(1, p.uses))
           </button>
         </div>
         <div class="row">
-          <button class="btn" :disabled="busy || !f.phone.trim() || !f.plan || !!sel" data-testid="pd-send" @click="send">{{ t('sc.r.send') }}</button>
+          <button class="btn" :disabled="busy || !f.phone || !f.plan || !!sel" data-testid="pd-send" @click="send">{{ t('sc.r.send') }}</button>
           <span v-if="f.sentTo" class="small muted">{{ t('sc.r.sent', { p: f.sentTo }) }}</span>
         </div>
       </section>
@@ -98,7 +109,7 @@ const perUse = (p: PackPlan) => Math.round(p.price / Math.max(1, p.uses))
         <h2>{{ t('sv.d.confirm') }}</h2>
         <div v-if="!sel" class="ox-empty">—</div>
         <template v-else>
-          <div class="who"><span class="muted">{{ t('sv.c.customer') }}</span> <b>{{ sel.phone }}</b></div>
+          <div class="who"><span class="muted">{{ t('sv.c.customer') }}</span> <b>{{ shopPhone(sel.phone) }}</b></div>
           <div class="big" data-testid="pd-get">{{ t('pk.d.sell', { name: pick(sel.name, sel.name_en), amt: m(sel.price) }) }}</div>
           <label class="field" style="margin:0"><span>{{ t('sc.r.code') }}</span>
             <input v-model="f.otp" class="codein" inputmode="numeric" maxlength="6" data-testid="pd-otp" /></label>
@@ -116,7 +127,7 @@ const perUse = (p: PackPlan) => Math.round(p.price / Math.max(1, p.uses))
       <table v-else class="data">
         <tbody>
           <tr v-for="x in today" :key="x.id" data-testid="pd-row">
-            <td class="small">{{ whenText(x.paid_at ?? x.created_at, info?.timezone) }}</td><td>{{ x.phone }}</td><td>{{ pick(x.name, x.name_en) }}</td>
+            <td class="small">{{ whenText(x.paid_at ?? x.created_at, info?.timezone) }}</td><td>{{ shopPhone(x.phone) }}</td><td>{{ pick(x.name, x.name_en) }}</td>
             <td class="num"><span class="ox-money">{{ m(x.price) }}</span></td>
             <td>{{ x.pay_type === 'online' ? x.pay_method : t('ck.pt.' + x.pay_type) }}</td><td>{{ x.sold_by }}</td>
           </tr>

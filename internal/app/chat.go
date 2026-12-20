@@ -322,10 +322,11 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		// a whole order number finds the conversation of that order's customer
-		args = append(args, like(q), searchedOrderNo(q))
-		n := len(args) - 1
-		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR EXISTS (SELECT 1 FROM orders o
-			WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND (o.public_no ILIKE $%d OR o.order_no = $%d)))`, customerName, n, n, n, n+1)
+		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		n := len(args) - 2
+		where += fmt.Sprintf(` AND (%s ILIKE $%d OR %s OR EXISTS (SELECT 1 FROM orders o
+			WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND (o.public_no ILIKE $%d OR o.order_no = $%d)))`,
+			customerName, n, phoneHas("c.phone", fmt.Sprintf("$%d", n+2)), n, n+1)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+storeThreadCols+` FROM chat_threads t JOIN customers c ON c.id=t.customer_id `+threadBrand+` `+open+`
 		WHERE `+where+` ORDER BY `+assistFirstOrder("store")+`, (ao.id IS NOT NULL) DESC, t.last_at DESC LIMIT 300`, args...)
@@ -1170,12 +1171,12 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 		where += ` AND EXISTS (SELECT 1 FROM chat_reports r WHERE r.thread_id=t.id AND r.resolved_at IS NULL)`
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
-		args = append(args, like(q), searchedOrderNo(q))
-		n := len(args) - 1
-		where += fmt.Sprintf(` AND (b.name ILIKE $%d OR tb.name ILIKE $%d OR c.phone ILIKE $%d OR %s ILIKE $%d
+		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		n := len(args) - 2
+		where += fmt.Sprintf(` AND (b.name ILIKE $%d OR tb.name ILIKE $%d OR %s OR %s ILIKE $%d
 			OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id
 				AND (o.public_no ILIKE $%d OR o.order_no = $%d)))`,
-			n, n, n, customerName, n, n, n+1)
+			n, n, phoneHas("c.phone", fmt.Sprintf("$%d", n+2)), customerName, n, n, n+1)
 	}
 	out := &AdminChatList{Chats: []AdminChatRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+adminChatFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {

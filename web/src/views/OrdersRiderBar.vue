@@ -8,6 +8,7 @@ import '../dispatch'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { intlTag, t } from '../i18n'
 import { can } from '../session'
+import ZoneTag from './ZoneTag.vue'
 import { seqText } from '../seq'
 import type { QueuedRider, RiderBarOrder, RiderLane } from '../types'
 import { LANES, carried, chipOf, counts, hhmm, lanes, lines, riderColor, toCollect } from '../riderBar'
@@ -123,7 +124,7 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
                     <span v-if="seqText(x.o)" class="sq">{{ seqText(x.o) }}</span><i class="bd" :style="{ background: x.o.brand_color || '#9ca3af' }"></i>{{ x.o.public_no }}<em v-if="x.tag">{{ tagText(x) }}</em>
                     <span class="orb-tip" role="tooltip">
                       <b>{{ [seqText(x.o), x.o.public_no, tagText(x)].filter(Boolean).join(' · ') }}</b>
-                      <span v-if="x.o.zone_name || x.o.address_line">{{ [x.o.zone_name, x.o.address_line].filter(Boolean).join(' · ') }}</span>
+                      <span v-if="x.o.zone_name || x.o.address_line"><ZoneTag v-if="x.o.zone_name" :name="x.o.zone_name" :color="x.o.zone_color" /> {{ x.o.address_line }}</span>
                       <span v-if="x.o.customer_name" class="m">{{ x.o.customer_name }}</span>
                       <span v-if="tipWhen(x.o)" class="m">{{ tipWhen(x.o) }}</span>
                       <span class="go">{{ t('orb.tip.open') }}</span>
@@ -151,7 +152,7 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
                     <span v-if="seqText(x.o)" class="sq">{{ seqText(x.o) }}</span><i class="bd" :style="{ background: x.o.brand_color || '#9ca3af' }"></i>{{ x.o.public_no }}<em v-if="x.tag">{{ tagText(x) }}</em>
                     <span class="orb-tip" role="tooltip">
                       <b>{{ [seqText(x.o), x.o.public_no, x.o.courier, tagText(x)].filter(Boolean).join(' · ') }}</b>
-                      <span v-if="x.o.zone_name || x.o.address_line">{{ [x.o.zone_name, x.o.address_line].filter(Boolean).join(' · ') }}</span>
+                      <span v-if="x.o.zone_name || x.o.address_line"><ZoneTag v-if="x.o.zone_name" :name="x.o.zone_name" :color="x.o.zone_color" /> {{ x.o.address_line }}</span>
                       <span v-if="tipWhen(x.o)" class="m">{{ tipWhen(x.o) }}</span>
                       <span class="go">{{ t('orb.tip.open') }}</span>
                     </span>

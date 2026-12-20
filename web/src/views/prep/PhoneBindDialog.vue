@@ -4,34 +4,30 @@
 // forgotten password can be reset with it.
 import '../signup/signupStrings'
 import '../loginStrings'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { ApiError, post } from '../../api'
-import { browserCountry, CODES, dialOf, e164, HOME_DIAL, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } from '../../dial'
+import { browserCountry, CODES, prettyPhone } from '../../dial'
+import { splitE164 } from '../../phone'
+import { isPhoneCheck } from '../../phoneMsg'
 import { t } from '../../i18n'
 import { reloadUser, session } from '../../session'
-import DialPicker from '../DialPicker.vue'
+import PhoneInput from '../PhoneInput.vue'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 const cc = browserCountry()
-const dial = ref(splitPhone(session.user?.phone ?? '')?.dial ?? (CODES[cc] ? dialOf(cc) : HOME_DIAL))
+// the box starts on the country of the number there is, else where the browser is
+const country = splitE164(session.user?.phone ?? '')?.country || (CODES[cc] ? cc : 'PH')
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 const phone = ref(''), code = ref(''), password = ref('')
 const sentTo = ref(''), devCode = ref(''), wait = ref(0)
 const error = ref(''), notice = ref(''), busy = ref(false)
 const changing = ref(!session.user?.phone_verified)
 let timer = 0
 onBeforeUnmount(() => clearInterval(timer))
-const full = computed(() => e164(dial.value, phone.value))
-
-function takeCode() {
-  const v = phone.value.trim().replace(/^00/, '+')
-  if (!v.startsWith('+')) return
-  const sp = splitPhone(v)
-  if (sp && sp.local) { dial.value = sp.dial; phone.value = sp.local }
-}
 function describe(e: unknown): string {
   if (!(e instanceof ApiError)) return String(e)
+  if (isPhoneCheck(e.code)) { phoneBox.value?.showError(e.code, e.details); return '' }
   switch (e.code) {
-    case 'PHONE_INVALID': return t('su.e.phone_bad')
     case 'PHONE_TAKEN': return t('pb.taken')
     case 'OTP_INVALID': return t('su.e.bad_code')
     case 'OTP_WAIT': return t('su.e.wait')
@@ -43,12 +39,11 @@ function describe(e: unknown): string {
 }
 async function sendCode() {
   error.value = ''; notice.value = ''
-  takeCode()
-  if (!validPhone(dial.value, phone.value, true)) { error.value = t('su.e.phone_bad'); return }
+  if (!phoneBox.value?.check()) return
   busy.value = true
   try {
-    const r = await post<{ dev_code?: string }>('/auth/phone/otp', { phone: full.value })
-    sentTo.value = full.value
+    const r = await post<{ dev_code?: string }>('/auth/phone/otp', { phone: phone.value })
+    sentTo.value = phone.value
     devCode.value = r.dev_code ?? ''
     if (r.dev_code) code.value = r.dev_code
     wait.value = 60
@@ -80,10 +75,8 @@ async function bind() {
     </template>
     <p v-else class="muted small" style="margin:0">{{ t('pb.none') }}</p>
     <template v-if="changing">
-      <div class="pb-inp">
-        <DialPicker v-model="dial" :label="t('su.phone')" testid="pb-dial" />
-        <input v-model="phone" type="tel" inputmode="tel" maxlength="20" :placeholder="SAMPLE[dial] ?? t('su.phone')" data-testid="pb-phone" @blur="takeCode" />
-      </div>
+      <PhoneInput ref="phoneBox" v-model="phone" class="pb-pinp" use="sms" required :country="country" :label="t('su.phone')" :dial-label="t('su.phone')"
+        testid="pb-phone" dial-testid="pb-dial" />
       <div class="pb-inp">
         <input v-model="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :placeholder="t('su.code_ph')" data-testid="pb-code"
           @input="code = code.replace(/[^0-9]/g, '')" />
@@ -111,6 +104,7 @@ async function bind() {
 .pb-inp { display: flex; align-items: center; gap: 10px; border: 1px solid #d5d9de; border-radius: 10px; min-height: 44px; padding: 0 12px; }
 .pb-inp:focus-within { border-color: var(--brand); }
 .pb-inp input { border: 0; outline: 0; flex: 1; min-width: 0; font-size: 16px; padding: 0; background: none; min-height: 42px; }
+.pb-pinp :deep(.pi-row) { gap: 10px; border-color: #d5d9de; padding: 0 12px; }
 .pb-act { border: 0; background: none; color: var(--brand); font-weight: 600; font-size: 14px; white-space: nowrap; cursor: pointer; }
 .pb-act:disabled { color: #9aa1ab; font-weight: 400; cursor: default; }
 </style>

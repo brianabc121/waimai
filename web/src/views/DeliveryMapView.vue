@@ -11,12 +11,13 @@ import * as cutter from '../cut'
 import type { LatLng, Pt } from '../geo'
 import type { Branch, Zone } from '../types'
 import MapCanvas from './MapCanvas.vue'
+import ZoneTag from './ZoneTag.vue'
+import { ZONE_COLORS as COLORS, freeZoneColor } from '../zoneColor'
 import './mapStrings'
 
 type Mode = 'browse' | 'draw' | 'circle' | 'overlap' | 'edit' | 'location' | 'gaps'
 type Place2 = 'new_over' | 'old_over'
 
-const COLORS = ['#2a78d6', '#18794e', '#7c3aed', '#c2255c', '#e0a100', '#0b7285']
 const DEFAULT_CENTER: LatLng = [14.5995, 120.9842] // Manila, until the store has a location
 const SNAP_PX = 12
 
@@ -174,9 +175,8 @@ function checkShape(poly: LatLng[]): boolean {
 function finishShape() {
   if (!checkShape(pts.value)) { if (mode.value === 'circle') pts.value = []; return }
   const z = drawFor.value
-  const used = new Set(zones.value.map(colorOf))
   openEditor(z ?? { id: 0, name: '', name_en: '', fee: 0, min_order: 0, active: true, sort: 0, polygon: [], eta_minutes: null,
-    color: COLORS.find(c => !used.has(c)) ?? COLORS[zones.value.length % COLORS.length] }, pts.value, true)
+    color: freeZoneColor(zones.value.map(colorOf)) }, pts.value, true)
   pts.value = []
 }
 
@@ -412,6 +412,26 @@ function dropRow(i: number) {
   reorder(ids)
 }
 const tol = ref(200)
+
+// ---- an area's colour, straight from the list (§11): the map, the order
+// list, dispatch, the rider's screen and the order desk all show it ----
+const colorFor = ref(0) // the area whose colours are open
+const sameColor = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+const usedBy = (c: string, z: Zone) => zones.value.find(x => x.id !== z.id && sameColor(colorOf(x), c))
+// an area may have a colour from before the palette: it stays on offer
+const swatchesFor = (cur: string) => COLORS.some(c => sameColor(c, cur)) ? COLORS : [cur, ...COLORS]
+async function setColor(z: Zone, c: string) {
+  if (sameColor(colorOf(z), c)) { colorFor.value = 0; return }
+  notice.value = ''
+  const ok = await run(async () => {
+    await put(`/merchant/branches/${bid}/zones/${z.id}`, { name: z.name, name_en: z.name_en, fee: z.fee, min_order: z.min_order, active: z.active,
+      sort: z.sort, polygon: z.polygon.length >= 3 ? z.polygon : null, color: c, eta_minutes: z.eta_minutes })
+    return true
+  })
+  if (!ok) return
+  z.color = c
+  notice.value = t('mz.color_saved', { name: zname(z) })
+}
 
 // ---- store location ----
 const loc = reactive({ lat: 0, lng: 0, address: '' })
@@ -750,17 +770,29 @@ async function fbSave() {
           <div class="row between" style="margin-bottom:8px"><h2 style="margin:0">{{ t('mz.zones') }} · {{ zones.length }}</h2>
             <button v-if="!readOnly && !narrow" class="btn small primary" :disabled="!store" data-testid="new-zone" @click="startDraw()">{{ t('mz.new') }}</button></div>
           <p v-if="!zones.length" class="muted small">{{ t('mz.no_zones') }}</p>
-          <div v-for="(z, i) in zones" :key="z.id" class="dmap-zone" :class="{ sel: selected === z.id, over: overRow === i }" :data-testid="'zone-row-' + i" :data-zone-name="z.name"
+          <template v-for="(z, i) in zones" :key="z.id">
+          <div class="dmap-zone" :class="{ sel: selected === z.id, over: overRow === i }" :data-testid="'zone-row-' + i" :data-zone-name="z.name"
             :draggable="!readOnly" @dragstart="dragRow = i" @dragover.prevent="overRow = i" @dragleave="overRow = -1" @drop.prevent="dropRow(i)"
             @click="selected = z.id; z.polygon.length >= 3 && map?.fit(z.polygon, 16)">
             <span class="ord"><button :disabled="readOnly || i === 0" :data-testid="'up-' + i" @click.stop="nudge(i, -1)">▲</button>
               <button :disabled="readOnly || i === zones.length - 1" :data-testid="'down-' + i" @click.stop="nudge(i, 1)">▼</button></span>
-            <span class="dot" :style="{ background: colorOf(z) }"></span>
+            <button v-if="!readOnly" type="button" class="dot pick" :class="{ open: colorFor === z.id }" :style="{ background: colorOf(z) }" :title="t('mz.color_pick')"
+              :aria-label="t('mz.color_pick')" :aria-expanded="colorFor === z.id" :data-testid="'zone-color-' + i" @click.stop="colorFor = colorFor === z.id ? 0 : z.id"></button>
+            <span v-else class="dot" :style="{ background: colorOf(z) }"></span>
             <div><div class="bold">{{ zname(z) }} <span class="tag" :class="z.active ? 'ok' : ''">{{ z.active ? t('mz.on') : t('mz.off') }}</span>
                 <span v-if="z.polygon.length < 3" class="tag warn" style="margin-inline-start:4px">{{ t('mz.undrawn') }}</span></div>
               <div class="small muted">{{ t('mz.fee') }} {{ money(z.fee, cur) }} · {{ t('mz.min') }} {{ money(z.min_order, cur) }}<template v-if="z.eta_minutes"> · {{ t('mz.eta', { n: z.eta_minutes }) }}</template></div></div>
             <button v-if="!readOnly" class="btn small" :data-testid="'edit-' + i" @click.stop="editZone(z)">{{ z.polygon.length < 3 && !narrow ? t('mz.go_draw') : t('mz.edit') }}</button>
           </div>
+          <div v-if="colorFor === z.id" class="dmap-colors" :data-testid="'zone-colors-' + i">
+            <div class="swatches">
+              <button v-for="c in swatchesFor(colorOf(z))" :key="c" type="button" :class="{ on: sameColor(colorOf(z), c), used: !!usedBy(c, z) }" :style="{ background: c }" :data-color="c"
+                :aria-label="usedBy(c, z) ? t('mz.color_used', { name: zname(usedBy(c, z)!) }) : c" :title="usedBy(c, z) ? t('mz.color_used', { name: zname(usedBy(c, z)!) }) : ''"
+                @click="setColor(z, c)"></button></div>
+            <div class="row small muted" style="gap:6px;margin-top:8px">{{ t('mz.color_preview') }} <ZoneTag :name="z.name" :color="colorOf(z)" /></div>
+          </div>
+          </template>
+          <p v-if="zones.length" class="small muted" data-testid="zone-color-hint">{{ t('mz.color_hint') }}</p>
           <p v-if="zones.length > 1" class="small muted">{{ t('mz.order_hint') }}</p>
         </section>
         <section>
@@ -821,9 +853,10 @@ async function fbSave() {
           <label class="field"><span>{{ t('mz.name') }}</span><input v-model="ed.name" data-testid="zone-name" /></label>
           <div class="two" data-guide="map-fee"><label class="field"><span>{{ t('mz.fee_f', { c: cur }) }}</span><input type="number" min="0" step="0.01" v-model.number="ed.fee" data-testid="zone-fee" /></label>
             <label class="field"><span>{{ t('mz.min_f', { c: cur }) }}</span><input type="number" min="0" step="0.01" v-model.number="ed.min_order" data-testid="zone-min" /></label></div>
-          <div class="two"><label class="field"><span>{{ t('mz.eta_f') }}</span><input type="number" min="1" max="600" v-model="ed.eta" data-testid="zone-eta" /></label>
-            <div class="field"><span class="small muted" style="display:block;margin-bottom:4px">{{ t('mz.color') }}</span><div class="swatches">
-              <button v-for="c in COLORS" :key="c" type="button" :class="{ on: ed.color === c }" :style="{ background: c }" :aria-label="c" @click="ed.color = c"></button></div></div></div>
+          <label class="field"><span>{{ t('mz.eta_f') }}</span><input type="number" min="1" max="600" v-model="ed.eta" data-testid="zone-eta" /></label>
+          <div class="field"><span class="small muted" style="display:block;margin-bottom:4px">{{ t('mz.color') }}</span><div class="swatches" data-testid="zone-swatches">
+              <button v-for="c in swatchesFor(ed.color)" :key="c" type="button" :class="{ on: sameColor(ed.color, c) }" :style="{ background: c }" :aria-label="c" :data-color="c" @click="ed.color = c"></button></div>
+            <div class="row small muted" style="gap:6px;margin-top:8px">{{ t('mz.color_preview') }} <ZoneTag :name="ed.name.trim() || t('mz.new_zone')" :color="ed.color" /></div></div>
           <div class="row between"><span>{{ t('mz.enable') }}</span><button type="button" class="switch" :class="{ on: ed.active }" data-testid="zone-active" @click="ed.active = !ed.active"></button></div></section>
         <section v-if="ed.polygon.length">
           <dl class="kv"><dt>{{ t('mz.vertices') }}</dt><dd data-testid="vertex-count">{{ edStats.n }}</dd><dt>{{ t('mz.area') }}</dt><dd>{{ t('mz.about', { v: geo.fmtArea(edStats.area) }) }}</dd>

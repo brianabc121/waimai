@@ -13,7 +13,7 @@ const order = (id, status, more = {}) => ({ id, public_no: 'MAK00000' + id, day_
 const rider = (id, name, more = {}) => ({ id, username: 'r' + id, display_name: name, phone: '', role: 'rider', active: true, posts: [],
   open_tasks: 0, active_deliveries: 0, on_duty: true, lat: null, lng: null, accuracy: null, battery: null, located_at: at(-1), contact: 'ok',
   distance_m: 20, state: 'in', since: null, left_at: null, back_at: null, carrying: 0, waiting: 0, next: false, cash_held: 0, cash_taken: 0,
-  float: 0, float_short: 0, no_float: false, trip_change: 0, orders: [], trip: '', shift: null, leave: null, ...more })
+  float: 0, float_back: 0, float_short: 0, orders: [], trip: '', shift: null, leave: null, ...more })
 
 test('tags: at the door, late, packed, back in the kitchen', () => {
   assert.deepEqual(chipOf(order(18, 'arrived', { arrived_at: at(-1), promise: at(-3) }), now).tag, 'door')

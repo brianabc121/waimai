@@ -5,6 +5,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { get } from '../api'
 import { minutesSince, t } from '../i18n'
+import { shopPhone } from '../phoneText'
 import { useLive } from '../live'
 import { session } from '../session'
 import { mapsKey as loadMapsKey } from '../maps'
@@ -101,7 +102,7 @@ const pillClass = (r: RiderInfo) => !r.on_duty ? '' : r.contact === 'ok' ? 'ok' 
             <template v-if="r.located_at"> · {{ ago(r.located_at) }}</template>
             <template v-if="r.battery != null"> · {{ t('rd.battery', { n: r.battery }) }}</template>
           </span>
-          <span v-if="r.phone" class="small"><a :href="'tel:' + r.phone" @click.stop>{{ r.phone }}</a></span>
+          <span v-if="r.phone" class="small"><a :href="'tel:' + r.phone" @click.stop>{{ shopPhone(r.phone) }}</a></span>
         </span>
       </button>
       <p class="ox-tip rl-tip">{{ t('rd.hint') }}</p>

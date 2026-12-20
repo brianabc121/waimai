@@ -756,16 +756,20 @@ func takenNow(ctx context.Context, tx pgx.Tx, branchID int64, key string, id int
 	return idemSave(ctx, tx, "queue_take:"+strconv.FormatInt(branchID, 10), key, id)
 }
 
-var queuePhoneRe = regexp.MustCompile(`^\+?[0-9]{6,16}$`)
-
 // TakeTicket gives out a number.
 func (a *App) TakeTicket(ctx context.Context, branchID int64, in TakeTicketInput, actor Actor) (*QueueTicket, error) {
 	if in.People < 1 || in.People > 99 {
 		return nil, ErrValidation("people must be 1 to 99")
 	}
-	in.Phone = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(in.Phone))
-	if in.Phone != "" && !queuePhoneRe.MatchString(in.Phone) {
-		return nil, ErrValidation("phone number looks wrong")
+	// the guest's number for calling them back, kept whole (docs/PHONE_CHECK_DESIGN.md §5)
+	if strings.TrimSpace(in.Phone) != "" {
+		p, err := phoneAt(ctx, a.DB, branchID, in.Phone, forContact)
+		if err != nil {
+			return nil, err
+		}
+		in.Phone = p
+	} else {
+		in.Phone = ""
 	}
 	tags, err := cleanTags(in.Tags)
 	if err != nil {
@@ -1384,6 +1388,8 @@ type QueuePublic struct {
 	Store   string `json:"store"`
 	StoreEn string `json:"store_en"`
 	Logo    string `json:"logo"`
+	// Country is where the store is: the guest's number box starts there.
+	Country string `json:"country"`
 	Open    bool   `json:"open"`
 	Paused  bool   `json:"paused"`
 	// Preparing: the store is getting ready and guests cannot take a number yet.
@@ -1415,7 +1421,7 @@ func (a *App) publicQueue(ctx context.Context, branchID int64, screen bool) (*Qu
 }
 
 func (st *queueState) public(screen bool) *QueuePublic {
-	out := &QueuePublic{Slug: st.branch.Slug, Store: st.branch.Name, StoreEn: st.branch.NameEn, Open: st.set.Restaurant || st.set.Service,
+	out := &QueuePublic{Slug: st.branch.Slug, Store: st.branch.Name, StoreEn: st.branch.NameEn, Country: strings.ToUpper(st.branch.CountryCode), Open: st.set.Restaurant || st.set.Service,
 		Paused: st.set.Paused || st.branch.Suspended, Preparing: st.branch.Preparing, Groups: []QueuePublicGroup{}, Calling: []QueueCall{}, Skipped: []string{}, Now: st.now}
 	out.Settings.CallAlertMinutes, out.Settings.RequeueAfter = st.set.CallAlertMinutes, st.set.RequeueAfter
 	// Table groups only while the restaurant queue is on (or a table number

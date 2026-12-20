@@ -40,13 +40,15 @@ type HQOpenPerson struct {
 }
 
 type HQOpenInput struct {
-	Name   string      `json:"name"`
-	Phone  string      `json:"phone"`
-	Modes  []string    `json:"modes"`
-	Place  SignupPlace `json:"place"`
-	From   int64       `json:"from"`
-	Copy   HQCopy      `json:"copy"`
-	Groups []int64     `json:"groups"`
+	Name  string `json:"name"`
+	Phone string `json:"phone"`
+	// PhoneExt is the store number's extension (docs/PHONE_CHECK_DESIGN.md §8)
+	PhoneExt string      `json:"phone_ext"`
+	Modes    []string    `json:"modes"`
+	Place    SignupPlace `json:"place"`
+	From     int64       `json:"from"`
+	Copy     HQCopy      `json:"copy"`
+	Groups   []int64     `json:"groups"`
 	// Manager runs the store (step 3); People come along from other stores.
 	Manager *HQOpenPerson  `json:"manager"`
 	People  []HQOpenPerson `json:"people"`
@@ -140,7 +142,10 @@ func (in *HQOpenInput) clean() error {
 	if in.Copy.Items {
 		in.Copy.Templates = true
 	}
-	return nil
+	// the store's number as kept, of the country the store is in
+	var err error
+	in.Phone, in.PhoneExt, err = bizPhone(in.Phone, in.PhoneExt, p.CountryCode)
+	return err
 }
 
 // HQOpenStore opens a store of the merchant (§6.3). It starts getting ready
@@ -233,12 +238,12 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		if err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, timezone, currency, address, phone,
 			tax_rate_bp, tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, open_time, close_time,
 			delivery_enabled, pickup_enabled, notify_sms, lat, lng, country_code, country, province, city, district, postal_code,
-			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce)
+			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce, phone_ext)
 			VALUES ($1,$2,$3,$4,$5,$6,$7, 0, true, 0, 0, 0, '10:00', '22:00', $8, $9, false, $10, $11, $12, $13, $14, $15, $16, $17,
-			$18, $19, $20, $21, $22, NULL, $23) RETURNING id`,
+			$18, $19, $20, $21, $22, NULL, $23, $24) RETURNING id`,
 			s.MerchantID, slug, in.Name, tz, cur, address, in.Phone, has("delivery"), has("pickup"),
 			p.Lat, p.Lng, p.CountryCode, p.Country, p.Province, p.City, p.District, p.PostalCode, from.menuLang, code, storeNo,
-			from.businessType, in.Modes, randomBytes(16)).Scan(&out.BranchID); err != nil {
+			from.businessType, in.Modes, randomBytes(16), in.PhoneExt).Scan(&out.BranchID); err != nil {
 			return err
 		}
 		out.Slug, out.Currency = slug, cur
@@ -443,8 +448,9 @@ func addToStore(ctx context.Context, tx pgx.Tx, merchantID, branchID, from int64
 	if x.New != nil {
 		nu := *x.New
 		nu.Role = x.Role
+		// only the manager is made new here: a refused number is theirs
 		_, err := createUser(ctx, tx, nu, branchID)
-		return err == nil, err
+		return err == nil, phoneField(err, "manager")
 	}
 	var ours bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND u.deleted_at IS NULL AND u.active AND (

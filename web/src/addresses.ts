@@ -46,7 +46,9 @@ export const CONTACT_FIELDS = ['wechat', 'telegram', 'line', 'whatsapp'] as cons
 export type ContactField = typeof CONTACT_FIELDS[number]
 // Those an order came with, as staff read them: [name of the app, the customer's name there].
 export const contactApps = (o: Partial<Record<`contact_${ContactField}`, string>>) =>
-  CONTACT_FIELDS.filter(f => o[`contact_${f}`]).map(f => ({ field: f, label: t('oc.' + f), value: o[`contact_${f}`]! }))
+  CONTACT_FIELDS.filter(f => o[`contact_${f}`]).map(f => ({ field: f, label: t('oc.' + f),
+    // WhatsApp is a number, kept whole (+639175550123): written as people read it
+    value: f === 'whatsapp' ? prettyPhone(o.contact_whatsapp!) : o[`contact_${f}`]! }))
 export const termsText = (d: DeliveryTerms, currency?: string) =>
   d.deliverable ? t('ad.can', { fee: money(d.fee, currency) }) : t('ad.cannot')
 
@@ -66,13 +68,13 @@ extend({
   'ad.f.unit': ['门牌号', 'Unit'], 'ad.f.unit_ph': ['楼层、房号（详细地址）', 'Floor and unit number'],
   'ad.f.note': ['骑手备注', 'Rider note'], 'ad.f.note_ph': ['如门禁或交接方式', 'Gate code, where to hand over…'],
   'ad.f.wechat': ['微信号', 'WeChat'], 'ad.f.telegram': ['Telegram', 'Telegram'], 'ad.f.line': ['LINE', 'LINE'], 'ad.f.whatsapp': ['WhatsApp', 'WhatsApp'],
-  'ad.f.wechat_ph': ['电话打不通时联系', 'If the phone is not answered'], 'ad.f.account_ph': ['请输入账号', 'Your name there'], 'ad.f.whatsapp_ph': ['请输入 WhatsApp 号码', 'Your WhatsApp number'],
+  'ad.f.wechat_ph': ['电话打不通时联系', 'If the phone is not answered'], 'ad.f.account_ph': ['请输入账号', 'Your name there'],
   'ad.s.place': ['地址信息', 'Address'], 'ad.s.contact': ['联系人', 'Contact'], 'ad.s.extra': ['配送补充', 'For the rider'], 'ad.s.optional': ['选填', 'optional'],
   'ad.f.label': ['标签', 'Label'], 'ad.label_work': ['公司', 'Work'], 'ad.label_home': ['家', 'Home'], 'ad.label_school': ['学校', 'School'], 'ad.label_parents': ['父母家', 'Parents'],
   'ad.f.default': ['设为默认地址', 'Make this my default address'],
   'ad.save': ['保存地址', 'Save address'], 'ad.saving': ['保存中…', 'Saving…'], 'ad.delete': ['删除这个地址', 'Delete this address'],
   'ad.delete_confirm': ['确定删除这个地址？', 'Delete this address?'],
-  'ad.e.name': ['请填写收货人', 'Enter the name'], 'ad.e.phone': ['请输入正确的 +63 手机号，例如 917 555 0123', 'Enter a valid +63 mobile number, e.g. 917 555 0123'], 'ad.e.phone_any': ['请输入正确的手机号码', 'Enter a valid mobile number'],
+  'ad.e.name': ['请填写收货人', 'Enter the name'],
   'ad.e.place': ['请选择收货地址', 'Choose the address'], 'ad.e.unit': ['请填写门牌号', 'Enter the unit'],
   'ad.f.photo': ['门口照片', 'Door photo'], 'ad.f.photo_hint': ['方便骑手找到门口', 'Helps the rider find your door'],
   'ad.f.photo_add': ['拍照或选图', 'Take or choose a photo'], 'ad.f.photo_change': ['换一张', 'Replace'], 'ad.f.photo_remove': ['删除照片', 'Remove'],

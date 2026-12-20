@@ -1106,6 +1106,21 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - C 送达后已付，付款方式“余额”，余额付的 **248.50**，现金 **0**（没有 `cash_collections`）；跑腿费 70.00 只在 `courier_jobs`
 - 最后：−300.00 + 248.50 + 51.50 = **0**；每一步 `checked`，最后 `walletClean`
 
+### B-S61 按单备零钱、撤回派单收回，余额不动（`TestPricingSamplePSS12_ChangeTakenBack`，凭证 `refund`、`spend`，规则 W4、W6；PRICING_CHECK.md 规则 PS8、PS9，样例 PS-S12；docs/RIDER_FINISH_DESIGN.md 第 8.3 节）
+
+不加新凭证种类：备零钱、收回零钱只动钱箱（`rider_floats`），不写余额凭证。PS-S12 的 J 单（马卡蒂 CBD 配送费 49.00）。
+
+| 步骤 | 凭证 | 顾客店铺余额 | `store_refund` | `store_sales` |
+|---|---|---|---|---|
+| 前一单退 100.00 进店铺余额 | `refund` 100.00 | 100.00 | −100.00 | 0 |
+| J 306.00 + 49.00 = 355.00，用余额付 100.00，门口 255.00（顾客说用 ₱300） | `spend` 100.00 | 100.00 − 100.00 = **0** | −100.00 | 100.00 |
+| 派给 Rommel，备零钱 45.00（钱箱 −45.00） | 不记 | 0 | −100.00 | 100.00 |
+| 撤回 J，零钱 45.00 收回（钱箱 +45.00） | 不记 | 0 | −100.00 | 100.00 |
+| 改派给 Juan，再备 45.00 | 不记 | **0** | **−100.00** | **100.00** |
+
+- 最后：−100.00 + 100.00 + 0 = **0**；每一步 `checked`，最后 `walletClean`
+- 配送中“完成”（PRICING_CHECK.md 样例 PS-S9、PS-S10、PS-S11）同一个 J：送到收齐、没送到、实交对不上，备零钱交回、收的钱核款都只动钱箱，顾客店铺余额一直 **0**（`TestPricingSamplePSS9_FinishAll`、`TestPricingSamplePSS10_FinishOneFailed`、`TestPricingSamplePSS11_FinishDiff` 每步 `checked`，最后 `walletClean`）
+
 ## 5. 运行时的保护（不靠测试也成立的）
 
 ### 5.1 数据库拦

@@ -33,9 +33,12 @@ func TestStoreMembersAndStaffOrders(t *testing.T) {
 
 	// Filling in the details: phone and where they asked from are required, the name is not.
 	_, err = a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: 1, Source: "wechat"})
-	wantCode(t, err, "PHONE_REQUIRED")
+	wantCode(t, err, "PHONE_EMPTY")
 	_, err = a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: 1, Phone: "+63 917 555 2046"})
 	wantCode(t, err, "SOURCE_REQUIRED")
+	// a WhatsApp contact is a number too (docs/PHONE_CHECK_DESIGN.md §5)
+	_, err = a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: 1, Phone: "+63 917 555 2046", Source: "whatsapp", Contact: "chen"})
+	wantCode(t, err, "PHONE_NOT_NUMBER")
 	saved, err := a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: 1, Phone: "+63 917 555 2046", Source: "wechat", Contact: "chen"})
 	noErr(t, err)
 	if saved.Status != "active" || saved.ExpiresAt != nil || saved.Phone != "+639175552046" {
@@ -339,7 +342,7 @@ func TestMemberPages(t *testing.T) {
 	// The platform edits a member; a temporary one becomes a member.
 	admin := adminActor(t)
 	_, err = a.AdminSaveMember(ctx, admin, tmp.ID, app.MemberInput{Phone: "12"})
-	wantCode(t, err, "PHONE_REQUIRED")
+	wantCode(t, err, "PHONE_TOO_SHORT")
 	saved, err := a.AdminSaveMember(ctx, admin, tmp.ID, app.MemberInput{Phone: "+639171110003", Source: "whatsapp", Name: "Tess"})
 	noErr(t, err)
 	if saved.Status != "active" || saved.No != tmp.No || saved.Name != "Tess" || saved.BranchID != s.branchID {

@@ -13,6 +13,7 @@ import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import MxIcon from './MxIcon.vue'
+import ZoneTag from './ZoneTag.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -30,6 +31,8 @@ import AdjustSheet from './checkout/AdjustSheet.vue'
 import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
+import { telHref } from '../dial'
+import { shopPhone } from '../phoneText'
 import './work/strings'
 import { shortStamp, stamp } from '../orders'
 import '../dispatch'
@@ -183,21 +186,6 @@ const shown = computed(() => {
   })
   if (q) return [...l.filter(o => seqMatch(o, q)), ...l.filter(o => !seqMatch(o, q))]
   return sortSeq.value ? [...l].sort(bySeq) : l
-})
-const zoneHues = computed(() => {
-  const names = [...new Set(orders.value.map(o => o.zone_name).filter(Boolean))].sort()
-  const hues = new Map<string, number>()
-  const used = new Set<number>()
-  for (const name of names) {
-    let hash = 0
-    for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) >>> 0
-    let hue = (hash % 12) * 30
-    const step = used.size < 12 ? 150 : 137
-    while (used.has(hue) && used.size < 360) hue = (hue + step) % 360
-    used.add(hue)
-    hues.set(name, hue)
-  }
-  return hues
 })
 // Riders come in the order to pick from: the next in turn first (docs/DISPATCH_DESIGN.md §7.2); with them what the
 // rider bar on top shows (docs/ORDERS_RIDER_BAR_DESIGN.md): the orders on their hands, today's rota, the couriers.
@@ -468,6 +456,11 @@ const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status ===
 const canRecordPay = (o: Order) => o.payment_status === 'paid' && o.service_type !== 'dine_in' && !o.platform && can('order.handle')
 const canAdd = (o: Order) => !!o.addon && can('order.manual') && (o.addon.open || addons(o).length > 0)
 const waited = (o: Order) => { void now.value; return minutesSince(o.created_at) }
+// the list's "ordered" cell, on the store's clock: the time to the second on top, the date under it (brian)
+function placedAt(o: Order): { clock: string; date: string } {
+  const s = stamp(o.created_at, o.timezone, true), at = s.lastIndexOf(' ')
+  return at < 0 ? { clock: s, date: '' } : { clock: s.slice(at + 1), date: s.slice(0, at) }
+}
 const accTag = (s: string) => ({ pending: 'warn', accepted: 'info', rejected: 'bad', cancelled: 'bad' }[s] ?? '')
 
 // ---- add-ons (docs/ADD_ON_ORDER_DESIGN.md) ----
@@ -752,7 +745,7 @@ const guideCard = computed(() => {
               <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="ord"
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
                 <td class="order-time">
-                  <time :datetime="o.created_at">{{ stamp(o.created_at, o.timezone, true) }}</time>
+                  <time :datetime="o.created_at" data-testid="ord-time"><span class="order-clock">{{ placedAt(o).clock }}</span><span class="order-date">{{ placedAt(o).date }}</span></time>
                   <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
                   <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
                 </td>
@@ -771,12 +764,12 @@ const guideCard = computed(() => {
                 <td class="order-person">
                   <b v-if="o.customer_name">{{ o.customer_name }}</b>
                   <span v-if="o.member_no" :class="{ 'order-subtext': o.customer_name }">{{ memberNo(o) }}</span>
-                  <span v-if="o.contact_phone || o.customer_phone" class="order-subtext">{{ o.contact_phone || o.customer_phone }}</span>
+                  <span v-if="o.contact_phone || o.customer_phone || o.customer_phone_raw" class="order-subtext">{{ shopPhone(o.contact_phone || o.customer_phone || o.customer_phone_raw) }}</span>
                   <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
                 </td>
                 <td class="order-amount"><b>{{ money(o.totals.total, o.currency) }}</b></td>
                 <td class="order-address">
-                  <span v-if="o.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(o.zone_name) }">{{ o.zone_name }}</span>
+                  <ZoneTag v-if="o.zone_name" class="order-zone" :name="o.zone_name" :color="o.zone_color" />
                   <span v-else class="order-subtext">{{ svcText(o) }}</span>
                   <AddrText v-if="o.address_line" :o="o" />
                 </td>
@@ -858,7 +851,7 @@ const guideCard = computed(() => {
             <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
             <span v-if="selected.handed_off_at && selected.fulfillment_status !== 'awaiting_handoff'" class="muted small">{{ t('odx.left', { time: hm(selected.handed_off_at, selected.timezone) }) }}</span>
             <span class="detail-rider-links">
-              <a v-if="selected.delivery.rider_phone" class="detail-link quiet" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a>
+              <a v-if="selected.delivery.rider_phone" class="detail-link quiet" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a>
               <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="detail-link" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">
                 <MxIcon name="chat" :size="14" />{{ t('rcd.open_chat') }}</router-link>
               <span v-if="selected.delivery.proof_at" data-testid="proof-row"><a class="detail-link quiet" :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></span>
@@ -869,7 +862,7 @@ const guideCard = computed(() => {
             <div v-else-if="approvedBy" class="banner ok" data-testid="approved-by">{{ approvedBy }}</div>
             <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
             <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
-              <a v-if="selected.delivery.rider_phone" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a></div>
+              <a v-if="selected.delivery.rider_phone" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a></div>
             <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
               <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>
@@ -916,7 +909,7 @@ const guideCard = computed(() => {
               <section v-if="selected.service_type === 'delivery' && (!selected.platform || selected.address_line)" class="detail-card detail-address" data-testid="detail-address">
                 <div class="detail-card-head">
                   <MxIcon name="pin" :size="14" /><h4>{{ t('od.address') }}</h4>
-                  <span v-if="selected.zone_name" class="order-zone" :style="{ '--zone-hue': zoneHues.get(selected.zone_name) }">{{ selected.zone_name }}</span>
+                  <ZoneTag v-if="selected.zone_name" class="order-zone" :name="selected.zone_name" :color="selected.zone_color" />
                 </div>
                 <AddrText v-if="selected.address_line" class="detail-card-main" :o="selected" />
                 <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
@@ -935,13 +928,14 @@ const guideCard = computed(() => {
                 <div v-if="selected.day_seq" class="detail-card-main" data-testid="detail-seq-day"><b>{{ seqText(selected) }}</b> <span class="small muted">· {{ t('sq.biz_day', { day: (selected.seq_day ?? '').slice(5) }) }}</span></div>
                 <div v-else class="small muted">{{ t('sq.no_seq') }}</div>
               </section>
-              <section v-if="!selected.platform || selected.customer_name" class="detail-card detail-contact">
+              <section v-if="!selected.platform || selected.customer_name || selected.customer_phone_raw" class="detail-card detail-contact">
                 <div class="detail-card-head"><MxIcon name="user" :size="14" /><h4>{{ t('customer') }}</h4></div>
-                <div v-if="contactName(selected) || contactPhone(selected)" class="detail-card-main detail-contact-name" data-testid="order-contact">
+                <div v-if="contactName(selected) || contactPhone(selected) || selected.customer_phone_raw" class="detail-card-main detail-contact-name" data-testid="order-contact">
                   <b v-if="contactName(selected)">{{ contactName(selected) }}</b>
-                  <a v-if="contactPhone(selected)" :href="'tel:' + contactPhone(selected)">{{ contactPhone(selected) }}</a>
+                  <a v-if="contactPhone(selected)" :href="telHref(contactPhone(selected))" data-testid="od-phone">{{ shopPhone(contactPhone(selected)) }}</a>
+                  <span v-else-if="selected.customer_phone_raw" data-testid="od-phone-raw">{{ selected.customer_phone_raw }}</span>
                 </div>
-                <div v-if="selected.contact_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ selected.customer_phone }}</div>
+                <div v-if="selected.contact_phone && selected.customer_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ shopPhone(selected.customer_phone) }}</div>
                 <div v-if="selected.member_no || selected.placed_by" class="detail-contact-meta small muted" :data-testid="selected.order_source ? 'by-staff' : undefined">
                   <span v-if="selected.member_no">{{ t('vo.member_no') }} <b>{{ memberNo(selected) }}</b></span>
                   <span v-if="selected.placed_by">{{ t('vo.placed_by') }} {{ selected.placed_by }}</span>
@@ -1222,15 +1216,14 @@ const guideCard = computed(() => {
 .ord.pend:dir(rtl) > :first-child, .ord.sel:dir(rtl) > :first-child { box-shadow: inset -3px 0 0 var(--brand); }
 .order-id { min-width: 132px; font-weight: 400; }
 .order-id > b { display: block; color: var(--brand); overflow-wrap: anywhere; }
-.order-time { min-width: 140px; font-variant-numeric: tabular-nums; }
-.order-time time { white-space: nowrap; }
+.order-time { min-width: 96px; font-variant-numeric: tabular-nums; }
+.order-time time { display: block; white-space: nowrap; }
+.order-time :is(.order-clock, .order-date) { display: block; }
 .order-person { min-width: 92px; overflow-wrap: anywhere; }
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
-.order-zone { display: inline-block; margin-block-end: 3px; padding: 1px 6px; border-radius: 5px;
-  border: 1px solid hsl(var(--zone-hue) 50% 65%); background: hsl(var(--zone-hue) 58% 92%);
-  color: hsl(var(--zone-hue) 55% 24%); font-size: 11.5px; font-weight: 650; }
+.order-zone { margin-block-end: 3px; }
 .order-address :deep(.addr-text) { display: block; }
-.order-state { width: 190px; min-width: 150px; }
+.order-state { width: 220px; min-width: 150px; }
 .order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .order-id .order-tags { margin-block-start: 4px; }
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
@@ -1249,8 +1242,9 @@ const guideCard = computed(() => {
   background: rgba(31, 24, 20, .42); }
 .detail { --detail-paper: #fffdf9; --detail-muted: #7a6c62; --detail-quiet: #f8f5f0; --detail-money: #fbf7f1; --detail-border: #ebe2d7;
   --detail-line: #f1ebe3; --detail-accent: #953c27; --detail-amber: #8a5a12; --detail-amber-bg: #fdf3dc; --detail-amber-line: #f0d9a6;
-  --detail-ok: #24734a; --detail-ok-bg: #e4f3ea; --detail-warn: #a35c00; --detail-warn-bg: #fdeccb;
-  width: min(800px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
+  --detail-ok: #24734a; --detail-ok-bg: #e4f3ea; --detail-warn: #a35c00; --detail-warn-bg: #fdeccb; --detail-divider: #d3c1ad;
+  --detail-shadow: 0 1px 3px rgba(31, 24, 20, .07), 0 8px 22px rgba(31, 24, 20, .1);
+  width: min(1040px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
   padding: 0; background: var(--detail-paper); border-color: var(--detail-border); border-radius: 15px;
   box-shadow: 0 16px 48px rgba(31, 24, 20, .24); }
 :where(.detail) :is(h2, h3, h4, dl, dd) { margin: 0; }
@@ -1303,8 +1297,9 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-messages { padding: 10px 20px 0; }
 .detail-messages:empty { display: none; }
 
-/* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them */
-.detail-info { padding: 14px 20px 0; }
+/* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them;
+   a line across the window under them, so what was ordered and what it costs stand apart (brian 2026-12-20) */
+.detail-info { padding: 14px 20px 18px; border-block-end: 1px solid var(--detail-divider); }
 .detail-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; margin-block-end: 8px; }
 .detail-info-head h3 { margin-inline-end: auto; }
 .detail-info-head .detail-log { display: contents; }
@@ -1315,7 +1310,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-end: 2px; color: var(--detail-muted); font-size: 12px; font-weight: 650; }
 .detail-card-head h4 { font-size: inherit; font-weight: inherit; }
 .detail-card-head svg { color: #a08e80; }
-.detail-card-head .order-zone { margin: 0 0 0 2px; border-color: transparent; background: #f1ebe3; color: #5b4e45; }
+.detail-card-head .order-zone { margin: 0 0 0 2px; }
 .detail-card-main { font-size: 15px; font-weight: 700; line-height: 1.35; }
 .detail-contact-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .detail-contact-name a { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -1328,9 +1323,12 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-notes dd { color: #3e2c13; white-space: pre-wrap; }
 
 /* items as on a ticket: the count first, each choice on a row, 退货 quiet; the money on its own card */
-.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 16px; align-items: start; padding: 16px 20px; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(262px, 30%, 300px); gap: 20px; align-items: start; padding: 18px 20px; }
 .detail-count { color: var(--detail-muted); font-size: 12.5px; }
 .detail-lines { border-block-start: 1px solid var(--detail-border); }
+/* the items in a card of their own beside the money, both lifted a little off the page (brian 2026-12-20) */
+.detail-items { padding: 12px 14px 4px; border: 1px solid var(--detail-border); border-radius: 12px; background: #fff; box-shadow: var(--detail-shadow); }
+.detail-items .detail-line:last-child { border-block-end: 0; }
 .detail-line { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 50px; gap: 0 10px; align-items: start; padding: 10px 0 10px 2px; border-block-end: 1px solid var(--detail-line); }
 .detail-line-qty { font-size: 15px; font-weight: 800; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .detail-line-qty small { margin-inline-start: 1px; font-size: 12px; font-weight: 700; color: var(--detail-muted); }
@@ -1350,11 +1348,12 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .voidnote a { margin-inline-start: 6px; }
 .voidbtn { min-height: 24px; padding: 0 8px; border: 1px solid var(--detail-border); border-radius: 6px; background: #fff; color: #6b5d53; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .detail-dropped { margin-block-start: 6px; }
+.detail-items .detail-dropped:last-child { margin-block-end: 8px; }
 .bhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 9px 0 5px; border-block-end: 1px solid var(--detail-line); font-size: 12.5px; color: var(--detail-muted); }
 .bhead b { color: var(--ink); font-size: 13px; }
 .bhead.add b { color: var(--detail-accent); }
 .batch-print { margin-inline-start: auto; }
-.detail-money { padding: 12px 14px; border: 1px solid var(--detail-border); border-radius: 12px; background: var(--detail-money); font-size: 13px; }
+.detail-money { padding: 12px 14px; border: 1px solid var(--detail-border); border-radius: 12px; background: var(--detail-money); box-shadow: var(--detail-shadow); font-size: 13px; }
 .detail-money .detail-section-head { margin-block-end: 6px; }
 .detail-money :deep(.totals td) { padding: 3px 0; }
 .detail-money :deep(.totals td:first-child) { color: #5b4e45; }
@@ -1415,7 +1414,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
   .detail-step-sub { font-size: 10.5px; }
   .detail-rider-row, .detail-messages { padding-inline: 14px; }
   .detail-rider-links { margin-inline-start: 0; }
-  .detail-info { padding: 12px 14px 0; }
+  .detail-info { padding: 12px 14px 14px; }
   .detail-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
   .detail-line { grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-rows: auto 1fr; }

@@ -160,6 +160,9 @@ type DeliveryTask struct {
 	// CheckedAt is when this rider typed the right digits of the ticket
 	// (docs/HANDOFF_CHECK_DESIGN.md §5.2); nil when not (yet).
 	CheckedAt *time.Time `json:"checked_at"`
+	// Change is what the store gave this rider for this order to give
+	// change with (docs/RIDER_FINISH_DESIGN.md §4.1, PS8); 0 none.
+	Change int64 `json:"change"`
 }
 
 type CashCollection struct {
@@ -227,12 +230,21 @@ type Order struct {
 	ServiceType   string `json:"service_type"`
 	CustomerName  string `json:"customer_name"`
 	CustomerPhone string `json:"customer_phone"`
-	ZoneName      string `json:"zone_name"`
+	// CustomerPhoneRaw is the number a delivery platform pushed, as it came
+	// (often hidden in part, a relay number or with an extension;
+	// docs/PHONE_CHECK_DESIGN.md §10): the order is never refused for it,
+	// and it is not put in customer_phone, so a customer who signs in with
+	// that number does not take the platform's order as theirs.
+	CustomerPhoneRaw string `json:"customer_phone_raw,omitempty"`
+	ZoneName         string `json:"zone_name"`
 	// DestLat/DestLng is the customer's pin (map-mode stores only);
 	// ZoneDistanceM is how far outside the zone it was, nil when inside.
 	DestLat       *float64 `json:"dest_lat"`
 	DestLng       *float64 `json:"dest_lng"`
 	ZoneDistanceM *int     `json:"zone_distance_m"`
+	// ZoneColor is the area's colour as the delivery map page sets it now
+	// (docs/MAP_ZONES_DESIGN.md §11); '' once the area is deleted.
+	ZoneColor string `json:"zone_color"`
 	// Who the rider calls and how else to reach them; from the saved address.
 	// ContactPhone may differ from CustomerPhone, the account that ordered.
 	ContactPhone    string `json:"contact_phone"`
@@ -443,7 +455,7 @@ func DisplayStatus(acceptance, fulfillment string) string {
 
 const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
 	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), o.channel, o.service_type,
-	o.customer_name, o.customer_phone, o.zone_name, o.address_line, o.address_unit, o.address_note, o.note,
+	o.customer_name, o.customer_phone, o.zone_name, COALESCE((SELECT z.color FROM delivery_zones z WHERE z.id = o.zone_id), ''), o.address_line, o.address_unit, o.address_note, o.note,
 	o.currency, o.subtotal, o.packaging_fee, o.delivery_fee, o.service_charge, o.tax_amount, o.tax_inclusive,
 	o.tax_rate_bp, o.discount, o.total, o.payment_method, o.acceptance_status, o.packing_status,
 	o.fulfillment_status, o.payment_status, o.close_reason, o.bags, o.version, o.manifest_version,
@@ -470,7 +482,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at`
+	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -480,7 +492,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	var svcFrom, svcTo *time.Time
 	svc := ServiceInfo{}
 	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.OrderNo, &o.PublicNo, &o.DaySeq, &o.SeqDay, &o.SeqToday, &o.Channel, &o.ServiceType,
-		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
+		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.ZoneColor, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
 		&o.Currency, &t.Subtotal, &t.PackagingFee, &t.DeliveryFee, &t.ServiceCharge, &t.TaxAmount, &t.TaxInclusive,
 		&t.TaxRateBP, &t.Discount, &t.Total, &o.PaymentMethod, &o.AcceptanceStatus, &o.PackingStatus,
 		&o.FulfillmentStatus, &o.PaymentStatus, &o.CloseReason, &o.Bags, &o.Version, &o.ManifestVersion,
@@ -496,7 +508,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +624,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 
 	rows, err = q.Query(ctx, `SELECT t.id, t.order_id, t.rider_id, u.display_name, u.phone, t.assignment_version,
 		t.status, t.fail_reason, t.assigned_at, t.picked_up_at, t.arrived_at, t.delivered_at, t.seen_at,
-		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id), t.checked_at
+		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id), t.checked_at,
+		COALESCE((SELECT f.amount FROM rider_floats f WHERE f.order_id = t.order_id AND f.rider_id = t.rider_id
+			ORDER BY f.id DESC LIMIT 1), 0)
 		FROM delivery_tasks t JOIN users u ON u.id = t.rider_id WHERE t.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -622,7 +636,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		var orderID int64
 		if err := rows.Scan(&t.ID, &orderID, &t.RiderID, &t.RiderName, &t.RiderPhone, &t.AssignmentVersion,
 			&t.Status, &t.FailReason, &t.AssignedAt, &t.PickedUpAt, &t.ArrivedAt, &t.DeliveredAt, &t.SeenAt, &t.ProofAt,
-			&t.CheckedAt); err != nil {
+			&t.CheckedAt, &t.Change); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -836,7 +850,10 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 	}
 
 	var out PlacedOrder
+	var remember []NoteEntry // what the customer wrote, once this call placed it
+	var rememberAt int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		remember, rememberAt = nil, 0
 		b, err := branchBySlug(ctx, tx, slug)
 		if err != nil {
 			return err
@@ -1073,10 +1090,19 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 		out = PlacedOrder{OrderID: orderID, OrderNo: orderNo, PublicNo: publicNo, AccessToken: token}
+		remember, rememberAt = append(lineNotes(cur.Input.Items), NoteEntry{Field: MemOrder, Text: in.Note}), b.ID
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
 	})
 	if err != nil {
 		return nil, wrap("place order", err)
+	}
+	// what the customer wrote, for them to tap next time (常用备注,
+	// docs/NOTE_MEMORY_DESIGN.md): the account the order went to
+	if rememberAt != 0 {
+		var cust *int64
+		if err := a.DB.QueryRow(ctx, `SELECT customer_id FROM orders WHERE id=$1`, out.OrderID).Scan(&cust); err == nil && cust != nil {
+			a.RememberNotes(ctx, NoteOwnerCustomer, *cust, rememberAt, remember)
+		}
 	}
 	return &out, nil
 }
@@ -1118,6 +1144,18 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 	}
 	if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='cancelled' WHERE order_id=$1`, o.ID); err != nil {
 		return err
+	}
+	// a rider given it, still at the store with it, hands its change back
+	// (PS9); one on the road hands it in with what they hold
+	var waiting int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT rider_id FROM delivery_tasks WHERE order_id=$1 AND status='assigned'), 0)`,
+		o.ID).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting != 0 {
+		if err := changeBackTx(ctx, tx, o.ID, waiting, "cancelled", actor); err != nil {
+			return err
+		}
 	}
 	riders := []int64{}
 	var riderID int64

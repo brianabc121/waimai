@@ -149,6 +149,9 @@ func (in *PushInput) check() error {
 	if in.Customer.Name, err = pushText(in.Customer.Name, 60, "customer.name"); err != nil {
 		return err
 	}
+	// the number as it came: never a reason to refuse the order (it is
+	// often hidden in part or a relay number); only cut to 40 characters
+	in.Customer.Phone = truncRunes(strings.TrimSpace(in.Customer.Phone), 40)
 	if in.Note, err = pushText(in.Note, 300, "note"); err != nil {
 		return err
 	}
@@ -496,7 +499,12 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 			return OpenFieldError("merchant_promo", "the store's offer is more than the lines")
 		}
 		po := PlatformOrderInput{PlatformID: bp.ID, BrandID: brand.ID, PlatformNo: in.PlatformOrderNo, Pickup: in.Pickup,
-			ScheduledFor: in.ScheduledFor, CustomerName: in.Customer.Name, Note: in.Note, PackagingFee: in.PackagingFee,
+			ScheduledFor: in.ScheduledFor, CustomerName: in.Customer.Name, CustomerPhoneRaw: in.Customer.Phone, Note: in.Note, PackagingFee: in.PackagingFee,
+			// a number that reads as one (often it is hidden in part) is
+			// also kept whole as the number to call (Q9): not as the
+			// order's customer_phone, which a customer signing in with it
+			// would take the order by
+			ContactPhone:  keptPhone(in.Customer.Phone, b.CountryCode),
 			MerchantPromo: in.MerchantPromo, PlatformPromo: in.PlatformPromo, Commission: in.Commission}
 		if in.Commission != nil {
 			po.CommissionReason = PushCommissionReason

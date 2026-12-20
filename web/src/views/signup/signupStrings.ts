@@ -45,7 +45,6 @@ extend({
   'su.have_account': ['已经有账号？', 'Already have an account?'], 'su.login': ['去登录', 'Sign in'],
   'su.e.phone_taken': ['这个手机号已经注册过，请直接登录', 'This number already has an account. Please sign in.'],
   'su.e.code': ['请输入 6 位验证码', 'Enter the 6-digit code'],
-  'su.e.phone_bad': ['请输入正确的手机号', 'Enter a valid mobile number'],
   'su.e.bad_code': ['验证码不对或已过期，请重新获取', 'That code is wrong or has expired. Get a new one.'],
   'su.e.wait': ['发送太频繁，请一分钟后再试', 'Please wait a minute before asking for another code'],
   'su.e.daily': ['今天获取验证码的次数已用完，请明天再试', 'No more codes today. Please try again tomorrow.'],

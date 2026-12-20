@@ -10,10 +10,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
+import { shopPhone } from '../phoneText'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
-import { dialOf, e164, localDigits, splitPhone } from '../dial'
+import { isPhoneCheck, phoneApiText } from '../phoneMsg'
 import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, NoteGroup, Option, OptionGroup, Order, OrderItem, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import ApproveDialog from './ApproveDialog.vue'
@@ -32,6 +33,8 @@ import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
 import { fmtDist, type LatLng } from '../geo'
 import AddrText from './AddrText.vue'
+import ZoneTag from './ZoneTag.vue'
+import PhoneInput from './PhoneInput.vue'
 import './manualStrings'
 import '../officeStrings'
 import './manual/strings'
@@ -52,6 +55,7 @@ import NoteMemoryChips from './NoteMemoryChips.vue'
 import NoteMemoryManage from './NoteMemoryManage.vue'
 import '../optionTemplates'
 import { deliveryBrands, useBrandPick } from '../brands'
+import { brandMemberNo } from '../brandNo'
 import { keepGet, keepSet } from '../keep'
 import BrandSeg from './brands/BrandSeg.vue'
 
@@ -71,18 +75,22 @@ const SOURCES = ['wechat', 'line', 'whatsapp', 'phone', 'other']
 // member, the order number (HCD000223) and the order follow it.
 const { pick: brandPick, brand } = useBrandPick('delivery', deliveryBrands)
 const bq = () => `brand=${brandPick.value}`
+// With more than one delivery brand the brand is named wherever the order is
+// checked: on the bar at the top of the form, the summary and the button.
+const brandName = computed(() => !appendId && deliveryBrands().length > 1 ? brand.value?.name ?? '' : '')
 
 const store = ref<Storefront | null>(null)
 const loadError = ref('')
 const cur = computed(() => store.value?.branch.currency ?? currentRole()?.currency ?? 'PHP')
 const m = (v: number) => money(v, cur.value)
 const items = computed<Item[]>(() => (store.value?.categories ?? []).flatMap(c => c.items))
-const dial = computed(() => dialOf(store.value?.branch.country_code))
 // The menu is the brand's (docs/MULTI_BRAND_DESIGN.md §5): its dishes, names
-// and prices; dishes the brand does not sell leave the cart when it changes.
+// and prices; dishes the brand does not sell leave the cart when it changes,
+// and the page says which (dropped) until the cart changes again.
 // Only the menu asked for last is used: a late answer for the brand picked
 // before does not replace it (review 58fcf7d J9).
 const storeTurn = latest()
+const dropped = ref<{ brand: string; items: string } | null>(null)
 async function loadStore(brandId: number) {
   const slug = currentRole()?.slug
   if (!slug) return
@@ -93,6 +101,8 @@ async function loadStore(brandId: number) {
     store.value = s; loadError.value = ''
   } catch (e) { if (mine()) loadError.value = (e as Error).message; return }
   const sold = new Map(items.value.map(i => [i.id, i]))
+  const gone = lines.value.filter(l => !sold.has(l.item.id)).map(l => mn(l.item))
+  dropped.value = gone.length ? { brand: store.value.brand?.name || store.value.branch.name, items: [...new Set(gone)].join('、') } : null
   lines.value = lines.value.filter(l => sold.has(l.item.id)).map(l => ({ ...l, item: sold.get(l.item.id)! }))
 }
 onMounted(async () => {
@@ -103,7 +113,17 @@ onMounted(async () => {
   // the areas with their outlines, for the map and the check card (staff only)
   if (!appendId) deskZones.value = await get<{ zones: Zone[] }>(`${base}/desk-zones`).then(r => r.zones).catch(() => [])
 })
-watch(brandPick, v => { if (!appendId) void loadStore(v) })
+// Members belong to a brand (docs/MULTI_BRAND_DESIGN.md §8): the number of
+// the brand left is not the same customer in this one, so it goes; what was
+// typed about the customer stays.
+watch(brandPick, v => {
+  if (appendId) return
+  void loadStore(v)
+  if (!f.no) return
+  Object.assign(f, { no: 0, status: '', expires: null })
+  stats.value = null; pastedMember.value = 0
+  if (memberMsg.value === 'found') memberMsg.value = ''
+})
 
 // ---------- adding to an order ----------
 // The order's own dishes are shown locked above the ones being added; the
@@ -329,7 +349,8 @@ const hits = computed(() => {
   const q = pickQ.value.trim().toLowerCase()
   if (!q) return []
   const code = items.value.filter(i => (i.code ?? '').toLowerCase().startsWith(q))
-  const name = items.value.filter(i => !code.includes(i) && (i.name.toLowerCase().includes(q) || i.name_en.toLowerCase().includes(q)))
+  // a dish the brand renamed is found by the store's name too (base_name)
+  const name = items.value.filter(i => !code.includes(i) && [i.name, i.name_en, i.base_name ?? ''].some(s => s.toLowerCase().includes(q)))
   return [...code, ...name].slice(0, 8)
 })
 watch(pickQ, () => { pickAt.value = 0; pickOpen.value = true })
@@ -352,7 +373,7 @@ function pickKey(e: KeyboardEvent) {
 }
 function choose(it: Item) {
   if (!forceOK(it)) return
-  pickQ.value = ''; pickOpen.value = false
+  pickQ.value = ''; pickOpen.value = false; dropped.value = null
   const needsChoices = it.groups.some(g => isSingleChoice(g) || g.min_select > 0 || isDialogSpec(g))
   const picks: Record<number, number> = needsChoices ? presets(it) : {}
   // Keep the quick default for free required choices such as spice level.
@@ -411,7 +432,8 @@ const f = reactive({ no: 0, status: '' as '' | 'temp' | 'active', expires: null 
   pin: '' as PinSource })
 const stats = ref<StoreMember['stats'] | null>(null)
 const memberQ = ref(''), memberHits = ref<StoreMember[]>([]), memberAt = ref(0), memberOpen = ref(false)
-const memberMsg = ref<'' | 'found' | 'not_found' | 'multiple'>('')
+// brand_new: another brand was picked and has no member with the phone typed
+const memberMsg = ref<'' | 'found' | 'not_found' | 'multiple' | 'brand_new'>('')
 const pad = (n: number) => String(n).padStart(6, '0')
 let memberTimer = 0, quietQ = false, memberFocused = false
 let memberSearch: { query: string; brand: string; results: Promise<StoreMember[]> } | null = null
@@ -445,7 +467,8 @@ watch(memberQ, q => {
   memberAt.value = 0; memberHits.value = []; memberOpen.value = false
   if (quietQ) return
   memberMsg.value = ''
-  if (!query || !memberFocused) return
+  // a number with a brand's code is looked up on Enter or on leaving the box
+  if (!query || !memberFocused || coded(query)) return
   memberTimer = window.setTimeout(async () => {
     const hits = await searchMemberHits(query, brand).catch(() => [])
     if (memberFocused && memberQ.value === q && bq() === brand && !memberLookup) {
@@ -479,12 +502,11 @@ function memberKey(e: KeyboardEvent) {
 // the same member saved (same) keeps it (review 5b80f72 F02-11: "save the
 // member" dropped a fee of 15 back to the zone's 49 without a word).
 function fill(x: StoreMember, same = false) {
-  const sp = splitPhone(x.phone)
   resetUnit()
   Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at, name: x.name, source: x.source, contact: x.contact,
     line: x.address_line, unit: x.address_unit, addrNote: x.address_note, lat: x.lat, lng: x.lng, note: x.note, placeName: x.place_name ?? '', placeId: x.place_id ?? '',
     pin: x.lat != null ? (x.pin_source || 'mine') as PinSource : '',
-    phone: sp && sp.dial === dial.value ? sp.local : x.phone })
+    phone: x.phone })
   savedLine()
   rememberAddressPin()
   wrongAddr.value = false
@@ -492,7 +514,23 @@ function fill(x: StoreMember, same = false) {
   showNo(x.no)
   if (f.line && !same) feeOverride.value = null
 }
+// A number as on the customer's order, HCD000002: that brand's member, the
+// page going over to the brand (deliveryBrands are the ones this person may use).
+const coded = (q: string) => appendId ? null : brandMemberNo(q, deliveryBrands())
+// With several brands the member box says whose members it finds.
+const notFoundText = computed(() => brandName.value ? t('vo.not_found_brand', { brand: brandName.value }) : t('vo.not_found'))
+const memberHint = computed(() => {
+  if (memberMsg.value === 'not_found') return notFoundText.value
+  if (memberMsg.value === 'brand_new') return t('vo.brand_new_member', { brand: brandName.value })
+  const other = brandName.value ? deliveryBrands().find(b => b.id !== brandPick.value && /[A-Za-z]/.test(b.code)) : null
+  return other ? t('vo.member_hint_brand', { eg: other.code + '000001' }) : t('vo.member_hint')
+})
 async function findMember(selectedNo?: number, quiet = false) {
+  const hit = selectedNo == null ? coded(memberQ.value) : null
+  if (hit) {
+    if (hit.brand !== brandPick.value) brandPick.value = hit.brand
+    selectedNo = hit.no
+  }
   const query = memberQ.value.trim(), brand = bq()
   if (!query || (selectedNo == null && f.no && query === pad(f.no))) return
   if (memberLookup?.query === query && memberLookup.brand === brand && (selectedNo == null || memberLookup.no === selectedNo)) return
@@ -541,6 +579,37 @@ async function findMember(selectedNo?: number, quiet = false) {
     if (memberLookup === lookup) memberLookup = null
   }
 }
+// Staff picked another brand: the member box starts over (the watch on
+// brandPick has let the old number go) and the phone typed is looked up among
+// this brand's members. One with exactly this phone gives the number, the
+// typed details staying; their saved address fills an empty one. None: the
+// order makes a new member of this brand, and the page says so.
+async function brandClicked() {
+  memberLookup = null; memberSearch = null; clearTimeout(memberTimer)
+  memberHits.value = []; memberOpen.value = false; memberMsg.value = ''
+  quietQ = true; memberQ.value = ''
+  await nextTick()
+  quietQ = false
+  const ph = phoneE164.value, brand = bq()
+  if (!ph || f.no) return
+  const same = (await searchMemberHits(ph, brand).catch(() => [] as StoreMember[])).filter(h => h.phone === ph)
+  const current = () => bq() === brand && phoneE164.value === ph && !f.no && !memberQ.value.trim()
+  if (!current()) return
+  if (same.length !== 1) { memberMsg.value = 'brand_new'; return }
+  let x: StoreMember
+  try { x = await get<StoreMember>(`${base}/members/${same[0].no}?${brand}`) } catch { return }
+  if (!current()) return
+  if (!f.line.trim() && f.lat == null) {
+    const typed = { name: f.name, source: f.source, contact: f.contact, note: f.note }
+    fill(x)
+    for (const [k, v] of Object.entries(typed)) if (v.trim()) f[k as keyof typeof typed] = v
+  } else {
+    Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at })
+    stats.value = x.stats ?? null
+    showNo(x.no)
+  }
+  memberMsg.value = 'found'
+}
 // Enter on a query that finds no one forgets the member shown: another
 // customer is being looked for. Leaving the box (quiet) keeps the form.
 function markMemberNotFound(quiet = false) {
@@ -575,7 +644,9 @@ const clock = window.setInterval(() => (now.value = Date.now()), 20000)
 onBeforeUnmount(() => { memberLookup = null; clearTimeout(memberTimer); clearInterval(clock); clearTimeout(hintTimer); clearTimeout(autoTimer); clearTimeout(chatTimer) })
 const minutesLeft = computed(() => f.expires ? Math.max(0, Math.ceil((new Date(f.expires).getTime() - now.value) / 60000)) : 0)
 
-const phoneE164 = computed(() => f.phone.trim().startsWith('+') ? '+' + f.phone.replace(/\D/g, '') : f.phone.trim() ? e164(dial.value, f.phone) : '')
+// the number box gives the number whole (+639171234567), checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneE164 = computed(() => f.phone.trim())
 const memberBody = () => ({ no: f.no, phone: phoneE164.value, name: f.name, source: f.source, contact: f.contact,
   // the address without the unit typed in it: the unit is in its own box (docs/ADDRESS_UNIT_DESIGN.md §5)
   address_line: service.value === 'delivery' || f.line ? lineFree.value : '', address_unit: f.unit.trim(), address_note: f.addrNote,
@@ -584,6 +655,7 @@ const memberBody = () => ({ no: f.no, phone: phoneE164.value, name: f.name, sour
 const saved = ref(false)
 async function saveMember() {
   error.value = ''
+  if (phoneBox.value && !phoneBox.value.check()) return
   try {
     fill(await put<StoreMember>(`${base}/members/${f.no}?${bq()}`, memberBody()), true)
     saved.value = true; setTimeout(() => (saved.value = false), 2500)
@@ -1009,7 +1081,7 @@ async function fillPaste(r: PasteResult, again: boolean) {
   // a box is filled when empty, and again (the model) when it still has what the paste put there
   const free = (now: string, k: 'name' | 'phone' | 'unit' | 'note' | 'line') => !now.trim() || (again && !!was && now === was[k])
   const fl = r.fields, got: string[] = []
-  if (fl.phone?.v && free(f.phone, 'phone')) { const sp = splitPhone(fl.phone.v); f.phone = sp && sp.dial === dial.value ? sp.local : fl.phone.v; got.push(t('mad.got.phone')) }
+  if (fl.phone?.v && free(f.phone, 'phone')) { f.phone = fl.phone.v; got.push(t('mad.got.phone')) }
   if (fl.name?.v && free(f.name, 'name')) { f.name = fl.name.by === 'member' && r.member?.name ? r.member.name : titled(fl.name.v, fl.name.title || undefined); got.push(t('mad.got.name')) }
   const addr = fl.address?.v ?? '', unit = fl.unit?.v ?? ''
   const replaceLine = !!addr && (!again || free(f.line, 'line'))
@@ -1081,10 +1153,10 @@ const tooFar = computed(() => {
 const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value && !deliveryQuote.value?.zone_name)
 const hintOut = (h: AddressHint) => h.lat != null && !h.zone_name && !listMode.value
 // "距店 1.2 公里 · B 区 · 送过 3 次", or "不在配送区" where no area takes it
-function hintFacts(h: AddressHint): { text: string; id?: string }[] {
-  const out: { text: string; id?: string }[] = []
+function hintFacts(h: AddressHint): { text: string; id?: string; zone?: string }[] {
+  const out: { text: string; id?: string; zone?: string }[] = []
   if (h.store_m != null) out.push({ text: t('mad.from_store', { d: fmtDist(h.store_m) }) })
-  if (h.zone_name) out.push({ text: h.zone_name })
+  if (h.zone_name) out.push({ text: h.zone_name, zone: h.zone_color ?? '' })
   else if (hintOut(h)) out.push({ text: t('mad.out'), id: 'mo-hint-out' })
   if (h.uses) out.push({ text: t('mad.uses', { n: h.uses }) })
   return out
@@ -1231,6 +1303,7 @@ const deliveryQuote = computed(() => currentQuote.value?.service_type === 'deliv
 const deliveryZone = computed(() => listMode.value
   ? store.value?.zones.find(z => z.id === zoneId.value) : pinZone.value)
 const deliveryZoneName = computed(() => deliveryQuote.value?.zone_name ?? (deliveryZone.value ? mn(deliveryZone.value) : ''))
+const deliveryZoneColor = computed(() => deliveryQuote.value ? deliveryQuote.value.zone_color : deliveryZone.value?.color)
 const summaryContact = computed(() => {
   const order = appendId ? target.value : null
   return order
@@ -1299,6 +1372,14 @@ const summaryOffers = computed(() => {
 })
 
 function errText(e: unknown): string {
+  if (e instanceof ApiError && isPhoneCheck(e.code) && e.details?.field === 'contact') {
+    // a WhatsApp written as the contact is a number too
+    return `${t('vo.contact')}：${phoneApiText(e, 'whatsapp', store.value?.branch.country_code)}`
+  }
+  if (e instanceof ApiError && isPhoneCheck(e.code)) {
+    phoneBox.value?.showError(e.code, e.details)
+    return phoneApiText(e, 'contact', store.value?.branch.country_code)
+  }
   if (e instanceof ApiError) {
     const k = `vo.err.${e.code}`
     if (has(k)) return t(k, { s: e.details?.minimum != null ? m(e.details.minimum) : '' })
@@ -1427,6 +1508,8 @@ async function place() {
   if (!lines.value.length) { error.value = t('vo.need_items'); return }
   if (placing.value) return
   if (showIncompleteLine()) return
+  // a number that cannot be called is said under it (an add-on keeps the order's)
+  if (!appendId && phoneBox.value && !phoneBox.value.check()) return
   placing.value = true
   try { await (appendId ? placeAddon() : placeNew()) } finally { placing.value = false }
 }
@@ -1708,6 +1791,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div v-if="quoteError" class="qerr" data-testid="mo-quote-error">{{ quoteError }}</div>
           <div v-if="!appendId || target" class="summary-customer">
             <dl class="summary-customer-fields">
+              <div v-if="brandName" class="summary-brand" data-testid="mo-sum-brand"><dt>{{ t('br.pick') }}</dt>
+                <dd><i class="brand-dot" :style="{ background: brand?.color }"></i>{{ brandName }}</dd></div>
               <div><dt>{{ t('vo.f.member') }}</dt><dd>{{ summaryContact.no ? pad(summaryContact.no) : '—' }}<template v-if="!appendId && f.status === 'temp'">（{{ t('vo.temp') }}）</template></dd></div>
               <div><dt>{{ t('vo.f.name') }}</dt><dd>{{ summaryContact.name || '—' }}</dd></div>
               <div><dt>{{ t('vo.f.phone') }}</dt><dd>{{ summaryContact.phone || '—' }}</dd></div>
@@ -1728,14 +1813,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <!-- the member, the address, the dish search -->
       <section class="panel">
         <div class="pscroll">
-          <div v-if="!appendId && deliveryBrands().length > 1" class="form-group">
-            <BrandSeg v-model="brandPick" :brands="deliveryBrands()" data-testid="mo-brands" @update:model-value="clearMember()" />
+          <div v-if="brandName" class="form-group brand-group">
+            <BrandSeg v-model="brandPick" :brands="deliveryBrands()" data-testid="mo-brands" @update:model-value="brandClicked()" />
           </div>
           <div v-if="appendId" class="form-group">
             <div class="memberbox" data-testid="ao-ro">
               <div class="row between"><b>{{ target?.public_no }} · {{ target ? t(target.service_type) : '' }}</b>
                 <span v-if="target?.member_no" class="muted">#{{ pad(target.member_no) }}</span></div>
-              <div>{{ target?.customer_name }} · {{ target?.contact_phone || target?.customer_phone }}</div>
+              <div>{{ target?.customer_name }} · {{ shopPhone(target?.contact_phone || target?.customer_phone) }}</div>
               <div v-if="target?.service_type === 'delivery'"><AddrText :o="target" /></div>
               <div v-if="target?.service_type === 'delivery'" class="small">{{ t('vo.delivery_fee') }}: {{ t('ao.m.fee_same', { s: target.totals.delivery_fee ? m(target.totals.delivery_fee) : t('vo.free') }) }}</div>
               <div class="muted small">{{ t('ao.m.ro') }}</div>
@@ -1756,7 +1841,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       <em>{{ pad(x.no) }}</em>　{{ x.name }}　{{ x.phone }}<span class="grow"></span><span v-if="x.status === 'temp'" class="tag warn">{{ t('vo.temp') }}</span>
                     </div>
                     <div v-if="!memberHits.length" class="it muted">{{ t('vo.no_match') }}</div>
-                    <div class="hint">{{ t('vo.lookup_hint') }}</div>
+                    <div class="hint">{{ brandName ? t('vo.lookup_hint_brand', { brand: brandName }) : t('vo.lookup_hint') }}</div>
                   </div>
                 </div>
               </div>
@@ -1776,12 +1861,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   <template v-if="stats.favorites.length"> · {{ t('vo.fav', { s: stats.favorites.join('、') }) }}</template></div>
               </div>
               <div v-else-if="memberMsg !== 'multiple'" class="member-hint muted small" :class="{ red: memberMsg === 'not_found' }" data-testid="mo-member-hint">
-                {{ memberMsg === 'not_found' ? t('vo.not_found') : t('vo.member_hint') }}</div>
+                {{ memberHint }}</div>
               <div v-if="memberMsg === 'multiple'" class="member-hint muted small" role="status">{{ t('vo.member_multiple') }}</div>
-              <div v-else-if="f.no && memberMsg === 'not_found'" class="member-hint small red" role="status" data-testid="mo-member-not-found">{{ t('vo.not_found') }}</div>
+              <div v-else-if="f.no && memberMsg === 'not_found'" class="member-hint small red" role="status" data-testid="mo-member-not-found">{{ notFoundText }}</div>
 
               <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
-                <label class="inp"><span class="cc">+{{ dial }}</span><input v-model="f.phone" data-testid="mo-phone" inputmode="tel" @blur="f.phone = f.phone.trim().startsWith('+') ? f.phone : localDigits(dial, f.phone)" /></label></div>
+                <PhoneInput ref="phoneBox" v-model="f.phone" class="mo-pinp" required :country="store?.branch.country_code || 'PH'" :first="store?.branch.country_code"
+                  :label="t('vo.phone')" testid="mo-phone" /></div>
               <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
               <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
               <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
@@ -1811,7 +1897,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         <option :value="null">{{ t('vo.unknown') }}</option>
                         <option v-for="z in store?.zones ?? []" :key="z.id" :value="z.id">{{ mn(z) }} · {{ m(z.fee) }}</option>
                       </select>
-                      <span v-else class="tag" data-testid="mo-zone">{{ deliveryZoneName || t('vo.unknown') }}</span>
+                      <ZoneTag v-else-if="deliveryZoneName" :name="deliveryZoneName" :color="deliveryZoneColor" data-testid="mo-zone" />
+                      <span v-else class="tag" data-testid="mo-zone">{{ t('vo.unknown') }}</span>
                     </span>
                     <span class="chip-pair">{{ t('vo.delivery_fee') }}
                       <span class="tag" data-testid="mo-address-fee">{{ feeText }}<template v-if="feeOverride != null"> · {{ t('vo.fee_set') }}</template></span>
@@ -1841,7 +1928,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                               <span v-if="r.h.place_name && hintParts(r.h).street" class="muted small">{{ hintParts(r.h).street }}</span>
                               <!-- how far, which area, how often, and who put the pin there (§10) -->
                               <span class="hmeta" data-testid="mo-hint-meta">
-                                <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id">{{ x.text }}</span>
+                                <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id"><ZoneTag v-if="x.zone != null" :name="x.text" :color="x.zone" /><template v-else>{{ x.text }}</template></span>
                                 <span v-if="pinTag(r.h.pin)" class="tag" :class="pinTag(r.h.pin)!.tone" data-testid="mo-hint-pin">{{ t(pinTag(r.h.pin)!.key) }}</span>
                               </span>
                               <span v-if="r.h.drop_m != null" class="hdrop" data-testid="mo-hint-drop">⚠ {{ t('mad.drop', { d: fmtDist(r.h.drop_m) }) }}
@@ -1932,7 +2019,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   autocomplete="off" @keydown="pickKey" @focus="pickFocus" @blur="pickBlur" />
                 <div v-if="pickOpen && pickQ.trim()" class="drop" data-testid="mo-pick-drop">
                   <div v-for="(it, i) in hits" :key="it.id" class="it" :class="{ on: i === pickAt, off: it.sold_out }" @mousedown.prevent="choose(it)">
-                    <em>{{ it.code }}</em> {{ mn(it) }}<span class="grow"></span>
+                    <em>{{ it.code }}</em> {{ mn(it) }}<span v-if="it.base_name" class="muted small" data-testid="mo-pick-base">（{{ it.base_name }}）</span><span class="grow"></span>
                     <span v-if="it.sold_out" class="tag">{{ mayForce(it) ? t('kc.force.tag') : t('vo.sold_out') }}</span>{{ m(it.price) }}
                   </div>
                   <div v-if="!hits.length" class="it muted">{{ t('vo.no_match') }}</div>
@@ -1945,11 +2032,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <div class="confirmbar">
           <div v-if="error || optionError" class="banner bad" data-testid="mo-error">{{ error || optionError }}</div>
           <div v-if="force" class="banner warn small" data-testid="mo-forced">{{ t('kc.force.on') }}</div>
+          <div v-if="dropped && !appendId" class="banner warn small row between" role="status" data-testid="mo-dropped">
+            <span>{{ t('vo.brand_dropped', dropped) }}</span><button class="btn small" :aria-label="t('close')" @click="dropped = null">✕</button></div>
           <label v-if="!appendId" class="row small"><input v-model="accept" type="checkbox" /> {{ t('vo.accept') }}</label>
           <button v-if="appendId" class="btn primary confirm" data-testid="ao-place" :disabled="placing || !target?.addon?.open" @click="place">
             {{ placing ? t('vo.placing') : t('ao.m.confirm', { s: m(extra) }) }}</button>
           <button v-else class="btn primary confirm" data-testid="mo-place" :disabled="placing" @click="place">
-            {{ placing ? t('vo.placing') : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
+            {{ placing ? t('vo.placing') : brandName ? t('vo.confirm_brand', { brand: brandName, s: total != null ? m(total) : '—' }) : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
         </div>
       </section>
 
@@ -2298,6 +2387,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   background: var(--paper); border-inline-end: 1px solid var(--line);
 }
 .pscroll { flex: 1; min-height: 0; overflow: auto; }
+/* the brand stays in sight while the form scrolls under it */
+.brand-group { position: sticky; inset-block-start: 0; z-index: 4; background: var(--paper); }
+.summary-brand dd { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.brand-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .form-group { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--form-pad); }
 .form-group + .form-group { border-block-start: 1px solid var(--form-rule); }
 .address-group { gap: 6px; }
@@ -2314,6 +2407,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .inp:focus, .inp:focus-within { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(160, 44, 32, .15); }
 .inp input { border: 0; outline: 0; flex: 1; min-width: 0; font: inherit; padding: 0; background: transparent; }
 .inp .cc { flex: none; min-width: 37px; padding-inline-end: 6px; border-inline-end: 1px solid var(--form-rule); color: #624838; font-weight: 600; }
+/* the number box (PhoneInput) dressed as the other boxes, its code as .cc */
+.mo-pinp { flex: 1; min-width: 0; }
+.mo-pinp :deep(.pi-row) { border: 1px solid var(--field-line); border-radius: 7px; padding: 0 9px 0 0; background: var(--field-bg); min-height: 34px; gap: 6px; }
+.mo-pinp :deep(.pi-row:focus-within) { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(160, 44, 32, .15); }
+.mo-pinp :deep(.pi-row input) { height: 32px; font-size: inherit; }
+.mo-pinp :deep(.dp-btn) { background: none; border-radius: 0; padding: 0 6px 0 9px; border-inline-end: 1px solid var(--form-rule); color: #624838; font-weight: 600; }
+.mo-pinp.bad :deep(.pi-row), .mo-pinp :deep(.pi.bad .pi-row) { border-color: #b42318; }
 .inp.ta { min-block-size: calc(3lh + 14px); resize: vertical; }
 .inp.ro { background: var(--row); color: var(--ink); }
 .member-lookup { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -2425,6 +2525,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   .mo { height: auto; min-height: calc(100vh - var(--shell-top, 0px)); padding: 8px; }
   .mo-body { display: flex; flex-direction: column; gap: 8px; }
   .panel, .pscroll { display: contents; }
+  .brand-group { position: static; }
   .form-group { padding-block: 8px; }
   .pick-area { order: 2; margin-top: 4px; }
   .order { order: 3; border-right: 0; border-top: 1px solid var(--line); }

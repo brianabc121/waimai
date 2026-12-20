@@ -11,7 +11,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, newKey, post, put } from '../../api'
 import { money, pick, t } from '../../i18n'
-import { can, currentRole, session } from '../../session'
+import { shopPhone } from '../../phoneText'
+import { can, currentRole, session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { addDays, atZone, dayLabel, dayOf, hm, todayIn } from '../../service'
 import { classErr, hours, liveSeat, seatText, seatTone, timeText, type ClassSession, type ClassWeek, type Seat } from '../../classes'
 import { useDesk } from './desk'
@@ -94,7 +97,10 @@ function cancelClass() {
 // ---- adding someone (加人) ----
 const adding = ref(false), guest = ref({ phone: '', name: '', source: 'phone' }), addKey = ref(newKey())
 const SOURCES = ['phone', 'wechat', 'whatsapp', 'line', 'other']
+// the guest's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function add(mode: '' | 'wait' | 'force') {
+  if (phoneBox.value && !phoneBox.value.check()) return
   busy.value = true; error.value = ''; note.value = ''
   try {
     await post(`${base.value}/classes/${sel.value}/seats`, { member: { ...guest.value }, waitlist: mode === 'wait', force: mode === 'force' },
@@ -103,7 +109,8 @@ async function add(mode: '' | 'wait' | 'force') {
   } catch (e) {
     addKey.value = newKey()
     if (e instanceof ApiError && e.code === 'CLASS_FULL') full.value = true
-    error.value = classErr(e)
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = classErr(e)
   }
   busy.value = false
   await Promise.all([load(), open(sel.value)])
@@ -241,7 +248,7 @@ const fill = (c: ClassSession) => t('cl.d.fill', { n: c.booked, of: c.seats }) +
 
           <table v-if="inClass.length" class="ox-table" data-testid="cl-roster">
             <tr v-for="s in inClass" :key="s.id" data-testid="cl-seat" :data-status="s.status" :data-name="s.name">
-              <td><b>{{ s.name || '—' }}</b><div class="muted small">{{ s.phone }}<template v-if="s.online"> · {{ t('cl.d.online') }}</template></div>
+              <td><b>{{ s.name || '—' }}</b><div class="muted small">{{ shopPhone(s.phone) }}<template v-if="s.online"> · {{ t('cl.d.online') }}</template></div>
                 <div v-if="s.card" class="small card">{{ t('cl.d.card', { card: s.card, n: s.card_left }) }}</div></td>
               <td><span class="ox-pill" :class="seatTone(s.status)">{{ seatText(s.status) }}</span>
                 <div v-if="s.paid" class="small ok">{{ s.pack_paid ? t('cl.d.paid_card') : t('cl.d.paid') }}</div></td>
@@ -260,7 +267,7 @@ const fill = (c: ClassSession) => t('cl.d.fill', { n: c.booked, of: c.seats }) +
           <div v-if="waiting.length" class="sub">
             <b class="small">{{ t('cl.d.waitlist', { n: waiting.length }) }}</b>
             <div v-for="(s, i) in waiting" :key="s.id" class="wrow" data-testid="cl-wait" :data-name="s.name">
-              <span>{{ i + 1 }}. {{ s.name || s.phone }} <span class="muted small">{{ s.phone }}<template v-if="s.online"> · {{ t('cl.d.online') }}</template></span></span>
+              <span>{{ i + 1 }}. {{ s.name || shopPhone(s.phone) }} <span class="muted small">{{ shopPhone(s.phone) }}<template v-if="s.online"> · {{ t('cl.d.online') }}</template></span></span>
               <button class="btn small" :disabled="busy" @click="giveUp(s)">{{ t('cl.d.unwait') }}</button>
             </div>
           </div>
@@ -275,7 +282,7 @@ const fill = (c: ClassSession) => t('cl.d.fill', { n: c.booked, of: c.seats }) +
           <!-- adding someone -->
           <div v-if="adding" class="sub add" data-testid="cl-add">
             <div class="two">
-              <label>{{ t('cl.d.phone') }}<input v-model="guest.phone" inputmode="tel" data-testid="cl-add-phone" /></label>
+              <div class="pf">{{ t('cl.d.phone') }}<PhoneInput ref="phoneBox" v-model="guest.phone" required :country="storeCountry()" :label="t('cl.d.phone')" testid="cl-add-phone" /></div>
               <label>{{ t('cl.d.name') }}<input v-model="guest.name" maxlength="80" data-testid="cl-add-name" /></label>
             </div>
             <div class="ox-chips"><button v-for="x in SOURCES" :key="x" :class="{ on: guest.source === x }" @click="guest.source = x">{{ t('vo.src.' + x) }}</button></div>
@@ -322,7 +329,7 @@ const fill = (c: ClassSession) => t('cl.d.fill', { n: c.booked, of: c.seats }) +
 .sess .nm { font-weight: 600; font-size: 13px; }
 .none { margin: 4px 0; }
 .side { display: grid; gap: 12px; }
-.side label { display: grid; gap: 4px; margin-bottom: 8px; }
+.side label, .side .pf { display: grid; gap: 4px; margin-bottom: 8px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
 .roster { display: grid; gap: 8px; }

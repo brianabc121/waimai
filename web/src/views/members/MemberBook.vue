@@ -8,6 +8,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, put } from '../../api'
 import { latest } from '../../retry'
 import { has, money, t } from '../../i18n'
+import { shopPhone } from '../../phoneText'
 import { session, sellsServices } from '../../session'
 import MemberServiceBox from './MemberServiceBox.vue'
 import OxPager from '../OxPager.vue'
@@ -16,8 +17,13 @@ import '../manualStrings'
 import './memberStrings'
 import { brandsHere, multiBrand, useBrandPick } from '../../brands'
 import BrandSeg from '../brands/BrandSeg.vue'
+import PhoneInput from '../PhoneInput.vue'
+import { splitE164 } from '../../phone'
+import { isPhoneCheck, phoneApiText } from '../../phoneMsg'
 
 const props = defineProps<{ admin?: boolean }>()
+// the store sees its own country's numbers as dialled there, the platform every one with its code (docs/PHONE_CHECK_DESIGN.md §9)
+const shownPhone = (p: string) => props.admin ? shopPhone(p, '') : shopPhone(p)
 // Members are kept per brand and never shown merged (docs/MULTI_BRAND_DESIGN.md §8).
 const { pick: brandPick } = useBrandPick('members')
 
@@ -79,6 +85,10 @@ const srcTone = (s: string) => ({ wechat: 'gold', line: 'blue', whatsapp: 'blue'
 const filtered = computed(() => !!(f.q || f.status || f.source || f.branch))
 
 function errText(e: unknown): string {
+  // a number the server refused: said under the number
+  // (a WhatsApp written as the contact is a number too: said above the form)
+  if (e instanceof ApiError && isPhoneCheck(e.code) && e.details?.field === 'contact') return `${t('vo.contact')}：${phoneApiText(e, 'whatsapp')}`
+  if (e instanceof ApiError && isPhoneCheck(e.code)) { phoneBox.value?.showError(e.code, e.details); return '' }
   if (e instanceof ApiError && has(`vo.err.${e.code}`)) return t(`vo.err.${e.code}`, { s: '' })
   return (e as Error).message
 }
@@ -166,10 +176,13 @@ function edit(m: Member) {
   Object.assign(ed, { m, phone: m.phone, name: m.name, source: m.source, contact: m.contact, address_line: m.address_line,
     address_unit: m.address_unit, address_note: m.address_note, note: m.note, error: '', saving: false })
 }
+// the number box: a number kept whole; one typed without its code is of the member's number's country
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
+const phoneCountry = computed(() => splitE164(ed.m?.phone ?? '')?.country || 'PH')
 const addrChanged = computed(() => !!ed.m && ed.m.lat != null && ed.address_line.trim() !== ed.m.address_line)
 async function save() {
   const m = ed.m
-  if (!m) return
+  if (!m || (phoneBox.value && !phoneBox.value.check())) return
   ed.saving = true
   const keepPin = !addrChanged.value
   try {
@@ -247,7 +260,7 @@ async function save() {
               <td><a href="#" class="mono mb-no ox-code" @click.prevent="show(m)">{{ (multiBrand() && !admin ? m.brand_code : '') + pad(m.no) }}</a>
                 <span v-if="m.status === 'temp'" class="tag warn ox-pill" :title="t('sm.temp_hint')">{{ t('sm.temp') }} · {{ t('sm.temp_left', { n: minutesLeft(m) }) }}</span></td>
               <td><span class="ox-strong">{{ m.name || '—' }}</span></td>
-              <td class="nowrap">{{ m.phone || '—' }}</td>
+              <td class="nowrap">{{ shownPhone(m.phone) || '—' }}</td>
               <td><span v-if="m.source" class="ox-tag" :class="srcTone(m.source)">{{ srcText(m.source) }}</span><span v-else>—</span><span v-if="m.contact" class="muted small"> {{ m.contact }}</span></td>
               <td v-if="admin"><a href="#" @click.prevent="onlyStore(m.branch_id)">{{ m.branch_name }}</a><span v-if="m.brand_name && m.brand_name !== m.branch_name" class="small"> · {{ m.brand_name }}</span><div v-if="m.merchant_name !== m.branch_name" class="muted small">{{ m.merchant_name }}</div></td>
               <td class="mb-addr">{{ address(m) || '—' }}<span v-if="m.address_count > 1" class="tag" :title="t('sm.a.more_title')">{{ t('sm.a.more', { n: m.address_count - 1 }) }}</span></td>
@@ -283,7 +296,7 @@ async function save() {
           <div v-if="open.m.status === 'temp'" class="banner warn small">{{ t('sm.temp_hint') }}</div>
           <dl class="mb-info">
             <template v-if="admin"><dt>{{ t('sm.col.store') }}</dt><dd>{{ open.m.branch_name }}<template v-if="open.m.brand_name && open.m.brand_name !== open.m.branch_name"> · {{ open.m.brand_name }}</template> <span v-if="open.m.merchant_name !== open.m.branch_name" class="muted small">· {{ open.m.merchant_name }}</span></dd></template>
-            <dt>{{ t('sm.col.phone') }}</dt><dd>{{ open.m.phone || '—' }}</dd>
+            <dt>{{ t('sm.col.phone') }}</dt><dd>{{ shownPhone(open.m.phone) || '—' }}</dd>
             <dt>{{ t('sm.col.source') }}</dt><dd>{{ srcText(open.m.source) }}</dd>
             <template v-if="open.m.contact"><dt>{{ t('sm.d.contact') }}</dt><dd>{{ open.m.contact }}</dd></template>
             <template v-if="open.m.note"><dt>{{ t('sm.d.note') }}</dt><dd class="pre">{{ open.m.note }}</dd></template>
@@ -361,7 +374,8 @@ async function save() {
           <div v-if="ed.error" class="banner bad" style="margin-bottom:12px" data-testid="member-form-error">{{ ed.error }}</div>
           <div v-if="ed.m.status === 'temp'" class="banner warn small" style="margin-bottom:12px">{{ t('sm.temp_hint') }}</div>
           <div class="mb-two">
-            <label class="field"><span>{{ t('vo.phone') }} *</span><input v-model="ed.phone" inputmode="tel" maxlength="20" data-testid="member-phone" /></label>
+            <div class="field"><span>{{ t('vo.phone') }} *</span>
+              <PhoneInput ref="phoneBox" v-model="ed.phone" class="mb-phone" required :country="phoneCountry" :label="t('vo.phone')" testid="member-phone" /></div>
             <label class="field"><span>{{ t('vo.name') }}</span><input v-model="ed.name" maxlength="80" :placeholder="t('vo.name_ph')" data-testid="member-name" /></label>
             <label class="field"><span>{{ t('vo.source') }} *</span>
               <select v-model="ed.source" data-testid="member-source"><option value="" disabled>—</option>

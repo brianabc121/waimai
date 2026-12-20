@@ -556,6 +556,37 @@ func GroupBlocks(blocks []Block) []BlockGroup {
 	return out
 }
 
+// ChangeFor is the change the store gives the rider for one order paid in
+// cash at the door (docs/RIDER_FINISH_DESIGN.md §4.1, rule PS8): due is what
+// is to take there (rounded as cash is, LQ4). The customer said what they
+// will pay with (tender, LQ7) and it covers due: that less due. Otherwise a
+// guess (guess true): due made up to the smallest whole number of any note
+// customers usually hold (big, from the country's cash table once the
+// platform checked it), less due. No such notes, nothing is worked out (the
+// desk types it). Nothing to take, nothing to give.
+// ₱380 with ₱500 and ₱1,000 notes → ₱500, 120; ₱620 → ₱1,000, 380; ₱1,240 → ₱1,500, 260.
+func ChangeFor(due int64, tender *int64, big []int64) (change int64, guess bool) {
+	if due <= 0 {
+		return 0, false
+	}
+	if tender != nil && *tender >= due {
+		return *tender - due, false
+	}
+	best := int64(0)
+	for _, b := range big {
+		if b <= 0 {
+			continue
+		}
+		if up := (due + b - 1) / b * b; best == 0 || up < best {
+			best = up
+		}
+	}
+	if best == 0 {
+		return 0, false
+	}
+	return best - due, true
+}
+
 // CashRound is what cash of due is rounded by to the smallest unit of the
 // country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4): down, the part
 // below the unit taken off; nearest, below half of it taken off and from half

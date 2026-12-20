@@ -140,7 +140,7 @@ must(await api(boss, 'PUT', `/merchant/branches/${bgcID}/location`, { lat: 14.55
   region: { country_code: 'PH', country: 'Philippines', city: 'Taguig' } }), 'BGC 店 in the Philippines')
 const gcash = (must(await api(boss, 'GET', `/merchant/branches/${bgcID}/pay-options`), 'the ways to pay').channels ?? []).find(c => c.enabled !== false)
 ok(gcash, 'an online way to pay in the Philippines')
-const taken = must(await api(boss, 'POST', `/merchant/branches/${bgcID}/staff-orders`, { member: { phone: '+6391799' + tag, source: 'wechat',
+const taken = must(await api(boss, 'POST', `/merchant/branches/${bgcID}/staff-orders`, { member: { phone: '+639179' + tag, source: 'wechat',
   name: 'E2E 活动' }, service_type: 'pickup', items: [{ item_id: beef, qty: 1 }, { item_id: pork, qty: 1 }], accept: true,
 pay: { type: 'online', channel_id: gcash.id } }), 'taken for a customer').order
 // hand-worked: 400.00 + 320.00 = 720.00; 60 > 50, the head office's; 660.00

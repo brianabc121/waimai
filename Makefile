@@ -75,6 +75,7 @@ e2e:
 	$(E2E_NODE) e2e/dineextras.cjs
 	$(E2E_NODE) e2e/dinenotes.cjs
 	$(E2E_NODE) e2e/notememory_staff.cjs
+	$(E2E_NODE) e2e/notememory_customer.cjs
 	$(E2E_NODE) e2e/optiontemplates.cjs
 	$(E2E_NODE) e2e/optiontemplates2.cjs
 	$(E2E_NODE) e2e/templates.cjs
@@ -109,6 +110,7 @@ e2e:
 	$(E2E_NODE) e2e/responsive.cjs
 	$(E2E_NODE) e2e/storefront.cjs
 	$(E2E_NODE) e2e/manualorder.cjs
+	$(E2E_NODE) e2e/multibrand_desk.cjs
 	$(E2E_NODE) e2e/addon.cjs
 	$(E2E_NODE) e2e/members.cjs
 	$(E2E_NODE) e2e/addressbook.cjs

@@ -161,9 +161,18 @@ func TestChainBrands(t *testing.T) {
 	}
 	boss = c.scope(t, c.login(t, c.ownerName))
 
+	// the brand's counts a day back. In two steps: in one, a count of today
+	// moved onto yesterday's before that one moved on fails on the key,
+	// whenever the table hands today's first
+	dayBack := func() {
+		t.Helper()
+		for _, d := range []int{-100000, 99999} {
+			_, err := a.DB.Exec(ctx, `UPDATE order_counters SET period = period + $2::int WHERE kind LIKE $1`, "staff:c"+itoa(ypx)+":%", d)
+			noErr(t, err)
+		}
+	}
 	// LS-S3 starts on a day with no order yet (the counts a day back)
-	_, err = a.DB.Exec(ctx, `UPDATE order_counters SET period = period - 1 WHERE kind LIKE $1`, "staff:c"+itoa(ypx)+":%")
-	noErr(t, err)
+	dayBack()
 	// LS-S3: one number over the brand; the second order that day is -2 whichever outlet took the first
 	n1 := staffOrder("LS-S3 BGC 店代客单", s, 0, 112, phoneA)
 	n2 := staffOrder("LS-S3 Ortigas 店同一天", u, 0, 112, phoneA)
@@ -171,8 +180,7 @@ func TestChainBrands(t *testing.T) {
 		t.Fatalf("LS-S3 the same day: %s %s", n1.Order.PublicNo, n2.Order.PublicNo)
 	}
 	// the next day (the brand's count a day back) at T: plain again
-	_, err = a.DB.Exec(ctx, `UPDATE order_counters SET period = period - 1 WHERE kind LIKE $1`, "staff:c"+itoa(ypx)+":%")
-	noErr(t, err)
+	dayBack()
 	n3 := staffOrder("LS-S3 第二天马卡蒂店", tt, 0, 112, phoneA)
 	if n3.Order.PublicNo != code+"000112" {
 		t.Fatalf("LS-S3 the next day: %s", n3.Order.PublicNo)

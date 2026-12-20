@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/phone"
 )
 
 // Batches of coupons other than the welcome-back gift: coupons a store lets
@@ -703,11 +705,24 @@ type IssueResult struct {
 	Given    int      `json:"given"`
 	Skipped  int      `json:"skipped"` // already had one, or the budget ran out
 	NotFound []string `json:"not_found"`
+	// Bad are the lines that are not a phone number (docs/PHONE_CHECK_DESIGN.md
+	// §10): the others are given out all the same
+	Bad []IssueBadLine `json:"bad"`
+}
+
+// IssueBadLine is a line of the list that is not a number: its place (from
+// 1), as written, and why (TOO_SHORT …, with need for how many digits).
+type IssueBadLine struct {
+	Line    int    `json:"line"`
+	Text    string `json:"text"`
+	Code    string `json:"code"`
+	Need    int    `json:"need,omitempty"`
+	Country string `json:"country,omitempty"`
 }
 
 // IssuePlatform hands out a manual platform batch.
 func (a *App) IssuePlatform(ctx context.Context, actor AdminActor, id int64, in IssueInput) (*IssueResult, error) {
-	res := &IssueResult{NotFound: []string{}}
+	res := &IssueResult{NotFound: []string{}, Bad: []IssueBadLine{}}
 	if !in.All && len(in.Phones) == 0 && len(in.customers) == 0 {
 		return nil, ErrValidation("give a list of phone numbers, or choose everyone")
 	}
@@ -767,17 +782,27 @@ func (a *App) IssuePlatform(ctx context.Context, actor AdminActor, id int64, in 
 				ids = append(ids, cid)
 			}
 		} else {
+			// each line read as a number of the batch's country when written
+			// without its code; a line that is not one is said, the others go
 			seen := map[string]bool{}
-			for _, p := range in.Phones {
-				p = strings.TrimSpace(p)
-				if p == "" || seen[p] {
+			for i, raw := range in.Phones {
+				raw = strings.TrimSpace(raw)
+				if raw == "" {
 					continue
 				}
-				seen[p] = true
+				r := phone.Check(raw, cc, phone.Contact)
+				if r.Error != "" {
+					res.Bad = append(res.Bad, IssueBadLine{Line: i + 1, Text: raw, Code: "PHONE_" + r.Error, Need: r.Need, Country: r.Country})
+					continue
+				}
+				if seen[r.E164] {
+					continue
+				}
+				seen[r.E164] = true
 				var x int64
-				err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1 OR phone = '+' || $1`, strings.TrimPrefix(p, "+")).Scan(&x)
+				err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, r.E164).Scan(&x)
 				if isNoRows(err) {
-					res.NotFound = append(res.NotFound, p)
+					res.NotFound = append(res.NotFound, raw)
 					continue
 				} else if err != nil {
 					return err

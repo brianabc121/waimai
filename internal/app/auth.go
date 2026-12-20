@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/phone"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -42,6 +43,9 @@ type BranchRole struct {
 	Via      string `json:"via,omitempty"`
 	Slug     string `json:"slug"`
 	Currency string `json:"currency"`
+	// Country is where the store is (ISO, "PH"): a number its staff type
+	// without its code is of this country (docs/PHONE_CHECK_DESIGN.md §8).
+	Country string `json:"country"`
 	// Role is back-office access: owner, manager, cashier or staff (none).
 	// What the person works on is in Posts.
 	Role  string `json:"role"`
@@ -187,7 +191,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.merchant_id, COALESCE(r.via, ''), b.slug, b.currency, r.role,
+	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.merchant_id, COALESCE(r.via, ''), b.slug, b.currency, upper(b.country_code), r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
 			WHERE bp.branch_id = b.id AND bp.enabled), `+ownBrandIDs+`, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
@@ -203,7 +207,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	for rows.Next() {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes []string
-		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
+		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Country, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
 			&modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit); err != nil {
 			return nil, err
 		}
@@ -495,6 +499,16 @@ func createUser(ctx context.Context, tx pgx.Tx, in NewUser, branchID int64) (int
 	default:
 		return 0, ErrValidation("unknown role")
 	}
+	// a number written without its code is of the store's country (docs/PHONE_CHECK_DESIGN.md §5)
+	if strings.TrimSpace(in.Phone) != "" {
+		p, err := phoneAt(ctx, tx, branchID, in.Phone, forContact)
+		if err != nil {
+			return 0, err
+		}
+		in.Phone = p
+	} else {
+		in.Phone = ""
+	}
 	hash, err := hashPassword(in.Password)
 	if err != nil {
 		return 0, err
@@ -583,30 +597,6 @@ func (a *App) DemoPlatformAdmin(ctx context.Context, username, password, twoStep
 
 // ---- customer phone verification ----
 
-var phoneRe = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
-
-func normalizePhone(p string) (string, error) {
-	p = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(p)
-	if !phoneRe.MatchString(p) {
-		return "", ErrValidation("enter a valid phone number")
-	}
-	return p, nil
-}
-
-// Customers log in with a mobile number of any country, written with its
-// calling code (+86 138 0013 8000). A number without one is read as a number
-// of this country, the one the system started in: that is how every number was
-// written before the code could be chosen.
-const customerCountryCode = "63"
-
-// Mobile numbers of these countries are checked digit by digit; elsewhere only
-// the length is (a whole number is 7 to 15 digits). The same rules as
-// web/src/dial.ts.
-var mobileRes = map[string]*regexp.Regexp{
-	"63": regexp.MustCompile(`^9[0-9]{9}$`),  // the Philippines: 9XX XXX XXXX
-	"86": regexp.MustCompile(`^1[0-9]{10}$`), // mainland China: 1XX XXXX XXXX
-}
-
 var digitsRe = regexp.MustCompile(`^[0-9]+$`)
 
 // splitDial splits "+639175550123" into "63" and "9175550123". No calling code
@@ -631,47 +621,14 @@ var dialSet = func() map[string]bool {
 
 func knownDial(d string) bool { return dialSet[d] }
 
-// normalizeE164 turns the ways people write a phone number into E.164
-// (+639175550123). Accepted: +63 917 555 0123, 0063 917..., and for the home
-// country also 0917 555 0123, 917 555 0123 and 63 917 555 0123. A trunk 0
-// written after the code (+44 07911 123456) is dropped, except in Italy, where
-// it is part of the number. With mobile set the number must be a mobile one
-// where the country's mobile numbers are known (see mobileRes); the home
-// country's rule always applies.
-func normalizeE164(p string, mobile bool) (string, error) {
-	p = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", ".", "").Replace(p)
-	if strings.HasPrefix(p, "00") {
-		p = "+" + p[2:]
-	}
-	var dial, local string
-	if strings.HasPrefix(p, "+") {
-		dial, local = splitDial(p)
-	} else {
-		dial, local = customerCountryCode, p
-		if strings.HasPrefix(p, customerCountryCode) && len(p) == len(customerCountryCode)+10 {
-			local = p[len(customerCountryCode):]
-		}
-	}
-	if dial != "39" {
-		local = strings.TrimLeft(local, "0")
-	}
-	bad := Err(http.StatusUnprocessableEntity, "PHONE_INVALID", "enter a valid mobile number with its country code")
-	if dial == "" || !digitsRe.MatchString(local) || len(local) < 5 || len(dial)+len(local) < 7 || len(dial)+len(local) > 15 {
-		return "", bad
-	}
-	if re := mobileRes[dial]; re != nil && (mobile || dial == customerCountryCode) && !re.MatchString(local) {
-		return "", bad
-	}
-	return "+" + dial + local, nil
-}
-
 // normalizeCustomerPhone is for the number a customer logs in with: a mobile
-// number that can receive the code.
-func normalizeCustomerPhone(p string) (string, error) { return normalizeE164(p, true) }
+// number that can receive the code. The pages send it with its code; one
+// without is read as a number of homeCountry.
+func normalizeCustomerPhone(p string) (string, error) { return phoneOf(p, homeCountry, phone.SMS) }
 
-// normalizeContactPhone is for the number a rider calls at an address. It may
-// be a landline, so outside the home country only its length is checked.
-func normalizeContactPhone(p string) (string, error) { return normalizeE164(p, false) }
+// normalizeContactPhone is for the number a rider calls at an address: a
+// mobile or a landline.
+func normalizeContactPhone(p string) (string, error) { return phoneOf(p, homeCountry, phone.Contact) }
 
 func (a *App) otpHash(phone, code string) []byte {
 	m := hmac.New(sha256.New, a.Secret)

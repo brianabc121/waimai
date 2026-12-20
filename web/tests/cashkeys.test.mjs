@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { cashKeys, cashRound } from '../src/cashKeys.ts'
 
 const rule = (country, notes, verified = true) => ({ country, currency: '', notes, coins: [], min_unit: 1, rounding: 'down',
-  big_notes: [], float_suggest: 0, habit: '', verified })
+  big_notes: [], habit: '', verified })
 const PH = rule('PH', [5000, 10000, 20000, 50000, 100000])
 const JP = rule('JP', [100000, 500000, 1000000])
 const VN = rule('VN', [100000, 200000, 500000, 1000000, 2000000, 5000000, 10000000, 20000000, 50000000])

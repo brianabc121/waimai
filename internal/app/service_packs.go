@@ -387,11 +387,14 @@ type PackStarted struct {
 // texted code they read out, so that nobody puts a card on an account whose
 // owner does not know (as a top-up the staff start, stored.go).
 func (a *App) StartPackSale(ctx context.Context, branchID int64, in PackSaleInput, actor Actor) (*PackStarted, error) {
-	phone, err := normalizeCustomerPhone(in.Phone)
-	if err != nil {
+	if strings.TrimSpace(in.Phone) == "" {
 		return nil, Err(http.StatusUnprocessableEntity, "CREDIT_PHONE", "enter the customer's mobile number")
 	}
 	b, err := readBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	phone, err := phoneOf(in.Phone, b.CountryCode, forSMS)
 	if err != nil {
 		return nil, err
 	}

@@ -169,7 +169,7 @@ func (s *Server) createQuote(c *gin.Context) {
 	}
 	if q.ZoneDistanceM != nil || q.Input.Lat != nil || q.Input.AddressID != nil {
 		// decided by the pin: the customer is not told which area it was
-		q.ZoneID, q.ZoneName, q.ZoneDistanceM = nil, "", nil
+		q.ZoneID, q.ZoneName, q.ZoneColor, q.ZoneDistanceM = nil, "", "", nil
 	}
 	c.JSON(200, q)
 }
@@ -222,7 +222,7 @@ func (s *Server) placeOrder(c *gin.Context) {
 func customerView(o *app.Order) *app.Order {
 	o.Cash = nil
 	// which delivery area an address fell in is the store's business
-	o.ZoneName, o.ZoneDistanceM = "", nil
+	o.ZoneName, o.ZoneColor, o.ZoneDistanceM = "", "", nil
 	o.StaffNote, o.PlacedBy = "", ""
 	o.ShiftDay, o.ShiftID, o.ShiftName, o.ShiftColor = "", 0, "", ""
 	o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.PayCheck, o.PayCheckNote = "", "", "", "", ""
@@ -1332,7 +1332,8 @@ func (s *Server) listCash(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	// the riders' change floats: out, short, and the last ones back (LQ9)
+	// the change given to riders, order by order: out, short, and the last
+	// ones back (LQ9, PS8)
 	floats, err := s.App.ListFloats(c, bid)
 	if err != nil {
 		fail(c, err)

@@ -134,7 +134,7 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 		if n, err := strconv.Atoi(strings.TrimLeft(q, "0")); err == nil && n > 0 && n <= 99999999 {
 			cond = append(cond, "m.member_no = "+arg(n))
 		}
-		if d := onlyDigits(strings.TrimLeft(strings.NewReplacer(" ", "", "-", "").Replace(q), "+0")); d != "" && !f.NameOnly {
+		if d := phoneSearch(q); d != "" && !f.NameOnly {
 			cond = append(cond, "m.phone LIKE "+arg("%"+d+"%"))
 		}
 		where = append(where, "("+strings.Join(cond, " OR ")+")")
@@ -324,7 +324,7 @@ func (a *App) AdminSaveMember(ctx context.Context, actor AdminActor, id int64, i
 		return nil, err
 	}
 	in.No = no
-	if err := in.clean(false); err != nil {
+	if err := a.cleanMember(ctx, a.DB, branchID, &in, false); err != nil {
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {

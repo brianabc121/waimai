@@ -25,6 +25,7 @@ type RiderBarOrder struct {
 	SeqToday     bool   `json:"seq_today,omitempty"`
 	BrandColor   string `json:"brand_color"`
 	ZoneName     string `json:"zone_name"`
+	ZoneColor    string `json:"zone_color"`
 	AddressLine  string `json:"address_line"`
 	CustomerName string `json:"customer_name"`
 	// Status: assigned (given, not collected), picked_up, arrived (at the
@@ -71,7 +72,7 @@ type RiderBar struct {
 // barOrder is an order as the bar shows it.
 func barOrder(o *Order, promise map[int64]time.Time) RiderBarOrder {
 	b := RiderBarOrder{ID: o.ID, PublicNo: o.PublicNo, DaySeq: o.DaySeq, SeqDay: o.SeqDay, SeqToday: o.SeqToday,
-		BrandColor: o.BrandColor, ZoneName: o.ZoneName, AddressLine: o.AddressLine, CustomerName: o.CustomerName}
+		BrandColor: o.BrandColor, ZoneName: o.ZoneName, ZoneColor: o.ZoneColor, AddressLine: o.AddressLine, CustomerName: o.CustomerName}
 	if at, ok := promise[o.ID]; ok {
 		b.Promise = &at
 	}
