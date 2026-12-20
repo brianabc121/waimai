@@ -1,0 +1,20 @@
+{
+  "key": "forest",
+  "name": {
+    "zh": "墨绿奶油",
+    "en": "Forest"
+  },
+  "tokens": {
+    "bg": "#f5efe4",
+    "surface": "#fffaf2",
+    "ink": "#1f2a24",
+    "muted": "#5b6359",
+    "line": "#e6dccb",
+    "brand": "#1f4d3a",
+    "on_brand": "#fff8ea",
+    "accent": "#86561a",
+    "radius": 6,
+    "font": "serif",
+    "density": "airy"
+  }
+}

@@ -11,10 +11,14 @@ export interface ThemeEntry { key: string; home: Component; strings: ThemeString
 
 export const CLASSIC: ThemeEntry = { key: 'classic', home: ClassicHome, strings: classicStrings }
 
-// the others, by key: their page and their words. The starter is one still
-// being made: only a server run with THEME_DEV=true offers it (the e2e and
-// developers' machines), so it is downloaded nowhere else.
+// the others, by key: their page and their words (the platform's own, then
+// those still being made). The starter is one still being made: only a
+// server run with THEME_DEV=true offers it (the e2e and developers'
+// machines), so it is downloaded nowhere else.
 export const THEMES: Record<string, () => Promise<ThemeEntry>> = {
+  gallery: async () => ({ key: 'gallery', home: (await import('./gallery/Home.vue')).default, strings: (await import('./gallery/strings.json')).default }),
+  quick: async () => ({ key: 'quick', home: (await import('./quick/Home.vue')).default, strings: (await import('./quick/strings.json')).default }),
+  story: async () => ({ key: 'story', home: (await import('./story/Home.vue')).default, strings: (await import('./story/strings.json')).default }),
   starter: async () => ({ key: 'starter', home: (await import('./starter/Home.vue')).default, strings: (await import('./starter/strings.json')).default }),
 }
 

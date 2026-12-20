@@ -1,0 +1,20 @@
+{
+  "key": "mint",
+  "name": {
+    "zh": "薄荷",
+    "en": "Mint"
+  },
+  "tokens": {
+    "bg": "#f2f8f5",
+    "surface": "#ffffff",
+    "ink": "#1c2b26",
+    "muted": "#53655e",
+    "line": "#dbe9e3",
+    "brand": "#1f7a68",
+    "on_brand": "#ffffff",
+    "accent": "#a2401c",
+    "radius": 16,
+    "font": "rounded",
+    "density": "normal"
+  }
+}

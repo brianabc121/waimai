@@ -165,11 +165,17 @@ func TestStoreThemeOwner(t *testing.T) {
 	_, err = a.PreviewTheme(ctx, s.branchID, 0, "delivery", app.ThemeLook{Theme: "classic", Preset: "pink"}, owner)
 	wantCode(t, err, "VALIDATION")
 
-	// the market: every template, with how many stores show it
+	// the market: every template the platform opened to the store, with how
+	// many stores show it (the platform's new ones wait for its review)
 	market, err := a.ThemeMarket(ctx, s.branchID)
 	noErr(t, err)
-	if len(market) != len(app.Themes) || market[0].Key != "classic" || market[0].Stores < 2 {
+	if len(market) == 0 || market[0].Key != "classic" || market[0].Stores < 2 {
 		t.Fatalf("market %+v", market)
+	}
+	for _, e := range market {
+		if e.Key == "gallery" {
+			t.Fatal("gallery is in the market before the platform listed it")
+		}
 	}
 	// a store showing a template taken away shows (and counts as) the default
 	_, err = a.DB.Exec(ctx, `UPDATE store_themes SET published = jsonb_set(published, '{theme}', '"gone"')

@@ -1,0 +1,60 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "quick",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "name": {
+    "zh": "速点",
+    "en": "Quick"
+  },
+  "summary": {
+    "zh": "不靠图、打开快：搜索在顶上，“我常点”一排，一行一件带编号，加减就在行尾；快餐、早餐、小吃档口和老顾客多的店",
+    "en": "Fast and light: search at the top, the customer's usual goods in a row, one good a line with its code and the stepper at its end; for fast food, breakfast and stalls with regulars"
+  },
+  "author": "河马官方",
+  "builtin": true,
+  "fit": [
+    "quick"
+  ],
+  "channels": [
+    "delivery",
+    "qr"
+  ],
+  "kinds": [
+    "goods"
+  ],
+  "needs": {},
+  "fonts": [
+    "system",
+    "condensed"
+  ],
+  "presets": [
+    "orange",
+    "blue"
+  ],
+  "settings": [
+    {
+      "id": "codes",
+      "type": "toggle",
+      "default": true
+    },
+    {
+      "id": "pictures",
+      "type": "toggle",
+      "default": false
+    },
+    {
+      "id": "often",
+      "type": "toggle",
+      "default": true
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": []
+    }
+  },
+  "sections": {},
+  "migrate": {}
+}

@@ -143,7 +143,7 @@ func classicTokens(brand string) map[string]any {
 
 // Themes are the templates there are (the first is what a store shows
 // until its owner picks one, and what a page falls back on).
-var Themes = []ThemeDef{classicTheme}
+var Themes = []ThemeDef{classicTheme, galleryTheme, quickTheme, storyTheme}
 
 // themeDef is a template the platform offers: one of Themes, or of
 // DevThemes on a server run with THEME_DEV=true.

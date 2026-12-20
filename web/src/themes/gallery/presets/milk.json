@@ -1,0 +1,20 @@
+{
+  "key": "milk",
+  "name": {
+    "zh": "奶白",
+    "en": "Milk"
+  },
+  "tokens": {
+    "bg": "#fbf7f1",
+    "surface": "#ffffff",
+    "ink": "#2a211c",
+    "muted": "#6b5e54",
+    "line": "#eee4d8",
+    "brand": "#b4532a",
+    "on_brand": "#ffffff",
+    "accent": "#9c4a12",
+    "radius": 16,
+    "font": "rounded",
+    "density": "normal"
+  }
+}

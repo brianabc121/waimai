@@ -997,7 +997,9 @@ func TestStoreThemesOverHTTP(t *testing.T) {
 	// validation
 	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "settings": map[string]any{"layout": "fancy"}})
 	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "preset": "pink"})
-	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"theme": "gallery"})
+	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"theme": "nosuch"})
+	// one the platform carries but has not listed yet
+	owner.want(409, "THEME_CLOSED", "PUT", b1+"/delivery", map[string]any{"theme": "gallery"})
 	owner.want(422, "VALIDATION", "PUT", b1+"/kiosk", map[string]any{"theme": "classic"})
 	owner.want(404, "NOT_FOUND", "PUT", b1+"/delivery?brand=999999999", map[string]any{"theme": "classic"})
 	owner.want(409, "NO_DRAFT", "POST", b1+"/delivery/publish", map[string]any{})
