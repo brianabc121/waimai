@@ -17464,6 +17464,8 @@
  "vo.brand_new_member":"{brand} aún no tiene un miembro con este teléfono; al hacer el pedido se crea uno",
  "vo.brand_dropped":"{brand} no vende {items}; se quitó del pedido",
  "vo.confirm_brand":"Hacer pedido · {brand} · {s}",
+ "onl.registered":"Con cuenta",
+ "onl.unregistered":"Sin cuenta",
  "cmx.sub":"Una bandeja para toda la tienda; los clientes solo ven el nombre de la tienda",
  "cmx.need_n":"{n} solicitudes por atender",
  "cmx.setup":"Respuestas rápidas y automáticas",

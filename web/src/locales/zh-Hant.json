@@ -17466,6 +17466,8 @@
 "vo.brand_new_member":"{brand}還沒有這個電話的會員，下單時會新建會員號",
 "vo.brand_dropped":"{brand}不賣：{items}，已從購物車拿掉",
 "vo.confirm_brand":"確認下單 · {brand} · {s}",
+"onl.registered":"已註冊",
+"onl.unregistered":"未註冊",
 "cmx.sub":"全店共用一個收件匣，顧客只看到店名",
 "cmx.need_n":"{n} 個需求待處理",
 "cmx.setup":"快捷回覆和自動回覆",

@@ -56,6 +56,19 @@ func TestPresenceOverHTTP(t *testing.T) {
 	if got := online(cust.want(200, "", "GET", "/customer/support", nil)); got != true {
 		t.Fatalf("the platform's back office in view: %v", got)
 	}
+	// the order popup asks for one order's customer (beside 联系顾客)
+	oid, _ := f.order(t, cust)
+	orderPath := fmt.Sprintf("/merchant/branches/%d/orders/%d/presence", f.branchID, oid)
+	if got := owner.want(200, "", "GET", orderPath, nil); got["registered"] != true || online(got) != true {
+		t.Fatalf("the order's customer here: %v", got)
+	}
+	if _, err := a.DB.Exec(context.Background(), `UPDATE orders SET customer_id=NULL WHERE id=$1`, oid); err != nil {
+		t.Fatal(err)
+	}
+	if got := owner.want(200, "", "GET", orderPath, nil); got["registered"] != false || got["presence"] != nil {
+		t.Fatalf("an order without an account: %v", got)
+	}
+	login(t, f2.owner).want(404, "NOT_FOUND", "GET", orderPath, nil)
 	// the customer puts the page away; then hides theirs
 	cust.want(200, "", "POST", "/customer/presence", map[string]any{"away": true})
 	if got := online(owner.want(200, "", "GET", chatPath, nil)); got != false {

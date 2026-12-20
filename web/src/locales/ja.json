@@ -17464,6 +17464,8 @@
  "vo.brand_new_member":"{brand}にはこの電話番号の会員がまだいません。注文時に新しく作成します",
  "vo.brand_dropped":"{brand}は{items}を販売していないため、注文から外しました",
  "vo.confirm_brand":"注文を確定 · {brand} · {s}",
+ "onl.registered":"登録済み",
+ "onl.unregistered":"未登録",
  "cmx.sub":"店全体で一つの受信箱、お客様には店名だけが見えます",
  "cmx.need_n":"対応待ちの要望 {n} 件",
  "cmx.setup":"クイック返信と自動返信",

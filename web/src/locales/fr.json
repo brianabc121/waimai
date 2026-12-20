@@ -17464,6 +17464,8 @@
  "vo.brand_new_member":"{brand} n'a pas encore de membre avec ce téléphone ; la commande en crée un",
  "vo.brand_dropped":"{brand} ne vend pas {items} ; retiré de la commande",
  "vo.confirm_brand":"Commander · {brand} · {s}",
+ "onl.registered":"A un compte",
+ "onl.unregistered":"Sans compte",
  "cmx.sub":"Une seule boîte pour tout le restaurant ; les clients ne voient que son nom",
  "cmx.need_n":"{n} demandes à traiter",
  "cmx.setup":"Réponses rapides et automatiques",

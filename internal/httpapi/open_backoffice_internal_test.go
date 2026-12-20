@@ -198,3 +198,13 @@ func TestKeyRouteRules(t *testing.T) {
 		}
 	}
 }
+
+// TestKeyNeverPresence: a key never says a person has the back office in
+// view, nor asks whether a customer is online (docs/IM_UX_DESIGN.md §6.18).
+func TestKeyNeverPresence(t *testing.T) {
+	for _, r := range [][2]string{{"POST", "/api/v1/merchant/branches/:bid/presence"}, {"GET", "/api/v1/merchant/branches/:bid/orders/:oid/presence"}} {
+		if got := keyRouteRule(r[0], r[1], false); got != keyNever {
+			t.Fatalf("%s %s: %q", r[0], r[1], got)
+		}
+	}
+}

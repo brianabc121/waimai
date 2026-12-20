@@ -17464,6 +17464,8 @@
  "vo.brand_new_member":"{brand} chưa có thành viên với số này; khi đặt đơn sẽ tạo thành viên mới",
  "vo.brand_dropped":"{brand} không bán {items}; đã bỏ khỏi đơn",
  "vo.confirm_brand":"Đặt đơn · {brand} · {s}",
+ "onl.registered":"Đã có tài khoản",
+ "onl.unregistered":"Chưa có tài khoản",
  "cmx.sub":"Cả cửa hàng dùng chung một hộp thư, khách chỉ thấy tên cửa hàng",
  "cmx.need_n":"{n} yêu cầu chờ xử lý",
  "cmx.setup":"Trả lời nhanh và tự động",
