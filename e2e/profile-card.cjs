@@ -219,7 +219,8 @@ await api(bob, 'POST', `/customer/groups/${gid}/messages`, { kind: 'text', body:
 const bobMsg = ann.locator(`.gm:has-text("我是小柏 e2e${stamp}")`)
 await bobMsg.waitFor()
 await bobMsg.locator(tid('gm-who')).click()
-await ann.locator(tid('person-card')).waitFor()
+// the sheet opens before the card is read: wait for the empty strip itself
+await ann.locator(`${tid('person-card')} .pf-none`).waitFor()
 expect((await ann.locator(tid('person-card')).innerText()).includes('还没有动态'), 'Bob has no posts yet')
 await ann.click(tid('pf-close'))
 await ann.goto(BASE + `/u/${handle}`)
