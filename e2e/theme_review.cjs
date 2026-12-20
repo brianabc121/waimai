@@ -12,7 +12,8 @@
 // them. A passing report uploaded again replaces it: the wall's filters
 // (手机, 测试店 T02) and the changes from the version before; the six
 // marked fine, 通过 says who and when, the version is 通过, and the list
-// says so.
+// says so. Then a colour scheme added to classic: a pale main colour shows
+// two pairs too close and cannot be added, a dark one can; put away after.
 // Usage: BASE_URL=http://localhost:8080 node e2e/theme_review.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync, writeFileSync } = require('node:fs')
@@ -197,6 +198,32 @@ await admin.waitForURL(/\/admin\/themes$/)
 await admin.waitForSelector(`${tid('theme-row')}[data-key=classic]`)
 expect(/通过/.test(await admin.locator(`${tid('theme-row')}[data-key=classic] ${tid('theme-review')}`).innerText()), 'the list says passed')
 step('all six fine: 通过, who and when, the list says so')
+
+// the platform adds a colour scheme to classic (§10, §17.15): MB11 checked as
+// the colours change, added once every pair reads well, then put away
+await admin.goto(BASE + '/admin/themes/classic')
+await admin.waitForSelector(tid('theme-presets'))
+expect(await admin.locator(tid('preset-own')).count() === 4, 'classic\'s own four schemes')
+await admin.click(tid('preset-add'))
+const hex = async (k, v) => { await admin.fill(`[data-hex=${k}]`, v); await admin.press(`[data-hex=${k}]`, 'Enter'); await admin.locator(`[data-hex=${k}]`).blur() }
+await hex('brand', '#ffd8a8')
+await admin.waitForSelector(`${tid('preset-pairs')} [data-ok=false]`)
+expect(await admin.locator(`${tid('preset-pairs')} [data-ok=false]`).count() === 2, 'a pale main colour: two pairs too close')
+await admin.fill(tid('preset-zh'), '森林绿')
+await admin.fill(tid('preset-en'), 'Forest')
+expect(await admin.locator(tid('preset-create')).isDisabled(), 'not added while a pair is too close')
+await shot(admin, 'theme-review-04-preset-pale')
+await hex('brand', '#2b8a3e')
+await admin.waitForFunction(() => document.querySelectorAll('[data-testid=preset-pairs] [data-ok=true]').length === 7)
+await admin.click(tid('preset-create'))
+await admin.waitForSelector(`${tid('preset-platform')}:has-text("森林绿")`)
+const added = await admin.locator(tid('preset-platform')).getAttribute('data-preset')
+const names = await admin.evaluate(() => fetch('/api/v1/theme-presets').then(r => r.json()))
+expect(names.presets.some(p => p.theme === 'classic' && p.key === added && p.name.en === 'Forest'), 'every page has its name')
+await shot(admin, 'theme-review-05-preset-added')
+await admin.click(`${tid('preset-platform')}[data-preset=${added}] ${tid('preset-hide')}`)
+await admin.waitForSelector(`${tid('preset-platform')}[data-preset=${added}] ${tid('preset-hidden')}`)
+step('a colour scheme added to classic once its colours read well, then put away')
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()

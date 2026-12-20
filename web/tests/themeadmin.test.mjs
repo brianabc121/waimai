@@ -2,7 +2,7 @@
 // (src/views/admin/themeAdmin.ts; docs/STORE_THEME_DESIGN.md §17.11).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, trialChecks, waiting, wall } from '../src/views/admin/themeAdmin.ts'
+import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, readable, stateTag, trialChecks, waiting, wall } from '../src/views/admin/themeAdmin.ts'
 
 const run = (fixture, device, preset, found = []) => ({ fixture, device, preset, shot: `shots/x/${fixture}.${device}.${preset}.png`, found })
 const report = {
@@ -72,4 +72,11 @@ test('a trial held to classic over the same days (§8.6, §17.14)', () => {
   assert.equal(trialChecks(n({ adds: 100, checkouts: 33 }), n()).conv, null, 'classic has nothing to hold it to')
   assert.equal(trialChecks(n({ p75_ms: 3000 }), classic).p75, true)
   assert.equal(trialChecks(n({ p75_ms: 3001 }), classic).p75, false)
+})
+
+test('a colour scheme is added when every pair reads well (§17.15)', () => {
+  const pair = ok => ({ fg: 'ink', bg: 'bg', min: 4.5, ratio: ok ? 7 : 2, ok })
+  assert.equal(readable([]), false, 'not checked yet')
+  assert.equal(readable([pair(true), pair(true)]), true)
+  assert.equal(readable([pair(true), pair(false)]), false)
 })

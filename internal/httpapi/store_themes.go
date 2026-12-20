@@ -194,8 +194,57 @@ func (s *Server) themeAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/themes/:key/stores", s.adminThemeStores)
 	admin.POST("/themes/:key/trial", s.adminTrialTheme)
 	admin.DELETE("/themes/:key/trial/:bid", s.adminEndTrial)
+	admin.POST("/themes/:key/presets", s.adminAddThemePreset)
+	admin.POST("/themes/:key/presets/check", s.adminCheckThemePreset)
+	admin.PUT("/themes/:key/presets/:preset", s.adminSetThemePreset)
 	admin.POST("/themes/:key/:action", s.adminThemeAction)
 	admin.POST("/theme-alerts/:id/read", s.adminReadThemeAlert)
+}
+
+// ---- the platform's colour schemes (docs/STORE_THEME_DESIGN.md §10, §17.15) ----
+
+// themePresetNames are the names of the colour schemes the platform added,
+// for any page that shows a look's scheme.
+func (s *Server) themePresetNames(c *gin.Context) {
+	c.JSON(200, gin.H{"presets": app.ThemePresetNames()})
+}
+
+func (s *Server) adminCheckThemePreset(c *gin.Context) {
+	var in app.ThemePresetInput
+	if !bind(c, &in) {
+		return
+	}
+	pairs, err := app.AdminCheckThemePreset(c.Param("key"), in.Tokens)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"pairs": pairs})
+}
+
+func (s *Server) adminAddThemePreset(c *gin.Context) {
+	var in app.ThemePresetInput
+	if !bind(c, &in) {
+		return
+	}
+	p, err := s.App.AdminAddThemePreset(c, adminActor(c), c.Param("key"), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, p)
+}
+
+func (s *Server) adminSetThemePreset(c *gin.Context) {
+	var in app.ThemePresetInput
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.AdminSetThemePreset(c, adminActor(c), c.Param("key"), c.Param("preset"), in); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
 }
 
 // themeBeacon takes what a store page's shell tells of its template

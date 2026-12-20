@@ -34,6 +34,10 @@ export function inIndustry(d: ThemeDef, ind: Industry): boolean {
 // madeFor says the template names the store's kind of business
 export const madeFor = (d: ThemeDef, businessType: string) => !!businessType && d.fit.includes(businessType)
 
+// offeredPresets are the colour schemes an owner may pick: one the platform
+// put away only when the look has it already (§17.15)
+export const offeredPresets = <P extends { key: string; hidden?: boolean }>(ps: P[], current = '') => ps.filter(p => !p.hidden || p.key === current)
+
 export type MarketSort = 'rec' | 'used' | 'new'
 export interface MarketQuery { industry: Industry | 'all'; channel: Channel; text: string; sort: MarketSort }
 

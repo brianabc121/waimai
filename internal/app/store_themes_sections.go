@@ -56,9 +56,9 @@ func SetThemeDev(on bool) { themeDev.Store(on) }
 // offeredThemes are the templates a store may use here.
 func offeredThemes() []ThemeDef {
 	if !themeDev.Load() {
-		return Themes
+		return withPlatformPresets(Themes)
 	}
-	return append(slices.Clip(Themes), DevThemes...)
+	return withPlatformPresets(append(slices.Clip(Themes), DevThemes...))
 }
 
 // starterTheme is the template new ones start from (web/src/themes/starter,

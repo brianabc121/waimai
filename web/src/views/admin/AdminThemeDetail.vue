@@ -4,7 +4,8 @@
 // automatic checks' report uploaded (what failed, suggestions, quality
 // scores against classic), ② the screenshot wall with its filters and the
 // changes from before, ③ the six things a person looks at, then pass or
-// return —; the stores trying it; listing and blocking; the versions before.
+// return —; the stores trying it; listing and blocking; the colour schemes
+// the platform added (AdminThemePresets); the versions before.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { del, get, post, upload } from '../../api'
@@ -14,6 +15,7 @@ import { industryOf } from '../themes/market'
 import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, trialChecks, wall, type AdminThemeDetail, type Quality, type ThemeAlert, type ThemeReport, type TrialCandidate } from './themeAdmin'
 import './themeAdminStrings'
 import '../themes/themeStrings'
+import AdminThemePresets from './AdminThemePresets.vue'
 
 const route = useRoute()
 const key = computed(() => String(route.params.key))
@@ -106,6 +108,8 @@ function endTrial(id: number, name: string) {
 const readAlert = (a: ThemeAlert) => run(() => post(`/admin/theme-alerts/${a.id}/read`))
 const tc = computed(() => (d.value ? trialChecks(d.value.week, d.value.classic_week) : null))
 const mark = (ok: boolean | null) => (ok == null ? '·' : ok ? '✓' : '✗')
+// ---- the colour schemes (§17.15): the card does the work, the page reads again ----
+const presetChanged = (ok: string) => { done.value = ok; void load() }
 const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d.value?.state !== 'blocked')
 </script>
 
@@ -288,6 +292,8 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
             <small class="muted">{{ t('ad.th.tr_mix', pickedMix) }}</small></div>
         </template>
       </div>
+
+      <AdminThemePresets :d="d" @changed="presetChanged" />
 
       <!-- versions -->
       <div class="card stack" data-testid="theme-versions">
