@@ -108,4 +108,12 @@ extend({
   'ad.th.d.day': ['日期（UTC）', 'Day (UTC)'], 'ad.th.d.opens': ['打开', 'Opens'], 'ad.th.d.bad': ['出错', 'Broke'],
   'ad.th.d.conv': ['加购 → 去结算', 'Cart → checkout'], 'ad.th.d.p75': ['首屏 p75', 'First screen p75'],
   'ad.th.d.none': ['近 7 天还没有人打开', 'Not opened in the last 7 days'],
+  'ad.th.tr_vol': ['报名了', 'Signed up'],
+  'ad.th.tc.title': ['试用数据（近 7 天）', 'The trial’s numbers (last 7 days)'],
+  'ad.th.tc.hint': ['统计不分店：试用期间只有试用店能用这套模板，近 7 天的数字就是试用店的；加购后去结算和同期的经典比。',
+    'The numbers are not by store: on trial only the trial stores have it, so the last 7 days are theirs; going from the cart to checkout is held to Classic over the same days.'],
+  'ad.th.tc.bad': ['出错 {p}（要低于 0.5%）', '{p} broke (under 0.5%)'],
+  'ad.th.tc.conv': ['加购后去结算 {p}，经典同期 {c}（不低于它的 85%）', '{p} cart to checkout, Classic {c} meanwhile (at least 85% of it)'],
+  'ad.th.tc.p75': ['首屏 p75 {s}（要 3 秒以内）', 'first screen p75 {s} (3 s or less)'],
+  'ad.th.tc.none': ['试用店还没人打开过', 'Nobody opened it at the trial stores yet'],
 })

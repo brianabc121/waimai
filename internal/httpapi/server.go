@@ -709,6 +709,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.GET("/merchant/branches/:bid/themes/:channel/history", s.themeHistory)
 	auth.POST("/merchant/branches/:bid/themes/:channel/history/:hid/restore", s.restoreTheme)
 	auth.GET("/merchant/branches/:bid/theme-fit", s.themeFit)
+	auth.PUT("/merchant/branches/:bid/theme-volunteer", s.setThemeVolunteer)
 	auth.PUT("/merchant/branches/:bid/pictures", s.saveStorePictures)
 	auth.GET("/merchant/branches/:bid/stations", s.listStations)
 	auth.POST("/merchant/branches/:bid/stations", s.saveStation)

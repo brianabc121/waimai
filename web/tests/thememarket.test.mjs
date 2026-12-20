@@ -37,3 +37,16 @@ test('suggested first, then by use', () => {
   assert.deepEqual(marketList(all, { ...q, industry: 'quick' }, tea, name).map(d => d.key), ['classic', 'quick'])
   assert.deepEqual(marketList(all, { ...q, text: 'GAL' }, tea, name).map(d => d.key), ['gallery'])
 })
+
+test('the newest listed first, on trial before them (§17.14)', () => {
+  const themes = [
+    def('classic', { listed_at: '2026-12-01T00:00:00Z', stores: 40 }),
+    def('old', { listed_at: '2026-10-01T00:00:00Z', stores: 9 }),
+    def('fresh', { listed_at: '2026-12-19T00:00:00Z', stores: 1, new: true }),
+    def('trying', { trial: true }),
+    def('trying2', { trial: true, stores: 2 }),
+  ]
+  const q = { industry: 'all', channel: 'delivery', text: '', sort: 'new' }
+  assert.deepEqual(marketList(themes, q, tea, name).map(d => d.key), ['trying2', 'trying', 'fresh', 'classic', 'old'])
+  assert.deepEqual(marketList(themes, { ...q, sort: 'used' }, tea, name).map(d => d.key), ['classic', 'old', 'trying2', 'fresh', 'trying'])
+})

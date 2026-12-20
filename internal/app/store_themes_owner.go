@@ -654,6 +654,12 @@ type ThemeMarketEntry struct {
 	Stores int `json:"stores"`
 	// Trial: the store is trying it before the platform lists it (§8.6)
 	Trial bool `json:"trial,omitempty"`
+	// ListedAt: when the platform listed it; New: in the last ThemeNewDays
+	// (classic, there from the start, never); Tested: what the platform's
+	// checks measured on a phone (§17.14)
+	ListedAt *time.Time   `json:"listed_at,omitempty"`
+	New      bool         `json:"new,omitempty"`
+	Tested   *ThemeTested `json:"tested,omitempty"`
 }
 
 // ThemeMarket are the templates the platform has opened to the store, with
@@ -687,6 +693,10 @@ func (a *App) ThemeMarket(ctx context.Context, branchID int64) ([]ThemeMarketEnt
 	if err != nil {
 		return nil, err
 	}
+	facts, err := themeMarketFacts(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ThemeMarketEntry, 0, len(Themes))
 	for _, d := range offeredThemes() {
 		open, err := themeOpen(ctx, a.DB, branchID, d.Key)
@@ -694,7 +704,13 @@ func (a *App) ThemeMarket(ctx context.Context, branchID int64) ([]ThemeMarketEnt
 			return nil, err
 		}
 		if open {
-			out = append(out, ThemeMarketEntry{ThemeDef: d, Stores: used[d.Key], Trial: trials[d.Key]})
+			f := facts[d.Key]
+			e := ThemeMarketEntry{ThemeDef: d, Stores: used[d.Key], Trial: trials[d.Key], Tested: f.tested}
+			if !trials[d.Key] && f.listedAt != nil {
+				e.ListedAt = f.listedAt
+				e.New = d.Key != themeFallback() && time.Since(*f.listedAt) <= ThemeNewDays*24*time.Hour
+			}
+			out = append(out, e)
 		}
 	}
 	return out, nil

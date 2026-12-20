@@ -17746,5 +17746,13 @@
  "tm.hq.lock_editor":"La sede fija la plantilla, los colores y los bloques: aquí solo eliges los productos, la categoría y las imágenes de los bloques. Para lo demás, habla con la sede.",
  "tm.hq.lock_market":"La sede fija la plantilla de “{channel}”: puedes mirar, pero no cambiarla. Si te gusta alguna, díselo a la sede.",
  "tm.hq.lock_use":"Fijada por la sede",
- "tm.e.HQ_SETTING":"La sede fija este diseño: solo puedes elegir los productos, la categoría y las imágenes de los bloques"
+ "tm.e.HQ_SETTING":"La sede fija este diseño: solo puedes elegir los productos, la categoría y las imágenes de los bloques",
+ "tm.mk.sort.new":"Más nuevas",
+ "tm.mk.new":"Nueva",
+ "tm.vol.title":"Prueba las plantillas nuevas primero",
+ "tm.vol.body":"Las plantillas nuevas se prueban 7 días en algunas tiendas antes de publicarse. Inscríbete y te avisaremos cuando haya una; usarla o no lo decides tú, y puedes volver atrás cuando quieras.",
+ "tm.vol.on":"Inscribirme para probar",
+ "tm.vol.next":"Siguiente: {n} (en revisión)",
+ "tm.vol.done_on":"Inscrito: te avisaremos cuando haya una nueva",
+ "tm.tested":"Probada por la plataforma (móvil): velocidad {p} · accesibilidad {a} · primera pantalla {s}"
 }

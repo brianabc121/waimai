@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	_ "image/png" // the report's screenshots
 	"io"
+	"log"
 	"net/http"
 	"path"
 	"slices"
@@ -272,6 +274,9 @@ type AdminThemeDetail struct {
 	// trial's); Alerts what the watch told of it in the last 30 days
 	Days   []ThemeDay   `json:"days"`
 	Alerts []ThemeAlert `json:"alerts"`
+	// ClassicWeek: classic's numbers over the same 7 days, what a trial's
+	// conversion is held to (§8.6; the numbers are not by store)
+	ClassicWeek ThemeNumbers `json:"classic_week"`
 }
 
 func builtTheme(key string) (ThemeDef, bool) {
@@ -303,7 +308,7 @@ func (a *App) AdminTheme(ctx context.Context, key string) (*AdminThemeDetail, er
 		return nil, err
 	}
 	row.Week = weeks[key]
-	out := &AdminThemeDetail{AdminThemeRow: *row, Def: d, Versions: []AdminThemeVersion{}, Trials: []AdminThemeTrial{}}
+	out := &AdminThemeDetail{AdminThemeRow: *row, Def: d, Versions: []AdminThemeVersion{}, Trials: []AdminThemeTrial{}, ClassicWeek: weeks[themeFallback()]}
 	if out.Days, err = themeDays(ctx, a.DB, key); err != nil {
 		return nil, err
 	}
@@ -697,7 +702,8 @@ func (a *App) AdminTrialTheme(ctx context.Context, actor AdminActor, key string,
 	if len(branchIDs) == 0 || len(branchIDs) > 50 {
 		return ErrValidation("pick 1 to 50 stores")
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	var added []int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		state, err := needPassed(ctx, tx, d)
 		if err != nil {
 			return err
@@ -720,9 +726,13 @@ func (a *App) AdminTrialTheme(ctx context.Context, actor AdminActor, key string,
 		}
 		ends := time.Now().Add(ThemeTrialDays * 24 * time.Hour)
 		for _, id := range branchIDs {
-			if _, err := tx.Exec(ctx, `INSERT INTO theme_trials (theme, branch_id, ends_at, added_by) VALUES ($1,$2,$3,$4)
-				ON CONFLICT (theme, branch_id) DO NOTHING`, key, id, ends, nullID(actor.ID)); err != nil {
+			tag, err := tx.Exec(ctx, `INSERT INTO theme_trials (theme, branch_id, ends_at, added_by) VALUES ($1,$2,$3,$4)
+				ON CONFLICT (theme, branch_id) DO NOTHING`, key, id, ends, nullID(actor.ID))
+			if err != nil {
 				return err
+			}
+			if tag.RowsAffected() > 0 {
+				added = append(added, id)
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE themes SET state = 'trial', state_before = 'trial', updated_at = now() WHERE key = $1`, key); err != nil {
@@ -730,6 +740,17 @@ func (a *App) AdminTrialTheme(ctx context.Context, actor AdminActor, key string,
 		}
 		return adminAudit(ctx, tx, actor, "theme.trial", "theme", 0, map[string]any{"theme": key, "branches": branchIDs})
 	})
+	if err != nil {
+		return err
+	}
+	// the owners are told, in the platform's messages (§17.14)
+	text := fmt.Sprintf("你的店被选中先试用新的店铺页模板「%s」：在“店铺装修 › 模板”的模板市场里能看到（标“试用”），喜欢就换上；不满意随时换回原来的样子。平台会看 %d 天的数据再决定上不上架。", d.Name, ThemeTrialDays)
+	for _, id := range added {
+		if err := a.sendPlatformNote(ctx, id, text); err != nil {
+			log.Printf("theme %s: tell store %d of its trial: %v", key, id, err)
+		}
+	}
+	return nil
 }
 
 // AdminEndTrial takes a store off a template's trial: it shows classic
@@ -845,10 +866,13 @@ type ThemeTrialCandidate struct {
 	// Fits: the template is made for what the store sells (else refused)
 	Fits  bool `json:"fits"`
 	Trial bool `json:"trial"`
+	// Volunteer: its owner asked to try new templates (§17.14)
+	Volunteer bool `json:"volunteer"`
 }
 
 // AdminThemeCandidates are open stores whose name (or merchant's) has q, for
-// the platform to pick a template's trial from: 50 at most, newest first.
+// the platform to pick a template's trial from: 50 at most, the ones whose
+// owners asked to try new templates first, then the newest.
 func (a *App) AdminThemeCandidates(ctx context.Context, key, q string) ([]ThemeTrialCandidate, error) {
 	d, ok := builtTheme(key)
 	if !ok {
@@ -856,11 +880,11 @@ func (a *App) AdminThemeCandidates(ctx context.Context, key, q string) ([]ThemeT
 	}
 	q = strings.TrimSpace(q)
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, m.name, b.business_type,
-			EXISTS (SELECT 1 FROM theme_trials tt WHERE tt.theme = $1 AND tt.branch_id = b.id)
-		FROM branches b JOIN merchants m ON m.id = b.merchant_id
+			EXISTS (SELECT 1 FROM theme_trials tt WHERE tt.theme = $1 AND tt.branch_id = b.id), v.branch_id IS NOT NULL
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id LEFT JOIN theme_volunteers v ON v.branch_id = b.id
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.opened_at IS NOT NULL
 			AND ($2 = '' OR b.name ILIKE '%' || $2 || '%' OR m.name ILIKE '%' || $2 || '%' OR b.slug = $2)
-		ORDER BY b.id DESC LIMIT 50`, key, likeEscape(q))
+		ORDER BY v.branch_id IS NULL, b.id DESC LIMIT 50`, key, likeEscape(q))
 	if err != nil {
 		return nil, err
 	}
@@ -869,7 +893,7 @@ func (a *App) AdminThemeCandidates(ctx context.Context, key, q string) ([]ThemeT
 	var ids []int64
 	for rows.Next() {
 		var c ThemeTrialCandidate
-		if err := rows.Scan(&c.BranchID, &c.Name, &c.MerchantName, &c.BusinessType, &c.Trial); err != nil {
+		if err := rows.Scan(&c.BranchID, &c.Name, &c.MerchantName, &c.BusinessType, &c.Trial, &c.Volunteer); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
