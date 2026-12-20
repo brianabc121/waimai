@@ -209,13 +209,15 @@ if (!/^订单总价：₱[0-9,.]+$/.test(rows[0])) throw new Error('confirmation
 if (!rows[1].startsWith('地址：') || !rows[1].includes('2621 Zamora St, Pasay')) throw new Error('confirmation address: ' + rows[1])
 if (!/^在线查看订单：https?:\/\/.+\/o\/.+/.test(rows[2])) throw new Error('confirmation link: ' + rows[2])
 for (const no of ['卤肉饭', '包装费', '配送费', '货到付款']) if (msg.includes(no)) throw new Error(`confirmation still has ${no}:\n${msg}`)
-const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
-expect(clip, msg.trim(), 'copied text')
-// two buttons only: 复制告诉客户 copies the three lines again, 确认 clears the page
+// copied at once: the order's picture with its QR code (brian 2026-12-20; e2e/orderpicture.cjs reads it)
+const hasPicture = () => page.evaluate(async () => (await navigator.clipboard.read()).some(i => i.types.includes('image/png'))).catch(() => false)
+await page.waitForFunction(() => navigator.clipboard.read().then(l => l.some(i => i.types.includes('image/png'))))
+// two buttons only: 复制告诉客户 copies the picture again, 确认 clears the page
 expect(await page.locator(`${tid('mo-done')} button, ${tid('mo-done')} a`).allInnerTexts().then(b => b.join('|')), '复制告诉客户|确认', 'popup buttons')
 await page.evaluate(() => navigator.clipboard.writeText('—'))
+expect(await hasPicture(), false, 'the clipboard emptied')
 await page.click(tid('mo-copy-tell'))
-await page.waitForFunction(want => navigator.clipboard.readText().then(c => c === want), msg.trim())
+await page.waitForFunction(() => navigator.clipboard.read().then(l => l.some(i => i.types.includes('image/png'))))
 await shot('manual-order-done')
 step('order placed; the confirmation is copied, and again with 复制告诉客户')
 

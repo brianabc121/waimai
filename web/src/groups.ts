@@ -37,6 +37,7 @@ export interface GroupView {
   group: GroupFace; code: string; notice?: GroupNote; welcome?: GroupNote; me: GroupMe; messages: GroupMsg[]
   more: boolean; gone: number[]; hidden: GroupWho[]; history_days: number; slug: string
   gift?: GiftGot // the joining gift they got, shown with the welcome (§10.1)
+  join_gift?: GiftOffer // the brand's joining gift a friend gets now: on the member's QR card (§7.6)
   // changes with everything on the page but its messages (GroupNews)
   state: string
   // the messages the page has that were recalled or reacted to since it last read, and when this was read
@@ -82,7 +83,8 @@ export const voteGroupPoll = (id: number, choices: number[]) => post<PerkView>(`
 export const tapGroupMsg = (id: number, seq: number) => post(`/customer/groups/${id}/tap`, { seq })
 
 export const GROUP_TEXT_MAX = 500
-export const GROUP_SOURCES = ['store', 'order', 'qr', 'invite', 'post'] as const
+// where a customer joined from; share is a QR card or link a member passed on
+export const GROUP_SOURCES = ['store', 'order', 'qr', 'invite', 'post', 'share'] as const
 export const GROUP_REPORT_REASONS = ['spam', 'scam', 'harass', 'fake', 'sexual', 'privacy', 'other'] as const
 
 // ---- customers ----
@@ -180,7 +182,8 @@ export const banMember = (bid: number, id: number, cid: number) => post(`${S(bid
 export const groupBans = (bid: number, brand: number) => get<{ bans: GroupBan[] }>(`${S(bid)}/group-bans?brand=${brand}`)
 export const unbanMember = (bid: number, brand: number, cid: number) => post(`${S(bid)}/group-bans/${cid}/unban?brand=${brand}`)
 export const groupLog = (bid: number, id: number) => get<{ log: GroupLogLine[] }>(`${S(bid)}/groups/${id}/log`)
-export const groupLink = (code: string) => `${location.origin}/g/${code}`
+// a code's page; from says where a scan comes from (a member's card: share), none is the store's QR
+export const groupLink = (code: string, from = '') => `${location.origin}/g/${code}${from ? `?from=${from}` : ''}`
 
 export interface GroupGift {
   brand_id: number; on: boolean; kind: CouponKindG; value: number; threshold: number; valid_days: number; total: number | null; currency: string
@@ -388,6 +391,21 @@ extend({
   'grp.notify': ['群消息提醒', 'Message alerts'],
   'grp.notify_hint': ['打开后有新消息也会提醒你，同一个群 30 分钟最多一次。有人 @你、店员回复你，总会提醒。', 'When on, you are told of new messages too, at most once every 30 minutes. Mentions and staff replies always reach you.'],
   'grp.private': ['私聊店铺', 'Message the store'],
+  'grp.share': ['群二维码', 'Group QR code'],
+  'grp.share_h': ['发给朋友，扫一扫就能加入', 'Send it to friends: they scan it to join'],
+  // the group's QR card (GroupShare, 2026-12-20)
+  'gsh.title': ['分享群二维码', 'Share the group QR code'],
+  'gsh.this': ['这个群', 'This group'],
+  'gsh.drawing': ['正在生成…', 'Making it…'],
+  'gsh.failed': ['二维码没生成出来，请关掉再试一次', 'The QR code could not be made. Close this and try again'],
+  'gsh.alt': ['{group} 的二维码', 'QR code of {group}'],
+  'gsh.tip': ['手机上长按图片可以保存或转发；朋友用手机相机或微信扫一扫，就能打开并加入', 'On a phone, hold the picture to save or forward it. Friends scan it with their phone camera to open and join'],
+  'gsh.save': ['保存图片', 'Save picture'],
+  'gsh.share': ['分享', 'Share'],
+  'gsh.copy': ['复制链接', 'Copy link'],
+  'gsh.copied': ['链接已复制', 'Link copied'],
+  'gsh.saved': ['图片已保存', 'Picture saved'],
+  'gsh.share_text': ['扫码或点链接加入「{group}」', 'Scan or open the link to join “{group}”'],
   'grp.leave': ['退出粉丝群', 'Leave group'],
   'grp.leave_confirm': ['退群后不再收到群消息；已经领的券照样能用；进群礼只送一次。确定退出？', 'You will no longer get its messages. Coupons you claimed still work; the joining gift is given once. Leave?'],
   'grp.hidden': ['不看的人', 'Hidden people'],

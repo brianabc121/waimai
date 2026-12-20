@@ -21,7 +21,7 @@ import { ApiError, api, get, post } from '../api'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
 import { staffWords } from '../itemWords'
-import { both, has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
+import { has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
 import { useLive } from '../live'
 import { can, session } from '../session'
 import type { Adjust, AdjustPreview, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
@@ -1002,7 +1002,7 @@ const guideCard = computed(() => {
               <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>
                 <span class="small">⏱ {{ t('ao.pending_left', { n: leftMin(pendingAddon(selected)!.expires_at) }) }}</span></div>
               <div v-for="(l, i) in pendingAddon(selected)!.lines" :key="i" class="row between small">
-                <div><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}
+                <div><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ pick(l.name, l.name_en) }}
                   <ItemRows :rows="lineRows(l, selected.currency)" /></div>
                 <span>{{ money(l.line_total, selected.currency) }}</span></div>
               <div class="small">{{ money(pendingAddon(selected)!.total_before ?? 0, selected.currency) }} → <b>{{ money(pendingAddon(selected)!.total_after ?? 0, selected.currency) }}</b></div>
@@ -1037,8 +1037,9 @@ const guideCard = computed(() => {
                       <div class="detail-line-name">
                         <span v-if="baskets(selected)" class="tag info">{{ t('basket_short', { n: it.basket }) }}</span>
                         <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
-                        <b>{{ it.name }}</b>
-                        <span v-if="it.name_en && it.name_en !== it.name" class="detail-line-en">{{ it.name_en }}</span>
+                        <span v-if="it.code" class="detail-line-code" data-testid="line-code">{{ it.code }}</span>
+                        <!-- one name, in the language the back office is set to (brian 2026-12-20) -->
+                        <b>{{ pick(it.name, it.name_en) }}</b>
                         <span v-if="unmatchedLine(selected, it)" class="tag bad" data-testid="line-unmatched">{{ t('oa.p.o.tag') }}</span>
                       </div>
                       <ItemRows :rows="lineRows(it, selected.currency)" class="detail-line-opts" :data-testid="lineTagRows(it).length ? 'line-notes' : undefined" />
@@ -1337,8 +1338,9 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-messages:empty { display: none; }
 
 /* who and where: two cards, 改资料 and 改动记录 beside the title, the notes in amber under them;
-   a line across the window under them, so what was ordered and what it costs stand apart (brian 2026-12-20) */
-.detail-info { padding: 14px 20px 18px; border-block-end: 1px solid var(--detail-divider); }
+   a line under them, 70% of the window and centred, so what was ordered and what it costs stand apart (brian 2026-12-20) */
+.detail-info { position: relative; padding: 14px 20px 18px; }
+.detail-info::after { content: ''; position: absolute; inset-block-end: 0; inset-inline-start: 15%; width: 70%; height: 1px; background: var(--detail-divider); }
 .detail-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; margin-block-end: 8px; }
 .detail-info-head h3 { margin-inline-end: auto; }
 /* each card's 修改 or 改动记录 in its corner, and how often it changed (docs/ORDER_EDIT_POPUP_DESIGN.md §2.1) */
@@ -1380,7 +1382,10 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-line-main { min-width: 0; }
 .detail-line-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .detail-line-name b { font-size: 14.5px; font-weight: 750; }
-.detail-line-en { font-size: 12px; color: var(--detail-muted); }
+/* the item's code before its name, as staff type it in 外卖下单 (brian 2026-12-20) */
+.detail-line-code { flex: none; align-self: center; padding: 0 5px; border-radius: 4px; background: #f7e9e3; color: var(--detail-accent);
+  font-size: 12px; font-weight: 750; line-height: 18px; font-variant-numeric: tabular-nums; }
+.voidline .detail-line-code { background: #f1ebe3; color: #a3958a; }
 .detail-line-opts { margin-block-start: 2px; }
 .detail-line-state { display: inline-block; margin-block-start: 4px; padding: 0 5px; border-radius: 4px; background: #f1ebe3; color: #6b5d53; font-size: 11px; font-weight: 700; line-height: 17px; }
 .detail-line-state.ready, .detail-line-state.served { background: var(--detail-ok-bg); color: var(--detail-ok); }

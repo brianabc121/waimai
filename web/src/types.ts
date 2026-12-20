@@ -242,6 +242,8 @@ export interface ServiceInfo {
 }
 export interface OrderItem {
   id: number; item_id: number; name: string; name_en: string; base_name?: string; name_tr?: string; unit_price: number; qty: number; line_total: number
+  // the item's code as the store has it now, shown before the name in the store's order details
+  code?: string
   // a line given free with another (买赠): the line that earned it, and what one of it sells for
   gift?: boolean; gift_for?: number | null; gift_value?: number
   options: LineOption[]; note: string; needs_prep: boolean; prep_status: string

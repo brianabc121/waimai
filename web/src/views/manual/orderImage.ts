@@ -1,8 +1,9 @@
 // The order as a picture (外卖下单 → 复制订单图片, ManualOrderView): what was
 // put in, as a table the customer reads at a glance in WeChat, LINE or
-// WhatsApp, then the amounts and who it is for. Drawn on a canvas and put on
-// the clipboard as a PNG; nothing is sent. The amounts are only shown here:
-// they come worked out (the server's quote), none is added up.
+// WhatsApp, then the amounts and who it is for; once placed (复制告诉客户),
+// the QR code of the order's page under it. Drawn on a canvas and put on the
+// clipboard as a PNG; nothing is sent. The amounts are only shown here: they
+// come worked out (the server's quote, the order's own), none is added up.
 import { lines } from '../../canvasText.ts'
 import type { ItemRow } from '../../itemRows.ts'
 import type { Totals } from '../../types'
@@ -12,13 +13,17 @@ export interface PicRow { code: string; name: string; opts: ItemRow[]; qty: numb
 export interface PicLine { label: string; value: string; off?: boolean }
 export interface OrderPicture {
   title: string // the store, or the brand
+  logo?: string // its logo, drawn round beside it
   sub: string // what it is and when: 订单明细 · 2026-12-19 01:53
+  no?: string // once placed: 订单号 …
   head: [no: string, item: string, qty: string, sum: string]
   rows: PicRow[]
   fees: PicLine[] // what the total is made of; empty before the order is priced
   total: PicLine
   pay: string // how it is paid: 货到付款, 已在线支付…
   info: PicLine[] // the customer: name, phone, address, when, the order's note
+  // once placed: the QR code of the order's own page, to follow it (brian 2026-12-20)
+  qr?: { link: string; title: string; hint: string }
 }
 
 // totalLines are the lines of the amounts, as the ticket shows them
@@ -69,130 +74,239 @@ export function stamp(now: Date, timeZone?: string): string {
   return `${now.toLocaleDateString('en-CA', { timeZone })} ${now.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`
 }
 
-const W = 440, PAD = 16, SCALE = 3
-// the label of a choice, blue as on the order desk's table
-const TAG_BG = '#eef6ff', TAG_LINE = '#bdd6ec', TAG_INK = '#244c73', BAR = '#c9b99f'
-const RED = '#a02c20', CREAM = '#fbf3e6', BEIGE = '#f5ebdd', INK = '#3b1d14', MUTED = '#8a6a55', GOLD = '#c8923a', RULE = '#e9dccb', ZEBRA = '#fdfaf5'
+// The look (brian 2026-12-20, "样式不好看"): a receipt card on the warm
+// page colour, the store on a red head with the 七宝 pattern of the customer
+// pages, the items as a list under thin column names, the amounts after a
+// torn-off edge, the total in red with how it is paid in a pill, the customer
+// in a soft box, and once the order is placed its QR code to follow it.
+const W = 440, M = 14, CW = W - 2 * M, PAD = 18, X0 = M + PAD, X1 = W - M - PAD, SCALE = 3
+const PAGE = '#f3ebdf', CARD = '#ffffff', RED = '#a62f22', RED_DARK = '#86241a', INK = '#33190f', SOFT = '#6f574a', MUTED = '#a08a79'
+const RULE = '#eee3d4', CHIP = '#f6ede1', CHIP_INK = '#9a6b4f', GOLD = '#c8923a', PILL = '#fff6e8', PILL_LINE = '#e6c690', BOX = '#fbf7f1'
 const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans Myanmar", "Noto Sans Khmer", system-ui, sans-serif'
 const f = (weight: number, size: number) => `${weight} ${size}px ${FONT}`
+const NAME = f(600, 15.5), NAME_H = 22, OPT_TITLE = f(400, 12), OPT = f(400, 12.5)
+
+// the pictures drawn in: the logo (none when it cannot be had) and the code
+export interface PicImages { logo: CanvasImageSource | null; qr: CanvasImageSource | null }
+
+function rounded(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number | number[]) {
+  c.beginPath()
+  if (c.roundRect) c.roundRect(x, y, w, h, r)
+  else c.rect(x, y, w, h)
+}
 
 // paint draws the picture on c and answers how tall it is: run once on a
-// scrap canvas to measure, then on the real one.
-function paint(c: CanvasRenderingContext2D, p: OrderPicture): number {
+// scrap canvas to measure, then on the real one (the card is drawn last
+// there, under what was drawn, once its height is known).
+function paint(c: CanvasRenderingContext2D, p: OrderPicture, img: PicImages, height = 0): number {
   const width = (font: string) => (s: string) => { c.font = font; return c.measureText(s).width }
   const text = (s: string, x: number, y: number, font: string, color: string, align: CanvasTextAlign = 'left') => {
     c.font = font; c.fillStyle = color; c.textAlign = align; c.fillText(s, x, y)
   }
+  const one = (s: string, font: string, w: number) => lines(width(font), s, w, 1)[0] ?? ''
+  const dashed = (y: number, from = X0, to = X1) => {
+    c.strokeStyle = RULE; c.lineWidth = 1; c.setLineDash([4, 4])
+    c.beginPath(); c.moveTo(from, y + 0.5); c.lineTo(to, y + 0.5); c.stroke(); c.setLineDash([])
+  }
+  // a torn-off edge across the card: a dashed line between two notches
+  const tear = (y: number) => {
+    c.fillStyle = PAGE
+    for (const x of [M, W - M]) { c.beginPath(); c.arc(x, y, 8, 0, Math.PI * 2); c.fill() }
+    c.strokeStyle = '#e4d6c2'; c.lineWidth = 1; c.setLineDash([6, 5])
+    c.beginPath(); c.moveTo(M + 14, y + 0.5); c.lineTo(W - M - 14, y + 0.5); c.stroke(); c.setLineDash([])
+  }
   c.textBaseline = 'top'
-  // the head: the store on red, what it is and when under it
-  c.fillStyle = RED; c.fillRect(0, 0, W, 66)
-  text(lines(width(f(700, 19)), p.title, W - 2 * PAD, 1)[0] ?? '', PAD, 14, f(700, 19), '#fff')
-  text(lines(width(f(400, 12.5)), p.sub, W - 2 * PAD, 1)[0] ?? '', PAD, 42, f(400, 12.5), '#f6dcc0')
-  let y = 66
+  c.fillStyle = PAGE; c.fillRect(0, 0, W, height || 1)
+  if (height) {
+    // the card, with a soft shadow
+    c.save()
+    c.shadowColor = 'rgba(90, 50, 20, 0.12)'; c.shadowBlur = 18; c.shadowOffsetY = 4
+    rounded(c, M, M, CW, height - 2 * M, 16); c.fillStyle = CARD; c.fill()
+    c.restore()
+  }
 
-  // the table: a code column only when an item has a code
-  const coded = p.rows.some(r => r.code)
-  const codeW = coded ? 48 : 0, qtyW = 44, sumW = 86
-  const nameX = PAD + codeW, nameW = W - 2 * PAD - codeW - qtyW - sumW - 8
-  const qtyX = nameX + nameW + 8 + qtyW / 2, sumX = W - PAD
-  c.fillStyle = BEIGE; c.fillRect(0, y, W, 32)
-  const hf = f(600, 12.5)
-  if (coded) text(p.head[0], PAD, y + 9, hf, MUTED)
-  text(p.head[1], nameX, y + 9, hf, MUTED)
-  text(p.head[2], qtyX, y + 9, hf, MUTED, 'center')
-  text(p.head[3], sumX, y + 9, hf, MUTED, 'right')
-  y += 32
-  const tagFont = f(600, 11), optFont = f(400, 12.5)
+  // the head: red, the 七宝 pattern, the logo, the store, what and when
+  const headH = p.no ? 100 : 86
+  c.save()
+  rounded(c, M, M, CW, headH, [16, 16, 0, 0]); c.clip()
+  const g = c.createLinearGradient(0, M, 0, M + headH)
+  g.addColorStop(0, RED); g.addColorStop(1, RED_DARK)
+  c.fillStyle = g; c.fillRect(M, M, CW, headH)
+  c.strokeStyle = 'rgba(255, 255, 255, 0.07)'; c.lineWidth = 1
+  for (let i = 0; i * 16 < W + 32; i++) for (let j = 0; j * 16 < headH + 32; j++) {
+    if ((i + j) % 2) continue
+    c.beginPath(); c.arc(M + i * 16, M + j * 16, 16, 0, Math.PI * 2); c.stroke()
+  }
+  c.restore()
+  const lx = X0, ly = M + 20, ls = 46
+  c.save()
+  c.beginPath(); c.arc(lx + ls / 2, ly + ls / 2, ls / 2, 0, Math.PI * 2); c.closePath()
+  c.fillStyle = '#fff'; c.fill()
+  if (img.logo) {
+    c.clip(); c.drawImage(img.logo, lx, ly, ls, ls)
+  } else {
+    c.fillStyle = '#fbe9cf'; c.fill()
+    text([...p.title.trim()][0] ?? '', lx + ls / 2, ly + 11, f(700, 22), RED, 'center')
+  }
+  c.restore()
+  c.strokeStyle = 'rgba(255, 255, 255, 0.85)'; c.lineWidth = 2
+  c.beginPath(); c.arc(lx + ls / 2, ly + ls / 2, ls / 2, 0, Math.PI * 2); c.stroke()
+  const hx = lx + ls + 12, hw = X1 - hx
+  text(one(p.title, f(700, 19), hw), hx, ly + 2, f(700, 19), '#fff')
+  text(one(p.sub, f(400, 12.5), hw), hx, ly + 30, f(400, 12.5), 'rgba(255, 238, 214, 0.9)')
+  if (p.no) text(one(p.no, f(500, 12.5), hw), hx, ly + 49, f(500, 12.5), '#f7d79b')
+  let y = M + headH
+
+  // the items: thin column names, then one item a row under a dashed rule
+  const qtyW = 46, sumW = 84
+  const nameW = X1 - X0 - qtyW - sumW
+  const qtyX = X0 + nameW + qtyW / 2
+  y += 14
+  text(p.head[1], X0, y, f(500, 12), MUTED)
+  text(p.head[2], qtyX, y, f(500, 12), MUTED, 'center')
+  text(p.head[3], X1, y, f(500, 12), MUTED, 'right')
+  y += 22
+  c.fillStyle = RULE; c.fillRect(X0, y, X1 - X0, 1)
+  const codeFont = f(700, 11)
   p.rows.forEach((r, i) => {
-    const name = lines(width(f(600, 15)), r.name, nameW, 3)
-    const opts = optLines(r.opts, nameW, width(tagFont), width(optFont))
-    const optH = opts.reduce((s, o) => s + o.h, 0)
-    const h = 20 + name.length * 21 + (opts.length ? 4 + optH : 0)
-    c.fillStyle = i % 2 ? ZEBRA : '#fff'; c.fillRect(0, y, W, h)
-    c.fillStyle = RULE; c.fillRect(0, y + h - 1, W, 1)
-    if (r.code) text(lines(width(f(400, 13)), r.code, codeW - 6, 1)[0] ?? '', PAD, y + 12, f(400, 13), MUTED)
-    name.forEach((l, k) => text(l, nameX, y + 10 + k * 21, f(600, 15), INK))
-    // the choices: a blue label, then what was chosen; the extras after a rule
-    let oy = y + 14 + name.length * 21
-    for (const o of opts) {
-      c.beginPath()
-      if (c.roundRect) c.roundRect(nameX + 0.5, oy + 0.5, o.tagW - 1, 16, 4); else c.rect(nameX + 0.5, oy + 0.5, o.tagW - 1, 16)
-      c.fillStyle = TAG_BG; c.fill(); c.strokeStyle = TAG_LINE; c.lineWidth = 1; c.stroke()
-      text(lines(width(tagFont), o.title, o.tagW - 10, 1)[0] ?? '', nameX + 5, oy + 2.5, tagFont, TAG_INK)
-      const vx = nameX + o.tagW + 6
-      if (o.list) { c.fillStyle = BAR; c.fillRect(vx, oy + 1, 1, o.text.length * OPT_LINE - 2) }
-      o.text.forEach((l, k) => text(l, o.list ? vx + 8 : vx, oy + 1 + k * OPT_LINE, optFont, MUTED))
-      oy += o.h
+    if (i) dashed(y)
+    y += 12
+    // the code in a small chip before the name, on the name's first line
+    const codeW = r.code ? Math.ceil(width(codeFont)(r.code)) + 10 : 0
+    const nm = r.name.replace(/\s+/g, ' ').trim()
+    const first = lines(width(NAME), nm, nameW - (codeW ? codeW + 6 : 0) - 6, 99)[0] ?? ''
+    const rest = nm.slice(first.length).trim()
+    const name = [first, ...(rest ? lines(width(NAME), rest, nameW - 6, 2) : [])]
+    if (codeW) {
+      rounded(c, X0, y + 3, codeW, 17, 4); c.fillStyle = CHIP; c.fill()
+      text(r.code, X0 + codeW / 2, y + 5.5, codeFont, CHIP_INK, 'center')
     }
-    text('×' + r.qty, qtyX, y + 11, f(500, 14), INK, 'center')
-    text(r.sum, sumX, y + 11, f(600, 14.5), INK, 'right')
-    y += h
+    name.forEach((l, k) => text(l, k ? X0 : X0 + (codeW ? codeW + 6 : 0), y + k * NAME_H, NAME, INK))
+    text('×' + r.qty, qtyX, y + 2, f(500, 14), SOFT, 'center')
+    text(r.sum, X1, y + 1, f(600, 15), INK, 'right')
+    y += name.length * NAME_H
+    // the choices: the group's name, quiet, then what was chosen
+    const opts = optLines(r.opts, nameW - 6, width(OPT_TITLE), width(OPT))
+    if (opts.length) y += 2
+    for (const o of opts) {
+      text(one(o.title, OPT_TITLE, o.tagW - 6), X0, y + 1, OPT_TITLE, MUTED)
+      o.text.forEach((l, k) => text(l, X0 + o.tagW, y + k * OPT_LINE, OPT, SOFT))
+      y += o.h
+    }
+    y += 10
   })
 
-  // the amounts on cream, the total in red under a dashed rule
+  // the amounts after a torn-off edge; the total in red, how it is paid in a pill
+  y += 8; tear(y); y += 16
   const lf = f(400, 13.5)
-  c.fillStyle = CREAM; c.fillRect(0, y, W, 10 + p.fees.length * 24 + 6 + 62)
-  y += 10
   for (const l of p.fees) {
-    text(lines(width(lf), l.label, W - 2 * PAD - 120, 1)[0] ?? '', PAD, y + 4, lf, MUTED)
-    text(l.value, W - PAD, y + 4, lf, l.off ? RED : INK, 'right')
-    y += 24
+    text(one(l.label, lf, X1 - X0 - 130), X0, y, lf, l.off ? INK : SOFT)
+    text(l.value, X1, y, lf, l.off ? RED : INK, 'right')
+    y += 25
   }
-  y += 6
-  if (p.fees.length) {
-    c.strokeStyle = '#d9c6aa'; c.lineWidth = 1; c.setLineDash([5, 4])
-    c.beginPath(); c.moveTo(PAD, y + 0.5); c.lineTo(W - PAD, y + 0.5); c.stroke(); c.setLineDash([])
+  if (p.fees.length) { y += 2; dashed(y); y += 12 } else y += 2
+  text(p.total.label, X0, y + 8, f(700, 16), INK)
+  if (p.pay) {
+    const tw = Math.ceil(width(f(700, 16))(p.total.label))
+    const pay = one(p.pay, f(500, 12), X1 - X0 - tw - 170)
+    const pw = Math.ceil(width(f(500, 12))(pay)) + 16
+    rounded(c, X0 + tw + 10, y + 7, pw, 22, 11); c.fillStyle = PILL; c.fill(); c.strokeStyle = PILL_LINE; c.lineWidth = 1; c.stroke()
+    text(pay, X0 + tw + 10 + pw / 2, y + 11.5, f(500, 12), '#946226', 'center')
   }
-  text(p.total.label, PAD, y + 12, f(600, 15), INK)
-  if (p.pay) text(lines(width(f(400, 12.5)), p.pay, W - 2 * PAD - 160, 1)[0] ?? '', PAD, y + 35, f(400, 12.5), MUTED)
-  text(p.total.value, W - PAD, y + 12, f(700, 24), RED, 'right')
-  y += 62
+  text(p.total.value, X1, y, f(800, 28), RED, 'right')
+  y += 46
 
-  // who it is for
+  // who it is for, in a soft box
   if (p.info.length) {
-    c.fillStyle = RULE; c.fillRect(0, y, W, 1)
-    const labW = 64, valX = PAD + labW, valW = W - PAD - valX
+    const labW = 60, valX = X0 + 12 + labW, valW = X1 - 12 - valX
     const rows = p.info.map(l => ({ l, v: lines(width(f(400, 14)), l.value, valW, 4) }))
-    const h = 12 + rows.reduce((s, r) => s + r.v.length * 20 + 6, 0) + 6
-    c.fillStyle = '#fff'; c.fillRect(0, y + 1, W, h)
-    let yy = y + 13
+    const h = 12 + rows.reduce((s, r) => s + r.v.length * 20 + 7, 0) + 5
+    rounded(c, X0, y, X1 - X0, h, 10); c.fillStyle = BOX; c.fill()
+    let yy = y + 12
     for (const r of rows) {
-      text(lines(width(f(400, 13)), r.l.label, labW - 8, 1)[0] ?? '', PAD, yy + 1, f(400, 13), MUTED)
+      text(one(r.l.label, f(400, 12.5), labW - 6), X0 + 12, yy + 1.5, f(400, 12.5), MUTED)
       r.v.forEach((l, k) => text(l, valX, yy + k * 20, f(400, 14), INK))
-      yy += r.v.length * 20 + 6
+      yy += r.v.length * 20 + 7
     }
-    y += 1 + h
+    y += h + 16
   }
-  // a gold edge at the foot, as on the order desk
-  c.fillStyle = GOLD; c.fillRect(0, y, W, 4)
-  return y + 4
+
+  // once placed: the QR code of the order's page, and what it is for
+  if (p.qr) {
+    y += 2; tear(y); y += 18
+    const qs = 116
+    rounded(c, X0, y, qs + 12, qs + 12, 10); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = RULE; c.lineWidth = 1; c.stroke()
+    if (img.qr) c.drawImage(img.qr, X0 + 6, y + 6, qs, qs)
+    // the words beside it, in the middle of its height
+    const tx = X0 + qs + 28, tw = X1 - tx
+    const title = lines(width(f(700, 16)), p.qr.title, tw, 2)
+    const hint = lines(width(f(400, 12.5)), p.qr.hint, tw, 4)
+    const ty = y + 6 + (qs - (title.length * 22 + 6 + hint.length * 18)) / 2
+    title.forEach((l, k) => text(l, tx, ty + k * 22, f(700, 16), INK))
+    hint.forEach((l, k) => text(l, tx, ty + 6 + title.length * 22 + k * 18, f(400, 12.5), SOFT))
+    y += qs + 12 + 18
+  }
+  return y + M
+}
+
+// picture loads a picture to draw in; null when it cannot be had
+function picture(src: string): Promise<HTMLImageElement | null> {
+  return new Promise(resolve => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous' // a picture on the CDN must not taint the canvas
+    img.onload = () => resolve(img)
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
+}
+
+function render(p: OrderPicture, img: PicImages): Promise<Blob> {
+  const scrap = document.createElement('canvas')
+  scrap.width = W; scrap.height = 1
+  const h = Math.ceil(paint(scrap.getContext('2d')!, p, img))
+  const cv = document.createElement('canvas')
+  cv.width = W * SCALE; cv.height = h * SCALE
+  const c = cv.getContext('2d')!
+  c.scale(SCALE, SCALE)
+  paint(c, p, img, h)
+  return new Promise((resolve, reject) => {
+    try { cv.toBlob(b => b ? resolve(b) : reject(new Error('no picture')), 'image/png') } catch (e) { reject(e) }
+  })
 }
 
 // drawOrderPicture answers the picture as a PNG, three times the size it is
-// laid out at so it stays sharp on a phone.
+// laid out at so it stays sharp on a phone. A logo from elsewhere without
+// leave to be copied taints the canvas: then it is drawn without.
 export async function drawOrderPicture(p: OrderPicture): Promise<Blob> {
   await document.fonts?.ready
-  const scrap = document.createElement('canvas')
-  scrap.width = W; scrap.height = 1
-  const h = paint(scrap.getContext('2d')!, p)
-  const cv = document.createElement('canvas')
-  cv.width = W * SCALE; cv.height = Math.ceil(h * SCALE)
-  const c = cv.getContext('2d')!
-  c.scale(SCALE, SCALE)
-  paint(c, p)
-  return new Promise((resolve, reject) => cv.toBlob(b => b ? resolve(b) : reject(new Error('no picture')), 'image/png'))
+  let qr: HTMLImageElement | null = null
+  if (p.qr) {
+    const QRCode = (await import('qrcode')).default
+    qr = new Image()
+    qr.src = await QRCode.toDataURL(p.qr.link, { width: 360, margin: 1, errorCorrectionLevel: 'M', color: { dark: INK, light: '#ffffff' } })
+    await qr.decode()
+  }
+  const logo = p.logo ? await picture(p.logo) : null
+  try { return await render(p, { logo, qr }) } catch {
+    return render(p, { logo: null, qr })
+  }
 }
 
 // copyPicture puts the picture on the clipboard; where the browser cannot
 // (an older one, a page not on https) it is downloaded instead. Call it in the
 // click itself, the picture still being drawn: Safari copies only inside the
 // click.
-export async function copyPicture(png: Promise<Blob>, file: string): Promise<'copied' | 'saved'> {
+// download false: nothing is downloaded, the answer is null (copied right
+// after placing, where the words are copied instead).
+export async function copyPicture(png: Promise<Blob>, file: string, download?: true): Promise<'copied' | 'saved'>
+export async function copyPicture(png: Promise<Blob>, file: string, download: false): Promise<'copied' | null>
+export async function copyPicture(png: Promise<Blob>, file: string, download = true): Promise<'copied' | 'saved' | null> {
   try {
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) throw new Error('no picture clipboard')
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
     return 'copied'
   } catch {
+    if (!download) return null
     const a = document.createElement('a')
     a.href = URL.createObjectURL(await png)
     a.download = file

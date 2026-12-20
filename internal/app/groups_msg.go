@@ -466,6 +466,9 @@ type GroupView struct {
 	Now     int64      `json:"now"`
 	// Gift is the joining gift the customer got from the brand (§10.1), shown with the welcome
 	Gift *GiftGot `json:"gift,omitempty"`
+	// JoinGift is the brand's joining gift as a friend who has had none gets
+	// it now: the member's QR card says so (§7.6)
+	JoinGift *GiftOffer `json:"join_gift,omitempty"`
 }
 
 // GroupNews is what a member's page fetches on each hint (§17.6): the new
@@ -650,6 +653,9 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 		return nil, err
 	}
 	if out.Gift, err = giftGot(ctx, a.DB, g.BrandID, customerID); err != nil {
+		return nil, err
+	}
+	if out.JoinGift, err = giftOffer(ctx, a.DB, g.BrandID, 0); err != nil {
 		return nil, err
 	}
 	sees := customerSees(rules.HistoryDays)
