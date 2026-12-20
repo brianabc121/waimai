@@ -1,7 +1,7 @@
 // The template market's filters and order (src/views/themes/market.ts).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { covers, industryOf, inIndustry, marketList } from '../src/views/themes/market.ts'
+import { covers, industryOf, inIndustry, marketList, offeredPresets } from '../src/views/themes/market.ts'
 
 const def = (key, o = {}) => ({ key, version: '1.0.0', channels: ['delivery', 'qr'], kinds: ['goods'], fit: [], needs: {}, fonts: ['system'],
   presets: [], settings: [], stores: 0, ...o })
@@ -49,4 +49,10 @@ test('the newest listed first, on trial before them (§17.14)', () => {
   const q = { industry: 'all', channel: 'delivery', text: '', sort: 'new' }
   assert.deepEqual(marketList(themes, q, tea, name).map(d => d.key), ['trying2', 'trying', 'fresh', 'classic', 'old'])
   assert.deepEqual(marketList(themes, { ...q, sort: 'used' }, tea, name).map(d => d.key), ['classic', 'old', 'trying2', 'fresh', 'trying'])
+})
+
+test('a colour scheme the platform put away is offered only to a look that has it (§17.15)', () => {
+  const ps = [{ key: 'orange' }, { key: 'p1', platform: true }, { key: 'p2', platform: true, hidden: true }]
+  assert.deepEqual(offeredPresets(ps).map(p => p.key), ['orange', 'p1'])
+  assert.deepEqual(offeredPresets(ps, 'p2').map(p => p.key), ['orange', 'p1', 'p2'])
 })

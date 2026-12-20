@@ -376,6 +376,8 @@ web/src/themes/<key>/
 
 店主在装修页可以在配色方案上改主色（`brand`）和点缀色（`accent`）、字体组（`theme.json` 的 `fonts` 里选）、圆角（0–32）、疏密，平台发布前按同一张表查（`internal/app/store_themes_owner.go` 的 `themePairs`），不够不让发布、给最近的合格颜色。所以模板只用变量，不要假设主色是深色还是浅色。
 
+平台还能在后台给模板**加配色方案**（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.15 节）：照模板第一个配色方案的 11 个变量换颜色、过同一张对比度表，不进模板文件夹、不用发版；它的键是 `p` 加数字（模板自己的配色方案别用这种键，撞了以模板的为准）。所以模板**不要按配色方案的键写分支**（`theme.preset` 只给外壳和装修页看），样子只跟变量走。
+
 ### 6.4 `strings.json`
 
 ```json

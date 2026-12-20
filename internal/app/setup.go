@@ -40,6 +40,9 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	if err := a.SyncThemes(context.Background()); err != nil {
 		log.Printf("WARNING: store templates: this build's were not recorded, only classic is open: %v", err)
 	}
+	if err := a.LoadThemePresets(context.Background()); err != nil {
+		log.Printf("WARNING: store templates: the platform's colour schemes were not read: %v", err)
+	}
 	if err := a.migrateRelaySettings(context.Background()); err != nil {
 		log.Printf("WARNING: relay pool: the relay set up on the keys page was not moved to the pool: %v", err)
 	}

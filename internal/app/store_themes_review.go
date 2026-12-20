@@ -277,6 +277,8 @@ type AdminThemeDetail struct {
 	// ClassicWeek: classic's numbers over the same 7 days, what a trial's
 	// conversion is held to (§8.6; the numbers are not by store)
 	ClassicWeek ThemeNumbers `json:"classic_week"`
+	// Presets: the colour schemes the platform added to it (§17.15)
+	Presets []AdminThemePreset `json:"presets"`
 }
 
 func builtTheme(key string) (ThemeDef, bool) {
@@ -310,6 +312,9 @@ func (a *App) AdminTheme(ctx context.Context, key string) (*AdminThemeDetail, er
 	row.Week = weeks[key]
 	out := &AdminThemeDetail{AdminThemeRow: *row, Def: d, Versions: []AdminThemeVersion{}, Trials: []AdminThemeTrial{}, ClassicWeek: weeks[themeFallback()]}
 	if out.Days, err = themeDays(ctx, a.DB, key); err != nil {
+		return nil, err
+	}
+	if out.Presets, err = adminThemePresets(ctx, a.DB, key); err != nil {
 		return nil, err
 	}
 	if out.Alerts, err = a.themeAlerts(ctx, `theme = $1 AND at >= now() - interval '30 days'`, 20, key); err != nil {

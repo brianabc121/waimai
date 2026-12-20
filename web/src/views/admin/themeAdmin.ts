@@ -3,6 +3,7 @@
 // report's part they show (web/scripts/theme-render.mjs writes it). No Vue
 // here, so tests/themeadmin.test.mjs runs it as it is.
 
+import type { ThemePreset } from '../../types'
 export type ThemeState = 'new' | 'trial' | 'listed' | 'blocked' | 'dev'
 export interface AdminThemeRow {
   key: string; version: string; state: ThemeState; listed_version: string; listed_at: string | null
@@ -31,9 +32,16 @@ export interface AdminThemeVersion {
 }
 export interface AdminThemeTrial { branch_id: number; name: string; business_type: string; started_at: string; ends_at: string; uses: boolean }
 export interface AdminThemeDetail extends Omit<AdminThemeRow, 'trials'> {
-  def: { key: string; version: string; fit: string[]; kinds: string[]; channels: string[] }
+  def: { key: string; version: string; fit: string[]; kinds: string[]; channels: string[]; fonts: string[]; presets: ThemePreset[] }
   versions: AdminThemeVersion[]; trials: AdminThemeTrial[]; days: ThemeDay[]; alerts: ThemeAlert[]; classic_week: ThemeNumbers
+  presets: AdminThemePreset[]
 }
+// a colour scheme the platform added (§17.15) and MB11 on one, pair by pair
+export interface AdminThemePreset { key: string; name: { zh: string; en: string }; tokens: Record<string, string | number>; hidden: boolean; stores: number; by: string; at: string }
+export interface ThemeContrast { fg: string; bg: string; min: number; ratio: number; ok: boolean }
+// PRESET_COLOURS are a scheme's colours, in the order the platform sets them
+export const PRESET_COLOURS = ['bg', 'surface', 'ink', 'muted', 'line', 'brand', 'on_brand', 'accent'] as const
+export const readable = (pairs: ThemeContrast[]) => pairs.length > 0 && pairs.every(p => p.ok)
 export interface TrialCandidate { branch_id: number; name: string; merchant_name: string; business_type: string; fits: boolean; trial: boolean; volunteer: boolean }
 
 export const stateTag = (s: ThemeState) => ({ new: 'warn', trial: 'info', listed: 'ok', blocked: 'bad', dev: '' })[s] ?? ''

@@ -190,7 +190,8 @@ func (s *ThemeStats) Flush(ctx context.Context) error {
 	return nil
 }
 
-// Run writes the counts every minute until ctx is cancelled, then once more.
+// Run writes the counts every minute until ctx is cancelled, then once more;
+// it reads the platform's colour schemes again every minute too.
 func (s *ThemeStats) Run(ctx context.Context) {
 	if s == nil {
 		return
@@ -209,6 +210,10 @@ func (s *ThemeStats) Run(ctx context.Context) {
 		case <-tick.C:
 			if err := s.Flush(ctx); err != nil && ctx.Err() == nil {
 				s.logf("theme stats: flush: %v", err)
+			}
+			// the platform's colour schemes, changed on another server (§17.15)
+			if err := s.app.LoadThemePresets(ctx); err != nil && ctx.Err() == nil {
+				s.logf("theme presets: %v", err)
 			}
 		}
 	}
