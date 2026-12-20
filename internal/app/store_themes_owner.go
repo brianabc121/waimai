@@ -427,6 +427,9 @@ func publishLook(ctx context.Context, tx pgx.Tx, branchID, brandID int64, channe
 	if err := l.normalize(channel); err != nil {
 		return err
 	}
+	if err := needThemeOpen(ctx, tx, branchID, l.Theme); err != nil {
+		return err
+	}
 	d, _ := themeDef(l.Theme)
 	if f := contrastFindings(l.tokens(d)); len(f) > 0 {
 		return themeContrastErr(f)
@@ -581,6 +584,9 @@ func (a *App) PreviewTheme(ctx context.Context, branchID, brandID int64, channel
 	if err := l.normalize(channel); err != nil {
 		return nil, err
 	}
+	if err := needThemeOpen(ctx, a.DB, branchID, l.Theme); err != nil {
+		return nil, err
+	}
 	br, err := loadBrand(ctx, a.DB, branchID, brandID)
 	if err != nil {
 		return nil, err
@@ -632,6 +638,9 @@ func (a *App) PreviewedTheme(ctx context.Context, token string, branchID int64, 
 	if err := json.Unmarshal(raw, &l); err != nil {
 		return nil, "", err
 	}
+	if l, err = openLook(ctx, a.DB, branchID, l, channel); err != nil {
+		return nil, "", err
+	}
 	t := guestTheme(l, channel)
 	t.brandID = brandID
 	return &t, "on", nil
@@ -643,11 +652,13 @@ func (a *App) PreviewedTheme(ctx context.Context, token string, branchID int64, 
 type ThemeMarketEntry struct {
 	ThemeDef
 	Stores int `json:"stores"`
+	// Trial: the store is trying it before the platform lists it (§8.6)
+	Trial bool `json:"trial,omitempty"`
 }
 
-// ThemeMarket are the templates there are, with how many open stores show
-// each on their delivery page (§7.1).
-func (a *App) ThemeMarket(ctx context.Context) ([]ThemeMarketEntry, error) {
+// ThemeMarket are the templates the platform has opened to the store, with
+// how many open stores show each on their delivery page (§7.1).
+func (a *App) ThemeMarket(ctx context.Context, branchID int64) ([]ThemeMarketEntry, error) {
 	rows, err := a.DB.Query(ctx, `SELECT coalesce(st.published->>'theme', $1), count(*)
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		LEFT JOIN store_themes st ON st.branch_id = b.id AND st.brand_id = 0 AND st.channel = 'delivery' AND st.published IS NOT NULL
@@ -672,9 +683,19 @@ func (a *App) ThemeMarket(ctx context.Context) ([]ThemeMarketEntry, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	trials, err := themeTrials(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ThemeMarketEntry, 0, len(Themes))
 	for _, d := range offeredThemes() {
-		out = append(out, ThemeMarketEntry{ThemeDef: d, Stores: used[d.Key]})
+		open, err := themeOpen(ctx, a.DB, branchID, d.Key)
+		if err != nil {
+			return nil, err
+		}
+		if open {
+			out = append(out, ThemeMarketEntry{ThemeDef: d, Stores: used[d.Key], Trial: trials[d.Key]})
+		}
 	}
 	return out, nil
 }

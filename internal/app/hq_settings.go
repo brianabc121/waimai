@@ -600,6 +600,10 @@ func planSettings(ctx context.Context, q Querier, stores []HQSettingStore, tmpl 
 						return nil, err
 					} else if !ok {
 						ln.Action, ln.Why, ln.After = "skipped", "kind", ptr(now)
+					} else if open, err := themeOpen(ctx, q, st.BranchID, t.Value.Look.Theme); err != nil {
+						return nil, err
+					} else if !open {
+						ln.Action, ln.Why, ln.After = "skipped", "closed", ptr(now)
 					}
 				}
 			}

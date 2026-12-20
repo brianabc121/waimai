@@ -95,7 +95,8 @@ let full = themes
 if (changed) full = changed.some(f => shared.some(s => f.startsWith(s))) ? themes : themes.filter(k => changed.some(f => f.startsWith(`web/src/themes/${k}/`)))
 const out = join(SHOTS, 'theme-report')
 const quick = themes.filter(k => !full.includes(k))
-const args = [...themes, ...(quick.length ? ['--quick-only', quick.join(',')] : []), '--out', out]
+// MB14 (a changed template's version) against what the pull request starts from
+const args = [...themes, ...(quick.length ? ['--quick-only', quick.join(',')] : []), ...(changed ? ['--since', 'HEAD^1'] : []), '--out', out]
 console.log(`  node web/scripts/theme-render.mjs ${args.join(' ')}`)
 const r = spawnSync(process.execPath, [join(ROOT, 'web/scripts/theme-render.mjs'), ...args], { cwd: join(ROOT, 'web'), stdio: 'inherit' })
 if (r.status !== 0) fail(`the templates did not pass; the report is in ${out}/report.html`)

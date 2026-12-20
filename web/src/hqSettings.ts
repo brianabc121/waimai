@@ -169,6 +169,7 @@ extend({
   'ls.st.v.theme_as': ['照 {names} 的样子：{look}', 'As {names}: {look}'],
   'ls.st.v.theme_hq': ['总部定的：{look}', 'The head office\'s: {look}'],
   'ls.st.why.kind': ['这套模板不适合这家店卖的东西', 'the template is not made for what this store sells'],
+  'ls.st.why.closed': ['平台没有给这家店开放这套模板', 'the platform has not opened this template to this store'],
   'ls.st.assist_hint': ['店铺自己的问答、名字、开场白还是各店自己写', 'Each store keeps its own questions, name and first sentence'],
   'ls.af.title': ['总部通用问答', 'Questions for every store'],
   'ls.af.sub': ['写一次，各店的消息助手都会用（和店铺自己的问答一起）。保存就生效，不用下发；门店改不了。', 'Written once, every store\'s assistant answers from them as well as from the store\'s own. They work once saved, with no hand-down; the stores cannot change them.'],

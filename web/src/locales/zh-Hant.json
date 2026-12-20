@@ -17738,6 +17738,7 @@
 "ls.st.v.theme_as":"照 {names} 的樣子：{look}",
 "ls.st.v.theme_hq":"總部定的：{look}",
 "ls.st.why.kind":"這套模板不適合這家店賣的東西",
+"ls.st.why.closed":"平台沒有給這家店開放這套模板",
 "tm.hq.lock":"總部統一",
 "tm.hq.suggest":"總部建議",
 "tm.hq.lock_card":"總部統一了這個入口的模板和配色，不能換；區塊裡放哪些商品、分類和圖片還是你自己挑。",

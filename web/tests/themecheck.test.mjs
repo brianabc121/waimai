@@ -135,3 +135,45 @@ test('MB12: not too much code', () => {
   const lots = Array.from({ length: 2600 }, (_, i) => `.x${i} { color: var(--hm-ink); padding: 1px; }`).join('\n')
   assert.deepEqual(rules(broken(home('</style>', lots + '\n</style>'))), ['MB12'])
 })
+
+// MB14 against the template as committed: a change needs a later version, a
+// setting or block taken away a major one, and one the platform carries
+// (builtin) takes no major version in its folder
+test('MB14: versions', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const root = mkdtempSync(join(tmpdir(), 'theme-git-'))
+  const dir = join(root, 'bad')
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: root, stdio: 'ignore' })
+  try {
+    cpSync(join(THEMES_DIR, 'starter'), dir, { recursive: true })
+    const edit = (f, g) => writeFileSync(join(dir, f), g(readFileSync(join(dir, f), 'utf8')))
+    edit('theme.json', s => s.replace('"key": "starter"', '"key": "bad"'))
+    edit('strings.json', s => s.replaceAll('"starter.', '"bad.'))
+    for (const f of ['Home.vue', ...readdirSync(join(dir, 'sections')).map(f => 'sections/' + f)]) edit(f, s => s.replaceAll("t('starter.", "t('bad."))
+    git('init', '-q')
+    git('add', '.')
+    git('commit', '-q', '-m', 'bad 0.2.0')
+    const mb14 = () => checkTheme(dir, { since: 'HEAD' }).found.filter(f => f.rule === 'MB14').map(f => f.text).join('; ')
+    assert.equal(mb14(), '')
+    edit('Home.vue', s => s + '\n<!-- a change -->\n')
+    assert.match(mb14(), /still version 0\.2\.0/)
+    edit('theme.json', s => s.replace('"version": "0.2.0"', '"version": "0.2.1"'))
+    assert.equal(mb14(), '')
+    // a block taken away: a major version
+    edit('theme.json', s => { const m = JSON.parse(s); delete m.sections.banner; return JSON.stringify(m, null, 2) })
+    rmSync(join(dir, 'sections/Banner.vue'), { force: true })
+    assert.match(mb14(), /section banner.* taken away/)
+    edit('theme.json', s => s.replace('"version": "0.2.1"', '"version": "1.0.0"'))
+    assert.equal(mb14(), '')
+    // the platform's own: not in its folder
+    git('checkout', '-q', '--', '.')
+    edit('theme.json', s => s.replace('"builtin": false', '"builtin": true'))
+    git('commit', '-q', '-am', 'bad builtin')
+    edit('theme.json', s => s.replace('"version": "0.2.0"', '"version": "1.0.0"'))
+    assert.match(mb14(), /new template with a new key/)
+    edit('theme.json', s => s.replace('"version": "1.0.0"', '"version": "0.1.0"'))
+    assert.match(mb14(), /0\.1\.0 is before 0\.2\.0/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

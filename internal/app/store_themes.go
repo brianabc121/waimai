@@ -316,6 +316,10 @@ func (a *App) StoreThemeFor(ctx context.Context, branchID int64, brand *BrandRef
 	if err != nil {
 		return nil, err
 	}
+	// a template the platform has closed to the store shows the default
+	if l, err = openLook(ctx, a.DB, branchID, l, channel); err != nil {
+		return nil, err
+	}
 	t := guestTheme(l, channel)
 	t.brandID = whose
 	return &t, nil
@@ -332,7 +336,10 @@ type ChannelTheme struct {
 	// HQ: the chain's head office hands the store's look down, locked
 	// (lock: only the store's picks are its own) or suggested (suggest);
 	// "" the store's own (store_themes_hq.go)
-	HQ          string     `json:"hq,omitempty"`
+	HQ string `json:"hq,omitempty"`
+	// Closed: the platform has closed the published template to the store
+	// (blocked, or its trial ended): guests see the default meanwhile
+	Closed      bool       `json:"closed,omitempty"`
 	Published   ThemeLook  `json:"published"`
 	Draft       *ThemeLook `json:"draft"`
 	PublishedAt *time.Time `json:"published_at"`
@@ -398,6 +405,11 @@ func (a *App) StoreThemes(ctx context.Context, branchID, brandID int64) ([]Chann
 			ct.Published = l
 		}
 		ct.PublishedAt = s.at
+		open, err := themeOpen(ctx, a.DB, branchID, ct.Published.Theme)
+		if err != nil {
+			return nil, err
+		}
+		ct.Closed = !open
 		if s.draft != nil {
 			ct.Draft = &ThemeLook{}
 			if err := json.Unmarshal(s.draft, ct.Draft); err != nil {
@@ -431,6 +443,9 @@ func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, chann
 	}
 	if d, _ := themeDef(l.Theme); !d.covers(themeKindsOf(b)) {
 		return Err(422, "THEME_KIND", "this template is not made for what the store sells")
+	}
+	if err := needThemeOpen(ctx, a.DB, branchID, l.Theme); err != nil {
+		return err
 	}
 	if err := checkThemeLock(ctx, a.DB, branchID, brandID, channel, l); err != nil {
 		return err

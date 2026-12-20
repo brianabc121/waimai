@@ -12,6 +12,7 @@
 //   … --only T01,T12       these test stores
 //   … --no-lighthouse      without the quality scores (they take a minute a template)
 //   … --base <dir>         compare the screenshots with an earlier report's (a copy of its folder elsewhere)
+//   … --since <git ref>    the first gate's MB14 (versions) against the templates there
 //   … --out <dir>          where the report goes (theme-report/)
 //
 // It writes <out>/theme-report.json, <out>/report.html and the screenshots,
@@ -415,7 +416,7 @@ export async function render(opt) {
       const devices = quick ? ['phone'] : Object.keys(DEVICES)
       const presets = quick ? [m.presets[0]] : m.presets
       const hasBlocks = Object.keys(m.sections ?? {}).length > 0
-      const theme = { key, version: m.version, quick, static: checkTheme(join(THEMES_DIR, key)), runs: [], notes: [], found: [], quality: null }
+      const theme = { key, version: m.version, quick, static: checkTheme(join(THEMES_DIR, key), { since: opt.since }), runs: [], notes: [], found: [], quality: null }
       for (const device of devices) {
         const ctx = await browser.newContext({ ...DEVICES[device], deviceScaleFactor: 1, locale: 'zh-CN', timezoneId: 'Asia/Manila' })
         const run = { device, notes: theme.notes, first: m.presets[0] }
@@ -520,7 +521,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2)
   const val = name => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : undefined }
   const flag = name => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0 }
-  const opt = { out: val('--out'), base: val('--base'), only: val('--only')?.split(','), quickOnly: val('--quick-only')?.split(','), quick: flag('--quick'),
+  const opt = { out: val('--out'), base: val('--base'), since: val('--since'), only: val('--only')?.split(','), quickOnly: val('--quick-only')?.split(','), quick: flag('--quick'),
     lighthouse: !flag('--no-lighthouse'), keys: [] }
   const json = flag('--json')
   opt.keys = args

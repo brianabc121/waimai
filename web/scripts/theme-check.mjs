@@ -6,9 +6,12 @@
 //   node scripts/theme-check.mjs              every template under src/themes
 //   node scripts/theme-check.mjs gallery      one (a key, or a folder's path)
 //   node scripts/theme-check.mjs --json …     the findings as JSON
+//   node scripts/theme-check.mjs --since origin/main …
+//                                             MB14 against the templates there
 //
-// A finding of a rule that must pass (MB1–MB7, MB11, MB12) makes it fail;
-// the size is shown as well. `make theme-check THEME=gallery` runs this.
+// A finding of a rule that must pass (MB1–MB7, MB11, MB12, MB14) makes it
+// fail; the size is shown as well. `make theme-check THEME=gallery` runs this.
+import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -106,7 +109,7 @@ function pngSize(file) {
 
 // ---- one template ----
 
-export function checkTheme(dir) {
+export function checkTheme(dir, opt = {}) {
   const found = []
   const bad = (rule, text) => found.push({ rule, text })
   const key = basename(dir)
@@ -119,6 +122,9 @@ export function checkTheme(dir) {
   for (const k of need) if (!(k in m)) bad('MB1', `theme.json has no "${k}"`)
   const known = new Set([...need, '$schema', 'builtin', 'fit', 'needs', 'fonts', 'owner_tokens', 'migrate'])
   for (const k of Object.keys(m)) if (!known.has(k)) bad('MB1', `theme.json: unknown "${k}"`)
+  // MB14: the platform does not move an owner's saved settings to new names
+  // yet (one copy of a template in the build: §17.11), so this stays empty
+  if (m.migrate && Object.keys(m.migrate).length) bad('MB14', 'migrate: the platform does not move saved settings yet; leave it {}')
   if (m.key !== key) bad('MB1', `key "${m.key}" is not its folder's name "${key}"`)
   if (!/^[a-z][a-z0-9_]{1,30}$/.test(m.key ?? '')) bad('MB1', `key "${m.key}": lower case letters, digits and _`)
   if (!/^\d+\.\d+\.\d+$/.test(m.version ?? '')) bad('MB1', `version "${m.version}" is not major.minor.patch`)
@@ -303,7 +309,59 @@ export function checkTheme(dir) {
   // MB12
   if (codeSize > MAX_CODE) bad('MB12', `its code is about ${Math.round(codeSize / 1024)} KB, over 60 KB`)
   if (styleSize > MAX_STYLE) bad('MB12', `its styles are about ${Math.round(styleSize / 1024)} KB, over 30 KB`)
+  if (opt.since) checkVersion(dir, m, opt.since, bad)
   return { key, version: m.version, found, size: { code: codeSize, style: styleSize } }
+}
+
+// ---- MB14: versions ----
+
+const git = (args, cwd) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).toString()
+const semver = v => (/^(\d+)\.(\d+)\.(\d+)$/.exec(v ?? '') ?? []).slice(1).map(Number)
+function later(a, b) {
+  const [x, y] = [semver(a), semver(b)]
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
+}
+
+// what an owner may have saved for a template: its settings (and their
+// options) and its blocks with theirs, by name
+function savedNames(m) {
+  const out = new Set()
+  const settings = (list, at) => {
+    for (const s of list ?? []) {
+      out.add(`${at}${s.id}`)
+      for (const o of s.type === 'select' ? s.options ?? [] : []) out.add(`${at}${s.id}=${o}`)
+    }
+  }
+  settings(m.settings, '')
+  for (const [id, sec] of Object.entries(m.sections ?? {})) {
+    out.add(`section ${id}`)
+    settings(sec.settings, `section ${id} · `)
+  }
+  return out
+}
+
+// MB14 against the template as it is at `since` (a git ref): changed means a
+// later version; a name an owner may have saved (a setting, an option, a
+// block) taken away means a major one, and a template the platform carries
+// (builtin) takes no major version in its folder: the build has one copy of
+// it, so the stores using it would lose their settings at once. It is made
+// again under a new key, which the owners change to themselves
+// (docs/STORE_THEME_DESIGN.md §17.11).
+export function checkVersion(dir, m, since, bad) {
+  const key = basename(dir)
+  const top = git(['rev-parse', '--show-toplevel'], dir).trim()
+  const rel = relative(top, dir).split(sep).join('/')
+  let before
+  try { before = JSON.parse(git(['show', `${since}:${rel}/theme.json`], top)) } catch { return } // new at since: nothing to compare
+  const changed = git(['diff', '--name-only', since, '--', rel], top).trim() || git(['ls-files', '--others', '--exclude-standard', '--', rel], top).trim()
+  if (changed && !later(m.version, before.version)) bad('MB14', `changed since ${since} but still version ${m.version}: raise it (${before.version} → a later one)`)
+  else if (!changed && m.version !== before.version) bad('MB14', `version ${before.version} → ${m.version} with nothing changed`)
+  if (later(before.version, m.version)) bad('MB14', `version ${m.version} is before ${before.version}`)
+  const gone = [...savedNames(before)].filter(n => !savedNames(m).has(n))
+  const major = semver(m.version)[0] > semver(before.version)[0]
+  if (gone.length && !major) bad('MB14', `${gone.join(', ')} taken away: owners may have saved them, so it is a major version`)
+  if (major && before.builtin) bad('MB14', `${key} is one the platform carries: a major version (${before.version} → ${m.version}) is made as a new template with a new key, not in this folder`)
 }
 
 // ---- the command ----
@@ -311,13 +369,15 @@ export function checkTheme(dir) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   const json = args.includes('--json')
-  const which = args.filter(a => a !== '--json')
+  const at = args.indexOf('--since')
+  const since = at >= 0 ? args[at + 1] : ''
+  const which = args.filter((a, i) => a !== '--json' && i !== at && i !== at + 1)
   const dirs = which.length ? which.map(a => existsSync(a) ? resolve(a) : join(THEMES_DIR, a)) : themeFolders()
   let failed = 0
   const out = []
   for (const d of dirs) {
     if (!existsSync(join(d, 'theme.json'))) { console.error(`${d}: no theme.json`); failed++; continue }
-    const r = checkTheme(d)
+    const r = checkTheme(d, { since })
     out.push(r)
     if (r.found.length) failed++
     if (!json) {

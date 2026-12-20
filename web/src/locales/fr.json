@@ -17736,6 +17736,7 @@
  "ls.st.v.theme_as":"Comme {names} : {look}",
  "ls.st.v.theme_hq":"Celui du siège : {look}",
  "ls.st.why.kind":"le modèle n’est pas fait pour ce que vend cette boutique",
+ "ls.st.why.closed":"la plateforme n’a pas ouvert ce modèle à cette boutique",
  "tm.hq.lock":"Fixé par le siège",
  "tm.hq.suggest":"Suggéré par le siège",
  "tm.hq.lock_card":"Le siège fixe ici le modèle et les couleurs, impossible de les changer ; vous choisissez toujours les produits, la catégorie et les images des blocs.",
