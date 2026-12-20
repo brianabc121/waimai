@@ -19,6 +19,9 @@ export const THEMES: Record<string, () => Promise<ThemeEntry>> = {
   gallery: async () => ({ key: 'gallery', home: (await import('./gallery/Home.vue')).default, strings: (await import('./gallery/strings.json')).default }),
   quick: async () => ({ key: 'quick', home: (await import('./quick/Home.vue')).default, strings: (await import('./quick/strings.json')).default }),
   story: async () => ({ key: 'story', home: (await import('./story/Home.vue')).default, strings: (await import('./story/strings.json')).default }),
+  mart: async () => ({ key: 'mart', home: (await import('./mart/Home.vue')).default, strings: (await import('./mart/strings.json')).default }),
+  night: async () => ({ key: 'night', home: (await import('./night/Home.vue')).default, strings: (await import('./night/strings.json')).default }),
+  tablet: async () => ({ key: 'tablet', home: (await import('./tablet/Home.vue')).default, strings: (await import('./tablet/strings.json')).default }),
   starter: async () => ({ key: 'starter', home: (await import('./starter/Home.vue')).default, strings: (await import('./starter/strings.json')).default }),
 }
 
