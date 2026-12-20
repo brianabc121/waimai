@@ -1,0 +1,20 @@
+{
+  "key": "default",
+  "name": {
+    "zh": "默认",
+    "en": "Default"
+  },
+  "tokens": {
+    "bg": "#f7f5f2",
+    "surface": "#ffffff",
+    "ink": "#22201d",
+    "muted": "#615b55",
+    "line": "#e8e2da",
+    "brand": "#b4432a",
+    "on_brand": "#ffffff",
+    "accent": "#d98c2b",
+    "radius": 12,
+    "font": "system",
+    "density": "normal"
+  }
+}

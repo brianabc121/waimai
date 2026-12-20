@@ -82,7 +82,7 @@ var classicTheme = ThemeDef{
 // TestThemesMatchTheirFiles holds them to.
 func classicTokens(brand string) map[string]any {
 	return map[string]any{
-		"bg": "#f6f6f4", "surface": "#ffffff", "ink": "#1f2328", "muted": "#6b7280", "line": "#e5e7eb",
+		"bg": "#f6f6f4", "surface": "#ffffff", "ink": "#1f2328", "muted": "#636b78", "line": "#e5e7eb",
 		"brand": brand, "on_brand": "#ffffff", "accent": "#c2410c",
 		"radius": 12, "font": "system", "density": "normal",
 	}

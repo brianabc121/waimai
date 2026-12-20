@@ -24,11 +24,14 @@
 
 ## 文件
 
-- `Home.vue`：整页，只 import `@hm/theme` 和本文件夹。
-- `sections/MenuList.vue`：三种排法的商品列表（分类栏、商品行、加减按钮）；扫码点单、平板（经过 `views/DineMenu.vue`）和后台模板页的预览还用 `views/MenuList.vue`，两份各管各的（第一批下把扫码和平板也换成模板）。
+- `Home.vue`：看渠道分两页：外卖（商城店铺页、店铺自己的网站）是 `StorePage.vue`，扫码点单和平板（`useTable()` 有桌台）是 `TablePage.vue`。都只 import `@hm/theme` 和本文件夹。
+- `StorePage.vue`：外卖店铺页整页。
+- `TablePage.vue`：扫码点单和平板：顶栏（店名 · 桌名、换语言、“点单 / 已点”切换）、堂食活动、商品列表、本轮购物车条（`HmCartBar`）和已点（`HmBill`）。吃配色方案的主色（`HmPage look="brand"`），平板默认 `grid`。
+- `sections/MenuList.vue`：三种排法的商品列表（分类栏、商品行、加减按钮），两页共用；后台模板页的预览还用 `views/MenuList.vue`，第二批店主端换成真预览。
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes.go` 的 `Themes`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：经典没有自己的文案，全部用平台文案（`t()` 先找模板文案再找平台的）。
+- `screenshot.png`：1200×900 电脑版截图，店主选模板时看。
 
 ## 和以前的店铺页
 
-1.0.0 是把原来的 `views/StoreView.vue` 拆成外壳（`views/StoreShell.vue`：取数据、算钱、购物车、登录、退回经典）和这套模板，页面看不出变化（手机、平板、电脑、宽屏 42 张截图逐像素对过，只剩图片缩放的个别像素差）。
+1.0.0 是把原来的 `views/StoreView.vue` 拆成外壳（`views/StoreShell.vue`：取数据、算钱、购物车、登录、退回经典）和这套模板，页面看不出变化（手机、平板、电脑、宽屏 42 张截图逐像素对过，只剩图片缩放的个别像素差）。扫码点单和平板原来的 `views/TableView.vue`、`views/DineMenu.vue` 同样拆成外壳 `views/TableShell.vue`（配对、开台、本轮购物车、送厨房、已点）和 `TablePage.vue`，12 张截图对过。

@@ -158,7 +158,7 @@
       "title": "商品目录、选项模板、导入、图片识别",
       "level": "high",
       "match": [
-        "^internal/app/(?:menu[^/]*|option_[^/]*|templates|imports[^/]*|imgimport[^/]*|admin_items|sheets)\\.go$"
+        "^internal/app/(?:menu[^/]*|option_[^/]*|templates|store_themes|imports[^/]*|imgimport[^/]*|admin_items|sheets)\\.go$"
       ]
     },
     {
@@ -408,7 +408,7 @@
       "level": "high",
       "money": true,
       "match": [
-        "^web/src/(cart|checkout|coupons|credit|customer|dishPromo|gifts|extras|addon|moneyFmt|offerText|overpaid|orders|orderKind|orderTypes|voids|notes|noteSpread|toppings|packs|stored|walletLedger)\\.ts$|^web/src/views/(AddonCheckout|CartPanel|CheckoutView|ChoiceSheet|CouponSheet|CreditSpend|CreditView|CustomerOrders|DishDetail|OrderView|StoreView|StoreCoupons|StoreOffers|StoreReviews|LineExtras|TrackRider|WalletDays|WalletLedger|MoneyLog|TotalsTable|OverpaidSheet|RefundSheet|VoidSheet|VoidsView|BillLines|NotePicker|storeStrings)\\.|^web/src/views/(checkout|me)/"
+        "^web/src/(cart|cartSums|checkout|coupons|credit|customer|dishPromo|gifts|extras|addon|moneyFmt|offerText|overpaid|orders|orderKind|orderTypes|voids|notes|noteSpread|toppings|packs|stored|walletLedger)\\.ts$|^web/src/themes/|^web/src/views/(AddonCheckout|CartPanel|CheckoutView|ChoiceSheet|CouponSheet|CreditSpend|CreditView|CustomerOrders|DishDetail|OrderView|StoreShell|StoreCoupons|StoreOffers|StoreReviews|LineExtras|TrackRider|WalletDays|WalletLedger|MoneyLog|TotalsTable|OverpaidSheet|RefundSheet|VoidSheet|VoidsView|BillLines|NotePicker|storeStrings)\\.|^web/src/views/(checkout|me)/"
       ]
     },
     {
@@ -416,7 +416,7 @@
       "title": "商家点单台、订单台、堂食、后厨、排队",
       "level": "high",
       "match": [
-        "^web/src/(manualAddress|platformOrders|platforms|progress|prep|tables|paste|pasteAsk|place|placeList|picked|queue)\\.ts$|^web/src/views/(ManualOrderView|OrdersView|PlatformOrderView|PlatformBlock|PlatformsCard|DineMenu|DineOrderView|TableView|TablesView|TicketView|KitchenView|KitchenNote|ProgressView|PlaceDesk|PlacePicker|PasteSheet|MembersView|manualStrings|AddrText)\\.|^web/src/views/(dine|manual|prep|members|queue)/"
+        "^web/src/(manualAddress|platformOrders|platforms|progress|prep|tables|paste|pasteAsk|place|placeList|picked|queue)\\.ts$|^web/src/views/(ManualOrderView|OrdersView|PlatformOrderView|PlatformBlock|PlatformsCard|DineOrderView|TableShell|TablesView|TicketView|KitchenView|KitchenNote|ProgressView|PlaceDesk|PlacePicker|PasteSheet|MembersView|manualStrings|AddrText)\\.|^web/src/views/(dine|manual|prep|members|queue)/"
       ]
     },
     {

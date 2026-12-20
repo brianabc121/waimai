@@ -4,6 +4,8 @@
 // to, the item page, the choices sheet, the cart sheet, the offers, the
 // outlets, the address book, the report form, the toast and the customer's
 // tabs on a phone. Keeping them inside the page keeps them in its colours.
+// At a table (the qr and ipad channels) the cart sheet is the round to be
+// sent to the kitchen, and there are no customer's tabs.
 import { computed, defineAsyncComponent, reactive, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { addLine } from '../../../cart'
@@ -18,13 +20,21 @@ import ChoiceSheet from '../../../views/ChoiceSheet.vue'
 import CartPanel from '../../../views/CartPanel.vue'
 import DishDetail from '../../../views/DishDetail.vue'
 import CustomerTabs from '../../../views/me/CustomerTabs.vue'
+import { brandVars } from '../../../theme'
 import { useShell } from '../shell'
+import HmTableRound from './HmTableRound.vue'
 
 const AddressSheet = defineAsyncComponent(() => import('../../../views/AddressSheet.vue'))
 const OutletSwitch = defineAsyncComponent(() => import('../../../views/OutletSwitch.vue'))
 
+// look: "warm" is the marketplace's deep red and cream (the classic store
+// page); "brand" paints the platform's sheets and buttons in the colour
+// scheme's main colour (a table's page, a template of its own colours)
+const props = withDefaults(defineProps<{ look?: 'warm' | 'brand' }>(), { look: 'warm' })
 const sh = useShell()
 const router = useRouter()
+// a table's page (the qr and ipad channels)
+const tb = sh.table
 const ui = sh.ui
 const store = computed(() => sh.store.value)
 const cur = computed(() => sh.currency.value)
@@ -35,14 +45,27 @@ const count = computed(() => sh.sums.value.count)
 const mapMode = computed(() => store.value.branch.zone_mode === 'map')
 const shopPin = computed(() => { const b = store.value.branch; return b.lat != null && b.lng != null ? { lat: b.lat, lng: b.lng, name: sn(b), country: b.country_code } : null })
 const chain = computed(() => !ownSite() && store.value.chain && (store.value.chain.outlets ?? 0) > 1 ? store.value.chain : null)
-// the colour scheme as variables a template paints with (docs/STORE_THEME_API.md §6.3)
+// the colour scheme as variables a template paints with (docs/STORE_THEME_API.md §6.3):
+// a font group becomes the fonts the device has for it (no font is
+// downloaded), a density a number to multiply spaces by
+// (system is the platform's own, which has Burmese and Khmer)
+const BASE = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, "Noto Sans Myanmar", "Noto Sans Khmer", sans-serif'
+const FONTS: Record<string, string> = {
+  system: BASE,
+  rounded: 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", ' + BASE,
+  serif: 'ui-serif, "Songti SC", "Noto Serif SC", "Noto Serif", Georgia, "Noto Sans Myanmar", "Noto Sans Khmer", serif',
+  condensed: '"Roboto Condensed", "Arial Narrow", ' + BASE,
+}
+const DENSITY: Record<string, string> = { compact: '0.85', normal: '1', airy: '1.2' }
 const vars = computed(() => {
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(store.value.theme?.tokens ?? {})) {
-    if (typeof v === 'string' && /^[#\w\s(),.%-]+$/.test(v)) out['--hm-' + k.replace(/_/g, '-')] = v
+    if (k === 'font') out['--hm-font'] = FONTS[String(v)] ?? FONTS.system
+    else if (k === 'density') out['--hm-density'] = DENSITY[String(v)] ?? '1'
+    else if (typeof v === 'string' && /^[#\w\s(),.%-]+$/.test(v)) out['--hm-' + k.replace(/_/g, '-')] = v
     else if (typeof v === 'number') out['--hm-' + k] = k === 'radius' ? `${v}px` : String(v)
   }
-  return out
+  return props.look === 'brand' ? { ...out, ...brandVars(store.value.theme?.tokens?.brand) } : out
 })
 
 function exitAppend() { router.replace(`/o/${appendTok}`) }
@@ -54,9 +77,12 @@ function addFromDish() {
   sh.add(it.id)
 }
 function addFromSheet(ids: number[], qty: number, note: string, tags: number[]) {
-  addLine(ui.choose!, ids, qty, note, tags)
+  if (tb) tb.addChosen(ui.choose!, ids, qty, note, tags)
+  else addLine(ui.choose!, ids, qty, note, tags)
   ui.choose = null
 }
+// a phone signed in at a table, or a customer signed in: the choices sheet offers what they wrote before (常用备注)
+const memory = computed(() => tb ? !tb.ipad && customer.verified : customer.verified)
 
 // ---- report the store ----
 const reasons = ['food_safety', 'wrong_info', 'bad_service', 'fraud', 'other']
@@ -73,7 +99,7 @@ async function sendReport() {
 </script>
 
 <template>
-  <div class="warm" :style="vars">
+  <div :class="{ warm: look === 'warm' }" :style="vars">
     <div v-if="appendTok" class="addbanner" data-testid="addon-banner">
       <span class="grow">{{ t(appendOrder?.service_type === 'pickup' ? 'ao.c.banner_p' : 'ao.c.banner', { no: appendOrder?.public_no ?? '' }) }}</span>
       <button class="btn small" data-testid="addon-exit" @click="exitAppend">{{ t('ao.c.exit') }}</button>
@@ -89,10 +115,12 @@ async function sendReport() {
       @add="addFromDish" @dec="sh.dec(ui.dish!.id)" @close="ui.dish = null" />
 
     <!-- item options (C04/C05) -->
-    <ChoiceSheet v-if="ui.choose" :item="ui.choose" :currency="cur" :memory="customer.verified" @add="addFromSheet" @close="ui.choose = null" />
+    <ChoiceSheet v-if="ui.choose" :item="ui.choose" :currency="cur" :memory="memory" @add="addFromSheet" @close="ui.choose = null" />
 
+    <!-- at a table: the round, looked over before it goes to the kitchen -->
+    <HmTableRound v-if="tb && ui.cart" />
     <!-- cart (C06): rises above the cart bar, which stays in reach -->
-    <div class="sheet-mask cartmask" v-if="ui.cart" @click.self="ui.cart = false">
+    <div class="sheet-mask cartmask" v-else-if="ui.cart" @click.self="ui.cart = false">
       <div class="sheet cartsheet" data-testid="cart-sheet">
         <div class="carthead">
           <div class="grow">
@@ -157,9 +185,9 @@ async function sendReport() {
       </form>
     </div>
 
-    <div v-if="ownSite()" class="powered" data-testid="powered">{{ t('site.powered') }}</div>
+    <div v-if="ownSite() && !tb" class="powered" data-testid="powered">{{ t('site.powered') }}</div>
     <div v-if="ui.toast" class="toast">{{ ui.toast }}</div>
-    <CustomerTabs active="home" class="shoptabbar" />
+    <CustomerTabs v-if="!tb" active="home" class="shoptabbar" />
   </div>
 </template>
 

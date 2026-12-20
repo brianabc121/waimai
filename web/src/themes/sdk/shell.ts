@@ -1,13 +1,13 @@
-// What the platform's shell (views/StoreShell.vue) gives the SDK. Templates
-// never see this: they use the composables and components of index.ts, which
-// read it. Everything that takes money, needs a login or knows who the
-// customer is stays here (docs/STORE_THEME_DESIGN.md §4.2).
+// What the platform's shells (views/StoreShell.vue, views/TableShell.vue) give
+// the SDK. Templates never see this: they use the composables and components
+// of index.ts, which read it. Everything that takes money, needs a login or
+// knows who the customer is stays here (docs/STORE_THEME_DESIGN.md §4.2).
 import { inject, shallowRef, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import type { Sums } from '../../cartSums'
-import type { cart as cartState } from '../../cart'
+import type { CartLine, cart as cartState } from '../../cart'
 import type { ParcelStoreInfo } from '../../parcel'
 import type { StoredOffers } from '../../stored'
-import type { Category, Item, Order, Promotion, Storefront } from '../../types'
+import type { Bill, Category, Item, NoteGroup, Order, Promotion, Storefront } from '../../types'
 import type { Channel, Entry, StoreFacts } from './types'
 
 export interface ShellUi {
@@ -28,6 +28,37 @@ export interface ShellParcel {
   kpis: { v: string; k: string }[]
   // its people are resting: joining and forecasting go on
   restOff: boolean
+}
+
+// A table's page (the qr and ipad channels, views/TableShell.vue): the round
+// being put together goes to the kitchen, the bill is the sitting's.
+export interface ShellTable {
+  ipad: boolean
+  name: string
+  bill: Ref<Bill | null>
+  // what the table has had sent (not cancelled), and which of the two views is on
+  sent: ComputedRef<number>
+  view: Ref<'menu' | 'bill'>
+  online: Ref<boolean>
+  busy: Ref<boolean>
+  // the last send's error and the "sent" note
+  error: Ref<string>
+  notice: Ref<string>
+  // this round: its lines, its notes for the whole round, and what can be done with them
+  lines: CartLine[]
+  orderNotes: ComputedRef<NoteGroup[]>
+  tagIds: ComputedRef<number[]>
+  setTags: (ids: number[]) => void
+  // an item with its choices from the choices sheet
+  addChosen: (it: Item, optionIds: number[], qty: number, note: string, tags: number[]) => void
+  changeQty: (i: number, d: number) => void
+  clear: () => void
+  // an item offered at the table (undefined when it is no longer)
+  item: (id: number) => Item | undefined
+  // a line whose item or option is gone, or sold out
+  bad: (l: CartLine) => boolean
+  unit: (l: CartLine) => number | null
+  send: () => void
 }
 
 export interface ShellApi {
@@ -73,6 +104,8 @@ export interface ShellApi {
   facts: Ref<StoreFacts | null>
   loadFacts: () => void
   entry: Entry
+  // a table's page; undefined on delivery
+  table?: ShellTable
   // the template on screen (classic after a fall back) and its own words (strings.json)
   theme: Ref<string>
   strings: ComputedRef<ThemeStrings>

@@ -1,0 +1,106 @@
+// Run with: node --test tests/themecheck.test.mjs
+// The first gate of a store template (scripts/theme-check.mjs,
+// docs/STORE_THEME_DESIGN.md §8.4): every template in src/themes passes it,
+// and a copy of the starter template with one thing wrong fails on that rule.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { THEMES_DIR, checkTheme, contrast, themeFolders } from '../scripts/theme-check.mjs'
+
+test('every template passes', () => {
+  const dirs = themeFolders()
+  assert.ok(dirs.some(d => d.endsWith('classic')) && dirs.some(d => d.endsWith('starter')))
+  for (const d of dirs) {
+    const r = checkTheme(d)
+    assert.deepEqual(r.found, [], `${r.key}: ${r.found.map(f => `${f.rule} ${f.text}`).join('; ')}`)
+  }
+})
+
+test('contrast as WCAG works it out', () => {
+  assert.equal(contrast('#000000', '#ffffff').toFixed(1), '21.0')
+  assert.equal(contrast('#ffffff', '#ffffff').toFixed(1), '1.0')
+  // #767676 is the lightest grey that reads on white (4.54:1)
+  assert.ok(contrast('#767676', '#ffffff') >= 4.5)
+  assert.ok(contrast('#777777', '#ffffff') < 4.5)
+})
+
+// a copy of the starter as src/themes/<key> would be, changed by fn
+function broken(fn) {
+  const root = mkdtempSync(join(tmpdir(), 'theme-'))
+  const dir = join(root, 'bad')
+  cpSync(join(THEMES_DIR, 'starter'), dir, { recursive: true })
+  const edit = (f, g) => writeFileSync(join(dir, f), g(readFileSync(join(dir, f), 'utf8')))
+  edit('theme.json', s => s.replace('"key": "starter"', '"key": "bad"'))
+  edit('strings.json', s => s.replaceAll('"starter.', '"bad.'))
+  edit('Home.vue', s => s.replaceAll("t('starter.", "t('bad."))
+  fn(edit, dir)
+  try { return checkTheme(dir).found } finally { rmSync(root, { recursive: true, force: true }) }
+}
+const rules = found => [...new Set(found.map(f => f.rule))]
+const home = (from, to) => edit => edit('Home.vue', s => { assert.ok(s.includes(from), from); return s.replace(from, to) })
+
+test('the copy itself passes', () => {
+  assert.deepEqual(broken(() => {}), [])
+})
+
+test('MB1: the package', () => {
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"key": "bad"', '"key": "other"')))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"version": "0.1.0"', '"version": "1.0"')))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"sdk": "^1.0"', '"sdk": "^2.0"')))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"default": "2"', '"default": "3"')))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"goods"', '"parcel"')))), ['MB1'])
+  assert.deepEqual(rules(broken((edit, dir) => rmSync(join(dir, 'README.md')))), ['MB1'])
+  assert.deepEqual(rules(broken((edit, dir) => writeFileSync(join(dir, 'screenshot.png'), 'not a picture'))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('presets/default.json', s => s.replace('"radius": 12', '"radius": "12px"')))), ['MB1'])
+})
+
+test('MB2: only the SDK, vue and its own files', () => {
+  assert.deepEqual(rules(broken(home("import { computed, ref } from 'vue'", "import { computed, ref } from 'vue'\nimport { get } from '../../api'"))), ['MB2'])
+  assert.deepEqual(rules(broken(home("import { computed, ref } from 'vue'", "import { computed, ref } from 'vue'\nimport dayjs from 'dayjs'"))), ['MB2'])
+  assert.deepEqual(rules(broken(home('current.value = id', "current.value = id; fetch('/api/v1/x')"))), ['MB2'])
+  assert.deepEqual(rules(broken(home('current.value = id', "current.value = id; localStorage.setItem('a', 'b')"))), ['MB2'])
+  assert.deepEqual(rules(broken(home('current.value = id', "current.value = id; window.location.href = '/x'"))), ['MB2'])
+  assert.deepEqual(rules(broken(home('<h1>{{ store.name }}</h1>', '<h1 v-html="store.name"></h1>'))), ['MB2'])
+})
+
+test('MB3: nothing from elsewhere', () => {
+  assert.deepEqual(rules(broken(home('.st { min-height', '@import url(/x.css);\n.st { min-height'))), ['MB3'])
+  assert.deepEqual(rules(broken(home('.st { min-height', ".st { background-image: url(https://example.com/a.png); min-height"))), ['MB3'])
+  assert.deepEqual(rules(broken((edit, dir) => writeFileSync(join(dir, 'face.woff2'), 'x'))), ['MB3'])
+  assert.deepEqual(rules(broken((edit, dir) => writeFileSync(join(dir, 'big.png'), Buffer.alloc(201 * 1024)))), ['MB3'])
+})
+
+test('MB4: money is shown, never worked out', () => {
+  assert.deepEqual(rules(broken(home('<HmMoney :value="it.price" />', '<HmMoney :value="it.price * 2" />'))), ['MB4'])
+  assert.deepEqual(rules(broken(home('<HmMoney :value="it.price" />', '<HmMoney :value="it.price" /><b v-if="it.price > 5000">!</b>'))), ['MB4'])
+  // a price there or not is no sum
+  assert.deepEqual(broken(home('<HmMoney :value="it.price" />', '<HmMoney v-if="it.price > 0" :value="it.price" />')), [])
+})
+
+test('MB5, MB6: what every page has and the marks', () => {
+  assert.deepEqual(rules(broken(home('<HmCartBar place="bottom" />', ''))), ['MB5'])
+  assert.deepEqual(rules(broken(home('<footer class="st-foot"><HmReportLink /></footer>', ''))), ['MB5'])
+  assert.deepEqual(rules(broken(home('<HmSkipLink to="st-goods" />', ''))), ['MB5'])
+  assert.deepEqual(rules(broken(home(' data-hm="item"', ''))), ['MB6'])
+  // a table's page shows what was ordered
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"delivery"', '"delivery", "qr"')))), ['MB5'])
+})
+
+test('MB7: words in every language, none in the code', () => {
+  assert.deepEqual(rules(broken(edit => edit('strings.json', s => s.replace(/\s*"ar": "[^"]*"/, '').replace(/,(\s*})/, '$1')))), ['MB7'])
+  assert.deepEqual(rules(broken(home("{{ t('bad.empty') }}", '还没有商品'))), ['MB7'])
+  assert.deepEqual(rules(broken(home("{{ t('bad.empty') }}", 'Nothing here yet'))), ['MB7'])
+  assert.deepEqual(rules(broken(home("t('bad.empty')", "t('bad.nothing')"))), ['MB7'])
+})
+
+test('MB11: colours that read', () => {
+  assert.deepEqual(rules(broken(edit => edit('presets/default.json', s => s.replace('"muted": "#615b55"', '"muted": "#a8a29e"')))), ['MB11'])
+  assert.deepEqual(rules(broken(edit => edit('presets/default.json', s => s.replace('"on_brand": "#ffffff"', '"on_brand": "#d08070"')))), ['MB11'])
+})
+
+test('MB12: not too much code', () => {
+  const lots = Array.from({ length: 2600 }, (_, i) => `.x${i} { color: var(--hm-ink); padding: 1px; }`).join('\n')
+  assert.deepEqual(rules(broken(home('</style>', lots + '\n</style>'))), ['MB12'])
+})

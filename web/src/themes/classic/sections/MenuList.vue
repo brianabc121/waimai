@@ -5,8 +5,9 @@
 //   list     - category rail on the left, one item per row
 //   featured - signature items in a large strip, then the full list
 //   grid     - cards in columns with the picture on top
-// (The table's menu and the back office's preview keep their own copy,
-// views/MenuList.vue, until the first batch's last part themes them too.)
+// The store page (StorePage.vue) and the table's page (TablePage.vue) both
+// use it. (The back office's preview of the layouts keeps its own copy,
+// views/MenuList.vue, until the owner's pages of the second batch.)
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, t, type ThemeCategory, type ThemeItem } from '@hm/theme'
 

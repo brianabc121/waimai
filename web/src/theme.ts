@@ -1,4 +1,4 @@
-import type { Channel, Layout, StoreTheme } from './types'
+import type { StoreTheme } from './types'
 
 // themeVars turns a colour into the CSS variables the customer pages are
 // painted with. Set on a page's root element, it themes everything inside,
@@ -11,14 +11,7 @@ export function brandVars(hex?: unknown): Record<string, string> {
   return { '--brand': hex, '--brand-dark': rgb(0, 0.18), '--brand-soft': rgb(255, 0.9) }
 }
 
-// themeVars paints a page with its template's colour scheme
-// (docs/STORE_THEME_DESIGN.md §6.3; the first batch's classic has its main
-// colour only).
+// themeVars paints a page with the main colour of its template's colour
+// scheme (docs/STORE_THEME_DESIGN.md §6.3): the login page, a table's page
+// before it is ready; the template pages get it through <HmPage look="brand">.
 export const themeVars = (theme?: StoreTheme | null) => brandVars(theme?.tokens?.brand)
-
-// layoutOf is how the classic template lists the goods on a channel: the
-// owner's setting, else the template's default.
-export function layoutOf(theme: StoreTheme | null | undefined, channel: Channel): Layout {
-  const v = theme?.settings?.layout
-  return v === 'list' || v === 'featured' || v === 'grid' ? v : channel === 'ipad' ? 'grid' : 'list'
-}
