@@ -16,6 +16,7 @@ import { storePath } from '../../site'
 import ChatReport from '../chat/ChatReport.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
+import PresenceText from './PresenceText.vue'
 import './im.css'
 
 // id: the conversation as convId names it (a rider chat: its order's number)
@@ -46,6 +47,8 @@ async function load() {
 watch(() => [props.kind, props.id], () => void load(), { immediate: true })
 
 const name = computed(() => row.value ? rowName(row.value) : '')
+// online or how long ago (§6.18): the conversation's own answer where it was read, else the inbox's
+const presence = computed(() => store.value?.presence ?? rider.value?.presence ?? row.value?.presence)
 const face = computed(() => row.value?.face?.logo || row.value?.deal?.other.logo || row.value?.group?.brand?.logo || '')
 const link = computed(() => row.value ? rowLink(row.value) : '/messages')
 const hours = computed(() => store.value?.open_time && store.value.close_time && store.value.open_time !== store.value.close_time ? `${store.value.open_time}–${store.value.close_time}` : '')
@@ -58,7 +61,7 @@ const lines = computed<string[]>(() => {
     case 'store': {
       const s = store.value
       if (!s) return []
-      return [[t(s.open_now ? 'ch.open' : 'ch.closed'), hours.value].filter(Boolean).join(' · '), s.reply_in ? t('ch.reply_' + s.reply_in) : '', s.address ?? ''].filter(Boolean)
+      return [[t(s.open_now ? 'ch.open' : 'ch.closed'), hours.value].filter(Boolean).join(' · '), s.reply_in && !s.presence?.online ? t('ch.reply_' + s.reply_in) : '', s.address ?? ''].filter(Boolean)
     }
     case 'support': return [t('ix.ab_support')]
     case 'rider': {
@@ -120,6 +123,7 @@ const go = (to: string) => { void router.push(to) }
         <img v-if="face" class="ab-ava" :src="face" alt="" />
         <span v-else class="ab-ava" :class="'k-' + row.kind" aria-hidden="true">{{ [...name][0] || '' }}</span>
         <h2 data-testid="conv-about-name">{{ name }} <OfficialBadge v-if="row.official" /><MerchantBadge v-else-if="merchantRow(row)" /></h2>
+        <p v-if="presence" class="ab-pres"><PresenceText :p="presence" /></p>
         <p v-for="(l, i) in lines" :key="i" class="muted">{{ l }}</p>
         <div class="ab-acts">
           <a v-if="store?.phone" class="ab-act" :href="`tel:${store.phone}`" data-testid="about-call">

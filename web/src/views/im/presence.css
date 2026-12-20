@@ -1,0 +1,5 @@
+/* 在线和多久前在线 (docs/IM_UX_DESIGN.md §6.18): the words in a title, the green dot on an avatar (its box: position: relative) */
+.ix-pres { color: var(--muted, #8a7a6c); font-style: normal; white-space: nowrap; }
+.ix-pres.on { color: var(--ok, #18794e); }
+.ix-pres.on::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2fb344; margin-inline-end: 4px; vertical-align: 1px; }
+.ix-on { position: absolute; inset-inline-end: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: #2fb344; border: 2px solid #fff; box-sizing: border-box; }

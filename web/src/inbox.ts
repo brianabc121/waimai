@@ -12,6 +12,7 @@ import { brandName, statusName, type MyApplication } from './jobs'
 import type { HiringConv } from './personHire'
 import { messageText, type Message } from './views/me/me'
 import { ownSite, ownSlug } from './site'
+import type { Presence } from './presence'
 import './cardSends' // the store's offer line
 
 // hiring: an application to the customer's own job (docs/OPEN_HIRING_DESIGN.md §9)
@@ -23,7 +24,7 @@ export interface InboxRow {
   unread: number; red: boolean; official?: boolean
   pinned: boolean; muted: boolean; muted_until?: string; archived: boolean; marked: boolean
   active: boolean; closed: boolean
-  online?: boolean // the other side has the site in view (docs/IM_UX_DESIGN.md §6.18)
+  presence?: Presence // whether the other side is online, or when they were (docs/IM_UX_DESIGN.md §6.18)
   store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; notice?: Message
 }
 export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number }

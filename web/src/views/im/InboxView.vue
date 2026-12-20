@@ -361,7 +361,7 @@ function back() { void router.replace('/messages') }
             <template v-else-if="r.kind === 'deal'"><img v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
             <template v-else>{{ initial(rowName(r)) }}</template>
-            <i v-if="r.online" class="ix-on" data-testid="inbox-online" aria-hidden="true"></i>
+            <i v-if="r.presence?.online" class="ix-on" data-testid="inbox-online" aria-hidden="true"></i>
           </span>
           <span class="mid">
             <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /><MerchantBadge v-else-if="merchantRow(r)" /></span>

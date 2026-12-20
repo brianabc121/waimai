@@ -50,6 +50,7 @@ export function presenceText(p: Presence, who: '' | 'store' | 'support' = '', at
 const EVERY = 45000
 let path: string | null = null
 let timer: number | undefined
+let dropping: number | undefined // dropHere's moment of grace
 let wired = false
 let refused = '' // a path the server said no to: quiet until the page moves elsewhere
 
@@ -84,6 +85,7 @@ function away() {
 // their kind (the customer, a store's back office, the workbench, the
 // platform), while the page is in view; null stops (and says away).
 export function keepHere(p: string | null) {
+  window.clearTimeout(dropping)
   if (p === path) return
   if (path && path !== refused) { send(path, true); tabs?.postMessage(path) }
   path = p
@@ -97,5 +99,12 @@ export function keepHere(p: string | null) {
   beat()
 }
 
-// dropHere stops what keepHere(p) started, unless another page's part took over since.
-export function dropHere(p: string) { if (path === p) keepHere(null) }
+// dropHere stops what keepHere(p) started, unless another page's part took
+// over since. It waits a moment: the next page may keep the same address (the
+// workbench, then an order's chat with the customer), and then nothing goes
+// away; an "away" and a "here" sent together could arrive the wrong way round.
+export function dropHere(p: string) {
+  if (path !== p) return
+  window.clearTimeout(dropping)
+  dropping = window.setTimeout(() => { if (path === p) keepHere(null) }, 1000)
+}

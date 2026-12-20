@@ -2,6 +2,7 @@
    10): the time and ticks on a bubble, the days, runs of one sender, the line
    over new messages, the buttons back down, pictures in a block, full screen.
    The customer's pages add the warm colours (.chatpage.warm). */
+@import './presence.css';
 
 /* the list sits in a frame that holds the floating day and the buttons */
 .ix-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -280,10 +281,3 @@ button.ab-row, a.ab-row { cursor: pointer; }
 
 /* a short word in the middle of the pane: copied, could not be sent */
 .ix-toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; background: rgba(40, 20, 10, .84); color: #fff; font-size: 13.5px; padding: 8px 14px; border-radius: 18px; pointer-events: none; max-width: 80%; text-align: center; }
-
-/* 在线 (§6.18): green with a dot while online, grey "5 分钟前在线" after;
-   a green dot on the avatar of a list's row */
-.ix-pres { color: var(--muted, #8a7a6c); font-style: normal; white-space: nowrap; }
-.ix-pres.on { color: var(--ok, #18794e); }
-.ix-pres.on::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2fb344; margin-inline-end: 4px; vertical-align: 1px; }
-.ix-on { position: absolute; inset-inline-end: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: #2fb344; border: 2px solid #fff; box-sizing: border-box; }

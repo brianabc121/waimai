@@ -108,6 +108,12 @@ await rider.click(`${tid('rc-quick')} button[data-code=downstairs]`)
 await cust.locator(`${tid('rc-msg')}[data-mine=false]:has-text("我在楼下")`).waitFor()
 step('the rider read it (the customer sees "read"), both saw the other typing, and the rider answered with a ready-made sentence')
 
+// 在线 both ways (docs/IM_UX_DESIGN.md §6.18): the rider left the task list for
+// the chat page and is still online for the customer
+await cust.locator(`.ch-ttl ${tid('presence')}[data-online="1"]`).waitFor({ timeout: 15000 })
+await rider.locator(`.ch-ttl ${tid('presence')}[data-online="1"]`).waitFor({ timeout: 15000 })
+step('both see the other online, the rider on the chat page too')
+
 // a picture
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 await rider.setInputFiles(tid('rc-file'), { name: 'door.png', mimeType: 'image/png', buffer: DOT })
