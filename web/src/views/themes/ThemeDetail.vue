@@ -173,6 +173,7 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
       <h1>{{ def ? themeName(def.key) : theme }}</h1>
       <span v-if="def && themeOfficial(def.key)" class="tag">{{ t('tm.mk.official') }}</span>
       <span v-if="def?.dev" class="tag warn">{{ t('tm.mk.dev') }}</span>
+      <span v-if="def?.trial" class="tag info" data-test="trial">{{ t('tm.mk.trial') }}</span>
       <span v-if="def" class="tag">{{ def.key }} {{ def.version }}</span>
     </div>
     <div v-if="error" class="banner bad" style="margin:12px 0">{{ error }}</div>

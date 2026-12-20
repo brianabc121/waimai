@@ -29,6 +29,11 @@ func TestStoreThemeReviewOverHTTP(t *testing.T) {
 	}
 	admin.want(404, "NOT_FOUND", "GET", "/admin/themes/classic/versions/1.0.0/shot?path=shots/classic/x.png", nil)
 	admin.want(422, "VALIDATION", "POST", "/admin/themes/classic/trial", map[string]any{"branch_ids": []int64{}})
+	// the stores to try a template at, by name
+	st := admin.want(200, "", "GET", "/admin/themes/classic/stores?q="+f.slug, nil)
+	if c := list(st, "stores"); len(c) != 1 || c[0].(map[string]any)["fits"] != true || c[0].(map[string]any)["trial"] != false {
+		t.Fatalf("the stores to try it at: %v", st)
+	}
 
 	owner := login(t, f.owner)
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/themes", nil)

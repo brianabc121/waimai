@@ -165,6 +165,7 @@ func (s *Server) themeAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/themes/:key/versions/:version/report", s.adminThemeReport)
 	admin.GET("/themes/:key/versions/:version/shot", s.adminThemeShot)
 	admin.POST("/themes/:key/versions/:version/review", s.adminReviewTheme)
+	admin.GET("/themes/:key/stores", s.adminThemeStores)
 	admin.POST("/themes/:key/trial", s.adminTrialTheme)
 	admin.DELETE("/themes/:key/trial/:bid", s.adminEndTrial)
 	admin.POST("/themes/:key/:action", s.adminThemeAction)
@@ -224,6 +225,16 @@ func (s *Server) adminReviewTheme(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"ok": true})
+}
+
+// adminThemeStores are the stores to pick a trial from (?q= a name).
+func (s *Server) adminThemeStores(c *gin.Context) {
+	list, err := s.App.AdminThemeCandidates(c, c.Param("key"), c.Query("q"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"stores": list})
 }
 
 func (s *Server) adminTrialTheme(c *gin.Context) {

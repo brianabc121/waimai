@@ -17692,6 +17692,8 @@
  "tm.dt.no_way":"Mẫu này không có trang cho kênh này.",
  "lg.f.theme_text":"Chữ trên trang cửa hàng",
  "tm.mk.dev":"Đang làm",
+ "tm.card.closed":"Nền tảng đã tạm dừng mẫu này: khách đang thấy mẫu Cổ điển. Cài đặt của bạn vẫn được giữ và sẽ trở lại khi mẫu được mở lại.",
+ "tm.mk.trial":"Dùng thử",
  "tm.chg.sec_add":"Đã thêm {name}",
  "tm.chg.sec_remove":"Đã bỏ {name}",
  "tm.chg.sec_on":"Đã bật {name}",

@@ -17694,6 +17694,8 @@
 "tm.dt.no_way":"這套模板沒有這個入口的頁面。",
 "lg.f.theme_text":"店鋪頁模板裡的字",
 "tm.mk.dev":"開發中",
+"tm.card.closed":"平台暫停了這套模板，顧客現在看到的是經典外賣。你的設定都留著，平台恢復以後自動回來。",
+"tm.mk.trial":"試用",
 "tm.chg.sec_add":"加了{name}",
 "tm.chg.sec_remove":"刪了{name}",
 "tm.chg.sec_on":"開啟{name}",

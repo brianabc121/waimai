@@ -256,7 +256,7 @@ func TestStoreThemeReview(t *testing.T) {
 	// the list: classic first, this one listed
 	list, err := a.AdminThemes(ctx)
 	noErr(t, err)
-	if list[0].Key != "classic" || list[0].State != app.ThemeListed || list[at].Key != "reviewme" || list[at].Stores < 1 {
+	if list[0].Key != "classic" || list[0].State != app.ThemeListed || list[at].Key != "reviewme" || list[at].Stores < 1 || list[0].Stores < 1 {
 		t.Fatalf("the platform's list: %+v", list)
 	}
 	_, err = a.AdminTheme(ctx, "nosuch")

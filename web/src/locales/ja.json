@@ -17692,6 +17692,8 @@
  "tm.dt.no_way":"このテンプレートにはこの入口のページがありません。",
  "lg.f.theme_text":"店舗ページの文言",
  "tm.mk.dev":"制作中",
+ "tm.card.closed":"プラットフォームがこのテンプレートを一時停止しました。お客様には今クラシックが表示されています。設定は残っており、再開すると元に戻ります。",
+ "tm.mk.trial":"試用中",
  "tm.chg.sec_add":"{name}を追加",
  "tm.chg.sec_remove":"{name}を削除",
  "tm.chg.sec_on":"{name}をオン",
