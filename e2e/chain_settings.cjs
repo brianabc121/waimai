@@ -11,7 +11,12 @@
 // again. Lower ②: the head office writes a question every store's message
 // assistant uses (live at once, no hand-down) and locks the assistant off;
 // BGC 店's assistant page shows the switch locked and its knowledge tab the
-// head office's question, read-only. The records, and a phone.
+// head office's question, read-only. 店铺模板第二批下 (docs/STORE_THEME_DESIGN.md
+// §17.9): the head office locks the delivery page's look "as 总店 has it";
+// at BGC 店 the templates page marks it 总部统一 with no other template to
+// pick, and the editor keeps the colours and blocks as they are but lets
+// BGC 店 pick its own goods into the 推荐商品 block and publish them; any
+// other look is refused. The records, and a phone.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chain_settings.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -93,13 +98,13 @@ await boss.locator(tid('hq-home')).waitFor()
 await boss.click(tid('hq-nav-settings'))
 await boss.locator(tid('hq-settings')).waitFor()
 await boss.locator(`${tid('hq-st-row')}[data-key="assist"]`).waitFor()
-ok(await boss.locator(tid('hq-st-row')).count() === 13, `thirteen settings: ${await boss.locator(tid('hq-st-row')).count()}`)
+ok(await boss.locator(tid('hq-st-row')).count() === 16, `sixteen settings: ${await boss.locator(tid('hq-st-row')).count()}`)
 const rowOf = (k) => boss.locator(`${tid('hq-st-row')}[data-key="${k}"]`)
 const now = await text(boss, `${tid('hq-st-row')}[data-key="tax"] ${tid('hq-st-now')}`)
 ok(/0%（含税）/.test(now) && /10%（另加）/.test(now), `each store's tax now: ${now}`)
 ok(await boss.locator(`${tid('hq-st-records')} .ox-empty`).count() === 1, 'nothing handed down yet')
 await shot(boss, 'lsg01-page')
-step('下发设置: 12 项, 各店现在 (税率 0% 含税 · 1 家, 10% 另加 · 1 家), 还没下发过')
+step('下发设置: 16 项, 各店现在 (税率 0% 含税 · 1 家, 10% 另加 · 1 家), 还没下发过')
 
 // ---- the template: tax, packaging and payment locked, the service charge suggested ----
 await rowOf('tax').locator('[data-mode="lock"]').click()
@@ -236,6 +241,74 @@ ok(/可以开发票吗/.test(await text(boss, tid('kb-hq'))) && /总部/.test(aw
 ok(await boss.locator(`${tid('kb-hq')} button`).count() === 0, 'nothing to edit on it')
 await shot(boss, 'lsg08-store-kb')
 step('BGC 店 消息助手: 开关“总部锁定”灰着关闭, 名字改“小河”能保存, 接口打开报 HQ_SETTING; 知识库 问答里列出总部通用问答 (标“总部”, 不能改)')
+
+// ---- 店铺模板第二批下: the delivery page's look locked as 总店 has it ----
+// 总店's page on the starter template (a test server's, THEME_DEV); BGC 店 has goods of its own
+must(await api(boss, 'PUT', `/merchant/branches/${mainID}/themes/delivery`, { theme: 'starter', version: '', preset: 'default', settings: {}, sections: [
+  { id: 'hello', type: 'hello', settings: { title: '全连锁同一个样子' } },
+  { id: 'picks', type: 'picks', settings: { title: '本店推荐', items: [] } },
+  { id: 'goods', type: 'goods' }] }), '总店 look')
+must(await api(boss, 'POST', `/merchant/branches/${mainID}/themes/delivery/publish`), '总店 publishes')
+const bgcCat = must(await api(boss, 'POST', `/merchant/branches/${bgcID}/categories`, { name: '招牌' }), 'a category').id
+const fried = must(await api(boss, 'POST', `/merchant/branches/${bgcID}/items`, { category_id: bgcCat, name: '招牌炒饭', price: 18000,
+  published: true, delivery_available: true, pickup_available: true }), '招牌炒饭').id
+await boss.goto(BASE + '/login/pick')
+await boss.click(tid('pick-hq'))
+await boss.locator(tid('hq-home')).waitFor()
+await boss.goto(BASE + '/hq/settings')
+await rowOf('theme_delivery').waitFor()
+const looksNow = await text(boss, `${tid('hq-st-row')}[data-key="theme_delivery"] ${tid('hq-st-now')}`)
+ok(/起步 · 默认/.test(looksNow) && /经典/.test(looksNow), `each store's look now: ${looksNow}`)
+await rowOf('theme_delivery').locator('[data-mode="lock"]').click()
+const lookSel = rowOf('theme_delivery').locator('[data-f="look"]')
+const asMain = (await lookSel.locator('option').allInnerTexts()).find(o => o.startsWith('照 总店'))
+ok(asMain && /起步 · 默认/.test(asMain), `the look as 总店 has it offered: ${asMain}`)
+await lookSel.selectOption({ label: asMain })
+await boss.click(tid('hq-st-preview'))
+await boss.locator(tid('hq-st-drawer')).waitFor()
+ok(await line(bgcID, 'theme_delivery').getAttribute('data-action') === 'set' && await line(mainID, 'theme_delivery').getAttribute('data-action') === 'same',
+  'BGC 店 changes, 总店 has it')
+ok(/经典/.test(await line(bgcID, 'theme_delivery').innerText()) && /起步 · 默认/.test(await line(bgcID, 'theme_delivery').innerText()), 'BGC 店 classic → starter')
+await shot(boss, 'lsg10-theme')
+await boss.click(tid('hq-st-publish'))
+await boss.locator(tid('hq-st-record')).nth(3).waitFor()
+step('店铺页面模板: 外卖页面锁定“照 总店 的样子：起步 · 默认”; 预览 BGC 店 经典 → 起步, 总店 一样; 下发')
+
+// ---- at BGC 店: 总部统一, only its own picks ----
+await boss.goto(BASE + '/login/pick')
+await boss.click(`${tid('pick-row')}[data-branch="${bgcID}"]`)
+await boss.waitForURL(u => u.pathname.startsWith('/merchant'))
+await boss.goto(BASE + '/merchant/templates')
+const dcard = boss.locator('[data-card="0-delivery"]')
+await dcard.locator('[data-hq="lock"]').waitFor()
+ok(await dcard.locator('[data-test=hq-note]').count() === 1 && await dcard.locator('[data-test=change]').count() === 0, 'no other template for the delivery page')
+ok(await boss.locator('[data-card="0-qr"] [data-test=change]').count() === 1, 'the QR menu is the store\'s own')
+await shot(boss, 'lsg11-store-templates')
+await dcard.locator('[data-test=edit]').click()
+await boss.locator('[data-test=hq-locked]').waitFor()
+ok(await boss.locator('[data-preset]').count() === 0 && await boss.locator('[data-tab=words]').count() === 0, 'no colours, no words to change')
+await boss.click('[data-tab=blocks]')
+await boss.locator('[data-block=picks]').waitFor()
+ok(await boss.locator('[data-test=up], [data-test=block-on], [data-add]').count() === 0, 'the blocks stay as they are')
+await boss.click('[data-block=picks] [data-test=block-head]')
+ok(await boss.locator('[data-block=picks] [data-setting=title] input').isDisabled(), 'the head office\'s words greyed')
+await boss.click('[data-block=picks] [data-test=pick-items]')
+await boss.locator(`[data-block=picks] [data-goods="${fried}"] input`).check()
+const bgcFrame = boss.frameLocator('iframe[data-test=frame]')
+await bgcFrame.locator(`[data-hm-section=picks] [data-hm=item][data-id="${fried}"]`).waitFor()
+await boss.waitForSelector('[data-test=draft-status].warn')
+await shot(boss, 'lsg12-editor-locked')
+await boss.click('[data-test=publish]')
+await boss.click('[data-test=chk-publish]')
+await boss.locator('[data-test=tpl-notice]').waitFor()
+const bgcLook = must(await api(boss, 'GET', `/merchant/branches/${bgcID}/themes`), 'BGC 店 looks').channels.find(c => c.channel === 'delivery')
+ok(bgcLook.hq === 'lock' && bgcLook.published.theme === 'starter' && bgcLook.published.sections.find(x => x.id === 'hello').settings.title === '全连锁同一个样子' &&
+  String(bgcLook.published.sections.find(x => x.id === 'picks').settings.items) === String(fried), `BGC 店's page: ${JSON.stringify(bgcLook.published)}`)
+const classic = await api(boss, 'PUT', `/merchant/branches/${bgcID}/themes/delivery`, { theme: 'classic', version: '', preset: 'red', settings: {}, sections: [] })
+ok(classic.status === 409 && classic.body?.error?.code === 'HQ_SETTING', `another look refused: ${JSON.stringify(classic)}`)
+await boss.goto(BASE + '/merchant/templates?tab=market&channel=delivery')
+await boss.locator('[data-test=market-locked]').waitFor()
+step('BGC 店 模板: 外卖页面“总部统一”, 没有“换模板”, 扫码点单还是自己的; 装修页没有配色和文字, 区块不能排和关, 推荐商品里挑了自己的招牌炒饭并发布; 接口换经典报 HQ_SETTING; 模板市场提示总部统一了')
 
 // ---- on a phone ----
 const phone = await signIn(OWNER, { width: 390, height: 844 })

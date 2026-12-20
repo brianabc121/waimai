@@ -33,7 +33,7 @@ const PermHQSettings = "hq.settings"
 // hqSettingKeys are the settings the head office can hand down, in the
 // page's order.
 var hqSettingKeys = []string{"tax", "service", "packaging", "min_order", "accept", "addon", "prep", "cook_target",
-	"kitchen_slow", "hours", "pay", "handoff_check", "assist"}
+	"kitchen_slow", "hours", "pay", "theme_delivery", "theme_qr", "theme_ipad", "handoff_check", "assist"}
 
 // SettingValue is one setting's value; each key uses its own fields:
 // tax rate_bp + inclusive; service rate_bp; packaging, min_order amount (in
@@ -42,19 +42,22 @@ var hqSettingKeys = []string{"tax", "service", "packaging", "min_order", "accept
 // methods turned off); assist on + when (the message assistant on or off,
 // and when it answers: instant, idle or closed; 第五批下②); handoff_check
 // on (the ticket checked before a delivery leaves,
-// docs/HANDOFF_CHECK_DESIGN.md §7).
+// docs/HANDOFF_CHECK_DESIGN.md §7); theme_delivery, theme_qr, theme_ipad
+// look (the store page's look on the way in, its picks left to each store:
+// store_themes_hq.go, docs/STORE_THEME_DESIGN.md §17.9).
 type SettingValue struct {
-	RateBP    *int    `json:"rate_bp,omitempty"`
-	Inclusive *bool   `json:"inclusive,omitempty"`
-	Amount    *int64  `json:"amount,omitempty"`
-	Minutes   *int    `json:"minutes,omitempty"`
-	Open      string  `json:"open,omitempty"`
-	Close     string  `json:"close,omitempty"`
-	Cash      *bool   `json:"cash,omitempty"`
-	Card      *bool   `json:"card,omitempty"`
-	Off       []int64 `json:"off,omitempty"`
-	On        *bool   `json:"on,omitempty"`
-	When      string  `json:"when,omitempty"`
+	RateBP    *int       `json:"rate_bp,omitempty"`
+	Inclusive *bool      `json:"inclusive,omitempty"`
+	Amount    *int64     `json:"amount,omitempty"`
+	Minutes   *int       `json:"minutes,omitempty"`
+	Open      string     `json:"open,omitempty"`
+	Close     string     `json:"close,omitempty"`
+	Cash      *bool      `json:"cash,omitempty"`
+	Card      *bool      `json:"card,omitempty"`
+	Off       []int64    `json:"off,omitempty"`
+	On        *bool      `json:"on,omitempty"`
+	When      string     `json:"when,omitempty"`
+	Look      *ThemeLook `json:"look,omitempty"`
 }
 
 func (v SettingValue) json() string {
@@ -120,6 +123,9 @@ func cleanSetting(key string, v SettingValue) (SettingValue, error) {
 	case "handoff_check":
 		out.On = ptr(v.On == nil || *v.On)
 	default:
+		if ch := themeKeyChannel(key); ch != "" {
+			return cleanThemeSetting(ch, v)
+		}
 		return bad("no such setting")
 	}
 	return out, nil
@@ -152,7 +158,7 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 		_ = json.Unmarshal(raw, &ps)
 	}
 	pay, _ := cleanSetting("pay", SettingValue{Cash: ps.Cash, Card: ps.Card, Off: ps.Off})
-	return map[string]SettingValue{
+	out := map[string]SettingValue{
 		"tax":           {RateBP: ptr(tax), Inclusive: ptr(incl)},
 		"service":       {RateBP: ptr(service)},
 		"packaging":     {Amount: ptr(pack)},
@@ -166,11 +172,21 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 		"pay":           pay,
 		"assist":        {On: ptr(assistOn), When: assistWhen},
 		"handoff_check": {On: ptr(handoffCheck)},
-	}, nil
+	}
+	for _, ch := range ThemeChannels {
+		if out[themeHQKey(ch)], err = storeThemeVal(ctx, q, branchID, ch); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
-// writeStoreSetting writes one handed-down setting into the store.
-func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key string, v SettingValue) error {
+// writeStoreSetting writes one handed-down setting into the store (mode:
+// lock or suggest).
+func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key, mode string, v SettingValue, actor Actor) error {
+	if ch := themeKeyChannel(key); ch != "" {
+		return writeStoreTheme(ctx, tx, branchID, ch, mode, v, actor)
+	}
 	var sql string
 	var args []any
 	switch key {
@@ -529,7 +545,8 @@ type HQSettingsPlan struct {
 // settings it now has and the head office last handed it). A suggestion the
 // store changed since is kept unless override; settings no longer in the
 // template are released; opening hours a licence does not allow are
-// skipped.
+// skipped, and so is a look whose template is not made for what the store
+// sells.
 func planSettings(ctx context.Context, q Querier, stores []HQSettingStore, tmpl map[string]hqTmpl, override bool) ([]HQSettingLine, error) {
 	lines := []HQSettingLine{}
 	for _, st := range stores {
@@ -576,6 +593,13 @@ func planSettings(ctx context.Context, q Querier, stores []HQSettingStore, tmpl 
 				if key == "hours" {
 					if err := checkLicenceHours(ctx, q, st.BranchID, t.Value.Open, t.Value.Close); err != nil {
 						ln.Action, ln.Why, ln.After = "skipped", "licence", ptr(now)
+					}
+				}
+				if themeKeyChannel(key) != "" {
+					if ok, err := themeFitsStore(ctx, q, st.BranchID, t.Value.Look); err != nil {
+						return nil, err
+					} else if !ok {
+						ln.Action, ln.Why, ln.After = "skipped", "kind", ptr(now)
 					}
 				}
 			}
@@ -720,6 +744,10 @@ func writeSettingsHandDown(ctx context.Context, tx pgx.Tx, merchantID int64, cur
 		Scan(&id); err != nil {
 		return 0, err
 	}
+	actor := Actor{Type: "staff", ID: by}
+	if by == 0 {
+		actor = Actor{Type: "system"}
+	}
 	touched := map[int64][]string{}
 	for _, l := range lines {
 		var before, after *string
@@ -735,7 +763,7 @@ func writeSettingsHandDown(ctx context.Context, tx pgx.Tx, merchantID int64, cur
 		}
 		switch l.Action {
 		case "set":
-			if err := writeStoreSetting(ctx, tx, l.BranchID, l.Key, *l.After); err != nil {
+			if err := writeStoreSetting(ctx, tx, l.BranchID, l.Key, l.Mode, *l.After, actor); err != nil {
 				return 0, err
 			}
 			touched[l.BranchID] = append(touched[l.BranchID], l.Key)
@@ -752,10 +780,6 @@ func writeSettingsHandDown(ctx context.Context, tx pgx.Tx, merchantID int64, cur
 				return 0, err
 			}
 		}
-	}
-	actor := Actor{Type: "staff", ID: by}
-	if by == 0 {
-		actor = Actor{Type: "system"}
 	}
 	for bid, keys := range touched {
 		if err := audit(ctx, tx, bid, 0, actor, "settings.hq_published", map[string]any{"publish_id": id, "keys": keys}); err != nil {

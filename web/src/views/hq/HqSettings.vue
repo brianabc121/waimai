@@ -11,7 +11,9 @@ import { currentHQ } from '../../session'
 import { hqErr } from '../../hqMenu'
 import { mark, markColor } from '../../hq'
 import { channelName } from '../../checkout'
-import { SETTING_GROUPS, fmtSetting } from '../../hqSettings'
+import { SETTING_GROUPS, fmtSetting, themeChannel } from '../../hqSettings'
+import { themeShot } from '../themes/catalog'
+import type { ThemeLook } from '../../types'
 import type { HQAssistFAQ, HQAssistFAQs, HQSettingLine, HQSettingRecord, HQSettings, HQSettingsPlan, SettingKey, SettingMode, SettingValue } from '../../hqSettings'
 import '../../hqSettings'
 import '../../assist' // the assistant's 立即接待 / 没人回复时接待 / 只在打烊时接待
@@ -27,12 +29,13 @@ interface FormRow {
   key: SettingKey; mode: SettingMode
   pct: number; inclusive: boolean; amount: number; minutes: number; open: string; close: string
   cash: boolean; card: boolean; off: number[]; on: boolean; when: 'instant' | 'idle' | 'closed'
+  look: ThemeLook | null
 }
 const form = ref<FormRow[]>([])
 function toForm(key: SettingKey, mode: SettingMode, v: SettingValue): FormRow {
   return { key, mode, pct: (v.rate_bp ?? 0) / 100, inclusive: !!v.inclusive, amount: toMajor(v.amount ?? 0), minutes: v.minutes ?? 0,
     open: v.open ?? '00:00', close: v.close ?? '00:00', cash: v.cash !== false, card: v.card !== false, off: [...(v.off ?? [])],
-    on: v.on !== false, when: v.when ?? 'instant' }
+    on: v.on !== false, when: v.when ?? 'instant', look: v.look ?? null }
 }
 function toValue(r: FormRow): SettingValue {
   switch (r.key) {
@@ -43,6 +46,7 @@ function toValue(r: FormRow): SettingValue {
     case 'pay': return { cash: r.cash, card: r.card, off: r.off }
     case 'assist': return { on: r.on, when: r.when }
     case 'handoff_check': return { on: r.on }
+    case 'theme_delivery': case 'theme_qr': case 'theme_ipad': return r.look ? { look: r.look } : {}
     default: return { minutes: r.minutes }
   }
 }
@@ -70,6 +74,20 @@ const MIN_RANGE: Partial<Record<SettingKey, [number, number]>> = { accept: [1, 1
 const WHEN = ['instant', 'idle', 'closed'] as const
 const modes = (k: SettingKey): SettingMode[] => k === 'hours' ? ['', 'suggest'] : ['', 'suggest', 'lock']
 function toggleOff(r: FormRow, id: number) { r.off = r.off.includes(id) ? r.off.filter(x => x !== id) : [...r.off, id] }
+// a look to hand down: the head office's (as saved), or one a store has now
+// (its picks left out by the server), "as this store has it"
+const lookKey = (l: ThemeLook | null | undefined) => l ? JSON.stringify(l) : ''
+function lookChoices(k: SettingKey) {
+  const out: { look: ThemeLook; label: string }[] = []
+  const saved = data.value?.rows.find(r => r.key === k)
+  const stores = spread(k).filter(s => s.value.look)
+  if (saved?.mode && saved.value.look && !stores.some(s => lookKey(s.value.look) === lookKey(saved.value.look)))
+    out.push({ look: saved.value.look, label: t('ls.st.v.theme_hq', { look: fmt(k, saved.value) }) })
+  for (const s of stores) out.push({ look: s.value.look!, label: t('ls.st.v.theme_as', { names: s.branches.map(nameOf).join('、'), look: fmt(k, s.value) }) })
+  return out
+}
+const lookAt = (k: SettingKey) => lookChoices(k).findIndex(c => lookKey(c.look) === lookKey(row(k).look))
+function pickLook(k: SettingKey, i: number) { row(k).look = lookChoices(k)[i]?.look ?? null }
 
 async function save() {
   busy.value = true; error.value = ''; notice.value = ''
@@ -172,6 +190,7 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
     <template v-if="data && form.length">
       <section v-for="g in SETTING_GROUPS" :key="g.id" class="ox-panel flush" :data-group="g.id">
         <h2 class="st-h">{{ t('ls.st.g.' + g.id) }}</h2>
+        <p v-if="g.id === 'theme'" class="muted small st-pad">{{ t('ls.st.theme_how') }}</p>
         <div class="ox-scroll">
           <table class="data st-table">
             <thead><tr><th>{{ t('ls.st.c.setting') }}</th><th>{{ t('ls.st.c.mode') }}</th><th>{{ t('ls.st.c.value') }}</th><th>{{ t('ls.st.c.now') }}</th></tr></thead>
@@ -180,7 +199,8 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
                 <td :data-label="t('ls.st.c.setting')"><b>{{ t('ls.st.k.' + k) }}</b>
                   <div v-if="k === 'hours'" class="muted small">{{ t('ls.st.hours_hint') }}</div>
                   <div v-if="k === 'assist'" class="muted small">{{ t('ls.st.assist_hint') }}</div>
-                  <div v-if="k === 'handoff_check'" class="muted small">{{ t('ls.st.handoff_hint') }}</div></td>
+                  <div v-if="k === 'handoff_check'" class="muted small">{{ t('ls.st.handoff_hint') }}</div>
+                  <div v-if="themeChannel(k)" class="muted small">{{ t('ls.st.theme_hint') }}</div></td>
                 <td :data-label="t('ls.st.c.mode')">
                   <div class="seg" role="radiogroup">
                     <button v-for="m in modes(k)" :key="m" type="button" :class="{ on: row(k).mode === m, lock: m === 'lock' }" :data-mode="m || 'none'"
@@ -213,6 +233,13 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
                       </select>
                     </div>
                     <label v-else-if="k === 'handoff_check'" class="check"><input v-model="row(k).on" type="checkbox" data-f="on" />{{ t('ls.st.v.on') }}</label>
+                    <div v-else-if="themeChannel(k)" class="st-look">
+                      <img v-if="row(k).look && themeShot(row(k).look!.theme)" :src="themeShot(row(k).look!.theme)" alt="" class="st-shot" :class="themeChannel(k)" />
+                      <select :value="lookAt(k)" data-f="look" @change="pickLook(k, Number(($event.target as HTMLSelectElement).value))">
+                        <option v-if="lookAt(k) < 0" :value="-1" disabled>—</option>
+                        <option v-for="(c, i) in lookChoices(k)" :key="i" :value="i">{{ c.label }}</option>
+                      </select>
+                    </div>
                     <label v-else class="inl"><input v-model.number="row(k).minutes" type="number" :min="MIN_RANGE[k]?.[0]" :max="MIN_RANGE[k]?.[1]" data-f="minutes" />{{ t('ls.st.v.min', { n: '' }).trim() }}</label>
                   </fieldset>
                 </td>
@@ -338,9 +365,13 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
 .st-val { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
 .st-val input[type=number] { width: 90px; }
 .st-val .inl { display: inline-flex; align-items: center; gap: 6px; }
+.st-look { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.st-look select { max-width: 100%; min-width: 0; }
+.st-shot { width: 36px; height: 72px; object-fit: cover; object-position: top; border-radius: 6px; border: 2px solid #1f2328; flex: none; }
+.st-shot.ipad { width: 72px; height: 48px; }
 .st-pay { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .seg { display: inline-flex; border: 1px solid #e3d6c4; border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; background: #fff; padding: 5px 10px; font-size: 13px; cursor: pointer; color: #6b5444; }
+.seg button { border: 0; background: #fff; padding: 5px 10px; font-size: 13px; cursor: pointer; color: #6b5444; white-space: nowrap; }
 .seg button + button { border-left: 1px solid #e3d6c4; }
 .seg button.on { background: #f6ead6; color: #2f1810; font-weight: 600; }
 .seg button.on.lock { background: #8b1e1e; color: #fff; }

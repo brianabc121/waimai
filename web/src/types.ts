@@ -165,7 +165,10 @@ export interface ThemeLook { theme: string; version: string; preset: string; set
 // language, by "<setting>" on the page and "<block>.<setting>" in a block
 export interface StoreTheme { key: string; version: string; preset: string; tokens: Record<string, string | number>; settings: Record<string, unknown>; sections: ThemeSection[]
   texts_tr?: Record<string, string> }
-export interface ChannelTheme { channel: Channel; brand_id: number; own: boolean; published: ThemeLook; draft: ThemeLook | null; published_at: string | null }
+// hq: a chain's head office hands the store's look down, locked (only the
+// store's picks are its own) or suggested (store_themes_hq.go)
+export interface ChannelTheme { channel: Channel; brand_id: number; own: boolean; published: ThemeLook; draft: ThemeLook | null; published_at: string | null
+  hq?: 'lock' | 'suggest' }
 // a setting of the page or of a block (docs/STORE_THEME_API.md §6.2): max is a
 // number's most, the longest words, the most goods
 export type ThemeSettingType = 'select' | 'text' | 'textarea' | 'toggle' | 'number' | 'items' | 'category' | 'media'

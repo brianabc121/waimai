@@ -9,21 +9,23 @@
 // store has less of than the template is made for is only said. Three tabs
 // (mockup 05): 整体 the colours and the page's settings; 区块 the blocks
 // (SectionsPanel), the one open shown in the preview and a click on one in
-// the preview opening it; 文字 the owner's words (WordsPanel).
+// the preview opening it; 文字 the owner's words (WordsPanel). A look the
+// chain's head office locks (ChannelTheme.hq, §17.9) keeps all that; the
+// store picks only the goods, category and pictures in it.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, get, post, put } from '../../api'
 import { locale, t, whenText } from '../../i18n'
 import { session } from '../../session'
 import type { Channel, ChannelTheme, Storefront, ThemeCheck, ThemeDef, ThemeFinding, ThemeLook, ThemePreview, ThemeSection } from '../../types'
-import { blockName, optionName, ownerTokens, presetName, schemeName, settingName, themeName, tokenValue } from './catalog'
+import { blockName, optionName, ownerTokens, presetName, schemeName, settingName, themeErr, themeName, tokenValue } from './catalog'
 import { devicesFor, firstDevice, type Device } from './frame'
 import ThemeFrame from './ThemeFrame.vue'
 import ThemeQr from './ThemeQr.vue'
 import SectionsPanel from './SectionsPanel.vue'
 import SettingField from './SettingField.vue'
 import { stockOf, type Stock } from './stock'
-import { cleanLook, DENSITIES, fullSections, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, type OwnerToken } from './themeLook'
+import { cleanLook, DENSITIES, fullSections, isPick, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, type OwnerToken } from './themeLook'
 import WordsPanel from './WordsPanel.vue'
 
 const props = defineProps<{ channel: Channel }>()
@@ -88,7 +90,7 @@ onMounted(async () => {
     void runCheck()
     preview.value = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
     void loadStock()
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
 })
 
 // ---- the draft keeps itself ----
@@ -117,7 +119,7 @@ async function save() {
     draft.value = sameLook(l, published.value) ? null : l
     savedAt.value = new Date().toISOString()
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
   saving.value = false
   void runCheck()
 }
@@ -143,7 +145,9 @@ const frameTheme = computed(() => def.value && look.value ? storeThemeOf(def.val
 const tab = ref<'whole' | 'blocks' | 'words'>('whole')
 const hasBlocks = computed(() => !!def.value?.sections?.length)
 const wordy = (type: string) => type === 'text' || type === 'textarea'
-const hasWords = computed(() => !!def.value && (def.value.settings.some(s => wordy(s.type)) || (def.value.sections ?? []).some(k => k.settings.some(s => wordy(s.type)))))
+// the head office locks this look: only the store's picks are its own
+const locked = computed(() => ct.value?.hq === 'lock')
+const hasWords = computed(() => !locked.value && !!def.value && (def.value.settings.some(s => wordy(s.type)) || (def.value.sections ?? []).some(k => k.settings.some(s => wordy(s.type)))))
 // the block open on the left, shown in the preview
 const selected = ref('')
 const focus = computed(() => {
@@ -222,7 +226,7 @@ const needs = computed(() => (dlg.check?.findings ?? []).filter(f => f.rule === 
 async function askPublish() {
   Object.assign(dlg, { open: true, busy: true, check: null })
   notice.value = ''
-  try { await flush(); dlg.check = await post<ThemeCheck>(`${base}/check${brandQ}`, clean()) } catch (e) { error.value = (e as Error).message; dlg.open = false }
+  try { await flush(); dlg.check = await post<ThemeCheck>(`${base}/check${brandQ}`, clean()) } catch (e) { error.value = themeErr(e); dlg.open = false }
   dlg.busy = false
 }
 async function useSuggest(f: ThemeFinding) {
@@ -240,7 +244,7 @@ async function publish() {
     notice.value = t('tm.ed.published')
   } catch (e) {
     if (e instanceof ApiError && e.code === 'THEME_CONTRAST' && dlg.check) dlg.check = { ...dlg.check, ok: false, findings: e.details as ThemeFinding[] }
-    else { error.value = (e as Error).message; dlg.open = false }
+    else { error.value = themeErr(e); dlg.open = false }
   }
   dlg.busy = false
 }
@@ -253,14 +257,14 @@ async function discard() {
     await load()
     take(ct.value!.published)
     savedAt.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
 }
 const qr = ref<ThemePreview | null>(null)
 async function openQr() {
   try {
     await flush()
     qr.value = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
 }
 
 const title = computed(() => t('ch.' + props.channel))
@@ -295,11 +299,13 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
           <button v-if="hasBlocks" role="tab" :class="{ on: tab === 'blocks' }" :aria-selected="tab === 'blocks'" data-tab="blocks" @click="tab = 'blocks'">{{ t('tm.ed.blocks') }}</button>
           <button v-if="hasWords" role="tab" :class="{ on: tab === 'words' }" :aria-selected="tab === 'words'" data-tab="words" @click="tab = 'words'">{{ t('tm.ed.words') }}</button>
         </div>
+        <p v-if="locked" class="small note hq" style="margin:0" data-test="hq-locked">{{ t('tm.hq.lock_editor') }}</p>
         <SectionsPanel v-if="tab === 'blocks' && hasBlocks" :def="def" :sections="look.sections" :channel="channel" :selected="selected" :stock="stock"
-          @change="setSections" @select="id => selected = id" />
+          :locked="locked" @change="setSections" @select="id => selected = id" />
         <WordsPanel v-else-if="tab === 'words' && hasWords" :def="def" :look="look" :channel="channel" :base="`/merchant/branches/${bid}`" :scope="wordsScope"
           :title="t('tm.wd.title', { channel: title })" @page="setSetting" @block="setBlockSetting" @show="id => selected = id" />
         <template v-else>
+        <template v-if="!locked">
         <p v-if="!offered.length" class="small muted note" style="margin:0" data-test="no-tokens">{{ t('tm.ed.no_tokens') }}</p>
         <section v-if="colours.length">
           <h3>{{ t('tm.ed.scheme') }}</h3>
@@ -341,14 +347,15 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
             <button v-for="d in DENSITIES" :key="d" :class="{ on: tokens.density === d }" :data-density="d" @click="setToken('density', d)">{{ tokenValue('density', d) }}</button>
           </div>
         </section>
+        </template>
         <section v-if="def.settings.length">
           <h3>{{ t('tm.ed.page') }}</h3>
           <SettingField v-for="s in def.settings" :key="s.id" :setting="s" :value="settingOf(s.id)" :name="settingName(def.key, s.id)"
-            :option="o => optionName(look!.theme, s.id, o)" :stock="stock" @set="v => setSetting(s.id, v)" />
+            :option="o => optionName(look!.theme, s.id, o)" :stock="stock" :disabled="locked && !isPick(s)" @set="v => setSetting(s.id, v)" />
         </section>
         <p class="small muted" style="margin:0">{{ t('tm.ed.pics') }}
           <router-link :to="{ path: '/merchant/settings', hash: '#set-pictures' }">{{ t('tm.ed.pics_go') }} ›</router-link></p>
-        <p class="small muted note" style="margin:0">{{ t('tm.ed.rules') }}</p>
+        <p v-if="!locked" class="small muted note" style="margin:0">{{ t('tm.ed.rules') }}</p>
         </template>
       </div>
 
@@ -418,6 +425,7 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
 .chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-family: ui-monospace, monospace; }
 input[type=range] { width: 100%; }
 .note { background: #fdf6e3; border-radius: 8px; padding: 8px 10px; }
+.note.hq { background: #fbeaea; color: #7a1d1d; }
 .modal-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); display: flex; align-items: center; justify-content: center; z-index: 300; padding: 16px; }
 .modal { width: 100%; max-width: 560px; max-height: calc(100vh - 32px); overflow: auto; gap: 12px; }
 .what { display: flex; flex-direction: column; gap: 6px; }

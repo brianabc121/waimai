@@ -418,9 +418,11 @@ func (a *App) CheckTheme(ctx context.Context, branchID, brandID int64, channel s
 const themeHistoryKept = 20
 
 // publishLook makes a look live on a channel and keeps it in the history.
-// restoredFrom: the look is one published before, gone back to; the draft
-// being worked on is then left alone.
-func publishLook(ctx context.Context, tx pgx.Tx, branchID, brandID int64, channel string, l ThemeLook, actor Actor, restoredFrom int64) error {
+// restoredFrom: the look is one published before, gone back to. keepDraft:
+// the draft being worked on is left alone (gone back to, or a head office's
+// suggestion handed down); else it is the look published and goes.
+func publishLook(ctx context.Context, tx pgx.Tx, branchID, brandID int64, channel string, l ThemeLook, actor Actor, restoredFrom int64,
+	keepDraft bool) error {
 	// the platform may have changed since the look was saved
 	if err := l.normalize(channel); err != nil {
 		return err
@@ -435,7 +437,7 @@ func publishLook(ctx context.Context, tx pgx.Tx, branchID, brandID int64, channe
 		by = nullID(actor.ID)
 	}
 	setDraft := "draft = NULL,"
-	if restoredFrom > 0 {
+	if keepDraft {
 		setDraft = ""
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO store_themes (branch_id, brand_id, channel, published, published_at, published_by)
@@ -518,6 +520,9 @@ func (a *App) RestoreTheme(ctx context.Context, branchID, brandID int64, channel
 		if err != nil {
 			return err
 		}
+		if err := lockThemeHQ(ctx, tx, branchID, brandID); err != nil {
+			return err
+		}
 		var raw []byte
 		err = tx.QueryRow(ctx, `SELECT look FROM store_theme_history WHERE id=$1 AND branch_id=$2 AND brand_id=$3 AND channel=$4`,
 			historyID, branchID, brandID, channel).Scan(&raw)
@@ -538,7 +543,10 @@ func (a *App) RestoreTheme(ctx context.Context, branchID, brandID int64, channel
 		if err := l.normalize(channel); err != nil {
 			return Err(http.StatusConflict, "THEME_GONE", "the platform no longer has this template, version or colour scheme")
 		}
-		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, historyID)
+		if err := checkThemeLock(ctx, tx, branchID, brandID, channel, l); err != nil {
+			return err
+		}
+		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, historyID, true)
 	})
 	if err == nil {
 		err = a.translateLook(ctx, branchID)

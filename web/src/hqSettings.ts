@@ -5,17 +5,23 @@
 // pages read, and how a setting's value reads.
 import { extend, money, t } from './i18n'
 import { channelName } from './checkout'
-import type { PayChannel } from './types'
+import type { PayChannel, ThemeLook } from './types'
+import { schemeName, themeName } from './views/themes/catalog'
 
 export type SettingKey = 'tax' | 'service' | 'packaging' | 'min_order' | 'accept' | 'addon' | 'prep' | 'cook_target' | 'kitchen_slow' | 'hours' | 'pay' | 'assist'
-  | 'handoff_check'
+  | 'handoff_check' | 'theme_delivery' | 'theme_qr' | 'theme_ipad'
 export type SettingMode = '' | 'lock' | 'suggest'
 export interface SettingValue {
   rate_bp?: number; inclusive?: boolean; amount?: number; minutes?: number; open?: string; close?: string
   cash?: boolean; card?: boolean; off?: number[]
   // assist (第五批下②): the message assistant on, and when it answers
   on?: boolean; when?: 'instant' | 'idle' | 'closed'
+  // theme_delivery, theme_qr, theme_ipad (店铺模板第二批下): the store page's
+  // look on the way in, without the stores' own goods, category and pictures
+  look?: ThemeLook
 }
+export const THEME_KEYS = ['theme_delivery', 'theme_qr', 'theme_ipad'] as const
+export const themeChannel = (k: SettingKey) => k.startsWith('theme_') ? k.slice(6) as 'delivery' | 'qr' | 'ipad' : null
 export interface HQSettingRow { key: SettingKey; mode: SettingMode; value: SettingValue; stores: { value: SettingValue; branches: number[] }[] }
 export interface HQSettingStore { branch_id: number; name: string; currency: string; in: boolean }
 export interface HQSettingPublish { id: number; at: string; by: string; stores: number; changed: number; override: boolean; for_branch: number | null; for_name: string }
@@ -37,6 +43,7 @@ export const SETTING_GROUPS: { id: string; keys: SettingKey[] }[] = [
   { id: 'timing', keys: ['accept', 'addon', 'prep', 'cook_target', 'kitchen_slow'] },
   { id: 'hours', keys: ['hours'] },
   { id: 'pay', keys: ['pay'] },
+  { id: 'theme', keys: [...THEME_KEYS] },
   { id: 'delivery', keys: ['handoff_check'] },
   { id: 'assist', keys: ['assist'] },
 ]
@@ -60,6 +67,8 @@ export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, 
     }
     case 'assist': return v.on === false ? t('ls.st.v.off') : t('ls.st.v.w.' + (v.when || 'instant'))
     case 'handoff_check': return t(v.on === false ? 'ls.st.v.off' : 'ls.st.v.on')
+    case 'theme_delivery': case 'theme_qr': case 'theme_ipad':
+      return v.look ? `${themeName(v.look.theme)} · ${schemeName(v.look.theme, v.look.preset, themeChannel(key)!)}` : '—'
     default: return t('ls.st.v.min', { n: v.minutes ?? 0 })
   }
 }
@@ -150,6 +159,16 @@ extend({
   'ls.st.g.delivery': ['配送', 'Delivery'],
   'ls.st.k.handoff_check': ['出发前核对订单号', 'Check the order no. before leaving'],
   'ls.st.handoff_hint': ['骑手和店员交单前输入小票上订单编号的后 3 位，防拿错单', 'Riders and staff type the last 3 digits of the order number on the ticket before a delivery leaves, so no bag goes to the wrong door'],
+  // 店铺模板第二批下 (docs/STORE_THEME_DESIGN.md §17.9)
+  'ls.st.g.theme': ['店铺页面模板', 'The store page\'s template'],
+  'ls.st.k.theme_delivery': ['外卖页面', 'Delivery page'],
+  'ls.st.k.theme_qr': ['扫码点单页面', 'Table QR menu'],
+  'ls.st.k.theme_ipad': ['平板点单页面', 'Table tablet'],
+  'ls.st.theme_hint': ['模板、配色和区块统一；各区块放哪些商品、分类和图片还是各店自己挑', 'The template, colours and blocks for every store; the goods, category and pictures in them stay each store\'s'],
+  'ls.st.theme_how': ['先在一家店的“店铺装修 → 模板”装修好、发布，再在这里选“照这家店的样子”。', 'Design and publish the look at one store (Store design → Templates), then pick “As this store has it” here.'],
+  'ls.st.v.theme_as': ['照 {names} 的样子：{look}', 'As {names}: {look}'],
+  'ls.st.v.theme_hq': ['总部定的：{look}', 'The head office\'s: {look}'],
+  'ls.st.why.kind': ['这套模板不适合这家店卖的东西', 'the template is not made for what this store sells'],
   'ls.st.assist_hint': ['店铺自己的问答、名字、开场白还是各店自己写', 'Each store keeps its own questions, name and first sentence'],
   'ls.af.title': ['总部通用问答', 'Questions for every store'],
   'ls.af.sub': ['写一次，各店的消息助手都会用（和店铺自己的问答一起）。保存就生效，不用下发；门店改不了。', 'Written once, every store\'s assistant answers from them as well as from the store\'s own. They work once saved, with no hand-down; the stores cannot change them.'],

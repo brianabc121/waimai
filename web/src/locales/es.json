@@ -17726,5 +17726,22 @@
  "tm.wd.hint":"Todos los textos que puedes escribir en esta página. Escríbelos en un solo idioma: al publicarlos se traducen para los clientes; «Idiomas» permite verlos y cambiarlos.",
  "tm.wd.title":"Textos de la página de la tienda · {channel}",
  "tm.wd.off":"bloque desactivado",
- "tm.wd.later":"Los textos recién cambiados se traducen al publicar."
+ "tm.wd.later":"Los textos recién cambiados se traducen al publicar.",
+ "ls.st.g.theme":"Plantilla de la página de la tienda",
+ "ls.st.k.theme_delivery":"Página de entrega",
+ "ls.st.k.theme_qr":"Menú QR de mesa",
+ "ls.st.k.theme_ipad":"Tableta de mesa",
+ "ls.st.theme_hint":"La plantilla, los colores y los bloques para todas las tiendas; los productos, la categoría y las imágenes de los bloques los elige cada tienda",
+ "ls.st.theme_how":"Diseña y publica primero en una tienda (Diseño de tienda → Plantillas) y luego elige aquí “Como esta tienda”.",
+ "ls.st.v.theme_as":"Como {names}: {look}",
+ "ls.st.v.theme_hq":"La de la sede: {look}",
+ "ls.st.why.kind":"la plantilla no está hecha para lo que vende esta tienda",
+ "tm.hq.lock":"Fijada por la sede",
+ "tm.hq.suggest":"Sugerida por la sede",
+ "tm.hq.lock_card":"La sede fija aquí la plantilla y los colores, no se pueden cambiar; los productos, la categoría y las imágenes de los bloques los sigues eligiendo tú.",
+ "tm.hq.suggest_card":"La sede sugirió este diseño; puedes cambiarlo y tus cambios se conservan en su próximo envío.",
+ "tm.hq.lock_editor":"La sede fija la plantilla, los colores y los bloques: aquí solo eliges los productos, la categoría y las imágenes de los bloques. Para lo demás, habla con la sede.",
+ "tm.hq.lock_market":"La sede fija la plantilla de “{channel}”: puedes mirar, pero no cambiarla. Si te gusta alguna, díselo a la sede.",
+ "tm.hq.lock_use":"Fijada por la sede",
+ "tm.e.HQ_SETTING":"La sede fija este diseño: solo puedes elegir los productos, la categoría y las imágenes de los bloques"
 }

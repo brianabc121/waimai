@@ -316,8 +316,13 @@ type translateJob struct {
 // QueueTranslate asks for the store's menu to be translated a few seconds
 // from now. Saves in quick succession share one job.
 func (a *App) QueueTranslate(ctx context.Context, branchID int64, force bool) error {
+	return queueTranslate(ctx, a.DB, branchID, force)
+}
+
+// queueTranslate is QueueTranslate in a transaction of the caller's.
+func queueTranslate(ctx context.Context, q Querier, branchID int64, force bool) error {
 	p, _ := json.Marshal(translateJob{BranchID: branchID, Force: force})
-	_, err := a.DB.Exec(ctx, `INSERT INTO jobs (kind, payload, run_at)
+	_, err := q.Exec(ctx, `INSERT INTO jobs (kind, payload, run_at)
 		SELECT 'translate_menu', $1::jsonb, now() + interval '3 seconds'
 		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind='translate_menu' AND status='pending' AND attempts=0
 			AND payload = $1::jsonb)`, p)

@@ -17728,5 +17728,22 @@
 "tm.wd.hint":"頁面上能寫的字都在這裡，寫一種語言就行。釋出以後平臺自動翻成顧客的語言，點“多語言”看和改。",
 "tm.wd.title":"店鋪頁的字 · {channel}",
 "tm.wd.off":"區塊關著",
-"tm.wd.later":"剛改的字要釋出以後才翻譯。"
+"tm.wd.later":"剛改的字要釋出以後才翻譯。",
+"ls.st.g.theme":"店鋪頁面模板",
+"ls.st.k.theme_delivery":"外賣頁面",
+"ls.st.k.theme_qr":"掃碼點單頁面",
+"ls.st.k.theme_ipad":"平板點單頁面",
+"ls.st.theme_hint":"模板、配色和區塊統一；各區塊放哪些商品、分類和圖片還是各店自己挑",
+"ls.st.theme_how":"先在一家店的“店鋪裝修 → 模板”裝修好、釋出，再在這裡選“照這家店的樣子”。",
+"ls.st.v.theme_as":"照 {names} 的樣子：{look}",
+"ls.st.v.theme_hq":"總部定的：{look}",
+"ls.st.why.kind":"這套模板不適合這家店賣的東西",
+"tm.hq.lock":"總部統一",
+"tm.hq.suggest":"總部建議",
+"tm.hq.lock_card":"總部統一了這個入口的模板和配色，不能換；區塊裡放哪些商品、分類和圖片還是你自己挑。",
+"tm.hq.suggest_card":"這是總部建議的樣子，你可以改；總部下次下發時，你改過的會保留。",
+"tm.hq.lock_editor":"總部統一了模板、配色和區塊，這裡只能挑區塊裡放的商品、分類和圖片。要改別的請找總部。",
+"tm.hq.lock_market":"總部統一了“{channel}”的模板，不能換；可以看看，有喜歡的告訴總部。",
+"tm.hq.lock_use":"總部統一了，不能換",
+"tm.e.HQ_SETTING":"總部統一了這個入口的模板和配色，只能挑區塊裡放的商品、分類和圖片"
 }

@@ -327,8 +327,12 @@ type ChannelTheme struct {
 	Channel string `json:"channel"`
 	// BrandID: 0 is the store; Own says a brand has a look of its own
 	// published, else it shows the store's.
-	BrandID     int64      `json:"brand_id"`
-	Own         bool       `json:"own"`
+	BrandID int64 `json:"brand_id"`
+	Own     bool  `json:"own"`
+	// HQ: the chain's head office hands the store's look down, locked
+	// (lock: only the store's picks are its own) or suggested (suggest);
+	// "" the store's own (store_themes_hq.go)
+	HQ          string     `json:"hq,omitempty"`
 	Published   ThemeLook  `json:"published"`
 	Draft       *ThemeLook `json:"draft"`
 	PublishedAt *time.Time `json:"published_at"`
@@ -368,9 +372,15 @@ func (a *App) StoreThemes(ctx context.Context, branchID, brandID int64) ([]Chann
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	hq := map[string]string{}
+	if brandID == 0 {
+		if hq, err = themeHQModes(ctx, a.DB, branchID); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]ChannelTheme, 0, len(ThemeChannels))
 	for _, ch := range ThemeChannels {
-		ct := ChannelTheme{Channel: ch, BrandID: brandID, Published: DefaultLook(ch)}
+		ct := ChannelTheme{Channel: ch, BrandID: brandID, Published: DefaultLook(ch), HQ: hq[ch]}
 		s, ok := own[ch]
 		ct.Own = ok && s.pub != nil
 		if !ct.Own {
@@ -401,7 +411,9 @@ func (a *App) StoreThemes(ctx context.Context, branchID, brandID int64) ([]Chann
 
 // SaveThemeDraft keeps a draft of one channel's look. Guests keep seeing the
 // published look until PublishTheme. A template not made for all the store
-// sells (a goods-only one for a store that takes bookings) is refused.
+// sells (a goods-only one for a store that takes bookings) is refused, and
+// so is a look the head office locks, but for the store's picks
+// (checkThemeLock).
 func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, channel string, l ThemeLook) error {
 	if err := validThemeChannel(channel); err != nil {
 		return err
@@ -419,6 +431,9 @@ func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, chann
 	}
 	if d, _ := themeDef(l.Theme); !d.covers(themeKindsOf(b)) {
 		return Err(422, "THEME_KIND", "this template is not made for what the store sells")
+	}
+	if err := checkThemeLock(ctx, a.DB, branchID, brandID, channel, l); err != nil {
+		return err
 	}
 	draft, _ := json.Marshal(l)
 	_, err = a.DB.Exec(ctx, `INSERT INTO store_themes (branch_id, brand_id, channel, draft) VALUES ($1,$2,$3,$4)
@@ -453,6 +468,9 @@ func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel
 		if err != nil {
 			return err
 		}
+		if err := lockThemeHQ(ctx, tx, branchID, brandID); err != nil {
+			return err
+		}
 		var draft []byte
 		err = tx.QueryRow(ctx, `SELECT draft FROM store_themes WHERE branch_id=$1 AND brand_id=$2 AND channel=$3 FOR UPDATE`,
 			branchID, brandID, channel).Scan(&draft)
@@ -465,7 +483,13 @@ func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel
 		if err := json.Unmarshal(draft, &l); err != nil {
 			return err
 		}
-		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, 0)
+		if err := l.normalize(channel); err != nil {
+			return err
+		}
+		if err := checkThemeLock(ctx, tx, branchID, brandID, channel, l); err != nil {
+			return err
+		}
+		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, 0, false)
 	})
 	if err == nil {
 		err = a.translateLook(ctx, branchID)

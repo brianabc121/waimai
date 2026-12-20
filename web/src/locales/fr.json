@@ -17726,5 +17726,22 @@
  "tm.wd.hint":"Tous les textes que vous pouvez écrire sur cette page. Écrivez-les dans une seule langue : une fois publiés, ils sont traduits pour les clients ; « Langues » permet de les voir et de les modifier.",
  "tm.wd.title":"Textes de la page boutique · {channel}",
  "tm.wd.off":"bloc désactivé",
- "tm.wd.later":"Les textes modifiés sont traduits une fois publiés."
+ "tm.wd.later":"Les textes modifiés sont traduits une fois publiés.",
+ "ls.st.g.theme":"Modèle de la page boutique",
+ "ls.st.k.theme_delivery":"Page de livraison",
+ "ls.st.k.theme_qr":"Menu QR de table",
+ "ls.st.k.theme_ipad":"Tablette de table",
+ "ls.st.theme_hint":"Le modèle, les couleurs et les blocs pour toutes les boutiques ; les produits, la catégorie et les images des blocs restent au choix de chaque boutique",
+ "ls.st.theme_how":"Concevez et publiez d’abord dans une boutique (Décoration → Modèles), puis choisissez ici « Comme cette boutique ».",
+ "ls.st.v.theme_as":"Comme {names} : {look}",
+ "ls.st.v.theme_hq":"Celui du siège : {look}",
+ "ls.st.why.kind":"le modèle n’est pas fait pour ce que vend cette boutique",
+ "tm.hq.lock":"Fixé par le siège",
+ "tm.hq.suggest":"Suggéré par le siège",
+ "tm.hq.lock_card":"Le siège fixe ici le modèle et les couleurs, impossible de les changer ; vous choisissez toujours les produits, la catégorie et les images des blocs.",
+ "tm.hq.suggest_card":"Le siège a suggéré ce look ; vous pouvez le modifier et vos changements seront gardés au prochain envoi.",
+ "tm.hq.lock_editor":"Le siège fixe le modèle, les couleurs et les blocs : ici vous ne choisissez que les produits, la catégorie et les images des blocs. Pour le reste, voyez avec le siège.",
+ "tm.hq.lock_market":"Le siège fixe le modèle de « {channel} » : vous pouvez regarder, pas le changer. Si l’un vous plaît, dites-le au siège.",
+ "tm.hq.lock_use":"Fixé par le siège",
+ "tm.e.HQ_SETTING":"Le siège fixe ce look : vous ne choisissez que les produits, la catégorie et les images des blocs"
 }
