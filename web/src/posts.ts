@@ -39,7 +39,9 @@ export interface PostIn {
   // also to the plaza of the store's city (§7.5)
   plaza: boolean
 }
-export interface CommunityMe { handle: string; nickname: string; avatar: boolean; age_ok: boolean; rules_ok: boolean; has_order: boolean; muted_until?: string; off: boolean; level: string; age_min: number; age_said?: number; paused?: boolean }
+export interface CommunityMe { handle: string; nickname: string; avatar: boolean; age_ok: boolean; rules_ok: boolean; has_order: boolean; muted_until?: string; off: boolean; level: string; age_min: number; age_said?: number; paused?: boolean
+  // the line and the cover of their page, and how many more changes of the line 7 days allow (docs/PROFILE_MOMENTS_DESIGN.md §6.2)
+  bio?: string; cover?: string; bio_left?: number }
 export interface ModAction {
   id: number; kind: string; target_kind: string; target_id: number; excerpt: string; rule: number; auto: boolean
   until?: string; forever?: boolean; days: number; removed: number; note?: string; at: string; lifted?: boolean

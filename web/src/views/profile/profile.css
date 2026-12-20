@@ -1,0 +1,67 @@
+/* The cards a picture opens and the pieces they share
+   (docs/PROFILE_MOMENTS_DESIGN.md §5, mockups 02 and 04). */
+.pf-mask { position: fixed; inset: 0; z-index: 65; background: rgba(30, 14, 8, .42); display: flex; align-items: flex-end; justify-content: center; }
+.pf-sheet { position: relative; width: 100%; max-width: 480px; max-height: 88vh; overflow-y: auto; background: var(--paper); color: var(--ink);
+  border-radius: 18px 18px 0 0; padding: 10px 20px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 24px rgba(60, 25, 10, .18); }
+.pf-grip { display: block; width: 40px; height: 4px; border-radius: 2px; background: #dccbb5; margin: 0 auto 10px; }
+.pf-x { position: absolute; inset-inline-end: 10px; top: 10px; width: 36px; height: 36px; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 50%; }
+.pf-x:hover { background: rgba(0, 0, 0, .05); }
+@media (min-width: 768px) {
+  .pf-mask { align-items: center; }
+  .pf-sheet { border-radius: 18px; padding-bottom: 20px; box-shadow: 0 12px 40px rgba(60, 25, 10, .25); }
+  .pf-grip { display: none; }
+}
+
+/* who: the picture, the name and the lines under it */
+.pf-who { display: flex; align-items: center; gap: 14px; padding: 6px 40px 4px 0; min-width: 0; }
+[dir="rtl"] .pf-who { padding: 6px 0 4px 40px; }
+.pf-ava { width: 64px; height: 64px; flex: none; border-radius: 50%; overflow: hidden; display: grid; place-items: center; color: #fff; font-size: 26px; font-weight: 600; background: #8e5aa8; }
+.pf-ava.sq { border-radius: 16px; background: var(--red); }
+.pf-ava img { width: 100%; height: 100%; object-fit: cover; }
+/* the same colours as the picture in the group's chat (GroupBubble.vue), so the card is plainly the one tapped */
+.pf-ava.t0 { background: #6f8f3a; } .pf-ava.t1 { background: #2f6ea3; } .pf-ava.t2 { background: #b4584a; }
+.pf-ava.t3 { background: #8a6a2b; } .pf-ava.t4 { background: #5d6fa8; } .pf-ava.t5 { background: #3f8a7a; }
+.pf-ava.official { background: #d9531e; }
+.pf-ava.rider { background: #3d6b5a; }
+.pf-nm { display: grid; gap: 3px; min-width: 0; }
+.pf-nm b { font-size: 19px; font-weight: 600; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pf-nm b > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-nm small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-nm .star { color: #c4541d; font-weight: 600; }
+.pf-nm .on { color: #2f7a4a; }
+
+.pf-bio { margin: 12px 0 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 14px; overflow-wrap: anywhere; }
+
+/* the last posts as squares */
+.pf-strip { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 4px 0; border: 0; background: none; width: 100%; text-align: start; cursor: pointer; color: inherit; font: inherit; }
+.pf-strip .lb { flex: none; width: 66px; display: grid; gap: 2px; }
+.pf-strip .lb b { font-size: 14px; font-weight: 500; }
+.pf-strip .lb small { color: var(--muted); font-size: 12px; }
+.pf-thumbs { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; min-width: 0; }
+.pf-th { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: #efe3d1; display: block; }
+.pf-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pf-th .tx { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; padding: 4px 5px; font-size: 11px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.pf-th .play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
+.pf-th .play i { width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .45); display: grid; place-items: center; font-style: normal; font-size: 11px; }
+.pf-strip .go { flex: none; color: var(--muted); }
+.pf-none { color: var(--muted); font-size: 13px; }
+
+.pf-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 16px; min-height: 46px; border-radius: 12px; border: 0; background: var(--red); color: #fff; font-size: 16px; cursor: pointer; text-decoration: none; }
+.pf-btn:hover { background: var(--red-deep); }
+.pf-btn.line { background: #fff; color: var(--red); border: 1px solid var(--red); }
+.pf-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.pf-btns .pf-btn { margin-top: 0; }
+.pf-acts { display: flex; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.pf-acts button, .pf-acts a { border: 0; background: none; padding: 4px 12px; font-size: 14px; color: var(--ink); cursor: pointer; text-decoration: none; }
+.pf-acts > * + * { border-inline-start: 1px solid var(--line); }
+.pf-acts .bad { color: var(--red); }
+.pf-foot { margin: 12px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
+.pf-lock { display: grid; justify-items: center; gap: 6px; padding: 18px 0 4px; text-align: center; }
+.pf-lock svg { color: var(--muted); }
+.pf-lock small { color: var(--muted); }
+.pf-tip { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: #eef3fb; border: 1px solid #cfdcf0; color: #2d4a78; font-size: 13px; }
+.pf-grp { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 9px 12px; border-radius: 10px; background: #fff8e8; border: 1px solid #efd9a6; color: var(--ink); text-decoration: none; font-size: 14px; }
+.pf-grp .g { width: 26px; height: 26px; flex: none; border-radius: 7px; background: var(--red); color: #fff; display: grid; place-items: center; font-size: 13px; position: relative; overflow: hidden; }
+.pf-grp .g img { width: 100%; height: 100%; object-fit: cover; }
+.pf-grp span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-grp em { font-style: normal; color: var(--red); flex: none; }

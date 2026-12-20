@@ -38,6 +38,8 @@ import JumpDown from '../im/JumpDown.vue'
 import ImageGrid from '../im/ImageGrid.vue'
 import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import PhotoSend from '../im/PhotoSend.vue'
+import RiderCard from '../profile/RiderCard.vue'
+import '../profile/pfStrings'
 import ConvFindBar from '../im/ConvFindBar.vue'
 import { aboutPath, showAbout } from '../../im/pane'
 import { RECALL_MS } from '../../im/press'
@@ -402,6 +404,8 @@ function menuPick(key: string) {
   }
 }
 
+// the rider's picture opens their card, on the customer's side (docs/PROFILE_MOMENTS_DESIGN.md §5.4)
+const card = ref(false)
 function goBack() {
   if (window.history.state?.back) router.back()
   else void router.replace(props.side === 'rider' ? '/work' : info.value?.token ? `/o/${info.value.token}` : '/messages')
@@ -415,7 +419,9 @@ function goBack() {
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
       <component :is="side === 'customer' ? 'a' : 'span'" v-if="info" class="ch-who" :href="side === 'customer' ? aboutPath('rider', info.order_no) : undefined"
         data-testid="chat-who" @click="(e: MouseEvent) => { if (side === 'customer' && info) { e.preventDefault(); showAbout(router, 'rider', info.order_no) } }">
-        <span class="ch-ava" :class="{ rider: side === 'customer' }" aria-hidden="true">
+        <span class="ch-ava" :class="{ rider: side === 'customer', 'ch-tap': side === 'customer' }" :role="side === 'customer' ? 'button' : undefined" :tabindex="side === 'customer' ? 0 : undefined"
+          :aria-label="side === 'customer' ? t('pf.rider_ava') : undefined" :aria-hidden="side === 'customer' ? undefined : 'true'" data-testid="chat-ava"
+          @click="(e: MouseEvent) => { if (side === 'customer') { e.stopPropagation(); e.preventDefault(); card = true } }">
           <svg v-if="side === 'customer'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3" /><circle cx="18.5" cy="17" r="3" /><path d="M8.5 17h5l3-6h-4l-2-3H8M16.5 11l2 6" /></svg>
           <template v-else>{{ [...peerName][0] || '' }}</template></span>
         <span class="ch-ttl"><b data-testid="rc-peer">{{ peerName }}</b>
@@ -569,6 +575,7 @@ function goBack() {
     <LocationView v-if="viewing?.loc && info" :loc="viewing.loc" :title="locTitle(viewing.loc, whoAt(viewing))" :when="t('lc.at', { t: clock(viewing.sent_at) })"
       :dest="info.dest" :mode="side === 'customer' ? 'walking' : 'driving'" :track="side === 'customer' && info.delivering ? info.token : undefined" @close="viewing = null" />
     <PhotoSend v-if="photos" :files="photos" :to="peerName" @close="photos = null" @send="sendPhotos" />
+    <RiderCard v-if="card && info && side === 'customer'" :name="peerName" :store="info.store" :no="info.public_no" :delivering="info.delivering" :token="info.token" @close="card = false" />
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" :title="peerName" @close="picAt = -1" @locate="locate" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!!info?.can_send" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
     <ChatReport v-if="reporting" :path="`${base}/report`" :title="t('rc.report')" @close="reporting = false" @done="reporting = false; notice = t('ch.reported')" />

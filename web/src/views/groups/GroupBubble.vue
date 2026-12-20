@@ -58,7 +58,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
     </button>
     <div class="gm-col">
       <div v-if="!cont && (!right || viewer !== 'customer')" class="gm-name">
-        <span>{{ name }}</span><MerchantBadge v-if="staff" /><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
+        <span class="gm-nm" data-testid="gm-who-name" @click="emit('who')">{{ name }}</span><MerchantBadge v-if="staff" /><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
         <small v-if="viewer !== 'customer' && m.offer" class="gm-offer" data-testid="gm-offer">{{ t('grp.offer_mark') }}</small>
@@ -106,6 +106,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; align-items: flex-start; }
 .gm.right .gm-col { align-items: flex-end; }
 .gm-name { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; color: var(--muted, #7b6657); }
+.gm-nm { cursor: pointer; }
 .gm-staff { font-style: normal; font-size: 11px; background: var(--gold-soft, #fbe7b3); color: #8a5a00; border-radius: 4px; padding: 0 5px; }
 .gm-rep { color: #b42318; }
 .gm-offer { color: #9a3412; background: #ffedd5; border-radius: 4px; padding: 0 5px; }

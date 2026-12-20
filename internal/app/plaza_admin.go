@@ -570,8 +570,9 @@ func (a *App) LiftPlazaPause(ctx context.Context, actor AdminActor, actionID int
 
 // ---- a person's name and picture ----
 
-// takeDownPerson resets a customer's name and takes their picture away
-// (a report on their page that was upheld).
+// takeDownPerson resets a customer's name and takes their picture, the
+// cover and the line of their page away (a report on their page that was
+// upheld; docs/PROFILE_MOMENTS_DESIGN.md §6.2).
 func (a *App) takeDownPerson(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM customer_avatars WHERE customer_id=$1`, customerID); err != nil {
 		return err
@@ -581,7 +582,8 @@ func (a *App) takeDownPerson(ctx context.Context, tx pgx.Tx, customerID int64) e
 	}
 	// the 7 days before the next new name count from here: the name taken
 	// down is not put back a minute later (review 5b80f72 B24-21)
-	_, err := tx.Exec(ctx, `UPDATE community_profiles SET name_at=now() WHERE customer_id=$1`, customerID)
+	// and the line's: its 7 days count from here, with no change left
+	_, err := tx.Exec(ctx, `UPDATE community_profiles SET name_at=now(), bio='', cover='', bio_at=now(), bio_n=$2 WHERE customer_id=$1`, customerID, bioTimes)
 	return err
 }
 

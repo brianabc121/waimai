@@ -160,7 +160,7 @@ expect(await pc.locator(`${tid('nav-plaza')}.on`).count() === 1, '"广场" is li
 await shot(pc, 'pzpc-03-post-page')
 const handle = (await api(pc, 'GET', `/posts/${ids[0]}`)).author.handle
 await pc.goto(BASE + `/u/${handle}`)
-await pc.waitForSelector(`${tid('person-grid')} ${tid('plaza-card')}`)
+await pc.waitForSelector(`${tid('person-grid')} ${tid('person-post')}`)
 expect(await pc.locator(tid('person-back')).count() === 1, '"返回广场" over the card')
 await shot(pc, 'pzpc-04-person')
 step('the post\'s own address is a page in the plaza; a person\'s page has its card on the left')

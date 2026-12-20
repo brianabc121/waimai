@@ -29,6 +29,9 @@ import StickerPanel from '../chat/StickerPanel.vue'
 import StickerSuggest from '../chat/StickerSuggest.vue'
 import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
+import PersonCard from '../profile/PersonCard.vue'
+import StoreCard from '../profile/StoreCard.vue'
+import '../profile/pfStrings'
 import GroupShare from './GroupShare.vue'
 import '../chat/chatpage.css'
 import '../chat/chatpane.css'
@@ -450,9 +453,25 @@ function menuPick(key: string) {
   if (m && key === 'hide') void hide(m)
   if (m && key === 'report') report(m)
 }
+// a picture or a name opens a card (docs/PROFILE_MOMENTS_DESIGN.md §5): the
+// store's for the staff, a member's for a customer; a customer with no page
+// in the community is only picked, as before
+const cardOf = ref<{ kind: 'store' } | { kind: 'person'; m: GroupMsg } | null>(null)
 function who(m: GroupMsg) {
-  if (m.who.kind === 'staff' && view.value?.slug) { void router.push(`/chat/${view.value.slug}`); return }
+  picked.value = 0
+  if (m.who.kind === 'staff' && view.value?.slug) { cardOf.value = { kind: 'store' }; return }
+  if (m.who.kind === 'customer' && m.who.handle) { cardOf.value = { kind: 'person', m }; return }
   pick(m)
+}
+function cardHide() {
+  const c = cardOf.value
+  cardOf.value = null
+  if (c?.kind === 'person') void hide(c.m)
+}
+function cardUnhide() {
+  const c = cardOf.value
+  cardOf.value = null
+  if (c?.kind === 'person') void unhide(c.m.who.handle)
 }
 
 // ---- cards: open, claim ----
@@ -600,7 +619,10 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <header class="ch-bar gc-bar">
       <button :aria-label="t('back')" data-testid="gc-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <b v-if="view" class="ch-ttl"><span data-testid="gc-name">{{ view.group.name }}</span>
+      <!-- the group's picture: the brand's with "群" (docs/PROFILE_MOMENTS_DESIGN.md §7.1); opens the group's information -->
+      <button v-if="view" type="button" class="gc-ava" :aria-label="t('pf.group_ava')" :title="t('pf.group_ava')" data-testid="gc-ava" @click="info = true">
+        <img v-if="view.group.brand.logo" :src="view.group.brand.logo" alt="" /><i v-else>{{ [...view.group.brand.name][0] }}</i><b>{{ t('grp.mark') }}</b></button>
+      <b v-if="view" class="ch-ttl gc-ttl" role="button" tabindex="0" @click="info = true" @keydown.enter="info = true"><span data-testid="gc-name">{{ view.group.name }}</span>
         <small>{{ t('grp.members', { n: view.group.members }) }} · {{ speakLine(view.group.speak) }}</small></b>
       <b v-else>{{ t('grp.title') }}</b>
       <button v-if="view" class="gc-more" :aria-label="t('grp.info')" data-testid="gc-info" @click="info = true">
@@ -754,6 +776,9 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
       :line="t('grp.entry_members', { n: view.group.members })" :gift="view.join_gift ? couponTitle(view.join_gift, view.join_gift.currency) : ''"
       :codes="[{ code: view.code, label: '', hint: '' }]" from="share" @close="sharing = false" />
     <GroupReport v-if="reporting" :title="reporting.title" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
+    <StoreCard v-if="cardOf?.kind === 'store' && view" :slug="view.slug" :brand="view.group.brand_id" :name="brand" :logo="view.group.brand.logo" @close="cardOf = null" />
+    <PersonCard v-if="cardOf?.kind === 'person'" :handle="cardOf.m.who.handle!" :name="cardOf.m.who.name" :avatar="cardOf.m.who.avatar" :group="gid"
+      @close="cardOf = null" @hide="cardHide" @unhide="cardUnhide" @note="v => (notice = v)" />
     <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="canReact(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="canAnswer(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
       :recall="recallable(msgMenu.m)" :items="menuItems(msgMenu.m)"
       @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && menuAnswer(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall([msgMenu.m])"
@@ -767,6 +792,11 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 .gchat .gc-bar { background: var(--red-bg); color: #fff; border-bottom: 0; height: 58px; }
 .gchat .gc-bar > button, .gchat .gc-bar .ch-ttl small { color: #fff; }
 .gchat .gc-bar .ch-ttl small { opacity: .85; }
+.gc-ava { position: relative; width: 36px; height: 36px; flex: none; border-radius: 10px; border: 0; padding: 0; background: rgba(255, 255, 255, .18); color: #fff; display: grid; place-items: center; cursor: pointer; font-size: 16px; font-weight: 700; margin-inline-end: 8px; }
+.gc-ava img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.gc-ava i { font-style: normal; }
+.gc-ava b { position: absolute; inset-inline-end: -5px; bottom: -4px; background: var(--gold); color: var(--red); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
+.gc-ttl { cursor: pointer; min-width: 0; }
 .gc-more { margin-inline-start: auto; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .14); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
 .gc-notice { flex: none; display: flex; gap: 8px; align-items: flex-start; text-align: start; border: 0; border-bottom: 1px solid var(--line); background: var(--paper); padding: 8px 14px; font: inherit; font-size: 13.5px; color: var(--ink); cursor: pointer; width: 100%; }
 .gc-notice b { color: var(--red); white-space: nowrap; font-weight: 600; }

@@ -13,6 +13,7 @@ import { riderChat, type RiderChat } from '../../riderChat'
 import { convMedia, type ConvMedia } from '../../im/find'
 import { money } from '../../moneyFmt'
 import { storePath } from '../../site'
+import { storeCard, type StoreCard } from '../../profile'
 import ChatReport from '../chat/ChatReport.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
@@ -26,10 +27,12 @@ const router = useRouter()
 
 const row = ref<InboxRow | null>(null), store = ref<CustomerChat | null>(null), rider = ref<RiderChat | null>(null)
 const media = ref<ConvMedia | null>(null)
+// a store's posts: its card's squares (docs/PROFILE_MOMENTS_DESIGN.md §4)
+const feed = ref<StoreCard | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false), reporting = ref(false), gone = ref(false)
 
 async function load() {
-  error.value = ''; gone.value = false; store.value = null; rider.value = null; media.value = null
+  error.value = ''; gone.value = false; store.value = null; rider.value = null; media.value = null; feed.value = null
   try {
     const box = await loadInbox()
     row.value = box.rows.find(r => r.kind === props.kind && convId(r) === props.id) ?? null
@@ -38,6 +41,7 @@ async function load() {
     const [m] = await Promise.all([
       r.kind === 'notices' ? null : convMedia(r.kind, convId(r)).catch(() => null),
       r.kind === 'store' && r.store?.slug ? customerChat(r.store.slug).then(v => { store.value = v }, () => null) : null,
+      r.kind === 'store' && r.store?.slug ? storeCard(r.store.slug).then(v => { feed.value = v }, () => null) : null,
       // only what the conversation is about: no messages (after the last there can be)
       r.kind === 'rider' && r.rider?.token ? riderChat(`/customer/rider-chat/${r.rider.token}`, Number.MAX_SAFE_INTEGER).then(v => { rider.value = v }, () => null) : null,
     ])
@@ -138,6 +142,14 @@ const go = (to: string) => { void router.push(to) }
             {{ t('ix.ab_search') }}</button>
         </div>
       </section>
+
+      <!-- the store's posts (docs/PROFILE_MOMENTS_DESIGN.md §4, mockup 04): its page's "动态" -->
+      <router-link v-if="feed && feed.posts && row.store?.slug" class="ab-sec ab-media" :to="storePath(feed.store.slug || row.store.slug) + '?tab=feed'" data-testid="about-feed">
+        <span class="ab-row"><span>{{ t('pf.store_posts') }}</span><span class="muted">{{ t('pf.n', { n: feed.posts }) }} ›</span></span>
+        <span class="ab-thumbs ab-feed">
+          <span v-for="h in feed.thumbs" :key="h.id" class="ab-fth" :data-t="h.t"><img v-if="h.url" :src="h.url" alt="" loading="lazy" /><i v-else>{{ h.text }}</i></span>
+        </span>
+      </router-link>
 
       <router-link v-if="media" class="ab-sec ab-media" :to="`/messages/media/${row.kind}/${convId(row)}`" data-testid="about-media">
         <span class="ab-row"><span>{{ t('ix.ab_media') }}</span><span class="muted">{{ total }} ›</span></span>

@@ -112,6 +112,9 @@
 .ch-ava img { width: 100%; height: 100%; object-fit: cover; }
 .ch-ava.support { background: var(--red-deep, #8f251b); color: var(--gold, #f4cf73); border: 2px solid var(--gold, #f4cf73); }
 .ch-ava.rider { background: #0f5132; color: #fff; }
+/* a picture that opens a card (docs/PROFILE_MOMENTS_DESIGN.md §5) */
+.ch-tap { cursor: pointer; }
+.ch-tap:hover, .ch-tap:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, .55); }
 .ch-typing { color: #ffe39c !important; }
 .chatpage.warm .cp-bub { background: #fffdf8; color: var(--ink); box-shadow: 0 1px 1px rgba(80, 40, 10, .06); }
 .chatpage.warm .cp-msg.me .cp-bub { background: var(--red); color: #fff6e3; }
@@ -196,6 +199,11 @@ button.ab-row, a.ab-row { cursor: pointer; }
 .ab-title { min-height: 40px; font-size: 13px; color: var(--muted); }
 .ab-order b { font-weight: 600; }
 .ab-media .ab-row { min-height: 40px; font-size: 13px; color: var(--muted); }
+/* the store's posts: squares, words on grey for a post without a picture */
+.ab-feed .ab-fth { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: #efe3d1; display: block; }
+.ab-feed .ab-fth img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ab-feed .ab-fth i { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; padding: 4px 5px; font-size: 11px; line-height: 1.35; font-style: normal; color: var(--ink); overflow-wrap: anywhere; }
+.ab-feed .ab-fth[data-t="video"]::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 13px; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 .ab-thumbs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 0 14px 14px; }
 .ix-about.side .ab-thumbs { grid-template-columns: repeat(4, 1fr); }
 .ab-thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #efe3d2; }
