@@ -144,6 +144,8 @@ type AdminThemeRow struct {
 	ListedVersion string     `json:"listed_version"`
 	ListedAt      *time.Time `json:"listed_at"`
 	BlockedReason string     `json:"blocked_reason,omitempty"`
+	// BlockedAuto: blocked by the watch (more than 1% of its opens broke)
+	BlockedAuto bool `json:"blocked_auto,omitempty"`
 	// Review of the build's version: waiting, passed, returned
 	Review string `json:"review"`
 	// Report: the automatic checks' outcome uploaded for that version (nil: none yet)
@@ -152,11 +154,17 @@ type AdminThemeRow struct {
 	Stores int  `json:"stores"`
 	Trials int  `json:"trials"`
 	Dev    bool `json:"dev,omitempty"`
+	// Week: its numbers over the last 7 days, all versions (§9)
+	Week ThemeNumbers `json:"week"`
 }
 
 // AdminThemes are the templates of the build, and the ones still being made.
 func (a *App) AdminThemes(ctx context.Context) ([]AdminThemeRow, error) {
 	used, err := themeUse(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	weeks, err := themeWeeks(ctx, a.DB)
 	if err != nil {
 		return nil, err
 	}
@@ -166,11 +174,11 @@ func (a *App) AdminThemes(ctx context.Context) ([]AdminThemeRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		r.Stores = used[d.Key]
+		r.Stores, r.Week = used[d.Key], weeks[d.Key]
 		out = append(out, *r)
 	}
 	for _, d := range DevThemes {
-		out = append(out, AdminThemeRow{Key: d.Key, Version: d.Version, State: "dev", Review: "waiting", Dev: true, Stores: used[d.Key]})
+		out = append(out, AdminThemeRow{Key: d.Key, Version: d.Version, State: "dev", Review: "waiting", Dev: true, Stores: used[d.Key], Week: weeks[d.Key]})
 	}
 	return out, nil
 }
@@ -178,11 +186,11 @@ func (a *App) AdminThemes(ctx context.Context) ([]AdminThemeRow, error) {
 func adminThemeRow(ctx context.Context, q Querier, d ThemeDef) (*AdminThemeRow, error) {
 	r := AdminThemeRow{Key: d.Key, Version: d.Version, State: ThemeNew, Review: "waiting"}
 	var pass *bool
-	err := q.QueryRow(ctx, `SELECT t.state, t.listed_version, t.listed_at, t.blocked_reason,
+	err := q.QueryRow(ctx, `SELECT t.state, t.listed_version, t.listed_at, t.blocked_reason, t.blocked_auto,
 			coalesce(v.review, 'waiting'), (v.report->>'pass')::boolean,
 			(SELECT count(*) FROM theme_trials tt WHERE tt.theme = t.key)
 		FROM themes t LEFT JOIN theme_versions v ON v.theme = t.key AND v.version = $2
-		WHERE t.key = $1`, d.Key, d.Version).Scan(&r.State, &r.ListedVersion, &r.ListedAt, &r.BlockedReason, &r.Review, &pass, &r.Trials)
+		WHERE t.key = $1`, d.Key, d.Version).Scan(&r.State, &r.ListedVersion, &r.ListedAt, &r.BlockedReason, &r.BlockedAuto, &r.Review, &pass, &r.Trials)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -260,6 +268,10 @@ type AdminThemeDetail struct {
 	Def      ThemeDef            `json:"def"`
 	Versions []AdminThemeVersion `json:"versions"`
 	Trials   []AdminThemeTrial   `json:"trials"`
+	// Days: its numbers by day over the last 7 days (on trial: the
+	// trial's); Alerts what the watch told of it in the last 30 days
+	Days   []ThemeDay   `json:"days"`
+	Alerts []ThemeAlert `json:"alerts"`
 }
 
 func builtTheme(key string) (ThemeDef, bool) {
@@ -286,7 +298,18 @@ func (a *App) AdminTheme(ctx context.Context, key string) (*AdminThemeDetail, er
 		return nil, err
 	}
 	row.Stores = used[key]
+	weeks, err := themeWeeks(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	row.Week = weeks[key]
 	out := &AdminThemeDetail{AdminThemeRow: *row, Def: d, Versions: []AdminThemeVersion{}, Trials: []AdminThemeTrial{}}
+	if out.Days, err = themeDays(ctx, a.DB, key); err != nil {
+		return nil, err
+	}
+	if out.Alerts, err = a.themeAlerts(ctx, `theme = $1 AND at >= now() - interval '30 days'`, 20, key); err != nil {
+		return nil, err
+	}
 	rows, err := a.DB.Query(ctx, `SELECT v.id, v.version, v.seen_at, v.review, v.report, v.report_at, v.checks, v.note,
 			v.reviewed_at, coalesce(u.display_name, ''),
 			coalesce((SELECT array_agg(s.path ORDER BY s.path) FROM theme_report_shots s WHERE s.version_id = v.id), '{}')
@@ -771,17 +794,22 @@ func (a *App) AdminBlockTheme(ctx context.Context, actor AdminActor, key, reason
 	if reason == "" || len([]rune(reason)) > 500 {
 		return ErrValidation("say why, in 500 characters or fewer")
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE themes SET state_before = CASE WHEN state = 'blocked' THEN state_before ELSE state END,
-			state = 'blocked', blocked_reason = $2, blocked_at = now(), updated_at = now() WHERE key = $1`, key, reason)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
+	was := ""
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE themes t SET state_before = CASE WHEN t.state = 'blocked' THEN t.state_before ELSE t.state END,
+			state = 'blocked', blocked_reason = $2, blocked_at = now(), blocked_auto = false, updated_at = now()
+			FROM themes old WHERE t.key = $1 AND old.key = t.key RETURNING old.state`, key, reason).Scan(&was)
+		if isNoRows(err) {
 			return Err(http.StatusConflict, "THEME_NOT_SYNCED", "the server has not recorded this template yet")
+		} else if err != nil {
+			return err
 		}
 		return adminAudit(ctx, tx, actor, "theme.block", "theme", 0, map[string]any{"theme": key, "reason": reason})
 	})
+	if err == nil && was != ThemeBlocked {
+		a.tellThemeStores(ctx, key, true)
+	}
+	return err
 }
 
 // AdminUnblockTheme opens a blocked template again as it was before.
@@ -789,9 +817,11 @@ func (a *App) AdminUnblockTheme(ctx context.Context, actor AdminActor, key strin
 	if _, ok := builtTheme(key); !ok {
 		return ErrNotFound
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE themes SET state = state_before, blocked_reason = '', blocked_at = NULL, updated_at = now()
-			WHERE key = $1 AND state = 'blocked'`, key)
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// the watch reads it again from the next hour on: the hours it
+		// broke in do not count again
+		tag, err := tx.Exec(ctx, `UPDATE themes SET state = state_before, blocked_reason = '', blocked_at = NULL, blocked_auto = false,
+			watch_from = now(), updated_at = now() WHERE key = $1 AND state = 'blocked'`, key)
 		if err != nil {
 			return err
 		}
@@ -800,6 +830,10 @@ func (a *App) AdminUnblockTheme(ctx context.Context, actor AdminActor, key strin
 		}
 		return adminAudit(ctx, tx, actor, "theme.unblock", "theme", 0, map[string]any{"theme": key})
 	})
+	if err == nil {
+		a.tellThemeStores(ctx, key, false)
+	}
+	return err
 }
 
 // ThemeTrialCandidate is a store the platform may put on a template's trial.

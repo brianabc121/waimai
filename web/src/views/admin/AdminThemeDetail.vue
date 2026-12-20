@@ -11,7 +11,7 @@ import { del, get, post, upload } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { themeName, themeShot, themeAuthor } from '../themes/catalog'
 import { industryOf } from '../themes/market'
-import { failures, mix, notesBy, problems, stateTag, wall, type AdminThemeDetail, type Quality, type ThemeReport, type TrialCandidate } from './themeAdmin'
+import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, wall, type AdminThemeDetail, type Quality, type ThemeAlert, type ThemeReport, type TrialCandidate } from './themeAdmin'
 import './themeAdminStrings'
 import '../themes/themeStrings'
 
@@ -102,6 +102,8 @@ const addTrial = () => run(() => post(`/admin/themes/${key.value}/trial`, { bran
 function endTrial(id: number, name: string) {
   if (confirm(t('ad.th.tr_end_q', { n: name }))) void run(() => del(`/admin/themes/${key.value}/trial/${id}`), t('ad.th.done.trial_end'))
 }
+// ---- since it went live (§9, §17.13) ----
+const readAlert = (a: ThemeAlert) => run(() => post(`/admin/theme-alerts/${a.id}/read`))
 const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d.value?.state !== 'blocked')
 </script>
 
@@ -119,7 +121,7 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
             <span class="tag" :class="stateTag(d.state)" data-testid="theme-state">{{ t('ad.th.st.' + d.state, { n: d.trials.length }) }}</span></div>
           <div class="small muted">{{ t('ad.th.by', { a: themeAuthor(d.key), f: d.def.fit.join(', ') || '—' }) }}
             · {{ t('ad.th.col.stores') }} {{ d.stores }}<template v-if="d.listed_version"> · {{ t('ad.th.listed_v', { v: d.listed_version }) }}</template></div>
-          <div v-if="d.state === 'blocked'" class="banner bad" data-testid="theme-blocked">{{ t('ad.th.blocked', { r: d.blocked_reason ?? '' }) }}</div>
+          <div v-if="d.state === 'blocked'" class="banner bad" data-testid="theme-blocked"><span v-if="d.blocked_auto" class="tag bad" style="margin-right:6px">{{ t('ad.th.auto') }}</span>{{ t('ad.th.blocked', { r: d.blocked_reason ?? '' }) }}</div>
           <div class="row wrap" style="gap:8px">
             <button v-if="d.state !== 'listed' && d.state !== 'blocked'" class="btn primary" :disabled="busy || !passed" :title="passed ? '' : t('ad.th.list_need')"
               data-testid="theme-list" @click="list">{{ t('ad.th.list') }}</button>
@@ -133,6 +135,26 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
             <div><button class="btn danger" :disabled="busy || !reason.trim()" data-testid="theme-block-go">{{ t('ad.th.block') }}</button></div>
           </form>
         </div>
+      </div>
+
+      <!-- since it went live -->
+      <div v-if="d.days.length || d.alerts.length || d.state !== 'new'" class="card stack" data-testid="theme-live">
+        <h2 style="margin:0">{{ t('ad.th.live') }}</h2>
+        <small class="muted">{{ t('ad.th.live_hint') }}</small>
+        <div v-for="a in d.alerts" :key="a.id" class="banner" :class="a.kind === 'blocked' ? 'bad' : 'warn'" data-testid="theme-live-alert">
+          {{ alertText(a, themeName(a.theme), t) }} <span class="small muted">· {{ fmt(a.at) }}</span>
+          <button v-if="!a.read_at" class="btn small" style="margin-left:8px" :disabled="busy" @click="readAlert(a)">{{ t('ad.th.al.read') }}</button>
+        </div>
+        <table v-if="d.days.length" class="data small" data-testid="theme-days">
+          <thead><tr><th>{{ t('ad.th.d.day') }}</th><th class="num">{{ t('ad.th.d.opens') }}</th><th class="num">{{ t('ad.th.d.bad') }}</th>
+            <th class="num">{{ t('ad.th.d.conv') }}</th><th class="num">{{ t('ad.th.d.p75') }}</th></tr></thead>
+          <tbody><tr v-for="x in d.days" :key="x.day">
+            <td>{{ x.day }}</td><td class="num">{{ x.opens }}</td>
+            <td class="num" :class="{ 'bad-t': badLine(x) }">{{ bad(x) }}<span class="muted"> · {{ pct(bad(x), x.opens) }}</span></td>
+            <td class="num">{{ x.adds ? `${x.checkouts} / ${x.adds} · ${pct(x.checkouts, x.adds)}` : '' }}</td>
+            <td class="num">{{ seconds(x.p75_ms) }}</td></tr></tbody>
+        </table>
+        <div v-else class="small muted">{{ t('ad.th.d.none') }}</div>
       </div>
 
       <template v-if="live">

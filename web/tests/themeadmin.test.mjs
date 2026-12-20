@@ -2,7 +2,7 @@
 // (src/views/admin/themeAdmin.ts; docs/STORE_THEME_DESIGN.md §17.11).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failures, mix, notesBy, problems, stateTag, wall } from '../src/views/admin/themeAdmin.ts'
+import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, waiting, wall } from '../src/views/admin/themeAdmin.ts'
 
 const run = (fixture, device, preset, found = []) => ({ fixture, device, preset, shot: `shots/x/${fixture}.${device}.${preset}.png`, found })
 const report = {
@@ -35,4 +35,26 @@ test('problems, trades and states', () => {
   assert.deepEqual(mix(['food', 'food', 'drinks', '']), { n: 4, t: 2 })
   assert.equal(stateTag('blocked'), 'bad')
   assert.equal(stateTag('listed'), 'ok')
+})
+
+test('the numbers since it went live (§17.13)', () => {
+  const n = (opens, errors, fallbacks) => ({ opens, errors, fallbacks, adds: 0, checkouts: 0, p75_ms: 0 })
+  assert.equal(bad(n(200, 1, 3)), 3, 'a template that throws gives way too')
+  assert.equal(bad(n(200, 2, 0)), 2, 'classic does not give way')
+  assert.equal(badLine(n(200, 0, 3)), true)
+  assert.equal(badLine(n(200, 0, 2)), false, '1% is not past the line')
+  assert.equal(badLine(n(199, 0, 50)), false, 'fewer than 200 opens')
+  assert.equal(pct(3, 200), '1.5%'); assert.equal(pct(1, 3), '33.3%'); assert.equal(pct(1, 0), '')
+  assert.equal(seconds(1840), '1.8 s'); assert.equal(seconds(0), '')
+})
+
+test('the number on the menu and the alerts in words', () => {
+  const themes = [{ review: 'waiting', state: 'new' }, { review: 'waiting', state: 'blocked' }, { review: 'passed', state: 'listed' }, { review: 'waiting', state: 'dev', dev: true }]
+  assert.equal(waiting(themes), 1)
+  assert.equal(waiting(themes, [{ read_at: null }, { read_at: '2026-12-20T10:00:00Z' }]), 2)
+  const tr = (k, v) => k + ' ' + JSON.stringify(v)
+  assert.equal(alertText({ kind: 'blocked', version: '1.1.0', facts: { opens: 200, bad: 3, stores: 12 } }, '夜宵', tr),
+    'ad.th.al.blocked {"n":"夜宵","v":"1.1.0","o":200,"b":3,"p":"1.5%","s":12}')
+  assert.equal(alertText({ kind: 'conversion', version: '1.1.0', facts: { adds: 60, checkouts: 15, week_adds: 40, week_checkouts: 20, drop: 50 } }, '夜宵', tr),
+    'ad.th.al.conversion {"n":"夜宵","p":"25.0%","w":"50.0%","d":50}')
 })

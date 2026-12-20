@@ -82,10 +82,17 @@ func main() {
 			defer close(hookDone)
 			server.Webhooks.Run(ctx)
 		}()
+		// the store templates' counts (docs/STORE_THEME_DESIGN.md §9)
+		themeDone := make(chan struct{})
+		go func() {
+			defer close(themeDone)
+			server.ThemeStats.Run(ctx)
+		}()
 		server.Metrics.Run(ctx)
 		<-geoDone
 		<-openDone
 		<-hookDone
+		<-themeDone
 	}()
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: server.Router(), ReadHeaderTimeout: 10 * time.Second}

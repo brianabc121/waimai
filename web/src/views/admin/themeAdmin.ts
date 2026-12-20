@@ -6,9 +6,13 @@
 export type ThemeState = 'new' | 'trial' | 'listed' | 'blocked' | 'dev'
 export interface AdminThemeRow {
   key: string; version: string; state: ThemeState; listed_version: string; listed_at: string | null
-  blocked_reason?: string; review: 'waiting' | 'passed' | 'returned'; report: boolean | null
-  stores: number; trials: number; dev?: boolean
+  blocked_reason?: string; blocked_auto?: boolean; review: 'waiting' | 'passed' | 'returned'; report: boolean | null
+  stores: number; trials: number; dev?: boolean; week: ThemeNumbers
 }
+// a template's numbers over some hours (docs/STORE_THEME_DESIGN.md §9, §17.13)
+export interface ThemeNumbers { opens: number; errors: number; fallbacks: number; adds: number; checkouts: number; p75_ms: number }
+export interface ThemeDay extends ThemeNumbers { day: string }
+export interface ThemeAlert { id: number; theme: string; version: string; kind: 'blocked' | 'conversion'; hour: string; facts: Record<string, number>; at: string; read_at: string | null }
 export interface Finding { rule: string; text: string; fixture?: string; device?: string; preset?: string }
 export interface Run { fixture: string; device: string; preset: string; blocks?: boolean; shot: string; ms?: number
   found: Finding[]; diff?: number; diffShot?: string }
@@ -28,7 +32,7 @@ export interface AdminThemeVersion {
 export interface AdminThemeTrial { branch_id: number; name: string; business_type: string; started_at: string; ends_at: string; uses: boolean }
 export interface AdminThemeDetail extends Omit<AdminThemeRow, 'trials'> {
   def: { key: string; version: string; fit: string[]; kinds: string[]; channels: string[] }
-  versions: AdminThemeVersion[]; trials: AdminThemeTrial[]
+  versions: AdminThemeVersion[]; trials: AdminThemeTrial[]; days: ThemeDay[]; alerts: ThemeAlert[]
 }
 export interface TrialCandidate { branch_id: number; name: string; merchant_name: string; business_type: string; fits: boolean; trial: boolean }
 
@@ -69,4 +73,23 @@ export const problems = (checks: Record<string, string>) => Object.values(checks
 // mix is how many stores and trades a trial would have
 export function mix(trades: string[]): { n: number; t: number } {
   return { n: trades.length, t: new Set(trades.filter(Boolean)).size }
+}
+
+// pct is part of whole as a percentage, one decimal ('' with no whole)
+export const pct = (part: number, whole: number) => (whole > 0 ? `${(Math.round(part * 1000 / whole) / 10).toFixed(1)}%` : '')
+// bad is the opens that broke or gave way to classic: a template that throws
+// gives way, so on any but classic the errors are fallbacks too
+export const bad = (n: ThemeNumbers) => Math.max(n.errors, n.fallbacks)
+// badLine: past the watch's line (more than 1% of 200 or more opens)
+export const badLine = (n: ThemeNumbers) => n.opens >= 200 && bad(n) * 100 > n.opens
+export const seconds = (ms: number) => (ms > 0 ? `${(ms / 1000).toFixed(1)} s` : '')
+// waiting is the number on 店铺模板 › 模板审核: the versions in the build
+// waiting for review and the watch's alerts not yet read
+export const waiting = (themes: { review: string; dev?: boolean; state: string }[], alerts: { read_at: string | null }[] = []) =>
+  themes.filter(x => !x.dev && x.review === 'waiting' && x.state !== 'blocked').length + alerts.filter(a => !a.read_at).length
+// alertText says an alert in words; tr is the page's t (ad.th.al.*)
+export function alertText(a: ThemeAlert, name: string, tr: (k: string, v: Record<string, string | number>) => string): string {
+  const f = a.facts
+  if (a.kind === 'blocked') return tr('ad.th.al.blocked', { n: name, v: a.version, o: f.opens ?? 0, b: f.bad ?? 0, p: pct(f.bad ?? 0, f.opens ?? 0), s: f.stores ?? 0 })
+  return tr('ad.th.al.conversion', { n: name, p: pct(f.checkouts ?? 0, f.adds ?? 0), w: pct(f.week_checkouts ?? 0, f.week_adds ?? 0), d: f.drop ?? 0 })
 }

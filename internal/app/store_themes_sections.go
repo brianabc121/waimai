@@ -65,7 +65,7 @@ func offeredThemes() []ThemeDef {
 // make theme-new): the smallest page, with one block of each kind of
 // setting to show how blocks are made.
 var starterTheme = ThemeDef{
-	Key: "starter", Version: "0.2.0", Channels: []string{"delivery"}, Kinds: []string{"goods"},
+	Key: "starter", Version: "0.2.0", Name: "起步", Channels: []string{"delivery"}, Kinds: []string{"goods"},
 	Fit: []string{}, Fonts: []string{"system"},
 	Presets: []ThemePreset{{Key: "default", Tokens: map[string]any{
 		"bg": "#f7f5f2", "surface": "#ffffff", "ink": "#22201d", "muted": "#615b55", "line": "#e8e2da",

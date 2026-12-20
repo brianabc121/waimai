@@ -1,5 +1,6 @@
 // The platform's review of a store template (docs/STORE_THEME_DESIGN.md
-// §8.5, §17.11, §17.12): 店铺模板 lists the templates with their state, how
+// §8.5, §9, §17.11–§17.13): a store page put away tells which template it was
+// drawn with (one open, the first screen's time). 店铺模板 lists the templates with their state, how
 // many stores use them and their review; classic's page has no 停用 (it is
 // what blocked templates fall back to) and says it is listed. The automatic
 // checks' report is uploaded as CI keeps it (a zip of theme-report.json and
@@ -74,13 +75,21 @@ function zip(files) {
 
 // ---- two real screenshots of the demo store, a phone and a computer ----
 const cust = await open({ width: 390, height: 844 })
+const version0 = (await (await cust.request.get(BASE + '/api/v1/stores/makati')).json()).theme.version
 await cust.goto(BASE + '/s/makati')
 await cust.waitForSelector('[data-hm=item]')
 const phonePNG = await cust.screenshot()
 await cust.setViewportSize({ width: 1280, height: 800 })
 await cust.waitForTimeout(300)
 const deskPNG = await cust.screenshot()
+// putting the page away tells what template it was drawn with (§9, counts only)
+const beacon = cust.waitForRequest(r => r.url().endsWith('/api/v1/theme-beacon') && r.method() === 'POST')
+await cust.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')) })
+const told = JSON.parse((await beacon).postData()).e
+expect(told.length === 1 && told[0].t === 'classic' && told[0].v === version0 && told[0].o === 1 && told[0].f === 0 && told[0].ms.length === 1,
+  `the store page's count: ${JSON.stringify(told)}`)
 await cust.context().close()
+step('the store page put away tells its template: classic, one open, the first screen\'s time')
 
 // ---- the list ----
 const admin = await open({ width: 1440, height: 900 })

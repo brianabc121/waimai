@@ -3,6 +3,7 @@
 import { reactive } from 'vue'
 import { get } from '../../api'
 import type { WorkerStatus } from './types'
+import { waiting } from './themeAdmin'
 
 export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0 })
 
@@ -69,9 +70,9 @@ export function poll(fn: () => unknown, seconds: number): () => void {
 }
 
 // loadThemesWaiting counts the templates whose version in this build waits
-// for the platform's review (docs/STORE_THEME_DESIGN.md §17.11): the number
-// on 店铺模板 › 模板审核.
+// for the platform's review and the watch's alerts not yet read
+// (docs/STORE_THEME_DESIGN.md §17.11, §17.13): the number on 店铺模板 › 模板审核.
 export async function loadThemesWaiting() {
-  const r = await get<{ themes: { review: string; dev?: boolean; state: string }[] }>('/admin/themes')
-  monitor.themesWaiting = r.themes.filter(x => !x.dev && x.review === 'waiting' && x.state !== 'blocked').length
+  const r = await get<{ themes: { review: string; dev?: boolean; state: string }[]; alerts: { read_at: string | null }[] }>('/admin/themes')
+  monitor.themesWaiting = waiting(r.themes, r.alerts)
 }
