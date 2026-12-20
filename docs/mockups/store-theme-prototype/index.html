@@ -1,0 +1,1203 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>店铺模板市场效果图</title><style>
+:root{--ink:#2f1810;--muted:#7b6657;--line:#eadfce;--card:#fffdf9;--bg:#f7f1e7;--head:#f4ebde;--brand:#a02c20;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#9b1c1c;--badbg:#fbe4e1;--blue:#285b82;--bluebg:#dcecfb}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#d9d2c8;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:block;width:max-content;padding:26px 30px 30px;background:#efe7db;margin:0 0 40px}
+.cap{font-size:20px;margin:0 0 4px;-webkit-text-stroke:.5px var(--ink)}
+.capsub{color:var(--muted);font-size:13.5px;margin:0 0 18px}
+.row{display:flex;gap:12px;align-items:center}
+.col{display:flex;flex-direction:column;gap:10px}
+.sp{flex:1}
+.money{font-variant-numeric:tabular-nums}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;background:#f4ebde;color:#5b4636;white-space:nowrap}
+.tag.ok{background:var(--okbg);color:var(--ok)}.tag.warn{background:var(--warnbg);color:var(--warn)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.blue{background:var(--bluebg);color:var(--blue)}
+.btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 14px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap;color:var(--ink)}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.sm{padding:4px 10px;font-size:12px;border-radius:7px}
+.btn.ghost{background:none}
+.btn.okb{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.badb{color:var(--bad);border-color:#efc2bb}
+/* food pictures */
+.im{background-size:cover;background-position:center;background-color:#d8c8b0}
+.beef{background-image:url(../../../web/public/demo/beef-noodle-soup.jpg)}
+.rice{background-image:url(../../../web/public/demo/braised-pork-rice.jpg)}
+.bento{background-image:url(../../../web/public/demo/bento.jpg)}
+.cutlet{background-image:url(../../../web/public/demo/chicken-cutlet.jpg)}
+.pop{background-image:url(../../../web/public/demo/popcorn-chicken.jpg)}
+.combo{background-image:url(../../../web/public/demo/fried-combo.jpg)}
+.fries{background-image:url(../../../web/public/demo/sweet-potato-fries.jpg)}
+.milktea{background-image:url(../../../web/public/demo/bubble-milk-tea.jpg)}
+.lemon{background-image:url(../../../web/public/demo/iced-lemon-tea.jpg)}
+.water{background-image:url(../../../web/public/demo/bottled-water.jpg)}
+.cover-chick{background-image:url(../../../cmd/seed/assets/fried-chicken-cover.jpg)}
+.cover-beef{background-image:url(../../../cmd/seed/assets/beef-noodle-soup.jpg)}
+.cover-rice{background-image:url(../../../cmd/seed/assets/braised-pork-rice.jpg)}
+/* phone */
+.phone{width:390px;height:844px;border-radius:46px;border:11px solid #1d1b20;overflow:hidden;position:relative;background:#fff;flex:none;box-shadow:0 10px 30px rgba(40,20,10,.18)}
+.phone .sb{height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 26px 0 30px;font-size:13px;-webkit-text-stroke:.3px currentColor;position:relative;z-index:5}
+.phone .sb i{font-style:normal;letter-spacing:1px;font-size:11px}
+.phone .scroll{position:absolute;inset:40px 0 0 0;overflow:hidden}
+.side{width:300px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;align-self:flex-start}
+.side h3{margin:0 0 2px;font-size:20px;-webkit-text-stroke:.5px var(--ink)}
+.side .en{color:var(--muted);font-size:12px;margin-bottom:10px}
+.side h4{margin:14px 0 6px;font-size:13.5px;-webkit-text-stroke:.35px var(--ink)}
+.side ul{margin:0;padding-left:18px;line-height:1.75;color:#4a3426}
+.side .fit{display:flex;flex-wrap:wrap;gap:5px}
+.sw{display:inline-flex;align-items:center;gap:6px;margin:0 10px 6px 0;font-size:12px}
+.sw i{display:inline-block;width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #d4c6b2}
+.secl{display:flex;flex-direction:column;gap:4px}
+.secl span{display:flex;align-items:center;gap:6px;background:#f8f1e6;border-radius:6px;padding:4px 8px;font-size:12px}
+.secl span em{font-style:normal;color:var(--muted);margin-left:auto;font-size:11px}
+
+/* ===== T1 classic (current store page) ===== */
+.t-classic{--red:#a02c20;--gold:#f4cf73;--paper:#fffaf2;--bgc:#f8efe1;--inkc:#3b1f14;--mut:#7b6657;--ln:#e6d8c4;background:var(--bgc);color:var(--inkc)}
+.t-classic .sb{background:#8f251b;color:#fff}
+.t-classic .ctop{background:linear-gradient(90deg,rgba(143,37,27,.85),rgba(143,37,27,.3) 50%,rgba(143,37,27,0) 80%),radial-gradient(circle at 0 0,transparent 27px,rgba(244,207,115,.17) 28px,transparent 29px) 0 0/56px 56px,radial-gradient(circle at 28px 28px,transparent 27px,rgba(244,207,115,.17) 28px,transparent 29px) 0 0/56px 56px,#a02c20;height:96px;padding:6px 14px;color:#fff;display:flex;gap:10px;align-items:flex-start}
+.t-classic .ctop .ic{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;font-size:14px}
+.t-classic .shop{margin:-56px 12px 0;background:var(--paper);border-radius:16px;padding:12px;box-shadow:0 2px 10px rgba(80,30,10,.12);position:relative}
+.t-classic .shop .lg{width:54px;height:54px;border-radius:12px;flex:none}
+.t-classic .shop h1{font-size:18px;margin:0;-webkit-text-stroke:.5px var(--inkc)}
+.t-classic .meta{font-size:11.5px;color:var(--mut);margin-top:3px}
+.t-classic .chips{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
+.t-classic .chips span{border:1px solid #e8b9a4;color:#a02c20;border-radius:5px;padding:0 5px;font-size:11px;background:#fff6f0}
+.t-classic .media{margin:10px 12px 0;height:120px;border-radius:12px;position:relative}
+.t-classic .media .dots{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);display:flex;gap:4px}
+.t-classic .media .dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.6)}.t-classic .media .dots i:first-child{width:14px;border-radius:3px;background:#fff}
+.t-classic .notice{margin:8px 12px 0;background:#fdf3dc;border-radius:8px;padding:5px 10px;font-size:11.5px;color:#7a4a12}
+.t-classic .tabs{display:flex;gap:22px;padding:10px 16px 0;border-bottom:1px solid var(--ln);font-size:14px;margin-top:4px}
+.t-classic .tabs span{padding-bottom:7px}.t-classic .tabs .on{border-bottom:3px solid #a02c20;color:#a02c20;-webkit-text-stroke:.4px #a02c20}
+.t-classic .body{display:flex;height:420px}
+.t-classic .rail{width:84px;background:#f3e6d2;font-size:12px;flex:none}
+.t-classic .rail span{display:block;padding:13px 10px;position:relative;color:#5b4636}
+.t-classic .rail .on{background:var(--bgc);color:#a02c20;-webkit-text-stroke:.3px #a02c20}.t-classic .rail .on::before{content:'';position:absolute;left:0;top:12px;bottom:12px;width:3px;background:#a02c20;border-radius:2px}
+.t-classic .rail .req{font-size:10px;color:#a02c20;display:block}
+.t-classic .list{flex:1;padding:8px 10px 0 10px}
+.t-classic .ch{font-size:12px;color:var(--mut);margin:4px 0 6px}
+.t-classic .it{display:flex;gap:9px;padding:8px 0;border-bottom:1px solid #efe3d2}
+.t-classic .it .im{width:74px;height:74px;border-radius:10px;flex:none}
+.t-classic .it h5{margin:0;font-size:13.5px;-webkit-text-stroke:.35px var(--inkc)}
+.t-classic .it p{margin:2px 0;font-size:11px;color:var(--mut)}
+.t-classic .it .pr{display:flex;align-items:center;justify-content:space-between;margin-top:4px}
+.t-classic .it .pr b{color:#a02c20;font-size:15px}
+.t-classic .plus{width:24px;height:24px;border-radius:50%;background:#a02c20;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:17px;line-height:1}
+.t-classic .opt{border:1px solid #a02c20;color:#a02c20;border-radius:12px;padding:1px 8px;font-size:11px}
+.cartbar{position:absolute;left:10px;right:10px;bottom:14px;height:56px;border-radius:28px;display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;z-index:6}
+.cartbar .bag{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;position:relative;margin-top:-14px}
+.cartbar .bag em{position:absolute;top:-2px;right:-4px;background:#e23b2e;color:#fff;font-style:normal;font-size:10px;border-radius:9px;padding:0 5px;border:1.5px solid #fff}
+.cartbar .tt{flex:1;line-height:1.25}
+.cartbar .tt b{font-size:17px}.cartbar .tt s{font-size:11px;opacity:.6;margin-left:4px}
+.cartbar .tt small{display:block;font-size:10.5px;opacity:.85}
+.cartbar .go{height:44px;border-radius:22px;padding:0 20px;display:flex;align-items:center;font-size:14px;-webkit-text-stroke:.35px currentColor}
+.t-classic .cartbar{background:#3b2a22;color:#fff}.t-classic .cartbar .bag{background:#a02c20;border:3px solid #3b2a22}.t-classic .cartbar .go{background:#f4cf73;color:#3b1f14}
+.hm-mark{position:absolute;z-index:9;font-size:10px;background:rgba(40,91,130,.92);color:#fff;border-radius:4px;padding:1px 5px;pointer-events:none}
+
+/* ===== T2 gallery ===== */
+.t-gallery{--bg2:#fbf7f2;--sf:#fff;--ink2:#2b2420;--mut2:#7a6e66;--ln2:#eee4da;--br2:#b4532f;--ac2:#e3a23b;background:var(--bg2);color:var(--ink2)}
+.t-gallery .sb{position:absolute;left:0;right:0;top:0;color:#fff}
+.t-gallery .hero{height:250px;position:relative}
+.t-gallery .hero::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35),rgba(0,0,0,0) 35%,rgba(0,0,0,0) 60%,rgba(251,247,242,1))}
+.t-gallery .tools{position:absolute;top:46px;left:14px;right:14px;display:flex;gap:8px;z-index:3}
+.t-gallery .tools span{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.88);display:flex;align-items:center;justify-content:center;font-size:13px;color:#2b2420}
+.t-gallery .tools .lang{width:auto;padding:0 10px;font-size:12px}
+.t-gallery .idc{position:relative;margin:-64px 16px 0;z-index:2;text-align:center}
+.t-gallery .idc .lg{width:64px;height:64px;border-radius:50%;border:3px solid #fff;margin:0 auto;box-shadow:0 3px 10px rgba(0,0,0,.15)}
+.t-gallery .idc h1{font-size:21px;margin:6px 0 2px;-webkit-text-stroke:.5px var(--ink2)}
+.t-gallery .idc .m{font-size:12px;color:var(--mut2)}
+.t-gallery .deals{display:flex;gap:6px;justify-content:center;margin:9px 0 0;flex-wrap:wrap}
+.t-gallery .deals span{background:#fbe9de;color:#8f3d20;border-radius:20px;padding:2px 10px;font-size:11.5px}
+.t-gallery .tix{display:flex;gap:8px;padding:12px 16px 0}
+.t-gallery .tix div{flex:1;border:1px dashed #e0b99c;border-radius:10px;background:#fff;padding:6px 10px;display:flex;align-items:center;gap:8px}
+.t-gallery .tix b{color:var(--br2);font-size:16px}.t-gallery .tix small{font-size:10.5px;color:var(--mut2);line-height:1.2}
+.t-gallery .tix em{font-style:normal;margin-left:auto;font-size:11px;color:var(--br2);border:1px solid var(--br2);border-radius:10px;padding:0 7px}
+.t-gallery .chipsbar{display:flex;gap:8px;padding:14px 16px 10px;overflow:hidden;position:relative}
+.t-gallery .chipsbar span{border-radius:20px;padding:6px 14px;background:#fff;border:1px solid var(--ln2);font-size:12.5px;white-space:nowrap}
+.t-gallery .chipsbar .on{background:var(--ink2);color:#fff;border-color:var(--ink2)}
+.t-gallery .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 16px}
+.t-gallery .card{background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(80,50,30,.08)}
+.t-gallery .card .im{height:150px;position:relative}
+.t-gallery .card .im .dt{position:absolute;left:8px;top:8px;background:var(--ac2);color:#3a2205;border-radius:6px;font-size:10.5px;padding:1px 6px}
+.t-gallery .card .tx{padding:8px 10px 10px}
+.t-gallery .card h5{margin:0;font-size:13.5px;-webkit-text-stroke:.35px var(--ink2)}
+.t-gallery .card .pr{display:flex;align-items:center;justify-content:space-between;margin-top:6px}
+.t-gallery .card .pr b{font-size:15px;color:var(--ink2)}
+.t-gallery .card .pr i{width:28px;height:28px;border-radius:50%;background:var(--br2);color:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px}
+.t-gallery .fab{position:absolute;right:16px;bottom:22px;display:flex;align-items:center;background:var(--ink2);color:#fff;border-radius:30px;padding:6px 6px 6px 16px;gap:10px;z-index:6;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.t-gallery .fab b{font-size:15px}.t-gallery .fab small{display:block;font-size:10px;opacity:.75}
+.t-gallery .fab span{background:var(--br2);border-radius:24px;padding:9px 16px;font-size:13px;-webkit-text-stroke:.3px #fff}
+
+/* ===== T3 quick ===== */
+.t-quick{--br3:#c2410c;--ink3:#1f2328;--mut3:#6b7280;--ln3:#e7e7ea;background:#fff;color:var(--ink3)}
+.t-quick .sb{background:#fff}
+.t-quick .qh{padding:4px 14px 10px;border-bottom:1px solid var(--ln3)}
+.t-quick .qh h1{font-size:17px;margin:0;-webkit-text-stroke:.45px var(--ink3)}
+.t-quick .qh .m{font-size:11.5px;color:var(--mut3);margin-top:2px}
+.t-quick .qh .m .open{color:#15803d}
+.t-quick .srch{margin-top:9px;height:40px;border-radius:10px;background:#f3f4f6;display:flex;align-items:center;padding:0 12px;color:#9ca3af;font-size:13px;gap:8px}
+.t-quick .often{padding:10px 14px;background:#fff7ed;border-bottom:1px solid #fde4cf}
+.t-quick .often h6{margin:0 0 7px;font-size:12px;color:#9a3412}
+.t-quick .often div{display:flex;gap:6px;flex-wrap:wrap}
+.t-quick .often span{background:#fff;border:1px solid #fbd0ad;border-radius:8px;padding:4px 9px;font-size:12px}
+.t-quick .often span em{font-style:normal;color:var(--br3);margin-left:4px}
+.t-quick .qtabs{display:flex;gap:18px;padding:10px 14px 0;font-size:13.5px;border-bottom:1px solid var(--ln3)}
+.t-quick .qtabs span{padding-bottom:7px;color:#4b5563}.t-quick .qtabs .on{color:var(--br3);border-bottom:2.5px solid var(--br3);-webkit-text-stroke:.35px var(--br3)}
+.t-quick .grp{padding:8px 14px 2px;font-size:12px;color:var(--mut3);background:#fafafa;border-bottom:1px solid var(--ln3)}
+.t-quick .r{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--ln3)}
+.t-quick .r .cd{width:30px;height:22px;border-radius:5px;background:#f3f4f6;font-size:11.5px;display:flex;align-items:center;justify-content:center;color:#374151;-webkit-text-stroke:.3px #374151;flex:none}
+.t-quick .r .nm{flex:1;min-width:0}
+.t-quick .r .nm b{font-size:14px;display:block}
+.t-quick .r .nm small{font-size:11px;color:var(--mut3)}
+.t-quick .r .pr{font-size:14px;-webkit-text-stroke:.35px var(--ink3);width:54px;text-align:right}
+.t-quick .stp{display:flex;align-items:center;gap:0;flex:none}
+.t-quick .stp i{width:28px;height:28px;border-radius:8px;border:1.5px solid var(--br3);color:var(--br3);display:flex;align-items:center;justify-content:center;font-style:normal;font-size:17px}
+.t-quick .stp i.f{background:var(--br3);color:#fff}
+.t-quick .stp em{font-style:normal;width:24px;text-align:center;font-size:14px}
+.t-quick .so{color:#9ca3af}.t-quick .so .nm b{color:#9ca3af}
+.t-quick .cartbar{background:var(--br3);color:#fff;border-radius:14px;left:10px;right:10px}
+.t-quick .cartbar .bag{background:#fff;color:var(--br3);margin-top:0;width:38px;height:38px;font-size:16px}
+.t-quick .cartbar .go{background:#fff;color:var(--br3);border-radius:10px}
+
+/* ===== T4 story ===== */
+.t-story{--bg4:#f6f1e7;--ink4:#1d2a22;--mut4:#6b6a5c;--br4:#1f4d3a;--ac4:#b8913f;background:var(--bg4);color:var(--ink4)}
+.t-story .sb{position:absolute;left:0;right:0;top:0;color:#fff}
+.t-story .hero{height:430px;position:relative;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;padding:0 22px 26px}
+.t-story .hero::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,20,14,.35),rgba(10,20,14,.05) 30%,rgba(10,20,14,.78))}
+.t-story .hero>*{position:relative}
+.t-story .nav{position:absolute;top:48px;left:20px;right:20px;display:flex;align-items:center;gap:10px;font-size:12px}
+.t-story .nav .lg{width:34px;height:34px;border-radius:50%;border:2px solid #fff}
+.t-story .serif{font-family:"Liberation Serif","DejaVu Serif",serif}
+.t-story .hero .k{font-size:11px;letter-spacing:3px;opacity:.85}
+.t-story .hero h1{font-size:30px;line-height:1.25;margin:6px 0 8px;font-weight:400}
+.t-story .hero .m{font-size:12px;opacity:.9}
+.t-story .hero .cta{margin-top:14px;display:flex;gap:8px}
+.t-story .hero .cta span{border-radius:22px;padding:9px 18px;font-size:13px}
+.t-story .hero .cta .a{background:#f6f1e7;color:var(--br4);-webkit-text-stroke:.3px var(--br4)}
+.t-story .hero .cta .b{border:1px solid rgba(255,255,255,.7)}
+.t-story .sec{padding:18px 22px 4px}
+.t-story .sec .k{font-size:10.5px;letter-spacing:3px;color:var(--ac4)}
+.t-story .sec h2{font-size:20px;font-weight:400;margin:4px 0 8px}
+.t-story .sec p{margin:0;font-size:12.5px;line-height:1.75;color:#3d4a40}
+.t-story .sig{display:flex;gap:12px;padding:4px 22px 0;overflow:hidden}
+.t-story .sig div{width:200px;flex:none}
+.t-story .sig .im{height:132px;border-radius:4px}
+.t-story .sig h5{margin:8px 0 2px;font-size:14px;font-weight:400}
+.t-story .sig small{color:var(--mut4);font-size:11.5px}
+.t-story .sig .pr{display:flex;justify-content:space-between;align-items:center;margin-top:4px}
+.t-story .sig .pr b{color:var(--br4);font-size:14px}
+.t-story .sig .pr i{font-style:normal;border:1px solid var(--br4);color:var(--br4);border-radius:14px;padding:0 10px;font-size:12px}
+.t-story .cartbar{background:var(--br4);color:#f6f1e7;border-radius:6px}
+.t-story .cartbar .bag{background:#f6f1e7;color:var(--br4);margin-top:0;width:38px;height:38px;font-size:16px}
+.t-story .cartbar .go{background:var(--ac4);color:#1d2a22;border-radius:4px}
+
+/* ===== T5 mart ===== */
+.t-mart{--br5:#15803d;--ink5:#14281b;--mut5:#5f6f64;--ln5:#e3ece5;background:#f4f7f4;color:var(--ink5)}
+.t-mart .sb{background:var(--br5);color:#fff}
+.t-mart .mh{background:var(--br5);color:#fff;padding:2px 14px 14px}
+.t-mart .mh .a{display:flex;align-items:center;gap:8px;font-size:12px}
+.t-mart .mh h1{font-size:17px;margin:0;-webkit-text-stroke:.4px #fff}
+.t-mart .mh .eta{margin-left:auto;background:rgba(255,255,255,.18);border-radius:10px;padding:2px 8px;font-size:11px}
+.t-mart .mh .s{margin-top:10px;height:40px;background:#fff;border-radius:20px;display:flex;align-items:center;padding:0 14px;color:#8a978e;font-size:13px;gap:8px}
+.t-mart .cats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px 4px;padding:14px 10px 10px;background:#fff}
+.t-mart .cats div{text-align:center;font-size:11px;color:#33473a}
+.t-mart .cats i{display:flex;width:44px;height:44px;border-radius:14px;background:#eaf5ec;margin:0 auto 4px;align-items:center;justify-content:center;font-style:normal;font-size:22px;font-family:"Noto Color Emoji"}
+.t-mart .shelf{background:#fff;margin-top:8px;padding:12px 0 12px 14px}
+.t-mart .shelf h6{margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:8px;padding-right:14px}
+.t-mart .shelf h6 small{font-size:11px;color:var(--mut5);margin-left:auto;font-weight:400}
+.t-mart .shelf h6 .tg{background:#fee2e2;color:#b91c1c;border-radius:5px;padding:0 5px;font-size:10.5px}
+.t-mart .row5{display:flex;gap:9px;overflow:hidden}
+.t-mart .pc{width:104px;flex:none}
+.t-mart .pc .pi{height:96px;border-radius:10px;background:#f2f5f2;display:flex;align-items:center;justify-content:center;font-size:44px;position:relative;font-family:"Noto Color Emoji"}
+.t-mart .pc .pi .add{position:absolute;right:5px;bottom:5px;width:26px;height:26px;border-radius:50%;background:var(--br5);color:#fff;font-size:17px;display:flex;align-items:center;justify-content:center;font-family:inherit}
+.t-mart .pc h5{font-size:12px;margin:5px 0 0;-webkit-text-stroke:.25px var(--ink5);line-height:1.3}
+.t-mart .pc small{font-size:10.5px;color:var(--mut5)}
+.t-mart .pc .pr{font-size:13.5px;color:#b91c1c;-webkit-text-stroke:.35px #b91c1c}.t-mart .pc .pr s{font-size:10.5px;color:#94a39a;-webkit-text-stroke:0;margin-left:3px}
+.t-mart .cartbar{background:var(--br5);color:#fff;border-radius:14px}
+.t-mart .cartbar .bag{background:#fff;color:var(--br5);margin-top:0;width:38px;height:38px;font-size:16px}
+.t-mart .cartbar .go{background:#fde047;color:#14281b;border-radius:10px}
+
+/* ===== T6 night ===== */
+.t-night{--bg6:#141219;--sf6:#1f1c27;--ink6:#f3eef8;--mut6:#a69fb5;--neon:#ff4d6d;--cy:#4dd8ff;background:var(--bg6);color:var(--ink6)}
+.t-night .sb{color:#fff}
+.t-night .nh{padding:4px 16px 0;display:flex;align-items:center;gap:10px}
+.t-night .nh .lg{width:42px;height:42px;border-radius:12px;border:2px solid var(--neon);box-shadow:0 0 12px rgba(255,77,109,.6)}
+.t-night .nh h1{margin:0;font-size:19px;-webkit-text-stroke:.4px #fff;text-shadow:0 0 10px rgba(255,77,109,.7)}
+.t-night .nh small{font-size:11.5px;color:var(--mut6)}
+.t-night .nh .lang{margin-left:auto;border:1px solid #3a3446;border-radius:14px;padding:2px 10px;font-size:11.5px;color:var(--mut6)}
+.t-night .tonight{margin:14px 16px 0;border-radius:16px;padding:14px 14px 12px;background:linear-gradient(135deg,#2a1530,#1b1430);border:1px solid rgba(255,77,109,.55);box-shadow:0 0 18px rgba(255,77,109,.25) inset;position:relative;overflow:hidden}
+.t-night .tonight .k{font-size:11px;color:var(--cy);letter-spacing:2px}
+.t-night .tonight h2{margin:4px 0 2px;font-size:22px;color:#fff;text-shadow:0 0 12px rgba(255,77,109,.9)}
+.t-night .tonight .cd{font-size:12px;color:var(--mut6)}
+.t-night .tonight .cd b{color:var(--cy);font-size:16px;font-variant-numeric:tabular-nums;margin:0 2px}
+.t-night .tonight .stk{position:absolute;right:-6px;top:10px;transform:rotate(12deg);background:var(--neon);color:#fff;border-radius:8px;padding:4px 12px;font-size:12px;-webkit-text-stroke:.3px #fff;box-shadow:0 0 14px rgba(255,77,109,.8)}
+.t-night .ntabs{display:flex;gap:8px;padding:14px 16px 10px}
+.t-night .ntabs span{border:1px solid #3a3446;border-radius:16px;padding:5px 12px;font-size:12px;color:var(--mut6)}
+.t-night .ntabs .on{border-color:var(--cy);color:var(--cy);box-shadow:0 0 8px rgba(77,216,255,.4)}
+.t-night .nl{padding:0 16px;display:flex;flex-direction:column;gap:10px}
+.t-night .ni{display:flex;gap:10px;background:var(--sf6);border-radius:14px;padding:8px;border:1px solid #2c2836}
+.t-night .ni .im{width:86px;height:86px;border-radius:10px;flex:none;position:relative}
+.t-night .ni .im em{position:absolute;left:4px;top:4px;background:var(--neon);color:#fff;font-style:normal;font-size:10px;border-radius:5px;padding:0 5px}
+.t-night .ni h5{margin:2px 0 0;font-size:14px;color:#fff;-webkit-text-stroke:.3px #fff}
+.t-night .ni p{margin:3px 0 0;font-size:11px;color:var(--mut6)}
+.t-night .ni .pr{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
+.t-night .ni .pr b{color:var(--neon);font-size:16px;text-shadow:0 0 8px rgba(255,77,109,.5)}
+.t-night .ni .pr i{width:28px;height:28px;border-radius:50%;border:1.5px solid var(--cy);color:var(--cy);display:flex;align-items:center;justify-content:center;font-style:normal;font-size:17px;box-shadow:0 0 8px rgba(77,216,255,.45)}
+.t-night .cartbar{background:#221d2c;color:#fff;border:1px solid rgba(255,77,109,.5);box-shadow:0 0 16px rgba(255,77,109,.35)}
+.t-night .cartbar .bag{background:var(--neon);border:3px solid #221d2c;box-shadow:0 0 12px rgba(255,77,109,.7)}
+.t-night .cartbar .go{background:var(--neon);color:#fff}
+
+/* ===== T7 tablet ===== */
+.tablet{width:1180px;height:820px;border-radius:34px;border:14px solid #1d1b20;overflow:hidden;position:relative;background:#f5efe6;color:#2e2118;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(40,20,10,.18)}
+.t-tab .th{height:62px;display:flex;align-items:center;gap:14px;padding:0 22px;background:#fffaf3;border-bottom:1px solid #eadfce}
+.t-tab .th .lg{width:40px;height:40px;border-radius:10px}
+.t-tab .th h1{font-size:19px;margin:0;-webkit-text-stroke:.45px #2e2118}
+.t-tab .th .tb{background:#7a4b2a;color:#fff;border-radius:18px;padding:5px 14px;font-size:13px;-webkit-text-stroke:.3px #fff}
+.t-tab .th .x{color:#7b6657;font-size:12.5px}
+.t-tab .tb2{display:flex;flex:1;min-height:0}
+.t-tab .tr{width:150px;background:#efe2cf;padding:10px 0}
+.t-tab .tr span{display:block;padding:15px 18px;font-size:14px;color:#5b4636}
+.t-tab .tr .on{background:#f5efe6;color:#7a4b2a;-webkit-text-stroke:.35px #7a4b2a;border-left:4px solid #7a4b2a}
+.t-tab .tg{flex:1;padding:16px 18px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-content:start}
+.t-tab .tc{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 4px rgba(80,50,30,.08)}
+.t-tab .tc .im{height:150px}
+.t-tab .tc .tx{padding:9px 12px 11px;display:flex;align-items:center;gap:8px}
+.t-tab .tc h5{margin:0;font-size:15px;-webkit-text-stroke:.35px #2e2118}
+.t-tab .tc small{color:#7b6657;font-size:11.5px}
+.t-tab .tc b{margin-left:auto;font-size:16px;color:#7a4b2a}
+.t-tab .tc i{width:34px;height:34px;border-radius:50%;background:#7a4b2a;color:#fff;font-style:normal;display:flex;align-items:center;justify-content:center;font-size:20px}
+.t-tab .tk{width:330px;background:#fffaf3;border-left:1px solid #eadfce;display:flex;flex-direction:column;padding:16px}
+.t-tab .tk h3{margin:0 0 4px;font-size:16px;-webkit-text-stroke:.4px #2e2118}
+.t-tab .tk .ln{display:flex;gap:8px;padding:9px 0;border-bottom:1px dashed #eadfce;font-size:13px;align-items:flex-start}
+.t-tab .tk .ln small{display:block;color:#7b6657;font-size:11px}
+.t-tab .tk .ln .q{margin-left:auto;display:flex;gap:6px;align-items:center}
+.t-tab .tk .ln .q i{width:24px;height:24px;border-radius:7px;border:1.5px solid #7a4b2a;color:#7a4b2a;font-style:normal;display:flex;align-items:center;justify-content:center}
+.t-tab .tk .sum{margin-top:auto;border-top:1px solid #eadfce;padding-top:10px;font-size:13px}
+.t-tab .tk .sum div{display:flex;justify-content:space-between;margin:3px 0}
+.t-tab .tk .send{margin-top:10px;background:#7a4b2a;color:#fff;border-radius:12px;height:50px;display:flex;align-items:center;justify-content:center;font-size:16px;-webkit-text-stroke:.4px #fff}
+.platform-ribbon{position:absolute;font-size:10.5px;background:#2f3b45;color:#fff;border-radius:5px;padding:2px 7px;z-index:12;opacity:.92}
+</style></head><body>
+
+<!-- ============ 07 classic ============ -->
+<section class="frame" id="f7">
+<div class="cap">模板 1 · 经典（默认）</div>
+<div class="capsub">就是现在的点餐页，原样搬进模板，所有店默认用它；其他模板出问题时也由它兜底。</div>
+<div class="row" style="align-items:flex-start;gap:26px">
+<div class="phone t-classic" id="ph-classic">
+  <div class="sb"><span>9:41</span><i>●●● 5G ▮</i></div>
+  <div class="scroll">
+    <div class="ctop"><span class="ic">‹</span><span class="sp"></span><span class="ic">⌕</span><span class="ic">♡</span><span class="ic" style="width:auto;padding:0 9px;border-radius:14px;font-size:11.5px">中文</span></div>
+    <div class="shop"><div class="row" style="gap:10px;align-items:flex-start"><div class="lg im bento"></div><div style="flex:1;min-width:0"><h1>马卡蒂小馆</h1><div class="meta">★ 4.8 · 月售 1,240 · 营业到 23:00</div><div class="meta">门店配送约 30 分钟 · 起送 ₱200 · 配送费 ₱49</div></div></div>
+      <div class="chips"><span>满 ₱500 减 ₱50</span><span>满 ₱800 减 ₱100</span><span>奶茶第二件半价</span><span>领券 ₱30</span></div></div>
+    <div class="media im cover-chick"><div class="dots"><i></i><i></i><i></i></div></div>
+    <div class="notice">📢 今天起晚上 10 点后下单送冻柠茶一杯</div>
+    <div class="tabs"><span class="on">选购</span><span>评价 4.8</span><span>商家</span><span>动态</span></div>
+    <div class="body"><div class="rail"><span>热销</span><span class="on">招牌面饭</span><span>炸物小吃</span><span>饮品</span><span>餐具<em class="req" style="font-style:normal">必选</em></span></div>
+      <div class="list"><div class="ch">招牌面饭</div>
+        <div class="it"><div class="im beef"></div><div style="flex:1"><h5>红烧牛肉面</h5><p>慢炖 4 小时的牛腱 · 月售 812</p><div class="pr"><b>₱268</b><span class="opt">选规格</span></div></div></div>
+        <div class="it"><div class="im rice"></div><div style="flex:1"><h5>卤肉饭</h5><p>台式卤汁、半颗卤蛋 · 月售 640</p><div class="pr"><b>₱158</b><span class="plus">+</span></div></div></div>
+        <div class="it"><div class="im bento"></div><div style="flex:1"><h5>排骨便当</h5><p>炸排骨、三样配菜 · 月售 512</p><div class="pr"><b>₱198</b><span class="plus">+</span></div></div></div>
+        <div class="it" style="border:0"><div class="im cutlet"></div><div style="flex:1"><h5>大鸡排</h5><p>比脸大 · 月售 455</p><div class="pr"><b>₱128</b><span class="plus">+</span></div></div></div>
+      </div></div>
+  </div>
+  <div class="cartbar"><div class="bag">🛍<em>3</em></div><div class="tt"><b class="money">₱548</b><s>₱598</s><small>已省 ₱50 · 再买 ₱202 减 ₱100</small></div><div class="go">去结算</div></div>
+</div>
+<div class="side">
+  <h3>经典</h3><div class="en">classic · 1.0.0 · 官方</div>
+  <div class="fit"><span class="tag">所有店</span><span class="tag">外卖</span><span class="tag">扫码点单</span><span class="tag">商品店、服务店</span></div>
+  <h4>样子</h4>
+  <ul><li>深红米金、七宝纹顶栏、店铺卡</li><li>物料轮播、公告滚动</li><li>选购 / 评价 / 商家 / 动态四个标签</li><li>左边分类、右边列表（也可以设成大图推荐或宫格：现在的三种排版变成这里的设置）</li></ul>
+  <h4>首页区块</h4>
+  <div class="secl"><span>店铺卡<em>必须</em></span><span>宣传物料轮播</span><span>公告</span><span>活动和领券</span><span>分类 + 商品<em>必须</em></span><span>评价 / 商家 / 动态标签</span><span>预约（服务店）</span></div>
+  <h4>配色方案</h4>
+  <span class="sw"><i style="background:#a02c20"></i>深红米金</span><span class="sw"><i style="background:#1f5a44"></i>墨绿</span><span class="sw"><i style="background:#2c3e8f"></i>靛蓝</span>
+  <h4>平台组件（模板只能摆位置）</h4>
+  <ul><li>底部购物车条：合计、已省、下一档，都是平台算的</li><li>“选规格”打开平台的选规格弹层</li></ul>
+</div>
+</div>
+</section>
+
+<!-- ============ 08 gallery ============ -->
+<section class="frame" id="f8">
+<div class="cap">模板 2 · 大图橱窗</div>
+<div class="capsub">图比字重要的店：奶茶、甜品、烘焙、颜值高的餐厅。商品图越多越好看。</div>
+<div class="row" style="align-items:flex-start;gap:26px">
+<div class="phone t-gallery" id="ph-gallery">
+  <div class="sb"><span>9:41</span><i>●●● 5G ▮</i></div>
+  <div class="scroll" style="inset:0">
+    <div class="hero im cover-chick"></div>
+    <div class="tools"><span>‹</span><span class="sp" style="background:none;width:auto;flex:1"></span><span>⌕</span><span>♡</span><span class="lang">中文</span></div>
+    <div class="idc"><div class="lg im bento"></div><h1>马卡蒂小馆</h1><div class="m">★ 4.8（326） · 30 分钟送达 · 起送 ₱200</div>
+      <div class="deals"><span>满 ₱500 减 ₱50</span><span>满 ₱800 减 ₱100</span><span>奶茶第二件半价</span></div></div>
+    <div class="tix"><div><b>₱30</b><small>无门槛<br>7 天内用</small><em>领</em></div><div><b>₱80</b><small>满 ₱600<br>7 天内用</small><em>领</em></div></div>
+    <div class="chipsbar"><span class="on">全部</span><span>招牌面饭</span><span>炸物小吃</span><span>饮品</span><span>餐具</span></div>
+    <div class="grid">
+      <div class="card"><div class="im milktea"><span class="dt">第二件半价</span></div><div class="tx"><h5>珍珠奶茶</h5><div class="pr"><b>₱98</b><i>+</i></div></div></div>
+      <div class="card"><div class="im beef"></div><div class="tx"><h5>红烧牛肉面</h5><div class="pr"><b>₱268</b><i>+</i></div></div></div>
+      <div class="card"><div class="im pop"></div><div class="tx"><h5>盐酥鸡</h5><div class="pr"><b>₱118</b><i>+</i></div></div></div>
+      <div class="card"><div class="im lemon"></div><div class="tx"><h5>冻柠茶</h5><div class="pr"><b>₱78</b><i>+</i></div></div></div>
+    </div>
+  </div>
+  <div class="fab"><div><b class="money">₱548</b><small>3 件 · 已省 ₱50</small></div><span>去结算</span></div>
+</div>
+<div class="side">
+  <h3>大图橱窗</h3><div class="en">gallery · 1.2.0 · 官方</div>
+  <div class="fit"><span class="tag">饮品甜品</span><span class="tag">烘焙</span><span class="tag">正餐</span><span class="tag">外卖</span><span class="tag">扫码点单</span></div>
+  <h4>样子</h4>
+  <ul><li>封面大图铺到顶，头像压在封面上</li><li>活动写成圆角小标签，领券是两张小票</li><li>分类横滑、滚动时吸在顶上</li><li>两列大图卡片；电脑版四列</li><li>购物车是右下角悬浮条（平台组件 <code>place="float"</code>）</li></ul>
+  <h4>要什么</h4>
+  <ul><li>至少 6 张商品图；不够的用色块 + 名字代替</li><li>有封面图或宣传物料</li></ul>
+  <h4>配色方案</h4>
+  <span class="sw"><i style="background:#b4532f"></i>奶白</span><span class="sw"><i style="background:#2f7d6b"></i>薄荷</span><span class="sw"><i style="background:#5a3a2a"></i>可可</span>
+</div>
+</div>
+</section>
+
+<!-- ============ 09 quick ============ -->
+<section class="frame" id="f9">
+<div class="cap">模板 3 · 速点</div>
+<div class="capsub">老顾客多、商品多、要快：不靠图，一行一个商品，编号和加减都在一行里；图少，弱网也打开得快。</div>
+<div class="row" style="align-items:flex-start;gap:26px">
+<div class="phone t-quick" id="ph-quick">
+  <div class="sb"><span>9:41</span><i>●●● 5G ▮</i></div>
+  <div class="scroll">
+    <div class="qh"><div class="row" style="gap:8px"><h1>马卡蒂小馆</h1><span class="sp"></span><span class="tag">中文</span></div><div class="m"><span class="open">● 营业中</span> · 到 23:00 · 起送 ₱200 · 满 ₱500 减 ₱50</div>
+      <div class="srch">⌕ 搜商品或编号，比如 A1</div></div>
+    <div class="often"><h6>我常点（上次 12 月 18 日）</h6><div><span>红烧牛肉面<em>×2</em></span><span>冻柠茶<em>×2</em></span><span>盐酥鸡</span><span>再来一单 ›</span></div></div>
+    <div class="qtabs"><span class="on">招牌面饭</span><span>炸物小吃</span><span>饮品</span><span>餐具·必选</span></div>
+    <div class="grp">招牌面饭 · 6</div>
+    <div class="r"><span class="cd">A1</span><div class="nm"><b>红烧牛肉面</b><small>大碗 / 小碗 · 可加面</small></div><span class="pr money">₱268</span><div class="stp"><i>−</i><em>2</em><i class="f">+</i></div></div>
+    <div class="r"><span class="cd">A2</span><div class="nm"><b>卤肉饭</b><small>半颗卤蛋</small></div><span class="pr money">₱158</span><div class="stp"><i class="f">+</i></div></div>
+    <div class="r"><span class="cd">A3</span><div class="nm"><b>排骨便当</b><small>三样配菜</small></div><span class="pr money">₱198</span><div class="stp"><i class="f">+</i></div></div>
+    <div class="r"><span class="cd">A4</span><div class="nm"><b>鸡腿饭</b><small>今天卖完了</small></div><span class="pr money">₱178</span><span class="tag">售罄</span></div>
+    <div class="r"><span class="cd">A5</span><div class="nm"><b>干拌面</b><small>葱油 / 麻酱</small></div><span class="pr money">₱128</span><div class="stp"><i class="f">+</i></div></div>
+    <div class="grp">炸物小吃 · 9</div>
+    <div class="r"><span class="cd">B1</span><div class="nm"><b>大鸡排</b><small>比脸大</small></div><span class="pr money">₱128</span><div class="stp"><i class="f">+</i></div></div>
+    <div class="r"><span class="cd">B2</span><div class="nm"><b>盐酥鸡</b><small>可选辣度</small></div><span class="pr money">₱118</span><div class="stp"><i>−</i><em>1</em><i class="f">+</i></div></div>
+    <div class="r"><span class="cd">B3</span><div class="nm"><b>炸物拼盘</b><small>两人份</small></div><span class="pr money">₱268</span><div class="stp"><i class="f">+</i></div></div>
+  </div>
+  <div class="cartbar"><div class="bag">🛍</div><div class="tt"><b class="money">₱604</b><small>3 件 · 满 ₱500 已减 ₱50</small></div><div class="go">去结算</div></div>
+</div>
+<div class="side">
+  <h3>速点</h3><div class="en">quick · 1.0.0 · 官方</div>
+  <div class="fit"><span class="tag">快餐</span><span class="tag">早餐</span><span class="tag">小吃档口</span><span class="tag">外卖</span><span class="tag">扫码点单</span></div>
+  <h4>样子</h4>
+  <ul><li>搜索框在最上面，能搜编号（A1、B2）</li><li>“我常点”：登录过的顾客一排快捷，点一下加进购物车（只在本机记，SDK 的 <code>remember</code>）</li><li>一行一个商品：编号、名字、一句说明、价格、加减</li><li>有规格的点“+”照样打开平台选规格弹层</li><li>不显示图（店主可以打开“显示小图”）</li></ul>
+  <h4>要什么</h4>
+  <ul><li>商品有编号最好；没有就不显示编号列</li><li>商品多也不怕（测试店 T04：1500 件）</li></ul>
+  <h4>配色方案</h4>
+  <span class="sw"><i style="background:#c2410c"></i>橙白</span><span class="sw"><i style="background:#1d4ed8"></i>蓝白</span>
+</div>
+</div>
+</section>
+
+<!-- ============ 10 story ============ -->
+<section class="frame" id="f10">
+<div class="cap">模板 4 · 品牌故事</div>
+<div class="capsub">先讲品牌再点单：全屏大图或视频、品牌故事、招牌推荐、评价金句；电脑版像一个餐厅官网。</div>
+<div class="row" style="align-items:flex-start;gap:26px">
+<div class="phone t-story" id="ph-story">
+  <div class="sb"><span>9:41</span><i>●●● 5G ▮</i></div>
+  <div class="scroll" style="inset:0">
+    <div class="hero im cover-beef"><div class="nav"><div class="lg im bento"></div><span>马卡蒂小馆</span><span class="sp"></span><span>菜单</span><span>故事</span><span>中文</span></div>
+      <div class="k">SINCE 2019 · MAKATI</div><h1 class="serif">一碗面<br>炖了四个小时</h1><div class="m">★ 4.9 · 326 条评价 · 营业到 23:00</div>
+      <div class="cta"><span class="a">开始点单</span><span class="b">我们的故事</span></div></div>
+    <div class="sec"><div class="k">OUR STORY</div><h2 class="serif">从一锅牛肉汤开始</h2><p>老板阿明 2019 年在马卡蒂开了第一家小店，每天清早五点开始炖牛腱，一锅只够一百碗……</p></div>
+    <div class="sec" style="padding-bottom:10px"><div class="k">SIGNATURE</div><h2 class="serif">招牌推荐</h2></div>
+    <div class="sig"><div><div class="im beef"></div><h5 class="serif">红烧牛肉面</h5><small>慢炖牛腱、手工面</small><div class="pr"><b>₱268</b><i>加入</i></div></div><div><div class="im rice"></div><h5 class="serif">卤肉饭</h5><small>台式卤汁</small><div class="pr"><b>₱158</b><i>加入</i></div></div></div>
+  </div>
+  <div class="cartbar"><div class="bag">🛍</div><div class="tt"><b class="money">₱426</b><small>2 件 · 再买 ₱74 减 ₱50</small></div><div class="go">去结算</div></div>
+</div>
+<div style="width:640px">
+  <div style="font-size:12px;color:var(--muted);margin-bottom:6px">电脑版（1440 宽，缩小显示）</div>
+  <div class="t-story" style="width:640px;border-radius:10px;overflow:hidden;box-shadow:0 6px 20px rgba(40,20,10,.15);border:1px solid #d8cfbf">
+    <div style="height:22px;background:#e9e4da;display:flex;align-items:center;gap:5px;padding:0 9px"><i style="width:8px;height:8px;border-radius:50%;background:#e06c5c"></i><i style="width:8px;height:8px;border-radius:50%;background:#e2b84f"></i><i style="width:8px;height:8px;border-radius:50%;background:#5fb672"></i><span style="margin-left:14px;font-size:10px;color:#777;background:#fff;border-radius:4px;padding:0 30px">makatibistro.com</span></div>
+    <div class="im cover-beef" style="height:250px;position:relative;color:#fff">
+      <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,20,14,.8),rgba(10,20,14,.2) 70%)"></div>
+      <div style="position:relative;display:flex;align-items:center;gap:14px;padding:12px 22px;font-size:11px"><div class="im bento" style="width:26px;height:26px;border-radius:50%;border:2px solid #fff"></div><b>马卡蒂小馆</b><span class="sp"></span><span>菜单</span><span>故事</span><span>评价</span><span>门店</span><span style="border:1px solid #fff;border-radius:12px;padding:1px 8px">中文</span><span style="background:#f6f1e7;color:#1f4d3a;border-radius:12px;padding:2px 10px">🛍 2 · ₱426</span></div>
+      <div style="position:relative;padding:22px 26px 0"><div style="font-size:9px;letter-spacing:3px;opacity:.85">SINCE 2019 · MAKATI</div><div class="serif" style="font-size:28px;line-height:1.2;margin:6px 0">一碗面，炖了四个小时</div><div style="font-size:11px;opacity:.9">★ 4.9 · 326 条评价 · 门店配送 · 到店自取</div><div style="margin-top:12px;display:flex;gap:8px;font-size:11px"><span style="background:#f6f1e7;color:#1f4d3a;border-radius:16px;padding:5px 14px">开始点单</span><span style="border:1px solid #fff;border-radius:16px;padding:5px 14px">看视频</span></div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;padding:16px 22px 18px">
+      <div><div class="im beef" style="height:92px;border-radius:3px"></div><div class="serif" style="font-size:13px;margin-top:6px">红烧牛肉面</div><div style="font-size:11px;color:#1f4d3a">₱268</div></div>
+      <div><div class="im rice" style="height:92px;border-radius:3px"></div><div class="serif" style="font-size:13px;margin-top:6px">卤肉饭</div><div style="font-size:11px;color:#1f4d3a">₱158</div></div>
+      <div style="background:#1f4d3a;color:#f6f1e7;border-radius:3px;padding:12px"><div class="serif" style="font-size:15px;line-height:1.5">“汤头很浓，牛肉炖得刚好，每周都来一次。”</div><div style="font-size:10px;margin-top:8px;opacity:.8">★★★★★ · Joy · 12 月 16 日</div></div>
+    </div>
+  </div>
+  <div class="side" style="width:640px;margin-top:16px">
+    <div class="row" style="align-items:baseline;gap:10px"><h3>品牌故事</h3><div class="en" style="margin:0">story · 1.0.0 · 官方</div></div>
+    <div class="fit" style="margin-top:6px"><span class="tag">品牌餐厅</span><span class="tag">咖啡</span><span class="tag">精致正餐</span><span class="tag">外卖</span><span class="tag">自己的网站</span></div>
+    <div class="row" style="align-items:flex-start;gap:24px">
+      <div><h4>首页区块</h4><div class="secl" style="width:260px"><span>全屏大图 / 视频</span><span>品牌故事（店主写，平台翻译）</span><span>招牌推荐（选 3–6 件）</span><span>评价金句（只挑 5 星）</span><span>菜单<em>必须</em></span><span>门店和营业时间<em>必须</em></span></div></div>
+      <div><h4>要什么</h4><ul><li>宣传物料或封面图</li><li>写了店铺介绍</li></ul><h4>配色方案</h4><span class="sw"><i style="background:#1f4d3a"></i>墨绿奶油</span><span class="sw"><i style="background:#1c1c1c"></i>炭黑金</span></div>
+    </div>
+  </div>
+</div>
+</div>
+</section>
+
+<!-- ============ 11 mart ============ -->
+<section class="frame" id="f11">
+<div class="cap">模板 5 · 超市货架</div>
+<div class="capsub">商品多、顾客是来找东西的：搜索第一、分类图标、几排货架横着滑、三列小卡。</div>
+<div class="row" style="align-items:flex-start;gap:26px">
+<div class="phone t-mart" id="ph-mart">
+  <div class="sb"><span>9:41</span><i>●●● 5G ▮</i></div>
+  <div class="scroll">
+    <div class="mh"><div class="a"><h1>Mabuhay 小超市</h1><span class="eta">约 30 分钟送达</span><span class="tag" style="background:rgba(255,255,255,.2);color:#fff">中文</span></div><div class="s">⌕ 搜 1,486 件商品</div></div>
+    <div class="cats"><div><i>🥛</i>乳品</div><div><i>🍞</i>面包</div><div><i>🥚</i>蛋和肉</div><div><i>🍎</i>水果</div><div><i>🥬</i>蔬菜</div><div><i>🥤</i>饮料</div><div><i>🍜</i>速食</div><div><i>🍪</i>零食</div><div><i>🧻</i>日用</div><div><i>🧴</i>清洁</div></div>
+    <div class="shelf"><h6><span class="tg">特价</span>今天特价<small>全部 18 ›</small></h6><div class="row5">
+      <div class="pc"><div class="pi">🥛<span class="add">+</span></div><h5>鲜牛奶</h5><small>1 升</small><div class="pr">₱95<s>₱112</s></div></div>
+      <div class="pc"><div class="pi">🍞<span class="add">+</span></div><h5>全麦吐司</h5><small>450 克</small><div class="pr">₱68<s>₱80</s></div></div>
+      <div class="pc"><div class="pi">🥚<span class="add">+</span></div><h5>鸡蛋</h5><small>12 个</small><div class="pr">₱99<s>₱118</s></div></div>
+      <div class="pc"><div class="pi">🍌<span class="add">+</span></div><h5>香蕉</h5><small>约 1 公斤</small><div class="pr">₱72</div></div></div></div>
+    <div class="shelf"><h6>我常买<small>上次 12 月 17 日 ›</small></h6><div class="row5">
+      <div class="pc"><div class="pi">🥤<span class="add">+</span></div><h5>可乐</h5><small>1.5 升</small><div class="pr" style="color:var(--ink5);-webkit-text-stroke:.35px var(--ink5)">₱78</div></div>
+      <div class="pc"><div class="pi">🍜<span class="add">+</span></div><h5>方便面</h5><small>5 包</small><div class="pr" style="color:var(--ink5);-webkit-text-stroke:.35px var(--ink5)">₱85</div></div>
+      <div class="pc"><div class="pi">🧻<span class="add">+</span></div><h5>卷纸</h5><small>10 卷</small><div class="pr" style="color:var(--ink5);-webkit-text-stroke:.35px var(--ink5)">₱165</div></div>
+      <div class="pc"><div class="pi">🍎<span class="add">+</span></div><h5>苹果</h5><small>4 个</small><div class="pr" style="color:var(--ink5);-webkit-text-stroke:.35px var(--ink5)">₱120</div></div></div></div>
+  </div>
+  <div class="cartbar"><div class="bag">🛒</div><div class="tt"><b class="money">₱427</b><small>5 件 · 免配送费还差 ₱73</small></div><div class="go">去结算</div></div>
+</div>
+<div class="side">
+  <h3>超市货架</h3><div class="en">mart · 1.0.0 · 官方</div>
+  <div class="fit"><span class="tag">超市</span><span class="tag">便利店</span><span class="tag">生鲜</span><span class="tag">外卖</span></div>
+  <h4>样子</h4>
+  <ul><li>搜索框写“搜 1,486 件商品”</li><li>分类是图标宫格（用分类自带的图标）</li><li>几排货架：今天特价、新品、我常买、店主挑的</li><li>划线价只用平台给的原价（MB22）</li><li>规格写在名字下面（1 升、12 个）</li></ul>
+  <h4>要什么</h4>
+  <ul><li>商品 ≥ 50 件效果最好</li><li>分类有图标</li></ul>
+  <h4>配色方案</h4>
+  <span class="sw"><i style="background:#15803d"></i>清爽绿</span><span class="sw"><i style="background:#c2410c"></i>活力橙</span>
+</div>
+</div>
+</section>
+
+<!-- ============ 12 night ============ -->
+<section class="frame" id="f12">
+<div class="cap">模板 6 · 夜宵</div>
+<div class="capsub">烧烤、宵夜、小酒馆：深色底、霓虹点缀；“今晚特价”按活动每天的时段显示还剩多久。</div>
+<div class="row" style="align-items:flex-start;gap:26px">
+<div class="phone t-night" id="ph-night">
+  <div class="sb"><span>23:18</span><i>●●● 5G ▮</i></div>
+  <div class="scroll">
+    <div class="nh"><div class="lg im combo"></div><div><h1>马卡蒂小馆 · 夜宵档</h1><small>★ 4.8 · 营业到 02:00 · 30 分钟送达</small></div><span class="lang">中文</span></div>
+    <div class="tonight"><div class="k">TONIGHT · 21:00–02:00</div><h2>满 ₱800 减 ₱100</h2><div class="cd">今晚还剩<b>2:41:56</b>· 再买 ₱252 就能减</div><span class="stk">夜宵专享</span></div>
+    <div class="ntabs"><span class="on">🔥 夜宵热卖</span><span>炸物小吃</span><span>面饭</span><span>饮品</span></div>
+    <div class="nl">
+      <div class="ni"><div class="im combo"><em>热卖</em></div><div style="flex:1"><h5>炸物拼盘</h5><p>鸡块、薯条、洋葱圈 · 两人份</p><div class="pr"><b>₱268</b><i>+</i></div></div></div>
+      <div class="ni"><div class="im pop"></div><div style="flex:1"><h5>盐酥鸡</h5><p>可选辣度 · 月售 902</p><div class="pr"><b>₱118</b><i>+</i></div></div></div>
+      <div class="ni"><div class="im cutlet"></div><div style="flex:1"><h5>大鸡排</h5><p>比脸大</p><div class="pr"><b>₱128</b><i>+</i></div></div></div>
+      <div class="ni"><div class="im fries"></div><div style="flex:1"><h5>地瓜薯条</h5><p>梅子粉 / 原味</p><div class="pr"><b>₱88</b><i>+</i></div></div></div>
+    </div>
+  </div>
+  <div class="cartbar"><div class="bag">🛍<em>4</em></div><div class="tt"><b class="money">₱548</b><small>再买 ₱252 减 ₱100</small></div><div class="go">去结算</div></div>
+</div>
+<div class="side">
+  <h3>夜宵</h3><div class="en">night · 1.0.0 · 官方</div>
+  <div class="fit"><span class="tag">烧烤</span><span class="tag">宵夜</span><span class="tag">小酒馆</span><span class="tag">外卖</span><span class="tag">扫码点单</span></div>
+  <h4>样子</h4>
+  <ul><li>深色底、霓虹红和蓝两种点缀</li><li>“今晚特价”：读活动的每天时段（<code>hours</code>），倒计时由模板算时间（不算钱）</li><li>商品卡深色、价格发光</li><li>购物车条也跟着变深（平台组件只认设计变量）</li></ul>
+  <h4>要注意</h4>
+  <ul><li>深色底对比度更难：发布前检查和 MB11 会算每个配色方案</li><li>“减少动态效果”时不闪不呼吸（MB19）</li></ul>
+  <h4>配色方案</h4>
+  <span class="sw"><i style="background:#ff4d6d;box-shadow:0 0 0 1px #d4c6b2,0 0 8px #ff4d6d"></i>霓虹红</span><span class="sw"><i style="background:#4dd8ff;box-shadow:0 0 0 1px #d4c6b2,0 0 8px #4dd8ff"></i>霓虹蓝</span>
+</div>
+</div>
+</section>
+
+<!-- ============ 13 tablet ============ -->
+<section class="frame" id="f13">
+<div class="cap">模板 7 · 平板点单</div>
+<div class="capsub">堂食平板和扫码大屏：横屏，左分类、中间大图、右边购物车一直开着，“下单到厨房”。</div>
+<div class="tablet t-tab" id="ph-tablet">
+  <div class="th"><div class="lg im bento"></div><h1>马卡蒂小馆</h1><span class="tb">A12 桌 · 4 位</span><span class="x">已下 1 轮 · 第 2 轮点单中</span><span class="sp"></span><span class="tag">中文</span><span class="btn sm">呼叫店员</span></div>
+  <div class="tb2">
+    <div class="tr"><span>热销</span><span class="on">招牌面饭</span><span>炸物小吃</span><span>饮品</span><span>甜品</span><span>餐具 · 必选</span></div>
+    <div class="tg">
+      <div class="tc"><div class="im beef"></div><div class="tx"><div><h5>红烧牛肉面</h5><small>大碗 / 小碗</small></div><b>₱268</b><i>+</i></div></div>
+      <div class="tc"><div class="im rice"></div><div class="tx"><div><h5>卤肉饭</h5><small>半颗卤蛋</small></div><b>₱158</b><i>+</i></div></div>
+      <div class="tc"><div class="im bento"></div><div class="tx"><div><h5>排骨便当</h5><small>三样配菜</small></div><b>₱198</b><i>+</i></div></div>
+      <div class="tc"><div class="im cutlet"></div><div class="tx"><div><h5>大鸡排</h5><small>比脸大</small></div><b>₱128</b><i>+</i></div></div>
+      <div class="tc"><div class="im pop"></div><div class="tx"><div><h5>盐酥鸡</h5><small>可选辣度</small></div><b>₱118</b><i>+</i></div></div>
+      <div class="tc"><div class="im combo"></div><div class="tx"><div><h5>炸物拼盘</h5><small>两人份</small></div><b>₱268</b><i>+</i></div></div>
+    </div>
+    <div class="tk"><h3>这一轮</h3><div style="font-size:12px;color:#7b6657;margin-bottom:4px">第 1 轮已送厨房：红烧牛肉面 ×2、冻柠茶 ×2</div>
+      <div class="ln"><div>盐酥鸡<small>中辣</small></div><div class="q"><i>−</i>1<i>+</i></div><span style="width:52px;text-align:right">₱118</span></div>
+      <div class="ln"><div>卤肉饭<small>加蛋 +₱20</small></div><div class="q"><i>−</i>2<i>+</i></div><span style="width:52px;text-align:right">₱356</span></div>
+      <div class="ln"><div>珍珠奶茶<small>少糖 · 第二件半价</small></div><div class="q"><i>−</i>2<i>+</i></div><span style="width:52px;text-align:right">₱147</span></div>
+      <div class="sum"><div><span>这一轮</span><b class="money">₱621</b></div><div style="color:#7b6657"><span>整桌到现在</span><span class="money">₱1,313</span></div><div style="color:#7b6657;font-size:11.5px"><span>结账时由店员收款</span></div></div>
+      <div class="send">下单到厨房</div></div>
+  </div>
+</div>
+<div class="side" style="width:1180px;margin-top:16px;display:flex;gap:30px">
+  <div style="width:300px"><div class="row" style="align-items:baseline;gap:10px"><h3>平板点单</h3><div class="en" style="margin:0">tablet · 1.0.0 · 官方</div></div><div class="fit" style="margin-top:6px"><span class="tag">平板</span><span class="tag">扫码点单（大屏）</span><span class="tag">正餐</span><span class="tag">火锅</span></div></div>
+  <div style="flex:1"><h4 style="margin-top:0">样子</h4><ul><li>桌号、人数、第几轮来自 <code>useTable()</code></li><li>右栏是平台购物车组件 <code>place="side"</code>，金额平台算；“下单到厨房”是 <code>cart.checkout()</code></li><li>“呼叫店员”现在没有这个功能，第一批不做，只是留位置（灰掉）</li></ul></div>
+  <div style="width:300px"><h4 style="margin-top:0">配色方案</h4><span class="sw"><i style="background:#7a4b2a"></i>暖木</span><span class="sw"><i style="background:#3f4a52"></i>石灰</span></div>
+</div>
+</section>
+
+<style>
+/* ===== back office and diagrams ===== */
+.win{width:1440px;background:#faf6f0;border-radius:12px;overflow:hidden;display:flex;box-shadow:0 10px 30px rgba(40,20,10,.18);position:relative}
+.nav{width:196px;background:#1f242b;color:#c9ced6;padding:14px 10px;flex:none;font-size:13px}
+.nav .logo{display:flex;align-items:center;gap:8px;color:#fff;font-size:15px;padding:2px 6px 14px;-webkit-text-stroke:.4px #fff}
+.nav .logo i{width:26px;height:26px;border-radius:8px;background:#a02c20;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:14px}
+.nav .st{background:#262c34;border-radius:8px;padding:7px 9px;margin-bottom:12px;font-size:12.5px;color:#fff}
+.nav .st small{display:block;color:#8b949e;font-size:11px}
+.nav a{display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:8px;color:#c9ced6;text-decoration:none}
+.nav a.sub{padding-left:28px;font-size:12.5px;color:#aeb5bf}
+.nav a.on{background:rgba(248,210,122,.14);color:#f8d27a;-webkit-text-stroke:.3px #f8d27a}
+.nav a em{font-style:normal;margin-left:auto;font-size:10px;color:#8b949e}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topb{height:52px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 22px;background:#fff;flex:none}
+.topb h2{font-size:17px;margin:0;-webkit-text-stroke:.45px var(--ink)}
+.crumb{color:var(--muted);font-size:12.5px}
+.content{flex:1;padding:16px 22px 20px;min-width:0}
+.tabs2{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs2 span{padding:8px 16px;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs2 .on{color:var(--brand);border-color:var(--brand);-webkit-text-stroke:.35px var(--brand)}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:16px;padding:4px 12px;font-size:12.5px;white-space:nowrap}
+.chip.on{background:#3b1f14;color:#fff;border-color:#3b1f14}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px}
+.hint{background:#fdf3dc;color:#7a4a12;border-radius:8px;padding:7px 12px;font-size:12.5px}
+.dot{display:inline-block;width:13px;height:13px;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.14);border:2px solid #fff}
+.mono{font-family:"DejaVu Sans Mono",monospace;font-size:11.5px}
+.lbl{color:var(--muted);font-size:12px}
+.tog{display:inline-block;width:30px;height:17px;border-radius:9px;background:#d8cbb8;position:relative;flex:none}
+.tog::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff}
+.tog.on{background:var(--ok)}.tog.on::after{left:15px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.seg span{padding:5px 12px;font-size:12.5px;border-left:1px solid var(--line)}
+.seg span:first-child{border-left:0}
+.seg .on{background:#3b1f14;color:#fff}
+.ck{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--line);font-size:12.5px;line-height:1.5}
+.ck:last-child{border-bottom:0}
+.ck .i{width:18px;height:18px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;margin-top:1px}
+.i.ok{background:var(--ok)}.i.warn{background:#b7791f}.i.bad{background:var(--bad)}.i.n{background:#b9aa96}
+.thumb{display:block;border-radius:0}
+
+/* f1 overview */
+.ov{display:flex;gap:28px;align-items:flex-start}
+.ov .stack{width:960px;display:flex;flex-direction:column;gap:0}
+.layer{border-radius:14px;padding:14px 16px;position:relative}
+.layer h3{margin:0 0 2px;font-size:16px;-webkit-text-stroke:.4px currentColor}
+.layer .s{font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.L-shell{background:#fff;border:2px dashed #b08a60}
+.L-sdk{background:#e8f1f8;border:2px solid #285b82;color:#173a56}
+.L-api{background:#f1ebe2;border:2px solid #b9a588}
+.slot{background:#fbf3e6;border:2px solid #a02c20;border-radius:12px;padding:10px 12px;flex:1}
+.slot h4{margin:0 0 8px;color:#a02c20;font-size:14px;-webkit-text-stroke:.35px #a02c20}
+.minis{display:flex;gap:8px;align-items:flex-end}
+.minis div{text-align:center;font-size:11px;color:var(--muted)}
+.minis img{width:60px;border-radius:9px;display:block;margin-bottom:3px}
+.pcomp{width:330px;display:flex;flex-direction:column;gap:5px}
+.pcomp span{background:#f4ebde;border-radius:7px;padding:5px 9px;font-size:12px;display:flex;gap:6px;align-items:center}
+.pcomp span code{margin-left:auto;font-size:10.5px;color:#7b6657}
+.arr{height:46px;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--ok);font-size:13px;position:relative}
+.arr::before{content:'';width:3px;height:46px;background:var(--ok);position:absolute;left:50%;top:0}
+.arr b{background:#efe7db;position:relative;padding:2px 10px;border-radius:12px;border:1.5px solid var(--ok)}
+.sdkchips{display:flex;flex-wrap:wrap;gap:6px}
+.sdkchips span{background:#fff;border:1px solid #9ec0dc;border-radius:6px;padding:2px 8px;font-family:"DejaVu Sans Mono",monospace;font-size:11.5px;color:#173a56}
+.sdkchips span.c{background:#173a56;color:#fff;border-color:#173a56}
+.apichips{display:flex;flex-wrap:wrap;gap:6px}
+.apichips span{background:#fff;border:1px solid #d9cbb6;border-radius:6px;padding:2px 8px;font-family:"DejaVu Sans Mono",monospace;font-size:11px;color:#5b4636}
+.nolane{position:absolute;right:-150px;top:300px;bottom:60px;width:130px;display:flex;flex-direction:column;align-items:center}
+.nolane .ln{flex:1;width:0;border-left:3px dashed var(--bad)}
+.nolane .x{width:34px;height:34px;border-radius:50%;background:var(--bad);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;margin:6px 0}
+.nolane .t{color:var(--bad);font-size:12.5px;text-align:center;line-height:1.45;margin:4px 0;-webkit-text-stroke:.3px var(--bad);background:#fbe4e1;border-radius:7px;padding:4px 8px}
+.nolane .hd{color:var(--bad);font-size:14px;line-height:1}
+.flow{width:360px;display:flex;flex-direction:column;gap:10px}
+.step{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;font-size:12.5px;line-height:1.55}
+.step .n{width:24px;height:24px;border-radius:50%;background:#3b1f14;color:#fff;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px}
+.step.warn{background:#fdf3dc;border-color:#ecd29a}.step.warn .n{background:#b7791f}
+.step b{display:block;font-size:13.5px}
+
+/* f2 levels */
+.lv{display:flex;gap:12px;align-items:stretch}
+.lvc{width:270px;border-radius:14px;overflow:hidden;background:#fff;border:1px solid var(--line);display:flex;flex-direction:column}
+.lvh{padding:11px 14px 10px}
+.lvh h3{margin:0;font-size:17px;-webkit-text-stroke:.45px currentColor}
+.lvh p{margin:3px 0 0;font-size:12px;line-height:1.5}
+.lvh .must{margin-top:7px;font-size:11.5px;border-radius:6px;padding:3px 8px;display:inline-block;background:rgba(255,255,255,.7)}
+.lv1 .lvh{background:#e5f4e9;color:#14532d}
+.lv2 .lvh{background:#dcecfb;color:#1c4466}
+.lv3 .lvh{background:#efe9df;color:#4a3426}
+.lv4 .lvh{background:#f7e6c5;color:#6b3f0b}
+.lv5 .lvh{background:#fbe4e1;color:#8a1717}
+.lvb{padding:6px 12px 12px;display:flex;flex-direction:column}
+.lvi{padding:7px 0;border-bottom:1px dashed var(--line);font-size:12.5px;line-height:1.45}
+.lvi:last-child{border-bottom:0}
+.lvi code{display:block;font-family:"DejaVu Sans Mono",monospace;font-size:10.5px;color:#7b6657;word-break:break-all}
+.lvi .sd{font-family:"DejaVu Sans Mono",monospace;font-size:10.5px;color:#285b82}
+.rules{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:16px;width:1398px}
+.rules div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.5}
+.rules b{color:var(--brand);margin-right:4px}
+</style>
+
+<!-- ============ 01 overview ============ -->
+<section class="frame" id="f1">
+<div class="cap">一张图看懂：店铺页拆成“平台外壳 + 模板”</div>
+<div class="capsub">模板只管长相，只能通过模板接口（SDK）拿数据和动作；算钱、选规格、购物车、结算、登录都在平台外壳里，模板换了也不会变。</div>
+<div class="ov">
+  <div class="stack" style="position:relative;margin-right:150px">
+    <div class="layer L-shell">
+      <h3>平台外壳 <span class="tag" style="vertical-align:2px;margin-left:6px">模板改不了</span></h3>
+      <div class="s">顾客打开 /s/马卡蒂小馆，看到的整页；外壳在外面，中间那块交给模板</div>
+      <div class="row" style="gap:8px;margin-bottom:10px"><span class="tag warn">营业状态条：休息中 / 筹备中 / 暂停接单 / 试单</span><span class="tag">语言按钮</span><span class="tag">机器翻译提示</span><span class="tag">举报</span><span class="tag">返回 · 分享</span></div>
+      <div class="row" style="align-items:stretch;gap:14px">
+        <div class="slot"><h4>模板（可以换）· 店铺头部、物料、活动、分类、商品卡、评价、页脚怎么摆</h4>
+          <div class="minis">
+            <div><img src="thumbs/classic.png">经典</div><div><img src="thumbs/gallery.png">大图橱窗</div><div><img src="thumbs/quick.png">速点</div><div><img src="thumbs/story.png">品牌故事</div><div><img src="thumbs/mart.png">超市货架</div><div><img src="thumbs/night.png">夜宵</div><div><img src="thumbs/tablet.png" style="width:136px;border-radius:6px">平板点单</div>
+          </div>
+          <div style="font-size:12px;color:#7b6657;margin-top:8px">店主只能改配置：配色方案、字体、圆角、区块开关和顺序、区块里的图片文字；不能写代码</div>
+        </div>
+        <div class="pcomp">
+          <span>🧾 选规格、加料、口味弹层<code>HmItemSheet</code></span>
+          <span>🛍 购物车条和明细（只定放哪）<code>HmCartBar</code></span>
+          <span>💰 显示用的金额：满减档、活动价、赠品</span>
+          <span>💳 结算 · 付款 · 下单 · 订单 · 加单</span>
+          <span>📍 登录 · 地址 · 配送范围</span>
+          <span>🔎 搜索引擎首屏 HTML（Go 出）</span>
+          <span>🛟 出错兜底 · 按模板版本统计</span>
+        </div>
+      </div>
+    </div>
+    <div class="arr"><b>✓ 模板只能调 SDK</b></div>
+    <div class="layer L-sdk">
+      <h3>模板接口 SDK · <span class="mono" style="font-size:14px">@hm/theme</span> <span class="tag blue" style="vertical-align:2px;margin-left:6px">唯一的合同</span></h3>
+      <div class="s" style="color:#3f6382">TypeScript 类型就是合同；同一个主版本只加不删。SDK 里面照旧用 cart.ts、dishPromo.ts、gifts.ts，和下单报价同一套代码</div>
+      <div class="sdkchips"><span>useStore()</span><span>useCatalog()</span><span>useCart()</span><span>useDeals()</span><span>useMedia()</span><span>useReviews()</span><span>useCoupons()</span><span>useFeed()</span><span>useTable()</span><span>useCustomer()</span><span>useOutlets()</span><span>useBooking()</span><span>money()</span><span>text()</span><span>when()</span><span>cart.add()</span><span>openItem()</span><span>login()</span><span>report()</span><span class="c">&lt;HmMoney&gt;</span><span class="c">&lt;HmImg&gt;</span><span class="c">&lt;HmCartBar&gt;</span><span class="c">&lt;HmAdd&gt;</span><span class="c">&lt;HmStatusBar&gt;</span></div>
+    </div>
+    <div class="arr"><b>SDK 调现有接口</b></div>
+    <div class="layer L-api">
+      <h3>现有 /api/v1 顾客端接口 <span class="tag" style="vertical-align:2px;margin-left:6px">路径不改</span></h3>
+      <div class="s">按十条规矩（R1–R10）整理，分五级：必用、推荐、可选、平台保留、不开放（图 02）</div>
+      <div class="apichips"><span>GET /stores/{slug}</span><span>GET /images/{token}</span><span>GET /stores/{slug}/reviews</span><span>GET /stores/{slug}/coupons</span><span>GET /stores/{slug}/posts</span><span>GET /customer/session</span><span>GET /stores/{slug}/facts</span><span>GET /mall/b/{slug}</span><span>POST /stores/{slug}/quotes</span><span>POST /stores/{slug}/orders</span><span>POST /otp/verify</span><span>/customer/addresses…</span></div>
+    </div>
+    <div class="nolane"><span class="t">模板想绕过 SDK<br>直接调接口</span><div class="ln"></div><div class="x">✕</div><span class="t">检查不过（MB2）<br>合并不了</span><div class="ln"></div><span class="hd">▼</span></div>
+  </div>
+  <div class="flow">
+    <div style="font-size:16px;-webkit-text-stroke:.4px var(--ink);margin:4px 0 2px">打开店铺页时</div>
+    <div class="step"><span class="n">1</span><div><b>外壳读店铺数据</b>GET /stores/{slug} 里带“这个渠道用哪套模板、哪个版本、哪个配色、店主的设置”</div></div>
+    <div class="step"><span class="n">2</span><div><b>同时下载这套模板</b>每套模板单独一个文件，用到才下载；经典模板打包在外壳里</div></div>
+    <div class="step warn"><span class="n">3</span><div><b>出问题当场换经典</b>下载失败、3 秒没出来、渲染报错 → 换成经典模板，同一份数据，购物车不丢，记一次“兜底”</div></div>
+    <div class="step"><span class="n">4</span><div><b>点“+”</b>cart.add()：没规格直接加；有规格、加料、必选口味的打开平台的选规格弹层</div></div>
+    <div class="step"><span class="n">5</span><div><b>去结算</b>平台结算页，布局不变，只跟着模板换主色</div></div>
+    <div class="card" style="padding:12px 14px;margin-top:6px;font-size:12.5px;line-height:1.65">
+      <div style="font-size:14px;-webkit-text-stroke:.35px var(--ink);margin-bottom:4px">谁能出模板</div>
+      人写或 AI 写，都照 <span class="mono">STORE_THEME_API.md</span> 在仓库里写 → <b>make theme-check</b> → PR → 平台审核 → 10 家店试用 7 天 → 上架（图 14）
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 02 api levels ============ -->
+<section class="frame" id="f2">
+<div class="cap">接口统一范式：分五级 + 十条规矩</div>
+<div class="capsub">每个顾客端接口都登记在 STORE_THEME_API.md 第 8 节：属于哪一级、对应 SDK 哪个函数。新接口按“动钱 / 要验证码 / 读个人信息 → 平台保留”的顺序归级。</div>
+<div class="lv">
+  <div class="lvc lv1"><div class="lvh"><h3>必用</h3><p>每套模板都必须用、必须显示</p><span class="must">不用 → 检查不过（MB5）</span></div><div class="lvb">
+    <div class="lvi">店铺信息：店名、头像、营业状态、公告 <span class="sd">useStore</span><code>GET /stores/{slug}</code></div>
+    <div class="lvi">商品目录：分类、商品、价格、售罄、必选分类 <span class="sd">useCatalog</span><code>GET /stores/{slug}</code></div>
+    <div class="lvi">购物车和去结算 <span class="sd">useCart · &lt;HmCartBar&gt;</span><code>SDK 内部</code></div>
+    <div class="lvi">图片和视频 <span class="sd">&lt;HmImg&gt;</span><code>GET /images/{token} · /media/{token}</code></div>
+    <div class="lvi">桌台（扫码、平板） <span class="sd">useTable</span><code>GET /table-sessions/current</code></div>
+  </div></div>
+  <div class="lvc lv2"><div class="lvh"><h3>推荐</h3><p>大部分店有、对下单有帮助</p><span class="must">不用 → 扣“完整度”分（MB15）</span></div><div class="lvb">
+    <div class="lvi">宣传物料 <span class="sd">useMedia</span></div>
+    <div class="lvi">活动：满减档、商品活动标签、赠品、限购 <span class="sd">useDeals</span></div>
+    <div class="lvi">评价摘要和列表 <span class="sd">useReviews</span><code>GET /stores/{slug}/reviews</code></div>
+    <div class="lvi">领券 <span class="sd">useCoupons</span><code>GET …/coupons · POST …/claim</code></div>
+    <div class="lvi">店铺动态 <span class="sd">useFeed</span><code>GET /stores/{slug}/posts</code></div>
+    <div class="lvi">收藏、“登录没有”、昵称 <span class="sd">useCustomer</span><code>GET /customer/session · /me</code></div>
+  </div></div>
+  <div class="lvc lv3"><div class="lvh"><h3>可选</h3><p>只有一部分店有，适合的模板才用</p><span class="must">随意</span></div><div class="lvb">
+    <div class="lvi">储值活动（只给活动，不给余额） <span class="sd">useStoredOffer</span></div>
+    <div class="lvi">粉丝群入口 <span class="sd">useGroup</span></div>
+    <div class="lvi">连锁分店和品牌 <span class="sd">useOutlets</span><code>GET /mall/b/{slug}</code></div>
+    <div class="lvi">店铺事实 <span class="sd">useFacts</span></div>
+    <div class="lvi">招聘 <span class="sd">useJobs</span></div>
+    <div class="lvi">排队取号（只放链接） <span class="sd">go('queue')</span></div>
+    <div class="lvi">预约和课程（服务店必用） <span class="sd">useBooking</span></div>
+  </div></div>
+  <div class="lvc lv4"><div class="lvh"><h3>平台保留</h3><p>动钱、要验证码、读顾客个人信息、流程复杂</p><span class="must">不能直接调，只能调 SDK 的动作</span></div><div class="lvb">
+    <div class="lvi">报价 <span class="sd">cart.total（SDK 内部）</span><code>POST /stores/{slug}/quotes</code></div>
+    <div class="lvi">下单、下单到厨房 <span class="sd">cart.checkout()</span><code>POST …/orders · …/batches</code></div>
+    <div class="lvi">登录 <span class="sd">login()</span><code>POST /otp/request · /otp/verify</code></div>
+    <div class="lvi">储值充值 <span class="sd">openStored()</span></div>
+    <div class="lvi">预约下单 <span class="sd">openBooking()</span></div>
+    <div class="lvi">地址、配送范围、订单、加单、举报、换分店 <span class="sd">myOrders() report() switchOutlet()</span></div>
+  </div></div>
+  <div class="lvc lv5"><div class="lvh"><h3>不开放</h3><p>要员工登录或接口密钥的</p><span class="must">代码里出现 → 检查不过（MB2）</span></div><div class="lvb">
+    <div class="lvi">商家后台 <code>/merchant/…</code></div>
+    <div class="lvi">平台后台 <code>/admin/…</code></div>
+    <div class="lvi">连锁总部 <code>/hq/…</code></div>
+    <div class="lvi">员工、厨房、骑手 <code>/work/… /kitchen/… /rider…</code></div>
+    <div class="lvi">开放接口、外卖平台推单 <code>/open/v1/… /platform/v1/…</code></div>
+    <div class="lvi">直接 fetch、cookie、本机存储 <code>fetch · XMLHttpRequest · localStorage</code></div>
+  </div></div>
+</div>
+<div class="rules">
+  <div><b>R1</b>地址：店铺公开 <span class="mono">/stores/{slug}/…</span>，顾客自己 <span class="mono">/customer/…</span>，只用 slug</div>
+  <div><b>R2</b>语言：原文 x + 译文 x_tr，显示只用 <span class="mono">text()</span></div>
+  <div><b>R3</b>金额：最小单位整数，只用 <span class="mono">money()</span> 显示；<b style="color:var(--bad)">模板不许算钱</b></div>
+  <div><b>R4</b>时间：ISO 8601 带时区，营业时间按门店时区，显示用 <span class="mono">when()</span></div>
+  <div><b>R5</b>图片：平台给的地址，只用 <span class="mono">&lt;HmImg&gt;</span> 按宽度取图、坏图兜底</div>
+  <div><b>R6</b>列表：统一 <span class="mono">{items, more, loadMore()}</span></div>
+  <div><b>R7</b>错误：SDK 抛 <span class="mono">ThemeError</span>，text 已是顾客的语言</div>
+  <div><b>R8</b>写操作：SDK 带好防伪头和幂等键，要登录的先拉起登录</div>
+  <div><b>R9</b>隐私：模板拿不到手机号、地址、订单、余额</div>
+  <div><b>R10</b>版本：SDK 主.次.修，同主版本只加不删，废弃留 6 个月</div>
+</div>
+</section>
+
+<style>
+.mkgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.tcard{overflow:hidden;display:flex;flex-direction:column}
+.tcard .pv{height:236px;background:#f3eadc;display:flex;justify-content:center;align-items:flex-start;padding-top:16px;position:relative;overflow:hidden}
+.tcard .pv img{width:132px;border-radius:16px;box-shadow:0 6px 16px rgba(60,30,10,.2)}
+.tcard .pv img.tab{width:250px;border-radius:8px;margin-top:28px}
+.tcard .pv .tg{position:absolute;left:10px;top:10px;display:flex;gap:4px;z-index:2}
+.tcard .bd{padding:10px 13px 12px}
+.tcard h4{margin:0;font-size:15px;-webkit-text-stroke:.4px var(--ink);display:flex;align-items:center;gap:6px}
+.tcard h4 small{font-size:11px;color:var(--muted);-webkit-text-stroke:0;font-weight:400}
+.tcard .fit{color:var(--muted);font-size:12px;margin:3px 0 8px;line-height:1.45;height:35px;overflow:hidden}
+.tcard .ft{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.tcard.cur{border:2px solid var(--ok)}
+.pvwrap{flex:1;background:#efe5d6;border-radius:12px;display:flex;flex-direction:column;align-items:center;padding:14px 0 18px}
+.pvwrap .bar{display:flex;gap:10px;align-items:center;margin-bottom:14px}
+.qr{width:92px;height:92px;flex:none;background:
+ linear-gradient(90deg,#2f1810 10px,transparent 10px) 0 0/20px 20px,
+ linear-gradient(#2f1810 10px,transparent 10px) 5px 5px/15px 15px,#fff;border:6px solid #fff;outline:1px solid var(--line);position:relative}
+.qr::before,.qr::after{content:'';position:absolute;width:24px;height:24px;border:5px solid #2f1810;background:#fff;box-shadow:inset 0 0 0 4px #fff,inset 0 0 0 10px #2f1810}
+.qr::before{left:0;top:0}.qr::after{right:0;top:0}
+.score{flex:1;background:#faf6f0;border-radius:10px;padding:8px 10px;text-align:center}
+.score b{display:block;font-size:20px}
+.score small{font-size:11.5px;color:var(--muted)}
+.ed-top{height:56px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 18px}
+.ed-left{width:360px;background:#fff;border-right:1px solid var(--line);flex:none;display:flex;flex-direction:column}
+.blk{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:7px;font-size:13px;background:#fff}
+.blk .h{color:#b9aa96;font-size:14px;letter-spacing:-2px}
+.blk.sel{border:2px solid #285b82;background:#f3f8fc;flex-direction:column;align-items:stretch;padding:9px 12px 12px}
+.blk.off{color:#9b8a78;background:#faf6f0}
+.blk .lock{font-size:11px;color:var(--muted)}
+.fld{display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:12.5px}
+.fld .v{display:flex;gap:6px;align-items:center}
+.selbox{position:absolute;border:2px solid #285b82;border-radius:6px;pointer-events:none}
+.selbox span{position:absolute;top:-22px;left:-2px;background:#285b82;color:#fff;font-size:11px;padding:2px 7px;border-radius:4px 4px 4px 0;white-space:nowrap}
+.chcard{padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.chcard .hd{display:flex;align-items:center;gap:8px}
+.chcard .hd b{font-size:15px}
+.chcard .pv2{display:flex;gap:12px;align-items:center}
+.chcard .pv2 img{width:64px;border-radius:9px}
+.chcard .pv2 img.tab{width:120px;border-radius:5px}
+.vrow{display:grid;grid-template-columns:128px 70px 1fr 110px;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid #f1e8da;font-size:12.5px}
+.vrow:last-child{border-bottom:0}
+.modal-mask{position:absolute;inset:0;background:rgba(30,18,10,.38);display:flex;align-items:center;justify-content:center;z-index:20}
+.modal{width:560px;background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.3);overflow:hidden}
+.modal .mh{padding:16px 20px 10px;font-size:17px;-webkit-text-stroke:.45px var(--ink)}
+.modal .mb{padding:0 20px 8px}
+.modal .mf{padding:12px 20px 16px;display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);background:#fcf8f2}
+.swl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:7px;padding:3px 8px;background:#fff;font-size:12px}
+.swl i{width:16px;height:16px;border-radius:4px;display:inline-block}
+</style>
+
+<!-- ============ 03 market ============ -->
+<section class="frame" id="f3">
+<div class="cap">后台“店铺装修 → 模板 → 模板市场”</div>
+<div class="capsub">按行业和渠道筛，默认按开店时选的业态排“推荐给你”；每张卡用自家商品画缩略图，写适合什么店、配色方案、多少家店在用。</div>
+<div class="win">
+  <div class="nav">
+    <div class="logo"><i>🦛</i>河马点餐</div>
+    <div class="st">马卡蒂小馆 ▾<small>店主 · 营业中</small></div>
+    <a>🏠 首页</a><a>🧾 订单</a><a>🛎 点单</a><a>📦 商品</a><a>🎯 市场营销</a>
+    <a style="color:#fff">🎨 店铺装修 <em>▾</em></a><a class="sub">宣传物料</a><a class="sub on">模板</a>
+    <a>👥 客户管理</a><a>💬 消息</a><a>💰 财务</a><a>🛵 配送管理</a><a>👔 员工</a><a>⚙️ 设置</a>
+  </div>
+  <div class="main">
+    <div class="topb"><h2>模板</h2><span class="crumb">店铺装修 › 模板</span><span class="sp"></span><span class="btn sm ghost">📱 扫码看店铺页</span></div>
+    <div class="content">
+      <div class="tabs2"><span>正在用</span><span class="on">模板市场</span></div>
+      <div class="row" style="margin-bottom:10px;gap:8px"><span class="lbl" style="width:36px">行业</span><span class="chip on">推荐给你 · 餐饮</span><span class="chip">全部 7</span><span class="chip">餐饮</span><span class="chip">饮品甜品</span><span class="chip">快餐小吃</span><span class="chip">超市便利</span><span class="chip">服务</span><span class="sp"></span><span class="chip" style="width:220px;color:#a89580">⌕ 搜模板</span></div>
+      <div class="row" style="margin-bottom:12px;gap:8px"><span class="lbl" style="width:36px">渠道</span><span class="chip on">外卖门店</span><span class="chip">扫码点单</span><span class="chip">平板点单</span><span class="sp"></span><span class="lbl">排序</span><span class="seg"><span class="on">推荐</span><span>用的店多</span><span>最新</span></span></div>
+      <div class="hint" style="margin-bottom:14px">缩略图用的是你店里的商品和物料；点卡片可以先预览，选了也只是存成草稿，发布前顾客看到的还是现在的样子。</div>
+      <div class="mkgrid">
+        <div class="card tcard cur"><div class="pv"><div class="tg"><span class="tag ok">✓ 正在用</span><span class="tag">官方</span></div><img src="thumbs/classic.png"></div><div class="bd"><h4>经典<small>classic 1.0.0</small></h4><div class="fit">所有店都适合；就是现在的点餐页，左边分类右边列表</div><div class="ft"><span class="dot" style="background:#a02c20"></span><span class="dot" style="background:#2f5d50"></span><span class="dot" style="background:#3b4a8a"></span><span class="sp"></span>4,812 家店在用</div></div></div>
+        <div class="card tcard"><div class="pv"><div class="tg"><span class="tag">官方</span><span class="tag warn">新</span></div><img src="thumbs/gallery.png"></div><div class="bd"><h4>大图橱窗<small>gallery 1.0.2</small></h4><div class="fit">奶茶、甜品、烘焙；大封面、两列大图卡片</div><div class="ft"><span class="dot" style="background:#b4532f"></span><span class="dot" style="background:#2f8f7a"></span><span class="dot" style="background:#6b4a3a"></span><span class="sp"></span>312 家店在用</div></div></div>
+        <div class="card tcard"><div class="pv"><div class="tg"><span class="tag">官方</span></div><img src="thumbs/quick.png"></div><div class="bd"><h4>速点<small>quick 1.0.0</small></h4><div class="fit">快餐、早餐、档口、老顾客多；不靠图，打开最快</div><div class="ft"><span class="dot" style="background:#c2410c"></span><span class="dot" style="background:#1d4ed8"></span><span class="sp"></span>205 家店在用</div></div></div>
+        <div class="card tcard"><div class="pv"><div class="tg"><span class="tag">官方</span></div><img src="thumbs/story.png"></div><div class="bd"><h4>品牌故事<small>story 1.0.0</small></h4><div class="fit">品牌餐厅、咖啡、精致正餐；电脑版像官网</div><div class="ft"><span class="dot" style="background:#29453b"></span><span class="dot" style="background:#2a2a2a"></span><span class="sp"></span>88 家店在用</div></div></div>
+        <div class="card tcard"><div class="pv"><div class="tg"><span class="tag">官方</span></div><img src="thumbs/mart.png"></div><div class="bd"><h4>超市货架<small>mart 1.0.1</small></h4><div class="fit">超市、便利店、生鲜；搜索第一、三列小卡</div><div class="ft"><span class="dot" style="background:#15803d"></span><span class="dot" style="background:#ea580c"></span><span class="sp"></span>64 家店在用</div></div></div>
+        <div class="card tcard"><div class="pv"><div class="tg"><span class="tag">官方</span></div><img src="thumbs/night.png"></div><div class="bd"><h4>夜宵<small>night 2.0.0</small></h4><div class="fit">烧烤、宵夜、小酒馆；深色、今晚特价倒计时</div><div class="ft"><span class="dot" style="background:#ff3d6e"></span><span class="dot" style="background:#38bdf8"></span><span class="sp"></span>64 家店在用</div></div></div>
+        <div class="card tcard"><div class="pv"><div class="tg"><span class="tag">官方</span><span class="tag blue">平板</span></div><img class="tab" src="thumbs/tablet.png"></div><div class="bd"><h4>平板点单<small>tablet 1.0.0</small></h4><div class="fit">堂食平板、扫码大屏；横屏、购物车一直开着</div><div class="ft"><span class="dot" style="background:#7a4b2a"></span><span class="dot" style="background:#3f4a52"></span><span class="sp"></span>试用中 · 10 家店</div></div></div>
+        <div class="card tcard" style="border-style:dashed;background:#fffaf2"><div class="pv" style="background:#fbf3e6;align-items:center;padding:0;flex-direction:column;gap:8px;justify-content:center"><div style="font-size:40px">🧪</div><div style="font-size:15px;-webkit-text-stroke:.35px var(--ink)">抢先用新模板</div><div style="font-size:12px;color:var(--muted);text-align:center;width:210px;line-height:1.5">新模板上架前先给 10 家店试 7 天；报名后有新模板会通知你，随时能退回</div></div><div class="bd"><div class="row"><span class="tog"></span><span style="font-size:12.5px">报名试用</span></div><div class="fit" style="margin-top:8px;height:auto">下一套：早餐铺（审核中）</div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 04 preview ============ -->
+<section class="frame" id="f4">
+<div class="cap">模板详情：用自家数据预览</div>
+<div class="capsub">左边是你店里的真实商品、活动、物料；顶上切设备，右边换配色方案马上看到。“适合你吗”只提醒，不挡使用；扫码能在手机上看（1 小时有效）。</div>
+<div class="win" style="height:960px">
+  <div class="nav">
+    <div class="logo"><i>🦛</i>河马点餐</div>
+    <div class="st">马卡蒂小馆 ▾<small>店主 · 营业中</small></div>
+    <a>🏠 首页</a><a>🧾 订单</a><a>🛎 点单</a><a>📦 商品</a><a>🎯 市场营销</a>
+    <a style="color:#fff">🎨 店铺装修 <em>▾</em></a><a class="sub">宣传物料</a><a class="sub on">模板</a>
+    <a>👥 客户管理</a><a>💬 消息</a><a>💰 财务</a><a>🛵 配送管理</a><a>👔 员工</a><a>⚙️ 设置</a>
+  </div>
+  <div class="main">
+    <div class="topb"><span class="crumb">‹ 模板市场</span><h2>大图橱窗</h2><span class="tag">官方</span><span class="tag">gallery 1.0.2</span><span class="sp"></span></div>
+    <div class="content" style="display:flex;gap:18px">
+      <div class="pvwrap">
+        <div class="bar"><span class="seg"><span class="on">📱 手机</span><span>平板</span><span>电脑</span></span><span class="seg"><span class="on">外卖门店</span><span>扫码点单</span></span><span class="lbl">用你店里的数据</span></div>
+        <img src="thumbs/gallery.png" style="width:372px;border-radius:44px;box-shadow:0 10px 30px rgba(40,20,10,.2)">
+      </div>
+      <div style="width:430px;display:flex;flex-direction:column;gap:12px">
+        <div class="card" style="padding:14px 16px">
+          <div style="font-size:13px;line-height:1.65;color:#4a3426">大封面、分类横滑吸顶、两列大图卡片、悬浮圆形购物车。适合奶茶、甜品、烘焙这种靠颜值卖的店。</div>
+          <div class="row" style="margin-top:8px;gap:6px"><span class="tag">外卖门店</span><span class="tag">扫码点单</span><span class="tag">饮品甜品</span><span class="tag">烘焙</span><span class="sp"></span><span class="lbl">312 家店在用</span></div>
+        </div>
+        <div class="card" style="padding:14px 16px">
+          <div style="font-size:14px;-webkit-text-stroke:.35px var(--ink);margin-bottom:8px">配色方案</div>
+          <div class="row" style="gap:10px">
+            <div style="flex:1;border:2px solid var(--ink);border-radius:10px;padding:8px"><div class="row" style="gap:3px;margin-bottom:5px"><i style="width:22px;height:22px;border-radius:5px;background:#fbf7f2;box-shadow:0 0 0 1px #ddd"></i><i style="width:22px;height:22px;border-radius:5px;background:#b4532f"></i><i style="width:22px;height:22px;border-radius:5px;background:#e3a23b"></i></div><span style="font-size:12.5px">奶白 ✓</span></div>
+            <div style="flex:1;border:1px solid var(--line);border-radius:10px;padding:8px"><div class="row" style="gap:3px;margin-bottom:5px"><i style="width:22px;height:22px;border-radius:5px;background:#f2faf7;box-shadow:0 0 0 1px #ddd"></i><i style="width:22px;height:22px;border-radius:5px;background:#2f8f7a"></i><i style="width:22px;height:22px;border-radius:5px;background:#f2b8a0"></i></div><span style="font-size:12.5px">薄荷</span></div>
+            <div style="flex:1;border:1px solid var(--line);border-radius:10px;padding:8px"><div class="row" style="gap:3px;margin-bottom:5px"><i style="width:22px;height:22px;border-radius:5px;background:#f6efe8;box-shadow:0 0 0 1px #ddd"></i><i style="width:22px;height:22px;border-radius:5px;background:#6b4a3a"></i><i style="width:22px;height:22px;border-radius:5px;background:#d9a066"></i></div><span style="font-size:12.5px">可可</span></div>
+          </div>
+        </div>
+        <div class="card" style="padding:12px 16px">
+          <div class="row" style="margin-bottom:4px"><span style="font-size:14px;-webkit-text-stroke:.35px var(--ink)">适合你吗</span><span class="sp"></span><span class="lbl">按你店里现在的数据</span></div>
+          <div class="ck"><span class="i ok">✓</span><div>商品 86 件、12 个分类</div></div>
+          <div class="ck"><span class="i warn">!</span><div style="flex:1">有图的商品 <b>4 件</b>，这套模板首屏要 6 张大图；没图的商品会显示成纯色卡片<div class="row" style="margin-top:4px"><span class="btn sm">去商品页补图</span></div></div></div>
+          <div class="ck"><span class="i ok">✓</span><div>宣传物料 3 张，封面用第 1 张</div></div>
+          <div class="ck"><span class="i ok">✓</span><div>商品名最长 14 个字，两列卡片放得下</div></div>
+          <div class="ck"><span class="i n">–</span><div>店铺介绍没填（这套模板不用）</div></div>
+        </div>
+        <div class="card" style="padding:12px 16px">
+          <div style="font-size:14px;-webkit-text-stroke:.35px var(--ink);margin-bottom:8px">平台测过</div>
+          <div class="row" style="gap:8px"><div class="score"><b style="color:var(--ok)">82</b><small>速度</small></div><div class="score"><b style="color:var(--ok)">96</b><small>无障碍</small></div><div class="score"><b>1.9 秒</b><small>手机首屏</small></div><div class="score"><b>12</b><small>种语言</small></div></div>
+        </div>
+        <div class="card" style="padding:12px 16px;display:flex;gap:14px;align-items:center">
+          <div class="qr"></div>
+          <div style="flex:1;font-size:12.5px;line-height:1.6"><b style="font-size:13.5px">扫码在手机上看</b><br>链接 1 小时有效，只有拿到链接的人能看，顾客看不到</div>
+        </div>
+        <div class="row" style="gap:10px;margin-top:2px"><span class="btn p" style="flex:1;justify-content:center;padding:11px">使用这个模板</span><span class="btn" style="padding:11px 16px">换一套看看</span></div>
+        <div class="lbl" style="text-align:center;margin-top:-4px">先存成草稿进装修页，发布前顾客看到的还是“经典”</div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 05 editor ============ -->
+<section class="frame" id="f5">
+<div class="cap">装修：区块开关和排序、区块设置、实时预览</div>
+<div class="capsub">左边三块：整体（配色、字体、圆角、疏密）、区块（拖动排序、开关、点开设置）、文字。改动自动存草稿；标了“必须”的区块关不掉；不能写代码、不能加自定义样式。</div>
+<div class="win" style="height:940px;flex-direction:column;background:#efe5d6">
+  <div class="ed-top"><span class="btn sm ghost">‹ 返回</span><b style="font-size:15px">外卖门店 · 大图橱窗</b><span class="tag">1.0.2 · 奶白</span><span class="tag warn">草稿 · 14:32 已自动保存</span><span class="sp"></span><span class="seg"><span class="on">📱</span><span>平板</span><span>电脑</span></span><span class="btn sm">↶</span><span class="btn sm">↷</span><span class="btn sm">📱 扫码预览</span><span class="btn sm">放弃草稿</span><span class="btn p">发布</span></div>
+  <div style="display:flex;flex:1;min-height:0">
+    <div class="ed-left">
+      <div class="tabs2" style="padding:0 12px;margin:0"><span>整体</span><span class="on">区块</span><span>文字</span></div>
+      <div style="padding:12px;flex:1">
+        <div class="lbl" style="margin-bottom:8px">拖动 ≡ 排序 · 首页从上到下</div>
+        <div class="blk sel">
+          <div class="row" style="gap:8px"><span class="h">≡≡</span><b>大图封面</b><span class="sp"></span><span class="tog on"></span></div>
+          <div style="border-top:1px solid #cfe0ee;margin-top:8px;padding-top:4px">
+            <div class="fld"><span>封面图</span><span class="v"><span class="lbl">用店铺资料里的封面</span><span class="btn sm">去改</span></span></div>
+            <div class="fld"><span>高度</span><span class="seg"><span>小</span><span class="on">中</span><span>大</span></span></div>
+            <div class="fld"><span>显示评分和月售</span><span class="tog on"></span></div>
+            <div class="fld"><span>显示营业时间</span><span class="tog on"></span></div>
+            <div class="fld"><span>封面上的暗角</span><span class="seg"><span>无</span><span class="on">浅</span><span>深</span></span></div>
+          </div>
+        </div>
+        <div class="blk"><span class="h">≡≡</span>领券条<span class="sp"></span><span class="tog on"></span></div>
+        <div class="blk"><span class="h">≡≡</span>活动标签<span class="sp"></span><span class="tog on"></span></div>
+        <div class="blk"><span class="h" style="opacity:.35">≡≡</span>分类横滑<span class="sp"></span><span class="lock">🔒 必须</span></div>
+        <div class="blk"><span class="h" style="opacity:.35">≡≡</span>商品区 · 两列大图<span class="sp"></span><span class="lock">🔒 必须</span><span class="btn sm" style="margin-left:6px">设置</span></div>
+        <div class="blk off"><span class="h">≡≡</span>评价金句<span class="sp"></span><span class="tog"></span></div>
+        <div class="blk off"><span class="h">≡≡</span>店铺动态<span class="sp"></span><span class="tog"></span></div>
+        <div class="blk"><span class="h">≡≡</span>店铺信息和页脚<span class="sp"></span><span class="tog on"></span></div>
+        <div class="hint" style="margin-top:10px;font-size:12px;line-height:1.55">营业状态条、语言按钮、购物车、举报是平台的，一直在，这里不用管。</div>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;justify-content:center;align-items:flex-start;padding-top:26px;position:relative">
+      <div style="position:relative">
+        <img src="thumbs/gallery.png" style="width:372px;border-radius:44px;box-shadow:0 10px 30px rgba(40,20,10,.2);display:block">
+        <div class="selbox" style="left:10px;top:10px;width:352px;height:300px;border-radius:34px 34px 6px 6px"><span>大图封面</span></div>
+      </div>
+      <div style="position:absolute;right:26px;top:26px;width:270px;display:flex;flex-direction:column;gap:10px">
+        <div class="card" style="padding:12px 14px;font-size:12.5px;line-height:1.6"><b style="font-size:13.5px">顾客现在看到的</b>还是“经典 · 深红米金”，点“发布”才换成这个草稿。</div>
+        <div class="card" style="padding:12px 14px;font-size:12.5px;line-height:1.6"><b style="font-size:13.5px">点预览里的地方</b>左边自动跳到那个区块的设置。</div>
+        <div class="card" style="padding:12px 14px;font-size:12.5px;line-height:1.6"><b style="font-size:13.5px">“整体”里能改</b>配色方案（奶白 / 薄荷 / 可可，也能在方案上改主色和点缀色）、字体组、圆角 0–20、疏密；店铺头像和封面在“店铺资料”里改，换模板不会丢。</div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 06 mine ============ -->
+<section class="frame" id="f6">
+<div class="cap">“正在用”：每个渠道和品牌各用哪套，发布前检查，版本记录和退回</div>
+<div class="capsub">多品牌店按品牌分卡；模板出了新版本在卡上提示。点“发布”先检查对比度和图片，对比度不够不让发布并给一个最近的合格颜色；版本记录留最近 20 次，每次都能退回。</div>
+<div class="row" style="align-items:flex-start;gap:22px">
+<div class="win" style="width:1180px">
+  <div class="nav">
+    <div class="logo"><i>🦛</i>河马点餐</div>
+    <div class="st">马卡蒂小馆 ▾<small>店主 · 营业中</small></div>
+    <a>🏠 首页</a><a>🧾 订单</a><a>🛎 点单</a><a>📦 商品</a><a>🎯 市场营销</a>
+    <a style="color:#fff">🎨 店铺装修 <em>▾</em></a><a class="sub">宣传物料</a><a class="sub on">模板</a>
+    <a>👥 客户管理</a><a>💬 消息</a><a>💰 财务</a><a>🛵 配送管理</a><a>👔 员工</a><a>⚙️ 设置</a>
+  </div>
+  <div class="main">
+    <div class="topb"><h2>模板</h2><span class="crumb">店铺装修 › 模板</span><span class="sp"></span></div>
+    <div class="content">
+      <div class="tabs2"><span class="on">正在用</span><span>模板市场</span></div>
+      <div class="hint" style="margin-bottom:12px;display:flex;align-items:center;gap:10px;background:#e5f4e9;color:#14532d">🎉 新模板第一天（外卖门店 · 大图橱窗）：打开 320 次，下单 41 单（上周同一天 38 单）<span class="sp"></span><span class="btn sm">退回上一版</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div class="card chcard"><div class="hd"><b>外卖门店</b><span class="tag warn">有草稿没发布</span><span class="sp"></span><span class="lbl">12-19 发布</span></div><div class="pv2"><img src="thumbs/gallery.png"><div style="font-size:13px;line-height:1.7">大图橱窗 <span class="lbl">1.0.2</span><br>配色：奶白<br><span class="lbl">草稿改了主色、关了“店铺动态”</span></div></div><div class="row" style="gap:8px"><span class="btn sm p">装修</span><span class="btn sm">换模板</span><span class="btn sm">版本记录</span></div></div>
+        <div class="card chcard"><div class="hd"><b>品牌“深夜食堂” · 外卖</b><span class="sp"></span><span class="lbl">12-02 发布</span></div><div class="pv2"><img src="thumbs/night.png"><div style="font-size:13px;line-height:1.7">夜宵 <span class="lbl">1.0.2</span><br>配色：霓虹红</div></div><div class="hint" style="background:#dcecfb;color:#1c4466">模板出了 <b>2.0</b>：电脑版改成两栏，区块有变化，要你点了才换 · <u>看看</u></div><div class="row" style="gap:8px"><span class="btn sm p">装修</span><span class="btn sm">换模板</span><span class="btn sm">版本记录</span></div></div>
+        <div class="card chcard"><div class="hd"><b>扫码点单</b><span class="sp"></span><span class="lbl">没换过</span></div><div class="pv2"><img src="thumbs/classic.png"><div style="font-size:13px;line-height:1.7">经典 <span class="lbl">1.0.0</span><br>配色：深红米金</div></div><div class="row" style="gap:8px"><span class="btn sm p">装修</span><span class="btn sm">换模板</span><span class="btn sm">版本记录</span></div></div>
+        <div class="card chcard"><div class="hd"><b>平板点单</b><span class="sp"></span><span class="lbl">12-10 发布</span></div><div class="pv2"><img class="tab" src="thumbs/tablet.png"><div style="font-size:13px;line-height:1.7">平板点单 <span class="lbl">1.0.0</span><br>配色：暖木</div></div><div class="row" style="gap:8px"><span class="btn sm p">装修</span><span class="btn sm">换模板</span><span class="btn sm">版本记录</span></div></div>
+      </div>
+      <div class="card" style="margin-top:14px;padding:10px 16px">
+        <div class="row" style="margin-bottom:4px"><b style="font-size:14px">版本记录 · 外卖门店</b><span class="lbl">留最近 20 次</span></div>
+        <div class="vrow"><span>12-19 10:05</span><span>店主</span><span>换成 大图橱窗 1.0.2 · 奶白</span><span class="tag ok" style="justify-self:start">现在用的</span></div>
+        <div class="vrow"><span>12-12 16:40</span><span>经理 Ana</span><span>经典 · 关了“动态”标签</span><span class="btn sm" style="justify-self:start">退回到这一版</span></div>
+        <div class="vrow"><span>12-01 09:12</span><span>店主</span><span>经典 · 配色换成墨绿</span><span class="btn sm" style="justify-self:start">退回到这一版</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px;margin-top:120px"><div class="lbl" style="font-size:13px">← 点“发布”先跑发布前检查</div>
+    <div class="modal">
+      <div class="mh">发布前检查 · 外卖门店</div>
+      <div class="mb">
+        <div class="ck"><span class="i bad">✕</span><div style="flex:1"><b>主色在白底上看不清</b><br>你改的主色 <span class="swl"><i style="background:#e8a33d"></i>#E8A33D</span> 对白底只有 <b>2.2 : 1</b>，价格和按钮上的字要 4.5 : 1<div class="row" style="margin-top:6px;gap:8px"><span class="lbl">最近的合格颜色</span><span class="swl"><i style="background:#a8661a"></i>#A8661A · 4.6 : 1</span><span class="btn sm okb">用这个颜色</span></div></div></div>
+        <div class="ck"><span class="i ok">✓</span><div>正文对底色 14.3 : 1</div></div>
+        <div class="ck"><span class="i warn">!</span><div>首屏要 6 张商品大图，你有 4 张；可以发布，没图的显示成纯色卡片</div></div>
+        <div class="ck"><span class="i ok">✓</span><div>店名、营业状态、价格、购物车、举报都看得见，没被挡住</div></div>
+        <div class="ck"><span class="i ok">✓</span><div>12 种语言都有（你写的两句话已翻译）</div></div>
+      </div>
+      <div class="mf"><span class="lbl" style="color:var(--bad)">先改好对比度才能发布</span><span class="sp"></span><span class="btn">回去改</span><span class="btn p" style="opacity:.4">发布</span></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<style>
+/* f14 pipeline */
+.pl{width:1400px}
+.band{border-radius:16px;padding:14px 16px 16px;position:relative}
+.band>h3{margin:0 0 10px;font-size:15px;-webkit-text-stroke:.4px currentColor;display:flex;align-items:center;gap:8px}
+.b-ci{background:#e8f1f8;border:2px solid #285b82;color:#173a56}
+.b-pf{background:#fbf3e6;border:2px solid #a02c20;color:#5c1a0f}
+.stg{display:flex;align-items:stretch;gap:0}
+.sg{flex:1;background:#fff;border-radius:12px;padding:11px 13px;color:var(--ink);border:1px solid rgba(0,0,0,.08);display:flex;flex-direction:column;gap:6px}
+.sg .t{display:flex;align-items:center;gap:8px;font-size:14.5px;-webkit-text-stroke:.4px var(--ink)}
+.sg .t i{width:26px;height:26px;border-radius:50%;background:#3b1f14;color:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:13px;-webkit-text-stroke:0;flex:none}
+.sg ul{margin:0;padding-left:17px;font-size:12px;line-height:1.6;color:#4a3426}
+.sg .mb{font-size:11px;color:#285b82;font-family:"DejaVu Sans Mono",monospace}
+.sg .pass{margin-top:auto;background:#e5f4e9;color:#14532d;border-radius:7px;padding:4px 8px;font-size:11.5px;line-height:1.5}
+.sg .back{background:#fbe4e1;color:#8a1717;border-radius:7px;padding:4px 8px;font-size:11.5px;line-height:1.5}
+.ar{width:30px;flex:none;display:flex;align-items:center;justify-content:center;font-size:20px;color:#8c7a66}
+.writer{background:#fff;border:2px dashed #b08a60;border-radius:14px;padding:12px 14px;width:250px;align-self:center;font-size:12.5px;line-height:1.6}
+.merged{display:flex;align-items:center;gap:10px;margin:12px 0;color:#5b4636;font-size:13px}
+.merged::before,.merged::after{content:'';flex:1;border-top:2px dashed #b9a588}
+/* f15 review */
+.sumc{flex:1;padding:12px 14px}
+.sumc .k{font-size:12px;color:var(--muted)}
+.sumc .v{font-size:22px;-webkit-text-stroke:.6px currentColor;margin:2px 0}
+.sumc .d{font-size:11.5px;color:var(--muted);line-height:1.5}
+.wall{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.shot{background:#f3eadc;border-radius:10px;padding:10px 8px 8px;text-align:center;position:relative;font-size:11.5px}
+.shot .ph{height:206px;overflow:hidden;border-radius:14px 14px 0 0;position:relative;margin:0 auto;width:120px}
+.shot img{width:120px;display:block}
+.shot .cap2{margin-top:6px;line-height:1.35}
+.shot .cap2 small{display:block;color:var(--muted)}
+.shot .chg{position:absolute;top:4px;right:4px;z-index:3}
+.diffbox{position:absolute;border:2px solid #d92d20;background:rgba(217,45,32,.12);border-radius:3px}
+.closed{position:absolute;left:0;right:0;top:52px;background:rgba(40,30,25,.82);color:#fff;font-size:10.5px;padding:3px 0}
+/* f16 guard */
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;font-weight:400;color:var(--muted);font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);background:#fcf8f2}
+.tbl td{padding:9px 10px;border-bottom:1px solid #f1e8da;vertical-align:middle}
+.tbl td.n{font-variant-numeric:tabular-nums;text-align:right}
+.tbl th.n{text-align:right}
+.tbl tr.hot td{background:#fff6f4}
+.kpi{flex:1;padding:12px 16px}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .v{font-size:24px;-webkit-text-stroke:.6px var(--ink);margin-top:2px}
+.kpi .d{font-size:11.5px;color:var(--muted)}
+.ev{display:flex;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:12.5px;line-height:1.55}
+.ev:last-child{border-bottom:0}
+.ev .tm{width:42px;flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.ev .i{margin-top:2px}
+</style>
+
+<!-- ============ 14 pipeline ============ -->
+<section class="frame" id="f14">
+<div class="cap">新模板上架要过的七关</div>
+<div class="capsub">①–④ 是 make theme-check，写的时候本地跑，PR 里 CI 再跑；合并进仓库只是“有了代码”，顾客看不到。⑤–⑦ 在平台后台。上架以后还一直盯着。</div>
+<div class="pl">
+  <div class="row" style="align-items:stretch;gap:0">
+    <div class="writer"><b style="font-size:14px">写模板（人或 AI）</b><br>照 <span class="mono">STORE_THEME_API.md</span> 写在 <span class="mono">web/src/themes/&lt;名字&gt;/</span>：theme.json、区块、配色方案、12 种语言文案、截图。<br><span class="lbl">只能用 SDK，不能自己调接口、不能算钱</span></div>
+    <div class="ar">→</div>
+    <div class="band b-ci" style="flex:1">
+      <h3>make theme-check THEME=gallery <span class="tag blue">本地 + PR 里 CI</span><span class="sp"></span><span style="font-size:12px;-webkit-text-stroke:0;color:#3f6382">出报告 theme-report.json + report.html</span></h3>
+      <div class="stg">
+        <div class="sg"><div class="t"><i>1</i>自动检查（静态）</div><ul><li>theme.json 格式、版本号</li><li>只用 SDK，不 fetch、不碰 cookie 和本机存储</li><li>不加载外部图片、字体、脚本</li><li>不对价格做加减乘除和比大小</li><li>12 种语言齐全、对比度、大小</li></ul><div class="mb">MB1–MB4 · MB7 · MB11 · MB12 · MB14</div><div class="pass">一条不过就停</div></div>
+        <div class="ar">→</div>
+        <div class="sg"><div class="t"><i>2</i>测试店渲染</div><ul><li>16 家测试店 × 手机 / 平板 / 电脑 × 每个配色</li><li>不报错、不横着溢出、长译文和缅文阿拉伯文不被截</li><li>必须显示的东西和标记都在、Tab 走得通</li><li>加购后页面金额 = 报价接口的应付</li></ul><div class="mb">MB4 · MB5 · MB6 · MB8 · MB10</div><div class="pass">0 报错、0 溢出</div></div>
+        <div class="ar">→</div>
+        <div class="sg"><div class="t"><i>3</i>质量分</div><ul><li>Lighthouse 跑标准测试店，手机和电脑平均</li><li>首屏 ≤ 2.5 秒、布局跳动 ≤ 0.1（模拟 4G）</li><li>不比经典模板低 10 分以上</li></ul><div class="mb">MB9</div><div class="pass">速度 ≥ 60、无障碍 ≥ 90、最佳做法 ≥ 90</div></div>
+        <div class="ar">→</div>
+        <div class="sg"><div class="t"><i>4</i>截图墙和对比</div><ul><li>每个组合截一张</li><li>和上一个已上架版本比，标出变了多少</li></ul><div class="mb">给 ⑤ 人工看</div><div class="pass">报告随 PR 下载；合并后传到平台</div></div>
+      </div>
+      <div class="back" style="margin-top:10px">任何一关不过 → 改了重跑；CI 不过 PR 合并不了</div>
+    </div>
+  </div>
+  <div class="merged">PR 合并 = 进了仓库，顾客还看不到</div>
+  <div class="band b-pf">
+    <h3>平台后台 · 店铺模板 <span class="tag" style="background:#fff">新权限“模板管理”</span></h3>
+    <div class="stg">
+      <div class="sg"><div class="t"><i>5</i>人工审核</div><ul><li>审核单直接读 ①–④ 的报告，必须项全绿才能点“通过”</li><li>人看：键盘和读屏、不碰隐私、原创、不误导、文案、名字和截图</li></ul><div class="mb">MB10 · MB13 · MB21–MB24</div><div class="back">一次看出 3 条以上问题 → 直接退回，写清每条，改完重新排队</div></div>
+      <div class="ar">→</div>
+      <div class="sg"><div class="t"><i>6</i>试用</div><ul><li>平台挑或店主报名“抢先用”，10 家店、至少 3 个行业、7 天</li><li>店主随时能退回</li></ul><div class="pass">出错 &lt; 0.5%、加购到去结算不比之前低 15% 以上、手机首屏 p75 ≤ 3 秒</div><div class="back">数据不正常 → 退回</div></div>
+      <div class="ar">→</div>
+      <div class="sg"><div class="t"><i>7</i>上架</div><ul><li>所有店在模板市场看得到</li><li>修问题的小版本、加区块的中版本：①–④ 全过 + 人看截图差异 → 直接更新，不再试用</li><li>大版本要重新试用，店主点了才换</li></ul></div>
+      <div class="ar">→</div>
+      <div class="sg" style="background:#fff6f4;border-color:#efc2bb"><div class="t"><i style="background:#9b1c1c">👁</i>上线后一直盯着</div><ul><li>按模板版本每小时统计打开、出错、兜底、加购、去结算、首屏</li><li>加载失败、3 秒没出来、报错 → 当场换经典，购物车不丢</li><li>平台一键紧急停用</li></ul><div class="back">1 小时打开 ≥ 200 次且出错 &gt; 1% → 自动退回上一版，通知平台和店主</div></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 15 review ============ -->
+<section class="frame" id="f15">
+<div class="cap">平台后台审核单：自动检查报告 + 截图墙 + 人工检查项</div>
+<div class="capsub">一张审核单对一个模板版本。上面是 make theme-check 的结果（必须项全绿才能通过），中间是截图墙（按设备、测试店、配色筛，标出和上一版不同的地方），右边是人看的几条。</div>
+<div class="win">
+  <div class="nav">
+    <div class="logo"><i>🦛</i>平台后台</div>
+    <a>📊 概览</a><a>🏪 商户</a><a>🧾 订单</a><a>🙋 顾客服务</a><a>🌐 社区</a><a>🔌 开放平台</a>
+    <a style="color:#fff">🎨 店铺模板 <em>▾</em></a><a class="sub">模板列表</a><a class="sub on">审核 <em style="background:#d92d20;color:#fff;border-radius:8px;padding:0 6px">2</em></a><a class="sub">试用</a><a class="sub">配色方案</a>
+    <a>🤖 模型接入</a><a>⚙️ 系统</a>
+  </div>
+  <div class="main">
+    <div class="topb"><span class="crumb">‹ 审核</span><h2>大图橱窗 gallery 1.1.0</h2><span class="tag warn">待审核</span><span class="tag">中版本 · 和已上架的 1.0.2 比</span><span class="lbl">作者 codex · 12-18 合并进仓库</span><span class="sp"></span><span class="btn badb">退回（写清每条）</span><span class="btn okb">通过，直接更新</span></div>
+    <div class="content" style="display:flex;flex-direction:column;gap:14px">
+      <div class="row" style="gap:12px;align-items:stretch">
+        <div class="card sumc"><div class="k">必须项 MB1–MB14</div><div class="v" style="color:var(--ok)">14 / 14 ✓</div><div class="d">一条不过“通过”按钮就是灰的</div></div>
+        <div class="card sumc"><div class="k">质量分（标准测试店，手机和电脑平均）</div><div class="v" style="color:var(--ok)">81 · 96 · 100</div><div class="d">速度 · 无障碍 · 最佳做法；上一版 82，经典 78</div></div>
+        <div class="card sumc"><div class="k">手机首屏 · 布局跳动</div><div class="v">1.9 秒 · 0.02</div><div class="d">要 ≤ 2.5 秒、≤ 0.1（模拟 4G）</div></div>
+        <div class="card sumc"><div class="k">渲染组合</div><div class="v">135 组 · 0 报错</div><div class="d">15 家测试店 × 3 设备 × 3 配色；T16 服务店这套不支持，跳过</div></div>
+        <div class="card sumc"><div class="k">大小</div><div class="v">44 KB · 19 KB</div><div class="d">代码 ≤ 60 KB、样式 ≤ 30 KB</div></div>
+      </div>
+      <div class="row" style="gap:14px;align-items:stretch;flex:1">
+        <div class="card" style="flex:1;padding:14px 16px">
+          <div class="row" style="margin-bottom:12px;gap:8px"><b style="font-size:14px">截图墙</b><span class="seg"><span class="on">手机</span><span>平板</span><span>电脑</span></span><span class="seg"><span class="on">奶白</span><span>薄荷</span><span>可可</span></span><span class="sp"></span><span class="tog on"></span><span class="lbl">只看和 1.0.2 不同的（6 / 45）</span></div>
+          <div class="wall">
+            <div class="shot"><span class="tag warn chg">变了 3.1%</span><div class="ph"><img src="thumbs/gallery.png"><div class="diffbox" style="left:6px;top:150px;width:108px;height:22px"></div></div><div class="cap2">T01 标准店<small>领券条改成横滑</small></div></div>
+            <div class="shot"><span class="tag warn chg">变了 2.4%</span><div class="ph"><img src="thumbs/gallery.png" style="filter:saturate(0)"><div class="diffbox" style="left:6px;top:150px;width:108px;height:22px"></div></div><div class="cap2">T05 一张图都没有<small>没图显示纯色卡片</small></div></div>
+            <div class="shot"><span class="tag warn chg">变了 3.6%</span><div class="ph"><img src="thumbs/gallery.png"><div class="diffbox" style="left:6px;top:150px;width:108px;height:22px"></div></div><div class="cap2">T07 超长名字<small>两行省略，没撑破</small></div></div>
+            <div class="shot"><span class="tag warn chg">变了 3.3%</span><div class="ph"><img src="thumbs/gallery.png" style="transform:scaleX(-1)"><div class="diffbox" style="left:6px;top:150px;width:108px;height:22px"></div></div><div class="cap2">T09 阿拉伯文<small>整页从右到左</small></div></div>
+            <div class="shot"><span class="tag warn chg">变了 1.2%</span><div class="ph"><img src="thumbs/gallery.png" style="filter:grayscale(.7) brightness(.95)"><div class="closed">休息中 · 明天 10:00 营业</div></div><div class="cap2">T11 休息中<small>状态条在，不能下单</small></div></div>
+            <div class="shot"><span class="tag warn chg">变了 3.0%</span><div class="ph"><img src="thumbs/gallery.png"><div class="diffbox" style="left:6px;top:150px;width:108px;height:22px"></div></div><div class="cap2">T12 售罄和限购<small>售罄、每单限 2 份都显示</small></div></div>
+          </div>
+          <div class="hint" style="margin-top:12px;background:#dcecfb;color:#1c4466">加购比对：T01、T12、T13 上加购后，页面显示的购物车金额和报价接口的应付一致（3 / 3）。</div>
+        </div>
+        <div class="card" style="width:330px;padding:14px 16px">
+          <b style="font-size:14px">人工检查</b>
+          <div class="ck"><span class="i ok">✓</span><div><b>MB10</b> 键盘和读屏：按 Tab 走了一遍，焦点看得见</div></div>
+          <div class="ck"><span class="i ok">✓</span><div><b>MB13</b> 不碰隐私：没有收集和上报</div></div>
+          <div class="ck"><span class="i ok">✓</span><div><b>MB21</b> 原创</div></div>
+          <div class="ck"><span class="i ok">✓</span><div><b>MB22</b> 不误导：只有平台给的原价划线</div></div>
+          <div class="ck"><span class="i n">○</span><div><b>MB23</b> 文案：还没看缅文和泰文</div></div>
+          <div class="ck"><span class="i ok">✓</span><div><b>MB24</b> 名字和截图</div></div>
+          <div style="margin-top:12px;font-size:13px;-webkit-text-stroke:.3px var(--ink)">发现的问题 <span class="lbl">1 条</span></div>
+          <div class="ck"><span class="i warn">!</span><div>电脑版 1280 宽时领券条右边空一块（MB17 建议项，不挡通过）</div></div>
+          <div class="btn sm" style="margin-top:6px">+ 记一条问题</div>
+          <div class="hint" style="margin-top:12px;font-size:12px;line-height:1.55">一次看出 3 条以上不同的问题直接退回，写清每条，改完重新排队。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 16 guard ============ -->
+<section class="frame" id="f16">
+<div class="cap">上架以后：按版本盯出错和转化，超线自动退回，挂了当场用经典兜底</div>
+<div class="capsub">外壳按模板版本每小时统计（不记顾客是谁）。1 小时打开 ≥ 200 次且出错超过 1%，自动停用这个版本、用它的店退回上一版；转化下降只提醒。</div>
+<div class="win">
+  <div class="nav">
+    <div class="logo"><i>🦛</i>平台后台</div>
+    <a>📊 概览</a><a>🏪 商户</a><a>🧾 订单</a><a>🙋 顾客服务</a><a>🌐 社区</a><a>🔌 开放平台</a>
+    <a style="color:#fff">🎨 店铺模板 <em>▾</em></a><a class="sub on">模板列表</a><a class="sub">审核 <em style="background:#d92d20;color:#fff;border-radius:8px;padding:0 6px">1</em></a><a class="sub">试用</a><a class="sub">配色方案</a>
+    <a>🤖 模型接入</a><a>⚙️ 系统</a>
+  </div>
+  <div class="main">
+    <div class="topb"><h2>模板列表</h2><span class="crumb">店铺模板 › 模板列表 · 今天 22:40</span><span class="sp"></span><span class="btn sm">只看有问题的</span></div>
+    <div class="content" style="display:flex;flex-direction:column;gap:14px">
+      <div class="row" style="gap:12px;align-items:stretch">
+        <div class="card kpi"><div class="k">已上架</div><div class="v">6 套</div><div class="d">试用中 1 · 待审核 1</div></div>
+        <div class="card kpi"><div class="k">今天店铺页打开</div><div class="v">48,210</div><div class="d">5,545 家店</div></div>
+        <div class="card kpi"><div class="k">今天兜底</div><div class="v">57 次</div><div class="d">全部由经典模板接住，顾客照样下单</div></div>
+        <div class="card kpi" style="border-color:#efc2bb;background:#fff6f4"><div class="k" style="color:var(--bad)">今天自动退回</div><div class="v" style="color:var(--bad)">1 次</div><div class="d">大图橱窗 1.1.0 → 1.0.2</div></div>
+      </div>
+      <div class="card" style="overflow:hidden">
+        <table class="tbl">
+          <tr><th>模板</th><th>状态</th><th>上架版本</th><th class="n">在用的店</th><th class="n">近 7 天出错</th><th class="n">加购到去结算</th><th class="n">手机首屏 p75</th><th style="width:190px">操作</th></tr>
+          <tr><td>经典 <span class="lbl">classic</span></td><td><span class="tag ok">已上架</span> <span class="tag">兜底用</span></td><td>1.0.0</td><td class="n">4,812</td><td class="n">0.08%</td><td class="n">38%</td><td class="n">1.7 秒</td><td><span class="lbl">兜底模板不能停用</span></td></tr>
+          <tr class="hot"><td>大图橱窗 <span class="lbl">gallery</span></td><td><span class="tag ok">已上架</span> <span class="tag bad">✕ 1.1.0 已自动退回</span></td><td>1.0.2</td><td class="n">312</td><td class="n">0.21%</td><td class="n">41%</td><td class="n">1.9 秒</td><td><span class="btn sm">看 1.1.0 的报错</span> <span class="btn sm badb">停用</span></td></tr>
+          <tr><td>速点 <span class="lbl">quick</span></td><td><span class="tag ok">已上架</span></td><td>1.0.0</td><td class="n">205</td><td class="n">0.05%</td><td class="n">52%</td><td class="n">1.2 秒</td><td><span class="btn sm badb">停用</span></td></tr>
+          <tr><td>品牌故事 <span class="lbl">story</span></td><td><span class="tag ok">已上架</span></td><td>1.0.0</td><td class="n">88</td><td class="n">0.12%</td><td class="n">33%</td><td class="n">2.3 秒</td><td><span class="btn sm badb">停用</span></td></tr>
+          <tr><td>超市货架 <span class="lbl">mart</span></td><td><span class="tag ok">已上架</span></td><td>1.0.1</td><td class="n">64</td><td class="n">0.09%</td><td class="n">44%</td><td class="n">1.8 秒</td><td><span class="btn sm badb">停用</span></td></tr>
+          <tr><td>夜宵 <span class="lbl">night</span></td><td><span class="tag ok">已上架</span></td><td>2.0.0 <span class="lbl">（1.0.2 还有 41 家）</span></td><td class="n">64</td><td class="n">0.10%</td><td class="n">47%</td><td class="n">2.0 秒</td><td><span class="btn sm badb">停用</span></td></tr>
+          <tr><td>平板点单 <span class="lbl">tablet</span></td><td><span class="tag blue">试用中 · 第 4 / 7 天</span></td><td>1.0.0</td><td class="n">10</td><td class="n">0.11%</td><td class="n">—</td><td class="n">1.4 秒</td><td><span class="btn sm" style="opacity:.45">上架（满 7 天）</span></td></tr>
+          <tr><td>早餐铺 <span class="lbl">breakfast</span></td><td><span class="tag warn">待审核</span></td><td>0.9.0</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td><span class="btn sm">去审核</span></td></tr>
+        </table>
+      </div>
+      <div class="row" style="gap:14px;align-items:stretch">
+        <div class="card" style="width:700px;padding:14px 16px">
+          <div class="row"><b style="font-size:14px">大图橱窗今天每小时出错率</b><span class="lbl">出错含兜底 · 所有版本合计</span></div>
+          <svg width="668" height="232" viewBox="0 0 668 232" style="display:block;margin-top:6px;font-family:'WenQuanYi Zen Hei',sans-serif">
+            <g stroke="#eee4d6" stroke-width="1">
+              <line x1="50" y1="200" x2="620" y2="200" stroke="#cdbfa9"/>
+              <line x1="50" y1="155" x2="620" y2="155"/>
+              <line x1="50" y1="65" x2="620" y2="65"/>
+              <line x1="50" y1="20" x2="620" y2="20"/>
+            </g>
+            <g fill="#7b6657" font-size="11.5" text-anchor="end">
+              <text x="42" y="204">0%</text><text x="42" y="159">0.5%</text><text x="42" y="114">1%</text><text x="42" y="69">1.5%</text><text x="42" y="24">2%</text>
+            </g>
+            <g fill="#7b6657" font-size="11.5" text-anchor="middle">
+              <text x="50" y="222">10:00</text><text x="141.7" y="222">12:00</text><text x="233.3" y="222">14:00</text><text x="325" y="222">16:00</text><text x="416.7" y="222">18:00</text><text x="508.3" y="222">20:00</text><text x="600" y="222">22:00</text>
+            </g>
+            <line x1="50" y1="110" x2="620" y2="110" stroke="#9b1c1c" stroke-width="1.5" stroke-dasharray="6 4"/>
+            <text x="56" y="103" fill="#9b1c1c" font-size="11.5">自动退回线 1%</text>
+            <line x1="416.7" y1="20" x2="416.7" y2="200" stroke="#b9a588" stroke-width="1" stroke-dasharray="3 3"/>
+            <text x="410" y="38" fill="#7b6657" font-size="11.5" text-anchor="end">18:00 自动更新到 1.1.0</text>
+            <polyline fill="none" stroke="#285b82" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="50,182 95.8,173 141.7,182 187.5,182 233.3,191 279.2,182 325,182 370.8,173 416.7,173 462.5,173 508.3,83 554.2,182 600,182"/>
+            <circle cx="508.3" cy="83" r="6" fill="#9b1c1c" stroke="#fff" stroke-width="2"/>
+            <text x="522" y="74" fill="#2f1810" font-size="12.5">1.3%</text><text x="522" y="91" fill="#2f1810" font-size="12.5">20:10 退回 1.0.2</text>
+            <text x="606" y="186" fill="#285b82" font-size="11.5">0.2%</text>
+          </svg>
+          <div class="lbl" style="margin-top:2px">20:00 起，“第二件半价”到点开始的店，1.1.0 的活动标签报错；出错的顾客都被经典兜底接住。</div>
+        </div>
+        <div class="card" style="flex:1;padding:14px 16px">
+          <div class="row" style="margin-bottom:4px"><b style="font-size:14px">今天发生的</b><span class="sp"></span><span class="btn sm badb">紧急停用…</span></div>
+          <div class="ev"><span class="tm">20:40</span><span class="i ok" style="width:18px;height:18px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">✓</span><div>平台把“活动到点开始”加进测试店 T12，以后每套模板都要过</div></div>
+          <div class="ev"><span class="tm">20:10</span><span class="i bad" style="width:18px;height:18px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">✕</span><div><b>大图橱窗 1.1.0 自动停用</b>：过去 1 小时打开 1,980 次、出错 25 次（1.3%），超过 1%。312 家店退回 1.0.2，已通知平台和这些店的店主</div></div>
+          <div class="ev"><span class="tm">20:10</span><span class="i n" style="width:18px;height:18px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">i</span><div>出错的 25 次都换成了经典模板，同一份数据、购物车不丢，照样下单</div></div>
+          <div class="ev"><span class="tm">18:00</span><span class="i n" style="width:18px;height:18px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">i</span><div>大图橱窗 1.1.0 自动更新到 312 家店（中版本，新区块默认关）</div></div>
+          <div class="ev"><span class="tm">09:30</span><span class="i n" style="width:18px;height:18px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">i</span><div>平板点单试用第 4 天：出错 0.11%，正常</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+
+</body></html>
