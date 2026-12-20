@@ -17,6 +17,9 @@ type OrderItem struct {
 	ItemID int64  `json:"item_id"`
 	Name   string `json:"name"`
 	NameEn string `json:"name_en"`
+	// Code is the item's code as the store has it now (menu_items.code), shown
+	// before the name in the store's order details (brian 2026-12-20); "" when none.
+	Code string `json:"code,omitempty"`
 	// BaseName is the store's name of a dish the brand sold under its own.
 	BaseName string `json:"base_name,omitempty"`
 	// Gift marks a line given away with another (gifts.go): free. GiftFor is
@@ -585,7 +588,8 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		COALESCE((SELECT pu.value FROM pack_uses pu WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), 0),
 		i.timed_id, CASE WHEN i.line_kind = 'service' THEN COALESCE((SELECT m.book_shape FROM menu_items m WHERE m.id = i.item_id), '')
 			ELSE '' END,
-		i.staff2_id, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff2_id), '')
+		i.staff2_id, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff2_id), ''),
+		COALESCE((SELECT m.code FROM menu_items m WHERE m.id = i.item_id), '')
 		FROM order_items i JOIN order_batches b ON b.id = i.batch_id JOIN orders o ON o.id = i.order_id
 		WHERE i.order_id = ANY($1) ORDER BY i.id`, ids)
 	if err != nil {
@@ -605,7 +609,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			&it.LineKind, &sv.StaffID, &sv.StaffName, &sv.StaffChosen, &sv.Guest, &sv.GuestName, &sv.ResourceID,
 			&sv.ResourceName, &sv.RoomKindID, &sv.StartsAt, &sv.WaitFrom, &sv.WaitTo, &sv.EndsAt, &sv.Status,
 			&sv.StartedAt, &sv.FinishedAt, &sv.BookedUnit, &sv.ExtendsID, &sv.LevelID, &sv.TidyTo, &sv.SoldBy,
-			&sv.PackName, &sv.PackValue, &sv.TimedID, &sv.Shape, &sv.Staff2ID, &sv.Staff2Name); err != nil {
+			&sv.PackName, &sv.PackValue, &sv.TimedID, &sv.Shape, &sv.Staff2ID, &sv.Staff2Name, &it.Code); err != nil {
 			rows.Close()
 			return nil, err
 		}
