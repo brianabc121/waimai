@@ -127,6 +127,12 @@ func TestStoreThemeSections(t *testing.T) {
 	if items, _ := json.Marshal(th.Sections[3].Settings["items"]); string(items) != "["+itoa(s.tea)+","+itoa(s.water)+"]" {
 		t.Fatalf("the picks: %s", items)
 	}
+	// the owner's view of it is the look as published, not mixed with the default's settings
+	cts, err := a.StoreThemes(ctx, s.branchID, 0)
+	noErr(t, err)
+	if pub := cts[0].Published; pub.Theme != "starter" || len(pub.Settings) != 1 || pub.Settings["columns"] != "2" {
+		t.Fatalf("the published look the owner sees: %+v", pub.Settings)
+	}
 	var queued int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='translate_menu' AND status='pending'
 		AND (payload->>'branch_id')::bigint = $1`, s.branchID).Scan(&queued))

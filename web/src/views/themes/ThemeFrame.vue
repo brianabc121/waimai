@@ -4,13 +4,18 @@
 // preview link and is sent the look to show by postMessage ({type: 'hm:look'},
 // StoreShell / TableShell take it), each time it changes and once the page
 // says it is ready; so it changes as the owner changes things, without
-// waiting for a save.
+// waiting for a save. With blocks: the one the owner is setting up is shown
+// in it (focus, {type: 'hm:focus'}), and a click on one in it says which
+// (emits section; views/themes/bridge.ts is the page's side).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import type { StoreTheme, ThemePreview } from '../../types'
 import { previewPath, SIZES, type Device } from './frame'
 
-const props = defineProps<{ preview: ThemePreview | null; theme: StoreTheme | null; device: Device }>()
+const props = defineProps<{ preview: ThemePreview | null; theme: StoreTheme | null; device: Device
+  // the block to show, with its name to write on it
+  focus?: { id: string; label: string } | null }>()
+const emit = defineEmits<{ section: [id: string] }>()
 const frame = ref<HTMLIFrameElement | null>(null)
 const box = ref<HTMLElement | null>(null)
 const width = ref(800)
@@ -22,10 +27,19 @@ function send() {
   const w = frame.value?.contentWindow
   if (!w || !props.theme) return
   w.postMessage({ type: 'hm:look', theme: JSON.parse(JSON.stringify(props.theme)) }, location.origin)
+  sendFocus()
+}
+function sendFocus() {
+  const w = frame.value?.contentWindow
+  if (w && props.focus !== undefined) w.postMessage({ type: 'hm:focus', id: props.focus?.id ?? '', label: props.focus?.label ?? '' }, location.origin)
 }
 watch(() => props.theme, send, { deep: true })
+watch(() => props.focus, sendFocus, { deep: true })
 function onMessage(e: MessageEvent) {
-  if (e.origin === location.origin && e.source === frame.value?.contentWindow && (e.data as { type?: string } | null)?.type === 'hm:ready') send()
+  if (e.origin !== location.origin || e.source !== frame.value?.contentWindow) return
+  const d = e.data as { type?: string; id?: string } | null
+  if (d?.type === 'hm:ready') send()
+  if (d?.type === 'hm:section' && d.id) emit('section', d.id)
 }
 let ro: ResizeObserver | null = null
 onMounted(() => {

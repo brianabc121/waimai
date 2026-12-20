@@ -39,6 +39,7 @@ import { HmPage } from '../themes/sdk'
 import { CLASSIC } from '../themes/registry'
 import { pickTheme } from '../themes/pick'
 import './themes/previewStrings'
+import { editorBridge } from './themes/bridge'
 
 const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
 
@@ -170,7 +171,9 @@ function onLook(e: MessageEvent) {
 }
 if (previewTok) {
   window.addEventListener('message', onLook)
-  onUnmounted(() => window.removeEventListener('message', onLook))
+  // blocks shown and picked in the editor's frame
+  const unbridge = editorBridge()
+  onUnmounted(() => { window.removeEventListener('message', onLook); unbridge() })
 }
 // the goods come in the customer's language: read them again when that changes
 watch(locale, () => { menuOriginal.value = false; void load() })

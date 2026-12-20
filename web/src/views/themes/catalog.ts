@@ -54,6 +54,16 @@ export function presetName(theme: string, preset: string): string {
 // a setting's name and a choice's, from the template's strings.json
 export const settingName = (theme: string, id: string) => words(stringsOf[theme]?.[`${theme}.set.${id}`], id)
 export const optionName = (theme: string, id: string, opt: string) => words(stringsOf[theme]?.[`${theme}.set.${id}.${opt}`], opt)
+// a kind of block's name, its settings' and their choices' (<key>.sec.<type>[.<id>[.<option>]])
+export const sectionName = (theme: string, type: string) => words(stringsOf[theme]?.[`${theme}.sec.${type}`], type)
+export const sectionSettingName = (theme: string, type: string, id: string) => words(stringsOf[theme]?.[`${theme}.sec.${type}.${id}`], id)
+export const sectionOptionName = (theme: string, type: string, id: string, opt: string) =>
+  words(stringsOf[theme]?.[`${theme}.sec.${type}.${id}.${opt}`], opt)
+// blockName is one block as the owner sees it: the second of a kind is "… 2"
+export function blockName(theme: string, type: string, id: string): string {
+  const n = /-(\d+)$/.exec(id)?.[1]
+  return n ? `${sectionName(theme, type)} ${n}` : sectionName(theme, type)
+}
 
 // tokenValue says an owner's token in words: a font or spacing by its name,
 // corners in pixels, a colour as it is
@@ -73,6 +83,8 @@ export function changeText(c: LookChange, theme: string): string {
     case 'token': return c.value === null ? t('tm.chg.token_back', { name: t('tm.tok.' + c.token) })
       : t('tm.chg.token', { name: t('tm.tok.' + c.token), value: tokenValue(c.token, c.value) })
     case 'setting': return t('tm.chg.setting', { name: settingName(theme, c.id), value: optionName(theme, c.id, c.value) })
+    case 'section': return t('tm.chg.sec_' + c.what, { name: blockName(theme, c.type, c.id) })
+    case 'order': return t('tm.chg.order')
   }
 }
 export const changesText = (cs: LookChange[], theme: string) =>

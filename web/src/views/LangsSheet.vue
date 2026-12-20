@@ -10,7 +10,8 @@ import { noteLangStatus, type LangsMeta } from '../langStatus'
 import './langsStrings'
 import './translateStrings'
 
-const props = defineProps<{ base: string; scope: string; name: string; readonly?: boolean }>()
+// labels: what to call each field (by its field), where the record's own words are not enough (a template's words)
+const props = defineProps<{ base: string; scope: string; name: string; readonly?: boolean; labels?: Record<string, string> }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 interface Field { entity: string; entity_id: number; field: string; text: string }
@@ -67,7 +68,7 @@ const prev = (f: Field) => { const c = cell(f); return c && c.status !== 'human'
 // a name goes into three languages by itself; the others read English until written
 const nameOnly = (f: Field) => (f.entity === 'branch' || f.entity === 'brand') && f.field === 'name' && !['zh', 'en', 'zh-Hant'].includes(lang.value)
 // a template's words are labelled as such, whatever block they are in (their field is their place on the page)
-const label = (f: Field) => f.entity === 'theme_text' ? t('lg.f.theme_text') : t(`lg.f.${f.entity}.${f.field}`)
+const label = (f: Field) => props.labels?.[f.field] ?? (f.entity === 'theme_text' ? t('lg.f.theme_text') : t(`lg.f.${f.entity}.${f.field}`))
 const long = (f: Field) => f.field !== 'name' && f.field !== 'label' && f.field !== 'title'
 
 async function send(fn: () => Promise<View>) {

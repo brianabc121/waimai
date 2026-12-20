@@ -3,7 +3,7 @@
 // docs/STORE_THEME_DESIGN.md §7.3, §7.4).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Steps, cleanLook, lookChanges, sameLook, storeThemeOf, tokensOf } from '../src/views/themes/themeLook.ts'
+import { Steps, cleanLook, fullSections, lookChanges, newSection, sameLook, storeThemeOf, tokensOf } from '../src/views/themes/themeLook.ts'
 
 const tk = brand => ({ bg: '#f6f6f4', surface: '#ffffff', ink: '#1f2328', muted: '#636b78', line: '#e5e7eb', brand, on_brand: '#ffffff',
   accent: '#c2410c', radius: 12, font: 'system', density: 'normal' })
@@ -78,4 +78,71 @@ test('undo and redo', () => {
   s.push(look({ settings: { layout: 'list' } }))
   assert.ok(s.undo() && s.undo())
   assert.equal(s.undo(), null)
+})
+
+// a template with blocks, as starter 0.2.0 has them
+const starter = {
+  key: 'starter', version: '0.2.0', channels: ['delivery'], kinds: ['goods'], fit: [], needs: {}, fonts: ['system'],
+  presets: [{ key: 'default', tokens: tk('#b4432a') }],
+  settings: [{ id: 'columns', type: 'select', options: ['1', '2'], default: '2' }],
+  home: ['hello', 'goods'],
+  sections: [
+    { type: 'hello', max: 2, settings: [{ id: 'title', type: 'text', default: '', max: 40 }, { id: 'boxed', type: 'toggle', default: true }] },
+    { type: 'picks', max: 1, settings: [{ id: 'items', type: 'items', default: [], max: 8 }, { id: 'count', type: 'number', default: 4, min: 2, max: 8 }] },
+    { type: 'goods', required: true, max: 1, settings: [] },
+  ],
+}
+const slook = (sections = [], more = {}) => ({ theme: 'starter', version: '', preset: 'default', settings: {}, sections, ...more })
+const brief = l => l.map(s => s.id + (s.off ? '(off)' : '')).join(' ')
+
+test('the blocks: the template’s start, then the owner’s, all there', () => {
+  // none yet: the page's blocks on, the other kinds off
+  const start = fullSections(starter, slook(), 'delivery')
+  assert.equal(brief(start), 'hello goods picks(off)')
+  assert.deepEqual(start[0].settings, { title: '', boxed: true })
+  assert.deepEqual(start[2].settings, { items: [], count: 4 })
+  // the owner's order kept; a kind left out put in at the end, off; the goods cannot be off;
+  // a kind the template does not have and one too many dropped; settings filled in
+  const l = fullSections(starter, slook([
+    { id: 'goods', type: 'goods', off: true }, { id: 'hello-2', type: 'hello', settings: { title: 'Hi' } },
+    { id: 'gone', type: 'gone' }, { id: 'hello', type: 'hello' }, { id: 'hello-3', type: 'hello' },
+  ]), 'delivery')
+  assert.equal(brief(l), 'goods hello-2 hello picks(off)')
+  assert.deepEqual(l[1].settings, { title: 'Hi', boxed: true })
+  // a classic look has none
+  assert.deepEqual(fullSections(classic, look(), 'delivery'), [])
+  // one more of a kind: the next free name, on, its defaults
+  const more = newSection(starter, l, 'hello', 'delivery')
+  assert.deepEqual(more, { id: 'hello-3', type: 'hello', off: false, settings: { title: '', boxed: true } })
+  // a default list is not shared between blocks
+  const p = newSection(starter, [], 'picks', 'delivery')
+  p.settings.items.push(7)
+  assert.deepEqual(newSection(starter, [], 'picks', 'delivery').settings.items, [])
+})
+
+test('a look of a template with blocks saves all of them and compares to the server’s copy', () => {
+  const c = cleanLook(starter, slook())
+  assert.equal(brief(c.sections), 'hello goods picks(off)')
+  // the server's copy: the same blocks, settings in another order
+  const server = slook([{ id: 'hello', type: 'hello', settings: { boxed: true, title: '' } }, { id: 'goods', type: 'goods', settings: {} },
+    { id: 'picks', type: 'picks', off: true, settings: { count: 4, items: [] } }])
+  assert.ok(sameLook(c, server))
+  assert.ok(!sameLook(c, slook(server.sections.map(s => s.id === 'picks' ? { ...s, off: false } : s))))
+  // what a guest's page gets has the blocks too
+  assert.equal(brief(storeThemeOf(starter, slook(), 'delivery').sections), 'hello goods picks(off)')
+})
+
+test('what changed in the blocks', () => {
+  const a = cleanLook(starter, slook())
+  const on = { ...a, sections: a.sections.map(s => s.id === 'picks' ? { ...s, off: false } : s) }
+  assert.deepEqual(lookChanges(a, on), [{ kind: 'section', what: 'on', type: 'picks', id: 'picks' }])
+  const moved = { ...a, sections: [a.sections[1], a.sections[0], a.sections[2]] }
+  assert.deepEqual(lookChanges(a, moved), [{ kind: 'order' }])
+  const set = { ...a, sections: a.sections.map(s => s.id === 'hello' ? { ...s, settings: { ...s.settings, title: 'Hi' } } : s) }
+  assert.deepEqual(lookChanges(a, set), [{ kind: 'section', what: 'set', type: 'hello', id: 'hello' }])
+  const added = { ...a, sections: [...a.sections, newSection(starter, a.sections, 'hello', 'delivery')] }
+  assert.deepEqual(lookChanges(a, added), [{ kind: 'section', what: 'add', type: 'hello', id: 'hello-2' }])
+  assert.deepEqual(lookChanges(added, a), [{ kind: 'section', what: 'remove', type: 'hello', id: 'hello-2' }])
+  // from the template's start (no blocks saved yet) nothing is said about them
+  assert.deepEqual(lookChanges(slook(), a), [])
 })

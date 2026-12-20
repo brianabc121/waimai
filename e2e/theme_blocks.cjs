@@ -4,7 +4,11 @@
 // owner's blocks drawn in the owner's order (a block left out of the look
 // comes in off), the owner's picks of goods added to the cart from their
 // block, the owner's words read as written and, once translated by hand in
-// the look's language window, in English; the store's page put back after.
+// the look's language window, in English. Then the editor's 区块 and 文字 tabs:
+// the blocks listed in order, one more put in and named (shown in the
+// preview, outlined), one moved up, a block clicked in the preview opened on
+// the left, a pick taken out, the words of all blocks in one tab, the draft
+// kept and then dropped. The store's page put back after.
 // Usage: BASE_URL=http://localhost:8080 node e2e/theme_blocks.cjs   (needs seed data, THEME_DEV=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -83,6 +87,69 @@ await cust.goto(BASE + '/s/makati?lang=en')
 await cust.waitForSelector('[data-hm-section=hello] h2')
 expect(await cust.textContent('[data-hm-section=hello] h2'), 'Our signature', 'the word from the store in English')
 step('the owner\'s words are in the language window of the look and an English reader gets the English')
+
+// ---- the editor: the blocks and the words ----
+await owner.goto(BASE + '/merchant/templates/edit/delivery')
+await owner.click('[data-tab=blocks]')
+const rows = () => owner.$$eval('[data-block]', els => els.map(e => e.getAttribute('data-block') + (e.classList.contains('off') ? '(off)' : '')))
+expect(await rows(), ['hello', 'picks', 'goods', 'banner(off)'], 'the blocks in the editor')
+expect(await owner.$$eval('[data-block=goods] [data-test=required], [data-block=goods] [data-test=block-on]', els => els.map(e => e.getAttribute('data-test'))), ['required'], 'the goods cannot be turned off')
+const frame = owner.frameLocator('iframe[data-test=frame]')
+await frame.locator('[data-hm-section=goods] [data-hm=item]').first().waitFor()
+// one more "a word from the store", named, shown in the preview with an outline
+await owner.click('[data-add=hello]')
+expect(await rows(), ['hello', 'hello-2', 'picks', 'goods', 'banner(off)'], 'one more put in after the first of its kind')
+await owner.fill('[data-block=hello-2] [data-setting=title] input', '新品上市')
+await frame.locator('[data-hm-section="hello-2"] h2', { hasText: '新品上市' }).waitFor()
+await frame.locator('.hm-focus[data-id="hello-2"]').waitFor({ state: 'attached' })
+// the goods moved up above the picks
+await owner.click('[data-block=goods] [data-test=up]')
+expect(await rows(), ['hello', 'hello-2', 'goods', 'picks', 'banner(off)'], 'the goods moved up')
+await owner.waitForFunction(() => {
+  const f = document.querySelector('iframe[data-test=frame]')?.contentDocument
+  return f && [...f.querySelectorAll('[data-hm-section]')].map(e => e.getAttribute('data-hm-section')).join() === 'hello,hello-2,goods,picks'
+})
+step('the editor lists the blocks; one more is put in and named, and one moved up, as the preview shows at once')
+
+// a block clicked in the preview opens on the left; a pick taken out
+await frame.locator('[data-hm-section=picks] h2').click()
+await owner.waitForSelector('[data-block=picks].open')
+await owner.click(`[data-block=picks] [data-item="${picks[0]}"] [data-test=unpick]`)
+await owner.waitForFunction(() => document.querySelector('iframe[data-test=frame]')?.contentDocument?.querySelectorAll('[data-hm-section=picks] [data-hm=item]').length === 1)
+await shot(owner, 'tb2-editor-blocks')
+step('a block clicked in the preview opens on the left, and a pick taken out leaves the preview at once')
+
+// the words tab: every block's words in one place, the same values
+await owner.click('[data-tab=words]')
+expect(await owner.$$eval('[data-place]', els => els.map(e => e.getAttribute('data-place'))),
+  ['hello.title', 'hello.body', 'hello-2.title', 'hello-2.body', 'picks.title'], 'the words of the page')
+expect(await owner.inputValue('[data-place="hello-2.title"] input'), '新品上市', 'the words written in the blocks tab')
+await owner.fill('[data-place="picks.title"] input', '今日推荐')
+await frame.locator('[data-hm-section=picks] h2', { hasText: '今日推荐' }).waitFor()
+await shot(owner, 'tb3-editor-words')
+await owner.waitForSelector('[data-test=draft-status].warn')
+await owner.waitForFunction(async ([base]) => {
+  const r = await fetch('/api/v1' + base, { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } }).then(r => r.json())
+  const d = r.channels.find(c => c.channel === 'delivery').draft
+  return d && d.sections.find(s => s.id === 'picks')?.settings.title === '今日推荐'
+}, [base], { polling: 500, timeout: 10000 })
+const kept = (await api(owner, 'GET', base)).channels.find(c => c.channel === 'delivery').draft
+expect(kept.sections.map(s => s.id + (s.off ? '(off)' : '')), ['hello', 'hello-2', 'goods', 'picks', 'banner(off)'], 'the draft\'s blocks')
+expect(kept.sections.find(s => s.id === 'picks').settings.items, [picks[1]], 'the picks kept')
+step('the words tab has every block\'s words, and the draft keeps itself')
+
+// the extra one taken out, then the draft dropped: guests still see the published page
+await owner.click('[data-tab=blocks]')
+await owner.click('[data-block="hello-2"] [data-test=block-head]')
+owner.once('dialog', d => d.accept())
+await owner.click('[data-block="hello-2"] [data-test=remove]')
+expect(await rows(), ['hello', 'goods', 'picks', 'banner(off)'], 'the extra one taken out')
+owner.once('dialog', d => d.accept())
+await owner.click('[data-test=discard]')
+await owner.waitForSelector('[data-test=draft-status].ok')
+expect((await api(owner, 'GET', base)).channels.find(c => c.channel === 'delivery').draft, null, 'the draft dropped')
+expect(await rows(), ['hello', 'picks', 'goods', 'banner(off)'], 'the published blocks back in the editor')
+step('an extra block is taken out and the draft dropped')
 
 // the store's page as it was
 await api(owner, 'PUT', `${base}/delivery`, was)

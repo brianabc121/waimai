@@ -461,3 +461,8 @@ button.shell-shift:hover .who { text-decoration: underline; }
 .note-kitchen { color: var(--warn); font-weight: 700; font-size: 13px; overflow-wrap: anywhere; }
 .note-kitchen .t { display: inline-block; background: var(--warn-soft); border-radius: 4px; padding: 0 5px; margin: 1px 3px 1px 0; }
 .wsfilter { display: inline-flex; align-items: center; gap: 6px; } .wsfilter select { width: auto; }
+/* the block the template editor is showing, in its preview (views/themes/bridge.ts) */
+.hm-focus { position: absolute; z-index: 2147483000; pointer-events: none; border: 2px solid #1d6fd8; border-radius: 6px; box-sizing: border-box; }
+.hm-focus::before { content: attr(data-label); position: absolute; top: -2px; inset-inline-start: -2px; transform: translateY(-100%); background: #1d6fd8; color: #fff;
+  font: 600 12px/1.7 system-ui, sans-serif; padding: 0 8px; border-radius: 6px 6px 0 0; white-space: nowrap; }
+.hm-focus[data-inside]::before { top: 0; inset-inline-start: 0; transform: none; border-radius: 0 0 6px 0; }

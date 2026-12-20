@@ -224,6 +224,7 @@ async function restore(h: ThemeHistoryEntry) {
             <div class="mk-tags">
               <span v-if="inUse(d)" class="tag ok" data-test="in-use">✓ {{ t('tm.mk.in_use') }}</span>
               <span v-if="themeOfficial(d.key)" class="tag">{{ t('tm.mk.official') }}</span>
+              <span v-if="d.dev" class="tag warn" data-test="dev">{{ t('tm.mk.dev') }}</span>
             </div>
             <img v-if="themeShot(d.key)" :src="themeShot(d.key)" alt="" />
           </div>

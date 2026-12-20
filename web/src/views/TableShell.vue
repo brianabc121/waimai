@@ -28,6 +28,7 @@ import { themeVars } from '../theme'
 import { SHELL, active, type ShellApi, type ShellParcel, type ShellTable, type ShellUi } from '../themes/sdk/shell'
 import { CLASSIC } from '../themes/registry'
 import { pickTheme } from '../themes/pick'
+import { editorBridge } from './themes/bridge'
 
 const props = defineProps<{ code?: string; previewSlug?: string; previewChannel?: 'qr' | 'ipad' }>()
 const previewing = !!props.previewSlug
@@ -90,7 +91,9 @@ function onLook(e: MessageEvent) {
 }
 if (previewTok) {
   window.addEventListener('message', onLook)
-  onUnmounted(() => window.removeEventListener('message', onLook))
+  // blocks shown and picked in the editor's frame
+  const unbridge = editorBridge()
+  onUnmounted(() => { window.removeEventListener('message', onLook); unbridge() })
 }
 
 async function refresh() {

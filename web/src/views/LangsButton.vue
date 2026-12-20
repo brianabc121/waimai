@@ -19,6 +19,8 @@ const props = defineProps<{
   // the platform's pages show it whatever the role
   always?: boolean
   readonly?: boolean
+  // what to call each field in the window (LangsSheet)
+  labels?: Record<string, string>
 }>()
 const open = ref(false)
 // the platform's own pages (their address starts with /admin/) show it whatever the role
@@ -34,7 +36,7 @@ const status = computed(() => langStatus(props.base))
     <i v-if="status.failed" class="dot" data-testid="langs-failed" :title="t('lg.set.failed')"></i>
   </button>
   <Teleport v-if="open && scope" to="body">
-    <LangsSheet :base="base" :scope="scope" :name="name" :readonly="readonly" @close="open = false" />
+    <LangsSheet :base="base" :scope="scope" :name="name" :readonly="readonly" :labels="labels" @close="open = false" />
   </Teleport>
 </template>
 
