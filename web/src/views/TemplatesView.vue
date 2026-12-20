@@ -16,8 +16,8 @@ import { get, post, put } from '../api'
 import { t, whenText } from '../i18n'
 import { session } from '../session'
 import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeHistoryEntry, ThemeLook, ThemeVolunteering } from '../types'
-import { changesText, presetName, schemeName, themeErr, themeName, themeOfficial, themeShot, themeSummary, themeText } from './themes/catalog'
-import { covers, industryOf, INDUSTRY_KEYS, marketList, type Industry, type MarketSort } from './themes/market'
+import { changesText, learnPresets, presetName, schemeName, themeErr, themeName, themeOfficial, themeShot, themeSummary, themeText } from './themes/catalog'
+import { covers, industryOf, INDUSTRY_KEYS, marketList, offeredPresets, type Industry, type MarketSort } from './themes/market'
 import { lookChanges } from './themes/themeLook'
 import './themes/editor.css' // the switch
 
@@ -43,6 +43,7 @@ async function load() {
   try { brands.value = (await get<{ brands: Brand[] }>(`/merchant/branches/${bid}/brands`)).brands } catch { /* none */ }
   const main = await get<{ channels: ChannelTheme[]; themes: ThemeDef[]; volunteer: ThemeVolunteering }>(`/merchant/branches/${bid}/themes`)
   themes.value = main.themes
+  learnPresets(main.themes)
   volunteer.value = main.volunteer
   const list: Card[] = main.channels.map(ct => ({ key: `0-${ct.channel}`, brand: null, ct }))
   for (const b of brands.value.filter(b => !b.is_main && b.status === 'active' && b.delivery)) {
@@ -96,7 +97,7 @@ const mCard = computed(() => cards.value.find(c => c.key === `${mBrand.value?.id
 const inUse = (d: ThemeDef) => mCard.value?.ct.published.theme === d.key
 const detailTo = (d: ThemeDef) => ({ path: `/merchant/templates/market/${d.key}`,
   query: { channel: mChannel.value, ...(mBrand.value ? { brand: String(mBrand.value.id) } : {}) } })
-const dots = (d: ThemeDef) => d.presets.slice(0, 4).map(p => String(p.tokens.brand ?? ''))
+const dots = (d: ThemeDef) => offeredPresets(d.presets).slice(0, 4).map(p => String(p.tokens.brand ?? ''))
 // 抢先用新模板 (§8.6, §17.14): the owner asks to be picked for the trials
 const volunteer = ref<ThemeVolunteering | null>(null)
 async function setVolunteer(on: boolean) {

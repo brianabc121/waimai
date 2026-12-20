@@ -3,7 +3,8 @@
 // schemes' names, the names of its settings and their choices (strings.json,
 // <key>.set.<id>[.<option>]) and its screenshot. The platform's list of what
 // may be picked (GET …/themes) says which of them are offered.
-import { ApiError } from '../../api'
+import { reactive } from 'vue'
+import { ApiError, get } from '../../api'
 import { locale, t } from '../../i18n'
 import type { Channel } from '../../types'
 import { OWNER_TOKENS, type LookChange, type OwnerToken } from './themeLook'
@@ -50,8 +51,27 @@ export const takesColours = (key: string, channel: Channel) => ownerTokens(key, 
 export const schemeName = (key: string, preset: string, channel: Channel) => takesColours(key, channel) ? presetName(key, preset) : t('tm.card.own_colours')
 export function presetName(theme: string, preset: string): string {
   const f = Object.entries(presets).find(([p]) => folder(p) === theme && p.endsWith(`/${preset}.json`))?.[1]
-  return words(f?.name, preset)
+  return f ? words(f.name, preset) : words(platformName(theme, preset), preset)
 }
+// the names of the schemes the platform added (§17.15) are not in the
+// template's files: read once, when one is first asked for
+const platformNames = reactive<Record<string, Words>>({})
+let platformAsked = false
+function platformName(theme: string, preset: string): Words | undefined {
+  const w = platformNames[`${theme}/${preset}`]
+  if (!w && !platformAsked && typeof window !== 'undefined') {
+    platformAsked = true
+    get<{ presets: { theme: string; key: string; name: Words }[] }>('/theme-presets')
+      .then(r => { for (const p of r.presets) platformNames[`${p.theme}/${p.key}`] = p.name })
+      .catch(() => { /* the key, then */ })
+  }
+  return w
+}
+// learnPresets keeps the names of the platform's schemes a list brought
+export function learnPresets(list: { key: string; presets: { key: string; name?: Words }[] }[]) {
+  for (const d of list) for (const p of d.presets) if (p.name) platformNames[`${d.key}/${p.key}`] = p.name
+}
+
 // a setting's name and a choice's, from the template's strings.json
 export const settingName = (theme: string, id: string) => words(stringsOf[theme]?.[`${theme}.set.${id}`], id)
 export const optionName = (theme: string, id: string, opt: string) => words(stringsOf[theme]?.[`${theme}.set.${id}.${opt}`], opt)

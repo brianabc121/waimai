@@ -72,6 +72,12 @@ type ThemeNeeds struct {
 type ThemePreset struct {
 	Key    string         `json:"key"`
 	Tokens map[string]any `json:"tokens"`
+	// the platform's (§17.15): its name (a template's own are in its
+	// presets/*.json); Hidden: put away, no longer offered, the stores that
+	// use it keep it
+	Name     map[string]string `json:"name,omitempty"`
+	Platform bool              `json:"platform,omitempty"`
+	Hidden   bool              `json:"hidden,omitempty"`
 }
 
 // ThemeSetting is a choice the owner makes, for the whole page or for one

@@ -18,7 +18,8 @@ import { ApiError, get, post, put } from '../../api'
 import { locale, t, whenText } from '../../i18n'
 import { session } from '../../session'
 import type { Channel, ChannelTheme, Storefront, ThemeCheck, ThemeDef, ThemeFinding, ThemeLook, ThemePreview, ThemeSection } from '../../types'
-import { blockName, optionName, ownerTokens, presetName, schemeName, settingName, themeErr, themeName, tokenValue } from './catalog'
+import { blockName, learnPresets, optionName, ownerTokens, presetName, schemeName, settingName, themeErr, themeName, tokenValue } from './catalog'
+import { offeredPresets } from './market'
 import { devicesFor, firstDevice, type Device } from './frame'
 import ThemeFrame from './ThemeFrame.vue'
 import ThemeQr from './ThemeQr.vue'
@@ -69,6 +70,7 @@ let ready = false
 async function load() {
   const r = await get<{ channels: ChannelTheme[]; themes: ThemeDef[] }>(`/merchant/branches/${bid}/themes${brandQ}`)
   themes.value = r.themes
+  learnPresets(r.themes)
   ct.value = r.channels.find(c => c.channel === props.channel) ?? null
   draft.value = ct.value?.draft ?? null
 }
@@ -310,7 +312,7 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
         <section v-if="colours.length">
           <h3>{{ t('tm.ed.scheme') }}</h3>
           <div class="row wrap" style="gap:8px">
-            <button v-for="p in def.presets" :key="p.key" class="swatch" :class="{ on: look.preset === p.key }" :data-preset="p.key" @click="pickPreset(p.key)">
+            <button v-for="p in offeredPresets(def.presets, look.preset)" :key="p.key" class="swatch" :class="{ on: look.preset === p.key }" :data-preset="p.key" @click="pickPreset(p.key)">
               <i :style="{ background: String(p.tokens.brand ?? '') }"></i><i :style="{ background: String(p.tokens.accent ?? '') }"></i>{{ presetName(def.key, p.key) }}
             </button>
           </div>

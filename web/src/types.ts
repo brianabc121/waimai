@@ -181,8 +181,12 @@ export interface ThemeSectionDef { type: string; required?: boolean; max: number
 export interface ThemeNeeds { item_photos?: number; items?: number; media?: number; intro?: boolean }
 // home: the blocks the page starts with; dev: still being made (offered on a test server only);
 // trial: the store is trying it before the platform lists it
+// a colour scheme: the template's own, or one the platform added (named
+// here; hidden: put away, no longer offered, the stores that use it keep
+// it; docs/STORE_THEME_DESIGN.md §17.15)
+export interface ThemePreset { key: string; tokens: Record<string, string | number>; name?: Partial<Record<string, string>>; platform?: boolean; hidden?: boolean }
 export interface ThemeDef { key: string; version: string; channels: Channel[]; kinds: string[]; fit: string[]; needs: ThemeNeeds; fonts: string[]
-  presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[]; home: string[]; sections: ThemeSectionDef[]
+  presets: ThemePreset[]; settings: ThemeSetting[]; home: string[]; sections: ThemeSectionDef[]
   dev?: boolean; stores?: number; trial?: boolean
   // the market (§17.14): when listed, listed in the last 30 days, what the platform's checks measured on a phone
   listed_at?: string; new?: boolean; tested?: { perf: number; a11y: number; bp: number; lcp: number; cls: number } }

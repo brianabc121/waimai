@@ -35,8 +35,25 @@ func TestStoreThemeReviewOverHTTP(t *testing.T) {
 		t.Fatalf("the stores to try it at: %v", st)
 	}
 
+	// the platform's colour schemes (§17.15): MB11 pair by pair; a pale one refused
+	classic := admin.want(200, "", "GET", "/admin/themes/classic", nil)
+	tokens := classic["def"].(map[string]any)["presets"].([]any)[0].(map[string]any)["tokens"].(map[string]any)
+	if ps, ok := classic["presets"].([]any); !ok || ps == nil {
+		t.Fatalf("the platform's schemes: %v", classic["presets"])
+	}
+	if pairs := list(admin.want(200, "", "POST", "/admin/themes/classic/presets/check", map[string]any{"tokens": tokens}), "pairs"); len(pairs) != 7 {
+		t.Fatalf("the pairs: %v", pairs)
+	}
+	tokens["brand"] = "#ffd8a8"
+	admin.want(422, "THEME_CONTRAST", "POST", "/admin/themes/classic/presets", map[string]any{"name": map[string]string{"zh": "浅", "en": "Pale"}, "tokens": tokens})
+	admin.want(404, "NOT_FOUND", "PUT", "/admin/themes/classic/presets/p0", map[string]any{"name": map[string]string{"zh": "浅", "en": "Pale"}})
+	if names := newClient(t).want(200, "", "GET", "/theme-presets", nil); names["presets"] == nil {
+		t.Fatalf("their names, for anyone: %v", names)
+	}
+
 	owner := login(t, f.owner)
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/themes", nil)
+	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/themes/classic/presets", map[string]any{})
 	// the owner's market has only what the platform opened to the store
 	m := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/themes", f.branchID), nil)
 	for _, e := range list(m, "themes") {

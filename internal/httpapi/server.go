@@ -518,6 +518,7 @@ func (s *Server) Router() *gin.Engine {
 	api.GET("/stores/:slug", s.cdnImages, s.storefront)
 	// what the store page tells of its template (docs/STORE_THEME_DESIGN.md §9)
 	api.POST("/theme-beacon", s.limit(s.beaconLimit), s.themeBeacon)
+	api.GET("/theme-presets", s.themePresetNames)
 	api.GET("/cash-rules", s.cashRule)
 	api.POST("/stores/:slug/locate", s.limit(s.publicWrites), s.locate)
 	api.GET("/address-suggest", s.limit(s.mallLimit), s.addressSuggest)

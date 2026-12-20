@@ -14,9 +14,9 @@ import { t } from '../../i18n'
 import { session } from '../../session'
 import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeLook, ThemePreview } from '../../types'
 import '../signup/signupStrings'
-import { ownerTokens, presetName, takesColours, themeAuthor, themeErr, themeName, themeOfficial, themeSummary } from './catalog'
+import { learnPresets, ownerTokens, presetName, takesColours, themeAuthor, themeErr, themeName, themeOfficial, themeSummary } from './catalog'
 import { devicesFor, firstDevice, type Device } from './frame'
-import { covers } from './market'
+import { covers, offeredPresets } from './market'
 import { cleanLook, sameLook, storeThemeOf, type OwnerToken } from './themeLook'
 import ThemeFrame from './ThemeFrame.vue'
 import ThemeQr from './ThemeQr.vue'
@@ -50,6 +50,7 @@ onMounted(async () => {
       get<ThemeFit>(`/merchant/branches/${bid}/theme-fit${brandQ}`),
     ])
     themes.value = r.themes
+    learnPresets(r.themes)
     channels.value = r.channels
     fit.value = f
     if (brandId) {
@@ -213,7 +214,7 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
         <div class="card stack" style="gap:10px">
           <h3>{{ t('tm.ed.scheme') }}</h3>
           <div v-if="colours" class="schemes">
-            <button v-for="p in def.presets" :key="p.key" class="scheme" :class="{ on: look.preset === p.key }" :data-preset="p.key" @click="pickPreset(p.key)">
+            <button v-for="p in offeredPresets(def.presets, look.preset)" :key="p.key" class="scheme" :class="{ on: look.preset === p.key }" :data-preset="p.key" @click="pickPreset(p.key)">
               <span class="row" style="gap:4px">
                 <i :style="{ background: String(p.tokens.bg ?? '') }"></i><i :style="{ background: String(p.tokens.brand ?? '') }"></i><i :style="{ background: String(p.tokens.accent ?? '') }"></i>
               </span>
