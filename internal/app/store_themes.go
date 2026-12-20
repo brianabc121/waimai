@@ -372,7 +372,8 @@ func (a *App) StoreThemes(ctx context.Context, branchID, brandID int64) ([]Chann
 }
 
 // SaveThemeDraft keeps a draft of one channel's look. Guests keep seeing the
-// published look until PublishTheme.
+// published look until PublishTheme. A template not made for all the store
+// sells (a goods-only one for a store that takes bookings) is refused.
 func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, channel string, l ThemeLook) error {
 	if err := validThemeChannel(channel); err != nil {
 		return err
@@ -383,6 +384,13 @@ func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, chann
 	}
 	if err := l.normalize(channel); err != nil {
 		return err
+	}
+	b, err := readBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return err
+	}
+	if d, _ := themeDef(l.Theme); !d.covers(themeKindsOf(b)) {
+		return Err(422, "THEME_KIND", "this template is not made for what the store sells")
 	}
 	draft, _ := json.Marshal(l)
 	_, err = a.DB.Exec(ctx, `INSERT INTO store_themes (branch_id, brand_id, channel, draft) VALUES ($1,$2,$3,$4)

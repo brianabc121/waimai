@@ -3,7 +3,8 @@
 // page, a draft that guests don't see, the check before publishing (a main
 // colour too light is stopped and the nearest colour that works is offered),
 // publishing one channel only, the history and going back, the phone preview
-// link, and ordering the same under the new layout.
+// link, the market and a template's page, and ordering the same under the new
+// layout.
 // Usage: BASE_URL=http://localhost:8080 node e2e/templates.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -139,6 +140,38 @@ await owner.click('[data-test=history-list] [data-test=restore] >> nth=0')
 await owner.waitForSelector('[data-test=tpl-notice]')
 expect((await look(cust, 'qr')).preset, 'violet', 'qr scheme after going back')
 step('going back to the one before published it again')
+
+// the market: "change template" opens it on that way in; a template's page
+// shows the store's own page with each colour scheme at once, and using it
+// makes a draft in the editor that guests don't see
+await owner.goto(BASE + '/merchant/templates')
+await owner.click('[data-card="0-ipad"] [data-test=change]')
+await owner.waitForSelector('[data-test=market] [data-theme=classic] [data-test=in-use]')
+await owner.waitForSelector('[data-mchannel=ipad].on')
+await owner.fill('[data-test=market-search]', 'zzz')
+await owner.waitForSelector('[data-test=market-none]')
+await owner.fill('[data-test=market-search]', '经典')
+await owner.waitForSelector('[data-theme=classic]')
+await shot(owner, 'tm6-market')
+step('the market lists the templates for the tablet, searched by name')
+await owner.click('[data-theme=classic]')
+await owner.waitForURL(/templates\/market\/classic\?channel=ipad/)
+await frame.locator('[data-test=preview-badge]').waitFor()
+await owner.waitForSelector('[data-test=fit] [data-fit=items][data-state=ok]')
+const brandIn = (want) => owner.waitForFunction(w => {
+  const el = document.querySelector('[data-test=frame]').contentDocument?.querySelector('[style*="--hm-brand"]')
+  return el?.style.getPropertyValue('--hm-brand').trim() === w
+}, want)
+await owner.click('[data-preset=teal]')
+await brandIn('#0b7285')
+await shot(owner, 'tm7-detail')
+step('a template\'s page shows the store\'s own page and each colour scheme at once')
+await owner.click('[data-test=use]')
+await owner.waitForURL(/templates\/edit\/ipad/)
+await owner.waitForSelector('[data-test=draft-status].warn')
+await owner.waitForSelector('[data-preset=teal].on')
+expect((await look(cust, 'ipad')).preset, 'violet', 'the tablet guests see after "use this template"')
+step('"use this template" made a draft in the editor; guests still see the published look')
 
 // the same menu and cart under the new layout
 await cust.goto(BASE + '/s/makati')

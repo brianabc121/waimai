@@ -4,19 +4,28 @@
 // tablet) and for each brand's delivery page: the template and colour scheme
 // guests see, when it was published, a draft not yet published, and the
 // history of the last 20, each of which can be gone back to. "Design" opens
-// the editor (themes/ThemeEditor.vue). The store's logo and cover are the
-// store's own, in Settings (Q5).
-import { computed, onMounted, ref } from 'vue'
+// the editor (themes/ThemeEditor.vue), "Change template" the market. The
+// store's logo and cover are the store's own, in Settings (Q5).
+// The market (§7.1, mockup 03) lists the templates made for what the store
+// sells and the way in, by industry (the store's own first), suggested or by
+// how many stores use them; a card opens the template's page
+// (themes/ThemeDetail.vue), where it is seen with the store's own goods.
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { t, whenText } from '../i18n'
 import { session } from '../session'
-import type { Brand, ChannelTheme, ThemeDef, ThemeHistoryEntry, ThemeLook } from '../types'
-import { changesText, presetName, schemeName, themeName, themeShot } from './themes/catalog'
+import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeHistoryEntry, ThemeLook } from '../types'
+import { changesText, presetName, schemeName, themeName, themeOfficial, themeShot, themeSummary, themeText } from './themes/catalog'
+import { covers, industryOf, INDUSTRY_KEYS, marketList, type Industry, type MarketSort } from './themes/market'
 import { lookChanges } from './themes/themeLook'
 
 interface Card { key: string; brand: Brand | null; ct: ChannelTheme }
 const bid = session.branchId!
+const route = useRoute()
+const router = useRouter()
 const cards = ref<Card[]>([])
+const brands = ref<Brand[]>([])
 const themes = ref<ThemeDef[]>([])
 const versionOf = (l: ThemeLook) => l.version || themes.value.find(d => d.key === l.theme)?.version || ''
 const error = ref('')
@@ -30,12 +39,11 @@ const brandQ = (b: Brand | null) => (b ? `?brand=${b.id}` : '')
 async function load() {
   // a brand of the store has its own delivery page (Q6); the dine-in ways
   // in are the store's
-  let brands: Brand[] = []
-  try { brands = (await get<{ brands: Brand[] }>(`/merchant/branches/${bid}/brands`)).brands } catch { /* none */ }
+  try { brands.value = (await get<{ brands: Brand[] }>(`/merchant/branches/${bid}/brands`)).brands } catch { /* none */ }
   const main = await get<{ channels: ChannelTheme[]; themes: ThemeDef[] }>(`/merchant/branches/${bid}/themes`)
   themes.value = main.themes
   const list: Card[] = main.channels.map(ct => ({ key: `0-${ct.channel}`, brand: null, ct }))
-  for (const b of brands.filter(b => !b.is_main && b.status === 'active' && b.delivery)) {
+  for (const b of brands.value.filter(b => !b.is_main && b.status === 'active' && b.delivery)) {
     const r = await get<{ channels: ChannelTheme[] }>(`/merchant/branches/${bid}/themes${brandQ(b)}`)
     const ct = r.channels.find(c => c.channel === 'delivery')
     if (ct) list.push({ key: `${b.id}-delivery`, brand: b, ct })
@@ -47,6 +55,46 @@ async function load() {
   }
 }
 onMounted(() => load().catch(e => { error.value = (e as Error).message }))
+
+// ---- the two tabs ----
+const tab = computed(() => route.query.tab === 'market' ? 'market' : 'mine')
+function goTab(to: 'mine' | 'market', query: Record<string, string> = {}) {
+  void router.replace({ query: to === 'market' ? { tab: 'market', ...query } : {} })
+}
+const changeTo = (c: Card) => goTab('market', { channel: c.ct.channel, ...(c.brand ? { brand: String(c.brand.id) } : {}) })
+
+// ---- the market ----
+// a brand of the store picks for its delivery page only (Q6)
+const mBrand = computed(() => brands.value.find(b => b.id === Number(route.query.brand) && !b.is_main) ?? null)
+const mChannels = computed<Channel[]>(() => mBrand.value ? ['delivery'] : ['delivery', 'qr', 'ipad'])
+const mChannel = computed<Channel>(() => mChannels.value.find(c => c === route.query.channel) ?? 'delivery')
+const setQuery = (q: Record<string, string | undefined>) => void router.replace({ query: { ...route.query, ...q } })
+const fit = ref<ThemeFit | null>(null)
+const mine = computed(() => industryOf(fit.value?.business_type ?? ''))
+// 'mine': the store's own industry, suggested
+const industry = ref<Industry | 'all' | 'mine'>('all')
+const search = ref('')
+const sort = ref<MarketSort>('rec')
+let picked = false
+watch([tab, () => mBrand.value?.id ?? 0], async ([tb, brand]) => {
+  if (tb !== 'market') return
+  try {
+    fit.value = await get<ThemeFit>(`/merchant/branches/${bid}/theme-fit${brand ? `?brand=${brand}` : ''}`)
+    if (!picked) industry.value = mine.value ? 'mine' : 'all'
+  } catch (e) { error.value = (e as Error).message }
+}, { immediate: true })
+function pickIndustry(i: Industry | 'all' | 'mine') { picked = true; industry.value = i }
+const store = computed(() => ({ businessType: fit.value?.business_type ?? '', kinds: fit.value?.kinds ?? ['goods'] }))
+const market = computed(() => marketList(themes.value, {
+  industry: industry.value === 'mine' ? (mine.value || 'all') : industry.value, channel: mChannel.value, text: search.value, sort: sort.value,
+}, store.value, d => themeText(d.key)))
+const forStore = computed(() => themes.value.filter(d => covers(d, store.value.kinds) && d.channels.includes(mChannel.value)).length)
+// the card of the way in being picked for (the store's, or the brand's)
+const mCard = computed(() => cards.value.find(c => c.key === `${mBrand.value?.id ?? 0}-${mChannel.value}`) ?? null)
+const inUse = (d: ThemeDef) => mCard.value?.ct.published.theme === d.key
+const detailTo = (d: ThemeDef) => ({ path: `/merchant/templates/market/${d.key}`,
+  query: { channel: mChannel.value, ...(mBrand.value ? { brand: String(mBrand.value.id) } : {}) } })
+const dots = (d: ThemeDef) => d.presets.slice(0, 4).map(p => String(p.tokens.brand ?? ''))
 
 const title = (c: Card) => c.brand ? t('tm.card.brand', { name: c.brand.name, channel: t('ch.' + c.ct.channel) }) : t('ch.' + c.ct.channel)
 const editTo = (c: Card) => ({ path: `/merchant/templates/edit/${c.ct.channel}`, query: c.brand ? { brand: String(c.brand.id) } : {} })
@@ -88,10 +136,14 @@ async function restore(h: ThemeHistoryEntry) {
 <template>
   <div class="page">
     <h1 style="margin-bottom:12px">{{ t('templates') }}</h1>
-    <div class="ox-tabs" style="margin-bottom:14px"><button class="on">{{ t('tm.tab.mine') }}</button></div>
+    <div class="ox-tabs" style="margin-bottom:14px">
+      <button :class="{ on: tab === 'mine' }" data-tab="mine" @click="goTab('mine')">{{ t('tm.tab.mine') }}</button>
+      <button :class="{ on: tab === 'market' }" data-tab="market" @click="goTab('market')">{{ t('tm.tab.market') }}</button>
+    </div>
     <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
     <div v-if="notice" class="banner ok" style="margin-bottom:12px" data-test="tpl-notice">{{ notice }}</div>
 
+    <template v-if="tab === 'mine'">
     <div class="cards">
       <div v-for="c in cards" :key="c.key" class="card tcard" :data-card="c.key" :data-channel="c.brand ? undefined : c.ct.channel">
         <div class="row between" style="gap:8px">
@@ -111,6 +163,7 @@ async function restore(h: ThemeHistoryEntry) {
         </div>
         <div class="row wrap" style="gap:8px">
           <router-link class="btn primary" :to="editTo(c)" data-test="edit">{{ t('tm.card.edit') }}</router-link>
+          <button class="btn" data-test="change" @click="changeTo(c)">{{ t('tm.card.change') }}</button>
           <button class="btn" data-test="history" @click="toggleHistory(c)">{{ open?.key === c.key ? t('tm.card.hide') : t('tm.card.history') }}</button>
         </div>
       </div>
@@ -136,6 +189,55 @@ async function restore(h: ThemeHistoryEntry) {
 
     <p class="small muted" style="margin-top:16px" data-test="pics-moved">{{ t('tm.ed.pics') }}
       <router-link :to="{ path: '/merchant/settings', hash: '#set-pictures' }">{{ t('tm.ed.pics_go') }} ›</router-link></p>
+    </template>
+
+    <div v-else class="stack" style="gap:12px" data-test="market">
+      <div v-if="mBrand" class="banner" data-test="market-brand">{{ t('tm.mk.brand', { name: mBrand.name }) }}
+        <button class="btn link small" @click="setQuery({ brand: undefined })">{{ t('tm.mk.brand_off') }}</button></div>
+      <div class="filters">
+        <span class="muted small lbl">{{ t('tm.mk.industry') }}</span>
+        <div class="row wrap" style="gap:6px">
+          <button v-if="mine" class="chip" :class="{ on: industry === 'mine' }" data-industry="mine" @click="pickIndustry('mine')">{{ t('tm.mk.for_you', { industry: t('tm.mk.ind.' + mine) }) }}</button>
+          <button class="chip" :class="{ on: industry === 'all' }" data-industry="all" @click="pickIndustry('all')">{{ t('tm.mk.all', { n: forStore }) }}</button>
+          <button v-for="i in INDUSTRY_KEYS" :key="i" class="chip" :class="{ on: industry === i }" :data-industry="i" @click="pickIndustry(i)">{{ t('tm.mk.ind.' + i) }}</button>
+        </div>
+        <input v-model="search" class="search" type="search" :placeholder="t('tm.mk.search')" data-test="market-search" />
+      </div>
+      <div class="filters">
+        <span class="muted small lbl">{{ t('tm.mk.channel') }}</span>
+        <div class="row wrap grow" style="gap:6px">
+          <button v-for="c in mChannels" :key="c" class="chip" :class="{ on: mChannel === c }" :data-mchannel="c" @click="setQuery({ channel: c })">{{ t('ch.' + c) }}</button>
+        </div>
+        <div class="row sortbox" style="gap:8px">
+          <span class="muted small">{{ t('tm.mk.sort') }}</span>
+          <div class="seg">
+            <button v-for="o in (['rec', 'used'] as MarketSort[])" :key="o" :class="{ on: sort === o }" :data-sort="o" @click="sort = o">{{ t('tm.mk.sort.' + o) }}</button>
+          </div>
+        </div>
+      </div>
+      <p class="mk-note small">{{ t('tm.mk.note') }}</p>
+      <p v-if="!market.length" class="muted" data-test="market-none">{{ t('tm.mk.none') }}
+        <button class="btn link" @click="pickIndustry('all')">{{ t('tm.mk.all', { n: forStore }) }}</button></p>
+      <div class="mk-grid">
+        <router-link v-for="d in market" :key="d.key" :to="detailTo(d)" class="mk-card" :class="{ used: inUse(d) }" :data-theme="d.key">
+          <div class="mk-shot">
+            <div class="mk-tags">
+              <span v-if="inUse(d)" class="tag ok" data-test="in-use">✓ {{ t('tm.mk.in_use') }}</span>
+              <span v-if="themeOfficial(d.key)" class="tag">{{ t('tm.mk.official') }}</span>
+            </div>
+            <img v-if="themeShot(d.key)" :src="themeShot(d.key)" alt="" />
+          </div>
+          <div class="mk-body">
+            <div><b class="mk-name">{{ themeName(d.key) }}</b> <span class="muted small">{{ d.key }} {{ d.version }}</span></div>
+            <p class="small muted mk-sum">{{ themeSummary(d.key) }}</p>
+            <div class="row between small">
+              <span class="row" style="gap:4px"><i v-for="(c, i) in dots(d)" :key="i" class="mk-dot" :style="{ background: c }"></i></span>
+              <span class="muted" data-test="stores">{{ t('tm.mk.stores', { n: d.stores ?? 0 }) }}</span>
+            </div>
+          </div>
+        </router-link>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -150,4 +252,31 @@ async function restore(h: ThemeHistoryEntry) {
 .hist td { padding: 10px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
 .hist tr:first-child td { border-top: 0; }
 .nowrap { white-space: nowrap; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.filters .lbl { min-width: 32px; }
+.chip { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; font: inherit; cursor: pointer; min-height: 0; }
+.chip.on { background: #2b1d14; border-color: #2b1d14; color: #fff; }
+.search { margin-inline-start: auto; width: 220px; max-width: 100%; }
+.sortbox { margin-inline-start: auto; }
+@media (max-width: 700px) {
+  .filters .lbl { flex-basis: 100%; }
+  .search { width: 100%; margin: 0; }
+  .sortbox { margin: 0; }
+}
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: #fff; color: var(--ink); padding: 6px 12px; font: inherit; cursor: pointer; border-inline-start: 1px solid var(--line); border-radius: 0; min-height: 0; }
+.seg button:first-child { border-inline-start: 0; }
+.seg button.on { background: #2b1d14; color: #fff; }
+.mk-note { margin: 0; background: #fdf6e3; border-radius: 8px; padding: 10px 12px; color: #6b4e16; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.mk-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #fff; color: inherit; text-decoration: none; }
+.mk-card:hover { box-shadow: 0 4px 16px rgba(0, 0, 0, .08); }
+.mk-card.used { border: 2px solid #1f7a4d; }
+.mk-shot { position: relative; background: #f3ede4; aspect-ratio: 4 / 3; overflow: hidden; }
+.mk-shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.mk-tags { position: absolute; inset: 10px auto auto 10px; display: flex; gap: 6px; }
+.mk-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.mk-name { font-size: 16px; }
+.mk-sum { margin: 0; flex: 1; }
+.mk-dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0, 0, 0, .08); }
 </style>

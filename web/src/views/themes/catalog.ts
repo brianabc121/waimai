@@ -35,6 +35,11 @@ export function words(w: Words | undefined, fallback = ''): string {
 export const themeName = (key: string) => words(manifestOf[key]?.name, key)
 export const themeSummary = (key: string) => words(manifestOf[key]?.summary)
 export const themeShot = (key: string): string => shotOf[key] ?? ''
+export const themeAuthor = (key: string) => manifestOf[key]?.author ?? ''
+// official: made by the platform (the market's 官方 tag)
+export const themeOfficial = (key: string) => themeAuthor(key) === '河马官方'
+// what a search in the market looks through
+export const themeText = (key: string) => [key, themeName(key), themeSummary(key)].join(' ')
 // ownerTokens are the owner's changes a template's page takes on a channel
 // (theme.json owner_tokens; left out: all five): only these are offered
 export const ownerTokens = (key: string, channel: Channel): OwnerToken[] => manifestOf[key]?.owner_tokens?.[channel] ?? [...OWNER_TOKENS]

@@ -271,8 +271,39 @@ type ThemeFit struct {
 	Logo         bool   `json:"logo"`
 	Cover        bool   `json:"cover"`
 	BusinessType string `json:"business_type"`
+	// Kinds are what the store sells (goods, service, parcel): a template
+	// is for it when its theme.json kinds have every one of them (Q9).
+	Kinds []string `json:"kinds"`
 	// Slug is the address of the page (/mall/s/{slug}), for previews.
 	Slug string `json:"slug"`
+}
+
+// themeKindsOf are what a store sells, as templates name the stores they are
+// for (theme.json kinds): goods, services, parcels.
+func themeKindsOf(b *Branch) []string {
+	out := []string{}
+	if b.SellsGoods() {
+		out = append(out, "goods")
+	}
+	if b.SellsServices() {
+		out = append(out, "service")
+	}
+	if b.SellsParcel() {
+		out = append(out, "parcel")
+	}
+	return out
+}
+
+// covers says the template is made for every kind of thing the store sells:
+// a store that takes bookings keeps its booking block, a parcel agent its
+// parcel page (§6.4).
+func (d ThemeDef) covers(kinds []string) bool {
+	for _, k := range kinds {
+		if !slices.Contains(d.Kinds, k) {
+			return false
+		}
+	}
+	return true
 }
 
 func themeFit(ctx context.Context, q Querier, branchID, brandID int64) (*ThemeFit, error) {
@@ -288,7 +319,7 @@ func themeFit(ctx context.Context, q Querier, branchID, brandID int64) (*ThemeFi
 	if err != nil {
 		return nil, err
 	}
-	f := &ThemeFit{BusinessType: b.BusinessType, Slug: br.Slug,
+	f := &ThemeFit{BusinessType: b.BusinessType, Kinds: themeKindsOf(b), Slug: br.Slug,
 		Logo: b.LogoURL != "", Cover: b.CoverURL != "", Intro: strings.TrimSpace(b.Intro) != ""}
 	if !br.IsMain {
 		f.Logo = f.Logo || br.LogoURL != ""

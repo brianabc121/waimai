@@ -200,6 +200,7 @@ export const router = createRouter({
         { path: 'templates', component: () => import('./views/TemplatesView.vue') },
         // designing one channel's look (docs/STORE_THEME_DESIGN.md §7.3); ?brand= one of the store's brands
         { path: 'templates/edit/:channel(delivery|qr|ipad)', component: () => import('./views/themes/ThemeEditor.vue'), props: true },
+        { path: 'templates/market/:theme([a-z][a-z0-9_]{1,30})', component: () => import('./views/themes/ThemeDetail.vue'), props: true },
         { path: 'media', component: () => import('./views/MediaView.vue') },
         { path: 'site-link', component: () => import('./views/SiteLinkView.vue') },
         { path: 'brands', component: () => import('./views/brands/BrandsView.vue') },

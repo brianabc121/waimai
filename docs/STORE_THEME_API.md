@@ -1,6 +1,6 @@
 # 店铺模板接口规范（模板接口 v1）· v1.0
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
 > 还没做：测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）；店主改区块（第二批）
 
@@ -284,7 +284,7 @@ web/src/themes/<key>/
 | `builtin` | 平台自带的（要登记，见第 9 节第 7 步）；入门模板和还没登记的写 `false` |
 | `fit` | 适合的业态（`business_type`），市场按它推荐 |
 | `channels` | 支持的渠道：`delivery` 外卖（商城店铺页、店铺自己的网站、品牌页）、`qr` 扫码点单、`ipad` 平板 |
-| `kinds` | 支持的店：`goods` 商品店、`service` 服务店（要放 `<HmBooking>`）、`parcel` 集运店（只有经典能写） |
+| `kinds` | 支持的店：`goods` 商品店、`service` 服务店（要放 `<HmBooking>`）、`parcel` 集运店（只有经典能写）。店里卖的每一种都要有，模板才出现在那家店的模板市场里（又卖商品又接预约的店只看得到写了 `goods` 和 `service` 的），存草稿时服务器也查（422 `THEME_KIND`） |
 | `needs` | 建议的数据量（不挡使用，市场“适合你吗”用）：`item_photos`、`items`、`media`、`intro` |
 | `fonts` | 可选的字体组：`system`、`rounded`、`serif`、`condensed` |
 | `owner_tokens` | 每个渠道的页面认店主改的哪几样（`brand`、`accent`、`font`、`radius`、`density`），例如 `{"delivery": [], "qr": ["brand"]}`；不写的渠道五样都认。装修页只给认的那几样，一样都不认时告诉店主“这里用模板自己的颜色和字体”。新模板颜色都用 `--hm-*`，一般不用写 |
