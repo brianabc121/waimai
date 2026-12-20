@@ -1320,7 +1320,27 @@ type OrderChanged struct {
 	// take at the door and the amount to pay before and after, and why
 	// (docs/CASH_CHANGE_DESIGN.md §4.3).
 	Amount *ChangeAmount `json:"amount,omitempty"`
+	// Parts is how many of all the changes touched each card of the store's
+	// order details (docs/ORDER_EDIT_POPUP_DESIGN.md Q5): its 已改 n 次.
+	Parts ChangeParts `json:"parts"`
 }
+
+// ChangeParts counts an order's changes by the card they touched: the place
+// (address, unit, way in, pickup point), the person (name, phone, chat
+// accounts), the order (note, time). A change of several counts on each; a
+// discount at the door (FieldAmount) counts on none.
+type ChangeParts struct {
+	Place   int `json:"place"`
+	Contact int `json:"contact"`
+	Order   int `json:"order"`
+}
+
+// the fields of each part, as jsonpath filters on order_changes.fields
+const (
+	partPlace   = `$[*] ? (@.field == "address_line" || @.field == "address_unit" || @.field == "address_note" || @.field == "parcel_point")`
+	partContact = `$[*] ? (@.field == "customer_name" || @.field starts with "contact_")`
+	partOrder   = `$[*] ? (@.field == "note" || @.field == "scheduled_for")`
+)
 
 // OrderOldAddress is the address before the latest change of the order's
 // place or unit (brian 2026-12-16: every order whose address changed shows
@@ -1355,8 +1375,11 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 	}
 	rows, err := q.Query(ctx, `SELECT DISTINCT ON (order_id) order_id, id, created_at, fields, COALESCE(rider_id, 0), rider_seen_at,
 			count(*) OVER (PARTITION BY order_id), fee_from, fee_to, total_from, total_to, fee_typed,
-			count(*) FILTER (WHERE actor_type = 'customer') OVER (PARTITION BY order_id), reason, reason_note
-		FROM order_changes WHERE order_id = ANY($1) ORDER BY order_id, id DESC`, ids)
+			count(*) FILTER (WHERE actor_type = 'customer') OVER (PARTITION BY order_id), reason, reason_note,
+			count(*) FILTER (WHERE fields @? $2::jsonpath) OVER (PARTITION BY order_id),
+			count(*) FILTER (WHERE fields @? $3::jsonpath) OVER (PARTITION BY order_id),
+			count(*) FILTER (WHERE fields @? $4::jsonpath) OVER (PARTITION BY order_id)
+		FROM order_changes WHERE order_id = ANY($1) ORDER BY order_id, id DESC`, ids, partPlace, partContact, partOrder)
 	if err != nil {
 		return err
 	}
@@ -1370,7 +1393,7 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 		var mine int
 		var reason, note string
 		if err := rows.Scan(&orderID, &c.ID, &c.At, &raw, &c.RiderID, &c.RiderSeenAt, &c.Count, &feeFrom, &feeTo, &totalFrom,
-			&totalTo, &typed, &mine, &reason, &note); err != nil {
+			&totalTo, &typed, &mine, &reason, &note, &c.Parts.Place, &c.Parts.Contact, &c.Parts.Order); err != nil {
 			return err
 		}
 		byID[orderID].CustomerEdits = mine

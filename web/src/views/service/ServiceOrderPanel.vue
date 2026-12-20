@@ -236,7 +236,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
     <StaffBookSheet v-if="sheet && o" :desk="desk" :mode="sheet" :order="o" :tz="tz" :currency="o.currency" @close="sheet = ''" @done="sheetDone" />
     <ServicePaySheet v-if="paying && o" :order="o" @close="paying = false" @paid="paid" @stale="load()" />
     <RefundSheet v-if="refunding && o" :order="o" :branch-id="o.branch_id" @done="refunded" @close="refunding = false" />
-    <OrderEditPanel v-if="editing && o" :key="'oe' + o.id + '.' + o.version" :order="o" @close="editing = false" @saved="edited" />
+    <OrderEditPanel v-if="editing && o" :key="'oe' + o.id + '.' + o.version" :order="o" :can-log="can('order.view')" @close="editing = false" @saved="edited" />
   </aside>
 </template>
 

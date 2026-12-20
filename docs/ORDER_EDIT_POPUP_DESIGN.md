@@ -1,10 +1,11 @@
-# 订单详情“改资料”移进卡片 · 优化方案 v0.1
+# 订单详情“改资料”移进卡片 · 优化方案 v0.2
 
-> **状态（2026-12-20）：只有方案**（PR #552），等 brian 看效果图定 Q1–Q7 · 效果图 [mockups/order-edit-popup-screens/](mockups/order-edit-popup-screens/)，原型 [mockups/order-edit-popup-prototype/](mockups/order-edit-popup-prototype/)（`node render.cjs` 出图）· 全部文档见[总目录](README.md)。
+> **状态（2026-12-20）：已落实**（PR #552，方案和代码同一个 PR）· brian 回“给我根据这份方案 全面落实代码”= Q1–Q7 全按推荐（A）；和方案不一样的地方见[第 6 节](#6-实现记录) · 效果图 [mockups/order-edit-popup-screens/](mockups/order-edit-popup-screens/)，原型 [mockups/order-edit-popup-prototype/](mockups/order-edit-popup-prototype/)（`node render.cjs` 出图）· 全部文档见[总目录](README.md)。
 >
 > 只改店员后台的入口和样子，不动改资料的规则、算钱和接口（Q5 只多读一个数）。改资料本身的规则见 [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md)。
 
 - v0.1（2026-12-20）：现状、改法、6 张效果图、7 个问题（都有推荐）。只有文档，不改代码。
+- **v0.2（2026-12-20）：brian 回“给我根据这份方案 全面落实代码”= Q1–Q7 全按推荐（A）**，落实在同一个 PR #552，实现记录见第 6 节。
 
 brian 的要求：
 
@@ -82,7 +83,7 @@ brian 的要求：
 
 ## 4. 要 brian 定的
 
-每个问题 A 是推荐。
+每个问题 A 是推荐。**brian 2026-12-20 定：全部 A。**
 
 | # | 问题 | A（推荐） | B |
 |---|---|---|---|
@@ -94,7 +95,7 @@ brian 的要求：
 | Q6 | 订单结束或没有改资料权限 | **卡片角上换成“改动记录”，弹窗直接打开记录，“改资料”标签灰色写“不能改了”** | 不显示按钮，也看不到改动记录 |
 | Q7 | 配送调度、服务单、集运单的“改资料” | **也换成这个弹窗（同一个组件），顺便多了改动记录**；那三处按钮位置不动 | 只改订单详情弹窗，那三处还是侧栏 |
 
-## 5. 怎么做（定了以后一个 PR）
+## 5. 怎么做（定了以后一个 PR，已做完）
 
 前端：
 
@@ -115,4 +116,18 @@ brian 的要求：
 
 ## 6. 实现记录
 
-（落实时写：和方案不一样的地方。）
+PR #552（2026-12-20），Q1–Q7 全按 A。不动钱、不动余额、不动接口规则：后端只在订单的 `changed` 里多给 `parts`（只读）。
+
+**和方案不一样或方案没写的地方**
+
+1. 备注便签右边的按钮 testid 是 `oe-open-order`（第 5 节写的 `oe-open-note`），因为它打开的是“订单备注和时间”整块。卡片角上看记录的是 `oe-log-place` / `oe-log-contact`，“已改 n 次”是 `changed-place` / `changed-contact` / `changed-order`。
+2. Q5 的“已改 n 次”订单备注便签也标（第三个数“备注和时间”本来就有）；订单结束后便签右边不放“改动记录”，两张卡片角上已经有。
+3. 没有地址卡和顾客卡的单（平台推来、没有地址也没有名字），“顾客和配送”标题右边留一个“改动记录”（`oe-open-log`），不然看不到记录。
+4. 卡片角上显示“修改”还是“改动记录”，前端先按订单看（平台单、堂食、集运、没有 `order.edit`、拒单或取消、已送达、已取走就是“改动记录”），和后端的改资料窗口一致；别的关闭情况（比如服务已开始）还是点开后在弹窗里说为什么。看不看得到改动记录照旧按 `order.view`；配送调度、服务单、集运单三处多传 `can-log`。
+5. 配送区标签从“送货地址”字段标题挪到“配送地址”那块的标题行，收起时也看得到。
+6. 改动记录标签上的数字是订单改资料的次数（`changed.count`）；记录里两个筛选“全部 n / 只看改资料 n”（`change-log-all` / `change-log-only`），从“已改 n 次”点进来默认“只看改资料”。门口收款改了、结账优惠这类有前后对比的也算在“只看改资料”里（记录里本来就是黄色的那几行）。
+7. 不传 `focus` 时（配送调度、服务单、集运单）展开第一块：有地址先地址，集运自提是自提点。
+
+**后端**：`internal/app/order_edit.go` 的 `loadChanged` 用三个 jsonpath（`partPlace`、`partContact`、`partOrder`）在同一条查询里数出 `ChangeParts{Place, Contact, Order}`，测试 `TestOrderChangedParts`。
+
+**测试**：e2e `order_edit.cjs` 加了点地址卡只展开地址、点开备注一起保存、卡片“已改 n 次”、点它只看改资料、手机铺满整屏；`cash_change.cjs` 加了已送达后卡片角是“改动记录”、弹窗打开记录、“改资料”锁住；`order_edit2/3`、`handoff_check` 换成新的按钮。

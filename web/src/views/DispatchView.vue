@@ -783,7 +783,7 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
     </div>
 
-    <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
+    <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" :can-log="can('order.view')" @close="editing = null" @saved="edited" />
   </div>
 </template>
 

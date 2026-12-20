@@ -6,14 +6,29 @@ import { fieldName, fieldNames } from './orderFields'
 import { addrText } from './place'
 import type { FieldChange, Order } from './types'
 
+// the blocks of the details popup, one for each card of the order's details
+// (docs/ORDER_EDIT_POPUP_DESIGN.md §2.2): the place, the person, the note and the time
+export type EditPart = 'place' | 'contact' | 'order'
+
 extend({
   'oe.btn': ['✎ 改资料', '✎ Edit details'],
+  // the details popup (docs/ORDER_EDIT_POPUP_DESIGN.md)
+  'oe.edit': ['修改', 'Edit'],
+  'oe.x': ['关闭', 'Close'],
+  'oe.tab.edit': ['改资料', 'Edit details'],
+  'oe.tab.off': ['不能改了', 'locked'],
+  'oe.part.place': ['配送地址', 'Delivery address'],
+  'oe.part.contact': ['顾客', 'Customer'],
+  'oe.part.order': ['订单备注和时间', 'Order note and time'],
+  'oe.part.note': ['订单备注', 'Order note'],
+  'oe.go': ['修改 ›', 'Edit ›'],
+  'oe.no_note': ['没有备注', 'No note'],
+  'oe.changed_n': ['已改 {n} 次', 'Changed {n}×'],
+  'oe.l.all': ['全部 {n}', 'All {n}'],
+  'oe.l.only': ['只看改资料 {n}', 'Detail changes {n}'],
+  'oe.why.no_perm': ['你没有改订单资料的权限，只能看记录', 'You may not edit order details: the log only'],
   'oe.log': ['改动记录', 'Change log'],
-  'oe.log_n': ['改动记录 · {n}', 'Change log · {n}'],
   'oe.title': ['改订单资料', 'Edit order details'],
-  'oe.sec.contact': ['收货人', 'Recipient'],
-  'oe.sec.place': ['送货地址', 'Delivery address'],
-  'oe.sec.order': ['订单', 'Order'],
   'oe.sec.why': ['为什么改', 'Why the change'],
   'oe.account': ['下单的账号和会员号不变：{s}', 'The account that ordered and its member number stay: {s}'],
   'oe.member': ['会员号 {n}', 'member {n}'],

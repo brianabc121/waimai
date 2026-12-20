@@ -62,13 +62,13 @@ import { lineTagRows, orderNoteText } from '../notes'
 import { dayOf } from './staff/time'
 import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
-import OrderChangeLog from './OrderChangeLog.vue'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import ReasonSheet from './ReasonSheet.vue'
 import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
+import type { EditPart } from '../orderEdit'
 import { amountLine } from '../cashChange'
 import { cashTakeLine, tenderLine } from '../cash'
 // a pushed order's line the platform named and we did not know (mockup 06)
@@ -398,14 +398,35 @@ function approved(token: string, name: string) {
 // Changing the details (docs/ORDER_EDIT_DESIGN.md §5): the panel, and what
 // it said once saved. The message assistant's "change the address" opens it
 // with ?edit=1.
-const editing = ref<Order | null>(null)
+// The popup opens on the block of the card clicked, or on the change log
+// (docs/ORDER_EDIT_POPUP_DESIGN.md §2.1): each card's corner says which.
+const editing = ref<{ o: Order; focus?: EditPart; tab?: 'edit' | 'log'; only?: boolean; off?: string } | null>(null)
 const editDone = ref('')
 // what can be changed at all: a platform's order keeps the platform's details,
 // a table is moved instead
 const editable = (o: Order) => !o.platform && o.service_type !== 'dine_in' && o.kind !== 'parcel'
+// why nothing of the order's details can change any more, known here (the
+// server's window says the same): '' while something can
+function editOff(o: Order): string {
+  if (o.platform) return 'platform'
+  if (o.service_type === 'dine_in') return 'dine_in'
+  if (o.kind === 'parcel') return 'parcel'
+  if (!can('order.edit')) return 'no_perm'
+  if (o.acceptance_status !== 'pending' && o.acceptance_status !== 'accepted') return 'closed'
+  if (o.service_type === 'delivery' && o.fulfillment_status === 'delivered') return 'delivered'
+  if (o.service_type === 'pickup' && o.fulfillment_status === 'picked_up') return 'picked_up'
+  return ''
+}
+// a card's corner: "edit" while the details can change, else the log for whoever may see it
+const corner = (o: Order): 'edit' | 'log' | '' => !editOff(o) ? 'edit' : can('order.view') ? 'log' : ''
+function openEdit(o: Order, focus?: EditPart) {
+  const off = editOff(o)
+  editing.value = off ? { o, tab: 'log', off } : { o, focus }
+}
+const openLog = (o: Order, only = false) => { editing.value = { o, tab: 'log', only, off: editOff(o) } }
 let editAsked = route.query.edit === '1'
 watch(selected, o => {
-  if (editAsked && o) { editAsked = false; if (editable(o) && can('order.edit')) editing.value = o }
+  if (editAsked && o) { editAsked = false; if (editable(o) && can('order.edit')) editing.value = { o, focus: 'place' } }
 }, { immediate: true })
 watch(() => selected.value?.id, () => { editDone.value = '' })
 async function edited() {
@@ -553,7 +574,7 @@ const infoCards = computed(() => {
   const seq = !o.platform && (!!o.day_seq || o.acceptance_status === 'pending')
   return address || seq || !o.platform || !!o.customer_name
 })
-const detailTools = computed(() => !!selected.value && ((editable(selected.value) && can('order.edit')) || can('order.view')))
+const detailTools = computed(() => !!selected.value && !!corner(selected.value))
 // one row of steps in place of the status in four places: taken, made, packed, on the way, there
 type Step = { key: string; label: string; sub: string; state: 'done' | 'cur' | 'bad' | ''; count?: boolean }
 function stepsOf(o: Order): Step[] | null {
@@ -899,18 +920,24 @@ const guideCard = computed(() => {
             </template>
           </div>
 
-          <!-- who and where, with 改资料 and 改动记录 beside the title, the notes under it (problems 4, 7) -->
+          <!-- who and where, each card with its 修改 (or 改动记录) in the corner, the notes under them
+               (problems 4, 7; docs/ORDER_EDIT_POPUP_DESIGN.md §2.1) -->
           <section v-if="infoCards || detailTools || orderNoteText(selected) || selected.staff_note" class="detail-info" aria-labelledby="detail-info-title">
             <div class="detail-section-head detail-info-head">
               <h3 id="detail-info-title">{{ t(selected.service_type === 'delivery' ? 'odx.people' : 'customer') }}</h3>
-              <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
-              <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" class="detail-log" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" :currency="selected.currency" />
+              <button v-if="detailTools && !infoCards" type="button" class="btn small detail-corner" data-testid="oe-open-log" @click="openLog(selected)">
+                <MxIcon name="history" :size="13" />{{ t('oe.log') }}</button>
             </div>
             <div v-if="infoCards" class="detail-cards">
               <section v-if="selected.service_type === 'delivery' && (!selected.platform || selected.address_line)" class="detail-card detail-address" data-testid="detail-address">
                 <div class="detail-card-head">
                   <MxIcon name="pin" :size="14" /><h4>{{ t('od.address') }}</h4>
                   <ZoneTag v-if="selected.zone_name" class="order-zone" :name="selected.zone_name" :color="selected.zone_color" />
+                  <button v-if="selected.changed?.parts?.place" type="button" class="detail-changed" data-testid="changed-place" @click="openLog(selected, true)">{{ t('oe.changed_n', { n: selected.changed.parts.place }) }}</button>
+                  <button v-if="corner(selected) === 'edit'" type="button" class="btn small detail-corner" data-testid="oe-open-place" @click="openEdit(selected, 'place')">
+                    <MxIcon name="edit" :size="12" />{{ t('oe.edit') }}</button>
+                  <button v-else-if="corner(selected) === 'log'" type="button" class="btn small detail-corner" data-testid="oe-log-place" @click="openLog(selected)">
+                    <MxIcon name="history" :size="12" />{{ t('oe.log') }}</button>
                 </div>
                 <AddrText v-if="selected.address_line" class="detail-card-main" :o="selected" />
                 <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
@@ -930,7 +957,13 @@ const guideCard = computed(() => {
                 <div v-else class="small muted">{{ t('sq.no_seq') }}</div>
               </section>
               <section v-if="!selected.platform || selected.customer_name || selected.customer_phone_raw" class="detail-card detail-contact">
-                <div class="detail-card-head"><MxIcon name="user" :size="14" /><h4>{{ t('customer') }}</h4></div>
+                <div class="detail-card-head"><MxIcon name="user" :size="14" /><h4>{{ t('customer') }}</h4>
+                  <button v-if="selected.changed?.parts?.contact" type="button" class="detail-changed" data-testid="changed-contact" @click="openLog(selected, true)">{{ t('oe.changed_n', { n: selected.changed.parts.contact }) }}</button>
+                  <button v-if="corner(selected) === 'edit'" type="button" class="btn small detail-corner" data-testid="oe-open-contact" @click="openEdit(selected, 'contact')">
+                    <MxIcon name="edit" :size="12" />{{ t('oe.edit') }}</button>
+                  <button v-else-if="corner(selected) === 'log'" type="button" class="btn small detail-corner" data-testid="oe-log-contact" @click="openLog(selected)">
+                    <MxIcon name="history" :size="12" />{{ t('oe.log') }}</button>
+                </div>
                 <div v-if="contactName(selected) || contactPhone(selected) || selected.customer_phone_raw" class="detail-card-main detail-contact-name" data-testid="order-contact">
                   <b v-if="contactName(selected)">{{ contactName(selected) }}</b>
                   <a v-if="contactPhone(selected)" :href="telHref(contactPhone(selected))" data-testid="od-phone">{{ shopPhone(contactPhone(selected)) }}</a>
@@ -951,7 +984,10 @@ const guideCard = computed(() => {
               </section>
             </div>
             <dl v-if="orderNoteText(selected) || selected.staff_note" class="detail-notes">
-              <div v-if="orderNoteText(selected)" data-testid="ord-order-note"><dt>{{ t('order_note') }}</dt><dd>{{ orderNoteText(selected) }}</dd></div>
+              <div v-if="orderNoteText(selected)" data-testid="ord-order-note"><dt>{{ t('order_note') }}</dt><dd>{{ orderNoteText(selected) }}</dd>
+                <button v-if="selected.changed?.parts?.order" type="button" class="detail-changed" data-testid="changed-order" @click="openLog(selected, true)">{{ t('oe.changed_n', { n: selected.changed.parts.order }) }}</button>
+                <button v-if="corner(selected) === 'edit'" type="button" class="btn small detail-corner note" data-testid="oe-open-order" @click="openEdit(selected, 'order')">
+                  <MxIcon name="edit" :size="12" />{{ t('oe.edit') }}</button></div>
               <div v-if="selected.staff_note"><dt>{{ t('vo.d.staff_note') }}</dt><dd>{{ selected.staff_note }}</dd></div>
             </dl>
           </section>
@@ -1160,7 +1196,8 @@ const guideCard = computed(() => {
         :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
         @done="reasonGiven" @close="reasonAsk = null" />
       <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
-      <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
+      <OrderEditPanel v-if="editing" :key="'oe' + editing.o.id + '.' + editing.o.version" :order="editing.o" :focus="editing.focus" :tab="editing.tab"
+        :only="editing.only" :off="editing.off" :can-log="can('order.view')" @close="editing = null" @saved="edited" />
     </div>
   </div>
 </template>
@@ -1304,8 +1341,13 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-info { padding: 14px 20px 18px; border-block-end: 1px solid var(--detail-divider); }
 .detail-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; margin-block-end: 8px; }
 .detail-info-head h3 { margin-inline-end: auto; }
-.detail-info-head .detail-log { display: contents; }
-.detail-info-head .detail-log > :deep(:not(button)) { flex: 1 0 100%; }
+/* each card's 修改 or 改动记录 in its corner, and how often it changed (docs/ORDER_EDIT_POPUP_DESIGN.md §2.1) */
+.detail-corner { margin-inline-start: auto; min-height: 26px; padding: 0 9px; gap: 4px; font-size: 12.5px; font-weight: 650; color: #4a3a2f; border-radius: 7px; }
+.detail .detail-corner svg { color: inherit; }
+.detail-corner.note { align-self: center; background: #fffaf0; border-color: var(--detail-amber-line); color: var(--detail-amber); }
+.detail-changed { flex: none; padding: 0 7px; border: 1px solid #efd27a; border-radius: 10px; background: #fff8db; color: #92400e;
+  font: inherit; font-size: 11.5px; font-weight: 750; line-height: 19px; white-space: nowrap; cursor: pointer; }
+.detail-notes .detail-changed { align-self: center; }
 .detail-cards { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
 .detail-cards > :only-child { grid-column: 1 / -1; }
 .detail-card { display: grid; gap: 3px; align-content: start; padding: 10px 12px; border: 1px solid var(--detail-border); border-radius: 10px; background: #fff; }
@@ -1321,6 +1363,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-notes { display: grid; gap: 3px; margin-block-start: 10px; padding: 8px 12px; border: 1px solid var(--detail-amber-line); border-radius: 10px;
   background: var(--detail-amber-bg); font-size: 13px; }
 .detail-notes div { display: flex; gap: 10px; }
+.detail-notes div dd { flex: 1; min-width: 0; }
 .detail-notes dt { flex: none; min-width: 58px; color: var(--detail-amber); font-weight: 700; }
 .detail-notes dd { color: #3e2c13; white-space: pre-wrap; }
 

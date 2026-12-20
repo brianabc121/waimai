@@ -115,11 +115,13 @@ await desk.waitForFunction(([no, want]) => [...document.querySelectorAll('.ord')
 await desk.waitForSelector(`.ord:has-text("${orderNo}") ${tid('amount-changed-tag')}`)
 const line = await desk.locator(tid('amount-changed')).innerText()
 expect(amounts(line).includes(before) && amounts(line).includes(after), `the order says ₱${before} → ₱${after}: ${line}`)
-await desk.click(tid('change-log-btn'))
+await desk.click(tid('oe-open-place'))   // the change log is the popup's second tab
+await desk.click(tid('oe-tab-log'))
 await desk.waitForSelector(tid('change-amount'))
 const logged = await desk.locator(tid('change-amount')).first().innerText()
 expect(amounts(logged).includes(before) && amounts(logged).includes(after), `the change log: ${logged}`)
 await shot(desk, 'cash-change-03-log', true)
+await desk.click(tid('oe-close'))
 step(`10% off on the way: ₱${before} → ₱${after} at the door, the order marked 金额已改 with a line in its change log`)
 
 // ---- the rider is told and collects the new amount ----
@@ -157,6 +159,20 @@ for (let i = 0; i < 20; i++) {
 expect(done.fulfillment_status === 'delivered' && done.payment_status === 'paid' && done.cash?.amount_collected === cents(after),
   `delivered, ₱${after} collected: ${done.fulfillment_status} ${done.payment_status} ${JSON.stringify(done.cash)}`)
 step(`delivered, ₱${after} collected`)
+
+// ---- delivered: each card's corner says 改动记录, the popup opens on it with 改资料 locked (docs/ORDER_EDIT_POPUP_DESIGN.md Q6) ----
+await desk.reload()
+await desk.click('.seg.light button:has-text("历史")')
+await desk.click(`.ord:has-text("${orderNo}")`)
+await desk.waitForSelector(tid('oe-log-contact'))
+expect(!(await desk.locator(tid('oe-open-place')).count()), 'no 修改 once delivered')
+await desk.click(tid('oe-log-place'))
+await desk.waitForSelector(`${tid('oe-tab-log')}[aria-selected=true]`)
+expect(await desk.locator(tid('oe-tab-edit')).isDisabled(), 'delivered: the edit tab is locked')
+await desk.waitForSelector(`${tid('oe-off')}:has-text("已送达")`)
+await desk.waitForSelector(tid('change-amount'))
+await desk.click(tid('oe-close'))
+step('delivered: the cards say 改动记录, the popup opens on the log with 改资料 locked')
 
 // ---- the customer's page has the new amount ----
 await cust.reload()

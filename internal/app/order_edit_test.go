@@ -461,3 +461,34 @@ func TestOrderEditService(t *testing.T) {
 	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{Note: sp("long"), Reason: "message"}, s.staff0())
 	wantCode(t, err, "EDIT_CLOSED")
 }
+
+// The store's order details count the changes by card (docs/ORDER_EDIT_POPUP_DESIGN.md
+// Q5): a change of the unit and the way in counts once on the place, one of
+// the note on the order, one of the phone on the person.
+func TestOrderChangedParts(t *testing.T) {
+	s := newStore(t, true)
+	ctx, a := context.Background(), testApp
+	_, phone := customer(t)
+	o := s.placeFor(t, phone, "delivery", nil)
+	var err error
+	o, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressUnit: sp("9F"), Reason: "typo", ExpectedVersion: o.Version}, s.staff)
+	noErr(t, err)
+	if p := o.Changed.Parts; o.Changed.Count != 1 || p != (app.ChangeParts{Place: 1}) {
+		t.Fatalf("after the unit: %d %+v", o.Changed.Count, p)
+	}
+	o, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{ContactPhone: sp("+63 918 222 3344"), Reason: "message", ExpectedVersion: o.Version}, s.staff)
+	noErr(t, err)
+	o, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{Note: sp("less ice"), AddressNote: sp("ring twice"), Reason: "call",
+		ExpectedVersion: o.Version}, s.staff)
+	noErr(t, err)
+	checked(t, "three changes", o.ID)
+	if p := o.Changed.Parts; o.Changed.Count != 3 || p != (app.ChangeParts{Place: 2, Contact: 1, Order: 1}) {
+		t.Fatalf("after three changes: %d %+v", o.Changed.Count, p)
+	}
+	// the list the desk reads says the same
+	got, err := a.GetOrder(ctx, o.ID)
+	noErr(t, err)
+	if got.Changed == nil || got.Changed.Parts != o.Changed.Parts {
+		t.Fatalf("loaded %+v", got.Changed)
+	}
+}
