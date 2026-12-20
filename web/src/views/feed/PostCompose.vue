@@ -2,20 +2,22 @@
 // Writing a store post (docs/FEED_PLAZA_DESIGN.md §5.2): the brand, a
 // template that fills in a text, the text, pictures or a video, cards, when
 // it goes out, pinning and comments; the customer's view beside it.
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { cardKey, type CardRef, type CardView } from '../../cards'
 import { t } from '../../i18n'
 import { communityError, createPosts, editPost, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, writeForMe, type FeedPost, type PlazaReach, type PostIn, type PostMedia } from '../../posts'
 import { newKey } from '../../api'
 import type { BrandRef } from '../../types'
+import { deskGroups, groupError, type GroupDeskItem } from '../../groups'
 import CardPicker from '../chat/CardPicker.vue'
 import PostItem from './PostItem.vue'
 import { uploadPostImage, uploadPostVideo, VIDEO_MAX_MB, VIDEO_MAX_SECS, videoInfo } from './postUpload'
 
 // aiWrite: "帮我写" is set up (Q20); reach: where its posts show in the
 // plaza, or that the store is not on the map (docs/PLAZA_RADIUS_DESIGN.md §12)
-const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null; aiWrite?: boolean; reach?: PlazaReach | null }>()
+// group: start as a post to this fans' group only (docs/PROFILE_MOMENTS_DESIGN.md §9)
+const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null; aiWrite?: boolean; reach?: PlazaReach | null; group?: number }>()
 const emit = defineEmits<{ done: [note: string]; cancel: [] }>()
 
 const editing = !!props.post
@@ -32,6 +34,10 @@ const f = reactive({
   comments: props.post ? props.post.comments_on : true,
   // also to the plaza of the store's city (§7.5): once a day a branch
   plaza: props.post ? !!props.post.plaza && props.post.plaza !== 'out' : true,
+  // where it goes (docs/PROFILE_MOMENTS_DESIGN.md §7.4, mockup 08): public, or some fans' groups of the brand only
+  audience: (props.post?.audience ?? (props.group ? 'groups' : 'public')) as 'public' | 'groups',
+  groups: props.group ? [props.group] : [] as number[],
+  ping: true,
 })
 const views = reactive<Record<string, CardView>>(Object.fromEntries((props.post?.cards ?? []).map(v => [cardKey(v), v])))
 const error = ref(''), busy = ref(false), uploading = ref(0)
@@ -140,16 +146,34 @@ const preview = computed<FeedPost>(() => ({
   id: 0, author: { kind: 'brand', name: brandRef.value?.name ?? '', color: brandRef.value?.color }, body: f.body, lang: '',
   media: f.media, cards: f.cards.map(c => views[cardKey(c)]).filter(Boolean), status: 'published', pinned: f.pin,
   comments_on: f.comments, at: new Date().toISOString(), likes: 0, comment_count: 0, likers: [], comments: [], folded: 0,
+  audience: f.audience === 'groups' ? 'groups' : undefined,
 }))
 
-const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length) && (!f.later || !!f.at))
+// ---- where it goes: the brand's groups, with what each may still get today ----
+const allGroups = ref<GroupDeskItem[] | null>(null)
+onMounted(async () => {
+  try {
+    const d = await deskGroups(props.bid)
+    allGroups.value = d.groups.filter(g => g.status === 'active')
+    if (props.group) { const g = allGroups.value.find(x => x.id === props.group); if (g) f.brand = g.brand_id }
+  } catch { allGroups.value = [] } // one who may not open the groups writes public posts only
+})
+const brandGroups = computed(() => (allGroups.value ?? []).filter(g => g.brand_id === f.brand))
+watch(() => f.brand, () => { f.groups = f.groups.filter(id => brandGroups.value.some(g => g.id === id)) })
+const toGroups = computed(() => f.audience === 'groups')
+const pickedGroups = computed(() => brandGroups.value.filter(g => f.groups.includes(g.id)))
+function pickGroup(id: number, on: boolean) { f.groups = on ? [...f.groups.filter(x => x !== id), id] : f.groups.filter(x => x !== id) }
+const roomLine = computed(() => pickedGroups.value.map(g => t('gh.room_one', { name: g.name, n: g.posts?.left ?? 3, p: g.posts?.pings ?? 1 })).join('；'))
+
+const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length) && (!f.later || !!f.at) && (editing || !toGroups.value || f.groups.length > 0))
 async function save() {
   if (!can.value) return
   busy.value = true; error.value = ''
-  const others = f.also ? props.brands.filter(b => b.id !== f.brand && b.active).map(b => b.id) : []
+  const others = f.also && !toGroups.value ? props.brands.filter(b => b.id !== f.brand && b.active).map(b => b.id) : []
   const body: PostIn = {
     brand_ids: [f.brand, ...others], template: f.template, body: f.body.trim(), media: f.media, cards: f.cards,
-    publish_at: f.later && f.at ? new Date(f.at).toISOString() : null, pin: f.pin, comments_on: f.comments, plaza: f.plaza,
+    publish_at: f.later && f.at ? new Date(f.at).toISOString() : null, pin: f.pin && !toGroups.value, comments_on: f.comments, plaza: f.plaza && !toGroups.value,
+    audience: f.audience, groups: toGroups.value ? f.groups : [], ping: f.ping,
   }
   try {
     if (editing) {
@@ -160,7 +184,9 @@ async function save() {
       emit('done', f.later ? t('ps.scheduled_ok') : t('ps.posted'))
     }
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'CARD_NOT_HERE' ? t('ps.e_card') : communityError(e)
+    error.value = e instanceof ApiError && e.code === 'CARD_NOT_HERE' ? t('ps.e_card')
+      : e instanceof ApiError && (e.code === 'GROUP_POSTS_DAY' || e.code === 'GROUP_GONE') ? t('gh.e.' + e.code, { group: String(e.details?.group ?? '') })
+        : e instanceof ApiError && e.code?.startsWith('GROUP_') ? (e.details?.group ? `${e.details.group}：` : '') + groupError(e) : communityError(e)
   } finally { busy.value = false }
 }
 </script>
@@ -175,7 +201,7 @@ async function save() {
             <button v-for="b in brands" :key="b.id" type="button" :class="{ on: f.brand === b.id }" :data-testid="'pc-brand-' + b.id" @click="f.brand = b.id">
               <i :style="{ background: b.color }"></i>{{ b.name }}</button>
           </div>
-          <label class="chk"><input v-model="f.also" type="checkbox" data-testid="pc-also" /> {{ t('ps.also') }}</label>
+          <label v-if="!toGroups" class="chk"><input v-model="f.also" type="checkbox" data-testid="pc-also" /> {{ t('ps.also') }}</label>
         </div>
         <div class="fld">
           <span class="lb">{{ t('ps.template') }} <small class="muted">{{ t('ps.template_hint') }}</small></span>
@@ -231,6 +257,31 @@ async function save() {
         </div>
       </section>
 
+      <section v-if="editing && post?.audience === 'groups'" class="ox-panel pc-sec" data-testid="pc-to-fixed">
+        <div class="fld"><span class="lb">{{ t('gh.to') }}</span>
+          <span><i class="gtag">{{ t('gh.to_groups_tag') }}</i> {{ t('gh.edit_groups', { names: (post.groups ?? []).map(g => g.name).join('、') }) }}</span></div>
+      </section>
+      <section v-else-if="!editing && allGroups && allGroups.length" class="ox-panel pc-sec pc-to" data-testid="pc-to">
+        <div class="fld">
+          <span class="lb">{{ t('gh.to') }}</span>
+          <label class="to-opt" :class="{ on: !toGroups }"><input v-model="f.audience" type="radio" value="public" data-testid="pc-to-public" />
+            <span><b>{{ t('gh.to_public') }}</b><small>{{ t('gh.to_public_h') }}</small></span></label>
+          <label class="to-opt" :class="{ on: toGroups }"><input v-model="f.audience" type="radio" value="groups" data-testid="pc-to-groups" />
+            <span><b>{{ t('gh.to_groups') }}</b><small>{{ t('gh.to_groups_h') }}</small></span></label>
+          <div v-if="toGroups" class="to-groups" data-testid="pc-groups">
+            <p v-if="!brandGroups.length" class="muted small">{{ t('gh.no_groups') }}</p>
+            <label v-for="g in brandGroups" :key="g.id" class="to-g" data-testid="pc-group" :data-id="g.id">
+              <input type="checkbox" :checked="f.groups.includes(g.id)" :disabled="(g.posts?.left ?? 3) === 0" @change="pickGroup(g.id, ($event.target as HTMLInputElement).checked)" />
+              <span class="gname">{{ g.name }}</span><small class="muted">{{ t('grp.members', { n: g.members }) }}</small></label>
+            <small class="muted">{{ t('gh.to_brand_only', { brand: brandRef?.name ?? '' }) }}</small>
+          </div>
+          <template v-if="toGroups">
+            <label class="chk"><input v-model="f.ping" type="checkbox" data-testid="pc-ping" /> {{ t('gh.ping') }}</label>
+            <p v-if="pickedGroups.length" class="to-room small" data-testid="pc-room">{{ t('gh.room', { lines: roomLine }) }}</p>
+          </template>
+        </div>
+      </section>
+
       <section class="ox-panel pc-sec pc-row">
         <div class="fld">
           <span class="lb">{{ t('ps.when') }}</span>
@@ -241,10 +292,10 @@ async function save() {
           <input v-if="f.later" v-model="f.at" type="datetime-local" :min="minAt" :max="maxAt" data-testid="pc-at" />
         </div>
         <div class="fld">
-          <label v-if="!editing" class="chk"><input v-model="f.pin" type="checkbox" data-testid="pc-pin" /> {{ t('ps.pin') }}</label>
+          <label v-if="!editing && !toGroups" class="chk"><input v-model="f.pin" type="checkbox" data-testid="pc-pin" /> {{ t('ps.pin') }}</label>
           <label class="chk"><input v-model="f.comments" type="checkbox" data-testid="pc-comments" /> {{ t('ps.comments_on') }}</label>
-          <label v-if="!editing || props.post?.status === 'scheduled'" class="chk"><input v-model="f.plaza" type="checkbox" data-testid="pc-plaza" /> {{ t('ps.to_plaza') }}</label>
-          <template v-if="(!editing || props.post?.status === 'scheduled') && f.plaza">
+          <label v-if="(!editing || props.post?.status === 'scheduled') && !toGroups" class="chk"><input v-model="f.plaza" type="checkbox" data-testid="pc-plaza" /> {{ t('ps.to_plaza') }}</label>
+          <template v-if="(!editing || props.post?.status === 'scheduled') && f.plaza && !toGroups">
             <div v-if="reach && !reach.located" class="banner warn small pz-nomap" data-testid="pc-no-map">{{ t('ps.no_map') }}
               <router-link to="/merchant/delivery-map">{{ t('ps.no_map_go') }} ›</router-link></div>
             <p v-else-if="reach && reach.city" class="small pz-reach" data-testid="pc-reach">✓ {{ t('ps.reach', { city: reach.city, km: reach.radius_km }) }}</p>
@@ -256,7 +307,7 @@ async function save() {
       <div v-if="error" class="banner bad" data-testid="pc-error">{{ error }}</div>
       <div class="pc-foot">
         <button type="button" class="btn" @click="emit('cancel')">{{ t('ps.cancel') }}</button>
-        <button type="button" class="btn primary" :disabled="!can" data-testid="pc-publish" @click="save">{{ editing ? t('ps.save') : t('ps.publish') }}</button>
+        <button type="button" class="btn primary" :disabled="!can" data-testid="pc-publish" @click="save">{{ editing ? t('ps.save') : toGroups && f.groups.length ? t('gh.send_n', { n: f.groups.length }) : t('ps.publish') }}</button>
       </div>
     </div>
 
@@ -316,6 +367,16 @@ textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border
 .cd button { border: 0; background: none; color: var(--muted); cursor: pointer; }
 input[type=datetime-local] { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; justify-self: start; }
 .pc-foot { display: flex; gap: 10px; justify-content: flex-end; }
+.pc-to { border: 1px solid #f0c9bd; }
+.to-opt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; cursor: pointer; }
+.to-opt.on { border-color: var(--brand); background: #fff7f3; }
+.to-opt span { display: grid; gap: 2px; } .to-opt small { color: var(--muted); }
+.to-opt input { margin-top: 3px; }
+.to-groups { display: grid; gap: 6px; padding-inline-start: 26px; }
+.to-g { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: #fff; }
+.to-g .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.to-room { margin: 0; background: #fff7dd; border: 1px solid #f1d58a; border-radius: 8px; padding: 6px 10px; color: #7a5300; }
+.gtag { font-style: normal; font-size: 12px; background: #fbe7b3; color: #8a5a00; border-radius: 4px; padding: 0 6px; }
 .pc-preview { display: grid; gap: 10px; align-content: start; }
 .phone-frame { border: 10px solid #2f2622; border-radius: 28px; overflow: hidden; background: #fff; max-width: 360px; pointer-events: none; }
 @media (min-width: 1100px) {

@@ -17,6 +17,7 @@ import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import { blocked, dropped, fresh, fx, hidBrand, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
+import '../../groupHome' // 群专享
 
 // src: where the post is shown, for what it brings (§5.3)
 // split: the pictures are shown beside it, large (PostPanes on a computer)
@@ -162,6 +163,7 @@ async function remove() {
         <router-link v-if="authorTo(p.author)" :to="authorTo(p.author)" class="nm" data-testid="post-author">{{ nameOf(p.author) }}</router-link>
         <b v-else class="nm">{{ nameOf(p.author) }}</b>
         <MerchantBadge v-if="detail && p.author.kind === 'brand'" />
+        <i v-if="p.audience === 'groups'" class="gonly" data-testid="post-group-only">{{ t('gh.group_only') }}</i>
         <span class="grow"></span>
         <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
       </div>
@@ -300,6 +302,7 @@ async function remove() {
 .fp-main { min-width: 0; }
 .fp-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .nm { color: var(--red, #9b1c1c); font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gonly { font-style: normal; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; background: #fbe7b3; color: #8a5a00; border: 1px solid #ecc86f; flex: none; }
 .held { margin: 4px 0 0; font-size: 12px; color: #b7791f; }
 .topic { display: inline-block; margin-top: 4px; color: #3d5f8f; font-size: 14px; }
 .tagbar { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; background: #fdf6ea; border: 1px solid #f0dcc0; border-radius: 12px; max-width: 460px; }

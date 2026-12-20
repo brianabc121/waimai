@@ -222,8 +222,9 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 		{`SELECT id, lang FROM hire_posts WHERE seo_at > $1 AND seo_at <= $2 AND published_at IS NOT NULL ORDER BY id`, "/jobs/%d"},
 		{`SELECT id, lang FROM market_listings WHERE seo_at > $1 AND seo_at <= $2 ORDER BY id`, "/market/%d"},
 		// a post set for later is told when it goes out
-		{`SELECT id, lang FROM posts WHERE ((seo_at > $1 AND seo_at <= $2) OR (publish_at > $1 AND publish_at <= $2)) AND publish_at <= $2
-			ORDER BY id`, "/p/%d"},
+		// a group's own post is never told (PROFILE_MOMENTS_DESIGN §11.2)
+		{`SELECT id, lang FROM posts p WHERE ((seo_at > $1 AND seo_at <= $2) OR (publish_at > $1 AND publish_at <= $2)) AND publish_at <= $2
+			AND ` + postPublicSQL + ` ORDER BY id`, "/p/%d"},
 	} {
 		rows, err = a.DB.Query(ctx, q.sql, from, to)
 		if err != nil {

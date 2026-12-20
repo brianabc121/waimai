@@ -813,7 +813,7 @@ type pagePost struct {
 
 // pagePosts are the brand's three latest posts.
 func (a *App) pagePosts(ctx context.Context, brandID int64) ([]pagePost, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, body FROM posts WHERE brand_id=$1 AND author='brand' AND status='published'
+	rows, err := a.DB.Query(ctx, `SELECT id, body FROM posts p WHERE brand_id=$1 AND author='brand' AND status='published' AND `+postPublicSQL+`
 		ORDER BY pinned_at DESC NULLS LAST, publish_at DESC, id DESC LIMIT 3`, brandID)
 	if err != nil {
 		return nil, err

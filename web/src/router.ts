@@ -113,6 +113,8 @@ export const router = createRouter({
         { path: '/chat/rider/:order', component: () => import('./views/chat/RiderChat.vue'), props: r => ({ order: String(r.params.order), side: 'customer' }) },
         { path: '/chat/:slug', component: () => import('./views/chat/ChatView.vue'), props: true },
         { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
+        // a group's home and its own posts (docs/PROFILE_MOMENTS_DESIGN.md §7)
+        { path: '/groups/:id(\\d+)/home', component: () => import('./views/groups/GroupHome.vue'), props: true },
         { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
         { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
         // one applicant to a person's job (docs/OPEN_HIRING_DESIGN.md §9)

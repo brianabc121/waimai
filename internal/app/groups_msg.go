@@ -78,6 +78,10 @@ type GroupMsg struct {
 	// how many reacted with each emoji, never who (§6.8)
 	Recalled bool         `json:"recalled,omitempty"`
 	Reacts   []GroupReact `json:"reacts,omitempty"`
+	// Post: the store's post a line of kind post says came out (§7.4)
+	Post int64 `json:"post,omitempty"`
+	// Picked: the store keeps it on the group's home (精华, docs/PROFILE_MOMENTS_DESIGN.md §7.5)
+	Picked bool `json:"picked,omitempty"`
 
 	customerID, userID, replyID, perkID int64
 	mentionIDs                          []int64
@@ -88,14 +92,14 @@ type GroupMsg struct {
 const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesce(m.user_id, 0), m.staff_name, m.staff_owner,
 	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
 	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer,
-	m.recalled_at IS NOT NULL, m.sealed`
+	m.recalled_at IS NOT NULL, m.sealed, coalesce(m.post_id, 0)`
 
 func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	var m GroupMsg
 	var cards []byte
 	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
 		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer, &m.Recalled,
-		&m.sealed)
+		&m.sealed, &m.Post)
 	if err != nil {
 		return nil, err
 	}
@@ -249,6 +253,10 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 	if err != nil {
 		return err
 	}
+	picked, err := pickedOf(ctx, a.DB, ms)
+	if err != nil {
+		return err
+	}
 	for _, m := range ms {
 		m.Who = who(m)
 		m.Reacts = reacts[m.ID]
@@ -266,6 +274,7 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			m.Kind, m.Body, m.Image, m.Cards, m.Reply, m.Mentions, m.Reacts = "deleted", "", "", nil, nil, nil, nil
 			continue
 		}
+		m.Picked = picked[m.ID] && !m.Recalled
 		if m.Image != "" {
 			m.Image = groupImagePath + m.Image
 		}
@@ -469,6 +478,9 @@ type GroupView struct {
 	// JoinGift is the brand's joining gift as a friend who has had none gets
 	// it now: the member's QR card says so (§7.6)
 	JoinGift *GiftOffer `json:"join_gift,omitempty"`
+	// HomeNew: the group's home has 动态 the member has not seen, a dot on
+	// the group's picture (docs/PROFILE_MOMENTS_DESIGN.md §7.9)
+	HomeNew bool `json:"home_new,omitempty"`
 }
 
 // GroupNews is what a member's page fetches on each hint (§17.6): the new
@@ -657,6 +669,11 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 	}
 	if out.JoinGift, err = giftOffer(ctx, a.DB, g.BrandID, 0); err != nil {
 		return nil, err
+	}
+	if after == 0 && before == 0 {
+		if out.HomeNew, err = homeNew(ctx, a.DB, g, customerID); err != nil {
+			return nil, err
+		}
 	}
 	sees := customerSees(rules.HistoryDays)
 	var ms []*GroupMsg
@@ -870,6 +887,8 @@ type groupMsgRow struct {
 	// PerkID: the perk of a perk's message; Offer: an offer of the store's (§11.1)
 	PerkID int64
 	Offer  bool
+	// PostID: the store's post a line of kind post says came out
+	PostID int64
 }
 
 func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, err error) {
@@ -911,10 +930,10 @@ func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, se
 		mentions = []int64{}
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO chat_group_messages (id, group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
-			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link)
-		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23)`,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id)
+		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0))`,
 		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, body, r.In.Image, cb, r.ReplyID,
-		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body))
+		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID)
 	return id, seq, err
 }
 

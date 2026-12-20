@@ -81,7 +81,9 @@ func (a *App) offerRoom(ctx context.Context, q Querier, g *chatGroup, rules Grou
 	loc := g.location()
 	start := storeDayStart(now, loc)
 	r := OfferRoom{Day: lim.OffersDay}
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND offer AND created_at >= $2`,
+	// a group's own post with a coupon is one too (PROFILE_MOMENTS_DESIGN §7.4)
+	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND offer AND created_at >= $2)
+		+ (SELECT count(*) FROM post_groups WHERE group_id=$1 AND offer AND created_at >= $2)`,
 		g.ID, start).Scan(&r.Sent); err != nil {
 		return r, err
 	}

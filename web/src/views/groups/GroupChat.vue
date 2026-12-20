@@ -33,6 +33,7 @@ import PersonCard from '../profile/PersonCard.vue'
 import StoreCard from '../profile/StoreCard.vue'
 import '../profile/pfStrings'
 import GroupShare from './GroupShare.vue'
+import { groupHomePath, refusePick } from '../../groupHome'
 import '../chat/chatpage.css'
 import '../chat/chatpane.css'
 import '../im/im.css'
@@ -56,6 +57,8 @@ const side: StickerSide = { kind: 'customer' }
 const view = ref<GroupView | null>(null)
 const list = ref<GroupMsg[]>([])
 const more = ref(false), error = ref(''), notice = ref(''), ready = ref(false)
+// a dot on the group's picture: its home has 动态 not seen yet (docs/PROFILE_MOMENTS_DESIGN.md §7.9)
+const homeDot = ref(false)
 const box = ref<HTMLElement | null>(null)
 const signedIn = ref(false)
 
@@ -150,6 +153,7 @@ async function load(hint = false) {
     const n = await groupNews(gid.value, lastSeq(), since)
     if (g !== gid.value) return // another group opened meanwhile
     add(n.messages)
+    if (n.messages.some(m => m.kind === 'post')) homeDot.value = true
     takeAway(n.gone)
     changed(n.changed, n.now)
     if (n.state === state) { markRead(); return }
@@ -159,6 +163,9 @@ async function load(hint = false) {
   view.value = v
   if (!first) changed(v.changed, v.now)
   else if (v.now) since = v.now
+  // the dot on the group's picture: what came out on its home since they last looked (PROFILE_MOMENTS_DESIGN §7.9)
+  if (first) homeDot.value = !!v.home_new
+  else if (v.home_new || v.messages.some(m => m.kind === 'post')) homeDot.value = true
   state = v.state; fullAt = Date.now(); readSeen = v.me.read_seq
   if (first) {
     more.value = v.more; list.value = []; add(v.messages, true)
@@ -582,7 +589,7 @@ function openShare() { info.value = false; sharing.value = true }
 // ---- showing ----
 // the days and the runs of one sender (§6.3)
 const lay = computed(() => layout(list.value, m => Date.parse(m.sent_at),
-  m => m.kind === 'deleted' || m.kind === 'perk' ? '' : m.mine ? 'me' : `${m.who.kind}:${m.who.handle ?? m.who.name}`))
+  m => m.kind === 'deleted' || m.kind === 'perk' || m.kind === 'post' ? '' : m.mine ? 'me' : `${m.who.kind}:${m.who.handle ?? m.who.name}`))
 // pictures full screen: those every member can see
 const picAt = ref(-1)
 const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.image && !m.image.startsWith('blob:') && m.status !== 'pending')
@@ -612,6 +619,13 @@ const closed = computed(() => {
   return v.me.can_send ? '' : whyLine(v.me)
 })
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
+// the group's home, at a post the line in the chat told of (docs/PROFILE_MOMENTS_DESIGN.md §7.1, §7.4)
+function toHome(post = 0) { homeDot.value = false; void router.push(groupHomePath(gid.value, post)) }
+// the writer's "不同意" to the store picking their message (§7.5)
+async function refuse(m: GroupMsg) {
+  if (!window.confirm(t('gh.pick_no_confirm'))) return
+  try { await refusePick(gid.value, m.seq); m.picked = false } catch (e) { notice.value = groupError(e) }
+}
 </script>
 
 <template>
@@ -619,13 +633,14 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <header class="ch-bar gc-bar">
       <button :aria-label="t('back')" data-testid="gc-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <!-- the group's picture: the brand's with "群" (docs/PROFILE_MOMENTS_DESIGN.md §7.1); opens the group's information -->
-      <button v-if="view" type="button" class="gc-ava" :aria-label="t('pf.group_ava')" :title="t('pf.group_ava')" data-testid="gc-ava" @click="info = true">
-        <img v-if="view.group.brand.logo" :src="view.group.brand.logo" alt="" /><i v-else>{{ [...view.group.brand.name][0] }}</i><b>{{ t('grp.mark') }}</b></button>
-      <b v-if="view" class="ch-ttl gc-ttl" role="button" tabindex="0" @click="info = true" @keydown.enter="info = true"><span data-testid="gc-name">{{ view.group.name }}</span>
+      <!-- the group's picture: the brand's with "群" (docs/PROFILE_MOMENTS_DESIGN.md §7.1); it and the name open the group's home -->
+      <button v-if="view" type="button" class="gc-ava" :aria-label="t('gh.title')" :title="t('gh.title')" data-testid="gc-ava" @click="toHome()">
+        <img v-if="view.group.brand.logo" :src="view.group.brand.logo" alt="" /><i v-else>{{ [...view.group.brand.name][0] }}</i><b>{{ t('grp.mark') }}</b>
+        <span v-if="homeDot" class="gc-dot" :aria-label="t('gh.home_new')" data-testid="gc-home-dot"></span></button>
+      <b v-if="view" class="ch-ttl gc-ttl" role="button" tabindex="0" data-testid="gc-ttl" @click="toHome()" @keydown.enter="toHome()"><span data-testid="gc-name">{{ view.group.name }}</span>
         <small>{{ t('grp.members', { n: view.group.members }) }} · {{ speakLine(view.group.speak) }}</small></b>
       <b v-else>{{ t('grp.title') }}</b>
-      <button v-if="view" class="gc-more" :aria-label="t('grp.info')" data-testid="gc-info" @click="info = true">
+      <button v-if="view" class="gc-more" :aria-label="t('gh.settings')" data-testid="gc-info" @click="info = true">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button>
     </header>
     <button v-if="view?.notice" type="button" class="gc-notice" :class="{ lit: noticeNew }" data-testid="gc-notice" @click="noticeOpen = !noticeOpen; noticeNew = false">
@@ -653,7 +668,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
           <div v-if="m.seq === newSeq" class="ix-new" data-new data-testid="gc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]"
             :perk-busy="!!m.perk && perkBusy === m.perk.id" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
-            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)"
+            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
             @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
             @touchend="press.end($event)" @touchcancel="press.end()">
             <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
@@ -720,7 +735,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <!-- the group's info (§8.6) -->
     <div v-if="info && view" class="sheet-mask" @click.self="info = false">
       <div class="sheet gc-info" data-testid="gc-info-sheet">
-        <div class="sheet-head row between"><b>{{ t('grp.info') }}</b><button class="btn link" @click="info = false">{{ t('close') }}</button></div>
+        <div class="sheet-head row between"><b>{{ t('gh.settings') }}</b><button class="btn link" @click="info = false">{{ t('close') }}</button></div>
         <div class="gc-info-body">
           <div class="gc-face">
             <span class="gc-logo"><img v-if="view.group.brand.logo" :src="view.group.brand.logo" alt="" /><i v-else>{{ [...view.group.brand.name][0] }}</i><b>{{ t('grp.mark') }}</b></span>
@@ -731,8 +746,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
             <span class="gc-share-txt"><b>{{ t('grp.share') }}</b><small>{{ t('grp.share_h') }}</small></span>
             <span class="gc-share-go rtl-flip" aria-hidden="true">›</span>
           </button>
-          <template v-if="view.group.intro"><h4>{{ t('grp.intro') }}</h4><p>{{ view.group.intro }}</p></template>
-          <template v-if="view.notice"><h4>{{ t('grp.notice') }}</h4><p>{{ view.notice.text }}</p></template>
+          <!-- the intro and the notice are on the group's home (§7.1) -->
+          <router-link :to="groupHomePath(gid)" class="gc-home-row" data-testid="gc-home"><b>{{ t('gh.title') }}</b><span class="rtl-flip" aria-hidden="true">›</span></router-link>
           <h4>{{ t('grp.my_name') }}</h4>
           <div class="row between"><span>{{ view.me.nickname || '—' }}</span><router-link to="/me/community" class="btn link small">{{ t('grp.edit_name') }}</router-link></div>
           <p class="small muted">{{ t('grp.my_name_hint') }}</p>
@@ -795,6 +810,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 .gc-ava { position: relative; width: 36px; height: 36px; flex: none; border-radius: 10px; border: 0; padding: 0; background: rgba(255, 255, 255, .18); color: #fff; display: grid; place-items: center; cursor: pointer; font-size: 16px; font-weight: 700; margin-inline-end: 8px; }
 .gc-ava img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .gc-ava i { font-style: normal; }
+.gc-dot { position: absolute; top: -3px; inset-inline-end: -3px; width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; border: 2px solid var(--red, #a02c20); }
 .gc-ava b { position: absolute; inset-inline-end: -5px; bottom: -4px; background: var(--gold); color: var(--red); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
 .gc-ttl { cursor: pointer; min-width: 0; }
 .gc-more { margin-inline-start: auto; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .14); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
@@ -838,6 +854,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 .gc-share-ic { width: 38px; height: 38px; border-radius: 10px; background: var(--red); color: #fff; display: grid; place-items: center; flex: none; }
 .gc-share-txt { flex: 1; min-width: 0; display: grid; gap: 1px; } .gc-share-txt small { color: var(--muted); font-size: 12px; }
 .gc-share-go { color: var(--muted); font-size: 20px; line-height: 1; }
+.gc-home-row { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 10px 12px; color: var(--ink); text-decoration: none; }
+.gc-home-row span { color: var(--muted); font-size: 20px; line-height: 1; }
 .gc-leave { color: #b42318; border-color: #f0c4bd; margin-top: 6px; }
 .gc-gate .row { gap: 8px; }
 .gc-gate .field { display: grid; gap: 4px; } .gc-gate .field input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }

@@ -5,6 +5,7 @@
 // name, folds a comment or reports it. A store cannot delete a customer's
 // comment. A post the platform took down shows why, with an appeal.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { intlTag, t } from '../i18n'
 import { money } from '../moneyFmt'
 import { currentRole, session } from '../session'
@@ -14,6 +15,7 @@ import { appealStore, communityError, deletePost, deleteStoreComment, foldCommen
 import BrandSeg from './brands/BrandSeg.vue'
 import PostCompose from './feed/PostCompose.vue'
 import '../officeStrings'
+import '../groupHome' // 群专享 (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 
 const bid = session.branchId!
 const brands = computed(() => brandsHere().filter(b => b.active))
@@ -31,15 +33,22 @@ async function load(more = false) {
   } catch (e) { error.value = communityError(e) }
 }
 const newComments = ref(0)
+const route = useRoute()
 onMounted(async () => {
+  // from a fans' group's desk (docs/PROFILE_MOMENTS_DESIGN.md §9): ?group= writes to it, ?comments= opens a post's comments
+  const g = Number(route.query.group)
+  if (g > 0) compose.value = { post: null, group: g }
   await load()
   newComments.value = data.value?.new_comments ?? 0
   if (newComments.value) { void seenComments(bid).catch(() => null); postsNew.value = 0 }
+  const c = Number(route.query.comments)
+  const p = c > 0 ? data.value?.posts.find(x => x.id === c) ?? (window.history.state?.post?.id === c ? window.history.state.post as FeedPost : null) : null
+  if (p) void openComments(p)
 })
 watch([filter, brand], () => load())
 
 // ---- writing ----
-const compose = ref<{ post: FeedPost | null } | null>(null)
+const compose = ref<{ post: FeedPost | null; group?: number } | null>(null)
 function done(msg: string) {
   compose.value = null
   note.value = msg
@@ -139,7 +148,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 
     <template v-if="compose">
       <h2 class="ps-h2">{{ compose.post ? t('ps.edit') : t('ps.new') }}</h2>
-      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :ai-write="!!data?.ai_write" :reach="data?.reach" @done="done" @cancel="compose = null" />
+      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :group="compose.group" :ai-write="!!data?.ai_write" :reach="data?.reach" @done="done" @cancel="compose = null" />
     </template>
 
     <template v-else>
@@ -168,8 +177,9 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
             <div class="txt">{{ p.body || '—' }}</div>
             <div class="sub">
               <span class="ox-pill" :class="stCls[p.status]" data-testid="post-status">{{ stText(p) }}</span>
-              <span v-if="p.plaza && p.status !== 'removed'" class="ox-pill plain" :class="{ info: p.plaza === 'in', warn: p.plaza === 'held' }" data-testid="post-plaza" :data-plaza="p.plaza">{{ t('ps.pz.' + p.plaza) }}</span>
+              <span v-if="p.plaza && p.status !== 'removed' && p.audience !== 'groups'" class="ox-pill plain" :class="{ info: p.plaza === 'in', warn: p.plaza === 'held' }" data-testid="post-plaza" :data-plaza="p.plaza">{{ t('ps.pz.' + p.plaza) }}</span>
               <span v-if="p.pinned" class="ox-tag gold">{{ t('fd.pinned') }}</span>
+              <span v-if="p.audience === 'groups'" class="ox-tag gold" data-testid="post-groups">{{ t('gh.to_groups_tag') }} · {{ (p.groups ?? []).map(g => g.name).join('、') }}</span>
               <span v-if="multiBrand()" class="ox-tag">{{ brandName(p) }}</span>
               <span v-if="p.status !== 'scheduled'" class="muted small">{{ when(p.at) }}</span>
               <span class="muted small">♡ {{ p.likes }} · {{ t('fd.comment') }} {{ p.comment_count }}</span>
@@ -191,7 +201,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
           <span class="ox-ops">
             <button v-if="p.status !== 'removed' && p.status !== 'scheduled'" class="op red" data-testid="post-comments" @click="openComments(p)">{{ t('ps.comments', { n: p.comment_count }) }}</button>
             <button v-if="p.status !== 'removed'" class="op" data-testid="post-edit" @click="compose = { post: p }">{{ t('ps.do_edit') }}</button>
-            <button v-if="p.status === 'published'" class="op" :disabled="busy" data-testid="post-pin" @click="pin(p)">{{ p.pinned ? t('ps.pin_off') : t('ps.pin_on') }}</button>
+            <button v-if="p.status === 'published' && p.audience !== 'groups'" class="op" :disabled="busy" data-testid="post-pin" @click="pin(p)">{{ p.pinned ? t('ps.pin_off') : t('ps.pin_on') }}</button>
             <button class="op bad" :disabled="busy" data-testid="post-delete" @click="remove(p)">{{ t('ps.delete') }}</button>
           </span>
         </div>
