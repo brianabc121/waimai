@@ -1442,13 +1442,45 @@ async function draftPicture(): Promise<Blob> {
     { label: t('vo.order_note'), value: note },
   ].filter(l => l.value)
   return drawOrderPicture({
-    title: sender(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
-    head: [t('vo.col.no'), t('vo.col.item'), t('vo.col.qty'), t('vo.col.sum')],
+    ...picHead(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
     rows,
     fees: q ? totalLines(q.totals, delivery, m, t, appliedPromoName.value) : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
     total: { label: t('vo.total'), value: q ? m(q.totals.total) : '—' },
     pay: t(payChannel.value ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
     info,
+  })
+}
+// whose picture it is: the store with its logo (a brand of several: its
+// name's first character in the circle), the columns
+function picHead() {
+  const multi = brand.value && deliveryBrands().length > 1
+  return {
+    title: sender(), logo: (multi ? '' : store.value?.templates?.delivery?.logo_url) || undefined,
+    head: [t('vo.col.no'), t('vo.col.item'), t('vo.col.qty'), t('vo.col.sum')] as [string, string, string, string],
+  }
+}
+// The placed order as a picture (复制告诉客户, brian 2026-12-20): the same
+// card from the order itself (its lines and amounts as saved), with the QR
+// code of its page under it, where the customer follows it as it goes.
+function placedPicture(o: Order, token: string): Promise<Blob> {
+  const delivery = o.service_type === 'delivery'
+  const paid = o.pay_type === 'online' || o.payment_status === 'paid'
+  const info: PicLine[] = [
+    { label: t('vo.f.name'), value: o.customer_name.trim() },
+    { label: t('vo.f.phone'), value: o.contact_phone || o.customer_phone },
+    { label: t('vo.f.address'), value: delivery ? addrText(o, '，') : t('vo.msg.pickup', { s: seqText(o) || o.public_no }) },
+    { label: t('vo.when'), value: o.scheduled_for ? whenText(o.scheduled_for, o.timezone) : '' },
+    { label: t('vo.order_note'), value: (o.note ?? '').trim() },
+  ].filter(l => l.value)
+  return drawOrderPicture({
+    ...picHead(), sub: `${t('vo.pic.done')} · ${stamp(new Date(o.created_at), o.timezone)}`, no: t('vo.pic.no', { no: o.public_no }),
+    rows: o.items.filter(i => i.prep_status !== 'cancelled').map(i => ({ code: codeOf(i.item_id), name: giftMark(i.gift) + i.name, qty: i.qty, sum: m(i.line_total),
+      opts: savedRows(i, rowWords()) })),
+    fees: totalLines(o.totals, delivery, m, t, pick(o.totals.promotion_name, o.totals.promotion_name_en)),
+    total: { label: t('vo.total'), value: m(o.totals.total) },
+    pay: t(paid ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
+    info,
+    qr: { link: `${location.origin}/o/${token}`, title: t('vo.pic.qr'), hint: t('vo.pic.qr_hint') },
   })
 }
 // copyDraft is the press of 复制订单图片: the picture goes on the clipboard
@@ -1500,7 +1532,7 @@ const placing = ref(false)
 // answer it finds the order the first try made instead of making another.
 const placeKeys = stableKey(), addonKeys = stableKey()
 // text: what is copied for the customer; title: the new order's popup title
-const done = ref<{ order: Order; token: string; text: string; title?: string } | null>(null)
+const done = ref<{ order: Order; token: string; text: string; title?: string; pic?: Promise<Blob> } | null>(null)
 // placing stays on through a second try (sold anyway): the button is not
 // pressable again half way (review 5b80f72 F02-25)
 async function place() {
@@ -1525,9 +1557,13 @@ async function placeNew(): Promise<void> {
     void loadStaffMemory() // what was written just now is a tap away next time
     if (adjust.value) approval.value = ''
     const text = message(r.order, r.access_token)
-    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order) }
-    // copied at once as before; 复制告诉客户 copies it again
-    if (await copy(text)) flash(t('vo.copied'))
+    const pic = placedPicture(r.order, r.access_token)
+    pic.catch(() => {}) // a picture that cannot be drawn: the words are copied
+    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order), pic }
+    // copied at once: the picture with its QR code, else the words as before
+    // (a browser that copies a picture only inside a click); 复制告诉客户 copies it again
+    if (await copyPicture(pic, '', false).catch(() => null)) flash(t('vo.pic.copied_qr'))
+    else if (await copy(text)) flash(t('vo.copied'))
   } catch (e) {
     if (forceAgain(e)) return placeNew()
     error.value = errText(e)
@@ -1575,8 +1611,15 @@ function addonMessage(o: Order, seq: number, token: string): string {
   if (token) out.push(t('ao.msg.link', { s: `${location.origin}/o/${token}` }))
   return out.join('\n')
 }
-async function copyTell() {
-  if (done.value && await copy(done.value.text)) flash(t('vo.copied'))
+// 复制告诉客户: the picture with the QR code (downloaded where the browser
+// cannot copy one), the words when there is no picture
+function copyTell() {
+  const d = done.value
+  if (!d) return
+  if (!d.pic) { void copy(d.text).then(ok => ok && flash(t('vo.copied'))); return }
+  copyPicture(d.pic, pictureFile(new Date(), d.order.timezone))
+    .then(how => flash(t(how === 'copied' ? 'vo.pic.copied_qr' : 'vo.pic.saved')))
+    .catch(() => void copy(d.text).then(ok => ok && flash(t('vo.copied'))))
 }
 function next() {
   done.value = null
