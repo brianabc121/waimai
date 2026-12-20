@@ -105,9 +105,15 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		if err == nil {
 			_ = json.Unmarshal(media, &t.Media)
 		}
-	case "person": // a customer's name and picture
-		err = q.QueryRow(ctx, `SELECT nickname, created_at FROM customers WHERE id=$1 AND closed_at IS NULL`+forUpdate, id).Scan(&t.Body, &t.At)
+	case "person": // a customer's name and picture, the line and the cover of their page
+		var cover string
+		err = q.QueryRow(ctx, `SELECT concat_ws(E'\n', c.nickname, nullif(p.bio, '')), coalesce(p.cover, ''), c.created_at
+			FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1 AND c.closed_at IS NULL`+forUpdate+map[bool]string{true: " OF c", false: ""}[lock], id).
+			Scan(&t.Body, &cover, &t.At)
 		t.Status, t.Author, t.CustomerID = "published", "customer", id
+		if err == nil && cover != "" {
+			t.Media = []PostMedia{{T: "image", URL: cover}}
+		}
 	case "comment":
 		err = q.QueryRow(ctx, `SELECT c.status, c.held, c.author, coalesce(c.customer_id, 0), CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END,
 			coalesce(c.brand_id, 0), c.post_id, c.body, c.created_at
@@ -861,7 +867,13 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 			return out, err
 		}
 	case "person":
-		err := a.DB.QueryRow(ctx, `SELECT nickname, created_at FROM customers WHERE id=$1 AND closed_at IS NULL`, id).Scan(&out.Body, &out.At)
+		// the name, and the line and the cover of their page (docs/PROFILE_MOMENTS_DESIGN.md §6.2)
+		var cover string
+		err := a.DB.QueryRow(ctx, `SELECT concat_ws(E'\n', c.nickname, nullif(p.bio, '')), coalesce(p.cover, ''), c.created_at
+			FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1 AND c.closed_at IS NULL`, id).Scan(&out.Body, &cover, &out.At)
+		if err == nil && cover != "" {
+			out.Media = append(out.Media, PostMedia{T: "image", URL: cover})
+		}
 		if isNoRows(err) {
 			out.Gone = true
 			return out, nil
@@ -1497,7 +1509,7 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community: it is shown on your page only. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
 	case (kind == "remove" || kind == "severe") && target == "person":
 		m.Key = "community.removed.person"
-		m.Title, m.TitleEn = "你的昵称和头像已被重置", "Your name and picture were reset"
+		m.Title, m.TitleEn = "你的昵称、头像、封面和签名已被重置", "Your name, picture, cover and line were reset"
 		m.Body = fmt.Sprintf("“%s” 违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
 		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
 	case kind == "remove" || kind == "severe":
@@ -2333,7 +2345,8 @@ var communityCleanup = []string{
 	`DELETE FROM post_photos ph WHERE ph.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
 		AND NOT EXISTS (SELECT 1 FROM market_listings l WHERE l.photos @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
-		AND NOT EXISTS (SELECT 1 FROM deal_messages m WHERE m.kind = 'photo' AND m.data->>'url' = '` + imagePath + `' || ph.token)`,
+		AND NOT EXISTS (SELECT 1 FROM deal_messages m WHERE m.kind = 'photo' AND m.data->>'url' = '` + imagePath + `' || ph.token)
+		AND NOT EXISTS (SELECT 1 FROM community_profiles c WHERE c.cover = '` + imagePath + `' || ph.token)`,
 }
 
 // PublishDuePosts sends out the posts whose time came (§5.2).

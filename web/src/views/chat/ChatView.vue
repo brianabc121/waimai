@@ -18,6 +18,8 @@ import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
 import { loadProfile } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import ChatReport from './ChatReport.vue'
+import StoreCard from '../profile/StoreCard.vue'
+import '../profile/pfStrings'
 import AssistBar from './AssistBar.vue'
 import { clipView, currentClip } from '../../cardClip'
 import { cardOptOut } from '../../cardSends'
@@ -119,6 +121,8 @@ function whoClick() {
   else void router.push(storePath(info.value.slug))
 }
 const hours = computed(() => info.value?.open_time && info.value.close_time && info.value.open_time !== info.value.close_time ? `${info.value.open_time}–${info.value.close_time}` : '')
+// the store's picture opens its card (docs/PROFILE_MOMENTS_DESIGN.md §5.3)
+const card = ref(false)
 </script>
 
 <template>
@@ -127,7 +131,8 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
       <button :aria-label="t('back')" data-testid="chat-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
       <a v-if="info" class="ch-who" :href="info.thread_id ? aboutPath('store', info.thread_id) : storePath(info.slug)" data-testid="chat-who" @click.prevent="whoClick">
-        <span class="ch-ava" aria-hidden="true">{{ [...name][0] || '' }}</span>
+        <span class="ch-ava ch-tap" role="button" tabindex="0" :aria-label="t('pf.store_ava')" :title="t('pf.store_ava')" data-testid="chat-ava"
+          @click.stop.prevent="card = true" @keydown.enter.stop.prevent="card = true">{{ [...name][0] || '' }}</span>
         <span class="ch-ttl"><span class="ch-name"><b>{{ name }}</b><MerchantBadge /></span>
           <small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small>
           <small v-else :class="{ on: info.open_now }" data-testid="chat-open"><template v-if="info.presence"><PresenceText :p="info.presence" who="store" /> · </template>{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="info.open_now && info.reply_in && !info.presence?.online"> · <span data-testid="chat-reply-in">{{ t('ch.reply_' + info.reply_in) }}</span></template><template v-else-if="hours && !(info.open_now && info.reply_in)"> · {{ hours }}</template></small></span>
@@ -172,5 +177,6 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
     </ChatPane>
     <ChatReport v-if="reporting" :path="`/customer/chats/${slug}/report`" :title="t('ch.report_store')" optout @close="reporting = false"
       @done="reporting = false; note = t('ch.reported')" />
+    <StoreCard v-if="card && info" :slug="info.slug" :brand="info.brand_id" :name="name" chat @close="card = false" />
   </div>
 </template>

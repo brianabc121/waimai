@@ -1,21 +1,20 @@
 <script setup lang="ts">
-// A customer's page (docs/FEED_PLAZA_DESIGN.md §9.1, 效果图 05): picture,
-// name, city (if they show it), posts and likes, their posts as a grid, and
-// "吃过的店" if they turned it on. A page kept to oneself shows the picture
-// and the name only. "…" reports the page or blocks them; one's own page
-// leads to the profile and the privacy settings.
-// On a computer the picture, name and numbers are a card on the left, and
-// the posts the plaza's cards in four columns on the right, which open over
-// the page (docs/PLAZA_PC_DESIGN.md §11, 效果图 09).
+// A customer's page (docs/FEED_PLAZA_DESIGN.md §9.1), drawn as WeChat's
+// "个人相册" (docs/PROFILE_MOMENTS_DESIGN.md §6, mockup 02): the cover with
+// the name and the picture on it, the line about themselves and the city
+// (if they show it), posts and likes, then the posts by day; "吃过的店" if
+// they turned it on, and what they sell. A page kept to oneself shows the
+// picture, the name, the cover and the line only. "…" reports the page or
+// blocks them; one's own page leads to the profile and the privacy settings.
+// On a computer the cover, picture, name and numbers are a card on the left,
+// and the days beside it; a post opens over the page (docs/PLAZA_PC_DESIGN.md §11).
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { blockPerson, coverOf, personPage, plazaError, type PersonPage as Page } from '../../plaza'
+import { blockPerson, personPage, plazaError, type PersonPage as Page } from '../../plaza'
 import { over, overList, overTo } from '../../plazaOverlay'
 import { wide } from '../../wide'
-import PlazaCards from './PlazaCards.vue'
 import { avatarOf } from '../../posts'
-import { vPostSeen } from '../../postStats'
 import { storePath } from '../../site'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, gonePost, note, reportIt, signedIn } from '../feed/feed'
@@ -24,6 +23,8 @@ import CustomerTabs from '../me/CustomerTabs.vue'
 import { personListings, type ListingCard } from '../../market'
 import { mall } from '../../mall'
 import ListingGrid from '../market/ListingGrid.vue'
+import MomentsAlbum from '../profile/MomentsAlbum.vue'
+import '../profile/pfStrings'
 
 const props = defineProps<{ handle: string }>()
 const router = useRouter()
@@ -71,6 +72,8 @@ onActivated(() => { if (page.value) document.title = page.value.name; listed() }
 const face = computed(() => page.value ? { kind: 'customer' as const, name: page.value.name, handle: page.value.handle, avatar: page.value.avatar } : null)
 const pic = computed(() => face.value ? avatarOf(face.value) : '')
 const initial = computed(() => [...(page.value?.name ?? '')][0] ?? '')
+// the colour of their picture in a group's chat and on their card
+const tone = computed(() => 't' + [...(page.value?.name ?? '')].reduce((n, c) => n + c.charCodeAt(0), 0) % 6)
 const fmt = (n: number) => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + 'w' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n)
 
 function back() { if (window.history.state?.back) router.back(); else void router.replace('/plaza') }
@@ -103,29 +106,34 @@ watch(() => fx.dropped.length, () => {
     <router-link v-if="wide" to="/plaza" class="ph-back" data-testid="person-back">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg>{{ t('pz.back_plaza') }}</router-link>
     <header class="ph-top">
-      <div v-if="!wide" class="bar">
-        <button type="button" :aria-label="t('back')" data-testid="person-back" @click="back">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-        <span class="grow"></span>
-        <span v-if="page && !page.mine" class="menu-wrap">
-          <button type="button" :aria-label="t('fd.report')" data-testid="person-more" @click="menu = !menu">⋯</button>
-          <span v-if="menu" class="menu">
-            <button type="button" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
-            <button type="button" data-testid="person-block" @click="block(!page.blocked)">{{ page.blocked ? t('pz.unblock') : t('pz.block') }}</button>
+      <div class="ph-cover" :class="{ none: !page?.cover }" data-testid="person-cover">
+        <img v-if="page?.cover" :src="page.cover" alt="" />
+        <div v-if="!wide" class="bar">
+          <button type="button" :aria-label="t('back')" data-testid="person-back" @click="back">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
+          <span class="grow"></span>
+          <span v-if="page && !page.mine" class="menu-wrap">
+            <button type="button" :aria-label="t('fd.report')" data-testid="person-more" @click="menu = !menu">⋯</button>
+            <span v-if="menu" class="menu">
+              <button type="button" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
+              <button type="button" data-testid="person-block" @click="block(!page.blocked)">{{ page.blocked ? t('pz.unblock') : t('pz.block') }}</button>
+            </span>
           </span>
-        </span>
+        </div>
+        <b v-if="page && !wide" class="cv-name" data-testid="person-name">{{ page.name }}</b>
+        <span v-if="page" class="av" :class="tone"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ initial }}</template></span>
       </div>
       <div v-if="page" class="who">
-        <span class="av"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ initial }}</template></span>
-        <div class="nm"><b data-testid="person-name">{{ page.name }}</b><small v-if="page.city" data-testid="person-city">{{ page.city }}</small></div>
+        <b v-if="wide" class="nm" data-testid="person-name">{{ page.name }}</b>
+        <p v-if="page.bio || page.city" class="bio"><span v-if="page.bio" data-testid="person-bio">{{ page.bio }}</span><template v-if="page.bio && page.city"> · </template><span v-if="page.city" data-testid="person-city">📍 {{ page.city }}</span></p>
       </div>
       <div v-if="page && !page.hidden" class="stats">
         <span><b>{{ fmt(page.posts) }}</b><small>{{ t('pz.posts_n') }}</small></span>
-        <span><b>{{ fmt(page.likes) }}</b><small>{{ t('pz.likes_n') }}</small></span>
+        <span><b>{{ fmt(page.likes) }}</b><small>{{ t('pf.likes') }}</small></span>
         <span v-if="page.stores.length"><b>{{ page.stores.length }}</b><small>{{ t('pz.stores_eaten') }}</small></span>
       </div>
       <div v-if="page?.mine" class="mine">
-        <router-link to="/me/profile" class="btn small">{{ t('pz.edit_profile') }}</router-link>
+        <router-link to="/me/profile" class="btn small" data-testid="person-edit">{{ t('pz.edit_profile') }}</router-link>
         <router-link to="/me/privacy" class="btn small" data-testid="person-privacy">{{ t('pz.privacy') }}</router-link>
       </div>
       <div v-else-if="page && wide" class="mine acts">
@@ -164,15 +172,7 @@ watch(() => fx.dropped.length, () => {
           <p v-if="page.visibility === 'month' && !page.mine" class="muted small month">{{ t('pz.month_only') }}</p>
           <template v-if="tab === 'posts'">
             <p v-if="!page.grid.length" class="muted none">{{ t('pz.no_posts') }}</p>
-            <PlazaCards v-if="wide" :posts="page.grid" src="person" class="pgrid" data-testid="person-grid" />
-            <div v-else class="grid" data-testid="person-grid">
-              <router-link v-for="p in page.grid" :key="p.id" v-post-seen="[p.id, 'person']" :to="postTo(p.id)" class="cell" data-testid="person-post" :data-id="p.id">
-                <img v-if="coverOf(p)" :src="coverOf(p)!.url" alt="" loading="lazy" />
-                <span v-else class="tx">{{ p.body }}</span>
-                <span class="lk">♡ {{ p.likes }}</span>
-                <span v-if="p.status !== 'published'" class="wait">{{ t('ps.st.checking') }}</span>
-              </router-link>
-            </div>
+            <MomentsAlbum v-else :posts="page.grid" :to="postTo" data-testid="person-grid" />
             <div v-if="page.more" class="more"><button type="button" class="btn" :disabled="busy" @click="load(true)">{{ t('fd.more') }}</button></div>
           </template>
           <div v-else-if="tab === 'selling'" data-testid="person-selling">
@@ -197,37 +197,37 @@ watch(() => fx.dropped.length, () => {
 <style scoped>
 .sellh { margin: 16px 0 8px; font-size: 15px; }
 .person { min-height: 100vh; padding-bottom: calc(var(--tabbar-h) + 24px); }
-.ph-top { background: var(--red-bg); color: #fff; padding-bottom: 16px; }
-.bar { display: flex; align-items: center; height: 48px; padding: 0 4px; max-width: 960px; margin: 0 auto; }
-.bar button { border: 0; background: none; color: #fff; width: 44px; height: 44px; cursor: pointer; font-size: 20px; display: grid; place-items: center; }
+.ph-top { background: var(--paper); padding-bottom: 14px; }
+/* the cover: their picture, or the warm pattern; the name and the picture on it */
+.ph-cover { position: relative; aspect-ratio: 3 / 2; max-height: 300px; width: 100%; background: var(--red-bg); }
+.ph-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.ph-cover::after { content: ""; position: absolute; inset: auto 0 0; height: 45%; background: linear-gradient(transparent, rgba(0, 0, 0, .35)); pointer-events: none; }
+.ph-cover.none::after { display: none; }
+.bar { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; height: 48px; padding: 0 4px; background: linear-gradient(rgba(0, 0, 0, .28), transparent); }
+.bar button { border: 0; background: none; color: #fff; width: 44px; height: 44px; cursor: pointer; font-size: 20px; display: grid; place-items: center; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
 .grow { flex: 1; }
 .menu-wrap { position: relative; }
-.menu { position: absolute; inset-inline-end: 4px; top: 40px; z-index: 5; background: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); padding: 4px; display: grid; }
-.menu button { color: var(--ink); width: auto; height: auto; padding: 9px 18px; white-space: nowrap; font-size: 14px; display: block; text-align: start; }
-.who { display: flex; align-items: center; gap: 14px; padding: 0 18px; max-width: 960px; margin: 0 auto; }
-.av { width: 72px; height: 72px; border-radius: 50%; border: 3px solid var(--gold); background: #c98b4a; color: #fff; display: grid; place-items: center; font-size: 30px; font-weight: 700; overflow: hidden; flex: none; }
+.menu { position: absolute; inset-inline-end: 4px; top: 40px; z-index: 5; background: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); padding: 4px; display: grid; filter: none; }
+.menu button { color: var(--ink); width: auto; height: auto; padding: 9px 18px; white-space: nowrap; font-size: 14px; display: block; text-align: start; filter: none; }
+.cv-name { position: absolute; z-index: 1; bottom: 12px; inset-inline-end: 112px; inset-inline-start: 16px; text-align: end; color: #fff; font-size: 20px; font-weight: 700; text-shadow: 0 1px 4px rgba(0, 0, 0, .55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av { position: absolute; z-index: 1; inset-inline-end: 16px; bottom: -30px; width: 84px; height: 84px; border-radius: 14px; border: 3px solid #fff; background: #c98b4a; color: #fff; display: grid; place-items: center; font-size: 34px; font-weight: 700; overflow: hidden; box-shadow: 0 3px 10px rgba(0, 0, 0, .18); }
 .av img { width: 100%; height: 100%; object-fit: cover; }
-.nm { display: grid; gap: 4px; min-width: 0; }
-.nm b { font-size: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nm small { color: #fde9c4; font-size: 13px; }
-.stats { display: flex; gap: 28px; padding: 14px 20px 0; max-width: 960px; margin: 0 auto; }
-.stats span { display: grid; gap: 2px; }
-.stats b { font-size: 18px; }
-.stats small { font-size: 12px; color: #fde9c4; }
-.mine { display: flex; gap: 8px; padding: 14px 18px 0; max-width: 960px; margin: 0 auto; }
-.mine .btn { border-color: rgba(255, 255, 255, .7); color: #fff; background: none; border-radius: 999px; }
+.av.t0 { background: #6f8f3a; } .av.t1 { background: #2f6ea3; } .av.t2 { background: #b4584a; }
+.av.t3 { background: #8a6a2b; } .av.t4 { background: #5d6fa8; } .av.t5 { background: #3f8a7a; }
+.who { padding: 38px 18px 0; text-align: end; max-width: 960px; margin: 0 auto; }
+.bio { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.stats { display: flex; justify-content: flex-end; gap: 22px; padding: 8px 18px 0; max-width: 960px; margin: 0 auto; }
+.stats span { display: flex; align-items: baseline; gap: 4px; }
+.stats b { font-size: 17px; }
+.stats small { font-size: 13px; color: var(--muted); }
+.mine { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 0; max-width: 960px; margin: 0 auto; }
+.mine .btn { border-color: #d9c7ae; color: var(--ink); background: none; border-radius: 999px; }
 .ph-body { max-width: 960px; margin: 0 auto; }
 .tabs { display: flex; gap: 24px; padding: 0 18px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; background: none; padding: 12px 0; cursor: pointer; color: var(--muted); font-size: 15px; position: relative; }
 .tabs button.on { color: var(--ink); font-weight: 600; }
 .tabs button.on::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 18px; height: 3px; margin-left: -9px; border-radius: 2px; background: var(--red); }
 .month { padding: 8px 18px 0; margin: 0; }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; }
-.cell { position: relative; aspect-ratio: 3 / 4; background: linear-gradient(180deg, #fbefdc, #f6e6cc); overflow: hidden; color: var(--ink); }
-.cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cell .tx { display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; padding: 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-.cell .lk { position: absolute; inset-inline-start: 6px; bottom: 5px; color: #fff; font-size: 12px; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
-.cell .wait { position: absolute; top: 5px; inset-inline-start: 5px; background: rgba(183, 121, 31, .92); color: #fff; font-size: 11px; padding: 0 5px; border-radius: 4px; }
 .more { display: grid; place-items: center; padding: 14px; }
 .none { text-align: center; padding: 40px 0; }
 .stores { display: grid; gap: 8px; padding: 12px; }
@@ -245,28 +245,26 @@ watch(() => fx.dropped.length, () => {
 .rows small { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
 @media (min-width: 768px) {
   .person { padding-bottom: 40px; }
-  .ph-top { border-radius: 0 0 16px 16px; }
-  .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 6px 0; }
+  .ph-top { border-radius: 0 0 16px 16px; overflow: hidden; }
 }
-/* a computer: the card on the left, the posts beside it, as wide as the red bar */
+/* a computer: the card on the left with the cover on top, the days beside it */
 @media (min-width: 1024px) {
-  .ph-wrap { max-width: 1240px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .ph-wrap { max-width: 1060px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 300px minmax(0, 720px); justify-content: center; gap: 24px; align-items: start; }
   .ph-side { position: sticky; top: 16px; display: grid; gap: 10px; }
   .ph-back { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; text-decoration: none; justify-self: start; }
   .ph-back:hover { color: var(--red); }
-  .ph-top { background: var(--paper); color: var(--ink); border-radius: 16px; padding: 24px 20px 20px; box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
-  .who { flex-direction: column; text-align: center; padding: 0; max-width: none; }
-  .av { width: 96px; height: 96px; font-size: 38px; }
-  .nm { justify-items: center; }
-  .nm b { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
-  .nm small, .stats small { color: var(--muted); }
-  .stats { justify-content: center; padding: 18px 0 0; max-width: none; }
-  .stats span { justify-items: center; }
-  .mine { justify-content: center; flex-wrap: wrap; padding: 18px 0 0; max-width: none; }
-  .mine .btn { border-color: #d9c7ae; color: var(--ink); }
+  .ph-top { border-radius: 16px; padding: 0 0 20px; box-shadow: 0 3px 12px rgba(90, 40, 15, .08); overflow: visible; }
+  .ph-cover { border-radius: 16px 16px 0 0; }
+  .ph-cover > img { border-radius: inherit; }
+  .ph-cover::after { display: none; }
+  .av { inset-inline-end: auto; left: 50%; margin-left: -46px; bottom: -46px; width: 92px; height: 92px; }
+  [dir="rtl"] .av { left: auto; right: 50%; margin-left: 0; margin-right: -46px; }
+  .who { padding: 54px 20px 0; text-align: center; display: grid; gap: 6px; max-width: none; }
+  .who .nm { font-size: 20px; overflow-wrap: anywhere; }
+  .stats { justify-content: center; padding: 14px 0 0; max-width: none; }
+  .mine { justify-content: center; flex-wrap: wrap; padding: 16px 0 0; max-width: none; }
   .mine.acts .btn { color: var(--muted); }
   .ph-body { max-width: none; margin: 0; min-width: 0; }
   .tabs { background: none; padding: 0 2px; margin-bottom: 12px; }
-  .pgrid { padding: 0; }
 }
 </style>

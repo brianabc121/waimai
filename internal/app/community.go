@@ -392,6 +392,12 @@ type CommunityMe struct {
 	// AgeSaid is the age they said they are at least; Paused the platform's switch
 	AgeSaid int  `json:"age_said"`
 	Paused  bool `json:"paused,omitempty"`
+	// Bio and Cover are the line and the cover of their page
+	// (docs/PROFILE_MOMENTS_DESIGN.md §6.2); BioLeft how many more changes
+	// of the line the 7 days allow
+	Bio     string `json:"bio"`
+	Cover   string `json:"cover"`
+	BioLeft int    `json:"bio_left"`
 }
 
 const handleLetters = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -500,7 +506,14 @@ func (a *App) CommunityOf(ctx context.Context, customerID int64) (*CommunityMe, 
 	}
 	out := &CommunityMe{Handle: w.handle, Nickname: w.nickname, AgeOK: w.ageOK, RulesOK: w.rulesOK, HasOrder: w.hasOrder,
 		Muted: w.muted, Off: w.off, Level: w.level(rules), AgeMin: rules.AgeMin, AgeSaid: w.ageMin, Paused: rules.Paused}
-	err = a.DB.QueryRow(ctx, `SELECT avatar_at IS NOT NULL FROM customers WHERE id=$1`, customerID).Scan(&out.Avatar)
+	var bioAt *time.Time
+	var bioN int
+	err = a.DB.QueryRow(ctx, `SELECT c.avatar_at IS NOT NULL, p.bio, p.cover, p.bio_at, p.bio_n FROM customers c
+		JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).Scan(&out.Avatar, &out.Bio, &out.Cover, &bioAt, &bioN)
+	out.BioLeft = bioTimes
+	if bioAt != nil && time.Since(*bioAt) < bioDays*24*time.Hour {
+		out.BioLeft = max(bioTimes-bioN, 0)
+	}
 	return out, err
 }
 

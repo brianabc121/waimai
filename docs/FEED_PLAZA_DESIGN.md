@@ -6,6 +6,7 @@
 > - 所有国家默认开放顾客发言，没下过单也能发，前 3 条先审（PR #247）
 > - 按城市看改成看城市中心 100 公里内，见 [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)
 > - 广场分成动态、新闻、二手闲置、求职招聘几个频道（PR #244、#252）；电脑版见 [PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md)
+> - 第 9.1 节个人主页的三列方格换成朋友圈相册时间线，加主页封面和签名；群里点头像先出资料卡，见 [PROFILE_MOMENTS_DESIGN.md](PROFILE_MOMENTS_DESIGN.md)（PR #569）
 
 2026-11-30 · **brian 已确认：第 20 节 Q1–Q35 全部按推荐，要求全部落实**（2026-11-30 回“给我全部落实”）。按第 19 节分三批实现。
 

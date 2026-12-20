@@ -752,6 +752,9 @@ var imageRefs = [][2]string{
 	{"news_editors", "avatar"},
 	{"news_topics", "cover"},
 	{"service_staff", "photo"},
+	// a customer's cover: one of their own post photos (docs/PROFILE_MOMENTS_DESIGN.md
+	// §6.2), which the post photos' clean-up in moderation.go keeps too
+	{"community_profiles", "cover"},
 }
 
 // usedImageTokens is a query of the token of every picture in use, once per

@@ -16,6 +16,8 @@ import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import AssistBar from './AssistBar.vue'
 import OfficialBadge from '../im/OfficialBadge.vue'
+import OfficialCard from '../profile/OfficialCard.vue'
+import '../profile/pfStrings'
 import PresenceText from '../im/PresenceText.vue'
 import { clipView, currentClip } from '../../cardClip'
 import './chatpage.css'
@@ -71,6 +73,8 @@ async function goFound(id: string) { if (!(await pane.value?.highlight(id))) not
 // another message of the same conversation found, while it is open beside the list
 watch(() => route.query.find, f => { if (typeof f === 'string' && f && pane.value) void goFound(f) })
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
+// the picture opens the platform's card (docs/PROFILE_MOMENTS_DESIGN.md §5.4)
+const card = ref(false)
 </script>
 
 <template>
@@ -79,7 +83,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
       <button :aria-label="t('back')" data-testid="chat-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
       <a class="ch-who" :href="aboutPath('support', 0)" data-testid="chat-who" @click.prevent="showAbout(router, 'support', 0)">
-        <span class="ch-ava support" aria-hidden="true">{{ t('sp.ava') }}</span>
+        <span class="ch-ava support ch-tap" role="button" tabindex="0" :aria-label="t('pf.official_ava')" :title="t('pf.official_ava')" data-testid="chat-ava"
+          @click.stop.prevent="card = true" @keydown.enter.stop.prevent="card = true">{{ t('sp.ava') }}</span>
         <span class="ch-ttl"><span class="ch-name">{{ t('sp.title') }}<OfficialBadge /></span><small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small><small v-else-if="info?.presence || platform?.support_hours"><PresenceText :p="info?.presence" who="support" /><template v-if="info?.presence && platform?.support_hours"> · </template><template v-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</template></small></span>
       </a>
       <span class="right row"><button v-if="info?.thread_id" class="ch-call" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" data-testid="chat-find" @click="searching = !searching">
@@ -98,5 +103,6 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <div v-if="info.assist?.on" class="ch-tip" data-testid="chat-privacy">{{ t(info.assist.remember ? 'ast.privacy_mem_support' : 'ast.privacy') }}</div>
       </template>
     </ChatPane>
+    <OfficialCard v-if="card" :hours="platform?.support_hours" @close="card = false" />
   </div>
 </template>

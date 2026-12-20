@@ -25,17 +25,20 @@ const (
 
 var errPersonNotFound = Err(http.StatusNotFound, "PERSON_NOT_FOUND", "no such page")
 
-// PersonPage is a customer's page (§9.1).
+// PersonPage is a customer's page (§9.1), with the cover and the line about
+// themselves (docs/PROFILE_MOMENTS_DESIGN.md §6).
 type PersonPage struct {
 	Handle string `json:"handle"`
 	Name   string `json:"name"`
 	Avatar bool   `json:"avatar"`
 	City   string `json:"city,omitempty"`
+	Bio    string `json:"bio,omitempty"`
+	Cover  string `json:"cover,omitempty"`
 	Posts  int    `json:"posts"`
 	Likes  int    `json:"likes"`
 	// Selling: what they have up in the market (docs/SECONDHAND_JOBS_DESIGN.md §13)
 	Selling int `json:"selling"`
-	// Hidden: "TA 没有公开主页" (only their name and picture)
+	// Hidden: "TA 没有公开主页" (only their name and picture, the cover and the line)
 	Hidden bool `json:"hidden"`
 	// Visibility is the owner's choice, told to the owner and as "最近 30 天" to others
 	Visibility string     `json:"visibility"`
@@ -52,61 +55,25 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 	if offset < 0 || offset > 3000 {
 		return nil, ErrValidation("offset out of range")
 	}
-	var id int64
-	var vis string
-	var showCity, showStores, off bool
-	var plazaID int64
-	err := a.DB.QueryRow(ctx, `SELECT p.customer_id, p.visibility, p.show_city, p.show_stores, p.off_at IS NOT NULL, coalesce(p.plaza_id, 0)
-		FROM community_profiles p JOIN customers c ON c.id = p.customer_id WHERE p.handle=$1 AND c.closed_at IS NULL`, handle).
-		Scan(&id, &vis, &showCity, &showStores, &off, &plazaID)
-	if isNoRows(err) {
-		return nil, errPersonNotFound
-	}
+	s, err := a.seePerson(ctx, v, handle)
 	if err != nil {
 		return nil, err
 	}
-	faces, err := customerFaces(ctx, a.DB, []int64{id})
-	if err != nil {
-		return nil, err
-	}
-	f := faces[id]
-	out := &PersonPage{Handle: handle, Name: f.Name, Avatar: f.Avatar, Visibility: vis, Stores: []PostFace{}, Grid: []FeedPost{},
-		Mine: v.CustomerID == id}
-	var blockedBy bool
-	if v.CustomerID != 0 && !out.Mine {
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE customer_id=$1 AND blocked_id=$2),
-				EXISTS (SELECT 1 FROM customer_blocks WHERE customer_id=$2 AND blocked_id=$1)`, v.CustomerID, id).Scan(&out.Blocked, &blockedBy); err != nil {
-			return nil, err
-		}
-	}
-	if !out.Mine && !v.Platform && (vis == "self" || off || out.Blocked || blockedBy) {
-		out.Hidden = true
-		if !out.Mine {
-			out.Visibility = ""
-		}
+	out := &PersonPage{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Bio: s.bio, Cover: s.cover, Visibility: s.vis,
+		Stores: []PostFace{}, Grid: []FeedPost{}, Mine: s.mine, Blocked: s.blocked}
+	if s.hidden {
+		out.Hidden, out.Visibility = true, ""
 		return out, nil
 	}
-	window := ``
-	if vis == "month" && !out.Mine && !v.Platform {
-		window = ` AND p.publish_at > now() - interval '30 days'`
-	}
-	status := `p.status = 'published'`
-	if out.Mine {
-		status = `p.status IN ('published', 'checking', 'pending', 'folded')`
-	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+status+window, id).
+	id := s.id
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+s.status+s.window, id).
 		Scan(&out.Posts, &out.Likes); err != nil {
 		return nil, err
 	}
 	if out.Selling, err = sellingCount(ctx, a.DB, id); err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.customer_id=$1 AND `+status+window+`
-		ORDER BY p.publish_at DESC, p.id DESC LIMIT $2 OFFSET $3`, id, personPageSize+1, offset)
-	if err != nil {
-		return nil, err
-	}
-	ps, err := pgx.CollectRows(rows, scanPost)
+	ps, err := a.personPosts(ctx, s, personPageSize+1, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -117,24 +84,14 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 		return nil, err
 	}
 	out.Grid = postsOf(ps)
-	if showCity || out.Mine {
-		// the city of their latest post, else the one they last looked at
-		var latest int64
-		if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT plaza_id FROM posts WHERE customer_id=$1 AND plaza_id IS NOT NULL
-			AND status = 'published' ORDER BY id DESC LIMIT 1), $2)`, id, plazaID).Scan(&latest); err != nil {
+	if s.showCity || out.Mine {
+		if out.City, err = a.personCity(ctx, s, v.Lang); err != nil {
 			return nil, err
-		}
-		if latest != 0 {
-			if p, err := loadPlaza(ctx, a.DB, latest); err == nil {
-				out.City = p.nameIn(v.Lang)
-			} else if err != errPlazaNotFound {
-				return nil, err
-			}
 		}
 	}
 	// their own page shows them what is hidden from others, as the city
 	// (review 5b80f72 B24-27)
-	if showStores || out.Mine {
+	if s.showStores || out.Mine {
 		// "吃过的店": the brands of their last orders, by name only
 		rows, err := a.DB.Query(ctx, `SELECT o.brand_id FROM orders o JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
 			WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up')

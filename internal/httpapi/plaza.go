@@ -19,6 +19,10 @@ func (s *Server) plazaRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/plaza/cities", s.plazaCities)
 	api.GET("/plaza/:id/feed", s.plazaFeed)
 	api.GET("/people/:handle", s.personPage)
+	// tapping a picture (docs/PROFILE_MOMENTS_DESIGN.md §5, §6)
+	api.GET("/people/:handle/card", s.personCard)
+	api.GET("/stores/:slug/card", s.storeCard)
+	api.PUT("/customer/community/look", w, s.saveLook)
 	api.POST("/customer/posts", w, s.createCustomerPost)
 	api.PUT("/customer/posts/:id", w, s.editCustomerPost)
 	api.DELETE("/customer/posts/:id", w, s.deleteMyPost)
@@ -87,6 +91,26 @@ func (s *Server) postWhere(c *gin.Context) {
 
 func (s *Server) personPage(c *gin.Context) {
 	out, err := s.App.PersonPageOf(c, s.viewer(c), c.Param("handle"), offsetOf(c))
+	reply(c, out, err)
+}
+
+func (s *Server) personCard(c *gin.Context) {
+	out, err := s.App.PersonCardOf(c, s.viewer(c), c.Param("handle"), queryInt(c, "group"))
+	reply(c, out, err)
+}
+
+func (s *Server) storeCard(c *gin.Context) {
+	out, err := s.App.StoreCardOf(c, c.Param("slug"), queryInt(c, "brand"), s.viewer(c), position(c))
+	reply(c, out, err)
+}
+
+func (s *Server) saveLook(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.Look
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveLook(c, cu.ID, in)
 	reply(c, out, err)
 }
 
