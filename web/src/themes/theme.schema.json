@@ -63,7 +63,7 @@
         }
       }
     },
-    "migrate": { "type": "object", "description": "设置改名时旧设置怎么搬到新版本（MB14）" }
+    "migrate": { "type": "object", "maxProperties": 0, "description": "留空：旧设置怎么搬到新名字，平台现在不会搬（MB14，STORE_THEME_API.md 第 10 节）" }
   },
   "$defs": {
     "ownerTokens": { "type": "array", "uniqueItems": true, "items": { "enum": ["brand", "accent", "font", "radius", "density"] } },

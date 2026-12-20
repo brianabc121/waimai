@@ -17736,6 +17736,7 @@
  "ls.st.v.theme_as":"Como {names}: {look}",
  "ls.st.v.theme_hq":"La de la sede: {look}",
  "ls.st.why.kind":"la plantilla no está hecha para lo que vende esta tienda",
+ "ls.st.why.closed":"la plataforma no ha abierto esta plantilla a esta tienda",
  "tm.hq.lock":"Fijada por la sede",
  "tm.hq.suggest":"Sugerida por la sede",
  "tm.hq.lock_card":"La sede fija aquí la plantilla y los colores, no se pueden cambiar; los productos, la categoría y las imágenes de los bloques los sigues eligiendo tú.",

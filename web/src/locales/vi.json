@@ -17736,6 +17736,7 @@
  "ls.st.v.theme_as":"Như {names}: {look}",
  "ls.st.v.theme_hq":"Của tổng bộ: {look}",
  "ls.st.why.kind":"mẫu này không làm cho những gì cửa hàng bán",
+ "ls.st.why.closed":"nền tảng chưa mở mẫu này cho cửa hàng này",
  "tm.hq.lock":"Tổng bộ thống nhất",
  "tm.hq.suggest":"Tổng bộ gợi ý",
  "tm.hq.lock_card":"Tổng bộ đã thống nhất mẫu và màu ở đây, không đổi được; sản phẩm, danh mục và hình trong các khối vẫn do bạn chọn.",

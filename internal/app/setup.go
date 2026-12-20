@@ -36,6 +36,10 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	if err := a.startVault(context.Background(), cfg); err != nil {
 		return nil, err
 	}
+	// the templates this build carries (docs/STORE_THEME_DESIGN.md §11)
+	if err := a.SyncThemes(context.Background()); err != nil {
+		log.Printf("WARNING: store templates: this build's were not recorded, only classic is open: %v", err)
+	}
 	if err := a.migrateRelaySettings(context.Background()); err != nil {
 		log.Printf("WARNING: relay pool: the relay set up on the keys page was not moved to the pool: %v", err)
 	}

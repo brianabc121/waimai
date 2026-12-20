@@ -166,7 +166,7 @@ func TestStoreThemeOwner(t *testing.T) {
 	wantCode(t, err, "VALIDATION")
 
 	// the market: every template, with how many stores show it
-	market, err := a.ThemeMarket(ctx)
+	market, err := a.ThemeMarket(ctx, s.branchID)
 	noErr(t, err)
 	if len(market) != len(app.Themes) || market[0].Key != "classic" || market[0].Stores < 2 {
 		t.Fatalf("market %+v", market)
@@ -175,7 +175,7 @@ func TestStoreThemeOwner(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE store_themes SET published = jsonb_set(published, '{theme}', '"gone"')
 		WHERE branch_id=$1 AND brand_id=0 AND channel='delivery'`, s.branchID)
 	noErr(t, err)
-	again, err := a.ThemeMarket(ctx)
+	again, err := a.ThemeMarket(ctx, s.branchID)
 	noErr(t, err)
 	if again[0].Stores != market[0].Stores {
 		t.Fatalf("a template taken away: %d, then %d", market[0].Stores, again[0].Stores)
@@ -200,6 +200,11 @@ func TestStoreThemeKinds(t *testing.T) {
 	goodsOnly.Key, goodsOnly.Kinds = "goodsonly", []string{"goods"}
 	app.Themes = append(app.Themes, goodsOnly)
 	t.Cleanup(func() { app.Themes = app.Themes[:len(app.Themes)-1] })
+	// recorded with the build and listed by the platform (store_themes_review.go)
+	noErr(t, a.SyncThemes(ctx))
+	_, err := a.DB.Exec(ctx, `UPDATE themes SET state='listed' WHERE key='goodsonly'`)
+	noErr(t, err)
+	t.Cleanup(func() { _, _ = a.DB.Exec(context.Background(), `DELETE FROM themes WHERE key='goodsonly'`) })
 
 	fit, err := a.ThemeFitOf(ctx, s.branchID, 0)
 	noErr(t, err)

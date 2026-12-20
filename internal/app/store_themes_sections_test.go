@@ -53,7 +53,7 @@ func TestStoreThemeSections(t *testing.T) {
 	wantCode(t, save(app.ThemeLook{Theme: "starter"}), "VALIDATION")
 	app.SetThemeDev(true)
 	t.Cleanup(func() { app.SetThemeDev(false) })
-	market, err := a.ThemeMarket(ctx)
+	market, err := a.ThemeMarket(ctx, s.branchID)
 	noErr(t, err)
 	if len(market) != 2 || market[1].Key != "starter" || !market[1].Dev || len(market[1].Sections) != 4 {
 		t.Fatalf("the market on a test server: %+v", market)

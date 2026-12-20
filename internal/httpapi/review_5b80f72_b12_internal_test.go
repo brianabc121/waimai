@@ -89,6 +89,8 @@ func TestNginxLetsTheLargeUploadsThrough(t *testing.T) {
 		"/api/v1/customer/im/abc/video":                         app.RiderVideoMaxBytes,
 		"/api/v1/merchant/branches/7/support/voice":             app.RiderVoiceMaxBytes,
 		"/api/v1/customer/rider-chat/abc/video":                 app.RiderVideoMaxBytes,
+		"/api/v1/admin/themes/night/versions/1.0.0/report":      app.ThemeReportMaxBytes,
+		"/api/v1/admin/themes/night/versions/1.0.0/shot":        1,
 		"/api/v1/merchant/branches/7/image-imports/3/images/9":  1, // the picture read back: /api/
 		"/api/v1/merchant/branches/7/training/manuals/3/views":  1,
 		"/api/v1/merchant/branches/7/image-imports/3/apply":     1,

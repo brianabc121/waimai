@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"io"
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -20,7 +23,7 @@ func (s *Server) listStoreThemes(c *gin.Context) {
 		return
 	}
 	// the templates there are, with how many stores show each (the market)
-	market, err := s.App.ThemeMarket(c)
+	market, err := s.App.ThemeMarket(c, bid)
 	if err != nil {
 		fail(c, err)
 		return
@@ -152,4 +155,126 @@ func (s *Server) saveStorePictures(c *gin.Context) {
 		return
 	}
 	c.JSON(200, out)
+}
+
+// ---- the platform's review (docs/STORE_THEME_DESIGN.md §8.5, §8.6, §10) ----
+
+func (s *Server) themeAdminRoutes(admin *gin.RouterGroup) {
+	admin.GET("/themes", s.adminThemes)
+	admin.GET("/themes/:key", s.adminTheme)
+	admin.POST("/themes/:key/versions/:version/report", s.adminThemeReport)
+	admin.GET("/themes/:key/versions/:version/shot", s.adminThemeShot)
+	admin.POST("/themes/:key/versions/:version/review", s.adminReviewTheme)
+	admin.POST("/themes/:key/trial", s.adminTrialTheme)
+	admin.DELETE("/themes/:key/trial/:bid", s.adminEndTrial)
+	admin.POST("/themes/:key/:action", s.adminThemeAction)
+}
+
+func (s *Server) adminThemes(c *gin.Context) {
+	list, err := s.App.AdminThemes(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"themes": list, "checks": app.ThemeReviewChecks, "trial_days": app.ThemeTrialDays})
+}
+
+func (s *Server) adminTheme(c *gin.Context) {
+	d, err := s.App.AdminTheme(c, c.Param("key"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, d)
+}
+
+// adminThemeReport takes the report's zip as the raw request body: the
+// artifact CI keeps (theme-report), or make theme-check's folder zipped.
+func (s *Server) adminThemeReport(c *gin.Context) {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ThemeReportMaxBytes+1))
+	if err != nil || len(body) > app.ThemeReportMaxBytes {
+		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the report is larger than 80 MB"))
+		return
+	}
+	saved, err := s.App.AdminThemeReport(c, adminActor(c), c.Param("key"), c.Param("version"), body)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, saved)
+}
+
+func (s *Server) adminThemeShot(c *gin.Context) {
+	b, err := s.App.AdminThemeShot(c, c.Param("key"), c.Param("version"), c.Query("path"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, max-age=3600")
+	c.Data(200, "image/jpeg", b)
+}
+
+func (s *Server) adminReviewTheme(c *gin.Context) {
+	var in app.ThemeReviewInput
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.AdminReviewTheme(c, adminActor(c), c.Param("key"), c.Param("version"), in); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
+}
+
+func (s *Server) adminTrialTheme(c *gin.Context) {
+	var in struct {
+		BranchIDs []int64 `json:"branch_ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.AdminTrialTheme(c, adminActor(c), c.Param("key"), in.BranchIDs); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
+}
+
+func (s *Server) adminEndTrial(c *gin.Context) {
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	if err := s.App.AdminEndTrial(c, adminActor(c), c.Param("key"), bid); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
+}
+
+// adminThemeAction lists a template, blocks it ({reason}) or unblocks it.
+func (s *Server) adminThemeAction(c *gin.Context) {
+	key, actor := c.Param("key"), adminActor(c)
+	var err error
+	switch c.Param("action") {
+	case "list":
+		err = s.App.AdminListTheme(c, actor, key)
+	case "block":
+		var in struct {
+			Reason string `json:"reason"`
+		}
+		if !bind(c, &in) {
+			return
+		}
+		err = s.App.AdminBlockTheme(c, actor, key, in.Reason)
+	case "unblock":
+		err = s.App.AdminUnblockTheme(c, actor, key)
+	default:
+		err = app.ErrNotFound
+	}
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
 }
