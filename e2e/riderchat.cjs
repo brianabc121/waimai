@@ -359,6 +359,7 @@ await boss.screenshot({ path: `${SHOTS}/rider-chats-store.png` })
 // nothing open: three numbers on the empty side
 await boss.goto(BASE + '/merchant/rider-chats')
 await boss.locator(tid('rcd-welcome')).waitFor()
+await boss.locator(tid('rcd-tile-active')).waitFor() // the numbers are read after the page shows
 expect(await boss.locator(`${tid('rcd-welcome')} .dk-tile`).count() === 3, 'the empty side has three numbers')
 step('the owner opened the conversation from the order and read it; there is nowhere to write, and an order taker has no access')
 
