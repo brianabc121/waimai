@@ -39,12 +39,20 @@ function watchCats() {
   }, { rootMargin: '-80px 0px -66% 0px' })
   document.querySelectorAll('.gl-shelf [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 }
+// keeps the chip of the category in view by scrolling its own row only:
+// scrollIntoView would also move where Tab starts (Chrome 153) and the page
+function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null | undefined) {
+  if (!row || !chip) return
+  const r = row.getBoundingClientRect(), c = chip.getBoundingClientRect()
+  if (c.left < r.left) row.scrollLeft -= r.left - c.left + 8
+  else if (c.right > r.right) row.scrollLeft += c.right - r.right + 8
+}
 onMounted(watchCats)
 watch(shown, () => nextTick(watchCats))
 onBeforeUnmount(() => seen?.disconnect())
 watch(current, id => {
   const chip = row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)
-  chip?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  showChip(row.value, chip)
 })
 </script>
 

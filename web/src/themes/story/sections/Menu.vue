@@ -15,6 +15,14 @@ function go(id: number) {
 }
 onShowCategory(id => nextTick(() => go(id)))
 let seen: IntersectionObserver | null = null
+// keeps the chip of the category in view by scrolling its own row only:
+// scrollIntoView would also move where Tab starts (Chrome 153) and the page
+function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null | undefined) {
+  if (!row || !chip) return
+  const r = row.getBoundingClientRect(), c = chip.getBoundingClientRect()
+  if (c.left < r.left) row.scrollLeft -= r.left - c.left + 8
+  else if (c.right > r.right) row.scrollLeft += c.right - r.right + 8
+}
 onMounted(() => {
   current.value = catalog.categories[0]?.id ?? 0
   if (typeof IntersectionObserver === 'undefined') return
@@ -22,7 +30,7 @@ onMounted(() => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (!hit) return
     current.value = Number((hit.target as HTMLElement).dataset.id)
-    row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${current.value}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    showChip(row.value, row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${current.value}"]`))
   }, { rootMargin: '-130px 0px -65% 0px' })
   document.querySelectorAll('.sy-menu [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 })

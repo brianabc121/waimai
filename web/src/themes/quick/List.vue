@@ -62,6 +62,14 @@ function go(id: number) {
   document.getElementById('qk-cat-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 onShowCategory(id => { q.value = ''; nextTick(() => go(id)) })
+// keeps the chip of the category in view by scrolling its own row only:
+// scrollIntoView would also move where Tab starts (Chrome 153) and the page
+function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null | undefined) {
+  if (!row || !chip) return
+  const r = row.getBoundingClientRect(), c = chip.getBoundingClientRect()
+  if (c.left < r.left) row.scrollLeft -= r.left - c.left + 8
+  else if (c.right > r.right) row.scrollLeft += c.right - r.right + 8
+}
 let seen: IntersectionObserver | null = null
 function watchCats() {
   seen?.disconnect()
@@ -75,7 +83,7 @@ function watchCats() {
 onMounted(() => { current.value = catalog.categories[0]?.id ?? 0; watchCats() })
 watch(shown, () => nextTick(watchCats))
 onBeforeUnmount(() => seen?.disconnect())
-watch(current, id => tabs.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+watch(current, id => showChip(tabs.value, tabs.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)))
 </script>
 
 <template>
