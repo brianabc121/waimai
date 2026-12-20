@@ -29,6 +29,7 @@ import StickerPanel from '../chat/StickerPanel.vue'
 import StickerSuggest from '../chat/StickerSuggest.vue'
 import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
+import GroupShare from './GroupShare.vue'
 import '../chat/chatpage.css'
 import '../chat/chatpane.css'
 import '../im/im.css'
@@ -554,6 +555,10 @@ async function unhide(handle?: string) {
   } catch (e) { notice.value = groupError(e) }
 }
 function reportGroup() { info.value = false; reporting.value = { seq: 0, title: t('grp.report_group_title') } }
+// 群二维码 (2026-12-20): a member passes the group's QR card on; those who join by it come as shared
+const sharing = ref(false)
+const canShareGroup = computed(() => !!view.value?.me.member && view.value.group.status === 'active' && !!view.value.code)
+function openShare() { info.value = false; sharing.value = true }
 
 // ---- showing ----
 // the days and the runs of one sender (§6.3)
@@ -699,6 +704,11 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
             <span class="gc-logo"><img v-if="view.group.brand.logo" :src="view.group.brand.logo" alt="" /><i v-else>{{ [...view.group.brand.name][0] }}</i><b>{{ t('grp.mark') }}</b></span>
             <span><b>{{ view.group.name }}</b><small>{{ t('grp.members', { n: view.group.members }) }} · {{ speakLine(view.group.speak) }}</small></span>
           </div>
+          <button v-if="canShareGroup" type="button" class="gc-share-row" data-testid="gc-share" @click="openShare">
+            <span class="gc-share-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><path d="M14 14h2v2M20 14v.01M18 18h2v2M14 20h2M17 17v.01" /></svg></span>
+            <span class="gc-share-txt"><b>{{ t('grp.share') }}</b><small>{{ t('grp.share_h') }}</small></span>
+            <span class="gc-share-go rtl-flip" aria-hidden="true">›</span>
+          </button>
           <template v-if="view.group.intro"><h4>{{ t('grp.intro') }}</h4><p>{{ view.group.intro }}</p></template>
           <template v-if="view.notice"><h4>{{ t('grp.notice') }}</h4><p>{{ view.notice.text }}</p></template>
           <h4>{{ t('grp.my_name') }}</h4>
@@ -740,6 +750,9 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <PhotoSend v-if="photos && view" :files="photos" :to="view.group.name" @close="photos = null" @send="sendPhotos" />
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" :title="view?.group.name" @close="picAt = -1" @locate="locate" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="side" :send="canSend" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
+    <GroupShare v-if="sharing && view && canShareGroup" :brand="view.group.brand.name" :logo="view.group.brand.logo" :group="view.group.name"
+      :line="t('grp.entry_members', { n: view.group.members })" :gift="view.join_gift ? couponTitle(view.join_gift, view.join_gift.currency) : ''"
+      :codes="[{ code: view.code, label: '', hint: '' }]" from="share" @close="sharing = false" />
     <GroupReport v-if="reporting" :title="reporting.title" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
     <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="canReact(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="canAnswer(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
       :recall="recallable(msgMenu.m)" :items="menuItems(msgMenu.m)"
@@ -791,6 +804,10 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 .gc-logo b { position: absolute; inset-inline-end: -4px; bottom: -4px; background: var(--gold); color: var(--red); font-size: 10px; padding: 0 4px; border-radius: 5px; }
 .gc-rules { margin: 0; padding-inline-start: 20px; color: var(--muted); }
 .gc-switch { padding: 6px 0; }
+.gc-share-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: start; border: 1px solid var(--line); background: var(--paper, #fffaf2); border-radius: 12px; padding: 10px 12px; font: inherit; color: var(--ink); cursor: pointer; margin-top: 4px; }
+.gc-share-ic { width: 38px; height: 38px; border-radius: 10px; background: var(--red); color: #fff; display: grid; place-items: center; flex: none; }
+.gc-share-txt { flex: 1; min-width: 0; display: grid; gap: 1px; } .gc-share-txt small { color: var(--muted); font-size: 12px; }
+.gc-share-go { color: var(--muted); font-size: 20px; line-height: 1; }
 .gc-leave { color: #b42318; border-color: #f0c4bd; margin-top: 6px; }
 .gc-gate .row { gap: 8px; }
 .gc-gate .field { display: grid; gap: 4px; } .gc-gate .field input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }

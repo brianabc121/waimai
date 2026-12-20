@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The line icons of the store's message pages (deskpage.css .dk-*),
 // drawn as in docs/mockups/customer-messages-screens.
-withDefaults(defineProps<{ name: 'dots' | 'bolt' | 'bell' | 'gear' | 'chat' | 'back' | 'user' | 'ban' | 'flag'; size?: number }>(), { size: 16 })
+withDefaults(defineProps<{ name: 'dots' | 'bolt' | 'bell' | 'gear' | 'chat' | 'back' | 'user' | 'ban' | 'flag' | 'qr'; size?: number }>(), { size: 16 })
 const WIDTH: Record<string, number> = { dots: 2.6, chat: 1.7, back: 2.4 }
 </script>
 
@@ -16,5 +16,6 @@ const WIDTH: Record<string, number> = { dots: 2.6, chat: 1.7, back: 2.4 }
     <template v-else-if="name === 'user'"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></template>
     <template v-else-if="name === 'ban'"><circle cx="12" cy="12" r="8.5" /><path d="m6 6 12 12" /></template>
     <path v-else-if="name === 'flag'" d="M5 21V4h11l-2 4 2 4H5" />
+    <template v-else-if="name === 'qr'"><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><path d="M14 14h2v2M20 14v.01M18 18h2v2M14 20h2M17 17v.01" /></template>
   </svg>
 </template>
