@@ -1068,6 +1068,98 @@ func TestStoreThemesOverHTTP(t *testing.T) {
 	}
 }
 
+// TestStoreThemeOwnerOverHTTP covers the owner's side of templates
+// (docs/STORE_THEME_DESIGN.md §7): the check before publishing, a link to
+// look first, the looks published before, how well templates fit and the
+// market's count of stores.
+func TestStoreThemeOwnerOverHTTP(t *testing.T) {
+	f1, f2 := newFixture(t), newFixture(t)
+	bid := "/merchant/branches/" + fmt.Sprint(f1.branchID)
+	b1 := bid + "/themes"
+	owner, cashier, other := login(t, f1.owner), login(t, f1.cashier), login(t, f2.owner)
+	guest := newClient(t)
+	page := func(q string) map[string]any {
+		t.Helper()
+		return guest.want(200, "", "GET", "/stores/"+f1.slug+q, nil)
+	}
+	yellow := map[string]any{"theme": "classic", "tokens": map[string]any{"brand": "#ffd43b"}}
+
+	// the market counts the stores showing each template
+	if th := owner.want(200, "", "GET", b1, nil)["themes"].([]any)[0].(map[string]any); th["key"] != "classic" || th["stores"].(float64) < 1 ||
+		th["fonts"] == nil || th["kinds"] == nil {
+		t.Fatalf("the market: %v", th)
+	}
+
+	// the check before publishing
+	cashier.want(403, "FORBIDDEN", "POST", b1+"/delivery/check", yellow)
+	other.want(404, "NOT_FOUND", "POST", b1+"/delivery/check", yellow)
+	owner.want(422, "VALIDATION", "POST", b1+"/delivery/check", map[string]any{"theme": "classic", "tokens": map[string]any{"bg": "#000000"}})
+	chk := owner.want(200, "", "POST", b1+"/delivery/check", yellow)
+	found := chk["findings"].([]any)
+	if chk["ok"] != false || len(found) != 2 || found[0].(map[string]any)["token"] != "brand" || chk["fit"].(map[string]any)["items"].(float64) < 1 {
+		t.Fatalf("checked: %v", chk)
+	}
+	better := found[0].(map[string]any)["suggest"].(string)
+	owner.want(200, "", "PUT", b1+"/delivery", yellow)
+	refused := owner.want(422, "THEME_CONTRAST", "POST", b1+"/delivery/publish", map[string]any{})
+	if d := refused["error"].(map[string]any)["details"].([]any); len(d) != 2 || d[0].(map[string]any)["suggest"] != better {
+		t.Fatalf("refused: %v", refused)
+	}
+	owner.want(200, "", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "tokens": map[string]any{"brand": better}})
+	owner.want(200, "", "POST", b1+"/delivery/publish", map[string]any{})
+	if th := page("")["theme"].(map[string]any); th["tokens"].(map[string]any)["brand"] != better {
+		t.Fatalf("published %v", th)
+	}
+
+	// a link to look first: only its page, and only as long as it works
+	cashier.want(403, "FORBIDDEN", "POST", b1+"/delivery/preview", yellow)
+	pv := owner.want(200, "", "POST", b1+"/delivery/preview", map[string]any{"theme": "classic", "preset": "violet"})
+	if pv["slug"] != f1.slug || pv["token"] == "" || pv["expires_at"] == nil {
+		t.Fatalf("preview: %v", pv)
+	}
+	tok := pv["token"].(string)
+	sf := page("?preview=" + tok)
+	if sf["preview"] != "on" || sf["theme"].(map[string]any)["preset"] != "violet" {
+		t.Fatalf("the previewed page: %v %v", sf["preview"], sf["theme"])
+	}
+	if sf := page(""); sf["preview"] != nil || sf["theme"].(map[string]any)["preset"] != "orange" {
+		t.Fatalf("guests saw the preview: %v", sf["theme"])
+	}
+	if sf := page("?preview=" + tok + "&channel=qr"); sf["preview"] != "expired" || sf["theme"].(map[string]any)["preset"] != "orange" {
+		t.Fatalf("another channel's page: %v", sf["preview"])
+	}
+	if sf := guest.want(200, "", "GET", "/stores/"+f2.slug+"?preview="+tok, nil); sf["preview"] != "expired" {
+		t.Fatalf("another store's page: %v", sf["preview"])
+	}
+
+	// the looks published before, and going back
+	cashier.want(403, "FORBIDDEN", "GET", b1+"/delivery/history", nil)
+	hist := owner.want(200, "", "GET", b1+"/delivery/history", nil)["history"].([]any)
+	if len(hist) != 1 || hist[0].(map[string]any)["by"] != "O" {
+		t.Fatalf("history: %v", hist)
+	}
+	first := fmt.Sprint(int64(hist[0].(map[string]any)["id"].(float64)))
+	owner.want(200, "", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "preset": "teal"})
+	owner.want(200, "", "POST", b1+"/delivery/publish", map[string]any{})
+	other.want(404, "NOT_FOUND", "POST", b1+"/delivery/history/"+first+"/restore", map[string]any{})
+	cashier.want(403, "FORBIDDEN", "POST", b1+"/delivery/history/"+first+"/restore", map[string]any{})
+	owner.want(404, "NOT_FOUND", "POST", b1+"/qr/history/"+first+"/restore", map[string]any{})
+	owner.want(200, "", "POST", b1+"/delivery/history/"+first+"/restore", map[string]any{})
+	if th := page("")["theme"].(map[string]any); th["preset"] != "orange" || th["tokens"].(map[string]any)["brand"] != better {
+		t.Fatalf("went back to %v", th)
+	}
+	if h := owner.want(200, "", "GET", b1+"/delivery/history", nil)["history"].([]any); len(h) != 3 ||
+		fmt.Sprint(h[0].(map[string]any)["restored_from"]) != first {
+		t.Fatalf("history after going back: %v", h)
+	}
+
+	// what the store has for templates to show
+	cashier.want(403, "FORBIDDEN", "GET", bid+"/theme-fit", nil)
+	if fit := owner.want(200, "", "GET", bid+"/theme-fit", nil); fit["items"].(float64) < 1 || fit["slug"] != f1.slug {
+		t.Fatalf("fit: %v", fit)
+	}
+}
+
 // TestMapZonesOverHTTP covers who may change the delivery map and what the
 // customer side gets to see.
 func TestMapZonesOverHTTP(t *testing.T) {

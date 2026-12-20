@@ -80,10 +80,13 @@ export function contrast(a, b) {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
   return (x + 0.05) / (y + 0.05)
 }
-// MB11: text on the page and on cards at 4.5:1; the main colour's buttons and
-// the main colour on cards (prices, icons, borders: bold or large) at 3:1
-const PAIRS = [['ink', 'bg', 4.5], ['ink', 'surface', 4.5], ['muted', 'bg', 4.5], ['muted', 'surface', 4.5],
-  ['on_brand', 'brand', 3], ['brand', 'surface', 3]]
+// MB11: text on the page and on cards at 4.5:1, the accent colour too (the
+// offers' small tags are written in it); the main colour's buttons and the
+// main colour on cards (prices, icons, borders: bold or large) at 3:1. The
+// platform checks the same pairs before an owner's colours go live
+// (internal/app/store_themes_owner.go themePairs).
+export const PAIRS = [['ink', 'bg', 4.5], ['ink', 'surface', 4.5], ['muted', 'bg', 4.5], ['muted', 'surface', 4.5],
+  ['on_brand', 'brand', 3], ['brand', 'surface', 3], ['accent', 'surface', 4.5]]
 
 // a PNG's size from its header
 function pngSize(file) {

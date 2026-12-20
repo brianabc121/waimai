@@ -1,6 +1,6 @@
 # 店铺模板接口规范（模板接口 v1）· v1.0
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
 > 还没做：测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）；店主改区块（第二批）
 
@@ -300,7 +300,7 @@ web/src/themes/<key>/
 ```json
 { "key": "default", "name": { "zh": "默认", "en": "Default" },
   "tokens": { "bg": "#f7f5f2", "surface": "#ffffff", "ink": "#22201d", "muted": "#615b55", "line": "#e8e2da",
-              "brand": "#b4432a", "on_brand": "#ffffff", "accent": "#d98c2b", "radius": 12, "font": "system", "density": "normal" } }
+              "brand": "#b4432a", "on_brand": "#ffffff", "accent": "#a35f12", "radius": 12, "font": "system", "density": "normal" } }
 ```
 
 11 个变量都要有：颜色写 `#rrggbb`，`radius` 是 0–32 的数字，`font` 是字体组，`density` 是 `compact`、`normal`、`airy`。
@@ -315,6 +315,9 @@ web/src/themes/<key>/
 | `muted` / `bg`、`muted` / `surface` | 4.5 : 1 | 辅助文字也要读得清 |
 | `on_brand` / `brand` | 3 : 1 | 主色按钮上的字（粗字、大字） |
 | `brand` / `surface` | 3 : 1 | 卡片上的价格、图标、描边按钮 |
+| `accent` / `surface` | 4.5 : 1 | 点缀色写活动的小标签（`<HmDealTag>`，11px） |
+
+店主在装修页可以在配色方案上改主色（`brand`）和点缀色（`accent`）、字体组（`theme.json` 的 `fonts` 里选）、圆角（0–32）、疏密，平台发布前按同一张表查（`internal/app/store_themes_owner.go` 的 `themePairs`），不够不让发布、给最近的合格颜色。所以模板只用变量，不要假设主色是深色还是浅色。
 
 ### 6.4 `strings.json`
 
@@ -365,7 +368,7 @@ web/src/themes/<key>/
 
 | 接口 | 级别 | SDK | 说明 |
 |---|---|---|---|
-| `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` `useFeed` `useStoredOffer` `useSettings` `useTokens` | 参数 `?lang` `?brand` `?service=dine_in` `?try` `?channel=delivery\|qr\|ipad`；`branch` 只给顾客字段，带 `logo`、`cover`、`theme`（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.1 节） |
+| `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` `useFeed` `useStoredOffer` `useSettings` `useTokens` | 参数 `?lang` `?brand` `?service=dine_in` `?try` `?channel=delivery\|qr\|ipad` `?preview`；`branch` 只给顾客字段，带 `logo`、`cover`、`theme`（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.1 节）；`theme.tokens` 是配色方案加店主改的；带店主的预览链接 `?preview=` 时 `theme` 换成预览的样子、`preview` 是 `on`（链接过期或不是这家店这个渠道的是 `expired`，`theme` 照旧），外壳负责标“预览” |
 | `GET /images/{token}`、`/media/{token}`、`/media/{token}/poster` | 必用 | `<HmImg>` `<HmMedia>` | 图片、视频、视频封面 |
 | `GET /table-sessions/current`、`…/events` | 必用（扫码、平板） | `useTable` `<HmBill>` | 桌台、已点、厨房进度（外壳 `TableShell` 读，实时推送） |
 | `GET /stores/{slug}/reviews?filter&offset` | 推荐 | `<HmReviews>` | 返回 `{summary, reviews, more}` |

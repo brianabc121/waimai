@@ -1,8 +1,8 @@
 # 店铺模板市场：像 WordPress 主题一样换店铺页 · 设计方案 v0.1
 
-> **状态（2026-12-20）：部分落实** · 方案 PR #553；brian 2026-12-20 选“全部按推荐落实”（Q1–Q16 全 A），分四批落实 · 第一批上 PR #554（`store_themes` 换掉 `channel_templates`、头像封面挪到店铺资料、`/stores/:slug` 只给顾客字段 + `theme`）· 第一批中 PR #555（模板 SDK `@hm/theme`、店铺页拆成外壳 `StoreShell` + 经典模板、退回经典）· 第一批下 PR #556（扫码点单和平板也走外壳 + 模板、`make theme-check` 第一关、入门模板 `starter` 和 `make theme-new`、[STORE_THEME_API.md](STORE_THEME_API.md) 定稿 v1.0），第一批完成，见第 17 节 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：部分落实** · 方案 PR #553；brian 2026-12-20 选“全部按推荐落实”（Q1–Q16 全 A），分四批落实 · 第一批上 PR #554（`store_themes` 换掉 `channel_templates`、头像封面挪到店铺资料、`/stores/:slug` 只给顾客字段 + `theme`）· 第一批中 PR #555（模板 SDK `@hm/theme`、店铺页拆成外壳 `StoreShell` + 经典模板、退回经典）· 第一批下 PR #556（扫码点单和平板也走外壳 + 模板、`make theme-check` 第一关、入门模板 `starter` 和 `make theme-new`、[STORE_THEME_API.md](STORE_THEME_API.md) 定稿 v1.0），第一批完成 · 第二批上 PR #557（店主改配色、发布前检查、版本记录和退回、预览链接、适合你吗、市场用量的接口），见第 17 节 · 全部文档见[总目录](README.md)
 >
-> 还没做：第二批（店主端：模板市场、预览、配色和设置、发布）、第三批（测试店、渲染测试、质量分、截图墙、平台审核和试用、上线后自动退回统计）、第四批（新模板）
+> 还没做：第二批中下（店主的“模板”页、总部统一和锁定）、第三批（测试店、渲染测试、质量分、截图墙、平台审核和试用、上线后自动退回统计）、第四批（新模板）
 
 brian 的要求（2026-12-20）：
 
@@ -490,3 +490,17 @@ web/src/themes/gallery/
 - **接口规范定稿 v1.0**（[STORE_THEME_API.md](STORE_THEME_API.md) 第 4–7、9 节照代码重写）。和草稿不一样的：评价、领券、粉丝群、分店、招聘、预约第一版没有数据函数，用平台现成的块（以后 1.x 加）；动作没有 `call`、`chat`、`openReviews`、`switchOutlet`、`myOrders`、`go` 等，用 `<HmLink>`、`pickOutlet()` 和块代替；`useCart().add(id)` 收编号、买不了的不加（不抛错），`open` 是“开着没有”、`show()` 才是打开；`useCustomer()` 不给昵称；`<HmCartBar>` 只有 `bottom`、`side`；设置第一版平台只认 `select`；区块第二批。
 - **规矩**：AGENTS.md 加一条“新增或改模板必须 `make theme-check` 全过，PR 写‘模板检查’一节”；PR 模板加“模板检查”一节。
 - **金额**：桌台这一轮的合计原来在 `DineMenu.vue` 里逐行加，现在外壳用 `web/src/cartSums.ts`（活动空、配送费 0），数一样（加了手算测试：169 × 2 + 99 = 437，菜单里没了的那行不算）；送厨房的 `expected_total` 还是这个数，后端报价、下单不动，`make pricing-check` 照跑。不涉及余额。
+
+### 17.4 第二批上（店主端的接口：改配色、发布前检查、版本记录和退回、预览链接、适合你吗、市场用量；迁移 00313）
+
+第二批拆三个 PR：上（这一个，后端）、中（店主的“模板”页，12 种语言）、下（总部统一选模板和锁定）。
+
+- **改配色（第 7.3 节）**：样子 JSON 加 `tokens`（只存店主改了的）：主色 `brand`、点缀色 `accent`（`#rrggbb`，存小写）、字体组 `font`（只能选模板 `theme.json` 的 `fonts` 里有的）、圆角 `radius`（0–32 整数，和配色方案一样）、疏密 `density`（`compact` / `normal` / `airy`）。底色、正文、分割线、主色上的字是模板的，不让改（Q15）。顾客拿到的 `theme.tokens` = 配色方案 + 店主改的。平台登记 `ThemeDef` 加了 `kinds`、`fit`、`needs`、`fonts`，`TestThemesMatchTheirFiles` 一起对。
+- **发布前检查（第 7.4 节）**：`POST …/themes/{channel}/check`（带样子）回 `{ok, findings, fit}`。对比度不够（MB11，和 `make theme-check` 同一张表）的 `block`，写哪个颜色（主色或点缀色）对着什么、现在几比几、要几比几，再给**最近的合格颜色**：同一个颜色往黑或往白每次 1% 地调，哪边先合格用哪边（一样就先深），所以色相不变。发布（含退回）时后端再查一遍，不够回 422 `THEME_CONTRAST`，`details` 就是这些。模板要的数据不够（`needs`：商品图、商品数、物料、店铺介绍）只提醒。“必须显示的东西有没有被挡住”要渲染，放第三批。
+- **我定的**：对比度表加一行 `accent` 对 `surface` 至少 **4.5:1**——活动小标签（`<HmDealTag>`，11px 字）用点缀色写字。入门模板的点缀色因此从 `#d98c2b`（2.71）改成 `#a35f12`（5.00），截图里看不出差别没重截；经典的 `#c2410c` 是 5.18，不用改。
+- **版本记录和退回**：新表 `store_theme_history`，每次发布存一份（谁、什么时候、样子；退回的记 `restored_from`），每个门店 × 品牌 × 渠道留最近 20 次。`GET …/themes/{channel}/history` 最新的在前（第一条就是正在用的），`POST …/themes/{channel}/history/{id}/restore` 把那一份再发布一次（也是新的一条），**草稿不动**（我定的：退回不该把正在改的丢了）；平台已经没有那套模板、版本或配色的回 409 `THEME_GONE`。“谁”显示员工的名字。
+- **预览链接（第 7.2 节）**：方案写“不写库、签名链接”，但样子以后带区块会有一两 KB，放进链接里二维码太密、手机扫不出来，所以存进新表 `store_theme_previews`（随机 16 字节的口令、门店、品牌、渠道、样子、1 小时过期，建新的时顺手删过期的）。`POST …/themes/{channel}/preview`（带样子）回 `{token, expires_at, slug, channel}`；顾客的 `GET /stores/{slug}?preview=口令` 只有这家店（这个品牌）、这个渠道、没过期才换成预览的样子并回 `preview: "on"`，否则照旧给发布的样子、`preview: "expired"`。顾客看到的不变。外壳标“预览”和扫码预览的地址放第二批中（扫码和平板的预览页一起做）。
+- **适合你吗**：`GET /merchant/branches/{bid}/theme-fit?brand=` 回这个品牌顾客看得到的商品数、带图的、分类数、物料数（只有主品牌有物料）、有没有介绍、最长商品名几个字、有没有头像封面、业态和网址 `slug`；检查也带上它。
+- **市场用量**：`GET …/themes` 的 `themes` 每套加 `stores`：开着的店里外卖页（门店本身）正在用这套的有几家；没发布过的和用了平台已经下架的模板的算经典。方案写的单独接口 `GET /merchant/theme-market` 没加，市场和“正在用”同一页、同一次读。
+- **权限**：都照 `store.design`；`theme-fit` 加进开放接口的“不碰顾客联系方式”清单。
+- **金额和余额**：不碰。

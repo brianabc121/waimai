@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -27,12 +28,16 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 		ChannelDefault map[string]string `json:"channel_default"`
 	}
 	type manifest struct {
-		Key      string    `json:"key"`
-		Version  string    `json:"version"`
-		Builtin  bool      `json:"builtin"`
-		Channels []string  `json:"channels"`
-		Presets  []string  `json:"presets"`
-		Settings []setting `json:"settings"`
+		Key      string     `json:"key"`
+		Version  string     `json:"version"`
+		Builtin  bool       `json:"builtin"`
+		Channels []string   `json:"channels"`
+		Kinds    []string   `json:"kinds"`
+		Fit      []string   `json:"fit"`
+		Needs    ThemeNeeds `json:"needs"`
+		Fonts    []string   `json:"fonts"`
+		Presets  []string   `json:"presets"`
+		Settings []setting  `json:"settings"`
 	}
 	read := func(path string, v any) {
 		t.Helper()
@@ -81,6 +86,12 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 		if !reflect.DeepEqual(def.Channels, m.Channels) {
 			t.Errorf("%s: channels %v, Themes has %v", m.Key, m.Channels, def.Channels)
 		}
+		if !reflect.DeepEqual(def.Kinds, m.Kinds) || !reflect.DeepEqual(norm(def.Fit), norm(m.Fit)) || def.Needs != m.Needs {
+			t.Errorf("%s: kinds %v fit %v needs %+v, Themes has %v %v %+v", m.Key, m.Kinds, m.Fit, m.Needs, def.Kinds, def.Fit, def.Needs)
+		}
+		if !reflect.DeepEqual(def.Fonts, m.Fonts) {
+			t.Errorf("%s: fonts %v, Themes has %v", m.Key, m.Fonts, def.Fonts)
+		}
 		var keys []string
 		for _, p := range def.Presets {
 			keys = append(keys, p.Key)
@@ -99,6 +110,14 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 			}
 			if !reflect.DeepEqual(norm(f.Tokens), norm(p.Tokens)) {
 				t.Errorf("%s preset %s: tokens %v, Themes has %v", m.Key, p.Key, f.Tokens, p.Tokens)
+			}
+			// what make theme-check holds the files to, the platform holds an
+			// owner's colours to before they go live (MB11)
+			if found := contrastFindings(p.Tokens); len(found) > 0 {
+				t.Errorf("%s preset %s: colours too close %+v", m.Key, p.Key, found)
+			}
+			if font, _ := p.Tokens["font"].(string); !slices.Contains(def.Fonts, font) {
+				t.Errorf("%s preset %s: font %q is not one of %v", m.Key, p.Key, font, def.Fonts)
 			}
 		}
 		if len(def.Settings) != len(m.Settings) {
