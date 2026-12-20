@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>订单详情“改资料”移进卡片 · 效果图</title>
+<link rel="stylesheet" href="edit.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 订单详情弹窗“改资料”移进卡片、改动记录放进改资料弹窗 · 效果图原型。?s=1..6 每一张图。
+// 第 1 张用 brian 2026-12-20 发来的截图（ask.png）和本地真实截图（now-sheet.png、now-log.png）；其余是示意，数据照 brian 截图里那张 MAK000002。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  print: (s = 16) => sv('<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>', s, 1.9),
+  copy: (s = 13) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 1.9),
+  pin: (s = 14) => sv('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', s, 2),
+  user: (s = 14) => sv('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', s, 2),
+  note: (s = 14) => sv('<path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/>', s, 1.9),
+  edit: (s = 12) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2.2),
+  hist: (s = 12) => sv('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>', s, 2.2),
+  check: (s = 11) => sv('<path d="m5 12.5 4.5 4.5L19 7"/>', s, 3),
+  chat: (s = 13) => sv('<path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.5z"/>', s, 1.9),
+  out: (s = 11) => sv('<path d="M7 17 17 7M9 7h8v8"/>', s, 2.4),
+  dots: (s = 16) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.4),
+  down: (s = 13) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.2),
+  up: (s = 13) => sv('<path d="m6 15 6-6 6 6"/>', s, 2.2),
+  lock: (s = 12) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2),
+  wifi: (s = 14) => sv('<path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0"/><path d="M12 19h.01"/>', s, 2.2),
+}
+const mk = (n, style, g = true) => `<i class="mk${g ? ' g' : ''}" style="${style}">${n}</i>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const legend = (items, w = 380, head = '') => `<div class="legend" style="width:${w}px">${head}${items.map(([t, p], i) => `<div class="it"><i class="mk g">${i + 1}</i><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>`
+
+// ---------- 订单数据（brian 截图里的 MAK000002） ----------
+const ADDR = 'trump tower makati, Makati Ave, Makati City'
+const O = {
+  title: '<span>#2</span><span>MAK000002</span>',
+  meta: ['外卖', '代客 · 微信', '12月20日 14:57:28', `订单编号 <b>20261220 145728 249018</b> <span style="display:inline-flex;vertical-align:-2px;margin-left:4px">${I.copy()}</span>`],
+  steps: [['接单', '14:57', 'done'], ['出餐', '0/5 份做好 ›', 'cur'], ['打包', '', ''], ['配送', '', ''], ['送达', '', '']],
+  phone: '0966 984 8652', note: '门口放下就好，不用敲门',
+}
+// 送达了的同一张单（第 5 张右边）
+const DONE_STEPS = [['接单', '14:57', 'done'], ['出餐', '15:06', 'done'], ['打包', '15:08', 'done'], ['配送', '15:12', 'done'], ['送达', '15:31', 'done']]
+
+// ---------- 订单详情弹窗 ----------
+// corner: edit（还能改）| log（订单结束或没有改资料权限）；chg: 地址这张卡改过；hl: 哪个按钮正被点
+const corner = (mode, hl) => mode === 'log'
+  ? `<span class="btn xs${hl ? ' hl' : ''}">${I.hist()} 改动记录</span>`
+  : `<span class="btn xs${hl ? ' hl' : ''}">${I.edit()} 修改</span>`
+const head = (o, ph) => `<header class="dh"><div class="top"><div class="t1">${o.title}</div>
+  <span class="btn${ph ? ' sq' : ''}">${I.print()}${ph ? '' : ' 打印小票'}</span><span class="btn sq">×</span></div>
+  <div class="meta">${(ph ? o.meta.slice(0, 3) : o.meta).map(x => `<span>${x}</span>`).join('')}</div></header>`
+const steps = (s) => `<div class="steps">${s.map(([l, sub, c]) => `<div class="st ${c}"><span class="dot">${c === 'done' ? I.check() : ''}</span><span class="lb">${l}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>`).join('')}</div>`
+const addrCard = (p) => `<div class="card${p.on === 'addr' ? ' on' : ''}">${p.m ? mk(1, 'right:-12px;top:-12px') : ''}${p.m && p.chg ? mk(2, 'left:226px;top:-12px') : ''}
+  <div class="ch">${I.pin()} 配送地址 <span class="zone">马卡蒂 CBD</span>${p.chg ? '<span class="chgtag">已改 1 次</span>' : ''}<span class="corner">${corner(p.mode, p.on === 'addr')}</span></div>
+  <div class="big">${ADDR}${p.chg ? ' <span class="unit">· 15C</span>' : ' <span class="unit">· 12B</span>'}</div>
+  ${p.chg ? `<div class="old">原地址：<s>${ADDR} · 12B</s> · 15:05 改的</div>` : ''}
+  <div class="links"><span class="lk">在地图上看 ${I.out()}</span></div></div>`
+const custCard = (p) => `<div class="card${p.on === 'cust' ? ' on' : ''}">${p.m ? mk(1, 'right:-12px;top:-12px') : ''}
+  <div class="ch">${I.user()} 顾客<span class="corner">${corner(p.mode, p.on === 'cust')}</span></div>
+  <div class="big">${O.phone}</div>
+  <div class="sub2">会员号 <b>000002</b>　代下店员 店长 owner1</div>
+  <div class="links"><span class="lk">${I.chat()} 联系顾客</span><span class="pill">未注册</span></div></div>`
+const info = (p) => `<section class="info">${p.m ? mk(4, 'right:24px;top:12px') : ''}
+  <div class="sh"><h3>顾客和配送</h3></div>
+  <div class="cards">${addrCard(p)}${custCard(p)}</div>
+  <dl class="notes"><div>${p.m ? mk(3, 'right:-12px;top:-10px') : ''}<dt>订单备注</dt><dd>${O.note}</dd>${p.mode === 'edit' ? `<span class="btn xs${p.on === 'note' ? ' hl' : ''}">${I.edit()} 修改</span>` : ''}</div></dl>
+</section>`
+const LINES = [[1, 'A1', '盐酥鸡', '₱169', '不辣'], [1, 'A3', '黄金鸡排', '₱189', '微辣'], [2, 'A3', '黄金鸡排', '₱378', '不辣'], [1, 'B1', '卤肉饭', '₱159', '']]
+const items = (n = 4) => `<div class="items"><div class="sh"><h3>商品</h3><span class="cnt">4 种 · 5 份</span></div>
+  ${LINES.slice(0, n).map(([q, c, nm, p, op]) => `<div class="ln"><div class="q">${q}<small>×</small></div><div class="nm"><div class="n1"><span class="code">${c}</span>${nm}</div>${op ? `<div class="op"><i>辣度</i>${op}</div>` : ''}</div><div class="pr">${p}</div><span class="btn vb">退货</span></div>`).join('')}</div>`
+const money = () => `<div class="money"><div class="sh"><h3>金额</h3></div>
+  <div class="mr"><span>商品小计</span><span class="v">₱895</span></div><div class="mr"><span>包装费</span><span class="v">₱10</span></div><div class="mr"><span>配送费</span><span class="v">₱49</span></div>
+  <div class="mr disc"><span><i class="tg">活动</i>满500免配送费</span><span class="v">−₱49</span></div>
+  <div class="total"><span>应付</span><b>₱905</b></div><div class="mr"><span>含税 12%</span><span class="v muted">₱96.96</span></div>
+  <div class="pay"><span class="pill warn">未付款</span> 货到付款（现金）</div></div>`
+const foot = (done) => `<footer class="df"><span class="btn more">${I.dots()}<span class="t">更多</span></span><span class="sp"></span>${done ? '' : '<span class="btn">＋ 加单</span><span class="why">打包好了才能派骑手</span><span class="btn dis">指派骑手</span>'}</footer>`
+const dialog = (p = {}) => `<div class="dlg">${head(O)}${steps(p.steps || O.steps)}${info({ mode: 'edit', ...p })}<div class="grid">${items(p.n)}${money()}</div>${foot(p.done)}</div>`
+
+// ---------- 改资料弹窗 ----------
+const SEC = {
+  addr: { ic: I.pin(15), t: '配送地址', val: `${ADDR} · 12B`,
+    body: (c) => `<div class="addr"><div class="a1"><b>${ADDR}</b><span>马卡蒂 CBD · 配送费 ₱49</span></div><span class="btn sm">换地址</span></div>
+      <div class="two"><label class="fld"><span>门牌${c ? '<i>原来 12B</i>' : ''}</span><div class="inp${c ? ' chg' : ''}">${c ? '15C' : '12B'}</div></label>
+      <label class="fld"><span>怎么走（给骑手看）</span><div class="inp">到楼下打电话</div></label></div>
+      <div class="hint">现在在“马卡蒂 CBD”配送区；换到别的区按新区重算配送费。骑手出发后也能改，配送费由店员填。</div>` },
+  cust: { ic: I.user(15), t: '顾客', val: `${O.phone} · 会员号 000002`,
+    body: (c) => `<div class="two"><label class="fld"><span>收货人</span><div class="inp">王小姐</div></label>
+      <label class="fld"><span>收货电话${c ? '<i>原来 0966 984 8652</i>' : ''}</span><div class="inp${c ? ' chg' : ''}"><span class="cc">+63</span>${c ? '917 555 0123' : '966 984 8652'}</div></label></div>
+      <label class="fld"><span>微信</span><div class="inp">wang_xj88</div></label>
+      <div class="hint">下单的账号和会员号不变：+63 966 984 8652 · 会员号 000002</div>` },
+  note: { ic: I.note(15), t: '订单备注和时间', val: `${O.note} · 尽快送达`,
+    body: (c) => `<label class="fld"><span>订单备注（打包前能改）${c ? `<i>原来 ${O.note}</i>` : ''}</span><div class="inp ta${c ? ' chg' : ''}">${c ? '门口放下就好，不用敲门。少辣' : O.note}</div></label>
+      <label class="fld"><span>送达时间（后厨开始做之前能改）</span><div class="seg"><span class="on">尽快送达</span><span>预约时间</span></div></label>` },
+}
+const ORDER = ['addr', 'cust', 'note']
+const secRow = (k, p) => {
+  const s = SEC[k], open = p.open === k
+  return `<div class="sec${open ? ' open' : ''}"><div class="sh2"><span class="ic">${s.ic}</span><b>${s.t}</b>${k === 'addr' ? '<span class="zone" style="font-size:11.5px">马卡蒂 CBD</span>' : ''}
+    ${open ? '<span class="sp"></span><span class="chev">' + I.up() + '</span>' : `<span class="val">${s.val}</span><span class="go">修改 ›</span>`}</div>
+    ${open ? `<div class="sb">${s.body(p.chg)}</div>` : ''}</div>`
+}
+const reasons = (on) => `<div class="why"><b>为什么改</b><div class="chips">${['顾客发消息说的', '顾客打电话说的', '下单时填错了', '其他'].map(r => `<span${r === on ? ' class="on"' : ''}>${r}</span>`).join('')}</div></div>`
+const SUM = {
+  addr: ['门牌 <s>12B</s> → <b>15C</b>', '保存后：告诉顾客改了哪几项（不写号码和地址）'],
+  cust: ['收货电话 <s>0966 984 8652</s> → <b>0917 555 0123</b>', '保存后：告诉顾客改了哪几项（不写号码和地址）'],
+  note: ['订单备注 <s>门口放下就好，不用敲门</s> → <b>门口放下就好，不用敲门。少辣</b>', '保存后：告诉顾客改了哪几项；后厨看到新备注'],
+}
+const popHead = (p) => `<div class="ph"><b>改订单资料 <span>· MAK000002</span></b><span class="btn sq" style="width:30px;min-height:30px;font-size:18px">×</span></div>
+  <div class="tabs"><span class="tb${p.tab === 'edit' ? ' on' : ''}${p.closed ? ' off' : ''}">${p.closed ? I.lock() + ' ' : ''}改资料${p.closed ? '<span class="lock">不能改了</span>' : ''}</span>
+  <span class="tb${p.tab === 'log' ? ' on' : ''}">改动记录${p.n ? `<span class="n">${p.n}</span>` : ''}</span></div>`
+const editPop = (p) => `<div class="pop">${p.m ? mk(2, 'left:196px;top:46px') : ''}${popHead({ tab: 'edit', n: p.n })}
+  <div class="pb rel">${p.m ? mk(3, 'right:-4px;top:6px') : ''}${ORDER.map(k => secRow(k, p)).join('')}${reasons(p.why)}</div>
+  <div class="pf rel">${p.m ? mk(4, 'right:10px;top:-12px') : ''}<div class="s1">改了 1 项，金额不变</div><div class="s2">${SUM[p.open][0]}</div><div class="s3">${SUM[p.open][1]}</div>
+    <div class="row"><span class="btn">取消</span><span class="btn pri">保存</span></div></div></div>`
+
+// 改动记录：change 是改资料那条（黄色）
+const LOG_NOW = [
+  { a: '改资料', t: '今天 15:05 · 店长 owner1', box: ['门牌 <s>12B</s> → <b>15C</b>', '原因：顾客打电话说的 · 已告诉顾客'] },
+  { a: '接单', t: '今天 14:57 · 店长 owner1' },
+  { a: '代客下单', t: '今天 14:57 · 店长 owner1', sm: '代客 · 微信' },
+]
+const LOG_DONE = [
+  { a: '送达', t: '今天 15:31 · 骑手 Juan', end: true },
+  { a: '骑手取餐', t: '今天 15:12 · 骑手 Juan' },
+  { a: '改资料', t: '今天 15:10 · 店长 owner1', box: ['门牌 <s>12B</s> → <b>15C</b>', '原因：顾客发消息说的 · 已告诉顾客 · 骑手 Juan <span style="color:var(--ok)">15:11 看过</span>'] },
+  { a: '派骑手', t: '今天 15:08 · 店长 owner1', sm: '骑手 Juan' },
+  { a: '打包', t: '今天 15:08 · 店长 owner1' },
+  { a: '接单', t: '今天 14:57 · 店长 owner1' },
+  { a: '代客下单', t: '今天 14:57 · 店长 owner1', sm: '代客 · 微信' },
+]
+const logList = (rows, only) => `<div class="log">${rows.filter(r => !only || r.box).map(r => `<div class="le${r.box ? ' chg' : ''}${r.end ? ' end' : ''}"><div class="l1"><b>${r.a}</b><span class="t">${r.t}</span></div>
+  ${r.sm ? `<div class="sm2">${r.sm}</div>` : ''}${r.box ? `<div class="box">${r.box.map((x, i) => `<div class="${i ? 'm' : 'd'}">${x}</div>`).join('')}</div>` : ''}</div>`).join('')}</div>`
+const logPop = (p) => `<div class="pop">${popHead({ tab: 'log', n: 1, closed: p.closed })}
+  <div class="pb rel">${p.m ? mk(1, 'right:-4px;top:4px') : ''}${p.closed ? `<div class="closed">${I.lock(14)} 已送达，资料不能再改了；下面是这张单的全部记录。</div>` : ''}
+    <div class="chips sm"><span${p.only ? '' : ' class="on"'}>全部 ${p.rows.length}</span><span${p.only ? ' class="on"' : ''}>只看改资料 1</span></div>
+    ${logList(p.rows, p.only)}</div></div>`
+
+// ---------- 第 1 张：现在 ----------
+const s1 = () => board('现在：改资料、改动记录在“顾客和配送”标题右边', 'brian 2026-12-20 的要求：把“改资料”按钮放到配送地址、顾客两张卡片上，点了弹窗修改；改动记录也在这个弹窗里看。下面两张是本地真实截图（1280 × 720，跟 brian 电脑 150% 缩放差不多大）。',
+  `<div class="frames"><div class="colc" style="gap:14px;width:600px">
+    <div class="quote">“订单详情弹窗 把改资料 这个按钮放在 配送地址 和 客户栏的左上角，点击之后弹窗修改。同时改动记录也在这个弹窗内查看。”<small>brian 2026-12-20，截图上的箭头指着两张卡片的右上角</small></div>
+    <div class="shot" style="width:600px"><img src="ask.png" alt="brian 发来的截图" /></div>
+    <div class="legend" style="width:600px">
+      <div class="it"><i class="mk">1</i><div><b>点“改资料”从右边滑出一条侧栏</b><p>盖住半个订单；收货人、地址、订单、为什么改四块从上往下排，1280 × 720 一屏放不下要往下滚；也看不出改的是哪张卡片。</p></div></div>
+      <div class="it"><i class="mk">2</i><div><b>点“改动记录”在标题下面展开</b><p>把地址和顾客卡片往下挤；单子走得越久记录越长，卡片被推到屏幕外面。</p></div></div>
+    </div></div>
+    <div class="colc" style="gap:16px">
+      <div class="shot rel" style="width:820px"><img src="now-sheet.png" alt="现在的改资料侧栏" /><span class="box" style="left:50%;top:0;width:50%;height:100%"></span><i class="mk" style="left:46%;top:8px">1</i></div>
+      <div class="shot rel" style="width:820px"><img src="now-log.png" alt="现在的改动记录" /><span class="box" style="left:10%;top:25%;width:80%;height:22%"></span><i class="mk" style="left:7%;top:24%">2</i></div>
+    </div></div>`)
+
+// ---------- 第 2 张：改版后的订单详情弹窗 ----------
+const s2 = () => board('改版后：修改按钮在两张卡片右上角', '同一张单（地址改过一次的样子）。“顾客和配送”标题右边不再放按钮；改哪张卡就点哪张卡上的“修改”。',
+  `<div class="frames">${dialog({ m: true, chg: true })}${legend([
+    ['“修改”在卡片右上角', '配送地址、顾客两张卡片右上角各一个“✎ 修改”。截图箭头指的是右上角，就按右上角画；卡片标题在左、按钮在右，跟现在的按钮同一边。'],
+    ['改过的卡片标“已改 1 次”', '标题旁一个黄色小标签，点它直接打开改动记录。地址改过还照现在一样划掉显示原地址；派了骑手后改地址还是红色“地址已改”。'],
+    ['订单备注便签也有“修改”', '原来“改资料”也能改备注和送达时间。按钮挪到卡片上以后，备注便签右边也放一个，不然店员找不到在哪改备注。'],
+    ['标题右边空出来', '“改资料”“改动记录”两个按钮去掉；改动记录不再在这里展开，在弹窗里看（第 5 张）。'],
+  ])}</div>`)
+
+// ---------- 第 3 张：点“配送地址”的修改 ----------
+const screen = (inner, p = {}) => `<div class="screen"><div class="nav">${'<i></i>'.repeat(14)}</div><div class="page"><div class="bar"></div>${'<div class="r"></div>'.repeat(13)}</div>
+  <div class="mask"></div>${dialog({ on: p.on, n: 3 })}<div class="mask two"></div>${inner}</div>`
+const s3 = () => board('点“配送地址”的修改：屏幕中间弹出改资料弹窗', '弹窗宽 600，压在订单详情上面，1280 × 720 一屏放得下，不用滚。改好点“保存”，弹窗关上，回到订单详情，卡片上标“已改”。',
+  `<div class="frames">${screen(editPop({ open: 'addr', chg: true, why: '顾客打电话说的', n: 1, m: true }), { on: 'addr' })}${legend([
+    ['弹窗在屏幕中间', '不再从右边滑出盖住半个订单。背后的订单详情压暗，点空白处或“×”关上。'],
+    ['顶上两个标签', '“改资料”和“改动记录”，改过几次写个数字。改动记录就在这里看，不用回订单详情找。'],
+    ['点哪张卡就展开哪块', '点的是配送地址，就只展开配送地址；顾客、订单备注和时间收成一行，写着现在的内容。顾客电话也要改，点那一行“修改 ›”展开，一起改、一次保存。'],
+    ['下面照旧', '为什么改、改了几项、保存后通知谁（骑手、顾客、后厨），跟现在一样。换地址算钱那块也照旧：换区重算配送费，骑手出发后店员填配送费。'],
+  ], 340)}</div>`)
+
+// ---------- 第 4 张：点“顾客”和“订单备注”的修改 ----------
+const s4 = () => board('点“顾客”或“订单备注”的修改：同一个弹窗，展开的那块不一样', '三块的顺序固定（配送地址、顾客、订单备注和时间），跟订单详情里从左到右、从上到下一样，不会因为点的卡片不同就换位置。',
+  `<div class="frames"><div class="colc">${editPop({ open: 'cust', chg: true, why: '顾客发消息说的', n: 0 })}<div class="cap"><b>点“顾客”卡片的修改</b>：展开收货人、收货电话、顾客勾过的聊天账号；下单的账号和会员号不变。</div></div>
+  <div class="colc">${editPop({ open: 'note', chg: true, why: '顾客发消息说的', n: 0 })}<div class="cap"><b>点“订单备注”便签的修改</b>：展开备注和送达时间。打包后备注、后厨开始做后时间就变灰，写明为什么不能改。</div></div></div>`)
+
+// ---------- 第 5 张：改动记录 ----------
+const doneCards = () => `<div class="dlg" style="width:600px;border-radius:12px"><div class="info" style="padding:12px 14px 14px"><div class="cards" style="grid-template-columns:1fr 1fr">
+  <div class="card"><div class="ch">${I.pin()} 配送地址 <span class="chgtag">已改 1 次</span><span class="corner">${corner('log', true)}</span></div><div class="big" style="font-size:14px">${ADDR} <span class="unit">· 15C</span></div></div>
+  <div class="card"><div class="ch">${I.user()} 顾客<span class="corner">${corner('log')}</span></div><div class="big" style="font-size:14px">${O.phone}</div></div></div></div></div>`
+const s5 = () => board('改动记录也在弹窗里', '左边：还能改的单，点“改动记录”标签（或卡片上的“已改 1 次”）。右边：已送达的单，卡片角上换成“改动记录”，点了弹窗直接打开记录，“改资料”标签变灰。',
+  `<div class="frames"><div class="colc">${logPop({ rows: LOG_NOW })}<div class="cap"><b>还能改的单</b>：从新到旧一条一条往下排，改资料那条黄色，写改前改后、为什么、告诉顾客没有、骑手看过没有（跟现在的记录内容一样）。点“只看改资料”只留黄色那几条；从卡片上的“已改 1 次”点进来就默认选它。</div></div>
+  <div class="colc">${doneCards()}${logPop({ rows: LOG_DONE, closed: true })}<div class="cap"><b>已送达、已取消、平台单，或者这个员工没有改资料权限</b>：卡片角上是“改动记录”，弹窗只有记录能看，“改资料”标签灰色写“不能改了”。</div></div></div>`)
+
+// ---------- 第 6 张：手机 ----------
+const phone = (inner, cap) => `<div class="colc"><div class="phone"><div class="ps"><div class="sbar"><span>15:06</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid #222;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:#222;border-radius:1px"></i></span></span></div>${inner}</div><span class="home"></span></div><div class="cap" style="max-width:390px">${cap}</div></div>`
+const s6 = () => board('手机：卡片一列，弹窗铺满整屏', '手机上订单详情本来就铺满整屏；改资料弹窗也铺满，标签在顶上，“保存”一直贴在最下面。',
+  `<div class="frames">
+  ${phone(`<div style="overflow:hidden;flex:1;display:flex;flex-direction:column">${head(O, true)}${steps(O.steps)}${info({ mode: 'edit', chg: true })}<div style="padding:12px 14px">${items(2)}</div></div>${foot()}`, '<b>订单详情</b>：两张卡片上下排，“修改”还在每张卡片右上角，备注便签右边也有。')}
+  ${phone(editPop({ open: 'addr', chg: true, why: '顾客打电话说的', n: 1 }), '<b>点配送地址的修改</b>：弹窗铺满，配送地址展开，别的两块收成一行；“保存”贴在最下面。')}
+  ${phone(logPop({ rows: LOG_NOW }), '<b>改动记录标签</b>：跟电脑一样，从新到旧往下排。')}
+  </div>`)
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [s1, s2, s3, s4, s5, s6][s - 1]()
+</script>
+</body>
+</html>
