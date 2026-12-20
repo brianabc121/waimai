@@ -319,7 +319,7 @@ async function keyboard(ctx, lab, key, preset) {
 }
 
 // MB9: Lighthouse on the standard store's page, on a phone and a computer
-async function quality(lab, chromium, key, preset) {
+async function qualityOnce(lab, chromium, key, preset) {
   const lh = await lighthouse()
   const port = 9300 + Math.floor(Math.random() * 500)
   const browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`] })
@@ -337,6 +337,24 @@ async function quality(lab, chromium, key, preset) {
         failed: Object.values(a).filter(x => x.score === 0 && ['accessibility', 'best-practices'].some(g => (c[g]?.auditRefs ?? []).some(ref => ref.id === x.id))).map(x => x.id).slice(0, 8) }
     }
   } finally { await browser.close() }
+  return out
+}
+
+// Lighthouse's scores move from run to run (the same template scored 83 to
+// 99 on CI), so the scores that count are the median of three runs: always for
+// the classic template, which the others are held against, and for another
+// template when its first run falls under a bar. q.all keeps the runs.
+const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+async function quality(lab, chromium, key, preset, n = 1, before = []) {
+  const all = [...before]
+  for (let i = 0; i < n; i++) all.push(await qualityOnce(lab, chromium, key, preset))
+  const out = { runs: all.length }
+  for (const ff of ['mobile', 'desktop']) {
+    const rs = all.map(r => r[ff])
+    out[ff] = { failed: rs[0].failed }
+    for (const k of ['perf', 'a11y', 'bp', 'lcp', 'cls']) out[ff][k] = median(rs.map(r => r[k]))
+  }
+  Object.defineProperty(out, 'all', { value: all, enumerable: false })
   return out
 }
 
@@ -447,7 +465,7 @@ export async function render(opt) {
       }
       if (opt.lighthouse && !quick && m.channels.includes('delivery')) {
         try {
-          theme.quality = await quality(lab, chromium, key, m.presets[0])
+          theme.quality = await quality(lab, chromium, key, m.presets[0], key === 'classic' ? 3 : 1)
           if (key === 'classic') classicQ = theme.quality
         } catch (e) { theme.found.push({ rule: 'MB9', text: `Lighthouse did not run: ${String(e.message).split('\n')[0]}` }) }
       }
@@ -458,8 +476,10 @@ export async function render(opt) {
     // MB9 against the bars and the classic template's scores, scored on this machine
     for (const th of report.themes) {
       if (!th.quality) continue
-      if (th.key !== 'classic' && !classicQ) classicQ = await quality(lab, chromium, 'classic', manifest('classic').presets[0])
-      th.found.push(...qualityFindings(th.quality, th.key === 'classic' ? null : classicQ))
+      if (th.key !== 'classic' && !classicQ) classicQ = await quality(lab, chromium, 'classic', manifest('classic').presets[0], 3)
+      const base = th.key === 'classic' ? null : classicQ
+      if (th.quality.runs < 3 && qualityFindings(th.quality, base).length) th.quality = await quality(lab, chromium, th.key, manifest(th.key).presets[0], 2, th.quality.all)
+      th.found.push(...qualityFindings(th.quality, base))
     }
     report.classic = classicQ
   } finally {
