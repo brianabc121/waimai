@@ -203,6 +203,8 @@ extend({
   'ast.s.try_ph': ['当顾客问一句…', 'Ask as a customer…'], 'ast.s.try_wait': ['助手正在想…', 'Thinking…'],
   'ast.s.try_handed': ['到这里会交给店员：{r}', 'Here it would hand over: {r}'],
   'ast.s.try_gate': ['这句是客套话，助手不回复，也不花 token', 'Just a pleasantry: the assistant stays quiet and spends no tokens'], 'ast.s.try_held': ['这句回答提到了金额或承诺，不会发给顾客，会交给店员', 'This answer named money or made a promise: it would not be sent, and the staff would take over'],
+  'ast.s.state_off': ['未开启', 'Off'], 'ast.s.unsaved': ['有改动还没保存', 'Unsaved changes'], 'ast.s.more': ['更多设置', 'More settings'],
+  'ast.s.preview': ['顾客看到的样子', 'What customers see'], 'ast.s.try_pick': ['点一个问题试试', 'Tap a question to try it'],
   'ast.s.month': ['本月', 'This month'], 'ast.s.st_cases': ['接待次数', 'Requests'], 'ast.s.st_handed': ['交给店员', 'Handed to staff'],
   'ast.s.st_answered': ['助手直接答完', 'Answered by the assistant'], 'ast.s.st_good': ['店员评“总结准”', 'Summaries rated right'],
   'ast.input_desk': ['输入消息，回车发送…（你一发消息，助手就不再插话）', 'Type a message, Enter to send… (once you write, the assistant stops)'],
