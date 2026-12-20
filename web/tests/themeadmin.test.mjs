@@ -2,7 +2,7 @@
 // (src/views/admin/themeAdmin.ts; docs/STORE_THEME_DESIGN.md §17.11).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, waiting, wall } from '../src/views/admin/themeAdmin.ts'
+import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, trialChecks, waiting, wall } from '../src/views/admin/themeAdmin.ts'
 
 const run = (fixture, device, preset, found = []) => ({ fixture, device, preset, shot: `shots/x/${fixture}.${device}.${preset}.png`, found })
 const report = {
@@ -57,4 +57,19 @@ test('the number on the menu and the alerts in words', () => {
     'ad.th.al.blocked {"n":"夜宵","v":"1.1.0","o":200,"b":3,"p":"1.5%","s":12}')
   assert.equal(alertText({ kind: 'conversion', version: '1.1.0', facts: { adds: 60, checkouts: 15, week_adds: 40, week_checkouts: 20, drop: 50 } }, '夜宵', tr),
     'ad.th.al.conversion {"n":"夜宵","p":"25.0%","w":"50.0%","d":50}')
+})
+
+test('a trial held to classic over the same days (§8.6, §17.14)', () => {
+  const n = (o = {}) => ({ opens: 0, errors: 0, fallbacks: 0, adds: 0, checkouts: 0, p75_ms: 0, ...o })
+  const classic = n({ opens: 5000, adds: 1000, checkouts: 400 })
+  assert.deepEqual(trialChecks(n(), classic), { bad: null, conv: null, p75: null }, 'no numbers yet')
+  // 2 of 400 broke = 0.5%: not under it; 1 of 400 is
+  assert.equal(trialChecks(n({ opens: 400, errors: 2 }), classic).bad, false)
+  assert.equal(trialChecks(n({ opens: 400, fallbacks: 1 }), classic).bad, true)
+  // classic 40% from the cart to checkout: 34% is 85% of it, 33% is not
+  assert.equal(trialChecks(n({ adds: 100, checkouts: 34 }), classic).conv, true)
+  assert.equal(trialChecks(n({ adds: 100, checkouts: 33 }), classic).conv, false)
+  assert.equal(trialChecks(n({ adds: 100, checkouts: 33 }), n()).conv, null, 'classic has nothing to hold it to')
+  assert.equal(trialChecks(n({ p75_ms: 3000 }), classic).p75, true)
+  assert.equal(trialChecks(n({ p75_ms: 3001 }), classic).p75, false)
 })

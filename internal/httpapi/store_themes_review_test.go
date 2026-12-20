@@ -44,6 +44,23 @@ func TestStoreThemeReviewOverHTTP(t *testing.T) {
 			t.Fatalf("the market has %v", k)
 		}
 	}
+	// 抢先用新模板: the owner asks, the platform sees it among the stores (§17.14)
+	if v, _ := m["volunteer"].(map[string]any); v == nil || v["on"] != false {
+		t.Fatalf("not asked yet: %v", m["volunteer"])
+	}
+	vol := fmt.Sprintf("/merchant/branches/%d/theme-volunteer", f.branchID)
+	owner.want(422, "VALIDATION", "PUT", vol, "yes")
+	owner.want(200, "", "PUT", vol, map[string]any{"on": true})
+	m = owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/themes", f.branchID), nil)
+	if v, _ := m["volunteer"].(map[string]any); v == nil || v["on"] != true {
+		t.Fatalf("asked: %v", m["volunteer"])
+	}
+	st = admin.want(200, "", "GET", "/admin/themes/classic/stores?q="+f.slug, nil)
+	if c := list(st, "stores"); len(c) != 1 || c[0].(map[string]any)["volunteer"] != true {
+		t.Fatalf("the store that asked: %v", st)
+	}
+	owner.want(200, "", "PUT", vol, map[string]any{"on": false})
+	newClient(t).want(401, "UNAUTHENTICATED", "PUT", vol, map[string]any{"on": true})
 }
 
 // What the store page tells of its template (docs/STORE_THEME_DESIGN.md §9):
