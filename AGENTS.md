@@ -34,3 +34,4 @@
 - 设计文档都在 `docs/`，总目录是 [docs/README.md](docs/README.md)（按功能分组，写了每份落实到哪、后来改了什么）。改功能前先在总目录找到对应方案，读它顶部的“状态”格再读正文。
 - 文档要跟着代码走：新方案在总目录加一行；方案落实、推翻旧决定、整份被取代时，同一个 PR 里更新总目录那一行和旧文档顶部的状态格（规矩见总目录文末“维护规矩”）。
 - 代码审查按审查台账 [docs/reviews/](docs/reviews/README.md) 做（方案 [docs/CODE_REVIEW_DESIGN.md](docs/CODE_REVIEW_DESIGN.md)）：发起前 `make review-status` 看还有多少没审、让 brian 选只审新增还是全局重审；审完 `make review-record` 登记覆盖清单、写一页总结；以前定过的事查 [docs/reviews/KNOWN.md](docs/reviews/KNOWN.md)，不再问一遍。
+- 店铺模板（`web/src/themes/`，方案 [docs/STORE_THEME_DESIGN.md](docs/STORE_THEME_DESIGN.md)）：模板只用 SDK `@hm/theme`，照 [docs/STORE_THEME_API.md](docs/STORE_THEME_API.md) 写，新模板从 `make theme-new` 开始。**新增或改模板（含 SDK 和配色方案）必须 `make theme-check` 全过，PR 写“模板检查”一节贴结果。** 平台自带的模板同时登记 `internal/app/store_themes.go` 的 `Themes` 和 `web/src/themes/registry.ts`。

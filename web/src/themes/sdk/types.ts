@@ -97,8 +97,10 @@ export interface ChannelInfo {
   inMall: boolean
 }
 
-// the table a guest orders at (the qr and ipad channels)
-export interface TableInfo { name: string; guests: number; rounds: number }
+// a table (the qr and ipad channels): sent is how many items have gone to the
+// kitchen this sitting; view is the goods or what was ordered; online is
+// false while the page has lost touch with the store
+export interface TableInfo { name: string; guests: number; sent: number; view: 'menu' | 'bill'; online: boolean }
 
 // how the page was opened: ?tab=feed, ?side=svc|goods
 export interface Entry { tab: '' | 'feed'; side: '' | 'svc' | 'goods' }

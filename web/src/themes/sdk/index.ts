@@ -76,10 +76,15 @@ export function useStore(): ComputedRef<StoreInfo> {
   return computed(() => storeInfo(sh))
 }
 
-// useCatalog is the goods by category (必用); search(q) finds them by name in any of the store's languages.
+// the goods offered at the table (the qr and ipad channels)
+function tableCategories(s: Storefront) {
+  return s.categories.map(c => ({ ...c, items: c.items.filter(i => i.dine_in_available !== false) }))
+}
+
+// useCatalog is the goods by category (必用): those of the page's channel; search(q) finds them by name in any of the store's languages.
 export function useCatalog() {
   const sh = useShell()
-  const raw = computed(() => onlineCategories(sh.store.value))
+  const raw = computed(() => sh.table ? tableCategories(sh.store.value) : onlineCategories(sh.store.value))
   const categories = computed<ThemeCategory[]>(() => raw.value.map(c => ({ id: c.id, name: mn(c), required: !!c.required, items: c.items.map(i => themeItem(sh, i)) })))
   function search(q: string): ThemeCategory[] {
     const s = q.trim().toLowerCase()
@@ -97,9 +102,17 @@ export function useChannel(): ComputedRef<ChannelInfo> {
   return computed(() => ({ channel: sh.channel, service: sh.channel === 'delivery' ? sh.cart.service : 'dine_in', ownSite: ownSite(), inMall: !ownSite() }))
 }
 
-// useTable is the table a guest orders at (必用 on the qr and ipad channels); null on delivery.
+// useTable is the table a guest orders at (必用 on the qr and ipad channels):
+// its name, how many sit at it, how many items it has had sent, which view is
+// on (the goods or what was ordered, <HmBill>) and whether the page is still
+// in touch with the store; null on delivery.
 export function useTable(): ComputedRef<TableInfo | null> {
-  return computed(() => null)
+  const sh = useShell()
+  return computed(() => {
+    const tb = sh.table
+    if (!tb) return null
+    return { name: tb.name, guests: tb.bill.value?.guests ?? 0, sent: tb.sent.value, view: tb.view.value, online: tb.online.value }
+  })
 }
 
 // useEntry is how the page was opened (a link to its posts, to its services).
@@ -129,7 +142,8 @@ export function useDeals() {
   const orderDeals = computed(() => all.value.filter(d => d.kind === 'amount_off' || d.kind === 'percent_off' || d.kind === 'free_delivery'))
   const itemDeal = (id: number) => { const p = dishPromoOf(sh.livePromos.value, id); return p ? dealOf(p, sh.currency.value) : null }
   const ok = (it: Item) => sh.orderable(it)
-  const gift = (id: number) => giftsOf(sh.store.value.item_gifts, sh.items.value, id, ok).map(g => g.text)
+  // at a table, what an item comes with there
+  const gift = (id: number) => giftsOf(sh.table ? sh.store.value.dine_item_gifts : sh.store.value.item_gifts, sh.items.value, id, ok).map(g => g.text)
   const limit = (id: number) => limitTexts((sh.store.value.item_limits ?? []).find(x => x.item_id === id), platformT)
   // every tag of an item: its dish promotion, what comes with it, its limits
   const tags = (id: number) => [itemDeal(id)?.label ?? '', ...gift(id), ...limit(id)].filter(Boolean)
@@ -200,6 +214,7 @@ export function useCart() {
   const s = sh.sums
   const next = computed(() => s.value.next ? { label: promoLabel(s.value.next, sh.currency.value), gap: s.value.next.threshold - s.value.goods } : null)
   const blockReason = computed(() => {
+    if (sh.table) return !s.value.count ? platformT('cart_empty') : sh.hasUnavailable.value ? platformT('sf.has_unavailable') : ''
     if (!sh.canOrder.value) return sh.soon.value ? platformT('sf.soon') : sh.store.value.branch.paused ? platformT('paused') : platformT('closed')
     if (!s.value.count) return platformT('cart_empty')
     if (sh.hasUnavailable.value) return platformT('sf.has_unavailable')
@@ -216,13 +231,14 @@ export function useCart() {
     belowMin: computed(() => Math.max(0, sh.minimum.value - s.value.subtotal)),
     canCheckout: computed(() => !sh.blocked.value && !sh.missing.value.length),
     blockReason,
-    // the cart sheet is open
+    // the cart sheet (at a table: this round, to be sent to the kitchen) is open
     open: computed(() => sh.ui.cart),
     qtyOf: (id: number) => sh.qtyOf(id),
     // add one: an item with choices opens the platform's choices sheet; one that cannot be ordered does nothing
     add: (id: number) => sh.add(id),
     dec: (id: number) => sh.dec(id),
     show: () => { if (s.value.count) sh.ui.cart = true },
+    // to the checkout; at a table, this round to look over and send to the kitchen
     checkout: () => sh.checkout(),
   })
 }
@@ -236,6 +252,8 @@ export function share() { useShellNow().share() }
 export function pickOutlet() { useShellNow().ui.outlets = true }
 export function showDeals() { useShellNow().ui.deals = true }
 export function setLang(l: Locale) { setLocale(l) }
+// at a table: the goods, or what the table has ordered (<HmBill>)
+export function setTableView(view: 'menu' | 'bill') { const tb = useShellNow().table; if (tb) tb.view.value = view }
 // the template shows a category when the platform asks (the cart's "pick a required one")
 export function onShowCategory(fn: (id: number) => void) { useShell().onCategory(fn) }
 
@@ -317,3 +335,4 @@ export { default as HmFeed } from './components/HmFeed.vue'
 export { default as HmJobs } from './components/HmJobs.vue'
 export { default as HmBooking } from './components/HmBooking.vue'
 export { default as HmParcelHome } from './components/HmParcelHome.vue'
+export { default as HmBill } from './components/HmBill.vue'

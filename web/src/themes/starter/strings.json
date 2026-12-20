@@ -1,0 +1,16 @@
+{
+  "starter.empty": {
+    "zh": "这家店还没有商品",
+    "zh-Hant": "這家店還沒有商品",
+    "en": "Nothing on sale here yet",
+    "vi": "Cửa hàng chưa có sản phẩm",
+    "th": "ร้านนี้ยังไม่มีสินค้า",
+    "my": "ဤဆိုင်တွင် ကုန်ပစ္စည်း မရှိသေးပါ",
+    "km": "ហាងនេះមិនទាន់មានទំនិញនៅឡើយ",
+    "fr": "Rien en vente pour l’instant",
+    "es": "Aún no hay productos a la venta",
+    "ru": "Здесь пока нет товаров",
+    "ja": "まだ商品がありません",
+    "ar": "لا توجد منتجات للبيع بعد"
+  }
+}

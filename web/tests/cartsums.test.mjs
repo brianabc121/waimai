@@ -60,3 +60,10 @@ test('a line gone from the menu counts nothing; adding to an order works no offe
   s = cartSums({ lines, promos: [m2, free], deliveryFee: 0, append: true })
   assert.deepEqual([s.promo, s.off, s.now, s.next], [null, 0, 36700, null])
 })
+
+test("a table's round: no offers at the table until checkout, no delivery; the sum of its lines", () => {
+  // what the old DineMenu.vue added up, now the table shell's cartSums call
+  const s = cartSums({ lines: [{ item_id: 1, unit: 16900, qty: 2 }, { item_id: 2, unit: 9900, qty: 1 }, { item_id: 9, unit: null, qty: 1 }], promos: [], deliveryFee: 0, append: false })
+  // 169 × 2 + 99 = 437; the line no longer sold at the table counts nothing
+  assert.deepEqual([s.count, s.subtotal, s.dishOff, s.off, s.now, s.promo, s.next], [4, 43700, 0, 0, 43700, null, null])
+})

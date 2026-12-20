@@ -12,4 +12,10 @@
 - [ ] 不涉及余额
 - [ ] 涉及余额：动了哪些凭证和账户 __；新增手算样例 __；场景测试每步 `checked` 且 `walletClean`；`make balance-check` 结果：
 
+## 模板检查
+
+<!-- 改了 web/src/themes/（模板、SDK、配色方案）必须填（docs/STORE_THEME_API.md 第 9 节）；没改写“不涉及”。 -->
+- [ ] 不涉及店铺模板
+- [ ] 涉及店铺模板：`make theme-check` 结果：
+
 ## 测试

@@ -1,0 +1,49 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "starter",
+  "version": "0.1.0",
+  "sdk": "^1.0",
+  "name": {
+    "zh": "起步",
+    "en": "Starter"
+  },
+  "summary": {
+    "zh": "新模板的起点：最少的一页，平台要的都在，改成你自己的样子",
+    "en": "Where a new template starts: the smallest page with all the platform asks for, to be made your own"
+  },
+  "author": "河马官方",
+  "builtin": false,
+  "fit": [],
+  "channels": [
+    "delivery"
+  ],
+  "kinds": [
+    "goods"
+  ],
+  "needs": {},
+  "fonts": [
+    "system"
+  ],
+  "presets": [
+    "default"
+  ],
+  "settings": [
+    {
+      "id": "columns",
+      "type": "select",
+      "options": [
+        "1",
+        "2"
+      ],
+      "default": "2"
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": []
+    }
+  },
+  "sections": {},
+  "migrate": {}
+}

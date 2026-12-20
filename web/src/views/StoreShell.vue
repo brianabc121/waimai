@@ -7,7 +7,7 @@
 // gives way to the classic one, with the same data and the same cart (§9).
 import { ownSite, checkoutPath, storePath } from '../site'
 import { canonical, pageTitle } from '../seo'
-import { computed, defineAsyncComponent, onErrorCaptured, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get } from '../api'
 import { addLine, linePrice, pruneNoteTags, useCart } from '../cart'
@@ -36,7 +36,8 @@ import { topLine } from './parcel/parcelPick'
 import { SHELL, active, type ShellApi, type ShellParcel, type ShellUi } from '../themes/sdk/shell'
 import type { StoreFacts } from '../themes/sdk/types'
 import { HmPage } from '../themes/sdk'
-import { CLASSIC, THEMES, THEME_WAIT_MS, type ThemeEntry } from '../themes/registry'
+import { CLASSIC } from '../themes/registry'
+import { pickTheme } from '../themes/pick'
 
 const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
 
@@ -275,28 +276,7 @@ function toRequired() {
 }
 
 // ---- the template ----
-const wanted = computed(() => store.value?.theme?.key || CLASSIC.key)
-const loaded = shallowRef<ThemeEntry | null>(null)
-const fellBack = ref('')
-function fallBack(key: string, why: unknown) {
-  // the shell's statistics count these per template version (§9, the third batch)
-  console.warn(`store theme ${key} fell back to classic`, why)
-  fellBack.value = key
-}
-watch(wanted, async key => {
-  loaded.value = null
-  const get = THEMES[key]
-  if (key === CLASSIC.key || !get) return
-  let timer = 0
-  try {
-    loaded.value = await Promise.race([get(), new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error('timeout')), THEME_WAIT_MS) })])
-  } catch (e) { fallBack(key, e) } finally { clearTimeout(timer) }
-}, { immediate: true })
-// while another template comes, nothing; when it does not, the classic one
-const theme = computed<ThemeEntry | null>(() => wanted.value === CLASSIC.key || !THEMES[wanted.value] || fellBack.value === wanted.value ? CLASSIC : loaded.value)
-onErrorCaptured((e) => {
-  if (theme.value && theme.value !== CLASSIC) { fallBack(theme.value.key, e); return false }
-})
+const theme = pickTheme(computed(() => store.value?.theme?.key || CLASSIC.key))
 
 const api: ShellApi = {
   slug: props.slug, channel: 'delivery', store: store as ShellApi['store'],

@@ -64,11 +64,11 @@ export const router = createRouter({
     { path: '/news/:place(china|world|[a-z]{2})/:sub([a-z0-9-]+)?', component: () => import('./views/news/NewsList.vue'), props: true },
     { path: '/me/news', component: () => import('./views/news/MyNews.vue') },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
-    { path: '/t/:code', component: () => import('./views/TableView.vue'), props: true },
+    { path: '/t/:code', component: () => import('./views/TableShell.vue'), props: true },
     { path: '/screen', component: () => import('./views/queue/ScreenView.vue') },
     { path: '/q/t/:token', component: () => import('./views/queue/GuestTicket.vue'), props: true },
     { path: '/q/:slug', component: () => import('./views/queue/GuestTake.vue'), props: true },
-    { path: '/ipad', component: () => import('./views/TableView.vue') },
+    { path: '/ipad', component: () => import('./views/TableShell.vue') },
     { path: '/login', component: () => import('./views/LoginView.vue') },
     { path: '/login/forgot', component: () => import('./views/LoginForgot.vue') },
     // opening a store yourself (docs/MERCHANT_SIGNUP_DESIGN.md §5)

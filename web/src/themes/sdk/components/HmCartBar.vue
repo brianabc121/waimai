@@ -4,6 +4,7 @@
 // the bar along the foot of the screen; "side" the cart beside the goods on a
 // tablet or a computer, with the cart's lines in it. The numbers are the
 // platform's (src/cartSums.ts): a template places the bar, never works them out.
+// At a table (the qr and ipad channels) the bar sends the round to the kitchen.
 import { computed } from 'vue'
 import { customer } from '../../../customer'
 import { mn, money, promoLabel, t } from '../../../i18n'
@@ -29,8 +30,17 @@ const canOrder = computed(() => sh.canOrder.value)
 </script>
 
 <template>
+  <!-- at a table: this round, and the way to send it to the kitchen (looked over first) -->
+  <template v-if="sh.table">
+    <div v-if="count > 0" class="hm-cart dbar" data-hm="cart">
+      <button class="btn" @click="ui.cart = true">{{ t('cart') }} · {{ count }}</button>
+      <span class="price bold grow right">{{ money(deal.now, cur) }}</span>
+      <button class="btn primary" @click="ui.cart = true">{{ t('send_to_kitchen') }}</button>
+    </div>
+  </template>
+
   <!-- the cart beside the menu on a computer -->
-  <div v-if="place === 'side'" class="card hm-side" data-hm="cart">
+  <div v-else-if="place === 'side'" class="card hm-side" data-hm="cart">
     <h2>{{ t('cart') }}<span v-if="count" class="cnt" data-testid="side-count">{{ count }}</span></h2>
     <CartPanel :store="store" :items="sh.items.value" :currency="cur" :orderable="sh.orderable" :memory="customer.verified" />
     <div class="foot">
@@ -74,6 +84,10 @@ const canOrder = computed(() => sh.canOrder.value)
 </template>
 
 <style scoped>
+/* at a table: a white bar along the foot */
+.dbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+  background: #fff; border-top: 1px solid var(--line); z-index: 20; }
+
 /* the cart bar: a white card with the basket, the sums and the checkout button */
 .hm-cart.bottombar.cartbar { background: none; border: 0; pointer-events: none; z-index: 30; }
 .hm-cart.bottombar.cartbar.over { z-index: 70; }

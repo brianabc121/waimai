@@ -1,0 +1,34 @@
+// Which template draws a page (docs/STORE_THEME_DESIGN.md §4.3, §9), for the
+// store page's shell and the table's: the one the store set for the channel
+// when the platform has it, else the classic one. A template that does not
+// come within THEME_WAIT_MS, fails to load or breaks while drawing gives way
+// to the classic one, which comes with the shell, with the same data and cart.
+import { computed, onErrorCaptured, ref, shallowRef, watch, type ComputedRef } from 'vue'
+import { CLASSIC, THEMES, THEME_WAIT_MS, type ThemeEntry } from './registry'
+
+// pickTheme is called in a shell's setup; wanted is the store's template for
+// the page's channel. The result is null while another template is coming.
+export function pickTheme(wanted: ComputedRef<string>): ComputedRef<ThemeEntry | null> {
+  const loaded = shallowRef<ThemeEntry | null>(null)
+  const fellBack = ref('')
+  function fallBack(key: string, why: unknown) {
+    // the shell's statistics count these per template version (§9, the third batch)
+    console.warn(`store theme ${key} fell back to classic`, why)
+    fellBack.value = key
+  }
+  watch(wanted, async key => {
+    loaded.value = null
+    const get = THEMES[key]
+    if (key === CLASSIC.key || !get) return
+    let timer = 0
+    try {
+      loaded.value = await Promise.race([get(), new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error('timeout')), THEME_WAIT_MS) })])
+    } catch (e) { fallBack(key, e) } finally { clearTimeout(timer) }
+  }, { immediate: true })
+  // while another template comes, nothing; when it does not, the classic one
+  const theme = computed<ThemeEntry | null>(() => wanted.value === CLASSIC.key || !THEMES[wanted.value] || fellBack.value === wanted.value ? CLASSIC : loaded.value)
+  onErrorCaptured((e) => {
+    if (theme.value && theme.value !== CLASSIC) { fallBack(theme.value.key, e); return false }
+  })
+  return theme
+}
