@@ -17463,5 +17463,7 @@
  "vo.member_hint_brand":"Escribe un n.º de miembro, un teléfono o un nombre y pulsa Intro o sal del campo; un número con código de marca ({eg}) cambia a esa marca.",
  "vo.brand_new_member":"{brand} aún no tiene un miembro con este teléfono; al hacer el pedido se crea uno",
  "vo.brand_dropped":"{brand} no vende {items}; se quitó del pedido",
- "vo.confirm_brand":"Hacer pedido · {brand} · {s}"
+ "vo.confirm_brand":"Hacer pedido · {brand} · {s}",
+ "onl.registered":"Con cuenta",
+ "onl.unregistered":"Sin cuenta"
 }

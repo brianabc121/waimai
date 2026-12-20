@@ -311,3 +311,45 @@ func TestPresenceApplicants(t *testing.T) {
 		t.Fatalf("the applicant blocked the store: %+v", p)
 	}
 }
+
+// TestPresenceOfOrder: beside "联系顾客" in the order popup, whether the
+// customer has an account, and online or when they were.
+func TestPresenceOfOrder(t *testing.T) {
+	s := newStore(t, true)
+	ctx := context.Background()
+	guest := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
+	oc, err := testApp.OrderCustomerPresence(ctx, s.branchID, guest.ID, nil)
+	noErr(t, err)
+	if oc.Registered || oc.Presence != nil {
+		t.Fatalf("an order without an account: %+v", oc)
+	}
+	o := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
+	cid, _ := customer(t)
+	_, err = testApp.DB.Exec(ctx, `UPDATE orders SET customer_id=$2 WHERE id=$1`, o.ID, cid)
+	noErr(t, err)
+	oc, err = testApp.OrderCustomerPresence(ctx, s.branchID, o.ID, nil)
+	noErr(t, err)
+	if !oc.Registered || oc.Presence != nil {
+		t.Fatalf("an account never seen: %+v", oc)
+	}
+	app.ForgetPresence()
+	noErr(t, testApp.Here(ctx, []string{app.CustomerSeat(cid)}, false))
+	oc, err = testApp.OrderCustomerPresence(ctx, s.branchID, o.ID, nil)
+	noErr(t, err)
+	if !oc.Registered || oc.Presence == nil || !oc.Presence.Online {
+		t.Fatalf("the customer here: %+v", oc)
+	}
+	// hidden: only that they have an account
+	noErr(t, testApp.SetShowOnline(ctx, cid, false))
+	oc, err = testApp.OrderCustomerPresence(ctx, s.branchID, o.ID, nil)
+	noErr(t, err)
+	if !oc.Registered || oc.Presence != nil {
+		t.Fatalf("the customer hides it: %+v", oc)
+	}
+	// another store's order is not found
+	other := newStore(t, true)
+	_, err = testApp.OrderCustomerPresence(ctx, other.branchID, o.ID, nil)
+	if err == nil {
+		t.Fatal("another store's order")
+	}
+}

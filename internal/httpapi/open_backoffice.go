@@ -74,6 +74,9 @@ var keyNeverParts = []string{
 	"/shift-count", "/requests", "/note-memory",
 	// managers' codes
 	"/approvals",
+	// 在线: a person with the page in view, not a program; and whether a
+	// customer is online (docs/IM_UX_DESIGN.md §6.18)
+	"/presence",
 }
 
 // keyNeverAI are the routes that ask a model on the platform's account:

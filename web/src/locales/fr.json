@@ -17463,5 +17463,7 @@
  "vo.member_hint_brand":"Tapez un n° de membre, un téléphone ou un nom, puis Entrée ou quittez le champ ; un numéro avec un code de marque ({eg}) passe à cette marque.",
  "vo.brand_new_member":"{brand} n'a pas encore de membre avec ce téléphone ; la commande en crée un",
  "vo.brand_dropped":"{brand} ne vend pas {items} ; retiré de la commande",
- "vo.confirm_brand":"Commander · {brand} · {s}"
+ "vo.confirm_brand":"Commander · {brand} · {s}",
+ "onl.registered":"A un compte",
+ "onl.unregistered":"Sans compte"
 }

@@ -17465,5 +17465,7 @@
 "vo.member_hint_brand":"輸入會員 ID、電話或稱呼，按 Enter 或離開輸入框查詢；帶品牌代碼的號碼（如 {eg}）會換到那個品牌。",
 "vo.brand_new_member":"{brand}還沒有這個電話的會員，下單時會新建會員號",
 "vo.brand_dropped":"{brand}不賣：{items}，已從購物車拿掉",
-"vo.confirm_brand":"確認下單 · {brand} · {s}"
+"vo.confirm_brand":"確認下單 · {brand} · {s}",
+"onl.registered":"已註冊",
+"onl.unregistered":"未註冊"
 }

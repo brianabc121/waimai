@@ -17463,5 +17463,7 @@
  "vo.member_hint_brand":"اكتب رقم العضو أو الهاتف أو الاسم ثم اضغط Enter أو غادر الحقل للبحث؛ الرقم الذي يبدأ برمز علامة ({eg}) ينتقل إلى تلك العلامة.",
  "vo.brand_new_member":"لا يوجد عضو بهذا الهاتف في {brand} بعد؛ سيُنشأ عضو جديد عند الطلب",
  "vo.brand_dropped":"{brand} لا تبيع {items}؛ أُزيلت من الطلب",
- "vo.confirm_brand":"تأكيد الطلب · {brand} · {s}"
+ "vo.confirm_brand":"تأكيد الطلب · {brand} · {s}",
+ "onl.registered":"لديه حساب",
+ "onl.unregistered":"بلا حساب"
 }

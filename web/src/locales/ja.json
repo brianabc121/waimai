@@ -17463,5 +17463,7 @@
  "vo.member_hint_brand":"会員ID・電話番号・名前を入力し、Enterを押すか入力欄を離れると検索します。ブランドコード付きの番号（{eg}）はそのブランドに切り替わります。",
  "vo.brand_new_member":"{brand}にはこの電話番号の会員がまだいません。注文時に新しく作成します",
  "vo.brand_dropped":"{brand}は{items}を販売していないため、注文から外しました",
- "vo.confirm_brand":"注文を確定 · {brand} · {s}"
+ "vo.confirm_brand":"注文を確定 · {brand} · {s}",
+ "onl.registered":"登録済み",
+ "onl.unregistered":"未登録"
 }

@@ -39,6 +39,7 @@ import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
 import ApproveDialog from './ApproveDialog.vue'
+import OrderCustomerTag from './im/OrderCustomerTag.vue'
 import '../approve'
 import './manualStrings'
 import { readyTag } from '../progress'
@@ -945,6 +946,7 @@ const guideCard = computed(() => {
                 </div>
                 <div v-if="selected.service_type !== 'dine_in' && !selected.platform" class="detail-links">
                   <router-link class="detail-link" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }"><MxIcon name="chat" :size="14" />{{ t('ch.contact_customer') }}</router-link>
+                  <OrderCustomerTag :bid="bid" :order="selected.id" />
                 </div>
               </section>
             </div>
@@ -1315,7 +1317,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-contact-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .detail-contact-name a { color: var(--ink); font-variant-numeric: tabular-nums; }
 .detail-contact-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; }
-.detail-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-block-start: 4px; }
+.detail-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-block-start: 4px; }
 .detail-notes { display: grid; gap: 3px; margin-block-start: 10px; padding: 8px 12px; border: 1px solid var(--detail-amber-line); border-radius: 10px;
   background: var(--detail-amber-bg); font-size: 13px; }
 .detail-notes div { display: flex; gap: 10px; }

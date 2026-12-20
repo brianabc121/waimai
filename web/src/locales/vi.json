@@ -17463,5 +17463,7 @@
  "vo.member_hint_brand":"Nhập mã thành viên, số điện thoại hoặc tên rồi nhấn Enter hoặc rời ô để tìm; số có mã thương hiệu ({eg}) sẽ chuyển sang thương hiệu đó.",
  "vo.brand_new_member":"{brand} chưa có thành viên với số này; khi đặt đơn sẽ tạo thành viên mới",
  "vo.brand_dropped":"{brand} không bán {items}; đã bỏ khỏi đơn",
- "vo.confirm_brand":"Đặt đơn · {brand} · {s}"
+ "vo.confirm_brand":"Đặt đơn · {brand} · {s}",
+ "onl.registered":"Đã có tài khoản",
+ "onl.unregistered":"Chưa có tài khoản"
 }
