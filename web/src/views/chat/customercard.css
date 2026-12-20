@@ -19,7 +19,7 @@
   color: #fff; font-weight: 700; font-size: 20px; overflow: hidden; }
 .cc-who .dk-ava.dg { font-size: 16px; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
 /* a post of words as a square: three lines fit at the back office's size */
-.cc-card .pf-th .tx { -webkit-line-clamp: 3; line-clamp: 3; }
+.cc-card .pf-th .tx { -webkit-line-clamp: 3; line-clamp: 3; max-height: calc(3 * 1.35em + 8px); }
 .cc-who .dk-ava img { width: 100%; height: 100%; object-fit: cover; }
 .cc-nm { display: grid; gap: 3px; min-width: 0; }
 .cc-nm b { font-size: 16px; overflow-wrap: anywhere; }
