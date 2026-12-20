@@ -36,6 +36,8 @@ import GroupReport from './GroupReport.vue'
 import './deskStrings'
 import '../chat/chatpane.css'
 import '../chat/deskpage.css'
+import DeskIcon from '../chat/DeskIcon.vue'
+import '../chat/deskStrings'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -46,22 +48,29 @@ const owner = computed(() => can('owner'))
 
 // ---- the list ----
 const desk = ref<GroupDesk | null>(null), error = ref(''), note = ref('')
-const filter = ref<'all' | 'at' | 'reports'>('all'), q = ref('')
+const filter = ref<'all' | 'unread' | 'at' | 'reports'>('all'), q = ref('')
 const { pick: brandPick } = useBrandPick('groups', brandsHere, true)
 const selId = computed(() => Number(route.query.g) || 0)
 const cur = computed<GroupDeskItem | null>(() => desk.value?.groups.find(g => g.id === selId.value) ?? null)
 const shown = computed(() => (desk.value?.groups ?? []).filter(g => (!brandPick.value || g.brand_id === brandPick.value)
-  && (filter.value !== 'at' || g.ats > 0) && (filter.value !== 'reports' || g.reports > 0)
+  && (filter.value !== 'unread' || g.unread > 0) && (filter.value !== 'at' || g.ats > 0) && (filter.value !== 'reports' || g.reports > 0)
   && (!q.value.trim() || g.name.toLowerCase().includes(q.value.trim().toLowerCase()))))
 const ats = computed(() => (desk.value?.groups ?? []).reduce((n, g) => n + g.ats, 0))
 const reports = computed(() => (desk.value?.groups ?? []).filter(g => g.reports > 0).length)
+const unread = computed(() => (desk.value?.groups ?? []).reduce((n, g) => n + g.unread, 0))
+const unreadGroups = computed(() => (desk.value?.groups ?? []).filter(g => g.unread > 0).length)
+// a number at the top or on the empty side: the list shows those groups (the customer messages' tiles, mockup 03)
+function only(f: 'unread' | 'at' | 'reports') { filter.value = f; q.value = '' }
 const brandOf = (g: { brand_id: number }) => brandById(g.brand_id)
 const brandName = computed(() => cur.value ? brandOf(cur.value)?.name ?? '' : '')
 const brandLogo = computed(() => '')
+// a group's picture: the first letter of its brand, in the brand's colour (the brand tags' colour elsewhere)
+const groupLetter = (g: GroupDeskItem) => [...(brandOf(g)?.name || g.name)][0] ?? ''
+const groupColor = (g: GroupDeskItem) => brandOf(g)?.color || 'var(--brand, #a02c20)'
 
 async function load() {
   desk.value = await deskGroups(bid)
-  if (!selId.value && desk.value.groups.length && window.matchMedia('(min-width: 1200px)').matches) pick(desk.value.groups[0])
+  // nothing is opened by itself: like the customer messages page, the empty side shows what waits (unread, @me, reports)
   // opened with the group in the address (a reload, a way back): its
   // settings, members and log are read once the desk is here (review 5b80f72 F10b-1)
   if (cur.value && filledFor.value !== cur.value.id) { fillEdit(); void loadMembers(); void loadLog() }
@@ -218,9 +227,11 @@ const sendReport = (reason: string, text: string) => deskReport(bid, cur.value!.
 const muteWord = (n: number) => n === -1 ? t('grpd.forever') : n === 1440 ? t('grpd.day1') : n >= 60 ? t('grpd.hours', { n: n / 60 }) : t('grpd.mins', { n })
 
 // ---- mute everyone ----
-const allMenu = ref(false)
+const allMenu = ref(false), moreMenu = ref(false)
+// on a phone the head keeps one line: notice, mute everyone and the group's details go under "⋯"
+function openInfo() { moreMenu.value = false; allMenu.value = false; tab.value = 'info'; infoOpen.value = true }
 const allMuted = computed(() => !!cur.value?.muted_until && new Date(cur.value.muted_until) > new Date())
-function setMuteAll(n: number) { allMenu.value = false; if (cur.value) void act(() => muteAll(bid, cur.value!.id, n)) }
+function setMuteAll(n: number) { allMenu.value = false; moreMenu.value = false; if (cur.value) void act(() => muteAll(bid, cur.value!.id, n)) }
 
 // ---- perks (§9.3): the 福利 menu opens the perks page for this group; the
 // offers left today stand over the box; a perk's card ends, a poll's result goes out ----
@@ -384,67 +395,101 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
 <template>
   <div class="ox warm">
   <div class="page ox-page msg-page gd-page" :class="{ picked: !!selId }">
-    <div class="ox-head ms-pagehead">
-      <div><h1>{{ t('grpd.nav') }}</h1><p class="ox-sub">{{ t('grpd.sub') }}</p></div>
-      <div class="ox-acts"><span v-if="ats" class="ox-pill brand">{{ t('grpd.ats', { n: ats }) }}</span></div>
+    <div class="ox-head ms-pagehead dk-pagehead">
+      <div class="dk-title"><h1>{{ t('grpd.nav') }}</h1><p>{{ t('grpd.sub') }}</p></div>
+      <div class="dk-acts">
+        <button v-if="ats" type="button" class="dk-pill red" data-testid="gd-pill-ats" @click="only('at')">{{ t('grpd.ats', { n: ats }) }}</button>
+        <button v-if="reports" type="button" class="dk-pill amber dk-hide-phone" data-testid="gd-pill-reports" @click="only('reports')">{{ t('grpd.reported_groups', { n: reports }) }}</button>
+        <template v-if="manage">
+          <router-link class="dk-hbtn dk-hide-phone gd-hlink" to="/merchant/groups/perks" data-testid="gd-h-perks">🎁 {{ t('grpd.pk.menu') }}</router-link>
+          <router-link class="dk-hbtn dk-hide-phone gd-hlink" to="/merchant/groups/plan" data-testid="gd-h-plan">⏰ {{ t('grpd.h_plan') }}</router-link>
+          <button type="button" class="dk-hbtn gd-new" :disabled="desk?.country.mode === 'closed'" data-testid="gd-new" :title="t('grpd.new')" @click="startNew">＋<span class="dk-word">{{ t('grpd.new') }}</span></button>
+        </template>
+      </div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="desk?.country.mode === 'closed'" class="banner warn" data-testid="gd-closed">{{ t('grpd.country_closed') }}</div>
     <div v-else-if="desk?.country.mode === 'staff'" class="banner warn">{{ t('grpd.country_staff') }}</div>
-  <div class="msgs gd" :class="{ picked: !!selId, info: !!cur }" data-testid="group-desk">
+  <div class="msgs dk-one gd" :class="{ picked: !!selId, info: !!cur }" data-testid="group-desk">
     <aside class="ms-list">
       <div class="ms-search"><label class="ox-search"><input v-model="q" type="search" :placeholder="t('grpd.search')" data-testid="gd-search" /></label></div>
-      <div class="ms-filters ox-chips">
-        <button :class="{ on: filter === 'all' }" data-testid="gd-f-all" @click="filter = 'all'">{{ t('grpd.f_all') }}</button>
-        <button :class="{ on: filter === 'at', hot: ats > 0 }" data-testid="gd-f-at" @click="filter = 'at'">{{ t('grpd.f_at') }}<template v-if="ats"> {{ ats }}</template></button>
-        <button :class="{ on: filter === 'reports' }" data-testid="gd-f-reports" @click="filter = 'reports'">{{ t('grpd.f_reports') }}<template v-if="reports"> {{ reports }}</template></button>
+      <div class="dk-tabs" role="tablist">
+        <button type="button" role="tab" :class="{ on: filter === 'all' }" :aria-selected="filter === 'all'" data-testid="gd-f-all" @click="filter = 'all'">{{ t('grpd.f_all') }}</button>
+        <button type="button" role="tab" :class="{ on: filter === 'unread' }" :aria-selected="filter === 'unread'" data-testid="gd-f-unread" @click="filter = 'unread'">{{ t('grpd.f_unread') }}<b v-if="unread">{{ unread > 99 ? '99+' : unread }}</b></button>
+        <button type="button" role="tab" :class="{ on: filter === 'at' }" :aria-selected="filter === 'at'" data-testid="gd-f-at" @click="filter = 'at'">{{ t('grpd.f_at') }}<b v-if="ats">{{ ats > 99 ? '99+' : ats }}</b></button>
+        <button type="button" role="tab" :class="{ on: filter === 'reports' }" :aria-selected="filter === 'reports'" data-testid="gd-f-reports" @click="filter = 'reports'">{{ t('grpd.f_reports') }}<b v-if="reports" class="amber">{{ reports }}</b></button>
       </div>
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all /></div>
       <div v-if="desk && !desk.groups.length" class="ms-empty" data-testid="gd-none">{{ t('grpd.none') }}</div>
       <div v-else-if="desk && !shown.length" class="ms-empty">{{ t('grpd.none_here') }}</div>
-      <button v-for="g in shown" :key="g.id" class="ms-row" :class="{ on: g.id === selId, gone: g.status === 'dissolved' }" data-testid="gd-row" :data-id="g.id" @click="pick(g)">
-        <span class="ms-ava gd-ava">{{ [...(brandOf(g)?.name || g.name)][0] }}<b>{{ t('grp.mark') }}</b></span>
+      <button v-for="g in shown" :key="g.id" class="ms-row dk-row" :class="{ on: g.id === selId, gone: g.status === 'dissolved', unread: g.unread > 0 }" data-testid="gd-row" :data-id="g.id" @click="pick(g)">
+        <span class="dk-ava gd-ava" :style="{ background: groupColor(g) }">{{ groupLetter(g) }}<b>{{ t('grp.mark') }}</b></span>
         <span class="grow">
-          <span class="row between"><b><BrandTag v-if="multiBrand()" :name="brandOf(g)?.name" :color="brandOf(g)?.color" /> {{ g.name }}</b><span class="small muted">{{ g.last_at ? whenShort(g.last_at) : '' }}</span></span>
-          <span class="last">{{ groupLastLine(g.last_kind, g.last_text) }}</span>
-          <span class="gd-tags">
-            <span class="tag">{{ t('grp.members', { n: g.members }) }}</span>
-            <span v-if="g.ats" class="tag bad" data-testid="gd-row-ats">{{ t('grpd.ats', { n: g.ats }) }}</span>
-            <span v-if="g.unread" class="tag" data-testid="gd-row-unread">{{ t('grpd.unread', { n: g.unread }) }}</span>
-            <span v-if="g.reports" class="tag warn">{{ t('grpd.reports', { n: g.reports }) }}</span>
-            <span v-if="statusTag(g)" class="tag warn">{{ t(statusTag(g)) }}</span>
-            <span v-if="g.is_default && g.status === 'active'" class="tag info">{{ t('grpd.default') }}</span>
+          <span class="dk-r1"><span class="nm"><BrandTag v-if="multiBrand()" :name="brandOf(g)?.name" :color="brandOf(g)?.color" /> {{ g.name }}</span><time>{{ g.last_at ? whenShort(g.last_at) : '' }}</time></span>
+          <span class="dk-r2"><span class="last">{{ groupLastLine(g.last_kind, g.last_text) }}</span><i v-if="g.unread" class="num" data-testid="gd-row-unread">{{ g.unread > 99 ? '99+' : g.unread }}</i></span>
+          <span class="dk-r3 gd-tags">
+            <span class="dk-chip quiet">{{ t('grp.members', { n: g.members }) }}</span>
+            <span v-if="g.ats" class="dk-chip red" data-testid="gd-row-ats">{{ t('grpd.ats', { n: g.ats }) }}</span>
+            <span v-if="g.reports" class="dk-chip amber">{{ t('grpd.reports', { n: g.reports }) }}</span>
+            <span v-if="statusTag(g)" class="dk-chip amber">{{ t(statusTag(g)) }}</span>
+            <span v-if="g.is_default && g.status === 'active'" class="dk-chip blue">{{ t('grpd.default') }}</span>
           </span>
         </span>
       </button>
-      <div v-if="manage" class="gd-new"><button class="btn primary block" :disabled="desk?.country.mode === 'closed'" data-testid="gd-new" @click="startNew">＋ {{ t('grpd.new') }}</button>
-        <p v-if="desk" class="ms-shared">{{ t('grpd.limits', { g: desk.limits.max_groups, m: desk.limits.max_members }) }}</p></div>
+      <p v-if="desk && manage" class="ms-shared">{{ t('grpd.limits', { g: desk.limits.max_groups, m: desk.limits.max_members }) }}</p>
     </aside>
 
-    <section class="ms-chat">
-      <div v-if="!cur" class="ms-pick">{{ t('grpd.pick') }}</div>
+    <section class="ms-chat dk-cream">
+      <div v-if="!cur" class="dk-welcome" data-testid="gd-empty">
+        <div class="in">
+          <span class="ic gd-wic" aria-hidden="true">{{ t('grp.mark') }}</span>
+          <template v-if="desk && !desk.groups.length">
+            <h3>{{ t('grpd.w_none') }}</h3><p>{{ t('grpd.none') }}</p>
+            <button v-if="manage" type="button" class="btn primary" :disabled="desk.country.mode === 'closed'" data-testid="gd-welcome-new" @click="startNew">＋ {{ t('grpd.new') }}</button>
+          </template>
+          <template v-else-if="desk">
+            <h3>{{ t('grpd.w_pick') }}</h3><p>{{ t('grpd.sub') }}</p>
+            <div class="dk-tiles">
+              <button type="button" class="dk-tile red" :class="{ zero: !unread }" data-testid="gd-tile-unread" @click="only('unread')"><b>{{ unread }}</b><span>{{ unreadGroups ? t('grpd.w_unread', { n: unreadGroups }) : t('cmx.t_unread') }}</span><i>{{ t('cmx.go') }}</i></button>
+              <button type="button" class="dk-tile red" :class="{ zero: !ats }" data-testid="gd-tile-at" @click="only('at')"><b>{{ ats }}</b><span>{{ t('grpd.w_at') }}</span><i>{{ t('cmx.go') }}</i></button>
+              <button type="button" class="dk-tile amber" :class="{ zero: !reports }" data-testid="gd-tile-reports" @click="only('reports')"><b>{{ reports }}</b><span>{{ t('grpd.w_reports') }}</span><i>{{ t('cmx.go') }}</i></button>
+            </div>
+            <div v-if="manage" class="dk-setrow">
+              <span><router-link to="/merchant/groups/perks">🎁 {{ t('grpd.pk.send') }}</router-link></span>
+              <span><router-link to="/merchant/groups/plan">⏰ {{ t('grpd.pk.plan') }}</router-link></span>
+            </div>
+          </template>
+        </div>
+      </div>
       <template v-else>
-        <header class="ms-head gd-head">
-          <button class="btn link ms-back" data-testid="gd-back" @click="router.replace({ query: {} })">‹ {{ t('back') }}</button>
-          <span class="gd-ava big"><img v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ [...(brandName || cur.name)][0] }}</template><b>{{ t('grp.mark') }}</b></span>
-          <span class="gd-ttl"><b data-testid="gd-name">{{ cur.name }}</b><i v-if="cur.is_default" class="tag info">{{ t('grpd.default') }}</i>
-            <small>{{ t('grpd.head', { n: cur.members, speak: speakLine(cur.speak) }) }} · {{ cur.slow_secs ? t('grpd.slow_n', { n: cur.slow_secs }) : t('grpd.slow_off') }}</small></span>
-          <span v-if="cur.status === 'active' && talk" class="ms-acts gd-acts">
-            <button class="btn small" data-testid="gd-notice-btn" @click="tab = 'info'; infoOpen = true">📢 {{ t('grpd.notice_btn') }}</button>
-            <span class="gd-menu-wrap">
-              <button class="btn small" :class="{ on: allMuted }" data-testid="gd-mute-all" @click="allMenu = !allMenu">🔇 {{ allMuted ? t('grpd.muted_all_until', { t: whenShort(cur.muted_until!) }) : t('grpd.mute_all') }}</button>
-              <span v-if="allMenu" class="gd-menu" data-testid="gd-mute-all-menu">
-                <button v-for="n in MUTE_ALL_STEPS" :key="n" type="button" :data-min="n" @click="setMuteAll(n)">{{ muteWord(n) }}</button>
-                <button v-if="allMuted" type="button" data-min="0" @click="setMuteAll(0)">{{ t('grpd.unmute_all') }}</button>
-              </span>
-            </span>
-            <button class="btn small ms-info-open" data-testid="gd-info-open" @click="infoOpen = !infoOpen">⋯</button>
+        <header class="ms-head dk-head gd-head">
+          <button type="button" class="dk-back" data-testid="gd-back" :aria-label="t('back')" @click="router.replace({ query: {} })"><DeskIcon name="back" :size="22" /></button>
+          <span class="dk-ava gd-ava" :style="{ background: groupColor(cur) }"><img v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ groupLetter(cur) }}</template><b>{{ t('grp.mark') }}</b></span>
+          <span class="dk-ttl gd-ttl"><span class="l1"><b data-testid="gd-name">{{ cur.name }}</b><i v-if="cur.is_default" class="dk-chip blue">{{ t('grpd.default') }}</i></span>
+            <span class="dk-l2"><span>{{ t('grp.members', { n: cur.members }) }}</span><span>{{ speakLine(cur.speak) }}</span><span>{{ cur.slow_secs ? t('grpd.slow_n', { n: cur.slow_secs }) : t('grpd.slow_off') }}</span><span v-if="allMuted" class="bad" data-testid="gd-muted-line">{{ t('grpd.muted_all_until', { t: whenShort(cur.muted_until!) }) }}</span></span></span>
+          <button type="button" class="dk-ib ms-info-open" data-testid="gd-info-open" :title="t('grpd.t_info')" :aria-label="t('grpd.t_info')" @click="infoOpen = !infoOpen"><DeskIcon name="user" :size="18" /></button>
+          <span class="dk-more">
+            <button type="button" class="dk-ib" :class="{ on: moreMenu }" data-testid="gd-more" :title="t('grpd.more')" :aria-label="t('grpd.more')" @click="moreMenu = !moreMenu; allMenu = false"><DeskIcon name="dots" :size="18" /></button>
+            <template v-if="moreMenu">
+              <div class="dk-menu-mask" @click="moreMenu = false; allMenu = false"></div>
+              <div class="dk-menu" data-testid="gd-more-menu">
+                <template v-if="cur.status === 'active' && talk">
+                  <button type="button" data-testid="gd-notice-btn" @click="openInfo">📢 {{ t('grpd.notice_btn') }}</button>
+                  <button type="button" :class="{ bad: allMuted }" data-testid="gd-mute-all" @click="allMenu = !allMenu">🔇 {{ allMuted ? t('grpd.muted_all_until', { t: whenShort(cur.muted_until!) }) : t('grpd.mute_all') }} ▾</button>
+                  <template v-if="allMenu">
+                    <button v-for="n in MUTE_ALL_STEPS" :key="n" type="button" class="sub" :data-min="n" @click="setMuteAll(n)">{{ muteWord(n) }}</button>
+                    <button v-if="allMuted" type="button" class="sub" data-min="0" @click="setMuteAll(0)">{{ t('grpd.unmute_all') }}</button>
+                  </template>
+                </template>
+                <button type="button" @click="openInfo"><DeskIcon name="user" :size="15" /> {{ t('grpd.t_info') }}</button>
+              </div>
+            </template>
           </span>
         </header>
-        <div v-if="cur.status === 'dissolved'" class="banner warn gd-banner">{{ t('grpd.dissolved_note') }}<template v-if="cur.dissolved_note"> · {{ cur.dissolved_note }}</template></div>
-        <div v-if="cur.platform_staff_only" class="banner warn gd-banner">{{ t('grpd.platform_staff') }}<template v-if="cur.staff_only_note"> · {{ cur.staff_only_note }}</template></div>
-        <div v-if="cur.offers_paused_until && new Date(cur.offers_paused_until) > new Date()" class="banner warn gd-banner">{{ t('grpd.offers_paused', { t: whenShort(cur.offers_paused_until) }) }}</div>
-        <div v-if="note" class="banner ok gd-banner" data-testid="gd-note" @click="note = ''">{{ note }}</div>
+        <div v-if="cur.status === 'dissolved'" class="gd-strip warn gd-banner">{{ t('grpd.dissolved_note') }}<template v-if="cur.dissolved_note"> · {{ cur.dissolved_note }}</template></div>
+        <div v-if="cur.platform_staff_only" class="gd-strip warn gd-banner">{{ t('grpd.platform_staff') }}<template v-if="cur.staff_only_note"> · {{ cur.staff_only_note }}</template></div>
+        <div v-if="cur.offers_paused_until && new Date(cur.offers_paused_until) > new Date()" class="gd-strip warn gd-banner">{{ t('grpd.offers_paused', { t: whenShort(cur.offers_paused_until) }) }}</div>
+        <div v-if="note" class="gd-strip ok gd-banner" data-testid="gd-note" @click="note = ''">{{ note }}<span class="x" aria-hidden="true">×</span></div>
         <div v-if="!talk" class="ms-pick">{{ t('grpd.readonly') }}</div>
         <div v-else ref="box" class="cp-list gd-list" data-testid="gd-list" @click.self="picked = 0">
           <button v-if="more" type="button" class="btn link small gd-older" data-testid="gd-older" @click="older">{{ t('grp.more') }}</button>
@@ -482,45 +527,66 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           </div>
           <div v-if="stk" class="cp-stkwrap"><StickerPanel :side="side" @send="sendStk" @emoji="putEmoji" @locked="lockOpen = true" @close="stk = false" /></div>
           <div class="gd-tools">
-            <label class="btn small"><input type="file" accept="image/*" multiple hidden data-testid="gd-file" @change="pickImage" />🖼 {{ t('grpd.pic') }}</label>
-            <button type="button" class="btn small" :class="{ on: stk }" data-testid="gd-stickers" @click="stk = !stk">☺ {{ t('grpd.stk') }}</button>
-            <button type="button" class="btn small" data-testid="gd-cards" @click="picking = 'msg'">▭ {{ t('grpd.card') }}</button>
+            <button type="button" data-testid="gd-cards" @click="picking = 'msg'">▭ {{ t('grpd.card') }}</button>
             <span v-if="manage" class="gd-menu-wrap">
-              <button type="button" class="btn small" :class="{ on: perkMenu }" data-testid="gd-perk" @click="perkMenu = !perkMenu">🎁 {{ t('grpd.pk.menu') }} ▾</button>
+              <button type="button" :class="{ on: perkMenu }" data-testid="gd-perk" @click="perkMenu = !perkMenu">🎁 {{ t('grpd.pk.menu') }} ▾</button>
               <span v-if="perkMenu" class="gd-menu gd-menu-up" data-testid="gd-perk-menu">
                 <button v-for="k in ['coupon', 'rush', 'poll']" :key="k" type="button" :data-kind="k" @click="toPerks(k)">{{ t('grpd.pk.t_' + k) }}</button>
               </span>
             </span>
-            <button v-if="manage" type="button" class="btn small" data-testid="gd-plan" @click="toPlan">⏰ {{ t('grpd.pk.schedule') }}</button>
-            <span v-if="offers" class="gd-offers" :class="{ none: !!offers.why }" data-testid="gd-offers" :data-left="offers.left">{{ offerLine(offers) }}</span>
+            <button v-if="manage" type="button" data-testid="gd-plan" @click="toPlan">⏰ {{ t('grpd.pk.schedule') }}</button>
+            <span v-if="offers" class="gd-offers" :class="{ none: !!offers.why }" data-testid="gd-offers" :data-left="offers.left" :title="offerLine(offers)">{{ offerLine(offers) }}</span>
           </div>
           <form class="cp-box gd-box" @submit.prevent="send">
-            <textarea ref="input" v-model="draft" rows="2" maxlength="500" :placeholder="t('grpd.input')" data-testid="gd-input" @keydown="key" @focus="stk = false"></textarea>
-            <button class="btn primary" :disabled="!draft.trim()" data-testid="gd-send">{{ t('ch.send') }}</button>
+            <div class="gd-field">
+              <button type="button" class="gd-ico" :class="{ on: stk }" data-testid="gd-stickers" :title="t('grpd.stk')" :aria-label="t('grpd.stk')" @click="stk = !stk">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8" /><circle cx="9" cy="10" r=".6" fill="currentColor" /><circle cx="15" cy="10" r=".6" fill="currentColor" /></svg>
+              </button>
+              <textarea ref="input" v-model="draft" rows="1" maxlength="500" :placeholder="t('grpd.input')" data-testid="gd-input" @keydown="key" @focus="stk = false"></textarea>
+              <label class="gd-ico" :title="t('grpd.pic')" :aria-label="t('grpd.pic')"><input type="file" accept="image/*" multiple hidden data-testid="gd-file" @change="pickImage" />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m20.5 16-5-5-8 8" /></svg>
+              </label>
+            </div>
+            <button class="gd-send" :disabled="!draft.trim()" data-testid="gd-send">{{ t('ch.send') }}</button>
           </form>
         </template>
       </template>
     </section>
 
     <div v-if="cur && infoOpen" class="ms-info-mask" @click="infoOpen = false"></div>
-    <aside v-if="cur" class="ms-info gd-info" :class="{ open: infoOpen }" data-testid="gd-info">
-      <div class="ms-info-top"><span></span><button type="button" class="btn link small" @click="infoOpen = false">{{ t('close') }}</button></div>
-      <div class="ox-tabs gd-tabs">
-        <button :class="{ on: tab === 'info' }" data-testid="gd-t-info" @click="tab = 'info'">{{ t('grpd.t_info') }}</button>
-        <button :class="{ on: tab === 'members' }" data-testid="gd-t-members" @click="tab = 'members'">{{ t('grpd.t_members') }}</button>
-        <button v-if="manage" :class="{ on: tab === 'perks' }" data-testid="gd-t-perks" @click="tab = 'perks'">{{ t('grpd.t_perks') }}</button>
-        <button :class="{ on: tab === 'log' }" data-testid="gd-t-log" @click="tab = 'log'">{{ t('grpd.t_log') }}</button>
+    <aside v-if="cur" class="ms-info dk-info gd-info" :class="{ open: infoOpen }" data-testid="gd-info">
+      <div class="ms-info-top"><h4>{{ t('grpd.t_info') }}</h4><button type="button" class="btn link small" @click="infoOpen = false">{{ t('close') }}</button></div>
+      <div class="dk-card" data-testid="gd-card">
+        <div class="dk-who"><span class="dk-ava gd-ava" :style="{ background: groupColor(cur) }">{{ groupLetter(cur) }}<b>{{ t('grp.mark') }}</b></span>
+          <div><b>{{ cur.name }}</b><small><template v-if="multiBrand() && brandName">{{ brandName }} · </template>{{ t('grpd.code') }} {{ cur.code }}</small></div></div>
+        <div class="dk-stats">
+          <div><b>{{ cur.members }}</b><span>{{ t('grpd.st_members') }}</span></div>
+          <div><b :class="{ red: cur.ats > 0 }">{{ cur.ats }}</b><span>{{ t('grpd.f_at') }}</span></div>
+          <div v-if="offers"><b>{{ offers.left }}</b><span>{{ t('grpd.st_offers') }}</span></div>
+          <div v-else><b :class="{ amber: cur.reports > 0 }">{{ cur.reports }}</b><span>{{ t('grpd.f_reports') }}</span></div>
+        </div>
+      </div>
+      <div class="dk-tabs gd-tabs" role="tablist">
+        <button type="button" role="tab" :class="{ on: tab === 'info' }" data-testid="gd-t-info" @click="tab = 'info'">{{ t('grpd.t_info') }}</button>
+        <button type="button" role="tab" :class="{ on: tab === 'members' }" data-testid="gd-t-members" @click="tab = 'members'">{{ t('grpd.t_members') }}</button>
+        <button v-if="manage" type="button" role="tab" :class="{ on: tab === 'perks' }" data-testid="gd-t-perks" @click="tab = 'perks'">{{ t('grpd.t_perks') }}</button>
+        <button type="button" role="tab" :class="{ on: tab === 'log' }" data-testid="gd-t-log" @click="tab = 'log'">{{ t('grpd.t_log') }}</button>
       </div>
 
       <form v-if="tab === 'info'" class="gd-form" data-testid="gd-form" @submit.prevent="save">
         <fieldset :disabled="!manage || cur.status !== 'active'">
-          <label><span>{{ t('grpd.notice') }}</span><textarea v-model="edit.notice" rows="3" maxlength="500" data-testid="gd-notice"></textarea></label>
+          <section class="dk-sec gd-sec">
+          <h4>{{ t('grpd.notice') }}</h4>
+          <textarea v-model="edit.notice" rows="3" maxlength="500" :aria-label="t('grpd.notice')" data-testid="gd-notice"></textarea>
           <small class="muted">{{ t('grpd.notice_hint') }}</small>
           <div class="gd-cardline">
             <CardMessage v-if="edit.notice_cards.length" :refs="editRefs('notice_cards')" :views="editViews" viewer="store" :mine="false" small />
             <button v-if="edit.notice_cards.length" type="button" class="btn link small" @click="edit.notice_cards = []">×</button>
             <button v-else type="button" class="btn link small" data-testid="gd-notice-card" @click="picking = 'notice'">＋ {{ t('grpd.add_card') }}</button>
           </div>
+          </section>
+          <section class="dk-sec gd-sec">
+          <h4>{{ t('grpd.sec_about') }}</h4>
           <label><span>{{ t('grpd.name') }}</span><input v-model="edit.name" maxlength="30" data-testid="gd-edit-name" /></label>
           <label><span>{{ t('grpd.intro') }}</span><textarea v-model="edit.intro" rows="2" maxlength="200"></textarea></label>
           <label><span>{{ t('grpd.welcome') }}</span><textarea v-model="edit.welcome" rows="2" maxlength="500" data-testid="gd-welcome"></textarea></label>
@@ -530,6 +596,9 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <button v-if="edit.welcome_cards.length" type="button" class="btn link small" @click="edit.welcome_cards = []">×</button>
             <button v-else type="button" class="btn link small" @click="picking = 'welcome'">＋ {{ t('grpd.add_card') }}</button>
           </div>
+          </section>
+          <section class="dk-sec gd-sec">
+          <h4>{{ t('grpd.sec_rules') }}</h4>
           <label><span>{{ t('grpd.speak') }}</span>
             <select v-model="edit.speak" data-testid="gd-speak"><option v-for="s in ['all', 'ordered', 'staff']" :key="s" :value="s">{{ speakLine(s as Speak) }}</option></select></label>
           <label><span>{{ t('grpd.slow') }}</span>
@@ -537,9 +606,11 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <label class="chk"><input v-model="edit.is_default" type="checkbox" /> {{ t('grpd.is_default') }}</label>
           <label class="chk"><input v-model="edit.news_on" type="checkbox" data-testid="gd-news-on" /> {{ t('grpd.news_on') }}</label>
           <small class="muted">{{ t('grpd.history', { n: desk?.history_days ?? 3 }) }}</small>
-          <button v-if="manage" class="btn primary" :disabled="saving || filledFor !== cur?.id" data-testid="gd-save">{{ t('grpd.save') }}</button>
+          </section>
+          <div v-if="manage" class="gd-savebar"><button class="btn primary block" :disabled="saving || filledFor !== cur?.id" data-testid="gd-save">{{ t('grpd.save') }}</button></div>
         </fieldset>
         <template v-if="cur.status === 'active'">
+          <section class="dk-sec gd-sec">
           <h4>{{ t('grpd.code') }}</h4>
           <div class="gd-code"><code data-testid="gd-code">{{ cur.code }}</code>
             <button type="button" class="btn link small" @click="copy(cur.code)">{{ t('grpd.copy') }}</button>
@@ -547,7 +618,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <button v-if="manage" type="button" class="btn link small" data-testid="gd-reset-code" @click="resetCode">{{ t('grpd.reset_code') }}</button></div>
           <small class="muted">{{ t('grpd.code_hint') }}</small>
           <template v-if="brandCode">
-            <h4>{{ t('grpd.brand_code') }}</h4>
+            <h4 class="sub">{{ t('grpd.brand_code') }}</h4>
             <div class="gd-code"><code data-testid="gd-brand-code">{{ brandCode }}</code>
               <button type="button" class="btn link small" @click="copy(brandCode)">{{ t('grpd.copy') }}</button>
               <button type="button" class="btn link small" @click="showQr(brandCode)">{{ t('grpd.qr') }}</button>
@@ -555,6 +626,8 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <small class="muted">{{ t('grpd.brand_code_hint') }}</small>
           </template>
           <a v-if="qr" class="gd-qr" :href="qr" download="group-qr.png" data-testid="gd-qr-img"><img :src="qr" alt="QR" /><span class="small">{{ t('grpd.qr_save') }}</span></a>
+          </section>
+          <section class="dk-sec gd-sec">
           <h4>{{ t('grpd.ps.title') }}</h4>
           <div class="gd-code">
             <button type="button" class="btn small" :disabled="!!posting" data-testid="gd-poster-a5" @click="poster('a5')">⬇ {{ t('grpd.ps.a5') }}</button>
@@ -563,6 +636,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <small class="muted">{{ t('grpd.ps.h') }}</small>
           <label v-if="manage" class="chk gd-receipt"><input type="checkbox" :checked="receiptOn" data-testid="gd-receipt-qr" @change="toggleReceipt" /> {{ t('grpd.ps.receipt') }}</label>
           <small v-if="manage" class="muted">{{ t('grpd.ps.receipt_h') }}</small>
+          </section>
           <button v-if="manage" type="button" class="btn block gd-dissolve" data-testid="gd-dissolve" @click="dissolve">{{ t('grpd.dissolve') }}</button>
         </template>
       </form>
@@ -659,50 +733,79 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
 </template>
 
 <style>
-.gd-ava { position: relative; overflow: visible; border-radius: 12px; background: var(--red, #a02c20); color: #fff; }
+/* The groups page in the customer messages' look: the shared parts are the
+   dk- ones in chat/deskpage.css; here only what a group has of its own. */
+.gd-ava { position: relative; overflow: visible; border-radius: 12px; background: var(--brand, #a02c20); color: #fff; }
+.dk-ava.gd-ava { border-radius: 12px; }
+.dk-who .dk-ava.gd-ava { border-radius: 14px; }
 .gd-ava img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-.gd-ava b { position: absolute; inset-inline-end: -3px; bottom: -3px; background: var(--gold, #f4cf73); color: var(--red, #a02c20); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
-.gd-ava.big { width: 46px; height: 46px; display: grid; place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+.gd-ava b { position: absolute; inset-inline-end: -3px; bottom: -3px; background: var(--gold, #f4cf73); color: var(--brand, #a02c20); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
 .ms-row.gone { opacity: .6; }
-.gd-tags { display: flex; flex-wrap: wrap; gap: 4px; }
-.gd-new { padding: 12px; border-top: 1px solid var(--line); }
-.gd-head { align-items: center; }
-.gd-ttl { display: grid; min-width: 0; } .gd-ttl b { font-size: 16px; } .gd-ttl .tag { justify-self: start; } .gd-ttl small { color: var(--muted); font-size: 12.5px; }
-.gd-acts { align-items: center; gap: 8px; }
-.gd-acts .btn.on { border-color: #c2410c; color: #c2410c; }
-.gd-menu-wrap { position: relative; }
-.gd-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; display: grid; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); min-width: 150px; padding: 4px 0; }
-.gd-menu button { border: 0; background: none; text-align: start; padding: 8px 14px; font: inherit; cursor: pointer; }
-.gd-menu button:hover { background: #fbf4ea; }
-.gd-banner { margin: 8px 12px 0; }
-.gd-list { background: #f6f1ea; gap: 12px; }
+.gd-hlink { text-decoration: none; }
+.gd-new { background: var(--brand); border-color: var(--brand); color: #fff8f2; }
+.gd-new .dk-word { margin-inline-start: 2px; }
+.gd-wic { font-size: 30px; font-weight: 800; }
+.dk-setrow a { color: var(--brand); font-weight: 600; text-decoration: none; }
+/* the small tags under a row and in a title */
+.dk-chip.quiet { background: #f3eee7; color: #6b5a4c; } .dk-chip.red { background: #fde8e7; color: #b42318; }
+.dk-chip.amber { background: #fdf1d3; color: #8a5a00; } .dk-chip.blue { background: #e8effc; color: #2456b3; }
+.gd-ttl .l1 { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.gd-ttl .l1 b { min-width: 0; }
+.gd-ttl .l1 .dk-chip { flex: none; }
+.gd-ttl .dk-l2 { display: block; overflow: hidden; text-overflow: ellipsis; }
+.gd-ttl .dk-l2 > span { display: inline; } .gd-ttl .dk-l2 .bad { color: #b42318; font-weight: 600; }
+.dk-menu > button.sub { padding-inline-start: 34px; }
+/* the group's state under the title: a slim line each */
+.gd-strip { flex: none; display: flex; gap: 8px; align-items: center; padding: 7px 16px; font-size: 13px; border-bottom: 1px solid; }
+.gd-strip.warn { background: #fff7e6; border-color: #f1e0c0; color: #8a5a12; }
+.gd-strip.ok { background: #e9f5ec; border-color: #cfe7d6; color: #1f7a46; cursor: pointer; }
+.gd-strip .x { margin-inline-start: auto; opacity: .7; }
+.gd-list { gap: 12px; }
 .gd-older { align-self: center; }
 .gd-msg-acts { flex-wrap: wrap; }
 .gd-msg-acts a { color: #fff; font-size: 13px; padding: 5px 10px; }
-.gd-tools { flex: none; display: flex; gap: 8px; padding: 8px 12px 0; background: #fff; border-top: 1px solid var(--line); flex-wrap: wrap; }
-.gd-tools .btn.on { border-color: var(--brand); color: var(--brand); }
-.gd-menu-up { top: auto; bottom: calc(100% + 4px); inset-inline-end: auto; inset-inline-start: 0; }
-.gd-offers { align-self: center; margin-inline-start: auto; font-size: 12.5px; color: #9a3412; background: #fff3e6; border-radius: 10px; padding: 2px 10px; }
+/* under the messages: the line of tools (like the quick replies), then the box */
+.gd-tools { flex: none; display: flex; gap: 6px; align-items: center; padding: 7px 16px 3px; background: var(--card); border-top: 1px solid var(--line); min-width: 0; }
+.gd-tools > button, .gd-tools .gd-menu-wrap > button { flex: none; border: 1px solid #e6d3bd; background: #fff; color: #4a3428; border-radius: 14px; padding: 3px 11px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.gd-tools .on { border-color: var(--brand); color: var(--brand); }
+.gd-menu-wrap { position: relative; flex: none; }
+.gd-menu { position: absolute; z-index: 30; display: grid; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(47, 24, 16, .16); min-width: 150px; padding: 5px; }
+.gd-menu button { border: 0; border-radius: 7px; background: none; text-align: start; padding: 8px 12px; font: inherit; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+.gd-menu button:hover { background: #faf3ea; }
+.gd-menu-up { bottom: calc(100% + 6px); inset-inline-start: 0; }
+.gd-offers { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-inline-start: auto; font-size: 12.5px; color: #8a5a12; background: #fdf3dc; border-radius: 10px; padding: 3px 10px; }
 .gd-offers.none { color: #6b5a4c; background: #f2ece7; }
-.gd-perks { display: grid; gap: 8px; }
-.gd-perk { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; }
-.gd-perk .grow { display: grid; gap: 2px; min-width: 0; }
-.gd-box { border-top: 0; }
-.gd-info { padding-top: 0; grid-auto-rows: max-content; }
-.gd-tabs { position: sticky; top: 0; z-index: 2; background: #fff; }
-.gd-tabs > button { font-size: 14px; padding: 10px 10px; }
-.gd-form { display: grid; gap: 8px; padding: 10px 0; }
-.gd-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.cp-box.gd-box { gap: 10px; align-items: flex-end; padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
+.gd-field { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px; background: #fff; border: 1px solid var(--line); border-radius: 22px; padding: 3px 6px; }
+.gd-field:focus-within { border-color: #d9b48c; box-shadow: 0 0 0 3px rgba(160, 44, 32, .08); }
+.cp-box.gd-box textarea { background: none; border-radius: 0; padding: 8px 4px; min-height: 36px; outline: none; }
+/* a long hint stays on one line, so the empty box is not two lines high on a phone */
+.cp-box.gd-box textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gd-ico { flex: none; width: 34px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: #8a7464; cursor: pointer; padding: 0; border-radius: 50%; }
+.gd-ico:hover, .gd-ico.on { color: var(--brand); }
+.gd-send { flex: none; height: 42px; min-width: 64px; padding: 0 18px; border: 0; border-radius: 21px; background: var(--brand, #a02c20); color: #fff8f2; font: inherit; font-weight: 700; cursor: pointer; }
+.gd-send:disabled { background: #d9b9ae; cursor: default; }
+/* the right: the group's card, tabs, then blocks */
+.gd-info { grid-auto-rows: max-content; }
+.dk-stats b.red { color: #d14a2c; } .dk-stats b.amber { color: #b7791f; }
+.gd-tabs { position: sticky; top: 0; z-index: 2; background: #fdf8f0; margin: 0 -14px; padding: 0 14px; }
+.gd-form { display: grid; gap: 12px; }
+.gd-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
+.gd-sec { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.gd-sec > h4.sub { margin-top: 4px; }
 .gd-form label { display: grid; gap: 4px; font-size: 13px; color: #6b5a4c; }
 .gd-form label.chk { display: flex; gap: 8px; align-items: center; color: var(--ink); }
 .gd-form input:not([type=checkbox]), .gd-form textarea, .gd-form select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; background: #fff; color: var(--ink); }
-.gd-form h4 { margin: 10px 0 0; }
+.gd-savebar { position: sticky; bottom: 0; z-index: 2; margin: 0 -14px; padding: 10px 14px 14px; background: #fdf8f0; box-shadow: 0 -6px 10px -6px rgba(80, 40, 10, .14); }
 .gd-cardline { display: flex; gap: 6px; align-items: flex-start; }
 .gd-code { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .gd-code code { background: #f4ede3; border-radius: 6px; padding: 2px 8px; font-size: 14px; }
 .gd-qr { display: grid; justify-items: center; gap: 4px; color: var(--brand); } .gd-qr img { width: 180px; height: 180px; }
-.gd-dissolve { color: #b42318; border-color: #f0c4bd; margin-top: 10px; }
-.gd-members { display: grid; gap: 8px; padding: 10px 0; }
+.gd-dissolve { color: #b42318; border-color: #f0c4bd; }
+.gd-perks { display: grid; gap: 8px; }
+.gd-perk { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.gd-perk .grow { display: grid; gap: 2px; min-width: 0; }
+.gd-members { display: grid; gap: 8px; }
 .gd-members .ox-search { max-width: none; }
 .gd-mem { border-bottom: 1px solid #f1e8dc; }
 .gd-mem.on { background: #fbf4ea; border-radius: 10px; }
@@ -712,9 +815,11 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
 .gd-mem-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .gd-mem-acts .bad { color: #b42318; border-color: #f0c4bd; }
 .ok-text { color: #2f7a2a; }
-.gd-log { display: grid; gap: 0; padding: 10px 0; }
+.gd-log { display: grid; gap: 0; }
 .gd-log-line { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid #f1e8dc; font-size: 13.5px; }
 .gd-log-line small { flex: none; }
 .gd-make .gd-form { padding: 12px 16px 18px; max-height: 80vh; overflow-y: auto; }
-@media (min-width: 1200px) { .gd.msgs.info { grid-template-columns: 320px minmax(0, 1fr) 340px; } }
+@media (min-width: 1200px) { .gd.msgs.dk-one.info { grid-template-columns: 320px minmax(0, 1fr) 320px; } }
+@media (min-width: 1500px) { .gd.msgs.dk-one.info { grid-template-columns: 340px minmax(0, 1fr) 340px; } }
+@media (max-width: 767px) { .gd-new { padding: 0 11px; } }
 </style>
