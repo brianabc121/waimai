@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 
@@ -169,6 +170,32 @@ func (s *Server) themeAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/themes/:key/trial", s.adminTrialTheme)
 	admin.DELETE("/themes/:key/trial/:bid", s.adminEndTrial)
 	admin.POST("/themes/:key/:action", s.adminThemeAction)
+	admin.POST("/theme-alerts/:id/read", s.adminReadThemeAlert)
+}
+
+// themeBeacon takes what a store page's shell tells of its template
+// (docs/STORE_THEME_DESIGN.md §9): counts only, nothing on the guest. What
+// makes no sense is left out quietly; the page does not wait for it.
+func (s *Server) themeBeacon(c *gin.Context) {
+	var b app.ThemeBeacon
+	if err := json.NewDecoder(io.LimitReader(c.Request.Body, 8<<10)).Decode(&b); err != nil {
+		fail(c, app.ErrValidation("the counts cannot be read"))
+		return
+	}
+	s.ThemeStats.Note(b)
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) adminReadThemeAlert(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	if err := s.App.ReadThemeAlert(c, adminActor(c), id); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
 }
 
 func (s *Server) adminThemes(c *gin.Context) {
@@ -177,7 +204,12 @@ func (s *Server) adminThemes(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"themes": list, "checks": app.ThemeReviewChecks, "trial_days": app.ThemeTrialDays})
+	alerts, err := s.App.AdminThemeAlerts(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"themes": list, "checks": app.ThemeReviewChecks, "trial_days": app.ThemeTrialDays, "alerts": alerts})
 }
 
 func (s *Server) adminTheme(c *gin.Context) {

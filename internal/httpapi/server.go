@@ -43,6 +43,9 @@ type Server struct {
 	// Webhooks sends the merchants' events (docs/OPEN_API_DESIGN.md §6.8);
 	// Run sends.
 	Webhooks *WebhookSender
+	// ThemeStats counts what the store pages' shells tell of their
+	// templates (docs/STORE_THEME_DESIGN.md §9); Run writes it.
+	ThemeStats *app.ThemeStats
 
 	publicWrites *limiter // quotes, orders
 	reportLimit  *limiter // reports against a store
@@ -77,6 +80,9 @@ type Server struct {
 	// account, per person (review 4985cb9 D2-4): typing an order asks a few
 	// times, going down a list of numbers is stopped
 	phoneAskLimit *limiter
+	// beaconLimit: the store pages' template counts, per address (a page
+	// sends when it is left, or every minute with something to tell)
+	beaconLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -107,6 +113,8 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		template:       &pageTemplate{},
 		pages:          newPageCache(cfg.PageCacheSeconds),
 		OpenStats:      a.NewOpenStats(log.Printf),
+		ThemeStats:     a.NewThemeStats(log.Printf),
+		beaconLimit:    newLimiter(120, 60),
 		open:           newOpenGate(),
 	}
 	s.Webhooks = newWebhookSender(s)
@@ -508,6 +516,8 @@ func (s *Server) Router() *gin.Engine {
 	// customer
 	api.GET("/config", s.publicConfig)
 	api.GET("/stores/:slug", s.cdnImages, s.storefront)
+	// what the store page tells of its template (docs/STORE_THEME_DESIGN.md §9)
+	api.POST("/theme-beacon", s.limit(s.beaconLimit), s.themeBeacon)
 	api.GET("/cash-rules", s.cashRule)
 	api.POST("/stores/:slug/locate", s.limit(s.publicWrites), s.locate)
 	api.GET("/address-suggest", s.limit(s.mallLimit), s.addressSuggest)

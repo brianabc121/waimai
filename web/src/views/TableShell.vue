@@ -28,6 +28,7 @@ import { themeVars } from '../theme'
 import { SHELL, active, type ShellApi, type ShellParcel, type ShellTable, type ShellUi } from '../themes/sdk/shell'
 import { CLASSIC } from '../themes/registry'
 import { pickTheme } from '../themes/pick'
+import { endTheme, openTheme, themeAdded, themeCheckout, themeDrawn } from '../themes/stats'
 import { editorBridge } from './themes/bridge'
 
 const props = defineProps<{ code?: string; previewSlug?: string; previewChannel?: 'qr' | 'ipad' }>()
@@ -208,6 +209,7 @@ function clear() { round.lines = []; round.tags = []; ui.cart = false }
 function send() {
   if (previewing) { notice.value = t('tm.pv.no_order'); return }
   if (busy.value || hasBad.value || sums.value.count === 0) return
+  themeCheckout()
   void submit(round.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })), sums.value.now, round.key,
     tagIds.value)
 }
@@ -254,6 +256,15 @@ const table: ShellTable = {
 }
 const parcel = reactive({ only: false, on: false, info: null, failed: false, warehouses: [], kpis: [], restOff: false }) as ShellParcel
 const theme = pickTheme(computed(() => store.value?.theme?.key || CLASSIC.key))
+// each showing of the page counts for its template's version (stats.ts, §9);
+// an owner's preview does not
+watch(() => store.value && !store.value.preview && !previewing ? `${store.value.theme?.key || CLASSIC.key} ${store.value.theme?.version ?? ''}` : '', k => {
+  if (!k) return
+  const [key, version] = k.split(' ')
+  openTheme(key, version)
+}, { immediate: true })
+watch(() => sums.value.count, (n, was) => { if (n > was) themeAdded() })
+onUnmounted(endTheme)
 const api: ShellApi = {
   get slug() { return access.value?.slug ?? '' },
   channel, store: store as Ref<Storefront>,
@@ -279,7 +290,7 @@ active.value = api
 </script>
 
 <template>
-  <component :is="theme.home" v-if="phase === 'ready' && store && bill && theme" :key="theme.key" />
+  <component :is="theme.home" v-if="phase === 'ready' && store && bill && theme" :key="theme.key" @vue:mounted="themeDrawn" />
   <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
   <!-- the sitting before there is a bill to order on: the shell's own page -->
   <div v-else :class="ipad ? 'tablet' : 'phone wide'" :style="{ paddingBottom: 0, ...themeVars(store?.theme) }">

@@ -37,8 +37,11 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 		Settings []setting `json:"settings"`
 	}
 	type manifest struct {
-		Key      string     `json:"key"`
-		Version  string     `json:"version"`
+		Key     string `json:"key"`
+		Version string `json:"version"`
+		Name    struct {
+			Zh string `json:"zh"`
+		} `json:"name"`
 		Builtin  bool       `json:"builtin"`
 		Channels []string   `json:"channels"`
 		Kinds    []string   `json:"kinds"`
@@ -149,6 +152,9 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 			if !def.Dev {
 				t.Errorf("%s: a template still being made is Dev", m.Key)
 			}
+		}
+		if def.Name != m.Name.Zh {
+			t.Errorf("%s: name %q, Themes has %q", m.Key, m.Name.Zh, def.Name)
 		}
 		if def.Version != m.Version {
 			t.Errorf("%s: version %s, Themes has %s", m.Key, m.Version, def.Version)

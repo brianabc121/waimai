@@ -45,3 +45,34 @@ func TestStoreThemeReviewOverHTTP(t *testing.T) {
 		}
 	}
 }
+
+// What the store page tells of its template (docs/STORE_THEME_DESIGN.md §9):
+// anyone may send it, counts only, 204 with nothing to read; what cannot be
+// read is refused; the platform's list carries the watch's alerts.
+func TestThemeBeaconOverHTTP(t *testing.T) {
+	guest := newClient(t)
+	if st, _ := guest.do("POST", "/theme-beacon", map[string]any{"e": []any{map[string]any{"t": "classic", "v": "1.0.0", "o": 1, "a": 1, "c": 1, "ms": []int{640}}}}); st != 204 {
+		t.Fatalf("the beacon: %d", st)
+	}
+	if st, _ := guest.do("POST", "/theme-beacon", map[string]any{"e": []any{map[string]any{"t": "nosuch", "o": 1}}}); st != 204 {
+		t.Fatalf("a template there is not: %d", st)
+	}
+	guest.want(422, "VALIDATION", "POST", "/theme-beacon", "not counts")
+	if st, _ := guest.do("POST", "/theme-beacon", map[string]any{"e": []any{}}, "X-Requested-With", ""); st != 403 {
+		t.Fatalf("without X-Requested-With: %d", st)
+	}
+	if err := httpSrv.ThemeStats.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	admin := adminClient(t)
+	out := admin.want(200, "", "GET", "/admin/themes", nil)
+	classic := list(out, "themes")[0].(map[string]any)
+	if w := classic["week"].(map[string]any); w["opens"].(float64) < 1 || w["checkouts"].(float64) < 1 {
+		t.Fatalf("classic's week: %v", classic)
+	}
+	if _, ok := out["alerts"].([]any); !ok {
+		t.Fatalf("the alerts: %v", out)
+	}
+	admin.want(404, "NOT_FOUND", "POST", "/admin/theme-alerts/999999999/read", nil)
+	newClient(t).want(401, "UNAUTHENTICATED", "POST", "/admin/theme-alerts/1/read", nil)
+}

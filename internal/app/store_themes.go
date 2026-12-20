@@ -30,8 +30,11 @@ var ThemeChannels = []string{"delivery", "qr", "ipad"}
 // colour schemes and its settings. It follows the template's theme.json
 // (docs/STORE_THEME_API.md §6.2).
 type ThemeDef struct {
-	Key      string   `json:"key"`
-	Version  string   `json:"version"`
+	Key     string `json:"key"`
+	Version string `json:"version"`
+	// Name is its Chinese name (theme.json name.zh), for the platform's
+	// messages to store owners; the pages have every language.
+	Name     string   `json:"name"`
 	Channels []string `json:"channels"`
 	// Kinds are the stores it is for: goods, service, parcel (Q9).
 	Kinds []string `json:"kinds"`
@@ -106,7 +109,7 @@ func (s ThemeSetting) defaultFor(channel string) any {
 // left (list), a strip of signature goods first (featured) or in a grid
 // (grid, the tablet's).
 var classicTheme = ThemeDef{
-	Key: "classic", Version: "1.0.0", Channels: ThemeChannels, Kinds: []string{"goods", "service", "parcel"},
+	Key: "classic", Version: "1.0.0", Name: "经典", Channels: ThemeChannels, Kinds: []string{"goods", "service", "parcel"},
 	Fit: []string{}, Fonts: []string{"system"},
 	Presets: []ThemePreset{
 		{Key: "orange", Tokens: classicTokens("#d9480f")},

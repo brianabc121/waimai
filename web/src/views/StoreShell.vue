@@ -38,6 +38,7 @@ import type { StoreFacts } from '../themes/sdk/types'
 import { HmPage } from '../themes/sdk'
 import { CLASSIC } from '../themes/registry'
 import { pickTheme } from '../themes/pick'
+import { endTheme, openTheme, themeAdded, themeCheckout, themeDrawn } from '../themes/stats'
 import './themes/previewStrings'
 import { editorBridge } from './themes/bridge'
 
@@ -198,6 +199,7 @@ async function relocate() {
 }
 async function checkout() {
   if (store.value?.preview) { toast(t('tm.pv.no_order')); return }
+  themeCheckout()
   if (appendTok) { router.push(`/o/${appendTok}/append`); return }
   const to = checkoutPath(props.slug)
   // Ordering needs an account; the cart is kept while the customer logs in.
@@ -304,6 +306,15 @@ function toRequired() {
 
 // ---- the template ----
 const theme = pickTheme(computed(() => store.value?.theme?.key || CLASSIC.key))
+// each showing of the page counts for its template's version (stats.ts, §9);
+// an owner's preview does not
+watch(() => store.value && !store.value.preview ? `${store.value.theme?.key || CLASSIC.key} ${store.value.theme?.version ?? ''}` : '', k => {
+  if (!k) return
+  const [key, version] = k.split(' ')
+  openTheme(key, version)
+}, { immediate: true })
+watch(() => sums.value.count, (n, was) => { if (n > was) themeAdded() })
+onUnmounted(endTheme)
 
 const api: ShellApi = {
   slug: props.slug, channel: 'delivery', store: store as ShellApi['store'],
@@ -334,7 +345,7 @@ onUnmounted(() => { if (active.value === api) active.value = null })
   <HmPage v-else-if="hireOnly" class="phone wide shop shell">
     <HireOnlyStore :store="store" :slug="slug" @report="ui.report = true" />
   </HmPage>
-  <component :is="theme.home" v-else :key="theme.key" />
+  <component :is="theme.home" v-else :key="theme.key" @vue:mounted="themeDrawn" />
   <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
 </template>
 

@@ -89,4 +89,23 @@ extend({
   // versions
   'ad.th.versions': ['版本记录', 'Versions'], 'ad.th.v.seen': ['{at} 进的部署包', 'in the build since {at}'],
   'ad.th.v.live': ['部署包里的', 'In this build'],
+
+  // since it went live (§9, §17.13)
+  'ad.th.col.week': ['近 7 天', 'Last 7 days'],
+  'ad.th.wk.opens': ['打开 {n} 次', '{n} opens'], 'ad.th.wk.bad': ['出错 {p}', '{p} broke'],
+  'ad.th.wk.conv': ['加购后去结算 {p}', '{p} cart to checkout'], 'ad.th.wk.p75': ['首屏 {s}', 'first screen {s}'],
+  'ad.th.wk.none': ['还没有人打开', 'Not opened yet'],
+  'ad.th.auto': ['自动停用', 'Blocked by the watch'],
+  'ad.th.al.title': ['提醒', 'Alerts'],
+  'ad.th.al.blocked': ['{n} {v} 自动停用：{o} 次打开里 {b} 次出错换成了经典（{p}），{s} 家店退回经典，店主都通知了',
+    '{n} {v} blocked by the watch: {b} of {o} opens broke and showed Classic ({p}); {s} stores back on Classic, their owners told'],
+  'ad.th.al.conversion': ['{n} 加购后去结算 {p}，上周同一小时 {w}，低了 {d}%（只提醒，没有停用）',
+    '{n}: {p} went from the cart to checkout, {w} the same hour a week before, {d}% less (told, not blocked)'],
+  'ad.th.al.read': ['知道了', 'Got it'], 'ad.th.al.hour': ['{h} 那个小时', 'the hour of {h}'],
+  'ad.th.live': ['上线以后', 'Since it went live'],
+  'ad.th.live_hint': ['店铺页按模板统计每次打开：出错换成了经典、加购、去结算、首屏多久出来（不记顾客是谁）。打开满 200 次、出错超过 1% 自动停用并通知店主；加购后去结算比上周同一小时低 30% 以上只提醒。',
+    'Each opening of a store page counts for its template: broken and shown as Classic, something added, gone to checkout, how long the first screen took (nothing on the guest). 200 opens with more than 1% broken block it and tell the owners; 30% fewer going from the cart to checkout than the same hour a week before is told only.'],
+  'ad.th.d.day': ['日期（UTC）', 'Day (UTC)'], 'ad.th.d.opens': ['打开', 'Opens'], 'ad.th.d.bad': ['出错', 'Broke'],
+  'ad.th.d.conv': ['加购 → 去结算', 'Cart → checkout'], 'ad.th.d.p75': ['首屏 p75', 'First screen p75'],
+  'ad.th.d.none': ['近 7 天还没有人打开', 'Not opened in the last 7 days'],
 })
