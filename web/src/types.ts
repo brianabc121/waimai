@@ -183,7 +183,11 @@ export interface ThemeNeeds { item_photos?: number; items?: number; media?: numb
 // trial: the store is trying it before the platform lists it
 export interface ThemeDef { key: string; version: string; channels: Channel[]; kinds: string[]; fit: string[]; needs: ThemeNeeds; fonts: string[]
   presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[]; home: string[]; sections: ThemeSectionDef[]
-  dev?: boolean; stores?: number; trial?: boolean }
+  dev?: boolean; stores?: number; trial?: boolean
+  // the market (§17.14): when listed, listed in the last 30 days, what the platform's checks measured on a phone
+  listed_at?: string; new?: boolean; tested?: { perf: number; a11y: number; bp: number; lcp: number; cls: number } }
+// the owner's 抢先用新模板 and the templates waiting for the platform's review
+export interface ThemeVolunteering { on: boolean; coming: string[] }
 // the check before publishing (docs/STORE_THEME_DESIGN.md §7.4): MB11 colours
 // too close (block), needs the store has less of (a hint)
 export interface ThemeFinding { rule: 'MB11' | 'needs'; block: boolean; token?: string; against?: string; ratio?: number; need?: number; suggest?: string

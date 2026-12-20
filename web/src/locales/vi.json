@@ -17746,5 +17746,13 @@
  "tm.hq.lock_editor":"Tổng bộ đã thống nhất mẫu, màu và các khối: ở đây bạn chỉ chọn sản phẩm, danh mục và hình trong khối. Muốn sửa thứ khác hãy hỏi tổng bộ.",
  "tm.hq.lock_market":"Tổng bộ đã thống nhất mẫu của “{channel}”, không đổi được; bạn có thể xem, thích mẫu nào thì báo tổng bộ.",
  "tm.hq.lock_use":"Tổng bộ thống nhất, không đổi được",
- "tm.e.HQ_SETTING":"Tổng bộ đã thống nhất giao diện này: bạn chỉ chọn được sản phẩm, danh mục và hình trong khối"
+ "tm.e.HQ_SETTING":"Tổng bộ đã thống nhất giao diện này: bạn chỉ chọn được sản phẩm, danh mục và hình trong khối",
+ "tm.mk.sort.new":"Mới nhất",
+ "tm.mk.new":"Mới",
+ "tm.vol.title":"Dùng thử mẫu mới trước",
+ "tm.vol.body":"Mẫu mới được vài cửa hàng dùng thử 7 ngày trước khi phát hành. Đăng ký để chúng tôi báo khi có mẫu mới; dùng hay không là do bạn, và có thể quay lại bất cứ lúc nào.",
+ "tm.vol.on":"Đăng ký dùng thử",
+ "tm.vol.next":"Tiếp theo: {n} (đang duyệt)",
+ "tm.vol.done_on":"Đã đăng ký: chúng tôi sẽ báo khi có mẫu mới",
+ "tm.tested":"Nền tảng đã kiểm tra (điện thoại): tốc độ {p} · trợ năng {a} · màn hình đầu {s}"
 }

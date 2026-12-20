@@ -12,13 +12,14 @@
 // (themes/ThemeDetail.vue), where it is seen with the store's own goods.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post } from '../api'
+import { get, post, put } from '../api'
 import { t, whenText } from '../i18n'
 import { session } from '../session'
-import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeHistoryEntry, ThemeLook } from '../types'
+import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeHistoryEntry, ThemeLook, ThemeVolunteering } from '../types'
 import { changesText, presetName, schemeName, themeErr, themeName, themeOfficial, themeShot, themeSummary, themeText } from './themes/catalog'
 import { covers, industryOf, INDUSTRY_KEYS, marketList, type Industry, type MarketSort } from './themes/market'
 import { lookChanges } from './themes/themeLook'
+import './themes/editor.css' // the switch
 
 interface Card { key: string; brand: Brand | null; ct: ChannelTheme }
 const bid = session.branchId!
@@ -40,8 +41,9 @@ async function load() {
   // a brand of the store has its own delivery page (Q6); the dine-in ways
   // in are the store's
   try { brands.value = (await get<{ brands: Brand[] }>(`/merchant/branches/${bid}/brands`)).brands } catch { /* none */ }
-  const main = await get<{ channels: ChannelTheme[]; themes: ThemeDef[] }>(`/merchant/branches/${bid}/themes`)
+  const main = await get<{ channels: ChannelTheme[]; themes: ThemeDef[]; volunteer: ThemeVolunteering }>(`/merchant/branches/${bid}/themes`)
   themes.value = main.themes
+  volunteer.value = main.volunteer
   const list: Card[] = main.channels.map(ct => ({ key: `0-${ct.channel}`, brand: null, ct }))
   for (const b of brands.value.filter(b => !b.is_main && b.status === 'active' && b.delivery)) {
     const r = await get<{ channels: ChannelTheme[] }>(`/merchant/branches/${bid}/themes${brandQ(b)}`)
@@ -95,6 +97,16 @@ const inUse = (d: ThemeDef) => mCard.value?.ct.published.theme === d.key
 const detailTo = (d: ThemeDef) => ({ path: `/merchant/templates/market/${d.key}`,
   query: { channel: mChannel.value, ...(mBrand.value ? { brand: String(mBrand.value.id) } : {}) } })
 const dots = (d: ThemeDef) => d.presets.slice(0, 4).map(p => String(p.tokens.brand ?? ''))
+// 抢先用新模板 (§8.6, §17.14): the owner asks to be picked for the trials
+const volunteer = ref<ThemeVolunteering | null>(null)
+async function setVolunteer(on: boolean) {
+  error.value = ''; notice.value = ''
+  try {
+    await put(`/merchant/branches/${bid}/theme-volunteer`, { on })
+    volunteer.value = { coming: volunteer.value?.coming ?? [], on }
+    if (on) notice.value = t('tm.vol.done_on')
+  } catch (e) { error.value = themeErr(e) }
+}
 
 const title = (c: Card) => c.brand ? t('tm.card.brand', { name: c.brand.name, channel: t('ch.' + c.ct.channel) }) : t('ch.' + c.ct.channel)
 const editTo = (c: Card) => ({ path: `/merchant/templates/edit/${c.ct.channel}`, query: c.brand ? { brand: String(c.brand.id) } : {} })
@@ -215,7 +227,7 @@ async function restore(h: ThemeHistoryEntry) {
         <div class="row sortbox" style="gap:8px">
           <span class="muted small">{{ t('tm.mk.sort') }}</span>
           <div class="seg">
-            <button v-for="o in (['rec', 'used'] as MarketSort[])" :key="o" :class="{ on: sort === o }" :data-sort="o" @click="sort = o">{{ t('tm.mk.sort.' + o) }}</button>
+            <button v-for="o in (['rec', 'used', 'new'] as MarketSort[])" :key="o" :class="{ on: sort === o }" :data-sort="o" @click="sort = o">{{ t('tm.mk.sort.' + o) }}</button>
           </div>
         </div>
       </div>
@@ -230,6 +242,7 @@ async function restore(h: ThemeHistoryEntry) {
               <span v-if="themeOfficial(d.key)" class="tag">{{ t('tm.mk.official') }}</span>
               <span v-if="d.dev" class="tag warn" data-test="dev">{{ t('tm.mk.dev') }}</span>
               <span v-if="d.trial" class="tag info" data-test="trial">{{ t('tm.mk.trial') }}</span>
+              <span v-if="d.new" class="tag new" data-test="new">{{ t('tm.mk.new') }}</span>
             </div>
             <img v-if="themeShot(d.key)" :src="themeShot(d.key)" alt="" />
           </div>
@@ -242,6 +255,15 @@ async function restore(h: ThemeHistoryEntry) {
             </div>
           </div>
         </router-link>
+        <div v-if="volunteer && !mBrand" class="mk-card mk-vol" data-test="volunteer">
+          <div class="mk-shot mk-vol-top"><div class="mk-vol-icon">🧪</div><b>{{ t('tm.vol.title') }}</b>
+            <p class="small muted">{{ t('tm.vol.body') }}</p></div>
+          <div class="mk-body">
+            <label class="row small" style="gap:8px"><input class="tm-switch" type="checkbox" role="switch" :checked="volunteer.on" data-test="volunteer-on"
+              @change="setVolunteer(($event.target as HTMLInputElement).checked)" />{{ t('tm.vol.on') }}</label>
+            <p v-if="volunteer.coming.length" class="small muted" data-test="volunteer-next">{{ t('tm.vol.next', { n: volunteer.coming.map(themeName).join('、') }) }}</p>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -266,6 +288,11 @@ async function restore(h: ThemeHistoryEntry) {
 .chip.on { background: #2b1d14; border-color: #2b1d14; color: #fff; }
 .search { margin-inline-start: auto; width: 220px; max-width: 100%; }
 .sortbox { margin-inline-start: auto; }
+.tag.new { background: #c92a2a; color: #fff; }
+.mk-vol { border-style: dashed; background: #fffaf2; }
+.mk-vol-top { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; background: #fbf3e6; }
+.mk-vol-top p { margin: 0; max-width: 240px; line-height: 1.5; }
+.mk-vol-icon { font-size: 36px; }
 @media (max-width: 700px) {
   .filters .lbl { flex-basis: 100%; }
   .search { width: 100%; margin: 0; }

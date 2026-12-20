@@ -29,7 +29,32 @@ func (s *Server) listStoreThemes(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"channels": list, "themes": market})
+	// the owner's 抢先用新模板 and the templates waiting for review (§17.14)
+	vol, err := s.App.ThemeVolunteer(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"channels": list, "themes": market, "volunteer": vol})
+}
+
+// setThemeVolunteer turns the store's 抢先用新模板 on or off.
+func (s *Server) setThemeVolunteer(c *gin.Context) {
+	bid, ok := branchScope(c, pDesign)
+	if !ok {
+		return
+	}
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.SetThemeVolunteer(c, bid, currentUser(c).ID, in.On); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"on": in.On})
 }
 
 func (s *Server) saveThemeDraft(c *gin.Context) {

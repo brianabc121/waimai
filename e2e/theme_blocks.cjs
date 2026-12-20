@@ -8,7 +8,8 @@
 // the blocks listed in order, one more put in and named (shown in the
 // preview, outlined), one moved up, a block clicked in the preview opened on
 // the left, a pick taken out, the words of all blocks in one tab, the draft
-// kept and then dropped. The store's page put back after.
+// kept and then dropped. The owner signs up in the market to try new
+// templates first and takes it back. The store's page put back after.
 // Usage: BASE_URL=http://localhost:8080 node e2e/theme_blocks.cjs   (needs seed data, THEME_DEV=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -150,6 +151,20 @@ await owner.waitForSelector('[data-test=draft-status].ok')
 expect((await api(owner, 'GET', base)).channels.find(c => c.channel === 'delivery').draft, null, 'the draft dropped')
 expect(await rows(), ['hello', 'picks', 'goods', 'banner(off)'], 'the published blocks back in the editor')
 step('an extra block is taken out and the draft dropped')
+
+// 抢先用新模板: the owner signs up in the market and takes it back (§17.14)
+await owner.goto(BASE + '/merchant/templates?tab=market')
+const volOn = owner.locator('[data-test=volunteer] [data-test=volunteer-on]')
+await volOn.waitFor()
+expect(await volOn.isChecked(), false, 'not signed up yet')
+await Promise.all([owner.waitForResponse(r => r.url().includes('/theme-volunteer') && r.ok()), volOn.check()])
+await owner.getByText('已报名，有新模板会通知你').waitFor()
+expect((await api(owner, 'GET', base)).volunteer.on, true, 'signed up')
+await owner.locator('[data-sort=new]').click()
+await shot(owner, 'theme-market-volunteer')
+await Promise.all([owner.waitForResponse(r => r.url().includes('/theme-volunteer') && r.ok()), volOn.uncheck()])
+expect((await api(owner, 'GET', base)).volunteer.on, false, 'taken back')
+step('the owner signs up in the market to try new templates first, and takes it back')
 
 // the store's page as it was
 await api(owner, 'PUT', `${base}/delivery`, was)

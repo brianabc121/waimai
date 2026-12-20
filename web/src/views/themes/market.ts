@@ -34,20 +34,22 @@ export function inIndustry(d: ThemeDef, ind: Industry): boolean {
 // madeFor says the template names the store's kind of business
 export const madeFor = (d: ThemeDef, businessType: string) => !!businessType && d.fit.includes(businessType)
 
-export type MarketSort = 'rec' | 'used'
+export type MarketSort = 'rec' | 'used' | 'new'
 export interface MarketQuery { industry: Industry | 'all'; channel: Channel; text: string; sort: MarketSort }
 
 // marketList is what the market shows: the templates for the store's goods
 // and the way in, in the industry, with the words searched for; suggested
 // first (made for the store's business, then for every store, then the
-// others; each by how many stores use it), or by use alone.
+// others; each by how many stores use it), by use alone, or the newest
+// listed first (§17.14; on trial, not listed yet, before them).
 export function marketList(themes: ThemeDef[], q: MarketQuery, store: { businessType: string; kinds: string[] },
   textOf: (d: ThemeDef) => string): ThemeDef[] {
   const words = q.text.trim().toLowerCase()
   const rank = (d: ThemeDef) => madeFor(d, store.businessType) ? 0 : d.fit.length ? 2 : 1
+  const listed = (d: ThemeDef) => d.trial ? Infinity : d.listed_at ? Date.parse(d.listed_at) : 0
   return themes
     .filter(d => covers(d, store.kinds) && d.channels.includes(q.channel))
     .filter(d => q.industry === 'all' || inIndustry(d, q.industry))
     .filter(d => !words || textOf(d).toLowerCase().includes(words))
-    .sort((a, b) => (q.sort === 'rec' ? rank(a) - rank(b) : 0) || (b.stores ?? 0) - (a.stores ?? 0) || a.key.localeCompare(b.key))
+    .sort((a, b) => (q.sort === 'rec' ? rank(a) - rank(b) : q.sort === 'new' ? listed(b) - listed(a) : 0) || (b.stores ?? 0) - (a.stores ?? 0) || a.key.localeCompare(b.key))
 }

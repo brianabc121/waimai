@@ -32,9 +32,9 @@ export interface AdminThemeVersion {
 export interface AdminThemeTrial { branch_id: number; name: string; business_type: string; started_at: string; ends_at: string; uses: boolean }
 export interface AdminThemeDetail extends Omit<AdminThemeRow, 'trials'> {
   def: { key: string; version: string; fit: string[]; kinds: string[]; channels: string[] }
-  versions: AdminThemeVersion[]; trials: AdminThemeTrial[]; days: ThemeDay[]; alerts: ThemeAlert[]
+  versions: AdminThemeVersion[]; trials: AdminThemeTrial[]; days: ThemeDay[]; alerts: ThemeAlert[]; classic_week: ThemeNumbers
 }
-export interface TrialCandidate { branch_id: number; name: string; merchant_name: string; business_type: string; fits: boolean; trial: boolean }
+export interface TrialCandidate { branch_id: number; name: string; merchant_name: string; business_type: string; fits: boolean; trial: boolean; volunteer: boolean }
 
 export const stateTag = (s: ThemeState) => ({ new: 'warn', trial: 'info', listed: 'ok', blocked: 'bad', dev: '' })[s] ?? ''
 
@@ -92,4 +92,15 @@ export function alertText(a: ThemeAlert, name: string, tr: (k: string, v: Record
   const f = a.facts
   if (a.kind === 'blocked') return tr('ad.th.al.blocked', { n: name, v: a.version, o: f.opens ?? 0, b: f.bad ?? 0, p: pct(f.bad ?? 0, f.opens ?? 0), s: f.stores ?? 0 })
   return tr('ad.th.al.conversion', { n: name, p: pct(f.checkouts ?? 0, f.adds ?? 0), w: pct(f.week_checkouts ?? 0, f.week_adds ?? 0), d: f.drop ?? 0 })
+}
+
+// trialChecks holds a trial's last 7 days to §8.6: under 0.5% broken, going
+// from the cart to checkout at least 85% as often as with classic over the
+// same days, the first screen's p75 3 seconds or less (null: no numbers yet)
+export function trialChecks(w: ThemeNumbers, classic: ThemeNumbers): { bad: boolean | null; conv: boolean | null; p75: boolean | null } {
+  return {
+    bad: w.opens ? bad(w) * 1000 < w.opens * 5 : null,
+    conv: w.adds && classic.adds ? w.checkouts * classic.adds * 100 >= classic.checkouts * w.adds * 85 : null,
+    p75: w.p75_ms ? w.p75_ms <= 3000 : null,
+  }
 }

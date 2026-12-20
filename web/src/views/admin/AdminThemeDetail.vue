@@ -11,7 +11,7 @@ import { del, get, post, upload } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { themeName, themeShot, themeAuthor } from '../themes/catalog'
 import { industryOf } from '../themes/market'
-import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, wall, type AdminThemeDetail, type Quality, type ThemeAlert, type ThemeReport, type TrialCandidate } from './themeAdmin'
+import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, trialChecks, wall, type AdminThemeDetail, type Quality, type ThemeAlert, type ThemeReport, type TrialCandidate } from './themeAdmin'
 import './themeAdminStrings'
 import '../themes/themeStrings'
 
@@ -104,6 +104,8 @@ function endTrial(id: number, name: string) {
 }
 // ---- since it went live (§9, §17.13) ----
 const readAlert = (a: ThemeAlert) => run(() => post(`/admin/theme-alerts/${a.id}/read`))
+const tc = computed(() => (d.value ? trialChecks(d.value.week, d.value.classic_week) : null))
+const mark = (ok: boolean | null) => (ok == null ? '·' : ok ? '✓' : '✗')
 const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d.value?.state !== 'blocked')
 </script>
 
@@ -258,6 +260,16 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
             <td><button class="btn link small" :disabled="busy" data-testid="trial-end" @click="endTrial(s.branch_id, s.name)">{{ t('ad.th.tr_end') }}</button></td></tr></tbody>
         </table>
         <div v-else class="small muted">{{ t('ad.th.tr_none') }}</div>
+        <div v-if="d.state === 'trial' && tc" class="th-tc small" data-testid="trial-checks">
+          <b>{{ t('ad.th.tc.title') }}</b>
+          <template v-if="d.week.opens">
+            <div :class="{ 'bad-t': tc.bad === false }">{{ mark(tc.bad) }} {{ t('ad.th.tc.bad', { p: pct(bad(d.week), d.week.opens) }) }}</div>
+            <div :class="{ 'bad-t': tc.conv === false }">{{ mark(tc.conv) }} {{ t('ad.th.tc.conv', { p: pct(d.week.checkouts, d.week.adds) || '—', c: pct(d.classic_week.checkouts, d.classic_week.adds) || '—' }) }}</div>
+            <div :class="{ 'bad-t': tc.p75 === false }">{{ mark(tc.p75) }} {{ t('ad.th.tc.p75', { s: seconds(d.week.p75_ms) || '—' }) }}</div>
+          </template>
+          <div v-else class="muted">{{ t('ad.th.tc.none') }}</div>
+          <div class="muted">{{ t('ad.th.tc.hint') }}</div>
+        </div>
         <div v-if="d.state === 'listed'" class="small muted">{{ t('ad.th.tr_listed') }}</div>
         <div v-else-if="!canTrial" class="small muted">{{ t('ad.th.tr_need') }}</div>
         <template v-else>
@@ -267,6 +279,7 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
               <input v-model="picked" type="checkbox" :value="c.branch_id" :disabled="!c.fits || c.trial" />
               <span class="grow">{{ c.name }} <span class="muted">· {{ c.merchant_name }}</span></span>
               <span class="muted">{{ trade(c.business_type) }}</span>
+              <span v-if="c.volunteer" class="tag ok" data-testid="trial-volunteer">{{ t('ad.th.tr_vol') }}</span>
               <span v-if="c.trial" class="tag info">{{ t('ad.th.tr_on') }}</span>
               <span v-else-if="!c.fits" class="tag">{{ t('ad.th.tr_unfit') }}</span></label>
           </div>
@@ -302,6 +315,7 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
 .th-check { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line, #eef0f2); }
 .th-found { max-height: 260px; overflow: auto; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; padding: 6px 10px; display: grid; gap: 4px; }
 .th-note { color: #495057; }
+.th-tc { display: grid; gap: 4px; padding: 8px 10px; background: #f8f9fa; border-radius: 8px; }
 .bad-t { color: #c92a2a; font-weight: 600; }
 .grow { flex: 1; }
 .th-pick { width: auto; min-width: 140px; }

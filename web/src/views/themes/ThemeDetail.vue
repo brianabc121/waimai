@@ -174,6 +174,7 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
       <span v-if="def && themeOfficial(def.key)" class="tag">{{ t('tm.mk.official') }}</span>
       <span v-if="def?.dev" class="tag warn">{{ t('tm.mk.dev') }}</span>
       <span v-if="def?.trial" class="tag info" data-test="trial">{{ t('tm.mk.trial') }}</span>
+      <span v-if="def?.new" class="tag new" data-test="new">{{ t('tm.mk.new') }}</span>
       <span v-if="def" class="tag">{{ def.key }} {{ def.version }}</span>
     </div>
     <div v-if="error" class="banner bad" style="margin:12px 0">{{ error }}</div>
@@ -205,7 +206,8 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
             <span class="grow"></span>
             <span class="small muted" data-test="stores">{{ t('tm.mk.stores', { n: def.stores ?? 0 }) }}</span>
           </div>
-          <span class="small muted">{{ t('tm.dt.by', { name: themeAuthor(def.key) }) }}</span>
+          <div class="small muted">{{ t('tm.dt.by', { name: themeAuthor(def.key) }) }}</div>
+          <div v-if="def.tested" class="small tdt-tested" data-test="tested">✓ {{ t('tm.tested', { p: def.tested.perf, a: def.tested.a11y, s: (def.tested.lcp / 1000).toFixed(1) + ' s' }) }}</div>
         </div>
 
         <div class="card stack" style="gap:10px">
@@ -254,6 +256,8 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
 </template>
 
 <style scoped>
+.tag.new { background: #c92a2a; color: #fff; }
+.tdt-tested { color: #1f7a4d; }
 .tdt-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .tdt-top h1 { margin: 0; font-size: 20px; }
 .tdt-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 18px; align-items: start; margin-top: 14px; }
