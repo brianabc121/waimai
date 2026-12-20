@@ -2,7 +2,17 @@
   "key": "teal",
   "name": {
     "zh": "青绿",
-    "en": "Teal"
+    "en": "Teal",
+    "zh-Hant": "青綠",
+    "th": "เขียวอมฟ้า",
+    "vi": "Xanh mòng két",
+    "fr": "Bleu canard",
+    "ar": "أزرق مخضر",
+    "es": "Verde azulado",
+    "ru": "Бирюзовый",
+    "ja": "ティール",
+    "my": "စိမ်းပြာရောင်",
+    "km": "ខៀវបៃតង"
   },
   "tokens": {
     "bg": "#f6f6f4",

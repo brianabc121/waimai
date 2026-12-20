@@ -2,7 +2,17 @@
   "key": "violet",
   "name": {
     "zh": "紫罗兰",
-    "en": "Violet"
+    "en": "Violet",
+    "zh-Hant": "紫羅蘭",
+    "th": "ม่วง",
+    "vi": "Tím",
+    "fr": "Violet",
+    "ar": "بنفسجي",
+    "es": "Violeta",
+    "ru": "Фиолетовый",
+    "ja": "バイオレット",
+    "my": "ခရမ်းရောင်",
+    "km": "ស្វាយ"
   },
   "tokens": {
     "bg": "#f6f6f4",

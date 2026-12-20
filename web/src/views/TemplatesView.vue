@@ -1,149 +1,153 @@
 <script setup lang="ts">
-// The store page's template (docs/STORE_THEME_DESIGN.md): each way in
-// (delivery, the table's QR menu, the tablet) has its own look: the classic
-// template's colour scheme and how it lists the goods. Edits are a draft
-// previewed here; guests see it only after publishing. The store's logo and
-// cover are the store's own, in Settings (Q5). The template market comes in
-// the second batch (§9).
-import { computed, onMounted, reactive, ref } from 'vue'
-import { get, post, put } from '../api'
-import { extend, money, pick, t } from '../i18n'
-import { currentRole, session } from '../session'
-import { brandVars } from '../theme'
-import type { Channel, ChannelTheme, Layout, Storefront, ThemeDef, ThemeLook } from '../types'
-import MenuList from './MenuList.vue'
+// The store page's templates (docs/STORE_THEME_DESIGN.md §7.1, mockup 06):
+// "in use" has a card for each way in (delivery, the table's QR menu, the
+// tablet) and for each brand's delivery page: the template and colour scheme
+// guests see, when it was published, a draft not yet published, and the
+// history of the last 20, each of which can be gone back to. "Design" opens
+// the editor (themes/ThemeEditor.vue). The store's logo and cover are the
+// store's own, in Settings (Q5).
+import { computed, onMounted, ref } from 'vue'
+import { get, post } from '../api'
+import { t, whenText } from '../i18n'
+import { session } from '../session'
+import type { Brand, ChannelTheme, ThemeDef, ThemeHistoryEntry, ThemeLook } from '../types'
+import { changesText, presetName, schemeName, themeName, themeShot } from './themes/catalog'
+import { lookChanges } from './themes/themeLook'
 
-extend({
-  'th.scheme': ['配色', 'Colours'],
-  'th.preset.orange': ['活力橙', 'Orange'],
-  'th.preset.red': ['中国红', 'Red'],
-  'th.preset.teal': ['青绿', 'Teal'],
-  'th.preset.violet': ['紫罗兰', 'Violet'],
-  'th.pics_moved': ['店铺头像和封面图在“设置”里，换模板不会丢。', 'The store logo and cover are in Settings, and stay when you change templates.'],
-  'th.pics_go': ['去设置', 'Go to Settings'],
-})
-
+interface Card { key: string; brand: Brand | null; ct: ChannelTheme }
 const bid = session.branchId!
-const role = currentRole()!
-const channels = ref<ChannelTheme[]>([])
+const cards = ref<Card[]>([])
 const themes = ref<ThemeDef[]>([])
-const store = ref<Storefront | null>(null)
-const channel = ref<Channel>('delivery')
-const form = reactive<{ preset: string; layout: Layout }>({ preset: '', layout: 'list' })
+const versionOf = (l: ThemeLook) => l.version || themes.value.find(d => d.key === l.theme)?.version || ''
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
-const layouts = ['list', 'featured', 'grid'] as const
+// the card whose history is open, and its history
+const open = ref<Card | null>(null)
+const history = ref<ThemeHistoryEntry[]>([])
 
-const current = computed(() => channels.value.find(c => c.channel === channel.value) ?? null)
-// the template the look is of (the first batch has classic only)
-const def = computed(() => themes.value.find(d => d.key === (current.value?.draft ?? current.value?.published)?.theme) ?? themes.value[0] ?? null)
-const presetOf = (key: string) => def.value?.presets.find(p => p.key === key) ?? def.value?.presets[0]
-const layoutIn = (l?: ThemeLook | null) => (l?.settings?.layout as Layout | undefined) ?? (channel.value === 'ipad' ? 'grid' : 'list')
-const dirty = computed(() => {
-  const base = current.value?.draft ?? current.value?.published
-  return !!base && (base.preset !== form.preset || layoutIn(base) !== form.layout)
-})
-
-function fill() {
-  const l = current.value?.draft ?? current.value?.published
-  if (l) Object.assign(form, { preset: l.preset, layout: layoutIn(l) })
-}
+const brandQ = (b: Brand | null) => (b ? `?brand=${b.id}` : '')
 async function load() {
-  const r = await get<{ channels: ChannelTheme[]; themes: ThemeDef[] }>(`/merchant/branches/${bid}/themes`)
-  channels.value = r.channels; themes.value = r.themes
-  fill()
+  // a brand of the store has its own delivery page (Q6); the dine-in ways
+  // in are the store's
+  let brands: Brand[] = []
+  try { brands = (await get<{ brands: Brand[] }>(`/merchant/branches/${bid}/brands`)).brands } catch { /* none */ }
+  const main = await get<{ channels: ChannelTheme[]; themes: ThemeDef[] }>(`/merchant/branches/${bid}/themes`)
+  themes.value = main.themes
+  const list: Card[] = main.channels.map(ct => ({ key: `0-${ct.channel}`, brand: null, ct }))
+  for (const b of brands.filter(b => !b.is_main && b.status === 'active' && b.delivery)) {
+    const r = await get<{ channels: ChannelTheme[] }>(`/merchant/branches/${bid}/themes${brandQ(b)}`)
+    const ct = r.channels.find(c => c.channel === 'delivery')
+    if (ct) list.push({ key: `${b.id}-delivery`, brand: b, ct })
+  }
+  cards.value = list
+  if (open.value) {
+    open.value = list.find(c => c.key === open.value?.key) ?? null
+    if (open.value) await loadHistory(open.value)
+  }
 }
-onMounted(async () => {
-  try { store.value = await get<Storefront>(`/stores/${role.slug}`); await load() } catch (e) { error.value = (e as Error).message }
-})
-function pickChannel(c: Channel) { channel.value = c; error.value = ''; notice.value = ''; fill() }
+onMounted(() => load().catch(e => { error.value = (e as Error).message }))
 
-async function run(fn: () => Promise<unknown>, done = '') {
+const title = (c: Card) => c.brand ? t('tm.card.brand', { name: c.brand.name, channel: t('ch.' + c.ct.channel) }) : t('ch.' + c.ct.channel)
+const editTo = (c: Card) => ({ path: `/merchant/templates/edit/${c.ct.channel}`, query: c.brand ? { brand: String(c.brand.id) } : {} })
+const draftText = (c: Card) => c.ct.draft ? changesText(lookChanges(c.ct.published, c.ct.draft), c.ct.draft.theme) : ''
+
+async function loadHistory(c: Card) {
+  history.value = (await get<{ history: ThemeHistoryEntry[] }>(`/merchant/branches/${bid}/themes/${c.ct.channel}/history${brandQ(c.brand)}`)).history
+}
+async function toggleHistory(c: Card) {
+  error.value = ''; notice.value = ''
+  if (open.value?.key === c.key) { open.value = null; return }
+  try { await loadHistory(c); open.value = c } catch (e) { error.value = (e as Error).message }
+}
+// what each published one changed from the one before it (the oldest kept
+// one may have had one before it that is no longer kept)
+const rows = computed(() => history.value.map((h, i) => {
+  const prev = history.value[i + 1]?.look ?? null
+  let what: string
+  if (h.restored_from) {
+    const from = history.value.find(x => x.id === h.restored_from)
+    what = from ? t('tm.chg.restored', { when: whenText(from.published_at) }) : t('tm.chg.restored_old')
+  } else if (!prev && history.value.length >= 20) what = presetName(h.look.theme, h.look.preset)
+  else what = changesText(lookChanges(prev, h.look), h.look.theme)
+  return { h, what, name: `${themeName(h.look.theme)} ${versionOf(h.look)}`.trim() }
+}))
+async function restore(h: ThemeHistoryEntry) {
+  const c = open.value
+  if (!c || !confirm(t('tm.hist.restore_q', { when: whenText(h.published_at) }))) return
   busy.value = true; error.value = ''; notice.value = ''
-  try { await fn(); await load(); notice.value = done } catch (e) { error.value = (e as Error).message }
+  try {
+    await post(`/merchant/branches/${bid}/themes/${c.ct.channel}/history/${h.id}/restore${brandQ(c.brand)}`)
+    await load()
+    notice.value = t('tm.hist.restored')
+  } catch (e) { error.value = (e as Error).message }
   busy.value = false
 }
-const base = () => `/merchant/branches/${bid}/themes/${channel.value}`
-const look = (): ThemeLook => ({ theme: def.value?.key ?? 'classic', version: '', preset: form.preset, settings: { layout: form.layout }, sections: [] })
-const save = () => run(() => put(base(), look()), t('saved'))
-const publish = () => run(async () => { if (dirty.value || !current.value?.draft) await put(base(), look()); await post(base() + '/publish') }, t('published_ok'))
-const discard = () => run(() => post(base() + '/discard'))
 </script>
 
 <template>
   <div class="page">
     <h1 style="margin-bottom:12px">{{ t('templates') }}</h1>
-    <div class="row wrap" style="gap:8px;margin-bottom:14px">
-      <button v-for="c in channels" :key="c.channel" class="btn" :class="{ primary: c.channel === channel }" :data-channel="c.channel" @click="pickChannel(c.channel)">
-        {{ t('ch.' + c.channel) }} · {{ t('ly.' + layoutIn(c.published)) }}<span v-if="c.draft" class="dot" :title="t('has_draft')"></span>
-      </button>
-    </div>
+    <div class="ox-tabs" style="margin-bottom:14px"><button class="on">{{ t('tm.tab.mine') }}</button></div>
     <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
     <div v-if="notice" class="banner ok" style="margin-bottom:12px" data-test="tpl-notice">{{ notice }}</div>
 
-    <div class="split" v-if="current && store && def">
-      <div class="card stack">
-        <div class="row between">
-          <h2>{{ t('ch.' + channel) }}</h2>
-          <span><span class="tag ok">{{ t('in_use') }}: {{ t('ly.' + layoutIn(current.published)) }}</span>
-            <span v-if="current.draft" class="tag warn" style="margin-inline-start:6px" data-test="has-draft">{{ t('has_draft') }}</span></span>
+    <div class="cards">
+      <div v-for="c in cards" :key="c.key" class="card tcard" :data-card="c.key" :data-channel="c.brand ? undefined : c.ct.channel">
+        <div class="row between" style="gap:8px">
+          <h2 class="row" style="gap:8px;margin:0">{{ title(c) }}
+            <span v-if="c.ct.draft" class="tag warn" data-test="has-draft">{{ t('tm.card.draft') }}</span></h2>
+          <span class="small muted">{{ c.ct.published_at && (c.ct.own || !c.brand) ? t('tm.card.published', { when: whenText(c.ct.published_at) }) : t('tm.card.never') }}</span>
         </div>
-        <div>
-          <div class="small muted" style="margin-bottom:6px">{{ t('layout') }}</div>
-          <label v-for="l in layouts" :key="l" class="lay" :class="{ on: form.layout === l }">
-            <input type="radio" name="layout" :value="l" v-model="form.layout" />
-            <span><b>{{ t('ly.' + l) }}</b><br /><span class="small muted">{{ t('ly.' + l + '.d') }}</span></span>
-          </label>
-        </div>
-        <div>
-          <div class="small muted" style="margin-bottom:6px">{{ t('th.scheme') }}</div>
-          <div class="row wrap" style="gap:8px">
-            <label v-for="p in def.presets" :key="p.key" class="swatch" :class="{ on: form.preset === p.key }" :data-preset="p.key">
-              <input type="radio" name="preset" :value="p.key" v-model="form.preset" />
-              <i :style="{ background: String(p.tokens.brand ?? '') }"></i>{{ t('th.preset.' + p.key) }}
-            </label>
+        <div class="row" style="gap:14px;align-items:flex-start">
+          <img v-if="themeShot(c.ct.published.theme)" :src="themeShot(c.ct.published.theme)" alt="" class="shot" :class="c.ct.channel" />
+          <div class="stack" style="gap:4px;min-width:0">
+            <div><b>{{ themeName(c.ct.published.theme) }}</b> <span class="muted small">{{ versionOf(c.ct.published) }}</span></div>
+            <div data-test="scheme">{{ t('tm.card.scheme', { name: schemeName(c.ct.published.theme, c.ct.published.preset, c.ct.channel) }) }}</div>
+            <div v-if="c.ct.published.tokens && Object.keys(c.ct.published.tokens).length" class="small muted">{{ changesText(lookChanges({ ...c.ct.published, tokens: {} }, c.ct.published), c.ct.published.theme) }}</div>
+            <div v-if="c.brand && !c.ct.own" class="small muted">{{ t('tm.card.same') }}</div>
+            <div v-if="c.ct.draft" class="small draft" data-test="draft-text">{{ t('tm.card.draft_is', { changes: draftText(c) }) }}</div>
           </div>
         </div>
-        <p class="small muted" style="margin:0" data-test="pics-moved">{{ t('th.pics_moved') }}
-          <router-link :to="{ path: '/merchant/settings', hash: '#set-pictures' }">{{ t('th.pics_go') }} ›</router-link></p>
         <div class="row wrap" style="gap:8px">
-          <button class="btn" :disabled="busy || !dirty" data-test="save-draft" @click="save">{{ t('save_draft') }}</button>
-          <button class="btn primary" :disabled="busy || (!dirty && !current.draft)" data-test="publish-tpl" @click="publish">{{ t('publish_tpl') }}</button>
-          <button class="btn link" v-if="current.draft" :disabled="busy" @click="discard">{{ t('discard') }}</button>
-        </div>
-        <div class="small muted">{{ t('preview_hint') }}</div>
-      </div>
-
-      <div>
-        <div class="small muted" style="margin-bottom:6px">{{ t('preview') }}</div>
-        <div class="device" :class="channel" :style="brandVars(presetOf(form.preset)?.tokens.brand)" data-test="preview">
-          <div class="topbar row between">
-            <h1 class="row" style="gap:8px"><img v-if="store.logo" :src="store.logo" alt="" class="logo" />
-              {{ pick(store.branch.name, store.branch.name_en) }}<span v-if="channel !== 'delivery'"> · {{ t('table') }} {{ t('preview_table') }}</span></h1>
-          </div>
-          <img v-if="store.cover" :src="store.cover" alt="" class="cover" :style="channel === 'delivery' ? { height: 'auto', aspectRatio: '16 / 9' } : undefined" />
-          <MenuList :categories="store.categories" :currency="store.branch.currency" :layout="form.layout"
-            :can-order="it => !it.sold_out" :qty-of="() => 0" />
-          <div class="pbar"><span class="btn">{{ t('cart') }} · 2</span><span class="grow right bold">{{ money(23800, store.branch.currency) }}</span>
-            <span class="btn primary">{{ channel === 'delivery' ? t('checkout') : t('send_to_kitchen') }}</span></div>
+          <router-link class="btn primary" :to="editTo(c)" data-test="edit">{{ t('tm.card.edit') }}</router-link>
+          <button class="btn" data-test="history" @click="toggleHistory(c)">{{ open?.key === c.key ? t('tm.card.hide') : t('tm.card.history') }}</button>
         </div>
       </div>
     </div>
+
+    <div v-if="open" class="card" style="margin-top:16px" data-test="history-list">
+      <div class="row" style="gap:10px;align-items:baseline;margin-bottom:6px">
+        <h2 style="margin:0">{{ t('tm.hist.title', { channel: title(open) }) }}</h2><span class="small muted">{{ t('tm.hist.kept') }}</span>
+      </div>
+      <p v-if="!rows.length" class="muted">{{ t('tm.hist.none') }}</p>
+      <table v-else class="hist">
+        <tr v-for="(r, i) in rows" :key="r.h.id" :data-hist="r.h.id">
+          <td class="nowrap">{{ whenText(r.h.published_at) }}</td>
+          <td class="nowrap">{{ r.h.by || t('tm.hist.someone') }}</td>
+          <td>{{ r.name }} · {{ r.what }}</td>
+          <td class="right nowrap">
+            <span v-if="i === 0 && (open.ct.own || !open.brand)" class="tag ok">{{ t('tm.hist.now') }}</span>
+            <button v-else class="btn small" :disabled="busy" data-test="restore" @click="restore(r.h)">{{ t('tm.hist.restore') }}</button>
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <p class="small muted" style="margin-top:16px" data-test="pics-moved">{{ t('tm.ed.pics') }}
+      <router-link :to="{ path: '/merchant/settings', hash: '#set-pictures' }">{{ t('tm.ed.pics_go') }} ›</router-link></p>
   </div>
 </template>
 
 <style scoped>
-.split { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 18px; align-items: start; }
-@media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); } }
-.lay { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; cursor: pointer; }
-.lay.on { border-color: var(--brand); background: var(--brand-soft); }
-.swatch { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px 6px 8px; cursor: pointer; }
-.swatch.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-.swatch input { position: absolute; opacity: 0; pointer-events: none; }
-.swatch i { width: 18px; height: 18px; border-radius: 50%; display: inline-block; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-inline-start: 6px; }
-.device { border: 8px solid #1f2328; border-radius: 22px; overflow: auto; background: var(--bg); width: 390px; max-width: 100%; height: 640px; position: relative; }
-.device.ipad { width: 100%; max-width: 900px; height: 600px; }
-.pbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #fff; border-top: 1px solid var(--line); pointer-events: none; z-index: 20; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+@media (max-width: 560px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+.tcard { display: flex; flex-direction: column; gap: 12px; }
+.shot { width: 72px; height: 150px; object-fit: cover; object-position: top; border-radius: 10px; border: 3px solid #1f2328; flex: none; }
+.shot.ipad { width: 150px; height: 100px; }
+.draft { color: var(--warn-ink, #8a5a00); }
+.hist { width: 100%; border-collapse: collapse; }
+.hist td { padding: 10px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+.hist tr:first-child td { border-top: 0; }
+.nowrap { white-space: nowrap; }
 </style>

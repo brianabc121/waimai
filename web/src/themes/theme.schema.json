@@ -27,6 +27,13 @@
       }
     },
     "fonts": { "type": "array", "items": { "enum": ["system", "rounded", "serif", "condensed"] }, "uniqueItems": true },
+    "owner_tokens": {
+      "type": "object", "additionalProperties": false,
+      "description": "每个渠道的页面认店主改的哪几样（主色、点缀色、字体、圆角、疏密）；不写的渠道五样都认。认的才在装修页给店主改",
+      "properties": {
+        "delivery": { "$ref": "#/$defs/ownerTokens" }, "qr": { "$ref": "#/$defs/ownerTokens" }, "ipad": { "$ref": "#/$defs/ownerTokens" }
+      }
+    },
     "presets": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
       "description": "presets/<key>.json 的文件名，第一个是默认" },
     "settings": { "type": "array", "items": { "$ref": "#/$defs/setting" } },
@@ -57,6 +64,7 @@
     "migrate": { "type": "object", "description": "设置改名时旧设置怎么搬到新版本（MB14）" }
   },
   "$defs": {
+    "ownerTokens": { "type": "array", "uniqueItems": true, "items": { "enum": ["brand", "accent", "font", "radius", "density"] } },
     "words": {
       "type": "object", "required": ["zh", "en"],
       "additionalProperties": { "type": "string" },

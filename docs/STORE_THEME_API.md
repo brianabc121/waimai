@@ -1,6 +1,6 @@
 # 店铺模板接口规范（模板接口 v1）· v1.0
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
 > 还没做：测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）；店主改区块（第二批）
 
@@ -287,6 +287,7 @@ web/src/themes/<key>/
 | `kinds` | 支持的店：`goods` 商品店、`service` 服务店（要放 `<HmBooking>`）、`parcel` 集运店（只有经典能写） |
 | `needs` | 建议的数据量（不挡使用，市场“适合你吗”用）：`item_photos`、`items`、`media`、`intro` |
 | `fonts` | 可选的字体组：`system`、`rounded`、`serif`、`condensed` |
+| `owner_tokens` | 每个渠道的页面认店主改的哪几样（`brand`、`accent`、`font`、`radius`、`density`），例如 `{"delivery": [], "qr": ["brand"]}`；不写的渠道五样都认。装修页只给认的那几样，一样都不认时告诉店主“这里用模板自己的颜色和字体”。新模板颜色都用 `--hm-*`，一般不用写 |
 | `presets` | 配色方案文件名，第一个是默认 |
 | `settings` | 整页的设置，`id` 小写；`select` 至少两个选项、`default` 要在选项里，`channel_default` 给某个渠道另一个默认（经典的平板默认 `grid`） |
 | `pages` | 页面和默认的区块顺序；第一版只有 `home` |
@@ -325,7 +326,7 @@ web/src/themes/<key>/
 { "gallery.title": { "zh": "招牌推荐", "zh-Hant": "招牌推薦", "en": "Our favourites", "vi": "…", "th": "…", "my": "…", "km": "…", "fr": "…", "es": "…", "ru": "…", "ja": "…", "ar": "…" } }
 ```
 
-键以模板的 `key.` 开头；12 种语言（`zh`、`zh-Hant`、`en`、`vi`、`th`、`my`、`km`、`fr`、`es`、`ru`、`ja`、`ar`）都要有（MB7）。中英人工写，其余可以先用平台翻译出初稿再看。平台已有的文案（“必选”“售罄”“去结算”等）直接 `t('required')`，不用抄进来。
+键以模板的 `key.` 开头；**每个设置要有名字 `key.set.<id>`，`select` 的每个选项要有 `key.set.<id>.<option>`**（装修页按它显示，MB7 查）；12 种语言（`zh`、`zh-Hant`、`en`、`vi`、`th`、`my`、`km`、`fr`、`es`、`ru`、`ja`、`ar`）都要有（MB7）。中英人工写，其余可以先用平台翻译出初稿再看。平台已有的文案（“必选”“售罄”“去结算”等）直接 `t('required')`，不用抄进来。
 
 ## 7. 必须显示的东西和页面结构
 

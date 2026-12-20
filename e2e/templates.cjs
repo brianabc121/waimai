@@ -1,7 +1,9 @@
-// Store page templates in a real browser (docs/STORE_THEME_DESIGN.md): the
-// owner edits the delivery channel's layout and colours, a draft stays
-// invisible to customers, publishing changes only that channel, and ordering
-// works the same under the new layout.
+// Store page templates in a real browser (docs/STORE_THEME_DESIGN.md §7):
+// the owner's "in use" cards, the editor beside a live preview of the real
+// page, a draft that guests don't see, the check before publishing (a main
+// colour too light is stopped and the nearest colour that works is offered),
+// publishing one channel only, the history and going back, the phone preview
+// link, and ordering the same under the new layout.
 // Usage: BASE_URL=http://localhost:8080 node e2e/templates.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -25,51 +27,121 @@ const step = (s) => console.log('✓ ' + s)
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true })
 const layoutOf = async (page) => { await page.waitForSelector('.menu'); return page.locator('.menu').getAttribute('data-layout') }
 const expect = (got, want, what) => { if (got !== want) throw new Error(`${what}: expected ${want}, got ${got}`) }
+const look = (page, ch) => page.evaluate(c => fetch(`/api/v1/stores/makati?channel=${c}`).then(r => r.json()).then(s => s.theme), ch)
 
-const owner = await open({ width: 1280, height: 900 })
+const owner = await open({ width: 1366, height: 900 })
 await owner.goto(BASE + '/login')
 await owner.fill('input[autocomplete=username]', 'owner1')
 await owner.fill('input[type=password]', 'demo1234')
 await owner.click('button.primary')
 await owner.waitForURL(u => !/\/login$/.test(u.pathname))
 await owner.goto(BASE + '/merchant/templates')
-await owner.waitForSelector('[data-test=preview] .menu')
+await owner.waitForSelector('[data-card="0-ipad"]')
+await shot(owner, 'tm0-in-use')
+step('"in use" has a card for each way in')
 
-// the three seeded looks, as previews
-for (const ch of ['delivery', 'qr', 'ipad']) {
-  await owner.click(`[data-channel=${ch}]`)
-  await owner.waitForTimeout(150)
-  await shot(owner, `t0-preview-${ch}`)
+// the editor shows the real page beside, changed as the owner changes it
+const frame = owner.frameLocator('[data-test=frame]')
+const editor = async (ch) => {
+  await owner.goto(BASE + '/merchant/templates')
+  await owner.click(`[data-card="0-${ch}"] [data-test=edit]`)
+  await frame.locator('[data-test=preview-badge]').waitFor()
+  await owner.waitForTimeout(300)
 }
-await owner.click('[data-channel=delivery]')
-
+const saved = () => owner.waitForFunction(() => /自动保存/.test(document.querySelector('[data-test=draft-status]')?.textContent ?? ''))
+await editor('delivery')
+// the classic delivery page keeps the marketplace's own colours: only its settings are offered
+await owner.waitForSelector('[data-test=no-tokens]')
 const cust = await open({ width: 390, height: 844 })
 await cust.goto(BASE + '/s/makati')
 const before = await layoutOf(cust)
 const target = before === 'grid' ? 'list' : 'grid'
-
-// draft: preview changes, customers see nothing new
-await owner.check(`input[name=layout][value=${target}]`)
-expect(await owner.locator('[data-test=preview] .menu').getAttribute('data-layout'), target, 'preview layout')
-await owner.click('[data-test=save-draft]')
-await owner.waitForSelector('[data-test=has-draft]')
+await owner.click(`[data-setting=layout] [data-option=${target}]`)
+await owner.waitForFunction(t => document.querySelector('[data-test=frame]').contentDocument?.querySelector('.menu')?.getAttribute('data-layout') === t, target)
+await saved()
+await shot(owner, 'tm1-editor')
 await cust.reload()
-expect(await layoutOf(cust), before, 'storefront while a draft is saved')
-step(`a saved draft (${target}) shows in the preview only`)
+expect(await layoutOf(cust), before, 'storefront while a draft is kept')
+step(`the preview changed to ${target} at once; the draft is kept and guests see nothing new`)
+
+// undo and redo
+await owner.click('[data-test=undo]')
+await owner.waitForFunction(t => document.querySelector('[data-test=frame]').contentDocument?.querySelector('.menu')?.getAttribute('data-layout') === t, before)
+await owner.click('[data-test=redo]')
+await owner.waitForFunction(t => document.querySelector('[data-test=frame]').contentDocument?.querySelector('.menu')?.getAttribute('data-layout') === t, target)
+await saved()
+step('undo and redo move the preview back and forth')
 
 // publish: delivery changes, the dine-in channels do not
-const tableLooks = () => cust.evaluate(() => Promise.all(['qr', 'ipad'].map(ch => fetch('/api/v1/stores/makati?channel=' + ch).then(r => r.json()).then(s => s.theme))).then(JSON.stringify))
-const qrBefore = await tableLooks()
-await owner.click('[data-test=publish-tpl]')
+const tablesBefore = JSON.stringify([await look(cust, 'qr'), await look(cust, 'ipad')])
+await owner.click('[data-test=publish]')
+await owner.waitForSelector('[data-test=chk-publish]:not([disabled])')
+await owner.click('[data-test=chk-publish]')
 await owner.waitForSelector('[data-test=tpl-notice]')
 await cust.reload()
 expect(await layoutOf(cust), target, 'storefront after publishing')
-const qrAfter = await tableLooks()
-expect(qrAfter, qrBefore, 'dine-in templates after publishing delivery')
-await shot(cust, 't1-storefront-new-layout')
+expect(JSON.stringify([await look(cust, 'qr'), await look(cust, 'ipad')]), tablesBefore, 'dine-in looks after publishing delivery')
+await shot(cust, 'tm2-storefront-new-layout')
 step('publishing delivery changed the storefront and left the table channels alone')
 
+// the table's QR menu: a scheme, then a main colour too light to read
+await editor('qr')
+await owner.click('[data-preset=violet]')
+await saved()
+await owner.click('[data-test=publish]')
+await owner.click('[data-test=chk-publish]:not([disabled])')
+await owner.waitForSelector('[data-test=tpl-notice]')
+expect((await look(cust, 'qr')).preset, 'violet', 'qr scheme after publishing')
+await owner.click('[data-preset=teal]')
+await owner.fill('[data-token=brand] .hex', '#ffd43b')
+await owner.press('[data-token=brand] .hex', 'Enter')
+await owner.waitForSelector('[data-test=colour-finding]')
+await owner.click('[data-test=publish]')
+await owner.waitForSelector('[data-test=chk-bad]')
+if (!(await owner.locator('[data-test=chk-publish]').isDisabled())) throw new Error('publish should be stopped by colours too light')
+await shot(owner, 'tm3-check-stops')
+await owner.click('[data-test=chk-use] >> nth=0')
+await owner.waitForSelector('[data-test=chk-publish]:not([disabled])')
+await owner.click('[data-test=chk-publish]')
+await owner.waitForSelector('[data-test=tpl-notice]')
+const qr = await look(cust, 'qr')
+expect(qr.preset, 'teal', 'qr scheme after the second publish')
+if (!/^#[0-9a-f]{6}$/.test(qr.tokens.brand) || qr.tokens.brand === '#ffd43b') throw new Error('the nearest colour should be published, got ' + qr.tokens.brand)
+step(`a main colour too light was stopped; the nearest that works (${qr.tokens.brand}) was published`)
+
+// the phone preview link: anyone with it sees the draft
+const qrLayout = qr.settings.layout
+const other = qrLayout === 'list' ? 'grid' : 'list'
+await owner.click(`[data-setting=layout] [data-option=${other}]`)
+await saved()
+await owner.click('[data-test=qr]')
+const link = await owner.inputValue('[data-test=qr-url]')
+const phone = await open({ width: 390, height: 844 })
+await phone.goto(link)
+await phone.waitForSelector('[data-test=preview-badge]')
+expect(await layoutOf(phone), other, 'the draft through the preview link')
+expect((await look(phone, 'qr')).settings.layout, qrLayout, 'what guests see while the draft is kept')
+await shot(phone, 'tm4-phone-preview')
+step('the preview link shows the draft on a phone; guests still see the published look')
+await owner.click('[data-test=qr-box] .btn.primary')
+owner.once('dialog', d => d.accept())
+await owner.click('[data-test=discard]')
+await owner.waitForSelector('[data-test=discard]', { state: 'detached' })
+step('the draft was discarded')
+
+// the history: the last two, going back to the first
+await owner.goto(BASE + '/merchant/templates')
+await owner.click('[data-card="0-qr"] [data-test=history]')
+await owner.waitForSelector('[data-test=history-list] [data-test=restore]')
+await shot(owner, 'tm5-history')
+owner.once('dialog', d => d.accept())
+await owner.click('[data-test=history-list] [data-test=restore] >> nth=0')
+await owner.waitForSelector('[data-test=tpl-notice]')
+expect((await look(cust, 'qr')).preset, 'violet', 'qr scheme after going back')
+step('going back to the one before published it again')
+
 // the same menu and cart under the new layout
+await cust.goto(BASE + '/s/makati')
 await cust.click('.item:has-text("冰柠檬茶") .stepper button.fill')
 await cust.click('.item:has-text("盐酥鸡") button')
 await cust.click('.sheet label.opt:has-text("中辣")')

@@ -1,1 +1,58 @@
-{}
+{
+  "classic.set.layout": {
+    "zh": "商品排列",
+    "zh-Hant": "商品排列",
+    "en": "How goods are listed",
+    "vi": "Cách xếp sản phẩm",
+    "th": "การจัดเรียงสินค้า",
+    "my": "ကုန်ပစ္စည်း စီပုံ",
+    "km": "របៀបរៀបទំនិញ",
+    "fr": "Présentation des produits",
+    "es": "Cómo se muestran los productos",
+    "ru": "Как показаны товары",
+    "ja": "商品の並べ方",
+    "ar": "طريقة عرض المنتجات"
+  },
+  "classic.set.layout.list": {
+    "zh": "左栏列表",
+    "zh-Hant": "左欄列表",
+    "en": "List with side rail",
+    "vi": "Danh sách có thanh danh mục",
+    "th": "รายการพร้อมแถบด้านข้าง",
+    "my": "ဘေးတန်းပါ စာရင်း",
+    "km": "បញ្ជីជាមួយរបារចំហៀង",
+    "fr": "Liste avec barre latérale",
+    "es": "Lista con barra lateral",
+    "ru": "Список с боковой панелью",
+    "ja": "サイドレール付きリスト",
+    "ar": "قائمة مع شريط جانبي"
+  },
+  "classic.set.layout.featured": {
+    "zh": "招牌推荐",
+    "zh-Hant": "招牌推薦",
+    "en": "Signature strip",
+    "vi": "Dải sản phẩm đặc trưng",
+    "th": "แถบสินค้าเด็ด",
+    "my": "အထူးပစ္စည်းတန်း",
+    "km": "ជួរទំនិញពិសេស",
+    "fr": "Bandeau signature",
+    "es": "Banda destacada",
+    "ru": "Полоса фирменных товаров",
+    "ja": "看板ストリップ",
+    "ar": "شريط المنتجات المميزة"
+  },
+  "classic.set.layout.grid": {
+    "zh": "双列商品",
+    "zh-Hant": "雙列商品",
+    "en": "Card grid",
+    "vi": "Lưới thẻ",
+    "th": "การ์ดแบบตาราง",
+    "my": "ကတ်ဇယား",
+    "km": "ក្រឡាកាត",
+    "fr": "Grille de cartes",
+    "es": "Cuadrícula de tarjetas",
+    "ru": "Сетка карточек",
+    "ja": "カードグリッド",
+    "ar": "شبكة بطاقات"
+  }
+}

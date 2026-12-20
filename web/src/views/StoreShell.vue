@@ -17,7 +17,7 @@ import { locale, menuOriginal, pick, t, sn } from '../i18n'
 import { mallSpot } from '../mall'
 import { customer, customerLogout, loadCustomer, loginRoute } from '../customer'
 import { termsAt, type DeliveryTerms } from '../addresses'
-import type { Item, Order, Storefront } from '../types'
+import type { Item, Order, Storefront, StoreTheme } from '../types'
 import '../addon'
 import '../mallBrand'
 import './service/svcStrings'
@@ -38,6 +38,7 @@ import type { StoreFacts } from '../themes/sdk/types'
 import { HmPage } from '../themes/sdk'
 import { CLASSIC } from '../themes/registry'
 import { pickTheme } from '../themes/pick'
+import './themes/previewStrings'
 
 const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
 
@@ -49,6 +50,9 @@ const route = useRoute()
 const appendTok = typeof route.query.append === 'string' ? String(route.query.append) : ''
 // ?item=<id> opens that product, once: a card the message assistant sent
 let openItem = Number(route.query.item) || 0
+// ?preview=<token>: the owner's link to look at a look before it is
+// published (docs/STORE_THEME_DESIGN.md §7.2); nothing can be ordered there
+const previewTok = typeof route.query.preview === 'string' ? route.query.preview : ''
 const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : props.slug)
 const appendOrder = ref<Order | null>(null)
 if (appendTok) void get<Order>(`/customer/orders/${appendTok}`).then(o => {
@@ -121,8 +125,11 @@ const stored = ref<StoredOffers | null>(null)
 async function load() {
   error.value = ''
   try {
-    const s = await get<Storefront>(withTry(props.slug, `/stores/${props.slug}?lang=${locale.value}`))
+    const s = await get<Storefront>(withTry(props.slug, `/stores/${props.slug}?lang=${locale.value}`) + (previewTok ? `&preview=${encodeURIComponent(previewTok)}` : ''))
+    // the template editor beside this page keeps the look it is changing
+    if (s.preview === 'on' && liveLook) s.theme = liveLook
     store.value = s
+    if (s.preview === 'on') tellEditor()
     feedUnseen.value = feedIsNew(props.slug, s.feed?.latest)
     if (openItem) {
       const it = items.value.get(openItem)
@@ -149,6 +156,22 @@ async function load() {
   }
 }
 onMounted(load)
+
+// The template editor (views/themes/ThemeEditor.vue) shows this page in a
+// frame and sends each change of look as it is made, so the owner sees it at
+// once; only a page of the same site that framed it, and only in a preview.
+let liveLook: StoreTheme | null = null
+function tellEditor() { if (window.parent !== window) window.parent.postMessage({ type: 'hm:ready' }, location.origin) }
+function onLook(e: MessageEvent) {
+  const d = e.data as { type?: string; theme?: StoreTheme } | null
+  if (e.origin !== location.origin || e.source !== window.parent || window.parent === window || d?.type !== 'hm:look' || !d.theme) return
+  liveLook = d.theme
+  if (store.value?.preview === 'on') store.value = { ...store.value, theme: d.theme }
+}
+if (previewTok) {
+  window.addEventListener('message', onLook)
+  onUnmounted(() => window.removeEventListener('message', onLook))
+}
 // the goods come in the customer's language: read them again when that changes
 watch(locale, () => { menuOriginal.value = false; void load() })
 onMounted(() => { void loadCustomer() })
@@ -171,6 +194,7 @@ async function relocate() {
   if (!r.deliverable && pinned) cart.lat = cart.lng = null
 }
 async function checkout() {
+  if (store.value?.preview) { toast(t('tm.pv.no_order')); return }
   if (appendTok) { router.push(`/o/${appendTok}/append`); return }
   const to = checkoutPath(props.slug)
   // Ordering needs an account; the cart is kept while the customer logs in.
@@ -308,6 +332,7 @@ onUnmounted(() => { if (active.value === api) active.value = null })
     <HireOnlyStore :store="store" :slug="slug" @report="ui.report = true" />
   </HmPage>
   <component :is="theme.home" v-else :key="theme.key" />
+  <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
 </template>
 
 <style scoped>
@@ -315,6 +340,10 @@ onUnmounted(() => { if (active.value === api) active.value = null })
    .shell, not .shop, so that these rules stay off a template's own page */
 .shell { --star: #f5a623; --menu-top: 50px; background: var(--bg); --menu-bg: var(--paper); --rail-bg: #f3e6d2; --price: var(--red); --soft-red: #f9e4dc;
   display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+/* a preview of a look not yet published: the owner's, never a guest's */
+.pv-badge { position: fixed; bottom: calc(132px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 200; padding: 4px 12px; border-radius: 999px;
+  background: rgba(31, 35, 40, .88); color: #fff; font-size: 12px; line-height: 18px; pointer-events: none; max-width: calc(100% - 24px); text-align: center; }
+.pv-badge.expired { background: #8a5a00; }
 @media (max-width: 767.98px) {
   .shell { --tabs: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: 0; --menu-pad: calc(96px + var(--tabs)); }
 }

@@ -2,7 +2,17 @@
   "key": "orange",
   "name": {
     "zh": "活力橙",
-    "en": "Orange"
+    "en": "Orange",
+    "zh-Hant": "活力橙",
+    "th": "ส้ม",
+    "vi": "Cam",
+    "fr": "Orange",
+    "ar": "برتقالي",
+    "es": "Naranja",
+    "ru": "Оранжевый",
+    "ja": "オレンジ",
+    "my": "လိမ္မော်ရောင်",
+    "km": "ទឹកក្រូច"
   },
   "tokens": {
     "bg": "#f6f6f4",

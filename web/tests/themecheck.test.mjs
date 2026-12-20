@@ -50,6 +50,11 @@ test('MB1: the package', () => {
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"version": "0.1.0"', '"version": "1.0"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"sdk": "^1.0"', '"sdk": "^2.0"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"default": "2"', '"default": "3"')))), ['MB1'])
+  // owner_tokens: only its own channels, only the five the owner may change
+  const owner = (v) => rules(broken(edit => edit('theme.json', s => s.replace('"fonts": [', `"owner_tokens": ${v},\n  "fonts": [`))))
+  assert.deepEqual(owner('{ "delivery": ["brand", "radius"] }'), [])
+  assert.deepEqual(owner('{ "qr": ["brand"] }'), ['MB1'])
+  assert.deepEqual(owner('{ "delivery": ["ink"] }'), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"goods"', '"parcel"')))), ['MB1'])
   assert.deepEqual(rules(broken((edit, dir) => rmSync(join(dir, 'README.md')))), ['MB1'])
   assert.deepEqual(rules(broken((edit, dir) => writeFileSync(join(dir, 'screenshot.png'), 'not a picture'))), ['MB1'])
@@ -93,6 +98,8 @@ test('MB7: words in every language, none in the code', () => {
   assert.deepEqual(rules(broken(home("{{ t('bad.empty') }}", '还没有商品'))), ['MB7'])
   assert.deepEqual(rules(broken(home("{{ t('bad.empty') }}", 'Nothing here yet'))), ['MB7'])
   assert.deepEqual(rules(broken(home("t('bad.empty')", "t('bad.nothing')"))), ['MB7'])
+  // the owner's page names each setting and choice
+  assert.deepEqual(rules(broken(edit => edit('strings.json', s => s.replace('"bad.set.columns.1"', '"bad.set.columns.one"')))), ['MB7'])
 })
 
 test('MB11: colours that read', () => {

@@ -20,6 +20,8 @@ export const LANGS = ['zh', 'zh-Hant', 'en', 'vi', 'th', 'my', 'km', 'fr', 'es',
 const TOKENS = { bg: 'color', surface: 'color', ink: 'color', muted: 'color', line: 'color', brand: 'color', on_brand: 'color', accent: 'color',
   radius: 'number', font: 'font', density: 'density' }
 const FONTS = ['system', 'rounded', 'serif', 'condensed']
+// what the owner may change on top of a colour scheme (docs/STORE_THEME_API.md §6.3)
+const OWNER_TOKENS = ['brand', 'accent', 'font', 'radius', 'density']
 const SETTING_TYPES = ['text', 'textarea', 'select', 'toggle', 'number', 'color', 'media', 'items', 'category']
 const CHANNELS = ['delivery', 'qr', 'ipad']
 const KINDS = ['goods', 'service', 'parcel']
@@ -108,7 +110,7 @@ export function checkTheme(dir) {
   // MB1: the package
   const need = ['key', 'version', 'sdk', 'name', 'summary', 'author', 'channels', 'kinds', 'presets', 'settings', 'pages', 'sections']
   for (const k of need) if (!(k in m)) bad('MB1', `theme.json has no "${k}"`)
-  const known = new Set([...need, '$schema', 'builtin', 'fit', 'needs', 'fonts', 'migrate'])
+  const known = new Set([...need, '$schema', 'builtin', 'fit', 'needs', 'fonts', 'owner_tokens', 'migrate'])
   for (const k of Object.keys(m)) if (!known.has(k)) bad('MB1', `theme.json: unknown "${k}"`)
   if (m.key !== key) bad('MB1', `key "${m.key}" is not its folder's name "${key}"`)
   if (!/^[a-z][a-z0-9_]{1,30}$/.test(m.key ?? '')) bad('MB1', `key "${m.key}": lower case letters, digits and _`)
@@ -122,6 +124,11 @@ export function checkTheme(dir) {
   if (!Array.isArray(m.kinds) || !m.kinds.length || m.kinds.some(c => !KINDS.includes(c))) bad('MB1', `kinds: some of ${KINDS.join(', ')}`)
   if (m.kinds?.includes('parcel') && m.key !== 'classic') bad('MB1', 'kinds: parcel forwarders keep the classic template (Q9)')
   if (m.fonts?.some(f => !FONTS.includes(f))) bad('MB1', `fonts: some of ${FONTS.join(', ')}`)
+  // owner_tokens: what of the owner's changes each channel's page takes (left out: all five)
+  for (const [ch, list] of Object.entries(m.owner_tokens ?? {})) {
+    if (!m.channels?.includes(ch)) bad('MB1', `owner_tokens: "${ch}" is not one of its channels`)
+    if (!Array.isArray(list) || list.some(k => !OWNER_TOKENS.includes(k)) || new Set(list).size !== list.length) bad('MB1', `owner_tokens.${ch}: some of ${OWNER_TOKENS.join(', ')}`)
+  }
   const checkSettings = (list, where) => {
     const ids = new Set()
     for (const s of list ?? []) {
@@ -179,6 +186,13 @@ export function checkTheme(dir) {
   for (const [k, v] of Object.entries(strings)) {
     const miss = LANGS.filter(l => !(typeof v?.[l] === 'string' && v[l].trim()))
     if (miss.length) bad('MB7', `strings.json "${k}" has no ${miss.join(', ')}`)
+  }
+  // the owner's page names each setting and choice in their language:
+  // <key>.set.<id> and <key>.set.<id>.<option>
+  for (const st of m.settings ?? []) {
+    for (const k of [`${key}.set.${st.id}`, ...(st.type === 'select' ? (st.options ?? []).map(o => `${key}.set.${st.id}.${o}`) : [])]) {
+      if (!strings[k]) bad('MB7', `strings.json has no "${k}" (the setting's name on the owner's page)`)
+    }
   }
 
   // the code
