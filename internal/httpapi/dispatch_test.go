@@ -453,3 +453,77 @@ func TestReview4985DispatchOverHTTP(t *testing.T) {
 		t.Fatalf("written: trip %v, busy %v, check %v", b["trip_max"], mins, b["handoff_check"])
 	}
 }
+
+// A rider back at the store done in one sheet over HTTP
+// (docs/RIDER_FINISH_DESIGN.md §4.3, §7, Q5, Q7; PRICING_CHECK.md PS10,
+// PS11): the board says what each rider on the road brings back; the order
+// desk confirms the orders but may not count the cash in; who keeps the
+// cash finishes it with one tap, or learns by how much it is out while the
+// orders stay confirmed.
+func TestRiderFinishOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
+	board := fmt.Sprintf("/merchant/branches/%d/dispatch", f.branchID)
+	finish := fmt.Sprintf("/merchant/branches/%d/riders/%d/finish", f.branchID, f.riderID)
+	out := func() (int64, float64) {
+		t.Helper()
+		id, _ := f.order(t, verifiedCustomer(t))
+		desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
+		packed(t, id)
+		desk.want(200, "", "POST", board+"/assign", map[string]any{"rider_id": f.riderID,
+			"orders": []map[string]any{{"id": id, "was": 0}}}, "Idempotency-Key", uniq("k"))
+		o, err := a.GetOrder(ctx, id)
+		noErr(t, err)
+		_, err = checkedPickup(a, ctx, o.Delivery.ID, f.riderID)
+		noErr(t, err)
+		return id, float64(o.Due)
+	}
+	id, due := out()
+	fin := desk.want(200, "", "GET", board, nil)["finish"].(map[string]any)[fmt.Sprint(f.riderID)].(map[string]any)
+	if fin["back"].(float64) != due || fin["before"].(float64) != 0 || fin["count"].(float64) != 1 {
+		t.Fatalf("the board's finish %v; the order's %v, no change said", fin, due)
+	}
+
+	in := func(counted any) map[string]any {
+		m := map[string]any{"orders": []map[string]any{{"order_id": id, "outcome": "delivered", "due": due, "collected": due}}}
+		if counted != nil {
+			m["counted"] = counted
+		}
+		return m
+	}
+	kitchen.want(403, "FORBIDDEN", "POST", finish, in(nil), "Idempotency-Key", uniq("k"))
+	// the order desk counts no cash in (Q7)...
+	desk.want(403, "FORBIDDEN", "POST", finish, in(due), "Idempotency-Key", uniq("k"))
+	desk.want(422, "VALIDATION", "POST", finish, map[string]any{}, "Idempotency-Key", uniq("k"))
+	// ...it confirms the order alone; the cash stays with the rider
+	r := desk.want(200, "", "POST", finish, in(nil), "Idempotency-Key", uniq("k"))
+	if r["hand_in"] != nil || r["diff"] != nil || r["owed"].(float64) != due || r["held"].(float64) != due {
+		t.Fatalf("the orders alone %v", r)
+	}
+	if o, err := a.GetOrder(ctx, id); err != nil || o.FulfillmentStatus != "delivered" {
+		t.Fatalf("delivered? %v %v", o.FulfillmentStatus, err)
+	}
+
+	// a second order: counted short, it is confirmed and the cash stays (Q5)
+	id, due2 := out()
+	owed := due + due2
+	key := uniq("k")
+	r = owner.want(200, "", "POST", finish, map[string]any{"orders": []map[string]any{{"order_id": id, "outcome": "delivered",
+		"due": due2, "collected": due2}}, "counted": owed - 100}, "Idempotency-Key", key)
+	d, _ := r["diff"].(map[string]any)
+	if r["hand_in"] != nil || d == nil || d["owed"].(float64) != owed || d["diff"].(float64) != 100 || r["held"].(float64) != owed {
+		t.Fatalf("counted short %v", r)
+	}
+	if o, err := a.GetOrder(ctx, id); err != nil || o.FulfillmentStatus != "delivered" {
+		t.Fatalf("delivered all the same? %v %v", o.FulfillmentStatus, err)
+	}
+	// counted again in full: nothing left to confirm, all of it in
+	r = owner.want(200, "", "POST", finish, map[string]any{"counted": owed}, "Idempotency-Key", uniq("k"))
+	if h, _ := r["hand_in"].(map[string]any); h == nil || h["owed"].(float64) != owed || h["count"].(float64) != 2 || r["held"].(float64) != 0 {
+		t.Fatalf("handed in %v", r)
+	}
+	if _, ok := desk.want(200, "", "GET", board, nil)["finish"].(map[string]any)[fmt.Sprint(f.riderID)]; ok {
+		t.Fatal("the rider carries nothing now")
+	}
+}

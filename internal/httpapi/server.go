@@ -622,6 +622,7 @@ func (s *Server) Router() *gin.Engine {
 	// a rider back at the store: the orders they carried, the cash they hold (PS2, PS3)
 	auth.POST("/merchant/branches/:bid/riders/:rid/back", s.riderBack)
 	auth.POST("/merchant/branches/:bid/riders/:rid/hand-in", s.riderHandIn)
+	auth.POST("/merchant/branches/:bid/riders/:rid/finish", s.riderFinish)
 	// the change given to riders order by order comes back (LQ8–LQ10, PS8)
 	auth.POST("/merchant/branches/:bid/riders/:rid/float/return", s.riderFloatReturn)
 	auth.POST("/merchant/rider-floats/:id/settle", s.settleFloat)

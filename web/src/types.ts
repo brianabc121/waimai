@@ -663,7 +663,11 @@ export interface DispatchBoard {
   // out (guess: to a note customers hold, the customer said nothing; the desk may type another, at most max); back:
   // what the rider brings back for it, the cash at the door and the change (PS10)
   change?: Record<string, BoardChange> | null
+  // by rider on the road: what they hand in when every order they carry is delivered and paid in cash as due (PS10)
+  finish?: Record<string, RiderFinish> | null
 }
+// back: before + each order's due and change; before: what they held to hand in before this trip
+export interface RiderFinish { back: number; before: number; count: number }
 export interface BoardChange { change: number; given: boolean; guess: boolean; max: number; back: number }
 // A try at the counter that named the bag of another order (docs/HANDOFF_CHECK_DESIGN.md §6.2): bag is
 // whose bag it was, for the order it was typed for (none from the rider's list).
@@ -684,6 +688,9 @@ export interface RiderCash { owed: number; pending: number; float: number; float
 // skipped: orders whose amounts do not check, not recorded with the rest (MONEY_CHECK)
 export interface RiderBackResult extends RiderCash { orders: Order[]; skipped?: { order_id: number; public_no: string; code: string }[] }
 export interface HandInResult { owed: number; returned: number; count: number; float: number }
+// a rider back at the store done in one sheet (PS11): the hand-in, or by how much what was counted is out
+export interface FinishResult extends RiderBackResult { hand_in: HandInResult | null
+  diff: { owed: number; returned: number; diff: number; taken: number; float: number } | null }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean
