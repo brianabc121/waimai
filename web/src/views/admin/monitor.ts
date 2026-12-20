@@ -4,7 +4,7 @@ import { reactive } from 'vue'
 import { get } from '../../api'
 import type { WorkerStatus } from './types'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -66,4 +66,12 @@ export function poll(fn: () => unknown, seconds: number): () => void {
   document.addEventListener('visibilitychange', run)
   run()
   return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', run) }
+}
+
+// loadThemesWaiting counts the templates whose version in this build waits
+// for the platform's review (docs/STORE_THEME_DESIGN.md §17.11): the number
+// on 店铺模板 › 模板审核.
+export async function loadThemesWaiting() {
+  const r = await get<{ themes: { review: string; dev?: boolean; state: string }[] }>('/admin/themes')
+  monitor.themesWaiting = r.themes.filter(x => !x.dev && x.review === 'waiting' && x.state !== 'blocked').length
 }

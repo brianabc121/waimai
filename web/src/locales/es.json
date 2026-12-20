@@ -17692,6 +17692,8 @@
  "tm.dt.no_way":"Esta plantilla no tiene página para este canal.",
  "lg.f.theme_text":"Textos de la página de la tienda",
  "tm.mk.dev":"En preparación",
+ "tm.card.closed":"La plataforma ha pausado esta plantilla: los clientes ven Clásica por ahora. Tus ajustes se guardan y volverán cuando se reactive.",
+ "tm.mk.trial":"Prueba",
  "tm.chg.sec_add":"Se añadió {name}",
  "tm.chg.sec_remove":"Se quitó {name}",
  "tm.chg.sec_on":"Se activó {name}",

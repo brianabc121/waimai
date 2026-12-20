@@ -167,8 +167,9 @@ export interface StoreTheme { key: string; version: string; preset: string; toke
   texts_tr?: Record<string, string> }
 // hq: a chain's head office hands the store's look down, locked (only the
 // store's picks are its own) or suggested (store_themes_hq.go)
+// closed: the platform has closed the published template to the store (blocked, its trial over): guests see classic meanwhile
 export interface ChannelTheme { channel: Channel; brand_id: number; own: boolean; published: ThemeLook; draft: ThemeLook | null; published_at: string | null
-  hq?: 'lock' | 'suggest' }
+  hq?: 'lock' | 'suggest'; closed?: boolean }
 // a setting of the page or of a block (docs/STORE_THEME_API.md §6.2): max is a
 // number's most, the longest words, the most goods
 export type ThemeSettingType = 'select' | 'text' | 'textarea' | 'toggle' | 'number' | 'items' | 'category' | 'media'
@@ -178,10 +179,11 @@ export interface ThemeSetting { id: string; type: ThemeSettingType; options?: st
 export interface ThemeSectionDef { type: string; required?: boolean; max: number; settings: ThemeSetting[] }
 // needs: what the template's first screen is made for (a hint); stores: how many open stores show it
 export interface ThemeNeeds { item_photos?: number; items?: number; media?: number; intro?: boolean }
-// home: the blocks the page starts with; dev: still being made (offered on a test server only)
+// home: the blocks the page starts with; dev: still being made (offered on a test server only);
+// trial: the store is trying it before the platform lists it
 export interface ThemeDef { key: string; version: string; channels: Channel[]; kinds: string[]; fit: string[]; needs: ThemeNeeds; fonts: string[]
   presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[]; home: string[]; sections: ThemeSectionDef[]
-  dev?: boolean; stores?: number }
+  dev?: boolean; stores?: number; trial?: boolean }
 // the check before publishing (docs/STORE_THEME_DESIGN.md §7.4): MB11 colours
 // too close (block), needs the store has less of (a hint)
 export interface ThemeFinding { rule: 'MB11' | 'needs'; block: boolean; token?: string; against?: string; ratio?: number; need?: number; suggest?: string

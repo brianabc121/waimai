@@ -17692,6 +17692,8 @@
  "tm.dt.no_way":"Ce modèle n’a pas de page pour ce canal.",
  "lg.f.theme_text":"Textes de la page du magasin",
  "tm.mk.dev":"En préparation",
+ "tm.card.closed":"La plateforme a suspendu ce modèle : les clients voient Classique pour l’instant. Vos réglages sont gardés et reviendront quand il sera rétabli.",
+ "tm.mk.trial":"Essai",
  "tm.chg.sec_add":"Ajout de {name}",
  "tm.chg.sec_remove":"Retrait de {name}",
  "tm.chg.sec_on":"{name} activé",

@@ -191,7 +191,9 @@ func adminThemeRow(ctx context.Context, q Querier, d ThemeDef) (*AdminThemeRow, 
 }
 
 // themeUse counts the open stores showing each template on any channel
-// (published; a store counts once).
+// (published; a store counts once). Classic is what a channel shows with
+// nothing published, so it counts every store not showing other templates
+// on all its channels.
 func themeUse(ctx context.Context, q Querier) (map[string]int, error) {
 	rows, err := q.Query(ctx, `SELECT st.published->>'theme', count(DISTINCT st.branch_id)
 		FROM store_themes st JOIN branches b ON b.id = st.branch_id JOIN merchants m ON m.id = b.merchant_id
@@ -210,7 +212,16 @@ func themeUse(ctx context.Context, q Querier) (map[string]int, error) {
 		}
 		out[k] = n
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var classic int
+	err = q.QueryRow(ctx, `SELECT count(*) FROM branches b JOIN merchants m ON m.id = b.merchant_id
+		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
+		AND (SELECT count(DISTINCT st.channel) FROM store_themes st WHERE st.branch_id = b.id AND st.brand_id = 0
+			AND st.published IS NOT NULL AND st.published->>'theme' <> $1) < $2`, themeFallback(), len(ThemeChannels)).Scan(&classic)
+	out[themeFallback()] = classic
+	return out, err
 }
 
 // AdminThemeVersion is one version of a template and its review.
@@ -789,4 +800,57 @@ func (a *App) AdminUnblockTheme(ctx context.Context, actor AdminActor, key strin
 		}
 		return adminAudit(ctx, tx, actor, "theme.unblock", "theme", 0, map[string]any{"theme": key})
 	})
+}
+
+// ThemeTrialCandidate is a store the platform may put on a template's trial.
+type ThemeTrialCandidate struct {
+	BranchID     int64  `json:"branch_id"`
+	Name         string `json:"name"`
+	MerchantName string `json:"merchant_name"`
+	BusinessType string `json:"business_type"`
+	// Fits: the template is made for what the store sells (else refused)
+	Fits  bool `json:"fits"`
+	Trial bool `json:"trial"`
+}
+
+// AdminThemeCandidates are open stores whose name (or merchant's) has q, for
+// the platform to pick a template's trial from: 50 at most, newest first.
+func (a *App) AdminThemeCandidates(ctx context.Context, key, q string) ([]ThemeTrialCandidate, error) {
+	d, ok := builtTheme(key)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	q = strings.TrimSpace(q)
+	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, m.name, b.business_type,
+			EXISTS (SELECT 1 FROM theme_trials tt WHERE tt.theme = $1 AND tt.branch_id = b.id)
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id
+		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.opened_at IS NOT NULL
+			AND ($2 = '' OR b.name ILIKE '%' || $2 || '%' OR m.name ILIKE '%' || $2 || '%' OR b.slug = $2)
+		ORDER BY b.id DESC LIMIT 50`, key, likeEscape(q))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ThemeTrialCandidate{}
+	var ids []int64
+	for rows.Next() {
+		var c ThemeTrialCandidate
+		if err := rows.Scan(&c.BranchID, &c.Name, &c.MerchantName, &c.BusinessType, &c.Trial); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+		ids = append(ids, c.BranchID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		b, err := readBranch(ctx, a.DB, ids[i])
+		if err != nil {
+			return nil, err
+		}
+		out[i].Fits = d.covers(themeKindsOf(b))
+	}
+	return out, nil
 }

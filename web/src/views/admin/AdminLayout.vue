@@ -10,6 +10,7 @@ import './stockAdminStrings'
 import './community/community'
 import './community/groupsAdmin'
 import './openAdminStrings'
+import './themeAdminStrings'
 import './channels/channels'
 import './news/newsAdmin'
 import '../../bills'
@@ -21,7 +22,7 @@ import TwoStepDialog from '../TwoStepDialog.vue'
 import '../twoStepStrings'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
-import { loadAIProblems, loadCommunity, loadNewApplications, loadNewStores, loadOpenAlerts, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
+import { loadAIProblems, loadCommunity, loadNewApplications, loadNewStores, loadOpenAlerts, loadSupportUnread, loadThemesWaiting, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
 import { useShell } from '../../shell'
 import { deskCounts, loadDeskCounts } from './news/newsAdmin'
 
@@ -44,7 +45,7 @@ onMounted(() => {
   // the inbox, its urgent leads and the complaints, for whoever works the news desk
   if (session.user?.is_platform_admin || session.user?.news_editor) stopNews = poll(() => loadDeskCounts().catch(() => {}), 60)
   if (!session.user?.is_platform_admin) return
-  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems(), loadOpenAlerts()]).catch(() => {}), 60)
+  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems(), loadOpenAlerts(), loadThemesWaiting()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications(), loadCommunity()]).catch(() => {}), 20)
 })
 onUnmounted(() => { stop(); stopSupport(); stopNews() })
@@ -97,6 +98,8 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/chats" :class="{ 'router-link-active': $route.path === '/admin/rider-chats' }" data-testid="nav-chats">{{ t('ad.chats') }}</router-link>
       <router-link to="/admin/card-sends" data-testid="nav-card-sends">{{ t('ad.cs.nav') }}</router-link>
       <router-link to="/admin/assistant" data-testid="nav-assistant">{{ t('ad.assistant') }}</router-link>
+      <div class="grp">{{ t('ad.th.g') }}</div>
+      <router-link to="/admin/themes" data-testid="nav-themes">{{ t('ad.th.nav') }}<span v-if="monitor.themesWaiting" class="badge soft" data-testid="themes-badge">{{ monitor.themesWaiting }}</span></router-link>
       <div class="grp">{{ t('cy.nav') }}</div>
       <router-link to="/admin/community" data-testid="nav-community">{{ t('cy.queue') }}<span v-if="monitor.community" class="badge" data-testid="community-badge">{{ monitor.community > 99 ? '99+' : monitor.community }}</span></router-link>
       <router-link to="/admin/community/people" data-testid="nav-community-people">{{ t('cy.people') }}</router-link>

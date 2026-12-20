@@ -162,6 +162,7 @@ async function restore(h: ThemeHistoryEntry) {
             <div v-if="c.ct.draft" class="small draft" data-test="draft-text">{{ t('tm.card.draft_is', { changes: draftText(c) }) }}</div>
           </div>
         </div>
+        <p v-if="c.ct.closed" class="banner warn small" data-test="closed">{{ t('tm.card.closed') }}</p>
         <p v-if="c.ct.hq" class="small muted hq-note" data-test="hq-note">{{ t('tm.hq.' + c.ct.hq + '_card') }}</p>
         <div class="row wrap" style="gap:8px">
           <router-link class="btn primary" :to="editTo(c)" data-test="edit">{{ t('tm.card.edit') }}</router-link>
@@ -228,6 +229,7 @@ async function restore(h: ThemeHistoryEntry) {
               <span v-if="inUse(d)" class="tag ok" data-test="in-use">✓ {{ t('tm.mk.in_use') }}</span>
               <span v-if="themeOfficial(d.key)" class="tag">{{ t('tm.mk.official') }}</span>
               <span v-if="d.dev" class="tag warn" data-test="dev">{{ t('tm.mk.dev') }}</span>
+              <span v-if="d.trial" class="tag info" data-test="trial">{{ t('tm.mk.trial') }}</span>
             </div>
             <img v-if="themeShot(d.key)" :src="themeShot(d.key)" alt="" />
           </div>
