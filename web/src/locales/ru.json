@@ -17463,5 +17463,7 @@
  "vo.member_hint_brand":"Введите номер участника, телефон или имя и нажмите Enter или покиньте поле; номер с кодом бренда ({eg}) переключает на этот бренд.",
  "vo.brand_new_member":"В {brand} ещё нет участника с этим телефоном; при заказе он будет создан",
  "vo.brand_dropped":"{brand} не продаёт {items}; убрано из заказа",
- "vo.confirm_brand":"Оформить · {brand} · {s}"
+ "vo.confirm_brand":"Оформить · {brand} · {s}",
+ "onl.registered":"Есть аккаунт",
+ "onl.unregistered":"Без аккаунта"
 }

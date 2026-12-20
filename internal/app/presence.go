@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -284,4 +285,27 @@ func (a *App) applicantsPresence(ctx context.Context, p Poster, list []*StoreApp
 		}
 	}
 	return nil
+}
+
+// OrderCustomer is the customer of an order as the order popup shows them
+// beside "联系顾客": whether they have an account (an order placed without
+// one has nobody to write to), and online or when they were.
+type OrderCustomer struct {
+	Registered bool      `json:"registered"`
+	Presence   *Presence `json:"presence,omitempty"`
+}
+
+// OrderCustomerPresence answers for an order of the store; brands as in
+// ChatCustomerOfOrder. The store sees its customers as in its chats.
+func (a *App) OrderCustomerPresence(ctx context.Context, branchID, orderID int64, brands []int64) (*OrderCustomer, error) {
+	id, err := a.ChatCustomerOfOrder(ctx, branchID, orderID, brands)
+	var ae *Error
+	if errors.As(err, &ae) && ae.Code == "CHAT_NO_ACCOUNT" {
+		return &OrderCustomer{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p, err := a.customerPresence(ctx, id, presenceViewer{})
+	return &OrderCustomer{Registered: true, Presence: p}, err
 }

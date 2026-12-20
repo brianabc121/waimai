@@ -19,6 +19,19 @@ func (s *Server) presenceRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/work/presence", s.workHere)
 	// the platform's back office: those who write to the platform see it
 	admin.POST("/presence", s.adminHere)
+	// the order popup: whether the customer has an account, and online or when
+	auth.GET("/merchant/branches/:bid/orders/:oid/presence", s.orderCustomerPresence)
+}
+
+func (s *Server) orderCustomerPresence(c *gin.Context) {
+	bid, ok := branchScope(c, pOrderView)
+	if !ok {
+		return
+	}
+	if oid, ok := idParam(c, "oid"); ok {
+		out, err := s.App.OrderCustomerPresence(c, bid, oid, myBrands(c, bid))
+		reply(c, out, err)
+	}
 }
 
 type hereIn struct {
