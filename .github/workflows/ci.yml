@@ -238,6 +238,14 @@ jobs:
             media.log
             e2e/shots
           retention-days: 7
+      # the store templates' report (e2e/theme_check.cjs): the screenshot wall,
+      # the findings and the quality scores, kept whether it passed or not
+      - if: always() && hashFiles('e2e/shots/theme-report/theme-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: theme-report
+          path: e2e/shots/theme-report
+          retention-days: 30
 
   # The check named e2e: passes when every group did, or when a pull request
   # of documents alone skipped them

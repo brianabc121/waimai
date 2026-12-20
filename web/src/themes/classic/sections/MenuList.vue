@@ -134,7 +134,7 @@ defineExpose({ scrollTo })
 /* the grey of the rail runs down the whole list, however short the rail is */
 .menu.list { display: flex; flex-direction: column; }
 .list .body { flex: 1; --rail: 92px; display: flex; align-items: flex-start; background: linear-gradient(to right, var(--rail-bg, #f4f4f4) var(--rail), var(--menu-bg, #fff) 0); }
-.list .cats { flex: none; width: var(--rail); flex-direction: column; gap: 0; padding: 0 0 96px; max-height: calc(100vh - var(--menu-top, 0px)); overflow-y: auto; background: none; align-self: flex-start; scrollbar-width: none; }
+.list .cats { flex: none; width: var(--rail); flex-direction: column; gap: 0; padding: 0 0 var(--menu-pad, 96px); max-height: calc(100vh - var(--menu-top, 0px)); overflow-y: auto; background: none; align-self: flex-start; scrollbar-width: none; }
 .list .cats::-webkit-scrollbar { display: none; }
 .list .cats button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 16px 8px; white-space: normal; font-size: 13px; line-height: 1.35; }
 .list .cats button.on { background: var(--menu-bg, #fff); color: var(--brand); font-weight: 600; }

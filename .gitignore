@@ -5,6 +5,7 @@ web/dist/
 *.log
 test-results/
 e2e/shots/
+web/theme-report/
 # binaries from "go build ./cmd/<name>" run in the repository root
 /admin
 /api
