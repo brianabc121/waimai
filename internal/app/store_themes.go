@@ -17,7 +17,9 @@ import (
 // template's settings; the owner changes settings, never code (Q1).
 //
 // The first batch has one template, classic: the page as it was, its three
-// ways of listing the goods a setting and its colours presets (§7).
+// ways of listing the goods a setting and its colours presets (§7). A
+// template may also be made of blocks (sections) the owner turns on and off,
+// puts in order and sets up (store_themes_sections.go).
 
 // ThemeChannels are the ways in that are themed separately: delivery (the
 // store's page, in the marketplace or on its own site), the table's QR menu
@@ -41,6 +43,15 @@ type ThemeDef struct {
 	Fonts    []string       `json:"fonts"`
 	Presets  []ThemePreset  `json:"presets"` // the first is the default
 	Settings []ThemeSetting `json:"settings"`
+	// Home is the blocks the page starts with, in order (theme.json
+	// pages.home.sections); Sections every block the template has, the
+	// owner's to turn on and off, put in order and set up (theme.json
+	// sections). Classic has none.
+	Home     []string          `json:"home"`
+	Sections []ThemeSectionDef `json:"sections"`
+	// Dev: a template still being made (theme.json builtin false), offered
+	// only by a server run with THEME_DEV=true (DevThemes)
+	Dev bool `json:"dev,omitempty"`
 }
 
 // ThemeNeeds are what a template's page looks its best with: so many
@@ -60,22 +71,35 @@ type ThemePreset struct {
 	Tokens map[string]any `json:"tokens"`
 }
 
-// ThemeSetting is a choice the owner makes for the whole page. The first
-// batch only has picks from a list.
+// ThemeSetting is a choice the owner makes, for the whole page or for one
+// block (docs/STORE_THEME_API.md §6.2): a pick from a list (select), words
+// (text, one line; textarea, a few), on or off (toggle), a whole number
+// (number, Min to Max), some of the store's goods (items, at most Max), one
+// of its categories (category) or one of its promotional pictures (media).
+// What a value may be is checkSetting's (store_themes_sections.go).
 type ThemeSetting struct {
 	ID      string   `json:"id"`
 	Type    string   `json:"type"`
-	Options []string `json:"options"`
-	Default string   `json:"default"`
-	// ChannelDefault: a channel whose default is another option
-	ChannelDefault map[string]string `json:"channel_default,omitempty"`
+	Options []string `json:"options,omitempty"`
+	// Default is the value the template starts with; empty words leave the
+	// template's own (strings.json).
+	Default any `json:"default"`
+	// ChannelDefault: a channel whose default is another
+	ChannelDefault map[string]any `json:"channel_default,omitempty"`
+	// Min and Max: a number's; Max is also the longest words (in letters)
+	// and the most goods
+	Min int `json:"min,omitempty"`
+	Max int `json:"max,omitempty"`
 }
 
-func (s ThemeSetting) defaultFor(channel string) string {
+func (s ThemeSetting) defaultFor(channel string) any {
 	if v, ok := s.ChannelDefault[channel]; ok {
 		return v
 	}
-	return s.Default
+	if s.Default != nil {
+		return s.Default
+	}
+	return s.emptyValue()
 }
 
 // classicTheme is today's page: the goods listed with the categories on the
@@ -92,8 +116,9 @@ var classicTheme = ThemeDef{
 	},
 	Settings: []ThemeSetting{
 		{ID: "layout", Type: "select", Options: []string{"list", "featured", "grid"}, Default: "list",
-			ChannelDefault: map[string]string{"ipad": "grid"}},
+			ChannelDefault: map[string]any{"ipad": "grid"}},
 	},
+	Home: []string{}, Sections: []ThemeSectionDef{},
 }
 
 // classicTokens is one of classic's colour schemes: the same paper, ink and
@@ -111,8 +136,10 @@ func classicTokens(brand string) map[string]any {
 // until its owner picks one, and what a page falls back on).
 var Themes = []ThemeDef{classicTheme}
 
+// themeDef is a template the platform offers: one of Themes, or of
+// DevThemes on a server run with THEME_DEV=true.
 func themeDef(key string) (ThemeDef, bool) {
-	for _, d := range Themes {
+	for _, d := range offeredThemes() {
 		if d.Key == key {
 			return d, true
 		}
@@ -146,8 +173,10 @@ type ThemeLook struct {
 }
 
 // ThemeSection is one block of the page, in the order the owner put them
-// (§6.2 sections; classic has none to arrange).
+// (§6.2 sections; classic has none to arrange). ID tells two blocks of one
+// kind apart ("hello", "hello-2"): their words are translated by it.
 type ThemeSection struct {
+	ID       string         `json:"id"`
 	Type     string         `json:"type"`
 	Off      bool           `json:"off,omitempty"`
 	Settings map[string]any `json:"settings,omitempty"`
@@ -156,7 +185,7 @@ type ThemeSection struct {
 // DefaultLook is what a channel shows until the owner publishes a look.
 func DefaultLook(channel string) ThemeLook {
 	d := Themes[0]
-	l := ThemeLook{Theme: d.Key, Preset: d.Presets[0].Key, Settings: map[string]any{}, Sections: []ThemeSection{}}
+	l := ThemeLook{Theme: d.Key, Preset: d.Presets[0].Key, Settings: map[string]any{}, Sections: d.startSections(channel)}
 	for _, s := range d.Settings {
 		l.Settings[s.ID] = s.defaultFor(channel)
 	}
@@ -165,7 +194,8 @@ func DefaultLook(channel string) ThemeLook {
 
 // normalize checks a look against its template: a template there is for
 // this channel, a version of it, one of its presets, its own settings with
-// allowed values (the ones left out get their defaults).
+// allowed values (the ones left out get their defaults) and its own blocks
+// (normalizeSections).
 func (l *ThemeLook) normalize(channel string) error {
 	d, ok := themeDef(l.Theme)
 	if !ok {
@@ -183,29 +213,14 @@ func (l *ThemeLook) normalize(channel string) error {
 	if _, ok := d.preset(l.Preset); !ok {
 		return ErrValidation("the template has no such colour scheme")
 	}
-	settings := map[string]any{}
-	for _, s := range d.Settings {
-		v, given := l.Settings[s.ID]
-		if !given {
-			settings[s.ID] = s.defaultFor(channel)
-			continue
-		}
-		str, isText := v.(string)
-		if !isText || !slices.Contains(s.Options, str) {
-			return ErrValidation("the setting " + s.ID + " has no such choice")
-		}
-		settings[s.ID] = str
-	}
-	for id := range l.Settings {
-		if _, ok := settings[id]; !ok {
-			return ErrValidation("the template has no setting " + id)
-		}
+	settings, err := normalizeSettings(d.Settings, l.Settings, channel, "")
+	if err != nil {
+		return err
 	}
 	l.Settings = settings
-	if len(l.Sections) > 0 {
-		return ErrValidation("the template has no blocks to arrange")
+	if err := l.normalizeSections(d, channel); err != nil {
+		return err
 	}
-	l.Sections = []ThemeSection{}
 	return l.normalizeTokens(d)
 }
 
@@ -219,6 +234,14 @@ type StoreTheme struct {
 	Tokens   map[string]any `json:"tokens"`
 	Settings map[string]any `json:"settings"`
 	Sections []ThemeSection `json:"sections"`
+	// TextsTr are the owner's words (text and textarea settings) in the
+	// guest's language, by "<setting>" for the page's and "<block>.<setting>"
+	// for a block's; those not translated are left out (LocalizeTheme).
+	TextsTr map[string]string `json:"texts_tr,omitempty"`
+	// whose look it is: the store's (brand 0) or a brand's, on which channel
+	// (its words are translated as theirs)
+	brandID int64
+	channel string
 }
 
 // guestTheme draws a published look; one the platform no longer has (a
@@ -232,7 +255,7 @@ func guestTheme(l ThemeLook, channel string) StoreTheme {
 	if v == "" {
 		v = d.Version
 	}
-	return StoreTheme{Key: d.Key, Version: v, Preset: l.Preset, Tokens: l.tokens(d), Settings: l.Settings, Sections: l.Sections}
+	return StoreTheme{Key: d.Key, Version: v, Preset: l.Preset, Tokens: l.tokens(d), Settings: l.Settings, Sections: l.Sections, channel: channel}
 }
 
 func validThemeChannel(channel string) error {
@@ -259,23 +282,24 @@ func themeBrand(ctx context.Context, q Querier, branchID, brandID int64) (int64,
 }
 
 // storeLook is the published look of one channel: the brand's own, else
-// the store's, else the default.
-func storeLook(ctx context.Context, q Querier, branchID, brandID int64, channel string) (ThemeLook, error) {
+// the store's, else the default; and whose it is (0: the store's).
+func storeLook(ctx context.Context, q Querier, branchID, brandID int64, channel string) (ThemeLook, int64, error) {
 	var raw []byte
-	err := q.QueryRow(ctx, `SELECT published FROM store_themes
+	var whose int64
+	err := q.QueryRow(ctx, `SELECT published, brand_id FROM store_themes
 		WHERE branch_id=$1 AND brand_id = ANY($2) AND channel=$3 AND published IS NOT NULL
-		ORDER BY brand_id DESC LIMIT 1`, branchID, []int64{0, brandID}, channel).Scan(&raw)
+		ORDER BY brand_id DESC LIMIT 1`, branchID, []int64{0, brandID}, channel).Scan(&raw, &whose)
 	if isNoRows(err) {
-		return DefaultLook(channel), nil
+		return DefaultLook(channel), 0, nil
 	}
 	if err != nil {
-		return ThemeLook{}, err
+		return ThemeLook{}, 0, err
 	}
 	var l ThemeLook
 	if err := json.Unmarshal(raw, &l); err != nil {
-		return ThemeLook{}, err
+		return ThemeLook{}, 0, err
 	}
-	return l, nil
+	return l, whose, nil
 }
 
 // StoreThemeFor is what a guest's page on a channel is drawn with: the
@@ -288,11 +312,12 @@ func (a *App) StoreThemeFor(ctx context.Context, branchID int64, brand *BrandRef
 	if brand != nil && !brand.IsMain {
 		brandID = brand.ID
 	}
-	l, err := storeLook(ctx, a.DB, branchID, brandID, channel)
+	l, whose, err := storeLook(ctx, a.DB, branchID, brandID, channel)
 	if err != nil {
 		return nil, err
 	}
 	t := guestTheme(l, channel)
+	t.brandID = whose
 	return &t, nil
 }
 
@@ -420,7 +445,7 @@ func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel
 	if err := validThemeChannel(channel); err != nil {
 		return err
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		brandID, err := themeBrand(ctx, tx, branchID, brandID)
 		if err != nil {
 			return err
@@ -439,4 +464,18 @@ func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel
 		}
 		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, 0)
 	})
+	if err == nil {
+		err = a.translateLook(ctx, branchID)
+	}
+	return err
+}
+
+// translateLook has the owner's words of a look just published translated
+// with the rest of the store's texts (themeTextFields), when it has any.
+func (a *App) translateLook(ctx context.Context, branchID int64) error {
+	fields, err := themeTextFields(ctx, a.DB, branchID)
+	if err != nil || len(fields) == 0 {
+		return err
+	}
+	return a.QueueTranslate(ctx, branchID, false)
 }

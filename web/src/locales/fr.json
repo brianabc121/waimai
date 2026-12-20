@@ -17689,5 +17689,6 @@
  "tm.dt.use_note":"Il devient un brouillon dans l’éditeur ; les clients voient « {name} » jusqu’à la publication",
  "tm.dt.replace_q":"Ce canal a un brouillon non publié ; utiliser ce modèle le remplace. Continuer ?",
  "tm.dt.gone":"La plateforme n’a pas ce modèle.",
- "tm.dt.no_way":"Ce modèle n’a pas de page pour ce canal."
+ "tm.dt.no_way":"Ce modèle n’a pas de page pour ce canal.",
+ "lg.f.theme_text":"Textes de la page du magasin"
 }

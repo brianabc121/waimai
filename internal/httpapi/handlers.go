@@ -64,6 +64,11 @@ func (s *Server) storefront(c *gin.Context) {
 	if theme != nil {
 		sf.Theme = theme
 	}
+	// the owner's words on the page, in the guest's language
+	if err := s.App.LocalizeTheme(c, sf.Branch, sf.Theme, reqLang(c)); err != nil {
+		fail(c, err)
+		return
+	}
 	out, err := guestStore(sf)
 	if err != nil {
 		fail(c, err)

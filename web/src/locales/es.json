@@ -17689,5 +17689,6 @@
  "tm.dt.use_note":"Se guarda como borrador en el editor; los clientes ven «{name}» hasta que publiques",
  "tm.dt.replace_q":"Este canal tiene un borrador sin publicar; usar esta plantilla lo reemplaza. ¿Seguir?",
  "tm.dt.gone":"La plataforma no tiene esta plantilla.",
- "tm.dt.no_way":"Esta plantilla no tiene página para este canal."
+ "tm.dt.no_way":"Esta plantilla no tiene página para este canal.",
+ "lg.f.theme_text":"Textos de la página de la tienda"
 }

@@ -65,6 +65,9 @@ func (c Config) ProductionProblems() []string {
 	if c.WebhookLocal {
 		out = append(out, "WEBHOOK_LOCAL=true lets webhooks go to this server's own network: tests only")
 	}
+	if c.ThemeDev {
+		out = append(out, "THEME_DEV=true offers templates still being made to every store: tests only")
+	}
 	if c.GeoTrustLocal {
 		out = append(out, "GEO_TRUST_LOCAL=true counts this machine's requests as the AIs' reads: tests only")
 	}

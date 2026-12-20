@@ -7,7 +7,7 @@
 // version 0.1.0, and moves the starter's words (starter.*) to the new key, so
 // that `make theme-check THEME=<key>` passes before anything is changed. The
 // screenshot is the starter's until the template has one of its own.
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { THEMES_DIR, checkTheme } from './theme-check.mjs'
 
@@ -40,8 +40,10 @@ edit('theme.json', s => {
 })
 // the starter's own words become the new template's
 edit('strings.json', s => s.replaceAll('"starter.', `"${key}.`))
-edit('Home.vue', s => s.replaceAll("t('starter.", `t('${key}.`)
-  .replace(/^\/\/ The starter template[\s\S]*?\n(?=import )/m, `// The ${key} template's store page (started from the starter one).\n`))
+edit('Home.vue', s => s.replace(/^\/\/ The starter template[\s\S]*?\n(?=import )/m, `// The ${key} template's store page (started from the starter one).\n`))
+for (const f of ['Home.vue', ...readdirSync(join(to, 'sections')).filter(f => f.endsWith('.vue')).map(f => 'sections/' + f)]) {
+  edit(f, s => s.replaceAll("t('starter.", `t('${key}.`))
+}
 edit('README.md', () => `# ${name}（${key}）0.1.0
 
 从入门模板（starter）抄来的，改成自己的样子以后把这一页写清楚：长什么样、设置、要准备的图、文件。照着 [classic/README.md](../classic/README.md) 写。

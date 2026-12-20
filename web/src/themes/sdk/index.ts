@@ -14,9 +14,10 @@ import { money as fmtMoney } from '../../moneyFmt'
 import { dishTag, limitTexts, promoHours } from '../../offerText'
 import { ownSite } from '../../site'
 import type { Item, Promotion, Storefront } from '../../types'
+import { idList, sectionsOf, withWords } from './blocks'
 import { active, useShell, type ShellApi } from './shell'
 import './strings'
-import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
+import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
 export const SDK_VERSION = '1.0.0'
@@ -93,7 +94,14 @@ export function useCatalog() {
       items: c.items.filter(i => (i.name + ' ' + i.name_en + ' ' + (i.name_tr ?? '')).toLowerCase().includes(s)).map(i => themeItem(sh, i)) })).filter(c => c.items.length)
   }
   const byId = (id: number) => { const it = sh.items.value.get(id); return it ? themeItem(sh, it) : null }
-  return reactive({ categories, search, byId })
+  // pick is the goods an items setting holds, in its order: those on this page
+  const pick = (ids: unknown): ThemeItem[] => {
+    const here = new Map(categories.value.flatMap(c => c.items).map(i => [i.id, i]))
+    return idList(ids).map(id => here.get(id)).filter((i): i is ThemeItem => !!i)
+  }
+  // category is the one a category setting names (0 or one gone: null)
+  const category = (id: unknown): ThemeCategory | null => categories.value.find(c => c.id === Number(id)) ?? null
+  return reactive({ categories, search, byId, pick, category })
 }
 
 // useChannel is where the page is shown (必用).
@@ -118,10 +126,18 @@ export function useTable(): ComputedRef<TableInfo | null> {
 // useEntry is how the page was opened (a link to its posts, to its services).
 export const useEntry = (): Entry => useShell().entry
 
-// useSettings is the owner's settings of the template; useTokens its colour scheme.
+// useSettings is the owner's settings of the template's page (words in the
+// customer's language); useTokens its colour scheme.
 export function useSettings(): ComputedRef<Record<string, unknown>> {
   const sh = useShell()
-  return computed(() => sh.store.value.theme?.settings ?? {})
+  return computed(() => withWords(sh.store.value.theme?.settings, sh.store.value.theme?.texts_tr, '', menuOriginal.value))
+}
+
+// useSections is the owner's blocks of the page (theme.json sections) that
+// are on, in the owner's order, each with its settings; <HmSections> draws them.
+export function useSections(): ComputedRef<PageSection[]> {
+  const sh = useShell()
+  return computed(() => sectionsOf(sh.store.value.theme, menuOriginal.value))
 }
 export function useTokens(): ComputedRef<Tokens> {
   const sh = useShell()
@@ -153,7 +169,7 @@ export function useDeals() {
 // useMedia is the store's promotional pictures and videos (推荐), as <HmMedia> plays them.
 export function useMedia(): ComputedRef<Media[]> {
   const sh = useShell()
-  return computed(() => (sh.store.value.media ?? []).map(m => ({ kind: m.kind, url: m.url, poster: m.poster_url, title: m.title_tr || m.title })))
+  return computed(() => (sh.store.value.media ?? []).map(m => ({ id: m.id, kind: m.kind, url: m.url, poster: m.poster_url, title: m.title_tr || m.title })))
 }
 
 // useCustomer is the customer (推荐): logged in or not, and the store among their favourites.
@@ -326,6 +342,7 @@ export { default as HmReportLink } from './components/HmReportLink.vue'
 export { default as HmSkipLink } from './components/HmSkipLink.vue'
 export { default as HmLink } from './components/HmLink.vue'
 export { default as HmAccountMenu } from './components/HmAccountMenu.vue'
+export { default as HmSections } from './components/HmSections.vue'
 // ready-made blocks: a template may use them or draw its own from the data above
 export { default as HmMedia } from './components/HmMedia.vue'
 export { default as HmCoupons } from './components/HmCoupons.vue'

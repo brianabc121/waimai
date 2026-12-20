@@ -48,6 +48,9 @@ services:
       # machine and private addresses, for the e2e only; never on a live site.
       NEWS_FETCH_LOCAL: ${NEWS_FETCH_LOCAL:-false}
       WEBHOOK_LOCAL: ${WEBHOOK_LOCAL:-false}
+      # true offers the store templates still being made (docs/STORE_THEME_API.md
+      # §9) to every store: a developer's machine and the e2e only.
+      THEME_DEV: ${THEME_DEV:-false}
       # true only when every request comes through Cloudflare (a tunnel, or a
       # firewall letting only Cloudflare in): then the open API records the
       # caller's country from CF-IPCountry (docs/DEPLOY.md).

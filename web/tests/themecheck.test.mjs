@@ -4,7 +4,7 @@
 // and a copy of the starter template with one thing wrong fails on that rule.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { THEMES_DIR, checkTheme, contrast, themeFolders } from '../scripts/theme-check.mjs'
@@ -34,12 +34,16 @@ function broken(fn) {
   const edit = (f, g) => writeFileSync(join(dir, f), g(readFileSync(join(dir, f), 'utf8')))
   edit('theme.json', s => s.replace('"key": "starter"', '"key": "bad"'))
   edit('strings.json', s => s.replaceAll('"starter.', '"bad.'))
-  edit('Home.vue', s => s.replaceAll("t('starter.", "t('bad."))
+  for (const f of ['Home.vue', ...readdirSync(join(dir, 'sections')).map(f => 'sections/' + f)]) edit(f, s => s.replaceAll("t('starter.", "t('bad."))
   fn(edit, dir)
   try { return checkTheme(dir).found } finally { rmSync(root, { recursive: true, force: true }) }
 }
 const rules = found => [...new Set(found.map(f => f.rule))]
-const home = (from, to) => edit => edit('Home.vue', s => { assert.ok(s.includes(from), from); return s.replace(from, to) })
+const inFile = f => (from, to) => edit => edit(f, s => { assert.ok(s.includes(from), from); return s.replace(from, to) })
+const home = inFile('Home.vue')
+// the goods are a block of their own (sections/Goods.vue)
+const goods = inFile('sections/Goods.vue')
+const json = (from, to) => edit => edit('theme.json', s => { assert.ok(s.includes(from), from); return s.replace(from, to) })
 
 test('the copy itself passes', () => {
   assert.deepEqual(broken(() => {}), [])
@@ -47,7 +51,7 @@ test('the copy itself passes', () => {
 
 test('MB1: the package', () => {
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"key": "bad"', '"key": "other"')))), ['MB1'])
-  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"version": "0.1.0"', '"version": "1.0"')))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"version": "0.2.0"', '"version": "1.0"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"sdk": "^1.0"', '"sdk": "^2.0"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"default": "2"', '"default": "3"')))), ['MB1'])
   // owner_tokens: only its own channels, only the five the owner may change
@@ -62,11 +66,11 @@ test('MB1: the package', () => {
 })
 
 test('MB2: only the SDK, vue and its own files', () => {
-  assert.deepEqual(rules(broken(home("import { computed, ref } from 'vue'", "import { computed, ref } from 'vue'\nimport { get } from '../../api'"))), ['MB2'])
-  assert.deepEqual(rules(broken(home("import { computed, ref } from 'vue'", "import { computed, ref } from 'vue'\nimport dayjs from 'dayjs'"))), ['MB2'])
-  assert.deepEqual(rules(broken(home('current.value = id', "current.value = id; fetch('/api/v1/x')"))), ['MB2'])
-  assert.deepEqual(rules(broken(home('current.value = id', "current.value = id; localStorage.setItem('a', 'b')"))), ['MB2'])
-  assert.deepEqual(rules(broken(home('current.value = id', "current.value = id; window.location.href = '/x'"))), ['MB2'])
+  assert.deepEqual(rules(broken(goods("import { computed, ref } from 'vue'", "import { computed, ref } from 'vue'\nimport { get } from '../../api'"))), ['MB2'])
+  assert.deepEqual(rules(broken(goods("import { computed, ref } from 'vue'", "import { computed, ref } from 'vue'\nimport dayjs from 'dayjs'"))), ['MB2'])
+  assert.deepEqual(rules(broken(goods('current.value = id', "current.value = id; fetch('/api/v1/x')"))), ['MB2'])
+  assert.deepEqual(rules(broken(goods('current.value = id', "current.value = id; localStorage.setItem('a', 'b')"))), ['MB2'])
+  assert.deepEqual(rules(broken(goods('current.value = id', "current.value = id; window.location.href = '/x'"))), ['MB2'])
   assert.deepEqual(rules(broken(home('<h1>{{ store.name }}</h1>', '<h1 v-html="store.name"></h1>'))), ['MB2'])
 })
 
@@ -78,28 +82,46 @@ test('MB3: nothing from elsewhere', () => {
 })
 
 test('MB4: money is shown, never worked out', () => {
-  assert.deepEqual(rules(broken(home('<HmMoney :value="it.price" />', '<HmMoney :value="it.price * 2" />'))), ['MB4'])
-  assert.deepEqual(rules(broken(home('<HmMoney :value="it.price" />', '<HmMoney :value="it.price" /><b v-if="it.price > 5000">!</b>'))), ['MB4'])
+  assert.deepEqual(rules(broken(goods('<HmMoney :value="it.price" />', '<HmMoney :value="it.price * 2" />'))), ['MB4'])
+  assert.deepEqual(rules(broken(goods('<HmMoney :value="it.price" />', '<HmMoney :value="it.price" /><b v-if="it.price > 5000">!</b>'))), ['MB4'])
   // a price there or not is no sum
-  assert.deepEqual(broken(home('<HmMoney :value="it.price" />', '<HmMoney v-if="it.price > 0" :value="it.price" />')), [])
+  assert.deepEqual(broken(goods('<HmMoney :value="it.price" />', '<HmMoney v-if="it.price > 0" :value="it.price" />')), [])
 })
 
 test('MB5, MB6: what every page has and the marks', () => {
   assert.deepEqual(rules(broken(home('<HmCartBar place="bottom" />', ''))), ['MB5'])
   assert.deepEqual(rules(broken(home('<footer class="st-foot"><HmReportLink /></footer>', ''))), ['MB5'])
   assert.deepEqual(rules(broken(home('<HmSkipLink to="st-goods" />', ''))), ['MB5'])
-  assert.deepEqual(rules(broken(home(' data-hm="item"', ''))), ['MB6'])
+  assert.deepEqual(rules(broken(edit => { goods(' data-hm="item"', '')(edit); inFile('sections/Picks.vue')(' data-hm="item"', '')(edit) })), ['MB6'])
+  // the owner's blocks are drawn
+  assert.deepEqual(rules(broken(home('<HmSections :blocks="blocks" />', ''))), ['MB5'])
   // a table's page shows what was ordered
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"delivery"', '"delivery", "qr"')))), ['MB5'])
 })
 
 test('MB7: words in every language, none in the code', () => {
   assert.deepEqual(rules(broken(edit => edit('strings.json', s => s.replace(/\s*"ar": "[^"]*"/, '').replace(/,(\s*})/, '$1')))), ['MB7'])
-  assert.deepEqual(rules(broken(home("{{ t('bad.empty') }}", '还没有商品'))), ['MB7'])
-  assert.deepEqual(rules(broken(home("{{ t('bad.empty') }}", 'Nothing here yet'))), ['MB7'])
-  assert.deepEqual(rules(broken(home("t('bad.empty')", "t('bad.nothing')"))), ['MB7'])
+  assert.deepEqual(rules(broken(goods("{{ t('bad.empty') }}", '还没有商品'))), ['MB7'])
+  assert.deepEqual(rules(broken(goods("{{ t('bad.empty') }}", 'Nothing here yet'))), ['MB7'])
+  assert.deepEqual(rules(broken(goods("t('bad.empty')", "t('bad.nothing')"))), ['MB7'])
   // the owner's page names each setting and choice
   assert.deepEqual(rules(broken(edit => edit('strings.json', s => s.replace('"bad.set.columns.1"', '"bad.set.columns.one"')))), ['MB7'])
+})
+
+test('MB1, MB7: the blocks', () => {
+  // a block the page needs is on it from the start
+  assert.deepEqual(rules(broken(json('"file": "sections/Picks.vue",', '"file": "sections/Picks.vue",\n      "required": true,'))), ['MB1'])
+  assert.deepEqual(rules(broken(json('"max": 2,', '"max": 11,'))), ['MB1'])
+  assert.deepEqual(rules(broken(json('"hello",\n        "goods"', '"hello",\n        "goods",\n        "footer"'))), ['MB1'])
+  assert.deepEqual(rules(broken(json('"file": "sections/Banner.vue"', '"file": "sections/Missing.vue"'))), ['MB1'])
+  // each kind of setting starts as it should
+  assert.deepEqual(rules(broken(json('"type": "toggle",\n          "default": true', '"type": "toggle",\n          "default": "yes"'))), ['MB1'])
+  assert.deepEqual(rules(broken(json('"type": "items",\n          "default": []', '"type": "items",\n          "default": [12]'))), ['MB1'])
+  assert.deepEqual(rules(broken(json('"type": "textarea",\n          "default": "",\n          "max": 200', '"type": "textarea",\n          "default": "",\n          "max": 5000'))), ['MB1'])
+  assert.deepEqual(rules(broken(json('"type": "media"', '"type": "color"'))), ['MB1'])
+  // the owner's page names each block and its settings
+  assert.deepEqual(rules(broken(edit => edit('strings.json', s => s.replace('"bad.sec.picks"', '"bad.sec.pick"')))), ['MB7'])
+  assert.deepEqual(rules(broken(edit => edit('strings.json', s => s.replace('"bad.sec.hello.align.center"', '"bad.sec.hello.align.middle"')))), ['MB7'])
 })
 
 test('MB11: colours that read', () => {

@@ -455,7 +455,7 @@ func publishLook(ctx context.Context, tx pgx.Tx, branchID, brandID int64, channe
 		return err
 	}
 	detail := map[string]any{"channel": channel, "brand_id": brandID, "theme": l.Theme, "preset": l.Preset,
-		"settings": l.Settings, "tokens": l.Tokens}
+		"settings": l.Settings, "sections": l.Sections, "tokens": l.Tokens}
 	if restoredFrom > 0 {
 		detail["restored_from"] = restoredFrom
 	}
@@ -513,7 +513,7 @@ func (a *App) RestoreTheme(ctx context.Context, branchID, brandID int64, channel
 	if err := validThemeChannel(channel); err != nil {
 		return err
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		brandID, err := themeBrand(ctx, tx, branchID, brandID)
 		if err != nil {
 			return err
@@ -540,6 +540,10 @@ func (a *App) RestoreTheme(ctx context.Context, branchID, brandID int64, channel
 		}
 		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, historyID)
 	})
+	if err == nil {
+		err = a.translateLook(ctx, branchID)
+	}
+	return err
 }
 
 // ---- previews ----
@@ -621,6 +625,7 @@ func (a *App) PreviewedTheme(ctx context.Context, token string, branchID int64, 
 		return nil, "", err
 	}
 	t := guestTheme(l, channel)
+	t.brandID = brandID
 	return &t, "on", nil
 }
 
@@ -660,7 +665,7 @@ func (a *App) ThemeMarket(ctx context.Context) ([]ThemeMarketEntry, error) {
 		return nil, err
 	}
 	out := make([]ThemeMarketEntry, 0, len(Themes))
-	for _, d := range Themes {
+	for _, d := range offeredThemes() {
 		out = append(out, ThemeMarketEntry{ThemeDef: d, Stores: used[d.Key]})
 	}
 	return out, nil

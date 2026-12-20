@@ -17689,5 +17689,6 @@
  "tm.dt.use_note":"Mẫu được lưu thành bản nháp trong trang trí; khách vẫn thấy “{name}” cho đến khi bạn đăng",
  "tm.dt.replace_q":"Kênh này có bản nháp chưa đăng; dùng mẫu này sẽ thay bản nháp đó. Tiếp tục?",
  "tm.dt.gone":"Nền tảng không có mẫu này.",
- "tm.dt.no_way":"Mẫu này không có trang cho kênh này."
+ "tm.dt.no_way":"Mẫu này không có trang cho kênh này.",
+ "lg.f.theme_text":"Chữ trên trang cửa hàng"
 }

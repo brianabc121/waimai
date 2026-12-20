@@ -1,8 +1,8 @@
 # 店铺模板接口规范（模板接口 v1）· v1.0
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
-> 还没做：测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）；店主改区块（第二批）
+> 还没做：装修页的“区块”“文字”两个标签（第二批中③下，现在区块只能用接口改）；颜色设置 `color`；测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）
 
 **这份文档给谁看**：写店铺模板的人和 AI（Claude、codex）。写模板只需要看这一份，加上 SDK 的类型文件和入门模板 `web/src/themes/starter/`。为什么这样分层、审核怎么做，看 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md)。
 
@@ -57,13 +57,14 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | 函数 | 级别 | 给什么 |
 |---|---|---|
 | `useStore()` | 必用 | `StoreInfo`（第 5 节）：店名、头像、封面、公告、介绍、地址电话、营业状态和时间、配送/自取/堂食、能不能预订、起送价、评分、销量、业态、卖什么、品牌、连锁、配送区、试单模式 |
-| `useCatalog()` | 必用 | `{categories, search(q), byId(id)}`：分类和商品。外卖渠道只有外卖或自取能买的商品（不含服务，服务在 `<HmBooking>` 里）；扫码和平板只有堂食能买的。`search` 按商品名在店铺所有语言里找 |
+| `useCatalog()` | 必用 | `{categories, search(q), byId(id), pick(ids), category(id)}`：分类和商品。外卖渠道只有外卖或自取能买的商品（不含服务，服务在 `<HmBooking>` 里）；扫码和平板只有堂食能买的。`search` 按商品名在店铺所有语言里找；`pick` 把 `items` 设置（商品编号）换成这一页有的商品，按店主排的顺序，下架的、这个渠道不卖的跳过；`category` 把 `category` 设置换成那个分类，`0` 或分类没了是 `null` |
 | `useChannel()` | 必用 | `{channel: 'delivery'\|'qr'\|'ipad', service: 'delivery'\|'pickup'\|'dine_in', ownSite, inMall}`：在哪儿打开的（商城、店铺自己的网站、扫码、平板） |
 | `useTable()` | 必用（扫码、平板） | `TableInfo`：`{name, guests, sent, view, online}` 桌名、几位、这次坐下送了几件去厨房、现在看“点单”还是“已点”、和店里连着没有；外卖渠道是 `null`。**模板靠它分外卖页和桌台页** |
-| `useSettings()` | 推荐 | 店主给这套模板的设置（`theme.json` 的 `settings`，没设的是默认值），如 `{layout: 'grid'}` |
+| `useSettings()` | 推荐 | 店主给这套模板整页的设置（`theme.json` 的 `settings`，没设的是默认值），如 `{layout: 'grid'}`；店主写的字已经换成顾客语言的译文（4.6） |
+| `useSections()` | 可选（有区块的模板推荐用 `<HmSections>`） | `PageSection[]`：店主排好的区块里开着的，按店主的顺序，每个带自己的设置（4.6） |
 | `useTokens()` | 可选 | 当前配色方案的设计变量（一般直接用 CSS 变量，见 6.3） |
 | `useDeals()` | 推荐 | `{all, orderDeals, itemDeal(id), gift(id), limit(id), tags(id)}`：店铺所有活动（`Deal`）、整单活动（满减、打折、免配送）、商品的活动（`ItemDeal`）、买赠文字、限购文字、一件商品的全部标签（`<HmDealTag>` 显示的就是它） |
-| `useMedia()` | 推荐 | `Media[]`：宣传物料（图、动图、视频） |
+| `useMedia()` | 推荐 | `Media[]`：宣传物料（图、动图、视频）；`media` 设置存的是这里的 `id` |
 | `useCustomer()` | 推荐 | `{loggedIn, menuOpen, favorite, toggleFavorite()}`：登录没有、账号菜单开着没有、收藏了这家店没有、收藏/取消（没登录先拉起登录）。**拿不到手机号、地址、订单、余额**（R9） |
 | `useFeed()` | 推荐 | `{count, latest, unseen}`：店铺动态有几条、最新一条、有没有顾客没看过的 |
 | `useEntry()` | 可选 | `{tab: ''\|'feed', side: ''\|'svc'\|'goods'}`：从“动态”链接、“预约服务”链接进来的 |
@@ -137,6 +138,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `<HmAdd :item/>` | 推荐 | 加号和加减器（自带 `data-hm="add"`，有规格的是“选规格”）；自己画也行，要调 `cart.add` 并带 `data-hm="add"` |
 | `<HmDealTag :item/>` | 推荐 | 商品的活动标签（8 折、第二件半价、买一送一、限购 2 件），没有就不显示 |
 | `<HmAccountMenu/>` | 推荐 | 账号菜单（我的、订单、地址、退出）；模板放一个账号按钮调 `login()`，菜单放按钮下面 |
+| `<HmSections :blocks/>` | 有区块就必用 | 按店主的顺序画开着的区块：`blocks` 是“区块种类 → 模板自己的组件”，如 `{ hello: Hello, goods: Goods }`；每个组件拿到 `section` 属性（4.6），根上自动带 `data-hm-section`；`theme.json` 写了 `sections` 却不画，检查不过（MB5） |
 | `<HmLink :to>` | 可选 | 链到平台的页面（4.3），里面的内容模板自己写 |
 | `<HmMedia/>` | 可选 | 宣传物料轮播（16:9） |
 | `<HmCoupons/>` | 可选 | 能领的券，领要登录 |
@@ -148,6 +150,35 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `<HmParcelHome/>` | 只给经典 | 集运店首页 |
 
 `HmMedia` 到 `HmParcelHome` 是平台现成的块：经典模板靠它们做到和改版前一模一样；新模板可以直接用，也可以等 SDK 加了数据函数以后自己画。
+
+### 4.6 区块（店主排的页面）
+
+区块是页面里一段一段的东西（“一句话”“店长推荐”“一张大图”“全部商品”），模板在 `theme.json` 的 `sections` 里写有哪几种、每种的设置（6.2），店主在装修页排顺序、开关、同一种放几个、改设置。不写区块的模板（经典）整页自己画，店主只能改整页的设置。
+
+```vue
+<!-- Home.vue：页头、状态条这些固定的照旧，中间交给店主 -->
+<HmSections :blocks="{ hello: Hello, picks: Picks, banner: Banner, goods: Goods }" />
+```
+
+```vue
+<!-- sections/Hello.vue：每种区块一个组件，拿 section 属性 -->
+<script setup lang="ts">
+import { computed } from 'vue'
+import { t, useStore, type PageSection } from '@hm/theme'
+const props = defineProps<{ section: PageSection }>()
+const store = useStore()
+const title = computed(() => String(props.section.settings.title || '') || t('starter.hello.title'))
+</script>
+<template><section class="hello"><h2>{{ title }}</h2><p>{{ section.settings.body || store.intro }}</p></section></template>
+```
+
+- `section` 是 `{id, type, settings}`：`type` 是种类；`id` 分开同一种的几个（`hello`、`hello-2`）；`settings` 是这一个的设置，没设的是默认值。
+- **一个组件一个根元素**：平台在根上加 `data-hm-section="<id>"`，装修页预览点区块时滚到这里。
+- 店主写的字（`text`、`textarea`）**空着 = 用模板自己的话**（上面的 `|| t(...)`、`|| store.intro`）；不空的已经是顾客语言的译文（平台自动翻译，店主也能在“多语言”里改；顾客点“看原文”时是原文）。
+- `items` 用 `useCatalog().pick(ids)`、`category` 用 `useCatalog().category(id)`、`media` 在 `useMedia()` 里按 `id` 找；拿到的是空（商品下架、分类删了、图删了）时要有退路，例如“店长推荐”换成卖得最多的。
+- 一个区块里没东西可显示就整个不画（`v-if`），不留空标题。
+- 区块的位置和个数由店主定，**不要假设谁在谁前面**；必须有的（第 7 节，商品、`data-hm` 标记、`<HmSkipLink>` 指向的 `id`）放在 `required: true` 的区块或区块外面，店主关不掉。
+- 打开页面时平台已经把区块整理好：少的种类补在后面关着、超过 `max` 的和模板没写的种类存不进去，模板不用处理坏数据。
 
 ## 5. 数据长什么样
 
@@ -200,7 +231,8 @@ interface ItemDeal { label: string; kind: 'percent' | 'second'; price: number | 
 interface Deal { id: number; name: string; label: string; kind: string; onItems: boolean
   threshold: number; liveNow: boolean; hours: string; endsAt: string | null }   // hours：每天的时段文字，全天是 ''
 
-interface Media { kind: 'image' | 'gif' | 'video'; url: string; poster: string; title: string }
+interface Media { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster: string; title: string }
+interface PageSection { id: string; type: string; settings: Record<string, unknown> }   // 店主的一个区块（4.6）
 interface ChannelInfo { channel: Channel; service: Service; ownSite: boolean; inMall: boolean }
 interface TableInfo { name: string; guests: number; sent: number; view: 'menu' | 'bill'; online: boolean }
 interface Entry { tab: '' | 'feed'; side: '' | 'svc' | 'goods' }
@@ -268,8 +300,16 @@ web/src/themes/<key>/
   "settings": [
     { "id": "columns", "type": "select", "options": ["2", "3"], "default": "2", "channel_default": { "qr": "2" } }
   ],
-  "pages": { "home": { "file": "Home.vue", "sections": [] } },
-  "sections": {},
+  "pages": { "home": { "file": "Home.vue", "sections": ["hello", "goods"] } },
+  "sections": {
+    "hello": { "file": "sections/Hello.vue", "max": 2, "settings": [
+      { "id": "title", "type": "text", "default": "", "max": 40 },
+      { "id": "boxed", "type": "toggle", "default": true } ] },
+    "picks": { "file": "sections/Picks.vue", "settings": [
+      { "id": "items", "type": "items", "default": [], "max": 8 },
+      { "id": "count", "type": "number", "default": 4, "min": 2, "max": 8 } ] },
+    "goods": { "file": "sections/Goods.vue", "required": true, "settings": [] }
+  },
   "migrate": {}
 }
 ```
@@ -289,12 +329,26 @@ web/src/themes/<key>/
 | `fonts` | 可选的字体组：`system`、`rounded`、`serif`、`condensed` |
 | `owner_tokens` | 每个渠道的页面认店主改的哪几样（`brand`、`accent`、`font`、`radius`、`density`），例如 `{"delivery": [], "qr": ["brand"]}`；不写的渠道五样都认。装修页只给认的那几样，一样都不认时告诉店主“这里用模板自己的颜色和字体”。新模板颜色都用 `--hm-*`，一般不用写 |
 | `presets` | 配色方案文件名，第一个是默认 |
-| `settings` | 整页的设置，`id` 小写；`select` 至少两个选项、`default` 要在选项里，`channel_default` 给某个渠道另一个默认（经典的平板默认 `grid`） |
-| `pages` | 页面和默认的区块顺序；第一版只有 `home` |
-| `sections` | 每个区块的文件、能不能关（`required`）、最多放几个（`max`）、设置；店主排区块在第二批，第一版的模板都写 `{}` |
+| `settings` | 整页的设置，`id` 小写；`select` 至少两个选项、`default` 要在选项里，`channel_default` 给某个渠道另一个默认（经典的平板默认 `grid`）；种类见下面 |
+| `pages` | 页面和区块的起始样子：`home.sections` 是新店一打开就开着的区块，按这个顺序；`sections` 里别的种类排在后面、关着，店主自己打开。第一版只有 `home` |
+| `sections` | 区块的种类（4.6）：键是种类（小写字母开头，小写字母、数字、`_`），值是 `file` 组件文件、`required` 店主能不能关（`true` 的要写进 `home.sections`）、`max` 一页最多放几个（1–10，不写是 1）、`settings` 这种区块的设置（和整页的一样写法）。不分区块的模板写 `{}`。一页最多 30 个区块 |
 | `migrate` | 设置改名时，旧设置怎么搬到新版本（MB14） |
 
-**设置的种类**：`select` 从几个里选一个（第一版平台只认这一种）；第二批店主端加 `text`、`textarea`（店主写的字，平台翻译）、`toggle`、`number`（带 `min`/`max`）、`color`（发布前查对比度）、`media`（从宣传物料里选）、`items`（选几件商品）、`category`（选一个分类）。
+**设置的种类**（整页和区块一样；存的值不对，存草稿时回 422 `VALIDATION`）：
+
+| 种类 | 店主怎么填 | 值 | 写法 |
+|---|---|---|---|
+| `select` | 从几个里选一个 | 选项字符串 | `options` 至少两个，`default` 在里面 |
+| `text` | 一行字（标题、口号） | 字符串，去掉头尾空格 | `default` 一般写 `""`（= 用模板自己的话）；`max` 字数，不写 60，最多 200 |
+| `textarea` | 几行字（介绍、说明） | 字符串，换行是 `\n` | 同上，不写 300，最多 1000 |
+| `toggle` | 开关 | `true` / `false` | |
+| `number` | 整数 | 整数 | `min`、`max` 必须写，`default` 在中间 |
+| `items` | 挑几件商品 | 商品编号的数组，按店主排的顺序，不重复 | `default` 写 `[]`；`max` 件数，不写 8，最多 24；用 `useCatalog().pick()` |
+| `category` | 挑一个分类 | 分类编号，`0` 是没挑 | `default` 写 `0`；用 `useCatalog().category()` |
+| `media` | 挑一张宣传物料 | 物料编号，`0` 是没挑 | `default` 写 `0`；在 `useMedia()` 里按 `id` 找 |
+| `color` | 挑颜色（发布前查对比度） | — | **还不能用**，检查会挡（MB1） |
+
+`text`、`textarea` 是店主写的字：发布以后平台自动翻成顾客的语言（和商品名一样排进翻译，店主在装修页“多语言”里看、改），模板拿到的已经是译文（4.6）。
 
 ### 6.3 配色方案 `presets/<key>.json`
 
@@ -326,7 +380,7 @@ web/src/themes/<key>/
 { "gallery.title": { "zh": "招牌推荐", "zh-Hant": "招牌推薦", "en": "Our favourites", "vi": "…", "th": "…", "my": "…", "km": "…", "fr": "…", "es": "…", "ru": "…", "ja": "…", "ar": "…" } }
 ```
 
-键以模板的 `key.` 开头；**每个设置要有名字 `key.set.<id>`，`select` 的每个选项要有 `key.set.<id>.<option>`**（装修页按它显示，MB7 查）；12 种语言（`zh`、`zh-Hant`、`en`、`vi`、`th`、`my`、`km`、`fr`、`es`、`ru`、`ja`、`ar`）都要有（MB7）。中英人工写，其余可以先用平台翻译出初稿再看。平台已有的文案（“必选”“售罄”“去结算”等）直接 `t('required')`，不用抄进来。
+键以模板的 `key.` 开头；**每个设置要有名字 `key.set.<id>`，`select` 的每个选项要有 `key.set.<id>.<option>`；每种区块要有名字 `key.sec.<种类>`，区块的设置要有 `key.sec.<种类>.<id>`、选项 `key.sec.<种类>.<id>.<option>`**（装修页按它显示，MB7 查）；12 种语言（`zh`、`zh-Hant`、`en`、`vi`、`th`、`my`、`km`、`fr`、`es`、`ru`、`ja`、`ar`）都要有（MB7）。中英人工写，其余可以先用平台翻译出初稿再看。平台已有的文案（“必选”“售罄”“去结算”等）直接 `t('required')`，不用抄进来。
 
 ## 7. 必须显示的东西和页面结构
 
@@ -369,7 +423,7 @@ web/src/themes/<key>/
 
 | 接口 | 级别 | SDK | 说明 |
 |---|---|---|---|
-| `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` `useFeed` `useStoredOffer` `useSettings` `useTokens` | 参数 `?lang` `?brand` `?service=dine_in` `?try` `?channel=delivery\|qr\|ipad` `?preview`；`branch` 只给顾客字段，带 `logo`、`cover`、`theme`（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.1 节）；`theme.tokens` 是配色方案加店主改的；带店主的预览链接 `?preview=` 时 `theme` 换成预览的样子、`preview` 是 `on`（链接过期或不是这家店这个渠道的是 `expired`，`theme` 照旧），外壳负责标“预览” |
+| `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` `useFeed` `useStoredOffer` `useSettings` `useTokens` | 参数 `?lang` `?brand` `?service=dine_in` `?try` `?channel=delivery\|qr\|ipad` `?preview`；`branch` 只给顾客字段，带 `logo`、`cover`、`theme`（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.1 节）；`theme.tokens` 是配色方案加店主改的；带店主的预览链接 `?preview=` 时 `theme` 换成预览的样子、`preview` 是 `on`（链接过期或不是这家店这个渠道的是 `expired`，`theme` 照旧），外壳负责标“预览”；`theme.sections` 是店主的区块（`{id, type, off, settings}`），`theme.texts_tr` 是店主写的字在顾客语言里的译文（键是整页设置 `<id>` 或区块的 `<区块 id>.<设置 id>`，没有译文就没有这个键） |
 | `GET /images/{token}`、`/media/{token}`、`/media/{token}/poster` | 必用 | `<HmImg>` `<HmMedia>` | 图片、视频、视频封面 |
 | `GET /table-sessions/current`、`…/events` | 必用（扫码、平板） | `useTable` `<HmBill>` | 桌台、已点、厨房进度（外壳 `TableShell` 读，实时推送） |
 | `GET /stores/{slug}/reviews?filter&offset` | 推荐 | `<HmReviews>` | 返回 `{summary, reviews, more}` |
@@ -412,12 +466,12 @@ web/src/themes/<key>/
 ## 9. 写一套新模板（人和 AI 都照这个）
 
 1. **抄入门模板**：`make theme-new KEY=night NAME=夜宵 NAME_EN=Night`，把 `web/src/themes/starter/` 抄成 `web/src/themes/night/`，改好 `key`、名字、版本 `0.1.0`，文案键换成 `night.` 开头。抄完就能过检查。
-2. **改 `theme.json`**：一句话介绍、适合的业态（`fit`）、渠道（`channels`）、店的种类（`kinds`）、字体组、设置。
-3. **写 `Home.vue`（和 `sections/`）**：只用第 4 节的 SDK 和组件；颜色、圆角、字体、间距只用 `--hm-*` 变量；第 7 节的必须有和标记都要有。同时支持外卖和桌台的，在 `Home.vue` 里按 `useTable()` 分两页（照经典的 `Home.vue` → `StorePage.vue` / `TablePage.vue`）。
+2. **改 `theme.json`**：一句话介绍、适合的业态（`fit`）、渠道（`channels`）、店的种类（`kinds`）、字体组、设置、区块（6.2）。
+3. **写 `Home.vue`（和 `sections/`）**：只用第 4 节的 SDK 和组件；颜色、圆角、字体、间距只用 `--hm-*` 变量；第 7 节的必须有和标记都要有。有区块的，`Home.vue` 放页头和 `<HmSections>`，每种区块一个 `sections/*.vue`（4.6）。同时支持外卖和桌台的，在 `Home.vue` 里按 `useTable()` 分两页（照经典的 `Home.vue` → `StorePage.vue` / `TablePage.vue`）。
 4. **写配色方案和文案**：`presets/` 2–3 个（对比度够，6.3）；`strings.json` 12 种语言。
-5. **在本机看**：第一版要临时登记（第 7 步那两处）再把一家演示店的模板指过去（店主端第二批做好以后在后台选）。手机、平板、电脑、阿拉伯文（`?lang=ar`）、长译文（`?pseudo=1`）都看一遍。用测试店数据看的 `make theme-dev` 在第三批。
+5. **在本机看**：还没做好的模板登记在 `internal/app/store_themes_sections.go` 的 `DevThemes`（和 `web/src/themes/registry.ts`），服务器设 `THEME_DEV=true` 时所有店的模板市场都多出这几套（正式环境设了起不来），在后台“店铺装修 → 模板”选上、装修页里看；入门模板 `starter` 就这样登记着。手机、平板、电脑、阿拉伯文（`?lang=ar`）、长译文（`?pseudo=1`）都看一遍。用测试店数据看的 `make theme-dev` 在第三批。
 6. **跑检查**：`make theme-check THEME=night`，有不过的改到全过。现在是第一关（只看文件：`theme.json`、配色、文案、只用 SDK、金额不自己算、体积）；测试店渲染、质量分、截图墙第三批加进同一个命令。
-7. **平台自带的模板要登记两处**：`internal/app/store_themes.go` 的 `Themes`（版本、渠道、配色方案的设计变量、设置，`go test -run TestThemesMatchTheirFiles ./internal/app/` 逐项对照 `theme.json`），和 `web/src/themes/registry.ts` 的 `THEMES`（按需加载）：
+7. **平台自带的模板要登记两处**：`internal/app/store_themes.go` 的 `Themes`（从 `DevThemes` 挪过来；版本、渠道、配色方案的设计变量、设置、区块，`go test -run TestThemesMatchTheirFiles ./internal/app/` 逐项对照 `theme.json`），和 `web/src/themes/registry.ts` 的 `THEMES`（按需加载）：
 
    ```ts
    export const THEMES: Record<string, () => Promise<ThemeEntry>> = {

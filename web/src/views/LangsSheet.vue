@@ -66,7 +66,8 @@ const mine = (f: Field) => key(f, lang.value) in dirty || cell(f)?.status === 'h
 const prev = (f: Field) => { const c = cell(f); return c && c.status !== 'human' && c.prev && !(key(f, lang.value) in dirty) ? c.prev : '' }
 // a name goes into three languages by itself; the others read English until written
 const nameOnly = (f: Field) => (f.entity === 'branch' || f.entity === 'brand') && f.field === 'name' && !['zh', 'en', 'zh-Hant'].includes(lang.value)
-const label = (f: Field) => t(`lg.f.${f.entity}.${f.field}`)
+// a template's words are labelled as such, whatever block they are in (their field is their place on the page)
+const label = (f: Field) => f.entity === 'theme_text' ? t('lg.f.theme_text') : t(`lg.f.${f.entity}.${f.field}`)
 const long = (f: Field) => f.field !== 'name' && f.field !== 'label' && f.field !== 'title'
 
 async function send(fn: () => Promise<View>) {
