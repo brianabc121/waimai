@@ -54,11 +54,22 @@ func (s *Server) storefront(c *gin.Context) {
 			return
 		}
 	}
+	// ?preview=: the owner's link to look at a look before it is published
+	// (docs/STORE_THEME_DESIGN.md §7.2); only the page is drawn with it
+	theme, preview, err := s.App.PreviewedTheme(c, c.Query("preview"), sf.Branch.ID, sf.Brand, c.Query("channel"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	if theme != nil {
+		sf.Theme = theme
+	}
 	out, err := guestStore(sf)
 	if err != nil {
 		fail(c, err)
 		return
 	}
+	out.Preview = preview
 	c.JSON(200, out)
 }
 
@@ -76,6 +87,9 @@ var staffOnlyBranch = []string{"merchant_id", "accept_timeout_minutes", "notify_
 type guestStorefront struct {
 	*app.Storefront
 	Branch map[string]json.RawMessage `json:"branch"`
+	// Preview: "on" when the page is drawn with a preview link's look,
+	// "expired" when the link no longer works (the published look is shown).
+	Preview string `json:"preview,omitempty"`
 }
 
 func guestStore(sf *app.Storefront) (*guestStorefront, error) {

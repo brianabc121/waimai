@@ -102,7 +102,7 @@ var keyNoContacts = []string{
 	"menu-order", "modes", "onboarding", "open", "open-ordering", "option-template-order", "option-templates",
 	"order-numbering", "pack-plans", "pay-options", "pay-settings", "pictures", "platforms", "promotion-trial", "promotions",
 	"rota", "seo", "service-slots", "service-staff", "service-staff-order", "settings", "site", "staff",
-	"staff-levels", "station-assignments", "stations", "stock", "store-rules", "stored-campaigns", "themes",
+	"staff-levels", "station-assignments", "stations", "stock", "store-rules", "stored-campaigns", "theme-fit", "themes",
 	"training", "uploads", "work-shifts", "zone-batch", "zone-mode", "zone-order", "zones",
 }
 

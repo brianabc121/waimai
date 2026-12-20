@@ -98,6 +98,8 @@ test('MB7: words in every language, none in the code', () => {
 test('MB11: colours that read', () => {
   assert.deepEqual(rules(broken(edit => edit('presets/default.json', s => s.replace('"muted": "#615b55"', '"muted": "#a8a29e"')))), ['MB11'])
   assert.deepEqual(rules(broken(edit => edit('presets/default.json', s => s.replace('"on_brand": "#ffffff"', '"on_brand": "#d08070"')))), ['MB11'])
+  // the offers' small tags are written in the accent colour
+  assert.deepEqual(rules(broken(edit => edit('presets/default.json', s => s.replace('"accent": "#a35f12"', '"accent": "#d98c2b"')))), ['MB11'])
 })
 
 test('MB12: not too much code', () => {

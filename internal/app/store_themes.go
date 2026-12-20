@@ -28,11 +28,29 @@ var ThemeChannels = []string{"delivery", "qr", "ipad"}
 // colour schemes and its settings. It follows the template's theme.json
 // (docs/STORE_THEME_API.md §6.2).
 type ThemeDef struct {
-	Key      string         `json:"key"`
-	Version  string         `json:"version"`
-	Channels []string       `json:"channels"`
+	Key      string   `json:"key"`
+	Version  string   `json:"version"`
+	Channels []string `json:"channels"`
+	// Kinds are the stores it is for: goods, service, parcel (Q9).
+	Kinds []string `json:"kinds"`
+	// Fit are the kinds of business (branches.business_type) the market
+	// suggests it to; Needs what its first screen is made for (a hint).
+	Fit   []string   `json:"fit"`
+	Needs ThemeNeeds `json:"needs"`
+	// Fonts are the font groups the owner may pick.
+	Fonts    []string       `json:"fonts"`
 	Presets  []ThemePreset  `json:"presets"` // the first is the default
 	Settings []ThemeSetting `json:"settings"`
+}
+
+// ThemeNeeds are what a template's page looks its best with: so many
+// goods, goods with pictures, promotional pictures, an introduction. They
+// never stop a store from using it (docs/STORE_THEME_API.md §6.2 needs).
+type ThemeNeeds struct {
+	ItemPhotos int  `json:"item_photos,omitempty"`
+	Items      int  `json:"items,omitempty"`
+	Media      int  `json:"media,omitempty"`
+	Intro      bool `json:"intro,omitempty"`
 }
 
 // ThemePreset is one colour scheme: the design tokens the page is painted
@@ -64,7 +82,8 @@ func (s ThemeSetting) defaultFor(channel string) string {
 // left (list), a strip of signature goods first (featured) or in a grid
 // (grid, the tablet's).
 var classicTheme = ThemeDef{
-	Key: "classic", Version: "1.0.0", Channels: ThemeChannels,
+	Key: "classic", Version: "1.0.0", Channels: ThemeChannels, Kinds: []string{"goods", "service", "parcel"},
+	Fit: []string{}, Fonts: []string{"system"},
 	Presets: []ThemePreset{
 		{Key: "orange", Tokens: classicTokens("#d9480f")},
 		{Key: "red", Tokens: classicTokens("#a02c20")},
@@ -120,6 +139,10 @@ type ThemeLook struct {
 	Preset   string         `json:"preset"`
 	Settings map[string]any `json:"settings"`
 	Sections []ThemeSection `json:"sections"`
+	// Tokens are the owner's changes to the colour scheme: its main and
+	// accent colours, the font group, the corners and the spacing
+	// (docs/STORE_THEME_DESIGN.md §7.3); the rest is the scheme's.
+	Tokens map[string]any `json:"tokens,omitempty"`
 }
 
 // ThemeSection is one block of the page, in the order the owner put them
@@ -183,7 +206,7 @@ func (l *ThemeLook) normalize(channel string) error {
 		return ErrValidation("the template has no blocks to arrange")
 	}
 	l.Sections = []ThemeSection{}
-	return nil
+	return l.normalizeTokens(d)
 }
 
 // StoreTheme is what a guest's page is drawn with: the template, the
@@ -205,12 +228,11 @@ func guestTheme(l ThemeLook, channel string) StoreTheme {
 		l = DefaultLook(channel)
 	}
 	d, _ := themeDef(l.Theme)
-	p, _ := d.preset(l.Preset)
 	v := l.Version
 	if v == "" {
 		v = d.Version
 	}
-	return StoreTheme{Key: d.Key, Version: v, Preset: p.Key, Tokens: p.Tokens, Settings: l.Settings, Sections: l.Sections}
+	return StoreTheme{Key: d.Key, Version: v, Preset: l.Preset, Tokens: l.tokens(d), Settings: l.Settings, Sections: l.Sections}
 }
 
 func validThemeChannel(channel string) error {
@@ -383,8 +405,9 @@ func (a *App) DiscardThemeDraft(ctx context.Context, branchID, brandID int64, ch
 	return err
 }
 
-// PublishTheme makes one channel's draft live. The other channels are not
-// touched. Open pages get a refresh hint and read the store again.
+// PublishTheme makes one channel's draft live (publishLook: not with
+// colours too close to be read). The other channels are not touched. Open
+// pages get a refresh hint and read the store again.
 func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel string, actor Actor) error {
 	if err := validThemeChannel(channel); err != nil {
 		return err
@@ -406,24 +429,6 @@ func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel
 		if err := json.Unmarshal(draft, &l); err != nil {
 			return err
 		}
-		// the platform may have changed since the draft was saved
-		if err := l.normalize(channel); err != nil {
-			return err
-		}
-		live, _ := json.Marshal(l)
-		var by *int64
-		if actor.Type == "staff" {
-			by = nullID(actor.ID)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE store_themes SET published = $4, draft = NULL, published_at = now(),
-			published_by = $5, updated_at = now() WHERE branch_id=$1 AND brand_id=$2 AND channel=$3`,
-			branchID, brandID, channel, live, by); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, branchID, 0, actor, "theme.published",
-			map[string]any{"channel": channel, "brand_id": brandID, "theme": l.Theme, "preset": l.Preset, "settings": l.Settings}); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: branchID})
+		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, 0)
 	})
 }
