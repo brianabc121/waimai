@@ -799,18 +799,7 @@ func (a *App) viewStores(ctx context.Context, _ CardViewer, cs []*CardView, lang
 		}
 		cb.dress(c)
 		c.Name = c.Store
-		tpl, err := a.PublishedTemplates(ctx, bid)
-		if err != nil {
-			return err
-		}
-		for _, t := range tpl {
-			if c.Logo == "" {
-				c.Logo = t.LogoURL
-			}
-			if c.Cover == "" {
-				c.Cover = t.CoverURL
-			}
-		}
+		c.Logo, c.Cover = cb.b.LogoURL, cb.b.CoverURL
 		if cb.brand.LogoURL != "" {
 			c.Logo = cb.brand.LogoURL
 		}

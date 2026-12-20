@@ -239,7 +239,7 @@ func TestUploadCleanup(t *testing.T) {
 
 	// 4. checked, never used; in use five ways; used once, then replaced
 	never, neverYoung := add(), add()
-	onItem, onPhotos, onBrand, onBrandItem, onDraft := add(), add(), add(), add(), add()
+	onItem, onPhotos, onBrand, onBrandItem, onStore := add(), add(), add(), add(), add()
 	replaced := add()
 	cat, err := a.SaveCategory(ctx, s.branchID, 0, app.CategoryInput{Name: "P"})
 	noErr(t, err)
@@ -253,12 +253,13 @@ func TestUploadCleanup(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `INSERT INTO brand_items (brand_id, item_id, image_url) SELECT b.id, $2, $3 FROM brands b WHERE b.branch_id=$1 AND b.is_main`,
 		s.branchID, item, onBrandItem)
 	noErr(t, err)
-	noErr(t, a.SaveTemplateDraft(ctx, s.branchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f", LogoURL: onDraft}))
+	_, err = a.SaveStorePictures(ctx, s.branchID, app.StorePictures{LogoURL: onStore}, app.Actor{Type: "staff"})
+	noErr(t, err)
 
 	noErr(t, a.CleanUploads(ctx)) // counts "replaced" as in use
 	_, err = a.DB.Exec(ctx, `UPDATE menu_items SET image_url=$2 WHERE id=$1`, item, onItem)
 	noErr(t, err)
-	for _, u := range []string{never, onItem, onPhotos, onBrand, onBrandItem, onDraft} {
+	for _, u := range []string{never, onItem, onPhotos, onBrand, onBrandItem, onStore} {
 		age(u, "confirmed_at", 8)
 	}
 	noErr(t, a.CleanUploads(ctx))
@@ -275,7 +276,7 @@ func TestUploadCleanup(t *testing.T) {
 	if uploadState(t, token(neverYoung)) != "ready" || !inPlace(neverYoung) {
 		t.Fatal("a picture uploaded today should stay")
 	}
-	for name, u := range map[string]string{"item": onItem, "photos": onPhotos, "brand": onBrand, "brand item": onBrandItem, "draft": onDraft} {
+	for name, u := range map[string]string{"item": onItem, "photos": onPhotos, "brand": onBrand, "brand item": onBrandItem, "store": onStore} {
 		if uploadState(t, token(u)) != "ready" || !inPlace(u) {
 			t.Fatalf("the picture in use on the %s was removed", name)
 		}

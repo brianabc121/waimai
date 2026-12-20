@@ -338,7 +338,7 @@ func (a *App) ScreenByToken(ctx context.Context, token string) (*ScreenAccess, e
 	var seen *time.Time
 	err := a.DB.QueryRow(ctx, `SELECT s.id, s.name, s.mode, s.orientation, s.lang, s.lang2, s.paired_at, s.last_seen_at,
 		s.created_at, s.branch_id, b.slug, b.name, b.name_en, b.timezone,
-		COALESCE((SELECT t.published->>'logo_url' FROM channel_templates t WHERE t.branch_id = b.id AND t.channel = 'delivery'), '')
+		b.logo_url
 		FROM queue_screens s JOIN branches b ON b.id = s.branch_id
 		WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND b.deleted_at IS NULL`, hashToken(token)).
 		Scan(&acc.Screen.ID, &acc.Screen.Name, &acc.Screen.Mode, &acc.Screen.Orientation, &acc.Screen.Lang, &acc.Screen.Lang2,

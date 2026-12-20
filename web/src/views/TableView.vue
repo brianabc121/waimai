@@ -8,7 +8,7 @@ import { ApiError, get, post } from '../api'
 import { locale, promoLabel, setLocale, t } from '../i18n'
 import '../checkout'
 import { useLive } from '../live'
-import { defaultTemplate, themeVars } from '../theme'
+import { layoutOf, themeVars } from '../theme'
 import type { BatchLine, Bill, Item, Storefront, TableAccess } from '../types'
 import { giftsOf } from '../gifts'
 import BillLines from './BillLines.vue'
@@ -19,6 +19,8 @@ import { customerMemoryStale } from '../customerMemory'
 
 const props = defineProps<{ code?: string }>()
 const ipad = !props.code
+// the table's QR menu and the tablet each have their own look (docs/STORE_THEME_DESIGN.md Q6)
+const channel = ipad ? 'ipad' : 'qr'
 const via = ipad ? '?via=device' : ''
 // a phone signed in gets the notes it wrote before (常用备注, Q5); a tablet is nobody's
 if (!ipad) void loadCustomer()
@@ -62,7 +64,7 @@ async function refresh() {
     document.title = `${r.access.store_name} · ${r.access.table_name}`
     // Re-read the menu now and then: sold-out marks and the published template can change mid-meal.
     if (!store.value || phase.value !== 'ready' || Date.now() - storeAt > (ipad ? 20000 : 60000)) {
-      store.value = await get<Storefront>(`/stores/${r.access.slug}?service=dine_in&lang=${locale.value}`); storeAt = Date.now()
+      store.value = await get<Storefront>(`/stores/${r.access.slug}?service=dine_in&channel=${channel}&lang=${locale.value}`); storeAt = Date.now()
     }
     phase.value = r.bill ? 'ready' : 'idle'
     if (!live.online.value) live.reconnect() // the stream was refused before this device had access
@@ -104,7 +106,7 @@ async function submit(lines: BatchLine[], expectedTotal: number, key: string, no
   } catch (e) {
     // the menu read again may fail too (the wifi): the button comes back
     // whatever happens (review 5b80f72 F02-20)
-    const reread = async () => { if (access.value) store.value = await get<Storefront>(`/stores/${access.value.slug}?service=dine_in&lang=${locale.value}`).catch(() => store.value) }
+    const reread = async () => { if (access.value) store.value = await get<Storefront>(`/stores/${access.value.slug}?service=dine_in&channel=${channel}&lang=${locale.value}`).catch(() => store.value) }
     try {
       if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('amount_changed'); await reread() }
       else if (e instanceof ApiError && e.code === 'TABLE_SESSION_CLOSED') { await refreshNow() }
@@ -114,8 +116,7 @@ async function submit(lines: BatchLine[], expectedTotal: number, key: string, no
   } finally { busy.value = false }
 }
 
-const channel = ipad ? 'ipad' : 'qr'
-const tpl = computed(() => store.value?.templates?.[channel] ?? defaultTemplate(channel))
+const layout = computed(() => layoutOf(store.value?.theme, channel))
 const cur = computed(() => store.value?.branch.currency ?? 'PHP')
 // what an item comes with for free at the table (买赠)
 const menuItems = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map((i): [number, Item] => [i.id, i])))
@@ -124,10 +125,10 @@ const liveCount = computed(() => bill.value?.order.items.filter(i => i.prep_stat
 </script>
 
 <template>
-  <div :class="ipad ? 'tablet' : 'phone wide'" :style="{ paddingBottom: 0, ...themeVars(tpl) }">
+  <div :class="ipad ? 'tablet' : 'phone wide'" :style="{ paddingBottom: 0, ...themeVars(store?.theme) }">
     <div class="topbar">
       <div class="row between">
-        <h1 class="row" style="gap:8px"><img v-if="tpl.logo_url" :src="tpl.logo_url" alt="" class="logo" />{{ access?.store_name ?? t('dine_in') }}<span v-if="access"> · {{ t('table') }} {{ access.table_name }}</span></h1>
+        <h1 class="row" style="gap:8px"><img v-if="store?.logo" :src="store.logo" alt="" class="logo" />{{ access?.store_name ?? t('dine_in') }}<span v-if="access"> · {{ t('table') }} {{ access.table_name }}</span></h1>
         <LangButton class="lang" />
       </div>
       <div class="seg" v-if="phase === 'ready'" style="margin-top:10px">
@@ -162,11 +163,11 @@ const liveCount = computed(() => bill.value?.order.items.filter(i => i.prep_stat
     <template v-else-if="store && bill">
       <div class="section" v-if="error" style="padding-bottom:0"><div class="banner bad">{{ error }}</div></div>
       <div v-show="tab === 'menu'">
-        <img v-if="tpl.cover_url" :src="tpl.cover_url" alt="" class="cover" />
+        <img v-if="store?.cover" :src="store.cover" alt="" class="cover" />
         <div class="section" v-if="store.branch.paused" style="padding-bottom:0"><div class="banner warn">{{ t('paused') }}</div></div>
         <div class="section" v-if="store.dine_promotions?.length" style="padding-bottom:0" data-test="dine-promos">
           <div class="banner warn"><b>{{ t('ck.dine_offers') }}</b> · {{ store.dine_promotions.map(p => promoLabel(p, cur)).join(' · ') }}</div></div>
-        <DineMenu ref="menu" :categories="store.categories" :currency="cur" :busy="busy" :layout="tpl.layout" :deal-of="giftDeal" :memory="!ipad && customer.verified"
+        <DineMenu ref="menu" :categories="store.categories" :currency="cur" :busy="busy" :layout="layout" :deal-of="giftDeal" :memory="!ipad && customer.verified"
           :order-notes="(store.order_notes ?? []).filter(n => n.modes.includes('dine_in'))"
           :storage-key="`table-cart:${ipad ? 'ipad' : code}:${bill.session_id}`" @submit="submit">
           <template #notice><div v-if="error" class="banner bad">{{ error }}</div></template>

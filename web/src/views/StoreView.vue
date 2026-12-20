@@ -11,7 +11,7 @@ import ChoiceSheet from './ChoiceSheet.vue'
 import { locale, menuOriginal, money, pick, promoLabel, setLocale, t, mn, mt, sn } from '../i18n'
 import { dishTag, limitTexts, promoHours } from '../offerText'
 import { mallSpot } from '../mall'
-import { defaultTemplate } from '../theme'
+import { layoutOf } from '../theme'
 import { customer, customerLogout, loadCustomer, loginRoute, prettyPhone } from '../customer'
 import { termsAt, type DeliveryTerms } from '../addresses'
 import type { Item, Order, Promotion, Storefront } from '../types'
@@ -217,7 +217,9 @@ const shopPin = computed(() => { const b = store.value?.branch; return b && b.la
 
 // Promotional pictures and videos; a store without any has no such area.
 const media = computed(() => store.value?.media ?? [])
-const tpl = computed(() => store.value?.templates?.delivery ?? defaultTemplate('delivery'))
+// the page's pictures are the store's (or its brand's); the layout is the template's setting
+const pics = computed(() => ({ logo: store.value?.logo ?? '', cover: store.value?.cover ?? '' }))
+const layout = computed(() => layoutOf(store.value?.theme, 'delivery'))
 const cur = computed(() => store.value?.branch.currency ?? 'PHP')
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map(i => [i.id, i])))
 // A closed store can still take orders for later when it offers time slots.
@@ -417,10 +419,10 @@ async function sendReport() {
         <span class="grow">{{ t(appendOrder?.service_type === 'pickup' ? 'ao.c.banner_p' : 'ao.c.banner', { no: appendOrder?.public_no ?? '' }) }}</span>
         <button class="btn small" data-testid="addon-exit" @click="exitAppend">{{ t('ao.c.exit') }}</button>
       </div>
-      <div class="hero" :class="{ media: media.length || tpl.cover_url }">
+      <div class="hero" :class="{ media: media.length || pics.cover }">
       <!-- promotional pictures and videos, else the cover: the same 16:9 frame in every store -->
       <div v-if="media.length" class="hero-media"><MediaCarousel :media="media" /><i class="lip"></i></div>
-      <div v-else-if="tpl.cover_url" class="hero-media"><div class="still" data-testid="hero-cover"><img :src="tpl.cover_url" alt="" fetchpriority="high" /></div><i class="lip"></i></div>
+      <div v-else-if="pics.cover" class="hero-media"><div class="still" data-testid="hero-cover"><img :src="pics.cover" alt="" fetchpriority="high" /></div><i class="lip"></i></div>
       <!-- the store card -->
       <header class="shophead">
         <div class="tools">
@@ -451,7 +453,7 @@ async function sendReport() {
         <!-- the store's name, offers and notice; beside the pictures on a computer -->
         <div class="idwrap">
         <div class="ident">
-          <img v-if="tpl.logo_url" :src="tpl.logo_url" alt="" class="logo" />
+          <img v-if="pics.logo" :src="pics.logo" alt="" class="logo" />
           <div v-else class="logo ph">{{ name.slice(0, 1) }}</div>
           <div class="grow">
             <div class="nameline"><h1>{{ name }}</h1>
@@ -575,7 +577,7 @@ async function sendReport() {
         <StoreServices v-if="onSvc" :store="store" :slug="slug" :can-book="!soon && !store.branch.paused" />
         <template v-else-if="!parcelOnly">
         <p v-if="query.trim() && !shownCats.length" class="muted" style="text-align:center;padding:36px 0;margin:0">{{ t('sf.search_none') }}</p>
-        <MenuList ref="menu" :categories="shownCats" :currency="cur" :layout="tpl.layout" :can-order="orderable" :qty-of="qtyOf" :deal-of="dealOf" stats
+        <MenuList ref="menu" :categories="shownCats" :currency="cur" :layout="layout" :can-order="orderable" :qty-of="qtyOf" :deal-of="dealOf" stats
           @add="open" @dec="dec" @show="dish = $event" />
         </template>
       </div>

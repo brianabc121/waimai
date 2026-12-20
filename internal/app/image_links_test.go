@@ -89,14 +89,13 @@ func TestImageLinksKeptHere(t *testing.T) {
 		_, err = a.SaveItem(ctx, s.branchID, id, app.ItemInput{CategoryID: cat, Name: "linked", Price: 100, ImageURL: srv.URL + bad})
 		wantCode(t, err, "IMAGE_LINK")
 	}
-	// a template's logo and a brand's cover too
-	noErr(t, a.SaveTemplateDraft(ctx, s.branchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f", LogoURL: srv.URL + "/logo.png"}))
-	ts, err := a.ListTemplates(ctx, s.branchID)
+	// the store's logo and a brand's cover too
+	pics, err := a.SaveStorePictures(ctx, s.branchID, app.StorePictures{LogoURL: srv.URL + "/logo.png"}, app.Actor{Type: "staff"})
 	noErr(t, err)
-	for _, ct := range ts {
-		if ct.Channel == "delivery" && (ct.Draft == nil || !isOwnPicture(ct.Draft.LogoURL)) {
-			t.Fatalf("the template's logo: %+v", ct.Draft)
-		}
+	var saved string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT logo_url FROM branches WHERE id=$1`, s.branchID).Scan(&saved))
+	if !isOwnPicture(pics.LogoURL) || saved != pics.LogoURL {
+		t.Fatalf("the store's logo: %+v, saved %q", pics, saved)
 	}
 	// never this machine or its network on a server
 	a.ImageLinkLocal = false

@@ -312,7 +312,7 @@ web/src/themes/<key>/
 
 | 接口 | 级别 | SDK | 说明 |
 |---|---|---|---|
-| `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` | 参数 `?lang` `?brand` `?service=dine_in` `?try`；第一批改成只给顾客字段，`templates` 换成 `theme` |
+| `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` | 参数 `?lang` `?brand` `?service=dine_in` `?try` `?channel=delivery\|qr\|ipad`；`branch` 只给顾客字段，带 `logo`、`cover`、`theme`（第一批上已改，见 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.1 节） |
 | `GET /images/{token}`、`/media/{token}`、`/media/{token}/poster` | 必用 | `<HmImg>` | 图片、视频、视频封面 |
 | `GET /table-sessions/current` | 必用（扫码、平板） | `useTable` | |
 | `GET /stores/{slug}/reviews?filter&offset` | 推荐 | `useReviews` | 返回 `{summary, reviews, more}` |

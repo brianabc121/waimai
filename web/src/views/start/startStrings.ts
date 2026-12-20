@@ -192,7 +192,7 @@ extend({
   'gt.tbl.new': ['新增桌台：填桌名和座位数，之后每张桌都有自己的二维码。', 'Add a table: its name and seats. Each table gets its own code.'],
   'gt.tpl.logo': ['店铺头像：方图，商城和店铺页都会用。', 'The logo: a square picture, used in the marketplace and on your page.'],
   'gt.tpl.cover': ['封面：横图（16:9），店铺卡和店铺页顶部。', 'The cover: a wide picture (16:9), on your card and at the top of your page.'],
-  'gt.tpl.publish': ['点“发布”：不发布顾客看不到。', 'Publish: customers see nothing until you do.'],
+  'gt.pic.save': ['点“保存”：商城和店铺页马上换上。', 'Save: the marketplace and your page show them right away.'],
   'gt.ord.card': ['新订单在这里，点开看详情。', 'New orders come in here: open one to see it.'],
   'gt.ord.accept': ['接单：点了顾客就知道你在做了。', 'Accept: the customer then knows you are on it.'],
   'gt.ord.cancel': ['试完在这里取消订单。没收款的取消单不进对账。', 'Cancel the test order here when done. An unpaid cancelled order is left out of the accounts.'],

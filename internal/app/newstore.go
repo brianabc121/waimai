@@ -255,10 +255,10 @@ func (a *App) SignupConfig(ctx context.Context) (*SignupConfig, error) {
 const newStoreSQL = `(m.source = 'self' AND m.reviewed_at IS NULL AND coalesce(m.new_until > now(), false) AND m.deleted_at IS NULL)`
 
 // selfStoreReadySQL is what a store that signed up itself needs to be in the
-// mall (§8.4), on branches b with its delivery template t: where it is, a
-// delivery area when it delivers, five items on sale, a logo and a cover.
+// mall (§8.4), on branches b: where it is, a delivery area when it
+// delivers, five items on sale, a logo and a cover.
 const selfStoreReadySQL = `(b.lat IS NOT NULL
-	AND coalesce(t.published->>'logo_url', '') <> '' AND coalesce(t.published->>'cover_url', '') <> ''
+	AND b.logo_url <> '' AND b.cover_url <> ''
 	AND (NOT b.delivery_enabled OR EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL))
 	AND (SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published AND i.price > 0) >= 5)`
 
@@ -666,8 +666,7 @@ func (a *App) newStoreRow(ctx context.Context, merchantID, branchID int64) (*New
 	err := a.DB.QueryRow(ctx, `SELECT m.id, m.name, `+merchantStatus+`, m.archived_at IS NOT NULL, b.id, b.name, b.slug, b.currency,
 			b.country, b.country_code, m.contact_phone, m.created_at, m.new_until, m.reviewed_at, b.opened_at, b.open_requested_at,
 			b.mall_listed, b.mall_hidden, b.business_type, m.signup_from, 'hire' = ANY (b.service_modes),
-			coalesce((SELECT t.published->>'logo_url' FROM channel_templates t WHERE t.branch_id = b.id AND t.channel = 'delivery'), ''),
-			coalesce((SELECT t.published->>'cover_url' FROM channel_templates t WHERE t.branch_id = b.id AND t.channel = 'delivery'), ''),
+			b.logo_url, b.cover_url,
 			(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived),
 			(SELECT count(*) FROM orders o WHERE o.branch_id = b.id),
 			(SELECT count(*) FROM store_reports s JOIN branches sb ON sb.id = s.branch_id WHERE sb.merchant_id = m.id)
@@ -969,8 +968,7 @@ func (a *App) AdminSignupFunnel(ctx context.Context) (*SignupFunnel, error) {
 				WHERE z.branch_id = s.id AND z.active AND z.polygon IS NOT NULL))),
 			count(*) FILTER (WHERE (SELECT count(*) FROM menu_items i WHERE i.branch_id = s.id AND NOT i.archived AND i.published
 				AND i.price > 0) >= $1),
-			count(*) FILTER (WHERE EXISTS (SELECT 1 FROM channel_templates t WHERE t.branch_id = s.id AND t.channel = 'delivery'
-				AND coalesce(t.published->>'logo_url', '') <> '' AND coalesce(t.published->>'cover_url', '') <> '')),
+			count(*) FILTER (WHERE s.logo_url <> '' AND s.cover_url <> ''),
 			count(*) FILTER (WHERE s.opened_at IS NOT NULL),
 			count(*) FILTER (WHERE EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = s.id AND o.created_at >= s.opened_at
 				AND o.created_at < s.opened_at + interval '7 days' AND o.accepted_at IS NOT NULL)),

@@ -17,7 +17,7 @@ const list = ref<JobCard[] | null>(null)
 const m = ref<HireMerchant | null>(null)
 const b = computed(() => props.store.branch)
 const name = computed(() => sn(b.value))
-const logo = computed(() => props.store.templates?.delivery?.logo_url || '')
+const logo = computed(() => props.store.logo || '')
 const place = computed(() => [b.value.district, b.value.city].filter(Boolean).join(', '))
 
 onMounted(async () => {

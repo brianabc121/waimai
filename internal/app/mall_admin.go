@@ -43,13 +43,12 @@ func (a *App) MallListing(ctx context.Context, branchID int64) (*MallListing, er
 	l := &MallListing{CategoryIDs: []int64{}}
 	err := a.DB.QueryRow(ctx, `SELECT b.mall_listed, b.mall_hidden, b.tagline, b.lat IS NOT NULL,
 		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
-		coalesce(t.published->>'logo_url', '') <> '', coalesce(t.published->>'cover_url', '') <> '',
+		b.logo_url <> '', b.cover_url <> '',
 		coalesce((SELECT array_agg(bc.category_id ORDER BY bc.category_id) FROM branch_categories bc WHERE bc.branch_id = b.id), '{}'),
 		b.opened_at IS NOT NULL,
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published AND i.price > 0),
 		CASE WHEN m.source = 'self' THEN $2 ELSE 0 END, `+newStoreSQL+`
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.id = $1 AND b.deleted_at IS NULL`, branchID, GuideGoodsNeeded).
 		Scan(&l.Listed, &l.Hidden, &l.Tagline, &l.HasLocation, &l.HasZones, &l.HasLogo, &l.HasCover, &l.CategoryIDs, &l.Opened,
 			&l.Goods, &l.GoodsNeeded, &l.New)
@@ -160,7 +159,7 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 	if out.Categories, err = mallCategories(ctx, a.DB, false); err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT b.id, b.merchant_id, b.slug, b.name, b.name_en, coalesce(t.published->>'logo_url', ''), b.city,
+	rows, err := a.DB.Query(ctx, `SELECT b.id, b.merchant_id, b.slug, b.name, b.name_en, b.logo_url, b.city,
 		coalesce((SELECT array_agg(c.code ORDER BY c.sort, c.id) FROM branch_categories bc JOIN store_categories c ON c.id = bc.category_id WHERE bc.branch_id = b.id), '{}'),
 		b.mall_listed, b.mall_hidden, m.status = 'suspended', b.lat IS NOT NULL,
 		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
@@ -168,7 +167,6 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 		NOT (`+licensedSQL+`), NOT (b.delivery_enabled OR b.pickup_enabled), NOT `+mallCardSQL+`,
 		`+mallListedSQL+` AND `+mallCardSQL+`
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY b.id DESC LIMIT 1000`)
 	if err != nil {
 		return nil, err

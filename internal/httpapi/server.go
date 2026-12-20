@@ -263,6 +263,7 @@ var (
 	pMenuEdit     = need(app.PermMenuEdit)
 	pTranslate    = need(app.PermMenuTranslate)
 	pDesign       = need(app.PermStoreDesign)
+	pPictures     = need(app.PermStoreDesign, app.PermSettings)
 	pImage        = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermPostWrite)
 	// a ticket to upload gives nothing by itself: what is done with the file is checked where it is used
 	pUpload = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermChatReply, app.PermSupport, app.PermPostWrite,
@@ -692,9 +693,10 @@ func (s *Server) Router() *gin.Engine {
 	auth.DELETE("/merchant/branches/:bid/media/:id", s.deleteMedia)
 	auth.POST("/merchant/branches/:bid/media/:id/poster", s.uploadMediaPoster)
 	auth.PUT("/merchant/branches/:bid/media-order", s.reorderMedia)
-	auth.GET("/merchant/branches/:bid/templates", s.listTemplates)
-	auth.PUT("/merchant/branches/:bid/templates/:channel", s.saveTemplateDraft)
-	auth.POST("/merchant/branches/:bid/templates/:channel/:action", s.templateAction)
+	auth.GET("/merchant/branches/:bid/themes", s.listStoreThemes)
+	auth.PUT("/merchant/branches/:bid/themes/:channel", s.saveThemeDraft)
+	auth.POST("/merchant/branches/:bid/themes/:channel/:action", s.themeAction)
+	auth.PUT("/merchant/branches/:bid/pictures", s.saveStorePictures)
 	auth.GET("/merchant/branches/:bid/stations", s.listStations)
 	auth.POST("/merchant/branches/:bid/stations", s.saveStation)
 	auth.PUT("/merchant/branches/:bid/stations/:id", s.saveStation)

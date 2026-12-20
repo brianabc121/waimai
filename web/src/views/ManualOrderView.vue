@@ -1455,7 +1455,7 @@ async function draftPicture(): Promise<Blob> {
 function picHead() {
   const multi = brand.value && deliveryBrands().length > 1
   return {
-    title: sender(), logo: (multi ? '' : store.value?.templates?.delivery?.logo_url) || undefined,
+    title: sender(), logo: (multi ? '' : store.value?.logo) || undefined,
     head: [t('vo.col.no'), t('vo.col.item'), t('vo.col.qty'), t('vo.col.sum')] as [string, string, string, string],
   }
 }

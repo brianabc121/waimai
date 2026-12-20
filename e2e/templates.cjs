@@ -1,6 +1,7 @@
-// Storefront templates in a real browser: the owner edits the delivery
-// channel's layout, a draft stays invisible to customers, publishing changes
-// only that channel, and ordering works the same under the new layout.
+// Store page templates in a real browser (docs/STORE_THEME_DESIGN.md): the
+// owner edits the delivery channel's layout and colours, a draft stays
+// invisible to customers, publishing changes only that channel, and ordering
+// works the same under the new layout.
 // Usage: BASE_URL=http://localhost:8080 node e2e/templates.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -57,12 +58,13 @@ expect(await layoutOf(cust), before, 'storefront while a draft is saved')
 step(`a saved draft (${target}) shows in the preview only`)
 
 // publish: delivery changes, the dine-in channels do not
-const qrBefore = await cust.evaluate(() => fetch('/api/v1/stores/makati').then(r => r.json()).then(s => JSON.stringify([s.templates.qr, s.templates.ipad])))
+const tableLooks = () => cust.evaluate(() => Promise.all(['qr', 'ipad'].map(ch => fetch('/api/v1/stores/makati?channel=' + ch).then(r => r.json()).then(s => s.theme))).then(JSON.stringify))
+const qrBefore = await tableLooks()
 await owner.click('[data-test=publish-tpl]')
 await owner.waitForSelector('[data-test=tpl-notice]')
 await cust.reload()
 expect(await layoutOf(cust), target, 'storefront after publishing')
-const qrAfter = await cust.evaluate(() => fetch('/api/v1/stores/makati').then(r => r.json()).then(s => JSON.stringify([s.templates.qr, s.templates.ipad])))
+const qrAfter = await tableLooks()
 expect(qrAfter, qrBefore, 'dine-in templates after publishing delivery')
 await shot(cust, 't1-storefront-new-layout')
 step('publishing delivery changed the storefront and left the table channels alone')

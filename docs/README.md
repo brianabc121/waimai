@@ -140,7 +140,7 @@
 | [I18N_SIMPLE_DESIGN.md](I18N_SIMPLE_DESIGN.md) | 商家端多语言简化（表单只留一种语言、每处一个“多语言”按钮） | **已落实** | #166、#167、#170、#171 |  |
 | [SEO_DESIGN.md](SEO_DESIGN.md) | SEO（首屏 HTML、一店一网址、语言前缀、城市页、结构化数据） | **已落实** | #223、#224、#227、#228、#230、#233 | 还没做：上线后要设 PUBLIC_BASE_URL、填 Search Console 验证码 |
 | [GEO_DESIGN.md](GEO_DESIGN.md) | GEO（让 AI 搜索引用和推荐我们：爬虫统计、店铺事实、榜单数据稿、AI 抽查） | **已落实** | #257、#258、#262、#263、#265 | 还没做：官网文案要 brian 核对；AI 抽查默认关 |
-| [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) | 店铺模板市场（像 WordPress 主题一样换店铺页：平台外壳 + 模板、7 套模板、模板市场和装修、审查七关、上线后自动退回）；配接口规范 [STORE_THEME_API.md](STORE_THEME_API.md)（顾客端接口分五级、十条规矩、模板 SDK） | **只有方案** | #553（方案） | brian 2026-12-20 选全部按推荐（Q1–Q16 全 A），分四批落实；落实后替换现在的“店铺装修 → 模板”（`channel_templates`） |
+| [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) | 店铺模板市场（像 WordPress 主题一样换店铺页：平台外壳 + 模板、7 套模板、模板市场和装修、审查七关、上线后自动退回）；配接口规范 [STORE_THEME_API.md](STORE_THEME_API.md)（顾客端接口分五级、十条规矩、模板 SDK） | **部分落实** | #553（方案）、#PRNUM（第一批上） | brian 2026-12-20 选全部按推荐（Q1–Q16 全 A），分四批落实；第一批上 `store_themes` 换掉 `channel_templates`、头像封面挪到店铺资料、店铺接口只给顾客字段 + `theme`；还没做：SDK 和外壳、模板市场、审查、新模板 |
 | [WEBSITE_DESIGN.md](WEBSITE_DESIGN.md) | 企业官网（面向餐厅老板，site/ 目录） | **部分落实** | #130（GEO 加了事实页和指南页） | 后来改过：“申请入驻”改成自助开店，官网“免费开店”直接到 `/signup`（[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)）；价格页改成“基础功能免费，部分功能需开通商家会员”（[STICKER_DESIGN.md](STICKER_DESIGN.md) Q24）；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：第 10 节第 2、3 批（其余功能详情页、业态解决方案页、FAQ、App 下载页、更多语言、演示站） |
 
 ## 七、消息和聊天

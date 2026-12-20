@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -45,7 +46,51 @@ func (s *Server) storefront(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, sf)
+	// ?channel=qr|ipad: the table's menu and tablet are drawn with their own
+	// template (docs/STORE_THEME_DESIGN.md §11)
+	if ch := c.Query("channel"); ch != "" && ch != "delivery" {
+		if sf.Theme, err = s.App.StoreThemeFor(c, sf.Branch.ID, sf.Brand, ch); err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	out, err := guestStore(sf)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+// staffOnlyBranch are the store's settings for its own staff: how orders are
+// taken, numbered and cooked, how riders go and what the platform thinks of
+// it. The public store page does not give them out (docs/STORE_THEME_DESIGN.md
+// Q4, docs/STORE_THEME_API.md R8); the back office reads them from its own
+// pages.
+var staffOnlyBranch = []string{"merchant_id", "accept_timeout_minutes", "notify_sms", "addon_confirm_minutes",
+	"cook_target_minutes", "kitchen_slow_minutes", "detour_percent", "detour_meters", "prep_minutes", "store_code",
+	"day_reset_time", "day_reset_next", "day_reset_from", "home_review", "menu_langs_off", "suspended"}
+
+// guestStorefront is a store page as guests get it: the store without its
+// staff's settings.
+type guestStorefront struct {
+	*app.Storefront
+	Branch map[string]json.RawMessage `json:"branch"`
+}
+
+func guestStore(sf *app.Storefront) (*guestStorefront, error) {
+	raw, err := json.Marshal(sf.Branch)
+	if err != nil {
+		return nil, err
+	}
+	var b map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return nil, err
+	}
+	for _, k := range staffOnlyBranch {
+		delete(b, k)
+	}
+	return &guestStorefront{Storefront: sf, Branch: b}, nil
 }
 
 func (s *Server) otpRequest(c *gin.Context) {

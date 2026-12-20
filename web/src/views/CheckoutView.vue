@@ -454,7 +454,7 @@ async function submit() {
       <!-- the order -->
       <div class="card co-card co-order" v-if="store">
         <div class="co-shop">
-          <span class="logo"><img v-if="store.templates?.delivery?.logo_url" :src="store.templates.delivery.logo_url" alt="" />
+          <span class="logo"><img v-if="store.logo" :src="store.logo" alt="" />
             <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11h18a9 9 0 0 1-18 0zM8 7c0-1 1-1.5 1-2.5M12 7c0-1 1-1.5 1-2.5M16 7c0-1 1-1.5 1-2.5" /></svg></span>
           <b class="clamp1">{{ sn(store.branch) }}</b><span class="co-tag">{{ t(delivery ? 'co.by_store' : 'pickup') }}</span></div>
         <div v-for="b in baskets" :key="b.n" class="co-basket">

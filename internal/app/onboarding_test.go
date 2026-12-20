@@ -70,9 +70,8 @@ func readyToOpen(t *testing.T, branchID int64, goods int) {
 	if goods < app.GuideGoodsNeeded {
 		addGoods(t, branchID, app.GuideGoodsNeeded-goods)
 	}
-	noErr(t, a.SaveTemplateDraft(ctx, branchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f",
-		LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}))
-	noErr(t, a.PublishTemplate(ctx, branchID, "delivery", app.Actor{Type: "staff"}))
+	_, err = a.SaveStorePictures(ctx, branchID, app.StorePictures{LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}, app.Actor{Type: "staff"})
+	noErr(t, err)
 	noErr(t, a.GuideAck(ctx, branchID, "payments"))
 }
 
@@ -470,9 +469,8 @@ func TestOpeningGuideParcelStore(t *testing.T) {
 	noErr(t, err)
 	_, err = a.SaveParcelPoint(ctx, out.BranchID, 0, app.ParcelPoint{Name: "店里自提", Address: "1 Sukhumvit", KeepDays: 7, Active: true}, owner)
 	noErr(t, err)
-	noErr(t, a.SaveTemplateDraft(ctx, out.BranchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f",
-		LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}))
-	noErr(t, a.PublishTemplate(ctx, out.BranchID, "delivery", app.Actor{Type: "staff"}))
+	_, err = a.SaveStorePictures(ctx, out.BranchID, app.StorePictures{LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}, app.Actor{Type: "staff"})
+	noErr(t, err)
 	o = guideOf(t, out)
 	if len(o.Missing) != 0 || stepOf(o, "try").Done {
 		t.Fatalf("all done but the try: missing %v %+v", o.Missing, o.Steps)

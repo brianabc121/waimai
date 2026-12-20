@@ -146,7 +146,6 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		return nil, err
 	}
 	br := sf.Branch
-	tpl := sf.Templates["delivery"]
 	var items, pics int
 	services := svcItems(sf)
 	for _, c := range sf.Categories {
@@ -179,7 +178,7 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		descs = descShare(append(storeItems(sf), services...))
 	}
 	out.Checks = []SEOCheck{
-		{Key: "pictures", OK: tpl.CoverURL != "" && tpl.LogoURL != ""},
+		{Key: "pictures", OK: sf.Cover != "" && sf.Logo != ""},
 		{Key: "place", OK: br.Lat != nil && br.Lng != nil},
 		{Key: "hours_phone", OK: br.OpenTime != "" && br.Phone != ""},
 		{Key: "name_en", OK: strings.TrimSpace(br.NameEn) != ""},

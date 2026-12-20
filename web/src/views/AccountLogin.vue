@@ -14,7 +14,7 @@ import { isPhoneCheck } from '../phoneMsg'
 import { mall, mallRegions } from '../mall'
 import { homeStore } from './me/me'
 import { extend, locale, pick, setLocale, t, sn } from '../i18n'
-import { defaultTemplate, themeVars } from '../theme'
+import { themeVars } from '../theme'
 import type { Storefront } from '../types'
 
 extend({
@@ -40,7 +40,6 @@ const route = useRoute(), router = useRouter()
 const next = computed(() => typeof route.query.next === 'string' && route.query.next.startsWith('/') && !route.query.next.startsWith('//') ? route.query.next : '')
 const slug = computed(() => typeof route.query.store === 'string' ? route.query.store : '')
 const store = ref<Storefront | null>(null)
-const tpl = computed(() => store.value?.templates?.delivery ?? defaultTemplate('delivery'))
 const name = computed(() => store.value ? sn(store.value.branch) : '')
 
 // The number used last time, with its own code. Otherwise the box starts on
@@ -141,7 +140,7 @@ onBeforeUnmount(() => clearInterval(timer))
 </script>
 
 <template>
-  <div class="alogin" :style="themeVars(tpl)">
+  <div class="alogin" :style="themeVars(store?.theme)">
     <div class="acard">
       <div class="hero">
         <div class="row between">
@@ -149,7 +148,7 @@ onBeforeUnmount(() => clearInterval(timer))
           <LangButton class="lang" />
         </div>
         <div class="shop" v-if="store">
-          <img v-if="tpl.logo_url" :src="tpl.logo_url" alt="" class="logo" />
+          <img v-if="store?.logo" :src="store.logo" alt="" class="logo" />
           <div v-else class="logo ph">{{ name.slice(0, 1) }}</div>
           <div><div class="sname">{{ name }}</div><div class="small muted">{{ t('al.continue') }}</div></div>
         </div>

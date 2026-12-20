@@ -138,7 +138,7 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 	var d guideData
 	err := q.QueryRow(ctx, `SELECT
 		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
-		coalesce(t.published->>'logo_url', '') <> '', coalesce(t.published->>'cover_url', '') <> '',
+		b.logo_url <> '', b.cover_url <> '',
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published AND i.price > 0),
 		(SELECT count(*) FROM dining_tables d WHERE d.branch_id = b.id AND d.active),
 		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.accepted_at IS NOT NULL),
@@ -171,7 +171,7 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM licence_rules lr JOIN branch_licences bl ON bl.rule_id = lr.id AND bl.branch_id = b.id
 			WHERE lr.industry = 'parcel' AND bl.status = 'pending' AND `+ruleForSQL+`),
 		EXISTS (SELECT 1 FROM checklist_branches cb WHERE cb.branch_id = b.id)
-		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
+		FROM branches b
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
 			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs,

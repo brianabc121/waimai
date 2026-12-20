@@ -1,6 +1,8 @@
 # 店铺模板市场：像 WordPress 主题一样换店铺页 · 设计方案 v0.1
 
-> **状态（2026-12-20）：只有方案** · 方案 PR #553；brian 2026-12-20 选“全部按推荐落实”（Q1–Q16 全 A），分四批落实 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：部分落实** · 方案 PR #553；brian 2026-12-20 选“全部按推荐落实”（Q1–Q16 全 A），分四批落实 · 第一批上 PR #PRNUM（`store_themes` 换掉 `channel_templates`、头像封面挪到店铺资料、`/stores/:slug` 只给顾客字段 + `theme`，见第 17 节）· 全部文档见[总目录](README.md)
+>
+> 还没做：第一批下（SDK、外壳 + 经典模板、兜底、`make theme-check`）、第二到四批
 
 brian 的要求（2026-12-20）：
 
@@ -445,3 +447,18 @@ web/src/themes/gallery/
 - 收费模板放进“商家会员”（[STICKER_DESIGN.md](STICKER_DESIGN.md) Q24）。
 - 商品详情页、优惠活动页、评价页也交给模板。
 - 店主给模板打分和评论。
+
+## 17. 落实记录
+
+### 17.1 第一批上（PR #PRNUM，迁移 00312）
+
+数据和接口先换掉，顾客看到的不变；SDK、外壳和经典模板的拆分在第一批下。
+
+- **表**：`store_themes`（门店 × 品牌 × 渠道，`brand_id` 0 = 门店本身）换掉 `channel_templates`，不搬数据。一行存 `published`、`draft`（都是“样子”JSON：`{theme, version, preset, settings, sections}`）、发布时间和发布人。`published` 可以是空：品牌只存了草稿、还没发布时，顾客看到的是门店的（Q6）；门店也没有就是默认样子。`store_themes` 的发布触发搜索引擎首屏更新（`seo_page_look`）。
+- **头像和封面**（Q5）：`branches.logo_url`、`cover_url`，在“设置 → 店铺头像和封面”改（`PUT /merchant/branches/:bid/pictures`，有“店铺装修”或“设置”权限的人能改，保存马上生效，不走草稿）。商城、订单、消息、叫号屏、开店引导、新店巡检、广场、城市页、集运商城等十几处原来查模板 JSON 的，全改成查这两列；多品牌店非主品牌有自己的头像封面就用品牌的。开店引导“头像和封面”一步改到设置页这张卡；只招人的商家“商家资料”也指到这里。
+- **模板目录**：第一批只有经典 `classic` 1.0.0，代码里登记（`internal/app/store_themes.go` 的 `Themes`），第一批下按 `web/src/themes/classic/theme.json` 对齐。原来的三种排版变成它的设置 `layout`（`list` / `featured` / `grid`，平板默认 `grid`）；原来的自由主题色变成 4 个配色方案：`orange` 活力橙（默认，原来的默认色 `#d9480f`）、`red` 中国红 `#a02c20`、`teal` 青绿 `#0b7285`、`violet` 紫罗兰 `#5f3dc4`（后两个是演示数据原来用的）。第一批的配色只有主色一个设计变量 `brand`，完整的设计变量（第 6.3 节）随第一批下的 SDK 一起加。
+- **校验**：存草稿和发布都按模板查：模板要有、支持这个渠道、版本要有（空 = 跟上架版本）、配色要有、设置只能是模板声明的、值要在选项里，没给的补默认；经典模板没有可排的区块，`sections` 必须是空。已发布的样子如果平台后来没有了（模板下架、配色删了），顾客端退回默认样子。
+- **顾客接口**（Q4）：`GET /stores/:slug` 去掉 `templates`，加 `logo`、`cover`（品牌的，没有用门店的）和 `theme`（`{key, version, preset, tokens, settings, sections}`，默认外卖渠道，`?channel=qr|ipad` 拿扫码和平板的；别的值回 422）。`branch` 里不再给店员用的设置：`merchant_id`、`accept_timeout_minutes`、`notify_sms`、`addon_confirm_minutes`、`cook_target_minutes`、`kitchen_slow_minutes`、`detour_percent`、`detour_meters`、`prep_minutes`、`store_code`、`day_reset_time`、`day_reset_next`、`day_reset_from`、`home_review`、`menu_langs_off`、`suspended`（后台页面都从自己的接口读这些，查过前端没有从 `/stores/` 读的）。在 HTTP 那一层去掉，`app.Storefront` 本身不变，搜索引擎首屏、卡片、AI 搜索照旧用。
+- **店主接口**：`GET /merchant/branches/:bid/themes?brand=`（各渠道的样子 + 模板目录）、`PUT …/themes/:channel?brand=`（存草稿）、`POST …/themes/:channel/publish|discard?brand=`；主品牌按门店算。模板页暂时还是原来的样子，只是“主题色”换成配色方案、头像封面换成去设置的链接；按品牌选、模板市场、版本记录等在第二批。开放接口密钥的“不含顾客联系方式”清单把 `templates` 换成 `themes`，加了 `pictures`。
+- **金额和余额**：不动购物车、报价和下单，不涉及金额和余额。
+

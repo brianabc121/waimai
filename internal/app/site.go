@@ -467,7 +467,7 @@ func (a *App) SiteManifest(ctx context.Context, site *Site, lang string) map[str
 		var logo string
 		// a brand's own logo, else the store's (both are cut square, 400 wide)
 		_ = a.DB.QueryRow(ctx, `SELECT COALESCE(NULLIF((SELECT logo_url FROM brands WHERE id=$2 AND NOT is_main), ''),
-			(SELECT published->>'logo_url' FROM channel_templates WHERE branch_id=$1 AND channel='delivery'), '')`,
+			(SELECT logo_url FROM branches WHERE id=$1), '')`,
 			site.Store.ID, site.Store.BrandID).Scan(&logo)
 		switch {
 		case strings.HasSuffix(strings.ToLower(logo), ".svg"):

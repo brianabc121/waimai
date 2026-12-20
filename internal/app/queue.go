@@ -1494,8 +1494,7 @@ func (a *App) PublicQueue(ctx context.Context, slug string) (*QueuePublic, error
 		return nil, err
 	}
 	var logo string
-	_ = a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT published->>'logo_url' FROM channel_templates WHERE branch_id=$1 AND channel='delivery'), '')`,
-		b.ID).Scan(&logo)
+	_ = a.DB.QueryRow(ctx, `SELECT logo_url FROM branches WHERE id=$1`, b.ID).Scan(&logo)
 	q.Logo = logo
 	return q, nil
 }
@@ -1564,8 +1563,7 @@ func (a *App) TicketByToken(ctx context.Context, token string) (*GuestTicket, er
 	}
 	pub := st.public(false)
 	var logo string
-	_ = a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT published->>'logo_url' FROM channel_templates WHERE branch_id=$1 AND channel='delivery'), '')`,
-		branchID).Scan(&logo)
+	_ = a.DB.QueryRow(ctx, `SELECT logo_url FROM branches WHERE id=$1`, branchID).Scan(&logo)
 	pub.Logo = logo
 	out := &GuestTicket{Number: t.Number, Letter: t.Letter, People: t.People, Source: t.Source, Status: t.Status,
 		EstMinutes: t.EstMinutes, Calls: t.Calls, CalledAt: t.CalledAt, Table: t.CalledTable, CreatedAt: t.CreatedAt,

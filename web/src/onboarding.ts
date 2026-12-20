@@ -42,7 +42,7 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
   place: { path: '/merchant/delivery-map' },
   goods: { path: '/merchant/menu', query: { tab: 'import' } },
   tables: { path: '/merchant/tables' },
-  images: { path: '/merchant/templates' },
+  images: { path: '/merchant/settings' },
   payments: { path: '/merchant/settings' },
   try: { path: '/merchant/orders' },
   staff: { path: '/merchant/staff' },

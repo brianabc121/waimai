@@ -84,7 +84,7 @@ const pages: [string, string[]][] = [
   ['/merchant/rota', ['rota.manage']],
   ['/merchant/staff', ['staff.view']],
   ['/merchant/riders', ['rider.view']],
-  ['/merchant/settings', ['settings', 'mall', 'menu.translate']],
+  ['/merchant/settings', ['settings', 'mall', 'menu.translate', 'store.design']],
   ['/kitchen', ['kitchen.screen', 'kitchen']],
 ]
 

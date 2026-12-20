@@ -774,9 +774,8 @@ func (a *App) ShipCompare(ctx context.Context, in ShipQuery) (*ShipList, error) 
 	if out.Countries, err = shipCountries(ctx, a.DB); err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT b.id, coalesce(t.published->>'logo_url', ''), b.opened_at > now() - interval '30 days'
+	rows, err := a.DB.Query(ctx, `SELECT b.id, b.logo_url, b.opened_at > now() - interval '30 days'
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE upper(b.country_code) = $1 AND `+parcelListedSQL+` ORDER BY b.id LIMIT $2`, in.Country, shipStoreCap)
 	if err != nil {
 		return nil, err

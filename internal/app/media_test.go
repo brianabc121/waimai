@@ -144,12 +144,13 @@ func TestDishPictures(t *testing.T) {
 		t.Fatal("the picture came back different")
 	}
 
-	// A dish and a template can point at an uploaded picture.
+	// A dish and the store's logo can point at an uploaded picture.
 	cat, err := a.SaveCategory(ctx, s.branchID, 0, app.CategoryInput{Name: "P"})
 	noErr(t, err)
 	_, err = a.SaveItem(ctx, s.branchID, 0, app.ItemInput{CategoryID: cat, Name: "pictured", Price: 100, ImageURL: used})
 	noErr(t, err)
-	noErr(t, a.SaveTemplateDraft(ctx, s.branchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f", LogoURL: logo}))
+	_, err = a.SaveStorePictures(ctx, s.branchID, app.StorePictures{LogoURL: logo}, app.Actor{Type: "staff"})
+	noErr(t, err)
 
 	// So can a brand: its logo, its cover and a dish's picture on its menu
 	// (docs/CODE_REVIEW_FIX_PLAN.md M13).

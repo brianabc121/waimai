@@ -9,6 +9,8 @@
 > - 规格、加料、口味换成选项模板，见 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；界面文案“菜/菜品”统一改成“商品”（PR #165）
 > - 外卖平台订单：店员手录（PR #141）和外卖平台推单接口（[OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) 第五批）
 >
+> - 第 16 节入口模板：`channel_templates` 换成 `store_themes`，布局变成经典模板的设置，主题色变成配色方案，店铺头像和封面挪到店铺资料，见 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17 节
+>
 > 还没做：线上支付、GrabFood / foodpanda 官方对接（要等商户授权）
 
 2026-11-21 · 基于 Codex《Restaurant Claude Development Pack v1.0》修订
