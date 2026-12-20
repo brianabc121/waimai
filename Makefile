@@ -1,4 +1,4 @@
-.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check review-status review-plan review-record review-prs theme-check theme-new
+.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check review-status review-plan review-record review-prs theme-check theme-new theme-lab
 
 # Tests need a real PostgreSQL: TEST_DATABASE_URL=postgres://.../waimai_test
 test:
@@ -41,11 +41,20 @@ review-prs:
 	$(REVIEW) prs -rev '$(or $(REV),HEAD)' -since '$(SINCE)'
 
 # 店铺模板（docs/STORE_THEME_API.md）：新增或改模板必须 make theme-check 全过，PR 写“模板检查”一节。
-#   make theme-check [THEME=gallery]          看模板的文件：theme.json、配色对比度、文案、只用 SDK、金额不自己算、体积（MB1–MB7、MB11、MB12）
+#   make theme-check [THEME=gallery]          第 ①–④ 关：先看模板的文件（theme.json、配色对比度、文案、只用 SDK、金额不自己算、体积：MB1–MB7、MB11、MB12），
+#                                             再构建页面、在 16 家测试店 × 手机/平板/电脑 × 每个配色上画一遍、跑质量分（MB3–MB6、MB8–MB11），
+#                                             报告在 web/theme-report/report.html（要装 playwright，见 web/scripts/theme-render.mjs）
+#   make theme-check THEME=gallery QUICK=1    只看文件，再在标准店和空店上用手机画一遍（不跑质量分），改着看用
+#   make theme-check … BASE=<旧报告的文件夹>   截图和旧报告比，标出变了多少
+#   make theme-lab                            模板实验室：测试店在浏览器里打开看（先 npm run build）
 #   make theme-new KEY=gallery NAME=画廊 [NAME_EN=Gallery]   从入门模板 starter 抄一套新的
 theme-check:
 	cd web && node scripts/theme-check.mjs $(THEME)
 	go test -count=1 -run TestThemesMatchTheirFiles ./internal/app/
+	cd web && npm run build >/dev/null && node scripts/theme-render.mjs $(THEME) $(if $(QUICK),--quick --no-lighthouse) $(if $(BASE),--base $(BASE))
+
+theme-lab:
+	cd web && node scripts/theme-lab.mjs
 
 theme-new:
 	cd web && node scripts/theme-new.mjs '$(KEY)' '$(NAME)' '$(NAME_EN)'

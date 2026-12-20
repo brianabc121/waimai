@@ -1,8 +1,8 @@
 # 店铺模板接口规范（模板接口 v1）· v1.0
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）；第三批上 PR #563 加了测试店、`make theme-lab` 和渲染测试，`make theme-check` 四关一起跑（第 9 节，方案第 17.10 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
-> 还没做：颜色设置 `color`；测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）
+> 还没做：颜色设置 `color`；平台审核、试用、上架和下架（第三批中）；装机数、出错率和自动退回（第三批下）
 
 **这份文档给谁看**：写店铺模板的人和 AI（Claude、codex）。写模板只需要看这一份，加上 SDK 的类型文件和入门模板 `web/src/themes/starter/`。为什么这样分层、审核怎么做，看 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md)。
 
@@ -471,8 +471,13 @@ web/src/themes/<key>/
 2. **改 `theme.json`**：一句话介绍、适合的业态（`fit`）、渠道（`channels`）、店的种类（`kinds`）、字体组、设置、区块（6.2）。
 3. **写 `Home.vue`（和 `sections/`）**：只用第 4 节的 SDK 和组件；颜色、圆角、字体、间距只用 `--hm-*` 变量；第 7 节的必须有和标记都要有。有区块的，`Home.vue` 放页头和 `<HmSections>`，每种区块一个 `sections/*.vue`（4.6）。同时支持外卖和桌台的，在 `Home.vue` 里按 `useTable()` 分两页（照经典的 `Home.vue` → `StorePage.vue` / `TablePage.vue`）。
 4. **写配色方案和文案**：`presets/` 2–3 个（对比度够，6.3）；`strings.json` 12 种语言。
-5. **在本机看**：还没做好的模板登记在 `internal/app/store_themes_sections.go` 的 `DevThemes`（和 `web/src/themes/registry.ts`），服务器设 `THEME_DEV=true` 时所有店的模板市场都多出这几套（正式环境设了起不来），在后台“店铺装修 → 模板”选上、装修页里看；入门模板 `starter` 就这样登记着。手机、平板、电脑、阿拉伯文（`?lang=ar`）、长译文（`?pseudo=1`）都看一遍。用测试店数据看的 `make theme-dev` 在第三批。
-6. **跑检查**：`make theme-check THEME=night`，有不过的改到全过。现在是第一关（只看文件：`theme.json`、配色、文案、只用 SDK、金额不自己算、体积）；测试店渲染、质量分、截图墙第三批加进同一个命令。
+5. **在本机看**：还没做好的模板登记在 `internal/app/store_themes_sections.go` 的 `DevThemes`（和 `web/src/themes/registry.ts`），服务器设 `THEME_DEV=true` 时所有店的模板市场都多出这几套（正式环境设了起不来），在后台“店铺装修 → 模板”选上、装修页里看；入门模板 `starter` 就这样登记着。手机、平板、电脑、阿拉伯文（`?lang=ar`）、长译文（`?pseudo=1`）都看一遍。不想起服务器和数据库时用 `make theme-lab`：它先构建前端，再起一个只有假数据的小服务器（默认 http://localhost:4319），列出 16 家测试店 × 每套模板 × 每种配色的网址（网址写法 `/s/t01~night~dark`，加 `~blocks` 把区块全打开，桌台页 `/t/t15~night~dark`）。测试店的数据在 `web/src/themes/fixtures/stores.mjs`，模板只能靠 SDK 拿到它们。
+6. **跑检查**：`make theme-check THEME=night`，有不过的改到全过。一个命令跑四关：
+   1. 只看文件：`theme.json`、配色对比度、文案、只用 SDK、金额不自己算、体积；
+   2. 渲染测试：16 家测试店 × 手机/平板/电脑（第一家店再 × 每种配色、区块全开）都打开一遍，看有没有报错、横向撑破、商品和价格对不对、加购物车金额、去结算、必选没选、售罄、关店/暂停/筹备中、阿拉伯文从右往左、键盘能走到“加入”；
+   3. 质量分：Lighthouse 在模拟 4G 手机和电脑上量性能、无障碍、最佳做法、LCP、CLS，性能平均 ≥ 60、无障碍和最佳做法 ≥ 90、手机最大内容出来 ≤ 2.5 秒、布局跳动 ≤ 0.1，也不能比经典外卖低 10 分以上（方案 MB9）；
+   4. 截图对比：给了 `BASE=上次的报告文件夹` 就逐张比，变了多少、差异图在哪。
+   结果在 `web/theme-report/report.html`（能按模板、设备、配色、测试店筛，只看有问题的）。先看个大概用 `make theme-check THEME=night QUICK=1`（只跑两家店的手机，不量分）。
 7. **平台自带的模板要登记两处**：`internal/app/store_themes.go` 的 `Themes`（从 `DevThemes` 挪过来；版本、渠道、配色方案的设计变量、设置、区块，`go test -run TestThemesMatchTheirFiles ./internal/app/` 逐项对照 `theme.json`），和 `web/src/themes/registry.ts` 的 `THEMES`（按需加载）：
 
    ```ts
@@ -482,7 +487,7 @@ web/src/themes/<key>/
    ```
 
    `theme.json` 写 `"builtin": true`，再截一张 1200×900 的电脑版效果图换掉 `screenshot.png`。
-8. **开 PR**：描述里写“模板检查”一节（贴 `make theme-check` 的输出）。合并以后模板只是进了仓库，要在平台后台审核、试用才上架（第三批）。
+8. **开 PR**：描述里写“模板检查”一节（贴 `make theme-check` 的输出）。CI 的 e2e 第 3 组会对改到的模板跑同样的检查，报告在这次运行的 `theme-report` 附件里。合并以后模板只是进了仓库，要在平台后台审核、试用才上架（第三批中）。
 
 模板加载不出来（3 秒）、加载失败、运行时出错，外壳都会换成经典，购物车不丢（方案第 9 节）；但这不是写错的借口，检查和审核会挡。
 

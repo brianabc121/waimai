@@ -1,6 +1,7 @@
 // The first gate of a store template (docs/STORE_THEME_DESIGN.md §8.4, step 1):
-// what can be told from its files alone. Rendering it on the test stores, the
-// quality scores and the screenshot wall come in the third batch.
+// what can be told from its files alone. Drawing it on the test stores, the
+// quality scores and the screenshot wall are scripts/theme-render.mjs, which
+// `make theme-check` runs after this.
 //
 //   node scripts/theme-check.mjs              every template under src/themes
 //   node scripts/theme-check.mjs gallery      one (a key, or a folder's path)
