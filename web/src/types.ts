@@ -173,7 +173,7 @@ export interface ThemeDef { key: string; version: string; channels: Channel[]; k
 export interface ThemeFinding { rule: 'MB11' | 'needs'; block: boolean; token?: string; against?: string; ratio?: number; need?: number; suggest?: string
   what?: 'item_photos' | 'items' | 'media' | 'intro'; have?: number; want?: number }
 export interface ThemeFit { items: number; item_photos: number; categories: number; media: number; intro: boolean; longest_name: number
-  logo: boolean; cover: boolean; business_type: string; slug: string }
+  logo: boolean; cover: boolean; business_type: string; kinds: string[]; slug: string }
 export interface ThemeCheck { ok: boolean; findings: ThemeFinding[]; fit: ThemeFit }
 export interface ThemeHistoryEntry { id: number; look: ThemeLook; published_at: string; by: string; restored_from: number | null }
 export interface ThemePreview { token: string; expires_at: string; slug: string; channel: Channel }

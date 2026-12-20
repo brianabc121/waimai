@@ -7,7 +7,6 @@
 // are kept as a draft by themselves; guests see nothing until "Publish",
 // which first runs the check (§7.4): colours too close stop it, what the
 // store has less of than the template is made for is only said.
-import QRCode from 'qrcode'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, get, post, put } from '../../api'
@@ -15,6 +14,9 @@ import { t, whenText } from '../../i18n'
 import { session } from '../../session'
 import type { Channel, ChannelTheme, ThemeCheck, ThemeDef, ThemeFinding, ThemeLook, ThemePreview } from '../../types'
 import { optionName, ownerTokens, presetName, schemeName, settingName, themeName, tokenValue } from './catalog'
+import { devicesFor, firstDevice, type Device } from './frame'
+import ThemeFrame from './ThemeFrame.vue'
+import ThemeQr from './ThemeQr.vue'
 import { cleanLook, DENSITIES, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, type OwnerToken } from './themeLook'
 
 const props = defineProps<{ channel: Channel }>()
@@ -79,7 +81,6 @@ let timer = 0
 let chain: Promise<void> = Promise.resolve()
 watch(look, () => {
   if (!ready) return
-  sendLook()
   window.clearTimeout(timer)
   timer = window.setTimeout(() => { void flush() }, 700)
 }, { deep: true })
@@ -117,37 +118,11 @@ const may = reactive({ undo: false, redo: false })
 function syncSteps() { may.undo = steps.canUndo; may.redo = steps.canRedo }
 function stepTo(l: ThemeLook | null) { if (l) { look.value = l; syncSteps() } }
 
-// ---- the preview beside ----
-type Device = 'phone' | 'tablet' | 'desktop'
-const SIZES: Record<Device, [number, number]> = { phone: [390, 780], tablet: [1024, 720], desktop: [1280, 800] }
-const devices = computed<Device[]>(() => props.channel === 'ipad' ? ['tablet', 'desktop'] : props.channel === 'qr' ? ['phone', 'tablet'] : ['phone', 'tablet', 'desktop'])
-const device = ref<Device>(props.channel === 'ipad' ? 'tablet' : 'phone')
+// ---- the preview beside (sent each look as it changes) ----
+const devices = computed(() => devicesFor(props.channel))
+const device = ref<Device>(firstDevice(props.channel))
 const preview = ref<ThemePreview | null>(null)
-const frame = ref<HTMLIFrameElement | null>(null)
-const stage = ref<HTMLElement | null>(null)
-const stageW = ref(800)
-const pathOf = (p: ThemePreview) => {
-  const q = `preview=${encodeURIComponent(p.token)}`
-  return p.channel === 'delivery' ? `/mall/s/${p.slug}?${q}` : `/t/preview/${p.slug}?${q}&channel=${p.channel}`
-}
-const frameSrc = computed(() => preview.value ? pathOf(preview.value) : '')
-const scale = computed(() => Math.min(1, (stageW.value - 24) / SIZES[device.value][0]))
-function sendLook() {
-  const w = frame.value?.contentWindow
-  if (!w || !look.value || !def.value) return
-  w.postMessage({ type: 'hm:look', theme: clone(storeThemeOf(def.value, look.value, props.channel)) }, location.origin)
-}
-function onMessage(e: MessageEvent) {
-  if (e.origin === location.origin && e.source === frame.value?.contentWindow && (e.data as { type?: string } | null)?.type === 'hm:ready') sendLook()
-}
-let ro: ResizeObserver | null = null
-onMounted(() => {
-  window.addEventListener('message', onMessage)
-  ro = new ResizeObserver(() => { stageW.value = stage.value?.clientWidth ?? 800 })
-  if (stage.value) ro.observe(stage.value)
-})
-watch(stage, el => { if (el && ro) ro.observe(el) })
-onBeforeUnmount(() => { window.removeEventListener('message', onMessage); ro?.disconnect() })
+const frameTheme = computed(() => def.value && look.value ? storeThemeOf(def.value, look.value, props.channel) : null)
 
 // ---- the owner's changes ----
 const tokens = computed(() => def.value && look.value ? tokensOf(def.value, look.value) : {})
@@ -231,19 +206,12 @@ async function discard() {
     savedAt.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
-const qr = ref<{ url: string; img: string; until: string } | null>(null)
+const qr = ref<ThemePreview | null>(null)
 async function openQr() {
   try {
     await flush()
-    const p = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
-    const url = location.origin + pathOf(p)
-    qr.value = { url, img: await QRCode.toDataURL(url, { width: 360, margin: 1 }), until: p.expires_at }
+    qr.value = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
   } catch (e) { error.value = (e as Error).message }
-}
-const copied = ref(false)
-async function copyQr() {
-  if (!qr.value) return
-  try { await navigator.clipboard.writeText(qr.value.url); copied.value = true; setTimeout(() => { copied.value = false }, 1500) } catch { /* the link is shown */ }
 }
 
 const title = computed(() => t('ch.' + props.channel))
@@ -329,14 +297,11 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
         <p class="small muted note" style="margin:0">{{ t('tm.ed.rules') }}</p>
       </div>
 
-      <div class="ted-stage" ref="stage">
+      <div class="ted-stage">
         <p class="small muted" style="margin:0 0 8px" data-test="guests-see">
           {{ live ? t('tm.ed.live') : t('tm.ed.guests_see', { name: themeName(ct!.published.theme), scheme: schemeName(ct!.published.theme, ct!.published.preset, channel) }) }}
           {{ t('tm.ed.frame') }}</p>
-        <div class="frame-box" :style="{ width: SIZES[device][0] * scale + 'px', height: SIZES[device][1] * scale + 'px' }" :class="device">
-          <iframe v-if="frameSrc" ref="frame" :src="frameSrc" :title="t('preview')" data-test="frame"
-            :style="{ width: SIZES[device][0] + 'px', height: SIZES[device][1] + 'px', transform: `scale(${scale})` }"></iframe>
-        </div>
+        <ThemeFrame :preview="preview" :theme="frameTheme" :device="device" />
       </div>
     </div>
 
@@ -368,18 +333,7 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
       </div>
     </div>
 
-    <div v-if="qr" class="modal-bg" @click.self="qr = null">
-      <div class="modal card stack" role="dialog" style="max-width:380px;text-align:center" data-test="qr-box">
-        <h2 style="margin:0">{{ t('tm.qr.title') }}</h2>
-        <img :src="qr.img" alt="" style="width:240px;height:240px;margin:0 auto" />
-        <p class="small muted" style="margin:0">{{ t('tm.qr.note', { time: whenText(qr.until) }) }}</p>
-        <input class="small" :value="qr.url" readonly data-test="qr-url" @focus="($event.target as HTMLInputElement).select()" />
-        <div class="row" style="gap:8px;justify-content:center">
-          <button class="btn" @click="copyQr">{{ copied ? t('tm.qr.copied') : t('tm.qr.copy') }}</button>
-          <button class="btn primary" @click="qr = null">{{ t('close') }}</button>
-        </div>
-      </div>
-    </div>
+    <ThemeQr v-if="qr" :preview="qr" @close="qr = null" />
   </div>
 </template>
 
@@ -391,9 +345,6 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
 .ted-side { gap: 16px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 .ted-side h3 { font-size: 14px; margin: 0 0 8px; }
 .ted-stage { min-width: 0; }
-.frame-box { position: relative; overflow: hidden; margin: 0 auto; border-radius: 18px; border: 6px solid #1f2328; background: #fff; box-sizing: content-box; }
-.frame-box.desktop { border-radius: 8px; }
-.frame-box iframe { border: 0; transform-origin: 0 0; position: absolute; inset: 0 auto auto 0; background: #fff; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg.wrap { flex-wrap: wrap; }
 .seg button { border: 0; background: #fff; color: var(--ink); padding: 6px 12px; font: inherit; cursor: pointer; border-inline-start: 1px solid var(--line); border-radius: 0; min-height: 0; }

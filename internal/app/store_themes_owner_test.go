@@ -189,3 +189,32 @@ func fit2cat(t *testing.T, s *store) int64 {
 	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT id FROM menu_categories WHERE branch_id=$1 ORDER BY id LIMIT 1`, s.branchID).Scan(&id))
 	return id
 }
+
+// A template is offered to a store only when it is made for all the store
+// sells (Q9): a goods-only one is refused to a store that takes bookings.
+func TestStoreThemeKinds(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	goodsOnly := app.Themes[0]
+	goodsOnly.Key, goodsOnly.Kinds = "goodsonly", []string{"goods"}
+	app.Themes = append(app.Themes, goodsOnly)
+	t.Cleanup(func() { app.Themes = app.Themes[:len(app.Themes)-1] })
+
+	fit, err := a.ThemeFitOf(ctx, s.branchID, 0)
+	noErr(t, err)
+	if len(fit.Kinds) != 1 || fit.Kinds[0] != "goods" {
+		t.Fatalf("a shop's kinds: %v", fit.Kinds)
+	}
+	noErr(t, a.SaveThemeDraft(ctx, s.branchID, 0, "delivery", app.ThemeLook{Theme: "goodsonly"}))
+
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET service_modes='{delivery,visit}' WHERE id=$1`, s.branchID)
+	noErr(t, err)
+	fit, err = a.ThemeFitOf(ctx, s.branchID, 0)
+	noErr(t, err)
+	if len(fit.Kinds) != 2 || fit.Kinds[1] != "service" {
+		t.Fatalf("a shop that takes bookings: %v", fit.Kinds)
+	}
+	wantCode(t, a.SaveThemeDraft(ctx, s.branchID, 0, "delivery", app.ThemeLook{Theme: "goodsonly"}), "THEME_KIND")
+	noErr(t, a.SaveThemeDraft(ctx, s.branchID, 0, "delivery", app.ThemeLook{Theme: "classic"}))
+}
