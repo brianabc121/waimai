@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>客户消息页改版效果图</title>
+<link rel="stylesheet" href="msgs.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 商家后台“客户消息”页改版 · 效果图原型。?s=1..4 每一张图。
+// 示意的门店：马卡蒂小馆（菲律宾，比索 ₱）。顾客名字、尾号、单号、金额、消息都是示意数据。现在 12:37。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  bolt: (s = 14) => sv('<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>', s, 2),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 2),
+  gear: (s = 14) => sv('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  smile: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8h.01M15 9.8h.01" stroke-width="2.4"/>', s, 1.8),
+  clip: (s = 22) => sv('<path d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.3-8.3a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.5-7.5"/>', s, 1.8),
+  send: (s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>`,
+  mic: (s = 22) => sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', s, 1.9),
+  ticks: (s = 14) => sv('<path d="M2 12.5l4 4L14 8.5M10 16.5l1 0L22 8.5"/>', s, 2),
+  chat: (s = 40) => sv('<path d="M4 5h12v8H8l-4 3z"/><path d="M9 16v1h7l4 3v-9h-3"/>', s, 1.7),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  menu: (s = 22) => sv('<path d="M4 7h16M4 12h16M4 17h16"/>', s, 2.2),
+  user: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>', s, 2),
+  ban: (s = 15) => sv('<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>', s, 2),
+  flag: (s = 15) => sv('<path d="M5 21V4h11l-2 4 2 4H5"/>', s, 2),
+  chev: (s = 12) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.6),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const mk = (n, x, y, g = true) => `<i class="mk ${g ? 'g' : ''}" style="left:${x}px;top:${y}px">${n}</i>`
+
+// ---------- 示意数据 ----------
+// 头像颜色按顾客固定（取自后台暖色），有名字用名字第一个字，没名字用尾号后两位
+const C = {
+  chen: { name: '陈小姐', tail: '4567', color: '#b5532a', online: true, time: '12:36', last: '<span class="me">你：</span>好的陈小姐，已经帮您改好地址，骑手到楼下会打给您', chips: [['ord', 'MAK000012', '已打包'], ['hand', '小林处理中']] },
+  g33: { name: '', tail: '4433', color: '#2f6b4f', online: true, time: '12:35', last: '请问今天还有卤肉饭吗？', unread: 1 },
+  maria: { name: 'Maria', tail: '6621', color: '#7a4a8c', online: false, time: '12:30', last: '<span class="me">小河马：</span>好的，已经帮您记下，下次会放保温袋', unread: 2, chips: [['bot', '助手接待中']] },
+  g71: { name: '', tail: '9171', color: '#3b5b8c', online: false, time: '11:52', last: '地址是 Trump Tower 4001 一楼大堂，到了打我电话就行，谢谢您，麻烦快一点', unread: 1, chips: [['ord', 'MAK000011', '配送中'], ['need', '需求待处理']] },
+  wang: { name: '王先生', tail: '3080', color: '#9a6a1c', online: false, time: '昨天', last: '[图片]', chips: [['ord', 'MAK000009', '已送达', true]] },
+  g12: { name: '', tail: '7712', color: '#a8456b', online: false, time: '12-18', last: '<span class="me">你：</span>不客气，欢迎下次再来～' },
+  jun: { name: 'Jun', tail: '2290', color: '#4f6b7a', online: false, time: '12-17', last: '可以开发票吗？' },
+}
+const ORDER = ['chen', 'g33', 'maria', 'g71', 'wang', 'g12', 'jun']
+const avaTxt = c => c.name ? c.name[0] : c.tail.slice(-2)
+const ava = (c, extra = '') => `<span class="ava ${c.name ? '' : 'dg'}" style="background:${c.color}">${avaTxt(c)}${c.online ? '<i class="on"></i>' : ''}${extra}</span>`
+const nameOf = c => c.name ? `${c.name}<small>尾号 ${c.tail}</small>` : `尾号 ${c.tail}`
+const chip = ([k, a, b, done]) => k === 'ord' ? `<span class="chip ord ${done ? 'done' : ''}"><i class="dot"></i><b>#${a}</b>${b}</span>` : `<span class="chip ${k}">${a}</span>`
+const row = (id, on) => {
+  const c = C[id]
+  return `<div class="crow ${on ? 'on' : ''} ${c.unread ? 'unread' : ''}">${ava(c)}<div style="min-width:0">
+    <div class="cr1"><span class="nm">${nameOf(c)}</span><time>${c.time}</time></div>
+    <div class="cr2"><span class="last">${c.last}</span>${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</div>
+    ${c.chips ? `<div class="cr3">${c.chips.map(chip).join('')}</div>` : ''}</div></div>`
+}
+const tabs = (on = 0) => `<div class="tabs">${[['全部'], ['未读', '4'], ['待处理', '1', 'am'], ['助手接待'], ['有订单']].map(([t, n, c], i) => `<span class="${i === on ? 'on' : ''}">${t}${n ? `<b class="${c || ''}">${n}</b>` : ''}</span>`).join('')}</div>`
+const list = (sel, n = 7) => `<div class="list"><div class="search">${I.search()}搜索顾客、手机尾号、订单号</div>${tabs()}<div class="rows">${ORDER.slice(0, n).map(id => row(id, id === sel)).join('')}</div></div>`
+
+// ---------- 后台外框 ----------
+const nav = () => `<div class="nav"><div class="store">马卡蒂小馆</div><div class="who"><i>店主</i>店长 owner1</div>
+  ${['点单', '订单列表', '客户管理', '桌台', '后厨'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}
+  <a>消息<span class="cv" style="transform:rotate(180deg)">${I.chev()}</span></a>
+  <a class="sub on">客户消息<span class="n">4</span></a><a class="sub">客户群</a><a class="sub">骑手会话</a><a class="sub">平台消息</a><a class="sub">消息助手</a>
+  ${['商品', '库存', '店铺装修', '市场营销', '财务', '配送管理', '员工'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}</div>`
+const phead = () => `<div class="phead"><h1>客户消息</h1><span class="sub">${I.info(13)}全店共用一个收件箱，顾客只看到店名</span><span class="sp"></span>
+  <span class="pill red"><i class="d"></i>4 条未读</span><span class="pill amber"><i class="d"></i>1 个需求待处理</span>
+  <span class="hbtn">${I.bolt()}快捷回复和自动回复</span><span class="hbtn">${I.bell()}新消息提醒 <span class="on">已开</span></span>
+  <span class="pill gold">商家会员 · 到 2027/12/20</span></div>`
+
+// ---------- 中间：陈小姐的会话 ----------
+const chead = (phone = false) => `<div class="chead">${phone ? `<span class="back">${I.back()}</span>` : ''}${ava(C.chen)}<div class="ttl"><b>陈小姐<small>尾号 4567</small></b>
+  <div class="l2"><span class="onl">在线</span><span>本店 8 单</span>${phone ? '' : '<span>+63 917 ••• 4567</span>'}</div></div>
+  ${phone ? `<span class="ibtn plain">${I.user()}</span>` : ''}<span class="ibtn ${phone ? 'plain' : ''}">${I.dots()}</span></div>`
+const ostrip = (short = false) => `<div class="ostrip"><span class="k">进行中</span><b>#MAK000012</b><span class="st">已打包</span><span class="txt">${short ? '等骑手取餐' : '等骑手取餐 · 12:20 下单 · 外卖 · ₱486.00'}</span><span class="go">查看订单 ›</span></div>`
+const acard = (folded = false) => folded
+  ? `<div class="acard" style="gap:4px"><div class="ac-head"><span class="k">✦ 顾客需求</span><span>改送餐地址 · 小林处理中</span><span class="fold">展开</span></div></div>`
+  : `<div class="acard"><div class="ac-head"><span class="k">✦ 顾客需求</span><span>12:34 由智能助手整理 · 助手回复 2 次</span><span class="fold">收起</span></div>
+  <div class="ac-title">改送餐地址<span class="ac-tags"><i class="k">改地址</i><i class="ok">顾客已确认</i><i class="h">小林 处理中</i></span></div>
+  <div class="ac-f"><span>订单</span><b>#MAK000012</b><i></i></div>
+  <div class="ac-f"><span>新地址</span><b>Trump Tower 4001，到楼下打电话</b><a class="src">原话</a></div>
+  <div class="ac-acts"><span class="btn pri">改订单地址</span><span class="btn">已处理</span><span class="btn link">让助手继续问</span></div></div>`
+const msgs = (phone = false) => `<div class="msgs">
+  <span class="day">今天</span>
+  <div class="m"><div class="bub">你好，我刚下的单大概多久能到？<span class="meta">12:31</span></div></div>
+  <div class="who me">马卡蒂小馆 · 小河马<i>AI</i></div>
+  <div class="m me bot"><div class="bub">您好！订单 #MAK000012 已经打包好，正在等骑手取餐，预计 12:55 前送到。<span class="meta">12:31</span></div></div>
+  <div class="m"><div class="bub">地址能改一下吗？送到 Trump Tower 4001，到楼下打我电话<span class="meta">12:33</span></div></div>
+  ${phone ? '' : `<div class="m me bot cont"><div class="bub">好的，跟您确认：改送到 Trump Tower 4001，骑手到楼下打电话。对吗？<span class="meta">12:33</span></div></div>
+  <div class="choices"><span class="used">对，就这样</span><span>不对</span></div>`}
+  <div class="m"><div class="bub">对<span class="meta">12:34</span></div></div>
+  <span class="sys">助手已把需求交给店员 · 小林 12:35 接手</span>
+  <div class="m me"><div class="bub">好的陈小姐，已经帮您改好地址，骑手到楼下会打电话给您～<span class="meta">12:36 <span class="tk">${I.ticks(13)}</span></span><span class="staff">小林</span></div></div>
+  </div>`
+const quick = (phone = false) => `<div class="quick"><span class="lb">${I.bolt(13)}${phone ? '' : '快捷回复'}</span>${['您好，已经收到您的消息，马上为您处理。', '您的餐正在制作中，请稍等。', '骑手已经出发，很快送到。', '不好意思让您久等了。'].map(q => `<span class="q">${q}</span>`).join('')}${phone ? '' : `<span class="mg">${I.gear(13)}管理</span>`}</div>`
+const box = () => `<div class="box"><div class="pillbox"><span class="tool">${I.smile()}</span><span class="ph">输入消息，回车发送…</span><span class="tool">${I.clip()}</span></div><span class="send">${I.mic()}</span></div>`
+const chat = (opts = {}) => `<div class="chat rel">${chead(opts.phone)}${ostrip(opts.phone)}${acard(opts.phone)}${msgs(opts.phone)}${quick(opts.phone)}${box()}${opts.menu ? `<div class="menu" style="right:14px;top:56px"><span>${I.user(15)}顾客资料</span><span class="hl">${I.ban()}拉黑这位顾客</span><span class="bad">${I.flag()}举报这位顾客</span></div>` : ''}</div>`
+
+// ---------- 右边：顾客资料 ----------
+const info = () => `<div class="info">
+  <div class="ccard"><div class="top">${ava(C.chen)}<div><b>陈小姐</b><small>+63 917 ••• 4567</small><br><span class="onl">在线</span></div></div>
+    <div class="stats" style="grid-template-columns:1fr 1fr"><div><b>8</b><span>本店订单</span></div><div><b>1</b><span>进行中</span></div></div></div>
+  <div class="sec"><h4>进行中的订单</h4><div class="ocard"><div class="r1"><b>#MAK000012</b><span class="tg gr">外卖</span><span class="amt">₱486.00</span></div>
+    <span class="st">已打包，等骑手取餐</span><span style="color:var(--muted)">12:20 下单 · 卤肉饭 ×2、盐酥鸡、奶茶</span><span class="go">打开订单 ›</span></div></div>
+  <div class="sec"><h4>助手记得<small>顾客自己说的</small></h4><div class="mems">
+    <span class="mem al">对花生过敏<small>原话</small></span><span class="mem">少辣<small>原话</small></span><span class="mem">常送 Trump Tower 4001<small>原话</small></span><span class="mem">到楼下打电话<small>原话</small></span></div></div>
+  <div class="sec"><h4>以前的需求</h4><div class="hist">
+    <div><span class="d">12-10</span><span class="t">问营业时间</span><span class="tg gr">助手已回复</span></div>
+    <div><span class="d">11-28</span><span class="t">改送达时间</span><span class="tg ok">已处理 · 小林</span></div></div></div>
+  <div class="sec"><h4>最近订单<span class="r">全部 8 单 ›</span></h4><div class="hist">
+    <div><span class="d">今天</span><span class="t">#MAK000012</span><span class="a">₱486</span><span class="tg am">已打包</span></div>
+    <div><span class="d">12-18</span><span class="t">#MAK000008</span><span class="a">₱320</span><span class="tg ok">已送达</span></div>
+    <div><span class="d">12-11</span><span class="t">#MAK000005</span><span class="a">₱255</span><span class="tg ok">已送达</span></div>
+    <div><span class="d">12-02</span><span class="t">#MAK000002</span><span class="a">₱410</span><span class="tg gr">已取消</span></div></div></div>
+  </div>`
+
+const desk = (inner) => `<div class="screenwrap"><div class="desk">${nav()}<div class="main">${phead()}${inner}</div></div></div>`
+
+// ---------- 第 1 张：现在 ----------
+// 框的位置按截图的 CSS 像素（电脑 1440×900、手机 390×844）
+const NOWBOX = [
+  [1, 497, 238, 50, 196, 'r'], [2, 235, 146, 300, 80, 'r'], [3, 234, 238, 52, 196, 'l'],
+  [4, 846, 95, 296, 62, 'l'], [5, 560, 169, 588, 606, 't'], [5, 566, 783, 84, 36, 'b'],
+  [6, 1164, 84, 260, 252, 'l'], [7, 222, 48, 264, 22, 'r'], [7, 272, 451, 228, 22, 'r'],
+]
+const boxes = (list, scale) => list.map(([n, x, y, w, h, side]) => {
+  const L = x * scale, T = y * scale, W = w * scale, H = h * scale
+  const mx = side === 'r' ? L + W - 6 : side === 'b' || side === 't' ? L + W / 2 - 12 : L - 18, my = side === 'b' ? T + H - 4 : side === 't' ? T - 12 : T - 10
+  return `<div class="rbox" style="left:${L}px;top:${T}px;width:${W}px;height:${H}px"></div><i class="mk" style="left:${mx}px;top:${my}px">${n}</i>`
+}).join('')
+const PROBLEMS = [
+  ['会话行撑出去，未读数看不到', '最后一句话长了，整行被撑宽：右边的时间被切掉，红色未读数被挤到外面。截图里“尾号 4567”其实有 2 条没读，列表上看不出来。', '时间和未读数固定在右边，最后一句话放不下就用“…”。'],
+  ['五个筛选按钮挤成两行', '“全部、未读3、待处理需求、助手接待中、进行中订单”在 320 宽的列表里折成两行，数字和字贴在一起。', '改成一行标签（全部 · 未读 · 待处理 · 助手接待 · 有订单），数字用小红点。'],
+  ['每个顾客都长一样', '没起名字的顾客都是同一个橙色“顾”字头像，名字都叫“顾客 · 尾号 xxxx”，一眼分不出谁是谁；订单、助手状态挤在同一个长条里。', '头像按顾客固定颜色，有名字写名字第一个字，没名字写尾号后两位；订单和助手状态做成两个小标签。'],
+  ['标题栏：危险按钮太显眼', '“拉黑这位顾客、举报这位顾客”红色粗字单独占一行，比顾客名字还醒目，容易点错；“商家会员 · 到 2027/12/20”是店铺自己的会员，跟这位顾客无关。', '标题栏一行：头像、名字、尾号、在线、本店几单；拉黑和举报收进“⋯”；商家会员移到页面右上角。'],
+  ['聊天区灰底，快捷回复孤零零一行', '聊天区是灰色（#f4f4f4），跟整页米色、顾客那边的暖色聊天页都不搭；“快捷回复”只有一个虚线按钮也占一整行。', '聊天区换成顾客端一样的米色，店员红色气泡；快捷回复直接把常用的几句摆出来，点一下填进输入框，右边“管理”。'],
+  ['右栏资料是一堆字', '标题“顾客”下面又写一遍“顾客”，只有一个打码的号码；“助手记得、最近订单”都是纯文字，没有分块。', '顶上一张顾客卡（头像、号码、在线、本店几单），下面分块：进行中的订单、助手记得（过敏标红）、以前的需求、最近订单。'],
+  ['同一句话写两遍，三块卡片中间留缝', '页面标题下写“店里所有人共用一个收件箱”，列表底部又写“全店共用一个收件箱，顾客只看到店名”；三栏是三块分开的卡片。', '这句话只在标题旁边写一次；三栏合成一整块，中间细线分开；“新消息提醒”从列表底部移到右上角。'],
+  ['没选顾客时右边一大片空白', 'brian 截图里的样子：右边整块只有顶上一行小字“点左边的聊天查看内容”。', '中间放“选一位顾客开始回复”和三个数字（未读、待处理需求、助手接待中），点了直接筛选；下面一行看快捷回复、自动回复、新消息提醒开没开。'],
+  ['手机：输入框停在半屏，顶部三行', '打开会话后输入框在屏幕中间，下面一大片空着；顶部“返回 + 名字”“会员 + 顾客资料”“拉黑 + 举报”占了三行。', '聊天铺满整屏、输入框贴底；顶部一行，资料和“⋯”变成两个图标。'],
+]
+const s1 = () => board('现在的客户消息页：哪里不好用', '截图是在本地演示站照现在的代码截的（马卡蒂小馆，三位顾客刚发来消息）。红框是有问题的地方，编号对应右边说明；绿色字是改法，后面几张图同样的编号就是改好的地方。',
+  `<div class="frames"><div class="shots">
+    <div class="shot" style="width:1000px"><img src="now-chat.png" alt="现在：打开一位顾客" />${boxes(NOWBOX, 1000 / 1440)}</div>
+    <div class="row3">
+      <div><div class="shot" style="width:560px"><img src="now-empty.png" alt="现在：没选顾客" />${boxes([[8, 560, 84, 862, 800, 'r']], 560 / 1440)}</div><div class="tcap">没选顾客时（跟 brian 截图一样）</div></div>
+      <div><div class="shot" style="width:200px"><img src="now-phone-chat.png" alt="现在：手机打开会话" />${boxes([[9, 2, 52, 386, 124, 'r'], [9, 2, 525, 386, 316, 'r']], 200 / 390)}</div><div class="tcap">手机打开会话</div></div>
+      <div><div class="shot" style="width:200px"><img src="now-phone-list.png" alt="现在：手机列表" />${boxes([[1, 330, 455, 60, 60, 'l'], [2, 6, 222, 384, 80, 'r']], 200 / 390)}</div><div class="tcap">手机列表</div></div>
+    </div></div>
+    <div class="legend">${PROBLEMS.map(([t, p, f], i) => `<div class="it"><i class="mk">${i + 1}</i><div><b>${t}</b><p>${p}</p><p><em>改：</em>${f}</p></div></div>`).join('')}</div></div>`)
+
+// ---------- 第 2 张：改版后，打开一位顾客 ----------
+const AFTER = [
+  ['会话行放得下', '时间、未读数固定在右边，最后一句话太长就“…”。未读的行名字加粗、时间变红。'],
+  ['筛选一行标签', '全部 · 未读 · 待处理 · 助手接待 · 有订单，有数字的用小圆点。多品牌门店在标签下面多一行品牌（跟现在一样）。'],
+  ['一眼分得清顾客', '头像颜色按顾客固定；没名字的写尾号后两位。第三行两个小标签：进行中的订单和状态、助手状态（待处理红、助手接待金、店员处理中蓝）。'],
+  ['标题栏一行', '名字 + 尾号、在线、本店几单、号码；拉黑、举报收进右上“⋯”（图里是点开的样子）。'],
+  ['聊天跟顾客那边一个样', '米色底、店员红色气泡、助手金色虚线气泡。进行中的订单钉在标题下面，点“查看订单”打开订单详情。快捷回复几句直接摆出来。'],
+  ['右栏分块', '顾客卡、进行中的订单、助手记得（过敏标红，点“原话”跳到那条消息）、以前的需求、最近订单。'],
+  ['整页一块', '标题旁一句说明；右上角：未读、待处理（点了就筛选）、快捷回复和自动回复、新消息提醒、商家会员。'],
+]
+const AFTER_MK = [[1, 470, 332], [2, 456, 96], [3, 184, 210], [4, 748, 60], [5, 830, 556], [6, 993, 424], [7, 608, 14]]
+const s2 = () => board('改版后：打开一位顾客', '电脑版（宽 1600 示意）。左边会话列表、中间聊天、右边顾客资料合成一整块；颜色跟后台其他页面和顾客端聊天页一致：深红、米色、金色。只改样子，不改功能和数据。',
+  `<div class="frames"><div class="rel">${desk(`<div class="panel">${list('chen')}${chat({ menu: true })}${info()}</div>`)}${AFTER_MK.map(([n, x, y]) => mk(n, x, y)).join('')}</div>
+  <div class="legend" style="width:380px"><h3>改了什么（绿色编号，对应第 1 张）</h3>${AFTER.map(([t, p], i) => `<div class="it"><i class="mk g">${[1, 2, 3, 4, 5, 6, 7][i]}</i><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div></div>`)
+
+// ---------- 第 3 张：没选顾客 ----------
+const welcome = () => `<div class="welcome"><div class="in">
+  <span class="ic">${I.chat(42)}</span><h3>选一位顾客开始回复</h3>
+  <p>全店共用一个收件箱。顾客只看到店名“马卡蒂小馆”，看不到是哪位店员在回。</p>
+  <div class="tiles">
+    <div class="tile red"><b>4</b><span>条未读 · 来自 3 位顾客</span><i>看未读 ›</i></div>
+    <div class="tile am"><b>1</b><span>个需求待处理 · 助手已问清楚</span><i>去处理 ›</i></div>
+    <div class="tile gd"><b>1</b><span>位顾客 · 助手正在接待</span><i>看看 ›</i></div>
+  </div>
+  <div class="setrow"><span>快捷回复 <b>4 句</b> <a>管理</a></span><span>自动回复 <b>已开</b> <a>设置</a></span><span>新消息提醒 <b>已开</b></span></div>
+  </div></div>`
+const s3 = () => board('改版后：还没选顾客', '就是 brian 截图的那个时候。右边不再是一大片空白：三个数字点了直接筛选左边的列表，下面一行看快捷回复、自动回复、新消息提醒有没有设好。',
+  `<div class="frames"><div class="rel">${desk(`<div class="panel two">${list('')}${welcome()}</div>`)}${mk(8, 612, 384)}</div>
+  <div class="legend" style="width:360px"><h3>说明</h3>
+    <div class="it"><i class="mk g">8</i><div><b>空着的时候也有用</b><p>“4 条未读、1 个需求待处理、1 位助手接待中”三张卡，点了等于点左边对应的标签。全都处理完了，三张卡变成“都回复完了”。</p></div></div>
+    <div class="it"><i class="mk g">i</i><div><b>iPad 和小一点的电脑</b><p>宽度 768–1199 时跟现在一样两栏，右栏资料不常驻：点顾客名字或标题栏的人像图标，从右边滑出。</p></div></div>
+    <div class="it"><i class="mk g">i</i><div><b>还没有顾客发消息</b><p>中间写“还没有顾客发来消息”，下面教店主把店铺聊天入口发给顾客（店铺页“联系商家”）。</p></div></div>
+  </div></div>`)
+
+// ---------- 第 4 张：手机 ----------
+const sbar = () => `<div class="sbar"><span>12:37</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid #fff;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:#fff;border-radius:1px"></i></span></span></div>`
+const ptop = () => `<div class="ptop">${I.menu()}马卡蒂小馆<span class="duty">上班</span></div>`
+const phone = (inner, cap) => `<div class="colc"><div class="phone"><div class="screen">${sbar()}${ptop()}${inner}<span class="homebar"></span></div></div><div class="cap">${cap}</div></div>`
+const pList = () => `<div class="phead"><h1>客户消息</h1><span class="sp"></span><span class="pill red"><i class="d"></i>4 条未读</span><span class="ibtn plain" style="width:30px">${I.bell(17)}</span></div>${list('', 6).replace('<div class="list">', '<div class="list" style="flex:1;border:0">')}`
+const pChat = (drawer = false) => `<div class="chat" style="flex:1;min-height:0">${chead(true)}${ostrip(true)}${acard(true)}${msgs(true)}${quick(true)}${box()}</div>
+  ${drawer ? `<div class="drawer-mask"></div><div class="drawer"><div class="dh">顾客资料<span>关闭</span></div>${info()}</div>` : ''}`
+const s4 = () => board('改版后：手机', '手机上一次只看一样：列表 → 点进会话 → 点人像图标看资料。会话铺满整屏，输入框贴在最下面。',
+  `<div class="frames">
+  ${phone(pList(), '<b>列表</b>：标题和未读一行；筛选标签一行（放不下可以左右滑）；行的样子跟电脑一样')}
+  ${phone(pChat(), '<b>会话</b>：顶部一行（返回、顾客、资料、⋯）；订单条；需求卡默认收成一行，点开看全部')}
+  ${phone(pChat(true), '<b>资料</b>：点人像图标从右边滑出，内容跟电脑版右栏一样')}
+  </div>`)
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [s1, s2, s3, s4][s - 1]()
+</script>
+</body>
+</html>
