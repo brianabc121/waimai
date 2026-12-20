@@ -81,7 +81,7 @@ const preview = ref<ThemePreview | null>(null)
 const frameTheme = computed(() => def.value && look.value ? storeThemeOf(def.value, look.value, channel.value) : null)
 // own is the look to keep: what the template's page does not take here left out
 function own(l: ThemeLook): ThemeLook {
-  const c = cleanLook(def.value!, l)
+  const c = cleanLook(def.value!, l, channel.value)
   const keep = ownerTokens(l.theme, channel.value)
   for (const k of Object.keys(c.tokens ?? {})) if (!keep.includes(k as OwnerToken)) delete c.tokens![k]
   if (c.tokens && !Object.keys(c.tokens).length) delete c.tokens
@@ -139,7 +139,7 @@ const current = computed(() => {
   const c = ct.value
   if (!c) return null
   const d = themes.value.find(x => x.key === (c.draft ?? c.published).theme)
-  return d ? cleanLook(d, c.draft ?? c.published) : null
+  return d ? cleanLook(d, c.draft ?? c.published, channel.value) : null
 })
 // nothing to keep: the look is the draft (or, with none, what guests see)
 const same = computed(() => !!look.value && !!def.value && sameLook(own(look.value), current.value))
@@ -154,7 +154,7 @@ async function use() {
   try {
     const l = own(look.value)
     const pd = themes.value.find(x => x.key === c.published.theme)
-    if (pd && sameLook(l, cleanLook(pd, c.published))) await post(`${base()}/discard${brandQ}`)
+    if (pd && sameLook(l, cleanLook(pd, c.published, channel.value))) await post(`${base()}/discard${brandQ}`)
     else await put(base() + brandQ, l)
     void router.push(editor)
   } catch (e) { error.value = (e as Error).message }
@@ -169,6 +169,7 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
       <router-link :to="back" class="muted" data-test="back">‹ {{ t('tm.dt.back') }}</router-link>
       <h1>{{ def ? themeName(def.key) : theme }}</h1>
       <span v-if="def && themeOfficial(def.key)" class="tag">{{ t('tm.mk.official') }}</span>
+      <span v-if="def?.dev" class="tag warn">{{ t('tm.mk.dev') }}</span>
       <span v-if="def" class="tag">{{ def.key }} {{ def.version }}</span>
     </div>
     <div v-if="error" class="banner bad" style="margin:12px 0">{{ error }}</div>

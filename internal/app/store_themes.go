@@ -380,9 +380,12 @@ func (a *App) StoreThemes(ctx context.Context, branchID, brandID int64) ([]Chann
 			}
 		}
 		if s.pub != nil {
-			if err := json.Unmarshal(s.pub, &ct.Published); err != nil {
+			// a look of its own, not laid over the default (its settings would be mixed in)
+			var l ThemeLook
+			if err := json.Unmarshal(s.pub, &l); err != nil {
 				return nil, err
 			}
+			ct.Published = l
 		}
 		ct.PublishedAt = s.at
 		if s.draft != nil {

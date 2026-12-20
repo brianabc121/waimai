@@ -6,18 +6,25 @@
 // sent each look by postMessage, StoreShell / TableShell take it). Changes
 // are kept as a draft by themselves; guests see nothing until "Publish",
 // which first runs the check (§7.4): colours too close stop it, what the
-// store has less of than the template is made for is only said.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+// store has less of than the template is made for is only said. Three tabs
+// (mockup 05): 整体 the colours and the page's settings; 区块 the blocks
+// (SectionsPanel), the one open shown in the preview and a click on one in
+// the preview opening it; 文字 the owner's words (WordsPanel).
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, get, post, put } from '../../api'
-import { t, whenText } from '../../i18n'
+import { locale, t, whenText } from '../../i18n'
 import { session } from '../../session'
-import type { Channel, ChannelTheme, ThemeCheck, ThemeDef, ThemeFinding, ThemeLook, ThemePreview } from '../../types'
-import { optionName, ownerTokens, presetName, schemeName, settingName, themeName, tokenValue } from './catalog'
+import type { Channel, ChannelTheme, Storefront, ThemeCheck, ThemeDef, ThemeFinding, ThemeLook, ThemePreview, ThemeSection } from '../../types'
+import { blockName, optionName, ownerTokens, presetName, schemeName, settingName, themeName, tokenValue } from './catalog'
 import { devicesFor, firstDevice, type Device } from './frame'
 import ThemeFrame from './ThemeFrame.vue'
 import ThemeQr from './ThemeQr.vue'
-import { cleanLook, DENSITIES, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, type OwnerToken } from './themeLook'
+import SectionsPanel from './SectionsPanel.vue'
+import SettingField from './SettingField.vue'
+import { stockOf, type Stock } from './stock'
+import { cleanLook, DENSITIES, fullSections, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, type OwnerToken } from './themeLook'
+import WordsPanel from './WordsPanel.vue'
 
 const props = defineProps<{ channel: Channel }>()
 const route = useRoute()
@@ -42,7 +49,7 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
 // own is the look to keep: the scheme's own values and what the template's
 // page does not take here (theme.json owner_tokens) left out
 function own(d: ThemeDef, l: ThemeLook): ThemeLook {
-  const c = cleanLook(d, l)
+  const c = cleanLook(d, l, props.channel)
   const keep = ownerTokens(l.theme, props.channel)
   for (const k of Object.keys(c.tokens ?? {})) if (!keep.includes(k as OwnerToken)) delete c.tokens![k]
   if (c.tokens && !Object.keys(c.tokens).length) delete c.tokens
@@ -63,16 +70,24 @@ async function load() {
   ct.value = r.channels.find(c => c.channel === props.channel) ?? null
   draft.value = ct.value?.draft ?? null
 }
+// take a look to work on: its blocks all there, in the owner's order
+function take(l: ThemeLook) {
+  const c = clone(l)
+  const d = defOf(c.theme)
+  if (d) c.sections = fullSections(d, c, props.channel)
+  look.value = c
+}
 onMounted(async () => {
   try {
     await load()
     if (!ct.value) return
-    look.value = clone(ct.value.draft ?? ct.value.published)
+    take(ct.value.draft ?? ct.value.published)
     if (!def.value) { error.value = t('tm.ed.gone'); return }
     steps.push(clean()); syncSteps()
     ready = true
     void runCheck()
     preview.value = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
+    void loadStock()
   } catch (e) { error.value = (e as Error).message }
 })
 
@@ -116,13 +131,47 @@ onBeforeUnmount(() => { if (timer) void flush() })
 const steps = new Steps()
 const may = reactive({ undo: false, redo: false })
 function syncSteps() { may.undo = steps.canUndo; may.redo = steps.canRedo }
-function stepTo(l: ThemeLook | null) { if (l) { look.value = l; syncSteps() } }
+function stepTo(l: ThemeLook | null) { if (l) { take(l); syncSteps() } }
 
 // ---- the preview beside (sent each look as it changes) ----
 const devices = computed(() => devicesFor(props.channel))
 const device = ref<Device>(firstDevice(props.channel))
 const preview = ref<ThemePreview | null>(null)
 const frameTheme = computed(() => def.value && look.value ? storeThemeOf(def.value, look.value, props.channel) : null)
+
+// ---- tabs: the whole page, the blocks, the words ----
+const tab = ref<'whole' | 'blocks' | 'words'>('whole')
+const hasBlocks = computed(() => !!def.value?.sections?.length)
+const wordy = (type: string) => type === 'text' || type === 'textarea'
+const hasWords = computed(() => !!def.value && (def.value.settings.some(s => wordy(s.type)) || (def.value.sections ?? []).some(k => k.settings.some(s => wordy(s.type)))))
+// the block open on the left, shown in the preview
+const selected = ref('')
+const focus = computed(() => {
+  const s = tab.value !== 'whole' && look.value?.sections.find(x => x.id === selected.value)
+  return s && !s.off ? { id: s.id, label: blockName(look.value!.theme, s.type, s.id) } : null
+})
+function setSections(l: ThemeSection[]) { look.value!.sections = l }
+function setBlockSetting(i: number, id: string, v: unknown) {
+  const l = look.value!.sections.map(s => ({ ...s }))
+  l[i].settings = { ...(l[i].settings ?? {}), [id]: v }
+  look.value!.sections = l
+}
+// a block clicked in the preview opens on the left
+function picked(id: string) {
+  if (!look.value?.sections.some(s => s.id === id)) return
+  tab.value = 'blocks'
+  selected.value = id
+  void nextTick(() => document.querySelector(`[data-block="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+}
+// what the owner may pick for a block: what the page has (stock.ts)
+const stock = ref<Stock | null>(null)
+async function loadStock() {
+  if (!hasBlocks.value || !preview.value) return
+  const dine = props.channel === 'delivery' ? '' : `&service=dine_in`
+  try { stock.value = stockOf(await get<Storefront>(`/stores/${preview.value.slug}?channel=${props.channel}${dine}&lang=${locale.value}`), props.channel) } catch { /* the pickers stay empty */ }
+}
+// the words' languages window: this page's (a brand's page its own, filled once it is published)
+const wordsScope = computed(() => `theme/${props.channel}` + (brand ? `/${brand}` : ''))
 
 // ---- the owner's changes ----
 const tokens = computed(() => def.value && look.value ? tokensOf(def.value, look.value) : {})
@@ -149,8 +198,8 @@ function typedColour(k: OwnerToken, e: Event) {
   const v = (e.target as HTMLInputElement).value.trim()
   if (HEX.test(v)) setToken(k, v.toLowerCase())
 }
-const settingOf = (id: string) => String(look.value?.settings?.[id] ?? settingDefault(def.value!, id, props.channel))
-function setSetting(id: string, v: string) { look.value!.settings = { ...(look.value!.settings ?? {}), [id]: v } }
+const settingOf = (id: string) => look.value?.settings?.[id] ?? settingDefault(def.value!, id, props.channel)
+function setSetting(id: string, v: unknown) { look.value!.settings = { ...(look.value!.settings ?? {}), [id]: v } }
 // what of the owner's changes this template's page takes here
 const offered = computed(() => look.value ? ownerTokens(look.value.theme, props.channel) : [])
 const takes = (k: OwnerToken) => offered.value.includes(k)
@@ -202,7 +251,7 @@ async function discard() {
   try {
     await post(`${base}/discard${brandQ}`)
     await load()
-    look.value = clone(ct.value!.published)
+    take(ct.value!.published)
     savedAt.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
@@ -241,7 +290,16 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
 
     <div v-if="look && def" class="ted-body">
       <div class="card ted-side stack">
-        <div class="ox-tabs"><button class="on">{{ t('tm.ed.whole') }}</button></div>
+        <div class="ox-tabs" role="tablist">
+          <button role="tab" :class="{ on: tab === 'whole' }" :aria-selected="tab === 'whole'" data-tab="whole" @click="tab = 'whole'">{{ t('tm.ed.whole') }}</button>
+          <button v-if="hasBlocks" role="tab" :class="{ on: tab === 'blocks' }" :aria-selected="tab === 'blocks'" data-tab="blocks" @click="tab = 'blocks'">{{ t('tm.ed.blocks') }}</button>
+          <button v-if="hasWords" role="tab" :class="{ on: tab === 'words' }" :aria-selected="tab === 'words'" data-tab="words" @click="tab = 'words'">{{ t('tm.ed.words') }}</button>
+        </div>
+        <SectionsPanel v-if="tab === 'blocks' && hasBlocks" :def="def" :sections="look.sections" :channel="channel" :selected="selected" :stock="stock"
+          @change="setSections" @select="id => selected = id" />
+        <WordsPanel v-else-if="tab === 'words' && hasWords" :def="def" :look="look" :channel="channel" :base="`/merchant/branches/${bid}`" :scope="wordsScope"
+          :title="t('tm.wd.title', { channel: title })" @page="setSetting" @block="setBlockSetting" @show="id => selected = id" />
+        <template v-else>
         <p v-if="!offered.length" class="small muted note" style="margin:0" data-test="no-tokens">{{ t('tm.ed.no_tokens') }}</p>
         <section v-if="colours.length">
           <h3>{{ t('tm.ed.scheme') }}</h3>
@@ -285,23 +343,20 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
         </section>
         <section v-if="def.settings.length">
           <h3>{{ t('tm.ed.page') }}</h3>
-          <div v-for="s in def.settings" :key="s.id" class="setting" :data-setting="s.id">
-            <div class="small muted" style="margin-bottom:6px">{{ settingName(def.key, s.id) }}</div>
-            <div class="seg wrap">
-              <button v-for="o in s.options" :key="o" :class="{ on: settingOf(s.id) === o }" :data-option="o" @click="setSetting(s.id, o)">{{ optionName(def.key, s.id, o) }}</button>
-            </div>
-          </div>
+          <SettingField v-for="s in def.settings" :key="s.id" :setting="s" :value="settingOf(s.id)" :name="settingName(def.key, s.id)"
+            :option="o => optionName(look!.theme, s.id, o)" :stock="stock" @set="v => setSetting(s.id, v)" />
         </section>
         <p class="small muted" style="margin:0">{{ t('tm.ed.pics') }}
           <router-link :to="{ path: '/merchant/settings', hash: '#set-pictures' }">{{ t('tm.ed.pics_go') }} ›</router-link></p>
         <p class="small muted note" style="margin:0">{{ t('tm.ed.rules') }}</p>
+        </template>
       </div>
 
       <div class="ted-stage">
         <p class="small muted" style="margin:0 0 8px" data-test="guests-see">
           {{ live ? t('tm.ed.live') : t('tm.ed.guests_see', { name: themeName(ct!.published.theme), scheme: schemeName(ct!.published.theme, ct!.published.preset, channel) }) }}
           {{ t('tm.ed.frame') }}</p>
-        <ThemeFrame :preview="preview" :theme="frameTheme" :device="device" />
+        <ThemeFrame :preview="preview" :theme="frameTheme" :device="device" :focus="hasBlocks ? focus : undefined" @section="picked" />
       </div>
     </div>
 
@@ -361,7 +416,6 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
 .find.bad, .bad-text { color: var(--bad, #b42318); }
 .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-inline-end: 4px; vertical-align: -1px; }
 .chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-family: ui-monospace, monospace; }
-.setting { margin-bottom: 10px; }
 input[type=range] { width: 100%; }
 .note { background: #fdf6e3; border-radius: 8px; padding: 8px 10px; }
 .modal-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); display: flex; align-items: center; justify-content: center; z-index: 300; padding: 16px; }

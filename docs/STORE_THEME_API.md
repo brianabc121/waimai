@@ -1,8 +1,8 @@
 # 店铺模板接口规范（模板接口 v1）· v1.0
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
-> 还没做：装修页的“区块”“文字”两个标签（第二批中③下，现在区块只能用接口改）；颜色设置 `color`；测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）
+> 还没做：颜色设置 `color`；测试店数据、`make theme-dev`、渲染测试和截图墙（第三批）
 
 **这份文档给谁看**：写店铺模板的人和 AI（Claude、codex）。写模板只需要看这一份，加上 SDK 的类型文件和入门模板 `web/src/themes/starter/`。为什么这样分层、审核怎么做，看 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md)。
 
@@ -173,7 +173,7 @@ const title = computed(() => String(props.section.settings.title || '') || t('st
 ```
 
 - `section` 是 `{id, type, settings}`：`type` 是种类；`id` 分开同一种的几个（`hello`、`hello-2`）；`settings` 是这一个的设置，没设的是默认值。
-- **一个组件一个根元素**：平台在根上加 `data-hm-section="<id>"`，装修页预览点区块时滚到这里。
+- **一个组件一个根元素**：平台在根上加 `data-hm-section="<id>"`：装修页开着哪个区块，预览就滚到这里、框住它；店主在预览里点它，左边就展开它的设置。
 - 店主写的字（`text`、`textarea`）**空着 = 用模板自己的话**（上面的 `|| t(...)`、`|| store.intro`）；不空的已经是顾客语言的译文（平台自动翻译，店主也能在“多语言”里改；顾客点“看原文”时是原文）。
 - `items` 用 `useCatalog().pick(ids)`、`category` 用 `useCatalog().category(id)`、`media` 在 `useMedia()` 里按 `id` 找；拿到的是空（商品下架、分类删了、图删了）时要有退路，例如“店长推荐”换成卖得最多的。
 - 一个区块里没东西可显示就整个不画（`v-if`），不留空标题。
