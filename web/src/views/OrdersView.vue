@@ -1001,6 +1001,7 @@ const guideCard = computed(() => {
                       <div class="detail-line-name">
                         <span v-if="baskets(selected)" class="tag info">{{ t('basket_short', { n: it.basket }) }}</span>
                         <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+                        <span v-if="it.code" class="detail-line-code" data-testid="line-code">{{ it.code }}</span>
                         <b>{{ it.name }}</b>
                         <span v-if="it.name_en && it.name_en !== it.name" class="detail-line-en">{{ it.name_en }}</span>
                         <span v-if="unmatchedLine(selected, it)" class="tag bad" data-testid="line-unmatched">{{ t('oa.p.o.tag') }}</span>
@@ -1337,6 +1338,10 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-line-main { min-width: 0; }
 .detail-line-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .detail-line-name b { font-size: 14.5px; font-weight: 750; }
+/* the item's code before its name, as staff type it in 外卖下单 (brian 2026-12-20) */
+.detail-line-code { flex: none; align-self: center; padding: 0 5px; border-radius: 4px; background: #f7e9e3; color: var(--detail-accent);
+  font-size: 12px; font-weight: 750; line-height: 18px; font-variant-numeric: tabular-nums; }
+.voidline .detail-line-code { background: #f1ebe3; color: #a3958a; }
 .detail-line-en { font-size: 12px; color: var(--detail-muted); }
 .detail-line-opts { margin-block-start: 2px; }
 .detail-line-state { display: inline-block; margin-block-start: 4px; padding: 0 5px; border-radius: 4px; background: #f1ebe3; color: #6b5d53; font-size: 11px; font-weight: 700; line-height: 17px; }
