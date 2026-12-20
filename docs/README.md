@@ -166,6 +166,7 @@
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
 | [FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md) | 商家动态和附近广场（店铺动态、顾客发言和晒单、个人主页隐私、审核防刷屏） | **已落实** | #206、#210、#214、#216 | 后来改过：所有国家默认开放顾客发言，没下过单也能发，前 3 条先审（PR #247）；按城市看改成看城市中心 100 公里内，见 [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)；广场分成动态、新闻、二手闲置、求职招聘几个频道（PR #244、#252）；电脑版见 [PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md) |
+| [PROFILE_MOMENTS_DESIGN.md](PROFILE_MOMENTS_DESIGN.md) | 点头像看资料和动态：资料卡、朋友圈样子的个人主页、粉丝群的群主页和群动态（群专享、精华）、商家点顾客头像看社区资料和动态 | **只有方案** | 方案 PR 见本行所在 PR | 落实时会改：个人主页样子（[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md) 第 9 节）、粉丝群里点头像和群资料（[CUSTOMER_GROUP_DESIGN.md](CUSTOMER_GROUP_DESIGN.md) 第 6.3、8.6、9.3 节）；效果图在 docs/mockups/profile-moments-screens/ |
 | [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md) | 广场、二手、招聘按“城市附近 100 公里”看（自动合并附近城市、后台设中心和半径） | **已落实** | #250、#251 |  |
 | [PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md) | 广场电脑版（大窗口、招聘左列表右详情、新闻两栏、返回不丢位置） | **已落实** | #259、#261、#268、#269 | 后来改过：2026-12-16 去掉左侧栏，频道放顶上（brian 选方向 A，PR #445；效果图在 docs/mockups/plaza-simple-screens/） |
 | [NEWS_DESIGN.md](NEWS_DESIGN.md) | 新闻页（平台编辑采集发布、评论点赞、转发、推送、今日要闻） | **已落实** | #249、#252、#253、#255 | 还没做：推送要配好 VAPID 推送密钥才会发 |

@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>点头像看资料和动态 · 效果图</title>
+<link rel="stylesheet" href="desk.css" />
+<link rel="stylesheet" href="pm.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 点头像看资料和动态（docs/PROFILE_MOMENTS_DESIGN.md）· 效果图原型。?s=1..9 每一张图。
+// 示意的门店：马卡蒂小馆（菲律宾，比索 ₱），粉丝群“马卡蒂小馆粉丝福利群”。昵称、动态、数字都是示意。现在 12:37。
+const P = n => `../../../web/public/demo/${n}.jpg`
+const bg = n => `style="background-image:url(${P(n)})"`
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  bolt: (s = 14) => sv('<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>', s, 2),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 2),
+  gear: (s = 14) => sv('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  smile: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8h.01M15 9.8h.01" stroke-width="2.4"/>', s, 1.8),
+  clip: (s = 22) => sv('<path d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.3-8.3a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.5-7.5"/>', s, 1.8),
+  mic: (s = 22) => sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', s, 1.9),
+  plus: (s = 22) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', s, 1.8),
+  ticks: (s = 14) => sv('<path d="M2 12.5l4 4L14 8.5M10 16.5l1 0L22 8.5"/>', s, 2),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  menu: (s = 22) => sv('<path d="M4 7h16M4 12h16M4 17h16"/>', s, 2.2),
+  user: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>', s, 2),
+  chev: (s = 12) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.6),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  lock: (s = 26) => sv('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', s, 1.8),
+  store: (s = 20) => sv('<path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v8h13v-8"/>', s, 1.8),
+  bag: (s = 20) => sv('<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s, 1.8),
+  mute: (s = 20) => sv('<path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8"/><path d="M10 20a2 2 0 0 0 4 0M3 3l18 18"/>', s, 1.8),
+  share: (s = 18) => sv('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/>', s, 1.9),
+  heart: (s = 13) => sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', s, 2),
+  cmt: (s = 13) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 2),
+  shield: (s = 18) => sv('<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>', s, 1.9),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const mk = (n, x, y, g = true) => `<i class="mk ${g ? 'g' : ''}" style="left:${x}px;top:${y}px">${n}</i>`
+const legend = (items, w = 360, title = '说明') => `<div class="legend" style="width:${w}px"><h3>${title}</h3>${items.map(([n, t, p]) => `<div class="it"><i class="mk g">${n}</i><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>`
+
+// ---------- 人 ----------
+const U = {
+  maria: { name: 'Maria 爱吃辣', c: '#7a4a8c', l: 'M', city: '马尼拉', sign: '辣不怕，只怕不够辣 🌶', n: 12 },
+  jie: { name: '阿杰', c: '#2f6b4f', l: '杰', city: '马卡蒂', n: 0 },
+  lina: { name: 'Lina', c: '#b5532a', l: 'L' },
+  me: { name: '我', c: '#3b5b8c', l: '我' },
+  chen: { name: '小陈的饭盒', c: '#c06a2b', l: '饭' },
+}
+const av = (u, cls = '') => `<span class="av ${cls}" style="background:${u.c}">${u.l}</span>`
+const bav = (cls = '', g = true, dot = false) => `<span class="bav ${cls}">马${g ? '<i class="g">群</i>' : ''}${dot ? '<i class="dot"></i>' : ''}</span>`
+const badgeM = '<span class="mbadge">商家</span>'
+const sbarC = (cls = 'qibao') => `<div class="cbar-s ${cls}"><span>12:37</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const cphone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+
+// ---------- 顾客：粉丝群聊天 ----------
+const gHead = (o = {}) => `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span>${bav(o.ring ? 'ring' : '', true, o.dot)}
+  <span class="t"><b>马卡蒂小馆粉丝福利群</b><small>128 人 · 下过单的顾客可以说话</small></span><span class="ic">${I.dots(20)}</span></div>
+  <div class="gnotice"><b>📢 公告</b><span>周五新品试吃，群友先尝；接龙报名送小菜一份</span></div>`
+const gMsgs = (o = {}) => `<div class="gchat" ${o.top ? 'style="justify-content:flex-start"' : ''}>
+  <span class="gday">今天</span>
+  <div class="gm">${bav(o.ringStaff ? 'ring' : '', false)}<div><span class="nm">马卡蒂小馆 · 小林${badgeM}<span class="stag">店员</span></span><span class="bb">大家中午好～今天卤肉饭加量不加价！</span></div></div>
+  <div class="gm">${av(U.maria, o.ringMaria ? 'ring' : '')}<div><span class="nm">Maria 爱吃辣</span><span class="ph" ${bg('braised-pork-rice')}></span></div></div>
+  ${o.ping ? `<div class="gping"><span class="th" ${bg('beef-noodle-soup')}></span><div><b>📌 马卡蒂小馆发了群动态</b><small>周五新品试吃，群友先尝…</small></div><span class="go">看看 ›</span></div>` : ''}
+  <div class="gm">${av(U.jie, o.ringJie ? 'ring' : '')}<div><span class="nm">阿杰</span><span class="bb">周五试吃几点开始呀？</span></div></div>
+  <div class="gm me">${av(U.me)}<div><span class="bb">我也想去！</span></div></div>
+  </div>
+  <div class="gbox"><span class="ic">${I.smile(22)}</span><span class="in">说点什么…</span><span class="ic">${I.plus(22)}</span></div>`
+const groupChat = (o = {}) => `${gHead(o)}${gMsgs(o)}`
+
+// 群友资料卡
+const thumbs4 = (big = false) => `<span class="th" ${bg('braised-pork-rice')}></span><span class="th txt">有人知道马卡蒂附近哪家奶茶不太甜？</span><span class="th" ${bg('fried-combo')}></span><span class="th" ${bg('beef-noodle-soup')}><i class="pl">▶</i></span>`
+const personSheet = (kind = 'open') => kind === 'open'
+  ? `<div class="mask"></div><div class="sheet"><span class="grip"></span>
+    <div class="who2">${av(U.maria)}<div><b>Maria 爱吃辣</b><div class="l"><span>📍 马尼拉</span><span>· 粉丝群群友</span></div></div><span class="x">×</span></div>
+    <div class="sign">“辣不怕，只怕不够辣 🌶”</div>
+    <div class="strip"><span class="lb">TA 的动态<small>12 条</small></span>${thumbs4()}<span class="more">›</span></div>
+    <span class="cbtn pri">看 TA 的主页</span>
+    <div class="minor"><span>不看 TA 的消息</span><span>举报</span><span class="bad">拉黑</span></div>
+    <div class="nonote">顾客之间不能私聊、加好友，也看不到对方手机号</div></div>`
+  : `<div class="mask"></div><div class="sheet"><span class="grip"></span>
+    <div class="who2">${av(U.jie)}<div><b>阿杰</b><div class="l"><span>粉丝群群友</span></div></div><span class="x">×</span></div>
+    <div class="locked">${I.lock(30)}<b style="color:#5b4638">TA 没有公开主页</b><span style="font-size:12.5px">TA 把主页设成了“仅自己”</span></div>
+    <div class="minor"><span>不看 TA 的消息</span><span>举报</span><span class="bad">拉黑</span></div>
+    <div class="nonote">设成“最近 30 天”的，卡上和主页只有 30 天内的动态</div></div>`
+
+// 个人主页（朋友圈相册）
+const album = () => `${sbarC('onimg')}<div class="album">
+  <div class="cover" ${bg('bubble-milk-tea')}><span class="bk">${I.back(24)}</span><span class="mr">${I.dots(22)}</span><span class="nmrow">Maria 爱吃辣</span><span class="bigav" style="background:${U.maria.c}">M</span></div>
+  <div class="asign">辣不怕，只怕不够辣 🌶 · 📍 马尼拉</div>
+  <div class="astats"><span><b>12</b>动态</span><span><b>86</b>获赞</span></div>
+  <div class="atabs"><span class="on">动态</span><span>二手闲置</span></div>
+  <div class="tl">
+    <div class="day"><div class="dd w">今天</div><div class="its">
+      <div class="it"><span class="pic" ${bg('braised-pork-rice')}></span><div><span class="tx"><span class="tg2">晒 · 马卡蒂小馆</span>今天卤肉饭加量了！肉比上周多一倍 😋</span><span class="n">共 1 张</span></div></div></div></div>
+    <div class="day"><div class="dd w">昨天</div><div class="its">
+      <div class="it textonly"><span class="tx">有人知道马卡蒂附近哪家奶茶不太甜吗？求推荐～</span></div></div></div>
+    <div class="day"><div class="dd"><b>18</b><small>12月</small></div><div class="its">
+      <div class="it"><span class="pic q"><i ${bg('chicken-cutlet')}></i><i ${bg('popcorn-chicken')}></i><i ${bg('sweet-potato-fries')}></i><i ${bg('iced-lemon-tea')}></i></span><div><span class="tx">周末和朋友去 BGC 吃了一圈，这家的炸鸡排是我心中第一</span><span class="n">共 6 张</span></div></div>
+      <div class="it"><span class="pic" ${bg('beef-noodle-soup')}><i class="pl">▶</i></span><div><span class="tx">牛肉面的汤底熬了 8 小时，看这个颜色就知道</span><span class="n">视频 0:24</span></div></div></div></div>
+    <div class="day"><div class="dd"><b>12</b><small>12月</small></div><div class="its">
+      <div class="it"><span class="pic" ${bg('bubble-milk-tea')}></span><div><span class="tx">第二杯半价，冲！</span></div></div></div></div>
+  </div></div>`
+
+// ---------- 第 1 张：总图 ----------
+const DEST = [
+  ['群友资料卡 → 个人主页', '顾客点别的顾客。卡上有最近 4 条动态，再点进朋友圈相册样子的主页。', () => cphone(groupChat({ top: true, ringMaria: true }) + personSheet('open')), [
+    ['c', '粉丝群里点群友的头像或名字', 1], ['c', '点自己的头像（多“编辑资料”“隐私设置”）', 1], ['', '广场、动态详情、评论里点顾客：直接进主页（不变）']]],
+  ['店铺资料卡 → 店铺动态', '顾客点店铺。进店点单、私聊、看动态、进粉丝群都在卡上。', () => cphone(groupChat({ top: true, ringStaff: true }) + storeSheet()), [
+    ['c', '粉丝群里点店员头像（现在是直接进私聊）'], ['c', '和店铺聊天时点店铺的气泡头像', 1], ['c', '会话资料页多一行“店铺动态”', 1], ['', '广场里点店铺：直接进店铺动态（不变）']]],
+  ['群主页（群动态）', '群头像、介绍、公告、进行中的福利，下面朋友圈样子的群动态，还有照片、晒单。', () => cphone(groupHome('top'), '', 'lt'), [
+    ['c', '粉丝群标题栏点群头像或群名（标题栏新加群头像）', 1], ['c', '群里“店铺发了群动态”的提醒卡片', 1], ['c', '没进群的人：进群页只看到预览'], ['m', '商家客户群：点标题栏群头像、右栏群卡 → 右栏“群动态”', 1]]],
+  ['商家看的顾客资料卡 → 全部动态', '店里知道的 + 顾客公开的社区资料和动态 + 和本店有关的；看全部从右边拉出抽屉。', () => `<div style="zoom:.74;margin-top:12px">${deskPop(true)}</div>`, [
+    ['m', '客户消息：标题栏头像和名字、右栏顾客卡头像', 1], ['m', '客户群：群友头像和名字、成员列表', 1], ['m', '骑手会话（只读）：顾客头像', 1], ['m', '订单详情：“联系顾客”旁的顾客名字', 1]]],
+  ['官方卡、骑手卡（没有动态）', '官方和骑手不是社区用户：只有身份、防骗提示和正在送的单。', () => cphone(supportChat() + officialSheet()), [
+    ['c', '平台客服：点客服头像 → 官方卡（防骗提示、公告、新闻）', 1], ['c', '骑手会话：点骑手头像 → 骑手卡（名字、照片、正在送的单）', 1]]],
+]
+const s1 = () => board('一张图看懂：每个头像点了打开什么', '点头像先出一张资料卡（手机从底部弹出、电脑贴着头像弹出），卡上能看到最近几条动态，想看全部再点进去。红点是顾客端的入口，蓝点是商家后台的入口，绿色“新”是现在点不了、这次新加的。',
+  `<div class="map">${DEST.map(([t, w, shot, from], i) => `<div class="dest"><h3><i class="mk">${i + 1}</i>${t}</h3><p class="what">${w}</p>
+    <div class="shot2">${i === 3 ? shot() : `<div class="minip">${shot()}</div>`}</div>
+    <div class="from"><h4>从哪里点进来</h4>${from.map(([k, x, n]) => `<span class="${k}">${x}${n ? '<b class="new">新</b>' : ''}</span>`).join('')}</div></div>`).join('')}</div>
+  <div class="legend2"><span><i style="background:#a02c20"></i>顾客端</span><span><i style="background:#2456b3"></i>商家后台</span><span><i style="background:#c9b7a3"></i>不变</span><span>消息列表、客户消息列表、客户群列表里的头像：还是打开会话，不变</span></div>`)
+
+// ---------- 第 2 张：群友资料卡、个人主页 ----------
+const s2 = () => board('顾客：群里点群友头像 → 资料卡 → 朋友圈样子的个人主页', '资料卡上的东西都是对方主页本来就公开的，群友不会因为在同一个群多看到什么。主页照微信“个人相册”：封面、头像、签名，下面按日期排，点一条打开现在的动态详情（点赞、评论、同款都在那里）。',
+  `<div class="phones">
+  ${cphone(groupChat({ top: true, ringMaria: true }) + personSheet('open'), '<b>① 资料卡</b>：头像、昵称、城市（对方开了才有）、签名、最近 4 条动态（有图显示图，视频带 ▶，纯文字是灰块）。下面“不看 TA 的消息 · 举报 · 拉黑”。<b>没有私聊、加好友</b>')}
+  ${cphone(album(), '<b>② 个人主页</b>：封面 + 头像 + 签名；时间线左边大字日期，右边一张图（多张拼田字格）和两行字；晒单带“晒 · 店名”。电脑版：左边资料卡，右边这条时间线', 'dk')}
+  ${cphone(groupChat({ top: true, ringJie: true }) + personSheet('self'), '<b>③ 主页设成“仅自己”</b>：只有头像、昵称和“TA 没有公开主页”。“最近 30 天”的只显示 30 天内的。拉黑了的一方看到的也是这样，不告诉他被拉黑')}
+  </div>`)
+
+// ---------- 第 3 张：群主页 ----------
+const ghTop = () => `<div class="ghcover" ${bg('fried-combo')}><span class="bk">${I.back(24)}</span><span class="mr">${I.dots(22)}</span></div>
+  <div class="ghcard"><div class="top">${bav()}<div><b>马卡蒂小馆粉丝福利群</b><small>128 人 · 下过单的顾客可以说话</small></div></div>
+    <div class="intro">马卡蒂小馆的老朋友都在这。每周五新品<em>群友先尝</em>，群专享券不定时发，订单问题请私聊店铺。</div>
+    <div class="ghbtns"><span class="pri">进入群聊</span><span>分享群</span><span>私聊店铺</span></div></div>
+  <div class="ghnote"><b>📢 公告</b><span>周五新品试吃，群友先尝；接龙报名送小菜一份。12/25 休息一天。</span></div>
+  <div class="ghlive"><div class="lv cp"><i>限时抢券</i><b>满 ₱300 减 ₱40</b><span>还剩 2 小时</span></div><div class="lv vt"><i>投票</i><b>下周新品选哪个</b><span>36 人投了</span></div><div class="lv rl"><i>预订接龙</i><b>周五试吃 · 牛肉面</b><span>明天 11:00 截止</span></div></div>`
+const ghTabs = () => `<div class="ghtabs"><span class="on">动态<b>18</b></span><span>照片<b>240</b></span><span>晒单<b>9</b></span></div>`
+const moGroupPost = (acts = true) => `<div class="mo">${bav('', false)}<div><div class="nm brand">马卡蒂小馆 · 小林${badgeM}<i class="tag ex">群专享</i><i class="tag pin">置顶</i></div>
+  <div class="body">周五新品试吃！台式牛肉面，群友先尝，接龙报名送小菜一份 🍜</div>
+  <div class="grid"><i ${bg('beef-noodle-soup')}></i><i ${bg('bento')}></i><i ${bg('iced-lemon-tea')}></i></div>
+  <div class="foot">2 小时前${acts ? `<span class="acts"><span>${I.heart()}赞</span><span>${I.cmt()}评论</span></span>` : ''}<span class="dots" style="${acts ? 'margin-left:0' : ''}">··</span></div>
+  <div class="lc"><div class="lk">♥ Maria 爱吃辣，阿杰，Lina 等 12 人</div><div class="cm"><b>Maria 爱吃辣</b>：我要两份！</div><div class="cm"><b class="br">马卡蒂小馆</b> 回复 <b>Maria 爱吃辣</b>：给你留着～</div></div></div></div>`
+const groupHome = (part) => part === 'top'
+  ? `${sbarC('onimg')}<div class="gh">${ghTop()}${ghTabs()}<div class="feed">${moGroupPost()}</div></div>`
+  : `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span><span class="t"><b>马卡蒂小馆粉丝福利群</b><small>群主页</small></span><span class="ic">${I.dots(20)}</span></div>
+  <div class="gh">${ghTabs()}<div class="feed">
+  <div class="mo">${av(U.maria)}<div><div class="nm">Maria 爱吃辣<i class="tag pk">精华</i></div><div class="via">小林 设为精华 · 来自群聊 12-18</div>
+    <div class="body">第一次吃到这么好吃的鸡排饭，强烈推荐给群友！</div><span class="one" ${bg('chicken-cutlet')}></span>
+    <div class="foot">12-18<span class="dots">··</span></div><div class="lc"><div class="lk">♥ 阿杰，Lina 等 8 人</div></div></div></div>
+  <div class="mo">${bav('', false)}<div><div class="nm brand">马卡蒂小馆 · 小林${badgeM}<i class="tag pk">精华</i></div><div class="via">投票结果 · 来自群聊 12-15</div>
+    <div class="body">下周新品大家选好了，周五开始试吃：</div>
+    <div class="vote"><div class="o"><i style="width:58%"></i><span>台式牛肉面</span><b>58%</b></div><div class="o"><i style="width:30%"></i><span>麻辣香锅</span><b>30%</b></div><div class="o"><i style="width:12%"></i><span>咖喱鸡饭</span><b>12%</b></div></div>
+    <div class="foot">12-15<span class="dots">··</span></div></div></div>
+  <div class="mo">${bav('', false)}<div><div class="nm brand">马卡蒂小馆${badgeM}</div>
+    <div class="body">圣诞节营业时间：12/24 照常，12/25 休息一天，祝大家节日快乐 🎄</div><span class="one" ${bg('bento')}></span>
+    <div class="foot">12-14 · 公开动态<span class="dots">··</span></div></div></div>
+  </div></div>`
+const joinPreview = () => `${sbarC()}<div class="jp"><div class="jph qibao">${bav()}<b>马卡蒂小馆粉丝福利群</b><small>128 人 · 下过单的顾客可以说话</small></div>
+  <div class="jpb">
+    <div class="jcard2"><span style="color:#5b4638">马卡蒂小馆的老朋友都在这。每周五新品群友先尝，群专享券不定时发。</span><span style="color:var(--red);font-weight:700">🎁 进群礼：₱30 无门槛券</span></div>
+    <div class="jcard2"><h5>店铺最近的动态<small>公开的</small></h5>
+      <div class="mini"><span class="th" ${bg('bento')}></span><span class="tx">圣诞节营业时间：12/24 照常，12/25 休息一天</span></div>
+      <div class="mini"><span class="th" ${bg('popcorn-chicken')}></span><span class="tx">盐酥鸡回来了！每天限量 50 份</span></div>
+      <div class="mini"><span class="th" ${bg('bubble-milk-tea')}></span><span class="tx">新口味黑糖珍珠奶茶上架</span></div></div>
+    <div class="lockrow">${I.lock(22)}<span>进群后能看 <b>6 条群专享动态</b>和 <b>12 条精华</b>，现在有 <b>3 个福利</b>进行中</span></div>
+  </div>
+  <div class="jfoot2"><span class="cbtn pri">加入粉丝群</span><div class="nonote">进群后用你的社区昵称和头像，不显示手机号</div></div></div>`
+const s3 = () => board('顾客：群聊点群头像 → 群主页和群动态', '群聊会被刷走，群主页留着：公告、进行中的福利、朋友圈样子的群动态（店铺发的群专享、品牌公开动态、店员挑的精华），群友能点赞评论。“照片”是群里的图片和视频，“晒单”是顾客在广场晒这个品牌的。',
+  `<div class="phones">
+  ${cphone(groupChat({ ring: true, dot: true, ping: true }), '<b>① 入口</b>：标题栏左边加群头像（有新群动态带小红点），点群头像或群名进群主页；右上角三个点是群设置。店铺发群动态时群里出一张提醒卡片')}
+  ${cphone(groupHome('top'), '<b>② 群主页</b>：封面、群名、介绍、进入群聊/分享群/私聊店铺；公告；进行中的福利（点了跳到群聊那条）；群动态像朋友圈，赞和评论在灰色块里', 'lt')}
+  ${cphone(groupHome('more'), '<b>③ 往下翻</b>：精华（群友的话带“精华”和“谁设的”，本人可以不同意）、投票结果精华、品牌公开动态。<b>新进群的人群动态全部能看</b>，聊天照片仍只看 3 天')}
+  ${cphone(joinPreview(), '<b>④ 没进群的人</b>（分享链接、进群页）：只看到最近 3 条公开动态和“进群后能看 6 条群专享、12 条精华”。群专享永远不进广场、店铺页和搜索引擎')}
+  </div>`)
+
+// ---------- 第 4 张：店铺卡、会话资料、官方卡 ----------
+const storeSheet = () => `<div class="mask"></div><div class="sheet"><span class="grip"></span>
+  <div class="who2">${bav('', false)}<div><b>马卡蒂小馆${badgeM}</b><div class="l"><span class="stars">★ 4.8</span><span>·</span><span class="open">营业中</span><span>· 1.2 km · 外卖 / 自取</span></div></div><span class="x">×</span></div>
+  <div class="strip"><span class="lb">店铺动态<small>23 条</small></span><span class="th" ${bg('beef-noodle-soup')}></span><span class="th" ${bg('bento')}></span><span class="th" ${bg('popcorn-chicken')}></span><span class="th" ${bg('bubble-milk-tea')}></span><span class="more">›</span></div>
+  <div class="ingroup">${bav()}<span>你在“马卡蒂小馆粉丝福利群”里</span><span class="go">群主页 ›</span></div>
+  <div class="cbtns"><span class="cbtn pri">${I.bag(18)}进店点单</span><span class="cbtn">私聊店铺</span></div>
+  <div class="nonote">店员的名字只在群里的气泡上显示，卡上只说店</div></div>`
+const aboutPage = () => `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span><span class="t"><b>聊天资料</b></span></div>
+  <div class="about"><div class="abtop">${bav('', false)}<b>马卡蒂小馆${badgeM}</b><small><span style="color:var(--ok)">● 店员在线</span> · 营业中 10:00–22:00</small>
+    <div class="abbtn"><span>${I.store()}进店</span><span>${I.bag()}订单</span><span>${I.search(20)}搜索</span><span>${I.mute()}免打扰</span></div></div>
+  <div class="absec hl"><h5>店铺动态<span class="newtag">新</span><small>23 条 ›</small></h5><div class="strip"><span class="th" ${bg('beef-noodle-soup')}></span><span class="th" ${bg('bento')}></span><span class="th" ${bg('popcorn-chicken')}></span><span class="th" ${bg('bubble-milk-tea')}></span><span class="th txt">12/25 休息一天，祝大家节日快乐</span></div></div>
+  <div class="absec"><h5>图片、链接和卡片<small>15 ›</small></h5><div class="strip"><span class="th" ${bg('braised-pork-rice')}></span><span class="th" ${bg('chicken-cutlet')}></span><span class="th" ${bg('iced-lemon-tea')}></span></div></div>
+  <div class="absec"><h5>我在本店的订单<small>全部 8 单 ›</small></h5><div class="row"><span>#MAK000012 · 今天</span><span style="color:#8a5a12">已打包</span></div><div class="row"><span>#MAK000008 · 12-18</span><span style="color:var(--ok)">已送达</span></div></div>
+  </div>`
+const supportChat = () => `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span><span class="av" style="background:#d9480f;width:34px;height:34px;border-radius:9px">河</span><span class="t"><b>河马点餐客服<span class="obadge">✓ 官方</span></b><small>平均 3 分钟内回复</small></span></div>
+  <div class="gchat" style="justify-content:flex-start"><span class="gday">今天</span><div class="gm"><span class="av ring" style="background:#d9480f;border-radius:9px">河</span><div><span class="nm">河马点餐客服<span class="obadge">✓ 官方</span></span><span class="bb">您好，这里是河马点餐官方客服，请问有什么可以帮您？</span></div></div>
+  <div class="gm me">${av(U.me)}<div><span class="bb">我的退款什么时候到？</span></div></div></div>
+  <div class="gbox"><span class="ic">${I.smile(22)}</span><span class="in">说点什么…</span><span class="ic">${I.plus(22)}</span></div>`
+const officialSheet = () => `<div class="mask"></div><div class="sheet"><span class="grip"></span>
+  <div class="who2"><span class="bav" style="background:#d9480f">河</span><div><b>河马点餐客服<span class="obadge">✓ 官方</span></b><div class="l"><span>平台客服 · 每天 8:00–24:00</span></div></div><span class="x">×</span></div>
+  <div class="ingroup" style="background:#eef4ff;border-color:#c6d8fb;color:#1d3f7a">${I.shield()}<span>官方客服<b>不会</b>向你要密码、验证码，也不会让你转账到个人账户</span></div>
+  <div class="cbtns"><span class="cbtn">平台公告</span><span class="cbtn">新闻</span></div>
+  <div class="nonote">官方和骑手不是社区用户，没有动态。骑手卡：名字、照片、正在送的单</div></div>`
+const s4 = () => board('顾客：点店员、店铺、官方的头像', '店铺资料卡把“进店点单、私聊、看动态、进粉丝群”放在一起；群里点店员头像不再直接跳私聊。和店铺的会话资料页多一行“店铺动态”。官方和骑手只有身份卡，没有动态。',
+  `<div class="phones">
+  ${cphone(groupChat({ top: true, ringStaff: true }) + storeSheet(), '<b>① 店铺资料卡</b>：群里点店员头像、和店铺聊天时点店铺的气泡头像。评分、营业中、距离；最近 4 条店铺动态，点了进店铺页的“动态”；在不在粉丝群；进店点单、私聊店铺')}
+  ${cphone(aboutPage(), '<b>② 会话资料页</b>（点聊天标题栏名字，现在就有）多一行“店铺动态”，红框是新加的')}
+  ${cphone(supportChat() + officialSheet(), '<b>③ 官方卡</b>：平台客服头像点了出官方标识和防骗提示，平台公告、新闻两个入口。骑手卡同样只有名字、照片和正在送的单')}
+  </div>`)
+
+// ---------- 商家后台外框（照搬客户消息页效果图） ----------
+const C = {
+  chen: { name: '陈小姐', tail: '4567', color: '#b5532a', online: true, time: '12:36', last: '<span class="me">你：</span>好的陈小姐，已经帮您改好地址，骑手到楼下会打给您', chips: [['ord', 'MAK000012', '已打包'], ['hand', '小林处理中']] },
+  g33: { name: '', tail: '4433', color: '#2f6b4f', online: true, time: '12:35', last: '请问今天还有卤肉饭吗？', unread: 1 },
+  maria: { name: 'Maria', tail: '6621', color: '#7a4a8c', online: false, time: '12:30', last: '<span class="me">小河马：</span>好的，已经帮您记下，下次会放保温袋', unread: 2, chips: [['bot', '助手接待中']] },
+  g71: { name: '', tail: '9171', color: '#3b5b8c', online: false, time: '11:52', last: '地址是 Trump Tower 4001 一楼大堂，到了打我电话就行', unread: 1, chips: [['ord', 'MAK000011', '配送中'], ['need', '需求待处理']] },
+  wang: { name: '王先生', tail: '3080', color: '#9a6a1c', online: false, time: '昨天', last: '[图片]', chips: [['ord', 'MAK000009', '已送达', true]] },
+  g12: { name: '', tail: '7712', color: '#a8456b', online: false, time: '12-18', last: '<span class="me">你：</span>不客气，欢迎下次再来～' },
+  jun: { name: 'Jun', tail: '2290', color: '#4f6b7a', online: false, time: '12-17', last: '可以开发票吗？' },
+}
+const ORDER = ['chen', 'g33', 'maria', 'g71', 'wang', 'g12', 'jun']
+const avaTxt = c => c.name ? c.name[0] : c.tail.slice(-2)
+const ava = (c, extra = '') => `<span class="ava ${c.name ? '' : 'dg'} ${extra}" style="background:${c.color}">${avaTxt(c)}${c.online ? '<i class="on"></i>' : ''}</span>`
+const nameOf = c => c.name ? `${c.name}<small>尾号 ${c.tail}</small>` : `尾号 ${c.tail}`
+const chip = ([k, a, b, done]) => k === 'ord' ? `<span class="chip ord ${done ? 'done' : ''}"><i class="dot"></i><b>#${a}</b>${b}</span>` : `<span class="chip ${k}">${a}</span>`
+const row = (id, on) => {
+  const c = C[id]
+  return `<div class="crow ${on ? 'on' : ''} ${c.unread ? 'unread' : ''}">${ava(c)}<div style="min-width:0">
+    <div class="cr1"><span class="nm">${nameOf(c)}</span><time>${c.time}</time></div>
+    <div class="cr2"><span class="last">${c.last}</span>${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</div>
+    ${c.chips ? `<div class="cr3">${c.chips.map(chip).join('')}</div>` : ''}</div></div>`
+}
+const tabs = (list, on = 0) => `<div class="tabs">${list.map(([t, n, c], i) => `<span class="${i === on ? 'on' : ''}">${t}${n ? `<b class="${c || ''}">${n}</b>` : ''}</span>`).join('')}</div>`
+const list = (sel) => `<div class="list"><div class="search">${I.search()}搜索顾客、手机尾号、订单号</div>${tabs([['全部'], ['未读', '4'], ['待处理', '1', 'am'], ['助手接待'], ['有订单']])}<div class="rows">${ORDER.map(id => row(id, id === sel)).join('')}</div></div>`
+const nav = (on = '客户消息', sub = '消息') => `<div class="nav"><div class="store">马卡蒂小馆</div><div class="who"><i>店主</i>店长 owner1</div>
+  ${['点单', '订单列表', '客户管理', '桌台', '后厨'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}
+  <a>消息<span class="cv" style="transform:rotate(180deg)">${I.chev()}</span></a>
+  ${['客户消息', '客户群', '骑手会话', '平台消息', '消息助手'].map(t => `<a class="sub ${t === on ? 'on' : ''}">${t}${t === '客户消息' ? '<span class="n">4</span>' : ''}</a>`).join('')}
+  ${['商品', '库存', '店铺装修'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}
+  ${on === '店铺动态' ? `<a>市场营销<span class="cv" style="transform:rotate(180deg)">${I.chev()}</span></a><a class="sub">营销活动</a><a class="sub">商品营销</a><a class="sub on">店铺动态</a><a class="sub">优惠券</a>` : `<a>市场营销<span class="cv">${I.chev()}</span></a>`}
+  ${['财务', '配送管理', '员工'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}</div>`
+const phead = () => `<div class="phead"><h1>客户消息</h1><span class="sub">${I.info(13)}全店共用一个收件箱，顾客只看到店名</span><span class="sp"></span>
+  <span class="pill red"><i class="d"></i>4 条未读</span><span class="pill amber"><i class="d"></i>1 个需求待处理</span>
+  <span class="hbtn">${I.bolt()}快捷回复和自动回复</span><span class="hbtn">${I.bell()}新消息提醒 <span class="on">已开</span></span>
+  <span class="pill gold">商家会员 · 到 2027/12/20</span></div>`
+const chead = (ring) => `<div class="chead">${ava(C.chen, ring ? 'ring' : '')}<div class="ttl"><b>陈小姐<small>尾号 4567</small></b>
+  <div class="l2"><span class="onl">在线</span><span>本店 8 单</span><span>+63 917 ••• 4567</span></div></div><span class="ibtn">${I.dots()}</span></div>`
+const ostrip = () => `<div class="ostrip"><span class="k">进行中</span><b>#MAK000012</b><span class="st">已打包</span><span class="txt">等骑手取餐 · 12:20 下单 · 外卖 · ₱486.00</span><span class="go">查看订单 ›</span></div>`
+const msgs = () => `<div class="msgs">
+  <span class="day">今天</span>
+  <div class="m"><div class="bub">你好，我刚下的单大概多久能到？<span class="meta">12:31</span></div></div>
+  <div class="who me">马卡蒂小馆 · 小河马<i>AI</i></div>
+  <div class="m me bot"><div class="bub">您好！订单 #MAK000012 已经打包好，正在等骑手取餐，预计 12:55 前送到。<span class="meta">12:31</span></div></div>
+  <div class="m"><div class="bub">地址能改一下吗？送到 Trump Tower 4001，到楼下打我电话<span class="meta">12:33</span></div></div>
+  <span class="sys">助手已把需求交给店员 · 小林 12:35 接手</span>
+  <div class="m me"><div class="bub">好的陈小姐，已经帮您改好地址，骑手到楼下会打电话给您～<span class="meta">12:36 <span class="tk">${I.ticks(13)}</span></span><span class="staff">小林</span></div></div>
+  </div>`
+const quick = () => `<div class="quick"><span class="lb">${I.bolt(13)}快捷回复</span>${['您好，已经收到您的消息，马上为您处理。', '您的餐正在制作中，请稍等。', '骑手已经出发，很快送到。'].map(q => `<span class="q">${q}</span>`).join('')}<span class="mg">${I.gear(13)}管理</span></div>`
+const box = () => `<div class="box"><div class="pillbox"><span class="tool">${I.smile()}</span><span class="ph">输入消息，回车发送…</span><span class="tool">${I.clip()}</span></div><span class="send">${I.mic()}</span></div>`
+const chat = (ring) => `<div class="chat rel">${chead(ring)}${ostrip()}${msgs()}${quick()}${box()}</div>`
+const info = () => `<div class="info">
+  <div class="ccard"><div class="top">${ava(C.chen)}<div><b>陈小姐</b><small>+63 917 ••• 4567</small><br><span class="onl">在线</span></div></div>
+    <div class="stats" style="grid-template-columns:1fr 1fr"><div><b>8</b><span>本店订单</span></div><div><b>1</b><span>进行中</span></div></div>
+    <div class="comm2" style="font-size:12.5px;color:#5b4638;display:flex;gap:6px;align-items:center">${av(U.chen)}<span>社区昵称 <b>小陈的饭盒</b> · 动态 12 条 ›</span></div></div>
+  <div class="sec"><h4>进行中的订单</h4><div class="ocard"><div class="r1"><b>#MAK000012</b><span class="tg gr">外卖</span><span class="amt">₱486.00</span></div>
+    <span class="st">已打包，等骑手取餐</span><span style="color:var(--muted)">12:20 下单 · 卤肉饭 ×2、盐酥鸡、奶茶</span><span class="go">打开订单 ›</span></div></div>
+  <div class="sec"><h4>助手记得<small>顾客自己说的</small></h4><div class="mems">
+    <span class="mem al">对花生过敏<small>原话</small></span><span class="mem">少辣<small>原话</small></span><span class="mem">常送 Trump Tower 4001<small>原话</small></span></div></div>
+  <div class="sec"><h4>最近订单<span class="r">全部 8 单 ›</span></h4><div class="hist">
+    <div><span class="d">今天</span><span class="t">#MAK000012</span><span class="a">₱486</span><span class="tg am">已打包</span></div>
+    <div><span class="d">12-18</span><span class="t">#MAK000008</span><span class="a">₱320</span><span class="tg ok">已送达</span></div>
+    <div><span class="d">12-11</span><span class="t">#MAK000005</span><span class="a">₱255</span><span class="tg ok">已送达</span></div></div></div>
+  </div>`
+const desk = (inner, extra = '', navOn, ph) => `<div class="screenwrap"><div class="desk" style="position:relative">${nav(navOn)}<div class="main">${ph ?? phead()}${inner}</div>${extra}</div></div>`
+
+// 商家看的顾客资料卡（浮层）
+const deskPop = (inline = false, style = '') => `<div class="pop" style="${inline ? 'position:relative;' : ''}${style}">
+  <div class="hd">${ava(C.chen)}<div><b>陈小姐<small>尾号 4567</small></b><div class="l"><span class="onl">在线</span><span>会员 #100023</span></div></div><span class="x">×</span></div>
+  <div class="comm">${av(U.chen)}<span>社区昵称 <b>小陈的饭盒</b> · 📍 马卡蒂</span></div>
+  <div class="kv"><div><b>8</b><span>本店订单</span></div><div><b>1</b><span>进行中</span></div><div><b>今天</b><span>最近下单</span></div><div><b>10-02</b><span>第一次</span></div></div>
+  <div class="sign" style="font-size:13px">“每天中午一个便当的上班族 🍱”</div>
+  <div class="sec2"><h5>TA 的动态<small>12 条 · 主页所有人可见</small><span class="r">看全部 ›</span></h5><div class="thumbs"><span class="th" ${bg('braised-pork-rice')}></span><span class="th" ${bg('chicken-cutlet')}></span><span class="th txt">求推荐马卡蒂附近能送到公司的早餐</span><span class="th" ${bg('iced-lemon-tea')}></span></div></div>
+  <div class="sec2"><h5>和本店有关</h5><div class="ours"><span>晒过本店 <b>2</b></span><span>评价 <b>1</b></span><span>在本店动态下评论 <b>3</b></span></div></div>
+  <div class="acts2"><span class="btn pri">看全部动态</span><span class="btn">会员资料</span><span class="sp" style="flex:1"></span><span class="btn link">${I.dots(16)}</span></div>
+  <div class="foot2">社区资料和动态是顾客自己公开的，按 TA 的主页隐私；顾客可以关掉“让店铺看我的动态”。看不到 TA 吃过的别的店、二手和求职。</div></div>`
+
+// ---------- 第 5 张：客户消息点顾客头像 ----------
+const s5 = () => board('商家电脑：客户消息里点顾客头像 → 资料卡', '标题栏的头像和名字、右栏顾客卡的头像都能点，贴着头像弹出资料卡，聊天不动。上面是店里本来就知道的，下面是顾客在社区里公开的和“和本店有关”的。',
+  `<div class="frames"><div class="rel">${desk(`<div class="panel">${list('chen')}${chat(true)}${info()}</div>`, deskPop(false, 'zoom:1.2;left:496px;top:105px'))}
+    ${mk(1, 450, 52)}${mk(2, 830, 235)}${mk(3, 830, 182)}${mk(4, 830, 375)}${mk(5, 830, 458)}${mk(6, 830, 543)}${mk(7, 994, 186)}</div>
+  ${legend([
+    [1, '点头像或名字', '客户消息标题栏、右栏顾客卡；客户群的群友头像、骑手会话的顾客头像、订单详情的顾客名字，打开的是同一张卡。列表里的头像还是打开会话。'],
+    [2, '店里知道的', '会员号、本店几单、进行中、最近下单、第一次下单。和现在右栏一样，手机号照现在的权限。'],
+    [3, '社区资料', '顾客在广场用的昵称、头像、城市（TA 开了才有）、签名。'],
+    [4, 'TA 的动态', '最近 4 条缩略图，按顾客的主页隐私：所有人、最近 30 天、仅自己（=没有）。'],
+    [5, '和本店有关', '晒过本店、评价、在本店动态下的评论，点了打开抽屉只看这些（第 6 张）。'],
+    [6, '看不到的', '吃过的别的店、二手闲置、求职名片、点过赞的、在别家群里说的。只有聊过、在群里、365 天内下过单的店能看，每店每天最多 500 位。'],
+    [7, '右栏顾客卡', '多一行“社区昵称 · 动态 12 条 ›”，点了也是这张卡。'],
+  ], 360, '说明（绿色编号）')}</div>`)
+
+// ---------- 第 6 张：全部动态抽屉 ----------
+const drawer = () => `<div class="dmask"></div><div class="dwr" style="zoom:1.16;width:520px">
+  <div class="dhd">${ava(C.chen)}<div><b>陈小姐的动态</b><div style="font-size:12.5px;color:var(--muted)">社区昵称 小陈的饭盒 · 主页所有人可见</div></div><span class="x">×</span></div>
+  <div class="dcv" ${bg('bento')}><span class="nm">小陈的饭盒</span><span class="bigav" style="background:${U.chen.c}">饭</span></div>
+  <div class="dsg">每天中午一个便当的上班族 🍱 · 📍 马卡蒂</div>
+  <div class="dtabs"><span>全部 12</span><span class="on">和本店有关 6</span><span class="ro">只读 · 按顾客的主页隐私</span></div>
+  <div class="tl">
+    <div class="day"><div class="dd w">今天</div><div class="its">
+      <div class="it"><span class="pic" ${bg('braised-pork-rice')}></span><div><span class="tx"><span class="tg2">晒 · 马卡蒂小馆</span>午饭又是马卡蒂小馆，卤肉饭加量了，肉多到看不见饭 😂</span><span class="n">♥ 23 · 评论 4 · 店铺可以在详情里回复评论</span></div></div></div></div>
+    <div class="day"><div class="dd"><b>18</b><small>12月</small></div><div class="its">
+      <div class="ourline"><span class="k">评论了你的动态</span><span>《周五新品试吃》：好想吃！能留一份吗？</span><span class="go">去看 ›</span></div></div></div>
+    <div class="day"><div class="dd"><b>11</b><small>12月</small></div><div class="its">
+      <div class="ourline"><span class="k">评价了本店</span><span>★★★★★ 鸡排很脆，送得也快</span><span class="go">去看 ›</span></div>
+      <div class="it"><span class="pic" ${bg('chicken-cutlet')}></span><div><span class="tx"><span class="tg2">晒 · 马卡蒂小馆</span>公司下午茶，同事都说好吃</span><span class="n">共 3 张</span></div></div></div></div>
+    <div class="day"><div class="dd"><b>02</b><small>12月</small></div><div class="its">
+      <div class="ourline"><span class="k">评论了你的动态</span><span>《盐酥鸡回来了》：终于！</span><span class="go">去看 ›</span></div></div></div>
+    <div class="end">“全部”里还有 TA 的其他公开动态；吃过的别的店、二手闲置、求职名片都不显示</div>
+  </div></div>`
+const s6 = () => board('商家电脑：看这位顾客的全部动态', '资料卡上点“看全部动态”或“和本店有关”，从右边拉出抽屉，样子和顾客看的个人主页一样。只读：店铺在晒本店的动态下面能像现在一样回复评论，别的动态只能看。',
+  `<div class="frames"><div class="rel">${desk(`<div class="panel">${list('chen')}${chat(false)}${info()}</div>`, drawer())}
+    ${mk(1, 760, 252)}${mk(2, 760, 325)}${mk(3, 760, 391)}</div>
+  ${legend([
+    [1, '两个筛选', '“全部”是 TA 公开的所有动态（按主页隐私）；“和本店有关”只看晒本店的、本店评价、在本店动态下的评论。'],
+    [2, '晒本店的动态', '带“晒 · 马卡蒂小馆”，点开是现在的动态详情，店铺可以回复评论、可以举报。'],
+    [3, '评论和评价', '在本店动态下写的评论、本店评价也排进时间线，点“去看”跳到那条。'],
+    ['i', '聊天不关', '抽屉盖在右边，关掉接着回。手机后台上是整页，返回回到聊天。'],
+    ['i', '顾客关了开关', '“让店铺看我的动态”关了：抽屉只剩本店评价，写“这位顾客没有把动态开放给店铺”（第 9 张右边）。'],
+  ], 340, '说明')}</div>`)
+
+// ---------- 第 7 张：客户群 ----------
+const groupsHead = () => `<div class="phead"><h1>客户群</h1><span class="sub">${I.info(13)}顾客在粉丝群里只看到社区昵称和头像</span><span class="sp"></span><span class="pill red"><i class="d"></i>2 个 @我</span><span class="hbtn">＋ 新建群</span></div>`
+const GR = [['马卡蒂小馆粉丝福利群', '128 人', '12:36', 'Maria 爱吃辣：[图片]', 3, true], ['马卡蒂小馆 · 午餐拼单群', '56 人', '11:20', '阿杰：今天还拼吗', 0], ['马卡蒂小馆 · 新店试吃群', '34 人', '昨天', '小林：谢谢大家参加！', 0]]
+const glist = () => `<div class="list"><div class="search">${I.search()}搜索群名</div>${tabs([['全部'], ['@我', '2'], ['有举报']])}<div class="rows">${GR.map(([n, m, t, l, u, on]) => `<div class="grow2 ${on ? 'on' : ''} ${u ? 'unread' : ''}">${bav()}<div style="min-width:0"><div class="cr1"><span class="nm">${n}<small>${m}</small></span><time>${t}</time></div><div class="cr2"><span class="last">${l}</span>${u ? `<span class="badge">${u}</span>` : ''}</div></div></div>`).join('')}</div></div>`
+const gchatDesk = () => `<div class="chat rel"><div class="chead">${bav('ring')}<div class="ttl"><b>马卡蒂小馆粉丝福利群</b><div class="l2"><span>128 人</span><span>下过单的顾客可以说话</span><span>今天还能发 2 条优惠</span></div></div><span class="ibtn">${I.share()}</span><span class="ibtn">${I.dots()}</span></div>
+  <div class="msgs" style="gap:12px;justify-content:flex-start">
+    <span class="day">今天</span>
+    <div class="dmsg me">${bav('', false)}<div><span class="nm" style="text-align:right">小林</span><span class="bb">大家中午好～今天卤肉饭加量不加价！</span></div></div>
+    <div class="dmsg"><span class="ava" style="background:${U.maria.c}">M</span><div><span class="nm">Maria 爱吃辣</span><span class="bb on" style="padding:4px"><span class="ph" ${bg('braised-pork-rice')}></span></span></div>
+      <div class="actbar"><span>引用</span><span>@TA</span><span>私聊</span><span class="hl2">★ 设为精华</span><span>删除</span><span>禁言</span><span class="bad">移出</span></div></div>
+    <div style="height:30px"></div>
+    <div class="dmsg"><span class="ava ring" style="background:${U.jie.c}">杰</span><div><span class="nm">阿杰</span><span class="bb">周五试吃几点开始呀？</span></div></div>
+    <div class="dmsg"><span class="ava" style="background:${U.lina.c}">L</span><div><span class="nm">Lina</span><span class="bb">我上周吃的鸡排饭超好吃 👍</span></div></div>
+  </div>
+  <div class="box"><div class="pillbox"><span class="tool">${I.smile()}</span><span class="ph">在群里说点什么…</span><span class="tool">${I.clip()}</span></div><span class="send">${I.mic()}</span></div></div>`
+const ginfo = () => `<div class="info" style="gap:10px">
+  <div class="ccard" style="padding:12px"><div class="top">${bav()}<div><b style="font-size:15px">马卡蒂小馆粉丝福利群</b><small>128 人 · 品牌 马卡蒂小馆</small></div></div></div>
+  <div class="rtabs2"><span>群资料</span><span class="on">群动态</span><span>成员</span><span>福利</span><span>记录</span></div>
+  <div style="display:flex;gap:6px"><span class="btn pri">＋ 发群动态</span><span class="btn">以顾客身份看群主页</span></div>
+  <div class="gpost"><span class="th" ${bg('beef-noodle-soup')}></span><div><span class="tx"><i class="k2 ex">群专享</i> 周五新品试吃！台式牛肉面，群友先尝</span><div class="meta2"><span>置顶</span><span>看过 96</span><span>♥ 12</span><span>评论 5</span></div></div></div>
+  <div class="gpost"><span class="th" ${bg('chicken-cutlet')}></span><div><span class="tx"><i class="k2 pk">精华</i> Maria 爱吃辣：第一次吃到这么好吃的鸡排饭</span><div class="meta2"><span>小林设的</span><span>♥ 8</span><span style="color:var(--brand)">取消精华</span></div></div></div>
+  <div class="gpost"><span class="th txt">投票：下周新品选哪个</span><div><span class="tx"><i class="k2 pk">精华</i> 投票结果：台式牛肉面 58%</span><div class="meta2"><span>♥ 5</span><span>评论 2</span></div></div></div>
+  <div class="gpost"><span class="th" ${bg('bento')}></span><div><span class="tx"><i class="k2 pub">公开</i> 圣诞节营业时间：12/24 照常，12/25 休息</span><div class="meta2"><span>所有群都能看到</span><span>♥ 21</span></div></div></div>
+  <div style="font-size:12px;color:var(--muted);display:grid;gap:2px"><span>精华 23/200 · 今天群专享 1/3 · 群里提醒 1/1</span></div></div>`
+const groupPop = () => `<div class="pop" style="zoom:1.2;left:498px;top:421px;width:370px">
+  <div class="hd"><span class="ava" style="background:${U.jie.c}">杰</span><div><b>阿杰<small>群里的昵称 · 尾号 9171</small></b><div class="l"><span>会员 #100031</span><span>本店 5 单</span></div></div><span class="x">×</span></div>
+  <div class="kv"><div><b>12-01</b><span>进群</span></div><div><b>二维码</b><span>来源</span></div><div><b>5</b><span>本品牌订单</span></div><div><b>没有</b><span>禁言记录</span></div></div>
+  <div class="sec2"><h5>TA 的动态<small>主页设成“仅自己”</small></h5><div style="font-size:12.5px;color:var(--muted)">这位顾客没有公开动态</div></div>
+  <div class="sec2"><h5>和本店有关</h5><div class="ours"><span>评价 <b>2</b></span></div></div>
+  <div class="acts2"><span class="btn">私聊</span><span class="btn">@TA</span><span class="btn">禁言</span><span class="btn">移出</span><span class="sp" style="flex:1"></span><span class="btn link">成员详情 ›</span></div></div>`
+const s7 = () => board('商家电脑：客户群里点群头像、群友头像，设精华', '群头像点了右栏切到“群动态”：发群动态、看每条的看过和点赞评论、管精华。群友头像点了出顾客资料卡（客户群版多进群时间、来源、禁言记录和管人按钮）。点一条消息多一个“设为精华”。',
+  `<div class="frames"><div class="rel">${desk(`<div class="panel">${glist()}${gchatDesk()}${ginfo()}</div>`, groupPop(), '客户群', groupsHead())}
+    ${mk(1, 452, 54)}${mk(2, 972, 126)}${mk(3, 806, 318)}${mk(4, 456, 360)}</div>
+  ${legend([
+    [1, '点群头像', '标题栏的群头像、右栏群卡，点了右栏切到“群动态”。右栏标签：群资料 · 群动态 · 成员 · 福利 · 记录。'],
+    [2, '群动态标签', '＋发群动态（“发到哪里”已选好这个群）；每条：种类（群专享 / 精华 / 公开）、看过、赞、评论；能回复、折叠、删评论，置顶、取消精华。'],
+    [3, '设为精华', '点一条消息出操作条，多“设为精华”。顾客的消息被设精华，本人会看到提示，可以不同意。'],
+    [4, '群友资料卡', '照现在的规矩：成员名单和这些资料只有店员看得到。阿杰的主页是“仅自己”，所以没有动态。'],
+  ], 340, '说明')}</div>`)
+
+// ---------- 第 8 张：写动态选“发到哪里” ----------
+const postsHead = () => `<div class="phead"><h1>店铺动态</h1><span class="sub">${I.info(13)}顾客在店铺页“动态”、广场和粉丝群主页看到</span><span class="sp"></span><span class="hbtn" style="background:var(--brand);color:#fff;border-color:var(--brand)">＋ 写动态</span></div>`
+const postsBg = () => `<div class="panel two" style="grid-template-columns:1fr"><div style="padding:16px;display:grid;gap:10px;align-content:start">${[['beef-noodle-soup', '周五新品试吃！台式牛肉面', '群专享 · 2 个群'], ['bento', '圣诞节营业时间', '公开'], ['popcorn-chicken', '盐酥鸡回来了！每天限量 50 份', '公开']].map(([p, t, a]) => `<div class="gpost" style="grid-template-columns:64px 1fr"><span class="th" ${bg(p)} style="width:64px;height:64px"></span><div><span class="tx">${t}</span><div class="meta2"><span>${a}</span><span>看过 320</span><span>♥ 21</span></div></div></div>`).join('')}</div></div>`
+const composer = () => `<div class="dmask" style="z-index:18"></div><div class="modal">
+  <div class="mf"><h3>写动态<span class="x">×</span></h3>
+    <div class="ta">周五新品试吃！台式牛肉面，群友先尝，接龙报名送小菜一份 🍜</div>
+    <div class="pics"><i ${bg('beef-noodle-soup')}></i><i ${bg('bento')}></i><i ${bg('iced-lemon-tea')}></i><i class="add">＋</i></div>
+    <div class="frow"><span class="k">卡片</span><div style="display:flex;gap:8px;align-items:center"><span class="chip ord" style="padding:4px 10px;font-size:13px">🛍 台式牛肉面 <b>₱180</b></span><span class="btn link">＋ 加商品卡或券卡</span></div></div>
+    <div class="frow hl" style="padding:4px"><span class="k">发到哪里</span><div class="aud">
+      <div class="op"><span class="rd"></span><div><b>公开</b><small>店铺页“动态”、广场（按现在的规则）、这个品牌所有粉丝群的群主页都看得到</small></div></div>
+      <div class="op on"><span class="rd"></span><div><b>只发到粉丝群</b><small>只有勾选的群里的人看得到。不进店铺页、广场和搜索引擎，分享链接没进群的人打不开</small>
+        <div class="gpick"><label><span class="cb on">✓</span>${bav()}马卡蒂小馆粉丝福利群<small>128 人</small></label><label><span class="cb on">✓</span>${bav()}马卡蒂小馆 · 午餐拼单群<small>56 人</small></label><label><span class="cb"></span>${bav()}马卡蒂小馆 · 新店试吃群<small>34 人</small></label></div>
+        <small style="margin-top:6px">只列“马卡蒂小馆”这个品牌的群</small></div></div></div></div>
+    <div class="frow"><span class="k">群里提醒</span><div style="display:grid;gap:6px"><label style="display:flex;gap:8px;align-items:center;font-size:14px"><span class="cb on" style="width:18px;height:18px;border-radius:5px;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:900">✓</span>在群里发一条小卡片提醒群友</label>
+      <div class="quota">今天：福利群还能发 2 条群动态、提醒 1 次；拼单群还能发 3 条、提醒 1 次。带券卡片的群动态算一次“发优惠”</div></div></div>
+    <div class="frow"><span class="k">什么时候发</span><div class="seg" style="width:max-content"><span class="on">现在</span><span>定时</span></div></div>
+  </div>
+  <div class="mp"><h4>群友看到的</h4>
+    <div class="mphone"><div class="cbar qibao">${bav('', true)}<span class="t"><b>马卡蒂小馆粉丝福利群</b><small>128 人</small></span></div>
+      <div class="gchat"><div class="gm">${av(U.jie)}<div><span class="nm">阿杰</span><span class="bb">周五试吃几点开始呀？</span></div></div>
+      <div class="gping"><span class="th" ${bg('beef-noodle-soup')}></span><div><b>📌 马卡蒂小馆发了群动态</b><small>周五新品试吃！台式牛肉面…</small></div><span class="go">看看 ›</span></div></div></div>
+    <p class="cap2">群聊里一张提醒卡片（每群每天 1 次），点了进群主页那一条。</p>
+    <div class="mphone"><div class="mo">${bav('', false)}<div><div class="nm brand">马卡蒂小馆 · 小林${badgeM}<i class="tag ex">群专享</i></div><div class="body">周五新品试吃！台式牛肉面，群友先尝，接龙报名送小菜一份 🍜</div><div class="grid"><i ${bg('beef-noodle-soup')}></i><i ${bg('bento')}></i><i ${bg('iced-lemon-tea')}></i></div><div class="foot">刚刚<span class="dots">··</span></div></div></div></div>
+    <p class="cap2">群主页“动态”里，带金色“群专享”。</p>
+  </div>
+  <div class="mfoot"><span class="btn link">存草稿</span><span class="sp"></span><span class="btn">预览</span><span class="btn pri">发到 2 个群</span></div></div>`
+const s8 = () => board('商家：写动态时选“发到哪里”', '还是“市场营销 → 店铺动态 → 写动态”，正文、图片、卡片、定时发都不变，多一个“发到哪里”：公开（现在的样子），或者只发到粉丝群。右边预览群友看到的样子。',
+  `<div class="frames"><div class="rel">${desk(postsBg(), composer(), '店铺动态', postsHead())}</div>
+  ${legend([
+    ['i', '公开', '和现在一样：店铺页“动态”、广场（按现有规则）；这个品牌所有群的群主页也会出现，商家不用发两遍。'],
+    ['i', '只发到粉丝群', '只有勾选的群看得到；不进店铺页、广场、搜索引擎、站点地图；分享链接没进群的人打不开。'],
+    ['i', '次数', '每个群每天最多 3 条群动态，“群里提醒”每群每天 1 次（多的只进群主页）；带券卡片的占粉丝群“每天发优惠”的名额。'],
+    ['i', '审核', '和店铺动态一样：词库、导流识别、AI，第一次先审。群被平台限制时一起停。'],
+  ], 320, '说明')}</div>`)
+
+// ---------- 第 9 张：隐私、编辑资料、商家手机版 ----------
+const privacy = () => `${sbarC()}<div class="mepage"><div class="mehead qibao"><span>${I.back()}</span><b>隐私设置</b></div>
+  <div class="mecard"><h6>主页</h6>
+    <div class="set2">谁能看我的主页<span class="r">所有人 ›</span></div>
+    <div class="set2"><div>主页显示城市</div><span class="sw"></span></div>
+    <div class="set2"><div>主页显示“吃过的店”<small>只给顾客看，店铺永远看不到</small></div><span class="sw off"></span></div></div>
+  <div class="mecard hl"><h6>店铺</h6>
+    <div class="set2"><div>让店铺看我的动态<span class="newtag">新</span><small>和你聊过天、你在它粉丝群里、365 天内在它那下过单的店铺，点你的头像能看到你的社区昵称、签名和公开的动态（照“谁能看我的主页”）。关掉后只看到店里本来就知道的（会员号、在本店的订单）。不管开不开，店铺都看不到你吃过的别的店、二手和求职。</small></div><span class="sw"></span></div></div>
+  <div class="mecard"><h6>其他</h6>
+    <div class="set2"><div>搜索引擎显示我写的内容</div><span class="sw"></span></div>
+    <div class="set2">黑名单<span class="r">2 人 ›</span></div></div></div>`
+const editProfile = () => `${sbarC()}<div class="mepage"><div class="mehead qibao"><span>${I.back()}</span><b>编辑资料</b></div>
+  <div class="mecard hl"><h6>封面<span class="newtag">新</span></h6><div class="coverpick" ${bg('bubble-milk-tea')}><span>换封面</span></div></div>
+  <div class="mecard"><h6>头像和昵称</h6><div class="set2">${av(U.maria)}<span>Maria 爱吃辣</span><span class="r">7 天能改 1 次昵称 ›</span></div></div>
+  <div class="mecard hl"><h6>签名<span class="newtag">新</span></h6><div class="field">辣不怕，只怕不够辣 🌶<span class="c">12/30</span></div></div>
+  <p style="margin:10px 16px;font-size:12px;color:var(--muted);line-height:1.6">封面、签名和昵称、头像一样是公开的，会过审核；签名 7 天内能改 3 次。别人点你的头像看到的就是这些。</p></div>`
+const mPhone = () => `<div class="colc"><div class="phone"><div class="screen">
+  <div class="sbar"><span>12:37</span><span>${I.wifi()}</span></div><div class="ptop">${I.menu()}马卡蒂小馆<span class="duty">上班</span></div>
+  <div class="chat" style="flex:1;min-height:0"><div class="chead"><span class="back">${I.back()}</span>${ava(C.wang, 'ring')}<div class="ttl"><b>王先生<small>尾号 3080</small></b><div class="l2"><span>本店 3 单</span></div></div></div>
+    <div class="msgs"><span class="day">昨天</span><div class="m"><div class="bub">[图片]<span class="meta">19:02</span></div></div></div></div>
+  <div class="mask"></div><div class="sheet"><span class="grip"></span>
+    <div class="who2">${ava(C.wang)}<div><b>王先生</b><div class="l"><span>尾号 3080 · 会员 #100008</span></div></div><span class="x">×</span></div>
+    <div class="stats" style="grid-template-columns:repeat(3,1fr)"><div><b>3</b><span>本店订单</span></div><div><b>12-19</b><span>最近下单</span></div><div><b>1</b><span>评价</span></div></div>
+    <div class="locked" style="padding:8px 0 0">${I.lock(26)}<b style="color:#5b4638">这位顾客没有把动态开放给店铺</b><span style="font-size:12px;text-align:center">本店评价照常显示；在粉丝群里时，店员本来就看得到 TA 的社区昵称和头像</span></div>
+    <div class="cbtns"><span class="cbtn">本店评价</span><span class="cbtn">会员资料</span></div></div>
+  <span class="homebar"></span></div></div><div class="cap"><b>③ 商家手机版</b>：资料卡从底部弹出；这位顾客关了“让店铺看我的动态”，只剩店里知道的和本店评价</div></div>`
+const s9 = () => board('顾客：隐私设置和编辑资料；商家看到“没开放”', '主页三档隐私（所有人 / 最近 30 天 / 仅自己）照旧，对群友和店铺一样生效。新加“让店铺看我的动态”（默认开），写清楚哪些店、能看到什么、看不到什么。编辑资料加封面和签名。',
+  `<div class="phones">
+  ${cphone(privacy(), '<b>① 隐私设置</b>：新加“让店铺看我的动态”（红框），默认开，说明写全；“吃过的店”注明店铺永远看不到')}
+  ${cphone(editProfile(), '<b>② 编辑资料</b>：加封面（裁成 3:2）和签名（30 字），过审核；没设封面用暖色七宝纹')}
+  ${mPhone()}
+  </div>`)
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [s1, s2, s3, s4, s5, s6, s7, s8, s9][s - 1]()
+</script>
+</body>
+</html>
