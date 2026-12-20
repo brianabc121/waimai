@@ -2,7 +2,9 @@
 // The page of a group code, /g/<code> (docs/CUSTOMER_GROUP_DESIGN.md §7.2,
 // mockup 02): the group, its rules and who may speak, and one button. A
 // customer already in another group of the brand is offered to go there or
-// to move; full, banned and closed say so plainly.
+// to move; full, banned and closed say so plainly. Opened by a scan (the
+// store's QR, a member's card, 2026-12-20): one who signs in first comes back
+// here and is put in without a second press.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
@@ -35,7 +37,15 @@ async function load() {
     else error.value = groupError(e)
   }
 }
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // back from signing in to join: join now, once
+  if (route.query.join !== '1') return
+  const query = { ...route.query }
+  delete query.join
+  await router.replace({ query })
+  if (info.value?.signed_in && !blocked.value && !other.value) await join()
+})
 
 const here = computed(() => !!info.value?.mine && info.value.mine.id === info.value.group?.id)
 // the joining gift a first join brings (§7.3, §10.1); moving brings none
@@ -43,7 +53,7 @@ const gift = computed(() => info.value?.gift && !other.value && !here.value ? co
 async function join(move = false) {
   const i = info.value
   if (!i || busy.value) return
-  if (!i.signed_in) { await router.push(loginRoute(route.fullPath)); return }
+  if (!i.signed_in) { await router.push(loginRoute(router.resolve({ query: { ...route.query, join: '1' } }).fullPath)); return }
   if (here.value && i.mine) { await router.replace(`/groups/${i.mine.id}`); return }
   busy.value = true; error.value = ''
   try {
@@ -53,6 +63,11 @@ async function join(move = false) {
     if (e instanceof ApiError && e.code === 'IN_OTHER_GROUP') other.value = { id: Number(e.details?.group_id), name: String(e.details?.name ?? '') }
     else error.value = groupError(e)
   } finally { busy.value = false }
+}
+// opened by a scan there is nothing behind: the store, or the home page
+function goBack() {
+  if (window.history.state?.back) router.back()
+  else void router.replace(info.value?.slug ? storePath(info.value.slug) : '/')
 }
 const blocked = computed(() => {
   const i = info.value
@@ -64,7 +79,7 @@ const blocked = computed(() => {
 <template>
   <div class="phone warm gjoin" data-testid="group-join">
     <header class="gj-top">
-      <button class="gj-back" :aria-label="t('back')" @click="router.back()"><svg class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
+      <button class="gj-back" :aria-label="t('back')" data-testid="gj-back" @click="goBack"><svg class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
     </header>
     <div v-if="gone" class="card gj-card" data-testid="gj-gone">
       <p>{{ t('grp.bad_code') }}</p>

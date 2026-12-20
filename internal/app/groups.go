@@ -509,7 +509,8 @@ func (a *App) GroupJoinInfoOf(ctx context.Context, code string, customerID int64
 // GroupJoinIn is a customer joining by a code.
 type GroupJoinIn struct {
 	Code string `json:"code"`
-	// Source is where the customer came from: store, order, qr, invite, post
+	// Source is where the customer came from: store, order, qr, invite,
+	// post, or share (a QR or link a member of the group passed on)
 	Source string `json:"source"`
 	// Move leaves the brand's other group for this one (§7.4)
 	Move bool `json:"move"`
@@ -519,7 +520,7 @@ type GroupJoinIn struct {
 	IP     string `json:"-"`
 }
 
-var groupSources = []string{"store", "order", "qr", "invite", "post"}
+var groupSources = []string{"store", "order", "qr", "invite", "post", "share"}
 
 // GroupJoined is where the customer is now.
 type GroupJoined struct {

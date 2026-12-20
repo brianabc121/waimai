@@ -4,7 +4,6 @@
 // the chat in the middle, where staff write under the brand and act on a
 // customer's message; the group's settings, its people and what was done on
 // the right. On a phone one column at a time.
-import QRCode from 'qrcode'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { brandById, brandsHere, multiBrand, useBrandPick } from '../../brands'
@@ -33,6 +32,7 @@ import StickerLock from '../chat/StickerLock.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
 import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
+import GroupShare, { type ShareCode } from './GroupShare.vue'
 import './deskStrings'
 import '../chat/chatpane.css'
 import '../chat/deskpage.css'
@@ -121,7 +121,7 @@ async function older() {
 watch(selId, () => {
   picked.value = 0; answering.value = null; mentions.value = []; draft.value = ''; tab.value = 'info'; infoOpen.value = false
   msgsOf = 0; msgs.value = []; pending.splice(0)
-  qr.value = ''; qrFor.value = ''; filledFor.value = 0; members.value = []; log.value = []
+  sharing.value = false; shareGift.value = ''; filledFor.value = 0; members.value = []; log.value = []
   void loadMsgs().catch(e => { note.value = groupError(e) })
   fillEdit(); void loadMembers(); void loadLog()
 })
@@ -280,16 +280,27 @@ async function save() {
     await load()
   } catch (e) { note.value = groupError(e) } finally { saving.value = false }
 }
-// the picture is of the code it was drawn for: another code's button draws
-// its own, the same button puts it away (review 5b80f72 F10b-12)
-const qr = ref(''), qrFor = ref('')
-async function showQr(code: string) {
-  if (qr.value && qrFor.value === code) { qr.value = ''; qrFor.value = ''; return }
-  const g = selId.value
-  const url = await QRCode.toDataURL(groupLink(code), { width: 480, margin: 1 }).catch(() => '')
-  if (selId.value !== g) return
-  qr.value = url; qrFor.value = url ? code : ''
+// 分享二维码 (2026-12-20): the group's QR card, of its own code or the
+// brand's; it closes when another group opens (the QR of one group never
+// stands under another, review 5b80f72 F10b-12)
+const sharing = ref(false), shareStart = ref(0), shareGift = ref('')
+async function openShare(brand = false) {
+  const g = cur.value
+  if (!g) return
+  moreMenu.value = false
+  shareStart.value = brand && brandCode.value ? 1 : 0
+  sharing.value = true
+  const gift = await groupGift(bid, g.brand_id).catch(() => null)
+  if (cur.value?.id === g.id) shareGift.value = gift?.on ? couponTitle(gift, gift.currency) : ''
 }
+const shareCodes = computed<ShareCode[]>(() => {
+  const g = cur.value
+  if (!g) return []
+  const out: ShareCode[] = [{ code: g.code, label: t('gsh.this'), hint: t('grpd.code_hint') }]
+  if (brandCode.value) out.push({ code: brandCode.value, label: t('grpd.brand_code'), hint: t('grpd.brand_code_hint'), group: t('grp.of_store', { store: brandName.value || g.name }), line: '' })
+  return out
+})
+const shareLine = computed(() => cur.value ? (cur.value.members ? t('grp.entry_members', { n: cur.value.members }) : t('grp.of_store', { store: brandName.value || cur.value.name })) : '')
 async function copy(code: string) {
   try { await navigator.clipboard.writeText(groupLink(code)); note.value = t('grpd.copied') } catch { note.value = groupLink(code) }
 }
@@ -467,6 +478,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <span class="dk-ava gd-ava" :style="{ background: groupColor(cur) }"><img v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ groupLetter(cur) }}</template><b>{{ t('grp.mark') }}</b></span>
           <span class="dk-ttl gd-ttl"><span class="l1"><b data-testid="gd-name">{{ cur.name }}</b><i v-if="cur.is_default" class="dk-chip blue">{{ t('grpd.default') }}</i></span>
             <span class="dk-l2"><span>{{ t('grp.members', { n: cur.members }) }}</span><span>{{ speakLine(cur.speak) }}</span><span>{{ cur.slow_secs ? t('grpd.slow_n', { n: cur.slow_secs }) : t('grpd.slow_off') }}</span><span v-if="allMuted" class="bad" data-testid="gd-muted-line">{{ t('grpd.muted_all_until', { t: whenShort(cur.muted_until!) }) }}</span></span></span>
+          <button v-if="cur.status === 'active'" type="button" class="dk-ib gd-share-btn" data-testid="gd-share" :title="t('grpd.share')" :aria-label="t('grpd.share')" @click="openShare()"><DeskIcon name="qr" :size="18" /><span>{{ t('grpd.share_short') }}</span></button>
           <button type="button" class="dk-ib ms-info-open" data-testid="gd-info-open" :title="t('grpd.t_info')" :aria-label="t('grpd.t_info')" @click="infoOpen = !infoOpen"><DeskIcon name="user" :size="18" /></button>
           <span class="dk-more">
             <button type="button" class="dk-ib" :class="{ on: moreMenu }" data-testid="gd-more" :title="t('grpd.more')" :aria-label="t('grpd.more')" @click="moreMenu = !moreMenu; allMenu = false"><DeskIcon name="dots" :size="18" /></button>
@@ -614,18 +626,17 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <h4>{{ t('grpd.code') }}</h4>
           <div class="gd-code"><code data-testid="gd-code">{{ cur.code }}</code>
             <button type="button" class="btn link small" @click="copy(cur.code)">{{ t('grpd.copy') }}</button>
-            <button type="button" class="btn link small" data-testid="gd-qr" @click="showQr(cur.code)">{{ t('grpd.qr') }}</button>
+            <button type="button" class="btn link small" data-testid="gd-qr" @click="openShare()">{{ t('grpd.share') }}</button>
             <button v-if="manage" type="button" class="btn link small" data-testid="gd-reset-code" @click="resetCode">{{ t('grpd.reset_code') }}</button></div>
           <small class="muted">{{ t('grpd.code_hint') }}</small>
           <template v-if="brandCode">
             <h4 class="sub">{{ t('grpd.brand_code') }}</h4>
             <div class="gd-code"><code data-testid="gd-brand-code">{{ brandCode }}</code>
               <button type="button" class="btn link small" @click="copy(brandCode)">{{ t('grpd.copy') }}</button>
-              <button type="button" class="btn link small" @click="showQr(brandCode)">{{ t('grpd.qr') }}</button>
+              <button type="button" class="btn link small" data-testid="gd-brand-qr" @click="openShare(true)">{{ t('grpd.share') }}</button>
               <button v-if="manage" type="button" class="btn link small" @click="resetBrand">{{ t('grpd.reset_code') }}</button></div>
             <small class="muted">{{ t('grpd.brand_code_hint') }}</small>
           </template>
-          <a v-if="qr" class="gd-qr" :href="qr" download="group-qr.png" data-testid="gd-qr-img"><img :src="qr" alt="QR" /><span class="small">{{ t('grpd.qr_save') }}</span></a>
           </section>
           <section class="dk-sec gd-sec">
           <h4>{{ t('grpd.ps.title') }}</h4>
@@ -729,6 +740,14 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
   <StickerBig v-if="bigMsg" :view="bigMsg" :side="side" :send="canWrite" :send-label="t('stk.send_same')" @send="v => { bigMsg = null; sendStk(v) }" @locked="bigMsg = null; lockOpen = true" @close="bigMsg = null" />
   <StickerLock v-if="lockOpen" :bid="bid" :owner="owner" @close="lockOpen = false" />
   <GroupReport v-if="reporting" :title="t('grpd.report_title')" :send="sendReport" @close="reporting = null" @done="reporting = null; note = t('grpd.reported')" />
+  <GroupShare v-if="sharing && cur" :key="cur.id" :brand="brandName || cur.name" :logo="brandLogo" :group="cur.name" :line="shareLine" :gift="shareGift"
+    :codes="shareCodes" :start="shareStart" @close="sharing = false">
+    <div class="gsh-print">
+      <span>{{ t('grpd.ps.print') }}</span>
+      <button type="button" class="btn small" :disabled="!!posting" data-testid="gsh-poster-a5" @click="poster('a5')">⬇ {{ t('grpd.ps.a5') }}</button>
+      <button type="button" class="btn small" :disabled="!!posting" data-testid="gsh-poster-bag" @click="poster('bag')">⬇ {{ t('grpd.ps.bag') }}</button>
+    </div>
+  </GroupShare>
   </div>
 </template>
 
@@ -800,7 +819,9 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
 .gd-cardline { display: flex; gap: 6px; align-items: flex-start; }
 .gd-code { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .gd-code code { background: #f4ede3; border-radius: 6px; padding: 2px 8px; font-size: 14px; }
-.gd-qr { display: grid; justify-items: center; gap: 4px; color: var(--brand); } .gd-qr img { width: 180px; height: 180px; }
+.dk-ib.gd-share-btn { width: auto; padding: 0 10px; gap: 5px; display: inline-flex; align-items: center; font: inherit; font-size: 13px; color: var(--brand, #a02c20); border-color: #ecc9bc; }
+@media (max-width: 767px) { .dk-head .dk-ib.gd-share-btn { width: 32px; padding: 0; justify-content: center; } .dk-ib.gd-share-btn span { display: none; } }
+.gsh-print { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; border-top: 1px dashed var(--line); padding-top: 10px; font-size: 12.5px; color: var(--muted); }
 .gd-dissolve { color: #b42318; border-color: #f0c4bd; }
 .gd-perks { display: grid; gap: 8px; }
 .gd-perk { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; }

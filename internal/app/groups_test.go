@@ -306,6 +306,52 @@ func TestGroupJoining(t *testing.T) {
 	wantCode(t, a.DissolveGroup(ctx, other.branchID, userByLogin(t, other.ownerName), first), "NOT_FOUND")
 }
 
+// The group's QR card passed on by a member opens /g/<code>?from=share: who
+// joins by it shows in the member list as come by a friend; a source the page
+// made up is taken as the QR (2026-12-20).
+func TestGroupJoinShared(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	communityRules(t, nil)
+	groupRules(t, nil)
+	owner := userByLogin(t, s.ownerName)
+	id, _, code := newGroup(t, s, owner, app.GroupIn{})
+
+	member, _ := customer(t)
+	joinGroup(t, member, code)
+	if v := groupPage(t, member, id); v.Code != code || v.JoinGift != nil {
+		t.Fatalf("the member's card: code %q, gift %+v", v.Code, v.JoinGift)
+	}
+	// the brand's joining gift: on the member's card though they have had it
+	noErr(t, a.SaveGroupGift(ctx, s.branchID, owner, app.GroupGiftIn{On: true, Kind: "store_free", Value: 500, ValidDays: 7}))
+	friend, _ := customer(t)
+	stranger, _ := customer(t)
+	for c, src := range map[int64]string{friend: "share", stranger: "friends-of-friends"} {
+		out, err := a.JoinGroup(ctx, c, app.GroupJoinIn{Code: code, Source: src})
+		noErr(t, err)
+		if out.GroupID != id || out.Gift == nil {
+			t.Fatalf("joined %d with %+v, want the group %d and the gift", out.GroupID, out.Gift, id)
+		}
+	}
+	if v := groupPage(t, friend, id); v.Gift == nil || v.JoinGift == nil || v.JoinGift.Value != 500 || v.JoinGift.Kind != "store_free" {
+		t.Fatalf("a friend's card after their gift: got %+v, offers %+v", v.Gift, v.JoinGift)
+	}
+	members, err := a.GroupMembers(ctx, s.branchID, owner, id, "", "")
+	noErr(t, err)
+	got := map[int64]string{}
+	for _, m := range members {
+		got[m.CustomerID] = m.Source
+	}
+	if got[member] != "store" || got[friend] != "share" || got[stranger] != "qr" {
+		t.Fatalf("where they came from: %v", got)
+	}
+	var logged string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT source FROM chat_group_log WHERE group_id=$1 AND customer_id=$2 AND action='join'`, id, friend).Scan(&logged))
+	if logged != "share" {
+		t.Fatalf("the group's log says %q", logged)
+	}
+}
+
 // Who may speak and how often (§6.2, §11.2, §12.1): those who ordered, the
 // community's gate, contacts, the slow mode, quiet for all or one, the same
 // words again; @ and answers count in the badge; a new member sees three
