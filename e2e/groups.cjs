@@ -56,6 +56,8 @@ for (const g of (await api(owner, 'GET', `/merchant/branches/${bid}/groups`)).gr
 await owner.goto(BASE + '/merchant/groups')
 await owner.waitForSelector(tid('group-desk'))
 await owner.waitForSelector(tid('nav-groups'))
+// nothing open: the empty side, as on the customer messages page
+await owner.waitForSelector(tid('gd-empty'))
 await owner.click(tid('gd-new'))
 await owner.waitForSelector(tid('gd-make'))
 const name = `粉丝群 e2e${stamp}`
@@ -69,8 +71,13 @@ await owner.selectOption(tid('gd-slow'), '0')
 await owner.fill(tid('gd-notice'), `本周满 300 减 30 e2e${stamp}`)
 await owner.click(tid('gd-save'))
 await owner.waitForSelector(`${tid('gd-note')}:has-text("已保存")`)
+// the title's "⋯" holds the notice and "mute everyone"
+await owner.click(tid('gd-more'))
+await owner.waitForSelector(tid('gd-mute-all'))
+await owner.click('.dk-menu-mask')
+await owner.waitForSelector(tid('gd-more-menu'), { state: 'detached' })
 await shot(owner, 'grp-01-desk-new')
-step(`the owner makes "${name}" (code ${code}), no slow mode, with a notice`)
+step(`the owner makes "${name}" (code ${code}), no slow mode, with a notice; "⋯" holds "mute everyone"`)
 
 // ---- a customer with an order finds it on the store page and joins ----
 const deskOrder = async (no) => {

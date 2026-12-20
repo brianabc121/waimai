@@ -353,7 +353,14 @@ await boss.locator(`${tid('rcd-msg')}[data-kind=sticker] ${tid('rcd-sticker')} i
 expect(!(await boss.locator('[data-testid=rider-chats-page] textarea').count()), 'the store page has a box to write in')
 expect(await boss.locator(`${tid('rcd-row')}[data-order="${orderNo.replace(/^#/, '')}"]`).count() === 1, 'the list has the order')
 expect(/•/.test(await boss.locator(tid('rcd-customer-phone')).innerText()), 'the customer\'s phone is shown masked')
+expect((await boss.locator(tid('rcd-strip')).innerText()).includes(orderNo.replace(/^#/, '')), 'the order is pinned under the title')
+expect(await boss.locator(`${tid('rcd-stats')} b`).count() === 4, 'the right side counts messages and calls')
 await boss.screenshot({ path: `${SHOTS}/rider-chats-store.png` })
+// nothing open: three numbers on the empty side
+await boss.goto(BASE + '/merchant/rider-chats')
+await boss.locator(tid('rcd-welcome')).waitFor()
+await boss.locator(tid('rcd-tile-active')).waitFor() // the numbers are read after the page shows
+expect(await boss.locator(`${tid('rcd-welcome')} .dk-tile`).count() === 3, 'the empty side has three numbers')
 step('the owner opened the conversation from the order and read it; there is nowhere to write, and an order taker has no access')
 
 // ---- the platform reads it, deals with the report and can stop the rider ----

@@ -92,4 +92,12 @@ extend({
   'rcd.missed_n': ['未接 {n}', '{n} missed'],
   'rcd.open_chat': ['查看骑手会话', 'View rider chat'],
   'rcd.last': ['{who}：{body}', '{who}: {body}'],
+  // the store's page in the customer messages' look: tabs, numbers on top and on the empty side, the right's blocks
+  'rcd.f_missed2': ['未接通话', 'Missed calls'],
+  'rcd.pill_missed': ['{n} 个会话有未接通话', '{n} with missed calls'], 'rcd.pill_active': ['{n} 个进行中', '{n} going on'],
+  'rcd.w_active': ['个会话进行中', 'going on'], 'rcd.w_missed': ['个会话有未接通话', 'with a missed call'], 'rcd.w_closed': ['个会话已关闭', 'closed'],
+  'rcd.contact_short': ['联系顾客', 'Contact customer'],
+  'rcd.readonly_short': ['只读：这是骑手和顾客的会话，商家不能在这里发消息。', 'Read only: this is between the rider and the customer, and the store cannot write here.'],
+  'rcd.people': ['顾客和骑手', 'Customer and rider'],
+  'rcd.s_customer': ['顾客消息', 'Customer'], 'rcd.s_rider': ['骑手消息', 'Rider'], 'rcd.s_calls': ['通话', 'Calls'], 'rcd.s_missed': ['未接通', 'Missed'],
 })
