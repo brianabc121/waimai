@@ -66,8 +66,8 @@ type InboxRow struct {
 	// Active: about an order under way (the "订单" filter)
 	Active bool `json:"active"`
 	Closed bool `json:"closed"`
-	// Online: the other side has the site in view now (docs/IM_UX_DESIGN.md §6.18)
-	Online bool `json:"online,omitempty"`
+	// Presence: whether the other side is online, or when they were (docs/IM_UX_DESIGN.md §6.18)
+	Presence *Presence `json:"presence,omitempty"`
 
 	Store  *ChatThread    `json:"store,omitempty"` // also the platform's (Kind support)
 	Face   *PostFace      `json:"face,omitempty"`  // the store's brand: its picture and colour
@@ -290,8 +290,8 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 	return in, a.inboxOnline(ctx, customerID, in.Rows)
 }
 
-// inboxOnline marks the rows whose other side is online and may be seen
-// (presence.go): a store's customers' desk, the platform, the order's rider,
+// inboxOnline says on each row whether its other side is online, or when they
+// were, where they may be seen (presence.go): a store's customers' desk, the platform, the order's rider,
 // the other side of a deal or a job.
 func (a *App) inboxOnline(ctx context.Context, customerID int64, rows []*InboxRow) error {
 	seats := map[*InboxRow]string{}
@@ -369,7 +369,7 @@ func (a *App) inboxOnline(ctx context.Context, customerID int64, rows []*InboxRo
 		return err
 	}
 	for r, s := range seats {
-		r.Online = seen[s] != nil && seen[s].Online
+		r.Presence = seen[s]
 	}
 	ids := make([]int64, 0, len(custs))
 	for _, id := range custs {
@@ -380,7 +380,7 @@ func (a *App) inboxOnline(ctx context.Context, customerID int64, rows []*InboxRo
 		return err
 	}
 	for r, id := range custs {
-		r.Online = cs[id] != nil && cs[id].Online
+		r.Presence = cs[id]
 	}
 	return nil
 }

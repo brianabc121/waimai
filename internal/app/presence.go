@@ -240,3 +240,48 @@ func (a *App) dealPresence(ctx context.Context, t *dealThread, p DealParty) (*Pr
 	}
 	return a.seatPresence(ctx, seat)
 }
+
+// applicantsPresence says on a poster's list of applications whether each
+// applicant is online, or when they were: a store sees them as a store sees
+// its customers, a person hiring as one customer sees another. An applicant
+// who blocked the poster is not shown to them.
+func (a *App) applicantsPresence(ctx context.Context, p Poster, list []*StoreApplication) error {
+	if len(list) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(list))
+	for i, s := range list {
+		ids[i] = s.ID
+	}
+	rows, err := a.DB.Query(ctx, `SELECT x.id, x.customer_id FROM hire_applications x
+		LEFT JOIN deal_threads t ON t.application_id = x.id
+		WHERE x.id = ANY($1) AND t.customer_blocked_at IS NULL`, ids)
+	if err != nil {
+		return err
+	}
+	who := map[int64]int64{} // application -> applicant
+	var custs []int64
+	for rows.Next() {
+		var app, cust int64
+		if err := rows.Scan(&app, &cust); err != nil {
+			rows.Close()
+			return err
+		}
+		who[app] = cust
+		custs = append(custs, cust)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	seen, err := a.customersPresence(ctx, custs, presenceViewer{customer: p.CustomerID})
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		if c, ok := who[s.ID]; ok {
+			s.Presence = seen[c]
+		}
+	}
+	return nil
+}

@@ -5,6 +5,7 @@ import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, money, t } from './i18n'
 import { jobError, type DealSide, type DealView, type GigDate, type HireCategory, type HireIndustry, type JobDetail, type JobLang, type JobShift, type SeekerCard } from './jobs'
 import type { ModAction, PostAction, PostFace, PostMedia } from './posts'
+import type { Presence } from './presence'
 
 export type { HireCategory } from './jobs'
 // category: '' every kind of job, else the minimum of that kind (docs/OPEN_HIRING_DESIGN.md §6.3)
@@ -36,6 +37,7 @@ export interface StoreApplication {
   id: number; job_id: number; job_title: string; job_category: string; status: string; reject_reason?: string; card: SeekerCard | null
   phone?: string; permit_ok: boolean; permit: string; note?: string; interview?: Record<string, any>; at: string; seen_at?: string
   thread_id: number; unread: number; last_text: string; last_at?: string; hired_user_id?: number; deal?: DealView | null
+  presence?: Presence // on the list: the applicant online, or when they were (docs/IM_UX_DESIGN.md §6.18)
 }
 export interface StaffPost { kind: 'station' | 'packing' | 'rider'; station_id?: number | null }
 export interface HireDraft { display_name: string; phone: string; role: string; post_kind: string; posts: StaffPost[]; category: string }

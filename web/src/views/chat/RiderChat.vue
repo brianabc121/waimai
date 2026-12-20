@@ -15,6 +15,7 @@ import {
 } from '../../riderChat'
 import { callResult, calls, startCall } from '../../riderCall'
 import { askPage, popped } from '../../imPop'
+import { dropHere, keepHere } from '../../presence'
 import { locTitle, locWords, myPosition, type ChatLoc } from '../../locations'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import ChatReport from './ChatReport.vue'
@@ -134,7 +135,11 @@ if (props.side === 'rider') live = useLive(() => riderChatLive('rider'), load)
 else live = useLive(() => signedIn.value ? riderChatLive('customer') : null, async () => { if (signedIn.value) await load() })
 const failed = computed(() => !ready.value && live?.error.value ? live.error.value : '')
 
+// the rider's chat page is a page of the workbench of its own: while it is
+// open the rider is online for the customer (docs/IM_UX_DESIGN.md §6.18)
+const WORK_HERE = '/work/presence'
 onMounted(async () => {
+  if (props.side === 'rider') keepHere(WORK_HERE)
   if (props.side === 'customer') {
     if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
     signedIn.value = true
@@ -149,6 +154,7 @@ onMounted(async () => {
 })
 let timer = 0
 onBeforeUnmount(() => {
+  if (props.side === 'rider') dropHere(WORK_HERE)
   left = true; clearInterval(timer); clearInterval(recTick); rec?.cancel(); rec = null; player.pause()
   if (info.value && props.side === 'customer') { clearTimeout(draftTimer); setDraft(`rider:${convOf(info.value)}`, draft.value) }
 })

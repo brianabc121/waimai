@@ -866,6 +866,8 @@ type StoreApplication struct {
 	LastAt       *time.Time      `json:"last_at,omitempty"`
 	HiredUserID  int64           `json:"hired_user_id,omitempty"`
 	Deal         *DealView       `json:"deal,omitempty"`
+	// Presence: the applicant online, or when they were (docs/IM_UX_DESIGN.md §6.18); on the list
+	Presence *Presence `json:"presence,omitempty"`
 }
 
 const storeApplicationCols = `x.id, x.post_id, p.title, p.category, x.status, x.reject_reason, x.card, x.phone, x.permit_ok, p.permit, x.note, x.interview,
@@ -922,6 +924,9 @@ func (a *App) posterApplications(ctx context.Context, p Poster, status string, j
 	}
 	list, err := pgx.CollectRows(rows, a.scanStoreApplication)
 	if err != nil {
+		return nil, err
+	}
+	if err := a.applicantsPresence(ctx, p, list); err != nil {
 		return nil, err
 	}
 	out := &StoreApplicationList{Applications: list, Counts: map[string]int{}}

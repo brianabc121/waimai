@@ -12,6 +12,7 @@ import { catName, dayAgo, langName, statusName } from '../../jobs'
 import DealChat from '../jobs/DealChat.vue'
 import SeekerCardFace from '../jobs/SeekerCardFace.vue'
 import HireDialog from './HireDialog.vue'
+import '../im/presence.css'
 
 const props = defineProps<{ bid: number; jobs: StoreJob[]; address: string }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -106,7 +107,7 @@ function hired() { hiring.value = false; void load(); emit('changed') }
     <section class="ox-panel flush lst">
       <div v-if="list && !list.length" class="ox-empty" data-testid="apps-none">{{ t('hr.a.none') }}</div>
       <button v-for="a in list ?? []" :key="a.id" type="button" class="arow" :class="{ on: openId === a.id }" data-testid="app-row" :data-id="a.id" @click="openId = a.id">
-        <span class="ava">{{ (a.card?.name ?? '?').slice(0, 1) }}</span>
+        <span class="ava">{{ (a.card?.name ?? '?').slice(0, 1) }}<i v-if="a.presence?.online" class="ix-on" data-testid="app-row-online" aria-hidden="true"></i></span>
         <span class="grow">
           <span class="l1"><b>{{ a.card?.name || '—' }}</b><i v-if="a.status === 'new'" class="newm">{{ t('hr.a.new_mark') }}</i>
             <i v-if="a.unread" class="num">{{ a.unread }}</i><small class="muted">{{ dayAgo(a.last_at ?? a.at) }}</small></span>
@@ -181,7 +182,7 @@ function hired() { hiring.value = false; void load(); emit('changed') }
 .lst { display: grid; max-height: 75vh; overflow-y: auto; }
 .arow { display: flex; gap: 10px; align-items: flex-start; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: start; padding: 12px 14px; cursor: pointer; font: inherit; color: var(--ink); border-inline-start: 3px solid transparent; }
 .arow.on { background: var(--pink); border-inline-start-color: var(--brand); }
-.ava { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #3c6fd1; color: #fff; display: grid; place-items: center; font-weight: 700; }
+.ava { position: relative; flex: none; width: 36px; height: 36px; border-radius: 50%; background: #3c6fd1; color: #fff; display: grid; place-items: center; font-weight: 700; }
 .ava.big { width: 48px; height: 48px; font-size: 20px; }
 .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .l1 { display: flex; align-items: center; gap: 6px; }

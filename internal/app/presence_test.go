@@ -135,8 +135,11 @@ func TestPresence(t *testing.T) {
 	noErr(t, err)
 	kinds := map[string]bool{}
 	for _, r := range in.Rows {
-		if r.Online {
+		if r.Presence != nil && r.Presence.Online {
 			kinds[r.Kind] = true
+		}
+		if r.Kind == app.InboxSupport && (r.Presence == nil || r.Presence.Who != "support") {
+			t.Fatalf("inbox: the platform is someone of theirs: %+v", r.Presence)
 		}
 	}
 	if !kinds[app.InboxStore] || !kinds[app.InboxSupport] {
@@ -149,7 +152,7 @@ func TestPresence(t *testing.T) {
 	in, err = a.CustomerInbox(ctx, cid, nil)
 	noErr(t, err)
 	for _, r := range in.Rows {
-		if r.Kind == app.InboxStore && r.Online {
+		if r.Kind == app.InboxStore && r.Presence != nil && r.Presence.Online {
 			t.Fatal("inbox: a store that blocked the customer is online")
 		}
 	}
@@ -193,7 +196,7 @@ func TestPresenceRiderAndDeal(t *testing.T) {
 	noErr(t, err)
 	found := false
 	for _, r := range in.Rows {
-		found = found || r.Kind == app.InboxRider && r.Online
+		found = found || r.Kind == app.InboxRider && r.Presence != nil && r.Presence.Online
 	}
 	if !found {
 		t.Fatal("inbox: the rider is not online")
@@ -234,7 +237,7 @@ func TestPresenceRiderAndDeal(t *testing.T) {
 	noErr(t, err)
 	found = false
 	for _, r := range in.Rows {
-		found = found || r.Kind == app.InboxDeal && r.Online
+		found = found || r.Kind == app.InboxDeal && r.Presence != nil && r.Presence.Online
 	}
 	if !found {
 		t.Fatal("inbox: the seller is not online")
@@ -255,5 +258,56 @@ func TestPresenceRiderAndDeal(t *testing.T) {
 	}
 	if p := deal(seller); p == nil {
 		t.Fatal("the seller who blocked still sees the buyer")
+	}
+}
+
+// TestPresenceApplicants: a store's list of applications says whether each
+// applicant is online; not one who hides it, nor one who blocked the store.
+func TestPresenceApplicants(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	communityRules(t, nil)
+	channelRules(t, nil)
+	p := newHirePlace()
+	s := hiringStore(t, p, uniq("city"))
+	job := postJob(t, s, waiterJob())
+	cust := seeker(t)
+	applied, err := testApp.Apply(ctx, cust, job.ID, app.ApplyIn{PermitOK: true}, uniq("k"))
+	noErr(t, err)
+	row := func() *app.StoreApplication {
+		t.Helper()
+		sl, err := testApp.StoreApplications(ctx, s.branchID, "", 0)
+		noErr(t, err)
+		for _, a := range sl.Applications {
+			if a.ID == applied.ID {
+				return a
+			}
+		}
+		t.Fatal("the application is not on the list")
+		return nil
+	}
+	if p := row().Presence; p != nil {
+		t.Fatalf("never seen: %+v", p)
+	}
+	app.ForgetPresence()
+	noErr(t, testApp.Here(ctx, []string{app.CustomerSeat(cust)}, false))
+	if p := row().Presence; p == nil || !p.Online {
+		t.Fatalf("the applicant here: %+v", p)
+	}
+	noErr(t, testApp.SetShowOnline(ctx, cust, false))
+	if p := row().Presence; p != nil {
+		t.Fatalf("the applicant hides it: %+v", p)
+	}
+	noErr(t, testApp.SetShowOnline(ctx, cust, true))
+	// the store opens it and writes: a conversation, which the applicant blocks
+	owner := hireOwner(t, s)
+	sa, err := testApp.StoreApplicationOf(ctx, s.branchID, owner.ID, applied.ID)
+	noErr(t, err)
+	if sa.ThreadID == 0 {
+		t.Skip("no conversation yet to block")
+	}
+	noErr(t, testApp.BlockDeal(ctx, app.DealParty{CustomerID: cust}, sa.ThreadID, true))
+	if p := row().Presence; p != nil {
+		t.Fatalf("the applicant blocked the store: %+v", p)
 	}
 }

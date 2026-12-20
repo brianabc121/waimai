@@ -18,6 +18,7 @@ import {
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import HiringDesk from './HiringDesk.vue'
+import '../im/presence.css'
 import { wide as wideShared } from '../../wide'
 
 const route = useRoute(), router = useRouter()
@@ -52,7 +53,9 @@ async function load() {
   try { await Promise.all([loadJobs(), loadApps()]) } catch (e) { error.value = personHireError(e) }
 }
 onMounted(async () => { await load(); void myHiringSeen().catch(() => null) })
-useLive(() => '/customer/events', () => void load())
+// the open applicant beside the list too (their words, whether they are online), as HiringApplicant does
+const desk = ref<InstanceType<typeof HiringDesk> | null>(null)
+useLive(() => '/customer/events', () => { void load(); void desk.value?.load() })
 watch(tab, v => { void router.replace({ query: { ...route.query, tab: v } }) })
 watch([status, jobFilter], () => {
   void router.replace({ query: { ...route.query, tab: 'apps', status: status.value, job: jobFilter.value || undefined } })
@@ -180,7 +183,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
         <div v-if="!apps" class="muted">{{ t('loading') }}</div>
         <div v-else-if="!apps.length" class="card empty" data-testid="my-hiring-apps-none">{{ t('hp.no_apps') }}</div>
         <button v-for="a in apps ?? []" :key="a.id" type="button" class="card arow" :class="{ on: openId === a.id }" data-testid="my-hiring-app" :data-id="a.id" @click="openApp(a)">
-          <span class="ava2">{{ (a.card?.name ?? '?').slice(0, 1) }}</span>
+          <span class="ava2">{{ (a.card?.name ?? '?').slice(0, 1) }}<i v-if="a.presence?.online" class="ix-on" data-testid="my-hiring-online" aria-hidden="true"></i></span>
           <span class="grow">
             <span class="l1"><b>{{ a.card?.name || '—' }}</b><i v-if="a.status === 'new'" class="newm">{{ t('hr.a.new_mark') }}</i>
               <i v-if="a.unread" class="num">{{ a.unread }}</i><small class="muted">{{ dayAgo(a.last_at ?? a.at) }}</small></span>
@@ -190,7 +193,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
         </button>
       </div>
       <div v-if="wide" class="card ar">
-        <HiringDesk v-if="openId" :id="openId" @changed="load" />
+        <HiringDesk v-if="openId" ref="desk" :id="openId" @changed="load" />
         <p v-else class="muted">{{ t('hp.pick_app') }}</p>
       </div>
     </div>
@@ -241,7 +244,7 @@ em { font-style: normal; color: var(--red, #9b1c1c); font-weight: 700; font-size
 .jsel { font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: #fff; }
 .arow { display: flex; gap: 10px; align-items: flex-start; text-align: start; border: 1px solid transparent; font: inherit; color: var(--ink); cursor: pointer; }
 .arow.on { border-color: var(--red, #9b1c1c); }
-.ava2 { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #3c6fd1; color: #fff; display: grid; place-items: center; font-weight: 700; }
+.ava2 { position: relative; flex: none; width: 36px; height: 36px; border-radius: 50%; background: #3c6fd1; color: #fff; display: grid; place-items: center; font-weight: 700; }
 .l1 { display: flex; align-items: center; gap: 6px; }
 .l1 small { margin-inline-start: auto; }
 .arow small { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
