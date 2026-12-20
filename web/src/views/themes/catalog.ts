@@ -1,0 +1,74 @@
+// What the owner's pages know of each template from its own files
+// (docs/STORE_THEME_API.md §6): its name and one-line summary, its colour
+// schemes' names, the names of its settings and their choices (strings.json,
+// <key>.set.<id>[.<option>]) and its screenshot. The platform's list of what
+// may be picked (GET …/themes) says which of them are offered.
+import { locale, t } from '../../i18n'
+import type { Channel } from '../../types'
+import { OWNER_TOKENS, type LookChange, type OwnerToken } from './themeLook'
+import './themeStrings'
+
+type Words = Partial<Record<string, string>>
+interface Manifest { key: string; name: Words; summary: Words; author: string; fit: string[]; channels: string[]
+  owner_tokens?: Partial<Record<Channel, OwnerToken[]>> }
+interface PresetFile { key: string; name: Words; tokens: Record<string, string | number> }
+
+const manifests = import.meta.glob<Manifest>('../../themes/*/theme.json', { eager: true, import: 'default' })
+const presets = import.meta.glob<PresetFile>('../../themes/*/presets/*.json', { eager: true, import: 'default' })
+const strings = import.meta.glob<Record<string, Words>>('../../themes/*/strings.json', { eager: true, import: 'default' })
+const shots = import.meta.glob<string>('../../themes/*/screenshot.png', { eager: true, import: 'default', query: '?url' })
+
+const folder = (path: string) => path.split('/')[3] // ../../themes/<key>/…
+const byKey = <T>(files: Record<string, T>) => Object.fromEntries(Object.entries(files).map(([p, v]) => [folder(p), v]))
+const manifestOf = byKey(manifests)
+const stringsOf = byKey(strings)
+const shotOf = byKey(shots)
+
+// words picks the owner's language from a template's {zh, en, …}: English
+// when the template has none in it, Chinese for traditional Chinese without one
+export function words(w: Words | undefined, fallback = ''): string {
+  if (!w) return fallback
+  const l = locale.value
+  return w[l] ?? (l === 'zh-Hant' ? w.zh : undefined) ?? w.en ?? w.zh ?? fallback
+}
+
+export const themeName = (key: string) => words(manifestOf[key]?.name, key)
+export const themeSummary = (key: string) => words(manifestOf[key]?.summary)
+export const themeShot = (key: string): string => shotOf[key] ?? ''
+// ownerTokens are the owner's changes a template's page takes on a channel
+// (theme.json owner_tokens; left out: all five): only these are offered
+export const ownerTokens = (key: string, channel: Channel): OwnerToken[] => manifestOf[key]?.owner_tokens?.[channel] ?? [...OWNER_TOKENS]
+// takesColours: the colour scheme shows on the channel's page
+export const takesColours = (key: string, channel: Channel) => ownerTokens(key, channel).some(k => k === 'brand' || k === 'accent')
+// schemeName is the colour scheme as the owner sees it on a channel
+export const schemeName = (key: string, preset: string, channel: Channel) => takesColours(key, channel) ? presetName(key, preset) : t('tm.card.own_colours')
+export function presetName(theme: string, preset: string): string {
+  const f = Object.entries(presets).find(([p]) => folder(p) === theme && p.endsWith(`/${preset}.json`))?.[1]
+  return words(f?.name, preset)
+}
+// a setting's name and a choice's, from the template's strings.json
+export const settingName = (theme: string, id: string) => words(stringsOf[theme]?.[`${theme}.set.${id}`], id)
+export const optionName = (theme: string, id: string, opt: string) => words(stringsOf[theme]?.[`${theme}.set.${id}.${opt}`], opt)
+
+// tokenValue says an owner's token in words: a font or spacing by its name,
+// corners in pixels, a colour as it is
+export function tokenValue(k: OwnerToken, v: string | number): string {
+  if (k === 'font') return t('tm.font.' + v)
+  if (k === 'density') return t('tm.density.' + v)
+  if (k === 'radius') return `${v}px`
+  return String(v)
+}
+
+// changeText says one change of a look (themeLook.lookChanges) in words
+export function changeText(c: LookChange, theme: string): string {
+  switch (c.kind) {
+    case 'first': return t('tm.chg.first')
+    case 'theme': return t('tm.chg.theme', { name: themeName(c.theme), version: c.version })
+    case 'preset': return t('tm.chg.preset', { name: presetName(theme, c.preset) })
+    case 'token': return c.value === null ? t('tm.chg.token_back', { name: t('tm.tok.' + c.token) })
+      : t('tm.chg.token', { name: t('tm.tok.' + c.token), value: tokenValue(c.token, c.value) })
+    case 'setting': return t('tm.chg.setting', { name: settingName(theme, c.id), value: optionName(theme, c.id, c.value) })
+  }
+}
+export const changesText = (cs: LookChange[], theme: string) =>
+  cs.length ? cs.map(c => changeText(c, theme)).join(t('tm.chg.sep')) : t('tm.chg.none')

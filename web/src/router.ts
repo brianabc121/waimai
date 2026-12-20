@@ -64,6 +64,9 @@ export const router = createRouter({
     { path: '/news/:place(china|world|[a-z]{2})/:sub([a-z0-9-]+)?', component: () => import('./views/news/NewsList.vue'), props: true },
     { path: '/me/news', component: () => import('./views/news/MyNews.vue') },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
+    // the owner's preview of a look for the table's QR menu or tablet (docs/STORE_THEME_DESIGN.md §7.2)
+    { path: '/t/preview/:slug', component: () => import('./views/TableShell.vue'),
+      props: r => ({ previewSlug: String(r.params.slug), previewChannel: r.query.channel === 'ipad' ? 'ipad' : 'qr' }) },
     { path: '/t/:code', component: () => import('./views/TableShell.vue'), props: true },
     { path: '/screen', component: () => import('./views/queue/ScreenView.vue') },
     { path: '/q/t/:token', component: () => import('./views/queue/GuestTicket.vue'), props: true },
@@ -195,6 +198,8 @@ export const router = createRouter({
         { path: 'support', component: () => import('./views/SupportDesk.vue') },
         { path: 'menu', component: () => import('./views/MenuView.vue') },
         { path: 'templates', component: () => import('./views/TemplatesView.vue') },
+        // designing one channel's look (docs/STORE_THEME_DESIGN.md §7.3); ?brand= one of the store's brands
+        { path: 'templates/edit/:channel(delivery|qr|ipad)', component: () => import('./views/themes/ThemeEditor.vue'), props: true },
         { path: 'media', component: () => import('./views/MediaView.vue') },
         { path: 'site-link', component: () => import('./views/SiteLinkView.vue') },
         { path: 'brands', component: () => import('./views/brands/BrandsView.vue') },

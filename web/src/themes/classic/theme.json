@@ -28,6 +28,15 @@
   "fonts": [
     "system"
   ],
+  "owner_tokens": {
+    "delivery": [],
+    "qr": [
+      "brand"
+    ],
+    "ipad": [
+      "brand"
+    ]
+  },
   "presets": [
     "orange",
     "red",

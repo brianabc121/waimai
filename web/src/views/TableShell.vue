@@ -5,19 +5,23 @@
 // yet or closed, the live updates), the round being put together and its
 // sending to the kitchen, and the bill; the store's template for the qr or
 // ipad channel draws the goods through the SDK, with the classic one to fall
-// back on (§9), as on the store page (StoreShell.vue).
+// back on (§9), as on the store page (StoreShell.vue). /t/preview/:slug is
+// the owner's preview of a look (?preview=, docs/STORE_THEME_DESIGN.md §7.2):
+// a made-up table that sends nothing to the kitchen.
 import './signup/signupStrings'
+import './themes/previewStrings'
 import LangButton from './LangButton.vue'
-import { computed, provide, reactive, ref, watch, type Ref } from 'vue'
+import { computed, onUnmounted, provide, reactive, ref, watch, type Ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ApiError, get, newKey, post } from '../api'
-import { locale, t } from '../i18n'
+import { locale, sn, t } from '../i18n'
 import '../checkout'
 import { useLive } from '../live'
 import { cart as deliveryCart, linePrice, type CartLine } from '../cart'
 import { cartSums } from '../cartSums'
 import { keepGet, keepSet } from '../keep'
 import { hasChoices } from '../notes'
-import type { BatchLine, Bill, Item, Storefront, TableAccess } from '../types'
+import type { BatchLine, Bill, Item, Order, Storefront, StoreTheme, TableAccess } from '../types'
 import { loadCustomer } from '../customer'
 import { customerMemoryStale } from '../customerMemory'
 import { themeVars } from '../theme'
@@ -25,13 +29,16 @@ import { SHELL, active, type ShellApi, type ShellParcel, type ShellTable, type S
 import { CLASSIC } from '../themes/registry'
 import { pickTheme } from '../themes/pick'
 
-const props = defineProps<{ code?: string }>()
-const ipad = !props.code
+const props = defineProps<{ code?: string; previewSlug?: string; previewChannel?: 'qr' | 'ipad' }>()
+const previewing = !!props.previewSlug
+const route = useRoute()
+const previewTok = previewing && typeof route.query.preview === 'string' ? route.query.preview : ''
+const ipad = previewing ? props.previewChannel === 'ipad' : !props.code
 // the table's QR menu and the tablet each have their own look (docs/STORE_THEME_DESIGN.md Q6)
 const channel = ipad ? 'ipad' : 'qr'
 const via = ipad ? '?via=device' : ''
 // a phone signed in gets the notes it wrote before (常用备注, Q5); a tablet is nobody's
-if (!ipad) void loadCustomer()
+if (!ipad && !previewing) void loadCustomer()
 
 type Phase = 'loading' | 'ready' | 'idle' | 'not_open' | 'closed' | 'bad_code' | 'pair' | 'offline' | 'soon'
 const phase = ref<Phase>('loading')
@@ -57,9 +64,37 @@ function setPhase(e: unknown) {
   else if (phase.value === 'loading') phase.value = 'offline'
 }
 
-const storeUrl = (slug: string) => `/stores/${slug}?service=dine_in&channel=${channel}&lang=${locale.value}`
+const storeUrl = (slug: string) => `/stores/${slug}?service=dine_in&channel=${channel}&lang=${locale.value}` +
+  (previewTok ? `&preview=${encodeURIComponent(previewTok)}` : '')
+
+// the owner's preview: the store with the look being made, at a table of two
+// with nothing sent yet; read once, the editor sends its changes (onLook)
+async function preview() {
+  if (!store.value) {
+    const s = await get<Storefront>(storeUrl(props.previewSlug!))
+    if (s.preview === 'on' && liveLook) s.theme = liveLook
+    store.value = s
+    if (s.preview === 'on' && window.parent !== window) window.parent.postMessage({ type: 'hm:ready' }, location.origin)
+  }
+  access.value = { slug: props.previewSlug!, store_name: sn(store.value.branch), table_name: t('tm.pv.table'), mode: channel }
+  bill.value ??= { session_id: 0, table_id: 0, table_name: t('tm.pv.table'), status: 'open', guests: 2, opened_at: new Date().toISOString(), closed_at: null,
+    order: { items: [], currency: store.value.branch.currency } as unknown as Order, tags: [], moved_from: '', area: '', seats: 4 }
+  phase.value = 'ready'
+}
+let liveLook: StoreTheme | null = null
+function onLook(e: MessageEvent) {
+  const d = e.data as { type?: string; theme?: StoreTheme } | null
+  if (e.origin !== location.origin || e.source !== window.parent || window.parent === window || d?.type !== 'hm:look' || !d.theme) return
+  liveLook = d.theme
+  if (store.value?.preview === 'on') store.value = { ...store.value, theme: d.theme }
+}
+if (previewTok) {
+  window.addEventListener('message', onLook)
+  onUnmounted(() => window.removeEventListener('message', onLook))
+}
 
 async function refresh() {
+  if (previewing) { try { await preview() } catch (e) { setPhase(e); throw e } return }
   try {
     if (!ipad && !entered) {
       if (phase.value === 'closed') return // the next sitting needs a deliberate re-entry
@@ -87,7 +122,7 @@ async function refresh() {
     throw e
   }
 }
-const live = useLive(() => '/table-sessions/current/events' + via, refresh)
+const live = useLive(() => previewing ? null : '/table-sessions/current/events' + via, refresh)
 const { online, refreshNow } = live
 
 function reenter() { phase.value = 'loading'; void refreshNow() }
@@ -168,6 +203,7 @@ function changeQty(i: number, d: number) {
 function clear() { round.lines = []; round.tags = []; ui.cart = false }
 
 function send() {
+  if (previewing) { notice.value = t('tm.pv.no_order'); return }
   if (busy.value || hasBad.value || sums.value.count === 0) return
   void submit(round.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })), sums.value.now, round.key,
     tagIds.value)
@@ -241,6 +277,7 @@ active.value = api
 
 <template>
   <component :is="theme.home" v-if="phase === 'ready' && store && bill && theme" :key="theme.key" />
+  <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
   <!-- the sitting before there is a bill to order on: the shell's own page -->
   <div v-else :class="ipad ? 'tablet' : 'phone wide'" :style="{ paddingBottom: 0, ...themeVars(store?.theme) }">
     <div class="topbar">
@@ -275,5 +312,9 @@ active.value = api
 
 <style scoped>
 .tablet { min-height: 100vh; background: var(--bg); }
+/* a preview of a look not yet published (as on the store page) */
+.pv-badge { position: fixed; bottom: calc(132px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 200; padding: 4px 12px; border-radius: 999px;
+  background: rgba(31, 35, 40, .88); color: #fff; font-size: 12px; line-height: 18px; pointer-events: none; max-width: calc(100% - 24px); text-align: center; }
+.pv-badge.expired { background: #8a5a00; }
 .welcome { max-width: 520px; margin: 60px auto; text-align: center; font-size: 20px; padding: 40px 24px; }
 </style>

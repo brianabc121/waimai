@@ -125,7 +125,7 @@ const KEYS = ['facebook', 'instagram', 'tiktok', 'google_maps'] as const
 const PH: Record<string, string> = { facebook: 'https://www.facebook.com/…', instagram: 'https://www.instagram.com/…',
   tiktok: 'https://www.tiktok.com/@…', google_maps: 'https://maps.app.goo.gl/…' }
 // where each line is fixed (docs/SEO_DESIGN.md §13.1)
-const FIX: Record<string, string> = { pictures: '/merchant/templates', place: '/merchant/settings', hours_phone: '/merchant/settings',
+const FIX: Record<string, string> = { pictures: '/merchant/settings#set-pictures', place: '/merchant/settings', hours_phone: '/merchant/settings',
   name_en: '/merchant/settings', items: '/merchant/menu', intro: '/merchant/settings', item_pics: '/merchant/menu', open: '/merchant/start',
   staff_langs: '/merchant/settings', features: '/merchant/settings', payment: '/merchant/settings', item_desc: '/merchant/menu' }
 

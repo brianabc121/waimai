@@ -158,16 +158,32 @@ export type Layout = 'list' | 'featured' | 'grid'
 // the page as the owner arranged it, how the owner set up a template for a
 // channel, and what a guest's page is drawn with.
 export interface ThemeSection { type: string; off?: boolean; settings?: Record<string, unknown> }
-export interface ThemeLook { theme: string; version: string; preset: string; settings: Record<string, unknown>; sections: ThemeSection[] }
+// tokens: the owner's changes to the colour scheme (main and accent colours,
+// font, corners, spacing), the rest is the scheme's
+export interface ThemeLook { theme: string; version: string; preset: string; settings: Record<string, unknown>; sections: ThemeSection[]; tokens?: Record<string, string | number> }
 export interface StoreTheme { key: string; version: string; preset: string; tokens: Record<string, string | number>; settings: Record<string, unknown>; sections: ThemeSection[] }
 export interface ChannelTheme { channel: Channel; brand_id: number; own: boolean; published: ThemeLook; draft: ThemeLook | null; published_at: string | null }
 export interface ThemeSetting { id: string; type: 'select'; options: string[]; default: string; channel_default?: Partial<Record<Channel, string>> }
-export interface ThemeDef { key: string; version: string; channels: Channel[]; presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[] }
+// needs: what the template's first screen is made for (a hint); stores: how many open stores show it
+export interface ThemeNeeds { item_photos?: number; items?: number; media?: number; intro?: boolean }
+export interface ThemeDef { key: string; version: string; channels: Channel[]; kinds: string[]; fit: string[]; needs: ThemeNeeds; fonts: string[]
+  presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[]; stores?: number }
+// the check before publishing (docs/STORE_THEME_DESIGN.md §7.4): MB11 colours
+// too close (block), needs the store has less of (a hint)
+export interface ThemeFinding { rule: 'MB11' | 'needs'; block: boolean; token?: string; against?: string; ratio?: number; need?: number; suggest?: string
+  what?: 'item_photos' | 'items' | 'media' | 'intro'; have?: number; want?: number }
+export interface ThemeFit { items: number; item_photos: number; categories: number; media: number; intro: boolean; longest_name: number
+  logo: boolean; cover: boolean; business_type: string; slug: string }
+export interface ThemeCheck { ok: boolean; findings: ThemeFinding[]; fit: ThemeFit }
+export interface ThemeHistoryEntry { id: number; look: ThemeLook; published_at: string; by: string; restored_from: number | null }
+export interface ThemePreview { token: string; expires_at: string; slug: string; channel: Channel }
 export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zone[]; categories: Category[]; promotions: Promotion[]; dine_promotions?: Promotion[]; item_limits?: ItemLimit[]; dine_item_limits?: ItemLimit[]; item_gifts?: ItemGift[]; dine_item_gifts?: ItemGift[]; slots: string[]
   // the page's picture and cover: a brand's own, else the store's
   logo: string; cover: string
   // the template the page is drawn with (the delivery channel's, ?channel= another's)
   theme: StoreTheme
+  // drawn with the owner's preview link's look (?preview=): on, or expired (the published look)
+  preview?: 'on' | 'expired'
   sales: number; rating: ReviewSummary; media?: PromoMedia[]
   // some of the menu is shown machine translated
   machine_translated?: boolean
