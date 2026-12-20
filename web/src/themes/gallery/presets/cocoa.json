@@ -1,0 +1,20 @@
+{
+  "key": "cocoa",
+  "name": {
+    "zh": "可可",
+    "en": "Cocoa"
+  },
+  "tokens": {
+    "bg": "#f6efe8",
+    "surface": "#fffdfa",
+    "ink": "#2b1d16",
+    "muted": "#6c584b",
+    "line": "#e9ddd1",
+    "brand": "#5b3a29",
+    "on_brand": "#ffffff",
+    "accent": "#9a4a1c",
+    "radius": 12,
+    "font": "system",
+    "density": "normal"
+  }
+}

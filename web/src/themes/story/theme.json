@@ -1,0 +1,149 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "story",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "name": {
+    "zh": "品牌故事",
+    "en": "Story"
+  },
+  "summary": {
+    "zh": "先讲品牌再点单：整屏大图或视频、品牌故事、招牌推荐、顾客金句，再到商品；电脑上像一个餐厅官网",
+    "en": "The brand first, then the order: a full screen of picture or video, the story, the signature goods and a customer's words before the goods; a restaurant's own website on a computer"
+  },
+  "author": "河马官方",
+  "builtin": true,
+  "fit": [
+    "full",
+    "tea"
+  ],
+  "channels": [
+    "delivery"
+  ],
+  "kinds": [
+    "goods"
+  ],
+  "needs": {
+    "media": 1,
+    "intro": true
+  },
+  "fonts": [
+    "serif",
+    "system"
+  ],
+  "presets": [
+    "forest",
+    "charcoal"
+  ],
+  "settings": [
+    {
+      "id": "headline",
+      "type": "text",
+      "default": "",
+      "max": 40
+    },
+    {
+      "id": "kicker",
+      "type": "text",
+      "default": "",
+      "max": 40
+    },
+    {
+      "id": "picture",
+      "type": "media",
+      "default": 0
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": [
+        "story",
+        "signature",
+        "quote",
+        "menu",
+        "visit"
+      ]
+    }
+  },
+  "sections": {
+    "story": {
+      "file": "sections/Story.vue",
+      "settings": [
+        {
+          "id": "title",
+          "type": "text",
+          "default": "",
+          "max": 40
+        },
+        {
+          "id": "body",
+          "type": "textarea",
+          "default": "",
+          "max": 600
+        },
+        {
+          "id": "picture",
+          "type": "media",
+          "default": 0
+        }
+      ]
+    },
+    "signature": {
+      "file": "sections/Signature.vue",
+      "settings": [
+        {
+          "id": "title",
+          "type": "text",
+          "default": "",
+          "max": 40
+        },
+        {
+          "id": "items",
+          "type": "items",
+          "default": [],
+          "max": 6
+        },
+        {
+          "id": "count",
+          "type": "number",
+          "default": 3,
+          "min": 2,
+          "max": 6
+        }
+      ]
+    },
+    "quote": {
+      "file": "sections/Quote.vue",
+      "max": 3,
+      "settings": [
+        {
+          "id": "text",
+          "type": "textarea",
+          "default": "",
+          "max": 200
+        },
+        {
+          "id": "who",
+          "type": "text",
+          "default": "",
+          "max": 40
+        }
+      ]
+    },
+    "menu": {
+      "file": "sections/Menu.vue",
+      "required": true,
+      "settings": []
+    },
+    "reviews": {
+      "file": "sections/Reviews.vue",
+      "settings": []
+    },
+    "visit": {
+      "file": "sections/Visit.vue",
+      "settings": []
+    }
+  },
+  "migrate": {}
+}

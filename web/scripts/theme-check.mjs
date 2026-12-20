@@ -371,7 +371,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const json = args.includes('--json')
   const at = args.indexOf('--since')
   const since = at >= 0 ? args[at + 1] : ''
-  const which = args.filter((a, i) => a !== '--json' && i !== at && i !== at + 1)
+  const which = args.filter((a, i) => a !== '--json' && (at < 0 || (i !== at && i !== at + 1)))
   const dirs = which.length ? which.map(a => existsSync(a) ? resolve(a) : join(THEMES_DIR, a)) : themeFolders()
   let failed = 0
   const out = []

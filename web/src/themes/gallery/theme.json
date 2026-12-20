@@ -1,0 +1,110 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "gallery",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "name": {
+    "zh": "大图橱窗",
+    "en": "Gallery"
+  },
+  "summary": {
+    "zh": "封面铺到顶、分类横滑吸顶、两列大图卡片：图比字重要的奶茶、甜品、烘焙店",
+    "en": "A cover across the top, categories that stay in reach and goods as big pictures two a row: for tea, dessert and bakery shops whose pictures sell"
+  },
+  "author": "河马官方",
+  "builtin": true,
+  "fit": [
+    "tea",
+    "bakery"
+  ],
+  "channels": [
+    "delivery",
+    "qr"
+  ],
+  "kinds": [
+    "goods"
+  ],
+  "needs": {
+    "item_photos": 6
+  },
+  "fonts": [
+    "system",
+    "rounded"
+  ],
+  "presets": [
+    "milk",
+    "mint",
+    "cocoa"
+  ],
+  "settings": [
+    {
+      "id": "shape",
+      "type": "select",
+      "options": [
+        "square",
+        "tall"
+      ],
+      "default": "square"
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": [
+        "deals",
+        "picks",
+        "goods"
+      ]
+    }
+  },
+  "sections": {
+    "deals": {
+      "file": "sections/Deals.vue",
+      "settings": [
+        {
+          "id": "coupons",
+          "type": "toggle",
+          "default": true
+        }
+      ]
+    },
+    "picks": {
+      "file": "sections/Picks.vue",
+      "settings": [
+        {
+          "id": "title",
+          "type": "text",
+          "default": "",
+          "max": 40
+        },
+        {
+          "id": "items",
+          "type": "items",
+          "default": [],
+          "max": 8
+        },
+        {
+          "id": "count",
+          "type": "number",
+          "default": 6,
+          "min": 2,
+          "max": 8
+        }
+      ]
+    },
+    "media": {
+      "file": "sections/Media.vue",
+      "settings": []
+    },
+    "goods": {
+      "file": "sections/Goods.vue",
+      "required": true,
+      "settings": []
+    },
+    "reviews": {
+      "file": "sections/Reviews.vue",
+      "settings": []
+    }
+  },
+  "migrate": {}
+}

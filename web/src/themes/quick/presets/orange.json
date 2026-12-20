@@ -1,0 +1,20 @@
+{
+  "key": "orange",
+  "name": {
+    "zh": "橙白",
+    "en": "Orange"
+  },
+  "tokens": {
+    "bg": "#f6f6f4",
+    "surface": "#ffffff",
+    "ink": "#1f1f1f",
+    "muted": "#5c6066",
+    "line": "#e5e5e1",
+    "brand": "#c2410c",
+    "on_brand": "#ffffff",
+    "accent": "#a34a06",
+    "radius": 10,
+    "font": "system",
+    "density": "normal"
+  }
+}
