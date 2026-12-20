@@ -11,8 +11,12 @@ export interface ThemeEntry { key: string; home: Component; strings: ThemeString
 
 export const CLASSIC: ThemeEntry = { key: 'classic', home: ClassicHome, strings: classicStrings }
 
-// the others, by key: their page and their words
-export const THEMES: Record<string, () => Promise<ThemeEntry>> = {}
+// the others, by key: their page and their words. The starter is one still
+// being made: only a server run with THEME_DEV=true offers it (the e2e and
+// developers' machines), so it is downloaded nowhere else.
+export const THEMES: Record<string, () => Promise<ThemeEntry>> = {
+  starter: async () => ({ key: 'starter', home: (await import('./starter/Home.vue')).default, strings: (await import('./starter/strings.json')).default }),
+}
 
 // how long a template may take to come before the shell shows the classic one (§9)
 export const THEME_WAIT_MS = 3000

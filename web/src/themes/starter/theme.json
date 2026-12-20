@@ -1,7 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "key": "starter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "sdk": "^1.0",
   "name": {
     "zh": "起步",
@@ -41,9 +41,89 @@
   "pages": {
     "home": {
       "file": "Home.vue",
-      "sections": []
+      "sections": [
+        "hello",
+        "goods"
+      ]
     }
   },
-  "sections": {},
+  "sections": {
+    "hello": {
+      "file": "sections/Hello.vue",
+      "max": 2,
+      "settings": [
+        {
+          "id": "title",
+          "type": "text",
+          "default": "",
+          "max": 40
+        },
+        {
+          "id": "body",
+          "type": "textarea",
+          "default": "",
+          "max": 200
+        },
+        {
+          "id": "align",
+          "type": "select",
+          "options": [
+            "start",
+            "center"
+          ],
+          "default": "start"
+        },
+        {
+          "id": "boxed",
+          "type": "toggle",
+          "default": true
+        }
+      ]
+    },
+    "picks": {
+      "file": "sections/Picks.vue",
+      "settings": [
+        {
+          "id": "title",
+          "type": "text",
+          "default": "",
+          "max": 40
+        },
+        {
+          "id": "items",
+          "type": "items",
+          "default": [],
+          "max": 8
+        },
+        {
+          "id": "category",
+          "type": "category",
+          "default": 0
+        },
+        {
+          "id": "count",
+          "type": "number",
+          "default": 4,
+          "min": 2,
+          "max": 8
+        }
+      ]
+    },
+    "banner": {
+      "file": "sections/Banner.vue",
+      "settings": [
+        {
+          "id": "picture",
+          "type": "media",
+          "default": 0
+        }
+      ]
+    },
+    "goods": {
+      "file": "sections/Goods.vue",
+      "required": true,
+      "settings": []
+    }
+  },
   "migrate": {}
 }

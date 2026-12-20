@@ -14,7 +14,7 @@ export const MAX_RADIUS = 32
 const presetOf = (def: ThemeDef, key: string) => def.presets.find(p => p.key === key) ?? def.presets[0]
 
 // the setting's value for a channel when the owner has not picked one
-export function settingDefault(def: ThemeDef, id: string, channel: Channel): string {
+export function settingDefault(def: ThemeDef, id: string, channel: Channel): unknown {
   const s = def.settings.find(x => x.id === id)
   return s ? s.channel_default?.[channel] ?? s.default : ''
 }

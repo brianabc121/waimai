@@ -157,17 +157,28 @@ export type Layout = 'list' | 'featured' | 'grid'
 // The store page's templates (docs/STORE_THEME_DESIGN.md §11): a block of
 // the page as the owner arranged it, how the owner set up a template for a
 // channel, and what a guest's page is drawn with.
-export interface ThemeSection { type: string; off?: boolean; settings?: Record<string, unknown> }
+export interface ThemeSection { id: string; type: string; off?: boolean; settings?: Record<string, unknown> }
 // tokens: the owner's changes to the colour scheme (main and accent colours,
 // font, corners, spacing), the rest is the scheme's
 export interface ThemeLook { theme: string; version: string; preset: string; settings: Record<string, unknown>; sections: ThemeSection[]; tokens?: Record<string, string | number> }
-export interface StoreTheme { key: string; version: string; preset: string; tokens: Record<string, string | number>; settings: Record<string, unknown>; sections: ThemeSection[] }
+// texts_tr: the owner's words (text and textarea settings) in the guest's
+// language, by "<setting>" on the page and "<block>.<setting>" in a block
+export interface StoreTheme { key: string; version: string; preset: string; tokens: Record<string, string | number>; settings: Record<string, unknown>; sections: ThemeSection[]
+  texts_tr?: Record<string, string> }
 export interface ChannelTheme { channel: Channel; brand_id: number; own: boolean; published: ThemeLook; draft: ThemeLook | null; published_at: string | null }
-export interface ThemeSetting { id: string; type: 'select'; options: string[]; default: string; channel_default?: Partial<Record<Channel, string>> }
+// a setting of the page or of a block (docs/STORE_THEME_API.md §6.2): max is a
+// number's most, the longest words, the most goods
+export type ThemeSettingType = 'select' | 'text' | 'textarea' | 'toggle' | 'number' | 'items' | 'category' | 'media'
+export interface ThemeSetting { id: string; type: ThemeSettingType; options?: string[]; default: unknown; channel_default?: Partial<Record<Channel, unknown>>
+  min?: number; max?: number }
+// a kind of block a template has: required ones cannot be turned off, max is how many the page may have
+export interface ThemeSectionDef { type: string; required?: boolean; max: number; settings: ThemeSetting[] }
 // needs: what the template's first screen is made for (a hint); stores: how many open stores show it
 export interface ThemeNeeds { item_photos?: number; items?: number; media?: number; intro?: boolean }
+// home: the blocks the page starts with; dev: still being made (offered on a test server only)
 export interface ThemeDef { key: string; version: string; channels: Channel[]; kinds: string[]; fit: string[]; needs: ThemeNeeds; fonts: string[]
-  presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[]; stores?: number }
+  presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[]; home: string[]; sections: ThemeSectionDef[]
+  dev?: boolean; stores?: number }
 // the check before publishing (docs/STORE_THEME_DESIGN.md §7.4): MB11 colours
 // too close (block), needs the store has less of (a hint)
 export interface ThemeFinding { rule: 'MB11' | 'needs'; block: boolean; token?: string; against?: string; ratio?: number; need?: number; suggest?: string

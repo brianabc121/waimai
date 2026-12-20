@@ -23,6 +23,12 @@ const FONTS = ['system', 'rounded', 'serif', 'condensed']
 // what the owner may change on top of a colour scheme (docs/STORE_THEME_API.md §6.3)
 const OWNER_TOKENS = ['brand', 'accent', 'font', 'radius', 'density']
 const SETTING_TYPES = ['text', 'textarea', 'select', 'toggle', 'number', 'color', 'media', 'items', 'category']
+// the kinds of setting the platform takes now (color later), and the most a
+// text, a textarea and an items setting may hold (internal/app/store_themes_sections.go)
+const TAKEN_TYPES = ['text', 'textarea', 'select', 'toggle', 'number', 'media', 'items', 'category']
+const MOST = { text: 200, textarea: 1000, items: 24 }
+// how many of one block a page may have at most
+const MAX_REPEAT = 10
 const CHANNELS = ['delivery', 'qr', 'ipad']
 const KINDS = ['goods', 'service', 'parcel']
 // MB12: the template's own code and styles, minified
@@ -136,6 +142,13 @@ export function checkTheme(dir) {
       if (ids.has(s.id)) bad('MB1', `${where} setting "${s.id}" twice`)
       ids.add(s.id)
       if (!SETTING_TYPES.includes(s.type)) bad('MB1', `${where} setting "${s.id}": type ${s.type}`)
+      else if (!TAKEN_TYPES.includes(s.type)) bad('MB1', `${where} setting "${s.id}": the platform does not take ${s.type} settings yet`)
+      const d = s.default
+      if ((s.type === 'text' || s.type === 'textarea') && typeof d !== 'string') bad('MB1', `${where} setting "${s.id}": the default of words is words ("" for the template's own)`)
+      if (s.type === 'toggle' && typeof d !== 'boolean') bad('MB1', `${where} setting "${s.id}": a toggle's default is true or false`)
+      if (s.type === 'items' && !(Array.isArray(d) && d.length === 0)) bad('MB1', `${where} setting "${s.id}": an items setting starts empty ([])`)
+      if ((s.type === 'category' || s.type === 'media') && d !== undefined && d !== 0) bad('MB1', `${where} setting "${s.id}": starts with 0 (none chosen)`)
+      if (s.type in MOST && s.max !== undefined && !(Number.isInteger(s.max) && s.max >= 1 && s.max <= MOST[s.type])) bad('MB1', `${where} setting "${s.id}": max 1–${MOST[s.type]}`)
       if (s.type === 'select') {
         if (!Array.isArray(s.options) || s.options.length < 2) bad('MB1', `${where} setting "${s.id}": a select needs two options or more`)
         else {
@@ -150,10 +163,15 @@ export function checkTheme(dir) {
   const home = m.pages?.home
   if (!home?.file || !existsSync(join(dir, home.file))) bad('MB1', `pages.home.file ${home?.file} is missing`)
   for (const [id, s] of Object.entries(m.sections ?? {})) {
+    if (!/^[a-z][a-z0-9_]{0,30}$/.test(id)) bad('MB1', `section "${id}": lower case letters, digits and _`)
     if (!s.file || !existsSync(join(dir, s.file))) bad('MB1', `section ${id}: ${s.file} is missing`)
+    if (s.max !== undefined && !(Number.isInteger(s.max) && s.max >= 1 && s.max <= MAX_REPEAT)) bad('MB1', `section ${id}: max 1–${MAX_REPEAT}`)
+    // a block the page needs is on it from the start
+    if (s.required && !home?.sections?.includes(id)) bad('MB1', `section ${id} is required: put it in pages.home.sections`)
     checkSettings(s.settings, `section ${id}`)
   }
   for (const id of home?.sections ?? []) if (!m.sections?.[id]) bad('MB1', `pages.home.sections: no section "${id}"`)
+  if (new Set(home?.sections ?? []).size !== (home?.sections ?? []).length) bad('MB1', 'pages.home.sections: a block twice')
   if (!Array.isArray(m.presets) || !m.presets.length) bad('MB1', 'presets: one colour scheme or more')
   for (const p of m.presets ?? []) {
     let pr
@@ -189,10 +207,18 @@ export function checkTheme(dir) {
   }
   // the owner's page names each setting and choice in their language:
   // <key>.set.<id> and <key>.set.<id>.<option>
-  for (const st of m.settings ?? []) {
-    for (const k of [`${key}.set.${st.id}`, ...(st.type === 'select' ? (st.options ?? []).map(o => `${key}.set.${st.id}.${o}`) : [])]) {
-      if (!strings[k]) bad('MB7', `strings.json has no "${k}" (the setting's name on the owner's page)`)
+  const named = (list, at) => {
+    for (const st of list ?? []) {
+      for (const k of [`${at}.${st.id}`, ...(st.type === 'select' ? (st.options ?? []).map(o => `${at}.${st.id}.${o}`) : [])]) {
+        if (!strings[k]) bad('MB7', `strings.json has no "${k}" (the setting's name on the owner's page)`)
+      }
     }
+  }
+  named(m.settings, `${key}.set`)
+  // and each block and its settings: <key>.sec.<block>, <key>.sec.<block>.<id>[.<option>]
+  for (const [id, sec] of Object.entries(m.sections ?? {})) {
+    if (!strings[`${key}.sec.${id}`]) bad('MB7', `strings.json has no "${key}.sec.${id}" (the block's name on the owner's page)`)
+    named(sec.settings, `${key}.sec.${id}`)
   }
 
   // the code
@@ -257,6 +283,8 @@ export function checkTheme(dir) {
   if (m.channels?.some(c => c === 'qr' || c === 'ipad')) must.push(['HmBill', 'what the table ordered <HmBill>'])
   for (const [c, what] of must) if (!new RegExp(`<${c}\\b`).test(all.template)) bad('MB5', `no ${what}`)
   if (!/useStore\s*\(/.test(src)) bad('MB5', 'the store\'s name: useStore()')
+  // the owner's blocks are drawn
+  if (Object.keys(m.sections ?? {}).length && !/<HmSections\b/.test(all.template) && !/useSections\s*\(/.test(src)) bad('MB5', 'it has blocks but does not draw them: <HmSections> or useSections()')
   for (const mark of ['item', 'cat']) if (!new RegExp(`data-hm="${mark}"`).test(all.template)) bad('MB6', `no data-hm="${mark}"`)
   if (!/data-hm="add"/.test(all.template) && !/<HmAdd\b/.test(all.template)) bad('MB6', 'no data-hm="add" (or <HmAdd>)')
 

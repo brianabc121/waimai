@@ -27,6 +27,10 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	if a.NewsFetchLocal {
 		log.Print("WARNING: NEWS_FETCH_LOCAL is on: the news's sources may be read from this network. For tests only.")
 	}
+	SetThemeDev(cfg.ThemeDev)
+	if cfg.ThemeDev {
+		log.Print("WARNING: THEME_DEV is on: templates still being made are offered to every store. For tests only.")
+	}
 	a.base = cfg
 	a.media = media.For(strings.TrimSpace(cfg.MediaURL))
 	if err := a.startVault(context.Background(), cfg); err != nil {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,8 +13,9 @@ import (
 
 // TestThemesMatchTheirFiles holds the platform's list of templates to the
 // templates' own files under web/src/themes (docs/STORE_THEME_API.md §6.2):
-// every built-in template is listed, with the version, channels, colour
-// schemes and settings its theme.json and presets/*.json have.
+// every built-in template is listed (and those still being made that are in
+// DevThemes), with the version, channels, colour schemes, settings and
+// blocks its theme.json and presets/*.json have.
 func TestThemesMatchTheirFiles(t *testing.T) {
 	root := filepath.Join("..", "..", "web", "src", "themes")
 	dirs, err := os.ReadDir(root)
@@ -21,11 +23,18 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	type setting struct {
-		ID             string            `json:"id"`
-		Type           string            `json:"type"`
-		Options        []string          `json:"options"`
-		Default        string            `json:"default"`
-		ChannelDefault map[string]string `json:"channel_default"`
+		ID             string         `json:"id"`
+		Type           string         `json:"type"`
+		Options        []string       `json:"options"`
+		Default        any            `json:"default"`
+		ChannelDefault map[string]any `json:"channel_default"`
+		Min            int            `json:"min"`
+		Max            int            `json:"max"`
+	}
+	type section struct {
+		Required bool      `json:"required"`
+		Max      int       `json:"max"`
+		Settings []setting `json:"settings"`
 	}
 	type manifest struct {
 		Key      string     `json:"key"`
@@ -38,6 +47,12 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 		Fonts    []string   `json:"fonts"`
 		Presets  []string   `json:"presets"`
 		Settings []setting  `json:"settings"`
+		Pages    struct {
+			Home struct {
+				Sections []string `json:"sections"`
+			} `json:"home"`
+		} `json:"pages"`
+		Sections json.RawMessage `json:"sections"`
 	}
 	read := func(path string, v any) {
 		t.Helper()
@@ -57,7 +72,54 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 		return out
 	}
 
-	var onDisk []string
+	// a template's settings, the page's or a block's, as its file has them
+	sameSettings := func(where string, file []setting, def []ThemeSetting) {
+		t.Helper()
+		if len(def) != len(file) {
+			t.Errorf("%s: %d settings, the platform has %d", where, len(file), len(def))
+			return
+		}
+		for i, s := range file {
+			g := def[i]
+			if g.ID != s.ID || g.Type != s.Type || !reflect.DeepEqual(norm(g.Options), norm(s.Options)) ||
+				!reflect.DeepEqual(norm(g.Default), norm(s.Default)) || !reflect.DeepEqual(norm(g.ChannelDefault), norm(s.ChannelDefault)) ||
+				g.Min != s.Min || g.Max != s.Max {
+				t.Errorf("%s setting %s: file %+v, the platform %+v", where, s.ID, s, g)
+			}
+		}
+	}
+	// the blocks, in the order theme.json has them
+	blocks := func(raw json.RawMessage) (kinds []string, out map[string]section) {
+		t.Helper()
+		out = map[string]section{}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		if _, err := dec.Token(); err != nil { // {
+			t.Fatal(err)
+		}
+		for dec.More() {
+			k, err := dec.Token()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var s section
+			if err := dec.Decode(&s); err != nil {
+				t.Fatal(err)
+			}
+			kinds = append(kinds, k.(string))
+			out[k.(string)] = s
+		}
+		return kinds, out
+	}
+	listed := func(list []ThemeDef, key string) (ThemeDef, bool) {
+		for _, d := range list {
+			if d.Key == key {
+				return d, true
+			}
+		}
+		return ThemeDef{}, false
+	}
+
+	var onDisk, beingMade []string
 	for _, d := range dirs {
 		if !d.IsDir() {
 			continue
@@ -71,14 +133,22 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 		if m.Key != d.Name() {
 			t.Errorf("%s: key %q is not its folder's name", file, m.Key)
 		}
-		if !m.Builtin {
-			continue
-		}
-		onDisk = append(onDisk, m.Key)
-		def, ok := themeDef(m.Key)
-		if !ok {
-			t.Errorf("built-in template %q is not in Themes", m.Key)
-			continue
+		// a built-in one is in Themes; one still being made may be in DevThemes
+		def, ok := listed(Themes, m.Key)
+		if m.Builtin {
+			onDisk = append(onDisk, m.Key)
+			if !ok {
+				t.Errorf("built-in template %q is not in Themes", m.Key)
+				continue
+			}
+		} else {
+			beingMade = append(beingMade, m.Key)
+			if def, ok = listed(DevThemes, m.Key); !ok {
+				continue
+			}
+			if !def.Dev {
+				t.Errorf("%s: a template still being made is Dev", m.Key)
+			}
 		}
 		if def.Version != m.Version {
 			t.Errorf("%s: version %s, Themes has %s", m.Key, m.Version, def.Version)
@@ -120,25 +190,43 @@ func TestThemesMatchTheirFiles(t *testing.T) {
 				t.Errorf("%s preset %s: font %q is not one of %v", m.Key, p.Key, font, def.Fonts)
 			}
 		}
-		if len(def.Settings) != len(m.Settings) {
-			t.Errorf("%s: %d settings, Themes has %d", m.Key, len(m.Settings), len(def.Settings))
+		sameSettings(m.Key, m.Settings, def.Settings)
+		// the blocks: those the page starts with, and each the owner may put in
+		if !reflect.DeepEqual(norm(def.Home), norm(m.Pages.Home.Sections)) {
+			t.Errorf("%s: the page starts with blocks %v, the platform has %v", m.Key, m.Pages.Home.Sections, def.Home)
+		}
+		kinds, secs := blocks(m.Sections)
+		var have []string
+		for _, sd := range def.Sections {
+			have = append(have, sd.Type)
+		}
+		if !reflect.DeepEqual(norm(have), norm(kinds)) {
+			t.Errorf("%s: blocks %v, the platform has %v", m.Key, kinds, have)
 			continue
 		}
-		for i, s := range m.Settings {
-			g := def.Settings[i]
-			if g.ID != s.ID || g.Type != s.Type || g.Default != s.Default || !reflect.DeepEqual(g.Options, s.Options) ||
-				!reflect.DeepEqual(norm(g.ChannelDefault), norm(s.ChannelDefault)) {
-				t.Errorf("%s setting %s: file %+v, Themes %+v", m.Key, s.ID, s, g)
+		for _, sd := range def.Sections {
+			f := secs[sd.Type]
+			if want := max(f.Max, 1); sd.Required != f.Required || sd.max() != want || sd.Max != want {
+				t.Errorf("%s block %s: required %v max %d, the platform has %v %d", m.Key, sd.Type, f.Required, f.Max, sd.Required, sd.Max)
 			}
+			sameSettings(m.Key+" block "+sd.Type, f.Settings, sd.Settings)
 		}
 	}
-	var listed []string
-	for _, d := range Themes {
-		listed = append(listed, d.Key)
+	keys := func(list []ThemeDef) []string {
+		var out []string
+		for _, d := range list {
+			out = append(out, d.Key)
+		}
+		sort.Strings(out)
+		return out
 	}
 	sort.Strings(onDisk)
-	sort.Strings(listed)
-	if !reflect.DeepEqual(onDisk, listed) {
-		t.Errorf("built-in templates on disk %v, Themes lists %v", onDisk, listed)
+	if got := keys(Themes); !reflect.DeepEqual(onDisk, got) {
+		t.Errorf("built-in templates on disk %v, Themes lists %v", onDisk, got)
+	}
+	for _, k := range keys(DevThemes) {
+		if !slices.Contains(beingMade, k) {
+			t.Errorf("DevThemes lists %q, which is not a template being made on disk (%v)", k, beingMade)
+		}
 	}
 }

@@ -118,6 +118,7 @@ func TestProductionProblems(t *testing.T) {
 		"news from inside":     func(c *Config) { c.NewsFetchLocal = true },
 		"AIs from inside":      func(c *Config) { c.GeoTrustLocal = true },
 		"webhooks inside":      func(c *Config) { c.WebhookLocal = true },
+		"templates being made": func(c *Config) { c.ThemeDev = true },
 		"stub maps":            func(c *Config) { c.GoogleMapsKey = "stub" },
 		"stub 17track":         func(c *Config) { c.Track17Key = "stub" },
 		"stub vision":          func(c *Config) { c.MenuVisionModel = "stub" },

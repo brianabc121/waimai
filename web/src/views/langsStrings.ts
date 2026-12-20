@@ -34,6 +34,8 @@ extend({
   'lg.f.checklist_item.fixes': ['处理办法', 'What can be done'], 'lg.f.checklist_item.skips': ['跳过原因', 'Reasons to skip'],
   'lg.f.leave_type.name': ['假期种类', 'Kind of leave'],
   'lg.f.store_rule.body': ['店规', 'Store rule'], 'lg.f.store_rule.suggest': ['建议处理', 'Usual step'],
+  // the owner's words on the store's page (a template's text settings), whatever block they are in
+  'lg.f.theme_text': ['店铺页模板里的字', 'Words on the store page'],
   'lg.set.title': ['多语言', 'Languages'],
   'lg.set.hint': ['平时只用一种语言填写，系统自动翻译成其他语言。发现译文不对，到那条内容旁边点“多语言”改。',
     'Write in one language; the system translates the rest. To correct a translation, click "Languages" next to that text.'],

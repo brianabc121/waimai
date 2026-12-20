@@ -120,6 +120,10 @@ type Config struct {
 	// machine or network: for the browser tests' own receiver only, never on
 	// a server (docs/OPEN_API_DESIGN.md §6.8).
 	WebhookLocal bool
+	// ThemeDev offers the store page's templates still being made (theme.json
+	// builtin false, app.DevThemes) to every store: for developers' machines
+	// and the browser tests only (docs/STORE_THEME_API.md §9).
+	ThemeDev bool
 	// CFCountryTrusted reads the country of an open API call from
 	// Cloudflare's CF-IPCountry: only when the site is behind Cloudflare
 	// and takes no calls that skip it (a tunnel, or a firewall letting only
@@ -301,6 +305,7 @@ func Load() Config {
 		SEONoIndex:         env("SEO_NOINDEX", ""),
 		NewsFetchLocal:     envBool("NEWS_FETCH_LOCAL", false),
 		WebhookLocal:       envBool("WEBHOOK_LOCAL", false),
+		ThemeDev:           envBool("THEME_DEV", false),
 		CFCountryTrusted:   envBool("CF_IPCOUNTRY_TRUSTED", false),
 		GeoTrustLocal:      envBool("GEO_TRUST_LOCAL", false),
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),

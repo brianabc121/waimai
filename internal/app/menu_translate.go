@@ -209,7 +209,12 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 			return nil, err
 		}
 	}
-	return out, nil
+	// the owner's words on the store's page (docs/STORE_THEME_DESIGN.md §7.3 文字)
+	themed, err := themeTextFields(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, themed...), nil
 }
 
 // Translation is one stored translation.

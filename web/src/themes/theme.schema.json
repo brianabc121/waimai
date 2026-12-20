@@ -51,12 +51,14 @@
     },
     "sections": {
       "type": "object",
+      "description": "区块：店主开关、排顺序、放几个、改设置（docs/STORE_THEME_API.md §6.2）。名字写进 strings.json：<key>.sec.<区块>、<key>.sec.<区块>.<设置>",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,30}$" },
       "additionalProperties": {
         "type": "object", "additionalProperties": false, "required": ["file"],
         "properties": {
           "file": { "type": "string", "pattern": "^sections/[A-Za-z0-9_]+\\.vue$" },
-          "required": { "type": "boolean", "description": "店主不能关" },
-          "max": { "type": "integer", "minimum": 1 },
+          "required": { "type": "boolean", "description": "店主不能关；要写进 pages.home.sections" },
+          "max": { "type": "integer", "minimum": 1, "maximum": 10, "description": "一页最多放几个，不写 = 1" },
           "settings": { "type": "array", "items": { "$ref": "#/$defs/setting" } }
         }
       }
@@ -74,16 +76,22 @@
       "type": "object", "additionalProperties": false, "required": ["id", "type"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-        "type": { "enum": ["text", "textarea", "select", "toggle", "number", "color", "media", "items", "category"] },
+        "type": { "enum": ["text", "textarea", "select", "toggle", "number", "media", "items", "category"],
+          "description": "select 选一个；text 一行字、textarea 几行字（店主写一种语言，平台翻译）；toggle 开关；number 整数；items 选几件商品；category 选一个分类；media 选一张宣传物料" },
         "options": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "type": "string" } },
         "default": {},
         "channel_default": { "type": "object", "propertyNames": { "enum": ["delivery", "qr", "ipad"] } },
-        "min": { "type": "number" },
-        "max": { "type": "number" }
+        "min": { "type": "integer" },
+        "max": { "type": "integer", "description": "number 的最大值；text、textarea 最多几个字；items 最多几件" }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "select" } } }, "then": { "required": ["options", "default"] } },
-        { "if": { "properties": { "type": { "const": "number" } } }, "then": { "required": ["min", "max", "default"] } }
+        { "if": { "properties": { "type": { "const": "number" } } }, "then": { "required": ["min", "max", "default"] } },
+        { "if": { "properties": { "type": { "enum": ["text", "textarea"] } } },
+          "then": { "required": ["default"], "properties": { "default": { "type": "string", "description": "\"\" = 用模板自己的字" }, "max": { "maximum": 1000 } } } },
+        { "if": { "properties": { "type": { "const": "toggle" } } }, "then": { "required": ["default"], "properties": { "default": { "type": "boolean" } } } },
+        { "if": { "properties": { "type": { "const": "items" } } }, "then": { "properties": { "default": { "const": [] }, "max": { "maximum": 24 } } } },
+        { "if": { "properties": { "type": { "enum": ["category", "media"] } } }, "then": { "properties": { "default": { "const": 0 } } } }
       ]
     }
   }

@@ -87,7 +87,7 @@ export interface ItemDeal { label: string; kind: 'percent' | 'second'; price: nu
 export interface Deal { id: number; name: string; label: string; kind: string; onItems: boolean
   threshold: number; liveNow: boolean; hours: string; endsAt: string | null }
 
-export interface Media { kind: 'image' | 'gif' | 'video'; url: string; poster: string; title: string }
+export interface Media { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster: string; title: string }
 
 export interface ChannelInfo {
   channel: Channel
@@ -104,6 +104,11 @@ export interface TableInfo { name: string; guests: number; sent: number; view: '
 
 // how the page was opened: ?tab=feed, ?side=svc|goods
 export interface Entry { tab: '' | 'feed'; side: '' | 'svc' | 'goods' }
+
+// a block of the page as the owner set it up (theme.json sections): id tells
+// two of one kind apart ("hello", "hello-2"); settings are the owner's for it
+// (each the template declared, the owner's words in the customer's language)
+export interface PageSection { id: string; type: string; settings: Record<string, unknown> }
 
 export interface StoreFacts { glance: string; facts: { label: string; text: string }[] }
 
