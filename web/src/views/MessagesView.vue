@@ -21,6 +21,10 @@ import AssistCard from './chat/AssistCard.vue'
 import DeskIcon from './chat/DeskIcon.vue'
 import './chat/deskStrings'
 import { avaColour, avaText, orderShort, orderTone } from './chat/deskAva'
+import CustomerCard from './chat/CustomerCard.vue'
+import CustomerMoments from './chat/CustomerMoments.vue'
+import type { CustomerCardData } from '../customerCard'
+import './chat/customercard.css'
 import { assistTag, deleteStoreMemory, intentName, isFact, memoryDay, storeAssistAct, storeChatCases, storeMemories, topFacts,
   type AssistCase, type AssistDo, type AssistMemory } from '../assist'
 import type { AssistNeeds } from '../chat'
@@ -53,6 +57,14 @@ const allOff = () => { filter.unread = filter.active = filter.need = filter.bot 
 function only(k: '' | 'unread' | 'active' | 'need' | 'bot') { allOff(); if (k) filter[k] = true }
 const anyOn = computed(() => filter.unread || filter.active || filter.need || filter.bot)
 const bots = ref(0)
+
+// the customer's picture or name opens their card, by the picture; "看全部动态" the drawer (docs/PROFILE_MOMENTS_DESIGN.md §8)
+const cc = ref<{ x: number; y: number } | null>(null), cm = ref<{ ours: boolean; card: CustomerCardData } | null>(null)
+function openCard(e: Event) {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  cc.value = { x: r.right, y: r.top }
+}
+watch(selectedId, () => { cc.value = null; cm.value = null })
 
 // ---- the message assistant's requests (docs/MESSAGE_ASSISTANT_DESIGN.md §7.1) ----
 const cases = ref<AssistCase[]>([]), drafting = ref(false)
@@ -289,9 +301,10 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
       <template v-else-if="current">
         <header class="ms-head dk-head">
           <button type="button" class="dk-back" data-testid="chat-back" :aria-label="t('back')" @click="router.push({ query: {} })"><DeskIcon name="back" :size="22" /></button>
-          <span class="dk-ava" :class="{ dg: ava(current).digits }" :style="{ background: avaColour(current.customer_id) }">{{ ava(current).text }}<i v-if="presence?.online" class="ix-on" aria-hidden="true"></i></span>
+          <span class="dk-ava cc-tap" role="button" tabindex="0" :class="{ dg: ava(current).digits }" :style="{ background: avaColour(current.customer_id) }" :title="t('ccd.label')"
+            data-testid="chat-ava" @click="openCard" @keydown.enter="openCard">{{ ava(current).text }}<i v-if="presence?.online" class="ix-on" aria-hidden="true"></i></span>
           <div class="dk-ttl">
-            <b data-testid="chat-with"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ who(current) }}<small v-if="current.customer">{{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</small></b>
+            <b class="cc-tap-name" data-testid="chat-with" @click="openCard"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ who(current) }}<small v-if="current.customer">{{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</small></b>
             <span v-if="theyType" class="dk-l2"><span class="ix-typing" data-testid="chat-typing">{{ typingText(theyType, true) }}</span></span>
             <span v-else class="dk-l2"><PresenceText v-if="presence" :p="presence" /><span>{{ t('ch.orders_here', { n: current.order_count }) }}</span><span v-if="current.phone_masked" class="dk-phone">{{ current.phone_masked }}</span></span>
           </div>
@@ -336,7 +349,8 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
       <div class="ms-info-top"><h4>{{ t('ch.info_open') }}</h4><button type="button" class="btn link small" @click="infoOpen = false">{{ t('close') }}</button></div>
       <div class="dk-card">
         <div class="dk-who">
-          <span class="dk-ava" :class="{ dg: ava(current).digits }" :style="{ background: avaColour(current.customer_id) }">{{ ava(current).text }}<i v-if="presence?.online" class="ix-on" aria-hidden="true"></i></span>
+          <span class="dk-ava cc-tap" role="button" tabindex="0" :class="{ dg: ava(current).digits }" :style="{ background: avaColour(current.customer_id) }" :title="t('ccd.label')"
+            data-testid="chat-info-ava" @click="openCard" @keydown.enter="openCard">{{ ava(current).text }}<i v-if="presence?.online" class="ix-on" aria-hidden="true"></i></span>
           <div><b>{{ who(current) }}</b><small>{{ current.phone_masked }}</small><PresenceText v-if="presence" :p="presence" /></div>
         </div>
         <div class="dk-stats">
@@ -394,6 +408,9 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
 
     <ChatReport v-if="reporting && current" :path="`/merchant/branches/${bid}/chats/${current.customer_id}/report`" :title="t('ch.report_customer')"
       @close="reporting = false" @done="reporting = false; note = t('ch.reported')" />
+    <CustomerCard v-if="cc && current" :bid="bid" :cid="current.customer_id!" from="chat" :name="who(current)" :tail="current.phone_tail" :at="cc"
+      @close="cc = null" @moments="(o, c) => { cc = null; cm = { ours: o, card: c } }" />
+    <CustomerMoments v-if="cm && current" :bid="bid" :cid="current.customer_id!" from="chat" :card="cm.card" :ours="cm.ours" @close="cm = null" />
     <div v-if="managing && setup" class="sheet-mask" data-testid="chat-setup" @click.self="managing = false">
       <div class="sheet ms-setup">
         <div class="sheet-head row between"><b>{{ t('cmx.setup') }}</b><button class="btn link" @click="managing = false">{{ t('close') }}</button></div>

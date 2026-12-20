@@ -38,6 +38,10 @@ import '../chat/chatpane.css'
 import '../chat/deskpage.css'
 import DeskIcon from '../chat/DeskIcon.vue'
 import '../chat/deskStrings'
+import CustomerCard from '../chat/CustomerCard.vue'
+import CustomerMoments from '../chat/CustomerMoments.vue'
+import '../chat/customercard.css'
+import type { CustomerCardData } from '../../customerCard'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -358,12 +362,21 @@ async function showBans() {
   bans.value = (await groupBans(bid, cur.value!.brand_id).catch(() => ({ bans: [] }))).bans
 }
 function unban(b: GroupBan) { void act(async () => { await unbanMember(bid, cur.value!.brand_id, b.customer_id); bans.value = (bans.value ?? []).filter(x => x !== b) }) }
-function memberOf(m: GroupMsg) {
+function memberOf(m: GroupMsg | { who: { customer_id?: number } }) {
   const cid = m.who.customer_id
   if (!cid) return
   tab.value = 'members'; infoOpen.value = true; openMember.value = cid
   if (!members.value.some(x => x.customer_id === cid)) { mq.value = ''; mfilter.value = '' }
 }
+// a member's picture or name opens their card by it; the card's "成员详情"
+// the member's line as before (docs/PROFILE_MOMENTS_DESIGN.md §9)
+const cc = ref<{ cid: number; name: string; x: number; y: number } | null>(null), cm = ref<{ cid: number; ours: boolean; card: CustomerCardData } | null>(null)
+function cardOf(cid: number | undefined, name: string, e: Event) {
+  if (!cid) return
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  cc.value = { cid, name, x: r.right, y: r.top }
+}
+watch(selId, () => { cc.value = null; cm.value = null })
 const log = ref<GroupLogLine[]>([])
 async function loadLog() {
   const g = cur.value
@@ -508,7 +521,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <template v-for="(m, i) in msgs" :key="m.seq">
             <div v-if="stamp(i)" class="cp-day">{{ whenShort(m.sent_at) }}</div>
             <GroupBubble :m="m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :on="picked === m.seq"
-              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="memberOf(m)" @sticker="v => (bigMsg = v)" @perk="w => m.perk && (w === 'end' || w === 'result') && perkAct(m.perk, w)">
+              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="e => cardOf(m.who.customer_id, m.who.name, e)" @sticker="v => (bigMsg = v)" @perk="w => m.perk && (w === 'end' || w === 'result') && perkAct(m.perk, w)">
               <div v-if="picked === m.seq" class="gc-acts gd-msg-acts" data-testid="gd-acts">
                 <button v-if="canWrite" type="button" data-testid="gd-quote" @click="quote(m)">{{ t('grpd.quote') }}</button>
                 <template v-if="m.who.kind === 'customer' && m.who.customer_id">
@@ -667,7 +680,8 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         <div v-if="!members.length" class="small muted">{{ t('grpd.no_members') }}</div>
         <div v-for="x in members" :key="x.customer_id" class="gd-mem" :class="{ on: openMember === x.customer_id }" data-testid="gd-member" :data-id="x.customer_id">
           <button type="button" class="gd-mem-row" @click="openMember = openMember === x.customer_id ? 0 : x.customer_id">
-            <span class="gm-ava"><img v-if="x.avatar && x.handle" :src="`/api/v1/people/${x.handle}/avatar`" alt="" /><i v-else>{{ [...x.name][0] }}</i></span>
+            <span class="gm-ava cc-tap" role="button" tabindex="0" :title="t('ccd.label')" data-testid="gd-member-ava" @click.stop="cardOf(x.customer_id, x.name, $event)"
+              @keydown.enter.stop.prevent="cardOf(x.customer_id, x.name, $event)"><img v-if="x.avatar && x.handle" :src="`/api/v1/people/${x.handle}/avatar`" alt="" /><i v-else>{{ [...x.name][0] }}</i></span>
             <span class="grow"><b>{{ x.name }}</b><small>{{ x.member_no ? t('grpd.m_no', { no: x.member_no }) + ' · ' : '' }}{{ t('grpd.m_orders', { n: x.orders }) }}</small></span>
             <span v-if="x.muted_until" class="tag warn">{{ t('grpd.mute') }}</span>
           </button>
@@ -748,6 +762,9 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       <button type="button" class="btn small" :disabled="!!posting" data-testid="gsh-poster-bag" @click="poster('bag')">⬇ {{ t('grpd.ps.bag') }}</button>
     </div>
   </GroupShare>
+  <CustomerCard v-if="cc && cur" :bid="bid" :cid="cc.cid" from="group" :ref-id="cur.id" :name="cc.name" :at="cc"
+    @close="cc = null" @member="memberOf({ who: { customer_id: cc.cid } }); cc = null" @moments="(o, c) => { cm = { cid: cc!.cid, ours: o, card: c }; cc = null }" />
+  <CustomerMoments v-if="cm && cur" :bid="bid" :cid="cm.cid" from="group" :ref-id="cur.id" :card="cm.card" :ours="cm.ours" @close="cm = null" />
   </div>
 </template>
 

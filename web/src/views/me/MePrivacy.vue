@@ -12,8 +12,9 @@ import { loadCustomer } from '../../customer'
 import { customerMemory, loadCustomerMemory, setRememberNotes } from '../../customerMemory'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
+import '../profile/pfStrings'
 
-const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true })
+const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true })
 const blocked = ref(0)
 const ready = ref(false), error = ref(''), saved = ref(false)
 onMounted(async () => {
@@ -60,6 +61,8 @@ const tiers = ['all', 'month', 'self'] as const
       <div class="card me-rows">
         <label class="sw"><span>{{ t('pz.show_city') }}</span><input v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
         <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
+        <!-- docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4 -->
+        <label class="sw"><span>{{ t('pf.shops_see') }}<small>{{ t('pf.shops_see_sub') }}</small></span><input v-model="p.shops_see" type="checkbox" role="switch" data-testid="privacy-shops" @change="save" /></label>
       </div>
       <div class="card me-rows">
         <label class="sw"><span>{{ t('pz.search_ok') }}<small>{{ t('pz.search_ok_sub') }}</small></span><input v-model="p.search" type="checkbox" role="switch" data-testid="privacy-search" @change="save" /></label>

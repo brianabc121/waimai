@@ -23,7 +23,7 @@ export interface RiderMsg {
   reply?: RiderQuote; recalled?: boolean; reacts?: { e: string; w: string }[]
 }
 export interface RiderQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
-export interface RiderPeer { name: string; phone: string }
+export interface RiderPeer { name: string; phone: string; id?: number } // id: the customer, on the store's page (opens their card)
 export interface RiderChat {
   // order_id: not on the customer's side, which knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
   order_id: number; order_no: string; public_no: string; store: string; token?: string; side: RiderSide

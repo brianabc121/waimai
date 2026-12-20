@@ -2341,6 +2341,9 @@ var communityCleanup = []string{
 	`DELETE FROM post_seen WHERE day < current_date - 7`,
 	`DELETE FROM post_touches WHERE at < now() - interval '7 days'`,
 	`DELETE FROM post_writes WHERE day < current_date - 7`,
+	// whom a store opened, kept the day only; how many, 90 days (docs/PROFILE_MOMENTS_DESIGN.md §8.4)
+	`DELETE FROM merchant_profile_seen WHERE day < current_date`,
+	`DELETE FROM merchant_profile_views WHERE day < current_date - 90`,
 	// a customer's picture no post, listing or message uses, a week after it was uploaded
 	`DELETE FROM post_photos ph WHERE ph.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))

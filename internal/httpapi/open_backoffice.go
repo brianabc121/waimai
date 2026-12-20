@@ -77,6 +77,8 @@ var keyNeverParts = []string{
 	// 在线: a person with the page in view, not a program; and whether a
 	// customer is online (docs/IM_UX_DESIGN.md §6.18)
 	"/presence",
+	// a customer's community page as a store sees it (docs/PROFILE_MOMENTS_DESIGN.md §8.4): a person tapping a picture, never a program going through customers
+	"/customer-card",
 }
 
 // keyNeverAI are the routes that ask a model on the platform's account:

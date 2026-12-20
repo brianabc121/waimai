@@ -32,7 +32,7 @@ const props = defineProps<{
 }>()
 // perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
-const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: []; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: [] }>()
+const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -52,13 +52,13 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
     {{ deletedLine(m) }}<button v-if="reedit" type="button" class="ix-reedit" data-testid="gm-reedit" @click="emit('reedit')">{{ t('ix.reedit') }}</button></div>
   <div v-else class="gm" :class="{ right, staff, lit, on, cont, failed: state === 'failed' }" data-testid="gm" :data-seq="m.seq" :data-kind="m.kind" :data-mine="!!m.mine || null" :data-staff="staff || null">
     <span v-if="cont && (!right || viewer !== 'customer')" class="gm-ava gap" aria-hidden="true"></span>
-    <button v-else-if="!right || viewer !== 'customer'" type="button" class="gm-ava" :class="'t' + tone(m.who.name)" :aria-label="name" data-testid="gm-who" @click="emit('who')">
+    <button v-else-if="!right || viewer !== 'customer'" type="button" class="gm-ava" :class="'t' + tone(m.who.name)" :aria-label="name" data-testid="gm-who" @click="emit('who', $event)">
       <img v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...(staff ? brand || m.who.name : m.who.name)][0] }}</i>
       <b v-if="staff" class="gm-mark">{{ t('grp.mark') }}</b>
     </button>
     <div class="gm-col">
       <div v-if="!cont && (!right || viewer !== 'customer')" class="gm-name">
-        <span class="gm-nm" data-testid="gm-who-name" @click="emit('who')">{{ name }}</span><MerchantBadge v-if="staff" /><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
+        <span class="gm-nm" data-testid="gm-who-name" @click="emit('who', $event)">{{ name }}</span><MerchantBadge v-if="staff" /><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
         <small v-if="viewer !== 'customer' && m.offer" class="gm-offer" data-testid="gm-offer">{{ t('grp.offer_mark') }}</small>

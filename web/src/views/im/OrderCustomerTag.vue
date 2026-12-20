@@ -13,13 +13,19 @@ extend({
 })
 
 const props = defineProps<{ bid: number; order: number }>()
+// got: whether the order was placed with an account (the order popup lets
+// the store open the customer's card then)
+const emit = defineEmits<{ got: [registered: boolean] }>()
 const got = ref<{ registered: boolean; presence?: Presence } | null>(null)
 // numbered: the answer for an order shown before is dropped
 let seq = 0
 async function load() {
   const n = ++seq
   const r = await get<{ registered: boolean; presence?: Presence }>(`/merchant/branches/${props.bid}/orders/${props.order}/presence`).catch(() => null)
-  if (n === seq && r) got.value = r
+  if (n === seq && r) {
+    if (!got.value || got.value.registered !== r.registered) emit('got', r.registered)
+    got.value = r
+  }
 }
 watch(() => props.order, () => { got.value = null; void load() }, { immediate: true })
 const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, 30000)

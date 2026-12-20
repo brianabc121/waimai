@@ -61,6 +61,9 @@ extend({
   'pf.see_mine': ['看看别人眼中的我', 'See my page as others do'],
   'pf.e_bio_soon': ['签名 7 天内只能改 3 次，{day} 以后再改', 'The line changes at most 3 times in 7 days; try again after {day}'],
   'pf.e_cover': ['封面没传上，请换一张图片', 'The cover did not upload; try another picture'],
+  // privacy: the stores they deal with (§6.3)
+  'pf.shops_see': ['让店铺看我的动态', 'Let stores see my posts'],
+  'pf.shops_see_sub': ['和你聊过、你在它粉丝群里、一年内下过单的店，点你的头像能看到你的公开动态；吃过的别的店、二手和求职都看不到', 'Stores you chatted with, whose fans’ group you are in, or ordered from this year can see your public posts when they tap your picture; never the other stores you ate at, your listings or your job card'],
   // the group's picture in the chat's title
   'pf.group_ava': ['群资料', 'About the group'],
   'pf.store_ava': ['店铺资料', 'About the store'],

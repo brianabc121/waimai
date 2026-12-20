@@ -5,13 +5,17 @@
 // with ▶) and two lines of its words, or its words on grey. A tagged post
 // says where it was ordered. Tapping one opens the post as before.
 import { computed } from 'vue'
-import type { RouteLocationRaw } from 'vue-router'
+import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router'
 import { t } from '../../i18n'
 import { vPostSeen } from '../../postStats'
 import type { FeedPost } from '../../posts'
 import { albumDays } from '../../profile'
 
-const props = defineProps<{ posts: FeedPost[]; to: (id: number) => RouteLocationRaw }>()
+// tab: a store's back office reading a customer's posts (§8.3) opens each
+// in a new tab, and its reading is not counted as a customer's
+const props = defineProps<{ posts: FeedPost[]; to: (id: number) => RouteLocationRaw; tab?: boolean }>()
+const router = useRouter()
+const link = (id: number) => props.tab ? { href: router.resolve(props.to(id)).href, target: '_blank', rel: 'noopener' } : { to: props.to(id) }
 const days = computed(() => albumDays(props.posts))
 const pics = (p: FeedPost) => p.media.filter(m => m.t !== 'video').slice(0, 4)
 const video = (p: FeedPost) => p.media.find(m => m.t === 'video')
@@ -23,8 +27,8 @@ const tagName = (p: FeedPost) => p.tag?.store?.name || p.tag?.store?.store || ''
     <section v-for="d in days" :key="d.key" class="mo-day" :data-day="d.key">
       <h3 class="mo-date"><b>{{ d.big }}</b><small v-if="d.small">{{ d.small }}</small></h3>
       <div class="mo-items">
-        <router-link v-for="p in d.posts" :key="p.id" v-post-seen="[p.id, 'person']" :to="to(p.id)" class="mo-it" :class="{ plain: !p.media.length }"
-          data-testid="person-post" :data-id="p.id">
+        <component :is="tab ? 'a' : RouterLink" v-for="p in d.posts" :key="p.id" v-post-seen="tab ? undefined : [p.id, 'person']" v-bind="link(p.id)"
+          class="mo-it" :class="{ plain: !p.media.length }" data-testid="person-post" :data-id="p.id">
           <span v-if="video(p)" class="mo-sq one"><img v-if="video(p)!.poster" :src="video(p)!.poster" alt="" loading="lazy" /><i class="play" aria-hidden="true">▶</i></span>
           <span v-else-if="pics(p).length" class="mo-sq" :class="'n' + pics(p).length">
             <img v-for="(m, i) in pics(p)" :key="i" :src="m.url" alt="" loading="lazy" /></span>
@@ -34,7 +38,7 @@ const tagName = (p: FeedPost) => p.tag?.store?.name || p.tag?.store?.store || ''
             <small v-else-if="p.media.length > 1">{{ t('pf.n_pics', { n: p.media.length }) }}</small>
             <small v-if="p.status !== 'published'" class="mo-wait">{{ t('ps.st.checking') }}</small>
           </span>
-        </router-link>
+        </component>
       </div>
     </section>
   </div>

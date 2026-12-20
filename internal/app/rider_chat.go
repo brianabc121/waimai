@@ -218,6 +218,9 @@ type RiderMessage struct {
 type RiderChatPeer struct {
 	Name  string `json:"name"`
 	Phone string `json:"phone"`
+	// ID: the customer, on the store's page, whose picture opens their card
+	// (docs/PROFILE_MOMENTS_DESIGN.md §8.1)
+	ID int64 `json:"id,omitempty"`
 }
 
 // RiderChatView is a conversation as one viewer gets it.
@@ -334,7 +337,7 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		out.IBlocked = t.RiderBlocked && !t.former
 	default:
 		// the store sees the customer's number only by its end, like on its other pages
-		out.Customer = &RiderChatPeer{Name: t.CustomerName, Phone: maskPhone(t.CustomerPhone)}
+		out.Customer = &RiderChatPeer{Name: t.CustomerName, Phone: maskPhone(t.CustomerPhone), ID: t.CustomerID}
 		out.Rider = &RiderChatPeer{Name: t.RiderName, Phone: t.RiderPhone}
 		if v.Admin {
 			out.Customer.Phone = t.CustomerPhone
