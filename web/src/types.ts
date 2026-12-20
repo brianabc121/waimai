@@ -382,6 +382,8 @@ export interface OrderChanged {
   money?: { fee_from: number; fee_to: number; fee_typed: boolean; total_from: number; total_to: number }
   // a discount after the rider set off: left to take at the door and to pay, before and after, and why
   amount?: ChangeAmount
+  // how many of all the changes touched each card of the order's details (docs/ORDER_EDIT_POPUP_DESIGN.md Q5)
+  parts?: { place: number; contact: number; order: number }
 }
 export interface ChangeAmount { collect_from: number; collect_to: number; total_from: number; total_to: number; why: string }
 // the order priced with a discount at checkout and what it does to what is left to take (docs/CASH_CHANGE_DESIGN.md §4.3)

@@ -392,7 +392,7 @@ const tz = computed(() => o.value?.timezone)
         <li v-for="(e, i) in trackOf(p)" :key="i"><b>{{ nodeText(e.node) }}</b> <span class="muted small">{{ whenText(e.at, tz) }}</span><div v-if="e.note" class="small">{{ e.note }}</div></li>
       </ol>
     </template>
-    <OrderEditPanel v-if="editing && o" :key="'oe' + o.id + '.' + o.version" :order="o" @close="editing = false" @saved="edited" />
+    <OrderEditPanel v-if="editing && o" :key="'oe' + o.id + '.' + o.version" :order="o" :can-log="can('order.view')" @close="editing = false" @saved="edited" />
   </aside>
 </template>
 

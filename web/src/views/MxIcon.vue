@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Line icons of the menu page (MenuView, OptionTemplates) and the order details (OrdersView).
 defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'eye' | 'trash' | 'plus' | 'info' | 'sliders' | 'book'
-  | 'print' | 'copy' | 'pin' | 'user' | 'check' | 'chat' | 'bike'; size?: number }>()
+  | 'print' | 'copy' | 'pin' | 'user' | 'check' | 'chat' | 'bike' | 'edit' | 'history' | 'note' | 'lock' | 'up' | 'down'; size?: number }>()
 </script>
 
 <template>
@@ -28,6 +28,12 @@ defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'e
     <path v-else-if="name === 'check'" d="m5 12.5 4.5 4.5L19 7" />
     <path v-else-if="name === 'chat'" d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.5z" />
     <template v-else-if="name === 'bike'"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17h5l3-7h3l1 7M14 10l-2-4H9" /></template>
+    <template v-else-if="name === 'edit'"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></template>
+    <template v-else-if="name === 'history'"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></template>
+    <template v-else-if="name === 'note'"><path d="M5 4h14v12l-4 4H5z" /><path d="M15 20v-4h4M8 9h8M8 13h5" /></template>
+    <template v-else-if="name === 'lock'"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></template>
+    <path v-else-if="name === 'up'" d="m6 15 6-6 6 6" />
+    <path v-else-if="name === 'down'" d="m6 9 6 6 6-6" />
   </svg>
 </template>
 

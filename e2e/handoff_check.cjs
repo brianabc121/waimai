@@ -249,8 +249,10 @@ await sheet.locator(tid('hc-sheet-go')).click()
 await sheet.waitFor({ state: 'detached' })
 const c2 = await api(desk, 'GET', `/merchant/orders/${C.id}`)
 expect(c2.fulfillment_status === 'out_for_delivery' && !!c2.delivery.checked_at, `C handed over checked: ${c2.fulfillment_status}`)
-// the order's log: rider1 stopped with its bag, the desk's check
-await desk.click(tid('change-log-btn'))
+// the order's log: rider1 stopped with its bag, the desk's check (in the
+// change-details popup's second tab, docs/ORDER_EDIT_POPUP_DESIGN.md §2.3)
+await desk.click(tid('oe-open-place'))
+await desk.click(tid('oe-tab-log'))
 await desk.locator(`${tid('change-row')}[data-action="handoff.checked"] ${tid('change-row-check')}:has-text("${tail(C)}")`).waitFor()
 await desk.locator(`${tid('change-row')}[data-action="handoff.check_wrong"]`).first().waitFor()
 step(`交给骑手 at the desk: …${other} said "${told}", …${tail(C)} handed ${C.public_no} over; its log says both`)
