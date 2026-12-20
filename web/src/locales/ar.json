@@ -17465,5 +17465,11 @@
  "vo.brand_dropped":"{brand} لا تبيع {items}؛ أُزيلت من الطلب",
  "vo.confirm_brand":"تأكيد الطلب · {brand} · {s}",
  "onl.registered":"لديه حساب",
- "onl.unregistered":"بلا حساب"
+ "onl.unregistered":"بلا حساب",
+ "ast.s.state_off":"متوقف",
+ "ast.s.unsaved":"تغييرات غير محفوظة",
+ "ast.s.more":"إعدادات أخرى",
+ "ast.s.preview":"ما يراه العملاء",
+ "ast.s.try_pick":"اضغط على سؤال لتجربته",
+ "kb.w.trend":"آخر {n} أسابيع"
 }

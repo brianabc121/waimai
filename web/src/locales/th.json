@@ -17465,5 +17465,11 @@
  "vo.brand_dropped":"{brand} ไม่ได้ขาย {items} นำออกจากออเดอร์แล้ว",
  "vo.confirm_brand":"ยืนยันสั่งซื้อ · {brand} · {s}",
  "onl.registered":"มีบัญชีแล้ว",
- "onl.unregistered":"ยังไม่มีบัญชี"
+ "onl.unregistered":"ยังไม่มีบัญชี",
+ "ast.s.state_off":"ปิดอยู่",
+ "ast.s.unsaved":"มีการเปลี่ยนแปลงที่ยังไม่บันทึก",
+ "ast.s.more":"ตั้งค่าเพิ่มเติม",
+ "ast.s.preview":"ลูกค้าจะเห็นแบบนี้",
+ "ast.s.try_pick":"แตะคำถามเพื่อลองดู",
+ "kb.w.trend":"{n} สัปดาห์ล่าสุด"
 }

@@ -17467,5 +17467,11 @@
 "vo.brand_dropped":"{brand}不賣：{items}，已從購物車拿掉",
 "vo.confirm_brand":"確認下單 · {brand} · {s}",
 "onl.registered":"已註冊",
-"onl.unregistered":"未註冊"
+"onl.unregistered":"未註冊",
+"ast.s.state_off":"未開啟",
+"ast.s.unsaved":"有改動還沒儲存",
+"ast.s.more":"更多設定",
+"ast.s.preview":"顧客看到的樣子",
+"ast.s.try_pick":"點一個問題試試",
+"kb.w.trend":"最近 {n} 週"
 }

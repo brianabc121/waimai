@@ -17465,5 +17465,11 @@
 "vo.brand_dropped":"{brand} သည် {items} ကို မရောင်းပါ။ အော်ဒါမှ ဖယ်ရှားပြီး",
 "vo.confirm_brand":"မှာယူရန် · {brand} · {s}",
 "onl.registered":"အကောင့်ရှိ",
-"onl.unregistered":"အကောင့်မရှိ"
+"onl.unregistered":"အကောင့်မရှိ",
+"ast.s.state_off":"ပိတ်ထားသည်",
+"ast.s.unsaved":"မသိမ်းရသေးသော ပြောင်းလဲမှုများ ရှိသည်",
+"ast.s.more":"နောက်ထပ် ဆက်တင်များ",
+"ast.s.preview":"ဖောက်သည်များ မြင်ရမည့်ပုံစံ",
+"ast.s.try_pick":"စမ်းကြည့်ရန် မေးခွန်းတစ်ခုကို နှိပ်ပါ",
+"kb.w.trend":"နောက်ဆုံး {n} ပတ်"
 }

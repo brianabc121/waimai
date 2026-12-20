@@ -17465,5 +17465,11 @@
  "vo.brand_dropped":"{brand} không bán {items}; đã bỏ khỏi đơn",
  "vo.confirm_brand":"Đặt đơn · {brand} · {s}",
  "onl.registered":"Đã có tài khoản",
- "onl.unregistered":"Chưa có tài khoản"
+ "onl.unregistered":"Chưa có tài khoản",
+ "ast.s.state_off":"Đang tắt",
+ "ast.s.unsaved":"Có thay đổi chưa lưu",
+ "ast.s.more":"Cài đặt khác",
+ "ast.s.preview":"Khách hàng sẽ thấy",
+ "ast.s.try_pick":"Chạm vào một câu hỏi để thử",
+ "kb.w.trend":"{n} tuần gần đây"
 }

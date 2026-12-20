@@ -17465,5 +17465,11 @@
  "vo.brand_dropped":"{brand}は{items}を販売していないため、注文から外しました",
  "vo.confirm_brand":"注文を確定 · {brand} · {s}",
  "onl.registered":"登録済み",
- "onl.unregistered":"未登録"
+ "onl.unregistered":"未登録",
+ "ast.s.state_off":"オフ",
+ "ast.s.unsaved":"未保存の変更があります",
+ "ast.s.more":"その他の設定",
+ "ast.s.preview":"お客様に表示される内容",
+ "ast.s.try_pick":"質問をタップして試す",
+ "kb.w.trend":"直近 {n} 週"
 }

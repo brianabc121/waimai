@@ -17465,5 +17465,11 @@
  "vo.brand_dropped":"{brand} не продаёт {items}; убрано из заказа",
  "vo.confirm_brand":"Оформить · {brand} · {s}",
  "onl.registered":"Есть аккаунт",
- "onl.unregistered":"Без аккаунта"
+ "onl.unregistered":"Без аккаунта",
+ "ast.s.state_off":"Выключен",
+ "ast.s.unsaved":"Есть несохранённые изменения",
+ "ast.s.more":"Другие настройки",
+ "ast.s.preview":"Что видят клиенты",
+ "ast.s.try_pick":"Нажмите на вопрос, чтобы попробовать",
+ "kb.w.trend":"Последние недели: {n}"
 }

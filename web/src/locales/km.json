@@ -17465,5 +17465,11 @@
 "vo.brand_dropped":"{brand} មិនលក់ {items}; បានដកចេញពីការកុម្ម៉ង់",
 "vo.confirm_brand":"កុម្ម៉ង់ · {brand} · {s}",
 "onl.registered":"មានគណនី",
-"onl.unregistered":"គ្មានគណនី"
+"onl.unregistered":"គ្មានគណនី",
+"ast.s.state_off":"បិទ",
+"ast.s.unsaved":"មានការផ្លាស់ប្តូរមិនទាន់រក្សាទុក",
+"ast.s.more":"ការកំណត់ផ្សេងទៀត",
+"ast.s.preview":"អ្វីដែលអតិថិជនឃើញ",
+"ast.s.try_pick":"ចុចសំណួរមួយដើម្បីសាកល្បង",
+"kb.w.trend":"{n} សប្តាហ៍ចុងក្រោយ"
 }

@@ -17465,5 +17465,11 @@
  "vo.brand_dropped":"{brand} no vende {items}; se quitó del pedido",
  "vo.confirm_brand":"Hacer pedido · {brand} · {s}",
  "onl.registered":"Con cuenta",
- "onl.unregistered":"Sin cuenta"
+ "onl.unregistered":"Sin cuenta",
+ "ast.s.state_off":"Desactivado",
+ "ast.s.unsaved":"Cambios sin guardar",
+ "ast.s.more":"Más ajustes",
+ "ast.s.preview":"Lo que ven los clientes",
+ "ast.s.try_pick":"Toca una pregunta para probar",
+ "kb.w.trend":"Últimas {n} semanas"
 }
