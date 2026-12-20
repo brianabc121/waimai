@@ -28,7 +28,7 @@ export const router = createRouter({
     { path: '/', component: () => import('./views/HomeView.vue') },
     { path: '/checkout', component: () => import('./views/CheckoutView.vue'), props: () => ({ slug: ownSlug() }),
       beforeEnter: () => ownSite() || '/' },
-    { path: '/mall/s/:slug', component: () => import('./views/StoreView.vue'), props: true },
+    { path: '/mall/s/:slug', component: () => import('./views/StoreShell.vue'), props: true },
     // a head office brand's page: its outlets, one picked (docs/CHAIN_DESIGN.md §8.3)
     { path: '/mall/b/:slug', component: () => import('./views/mall/BrandView.vue'), props: true },
     { path: '/mall/:cc([a-z]{2})/:city?/:cat?', component: () => import('./views/mall/MallCity.vue'), props: true },

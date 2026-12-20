@@ -1,8 +1,8 @@
 # 店铺模板市场：像 WordPress 主题一样换店铺页 · 设计方案 v0.1
 
-> **状态（2026-12-20）：部分落实** · 方案 PR #553；brian 2026-12-20 选“全部按推荐落实”（Q1–Q16 全 A），分四批落实 · 第一批上 PR #554（`store_themes` 换掉 `channel_templates`、头像封面挪到店铺资料、`/stores/:slug` 只给顾客字段 + `theme`，见第 17 节）· 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：部分落实** · 方案 PR #553；brian 2026-12-20 选“全部按推荐落实”（Q1–Q16 全 A），分四批落实 · 第一批上 PR #554（`store_themes` 换掉 `channel_templates`、头像封面挪到店铺资料、`/stores/:slug` 只给顾客字段 + `theme`）· 第一批中 PR #555（模板 SDK `@hm/theme`、店铺页拆成外壳 `StoreShell` + 经典模板、退回经典），见第 17 节 · 全部文档见[总目录](README.md)
 >
-> 还没做：第一批下（SDK、外壳 + 经典模板、兜底、`make theme-check`）、第二到四批
+> 还没做：第一批下（扫码点单和平板换成模板、`make theme-check`、新模板起步包、接口规范定稿）、第二到四批
 
 brian 的要求（2026-12-20）：
 
@@ -452,13 +452,28 @@ web/src/themes/gallery/
 
 ### 17.1 第一批上（PR #554，迁移 00312）
 
-数据和接口先换掉，顾客看到的不变；SDK、外壳和经典模板的拆分在第一批下。
+数据和接口先换掉，顾客看到的不变；SDK、外壳和经典模板的拆分在第一批中（17.2）。
 
 - **表**：`store_themes`（门店 × 品牌 × 渠道，`brand_id` 0 = 门店本身）换掉 `channel_templates`，不搬数据。一行存 `published`、`draft`（都是“样子”JSON：`{theme, version, preset, settings, sections}`）、发布时间和发布人。`published` 可以是空：品牌只存了草稿、还没发布时，顾客看到的是门店的（Q6）；门店也没有就是默认样子。`store_themes` 的发布触发搜索引擎首屏更新（`seo_page_look`）。
 - **头像和封面**（Q5）：`branches.logo_url`、`cover_url`，在“设置 → 店铺头像和封面”改（`PUT /merchant/branches/:bid/pictures`，有“店铺装修”或“设置”权限的人能改，保存马上生效，不走草稿）。商城、订单、消息、叫号屏、开店引导、新店巡检、广场、城市页、集运商城等十几处原来查模板 JSON 的，全改成查这两列；多品牌店非主品牌有自己的头像封面就用品牌的。开店引导“头像和封面”一步改到设置页这张卡；只招人的商家“商家资料”也指到这里。
-- **模板目录**：第一批只有经典 `classic` 1.0.0，代码里登记（`internal/app/store_themes.go` 的 `Themes`），第一批下按 `web/src/themes/classic/theme.json` 对齐。原来的三种排版变成它的设置 `layout`（`list` / `featured` / `grid`，平板默认 `grid`）；原来的自由主题色变成 4 个配色方案：`orange` 活力橙（默认，原来的默认色 `#d9480f`）、`red` 中国红 `#a02c20`、`teal` 青绿 `#0b7285`、`violet` 紫罗兰 `#5f3dc4`（后两个是演示数据原来用的）。第一批的配色只有主色一个设计变量 `brand`，完整的设计变量（第 6.3 节）随第一批下的 SDK 一起加。
+- **模板目录**：第一批只有经典 `classic` 1.0.0，代码里登记（`internal/app/store_themes.go` 的 `Themes`），第一批中按 `web/src/themes/classic/theme.json` 对齐。原来的三种排版变成它的设置 `layout`（`list` / `featured` / `grid`，平板默认 `grid`）；原来的自由主题色变成 4 个配色方案：`orange` 活力橙（默认，原来的默认色 `#d9480f`）、`red` 中国红 `#a02c20`、`teal` 青绿 `#0b7285`、`violet` 紫罗兰 `#5f3dc4`（后两个是演示数据原来用的）。第一批的配色只有主色一个设计变量 `brand`，完整的设计变量（第 6.3 节）随第一批中的 SDK 一起加。
 - **校验**：存草稿和发布都按模板查：模板要有、支持这个渠道、版本要有（空 = 跟上架版本）、配色要有、设置只能是模板声明的、值要在选项里，没给的补默认；经典模板没有可排的区块，`sections` 必须是空。已发布的样子如果平台后来没有了（模板下架、配色删了），顾客端退回默认样子。
 - **顾客接口**（Q4）：`GET /stores/:slug` 去掉 `templates`，加 `logo`、`cover`（品牌的，没有用门店的）和 `theme`（`{key, version, preset, tokens, settings, sections}`，默认外卖渠道，`?channel=qr|ipad` 拿扫码和平板的；别的值回 422）。`branch` 里不再给店员用的设置：`merchant_id`、`accept_timeout_minutes`、`notify_sms`、`addon_confirm_minutes`、`cook_target_minutes`、`kitchen_slow_minutes`、`detour_percent`、`detour_meters`、`prep_minutes`、`store_code`、`day_reset_time`、`day_reset_next`、`day_reset_from`、`home_review`、`menu_langs_off`、`suspended`（后台页面都从自己的接口读这些，查过前端没有从 `/stores/` 读的）。在 HTTP 那一层去掉，`app.Storefront` 本身不变，搜索引擎首屏、卡片、AI 搜索照旧用。
 - **店主接口**：`GET /merchant/branches/:bid/themes?brand=`（各渠道的样子 + 模板目录）、`PUT …/themes/:channel?brand=`（存草稿）、`POST …/themes/:channel/publish|discard?brand=`；主品牌按门店算。模板页暂时还是原来的样子，只是“主题色”换成配色方案、头像封面换成去设置的链接；按品牌选、模板市场、版本记录等在第二批。开放接口密钥的“不含顾客联系方式”清单把 `templates` 换成 `themes`，加了 `pictures`。
 - **金额和余额**：不动购物车、报价和下单，不涉及金额和余额。
 
+
+### 17.2 第一批中（SDK、外壳 + 经典模板、退回经典；没有迁移）
+
+第一批太大，拆成上、中、下三个 PR。这一批把店铺页拆成平台外壳和经典模板，顾客看到的不变；扫码点单和平板、`make theme-check`、新模板起步包、接口规范定稿在第一批下。
+
+- **拆法**：`views/StoreView.vue` 删掉，换成外壳 `views/StoreShell.vue` + 经典模板 `web/src/themes/classic/`。外壳管取数据（店铺、集运、店铺事实）、购物车和算钱、加减和选规格、登录和收藏、分享、举报、提示，经过 `provide` 交给 SDK；模板只画页面。商城店铺页、店铺自己的网站、品牌页都走外壳。
+- **SDK v1**（`web/src/themes/sdk/`，模板里写 `import … from '@hm/theme'`，Vite 和 TypeScript 都配了这个别名）：读数据 `useStore`、`useCatalog`、`useChannel`、`useTable`（外卖渠道是空）、`useEntry`、`useSettings`、`useTokens`、`useDeals`、`useMedia`、`useCustomer`、`useFeed`、`useStoredOffer`、`useFacts`、`useParcel`；购物车 `useCart`；动作 `openItem`、`login`、`report`、`share`、`pickOutlet`、`showDeals`、`setLang`、`onShowCategory`；工具 `money`、`text`、`when`、`t`（先找模板自己的文案，再找平台的）、`remember`。平台组件：`HmPage`（模板页面的根，必用：加单横条、商品详情、选规格、购物车弹层、换分店、全部优惠、地址簿、举报、提示、手机底部导航都在它里面，配色变量 `--hm-*` 也挂在它上面）、`HmStatusBar`（`part="state"` 营业状态 / `"note"` 起送和提醒）、`HmCartBar`（`place="bottom"` 底部条 / `"side"` 电脑右边卡片）、`HmLangButton`、`HmMoney`、`HmImg`、`HmAdd`、`HmDealTag`、`HmReportLink`、`HmSkipLink`、`HmLink`、`HmAccountMenu`。
+- **我定的：平台现成的块也放进 SDK**：宣传图轮播 `HmMedia`、领券 `HmCoupons`、粉丝群入口 `HmGroupEntry`、评价 `HmReviews`、动态 `HmFeed`、招聘 `HmJobs`、预约服务 `HmBooking`、集运首页 `HmParcelHome`、我的菜单 `HmAccountMenu`。这样经典模板只 import `@hm/theme` 和自己的文件夹也能和原来一模一样；别的模板可以用，也可以自己画（数据都在 `use…` 里）。
+- **我定的：集运店只有经典支持**：`theme.json` 的 `kinds` 多一个 `parcel`，只有经典写；`useParcel()` 直接给集运接口原样的数据（线路、自提点、估价），文档写明只给经典用。只招人的商家（没有商品）不走模板，外壳自己画（招聘卡片 + 职位）。
+- **经典模板 1.0.0**：`Home.vue`（整页）、`sections/MenuList.vue`（三种排法，从原来的 `views/MenuList.vue` 复制一份改成读 SDK 的商品；原来那份留给扫码点单、平板和后台模板预览，第一批下再换）、`theme.json`、4 个配色方案 `presets/*.json`（完整设计变量，只有主色不同）、`strings.json`（空，全用平台文案）、`README.md`。`theme.json` 的格式写成 `web/src/themes/theme.schema.json`（JSON Schema，编辑器和 AI 写模板时能直接提示）。平台登记（`internal/app/store_themes.go`）的配色也补成完整设计变量，新测试 `TestThemesMatchTheirFiles` 逐项对照文件夹里的 `theme.json` 和配色方案：版本、渠道、配色、设置不一样就挂。
+- **退回经典**（第 9 节）：店铺要的模板不在清单里、3 秒没加载出来、加载失败、运行时出错（`onErrorCaptured`），外壳都换成经典，购物车不丢。现在清单里只有经典，所以用临时坏模板试过四种情况（加载时抛错 0.5 秒、永远不来 3.5 秒、文件 404、点按钮时抛错）都退回了经典，试完删了。退回次数的统计在第三批。
+- **样式**：原来的样式按归属拆开：弹层、购物车条、状态条的样式跟着 SDK 组件走，页面布局留在经典模板。外壳自己的样式用 `.shell` 不用 `.shop`（外壳的作用域属性会带到模板的根元素上，用 `.shop` 会盖掉模板的样式）。
+- **怎么验证一模一样**：改之前和改之后各截 42 张（商城店铺页的商品、评价、商家、优惠、购物车、购物车弹层、搜索 × 手机、平板、电脑、宽屏，加上理发店、集运店、奶茶店、计时场地四种店），逐像素比较：只剩搜索框闪动的光标、图片缩放的个别像素（改之前截两次也一样会差），没有别的差别。
+- **加了一个文案** `hm.skip`（“跳到商品”，键盘用户跳过店铺卡），12 种语言都有。
+- **金额**：购物车的原价、商品优惠、满减、配送费减免、下一档提示原样搬到 `web/src/cartSums.ts`（纯函数，外壳和以后的模板共用），算法一个字没改；加了 5 个手算的测试（`web/tests/cartsums.test.mjs`）。后端报价、下单、改单不动，`make pricing-check` 照跑。不涉及余额。

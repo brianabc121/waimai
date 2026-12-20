@@ -10,7 +10,9 @@
     "skipLibCheck": true,
     "noEmit": true,
     "isolatedModules": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "resolveJsonModule": true,
+    "paths": { "@hm/theme": ["./src/themes/sdk/index.ts"] }
   },
   "include": ["src/**/*.ts", "src/**/*.vue"]
 }

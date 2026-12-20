@@ -4,11 +4,11 @@
 import { defineAsyncComponent } from 'vue'
 import { ownSite, ownSlug } from '../site'
 
-const StoreView = defineAsyncComponent(() => import('./StoreView.vue'))
+const StoreShell = defineAsyncComponent(() => import('./StoreShell.vue'))
 const MallHome = defineAsyncComponent(() => import('./mall/MallHome.vue'))
 </script>
 
 <template>
-  <StoreView v-if="ownSite()" :slug="ownSlug()" />
+  <StoreShell v-if="ownSite()" :slug="ownSlug()" />
   <MallHome v-else />
 </template>

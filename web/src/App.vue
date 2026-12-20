@@ -39,7 +39,7 @@ const nameOf = (c: unknown) => c && typeof c === 'object' ? String((c as { name?
 function keyOf(path: string, c: unknown): string | undefined {
   const n = nameOf(c)
   // 换分店 goes from one outlet's page to another's: a page of its own (docs/CHAIN_DESIGN.md §8.3)
-  if (n === 'StoreView') return path
+  if (n === 'StoreShell') return path
   if (!KEEP.includes(n)) return undefined
   // one plaza, whichever city's address it is at; one page per person
   return n === 'PersonPage' ? path : n

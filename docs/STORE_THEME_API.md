@@ -1,6 +1,6 @@
 # 店铺模板接口规范（模板接口 v1）· 草稿 v0.1
 
-> **状态（2026-12-20）：只有方案（草稿）** · 和 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同一个 PR；方案确认后第一批按代码定稿（以 `web/src/themes/sdk/index.ts` 的类型为准）· 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：部分落实（草稿）** · 和 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同一个 PR（#553）；SDK v1 的代码在第一批中 PR #555（`web/src/themes/sdk/`，和本文不一样的地方见方案第 17.2 节：多了平台现成的块 `HmMedia`、`HmCoupons`、`HmReviews` 等，集运店 `kinds: parcel` 只有经典支持）；第一批下按代码定稿，到时以 `web/src/themes/sdk/index.ts` 的类型为准 · 全部文档见[总目录](README.md)
 
 **这份文档给谁看**：写店铺模板的人和 AI（Claude、codex）。写模板只需要看这一份，加上 SDK 的类型文件和测试店数据。为什么这样分层、审核怎么做，看 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md)。
 

@@ -1,0 +1,20 @@
+{
+  "key": "teal",
+  "name": {
+    "zh": "青绿",
+    "en": "Teal"
+  },
+  "tokens": {
+    "bg": "#f6f6f4",
+    "surface": "#ffffff",
+    "ink": "#1f2328",
+    "muted": "#6b7280",
+    "line": "#e5e7eb",
+    "brand": "#0b7285",
+    "on_brand": "#ffffff",
+    "accent": "#c2410c",
+    "radius": 12,
+    "font": "system",
+    "density": "normal"
+  }
+}

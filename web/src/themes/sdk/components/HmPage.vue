@@ -1,0 +1,219 @@
+<script setup lang="ts">
+// The root of a template's page (必用): the template's own layout goes in its
+// slot; the platform's layers come with it: the bar of an order being added
+// to, the item page, the choices sheet, the cart sheet, the offers, the
+// outlets, the address book, the report form, the toast and the customer's
+// tabs on a phone. Keeping them inside the page keeps them in its colours.
+import { computed, defineAsyncComponent, reactive, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { addLine } from '../../../cart'
+import { customer } from '../../../customer'
+import { isDishPromo } from '../../../dishPromo'
+import { money, mn, pick, promoLabel, sn, t } from '../../../i18n'
+import { hasChoices } from '../../../notes'
+import { promoHours } from '../../../offerText'
+import { post } from '../../../api'
+import { ownSite } from '../../../site'
+import ChoiceSheet from '../../../views/ChoiceSheet.vue'
+import CartPanel from '../../../views/CartPanel.vue'
+import DishDetail from '../../../views/DishDetail.vue'
+import CustomerTabs from '../../../views/me/CustomerTabs.vue'
+import { useShell } from '../shell'
+
+const AddressSheet = defineAsyncComponent(() => import('../../../views/AddressSheet.vue'))
+const OutletSwitch = defineAsyncComponent(() => import('../../../views/OutletSwitch.vue'))
+
+const sh = useShell()
+const router = useRouter()
+const ui = sh.ui
+const store = computed(() => sh.store.value)
+const cur = computed(() => sh.currency.value)
+const slug = sh.slug
+const appendTok = sh.append.tok
+const appendOrder = sh.append.order
+const count = computed(() => sh.sums.value.count)
+const mapMode = computed(() => store.value.branch.zone_mode === 'map')
+const shopPin = computed(() => { const b = store.value.branch; return b.lat != null && b.lng != null ? { lat: b.lat, lng: b.lng, name: sn(b), country: b.country_code } : null })
+const chain = computed(() => !ownSite() && store.value.chain && (store.value.chain.outlets ?? 0) > 1 ? store.value.chain : null)
+// the colour scheme as variables a template paints with (docs/STORE_THEME_API.md §6.3)
+const vars = computed(() => {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(store.value.theme?.tokens ?? {})) {
+    if (typeof v === 'string' && /^[#\w\s(),.%-]+$/.test(v)) out['--hm-' + k.replace(/_/g, '-')] = v
+    else if (typeof v === 'number') out['--hm-' + k] = k === 'radius' ? `${v}px` : String(v)
+  }
+  return out
+})
+
+function exitAppend() { router.replace(`/o/${appendTok}`) }
+
+// Choosing options goes on in the options sheet, over the dish page's place.
+function addFromDish() {
+  const it = ui.dish!
+  if (hasChoices(it)) ui.dish = null
+  sh.add(it.id)
+}
+function addFromSheet(ids: number[], qty: number, note: string, tags: number[]) {
+  addLine(ui.choose!, ids, qty, note, tags)
+  ui.choose = null
+}
+
+// ---- report the store ----
+const reasons = ['food_safety', 'wrong_info', 'bad_service', 'fraud', 'other']
+const report = reactive({ reason: '', detail: '', contact: '', busy: false, error: '', done: false })
+watch(() => ui.report, on => { if (on) Object.assign(report, { reason: '', detail: '', contact: '', busy: false, error: '', done: false }) })
+async function sendReport() {
+  report.busy = true; report.error = ''
+  try {
+    await post(`/stores/${slug}/reports`, { reason: report.reason, detail: report.detail, contact: report.contact })
+    report.done = true
+  } catch (e) { report.error = (e as Error).message }
+  report.busy = false
+}
+</script>
+
+<template>
+  <div class="warm" :style="vars">
+    <div v-if="appendTok" class="addbanner" data-testid="addon-banner">
+      <span class="grow">{{ t(appendOrder?.service_type === 'pickup' ? 'ao.c.banner_p' : 'ao.c.banner', { no: appendOrder?.public_no ?? '' }) }}</span>
+      <button class="btn small" data-testid="addon-exit" @click="exitAppend">{{ t('ao.c.exit') }}</button>
+    </div>
+    <slot />
+
+    <AddressSheet v-if="ui.addresses" manage :slug="mapMode ? slug : undefined" :currency="cur" :shop="shopPin" :country="store.branch.country_code" :fields="store.branch.contact_fields" @close="ui.addresses = false" />
+
+    <!-- the dish page -->
+    <DishDetail v-if="ui.dish" :item="ui.dish" :currency="cur" :can-order="sh.orderable(ui.dish)" :qty="sh.qtyOf(ui.dish.id)"
+      :slug="appendTok ? undefined : slug" :brand="store.brand && !store.brand.is_main ? store.brand.id : undefined" :store="sn(store.branch)"
+      :chat="!appendTok ? `/chat/${store.branch.slug}` : ''"
+      @add="addFromDish" @dec="sh.dec(ui.dish!.id)" @close="ui.dish = null" />
+
+    <!-- item options (C04/C05) -->
+    <ChoiceSheet v-if="ui.choose" :item="ui.choose" :currency="cur" :memory="customer.verified" @add="addFromSheet" @close="ui.choose = null" />
+
+    <!-- cart (C06): rises above the cart bar, which stays in reach -->
+    <div class="sheet-mask cartmask" v-if="ui.cart" @click.self="ui.cart = false">
+      <div class="sheet cartsheet" data-testid="cart-sheet">
+        <div class="carthead">
+          <div class="grow">
+            <h2>{{ t('cart') }}<span class="cnt">{{ count }}</span></h2>
+            <p v-if="store.branch.baskets_enabled">{{ t('sf.basket_tip') }}</p>
+          </div>
+          <button class="x" :aria-label="t('close')" data-testid="close-cart" @click="ui.cart = false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        </div>
+        <CartPanel :store="store" :items="sh.items.value" :currency="cur" :orderable="sh.orderable" :memory="customer.verified" @empty="ui.cart = false" />
+      </div>
+    </div>
+
+    <OutletSwitch v-if="ui.outlets && chain" :chain="chain" :slug="slug" :items="sh.items.value" :currency="cur" @close="ui.outlets = false" />
+    <!-- every offer -->
+    <div class="sheet-mask" v-if="ui.deals" @click.self="ui.deals = false">
+      <div class="sheet promosheet" data-testid="promo-sheet">
+        <div class="carthead">
+          <div class="grow">
+            <h2>{{ t('sf.promos') }}<span class="cnt">{{ sh.promos.value.length }}</span></h2>
+            <p>{{ t('sf.promo_tip') }}</p>
+          </div>
+          <button class="x" :aria-label="t('close')" @click="ui.deals = false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        </div>
+        <!-- every offer as a ticket: what it gives on the left, its rule on the right -->
+        <div class="tickets">
+          <div v-for="p in sh.promos.value" :key="p.id" class="ticket" :class="{ idle: p.live_now === false }" :data-promo="p.id">
+            <div class="stub" :class="p.kind">
+              <svg v-if="p.kind === 'free_delivery'" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h11v9h-11zM13.5 9.5h4l3 3v3h-7" /><circle cx="6.5" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" /></svg>
+              <b v-else-if="isDishPromo(p)">{{ promoLabel({ ...p, threshold: 0 }, cur) }}</b>
+              <b v-else>{{ p.kind === 'amount_off' ? money(p.value, cur) : t('pr.percent_off', { pct: p.value / 100, zhe: (100 - p.value / 100) / 10 }) }}</b>
+              <small>{{ p.threshold > 0 ? t('sf.promo_over', { th: money(p.threshold, cur) }) : t('sf.promo_any') }}</small>
+            </div>
+            <div class="rule">
+              <div class="nm">{{ mn(p) }}</div>
+              <div class="lbl">{{ promoLabel(p, cur) }}</div>
+              <div class="when" v-if="promoHours(p, t)">{{ promoHours(p, t) }}</div>
+              <div class="when idle" v-if="p.live_now === false">{{ t('sf.promo_paused') }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- report the store -->
+    <div class="sheet-mask" v-if="ui.report" @click.self="ui.report = false">
+      <form class="sheet" data-testid="report-sheet" @submit.prevent="sendReport">
+        <div class="sheet-head"><h2>{{ t('sf.report') }}</h2></div>
+        <div class="sheet-body stack" v-if="report.done"><div class="banner ok">{{ t('sf.report_done') }}</div></div>
+        <div class="sheet-body stack" v-else>
+          <div v-if="report.error" class="banner bad">{{ report.error }}</div>
+          <div><div class="muted small" style="margin-bottom:4px">{{ t('sf.report_reason') }}</div>
+            <label v-for="r in reasons" :key="r" class="opt"><input type="radio" name="reason" :value="r" v-model="report.reason" /><span class="grow">{{ t('rr.' + r) }}</span></label></div>
+          <label class="field"><span>{{ t('sf.report_detail') }}</span><textarea v-model="report.detail" rows="3" maxlength="500"></textarea></label>
+          <label class="field"><span>{{ t('sf.report_contact') }}</span><input v-model="report.contact" maxlength="80" /></label>
+        </div>
+        <div class="sheet-foot row">
+          <button type="button" class="btn grow" @click="ui.report = false">{{ report.done ? t('close') : t('cancel') }}</button>
+          <button v-if="!report.done" class="btn primary grow" :disabled="report.busy || !report.reason || (report.reason === 'other' && !report.detail.trim())">{{ t('sf.report_send') }}</button>
+        </div>
+      </form>
+    </div>
+
+    <div v-if="ownSite()" class="powered" data-testid="powered">{{ t('site.powered') }}</div>
+    <div v-if="ui.toast" class="toast">{{ ui.toast }}</div>
+    <CustomerTabs active="home" class="shoptabbar" />
+  </div>
+</template>
+
+<style scoped>
+.addbanner { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  background: linear-gradient(90deg, #f6e2a8, #e9c46a); color: #5a1010; font-weight: 700; font-size: 14px; }
+
+/* the cart sheet: a header, the baskets, the dishes and the fees; the cart bar sits in its foot */
+.cartmask { padding-bottom: 0; }
+.cartsheet { max-height: min(80vh, 700px); overflow: hidden; padding-bottom: calc(74px + env(safe-area-inset-bottom)); background: #fff; }
+.carthead { display: flex; align-items: flex-start; gap: 12px; padding: 16px 16px 12px; border-bottom: 1px solid #f1ebe2; }
+.carthead h2 { font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.carthead .cnt { font-size: 12px; font-weight: 500; color: var(--muted); background: #f3eee7; border-radius: 6px; padding: 0 7px; line-height: 20px; }
+.carthead p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.carthead .x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #f3eee7; color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0; }
+
+/* the offers: tickets with a red stub */
+.promosheet { background: var(--paper); max-height: min(80vh, 640px); overflow: hidden; }
+.promosheet .carthead { background: var(--red-bg); color: #fff; border-bottom: 0; border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; }
+.promosheet .carthead h2 { color: #fff; }
+.promosheet .carthead .cnt { color: #fff; background: rgba(255, 255, 255, .2); }
+.promosheet .carthead p { color: rgba(255, 255, 255, .85); }
+.promosheet .carthead .x { background: rgba(255, 255, 255, .18); color: #fff; }
+.tickets { overflow-y: auto; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 10px; }
+.ticket { position: relative; display: flex; min-height: 84px; background: #fff; border-radius: 12px; box-shadow: 0 1px 6px rgba(59, 31, 20, .08); overflow: hidden; }
+.stub { flex: none; width: 104px; display: grid; place-content: center; justify-items: center; gap: 2px; padding: 8px 6px; text-align: center; color: #fff; background: linear-gradient(150deg, #b8382a, var(--red)); position: relative; }
+.stub.free_delivery { background: linear-gradient(150deg, #d9a43c, #c08a22); }
+/* the punched edge between the stub and the rule */
+.stub::after { content: ''; position: absolute; top: 6px; bottom: 6px; inset-inline-end: -4px; width: 8px; background: radial-gradient(circle at 4px 5px, #fff 3px, transparent 3.5px) 0 0 / 8px 10px repeat-y; }
+.stub b { font-size: 22px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stub small { font-size: 11px; opacity: .92; line-height: 1.3; }
+.rule { flex: 1; min-width: 0; padding: 12px 14px; padding-inline-start: 18px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.rule .nm { font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.rule .lbl { align-self: flex-start; font-size: 12px; line-height: 20px; padding: 0 7px; border-radius: 5px; background: #fbe3dc; color: var(--red); }
+.rule .when { font-size: 12px; color: var(--muted); }
+.rule .when.idle { color: var(--warn); }
+.ticket.idle .stub { filter: grayscale(.6); opacity: .8; }
+@media (min-width: 768px) { .promosheet { max-width: 480px; } }
+
+.powered { text-align: center; color: var(--muted); font-size: 12px; padding: 14px 0 calc(var(--tabbar-h, 56px) + 24px); }
+@media (min-width: 768px) { .powered { padding-bottom: 96px; } }
+.toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: rgba(0,0,0,.8); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 14px; z-index: 90; }
+
+/* on a phone the customer's navigation lies under the cart bar, and the
+   sheets and the toast stand above both */
+.shoptabbar { display: none; }
+@media (max-width: 767.98px) {
+  .warm { --tabs: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .shoptabbar { display: block; }
+  .cartmask { padding-bottom: var(--tabs); }
+  .toast { bottom: calc(96px + var(--tabs)); }
+}
+@media (min-width: 768px) {
+  .cartmask { padding: 0; align-items: flex-end; }
+  .cartsheet { border-radius: 16px 16px 0 0; }
+}
+</style>

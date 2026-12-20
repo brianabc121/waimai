@@ -36,7 +36,7 @@ type ThemeDef struct {
 }
 
 // ThemePreset is one colour scheme: the design tokens the page is painted
-// with (§6.3; the first batch's classic has its main colour only).
+// with (§6.3).
 type ThemePreset struct {
 	Key    string         `json:"key"`
 	Tokens map[string]any `json:"tokens"`
@@ -66,15 +66,26 @@ func (s ThemeSetting) defaultFor(channel string) string {
 var classicTheme = ThemeDef{
 	Key: "classic", Version: "1.0.0", Channels: ThemeChannels,
 	Presets: []ThemePreset{
-		{Key: "orange", Tokens: map[string]any{"brand": "#d9480f"}},
-		{Key: "red", Tokens: map[string]any{"brand": "#a02c20"}},
-		{Key: "teal", Tokens: map[string]any{"brand": "#0b7285"}},
-		{Key: "violet", Tokens: map[string]any{"brand": "#5f3dc4"}},
+		{Key: "orange", Tokens: classicTokens("#d9480f")},
+		{Key: "red", Tokens: classicTokens("#a02c20")},
+		{Key: "teal", Tokens: classicTokens("#0b7285")},
+		{Key: "violet", Tokens: classicTokens("#5f3dc4")},
 	},
 	Settings: []ThemeSetting{
 		{ID: "layout", Type: "select", Options: []string{"list", "featured", "grid"}, Default: "list",
 			ChannelDefault: map[string]string{"ipad": "grid"}},
 	},
+}
+
+// classicTokens is one of classic's colour schemes: the same paper, ink and
+// lines with another main colour. They mirror its presets/*.json, which
+// TestThemesMatchTheirFiles holds them to.
+func classicTokens(brand string) map[string]any {
+	return map[string]any{
+		"bg": "#f6f6f4", "surface": "#ffffff", "ink": "#1f2328", "muted": "#6b7280", "line": "#e5e7eb",
+		"brand": brand, "on_brand": "#ffffff", "accent": "#c2410c",
+		"radius": 12, "font": "system", "density": "normal",
+	}
 }
 
 // Themes are the templates there are (the first is what a store shows
