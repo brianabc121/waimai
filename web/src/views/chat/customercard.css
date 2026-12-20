@@ -1,0 +1,66 @@
+/* A customer's card and the drawer of their posts in the store's back office
+   (CustomerCard.vue, CustomerMoments.vue; docs/PROFILE_MOMENTS_DESIGN.md §8,
+   mockups 05, 06, 09). The squares and the album are the customer's page's
+   own (profile.css, MomentsAlbum.vue). */
+
+/* the card: by the picture on a computer, from the bottom on a phone */
+.cc-mask { position: fixed; inset: 0; z-index: 66; }
+.cc-mask.sheet { background: rgba(32, 22, 14, .42); display: flex; align-items: flex-end; justify-content: center; }
+.cc-card { position: absolute; width: 360px; max-height: calc(100vh - 16px); overflow: auto; background: var(--card, #fff); color: var(--text, #2b211a);
+  border-radius: 14px; box-shadow: 0 12px 36px rgba(40, 24, 10, .24), 0 0 0 1px rgba(0, 0, 0, .06); padding: 16px 16px 12px; }
+.cc-mask.sheet .cc-card { position: relative; width: 100%; max-width: 480px; border-radius: 18px 18px 0 0; padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); max-height: 88vh; }
+.cc-grip { display: none; width: 38px; height: 4px; border-radius: 2px; background: #d9ccbd; margin: 2px auto 10px; }
+.cc-mask.sheet .cc-grip { display: block; }
+.cc-x { position: absolute; top: 8px; inset-inline-end: 8px; width: 30px; height: 30px; border: 0; background: none; font-size: 22px; line-height: 1; color: var(--muted, #8a7f72); cursor: pointer; border-radius: 50%; }
+.cc-x:hover { background: rgba(0, 0, 0, .05); }
+.cc-who { display: flex; align-items: center; gap: 12px; padding-inline-end: 28px; }
+/* the desk's round picture, also where the desk's styles are not loaded (the order popup) */
+.cc-who .dk-ava { position: relative; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  color: #fff; font-weight: 700; font-size: 20px; overflow: hidden; }
+.cc-who .dk-ava.dg { font-size: 16px; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+/* a post of words as a square: three lines fit at the back office's size */
+.cc-card .pf-th .tx { -webkit-line-clamp: 3; line-clamp: 3; max-height: calc(3 * 1.35em + 8px); }
+.cc-who .dk-ava img { width: 100%; height: 100%; object-fit: cover; }
+.cc-nm { display: grid; gap: 3px; min-width: 0; }
+.cc-nm b { font-size: 16px; overflow-wrap: anywhere; }
+.cc-nm b small { font-weight: 400; color: var(--muted, #8a7f72); font-size: 12px; margin-inline-start: 6px; }
+.cc-nm > small { color: var(--muted, #8a7f72); font-size: 12px; overflow-wrap: anywhere; }
+.cc-facts { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 12px 0 0; }
+.cc-facts span { font-size: 12px; background: #f4ede4; color: #5d4c3c; border-radius: 6px; padding: 3px 7px; }
+.cc-card .pf-bio { margin: 12px 0 0; }
+.cc-card .pf-strip { margin-top: 12px; }
+.cc-why { margin: 12px 0 0; padding: 12px; border-radius: 10px; background: #f6f1ea; color: #6d5d4d; font-size: 13px; text-align: center; }
+.cc-small { margin: 8px 0 0; color: var(--muted, #8a7f72); font-size: 12px; line-height: 1.45; }
+.cc-ours { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.cc-ours button { border: 1px solid #e6c9a8; background: #fff8ef; color: #8a4b1c; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.cc-btns { display: flex; gap: 8px; margin-top: 12px; }
+.cc-btns .btn { flex: 1; }
+
+/* the drawer: 520 wide from the right; the whole page on a phone */
+.cm-mask { position: fixed; inset: 0; z-index: 67; background: rgba(32, 22, 14, .32); display: flex; justify-content: flex-end; }
+.cm-drawer { width: 520px; max-width: 100%; height: 100%; overflow: auto; background: var(--bg, #faf5ee); box-shadow: -8px 0 30px rgba(40, 24, 10, .2); display: flex; flex-direction: column; }
+.cm-top { position: relative; flex: none; height: 200px; background: #8a1f1f url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='20' cy='20' r='14' fill='none' stroke='%23c9a24a' stroke-opacity='.25'/%3E%3C/svg%3E"); }
+.cm-top img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cm-x { position: absolute; top: 10px; inset-inline-end: 10px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .35); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+.cm-name { position: absolute; inset-inline-end: 104px; bottom: 10px; color: #fff; font-size: 18px; text-shadow: 0 1px 4px rgba(0, 0, 0, .5); max-width: 60%; overflow-wrap: anywhere; }
+.cm-ava { position: absolute; inset-inline-end: 16px; bottom: -28px; width: 76px; height: 76px; border-radius: 14px; border: 3px solid #fff; color: #fff; display: grid; place-items: center; font-size: 30px; font-weight: 700; overflow: hidden; box-shadow: 0 3px 10px rgba(0, 0, 0, .18); }
+.cm-ava img { width: 100%; height: 100%; object-fit: cover; }
+.cm-bio { margin: 36px 16px 0; color: #6d5d4d; font-size: 13px; text-align: end; }
+.cm-tabs { display: flex; gap: 18px; margin: 14px 16px 0; border-bottom: 1px solid #eadfd2; }
+.cm-tabs button { border: 0; background: none; padding: 10px 0; font: inherit; font-size: 14px; color: #7a6a5a; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.cm-tabs button.on { color: var(--red, #a02c20); font-weight: 700; border-bottom-color: var(--red, #a02c20); }
+.cm-body { padding: 8px 16px 24px; flex: 1; }
+.cm-h { margin: 16px 0 6px; font-size: 13px; color: #7a6a5a; }
+.cm-more { display: block; margin: 12px auto 0; }
+.cm-row { display: grid; gap: 3px; padding: 10px 12px; margin-top: 6px; background: var(--card, #fff); border-radius: 10px; color: inherit; text-decoration: none; font-size: 14px; }
+.cm-row small { color: var(--muted, #8a7f72); font-size: 12px; }
+.cm-stars { color: #c98b1a; letter-spacing: 1px; }
+@media (max-width: 575px) {
+  .cm-drawer { width: 100%; box-shadow: none; }
+}
+
+/* a picture or a name that opens the card */
+.cc-tap { cursor: pointer; }
+.cc-tap:hover, .cc-tap:focus-visible { box-shadow: 0 0 0 3px rgba(160, 44, 32, .22); outline: none; }
+.cc-tap-name { cursor: pointer; }
+.cc-tap-name:hover { text-decoration: underline; text-decoration-color: rgba(160, 44, 32, .4); text-underline-offset: 3px; }

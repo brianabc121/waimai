@@ -47,7 +47,9 @@ func TestPersonCard(t *testing.T) {
 	bobMe, err := testApp.CommunityOf(ctx, bob)
 	noErr(t, err)
 
-	text, err := customerPost(t, ann, s, "  今天   的晚饭\n很好吃  ")
+	// a word of its own: the same words thrice a day wait for review
+	w := word("w")
+	text, err := customerPost(t, ann, s, "  今天   的晚饭\n很好吃 "+w+"  ")
 	noErr(t, err)
 	pic, url := photoPost(t, ann, s, "带图的动态")
 	for range 3 {
@@ -69,7 +71,7 @@ func TestPersonCard(t *testing.T) {
 	noErr(t, err)
 	card, err = testApp.PersonCardOf(ctx, app.PostViewer{CustomerID: bob}, me.Handle, 0)
 	noErr(t, err)
-	if card.Thumbs[0].ID != text.ID || card.Thumbs[0].Text != "今天 的晚饭 很好吃" {
+	if card.Thumbs[0].ID != text.ID || card.Thumbs[0].Text != "今天 的晚饭 很好吃 "+w {
 		t.Fatalf("words: %+v", card.Thumbs[0])
 	}
 	mine, err := testApp.PersonCardOf(ctx, app.PostViewer{CustomerID: ann}, me.Handle, 0)

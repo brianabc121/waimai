@@ -822,6 +822,7 @@ func (s *Server) Router() *gin.Engine {
 	s.hireRoutes(api, auth, admin)
 	s.hirePersonRoutes(api, admin)
 	s.plazaRoutes(api, admin)
+	s.customerCardRoutes(auth, admin)
 	s.newsRoutes(api, auth)
 	s.marketRoutes(api, auth, admin)
 	s.assistantRoutes(auth, admin)

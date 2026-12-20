@@ -126,6 +126,10 @@ type Privacy struct {
 	// Search: search engines (Google…) may show what they write
 	// (docs/SEO_DESIGN.md §8.5, Q11); left out of a change, it stays.
 	Search *bool `json:"search"`
+	// ShopsSee: stores they deal with may see their posts when they tap
+	// their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4); left out
+	// of a change, it stays.
+	ShopsSee *bool `json:"shops_see"`
 }
 
 // PrivacyOf answers a customer's settings.
@@ -133,9 +137,9 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	p := &Privacy{Search: new(bool)}
-	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok FROM community_profiles WHERE customer_id=$1`, customerID).
-		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search)
+	p := &Privacy{Search: new(bool), ShopsSee: new(bool)}
+	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see FROM community_profiles WHERE customer_id=$1`, customerID).
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee)
 	return p, err
 }
 
@@ -147,8 +151,9 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok) WHERE customer_id=$1`,
-		customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search); err != nil {
+	if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
+		shops_see=coalesce($6, shops_see) WHERE customer_id=$1`,
+		customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee); err != nil {
 		return nil, err
 	}
 	return a.PrivacyOf(ctx, customerID)

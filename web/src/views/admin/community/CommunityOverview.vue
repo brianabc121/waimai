@@ -8,7 +8,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { fmtDateTime } from '../util'
-import { overview, type CommunityOverview } from './community'
+import { overview, shopViews, type CommunityOverview, type ShopViewDay } from './community'
+import '../../chat/ccdStrings'
 
 const data = ref<CommunityOverview | null>(null)
 const month = ref('')
@@ -17,7 +18,8 @@ async function load() {
   error.value = ''
   try { data.value = await overview(month.value); month.value = data.value.month } catch (e) { error.value = communityError(e) }
 }
-onMounted(load)
+const shops = ref<ShopViewDay[]>([])
+onMounted(() => { void load(); shopViews().then(r => { shops.value = r.days ?? [] }).catch(() => { /* the rest of the page stands */ }) })
 watch(month, (m, old) => { if (old && m !== data.value?.month) void load() })
 
 const c = computed(() => data.value?.counts)
@@ -118,6 +120,22 @@ const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.v
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <h3>{{ t('ccd.adm.title') }}</h3>
+        <p class="muted small">{{ t('ccd.adm.hint') }}</p>
+        <div class="scroll">
+          <table class="tbl" data-testid="cyo-shop-views">
+            <thead><tr><th>{{ t('ccd.adm.day') }}</th><th>{{ t('ccd.adm.store') }}</th><th>{{ t('ccd.adm.n') }}</th><th>{{ t('ccd.adm.refused') }}</th></tr></thead>
+            <tbody>
+              <tr v-if="!shops.length"><td colspan="4" class="muted">{{ t('ccd.adm.none') }}</td></tr>
+              <tr v-for="x in shops" :key="x.branch_id + x.day" data-testid="cyo-shop-view" :data-branch="x.branch_id" :class="{ near: x.n >= 400 || x.refused }">
+                <td>{{ dayLabel(x.day) }}</td><td>{{ x.store }}</td><td><b>{{ x.n }}</b></td><td>{{ x.refused || '' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </template>
   </div>
 </template>
@@ -156,4 +174,5 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 .tbl th, .tbl td { text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .tbl th { font-weight: 500; color: var(--muted); font-size: 12px; }
 .tbl tfoot td { font-weight: 600; border-bottom: 0; }
+.tbl tr.near td { background: #fff8e8; }
 </style>

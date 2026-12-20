@@ -40,6 +40,9 @@ import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
 import ApproveDialog from './ApproveDialog.vue'
 import OrderCustomerTag from './im/OrderCustomerTag.vue'
+import CustomerCard from './chat/CustomerCard.vue'
+import CustomerMoments from './chat/CustomerMoments.vue'
+import type { CustomerCardData } from '../customerCard'
 import '../approve'
 import './manualStrings'
 import { readyTag } from '../progress'
@@ -299,6 +302,17 @@ async function openHit(h: OrderHit) {
 }
 const selected = computed(() => orders.value.find(o => o.id === selectedId.value) ??
   (found.value && found.value.id === selectedId.value ? found.value : null))
+// the customer's card from "联系顾客" (docs/PROFILE_MOMENTS_DESIGN.md §8.1):
+// only for an order placed with an account, as the tag beside it found
+const regOf = ref<{ order: number; yes: boolean } | null>(null)
+const cardAt = ref<{ order: number; x: number; y: number } | null>(null)
+const cardMoments = ref<{ order: number; ours: boolean; card: CustomerCardData } | null>(null)
+const custTap = computed(() => !!selected.value && regOf.value?.order === selected.value.id && regOf.value.yes)
+function openCustCard(e: Event) {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  if (selected.value) cardAt.value = { order: selected.value.id, x: r.right, y: r.top }
+}
+watch(selectedId, () => { cardAt.value = null; cardMoments.value = null })
 const pendingCount = computed(() => orders.value.filter(o => o.acceptance_status === 'pending').length)
 
 function toggleSound() {
@@ -614,7 +628,7 @@ function stepsOf(o: Order): Step[] | null {
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
-  (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value))))
+  (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value || cardAt.value || cardMoments.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
 
@@ -965,7 +979,9 @@ const guideCard = computed(() => {
                     <MxIcon name="history" :size="12" />{{ t('oe.log') }}</button>
                 </div>
                 <div v-if="contactName(selected) || contactPhone(selected) || selected.customer_phone_raw" class="detail-card-main detail-contact-name" data-testid="order-contact">
-                  <b v-if="contactName(selected)">{{ contactName(selected) }}</b>
+                  <b v-if="contactName(selected) && custTap" class="cc-tap-name" role="button" tabindex="0" data-testid="od-cust-card" :title="t('ccd.label')"
+                    @click="openCustCard" @keydown.enter="openCustCard">{{ contactName(selected) }}</b>
+                  <b v-else-if="contactName(selected)">{{ contactName(selected) }}</b>
                   <a v-if="contactPhone(selected)" :href="telHref(contactPhone(selected))" data-testid="od-phone">{{ shopPhone(contactPhone(selected)) }}</a>
                   <span v-else-if="selected.customer_phone_raw" data-testid="od-phone-raw">{{ selected.customer_phone_raw }}</span>
                 </div>
@@ -979,7 +995,7 @@ const guideCard = computed(() => {
                 </div>
                 <div v-if="selected.service_type !== 'dine_in' && !selected.platform" class="detail-links">
                   <router-link class="detail-link" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }"><MxIcon name="chat" :size="14" />{{ t('ch.contact_customer') }}</router-link>
-                  <OrderCustomerTag :bid="bid" :order="selected.id" />
+                  <OrderCustomerTag :bid="bid" :order="selected.id" @got="(yes: boolean) => regOf = { order: selected!.id, yes }" />
                 </div>
               </section>
             </div>
@@ -1197,6 +1213,11 @@ const guideCard = computed(() => {
         :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
         @done="reasonGiven" @close="reasonAsk = null" />
       <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
+      <CustomerCard v-if="cardAt && selected && cardAt.order === selected.id" :bid="bid" :cid="0" from="order" :ref-id="selected.id"
+        :name="contactName(selected)" :at="cardAt" @close="cardAt = null"
+        @moments="(ours: boolean, card: CustomerCardData) => { cardAt = null; cardMoments = { order: selected!.id, ours, card } }" />
+      <CustomerMoments v-if="cardMoments && selected && cardMoments.order === selected.id" :bid="bid" :cid="cardMoments.card.customer_id" from="order"
+        :ref-id="selected.id" :card="cardMoments.card" :ours="cardMoments.ours" @close="cardMoments = null" />
       <OrderEditPanel v-if="editing" :key="'oe' + editing.o.id + '.' + editing.o.version" :order="editing.o" :focus="editing.focus" :tab="editing.tab"
         :only="editing.only" :off="editing.off" :can-log="can('order.view')" @close="editing = null" @saved="edited" />
     </div>

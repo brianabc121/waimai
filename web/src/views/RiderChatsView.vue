@@ -20,6 +20,10 @@ import './chat/deskpage.css'
 import './chat/deskStrings'
 import DeskIcon from './chat/DeskIcon.vue'
 import { avaColour } from './chat/deskAva'
+import CustomerCard from './chat/CustomerCard.vue'
+import CustomerMoments from './chat/CustomerMoments.vue'
+import './chat/customercard.css'
+import type { CustomerCardData } from '../customerCard'
 
 const bid = session.branchId!
 const stickerSide = { kind: 'store', bid } as const // the stickers in the conversations, as the store sees them
@@ -102,6 +106,14 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { clearInterval(timer); clearTimeout(qTimer) })
 
+// the customer's picture opens their card (docs/PROFILE_MOMENTS_DESIGN.md §8.1)
+const cc = ref<{ x: number; y: number } | null>(null), cm = ref<{ ours: boolean; card: CustomerCardData } | null>(null)
+function openCard(e: Event) {
+  if (!current.value?.customer?.id) return
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  cc.value = { x: r.right, y: r.top }
+}
+watch(selectedId, () => { cc.value = null; cm.value = null })
 function pick(c: RiderChatRow) { void router.push({ query: { order: c.order_id } }) }
 // a person's round picture: the first letter, in a colour of their own (the
 // customer messages' avatars); the rows know a customer by name only
@@ -183,8 +195,8 @@ const custName = computed(() => current.value?.customer?.name || t('rc.customer'
         <template v-else-if="current">
           <header class="ms-head dk-head rcd-head">
             <button type="button" class="dk-back" data-testid="rcd-back" :aria-label="t('back')" @click="router.push({ query: {} })"><DeskIcon name="back" :size="22" /></button>
-            <span class="rcd-pair" aria-hidden="true">
-              <span class="dk-ava" :style="{ background: custColour(current.customer?.name) }">{{ letter(custName) }}</span>
+            <span class="rcd-pair">
+              <span class="dk-ava" :class="{ 'cc-tap': !!current.customer?.id }" :title="t('ccd.label')" :style="{ background: custColour(current.customer?.name) }" data-testid="rcd-head-ava" @click="openCard">{{ letter(custName) }}</span>
               <i :style="{ background: avaColour(row?.rider_id ?? 0) }">{{ letter(current.rider?.name) }}</i>
             </span>
             <span class="dk-ttl">
@@ -211,7 +223,8 @@ const custName = computed(() => current.value?.customer?.name || t('rc.customer'
       <aside v-if="current && selectedId" class="ms-info dk-info rcd-info" :class="{ open: infoOpen }" data-testid="rcd-info">
         <div class="ms-info-top"><h4>{{ t('rcd.people') }}</h4><button type="button" class="btn link small" @click="infoOpen = false">{{ t('close') }}</button></div>
         <div class="dk-card">
-          <div class="dk-who"><span class="dk-ava" :style="{ background: custColour(current.customer?.name) }">{{ letter(custName) }}</span>
+          <div class="dk-who"><span class="dk-ava" :class="{ 'cc-tap': !!current.customer?.id }" :role="current.customer?.id ? 'button' : undefined" :tabindex="current.customer?.id ? 0 : undefined"
+            :style="{ background: custColour(current.customer?.name) }" data-testid="rcd-customer-ava" @click="openCard" @keydown.enter="openCard">{{ letter(custName) }}</span>
             <div><small>{{ t('rcd.customer') }}</small><b>{{ custName }}</b><small v-if="current.customer?.phone" data-testid="rcd-customer-phone">{{ current.customer.phone }}</small></div></div>
           <router-link v-if="can('chat.reply')" class="rcd-lnk" data-testid="rcd-contact" :to="{ path: '/merchant/messages', query: { order: current.order_id } }">{{ t('rcd.contact_customer') }} ›</router-link>
         </div>
@@ -241,6 +254,9 @@ const custName = computed(() => current.value?.customer?.name || t('rc.customer'
       </aside>
     </div>
   </div>
+  <CustomerCard v-if="cc && current?.customer?.id" :bid="bid" :cid="current.customer.id" from="rider" :ref-id="current.order_id" :name="custName" :at="cc"
+    @close="cc = null" @moments="(o, c) => { cc = null; cm = { ours: o, card: c } }" />
+  <CustomerMoments v-if="cm && current?.customer?.id" :bid="bid" :cid="current.customer.id" from="rider" :ref-id="current.order_id" :card="cm.card" :ours="cm.ours" @close="cm = null" />
   </div>
 </template>
 

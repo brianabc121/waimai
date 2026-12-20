@@ -120,6 +120,9 @@ export const cleanup = (id: number, days: number, rule: number, note: string) =>
 export const appeals = (status: 'open' | 'done') => get<{ appeals: ModAction[] }>(`${A}/appeals?status=${status}`)
 export const decideAppeal = (id: number, overturn: boolean, note: string) => post(`${A}/appeals/${id}/decide`, { overturn, note })
 export const rules = () => get<CommunityRules>(`${A}/settings`)
+// how many customers each store opened (docs/PROFILE_MOMENTS_DESIGN.md §8.4)
+export interface ShopViewDay { branch_id: number; store: string; day: string; n: number; refused: number }
+export const shopViews = (days = 7) => get<{ days: ShopViewDay[] | null }>(`/admin/community/shop-views?days=${days}`)
 export const overview = (month = '') => get<CommunityOverview>(`${A}/overview${month ? '?month=' + month : ''}`)
 export const saveRules = (r: CommunityRules) => put<CommunityRules>(`${A}/settings`, r)
 export const words = () => get<{ words: CommunityWord[] }>(`${A}/words`)
