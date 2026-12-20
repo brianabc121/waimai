@@ -3,6 +3,7 @@
 // schemes' names, the names of its settings and their choices (strings.json,
 // <key>.set.<id>[.<option>]) and its screenshot. The platform's list of what
 // may be picked (GET …/themes) says which of them are offered.
+import { ApiError } from '../../api'
 import { locale, t } from '../../i18n'
 import type { Channel } from '../../types'
 import { OWNER_TOKENS, type LookChange, type OwnerToken } from './themeLook'
@@ -89,3 +90,6 @@ export function changeText(c: LookChange, theme: string): string {
 }
 export const changesText = (cs: LookChange[], theme: string) =>
   cs.length ? cs.map(c => changeText(c, theme)).join(t('tm.chg.sep')) : t('tm.chg.none')
+
+// an error of the owner's pages in words: a look the head office locks says so
+export const themeErr = (e: unknown): string => e instanceof ApiError && e.code === 'HQ_SETTING' ? t('tm.e.HQ_SETTING') : (e as Error).message

@@ -14,7 +14,7 @@ import { t } from '../../i18n'
 import { session } from '../../session'
 import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeLook, ThemePreview } from '../../types'
 import '../signup/signupStrings'
-import { ownerTokens, presetName, takesColours, themeAuthor, themeName, themeOfficial, themeSummary } from './catalog'
+import { ownerTokens, presetName, takesColours, themeAuthor, themeErr, themeName, themeOfficial, themeSummary } from './catalog'
 import { devicesFor, firstDevice, type Device } from './frame'
 import { covers } from './market'
 import { cleanLook, sameLook, storeThemeOf, type OwnerToken } from './themeLook'
@@ -58,7 +58,7 @@ onMounted(async () => {
     const want = route.query.channel as Channel
     channel.value = ways.value.includes(want) ? want : ways.value[0] ?? 'delivery'
     start()
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
   loaded.value = true
 })
 
@@ -90,7 +90,7 @@ function own(l: ThemeLook): ThemeLook {
 async function openPreview() {
   preview.value = null
   if (!look.value || !kindOK.value) return
-  try { preview.value = await post<ThemePreview>(`${base()}/preview${brandQ}`, own(look.value)) } catch (e) { error.value = (e as Error).message }
+  try { preview.value = await post<ThemePreview>(`${base()}/preview${brandQ}`, own(look.value)) } catch (e) { error.value = themeErr(e) }
 }
 // another scheme starts from its own colours (as in the editor)
 function pickPreset(key: string) {
@@ -131,7 +131,7 @@ const fitNames = computed(() => (def.value?.fit ?? []).map(b => t('su.t.' + b)))
 const qr = ref<ThemePreview | null>(null)
 async function openQr() {
   if (!look.value) return
-  try { qr.value = await post<ThemePreview>(`${base()}/preview${brandQ}`, own(look.value)) } catch (e) { error.value = (e as Error).message }
+  try { qr.value = await post<ThemePreview>(`${base()}/preview${brandQ}`, own(look.value)) } catch (e) { error.value = themeErr(e) }
 }
 // what guests see on this way in, by name
 const guestsSee = computed(() => ct.value ? themeName(ct.value.published.theme) : '')
@@ -144,6 +144,9 @@ const current = computed(() => {
 // nothing to keep: the look is the draft (or, with none, what guests see)
 const same = computed(() => !!look.value && !!def.value && sameLook(own(look.value), current.value))
 const busy = ref(false)
+// the head office locks this way in's look: nothing else can be used (only
+// the look as it is, to pick its goods and pictures in the editor)
+const lockedOut = computed(() => ct.value?.hq === 'lock' && !same.value)
 async function use() {
   const c = ct.value
   if (!look.value || !c) return
@@ -157,7 +160,7 @@ async function use() {
     if (pd && sameLook(l, cleanLook(pd, c.published, channel.value))) await post(`${base()}/discard${brandQ}`)
     else await put(base() + brandQ, l)
     void router.push(editor)
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
   busy.value = false
 }
 const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'market', channel: channel.value, ...(brandId ? { brand: String(brandId) } : {}) } }))
@@ -237,7 +240,8 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
         </div>
 
         <div class="row" style="gap:8px">
-          <button class="btn primary grow big" :disabled="busy || !kindOK" data-test="use" @click="use">{{ same && ct?.published.theme === def.key && !ct?.draft ? t('tm.dt.design') : t('tm.dt.use') }}</button>
+          <button class="btn primary grow big" :disabled="busy || !kindOK || lockedOut" data-test="use" @click="use">{{ lockedOut ? t('tm.hq.lock_use')
+            : same && ct?.published.theme === def.key && !ct?.draft ? t('tm.dt.design') : t('tm.dt.use') }}</button>
           <router-link :to="back" class="btn big">{{ t('tm.dt.other') }}</router-link>
         </div>
         <p class="small muted" style="margin:0;text-align:center">{{ t('tm.dt.use_note', { name: guestsSee }) }}<template v-if="brand"> · {{ t('tm.card.brand', { name: brand.name, channel: t('ch.' + channel) }) }}</template></p>

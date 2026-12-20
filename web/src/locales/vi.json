@@ -17726,5 +17726,22 @@
  "tm.wd.hint":"Tất cả chữ bạn có thể viết trên trang này. Chỉ cần viết một ngôn ngữ: sau khi đăng, nền tảng tự dịch cho khách; bấm “Ngôn ngữ” để xem và sửa.",
  "tm.wd.title":"Chữ trên trang cửa hàng · {channel}",
  "tm.wd.off":"khối đang tắt",
- "tm.wd.later":"Chữ vừa sửa sẽ được dịch sau khi đăng."
+ "tm.wd.later":"Chữ vừa sửa sẽ được dịch sau khi đăng.",
+ "ls.st.g.theme":"Mẫu trang cửa hàng",
+ "ls.st.k.theme_delivery":"Trang giao hàng",
+ "ls.st.k.theme_qr":"Trang gọi món bằng QR",
+ "ls.st.k.theme_ipad":"Trang máy tính bảng tại bàn",
+ "ls.st.theme_hint":"Mẫu, màu và các khối giống nhau ở mọi cửa hàng; sản phẩm, danh mục và hình trong khối vẫn do từng cửa hàng chọn",
+ "ls.st.theme_how":"Trước hết thiết kế và đăng ở một cửa hàng (Trang trí cửa hàng → Mẫu giao diện), rồi chọn “Như cửa hàng này” ở đây.",
+ "ls.st.v.theme_as":"Như {names}: {look}",
+ "ls.st.v.theme_hq":"Của tổng bộ: {look}",
+ "ls.st.why.kind":"mẫu này không làm cho những gì cửa hàng bán",
+ "tm.hq.lock":"Tổng bộ thống nhất",
+ "tm.hq.suggest":"Tổng bộ gợi ý",
+ "tm.hq.lock_card":"Tổng bộ đã thống nhất mẫu và màu ở đây, không đổi được; sản phẩm, danh mục và hình trong các khối vẫn do bạn chọn.",
+ "tm.hq.suggest_card":"Đây là giao diện tổng bộ gợi ý, bạn có thể sửa; lần sau tổng bộ gửi xuống, phần bạn đã sửa được giữ lại.",
+ "tm.hq.lock_editor":"Tổng bộ đã thống nhất mẫu, màu và các khối: ở đây bạn chỉ chọn sản phẩm, danh mục và hình trong khối. Muốn sửa thứ khác hãy hỏi tổng bộ.",
+ "tm.hq.lock_market":"Tổng bộ đã thống nhất mẫu của “{channel}”, không đổi được; bạn có thể xem, thích mẫu nào thì báo tổng bộ.",
+ "tm.hq.lock_use":"Tổng bộ thống nhất, không đổi được",
+ "tm.e.HQ_SETTING":"Tổng bộ đã thống nhất giao diện này: bạn chỉ chọn được sản phẩm, danh mục và hình trong khối"
 }

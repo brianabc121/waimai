@@ -2,14 +2,15 @@
 // One setting of a template's page or of a block, as the owner sets it
 // (docs/STORE_THEME_API.md §6.2 setting types): a choice of a few, words
 // (empty: the template's own), on or off, a whole number, goods picked in
-// order, a category, a promotional picture.
+// order, a category, a promotional picture. disabled: seen, not changed (a
+// head office's locked look, but for the store's picks).
 import { computed, ref } from 'vue'
 import { t } from '../../i18n'
 import './editor.css'
 import type { ThemeSetting } from '../../types'
 import { idsOf, type Stock } from './stock'
 
-const props = defineProps<{ setting: ThemeSetting; value: unknown; name: string; option: (o: string) => string; stock: Stock | null }>()
+const props = defineProps<{ setting: ThemeSetting; value: unknown; name: string; option: (o: string) => string; stock: Stock | null; disabled?: boolean }>()
 const emit = defineEmits<{ set: [value: unknown] }>()
 const s = computed(() => props.setting)
 // the most words, as the server holds them (store_themes_sections.go)
@@ -47,7 +48,7 @@ function moveGoods(i: number, d: number) {
 </script>
 
 <template>
-  <div class="sf" :data-setting="setting.id" :data-type="setting.type">
+  <fieldset class="sf" :disabled="disabled" :data-setting="setting.id" :data-type="setting.type">
     <template v-if="setting.type === 'toggle'">
       <label class="row sf-toggle">
         <span class="grow">{{ name }}</span>
@@ -107,11 +108,12 @@ function moveGoods(i: number, d: number) {
           <router-link to="/merchant/media">{{ t('tm.bk.pics_go') }} ›</router-link></p>
       </div>
     </template>
-  </div>
+  </fieldset>
 </template>
 
 <style scoped>
-.sf { margin-bottom: 12px; }
+.sf { margin: 0 0 12px; border: 0; padding: 0; min-width: 0; }
+.sf:disabled { opacity: .6; }
 .sf-name { margin-bottom: 6px; }
 .sf input:not([type]), .sf input[type=search], .sf textarea, .sf select { width: 100%; box-sizing: border-box; }
 .sf-count { text-align: end; margin-top: 2px; }

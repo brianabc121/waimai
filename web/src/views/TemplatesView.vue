@@ -16,7 +16,7 @@ import { get, post } from '../api'
 import { t, whenText } from '../i18n'
 import { session } from '../session'
 import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeHistoryEntry, ThemeLook } from '../types'
-import { changesText, presetName, schemeName, themeName, themeOfficial, themeShot, themeSummary, themeText } from './themes/catalog'
+import { changesText, presetName, schemeName, themeErr, themeName, themeOfficial, themeShot, themeSummary, themeText } from './themes/catalog'
 import { covers, industryOf, INDUSTRY_KEYS, marketList, type Industry, type MarketSort } from './themes/market'
 import { lookChanges } from './themes/themeLook'
 
@@ -54,7 +54,7 @@ async function load() {
     if (open.value) await loadHistory(open.value)
   }
 }
-onMounted(() => load().catch(e => { error.value = (e as Error).message }))
+onMounted(() => load().catch(e => { error.value = themeErr(e) }))
 
 // ---- the two tabs ----
 const tab = computed(() => route.query.tab === 'market' ? 'market' : 'mine')
@@ -81,7 +81,7 @@ watch([tab, () => mBrand.value?.id ?? 0], async ([tb, brand]) => {
   try {
     fit.value = await get<ThemeFit>(`/merchant/branches/${bid}/theme-fit${brand ? `?brand=${brand}` : ''}`)
     if (!picked) industry.value = mine.value ? 'mine' : 'all'
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
 }, { immediate: true })
 function pickIndustry(i: Industry | 'all' | 'mine') { picked = true; industry.value = i }
 const store = computed(() => ({ businessType: fit.value?.business_type ?? '', kinds: fit.value?.kinds ?? ['goods'] }))
@@ -106,7 +106,7 @@ async function loadHistory(c: Card) {
 async function toggleHistory(c: Card) {
   error.value = ''; notice.value = ''
   if (open.value?.key === c.key) { open.value = null; return }
-  try { await loadHistory(c); open.value = c } catch (e) { error.value = (e as Error).message }
+  try { await loadHistory(c); open.value = c } catch (e) { error.value = themeErr(e) }
 }
 // what each published one changed from the one before it (the oldest kept
 // one may have had one before it that is no longer kept)
@@ -128,7 +128,7 @@ async function restore(h: ThemeHistoryEntry) {
     await post(`/merchant/branches/${bid}/themes/${c.ct.channel}/history/${h.id}/restore${brandQ(c.brand)}`)
     await load()
     notice.value = t('tm.hist.restored')
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = themeErr(e) }
   busy.value = false
 }
 </script>
@@ -148,7 +148,8 @@ async function restore(h: ThemeHistoryEntry) {
       <div v-for="c in cards" :key="c.key" class="card tcard" :data-card="c.key" :data-channel="c.brand ? undefined : c.ct.channel">
         <div class="row between" style="gap:8px">
           <h2 class="row" style="gap:8px;margin:0">{{ title(c) }}
-            <span v-if="c.ct.draft" class="tag warn" data-test="has-draft">{{ t('tm.card.draft') }}</span></h2>
+            <span v-if="c.ct.draft" class="tag warn" data-test="has-draft">{{ t('tm.card.draft') }}</span>
+            <span v-if="c.ct.hq" class="tag" :class="{ hq: c.ct.hq === 'lock' }" :data-hq="c.ct.hq">{{ t('tm.hq.' + c.ct.hq) }}</span></h2>
           <span class="small muted">{{ c.ct.published_at && (c.ct.own || !c.brand) ? t('tm.card.published', { when: whenText(c.ct.published_at) }) : t('tm.card.never') }}</span>
         </div>
         <div class="row" style="gap:14px;align-items:flex-start">
@@ -161,9 +162,10 @@ async function restore(h: ThemeHistoryEntry) {
             <div v-if="c.ct.draft" class="small draft" data-test="draft-text">{{ t('tm.card.draft_is', { changes: draftText(c) }) }}</div>
           </div>
         </div>
+        <p v-if="c.ct.hq" class="small muted hq-note" data-test="hq-note">{{ t('tm.hq.' + c.ct.hq + '_card') }}</p>
         <div class="row wrap" style="gap:8px">
           <router-link class="btn primary" :to="editTo(c)" data-test="edit">{{ t('tm.card.edit') }}</router-link>
-          <button class="btn" data-test="change" @click="changeTo(c)">{{ t('tm.card.change') }}</button>
+          <button v-if="c.ct.hq !== 'lock'" class="btn" data-test="change" @click="changeTo(c)">{{ t('tm.card.change') }}</button>
           <button class="btn" data-test="history" @click="toggleHistory(c)">{{ open?.key === c.key ? t('tm.card.hide') : t('tm.card.history') }}</button>
         </div>
       </div>
@@ -181,7 +183,7 @@ async function restore(h: ThemeHistoryEntry) {
           <td>{{ r.name }} · {{ r.what }}</td>
           <td class="right nowrap">
             <span v-if="i === 0 && (open.ct.own || !open.brand)" class="tag ok">{{ t('tm.hist.now') }}</span>
-            <button v-else class="btn small" :disabled="busy" data-test="restore" @click="restore(r.h)">{{ t('tm.hist.restore') }}</button>
+            <button v-else-if="open.ct.hq !== 'lock'" class="btn small" :disabled="busy" data-test="restore" @click="restore(r.h)">{{ t('tm.hist.restore') }}</button>
           </td>
         </tr>
       </table>
@@ -192,6 +194,7 @@ async function restore(h: ThemeHistoryEntry) {
     </template>
 
     <div v-else class="stack" style="gap:12px" data-test="market">
+      <div v-if="mCard?.ct.hq === 'lock'" class="banner warn" data-test="market-locked">{{ t('tm.hq.lock_market', { channel: t('ch.' + mChannel) }) }}</div>
       <div v-if="mBrand" class="banner" data-test="market-brand">{{ t('tm.mk.brand', { name: mBrand.name }) }}
         <button class="btn link small" @click="setQuery({ brand: undefined })">{{ t('tm.mk.brand_off') }}</button></div>
       <div class="filters">
@@ -249,6 +252,8 @@ async function restore(h: ThemeHistoryEntry) {
 .shot { width: 72px; height: 150px; object-fit: cover; object-position: top; border-radius: 10px; border: 3px solid #1f2328; flex: none; }
 .shot.ipad { width: 150px; height: 100px; }
 .draft { color: var(--warn-ink, #8a5a00); }
+.tag.hq { background: #8b1e1e; color: #fff; }
+.hq-note { margin: 0; background: #fdf6e3; border-radius: 8px; padding: 8px 10px; color: #6b4e16; }
 .hist { width: 100%; border-collapse: collapse; }
 .hist td { padding: 10px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
 .hist tr:first-child td { border-top: 0; }

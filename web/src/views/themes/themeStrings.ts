@@ -196,4 +196,14 @@ extend({
   'tm.qr.note': ['链接到 {time} 前有效，只有拿到链接的人能看，顾客看不到草稿。', 'The link works until {time}. Only people with it can see the draft; guests can’t.'],
   'tm.qr.copy': ['复制链接', 'Copy link'],
   'tm.qr.copied': ['已复制', 'Copied'],
+
+  // a chain's head office hands the look down (第二批下, §17.9)
+  'tm.hq.lock': ['总部统一', 'Head office'],
+  'tm.hq.suggest': ['总部建议', 'Suggested by head office'],
+  'tm.hq.lock_card': ['总部统一了这个入口的模板和配色，不能换；区块里放哪些商品、分类和图片还是你自己挑。', 'The head office sets the template and colours here; the goods, category and pictures in the blocks are still yours to pick.'],
+  'tm.hq.suggest_card': ['这是总部建议的样子，你可以改；总部下次下发时，你改过的会保留。', 'The head office suggested this look; you may change it, and your changes are kept at its next hand-down.'],
+  'tm.hq.lock_editor': ['总部统一了模板、配色和区块，这里只能挑区块里放的商品、分类和图片。要改别的请找总部。', 'The head office sets the template, colours and blocks: here you pick only the goods, category and pictures in the blocks. Ask the head office for anything else.'],
+  'tm.hq.lock_market': ['总部统一了“{channel}”的模板，不能换；可以看看，有喜欢的告诉总部。', 'The head office sets the template of “{channel}”: you can look, not change it. Tell the head office if you like one.'],
+  'tm.hq.lock_use': ['总部统一了，不能换', 'Set by the head office'],
+  'tm.e.HQ_SETTING': ['总部统一了这个入口的模板和配色，只能挑区块里放的商品、分类和图片', 'The head office sets this look: only the goods, category and pictures in the blocks are yours to pick'],
 })

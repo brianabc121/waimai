@@ -6,6 +6,10 @@ import type { Channel, StoreTheme, ThemeDef, ThemeLook, ThemeSection, ThemeSecti
 
 // the tokens the owner may change on top of a colour scheme (Q15)
 export const OWNER_TOKENS = ['brand', 'accent', 'font', 'radius', 'density'] as const
+// a setting holding the store's own things (its goods, a category, a
+// picture): under a head office's locked look, the store's to pick still
+// (store_themes_hq.go themePick)
+export const isPick = (s: ThemeSetting) => s.type === 'items' || s.type === 'category' || s.type === 'media'
 export type OwnerToken = typeof OWNER_TOKENS[number]
 export const DENSITIES = ['compact', 'normal', 'airy'] as const
 // the corners the owner may pick, as the colour schemes have them
