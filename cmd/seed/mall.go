@@ -108,7 +108,7 @@ func seedMall(ctx context.Context, a *app.App) {
 			Region: &app.Region{CountryCode: "PH", Country: "Philippines", Province: "Metro Manila", City: s.city, District: s.district}})
 		must(err)
 		if s.reach > 0 {
-			_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "配送范围", NameEn: "Delivery area", Fee: s.fee, MinOrder: s.min, Active: true, Color: "#2563eb",
+			_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "配送范围", NameEn: "Delivery area", Fee: s.fee, MinOrder: s.min, Active: true, Color: "#2a78d6",
 				EtaMinutes: intp(s.eta), Polygon: app.Polygon{{s.lat + s.reach, s.lng - s.reach}, {s.lat + s.reach, s.lng + s.reach},
 					{s.lat - s.reach, s.lng + s.reach}, {s.lat - s.reach, s.lng - s.reach}}})
 			must(err)

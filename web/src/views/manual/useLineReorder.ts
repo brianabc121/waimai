@@ -1,9 +1,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-const holdMs = 320
 const moveTolerance = 7
 const scrollEdge = 48
-const lineSelector = '.order-line[data-line-key]'
 
 interface Press {
   list: HTMLElement
@@ -22,7 +20,13 @@ interface Press {
 
 interface DropHint { key: number; after: boolean }
 
-export function useLineReorder(move: (key: number, target: number, after: boolean) => void) {
+// Where a list is grabbed: the rows that move (slot, with data-line-key), the part lifted (row), a handle when
+// only that part starts a drag, and how long a press holds first (none on a handle, which is only for this).
+export interface ReorderParts { slot: string; row: string; handle?: string; holdMs: number }
+const orderLines: ReorderParts = { slot: '.order-line[data-line-key]', row: '.line-row', holdMs: 320 }
+
+export function useLineReorder(move: (key: number, target: number, after: boolean) => void, parts: ReorderParts = orderLines) {
+  const lineSelector = parts.slot
   const liftedKey = ref(0)
   const dropHint = ref<DropHint | null>(null)
   let press: Press | null = null
@@ -80,8 +84,9 @@ export function useLineReorder(move: (key: number, target: number, after: boolea
   function begin(event: PointerEvent) {
     if (press || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return
     if (event.target.closest('button, a, input, select, textarea, [contenteditable]')) return
+    if (parts.handle && !event.target.closest(parts.handle)) return
     const list = event.currentTarget as HTMLElement
-    const row = event.target.closest<HTMLElement>('.line-row')
+    const row = event.target.closest<HTMLElement>(parts.row)
     const slot = row?.closest<HTMLElement>(lineSelector)
     if (!row || !slot) return
     const p: Press = {
@@ -90,13 +95,15 @@ export function useLineReorder(move: (key: number, target: number, after: boolea
       startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, grabY: 0, moved: false,
     }
     press = p
-    holdTimer = window.setTimeout(() => {
+    const lift = () => {
       if (!list.contains(slot)) { cancel(); return }
       try { list.setPointerCapture(p.pointerId) } catch { cancel(); return }
       p.grabY = p.y - row.getBoundingClientRect().top
       liftedKey.value = p.key
       trackLift()
-    }, holdMs)
+    }
+    if (parts.holdMs > 0) holdTimer = window.setTimeout(lift, parts.holdMs)
+    else { event.preventDefault(); lift() }
   }
 
   function follow(event: PointerEvent) {

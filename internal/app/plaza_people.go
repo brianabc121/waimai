@@ -430,6 +430,8 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM community_profiles WHERE customer_id=$1`,
 			`DELETE FROM customer_avatars WHERE customer_id=$1`,
 			`DELETE FROM customer_favorites WHERE customer_id=$1`,
+			// the notes they wrote and kept to tap again (docs/NOTE_MEMORY_DESIGN.md §7)
+			`DELETE FROM note_memory WHERE owner_kind='customer' AND owner_id=$1`,
 			`DELETE FROM customer_sessions WHERE customer_id=$1`,
 			// the market and the jobs: listings, conversations, the card, the applications (docs/SECONDHAND_JOBS_DESIGN.md §10)
 			`UPDATE market_listings l SET wants = greatest(l.wants - 1, 0) FROM market_wants w WHERE w.listing_id = l.id AND w.customer_id = $1`,

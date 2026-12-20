@@ -5,9 +5,11 @@
 // store without a new account, and can take them off the old one (调店);
 // "新建员工" makes an account in one store.
 import { computed, onMounted, ref } from 'vue'
-import { get, post } from '../../api'
+import { ApiError, get, post } from '../../api'
 import { t } from '../../i18n'
-import { currentHQ, hqCan, session } from '../../session'
+import { currentHQ, hqCan, session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { hqError, mark, markColor } from '../../hq'
 import { maskPhone, type HQStaffList, type HQStaffPerson, type HQStaffPlace } from '../../hqStaff'
 
@@ -87,9 +89,12 @@ const ready = computed(() => {
   if (!f?.branch) return false
   return f.person ? true : !!(f.name.trim() && f.username.trim() && f.password.length >= 8)
 })
+// the new person's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function save() {
   const f = form.value
   if (!f || !ready.value) return
+  if (!f.person && f.phone && phoneBox.value && !phoneBox.value.check()) return
   busy.value = true; formErr.value = ''
   try {
     const body: Record<string, unknown> = { branch_id: f.branch, role: f.role, posts: f.posts }
@@ -97,14 +102,17 @@ async function save() {
       body.move_from = f.from
       await post(`/hq/${hq.value.merchant_id}/staff/${f.person.user_id}/stores`, body)
     } else {
-      body.new = { display_name: f.name.trim(), username: f.username.trim(), password: f.password, phone: f.phone.trim() }
+      body.new = { display_name: f.name.trim(), username: f.username.trim(), password: f.password, phone: f.phone }
       await post(`/hq/${hq.value.merchant_id}/staff`, body)
     }
     const name = f.person?.display_name ?? f.name.trim()
     notice.value = t(f.from ? 'ls.pp.moved' : 'ls.pp.done', { name, store: storeName(f.branch) })
     form.value = null
     await load()
-  } catch (e) { formErr.value = hqError(e) }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else formErr.value = hqError(e)
+  }
   busy.value = false
 }
 </script>
@@ -173,7 +181,7 @@ async function save() {
             <label class="stack">{{ t('ls.pp.d.name') }}<input v-model="form.name" required data-testid="hq-people-name" /></label>
             <label class="stack">{{ t('ls.pp.d.username') }}<input v-model="form.username" required autocomplete="off" data-testid="hq-people-username" /></label>
             <label class="stack">{{ t('ls.pp.d.password') }}<input v-model="form.password" type="password" required minlength="8" autocomplete="new-password" data-testid="hq-people-password" /></label>
-            <label class="stack">{{ t('ls.pp.d.phone') }}<input v-model="form.phone" inputmode="tel" /></label>
+            <div class="stack">{{ t('ls.pp.d.phone') }}<PhoneInput ref="phoneBox" v-model="form.phone" :country="storeCountry()" :label="t('ls.pp.d.phone')" testid="hq-people-phone" /></div>
           </template>
           <div class="stack">{{ t('ls.pp.d.role') }}
             <label v-for="r in (['manager', 'cashier', 'staff'] as const)" :key="r" class="opt"><input v-model="form.role" type="radio" :value="r" :data-role="r"

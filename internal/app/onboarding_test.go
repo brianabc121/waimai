@@ -61,7 +61,7 @@ func readyToOpen(t *testing.T, branchID int64, goods int) {
 	t.Helper()
 	a := need(t)
 	ctx := context.Background()
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET phone='+66 2 123 4567' WHERE id=$1`, branchID)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET phone='+6621234567' WHERE id=$1`, branchID)
 	noErr(t, err)
 	noErr(t, a.GuideAck(ctx, branchID, "profile"))
 	_, err = a.SaveZone(ctx, branchID, 0, app.ZoneInput{Name: "Near", Fee: 3000, Active: true,
@@ -110,7 +110,7 @@ func TestOpeningGuide(t *testing.T) {
 	}
 
 	// the phone alone is not the step: the owner confirms the details by saving them
-	_, err = a.DB.Exec(ctx, `UPDATE branches SET phone='+66 2 123 4567' WHERE id=$1`, out.BranchID)
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET phone='+6621234567' WHERE id=$1`, out.BranchID)
 	noErr(t, err)
 	if stepOf(guideOf(t, out), "profile").Done {
 		t.Fatal("profile done without saving")

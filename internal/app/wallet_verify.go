@@ -115,13 +115,19 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 		if oc.Type == TypePlatform {
 			return ErrInvalidState("a delivery platform's order is paid on the platform")
 		}
-		if phone == "" {
+		// a number typed at the counter is checked as typed (PHONE_TOO_SHORT …);
+		// the order's own that cannot take a text (a landline) asks for one
+		if phone != "" {
+			if phone, err = phoneAt(ctx, tx, o.BranchID, phone, forSMS); err != nil {
+				return err
+			}
+		} else {
 			if err := tx.QueryRow(ctx, `SELECT customer_phone FROM orders WHERE id=$1`, o.ID).Scan(&phone); err != nil {
 				return err
 			}
-		}
-		if phone, err = normalizeCustomerPhone(phone); err != nil {
-			return Err(http.StatusUnprocessableEntity, "CREDIT_PHONE", "enter the customer's mobile number")
+			if phone, err = normalizeCustomerPhone(phone); err != nil {
+				return Err(http.StatusUnprocessableEntity, "CREDIT_PHONE", "enter the customer's mobile number")
+			}
 		}
 		var recent bool
 		var today int

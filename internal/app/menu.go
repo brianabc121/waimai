@@ -467,12 +467,51 @@ type ZoneInput struct {
 	Active   bool   `json:"active"`
 	Sort     int    `json:"sort"`
 	// Polygon nil keeps a zone without an outline (list mode only).
-	Polygon    Polygon `json:"polygon"`
-	Color      string  `json:"color"`
-	EtaMinutes *int    `json:"eta_minutes"`
+	Polygon Polygon `json:"polygon"`
+	// Color is the area's colour on the map and on every tag that names it
+	// (docs/MAP_ZONES_DESIGN.md §11). '' gives a new area the first colour of
+	// ZonePalette no other area of the store has, and keeps an area's own.
+	Color      string `json:"color"`
+	EtaMinutes *int   `json:"eta_minutes"`
 }
 
 var zoneColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// ZonePalette is the colours the delivery map page offers, in the order a new
+// area is given them. Keep in step with ZONE_COLORS in web/src/zoneColor.ts
+// (and migration 00308, which coloured the areas that had none).
+var ZonePalette = []string{"#2a78d6", "#18794e", "#7c3aed", "#c2255c", "#e0a100", "#0b7285",
+	"#e8590c", "#e03131", "#66a80f", "#364fc7", "#8d5a3b", "#495057"}
+
+// freeZoneColor is the first colour of ZonePalette no area of the branch
+// has; when all are taken, they go round again.
+func freeZoneColor(ctx context.Context, q Querier, branchID int64) (string, error) {
+	rows, err := q.Query(ctx, `SELECT lower(color) FROM delivery_zones WHERE branch_id=$1`, branchID)
+	if err != nil {
+		return "", err
+	}
+	used := map[string]bool{}
+	n := 0
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			rows.Close()
+			return "", err
+		}
+		used[c] = true
+		n++
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	for _, c := range ZonePalette {
+		if !used[c] {
+			return c, nil
+		}
+	}
+	return ZonePalette[n%len(ZonePalette)], nil
+}
 
 // SaveZone creates (id 0) or replaces a delivery zone. A new zone goes to the
 // end of the priority order unless Sort says otherwise; ReorderZones moves it.
@@ -549,6 +588,11 @@ func saveZone(ctx context.Context, q Querier, branchID, id int64, in ZoneInput) 
 		poly = string(raw)
 	}
 	var err error
+	if id == 0 && in.Color == "" {
+		if in.Color, err = freeZoneColor(ctx, q, branchID); err != nil {
+			return 0, err
+		}
+	}
 	if id == 0 {
 		err = q.QueryRow(ctx, `INSERT INTO delivery_zones (branch_id, name, name_en, fee, min_order, active, sort,
 			polygon, color, eta_minutes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10) RETURNING id`,
@@ -556,7 +600,7 @@ func saveZone(ctx context.Context, q Querier, branchID, id int64, in ZoneInput) 
 			in.EtaMinutes).Scan(&id)
 	} else {
 		err = q.QueryRow(ctx, `UPDATE delivery_zones SET name=$3, name_en=$4, fee=$5, min_order=$6, active=$7, sort=$8,
-			polygon=$9::jsonb, color=$10, eta_minutes=$11 WHERE id=$1 AND branch_id=$2 RETURNING id`,
+			polygon=$9::jsonb, color=COALESCE(NULLIF($10::text, ''), color), eta_minutes=$11 WHERE id=$1 AND branch_id=$2 RETURNING id`,
 			id, branchID, in.Name, in.NameEn, in.Fee, in.MinOrder, in.Active, in.Sort, poly, in.Color,
 			in.EtaMinutes).Scan(&id)
 	}
@@ -719,10 +763,12 @@ func (a *App) SaveZoneMode(ctx context.Context, branchID int64, in ZoneModeInput
 }
 
 type SettingsInput struct {
-	Name                 string `json:"name"`
-	NameEn               string `json:"name_en"`
-	Address              string `json:"address"`
-	Phone                string `json:"phone"`
+	Name    string `json:"name"`
+	NameEn  string `json:"name_en"`
+	Address string `json:"address"`
+	Phone   string `json:"phone"`
+	// PhoneExt is the phone's extension; it may also be typed in Phone ("… 转 12")
+	PhoneExt             string `json:"phone_ext"`
 	TaxRateBP            int    `json:"tax_rate_bp"`
 	TaxInclusive         bool   `json:"tax_inclusive"`
 	ServiceChargeBP      int    `json:"service_charge_bp"`
@@ -767,6 +813,14 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 	}
 	if in.AcceptTimeoutMinutes < 1 || in.AcceptTimeoutMinutes > 120 {
 		return nil, ErrValidation("accept timeout must be 1 to 120 minutes")
+	}
+	// the store's number as kept, its extension apart (docs/PHONE_CHECK_DESIGN.md §8)
+	cc, err := storeCountry(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Phone, in.PhoneExt, err = bizPhone(in.Phone, in.PhoneExt, cc); err != nil {
+		return nil, err
 	}
 	if !hhmmRe.MatchString(in.OpenTime) || !hhmmRe.MatchString(in.CloseTime) {
 		return nil, ErrValidation("opening hours must be HH:MM")
@@ -836,7 +890,7 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 	}
 	// the settings the head office locks stay as it handed them (docs/CHAIN_DESIGN.md §13, LS14)
 	var tag pgconn.CommandTag
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
 			return err
 		}
@@ -852,12 +906,12 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 		notice=coalesce($23, notice), intro=coalesce($24, intro), baskets_enabled=coalesce($25, baskets_enabled),
 		contact_fields=coalesce($26::text[], contact_fields),
 		addon_confirm_minutes=coalesce(nullif($27, 0), addon_confirm_minutes),
-		cook_target_minutes=coalesce(nullif($28, 0), cook_target_minutes) WHERE id=$1`,
+		cook_target_minutes=coalesce(nullif($28, 0), cook_target_minutes), phone_ext=$29 WHERE id=$1`,
 			branchID, in.Name, in.NameEn, in.Address, in.Phone, in.TaxRateBP, in.TaxInclusive, in.ServiceChargeBP,
 			in.PackagingFee, in.MinOrderAmount, in.AcceptTimeoutMinutes, in.DeliveryEnabled, in.PickupEnabled,
 			in.Paused, in.OpenTime, in.CloseTime, in.NotifySMS, in.SchedulingEnabled, in.PrepMinutes,
 			in.KitchenSlowMinutes, in.DetourPercent, in.DetourMeters, in.Notice, in.Intro, in.BasketsEnabled, contactFields, in.AddonConfirmMinutes,
-			in.CookTargetMinutes)
+			in.CookTargetMinutes, in.PhoneExt)
 		return err
 	})
 	if err != nil {

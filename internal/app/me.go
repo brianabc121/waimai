@@ -649,8 +649,6 @@ func (a *App) SubmitApplication(ctx context.Context, customerID int64, in Applic
 		return nil, ErrValidation("enter the name of the store")
 	case in.ContactName == "" || n(in.ContactName) > 80:
 		return nil, ErrValidation("enter who to contact")
-	case in.Phone == "" || n(in.Phone) > 40:
-		return nil, ErrValidation("enter a phone number")
 	case (l.Lat == nil) != (l.Lng == nil) || pinned && !validLatLng(LatLng{*l.Lat, *l.Lng}):
 		return nil, ErrValidation("pick where the store is on the map")
 	case !pinned && in.City == "":
@@ -670,6 +668,12 @@ func (a *App) SubmitApplication(ctx context.Context, customerID int64, in Applic
 	if err := tooMany(ctx, a.DB, "merchant_applications", customerID, 3); err != nil {
 		return nil, err
 	}
+	// the number as kept, of the store's country when written without its code (docs/PHONE_CHECK_DESIGN.md §5)
+	ph, err := phoneOf(in.Phone, l.CountryCode, forBusiness)
+	if err != nil {
+		return nil, err
+	}
+	in.Phone = ph
 	p, err := scanApplication(a.DB.QueryRow(ctx, `INSERT INTO merchant_applications AS p
 		(customer_id, store_name, contact_name, phone, city, cuisine, note,
 		 country_code, country, province, district, postal_code, place_name, place_address, unit, lat, lng)

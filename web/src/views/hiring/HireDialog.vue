@@ -4,11 +4,13 @@
 // the card, the phone if they gave it, the role and posts the kind of job
 // suggests. The applicant is told; the account is given in person.
 import { computed, onMounted, reactive, ref } from 'vue'
-import { get } from '../../api'
+import { ApiError, get } from '../../api'
 import { pick, t } from '../../i18n'
 import { hireApplicant, hireDraft, hireError, type StaffPost, type StoreApplication } from '../../hiring'
 import { catName } from '../../jobs'
-import { can, currentRole } from '../../session'
+import { can, currentRole, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 
 const props = defineProps<{ bid: number; app: StoreApplication }>()
 const emit = defineEmits<{ close: []; done: [] }>()
@@ -44,14 +46,20 @@ const posts = computed<StaffPost[]>(() => [
 const ready = computed(() => !f.add || (!!f.display_name.trim() && /^[a-z0-9_.-]{3,32}$/.test(f.username.trim().toLowerCase()) && f.password.length >= 8))
 function toggleStation(id: number) { const i = f.stations.indexOf(id); if (i >= 0) f.stations.splice(i, 1); else f.stations.push(id) }
 
+// the new staff's number, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function go() {
+  if (f.add && f.phone && phoneBox.value && !phoneBox.value.check()) return
   busy.value = true; error.value = ''
   try {
     await hireApplicant(props.bid, props.app.id, f.add, f.add ? {
-      username: f.username.trim().toLowerCase(), password: f.password, display_name: f.display_name.trim(), phone: f.phone.trim(), role: f.role, posts: posts.value,
+      username: f.username.trim().toLowerCase(), password: f.password, display_name: f.display_name.trim(), phone: f.phone, role: f.role, posts: posts.value,
     } : null)
     emit('done')
-  } catch (e) { error.value = hireError(e) }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+    else error.value = hireError(e)
+  }
   busy.value = false
 }
 </script>
@@ -68,7 +76,7 @@ async function go() {
         <template v-if="f.add">
           <div class="two">
             <label class="f"><span>{{ t('hr.h.name') }}</span><input v-model="f.display_name" maxlength="40" data-testid="hire-name" /></label>
-            <label class="f"><span>{{ t('hr.h.phone') }} <small v-if="given" class="muted">{{ t('hr.h.phone_given') }}</small></span><input v-model="f.phone" maxlength="20" data-testid="hire-phone" /></label>
+            <div class="f"><span>{{ t('hr.h.phone') }} <small v-if="given" class="muted">{{ t('hr.h.phone_given') }}</small></span><PhoneInput ref="phoneBox" v-model="f.phone" :country="storeCountry()" :label="t('hr.h.phone')" testid="hire-phone" /></div>
           </div>
           <div class="f"><span>{{ t('hr.h.role') }} <small v-if="f.category" class="muted">{{ t('hr.h.role_hint', { cat: catName(f.category) }) }}</small></span>
             <div class="seg"><button v-for="r in ['staff', 'cashier', 'manager']" :key="r" type="button" :class="{ on: f.role === r }" :disabled="r === 'manager' && !owner" :data-role="r" @click="f.role = r">{{ t('role.' + r) }}</button></div>

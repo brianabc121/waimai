@@ -64,9 +64,9 @@ func (a *App) AdminFindOrders(ctx context.Context, f AdminOrderFind) ([]AdminOrd
 		where = append(where, "o.order_no = "+arg(d))
 	default:
 		date, store := strings.TrimSpace(f.Date), strings.TrimSpace(f.Store)
-		// +63 (917) 123-4567 as 639171234567; dialled at home, 0917 123 4567
-		// as 9171234567
-		phone := strings.TrimPrefix(phoneDigits(f.Phone), "0")
+		// +63 (917) 123-4567 (or +63 0917…) as 639171234567; dialled at
+		// home, 0917 123 4567 as 9171234567 (docs/PHONE_CHECK_DESIGN.md §10)
+		phone := phoneSearch(f.Phone)
 		if strings.TrimSpace(f.Phone) != "" && len(phone) < ledgerPhoneMin {
 			// the hits show the phone's last 4 digits: by any ending the
 			// hidden ones were found one at a time, ten tries each, with no

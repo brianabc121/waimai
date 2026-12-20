@@ -42,7 +42,7 @@ onMounted(async () => {
       <div v-for="a in list" :key="a.id" class="card stack" data-testid="application" :data-status="a.status">
         <div class="row between"><b>{{ a.store_name }}</b>
           <span class="tag" :class="{ ok: a.status === 'approved', bad: a.status === 'rejected', warn: a.status === 'pending' }">{{ t('ma.s_' + a.status) }}</span></div>
-        <div class="small muted">{{ a.contact_name }} · {{ a.phone }}<template v-if="a.place_name || a.city"> · {{ a.place_name || a.city }}</template> · {{ dateTime(a.created_at) }}</div>
+        <div class="small muted">{{ a.contact_name }} · {{ prettyPhone(a.phone) }}<template v-if="a.place_name || a.city"> · {{ a.place_name || a.city }}</template> · {{ dateTime(a.created_at) }}</div>
         <div v-if="a.reply" class="reply"><b>{{ t('ma.reply') }}</b>：{{ a.reply }}</div>
       </div>
     </div>

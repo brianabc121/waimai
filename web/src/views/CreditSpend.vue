@@ -2,25 +2,32 @@
 // Paying an order the staff entered from the customer's store balance
 // (docs/REFUND_BALANCE_DESIGN.md §5.3): the customer is texted a code and
 // reads it out; only then is their balance used.
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { ApiError } from '../api'
 import { creditErr, requestCreditCode, spendCreditByCode } from '../credit'
 import { money, t } from '../i18n'
+import { isPhoneCheck } from '../phoneMsg'
 import { stableKey } from '../retry'
+import { storeCountry } from '../session'
 import '../voids'
 import type { Order } from '../types'
+import PhoneInput from './PhoneInput.vue'
 
 const props = defineProps<{ order: Order }>()
 const emit = defineEmits<{ (e: 'done', o: Order): void; (e: 'close'): void }>()
 const s = reactive({ phone: '', needPhone: !props.order.customer_phone, id: 0, sentTo: '', balance: 0, code: '', error: '', busy: false })
 
+// the number a code goes to when the order has none that takes a text (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function send() {
   s.error = ''
+  if (s.needPhone && phoneBox.value && !phoneBox.value.check()) return
   try {
-    const r = await requestCreditCode(props.order.id, 'spend', s.phone.trim())
+    const r = await requestCreditCode(props.order.id, 'spend', s.phone)
     s.id = r.id; s.sentTo = r.phone; s.balance = r.balance; s.code = r.dev_code ?? ''
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CREDIT_PHONE') s.needPhone = true
+    if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) { phoneBox.value.showError(e.code, e.details); return }
     s.error = creditErr(e)
   }
 }
@@ -41,7 +48,8 @@ async function go() {
   <div class="cs-sheet" data-testid="credit-spend">
     <div class="cs-h"><h3>{{ t('sc.s.title') }}</h3><button class="x" @click="emit('close')">✕</button></div>
     <p class="small muted">{{ t('sc.s.hint') }}</p>
-    <label v-if="s.needPhone" class="field"><span>{{ t('sc.r.phone') }}</span><input v-model="s.phone" inputmode="tel" data-testid="credit-spend-phone" /></label>
+    <div v-if="s.needPhone" class="pfield"><span>{{ t('sc.r.phone') }}</span>
+      <PhoneInput ref="phoneBox" v-model="s.phone" use="sms" required :country="storeCountry()" :label="t('sc.r.phone')" testid="credit-spend-phone" @enter="send" /></div>
     <div class="row"><button class="btn" data-testid="credit-spend-send" @click="send">{{ t(s.id ? 'sc.r.resend' : 'sc.r.send') }}</button>
       <span v-if="s.sentTo" class="small muted">{{ t('sc.r.sent', { p: s.sentTo }) }}</span></div>
     <template v-if="s.id">

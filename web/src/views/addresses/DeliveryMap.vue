@@ -9,6 +9,7 @@ import MapCanvas from '../MapCanvas.vue'
 import { cluster, dotColor, dotRadius, HEAT_GRADIENT, paintHeat } from './heat'
 import '../mapStrings'
 import './deliveryStrings'
+import { ZONE_COLORS } from '../../zoneColor'
 
 export interface MapPoint { key: string; lat: number; lng: number; n: number; c: number; line: string; last_at: string; b?: number }
 export interface MapBrand { id: number; name: string; color: string; n: number }
@@ -19,7 +20,6 @@ export interface MapData { points: MapPoint[]; too_many: boolean; orders: number
 const props = defineProps<{ mapsKey: string; data: MapData; focus?: string; admin?: boolean }>()
 const emit = defineEmits<{ rank: [key: string] }>()
 
-const COLORS = ['#2a78d6', '#18794e', '#7c3aed', '#c2255c', '#e0a100', '#0b7285']
 const DEFAULT_CENTER: LatLng = [14.5995, 120.9842]
 
 const map = ref<InstanceType<typeof MapCanvas>>()
@@ -49,7 +49,7 @@ const initial = computed(() => ({ center: all.value[0] ?? DEFAULT_CENTER, zoom: 
 const top5 = computed(() => pts.value.slice(0, 5))
 const pinnedOrders = computed(() => pts.value.reduce((s, p) => s + p.n, 0))
 const zname = (z: MapZone) => pick(z.name, z.name_en || z.name)
-const zcolor = (z: MapZone, i: number) => z.color || COLORS[i % COLORS.length]
+const zcolor = (z: MapZone, i: number) => z.color || ZONE_COLORS[i % ZONE_COLORS.length]
 
 function fitAll() {
   if (all.value.length > 1) map.value?.fit(all.value, 16)

@@ -1,0 +1,195 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>配送中“完成”效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--soft:#fbf7ef;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--blue:#285b82;--bluebg:#dcecfb}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#fff;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:inline-flex;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg);vertical-align:top}
+.dim{background:#9d948b}
+.col{width:560px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);background:#fbf5ea}
+.ch h2{margin:0;font-size:16px;-webkit-text-stroke:.5px var(--ink)}
+.ch small{color:var(--muted);display:block;font-size:11.5px}
+.cnt{display:inline-block;background:#f4ebde;border-radius:9px;padding:0 7px;font-size:12px;margin-left:4px}
+.sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.ok{border-color:#9cc9ab;color:var(--ok);background:var(--okbg)}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.btn.on{background:#fbeae3;border-color:var(--brand);color:var(--brand)}
+.card{padding:10px 14px;border-bottom:1px solid #f1e8da;display:grid;grid-template-columns:20px 1fr auto;gap:8px}
+.no{font-size:13px}.seq{display:inline-block;background:#f4ebde;border-radius:5px;padding:0 5px;margin-right:5px;font-size:12px}
+.addr{color:var(--ink);font-size:12.5px;margin-top:2px}
+.zone{display:inline-block;background:#e6eefb;color:#2b4f87;border-radius:5px;padding:0 5px;font-size:11px;margin-right:4px}
+.money{font-variant-numeric:tabular-nums}
+.chg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:12px}
+.pill{border-radius:6px;padding:2px 7px;background:#f6eedf}
+.pill.c{background:#fff4d6;color:var(--warn);border:1px dashed #d4b17d}
+.pill.k{background:#eef6ef;color:var(--ok)}
+.paid{color:var(--ok);background:var(--okbg);border-radius:6px;padding:1px 7px;font-size:12px}
+.chk{width:16px;height:16px;border:1.5px solid #b9a58e;border-radius:4px;margin-top:2px}
+.chk.on{background:var(--brand);border-color:var(--brand);color:#fff;font-size:11px;line-height:13px;text-align:center}
+.chk.on::after{content:'✓'}
+.tools{padding:10px 14px;background:#fbf5ea;border-top:1px solid var(--line)}
+.row{display:flex;gap:8px;align-items:center}
+.sel{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 10px;flex:1}
+.confirm{margin:10px 0 0;border:1px solid #d4b17d;background:#fff8e8;border-radius:10px;padding:10px 12px}
+.confirm .t{font-size:14px}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.pop{position:absolute;right:14px;top:50px;width:330px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px #3021173a;padding:6px;z-index:3}
+.pop .it{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:8px}
+.pop .it+.it{border-top:1px solid #f1e8da}
+.pop .it.h{background:#fbeae3}
+.gh{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#f4ebde;border-bottom:1px solid var(--line)}
+.dlg{width:780px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 64px #30211766;overflow:hidden}
+.dh{display:flex;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dh h3{margin:0;font-size:18px;-webkit-text-stroke:.5px var(--ink)}
+.x{margin-left:auto;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;background:#fff}
+.total{padding:12px 18px;display:flex;align-items:baseline;gap:12px;background:#fff8e8;border-bottom:1px solid var(--line)}
+.total .big{font-size:28px;color:var(--brand);-webkit-text-stroke:.8px var(--brand)}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{font-size:12px;color:var(--muted);font-weight:400;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);background:#fbf5ea}
+td{padding:9px 10px;border-bottom:1px solid #f1e8da;vertical-align:top;font-size:13px}
+th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.back{font-size:14px;-webkit-text-stroke:.35px currentColor}
+tr.sum td{background:#fbf5ea;border-bottom:0}
+tr.fail td{background:#fdf1ef}
+tr.fail.top td{border-bottom:0}
+tr.fail .strike{text-decoration:line-through;color:#b9a58e}
+.tag{display:inline-block;border-radius:5px;padding:0 6px;font-size:11.5px;margin-left:4px}
+.tag.red{background:#fbe1dc;color:#a62721}
+.acts{white-space:nowrap}
+.foot{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--line);background:#fffaf2}
+.inp{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 10px;width:120px;font-size:15px;font-variant-numeric:tabular-nums}
+.inp.bad{border-color:#d77b70;background:#fff5f3}
+.alert{margin:10px 18px 0;border-radius:9px;padding:9px 12px;background:#fdecea;color:#a62721}
+.reason{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
+.cap{background:#fff;border-radius:10px;padding:8px 12px;margin-top:12px;font-size:13px;line-height:1.6;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+/* flow */
+.flow{display:flex;align-items:center;gap:10px;padding:18px;background:var(--card);border:1px solid var(--line);border-radius:12px;width:980px}
+.box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;width:200px}
+.box h4{margin:0 0 4px;font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.arrow{font-size:22px;color:#b9a58e}
+.box .m{font-variant-numeric:tabular-nums}
+</style></head><body>
+
+<!-- 01 middle column: change per order, confirm before assigning -->
+<div class="frame" id="f1">
+<div class="col">
+  <div class="ch"><div><h2>等待配送 <span class="cnt">3</span></h2><small>打包好了等骑手</small></div><span class="sp"></span><span class="btn sm">交给外部跑腿</span></div>
+  <div class="card"><span class="chk on"></span><div>
+    <div class="no"><span class="seq">#41</span><b>MAK0041</b></div>
+    <div class="addr"><span class="zone">马卡蒂 CBD</span>Tower 12, 6750 Ayala Ave · 门牌 9F</div>
+    <div class="chg"><span class="pill">门口收 <b class="money">₱380</b></span><span class="muted">顾客用 ₱500 付</span><span class="pill c">备零钱 <b class="money">₱120</b> ✎</span><span class="pill k">带回 ₱500</span></div>
+  </div><div class="n small muted">12 分</div></div>
+  <div class="card"><span class="chk on"></span><div>
+    <div class="no"><span class="seq">#42</span><b>MAK0042</b></div>
+    <div class="addr"><span class="zone">马卡蒂 CBD</span>Salcedo Tower, 169 HV Dela Costa · 门牌 15B</div>
+    <div class="chg"><span class="pill">门口收 <b class="money">₱255</b></span><span class="muted">余额已付 ₱100 · 顾客用 ₱300 付</span><span class="pill c">备零钱 <b class="money">₱45</b> ✎</span><span class="pill k">带回 ₱300</span></div>
+  </div><div class="n small muted">9 分</div></div>
+  <div class="card"><span class="chk on"></span><div>
+    <div class="no"><span class="seq">#43</span><b>MAK0043</b></div>
+    <div class="addr"><span class="zone">马卡蒂 CBD</span>RCBC Plaza, Ayala Ave · 门牌 33F</div>
+    <div class="chg"><span class="paid">已付 · 不备零钱</span></div>
+  </div><div class="n small muted">5 分</div></div>
+  <div class="tools">
+    <div class="row"><span class="sel">骑手 Rommel · 下一位 · 在店里等了 18 分钟 ▾</span><span class="btn">下一个骑手</span></div>
+    <div class="confirm">
+      <div class="t"><b>这趟备零钱 ₱165</b>，从钱箱拿给 Rommel</div>
+      <div class="small muted" style="margin-top:3px">MAK0041 ₱120 · MAK0042 ₱45 · MAK0043 已付不备</div>
+      <div class="row" style="margin-top:9px"><span class="sp"></span><span class="btn">取消</span><span class="btn p">确认派单 3 单</span></div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>① 中栏派单：</b>每张货到付款的单写“门口收 · 顾客用多少付 · 备零钱 · 带回”，备零钱点 ✎ 能改；已付的单不备。勾好单、选好骑手点“派单”，先确认这趟一共备多少零钱，从钱箱拿给骑手。</div>
+</div>
+
+<!-- 02 right column: finish -> pick rider -->
+<div class="frame" id="f2">
+<div class="col" style="position:relative">
+  <div class="ch"><div><h2>送餐中 <span class="cnt">5</span></h2><small>骑手在路上</small></div><span class="sp"></span><span class="btn p">完成 ▾</span></div>
+  <div class="pop">
+    <div class="small muted" style="padding:6px 10px 4px">谁回来了？</div>
+    <div class="it h"><b>Rommel</b><span class="muted">3 单</span><span class="sp"></span><span>应交回 <b class="money">₱800</b></span></div>
+    <div class="it"><b>Juan</b><span class="muted">2 单</span><span class="sp"></span><span>应交回 <b class="money">₱1,000</b></span></div>
+  </div>
+  <div class="gh"><b>Rommel</b><span class="small muted">#41 #42 #43 · 3 单 · 出发 22 分</span><span class="sp"></span><span class="btn sm">打电话</span><span class="btn sm ok">完成</span></div>
+  <div class="card" style="grid-template-columns:1fr auto"><div><div class="no"><span class="seq">#41</span><b>MAK0041</b></div><div class="addr">Tower 12, 6750 Ayala Ave</div><div class="chg"><span class="pill">门口收 ₱380</span><span class="pill c">备零钱 ₱120</span><span class="pill k">带回 ₱500</span></div></div><div></div></div>
+  <div class="card" style="grid-template-columns:1fr auto"><div><div class="no"><span class="seq">#42</span><b>MAK0042</b></div><div class="addr">Salcedo Tower, 169 HV Dela Costa</div><div class="chg"><span class="pill">门口收 ₱255</span><span class="pill c">备零钱 ₱45</span><span class="pill k">带回 ₱300</span></div></div><div></div></div>
+  <div class="card" style="grid-template-columns:1fr auto"><div><div class="no"><span class="seq">#43</span><b>MAK0043</b></div><div class="addr">RCBC Plaza, Ayala Ave</div><div class="chg"><span class="paid">已付</span></div></div><div></div></div>
+  <div class="gh"><b>Juan</b><span class="small muted">#44 #45 · 2 单 · 出发 9 分</span><span class="sp"></span><span class="btn sm">打电话</span><span class="btn sm ok">完成</span></div>
+</div>
+<div class="cap"><b>② 右栏“完成”：</b>标题旁的“完成”先问谁回来了，每人写几单、应交回多少，点一个打开他的确认框。每个骑手组头的“回来了”改叫“完成”，点了直接打开。</div>
+</div>
+
+<!-- 03 finish dialog -->
+<div class="frame dim" id="f3">
+<div class="dlg">
+  <div class="dh"><div><h3>Rommel 完成 · 3 单</h3><div class="small muted">出发 12:05 · 回店 12:31</div></div><span class="x">×</span></div>
+  <div class="total"><span>应交回</span><span class="big money">₱800</span><span class="muted">= 门口收 ₱635 + 备零钱 ₱165</span></div>
+  <table>
+    <colgroup><col style="width:168px"><col><col style="width:74px"><col style="width:74px"><col style="width:74px"><col style="width:150px"></colgroup>
+    <tr><th>单</th><th>地址</th><th class="n">门口收</th><th class="n">备零钱</th><th class="n">带回</th><th></th></tr>
+    <tr><td><span class="seq">#41</span><b>MAK0041</b></td><td>Tower 12, Ayala Ave<div class="small muted">现金 · 顾客用 ₱500 付</div></td><td class="n">₱380</td><td class="n">₱120</td><td class="n back">₱500</td><td class="acts"><span class="btn sm">没送到</span> <span class="btn sm">改</span></td></tr>
+    <tr><td><span class="seq">#42</span><b>MAK0042</b></td><td>Salcedo Tower<div class="small muted">现金 · 余额已付 ₱100 · 顾客用 ₱300 付</div></td><td class="n">₱255</td><td class="n">₱45</td><td class="n back">₱300</td><td class="acts"><span class="btn sm">没送到</span> <span class="btn sm">改</span></td></tr>
+    <tr><td><span class="seq">#43</span><b>MAK0043</b></td><td>RCBC Plaza<div class="small muted">在线付清</div></td><td class="n muted">—</td><td class="n muted">—</td><td class="n back">₱0</td><td class="acts"><span class="paid">已付</span> <span class="btn sm">没送到</span></td></tr>
+    <tr class="sum"><td colspan="2"><b>合计</b></td><td class="n">₱635</td><td class="n">₱165</td><td class="n back" style="color:var(--brand)">₱800</td><td></td></tr>
+  </table>
+  <div class="foot"><span>实交</span><span class="inp">800.00</span><span class="small muted">数完钱和应交回一样，就点确认</span><span class="sp"></span><span class="btn">取消</span><span class="btn p">确认完成</span></div>
+</div>
+<div class="cap"><b>③ 完成确认框：</b>大字是骑手要交回的钱，下面每单“门口收 + 备零钱 = 带回”，已付的单不备零钱、带回 0。默认都送到了、收齐，实交默认等于应交回；点“确认完成”一次记好送达、收钱、收回零钱。</div>
+</div>
+
+<!-- 04 one not delivered -->
+<div class="frame dim" id="f4">
+<div class="dlg">
+  <div class="dh"><div><h3>Rommel 完成 · 3 单</h3><div class="small muted">出发 12:05 · 回店 12:31</div></div><span class="x">×</span></div>
+  <div class="total"><span>应交回</span><span class="big money">₱545</span><span class="muted">= 门口收 ₱380 + 备零钱 ₱165</span></div>
+  <table>
+    <colgroup><col style="width:168px"><col><col style="width:74px"><col style="width:74px"><col style="width:74px"><col style="width:150px"></colgroup>
+    <tr><th>单</th><th>地址</th><th class="n">门口收</th><th class="n">备零钱</th><th class="n">带回</th><th></th></tr>
+    <tr><td><span class="seq">#41</span><b>MAK0041</b></td><td>Tower 12, Ayala Ave<div class="small muted">现金 · 顾客用 ₱500 付</div></td><td class="n">₱380</td><td class="n">₱120</td><td class="n back">₱500</td><td class="acts"><span class="btn sm">没送到</span> <span class="btn sm">改</span></td></tr>
+    <tr class="fail top"><td><span class="seq">#42</span><b>MAK0042</b><span class="tag red">没送到</span></td><td>Salcedo Tower<div class="small muted">现金 · 余额已付 ₱100 · 顾客用 ₱300 付</div></td><td class="n"><span class="strike">₱255</span></td><td class="n">₱45</td><td class="n back">₱45</td><td class="acts"><span class="btn sm on">没送到 ✓</span></td></tr>
+    <tr class="fail"><td></td><td colspan="5" style="padding-top:0"><div class="reason"><span class="small muted" style="align-self:center">为什么？</span><span class="btn sm on">联系不上</span><span class="btn sm">找不到地址</span><span class="btn sm">顾客拒收</span><span class="btn sm">其他</span></div><div class="small muted" style="margin-top:5px">确认后这单回“等待配送”，零钱 ₱45 跟着交回，再派时重新备</div></td></tr>
+    <tr><td><span class="seq">#43</span><b>MAK0043</b></td><td>RCBC Plaza<div class="small muted">在线付清</div></td><td class="n muted">—</td><td class="n muted">—</td><td class="n back">₱0</td><td class="acts"><span class="paid">已付</span> <span class="btn sm">没送到</span></td></tr>
+    <tr class="sum"><td colspan="2"><b>合计</b></td><td class="n">₱380</td><td class="n">₱165</td><td class="n back" style="color:var(--brand)">₱545</td><td></td></tr>
+  </table>
+  <div class="foot"><span>实交</span><span class="inp">545.00</span><span class="sp"></span><span class="btn">取消</span><span class="btn p">确认完成</span></div>
+</div>
+<div class="cap"><b>④ 一单没送到：</b>点“没送到”选原因，这单门口收划掉，只带回备的零钱 ₱45，合计变 ₱545；确认后这单回中栏。收少了或门口扫码付点“改”。</div>
+</div>
+
+<!-- 05 diff -->
+<div class="frame dim" id="f5">
+<div class="dlg">
+  <div class="dh"><div><h3>Rommel 完成 · 3 单</h3><div class="small muted">出发 12:05 · 回店 12:31</div></div><span class="x">×</span></div>
+  <div class="total"><span>应交回</span><span class="big money">₱800</span><span class="muted">= 门口收 ₱635 + 备零钱 ₱165</span></div>
+  <table>
+    <colgroup><col style="width:168px"><col><col style="width:74px"><col style="width:74px"><col style="width:74px"><col style="width:150px"></colgroup>
+    <tr><th>单</th><th>地址</th><th class="n">门口收</th><th class="n">备零钱</th><th class="n">带回</th><th></th></tr>
+    <tr><td><span class="seq">#41</span><b>MAK0041</b><span class="tag" style="background:var(--okbg);color:var(--ok)">已送到</span></td><td>Tower 12, Ayala Ave</td><td class="n">₱380</td><td class="n">₱120</td><td class="n back">₱500</td><td></td></tr>
+    <tr><td><span class="seq">#42</span><b>MAK0042</b><span class="tag" style="background:var(--okbg);color:var(--ok)">已送到</span></td><td>Salcedo Tower</td><td class="n">₱255</td><td class="n">₱45</td><td class="n back">₱300</td><td></td></tr>
+    <tr><td><span class="seq">#43</span><b>MAK0043</b><span class="tag" style="background:var(--okbg);color:var(--ok)">已送到</span></td><td>RCBC Plaza</td><td class="n muted">—</td><td class="n muted">—</td><td class="n back">₱0</td><td></td></tr>
+    <tr class="sum"><td colspan="2"><b>合计</b></td><td class="n">₱635</td><td class="n">₱165</td><td class="n back" style="color:var(--brand)">₱800</td><td></td></tr>
+  </table>
+  <div class="alert"><b>差 ₱20</b>：应交回 ₱800，实交 ₱780。三单已经确认送到，钱还没收（₱635 记在 Rommel 名下待核款，零钱 ₱165 还在外）。</div>
+  <div class="foot"><span>实交</span><span class="inp bad">780.00</span><span class="sp"></span><span class="btn">重新数</span><span class="btn p">去核款页一单一单核</span></div>
+</div>
+<div class="cap"><b>⑤ 实交对不上：</b>单照样确认送到，钱一分不收，写出差多少；可以重新数再填，或者去核款页一单一单核（和现在一样）。</div>
+</div>
+
+<!-- 06 money flow -->
+<div class="frame" id="f6">
+<div class="flow">
+  <div class="box"><h4>① 派单</h4><div class="small">钱箱拿出备零钱</div><div class="m">₱120 + ₱45 = <b>₱165</b></div><div class="small muted">钱箱应有 −₱165</div></div>
+  <span class="arrow">→</span>
+  <div class="box"><h4>② 门口</h4><div class="small">#41 收 ₱500 找 ₱120</div><div class="small">#42 收 ₱300 找 ₱45</div><div class="small">#43 已付，不收</div></div>
+  <span class="arrow">→</span>
+  <div class="box"><h4>③ 回店“完成”</h4><div class="small">骑手手里</div><div class="m"><b>₱800</b> = 门口收 ₱635 + 零钱 ₱165</div></div>
+  <span class="arrow">→</span>
+  <div class="box"><h4>④ 进钱箱</h4><div class="m">−₱165 + ₱800 = <b>+₱635</b></div><div class="small muted">= 这趟现金营业额，零钱不算营业额</div></div>
+</div>
+<div class="cap"><b>⑥ 钱怎么走：</b>零钱是钱箱借给骑手的，派单时拿出去、完成时连同收的钱一起回来；钱箱最后多的就是这趟收的现金。</div>
+</div>
+</body></html>

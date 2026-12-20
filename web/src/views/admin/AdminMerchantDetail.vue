@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { del, get, patch, post, put } from '../../api'
+import { ApiError, del, get, patch, post, put } from '../../api'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { money, t } from '../../i18n'
+import { prettyPhone } from '../../dial'
+import '../../phoneText'
 import { setAdminHQView, setAdminView } from '../../session'
 import MerchantEdit from './MerchantEdit.vue'
 import { deleteMerchant, restoreMerchant, resumeMerchant, suspendMerchant } from './merchantActions'
@@ -55,19 +59,25 @@ const today = computed(() => { const o = d.value?.stats.orders_today ?? {}; retu
 const completion = computed(() => { const s = d.value?.stats; return s && s.orders_7d ? Math.round(s.completed_7d * 100 / s.orders_7d) : 0 })
 
 // ---- stores ----
-const blankBranch = () => ({ id: 0, name: '', name_en: '', slug: '', timezone: 'Asia/Manila', currency: 'PHP', country: '', address: '', phone: '', oldSlug: '' })
+const blankBranch = () => ({ id: 0, name: '', name_en: '', slug: '', timezone: 'Asia/Manila', currency: 'PHP', country: '', address: '', phone: '', phone_ext: '', oldSlug: '' })
 const br = reactive({ open: false, error: '', f: blankBranch() })
 function editBranch(b: AdminBranch | null) {
-  br.f = b ? { id: b.id, name: b.name, name_en: b.name_en, slug: b.slug, timezone: b.timezone, currency: b.currency, country: b.country_code, address: b.address, phone: b.phone, oldSlug: b.slug } : blankBranch()
+  br.f = b ? { id: b.id, name: b.name, name_en: b.name_en, slug: b.slug, timezone: b.timezone, currency: b.currency, country: b.country_code, address: b.address, phone: b.phone, phone_ext: b.phone_ext ?? '', oldSlug: b.slug } : blankBranch()
   br.error = ''; br.open = true
 }
+// the store's number, checked as the server does (PhoneInput)
+const brPhone = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function saveBranch() {
   const { id, oldSlug, country, ...body } = br.f
   br.error = ''
+  if (body.phone && brPhone.value && !brPhone.value.check()) return
   try {
     await (id ? put(`/admin/branches/${id}`, body) : post(`/admin/merchants/${props.id}/branches`, body))
     br.open = false; await load()
-  } catch (e) { br.error = (e as Error).message }
+  } catch (e) {
+    if (e instanceof ApiError && isPhoneCheck(e.code) && brPhone.value) brPhone.value.showError(e.code, e.details)
+    else br.error = (e as Error).message
+  }
 }
 // a store that closed: every customer's balance there is frozen (docs/REFUND_BALANCE_DESIGN.md §7.3)
 function freezeCredits(b: AdminBranch, frozen: boolean) {
@@ -154,7 +164,7 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
               <span v-if="m.status === 'suspended'" class="small muted"> {{ fmtDateTime(m.suspended_at) }} {{ m.suspend_reason }}</span>
               <span v-if="m.status === 'deleted'" class="small muted"> {{ fmtDateTime(m.deleted_at) }}</span></dd>
             <dt>{{ t('ad.contact') }}</dt><dd>{{ m.contact_name || '—' }}</dd>
-            <dt>{{ t('ad.contact_phone') }}</dt><dd class="num">{{ m.contact_phone || '—' }}</dd>
+            <dt>{{ t('ad.contact_phone') }}</dt><dd class="num">{{ m.contact_phone ? prettyPhone(m.contact_phone) : '—' }}<template v-if="m.contact_phone_ext"> {{ t('ph.ext', { ext: m.contact_phone_ext }) }}</template></dd>
             <dt>{{ t('ad.joined') }}</dt><dd class="num">{{ fmtDate(m.created_at) }}</dd>
             <dt>{{ t('ad.note') }}</dt><dd class="muted">{{ m.note || '—' }}</dd>
           </dl>
@@ -310,7 +320,8 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
                 <div class="small muted" style="margin-top:3px" data-testid="currency-hint">{{ br.f.country ? t('ad.currency_follows', { cc: br.f.country }) : t('ad.currency_auto') }}</div></label>
             </div>
             <label class="field"><span>{{ t('address') }}</span><input v-model="br.f.address" name="address" /></label>
-            <label class="field"><span>{{ t('phone') }}</span><input v-model="br.f.phone" name="phone" /></label>
+            <div class="pfield"><span>{{ t('phone') }}</span><PhoneInput ref="brPhone" v-model="br.f.phone" v-model:ext="br.f.phone_ext" use="business" :country="br.f.country || 'PH'"
+              :label="t('phone')" :input-attrs="{ name: 'phone' }" testid="adm-branch-phone" /></div>
           </div>
           <div class="df"><button type="button" class="btn" @click="br.open = false">{{ t('cancel') }}</button><button class="btn primary">{{ t('save') }}</button></div>
         </form>

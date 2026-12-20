@@ -190,7 +190,7 @@ func (a *App) StaffCancel(ctx context.Context, orderID int64, expectedVersion in
 // Only a packed order gets a rider (docs/DISPATCH_DESIGN.md §7.3).
 func (a *App) AssignRider(ctx context.Context, orderID, riderID int64, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
-		_, err := a.assignTx(ctx, tx, o, riderID, actor, true)
+		_, err := a.assignTx(ctx, tx, o, riderID, nil, nil, actor, true)
 		return err
 	})
 }
@@ -1083,6 +1083,11 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='awaiting_handoff', handed_off_at=NULL,
 			version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
+			return err
+		}
+		// the change of this delivery (PS8): the one who failed hands theirs
+		// in with what they hold; the same rider keeps it
+		if err := giveChangeTx(ctx, tx, o, riderID, nil, nil, actor); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.redeliver",

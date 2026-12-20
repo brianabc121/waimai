@@ -407,6 +407,11 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"PS-S4 E 货到付款，不能交跑腿", Input{
 			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S8 (rule PS5, docs/DISPATCH_DESIGN.md §23): the platform, the rider and the link are typed, the fee
+		// left out: H 207.00 + 49.00 = 256.00 paid online costs the same with any courier, no fee or 60.00.
+		{"PS-S8 H 在线付清，交自己写的平台", Input{
+			Lines: []Line{{Key: "h", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S6 (rule PS7): very busy is +30 minutes; the same cart costs the same, 330.00 + 49.00.
 		{"PS-S6 很忙：时间多 30 分钟，钱一样", Input{
 			Lines: []Line{{Key: "a", Amount: 33000}}, Fees: Fees{Delivery: 4900}},
@@ -1491,6 +1496,41 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	}
 	if x := ls4c.Totals; x.ServiceCharge != 1650 || x.Tax != 4338 || x.Total != 40488 {
 		t.Fatalf("LS-S4 overridden %+v, hand-worked 16.50 service, 43.38 tax, 404.88", x)
+	}
+}
+
+// TestPricingCheckChangeFor: the change given for an order (docs/RIDER_FINISH_DESIGN.md
+// §4.1, §8.2, rule PS8), hand-worked: the customer's word less what is to
+// take, else made up to a note customers usually hold (₱500, ₱1,000 in the
+// Philippines), else nothing worked out.
+func TestPricingCheckChangeFor(t *testing.T) {
+	php := []int64{50000, 100000}
+	p := func(v int64) *int64 { return &v }
+	for _, c := range []struct {
+		name   string
+		due    int64
+		tender *int64
+		big    []int64
+		change int64
+		guess  bool
+	}{
+		{"PS-S9 H 门口收 380 顾客用 500 付", 38000, p(50000), php, 12000, false},
+		{"PS-S9 J 门口收 255 顾客用 300 付", 25500, p(30000), php, 4500, false},
+		{"PS-S9 K 已付", 0, nil, php, 0, false},
+		{"没说：380 凑到 500", 38000, nil, php, 12000, true},
+		{"没说：620 凑到 1,000", 62000, nil, php, 38000, true},
+		{"没说：1,240 凑到 1,500", 124000, nil, php, 26000, true},
+		{"没说：正好 1,000 不找", 100000, nil, php, 0, true},
+		{"顾客说的正好", 25000, p(25000), php, 0, false},
+		{"顾客说的不够了（出发后改了地址）：按大钞推算", 41000, p(40000), php, 9000, true},
+		{"现金表没核对：不推算，店员自己填", 38000, nil, nil, 0, false},
+		{"现金表没核对：顾客说了照说的", 38000, p(100000), nil, 62000, false},
+		{"有零头 ₱363.50 凑到 500", 36350, nil, php, 13650, true},
+	} {
+		change, guess := ChangeFor(c.due, c.tender, c.big)
+		if change != c.change || guess != c.guess {
+			t.Errorf("%s: %d, guess %v; hand-worked %d, %v", c.name, change, guess, c.change, c.guess)
+		}
 	}
 }
 

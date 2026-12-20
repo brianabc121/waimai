@@ -12,7 +12,9 @@ import { mallSpot } from '../../mall'
 import { mapsKey, type Region } from '../../maps'
 import { money } from '../../moneyFmt'
 import type { Picked } from '../../picked'
-import { enterStore, reloadUser, session } from '../../session'
+import { enterStore, reloadUser, session, storeCountry } from '../../session'
+import { isPhoneCheck } from '../../phoneMsg'
+import PhoneInput from '../PhoneInput.vue'
 import { hqError, mark, markColor, type HQCandidate, type HQCopyFrom, type HQOpened, type HQStores } from '../../hq'
 import PlacePicker from '../PlacePicker.vue'
 
@@ -25,7 +27,9 @@ const error = ref('')
 
 // ---- step 1: the details ----
 const MODES = ['delivery', 'pickup', 'dine_in', 'visit', 'home', 'parcel'] as const
-const name = ref(''), phone = ref('')
+const name = ref(''), phone = ref(''), phoneExt = ref('')
+// the store's and the new manager's numbers, checked as the server does (PhoneInput)
+const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null), mgrPhoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
 const modes = ref<string[]>(['delivery', 'pickup'])
 function toggle(m: string) { modes.value = modes.value.includes(m) ? modes.value.filter(x => x !== m) : [...modes.value, m] }
 const hasMap = ref<boolean | null>(null), picking = ref(false)
@@ -130,6 +134,7 @@ function check3(): string {
 }
 
 function next() {
+  if (step.value === 1 && phone.value && phoneBox.value && !phoneBox.value.check()) return
   error.value = step.value === 1 ? check1() : !from.value ? t('ls.o.e.from') : ''
   if (!error.value) step.value++
 }
@@ -140,6 +145,7 @@ async function create() {
   if (busy.value) return
   error.value = check3()
   if (error.value) return
+  if (mgrMode.value === 'new' && mgrNew.phone && mgrPhoneBox.value && !mgrPhoneBox.value.check()) return
   busy.value = true
   const r = place.region
   const where3 = hasMap.value
@@ -149,10 +155,10 @@ async function create() {
     : { country_code: manual.country, country: countryName(manual.country, 'en'), city: manual.city.trim(), address: manual.address.trim(), unit: '' }
   const cp = curOff.value ? { settings: false, items: false, templates: false, perms: copy.perms, tables: copy.tables } : { ...copy }
   const manager = mgrMode.value === 'pick' ? { user_id: mgr.value } : mgrMode.value === 'new'
-    ? { new: { username: mgrNew.username.trim(), password: mgrNew.password, display_name: mgrNew.display_name.trim(), phone: mgrNew.phone.trim() } } : null
+    ? { new: { username: mgrNew.username.trim(), password: mgrNew.password, display_name: mgrNew.display_name.trim(), phone: mgrNew.phone } } : null
   try {
     done.value = await post<HQOpened>(`/hq/${props.mid}/stores`, {
-      name: name.value.trim(), phone: phone.value.trim(), modes: modes.value, place: where3, from: from.value, copy: cp, groups: groups.value,
+      name: name.value.trim(), phone: phone.value, phone_ext: phoneExt.value, modes: modes.value, place: where3, from: from.value, copy: cp, groups: groups.value,
       manager, people: Object.entries(bring.value).filter(([id]) => Number(id) !== mgr.value || mgrMode.value !== 'pick')
         .map(([id, role]) => ({ user_id: Number(id), role })),
     })
@@ -160,6 +166,11 @@ async function create() {
     emit('opened')
   } catch (e) {
     error.value = hqError(e)
+    // a number refused: shown under its box (the store's is on the first step)
+    if (e instanceof ApiError && isPhoneCheck(e.code)) {
+      if (e.details?.field === 'manager') mgrPhoneBox.value?.showError(e.code, e.details)
+      else { step.value = 1; error.value = ''; setTimeout(() => phoneBox.value?.showError(e.code, e.details)) }
+    }
     // a country of several time zones: back to where the place is picked
     // (review 5b80f72 B10-11)
     if (e instanceof ApiError && e.code === 'PLACE_NEEDED') step.value = 1
@@ -226,7 +237,7 @@ const steps = ['ls.o.step1', 'ls.o.step2', 'ls.o.step3']
             </template>
             <small v-if="where.currency" class="muted" data-testid="hq-open-where">{{ t('ls.o.where', { cur: where.currency, tz: where.timezone }) }}</small>
           </div>
-          <label class="stack">{{ t('ls.o.phone') }}<input v-model="phone" maxlength="40" inputmode="tel" /></label>
+          <div class="stack">{{ t('ls.o.phone') }}<PhoneInput ref="phoneBox" v-model="phone" v-model:ext="phoneExt" use="business" :country="countryCode || storeCountry()" :label="t('ls.o.phone')" testid="hq-open-phone" /></div>
           <div class="stack">{{ t('ls.o.modes') }}
             <div class="hq-modes">
               <label v-for="m in MODES" :key="m" class="opt"><input type="checkbox" :checked="modes.includes(m)" :data-mode="m" @change="toggle(m)" />{{ t('ls.o.m.' + m) }}</label>
@@ -277,7 +288,7 @@ const steps = ['ls.o.step1', 'ls.o.step2', 'ls.o.step3']
               <input v-model="mgrNew.display_name" maxlength="40" :placeholder="t('ls.r.name')" data-testid="hq-open-mgr-name" />
               <input v-model="mgrNew.username" maxlength="32" autocomplete="off" :placeholder="t('ls.r.username')" data-testid="hq-open-mgr-user" />
               <input v-model="mgrNew.password" type="password" autocomplete="new-password" :placeholder="t('ls.r.password')" data-testid="hq-open-mgr-pass" />
-              <input v-model="mgrNew.phone" maxlength="40" inputmode="tel" :placeholder="t('ls.r.phone')" />
+              <PhoneInput ref="mgrPhoneBox" v-model="mgrNew.phone" :country="countryCode || storeCountry()" :label="t('ls.r.phone')" testid="hq-open-mgr-phone" />
             </div>
           </div>
           <div class="stack">{{ t('ls.o.people') }}<small class="muted hq-hint">{{ t('ls.o.people_hint') }}</small>

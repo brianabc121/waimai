@@ -12,9 +12,9 @@ export function adminView(): BranchRole | null {
   try { return JSON.parse(localStorage.getItem(VIEW_KEY) || 'null') } catch { return null }
 }
 
-export function setAdminView(b: { id: number; name: string; slug: string; currency: string } | null) {
+export function setAdminView(b: { id: number; name: string; slug: string; currency: string; country_code?: string } | null) {
   if (!b) { localStorage.removeItem(VIEW_KEY); return }
-  const role: BranchRole = { branch_id: b.id, branch_name: b.name, slug: b.slug, currency: b.currency, role: 'owner', posts: [] }
+  const role: BranchRole = { branch_id: b.id, branch_name: b.name, slug: b.slug, currency: b.currency, country: b.country_code?.toUpperCase() || undefined, role: 'owner', posts: [] }
   localStorage.setItem(VIEW_KEY, JSON.stringify(role))
   localStorage.setItem('branch_id', String(b.id))
   session.loaded = false
@@ -151,6 +151,9 @@ export const isOwner = () => currentRole()?.role === 'owner' || (!!session.user?
 // What the store sells (docs/ORDER_KIND_DESIGN.md §8.1): goods, services or
 // both; the back office shows the pages of what it sells. The platform's view
 // of a store, which does not know, shows both.
+// the country of the store being worked on, for the numbers its staff type (docs/PHONE_CHECK_DESIGN.md §8);
+// at the head office, of one of the person's stores
+export const storeCountry = () => currentRole()?.country || session.user?.roles?.find(r => r.country)?.country || 'PH'
 export const sellsGoods = () => currentRole()?.goods ?? true
 export const sellsServices = () => { const r = currentRole(); return r?.services ?? r?.goods === undefined }
 // the store comes to homes (§5.9 of SERVICE_DESIGN)

@@ -7,6 +7,9 @@ import ItemRows from './ItemRows.vue'
 import { savedRows, type ItemRow } from '../itemRows'
 import { cartRows, customerWords } from '../itemWords'
 import NotePicker from './NotePicker.vue'
+import NoteMemoryChips from './NoteMemoryChips.vue'
+import { customerMemory, customerMemoryStale, loadCustomerMemory } from '../customerMemory'
+import { memShown } from '../noteMemory'
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { endRelay, relayOf } from '../relay'
@@ -26,6 +29,7 @@ import '../hqWallet'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
+const CustomerMemoryManage = defineAsyncComponent(() => import('./CustomerMemoryManage.vue'))
 const CouponSheet = defineAsyncComponent(() => import('./CouponSheet.vue'))
 
 const props = defineProps<{ slug: string }>()
@@ -111,6 +115,7 @@ const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: d
 const pendingName = 'order-pending:' + props.slug
 function placed(token: string) {
   clearLines()
+  customerMemoryStale()
   endRelay(props.slug)
   keys.done()
   // the order is placed: storage that is off must not stop the page going to it (F01-6)
@@ -221,6 +226,11 @@ const cur = computed(() => quote.value?.currency ?? store.value?.branch.currency
 // the store's notes for the whole order offered for this way of ordering
 // (整单备注); picks no longer offered drop out
 const orderNotes = computed(() => (store.value?.order_notes ?? []).filter(n => n.modes.includes(cart.service)))
+// 我常写的 (docs/NOTE_MEMORY_DESIGN.md §6.3): the order notes the customer
+// wrote before, none of the store's tags offered here
+const memOpen = ref(false)
+const orderMine = computed(() => memShown(customerMemory.value, 'order', { skip: orderNotes.value.flatMap(n => n.tags.flatMap(x => [x.name, x.name_en, mn(x)])) }))
+watch(() => customer.verified, v => { if (v) void loadCustomerMemory() }, { immediate: true })
 const orderTagIds = computed(() => {
   const live = new Set(orderNotes.value.flatMap(n => n.tags.map(x => x.id)))
   return cart.noteTags.filter(id => live.has(id))
@@ -404,9 +414,11 @@ async function submit() {
       </div>
 
       <div class="card co-card co-note">
-        <label class="field" style="margin:0"><span>{{ t('order_note') }}</span><input v-model="cart.note" maxlength="300" :placeholder="t('co.note_ph')" /></label>
+        <label class="field" style="margin:0"><span>{{ t('order_note') }}</span><input v-model="cart.note" maxlength="300" :placeholder="t('co.note_ph')" data-testid="co-note-in" /></label>
         <NotePicker v-if="orderNotes.length" class="co-ntags" :groups="orderNotes" :model-value="orderTagIds" data-testid="co-order-notes"
           @update:model-value="cart.noteTags = $event" />
+        <NoteMemoryChips v-if="customer.verified" v-model="cart.note" class="co-mem" pill manage :label="t('nm.c.mine')" :mine="orderMine" :max="300"
+          @manage="memOpen = true" />
       </div>
 
       <div class="card co-card co-pay">
@@ -509,6 +521,7 @@ async function submit() {
     <AddressSheet v-if="showSheet" :slug="mapMode ? slug : undefined" :currency="store?.branch.currency" :selected="cart.addressId" :shop="shopPin" :country="store?.branch.country_code" :fields="store?.branch.contact_fields" :start-new="startNew"
       @select="chosen" @changed="bookChanged" @close="showSheet = false" />
     <CouponSheet v-if="showCoupons && quote" :choices="choices" :currency="cur ?? 'PHP'" @done="couponsChosen" @close="showCoupons = false" />
+    <CustomerMemoryManage v-if="memOpen" :fields="['order', 'item']" @close="memOpen = false" />
     <div v-if="showSlots" class="sheet-mask" data-testid="slot-sheet" @click.self="showSlots = false">
       <div class="sheet">
         <div class="sheet-head row between"><b>{{ t(delivery ? 'co.later_delivery' : 'co.later_pickup') }}</b><button class="btn link" @click="showSlots = false">{{ t('close') }}</button></div>
@@ -600,6 +613,7 @@ async function submit() {
 .co-note .field > span { font-size: 15px; font-weight: 600; color: var(--ink); }
 .co-note input { background: #fff; }
 .co-ntags { margin-top: 10px; }
+.co-mem { margin-top: 10px; }
 .co-paywith { display: flex; align-items: center; gap: 12px; }
 .co-upsell { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #fff1d6; border: 1px dashed #e3b766;
   color: #7a3e00; font-size: 13px; text-decoration: none; }

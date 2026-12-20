@@ -160,7 +160,10 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
       }
       const j = await r.json().catch(() => ({}))
       const code = j?.error?.code
-      box.textContent = code === 'BUSY' || code === 'RATE_LIMITED' ? err.busy : code === 'VALIDATION' ? (j.error.message as string) : err.network
+      // a number the server's phone check refused (PHONE_TOO_SHORT …): under the number box
+      if (typeof code === 'string' && code.startsWith('PHONE_')) mark('phone', err.phone)
+      box.textContent = code === 'BUSY' || code === 'RATE_LIMITED' ? err.busy : code === 'VALIDATION' ? (j.error.message as string)
+        : typeof code === 'string' && code.startsWith('PHONE_') ? err.phone : err.network
     } catch {
       box.textContent = err.network
     }
