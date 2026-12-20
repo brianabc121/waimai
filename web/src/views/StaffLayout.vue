@@ -76,7 +76,7 @@ const blocked = computed(() => { const p = pagePerms(route.path); return !!p && 
 // A business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3) has a slim
 // back office: its guide, hiring, staff, messages, its profile and settings.
 const hireOnly = computed(() => !!currentRole()?.hire_only)
-const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support', '/merchant/templates',
+const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
   '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
 const hireOnlyPage = (path: string) => HIRE_ONLY_PAGES.some(x => path === x || path.startsWith(x + '/'))
 // The pages of goods orders (docs/ORDER_KIND_DESIGN.md §8.1): ordering, the
@@ -382,7 +382,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
           <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
           <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
           <router-link v-if="show('/merchant/messages')" to="/merchant/messages" data-testid="nav-messages" @click="countChats">{{ t('msg.nav') }}<span v-if="chatUnread + supportUnread" class="navnum">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span></router-link>
-          <router-link v-if="show('/merchant/templates')" to="/merchant/templates" data-testid="nav-profile">{{ t('ho.profile') }}</router-link>
+          <router-link v-if="show('/merchant/settings')" :to="{ path: '/merchant/settings', hash: '#set-pictures' }" data-testid="nav-profile">{{ t('ho.profile') }}</router-link>
           <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
         </template>
         <template v-else>

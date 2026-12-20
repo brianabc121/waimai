@@ -108,10 +108,7 @@ func TestSignupOverHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.SaveTemplateDraft(ctx, bid, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f", LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.PublishTemplate(ctx, bid, "delivery", app.Actor{Type: "staff"}); err != nil {
+	if _, err := a.SaveStorePictures(ctx, bid, app.StorePictures{LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}, app.Actor{Type: "staff"}); err != nil {
 		t.Fatal(err)
 	}
 	if g = c.want(200, "", "GET", guideURL, nil); fmt.Sprint(g["missing"]) != "[]" || g["next"] != "try" {

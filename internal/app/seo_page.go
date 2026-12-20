@@ -481,8 +481,7 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	if err != nil {
 		return nil, err
 	}
-	tpl := sf.Templates["delivery"]
-	logo, cover := p.abs(tpl.LogoURL), p.abs(tpl.CoverURL)
+	logo, cover := p.abs(sf.Logo), p.abs(sf.Cover)
 	// the picture at the top of the page: the first promotional picture
 	// (a video before it is not one), else the cover (review 5b80f72 B28a-11)
 	hero := cover
@@ -639,8 +638,7 @@ func (p *page) hireOnlyPage(h *PageHead, b *pageBrand, sf *Storefront, name, in 
 	if !p.site.OwnSite() {
 		h.SiteName = p.t("sys.seo.brand")
 	}
-	tpl := sf.Templates["delivery"]
-	logo, cover := p.abs(tpl.LogoURL), p.abs(tpl.CoverURL)
+	logo, cover := p.abs(sf.Logo), p.abs(sf.Cover)
 	h.OGTitle, h.OGDescription, h.OGURL, h.OGImage = name, h.Description, firstOf(h.Canonical, p.self()), firstOf(cover, logo)
 	h.Preload = cover
 

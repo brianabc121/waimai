@@ -1,0 +1,418 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The store page's templates (docs/STORE_THEME_DESIGN.md). A template only
+// decides how the store's page looks: the platform's shell around it shows
+// the cart, takes the order and does the money (§3). A store picks, for each
+// way in (channel) and for each of its brands that it sets apart (Q6), a
+// template, one of the template's colour schemes (presets) and the
+// template's settings; the owner changes settings, never code (Q1).
+//
+// The first batch has one template, classic: the page as it was, its three
+// ways of listing the goods a setting and its colours presets (§7).
+
+// ThemeChannels are the ways in that are themed separately: delivery (the
+// store's page, in the marketplace or on its own site), the table's QR menu
+// and the table tablet.
+var ThemeChannels = []string{"delivery", "qr", "ipad"}
+
+// ThemeDef is a template the platform has, as far as the owner chooses: its
+// colour schemes and its settings. It follows the template's theme.json
+// (docs/STORE_THEME_API.md §6.2).
+type ThemeDef struct {
+	Key      string         `json:"key"`
+	Version  string         `json:"version"`
+	Channels []string       `json:"channels"`
+	Presets  []ThemePreset  `json:"presets"` // the first is the default
+	Settings []ThemeSetting `json:"settings"`
+}
+
+// ThemePreset is one colour scheme: the design tokens the page is painted
+// with (§6.3; the first batch's classic has its main colour only).
+type ThemePreset struct {
+	Key    string         `json:"key"`
+	Tokens map[string]any `json:"tokens"`
+}
+
+// ThemeSetting is a choice the owner makes for the whole page. The first
+// batch only has picks from a list.
+type ThemeSetting struct {
+	ID      string   `json:"id"`
+	Type    string   `json:"type"`
+	Options []string `json:"options"`
+	Default string   `json:"default"`
+	// ChannelDefault: a channel whose default is another option
+	ChannelDefault map[string]string `json:"channel_default,omitempty"`
+}
+
+func (s ThemeSetting) defaultFor(channel string) string {
+	if v, ok := s.ChannelDefault[channel]; ok {
+		return v
+	}
+	return s.Default
+}
+
+// classicTheme is today's page: the goods listed with the categories on the
+// left (list), a strip of signature goods first (featured) or in a grid
+// (grid, the tablet's).
+var classicTheme = ThemeDef{
+	Key: "classic", Version: "1.0.0", Channels: ThemeChannels,
+	Presets: []ThemePreset{
+		{Key: "orange", Tokens: map[string]any{"brand": "#d9480f"}},
+		{Key: "red", Tokens: map[string]any{"brand": "#a02c20"}},
+		{Key: "teal", Tokens: map[string]any{"brand": "#0b7285"}},
+		{Key: "violet", Tokens: map[string]any{"brand": "#5f3dc4"}},
+	},
+	Settings: []ThemeSetting{
+		{ID: "layout", Type: "select", Options: []string{"list", "featured", "grid"}, Default: "list",
+			ChannelDefault: map[string]string{"ipad": "grid"}},
+	},
+}
+
+// Themes are the templates there are (the first is what a store shows
+// until its owner picks one, and what a page falls back on).
+var Themes = []ThemeDef{classicTheme}
+
+func themeDef(key string) (ThemeDef, bool) {
+	for _, d := range Themes {
+		if d.Key == key {
+			return d, true
+		}
+	}
+	return ThemeDef{}, false
+}
+
+func (d ThemeDef) preset(key string) (ThemePreset, bool) {
+	for _, p := range d.Presets {
+		if p.Key == key {
+			return p, true
+		}
+	}
+	return ThemePreset{}, false
+}
+
+// ThemeLook is how the owner set up a template for one channel: what is
+// saved, as a draft and as published.
+type ThemeLook struct {
+	Theme string `json:"theme"`
+	// Version "" follows the version the platform lists; minor versions
+	// come by themselves, a major one when the owner takes it (§8.6).
+	Version  string         `json:"version"`
+	Preset   string         `json:"preset"`
+	Settings map[string]any `json:"settings"`
+	Sections []ThemeSection `json:"sections"`
+}
+
+// ThemeSection is one block of the page, in the order the owner put them
+// (§6.2 sections; classic has none to arrange).
+type ThemeSection struct {
+	Type     string         `json:"type"`
+	Off      bool           `json:"off,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// DefaultLook is what a channel shows until the owner publishes a look.
+func DefaultLook(channel string) ThemeLook {
+	d := Themes[0]
+	l := ThemeLook{Theme: d.Key, Preset: d.Presets[0].Key, Settings: map[string]any{}, Sections: []ThemeSection{}}
+	for _, s := range d.Settings {
+		l.Settings[s.ID] = s.defaultFor(channel)
+	}
+	return l
+}
+
+// normalize checks a look against its template: a template there is for
+// this channel, a version of it, one of its presets, its own settings with
+// allowed values (the ones left out get their defaults).
+func (l *ThemeLook) normalize(channel string) error {
+	d, ok := themeDef(l.Theme)
+	if !ok {
+		return ErrValidation("there is no such template")
+	}
+	if !slices.Contains(d.Channels, channel) {
+		return ErrValidation("this template is not made for this channel")
+	}
+	if l.Version != "" && l.Version != d.Version {
+		return ErrValidation("there is no such version of the template")
+	}
+	if l.Preset == "" {
+		l.Preset = d.Presets[0].Key
+	}
+	if _, ok := d.preset(l.Preset); !ok {
+		return ErrValidation("the template has no such colour scheme")
+	}
+	settings := map[string]any{}
+	for _, s := range d.Settings {
+		v, given := l.Settings[s.ID]
+		if !given {
+			settings[s.ID] = s.defaultFor(channel)
+			continue
+		}
+		str, isText := v.(string)
+		if !isText || !slices.Contains(s.Options, str) {
+			return ErrValidation("the setting " + s.ID + " has no such choice")
+		}
+		settings[s.ID] = str
+	}
+	for id := range l.Settings {
+		if _, ok := settings[id]; !ok {
+			return ErrValidation("the template has no setting " + id)
+		}
+	}
+	l.Settings = settings
+	if len(l.Sections) > 0 {
+		return ErrValidation("the template has no blocks to arrange")
+	}
+	l.Sections = []ThemeSection{}
+	return nil
+}
+
+// StoreTheme is what a guest's page is drawn with: the template, the
+// version to load, the colour scheme's tokens and the owner's settings
+// (docs/STORE_THEME_API.md §8.1, `theme` of GET /stores/{slug}).
+type StoreTheme struct {
+	Key      string         `json:"key"`
+	Version  string         `json:"version"`
+	Preset   string         `json:"preset"`
+	Tokens   map[string]any `json:"tokens"`
+	Settings map[string]any `json:"settings"`
+	Sections []ThemeSection `json:"sections"`
+}
+
+// guestTheme draws a published look; one the platform no longer has (a
+// template taken away, a scheme dropped) falls back on the default.
+func guestTheme(l ThemeLook, channel string) StoreTheme {
+	if l.normalize(channel) != nil {
+		l = DefaultLook(channel)
+	}
+	d, _ := themeDef(l.Theme)
+	p, _ := d.preset(l.Preset)
+	v := l.Version
+	if v == "" {
+		v = d.Version
+	}
+	return StoreTheme{Key: d.Key, Version: v, Preset: p.Key, Tokens: p.Tokens, Settings: l.Settings, Sections: l.Sections}
+}
+
+func validThemeChannel(channel string) error {
+	if !slices.Contains(ThemeChannels, channel) {
+		return ErrValidation("the channel must be delivery, qr or ipad")
+	}
+	return nil
+}
+
+// themeBrand is the brand a store's look is set for: 0 for the store
+// itself, which its main brand is; another brand of the store by its id.
+func themeBrand(ctx context.Context, q Querier, branchID, brandID int64) (int64, error) {
+	if brandID == 0 {
+		return 0, nil
+	}
+	b, err := loadBrand(ctx, q, branchID, brandID)
+	if err != nil {
+		return 0, err
+	}
+	if b.IsMain {
+		return 0, nil
+	}
+	return b.ID, nil
+}
+
+// storeLook is the published look of one channel: the brand's own, else
+// the store's, else the default.
+func storeLook(ctx context.Context, q Querier, branchID, brandID int64, channel string) (ThemeLook, error) {
+	var raw []byte
+	err := q.QueryRow(ctx, `SELECT published FROM store_themes
+		WHERE branch_id=$1 AND brand_id = ANY($2) AND channel=$3 AND published IS NOT NULL
+		ORDER BY brand_id DESC LIMIT 1`, branchID, []int64{0, brandID}, channel).Scan(&raw)
+	if isNoRows(err) {
+		return DefaultLook(channel), nil
+	}
+	if err != nil {
+		return ThemeLook{}, err
+	}
+	var l ThemeLook
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return ThemeLook{}, err
+	}
+	return l, nil
+}
+
+// StoreThemeFor is what a guest's page on a channel is drawn with: the
+// store's, or a brand's of it (BrandRef.ID of a brand that is not the main one).
+func (a *App) StoreThemeFor(ctx context.Context, branchID int64, brand *BrandRef, channel string) (*StoreTheme, error) {
+	if err := validThemeChannel(channel); err != nil {
+		return nil, err
+	}
+	var brandID int64
+	if brand != nil && !brand.IsMain {
+		brandID = brand.ID
+	}
+	l, err := storeLook(ctx, a.DB, branchID, brandID, channel)
+	if err != nil {
+		return nil, err
+	}
+	t := guestTheme(l, channel)
+	return &t, nil
+}
+
+// ChannelTheme is the owner's view of one channel: what guests see now and
+// the draft being worked on.
+type ChannelTheme struct {
+	Channel string `json:"channel"`
+	// BrandID: 0 is the store; Own says a brand has a look of its own
+	// published, else it shows the store's.
+	BrandID     int64      `json:"brand_id"`
+	Own         bool       `json:"own"`
+	Published   ThemeLook  `json:"published"`
+	Draft       *ThemeLook `json:"draft"`
+	PublishedAt *time.Time `json:"published_at"`
+}
+
+// StoreThemes are the store's (or one of its brands') looks, one a channel.
+func (a *App) StoreThemes(ctx context.Context, branchID, brandID int64) ([]ChannelTheme, error) {
+	brandID, err := themeBrand(ctx, a.DB, branchID, brandID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT brand_id, channel, published, draft, published_at FROM store_themes
+		WHERE branch_id=$1 AND brand_id = ANY($2)`, branchID, []int64{0, brandID})
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type saved struct {
+		pub, draft []byte
+		at         *time.Time
+	}
+	store, own := map[string]saved{}, map[string]saved{}
+	for rows.Next() {
+		var s saved
+		var brand int64
+		var ch string
+		if err := rows.Scan(&brand, &ch, &s.pub, &s.draft, &s.at); err != nil {
+			return nil, err
+		}
+		if brand == brandID {
+			own[ch] = s
+		}
+		if brand == 0 {
+			store[ch] = s
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]ChannelTheme, 0, len(ThemeChannels))
+	for _, ch := range ThemeChannels {
+		ct := ChannelTheme{Channel: ch, BrandID: brandID, Published: DefaultLook(ch)}
+		s, ok := own[ch]
+		ct.Own = ok && s.pub != nil
+		if !ct.Own {
+			// a brand shows the store's until it publishes its own
+			if st, ok := store[ch]; ok && st.pub != nil {
+				s.pub, s.at = st.pub, st.at
+			}
+		}
+		if s.pub != nil {
+			if err := json.Unmarshal(s.pub, &ct.Published); err != nil {
+				return nil, err
+			}
+		}
+		ct.PublishedAt = s.at
+		if s.draft != nil {
+			ct.Draft = &ThemeLook{}
+			if err := json.Unmarshal(s.draft, ct.Draft); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, ct)
+	}
+	return out, nil
+}
+
+// SaveThemeDraft keeps a draft of one channel's look. Guests keep seeing the
+// published look until PublishTheme.
+func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, channel string, l ThemeLook) error {
+	if err := validThemeChannel(channel); err != nil {
+		return err
+	}
+	brandID, err := themeBrand(ctx, a.DB, branchID, brandID)
+	if err != nil {
+		return err
+	}
+	if err := l.normalize(channel); err != nil {
+		return err
+	}
+	draft, _ := json.Marshal(l)
+	_, err = a.DB.Exec(ctx, `INSERT INTO store_themes (branch_id, brand_id, channel, draft) VALUES ($1,$2,$3,$4)
+		ON CONFLICT (branch_id, brand_id, channel) DO UPDATE SET draft = EXCLUDED.draft, updated_at = now()`,
+		branchID, brandID, channel, draft)
+	return err
+}
+
+// DiscardThemeDraft drops the draft and leaves the published look alone.
+func (a *App) DiscardThemeDraft(ctx context.Context, branchID, brandID int64, channel string) error {
+	if err := validThemeChannel(channel); err != nil {
+		return err
+	}
+	brandID, err := themeBrand(ctx, a.DB, branchID, brandID)
+	if err != nil {
+		return err
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE store_themes SET draft = NULL, updated_at = now()
+		WHERE branch_id=$1 AND brand_id=$2 AND channel=$3`, branchID, brandID, channel)
+	return err
+}
+
+// PublishTheme makes one channel's draft live. The other channels are not
+// touched. Open pages get a refresh hint and read the store again.
+func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel string, actor Actor) error {
+	if err := validThemeChannel(channel); err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		brandID, err := themeBrand(ctx, tx, branchID, brandID)
+		if err != nil {
+			return err
+		}
+		var draft []byte
+		err = tx.QueryRow(ctx, `SELECT draft FROM store_themes WHERE branch_id=$1 AND brand_id=$2 AND channel=$3 FOR UPDATE`,
+			branchID, brandID, channel).Scan(&draft)
+		if isNoRows(err) || (err == nil && draft == nil) {
+			return Err(409, "NO_DRAFT", "there is no draft to publish")
+		} else if err != nil {
+			return err
+		}
+		var l ThemeLook
+		if err := json.Unmarshal(draft, &l); err != nil {
+			return err
+		}
+		// the platform may have changed since the draft was saved
+		if err := l.normalize(channel); err != nil {
+			return err
+		}
+		live, _ := json.Marshal(l)
+		var by *int64
+		if actor.Type == "staff" {
+			by = nullID(actor.ID)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE store_themes SET published = $4, draft = NULL, published_at = now(),
+			published_by = $5, updated_at = now() WHERE branch_id=$1 AND brand_id=$2 AND channel=$3`,
+			branchID, brandID, channel, live, by); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "theme.published",
+			map[string]any{"channel": channel, "brand_id": brandID, "theme": l.Theme, "preset": l.Preset, "settings": l.Settings}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: branchID})
+	})
+}

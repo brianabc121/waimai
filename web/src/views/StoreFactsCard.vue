@@ -1,12 +1,6 @@
-<script setup lang="ts">
-// "给顾客和 AI 看的资料" (docs/GEO_DESIGN.md §6.4, 效果图 05): the languages the
-// store's staff speak and what the store has, picked from fixed lists (no
-// free text: nothing to exaggerate, every language translated by the
-// platform). The store's page, its glance and its structured data say them.
-import { computed, onMounted, reactive, ref } from 'vue'
-import { get, put } from '../api'
-import { extend, t } from '../i18n'
-
+<script lang="ts">
+// the texts are needed before the card is drawn: the settings page lists the card by its title
+import { extend } from '../i18n'
 extend({
   'sfc.title': ['给顾客和 AI 看的资料', 'Details for customers and AI'],
   'sfc.hint': ['顾客常问 AI“哪家店员会说中文”“哪里有包厢”。勾上了，店铺页面和 AI 才答得上。只能从清单里选，所有门店品牌共用。', 'Customers ask AI “where do staff speak Chinese” or “where is there a private room”. Tick them, and your page and AI can answer. Pick from the lists only; every brand of the store shares them.'],
@@ -15,6 +9,16 @@ extend({
   'sfc.feats': ['本店特色', 'What your store has'],
   'sfc.none': ['以上都没有', 'None of these'],
 })
+</script>
+
+<script setup lang="ts">
+// "给顾客和 AI 看的资料" (docs/GEO_DESIGN.md §6.4, 效果图 05): the languages the
+// store's staff speak and what the store has, picked from fixed lists (no
+// free text: nothing to exaggerate, every language translated by the
+// platform). The store's page, its glance and its structured data say them.
+import { computed, onMounted, reactive, ref } from 'vue'
+import { get, put } from '../api'
+import { t } from '../i18n'
 
 interface Option { code: string; label: string; more?: boolean }
 interface Facts { staff_langs: string[]; features: string[]; langs: Option[]; feats: Option[] }

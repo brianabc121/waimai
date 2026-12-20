@@ -25,6 +25,8 @@ export interface Branch {
   kitchen_slow_minutes: number; cook_target_minutes?: number; detour_percent: number; detour_meters: number
   lat: number | null; lng: number | null; zone_mode: 'list' | 'map'; zone_tolerance_m: number
   notice: string; intro: string; baskets_enabled: boolean
+  // the store's own picture and cover (店铺资料), whatever the template
+  logo_url: string; cover_url: string
   // which of wechat, telegram, line, whatsapp the address form asks customers for
   contact_fields: string[]
   // where the store is, in words; empty until its location was saved on the map
@@ -150,10 +152,22 @@ export interface Promotion {
   hq_promotion_id?: number | null
   hq_funded?: boolean
 }
-export interface Template { layout: 'list' | 'featured' | 'grid'; theme_color: string; logo_url: string; cover_url: string }
 export type Channel = 'delivery' | 'qr' | 'ipad'
-export interface ChannelTemplate { channel: Channel; published: Template; draft: Template | null; published_at: string | null }
-export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zone[]; categories: Category[]; promotions: Promotion[]; dine_promotions?: Promotion[]; item_limits?: ItemLimit[]; dine_item_limits?: ItemLimit[]; item_gifts?: ItemGift[]; dine_item_gifts?: ItemGift[]; slots: string[]; templates: Record<Channel, Template>
+export type Layout = 'list' | 'featured' | 'grid'
+// The store page's templates (docs/STORE_THEME_DESIGN.md §11): a block of
+// the page as the owner arranged it, how the owner set up a template for a
+// channel, and what a guest's page is drawn with.
+export interface ThemeSection { type: string; off?: boolean; settings?: Record<string, unknown> }
+export interface ThemeLook { theme: string; version: string; preset: string; settings: Record<string, unknown>; sections: ThemeSection[] }
+export interface StoreTheme { key: string; version: string; preset: string; tokens: Record<string, string | number>; settings: Record<string, unknown>; sections: ThemeSection[] }
+export interface ChannelTheme { channel: Channel; brand_id: number; own: boolean; published: ThemeLook; draft: ThemeLook | null; published_at: string | null }
+export interface ThemeSetting { id: string; type: 'select'; options: string[]; default: string; channel_default?: Partial<Record<Channel, string>> }
+export interface ThemeDef { key: string; version: string; channels: Channel[]; presets: { key: string; tokens: Record<string, string | number> }[]; settings: ThemeSetting[] }
+export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zone[]; categories: Category[]; promotions: Promotion[]; dine_promotions?: Promotion[]; item_limits?: ItemLimit[]; dine_item_limits?: ItemLimit[]; item_gifts?: ItemGift[]; dine_item_gifts?: ItemGift[]; slots: string[]
+  // the page's picture and cover: a brand's own, else the store's
+  logo: string; cover: string
+  // the template the page is drawn with (the delivery channel's, ?channel= another's)
+  theme: StoreTheme
   sales: number; rating: ReviewSummary; media?: PromoMedia[]
   // some of the menu is shown machine translated
   machine_translated?: boolean

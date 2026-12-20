@@ -2,7 +2,8 @@
 import { storeURL } from '../site'
 import '../addon'
 import '../progress'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import ZoneTag from './ZoneTag.vue'
 import '../officeStrings'
 import { ApiError, get, patch, post, put } from '../api'
@@ -23,6 +24,7 @@ import WorkShiftsCard from './WorkShiftsCard.vue'
 import '../workShifts'
 import PlatformsCard from './PlatformsCard.vue'
 import StoreFactsCard from './StoreFactsCard.vue'
+import StorePicturesCard from './StorePicturesCard.vue'
 import { fmtSetting } from '../hqSettings'
 import type { SettingKey, SettingValue, StoreHQSettings } from '../hqSettings'
 
@@ -94,7 +96,7 @@ extend({
   'mls.no_zones': ['还没有画配送范围，商城里只会出现在“可自取”里。', 'No delivery area is drawn yet, so the store only shows under pickup.'],
   'mls.no_logo': ['还没有店铺头像，建议上传。', 'There is no store logo yet. Uploading one is recommended.'],
   'mls.no_cover': ['还没有封面图，电脑和 iPad 上的店铺卡会是空的。', 'There is no cover picture, so the card is empty on a computer or tablet.'],
-  'mls.fix_map': ['去配送地图', 'Delivery map'], 'mls.fix_tpl': ['去店铺装修', 'Store design'], 'mls.preview': ['看看商城', 'Open the marketplace'],
+  'mls.fix_map': ['去配送地图', 'Delivery map'], 'mls.fix_tpl': ['去上传', 'Upload them'], 'mls.preview': ['看看商城', 'Open the marketplace'],
   'mls.not_open': ['店铺还在筹备中，开始营业以后才会出现在商城里。', 'The store is still getting ready. It appears in the marketplace once it opens.'],
   'mls.fix_open': ['去开店引导', 'Opening guide'],
   'mls.few_goods': ['上架商品不到 {need} 件（现在 {n} 件），商城里不会出现。', 'Fewer than {need} items are on sale (now {n}), so the store does not appear.'],
@@ -117,7 +119,12 @@ async function load() {
     kitchen_slow_minutes: b.kitchen_slow_minutes, detour_percent: b.detour_percent, detour_km: b.detour_meters / 1000,
     notice: b.notice, intro: b.intro, baskets_enabled: b.baskets_enabled, contact_fields: [...(b.contact_fields ?? [])] })
 }
-onMounted(load)
+// a link to a part of the page (#set-pictures): there once it is drawn
+const route = useRoute()
+onMounted(async () => {
+  await load()
+  if (/^#set-[a-z]+$/.test(route.hash)) { await nextTick(); document.querySelector(route.hash)?.scrollIntoView({ block: 'start' }) }
+})
 
 // the store's number, checked as the server does (PhoneInput)
 const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
@@ -184,6 +191,7 @@ const sections = computed(() => [
   { id: 'set-link', label: t('share_link'), on: true },
   { id: 'set-modes', label: t('ok.modes'), on: showModes.value },
   { id: 'set-store', label: t('store_settings'), on: can('settings') },
+  { id: 'set-pictures', label: t('spic.title'), on: can('settings') || can('store.design') },
   { id: 'set-pay', label: t('ox.set.pay'), on: can('settings') },
   { id: 'set-facts', label: t('sfc.title'), on: can('settings') },
   { id: 'set-numbers', label: t('ot.set.title'), on: can('settings') },
@@ -289,6 +297,8 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <div class="setfoot"><button class="btn primary" data-guide="set-save" data-testid="settings-save">{{ t('save') }}</button></div>
     </form>
 
+    <div v-if="branch && (can('settings') || can('store.design'))" id="set-pictures"><StorePicturesCard :branch-id="bid" :logo="branch.logo_url ?? ''"
+      :cover="branch.cover_url ?? ''" @saved="p => branch && Object.assign(branch, p)" /></div>
     <div v-if="can('settings')" id="set-pay"><PaySettingsCard :branch-id="bid" /></div>
     <div v-if="can('settings')" id="set-facts"><StoreFactsCard :branch-id="bid" /></div>
 
@@ -305,7 +315,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <div v-if="listing.hidden" class="banner bad" data-testid="mall-listing-hidden">{{ t('mls.hidden') }}</div>
       <div v-if="!listing.has_location" class="banner warn small">{{ t('mls.no_location') }} <router-link to="/merchant/delivery-map">{{ t('mls.fix_map') }}</router-link></div>
       <div v-else-if="!listing.has_zones" class="banner warn small">{{ t('mls.no_zones') }} <router-link to="/merchant/delivery-map">{{ t('mls.fix_map') }}</router-link></div>
-      <div v-if="!listing.has_logo || !listing.has_cover" class="banner warn small">{{ t(listing.has_logo ? 'mls.no_cover' : 'mls.no_logo') }} <router-link to="/merchant/templates">{{ t('mls.fix_tpl') }}</router-link></div>
+      <div v-if="!listing.has_logo || !listing.has_cover" class="banner warn small">{{ t(listing.has_logo ? 'mls.no_cover' : 'mls.no_logo') }} <a href="#set-pictures">{{ t('mls.fix_tpl') }}</a></div>
       <div v-if="listing.opened === false" class="banner warn small" data-testid="mall-listing-preparing">{{ t('mls.not_open') }} <router-link to="/merchant/start">{{ t('mls.fix_open') }}</router-link></div>
       <div v-if="listing.goods_needed && (listing.goods ?? 0) < listing.goods_needed" class="banner warn small" data-testid="mall-listing-goods">{{ t('mls.few_goods', { n: listing.goods ?? 0, need: listing.goods_needed }) }} <router-link to="/merchant/menu">{{ t('mls.fix_goods') }}</router-link></div>
       <p v-if="listing.new" class="small muted" style="margin:0">{{ t('mls.new_tag') }}</p>

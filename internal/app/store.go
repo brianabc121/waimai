@@ -69,6 +69,10 @@ type Branch struct {
 	// Notice scrolls under the store's name; Intro is "about the store".
 	Notice string `json:"notice"`
 	Intro  string `json:"intro"`
+	// LogoURL and CoverURL are the store's picture and its cover: the store's
+	// own, whatever template its page uses (docs/STORE_THEME_DESIGN.md Q5).
+	LogoURL  string `json:"logo_url"`
+	CoverURL string `json:"cover_url"`
 	// BasketsEnabled lets a customer split one order into baskets.
 	BasketsEnabled bool `json:"baskets_enabled"`
 	// ContactFields are the other ways to reach a customer that the address
@@ -210,7 +214,7 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, phone_
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
 	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot,
 	booking_settings, service_fee_on_service, home_review, busy_minutes[busy_level + 1], COALESCE(day_reset_next, ''),
-	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), '')`
+	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), ''), logo_url, cover_url`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -221,7 +225,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
 		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview, &b.BusyAdd,
-		&b.DayResetNext, &b.DayResetFrom)
+		&b.DayResetNext, &b.DayResetFrom, &b.LogoURL, &b.CoverURL)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -609,8 +613,13 @@ type Storefront struct {
 	// Slots are the times an order can be scheduled for (empty when the store
 	// does not take scheduled orders).
 	Slots []time.Time `json:"slots"`
-	// Templates is the published look of each ordering channel.
-	Templates map[string]Template `json:"templates"`
+	// Logo and Cover are the page's picture and cover: a brand's own, else
+	// the store's (docs/STORE_THEME_DESIGN.md Q5).
+	Logo  string `json:"logo"`
+	Cover string `json:"cover"`
+	// Theme is the template the page is drawn with, and how the owner set it
+	// up: the delivery channel's, another's by ?channel= (StoreThemeFor).
+	Theme *StoreTheme `json:"theme"`
 	// Sales is the number of orders the store has taken; Rating sums up its reviews.
 	Sales  int           `json:"sales"`
 	Rating ReviewSummary `json:"rating"`
@@ -733,7 +742,8 @@ func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, ser
 	if err != nil {
 		return nil, err
 	}
-	tpl, err := a.PublishedTemplates(ctx, b.ID)
+	ref := brand.Ref()
+	theme, err := a.StoreThemeFor(ctx, b.ID, &ref, "delivery")
 	if err != nil {
 		return nil, err
 	}
@@ -741,17 +751,15 @@ func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, ser
 	if err != nil {
 		return nil, err
 	}
+	logo, cover := b.LogoURL, b.CoverURL
 	if !brand.IsMain {
 		// the store's pictures are of its main brand
 		media = []Media{}
-		for ch, t := range tpl {
-			if brand.LogoURL != "" {
-				t.LogoURL = brand.LogoURL
-			}
-			if brand.CoverURL != "" {
-				t.CoverURL = brand.CoverURL
-			}
-			tpl[ch] = t
+		if brand.LogoURL != "" {
+			logo = brand.LogoURL
+		}
+		if brand.CoverURL != "" {
+			cover = brand.CoverURL
 		}
 	}
 	feed, err := storeFeedInfo(ctx, a.DB, brand.ID)
@@ -766,7 +774,6 @@ func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, ser
 	if err != nil {
 		return nil, err
 	}
-	ref := brand.Ref()
-	return &Storefront{Brand: &ref, Chain: chain, Branch: b, Zones: zones, Categories: cats, Promotions: promos, DinePromotions: dinePromos, ItemLimits: limits, DineItemLimits: dineLimits, ItemGifts: gifts, DineItemGifts: dineGifts, Slots: b.Slots(time.Now()), Templates: tpl,
+	return &Storefront{Brand: &ref, Chain: chain, Branch: b, Zones: zones, Categories: cats, Promotions: promos, DinePromotions: dinePromos, ItemLimits: limits, DineItemLimits: dineLimits, ItemGifts: gifts, DineItemGifts: dineGifts, Slots: b.Slots(time.Now()), Logo: logo, Cover: cover, Theme: theme,
 		Sales: sales, Rating: *rating, Media: media, Feed: feed, OrderNotes: notes}, nil
 }

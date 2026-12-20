@@ -739,8 +739,8 @@ var imageRefs = [][2]string{
 	{"brand_items", "image_url"},
 	{"hq_brand_items", "image_url"}, // a head office brand menu's draft
 	{"chain_brands", "menu_live"},   // the brand menu as handed down, for outlets opened later
-	{"channel_templates", "published"},
-	{"channel_templates", "draft"},
+	{"branches", "logo_url"},        // the store's own (docs/STORE_THEME_DESIGN.md Q5)
+	{"branches", "cover_url"},
 	{"pay_channels", "icon_url"},
 	{"delivery_platforms", "logo_url"},
 	{"posts", "media"},

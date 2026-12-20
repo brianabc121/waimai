@@ -32,7 +32,7 @@ export const TIPS: Record<string, TipSet[]> = {
     { page: 'item-form', tips: [tip('item-name', 'gt.item.name'), tip('item-price', 'gt.item.price'), tip('item-image', 'gt.item.image'),
       tip('item-cat', 'gt.item.cat'), tip('item-pub', 'gt.item.pub')] }],
   tables: [{ page: 'tables', tips: [tip('tbl-new', 'gt.tbl.new')] }],
-  images: [{ page: 'templates', tips: [tip('tpl-logo', 'gt.tpl.logo'), tip('tpl-cover', 'gt.tpl.cover'), tip('tpl-publish', 'gt.tpl.publish')] }],
+  images: [{ page: 'pictures', scroll: 'set-pictures', tips: [tip('pic-logo', 'gt.tpl.logo'), tip('pic-cover', 'gt.tpl.cover'), tip('pic-save', 'gt.pic.save')] }],
   try: [
     { page: 'orders', tips: [tip('ord-card', 'gt.ord.card')] },
     { page: 'order-open', tips: [tip('ord-accept', 'gt.ord.accept'), tip('ord-cancel', 'gt.ord.cancel')] }],

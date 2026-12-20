@@ -327,7 +327,7 @@ const dict: Record<string, [string, string]> = {
   'ly.list.d': ['左边分类，右边逐行列出，适合商品多的门店', 'Categories on the left, one item per row. Good for long catalogs.'],
   'ly.featured.d': ['顶部大图推荐第一个分类的商品，下面是完整商品目录', 'Large cards for the first category on top, full catalog below.'],
   'ly.grid.d': ['图片在上的卡片，适合有商品照片的门店和平板', 'Picture-on-top cards. Good with photos and on tablets.'],
-  layout: ['布局', 'Layout'], theme_color: ['主题色', 'Theme colour'], logo_url: ['店标图片链接', 'Logo image URL'], cover_url: ['封面图片链接', 'Cover image URL'],
+  layout: ['布局', 'Layout'], logo_url: ['店标图片链接', 'Logo image URL'], cover_url: ['封面图片链接', 'Cover image URL'],
   https_only: ['只接受 https 链接，留空则不显示', 'https links only. Leave empty to hide.'],
   in_use: ['当前使用', 'Live'], has_draft: ['有未发布的修改', 'Unpublished changes'], save_draft: ['保存草稿', 'Save draft'],
   publish_tpl: ['发布到这个入口', 'Publish to this channel'], discard: ['放弃修改', 'Discard changes'], preview: ['预览', 'Preview'],

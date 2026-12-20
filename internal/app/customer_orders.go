@@ -153,11 +153,10 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.token_nonce, o.order_no, o.public_no, o.service_type, o.acceptance_status,
 		o.fulfillment_status, o.release_at, o.completed_at, o.created_at, o.total, o.currency,
-		br.slug, br.name, br.name_en, b.phone, b.address, b.timezone, COALESCE(NULLIF(br.logo_url, ''), ct.published->>'logo_url', ''),
+		br.slug, br.name, br.name_en, b.phone, b.address, b.timezone, COALESCE(NULLIF(br.logo_url, ''), b.logo_url),
 		EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END,
 		o.kind, o.service_status, o.starts_at, o.ends_at, o.guests
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN brands br ON br.id = o.brand_id
-		LEFT JOIN channel_templates ct ON ct.branch_id = b.id AND ct.channel = 'delivery'
 		LEFT JOIN order_aftersales s ON s.order_id = o.id
 		WHERE o.customer_id = $1 AND o.service_type <> 'dine_in' AND (`+cond+`)
 		AND ($2 = '' OR br.name ILIKE $3 OR br.name_en ILIKE $3 OR o.public_no ILIKE $3 OR ($8 <> '' AND o.order_no LIKE $8)
@@ -288,9 +287,8 @@ func (a *App) LocalizeOrderStore(ctx context.Context, o *Order, lang string) err
 func (a *App) CustomerOrderView(ctx context.Context, o *Order) error {
 	st := OrderStore{}
 	err := a.DB.QueryRow(ctx, `SELECT br.slug, br.name, br.name_en, b.phone, b.address,
-			COALESCE(NULLIF(br.logo_url, ''), ct.published->>'logo_url', ''), br.is_main
+			COALESCE(NULLIF(br.logo_url, ''), b.logo_url), br.is_main
 		FROM branches b JOIN brands br ON br.id = (SELECT brand_id FROM orders WHERE id = $2)
-		LEFT JOIN channel_templates ct ON ct.branch_id = b.id AND ct.channel = 'delivery'
 		WHERE b.id = $1`, o.BranchID, o.ID).Scan(&st.Slug, &st.Name, &st.NameEn, &st.Phone, &st.Address, &st.LogoURL, &st.main)
 	if err != nil {
 		return err

@@ -173,13 +173,11 @@ type StoreRef struct {
 	LogoURL string `json:"logo_url"`
 }
 
-const storeRefCols = `b.slug, b.name, b.name_en, coalesce((SELECT t.published->>'logo_url' FROM channel_templates t
-	WHERE t.branch_id = b.id AND t.channel = 'delivery'), '')`
+const storeRefCols = `b.slug, b.name, b.name_en, b.logo_url`
 
 // brandRefCols is storeRefCols for a brand (br) of a store (b): each brand
 // is a shop of its own to customers.
-const brandRefCols = `br.slug, br.name, br.name_en, coalesce(NULLIF(br.logo_url, ''), (SELECT t.published->>'logo_url' FROM channel_templates t
-	WHERE t.branch_id = b.id AND t.channel = 'delivery'), '')`
+const brandRefCols = `br.slug, br.name, br.name_en, coalesce(NULLIF(br.logo_url, ''), b.logo_url)`
 
 const myPageSize = 20
 

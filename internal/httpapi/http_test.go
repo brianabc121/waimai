@@ -961,58 +961,100 @@ func TestDineInOverHTTP(t *testing.T) {
 	}
 }
 
-func TestTemplatesOverHTTP(t *testing.T) {
+// TestStoreThemesOverHTTP: the store page's template, a look a channel
+// (docs/STORE_THEME_DESIGN.md §11), the store's pictures that are the
+// store's own (Q5), and what the public store page gives out (Q4).
+func TestStoreThemesOverHTTP(t *testing.T) {
 	f1, f2 := newFixture(t), newFixture(t)
-	b1 := "/merchant/branches/" + fmt.Sprint(f1.branchID) + "/templates"
+	b1 := "/merchant/branches/" + fmt.Sprint(f1.branchID) + "/themes"
 	owner, cashier, other := login(t, f1.owner), login(t, f1.cashier), login(t, f2.owner)
 	guest := newClient(t)
+	page := func(q string) map[string]any {
+		t.Helper()
+		return guest.want(200, "", "GET", "/stores/"+f1.slug+q, nil)
+	}
 	look := func(channel string) map[string]any {
 		t.Helper()
-		return guest.want(200, "", "GET", "/stores/"+f1.slug, nil)["templates"].(map[string]any)[channel].(map[string]any)
+		return page("?channel=" + channel)["theme"].(map[string]any)
 	}
+	layout := func(th map[string]any) any { return th["settings"].(map[string]any)["layout"] }
 
-	// defaults before anything is saved
-	if look("delivery")["layout"] != "list" || look("ipad")["layout"] != "grid" {
-		t.Fatalf("defaults: %v", guest.want(200, "", "GET", "/stores/"+f1.slug, nil)["templates"])
+	// defaults before anything is saved; no store page of templates any more
+	if th := look("delivery"); th["key"] != "classic" || th["preset"] != "orange" || layout(th) != "list" || layout(look("ipad")) != "grid" {
+		t.Fatalf("defaults: %v", th)
 	}
+	if _, old := page("")["templates"]; old {
+		t.Fatal("the store page still has templates")
+	}
+	guest.want(422, "VALIDATION", "GET", "/stores/"+f1.slug+"?channel=kiosk", nil)
 	cashier.want(403, "FORBIDDEN", "GET", b1, nil)
 	other.want(404, "NOT_FOUND", "GET", b1, nil)
-	other.want(404, "NOT_FOUND", "PUT", b1+"/delivery", map[string]any{"layout": "grid", "theme_color": "#112233"})
+	other.want(404, "NOT_FOUND", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "preset": "teal"})
+	if l := owner.want(200, "", "GET", b1, nil); len(l["channels"].([]any)) != 3 || l["themes"].([]any)[0].(map[string]any)["key"] != "classic" {
+		t.Fatalf("the owner's view: %v", l)
+	}
 
 	// validation
-	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"layout": "fancy", "theme_color": "#112233"})
-	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"layout": "grid", "theme_color": "red"})
-	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"layout": "grid", "theme_color": "#112233", "logo_url": "javascript:alert(1)"})
-	owner.want(404, "NOT_FOUND", "PUT", b1+"/kiosk", map[string]any{"layout": "grid", "theme_color": "#112233"})
+	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "settings": map[string]any{"layout": "fancy"}})
+	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "preset": "pink"})
+	owner.want(422, "VALIDATION", "PUT", b1+"/delivery", map[string]any{"theme": "gallery"})
+	owner.want(422, "VALIDATION", "PUT", b1+"/kiosk", map[string]any{"theme": "classic"})
+	owner.want(404, "NOT_FOUND", "PUT", b1+"/delivery?brand=999999999", map[string]any{"theme": "classic"})
 	owner.want(409, "NO_DRAFT", "POST", b1+"/delivery/publish", map[string]any{})
 
 	// a saved draft is not visible to guests
-	owner.want(200, "", "PUT", b1+"/delivery", map[string]any{"layout": "featured", "theme_color": "#0B7285", "cover_url": "/demo/c.jpg"})
-	if look("delivery")["layout"] != "list" {
+	owner.want(200, "", "PUT", b1+"/delivery", map[string]any{"theme": "classic", "preset": "teal", "settings": map[string]any{"layout": "featured"}})
+	if layout(look("delivery")) != "list" {
 		t.Fatal("draft leaked to the storefront")
 	}
 	list := owner.want(200, "", "GET", b1, nil)["channels"].([]any)
-	if d := list[0].(map[string]any); d["channel"] != "delivery" || d["draft"].(map[string]any)["layout"] != "featured" || d["published"].(map[string]any)["layout"] != "list" {
+	if d := list[0].(map[string]any); d["channel"] != "delivery" || layout(d["draft"].(map[string]any)) != "featured" || layout(d["published"].(map[string]any)) != "list" {
 		t.Fatalf("draft state: %v", d)
 	}
 
 	// publishing delivery changes delivery only
 	cashier.want(403, "FORBIDDEN", "POST", b1+"/delivery/publish", map[string]any{})
 	owner.want(200, "", "POST", b1+"/delivery/publish", map[string]any{})
-	if d := look("delivery"); d["layout"] != "featured" || d["theme_color"] != "#0b7285" || d["cover_url"] != "/demo/c.jpg" {
+	if d := page("")["theme"].(map[string]any); layout(d) != "featured" || d["preset"] != "teal" || d["tokens"].(map[string]any)["brand"] != "#0b7285" {
 		t.Fatalf("published: %v", d)
 	}
-	if look("qr")["layout"] != "list" || look("ipad")["layout"] != "grid" {
+	if layout(look("qr")) != "list" || layout(look("ipad")) != "grid" {
 		t.Fatal("publishing delivery changed another channel")
 	}
 	owner.want(409, "NO_DRAFT", "POST", b1+"/delivery/publish", map[string]any{})
 
 	// discard keeps what is live
-	owner.want(200, "", "PUT", b1+"/qr", map[string]any{"layout": "grid", "theme_color": "#112233"})
+	owner.want(200, "", "PUT", b1+"/qr", map[string]any{"theme": "classic", "settings": map[string]any{"layout": "grid"}})
 	owner.want(200, "", "POST", b1+"/qr/discard", map[string]any{})
 	owner.want(409, "NO_DRAFT", "POST", b1+"/qr/publish", map[string]any{})
-	if look("qr")["layout"] != "list" {
+	if layout(look("qr")) != "list" {
 		t.Fatal("discard changed the live template")
+	}
+
+	// the store's pictures: the store's own, whatever the template
+	pics := "/merchant/branches/" + fmt.Sprint(f1.branchID) + "/pictures"
+	cashier.want(403, "FORBIDDEN", "PUT", pics, map[string]any{"logo_url": "/demo/l.jpg"})
+	other.want(404, "NOT_FOUND", "PUT", pics, map[string]any{"logo_url": "/demo/l.jpg"})
+	owner.want(422, "VALIDATION", "PUT", pics, map[string]any{"logo_url": "javascript:alert(1)"})
+	if p := owner.want(200, "", "PUT", pics, map[string]any{"logo_url": "/demo/l.jpg", "cover_url": "/demo/c.jpg"}); p["logo_url"] != "/demo/l.jpg" {
+		t.Fatalf("saved pictures: %v", p)
+	}
+	sf := page("")
+	if sf["logo"] != "/demo/l.jpg" || sf["cover"] != "/demo/c.jpg" {
+		t.Fatalf("the page's pictures: %v %v", sf["logo"], sf["cover"])
+	}
+
+	// the public store page leaves out the staff's settings (Q4)
+	br := sf["branch"].(map[string]any)
+	for _, k := range []string{"merchant_id", "accept_timeout_minutes", "prep_minutes", "store_code", "detour_meters", "kitchen_slow_minutes", "suspended"} {
+		if _, there := br[k]; there {
+			t.Errorf("the store page gives out %s", k)
+		}
+	}
+	for _, k := range []string{"id", "slug", "name", "currency", "open_time", "zone_tolerance_m", "logo_url", "tax_rate_bp"} {
+		if _, there := br[k]; !there {
+			t.Errorf("the store page lost %s", k)
+		}
 	}
 
 	// the menu and ordering are the same under any template
@@ -1021,7 +1063,7 @@ func TestTemplatesOverHTTP(t *testing.T) {
 		t.Fatal("ordering broke after a template change")
 	}
 	// the other store is untouched
-	if l := guest.want(200, "", "GET", "/stores/"+f2.slug, nil)["templates"].(map[string]any)["delivery"].(map[string]any)["layout"]; l != "list" {
+	if l := layout(guest.want(200, "", "GET", "/stores/"+f2.slug, nil)["theme"].(map[string]any)); l != "list" {
 		t.Fatalf("template crossed merchants: %v", l)
 	}
 }

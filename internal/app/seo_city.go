@@ -30,8 +30,7 @@ const cityPageSize = 30
 
 // cityStoreFrom and cityStoreSQL are the stores (b) a city page lists: those
 // the mall lists by city, with a brand the mall shows.
-const cityStoreFrom = `branches b JOIN merchants m ON m.id = b.merchant_id
-	LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'`
+const cityStoreFrom = `branches b JOIN merchants m ON m.id = b.merchant_id`
 
 const cityStoreSQL = `b.lat IS NOT NULL AND ` + mallListedSQL + `
 	AND EXISTS (SELECT 1 FROM brands br WHERE br.branch_id = b.id AND br.status = 'active' AND br.delivery AND br.mall_visible)`

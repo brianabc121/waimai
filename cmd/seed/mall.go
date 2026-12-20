@@ -126,8 +126,8 @@ func seedMall(ctx context.Context, a *app.App) {
 			must(a.SetPromotionStatus(ctx, bid, id, "active", system))
 		}
 		pic := "/demo/" + s.pic + ".jpg"
-		must(a.SaveTemplateDraft(ctx, bid, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f", LogoURL: pic, CoverURL: pic}))
-		must(a.PublishTemplate(ctx, bid, "delivery", system))
+		_, err = a.SaveStorePictures(ctx, bid, app.StorePictures{LogoURL: pic, CoverURL: pic}, system)
+		must(err)
 		_, err = a.SaveMallListing(ctx, bid, app.MallListingInput{Listed: true, Tagline: s.tagline, CategoryIDs: ids(s.cats)})
 		must(err)
 		seedMallHistory(ctx, a, m.MerchantID, bid, s)
@@ -147,8 +147,7 @@ func seedMall(ctx context.Context, a *app.App) {
 			_, err = a.SaveMallListing(ctx, bid, app.MallListingInput{Listed: l.Listed, Tagline: l.Tagline, CategoryIDs: ids(cats)})
 			must(err)
 		}
-		_, err := a.DB.Exec(ctx, `UPDATE channel_templates SET published = jsonb_set(published, '{cover_url}', '"/demo/beef-noodle-soup.jpg"')
-			WHERE branch_id=$1 AND channel='delivery' AND coalesce(published->>'cover_url', '') = ''`, bid)
+		_, err := a.DB.Exec(ctx, `UPDATE branches SET cover_url = '/demo/beef-noodle-soup.jpg' WHERE id=$1 AND cover_url = ''`, bid)
 		must(err)
 	}
 

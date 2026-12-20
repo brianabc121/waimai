@@ -159,8 +159,7 @@ const cat = (await api('POST', `/merchant/branches/${bid}/categories`, { name: '
 for (const [name, price] of [['叉烧饭', 18000], ['烧鸭饭', 20000], ['白切鸡饭', 19000], ['烧肉饭', 19000], ['柠檬茶', 6000]]) {
   await api('POST', `/merchant/branches/${bid}/items`, { category_id: cat, name, price, published: true, delivery_available: true, pickup_available: true })
 }
-await api('PUT', `/merchant/branches/${bid}/templates/delivery`, { layout: 'list', theme_color: '#d9480f', logo_url: '/demo/logo.svg', cover_url: '/demo/bento.jpg' })
-await api('POST', `/merchant/branches/${bid}/templates/delivery/publish`)
+await api('PUT', `/merchant/branches/${bid}/pictures`, { logo_url: '/demo/logo.svg', cover_url: '/demo/bento.jpg' })
 await page.click(tid('guide-back'))
 await page.waitForURL(u => u.pathname === '/merchant/start')
 for (const k of ['place', 'goods', 'images']) await page.locator(tid('start-step') + `[data-step=${k}].done`).waitFor()

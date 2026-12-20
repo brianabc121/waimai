@@ -127,8 +127,7 @@ func seedPictures(ctx context.Context, a *app.App) {
 				bid, name, "/demo/"+file+".jpg")
 			must(err)
 		}
-		_, err = a.DB.Exec(ctx, `UPDATE channel_templates SET published = jsonb_set(published, '{logo_url}', '"/demo/logo.svg"')
-			WHERE branch_id=$1 AND coalesce(published->>'logo_url', '') = ''`, bid)
+		_, err = a.DB.Exec(ctx, `UPDATE branches SET logo_url = '/demo/logo.svg' WHERE id=$1 AND logo_url = ''`, bid)
 		must(err)
 		if slug != "makati" { // the second store shows a page without promo media
 			continue
@@ -417,14 +416,14 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 		must(a.SetPromotionStatus(ctx, bid, id, "active", app.Actor{Type: "system"}))
 	}
 
-	// One template per channel so the three layouts can be compared right away.
-	for ch, t := range map[string]app.Template{
-		"delivery": {Layout: "list", ThemeColor: "#d9480f"},
-		"qr":       {Layout: "featured", ThemeColor: "#0b7285"},
-		"ipad":     {Layout: "grid", ThemeColor: "#5f3dc4"},
+	// One look per channel so the three layouts can be compared right away.
+	for ch, l := range map[string]app.ThemeLook{
+		"delivery": {Theme: "classic", Preset: "orange", Settings: map[string]any{"layout": "list"}},
+		"qr":       {Theme: "classic", Preset: "teal", Settings: map[string]any{"layout": "featured"}},
+		"ipad":     {Theme: "classic", Preset: "violet", Settings: map[string]any{"layout": "grid"}},
 	} {
-		must(a.SaveTemplateDraft(ctx, bid, ch, t))
-		must(a.PublishTemplate(ctx, bid, ch, app.Actor{Type: "system"}))
+		must(a.SaveThemeDraft(ctx, bid, 0, ch, l))
+		must(a.PublishTheme(ctx, bid, 0, ch, app.Actor{Type: "system"}))
 	}
 
 	// Dine-in tables 01 to 08: five in the hall, two private rooms and a

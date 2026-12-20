@@ -182,13 +182,12 @@ type MallList struct {
 // (docs/MERCHANT_SIGNUP_DESIGN.md §8.4); stores the platform opened, and the
 // ones from before, are listed as they were. A new store's card says so.
 const mallStoreSQL = `SELECT b.id,
-	coalesce(t.published->>'logo_url', ''), coalesce(t.published->>'cover_url', ''), b.tagline,
+	b.logo_url, b.cover_url, b.tagline,
 	coalesce((SELECT array_agg(c.code ORDER BY c.sort, c.id) FROM branch_categories bc JOIN store_categories c ON c.id = bc.category_id
 		WHERE bc.branch_id = b.id AND c.active), '{}'),
 	` + newStoreSQL + `
 	FROM branches b
 	JOIN merchants m ON m.id = b.merchant_id
-	LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 	WHERE ` + mallListedSQL + ` AND `
 
 // mallListedSQL is a store (b, of the merchant m) the mall lists.
@@ -887,7 +886,6 @@ type MallCountry struct {
 func (a *App) MallRegions(ctx context.Context) ([]MallCountry, error) {
 	rows, err := a.DB.Query(ctx, `SELECT b.country_code, max(b.country), max(b.province), b.city, b.district, count(*)
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE `+mallListedSQL+` AND `+mallCardSQL+` AND b.lat IS NOT NULL AND b.country_code <> '' AND b.city <> ''
 		GROUP BY b.country_code, b.city, b.district ORDER BY b.country_code, count(*) DESC, b.city, b.district`)
 	if err != nil {

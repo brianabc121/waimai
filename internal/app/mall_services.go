@@ -104,7 +104,7 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		// the most reviewed first, as the list shows them (B28b-3)
 		order = `(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id) DESC, b.id`
 	}
-	rows, err := a.DB.Query(ctx, `SELECT b.id, coalesce(t.published->>'logo_url', ''), coalesce(t.published->>'cover_url', ''), b.tagline,
+	rows, err := a.DB.Query(ctx, `SELECT b.id, b.logo_url, b.cover_url, b.tagline,
 		(SELECT min(i.price) FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived
 			AND i.online_bookable),
 		(SELECT i.id FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived
@@ -113,7 +113,6 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id),
 		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.branch_id = b.id), 0)::float8
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.mall_listed AND NOT b.mall_hidden
 			AND b.opened_at IS NOT NULL AND b.service_modes && ARRAY['visit', 'home'] AND `+licensedSQL+`
 			AND ($1 = '' OR b.business_type = $1) AND `+where+`
