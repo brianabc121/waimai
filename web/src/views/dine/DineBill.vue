@@ -268,7 +268,8 @@ const done = ref(false)
       </section>
     </div>
 
-    <CreditSpend v-if="spending" :order="o" :guest="spendFor?.guest" :phone="spendFor?.phone" @done="spent" @close="spending = false; spendFor = null" />
+    <CreditSpend v-if="spending" :order="o" :guest="spendFor?.guest" :phone="spendFor?.phone" :how="spendFor?.how" :auto-cap="spendFor?.autoCap"
+      @done="spent" @close="spending = false; spendFor = null" />
     <!-- checking out without the balance (Q9): asked once, never stopped -->
     <div v-if="balAsk" class="dd-mask" @click.self="balAsk = null">
       <div class="dd-modal" data-testid="dd-balance-ask">

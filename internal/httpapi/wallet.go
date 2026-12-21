@@ -30,6 +30,11 @@ func (s *Server) walletRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/customer-balance", s.deskBalance)
 	auth.POST("/merchant/branches/:bid/credit-code", s.deskCreditCode)
 	auth.GET("/merchant/table-sessions/:id/credit-guests", s.tableCreditGuests)
+	// 第三批: the balance pay code and the customer's standing yes (§4.7, Q7, Q8)
+	api.POST("/customer/store-credits/:bid/pay-code", s.myPayCode)
+	api.GET("/customer/store-credits/:bid/auto", s.myAutoSpend)
+	api.PUT("/customer/store-credits/:bid/auto", s.setMyAutoSpend)
+	auth.POST("/merchant/branches/:bid/customer-auto/close", s.closeAutoSpend)
 
 	admin.GET("/customers/:id/store-credits", s.adminStoreCredits)
 	admin.POST("/store-credits/:id/freeze", s.adminFreezeCredit)
@@ -295,4 +300,70 @@ func (s *Server) adminFreezeBranchCredits(c *gin.Context) {
 func (s *Server) adminWalletCheck(c *gin.Context) {
 	r, err := s.App.LastWalletCheck(c)
 	reply(c, gin.H{"last": r}, err)
+}
+
+// myPayCode gives the signed-in customer a new balance pay code for the
+// store (第三批 Q7): six digits, a minute, one use.
+func (s *Server) myPayCode(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.MyPayCode(c, cu.ID, bid)
+	reply(c, out, err)
+}
+
+// myAutoSpend is the signed-in customer's standing yes at the store (Q8).
+func (s *Server) myAutoSpend(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.MyAutoSpend(c, cu.ID, bid)
+	reply(c, out, err)
+}
+
+// setMyAutoSpend opens or closes it: only the customer opens it.
+func (s *Server) setMyAutoSpend(c *gin.Context) {
+	var in struct {
+		On  bool  `json:"on"`
+		Cap int64 `json:"cap"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.SetMyAutoSpend(c, cu.ID, bid, in.On, in.Cap)
+	reply(c, out, err)
+}
+
+// closeAutoSpend closes a customer's standing yes on their word: the staff
+// who take orders close it, never open it.
+func (s *Server) closeAutoSpend(c *gin.Context) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	bid, ok := branchScope(c, pDeskCredit)
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.CloseAutoSpend(c, bid, in.Phone, staffActor(c)))
 }

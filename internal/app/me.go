@@ -431,13 +431,20 @@ type Message struct {
 
 // tell leaves a message for a customer, in the caller's transaction.
 func tell(ctx context.Context, q Querier, customerID int64, m Message) error {
+	_, err := tellID(ctx, q, customerID, m)
+	return err
+}
+
+// tellID is tell, and gives the message's id.
+func tellID(ctx context.Context, q Querier, customerID int64, m Message) (int64, error) {
 	args := m.Args
 	if args == nil {
 		args = map[string]string{}
 	}
-	_, err := q.Exec(ctx, `INSERT INTO customer_messages (customer_id, kind, title, title_en, body, body_en, link, msg_key, msg_args)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, customerID, m.Kind, m.Title, m.TitleEn, m.Body, m.BodyEn, m.Link, m.Key, args)
-	return err
+	var id int64
+	err := q.QueryRow(ctx, `INSERT INTO customer_messages (customer_id, kind, title, title_en, body, body_en, link, msg_key, msg_args)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, customerID, m.Kind, m.Title, m.TitleEn, m.Body, m.BodyEn, m.Link, m.Key, args).Scan(&id)
+	return id, err
 }
 
 // tellOrder leaves a message about an order for the customer who placed it.

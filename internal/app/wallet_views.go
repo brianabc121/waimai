@@ -217,9 +217,11 @@ type BranchCredit struct {
 	// Chain: the balances are the chain's shared wallet: Owed, Customers
 	// and Holders are every store's, the entries what was done here
 	Chain *ChainWallet `json:"chain,omitempty"`
-	// Limits are the owner's (§6.4).
+	// Limits are the owner's (§6.4); AutoMax the most a customer may let
+	// the store take an order without a code (docs/BALANCE_FIRST_DESIGN.md §4.7).
 	ApproveOver int64 `json:"approve_over"`
 	DailyLimit  int64 `json:"daily_limit"`
+	AutoMax     int64 `json:"auto_max"`
 }
 
 // CreditHolder is one customer's balance at the store.
@@ -305,8 +307,8 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 	if out.Chain, err = chainWalletOf(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT currency, credit_approve_over, credit_daily_limit FROM branches WHERE id=$1`, branchID).
-		Scan(&out.Currency, &out.ApproveOver, &out.DailyLimit); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT currency, credit_approve_over, credit_daily_limit, auto_spend_max FROM branches WHERE id=$1`, branchID).
+		Scan(&out.Currency, &out.ApproveOver, &out.DailyLimit, &out.AutoMax); err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
 		}
@@ -464,11 +466,15 @@ func creditAlerts(ctx context.Context, q Querier, branchID int64) ([]CreditAlert
 type CreditLimits struct {
 	ApproveOver int64 `json:"approve_over"`
 	DailyLimit  int64 `json:"daily_limit"`
+	// AutoMax is the most a customer may let the store take an order
+	// without a code (docs/BALANCE_FIRST_DESIGN.md §4.7, Q8; 0: none); nil
+	// leaves it as it is.
+	AutoMax *int64 `json:"auto_max"`
 }
 
 // SaveCreditLimits sets them; only the owner does.
 func (a *App) SaveCreditLimits(ctx context.Context, branchID int64, in CreditLimits, actor Actor) error {
-	if in.ApproveOver < 0 || in.DailyLimit < 0 {
+	if in.ApproveOver < 0 || in.DailyLimit < 0 || in.AutoMax != nil && *in.AutoMax < 0 {
 		return ErrValidation("limits are not negative")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -479,8 +485,9 @@ func (a *App) SaveCreditLimits(ctx context.Context, branchID int64, in CreditLim
 		if !owner {
 			return Err(http.StatusForbidden, "FORBIDDEN", "only the owner sets these limits")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE branches SET credit_approve_over=$2, credit_daily_limit=$3 WHERE id=$1`,
-			branchID, in.ApproveOver, in.DailyLimit); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE branches SET credit_approve_over=$2, credit_daily_limit=$3,
+			auto_spend_max=COALESCE($4, auto_spend_max) WHERE id=$1`,
+			branchID, in.ApproveOver, in.DailyLimit, in.AutoMax); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, actor, "wallet.limits", in)

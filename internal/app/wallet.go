@@ -654,21 +654,27 @@ func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, 
 // to say it was not them (docs/BALANCE_FIRST_DESIGN.md §4.1, Q11). What a
 // customer paid on their own page they saw there, and is not told again.
 func tellCreditSpent(ctx context.Context, tx pgx.Tx, orderID, customerID, amount int64) error {
+	_, err := creditSpentNote(ctx, tx, orderID, customerID, amount)
+	return err
+}
+
+// creditSpentNote is tellCreditSpent, and gives the message's id.
+func creditSpentNote(ctx context.Context, tx pgx.Tx, orderID, customerID, amount int64) (int64, error) {
 	var branchID int64
 	var storeName, publicNo, currency string
 	if err := tx.QueryRow(ctx, `SELECT o.branch_id, COALESCE(NULLIF(o.brand_name, ''), b.name), o.public_no, o.currency
 		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID).
 		Scan(&branchID, &storeName, &publicNo, &currency); err != nil {
-		return err
+		return 0, err
 	}
 	var left int64
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0) FROM wallet_accounts w
 		WHERE w.customer_id=$2 AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND `+inBook("w", "$1")+`
 			AND w.currency=$3 AND NOT w.frozen`, branchID, customerID, currency).Scan(&left); err != nil {
-		return err
+		return 0, err
 	}
 	amt, rest := fmtMoney(amount, currency), fmtMoney(left, currency)
-	return tell(ctx, tx, customerID, Message{Kind: "wallet",
+	return tellID(ctx, tx, customerID, Message{Kind: "wallet",
 		Title:   fmt.Sprintf("%s 用你的余额付了 %s", storeName, amt),
 		TitleEn: fmt.Sprintf("%s paid %s from your balance", storeName, amt),
 		Body:    fmt.Sprintf("订单 %s · 余额剩 %s。不是你本人用的？点这里联系平台客服", publicNo, rest),

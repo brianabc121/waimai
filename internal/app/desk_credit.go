@@ -28,6 +28,9 @@ type DeskBalance struct {
 	Balance int64        `json:"balance"`
 	Bonus   int64        `json:"bonus"`
 	Chain   *ChainWallet `json:"chain,omitempty"`
+	// AutoCap is what the customer lets the store take an order without a
+	// code (their standing yes, 第三批 Q8), 0 when they did not.
+	AutoCap int64 `json:"auto_cap,omitempty"`
 }
 
 // DeskBalance is the store balance of the number the staff typed or the
@@ -47,6 +50,9 @@ func (a *App) DeskBalance(ctx context.Context, branchID int64, raw string, actor
 			return err
 		}
 		if out.Chain, err = chainWalletOf(ctx, tx, branchID); err != nil {
+			return err
+		}
+		if out.AutoCap, err = deskAuto(ctx, tx, branchID, phone); err != nil {
 			return err
 		}
 		out.Phone = maskPhone(phone)
@@ -139,12 +145,9 @@ var errCodeInvalid = Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the cod
 // total; expected is what the staff saw it would pay (CREDIT_CHANGED when
 // it is not). The customer hears of it (Q11).
 func (a *App) deskCredit(ctx context.Context, tx pgx.Tx, branchID, orderID int64, v CreditVerify, expected *int64, actor Actor) error {
-	// a code sent before the order existed is the order's now (useCreditVerify)
-	cust, err := a.useCreditVerify(ctx, tx, orderID, "spend", v)
-	if err != nil {
-		return err
-	}
-	used, err := useCredit(ctx, tx, orderID, cust, math.MaxInt64, actor)
+	// a code sent before the order existed is the order's now
+	// (useCreditVerify); the customer hears of it (Q11)
+	used, err := a.staffCredit(ctx, tx, orderID, v, math.MaxInt64, actor)
 	if err != nil {
 		return err
 	}
@@ -155,10 +158,7 @@ func (a *App) deskCredit(ctx context.Context, tx pgx.Tx, branchID, orderID int64
 		return ErrD(http.StatusConflict, "CREDIT_CHANGED", "the customer's balance changed, please confirm again",
 			map[string]any{"credit": used})
 	}
-	if err := audit(ctx, tx, branchID, orderID, actor, "order.credit_used", map[string]any{"amount": used, "via": "desk"}); err != nil {
-		return err
-	}
-	return tellCreditSpent(ctx, tx, orderID, cust, used)
+	return audit(ctx, tx, branchID, orderID, actor, "order.credit_used", map[string]any{"amount": used, "via": "desk " + v.via()})
 }
 
 // creditLater marks a staff order the customer's balance is to pay once

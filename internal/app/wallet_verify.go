@@ -20,11 +20,20 @@ import (
 // into it (docs/REFUND_BALANCE_DESIGN.md §5.3, §6.3). These codes are kept
 // apart from the login codes, so a code told to the staff logs nobody in.
 
-// CreditVerify is a texted code: ID says which request, Code is what the
-// customer read out.
+// CreditVerify is the customer's say-so for the staff to use their store
+// balance: a texted code (ID says which request, Code is what the customer
+// read out), the six digits of their balance pay code (PayCode), or their
+// standing yes for orders the staff place for them (Auto)
+// (docs/BALANCE_FIRST_DESIGN.md §4.7, Q7, Q8). With a pay code or Auto the
+// staff say whose balance: a guest at the table (GuestID), a number (Phone),
+// or else the order's customer.
 type CreditVerify struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
+	ID      int64  `json:"id"`
+	Code    string `json:"code"`
+	PayCode string `json:"pay_code,omitempty"`
+	Auto    bool   `json:"auto,omitempty"`
+	Phone   string `json:"phone,omitempty"`
+	GuestID int64  `json:"guest_id,omitempty"`
 }
 
 // CreditCodeSent is what the staff see after asking for a code.
@@ -276,22 +285,16 @@ func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVeri
 		if o.Payment == "paid" || o.Acceptance == "rejected" || o.Acceptance == "cancelled" {
 			return ErrInvalidState("the order is already paid or closed")
 		}
-		cust, err := a.useCreditVerify(ctx, tx, o.ID, "spend", v)
-		if err != nil {
-			return err
-		}
-		used, err := useCredit(ctx, tx, o.ID, cust, o.Total, actor)
+		// a texted code, a pay code or the customer's standing yes; the
+		// customer hears of it (Q11)
+		used, err := a.staffCredit(ctx, tx, o.ID, v, o.Total, actor)
 		if err != nil {
 			return err
 		}
 		if used == 0 {
 			return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
 		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.credit_used", map[string]any{"amount": used}); err != nil {
-			return err
-		}
-		// the store used the balance on the customer's word: they hear of it (Q11)
-		if err := tellCreditSpent(ctx, tx, o.ID, cust, used); err != nil {
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.credit_used", map[string]any{"amount": used, "via": v.via()}); err != nil {
 			return err
 		}
 		// 余额待确认 is done (docs/BALANCE_FIRST_DESIGN.md §4.6)
