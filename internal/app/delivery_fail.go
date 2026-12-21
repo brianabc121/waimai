@@ -276,6 +276,53 @@ func (a *App) CustomerRedeliver(ctx context.Context, token string) (*Order, erro
 	return loadOrder(ctx, a.DB, id)
 }
 
+// loadCourierFails sets CourierFail on the failed deliveries an outside
+// courier brought back (§4.5): its last failed job, when no rider's task
+// failed.
+func loadCourierFails(ctx context.Context, q Querier, orders []*Order) error {
+	want := []int64{}
+	for _, o := range orders {
+		if o.FulfillmentStatus == "delivery_failed" && (o.Delivery == nil || o.Delivery.Status != "failed") {
+			want = append(want, o.ID)
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT ON (j.order_id) j.order_id, j.service, j.rider, j.fail_code, j.note, j.ended_at,
+			COALESCE(u.display_name, ''), j.fee, j.ended_at + make_interval(mins => b.fail_remind_minutes)
+		FROM courier_jobs j JOIN branches b ON b.id = j.branch_id LEFT JOIN users u ON u.id = j.ended_by
+		WHERE j.order_id = ANY($1) AND j.status = 'failed' ORDER BY j.order_id, j.id DESC`, want)
+	if err != nil {
+		return err
+	}
+	byID := map[int64]*CourierFailInfo{}
+	for rows.Next() {
+		var id int64
+		f := &CourierFailInfo{}
+		if err := rows.Scan(&id, &f.Service, &f.Rider, &f.Code, &f.Reason, &f.FailedAt, &f.FailedBy, &f.Fee, &f.RemindAt); err != nil {
+			rows.Close()
+			return err
+		}
+		byID[id] = f
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, o := range orders {
+		if f := byID[o.ID]; f != nil && slices.Contains(want, o.ID) {
+			o.CourierFail = f
+		}
+	}
+	return nil
+}
+
+// failCodeSQL is why the failed delivery o failed: its rider's, else the
+// outside courier's that brought it back last (§4.5).
+const failCodeSQL = `COALESCE(NULLIF((SELECT t.fail_code FROM delivery_tasks t WHERE t.order_id = o.id AND t.status = 'failed'), ''),
+	(SELECT j.fail_code FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'failed' ORDER BY j.id DESC LIMIT 1), '')`
+
 // ---- the customer's failed deliveries (§4.6, Q9) ----
 
 // FailRecord is how many of a customer's deliveries failed through their
@@ -349,9 +396,13 @@ func failRecords(ctx context.Context, q Querier, orders []*Order) error {
 
 // failRecordOf lists the failed deliveries of a customer by member or phone.
 func failRecordOf(ctx context.Context, q Querier, merchantID, memberID int64, phone string, except int64) (*FailRecord, error) {
-	rows, err := q.Query(ctx, `SELECT o.public_no, o.created_at, COALESCE(t.fail_code, ''), COALESCE(t.fail_reason, ''),
+	// why: the rider's, else the courier's that brought it back (§4.5)
+	rows, err := q.Query(ctx, `SELECT o.public_no, o.created_at, COALESCE(NULLIF(t.fail_code, ''), j.fail_code, ''),
+			COALESCE(NULLIF(t.fail_reason, ''), j.note, ''),
 			o.acceptance_status = 'cancelled', COALESCE(o.close_reason, ''), o.fail_kept, o.currency
 		FROM orders o LEFT JOIN delivery_tasks t ON t.order_id = o.id
+			LEFT JOIN LATERAL (SELECT x.fail_code, x.note FROM courier_jobs x WHERE x.order_id = o.id AND x.status = 'failed'
+				ORDER BY x.id DESC LIMIT 1) j ON true
 		WHERE `+failMine+` ORDER BY o.created_at DESC LIMIT 20`, merchantID, memberID, phone, except)
 	if err != nil {
 		return nil, err
@@ -425,10 +476,14 @@ type FailedOpen struct {
 }
 
 func failedOpen(ctx context.Context, q Querier, branchID int64) ([]FailedOpen, error) {
-	rows, err := q.Query(ctx, `SELECT o.id, o.public_no, COALESCE(t.fail_code, ''), t.failed_at, COALESCE(u.display_name, '')
-		FROM orders o LEFT JOIN delivery_tasks t ON t.order_id = o.id LEFT JOIN users u ON u.id = t.rider_id
+	// the rider who failed, or the outside courier that brought it back (§4.5)
+	rows, err := q.Query(ctx, `SELECT o.id, o.public_no, COALESCE(NULLIF(t.fail_code, ''), j.fail_code, ''),
+			COALESCE(t.failed_at, j.ended_at), COALESCE(u.display_name, j.service, '')
+		FROM orders o LEFT JOIN delivery_tasks t ON t.order_id = o.id AND t.status = 'failed' LEFT JOIN users u ON u.id = t.rider_id
+			LEFT JOIN LATERAL (SELECT x.fail_code, x.ended_at, x.service FROM courier_jobs x WHERE x.order_id = o.id AND x.status = 'failed'
+				ORDER BY x.id DESC LIMIT 1) j ON t.id IS NULL
 		WHERE o.branch_id=$1 AND o.acceptance_status = 'accepted' AND o.fulfillment_status = 'delivery_failed'
-		ORDER BY t.failed_at NULLS FIRST, o.id`, branchID)
+		ORDER BY COALESCE(t.failed_at, j.ended_at) NULLS FIRST, o.id`, branchID)
 	if err != nil {
 		return nil, err
 	}

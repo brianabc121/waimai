@@ -6,14 +6,14 @@
 import { computed, onScopeDispose, watch } from 'vue'
 import { t } from '../i18n'
 import { tones } from '../tones'
-import { minutesSince, overdue } from '../deliveryFail'
+import { failNow, minutesSince, overdue } from '../deliveryFail'
 import type { Order } from '../types'
 
 const props = defineProps<{ orders: Order[]; now: number; sound: boolean }>()
 const emit = defineEmits<{ go: [o: Order] }>()
 
 const late = computed(() => overdue(props.orders, props.now))
-const oldest = computed(() => Math.max(0, ...late.value.map(o => minutesSince(o.delivery?.failed_at, props.now))))
+const oldest = computed(() => Math.max(0, ...late.value.map(o => minutesSince(failNow(o)?.failed_at, props.now))))
 
 const AGAIN = 30 * 60000
 const chime = () => { if (props.sound) tones([[880, 0, 0.3, 0.25], [660, 0.3, 0.3, 0.25], [880, 0.6, 0.45, 0.25]]) }

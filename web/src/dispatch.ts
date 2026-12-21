@@ -222,10 +222,11 @@ extend({
   'dsp.cr.group': ['外部跑腿 · {s}', 'Courier · {s}'],
   'dsp.cr.group_meta': ['{n} 单 · 跑腿费 {fee}（只记录）', '{n} · fee {fee} (record only)'],
   'dsp.cr.delivered': ['已送达', 'Delivered'],
-  'dsp.cr.cancel': ['取消了', 'Cancelled'],
+  // the courier did not come for it or called it off (原来叫“取消了”; one that came back undelivered is 送失败带回, sb.cf.*)
+  'dsp.cr.cancel': ['没来取', "Didn't come"],
   'dsp.cr.delivered_q': ['{s} 已经把 {no} 送到了？', 'Has {s} delivered {no}?'],
-  'dsp.cr.cancel_q': ['{s} 取消了 {no}？单子回到中栏没派。跑腿费填多少（没收就填 0）：', '{s} cancelled {no}? It goes back to the middle. What did they charge (0 if nothing)?'],
-  'dsp.cr.cancel_q2': ['{s} 取消了 {no}？单子回到中栏没派。', '{s} cancelled {no}? It goes back to the middle.'],
+  'dsp.cr.cancel_q': ['{s} 没来取 {no}？单子回到中栏没派，顾客会收到“正在换人配送”。跑腿费填多少（没收就填 0）：', "{s} didn't come for {no}? It goes back to the middle and the customer is told another rider is coming. What did they charge (0 if nothing)?"],
+  'dsp.cr.cancel_q2': ['{s} 没来取 {no}？单子回到中栏没派，顾客会收到“正在换人配送”。', "{s} didn't come for {no}? It goes back to the middle and the customer is told another rider is coming."],
   'dsp.cr.cancel_back': ['跑腿先交的 {m} 退还给跑腿，订单变回未付。', 'The {m} the courier paid goes back to them; the order is unpaid again.'],
   'dsp.cr.track_link': ['跟踪', 'Track'],
   // the reconciliation (PS5)

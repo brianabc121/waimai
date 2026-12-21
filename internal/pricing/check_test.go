@@ -430,6 +430,12 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"SB-S1 两杯珍珠奶茶送失败，关闭前后应付不变", Input{
 			Lines: []Line{{Key: "tea", Amount: 33100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 38000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// SB-S7 (rules SB1, SB2, PS5, PS6): E 251.00 + 49.00 = 300.00 cash on delivery; the courier hands over
+		// 300.00, brings it back and has the 300.00 back, Jun takes 300.00 at the door: 300.00 all along, the
+		// courier's 90.00 no part of it.
+		{"SB-S7 E 交跑腿送失败带回，再派 Jun", Input{
+			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S8 (rule PS5, docs/DISPATCH_DESIGN.md §23): the platform, the rider and the link are typed, the fee
 		// left out: H 207.00 + 49.00 = 256.00 paid online costs the same with any courier, no fee or 60.00.
 		{"PS-S8 H 在线付清，交自己写的平台", Input{

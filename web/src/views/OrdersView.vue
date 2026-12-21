@@ -946,7 +946,7 @@ const guideCard = computed(() => {
                   <option :value="0">—</option>
                   <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
                 </select>
-                <button class="btn primary" @click="redeliver(selected)">{{ t('redeliver') }}</button>
+                <button class="btn primary" :disabled="!(redeliverTo || selected.delivery?.rider_id)" @click="redeliver(selected)">{{ t('redeliver') }}</button>
               </div>
               <button class="btn danger" style="align-self:flex-start" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
             </template>

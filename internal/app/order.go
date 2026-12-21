@@ -188,6 +188,22 @@ type DeliveryTask struct {
 	RemindAt   *time.Time `json:"remind_at,omitempty"`
 }
 
+// CourierFailInfo is what the store knows of an outside courier that came
+// back with the order: which platform and who came (as typed), why (one of
+// CourierFailCodes) and the words with it, when and who of the staff said
+// so, the courier's fee (reference only, PS5), and when the store is
+// reminded of it (§4.3).
+type CourierFailInfo struct {
+	Service  string     `json:"service,omitempty"`
+	Rider    string     `json:"rider,omitempty"`
+	Code     string     `json:"code"`
+	Reason   string     `json:"reason,omitempty"`
+	FailedAt *time.Time `json:"failed_at"`
+	FailedBy string     `json:"failed_by,omitempty"`
+	Fee      int64      `json:"fee,omitempty"`
+	RemindAt *time.Time `json:"remind_at,omitempty"`
+}
+
 type CashCollection struct {
 	ID              int64      `json:"id"`
 	OrderID         int64      `json:"order_id"`
@@ -367,16 +383,21 @@ type Order struct {
 	AdjApprovedBy string     `json:"adj_approved_by"`
 	AdjAt         *time.Time `json:"adj_at"`
 	// TableTags are the sitting's notes (children, birthday) for the kitchen.
-	TableTags   []string        `json:"table_tags"`
-	CreatedAt   time.Time       `json:"created_at"`
-	AcceptedAt  *time.Time      `json:"accepted_at"`
-	PackedAt    *time.Time      `json:"packed_at"`
-	HandedOffAt *time.Time      `json:"handed_off_at"`
-	CompletedAt *time.Time      `json:"completed_at"`
-	ClosedAt    *time.Time      `json:"closed_at"`
-	Items       []OrderItem     `json:"items"`
-	Delivery    *DeliveryTask   `json:"delivery"`
-	Cash        *CashCollection `json:"cash"`
+	TableTags   []string      `json:"table_tags"`
+	CreatedAt   time.Time     `json:"created_at"`
+	AcceptedAt  *time.Time    `json:"accepted_at"`
+	PackedAt    *time.Time    `json:"packed_at"`
+	HandedOffAt *time.Time    `json:"handed_off_at"`
+	CompletedAt *time.Time    `json:"completed_at"`
+	ClosedAt    *time.Time    `json:"closed_at"`
+	Items       []OrderItem   `json:"items"`
+	Delivery    *DeliveryTask `json:"delivery"`
+	// CourierFail is the outside courier that brought a failed delivery
+	// back ("送失败带回", docs/DELIVERY_FAIL_DESIGN.md §4.5): set while the
+	// order is a failed delivery and the failure is the courier's (no rider
+	// task failed: the rider's is in Delivery).
+	CourierFail *CourierFailInfo `json:"courier_fail,omitempty"`
+	Cash        *CashCollection  `json:"cash"`
 	// Aftersale is the customer's after-sales request, nil when there is none.
 	Aftersale *Aftersale `json:"aftersale"`
 	// Discounts lists the promotion and each coupon taken off.
@@ -691,6 +712,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		return nil, err
 	}
 
+	if err := loadCourierFails(ctx, q, orders); err != nil {
+		return nil, err
+	}
 	if err := attachTrips(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}

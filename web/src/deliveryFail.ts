@@ -132,6 +132,19 @@ extend({
   // the store's records
   'sb.d.record_kept': ['扣 {s}', 'kept {s}'],
   'sb.rc.kept': ['其中送失败扣下 {v}', 'Of which kept on failed deliveries: {v}'],
+  // an outside courier that brought it back (§4.5, mockup 05)
+  'sb.cf.btn': ['送失败带回', 'Brought back'],
+  'sb.cf.title': ['{s} 送失败带回', '{s} brought it back'],
+  'sb.cf.rider': ['骑手 {s}', 'Rider {s}'],
+  'sb.cf.money': ['跑腿先交的 {m} 退还给跑腿，订单变回未付。单子回中栏黄底，顾客收到“没能送到”。', 'The {m} the courier paid goes back to them and the order is unpaid again. It goes back to the middle in yellow, and the customer is told it could not be delivered.'],
+  'sb.cf.no_money': ['单子回中栏黄底，顾客收到“没能送到”。', 'It goes back to the middle in yellow, and the customer is told it could not be delivered.'],
+  'sb.cf.fee': ['跑腿费', 'Courier fee'],
+  'sb.cf.fee_hint': ['没收就填 0', '0 if they charged nothing'],
+  'sb.cf.go': ['确认带回', 'Confirm'],
+  'sb.cf.done': ['{no} 由 {s} 带回，已回到中栏', '{no} is back from {s}, in the middle column'],
+  'sb.d.courier': ['{s} 跑腿带回', 'Brought back by {s}'],
+  'sb.d.courier_by': ['{s} 跑腿带回 · 店员 {name} 记的', 'Brought back by {s} · noted by {name}'],
+  'sb.d.courier_fee': ['跑腿费 {s}', 'Courier fee {s}'],
 })
 
 // FAIL_CODES are the reasons a delivery fails, in the order they are offered.
@@ -190,7 +203,23 @@ export function waitedMinutes(d: DeliveryTask | null | undefined): number {
   return Number.isNaN(from) || Number.isNaN(to) ? 0 : Math.max(0, Math.round((to - from) / 60000))
 }
 
+// FailNow is the failure the store deals with now: the rider's, or the outside courier's that brought the order
+// back (§4.5; courier is then its platform): why with the words, when, who said so, when the store is reminded.
+export interface FailNow { code: string; reason: string; failed_at: string | null; remind_at: string | null; by: string; courier: string }
+export function failNow(o: Order): FailNow | null {
+  const d = o.delivery
+  if (d?.status === 'failed') {
+    return { code: d.fail_code ?? '', reason: d.fail_reason ?? '', failed_at: d.failed_at ?? null, remind_at: d.remind_at ?? null,
+      by: d.failed_by ?? '', courier: '' }
+  }
+  const c = o.courier_fail
+  return c ? { code: c.code, reason: c.reason ?? '', failed_at: c.failed_at, remind_at: c.remind_at ?? null, by: c.failed_by ?? '',
+    courier: c.service ?? '' } : null
+}
+
 // overdue are the failed deliveries the store has let lie past its reminder
 // (§4.3, Q6): nothing closes them by itself.
-export const overdue = (orders: Order[], now: number) => orders.filter(o =>
-  o.fulfillment_status === 'delivery_failed' && o.display_status !== 'cancelled' && !Number.isNaN(at(o.delivery?.remind_at)) && at(o.delivery!.remind_at) <= now)
+export const overdue = (orders: Order[], now: number) => orders.filter(o => {
+  const r = at(failNow(o)?.remind_at)
+  return o.fulfillment_status === 'delivery_failed' && o.display_status !== 'cancelled' && !Number.isNaN(r) && r <= now
+})

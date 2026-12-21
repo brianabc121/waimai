@@ -1094,17 +1094,27 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 			return ErrValidation("rider not found in this branch")
 		}
 		var prev int64
-		if err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev); err != nil {
+		err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev)
+		switch {
+		case isNoRows(err):
+			// an outside courier brought it back (docs/DELIVERY_FAIL_DESIGN.md
+			// §4.5): no rider had it, a new task starts
+			if _, err := tx.Exec(ctx, `INSERT INTO delivery_tasks (order_id, branch_id, rider_id) VALUES ($1,$2,$3)`,
+				o.ID, o.BranchID, riderID); err != nil {
+				return err
+			}
+		case err != nil:
 			return err
-		}
-		// a check of the ticket is the rider's who typed it before it left (§5.6)
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
+		default:
+			// a check of the ticket is the rider's who typed it before it left (§5.6)
+			if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
 			status='assigned', fail_reason='', assigned_at=now(), picked_up_at=NULL, arrived_at=NULL, seen_at=NULL,
 			checked_at=NULL, checked_by=NULL, wait_started_at=NULL, wait_minutes=0, calls=0, texts=0, fail_code='',
 			failed_at=NULL, failed_by=NULL, photo_later=false
 			WHERE order_id=$1`,
-			o.ID, riderID); err != nil {
-			return err
+				o.ID, riderID); err != nil {
+				return err
+			}
 		}
 		// what the customer said ("bring it again") is answered (§4.2); whose
 		// fault it was stays with the order (§4.6)
@@ -1126,11 +1136,13 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		if err := a.pushRider(ctx, tx, riderID, o.ID, "assigned"); err != nil {
 			return err
 		}
-		if prev != riderID {
+		riders := []int64{riderID}
+		if prev != 0 && prev != riderID {
 			if err := a.pushRider(ctx, tx, prev, o.ID, "reassigned"); err != nil {
 				return err
 			}
+			riders = append(riders, prev)
 		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID, prev}})
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 	})
 }

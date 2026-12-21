@@ -75,7 +75,7 @@ func (a *App) FailCloseQuote(ctx context.Context, u *User, orderID int64) (*Fail
 	var acceptance, fulfillment string
 	var waste int64
 	err := a.DB.QueryRow(ctx, `SELECT `+failPaidSQL+`, `+payTypeSQL+`, COALESCE(NULLIF(o.pay_method, ''), ''), o.delivery_fee,
-			COALESCE((SELECT t.fail_code FROM delivery_tasks t WHERE t.order_id = o.id), ''), o.fail_fault, o.branch_id,
+			`+failCodeSQL+`, o.fail_fault, o.branch_id,
 			o.acceptance_status, o.fulfillment_status,
 			EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_id = o.id),
 			COALESCE((SELECT -sum(m.amount) FROM stock_moves m WHERE m.order_id = o.id AND m.kind IN ('sale', 'sale_back')), 0)

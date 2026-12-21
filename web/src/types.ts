@@ -353,6 +353,13 @@ export interface DeliveryTask {
   // the door photo still on the rider's phone; when the store is reminded (§4.3)
   fail_code?: string; failed_at?: string | null; failed_by?: string; photo_later?: boolean; remind_at?: string | null
 }
+// an outside courier that came back with the order (docs/DELIVERY_FAIL_DESIGN.md §4.5): the platform and who came,
+// why (unreachable, refused, address, other) with the words, when and who of the staff said so, its fee (reference
+// only, PS5), when the store is reminded
+export interface CourierFail {
+  service?: string; rider?: string; code: string; reason?: string; failed_at: string | null; failed_by?: string; fee?: number
+  remind_at?: string | null
+}
 // an order found by its order number or the tail of it (docs/ORDER_NO_DESIGN.md §4.6)
 export interface OrderHit {
   id: number; order_no: string; public_no: string; kind: string; order_type: string; service_type: string
@@ -395,6 +402,9 @@ export interface Order {
   fail_fault?: '' | 'customer' | 'store'; redeliver_asked_at?: string | null; fail_record?: FailRecord
   // what the store kept of what was paid when it closed a failed delivery (SB3)
   fail_kept?: number
+  // the outside courier that brought a failed delivery back (docs/DELIVERY_FAIL_DESIGN.md §4.5): set while it is a
+  // failed delivery the courier's; the customer gets only why and when
+  courier_fail?: CourierFail
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
@@ -756,7 +766,7 @@ export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by
 // collect at the door as it left, cash of it in cash (§26); called off, the courier has it back.
 export interface CourierJob { id: number; order_id: number; service: string; rider: string; track_url: string; fee: number
   paid_in: boolean; cash: number
-  currency: string; status: 'active' | 'done' | 'cancelled'; note: string; created_at: string; ended_at: string | null }
+  currency: string; status: 'active' | 'done' | 'cancelled' | 'failed'; fail_code?: string; note: string; created_at: string; ended_at: string | null }
 // Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).
 export interface NearOrder { with: number; no: string; zone: boolean; m: number }
 // How busy the store says it is: 0 quiet … 3 very busy, and the minutes each adds.
