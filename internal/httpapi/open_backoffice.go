@@ -149,15 +149,20 @@ var keyMoneyParts = []string{
 }
 
 var keyMoneyRoutes = map[string]bool{
-	"POST /api/v1/merchant/orders/:id/overpaid-refunds":                    true,
-	"POST /api/v1/merchant/branches/:bid/parcel/claims/:id/decide":         true,
-	"POST /api/v1/merchant/orders/:id/adjust-preview":                      true,
-	"PUT /api/v1/merchant/orders/:id/adjust":                               true,
-	"PUT /api/v1/merchant/orders/:id/payment":                              true,
-	"POST /api/v1/merchant/orders/:id/aftersale":                           true,
-	"POST /api/v1/merchant/orders/:id/close-failed":                        true,
-	"POST /api/v1/merchant/orders/:id/credit":                              true,
-	"POST /api/v1/merchant/orders/:id/credit-code":                         true,
+	"POST /api/v1/merchant/orders/:id/overpaid-refunds":            true,
+	"POST /api/v1/merchant/branches/:bid/parcel/claims/:id/decide": true,
+	"POST /api/v1/merchant/orders/:id/adjust-preview":              true,
+	"PUT /api/v1/merchant/orders/:id/adjust":                       true,
+	"PUT /api/v1/merchant/orders/:id/payment":                      true,
+	"POST /api/v1/merchant/orders/:id/aftersale":                   true,
+	"POST /api/v1/merchant/orders/:id/close-failed":                true,
+	"POST /api/v1/merchant/orders/:id/credit":                      true,
+	"POST /api/v1/merchant/orders/:id/credit-code":                 true,
+	// a customer's store balance at the desk and the table: looked up, a
+	// code texted to spend it (docs/BALANCE_FIRST_DESIGN.md Q2, Q3)
+	"GET /api/v1/merchant/branches/:bid/customer-balance":                  true,
+	"POST /api/v1/merchant/branches/:bid/credit-code":                      true,
+	"GET /api/v1/merchant/table-sessions/:id/credit-guests":                true,
 	"POST /api/v1/merchant/order-items/:id/void":                           true,
 	"POST /api/v1/merchant/order-items/:id/void-quote":                     true,
 	"POST /api/v1/merchant/bill-items/:id/:action":                         true,
@@ -200,7 +205,7 @@ var keyMoneyRoutes = map[string]bool{
 // these present and not null is money (§6.6). A table's checkout without a
 // discount takes the guests' payment: the table's people do that.
 var keyMoneyFields = map[string][]string{
-	"POST /api/v1/merchant/branches/:bid/staff-orders":                   {"adjust"},
+	"POST /api/v1/merchant/branches/:bid/staff-orders":                   {"adjust", "credit"},
 	"POST /api/v1/merchant/table-sessions/:id/close":                     {"adjust"},
 	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/hand-over": {"adjust"},
 	"POST /api/v1/merchant/branches/:bid/stock/receipts":                 {"pay", "staff_request_id"},

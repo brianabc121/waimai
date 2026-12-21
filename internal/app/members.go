@@ -448,6 +448,17 @@ type StaffOrderInput struct {
 	// CashTender is what the customer says they will pay the rider with
 	// (docs/CASH_CHANGE_DESIGN.md §5.3, Q13): a delivery paid at the door only.
 	CashTender *int64 `json:"cash_tender"`
+	// Credit pays the order from the store balance of the customer whose
+	// texted code it carries, as it is placed (付款时优先用余额 Q3,
+	// docs/BALANCE_FIRST_DESIGN.md §4.6): as much as the balance holds, up to
+	// the total; the rest is paid at the door or counter, so what the rider
+	// collects is right from the start. CreditExpected is what the staff saw
+	// it would pay. Not with Pay.
+	Credit         *CreditVerify `json:"credit"`
+	CreditExpected *int64        `json:"credit_expected"`
+	// CreditLater places it with the balance to pay once the customer reads
+	// out the code (余额待确认); Credit then names the code sent, if any.
+	CreditLater bool `json:"credit_later"`
 }
 
 // HasAdjust says whether the order comes with a discount at checkout.
@@ -509,6 +520,12 @@ func (in *StaffOrderInput) check() error {
 	}
 	if len([]rune(in.Note)) > 300 || len([]rune(in.StaffNote)) > 300 {
 		return ErrValidation("text too long")
+	}
+	if (in.Credit != nil || in.CreditLater) && in.Pay != nil {
+		return ErrValidation("the store balance pays first and the rest at the door or counter: not with a payment made online")
+	}
+	if in.Credit != nil && !in.CreditLater && (in.Credit.ID <= 0 || in.Credit.Code == "") {
+		return ErrValidation("the code texted to the customer is needed")
 	}
 	return nil
 }
@@ -719,9 +736,6 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 				return err
 			}
 		}
-		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
-			return err
-		}
 		var batchID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq) VALUES ($1, 1) RETURNING id`,
 			orderID).Scan(&batchID); err != nil {
@@ -747,6 +761,25 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		}
 		// the amounts with the discount at checkout, the promotion's row, each line's share
 		if err := saveMoney(ctx, tx, b, orderID, quotePriced(cur, lineIDs), false); err != nil {
+			return err
+		}
+		// the store balance first (Q1, Q3): in the same transaction, before
+		// what the customer pays the rider with is checked against the rest
+		switch {
+		case in.CreditLater:
+			var codeID int64
+			if in.Credit != nil {
+				codeID = in.Credit.ID
+			}
+			if err := creditLater(ctx, tx, b.ID, orderID, phone, codeID); err != nil {
+				return err
+			}
+		case in.Credit != nil:
+			if err := a.deskCredit(ctx, tx, b.ID, orderID, *in.Credit, in.CreditExpected, actor); err != nil {
+				return err
+			}
+		}
+		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, b.ID, orderID, actor, "order.placed_by_staff",

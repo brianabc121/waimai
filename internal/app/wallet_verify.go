@@ -67,7 +67,7 @@ func storeCodeAllowed(ctx context.Context, tx pgx.Tx, branchID int64, phone stri
 	}
 	const ofStore = ` FROM wallet_verifications v LEFT JOIN customer_packs p ON p.id = v.pack_id LEFT JOIN topups t ON t.id = v.topup_id
 		LEFT JOIN orders o ON o.id = v.order_id
-		WHERE v.consumed_at IS NULL AND COALESCE(p.branch_id, t.branch_id, o.branch_id) = $1`
+		WHERE v.consumed_at IS NULL AND COALESCE(v.branch_id, p.branch_id, t.branch_id, o.branch_id) = $1`
 	var recent bool
 	var today, hour int
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(v.created_at > now() - make_interval(secs => $3)), false), count(*)`+ofStore+`
@@ -204,14 +204,20 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 
 // useCreditVerify checks a texted code for the order (the order row locked)
 // and returns the customer whose balance it names. A refund opens the
-// customer's account if they have none yet; spending needs one.
+// customer's account if they have none yet; spending needs one. To spend, a
+// code the delivery desk sent before the order was placed (desk_spend, of
+// the order's store, not used yet) does too, and is tied to the order
+// (docs/BALANCE_FIRST_DESIGN.md §4.6: the code is not sent again).
 func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, purpose string, v CreditVerify) (int64, error) {
 	bad := Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the code is wrong or expired")
 	var phone string
 	var hash []byte
 	var attempts int
-	err := tx.QueryRow(ctx, `SELECT phone, code_hash, attempts FROM wallet_verifications WHERE id=$1 AND order_id=$2
-		AND purpose=$3 AND consumed_at IS NULL AND expires_at > now()`, v.ID, orderID, purpose).
+	err := tx.QueryRow(ctx, `SELECT v.phone, v.code_hash, v.attempts FROM wallet_verifications v WHERE v.id=$1
+		AND (v.order_id=$2 AND v.purpose=$3
+			OR $3 = 'spend' AND v.purpose = 'desk_spend' AND v.order_id IS NULL
+				AND v.branch_id = (SELECT o.branch_id FROM orders o WHERE o.id = $2))
+		AND v.consumed_at IS NULL AND v.expires_at > now()`, v.ID, orderID, purpose).
 		Scan(&phone, &hash, &attempts)
 	if isNoRows(err) {
 		return 0, bad
@@ -230,8 +236,8 @@ func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, pur
 		}
 		return 0, bad
 	}
-	tag, err := tx.Exec(ctx, `UPDATE wallet_verifications SET consumed_at=now() WHERE id=$1 AND consumed_at IS NULL
-		AND attempts < $2`, v.ID, otpMaxAttempts)
+	tag, err := tx.Exec(ctx, `UPDATE wallet_verifications SET consumed_at=now(), order_id=$3 WHERE id=$1 AND consumed_at IS NULL
+		AND attempts < $2`, v.ID, otpMaxAttempts, orderID)
 	if err != nil {
 		return 0, err
 	}
@@ -286,6 +292,10 @@ func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVeri
 		}
 		// the store used the balance on the customer's word: they hear of it (Q11)
 		if err := tellCreditSpent(ctx, tx, o.ID, cust, used); err != nil {
+			return err
+		}
+		// 余额待确认 is done (docs/BALANCE_FIRST_DESIGN.md §4.6)
+		if _, err := tx.Exec(ctx, `UPDATE orders SET credit_wanted=0 WHERE id=$1 AND credit_wanted > 0`, o.ID); err != nil {
 			return err
 		}
 		if err := idemSave(ctx, tx, scope, idemKey, true); err != nil {

@@ -16,7 +16,7 @@ func readyPack(t *testing.T, o *app.Order, actor app.Actor) *app.Order {
 	a, ctx := testApp, context.Background()
 	var err error
 	for _, it := range o.Items {
-		if it.PrepStatus != "ready" && it.PrepStatus != "voided" {
+		if it.PrepStatus != "ready" && it.PrepStatus != "voided" && it.PrepStatus != "cancelled" {
 			o, err = a.SetItemStatus(ctx, o.ID, it.ID, "ready", actor)
 			noErr(t, err)
 		}
