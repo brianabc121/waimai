@@ -511,12 +511,6 @@ func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, ke
 // rejected or cancelled. The books are locked first, all at once in one
 // order, so two of these never wait on each other.
 func stockGiveBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
-	return stockBackOrder(ctx, tx, orderID, "", actor)
-}
-
-// stockBackOrder gives back all that an order still holds out, into stock
-// (waste "") or out again as waste of that kind.
-func stockBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, waste string, actor Actor) error {
 	type held struct {
 		line         *int64
 		branch, item int64
@@ -554,18 +548,6 @@ func stockBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, waste string,
 		}
 		// what the order itself took (a bag): all of it comes back
 		order := orderID
-		if waste != "" {
-			// and goes out again as waste, the book as it was
-			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: "sale_back", qty: h.qty, amount: h.amt,
-				orderID: &order, userID: user, note: "takeout", idem: fmt.Sprintf("back:fail:%d:x%d", orderID, h.item)}); err != nil {
-				return err
-			}
-			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: waste, qty: -h.qty, amount: -h.amt,
-				orderID: &order, userID: user, note: "takeout", idem: fmt.Sprintf("waste:fail:%d:x%d", orderID, h.item)}); err != nil {
-				return err
-			}
-			continue
-		}
 		l := levels[h.item]
 		var adj int64
 		l.Level, adj = stock.In(l.Level, h.qty, h.amt, false)
@@ -582,11 +564,7 @@ func stockBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, waste string,
 		}
 	}
 	for _, id := range lines {
-		key := fmt.Sprintf("close:%d", id)
-		if waste != "" {
-			key = fmt.Sprintf("fail:%d", id)
-		}
-		if err := stockGiveBack(ctx, tx, id, 1, 1, key, waste, nil, actor); err != nil {
+		if err := stockGiveBack(ctx, tx, id, 1, 1, fmt.Sprintf("close:%d", id), "", nil, actor); err != nil {
 			return err
 		}
 	}

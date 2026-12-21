@@ -149,8 +149,10 @@ func stockFailBack(ctx context.Context, tx pgx.Tx, branchID, orderID int64, back
 		}
 	}
 	if !wasted {
+		// all came back: the bag is all the order still holds out, back as a
+		// cancelled order's
 		if extras {
-			if err := failExtras(ctx, tx, orderID, nil, actor); err != nil {
+			if err := stockGiveBackOrder(ctx, tx, orderID, actor); err != nil {
 				return 0, "", 0, err
 			}
 		}
@@ -195,7 +197,7 @@ func stockFailBack(ctx context.Context, tx pgx.Tx, branchID, orderID int64, back
 		}
 	}
 	if extras {
-		if err := failExtras(ctx, tx, orderID, &doc, actor); err != nil {
+		if err := failExtras(ctx, tx, orderID, doc, actor); err != nil {
 			return 0, "", 0, err
 		}
 	}
@@ -234,9 +236,8 @@ func stockFailBack(ctx context.Context, tx pgx.Tx, branchID, orderID int64, back
 }
 
 // failExtras wastes what the order itself took (a bag) on the waste doc: it
-// comes back and goes out again, the book as it was. With no doc (all came
-// back) it only comes back.
-func failExtras(ctx context.Context, tx pgx.Tx, orderID int64, doc *int64, actor Actor) error {
+// comes back and goes out again, the book as it was.
+func failExtras(ctx context.Context, tx pgx.Tx, orderID, doc int64, actor Actor) error {
 	type held struct{ branch, item, qty, amt int64 }
 	var hs []held
 	if err := rowsEach(ctx, tx, `SELECT branch_id, stock_item_id, -sum(qty), -sum(amount) FROM stock_moves
@@ -263,11 +264,8 @@ func failExtras(ctx context.Context, tx pgx.Tx, orderID int64, doc *int64, actor
 			orderID: &order, userID: user, note: "takeout", idem: fmt.Sprintf("back:fail:%d:x%d", orderID, h.item)}); err != nil {
 			return err
 		}
-		if doc == nil {
-			continue
-		}
 		if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: "fail_waste", qty: -h.qty, amount: -h.amt,
-			orderID: &order, docID: doc, userID: user, note: "takeout", idem: fmt.Sprintf("waste:fail:%d:x%d", orderID, h.item)}); err != nil {
+			orderID: &order, docID: &doc, userID: user, note: "takeout", idem: fmt.Sprintf("waste:fail:%d:x%d", orderID, h.item)}); err != nil {
 			return err
 		}
 	}
