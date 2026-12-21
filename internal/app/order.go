@@ -1130,6 +1130,23 @@ func (a *App) OrderByToken(ctx context.Context, token string) (*Order, error) {
 // closeOrder is shared by reject, cancel and timeout: it releases stock, marks
 // items and the delivery task cancelled and records the reason.
 func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status, reason string, actor Actor) error {
+	// an outside courier on the way with it that handed over the money as
+	// it left has it back (docs/DISPATCH_DESIGN.md §26): closed as an order
+	// not paid
+	var paidBack bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM courier_jobs WHERE order_id=$1 AND status='active' AND paid_in)`,
+		o.ID).Scan(&paidBack); err != nil {
+		return err
+	}
+	if paidBack {
+		if err := courierPaysBack(ctx, tx, o.ID, actor); err != nil {
+			return err
+		}
+		o.Payment = "unpaid"
+		if err := tx.QueryRow(ctx, `SELECT total FROM orders WHERE id=$1`, o.ID).Scan(&o.Total); err != nil {
+			return err
+		}
+	}
 	if err := stockGiveBackOrder(ctx, tx, o.ID, actor); err != nil {
 		return err
 	}
@@ -1195,6 +1212,9 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 	detail := map[string]any{"reason": reason, "from": o.Acceptance}
 	if courier.RowsAffected() > 0 {
 		detail["courier_cancelled"] = true
+	}
+	if paidBack {
+		detail["courier_paid_back"] = true
 	}
 	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order."+status, detail); err != nil {
 		return err

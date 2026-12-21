@@ -745,7 +745,8 @@ func deliverInput(collected int64, pay *PayInput) error {
 // they took at the door, under the rider's name whoever taps it: the rider
 // at the door, or the desk for a rider back at the store (dispatch PS2).
 // Only the rider at the door leaves where they handed it over. An outside
-// courier (no task, no rider: PS6) takes no cash at all.
+// courier (no task, no rider: PS6) handed the store what was due at the door
+// when it left with the order (HandToCourier); nothing is taken now.
 func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID, collected int64, pay *PayInput, actor Actor) error {
 	if taskID != 0 {
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
@@ -805,11 +806,16 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		// order of nothing, the amount to pay set to 0): delivered paid,
 		// nothing taken (PS6, review 4985cb9 C-3)
 		paid, collected = "paid", 0
-	} else if o.Payment == "unpaid" {
-		if riderID == 0 {
-			// a courier collects nothing for the store (PS5)
-			return errNotPaid
+	} else if o.Payment == "unpaid" && riderID == 0 {
+		// Something came to be collected after the courier left with it (a
+		// new address typed with a fee, GZ9): the courier hands that over
+		// too, as at the counter (PS6)
+		var err error
+		if collected, err = courierPays(ctx, tx, o.ID, due, prepaid, actor); err != nil {
+			return err
 		}
+		due, paid = collected, "paid"
+	} else if o.Payment == "unpaid" {
 		if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, o.ID); err != nil {
 			return err
 		}

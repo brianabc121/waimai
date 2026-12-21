@@ -326,9 +326,10 @@ func TestRiderFloatOverHTTP(t *testing.T) {
 }
 
 // An outside courier and how busy the store is over HTTP
-// (docs/DISPATCH_DESIGN.md §20, PS5–PS7): the order desk hands over, only
-// an order with nothing to collect at the door; the busy level is the
-// desk's, its minutes the owner's; a key never writes a courier down.
+// (docs/DISPATCH_DESIGN.md §20, §26, PS5–PS7): the order desk hands over
+// any packed delivery, cash on delivery too (the courier takes it for the
+// store); the busy level is the desk's, its minutes the owner's; a key never
+// writes a courier down.
 func TestCourierOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -370,7 +371,6 @@ func TestCourierOverHTTP(t *testing.T) {
 		}
 		return m
 	}
-	desk.want(409, "NOT_PAID", "POST", url(unpaid, ""), with(unpaid))
 	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": " ", "check_digits": ticketTail(a, ctx, paid)})
 	o := desk.want(200, "", "POST", url(paid, ""), with(paid))
 	if o["fulfillment_status"] != "out_for_delivery" {
@@ -390,6 +390,36 @@ func TestCourierOverHTTP(t *testing.T) {
 	}
 	// a courier gone: the order was delivered; another tap of cancel says so
 	desk.want(409, "NO_COURIER", "POST", url(paid, "/cancel"), map[string]any{"fee": 0})
+
+	// cash on delivery goes with a courier too, who hands the store the money
+	// as it leaves (PS5, PS6, brian 2026-12-21); the desk sends what it showed
+	uo, err := a.GetOrder(ctx, unpaid)
+	if err != nil || uo.Due <= 0 || uo.PaymentStatus != "unpaid" {
+		t.Fatalf("cash on delivery: %v due %d %s", err, uo.Due, uo.PaymentStatus)
+	}
+	due := uo.Due
+	if uo.CashDue != nil {
+		due = *uo.CashDue
+	}
+	withDue := func(d int64) map[string]any {
+		m := with(unpaid)
+		m["due"] = d
+		return m
+	}
+	desk.want(409, "AMOUNT_CHANGED", "POST", url(unpaid, ""), withDue(due-100))
+	o = desk.want(200, "", "POST", url(unpaid, ""), withDue(due))
+	if o["fulfillment_status"] != "out_for_delivery" || o["payment_status"] != "paid" || o["pay_type"] != "cash" {
+		t.Fatalf("cash on delivery handed %v %v %v", o["fulfillment_status"], o["payment_status"], o["pay_type"])
+	}
+	b = desk.want(200, "", "GET", board, nil)
+	if j, _ := b["couriers"].(map[string]any)[fmt.Sprint(unpaid)].(map[string]any); j == nil || j["paid_in"] != true ||
+		j["cash"].(float64) != float64(due) {
+		t.Fatalf("the courier paid in: %v", b["couriers"])
+	}
+	o = desk.want(200, "", "POST", url(unpaid, "/done"), nil)
+	if o["fulfillment_status"] != "delivered" || o["payment_status"] != "paid" {
+		t.Fatalf("cash on delivery done %v %v", o["fulfillment_status"], o["payment_status"])
+	}
 
 	// how busy: the desk says so, the owner sets the minutes
 	busy := fmt.Sprintf("/merchant/branches/%d/dispatch/busy", f.branchID)

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// Sending an order with an outside courier (docs/DISPATCH_DESIGN.md §20, §23; PRICING_CHECK.md PS5): the staff
-// book it in the courier's app and write down here the platform's name (any: no list, the platforms differ by
-// country), who came for the bag and the tracking link; the fee may be left out. Only an order with nothing to
-// collect at the door goes, one at a time; the fee is kept for reference and is no part of any total.
+// Sending an order with an outside courier (docs/DISPATCH_DESIGN.md §20, §23, §26; PRICING_CHECK.md PS5, PS6):
+// the staff book it in the courier's app and write down here the platform's name (any: no list, the platforms
+// differ by country), who came for the bag and the tracking link; the fee may be left out. Any packed order
+// without a rider of the store goes, one at a time, cash on delivery too: the courier hands the store what is to
+// collect at the door as it leaves (brian 2026-12-21), the card says how much, and the order is paid (cash). The
+// fee is kept for reference and is no part of any total.
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../api'
 import { money, t, toMinor } from '../i18n'
@@ -19,16 +21,14 @@ import { checkText, isCheckError } from '../handoffStaff'
 const props = defineProps<{ orders: Order[]; currency: string; check?: boolean; names?: string[] }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
 
-// nothing to collect at the door: paid, or the balance paid it all (PS5)
-const nothingDue = (o: Order) => o.payment_status === 'paid' || (o.due ?? 0) <= 0
-const unpaid = computed(() => props.orders.filter(o => !nothingDue(o)))
-// what is left is less than the smallest cash: the board shows it taken to 0 in cash (LQ4), yet it is not
-// paid, and a courier takes nothing (PS5, review 4985cb9 C-4): say how much
-const short = computed(() => unpaid.value.filter(o => o.cash_due === 0))
-const owing = computed(() => unpaid.value.filter(o => o.cash_due !== 0))
-const withRider = computed(() => props.orders.filter(o => nothingDue(o) && !!o.delivery))
-const ok = computed(() => props.orders.filter(o => nothingDue(o) && !o.delivery))
+// a rider of the store has it: take it back first (HAS_RIDER); any other goes, whatever is to collect (PS5)
+const withRider = computed(() => props.orders.filter(o => !!o.delivery))
+const ok = computed(() => props.orders.filter(o => !o.delivery))
 const order = computed(() => ok.value.length === 1 ? ok.value[0] : null)
+// what the courier hands the store as it leaves and collects at the door, in cash as the board shows it (PS1,
+// LQ4); 0: paid
+const doorDue = (o: Order) => o.payment_status === 'paid' ? 0 : Math.max(0, o.cash_due ?? o.due ?? 0)
+const paidUp = (o: Order) => o.payment_status === 'paid' || (o.due ?? 0) <= 0
 
 const service = ref('')
 const rider = ref('')
@@ -46,9 +46,10 @@ const digits = ref('')
 const row = ref<InstanceType<typeof HandoffCheckRow> | null>(null)
 const ready = computed(() => !!order.value && !!name.value && (!props.check || digits.value.length === 3))
 
-// what the courier's app asks for: where, which door, who and their number
+// what the courier's app asks for: where, which door, who and their number, and the cash to take at the door
 const forCourier = (o: Order) => [addrText(o), o.address_unit ? `${t('of.address_unit')} ${o.address_unit}` : '', o.address_note,
-  [o.customer_name, o.contact_phone || o.customer_phone].filter(Boolean).join(' ')].filter(Boolean).join('\n')
+  [o.customer_name, o.contact_phone || o.customer_phone].filter(Boolean).join(' '),
+  paidUp(o) ? '' : t('dsp.cr.collect', { s: money(doorDue(o), o.currency) })].filter(Boolean).join('\n')
 async function copy() {
   if (!order.value) return
   try { await navigator.clipboard.writeText(forCourier(order.value)); copied.value = true } catch { copied.value = false }
@@ -63,12 +64,13 @@ async function send() {
   if (url && !/^https?:\/\//.test(url)) { error.value = t('dsp.cr.bad_url'); return }
   busy.value = true; error.value = ''
   try {
+    // due: what the card showed the courier hands over; another amount now is said, not recorded (LQ3)
     await post(`/merchant/orders/${o.id}/courier`, { service: name.value, rider: rider.value.trim(), track_url: url, fee: feeMinor.value,
-      ...(digits.value ? { check_digits: digits.value } : {}) })
+      due: doorDue(o), ...(digits.value ? { check_digits: digits.value } : {}) })
     emit('done', t('dsp.cr.sent', { no: o.public_no, s: name.value }))
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CHECK_WRONG') { row.value?.wrong(checkText(e)); return }
-    error.value = e instanceof ApiError && e.code === 'NOT_PAID' ? t('dsp.cr.unpaid', { nos: o.public_no })
+    error.value = e instanceof ApiError && e.code === 'AMOUNT_CHANGED' ? t('dsp.bk.changed', { no: o.public_no })
       : isCheckError(e) ? checkText(e) : (e as Error).message
   } finally { busy.value = false }
 }
@@ -95,7 +97,9 @@ async function send() {
         <div class="cr-card">
           <div><ZoneTag v-if="order.zone_name" class="d-zone" :name="order.zone_name" :color="order.zone_color" /> <b>{{ order.address_line }}</b><template v-if="order.address_unit"> · {{ t('of.address_unit') }} {{ order.address_unit }}</template></div>
           <div class="muted small">{{ order.customer_name }} · {{ shopPhone(order.contact_phone || order.customer_phone) }} ·
-            <span class="d-paid">{{ t('dsp.paid') }}</span></div>
+            <span v-if="paidUp(order)" class="d-paid">{{ t('dsp.paid') }}</span>
+            <span v-else class="d-due" data-testid="dp-courier-due">{{ t('dsp.cr.pay_first', { s: money(doorDue(order), order.currency) }) }}</span></div>
+          <div v-if="!paidUp(order)" class="cr-pay muted small">{{ t('dsp.cr.pay_hint') }}</div>
           <button type="button" class="lnk" data-testid="dp-courier-copy" @click="copy">{{ copied ? t('dsp.cr.copied') : t('dsp.cr.copy') }}</button>
         </div>
         <HandoffCheckRow v-if="check" ref="row" :order="{ order_id: order.id, public_no: order.public_no }" :head="t('hc.sh.cr')" :sub="t('hc.sh.cr_sub')"
@@ -103,9 +107,7 @@ async function send() {
       </template>
       <p v-else-if="ok.length > 1" class="d-alert warn" data-testid="dp-courier-one">{{ t('dsp.cr.one') }}</p>
 
-      <!-- why the other picked orders cannot go: one line each -->
-      <p v-if="owing.length" class="d-alert warn" data-testid="dp-courier-unpaid">{{ t('dsp.cr.unpaid', { nos: owing.map(o => o.public_no).join('、') }) }}</p>
-      <p v-for="o in short" :key="o.id" class="d-alert warn" data-testid="dp-courier-short">{{ t('dsp.cr.short', { no: o.public_no, s: money(o.due ?? 0, o.currency) }) }}</p>
+      <!-- why the other picked orders cannot go -->
       <p v-if="withRider.length" class="d-alert warn">{{ t('dsp.cr.has_rider', { nos: withRider.map(o => o.public_no).join('、') }) }}</p>
 
       <div class="row">
@@ -134,6 +136,8 @@ label .input.fee { max-width: 160px; }
 .cr-card { border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; display: grid; gap: 4px; font-size: 13.5px; }
 .d-zone { font-size: 11px; font-weight: 800; padding: 0 5px; }
 .d-paid { font-size: 11.5px; font-weight: 700; color: #1d7a46; background: #e3f4ea; border-radius: 9px; padding: 0 7px; white-space: nowrap; }
+.cr-pay { margin-top: -2px; }
+.d-due { font-size: 11.5px; font-weight: 700; color: #7a5200; background: #fff4d6; border-radius: 9px; padding: 0 7px; white-space: nowrap; }
 .lnk { justify-self: start; background: none; border: 0; padding: 0; color: var(--d-blue, #2f5f8a); font: inherit; font-size: 12.5px; cursor: pointer; }
 .d-alert.warn { margin: 0; background: #fff4d6; color: #7a5200; border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
 </style>
