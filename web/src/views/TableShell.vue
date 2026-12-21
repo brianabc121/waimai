@@ -21,7 +21,7 @@ import { cart as deliveryCart, linePrice, type CartLine } from '../cart'
 import { cartSums } from '../cartSums'
 import { keepGet, keepSet } from '../keep'
 import { hasChoices } from '../notes'
-import type { BatchLine, Bill, Item, Order, Storefront, StoreTheme, TableAccess } from '../types'
+import type { BatchLine, Bill, Item, Order, Storefront, StoreTheme, TableAccess, TableCredit } from '../types'
 import { loadCustomer } from '../customer'
 import { customerMemoryStale } from '../customerMemory'
 import { themeVars } from '../theme'
@@ -46,6 +46,9 @@ type Phase = 'loading' | 'ready' | 'idle' | 'not_open' | 'closed' | 'bad_code' |
 const phase = ref<Phase>('loading')
 const access = ref<TableAccess | null>(null)
 const bill = ref<Bill | null>(null)
+// the store balance of the guest signed in on this phone (null on a tablet,
+// docs/BALANCE_FIRST_DESIGN.md §4.4)
+const credit = ref<TableCredit | null>(null)
 const store = ref<Storefront | null>(null)
 const view = ref<'menu' | 'bill'>('menu')
 const busy = ref(false)
@@ -105,8 +108,9 @@ async function refresh() {
       await post('/table-sessions/exchange', { code: props.code })
       entered = true
     }
-    const r = await get<{ access: TableAccess; bill: Bill | null }>('/table-sessions/current' + via)
+    const r = await get<{ access: TableAccess; bill: Bill | null; credit?: TableCredit | null }>('/table-sessions/current' + via)
     access.value = r.access
+    credit.value = r.credit ?? null
     if (r.bill?.session_id !== bill.value?.session_id) { view.value = 'menu'; notice.value = ''; error.value = '' } // a new sitting
     if (!bill.value || !r.bill || r.bill.session_id !== bill.value.session_id || r.bill.order.version >= bill.value.order.version) bill.value = r.bill
     document.title = `${r.access.store_name} · ${r.access.table_name}`
@@ -235,6 +239,14 @@ async function submit(lines: BatchLine[], expectedTotal: number, key: string, no
   } finally { busy.value = false }
 }
 
+// The guest pays what the bill still has to pay from their store balance
+// (Q4, Q5): the amount they saw goes with it, CREDIT_CHANGED when it is no
+// longer what the balance pays. The bill and the balance come back.
+async function payCredit(expected: number, key: string) {
+  const r = await post<{ bill: Bill; credit: TableCredit }>('/table-sessions/current/credit', { expected }, { 'Idempotency-Key': key })
+  bill.value = r.bill; credit.value = r.credit
+}
+
 // ---- what the template is given (themes/sdk/shell.ts) ----
 
 const ui = reactive<ShellUi>({ cart: false, deals: false, outlets: false, addresses: false, account: false, report: false, toast: '', dish: null, choose: null })
@@ -248,7 +260,7 @@ function add(id: number) {
 const no = computed(() => false)
 const table: ShellTable = {
   ipad, get name() { return access.value?.table_name ?? '' },
-  bill, view, online, busy, error, notice,
+  bill, view, online, busy, error, notice, credit, payCredit, reload: refreshNow,
   sent: computed(() => bill.value?.order.items.filter(i => i.prep_status !== 'cancelled').reduce((n, i) => n + i.qty, 0) ?? 0),
   get lines() { return round.lines },
   orderNotes, tagIds, setTags: ids => { round.tags = ids },

@@ -1,0 +1,219 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/brianabc121/waimai/internal/pricing"
+	"github.com/jackc/pgx/v5"
+)
+
+// Closing a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §4.4, §8, rules
+// SB3–SB5): why, whose fault, and for the customer's fault what the store
+// keeps of what was paid. The order is cancelled; what it kept is its
+// takings, and what it held of the stock went out as 送失败损耗.
+
+// CloseCodes are why a failed delivery is closed: cannot reach the
+// customer, refused, a wrong address, the customer no longer wants it (the
+// customer's fault); the vehicle, too late (the store's); another reason,
+// either.
+var CloseCodes = []string{"unreachable", "refused", "address", "gone", "vehicle", "late", "other"}
+
+// closeFault is whose fault a reason to close is taken to be: "" for other,
+// which the staff choose.
+func closeFault(code string) string {
+	switch code {
+	case "unreachable", "refused", "address", "gone":
+		return "customer"
+	case "vehicle", "late":
+		return "store"
+	}
+	return ""
+}
+
+// CloseFailInput is how the staff close a failed delivery. Reason is the
+// words for other. Kept is what is kept of what was paid (the customer's
+// fault only); ExpectPaid what the dialog showed as paid: when it changed
+// meanwhile nothing is done (AMOUNT_CHANGED).
+type CloseFailInput struct {
+	Code       string `json:"code"`
+	Reason     string `json:"reason"`
+	Fault      string `json:"fault"`
+	Kept       int64  `json:"kept"`
+	ExpectPaid *int64 `json:"expect_paid"`
+}
+
+// FailCloseQuote is what the close dialog shows before the staff close: what
+// was paid and how (§4.4 point 3), the delivery fee ("扣配送费"), whose fault
+// the rider's reason makes it, and what of the stock goes out as waste.
+type FailCloseQuote struct {
+	Paid    int64  `json:"paid"`
+	Prepaid int64  `json:"prepaid"`
+	Credit  int64  `json:"credit"`
+	PayType string `json:"pay_type"`
+	Method  string `json:"method"`
+	Fee     int64  `json:"fee"`
+	Code    string `json:"code"`
+	Fault   string `json:"fault"`
+	// Stock says the order took stock (inventory on); Waste is what it
+	// still holds, when the person may see costs.
+	Stock bool   `json:"stock"`
+	Waste *int64 `json:"waste,omitempty"`
+}
+
+// failPaidSQL is what order o has taken in that a close may keep: paid in
+// advance (a staff order marked paid, P6; what came in cash after dishes
+// were added is no part of it) and from a store balance (SB3).
+const failPaidSQL = `CASE WHEN ` + prepaidSQL + ` THEN GREATEST(0, o.amount_received - o.topup_cash) ELSE 0 END, o.credit_paid`
+
+// FailCloseQuote is what the close dialog of a failed delivery shows.
+func (a *App) FailCloseQuote(ctx context.Context, u *User, orderID int64) (*FailCloseQuote, error) {
+	var q FailCloseQuote
+	var branchID int64
+	var acceptance, fulfillment string
+	var waste int64
+	err := a.DB.QueryRow(ctx, `SELECT `+failPaidSQL+`, `+payTypeSQL+`, COALESCE(NULLIF(o.pay_method, ''), ''), o.delivery_fee,
+			`+failCodeSQL+`, o.fail_fault, o.branch_id,
+			o.acceptance_status, o.fulfillment_status,
+			EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_id = o.id),
+			COALESCE((SELECT -sum(m.amount) FROM stock_moves m WHERE m.order_id = o.id AND m.kind IN ('sale', 'sale_back')), 0)
+		FROM orders o WHERE o.id = $1`, orderID).Scan(&q.Prepaid, &q.Credit, &q.PayType, &q.Method, &q.Fee, &q.Code, &q.Fault,
+		&branchID, &acceptance, &fulfillment, &q.Stock, &waste)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if acceptance != "accepted" || fulfillment != "delivery_failed" {
+		return nil, ErrInvalidState("only a failed delivery can be closed this way")
+	}
+	q.Paid = q.Prepaid + q.Credit
+	// the rider's "address" and "other" leave it open (§13.1 point 2): the
+	// close takes it from the reason, as CloseFailed does
+	if q.Fault == "" {
+		q.Fault = closeFault(q.Code)
+	}
+	if q.Credit > 0 && q.Prepaid == 0 {
+		q.PayType, q.Method = "credit", ""
+	}
+	if q.Stock && canCost(u, branchID) {
+		q.Waste = &waste
+	}
+	return &q, nil
+}
+
+// CloseFailed ends a failed delivery without another attempt (§4.4). The
+// goods were made and went to the door, so what the order holds of the
+// stock goes out as 送失败损耗 (SB5). For the store's fault everything paid
+// goes back, as for any order closed; for the customer's the store may keep
+// some of it (SB3): kept comes out of what was paid in advance first, then
+// out of the balance, which gets the rest back at once; what was paid in
+// advance beyond it is to go back the way it was paid (P6). What is kept is
+// the order's takings (SB4). The promotion's use and the coupons go back
+// either way.
+func (a *App) CloseFailed(ctx context.Context, orderID int64, in CloseFailInput, actor Actor) (*Order, error) {
+	in.Code, in.Reason, in.Fault = strings.TrimSpace(in.Code), strings.TrimSpace(in.Reason), strings.TrimSpace(in.Fault)
+	if !slices.Contains(CloseCodes, in.Code) {
+		return nil, ErrValidation("why is one of " + strings.Join(CloseCodes, ", "))
+	}
+	if in.Code == "other" && in.Reason == "" {
+		return nil, ErrValidation("say why in a word")
+	}
+	if len([]rune(in.Reason)) > 200 {
+		return nil, ErrValidation("the reason is too long")
+	}
+	if in.Fault == "" {
+		in.Fault = closeFault(in.Code)
+	}
+	if in.Fault != "customer" && in.Fault != "store" {
+		return nil, ErrValidation("say whose fault it was: the customer's or the store's")
+	}
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if o.Acceptance != "accepted" || o.Fulfillment != "delivery_failed" {
+			return ErrInvalidState("only a failed delivery can be closed this way")
+		}
+		var prepaid, credit int64
+		var currency string
+		if err := tx.QueryRow(ctx, `SELECT `+failPaidSQL+`, o.currency FROM orders o WHERE o.id=$1`, o.ID).
+			Scan(&prepaid, &credit, &currency); err != nil {
+			return err
+		}
+		paid := prepaid + credit
+		if in.ExpectPaid != nil && *in.ExpectPaid != paid {
+			return ErrD(http.StatusConflict, "AMOUNT_CHANGED", "what was paid changed, look again", map[string]any{"paid": paid})
+		}
+		if in.Fault == "store" && in.Kept != 0 {
+			return Err(http.StatusUnprocessableEntity, "KEPT_STORE_FAULT", "the store's fault keeps nothing: all of it goes back")
+		}
+		kp, kc, ok := pricing.FailKept(in.Kept, prepaid, credit)
+		if !ok {
+			return ErrD(http.StatusUnprocessableEntity, "KEPT_OVER", "keep from 0 to what was paid", map[string]any{"paid": paid})
+		}
+		if err := releasePromotion(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		if err := releaseCoupons(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		// the balance gets back all but what is kept of it (W4)
+		if err := giveCreditBack(ctx, tx, o.ID, credit-kc, actor, "order closed after a failed delivery"); err != nil {
+			return err
+		}
+		if err := a.endPendingAddons(ctx, tx, o.ID, "cancelled"); err != nil {
+			return err
+		}
+		if err := stockFailWaste(ctx, tx, o.ID, actor); err != nil {
+			return err
+		}
+		reason := "fail_" + in.Code
+		if in.Code == "other" {
+			reason = in.Reason
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status='cancelled', close_reason=$2, closed_at=now(),
+			fail_fault=$3, fail_kept=$4, version=version+1, updated_at=now() WHERE id=$1`, o.ID, reason, in.Fault, in.Kept); err != nil {
+			return err
+		}
+		if in.Kept > 0 {
+			// what is kept is takings (SB4): the order counts as paid, on
+			// the day it was paid; kept out of the balance only, the
+			// balance paid it
+			if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid',
+				pay_type = CASE WHEN $2 = 0 THEN 'credit' ELSE pay_type END,
+				amount_received = CASE WHEN $2 = 0 THEN 0 ELSE amount_received END WHERE id=$1`, o.ID, kp); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.closed_after_failed_delivery", map[string]any{"reason": reason,
+			"code": in.Code, "fault": in.Fault, "paid": paid, "kept": in.Kept, "kept_prepaid": kp, "kept_credit": kc,
+			"credit_back": credit - kc, "to_give_back": prepaid - kp}); err != nil {
+			return err
+		}
+		if err := a.notifyCustomerWith(ctx, tx, o.ID, closeNews(paid, in.Kept), closeArgs(paid, in.Kept, currency)); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+	})
+}
+
+// closeNews is the customer's message on a failed delivery closed: what
+// happens to what they paid (§4.2, Q4).
+func closeNews(paid, kept int64) string {
+	switch {
+	case paid <= 0:
+		return "delivery_closed"
+	case kept <= 0:
+		return "delivery_closed_back"
+	case kept >= paid:
+		return "delivery_closed_all"
+	}
+	return "delivery_closed_kept"
+}
+
+func closeArgs(paid, kept int64, currency string) *orderNews {
+	if paid <= 0 {
+		return nil
+	}
+	return &orderNews{Args: []string{"kept", fmtMoney(kept, currency), "back", fmtMoney(paid-kept, currency)}}
+}

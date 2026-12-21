@@ -55,11 +55,21 @@ func (w reconWin) in(col string) string {
 // cancelled brings nothing: the platform does not pay for it
 // (docs/ORDER_TYPES_DESIGN.md §7.4). Nor does an order paid in advance that
 // was cancelled or rejected: what it took in goes back to the customer
-// (overpaid, docs/PRICING_CHECK.md P6).
+// (overpaid, docs/PRICING_CHECK.md P6); but a failed delivery closed brings
+// what the store kept of it (cameToSQL, docs/DELIVERY_FAIL_DESIGN.md SB4).
 func (w reconWin) paid() string {
 	return w.paidAll() + `
-	AND NOT (o.acceptance_status IN ('cancelled', 'rejected') AND (o.order_type = 'platform' OR ` + prepaidSQL + `))`
+	AND NOT ` + noTakingsSQL
 }
+
+// noTakingsSQL says a paid order o brings nothing (paid).
+const noTakingsSQL = `(o.acceptance_status IN ('cancelled', 'rejected') AND (o.order_type = 'platform' OR ` + prepaidSQL + `)
+	AND o.fail_kept = 0)`
+
+// liveSQL leaves out the paid orders cancelled: a failed delivery closed
+// keeping some of what was paid counts for that, not for the discounts it
+// had (its promotion's use and its coupons went back, SB3).
+const liveSQL = `o.acceptance_status NOT IN ('cancelled', 'rejected')`
 
 // paidAll is every order paid in the period, cancelled ones too.
 func (w reconWin) paidAll() string {
@@ -330,6 +340,9 @@ type Reconcile struct {
 	// paying the suppliers of the goods taken in (进货付款, the whole store
 	// only, KC15)
 	Suppliers ReconSuppliers `json:"suppliers"`
+	// FailKept is what of Total failed deliveries closed for the customer's
+	// fault kept of what was paid (docs/DELIVERY_FAIL_DESIGN.md SB4): 其中送失败扣下.
+	FailKept int64 `json:"fail_kept"`
 	// Net is Total less the refunds.
 	Net int64 `json:"net"`
 	// Problems counts online payments marked wrong, in any period.
@@ -488,16 +501,18 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	// rider collected too little for (P2). The difference is counted once:
 	// an order corrected to cash afterwards has it in its own amount too.
 	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE(sum(o.total - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
+			COALESCE(sum(`+cameToSQL+` - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
 				+ COALESCE(sum(o.topup_cash) FILTER (WHERE cc.id IS NULL), 0) + COALESCE(sum(o.late_cash), 0),
 			COALESCE(sum(o.late_cash), 0), COALESCE(sum(o.short_waived), 0),
 			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d
-				WHERE d.order_id = o.id AND d.kind NOT IN ('promotion','dish_promotion') AND d.funded_by = 'store'), 0))), 0),
-			COALESCE(sum(o.staff_discount), 0), COALESCE(sum(o.round_off), 0), COALESCE(sum(o.cash_round), 0)
+				WHERE d.order_id = o.id AND d.kind NOT IN ('promotion','dish_promotion') AND d.funded_by = 'store'), 0)))
+				FILTER (WHERE `+liveSQL+`), 0),
+			COALESCE(sum(o.staff_discount) FILTER (WHERE `+liveSQL+`), 0), COALESCE(sum(o.round_off) FILTER (WHERE `+liveSQL+`), 0),
+			COALESCE(sum(o.cash_round) FILTER (WHERE `+liveSQL+`), 0), COALESCE(sum(o.fail_kept), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 			LEFT JOIN cash_collections cc ON cc.order_id = o.id
 		WHERE `+paidInPeriod, branchID, from, to, brands).Scan(&out.Cash.Counter, &out.Cash.LateCash, &out.Cash.Waived,
-		&out.Discounts.Promotion, &out.Discounts.Staff, &out.Discounts.RoundOff, &out.Discounts.CashRound); err != nil {
+		&out.Discounts.Promotion, &out.Discounts.Staff, &out.Discounts.RoundOff, &out.Discounts.CashRound, &out.FailKept); err != nil {
 		return nil, err
 	}
 	// What riders took in counts on the day they took it, whether or not it
@@ -592,7 +607,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 			COALESCE(sum(d.amount) FILTER (WHERE d.kind NOT IN ('promotion','dish_promotion','platform_merchant_promo')), 0),
 			COALESCE(sum(d.amount) FILTER (WHERE d.hq_funded), 0)
 		FROM order_discounts d JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
-		WHERE `+paidInPeriod+` AND d.funded_by = 'store'`,
+		WHERE `+paidInPeriod+` AND `+liveSQL+` AND d.funded_by = 'store'`,
 		branchID, from, to, brands).Scan(&out.Discounts.Coupon, &out.Discounts.HQ); err != nil {
 		return nil, err
 	}
@@ -962,7 +977,7 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_by), ''),
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_approved_by), '')
 		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE `+paidInPeriod+` AND (o.adj_percent_bp > 0 OR o.adj_mode <> '')
+		WHERE `+paidInPeriod+` AND `+liveSQL+` AND (o.adj_percent_bp > 0 OR o.adj_mode <> '')
 		ORDER BY o.paid_at DESC, o.id DESC LIMIT 2000`, branchID, from, to, brands)
 	if err != nil {
 		return nil, err
@@ -1005,7 +1020,7 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d
 				WHERE d.order_id = o.id AND d.kind <> 'promotion' AND d.funded_by = 'store'), 0))), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN promotions p ON p.id = o.promotion_id
-		WHERE `+paidInPeriod+`
+		WHERE `+paidInPeriod+` AND `+liveSQL+`
 		GROUP BY p.id ORDER BY p.scope, 6 DESC`, branchID, from, to, brands)
 	if err != nil {
 		return nil, err

@@ -16,7 +16,9 @@ import (
 // failed before the fix.
 
 // PS-S7 (C-3, C-4): an order of nothing goes with a courier and is
-// delivered by it; one with 0.30 left that cash takes to 0 does not go.
+// delivered by it; one with 0.30 left that cash takes to 0 a rider takes in
+// cash 0.00. (C-4 kept it from a courier; since brian 2026-12-21 a courier
+// takes it as well, PS-S13.)
 func TestPricingSamplePSS7_CourierNothingDue(t *testing.T) {
 	p := newPSShop(t)
 	ctx, a := context.Background(), mapsOn()
@@ -72,10 +74,6 @@ func TestPricingSamplePSS7_CourierNothingDue(t *testing.T) {
 	if _, mid, _ := boardCash(t, p.branchID, p.rider1); mid != 0 {
 		t.Fatalf("waiting: %d at the door; hand-worked 0.00 in cash", mid)
 	}
-	// a courier takes nothing: 0.30 is not paid (brian 2026-12-17: the
-	// courier goes by what is left unrounded, PS5)
-	_, err = checkedCourier(a, ctx, c.ID, lalamove("Rico", 9000), p.staff)
-	wantCode(t, err, "NOT_PAID")
 	// a rider takes 0.00 in cash: 248.20 to pay, 0.30 rounded off
 	c, err = a.AssignRider(ctx, c.ID, p.rider1, p.staff)
 	noErr(t, err)

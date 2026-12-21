@@ -403,7 +403,7 @@ func TestRiderBackEdges(t *testing.T) {
 	_, err = a.RiderDeliver(ctx, oc.Delivery.ID, p.rider1, 14850)
 	noErr(t, err)
 	res, err := a.RiderBack(ctx, p.branchID, p.rider1, uniq("k"), app.RiderBackInput{Orders: []app.BackOrder{
-		{OrderID: oa.ID, Outcome: "failed", Reason: "联系不上顾客"},
+		{OrderID: oa.ID, Outcome: "failed", Code: "unreachable", Reason: "联系不上顾客"},
 		{OrderID: oc.ID, Outcome: "delivered", Due: 0, Collected: 14850},
 	}}, p.staff)
 	noErr(t, err)

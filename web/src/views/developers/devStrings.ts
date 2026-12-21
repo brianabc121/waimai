@@ -209,6 +209,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.13': ['新事件 order.delivery_failed：骑手或店员报送失败（联系不上、拒收、地址找不到、车坏了、其他），previous 带 fulfillment_status、fail_code（unreachable、refused、address、vehicle、other）和 fail_fault（customer、store 或空）。订单回到等待配送，由店里重新配送或关闭。',
+    'The event order.delivery_failed: a rider or the store reported a delivery failed (no answer, refused, address not found, vehicle trouble, other); previous carries fulfillment_status, fail_code (unreachable, refused, address, vehicle, other) and fail_fault (customer, store or empty). The order waits for the store to send it again or close it.'],
   'dv.c.12': ['出发前核对订单号：门店开着这项时（默认开），POST /orders/{order}/handoff 交出外卖单要带 check_digits（袋子上小票的订单编号后 3 位）。没带回 422 CHECK_REQUIRED，不对回 422 CHECK_WRONG（不说是哪一单），连错 5 次回 429 CHECK_WAIT 等 1 分钟。自取单不变。',
     'Check the order number before a delivery leaves: while a store has it on (the default), POST /orders/{order}/handoff of a delivery takes check_digits, the last 3 digits of the order number on the bag\'s ticket. Without it the answer is 422 CHECK_REQUIRED, wrong ones 422 CHECK_WRONG (naming no order), 5 wrong in a row 429 CHECK_WAIT for a minute. Pickups are as before.'],
   'dv.c.11': ['订单改用订单编号：订单的 id 现在是 20 位订单编号（如 20261215123541482912，顾客和平台客服都报它），所有 /orders/{order} 路径都用它，number 照旧是店内单号（Hippo-5）；Webhook 订单事件的 object_id、评价的 order_id、库存流水的 order_id 和桌台的 order_id 也是它；外卖平台推单回答和回调里的 order_id 同样改成订单编号（平台照旧用自己的单号找单）。',

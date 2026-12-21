@@ -96,6 +96,27 @@ type orderNews struct {
 	// ended (docs/ORDER_EDIT_DESIGN.md §7): one of RejectReasons, timeout
 	// or picked_up; ReasonNote says "other" in a word.
 	Reason, ReasonNote string
+	// Args fill the {words} of the message itself: name, value (the
+	// minutes the rider waits at the door, n; why a delivery failed, code,
+	// said in the reader's language as why; docs/DELIVERY_FAIL_DESIGN.md §4.2).
+	Args []string
+}
+
+// newsArgs are news.Args for a text in lang: a failed delivery's code is
+// said as why.
+func (a *App) newsArgs(ctx context.Context, q Querier, lang string, news *orderNews) []string {
+	if news == nil {
+		return nil
+	}
+	out := []string{}
+	for i := 0; i+1 < len(news.Args); i += 2 {
+		if news.Args[i] == "code" {
+			out = append(out, "why", a.sysTextIn(ctx, q, lang, "sys.order.fail_code."+news.Args[i+1]))
+			continue
+		}
+		out = append(out, news.Args[i], news.Args[i+1])
+	}
+	return out
 }
 
 // reasonText is why a request was turned down or ended, in lang.
@@ -177,6 +198,13 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 		m := Message{Kind: "order", Title: sysTexts[key]["zh"], TitleEn: sysTexts[key]["en"], Body: store + " · " + publicNo,
 			Link: "/o/" + a.orderToken(nonce), Key: "order." + event, Args: map[string]string{"store": store, "no": publicNo}}
 		m.BodyEn = m.Body
+		if news != nil && len(news.Args) > 0 {
+			m.Title = a.sysTextIn(ctx, tx, "zh", key, a.newsArgs(ctx, tx, "zh", news)...)
+			m.TitleEn = a.sysTextIn(ctx, tx, "en", key, a.newsArgs(ctx, tx, "en", news)...)
+			for i := 0; i+1 < len(news.Args); i += 2 {
+				m.Args[news.Args[i]] = news.Args[i+1]
+			}
+		}
 		if event == "ready_for_pickup" {
 			m.Body, m.BodyEn = m.Body+" · 取餐号 "+pickupCode, m.BodyEn+" · pickup code "+pickupCode
 			m.Args["code"] = pickupCode
@@ -215,6 +243,18 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 		if err := tell(ctx, tx, *customerID, m); err != nil {
 			return err
 		}
+		// the rider at the door, a delivery that failed: the phone is told at
+		// once (docs/DELIVERY_FAIL_DESIGN.md §4.2, Q4)
+		if slices.Contains(orderPushEvents, event) {
+			var args []string
+			if news != nil {
+				args = news.Args
+			}
+			if err := enqueue(ctx, tx, "order_push", orderPushJob{CustomerID: *customerID, Event: event, Args: args,
+				Body: store + " · " + publicNo, URL: m.Link}); err != nil {
+				return err
+			}
+		}
 		// parcel news reaches the phone once for a burst (parcel_push.go)
 		if strings.HasPrefix(event, "parcel_") {
 			if err := parcelPushLater(ctx, tx, *customerID); err != nil {
@@ -233,7 +273,8 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 	if names, err := storeNames(ctx, tx, lang, []int64{branchID}); err == nil && names[branchID] != "" {
 		store = names[branchID]
 	}
-	msg := a.sysTextIn(ctx, tx, lang, "sys.sms.order", "store", store, "no", publicNo, "status", a.sysTextIn(ctx, tx, lang, key))
+	msg := a.sysTextIn(ctx, tx, lang, "sys.sms.order", "store", store, "no", publicNo, "status",
+		a.sysTextIn(ctx, tx, lang, key, a.newsArgs(ctx, tx, lang, news)...))
 	if event == "ready_for_pickup" {
 		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.sms.pickup", "code", pickupCode)
 	}
@@ -364,6 +405,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runStoreNote(ctx, p)
+	case "order_push":
+		var p orderPushJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runOrderPush(ctx, p)
 	case "parcel_push":
 		var p parcelPushJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

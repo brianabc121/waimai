@@ -66,6 +66,10 @@ type MemberStats struct {
 	Spent     int64      `json:"spent"`
 	LastAt    *time.Time `json:"last_at"`
 	Favorites []string   `json:"favorites"`
+	// Failed: the deliveries of the member or the phone that failed through
+	// their fault in the last 30 days, at every store of the merchant
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.6, Q9); nil none.
+	Failed *FailRecord `json:"failed,omitempty"`
 }
 
 // MemberInput is what staff fill in. No is the member number; 0 takes a new one.
@@ -315,7 +319,22 @@ func memberStats(ctx context.Context, q Querier, branchID int64, m *Member) (*Me
 		}
 		st.Favorites = append(st.Favorites, name)
 	}
-	return st, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	var merchantID int64
+	if err := q.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, branchID).Scan(&merchantID); err != nil {
+		return nil, err
+	}
+	failed, err := failRecordOf(ctx, q, merchantID, m.ID, m.Phone, 0)
+	if err != nil {
+		return nil, err
+	}
+	if failed.N > 0 {
+		st.Failed = failed
+	}
+	return st, nil
 }
 
 // SaveMember fills in a member's details: a temporary member becomes a
@@ -429,6 +448,22 @@ type StaffOrderInput struct {
 	// CashTender is what the customer says they will pay the rider with
 	// (docs/CASH_CHANGE_DESIGN.md §5.3, Q13): a delivery paid at the door only.
 	CashTender *int64 `json:"cash_tender"`
+	// Credit pays the order from the store balance of the customer whose
+	// texted code it carries, as it is placed (付款时优先用余额 Q3,
+	// docs/BALANCE_FIRST_DESIGN.md §4.6): as much as the balance holds, up to
+	// the total; the rest is paid at the door or counter, so what the rider
+	// collects is right from the start. CreditExpected is what the staff saw
+	// it would pay. Not with Pay. The say-so is a texted code, a balance pay
+	// code or the customer's standing yes (Auto, 第三批 Q7, Q8); a pay code or
+	// Auto takes the member's number when it names none. When the customer
+	// took back their standing yes the order is placed all the same, the
+	// balance to pay once they say so (余额待确认, CreditNote
+	// CREDIT_NO_CONSENT).
+	Credit         *CreditVerify `json:"credit"`
+	CreditExpected *int64        `json:"credit_expected"`
+	// CreditLater places it with the balance to pay once the customer reads
+	// out the code (余额待确认); Credit then names the code sent, if any.
+	CreditLater bool `json:"credit_later"`
 }
 
 // HasAdjust says whether the order comes with a discount at checkout.
@@ -491,6 +526,15 @@ func (in *StaffOrderInput) check() error {
 	if len([]rune(in.Note)) > 300 || len([]rune(in.StaffNote)) > 300 {
 		return ErrValidation("text too long")
 	}
+	if (in.Credit != nil || in.CreditLater) && in.Pay != nil {
+		return ErrValidation("the store balance pays first and the rest at the door or counter: not with a payment made online")
+	}
+	if c := in.Credit; c != nil && !in.CreditLater && !c.Auto && !validPayCode(c.PayCode) && (c.ID <= 0 || c.Code == "") {
+		return ErrValidation("the code texted to the customer, their pay code or their standing yes is needed")
+	}
+	if c := in.Credit; c != nil && in.CreditLater && (c.Auto || c.PayCode != "") {
+		return ErrValidation("an order placed before the customer says yes names only the code texted to them")
+	}
 	return nil
 }
 
@@ -521,6 +565,10 @@ type StaffOrder struct {
 	Order       *Order  `json:"order"`
 	Member      *Member `json:"member"`
 	AccessToken string  `json:"access_token"`
+	// CreditNote is CREDIT_NO_CONSENT when the staff asked to use the
+	// customer's standing yes and there is none any more: the order is
+	// placed with the balance to come (docs/BALANCE_FIRST_DESIGN.md §8.2 B-S68).
+	CreditNote string `json:"credit_note,omitempty"`
 }
 
 type staffPlaced struct {
@@ -543,6 +591,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	var orderID, memberID int64
 	var token string
 	placed := false // this call placed it (not a retry of one placed)
+	creditNote := ""
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		placed = false
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
@@ -700,9 +749,6 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 				return err
 			}
 		}
-		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
-			return err
-		}
 		var batchID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq) VALUES ($1, 1) RETURNING id`,
 			orderID).Scan(&batchID); err != nil {
@@ -728,6 +774,37 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		}
 		// the amounts with the discount at checkout, the promotion's row, each line's share
 		if err := saveMoney(ctx, tx, b, orderID, quotePriced(cur, lineIDs), false); err != nil {
+			return err
+		}
+		// the store balance first (Q1, Q3): in the same transaction, before
+		// what the customer pays the rider with is checked against the rest
+		switch {
+		case in.CreditLater:
+			var codeID int64
+			if in.Credit != nil {
+				codeID = in.Credit.ID
+			}
+			if err := creditLater(ctx, tx, b.ID, orderID, phone, codeID); err != nil {
+				return err
+			}
+		case in.Credit != nil:
+			v := *in.Credit
+			if v.Phone == "" && v.GuestID == 0 {
+				v.Phone = phone
+			}
+			err := a.deskCredit(ctx, tx, b.ID, orderID, v, in.CreditExpected, actor)
+			if v.Auto && isCode(err, "CREDIT_NO_CONSENT") {
+				// the customer took back their yes: placed all the same, the
+				// balance to come once they say so (B-S68)
+				if err = creditLater(ctx, tx, b.ID, orderID, phone, 0); err == nil {
+					creditNote = "CREDIT_NO_CONSENT"
+				}
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, b.ID, orderID, actor, "order.placed_by_staff",
@@ -771,7 +848,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	if err != nil && err != ErrNotFound {
 		return nil, err
 	}
-	return &StaffOrder{Order: o, Member: m, AccessToken: token}, nil
+	return &StaffOrder{Order: o, Member: m, AccessToken: token, CreditNote: creditNote}, nil
 }
 
 // lockMemberList holds the brand's member numbers while one is taken: a

@@ -1,0 +1,20 @@
+{
+  "key": "blue",
+  "name": {
+    "zh": "霓虹蓝",
+    "en": "Neon blue"
+  },
+  "tokens": {
+    "bg": "#0c1118",
+    "surface": "#161e29",
+    "ink": "#eef4fa",
+    "muted": "#9aa8b8",
+    "line": "#283342",
+    "brand": "#38d4f5",
+    "on_brand": "#06141a",
+    "accent": "#ff6b88",
+    "radius": 14,
+    "font": "condensed",
+    "density": "normal"
+  }
+}

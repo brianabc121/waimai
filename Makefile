@@ -15,7 +15,7 @@ pricing-check:
 # 余额验算（docs/BALANCE_CHECK.md）：凡是改动店铺余额、储值、平台余额、账本都必须跑通。
 # 包含整套金额验算（app 包整包跑，含余额手算样例 B-S1–B-S4 和全账本检查 W1–W20），再加余额的接口测试。
 balance-check: pricing-check
-	go test -count=1 -p 1 -run 'TestStoreCreditRoutes|TestCustomerCenterOverHTTP|TestStaffMoney.*OverHTTP|TestDisciplineMoneyOverHTTP|TestStockPurchaseOverHTTP|TestSupplierPayOverHTTP|TestStockReceiveCheckOverHTTP|TestStockReturnAskOverHTTP|TestRiderBackOverHTTP|TestCourierOverHTTP' ./internal/httpapi/
+	go test -count=1 -p 1 -run 'TestStoreCreditRoutes|TestCustomerCenterOverHTTP|TestStaffMoney.*OverHTTP|TestDisciplineMoneyOverHTTP|TestStockPurchaseOverHTTP|TestSupplierPayOverHTTP|TestStockReceiveCheckOverHTTP|TestStockReturnAskOverHTTP|TestRiderBackOverHTTP|TestCourierOverHTTP|TestTableCreditOverHTTP|TestDeskCreditOverHTTP|TestConsentOverHTTP' ./internal/httpapi/
 
 # 对一个真实数据库（DATABASE_URL）做只读的逐单重放验算，默认最近 30 天，DAYS=0 为全部。
 pricing-check-db:
@@ -91,6 +91,7 @@ run: build
 E2E_NODE = node -r ./e2e/patient-login.cjs
 e2e:
 	$(E2E_NODE) e2e/flow.cjs
+	$(E2E_NODE) e2e/delivery_fail.cjs
 	$(E2E_NODE) e2e/lostorder.cjs
 	$(E2E_NODE) e2e/dinein.cjs
 	$(E2E_NODE) e2e/dineextras.cjs

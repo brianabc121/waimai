@@ -21,10 +21,23 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*
 	// Dine-in bills live on the tables screen, not in the delivery/pickup
 	// desk; service orders on their own page (docs/ORDER_KIND_DESIGN.md §8).
 	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in'`
+	where := `o.branch_id=$1` + notDineIn + ` AND (` + active + `) ORDER BY o.created_at`
 	if scope == "history" {
-		return queryOrders(ctx, a.DB, `o.branch_id=$1`+notDineIn+` AND NOT (`+active+`) ORDER BY o.created_at DESC LIMIT 100`, branchID)
+		where = `o.branch_id=$1` + notDineIn + ` AND NOT (` + active + `) ORDER BY o.created_at DESC LIMIT 100`
 	}
-	return queryOrders(ctx, a.DB, `o.branch_id=$1`+notDineIn+` AND (`+active+`) ORDER BY o.created_at`, branchID)
+	orders, err := queryOrders(ctx, a.DB, where, branchID)
+	if err != nil {
+		return nil, err
+	}
+	// a customer whose deliveries failed through their fault before
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+	return orders, failRecords(ctx, a.DB, orders)
+}
+
+// FailRecords works out, for the store, each delivery's customer's failed
+// deliveries of the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6).
+func (a *App) FailRecords(ctx context.Context, orders ...*Order) error {
+	return failRecords(ctx, a.DB, orders)
 }
 
 // OrderBranch returns the branch an order belongs to, for permission checks.
@@ -745,7 +758,8 @@ func deliverInput(collected int64, pay *PayInput) error {
 // they took at the door, under the rider's name whoever taps it: the rider
 // at the door, or the desk for a rider back at the store (dispatch PS2).
 // Only the rider at the door leaves where they handed it over. An outside
-// courier (no task, no rider: PS6) takes no cash at all.
+// courier (no task, no rider: PS6) handed the store what was due at the door
+// when it left with the order (HandToCourier); nothing is taken now.
 func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID, collected int64, pay *PayInput, actor Actor) error {
 	if taskID != 0 {
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
@@ -805,11 +819,16 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		// order of nothing, the amount to pay set to 0): delivered paid,
 		// nothing taken (PS6, review 4985cb9 C-3)
 		paid, collected = "paid", 0
-	} else if o.Payment == "unpaid" {
-		if riderID == 0 {
-			// a courier collects nothing for the store (PS5)
-			return errNotPaid
+	} else if o.Payment == "unpaid" && riderID == 0 {
+		// Something came to be collected after the courier left with it (a
+		// new address typed with a fee, GZ9): the courier hands that over
+		// too, as at the counter (PS6)
+		var err error
+		if collected, err = courierPays(ctx, tx, o.ID, due, prepaid, actor); err != nil {
+			return err
 		}
+		due, paid = collected, "paid"
+	} else if o.Payment == "unpaid" {
 		if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, o.ID); err != nil {
 			return err
 		}
@@ -877,10 +896,12 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 }
 
-func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason string) (*Order, error) {
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		return nil, ErrValidation("reason is required")
+// RiderFail is the rider's report that the order they carry cannot be
+// delivered (docs/DELIVERY_FAIL_DESIGN.md §4.1): "cannot reach" once the wait
+// at the door is over, it and "refused" with a photo at the door.
+func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, in FailInput) (*Order, error) {
+	if err := in.clean(); err != nil {
+		return nil, err
 	}
 	return a.riderCommand(ctx, taskID, riderID, func(tx pgx.Tx, o *lockedOrder, status string) error {
 		if status == "failed" {
@@ -889,7 +910,10 @@ func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason strin
 		if status != "picked_up" && status != "arrived" {
 			return ErrInvalidState("only an order you are carrying can be reported")
 		}
-		if err := failTx(ctx, tx, o, taskID, riderID, reason, Actor{Type: "rider", ID: riderID}); err != nil {
+		if err := riderFailCheck(ctx, tx, taskID, in); err != nil {
+			return err
+		}
+		if err := a.failTx(ctx, tx, o, taskID, riderID, in, Actor{Type: "rider", ID: riderID}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
@@ -1070,19 +1094,32 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 			return ErrValidation("rider not found in this branch")
 		}
 		var prev int64
-		if err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev); err != nil {
+		err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev)
+		switch {
+		case isNoRows(err):
+			// an outside courier brought it back (docs/DELIVERY_FAIL_DESIGN.md
+			// §4.5): no rider had it, a new task starts
+			if _, err := tx.Exec(ctx, `INSERT INTO delivery_tasks (order_id, branch_id, rider_id) VALUES ($1,$2,$3)`,
+				o.ID, o.BranchID, riderID); err != nil {
+				return err
+			}
+		case err != nil:
 			return err
-		}
-		// a check of the ticket is the rider's who typed it before it left (§5.6)
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
+		default:
+			// a check of the ticket is the rider's who typed it before it left (§5.6)
+			if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
 			status='assigned', fail_reason='', assigned_at=now(), picked_up_at=NULL, arrived_at=NULL, seen_at=NULL,
-			checked_at=NULL, checked_by=NULL
+			checked_at=NULL, checked_by=NULL, wait_started_at=NULL, wait_minutes=0, calls=0, texts=0, fail_code='',
+			failed_at=NULL, failed_by=NULL, photo_later=false
 			WHERE order_id=$1`,
-			o.ID, riderID); err != nil {
-			return err
+				o.ID, riderID); err != nil {
+				return err
+			}
 		}
+		// what the customer said ("bring it again") is answered (§4.2); whose
+		// fault it was stays with the order (§4.6)
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='awaiting_handoff', handed_off_at=NULL,
-			version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
+			redeliver_asked_at=NULL, version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
 		// the change of this delivery (PS8): the one who failed hands theirs
@@ -1099,52 +1136,13 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		if err := a.pushRider(ctx, tx, riderID, o.ID, "assigned"); err != nil {
 			return err
 		}
-		if prev != riderID {
+		riders := []int64{riderID}
+		if prev != 0 && prev != riderID {
 			if err := a.pushRider(ctx, tx, prev, o.ID, "reassigned"); err != nil {
 				return err
 			}
+			riders = append(riders, prev)
 		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID, prev}})
-	})
-}
-
-// CloseFailed ends a failed delivery without another attempt. The food was
-// made, so limited stock is not returned and nothing is recorded as paid. As
-// with any closed order the customer did not get (closeOrder), what a store
-// balance paid goes back to it, and the promotion's use and the coupons are
-// given back (docs/BALANCE_CHECK.md B-S13, rule W4).
-func (a *App) CloseFailed(ctx context.Context, orderID int64, reason string, actor Actor) (*Order, error) {
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		return nil, ErrValidation("reason is required")
-	}
-	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
-		if o.Acceptance != "accepted" || o.Fulfillment != "delivery_failed" {
-			return ErrInvalidState("only a failed delivery can be closed this way")
-		}
-		if err := releasePromotion(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		if err := releaseCoupons(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		if err := giveCreditBack(ctx, tx, o.ID, o.Total, actor, "order cancelled after a failed delivery"); err != nil {
-			return err
-		}
-		if err := a.endPendingAddons(ctx, tx, o.ID, "cancelled"); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status='cancelled', close_reason=$2, closed_at=now(),
-			version=version+1, updated_at=now() WHERE id=$1`, o.ID, reason); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.closed_after_failed_delivery",
-			map[string]any{"reason": reason}); err != nil {
-			return err
-		}
-		if err := a.notifyCustomer(ctx, tx, o.ID, "cancelled"); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 	})
 }

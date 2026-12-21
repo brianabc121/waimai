@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,6 +22,12 @@ import (
 // for the bag (name, phone, plate, as typed), TrackURL the courier's link.
 // Fee is what the courier charged the store, 0 when not typed, for reference
 // only: no part of the order, the takings, the bills or the drawer (PS5).
+// PaidIn: the courier handed the store what was to collect at the door as it
+// left with the order, Cash of it in cash (§26, brian 2026-12-21): the order
+// was paid then; called off, the courier has it back. Status is active,
+// done, cancelled (the courier did not come for it, "没来取") or failed (it
+// came back undelivered, "送失败带回", docs/DELIVERY_FAIL_DESIGN.md §4.5):
+// FailCode then says why (CourierFailCodes), Note in words.
 type CourierJob struct {
 	ID        int64      `json:"id"`
 	OrderID   int64      `json:"order_id"`
@@ -28,8 +35,11 @@ type CourierJob struct {
 	Rider     string     `json:"rider"`
 	TrackURL  string     `json:"track_url"`
 	Fee       int64      `json:"fee"`
+	PaidIn    bool       `json:"paid_in"`
+	Cash      int64      `json:"cash"`
 	Currency  string     `json:"currency"`
 	Status    string     `json:"status"`
+	FailCode  string     `json:"fail_code,omitempty"`
 	Note      string     `json:"note"`
 	CreatedAt time.Time  `json:"created_at"`
 	EndedAt   *time.Time `json:"ended_at"`
@@ -47,6 +57,10 @@ type CourierInput struct {
 	// ticket, typed as it is handed to the courier
 	// (docs/HANDOFF_CHECK_DESIGN.md §6.1).
 	CheckDigits string `json:"check_digits"`
+	// Due, when sent, is what the desk showed the courier hands over (in
+	// cash, LQ4): another amount now answers 409 AMOUNT_CHANGED and nothing
+	// is recorded (as a rider's delivery, LQ3).
+	Due *int64 `json:"due"`
 }
 
 const courierFeeMax = 10_000_000
@@ -73,12 +87,12 @@ func (in *CourierInput) check() error {
 	return nil
 }
 
-const courierCols = `id, order_id, service, rider, track_url, fee, currency, status, note, created_at, ended_at`
+const courierCols = `id, order_id, service, rider, track_url, fee, paid_in, cash, currency, status, fail_code, note, created_at, ended_at`
 
 func scanCourier(row pgx.Row) (*CourierJob, error) {
 	var j CourierJob
-	err := row.Scan(&j.ID, &j.OrderID, &j.Service, &j.Rider, &j.TrackURL, &j.Fee, &j.Currency, &j.Status, &j.Note,
-		&j.CreatedAt, &j.EndedAt)
+	err := row.Scan(&j.ID, &j.OrderID, &j.Service, &j.Rider, &j.TrackURL, &j.Fee, &j.PaidIn, &j.Cash, &j.Currency, &j.Status,
+		&j.FailCode, &j.Note, &j.CreatedAt, &j.EndedAt)
 	return &j, err
 }
 
@@ -91,13 +105,14 @@ func activeCourier(ctx context.Context, q Querier, orderID int64) (*CourierJob, 
 	return j, err
 }
 
-// errNotPaid: a courier takes no money for the store (PS5); an order with
-// money to collect at the door goes with one of the store's riders.
-var errNotPaid = Err(http.StatusConflict, "NOT_PAID", "a courier collects nothing for the store: an order with money to collect at the door goes with a rider of the store")
-
-// HandToCourier sends a packed order with an outside courier (PS5): only an
-// order with nothing to collect at the door, none of the store's riders on
-// it. It is on the road at once, in the courier's group.
+// HandToCourier sends a packed order with an outside courier (PS5): any
+// packed delivery of the store's own with none of its riders on it, whether
+// or not there is money to collect at the door (brian 2026-12-21: the
+// courier hands the store that money as it leaves, and the order is paid
+// then, PS5). It is on the road at once, in the courier's group. A delivery
+// that failed and is back at the store goes too (SB2,
+// docs/DELIVERY_FAIL_DESIGN.md §4.3, Q12): the rider who failed is off it,
+// the change they had for it still theirs to hand in (PS9).
 func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput, actor Actor) (*Order, error) {
 	if err := in.check(); err != nil {
 		return nil, err
@@ -126,7 +141,7 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 		if o.Acceptance != "accepted" || o.ServiceType != "delivery" || orderType == TypePlatform {
 			return ErrInvalidState("only the store's own deliveries go with a courier")
 		}
-		if o.Fulfillment != "awaiting_handoff" {
+		if o.Fulfillment != "awaiting_handoff" && o.Fulfillment != "delivery_failed" {
 			return Err(http.StatusConflict, "ITEMS_NOT_READY", "only a packed order waiting for a rider goes with a courier")
 		}
 		var rider bool
@@ -137,40 +152,106 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 		if rider {
 			return Err(http.StatusConflict, "HAS_RIDER", "a rider of the store has this order: take it back from them first")
 		}
-		due, err := doorDue(ctx, tx, o.ID)
+		failedRider, err := a.offFailedRider(ctx, tx, o)
 		if err != nil {
 			return err
-		}
-		if due != 0 {
-			return errNotPaid
 		}
 		if err := a.endPendingAddons(ctx, tx, o.ID, "expired"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, rider, track_url, fee, currency, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, o.BranchID, o.ID, in.Service, in.Rider, in.TrackURL, *in.Fee, currency, actor.ID); err != nil {
+		if in.Due != nil {
+			due, err := cashDoorDue(ctx, tx, o.ID)
+			if err != nil {
+				return err
+			}
+			if due != *in.Due {
+				return errAmountChanged(*in.Due, due)
+			}
+		}
+		// the courier hands over what is to collect at the door as it
+		// leaves with the order (brian 2026-12-21): the order is paid now
+		paidIn, cash := false, int64(0)
+		if o.Payment == "unpaid" {
+			var due, prepaid int64
+			if err := tx.QueryRow(ctx, `SELECT GREATEST(0, total - credit_paid - pack_paid - COALESCE(amount_received, 0)),
+				COALESCE(amount_received, 0) FROM orders WHERE id=$1`, o.ID).Scan(&due, &prepaid); err != nil {
+				return err
+			}
+			if due > 0 {
+				var err error
+				if cash, err = courierPays(ctx, tx, o.ID, due, prepaid, actor); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid' WHERE id=$1`, o.ID); err != nil {
+					return err
+				}
+				paidIn = true
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, rider, track_url, fee, paid_in, cash,
+			currency, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, o.BranchID, o.ID, in.Service, in.Rider, in.TrackURL, *in.Fee,
+			paidIn, cash, currency, actor.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='out_for_delivery', handed_off_at=now(),
 			version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.handed", map[string]any{
-			"service": in.Service, "rider": in.Rider, "fee": *in.Fee}); err != nil {
+		detail := map[string]any{"service": in.Service, "rider": in.Rider, "fee": *in.Fee}
+		if paidIn {
+			detail["paid_in"] = cash
+		}
+		if o.Fulfillment == "delivery_failed" {
+			detail["failed_before"] = true
+			if failedRider != 0 {
+				detail["failed_rider_id"] = failedRider
+			}
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.handed", detail); err != nil {
 			return err
 		}
 		if err := a.notifyCustomer(ctx, tx, o.ID, "out_for_delivery"); err != nil {
 			return err
 		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+		ev := Event{BranchID: o.BranchID, OrderID: o.ID}
+		if failedRider != 0 {
+			ev.RiderIDs = []int64{failedRider}
+		}
+		return notify(ctx, tx, ev)
 	})
 }
 
+// offFailedRider takes the rider who failed off a delivery that failed and
+// now goes another way (with a courier, SB2): their task goes, as when taken
+// off before they collected it (UnassignRider), and their phone is told; the
+// change they had for it stays theirs to hand in with what they hold (PS9:
+// it is no longer in their hands). The customer's "bring it again" is
+// answered. It returns the rider, 0 when the order had none (it came back
+// with a courier).
+func (a *App) offFailedRider(ctx context.Context, tx pgx.Tx, o *lockedOrder) (int64, error) {
+	if o.Fulfillment != "delivery_failed" {
+		return 0, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET redeliver_asked_at=NULL WHERE id=$1`, o.ID); err != nil {
+		return 0, err
+	}
+	var riderID int64
+	err := tx.QueryRow(ctx, `DELETE FROM delivery_tasks WHERE order_id=$1 AND status='failed' RETURNING rider_id`, o.ID).Scan(&riderID)
+	if isNoRows(err) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `WITH t AS (UPDATE rider_threads SET ended_at=now() WHERE order_id=$1 AND ended_at IS NULL RETURNING order_id)
+		INSERT INTO rider_messages (order_id, sender, kind, body) SELECT order_id, 'system', 'event', 'ended' FROM t`, o.ID); err != nil {
+		return 0, err
+	}
+	return riderID, a.pushRider(ctx, tx, riderID, o.ID, "reassigned")
+}
+
 // CourierDone records the order delivered by its courier (PS6): what a
-// rider's delivery does (deliverTx), with no cash and no drop-off spot. Has
-// it come to something to collect meanwhile (a new address typed with a
-// fee, GZ9), the courier does not collect it: NOT_PAID, and the order is
-// brought back (cancel) for a rider of the store.
+// rider's delivery does (deliverTx), with no drop-off spot. The courier
+// handed the store the money when it left with it: nothing is taken now.
 func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if o.Acceptance != "accepted" {
@@ -190,13 +271,6 @@ func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Ord
 		if o.Fulfillment != "out_for_delivery" && o.Fulfillment != "arrived" {
 			return ErrInvalidState("the order is not on the road")
 		}
-		due, err := doorDue(ctx, tx, o.ID)
-		if err != nil {
-			return err
-		}
-		if due != 0 {
-			return errNotPaid
-		}
 		if err := a.deliverTx(ctx, tx, o, 0, 0, 0, nil, actor); err != nil {
 			return err
 		}
@@ -208,9 +282,13 @@ func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Ord
 	})
 }
 
-// CourierCancel: the courier did not take it, or brought it back (PS6). The
-// order waits at the counter again with no rider; the courier's fee is what
-// was typed now (0 when they charge nothing), or stays as it was.
+// CourierCancel: the courier did not come for it or called it off ("没来取",
+// PS6; one that came back undelivered is CourierFail). The order waits at
+// the counter again with no rider; the courier's fee is what was typed now
+// (0 when they charge nothing), or stays as it was. What the courier handed
+// over as it left goes back to it: the order is unpaid again. The customer,
+// told it was on the way, is told another is found
+// (docs/DELIVERY_FAIL_DESIGN.md §4.5).
 func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note string, actor Actor) (*Order, error) {
 	note = strings.TrimSpace(note)
 	if utf8.RuneCountInString(note) > 200 {
@@ -241,6 +319,11 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 		if fee != nil {
 			newFee = *fee
 		}
+		if j.PaidIn {
+			if err := courierPaysBack(ctx, tx, o.ID, actor); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='cancelled', fee=$2, note=$3, ended_at=now(), ended_by=$4
 			WHERE id=$1`, j.ID, newFee, note, actor.ID); err != nil {
 			return err
@@ -249,12 +332,156 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 			version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.cancelled", map[string]any{
-			"service": j.Service, "rider": j.Rider, "fee": newFee, "fee_was": j.Fee, "note": note}); err != nil {
+		detail := map[string]any{"service": j.Service, "rider": j.Rider, "fee": newFee, "fee_was": j.Fee, "note": note}
+		if j.PaidIn {
+			detail["paid_back"] = j.Cash
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.cancelled", detail); err != nil {
+			return err
+		}
+		if err := a.notifyCustomer(ctx, tx, o.ID, "courier_off"); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	})
+}
+
+// CourierFailCodes are why an outside courier brought an order back: the
+// customer could not be reached, refused it, the address was not found,
+// other (in words). The courier's own trouble on the way is no failure of
+// the delivery: the store calls the courier off ("没来取") and books another.
+var CourierFailCodes = []string{"unreachable", "refused", "address", "other"}
+
+// CourierFailInput is what the staff say of a courier that came back with
+// the order: why, in words besides (needed for "other"), and what the
+// courier charged (nil: as typed when it left).
+type CourierFailInput struct {
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+	Fee    *int64 `json:"fee"`
+}
+
+func (in *CourierFailInput) check() error {
+	in.Code, in.Reason = strings.TrimSpace(in.Code), strings.TrimSpace(in.Reason)
+	switch {
+	case !slices.Contains(CourierFailCodes, in.Code):
+		return ErrValidation("code is one of unreachable, refused, address, other")
+	case in.Code == "other" && in.Reason == "":
+		return ErrValidation("say why in words")
+	case utf8.RuneCountInString(in.Reason) > 200:
+		return ErrValidation("the reason must be at most 200 characters")
+	case in.Fee != nil && (*in.Fee < 0 || *in.Fee > courierFeeMax):
+		return ErrValidation("the courier's fee is 0 or more")
+	}
+	return nil
+}
+
+// CourierFail records an outside courier that could not deliver and brought
+// the order back ("送失败带回", docs/DELIVERY_FAIL_DESIGN.md §4.5, Q11, SB1):
+// what it handed the store as it left goes back to it, as when it is called
+// off (PS6, courierPaysBack: the order is unpaid again); its fee is what was
+// typed now or stays; and the order is a failed delivery as a rider's
+// (failTx): whose fault it is taken to be, the customer told, the store
+// reminded, to send again, hand to a courier or close (SB2, SB3).
+func (a *App) CourierFail(ctx context.Context, orderID int64, in CourierFailInput, actor Actor) (*Order, error) {
+	if err := in.check(); err != nil {
+		return nil, err
+	}
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if o.Acceptance != "accepted" {
+			return ErrInvalidState("the order is closed")
+		}
+		j, err := activeCourier(ctx, tx, o.ID)
+		if err != nil {
+			return err
+		}
+		if j == nil {
+			// the same tap again: it is back already
+			if o.Fulfillment == "delivery_failed" {
+				return nil
+			}
+			return Err(http.StatusConflict, "NO_COURIER", "no courier has this order")
+		}
+		if o.Fulfillment != "out_for_delivery" && o.Fulfillment != "arrived" {
+			return ErrInvalidState("the order is not on the road")
+		}
+		fee := j.Fee
+		if in.Fee != nil {
+			fee = *in.Fee
+		}
+		if j.PaidIn {
+			if err := courierPaysBack(ctx, tx, o.ID, actor); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='failed', fail_code=$2, note=$3, fee=$4, ended_at=now(), ended_by=$5
+			WHERE id=$1`, j.ID, in.Code, in.Reason, fee, actor.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='delivery_failed', fail_fault=$2, version=version+1,
+			updated_at=now() WHERE id=$1`, o.ID, failFault(in.Code)); err != nil {
+			return err
+		}
+		detail := map[string]any{"service": j.Service, "rider": j.Rider, "code": in.Code, "reason": in.Reason, "fee": fee, "fee_was": j.Fee}
+		if j.PaidIn {
+			detail["paid_back"] = j.Cash
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.failed", detail); err != nil {
+			return err
+		}
+		if err := a.notifyCustomerWith(ctx, tx, o.ID, "delivery_failed", &orderNews{Args: []string{"code", in.Code}}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+	})
+}
+
+// courierPays records what an outside courier hands the store for the order
+// as it leaves with it (PS5, §26, brian 2026-12-21): what was due at the
+// door, in cash rounded to the smallest unit now it is taken (LQ5), as at
+// the counter: no rider holds it, no cash_collections, the drawer's on the
+// day it is paid. prepaid is what was paid in advance of an order dishes were
+// added to: the rest is its difference in cash (P1). It returns the cash;
+// the caller marks the order paid. Paid another way after all (the courier
+// sent it by GCash), the order page corrects it (SetOrderPayment).
+func courierPays(ctx context.Context, tx pgx.Tx, orderID, due, prepaid int64, actor Actor) (int64, error) {
+	if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, orderID); err != nil {
+		return 0, err
+	}
+	cash, err := takeCash(ctx, tx, orderID, due, actor)
+	if err != nil {
+		return 0, err
+	}
+	if prepaid > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE orders SET topup_cash=$2, amount_received=total - credit_paid WHERE id=$1`,
+			orderID, cash); err != nil {
+			return 0, err
+		}
+	}
+	return cash, nil
+}
+
+// courierPaysBack gives the courier back what it handed over (courierPays):
+// the courier is called off and the order waits at the counter again, unpaid,
+// what it came to before its cash was rounded (undoCash); an order paid in
+// advance keeps what came in advance and the way it was paid, the
+// difference in cash gone; any other order has no way of paying again.
+func courierPaysBack(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
+	var prepaid *int64
+	if err := tx.QueryRow(ctx, `SELECT NULLIF(amount_received - topup_cash, 0) FROM orders WHERE id=$1`, orderID).Scan(&prepaid); err != nil {
+		return err
+	}
+	if err := undoCash(ctx, tx, orderID, actor); err != nil {
+		return err
+	}
+	if prepaid != nil {
+		_, err := tx.Exec(ctx, `UPDATE orders SET payment_status='unpaid', amount_received=$2, topup_cash=0,
+			version=version+1, updated_at=now() WHERE id=$1`, orderID, *prepaid)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE orders SET payment_status='unpaid', pay_type='', pay_channel_id=NULL, pay_method='',
+		version=version+1, updated_at=now() WHERE id=$1`, orderID)
+	return err
 }
 
 // couriersOn are the couriers on the way with a store's orders, by order.

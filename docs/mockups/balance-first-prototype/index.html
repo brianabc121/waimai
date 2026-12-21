@@ -1,0 +1,387 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>付款时优先用余额 · 效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e;--goldbg:#fbeec8}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#f7f1e7;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.pair{display:flex;gap:26px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.num{font-variant-numeric:tabular-nums}
+.cap{background:#fff;border-radius:10px;padding:8px 12px;margin-top:12px;font-size:13px;line-height:1.6;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.o{border:1.5px solid var(--brand);color:var(--brand);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.btn.big{padding:11px 14px;font-size:15px;border-radius:10px;width:100%}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}
+.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.tag.gold{background:var(--goldbg);color:#7a5a12}
+.new{display:inline-block;background:var(--brand);color:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;margin-left:4px;vertical-align:2px}
+/* phones, customer warm look */
+.phone{width:340px;height:700px;background:#f6efe2;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.ph-top{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#fff;background:var(--brand)}
+.c-top{background:var(--brand);color:#fff;padding:6px 14px 12px;display:flex;align-items:center;gap:10px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.c-top h3{margin:0;font-size:16px;-webkit-text-stroke:.4px #fff;flex:1;text-align:center}
+.c-b{flex:1;padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.c-card{background:#fffaf2;border-radius:14px;padding:12px;border:1px solid #eadfce;box-shadow:0 4px 14px #3b1f1410}
+.c-card h4{margin:0 0 8px;font-size:15px;-webkit-text-stroke:.4px var(--ink)}
+.c-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:13px}
+.c-row.sum{font-size:15px;border-top:1px solid #eadfce;margin-top:4px;padding-top:8px}
+.c-row.hl{background:#f8e4b3;border-radius:8px;padding:5px 8px;color:#7a3416}
+.red{color:var(--brand)}
+.bal{border:1.5px solid var(--gold);background:#fff6df;border-radius:12px;padding:10px 11px;display:flex;align-items:center;gap:10px}
+.bal .ic{width:34px;height:34px;border-radius:10px;background:var(--gold);color:#fff;display:grid;place-items:center;font-size:17px;flex:none}
+.bal .t{flex:1;min-width:0}
+.bal .t small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
+.bal2{border:1.5px solid var(--gold);background:#fff6df;border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:5px}
+.bal2 .r1,.bal2 .r2{display:flex;align-items:center;gap:7px}
+.bal2 .r2{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.bal2 .ic{width:26px;height:26px;border-radius:8px;background:var(--gold);color:#fff;display:grid;place-items:center;font-size:14px;flex:none}
+.bal2 .r1 b{font-size:14.5px}
+.sw{width:38px;height:22px;border-radius:12px;background:var(--brand);position:relative;flex:none}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.sw.off{background:#d8cbb8}.sw.off::after{left:3px;right:auto}
+.payrow{display:flex;align-items:center;gap:10px;padding:10px 4px 2px}
+.payrow .ic{width:34px;height:34px;border-radius:10px;background:#f4ebde;display:grid;place-items:center;font-size:16px;flex:none}
+.payrow small{display:block;color:var(--muted);font-size:11.5px}
+.upsell{display:flex;align-items:center;gap:6px;background:#fbeae3;color:var(--brand);border-radius:9px;padding:6px 9px;font-size:12px;margin-top:7px}
+.chips{display:flex;flex-wrap:nowrap;gap:5px;margin-top:6px}
+.chip{border:1px solid var(--line);border-radius:16px;padding:4px 9px;font-size:12px;background:#fff;white-space:nowrap}
+.chip.on{border-color:var(--brand);background:#fbeae3;color:var(--brand)}
+.bar{background:#fff;border-top:1px solid #eadfce;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.bar .tot{font-size:20px;color:var(--brand);-webkit-text-stroke:.6px var(--brand)}
+.item{display:flex;justify-content:space-between;font-size:13px;padding:3px 0}
+.round{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;margin-top:6px}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px 18px;box-shadow:0 -10px 30px #0003}
+.mask{position:absolute;inset:0;background:#0006}
+.note{border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.55}
+.note.gray{background:#efe7da;color:#5e4b3c}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+/* desk */
+.desk{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.dtop{background:var(--brand);color:#fff;padding:9px 14px;display:flex;gap:10px;align-items:center;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.pill{border:1px solid #ffffff66;border-radius:16px;padding:2px 10px;font-size:12.5px}
+.pill.y{background:#f6d27a;color:#5a3a08;border-color:#f6d27a}
+.lines{width:430px;border-right:1px solid var(--line);background:#fffdf9}
+.rh{background:#f4e9d9;padding:7px 14px;font-size:12.5px}
+.ln{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid #f1e8da;font-size:13px}
+.ln .q{width:30px;color:var(--muted)}
+.pay{width:470px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:#fff}
+.pay h3{margin:0;font-size:16px;color:var(--brand);border-left:3px solid var(--brand);padding-left:8px}
+.kv{display:flex;justify-content:space-between;align-items:center;font-size:13.5px}
+.kv.adj{border:1px dashed var(--line);border-radius:8px;padding:8px 10px}
+.kv.promo{background:#f8e4b3;border-radius:7px;padding:5px 9px;color:#7a3416}
+.cbox{border:1.5px solid var(--gold);border-radius:11px;background:#fff8e6;padding:10px 11px;display:flex;flex-direction:column;gap:7px}
+.cbox .hd{display:flex;align-items:center;gap:8px}
+.cbox .hd b{font-size:14px}
+.ways{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.way{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 6px;font-size:12px;text-align:center;line-height:1.35}
+.way.on{border-color:var(--brand);background:#fbeae3;color:var(--brand)}
+.way small{display:block;color:var(--muted);font-size:10.5px}
+.due{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);padding-top:8px}
+.due b{font-size:26px;color:var(--brand);-webkit-text-stroke:.8px var(--brand)}
+.meth{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.meth span{border:1px solid var(--line);border-radius:9px;padding:9px 4px;text-align:center;font-size:13.5px;background:#fff}
+.meth .on{border:2px solid var(--brand);background:#fff3f0;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.pop{position:absolute;width:360px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px #3021174d;padding:14px 16px;z-index:3}
+.pop h4{margin:0 0 6px;font-size:16px}
+/* delivery desk */
+.mo{width:560px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.fr{display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:center}
+.fr .k{font-size:13px;-webkit-text-stroke:.3px currentColor}
+.inp{border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 10px;font-size:13.5px;display:flex;align-items:center;gap:8px}
+.inp.ro{background:#faf6ef}
+.sel{border:1.5px solid var(--brand);border-radius:8px;background:#fff;padding:7px 10px;font-size:13.5px;display:flex;align-items:center;gap:8px}
+.code{display:flex;gap:4px}
+.code span{width:26px;height:32px;border:1px solid var(--line);border-radius:6px;display:grid;place-items:center;font-size:15px;background:#fff}
+.sumbar{display:grid;grid-template-columns:repeat(5,auto);gap:22px;align-items:end;background:#fffaf2;border:1px solid var(--line);border-radius:12px;padding:10px 16px;width:max-content}
+.sumbar small{display:block;color:var(--muted);font-size:11.5px}
+.sumbar b{font-size:17px}
+.ordrow{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:12.5px;width:560px}
+/* flow */
+.flow{width:1100px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.fl{display:flex;align-items:stretch;gap:8px}
+.fb{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;flex:1;line-height:1.55}
+.fb h4{margin:0 0 4px;font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}
+.fb.r{background:#fdf1ef;border-color:#efc1b9}
+.fb.g{background:#eef7f0;border-color:#b9dcc3}
+.ar{align-self:center;font-size:22px;color:#b9a58e}
+.down{text-align:center;color:#b9a58e;font-size:20px;line-height:1;margin:6px 0}
+.qr{width:120px;height:120px;background:
+ linear-gradient(90deg,#3b1f14 10%,transparent 10% 20%,#3b1f14 20% 30%,transparent 30% 50%,#3b1f14 50% 60%,transparent 60% 70%,#3b1f14 70% 80%,transparent 80% 90%,#3b1f14 90%),
+ linear-gradient(#3b1f14 10%,transparent 10% 30%,#3b1f14 30% 40%,transparent 40% 60%,#3b1f14 60% 70%,transparent 70% 90%,#3b1f14 90%);background-blend-mode:difference;border:6px solid #fff;outline:1px solid var(--line);border-radius:6px}
+.msg{background:#fff;border-radius:12px;border:1px solid #eadfce;padding:10px 11px;display:flex;flex-direction:column;gap:6px}
+</style></head><body>
+
+<!-- 01 customer checkout + add-on -->
+<div class="frame" id="f1">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span>12:05</span><span>● ● ●</span></div>
+    <div class="c-top"><span>‹</span><h3>结算</h3><span style="width:12px"></span></div>
+    <div class="c-b">
+      <div class="c-card" style="padding:10px 12px"><div class="row"><b>王先生</b><span class="muted small">0917 555 0188</span></div><div class="small muted" style="margin-top:3px">Tower 12, 6750 Ayala Ave · 门牌 9F</div></div>
+      <div class="c-card">
+        <h4>付款方式</h4>
+        <div class="bal2"><div class="r1"><span class="ic">¥</span><b>店铺余额 ₱270.00</b><span class="new">先用</span><span class="sp"></span><span class="sw"></span></div><div class="r2"><span>现金 ₱230.00 · 赠送 ₱40.00</span><span class="sp"></span><b class="red">本单 −₱270.00</b></div></div>
+        <div class="upsell">充 ₱500 送 ₱50，这单全用余额付 <span class="sp"></span><b>去充值 ›</b></div>
+        <div class="payrow"><span class="ic">💵</span><div class="sp"><b>货到付款 ₱145.50</b><small>余额不够的部分，给骑手现金</small></div></div>
+        <div style="padding:6px 4px 0"><span class="small"><b>用多少钱付？</b> <span class="muted">骑手好备零钱</span></span>
+          <div class="chips"><span class="chip on">刚好 ₱145.50</span><span class="chip">₱200</span><span class="chip">₱500</span><span class="chip">其他</span></div></div>
+      </div>
+      <div class="c-card">
+        <div class="c-row"><span>商品小计</span><span class="num">₱366.50</span></div>
+        <div class="c-row"><span>配送费</span><span class="num">₱49.00</span></div>
+        <div class="c-row sum"><b>应付</b><b class="red num">₱415.50</b></div>
+        <div class="c-row hl"><span>店铺余额抵扣</span><span class="num">−₱270.00</span></div>
+        <div class="c-row sum"><b>送达时付</b><b class="red num">₱145.50</b></div>
+      </div>
+    </div>
+    <div class="bar"><span class="tot num">₱145.50</span><span class="small muted">余额已抵 ₱270</span><span class="sp"></span><span class="btn p" style="padding:10px 18px;font-size:15px">提交订单</span></div>
+  </div>
+
+  <div class="phone">
+    <div class="ph-top"><span>12:21</span><span>● ● ●</span></div>
+    <div class="c-top"><span>‹</span><h3>加单 · MAK0057</h3><span style="width:12px"></span></div>
+    <div class="c-b">
+      <div class="note warn">骑手还没取餐，加的商品和原单一起送，配送费不另收</div>
+      <div class="c-card">
+        <h4>这次加的</h4>
+        <div class="item"><span>冰柠檬茶 ×1</span><span class="num">₱69.00</span></div>
+        <div class="item"><span>炸春卷 ×1</span><span class="num">₱16.00</span></div>
+      </div>
+      <div class="c-card">
+        <h4>付款方式</h4>
+        <div class="bal2"><div class="r1"><span class="ic">¥</span><b>店铺余额 ₱290.00</b><span class="new">新</span><span class="sp"></span><span class="sw"></span></div><div class="r2"><span>现金 ₱263.63 · 赠送 ₱26.37</span><span class="sp"></span><b class="red">本单 −₱85.00</b></div></div>
+        <div class="payrow"><span class="ic">✓</span><div class="sp"><b>已用余额付清</b><small>骑手不收钱</small></div></div>
+      </div>
+      <div class="c-card">
+        <div class="c-row"><span>原单（已用余额付）</span><span class="num">₱260.00</span></div>
+        <div class="c-row"><span>这次加</span><span class="num">₱85.00</span></div>
+        <div class="c-row sum"><b>应付</b><b class="red num">₱345.00</b></div>
+        <div class="c-row hl"><span>店铺余额抵扣（共两次）</span><span class="num">−₱345.00</span></div>
+        <div class="c-row sum"><b>送达时付</b><b class="red num">₱0</b></div>
+      </div>
+    </div>
+    <div class="bar"><span class="sp"></span><span class="btn p" style="padding:10px 18px;font-size:15px;width:100%">确认加单 · 余额付 ₱85.00</span></div>
+  </div>
+</div>
+<div class="cap">① <b>顾客结算页和加单：余额放到付款方式第一行。</b>合计下面写“现金 · 赠送”，默认先用；不够的部分才是“货到付款 ₱145.50”，“用多少钱付”也按剩下的问。加单确认页（现在不能用余额）一样默认先用余额，余额够就“已用余额付清，骑手不收钱”（样例 B-S67）。顾客可以点开关这次不用。</div>
+</div>
+
+<!-- 02 table QR -->
+<div class="frame" id="f2">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span>19:12</span><span>● ● ●</span></div>
+    <div class="c-top"><span>08 号桌</span><h3>马卡蒂小馆</h3><span class="small">菜单 · <b>账单</b></span></div>
+    <div class="c-b">
+      <div class="c-card">
+        <div class="bal" style="border-style:solid"><span class="ic">¥</span><div class="t"><b>我的店铺余额 ₱1,200.00</b><small>现金 ₱1,000.00 · 赠送 ₱200.00</small></div></div>
+        <div style="margin-top:9px"><span class="btn p big">用余额买单 ₱456.00</span></div>
+        <div class="small muted" style="margin-top:6px">付完还能接着点，加点的再付</div>
+      </div>
+      <div class="c-card">
+        <div class="round"><span>第 1 轮 · 19:02</span><span class="tag ok">已送厨</span></div>
+        <div class="item"><span>盐酥鸡 ×1</span><span class="num">₱204.00</span></div>
+        <div class="item"><span>卤肉饭 ×1</span><span class="num">₱159.00</span></div>
+        <div class="item"><span>冰柠檬茶 ×1</span><span class="num">₱69.00</span></div>
+        <div class="item"><span>白饭 ×1</span><span class="num">₱24.00</span></div>
+        <div class="c-row sum"><b>应付</b><b class="red num">₱456.00</b></div>
+      </div>
+    </div>
+    <div class="mask"></div>
+    <div class="sheet">
+      <b style="font-size:16px">从你的店铺余额付 ₱456.00？</b>
+      <div class="small muted" style="margin:6px 0 12px;line-height:1.6">付完余额剩 ₱744.00（现金 ₱620.00 · 赠送 ₱124.00）。之后加点的，账单上会写“还要付”，可以再用余额付。</div>
+      <div class="row"><span class="btn" style="flex:1;padding:10px">取消</span><span class="btn p" style="flex:2;padding:10px">确认付款</span></div>
+    </div>
+  </div>
+
+  <div class="phone">
+    <div class="ph-top"><span>19:40</span><span>● ● ●</span></div>
+    <div class="c-top"><span>08 号桌</span><h3>马卡蒂小馆</h3><span class="small">菜单 · <b>账单</b></span></div>
+    <div class="c-b">
+      <div class="c-card">
+        <div class="round" style="margin-top:0"><span>第 1 轮</span><span class="tag ok">已用余额付 ₱456.00</span></div>
+        <div class="item"><span>盐酥鸡、卤肉饭、冰柠檬茶、白饭</span><span class="num">₱456.00</span></div>
+        <div class="round"><span>第 2 轮 · 19:35</span><span class="tag gray">已送厨</span></div>
+        <div class="item"><span>芒果冰沙 ×1</span><span class="num">₱99.00</span></div>
+        <div class="item"><span>白饭 ×1</span><span class="num">₱24.00</span></div>
+        <div class="c-row sum"><b>应付</b><b class="num">₱579.00</b></div>
+        <div class="c-row hl"><span>已用店铺余额付</span><span class="num">−₱456.00</span></div>
+        <div class="c-row sum"><b>还要付</b><b class="red num">₱123.00</b></div>
+      </div>
+      <div class="c-card">
+        <div class="bal"><span class="ic">¥</span><div class="t"><b>我的店铺余额 ₱744.00</b><small>现金 ₱620.00 · 赠送 ₱124.00</small></div></div>
+        <div style="margin-top:9px"><span class="btn p big">用余额付剩下的 ₱123.00</span></div>
+      </div>
+      <div class="note gray"><b>同桌另一台手机看到的：</b>这桌已用 0917***0123 的余额付款，一张账单只能用一位顾客的余额。还要付的可以请他再付，或到前台付。</div>
+    </div>
+  </div>
+</div>
+<div class="cap">② <b>扫码点单：登录了的顾客自己用余额买单。</b>送厨不自动扣，顾客点“用余额买单”才扣当时的应付；又点了一轮，账单写“还要付 ₱123.00”，可以再用余额付（样例 B-S65）。没登录的写“登录后可以用店铺余额买单”；桌上的平板不显示余额。前台结账面板马上看到“手机上已用余额付”。</div>
+</div>
+
+<!-- 03 dine desk -->
+<div class="frame" id="f3">
+<div style="position:relative">
+<div class="desk" style="flex-direction:column">
+  <div class="dtop"><span>‹ 桌台</span><span class="pill y"><b>08</b> 2 人 · 38 分</span><span class="pill">#14</span><span class="pill">DineIn-21</span><span class="sp"></span><span class="pill">＋ 加单</span></div>
+  <div style="display:flex">
+    <div class="lines">
+      <div class="rh"><b>第 1 轮</b> 19:02 · 扫码 0917***0123 <span class="tag ok">手机上已用余额付</span></div>
+      <div class="ln"><span class="sp">盐酥鸡</span><span class="q">×1</span><b class="num">₱204</b></div>
+      <div class="ln"><span class="sp">卤肉饭</span><span class="q">×1</span><b class="num">₱159</b></div>
+      <div class="ln"><span class="sp">冰柠檬茶</span><span class="q">×1</span><b class="num">₱69</b></div>
+      <div class="ln"><span class="sp">白饭</span><span class="q">×1</span><b class="num">₱24</b></div>
+      <div class="rh"><b>第 2 轮</b> 19:35 · 扫码 0917***0123</div>
+      <div class="ln"><span class="sp">芒果冰沙</span><span class="q">×1</span><b class="num">₱99</b></div>
+      <div class="ln"><span class="sp">白饭</span><span class="q">×1</span><b class="num">₱24</b></div>
+    </div>
+    <div class="pay">
+      <h3>结账关台</h3>
+      <div class="kv"><span>商品 6 份</span><span class="num">₱579.00</span></div>
+      <div class="kv muted small"><span>含税 12%</span><span class="num">₱62.04</span></div>
+      <div class="kv adj"><span>结账优惠</span><span class="muted">不参与 ›</span></div>
+      <div class="cbox">
+        <div class="hd"><b>顾客余额</b><span class="new">新</span><span class="sp"></span><span class="small muted">换一位 · 输手机号查</span></div>
+        <div class="row"><span>扫码顾客 <b>0917***0123</b></span><span class="sp"></span><b class="num">₱744.00</b></div>
+        <div class="small muted">现金 ₱620.00 · 赠送 ₱124.00 · 手机上已用余额付 ₱456.00</div>
+        <span class="btn p" style="padding:8px">用余额付剩下的 ₱123.00</span>
+        <div class="small muted">顾客怎么确认（三选一）</div>
+        <div class="ways"><span class="way on">请顾客在手机上点<small>账单页按钮会亮</small></span><span class="way">输付款码<small>顾客出示 6 位</small></span><span class="way">发短信验证码<small>现在的做法</small></span></div>
+      </div>
+      <div class="kv promo"><span>已用店铺余额付</span><span class="num">−₱456.00</span></div>
+      <div class="due"><span>还要收</span><b class="num">₱123.00</b></div>
+      <div class="meth"><span class="on">店铺余额</span><span>现金</span><span>刷卡</span><span>在线支付</span></div>
+      <div class="small muted">余额付完还差的，再选现金、刷卡、在线支付，照现在用键盘收钱找零</div>
+    </div>
+  </div>
+</div>
+<div class="pop" style="right:-390px;top:250px">
+  <div class="small muted" style="margin-bottom:6px">店员改选“现金”、点结账时弹出：</div>
+  <h4>顾客有余额，这次不用？</h4>
+  <div class="small" style="line-height:1.6">扫码顾客 0917***0123 余额 <b>₱744.00</b>，够付还要收的 ₱123.00。你选了“现金”。</div>
+  <div class="row" style="margin-top:12px"><span class="btn" style="flex:1;padding:9px">这次不用，收现金</span><span class="btn p" style="flex:1;padding:9px">用余额付</span></div>
+  <div class="small muted" style="margin-top:8px">只问一次，不拦着结账</div>
+</div>
+</div>
+<div class="cap" style="width:1290px;min-width:0">③ <b>堂食下单结账面板：最上面一块“顾客余额”。</b>这桌有扫码登录的顾客发过单就自动认出（新记每轮是谁发的），没认出来就输手机号查；有余额时付款方式默认“店铺余额”，“还要收”先减掉余额能付的。店员点“用余额付”，再选顾客怎么确认：顾客在手机上点、输顾客的付款码、发短信验证码（现在只有最后一种）。一张单可以分几次用余额。认出了有余额的顾客却直接选现金结账，右边这个框问一次。</div>
+</div>
+
+<!-- 04 delivery desk -->
+<div class="frame" id="f4">
+<div class="pair">
+<div style="display:flex;flex-direction:column;gap:14px">
+  <div class="mo">
+    <div class="fr"><span class="k">会员ID</span><div class="inp ro"><b>HCD000223</b> 王先生 <span class="sp"></span><span class="muted">×</span></div></div>
+    <div class="fr"><span></span><div class="bal" style="padding:7px 10px"><span class="ic" style="width:28px;height:28px;font-size:14px">¥</span><div class="t"><b>店铺余额 ₱270.00</b><small>现金 ₱230.00 · 赠送 ₱40.00 · 本月 6 单</small></div><span class="new">新</span></div></div>
+    <div class="fr"><span class="k">电话 *</span><div class="inp ro">+63 &nbsp;917 555 0188</div></div>
+    <div class="fr"><span class="k">地址</span><div class="inp ro">Tower 12, 6750 Ayala Ave, Makati · 门牌 9F <span class="sp"></span><span class="tag blue">A 区</span></div></div>
+    <div class="fr"><span class="k">送达</span><div class="row"><div class="inp" style="flex:1">尽快送达 ▾</div><span class="k">付款</span><div class="sel" style="flex:1.6"><b>店铺余额优先 · 剩下的货到付款</b> ▾</div></div></div>
+    <div class="fr"><span class="k">余额确认</span>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div class="row"><span class="btn sm o">重发验证码</span><span class="small muted">已发到 0917***0188（54 秒后可重发）</span></div>
+        <div class="row"><div class="code"><span>4</span><span>8</span><span>2</span><span>7</span><span>1</span><span>6</span></div><span class="small muted">顾客在微信回给你的码</span><span class="sp"></span><span class="btn sm">输付款码</span></div>
+      </div></div>
+    <div class="fr"><span class="k">用多少钱付</span><div class="row"><span class="chip on">刚好 ₱145.50</span><span class="chip">₱200</span><span class="chip">₱500</span><span class="small muted">按骑手收的算</span></div></div>
+    <span class="btn p big">确认下单 · 骑手收 ₱145.50</span>
+    <div class="small" style="text-align:center"><span class="muted">顾客还没回验证码？</span> <b class="red">先下单，余额等顾客回码</b></div>
+  </div>
+</div>
+<div style="display:flex;flex-direction:column;gap:14px;width:520px">
+  <div class="sumbar">
+    <div><small>数量</small><b>3</b></div>
+    <div><small>配送费</small><b class="num">₱49</b></div>
+    <div><small>总计</small><b class="num">₱415.50</b></div>
+    <div><small>店铺余额 <span class="new">新</span></small><b class="num red">−₱270.00</b></div>
+    <div><small>骑手收</small><b class="num red" style="font-size:22px">₱145.50</b></div>
+  </div>
+  <div class="small muted">底部汇总多“店铺余额”“骑手收”两格；复制订单图片也这样写。</div>
+  <div style="font-size:13px;margin-top:8px"><b>先下单、余额待确认的单（订单列表、配送调度卡片、订单详情）：</b></div>
+  <div class="ordrow" style="width:520px"><span class="num">19:05:12</span><b>MAK0058</b><span>王先生</span><span class="sp"></span><span class="num">₱415.50</span><span class="tag warn">余额待确认 ₱270.00</span></div>
+  <div class="note warn" style="width:520px">派骑手时还没确认：“这单余额还没确认，骑手要收全款 ₱415.50”。顾客回了码，在订单详情金额卡上“用余额付”里填（不用重发）。骑手在门口收了钱就不能再用余额。</div>
+  <div style="font-size:13px;margin-top:8px"><b>顾客开了“店员代下单自动用余额”时，余额确认那一行变成：</b></div>
+  <div class="bal" style="width:520px"><span class="ic">✓</span><div class="t"><b>顾客已授权自动用余额</b><small>每单最多 ₱1,000.00，扣完会通知顾客；超过的部分照常到付</small></div></div>
+</div>
+</div>
+<div class="cap">④ <b>商家端外卖下单：查到会员就显示余额，付款默认“店铺余额优先”。</b>下单前发验证码（码挂门店和号码，不挂订单），顾客回了码填进去，点“确认下单”时一起扣，骑手收的一开始就对（样例 B-S64）。顾客没回也能先下单，订单标黄“余额待确认”，回了再在订单详情填。顾客开了自动用余额的，不用填码（样例 B-S66）。</div>
+</div>
+
+<!-- 05 customer pay code + consent + messages -->
+<div class="frame" id="f5">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span>18:30</span><span>● ● ●</span></div>
+    <div class="c-top"><span>‹</span><h3>马卡蒂小馆 · 店铺余额</h3><span style="width:12px"></span></div>
+    <div class="c-b">
+      <div class="c-card"><div class="row"><b style="font-size:22px" class="red num">₱1,800.00</b><span class="sp"></span></div><div class="small muted">现金 ₱1,500.00 · 赠送 ₱300.00</div></div>
+      <div class="c-card" style="text-align:center">
+        <h4 style="text-align:left">余额付款码 <span class="new">新</span></h4>
+        <div class="row" style="justify-content:center;gap:16px"><div class="qr"></div><div><div style="font-size:28px;letter-spacing:2px;white-space:nowrap" class="b num">381 904</div><div class="small muted">54 秒后换新码</div></div></div>
+        <div class="small muted" style="margin-top:8px">当面给本店店员看，店员输入或扫一下就从余额扣。只在本店用，别发给别人。</div>
+      </div>
+      <div class="c-card">
+        <div class="row"><div class="sp"><b>店员代我下单时自动用余额</b> <span class="new">新</span><div class="small muted" style="margin-top:3px">在微信找店员下单不用再回验证码</div></div><span class="sw"></span></div>
+        <div class="row" style="margin-top:8px;border-top:1px solid #eadfce;padding-top:8px"><span>每单最多扣</span><span class="sp"></span><b>₱1,000.00 ›</b></div>
+        <div class="small muted" style="margin-top:6px;line-height:1.5">超过的部分照常到付。每次扣完都发消息给你，随时可以关；只有你自己能打开。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="phone">
+    <div class="ph-top"><span>19:08</span><span>● ● ●</span></div>
+    <div class="c-top"><span>‹</span><h3>消息 · 马卡蒂小馆</h3><span style="width:12px"></span></div>
+    <div class="c-b">
+      <div class="msg">
+        <div class="row"><b>用了你的店铺余额</b><span class="sp"></span><span class="small muted">19:05</span></div>
+        <div style="line-height:1.6">马卡蒂小馆用你的余额付了 <b class="red">₱1,000.00</b><br>外卖 MAK0061 · 自动用余额（每单最多 ₱1,000.00）<br>余额剩 ₱800.00 · 还要给骑手 ₱280.00</div>
+        <div class="row"><span class="btn sm">看订单</span><span class="btn sm o">不是我下的单</span></div>
+      </div>
+      <div class="msg">
+        <div class="row"><b>用了你的店铺余额</b><span class="sp"></span><span class="small muted">19:07</span></div>
+        <div style="line-height:1.6">马卡蒂小馆用你的余额付了 <b class="red">₱280.00</b><br>外卖 MAK0061 · 你回的验证码<br>余额剩 ₱520.00 · 骑手不收钱</div>
+        <div class="row"><span class="btn sm">看订单</span><span class="btn sm o">不是我下的单</span></div>
+      </div>
+      <div class="note gray">“不是我下的单”进平台客服，带上订单和这笔扣款；顾客自己在结算页、扫码账单上点的不发消息（页面上已经看到了）。</div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑤ <b>顾客怎么点头更省事。</b>“我的 → 店铺余额”里多一个余额付款码（6 位数字和二维码，一分钟换一次，用一次就作废），当面给店员看就能扣，不花短信费。常在微信下单的老顾客可以自己打开“店员代我下单时自动用余额”，设每单上限（默认 ₱1,000.00，不超过门店定的最高值）。店员替顾客用了余额都发消息，带“不是我下的单”（样例 B-S66）。</div>
+</div>
+
+<!-- 06 flow -->
+<div class="frame" id="f6">
+<div class="flow">
+  <div class="fl">
+    <div class="fb"><h4>① 认出顾客</h4>结算页、加单：登录的顾客<br>扫码点单：登录的手机<br>外卖下单：会员、电话<br>堂食结账：扫码顾客、输手机号</div>
+    <div class="ar">→</div>
+    <div class="fb y"><h4>② 显示余额</h4>合计 = 退款余额 + 本金 + 赠送<br>小字“现金 · 赠送”<br>全连锁通用写“全部门店都能用”</div>
+    <div class="ar">→</div>
+    <div class="fb y"><h4>③ 默认先用余额</h4>付款方式第一个就是“店铺余额”<br>扣 min(余额, 还要付的)<br>顾客、店员可以点掉这次不用</div>
+  </div>
+  <div class="down">↓</div>
+  <div class="fl">
+    <div class="fb g"><h4>④a 顾客自己发起</h4>结算页、加单、扫码“用余额买单”<br>花自己的钱，直接扣<br>带幂等键和看到的金额</div>
+    <div class="ar">或</div>
+    <div class="fb r"><h4>④b 店员发起，要顾客点头</h4>短信验证码（下单前就能发）<br>余额付款码（当面，一分钟一换）<br>顾客事先授权自动扣（每单有上限）<br>每次扣完给顾客发消息</div>
+  </div>
+  <div class="down">↓</div>
+  <div class="fl">
+    <div class="fb"><h4>⑤ 扣余额</h4>先退款余额<br>再按比例扣本金、赠送（W9）<br>凭证 spend / stored_spend，键 spend:单号:n</div>
+    <div class="ar">→</div>
+    <div class="fb"><h4>⑥ 不够的另付</h4>到付、到店付、现金、刷卡、在线已付<br>“用多少钱付”按剩下的问<br>加单、加一轮后可再用余额（同一位顾客）</div>
+    <div class="ar">→</div>
+    <div class="fb"><h4>⑦ 订单变了</h4>变小：先减现金，再按比例退余额<br>取消、拒单：全部退回<br>全用余额付清：送达、取走、关台时标已付</div>
+  </div>
+</div>
+<div class="cap">⑥ <b>整个流程。</b>计价不变，余额只是付款方式；变的是“认出顾客就显示、默认先用、点头更省事、可以分几次用”。店员不能不经顾客点头花顾客的钱这条不变。</div>
+</div>
+
+</body></html>

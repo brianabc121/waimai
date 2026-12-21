@@ -16,7 +16,7 @@ func readyPack(t *testing.T, o *app.Order, actor app.Actor) *app.Order {
 	a, ctx := testApp, context.Background()
 	var err error
 	for _, it := range o.Items {
-		if it.PrepStatus != "ready" && it.PrepStatus != "voided" {
+		if it.PrepStatus != "ready" && it.PrepStatus != "voided" && it.PrepStatus != "cancelled" {
 			o, err = a.SetItemStatus(ctx, o.ID, it.ID, "ready", actor)
 			noErr(t, err)
 		}
@@ -273,11 +273,11 @@ func TestDispatchTakeBack(t *testing.T) {
 	// ---- the store reports the delivery failed for the rider ----
 	noErr(t, a.RunJobs(ctx))
 	push.take()
-	_, err = a.StaffFail(ctx, o.ID, "  ", s.staff)
+	_, err = a.StaffFail(ctx, o.ID, app.FailInput{Code: "other", Reason: "  "}, s.staff)
 	wantCode(t, err, "VALIDATION")
-	_, err = a.StaffFail(ctx, o.ID, strings.Repeat("长", 201), s.staff)
+	_, err = a.StaffFail(ctx, o.ID, app.FailInput{Code: "other", Reason: strings.Repeat("长", 201)}, s.staff)
 	wantCode(t, err, "VALIDATION")
-	o, err = a.StaffFail(ctx, o.ID, "rider's phone is dead", s.staff)
+	o, err = a.StaffFail(ctx, o.ID, app.FailInput{Code: "other", Reason: "rider's phone is dead"}, s.staff)
 	noErr(t, err)
 	if o.FulfillmentStatus != "delivery_failed" || o.Delivery.Status != "failed" || o.Delivery.FailReason != "rider's phone is dead" {
 		t.Fatalf("failed: %s %+v", o.FulfillmentStatus, o.Delivery)
@@ -290,7 +290,7 @@ func TestDispatchTakeBack(t *testing.T) {
 		t.Fatalf("the rider is told: %+v", msgs)
 	}
 	// twice is the same; then it goes out again as before
-	_, err = a.StaffFail(ctx, o.ID, "again", s.staff)
+	_, err = a.StaffFail(ctx, o.ID, app.FailInput{Code: "other", Reason: "again"}, s.staff)
 	noErr(t, err)
 	o, err = a.Redeliver(ctx, o.ID, s.rider2, s.staff)
 	noErr(t, err)
@@ -298,7 +298,7 @@ func TestDispatchTakeBack(t *testing.T) {
 		t.Fatalf("sent again: %s %+v", o.FulfillmentStatus, o.Delivery)
 	}
 	// an order not out cannot be failed by the store
-	_, err = a.StaffFail(ctx, o.ID, "x", s.staff)
+	_, err = a.StaffFail(ctx, o.ID, app.FailInput{Code: "other", Reason: "x"}, s.staff)
 	wantCode(t, err, "INVALID_STATE")
 }
 
@@ -497,16 +497,21 @@ func TestRiderQueue(t *testing.T) {
 	if q[0].DisplayName != "Out" || q[0].Next {
 		t.Fatalf("only Out on duty, out on a trip: %s first, next %v", q[0].DisplayName, q[0].Next)
 	}
-	// nobody on duty: nobody is next
-	for _, id := range []int64{out} {
-		_, err = a.SetDuty(ctx, id, false, "")
-		noErr(t, err)
-	}
+	// Going off duty leaves the trip open if the rider still has an order to deliver.
+	pending := s.packed(t, out)
+	_, err = a.DB.Exec(ctx, `INSERT INTO rider_trip_orders (trip_id, order_id, picked_up_at)
+		SELECT id, $2, now() FROM rider_trips WHERE rider_id=$1 AND status='out'`, out, pending.ID)
+	noErr(t, err)
+	_, err = a.SetDuty(ctx, out, false, "")
+	noErr(t, err)
 	q, _, err = a.RiderQueue(ctx, s.branchID)
 	noErr(t, err)
 	for _, r := range q {
 		if r.Next {
 			t.Fatalf("%s is next while off duty", r.DisplayName)
+		}
+		if r.ID == out && (r.State != "off" || r.LeftAt == nil || r.Carrying != 1) {
+			t.Fatalf("off-duty rider should still be out with one order: %+v", r)
 		}
 	}
 }

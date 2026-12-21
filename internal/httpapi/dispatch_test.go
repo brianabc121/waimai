@@ -119,10 +119,11 @@ func TestDispatchOverHTTP(t *testing.T) {
 	// taken back: checked again
 	desk.want(422, "CHECK_REQUIRED", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{})
 	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{"check_digits": tail2})
-	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": ""})
-	o = desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": "phone died"})
-	if o["fulfillment_status"] != "delivery_failed" {
-		t.Fatalf("failed %v", o["fulfillment_status"])
+	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": "phone died"})
+	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"code": "other", "reason": ""})
+	o = desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"code": "other", "reason": "phone died"})
+	if o["fulfillment_status"] != "delivery_failed" || o["delivery"].(map[string]any)["fail_code"] != "other" {
+		t.Fatalf("failed %v %v", o["fulfillment_status"], o["delivery"])
 	}
 	kitchen.want(403, "FORBIDDEN", "POST", fmt.Sprintf("/merchant/orders/%d/unassign", id2), map[string]any{})
 
@@ -132,6 +133,13 @@ func TestDispatchOverHTTP(t *testing.T) {
 	owner.want(200, "", "PUT", board+"/settings", map[string]any{"trip_max": 4})
 	if b = desk.want(200, "", "GET", board, nil); b["trip_max"].(float64) != 4 {
 		t.Fatalf("trip max %v", b["trip_max"])
+	}
+	// the wait at the door and the reminder of a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §6)
+	desk.want(403, "FORBIDDEN", "PUT", board+"/settings", map[string]any{"fail_wait": 5})
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"fail_wait": 31})
+	owner.want(200, "", "PUT", board+"/settings", map[string]any{"fail_wait": 5, "fail_remind": 20})
+	if b = desk.want(200, "", "GET", board, nil); b["fail_wait"].(float64) != 5 || b["fail_remind"].(float64) != 20 {
+		t.Fatalf("fail minutes %v %v", b["fail_wait"], b["fail_remind"])
 	}
 
 	// the riders' queue moved by hand (§22): those who handle orders, with a
@@ -326,9 +334,10 @@ func TestRiderFloatOverHTTP(t *testing.T) {
 }
 
 // An outside courier and how busy the store is over HTTP
-// (docs/DISPATCH_DESIGN.md §20, PS5–PS7): the order desk hands over, only
-// an order with nothing to collect at the door; the busy level is the
-// desk's, its minutes the owner's; a key never writes a courier down.
+// (docs/DISPATCH_DESIGN.md §20, §26, PS5–PS7): the order desk hands over
+// any packed delivery, cash on delivery too (the courier takes it for the
+// store); the busy level is the desk's, its minutes the owner's; a key never
+// writes a courier down.
 func TestCourierOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -354,7 +363,7 @@ func TestCourierOverHTTP(t *testing.T) {
 	noErr(t, err)
 	paid := out.Order.ID
 	packed(t, paid)
-	unpaid, _ := f.order(t, verifiedCustomer(t))
+	unpaid, token := f.order(t, verifiedCustomer(t))
 	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", unpaid), map[string]any{})
 	packed(t, unpaid)
 
@@ -370,7 +379,6 @@ func TestCourierOverHTTP(t *testing.T) {
 		}
 		return m
 	}
-	desk.want(409, "NOT_PAID", "POST", url(unpaid, ""), with(unpaid))
 	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": " ", "check_digits": ticketTail(a, ctx, paid)})
 	o := desk.want(200, "", "POST", url(paid, ""), with(paid))
 	if o["fulfillment_status"] != "out_for_delivery" {
@@ -390,6 +398,58 @@ func TestCourierOverHTTP(t *testing.T) {
 	}
 	// a courier gone: the order was delivered; another tap of cancel says so
 	desk.want(409, "NO_COURIER", "POST", url(paid, "/cancel"), map[string]any{"fee": 0})
+
+	// cash on delivery goes with a courier too, who hands the store the money
+	// as it leaves (PS5, PS6, brian 2026-12-21); the desk sends what it showed
+	uo, err := a.GetOrder(ctx, unpaid)
+	if err != nil || uo.Due <= 0 || uo.PaymentStatus != "unpaid" {
+		t.Fatalf("cash on delivery: %v due %d %s", err, uo.Due, uo.PaymentStatus)
+	}
+	due := uo.Due
+	if uo.CashDue != nil {
+		due = *uo.CashDue
+	}
+	withDue := func(d int64) map[string]any {
+		m := with(unpaid)
+		m["due"] = d
+		return m
+	}
+	desk.want(409, "AMOUNT_CHANGED", "POST", url(unpaid, ""), withDue(due-100))
+	o = desk.want(200, "", "POST", url(unpaid, ""), withDue(due))
+	if o["fulfillment_status"] != "out_for_delivery" || o["payment_status"] != "paid" || o["pay_type"] != "cash" {
+		t.Fatalf("cash on delivery handed %v %v %v", o["fulfillment_status"], o["payment_status"], o["pay_type"])
+	}
+	b = desk.want(200, "", "GET", board, nil)
+	if j, _ := b["couriers"].(map[string]any)[fmt.Sprint(unpaid)].(map[string]any); j == nil || j["paid_in"] != true ||
+		j["cash"].(float64) != float64(due) {
+		t.Fatalf("the courier paid in: %v", b["couriers"])
+	}
+	// it comes back undelivered (docs/DELIVERY_FAIL_DESIGN.md §4.5, SB1):
+	// the money back to the courier, a failed delivery; the customer sees
+	// why, not which courier; it goes with a courier again straight away (SB2)
+	kitchen.want(403, "FORBIDDEN", "POST", url(unpaid, "/fail"), map[string]any{"code": "refused"})
+	desk.want(422, "VALIDATION", "POST", url(unpaid, "/fail"), map[string]any{"code": "vehicle"})
+	desk.want(422, "VALIDATION", "POST", url(unpaid, "/fail"), map[string]any{"code": "other", "reason": " "})
+	o = desk.want(200, "", "POST", url(unpaid, "/fail"), map[string]any{"code": "refused", "reason": "不要了", "fee": 0})
+	cf, _ := o["courier_fail"].(map[string]any)
+	if o["fulfillment_status"] != "delivery_failed" || o["payment_status"] != "unpaid" || o["pay_type"] != "" || cf == nil ||
+		cf["code"] != "refused" || cf["service"] != "Lalamove" || cf["reason"] != "不要了" || cf["remind_at"] == nil {
+		t.Fatalf("back with the courier %v %v %q %v", o["fulfillment_status"], o["payment_status"], o["pay_type"], cf)
+	}
+	page := newClient(t).want(200, "", "GET", "/customer/orders/"+token, nil)
+	if pcf, _ := page["courier_fail"].(map[string]any); pcf == nil || pcf["code"] != "refused" || pcf["service"] != nil ||
+		pcf["reason"] != nil || pcf["remind_at"] != nil || pcf["fee"] != nil {
+		t.Fatalf("the customer sees %v; why only", page["courier_fail"])
+	}
+	desk.want(200, "", "POST", url(unpaid, "/fail"), map[string]any{"code": "refused"})
+	o = desk.want(200, "", "POST", url(unpaid, ""), withDue(due))
+	if o["fulfillment_status"] != "out_for_delivery" || o["payment_status"] != "paid" || o["courier_fail"] != nil {
+		t.Fatalf("with a courier again %v %v %v", o["fulfillment_status"], o["payment_status"], o["courier_fail"])
+	}
+	o = desk.want(200, "", "POST", url(unpaid, "/done"), nil)
+	if o["fulfillment_status"] != "delivered" || o["payment_status"] != "paid" {
+		t.Fatalf("cash on delivery done %v %v", o["fulfillment_status"], o["payment_status"])
+	}
 
 	// how busy: the desk says so, the owner sets the minutes
 	busy := fmt.Sprintf("/merchant/branches/%d/dispatch/busy", f.branchID)

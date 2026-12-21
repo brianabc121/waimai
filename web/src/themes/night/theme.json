@@ -1,0 +1,79 @@
+{
+  "$schema": "../theme.schema.json",
+  "key": "night",
+  "version": "1.0.0",
+  "sdk": "^1.1",
+  "name": {
+    "zh": "夜宵",
+    "en": "Night"
+  },
+  "summary": {
+    "zh": "深色底、霓虹点缀：“今晚特价”照活动每天的时段倒数还剩多久，热卖商品排在最前、贴“热卖”；烧烤、宵夜、小酒馆",
+    "en": "Dark with neon touches: tonight's offer counts down to the end of its hours, the best sellers come first with a tag; for grills, late-night food and bars"
+  },
+  "author": "河马官方",
+  "builtin": true,
+  "fit": [
+    "full",
+    "quick"
+  ],
+  "channels": [
+    "delivery",
+    "qr"
+  ],
+  "kinds": [
+    "goods"
+  ],
+  "needs": {},
+  "fonts": [
+    "system",
+    "condensed"
+  ],
+  "presets": [
+    "red",
+    "blue"
+  ],
+  "settings": [
+    {
+      "id": "hot",
+      "type": "toggle",
+      "default": true
+    }
+  ],
+  "pages": {
+    "home": {
+      "file": "Home.vue",
+      "sections": [
+        "tonight",
+        "goods"
+      ]
+    }
+  },
+  "sections": {
+    "tonight": {
+      "file": "sections/Tonight.vue",
+      "settings": [
+        {
+          "id": "sticker",
+          "type": "text",
+          "default": "",
+          "max": 12
+        }
+      ]
+    },
+    "media": {
+      "file": "sections/Media.vue",
+      "settings": []
+    },
+    "goods": {
+      "file": "sections/Goods.vue",
+      "required": true,
+      "settings": []
+    },
+    "reviews": {
+      "file": "sections/Reviews.vue",
+      "settings": []
+    }
+  },
+  "migrate": {}
+}

@@ -20,19 +20,33 @@ import (
 // into it (docs/REFUND_BALANCE_DESIGN.md §5.3, §6.3). These codes are kept
 // apart from the login codes, so a code told to the staff logs nobody in.
 
-// CreditVerify is a texted code: ID says which request, Code is what the
-// customer read out.
+// CreditVerify is the customer's say-so for the staff to use their store
+// balance: a texted code (ID says which request, Code is what the customer
+// read out), the six digits of their balance pay code (PayCode), or their
+// standing yes for orders the staff place for them (Auto)
+// (docs/BALANCE_FIRST_DESIGN.md §4.7, Q7, Q8). With a pay code or Auto the
+// staff say whose balance: a guest at the table (GuestID), a number (Phone),
+// or else the order's customer.
 type CreditVerify struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
+	ID      int64  `json:"id"`
+	Code    string `json:"code"`
+	PayCode string `json:"pay_code,omitempty"`
+	Auto    bool   `json:"auto,omitempty"`
+	Phone   string `json:"phone,omitempty"`
+	GuestID int64  `json:"guest_id,omitempty"`
 }
 
 // CreditCodeSent is what the staff see after asking for a code.
 type CreditCodeSent struct {
 	ID    int64  `json:"id"`
 	Phone string `json:"phone"` // masked
-	// Balance is what the customer holds at the store (spend only).
-	Balance int64 `json:"balance"`
+	// Balance is what the customer holds at the store (spend only), Bonus
+	// the part of it that is stored-value bonus; Chain the chain whose
+	// stores all take it, when the balance is its shared wallet
+	// (docs/BALANCE_FIRST_DESIGN.md §4.1, §4.8).
+	Balance int64        `json:"balance"`
+	Bonus   int64        `json:"bonus"`
+	Chain   *ChainWallet `json:"chain,omitempty"`
 	// DevCode is the code itself, only with OTP_DEV_ECHO (development).
 	DevCode string `json:"dev_code,omitempty"`
 }
@@ -62,7 +76,7 @@ func storeCodeAllowed(ctx context.Context, tx pgx.Tx, branchID int64, phone stri
 	}
 	const ofStore = ` FROM wallet_verifications v LEFT JOIN customer_packs p ON p.id = v.pack_id LEFT JOIN topups t ON t.id = v.topup_id
 		LEFT JOIN orders o ON o.id = v.order_id
-		WHERE v.consumed_at IS NULL AND COALESCE(p.branch_id, t.branch_id, o.branch_id) = $1`
+		WHERE v.consumed_at IS NULL AND COALESCE(v.branch_id, p.branch_id, t.branch_id, o.branch_id) = $1`
 	var recent bool
 	var today, hour int
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(v.created_at > now() - make_interval(secs => $3)), false), count(*)`+ofStore+`
@@ -148,13 +162,16 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 		}
 		if purpose == "spend" {
 			// what the order can be paid with: the refund balance and the
-			// stored value, as spending counts them (storeCreditOf)
-			bal, err := storeCreditOf(ctx, tx, oc.BranchID, phone, oc.Currency)
+			// stored value, as spending counts them (storeCreditParts)
+			bal, bonus, err := storeCreditParts(ctx, tx, oc.BranchID, phone, oc.Currency)
 			if err != nil {
 				return err
 			}
-			if out.Balance = bal; out.Balance <= 0 {
+			if out.Balance, out.Bonus = bal, bonus; out.Balance <= 0 {
 				return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
+			}
+			if out.Chain, err = chainWalletOf(ctx, tx, oc.BranchID); err != nil {
+				return err
 			}
 		}
 		// the store's and the number's limits, over all the store's orders
@@ -196,14 +213,20 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 
 // useCreditVerify checks a texted code for the order (the order row locked)
 // and returns the customer whose balance it names. A refund opens the
-// customer's account if they have none yet; spending needs one.
+// customer's account if they have none yet; spending needs one. To spend, a
+// code the delivery desk sent before the order was placed (desk_spend, of
+// the order's store, not used yet) does too, and is tied to the order
+// (docs/BALANCE_FIRST_DESIGN.md §4.6: the code is not sent again).
 func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, purpose string, v CreditVerify) (int64, error) {
 	bad := Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the code is wrong or expired")
 	var phone string
 	var hash []byte
 	var attempts int
-	err := tx.QueryRow(ctx, `SELECT phone, code_hash, attempts FROM wallet_verifications WHERE id=$1 AND order_id=$2
-		AND purpose=$3 AND consumed_at IS NULL AND expires_at > now()`, v.ID, orderID, purpose).
+	err := tx.QueryRow(ctx, `SELECT v.phone, v.code_hash, v.attempts FROM wallet_verifications v WHERE v.id=$1
+		AND (v.order_id=$2 AND v.purpose=$3
+			OR $3 = 'spend' AND v.purpose = 'desk_spend' AND v.order_id IS NULL
+				AND v.branch_id = (SELECT o.branch_id FROM orders o WHERE o.id = $2))
+		AND v.consumed_at IS NULL AND v.expires_at > now()`, v.ID, orderID, purpose).
 		Scan(&phone, &hash, &attempts)
 	if isNoRows(err) {
 		return 0, bad
@@ -222,8 +245,8 @@ func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, pur
 		}
 		return 0, bad
 	}
-	tag, err := tx.Exec(ctx, `UPDATE wallet_verifications SET consumed_at=now() WHERE id=$1 AND consumed_at IS NULL
-		AND attempts < $2`, v.ID, otpMaxAttempts)
+	tag, err := tx.Exec(ctx, `UPDATE wallet_verifications SET consumed_at=now(), order_id=$3 WHERE id=$1 AND consumed_at IS NULL
+		AND attempts < $2`, v.ID, otpMaxAttempts, orderID)
 	if err != nil {
 		return 0, err
 	}
@@ -262,18 +285,20 @@ func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVeri
 		if o.Payment == "paid" || o.Acceptance == "rejected" || o.Acceptance == "cancelled" {
 			return ErrInvalidState("the order is already paid or closed")
 		}
-		cust, err := a.useCreditVerify(ctx, tx, o.ID, "spend", v)
-		if err != nil {
-			return err
-		}
-		used, err := useCredit(ctx, tx, o.ID, cust, o.Total, actor)
+		// a texted code, a pay code or the customer's standing yes; the
+		// customer hears of it (Q11)
+		used, err := a.staffCredit(ctx, tx, o.ID, v, o.Total, actor)
 		if err != nil {
 			return err
 		}
 		if used == 0 {
 			return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
 		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.credit_used", map[string]any{"amount": used}); err != nil {
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.credit_used", map[string]any{"amount": used, "via": v.via()}); err != nil {
+			return err
+		}
+		// 余额待确认 is done (docs/BALANCE_FIRST_DESIGN.md §4.6)
+		if _, err := tx.Exec(ctx, `UPDATE orders SET credit_wanted=0 WHERE id=$1 AND credit_wanted > 0`, o.ID); err != nil {
 			return err
 		}
 		if err := idemSave(ctx, tx, scope, idemKey, true); err != nil {

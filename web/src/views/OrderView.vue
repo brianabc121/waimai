@@ -43,6 +43,8 @@ import '../orderNoWords'
 import GroupEntry from './groups/GroupEntry.vue'
 import { seqText } from '../seq'
 import '../seqWords'
+import { clock, failNow, waitEnd, waitedMinutes } from '../deliveryFail'
+import { useNow } from '../now'
 
 // The "contact store" entry shows only where chat is set up.
 
@@ -79,14 +81,49 @@ const steps = computed(() => order.value?.service_type === 'pickup'
   : ['pending_acceptance', 'preparing', 'awaiting_rider', 'out_for_delivery', 'delivered'])
 const stepIndex = computed(() => {
   const s = status.value
-  return steps.value.indexOf(s === 'rider_arrived' ? 'out_for_delivery' : s === 'scheduled' ? 'preparing' : s)
+  return steps.value.indexOf(s === 'rider_arrived' || s === 'delivery_failed' ? 'out_for_delivery' : s === 'scheduled' ? 'preparing' : s)
 })
 const closed = computed(() => closedStatus(status.value))
 // a service order is finished when it is paid (svc_done)
 const finished = computed(() => isFinished(status.value) || status.value === 'svc_done')
 const onTheWay = computed(() => !!order.value?.delivery && ['out_for_delivery', 'rider_arrived'].includes(status.value))
-const hint = computed(() => closed.value ? (order.value?.close_reason ? `${t('reason')}: ${reasonText(order.value.close_reason)}` : t('od.h.closed'))
-  : finished.value ? t('od.thanks') : t('od.h.' + status.value))
+// ---- a delivery that did not reach them (docs/DELIVERY_FAIL_DESIGN.md §4.2, mockup 02) ----
+// the rider waiting at the door, then the delivery failed: the order is not
+// closed, the store will call; the customer says they are in, or changes the
+// address. Cancelling stays the store's.
+const failed = computed(() => status.value === 'delivery_failed' && order.value?.service_type === 'delivery')
+const now = useNow(1000)
+const waitUntil = computed(() => onTheWay.value ? waitEnd(order.value?.delivery) : null)
+const waitHint = computed(() => {
+  if (waitUntil.value == null) return ''
+  const left = waitUntil.value - now.value
+  if (left <= 0) return t('sb.c.wait_over')
+  const time = new Date(waitUntil.value).toLocaleTimeString('en-GB', { timeZone: order.value?.timezone, hour: '2-digit', minute: '2-digit' })
+  return t('sb.c.wait_hint', { time, left: clock(left) })
+})
+// the rider's reason, or the outside courier's that brought it back (§4.5)
+const failWhy = computed(() => {
+  const c = order.value ? failNow(order.value)?.code : ''
+  return t('sb.c.why', { why: t('sb.c.code.' + (c || 'other')) })
+})
+const failWaited = computed(() => failed.value ? waitedMinutes(order.value?.delivery) : 0)
+// "I'm in": once every 10 minutes (§4.2, Q5)
+const ASK_EVERY = 10 * 60000
+const askedAt = computed(() => order.value?.redeliver_asked_at ? Date.parse(order.value.redeliver_asked_at) : 0)
+const askLeft = computed(() => askedAt.value ? askedAt.value + ASK_EVERY - now.value : 0)
+const askBusy = ref(false)
+async function askAgain() {
+  askBusy.value = true; error.value = ''
+  try { order.value = await post<Order>(`/customer/orders/${props.token}/redeliver`, {}) } catch (e) {
+    const left = e instanceof ApiError && e.code === 'ASKED_ALREADY' ? Number((e.details as { left?: number } | undefined)?.left ?? 0) : 0
+    error.value = left ? t('sb.c.asked_already', { n: Math.max(1, Math.ceil(left / 60)) }) : (e as Error).message
+  }
+  askBusy.value = false
+}
+// a failed delivery closed with some of what was paid kept (SB3): said with why
+const keptText = computed(() => order.value?.fail_kept ? ' · ' + t('sb.c.kept', { s: money(order.value.fail_kept, order.value.currency) }) : '')
+const hint = computed(() => closed.value ? (order.value?.close_reason ? `${t('reason')}: ${reasonText(order.value.close_reason)}${keptText.value}` : t('od.h.closed') + keptText.value)
+  : finished.value ? t('od.thanks') : failed.value ? failWhy.value : waitHint.value || t('od.h.' + status.value))
 
 // An order split into baskets is listed basket by basket.
 const multi = computed(() => !!order.value?.items.some(i => i.basket > 1))
@@ -159,6 +196,7 @@ const as = reactive({ open: false, reason: '', detail: '', busy: false, error: '
 // The store takes requests on goods orders it accepted, for 7 days after
 // ordering; service and parcel orders have their own pages.
 const canAftersale = computed(() => !!order.value && (order.value.kind ?? 'goods') === 'goods' && order.value.acceptance_status === 'accepted' && !order.value.aftersale &&
+  order.value.display_status !== 'delivery_failed' &&
   Date.now() - new Date(order.value.created_at).getTime() < 7 * 86400000)
 watch(canAftersale, on => { if (on && route.query.aftersale) as.open = true }, { immediate: true })
 async function sendAftersale() {
@@ -198,6 +236,7 @@ const stateIcon = computed(() => {
   const s = status.value
   if (closed.value) return ICONS.shut
   if (finished.value) return ICONS.done
+  if (failed.value) return ICONS.back
   if (s === 'preparing' || s === 'scheduled') return ICONS.bowl
   if (s === 'awaiting_rider' || s === 'ready_for_pickup') return ICONS.bag
   if (s === 'out_for_delivery' || s === 'rider_arrived') return ICONS.ride
@@ -292,10 +331,11 @@ async function copyNo() {
               <span class="od-stateic" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="stateIcon" /></svg></span>
               <div class="od-title">
                 <div class="od-tline">
-                  <h1 data-testid="status">{{ finished ? t('od.done_title') + ' · ' : '' }}{{ t('s.' + status) }}</h1>
+                  <h1 data-testid="status">{{ finished ? t('od.done_title') + ' · ' : '' }}{{ failed ? t('sb.c.failed') : waitUntil != null ? t('sb.c.waiting') : t('s.' + status) }}</h1>
                   <span class="paid" :class="order.payment_status === 'paid' ? 'ok' : 'warn'" data-testid="state-paid">{{ t(order.payment_status) }}</span>
                 </div>
-                <p>{{ hint }}</p>
+                <p data-testid="state-hint">{{ hint }}</p>
+                <p v-if="failWaited" class="od-sched" data-testid="fail-waited">{{ t('sb.c.waited', { n: failWaited }) }}</p>
                 <p v-if="order.scheduled_for" class="od-sched" data-testid="scheduled">{{ t(order.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} {{ whenText(order.scheduled_for, order.timezone) }}</p>
                 <p v-if="order.relay_id" class="od-sched" data-testid="relay">{{ t('od.relay_from', { title: order.relay_title ?? '' }) }}</p>
               </div>
@@ -305,9 +345,9 @@ async function copyNo() {
               </div>
             </div>
             <ol v-if="!closed && !finished" class="steps">
-              <li v-for="(s, i) in steps" :key="s" :class="{ done: i < stepIndex, cur: i === stepIndex }">
+              <li v-for="(s, i) in steps" :key="s" :class="{ done: i < stepIndex, cur: i === stepIndex, bad: failed && i === stepIndex }">
                 <span class="dot"><svg v-if="i < stepIndex" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500" /></svg></span>
-                <span class="lbl">{{ t('s.' + s) }}</span></li>
+                <span class="lbl">{{ failed && i === stepIndex ? t('sb.c.step') : t('s.' + s) }}</span></li>
             </ol>
             <div v-if="onTheWay" class="od-rider">
               <span class="ava"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.ride" /></svg></span>
@@ -315,18 +355,23 @@ async function copyNo() {
               <a v-if="order.delivery!.rider_phone" :href="'tel:' + order.delivery!.rider_phone">{{ order.delivery!.rider_phone }}</a>
             </div>
             <!-- the actions: outlined, ordering again in solid red -->
+            <div v-if="failed && askLeft > 0" class="od-asked" data-testid="fail-asked">{{ t('sb.c.asked', { time: new Date(askedAt).toLocaleTimeString('en-GB', { timeZone: order.timezone, hour: '2-digit', minute: '2-digit' }) }) }}</div>
             <div class="od-acts" data-testid="order-actions">
+              <button v-if="failed" class="btn act primary" data-testid="act-redeliver" :disabled="askBusy || askLeft > 0" @click="askAgain">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.again" /></svg>{{ t('sb.c.again') }}</button>
+              <button v-if="failed && selfEdit === 'open'" class="btn act" data-testid="act-fail-edit" @click="editing = true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.bag" /></svg>{{ t('sb.c.change') }}</button>
               <button v-if="status === 'pending_acceptance'" class="btn act" data-testid="act-cancel" @click="cancel">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.shut" /></svg>{{ t('cancel_order') }}</button>
               <button v-if="canAftersale" class="btn act" data-testid="act-aftersale" @click="as.open = true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.back" /></svg>{{ t('as.apply') }}</button>
-              <a v-if="onTheWay && order.delivery?.rider_phone" class="btn act" data-testid="act-rider" :href="'tel:' + order.delivery.rider_phone">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.phone" /></svg>{{ t('od.call_rider') }}</a>
+              <a v-if="onTheWay && order.delivery?.rider_phone" class="btn act" :class="{ primary: waitUntil != null }" data-testid="act-rider" :href="'tel:' + order.delivery.rider_phone">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.phone" /></svg>{{ t(waitUntil != null ? 'sb.c.call_rider' : 'od.call_rider') }}</a>
               <router-link v-if="order.rider_chat" class="btn act" data-testid="act-rider-chat" :to="`/chat/rider/${token}`">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t(order.rider_chat.open ? 'rc.title' : 'rc.history') }}<i v-if="order.rider_chat.unread" class="od-num" data-testid="act-rider-unread">{{ order.rider_chat.unread > 99 ? '99+' : order.rider_chat.unread }}</i></router-link>
               <router-link v-if="store" class="btn act" data-testid="act-chat" :to="`/chat/${store.slug}`">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t('ch.contact_store') }}</router-link>
-              <button class="btn act primary" data-testid="act-again" :disabled="againBusy" @click="again">
+              <button v-if="!failed" class="btn act primary" data-testid="act-again" :disabled="againBusy" @click="again">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.again" /></svg>{{ t('ol.again') }}</button>
             </div>
           </section>
@@ -558,6 +603,11 @@ async function copyNo() {
 @media (prefers-reduced-motion: reduce) { .steps li.cur .dot::after { animation: none; } }
 .steps .lbl { font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .steps li.done .lbl { color: var(--ink); }
+/* where a delivery stopped (docs/DELIVERY_FAIL_DESIGN.md §4.2) */
+.steps li.bad .dot { background: #d97706; }
+.steps li.bad .dot::after { border-color: #d97706; animation: none; }
+.steps li.bad .lbl { color: #b45309; }
+.od-asked { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: #edf7ee; color: #2f6b3a; font-size: 13px; }
 .steps li.cur .lbl { color: var(--red); font-weight: 600; font-size: 12px; }
 
 .od-rider { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #fbf1e1; }

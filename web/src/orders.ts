@@ -87,7 +87,9 @@ export function shortStamp(iso: string, timeZone?: string, withSeconds = false):
 }
 
 export const finished = (status: string) => status === 'delivered' || status === 'picked_up' || status === 'completed' || status === 'parcel_done' || status === 'parcel_returned'
-export const closedStatus = (status: string) => ['rejected', 'cancelled', 'delivery_failed', 'parcel_lost'].includes(status)
+// A delivery that failed is not closed: the store sends it again or closes it
+// (docs/DELIVERY_FAIL_DESIGN.md §4.2).
+export const closedStatus = (status: string) => ['rejected', 'cancelled', 'parcel_lost'].includes(status)
 
 // The short status of a card in the list.
 export function cardStatus(c: { display_status: string; can_review: boolean; aftersale: string }): string {

@@ -153,6 +153,11 @@ extend({
   'oe.a.delivery.arrived': ['骑手到了', 'Rider arrived'],
   'oe.a.delivery.delivered': ['送达', 'Delivered'],
   'oe.a.delivery.failed': ['送失败', 'Delivery failed'],
+  // an outside courier (docs/DISPATCH_DESIGN.md §20; docs/DELIVERY_FAIL_DESIGN.md §4.5)
+  'oe.a.courier.handed': ['交外部跑腿', 'Sent with a courier'],
+  'oe.a.courier.done': ['跑腿送达', 'Delivered by the courier'],
+  'oe.a.courier.cancelled': ['跑腿没来取', "The courier didn't come"],
+  'oe.a.courier.failed': ['跑腿送失败带回', 'The courier brought it back'],
   'oe.a.item.start': ['开始做', 'Started'],
   'oe.a.item.ready': ['做好', 'Ready'],
   'oe.a.item.rushed': ['催单', 'Rushed'],
@@ -189,8 +194,8 @@ extend({
 })
 
 // the order's statuses that close a field are said for that field
-export function whyText(o: Pick<Order, 'service_type'>, field: string, why: string): string {
-  if (why === 'picked_up' && field === 'address_line' && o.service_type === 'delivery') return t('oe.why.rider_took')
+export function whyText(o: Pick<Order, 'service_type' | 'kind'>, field: string, why: string): string {
+  if (why === 'picked_up' && field === 'address_line' && o.service_type === 'delivery' && o.kind === 'parcel') return t('oe.why.rider_took')
   return t('oe.why.' + why)
 }
 

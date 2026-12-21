@@ -548,6 +548,7 @@ func (s *Server) Router() *gin.Engine {
 	api.GET("/customer/orders/:token/reorder", s.customerReorder)
 	api.POST("/customer/orders/:token/aftersale", s.limit(s.publicWrites), s.customerAftersale)
 	api.POST("/customer/orders/:token/cancel", s.limit(s.publicWrites), s.customerCancel)
+	api.POST("/customer/orders/:token/redeliver", s.limit(s.publicWrites), s.customerRedeliver)
 	api.POST("/customer/orders/:token/append/quote", s.limit(s.publicWrites), s.customerAddonQuote)
 	api.POST("/customer/orders/:token/append", s.limit(s.publicWrites), s.customerAddon)
 	api.DELETE("/customer/orders/:token/append/:seq", s.limit(s.publicWrites), s.customerAddonCancel)
@@ -579,6 +580,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/table-devices/pair", s.limit(s.loginLimit), s.pairDevice)
 	api.GET("/table-sessions/current", s.currentTable)
 	api.POST("/table-sessions/current/batches", s.limit(s.tableLimit), s.guestBatch)
+	api.POST("/table-sessions/current/credit", s.limit(s.tableLimit), s.tableCredit)
 	api.GET("/table-sessions/current/events", s.tableEvents)
 
 	// auth
@@ -615,7 +617,9 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/printed", s.ticketPrinted)
 	auth.POST("/merchant/orders/:id/check", s.staffCheckOrder)
 	auth.POST("/merchant/orders/:id/redeliver", s.redeliverOrder)
+	auth.GET("/merchant/orders/:id/close-failed", s.failCloseQuote)
 	auth.POST("/merchant/orders/:id/close-failed", s.closeFailedOrder)
+	auth.GET("/merchant/orders/:id/fail-record", s.orderFailRecord)
 	// changing the details after it was placed (docs/ORDER_EDIT_DESIGN.md §5)
 	auth.GET("/merchant/orders/:id/details", s.orderEditWindow)
 	auth.POST("/merchant/orders/:id/details", s.editOrderDetails)
@@ -643,6 +647,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/courier", s.courierHand)
 	auth.POST("/merchant/orders/:id/courier/done", s.courierDone)
 	auth.POST("/merchant/orders/:id/courier/cancel", s.courierCancel)
+	auth.POST("/merchant/orders/:id/courier/fail", s.courierFail)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)

@@ -4,6 +4,7 @@
 // Left: the dishes as a table. Right: the store member, the address and the
 // dish search. The store's own members are found by number, phone or name;
 // "new member" holds the next number for an hour.
+import FailRecordTag from './FailRecordTag.vue'
 import { seqText } from '../seq'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -58,6 +59,8 @@ import { deliveryBrands, useBrandPick } from '../brands'
 import { brandMemberNo } from '../brandNo'
 import { keepGet, keepSet } from '../keep'
 import BrandSeg from './brands/BrandSeg.vue'
+import { balanceLine, creditPending, deskBalance, deskCreditCode, type DeskBalance } from '../deskCredit'
+import { creditErr } from '../credit'
 
 const PlaceDesk = defineAsyncComponent(() => import('./PlaceDesk.vue'))
 const router = useRouter()
@@ -158,10 +161,14 @@ const targetState = computed(() => {
 // ---------- the dishes ----------
 // A template's purpose decides which editor it belongs to. Older item-local
 // groups have no purpose, so their standard taste and add-on names stay inline.
-interface Line { key: number; item: Item; qty: number; picks: Record<number, number>; note: string; tags: number[] }
+interface Line { key: number; item: Item; qty: number; picks: Record<number, number>; note: string; tags: number[]; openChoiceGroup?: string }
 let nextKey = 1
 const lines = ref<Line[]>([])
 const detailKey = ref(0)
+function setOpenChoiceGroup(line: Line, group: string, open: boolean) {
+  if (open) line.openChoiceGroup = group
+  else if (line.openChoiceGroup === group) line.openChoiceGroup = undefined
+}
 const lineReorder = useLineReorder(moveLine)
 const { liftedKey, dropHint } = lineReorder
 
@@ -210,7 +217,10 @@ function isDialogSpec(g: OptionGroup) {
   return !g.qty && !addonTitle.test(title) && !flavorTitle.test(title) && (g.min_select > 0 || g.max_select === 1)
 }
 function searchesAddons(g: OptionGroup) {
-  if (g.template_purpose) return g.template_purpose === 'addon'
+  if (g.template_purpose) {
+    return g.template_purpose === 'addon' ||
+      (g.template_purpose === 'flavor' && (g.qty || g.options.some(o => o.code?.trim())))
+  }
   const title = `${g.name} ${g.name_en}`
   return addonTitle.test(title) || (!isSingleChoice(g) && !flavorTitle.test(title))
 }
@@ -261,7 +271,7 @@ function forceOK(x: { name: string; name_en?: string; sold_out?: boolean; auto_o
 watch(() => lines.value.length, n => { if (!n) force.value = false })
 
 function copyLine(l: Line) {
-  const c: Line = { ...l, key: nextKey++, picks: { ...l.picks }, tags: [...l.tags] }
+  const c: Line = { ...l, key: nextKey++, picks: { ...l.picks }, tags: [...l.tags], openChoiceGroup: undefined }
   lines.value.splice(lines.value.indexOf(l) + 1, 0, c)
 }
 // Free choices and the item note can both be edited in the line's details.
@@ -431,11 +441,13 @@ const f = reactive({ no: 0, status: '' as '' | 'temp' | 'active', expires: null 
   // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
   pin: '' as PinSource })
 const stats = ref<StoreMember['stats'] | null>(null)
+const memberInput = ref<HTMLInputElement | null>(null)
 const memberQ = ref(''), memberHits = ref<StoreMember[]>([]), memberAt = ref(0), memberOpen = ref(false)
 // brand_new: another brand was picked and has no member with the phone typed
 const memberMsg = ref<'' | 'found' | 'not_found' | 'multiple' | 'brand_new'>('')
+const creatingMember = ref(false)
 const pad = (n: number) => String(n).padStart(6, '0')
-let memberTimer = 0, quietQ = false, memberFocused = false
+let memberTimer = 0, memberTurn = 0, memberFocused = false
 let memberSearch: { query: string; brand: string; results: Promise<StoreMember[]> } | null = null
 let memberLookup: { query: string; brand: string; no?: number } | null = null
 
@@ -454,9 +466,8 @@ function showNo(n: number) {
   memberSearch = null
   memberOpen.value = false
   memberHits.value = []
-  quietQ = true
+  memberMsg.value = ''
   memberQ.value = pad(n)
-  void nextTick(() => { quietQ = false })
 }
 watch(memberQ, q => {
   clearTimeout(memberTimer)
@@ -465,13 +476,14 @@ watch(memberQ, q => {
   if (memberLookup?.query !== query) memberLookup = null
   if (memberSearch?.query !== query) memberSearch = null
   memberAt.value = 0; memberHits.value = []; memberOpen.value = false
-  if (quietQ) return
+  if (f.no || creatingMember.value) return
   memberMsg.value = ''
   // a number with a brand's code is looked up on Enter or on leaving the box
   if (!query || !memberFocused || coded(query)) return
   memberTimer = window.setTimeout(async () => {
-    const hits = await searchMemberHits(query, brand).catch(() => [])
-    if (memberFocused && memberQ.value === q && bq() === brand && !memberLookup) {
+    const search = searchMemberHits(query, brand)
+    const hits = await search.catch(() => [])
+    if (memberSearch?.results === search && memberFocused && memberQ.value === q && bq() === brand && !memberLookup && !f.no && !creatingMember.value) {
       memberHits.value = hits
       memberOpen.value = true
     }
@@ -479,18 +491,16 @@ watch(memberQ, q => {
 })
 function memberFocus() {
   memberFocused = true
-  memberOpen.value = !!memberHits.value.length
+  memberOpen.value = !f.no && !!memberHits.value.length
 }
-// Leaving the box looks the member up too, but quietly: a query that finds
-// no one only says so, it never empties a form being filled in (a temporary
-// member's details, typed before checking for an old customer).
+// A lookup that finds no member leaves the draft available for another query.
 function memberBlur() {
   memberFocused = false
   memberOpen.value = false
   if (!memberMsg.value) void findMember(undefined, true)
 }
 function memberKey(e: KeyboardEvent) {
-  if (e.isComposing) return
+  if (e.isComposing || f.no || creatingMember.value) return
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !memberHits.value.length) return
   if (e.key === 'ArrowDown') { memberAt.value = Math.min(memberAt.value + 1, memberHits.value.length - 1); e.preventDefault() }
   else if (e.key === 'ArrowUp') { memberAt.value = Math.max(memberAt.value - 1, 0); e.preventDefault() }
@@ -526,13 +536,15 @@ const memberHint = computed(() => {
   return other ? t('vo.member_hint_brand', { eg: other.code + '000001' }) : t('vo.member_hint')
 })
 async function findMember(selectedNo?: number, quiet = false) {
+  // a member already shown is locked: the × starts over (next)
+  if (f.no || creatingMember.value) return
   const hit = selectedNo == null ? coded(memberQ.value) : null
   if (hit) {
     if (hit.brand !== brandPick.value) brandPick.value = hit.brand
     selectedNo = hit.no
   }
   const query = memberQ.value.trim(), brand = bq()
-  if (!query || (selectedNo == null && f.no && query === pad(f.no))) return
+  if (!query) return
   if (memberLookup?.query === query && memberLookup.brand === brand && (selectedNo == null || memberLookup.no === selectedNo)) return
   const lookup = { query, brand, no: selectedNo }
   memberLookup = lookup
@@ -569,11 +581,10 @@ async function findMember(selectedNo?: number, quiet = false) {
       const member = await get<StoreMember>(`${base}/members/${no}?${brand}`)
       if (!isCurrent()) return
       fill(member)
-      memberMsg.value = 'found'
-    } else markMemberNotFound(quiet)
+    } else memberMsg.value = 'not_found'
   } catch (e) {
     if (!isCurrent()) return
-    if (e instanceof ApiError && e.status === 404) markMemberNotFound(quiet)
+    if (e instanceof ApiError && e.status === 404) memberMsg.value = 'not_found'
     else error.value = errText(e)
   } finally {
     if (memberLookup === lookup) memberLookup = null
@@ -587,9 +598,8 @@ async function findMember(selectedNo?: number, quiet = false) {
 async function brandClicked() {
   memberLookup = null; memberSearch = null; clearTimeout(memberTimer)
   memberHits.value = []; memberOpen.value = false; memberMsg.value = ''
-  quietQ = true; memberQ.value = ''
+  memberQ.value = ''
   await nextTick()
-  quietQ = false
   const ph = phoneE164.value, brand = bq()
   if (!ph || f.no) return
   const same = (await searchMemberHits(ph, brand).catch(() => [] as StoreMember[])).filter(h => h.phone === ph)
@@ -610,32 +620,46 @@ async function brandClicked() {
   }
   memberMsg.value = 'found'
 }
-// Enter on a query that finds no one forgets the member shown: another
-// customer is being looked for. Leaving the box (quiet) keeps the form.
-function markMemberNotFound(quiet = false) {
-  const q = memberQ.value
-  if (f.no && !quiet) clearMember()
-  memberQ.value = q
-  memberMsg.value = 'not_found'
-}
 async function newMember() {
+  if (f.no || creatingMember.value) return
+  const turn = memberTurn, brand = bq()
+  clearTimeout(memberTimer)
   memberLookup = null
+  memberOpen.value = false
+  creatingMember.value = true
   error.value = ''
   try {
-    const x = await post<StoreMember>(`${base}/members?${bq()}`)
+    const x = await post<StoreMember>(`${base}/members?${brand}`)
+    if (turn !== memberTurn || brand !== bq()) return
     // a new number for the customer being typed in: keep what is already filled
     Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at })
     stats.value = null; memberMsg.value = ''
     showNo(x.no)
-  } catch (e) { error.value = errText(e) }
+  } catch (e) { if (turn === memberTurn && brand === bq()) error.value = errText(e) }
+  finally { creatingMember.value = false }
 }
-function clearMember() {
+function clearMember(resetCart = !!f.no) {
+  memberTurn++
+  if (resetCart) {
+    lines.value = []
+    dropped.value = null
+    detailKey.value = 0
+    feeOverride.value = null
+    zoneId.value = null
+  }
   memberLookup = null
   memberSearch = null
   clearTimeout(memberTimer)
+  clearTimeout(hintTimer); clearTimeout(autoTimer)
+  hintSeq++; addrTurn++; pasteSeq++
+  hints.value = []; hintsFor.value = ''; hintsOpen.value = false
+  gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false
+  pasting.value = false
+  deskPasted = null
   resetUnit()
   Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
   rememberAddressPin()
+  saved.value = false
   stats.value = null; memberQ.value = ''; memberMsg.value = ''
   wrongAddr.value = false; chatLoc.value = null; pastedMember.value = 0
 }
@@ -654,12 +678,15 @@ const memberBody = () => ({ no: f.no, phone: phoneE164.value, name: f.name, sour
   lat: f.lat, lng: f.lng, note: f.note, pin_source: f.lat != null ? f.pin : '' })
 const saved = ref(false)
 async function saveMember() {
+  const turn = memberTurn
   error.value = ''
   if (phoneBox.value && !phoneBox.value.check()) return
   try {
-    fill(await put<StoreMember>(`${base}/members/${f.no}?${bq()}`, memberBody()), true)
+    const x = await put<StoreMember>(`${base}/members/${f.no}?${bq()}`, memberBody())
+    if (turn !== memberTurn) return
+    fill(x, true)
     saved.value = true; setTimeout(() => (saved.value = false), 2500)
-  } catch (e) { error.value = errText(e) }
+  } catch (e) { if (turn === memberTurn) error.value = errText(e) }
 }
 
 // ---------- the address ----------
@@ -1061,22 +1088,24 @@ async function addrPaste(e: ClipboardEvent) {
   let r: PasteResult
   const body = await unicode(text)
   try { r = await deskPaste(bid, body, brandPick.value) } catch (x) {
+    if (n !== pasteSeq) return
     pasting.value = false
     flash(t(x instanceof ApiError && x.code === 'RATE_LIMITED' ? 'mad.paste_often' : 'mad.paste_failed'))
     return
   }
+  if (n !== pasteSeq) return
   pasting.value = false
   deskPasted = null
-  await fillPaste(r, false)
+  await fillPaste(r, false, n)
   // the rules are not sure: the model is asked; what it says fills in the boxes staff have not changed since (section 8)
   if (r.more && r.parse_id) {
     try {
       const m = await deskPaste(bid, body, brandPick.value, [], { parse_id: r.parse_id, model: true })
-      if (n === pasteSeq && m.model === 'ok') { await fillPaste(m, true); flash(t('mad.model_done')) }
+      if (n === pasteSeq && m.model === 'ok') { await fillPaste(m, true, n); flash(t('mad.model_done')) }
     } catch { /* the rules' reading stands */ }
   }
 }
-async function fillPaste(r: PasteResult, again: boolean) {
+async function fillPaste(r: PasteResult, again: boolean, seq: number) {
   const was = deskPasted
   // a box is filled when empty, and again (the model) when it still has what the paste put there
   const free = (now: string, k: 'name' | 'phone' | 'unit' | 'note' | 'line') => !now.trim() || (again && !!was && now === was[k])
@@ -1112,6 +1141,7 @@ async function fillPaste(r: PasteResult, again: boolean) {
   if (at) {
     f.line = addr ? f.line : ''
     await pinTo(at, 'paste', point?.name ?? '')
+    if (seq !== pasteSeq) return
     got.unshift(t(point?.plus ? 'mad.got.plus' : point?.link ? 'mad.got.link' : 'mad.got.point'))
   } else if (point) {
     // a link with only a name, or one that could not be opened: look it up, for staff to choose (§6)
@@ -1215,7 +1245,7 @@ const orderBody = () => ({
   scheduled_for: when.value || null, delivery_fee: service.value === 'delivery' ? feeOverride.value : null,
   note: orderNote.value, note_tag_ids: orderTags.value, staff_note: staffNote.value, accept: accept.value,
   adjust: adjust.value, pay: payChannel.value ? { type: 'online', channel_id: payChannel.value } : null,
-  force_stock: force.value, cash_tender: service.value === 'delivery' && !payChannel.value && tender.value ? tender.value : null,
+  force_stock: force.value, cash_tender: service.value === 'delivery' && !payChannel.value && tender.value && (collect.value ?? 0) > 0 ? tender.value : null,
 })
 
 // ---------- discount at checkout, paid online (docs/CHECKOUT_DISCOUNT_DESIGN.md §5, §6.2) ----------
@@ -1230,9 +1260,69 @@ const payChannel = ref(0)
 const tender = ref(0)
 const cashTable = ref<CashRule | null>(null)
 watch(() => store.value?.branch.id, async b => { if (b) cashTable.value = await cashRule(b) }, { immediate: true })
-const tenderKeys = computed(() => cashKeys(quote.value?.totals.total ?? 0, cashTable.value))
-// the amount grew past it: not said any more
-watch(() => quote.value?.totals.total ?? 0, d => { if (tender.value && tender.value < d) tender.value = 0 })
+const tenderKeys = computed(() => cashKeys(collect.value ?? 0, cashTable.value))
+
+// ---------- the store balance first (docs/BALANCE_FIRST_DESIGN.md §4.6, Q1, Q3) ----------
+// The number's balance shows under the member once it is a whole number (or
+// the member is found); with one, the balance pays first by default and the
+// rest at the door or counter. The customer's OK is the code texted to them
+// before the order exists; placed with it, the balance is taken in the same
+// step. Not yet read out: the order goes, marked 余额待确认. Or the customer
+// shows the balance pay code on their phone, or let the store use it without
+// a code up to a cap an order (第三批 §4.7, Q7, Q8).
+const phoneOk = ref(false)
+const bal = ref<DeskBalance | null>(null)
+const useBal = ref(false)
+const code = reactive({ how: 'code' as 'code' | 'pay' | 'auto', id: 0, sentTo: '', digits: '', pay: '', later: false, sending: false, error: '' })
+let balFor = '', balTimer = 0
+function resetCredit() {
+  bal.value = null; balFor = ''; useBal.value = false
+  Object.assign(code, { how: 'code', id: 0, sentTo: '', digits: '', pay: '', later: false, sending: false, error: '' })
+}
+watch([() => f.phone, phoneOk, () => f.no], () => {
+  clearTimeout(balTimer)
+  const p = f.phone.trim()
+  if (p !== balFor && balFor) resetCredit()
+  if (appendId || !p || p === balFor || (!phoneOk.value && !f.no) || !can('order.handle', 'table.use', 'order.manual')) return
+  balTimer = window.setTimeout(async () => {
+    try {
+      const b = await deskBalance(bid, p)
+      if (f.phone.trim() !== p) return
+      bal.value = b; balFor = p
+      useBal.value = b.balance > 0 && !payChannel.value
+      code.how = b.auto_cap ? 'auto' : 'code'
+    } catch { /* no balance shown */ }
+  }, 400)
+})
+const creditOn = computed(() => useBal.value && !!bal.value && bal.value.balance > 0 && !appendId)
+// the pay list: -1 is the store balance first, then the rest at the door or counter
+const paySel = computed({
+  get: () => creditOn.value ? -1 : payChannel.value,
+  set: (v: number) => { useBal.value = v === -1; payChannel.value = v === -1 ? 0 : v },
+})
+// what the balance pays as the order is placed, and what is left to collect
+const creditUse = computed(() => creditOn.value && total.value != null
+  ? Math.min(bal.value!.balance, total.value, code.how === 'auto' && bal.value!.auto_cap ? bal.value!.auto_cap : Infinity) : 0)
+const creditNow = computed(() => code.how === 'code' && code.later ? 0 : creditUse.value)
+const collect = computed(() => total.value != null ? total.value - creditNow.value : null)
+async function sendCode() {
+  code.error = ''; code.sending = true
+  try {
+    const r = await deskCreditCode(bid, f.phone.trim())
+    code.id = r.id; code.sentTo = r.phone; code.digits = r.dev_code ?? ''
+    if (bal.value) bal.value = { ...bal.value, balance: r.balance, bonus: r.bonus ?? 0, chain: r.chain }
+  } catch (e) { code.error = creditErr(e) }
+  code.sending = false
+}
+// what placing the order says of the balance, or null when the code is missing
+function creditBody(): Record<string, unknown> | null {
+  if (!creditOn.value) return {}
+  if (code.how === 'auto') return { credit: { auto: true }, credit_expected: creditUse.value }
+  if (code.how === 'pay') return /^\d{6}$/.test(code.pay) ? { credit: { pay_code: code.pay }, credit_expected: creditUse.value } : null
+  if (code.later) return { credit_later: true, credit: code.id ? { id: code.id } : null }
+  if (!code.id || !/^\d{6}$/.test(code.digits)) return null
+  return { credit: { id: code.id, code: code.digits }, credit_expected: creditUse.value }
+}
 function openAdjust() {
   if (showIncompleteLine()) return
   if (can('checkout.discount') || approval.value) adjOpen.value = true
@@ -1409,6 +1499,7 @@ const codeOf = (id: number) => items.value.find(x => x.id === id)?.code ?? ''
 function doneTitle(o: Order): string { return t('vo.msg.head', { store: sender(), no: o.public_no }) }
 function message(o: Order, token?: string): string {
   const out = [t('vo.msg.total', { s: m(o.totals.total) })]
+  if (o.credit_paid) out.push(t('bf.mo.msg', { s: m(o.credit_paid), r: m(Math.max(0, o.totals.total - o.credit_paid)) }))
   if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
   else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
   if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
@@ -1444,11 +1535,16 @@ async function draftPicture(): Promise<Blob> {
   return drawOrderPicture({
     ...picHead(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
     rows,
-    fees: q ? totalLines(q.totals, delivery, m, t, appliedPromoName.value) : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
+    fees: q ? [...totalLines(q.totals, delivery, m, t, appliedPromoName.value), ...creditLines(creditNow.value, collect.value ?? 0, delivery)]
+      : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
     total: { label: t('vo.total'), value: q ? m(q.totals.total) : '—' },
     pay: t(payChannel.value ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
     info,
   })
+}
+// the balance's lines under the amounts: what it paid, what is left to collect
+function creditLines(paid: number, left: number, delivery: boolean) {
+  return paid > 0 ? [{ label: t('bf.balance'), value: '−' + m(paid) }, { label: t(delivery ? 'bf.mo.rider' : 'bf.mo.counter'), value: m(left) }] : []
 }
 // whose picture it is: the store with its logo (a brand of several: its
 // name's first character in the circle), the columns
@@ -1476,7 +1572,9 @@ function placedPicture(o: Order, token: string): Promise<Blob> {
     ...picHead(), sub: `${t('vo.pic.done')} · ${stamp(new Date(o.created_at), o.timezone)}`, no: t('vo.pic.no', { no: o.public_no }),
     rows: o.items.filter(i => i.prep_status !== 'cancelled').map(i => ({ code: codeOf(i.item_id), name: giftMark(i.gift) + i.name, qty: i.qty, sum: m(i.line_total),
       opts: savedRows(i, rowWords()) })),
-    fees: totalLines(o.totals, delivery, m, t, pick(o.totals.promotion_name, o.totals.promotion_name_en)),
+    fees: [...totalLines(o.totals, delivery, m, t, pick(o.totals.promotion_name, o.totals.promotion_name_en)),
+      ...creditLines(o.credit_paid ?? 0, Math.max(0, o.totals.total - (o.credit_paid ?? 0)), delivery),
+      ...(creditPending(o) ? [{ label: t('bf.pending', { s: '' }).trim(), value: m(o.credit_wanted ?? 0) }] : [])],
     total: { label: t('vo.total'), value: m(o.totals.total) },
     pay: t(paid ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
     info,
@@ -1532,7 +1630,7 @@ const placing = ref(false)
 // answer it finds the order the first try made instead of making another.
 const placeKeys = stableKey(), addonKeys = stableKey()
 // text: what is copied for the customer; title: the new order's popup title
-const done = ref<{ order: Order; token: string; text: string; title?: string; pic?: Promise<Blob> } | null>(null)
+const done = ref<{ order: Order; token: string; text: string; title?: string; pic?: Promise<Blob>; note?: string } | null>(null)
 // placing stays on through a second try (sold anyway): the button is not
 // pressable again half way (review 5b80f72 F02-25)
 async function place() {
@@ -1547,10 +1645,12 @@ async function place() {
 }
 async function placeNew(): Promise<void> {
   try {
-    // a discount or a payment taken now is checked against the amount the staff saw
-    if ((adjust.value || payChannel.value) && !await freshQuote()) return
-    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value!.total : null }
-    const r = await post<{ order: Order; member: StoreMember; access_token: string }>(`${base}/staff-orders`, body,
+    // a discount, a payment taken now or the balance is checked against the amount the staff saw
+    const credit = creditBody()
+    if (!credit) { code.error = t(code.how === 'pay' ? 'bf.mo.need_pay' : 'bf.mo.need_code'); return }
+    if ((adjust.value || payChannel.value || creditOn.value) && !await freshQuote()) return
+    const body = { ...orderBody(), ...creditBody(), expected_total: adjust.value || payChannel.value || creditOn.value ? totals.value!.total : null }
+    const r = await post<{ order: Order; member: StoreMember; access_token: string; credit_note?: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
     tellPasted()
@@ -1559,14 +1659,19 @@ async function placeNew(): Promise<void> {
     const text = message(r.order, r.access_token)
     const pic = placedPicture(r.order, r.access_token)
     pic.catch(() => {}) // a picture that cannot be drawn: the words are copied
-    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order), pic }
+    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order), pic,
+      note: r.credit_note === 'CREDIT_NO_CONSENT' ? t('bf.mo.no_consent') : '' }
     // copied at once: the picture with its QR code, else the words as before
     // (a browser that copies a picture only inside a click); 复制告诉客户 copies it again
     if (await copyPicture(pic, '', false).catch(() => null)) flash(t('vo.pic.copied_qr'))
     else if (await copy(text)) flash(t('vo.copied'))
   } catch (e) {
     if (forceAgain(e)) return placeNew()
-    error.value = errText(e)
+    if (e instanceof ApiError && e.code === 'CREDIT_CHANGED') {
+      error.value = t('bf.mo.changed', { s: m(Number(e.details?.credit ?? 0)) })
+      try { bal.value = await deskBalance(bid, balFor, true) } catch { /* as it was */ }
+    } else if (e instanceof ApiError && /^(CREDIT_|OTP_)/.test(e.code)) error.value = creditErr(e)
+    else error.value = errText(e)
   }
 }
 // something just sold out by its stock: sold anyway, asked once
@@ -1621,18 +1726,18 @@ function copyTell() {
     .then(how => flash(t(how === 'copied' ? 'vo.pic.copied_qr' : 'vo.pic.saved')))
     .catch(() => void copy(d.text).then(ok => ok && flash(t('vo.copied'))))
 }
+// what the rider collects grew past what the customer pays with: not said any more
+watch(() => collect.value ?? 0, d => { if (tender.value && tender.value < d) tender.value = 0 })
 function next() {
   done.value = null
-  lines.value = []; clearMember()
-  detailKey.value = 0
-  feeOverride.value = null; zoneId.value = null; when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
+  clearMember(true)
+  when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
   adjust.value = null; payChannel.value = 0; tender.value = 0; approvedNote.value = ''
-  // nothing of the last customer's: not their addresses (where the map
-  // starts), nor the manager's approval given for their order (review
-  // 5b80f72 F02-27)
-  hints.value = []; hintsFor.value = ''; hintsOpen.value = false; approval.value = ''; addrTurn++
+  resetCredit()
+  // An approval only applies to the previous customer's order.
+  approval.value = ''
   quote.value = null; quoteError.value = ''; error.value = ''
-  void nextTick(() => document.querySelector<HTMLInputElement>('[data-testid="mo-member"]')?.focus())
+  void nextTick(() => memberInput.value?.focus())
 }
 function onKey(e: KeyboardEvent) { if (done.value && e.key === 'Enter') { e.preventDefault(); if (appendId) router.push('/merchant/orders'); else next() } }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -1654,7 +1759,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <div class="mo-body">
       <!-- the dishes -->
       <section class="order">
-        <PlaceDesk v-if="picking && store" class="mo-picker" :slug="store.branch.slug" :currency="cur" :start="mapStart"
+        <PlaceDesk v-if="picking && store" class="mo-picker" autocomplete="off" :slug="store.branch.slug" :currency="cur" :start="mapStart"
           :name="f.lat != null ? lineFree : ''" :query="f.lat == null ? lineFree : ''" :zones="listMode ? undefined : deskZones" side firm
           :shop="store.branch.lat != null && store.branch.lng != null ? { lat: store.branch.lat, lng: store.branch.lng, name: store.branch.name, country: store.branch.country_code } : null"
           keepable @done="picked" @close="picking = false" />
@@ -1737,7 +1842,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <button v-if="hasSpecs(l.item)" type="button" class="btn small" data-testid="mo-edit-spec" @click="openSpecs(l)">{{ t('vo.spec_title') }}</button>
                   </div>
                   <LineChoiceGroup v-for="g in inlineGroups(l.item)" :key="g.id" data-testid="mo-option-group"
-                    :name="`mo-choices-${l.key}`" :title="mn(g)" :rule="rule(g.min_select, g.max_select)"
+                    :open="l.openChoiceGroup === 'option-' + g.id" @update:open="setOpenChoiceGroup(l, 'option-' + g.id, $event)"
+                    :title="mn(g)" :rule="rule(g.min_select, g.max_select)"
                     :choices="inlineOptionChoices(l, g)" :incomplete="groupCount(l, g) < g.min_select" :addon-search="searchesAddons(g)" :single-choice="isSingleChoice(g)"
                     @choose="chooseInlineOption(l, g, $event)" @add-from-search="chooseInlineOption(l, g, $event, true)">
                     <template v-if="!isSingleChoice(g)" #selected>
@@ -1760,17 +1866,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       </TransitionGroup>
                     </template>
                   </LineChoiceGroup>
-                  <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => !g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="mn(g)"
+                  <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => !g.free)" :key="g.id"
+                    :open="l.openChoiceGroup === 'tag-' + g.id" @update:open="setOpenChoiceGroup(l, 'tag-' + g.id, $event)" :title="mn(g)"
                     :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" :incomplete="missingChoices.get(l.key) === g" :addon-search="g.template_purpose === 'addon'"
                     :single-choice="!g.multi || g.max_select === 1"
                     @choose="l.tags = toggleTag(l.tags, g, $event)" @add-from-search="!l.tags.includes($event) && (l.tags = toggleTag(l.tags, g, $event))" />
                   <div class="line-note">
                     <div class="line-note-heading"><label :for="'mo-item-note-' + l.key">{{ t('vo.item_note') }}</label>
                       <span :id="'mo-item-note-hint-' + l.key">{{ t('vo.item_note_hint') }}</span></div>
-                    <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => g.free)" :key="g.id" :name="`mo-choices-${l.key}`" :title="t('ot.tags')"
+                    <LineChoiceGroup v-for="g in inlineTags(l.item).filter(g => g.free)" :key="g.id" :title="t('ot.tags')"
+                      :open="l.openChoiceGroup === 'tag-' + g.id" @update:open="setOpenChoiceGroup(l, 'tag-' + g.id, $event)"
                       :rule="tagRule(g)" :choices="inlineTagChoices(l, g)" :single-choice="!g.multi || g.max_select === 1" @choose="l.tags = toggleTag(l.tags, g, $event)" />
                     <NoteMemoryChips v-model="l.note" manage :mine="lineMine(l)" :max="noteMax(l.item)" data-testid="mo-item-mem" @manage="openMem(l.item)" />
-                    <input :id="'mo-item-note-' + l.key" v-model="l.note" class="note-in" :placeholder="notePlaceholder(itemNote(l.item))" :maxlength="noteMax(l.item)"
+                    <input :id="'mo-item-note-' + l.key" v-model="l.note" class="note-in" autocomplete="off" :placeholder="notePlaceholder(itemNote(l.item))" :maxlength="noteMax(l.item)"
                       :aria-describedby="'mo-item-note-hint-' + l.key"
                       data-testid="mo-note-in" @keydown.enter.prevent="noteEnter(l)" />
                   </div>
@@ -1825,6 +1933,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <dt>{{ t('ck.staff_disc') }}</dt>
                 <dd class="summary-discount">−{{ m((totals.staff_discount ?? 0) + (totals.round_off ?? 0)) }}</dd>
               </div>
+              <template v-if="creditNow > 0">
+                <div data-testid="mo-sum-credit"><dt>{{ t('bf.balance') }}</dt><dd class="summary-discount">−{{ m(creditNow) }}</dd></div>
+                <div data-testid="mo-sum-collect"><dt>{{ t(service === 'delivery' ? 'bf.mo.rider' : 'bf.mo.counter') }}</dt><dd>{{ m(collect ?? 0) }}</dd></div>
+              </template>
+              <div v-else-if="creditOn && code.how === 'code' && code.later && creditUse" data-testid="mo-sum-pending"><dt>{{ t('bf.pending', { s: '' }) }}</dt>
+                <dd>{{ m(creditUse) }}</dd></div>
             </dl>
             <dl class="summary-total">
               <dt>{{ t('vo.total') }}</dt>
@@ -1876,9 +1990,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <div class="sec">
                 <label class="k" for="mo-member-id">{{ t('vo.member_id') }}</label>
                 <div class="member-lookup grow rel">
-                  <input id="mo-member-id" v-model="memberQ" class="inp" data-testid="mo-member" :placeholder="t('vo.member_ph')" @keydown="memberKey"
-                    @focus="memberFocus" @blur="memberBlur" />
-                  <button class="btn panel-action accent-action" data-testid="mo-new-member" @click="newMember">{{ t('vo.new_member') }}</button>
+                  <div class="inp member-field" :class="{ ro: f.no }">
+                    <input id="mo-member-id" ref="memberInput" v-model="memberQ" data-testid="mo-member" autocomplete="off" :placeholder="t('vo.member_ph')"
+                      :readonly="!!f.no || creatingMember" @keydown="memberKey" @focus="memberFocus" @blur="memberBlur" />
+                    <button v-if="f.no" type="button" class="member-clear" data-testid="mo-clear-member" :disabled="placing"
+                      :aria-label="`${t('clear')} · ${t('vo.member_id')}`" @click="next">×</button>
+                  </div>
+                  <button type="button" class="btn panel-action accent-action" data-testid="mo-new-member" :disabled="!!f.no || creatingMember" @click="newMember">{{ t('vo.new_member') }}</button>
                   <div v-if="memberOpen && memberQ" class="drop">
                     <div v-for="(x, i) in memberHits" :key="x.id" class="it" :class="{ on: i === memberAt }" @mousedown.prevent="findMember(x.no)">
                       <em>{{ pad(x.no) }}</em>　{{ x.name }}　{{ x.phone }}<span class="grow"></span><span v-if="x.status === 'temp'" class="tag warn">{{ t('vo.temp') }}</span>
@@ -1894,28 +2012,30 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <div class="muted small">{{ t('vo.temp_hint') }}</div>
               </div>
               <div v-else-if="f.no" class="memberbox" data-testid="mo-found">
-                <div class="row between"><span class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span></span>
-                  <button class="btn small" @click="clearMember">✕</button></div>
+                <div class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span></div>
                 <div v-if="stats" class="stats"><span class="k">{{ t('vo.stats') }}</span><span>{{ t('vo.week') }} <b>{{ stats.week }}</b></span>
                   <span>{{ t('vo.month') }} <b>{{ stats.month }}</b></span><span>{{ t('vo.quarter') }} <b>{{ stats.quarter }}</b></span>
-                  <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span></div>
+                  <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span>
+                  <FailRecordTag :record="stats.failed" :tz="store?.branch.timezone" /></div>
                 <div v-if="stats && (stats.last_at || stats.favorites.length)" class="muted small">
                   <template v-if="stats.last_at">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</template>
                   <template v-if="stats.favorites.length"> · {{ t('vo.fav', { s: stats.favorites.join('、') }) }}</template></div>
               </div>
-              <div v-else-if="memberMsg !== 'multiple'" class="member-hint muted small" :class="{ red: memberMsg === 'not_found' }" data-testid="mo-member-hint">
+              <div v-else-if="memberMsg !== 'multiple'" class="member-hint muted small" :class="{ red: memberMsg === 'not_found' }" role="status" data-testid="mo-member-hint">
                 {{ memberHint }}</div>
               <div v-if="memberMsg === 'multiple'" class="member-hint muted small" role="status">{{ t('vo.member_multiple') }}</div>
-              <div v-else-if="f.no && memberMsg === 'not_found'" class="member-hint small red" role="status" data-testid="mo-member-not-found">{{ notFoundText }}</div>
 
               <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
                 <PhoneInput ref="phoneBox" v-model="f.phone" class="mo-pinp" required :country="store?.branch.country_code || 'PH'" :first="store?.branch.country_code"
-                  :label="t('vo.phone')" testid="mo-phone" /></div>
+                  :label="t('vo.phone')" testid="mo-phone" :input-attrs="{ autocomplete: 'off' }" @result="r => phoneOk = !!r && !r.error" /></div>
+              <div v-if="bal && bal.balance > 0 && !appendId" class="sec"><span class="k"></span>
+                <div class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div></div>
               <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
-              <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
+              <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" autocomplete="off" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
               <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
-                <div class="srcs"><button v-for="s in SOURCES" :key="s" :class="{ on: f.source === s }" :aria-pressed="f.source === s" :data-testid="'mo-src-' + s" @click="f.source = s">{{ t('vo.src.' + s) }}</button></div></div>
-              <div class="sec"><span class="k">{{ t('vo.contact') }}</span><input v-model="f.contact" class="inp" maxlength="80" :placeholder="t('vo.contact_ph')" /></div>
+                <div class="srcs"><button v-for="s in SOURCES" :key="s" type="button" :class="{ on: f.source === s }" :aria-pressed="f.source === s"
+                  :data-testid="'mo-src-' + s" @click="f.source = f.source === s ? '' : s">{{ t('vo.src.' + s) }}</button></div></div>
+              <div class="sec"><span class="k">{{ t('vo.contact') }}</span><input v-model="f.contact" class="inp" autocomplete="off" maxlength="80" :placeholder="t('vo.contact_ph')" /></div>
             </div>
 
             <div class="form-group address-group">
@@ -1936,7 +2056,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <div class="sec"><span class="k"></span>
                   <div class="chips">
                     <span class="chip-pair">{{ t('vo.zone') }}
-                      <select v-if="listMode" v-model="zoneId" class="zsel" data-testid="mo-zone">
+                      <select v-if="listMode" v-model="zoneId" class="zsel" data-testid="mo-zone" autocomplete="off">
                         <option :value="null">{{ t('vo.unknown') }}</option>
                         <option v-for="z in store?.zones ?? []" :key="z.id" :value="z.id">{{ mn(z) }} · {{ m(z.fee) }}</option>
                       </select>
@@ -1952,7 +2072,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <div class="sec"><span class="k kt"></span>
                   <div class="grow stack0">
                     <div class="addrbox">
-                      <textarea ref="addrBox" v-model="f.line" class="inp ta" rows="3" data-testid="mo-address" maxlength="300" :placeholder="t('vo.addr_ph')"
+                      <textarea ref="addrBox" v-model="f.line" class="inp ta" rows="3" data-testid="mo-address" autocomplete="off" maxlength="300" :placeholder="t('vo.addr_ph')"
                         @input="lineInput" @focus="loadHints" @blur="closeHints" @keydown="addrKey" @paste="addrPaste"></textarea>
                       <a class="btn addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
                         :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
@@ -2010,7 +2130,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       <span v-else-if="pastedMember" data-testid="mo-member-saved">📍 {{ t('mad.member_saved', { no: pad(pastedMember) }) }}</span>
                       <template v-else>📍 {{ t('vo.pinned') }}</template>
                     </div>
-                    <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" @blur="unitDone" />
+                    <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" autocomplete="off" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" @blur="unitDone" />
                       <i v-if="unitGot" class="got" data-testid="mo-unit-got">{{ t('mad.unit_got') }}</i></label>
                     <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
                     <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
@@ -2019,24 +2139,48 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               </template>
             </div>
             <div class="form-group">
-              <div class="sec"><span class="k">{{ t('vo.member_note') }}</span><input v-model="f.note" class="inp" maxlength="300" :placeholder="t('vo.member_note_ph')" /></div>
+              <div class="sec"><span class="k">{{ t('vo.member_note') }}</span><input v-model="f.note" class="inp" autocomplete="off" maxlength="300" :placeholder="t('vo.member_note_ph')" /></div>
               <div v-if="f.status === 'temp'" class="sec"><span class="k"></span>
                 <button class="btn grow" data-testid="mo-save-member" @click="saveMember">{{ saved ? '✓ ' + t('vo.member_saved') : t('vo.save_member') }}</button></div>
               <div class="sec"><span class="k">{{ t('vo.when') }}</span>
-                <select v-model="when" class="inp">
+                <select v-model="when" class="inp" autocomplete="off">
                   <option value="">{{ service === 'pickup' ? t('vo.asap_pickup') : t('vo.asap') }}</option>
                   <option v-for="s in store?.slots ?? []" :key="s" :value="s">{{ whenText(s, store?.branch.timezone) }}</option>
                 </select>
                 <span class="k auto">{{ t('vo.pay') }}</span>
-                <select v-model="payChannel" class="inp" data-testid="mo-pay">
+                <select v-model="paySel" class="inp" data-testid="mo-pay" autocomplete="off">
+                  <option v-if="bal && bal.balance > 0 && !appendId" :value="-1">{{ t(service === 'pickup' ? 'bf.mo.pay_first_store' : 'bf.mo.pay_first_cod') }}</option>
                   <option :value="0">{{ t(service === 'pickup' ? 'ck.pay_store' : 'ck.cod') }}</option>
                   <option v-for="c in payOpts?.channels ?? []" :key="c.id" :value="c.id">{{ t('ck.paid_online') }} · {{ channelName(c) }}</option>
                 </select>
               </div>
-              <div v-if="service === 'delivery' && !payChannel && quote" class="sec"><span class="k">{{ t('cc.tender_staff') }}</span>
-                <select v-model.number="tender" class="inp" data-testid="mo-tender">
+              <div v-if="creditOn" class="sec top" data-testid="mo-credit"><span class="k">{{ t('bf.mo.ok') }}</span>
+                <div class="grow credit-ok">
+                  <select v-model="code.how" class="inp" data-testid="mo-credit-how" autocomplete="off" :aria-label="t('bf.mo.ok')">
+                    <option value="code">{{ t('bf.how.code') }}</option>
+                    <option value="pay">{{ t('bf.how.pay') }}</option>
+                    <option v-if="bal?.auto_cap" value="auto">{{ t('bf.how.auto', { s: m(bal.auto_cap) }) }}</option>
+                  </select>
+                  <div v-if="code.how === 'code'" class="row wrap">
+                    <button class="btn small" type="button" data-testid="mo-credit-send" :disabled="code.sending || code.later" @click="sendCode">{{ t(code.id ? 'sc.r.resend' : 'sc.r.send') }}</button>
+                    <input v-model="code.digits" class="inp credit-code" inputmode="numeric" maxlength="6" autocomplete="off" data-testid="mo-credit-code"
+                      :placeholder="t('sc.r.code')" :aria-label="t('sc.r.code')" :disabled="code.later" />
+                    <label class="small row"><input v-model="code.later" type="checkbox" autocomplete="off" data-testid="mo-credit-later" /> {{ t('bf.mo.later') }}</label>
+                  </div>
+                  <div v-else-if="code.how === 'pay'" class="row wrap">
+                    <input v-model="code.pay" class="inp credit-code" inputmode="numeric" maxlength="6" autocomplete="off" data-testid="mo-credit-paycode"
+                      :placeholder="t('bf.how.pay_ph')" :aria-label="t('bf.how.pay_ph')" />
+                    <span class="muted small">{{ t('bf.how.pay_hint') }}</span>
+                  </div>
+                  <div v-else class="muted small" data-testid="mo-credit-auto">{{ t('bf.how.auto_line', { s: m(bal?.auto_cap ?? 0) }) }}</div>
+                  <div v-if="code.how === 'code' && code.sentTo" class="muted small" data-testid="mo-credit-sent">{{ t('sc.r.sent', { p: code.sentTo }) }}</div>
+                  <div v-if="code.error" class="red small" role="alert" data-testid="mo-credit-error">{{ code.error }}</div>
+                </div>
+              </div>
+              <div v-if="service === 'delivery' && !payChannel && quote && (collect ?? 0) > 0" class="sec"><span class="k">{{ t('cc.tender_staff') }}</span>
+                <select v-model.number="tender" class="inp" data-testid="mo-tender" autocomplete="off">
                   <option :value="0">{{ t('cc.none') }}</option>
-                  <option :value="quote.totals.total">{{ t('cc.exact', { s: m(quote.totals.total) }) }}</option>
+                  <option :value="collect">{{ t('cc.exact', { s: m(collect ?? 0) }) }}</option>
                   <option v-for="v in tenderKeys" :key="v" :value="v">{{ m(v) }}</option>
                 </select>
               </div>
@@ -2044,12 +2188,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <button class="inp adjbtn" :class="{ set: !!adjust }" data-testid="mo-adj" @click="openAdjust"><span>{{ adjLabel }}</span><span class="field-chevron" aria-hidden="true"></span></button>
               </div>
               <div v-if="approvedNote && adjust" class="sec"><span class="k"></span><span class="muted small">{{ approvedNote }}</span></div>
-              <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
+              <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" autocomplete="off" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
               <div v-if="manualNotes.length" class="sec top"><span class="k"></span>
                 <NotePicker v-model="orderTags" class="grow" :groups="manualNotes" data-testid="mo-order-notes" /></div>
               <div v-if="orderMine.length" class="sec top" data-testid="mo-order-mem"><span class="k"></span>
                 <NoteMemoryChips v-model="orderNote" class="grow" manage :mine="orderMine" :max="300" @manage="openMem(null)" /></div>
-              <div class="sec"><span class="k">{{ t('vo.staff_note') }}</span><input v-model="staffNote" class="inp" maxlength="300" data-testid="mo-staff-note" :placeholder="t('vo.staff_note_ph')" /></div>
+              <div class="sec"><span class="k">{{ t('vo.staff_note') }}</span><input v-model="staffNote" class="inp" autocomplete="off" maxlength="300" data-testid="mo-staff-note" :placeholder="t('vo.staff_note_ph')" /></div>
               <div v-if="innerMine.length" class="sec top" data-testid="mo-staff-mem"><span class="k"></span>
                 <NoteMemoryChips v-model="staffNote" class="grow" manage :mine="innerMine" :max="300" @manage="openMem(null)" /></div>
             </div>
@@ -2081,7 +2225,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <button v-if="appendId" class="btn primary confirm" data-testid="ao-place" :disabled="placing || !target?.addon?.open" @click="place">
             {{ placing ? t('vo.placing') : t('ao.m.confirm', { s: m(extra) }) }}</button>
           <button v-else class="btn primary confirm" data-testid="mo-place" :disabled="placing" @click="place">
-            {{ placing ? t('vo.placing') : brandName ? t('vo.confirm_brand', { brand: brandName, s: total != null ? m(total) : '—' }) : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
+            {{ placing ? t('vo.placing') : creditNow > 0 ? (collect ? t(service === 'delivery' ? 'bf.mo.confirm_rider' : 'bf.mo.confirm_counter', { s: m(collect) }) : t('bf.mo.confirm_paid'))
+              : brandName ? t('vo.confirm_brand', { brand: brandName, s: total != null ? m(total) : '—' }) : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
         </div>
       </section>
 
@@ -2095,7 +2240,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </header>
       <div class="huashu-body">
         <template v-if="scriptsEditing">
-          <textarea ref="scriptsEditor" v-model="scriptsText" class="huashu-editor" rows="6" :aria-label="t('vo.scripts_edit')" aria-describedby="mo-scripts-hint"></textarea>
+          <textarea ref="scriptsEditor" v-model="scriptsText" class="huashu-editor" rows="6" autocomplete="off" :aria-label="t('vo.scripts_edit')" aria-describedby="mo-scripts-hint"></textarea>
           <div id="mo-scripts-hint" class="muted small">{{ t('vo.scripts_hint') }}</div>
         </template>
         <template v-else>
@@ -2154,7 +2299,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <header class="sheet-head"><b id="mo-fee-title">{{ t('vo.fee_adjust') }}</b></header>
         <div class="sheet-body">
           <label for="mo-fee-amount">{{ t('vo.delivery_fee') }} · {{ cur }}</label>
-          <input id="mo-fee-amount" v-model="feeDraft" class="inp" type="text" inputmode="decimal" autofocus data-testid="mo-fee-amount"
+          <input id="mo-fee-amount" v-model="feeDraft" class="inp" type="text" inputmode="decimal" autocomplete="off" autofocus data-testid="mo-fee-amount"
             :aria-invalid="feeInvalid" aria-describedby="mo-fee-hint" @input="feeInvalid = false" />
           <span id="mo-fee-hint" class="small muted">{{ t('vo.fee_prompt') }}</span>
           <span v-if="feeInvalid" class="small red" role="alert">{{ t('vo.fee_invalid') }}</span>
@@ -2166,9 +2311,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </form>
     </dialog>
 
-    <AdjustSheet v-if="adjOpen" :currency="cur" :reasons="payOpts?.reasons" :initial="adjust" :bottom="isNarrow()" :preview="previewAdj"
+    <AdjustSheet v-if="adjOpen" autocomplete="off" :currency="cur" :reasons="payOpts?.reasons" :initial="adjust" :bottom="isNarrow()" :preview="previewAdj"
       @close="adjOpen = false" @apply="setAdjust" />
-    <ApproveDialog v-if="approving" :branch-id="bid" perm="checkout.discount" :what="t('ck.approve_what')" @approved="approved" @close="approving = false" />
+    <ApproveDialog v-if="approving" autocomplete="off" :branch-id="bid" perm="checkout.discount" :what="t('ck.approve_what')" @approved="approved" @close="approving = false" />
     <div v-if="toast" class="toast">✓ {{ toast }}</div>
     <div v-if="done && appendId" class="sheet-mask center">
       <div class="modal" data-testid="ao-done">
@@ -2186,6 +2331,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <!-- only the title, what the customer is told, and two buttons (brian 2026-12-20) -->
       <div class="modal" data-testid="mo-done">
         <h2>{{ done.title }}</h2>
+        <div v-if="done.note" class="banner warn small" data-testid="mo-done-note">{{ done.note }}</div>
         <!-- the link carries on after its label rather than starting a line of its own -->
         <div class="copytext" data-testid="mo-done-text">
           <div v-for="(l, i) in done.text.split('\n')" :key="i" :class="{ link: l.includes('://') }">{{ l }}</div>
@@ -2429,9 +2575,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--paper); border-inline-end: 1px solid var(--line);
 }
-.pscroll { flex: 1; min-height: 0; overflow: auto; }
+/* no scrollbar beside the form (brian 2026-12-21): it still scrolls with the
+   wheel, touch and the keyboard */
+.pscroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
+.pscroll::-webkit-scrollbar { display: none; }
 /* the brand stays in sight while the form scrolls under it */
 .brand-group { position: sticky; inset-block-start: 0; z-index: 4; background: var(--paper); }
+.balline { color: var(--brand-dark); font-weight: 600; }
+.credit-ok { display: grid; gap: 4px; min-width: 0; }
+.credit-ok .row.wrap { flex-wrap: wrap; gap: 8px; }
+.inp.credit-code { width: 9em; flex: none; letter-spacing: .12em; }
 .summary-brand dd { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
 .brand-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .form-group { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--form-pad); }
@@ -2462,6 +2615,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .member-lookup { display: flex; flex-wrap: wrap; gap: 5px; }
 .member-lookup > .inp { flex: 1 1 130px; }
 .member-lookup > .btn { min-height: 34px; }
+.member-field { --member-field-bg: var(--field-bg); padding-block: 0; padding-inline-end: 3px; }
+.member-field.ro { --member-field-bg: var(--row); }
+.member-field input { min-block-size: 32px; }
+.member-field input:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100px var(--member-field-bg);
+  -webkit-text-fill-color: var(--ink);
+}
+.member-field .member-clear {
+  flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: 5px; background: var(--brand); color: #fff;
+  font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.member-clear:hover:not(:disabled) { background: var(--brand-dark); }
+.member-clear:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 1px; }
 .member-hint, .pickhint { margin-inline-start: calc(var(--form-label) + var(--form-gap)); font-size: 12px; line-height: 1.45; }
 .stack0 { display: flex; flex-direction: column; gap: 6px; }
 .memberbox { border: 1px solid var(--field-line); border-radius: 8px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; background: var(--field-bg); }
@@ -2599,6 +2766,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   .inp { min-height: 42px; }
   .member-hint, .pickhint { margin-inline-start: 0; }
   .member-lookup > .btn { min-height: 42px; }
+  .member-clear { width: 38px; height: 38px; }
   .btnrow .btn.panel-action { flex: 1 1 auto; min-height: 40px; }
   .srcs button { padding: 7px 13px; }
   .confirmbar .confirm { font-size: 16px; }

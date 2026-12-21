@@ -1,8 +1,8 @@
-# 店铺模板接口规范（模板接口 v1）· v1.0
+# 店铺模板接口规范（模板接口 v1）· v1.1
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）；第三批上 PR #563 加了测试店、`make theme-lab` 和渲染测试，`make theme-check` 四关一起跑（第 9 节，方案第 17.10 节）；第三批中上 PR #564 加了版本号检查 MB14（第 10 节，方案第 17.11 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）；第三批上 PR #563 加了测试店、`make theme-lab` 和渲染测试，`make theme-check` 四关一起跑（第 9 节，方案第 17.10 节）；第三批中上 PR #564 加了版本号检查 MB14（第 10 节，方案第 17.11 节）；第四批下 SDK 升到 1.1：活动加每天时段 `daily`、桌台的购物车卡片放商品旁边（4.1、4.5、5、10 节，方案第 17.17 节）；2026-12-22 `<HmBill>` 在扫码的手机上自带“用余额买单”（[BALANCE_FIRST_DESIGN.md](BALANCE_FIRST_DESIGN.md) 第 4.4 节，模板不用改，SDK 接口不变）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
-> 还没做：颜色设置 `color`；平台后台“店铺模板”页（第三批中下）；装机数、出错率和自动退回（第三批下）
+> 还没做：颜色设置 `color`
 
 **这份文档给谁看**：写店铺模板的人和 AI（Claude、codex）。写模板只需要看这一份，加上 SDK 的类型文件和入门模板 `web/src/themes/starter/`。为什么这样分层、审核怎么做，看 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md)。
 
@@ -119,7 +119,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `when(iso, style)` | 按门店时区：`time` 14:30、`day` 12月20日、`ago` 3 天前 |
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读 |
-| `SDK_VERSION` | `'1.0.0'` |
+| `SDK_VERSION` | `'1.1.0'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -128,13 +128,13 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 |---|---|---|
 | `<HmPage look?>` | 必用 | 模板页面的根，模板的排版放在里面。平台的层都在它里面：加单横条、商品详情、选规格、购物车（桌台是“这一轮”）、全部优惠、换分店、地址簿、举报、提示、手机底部导航（桌台没有）；配色变量 `--hm-*` 也挂在它上面。`look="warm"`（默认）平台的弹层用商城的深红米金；`look="brand"` 弹层和按钮用配色方案的主色。**新模板用 `brand`** |
 | `<HmStatusBar part?>` | 必用 | 营业状态：试单、筹备中、休息、暂停、打烊但能预订，机器翻译提示；营业中不占地方。`part="state"` / `"note"` 只出其中一块，模板想在中间放东西时分开放。桌台：`state` 是断线和上次送单出错，`note` 是暂停 |
-| `<HmCartBar place?>` | 必用 | 购物车条：现价、原价、已省、下一档、起送差额、去结算。`place="bottom"`（默认）屏幕底部的条；`"side"` 电脑和平板商品旁边的购物车卡片（带明细）。桌台是“购物车 · 件数 + 送厨房”，有东西才出现。自带 `data-hm="cart"` |
+| `<HmCartBar place?>` | 必用 | 购物车条：现价、原价、已省、下一档、起送差额、去结算。`place="bottom"`（默认）屏幕底部的条；`"side"` 电脑和平板商品旁边的购物车卡片（带明细）。桌台是“购物车 · 件数 + 送厨房”，有东西才出现；桌台的 `"side"`（SDK 1.1）是“本次下单”卡片一直开着放在商品旁边（明细、加减、整单备注、小计、“下单送厨”），平板横屏用。自带 `data-hm="cart"` |
 | `<HmLangButton label?>` | 必用 | 语言按钮；`label="short"` 只写语言简称、`"icon"` 只有图标 |
 | `<HmMoney :value strike?>` | 必用 | 显示金额；`strike` 划线，只能用在平台给的原价上（MB22） |
 | `<HmImg :src :alt ratio? eager?>` | 必用 | 图片：懒加载、坏图兜底；`ratio` 宽高比（`"4/3"`、`"1"`）；首屏那张写 `eager`；只做装饰的 `alt=""` |
 | `<HmReportLink/>` | 必用（外卖） | 举报入口（放页脚或商家信息里） |
 | `<HmSkipLink to/>` | 必用（外卖） | “跳到商品”，键盘第一下到它；`to` 是商品区的 `id` |
-| `<HmBill/>` | 必用（扫码、平板） | 这桌已点的：每一轮、厨房做到哪、合计、“到前台结账”；一般放在 `useTable().view === 'bill'` 的地方。自带 `data-hm="bill"` |
+| `<HmBill/>` | 必用（扫码、平板） | 这桌已点的：每一轮、厨房做到哪、合计、“到前台结账”；扫码的手机上还有顾客自己的店铺余额和“用余额买单”（没登录写“登录后可以用店铺余额买单”，平板不显示；平台画，模板不用管）。一般放在 `useTable().view === 'bill'` 的地方。自带 `data-hm="bill"` |
 | `<HmAdd :item/>` | 推荐 | 加号和加减器（自带 `data-hm="add"`，有规格的是“选规格”）；自己画也行，要调 `cart.add` 并带 `data-hm="add"` |
 | `<HmDealTag :item/>` | 推荐 | 商品的活动标签（8 折、第二件半价、买一送一、限购 2 件），没有就不显示 |
 | `<HmAccountMenu/>` | 推荐 | 账号菜单（我的、订单、地址、退出）；模板放一个账号按钮调 `login()`，菜单放按钮下面 |
@@ -229,7 +229,8 @@ interface ThemeItem {
 
 interface ItemDeal { label: string; kind: 'percent' | 'second'; price: number | null }
 interface Deal { id: number; name: string; label: string; kind: string; onItems: boolean
-  threshold: number; liveNow: boolean; hours: string; endsAt: string | null }   // hours：每天的时段文字，全天是 ''
+  threshold: number; liveNow: boolean; hours: string; daily: { from: string; to: string } | null; endsAt: string | null }
+// hours：每天的时段文字，全天是 ''；daily（SDK 1.1）：同一个时段，门店时区的 'HH:MM'，to 比 from 早是第二天的，全天是 null
 
 interface Media { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster: string; title: string }
 interface PageSection { id: string; type: string; settings: Record<string, unknown> }   // 店主的一个区块（4.6）
@@ -254,7 +255,7 @@ interface Tokens { bg?: string; surface?: string; ink?: string; muted?: string; 
         "hasOptions": false, "sold": 0, "kind": "goods", "image": "/api/v1/images/…", "photos": [] } ] }
   ],
   "deals": [ { "id": 1, "name": "满200减20", "label": "满₱200减₱20", "kind": "amount_off", "onItems": false, "threshold": 20000,
-    "liveNow": true, "hours": "", "endsAt": null } ]
+    "liveNow": true, "hours": "", "daily": null, "endsAt": null } ]
 }
 ```
 
@@ -410,6 +411,8 @@ web/src/themes/<key>/
 
 **页面结构**：`<main>` 里放商品；导航用 `<nav>`；不要盖住 `<HmStatusBar>` 和 `<HmCartBar>`；手机底部有平台导航，底部留白写 `calc(96px + var(--tabs, 0px))`；手机 360–430、平板 768–1024、电脑 1280 以上都要好看；阿拉伯文时整页从右到左（用 `margin-inline-start` 这类写法，不写死 left/right）。
 
+**分类导航跟着当前分类走**：只改导航自己的 `scrollLeft` / `scrollTop`，别对导航里的按钮用 `scrollIntoView`：Chrome 153 会把键盘 Tab 的起点挪到那个按钮，第一下 Tab 跳过“跳到商品”（MB10 会挡）。点了分类滚到那一段商品，用 `scrollIntoView` 没问题。
+
 **不能做的**（MB2–MB4，`make theme-check` 会挡）：
 
 - import `@hm/theme`、`vue` 和自己文件夹以外的东西，或 `import()` 别处的文件；
@@ -429,7 +432,8 @@ web/src/themes/<key>/
 |---|---|---|---|
 | `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` `useFeed` `useStoredOffer` `useSettings` `useTokens` | 参数 `?lang` `?brand` `?service=dine_in` `?try` `?channel=delivery\|qr\|ipad` `?preview`；`branch` 只给顾客字段，带 `logo`、`cover`、`theme`（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.1 节）；`theme.tokens` 是配色方案加店主改的；带店主的预览链接 `?preview=` 时 `theme` 换成预览的样子、`preview` 是 `on`（链接过期或不是这家店这个渠道的是 `expired`，`theme` 照旧），外壳负责标“预览”；`theme.sections` 是店主的区块（`{id, type, off, settings}`），`theme.texts_tr` 是店主写的字在顾客语言里的译文（键是整页设置 `<id>` 或区块的 `<区块 id>.<设置 id>`，没有译文就没有这个键） |
 | `GET /images/{token}`、`/media/{token}`、`/media/{token}/poster` | 必用 | `<HmImg>` `<HmMedia>` | 图片、视频、视频封面 |
-| `GET /table-sessions/current`、`…/events` | 必用（扫码、平板） | `useTable` `<HmBill>` | 桌台、已点、厨房进度（外壳 `TableShell` 读，实时推送） |
+| `GET /table-sessions/current`、`…/events` | 必用（扫码、平板） | `useTable` `<HmBill>` | 桌台、已点、厨房进度（外壳 `TableShell` 读，实时推送）；扫码的手机还有 `credit`（顾客自己的店铺余额） |
+| `POST /table-sessions/current/credit` | 必用（扫码） | `<HmBill>` | 用余额买单：要顾客登录和这桌的扫码凭证、带 `Idempotency-Key` 和看到的金额 `expected`，返回 `{bill, credit}`（外壳 `TableShell` 调） |
 | `GET /stores/{slug}/reviews?filter&offset` | 推荐 | `<HmReviews>` | 返回 `{summary, reviews, more}` |
 | `GET /stores/{slug}/coupons` | 推荐 | `<HmCoupons>` | 返回 `{coupons}` |
 | `POST /stores/{slug}/coupons/{id}/claim` | 推荐 | `<HmCoupons>` | 要登录 |
@@ -473,10 +477,10 @@ web/src/themes/<key>/
 2. **改 `theme.json`**：一句话介绍、适合的业态（`fit`）、渠道（`channels`）、店的种类（`kinds`）、字体组、设置、区块（6.2）。
 3. **写 `Home.vue`（和 `sections/`）**：只用第 4 节的 SDK 和组件；颜色、圆角、字体、间距只用 `--hm-*` 变量；第 7 节的必须有和标记都要有。有区块的，`Home.vue` 放页头和 `<HmSections>`，每种区块一个 `sections/*.vue`（4.6）。同时支持外卖和桌台的，在 `Home.vue` 里按 `useTable()` 分两页（照经典的 `Home.vue` → `StorePage.vue` / `TablePage.vue`）。
 4. **写配色方案和文案**：`presets/` 2–3 个（对比度够，6.3）；`strings.json` 12 种语言。
-5. **在本机看**：还没做好的模板登记在 `internal/app/store_themes_sections.go` 的 `DevThemes`（和 `web/src/themes/registry.ts`），服务器设 `THEME_DEV=true` 时所有店的模板市场都多出这几套（正式环境设了起不来），在后台“店铺装修 → 模板”选上、装修页里看；入门模板 `starter` 就这样登记着。手机、平板、电脑、阿拉伯文（`?lang=ar`）、长译文（`?pseudo=1`）都看一遍。不想起服务器和数据库时用 `make theme-lab`：它先构建前端，再起一个只有假数据的小服务器（默认 http://localhost:4319），列出 16 家测试店 × 每套模板 × 每种配色的网址（网址写法 `/s/t01~night~dark`，加 `~blocks` 把区块全打开，桌台页 `/t/t15~night~dark`）。测试店的数据在 `web/src/themes/fixtures/stores.mjs`，模板只能靠 SDK 拿到它们。
+5. **在本机看**：还没做好的模板登记在 `internal/app/store_themes_sections.go` 的 `DevThemes`（和 `web/src/themes/registry.ts`），服务器设 `THEME_DEV=true` 时所有店的模板市场都多出这几套（正式环境设了起不来），在后台“店铺装修 → 模板”选上、装修页里看；入门模板 `starter` 就这样登记着。手机、平板、电脑、阿拉伯文（`?lang=ar`）、长译文（`?pseudo=1`）都看一遍。不想起服务器和数据库时用 `make theme-lab`：它先构建前端，再起一个只有假数据的小服务器（默认 http://localhost:4319），列出 16 家测试店 × 每套模板 × 每种配色的网址（网址写法 `/s/t01~night~dark`，加 `~blocks` 把区块全打开，桌台页 `/t/t15~night~dark`，平板 `/t/preview/t01~tablet?channel=ipad`）。测试店的数据在 `web/src/themes/fixtures/stores.mjs`，模板只能靠 SDK 拿到它们。
 6. **跑检查**：`make theme-check THEME=night`，有不过的改到全过。一个命令跑四关：
    1. 只看文件：`theme.json`、配色对比度、文案、只用 SDK、金额不自己算、体积；
-   2. 渲染测试：16 家测试店 × 手机/平板/电脑（第一家店再 × 每种配色、区块全开）都打开一遍，看有没有报错、横向撑破、商品和价格对不对、加购物车金额、去结算、必选没选、售罄、关店/暂停/筹备中、阿拉伯文从右往左、键盘能走到“加入”；
+   2. 渲染测试：16 家测试店 × 手机/平板/电脑（第一家店再 × 每种配色、区块全开；做平板渠道的模板，第一家店再在平板和电脑上按平板预览画一遍，报告写 `T01·iPad`）都打开一遍，看有没有报错、横向撑破、商品和价格对不对、加购物车金额、去结算、必选没选、售罄、关店/暂停/筹备中、阿拉伯文从右往左、键盘能走到“加入”；
    3. 质量分：Lighthouse 在模拟 4G 手机和电脑上量性能、无障碍、最佳做法、LCP、CLS，性能平均 ≥ 60、无障碍和最佳做法 ≥ 90、手机最大内容出来 ≤ 2.5 秒、布局跳动 ≤ 0.1，也不能比经典外卖低 10 分以上（方案 MB9）；
    4. 截图对比：给了 `BASE=上次的报告文件夹` 就逐张比，变了多少、差异图在哪。
    结果在 `web/theme-report/report.html`（能按模板、设备、配色、测试店筛，只看有问题的）。先看个大概用 `make theme-check THEME=night QUICK=1`（只跑两家店的手机，不量分）。
@@ -499,7 +503,8 @@ web/src/themes/<key>/
 
 ## 10. 版本和废弃
 
-- SDK 同一个主版本（1.x）里只加不删、不改意思。
+- SDK 同一个主版本（1.x）里只加不删、不改意思。用到新加的东西，`theme.json` 的 `sdk` 写那个次版本（例如 `^1.1`）。
+- SDK 1.1（第四批下）：`Deal` 加了 `daily`（活动每天的时段，夜宵模板的“今晚特价”倒计时用）；桌台的 `<HmCartBar place="side">` 是一直开着的“本次下单”卡片（平板点单模板用；1.0 时桌台不认 `place`）。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块（店主可能存过）是主版本。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

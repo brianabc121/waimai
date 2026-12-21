@@ -399,12 +399,41 @@ func TestPricingCheckSamples(t *testing.T) {
 			Adjustments: []Adjustment{{Kind: "set_total", Stage: StageRound, Amount: 17960},
 				{Kind: "cash_round", Stage: StageCash, Amount: 60}}},
 			want{round: 40, cash: 60, tax: 1929, total: 17900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{1929}}},
-		// PS-S4 (rules PS5, PS6): an outside courier takes D, paid online; E, cash at the door, is refused.
+		// PS-S4 (rules PS5, PS6): an outside courier takes D, paid online.
 		// The courier's 95.00 is in no total: what the order costs is the same.
 		{"PS-S4 D 在线付清，交 Lalamove", Input{
 			Lines: []Line{{Key: "d", Amount: 37100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 42000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
-		{"PS-S4 E 货到付款，不能交跑腿", Input{
+		// PS-S13, PS-S14 (rules PS5, PS6, LQ5, P1; brian 2026-12-21): the courier hands the store what
+		// is due at the door as it leaves. E 251.00 + 49.00 = 300.00, all of it in cash, nothing to round
+		// (the cash table not checked). K 207.00 + 49.00 = 256.00 paid by GCash, F 251.00 added on, no
+		// second delivery fee: 507.00, 251.00 of it in cash. C 199.50 + 49.00 = 248.50 with 248.20 of
+		// balance: 0.30 left, in cash to ₱1 down 0.00, 0.30 rounded off as the courier leaves, 248.20
+		// paid. B-S62: the same C with 100.00 of balance, 148.50 at the door: the balance moves no
+		// price, 248.50.
+		{"PS-S13 E 货到付款交跑腿，跑腿先交 300", Input{
+			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S14 K GCash 付 256 加 F，应付 507", Input{
+			Lines: []Line{{Key: "h", Amount: 20700}, {Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 50700, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		{"PS-S14 C 余额付 248.20 剩 0.30，跑腿先交 0", Input{
+			Lines: []Line{{Key: "c", Amount: 19950}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 30}}},
+			want{cash: 30, total: 24820, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"B-S62 C 余额付 100，跑腿先交 148.50", Input{
+			Lines: []Line{{Key: "c", Amount: 19950}}, Fees: Fees{Delivery: 4900}},
+			want{total: 24850, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// SB-S1–SB-S6 (docs/DELIVERY_FAIL_DESIGN.md §8.2): two pearl milk teas, 165.50 × 2 = 331.00, and the
+		// 49.00 of 马卡蒂 CBD: 380.00, however it was paid. Closing it after a failed delivery changes none of
+		// it (SB3, SB5): what is kept is worked out apart (TestPricingCheckFailKept).
+		{"SB-S1 两杯珍珠奶茶送失败，关闭前后应付不变", Input{
+			Lines: []Line{{Key: "tea", Amount: 33100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 38000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// SB-S7 (rules SB1, SB2, PS5, PS6): E 251.00 + 49.00 = 300.00 cash on delivery; the courier hands over
+		// 300.00, brings it back and has the 300.00 back, Jun takes 300.00 at the door: 300.00 all along, the
+		// courier's 90.00 no part of it.
+		{"SB-S7 E 交跑腿送失败带回，再派 Jun", Input{
 			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S8 (rule PS5, docs/DISPATCH_DESIGN.md §23): the platform, the rider and the link are typed, the fee
@@ -418,8 +447,8 @@ func TestPricingCheckSamples(t *testing.T) {
 			want{total: 37900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S7 (rules PS5, PS6, review 4985cb9 C-3, C-4): F 251 + 49 = 300.00, the amount to pay set to
 		// 0.00 before it leaves: 300.00 off, 0 at the door, a courier delivers it paid. C 199.50 + 49 =
-		// 248.50 with 248.20 of balance: 0.30 left, no courier; a rider takes 0.00 in cash (₱1 down),
-		// 0.30 rounded off, 248.20 paid.
+		// 248.50 with 248.20 of balance: 0.30 left; a rider takes 0.00 in cash (₱1 down), 0.30 rounded
+		// off, 248.20 paid (a courier the same since 2026-12-21, PS-S13).
 		{"PS-S7 F 改实收 0，跑腿送达", Input{
 			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900},
 			Adjustments: []Adjustment{{Kind: "set_total", Stage: StageRound, Amount: 0}}},
@@ -1534,6 +1563,45 @@ func TestPricingCheckChangeFor(t *testing.T) {
 	}
 }
 
+// TestPricingCheckFailKept: what the store keeps of a failed delivery it
+// closes (docs/DELIVERY_FAIL_DESIGN.md §8, rule SB3, samples SB-S1–SB-S5),
+// hand-worked: kept out of what was paid in advance first, then out of the
+// balance; the balance gets the rest back at once, what was paid in advance
+// beyond kept goes back the way it came (P6).
+func TestPricingCheckFailKept(t *testing.T) {
+	for _, c := range []struct {
+		name                   string
+		kept, prepaid, credit  int64
+		kp, kc, back, overpaid int64
+		ok                     bool
+	}{
+		{"SB-S1 货到付款没收到钱：只能扣 0", 0, 0, 0, 0, 0, 0, 0, true},
+		{"SB-S1 货到付款没收到钱：扣 1 分不行", 1, 0, 0, 0, 0, 0, 0, false},
+		{"SB-S2 GCash 预付 380 扣 200", 20000, 38000, 0, 20000, 0, 0, 18000, true},
+		{"SB-S3 余额付 380 扣 100", 10000, 0, 38000, 0, 10000, 28000, 0, true},
+		{"SB-S4 余额 100 + GCash 280 扣 200：先扣预付", 20000, 28000, 10000, 20000, 0, 10000, 8000, true},
+		{"SB-S4 同一单扣 300：预付扣完再扣余额 20", 30000, 28000, 10000, 28000, 2000, 8000, 0, true},
+		{"SB-S4 同一单不退：全扣", 38000, 28000, 10000, 28000, 10000, 0, 0, true},
+		{"SB-S4 同一单扣 380.01：超过已收", 38001, 28000, 10000, 0, 0, 0, 0, false},
+		{"SB-S5 店里原因全退（扣 0）", 0, 38000, 0, 0, 0, 0, 38000, true},
+		{"扣配送费 49：GCash 预付 380", 4900, 38000, 0, 4900, 0, 0, 33100, true},
+		{"扣负数不行", -1, 38000, 0, 0, 0, 0, 0, false},
+	} {
+		kp, kc, ok := FailKept(c.kept, c.prepaid, c.credit)
+		if ok != c.ok {
+			t.Errorf("%s: ok %v, hand-worked %v", c.name, ok, c.ok)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if kp != c.kp || kc != c.kc || c.credit-kc != c.back || c.prepaid-kp != c.overpaid {
+			t.Errorf("%s: kept %d of what was paid in advance and %d of the balance, %d back into it, %d to give back; hand-worked %d, %d, %d, %d",
+				c.name, kp, kc, c.credit-kc, c.prepaid-kp, c.kp, c.kc, c.back, c.overpaid)
+		}
+	}
+}
+
 // TestCashRoundSamples: the cash taken to the smallest unit of the country
 // (docs/PRICING_CHECK.md LQ4, samples LQ-S3–LQ-S5), worked out by hand.
 func TestCashRoundSamples(t *testing.T) {
@@ -1556,6 +1624,7 @@ func TestCashRoundSamples(t *testing.T) {
 		{"没有要收的", 0, 100, "down", 0, 0},
 		{"越南 ₫185,650 到 ₫1,000 向下", 18565000, 100000, "down", 65000, 18500000},
 		{"PS-S7 余额付后剩 ₱0.30 到 ₱1 向下", 30, 100, "down", 30, 0},
+		{"PS-S14 C 跑腿先交 ₱0.30 到 ₱1 向下", 30, 100, "down", 30, 0},
 	} {
 		off := CashRound(c.due, c.unit, c.mode)
 		if off != c.off || c.due-off != c.after {

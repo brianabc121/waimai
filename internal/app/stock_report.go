@@ -121,7 +121,7 @@ var flowColOf = map[string]string{
 	"sale": "sale", "sale_back": "sale", // 销售净出库 (KC6)
 	"make_in": "make_in", "make_out": "make_out", // 加工入、加工用掉 (KC11) and their undoing
 	"transfer_out": "transfer", "transfer_in": "transfer", // 调出、调入 and calling back (KC10)
-	"waste": "waste", "waste_back": "waste", "void_waste": "waste", // 报损 and 退货损耗 (KC14)
+	"waste": "waste", "waste_back": "waste", "void_waste": "waste", "fail_waste": "waste", // 报损, 退货损耗 (KC14), 送失败损耗 (SB5)
 	"count_gain": "count", "count_loss": "count", // 盘盈盘亏 (KC9)
 	"supplier_return": "back",                       // 退回供应商 (KC12)
 	"adjust":          "adjust", "refill": "adjust", // 改数量、每天补满
@@ -309,7 +309,7 @@ var gapRoleOf = map[string]string{
 	// what was lost on the way is the transfer's, not a move
 	"transfer_out": "in", "transfer_in": "in",
 	"sale": "theory", "sale_back": "theory", "cost_adjust": "theory",
-	"waste": "waste", "waste_back": "waste", "void_waste": "waste",
+	"waste": "waste", "waste_back": "waste", "void_waste": "waste", "fail_waste": "waste",
 	"count_gain": "other", "count_loss": "other", "adjust": "other",
 }
 

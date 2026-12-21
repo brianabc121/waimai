@@ -126,7 +126,7 @@ func TestRiderTrips(t *testing.T) {
 		t.Fatalf("one dropped, one to go: %+v", tr)
 	}
 	fix(s.rider1, 6*time.Minute, 0.009, 0.005)
-	_, err = a.RiderFail(ctx, o2.Delivery.ID, s.rider1, "nobody home")
+	_, err = a.RiderFail(ctx, o2.Delivery.ID, s.rider1, app.FailInput{Code: "other", Reason: "nobody home"})
 	noErr(t, err)
 	if tr = one(s.rider1); tr.delivered != 1 || tr.failed != 1 || tr.lastDrop == nil || tr.status != "out" {
 		t.Fatalf("both dropped: %+v", tr)
@@ -312,7 +312,7 @@ func TestRiderReport(t *testing.T) {
 	noErr(t, err)
 	fix(5*time.Minute, 0.018, 0.011) // a detour of 1.2 km to the east and back
 	fix(7*time.Minute, 0.009, 0)
-	_, err = a.RiderFail(ctx, near.Delivery.ID, s.rider1, "nobody home")
+	_, err = a.RiderFail(ctx, near.Delivery.ID, s.rider1, app.FailInput{Code: "other", Reason: "nobody home"})
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE rider_trips SET last_drop_at=$2 WHERE id=$1`, tr.id, t0.Add(7*time.Minute))
 	noErr(t, err)

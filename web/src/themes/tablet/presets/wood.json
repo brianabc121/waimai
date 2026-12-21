@@ -1,0 +1,20 @@
+{
+  "key": "wood",
+  "name": {
+    "zh": "暖木",
+    "en": "Warm wood"
+  },
+  "tokens": {
+    "bg": "#f4ede4",
+    "surface": "#fffaf3",
+    "ink": "#2b1f17",
+    "muted": "#6b5a4c",
+    "line": "#e6d9c8",
+    "brand": "#7a4a24",
+    "on_brand": "#ffffff",
+    "accent": "#9a3412",
+    "radius": 14,
+    "font": "system",
+    "density": "normal"
+  }
+}

@@ -11,7 +11,9 @@ import { can } from '../../session'
 import { pctText, payText } from '../../checkout'
 import type { Adjust, Bill, DinePresets, Item, Order, OrderItem, PayChoice, PayOptions, Totals } from '../../types'
 import CreditSpend from '../CreditSpend.vue'
+import TableBalance, { type BalanceAsk } from './TableBalance.vue'
 import '../../credit'
+import '../../balanceFirst'
 import '../../addresses'
 import AdjustSheet from '../checkout/AdjustSheet.vue'
 import PayPicker from '../checkout/PayPicker.vue'
@@ -139,7 +141,16 @@ watch(() => o.value.manifest_version, v => {
 const total = computed(() => tot.value.total)
 const due = computed(() => Math.max(0, tot.value.total - (o.value.credit_paid ?? 0)))
 const spending = ref(false)
-function spent(order: Order) { spending.value = false; own(order); emit('update', { ...props.bill, order }); resetPay(order.manifest_version) }
+function spent(order: Order) { spending.value = false; spendFor.value = null; own(order); emit('update', { ...props.bill, order }); resetPay(order.manifest_version) }
+// 顾客余额 (docs/BALANCE_FIRST_DESIGN.md §4.5): a guest or a number looked up pays with a texted code
+const balBox = ref<InstanceType<typeof TableBalance> | null>(null)
+const spendFor = ref<BalanceAsk | null>(null)
+function spendFrom(who: BalanceAsk) { spendFor.value = who; spending.value = true }
+// checking out without the balance of a customer who has one: asked once (Q9)
+const balAsked = ref(false)
+const balAsk = ref<BalanceAsk | null>(null)
+function askNo() { balAsked.value = true; balAsk.value = null; void close() }
+function askYes() { const k = balAsk.value; balAsked.value = true; balAsk.value = null; if (k) balBox.value?.start(k) }
 // in cash, taken to the smallest unit of the country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4)
 const cashOff = computed(() => cashLike.value ? payCashOff(due.value, payOpts.value) : 0)
 const cashDue = computed(() => due.value - cashOff.value)
@@ -159,6 +170,8 @@ function key(k: string) {
 }
 async function close() {
   if (!canClose.value) return
+  const k = balBox.value?.known
+  if (!balAsked.value && k && due.value > 0) { balAsk.value = k; return }
   pay.busy = true; error.value = ''
   try {
     const b = await post<Bill>(`/merchant/table-sessions/${props.bill.session_id}/close`,
@@ -225,6 +238,8 @@ const done = ref(false)
 
       <section v-if="paying && bill.status === 'open'" class="dd-pay" data-testid="dd-pay-panel">
         <div class="ph"><div class="dd-lbl">{{ t('dd.pay_title') }}</div><button v-if="phone" class="lnk" @click="paying = false">✕</button></div>
+        <TableBalance v-if="can('order.handle', 'table.use', 'order.manual')" ref="balBox" :order="o" :session-id="bill.session_id" :currency="currency"
+          :due="due" @spend="spendFrom" />
         <div class="kv"><span>{{ t('dd.items_n', { n: live.reduce((s, i) => s + i.qty, 0) }) }}</span><span>{{ m(o.totals.subtotal) }}</span></div>
         <div v-if="o.totals.discount" class="kv promo" data-testid="dd-promo"><span>{{ t('ck.tab_dine') }} · {{ pick(o.totals.promotion_name, o.totals.promotion_name_en) }}</span><span>−{{ m(o.totals.discount) }}</span></div>
         <div v-if="o.totals.service_charge" class="kv"><span>{{ t('dd.service') }}</span><span>{{ m(o.totals.service_charge) }}</span></div>
@@ -233,8 +248,9 @@ const done = ref(false)
           <span>{{ t('ck.adj') }}</span><span>{{ adjLabel }} <span class="rtl-flip">›</span></span></button>
         <div v-if="notice" class="muted small" data-testid="dd-approved">{{ notice }}</div>
         <div v-if="o.credit_paid" class="kv promo" data-testid="dd-credit"><span>{{ t('co.credit_line') }}</span><span>−{{ m(o.credit_paid) }}</span></div>
-        <button v-else-if="can('order.handle', 'table.use', 'order.manual')" class="kv adj" data-testid="dd-use-credit" @click="spending = true">
-          <span>{{ t('sc.s.btn') }}</span><span class="rtl-flip">›</span></button>
+        <!-- the balance again while there is more to pay: one table, rounds after rounds (docs/BALANCE_FIRST_DESIGN.md Q5) -->
+        <button v-if="(!o.credit_paid || due > 0) && can('order.handle', 'table.use', 'order.manual')" class="kv adj" data-testid="dd-use-credit" @click="spending = true">
+          <span>{{ o.credit_paid ? t('bf.d.more', { s: m(due) }) : t('sc.s.btn') }}</span><span class="rtl-flip">›</span></button>
         <div class="due"><span>{{ t('dd.due') }}</span><b data-testid="dd-due"><s v-if="adjTotals && adjTotals.total !== o.totals.total" class="was">{{ m(o.totals.total) }}</s>{{ m(due) }}</b></div>
         <PayPicker v-model="choice" :options="payOpts" class="methods" />
         <template v-if="cashLike">
@@ -252,7 +268,16 @@ const done = ref(false)
       </section>
     </div>
 
-    <CreditSpend v-if="spending" :order="o" @done="spent" @close="spending = false" />
+    <CreditSpend v-if="spending" :order="o" :guest="spendFor?.guest" :phone="spendFor?.phone" :how="spendFor?.how" :auto-cap="spendFor?.autoCap"
+      @done="spent" @close="spending = false; spendFor = null" />
+    <!-- checking out without the balance (Q9): asked once, never stopped -->
+    <div v-if="balAsk" class="dd-mask" @click.self="balAsk = null">
+      <div class="dd-modal" data-testid="dd-balance-ask">
+        <div class="mh"><h3>{{ t('bf.d.ask', { phone: balAsk.masked, s: m(balAsk.balance) }) }}</h3></div>
+        <div class="mf"><button class="dd-big ghost" data-testid="dd-balance-ask-no" @click="askNo">{{ t('bf.d.ask_no') }}</button>
+          <button class="dd-big" style="flex:2" data-testid="dd-balance-ask-yes" @click="askYes">{{ t('bf.d.ask_yes') }}</button></div>
+      </div>
+    </div>
     <AdjustSheet v-if="adjOpen" :currency="currency" :reasons="payOpts?.reasons" :initial="adjust" :bottom="phone" :preview="previewAdj"
       @close="adjOpen = false" @apply="setAdjust" />
     <ApproveDialog v-if="approving" :branch-id="o.branch_id" perm="checkout.discount" :what="t('ck.approve_what')" @approved="approved" @close="approving = false" />

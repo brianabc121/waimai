@@ -38,8 +38,11 @@ function link(e: Event) {
 
 <template>
   <section class="notes itr" data-testid="item-training">
-    <h3>{{ t('trn.it.title') }}</h3>
-    <div class="muted small" style="margin-bottom: 8px">{{ t('trn.it.hint') }}</div>
+    <div class="row between itr-heading">
+      <h3>{{ t('trn.it.title') }}</h3>
+      <span v-if="x" class="muted small itr-count"><bdi>{{ x.manuals.length }} / {{ x.max }}</bdi></span>
+    </div>
+    <p class="muted small itr-hint">{{ t('trn.it.hint') }}</p>
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <template v-if="x">
       <div v-for="m in x.manuals" :key="m.id" class="itr-row" :class="{ fresh: m.id === made }" :data-manual="m.title">
@@ -49,7 +52,7 @@ function link(e: Event) {
         <a class="btn small" :href="editUrl(m.id)" target="_blank" rel="noopener" data-act="edit-manual">{{ t('edit') }}</a>
         <button type="button" class="btn small link" :disabled="busy" data-act="unlink" @click="unlink(m.id)">{{ t('trn.it.unlink') }}</button>
       </div>
-      <div class="row" style="gap: 10px; flex-wrap: wrap; margin-top: 6px">
+      <div class="row wrap itr-actions">
         <template v-if="!full">
           <button type="button" class="btn small" :disabled="busy" data-act="new-card" @click="create">＋ {{ t('trn.it.new.' + x.template) }}</button>
           <select v-if="picking" class="grow" data-testid="item-training-pick" @change="link">
@@ -66,6 +69,8 @@ function link(e: Event) {
 </template>
 
 <style>
+.itr-hint { margin-bottom: 8px; }
+.itr-actions { margin-top: 6px; }
 .itr-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; }
 .itr-row.fresh { border-color: var(--brand); background: var(--brand-soft); }
 .itr-row .grow { min-width: 0; }

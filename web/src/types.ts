@@ -1,5 +1,7 @@
 import type { ParcelInfo, ParcelPoint } from './parcel'
 import type { HandoffOrder } from './handoffCheck'
+import type { ChainWallet } from './hqWallet'
+export type { ChainWallet }
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
   // the phone's extension, kept apart ("转 12")
@@ -332,6 +334,12 @@ export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
 // what the rider's phone checks a ticket with (docs/HANDOFF_CHECK_DESIGN.md §5.1, §5.5): the order number
 // without its last 3 digits, a salt and hash of them for a phone without signal, checked, printed
 export interface RiderCheck { no_head: string; print: string; checked: boolean; printed: boolean }
+// a customer's deliveries that failed through their fault in the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+export interface FailRecord {
+  n: number
+  // closed ones: why (fail_<code> or the staff's words) and what the store kept (SB3)
+  orders?: { public_no: string; created_at: string; code: string; reason: string; closed: boolean; close_reason?: string; kept?: number; currency: string }[]
+}
 export interface DeliveryTask {
   id: number; rider_id: number; rider_name: string; rider_phone: string; assignment_version: number
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
@@ -340,6 +348,19 @@ export interface DeliveryTask {
   checked_at?: string | null
   // the change the store gave this rider for it (docs/RIDER_FINISH_DESIGN.md §4.1, PS8): 0 when none
   change?: number
+  // the wait at the door of a customer the rider cannot reach (docs/DELIVERY_FAIL_DESIGN.md §4.1): when it
+  // started and how long, how long the store has its riders wait, the calls and texts meanwhile
+  wait_started_at?: string | null; wait_minutes?: number; wait_for?: number; calls?: number; texts?: number
+  // why it failed (unreachable, refused, address, vehicle, other) with fail_reason the words, when, by whom;
+  // the door photo still on the rider's phone; when the store is reminded (§4.3)
+  fail_code?: string; failed_at?: string | null; failed_by?: string; photo_later?: boolean; remind_at?: string | null
+}
+// an outside courier that came back with the order (docs/DELIVERY_FAIL_DESIGN.md §4.5): the platform and who came,
+// why (unreachable, refused, address, other) with the words, when and who of the staff said so, its fee (reference
+// only, PS5), when the store is reminded
+export interface CourierFail {
+  service?: string; rider?: string; code: string; reason?: string; failed_at: string | null; failed_by?: string; fee?: number
+  remind_at?: string | null
 }
 // an order found by its order number or the tail of it (docs/ORDER_NO_DESIGN.md §4.6)
 export interface OrderHit {
@@ -378,6 +399,14 @@ export interface Order {
   note_tags?: LineNoteTag[]
   acceptance_status: string; packing_status: string; fulfillment_status: string; payment_status: string
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
+  // a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §4.2–§4.6): whose fault the store takes it to be, when the
+  // customer asked for it again, the customer's failed deliveries of the last 30 days (the store's views)
+  fail_fault?: '' | 'customer' | 'store'; redeliver_asked_at?: string | null; fail_record?: FailRecord
+  // what the store kept of what was paid when it closed a failed delivery (SB3)
+  fail_kept?: number
+  // the outside courier that brought a failed delivery back (docs/DELIVERY_FAIL_DESIGN.md §4.5): set while it is a
+  // failed delivery the courier's; the customer gets only why and when
+  courier_fail?: CourierFail
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
@@ -408,6 +437,9 @@ export interface Order {
   voids?: OrderVoid[]; refunds?: OrderRefund[]; void_open?: boolean; refund_open?: boolean; refunded?: number
   // paid from the customer's store balance, and what is left to collect (docs/REFUND_BALANCE_DESIGN.md §5)
   credit_paid?: number; due?: number
+  // 余额待确认: the delivery desk placed it to be paid from the customer's
+  // balance once they read out the code sent before (docs/BALANCE_FIRST_DESIGN.md §4.6); staff pages only
+  credit_wanted?: number; credit_verify_id?: number
   // what session cards paid, of it their principal and their discount (BK6), and the tips on top (G8)
   pack_paid?: number; pack_principal_paid?: number; pack_discount_paid?: number; tips?: OrderTip[]
   // paid in advance beyond what it came to, what of it went back and what is still owed (docs/PRICING_CHECK.md P6);
@@ -558,7 +590,9 @@ export interface OrderBatch {
   lines?: QuoteLine[]
 }
 export interface AddonState { open: boolean; why?: '' | 'handed_off' | 'closed' | 'dine_in'; repack: boolean; customer_left: number; pending: boolean; confirm_minutes: number }
-export interface AddonQuote { currency: string; lines: QuoteLine[]; subtotal: number; before: Totals; after: Totals; extra: number; promo_up: boolean; state: AddonState }
+export interface AddonQuote { currency: string; lines: QuoteLine[]; subtotal: number; before: Totals; after: Totals; extra: number; promo_up: boolean; state: AddonState
+  // the signed-in customer who placed the order: their store balance (bonus of it), what of extra it would pay (docs/BALANCE_FIRST_DESIGN.md §4.3)
+  store_credit?: number; store_credit_bonus?: number; credit?: number; credit_chain?: ChainWallet }
 // a customer of one store, kept by the store (orders placed for a customer)
 export interface StoreMember {
   id: number; brand_id?: number; no: number; status: 'temp' | 'active'; phone: string; name: string; source: string; contact: string
@@ -567,7 +601,9 @@ export interface StoreMember {
   // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
   pin_source?: string
   expires_at: string | null; created_at: string
-  stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[] }
+  stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[]
+    // the deliveries that failed through the customer's fault, 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+    failed?: FailRecord }
 }
 export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; zone_color?: string; fee: number | null
   book_id?: number; popular?: boolean; distance_m?: number
@@ -589,13 +625,18 @@ export interface DinePresets { table_tags: string[] | null; round_tags: string[]
 // 常写的: what staff wrote by hand most on each item, by item id (GET …/dine-desk)
 export type UsualNotes = Record<number, { text: string; n: number }[]>
 export interface TableAccess { slug: string; store_name: string; table_name: string; mode: 'qr' | 'ipad' }
+// the store balance of the guest signed in on a phone at a table (docs/BALANCE_FIRST_DESIGN.md §4.4): what they hold
+// (bonus of it), what the bill paid from a balance, whether it was theirs (other: whose, masked), what is still to pay
+export interface TableCredit { signed_in: boolean; balance: number; bonus: number; chain?: ChainWallet; paid: number; mine: boolean; other?: string; due: number }
 export interface BatchLine { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[] }
 export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_color?: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
   delivery_discount?: number
   // the logged-in customer's balance at this store, and how much of it would pay this order
   store_credit?: number; credit?: number
+  // the part of store_credit that is stored-value bonus; the rest is cash (docs/BALANCE_FIRST_DESIGN.md §4.1)
+  store_credit_bonus?: number
   // the balance is a chain's shared wallet, good at all its stores (docs/CHAIN_DESIGN.md §9.2)
-  credit_chain?: { merchant_id: number; name: string; stores: number }
+  credit_chain?: ChainWallet
   coupons: AppliedCoupon[]; coupon_choices: CouponChoice[]
   dish_discounts?: { promotion_id: number; name: string; name_en: string; kind: string; amount: number }[]
   lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number; gift?: boolean; gift_value?: number }[] }
@@ -707,6 +748,8 @@ export interface RiderFloat { id: number; rider_id: number; rider_name: string; 
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
   trip_max: number; pending: number; delivered_today: number; now: string
+  // the wait at the door and the reminder of a failed delivery, in minutes (docs/DELIVERY_FAIL_DESIGN.md §6)
+  fail_wait?: number; fail_remind?: number
   // the ticket is checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md Q2); orders whose rider typed
   // wrong digits 5 times and waits (§6.2); today's tries that named another order's bag, the last 20 (Q10)
   handoff_check?: boolean
@@ -731,9 +774,11 @@ export interface BoardChange { change: number; given: boolean; guess: boolean; m
 // whose bag it was, for the order it was typed for (none from the rider's list).
 export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by: string; typed: string; bag: HandoffOrder; for?: HandoffOrder }
 // An order sent with an outside courier (§20, §23): the platform's name and who came for it as the staff typed
-// them; the fee (0 when not typed) is for reference only (PS5).
+// them; the fee (0 when not typed) is for reference only (PS5). paid_in: the courier handed the store what was to
+// collect at the door as it left, cash of it in cash (§26); called off, the courier has it back.
 export interface CourierJob { id: number; order_id: number; service: string; rider: string; track_url: string; fee: number
-  currency: string; status: 'active' | 'done' | 'cancelled'; note: string; created_at: string; ended_at: string | null }
+  paid_in: boolean; cash: number
+  currency: string; status: 'active' | 'done' | 'cancelled' | 'failed'; fail_code?: string; note: string; created_at: string; ended_at: string | null }
 // Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).
 export interface NearOrder { with: number; no: string; zone: boolean; m: number }
 // How busy the store says it is: 0 quiet … 3 very busy, and the minutes each adds.

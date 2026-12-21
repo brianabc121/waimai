@@ -1,0 +1,20 @@
+{
+  "key": "green",
+  "name": {
+    "zh": "清爽绿",
+    "en": "Fresh green"
+  },
+  "tokens": {
+    "bg": "#f3f5f2",
+    "surface": "#ffffff",
+    "ink": "#1a1f1b",
+    "muted": "#59625b",
+    "line": "#e2e8e2",
+    "brand": "#15803d",
+    "on_brand": "#ffffff",
+    "accent": "#c0262d",
+    "radius": 12,
+    "font": "system",
+    "density": "compact"
+  }
+}

@@ -27,8 +27,14 @@ const prepaidSQL = `(o.payment_method = 'prepaid' AND o.order_type <> 'platform'
 	AND o.amount_received IS NOT NULL)`
 
 // prepaidCostSQL is what order o comes to: its amount, nothing once it was
-// cancelled or rejected.
-const prepaidCostSQL = `(CASE WHEN o.acceptance_status IN ('cancelled', 'rejected') THEN 0 ELSE o.total END)`
+// cancelled or rejected, but what the store kept of a failed delivery it
+// closed (docs/DELIVERY_FAIL_DESIGN.md SB3, SB4).
+const prepaidCostSQL = `(CASE WHEN o.acceptance_status IN ('cancelled', 'rejected') THEN o.fail_kept ELSE o.total END)`
+
+// cameToSQL is what order o brings as takings: its amount, or what the store
+// kept of a failed delivery it closed (SB4; fail_kept is more than 0 on no
+// other order).
+const cameToSQL = `(CASE WHEN o.fail_kept > 0 THEN o.fail_kept ELSE o.total END)`
 
 // overpaidSQL is what order o took in beyond what it comes to: paid in
 // advance and from a store balance, less what it comes to. A balance gets

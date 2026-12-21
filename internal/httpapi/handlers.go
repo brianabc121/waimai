@@ -288,6 +288,7 @@ func customerView(o *app.Order) *app.Order {
 	// which delivery area an address fell in is the store's business
 	o.ZoneName, o.ZoneColor, o.ZoneDistanceM = "", "", nil
 	o.StaffNote, o.PlacedBy = "", ""
+	o.CreditWanted, o.CreditVerifyID = 0, 0
 	o.ShiftDay, o.ShiftID, o.ShiftName, o.ShiftColor = "", 0, "", ""
 	o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.PayCheck, o.PayCheckNote = "", "", "", "", ""
 	// who in the store added a batch, and its kitchen tags, stay in the store
@@ -315,6 +316,17 @@ func customerView(o *app.Order) *app.Order {
 		o.OverpaidRefunds[i].By = ""
 	}
 	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
+	// a delivery that failed: why, not the rider's own words, who said so,
+	// whose fault the store takes it to be (docs/DELIVERY_FAIL_DESIGN.md §4.2)
+	o.FailFault, o.FailRecord = "", nil
+	if d := o.Delivery; d != nil {
+		d.FailReason, d.FailedBy, d.RemindAt, d.PhotoLater, d.Calls, d.Texts, d.WaitFor = "", "", nil, false, 0, 0, 0
+	}
+	// an outside courier that brought it back: why, not which courier, its
+	// fee or who of the staff said so (§4.5)
+	if f := o.CourierFail; f != nil {
+		f.Service, f.Rider, f.Reason, f.FailedBy, f.Fee, f.RemindAt = "", "", "", "", 0, nil
+	}
 	// the store's number of the day is a pickup number: a delivery's
 	// customer has no use for it (docs/ORDER_SEQ_DESIGN.md §5.3)
 	if o.ServiceType == "delivery" {
@@ -367,6 +379,13 @@ func (s *Server) customerOrder(c *gin.Context) {
 
 func (s *Server) customerCancel(c *gin.Context) {
 	o, err := s.App.CustomerCancel(c, c.Param("token"))
+	s.customerPage(c, o, err)
+}
+
+// customerRedeliver is the customer's "I am here, bring it again" on a
+// delivery that failed (docs/DELIVERY_FAIL_DESIGN.md §4.2).
+func (s *Server) customerRedeliver(c *gin.Context) {
+	o, err := s.App.CustomerRedeliver(c, c.Param("token"))
 	s.customerPage(c, o, err)
 }
 
@@ -701,6 +720,9 @@ func (s *Server) getOrder(c *gin.Context) {
 		return
 	}
 	o, err := s.App.GetOrder(c, id)
+	if err == nil {
+		err = s.App.FailRecords(c, o)
+	}
 	if err != nil {
 		fail(c, err)
 		return
@@ -708,10 +730,29 @@ func (s *Server) getOrder(c *gin.Context) {
 	c.JSON(200, o)
 }
 
+// orderFailRecord lists the failed deliveries of the order's customer in
+// the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6).
+func (s *Server) orderFailRecord(c *gin.Context) {
+	id, ok := s.orderScope(c, pOrderRead)
+	if !ok {
+		return
+	}
+	r, err := s.App.OrderFailRecord(c, id)
+	reply(c, r, err)
+}
+
 type orderCommand struct {
 	ExpectedVersion int    `json:"expected_version"`
 	Reason          string `json:"reason"`
-	RiderID         int64  `json:"rider_id"`
+	// Code is why a delivery failed (app.FailCodes), with Reason the words
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+	Code    string `json:"code"`
+	RiderID int64  `json:"rider_id"`
+	// closing a failed delivery (§4.4): whose fault, what is kept of what
+	// was paid, and what the dialog showed as paid
+	Fault      string `json:"fault"`
+	Kept       int64  `json:"kept"`
+	ExpectPaid *int64 `json:"expect_paid"`
 	// CheckDigits: handing a delivery to its rider, the last 3 digits on
 	// the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 	CheckDigits string `json:"check_digits"`
@@ -746,7 +787,7 @@ func kitchenView(o *app.Order) *app.Order {
 	o.Cash, o.Aftersale, o.MemberNo = nil, nil, nil
 	o.Totals = app.Totals{}
 	o.AmountReceived, o.PaymentNote, o.PayMethod, o.PayType, o.PayChannelID = nil, "", "", "", 0
-	o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Due = 0, 0, 0, 0
+	o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Due, o.FailKept = 0, 0, 0, 0, 0
 	o.PackPaid, o.PackPrincipalPaid, o.PackDiscountPaid, o.Tips = 0, 0, 0, nil
 	o.PayCheck, o.PayCheckNote, o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.AdjAt = "", "", "", "", "", nil
 	o.Discounts, o.Refunds, o.Refunded, o.RefundOpen = nil, nil, 0, false
@@ -1612,6 +1653,14 @@ func (s *Server) riderAction(c *gin.Context) {
 		// typed on the delivery's page (§5.3)
 		CheckDigits string `json:"check_digits"`
 		Digits      string `json:"digits"`
+		// Code: why it failed; PhotoLater: the door photo waits on the
+		// phone for a signal; Kind: a call or a text while waiting at the
+		// door; At: when the phone took the step, sent with a step taken
+		// without signal (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+		Code       string     `json:"code"`
+		PhotoLater bool       `json:"photo_later"`
+		Kind       string     `json:"kind"`
+		At         *time.Time `json:"at"`
 	}
 	if c.Request.ContentLength != 0 && !bind(c, &in) {
 		return
@@ -1641,7 +1690,11 @@ func (s *Server) riderAction(c *gin.Context) {
 		}
 		o, err = s.App.RiderDeliverChecked(c, taskID, riderID, in.CollectedAmount, in.Pay, *in.ExpectDue)
 	case "fail":
-		o, err = s.App.RiderFail(c, taskID, riderID, in.Reason)
+		o, err = s.App.RiderFail(c, taskID, riderID, app.FailInput{Code: in.Code, Reason: in.Reason, PhotoLater: in.PhotoLater})
+	case "wait":
+		o, err = s.App.RiderWait(c, taskID, riderID, in.At)
+	case "contact":
+		o, err = s.App.RiderContact(c, taskID, riderID, in.Kind)
 	case "changes-seen":
 		// the rider opened the task after the store changed its details
 		o, err = s.App.RiderChangesSeen(c, taskID, riderID)
@@ -1720,8 +1773,24 @@ func (s *Server) redeliverOrder(c *gin.Context) {
 
 func (s *Server) closeFailedOrder(c *gin.Context) {
 	s.orderCmd(c, pHandle, func(id int64, in orderCommand) (*app.Order, error) {
-		return s.App.CloseFailed(c, id, in.Reason, staffActor(c))
+		return s.App.CloseFailed(c, id, app.CloseFailInput{Code: in.Code, Reason: in.Reason, Fault: in.Fault, Kept: in.Kept,
+			ExpectPaid: in.ExpectPaid}, staffActor(c))
 	})
+}
+
+// failCloseQuote is what the close dialog of a failed delivery shows: what
+// was paid, the delivery fee, what of the stock goes out as waste.
+func (s *Server) failCloseQuote(c *gin.Context) {
+	id, ok := s.orderScope(c, pHandle)
+	if !ok {
+		return
+	}
+	q, err := s.App.FailCloseQuote(c, currentUser(c), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, q)
 }
 
 // ---- kitchen stations ----

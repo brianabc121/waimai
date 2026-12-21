@@ -9,6 +9,7 @@
 > - 规格、加料、口味换成选项模板，见 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；界面文案“菜/菜品”统一改成“商品”（PR #165）
 > - 外卖平台订单：店员手录（PR #141）和外卖平台推单接口（[OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) 第五批）
 >
+> - 第 12.2 节“结束订单时不向顾客收费也不记损耗金额”已推翻：关闭送失败的单要选谁的原因，顾客原因可以扣下一部分已付的钱、算营业额，这单用掉的原料记“送失败损耗”，见 [DELIVERY_FAIL_DESIGN.md](DELIVERY_FAIL_DESIGN.md) 第 4.4 节和 [PRICING_CHECK.md](PRICING_CHECK.md) 规则 SB3–SB5
 > - 第 16 节入口模板：`channel_templates` 换成 `store_themes`，布局变成经典模板的设置，主题色变成配色方案，店铺头像和封面挪到店铺资料，见 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17 节
 >
 > 还没做：线上支付、GrabFood / foodpanda 官方对接（要等商户授权）
@@ -313,7 +314,7 @@ brian 已于 2026-11-21 确认按以下默认值实现。它们仍然都是门�
 | 重新配送 | `delivery_failed → awaiting_handoff` | 可换骑手，指派版本加一，原骑手不能再写回。之后照常交接、送达 |
 | 结束订单 | `acceptance_status → cancelled`，必填原因 | 餐已制作，限量库存不返还，不记收款 |
 
-**【已确认 2026-11-21】** 结束订单时不向顾客收费也不记损耗金额，损耗统计留到报表阶段。
+**【已确认 2026-11-21】** 结束订单时不向顾客收费也不记损耗金额，损耗统计留到报表阶段。（**已推翻**，2026-12-21 送不到的外卖单第二批上：顾客原因可以扣下一部分、原料记送失败损耗，见 DELIVERY_FAIL_DESIGN.md 第 4.4 节）
 
 ### 12.3 顾客通知和任务表
 

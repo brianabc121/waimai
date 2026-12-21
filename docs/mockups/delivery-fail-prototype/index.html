@@ -1,0 +1,292 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>送不到的外卖单 · 效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--soft:#fbf7ef;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#f7f1e7;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.dim{background:#9d948b}
+.pair{display:flex;gap:26px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.money{font-variant-numeric:tabular-nums}
+.cap{background:#fff;border-radius:10px;padding:8px 12px;margin-top:12px;font-size:13px;line-height:1.6;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.ok{border-color:#9cc9ab;color:var(--ok);background:var(--okbg)}
+.btn.bad{border-color:#e2a39a;color:var(--bad);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.btn.big{padding:11px 14px;font-size:15px;border-radius:10px;width:100%}
+.btn.off{background:#efe9df;border-color:#e2d8c8;color:#a89886}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.tag.bad{background:var(--badbg);color:var(--bad)}
+.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}
+.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.seq{display:inline-block;background:#f4ebde;border-radius:5px;padding:0 5px;margin-right:5px;font-size:12px}
+/* phones */
+.phone{width:340px;height:690px;background:#fff;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.ph-top{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#333}
+.wk-h{background:#fff;border-bottom:1px solid #eee;padding:10px 14px;display:flex;align-items:center;gap:8px}
+.wk-h h3{margin:0;font-size:16px}
+.wk-b{flex:1;background:#f5f2ec;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.box{background:#fff;border-radius:12px;padding:12px;border:1px solid #ece4d7}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px 18px;box-shadow:0 -10px 30px #0003}
+.mask{position:absolute;inset:0;background:#0006}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.chip{border:1px solid var(--line);border-radius:18px;padding:6px 12px;font-size:13px;background:#fff}
+.chip.on{border-color:var(--brand);background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.note{border-radius:10px;padding:9px 11px;font-size:12.5px;line-height:1.55}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+.note.blue{background:var(--bluebg);color:#1f4a6b}
+.count{font-size:46px;text-align:center;letter-spacing:1px;color:var(--brand);-webkit-text-stroke:1px var(--brand);font-variant-numeric:tabular-nums;margin:2px 0}
+.bar{height:8px;border-radius:5px;background:#efe6d8;overflow:hidden}.bar i{display:block;height:100%;background:var(--gold)}
+.li{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #f1e9dd}
+.li:first-child{border-top:0}
+.ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:#f4ebde;font-size:15px}
+.thumb{width:46px;height:46px;border-radius:8px;background:linear-gradient(135deg,#b9a58e,#7b6657);position:relative}
+.thumb::after{content:'门';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:13px}
+/* customer warm */
+.c-top{background:var(--brand);color:#fff;padding:10px 14px 34px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.c-top h3{margin:0;font-size:16px;-webkit-text-stroke:.4px #fff}
+.c-b{flex:1;background:#f6efe2;padding:0 12px 12px;display:flex;flex-direction:column;gap:10px}
+.c-card{background:#fffaf2;border-radius:14px;padding:13px;border:1px solid #eadfce;box-shadow:0 4px 14px #3b1f1410}
+.c-card.lift{margin-top:-24px;position:relative;z-index:1}
+.c-state{display:flex;gap:10px;align-items:flex-start}
+.c-ic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#fbeae3;color:var(--brand);font-size:20px;flex:none}
+.c-state h2{margin:0;font-size:17px;-webkit-text-stroke:.5px var(--ink)}
+.steps{display:flex;justify-content:space-between;margin-top:12px;font-size:11px;color:var(--muted);position:relative}
+.steps span{display:flex;flex-direction:column;align-items:center;gap:4px;width:25%}
+.steps i{width:12px;height:12px;border-radius:50%;background:#e3d6c3;display:block}
+.steps .done i{background:var(--brand)} .steps .cur i{background:#e0a23a;box-shadow:0 0 0 4px #f7e6c5}
+.steps .cur{color:var(--warn);-webkit-text-stroke:.3px currentColor}
+.c-btn{border:1.5px solid var(--brand);color:var(--brand);background:#fff;border-radius:22px;padding:9px;text-align:center;font-size:14px;-webkit-text-stroke:.3px currentColor}
+.c-btn.p{background:var(--brand);color:#fff}
+.msg{display:flex;gap:9px;align-items:flex-start;background:#fff;border-radius:12px;padding:10px;border:1px solid #eadfce}
+/* desk */
+.col{width:600px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);background:#fbf5ea}
+.ch h2{margin:0;font-size:16px;-webkit-text-stroke:.5px var(--ink)}
+.ch small{color:var(--muted);display:block;font-size:11.5px}
+.cnt{display:inline-block;background:#f4ebde;border-radius:9px;padding:0 7px;font-size:12px;margin-left:4px}
+.alertbar{display:flex;align-items:center;gap:10px;background:#fdecea;color:var(--bad);border:1px solid #f0b9b1;border-radius:10px;padding:9px 13px;margin-bottom:10px;width:600px;font-size:13.5px}
+.card{padding:11px 14px;border-bottom:1px solid #f1e8da}
+.card.fail{background:#fff6dd;border-left:4px solid #e0a23a}
+.addr{font-size:12.5px;margin-top:2px}
+.zone{display:inline-block;background:#e6eefb;color:#2b4f87;border-radius:5px;padding:0 5px;font-size:11px;margin-right:4px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px;font-size:12px}
+.acts{display:flex;gap:7px;margin-top:9px}
+.dlg{width:640px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 64px #30211766;overflow:hidden}
+.dh{display:flex;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dh h3{margin:0;font-size:18px;-webkit-text-stroke:.5px var(--ink)}
+.x{margin-left:auto;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;background:#fff}
+.sec{padding:12px 18px;border-bottom:1px solid #f1e8da}
+.sec h4{margin:0 0 7px;font-size:13px;color:var(--muted);font-weight:400}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg span{padding:7px 16px;font-size:13.5px;background:#fff}
+.seg span+span{border-left:1px solid var(--line)}
+.seg .on{background:var(--brand);color:#fff;-webkit-text-stroke:.3px #fff}
+.inp{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 10px;width:120px;font-size:15px;font-variant-numeric:tabular-nums}
+.res{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.res>div{background:#fbf5ea;border-radius:9px;padding:8px 11px}
+.res .big{font-size:20px;-webkit-text-stroke:.6px currentColor}
+.foot{display:flex;align-items:center;gap:10px;padding:12px 18px;background:#fffaf2}
+.gh{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#eef3fa;border-bottom:1px solid var(--line)}
+.pop{position:absolute;width:330px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px #3021173a;padding:10px 12px;z-index:3}
+.pop .it{padding:7px 0;border-top:1px solid #f1e8da;font-size:12.5px}
+.pop .it:first-of-type{border-top:0}
+.form{width:600px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;position:relative}
+.fld{border:1px solid var(--line);border-radius:9px;background:#fff;padding:8px 11px;display:flex;align-items:center;gap:8px}
+/* flow */
+.flow{width:1080px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.fl{display:flex;align-items:stretch;gap:8px}
+.fb{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;flex:1}
+.fb h4{margin:0 0 4px;font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}
+.fb.r{background:#fdf1ef;border-color:#efc1b9}
+.fb.g{background:#eef7f0;border-color:#b9dcc3}
+.ar{align-self:center;font-size:22px;color:#b9a58e}
+.down{text-align:center;color:#b9a58e;font-size:20px;line-height:1;margin:6px 0}
+</style></head><body>
+
+<!-- 01 rider: can't reach the customer -> wait at the door -->
+<div class="frame" id="f1">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span>12:31</span><span>● ● ●</span></div>
+    <div class="wk-h"><span>‹</span><h3>#41 MAK0041</h3><span class="sp"></span><span class="tag gray">门口收 ₱380</span></div>
+    <div class="wk-b">
+      <div class="box"><b>Ana Cruz</b> <span class="muted">0917 555 0123</span><div class="small" style="margin-top:4px">Tower 12, 6750 Ayala Ave · 门牌 9F</div></div>
+      <div class="box"><span class="btn big p">确认送达 · 收 ₱380</span></div>
+    </div>
+    <div class="mask"></div>
+    <div class="sheet">
+      <h3 style="margin:0;font-size:17px">送不了 / 有问题</h3>
+      <div class="small muted" style="margin-top:3px">选一个原因</div>
+      <div class="chips"><span class="chip on">联系不上顾客</span><span class="chip">顾客拒收</span><span class="chip">地址找不到</span><span class="chip">车坏了 / 出事故</span><span class="chip">其他</span></div>
+      <div class="note warn">联系不上要先在门口<b>等 10 分钟</b>：系统马上通知顾客“骑手到了”，你可以打电话、发消息。时间到了拍一张门口照片，才能报送失败。</div>
+      <div style="margin-top:12px"><span class="btn big p">开始等候</span></div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ph-top"><span>12:33</span><span>● ● ●</span></div>
+    <div class="wk-h"><span>‹</span><h3>#41 MAK0041</h3><span class="sp"></span><span class="tag warn">门口等候中</span></div>
+    <div class="wk-b">
+      <div class="box" style="text-align:center">
+        <div class="small muted">还要等</div>
+        <div class="count">07:42</div>
+        <div class="bar"><i style="width:23%"></i></div>
+        <div class="small muted" style="margin-top:6px">12:31 开始 · 已通知顾客 · 顾客还没回</div>
+      </div>
+      <div class="box">
+        <div class="li"><span class="ico">☎</span><div class="sp"><b>打电话</b><div class="small muted">打了 2 次，没接</div></div><span class="btn sm">再打</span></div>
+        <div class="li"><span class="ico">✉</span><div class="sp"><b>发消息</b><div class="small muted">发了 1 条：我到楼下了</div></div><span class="btn sm">发消息</span></div>
+        <div class="li"><span class="thumb"></span><div class="sp"><b>门口照片</b><div class="small" style="color:var(--ok)">已拍 ✓</div></div><span class="btn sm">重拍</span></div>
+      </div>
+      <span class="btn big ok">顾客来了 · 确认送达</span>
+      <span class="btn big off">报送失败（还要等 7:42）</span>
+      <div class="small muted" style="text-align:center">等满了这个按钮才能点；顾客回消息会显示在这里</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>① 骑手：联系不上先等候。</b>“送不了 / 有问题”选“联系不上顾客”，不再直接提交，而是点“开始等候”（店铺设，默认 10 分钟）。系统同时通知顾客。页面记下打了几次电话、发了几条消息；顾客来了照常送达。等满 10 分钟、拍了门口照片，才能报送失败。“顾客拒收”也要拍照，不用等；其他原因照现在直接报。</div>
+</div>
+
+<!-- 02 customer -->
+<div class="frame" id="f2">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top" style="background:var(--brand);color:#fff"><span>12:33</span><span>● ● ●</span></div>
+    <div class="c-top"><div class="row"><span>‹</span><h3>订单详情</h3></div></div>
+    <div class="c-b">
+      <div class="c-card lift">
+        <div class="c-state"><span class="c-ic">🛵</span><div class="sp"><h2>骑手在门口等你</h2><div class="small muted" style="margin-top:3px">骑手到了你填的地址，联系不上你</div></div></div>
+        <div class="count" style="font-size:38px;margin-top:8px">08:12</div>
+        <div class="small muted" style="text-align:center">骑手会等到 12:41，之后商品带回门店</div>
+        <div class="row" style="margin-top:12px"><span class="c-btn p sp">打给骑手</span><span class="c-btn sp">发消息</span></div>
+      </div>
+      <div class="msg"><span class="c-ic" style="width:32px;height:32px;font-size:15px">🔔</span><div class="sp"><b class="small">马卡蒂小馆 · MAK0041</b><div class="small" style="margin-top:2px">骑手已到你填的地址，联系不上你，会等 10 分钟</div><div class="small muted">12:31</div></div></div>
+      <div class="c-card small">Tower 12, 6750 Ayala Ave · 门牌 9F<div class="muted" style="margin-top:3px">珍珠奶茶 ×2 · 应付 ₱380 · 货到付款</div></div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ph-top" style="background:var(--brand);color:#fff"><span>12:45</span><span>● ● ●</span></div>
+    <div class="c-top"><div class="row"><span>‹</span><h3>订单详情</h3></div></div>
+    <div class="c-b">
+      <div class="c-card lift">
+        <div class="c-state"><span class="c-ic">!</span><div class="sp"><h2>没能送到</h2><div class="small" style="margin-top:3px">原因：联系不上你（骑手等了 10 分钟）</div><div class="small muted">商品已带回门店，门店会联系你安排再送</div></div><span class="tag warn">未付</span></div>
+        <div class="steps"><span class="done"><i></i>已接单</span><span class="done"><i></i>制作中</span><span class="cur"><i></i>配送异常</span><span><i></i>已送达</span></div>
+      </div>
+      <div class="c-card">
+        <div class="small muted" style="margin-bottom:8px">你现在可以</div>
+        <div class="c-btn p">我在了，请再送一次</div>
+        <div class="row" style="margin-top:8px"><span class="c-btn sp">改地址</span><span class="c-btn sp">联系门店</span></div>
+      </div>
+      <div class="msg"><span class="c-ic" style="width:32px;height:32px;font-size:15px">🔔</span><div class="sp"><b class="small">马卡蒂小馆 · MAK0041</b><div class="small" style="margin-top:2px">没能送到：联系不上你。商品已带回门店，门店会联系你</div><div class="small muted">12:41</div></div></div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>② 顾客：知道发生了什么，能回话。</b>骑手开始等候、送失败、订单关闭，都会进顾客的消息并推送（短信跟店铺“订单状态短信”开关）。订单页等候时显示倒计时，可以打给骑手；送失败后写原因，进度条停在“配送异常”，不再写“这张订单已经关闭”。顾客能点“我在了，请再送一次”、申请改地址、联系门店，但不能自己取消。</div>
+</div>
+
+<!-- 03 dispatch: failed card -->
+<div class="frame" id="f3">
+<div class="alertbar"><b>1 单送失败 18 分钟没处理</b><span class="small">MAK0041 · 联系不上顾客</span><span class="sp"></span><span class="btn sm bad">去处理</span></div>
+<div class="col">
+  <div class="ch"><div><h2>等待配送 <span class="cnt">3</span></h2><small>打包好了等骑手</small></div><span class="sp"></span><span class="btn sm">交给外部跑腿</span></div>
+  <div class="card fail">
+    <div class="row"><span class="seq">#41</span><b>MAK0041</b><span class="tag warn">送失败 18 分钟</span><span class="tag ok">顾客要再送 · 12:52</span><span class="sp"></span><span class="small muted">货到付款</span></div>
+    <div class="addr"><span class="zone">马卡蒂 CBD</span>Tower 12, 6750 Ayala Ave · 门牌 9F · Ana Cruz</div>
+    <div class="meta"><span class="tag bad">联系不上顾客</span><span class="muted">Rommel 12:41 报 · 门口等了 10 分钟 · 打电话 2 次 · 发消息 1 条</span></div>
+    <div class="meta"><span class="thumb" style="width:38px;height:38px"></span><span class="small muted">门口照片（点开看大图）</span><span class="tag bad">30 天 2 次送失败（顾客原因）</span></div>
+    <div class="meta"><span class="tag gray">门口收 ₱380</span><span class="tag gray">备零钱 ₱120 在 Rommel 手里</span></div>
+    <div class="acts"><span class="btn p">重新配送给 Rommel ▾</span><span class="btn">交跑腿</span><span class="btn bad">关闭</span></div>
+  </div>
+  <div class="card">
+    <div class="row"><span class="seq">#44</span><b>MAK0044</b><span class="sp"></span><span class="small muted">已付</span></div>
+    <div class="addr"><span class="zone">马卡蒂 CBD</span>RCBC Plaza, Ayala Ave · 门牌 33F</div>
+    <div class="meta"><span class="muted">没派骑手 · 打包好 6 分钟</span></div>
+  </div>
+</div>
+<div class="cap" style="width:600px;min-width:0"><b>③ 配送调度：看得见、不会忘。</b>送失败的黄卡写原因、谁报的、等了多久、打了几次电话、门口照片、顾客回复，号码有送失败记录也标出来。按钮有“重新配送”（默认原骑手）、新加的“交跑腿”和“关闭”。送失败 15 分钟没处理，顶上出红条并响一声，之后每 30 分钟再响一次。全部订单页顶上也有这条。不会自动关闭。</div>
+</div>
+
+<!-- 04 close dialog -->
+<div class="frame dim" id="f4">
+<div class="dlg">
+  <div class="dh"><div><h3>关闭订单 MAK0052</h3><div class="small muted">送失败 · Rommel 12:41 报 · 应付 ₱380.00</div></div><span class="x">×</span></div>
+  <div class="sec"><h4>原因</h4><div class="chips" style="margin:0"><span class="chip on">联系不上顾客</span><span class="chip">顾客拒收</span><span class="chip">地址错了</span><span class="chip">顾客不要了</span><span class="chip">车坏了 / 出事故</span><span class="chip">送太晚</span><span class="chip">其他</span></div></div>
+  <div class="sec"><h4>谁的原因</h4><div class="row"><span class="seg"><span class="on">顾客原因</span><span>店里原因</span></span><span class="small muted">按原因先选好，可以改。店里原因一律全退</span></div></div>
+  <div class="sec"><h4>钱</h4>
+    <div class="row"><span>已收 <b class="money">₱380.00</b></span><span class="tag blue">GCash 预付</span><span class="sp"></span><span class="btn sm">全退</span><span class="btn sm">扣配送费 ₱49</span><span class="btn sm">不退</span></div>
+    <div class="row" style="margin-top:9px"><span>扣下</span><span class="inp">200.00</span><span class="small muted">0 到 ₱380.00，默认全退（扣 0）</span></div>
+    <div class="res"><div><div class="small muted">算营业额（今天）</div><div class="big money">₱200.00</div></div><div style="background:#fdf1ef;color:var(--bad)"><div class="small">要退给顾客</div><div class="big money">₱180.00</div><div class="small">按 GCash 退，退了在订单页点“已退给顾客”</div></div></div>
+  </div>
+  <div class="sec"><h4>原料</h4><div class="row"><span>这单用掉的原料成本 <b class="money">₱60.00</b>，记<b>送失败损耗</b>（顾客原因）</span></div><div class="small muted" style="margin-top:4px">券和活动名额退回顾客；订单变“已取消”，顾客收到“订单已取消，₱180 会按原方式退回”</div></div>
+  <div class="foot"><span class="small muted">关了就不能再送</span><span class="sp"></span><span class="btn">取消</span><span class="btn p">确认关闭</span></div>
+</div>
+<div class="cap" style="width:640px;min-width:0"><b>④ 关闭：谁的原因、钱、损耗。</b>店里原因照现在全退。顾客原因可以“全退 / 扣配送费 / 不退”，也能填扣多少，默认全退。扣下的算营业额，先扣预付的，再扣余额；余额那份马上退回，预付多出来的提示店员按原方式退（例子 SB-S2）。货到付款没收到钱的单没有“钱”这一块。用掉的原料不管谁的原因都记“送失败损耗”。</div>
+</div>
+
+<!-- 05 courier failed -->
+<div class="frame" id="f5">
+<div class="pair">
+  <div class="col" style="width:470px">
+    <div class="ch"><div><h2>配送中 <span class="cnt">4</span></h2><small>在路上</small></div></div>
+    <div class="gh"><b>Lalamove 跑腿</b><span class="small muted">1 单 · 跑腿费 ₱90</span></div>
+    <div class="card">
+      <div class="row"><span class="seq">#47</span><b>MAK0047</b><span class="tag ok">已付 · 跑腿先交 ₱300</span></div>
+      <div class="addr"><span class="zone">BGC</span>One Serendra, 11th Ave · 门牌 18C</div>
+      <div class="meta"><span class="muted">骑手 Mark · 0918 222 3344 · 跟踪 ↗</span></div>
+      <div class="acts"><span class="btn ok">已送达</span><span class="btn bad">送失败带回</span><span class="btn">没来取</span></div>
+    </div>
+    <div class="small muted" style="padding:9px 14px">“没来取”就是原来的“取消了”：跑腿没来取、取消接单，单子还在店里</div>
+  </div>
+  <div class="dlg" style="width:470px;margin-top:40px">
+    <div class="dh"><div><h3>Lalamove 送失败带回</h3><div class="small muted">MAK0047 · 骑手 Mark</div></div><span class="x">×</span></div>
+    <div class="sec"><h4>原因</h4><div class="chips" style="margin:0"><span class="chip on">联系不上顾客</span><span class="chip">顾客拒收</span><span class="chip">地址找不到</span><span class="chip">其他</span></div></div>
+    <div class="sec"><div class="note warn">跑腿先交的 <b>₱300.00</b> 退还给跑腿，订单变回未付。单子回中栏黄底，顾客收到“没能送到”。</div>
+      <div class="row" style="margin-top:10px"><span>跑腿费</span><span class="inp">90.00</span><span class="small muted">没收就填 0</span></div>
+      <div class="row" style="margin-top:8px"><span class="btn sm">＋ 门口照片（可选）</span></div></div>
+    <div class="foot"><span class="sp"></span><span class="btn">取消</span><span class="btn p">确认带回</span></div>
+  </div>
+</div>
+<div class="cap"><b>⑤ 外部跑腿送不到。</b>跑腿组每单三个按钮：“已送达”“送失败带回”“没来取”。点“送失败带回”，选原因，跑腿先交的钱退还给跑腿，跑腿费照填。之后和自己骑手送失败一样：中栏黄卡、通知顾客、15 分钟提醒，能重新配送、交跑腿或关闭。关闭时原料记送失败损耗，不再像普通取消那样退回库存（例子 SB-S7）。</div>
+</div>
+
+<!-- 06 fail record -->
+<div class="frame" id="f6">
+<div class="form" style="height:330px">
+  <div class="small muted" style="margin-bottom:6px">外卖下单 · 会员</div>
+  <div class="fld"><b>MAK-100023</b><span>Ana Cruz</span><span class="muted">0917 555 0123</span><span class="sp"></span><span class="tag bad">30 天 2 次送失败（顾客原因）</span><span class="muted">×</span></div>
+  <div class="pop" style="right:14px;top:84px">
+    <b>送失败记录（顾客原因）</b><div class="small muted" style="margin:2px 0 6px">最近 30 天 · 只提示，要不要先收款你定</div>
+    <div class="it"><div class="row"><b>12-18</b><span>MAK0031</span><span class="tag bad">联系不上顾客</span><span class="sp"></span><span class="muted">扣下 ₱0</span></div><div class="small muted">货到付款 ₱420 · Rommel 等了 10 分钟</div></div>
+    <div class="it"><div class="row"><b>12-09</b><span>MAK0012</span><span class="tag bad">顾客拒收</span><span class="sp"></span><span class="muted">扣下 ₱49</span></div><div class="small muted">GCash 预付 ₱365 · 退了 ₱316</div></div>
+  </div>
+  <div style="margin-top:14px" class="fld"><span class="muted">Tower 12, 6750 Ayala Ave · 门牌 9F</span></div>
+  <div style="position:absolute;left:14px;bottom:14px" class="small muted">待接单卡片、订单详情的顾客卡片也有同一个标签；顾客自己看不到。</div>
+</div>
+<div class="cap" style="width:600px;min-width:0"><b>⑥ 送失败记录。</b>按“顾客原因”关闭的单，记在这个号码和会员名下（不另建表，按订单查）。外卖下单页、待接单卡片、订单详情上标“30 天 N 次送失败（顾客原因）”，点开看单号、原因、扣了多少。只提示，不自动拦货到付款。</div>
+</div>
+
+<!-- 07 flow -->
+<div class="frame" id="f7">
+<div class="flow">
+  <div class="fl">
+    <div class="fb"><h4>骑手到门口</h4><div class="small">联系不上：点“开始等候”<br>系统通知顾客 ①</div></div><span class="ar">→</span>
+    <div class="fb"><h4>等 10 分钟</h4><div class="small">打电话、发消息、拍门口照片<br>顾客来了 → 照常送达</div></div><span class="ar">→</span>
+    <div class="fb y"><h4>送失败 · 配送异常</h4><div class="small">回中栏黄卡，通知顾客 ②<br>15 分钟没处理就提醒<br>钱一分不动（SB1）</div></div>
+  </div>
+  <div class="down" style="text-align:right;padding-right:15%">↓ <span style="font-size:13px">店里处理</span></div>
+  <div class="fl">
+    <div class="fb g"><h4>重新配送</h4><div class="small">默认原骑手，不另收配送费<br>顾客改地址照改资料规则</div></div>
+    <div class="fb g"><h4>交跑腿（新）</h4><div class="small">送失败的单直接交外部跑腿<br>跑腿出发先交门口要收的钱（PS5）</div></div>
+    <div class="fb r"><h4>关闭 · 选谁的原因</h4><div class="small"><b>店里原因</b>：全退（照现在）<br><b>顾客原因</b>：全退 / 扣配送费 / 不退 / 填扣多少<br>扣下的算营业额，先扣预付再扣余额（SB3、SB4）<br>原料记送失败损耗（SB5）<br>顾客原因记在号码上，下次接单提示</div></div>
+  </div>
+  <div class="small muted" style="margin-top:12px">外部跑腿送不到：点“送失败带回”，跑腿先交的钱退还给跑腿，然后进同一个“配送异常”。“没来取”（原来的“取消了”）只用在跑腿没来取。</div>
+</div>
+<div class="cap" style="width:1080px;min-width:0"><b>⑦ 整个流程。</b>自己的骑手和外部跑腿送不到，都进同一个“配送异常”，店里在一个地方处理。送失败本身不动钱。钱只在关闭时按谁的原因处理；重送、交跑腿照现有规则收钱。</div>
+</div>
+
+</body></html>

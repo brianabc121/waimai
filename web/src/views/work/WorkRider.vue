@@ -34,6 +34,9 @@ import '../../riderFloat'
 import HandoffDigits from '../HandoffDigits.vue'
 import { maskedNo, printOk, waitLeft, type HandoffCheckResult, type HandoffOrder } from '../../handoffCheck'
 import '../../handoffWords'
+import { useNow } from '../../now'
+import { FAIL_CODES, clock as mmss, needsPhoto, needsWait, photoTaken, waitEnd } from '../../deliveryFail'
+import { keepPhoto, later, sendLater } from './laterPhoto'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -69,6 +72,8 @@ const { online, refreshNow } = useLive(() => '/rider/events', async () => {
   localStorage.setItem(CACHE, JSON.stringify(fetched.value))
   localStorage.setItem(CASH, JSON.stringify(mycash.value))
   void loadDuty(); void flush()
+  // door photos kept without signal follow the steps they belong to (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+  if (later.ids.length && !queue.ops.length) void sendLater()
 })
 window.addEventListener('online', refreshNow)
 onBeforeUnmount(() => { window.removeEventListener('online', refreshNow); track(false) })
@@ -76,6 +81,8 @@ onBeforeUnmount(() => { window.removeEventListener('online', refreshNow); track(
 const st = (o: Order) => o.delivery?.status ?? ''
 const current = computed(() => tasks.value.filter(o => ['assigned', 'picked_up', 'arrived'].includes(st(o))))
 const done = computed(() => tasks.value.filter(o => ['delivered', 'failed'].includes(st(o))).reverse())
+// failed and still with the store to decide: the rider brings it back (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+const carrying = computed(() => tasks.value.filter(o => st(o) === 'failed' && o.fulfillment_status === 'delivery_failed'))
 watch(() => current.value.length, n => emit('count', n), { immediate: true })
 
 // The open delivery lives in the URL (?o=12) so the phone's back button returns to the list.
@@ -121,7 +128,10 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
     error.value = code === 'NOT_ASSIGNED' ? t('wk.reassigned') : code === 'NOT_RIDER' ? t('wk.only_rider')
       : code === 'CHECK_REQUIRED' ? t('hc.required') : code === 'CHECK_WRONG' ? t('hc.bad.plain')
       : code === 'AMOUNT_CHANGED' && d ? t('lq.rd.just', { from: money(d.expected ?? 0, o.currency), to: money(d.due ?? 0, o.currency) })
-      : code === 'UPDATE_APP' ? t('lq.rd.update') : (e as Error).message
+      : code === 'UPDATE_APP' ? t('lq.rd.update')
+      // the wait at the door, the photo (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+      : code === 'WAIT_NOT_OVER' ? t('sb.r.not_over', { time: mmss(Number((e as ApiError).details?.left ?? 0) * 1000) })
+      : code === 'PHOTO_REQUIRED' ? t('sb.r.photo_need') : (e as Error).message
   }
   await refreshNow()
   busy.value = false
@@ -283,21 +293,58 @@ async function addPhoto(o: Order, e: Event) {
   input.value = ''
   if (!file) return
   photo.busy = true; photo.error = ''
+  let small: Blob | null = null
   try {
-    await sendFile(`/rider/tasks/${o.delivery!.id}/proof`, 'proof', new File([await shrink(file)], 'proof.jpg', { type: 'image/jpeg' }))
+    small = await shrink(file)
+    await sendFile(`/rider/tasks/${o.delivery!.id}/proof`, 'proof', new File([small], 'proof.jpg', { type: 'image/jpeg' }))
     await refreshNow()
   } catch (err) {
-    photo.error = err instanceof ApiError && err.code === 'NETWORK' ? t('wk.photo_offline') : t('wk.photo_failed')
+    // no signal: the phone keeps it and sends it later (docs/DELIVERY_FAIL_DESIGN.md §4.1, Q3)
+    if (err instanceof ApiError && err.code === 'NETWORK' && small) {
+      if (!(await keepPhoto(o.delivery!.id, small))) photo.error = t('wk.photo_offline')
+    } else photo.error = t('wk.photo_failed')
   }
   photo.busy = false
 }
+// the door photo of this trip: sent, or kept on the phone for later
+const hasPhoto = (o: Order) => photoTaken(o.delivery) || later.ids.includes(o.delivery?.id ?? 0)
+const photoKept = (o: Order) => !photoTaken(o.delivery) && later.ids.includes(o.delivery?.id ?? 0)
 
-// ---- problem sheet ----
-const prob = reactive({ open: false, reason: '' })
-const reasons = ['wk.r.unreachable', 'wk.r.address', 'wk.r.refused', 'wk.r.vehicle']
+// ---- problem sheet (docs/DELIVERY_FAIL_DESIGN.md §4.1, mockup 01) ----
+// Cannot reach the customer: wait at the door first, the customer told; a
+// refusal or no answer needs a photo of the door. The rider does not say
+// whose fault it is.
+const prob = reactive({ open: false, code: '', note: '' })
+function openProblem(code = '') { prob.open = true; prob.code = code; prob.note = '' }
+const now = useNow(1000)
+const waitFor = (o: Order) => o.delivery?.wait_for || 10
+const waitEndAt = computed(() => waitEnd(cur.value?.delivery))
+const waitLeftMs = computed(() => waitEndAt.value == null ? null : waitEndAt.value - now.value)
+const waitOver = computed(() => waitLeftMs.value != null && waitLeftMs.value <= 0)
+const waitShare = computed(() => waitLeftMs.value == null || !cur.value ? 0 : Math.min(1, 1 - waitLeftMs.value / (waitFor(cur.value) * 60000)))
+const canReport = computed(() => {
+  const o = cur.value, c = prob.code
+  if (!o || !c || (c === 'other' && !prob.note.trim())) return false
+  if (needsWait(c) && !waitOver.value) return false
+  return !needsPhoto(c) || hasPhoto(o)
+})
+async function startWait(o: Order) {
+  if (await act(o, 'wait')) prob.open = false
+}
 async function fail(o: Order) {
-  if (!prob.reason.trim()) return
-  if (await act(o, 'fail', { reason: prob.reason.trim() })) { prob.open = false; prob.reason = ''; void back() }
+  if (!canReport.value) return
+  if (await act(o, 'fail', { code: prob.code, reason: prob.note.trim(), photo_later: photoKept(o) })) {
+    prob.open = false; prob.code = ''; prob.note = ''; void back()
+  }
+}
+// a call or a message to the customer, counted for the store (§4.3); without
+// signal it waits with the other steps
+function contact(o: Order, kind: 'call' | 'text') {
+  if (!['picked_up', 'arrived'].includes(st(o))) return
+  if (queue.ops.length) { enqueue(o, 'contact', { kind }); return }
+  post(`/rider/tasks/${o.delivery!.id}/contact`, { kind }).then(() => refreshNow(), e => {
+    if (e instanceof ApiError && e.code === 'NETWORK') enqueue(o, 'contact', { kind })
+  })
 }
 const branchName = computed(() => currentRole()?.branch_name ?? '')
 // which brand a delivery is (docs/MULTI_BRAND_DESIGN.md §16.8): the bag and
@@ -426,7 +473,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div v-if="cur.address_note" class="banner warn small" style="margin-top:6px">{{ t('wk.customer_note') }}：{{ cur.address_note }}</div></div>
             <div class="row">
               <a class="btn grow" :href="mapUrl(cur)" target="_blank" rel="noopener" data-act="navigate">{{ t('navigate') }}</a>
-              <a class="btn grow" :href="telHref(contactPhone(cur))">{{ t('call') }}</a>
+              <a class="btn grow" :href="telHref(contactPhone(cur))" data-act="call" @click="contact(cur, 'call')">{{ t('call') }}</a>
             </div>
             <div v-if="contactApps(cur).length || cur.address_photo" class="small" data-testid="rider-contact">
               <span v-for="c in contactApps(cur)" :key="c.field">{{ c.label }} <b>{{ c.value }}</b>　</span>
@@ -434,6 +481,21 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             </div>
             <div class="row between"><span class="muted">{{ t('bags') }} {{ cur.bags }} · {{ due(cur) ? t('wk.cod_short') : t('wk.prepaid') }}</span>
               <b v-if="due(cur)" class="amt">{{ money(collect(cur), cur.currency) }}</b></div>
+          </div>
+
+          <!-- waiting at the door for a customer the rider cannot reach (docs/DELIVERY_FAIL_DESIGN.md §4.1, mockup 01) -->
+          <div v-if="waitLeftMs != null" class="card stack wk-wait" :class="{ over: waitOver }" data-testid="rider-wait">
+            <div class="row between"><b>{{ t('sb.r.waiting') }}</b>
+              <b class="wk-clock" data-testid="rider-wait-left">{{ waitOver ? t('sb.r.over') : t('sb.r.left', { time: mmss(waitLeftMs) }) }}</b></div>
+            <div class="wk-bar"><i :style="{ width: Math.round(waitShare * 100) + '%' }"></i></div>
+            <div class="small muted">{{ t('sb.r.told', { n: cur.delivery!.wait_minutes || waitFor(cur) }) }} · {{ t('sb.r.came') }}</div>
+            <div class="row">
+              <a class="btn grow" :href="telHref(contactPhone(cur))" data-act="wait-call" @click="contact(cur, 'call')">{{ t('sb.r.call') }}</a>
+              <router-link v-if="cur.rider_chat" class="btn grow" data-act="wait-text" :to="`/work/chat/${cur.id}`" @click="contact(cur, 'text')">{{ t('sb.r.text') }}</router-link>
+            </div>
+            <div class="small muted" data-testid="rider-wait-counts">{{ t('sb.r.counts', { c: cur.delivery!.calls ?? 0, m: cur.delivery!.texts ?? 0 }) }}</div>
+            <button class="btn block" :class="{ danger: waitOver }" :disabled="!waitOver || busy" data-act="wait-report" @click="openProblem('unreachable')">
+              {{ waitOver ? t('sb.r.report') : t('sb.r.not_over', { time: mmss(waitLeftMs) }) }}</button>
           </div>
 
           <button v-if="st(cur) === 'picked_up'" class="btn primary block big" :disabled="busy" data-act="arrive" @click="act(cur, 'arrive')">{{ t('wk.i_arrived') }}</button>
@@ -478,7 +540,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <button class="btn primary block big" :disabled="busy || (due(cur) && door.online && !door.channel)" data-act="deliver" @click="deliver(cur)">
               {{ due(cur) && door.online ? t('wk.confirm_deliver') : due(cur) ? t('wk.confirm_deliver_cash', { amt: money(collect(cur), cur.currency) }) : t('wk.confirm_deliver') }}</button>
           </template>
-          <button class="btn link block" style="color:var(--bad)" data-act="problem" @click="prob.open = true">{{ t('wk.cannot_deliver') }}</button>
+          <button class="btn link block" style="color:var(--bad)" data-act="problem" @click="openProblem()">{{ t('wk.cannot_deliver') }}</button>
         </template>
       </div>
 
@@ -486,9 +548,30 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div class="sheet" data-testid="problem-sheet">
           <div class="sheet-body stack">
             <h2>{{ t('wk.problem') }}</h2><p class="muted small">{{ t('wk.problem_hint') }}</p>
-            <div class="quick"><button v-for="r in reasons" :key="r" :class="{ on: prob.reason === t(r) }" @click="prob.reason = t(r)">{{ t(r) }}</button></div>
-            <textarea v-model="prob.reason" rows="2" name="reason" :placeholder="t('reason')"></textarea>
-            <button class="btn primary block big" :disabled="!prob.reason.trim() || busy" data-act="submit-problem" @click="fail(cur)">{{ t('wk.submit') }}</button>
+            <b class="small">{{ t('sb.r.why') }}</b>
+            <div class="quick"><button v-for="c in FAIL_CODES" :key="c" :class="{ on: prob.code === c }" :data-code="c" @click="prob.code = c">{{ t('sb.code.' + c) }}</button></div>
+            <!-- cannot reach them: wait at the door first (Q1) -->
+            <template v-if="needsWait(prob.code) && waitLeftMs == null">
+              <p class="small" data-testid="wait-hint">{{ t('sb.r.start_hint', { n: waitFor(cur) }) }}</p>
+              <button class="btn primary block big" :disabled="busy" data-act="start-wait" @click="startWait(cur)">{{ t('sb.r.start_wait', { n: waitFor(cur) }) }}</button>
+            </template>
+            <template v-else-if="prob.code">
+              <div v-if="needsWait(prob.code) && !waitOver" class="banner warn small" data-testid="wait-not-over">{{ t('sb.r.not_over', { time: mmss(waitLeftMs ?? 0) }) }}</div>
+              <!-- no answer or a refusal: a photo of the door (Q3) -->
+              <div v-if="needsPhoto(prob.code)" class="card stack" data-testid="fail-photo">
+                <div class="row between">
+                  <span>{{ t('sb.r.photo') }}
+                    <span v-if="photoTaken(cur.delivery)" class="tag ok" data-testid="fail-photo-done">{{ t('wk.photo_done') }}</span>
+                    <span v-else-if="photoKept(cur)" class="tag warn" data-testid="fail-photo-kept">{{ t('sb.r.photo_kept') }}</span></span>
+                  <label class="btn small" :class="{ disabled: photo.busy, primary: !hasPhoto(cur) }">{{ hasPhoto(cur) ? t('wk.photo_again') : t('wk.photo_take') }}
+                    <input type="file" accept="image/*" capture="environment" name="fail-proof" hidden :disabled="photo.busy" @change="addPhoto(cur, $event)" /></label>
+                </div>
+                <div v-if="!hasPhoto(cur)" class="small" style="color: var(--bad)">{{ t(prob.code === 'refused' ? 'sb.r.photo_refused' : 'sb.r.photo_need') }}</div>
+                <div v-if="photo.error" class="banner bad small">{{ photo.error }}</div>
+              </div>
+              <textarea v-model="prob.note" rows="2" name="reason" :placeholder="t(prob.code === 'other' ? 'sb.r.note_other' : 'sb.r.note')"></textarea>
+              <button class="btn primary block big" :disabled="!canReport || busy" data-act="submit-problem" @click="fail(cur)">{{ t('sb.r.report') }}</button>
+            </template>
           </div>
         </div>
       </div>
@@ -537,7 +620,14 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-else-if="hc.fails >= 2 && hc.tone === 'bad'" class="small muted">{{ t('hc.fails', { n: hc.fails }) }}</div>
           <button v-if="counterChecked.length" class="btn primary block big" :disabled="busy" data-testid="hc-go" @click="goAll">{{ goText }}</button>
         </div>
-        <div v-if="!current.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
+        <!-- failed: bring it back to the store (docs/DELIVERY_FAIL_DESIGN.md §4.1) -->
+        <div v-for="o in carrying" :key="'b' + o.id" class="card stack wk-back" :data-back="o.public_no">
+          <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq">{{ seqText(o) }}</span>{{ o.public_no }}</b>
+            <span class="tag bad">{{ t('sb.r.back') }}</span></div>
+          <div class="small">{{ t('sb.r.back_hint') }}</div>
+          <div v-if="later.ids.includes(o.delivery!.id)" class="small muted" data-testid="rider-photo-later">{{ t('sb.r.photo_kept') }}</div>
+        </div>
+        <div v-if="!current.length && !carrying.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
         <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
           <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq" data-testid="rider-seq">{{ seqText(o) }}</span>{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span v-if="addons(o).length" class="tag addon">{{ t('ao.tag') }}</span></b>
@@ -589,5 +679,13 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 .hc-warn, .hc-wait { color: var(--bad); }
 .hc-ok { color: var(--ok); font-size: 16px; }
 .hc-no { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.wk-wait { border: 2px solid #f0c27a; background: #fff8ec; }
+.wk-wait.over { border-color: #e5a29a; background: #fff3f1; }
+.wk-clock { font-variant-numeric: tabular-nums; color: #b45309; }
+.wk-wait.over .wk-clock { color: var(--bad); }
+.wk-bar { height: 6px; border-radius: 3px; background: #f3e3c6; overflow: hidden; }
+.wk-bar i { display: block; height: 100%; background: #e0a43a; transition: width 1s linear; }
+.wk-back { border: 1px solid #f0c6c0; background: #fff6f4; }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 .wk-num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; margin-inline-start: 6px; }
 </style>

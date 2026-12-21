@@ -26,6 +26,15 @@ func (s *Server) walletRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/refunds/:id/revoke-credit", s.revokeCreditRefund)
 	auth.POST("/merchant/orders/:id/credit-code", s.requestCreditCode)
 	auth.POST("/merchant/orders/:id/credit", s.spendCreditByCode)
+	// 付款时优先用余额第二批 (docs/BALANCE_FIRST_DESIGN.md §4.5, §4.6, §7)
+	auth.GET("/merchant/branches/:bid/customer-balance", s.deskBalance)
+	auth.POST("/merchant/branches/:bid/credit-code", s.deskCreditCode)
+	auth.GET("/merchant/table-sessions/:id/credit-guests", s.tableCreditGuests)
+	// 第三批: the balance pay code and the customer's standing yes (§4.7, Q7, Q8)
+	api.POST("/customer/store-credits/:bid/pay-code", s.myPayCode)
+	api.GET("/customer/store-credits/:bid/auto", s.myAutoSpend)
+	api.PUT("/customer/store-credits/:bid/auto", s.setMyAutoSpend)
+	auth.POST("/merchant/branches/:bid/customer-auto/close", s.closeAutoSpend)
 
 	admin.GET("/customers/:id/store-credits", s.adminStoreCredits)
 	admin.POST("/store-credits/:id/freeze", s.adminFreezeCredit)
@@ -163,6 +172,9 @@ func (s *Server) requestCreditCode(c *gin.Context) {
 	var in struct {
 		Phone   string `json:"phone"`
 		Purpose string `json:"purpose"`
+		// GuestID is a guest at the table who ordered from their phone, to
+		// pay its bill from their balance (docs/BALANCE_FIRST_DESIGN.md §4.5)
+		GuestID int64 `json:"guest_id"`
 	}
 	if !bind(c, &in) {
 		return
@@ -175,7 +187,13 @@ func (s *Server) requestCreditCode(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.RequestCreditCode(c, id, in.Phone, in.Purpose, staffActor(c))
+	var out *app.CreditCodeSent
+	var err error
+	if in.GuestID > 0 && in.Purpose == "spend" {
+		out, err = s.App.RequestGuestCreditCode(c, id, in.GuestID, staffActor(c))
+	} else {
+		out, err = s.App.RequestCreditCode(c, id, in.Phone, in.Purpose, staffActor(c))
+	}
 	if err == nil && !s.App.OTPDevEcho {
 		out.DevCode = ""
 	}
@@ -193,6 +211,56 @@ func (s *Server) spendCreditByCode(c *gin.Context) {
 	}
 	o, err := s.App.SpendCreditByCode(c, id, in, c.GetHeader("Idempotency-Key"), staffActor(c))
 	reply(c, o, err)
+}
+
+// pDeskCredit: who takes orders at the desk or the table sees a customer's
+// store balance and pays from it with their code (Q2).
+var pDeskCredit = need(app.PermOrderHandle, app.PermTableUse, app.PermOrderManual)
+
+// deskBalance is the store balance of the number the staff typed; every
+// look is audited.
+func (s *Server) deskBalance(c *gin.Context) {
+	bid, ok := branchScope(c, pDeskCredit)
+	if !ok {
+		return
+	}
+	out, err := s.App.DeskBalance(c, bid, c.Query("phone"), staffActor(c))
+	reply(c, out, err)
+}
+
+// deskCreditCode texts a customer a code to pay an order not placed yet
+// from their store balance (Q3).
+func (s *Server) deskCreditCode(c *gin.Context) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	bid, ok := branchScope(c, pDeskCredit)
+	if !ok {
+		return
+	}
+	out, err := s.App.RequestDeskCreditCode(c, bid, in.Phone, staffActor(c))
+	if err == nil && !s.App.OTPDevEcho {
+		out.DevCode = ""
+	}
+	reply(c, out, err)
+}
+
+// tableCreditGuests lists the guests at a table who ordered from their
+// phone, with their store balance, for the checkout panel (§4.5).
+func (s *Server) tableCreditGuests(c *gin.Context) {
+	id, ok := s.sessionScope(c, pDeskCredit)
+	if !ok {
+		return
+	}
+	out, err := s.App.TableCreditGuests(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"guests": out})
 }
 
 func (s *Server) adminStoreCredits(c *gin.Context) {
@@ -232,4 +300,70 @@ func (s *Server) adminFreezeBranchCredits(c *gin.Context) {
 func (s *Server) adminWalletCheck(c *gin.Context) {
 	r, err := s.App.LastWalletCheck(c)
 	reply(c, gin.H{"last": r}, err)
+}
+
+// myPayCode gives the signed-in customer a new balance pay code for the
+// store (第三批 Q7): six digits, a minute, one use.
+func (s *Server) myPayCode(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.MyPayCode(c, cu.ID, bid)
+	reply(c, out, err)
+}
+
+// myAutoSpend is the signed-in customer's standing yes at the store (Q8).
+func (s *Server) myAutoSpend(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.MyAutoSpend(c, cu.ID, bid)
+	reply(c, out, err)
+}
+
+// setMyAutoSpend opens or closes it: only the customer opens it.
+func (s *Server) setMyAutoSpend(c *gin.Context) {
+	var in struct {
+		On  bool  `json:"on"`
+		Cap int64 `json:"cap"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.SetMyAutoSpend(c, cu.ID, bid, in.On, in.Cap)
+	reply(c, out, err)
+}
+
+// closeAutoSpend closes a customer's standing yes on their word: the staff
+// who take orders close it, never open it.
+func (s *Server) closeAutoSpend(c *gin.Context) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	bid, ok := branchScope(c, pDeskCredit)
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.CloseAutoSpend(c, bid, in.Phone, staffActor(c)))
 }

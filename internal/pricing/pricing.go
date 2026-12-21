@@ -587,6 +587,25 @@ func ChangeFor(due int64, tender *int64, big []int64) (change int64, guess bool)
 	return best - due, true
 }
 
+// FailKept splits what the store keeps of a failed delivery it closes, the
+// customer's fault (docs/DELIVERY_FAIL_DESIGN.md §8, rule SB3): kept comes
+// out of what was paid in advance first (prepaid), then out of the store
+// balance (credit). kp is the part kept of what was paid in advance, kc of
+// the balance; the balance gets credit − kc back at once, and prepaid − kp
+// is to go back the way it was paid (P6). ok is false when kept is below 0
+// or more than was paid.
+// ₱200 of ₱380 paid by GCash → 200, 0 (₱180 to give back); ₱100 of ₱380
+// from the balance → 0, 100 (₱280 back into it); ₱200 of ₱100 balance +
+// ₱280 GCash → 200, 0 (the ₱100 back, ₱80 to give back).
+func FailKept(kept, prepaid, credit int64) (kp, kc int64, ok bool) {
+	prepaid, credit = max(0, prepaid), max(0, credit)
+	if kept < 0 || kept > prepaid+credit {
+		return 0, 0, false
+	}
+	kp = min(kept, prepaid)
+	return kp, kept - kp, true
+}
+
 // CashRound is what cash of due is rounded by to the smallest unit of the
 // country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4): down, the part
 // below the unit taken off; nearest, below half of it taken off and from half

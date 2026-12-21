@@ -7,7 +7,7 @@ import type { Sums } from '../../cartSums'
 import type { CartLine, cart as cartState } from '../../cart'
 import type { ParcelStoreInfo } from '../../parcel'
 import type { StoredOffers } from '../../stored'
-import type { Bill, Category, Item, NoteGroup, Order, Promotion, Storefront } from '../../types'
+import type { Bill, Category, Item, NoteGroup, Order, Promotion, Storefront, TableCredit } from '../../types'
 import type { Channel, Entry, StoreFacts } from './types'
 
 export interface ShellUi {
@@ -59,6 +59,12 @@ export interface ShellTable {
   bad: (l: CartLine) => boolean
   unit: (l: CartLine) => number | null
   send: () => void
+  // the store balance of the guest signed in on the phone, and paying the
+  // bill from it (docs/BALANCE_FIRST_DESIGN.md §4.4; null on a tablet);
+  // reading the table again
+  credit: Ref<TableCredit | null>
+  payCredit: (expected: number, key: string) => Promise<void>
+  reload: () => Promise<void>
 }
 
 export interface ShellApi {

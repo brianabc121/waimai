@@ -216,7 +216,7 @@ func semisDue(ctx context.Context, q Querier, branchID int64, b *ckBranch, now t
 			}
 		}
 		if err := rowsEach(ctx, q, `SELECT m.stock_item_id, greatest(0, -sum(m.qty)) FROM stock_moves m
-			WHERE m.branch_id=$1 AND m.stock_item_id = ANY($2) AND m.kind IN ('sale', 'sale_back', 'void_waste')
+			WHERE m.branch_id=$1 AND m.stock_item_id = ANY($2) AND m.kind IN ('sale', 'sale_back', 'void_waste', 'fail_waste')
 				AND m.created_at >= $3::timestamptz - make_interval(days => $5) AND m.created_at < $4::timestamptz - interval '1 day'
 				AND EXISTS (SELECT 1 FROM generate_series(1, $5) k WHERE m.created_at >= $3::timestamptz - make_interval(days => k)
 					AND m.created_at < $4::timestamptz - make_interval(days => k))

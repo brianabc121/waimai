@@ -166,6 +166,42 @@ type DeliveryTask struct {
 	// Change is what the store gave this rider for this order to give
 	// change with (docs/RIDER_FINISH_DESIGN.md §4.1, PS8); 0 none.
 	Change int64 `json:"change"`
+	// The wait at the door of a customer the rider cannot reach
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.1): WaitStartedAt nil when not
+	// waiting, WaitMinutes how long then; WaitFor how long the store has
+	// its riders wait (before they start); Calls and Texts how often the
+	// rider called and texted meanwhile.
+	WaitStartedAt *time.Time `json:"wait_started_at"`
+	WaitMinutes   int        `json:"wait_minutes"`
+	WaitFor       int        `json:"wait_for"`
+	Calls         int        `json:"calls"`
+	Texts         int        `json:"texts"`
+	// FailCode is why it failed (FailCodes), FailReason the words with it;
+	// FailedAt when, FailedBy who said so (the rider, or the store for
+	// them); PhotoLater: the door photo waits on the rider's phone for a
+	// signal. RemindAt is when the store is reminded of a failed delivery
+	// nobody dealt with (§4.3, Q6).
+	FailCode   string     `json:"fail_code"`
+	FailedAt   *time.Time `json:"failed_at"`
+	FailedBy   string     `json:"failed_by,omitempty"`
+	PhotoLater bool       `json:"photo_later,omitempty"`
+	RemindAt   *time.Time `json:"remind_at,omitempty"`
+}
+
+// CourierFailInfo is what the store knows of an outside courier that came
+// back with the order: which platform and who came (as typed), why (one of
+// CourierFailCodes) and the words with it, when and who of the staff said
+// so, the courier's fee (reference only, PS5), and when the store is
+// reminded of it (§4.3).
+type CourierFailInfo struct {
+	Service  string     `json:"service,omitempty"`
+	Rider    string     `json:"rider,omitempty"`
+	Code     string     `json:"code"`
+	Reason   string     `json:"reason,omitempty"`
+	FailedAt *time.Time `json:"failed_at"`
+	FailedBy string     `json:"failed_by,omitempty"`
+	Fee      int64      `json:"fee,omitempty"`
+	RemindAt *time.Time `json:"remind_at,omitempty"`
 }
 
 type CashCollection struct {
@@ -278,10 +314,28 @@ type Order struct {
 	PaymentStatus     string        `json:"payment_status"`
 	DisplayStatus     string        `json:"display_status"`
 	CloseReason       string        `json:"close_reason"`
-	Bags              *int          `json:"bags"`
-	Version           int           `json:"version"`
-	ManifestVersion   int           `json:"manifest_version"`
-	AcceptDeadline    time.Time     `json:"accept_deadline"`
+	// FailFault is whose fault a failed delivery was ("customer", "store",
+	// "" not said; docs/DELIVERY_FAIL_DESIGN.md §4.4, §4.6); RedeliverAskedAt
+	// when the customer said "I am here, bring it again" (§4.2, Q5).
+	FailFault        string     `json:"fail_fault,omitempty"`
+	RedeliverAskedAt *time.Time `json:"redeliver_asked_at,omitempty"`
+	// FailKept is what the store kept of what was paid when it closed the
+	// failed delivery for the customer's fault (§4.4, SB3): the order's
+	// takings.
+	FailKept int64 `json:"fail_kept,omitempty"`
+	// CreditWanted is what the customer's store balance is to pay once
+	// they read out the code (余额待确认, docs/BALANCE_FIRST_DESIGN.md
+	// §4.6), CreditVerifyID the code sent for it; the store's business.
+	CreditWanted   int64 `json:"credit_wanted,omitempty"`
+	CreditVerifyID int64 `json:"credit_verify_id,omitempty"`
+	// FailRecord is, for the store, how many of this customer's deliveries
+	// failed through their fault in the last 30 days, this one left out
+	// (§4.6, Q9); nil when none or not worked out.
+	FailRecord      *FailRecord `json:"fail_record,omitempty"`
+	Bags            *int        `json:"bags"`
+	Version         int         `json:"version"`
+	ManifestVersion int         `json:"manifest_version"`
+	AcceptDeadline  time.Time   `json:"accept_deadline"`
 	// ScheduledFor is the time the customer asked for (nil = as soon as
 	// possible); ReleaseAt is when the kitchen should start on it.
 	ScheduledFor *time.Time `json:"scheduled_for"`
@@ -334,16 +388,21 @@ type Order struct {
 	AdjApprovedBy string     `json:"adj_approved_by"`
 	AdjAt         *time.Time `json:"adj_at"`
 	// TableTags are the sitting's notes (children, birthday) for the kitchen.
-	TableTags   []string        `json:"table_tags"`
-	CreatedAt   time.Time       `json:"created_at"`
-	AcceptedAt  *time.Time      `json:"accepted_at"`
-	PackedAt    *time.Time      `json:"packed_at"`
-	HandedOffAt *time.Time      `json:"handed_off_at"`
-	CompletedAt *time.Time      `json:"completed_at"`
-	ClosedAt    *time.Time      `json:"closed_at"`
-	Items       []OrderItem     `json:"items"`
-	Delivery    *DeliveryTask   `json:"delivery"`
-	Cash        *CashCollection `json:"cash"`
+	TableTags   []string      `json:"table_tags"`
+	CreatedAt   time.Time     `json:"created_at"`
+	AcceptedAt  *time.Time    `json:"accepted_at"`
+	PackedAt    *time.Time    `json:"packed_at"`
+	HandedOffAt *time.Time    `json:"handed_off_at"`
+	CompletedAt *time.Time    `json:"completed_at"`
+	ClosedAt    *time.Time    `json:"closed_at"`
+	Items       []OrderItem   `json:"items"`
+	Delivery    *DeliveryTask `json:"delivery"`
+	// CourierFail is the outside courier that brought a failed delivery
+	// back ("送失败带回", docs/DELIVERY_FAIL_DESIGN.md §4.5): set while the
+	// order is a failed delivery and the failure is the courier's (no rider
+	// task failed: the rider's is in Delivery).
+	CourierFail *CourierFailInfo `json:"courier_fail,omitempty"`
+	Cash        *CashCollection  `json:"cash"`
 	// Aftersale is the customer's after-sales request, nil when there is none.
 	Aftersale *Aftersale `json:"aftersale"`
 	// Discounts lists the promotion and each coupon taken off.
@@ -485,7 +544,8 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw`
+	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw,
+	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0)`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -511,7 +571,8 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw,
+		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID)
 	if err != nil {
 		return nil, err
 	}
@@ -630,8 +691,12 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		t.status, t.fail_reason, t.assigned_at, t.picked_up_at, t.arrived_at, t.delivered_at, t.seen_at,
 		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id), t.checked_at,
 		COALESCE((SELECT f.amount FROM rider_floats f WHERE f.order_id = t.order_id AND f.rider_id = t.rider_id
-			ORDER BY f.id DESC LIMIT 1), 0)
-		FROM delivery_tasks t JOIN users u ON u.id = t.rider_id WHERE t.order_id = ANY($1)`, ids)
+			ORDER BY f.id DESC LIMIT 1), 0),
+		t.wait_started_at, t.wait_minutes, b.fail_wait_minutes, t.calls, t.texts, t.fail_code, t.failed_at,
+		COALESCE((SELECT x.display_name FROM users x WHERE x.id = t.failed_by), ''), t.photo_later,
+		t.failed_at + make_interval(mins => b.fail_remind_minutes)
+		FROM delivery_tasks t JOIN users u ON u.id = t.rider_id JOIN branches b ON b.id = t.branch_id
+		WHERE t.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -640,7 +705,8 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		var orderID int64
 		if err := rows.Scan(&t.ID, &orderID, &t.RiderID, &t.RiderName, &t.RiderPhone, &t.AssignmentVersion,
 			&t.Status, &t.FailReason, &t.AssignedAt, &t.PickedUpAt, &t.ArrivedAt, &t.DeliveredAt, &t.SeenAt, &t.ProofAt,
-			&t.CheckedAt, &t.Change); err != nil {
+			&t.CheckedAt, &t.Change, &t.WaitStartedAt, &t.WaitMinutes, &t.WaitFor, &t.Calls, &t.Texts, &t.FailCode,
+			&t.FailedAt, &t.FailedBy, &t.PhotoLater, &t.RemindAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -651,6 +717,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		return nil, err
 	}
 
+	if err := loadCourierFails(ctx, q, orders); err != nil {
+		return nil, err
+	}
 	if err := attachTrips(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
@@ -1130,6 +1199,23 @@ func (a *App) OrderByToken(ctx context.Context, token string) (*Order, error) {
 // closeOrder is shared by reject, cancel and timeout: it releases stock, marks
 // items and the delivery task cancelled and records the reason.
 func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status, reason string, actor Actor) error {
+	// an outside courier on the way with it that handed over the money as
+	// it left has it back (docs/DISPATCH_DESIGN.md §26): closed as an order
+	// not paid
+	var paidBack bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM courier_jobs WHERE order_id=$1 AND status='active' AND paid_in)`,
+		o.ID).Scan(&paidBack); err != nil {
+		return err
+	}
+	if paidBack {
+		if err := courierPaysBack(ctx, tx, o.ID, actor); err != nil {
+			return err
+		}
+		o.Payment = "unpaid"
+		if err := tx.QueryRow(ctx, `SELECT total FROM orders WHERE id=$1`, o.ID).Scan(&o.Total); err != nil {
+			return err
+		}
+	}
 	if err := stockGiveBackOrder(ctx, tx, o.ID, actor); err != nil {
 		return err
 	}
@@ -1195,6 +1281,9 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 	detail := map[string]any{"reason": reason, "from": o.Acceptance}
 	if courier.RowsAffected() > 0 {
 		detail["courier_cancelled"] = true
+	}
+	if paidBack {
+		detail["courier_paid_back"] = true
 	}
 	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order."+status, detail); err != nil {
 		return err

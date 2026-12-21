@@ -56,7 +56,6 @@ extend({
   'oe.c.e.not_yours': ['这单不是用你现在登录的号码下的', 'This order was not placed with the number you are logged in with'],
   // why it cannot be changed now
   'oe.c.why.on_the_way': ['骑手已出发，位置请在骑手会话里告诉骑手', 'The rider has set off: tell the rider in the chat'],
-  'oe.c.why.failed': ['这单没送到，商家会联系你', 'The delivery failed: the store will contact you'],
   'oe.c.why.pending': ['有一个申请正在等商家确认', 'A request is waiting for the store'],
   'oe.c.why.limit': ['这单已经自己改过 {max} 次，还要改请联系商家', 'You have changed this order {max} times: contact the store for more'],
   'oe.c.why.accepted': ['商家已接单，备注和时间请联系商家改', 'The store has your order: ask the store to change the note or time'],
@@ -83,7 +82,8 @@ extend({
 })
 
 // the order's states in which the customer may still change it themselves
-const OPEN = ['pending_acceptance', 'scheduled', 'preparing', 'awaiting_rider', 'ready_for_pickup']
+// a delivery that failed too: the customer may give a better address (docs/DELIVERY_FAIL_DESIGN.md §4.2)
+const OPEN = ['pending_acceptance', 'scheduled', 'preparing', 'awaiting_rider', 'ready_for_pickup', 'delivery_failed']
 // selfEditState is what the order page offers: the entry, the rider to tell,
 // the store to contact (no changes left), or nothing.
 // A parcel changes until its boxes go out or reach the point (GZ11); a

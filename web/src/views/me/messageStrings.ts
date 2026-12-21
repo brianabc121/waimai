@@ -9,6 +9,20 @@ extend({
   // a new discount after the rider set off (docs/CASH_CHANGE_DESIGN.md §4.3): only the amount, never why
   'msg.order.amount_changed': ['商家调整了订单金额', "The store changed your order's amount"],
   'msg.order.amount_changed.body': ['{store} · {no} · 应付 {from} → {to}', '{store} · {no} · To pay {from} → {to}'],
+  // the rider at the door, a delivery that failed (docs/DELIVERY_FAIL_DESIGN.md §4.2): why is said in the reader's words
+  'msg.order.rider_waiting': ['骑手在门口等你：联系不上你，会等 {n} 分钟', "Your rider is at the door and can't reach you; they'll wait {n} minutes"],
+  'msg.order.rider_waiting.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.order.delivery_failed': ['没能送到：{why}', "Couldn't deliver: {why}"],
+  'msg.order.delivery_failed.body': ['{store} · {no} · 商品已带回门店，门店会联系你', '{store} · {no} · Your order is back at the store, which will contact you'],
+  // closed after it failed (§4.4, SB3): what of what was paid comes back
+  'msg.order.delivery_closed': ['订单已关闭：没能送到', "Order closed: it couldn't be delivered"],
+  'msg.order.delivery_closed.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.order.delivery_closed_back': ['订单已关闭，已付的 {back} 全部退给你', 'Order closed; all {back} you paid comes back to you'],
+  'msg.order.delivery_closed_back.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.order.delivery_closed_kept': ['订单已关闭，门店扣下 {kept}，退给你 {back}', 'Order closed; the store keeps {kept} and {back} comes back to you'],
+  'msg.order.delivery_closed_kept.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.order.delivery_closed_all': ['订单已关闭，已付的 {kept} 门店不退', 'Order closed; the store keeps the {kept} you paid'],
+  'msg.order.delivery_closed_all.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.change_accepted': ['商家同意了你改的订单资料', 'The store accepted the change to your order'],
   'msg.order.change_accepted.body': ['{store} · {no} · 改了：{fields}', '{store} · {no} · Changed: {fields}'],
   'msg.order.change_accepted.body_fee': ['{store} · {no} · 改了：{fields}。配送费 {fee_from} → {fee_to}，应付 {total}', '{store} · {no} · Changed: {fields}. Delivery fee {fee_from} → {fee_to}, to pay {total}'],
@@ -23,6 +37,9 @@ extend({
   'msg.order.accepted.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.out_for_delivery': ['骑手已取餐，正在配送', 'Your order is on the way'],
   'msg.order.out_for_delivery.body': ['{store} · {no}', '{store} · {no}'],
+  // an outside courier that did not come for it (docs/DELIVERY_FAIL_DESIGN.md §4.5): the customer was told it was on the way
+  'msg.order.courier_off': ['正在换人配送，请稍等', "We're getting another rider for your order; please wait"],
+  'msg.order.courier_off.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.ready_for_pickup': ['可以取餐了', 'Your order is ready for pickup'],
   'msg.order.ready_for_pickup.body': ['{store} · {no} · 取餐号 {code}', '{store} · {no} · pickup code {code}'],
   'msg.order.rejected': ['商家未能接单，订单已关闭', 'The store could not take your order'],
@@ -87,6 +104,9 @@ extend({
   'msg.pack_refunded': ['{store} 的次卡“{card}”已退，退你 {amount}', 'Your card "{card}" at {store} was given back: {amount} back to you'],
   'msg.comeback': ['{store}：距离上次{service}已经 {weeks} 周了，约下一次吧', '{store}: it has been {weeks} weeks since your last {service}. Book your next visit'],
   'msg.comeback.body': ['点这里看能约的时间。', 'Tap to see the times you can book.'],
+  // staff paid an order from the customer's balance (docs/BALANCE_FIRST_DESIGN.md Q11)
+  'msg.store_credit_spent': ['{store} 用你的余额付了 {amount}', '{store} paid {amount} from your balance'],
+  'msg.store_credit_spent.body': ['订单 {no} · 余额剩 {left}。不是你本人用的？点这里联系平台客服', 'Order {no} · {left} left. Not you? Tap to tell our support'],
   'msg.store_credit_revoked': ['店铺余额 {amount} 已改为现金退款', '{amount} of your store balance was refunded in cash instead'],
   'msg.store_credit_revoked.body': ['商家已用现金退给你，这部分从店铺余额里扣回', 'The store paid it back in cash, so it came out of your store balance'],
   'msg.welcome_gift': ['新人礼：{amount}无门槛券已放入你的账户', 'Welcome gift: {amount} off your first orders'],

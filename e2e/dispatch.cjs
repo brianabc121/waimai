@@ -7,8 +7,9 @@
 // to the middle; an address changed after a rider has it is marked; on an
 // iPad and a phone. Second batch: a rider back at the store, their orders
 // confirmed at the desk and the cash they hold handed in with one tap; a paid
-// order sent with an outside courier (one with cash to collect refused), two
-// orders on the way of each other marked, and how busy the kitchen is.
+// order and one with cash to collect sent with outside couriers (the courier
+// pays the store first, §26), two orders on the way of each other marked, and
+// how busy the kitchen is.
 // Usage: BASE_URL=http://localhost:8080 node e2e/dispatch.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -98,17 +99,21 @@ const nextHint = desk.locator(tid('dp-queue-open'))
 await nextHint.getByText(next.display_name, { exact: true }).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-01-overview.png` })
 await nextHint.click()
-// one list (§24): the next in turn on top, marked; no cash, no float, no "other riders", nothing to save yet
+// The ranked queue starts with the next rider. Off-duty and returning riders are shown below it.
 await desk.locator(`${tid('dp-riders')} [data-rider=${next.username}][data-rank="1"] ${tid('dp-queue-first')}`).waitFor()
-expect(!(await queue.locator(tid('dp-off')).count()) && !(await queue.locator(tid('dp-rider-hand-in')).count())
+expect(!(await queue.locator(tid('dp-rider-hand-in')).count())
   && !(await queue.locator(tid('dp-queue-save')).count()) && !(await queue.locator(tid('dp-queue-reason')).count()),
-  'the queue alone: no other riders to open, no hand-in, no reason or save until someone is moved')
-const ranks = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.dataset.state, Number(e.dataset.rank), !!e.querySelector('[data-testid=dp-queue-handle]')]))
-expect(ranks.every(([, r], i) => r === i + 1) && !ranks.some(([st]) => st === 'off'), `numbered top to bottom, nobody off duty: ${JSON.stringify(ranks)}`)
-// out on a trip (left by other scripts, or none): after everyone waiting, faded, not moved by hand
-const roads = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.classList.contains('road'), !!e.querySelector('[data-testid=dp-queue-handle]')]))
-expect(roads.findIndex(([road]) => road) < 0 || roads.slice(roads.findIndex(([road]) => road)).every(([road, handle]) => road && !handle),
-  `those on the road come last, without a handle: ${JSON.stringify(roads)}`)
+  'no hand-in, no reason or save until someone is moved')
+const ranks = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.dataset.rider, Number(e.dataset.rank)]))
+expect(ranks.every(([name, rank], i) => rank === i + 1 && board.riders.some(r => r.username === name && r.since)),
+  `only waiting riders are ranked: ${JSON.stringify(ranks)}`)
+for (const r of board.riders.filter(r => !r.since)) {
+  const hasDelivery = board.orders.some(o => o.delivery?.rider_id === r.id && ['out_for_delivery', 'arrived'].includes(o.fulfillment_status))
+  const group = r.state === 'off' && !r.left_at && !hasDelivery ? 'dp-queue-off' : 'dp-queue-road'
+  const statusRow = queue.locator(`${tid(group)} [data-rider=${r.username}]`)
+  await statusRow.waitFor()
+  expect(!(await statusRow.locator(tid('dp-queue-handle')).count()), `${r.username} is shown without a reorder handle`)
+}
 expect(await desk.locator(tid('dp-rider')).inputValue() === String(next.id), 'the next rider in turn is picked')
 // the queue is how long each has waited, nothing else (brian 2026-12-17)
 const turn = board.riders.map(r => r.username), r1 = board.riders.find(r => r.username === 'rider1')
@@ -288,8 +293,9 @@ await sheet.waitFor({ state: 'detached' })
 await row(A).and(desk.locator('[data-col=mid]')).waitFor()
 step(`${A.public_no} sent again with rider1; 完成 with it not delivered: back in the middle`)
 
-// ---- an outside courier: only an order with nothing to collect at the door (PS5); the platform, the rider and the
-// link typed by the staff, the fee may be left out and is kept apart (docs/DISPATCH_DESIGN.md §23) ----
+// ---- an outside courier: any packed order, cash on delivery too: the courier pays the store what is to collect at
+// the door as it leaves and the order is paid (PS5, docs/DISPATCH_DESIGN.md §26); the platform, the rider and the
+// link typed by the staff, the fee may be left out and is kept apart (§23) ----
 const opts = await api(desk, 'GET', `/merchant/branches/${bid}/pay-options`)
 expect(opts.channels.length, 'the store takes an online payment')
 const E = (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
@@ -303,19 +309,20 @@ await row(F).and(desk.locator('[data-col=mid]')).waitFor()
 // two orders a few doors apart, nobody has them yet: marked as on the way of each other
 await row(E).locator(tid('dp-near')).waitFor()
 expect(await desk.locator(tid('dp-courier')).isDisabled(), 'nothing picked: no courier')
-// only an order with cash at the door picked: why it cannot go, one line, and a button to close; no form
+// two picked: one at a time, a button to close; no form
+await row(E).locator('input[type=checkbox]').check()
 await row(F).locator('input[type=checkbox]').check()
 await desk.click(tid('dp-courier'))
 const cr = desk.locator(tid('dp-courier-sheet'))
-await cr.locator(`${tid('dp-courier-unpaid')}:has-text("${F.public_no}")`).waitFor()
+await cr.locator(tid('dp-courier-one')).waitFor()
 expect(!(await cr.locator(tid('dp-courier-go')).count()) && !(await cr.locator(tid('dp-courier-name')).count()),
-  'nothing can go: no form, no send button')
-await desk.screenshot({ path: `${SHOTS}/dsp-10a-courier-none.png` })
+  'two picked: no form, no send button')
 await cr.locator(tid('dp-courier-close')).click()
 await cr.waitFor({ state: 'detached' })
-await row(E).locator('input[type=checkbox]').check()
+await row(F).locator('input[type=checkbox]').uncheck()
 await desk.click(tid('dp-courier'))
-await cr.locator(`${tid('dp-courier-unpaid')}:has-text("${F.public_no}")`).waitFor()
+await cr.locator(tid('dp-courier-name')).waitFor()
+expect(!(await cr.locator(tid('dp-courier-due')).count()), `${E.public_no} is paid: nothing for the courier to pay first`)
 // the platform is any name typed (no list), the rider as typed
 expect(await cr.locator(tid('dp-courier-go')).isDisabled(), 'no platform typed: cannot send')
 await cr.locator(tid('dp-courier-name')).fill('Lalamove')
@@ -338,19 +345,40 @@ let b2 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
 expect(b2.couriers[E.id] && b2.couriers[E.id].fee === 9500 && b2.couriers[E.id].service === 'Lalamove' && b2.couriers[E.id].rider === `Rico 0917 ${uniq}`,
   `the courier, its rider and its fee are kept: ${JSON.stringify(b2.couriers)}`)
 expect((b2.courier_names || []).includes('Lalamove'), `the platform is offered next time: ${JSON.stringify(b2.courier_names)}`)
+// F, cash on delivery: the card says what the courier pays the store first; sent, F is paid in cash
+const fo = await api(desk, 'GET', `/merchant/orders/${F.id}`)
+const fCash = fo.cash_due ?? fo.due
+expect(fo.payment_status === 'unpaid' && fCash > 0, `${F.public_no} has cash to collect: ${fo.payment_status} ${fCash}`)
+await row(F).locator('input[type=checkbox]').check()
+await desk.click(tid('dp-courier'))
+const dueText = await cr.locator(tid('dp-courier-due')).innerText()
+// as money() writes it: ₱89, ₱148.50, ₱1,234
+const fv = fCash / 100
+const fShown = (Number.isInteger(fv) ? String(fv) : fv.toFixed(2)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+expect(dueText.includes(`₱${fShown}`), `the card says the courier pays ${fCash} first: ${dueText}`)
+await cr.locator(tid('dp-courier-name')).fill('Move It')
+await cr.locator(`[data-hc-row="${F.id}"] ${tid('hc-input')}`).fill(F.order_no.slice(-3))
+await cr.locator(`[data-hc-row="${F.id}"][data-state=ok]`).waitFor()
+await desk.screenshot({ path: `${SHOTS}/dsp-10a-courier-cash.png` })
+await cr.locator(tid('dp-courier-go')).click()
+await cr.waitFor({ state: 'detached' })
+await row(F).and(desk.locator('[data-col=right]')).waitFor()
+await desk.locator('[data-courier="Move It"]').waitFor()
+const fGone = await api(desk, 'GET', `/merchant/orders/${F.id}`)
+expect(fGone.payment_status === 'paid' && fGone.pay_type === 'cash', `${F.public_no} paid in cash as the courier left: ${fGone.payment_status} ${fGone.pay_type}`)
+b2 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
+expect(b2.couriers[F.id] && b2.couriers[F.id].paid_in && b2.couriers[F.id].cash === fCash, `the courier paid ${fCash}: ${JSON.stringify(b2.couriers[F.id])}`)
 await desk.screenshot({ path: `${SHOTS}/dsp-11-courier-road.png` })
-// the courier's app says delivered: tap it, nothing collected, no cash anywhere
-await row(E).locator(tid('dp-courier-done')).click()
-await row(E).waitFor({ state: 'detached' })
-const eDone = await api(desk, 'GET', `/merchant/orders/${E.id}`)
-expect(eDone.fulfillment_status === 'delivered' && eDone.payment_status === 'paid', `${E.public_no} delivered, paid: ${eDone.fulfillment_status} ${eDone.payment_status}`)
-expect(!(await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.some(c => c.order_id === E.id), 'no cash for an order a courier took')
-// cash to collect at the door: refused by the server too
-const refused = await desk.evaluate(async ([id, digits]) => (await fetch(`/api/v1/merchant/orders/${id}/courier`, { method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' }, body: JSON.stringify({ service: 'Lalamove', fee: 0, check_digits: digits }) })).json(),
-  [F.id, F.order_no.slice(-3)])
-expect(refused.error?.code === 'NOT_PAID', 'an order with cash to collect never goes with a courier: ' + JSON.stringify(refused))
-step(`${F.public_no} alone (cash at the door): only why, no form; ${E.public_no} (paid) sent with a typed platform and rider, fee ₱95 kept apart, delivered with one tap; ${F.public_no} refused by the server too`)
+// the couriers' apps say delivered: tap it, nothing more taken, no rider's cash for either
+for (const o of [E, F]) {
+  await row(o).locator(tid('dp-courier-done')).click()
+  await row(o).waitFor({ state: 'detached' })
+  const done = await api(desk, 'GET', `/merchant/orders/${o.id}`)
+  expect(done.fulfillment_status === 'delivered' && done.payment_status === 'paid', `${o.public_no} delivered, paid: ${done.fulfillment_status} ${done.payment_status}`)
+}
+expect(!(await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.some(c => c.order_id === E.id || c.order_id === F.id),
+  'no rider\'s cash for an order a courier took')
+step(`two picked: one at a time; ${E.public_no} (paid) sent with a typed platform and rider, fee ₱95 kept apart; ${F.public_no} (cash at the door) sent, the courier paid the store first; both delivered with one tap`)
 
 // ---- how busy the kitchen is: moves the time customers see, never the money (PS7) ----
 await settings.click()

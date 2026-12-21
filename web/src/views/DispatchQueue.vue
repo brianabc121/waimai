@@ -1,20 +1,41 @@
 <script setup lang="ts">
-// The rider queue (docs/DISPATCH_DESIGN.md §24, brian 2026-12-20): one list, top to bottom the order riders get the
-// next delivery. Those waiting at the store come first and can be dragged (⠿, or ↑↓ on it); those out on a trip
-// follow, faded, and join when back; riders off duty are not listed. The reason and "save" show only once moved.
+// Dispatch order for waiting riders, with separate groups for those still out and off duty (docs/DISPATCH_DESIGN.md §25).
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ApiError, api } from '../api'
 import { t } from '../i18n'
+import { hm } from '../dispatch'
 import type { QueuedRider } from '../types'
+import MxIcon from './MxIcon.vue'
 import { useLineReorder } from './manual/useLineReorder'
 
-const p = defineProps<{ riders: QueuedRider[]; branchId: number; editable: boolean; line: (rider: QueuedRider) => string; refresh: () => Promise<void> }>()
+const p = defineProps<{
+  riders: QueuedRider[]; deliveryCounts: ReadonlyMap<number, number>; branchId: number; editable: boolean; line: (rider: QueuedRider) => string;
+  timezone?: string; refresh: () => Promise<void>
+}>()
 const emit = defineEmits<{ close: []; saved: []; pick: [rider: QueuedRider] }>()
 const reasons = ['meal', 'restroom', 'away']
 const dialog = ref<HTMLDialogElement | null>(null)
 const waiting = computed(() => p.riders.filter(r => r.since != null).map(r => r.id))
-// out on a trip (or one for another store): after those waiting, in the order the server gives
-const road = computed(() => p.riders.filter(r => r.since == null && r.state !== 'off'))
+const roster = computed(() => {
+  const road: QueuedRider[] = [], off: QueuedRider[] = []
+  for (const r of p.riders) {
+    if (r.since != null) continue
+    // Older delivery orders can still be open after their trip has expired.
+    if (r.left_at != null || p.deliveryCounts.has(r.id) || r.state !== 'off') road.push(r)
+    else off.push(r)
+  }
+  return [
+    { kind: 'road', label: 'dsp.queue.not_back', riders: road },
+    { kind: 'off', label: 'dsp.queue.off_duty', riders: off },
+  ].filter(group => group.riders.length > 0)
+})
+const initial = (name: string) => [...(name.trim().split(/\s+/).pop() ?? '')][0]?.toUpperCase() ?? '?'
+function roadStatus(r: QueuedRider) {
+  const count = Math.max(r.carrying, p.deliveryCounts.get(r.id) ?? 0)
+  if (count) return t('dsp.queue.delivering', { n: count })
+  if (r.state === 'elsewhere') return t('dsp.r.elsewhere', { store: r.elsewhere ?? '' })
+  return t('dsp.queue.returning')
+}
 const before = ref<number[]>([...waiting.value])
 const order = ref<number[]>([...before.value])
 const reason = ref('')
@@ -29,15 +50,10 @@ const stale = computed(() => changedOnServer.value || !same(before.value, waitin
 const movable = computed(() => p.editable && order.value.length > 1)
 const canSave = computed(() => p.editable && dirty.value && !stale.value && !saving.value && !!reason.value.trim())
 const byID = computed(() => new Map(p.riders.map(r => [r.id, r])))
-const rows = computed(() => {
-  const queued = order.value.flatMap((id, i) => {
-    const r = byID.value.get(id)
-    return r ? [{ r, rank: i + 1, waits: true, was: touched.value.has(id) && id !== before.value[i] ? before.value.indexOf(id) + 1 : 0 }] : []
-  })
-  return [...queued, ...road.value.map((r, i) => ({ r, rank: queued.length + i + 1, waits: false, was: 0 }))]
-})
-const hint = computed(() => waiting.value.length ? t(movable.value ? 'dsp.queue.hint_drag' : 'dsp.queue.hint')
-  : road.value.length ? t('dsp.queue.all_out') : t('dsp.queue.nobody'))
+const rows = computed(() => order.value.flatMap((id, i) => {
+  const r = byID.value.get(id)
+  return r?.since != null ? [{ r, rank: i + 1, was: touched.value.has(id) && id !== before.value[i] ? before.value.indexOf(id) + 1 : 0 }] : []
+}))
 watch(waiting, value => {
   if (!dirty.value && !saving.value) {
     before.value = [...value]
@@ -110,35 +126,55 @@ async function save() {
     <header class="dq-head">
       <div>
         <h2 id="dispatch-queue-title">{{ t('dsp.queue.title') }}</h2>
-        <p id="dispatch-queue-hint" data-testid="dp-queue-hint">{{ hint }}</p>
+        <p v-if="waiting.length" id="dispatch-queue-hint" data-testid="dp-queue-hint">{{ t(movable ? 'dsp.queue.hint_drag' : 'dsp.queue.hint') }}</p>
       </div>
       <button type="button" class="btn small dq-x" :disabled="saving" :aria-label="t('close')" @click="dialog?.close()">×</button>
     </header>
-    <ol class="dq-list" :class="{ lifting: liftedKey }" data-testid="dp-riders"
+    <div v-if="!waiting.length" class="dq-idle" data-testid="dp-queue-empty">
+      <span class="dq-idle-icon"><MxIcon name="helmet" :size="29" /></span>
+      <p id="dispatch-queue-hint" data-testid="dp-queue-hint">{{ t('dsp.queue.unavailable') }}</p>
+    </div>
+    <ol v-if="rows.length" class="dq-list" :class="{ lifting: liftedKey }" data-testid="dp-riders"
       @pointerdown="movable && !saving && !stale && reorder.begin($event)"
       @pointermove="reorder.follow" @pointerup="reorder.finish" @pointerleave="reorder.leave"
       @pointercancel="reorder.cancelPointer" @lostpointercapture="reorder.cancelPointer"
       @touchmove="reorder.preventPan" @contextmenu="reorder.preventMenu">
-      <li v-for="{ r, rank, waits, was } in rows" :key="r.id" class="dq-row" :data-line-key="waits ? r.id : undefined"
-        :class="{ first: waits && rank === 1, road: !waits, moved: was > 0,
+      <li v-for="{ r, rank, was } in rows" :key="r.id" class="dq-row" :data-line-key="r.id"
+        :class="{ first: rank === 1, moved: was > 0,
           'drop-before': dropHint?.key === r.id && !dropHint.after, 'drop-after': dropHint?.key === r.id && dropHint.after }"
         :data-rider="r.username" :data-state="r.state" :data-rank="rank">
         <div class="dq-line" :class="{ lifted: liftedKey === r.id }">
           <b class="dq-rank">{{ rank }}</b>
           <div class="dq-who">
             <button type="button" class="dq-pick" :disabled="!editable || saving" @click="emit('pick', r)">{{ r.display_name }}</button>
-            <span v-if="waits && rank === 1" class="dq-tag next" data-testid="dp-queue-first">{{ t('dsp.queue.first') }}</span>
+            <span v-if="rank === 1" class="dq-tag next" data-testid="dp-queue-first">{{ t('dsp.queue.first') }}</span>
             <span v-if="was" class="dq-tag was" data-testid="dp-queue-was">{{ t('dsp.queue.was', { n: was }) }}</span>
-            <span v-else-if="waits && r.queue_adjustment" class="dq-tag changed" data-testid="dp-queue-adjusted"
+            <span v-else-if="r.queue_adjustment" class="dq-tag changed" data-testid="dp-queue-adjusted"
               :title="t('dsp.queue.positions', r.queue_adjustment)">{{ t('dsp.queue.adjusted', { reason: r.queue_adjustment.reason }) }}</span>
             <div class="dq-meta" data-testid="dp-queue-line">{{ line(r) }}</div>
           </div>
-          <span v-if="waits && movable" class="dq-handle" role="button" tabindex="0" :aria-disabled="saving || stale"
+          <span v-if="movable" class="dq-handle" role="button" tabindex="0" :aria-disabled="saving || stale"
             :aria-label="t('dsp.queue.drag', { name: r.display_name })" aria-keyshortcuts="ArrowUp ArrowDown" data-testid="dp-queue-handle"
             @keydown.up.prevent="!saving && !stale && moveBy(r.id, -1, $event)" @keydown.down.prevent="!saving && !stale && moveBy(r.id, 1, $event)">⠿</span>
         </div>
       </li>
     </ol>
+    <div v-if="roster.length" class="dq-roster">
+      <section v-for="group in roster" :key="group.kind" :aria-labelledby="'dq-status-' + group.kind" :data-testid="'dp-queue-' + group.kind">
+        <h3 :id="'dq-status-' + group.kind">{{ t(group.label) }} <span class="dq-count" :class="group.kind">{{ group.riders.length }}</span></h3>
+        <ul class="dq-status-list" role="list">
+          <li v-for="r in group.riders" :key="r.id" class="dq-status-row" :data-rider="r.username" :data-state="r.state">
+            <span class="dq-avatar" aria-hidden="true">{{ initial(r.display_name) }}</span>
+            <div class="dq-status-who">
+              <button v-if="group.kind === 'road' && r.state !== 'off' && editable" type="button" class="dq-pick" :disabled="saving" @click="emit('pick', r)">{{ r.display_name }}</button>
+              <b v-else>{{ r.display_name }}</b>
+              <small v-if="group.kind === 'road' && r.back_at" class="dq-meta">{{ t('dsp.r.back_at', { time: hm(r.back_at, timezone) }) }}</small>
+            </div>
+            <span v-if="group.kind === 'road'" class="dq-status" data-testid="dp-queue-road-status">{{ roadStatus(r) }}</span>
+          </li>
+        </ul>
+      </section>
+    </div>
     <form v-if="editable && (dirty || stale || error)" class="dq-why" @submit.prevent="save">
       <template v-if="dirty && !stale">
         <label for="dispatch-queue-reason">{{ t('dsp.queue.reason') }}</label>
@@ -157,16 +193,37 @@ async function save() {
         <button type="submit" class="btn small primary" data-testid="dp-queue-save" :disabled="!canSave">{{ t('dsp.queue.save') }}</button>
       </footer>
     </form>
+    <footer v-else-if="!waiting.length" class="dq-return">
+      <button type="button" class="btn" data-testid="dp-queue-return" :disabled="saving" @click="dialog?.close()">{{ t('dsp.queue.return_dispatch') }}</button>
+    </footer>
   </dialog>
 </template>
 
 <style scoped>
-.dispatch-queue { color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 14px; width: min(460px, calc(100% - 24px)); max-height: min(90dvh, 730px); padding: 0; box-shadow: 0 20px 64px #30211740; }
+.dispatch-queue { color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 18px; width: min(500px, calc(100% - 24px)); max-height: min(90dvh, 730px); padding: 0; box-shadow: 0 20px 64px #30211740; }
 .dispatch-queue::backdrop { background: #21181070; }
-.dq-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 11px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; background: var(--card); }
-.dq-head h2 { margin: 0; font-size: 19px; }
+.dq-head { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; background: var(--card); }
+.dq-head h2 { margin: 0; font-size: 20px; }
 .dq-head p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
-.dq-x { margin-inline-start: auto; min-width: 34px; }
+.dq-x { margin-inline-start: auto; flex: none; width: 34px; min-height: 34px; }
+.dq-idle { display: flex; align-items: center; gap: 14px; padding: 16px 20px 18px; }
+.dq-idle p { margin: 0; font-size: 20px; font-weight: 800; }
+.dq-idle-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 50%; color: #a35d12; background: #faedd8; }
+.dq-roster { display: grid; gap: 18px; padding: 12px 20px 18px; }
+.dq-idle + .dq-roster { padding-top: 0; }
+.dq-roster h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 16px; }
+.dq-count { min-width: 24px; padding: 1px 6px; border-radius: 999px; text-align: center; font-size: 12px; background: #eee7dd; color: var(--ink); }
+.dq-count.road, .dq-status { background: #f9e6c9; color: #815019; }
+.dq-status-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; }
+.dq-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 46px; padding: 7px 12px; }
+.dq-status-row + .dq-status-row { border-top: 1px solid var(--line); }
+.dq-avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; color: #593b27; background: #efe1cf; font-size: 14px; font-weight: 700; }
+.dq-status-who { flex: 1 1 95px; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.dq-status-who b, .dq-status-who .dq-pick { font-weight: 600; }
+.dq-status-who .dq-pick:hover { text-decoration: underline; }
+.dq-status-who .dq-meta { display: block; }
+.dq-status { border-radius: 999px; padding: 3px 8px; font-size: 12px; font-weight: 700; max-width: 100%; overflow-wrap: anywhere; }
+.dq-return { display: flex; justify-content: flex-end; padding: 12px 20px 14px; border-top: 1px solid var(--line); background: var(--card); position: sticky; bottom: 0; z-index: 2; }
 .dq-list { list-style: none; margin: 0; padding: 4px 8px 8px; }
 .dq-row { position: relative; }
 .dq-row + .dq-row > .dq-line { border-top-color: #f1e8da; }
@@ -175,9 +232,6 @@ async function save() {
 .dq-row.moved + .dq-row > .dq-line { border-top-color: transparent; }
 .dq-rank { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #f4ebde; font-size: 14px; }
 .dq-row.first .dq-rank { background: var(--brand); color: #fff; }
-.dq-row.road .dq-line { opacity: .62; }
-.dq-row.road .dq-rank { background: transparent; border: 1.5px dashed #cdbba6; color: var(--muted); font-weight: 600; }
-.dq-row.road .dq-pick { font-weight: 600; }
 .dq-pick { border: 0; padding: 0; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; text-align: start; }
 .dq-pick:disabled { cursor: default; }
 .dq-tag { display: inline-block; margin-inline-start: 6px; border-radius: 6px; padding: 0 6px; font-size: 11.5px; font-weight: 700; white-space: nowrap; vertical-align: 1px; }

@@ -6,7 +6,7 @@ import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
 import { ORDER_TYPES, colorOf, typeLabel } from '../orderTypes'
-import { bySeq, seqMatch, seqText } from '../seq'
+import { bySeq, seqDay, seqMatch, seqText } from '../seq'
 import '../seqWords'
 import { OUTSIDE_COLOR } from '../workShifts'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
@@ -51,6 +51,7 @@ import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, 
 import VoidSheet from './VoidSheet.vue'
 import RefundSheet from './RefundSheet.vue'
 import CreditSpend from './CreditSpend.vue'
+import { creditPending } from '../deskCredit'
 import OverpaidSheet from './OverpaidSheet.vue'
 import { methodText } from '../overpaid'
 import '../credit'
@@ -59,6 +60,10 @@ import MoneyLog from './MoneyLog.vue'
 import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
+import FailAlarm from './FailAlarm.vue'
+import FailInfo from './FailInfo.vue'
+import FailRecordTag from './FailRecordTag.vue'
+import { codeText } from '../deliveryFail'
 import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
 import { lineTagRows, orderNoteText } from '../notes'
@@ -67,6 +72,7 @@ import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import ReasonSheet from './ReasonSheet.vue'
+import FailCloseSheet from './FailCloseSheet.vue'
 import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
 import ChangeRequestBar from './ChangeRequestBar.vue'
@@ -433,6 +439,10 @@ function editOff(o: Order): string {
 }
 // a card's corner: "edit" while the details can change, else the log for whoever may see it
 const corner = (o: Order): 'edit' | 'log' | '' => !editOff(o) ? 'edit' : can('order.view') ? 'log' : ''
+// the note and the time change until the order is packed (docs/ORDER_EDIT_DESIGN.md §4.1, the
+// server's window says the same): till then the note has its 修改, written or not (brian 2026-12-21)
+const notePacked = (o: Order) => o.packing_status === 'packed' || !['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
+const noteEdit = (o: Order) => corner(o) === 'edit' && o.kind === 'goods' && !notePacked(o)
 function openEdit(o: Order, focus?: EditPart) {
   const off = editOff(o)
   editing.value = off ? { o, tab: 'log', off } : { o, focus }
@@ -475,8 +485,12 @@ function redeliver(o: Order) {
   const id = redeliverTo.value || o.delivery?.rider_id || 0
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
-function closeFailed(o: Order) {
-  askReason(o, 'close', reason => void act(o, 'close-failed', { reason }))
+// why, whose side, what is kept (FailCloseSheet, docs/DELIVERY_FAIL_DESIGN.md §4.4)
+const closing = ref<Order | null>(null)
+function closeFailed(o: Order) { closing.value = o }
+function closeDone() {
+  closing.value = null
+  void refreshNow()
 }
 // The customer's after-sales request: the desk settles it with the customer
 // (orders are paid in cash) and records what was agreed.
@@ -514,7 +528,9 @@ const refunding = ref(false)
 const spending = ref(false)
 const spentNote = ref('')
 // not once the rider has delivered it: what was collected short at the door is settled on the cash page
-const canSpendCredit = (o: Order) => (o.order_type === 'staff' || o.order_type === 'dine_in') && o.payment_status !== 'paid' && !o.credit_paid &&
+// again while the balance has not paid it all (docs/BALANCE_FIRST_DESIGN.md Q5)
+const canSpendCredit = (o: Order) => (o.order_type === 'staff' || o.order_type === 'dine_in') && o.payment_status !== 'paid' &&
+  (o.credit_paid ?? 0) < o.totals.total &&
   o.acceptance_status !== 'rejected' && o.acceptance_status !== 'cancelled' && o.fulfillment_status !== 'delivered' &&
   can('order.handle', 'table.use', 'order.manual')
 async function spent(o: Order) {
@@ -569,7 +585,7 @@ const detailActions = ref<HTMLDetailsElement | null>(null)
 const moneyLogOpen = ref(false)
 const moneyLogBox = ref<HTMLElement | null>(null)
 const detailOptions = computed(() => !!selected.value && (can('order.view') || canCancel(selected.value) ||
-  canAdjust(selected.value) || canRecordPay(selected.value) || canSpendCredit(selected.value)))
+  canAdjust(selected.value) || canRecordPay(selected.value)))
 // ---- the order details (docs/mockups/order-detail-screens) ----
 // a clock time in the store's time zone: "14:05"
 const hm = (iso: string | null | undefined, tz?: string) =>
@@ -712,6 +728,8 @@ const guideCard = computed(() => {
           <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
       </header>
+      <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
+      <FailAlarm :orders="orders" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
       <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="orders[0]?.timezone"
         :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
       <div class="orders-toolbar">
@@ -769,10 +787,9 @@ const guideCard = computed(() => {
                 <th scope="col">{{ t('ol.ordered_at') }}</th>
                 <th scope="col">{{ t('order_no') }}</th>
                 <th scope="col">{{ t('customer') }}</th>
-                <th scope="col" class="order-amount">{{ t('vo.total') }}</th>
-                <th scope="col" class="order-address">{{ t('address') }}</th>
                 <th scope="col">{{ t('rider') }}</th>
-                <th scope="col">{{ t('ck.pay_type') }}</th>
+                <th scope="col" class="order-address">{{ t('address') }}</th>
+                <th scope="col" class="order-total">{{ t('vo.total') }}</th>
                 <th scope="col">{{ t('bl.state') }}</th>
                 <th scope="col">{{ t('ox.ops') }}</th>
               </tr>
@@ -786,7 +803,8 @@ const guideCard = computed(() => {
                   <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
                 </td>
                 <th scope="row" class="order-id">
-                  <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">{{ seqText(o) }}</span>{{ o.public_no }}</b>
+                  <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">#{{ o.day_seq }}</span>{{ o.public_no }}</b>
+                  <span v-if="seqDay(o)" class="order-seqday" data-testid="ord-seq-day">{{ seqDay(o) }}</span>
                   <span class="order-tags">
                     <BrandTag :name="o.brand_name" :color="o.brand_color" />
                     <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
@@ -802,17 +820,19 @@ const guideCard = computed(() => {
                   <span v-if="o.member_no" :class="{ 'order-subtext': o.customer_name }">{{ memberNo(o) }}</span>
                   <span v-if="o.contact_phone || o.customer_phone || o.customer_phone_raw" class="order-subtext">{{ shopPhone(o.contact_phone || o.customer_phone || o.customer_phone_raw) }}</span>
                   <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
+                  <FailRecordTag :record="o.fail_record" :order-id="o.id" :tz="o.timezone" />
                 </td>
-                <td class="order-amount"><b>{{ money(o.totals.total, o.currency) }}</b></td>
+                <td>{{ o.delivery?.rider_name || '—' }}</td>
                 <td class="order-address">
                   <ZoneTag v-if="o.zone_name" class="order-zone" :name="o.zone_name" :color="o.zone_color" />
                   <span v-else class="order-subtext">{{ svcText(o) }}</span>
                   <AddrText v-if="o.address_line" :o="o" />
                 </td>
-                <td>{{ o.delivery?.rider_name || '—' }}</td>
-                <td>
-                  <span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''">{{ t(o.payment_status) }}</span>
-                  <span v-if="o.payment_method" class="order-subtext">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
+                <!-- the total and how it is paid share one column (brian 2026-12-21): amount and paid/unpaid on
+                     the first line, the payment method on a line of its own -->
+                <td class="order-total">
+                  <span class="order-total-line"><b class="order-amount">{{ money(o.totals.total, o.currency) }}</b><span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''" data-testid="ord-paid">{{ t(o.payment_status) }}</span></span>
+                  <span v-if="o.payment_method" class="order-subtext" data-testid="ord-pay-method">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
                 </td>
                 <td class="order-state">
                   <div class="order-tags">
@@ -822,6 +842,7 @@ const guideCard = computed(() => {
                     <span v-if="scope === 'active' && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
                     <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
                     <span v-if="o.aftersale" class="tag" :class="o.aftersale.status === 'open' ? 'bad' : ''" data-testid="aftersale-tag">{{ t('as.d.' + o.aftersale.status) }}</span>
+                    <span v-if="creditPending(o)" class="tag warn" data-testid="credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                     <span v-if="addons(o).length && o.service_type !== 'dine_in'" class="tag addon" data-testid="addon-tag">{{ t('ao.tag') }}<template v-if="addons(o).length > 1"> ×{{ addons(o).length }}</template></span>
                   </div>
                   <span v-if="pendingAddon(o)" class="order-pending-addon" data-testid="addon-pending-tag">
@@ -834,7 +855,7 @@ const guideCard = computed(() => {
                 <td><button type="button" class="btn small order-details" aria-haspopup="dialog"
                   @click.stop="openOrder(o.id, $event)">{{ t('vo.line_details') }}</button></td>
               </tr>
-              <tr v-if="shown.length === 0"><td class="orders-empty" colspan="9">{{ pickedName ? t('orb.empty', { name: pickedName }) : t('no_orders') }}</td></tr>
+              <tr v-if="shown.length === 0"><td class="orders-empty" colspan="8">{{ pickedName ? t('orb.empty', { name: pickedName }) : t('no_orders') }}</td></tr>
             </tbody>
           </table>
           <div class="orders-grid-fill" :class="{ 'starts-shaded': shown.length % 2 === 1 }" aria-hidden="true"></div>
@@ -899,7 +920,8 @@ const guideCard = computed(() => {
             <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
             <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
               <a v-if="selected.delivery.rider_phone" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a></div>
-            <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
+            <div v-if="failed(selected)" class="banner warn"><FailInfo :o="selected" :now="now" /></div>
+            <div v-else-if="selected.delivery?.fail_reason || selected.delivery?.fail_code" class="banner bad">{{ codeText(selected.delivery.fail_code, selected.delivery.fail_reason) || selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
               <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>
               <div v-if="selected.aftersale.detail" style="white-space:pre-wrap">{{ selected.aftersale.detail }}</div>
@@ -928,7 +950,7 @@ const guideCard = computed(() => {
                   <option :value="0">—</option>
                   <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
                 </select>
-                <button class="btn primary" @click="redeliver(selected)">{{ t('redeliver') }}</button>
+                <button class="btn primary" :disabled="!(redeliverTo || selected.delivery?.rider_id)" @click="redeliver(selected)">{{ t('redeliver') }}</button>
               </div>
               <button class="btn danger" style="align-self:flex-start" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
             </template>
@@ -984,6 +1006,7 @@ const guideCard = computed(() => {
                   <b v-else-if="contactName(selected)">{{ contactName(selected) }}</b>
                   <a v-if="contactPhone(selected)" :href="telHref(contactPhone(selected))" data-testid="od-phone">{{ shopPhone(contactPhone(selected)) }}</a>
                   <span v-else-if="selected.customer_phone_raw" data-testid="od-phone-raw">{{ selected.customer_phone_raw }}</span>
+                  <FailRecordTag :record="selected.fail_record" :order-id="selected.id" :tz="selected.timezone" />
                 </div>
                 <div v-if="selected.contact_phone && selected.customer_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ shopPhone(selected.customer_phone) }}</div>
                 <div v-if="selected.member_no || selected.placed_by" class="detail-contact-meta small muted" :data-testid="selected.order_source ? 'by-staff' : undefined">
@@ -999,10 +1022,11 @@ const guideCard = computed(() => {
                 </div>
               </section>
             </div>
-            <dl v-if="orderNoteText(selected) || selected.staff_note" class="detail-notes">
-              <div v-if="orderNoteText(selected)" data-testid="ord-order-note"><dt>{{ t('order_note') }}</dt><dd>{{ orderNoteText(selected) }}</dd>
+            <dl v-if="orderNoteText(selected) || selected.staff_note || noteEdit(selected)" class="detail-notes" :class="{ empty: !orderNoteText(selected) && !selected.staff_note }">
+              <div v-if="orderNoteText(selected) || noteEdit(selected)" data-testid="ord-order-note" :data-empty="!orderNoteText(selected) || undefined"><dt>{{ t('order_note') }}</dt>
+                <dd>{{ orderNoteText(selected) || t('oe.no_note') }}</dd>
                 <button v-if="selected.changed?.parts?.order" type="button" class="detail-changed" data-testid="changed-order" @click="openLog(selected, true)">{{ t('oe.changed_n', { n: selected.changed.parts.order }) }}</button>
-                <button v-if="corner(selected) === 'edit'" type="button" class="btn small detail-corner note" data-testid="oe-open-order" @click="openEdit(selected, 'order')">
+                <button v-if="noteEdit(selected)" type="button" class="btn small detail-corner note" data-testid="oe-open-order" @click="openEdit(selected, 'order')">
                   <MxIcon name="edit" :size="12" />{{ t('oe.edit') }}</button></div>
               <div v-if="selected.staff_note"><dt>{{ t('vo.d.staff_note') }}</dt><dd>{{ selected.staff_note }}</dd></div>
             </dl>
@@ -1094,6 +1118,10 @@ const guideCard = computed(() => {
                   · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
                 <div v-if="cashTakeLine(selected)" class="small detail-cash" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
                 <div v-if="tenderOf(selected).text" class="small detail-cash" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
+                <div v-if="creditPending(selected)" class="small credit-pending" data-testid="detail-credit-pending">{{ t('bf.pending', { s: money(selected.credit_wanted ?? 0, selected.currency) }) }}</div>
+                <!-- on the amounts while something is left to pay (docs/BALANCE_FIRST_DESIGN.md §4.6) -->
+                <button v-if="canSpendCredit(selected)" type="button" class="btn small credit-spend" data-testid="credit-spend-btn" @click="spending = true">
+                  {{ (selected.credit_paid ?? 0) > 0 ? t('bf.d.more', { s: money(selected.totals.total - (selected.credit_paid ?? 0), selected.currency) }) : t('sc.s.btn') }}</button>
               </div>
             </section>
           </div>
@@ -1145,7 +1173,6 @@ const guideCard = computed(() => {
                 @click="moneyLogOpen = !moneyLogOpen">{{ t('ml.btn') }}</button>
               <button v-if="canAdjust(selected)" type="button" class="btn link small" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('ck.edit_adj') }}</button>
               <button v-if="canRecordPay(selected)" type="button" class="btn link small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
-              <button v-if="canSpendCredit(selected)" type="button" class="btn link small" data-testid="credit-spend-btn" @click="spending = true">{{ t('sc.s.btn') }}</button>
               <button v-if="canCancel(selected) && can('order.cancel')" type="button" class="btn link small detail-cancel" data-testid="cancel-order" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
               <button v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
             </div>
@@ -1209,6 +1236,7 @@ const guideCard = computed(() => {
         </div>
       </div>
       <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+      <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
       <ReasonSheet v-if="reasonAsk" :key="reasonAsk.kind + reasonAsk.no" :title="reasonAsk.title" :no="reasonAsk.no" :sub="reasonAsk.sub" :label="reasonAsk.label"
         :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
         @done="reasonGiven" @close="reasonAsk = null" />
@@ -1267,7 +1295,6 @@ const guideCard = computed(() => {
 .orders-table thead { background: #4a3634; color: #fff7ee; }
 .orders-table th, .orders-table td { padding: 9px 11px; text-align: start; vertical-align: top; }
 .orders-table thead th { font-size: 12px; font-weight: 650; white-space: nowrap; }
-.orders-table .order-amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .orders-table :is(tbody th, td) { border-block-end: 1px solid var(--line); }
 .ord { cursor: pointer; background: var(--register-paper); }
 .ord:nth-child(even) { background: var(--register-stripe); }
@@ -1284,9 +1311,14 @@ const guideCard = computed(() => {
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
 .order-zone { margin-block-end: 3px; }
 .order-address :deep(.addr-text) { display: block; }
+.order-total { min-width: 124px; }
+.order-total-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.order-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.order-total .order-subtext { margin-block-start: 3px; }
 .order-state { width: 220px; min-width: 150px; }
 .order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .order-id .order-tags { margin-block-start: 4px; }
+.order-seqday { display: block; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
 .order-pending-addon { display: block; color: #8a5a12; margin-block-start: 4px; }
 .order-details { white-space: nowrap; }
@@ -1389,6 +1421,11 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-notes div dd { flex: 1; min-width: 0; }
 .detail-notes dt { flex: none; min-width: 58px; color: var(--detail-amber); font-weight: 700; }
 .detail-notes dd { color: #3e2c13; white-space: pre-wrap; }
+/* nothing written yet: a quiet line with its 修改 (brian 2026-12-21) */
+.detail-notes.empty { border-color: var(--detail-border); background: #fff; }
+.detail-notes.empty dt { color: #7a6c62; }
+.detail-notes [data-empty] dd { color: #a89a8e; }
+.detail-notes [data-empty] .detail-corner.note { background: #fff; border-color: var(--detail-border); color: #4a3a2f; }
 
 /* items as on a ticket: the count first, each choice on a row, 退货 quiet; the money on its own card */
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(262px, 30%, 300px); gap: 20px; align-items: start; padding: 18px 20px; }
@@ -1437,6 +1474,8 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-money :deep(.totals .sum td:last-child) { color: var(--detail-accent); font-size: 26px; font-weight: 850; letter-spacing: -.02em; }
 .detail-money .adjrow { margin-block-start: 6px; }
 .adjrow span:last-child { color: var(--detail-amber); text-align: end; }
+.credit-pending { color: #8a5a12; font-weight: 600; }
+.btn.credit-spend { justify-self: start; }
 .detail-pay { display: grid; gap: 4px; margin-block-start: 8px; padding: 7px 9px; border: 1px solid var(--detail-border); border-radius: 8px; background: #fff; color: #4b3f37; font-size: 12.5px; }
 .detail-pay-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .refunds { border-top: 1px dashed var(--line); padding-top: 8px; }

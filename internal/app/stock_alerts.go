@@ -181,7 +181,7 @@ func (a *App) dailyUseAt(ctx context.Context, now time.Time) (int, error) {
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `UPDATE stock_levels l SET daily_use = COALESCE((SELECT greatest(0, -sum(m.qty)) / $3
 				FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id
-					AND m.kind IN ('sale', 'sale_back', 'void_waste', 'waste', 'waste_back', 'make_out') AND m.created_at >= $2), 0)
+					AND m.kind IN ('sale', 'sale_back', 'void_waste', 'fail_waste', 'waste', 'waste_back', 'make_out') AND m.created_at >= $2), 0)
 				WHERE l.branch_id=$1`, x.branch, from, days); err != nil {
 				return err
 			}

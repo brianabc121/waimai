@@ -85,6 +85,78 @@ var storyTheme = ThemeDef{
 	},
 }
 
+// martTheme: for customers who come to find things: search first, a grid
+// of categories, shelves of deals and usual buys, goods three a row
+// (web/src/themes/mart).
+var martTheme = ThemeDef{
+	Key: "mart", Version: "1.0.0", Name: "超市货架", Channels: []string{"delivery"}, Kinds: []string{"goods"},
+	Fit: []string{"mart"}, Needs: ThemeNeeds{Items: 50}, Fonts: []string{"system", "rounded"},
+	Presets: []ThemePreset{
+		{Key: "green", Tokens: compactTokens("#f3f5f2", "#ffffff", "#1a1f1b", "#59625b", "#e2e8e2", "#15803d", "#c0262d", 12, "system")},
+		{Key: "orange", Tokens: compactTokens("#f7f4f0", "#ffffff", "#211c18", "#625a52", "#ebe4dc", "#c2410c", "#b91c1c", 12, "rounded")},
+	},
+	Settings: []ThemeSetting{{ID: "columns", Type: "select", Options: []string{"3", "2"}, Default: "3"}},
+	Home:     []string{"cats", "deals", "usual", "goods"},
+	Sections: []ThemeSectionDef{
+		{Type: "cats", Max: 1, Settings: []ThemeSetting{}},
+		{Type: "deals", Max: 1, Settings: []ThemeSetting{{ID: "title", Type: "text", Default: "", Max: 40}}},
+		{Type: "usual", Max: 1, Settings: []ThemeSetting{}},
+		{Type: "picks", Max: 3, Settings: []ThemeSetting{
+			{ID: "title", Type: "text", Default: "", Max: 40},
+			{ID: "items", Type: "items", Default: []any{}, Max: 24},
+			{ID: "category", Type: "category", Default: 0},
+		}},
+		{Type: "goods", Required: true, Max: 1, Settings: []ThemeSetting{}},
+	},
+}
+
+// nightTheme: dark with neon touches, tonight's offer counting down, the
+// best sellers first (web/src/themes/night).
+var nightTheme = ThemeDef{
+	Key: "night", Version: "1.0.0", Name: "夜宵", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Fit: []string{"full", "quick"}, Fonts: []string{"system", "condensed"},
+	Presets: []ThemePreset{
+		{Key: "red", Tokens: darkTokens("#121016", "#1e1a24", "#f5f1f7", "#aaa3b5", "#342e3d", "#ff4d6d", "#1a0b10", "#3dd6f5", "system")},
+		{Key: "blue", Tokens: darkTokens("#0c1118", "#161e29", "#eef4fa", "#9aa8b8", "#283342", "#38d4f5", "#06141a", "#ff6b88", "condensed")},
+	},
+	Settings: []ThemeSetting{{ID: "hot", Type: "toggle", Default: true}},
+	Home:     []string{"tonight", "goods"},
+	Sections: []ThemeSectionDef{
+		{Type: "tonight", Max: 1, Settings: []ThemeSetting{{ID: "sticker", Type: "text", Default: "", Max: 12}}},
+		{Type: "media", Max: 1, Settings: []ThemeSetting{}},
+		{Type: "goods", Required: true, Max: 1, Settings: []ThemeSetting{}},
+		{Type: "reviews", Max: 1, Settings: []ThemeSetting{}},
+	},
+}
+
+// tabletTheme: for a tablet on the table held sideways and ordering by QR:
+// categories down the side, big pictures, this round always open beside
+// them (web/src/themes/tablet).
+var tabletTheme = ThemeDef{
+	Key: "tablet", Version: "1.0.0", Name: "平板点单", Channels: []string{"ipad", "qr"}, Kinds: []string{"goods"},
+	Fit: []string{"full"}, Needs: ThemeNeeds{ItemPhotos: 6}, Fonts: []string{"system", "rounded"},
+	Presets: []ThemePreset{
+		{Key: "wood", Tokens: themeTokens("#f4ede4", "#fffaf3", "#2b1f17", "#6b5a4c", "#e6d9c8", "#7a4a24", "#9a3412", 14, "system")},
+		{Key: "stone", Tokens: themeTokens("#eef0f2", "#ffffff", "#1c232b", "#55606b", "#dde2e7", "#374151", "#b42318", 10, "system")},
+	},
+	Settings: []ThemeSetting{{ID: "hot", Type: "toggle", Default: true}},
+	Home:     []string{}, Sections: []ThemeSectionDef{},
+}
+
+// darkTokens: night's schemes, dark words on the bright main colour.
+func darkTokens(bg, surface, ink, muted, line, brand, onBrand, accent, font string) map[string]any {
+	t := themeTokens(bg, surface, ink, muted, line, brand, accent, 14, font)
+	t["on_brand"] = onBrand
+	return t
+}
+
+// compactTokens: a scheme with the goods packed closer (mart).
+func compactTokens(bg, surface, ink, muted, line, brand, accent string, radius int, font string) map[string]any {
+	t := themeTokens(bg, surface, ink, muted, line, brand, accent, radius, font)
+	t["density"] = "compact"
+	return t
+}
+
 // storyTokens: story's schemes are serif and airy, their words on the
 // main colour not always white.
 func storyTokens(bg, surface, ink, muted, line, brand, onBrand, accent string, radius int) map[string]any {
