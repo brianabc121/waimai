@@ -303,6 +303,10 @@ type Order struct {
 	// when the customer said "I am here, bring it again" (§4.2, Q5).
 	FailFault        string     `json:"fail_fault,omitempty"`
 	RedeliverAskedAt *time.Time `json:"redeliver_asked_at,omitempty"`
+	// FailKept is what the store kept of what was paid when it closed the
+	// failed delivery for the customer's fault (§4.4, SB3): the order's
+	// takings.
+	FailKept int64 `json:"fail_kept,omitempty"`
 	// FailRecord is, for the store, how many of this customer's deliveries
 	// failed through their fault in the last 30 days, this one left out
 	// (§4.6, Q9); nil when none or not worked out.
@@ -515,7 +519,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
 	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw,
-	o.fail_fault, o.redeliver_asked_at`
+	o.fail_fault, o.redeliver_asked_at, o.fail_kept`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -542,7 +546,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
 		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw,
-		&o.FailFault, &o.RedeliverAskedAt)
+		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept)
 	if err != nil {
 		return nil, err
 	}

@@ -616,6 +616,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/printed", s.ticketPrinted)
 	auth.POST("/merchant/orders/:id/check", s.staffCheckOrder)
 	auth.POST("/merchant/orders/:id/redeliver", s.redeliverOrder)
+	auth.GET("/merchant/orders/:id/close-failed", s.failCloseQuote)
 	auth.POST("/merchant/orders/:id/close-failed", s.closeFailedOrder)
 	auth.GET("/merchant/orders/:id/fail-record", s.orderFailRecord)
 	// changing the details after it was placed (docs/ORDER_EDIT_DESIGN.md §5)

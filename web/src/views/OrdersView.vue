@@ -71,6 +71,7 @@ import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import ReasonSheet from './ReasonSheet.vue'
+import FailCloseSheet from './FailCloseSheet.vue'
 import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
 import ChangeRequestBar from './ChangeRequestBar.vue'
@@ -483,8 +484,12 @@ function redeliver(o: Order) {
   const id = redeliverTo.value || o.delivery?.rider_id || 0
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
-function closeFailed(o: Order) {
-  askReason(o, 'close', reason => void act(o, 'close-failed', { reason }))
+// why, whose side, what is kept (FailCloseSheet, docs/DELIVERY_FAIL_DESIGN.md §4.4)
+const closing = ref<Order | null>(null)
+function closeFailed(o: Order) { closing.value = o }
+function closeDone() {
+  closing.value = null
+  void refreshNow()
 }
 // The customer's after-sales request: the desk settles it with the customer
 // (orders are paid in cash) and records what was agreed.
@@ -1224,6 +1229,7 @@ const guideCard = computed(() => {
         </div>
       </div>
       <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+      <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
       <ReasonSheet v-if="reasonAsk" :key="reasonAsk.kind + reasonAsk.no" :title="reasonAsk.title" :no="reasonAsk.no" :sub="reasonAsk.sub" :label="reasonAsk.label"
         :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
         @done="reasonGiven" @close="reasonAsk = null" />

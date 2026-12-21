@@ -5,8 +5,10 @@
 // refusal needs a photo of the door; the rider brings it back; the customer
 // reads why, is not told the order is closed, and says they are in now; the
 // dispatch desk's yellow card shows why, who, the photo and the customer's
-// ask; the store's minutes are set on the desk; the customer's next order
-// carries "30 天 1 次送失败" on the orders page.
+// ask; the store's minutes are set on the desk; the store closes it in the
+// dialog (the customer's side, nothing paid); the customer's next order
+// carries "30 天 1 次送失败" on the orders page; a store order paid by GCash
+// closed keeping the delivery fee: the rest to give back, the takings the fee.
 // Usage: BASE_URL=http://localhost:8080 node e2e/delivery_fail.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -22,6 +24,7 @@ const errors = []
 const tid = id => `[data-testid=${id}]`
 const step = s => console.log('✓ ' + s)
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
+const amt = v => (v / 100).toFixed(2).replace(/\.00$/, '')
 let answer = ''   // what a prompt() is answered with
 
 async function open(viewport) {
@@ -169,9 +172,29 @@ expect((await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { 
 await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { fail_wait: 10, fail_remind: 15 })
 step('the wait at the door and the reminder are set on the desk')
 
-// ---- closed; the customer's next order carries the failed one (§4.6, Q9) ----
-o = await find(orderNo)
-expect(!(await api(desk, 'POST', `/merchant/orders/${o.id}/close-failed`, { reason: '顾客拒收' })).error, 'closed')
+// ---- closed in the dialog (§4.4, mockup 04): the rider's reason, the customer's
+// side; paid at the door, nothing was paid, so nothing is kept or given back ----
+const failedId = (await find(orderNo)).id
+await row.locator(tid('dp-close-failed')).click()
+const sheet = desk.locator(tid('fail-close'))
+await sheet.waitFor()
+await sheet.locator(`${tid('fc-code')}[data-code=refused].on`).waitFor()
+await sheet.locator(`${tid('fc-fault')}[data-fault=customer].on`).waitFor()
+await sheet.locator(tid('fc-unpaid')).filter({ hasText: '顾客没付钱' }).waitFor()
+expect(!(await sheet.locator(tid('fc-kept')).count()), 'nothing paid: nothing to keep')
+await sheet.locator(`${tid('fc-code')}[data-code=other]`).click()
+expect(await sheet.locator(tid('fc-go')).isDisabled(), '其他 needs words and whose side')
+await sheet.locator(`${tid('fc-code')}[data-code=refused]`).click()
+await desk.screenshot({ path: `${SHOTS}/sb-07-close-dialog.png` })
+await sheet.locator(tid('fc-go')).click()
+await sheet.waitFor({ state: 'detached' })
+await row.waitFor({ state: 'detached' })
+o = await api(desk, 'GET', `/merchant/orders/${failedId}`)
+expect(o.acceptance_status === 'cancelled' && o.close_reason === 'fail_refused' && o.fail_fault === 'customer' && !o.fail_kept,
+  `closed on the customer's side: ${o.acceptance_status} ${o.close_reason} ${o.fail_fault} ${o.fail_kept}`)
+step('closed in the dialog: the rider\'s reason, the customer\'s side, nothing paid so nothing kept')
+
+// ---- the customer's next order carries the failed one (§4.6, Q9) ----
 await cust.goto(BASE + '/s/makati')
 await cust.waitForSelector('.item')
 await cust.click('.item:has-text("瓶装水") .stepper button.fill')
@@ -192,6 +215,57 @@ await desk.screenshot({ path: `${SHOTS}/sb-06-fail-record.png` })
 const n = await find(next)
 await api(desk, 'POST', `/merchant/orders/${n.id}/reject`, { reason: 'e2e' })
 step(`the next order ${next} is marked: 1 failed delivery in 30 days, the customer's side`)
+
+// ---- paid by GCash in advance, the customer's side, keep the delivery fee
+// (§4.4, SB3, SB4): the takings are what is kept, the rest is to give back ----
+const menu = await api(desk, 'GET', `/merchant/branches/${bid}/menu`)
+// the bottled water: nothing to cook, packed at once
+const water = menu.categories.flatMap(c => c.items).find(i => /瓶装水/.test(i.name))
+expect(water, 'the bottled water')
+const opts = await api(desk, 'GET', `/merchant/branches/${bid}/pay-options`)
+const channel = (opts?.channels ?? []).find(c => c.enabled !== false)
+expect(channel, 'an online payment to pay in advance with')
+const placed = await desk.evaluate(async ([bid, body]) => {
+  const r = await fetch(`/api/v1/merchant/branches/${bid}/staff-orders`, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e', 'Idempotency-Key': 'sb2-' + Date.now() } })
+  return r.json()
+}, [bid, { member: { phone: '+639171' + String(Date.now()).slice(-6), source: 'wechat', name: 'E2E 预付', address_line: 'Ayala Tower One',
+  lat: 14.5547, lng: 121.0244, pin_source: 'staff' }, service_type: 'delivery', accept: true,
+  items: [{ item_id: water.id, qty: 2 }], pay: { type: 'online', channel_id: channel.id } }])
+let p = placed.order
+expect(p?.payment_status === 'paid' && p.totals.delivery_fee > 0, `paid in advance with a delivery fee: ${JSON.stringify(placed).slice(0, 300)}`)
+await api(desk, 'POST', `/kitchen/orders/${p.id}/pack`, { bags: 1, manifest_version: p.manifest_version })
+expect(!(await api(desk, 'POST', `/merchant/orders/${p.id}/assign-rider`, { rider_id: riderId })).error, 'the prepaid one assigned')
+const pTask = (await api(rider, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === p.public_no).delivery.id
+await api(rider, 'POST', `/rider/tasks/${pTask}/check`, { digits: p.order_no.slice(-3) })
+expect(!(await api(rider, 'POST', `/rider/tasks/${pTask}/pickup`, {})).error, 'the prepaid one picked up')
+expect(!(await api(desk, 'POST', `/merchant/orders/${p.id}/staff-fail`, { code: 'address' })).error, 'the prepaid one failed')
+const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+const recon0 = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${today}&to=${today}`)
+await desk.goto(BASE + '/merchant/dispatch')
+const pRow = desk.locator(`[data-col=mid][data-order="${p.public_no}"]`)
+await pRow.locator(tid('dp-close-failed')).click()
+const pSheet = desk.locator(tid('fail-close'))
+await pSheet.locator(tid('fc-kept')).waitFor()
+const fee = p.totals.delivery_fee, total = p.totals.total
+await pSheet.locator('[data-preset=keep_fee]').click()
+await pSheet.locator(tid('fc-takings')).filter({ hasText: amt(fee) }).waitFor()
+await pSheet.locator(tid('fc-give-back')).filter({ hasText: amt(total - fee) }).waitFor()
+await pSheet.locator(tid('fc-kept')).fill(amt(total + 100))
+expect(await pSheet.locator(tid('fc-go')).isDisabled(), 'no more than was paid')
+await pSheet.locator('[data-preset=keep_fee]').click()
+await desk.screenshot({ path: `${SHOTS}/sb-08-close-kept.png` })
+await pSheet.locator(tid('fc-go')).click()
+await pSheet.waitFor({ state: 'detached' })
+p = await api(desk, 'GET', `/merchant/orders/${p.id}`)
+expect(p.acceptance_status === 'cancelled' && p.fail_kept === fee && p.overpaid_owed === total - fee && p.close_reason === 'fail_address',
+  `kept the fee: ${p.acceptance_status} kept ${p.fail_kept} owed ${p.overpaid_owed} ${p.close_reason}`)
+const recon1 = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${today}&to=${today}`)
+expect(recon1.total - recon0.total === fee - total && recon1.fail_kept - recon0.fail_kept === fee,
+  `the takings: ${recon0.total} → ${recon1.total}, kept ${recon0.fail_kept} → ${recon1.fail_kept}; ${total} paid becomes ${fee}`)
+await desk.goto(BASE + '/merchant/reconcile')
+await desk.locator(tid('rc-fail-kept')).filter({ hasText: '其中送失败扣下' }).waitFor()
+step(`paid ${amt(total)} by ${channel.name}, closed keeping the delivery fee ${amt(fee)}: ${amt(total - fee)} to give back, takings ${amt(fee)}`)
 
 expect(!errors.length, 'errors on the pages:\n' + errors.join('\n'))
 await browser.close()

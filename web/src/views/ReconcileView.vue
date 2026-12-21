@@ -11,6 +11,7 @@ import { latest } from '../retry'
 import '../bills'
 import './parcel/parcelAftersale'
 import '../dispatch'
+import '../deliveryFail'
 import { channelName, pctText } from '../checkout'
 import { locale, money, pick, t, toMinor } from '../i18n'
 import { session } from '../session'
@@ -35,6 +36,8 @@ interface Row { pay_type: string; channel_id: number; platform_id: number; name:
   dine: number; takeaway: number; ok: number; problem: number; unchecked: number }
 interface CashCount { day: string; expected: number; counted: number; note: string; counted_by: string; at: string }
 interface Summary { timezone: string; from: string; to: string; currency: string; count: number; total: number; rows: Row[]; problems: number
+  // of total, what failed deliveries closed on the customer's side kept (SB4)
+  fail_kept?: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_earlier?: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
     stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number
     staff_out?: number; staff_in?: number; supplier_out?: number; supplier_in?: number
@@ -220,7 +223,8 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
     <template v-if="tab === 'sum' && sum">
       <p class="muted small" style="margin:0">{{ t('rc.hint') }}</p>
       <div class="ox-stats" data-testid="rc-cards">
-        <div class="ox-stat"><span class="l">{{ t('rc.c.total') }}</span><b class="v red" data-testid="rc-total">{{ m(sum.total) }}</b><small class="s">{{ t('rc.c.count', { n: sum.count }) }}</small></div>
+        <div class="ox-stat"><span class="l">{{ t('rc.c.total') }}</span><b class="v red" data-testid="rc-total">{{ m(sum.total) }}</b><small class="s">{{ t('rc.c.count', { n: sum.count }) }}</small>
+          <small v-if="sum.fail_kept" class="s" data-testid="rc-fail-kept">{{ t('sb.rc.kept', { v: m(sum.fail_kept) }) }}</small></div>
         <div v-for="r in sum.rows" :key="r.pay_type + r.channel_id + '-' + r.platform_id" class="ox-stat"><span class="l">{{ rowName(r) }}</span><b class="v">{{ m(r.amount) }}</b>
           <small class="s">{{ t('rc.c.count', { n: r.count }) }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('rc.c.discount') }}</span><b class="v neg">{{ m(sum.discounts.total) }}</b>
