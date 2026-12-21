@@ -15,6 +15,7 @@ import WalletLedger from './WalletLedger.vue'
 import WalletDays from './WalletDays.vue'
 import '../walletLedger'
 import '../hqWallet'
+import '../deskCredit'
 
 const data = ref<BranchCredit | null>(null)
 const error = ref('')
@@ -23,7 +24,7 @@ const tab = ref<'entries' | 'holders' | 'stored' | 'ledger' | 'days'>('entries')
 // Empty at first: the server picks the last 30 days in the store's time
 // (the browser's UTC date would leave out the store's today after 4 PM UTC).
 const f = reactive({ from: '', to: '' })
-const lim = reactive({ over: '', daily: '' })
+const lim = reactive({ over: '', daily: '', auto: '' })
 const isOwner = computed(() => currentRole()?.role === 'owner')
 const cur = computed(() => data.value?.currency)
 const busy = ref(0)
@@ -42,7 +43,7 @@ async function load() {
     if (!mine()) return
     data.value = d
     f.from = d.from; f.to = d.to
-    if (!limitsShown) { lim.over = String(toMajor(d.approve_over)); lim.daily = String(toMajor(d.daily_limit)); limitsShown = true }
+    if (!limitsShown) { lim.over = String(toMajor(d.approve_over)); lim.daily = String(toMajor(d.daily_limit)); lim.auto = String(toMajor(d.auto_max ?? 0)); limitsShown = true }
   } catch (e) { if (mine()) error.value = creditErr(e) }
 }
 onMounted(load)
@@ -61,12 +62,12 @@ async function revoke(refundID: number) {
 async function saveLimits() {
   error.value = ''; notice.value = ''
   // "5oo" is no limit to save: it went out as null, and the server took it for 0
-  const over = amountMinor(lim.over), daily = amountMinor(lim.daily)
-  if (over === null || daily === null) { error.value = t('sc.p.limit_bad'); return }
+  const over = amountMinor(lim.over), daily = amountMinor(lim.daily), auto = amountMinor(lim.auto)
+  if (over === null || daily === null || auto === null) { error.value = t('sc.p.limit_bad'); return }
   try {
-    await saveCreditLimits(session.branchId!, over, daily)
-    lim.over = String(toMajor(over)); lim.daily = String(toMajor(daily))
-    if (data.value) { data.value.approve_over = over; data.value.daily_limit = daily }
+    await saveCreditLimits(session.branchId!, over, daily, auto)
+    lim.over = String(toMajor(over)); lim.daily = String(toMajor(daily)); lim.auto = String(toMajor(auto))
+    if (data.value) { data.value.approve_over = over; data.value.daily_limit = daily; data.value.auto_max = auto }
     notice.value = t('sc.p.saved')
   } catch (e) { error.value = creditErr(e) }
 }
@@ -115,6 +116,8 @@ function alertText(a: CreditAlert) {
           <div class="ox-rail-h">{{ t('sc.p.limits') }}</div>
           <label class="field"><span>{{ t('sc.p.approve_over') }}</span><input v-model="lim.over" inputmode="decimal" :disabled="!isOwner" data-testid="credit-over" /></label>
           <label class="field"><span>{{ t('sc.p.daily_limit') }}</span><input v-model="lim.daily" inputmode="decimal" :disabled="!isOwner" data-testid="credit-daily" /></label>
+          <label class="field"><span>{{ t('bf.p.auto_max') }}</span><input v-model="lim.auto" inputmode="decimal" :disabled="!isOwner" data-testid="credit-auto-max" />
+            <small class="muted">{{ t('bf.p.auto_max_hint') }}</small></label>
           <button v-if="isOwner" class="btn primary" data-testid="credit-limits-save" @click="saveLimits">{{ t('sc.p.save') }}</button>
         </div>
       </aside>

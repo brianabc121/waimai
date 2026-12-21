@@ -1267,15 +1267,17 @@ const tenderKeys = computed(() => cashKeys(collect.value ?? 0, cashTable.value))
 // the member is found); with one, the balance pays first by default and the
 // rest at the door or counter. The customer's OK is the code texted to them
 // before the order exists; placed with it, the balance is taken in the same
-// step. Not yet read out: the order goes, marked 余额待确认.
+// step. Not yet read out: the order goes, marked 余额待确认. Or the customer
+// shows the balance pay code on their phone, or let the store use it without
+// a code up to a cap an order (第三批 §4.7, Q7, Q8).
 const phoneOk = ref(false)
 const bal = ref<DeskBalance | null>(null)
 const useBal = ref(false)
-const code = reactive({ id: 0, sentTo: '', digits: '', later: false, sending: false, error: '' })
+const code = reactive({ how: 'code' as 'code' | 'pay' | 'auto', id: 0, sentTo: '', digits: '', pay: '', later: false, sending: false, error: '' })
 let balFor = '', balTimer = 0
 function resetCredit() {
   bal.value = null; balFor = ''; useBal.value = false
-  Object.assign(code, { id: 0, sentTo: '', digits: '', later: false, sending: false, error: '' })
+  Object.assign(code, { how: 'code', id: 0, sentTo: '', digits: '', pay: '', later: false, sending: false, error: '' })
 }
 watch([() => f.phone, phoneOk, () => f.no], () => {
   clearTimeout(balTimer)
@@ -1288,6 +1290,7 @@ watch([() => f.phone, phoneOk, () => f.no], () => {
       if (f.phone.trim() !== p) return
       bal.value = b; balFor = p
       useBal.value = b.balance > 0 && !payChannel.value
+      code.how = b.auto_cap ? 'auto' : 'code'
     } catch { /* no balance shown */ }
   }, 400)
 })
@@ -1298,8 +1301,9 @@ const paySel = computed({
   set: (v: number) => { useBal.value = v === -1; payChannel.value = v === -1 ? 0 : v },
 })
 // what the balance pays as the order is placed, and what is left to collect
-const creditUse = computed(() => creditOn.value && total.value != null ? Math.min(bal.value!.balance, total.value) : 0)
-const creditNow = computed(() => code.later ? 0 : creditUse.value)
+const creditUse = computed(() => creditOn.value && total.value != null
+  ? Math.min(bal.value!.balance, total.value, code.how === 'auto' && bal.value!.auto_cap ? bal.value!.auto_cap : Infinity) : 0)
+const creditNow = computed(() => code.how === 'code' && code.later ? 0 : creditUse.value)
 const collect = computed(() => total.value != null ? total.value - creditNow.value : null)
 async function sendCode() {
   code.error = ''; code.sending = true
@@ -1313,6 +1317,8 @@ async function sendCode() {
 // what placing the order says of the balance, or null when the code is missing
 function creditBody(): Record<string, unknown> | null {
   if (!creditOn.value) return {}
+  if (code.how === 'auto') return { credit: { auto: true }, credit_expected: creditUse.value }
+  if (code.how === 'pay') return /^\d{6}$/.test(code.pay) ? { credit: { pay_code: code.pay }, credit_expected: creditUse.value } : null
   if (code.later) return { credit_later: true, credit: code.id ? { id: code.id } : null }
   if (!code.id || !/^\d{6}$/.test(code.digits)) return null
   return { credit: { id: code.id, code: code.digits }, credit_expected: creditUse.value }
@@ -1624,7 +1630,7 @@ const placing = ref(false)
 // answer it finds the order the first try made instead of making another.
 const placeKeys = stableKey(), addonKeys = stableKey()
 // text: what is copied for the customer; title: the new order's popup title
-const done = ref<{ order: Order; token: string; text: string; title?: string; pic?: Promise<Blob> } | null>(null)
+const done = ref<{ order: Order; token: string; text: string; title?: string; pic?: Promise<Blob>; note?: string } | null>(null)
 // placing stays on through a second try (sold anyway): the button is not
 // pressable again half way (review 5b80f72 F02-25)
 async function place() {
@@ -1641,10 +1647,10 @@ async function placeNew(): Promise<void> {
   try {
     // a discount, a payment taken now or the balance is checked against the amount the staff saw
     const credit = creditBody()
-    if (!credit) { code.error = t('bf.mo.need_code'); return }
+    if (!credit) { code.error = t(code.how === 'pay' ? 'bf.mo.need_pay' : 'bf.mo.need_code'); return }
     if ((adjust.value || payChannel.value || creditOn.value) && !await freshQuote()) return
     const body = { ...orderBody(), ...creditBody(), expected_total: adjust.value || payChannel.value || creditOn.value ? totals.value!.total : null }
-    const r = await post<{ order: Order; member: StoreMember; access_token: string }>(`${base}/staff-orders`, body,
+    const r = await post<{ order: Order; member: StoreMember; access_token: string; credit_note?: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
     tellPasted()
@@ -1653,7 +1659,8 @@ async function placeNew(): Promise<void> {
     const text = message(r.order, r.access_token)
     const pic = placedPicture(r.order, r.access_token)
     pic.catch(() => {}) // a picture that cannot be drawn: the words are copied
-    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order), pic }
+    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order), pic,
+      note: r.credit_note === 'CREDIT_NO_CONSENT' ? t('bf.mo.no_consent') : '' }
     // copied at once: the picture with its QR code, else the words as before
     // (a browser that copies a picture only inside a click); 复制告诉客户 copies it again
     if (await copyPicture(pic, '', false).catch(() => null)) flash(t('vo.pic.copied_qr'))
@@ -1930,7 +1937,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <div data-testid="mo-sum-credit"><dt>{{ t('bf.balance') }}</dt><dd class="summary-discount">−{{ m(creditNow) }}</dd></div>
                 <div data-testid="mo-sum-collect"><dt>{{ t(service === 'delivery' ? 'bf.mo.rider' : 'bf.mo.counter') }}</dt><dd>{{ m(collect ?? 0) }}</dd></div>
               </template>
-              <div v-else-if="creditOn && code.later && creditUse" data-testid="mo-sum-pending"><dt>{{ t('bf.pending', { s: '' }) }}</dt>
+              <div v-else-if="creditOn && code.how === 'code' && code.later && creditUse" data-testid="mo-sum-pending"><dt>{{ t('bf.pending', { s: '' }) }}</dt>
                 <dd>{{ m(creditUse) }}</dd></div>
             </dl>
             <dl class="summary-total">
@@ -2149,13 +2156,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               </div>
               <div v-if="creditOn" class="sec top" data-testid="mo-credit"><span class="k">{{ t('bf.mo.ok') }}</span>
                 <div class="grow credit-ok">
-                  <div class="row wrap">
+                  <select v-model="code.how" class="inp" data-testid="mo-credit-how" autocomplete="off" :aria-label="t('bf.mo.ok')">
+                    <option value="code">{{ t('bf.how.code') }}</option>
+                    <option value="pay">{{ t('bf.how.pay') }}</option>
+                    <option v-if="bal?.auto_cap" value="auto">{{ t('bf.how.auto', { s: m(bal.auto_cap) }) }}</option>
+                  </select>
+                  <div v-if="code.how === 'code'" class="row wrap">
                     <button class="btn small" type="button" data-testid="mo-credit-send" :disabled="code.sending || code.later" @click="sendCode">{{ t(code.id ? 'sc.r.resend' : 'sc.r.send') }}</button>
                     <input v-model="code.digits" class="inp credit-code" inputmode="numeric" maxlength="6" autocomplete="off" data-testid="mo-credit-code"
                       :placeholder="t('sc.r.code')" :aria-label="t('sc.r.code')" :disabled="code.later" />
                     <label class="small row"><input v-model="code.later" type="checkbox" autocomplete="off" data-testid="mo-credit-later" /> {{ t('bf.mo.later') }}</label>
                   </div>
-                  <div v-if="code.sentTo" class="muted small" data-testid="mo-credit-sent">{{ t('sc.r.sent', { p: code.sentTo }) }}</div>
+                  <div v-else-if="code.how === 'pay'" class="row wrap">
+                    <input v-model="code.pay" class="inp credit-code" inputmode="numeric" maxlength="6" autocomplete="off" data-testid="mo-credit-paycode"
+                      :placeholder="t('bf.how.pay_ph')" :aria-label="t('bf.how.pay_ph')" />
+                    <span class="muted small">{{ t('bf.how.pay_hint') }}</span>
+                  </div>
+                  <div v-else class="muted small" data-testid="mo-credit-auto">{{ t('bf.how.auto_line', { s: m(bal?.auto_cap ?? 0) }) }}</div>
+                  <div v-if="code.how === 'code' && code.sentTo" class="muted small" data-testid="mo-credit-sent">{{ t('sc.r.sent', { p: code.sentTo }) }}</div>
                   <div v-if="code.error" class="red small" role="alert" data-testid="mo-credit-error">{{ code.error }}</div>
                 </div>
               </div>
@@ -2313,6 +2331,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <!-- only the title, what the customer is told, and two buttons (brian 2026-12-20) -->
       <div class="modal" data-testid="mo-done">
         <h2>{{ done.title }}</h2>
+        <div v-if="done.note" class="banner warn small" data-testid="mo-done-note">{{ done.note }}</div>
         <!-- the link carries on after its label rather than starting a line of its own -->
         <div class="copytext" data-testid="mo-done-text">
           <div v-for="(l, i) in done.text.split('\n')" :key="i" :class="{ link: l.includes('://') }">{{ l }}</div>
