@@ -76,6 +76,8 @@ func (s *Server) customerAddonQuote(c *gin.Context) {
 		return
 	}
 	in.Lang = reqLang(c)
+	// the signed-in customer who placed the order sees their store balance (§4.3)
+	in.Customer = s.customerID(c)
 	q, err := s.App.CustomerAddonQuote(c, c.Param("token"), in)
 	reply(c, q, err)
 }
@@ -86,6 +88,7 @@ func (s *Server) customerAddon(c *gin.Context) {
 		return
 	}
 	in.Lang = reqLang(c)
+	in.Customer = s.customerID(c)
 	o, err := s.App.CustomerAddon(c, c.Param("token"), c.GetHeader("Idempotency-Key"), in)
 	s.customerPage(c, o, err)
 }

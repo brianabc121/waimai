@@ -31,8 +31,13 @@ type CreditVerify struct {
 type CreditCodeSent struct {
 	ID    int64  `json:"id"`
 	Phone string `json:"phone"` // masked
-	// Balance is what the customer holds at the store (spend only).
-	Balance int64 `json:"balance"`
+	// Balance is what the customer holds at the store (spend only), Bonus
+	// the part of it that is stored-value bonus; Chain the chain whose
+	// stores all take it, when the balance is its shared wallet
+	// (docs/BALANCE_FIRST_DESIGN.md §4.1, §4.8).
+	Balance int64        `json:"balance"`
+	Bonus   int64        `json:"bonus"`
+	Chain   *ChainWallet `json:"chain,omitempty"`
 	// DevCode is the code itself, only with OTP_DEV_ECHO (development).
 	DevCode string `json:"dev_code,omitempty"`
 }
@@ -148,13 +153,16 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 		}
 		if purpose == "spend" {
 			// what the order can be paid with: the refund balance and the
-			// stored value, as spending counts them (storeCreditOf)
-			bal, err := storeCreditOf(ctx, tx, oc.BranchID, phone, oc.Currency)
+			// stored value, as spending counts them (storeCreditParts)
+			bal, bonus, err := storeCreditParts(ctx, tx, oc.BranchID, phone, oc.Currency)
 			if err != nil {
 				return err
 			}
-			if out.Balance = bal; out.Balance <= 0 {
+			if out.Balance, out.Bonus = bal, bonus; out.Balance <= 0 {
 				return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
+			}
+			if out.Chain, err = chainWalletOf(ctx, tx, oc.BranchID); err != nil {
+				return err
 			}
 		}
 		// the store's and the number's limits, over all the store's orders
@@ -274,6 +282,10 @@ func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVeri
 			return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.credit_used", map[string]any{"amount": used}); err != nil {
+			return err
+		}
+		// the store used the balance on the customer's word: they hear of it (Q11)
+		if err := tellCreditSpent(ctx, tx, o.ID, cust, used); err != nil {
 			return err
 		}
 		if err := idemSave(ctx, tx, scope, idemKey, true); err != nil {

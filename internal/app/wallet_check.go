@@ -123,7 +123,72 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	if posted+postedP+postedB != toCredit {
 		fail("W7 refunds say %d went into balances, the books %d", toCredit, posted+postedP+postedB)
 	}
+	bad = append(bad, checkOrderPayer(ctx, q, orderID)...)
 	return append(bad, checkOrderPacks(ctx, q, orderID)...)
+}
+
+// checkOrderPayer checks who paid an order from a balance
+// (docs/BALANCE_FIRST_DESIGN.md §8.1): one customer's balance pays it, the
+// one the order names (W58), and what a customer paid on their own took
+// only their own balance, at a table only while it was open and they were
+// its guest (W57).
+func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	var paid int64
+	var payer *int64
+	if err := q.QueryRow(ctx, `SELECT credit_paid, credit_customer_id FROM orders WHERE id=$1`, orderID).
+		Scan(&paid, &payer); err != nil {
+		return []string{"W58 read: " + err.Error()}
+	}
+	// W58 the order names its payer while a balance pays any of it, and
+	// what each customer's balance still pays of it is nothing but the payer's
+	if (paid > 0) != (payer != nil) {
+		fail("W58 the balance paid %d, the order names payer %v", paid, payer)
+	}
+	rows, err := q.Query(ctx, `SELECT w.customer_id, -sum(p.amount) FROM wallet_journals j
+		JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+		WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend', 'return', 'stored_return')
+			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus')
+		GROUP BY w.customer_id`, orderID)
+	if err != nil {
+		return append(bad, "W58 read: "+err.Error())
+	}
+	type net struct{ cust, amount int64 }
+	nets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (net, error) {
+		var x net
+		return x, r.Scan(&x.cust, &x.amount)
+	})
+	if err != nil {
+		return append(bad, "W58 read: "+err.Error())
+	}
+	for _, x := range nets {
+		if x.amount != 0 && (payer == nil || x.cust != *payer) {
+			fail("W58 customer %d's balance pays %d of the order, its payer is %v", x.cust, x.amount, payer)
+		}
+	}
+	// W57 a customer's own payment takes their own balance; at a table, while
+	// it is open and they are its guest
+	var other, outside int
+	if err := q.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
+			JOIN wallet_accounts w ON w.id = p.account_id
+			WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type = 'customer'
+				AND w.customer_id IS NOT NULL AND w.customer_id IS DISTINCT FROM j.actor_id),
+		(SELECT count(*) FROM wallet_journals j JOIN dining_sessions s ON s.order_id = j.order_id
+			WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type = 'customer'
+				AND (j.created_at < s.opened_at OR j.created_at > COALESCE(s.closed_at, 'infinity')
+					OR NOT EXISTS (SELECT 1 FROM table_guests g WHERE g.session_id = s.id AND g.customer_id = j.actor_id
+						AND g.first_at <= j.created_at)))`, orderID).Scan(&other, &outside); err != nil {
+		return append(bad, "W57 read: "+err.Error())
+	}
+	if other > 0 {
+		fail("W57 %d postings of a customer's own payment took another customer's balance", other)
+	}
+	if outside > 0 {
+		fail("W57 %d payments from a phone at a table that was not open, or by someone not at it", outside)
+	}
+	return bad
 }
 
 // CheckWallet checks the whole books (docs/BALANCE_CHECK.md §3): every

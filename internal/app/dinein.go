@@ -603,9 +603,15 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		}
 		var batchID int64
 		var seq int
-		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq, source, round_tags, placed_by)
-			VALUES ($1, (SELECT COALESCE(max(seq), 0) + 1 FROM order_batches WHERE order_id=$1), $2, $3, $4)
-			RETURNING id, seq`, s.OrderID, source, roundTags, placedBy).Scan(&batchID, &seq); err != nil {
+		// a round from a signed-in phone says whose it was: the store's
+		// checkout panel knows the customer by it, and they are a guest of
+		// the table (docs/BALANCE_FIRST_DESIGN.md §4.4, §4.5)
+		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq, source, round_tags, placed_by, customer_id)
+			VALUES ($1, (SELECT COALESCE(max(seq), 0) + 1 FROM order_batches WHERE order_id=$1), $2, $3, $4, $5)
+			RETURNING id, seq`, s.OrderID, source, roundTags, placedBy, nullID(in.Customer)).Scan(&batchID, &seq); err != nil {
+			return err
+		}
+		if err := addTableGuest(ctx, tx, s.ID, in.Customer); err != nil {
 			return err
 		}
 		// A table counts as self-ordered when its first round came from the

@@ -580,6 +580,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/table-devices/pair", s.limit(s.loginLimit), s.pairDevice)
 	api.GET("/table-sessions/current", s.currentTable)
 	api.POST("/table-sessions/current/batches", s.limit(s.tableLimit), s.guestBatch)
+	api.POST("/table-sessions/current/credit", s.limit(s.tableLimit), s.tableCredit)
 	api.GET("/table-sessions/current/events", s.tableEvents)
 
 	// auth
