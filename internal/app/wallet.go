@@ -649,17 +649,48 @@ func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, 
 	return nil
 }
 
-// storeCreditOf is what the customer with this phone can spend at the store.
-func storeCreditOf(ctx context.Context, q Querier, branchID int64, phone, currency string) (int64, error) {
-	if phone == "" {
-		return 0, nil
+// tellCreditSpent tells a customer that the store paid an order from their
+// balance on their word (a texted code): how much, what is left, and where
+// to say it was not them (docs/BALANCE_FIRST_DESIGN.md §4.1, Q11). What a
+// customer paid on their own page they saw there, and is not told again.
+func tellCreditSpent(ctx context.Context, tx pgx.Tx, orderID, customerID, amount int64) error {
+	var branchID int64
+	var storeName, publicNo, currency string
+	if err := tx.QueryRow(ctx, `SELECT o.branch_id, COALESCE(NULLIF(o.brand_name, ''), b.name), o.public_no, o.currency
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID).
+		Scan(&branchID, &storeName, &publicNo, &currency); err != nil {
+		return err
 	}
-	var bal int64
-	err := q.QueryRow(ctx, `SELECT COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id
+	var left int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0) FROM wallet_accounts w
+		WHERE w.customer_id=$2 AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND `+inBook("w", "$1")+`
+			AND w.currency=$3 AND NOT w.frozen`, branchID, customerID, currency).Scan(&left); err != nil {
+		return err
+	}
+	amt, rest := fmtMoney(amount, currency), fmtMoney(left, currency)
+	return tell(ctx, tx, customerID, Message{Kind: "wallet",
+		Title:   fmt.Sprintf("%s 用你的余额付了 %s", storeName, amt),
+		TitleEn: fmt.Sprintf("%s paid %s from your balance", storeName, amt),
+		Body:    fmt.Sprintf("订单 %s · 余额剩 %s。不是你本人用的？点这里联系平台客服", publicNo, rest),
+		BodyEn:  fmt.Sprintf("Order %s · %s left. Not you? Tap to tell our support", publicNo, rest),
+		Link:    "/me/support/chat", Key: "store_credit_spent",
+		Args: map[string]string{"store": storeName, "amount": amt, "no": publicNo, "left": rest}})
+}
+
+// storeCreditParts is what the customer with this phone can spend at the
+// store, and the part of it that is stored-value bonus (the rest, refund
+// balance and principal, is the cash part): the customer sees both, as on
+// their own balance page (docs/BALANCE_FIRST_DESIGN.md §4.1, Q10).
+func storeCreditParts(ctx context.Context, q Querier, branchID int64, phone, currency string) (total, bonus int64, err error) {
+	if phone == "" {
+		return 0, 0, nil
+	}
+	err = q.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0), COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0)
+		FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id
 		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND `+inBook("w", "$1")+` AND c.phone=$2
-			AND w.currency=$3 AND NOT w.frozen), 0)`,
-		branchID, phone, currency).Scan(&bal)
-	return bal, err
+			AND w.currency=$3 AND NOT w.frozen`,
+		branchID, phone, currency).Scan(&total, &bonus)
+	return total, bonus, err
 }
 
 // storedParts is a refund's share of stored value.

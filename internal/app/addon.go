@@ -132,6 +132,14 @@ type AddonQuote struct {
 	// PromoUp is set when the promotion takes off more than before.
 	PromoUp bool        `json:"promo_up"`
 	State   *AddonState `json:"state"`
+	// StoreCredit is what the signed-in customer who placed the order
+	// holds in their store balance (StoreCreditBonus of it bonus; CreditChain
+	// the chain whose stores all take it), and Credit what of Extra it would
+	// pay (docs/BALANCE_FIRST_DESIGN.md §4.3, Q6); 0 for anyone else.
+	StoreCredit      int64        `json:"store_credit"`
+	StoreCreditBonus int64        `json:"store_credit_bonus"`
+	Credit           int64        `json:"credit"`
+	CreditChain      *ChainWallet `json:"credit_chain,omitempty"`
 }
 
 // AddonInput is the dishes to add. Staff lines may repeat an option.
@@ -142,6 +150,13 @@ type AddonInput struct {
 	// means prices moved and the add-on is refused (QUOTE_CHANGED).
 	ExpectedTotal *int64 `json:"expected_total"`
 	Lang          string `json:"lang"`
+	// UseCredit pays what the add-on puts on the order from the store
+	// balance of the customer who placed it, signed in (Customer, set by the
+	// server); CreditExpected is the amount they saw (CREDIT_CHANGED when it
+	// is no longer; docs/BALANCE_FIRST_DESIGN.md §4.3).
+	UseCredit      bool   `json:"use_credit"`
+	CreditExpected *int64 `json:"credit_expected"`
+	Customer       int64  `json:"-"`
 }
 
 // StaffAddonInput is AddonInput as the order desk sends it.
@@ -401,6 +416,17 @@ func isCode(err error, code string) bool {
 	return errors.As(err, &e) && e.Code == code
 }
 
+// creditSkipped says a balance could not pay for a reason of the balance or
+// the order, not a fault: what it would have paid is paid as the rest is.
+func creditSkipped(err error) bool {
+	for _, c := range []string{"CREDIT_FROZEN", "CREDIT_OTHER_CUSTOMER", "CREDIT_AT_DOOR", "INVALID_STATE"} {
+		if isCode(err, c) {
+			return true
+		}
+	}
+	return false
+}
+
 // ---- the order desk ----
 
 func (a *App) addonOrder(ctx context.Context, q Querier, orderID int64) (*Branch, *lockedOrder, error) {
@@ -443,6 +469,48 @@ type StaffAddonResult struct {
 	Order       *Order `json:"order"`
 	Seq         int    `json:"seq"`
 	AccessToken string `json:"access_token"`
+}
+
+// addonCreditFor is what the store balance of the signed-in customer who
+// placed the order holds, and would pay of an add-on that puts extra on it
+// (the order then coming to total): as far as the balance and what is
+// still to pay go (docs/BALANCE_FIRST_DESIGN.md §4.3). Nobody else's
+// balance pays: another customer, or one whose balance an earlier payment
+// was not from, sees none.
+func addonCreditFor(ctx context.Context, q Querier, orderID, customerID, total, extra int64) (bal, bonus, credit int64, chain *ChainWallet, err error) {
+	if customerID == 0 {
+		return 0, 0, 0, nil, nil
+	}
+	var branchID, owner, payer, paid, prepaid int64
+	var currency, kind, phone string
+	if err = q.QueryRow(ctx, `SELECT o.branch_id, o.currency, o.order_type, COALESCE(o.customer_id, 0),
+			COALESCE(o.credit_customer_id, 0), o.credit_paid,
+			CASE WHEN o.payment_status = 'unpaid' AND o.service_type <> 'dine_in' THEN COALESCE(o.amount_received, 0) ELSE 0 END,
+			(SELECT c.phone FROM customers c WHERE c.id = $2)
+		FROM orders o WHERE o.id=$1`, orderID, customerID).Scan(&branchID, &currency, &kind, &owner, &payer, &paid, &prepaid, &phone); err != nil {
+		return 0, 0, 0, nil, err
+	}
+	if owner != customerID || (payer != 0 && payer != customerID) || kind == TypePlatform {
+		return 0, 0, 0, nil, nil
+	}
+	if bal, bonus, err = storeCreditParts(ctx, q, branchID, phone, currency); err != nil {
+		return 0, 0, 0, nil, err
+	}
+	if chain, err = chainWalletOf(ctx, q, branchID); err != nil {
+		return 0, 0, 0, nil, err
+	}
+	return bal, bonus, max(0, min(bal, extra, total-paid-prepaid)), chain, nil
+}
+
+// addonCredit pays what an add-on put on the order (extra) from the store
+// balance of the customer who asked for it: their own word, so no code
+// (docs/BALANCE_FIRST_DESIGN.md §4.3, Q6). useCredit keeps it within what is
+// still to pay.
+func addonCredit(ctx context.Context, tx pgx.Tx, orderID, customerID, extra int64) (int64, error) {
+	if customerID == 0 || extra <= 0 {
+		return 0, nil
+	}
+	return useCredit(ctx, tx, orderID, customerID, extra, Actor{Type: "customer", ID: customerID})
 }
 
 func quoteChanged(total int64) error {
@@ -505,6 +573,25 @@ func (a *App) placeAddon(ctx context.Context, orderID int64, source, idemKey str
 		if in.ExpectedTotal != nil && *in.ExpectedTotal != q.After.Total {
 			return quoteChanged(q.After.Total)
 		}
+		// the customer pays the add-on from their store balance (§4.3)
+		useBal := customer && in.UseCredit
+		var credit int64
+		if useBal {
+			if in.Customer == 0 {
+				return Err(http.StatusForbidden, "PHONE_NOT_VERIFIED", "verify your phone number first")
+			}
+			if _, _, credit, _, err = addonCreditFor(ctx, tx, o.ID, in.Customer, q.After.Total, q.Extra); err != nil {
+				return err
+			}
+			if in.CreditExpected != nil && *in.CreditExpected != credit {
+				return ErrD(http.StatusConflict, "CREDIT_CHANGED", "your store balance changed, please confirm again",
+					map[string]any{"credit": credit})
+			}
+		}
+		var batchCustomer int64
+		if customer {
+			batchCustomer = in.Customer
+		}
 		status := "accepted"
 		var pending []byte
 		var expires *time.Time
@@ -516,9 +603,11 @@ func (a *App) placeAddon(ctx context.Context, orderID int64, source, idemKey str
 		}
 		var batchID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq, source, round_tags, placed_by, status,
-			pending_lines, total_before, total_after, expires_at)
-			VALUES ($1, (SELECT COALESCE(max(seq), 0) + 1 FROM order_batches WHERE order_id=$1), $2, $3, $4, $5, $6, $7, $8, $9)
-			RETURNING id, seq`, o.ID, source, tags, placedBy, status, pending, o.Total, q.After.Total, expires).
+			pending_lines, total_before, total_after, expires_at, customer_id, use_credit)
+			VALUES ($1, (SELECT COALESCE(max(seq), 0) + 1 FROM order_batches WHERE order_id=$1), $2, $3, $4, $5, $6, $7, $8, $9,
+				$10, $11)
+			RETURNING id, seq`, o.ID, source, tags, placedBy, status, pending, o.Total, q.After.Total, expires,
+			nullID(batchCustomer), useBal && credit > 0).
 			Scan(&batchID, &rec.Seq); err != nil {
 			return err
 		}
@@ -534,8 +623,19 @@ func (a *App) placeAddon(ctx context.Context, orderID int64, source, idemKey str
 				return err
 			}
 		} else {
-			if _, err := a.applyAddon(ctx, tx, b, o, batchID, q.Lines, actor); err != nil {
+			t, err := a.applyAddon(ctx, tx, b, o, batchID, q.Lines, actor)
+			if err != nil {
 				return err
+			}
+			if useBal && credit > 0 {
+				used, err := addonCredit(ctx, tx, o.ID, in.Customer, t.Total-o.Total)
+				if err != nil {
+					return err
+				}
+				if used != credit {
+					return ErrD(http.StatusConflict, "CREDIT_CHANGED", "your store balance changed, please confirm again",
+						map[string]any{"credit": used})
+				}
 			}
 			if !customer {
 				if err := a.notifyCustomer(ctx, tx, o.ID, "appended"); err != nil {
@@ -576,7 +676,15 @@ func (a *App) CustomerAddonQuote(ctx context.Context, token string, in AddonInpu
 	for i := range in.Items {
 		in.Items[i].repeat = false
 	}
-	return quoteAddon(ctx, a.DB, a.forCustomer(b), o, in, true)
+	q, err := quoteAddon(ctx, a.DB, a.forCustomer(b), o, in, true)
+	if err != nil {
+		return nil, err
+	}
+	if q.StoreCredit, q.StoreCreditBonus, q.Credit, q.CreditChain, err = addonCreditFor(ctx, a.DB, id, in.Customer,
+		q.After.Total, q.Extra); err != nil {
+		return nil, err
+	}
+	return q, nil
 }
 
 // CustomerAddon sends the customer's add-on. On an accepted order it waits
@@ -634,14 +742,18 @@ func (a *App) CancelCustomerAddon(ctx context.Context, token string, seq int) (*
 type pendingBatch struct {
 	ID    int64
 	Lines []QuoteLine
+	// UseCredit: the customer (Customer) pays it from their store balance
+	UseCredit bool
+	Customer  int64
 }
 
 func lockPendingBatch(ctx context.Context, tx pgx.Tx, orderID int64, seq int) (*pendingBatch, error) {
 	var pb pendingBatch
 	var raw []byte
 	var status string
-	err := tx.QueryRow(ctx, `SELECT id, status, pending_lines FROM order_batches WHERE order_id=$1 AND seq=$2 FOR UPDATE`,
-		orderID, seq).Scan(&pb.ID, &status, &raw)
+	err := tx.QueryRow(ctx, `SELECT id, status, pending_lines, use_credit, COALESCE(customer_id, 0)
+		FROM order_batches WHERE order_id=$1 AND seq=$2 FOR UPDATE`,
+		orderID, seq).Scan(&pb.ID, &status, &raw, &pb.UseCredit, &pb.Customer)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -674,8 +786,17 @@ func (a *App) AcceptAddon(ctx context.Context, orderID int64, seq int, actor Act
 			decided_at=now(), created_at=now() WHERE id=$1`, pb.ID, nullID(actor.ID)); err != nil {
 			return err
 		}
-		if _, err := a.applyAddon(ctx, tx, b, o, pb.ID, pb.Lines, actor); err != nil {
+		t, err := a.applyAddon(ctx, tx, b, o, pb.ID, pb.Lines, actor)
+		if err != nil {
 			return err
+		}
+		// the customer chose to pay it from their store balance: it pays now
+		// what it can (§4.3); a balance frozen or used up meanwhile leaves the
+		// rest to be paid as the order is
+		if pb.UseCredit {
+			if _, err := addonCredit(ctx, tx, o.ID, pb.Customer, t.Total-o.Total); err != nil && !creditSkipped(err) {
+				return err
+			}
 		}
 		return a.notifyCustomer(ctx, tx, o.ID, "addon_accepted")
 	})

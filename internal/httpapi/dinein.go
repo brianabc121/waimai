@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -333,7 +335,59 @@ func (s *Server) currentTable(c *gin.Context) {
 		}
 		guestView(bill)
 	}
-	c.JSON(200, gin.H{"access": acc, "bill": bill})
+	// a phone, not the table's tablet, sees its own store balance
+	// (docs/BALANCE_FIRST_DESIGN.md §4.4): who is signed in on it, what
+	// they hold, what the bill already paid from a balance
+	var credit *app.TableCredit
+	if acc.Mode == "qr" && acc.SessionID != 0 {
+		var err error
+		if credit, err = s.App.TableCredit(c, acc.SessionID, s.customerID(c)); err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	c.JSON(200, gin.H{"access": acc, "bill": bill, "credit": credit})
+}
+
+// tableCredit pays the bill from the store balance of the guest signed in
+// on the phone ("用余额买单", docs/BALANCE_FIRST_DESIGN.md §4.4): it needs
+// the sitting's table code (the cookie) and the guest's sign-in; never the
+// table's tablet, which is nobody's.
+func (s *Server) tableCredit(c *gin.Context) {
+	acc, ok := s.tableAccess(c)
+	if !ok {
+		return
+	}
+	if acc.Mode != "qr" {
+		fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "the table's tablet does not pay from a balance"))
+		return
+	}
+	if acc.SessionID == 0 {
+		fail(c, app.ErrSessionClosed)
+		return
+	}
+	cu, err := s.customer(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var in struct {
+		Expected int64 `json:"expected"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	bill, err := s.App.PayTableFromCredit(c, acc.SessionID, cu.ID, in.Expected, c.GetHeader("Idempotency-Key"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	credit, err := s.App.TableCredit(c, acc.SessionID, cu.ID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"bill": guestView(bill), "credit": credit})
 }
 
 func (s *Server) guestBatch(c *gin.Context) {

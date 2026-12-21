@@ -170,6 +170,9 @@ type Quote struct {
 	// (docs/REFUND_BALANCE_DESIGN.md §5.2). Neither changes the amount.
 	StoreCredit int64 `json:"store_credit"`
 	Credit      int64 `json:"credit"`
+	// StoreCreditBonus is the part of StoreCredit that is stored-value
+	// bonus; the rest is the cash part (docs/BALANCE_FIRST_DESIGN.md §4.1).
+	StoreCreditBonus int64 `json:"store_credit_bonus"`
 	// CreditChain: the balance is the chain's shared wallet, good at all its
 	// stores (CHAIN_DESIGN §9.2)
 	CreditChain *ChainWallet `json:"credit_chain,omitempty"`
@@ -608,7 +611,7 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 	if err != nil {
 		return nil, err
 	}
-	if quote.StoreCredit, err = storeCreditOf(ctx, a.DB, b.ID, phone, b.Currency); err != nil {
+	if quote.StoreCredit, quote.StoreCreditBonus, err = storeCreditParts(ctx, a.DB, b.ID, phone, b.Currency); err != nil {
 		return nil, err
 	}
 	quote.Credit = min(quote.StoreCredit, quote.Totals.Total)

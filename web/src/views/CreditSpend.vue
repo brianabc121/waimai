@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Paying an order the staff entered from the customer's store balance
 // (docs/REFUND_BALANCE_DESIGN.md §5.3): the customer is texted a code and
-// reads it out; only then is their balance used.
+// reads it out; only then is their balance used. The balance is shown as
+// cash and bonus, and where it is good (docs/BALANCE_FIRST_DESIGN.md §4.8).
 import { reactive, ref } from 'vue'
 import { ApiError } from '../api'
 import { creditErr, requestCreditCode, spendCreditByCode } from '../credit'
@@ -10,12 +11,13 @@ import { isPhoneCheck } from '../phoneMsg'
 import { stableKey } from '../retry'
 import { storeCountry } from '../session'
 import '../voids'
+import '../balanceFirst'
 import type { Order } from '../types'
 import PhoneInput from './PhoneInput.vue'
 
 const props = defineProps<{ order: Order }>()
 const emit = defineEmits<{ (e: 'done', o: Order): void; (e: 'close'): void }>()
-const s = reactive({ phone: '', needPhone: !props.order.customer_phone, id: 0, sentTo: '', balance: 0, code: '', error: '', busy: false })
+const s = reactive({ phone: '', needPhone: !props.order.customer_phone, id: 0, sentTo: '', balance: 0, bonus: 0, chain: '', code: '', error: '', busy: false })
 
 // the number a code goes to when the order has none that takes a text (PhoneInput)
 const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
@@ -24,7 +26,7 @@ async function send() {
   if (s.needPhone && phoneBox.value && !phoneBox.value.check()) return
   try {
     const r = await requestCreditCode(props.order.id, 'spend', s.phone)
-    s.id = r.id; s.sentTo = r.phone; s.balance = r.balance; s.code = r.dev_code ?? ''
+    s.id = r.id; s.sentTo = r.phone; s.balance = r.balance; s.bonus = r.bonus ?? 0; s.chain = r.chain?.name ?? ''; s.code = r.dev_code ?? ''
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CREDIT_PHONE') s.needPhone = true
     if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) { phoneBox.value.showError(e.code, e.details); return }
@@ -53,7 +55,9 @@ async function go() {
     <div class="row"><button class="btn" data-testid="credit-spend-send" @click="send">{{ t(s.id ? 'sc.r.resend' : 'sc.r.send') }}</button>
       <span v-if="s.sentTo" class="small muted">{{ t('sc.r.sent', { p: s.sentTo }) }}</span></div>
     <template v-if="s.id">
-      <div class="small">{{ t('sc.s.balance', { s: money(s.balance, order.currency) }) }}</div>
+      <div class="small" data-testid="credit-spend-balance">{{ s.chain ? t('sc.s.balance_chain', { chain: s.chain, s: money(s.balance, order.currency) })
+        : t('sc.s.balance', { s: money(s.balance, order.currency) }) }}
+        <span class="muted">（{{ t('bf.parts', { cash: money(s.balance - s.bonus, order.currency), bonus: money(s.bonus, order.currency) }) }}）</span></div>
       <label class="field"><span>{{ t('sc.r.code') }}</span><input v-model="s.code" inputmode="numeric" maxlength="6" data-testid="credit-spend-code" /></label>
     </template>
     <div v-if="s.error" class="banner bad small">{{ s.error }}</div>

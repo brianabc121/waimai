@@ -1,5 +1,7 @@
 import type { ParcelInfo, ParcelPoint } from './parcel'
 import type { HandoffOrder } from './handoffCheck'
+import type { ChainWallet } from './hqWallet'
+export type { ChainWallet }
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
   // the phone's extension, kept apart ("转 12")
@@ -585,7 +587,9 @@ export interface OrderBatch {
   lines?: QuoteLine[]
 }
 export interface AddonState { open: boolean; why?: '' | 'handed_off' | 'closed' | 'dine_in'; repack: boolean; customer_left: number; pending: boolean; confirm_minutes: number }
-export interface AddonQuote { currency: string; lines: QuoteLine[]; subtotal: number; before: Totals; after: Totals; extra: number; promo_up: boolean; state: AddonState }
+export interface AddonQuote { currency: string; lines: QuoteLine[]; subtotal: number; before: Totals; after: Totals; extra: number; promo_up: boolean; state: AddonState
+  // the signed-in customer who placed the order: their store balance (bonus of it), what of extra it would pay (docs/BALANCE_FIRST_DESIGN.md §4.3)
+  store_credit?: number; store_credit_bonus?: number; credit?: number; credit_chain?: ChainWallet }
 // a customer of one store, kept by the store (orders placed for a customer)
 export interface StoreMember {
   id: number; brand_id?: number; no: number; status: 'temp' | 'active'; phone: string; name: string; source: string; contact: string
@@ -618,13 +622,18 @@ export interface DinePresets { table_tags: string[] | null; round_tags: string[]
 // 常写的: what staff wrote by hand most on each item, by item id (GET …/dine-desk)
 export type UsualNotes = Record<number, { text: string; n: number }[]>
 export interface TableAccess { slug: string; store_name: string; table_name: string; mode: 'qr' | 'ipad' }
+// the store balance of the guest signed in on a phone at a table (docs/BALANCE_FIRST_DESIGN.md §4.4): what they hold
+// (bonus of it), what the bill paid from a balance, whether it was theirs (other: whose, masked), what is still to pay
+export interface TableCredit { signed_in: boolean; balance: number; bonus: number; chain?: ChainWallet; paid: number; mine: boolean; other?: string; due: number }
 export interface BatchLine { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[] }
 export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_color?: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
   delivery_discount?: number
   // the logged-in customer's balance at this store, and how much of it would pay this order
   store_credit?: number; credit?: number
+  // the part of store_credit that is stored-value bonus; the rest is cash (docs/BALANCE_FIRST_DESIGN.md §4.1)
+  store_credit_bonus?: number
   // the balance is a chain's shared wallet, good at all its stores (docs/CHAIN_DESIGN.md §9.2)
-  credit_chain?: { merchant_id: number; name: string; stores: number }
+  credit_chain?: ChainWallet
   coupons: AppliedCoupon[]; coupon_choices: CouponChoice[]
   dish_discounts?: { promotion_id: number; name: string; name_en: string; kind: string; amount: number }[]
   lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number; gift?: boolean; gift_value?: number }[] }

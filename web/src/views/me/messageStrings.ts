@@ -104,6 +104,9 @@ extend({
   'msg.pack_refunded': ['{store} 的次卡“{card}”已退，退你 {amount}', 'Your card "{card}" at {store} was given back: {amount} back to you'],
   'msg.comeback': ['{store}：距离上次{service}已经 {weeks} 周了，约下一次吧', '{store}: it has been {weeks} weeks since your last {service}. Book your next visit'],
   'msg.comeback.body': ['点这里看能约的时间。', 'Tap to see the times you can book.'],
+  // staff paid an order from the customer's balance (docs/BALANCE_FIRST_DESIGN.md Q11)
+  'msg.store_credit_spent': ['{store} 用你的余额付了 {amount}', '{store} paid {amount} from your balance'],
+  'msg.store_credit_spent.body': ['订单 {no} · 余额剩 {left}。不是你本人用的？点这里联系平台客服', 'Order {no} · {left} left. Not you? Tap to tell our support'],
   'msg.store_credit_revoked': ['店铺余额 {amount} 已改为现金退款', '{amount} of your store balance was refunded in cash instead'],
   'msg.store_credit_revoked.body': ['商家已用现金退给你，这部分从店铺余额里扣回', 'The store paid it back in cash, so it came out of your store balance'],
   'msg.welcome_gift': ['新人礼：{amount}无门槛券已放入你的账户', 'Welcome gift: {amount} off your first orders'],

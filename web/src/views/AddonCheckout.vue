@@ -14,6 +14,7 @@ import { keeper } from '../keep'
 import { clearLines, moveCart, quoteItems, useCart } from '../cart'
 import { money, mn, pick, t } from '../i18n'
 import ItemRows from './ItemRows.vue'
+import BalanceRow from './BalanceRow.vue'
 import { savedRows } from '../itemRows'
 import { customerWords } from '../itemWords'
 import { addonErr } from '../addon'
@@ -28,6 +29,10 @@ const error = ref('')
 const busy = ref(false)
 const closed = ref(false)
 const slug = computed(() => order.value?.store?.slug ?? '')
+// the store balance pays what the add-on puts on the order first
+// (docs/BALANCE_FIRST_DESIGN.md §4.3, Q6); the customer can leave it out
+const useCredit = ref(true)
+const credit = computed(() => useCredit.value ? quote.value?.credit ?? 0 : 0)
 let cart: ReturnType<typeof useCart> | null = null
 
 async function requote() {
@@ -71,7 +76,8 @@ async function send() {
   busy.value = true; error.value = ''
   try {
     const items = quoteItems()
-    const body = { items, expected_total: quote.value.after.total }
+    const body = { items, expected_total: quote.value.after.total, use_credit: credit.value > 0,
+      credit_expected: credit.value > 0 ? credit.value : undefined }
     await post<Order>(`/customer/orders/${props.token}/append`, body, { 'Idempotency-Key': sendKeys.for({ items }) })
     sent()
   } catch (e) {
@@ -79,7 +85,7 @@ async function send() {
     closed.value = e instanceof ApiError && e.code === 'ADDON_CLOSED'
     // the new total first, then why it changed: requote() clears the
     // message as it starts (review 5b80f72 F01-5)
-    if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') await requote()
+    if (e instanceof ApiError && (e.code === 'QUOTE_CHANGED' || e.code === 'CREDIT_CHANGED')) await requote()
     if (!error.value) error.value = addonErr(e)
   } finally { busy.value = false }
 }
@@ -135,6 +141,9 @@ function newOrder() {
             <span>−{{ money(quote.after.discount, quote.currency) }}</span></div>
           <div class="ac-sep"></div>
           <div class="ac-row ac-total"><span>{{ t('ao.c.total_now') }}</span><span><s class="muted">{{ money(quote.before.total, quote.currency) }}</s> <b>{{ money(quote.after.total, quote.currency) }}</b></span></div>
+          <BalanceRow v-if="quote.store_credit" v-model="useCredit" class="ac-credit" :balance="quote.store_credit" :bonus="quote.store_credit_bonus ?? 0"
+            :chain="quote.credit_chain" :off="quote.credit ?? 0" :currency="quote.currency" />
+          <div v-if="credit" class="ac-row" data-testid="addon-rest"><span>{{ t('bf.ao.rest') }}</span><b>{{ money(Math.max(0, quote.extra - credit), quote.currency) }}</b></div>
           <p class="muted small">{{ t('ao.c.no_coupon') }}</p>
           <p class="muted small">{{ waits ? t('ao.c.wait_note', { n: confirmMins }) : t('ao.c.wait_note0') }}</p>
         </div>
@@ -162,6 +171,7 @@ function newOrder() {
 .ac-line .item-rows { margin-block-start: 2px; }
 .ac-sep { border-top: 1px dashed var(--line); margin: 4px 0; }
 .ac-more { align-self: flex-start; }
+.ac-credit { margin: 6px 0 2px; }
 .ac-bar { position: fixed; inset-inline: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -2px 10px rgba(0,0,0,.08); }
 /* the button is as wide as the cards above it: the phone column is 520 wide
    (640 on an iPad held upright), less the page's 12 on each side */

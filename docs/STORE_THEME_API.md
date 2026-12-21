@@ -1,6 +1,6 @@
 # 店铺模板接口规范（模板接口 v1）· v1.1
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）；第三批上 PR #563 加了测试店、`make theme-lab` 和渲染测试，`make theme-check` 四关一起跑（第 9 节，方案第 17.10 节）；第三批中上 PR #564 加了版本号检查 MB14（第 10 节，方案第 17.11 节）；第四批下 SDK 升到 1.1：活动加每天时段 `daily`、桌台的购物车卡片放商品旁边（4.1、4.5、5、10 节，方案第 17.17 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）；第三批上 PR #563 加了测试店、`make theme-lab` 和渲染测试，`make theme-check` 四关一起跑（第 9 节，方案第 17.10 节）；第三批中上 PR #564 加了版本号检查 MB14（第 10 节，方案第 17.11 节）；第四批下 SDK 升到 1.1：活动加每天时段 `daily`、桌台的购物车卡片放商品旁边（4.1、4.5、5、10 节，方案第 17.17 节）；2026-12-22 `<HmBill>` 在扫码的手机上自带“用余额买单”（[BALANCE_FIRST_DESIGN.md](BALANCE_FIRST_DESIGN.md) 第 4.4 节，模板不用改，SDK 接口不变）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
 > 还没做：颜色设置 `color`
 
@@ -134,7 +134,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `<HmImg :src :alt ratio? eager?>` | 必用 | 图片：懒加载、坏图兜底；`ratio` 宽高比（`"4/3"`、`"1"`）；首屏那张写 `eager`；只做装饰的 `alt=""` |
 | `<HmReportLink/>` | 必用（外卖） | 举报入口（放页脚或商家信息里） |
 | `<HmSkipLink to/>` | 必用（外卖） | “跳到商品”，键盘第一下到它；`to` 是商品区的 `id` |
-| `<HmBill/>` | 必用（扫码、平板） | 这桌已点的：每一轮、厨房做到哪、合计、“到前台结账”；一般放在 `useTable().view === 'bill'` 的地方。自带 `data-hm="bill"` |
+| `<HmBill/>` | 必用（扫码、平板） | 这桌已点的：每一轮、厨房做到哪、合计、“到前台结账”；扫码的手机上还有顾客自己的店铺余额和“用余额买单”（没登录写“登录后可以用店铺余额买单”，平板不显示；平台画，模板不用管）。一般放在 `useTable().view === 'bill'` 的地方。自带 `data-hm="bill"` |
 | `<HmAdd :item/>` | 推荐 | 加号和加减器（自带 `data-hm="add"`，有规格的是“选规格”）；自己画也行，要调 `cart.add` 并带 `data-hm="add"` |
 | `<HmDealTag :item/>` | 推荐 | 商品的活动标签（8 折、第二件半价、买一送一、限购 2 件），没有就不显示 |
 | `<HmAccountMenu/>` | 推荐 | 账号菜单（我的、订单、地址、退出）；模板放一个账号按钮调 `login()`，菜单放按钮下面 |
@@ -432,7 +432,8 @@ web/src/themes/<key>/
 |---|---|---|---|
 | `GET /stores/{slug}` | 必用 | `useStore` `useCatalog` `useDeals` `useMedia` `useFeed` `useStoredOffer` `useSettings` `useTokens` | 参数 `?lang` `?brand` `?service=dine_in` `?try` `?channel=delivery\|qr\|ipad` `?preview`；`branch` 只给顾客字段，带 `logo`、`cover`、`theme`（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.1 节）；`theme.tokens` 是配色方案加店主改的；带店主的预览链接 `?preview=` 时 `theme` 换成预览的样子、`preview` 是 `on`（链接过期或不是这家店这个渠道的是 `expired`，`theme` 照旧），外壳负责标“预览”；`theme.sections` 是店主的区块（`{id, type, off, settings}`），`theme.texts_tr` 是店主写的字在顾客语言里的译文（键是整页设置 `<id>` 或区块的 `<区块 id>.<设置 id>`，没有译文就没有这个键） |
 | `GET /images/{token}`、`/media/{token}`、`/media/{token}/poster` | 必用 | `<HmImg>` `<HmMedia>` | 图片、视频、视频封面 |
-| `GET /table-sessions/current`、`…/events` | 必用（扫码、平板） | `useTable` `<HmBill>` | 桌台、已点、厨房进度（外壳 `TableShell` 读，实时推送） |
+| `GET /table-sessions/current`、`…/events` | 必用（扫码、平板） | `useTable` `<HmBill>` | 桌台、已点、厨房进度（外壳 `TableShell` 读，实时推送）；扫码的手机还有 `credit`（顾客自己的店铺余额） |
+| `POST /table-sessions/current/credit` | 必用（扫码） | `<HmBill>` | 用余额买单：要顾客登录和这桌的扫码凭证、带 `Idempotency-Key` 和看到的金额 `expected`，返回 `{bill, credit}`（外壳 `TableShell` 调） |
 | `GET /stores/{slug}/reviews?filter&offset` | 推荐 | `<HmReviews>` | 返回 `{summary, reviews, more}` |
 | `GET /stores/{slug}/coupons` | 推荐 | `<HmCoupons>` | 返回 `{coupons}` |
 | `POST /stores/{slug}/coupons/{id}/claim` | 推荐 | `<HmCoupons>` | 要登录 |

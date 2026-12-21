@@ -211,8 +211,9 @@ func (a *App) HQArchiveItems(ctx context.Context, s *HQScope, by *User, itemIDs 
 		if n != len(ids) {
 			return ErrNotFound
 		}
-		if err := rowsEach(ctx, tx, `UPDATE hq_items SET archived=true, changed_at=now(), updated_by=$3
-			WHERE merchant_id=$1 AND id = ANY($2) AND NOT archived RETURNING id, name`, []any{s.MerchantID, ids, by.ID},
+		// in the order the goods were made: UPDATE … RETURNING keeps no order
+		if err := rowsEach(ctx, tx, `WITH done AS (UPDATE hq_items SET archived=true, changed_at=now(), updated_by=$3
+			WHERE merchant_id=$1 AND id = ANY($2) AND NOT archived RETURNING id, name) SELECT id, name FROM done ORDER BY id`, []any{s.MerchantID, ids, by.ID},
 			func(r pgx.Rows) error {
 				var id int64
 				var name string
