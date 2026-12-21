@@ -106,7 +106,7 @@
 
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
-| [ITEM_EDITOR_DESIGN.md](ITEM_EDITOR_DESIGN.md) | 商家商品编辑弹窗（基本信息、销售与制作、规格与选项、库存与手册） | **已落实** | — | 桌面宽弹窗、手机全屏，底栏固定，跨标签校验定位字段。 |
+| [ITEM_EDITOR_DESIGN.md](ITEM_EDITOR_DESIGN.md) | 商家商品编辑弹窗（基本信息、销售与制作、规格与选项、库存与手册） | **已落实** | #575 | 桌面宽弹窗、手机全屏，底栏固定，跨标签校验定位字段。 |
 | [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md) | 商品选项模板（加料、口味、规格、整单备注合成商家自己起名的模板；每个商品自带“商品备注”） | **已落实** | #266、#270、#271 | 后来改过：4.4 节购物车、结算、订单详情、后厨屏、小票的写法换成外卖下单表格的统一写法（brian 2026-12-19，#519），不再分红/金标签；登录顾客的商品备注（商品弹框、购物车）和结算页订单备注下面多了“我常写的”（[NOTE_MEMORY_DESIGN.md](NOTE_MEMORY_DESIGN.md)，PR #530） |
 | [archive/NOTE_TEMPLATE_DESIGN.md](archive/NOTE_TEMPLATE_DESIGN.md) | 商品口味备注模板（少糖、去冰） | **已废弃** | #101、#102（2026-12-02 换掉） | 后来改过：整套换成 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；同时期的“加料模板”（PR #119、#124，没有单独文档）也一起换掉了 |
 | [MENU_IMAGE_IMPORT_DESIGN.md](MENU_IMAGE_IMPORT_DESIGN.md) | 批量导入（Excel）和图片识别导入（上传价目表图片、识别、商家确认、可撤销） | **已落实** | #172、#175 | 还没做：真模型没实测，等填好模型中转站密钥后试 |
