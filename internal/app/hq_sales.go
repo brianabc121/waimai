@@ -320,7 +320,8 @@ type goodSold struct {
 }
 
 // goodsSold is the lines of a store's orders paid in the period (the
-// takings page's orders; parcels have no goods), lines given back and
+// takings page's orders; parcels have no goods; a failed delivery closed
+// sold none, only what the store kept of it is takings), lines given back and
 // gifts left out, each at what it brought in: its net after the store's
 // discounts, less its tax when prices include tax, less its share of the
 // round-off (pricing.StaffBases, the same as the margin report and the
@@ -340,7 +341,7 @@ func goodsSold(ctx context.Context, q Querier, branchID int64, brands []int64, f
 			COALESCE(h.code, m.code, ''), COALESCE(h.name, m.name, i.name), i.qty, i.line_total - i.discount_share, i.tax_share
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN order_items i ON i.order_id = o.id
 			LEFT JOIN menu_items m ON m.id = i.item_id LEFT JOIN hq_items h ON h.id = m.hq_item_id
-		WHERE `+paidInPeriod+` AND o.kind <> 'parcel' AND ($5::text = '' OR `+hqChannelSQL+` = $5)
+		WHERE `+paidInPeriod+` AND `+liveSQL+` AND o.kind <> 'parcel' AND ($5::text = '' OR `+hqChannelSQL+` = $5)
 			AND i.prep_status <> 'cancelled' AND NOT i.is_gift
 		ORDER BY o.id, i.id`, []any{branchID, from, to, brands, channel}, func(r pgx.Rows) error {
 		var id, round, net, tax int64

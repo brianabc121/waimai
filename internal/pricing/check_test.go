@@ -424,6 +424,12 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"B-S62 C 余额付 100，跑腿先交 148.50", Input{
 			Lines: []Line{{Key: "c", Amount: 19950}}, Fees: Fees{Delivery: 4900}},
 			want{total: 24850, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// SB-S1–SB-S6 (docs/DELIVERY_FAIL_DESIGN.md §8.2): two pearl milk teas, 165.50 × 2 = 331.00, and the
+		// 49.00 of 马卡蒂 CBD: 380.00, however it was paid. Closing it after a failed delivery changes none of
+		// it (SB3, SB5): what is kept is worked out apart (TestPricingCheckFailKept).
+		{"SB-S1 两杯珍珠奶茶送失败，关闭前后应付不变", Input{
+			Lines: []Line{{Key: "tea", Amount: 33100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 38000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S8 (rule PS5, docs/DISPATCH_DESIGN.md §23): the platform, the rider and the link are typed, the fee
 		// left out: H 207.00 + 49.00 = 256.00 paid online costs the same with any courier, no fee or 60.00.
 		{"PS-S8 H 在线付清，交自己写的平台", Input{
@@ -1547,6 +1553,45 @@ func TestPricingCheckChangeFor(t *testing.T) {
 		change, guess := ChangeFor(c.due, c.tender, c.big)
 		if change != c.change || guess != c.guess {
 			t.Errorf("%s: %d, guess %v; hand-worked %d, %v", c.name, change, guess, c.change, c.guess)
+		}
+	}
+}
+
+// TestPricingCheckFailKept: what the store keeps of a failed delivery it
+// closes (docs/DELIVERY_FAIL_DESIGN.md §8, rule SB3, samples SB-S1–SB-S5),
+// hand-worked: kept out of what was paid in advance first, then out of the
+// balance; the balance gets the rest back at once, what was paid in advance
+// beyond kept goes back the way it came (P6).
+func TestPricingCheckFailKept(t *testing.T) {
+	for _, c := range []struct {
+		name                   string
+		kept, prepaid, credit  int64
+		kp, kc, back, overpaid int64
+		ok                     bool
+	}{
+		{"SB-S1 货到付款没收到钱：只能扣 0", 0, 0, 0, 0, 0, 0, 0, true},
+		{"SB-S1 货到付款没收到钱：扣 1 分不行", 1, 0, 0, 0, 0, 0, 0, false},
+		{"SB-S2 GCash 预付 380 扣 200", 20000, 38000, 0, 20000, 0, 0, 18000, true},
+		{"SB-S3 余额付 380 扣 100", 10000, 0, 38000, 0, 10000, 28000, 0, true},
+		{"SB-S4 余额 100 + GCash 280 扣 200：先扣预付", 20000, 28000, 10000, 20000, 0, 10000, 8000, true},
+		{"SB-S4 同一单扣 300：预付扣完再扣余额 20", 30000, 28000, 10000, 28000, 2000, 8000, 0, true},
+		{"SB-S4 同一单不退：全扣", 38000, 28000, 10000, 28000, 10000, 0, 0, true},
+		{"SB-S4 同一单扣 380.01：超过已收", 38001, 28000, 10000, 0, 0, 0, 0, false},
+		{"SB-S5 店里原因全退（扣 0）", 0, 38000, 0, 0, 0, 0, 38000, true},
+		{"扣配送费 49：GCash 预付 380", 4900, 38000, 0, 4900, 0, 0, 33100, true},
+		{"扣负数不行", -1, 38000, 0, 0, 0, 0, 0, false},
+	} {
+		kp, kc, ok := FailKept(c.kept, c.prepaid, c.credit)
+		if ok != c.ok {
+			t.Errorf("%s: ok %v, hand-worked %v", c.name, ok, c.ok)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if kp != c.kp || kc != c.kc || c.credit-kc != c.back || c.prepaid-kp != c.overpaid {
+			t.Errorf("%s: kept %d of what was paid in advance and %d of the balance, %d back into it, %d to give back; hand-worked %d, %d, %d, %d",
+				c.name, kp, kc, c.credit-kc, c.prepaid-kp, c.kp, c.kc, c.back, c.overpaid)
 		}
 	}
 }

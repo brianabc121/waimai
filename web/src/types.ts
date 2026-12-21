@@ -333,7 +333,11 @@ export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
 // without its last 3 digits, a salt and hash of them for a phone without signal, checked, printed
 export interface RiderCheck { no_head: string; print: string; checked: boolean; printed: boolean }
 // a customer's deliveries that failed through their fault in the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)
-export interface FailRecord { n: number; orders?: { public_no: string; created_at: string; code: string; reason: string; closed: boolean }[] }
+export interface FailRecord {
+  n: number
+  // closed ones: why (fail_<code> or the staff's words) and what the store kept (SB3)
+  orders?: { public_no: string; created_at: string; code: string; reason: string; closed: boolean; close_reason?: string; kept?: number; currency: string }[]
+}
 export interface DeliveryTask {
   id: number; rider_id: number; rider_name: string; rider_phone: string; assignment_version: number
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
@@ -389,6 +393,8 @@ export interface Order {
   // a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §4.2–§4.6): whose fault the store takes it to be, when the
   // customer asked for it again, the customer's failed deliveries of the last 30 days (the store's views)
   fail_fault?: '' | 'customer' | 'store'; redeliver_asked_at?: string | null; fail_record?: FailRecord
+  // what the store kept of what was paid when it closed a failed delivery (SB3)
+  fail_kept?: number
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)

@@ -23,6 +23,8 @@ type checkMove struct {
 	lineQty     int
 	lineGone    bool
 	orderClosed bool
+	// the order is a failed delivery closed (送失败损耗 may stand on it)
+	failClosed bool
 	// goods given for nothing: no purchase, the last price left alone
 	gift bool
 }
@@ -422,7 +424,7 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 		case m.kind == "sale_back":
 			// a portion that was made: back and out again as 退货损耗, the
 			// same quantity and amount (KC6)
-			if i+1 < len(ms) && ms[i+1].kind == "void_waste" {
+			if i+1 < len(ms) && (ms[i+1].kind == "void_waste" || ms[i+1].kind == "fail_waste") {
 				w := ms[i+1]
 				if w.qty != -m.qty || w.amt != -m.amt || strings.TrimPrefix(w.idem, "waste:") != strings.TrimPrefix(m.idem, "back:") {
 					fail("KC6 move %d: the waste %d / %d is not what came back %d / %d", w.id, w.qty, w.amt, m.qty, m.amt)
@@ -454,7 +456,8 @@ func checkOrderStock(ctx context.Context, q Querier, orderID int64) ([]string, e
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	rows, err := q.Query(ctx, `SELECT m.order_item_id, m.stock_item_id, m.kind, m.qty, m.amount, COALESCE(m.portions, 0), COALESCE(m.idem, ''),
-		oi.qty, oi.prep_status = 'cancelled', o.acceptance_status IN ('rejected', 'cancelled')
+		oi.qty, oi.prep_status = 'cancelled', o.acceptance_status IN ('rejected', 'cancelled'),
+		o.acceptance_status = 'cancelled' AND o.fail_fault <> ''
 		FROM stock_moves m JOIN order_items oi ON oi.id = m.order_item_id JOIN orders o ON o.id = m.order_id
 		WHERE m.order_id=$1 ORDER BY m.id`, orderID)
 	if err != nil {
@@ -472,7 +475,7 @@ func checkOrderStock(ctx context.Context, q Querier, orderID int64) ([]string, e
 	for rows.Next() {
 		var m checkMove
 		if err := rows.Scan(&m.line, &m.item, &m.kind, &m.qty, &m.amt, &m.portions, &m.idem, &m.lineQty, &m.lineGone,
-			&m.orderClosed); err != nil {
+			&m.orderClosed, &m.failClosed); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -493,7 +496,12 @@ func checkOrderStock(ctx context.Context, q Querier, orderID int64) ([]string, e
 			x.backAmt += m.amt
 			x.backs++
 			backs[strings.TrimPrefix(m.idem, "back:")] = [2]int64{m.qty, m.amt}
-		case "void_waste":
+		case "void_waste", "fail_waste":
+			// 退货损耗, 送失败损耗 (docs/DELIVERY_FAIL_DESIGN.md SB5): only a
+			// failed delivery closed wastes this way
+			if m.kind == "fail_waste" && !m.failClosed {
+				fail("KC6 line %d wasted stock item %d as a failed delivery, but the order is no failed delivery closed", m.line, m.item)
+			}
 			wastes = append(wastes, m)
 		}
 	}

@@ -228,7 +228,7 @@ export function scanned(items: StockItem[], code: string): { item: StockItem; un
   return null
 }
 
-export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss',
+export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'fail_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss',
   'waste', 'waste_back', 'receive_back', 'supplier_return', 'make_in', 'make_out', 'transfer_out', 'transfer_in'] as const
 
 // ---- counts (§10) ----
@@ -411,6 +411,7 @@ extend({
   'kc.mv.sale': ['销售出库', 'Sold'],
   'kc.mv.sale_back': ['销售冲回', 'Sale undone'],
   'kc.mv.void_waste': ['退货损耗', 'Returned, wasted'],
+  'kc.mv.fail_waste': ['送失败损耗', 'Failed delivery, wasted'],
   'kc.mv.adjust': ['调整', 'Adjusted'],
   'kc.mv.cost_adjust': ['成本补差', 'Cost made good'],
   'kc.mv.refill': ['每日补满', 'Daily refill'],
@@ -747,6 +748,8 @@ extend({
   'kc.ws.r.other': ['其他', 'Other'],
   'kc.ws.r.void': ['退货损耗', 'Returned after made'],
   'kc.ws.r.transit': ['途中损耗', 'Lost on the way'],
+  'kc.ws.r.fail_customer': ['送失败损耗（顾客原因）', 'Failed delivery (customer’s side)'],
+  'kc.ws.r.fail_store': ['送失败损耗（店里原因）', 'Failed delivery (store’s side)'],
   'kc.ws.mode.stock': ['库存品', 'Stock items'],
   'kc.ws.mode.item': ['商品（按配方展开）', 'Product (by its recipe)'],
   'kc.ws.pick_item': ['选商品', 'Choose a product'],

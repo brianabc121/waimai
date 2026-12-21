@@ -742,6 +742,11 @@ type orderCommand struct {
 	// (docs/DELIVERY_FAIL_DESIGN.md §4.1)
 	Code    string `json:"code"`
 	RiderID int64  `json:"rider_id"`
+	// closing a failed delivery (§4.4): whose fault, what is kept of what
+	// was paid, and what the dialog showed as paid
+	Fault      string `json:"fault"`
+	Kept       int64  `json:"kept"`
+	ExpectPaid *int64 `json:"expect_paid"`
 	// CheckDigits: handing a delivery to its rider, the last 3 digits on
 	// the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 	CheckDigits string `json:"check_digits"`
@@ -776,7 +781,7 @@ func kitchenView(o *app.Order) *app.Order {
 	o.Cash, o.Aftersale, o.MemberNo = nil, nil, nil
 	o.Totals = app.Totals{}
 	o.AmountReceived, o.PaymentNote, o.PayMethod, o.PayType, o.PayChannelID = nil, "", "", "", 0
-	o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Due = 0, 0, 0, 0
+	o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Due, o.FailKept = 0, 0, 0, 0, 0
 	o.PackPaid, o.PackPrincipalPaid, o.PackDiscountPaid, o.Tips = 0, 0, 0, nil
 	o.PayCheck, o.PayCheckNote, o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.AdjAt = "", "", "", "", "", nil
 	o.Discounts, o.Refunds, o.Refunded, o.RefundOpen = nil, nil, 0, false
@@ -1762,8 +1767,24 @@ func (s *Server) redeliverOrder(c *gin.Context) {
 
 func (s *Server) closeFailedOrder(c *gin.Context) {
 	s.orderCmd(c, pHandle, func(id int64, in orderCommand) (*app.Order, error) {
-		return s.App.CloseFailed(c, id, in.Reason, staffActor(c))
+		return s.App.CloseFailed(c, id, app.CloseFailInput{Code: in.Code, Reason: in.Reason, Fault: in.Fault, Kept: in.Kept,
+			ExpectPaid: in.ExpectPaid}, staffActor(c))
 	})
+}
+
+// failCloseQuote is what the close dialog of a failed delivery shows: what
+// was paid, the delivery fee, what of the stock goes out as waste.
+func (s *Server) failCloseQuote(c *gin.Context) {
+	id, ok := s.orderScope(c, pHandle)
+	if !ok {
+		return
+	}
+	q, err := s.App.FailCloseQuote(c, currentUser(c), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, q)
 }
 
 // ---- kitchen stations ----

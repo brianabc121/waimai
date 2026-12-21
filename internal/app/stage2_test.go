@@ -169,9 +169,9 @@ func TestFailedDelivery(t *testing.T) {
 	wantCode(t, err, "INVALID_STATE")
 
 	o = carry()
-	_, err = a.CloseFailed(ctx, o.ID, " ", s.staff)
+	_, err = a.CloseFailed(ctx, o.ID, app.CloseFailInput{Code: "other", Reason: " "}, s.staff)
 	wantCode(t, err, "VALIDATION")
-	o, err = a.CloseFailed(ctx, o.ID, "customer unreachable", s.staff)
+	o, err = a.CloseFailed(ctx, o.ID, app.CloseFailInput{Code: "unreachable"}, s.staff)
 	noErr(t, err)
 	if o.DisplayStatus != "cancelled" || o.PaymentStatus != "unpaid" || o.Cash != nil {
 		t.Fatalf("closed: %s %s %+v", o.DisplayStatus, o.PaymentStatus, o.Cash)

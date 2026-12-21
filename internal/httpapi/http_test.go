@@ -668,10 +668,22 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", map[string]any{"check_digits": tail})
 	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"code": "address", "reason": "wrong address"})
 	cashier.want(422, "VALIDATION", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": " "})
-	o = cashier.want(200, "", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": "customer unreachable"})
-	if o["acceptance_status"] != "cancelled" || o["payment_status"] != "unpaid" {
-		t.Fatalf("close: %v %v", o["acceptance_status"], o["payment_status"])
+	// the close dialog (§4.4): what was paid (nothing, cash at the door), the
+	// rider's reason and whose side it makes it; another store's sees nothing
+	q := cashier.want(200, "", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
+	if q["paid"] != float64(0) || q["code"] != "address" || q["fault"] != "customer" {
+		t.Fatalf("the close dialog: %v", q)
 	}
+	owner2.want(404, "NOT_FOUND", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
+	kitchen.want(403, "FORBIDDEN", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
+	cashier.want(422, "KEPT_OVER", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"code": "address", "kept": 100})
+	cashier.want(409, "AMOUNT_CHANGED", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"code": "address", "expect_paid": 100})
+	o = cashier.want(200, "", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"code": "unreachable", "expect_paid": 0})
+	if o["acceptance_status"] != "cancelled" || o["payment_status"] != "unpaid" || o["close_reason"] != "fail_unreachable" ||
+		o["fail_fault"] != "customer" {
+		t.Fatalf("close: %v %v %v %v", o["acceptance_status"], o["payment_status"], o["close_reason"], o["fail_fault"])
+	}
+	cashier.want(409, "INVALID_STATE", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
 }
 
 func TestPromotionsOverHTTP(t *testing.T) {

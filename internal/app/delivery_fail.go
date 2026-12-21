@@ -294,6 +294,11 @@ type FailRecordLine struct {
 	Code      string    `json:"code"`
 	Reason    string    `json:"reason"`
 	Closed    bool      `json:"closed"`
+	// closed: why it was closed (fail_<code> or the staff's words) and
+	// what the store kept of what was paid (SB3)
+	CloseReason string `json:"close_reason,omitempty"`
+	Kept        int64  `json:"kept,omitempty"`
+	Currency    string `json:"currency"`
 }
 
 // failMine picks the failed deliveries of a customer: by the merchant ($1),
@@ -345,7 +350,7 @@ func failRecords(ctx context.Context, q Querier, orders []*Order) error {
 // failRecordOf lists the failed deliveries of a customer by member or phone.
 func failRecordOf(ctx context.Context, q Querier, merchantID, memberID int64, phone string, except int64) (*FailRecord, error) {
 	rows, err := q.Query(ctx, `SELECT o.public_no, o.created_at, COALESCE(t.fail_code, ''), COALESCE(t.fail_reason, ''),
-			o.acceptance_status = 'cancelled'
+			o.acceptance_status = 'cancelled', COALESCE(o.close_reason, ''), o.fail_kept, o.currency
 		FROM orders o LEFT JOIN delivery_tasks t ON t.order_id = o.id
 		WHERE `+failMine+` ORDER BY o.created_at DESC LIMIT 20`, merchantID, memberID, phone, except)
 	if err != nil {
@@ -353,7 +358,7 @@ func failRecordOf(ctx context.Context, q Querier, merchantID, memberID int64, ph
 	}
 	lines, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (FailRecordLine, error) {
 		var l FailRecordLine
-		return l, r.Scan(&l.PublicNo, &l.CreatedAt, &l.Code, &l.Reason, &l.Closed)
+		return l, r.Scan(&l.PublicNo, &l.CreatedAt, &l.Code, &l.Reason, &l.Closed, &l.CloseReason, &l.Kept, &l.Currency)
 	})
 	if err != nil {
 		return nil, err
@@ -446,8 +451,9 @@ type orderPushJob struct {
 
 // orderPushEvents are the order's news that reach the phone at once, not
 // only the message box: the rider is at the door, it could not be
-// delivered.
-var orderPushEvents = []string{"rider_waiting", "delivery_failed"}
+// delivered, the store closed it and what happens to what was paid.
+var orderPushEvents = []string{"rider_waiting", "delivery_failed", "delivery_closed", "delivery_closed_back", "delivery_closed_kept",
+	"delivery_closed_all"}
 
 func (a *App) runOrderPush(ctx context.Context, p orderPushJob) error {
 	m := PushMessage{TitleKey: "sys.order." + p.Event, Args: p.Args, Body: p.Body, URL: p.URL, Tag: "order"}

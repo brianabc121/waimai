@@ -24,7 +24,7 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	var total, paid, spent, refunded, cashPart, cashOut, toCredit, posted, branch, acctBranch int64
 	var sp, sb, spentP, spentB, partP, partB, postedP, postedB int64
-	var packPaid int64
+	var packPaid, keptCredit int64
 	var status, currency, acctCurrency string
 	var others int
 	err := q.QueryRow(ctx, `SELECT o.total, o.credit_paid, o.stored_principal_paid, o.stored_bonus_paid,
@@ -60,10 +60,11 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 		(SELECT count(*) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 			JOIN wallet_accounts w ON w.id = p.account_id
 			WHERE j.order_id = o.id AND (j.branch_id <> o.branch_id OR w.currency <> o.currency
-				OR w.scope_id NOT IN (o.branch_id, -(SELECT ob.merchant_id FROM branches ob WHERE ob.id = o.branch_id)))), o.pack_paid
+				OR w.scope_id NOT IN (o.branch_id, -(SELECT ob.merchant_id FROM branches ob WHERE ob.id = o.branch_id)))), o.pack_paid,
+		o.fail_kept - LEAST(o.fail_kept, CASE WHEN `+prepaidSQL+` THEN GREATEST(0, o.amount_received - o.topup_cash) ELSE 0 END)
 		FROM orders o WHERE o.id = $1`, orderID).Scan(&total, &paid, &sp, &sb, &spentP, &spentB, &partP, &partB, &postedP, &postedB,
 		&status, &branch, &currency, &spent, &refunded,
-		&cashPart, &cashOut, &toCredit, &posted, &acctBranch, &acctCurrency, &others, &packPaid)
+		&cashPart, &cashOut, &toCredit, &posted, &acctBranch, &acctCurrency, &others, &packPaid, &keptCredit)
 	if err != nil {
 		return []string{"W read: " + err.Error()}
 	}
@@ -77,8 +78,11 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	if paid < 0 || paid+packPaid > total {
 		fail("W4 paid %d from the balance and %d with cards, total %d", paid, packPaid, total)
 	}
-	if (status == "rejected" || status == "cancelled") && paid != 0 {
-		fail("W4 closed order still paid %d from the balance", paid)
+	// ... but what the store kept of it, closing a failed delivery for the
+	// customer's fault: kept out of what was paid in advance first, the
+	// rest out of the balance (docs/DELIVERY_FAIL_DESIGN.md SB3, §8.3)
+	if (status == "rejected" || status == "cancelled") && paid != keptCredit {
+		fail("W4 closed order still paid %d from the balance, %d of it kept", paid, keptCredit)
 	}
 	if spent != paid-sp-sb {
 		fail("W4 the books took %d from the refund balance, the order says %d", spent, paid-sp-sb)

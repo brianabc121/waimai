@@ -424,13 +424,24 @@ func optionChoices(ctx context.Context, q Querier, ids []int64) (map[int64]int64
 	return out, rows.Err()
 }
 
+// wasteKind is how a void gives back what a line took: made already, as
+// 退货损耗; not made, back into stock.
+func wasteKind(made bool) string {
+	if made {
+		return "void_waste"
+	}
+	return ""
+}
+
 // stockGiveBack gives back k of the left portions of what a line took
 // (§7.1, KC4): in proportion to what it still holds out, at the amounts it
 // was taken at; the last of it takes all that is left. key names this
-// giving back (one void, a cancellation). wasted: the portions were made
-// (退货损耗), so they come back and go out again as waste at the same
-// quantity and amount, and the book does not change.
-func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, key string, wasted bool, actor Actor) error {
+// giving back (one void, a cancellation). waste: the portions were made, so
+// they come back and go out again as waste of that kind at the same
+// quantity and amount, and the book does not change: void_waste (退货损耗)
+// or fail_waste (送失败损耗, docs/DELIVERY_FAIL_DESIGN.md SB5); "" puts them
+// back into stock.
+func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, key, waste string, actor Actor) error {
 	rows, err := tx.Query(ctx, `SELECT branch_id, stock_item_id, max(order_id), -sum(qty), -sum(amount) FROM stock_moves
 		WHERE order_item_id=$1 AND kind IN ('sale', 'sale_back') GROUP BY branch_id, stock_item_id ORDER BY stock_item_id`, lineID)
 	if err != nil {
@@ -468,11 +479,11 @@ func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, ke
 		order, line := h.order, lineID
 		back := stockMove{branch: h.branch, item: h.item, kind: "sale_back", qty: q, amount: amt, orderID: &order, lineID: &line,
 			userID: user, idem: fmt.Sprintf("back:%s:%d", key, h.item)}
-		if wasted {
+		if waste != "" {
 			if err := postMove(ctx, tx, back); err != nil {
 				return err
 			}
-			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: "void_waste", qty: -q, amount: -amt,
+			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: waste, qty: -q, amount: -amt,
 				orderID: &order, lineID: &line, userID: user, idem: fmt.Sprintf("waste:%s:%d", key, h.item)}); err != nil {
 				return err
 			}
@@ -499,6 +510,20 @@ func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, ke
 // rejected or cancelled. The books are locked first, all at once in one
 // order, so two of these never wait on each other.
 func stockGiveBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
+	return stockBackOrder(ctx, tx, orderID, "", actor)
+}
+
+// stockFailWaste is a failed delivery closed (docs/DELIVERY_FAIL_DESIGN.md
+// §4.4, SB5): what the order still holds out was made and went out to the
+// customer's door, so it comes back and goes out again as 送失败损耗
+// (fail_waste) at the same quantity and amount; the book does not change.
+func stockFailWaste(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
+	return stockBackOrder(ctx, tx, orderID, "fail_waste", actor)
+}
+
+// stockBackOrder gives back all that an order still holds out, into stock
+// (waste "") or out again as waste of that kind.
+func stockBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, waste string, actor Actor) error {
 	type held struct {
 		line         *int64
 		branch, item int64
@@ -535,11 +560,23 @@ func stockGiveBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, actor Act
 			continue
 		}
 		// what the order itself took (a bag): all of it comes back
+		order := orderID
+		if waste != "" {
+			// and goes out again as waste, the book as it was
+			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: "sale_back", qty: h.qty, amount: h.amt,
+				orderID: &order, userID: user, note: "takeout", idem: fmt.Sprintf("back:fail:%d:x%d", orderID, h.item)}); err != nil {
+				return err
+			}
+			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: waste, qty: -h.qty, amount: -h.amt,
+				orderID: &order, userID: user, note: "takeout", idem: fmt.Sprintf("waste:fail:%d:x%d", orderID, h.item)}); err != nil {
+				return err
+			}
+			continue
+		}
 		l := levels[h.item]
 		var adj int64
 		l.Level, adj = stock.In(l.Level, h.qty, h.amt, false)
 		levels[h.item] = l
-		order := orderID
 		if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: "sale_back", qty: h.qty, amount: h.amt,
 			orderID: &order, userID: user, note: "takeout", idem: fmt.Sprintf("extraback:%d:%d", orderID, h.item)}); err != nil {
 			return err
@@ -552,7 +589,11 @@ func stockGiveBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, actor Act
 		}
 	}
 	for _, id := range lines {
-		if err := stockGiveBack(ctx, tx, id, 1, 1, fmt.Sprintf("close:%d", id), false, actor); err != nil {
+		key := fmt.Sprintf("close:%d", id)
+		if waste != "" {
+			key = fmt.Sprintf("fail:%d", id)
+		}
+		if err := stockGiveBack(ctx, tx, id, 1, 1, key, waste, actor); err != nil {
 			return err
 		}
 	}

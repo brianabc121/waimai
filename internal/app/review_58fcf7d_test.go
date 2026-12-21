@@ -76,7 +76,7 @@ func TestBalanceSampleFailedDeliveryGivesBack(t *testing.T) {
 	d, err = a.RiderFail(ctx, d.Delivery.ID, s.rider1, app.FailInput{Code: "other", Reason: "no answer"})
 	noErr(t, err)
 	checked(t, "B-S13 delivery failed", d.ID)
-	d, err = a.CloseFailed(ctx, d.ID, "customer unreachable", s.staff)
+	d, err = a.CloseFailed(ctx, d.ID, app.CloseFailInput{Code: "unreachable"}, s.staff)
 	noErr(t, err)
 	checked(t, "B-S13 closed", d.ID)
 	if d.DisplayStatus != "cancelled" || d.CreditPaid != 0 || d.StoredPrincipalPaid != 0 || d.StoredBonusPaid != 0 {

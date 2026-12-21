@@ -5,7 +5,7 @@
 // customer never sees it.
 import { ref } from 'vue'
 import { get } from '../api'
-import { t, whenText } from '../i18n'
+import { money, reasonText, t, whenText } from '../i18n'
 import { codeText } from '../deliveryFail'
 import type { FailRecord } from '../types'
 
@@ -33,7 +33,8 @@ async function toggle() {
       <span v-if="error" class="small" style="color: var(--bad)">{{ error }}</span>
       <span v-else-if="!lines" class="small muted">{{ t('loading') }}</span>
       <span v-for="l in lines ?? []" :key="l.public_no" class="frt-line small">
-        <b>{{ l.public_no }}</b> · {{ whenText(l.created_at, tz) }} · {{ codeText(l.code, l.reason) }}
+        <b>{{ l.public_no }}</b> · {{ whenText(l.created_at, tz) }} · {{ l.close_reason ? reasonText(l.close_reason) : codeText(l.code, l.reason) }}
+        <template v-if="l.kept"> · {{ t('sb.d.record_kept', { s: money(l.kept, l.currency) }) }}</template>
         <i class="tag" :class="l.closed ? '' : 'warn'">{{ t(l.closed ? 'sb.d.record_closed' : 'sb.d.record_open') }}</i></span>
       <span class="small muted">{{ t('sb.d.record_hint') }}</span>
     </span>

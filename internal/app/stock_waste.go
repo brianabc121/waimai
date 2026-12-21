@@ -1185,7 +1185,7 @@ func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, no
 	var total, lastTotal, purchases, waitAmt, voidAmt int64
 	if err := a.DB.QueryRow(ctx, `SELECT
 		COALESCE(-sum(amount) FILTER (WHERE created_at >= $2), 0), COALESCE(-sum(amount) FILTER (WHERE created_at < $2), 0)
-		FROM stock_moves WHERE branch_id=$1 AND kind IN ('waste', 'waste_back', 'void_waste') AND created_at >= $3 AND created_at < $4`,
+		FROM stock_moves WHERE branch_id=$1 AND kind IN ('waste', 'waste_back', 'void_waste', 'fail_waste') AND created_at >= $3 AND created_at < $4`,
 		branchID, from, last, now).Scan(&total, &lastTotal); err != nil {
 		return nil, err
 	}
@@ -1226,6 +1226,24 @@ func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, no
 	if r.Voids > 0 || voidAmt != 0 {
 		r.Reasons = append(r.Reasons, WasteReportRow{Reason: WasteReason{Code: "void", Wasted: true}, N: r.Voids, Amount: show(voidAmt)})
 	}
+	// 送失败损耗 (docs/DELIVERY_FAIL_DESIGN.md SB5): by whose fault the failed
+	// delivery was closed, so many orders
+	if err := rowsEach(ctx, a.DB, `SELECT o.fail_fault, count(DISTINCT m.order_id), -sum(m.amount)
+		FROM stock_moves m JOIN orders o ON o.id = m.order_id
+		WHERE m.branch_id=$1 AND m.kind='fail_waste' AND m.created_at >= $2 AND m.created_at < $3
+		GROUP BY 1 ORDER BY 1`, []any{branchID, from, now}, func(row pgx.Rows) error {
+		var fault string
+		var x WasteReportRow
+		var amt int64
+		if err := row.Scan(&fault, &x.N, &amt); err != nil {
+			return err
+		}
+		x.Reason, x.Amount = WasteReason{Code: "fail_" + fault, Wasted: true}, show(amt)
+		r.Reasons = append(r.Reasons, x)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	// lost on the way (途中损耗, §12): the store that bears it, when taken in
 	var transitN int
 	var transitAmt, transitLast int64
@@ -1255,7 +1273,7 @@ func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, no
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT m.stock_item_id, s.name, s.unit, -sum(m.qty), -sum(m.amount)
 		FROM stock_moves m JOIN stock_items s ON s.id = m.stock_item_id
-		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back', 'void_waste') AND m.created_at >= $2 AND m.created_at < $3
+		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back', 'void_waste', 'fail_waste') AND m.created_at >= $2 AND m.created_at < $3
 		GROUP BY 1, 2, 3 HAVING sum(m.qty) <> 0 OR sum(m.amount) <> 0 ORDER BY `+order+`, 1 LIMIT $4`, []any{branchID, from, now, items},
 		func(row pgx.Rows) error {
 			var x WasteItemRow

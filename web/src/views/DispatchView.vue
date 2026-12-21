@@ -28,8 +28,7 @@ import DispatchQueue from './DispatchQueue.vue'
 import ZoneTag from './ZoneTag.vue'
 import '../riderFloat'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
-import ReasonSheet from './ReasonSheet.vue'
-import { reasonPicks } from '../reasonPicks'
+import FailCloseSheet from './FailCloseSheet.vue'
 import { useHandoffCheck, type Digits } from '../handoffStaff'
 import type { StoppedTry } from '../types'
 import type { StoreHQSettings } from '../hqSettings'
@@ -327,13 +326,12 @@ function redeliver(o: Order) {
   const id = redeliverTo(o)
   if (id) void act(o, 'redeliver', { rider_id: id })
 }
-// a failed delivery closed: why, in the page's own dialog (ReasonSheet)
+// a failed delivery closed: why, whose side, what is kept (FailCloseSheet, §4.4)
 const closing = ref<Order | null>(null)
 function closeFailed(o: Order) { closing.value = o }
-function closeGiven(reason: string) {
-  const o = closing.value
+function closeDone() {
   closing.value = null
-  if (o) void act(o, 'close-failed', { reason })
+  void refreshNow()
 }
 
 // ---- a rider back at the store (§8, Q11, §19): the orders they carried, the cash they hold ----
@@ -791,8 +789,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 
     <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" :check="!!board?.handoff_check" :names="board?.courier_names ?? []" @close="couriering = false" @done="courierSent" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
-    <ReasonSheet v-if="closing" :key="'rs' + closing.id" :title="t('close_failed')" :no="closing.public_no" :sub="money(closing.totals.total, closing.currency)"
-      :label="t('reason')" :picks="reasonPicks('close', closing.service_type)" required seen :go-text="t('rs.go_close')" @done="closeGiven" @close="closing = null" />
+    <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
       :changes="board?.change ?? {}" :before="backing.before" :float="backing.float" :float-back="backing.floatBack" :currency="cur"

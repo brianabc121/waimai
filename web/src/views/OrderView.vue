@@ -119,7 +119,9 @@ async function askAgain() {
   }
   askBusy.value = false
 }
-const hint = computed(() => closed.value ? (order.value?.close_reason ? `${t('reason')}: ${reasonText(order.value.close_reason)}` : t('od.h.closed'))
+// a failed delivery closed with some of what was paid kept (SB3): said with why
+const keptText = computed(() => order.value?.fail_kept ? ' · ' + t('sb.c.kept', { s: money(order.value.fail_kept, order.value.currency) }) : '')
+const hint = computed(() => closed.value ? (order.value?.close_reason ? `${t('reason')}: ${reasonText(order.value.close_reason)}${keptText.value}` : t('od.h.closed') + keptText.value)
   : finished.value ? t('od.thanks') : failed.value ? failWhy.value : waitHint.value || t('od.h.' + status.value))
 
 // An order split into baskets is listed basket by basket.

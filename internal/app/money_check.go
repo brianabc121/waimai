@@ -308,14 +308,30 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	// way, the cash taken later and what was let go are parts of what was
 	// due in money; only a paid order has them; what was let go was never
 	// received, so it is never given back.
-	var topUp, late, waived, credit, packPaid int64
-	var pay, payType string
+	var topUp, late, waived, credit, packPaid, kept int64
+	var pay, payType, fault string
 	var received *int64
 	var dineIn bool
 	if err := a.DB.QueryRow(ctx, `SELECT topup_cash, late_cash, short_waived, credit_paid, payment_status, pay_type,
-		amount_received, service_type IN ('dine_in', 'visit', 'home'), pack_paid FROM orders WHERE id=$1`,
-		orderID).Scan(&topUp, &late, &waived, &credit, &pay, &payType, &received, &dineIn, &packPaid); err != nil {
+		amount_received, service_type IN ('dine_in', 'visit', 'home'), pack_paid, fail_kept, fail_fault FROM orders WHERE id=$1`,
+		orderID).Scan(&topUp, &late, &waived, &credit, &pay, &payType, &received, &dineIn, &packPaid, &kept, &fault); err != nil {
 		return nil, err
+	}
+	// SB3, SB4 a failed delivery closed for the customer's fault may keep
+	// some of what was paid (docs/DELIVERY_FAIL_DESIGN.md §8): only such an
+	// order, never more than the order, and it is paid then (its takings)
+	cameTo := o.total
+	if kept != 0 {
+		cameTo = kept
+		if o.status != "cancelled" || fault != "customer" {
+			fail("SB3 %s order, the %q fault, keeps %d", o.status, fault, kept)
+		}
+		if kept < 0 || kept > o.total {
+			fail("SB3 kept %d of %d", kept, o.total)
+		}
+		if pay != "paid" {
+			fail("SB4 kept %d, but the order is %s", kept, pay)
+		}
 	}
 	// P4 a store balance pays only what was not taken in another way: what
 	// it paid and what came in otherwise (paid in advance, at the door or
@@ -326,9 +342,10 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		fail("P4 balance paid %d and %d came in otherwise, total %d", credit, *received, o.total)
 	}
 	// P5 an order shown as paid from a balance was paid in full by it and
-	// session cards (BK6)
-	if payType == "credit" && credit+packPaid != o.total {
-		fail("P5 paid from a balance, which paid %d and cards %d of %d", credit, packPaid, o.total)
+	// session cards (BK6); a failed delivery closed, what the store kept
+	// (SB4)
+	if payType == "credit" && credit+packPaid != cameTo {
+		fail("P5 paid from a balance, which paid %d and cards %d of %d", credit, packPaid, cameTo)
 	}
 	// BK6 session cards pay within the order and are not money given back
 	if packPaid < 0 || credit+packPaid > o.total {

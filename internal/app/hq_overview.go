@@ -219,7 +219,7 @@ func changeBP(now, prev int64) *int64 {
 // after it was paid in advance brings nothing).
 const paidTakings = `SELECT COALESCE(sum(` + receivableSQL + `), 0) FROM orders o
 	WHERE o.branch_id = $1 AND o.payment_status = 'paid' AND o.paid_at >= $2 AND o.paid_at < $3
-	AND NOT (o.acceptance_status IN ('cancelled', 'rejected') AND (o.order_type = 'platform' OR ` + prepaidSQL + `))`
+	AND NOT ` + noTakingsSQL
 
 func (a *App) hqStoreDay(ctx context.Context, st HQStore, period string, now time.Time) (*HQStoreDay, error) {
 	loc := (&Branch{Timezone: st.Timezone}).location()
@@ -261,7 +261,7 @@ func (a *App) hqStoreDay(ctx context.Context, st HQStore, period string, now tim
 		d.Hours = make([]int, 24)
 		if err := rowsEach(ctx, a.DB, `SELECT extract(hour FROM o.paid_at AT TIME ZONE $4)::int, count(*) FROM orders o
 			WHERE o.branch_id = $1 AND o.payment_status = 'paid' AND o.paid_at >= $2 AND o.paid_at < $3
-			AND NOT (o.acceptance_status IN ('cancelled', 'rejected') AND (o.order_type = 'platform' OR `+prepaidSQL+`))
+			AND NOT `+noTakingsSQL+`
 			GROUP BY 1`, []any{st.ID, start, end, st.Timezone}, func(r pgx.Rows) error {
 			var h, n int
 			if err := r.Scan(&h, &n); err != nil {
