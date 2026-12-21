@@ -1,0 +1,371 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>送失败带回走报损、店铺统计 · 效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--soft:#fbf7ef;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#f7f1e7;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.dim{background:#9d948b}
+.pair{display:flex;gap:26px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.money{font-variant-numeric:tabular-nums}
+.cap{background:#fff;border-radius:10px;padding:8px 12px;margin-top:12px;font-size:13px;line-height:1.6;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.ok{border-color:#9cc9ab;color:var(--ok);background:var(--okbg)}
+.btn.bad{border-color:#e2a39a;color:var(--bad);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.btn.big{padding:11px 14px;font-size:15px;border-radius:10px;width:100%}
+.btn.off{background:#efe9df;border-color:#e2d8c8;color:#a89886}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.tag.bad{background:var(--badbg);color:var(--bad)}
+.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}
+.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.seq{display:inline-block;background:#f4ebde;border-radius:5px;padding:0 5px;margin-right:5px;font-size:12px}
+/* phones */
+.phone{width:340px;height:690px;background:#fff;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.ph-top{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#333}
+.wk-h{background:#fff;border-bottom:1px solid #eee;padding:10px 14px;display:flex;align-items:center;gap:8px}
+.wk-h h3{margin:0;font-size:16px}
+.wk-b{flex:1;background:#f5f2ec;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.box{background:#fff;border-radius:12px;padding:12px;border:1px solid #ece4d7}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px 18px;box-shadow:0 -10px 30px #0003}
+.mask{position:absolute;inset:0;background:#0006}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.chip{border:1px solid var(--line);border-radius:18px;padding:6px 12px;font-size:13px;background:#fff}
+.chip.on{border-color:var(--brand);background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.note{border-radius:10px;padding:9px 11px;font-size:12.5px;line-height:1.55}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+.note.blue{background:var(--bluebg);color:#1f4a6b}
+.count{font-size:46px;text-align:center;letter-spacing:1px;color:var(--brand);-webkit-text-stroke:1px var(--brand);font-variant-numeric:tabular-nums;margin:2px 0}
+.bar{height:8px;border-radius:5px;background:#efe6d8;overflow:hidden}.bar i{display:block;height:100%;background:var(--gold)}
+.li{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #f1e9dd}
+.li:first-child{border-top:0}
+.ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:#f4ebde;font-size:15px}
+.thumb{width:46px;height:46px;border-radius:8px;background:linear-gradient(135deg,#b9a58e,#7b6657);position:relative}
+.thumb::after{content:'门';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:13px}
+/* customer warm */
+.c-top{background:var(--brand);color:#fff;padding:10px 14px 34px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.c-top h3{margin:0;font-size:16px;-webkit-text-stroke:.4px #fff}
+.c-b{flex:1;background:#f6efe2;padding:0 12px 12px;display:flex;flex-direction:column;gap:10px}
+.c-card{background:#fffaf2;border-radius:14px;padding:13px;border:1px solid #eadfce;box-shadow:0 4px 14px #3b1f1410}
+.c-card.lift{margin-top:-24px;position:relative;z-index:1}
+.c-state{display:flex;gap:10px;align-items:flex-start}
+.c-ic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#fbeae3;color:var(--brand);font-size:20px;flex:none}
+.c-state h2{margin:0;font-size:17px;-webkit-text-stroke:.5px var(--ink)}
+.steps{display:flex;justify-content:space-between;margin-top:12px;font-size:11px;color:var(--muted);position:relative}
+.steps span{display:flex;flex-direction:column;align-items:center;gap:4px;width:25%}
+.steps i{width:12px;height:12px;border-radius:50%;background:#e3d6c3;display:block}
+.steps .done i{background:var(--brand)} .steps .cur i{background:#e0a23a;box-shadow:0 0 0 4px #f7e6c5}
+.steps .cur{color:var(--warn);-webkit-text-stroke:.3px currentColor}
+.c-btn{border:1.5px solid var(--brand);color:var(--brand);background:#fff;border-radius:22px;padding:9px;text-align:center;font-size:14px;-webkit-text-stroke:.3px currentColor}
+.c-btn.p{background:var(--brand);color:#fff}
+.msg{display:flex;gap:9px;align-items:flex-start;background:#fff;border-radius:12px;padding:10px;border:1px solid #eadfce}
+/* desk */
+.col{width:600px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);background:#fbf5ea}
+.ch h2{margin:0;font-size:16px;-webkit-text-stroke:.5px var(--ink)}
+.ch small{color:var(--muted);display:block;font-size:11.5px}
+.cnt{display:inline-block;background:#f4ebde;border-radius:9px;padding:0 7px;font-size:12px;margin-left:4px}
+.alertbar{display:flex;align-items:center;gap:10px;background:#fdecea;color:var(--bad);border:1px solid #f0b9b1;border-radius:10px;padding:9px 13px;margin-bottom:10px;width:600px;font-size:13.5px}
+.card{padding:11px 14px;border-bottom:1px solid #f1e8da}
+.card.fail{background:#fff6dd;border-left:4px solid #e0a23a}
+.addr{font-size:12.5px;margin-top:2px}
+.zone{display:inline-block;background:#e6eefb;color:#2b4f87;border-radius:5px;padding:0 5px;font-size:11px;margin-right:4px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px;font-size:12px}
+.acts{display:flex;gap:7px;margin-top:9px}
+.dlg{width:640px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 64px #30211766;overflow:hidden}
+.dh{display:flex;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dh h3{margin:0;font-size:18px;-webkit-text-stroke:.5px var(--ink)}
+.x{margin-left:auto;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;background:#fff}
+.sec{padding:12px 18px;border-bottom:1px solid #f1e8da}
+.sec h4{margin:0 0 7px;font-size:13px;color:var(--muted);font-weight:400}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg span{padding:7px 16px;font-size:13.5px;background:#fff}
+.seg span+span{border-left:1px solid var(--line)}
+.seg .on{background:var(--brand);color:#fff;-webkit-text-stroke:.3px #fff}
+.inp{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 10px;width:120px;font-size:15px;font-variant-numeric:tabular-nums}
+.res{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.res>div{background:#fbf5ea;border-radius:9px;padding:8px 11px}
+.res .big{font-size:20px;-webkit-text-stroke:.6px currentColor}
+.foot{display:flex;align-items:center;gap:10px;padding:12px 18px;background:#fffaf2}
+.gh{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#eef3fa;border-bottom:1px solid var(--line)}
+.pop{position:absolute;width:330px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px #3021173a;padding:10px 12px;z-index:3}
+.pop .it{padding:7px 0;border-top:1px solid #f1e8da;font-size:12.5px}
+.pop .it:first-of-type{border-top:0}
+.form{width:600px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;position:relative}
+.fld{border:1px solid var(--line);border-radius:9px;background:#fff;padding:8px 11px;display:flex;align-items:center;gap:8px}
+/* flow */
+.flow{width:1080px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.fl{display:flex;align-items:stretch;gap:8px}
+.fb{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;flex:1}
+.fb h4{margin:0 0 4px;font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}
+.fb.r{background:#fdf1ef;border-color:#efc1b9}
+.fb.g{background:#eef7f0;border-color:#b9dcc3}
+.ar{align-self:center;font-size:22px;color:#b9a58e}
+.down{text-align:center;color:#b9a58e;font-size:20px;line-height:1;margin:6px 0}
+/* this set */
+.qty{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.qty span{padding:3px 9px;font-variant-numeric:tabular-nums}
+.qty span+span{border-left:1px solid var(--line)}
+.gl{display:grid;grid-template-columns:1fr 92px 150px 86px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #f1e8da;font-size:13px}
+.gl:first-of-type{border-top:0}
+.gl.back{background:#eef7f0;margin:0 -18px;padding:8px 18px}
+.right{text-align:right}
+.page{width:1160px;background:#f6f1e8;display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.side{width:170px;background:#fffaf2;border-right:1px solid var(--line);padding:12px 0;font-size:13px}
+.side div{padding:7px 16px;color:#5d4a3c}
+.side .g{color:var(--muted);font-size:12px;padding-top:12px}
+.side .on{background:#fbeae3;color:var(--brand);border-left:3px solid var(--brand);-webkit-text-stroke:.3px currentColor}
+.side .sub{padding-left:28px}
+.main{flex:1;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.ph{display:flex;align-items:center;gap:10px}
+.ph h1{margin:0;font-size:20px;-webkit-text-stroke:.6px var(--ink)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs span{padding:8px 14px;font-size:14px;color:var(--muted)}
+.tabs .on{color:var(--brand);border-bottom:2.5px solid var(--brand);-webkit-text-stroke:.35px currentColor}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi .l{color:var(--muted);font-size:12px}
+.kpi .v{font-size:22px;-webkit-text-stroke:.6px currentColor;font-variant-numeric:tabular-nums;margin:2px 0}
+.kpi .s{font-size:11.5px;color:var(--muted)}
+.up{color:var(--bad)}.dn{color:var(--ok)}
+.pan{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.pan h3{margin:0 0 8px;font-size:14px;-webkit-text-stroke:.4px var(--ink);display:flex;align-items:center;gap:8px}
+.pan h3 .small{-webkit-text-stroke:0;font-weight:400}
+.two{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}
+table.t th{color:var(--muted);font-weight:400;text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+table.t td{padding:6px;border-bottom:1px solid #f4ece0}
+table.t td.r,table.t th.r{text-align:right;font-variant-numeric:tabular-nums}
+.hb{height:9px;border-radius:5px;background:#f1e7d8;overflow:hidden;min-width:70px}.hb i{display:block;height:100%;background:var(--gold)}
+.hb i.red{background:#d0624f}.hb i.blue{background:#5d8fbd}
+.chart{display:flex;align-items:flex-end;gap:5px;height:120px;padding:6px 2px 0;border-bottom:1px solid var(--line)}
+.chart .c{flex:1;display:flex;flex-direction:column-reverse;gap:1px}
+.chart .c i{display:block;border-radius:2px 2px 0 0}
+.leg{display:flex;gap:12px;font-size:11.5px;color:var(--muted);margin-top:6px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.xl{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:3px}
+.per{display:flex;gap:6px;align-items:center}
+.per .chip{padding:4px 11px;font-size:12.5px}
+</style></head><body>
+
+<!-- 01 the close dialog: what came back -->
+<div class="frame dim" id="f1">
+<div class="dlg" style="width:700px">
+  <div class="dh"><div><h3>关闭订单 MAK0052</h3><div class="small muted">送失败 · Rommel 12:41 报 · 13:02 带回店里 · 应付 ₱380.00</div></div><span class="x">×</span></div>
+  <div class="sec"><h4>原因</h4><div class="chips" style="margin:0"><span class="chip on">联系不上顾客</span><span class="chip">顾客拒收</span><span class="chip">地址错了</span><span class="chip">顾客不要了</span><span class="chip">车坏了 / 出事故</span><span class="chip">送太晚</span><span class="chip">其他</span></div></div>
+  <div class="sec"><h4>谁的原因</h4><div class="row"><span class="seg"><span class="on">顾客原因</span><span>店里原因</span></span><span class="small muted">店里原因一律全退</span></div></div>
+  <div class="sec"><h4>钱</h4>
+    <div class="row"><span>已收 <b class="money">₱380.00</b></span><span class="tag blue">GCash 预付</span><span class="sp"></span><span>扣下</span><span class="inp" style="width:90px">49.00</span><span class="small muted">要退给顾客 ₱331.00</span></div>
+  </div>
+  <div class="sec" style="background:#fffaf2"><h4 style="color:var(--ink)"><b>带回的商品</b> <span class="muted small">默认全部报损；没开封、还能卖的改成放回库存</span></h4>
+    <div class="gl" style="color:var(--muted);font-size:12px;padding-top:0"><span>商品</span><span class="right">报损</span><span class="right">放回库存</span><span class="right">原料成本</span></div>
+    <div class="gl"><span><b>招牌鸡腿便当</b> ×2</span><span class="right"><b>2</b> 份</span><span class="right"><span class="qty"><span>−</span><span>0</span><span>＋</span></span></span><span class="right money">₱42.00</span></div>
+    <div class="gl"><span><b>珍珠奶茶</b> ×1 <span class="small muted">少冰 · 加珍珠</span></span><span class="right"><b>1</b> 份</span><span class="right"><span class="qty"><span>−</span><span>0</span><span>＋</span></span></span><span class="right money">₱12.00</span></div>
+    <div class="gl back"><span><b>瓶装水</b> ×1 <span class="tag ok">没开封</span></span><span class="right muted">0</span><span class="right"><span class="qty"><span>−</span><span><b>1</b></span><span>＋</span></span></span><span class="right money muted">₱6.00</span></div>
+    <div class="row" style="margin-top:10px"><span class="btn sm">＋ 照片（选填，最多 3 张）</span><span class="sp"></span><span>报损 <b>3 份</b> · 原料成本 <b class="money">₱54.00</b></span><span class="muted">· 放回 1 份 ₱6.00</span></div>
+    <div class="note blue" style="margin-top:9px">确认后写一张<b>报损单</b>（原因“送失败带回”，挂订单号 MAK0052），在“库存 → 报损”里能看到，店铺统计按它算。放回的按卖出时的成本回到库存。</div>
+  </div>
+  <div class="foot"><span class="small muted">关了就不能再送</span><span class="sp"></span><span class="btn">取消</span><span class="btn p">确认关闭</span></div>
+</div>
+<div class="cap" style="width:700px;min-width:0"><b>① 关闭时“带回的商品”走报损。</b>“原料”那一行换成这一块：按订单里的商品一行一行列出，默认全部报损；没开封的饮料、包装商品可以改“放回库存”，一行几份可以只放回一部分。确认关闭时一起写一张报损单（原因“送失败带回”，挂单号），不用经理再批（关闭本身要权限、要写原因）。没开库存的店没有这一块，店铺统计里照样按商品份数记。</div>
+</div>
+
+<!-- 02 the waste list -->
+<div class="frame" id="f2">
+<div class="col" style="width:760px">
+  <div class="ch"><div><h2>报损 <span class="cnt">本周 7 张</span></h2><small>库存 → 报损 · 本周损耗 ₱612.00 · 上周 ₱540.00</small></div><span class="sp"></span><span class="btn p sm">＋ 报损</span></div>
+  <div class="card" style="background:#fffaf2">
+    <div class="row"><b>BS-0019</b><span class="tag warn">送失败带回</span><a class="small" style="color:var(--blue)">订单 MAK0052 ↗</span></a><span class="sp"></span><b class="money">₱54.00</b></div>
+    <div class="small" style="margin-top:4px">招牌鸡腿便当 2 份 · 珍珠奶茶 1 份 <span class="muted">（瓶装水 1 份放回库存）</span></div>
+    <div class="meta"><span class="tag bad">联系不上顾客 · 顾客原因</span><span class="muted">骑手 Rommel · 关闭 Joy 13:05 · 已生效</span><span class="sp"></span><span class="btn sm">看原料</span><span class="btn sm">撤销</span></div>
+  </div>
+  <div class="card">
+    <div class="row"><b>BS-0018</b><span class="tag gray">过期</span><span class="sp"></span><b class="money">₱180.00</b></div>
+    <div class="small" style="margin-top:4px">鲜奶 2 L</div>
+    <div class="meta"><span class="muted">Mark 10:20 · 照片 1 张 · 已生效</span></div>
+  </div>
+  <div class="card">
+    <div class="row"><b>BS-0017</b><span class="tag gray">做坏了</span><span class="sp"></span><b class="money">₱42.00</b></div>
+    <div class="small" style="margin-top:4px">招牌鸡腿便当 2 份</div>
+    <div class="meta"><span class="muted">Ana 09:48 · 等经理批</span><span class="sp"></span><span class="btn sm ok">批准</span><span class="btn sm">退回</span></div>
+  </div>
+  <div class="small muted" style="padding:9px 14px">筛选多一个原因“送失败带回”；经理 7 天内能撤销，撤销后原料回到库存（和普通报损一样）。</div>
+</div>
+<div class="cap" style="width:760px;min-width:0"><b>② 报损页里能看到。</b>送失败带回的报损单和平时的报损单在一起，标“送失败带回”，带订单号（点开订单详情）、送失败原因、骑手和谁关闭的。工作台“我报的”不出现（不是店员自己报的）。</div>
+</div>
+
+<!-- 03 store stats: waste -->
+<div class="frame" id="f3">
+<div class="page">
+  <div class="side"><div>全部订单</div><div>配送调度</div><div>商品管理</div><div>库存</div><div class="on">店铺统计</div><div>财务</div><div>员工</div><div>设置</div></div>
+  <div class="main">
+    <div class="ph"><h1>店铺统计</h1><span class="small muted">马卡蒂小馆 · 按门店当地时间</span><span class="sp"></span>
+      <div class="per"><span class="chip">今天</span><span class="chip">昨天</span><span class="chip">本周</span><span class="chip on">本月</span><span class="chip">上月</span><span class="chip">自选日期</span></div><span class="btn sm">⬇ Excel</span></div>
+    <div class="tabs"><span>概况</span><span class="on">报损</span><span>送失败</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">损耗合计（原料成本）</div><div class="v money">₱3,486.50</div><div class="s"><span class="up">↑ 19.8%</span> 比上月同期 ₱2,910.00</div></div>
+      <div class="kpi"><div class="l">占进货</div><div class="v">3.1%</div><div class="s">本月进货 ₱112,470.00</div></div>
+      <div class="kpi"><div class="l">送失败带回</div><div class="v money">₱338.00</div><div class="s">6 单 · 报损 17 份 · 放回 3 份</div></div>
+      <div class="kpi"><div class="l">退货损耗</div><div class="v money">₱212.50</div><div class="s">9 份做好了才退</div></div>
+    </div>
+    <div class="pan"><h3>每天损耗</h3>
+      <div class="chart" id="ch3"></div>
+      <div class="xl"><span>12-01</span><span>12-08</span><span>12-15</span><span>12-22</span></div>
+      <div class="leg"><span><i style="background:var(--gold)"></i>报损单</span><span><i style="background:#d0624f"></i>送失败带回</span><span><i style="background:#5d8fbd"></i>退货损耗</span></div>
+    </div>
+    <div class="two">
+      <div class="pan"><h3>按原因 <span class="small muted">点一行看单子</span></h3>
+        <table class="t"><tr><th>原因</th><th class="r">单数</th><th class="r">金额</th><th></th></tr>
+          <tr><td>过期</td><td class="r">12 张</td><td class="r">₱1,240.00</td><td><div class="hb"><i style="width:100%"></i></div></td></tr>
+          <tr><td>变质</td><td class="r">7 张</td><td class="r">₱860.00</td><td><div class="hb"><i style="width:69%"></i></div></td></tr>
+          <tr><td>做坏了</td><td class="r">9 张</td><td class="r">₱520.00</td><td><div class="hb"><i style="width:42%"></i></div></td></tr>
+          <tr style="background:#fff6dd"><td><b>送失败带回</b> <span class="small muted">顾客原因 5 · 店里 1</span></td><td class="r">6 单</td><td class="r">₱338.00</td><td><div class="hb"><i class="red" style="width:27%"></i></div></td></tr>
+          <tr><td>退货损耗</td><td class="r">9 份</td><td class="r">₱212.50</td><td><div class="hb"><i class="blue" style="width:17%"></i></div></td></tr>
+          <tr><td>打翻</td><td class="r">4 张</td><td class="r">₱186.00</td><td><div class="hb"><i style="width:15%"></i></div></td></tr>
+          <tr><td>途中损耗（调拨）</td><td class="r">1 张</td><td class="r">₱130.00</td><td><div class="hb"><i style="width:10%"></i></div></td></tr>
+        </table>
+        <div class="small muted" style="margin-top:6px">不算损耗另列：员工餐 ₱320.00 · 试吃送人 ₱96.00</div>
+      </div>
+      <div class="pan"><h3>损耗最多的原料</h3>
+        <table class="t"><tr><th>原料</th><th class="r">数量</th><th class="r">金额</th></tr>
+          <tr><td>鲜奶</td><td class="r">7.2 L</td><td class="r">₱648.00</td></tr>
+          <tr><td>鸡腿</td><td class="r">26 只</td><td class="r">₱546.00</td></tr>
+          <tr><td>珍珠</td><td class="r">4.1 kg</td><td class="r">₱328.00</td></tr>
+          <tr><td>米饭</td><td class="r">9.6 kg</td><td class="r">₱211.20</td></tr>
+          <tr><td>生菜</td><td class="r">3.4 kg</td><td class="r">₱170.00</td></tr></table>
+        <h3 style="margin-top:12px">谁报的</h3>
+        <table class="t"><tr><th>员工</th><th class="r">张数</th><th class="r">金额</th></tr>
+          <tr><td>Joy</td><td class="r">14</td><td class="r">₱1,120.00</td></tr><tr><td>Mark</td><td class="r">9</td><td class="r">₱760.00</td></tr><tr><td>Ana</td><td class="r">8</td><td class="r">₱512.00</td></tr></table>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap" style="width:1160px;min-width:0"><b>③ 店铺统计 · 报损。</b>左侧菜单新的一项“店铺统计”，顶上选日期（今天 / 昨天 / 本周 / 本月 / 上月 / 自选），能导出 Excel。报损这一块：损耗合计和上一段比、占进货多少、每天的柱状图（报损单 / 送失败带回 / 退货损耗三种颜色），按原因、按原料、按人。金额是原料成本，只有能看成本的人看得到，别人只看张数和份数。没开库存的店只有“送失败带回”和“退货损耗”的商品份数和售价。</div>
+</div>
+
+<!-- 04 store stats: failed deliveries -->
+<div class="frame" id="f4">
+<div class="page">
+  <div class="side"><div>全部订单</div><div>配送调度</div><div>商品管理</div><div>库存</div><div class="on">店铺统计</div><div>财务</div><div>员工</div><div>设置</div></div>
+  <div class="main">
+    <div class="ph"><h1>店铺统计</h1><span class="small muted">马卡蒂小馆 · 按门店当地时间</span><span class="sp"></span>
+      <div class="per"><span class="chip">今天</span><span class="chip">昨天</span><span class="chip">本周</span><span class="chip on">本月</span><span class="chip">上月</span><span class="chip">自选日期</span></div><span class="btn sm">⬇ Excel</span></div>
+    <div class="tabs"><span>概况</span><span>报损</span><span class="on">送失败</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">送失败</div><div class="v">11 次</div><div class="s">10 单 · 占外卖单 1.4%（712 单）</div></div>
+      <div class="kpi"><div class="l">最后送到</div><div class="v" style="color:var(--ok)">4 单</div><div class="s">重新配送 3 · 交跑腿 1</div></div>
+      <div class="kpi"><div class="l">关闭</div><div class="v" style="color:var(--bad)">6 单</div><div class="s">顾客原因 5 · 店里原因 1</div></div>
+      <div class="kpi"><div class="l">关闭的钱</div><div class="v money">₱298.00</div><div class="s">扣下算营业额 · 退给顾客 ₱1,064.00 · 带回报损 ₱338.00</div></div>
+    </div>
+    <div class="two">
+      <div class="pan"><h3>按原因</h3>
+        <table class="t"><tr><th>原因</th><th class="r">次数</th><th></th></tr>
+          <tr><td>联系不上顾客</td><td class="r">5</td><td><div class="hb"><i class="red" style="width:100%"></i></div></td></tr>
+          <tr><td>顾客拒收</td><td class="r">2</td><td><div class="hb"><i class="red" style="width:40%"></i></div></td></tr>
+          <tr><td>地址找不到</td><td class="r">2</td><td><div class="hb"><i class="red" style="width:40%"></i></div></td></tr>
+          <tr><td>车坏了 / 出事故</td><td class="r">1</td><td><div class="hb"><i class="red" style="width:20%"></i></div></td></tr>
+          <tr><td>其他</td><td class="r">1</td><td><div class="hb"><i class="red" style="width:20%"></i></div></td></tr></table></div>
+      <div class="pan"><h3>按骑手 / 跑腿</h3>
+        <table class="t"><tr><th>谁送的</th><th class="r">送失败</th><th class="r">这段送的单</th><th class="r">占比</th></tr>
+          <tr><td>Rommel</td><td class="r">4</td><td class="r">231</td><td class="r">1.7%</td></tr>
+          <tr><td>Jun</td><td class="r">3</td><td class="r">208</td><td class="r">1.4%</td></tr>
+          <tr><td>Ana</td><td class="r">2</td><td class="r">186</td><td class="r">1.1%</td></tr>
+          <tr><td>Lalamove 跑腿</td><td class="r">2</td><td class="r">87</td><td class="r">2.3%</td></tr></table></div>
+    </div>
+    <div class="pan"><h3>每一单 <span class="small muted">点单号打开订单详情</span></h3>
+      <table class="t"><tr><th>时间</th><th>订单</th><th>谁送的</th><th>原因</th><th>结果</th><th class="r">扣下</th><th class="r">带回报损</th></tr>
+        <tr><td>12-22 12:41</td><td style="color:var(--blue)">MAK0052</td><td>Rommel</td><td>联系不上顾客</td><td><span class="tag bad">关闭 · 顾客原因</span></td><td class="r">₱49.00</td><td class="r">₱54.00 <span class="small muted">BS-0019</span></td></tr>
+        <tr><td>12-20 19:08</td><td style="color:var(--blue)">MAK0047</td><td>Lalamove</td><td>联系不上顾客</td><td><span class="tag ok">重新配送 · 送到</span></td><td class="r">—</td><td class="r">—</td></tr>
+        <tr><td>12-18 12:15</td><td style="color:var(--blue)">MAK0031</td><td>Jun</td><td>顾客拒收</td><td><span class="tag bad">关闭 · 顾客原因</span></td><td class="r">₱0.00</td><td class="r">₱71.00 <span class="small muted">BS-0011</span></td></tr>
+        <tr><td>12-15 20:30</td><td style="color:var(--blue)">MAK0024</td><td>Ana</td><td>车坏了 / 出事故</td><td><span class="tag warn">关闭 · 店里原因</span></td><td class="r">₱0.00</td><td class="r">₱88.00 <span class="small muted">BS-0009</span></td></tr></table></div>
+  </div>
+</div>
+<div class="cap" style="width:1160px;min-width:0"><b>④ 店铺统计 · 送失败。</b>这段时间送失败多少次、最后送到几单、关闭几单（谁的原因）、关闭时扣下多少、退给顾客多少、带回报损多少；按原因、按骑手和跑腿（和他们这段送的单数比）；下面一单一行，点单号打开订单详情，点报损单号打开报损单。</div>
+</div>
+
+<!-- 05 store stats: overview -->
+<div class="frame" id="f5">
+<div class="page">
+  <div class="side"><div>全部订单</div><div>配送调度</div><div>商品管理</div><div>库存</div><div class="on">店铺统计</div><div>财务</div><div>员工</div><div>设置</div></div>
+  <div class="main">
+    <div class="ph"><h1>店铺统计</h1><span class="small muted">马卡蒂小馆 · 按门店当地时间</span><span class="sp"></span>
+      <div class="per"><span class="chip">今天</span><span class="chip">昨天</span><span class="chip">本周</span><span class="chip on">本月</span><span class="chip">上月</span><span class="chip">自选日期</span></div><span class="btn sm">⬇ Excel</span></div>
+    <div class="tabs"><span class="on">概况</span><span>报损</span><span>送失败</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">营业额</div><div class="v money">₱412,380.00</div><div class="s"><span class="dn">↑ 6.2%</span> 比上月同期 · 和对账页同一个数</div></div>
+      <div class="kpi"><div class="l">订单</div><div class="v">1,236 单</div><div class="s">外卖 712 · 堂食 402 · 自取 122</div></div>
+      <div class="kpi"><div class="l">客单价</div><div class="v money">₱333.64</div><div class="s">营业额 ÷ 订单</div></div>
+      <div class="kpi"><div class="l">损失</div><div class="v money">₱3,486.50</div><div class="s">损耗 · 送失败 10 单 · 退货退款 ₱2,140.00</div></div>
+    </div>
+    <div class="pan"><h3>每天营业额</h3><div class="chart" id="ch5"></div><div class="xl"><span>12-01</span><span>12-08</span><span>12-15</span><span>12-22</span></div></div>
+    <div class="two">
+      <div class="pan"><h3>卖得最多的商品</h3>
+        <table class="t"><tr><th>商品</th><th class="r">份数</th><th class="r">金额</th></tr>
+          <tr><td>招牌鸡腿便当</td><td class="r">1,084</td><td class="r">₱135,500.00</td></tr><tr><td>珍珠奶茶</td><td class="r">962</td><td class="r">₱53,872.00</td></tr>
+          <tr><td>红烧肉饭</td><td class="r">611</td><td class="r">₱85,540.00</td></tr><tr><td>瓶装水</td><td class="r">540</td><td class="r">₱13,500.00</td></tr></table></div>
+      <div class="pan"><h3>按渠道</h3>
+        <table class="t"><tr><th>渠道</th><th class="r">单数</th><th class="r">营业额</th></tr>
+          <tr><td>外卖下单（店员）</td><td class="r">498</td><td class="r">₱171,630.00</td></tr><tr><td>堂食</td><td class="r">402</td><td class="r">₱139,760.00</td></tr>
+          <tr><td>商城 / 网店</td><td class="r">214</td><td class="r">₱68,410.00</td></tr><tr><td>自取</td><td class="r">122</td><td class="r">₱32,580.00</td></tr></table></div>
+    </div>
+  </div>
+</div>
+<div class="cap" style="width:1160px;min-width:0"><b>⑤ 店铺统计 · 概况。</b>营业额、订单、客单价、损失（损耗 + 送失败 + 退货退款）放一排，下面每天营业额、卖得最多的商品、按渠道。营业额和“财务 → 对账”用同一套算法（按付款那天），总部“营业报表”里这家店的数字也一样。</div>
+</div>
+
+<!-- 06 phone -->
+<div class="frame" id="f6">
+<div class="pair">
+  <div class="phone" style="background:#f6f1e8">
+    <div class="ph-top"><span>21:10</span><span>● ● ●</span></div>
+    <div class="wk-h"><span>☰</span><h3>店铺统计</h3><span class="sp"></span><span class="small muted">本月 ▾</span></div>
+    <div class="tabs" style="background:#fff;padding:0 8px"><span>概况</span><span class="on">报损</span><span>送失败</span></div>
+    <div class="wk-b">
+      <div class="kpis" style="grid-template-columns:1fr 1fr;gap:8px">
+        <div class="kpi"><div class="l">损耗合计</div><div class="v money" style="font-size:18px">₱3,486.50</div><div class="s"><span class="up">↑ 19.8%</span></div></div>
+        <div class="kpi"><div class="l">送失败带回</div><div class="v money" style="font-size:18px">₱338.00</div><div class="s">6 单</div></div></div>
+      <div class="pan"><h3>每天损耗</h3><div class="chart" id="ch6" style="height:80px;gap:2px"></div></div>
+      <div class="pan"><h3>按原因</h3>
+        <table class="t"><tr><td>过期</td><td class="r">₱1,240.00</td></tr><tr><td>变质</td><td class="r">₱860.00</td></tr><tr><td>做坏了</td><td class="r">₱520.00</td></tr><tr style="background:#fff6dd"><td>送失败带回</td><td class="r">₱338.00</td></tr></table></div>
+    </div>
+  </div>
+  <div class="phone" style="background:#f6f1e8">
+    <div class="ph-top"><span>21:11</span><span>● ● ●</span></div>
+    <div class="wk-h"><span>☰</span><h3>店铺统计</h3><span class="sp"></span><span class="small muted">本月 ▾</span></div>
+    <div class="tabs" style="background:#fff;padding:0 8px"><span>概况</span><span>报损</span><span class="on">送失败</span></div>
+    <div class="wk-b">
+      <div class="kpis" style="grid-template-columns:1fr 1fr;gap:8px">
+        <div class="kpi"><div class="l">送失败</div><div class="v" style="font-size:18px">11 次</div><div class="s">10 单 · 1.4%</div></div>
+        <div class="kpi"><div class="l">关闭</div><div class="v" style="font-size:18px;color:var(--bad)">6 单</div><div class="s">送到 4 单</div></div></div>
+      <div class="pan"><h3>每一单</h3>
+        <div class="li"><div style="flex:1"><b>MAK0052</b> <span class="small muted">12-22 12:41 · Rommel</span><div class="small">联系不上顾客 · <span style="color:var(--bad)">关闭</span> · 报损 ₱54.00</div></div></div>
+        <div class="li"><div style="flex:1"><b>MAK0047</b> <span class="small muted">12-20 19:08 · Lalamove</span><div class="small">联系不上顾客 · <span style="color:var(--ok)">重新配送 · 送到</span></div></div></div>
+        <div class="li"><div style="flex:1"><b>MAK0031</b> <span class="small muted">12-18 12:15 · Jun</span><div class="small">顾客拒收 · <span style="color:var(--bad)">关闭</span> · 报损 ₱71.00</div></div></div></div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>⑥ 手机上。</b>一栏：上面两个数，下面图和表；日期在右上角下拉。表格太宽的（每一单）改成一行一张小卡片。</div>
+</div>
+
+<script>
+// bars: the days of December so far, stacked
+function bars(id, rows, colors, max, h) {
+  const el = document.getElementById(id)
+  for (const r of rows) {
+    const c = document.createElement('div'); c.className = 'c'
+    r.forEach((v, i) => { const x = document.createElement('i'); x.style.height = (v / max * h) + 'px'; x.style.background = colors[i]; c.appendChild(x) })
+    el.appendChild(c)
+  }
+}
+const waste = [[120,0,10],[96,0,0],[210,54,0],[88,0,22],[140,0,0],[60,0,15],[180,71,0],[110,0,30],[75,0,0],[230,0,12],[90,0,0],[160,88,20],[70,0,0],[120,0,18],[190,0,0],[85,0,25],[60,0,0],[150,71,10],[130,0,0],[95,0,30],[110,0,0],[140,54,20]]
+bars('ch3', waste, ['#c99a2e', '#d0624f', '#5d8fbd'], 300, 110)
+bars('ch6', waste, ['#c99a2e', '#d0624f', '#5d8fbd'], 300, 74)
+const sales = [16,17,18,19,21,24,23,17,16,18,19,20,25,24,18,17,19,20,22,26,25,19].map(v => [v * 1000])
+bars('ch5', sales, ['#c99a2e'], 27000, 110)
+</script>
+</body></html>
