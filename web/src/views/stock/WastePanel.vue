@@ -9,6 +9,7 @@ import { blob, del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { dayText } from '../../requests'
 import { qtyText, reasonName, stockError, wasteWhat, type VoidWaste, type Waste, type WasteList, type WasteReason, type WasteReport } from '../../stock'
+import '../../deliveryFail'
 
 const props = defineProps<{ base: string; cur: string; manage: boolean; limit: number | null }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -64,6 +65,10 @@ async function loadPics(ws: Waste[]) {
     if (!pics[id]) try { pics[id] = await blob(`${props.base}/stock/waste-photos/${id}`) } catch { /* gone */ }
   }
 }
+// a failed delivery's (送失败带回): why it was closed, whose side, what went back
+const failWhy = (o: NonNullable<Waste['order']>) => [o.code === 'other' ? (o.reason || t('sb.cl.code.other')) : t('sb.cl.code.' + o.code),
+  o.fault ? t('sb.cl.f.' + o.fault) : ''].filter(Boolean).join(' · ')
+const putBack = (w: Waste) => (w.goods ?? []).filter(g => g.back).map(g => `${g.name} × ${g.back}`).join('、')
 const pill = (s: string) => s === 'waiting' ? 'warn' : s === 'posted' ? 'ok' : s === 'rejected' ? 'bad' : 'info'
 const initial = (name: string) => [...(name || '?')][0]
 
@@ -147,7 +152,9 @@ onMounted(async () => { await load(); await loadPics(waiting.value) })
                     <td><span class="ox-code">{{ r.w.no }}</span></td>
                     <td :data-label="t('kc.col.time')" class="nowrap">{{ whenText(r.w.created_at) }}</td>
                     <td :data-label="t('kc.ws.col.what')">{{ wasteWhat(r.w) }}</td>
-                    <td :data-label="t('kc.ws.col.reason')">{{ reasonName(r.w.reason) }}<span v-if="r.w.photos.length"> 📷</span></td>
+                    <td :data-label="t('kc.ws.col.reason')"><span :class="{ 'ox-pill warn': r.w.order }">{{ reasonName(r.w.reason) }}</span><span v-if="r.w.photos.length"> 📷</span>
+                      <router-link v-if="r.w.order" class="ordlink small" :to="`/merchant/orders?order=${r.w.order.id}`" data-testid="waste-order"
+                        @click.stop>{{ t('kc.ws.fail_order', { no: r.w.order.no }) }} ↗</router-link></td>
                     <td v-if="costs" class="right ox-money" :data-label="t('kc.ws.col.cost')">{{ amt(r.w.total) }}</td>
                     <td :data-label="t('kc.col.by')"><span v-if="r.w.status !== 'posted'" class="ox-pill" :class="pill(r.w.status)">{{ t('kc.ws.st.' + r.w.status) }}</span>
                       <span v-else class="who" :title="r.w.by">{{ initial(r.w.by) }}</span></td>
@@ -158,6 +165,8 @@ onMounted(async () => { await load(); await loadPics(waiting.value) })
                       <span class="ox-money">{{ l.amount != null ? amt(l.amount) : '' }}</span></div>
                     <div v-if="r.w.photos.length" class="pics"><img v-for="id in r.w.photos" :key="id" :src="pics[id]" alt="" /></div>
                     <div v-if="r.w.note" class="small">“{{ r.w.note }}”</div>
+                    <div v-if="r.w.order" class="small" data-testid="waste-fail">{{ failWhy(r.w.order) }}<span v-if="r.w.order.rider" class="muted"> · {{ t('kc.ws.fail_rider', { name: r.w.order.rider }) }}</span>
+                      <span v-if="putBack(r.w)" class="muted"> · {{ t('kc.ws.fail_put', { s: putBack(r.w) }) }}</span></div>
                     <div class="small muted">{{ r.w.by }}<span v-if="r.w.posted_by && r.w.posted_by !== r.w.by"> · {{ t('kc.ws.decided', { name: r.w.posted_by }) }}</span>
                       <span v-if="r.w.status === 'rejected'"> · {{ t('kc.ws.back_by', { name: r.w.voided_by, note: r.w.reject_note }) }}</span></div>
                     <div class="row acts">
@@ -275,4 +284,5 @@ tr.void .vno { color: #7c3aed; }
 .irow > span:first-child { flex: 1; }
 .rsrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; padding: 4px 0; }
 .rsrow input:not([type]) , .rsrow input[maxlength] { min-width: 0; }
+.ordlink { margin-inline-start: 6px; color: var(--blue, #2b5c8a); white-space: nowrap; }
 </style>

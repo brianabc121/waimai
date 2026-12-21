@@ -327,6 +327,10 @@ export interface Waste {
   note: string; reject_note: string; total: number | null; by: string; mine: boolean; created_at: string
   posted_at?: string; posted_by: string; voided_at?: string; voided_by: string; undo_until?: string
   photos: number[]; lines: StockDocLine[]
+  // 送失败带回 (docs/FAIL_WASTE_STATS_DESIGN.md §3.3): the failed delivery it
+  // came back with, and what of its goods was wasted and put back
+  order?: { id: number; no: string; code: string; reason?: string; fault: string; rider?: string }
+  goods?: { name: string; qty: number; back?: number }[]
 }
 export interface VoidWaste { void_id: number; order_no: string; name: string; qty: number; at: string; amount: number | null; by: string }
 export interface WasteList { wastes: Waste[]; voids: VoidWaste[]; waiting: number }
@@ -341,8 +345,14 @@ export interface WasteReport {
   people: { name: string; n: number; amount: number | null }[]
 }
 // what a waste is: the product and its portions, or its stock items
-export function wasteWhat(w: { item_name: string; portions: number | null; lines: StockDocLine[] }): string {
+export function wasteWhat(w: { item_name: string; portions: number | null; lines: StockDocLine[]; goods?: Waste['goods'] }): string {
   if (w.item_name) return `${w.item_name} × ${w.portions ?? 1}`
+  // a failed delivery's: the goods wasted, not their stock items
+  const gs = (w.goods ?? []).filter(g => g.qty > 0)
+  if (gs.length) {
+    const names = gs.map(g => `${g.name} × ${g.qty}`)
+    return names.length > 2 ? names.slice(0, 2).join('、') + '…' : names.join('、')
+  }
   const names = w.lines.map(l => `${l.name} ${qtyText(l.unit_qty, l.unit_name)}`)
   return names.length > 2 ? names.slice(0, 2).join('、') + '…' : names.join('、')
 }
@@ -748,8 +758,10 @@ extend({
   'kc.ws.r.other': ['其他', 'Other'],
   'kc.ws.r.void': ['退货损耗', 'Returned after made'],
   'kc.ws.r.transit': ['途中损耗', 'Lost on the way'],
-  'kc.ws.r.fail_customer': ['送失败损耗（顾客原因）', 'Failed delivery (customer’s side)'],
-  'kc.ws.r.fail_store': ['送失败损耗（店里原因）', 'Failed delivery (store’s side)'],
+  'kc.ws.r.failed_delivery': ['送失败带回', 'Failed delivery, brought back'],
+  'kc.ws.fail_order': ['订单 {no}', 'Order {no}'],
+  'kc.ws.fail_put': ['放回库存：{s}', 'Put back into stock: {s}'],
+  'kc.ws.fail_rider': ['送的人 {name}', 'Delivered by {name}'],
   'kc.ws.mode.stock': ['库存品', 'Stock items'],
   'kc.ws.mode.item': ['商品（按配方展开）', 'Product (by its recipe)'],
   'kc.ws.pick_item': ['选商品', 'Choose a product'],

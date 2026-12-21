@@ -211,6 +211,9 @@ func (a *App) failTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, rid
 	if err := tripDrop(ctx, tx, o.ID, "failed", failWords(in)); err != nil {
 		return err
 	}
+	if err := recordFail(ctx, tx, o.BranchID, o.ID, &riderID, nil, in.Code, in.Reason, actor); err != nil {
+		return err
+	}
 	detail := map[string]any{"reason": in.Reason, "code": in.Code}
 	if actor.Type != "rider" {
 		detail["rider_id"] = riderID
