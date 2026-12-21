@@ -2459,7 +2459,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--paper); border-inline-end: 1px solid var(--line);
 }
-.pscroll { flex: 1; min-height: 0; overflow: auto; }
+/* no scrollbar beside the form (brian 2026-12-21): it still scrolls with the
+   wheel, touch and the keyboard */
+.pscroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
+.pscroll::-webkit-scrollbar { display: none; }
 /* the brand stays in sight while the form scrolls under it */
 .brand-group { position: sticky; inset-block-start: 0; z-index: 4; background: var(--paper); }
 .summary-brand dd { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
