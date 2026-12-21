@@ -674,6 +674,18 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 	if q["paid"] != float64(0) || q["code"] != "address" || q["fault"] != "customer" {
 		t.Fatalf("the close dialog: %v", q)
 	}
+	// what came back (docs/FAIL_WASTE_STATS_DESIGN.md §3.1): the order's
+	// lines; this store keeps no stock, so nothing of them goes back
+	lines, _ := q["lines"].([]any)
+	if len(lines) == 0 || q["extras"] != false || q["stock"] != false {
+		t.Fatalf("the close dialog's goods: %v", q)
+	}
+	line := lines[0].(map[string]any)
+	if line["stock"] != false || line["qty"] == nil || line["name"] == "" {
+		t.Fatalf("the close dialog's line: %v", line)
+	}
+	cashier.want(422, "VALIDATION", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"code": "address", "expect_paid": 0,
+		"back": []any{map[string]any{"order_item_id": line["order_item_id"], "put_back": 1}}})
 	owner2.want(404, "NOT_FOUND", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
 	kitchen.want(403, "FORBIDDEN", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
 	cashier.want(422, "KEPT_OVER", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"code": "address", "kept": 100})

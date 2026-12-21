@@ -4,18 +4,23 @@
 // store keeps of what was paid. The same dialog on the dispatch page and the
 // order details. What was paid comes from the server (GET …/close-failed);
 // the close says what it showed (expect_paid), and when that changed
-// meanwhile nothing is done and the dialog shows it again.
-import { computed, onMounted, ref } from 'vue'
+// meanwhile nothing is done and the dialog shows it again. What came back
+// (docs/FAIL_WASTE_STATS_DESIGN.md §3.1, mockup 01) is wasted by default,
+// line by line; what can still be sold is put back into stock.
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { has, money, t, toMinor } from '../i18n'
 import { methodText } from '../overpaid'
+import { can } from '../session'
+import StockPhotos from './stock/StockPhotos.vue'
 import '../checkout'
 import '../deliveryFail'
 import type { Order } from '../types'
 
+interface Goods { order_item_id: number; name: string; qty: number; stock: boolean; cost?: number }
 interface Quote {
   paid: number; prepaid: number; credit: number; pay_type: string; method: string; fee: number
-  code: string; fault: '' | 'customer' | 'store'; stock: boolean; waste?: number
+  code: string; fault: '' | 'customer' | 'store'; stock: boolean; waste?: number; lines: Goods[]; extras: boolean; extra?: number
 }
 type Fault = '' | 'customer' | 'store'
 
@@ -79,7 +84,34 @@ const presets = computed(() => [
   { k: 'keep_all', v: paid.value },
 ])
 
-const ready = computed(() => !!q.value && !!code.value && (code.value !== 'other' || !!words.value.trim()) && !!fault.value && keptOk.value)
+// what came back (§3.1): each line wasted unless some of it is put back
+const back = reactive<Record<number, number>>({})
+const photos = ref<number[]>([])
+const shooting = ref(false)
+const goods = computed(() => q.value?.lines ?? [])
+const stockLines = computed(() => goods.value.filter(l => l.stock))
+const costs = computed(() => q.value?.extra != null)
+const putOf = (l: Goods) => back[l.order_item_id] ?? 0
+function step(l: Goods, d: number) { back[l.order_item_id] = Math.min(l.qty, Math.max(0, putOf(l) + d)) }
+// what goes back is worth its share of what the line took (KC4)
+const backCost = (l: Goods) => l.qty ? Math.round((l.cost ?? 0) * putOf(l) / l.qty) : 0
+// the bag goes with the goods: back only when every line of stock comes back whole (SB-S9)
+const allBack = computed(() => stockLines.value.length > 0 && stockLines.value.every(l => putOf(l) === l.qty))
+const sum = computed(() => {
+  const extra = q.value?.extra ?? 0
+  let n = 0, nBack = 0, cost = allBack.value ? 0 : extra, costBack = allBack.value ? extra : 0
+  for (const l of stockLines.value) {
+    n += l.qty - putOf(l); nBack += putOf(l)
+    cost += (l.cost ?? 0) - backCost(l); costBack += backCost(l)
+  }
+  return { n, nBack, cost, costBack }
+})
+const wastes = computed(() => sum.value.n > 0 || (!!q.value?.extras && !allBack.value))
+const photoBase = computed(() => `/merchant/branches/${props.order.branch_id}`)
+const canPhoto = can('inventory.daily', 'inventory.manage')
+
+const ready = computed(() => !!q.value && !!code.value && (code.value !== 'other' || !!words.value.trim()) && !!fault.value && keptOk.value
+  && !shooting.value)
 
 async function go() {
   if (!ready.value || busy.value || !q.value) return
@@ -89,6 +121,8 @@ async function go() {
     await post(`/merchant/orders/${props.order.id}/close-failed`, {
       expected_version: props.order.version, code: code.value, reason: code.value === 'other' ? words.value.trim() : '',
       fault: fault.value, kept: kept.value, expect_paid: q.value.paid,
+      back: stockLines.value.filter(l => putOf(l) > 0).map(l => ({ order_item_id: l.order_item_id, put_back: putOf(l) })),
+      photo_ids: wastes.value ? photos.value : [],
     })
     emit('done')
   } catch (e) {
@@ -169,9 +203,33 @@ async function go() {
         </template>
       </section>
 
-      <section v-if="q?.stock" class="fc-sec" data-testid="fc-stock">
-        <div class="fc-label">{{ t('sb.cl.stock') }}</div>
-        <p class="fc-line">{{ q.waste ? t('sb.cl.waste', { s: m(q.waste) }) : t('sb.cl.waste_any') }}<template v-if="fault"> · {{ t('sb.cl.f.' + fault) }}</template></p>
+      <section v-if="q?.stock" class="fc-sec fc-goods" data-testid="fc-goods">
+        <div class="fc-label"><b>{{ t('sb.cl.goods') }}</b> <span class="fc-muted">{{ t('sb.cl.goods_hint') }}</span></div>
+        <div class="fc-gl fc-gh" :class="{ nocost: !costs }"><span>{{ t('sb.cl.col.item') }}</span><span class="r">{{ t('sb.cl.col.waste') }}</span>
+          <span class="r">{{ t('sb.cl.col.back') }}</span><span v-if="costs" class="r">{{ t('sb.cl.col.cost') }}</span></div>
+        <div v-for="l in goods" :key="l.order_item_id" class="fc-gl" :class="{ nocost: !costs, gone: !l.stock, back: l.stock && putOf(l) === l.qty }"
+          data-testid="fc-good" :data-item="l.name">
+          <span><b>{{ l.name }}</b> ×{{ l.qty }}</span>
+          <template v-if="l.stock">
+            <span class="r"><b data-testid="fc-good-waste">{{ l.qty - putOf(l) }}</b></span>
+            <span class="r"><span class="fc-step">
+              <button type="button" :disabled="!putOf(l)" :aria-label="t('sb.cl.less', { name: l.name })" data-testid="fc-less" @click="step(l, -1)">−</button>
+              <b data-testid="fc-good-back">{{ putOf(l) }}</b>
+              <button type="button" :disabled="putOf(l) >= l.qty" :aria-label="t('sb.cl.more', { name: l.name })" data-testid="fc-more" @click="step(l, 1)">＋</button>
+            </span></span>
+            <span v-if="costs" class="r fc-num">{{ m((l.cost ?? 0) - backCost(l)) }}</span>
+          </template>
+          <span v-else class="fc-muted fc-nostock">{{ t('sb.cl.no_stock') }}</span>
+        </div>
+        <p v-if="q.extras && !allBack" class="fc-muted fc-extra">{{ t(costs ? 'sb.cl.extra' : 'sb.cl.extra_any', { s: m(q.extra ?? 0) }) }}</p>
+        <div class="fc-row fc-gsum" data-testid="fc-goods-sum">
+          <span v-if="wastes">{{ t('sb.cl.sum', { n: sum.n }) }}<template v-if="costs"> · {{ t('sb.cl.sum_cost') }} <b class="fc-num">{{ m(sum.cost) }}</b></template></span>
+          <span v-else>{{ t('sb.cl.all_put') }}</span>
+          <span v-if="sum.nBack" class="fc-muted">· {{ t('sb.cl.sum_back', { n: sum.nBack }) }}<template v-if="costs"> {{ m(sum.costBack) }}</template></span>
+        </div>
+        <StockPhotos v-if="canPhoto && wastes" v-model="photos" :base="photoBase" :max="3" :label="t('sb.cl.photos')"
+          @busy="shooting = $event" @error="error = $event" />
+        <p v-if="wastes" class="fc-note" data-testid="fc-doc-note">{{ t('sb.cl.doc_note', { no: order.public_no }) }}</p>
       </section>
       <p class="fc-sec fc-muted fc-after">{{ t('sb.cl.after') }}</p>
 
@@ -231,5 +289,29 @@ async function go() {
 .fc-go { background: #a2291d; border-color: #a2291d; color: #fff; font-weight: 600; }
 .fc-go:disabled { opacity: .45; }
 .fc-box { align-content: start; }
-@media (max-width: 560px) { .fc-boxes { grid-template-columns: 1fr; } .fc-presets { margin-inline-start: 0; } }
+/* what came back (mockup 01): a light paper block, a row a line */
+.fc-goods { background: #fffaf2; }
+.fc-gl { display: grid; grid-template-columns: minmax(0, 1fr) 56px 104px 92px; gap: 8px; align-items: center; padding: 6px 0;
+  border-top: 1px solid #f1e9df; font-size: 14px; }
+.fc-gl.nocost { grid-template-columns: minmax(0, 1fr) 56px 104px; }
+.fc-gh { border-top: 0; padding-top: 0; color: #7a6c62; font-size: 12px; }
+.fc-gl .r { text-align: end; }
+.fc-gl.gone { color: #9a8d83; }
+.fc-gl.back .fc-num { color: #9a8d83; }
+.fc-nostock { grid-column: 2 / -1; text-align: end; }
+.fc-step { display: inline-flex; align-items: center; border: 1px solid #e3d8cc; border-radius: 8px; overflow: hidden; background: #fff; }
+.fc-step button { border: 0; background: #fff; width: 28px; height: 28px; font: inherit; cursor: pointer; color: inherit; }
+.fc-step button:disabled { opacity: .35; cursor: default; }
+.fc-step b { min-width: 26px; text-align: center; }
+.fc-num { font-variant-numeric: tabular-nums; }
+.fc-extra { margin: 6px 0 0; }
+.fc-gsum { margin: 10px 0 8px; justify-content: flex-end; font-size: 14px; }
+.fc-goods :deep(.field) { display: grid; gap: 6px; }
+.fc-goods :deep(.field) > span { color: #7a6c62; font-size: 13px; }
+.fc-note { margin: 8px 0 0; background: #e6f0fb; color: #2b5c8a; border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+@media (max-width: 560px) {
+  .fc-boxes { grid-template-columns: 1fr; } .fc-presets { margin-inline-start: 0; }
+  .fc-gl { grid-template-columns: minmax(0, 1fr) 36px 96px 76px; font-size: 13px; }
+  .fc-gl.nocost { grid-template-columns: minmax(0, 1fr) 36px 96px; }
+}
 </style>

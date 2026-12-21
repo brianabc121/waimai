@@ -422,6 +422,9 @@ func (a *App) CourierFail(ctx context.Context, orderID int64, in CourierFailInpu
 			updated_at=now() WHERE id=$1`, o.ID, failFault(in.Code)); err != nil {
 			return err
 		}
+		if err := recordFail(ctx, tx, o.BranchID, o.ID, nil, &j.ID, in.Code, in.Reason, actor); err != nil {
+			return err
+		}
 		detail := map[string]any{"service": j.Service, "rider": j.Rider, "code": in.Code, "reason": in.Reason, "fee": fee, "fee_was": j.Fee}
 		if j.PaidIn {
 			detail["paid_back"] = j.Cash

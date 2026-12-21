@@ -304,20 +304,27 @@ func checkWastes(ctx context.Context, q Querier, branchID int64) ([]string, erro
 		total, lineSum int64
 	}
 	docs := map[int64]*doc{}
-	err := rowsEach(ctx, q, `SELECT d.id, d.status, d.posted_at IS NOT NULL, d.total, l.id, l.qty, l.amount,
-			count(m.id) FILTER (WHERE m.kind = 'waste'), COALESCE(sum(m.qty) FILTER (WHERE m.kind = 'waste'), 0),
-			COALESCE(sum(m.amount) FILTER (WHERE m.kind = 'waste'), 0),
+	// a failed delivery's waste (SB5) went out as 送失败损耗, a move for each
+	// line of the order that took the stock item: they add up to its line
+	err := rowsEach(ctx, q, `SELECT d.id, d.status, d.posted_at IS NOT NULL, d.total, l.id, l.qty, l.amount, d.fail_order_id IS NOT NULL,
+			count(m.id) FILTER (WHERE m.kind = (CASE WHEN d.fail_order_id IS NULL THEN 'waste' ELSE 'fail_waste' END)),
+			COALESCE(sum(m.qty) FILTER (WHERE m.kind = (CASE WHEN d.fail_order_id IS NULL THEN 'waste' ELSE 'fail_waste' END)), 0),
+			COALESCE(sum(m.amount) FILTER (WHERE m.kind = (CASE WHEN d.fail_order_id IS NULL THEN 'waste' ELSE 'fail_waste' END)), 0),
 			count(m.id) FILTER (WHERE m.kind = 'waste_back'), COALESCE(sum(m.qty) FILTER (WHERE m.kind = 'waste_back'), 0),
 			COALESCE(sum(m.amount) FILTER (WHERE m.kind = 'waste_back'), 0),
-			count(m.id) FILTER (WHERE m.kind NOT IN ('waste', 'waste_back', 'cost_adjust'))
+			count(m.id) FILTER (WHERE m.kind NOT IN ((CASE WHEN d.fail_order_id IS NULL THEN 'waste' ELSE 'fail_waste' END), 'waste_back', 'cost_adjust'))
 		FROM stock_docs d JOIN stock_doc_lines l ON l.doc_id = d.id
 		LEFT JOIN stock_moves m ON m.doc_id = d.id AND m.stock_item_id = l.stock_item_id
 		WHERE d.branch_id=$1 AND d.kind='waste' GROUP BY d.id, l.id ORDER BY d.id, l.id`, []any{branchID}, func(r pgx.Rows) error {
 		var id, line, qty, amt, wq, wa, bq, ba int64
 		var wn, bn, other int
+		var many bool
 		var d doc
-		if err := r.Scan(&id, &d.status, &d.posted, &d.total, &line, &qty, &amt, &wn, &wq, &wa, &bn, &bq, &ba, &other); err != nil {
+		if err := r.Scan(&id, &d.status, &d.posted, &d.total, &line, &qty, &amt, &many, &wn, &wq, &wa, &bn, &bq, &ba, &other); err != nil {
 			return err
+		}
+		if many && wn > 1 {
+			wn = 1
 		}
 		x := docs[id]
 		if x == nil {
