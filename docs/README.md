@@ -100,6 +100,7 @@
 | [STORED_VALUE_DESIGN.md](STORED_VALUE_DESIGN.md) | 充值送（店铺储值）、顾客店铺“优惠活动”页、余额页分现金余额和赠送金 | **已落实** | #155–#157 | 后来改过：连锁店的储值方案改在总部定、全连锁通用，见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第五批（PR #390、#392） |
 | [BALANCE_REVIEW.md](BALANCE_REVIEW.md) | 余额架构评审和业内做法（复式账、去向科目、哈希链、受限角色、每小时检查） | **部分落实** | #158 | 后来改过：现行验算规则以 [BALANCE_CHECK.md](BALANCE_CHECK.md) 为准<br>还没做：第四批平台余额（按国家）还没出方案 |
 | [CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md) | 骑手出发后整单改价、货到付款零钱（按国家现金表凑整、顾客说用多少钱付、骑手零钱） | **已落实** | #485、#487、#490、#491、#494、#497、#499 | 后来改过：金额验算不对的单收现金回 `MONEY_CHECK`，见第 14.7 节（代码审查 4985cb9 第 1 批）；“给零钱”从配送调度搬到核款页，见 [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md) 第 24 节；“骑手一份零钱”换成按单备零钱，见 [RIDER_FINISH_DESIGN.md](RIDER_FINISH_DESIGN.md) 第 11 节 |
+| [BALANCE_FIRST_DESIGN.md](BALANCE_FIRST_DESIGN.md) | 付款时优先用余额：顾客结算页、扫码点单、堂食结账、外卖下单四处都先用顾客的店铺余额（退款余额 + 储值），剩下的再用现金或别的方式；店员动余额要顾客点头（短信码、余额付款码或顾客授权自动扣） | **只有方案** | 方案 #待定 | 等 brian 选第 12 节 Q1–Q11；动余额，实现时要按两条铁规则验算（规则暂定 W55–W58、样例 B-S64–B-S68）；涉及 [REFUND_BALANCE_DESIGN.md](REFUND_BALANCE_DESIGN.md) 第 14 节第 3 条（扫码顾客不在桌上付钱）和第 8 节第 7 条（店员用余额要短信码），见方案第 10 节 |
 
 ## 四、商品
 
