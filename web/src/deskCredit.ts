@@ -76,6 +76,4 @@ extend({
   'bf.d.ask': ['顾客 {phone} 有余额 {s}，这次不用余额？', 'Customer {phone} has {s} in their balance. Not use it this time?'],
   'bf.d.ask_no': ['这次不用，照常结账', 'Not this time, check out'],
   'bf.d.ask_yes': ['用余额', 'Use the balance'],
-  // a member's page (§4.8)
-  'bf.mem.balance': ['店铺余额', 'Store balance'],
 })

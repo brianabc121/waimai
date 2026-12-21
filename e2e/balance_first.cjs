@@ -4,6 +4,12 @@
 // in pays the bill from the balance (用余额买单), orders another round and
 // pays the rest too (用余额付剩下的); the cashier's panel shows it paid and
 // the table closes with nothing to take, free again for the next script.
+// 第二批（§4.5、§4.6）: the delivery desk shows the number's balance under the
+// member and puts 店铺余额优先 first; without the customer's code it asks for
+// one, sends it, and places the order 余额待确认; the orders page tags it, the
+// order's balance button takes the code sent before (none sent again) and
+// it is paid; at another table the cashier looks the number up and is asked
+// once before checking out without the balance.
 // Usage: BASE_URL=http://localhost:8080 node e2e/balance_first.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -37,7 +43,7 @@ async function login(page, user, next = '/login') {
   await page.waitForURL(u => !/\/login$/.test(u.pathname))
 }
 const api = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
-  const r = await fetch('/api/v1' + path, { method, credentials: 'same-origin', headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  const r = await fetch('/api/v1' + path, { method, credentials: 'same-origin', headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff', 'Content-Type': 'application/json', 'Idempotency-Key': 'e2e-' + Math.random() }, body: body ? JSON.stringify(body) : undefined })
   const j = await r.json(); if (!r.ok) throw new Error(path + ': ' + JSON.stringify(j)); return j
 }, [method, path, body])
 
@@ -67,7 +73,8 @@ await cust.waitForSelector(tid('offers-topup'))
 await cust.locator(tid('offers-tier')).nth(1).click()
 await cust.click(tid('offers-go'))
 await cust.waitForURL(u => u.pathname === '/account/login')
-await cust.fill('[data-testid=login-phone]', '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'))
+const local9 = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+await cust.fill('[data-testid=login-phone]', local9)
 await cust.check('[data-testid=login-agree]')
 await cust.click('[data-testid=login-send]')
 await cust.waitForURL(u => /offers/.test(u.pathname))
@@ -177,11 +184,96 @@ await pad.waitForSelector(tid('dd-credit'))
 await expectText(pad.locator(tid('dd-credit')), /₱138/, 'the panel shows the balance paid')
 await expectText(pad.locator(tid('dd-due')), /₱0/, 'nothing to take')
 expect(!(await pad.locator(tid('dd-use-credit')).count()), 'no balance button when all is paid')
+// 顾客余额: the guest who paid from their phone, with what is left (§4.5)
+await pad.waitForSelector(tid('dd-balance-guest'))
+await expectText(pad.locator(tid('dd-balance-guest')), /已用余额付\s*₱138/, 'the guest at the top of the panel')
+expect(!(await pad.locator(tid('dd-balance-pay')).count()), 'nothing left for the balance to pay')
 await shot(pad, 'bf04-desk-paid')
 const closed = await api(pad, 'POST', `/merchant/table-sessions/${sid}/close`,
   { expected_manifest_version: bill.order.manifest_version, amount_received: 0, pay_type: 'credit', expected_total: bill.order.totals.total })
 expect(closed.status === 'closed' && closed.order.payment_status === 'paid', 'closed: ' + closed.status)
 step(`the cashier sees ₱138 paid from the balance and closed table ${table.name}`)
+
+// ---- 第二批: the delivery desk (§4.6) ----
+await owner.goto(BASE + '/merchant/order/delivery')
+await owner.waitForSelector(tid('mo-pick'))
+await owner.click(tid('mo-pickup'))
+await owner.fill(tid('mo-phone'), local9)
+await owner.click(tid('mo-src-wechat'))
+await owner.waitForSelector(tid('mo-balance'))
+await expectText(owner.locator(tid('mo-balance')), /店铺余额\s*₱1,?012.*现金.*赠送/, 'the balance under the member')
+expect(await owner.locator(tid('mo-pay')).inputValue() === '-1', 'the balance first by default')
+await expectText(owner.locator(`${tid('mo-pay')} option:checked`), /店铺余额优先.*到店付/, 'the pay list')
+await owner.fill(tid('mo-pick'), 'b1')
+await owner.waitForSelector(`${tid('mo-pick-drop')} .it.on:has-text("卤肉饭")`)
+await owner.locator(tid('mo-pick')).press('Enter')
+await owner.waitForFunction(() => /₱/.test(document.querySelector('[data-testid=mo-total]')?.textContent || ''))
+await owner.waitForSelector(tid('mo-sum-credit'))
+const total = Number((await owner.locator(tid('mo-total')).innerText()).replace(/[^\d.]/g, ''))
+const cents = Math.round(total * 100)
+await expectText(owner.locator(tid('mo-sum-credit')), new RegExp('−₱' + total), 'the balance pays it all')
+await expectText(owner.locator(tid('mo-place')), /确认下单 · 余额付清/, 'the button')
+// the customer's OK first: placing without the code asks for it
+await owner.click(tid('mo-place'))
+await owner.waitForSelector(tid('mo-credit-error'))
+await owner.click(tid('mo-credit-send'))
+await owner.waitForSelector(tid('mo-credit-sent'))
+const devCode = await owner.locator(tid('mo-credit-code')).inputValue()
+expect(/^\d{6}$/.test(devCode), 'the code (OTP_DEV_ECHO): ' + devCode)
+await shot(owner, 'bf05-desk-balance-first')
+// they have not read it out yet: placed now, the balance to come
+await owner.check(tid('mo-credit-later'))
+await owner.waitForSelector(tid('mo-sum-pending'))
+await owner.click(tid('mo-place'))
+await owner.waitForSelector(tid('mo-done'))
+const placedNo = (await owner.locator(`${tid('mo-done')} h2`).innerText()).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
+await owner.click(tid('mo-next'))
+step(`the delivery desk: 店铺余额 ₱1,012 under the member, 店铺余额优先 by default, order ${placedNo} placed 余额待确认`)
+
+await owner.goto(BASE + '/merchant/orders')
+const placed = (await api(owner, 'GET', '/merchant/branches/1/orders?scope=active')).orders.find(o => o.public_no === placedNo)
+expect(placed && placed.credit_wanted === cents && !placed.credit_paid && placed.credit_verify_id, 'placed: ' + JSON.stringify(placed && { w: placed.credit_wanted, p: placed.credit_paid }))
+await owner.waitForSelector(tid('credit-pending-tag'))
+await owner.goto(`${BASE}/merchant/orders?order=${placed.id}`)
+await owner.waitForSelector(tid('detail-credit-pending'))
+await owner.click(tid('credit-spend-btn'))
+await owner.waitForSelector(tid('credit-spend-before'))
+expect(!(await owner.locator(tid('credit-spend-send')).isDisabled()), 'a new code can still be asked for')
+await owner.fill(tid('credit-spend-code'), devCode)
+await owner.click(tid('credit-spend-ok'))
+await owner.waitForSelector(tid('credit-spend'), { state: 'detached' })
+const paidNow = (await api(owner, 'GET', '/merchant/branches/1/orders?scope=active')).orders.find(o => o.id === placed.id)
+expect(paidNow.credit_paid === cents && !paidNow.credit_wanted, 'paid from the balance: ' + paidNow.credit_paid)
+await owner.waitForSelector(tid('detail-credit-pending'), { state: 'detached' })
+step('the order\'s balance button took the code sent before and paid ₱' + total)
+
+// ---- 第二批: another table, the cashier looks the number up (§4.5, Q9) ----
+const free2 = (await api(pad, 'GET', '/merchant/branches/1/tables')).tables.filter(x => x.active && !x.session)
+expect(free2.length, 'needs a free table; reseed the database')
+const t2 = free2[0]
+const opened = await api(pad, 'POST', `/merchant/tables/${t2.id}/open`, { guests: 2, tags: [] })
+const round = await api(pad, 'POST', `/merchant/table-sessions/${opened.session_id}/batches`, { items: [{ item_id: 4, qty: 1 }] })   // seed: 卤肉饭
+for (const it of round.order.items) if (it.needs_prep) await api(kitchen, 'POST', `/kitchen/items/${it.id}/ready`, {})
+await pad.goto(BASE + '/merchant/order/dine')
+await pad.waitForSelector(tid('dine-desk'))
+await pad.click(tid(`dd-table-${t2.name}`))
+await pad.click(tid('dd-bill'))
+await pad.waitForSelector(tid('dd-pay-panel'))
+await pad.click(tid('dd-balance-look'))
+await pad.fill(tid('dd-balance-phone'), local9)
+await pad.click(tid('dd-balance-lookup'))
+await pad.waitForSelector(tid('dd-balance-looked'))
+await expectText(pad.locator(tid('dd-balance-looked')), /顾客\s*\S+.*店铺余额\s*₱/s, 'the number looked up')
+await pad.waitForSelector(tid('dd-balance-pay-looked'))
+await shot(pad, 'bf06-desk-table-balance')
+// checking out in cash: asked once, then it goes
+await pad.click(tid('dd-close'))
+await pad.waitForSelector(tid('dd-balance-ask'))
+await expectText(pad.locator(tid('dd-balance-ask')), /有余额\s*₱.*这次不用余额/, 'asked once')
+await pad.click(tid('dd-balance-ask-no'))
+await pad.waitForSelector(tid('dd-closed'))
+await pad.click(tid('dd-done'))
+step(`table ${t2.name}: the cashier looked the number up, was asked once and checked out in cash`)
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()
