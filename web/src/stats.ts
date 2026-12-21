@@ -47,6 +47,20 @@ export interface StatsFailed {
 }
 export interface StatsWasteDocs { period: StatsPeriod; wastes: Waste[] }
 
+// 概况 (§4.4): the takings are the takings page's (TJ3); money is null for
+// who may not reconcile, the waste's cost for who may not see costs
+export interface StatsCell { key: string; count: number; amount: number | null }
+export interface StatsOverview {
+  period: StatsPeriod
+  money: boolean; costs: boolean; stock: boolean
+  count: number; prev_count: number; total: number | null; prev_total: number | null; average: number | null
+  refunds: number | null; net: number | null
+  // by how served (delivery, dine_in, pickup, service, parcel), each day, by channel (the sales report's)
+  serves: StatsCell[]; days: StatsCell[]; channels: StatsCell[]
+  items: { item_id: number; code: string; name: string; qty: number; amount: number | null }[]
+  lost: number | null; fail_orders: number
+}
+
 // how much more (or less) than before, in percent with one decimal; nothing
 // before is no comparison
 export function changePct(now: number, before: number): number | null {
@@ -63,6 +77,7 @@ export function sharePct(n: number, of: number): number | null {
 extend({
   'tj.nav': ['店铺统计', 'Store statistics'],
   'tj.sub': ['{store} · 按门店当地时间', '{store} · in the store’s local time'],
+  'tj.tab.overview': ['概况', 'Overview'],
   'tj.tab.waste': ['报损', 'Waste'],
   'tj.tab.failed': ['送失败', 'Failed deliveries'],
   'tj.p.today': ['今天', 'Today'],
@@ -87,6 +102,39 @@ extend({
   'tj.no_costs': ['金额是原料成本，要“看成本”权限才看得到；下面只有张数和份数。', 'Amounts are stock costs, for who may see costs; here are counts only.'],
   'tj.no_money': ['扣下和退给顾客的钱要“对账”权限才看得到。', 'The money kept and given back is for who may reconcile.'],
   'tj.error': ['读不到统计：{msg}', 'Could not read the statistics: {msg}'],
+  // 概况 (§4.4)
+  'tj.o.total': ['营业额', 'Takings'],
+  'tj.o.same': ['和对账页同一个数', 'Same as the takings page'],
+  'tj.o.orders': ['订单', 'Orders'],
+  'tj.o.orders_v': ['{n} 单', '{n}'],
+  'tj.o.serve.delivery': ['外卖', 'Delivery'],
+  'tj.o.serve.dine_in': ['堂食', 'Dine-in'],
+  'tj.o.serve.pickup': ['自取', 'Pickup'],
+  'tj.o.serve.service': ['服务', 'Services'],
+  'tj.o.serve.parcel': ['集运', 'Parcels'],
+  'tj.o.average': ['客单价', 'Per order'],
+  'tj.o.average_s': ['营业额 ÷ 订单', 'Takings ÷ orders'],
+  'tj.o.lost': ['损失', 'Lost'],
+  'tj.o.lost_waste': ['损耗', 'Waste'],
+  'tj.o.lost_fail': ['送失败 {n} 单', '{n} failed deliveries'],
+  'tj.o.lost_refund': ['退货退款 {v}', 'Refunds {v}'],
+  'tj.o.no_money': ['营业额要“对账”权限才看得到；下面只有单数和份数。', 'Takings are for who may reconcile; here are counts only.'],
+  'tj.o.chart': ['每天营业额', 'Takings each day'],
+  'tj.o.chart_n': ['每天订单', 'Orders each day'],
+  'tj.o.none_days': ['这段时间没有收款的订单', 'No paid orders in these days'],
+  'tj.o.items': ['卖得最多的商品', 'Best sellers'],
+  'tj.o.items_hint': ['销售额不含税、扣掉优惠，和总部营业报表同一个算法', 'Sales before tax and after discounts, as the head office’s sales report'],
+  'tj.o.col.good': ['商品', 'Good'],
+  'tj.o.col.qty': ['份数', 'Portions'],
+  'tj.o.col.sales': ['销售额', 'Sales'],
+  'tj.o.items_all': ['看全部 {n} 样', 'All {n} goods'],
+  'tj.o.items_less': ['收起', 'Fewer'],
+  'tj.o.no_items': ['这段时间没卖出商品', 'Nothing sold in these days'],
+  'tj.o.channels': ['按渠道', 'By channel'],
+  'tj.o.col.channel': ['渠道', 'Channel'],
+  'tj.o.col.n': ['单数', 'Orders'],
+  'tj.o.col.total': ['营业额', 'Takings'],
+  'tj.o.note': ['订单按付款那天算，没付款的单（还没取走、还没送到收钱）不算；退货退款按退的那天算。', 'Orders count on the day they were paid; orders not paid yet are not counted. Refunds count on the day given back.'],
   // 报损 (§4.2)
   'tj.w.total': ['损耗合计（原料成本）', 'Lost in all (stock cost)'],
   'tj.w.total_n': ['损耗（张数）', 'Wastes written'],

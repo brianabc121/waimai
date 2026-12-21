@@ -340,10 +340,10 @@ c = await api(desk, 'POST', `/merchant/orders/${c.id}/courier/done`, {})
 expect(c.fulfillment_status === 'delivered', `delivered by the courier: ${c.fulfillment_status}`)
 step(`${c.public_no} went with another courier from the yellow card, paid as it left, delivered`)
 
-// ---- 店铺统计 (docs/FAIL_WASTE_STATS_DESIGN.md §4.2, §4.3) ----
+// ---- 店铺统计 (docs/FAIL_WASTE_STATS_DESIGN.md §4) ----
 await desk.goto(BASE + '/merchant/stock/report?v=waste')
 await desk.locator(tid('rw-stats')).click()
-await desk.waitForURL('**/merchant/stats')
+await desk.waitForURL('**/merchant/stats?tab=waste')
 await desk.locator(tid('nav-stats')).waitFor()
 const fdRow = desk.locator(`${tid('stats-waste-reasons')} [data-reason=failed_delivery]`)
 await fdRow.waitFor()
@@ -373,6 +373,27 @@ await phone.locator(tid('stats-period')).waitFor()
 await phone.locator(`${tid('stats-failed-rows')} tr[data-order="${orderNo}"]`).waitFor()
 await phone.screenshot({ path: `${SHOTS}/sb-13-stats-phone.png` })
 step('店铺统计 on a phone: the period in a list, a card for each one')
+
+// 概况 (§4.4, TJ3): the takings are the takings page's for the same days
+await desk.goto(BASE + '/merchant/stats')
+await desk.locator(tid('stats-tab-overview')).waitFor()
+const ov = await api(desk, 'GET', `/merchant/branches/${bid}/stats/overview?period=month`)
+const rc = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${ov.period.from}&to=${ov.period.to}`)
+expect(ov.money && ov.total === rc.total && ov.count === rc.count && ov.count > 0 && ov.fail_orders >= 1,
+  `the overview is the takings page: ${ov.count}/${ov.total} vs ${rc.count}/${rc.total}, failed ${ov.fail_orders}`)
+expect(ov.days.reduce((n, d) => n + d.amount, 0) === ov.total && ov.channels.reduce((n, d) => n + d.count, 0) === ov.count,
+  'the days and the channels add up to the takings')
+const digits = async id => (await desk.locator(tid(id)).innerText()).replace(/\D/g, '')
+await desk.locator(tid('stats-total')).waitFor()
+// ₱138 or ₱138.50: the digits shown
+const shown = v => String(v % 100 ? v : v / 100)
+expect(await digits('stats-total') === shown(ov.total) && await digits('stats-orders') === String(ov.count),
+  `the tiles: ${await digits('stats-total')}, ${await digits('stats-orders')}`)
+await desk.locator(tid('stats-overview-chart')).locator('svg').waitFor()
+await desk.locator(`${tid('stats-overview-items')} [data-item]`).first().waitFor()
+await desk.locator(`${tid('stats-overview-channels')} [data-channel]`).first().waitFor()
+await desk.screenshot({ path: `${SHOTS}/sb-14-stats-overview.png`, fullPage: true })
+step(`店铺统计 · 概况: ${amt(ov.total)} from ${ov.count} orders, as the takings page; ${ov.fail_orders} failed to deliver`)
 
 expect(!errors.length, 'errors on the pages:\n' + errors.join('\n'))
 await browser.close()

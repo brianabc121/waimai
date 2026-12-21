@@ -15,7 +15,7 @@ func TestStoreStatsOverHTTP(t *testing.T) {
 	base := fmt.Sprintf("/merchant/branches/%d/stats", f1.branchID)
 	owner, owner2, cashier := login(t, f1.owner), login(t, f2.owner), login(t, f1.cashier)
 
-	for _, p := range []string{"/waste?period=today", "/failed?period=today", "/waste/docs?reason=1&period=today"} {
+	for _, p := range []string{"/overview?period=today", "/waste?period=today", "/failed?period=today", "/waste/docs?reason=1&period=today"} {
 		cashier.want(403, "FORBIDDEN", "GET", base+p, nil)
 		owner2.want(404, "NOT_FOUND", "GET", base+p, nil)
 	}
@@ -32,10 +32,17 @@ func TestStoreStatsOverHTTP(t *testing.T) {
 	if fl["fails"] != float64(0) || fl["money"] != true || fl["period"].(map[string]any)["period"] != "last_month" {
 		t.Fatalf("failed deliveries: %v", fl)
 	}
+	ov := owner.want(200, "", "GET", base+"/overview?period=yesterday", nil)
+	if ov["money"] != true || ov["count"] == nil || ov["total"] == nil || len(ov["days"].([]any)) != 1 ||
+		ov["period"].(map[string]any)["period"] != "yesterday" {
+		t.Fatalf("the overview of yesterday: %v", ov)
+	}
+	owner.want(422, "VALIDATION", "GET", base+"/overview?period=year", nil)
 	owner.want(422, "VALIDATION", "GET", base+"/waste?period=quarter", nil)
 	owner.want(422, "VALIDATION", "GET", base+"/failed?period=custom&from=2026-12-10&to=2026-12-01", nil)
 
 	for _, c := range []struct{ path, sheet, words string }{
+		{"/overview?period=month&format=xlsx&lang=zh", "商品", "营业额"},
 		{"/waste?period=week&format=xlsx&lang=zh", "合计", "损耗合计"},
 		{"/failed?period=week&format=xlsx&lang=en", "Summary", "Failed deliveries"},
 	} {
