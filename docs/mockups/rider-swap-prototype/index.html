@@ -1,0 +1,477 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>配送途中换骑手 · 效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--soft:#fbf7ef;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#f7f1e7;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.dim{background:#9d948b}
+.pair{display:flex;gap:26px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.money{font-variant-numeric:tabular-nums}
+.cap{background:#fff;border-radius:10px;padding:8px 12px;margin-top:12px;font-size:13px;line-height:1.6;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.ok{border-color:#9cc9ab;color:var(--ok);background:var(--okbg)}
+.btn.bad{border-color:#e2a39a;color:var(--bad);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.btn.big{padding:11px 14px;font-size:15px;border-radius:10px;width:100%}
+.btn.off{background:#efe9df;border-color:#e2d8c8;color:#a89886}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.tag.bad{background:var(--badbg);color:var(--bad)}
+.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}
+.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.seq{display:inline-block;background:#f4ebde;border-radius:5px;padding:0 5px;margin-right:5px;font-size:12px}
+/* phones */
+.phone{width:340px;height:690px;background:#fff;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.ph-top{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#333}
+.wk-h{background:#fff;border-bottom:1px solid #eee;padding:10px 14px;display:flex;align-items:center;gap:8px}
+.wk-h h3{margin:0;font-size:16px}
+.wk-b{flex:1;background:#f5f2ec;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.box{background:#fff;border-radius:12px;padding:12px;border:1px solid #ece4d7}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px 18px;box-shadow:0 -10px 30px #0003}
+.mask{position:absolute;inset:0;background:#0006}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.chip{border:1px solid var(--line);border-radius:18px;padding:6px 12px;font-size:13px;background:#fff}
+.chip.on{border-color:var(--brand);background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.note{border-radius:10px;padding:9px 11px;font-size:12.5px;line-height:1.55}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+.note.blue{background:var(--bluebg);color:#1f4a6b}
+.count{font-size:46px;text-align:center;letter-spacing:1px;color:var(--brand);-webkit-text-stroke:1px var(--brand);font-variant-numeric:tabular-nums;margin:2px 0}
+.bar{height:8px;border-radius:5px;background:#efe6d8;overflow:hidden}.bar i{display:block;height:100%;background:var(--gold)}
+.li{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #f1e9dd}
+.li:first-child{border-top:0}
+.ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:#f4ebde;font-size:15px}
+.thumb{width:46px;height:46px;border-radius:8px;background:linear-gradient(135deg,#b9a58e,#7b6657);position:relative}
+.thumb::after{content:'门';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:13px}
+/* customer warm */
+.c-top{background:var(--brand);color:#fff;padding:10px 14px 34px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.c-top h3{margin:0;font-size:16px;-webkit-text-stroke:.4px #fff}
+.c-b{flex:1;background:#f6efe2;padding:0 12px 12px;display:flex;flex-direction:column;gap:10px}
+.c-card{background:#fffaf2;border-radius:14px;padding:13px;border:1px solid #eadfce;box-shadow:0 4px 14px #3b1f1410}
+.c-card.lift{margin-top:-24px;position:relative;z-index:1}
+.c-state{display:flex;gap:10px;align-items:flex-start}
+.c-ic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#fbeae3;color:var(--brand);font-size:20px;flex:none}
+.c-state h2{margin:0;font-size:17px;-webkit-text-stroke:.5px var(--ink)}
+.steps{display:flex;justify-content:space-between;margin-top:12px;font-size:11px;color:var(--muted);position:relative}
+.steps span{display:flex;flex-direction:column;align-items:center;gap:4px;width:25%}
+.steps i{width:12px;height:12px;border-radius:50%;background:#e3d6c3;display:block}
+.steps .done i{background:var(--brand)} .steps .cur i{background:#e0a23a;box-shadow:0 0 0 4px #f7e6c5}
+.steps .cur{color:var(--warn);-webkit-text-stroke:.3px currentColor}
+.c-btn{border:1.5px solid var(--brand);color:var(--brand);background:#fff;border-radius:22px;padding:9px;text-align:center;font-size:14px;-webkit-text-stroke:.3px currentColor}
+.c-btn.p{background:var(--brand);color:#fff}
+.msg{display:flex;gap:9px;align-items:flex-start;background:#fff;border-radius:12px;padding:10px;border:1px solid #eadfce}
+/* desk */
+.col{width:600px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);background:#fbf5ea}
+.ch h2{margin:0;font-size:16px;-webkit-text-stroke:.5px var(--ink)}
+.ch small{color:var(--muted);display:block;font-size:11.5px}
+.cnt{display:inline-block;background:#f4ebde;border-radius:9px;padding:0 7px;font-size:12px;margin-left:4px}
+.alertbar{display:flex;align-items:center;gap:10px;background:#fdecea;color:var(--bad);border:1px solid #f0b9b1;border-radius:10px;padding:9px 13px;margin-bottom:10px;width:600px;font-size:13.5px}
+.card{padding:11px 14px;border-bottom:1px solid #f1e8da}
+.card.fail{background:#fff6dd;border-left:4px solid #e0a23a}
+.addr{font-size:12.5px;margin-top:2px}
+.zone{display:inline-block;background:#e6eefb;color:#2b4f87;border-radius:5px;padding:0 5px;font-size:11px;margin-right:4px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px;font-size:12px}
+.acts{display:flex;gap:7px;margin-top:9px}
+.dlg{width:640px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 64px #30211766;overflow:hidden}
+.dh{display:flex;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dh h3{margin:0;font-size:18px;-webkit-text-stroke:.5px var(--ink)}
+.x{margin-left:auto;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;background:#fff}
+.sec{padding:12px 18px;border-bottom:1px solid #f1e8da}
+.sec h4{margin:0 0 7px;font-size:13px;color:var(--muted);font-weight:400}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg span{padding:7px 16px;font-size:13.5px;background:#fff}
+.seg span+span{border-left:1px solid var(--line)}
+.seg .on{background:var(--brand);color:#fff;-webkit-text-stroke:.3px #fff}
+.inp{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 10px;width:120px;font-size:15px;font-variant-numeric:tabular-nums}
+.res{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.res>div{background:#fbf5ea;border-radius:9px;padding:8px 11px}
+.res .big{font-size:20px;-webkit-text-stroke:.6px currentColor}
+.foot{display:flex;align-items:center;gap:10px;padding:12px 18px;background:#fffaf2}
+.gh{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#eef3fa;border-bottom:1px solid var(--line)}
+.pop{position:absolute;width:330px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px #3021173a;padding:10px 12px;z-index:3}
+.pop .it{padding:7px 0;border-top:1px solid #f1e8da;font-size:12.5px}
+.pop .it:first-of-type{border-top:0}
+.form{width:600px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;position:relative}
+.fld{border:1px solid var(--line);border-radius:9px;background:#fff;padding:8px 11px;display:flex;align-items:center;gap:8px}
+/* flow */
+.flow{width:1080px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.fl{display:flex;align-items:stretch;gap:8px}
+.fb{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;flex:1}
+.fb h4{margin:0 0 4px;font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}
+.fb.r{background:#fdf1ef;border-color:#efc1b9}
+.fb.g{background:#eef7f0;border-color:#b9dcc3}
+.ar{align-self:center;font-size:22px;color:#b9a58e}
+.down{text-align:center;color:#b9a58e;font-size:20px;line-height:1;margin:6px 0}
+/* rider swap extras */
+.btn.warnb{border-color:#e0a23a;color:#7a4b0c;background:#fff4d6}
+.trouble{display:flex;align-items:center;justify-content:center;gap:6px;border:1.5px solid var(--bad);color:var(--bad);background:#fff;border-radius:10px;padding:9px;font-size:14px;-webkit-text-stroke:.35px currentColor}
+.task{background:#fff;border-radius:12px;padding:11px 12px;border:1px solid #ece4d7}
+.task .row b{font-size:14px}
+.fld2{border:1px solid var(--line);border-radius:9px;background:#fff;padding:8px 10px;font-size:12.5px;display:flex;gap:7px;align-items:center}
+.lbl{font-size:12px;color:var(--muted);margin:10px 0 4px}
+.chips.tight{margin:0}
+.chips.tight .chip{padding:5px 10px;font-size:12.5px}
+.big3{display:inline-flex;gap:4px}
+.big3 i{font-style:normal;width:26px;height:32px;border:1.5px solid var(--line);border-radius:7px;display:grid;place-items:center;font-size:18px;background:#fff;font-variant-numeric:tabular-nums;-webkit-text-stroke:.5px currentColor}
+.big3.ok i{border-color:#9cc9ab;background:var(--okbg);color:var(--ok)}
+.big3.cur i:first-child{border-color:var(--brand);box-shadow:0 0 0 3px #fbeae3}
+.go{background:#fff4e2;border:1.5px solid #e9b25c;border-radius:12px;padding:12px}
+.go h4{margin:0;font-size:15px;color:#7a4b0c;-webkit-text-stroke:.45px currentColor}
+.check{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;border:1.5px solid #c9b79f;background:#fff;font-size:12px;flex:none}
+.check.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.radio{display:inline-block;width:16px;height:16px;border-radius:50%;border:1.5px solid #c9b79f;background:#fff;flex:none;position:relative}
+.radio.on{border-color:var(--brand)}
+.radio.on::after{content:'';position:absolute;inset:3px;border-radius:50%;background:var(--brand)}
+.who{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:6px}
+.who.on{border-color:var(--brand);background:#fff8f4;box-shadow:0 0 0 2px #fbeae3}
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:13px;flex:none;-webkit-text-stroke:.3px #fff}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{font-weight:400;color:var(--muted);text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);font-size:12px}
+.tbl td{padding:7px 6px;border-bottom:1px solid #f1e8da;vertical-align:top}
+.late{color:var(--bad);-webkit-text-stroke:.3px currentColor}
+.preview{background:#fbf5ea;border-radius:9px;padding:8px 11px;font-size:12.5px;line-height:1.55;border:1px dashed #e2d3bb}
+.map{position:relative;background:#eef0e6;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.gh.red{background:#fdecea;border-left:4px solid var(--bad)}
+.gh.org{background:#fff4e2;border-left:4px solid #e0a23a}
+.gh.grn{background:#eaf5ee}
+.card.dim2{opacity:.55}
+.tl{position:relative;padding-left:22px}
+.tl .it{position:relative;padding:0 0 13px}
+.tl .it::before{content:'';position:absolute;left:-16px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--gold)}
+.tl .it::after{content:'';position:absolute;left:-12px;top:16px;bottom:0;width:1.5px;background:#eadcc6}
+.tl .it:last-child::after{display:none}
+.tl .it.red::before{background:var(--bad)}
+.tl .it.grn::before{background:var(--ok)}
+.tl .t{font-size:12px;color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12.5px}
+.stat{width:520px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+</style></head><body>
+
+<!-- 01 the rider whose vehicle broke down -->
+<div class="frame" id="f1">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span>12:38</span><span>● ● ● 34%</span></div>
+    <div class="wk-h"><h3>我的配送</h3><span class="sp"></span><span class="tag blue">配送中 2 单</span></div>
+    <div class="wk-b">
+      <div class="trouble">⚠ 车坏了 / 出事故</div>
+      <div class="task"><div class="row"><span class="seq">#42</span><b>Carlo Reyes</b><span class="sp"></span><span class="tag ok">已付</span></div><div class="small muted" style="margin-top:3px">One Salcedo Place · 门牌 15B · 承诺 12:50</div></div>
+      <div class="task"><div class="row"><span class="seq">#43</span><b>Bea Santos</b><span class="sp"></span><span class="tag gray">门口收 ₱148</span></div><div class="small muted" style="margin-top:3px">The Columns Legazpi · 门牌 22A · 承诺 12:45</div></div>
+    </div>
+    <div class="mask"></div>
+    <div class="sheet">
+      <h3 style="margin:0;font-size:17px">车坏了 / 出事故</h3>
+      <div class="small muted" style="margin-top:3px">手上 2 单都交给店里安排，订单还是配送中，钱不动</div>
+      <div class="lbl">情况</div>
+      <div class="chips tight"><span class="chip on">车坏了</span><span class="chip">出事故（人受伤选这个）</span><span class="chip">其他</span></div>
+      <div class="lbl">餐怎么样</div>
+      <div class="chips tight"><span class="chip on">没事</span><span class="chip">洒了、坏了</span><span class="chip">不知道</span></div>
+      <div class="lbl">在哪</div>
+      <div class="fld2"><span>📍</span><span class="sp">已带上定位 <span class="muted">· 1 分钟前 · 误差 20 米</span></span></div>
+      <div class="fld2" style="margin-top:6px"><span class="muted">说明</span><span>在 7-Eleven Ayala Triangle 门口</span></div>
+      <div class="row" style="margin-top:8px"><span class="btn sm">＋ 照片（可选）</span><span class="sp"></span></div>
+      <div style="margin-top:10px"><span class="btn big p">告诉店里</span></div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ph-top"><span>12:41</span><span>● ● ● 33%</span></div>
+    <div class="wk-h"><h3>我的配送</h3><span class="sp"></span><span class="tag bad">车坏了 · 等接手</span></div>
+    <div class="wk-b">
+      <div class="box">
+        <div class="small muted">12:38 已告诉店里 · 12:40 店里安排好了</div>
+        <div class="row" style="margin-top:8px"><span class="av" style="background:#2f7d55">R</span><div class="sp"><b style="font-size:16px">Rommel 来接手</b><div class="small">预计 <b>12:46</b> 到（还要 5 分钟）</div></div></div>
+        <div class="row" style="margin-top:10px"><span class="btn sp p">打给 Rommel</span><span class="btn sp">打给店里</span></div>
+      </div>
+      <div class="box">
+        <b>交接时把这些交给他</b>
+        <div class="li" style="margin-top:4px"><span class="ico">🛍</span><div class="sp"><b>#42 Carlo Reyes</b><div class="small muted">1 袋 · 已付</div></div><span class="check"></span></div>
+        <div class="li"><span class="ico">🛍</span><div class="sp"><b>#43 Bea Santos</b><div class="small muted">2 袋 · 门口收 ₱148</div></div><span class="check"></span></div>
+        <div class="li"><span class="ico">₱</span><div class="sp"><b>#43 的零钱 ₱352</b><div class="small muted">店里出发时给你的</div></div><span class="check"></span></div>
+        <div class="small muted" style="margin-top:4px">Rommel 每接手一单，这里会打勾</div>
+      </div>
+      <span class="btn big">车修好了，我继续送</span>
+      <div class="small muted" style="text-align:center">Rommel 接手前都能点，点了他就不用来了</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>① 原骑手：报“车坏了 / 出事故”。</b>任务页顶上一直有这个按钮（“送不了 / 有问题”里的“车坏了”也打开这里）。选情况、餐怎么样，定位自动带上，可以写一句在哪。报了以后手上所有在送的单交给店里安排，订单状态和钱都不变，他自己不再排队。店里安排好后，手机上写谁来接、几点到、交接时交哪几袋和哪几单的零钱。新骑手接手前，他可以点“车修好了，我继续送”撤回。</div>
+</div>
+
+<!-- 02 dispatch alert -->
+<div class="frame" id="f2">
+<div class="alertbar" style="width:1006px"><b>Jun 车坏了 3 分钟，还没安排</b><span class="small">手上 2 单 · 7-Eleven Ayala Triangle 门口 · 餐没事</span><span class="sp"></span><span class="btn sm bad">去安排</span></div>
+<div class="pair" style="gap:16px">
+  <div class="col" style="width:390px">
+    <div class="ch"><div><h2>等待配送 <span class="cnt">2</span></h2><small>打包好了等骑手</small></div></div>
+    <div class="card" style="background:#fff8f4">
+      <div class="row"><span class="seq">#46</span><b>MAK0050</b><span class="sp"></span><span class="small muted">货到付款 ₱295</span></div>
+      <div class="addr"><span class="zone">马卡蒂 CBD</span>RCBC Plaza · 门牌 33F</div>
+      <div class="meta"><span class="tag gray">已派 Jun · 等取餐</span><span class="tag bad">Jun 车坏了，取不了</span></div>
+      <div class="acts"><span class="btn sm">改派 ▾</span></div>
+    </div>
+    <div class="card">
+      <div class="row"><span class="seq">#47</span><b>MAK0051</b><span class="sp"></span><span class="small muted">已付</span></div>
+      <div class="addr"><span class="zone">BGC</span>One Serendra · 门牌 18C</div>
+      <div class="meta"><span class="muted">没派骑手 · 打包好 2 分钟</span></div>
+    </div>
+  </div>
+  <div class="col" style="width:600px">
+    <div class="ch"><div><h2>配送中 <span class="cnt">3</span></h2><small>骑手在路上</small></div><span class="sp"></span><span class="btn sm">完成</span></div>
+    <div class="gh red">
+      <span class="av" style="background:#a62721">J</span>
+      <div><b>Jun</b> <span class="tag bad">车坏了 · 12:38</span> <span class="tag ok">餐没事</span><div class="small muted" style="margin-top:2px">7-Eleven Ayala Triangle 门口 · 定位 1 分钟前 · 电量 33%</div></div>
+      <span class="sp"></span><span class="btn sm p">换骑手</span><span class="btn sm">打电话</span><span class="btn sm">看位置</span>
+    </div>
+    <div class="card">
+      <div class="row"><span class="seq">#42</span><b>MAK0047</b><span class="tag bad">车坏了</span><span class="sp"></span><span class="small muted">承诺 12:50 · 已付</span></div>
+      <div class="addr"><span class="zone">马卡蒂 CBD</span>One Salcedo Place · 门牌 15B · Carlo Reyes</div>
+    </div>
+    <div class="card">
+      <div class="row"><span class="seq">#43</span><b>MAK0048</b><span class="tag bad">车坏了</span><span class="sp"></span><span class="small muted">承诺 12:45 · 门口收 ₱148 · 零钱 ₱352</span></div>
+      <div class="addr"><span class="zone">马卡蒂 CBD</span>The Columns Legazpi · 门牌 22A · Bea Santos</div>
+    </div>
+    <div class="gh"><span class="av" style="background:#285b82">M</span><b>Mark</b><span class="small muted">在路上 · 1 单 · 12:30 出发</span></div>
+    <div class="card">
+      <div class="row"><span class="seq">#44</span><b>MAK0049</b><span class="sp"></span><span class="small muted">承诺 12:52 · 已付</span></div>
+      <div class="addr"><span class="zone">马卡蒂 CBD</span>Greenbelt 5 · 门牌 3F</div>
+    </div>
+  </div>
+</div>
+<div class="cap" style="width:1006px;min-width:0"><b>② 配送调度：马上看到、会响。</b>骑手一报，顶上出红条并响一声，5 分钟（店铺设）还没安排再响。右栏 Jun 那一组标红，写在哪、定位多久前、电量、餐怎么样，按钮“换骑手”“打电话”“看位置”。他还派着、在店里没取的单（中栏 #46）也标出来。骑手手机没电打电话来的，店员在组头“⋯”里替他报。</div>
+</div>
+
+<!-- 03 swap dialog -->
+<div class="frame dim" id="f3">
+<div class="dlg" style="width:1010px">
+  <div class="dh"><div><h3>换骑手 · Jun 车坏了</h3><div class="small muted">12:38 报 · 餐没事 · 手上 2 单在送 · 还派着 1 单没取</div></div><span class="x">×</span></div>
+  <div style="display:flex">
+    <div style="width:360px;padding:14px 0 14px 18px">
+      <div class="map" style="height:470px">
+        <svg width="342" height="470" viewBox="0 0 342 470" xmlns="http://www.w3.org/2000/svg" font-family="WenQuanYi Zen Hei" font-size="11">
+          <rect width="342" height="470" fill="#eef0e6"/>
+          <rect x="150" y="135" width="95" height="70" rx="8" fill="#d7e8cf"/>
+          <text x="160" y="175" fill="#6f8a63" font-size="10">Ayala Triangle</text>
+          <g stroke="#fff" stroke-width="11" stroke-linecap="round">
+            <line x1="0" y1="250" x2="342" y2="230"/><line x1="40" y1="0" x2="120" y2="470"/>
+            <line x1="0" y1="110" x2="342" y2="60"/><line x1="230" y1="0" x2="260" y2="470"/>
+            <line x1="0" y1="380" x2="342" y2="350"/><line x1="320" y1="0" x2="300" y2="470"/>
+          </g>
+          <g fill="#a89886" font-size="9.5"><text x="8" y="244">Paseo de Roxas</text><text x="236" y="20" transform="rotate(84 236 20)">Ayala Ave</text></g>
+          <path d="M92 402 C 140 340, 170 300, 205 243" stroke="#e0a23a" stroke-width="3" fill="none" stroke-dasharray="7 5"/>
+          <path d="M205 243 C 240 200, 260 140, 283 92 M283 92 C 300 140, 310 180, 312 205" stroke="#a89886" stroke-width="2" fill="none" stroke-dasharray="3 4"/>
+          <circle cx="150" cy="96" r="9" fill="#cfc4b4"/><text x="146" y="100" fill="#fff" font-size="10">✓</text>
+          <text x="114" y="84" fill="#9b8b78" font-size="9.5">#41 已送达</text>
+          <rect x="78" y="390" width="26" height="24" rx="6" fill="#a02c20"/><text x="85" y="406" fill="#fff" font-size="12">店</text>
+          <circle cx="116" cy="420" r="11" fill="#2f7d55"/><text x="112" y="424" fill="#fff" font-size="11">R</text>
+          <text x="96" y="446" fill="#2f7d55" font-size="10.5">Rommel 在店里</text>
+          <circle cx="205" cy="243" r="15" fill="#a62721" stroke="#fff" stroke-width="3"/><text x="201" y="248" fill="#fff" font-size="14">!</text>
+          <rect x="132" y="262" width="138" height="34" rx="7" fill="#fff" stroke="#f0b9b1"/>
+          <text x="140" y="276" fill="#a62721" font-size="10.5">Jun 车坏了 · 交接点</text>
+          <text x="140" y="290" fill="#7b6657" font-size="9.5">7-Eleven 门口 · 可拖动</text>
+          <circle cx="262" cy="318" r="11" fill="#285b82"/><text x="257" y="322" fill="#fff" font-size="11">M</text>
+          <text x="216" y="342" fill="#285b82" font-size="10">Mark 在路上 0.8 公里</text>
+          <circle cx="283" cy="86" r="11" fill="#3b1f14"/><text x="274" y="90" fill="#fff" font-size="9.5">#42</text>
+          <circle cx="312" cy="205" r="11" fill="#3b1f14"/><text x="303" y="209" fill="#fff" font-size="9.5">#43</text>
+                  </svg>
+      </div>
+      <div class="small" style="margin-top:10px;line-height:1.9">
+        <div><span style="color:#e0a23a">━ ━</span> Rommel 去交接点，约 6 分钟</div>
+        <div><span style="color:#a89886">┄┄</span> 接手后送 #42 → #43</div>
+        <div class="muted">有谷歌密钥按路线算时间，没有按直线估</div>
+      </div>
+    </div>
+    <div style="flex:1;min-width:0">
+      <div class="sec"><h4>交接地点</h4><div class="row"><span>📍 <b>7-Eleven Ayala Triangle 门口</b></span><span class="small muted">Jun 写的 · 定位 1 分钟前</span><span class="sp"></span><span class="small muted">地图上拖动可以改</span></div></div>
+      <div class="sec"><h4>怎么办</h4><div class="row"><span class="seg"><span class="on">路上交接</span><span>带回店里</span><span>店里重做</span></span><span class="small muted">餐没事默认路上交接；洒了、坏了默认店里重做</span></div></div>
+      <div class="sec"><h4>谁来接</h4>
+        <div class="who on"><span class="radio on" style="margin-top:6px"></span><span class="av" style="background:#2f7d55">R</span><div class="sp"><b>Rommel</b> <span class="tag ok">在店里等 · 排第 1</span><div class="small muted">到交接点约 6 分钟（12:46）</div></div></div>
+        <div class="who"><span class="radio" style="margin-top:6px"></span><span class="av" style="background:#285b82">M</span><div class="sp"><b>Mark</b> <span class="tag blue">在路上 · 手上 1 单</span><div class="small muted">离 Jun 0.8 公里 · 约 3 分钟（12:43）· 选他：#44 会晚约 5 分钟</div></div></div>
+        <div class="who"><span class="radio" style="margin-top:6px"></span><span class="av" style="background:#8a6d3b">A</span><div class="sp"><b>Arnel</b> <span class="tag ok">在店里等 · 排第 2</span><div class="small muted">到交接点约 6 分钟</div></div></div>
+        <div class="small" style="margin-top:7px;color:var(--blue)">分开给（每单选不同的人）</div>
+      </div>
+      <div class="sec"><h4>每单</h4>
+        <table class="tbl"><tr><th>单</th><th>送到</th><th>门口收</th><th>零钱</th><th>原承诺 → 新预计</th></tr>
+          <tr><td><span class="seq">#42</span>MAK0047</td><td>One Salcedo Place</td><td>已付</td><td>—</td><td>12:50 → <b>12:56</b> <span class="late">晚 6 分</span></td></tr>
+          <tr><td><span class="seq">#43</span>MAK0048</td><td>The Columns Legazpi</td><td class="money">₱148</td><td class="money">₱352</td><td>12:45 → <b>13:04</b> <span class="late">晚 19 分</span></td></tr>
+        </table>
+        <div class="row" style="margin-top:9px"><span class="check on">✓</span><span><b>零钱跟着袋子走</b>：#43 的零钱 ₱352 交接时一起交给 Rommel</span></div>
+      </div>
+      <div class="sec"><h4>Jun 还派着没取的单</h4><div class="row"><span class="check on">✓</span><span class="seq">#46</span><span>MAK0050 · RCBC Plaza · 在店里等 Jun</span><span class="sp"></span><span>改派给 <span class="btn sm">Arnel（下一位）▾</span></span></div></div>
+      <div class="sec"><h4>告诉顾客</h4>
+        <div class="row" style="align-items:flex-start"><span class="check on" style="margin-top:2px">✓</span><div class="preview sp">你的骑手路上车坏了，门店已安排 Rommel 去接手，预计 13:04 送到，比原来晚 19 分钟。抱歉。<div class="small muted">（每位顾客按自己的时间）</div></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span class="small muted">订单金额不变，不另收配送费 · 单子在 Rommel 输对小票后 3 位时才换到他名下</span><span class="sp"></span><span class="btn">取消</span><span class="btn p">确认换骑手</span></div>
+</div>
+<div class="cap" style="width:1010px;min-width:0"><b>③ 换骑手弹窗：一次处理整趟。</b>地图上标 Jun 在哪（交接点可以拖）、店、每单顾客、能来的骑手。默认“路上交接”，也能选“带回店里”（走现有送失败带回）或“店里重做”（第二批）。谁来接：在店里等的按排队，在路上离得近的也列出来（写他手上的单会晚多少）。每单写新的预计送达和晚几分钟。零钱默认跟着袋子交给新骑手。Jun 还派着没取的单一起改派。确认后告诉顾客。</div>
+</div>
+
+<!-- 04 new rider -->
+<div class="frame" id="f4">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span>12:41</span><span>● ● ●</span></div>
+    <div class="wk-h"><h3>我的配送</h3><span class="sp"></span><span class="tag warn">去接手</span></div>
+    <div class="wk-b">
+      <div class="go">
+        <h4>去接手 · Jun 的 2 单</h4>
+        <div class="small" style="margin-top:5px">📍 7-Eleven Ayala Triangle 门口</div>
+        <div class="small muted">离你 1.6 公里 · 约 6 分钟 · 预计 12:46 · Jun 的位置 1 分钟前</div>
+        <div class="row" style="margin-top:9px"><span class="btn sp p">导航</span><span class="btn sp">打给 Jun</span></div>
+      </div>
+      <div class="box">
+        <div class="small muted" style="margin-bottom:4px">接手后要送</div>
+        <div class="li"><span class="seq">#42</span><div class="sp"><b>One Salcedo Place</b><div class="small muted">已付 · 1 袋 · 新预计 12:56</div></div></div>
+        <div class="li"><span class="seq">#43</span><div class="sp"><b>The Columns Legazpi</b><div class="small muted">门口收 ₱148 · 2 袋 · 零钱 ₱352 Jun 给你 · 新预计 13:04</div></div></div>
+      </div>
+      <div class="note blue">到了和出发前一样：每单输袋子小票上的后 3 位，输对就算你接手了。</div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ph-top"><span>12:48</span><span>● ● ●</span></div>
+    <div class="wk-h"><span>‹</span><h3>接手 Jun 的 2 单</h3></div>
+    <div class="wk-b">
+      <div class="box">
+        <div class="row"><span class="seq">#42</span><b>Carlo Reyes</b><span class="sp"></span><span class="tag ok">已接手 12:48</span></div>
+        <div class="row" style="margin-top:7px"><span class="small muted">小票后 3 位</span><span class="big3 ok"><i>0</i><i>4</i><i>7</i></span></div>
+      </div>
+      <div class="box">
+        <div class="row"><span class="seq">#43</span><b>Bea Santos</b><span class="sp"></span><span class="tag gray">2 袋 · 门口收 ₱148</span></div>
+        <div class="row" style="margin-top:7px"><span class="small muted">小票后 3 位</span><span class="big3 cur"><i></i><i></i><i></i></span><span class="small muted">看袋子上的小票</span></div>
+        <div class="row" style="margin-top:9px"><span class="check"></span><span>收下这单的零钱 <b>₱352</b></span></div>
+      </div>
+      <span class="btn big off">接手完成，开始送</span>
+      <div class="row" style="justify-content:center;gap:18px"><span class="small" style="color:var(--blue)">这袋没拿到</span><span class="small" style="color:var(--blue)">找不到 Jun</span></div>
+      <div class="small muted" style="text-align:center">输对一单，这单就换到你名下；Jun 手机上同时打勾</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>④ 新骑手：去接手。</b>任务页最上面一张橙色卡：交接点、多远、几点到、导航、打给 Jun（Jun 推车走了，位置跟着变）。在路上的骑手接手，这张卡插在他当前这单后面。到了逐袋输小票后 3 位（和出发前核对同一个规则，店铺关了核对就点“已拿到”），有零钱的单要勾“收下零钱”。输对一单就接手一单，之后照常“到了 / 送达”。原骑手手机没电也不影响。</div>
+</div>
+
+<!-- 05 customer -->
+<div class="frame" id="f5">
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top" style="background:var(--brand);color:#fff"><span>12:41</span><span>● ● ●</span></div>
+    <div class="c-top"><div class="row"><span>‹</span><h3>订单详情</h3></div></div>
+    <div class="c-b">
+      <div class="c-card lift">
+        <div class="c-state"><span class="c-ic">🛵</span><div class="sp"><h2>正在换骑手</h2><div class="small" style="margin-top:3px">你的骑手路上车坏了，门店已安排 Rommel 去接手</div></div></div>
+        <div class="count" style="font-size:36px;margin-top:8px">13:04</div>
+        <div class="small muted" style="text-align:center">预计送达 · 比原来晚 19 分钟</div>
+        <div class="steps"><span class="done"><i></i>已接单</span><span class="done"><i></i>制作中</span><span class="cur"><i></i>配送中</span><span><i></i>已送达</span></div>
+        <div style="margin-top:12px" class="c-btn">联系门店</div>
+      </div>
+      <div class="msg"><span class="c-ic" style="width:32px;height:32px;font-size:15px">🔔</span><div class="sp"><b class="small">马卡蒂小馆 · MAK0048</b><div class="small" style="margin-top:2px">你的骑手路上车坏了，门店已安排 Rommel 去接手，预计 13:04 送到，比原来晚 19 分钟。抱歉。</div><div class="small muted">12:40</div></div></div>
+      <div class="c-card small">The Columns Legazpi · 门牌 22A<div class="muted" style="margin-top:3px">应付 ₱248 · 店铺余额 −₱100 · 货到付款 ₱148</div></div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ph-top" style="background:var(--brand);color:#fff"><span>12:49</span><span>● ● ●</span></div>
+    <div class="c-top"><div class="row"><span>‹</span><h3>订单详情</h3></div></div>
+    <div class="c-b">
+      <div class="c-card lift">
+        <div class="c-state"><span class="c-ic">🛵</span><div class="sp"><h2>骑手正在送</h2><div class="small" style="margin-top:3px">Rommel 已拿到你的餐 · 12:48</div></div></div>
+        <div class="count" style="font-size:36px;margin-top:8px">13:04</div>
+        <div class="small muted" style="text-align:center">预计送达 · 门口付 ₱148</div>
+        <div class="steps"><span class="done"><i></i>已接单</span><span class="done"><i></i>制作中</span><span class="cur"><i></i>配送中</span><span><i></i>已送达</span></div>
+      </div>
+      <div class="c-card">
+        <div class="row"><span class="av" style="background:#2f7d55;width:38px;height:38px">R</span><div class="sp"><b>Rommel</b><div class="small muted">你的骑手（换过一次）</div></div></div>
+        <div class="row" style="margin-top:10px"><span class="c-btn p sp">打给骑手</span><span class="c-btn sp">发消息</span></div>
+      </div>
+      <div class="msg"><span class="c-ic" style="width:32px;height:32px;font-size:15px">💬</span><div class="sp"><b class="small">骑手会话</b><div class="small muted" style="margin-top:2px">— 骑手换成 Rommel —</div><div class="small">Rommel：你好，餐在我这里，13:00 左右到</div></div></div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>⑤ 顾客：知道换人了、晚多少。</b>店里确认换骑手时，顾客收到一条通知（消息、推送；开了订单状态短信的也发短信），说原因（车坏了 / 遇到意外）、新的预计送达和晚多少。订单页进度条仍在“配送中”，状态写“正在换骑手”。新骑手接手后骑手卡片换成他，会话里一条“骑手换成 Rommel”，之后和他聊。顾客不能自己取消，和现在一样联系门店。</div>
+</div>
+
+<!-- 06 dispatch: going and taken over -->
+<div class="frame" id="f6">
+<div class="pair" style="gap:16px">
+  <div class="col" style="width:520px">
+    <div class="ch"><div><h2>配送中 <span class="cnt">3</span></h2><small>12:43 · 交接中</small></div></div>
+    <div class="gh org"><span class="av" style="background:#a62721">J</span><div><b>Jun</b> <span class="tag warn">交接中</span><div class="small muted">Rommel 赶来，还要 3 分钟（12:46 到）</div></div><span class="sp"></span><span class="btn sm">撤回换人</span></div>
+    <div class="card"><div class="row"><span class="seq">#42</span><b>MAK0047</b><span class="tag warn">等 Rommel 接手</span><span class="sp"></span><span class="small muted">新预计 12:56</span></div></div>
+    <div class="card"><div class="row"><span class="seq">#43</span><b>MAK0048</b><span class="tag warn">等 Rommel 接手</span><span class="sp"></span><span class="small muted">新预计 13:04 · 零钱 ₱352 跟袋子</span></div></div>
+    <div class="gh grn"><span class="av" style="background:#2f7d55">R</span><div><b>Rommel</b> <span class="tag warn">去接手 Jun 的 2 单</span><div class="small muted">12:40 从店里出发 · 离交接点 0.9 公里</div></div><span class="sp"></span><span class="btn sm">打电话</span></div>
+    <div class="gh"><span class="av" style="background:#285b82">M</span><b>Mark</b><span class="small muted">在路上 · 1 单</span></div>
+    <div class="card"><div class="row"><span class="seq">#44</span><b>MAK0049</b><span class="sp"></span><span class="small muted">承诺 12:52 · 已付</span></div></div>
+  </div>
+  <div class="col" style="width:520px">
+    <div class="ch"><div><h2>配送中 <span class="cnt">3</span></h2><small>12:49 · 接手后</small></div></div>
+    <div class="gh grn"><span class="av" style="background:#2f7d55">R</span><b>Rommel</b><span class="small muted">在路上 · 2 单</span><span class="sp"></span><span class="btn sm">完成</span></div>
+    <div class="card"><div class="row"><span class="seq">#42</span><b>MAK0047</b><span class="tag blue">从 Jun 接手 12:48</span><span class="sp"></span><span class="small muted">承诺 12:50 · 新预计 12:56</span></div></div>
+    <div class="card"><div class="row"><span class="seq">#43</span><b>MAK0048</b><span class="tag blue">从 Jun 接手 12:48</span><span class="sp"></span><span class="small muted">承诺 12:45 · 新预计 13:04</span></div>
+      <div class="meta"><span class="tag gray">门口收 ₱148</span><span class="tag gray">零钱 ₱352 在 Rommel 手里</span></div></div>
+    <div class="gh"><span class="av" style="background:#285b82">M</span><b>Mark</b><span class="small muted">在路上 · 1 单</span></div>
+    <div class="card"><div class="row"><span class="seq">#44</span><b>MAK0049</b><span class="sp"></span><span class="small muted">承诺 12:52 · 已付</span></div></div>
+    <div class="gh red"><span class="av" style="background:#a62721">J</span><div><b>Jun</b> <span class="tag bad">车坏了 · 不排队</span><div class="small muted">手上没单 · 手里现金 ₱500 待交回（收的 ₱380 + #41 零钱 ₱120）</div></div><span class="sp"></span><span class="btn sm">车修好了</span><span class="btn sm">完成</span></div>
+  </div>
+</div>
+<div class="cap" style="width:1056px;min-width:0"><b>⑥ 配送调度：交接中 → 接手后。</b>交接中，Jun 组头写“Rommel 赶来，还要几分钟”，可以撤回换人；Rommel 组头写“去接手 Jun 的 2 单”，比预计晚 5 分钟还没接手就标黄。接手后单子挪到 Rommel 组，标“从 Jun 接手 12:48”，承诺时间照原来的（超时照样变红）。Jun 组只剩“车坏了 · 不排队”和手里待交回的现金：送达的那单收的钱和它的零钱，交接出去那单的零钱已经跟着袋子走了。</div>
+</div>
+
+<!-- 07 record and work summary -->
+<div class="frame" id="f7">
+<div class="pair">
+  <div class="stat">
+    <div class="ch"><div><h2>MAK0048 · 改动记录</h2><small>订单详情 → 改动记录</small></div></div>
+    <div style="padding:14px 16px">
+      <div class="tl">
+        <div class="it"><div class="t">12:20 · Jun</div>输对小票后 3 位，取餐出发 · 带零钱 ₱352</div>
+        <div class="it red"><div class="t">12:38 · Jun</div><b>报车坏了</b> · 7-Eleven Ayala Triangle 门口（定位误差 20 米）· 餐没事</div>
+        <div class="it"><div class="t">12:40 · 店员 Ana</div><b>安排 Rommel 路上接手</b> · 零钱跟袋子 · 已告诉顾客（预计 13:04，晚 19 分钟）· 同时把 #46 改派给 Arnel</div>
+        <div class="it grn"><div class="t">12:48 · Rommel</div><b>输对小票后 3 位接手</b> · 离交接点 30 米 · 收下零钱 ₱352（从 Jun 名下转来）</div>
+        <div class="it grn"><div class="t">13:03 · Rommel</div>送达 · 收现金 ₱148 · 现金记在 Rommel 名下</div>
+      </div>
+      <div class="note blue" style="margin-top:4px">订单上标“换过骑手”。金额一行没变：应付 ₱248（余额 ₱100 + 现金 ₱148）。</div>
+    </div>
+  </div>
+  <div class="stat" style="width:560px">
+    <div class="ch"><div><h2>工作汇总 · 今天</h2><small>员工 → 考勤和工作汇总</small></div></div>
+    <div style="padding:10px 14px">
+      <table class="tbl">
+        <tr><th>骑手</th><th>趟</th><th>送达</th><th>交接出去</th><th>接手</th><th>送失败</th><th>车坏了</th></tr>
+        <tr><td><b>Jun</b></td><td>1</td><td>1</td><td><b>2</b></td><td>0</td><td>0</td><td class="late">12:38–13:10</td></tr>
+        <tr><td><b>Rommel</b></td><td>1</td><td>2</td><td>0</td><td><b>2</b></td><td>0</td><td>—</td></tr>
+        <tr><td><b>Mark</b></td><td>1</td><td>1</td><td>0</td><td>0</td><td>0</td><td>—</td></tr>
+      </table>
+      <div class="lbl" style="margin-top:12px">Rommel 这一趟</div>
+      <div class="kv"><span class="muted">路线</span><span>店 → 交接点（7-Eleven）→ #42 → #43 → 店</span><span class="muted">#42、#43 取餐</span><span>12:48 在交接点接手（不是在店里）</span><span class="muted">送达用时</span><span>按接手算：#42 8 分钟、#43 15 分钟</span></div>
+      <div class="lbl">准时</div>
+      <div class="small">#42 晚 6 分钟、#43 晚 18 分钟，照算晚；报表能按“换过骑手”筛出来看</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>⑦ 记录、行程和工作汇总。</b>每单的改动记录写清楚谁、几点、在哪报的，店员安排了谁、零钱怎么走、告诉顾客没有，新骑手几点在哪接手。Jun 这一趟里交接出去的单记“交接出去”，Rommel 的趟从交接点取餐；工作汇总多“交接出去”“接手”两格，车坏了的时段也记下。换过骑手的单照算准时不准时，但能筛出来。</div>
+</div>
+
+<!-- 08 flow -->
+<div class="frame" id="f8">
+<div class="flow">
+  <div class="fl">
+    <div class="fb r"><h4>骑手报“车坏了 / 出事故”</h4><div class="small">手机上点，或打电话让店员替报<br>带定位、餐怎么样<br>订单还是配送中，钱不动（JJ1）</div></div><span class="ar">→</span>
+    <div class="fb y"><h4>店里提醒</h4><div class="small">配送调度红条，响一声<br>5 分钟没安排再响<br>原骑手不再排队</div></div><span class="ar">→</span>
+    <div class="fb"><h4>换骑手弹窗</h4><div class="small">选怎么办、谁来接（店里等的 / 路上近的）<br>每单新的预计送达<br>没取的单一起改派，告诉顾客</div></div>
+  </div>
+  <div class="down">↓</div>
+  <div class="fl">
+    <div class="fb g"><h4>路上交接（默认）</h4><div class="small">新骑手去交接点<br>逐袋输小票后 3 位 = 接手<br><b>零钱跟着袋子走</b>，钱箱不动（JJ3）<br>之后照常送达，现金记新骑手（JJ2）</div></div>
+    <div class="fb y"><h4>带回店里</h4><div class="small">就是现有“送失败带回”（店里原因，JJ5）<br>零钱原骑手交回（PS9）<br>回中栏：重新配送 / 交跑腿 / 关闭</div></div>
+    <div class="fb y"><h4>店里重做（第二批）</h4><div class="small">后厨重做，小票标“重做”<br>原来那份记报损（JJ6）<br>做好照常派单、另备零钱</div></div>
+  </div>
+  <div class="note blue" style="margin-top:14px">钱：订单金额、配送费、营业额、余额都不变，不另收顾客钱（JJ1）。动的只有“现金和零钱在谁手里”：零钱跟着袋子从原骑手转给新骑手，两人的手里现金、应交回、“完成”框的带回都按单子现在在谁手上算（JJ4）。例子 JJ-S1：全天钱箱 +₱528 = 收的现金 ₱380 + ₱148。</div>
+</div>
+<div class="cap" style="width:1080px;min-width:0"><b>⑧ 整个流程。</b>骑手只管报，店里定换给谁、怎么交接。默认路上交接，凭小票后 3 位接手；餐坏了可以带回店里或店里重做。换人不改订单金额，只是现金和零钱跟着单子换到新骑手名下。</div>
+</div>
+
+</body></html>
