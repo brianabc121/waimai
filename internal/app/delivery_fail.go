@@ -222,9 +222,13 @@ func (a *App) failTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, rid
 }
 
 // failWords is why a delivery failed in a word for the records that keep
-// one line (the rider's trips): the code, and the words when there are any.
+// one line (the rider's trips): the code, and the words when there are any;
+// "other" is only its words. The pages put the code in words (tripFailText).
 func failWords(in FailInput) string {
-	if in.Reason == "" {
+	switch {
+	case in.Code == "other":
+		return in.Reason
+	case in.Reason == "":
 		return in.Code
 	}
 	return in.Code + ": " + in.Reason

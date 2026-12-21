@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 import { get } from '../../api'
 import { t } from '../../i18n'
 import { mapsKey as loadMapsKey } from '../../maps'
+import { tripFailText } from '../../deliveryFail'
 import { session } from '../../session'
 import type { LatLng, Pt, View } from '../../geo'
 import MapCanvas from '../MapCanvas.vue'
@@ -129,7 +130,7 @@ const events = computed<Ev[]>(() => {
   if (x.left_store_at) ev.push({ at: Date.parse(x.left_store_at), title: t('rr.ev.left'), sub: t('rr.ev.left_d') })
   for (const o of x.orders) {
     if (!o.done_at) continue
-    ev.push({ at: Date.parse(o.done_at), title: `${o.public_no} ${t('rr.ev.' + o.outcome)}`, sub: o.outcome === 'failed' ? o.fail_reason ?? '' : o.address ?? '', warn: o.outcome !== 'delivered' })
+    ev.push({ at: Date.parse(o.done_at), title: `${o.public_no} ${t('rr.ev.' + o.outcome)}`, sub: o.outcome === 'failed' ? tripFailText(o.fail_reason) : o.address ?? '', warn: o.outcome !== 'delivered' })
   }
   for (const g of x.track_gaps) {
     if (g + 1 >= path.value.length) continue

@@ -93,6 +93,14 @@ export const needsPhoto = (code: string) => code === 'unreachable' || code === '
 export const codeText = (code: string | undefined, words = '') =>
   code && (FAIL_CODES as readonly string[]).includes(code) ? (code === 'other' && words ? words : t('sb.code.' + code)) : words
 
+// tripFailText is a rider trip's one line of why (the server's failWords:
+// "unreachable", "refused: 不要了", or the words alone) put in words.
+export function tripFailText(s: string | null | undefined): string {
+  const m = /^(unreachable|refused|address|vehicle)(?:: ([\s\S]*))?$/.exec(s ?? '')
+  if (!m) return s ?? ''
+  return m[2] ? `${t('sb.code.' + m[1])}: ${m[2]}` : t('sb.code.' + m[1])
+}
+
 const at = (s: string | null | undefined) => s ? Date.parse(s) : NaN
 
 // waitEnd is when the rider's wait at the door is over (ms), or null when
