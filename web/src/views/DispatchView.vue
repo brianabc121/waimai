@@ -343,9 +343,10 @@ const backing = computed(() => {
 })
 function backDone(msg: string) { backFor.value = 0; if (msg) say(msg); void refreshNow() }
 
-// ---- an outside courier (§20, Q13, PS5, PS6) ----
+// ---- an outside courier (§20, §26, Q13, PS5, PS6) ----
 const couriering = ref(false)
 function courierSent(msg: string) { couriering.value = false; picked.value = []; say(msg); void refreshNow() }
+// the courier handed the store the money as it left (PS5, §26): delivered is all there is to say
 function courierDone(o: Order) {
   const c = courierOf(o)
   if (c && confirm(t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }))) void courierAct(o, 'done', {})
@@ -353,9 +354,14 @@ function courierDone(o: Order) {
 function courierCancel(o: Order) {
   const c = courierOf(o)
   if (!c) return
+  // what the courier paid as it left goes back to it: the order is unpaid again (§26)
+  const back = c.paid_in ? t('dsp.cr.cancel_back', { m: money(c.cash, o.currency) }) : ''
   // no fee written down: nothing to ask, the fee stays 0
-  if (!c.fee) { if (confirm(t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }))) void courierAct(o, 'cancel', {}); return }
-  const s = prompt(t('dsp.cr.cancel_q', { s: c.service, no: o.public_no }), (c.fee / 100).toFixed(2))
+  if (!c.fee) {
+    if (confirm([t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }), back].filter(Boolean).join('\n'))) void courierAct(o, 'cancel', {})
+    return
+  }
+  const s = prompt([back, t('dsp.cr.cancel_q', { s: c.service, no: o.public_no })].filter(Boolean).join('\n'), (c.fee / 100).toFixed(2))
   if (s === null) return
   const fee = toMinor(s)
   if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.bad_fee'); return }
@@ -366,7 +372,7 @@ async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string
   try {
     await post(`/merchant/orders/${o.id}/courier/${what}`, body)
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'NOT_PAID' ? `${o.public_no}: ${t('dsp.cr.not_paid')}` : `${o.public_no}: ${(e as Error).message}`
+    error.value = `${o.public_no}: ${(e as Error).message}`
   }
   await refreshNow()
 }
