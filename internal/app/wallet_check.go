@@ -131,7 +131,8 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 // (docs/BALANCE_FIRST_DESIGN.md §8.1): one customer's balance pays it, the
 // one the order names (W58), and what a customer paid on their own took
 // only their own balance, at a table only while it was open and they were
-// its guest (W57).
+// its guest (W57); what the staff paid from it, the customer gave their code
+// for (W55).
 func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
@@ -187,6 +188,24 @@ func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
 	}
 	if outside > 0 {
 		fail("W57 %d payments from a phone at a table that was not open, or by someone not at it", outside)
+	}
+	// W55 a balance paid on the staff's say has the customer's word for it:
+	// a code texted to the number of the customer whose balance it took,
+	// for this order (or the store, sent before it existed), used in the five
+	// minutes before (docs/BALANCE_FIRST_DESIGN.md §8.1)
+	var unasked int
+	if err := q.QueryRow(ctx, `SELECT count(DISTINCT j.id) FROM wallet_journals j
+		JOIN wallet_postings p ON p.journal_id = j.id AND p.amount < 0
+		JOIN wallet_accounts w ON w.id = p.account_id AND w.customer_id IS NOT NULL
+		JOIN customers c ON c.id = w.customer_id
+		WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type IS DISTINCT FROM 'customer'
+			AND NOT EXISTS (SELECT 1 FROM wallet_verifications v WHERE v.order_id = j.order_id
+				AND v.purpose IN ('spend', 'desk_spend') AND v.phone = c.phone
+				AND v.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)`, orderID).Scan(&unasked); err != nil {
+		return append(bad, "W55 read: "+err.Error())
+	}
+	if unasked > 0 {
+		fail("W55 %d payments from a customer's balance on the staff's say without the customer's code", unasked)
 	}
 	return bad
 }

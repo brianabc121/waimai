@@ -5,6 +5,7 @@
 // order (§7.3). Nothing here works out money: what is due at the door is the
 // order's own "due" from the server.
 import { seqText } from '../seq'
+import { creditPending } from '../deskCredit'
 import '../seqWords'
 import '../handoffWords'
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
@@ -221,7 +222,8 @@ function editChange(o: Order) {
 }
 watch(mid, l => { for (const k in typedChange) if (!l.some(o => o.id === Number(k) && changeEditable(o))) delete typedChange[k] })
 // before the orders go, the change out of the drawer said in one line (Q3); all paid: none
-const changeAsk = ref<{ handoff: boolean; name: string; sum: number; lines: { no: string; s: number }[] } | null>(null)
+// and the orders whose balance the customer has not confirmed: the rider collects all of it (docs/BALANCE_FIRST_DESIGN.md §4.6)
+const changeAsk = ref<{ handoff: boolean; name: string; sum: number; lines: { no: string; s: number }[]; pending: { no: string; s: number }[] } | null>(null)
 function assign(handoff: boolean) {
   const r = rider.value
   if (!r || !pickedOrders.value.length || busy.value) return
@@ -237,7 +239,8 @@ function assign(handoff: boolean) {
   const lines = pickedOrders.value.filter(o => changeOf(o) && !(changeOf(o)!.given && o.delivery?.rider_id === r.id))
     .map(o => ({ no: seqText(o) || o.public_no, s: shownChange(o) })).filter(x => x.s > 0)
   const sum = lines.reduce((n, x) => n + x.s, 0)
-  if (sum > 0) changeAsk.value = { handoff, name: r.display_name, sum, lines }
+  const pending = pickedOrders.value.filter(creditPending).map(o => ({ no: seqText(o) || o.public_no, s: o.totals.total }))
+  if (sum > 0 || pending.length) changeAsk.value = { handoff, name: r.display_name, sum, lines, pending }
   else void doAssign(handoff)
 }
 function changeGo() {
@@ -646,6 +649,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
                   <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
                   <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}</span>
+                  <span v-if="creditPending(o)" class="d-tg warn" data-testid="dp-credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                   <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
                 </template>
               </span>
@@ -812,9 +816,12 @@ const when = (iso: string) => whenText(iso, tz.value)
     <div v-if="changeAsk" class="d-mask" @click.self="changeAsk = null">
       <div class="d-dlg" data-testid="dp-change-sheet">
         <h3>{{ t('rf.d.c_title', { name: changeAsk.name }) }}</h3>
-        <div class="d-cs-sum" data-testid="dp-change-sum">{{ t('rf.d.c_sum', { s: money(changeAsk.sum, cur) }) }}</div>
-        <div class="d-cs-lines"><span v-for="x in changeAsk.lines" :key="x.no">{{ x.no }} {{ money(x.s, cur) }}</span></div>
-        <p class="muted small">{{ t('rf.d.c_tip') }}</p>
+        <template v-if="changeAsk.sum > 0">
+          <div class="d-cs-sum" data-testid="dp-change-sum">{{ t('rf.d.c_sum', { s: money(changeAsk.sum, cur) }) }}</div>
+          <div class="d-cs-lines"><span v-for="x in changeAsk.lines" :key="x.no">{{ x.no }} {{ money(x.s, cur) }}</span></div>
+          <p class="muted small">{{ t('rf.d.c_tip') }}</p>
+        </template>
+        <div v-for="x in changeAsk.pending" :key="'p' + x.no" class="banner warn small" data-testid="dp-credit-pending">{{ x.no }} · {{ t('bf.pending_rider', { s: money(x.s, cur) }) }}</div>
         <div class="row"><span class="sp"></span><button type="button" class="btn" @click="changeAsk = null">{{ t('dsp.cancel') }}</button>
           <button type="button" class="btn primary" data-testid="dp-change-go" @click="changeGo">{{ changeAsk.handoff ? t('dsp.assign_go') : t('dsp.assign', { n: picked.length }) }}</button></div>
       </div>

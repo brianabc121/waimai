@@ -9,7 +9,8 @@ import { ApiError, del, get, put } from '../../api'
 import { latest } from '../../retry'
 import { has, money, t } from '../../i18n'
 import { shopPhone } from '../../phoneText'
-import { session, sellsServices } from '../../session'
+import { can, session, sellsServices } from '../../session'
+import { balanceLine, deskBalance, type DeskBalance } from '../../deskCredit'
 import MemberServiceBox from './MemberServiceBox.vue'
 import OxPager from '../OxPager.vue'
 import '../../officeStrings'
@@ -131,15 +132,18 @@ const merchants = computed(() => {
 // ---- one member ----
 const memberPath = (m: Member, sub = '') => props.admin ? `/admin/members/${m.id}${sub}` : `${base()}/members/${m.no}${sub}?brand=${m.brand_id || brandPick.value}`
 const withQ = (url: string, extra: Record<string, string | number>) => url + (url.includes('?') ? '&' + query(extra).slice(1) : query(extra))
-const open = reactive({ m: null as Member | null, orders: [] as MemberOrder[], total: 0, page: 1, error: '' })
+const open = reactive({ m: null as Member | null, orders: [] as MemberOrder[], total: 0, page: 1, error: '', bal: null as DeskBalance | null })
 async function show(m: Member) {
   const mine = memberTurn.next()
   ordersTurn.next() // the last member's orders on their way are not this one's
-  Object.assign(open, { m, orders: [], total: 0, page: 1, error: '' })
+  Object.assign(open, { m, orders: [], total: 0, page: 1, error: '', bal: null })
   try {
     const one = await get<Member>(memberPath(m))
     if (!mine()) return
     open.m = one
+    // their store balance, for who takes orders (docs/BALANCE_FIRST_DESIGN.md §4.8, Q2: each look is audited)
+    if (!props.admin && one.phone && session.branchId && can('order.handle', 'table.use', 'order.manual'))
+      deskBalance(session.branchId, one.phone).then(b => { if (mine()) open.bal = b }).catch(() => {})
     await loadOrders()
   } catch (e) { if (mine()) open.error = errText(e) }
 }
@@ -334,6 +338,8 @@ async function save() {
             <p v-if="open.m.stats.favorites.length" class="small">{{ t('vo.fav', { s: open.m.stats.favorites.join('、') }) }}</p>
           </template>
 
+          <p v-if="open.bal && open.bal.balance > 0" class="small mb-bal" data-testid="member-balance">{{ balanceLine(open.bal, open.m.currency) }}</p>
+
           <MemberServiceBox v-if="!admin && sellsServices()" :key="open.m.id" :no="open.m.no" :brand="open.m.brand_id || brandPick" :currency="open.m.currency" />
 
           <h3>{{ t('sm.d.orders') }}</h3>
@@ -420,6 +426,7 @@ td .tag { white-space: nowrap; }
 .mb-info dt { color: var(--muted); }
 .mb-info dd { margin: 0; overflow-wrap: anywhere; }
 .mb-info .pre { white-space: pre-wrap; }
+.mb-bal { color: #6b4a12; font-weight: 600; }
 .mb-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .mb-stats > div { background: var(--bg); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
 .mb-stats b { font-size: 16px; overflow-wrap: anywhere; }

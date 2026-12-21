@@ -12,12 +12,19 @@ import { stableKey } from '../retry'
 import { storeCountry } from '../session'
 import '../voids'
 import '../balanceFirst'
+import { creditPending, type DeskGuest } from '../deskCredit'
 import type { Order } from '../types'
 import PhoneInput from './PhoneInput.vue'
 
-const props = defineProps<{ order: Order }>()
+// guest: a guest at the table who ordered from their phone, texted by who
+// they are (the panel knows their number masked only); phone: a number the
+// panel looked up (docs/BALANCE_FIRST_DESIGN.md §4.5)
+const props = defineProps<{ order: Order; guest?: DeskGuest | null; phone?: string }>()
 const emit = defineEmits<{ (e: 'done', o: Order): void; (e: 'close'): void }>()
-const s = reactive({ phone: '', needPhone: !props.order.customer_phone, id: 0, sentTo: '', balance: 0, bonus: 0, chain: '', code: '', error: '', busy: false })
+// 余额待确认: the code sent before the order was placed is taken as it is (§4.6)
+const before = creditPending(props.order) && !!props.order.credit_verify_id
+const s = reactive({ phone: props.phone ?? '', needPhone: !props.guest && (!!props.phone || !props.order.customer_phone), id: before ? props.order.credit_verify_id! : 0,
+  sentTo: '', balance: props.guest?.balance ?? 0, bonus: props.guest?.bonus ?? 0, chain: props.guest?.chain?.name ?? '', code: '', error: '', busy: false })
 
 // the number a code goes to when the order has none that takes a text (PhoneInput)
 const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
@@ -25,7 +32,7 @@ async function send() {
   s.error = ''
   if (s.needPhone && phoneBox.value && !phoneBox.value.check()) return
   try {
-    const r = await requestCreditCode(props.order.id, 'spend', s.phone)
+    const r = await requestCreditCode(props.order.id, 'spend', props.guest ? '' : s.phone, props.guest?.customer_id)
     s.id = r.id; s.sentTo = r.phone; s.balance = r.balance; s.bonus = r.bonus ?? 0; s.chain = r.chain?.name ?? ''; s.code = r.dev_code ?? ''
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CREDIT_PHONE') s.needPhone = true
@@ -50,12 +57,14 @@ async function go() {
   <div class="cs-sheet" data-testid="credit-spend">
     <div class="cs-h"><h3>{{ t('sc.s.title') }}</h3><button class="x" @click="emit('close')">✕</button></div>
     <p class="small muted">{{ t('sc.s.hint') }}</p>
+    <div v-if="before" class="banner warn small" data-testid="credit-spend-before">{{ t('bf.cs.sent_before') }}</div>
+    <div v-if="guest" class="small" data-testid="credit-spend-guest">{{ t('bf.d.guest', { phone: guest.phone }) }}</div>
     <div v-if="s.needPhone" class="pfield"><span>{{ t('sc.r.phone') }}</span>
       <PhoneInput ref="phoneBox" v-model="s.phone" use="sms" required :country="storeCountry()" :label="t('sc.r.phone')" testid="credit-spend-phone" @enter="send" /></div>
     <div class="row"><button class="btn" data-testid="credit-spend-send" @click="send">{{ t(s.id ? 'sc.r.resend' : 'sc.r.send') }}</button>
       <span v-if="s.sentTo" class="small muted">{{ t('sc.r.sent', { p: s.sentTo }) }}</span></div>
     <template v-if="s.id">
-      <div class="small" data-testid="credit-spend-balance">{{ s.chain ? t('sc.s.balance_chain', { chain: s.chain, s: money(s.balance, order.currency) })
+      <div v-if="s.balance || !before" class="small" data-testid="credit-spend-balance">{{ s.chain ? t('sc.s.balance_chain', { chain: s.chain, s: money(s.balance, order.currency) })
         : t('sc.s.balance', { s: money(s.balance, order.currency) }) }}
         <span class="muted">（{{ t('bf.parts', { cash: money(s.balance - s.bonus, order.currency), bonus: money(s.bonus, order.currency) }) }}）</span></div>
       <label class="field"><span>{{ t('sc.r.code') }}</span><input v-model="s.code" inputmode="numeric" maxlength="6" data-testid="credit-spend-code" /></label>

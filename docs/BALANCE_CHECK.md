@@ -44,6 +44,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`discipline_money_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S32、B-S35、B-S36 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记、罚款和奖金的凭证能被 W28–W36 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`、`TestDisciplineMoneyCheckCatchesTampering`） |
 | 欠供应商 | `internal/app/stock_purchase_test.go`、`supplier_pay_test.go` | 第 4 节 B-S33、B-S34 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`）；改坏付款金额、付款方式、手动标撤销、勾别家的入库单能被 W37、W41–W43 抓到（`TestSupplierMoveChecksCatchTampering`）；`internal/app/stock_receive_check_test.go` B-S41、B-S42 逐分相等，店员从钱箱付的各种拒绝什么都不记（W53），接口 `TestStockReceiveCheckOverHTTP`；`internal/app/stock_notes_test.go` B-S46 逐分相等，同一张票据、同一个单号的各种拒绝什么都不记，改坏能被 W54 和 PRICING_CHECK.md KC17 抓到（`TestBalanceSampleNoteOnce`）；按订货单收货拍票据（PRICING_CHECK.md KC-S23，`TestStockNoteOrder`）欠 3,555.00 逐分相等、`walletClean` |
 | 付款时优先用余额 | `internal/app/balance_first_test.go`、`internal/httpapi/table_credit_test.go` | 第 4 节 B-S65、B-S67 逐分相等（扫码分两次用余额买单、结账抹零退回；结算页用余额、加单再用、退货退回），B-S68 拒绝的什么都不记；店员凭验证码用余额给顾客发消息；改坏 `credit_customer_id`、删掉扫码顾客的到桌记录、改凭证的操作人能被 W57、W58 抓到（`TestBalanceFirstChecksCatchTampering`）；接口 `TestTableCreditOverHTTP`（没登录、没扫这桌的码、没带键都拒） |
+| 付款时优先用余额 · 店员端 | `internal/app/balance_desk_test.go`、`internal/httpapi/desk_credit_test.go` | 第 4 节 B-S64 逐分相等（外卖下单先发验证码、下单时一起扣、退货后骑手少收）；输错码、看到的金额不对、带了在线付款都不下单不扣，用过的码不能再用；“先下单，余额等顾客回码”的单在订单详情用同一个码扣；码过期、别家店的码不能用；店员查余额记审计；把验证码改成别的号码、改到 5 分钟以前、去掉订单能被 W55 抓到（`TestBalanceFirstDeskCheckCatchesTampering`）；接口 `TestDeskCreditOverHTTP`（没有接单/桌台/代客下单权限、开放接口的键都拒，扫码顾客按 `guest_id` 发码） |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -192,7 +193,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05），店员收货时从钱箱付货款的 W53（出入库填表优化第一批），一张供应商票据只入一次的 W54（供应商票据识别第一批），全连锁钱包的 W47–W49、W51（连锁店第五批上），总部储值方案的 W52（连锁店第五批中①），店间往来的 W50（连锁店第五批中②），扫码买单和一张单一位顾客的 W57、W58（付款时优先用余额第一批，docs/BALANCE_FIRST_DESIGN.md 第 8.1 节；W55、W56 留给第二、三批）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05），店员收货时从钱箱付货款的 W53（出入库填表优化第一批），一张供应商票据只入一次的 W54（供应商票据识别第一批），全连锁钱包的 W47–W49、W51（连锁店第五批上），总部储值方案的 W52（连锁店第五批中①），店间往来的 W50（连锁店第五批中②），扫码买单和一张单一位顾客的 W57、W58（付款时优先用余额第一批，docs/BALANCE_FIRST_DESIGN.md 第 8.1 节），店员用余额要有顾客验证码的 W55（第二批；W56 留给第三批）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -216,7 +217,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W17 | 平台余额只在平台账户之间流动：`platform_adjust` 只能动 `platform_*` 账户，门店凭证不能动平台账户；每种币种顾客平台余额 + 奖励金 = −`platform_issued`（B-S5） | 数据库拦 + W1、W15 |
 | W18 | 哈希链：每个账户第 n 行的哈希 = sha256(第 n−1 行哈希、这一行、它的凭证)，账户的 `last_hash` = 最后一行的哈希；任何一行或凭证被改过、删过、插过，链就断 | `wallet_chain_breaks` |
 | W19 | 日终：每个已关账的日子，每个账户 期末 = 期初 + 收 − 付，期初 = 前一天期末；每家门店（和每个全连锁钱包）每种币种期末之和 = 0；关账那天的期末 + 之后的明细 = 现在的余额（B-S4）。日子一天接一天关、过完了才关：`wallet_close_day` 自己拦（迁移 00264，审查 5b80f72 M1-6），没过完的日子、跳过一天、第一次关账却不是账本第一天的，一律报错（`TestWalletDaysCloseInOrder`） | 全账本 + 数据库拦 |
-| W20 | 幂等：同一个幂等键只记一次。订单派生的凭证用固定键（`spend:单号:n` 等），重放不重复；充值确认、退储值、平台调整、代客下单凭验证码用余额付（`SpendCreditByCode`）、退进余额改成现金（`RevokeCreditRefund`）、平台单手加其他扣费和记录平台扣款、平台月结标记已付要带请求头 `Idempotency-Key`，同一个键重试返回第一次的结果，换了内容返回 409（后五种是 2026-12-01 审查 J4、J7、J24 加的，`TestBalanceButtonsReplay`、`TestPlatformChargesOncePerKey`）。审查 5b80f72 又加三处：付供应商、供应商退钱、折让（`MoveSupplierMoney`）不带键一律拒绝（`VALIDATION`；付款没有金额上限，不带键重发一次就多付一次，B05-5，`TestSupplierMoneyNeedsAKey`）；撤销充值带键（B04-8，样例 B-S50）；**同一个键必须是同一张凭证**：`wallet_post_journal` 碰到已经写过的键，会比对种类、门店、币种和每个账户的金额，不一样就报错，不再当成“已经记过”悄悄放过（迁移 00264，M1-9，`TestSameKeyAnotherJournalIsRefused`）。同一个键两次同时到（连点两下），付供应商（`supplierMoveTx`）后到的那次等到供应商账户的锁以后再查一次键，回第一次那条，不再撞唯一键报 500（审查 5b80f72 B05-7）；员工付款、按采购付供应商按**发来的样子**算请求的哈希，事务因死锁重试时改的是副本，同样的内容带同一个键重发不会被当成“换了内容”（B05-8）。扫码点单“用余额买单”（`PayTableFromCredit`，付款时优先用余额第一批）不带键一律拒绝（`VALIDATION`），同一个键重发回第一次的结果、不再扣（样例 B-S65）。员工往来和奖惩单的按钮也都带键（审查 5b80f72 F09b-18，样例 B-S53）：批准申请、确认/复核/撤销奖惩单带同一个键再发一次，回这张单现在的样子，不再回“已经处理过”；取消付款、取消供应商付款、撤销月结本来就是做过的再做一次回成功，凭证用固定键（`staff_reverse:…`），页面照样带键 | 数据库唯一键 + 数据库拦 + 测试 |
+| W20 | 幂等：同一个幂等键只记一次。订单派生的凭证用固定键（`spend:单号:n` 等），重放不重复；充值确认、退储值、平台调整、代客下单凭验证码用余额付（`SpendCreditByCode`）、退进余额改成现金（`RevokeCreditRefund`）、平台单手加其他扣费和记录平台扣款、平台月结标记已付要带请求头 `Idempotency-Key`，同一个键重试返回第一次的结果，换了内容返回 409（后五种是 2026-12-01 审查 J4、J7、J24 加的，`TestBalanceButtonsReplay`、`TestPlatformChargesOncePerKey`）。审查 5b80f72 又加三处：付供应商、供应商退钱、折让（`MoveSupplierMoney`）不带键一律拒绝（`VALIDATION`；付款没有金额上限，不带键重发一次就多付一次，B05-5，`TestSupplierMoneyNeedsAKey`）；撤销充值带键（B04-8，样例 B-S50）；**同一个键必须是同一张凭证**：`wallet_post_journal` 碰到已经写过的键，会比对种类、门店、币种和每个账户的金额，不一样就报错，不再当成“已经记过”悄悄放过（迁移 00264，M1-9，`TestSameKeyAnotherJournalIsRefused`）。同一个键两次同时到（连点两下），付供应商（`supplierMoveTx`）后到的那次等到供应商账户的锁以后再查一次键，回第一次那条，不再撞唯一键报 500（审查 5b80f72 B05-7）；员工付款、按采购付供应商按**发来的样子**算请求的哈希，事务因死锁重试时改的是副本，同样的内容带同一个键重发不会被当成“换了内容”（B05-8）。扫码点单“用余额买单”（`PayTableFromCredit`，付款时优先用余额第一批）不带键一律拒绝（`VALIDATION`），同一个键重发回第一次的结果、不再扣（样例 B-S65）。外卖下单带验证码用余额（第二批）跟着下单走：`PlaceStaffOrder` 本来就要键，同一个键重发回第一张单，不再扣；码用掉就不能再用（`OTP_INVALID`，样例 B-S64）。员工往来和奖惩单的按钮也都带键（审查 5b80f72 F09b-18，样例 B-S53）：批准申请、确认/复核/撤销奖惩单带同一个键再发一次，回这张单现在的样子，不再回“已经处理过”；取消付款、取消供应商付款、撤销月结本来就是做过的再做一次回成功，凭证用固定键（`staff_reverse:…`），页面照样带键 | 数据库唯一键 + 数据库拦 + 测试 |
 | W21 | 次卡本金：每家店每位顾客的 `pack_principal` 余额 = 他在这家店还能用的和用完的卡（`customer_packs` 状态 active、used_up）剩余本金之和 | 全账本（`checkPacks`） |
 | W22 | 每张单：订单记的次卡付的 `pack_paid`（= 本金 `pack_principal_paid` + 优惠 `pack_discount_paid`）= 这张单的抵扣记录 `pack_uses` 加起来，账本上这张单 `pack_use` 凭证扣的本金、记的优惠、记的销售分别相等；退款记录的 `pack_part` 之和 = 退回卡上的抵扣之和，账本上 `pack_return` 凭证分别相等；抵扣只落在本单数量为 1 的服务行，一行同时只有一次没退回的抵扣（数据库唯一索引也拦）。退款记录的 `pack_part` 和 `amount`、余额部分一样，写下以后数据库不让改（触发器 `order_refunds_kept`，迁移 00263；审查 5b80f72 M2-1：以前这一栏没拦，改了它退回卡上的数就对不上） | 逐单（`checkOrderPacks`） |
 | W23 | 每张卖出的卡：售价 = 剩余本金 + 没退回的抵扣本金 + 没退回的扣次本金（`pack_forfeits`）+ 退卡时退的和扣回的；没退的卡剩余次数 + 没退回的抵扣次数 + 没退回的扣次次数 = 总次数；剩余次数是 0 就是“用完”、用完的剩余本金 = 0；卖卡凭证 `pack_buy` 记进本金的 = 售价 | 全账本 |
@@ -251,6 +252,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W52 | 每笔充值按它要进的那个钱包的储值方案：全连锁通用时是总部的方案（`stored_campaigns.merchant_id` = 凭证的商户、币种一样），各店分开时是收钱那家店自己的方案（`branch_id` = 充值的门店）；充值、凭证、方案三者的门店和币种一致。改模式时取消对不上的等着确认的充值（`storedModeChanged`），确认时再查一次（`STORED_CAMPAIGN_GONE`）；全连锁通用时门店不能新建或继续自己的方案（`HQ_STORED`），总部方案只在全连锁通用的币种上能写（`HQ_STORED_MODE`）。档位的限制按档位数，总部档位天然按全部门店算（样例 B-S43） | 运行时拦 + 全账本（`checkWalletBooks`） |
 | W53 | 店员收货时从钱箱付（出入库填表优化第一批，docs/INVENTORY_FORM_DESIGN.md 第 6 节；Q3）：工作台登录的人只有是店员（`staff`）、勾了“收货”（`stock_daily`）、店主给了“收货时从钱箱付现结货款”上限（`user_branch_roles.stock_pay_limit`，只有店主能给和改、经理改是 `OWNER_ONLY`，取消“收货”勾选时一起清掉）才能在收货时当场付，否则 `FORBIDDEN`；只能付**现金**（从钱箱）、只能付**现结**的供应商、一次付清这张单（合计 + 杂费，`PAY_NOT_TOTAL`）、不超过上限（`PAY_OVER_LIMIT`）、要拍收据（`PAY_PHOTO`），拒绝的什么都不记；付了就是一条普通的现金付款记录（付款人是这个店员、收据照片挂在记录上），凭证、钱箱和对账和后台付的一样（W41–W43，PRICING_CHECK.md KC15），同一个键只付一次。送的行金额 0，不进欠款（W38） | 运行时拦（付了以后的记录由 W41–W43 全账本查） |
 | W54 | 一张供应商票据只入一次（供应商票据识别第一批，docs/INVOICE_SCAN_DESIGN.md 第 7.4 节；Q5）：拍的票据（`stock_notes`）最多变成**一张生效的入库单**（库唯一索引 `stock_docs_note`：同一个 `note_id` 只能有一张 `posted` 的入库单；更正时旧单冲掉、新单接着带这张票据），票据入了库就是 `used`，再拿它入库报 `NOTE_USED`；入库单收货的那一下同一个幂等键只入一次（KC12）。**同一家供应商、同一个票据单号**（去掉空格和符号、不分大小写，`note_key`）已经有生效的入库单时，再入库报 `NOTE_DUPLICATE`（`details` 给那张单的单号、时间、谁入的、合计、能不能继续），只有店主、经理带 `dup_ok` 才能继续，记下是谁点的（`dup_by`）；店员带 `dup_ok` 照样拒绝。拒绝的什么都不记（没有 `supplier_bill`、没有流水）。全账本查（`checkSupplierBooks`）：生效的、带票据的入库单（不是更正单的）它的票据必须是 `used`，一张票据只有一张生效的入库单；同一家同一个单号的生效入库单，没被店主、经理点过“不是同一张”的最多一张，否则报 W54 | `stock_docs_note` 唯一索引；`TestBalanceSampleNoteOnce` 改坏两处能被抓到 |
+| W55 | 店员替顾客用余额要有顾客的验证码（付款时优先用余额第二批，docs/BALANCE_FIRST_DESIGN.md 第 4.6、4.7 节；Q3）：不是顾客本人发起的 `spend`、`stored_spend`（操作人不是顾客：外卖下单、堂食结账、订单详情“用余额付”）每张都挂着一个用掉的验证码：同一张单（下单前发的码挂门店，下单时用掉补上这张单）、发到被扣的那位顾客的号码、用掉的时间在凭证之前 5 分钟内（`purpose` 是 `spend` 或下单前发的 `desk_spend`）。运行时：下单前发的码只能用在发码那家店的单上，5 分钟有效、输错 5 次作废、用一次就没了（`OTP_INVALID`）；看到的余额和要扣的不一样回 `CREDIT_CHANGED`，带了在线付款回 `VALIDATION`，都不下单不扣；查余额、发码都记审计（`wallet.balance_viewed`、`wallet.desk_code`）。付款码、自动授权第三批再加进来 | 逐单（`checkOrderPayer`）+ 运行时拦 |
 | W57 | 扫码买单（付款时优先用余额第一批，docs/BALANCE_FIRST_DESIGN.md 第 4.4 节；Q4、Q5）：顾客本人发起的 `spend`、`stored_spend`（操作人是顾客，结算页、加单、扫码买单）只动这位顾客自己的账户；堂食单上顾客本人发起的，凭证那一刻这桌还开着（会话 `closed_at` 为空或晚于凭证），而且顾客在这桌发过单或扫码用过余额（`table_guests` 有这桌这位顾客、`first_at` 不晚于凭证）。运行时：要同时有顾客登录和这桌的扫码凭证（桌上平板 `FORBIDDEN`），只能付这桌开着的这张单（关了 `TABLE_SESSION_CLOSED`），看到的金额和要扣的不一样回 `CREDIT_CHANGED`、没有能付的回 `CREDIT_NONE`，都不记凭证 | 逐单（`checkOrderPayer`）+ 运行时拦 |
 | W58 | 一张单一位顾客（付款时优先用余额第一批，Q5）：一张单可以分几次用余额，都是同一位顾客的；`credit_paid` > 0 ⇔ `credit_customer_id` 有值（退回到 0 时清掉）；按顾客分，账本上这张单顾客账户的净额（扣的 − 退回的）只有 `credit_customer_id` 这一位不是 0。别的顾客再用回 `CREDIT_OTHER_CUSTOMER`，不记凭证（样例 B-S68）。分几次扣的合计 − 退回的 = `credit_paid` 照旧由 W4、W11 查 | 逐单（`checkOrderPayer`）+ 运行时拦 |
 
@@ -1171,6 +1173,25 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - 账本上这张单：`spend` −100.00、`return` +50.00，净 **−50.00** = `credit_paid`（W4）
 - 最后：−100.00 + 50.00 + 50.00 = **0**；每一步 `checked`，最后 `walletClean`
 
+### B-S64 外卖下单先发验证码再下单，余额不够，骑手收剩下的，出发前退一样（`TestBalanceSampleDeskCodeBeforeOrder`，凭证 `refund`、`topup`、`spend`、`stored_spend`，规则 W4、W11、W20、W55；docs/BALANCE_FIRST_DESIGN.md 第 4.6 节）
+
+付款时优先用余额第二批。不加新凭证种类：扣还是 `spend`（退款余额，先扣）和 `stored_spend`（储值），键 `spend:单号:n`、`sspend:单号:n`。赠送那份 = ⌊扣的 × 赠送 ÷ (本金 + 赠送)⌋（`storedTake`）。不设税、服务费、包装费，没有活动；配送费 69.00。
+
+| 步骤 | 凭证 | 顾客退款余额 | 顾客本金 | 顾客赠送 | 订单 `credit_paid` | 骑手收 |
+|---|---|---|---|---|---|---|
+| 前一单退 30.00 进店铺余额，再充 200.00 送 40.00 | `refund` 30.00、`topup` | 30.00 | 200.00 | 40.00 | — | — |
+| 店员输手机号查余额：270.00（现金 230.00 · 赠送 40.00），记一条审计；发验证码（挂门店和号码，不挂订单） | 不记 | 30.00 | 200.00 | 40.00 | — | — |
+| 饭 281.00 + 汤 65.50 + 配送 69.00 = **415.50**；输错码 `OTP_INVALID`、看到的 260.00 不对 `CREDIT_CHANGED`、带了在线付款 `VALIDATION`：都不下单 | 不记 | 30.00 | 200.00 | 40.00 | — | — |
+| 填对码下单：先扣退款余额 min(415.50, 30.00) = **30.00**；储值 min(385.50, 240.00) = 240.00：赠送 ⌊24000 × 4000 ÷ 24000⌋ = **40.00**，本金 **200.00** | `spend` 30.00、`stored_spend` 240.00 | **0** | **0** | **0** | **270.00** | 415.50 − 270.00 = **145.50** |
+| 顾客说用 ₱200 付：找 200.00 − 145.50 = **54.50**；同一个码再用 `OTP_INVALID` | 不记 | 0 | 0 | 0 | 270.00 | 145.50 |
+| 骑手出发前退掉汤（顾客原因）：281.00 + 69.00 = **350.00**；余额付的 270.00 ≤ 350.00 不退，现金先减 | 不记 | 0 | 0 | 0 | 270.00 | 350.00 − 270.00 = **80.00** |
+| 派骑手、取餐、送达，门口收 80.00 | 不记 | 0 | 0 | 0 | 270.00 | 收了 **80.00** |
+
+- 顾客收到一条消息：用你的余额付了 **₱270**，余额剩 **₱0**
+- 门店账户：`store_refund` −30.00、`store_sales` +30.00、`store_topup` −200.00、`store_bonus` −40.00、`store_stored_sales` +240.00
+- 账本上这张单：`spend` −30.00、`stored_spend` −240.00，净 **−270.00** = `credit_paid`（W4），本金、赠送分开相等（W11）；两张凭证的操作人是店员，都挂着这张单、这个号码、下单那一刻用掉的验证码（W55）；每一步 `checked`，最后 `walletClean`
+- “先下单，余额等顾客回码”（`TestBalanceFirstDeskCreditLater`）：自取饭 **281.00**，顾客本金 200.00、赠送 40.00；下单不扣，订单记“余额待确认” `credit_wanted` = min(240.00, 281.00) = **240.00**；顾客回了码，订单详情用同一个码扣：赠送 ⌊24000 × 4000 ÷ 24000⌋ = **40.00**、本金 **200.00**，`credit_paid` = 240.00，`credit_wanted` 清 0，到店付 281.00 − 240.00 = **41.00**；号码没有余额的“先下单”回 `CREDIT_NONE`
+
 ### B-S65 扫码顾客分两次用余额买单，结账抹零，多的退回余额（`TestBalanceSampleTablePaysTwice`，凭证 `stored_spend`、`stored_return`，规则 W4、W11、W20、W57、W58；docs/BALANCE_FIRST_DESIGN.md 第 4.4 节）
 
 付款时优先用余额第一批。不加新凭证种类：扣还是 `stored_spend`（键 `sspend:单号:n`），退回还是 `stored_return`。赠送那份 = ⌊扣的 × 赠送 ÷ (本金 + 赠送)⌋，本金拿剩下的（`storedTake`）；退回时本金那份 = ⌊退的 × 本单本金 ÷ 本单合计⌋，赠送拿剩下的（`creditGiveBack`）。不设税、服务费，没有活动；顾客没有退款余额。
@@ -1211,7 +1232,7 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - 每一步后 `walletClean`，账本上没有多出来的凭证
 - 另两条（自动授权关了、付款码过期）在第三批
 
-B-S64、B-S66 留给第二、三批。
+B-S66 留给第三批。
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

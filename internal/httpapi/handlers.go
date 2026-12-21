@@ -288,6 +288,7 @@ func customerView(o *app.Order) *app.Order {
 	// which delivery area an address fell in is the store's business
 	o.ZoneName, o.ZoneColor, o.ZoneDistanceM = "", "", nil
 	o.StaffNote, o.PlacedBy = "", ""
+	o.CreditWanted, o.CreditVerifyID = 0, 0
 	o.ShiftDay, o.ShiftID, o.ShiftName, o.ShiftColor = "", 0, "", ""
 	o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.PayCheck, o.PayCheckNote = "", "", "", "", ""
 	// who in the store added a batch, and its kitchen tags, stay in the store
