@@ -3,7 +3,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { t } from '../../i18n'
 
 const props = defineProps<{
-  name: string
+  open: boolean
   title: string
   rule: string
   incomplete?: boolean
@@ -20,7 +20,7 @@ const props = defineProps<{
     disabled?: boolean
   }[]
 }>()
-const emit = defineEmits<{ choose: [id: number]; addFromSearch: [id: number] }>()
+const emit = defineEmits<{ choose: [id: number]; addFromSearch: [id: number]; 'update:open': [open: boolean] }>()
 const query = ref('')
 const addonListOpen = ref(false)
 const addonToggle = ref<HTMLButtonElement>()
@@ -44,6 +44,7 @@ const visible = computed(() => {
 watch(query, text => {
   if (text.trim()) openAddonList()
 })
+watch(() => props.open, open => { if (!open) closeAddonList() })
 function openAddonList() {
   if (props.addonSearch) addonListOpen.value = true
 }
@@ -64,9 +65,6 @@ function closeAddonList() {
   addonListOpen.value = false
   query.value = ''
 }
-function onDisclosureToggle(event: Event) {
-  if (props.addonSearch && !(event.currentTarget as HTMLDetailsElement).open) closeAddonList()
-}
 function dismissAddonList(event: KeyboardEvent) {
   if (!props.addonSearch || !addonListOpen.value || event.isComposing) return
   event.preventDefault()
@@ -76,8 +74,7 @@ function dismissAddonList(event: KeyboardEvent) {
 async function collapseSelected(id: number) {
   await nextTick()
   if (!disclosure.value?.open || !props.choices.some(choice => choice.id === id && choice.selected)) return false
-  disclosure.value.open = false
-  closeAddonList()
+  emit('update:open', false)
   heading.value?.focus()
   return true
 }
@@ -102,8 +99,8 @@ async function choose(id: number) {
 
 <template>
   <div class="choice-group" :class="{ incomplete }">
-    <details ref="disclosure" :name="name" class="choice-disclosure" @toggle="onDisclosureToggle">
-      <summary ref="heading" class="choice-heading" data-testid="mo-expand-options" :aria-controls="bodyId">
+    <details ref="disclosure" :open="open" class="choice-disclosure">
+      <summary ref="heading" class="choice-heading" data-testid="mo-expand-options" :aria-controls="bodyId" @click.prevent="emit('update:open', !open)">
         <span class="choice-title"><b>{{ title }}</b><span class="choice-rule">{{ rule }}</span></span>
         <span class="choice-summary" :class="{ 'is-selected': selected.length > 0 }" :title="selected.join(' · ')">{{ summary || '—' }}</span>
         <svg class="choice-arrow" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
@@ -114,7 +111,7 @@ async function choose(id: number) {
     </div>
     <div :id="bodyId" class="choice-body" :class="{ 'addon-choices': addonSearch }" @keydown.esc="dismissAddonList" @focusout="onBodyFocusOut">
       <div v-if="addonSearch || choices.length > 8" class="choice-search-field" :class="{ 'has-toggle': addonSearch }">
-        <input v-model="query" type="search" class="choice-search" :aria-label="searchLabel"
+        <input v-model="query" type="search" class="choice-search" autocomplete="off" :aria-label="searchLabel"
           :placeholder="searchLabel" :data-testid="addonSearch ? 'mo-addon-q' : 'mo-option-search'"
           @focus="openAddonList" @click="openAddonList" @keydown.enter="addMatch" />
         <button v-if="addonSearch" ref="addonToggle" type="button" class="choice-list-toggle" data-testid="mo-addon-dropdown"

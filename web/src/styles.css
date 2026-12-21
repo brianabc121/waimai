@@ -191,9 +191,13 @@ table.data th { font-size: 12px; color: var(--muted); font-weight: 600; backgrou
 .staffbar .navgrp:hover, .staffbar .navfold:hover { background: #262c34; color: #fff; }
 .staffbar .caret { width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); margin: -3px 4px 0 10px; opacity: .7; transition: transform .15s; flex: none; }
 .staffbar .open > .caret, .staffbar .navgrp.open .caret { transform: rotate(-135deg); margin-top: 3px; }
-.staffbar .navrow { display: flex; align-items: center; gap: 2px; }
+.staffbar .navrow { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.staffbar .navrow:hover, .staffbar .navrow:focus-within { background: #262c34; }
+.staffbar .navrow:has(> a.router-link-active) { background: #2d333b; box-shadow: inset 3px 0 0 var(--brand); }
 .staffbar .navrow > a { flex: 1; min-width: 0; }
 .staffbar .navfold { background: none; border: 0; border-radius: 8px; color: #c9ced6; width: 34px; align-self: stretch; display: grid; place-items: center; cursor: pointer; flex: none; }
+.staffbar .navrow > :is(a, .navfold):hover, .staffbar .navrow > a.router-link-active { background: transparent; box-shadow: none; }
+.staffbar .navrow:is(:hover, :focus-within, :has(> a.router-link-active)) > :is(a, .navfold) { color: #fff; }
 .staffbar .navfold .caret { margin: -3px 0 0; }
 .staffbar .navfold.open .caret { margin: 3px 0 0; }
 .shell.drawer .staffbar .navgrp { padding: 11px 12px; }

@@ -6,7 +6,7 @@ import { ApiError, get, post } from '../api'
 import { t, whenText } from '../i18n'
 import '../approve'
 
-const props = defineProps<{ branchId: number; perm: string; what: string }>()
+const props = defineProps<{ branchId: number; perm: string; what: string; autocomplete?: 'off' }>()
 const emit = defineEmits<{ (e: 'approved', token: string, name: string): void; (e: 'close'): void }>()
 interface Approver { id: number; display_name: string; role: string }
 const list = ref<Approver[] | null>(null)
@@ -49,7 +49,7 @@ async function go() {
           <input v-model="who" type="radio" :value="a.id" />{{ a.display_name }} <span class="rtag" :class="a.role">{{ t('role.' + a.role) }}</span></label>
       </div>
       <label class="field"><span>{{ t('ap.pin') }}</span>
-        <input v-model="pin" class="pininput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required data-testid="approve-pin" /></label>
+        <input v-model="pin" class="pininput" inputmode="numeric" :autocomplete="autocomplete ?? 'one-time-code'" maxlength="6" pattern="[0-9]{6}" required data-testid="approve-pin" /></label>
     </template>
     <div v-if="error" class="banner bad" data-testid="approve-error">{{ error }}</div>
     <div class="row" style="justify-content:flex-end;gap:8px">

@@ -29,6 +29,7 @@ const props = defineProps<{
   start?: { lat: number; lng: number } | null; name?: string; shop?: { lat: number; lng: number; name: string; country?: string } | null
   // embedded: shown beside a form, with no header of its own
   embedded?: boolean; pickup?: boolean
+  autocomplete?: 'off'
   // keepable: an out-of-range spot may still be chosen (for the address book)
   keepable?: boolean
   // region: also say which country and region the point is in
@@ -257,7 +258,7 @@ const state = computed(() => checking.value || !terms.value ? 'checking' : terms
 
     <div class="pp-body">
       <form class="pp-search" @submit.prevent="enter">
-        <span>🔍</span><input v-model="q" :placeholder="t('pp.search')" data-testid="pin-search" enterkeyhint="search" @input="onType" />
+        <span>🔍</span><input v-model="q" :placeholder="t('pp.search')" data-testid="pin-search" :autocomplete="autocomplete" enterkeyhint="search" @input="onType" />
         <button v-if="q" type="button" class="pp-x" @click="q = ''; onType()">×</button>
       </form>
       <div v-if="note" class="banner warn small">{{ note }}</div>
