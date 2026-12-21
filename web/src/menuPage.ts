@@ -5,6 +5,18 @@ import { extend, t } from './i18n'
 
 extend({
   'mx.title': ['商品管理', 'Items'],
+  'mx.editor.edit': ['编辑商品', 'Edit item'],
+  'mx.editor.basic': ['基本信息', 'Basic information'],
+  'mx.editor.sales': ['销售与制作', 'Sales and preparation'],
+  'mx.editor.service': ['销售与预约', 'Sales and booking'],
+  'mx.editor.options': ['规格与选项', 'Variants and options'],
+  'mx.editor.operations': ['库存与手册', 'Stock and manuals'],
+  'mx.editor.cover': ['商品主图', 'Main image'],
+  'mx.editor.group_required': ['必选 {n} 项', 'Choose {n}'],
+  'mx.editor.group_range': ['选 {min}–{max} 项', 'Choose {min}–{max}'],
+  'mx.editor.group_optional': ['最多 {n} 项', 'Up to {n}'],
+  'mx.editor.option_count': ['{n} 个选项', 'Options ({n})'],
+  'mx.editor.empty_operations': ['暂无可编辑的库存或手册设置。', 'No stock or manual settings available to edit.'],
   'mx.sub': ['管理商品、口味与加料', 'Items, flavours and toppings'],
   'mx.tab_items': ['商品', 'Items'],
   'mx.cats': ['商品分类', 'Categories'],

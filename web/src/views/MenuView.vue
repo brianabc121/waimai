@@ -366,7 +366,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
 </script>
 
 <template>
-  <div class="mx warm" @click="closeMenu">
+  <div class="mx warm" :class="{ 'mx-template-workbench': tab === 'templates' }" @click="closeMenu">
     <div class="page mx-page">
       <div class="mx-head">
         <div><h1>{{ t('mx.title') }}</h1><p class="mx-sub">{{ t('mx.sub') }}</p></div>
@@ -404,7 +404,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
       </div>
       <div v-if="trnNote" class="banner ok" data-testid="menu-trn-note">{{ trnNote }} <router-link to="/merchant/training">{{ t('trn.nav') }} ›</router-link></div>
 
-      <OptionTemplates v-if="tab === 'templates'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
+      <OptionTemplates v-if="tab === 'templates'" merchant-layout :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
       <BulkImport v-else-if="tab === 'import' && manager" :base="base" :cur="cur" :cats="cats.map(c => c.name)" :can-edit="manager" @changed="load" />
       <MenuSaleLog v-else-if="tab === 'log' && manager" :base="base" @changed="load" @deleted="setTab('items'); status = 'deleted'" />
       <MenuStationSale v-else-if="tab === 'stations' && manager" :base="base" @changed="load" />
@@ -661,7 +661,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
     <StoreLocalPrice v-if="lp" :item="lp" :base="base" :cur="cur" @close="lp = null" @saved="lp = null; load()" />
     <StoreHQStock v-if="hs" :item="hs" :base="base" :cur="cur" @close="hs = null" @saved="hs = null; load()" />
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
-    <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
+    <ItemForm v-if="form.open" tabbed :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
       :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @changed="load()" @close="form.open = false; loadManuals()" @manage-templates="form.open = false; setTab('templates')" />
   </div>
 </template>
@@ -679,6 +679,14 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
   min-height: 100%; background: var(--bg); }
 .mx-page { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .mx-body > *, .mx-page > * { min-width: 0; }
+@media (min-width: 1024px) and (min-height: 640px) {
+  :global(.shell-main:has(> .mx-template-workbench)) {
+    display: flex; flex-direction: column; height: calc(100dvh - var(--shell-top, 0px));
+  }
+  .mx.mx-template-workbench { display: flex; flex: 1; min-height: 0; }
+  .mx-template-workbench > .mx-page { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+  .mx-template-workbench > .mx-page > :not(.merchant-templates) { flex: none; }
+}
 .mx-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .mx-head h1 { font-size: 26px; letter-spacing: .5px; color: #2f1810; }
 .mx-sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }

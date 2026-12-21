@@ -125,6 +125,7 @@ async function editGood(id) {
   await owner.goto(BASE + '/merchant/menu')
   await owner.locator(tid('item-row-' + id)).locator('button.op', { hasText: '编辑' }).click()
   await owner.locator(tid('item-form')).waitFor()
+  await owner.click(tid('item-tab-operations'))
 }
 await editGood(coco)
 await owner.locator(`${tid('item-stock-mode')} [data-mode=count][aria-checked=true]`).waitFor()

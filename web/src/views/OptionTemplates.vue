@@ -28,7 +28,7 @@ import '../stock'
 import { can } from '../session'
 import type { Category, Item, OptionTemplate, OrderNoteMode, StarterSet, StarterTemplate, TemplatePurpose } from '../types'
 
-const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string }>()
+const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string; merchantLayout?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const isHQ = /^\/hq\/\d+$/.test(props.base)
 // what the choices take from stock: the store's, or the head office's for its goods (§7.7)
@@ -86,7 +86,7 @@ function pick(id: number) {
     rows: x.items.map(i => ({ id: i.id, code: i.code, name: i.name, name_en: i.name_en, price: x.priced ? toMajor(i.price).toFixed(2) : null, sold_out: i.sold_out, off: !i.active,
       mins: i.extra_min || null, preset: !!i.preset })) })
   error.value = ''
-  pv.value = presetPicks()
+  resetPreview()
   void nextTick(() => { dirty.value = false })
 }
 watch(form, () => { dirty.value = true }, { deep: true })
@@ -99,11 +99,15 @@ function newTemplate(p: TemplatePurpose = 'flavor') {
   if (dirty.value && sel.value !== -1 && !confirm(t('tp.unsaved'))) return
   sel.value = -1
   Object.assign(form, { ...blankForm(p), rows: [blankRow(), blankRow()] })
-  error.value = ''; notice.value = ''; pv.value = []
+  error.value = ''; notice.value = ''
+  resetPreview()
   void nextTick(() => document.querySelector<HTMLInputElement>('[data-testid="ot-name"]')?.focus())
 }
 // a new template's starting point sets its rules; they can be changed after
-function startFrom(p: TemplatePurpose) { Object.assign(form, { purpose: p, ...startRules(p), modes: startModes(p), timed: form.timed && (p === 'spec' || p === 'addon') }) }
+function startFrom(p: TemplatePurpose) {
+  Object.assign(form, { purpose: p, ...startRules(p), modes: startModes(p), timed: form.timed && (p === 'spec' || p === 'addon') })
+  resetPreview()
+}
 function toggleMode(m: OrderNoteMode) { form.modes = form.modes.includes(m) ? form.modes.filter(x => x !== m) : NOTE_MODES.filter(x => x === m || form.modes.includes(x)) }
 // one choice picked to start with when customers pick one
 function setPreset(i: number) { if (form.max_select === 1 && form.rows[i].preset) form.rows.forEach((r, j) => { if (j !== i) r.preset = false }) }
@@ -112,7 +116,32 @@ function addRow() {
   void nextTick(() => { const all = document.querySelectorAll<HTMLInputElement>('[data-testid="ot-row-name"]'); all[all.length - 1]?.focus() })
 }
 function enterRow(i: number) { if (i === form.rows.length - 1) addRow() }
-function removeRow(i: number) { form.rows.splice(i, 1); pv.value = [] }
+function removeRow(i: number) { form.rows.splice(i, 1) }
+
+const tagList = ref<HTMLElement>()
+const draggedTag = ref<number | null>(null)
+const tagTarget = ref<number | null>(null)
+function moveTag(from: number, to: number, focus = false) {
+  if (!editable.value || from === to || !form.rows[from] || !form.rows[to]) return
+  const [row] = form.rows.splice(from, 1)
+  form.rows.splice(to, 0, row)
+  if (focus) void nextTick(() => tagList.value?.querySelectorAll<HTMLButtonElement>('.tp-tag-grip')[to]?.focus())
+}
+function startTagDrag(event: DragEvent, index: number) {
+  draggedTag.value = index
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(index))
+  }
+}
+function endTagDrag() {
+  draggedTag.value = null
+  tagTarget.value = null
+}
+function dropTag(to: number) {
+  if (draggedTag.value !== null) moveTag(draggedTag.value, to)
+  endTagDrag()
+}
 
 const filled = computed(() => form.rows.filter(r => r.name.trim() || r.code.trim()))
 const live = computed(() => filled.value.filter(r => !r.off))
@@ -172,22 +201,34 @@ async function remove() {
 }
 
 // ---- what customers see: pick and see the extra money ----
-const pv = ref<number[]>([])
+// Keep the actual draft row selected as its neighbors are moved, paused or deleted.
+const pv = ref<Row[] | null>(null)
 const pvText = ref('')
-function togglePv(i: number) {
-  const r = live.value[i]
-  if (!r || r.sold_out) return
-  if (pv.value.includes(i)) { pv.value = pv.value.filter(x => x !== i); return }
-  if (form.max_select === 1 && !isNote.value) { pv.value = [i]; return }
-  pv.value = pvOn.value
-  if (!form.max_select || isNote.value || pv.value.length < form.max_select) pv.value = [...pv.value, i]
+const noteMax = computed(() => Math.min(200, Math.max(1, Math.trunc(Number(form.max_chars)) || 50)))
+const available = computed(() => live.value.filter(r => !r.sold_out))
+const pvMax = computed(() => isNote.value || !form.max_select ? Infinity : form.max_select)
+const presetPicks = computed(() => priced.value ? form.rows.filter(r => r.preset) : [])
+const pvOn = computed(() => (pv.value ?? presetPicks.value).filter(r => available.value.includes(r)).slice(0, pvMax.value))
+const pvSum = computed(() => priced.value ? pvOn.value.reduce((s, r) => s + toMinor(r.price ?? 0), 0) : 0)
+const pvMins = computed(() => canTime.value && form.timed ? pvOn.value.reduce((s, r) => s + (Number(r.mins) || 0), 0) : 0)
+
+function resetPreview() {
+  pv.value = null
+  pvText.value = ''
 }
-// the choices picked to start with, as customers first see them
-function presetPicks() { return live.value.flatMap((r, i) => priced.value && r.preset && !r.sold_out ? [i] : []) }
-// a choice marked sold out after it was picked drops out of the picture
-const pvOn = computed(() => pv.value.filter(i => live.value[i] && !live.value[i].sold_out))
-const pvSum = computed(() => priced.value ? pvOn.value.reduce((s, i) => s + toMinor(live.value[i].price ?? 0), 0) : 0)
-const pvMins = computed(() => canTime.value && form.timed ? pvOn.value.reduce((s, i) => s + (Number(live.value[i].mins) || 0), 0) : 0)
+watch(noteMax, max => { pvText.value = [...pvText.value].slice(0, max).join('') })
+watch([available, pvMax], () => { if (pv.value !== null) pv.value = pvOn.value })
+watch(presetPicks, (next, prev) => {
+  if (next.length !== prev.length || next.some(row => !prev.includes(row))) pv.value = null
+})
+
+function togglePv(row: Row) {
+  if (row.sold_out) return
+  const picks = pvOn.value
+  if (picks.includes(row)) pv.value = picks.filter(r => r !== row)
+  else if (pvMax.value === 1) pv.value = [row]
+  else if (picks.length < pvMax.value) pv.value = [...picks, row]
+}
 
 // ---- ready-made templates, by industry ----
 const starters = reactive<{ open: boolean; list: StarterTemplate[]; sets: StarterSet[]; set: string; chosen: string[]; busy: boolean }>(
@@ -254,39 +295,50 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 </script>
 
 <template>
-  <div class="tp-page" data-testid="option-templates">
+  <div class="tp-page" :class="{ 'merchant-templates': merchantLayout }" data-testid="option-templates">
     <p class="tp-intro">{{ t(isHQ ? 'ls.ot.intro' : 'ot.intro') }}</p>
     <div class="tp-wrap">
       <!-- the templates -->
       <div class="tp-side">
         <aside class="tp-card tp-list">
-          <div class="tp-lh"><h2>{{ t('ot.tab') }}</h2><span class="muted">{{ t('mx.n_tpl', { n: others.length }) }}</span></div>
-          <button v-if="note" class="tp-li pin" :class="{ on: sel === note.id }" data-testid="ot-item-note" @click="choose(note.id)">
-            <span class="tp-ico">{{ note.icon || '📝' }}</span>
-            <span class="grow"><b>{{ note.title }}</b><small>🔒 {{ t('ot.note_pinned') }}</small></span>
-          </button>
-          <label class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" :placeholder="t('mx.search_tpl')" /></label>
-          <template v-for="s in sections" :key="s.p">
-            <div class="tp-sh">{{ t('ot.p.' + s.p) }}</div>
-            <button v-for="x in s.list" :key="x.id" class="tp-li" :class="{ on: sel === x.id }" :data-testid="`ot-item-${x.name}`" @click="choose(x.id)">
-              <span class="tp-ico">{{ x.icon || '➕' }}</span>
-              <span class="grow"><b>{{ x.name }}<em v-if="x.hq" class="tp-hq" data-testid="ot-hq-tag">{{ t('ls.ot.hq') }}</em></b><small>{{ lineOf(x) }}</small>
-                <small v-if="x.purpose === 'order_note'" class="tp-useline">{{ modesOf(x) }}</small>
-                <small v-else class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
+          <div class="tp-lh">
+            <h2>{{ t('ot.tab') }}</h2>
+            <button v-if="merchantLayout && canEdit" type="button" class="btn primary small" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
+            <span v-else class="muted">{{ t('mx.n_tpl', { n: others.length }) }}</span>
+          </div>
+          <label v-if="merchantLayout" class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" type="search" :aria-label="t('mx.search_tpl')" :placeholder="t('mx.search_tpl')" /></label>
+          <div class="tp-library">
+            <button v-if="note" type="button" class="tp-li pin" :class="{ on: sel === note.id }" :aria-current="sel === note.id ? 'true' : undefined"
+              data-testid="ot-item-note" @click="choose(note.id)">
+              <span class="tp-ico">{{ note.icon || '📝' }}</span>
+              <span v-if="merchantLayout" class="tp-pinned-label"><b>{{ note.name || note.title }}</b><span class="tp-kind">{{ t('ot.note_pinned') }}</span></span>
+              <span v-else class="grow"><b>{{ note.title }}</b><small>🔒 {{ t('ot.note_pinned') }}</small></span>
             </button>
-          </template>
-          <button v-if="sel === -1" class="tp-li on"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></button>
+            <label v-if="!merchantLayout" class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" :placeholder="t('mx.search_tpl')" /></label>
+            <template v-for="s in sections" :key="s.p">
+              <div class="tp-sh">{{ t('ot.p.' + s.p) }}</div>
+              <button v-for="x in s.list" :key="x.id" type="button" class="tp-li" :class="{ on: sel === x.id }" :aria-current="sel === x.id ? 'true' : undefined"
+                :data-testid="`ot-item-${x.name}`" @click="choose(x.id)">
+                <span class="tp-ico">{{ x.icon || '➕' }}</span>
+                <span class="grow"><b>{{ x.name }}<em v-if="x.hq" class="tp-hq" data-testid="ot-hq-tag">{{ t('ls.ot.hq') }}</em></b><small>{{ lineOf(x) }}</small>
+                  <small v-if="x.purpose === 'order_note'" class="tp-useline">{{ modesOf(x) }}</small>
+                  <small v-else class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
+              </button>
+            </template>
+            <div v-if="sel === -1" class="tp-li on" aria-current="true"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></div>
+          </div>
           <div v-if="canEdit" class="tp-foot">
-            <button class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
-            <button v-if="!isHQ" class="btn link" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
+            <button v-if="!merchantLayout" class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
+            <button v-if="!isHQ" type="button" class="btn" :class="{ link: !merchantLayout, 'tp-starters-btn': merchantLayout }" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
           </div>
         </aside>
-        <div class="tp-why"><b><MxIcon name="info" /> {{ t('ot.why_title') }}</b><br />{{ t('ot.why') }}</div>
+        <div v-if="!merchantLayout" class="tp-why"><b><MxIcon name="info" /> {{ t('ot.why_title') }}</b><br />{{ t('ot.why') }}</div>
       </div>
 
       <!-- the chosen template -->
       <section v-if="sel !== 0" class="tp-card tp-edit" data-testid="ot-editor">
-        <div class="tp-eh"><h2>{{ form.id ? t('ot.edit') : t('ot.new_title') }}</h2><span class="tp-kind">{{ purposeName(form.purpose) }}</span><span class="grow"></span>
+        <div class="tp-eh"><h2>{{ form.id ? t('ot.edit') : t('ot.new_title') }}</h2>
+          <span class="tp-kind">{{ merchantLayout && isNote && form.name.trim() ? form.name.trim() : purposeName(form.purpose) }}</span><span class="grow"></span>
           <LangsButton v-if="!isHQ" :base="base" :scope="form.id ? `option_template/${form.id}` : null" :name="form.name" :readonly="!canEdit" />
           <span v-if="form.id && !dirty" class="tp-saved">✓ {{ t('mx.saved') }}</span>
           <span v-else-if="canEdit" class="tp-dirty">{{ t('mx.unsaved') }}</span></div>
@@ -296,9 +348,9 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
             <button v-for="p in starts" :key="p" type="button" class="ot-start" :class="{ on: form.purpose === p }" :data-testid="`ot-start-${p}`" @click="startFrom(p)">
               <b>{{ t('ot.p.' + p) }}</b><small>{{ t('ot.p.' + p + '_hint') }}</small></button>
           </div>
-          <div v-if="isNote" class="banner small" data-testid="ot-note-fixed">🔒 {{ t('ot.note_fixed') }}</div>
+          <div v-if="isNote" class="banner small tp-note-fixed" data-testid="ot-note-fixed">🔒 {{ t('ot.note_fixed') }}</div>
           <div v-if="locked" class="banner small" data-testid="ot-hq-locked">🔒 {{ t('ls.ot.locked') }}</div>
-          <div class="grid3">
+          <div class="grid3" :class="{ 'tp-note-fields': merchantLayout && isNote }">
             <label class="field"><span>{{ t('ot.name') }}</span>
               <div class="tp-namebox">
                 <details class="tp-icons">
@@ -310,8 +362,8 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
               <small class="muted">{{ t(isHQ ? 'ls.ot.name_hint' : 'mx.only_store') }}</small></label>
             <label class="field"><span>{{ t('ot.title') }}</span><input v-model="form.title" maxlength="20" :disabled="!editable" data-testid="ot-title" /></label>
             <template v-if="isNote">
-              <label class="field"><span>{{ t('ot.max_chars') }}</span><input v-model.number="form.max_chars" type="number" min="1" max="200" :disabled="!editable" data-testid="ot-max-chars" /></label>
-              <label class="field wide"><span>{{ t('ot.placeholder') }}</span><input v-model="form.placeholder" maxlength="40" :disabled="!editable" data-testid="ot-placeholder" /></label>
+              <label class="field" :class="{ wide: !merchantLayout, 'tp-note-placeholder': merchantLayout }"><span>{{ t('ot.placeholder') }}</span><input v-model="form.placeholder" maxlength="40" :disabled="!editable" data-testid="ot-placeholder" /></label>
+              <label class="field tp-note-max"><span>{{ t('ot.max_chars') }}</span><input v-model.number="form.max_chars" type="number" min="1" max="200" :disabled="!editable" data-testid="ot-max-chars" /></label>
             </template>
             <template v-else-if="isOrder">
               <label class="field"><span>{{ t('ot.max') }}</span>
@@ -343,8 +395,27 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
             </template>
           </div>
 
-          <div class="tp-sec"><h3>{{ isNote ? t('ot.tags') : t('ot.rows') }}</h3><span class="muted small">{{ isNote ? t('ot.tags_hint') : '' }}</span></div>
-          <div v-if="form.rows.length" class="tp-tablewrap">
+          <div class="tp-sec tp-choice-title">
+            <h3>{{ isNote ? t('ot.tags') : t('ot.rows') }}</h3>
+            <span v-if="!merchantLayout && isNote" class="muted small">{{ t('ot.tags_hint') }}</span>
+            <button v-if="merchantLayout && editable && form.rows.length < (isNote ? 20 : 50)" type="button" class="btn small tp-add-choice" data-testid="ot-add-row" @click="addRow">＋ {{ t('ot.add_row') }}</button>
+          </div>
+          <div v-if="merchantLayout && isNote" ref="tagList" class="tp-tag-list">
+            <div v-for="(r, i) in form.rows" :key="i" class="tp-tag-row" :class="{ paused: r.off, 'drop-target': tagTarget === i && draggedTag !== i }"
+              data-testid="ot-row" @dragover.prevent="tagTarget = draggedTag !== null ? i : null" @drop.prevent="dropTag(i)">
+              <button v-if="editable" type="button" class="tp-tag-grip" :disabled="form.rows.length < 2" :title="t('mx.drag')" :aria-label="t('mx.drag')"
+                aria-keyshortcuts="ArrowUp ArrowDown" :draggable="form.rows.length > 1" @dragstart="startTagDrag($event, i)" @dragend="endTagDrag"
+                @keydown.up.prevent="moveTag(i, i - 1, true)" @keydown.down.prevent="moveTag(i, i + 1, true)"><MxIcon name="grip" :size="17" /></button>
+              <div v-if="editable && form.rows.length > 1" class="tp-tag-steps">
+                <button type="button" class="btn small" :disabled="i === 0" :aria-label="t('mx.move_up')" @click="moveTag(i, i - 1)">↑</button>
+                <button type="button" class="btn small" :disabled="i === form.rows.length - 1" :aria-label="t('mx.move_down')" @click="moveTag(i, i + 1)">↓</button>
+              </div>
+              <input v-model="r.name" maxlength="30" :disabled="!editable" :aria-label="t('tp.col_name')" data-testid="ot-row-name" @keydown.enter.prevent="enterRow(i)" />
+              <label class="tp-tag-off"><input v-model="r.off" type="checkbox" :disabled="!editable || !r.name.trim()" data-testid="ot-off" />{{ t('ot.col_off') }}</label>
+              <button v-if="editable" type="button" class="tp-rm" :title="t('delete')" :aria-label="t('delete')" @click="removeRow(i)">×</button>
+            </div>
+          </div>
+          <div v-else-if="form.rows.length" class="tp-tablewrap">
             <table class="tp-rows">
               <thead><tr><th v-if="priced" class="cd">{{ t('tp.col_code') }}</th><th>{{ t('tp.col_name') }}</th>
                 <th v-if="priced" class="pr">{{ t('tp.col_price') }} ({{ cur }})</th>
@@ -368,7 +439,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
               </tbody>
             </table>
           </div>
-          <button v-if="editable && form.rows.length < (isNote ? 20 : 50)" type="button" class="tp-addrow" data-testid="ot-add-row" @click="addRow">＋ {{ t('ot.add_row') }}</button>
+          <button v-if="!merchantLayout && editable && form.rows.length < (isNote ? 20 : 50)" type="button" class="tp-addrow" data-testid="ot-add-row" @click="addRow">＋ {{ t('ot.add_row') }}</button>
 
           <div v-if="current && !isNote && !isOrder" class="tp-use">
             <div class="tp-sec"><h3>{{ t('mx.linked') }}</h3><span class="tp-count">{{ t('mx.linked_n', { n: current.item_ids.length }) }}</span><span class="grow"></span>
@@ -397,21 +468,22 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
       <!-- what customers see, and the items using it -->
       <div v-if="sel !== 0" class="tp-right">
         <div class="tp-card tp-pv" data-testid="ot-preview">
-          <div class="tp-pvh"><b class="tp-eye"><MxIcon name="eye" :size="20" /> {{ t('mx.preview') }}</b><span class="muted small">{{ t('mx.live') }}</span></div>
+          <div class="tp-pvh"><b class="tp-eye"><MxIcon name="eye" :size="20" /> {{ t('mx.preview') }}</b><span v-if="!merchantLayout" class="muted small">{{ t('mx.live') }}</span></div>
           <div class="tp-pvbox warm">
             <div class="tp-pvt"><b>{{ form.title.trim() || '—' }}</b>
-              <span class="muted small">{{ isNote ? t('nt.chars', { n: [...pvText].length, max: form.max_chars || 50 }) : ruleOf(form) }}</span></div>
+              <span class="muted small">{{ isNote ? t('nt.chars', { n: [...pvText].length, max: noteMax }) : ruleOf(form) }}</span></div>
             <div class="tp-chips" :class="{ tags: !priced }">
-              <button v-for="(r, i) in live" :key="i" type="button" class="tp-chip" :class="{ on: pvOn.includes(i), off: r.sold_out }" :disabled="r.sold_out"
-                :aria-pressed="pvOn.includes(i)" data-testid="ot-pv-opt" @click="togglePv(i)">
-                <span v-if="priced" class="ck" aria-hidden="true">{{ pvOn.includes(i) ? '✓' : '' }}</span>
+              <button v-for="(r, i) in live" :key="i" type="button" class="tp-chip" :class="{ on: pvOn.includes(r), off: r.sold_out }" :disabled="r.sold_out"
+                :aria-pressed="pvOn.includes(r)" data-testid="ot-pv-opt" @click="togglePv(r)">
+                <span v-if="priced" class="ck" aria-hidden="true">{{ pvOn.includes(r) ? '✓' : '' }}</span>
                 <span class="nm">{{ r.name || '—' }}</span>
                 <small v-if="canTime && form.timed && Number(r.mins)" class="mn">{{ minsText(Number(r.mins)) }}</small>
                 <small v-if="priced && toMinor(r.price ?? 0)">+{{ m(toMinor(r.price ?? 0)) }}</small>
                 <span v-if="r.sold_out" class="so">{{ t('mx.sold_out') }}</span>
               </button>
             </div>
-            <textarea v-if="isNote" v-model="pvText" class="ot-pvnote" rows="2" :maxlength="form.max_chars || 50" :placeholder="form.placeholder" data-testid="ot-pv-note"></textarea>
+            <textarea v-if="isNote" v-model="pvText" class="ot-pvnote" rows="3" :maxlength="noteMax" :placeholder="form.placeholder || t('note_ph')"
+              :aria-label="form.title.trim() || t('nt.edit_note')" data-testid="ot-pv-note"></textarea>
             <div v-if="isOrder" class="muted small" style="margin-top:8px">{{ t('ot.order_hint') }}</div>
             <div v-if="priced" class="tp-pvsum">
               <span>{{ t('mx.tp_pv_picked', { n: pvOn.length }) }}</span><span class="grow"></span>
@@ -491,6 +563,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 .tp-wrap { display: grid; grid-template-columns: 280px minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
 .tp-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .tp-side, .tp-right { display: grid; gap: 14px; min-width: 0; }
+.tp-library { display: contents; }
 .tp-list { padding: 14px 0 10px; }
 .tp-lh { display: flex; align-items: baseline; justify-content: space-between; padding: 0 16px 10px; }
 .tp-lh h2, .tp-eh h2 { font-size: 19px; color: #2f1810; }
@@ -629,5 +702,112 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
   .tp-rows .cd { width: 70px; } .tp-rows .pr { width: 96px; } .tp-rows .so { width: 44px; } .tp-rows .x { width: 30px; } .tp-rows .mn { width: 60px; }
   .tp-rows th, .tp-rows td { padding: 5px 3px; }
   .tp-rows input:not([type=checkbox]) { padding: 6px 5px; }
+}
+.merchant-templates .tp-intro { margin-block-end: 16px; }
+.merchant-templates .tp-card { border-radius: 14px; }
+.merchant-templates .tp-wrap { grid-template-columns: minmax(216px, 0.85fr) minmax(0, 1.9fr) minmax(236px, 1fr); }
+.merchant-templates .tp-right { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
+.merchant-templates .tp-list { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; }
+.merchant-templates .tp-lh { flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 0; }
+.merchant-templates .tp-lh .btn { flex: none; }
+.merchant-templates .tp-search { margin: 0; }
+.merchant-templates .tp-library { display: grid; gap: 6px; max-height: 51dvh; overflow: auto; scrollbar-width: thin; padding: 2px; }
+.merchant-templates .tp-sh { padding: 6px 8px 0; }
+.merchant-templates .tp-li { width: 100%; align-items: center; gap: 8px; padding: 9px 8px; border: 1px solid transparent; border-inline-start-width: 3px; border-radius: 8px; }
+.merchant-templates .tp-li.pin { background: #f8f1e6; }
+.merchant-templates .tp-li.on { border-inline-start-color: var(--brand); background: var(--pink); }
+.merchant-templates .tp-li .tp-ico { width: 34px; height: 34px; font-size: 17px; }
+.tp-pinned-label { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
+.merchant-templates .tp-foot { padding: 0; }
+.tp-starters-btn, .tp-add-choice { border-color: var(--pink-line); color: var(--brand); }
+.tp-starters-btn:hover, .tp-add-choice:hover { background: var(--pink); }
+
+.merchant-templates :is(.tp-eh, .tp-eb, .tp-ef, .tp-pv, .tp-linked) { padding: 16px; }
+.merchant-templates .tp-eh { border-block-end: 1px solid var(--line); }
+.merchant-templates .tp-eb { gap: 12px; }
+.merchant-templates .tp-note-fixed { color: #644627; background: #f9f0df; }
+.merchant-templates .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-block-end: 16px; }
+.merchant-templates .grid3 .field { min-width: 0; margin: 0; }
+.merchant-templates .tp-note-fields { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.merchant-templates .tp-note-fields > .field { grid-column: span 6; }
+.merchant-templates .tp-note-fields > .tp-note-placeholder { grid-column: span 9; }
+.merchant-templates .tp-note-fields > .tp-note-max { grid-column: span 3; }
+.merchant-templates .tp-namebox input { min-width: 0; }
+.merchant-templates .tp-choice-title { justify-content: space-between; }
+.merchant-templates .ot-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.merchant-templates .tp-rows { min-width: 280px; }
+.merchant-templates .tp-rows input:not([type=checkbox]) { min-width: 80px; }
+.merchant-templates .tp-rows .pr input { min-width: 64px; }
+.merchant-templates .tp-rows .mn input { min-width: 52px; }
+.tp-tag-list { display: grid; gap: 8px; }
+.tp-tag-list:empty { display: none; }
+.tp-tag-row {
+  display: flex; align-items: center; gap: 4px; min-width: 0; border: 1px solid var(--line);
+  border-radius: 8px; padding: 3px 6px; background: #fff;
+}
+.tp-tag-row.paused { background: #f7f2ea; }
+.tp-tag-row.drop-target { outline: 2px solid var(--brand); outline-offset: -1px; }
+.tp-tag-row > input { flex: 1; min-width: 0; border: 0; padding: 7px 6px; background: transparent; }
+.tp-tag-grip {
+  display: grid; place-items: center; width: 28px; height: 32px; flex: none; border: 0; border-radius: 5px;
+  background: transparent; color: var(--muted); cursor: grab;
+}
+.tp-tag-grip:disabled { opacity: .4; cursor: default; }
+.tp-tag-off { display: inline-flex; align-items: center; flex: none; gap: 4px; padding-inline: 3px; color: var(--muted); font-size: 12px; }
+.tp-tag-off input { width: 15px; height: 15px; margin: 0; }
+.tp-tag-row .tp-rm { flex: none; min-width: 30px; min-height: 32px; border-radius: 5px; padding: 0; font-size: 19px; }
+.tp-tag-row .tp-rm:hover { background: var(--pink); color: var(--brand); }
+.tp-tag-steps { display: none; }
+.tp-tag-steps .btn { min-height: 30px; min-width: 26px; padding: 0; }
+.merchant-templates .tp-ef { background: #fcf7ed; border-radius: 0 0 14px 14px; }
+
+.merchant-templates .tp-pvbox { background: #f8f1e6; border-radius: 11px; padding: 14px; }
+.merchant-templates .tp-pvt { flex-wrap: wrap; align-items: flex-start; }
+.merchant-templates .tp-pvt b { font-size: 17px; }
+.merchant-templates .tp-chips { gap: 6px; }
+.merchant-templates .tp-chip { flex-wrap: wrap; gap: 5px 8px; padding: 6px 9px; }
+.merchant-templates .tags .tp-chip { width: fit-content; max-width: 100%; border-radius: 999px; }
+.merchant-templates .ot-pvnote { display: block; }
+@container (min-width: 761px) {
+  .merchant-templates .tp-right { position: sticky; inset-block-start: 12px; max-height: calc(100dvh - 24px); overflow: auto; scrollbar-width: thin; }
+}
+@container (max-width: 980px) {
+  .merchant-templates .tp-wrap { grid-template-columns: minmax(0, 1fr) minmax(236px, 0.57fr); }
+  .merchant-templates .tp-side { grid-column: 1 / -1; }
+  .merchant-templates .tp-list { min-height: auto; }
+  .merchant-templates .tp-library { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); max-height: min(34dvh, 260px); }
+  .merchant-templates .tp-library .tp-sh { grid-column: 1 / -1; }
+}
+@container (max-width: 760px) {
+  .merchant-templates .tp-wrap { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .merchant-templates :is(.tp-lh, .tp-search, .tp-foot) { flex-basis: auto; }
+  .merchant-templates :is(.tp-eh, .tp-eb, .tp-ef, .tp-pv, .tp-linked) { padding: 12px; }
+}
+@container (max-width: 440px) {
+  .merchant-templates .tp-note-fields { grid-template-columns: minmax(0, 1fr); }
+  .merchant-templates .tp-note-fields > .field { grid-column: 1; }
+}
+@media (min-width: 1024px) and (min-height: 640px) {
+  .merchant-templates { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .merchant-templates .tp-intro { flex: none; }
+  .merchant-templates .tp-wrap { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  .merchant-templates .tp-side { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .merchant-templates .tp-library { min-height: 0; max-height: none; align-content: start; }
+  .merchant-templates .tp-edit { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+  .merchant-templates .tp-eb { align-content: start; overflow-y: auto; scrollbar-width: thin; }
+  .merchant-templates .tp-right {
+    position: static; min-height: 0; max-height: none; align-content: start; overflow-y: auto;
+    gap: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card);
+  }
+  .merchant-templates .tp-right > .tp-card { border: 0; border-radius: 0; background: transparent; }
+  .merchant-templates .tp-right > .tp-linked { border-top: 1px solid var(--line); }
+  @container (max-width: 980px) {
+    .merchant-templates .tp-wrap { grid-template-rows: auto minmax(0, 1fr); }
+    .merchant-templates .tp-library { max-height: min(16dvh, 160px); }
+  }
+}
+@media (pointer: coarse) {
+  .tp-tag-grip { display: none; }
+  .tp-tag-steps { display: grid; gap: 2px; }
 }
 </style>

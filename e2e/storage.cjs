@@ -110,7 +110,7 @@ const editItem = async () => {
 // adds one more picture and answers its address as the form holds it
 const addPhoto = async () => {
   const had = await owner.locator(`${tid('item-photos')} [data-role=photo]`).count()
-  await owner.setInputFiles(`${tid('item-photos')} input[type=file]`, { name: 'more.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await owner.setInputFiles(`${tid('item-photos')} [data-role=add-file]`, { name: 'more.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
   await owner.click(tid('crop-save'))
   await owner.waitForSelector(tid('cropper'), { state: 'detached' })
   const img = owner.locator(`${tid('item-photos')} [data-role=photo]:nth-child(${had + 1}) img[src^="/api/v1/images/"]`)

@@ -13,7 +13,7 @@ import type { Adjust, AdjustPreview, Totals } from '../../types'
 // down (docs/CASH_CHANGE_DESIGN.md §4.1, LQ1, LQ11); the preview then says
 // what is left to take at the door before and after (door).
 const props = defineProps<{ currency: string; reasons?: string[] | null; initial?: Adjust | null; bottom?: boolean
-  preview: (a: Adjust) => Promise<AdjustPreview>; onlyDown?: boolean }>()
+  preview: (a: Adjust) => Promise<AdjustPreview>; onlyDown?: boolean; autocomplete?: 'off' }>()
 const emit = defineEmits<{ close: []; apply: [a: Adjust | null, totals: Totals | null] }>()
 const m = (v: number) => money(v, props.currency)
 
@@ -135,7 +135,7 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
             @click="s.pct = p; s.pctOther = false">{{ pctText(p) }}</button>
           <button class="ck-ch" :class="{ on: s.pctOther }" :disabled="s.mode === 'set_total'" data-testid="adj-pct-other" @click="s.pctOther = true">{{ t('ck.other') }}</button>
         </div>
-        <input v-if="s.pctOther && s.mode !== 'set_total'" v-model="s.pctText" class="ck-in" inputmode="decimal" :placeholder="t('ck.pct_hint')" data-testid="adj-pct-input" />
+        <input v-if="s.pctOther && s.mode !== 'set_total'" v-model="s.pctText" class="ck-in" inputmode="decimal" :autocomplete="autocomplete" :placeholder="t('ck.pct_hint')" data-testid="adj-pct-input" />
 
         <div class="ck-seg">
           <button :class="{ on: s.mode === '' }" @click="setMode('')">{{ t('ck.adj_none') }}</button>
@@ -146,10 +146,10 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
           <button v-for="r in rounds" :key="r" class="ck-ch" :class="{ on: !s.roundOther && s.round === r }" data-testid="adj-round"
             @click="s.round = r; s.roundOther = false">{{ t('ck.round_to', { to: m((afterPct?.total ?? 0) - r), off: m(r) }) }}</button>
           <button class="ck-ch" :class="{ on: s.roundOther }" data-testid="adj-round-other" @click="s.roundOther = true">{{ t('ck.other') }}</button>
-          <input v-if="s.roundOther" v-model="s.roundText" class="ck-in" inputmode="decimal" :placeholder="t('ck.round_hint')" data-testid="adj-round-input" />
+          <input v-if="s.roundOther" v-model="s.roundText" class="ck-in" inputmode="decimal" :autocomplete="autocomplete" :placeholder="t('ck.round_hint')" data-testid="adj-round-input" />
         </div>
         <div v-if="s.mode === 'set_total'" class="ck-chs">
-          <input v-model="s.setText" class="ck-in big" inputmode="decimal" :placeholder="t('ck.set_hint')" data-testid="adj-set-input" />
+          <input v-model="s.setText" class="ck-in big" inputmode="decimal" :autocomplete="autocomplete" :placeholder="t('ck.set_hint')" data-testid="adj-set-input" />
           <button class="ck-ch" :class="{ on: s.setText === '0' }" data-testid="adj-free" @click="s.setText = '0'">{{ t('ck.free') }}</button>
         </div>
 
@@ -157,7 +157,7 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
         <div class="ck-chs">
           <button v-for="x in reasons" :key="x" class="ck-ch" :class="{ on: !s.writing && s.reason === x }" data-testid="adj-reason"
             @click="s.reason = s.reason === x && !s.writing ? '' : x; s.writing = false">{{ x }}</button>
-          <input v-if="s.writing" v-model="s.reasonText" class="ck-in" maxlength="40" :placeholder="t('ck.reason')" />
+          <input v-if="s.writing" v-model="s.reasonText" class="ck-in" :autocomplete="autocomplete" maxlength="40" :placeholder="t('ck.reason')" />
           <button v-else class="ck-ch add" @click="s.writing = true">＋</button>
         </div>
         <!-- what is left to take, on its way or paid (mockup 01) -->

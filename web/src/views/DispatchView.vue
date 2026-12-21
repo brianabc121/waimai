@@ -931,12 +931,15 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-big .x { position: sticky; top: 8px; float: right; margin: 8px; z-index: 2; border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; }
 
 /* a computer: the three columns reach the bottom of the screen however few orders there are, each scrolling
-   inside (brian 2026-12-20: a big empty space under them); a short window keeps them at least 420 px */
+   inside (brian 2026-12-20: a big empty space under them); a short window keeps them at least 420 px.
+   The column heads and the send bar stay their size; an empty column says so in its middle. */
 @media (min-width: 901px) {
   .dsp .page { display: flex; flex-direction: column; box-sizing: border-box; height: calc(100dvh - var(--shell-top, 0px)); }
   .d-cols { flex: 1 1 0; min-height: 420px; grid-template-rows: minmax(0, 1fr); }
   .d-col { min-height: 0; }
+  .d-col > :not(.d-body) { flex: none; }
   .d-body { min-height: 0; max-height: none; }
+  .d-body > .d-none:only-child { min-height: 100%; box-sizing: border-box; display: grid; place-items: center; }
 }
 @media (max-width: 900px) {
   .d-cols { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
