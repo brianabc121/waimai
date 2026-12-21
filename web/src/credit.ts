@@ -5,7 +5,9 @@ import { ApiError, get, post, put } from './api'
 import { extend, has, money, t } from './i18n'
 import type { ChainWallet } from './hqWallet'
 
-export interface CreditCodeSent { id: number; phone: string; balance: number; dev_code?: string }
+// the balance on a spend code: bonus is its stored-value bonus, chain the
+// chain whose stores all take it (docs/BALANCE_FIRST_DESIGN.md §4.8)
+export interface CreditCodeSent { id: number; phone: string; balance: number; dev_code?: string; bonus?: number; chain?: ChainWallet }
 export interface CreditEntry {
   id: number; at: string; kind: 'refund' | 'spend' | 'return' | 'revoke'; amount: number; balance: number
   order_id: number; public_no: string; brand_name: string; refund_id: number

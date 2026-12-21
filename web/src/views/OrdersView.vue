@@ -527,7 +527,9 @@ const refunding = ref(false)
 const spending = ref(false)
 const spentNote = ref('')
 // not once the rider has delivered it: what was collected short at the door is settled on the cash page
-const canSpendCredit = (o: Order) => (o.order_type === 'staff' || o.order_type === 'dine_in') && o.payment_status !== 'paid' && !o.credit_paid &&
+// again while the balance has not paid it all (docs/BALANCE_FIRST_DESIGN.md Q5)
+const canSpendCredit = (o: Order) => (o.order_type === 'staff' || o.order_type === 'dine_in') && o.payment_status !== 'paid' &&
+  (o.credit_paid ?? 0) < o.totals.total &&
   o.acceptance_status !== 'rejected' && o.acceptance_status !== 'cancelled' && o.fulfillment_status !== 'delivered' &&
   can('order.handle', 'table.use', 'order.manual')
 async function spent(o: Order) {

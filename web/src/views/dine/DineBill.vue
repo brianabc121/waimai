@@ -12,6 +12,7 @@ import { pctText, payText } from '../../checkout'
 import type { Adjust, Bill, DinePresets, Item, Order, OrderItem, PayChoice, PayOptions, Totals } from '../../types'
 import CreditSpend from '../CreditSpend.vue'
 import '../../credit'
+import '../../balanceFirst'
 import '../../addresses'
 import AdjustSheet from '../checkout/AdjustSheet.vue'
 import PayPicker from '../checkout/PayPicker.vue'
@@ -233,8 +234,9 @@ const done = ref(false)
           <span>{{ t('ck.adj') }}</span><span>{{ adjLabel }} <span class="rtl-flip">›</span></span></button>
         <div v-if="notice" class="muted small" data-testid="dd-approved">{{ notice }}</div>
         <div v-if="o.credit_paid" class="kv promo" data-testid="dd-credit"><span>{{ t('co.credit_line') }}</span><span>−{{ m(o.credit_paid) }}</span></div>
-        <button v-else-if="can('order.handle', 'table.use', 'order.manual')" class="kv adj" data-testid="dd-use-credit" @click="spending = true">
-          <span>{{ t('sc.s.btn') }}</span><span class="rtl-flip">›</span></button>
+        <!-- the balance again while there is more to pay: one table, rounds after rounds (docs/BALANCE_FIRST_DESIGN.md Q5) -->
+        <button v-if="(!o.credit_paid || due > 0) && can('order.handle', 'table.use', 'order.manual')" class="kv adj" data-testid="dd-use-credit" @click="spending = true">
+          <span>{{ o.credit_paid ? t('bf.d.more', { s: m(due) }) : t('sc.s.btn') }}</span><span class="rtl-flip">›</span></button>
         <div class="due"><span>{{ t('dd.due') }}</span><b data-testid="dd-due"><s v-if="adjTotals && adjTotals.total !== o.totals.total" class="was">{{ m(o.totals.total) }}</s>{{ m(due) }}</b></div>
         <PayPicker v-model="choice" :options="payOpts" class="methods" />
         <template v-if="cashLike">

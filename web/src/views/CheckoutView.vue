@@ -7,6 +7,7 @@ import ItemRows from './ItemRows.vue'
 import { savedRows, type ItemRow } from '../itemRows'
 import { cartRows, customerWords } from '../itemWords'
 import NotePicker from './NotePicker.vue'
+import BalanceRow from './BalanceRow.vue'
 import NoteMemoryChips from './NoteMemoryChips.vue'
 import { customerMemory, customerMemoryStale, loadCustomerMemory } from '../customerMemory'
 import { memShown } from '../noteMemory'
@@ -423,9 +424,16 @@ async function submit() {
 
       <div class="card co-card co-pay">
         <h2>{{ t('pay_method') }}</h2>
-        <div class="co-paywith">
+        <!-- the store balance first, then what is left in cash (docs/BALANCE_FIRST_DESIGN.md §4.2) -->
+        <BalanceRow v-if="quote?.store_credit" v-model="useCredit" class="co-credit" :balance="quote.store_credit" :bonus="quote.store_credit_bonus ?? 0"
+          :chain="quote.credit_chain" :off="quote.credit ?? 0" :currency="cur ?? 'PHP'" />
+        <router-link v-if="upsell" class="co-upsell" :to="offersPath(slug)" data-testid="co-upsell">
+          <span class="grow">{{ t('sv.co.upsell', { pay: money(upsell.pay, cur), bonus: money(upsell.bonus, cur) }) }}</span><b>{{ t('sv.c.go') }} ›</b></router-link>
+        <div class="co-paywith" data-testid="co-paywith">
           <svg class="ic" viewBox="0 0 32 24" width="36" height="27" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2" y="4" width="28" height="16" rx="2" /><circle cx="16" cy="12" r="3.5" /><path d="M6 8v8M26 8v8" /></svg>
-          <span class="grow"><b>{{ t(delivery ? 'co.cod' : 'pay_at_pickup') }}</b><small>{{ t('co.pay_cash') }}</small></span>
+          <span class="grow"><b>{{ t(delivery ? 'co.cod' : 'pay_at_pickup') }}</b>
+            <small>{{ quote && !quoting && credit && due <= 0 ? t(delivery ? 'bf.paid_all_cod' : 'bf.paid_all_pickup') : t('co.pay_cash') }}</small></span>
+          <b v-if="quote && !quoting && credit" class="co-rest" data-testid="co-rest">{{ money(Math.max(0, due), cur) }}</b>
           <svg class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </div>
         <div v-if="delivery && quote && !quoting && due > 0" class="co-tender" data-testid="co-tender">
@@ -438,14 +446,6 @@ async function submit() {
           <input v-if="tenderOther" v-model="tenderText" class="co-tin" inputmode="decimal" :placeholder="t('cc.other_ph', { s: money(due, cur) })" data-testid="co-tender-input" />
           <small v-if="tenderShort" class="co-tshort" data-testid="co-tender-short">{{ t('cc.short', { s: money(due, cur) }) }}</small>
         </div>
-        <label v-if="quote?.store_credit" class="co-credit" data-testid="use-credit">
-          <input v-model="useCredit" type="checkbox" />
-          <span class="grow"><b>{{ t('co.use_credit') }}</b><small>{{ quote.credit_chain ? t('ls.wl.co_have', { amt: money(quote.store_credit, cur), chain: quote.credit_chain.name })
-            : t('co.credit_have', { amt: money(quote.store_credit, cur) }) }}</small></span>
-          <b v-if="useCredit && quote.credit" class="off">−{{ money(quote.credit, cur) }}</b>
-        </label>
-        <router-link v-if="upsell" class="co-upsell" :to="offersPath(slug)" data-testid="co-upsell">
-          <span class="grow">{{ t('sv.co.upsell', { pay: money(upsell.pay, cur), bonus: money(upsell.bonus, cur) }) }}</span><b>{{ t('sv.c.go') }} ›</b></router-link>
         <div class="co-row co-acct" v-if="customer.verified" data-testid="account-phone"><span>{{ t('co.account') }}</span><span>{{ prettyPhone(customer.phone) }}</span></div>
       </div>
       </div>
@@ -625,11 +625,8 @@ async function submit() {
 .co-tchips button.on { background: var(--red); color: #fff; }
 .co-tin { padding: 8px 10px; border: 1px solid #e3d6c6; border-radius: 10px; font-size: 14px; }
 .co-tender .co-tshort { color: var(--red); }
-.co-credit { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--gold, #d9b26b); border-radius: 10px; background: #fff8ea; cursor: pointer; }
-.co-credit input { width: 18px; height: 18px; accent-color: var(--red); flex: none; }
-.co-credit .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.co-credit small { color: var(--muted); }
-.co-credit .off { color: var(--red); white-space: nowrap; }
+.co-credit { margin: 4px 0 10px; }
+.co-paywith .co-rest { color: var(--ink, #222); white-space: nowrap; }
 .co-paywith .ic { flex: none; color: var(--red); }
 .co-paywith .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .co-paywith b { font-size: 15px; font-weight: 600; } .co-paywith small { color: var(--muted); font-size: 12px; }

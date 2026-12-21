@@ -1,5 +1,7 @@
 import type { ParcelInfo, ParcelPoint } from './parcel'
 import type { HandoffOrder } from './handoffCheck'
+import type { ChainWallet } from './hqWallet'
+export type { ChainWallet }
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
   // the phone's extension, kept apart ("转 12")
@@ -588,8 +590,6 @@ export interface AddonState { open: boolean; why?: '' | 'handed_off' | 'closed' 
 export interface AddonQuote { currency: string; lines: QuoteLine[]; subtotal: number; before: Totals; after: Totals; extra: number; promo_up: boolean; state: AddonState
   // the signed-in customer who placed the order: their store balance (bonus of it), what of extra it would pay (docs/BALANCE_FIRST_DESIGN.md §4.3)
   store_credit?: number; store_credit_bonus?: number; credit?: number; credit_chain?: ChainWallet }
-// a chain's shared wallet: a balance good at all its stores of the currency (docs/CHAIN_DESIGN.md §9.2)
-export interface ChainWallet { merchant_id: number; name: string; stores: number }
 // a customer of one store, kept by the store (orders placed for a customer)
 export interface StoreMember {
   id: number; brand_id?: number; no: number; status: 'temp' | 'active'; phone: string; name: string; source: string; contact: string
