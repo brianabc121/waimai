@@ -646,6 +646,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/courier", s.courierHand)
 	auth.POST("/merchant/orders/:id/courier/done", s.courierDone)
 	auth.POST("/merchant/orders/:id/courier/cancel", s.courierCancel)
+	auth.POST("/merchant/orders/:id/courier/fail", s.courierFail)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)

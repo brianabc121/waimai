@@ -321,6 +321,11 @@ func customerView(o *app.Order) *app.Order {
 	if d := o.Delivery; d != nil {
 		d.FailReason, d.FailedBy, d.RemindAt, d.PhotoLater, d.Calls, d.Texts, d.WaitFor = "", "", nil, false, 0, 0, 0
 	}
+	// an outside courier that brought it back: why, not which courier, its
+	// fee or who of the staff said so (§4.5)
+	if f := o.CourierFail; f != nil {
+		f.Service, f.Rider, f.Reason, f.FailedBy, f.Fee, f.RemindAt = "", "", "", "", 0, nil
+	}
 	// the store's number of the day is a pickup number: a delivery's
 	// customer has no use for it (docs/ORDER_SEQ_DESIGN.md §5.3)
 	if o.ServiceType == "delivery" {

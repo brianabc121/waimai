@@ -128,7 +128,26 @@ func (s *Server) courierDone(c *gin.Context) {
 	})
 }
 
-// courierCancel: the courier did not take it, or brought it back (PS6).
+// courierFail: the courier could not deliver it and brought it back ("送失败带回",
+// docs/DELIVERY_FAIL_DESIGN.md §4.5, SB1).
+func (s *Server) courierFail(c *gin.Context) {
+	id, ok := s.orderScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	var in app.CourierFailInput
+	if !bind(c, &in) {
+		return
+	}
+	o, err := s.App.CourierFail(c, id, in, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
+// courierCancel: the courier did not come for it or called it off ("没来取", PS6).
 func (s *Server) courierCancel(c *gin.Context) {
 	id, ok := s.orderScope(c, pDispatchAct)
 	if !ok {

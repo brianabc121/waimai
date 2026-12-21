@@ -189,6 +189,8 @@ var keyMoneyRoutes = map[string]bool{
 	"POST /api/v1/merchant/orders/:id/courier":        true,
 	"POST /api/v1/merchant/orders/:id/courier/done":   true,
 	"POST /api/v1/merchant/orders/:id/courier/cancel": true,
+	// a courier that brought it back gets what it paid back (SB1)
+	"POST /api/v1/merchant/orders/:id/courier/fail": true,
 }
 
 // keyMoneyFields are writes that move money only with some fields: a

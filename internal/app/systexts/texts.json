@@ -8329,6 +8329,20 @@
   "my": "ပို့မရပါ - {why}။ ပစ္စည်းကို ဆိုင်ကို ပြန်ယူသွားပြီ၊ ဆိုင်က ဆက်သွယ်ပါမယ်",
   "km": "ដឹកជញ្ជូនមិនបាន៖ {why}។ ទំនិញត្រូវបាននាំយកមកហាងវិញ ហាងនឹងទាក់ទងអ្នក"
  },
+ "sys.order.courier_off": {
+  "zh": "正在换人配送，请稍等",
+  "en": "We're getting another rider for your order; please wait",
+  "zh-Hant": "正在換人配送，請稍等",
+  "th": "กำลังหาไรเดอร์คนใหม่มาส่ง โปรดรอสักครู่",
+  "vi": "Đang đổi người giao cho đơn của bạn, vui lòng chờ",
+  "fr": "Nous trouvons un autre livreur pour votre commande, merci de patienter",
+  "ar": "نبحث عن مندوب آخر لتوصيل طلبك، يُرجى الانتظار",
+  "es": "Estamos buscando otro repartidor para tu pedido; espera un momento",
+  "ru": "Ищем другого курьера для вашего заказа, пожалуйста, подождите",
+  "ja": "別の配達員に切り替えています。少々お待ちください",
+  "my": "ပို့မယ့်သူ အသစ်ပြောင်းနေပါတယ်၊ ခဏစောင့်ပေးပါ",
+  "km": "កំពុងប្តូរអ្នកដឹកជញ្ជូនថ្មី សូមរង់ចាំបន្តិច"
+ },
  "sys.order.delivery_closed": {
   "zh": "订单已关闭：没能送到",
   "en": "Order closed: it couldn't be delivered",

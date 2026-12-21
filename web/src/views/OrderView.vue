@@ -43,7 +43,7 @@ import '../orderNoWords'
 import GroupEntry from './groups/GroupEntry.vue'
 import { seqText } from '../seq'
 import '../seqWords'
-import { clock, waitEnd, waitedMinutes } from '../deliveryFail'
+import { clock, failNow, waitEnd, waitedMinutes } from '../deliveryFail'
 import { useNow } from '../now'
 
 // The "contact store" entry shows only where chat is set up.
@@ -101,8 +101,9 @@ const waitHint = computed(() => {
   const time = new Date(waitUntil.value).toLocaleTimeString('en-GB', { timeZone: order.value?.timezone, hour: '2-digit', minute: '2-digit' })
   return t('sb.c.wait_hint', { time, left: clock(left) })
 })
+// the rider's reason, or the outside courier's that brought it back (§4.5)
 const failWhy = computed(() => {
-  const c = order.value?.delivery?.fail_code
+  const c = order.value ? failNow(order.value)?.code : ''
   return t('sb.c.why', { why: t('sb.c.code.' + (c || 'other')) })
 })
 const failWaited = computed(() => failed.value ? waitedMinutes(order.value?.delivery) : 0)

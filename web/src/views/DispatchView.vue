@@ -24,6 +24,7 @@ import '../orderFields'
 import OrderEditPanel from './OrderEditPanel.vue'
 import DispatchBack from './DispatchBack.vue'
 import DispatchCourier from './DispatchCourier.vue'
+import CourierFailSheet from './CourierFailSheet.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import ZoneTag from './ZoneTag.vue'
 import '../riderFloat'
@@ -356,7 +357,12 @@ function backDone(msg: string) { backFor.value = 0; if (msg) say(msg); void refr
 
 // ---- an outside courier (§20, §26, Q13, PS5, PS6) ----
 const couriering = ref(false)
-function courierSent(msg: string) { couriering.value = false; picked.value = []; say(msg); void refreshNow() }
+// a failed delivery handed to a courier from its yellow card (docs/DELIVERY_FAIL_DESIGN.md §4.3, SB2): no ticket to check
+const courierFor = ref<Order | null>(null)
+function courierSent(msg: string) { couriering.value = false; courierFor.value = null; picked.value = []; say(msg); void refreshNow() }
+// a courier that brought it back undelivered ("送失败带回", §4.5, SB1): the money back to it, a failed delivery
+const courierBack = ref<Order | null>(null)
+function courierBackDone(msg: string) { courierBack.value = null; say(msg); void refreshNow() }
 // the courier handed the store the money as it left (PS5, §26): delivered is all there is to say
 function courierDone(o: Order) {
   const c = courierOf(o)
@@ -661,12 +667,15 @@ const when = (iso: string) => whenText(iso, tz.value)
               <span class="d-rd" :class="{ none: unassigned(o) }">
                 <template v-if="isPlatform(o)">{{ t('dsp.platform_rider') }}</template>
                 <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
-                  <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small>
-                  <span v-else-if="handles" class="d-fa">
-                    <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
-                    <button type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
-                  </span></template>
-                <template v-else>{{ t(failed(o) ? 'dsp.failed' : 'dsp.no_rider') }}</template>
+                  <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small></template>
+                <template v-else-if="failed(o)">{{ o.courier_fail?.service || t('dsp.failed') }}</template>
+                <template v-else>{{ t('dsp.no_rider') }}</template>
+                <!-- a failed delivery: sent again (the rider it had, or the one picked), with a courier (SB2), or closed -->
+                <span v-if="failed(o) && handles" class="d-fa">
+                  <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
+                  <button type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierFor = o">{{ t('dsp.cr.btn') }}</button>
+                  <button type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
+                </span>
                 <span v-if="checking(o)" class="d-hc">
                   <em v-if="stuck.has(o.id)" class="d-tg bad" data-testid="dp-hc-stuck">{{ t('hc.dp.stuck') }}</em>
                   <em v-else-if="o.delivery?.status === 'assigned' && o.delivery.checked_at" class="d-tg ok" data-testid="dp-hc-checked">{{ t('hc.dp.checked') }}</em>
@@ -752,6 +761,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <button v-if="handles && o.delivery" type="button" class="d-bk" data-testid="dp-fail" @click="openFail(o)">{{ t('dsp.fail') }}</button>
                   <template v-if="handles && courierOf(o)">
                     <button type="button" class="d-bk ok" data-testid="dp-courier-done" @click="courierDone(o)">{{ t('dsp.cr.delivered') }}</button>
+                    <button type="button" class="d-bk bad" data-testid="dp-courier-fail" @click="courierBack = o">{{ t('sb.cf.btn') }}</button>
                     <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
                   </template>
                 </div>
@@ -787,7 +797,10 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
     </div>
 
-    <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" :check="!!board?.handoff_check" :names="board?.courier_names ?? []" @close="couriering = false" @done="courierSent" />
+    <DispatchCourier v-if="couriering || courierFor" :orders="courierFor ? [courierFor] : pickedOrders" :currency="cur"
+      :check="!!board?.handoff_check && !courierFor" :names="board?.courier_names ?? []" @close="couriering = false; courierFor = null" @done="courierSent" />
+    <CourierFailSheet v-if="courierBack && courierOf(courierBack)" :key="'cf' + courierBack.id" :order="courierBack" :job="courierOf(courierBack)!"
+      @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
     <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
 
@@ -911,6 +924,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-addr .a2, .d-addr .old { display: block; overflow-wrap: anywhere; }
 .d-addr .old { color: #9b8d82; text-decoration: line-through; font-size: 11.5px; }
 .d-bk.ok { color: var(--d-ok); border-color: #9fd3b4; margin-top: 3px; }
+.d-bk.bad { color: #b3261e; border-color: #ebb5ae; }
 .d-fa { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; margin-top: 3px; }
 .d-chg { display: inline-block; font-size: 11px; font-weight: 800; color: #fff; background: #c0392b; border-radius: 4px; padding: 0 5px; line-height: 17px; white-space: nowrap; margin-inline-end: 4px; }
 .d-chg.y { background: var(--d-warn-bg); color: #8a5a00; }

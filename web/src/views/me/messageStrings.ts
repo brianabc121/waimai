@@ -37,6 +37,9 @@ extend({
   'msg.order.accepted.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.out_for_delivery': ['骑手已取餐，正在配送', 'Your order is on the way'],
   'msg.order.out_for_delivery.body': ['{store} · {no}', '{store} · {no}'],
+  // an outside courier that did not come for it (docs/DELIVERY_FAIL_DESIGN.md §4.5): the customer was told it was on the way
+  'msg.order.courier_off': ['正在换人配送，请稍等', "We're getting another rider for your order; please wait"],
+  'msg.order.courier_off.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.ready_for_pickup': ['可以取餐了', 'Your order is ready for pickup'],
   'msg.order.ready_for_pickup.body': ['{store} · {no} · 取餐号 {code}', '{store} · {no} · pickup code {code}'],
   'msg.order.rejected': ['商家未能接单，订单已关闭', 'The store could not take your order'],

@@ -153,6 +153,11 @@ extend({
   'oe.a.delivery.arrived': ['骑手到了', 'Rider arrived'],
   'oe.a.delivery.delivered': ['送达', 'Delivered'],
   'oe.a.delivery.failed': ['送失败', 'Delivery failed'],
+  // an outside courier (docs/DISPATCH_DESIGN.md §20; docs/DELIVERY_FAIL_DESIGN.md §4.5)
+  'oe.a.courier.handed': ['交外部跑腿', 'Sent with a courier'],
+  'oe.a.courier.done': ['跑腿送达', 'Delivered by the courier'],
+  'oe.a.courier.cancelled': ['跑腿没来取', "The courier didn't come"],
+  'oe.a.courier.failed': ['跑腿送失败带回', 'The courier brought it back'],
   'oe.a.item.start': ['开始做', 'Started'],
   'oe.a.item.ready': ['做好', 'Ready'],
   'oe.a.item.rushed': ['催单', 'Rushed'],

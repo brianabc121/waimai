@@ -8,7 +8,9 @@
 // ask; the store's minutes are set on the desk; the store closes it in the
 // dialog (the customer's side, nothing paid); the customer's next order
 // carries "30 天 1 次送失败" on the orders page; a store order paid by GCash
-// closed keeping the delivery fee: the rest to give back, the takings the fee.
+// closed keeping the delivery fee: the rest to give back, the takings the fee;
+// an outside courier brings one back (送失败带回: what it paid back to it), and
+// it goes with another courier from the yellow card.
 // Usage: BASE_URL=http://localhost:8080 node e2e/delivery_fail.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -266,6 +268,54 @@ expect(recon1.total - recon0.total === fee - total && recon1.fail_kept - recon0.
 await desk.goto(BASE + '/merchant/reconcile')
 await desk.locator(tid('rc-fail-kept')).filter({ hasText: '其中送失败扣下' }).waitFor()
 step(`paid ${amt(total)} by ${channel.name}, closed keeping the delivery fee ${amt(fee)}: ${amt(total - fee)} to give back, takings ${amt(fee)}`)
+
+// ---- an outside courier brings it back (§4.5, SB1): what it paid goes back to it, a failed delivery; then it
+// goes with a courier straight from the yellow card (SB2), paid again as it leaves ----
+const placed3 = await desk.evaluate(async ([bid, body]) => {
+  const r = await fetch(`/api/v1/merchant/branches/${bid}/staff-orders`, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e', 'Idempotency-Key': 'sb3-' + Date.now() } })
+  return r.json()
+}, [bid, { member: { phone: '+639172' + String(Date.now()).slice(-6), source: 'wechat', name: 'E2E 跑腿', address_line: 'Ayala Tower One',
+  lat: 14.5547, lng: 121.0244, pin_source: 'staff' }, service_type: 'delivery', accept: true, items: [{ item_id: water.id, qty: 1 }] }])
+let c = placed3.order
+expect(c?.payment_status === 'unpaid', `cash on delivery: ${JSON.stringify(placed3).slice(0, 300)}`)
+await api(desk, 'POST', `/kitchen/orders/${c.id}/pack`, { bags: 1, manifest_version: c.manifest_version })
+c = await api(desk, 'GET', `/merchant/orders/${c.id}`)
+const cDue = c.cash_due ?? c.due
+c = await api(desk, 'POST', `/merchant/orders/${c.id}/courier`, { service: 'Lalamove', rider: 'Mark', fee: 9000, due: cDue,
+  check_digits: c.order_no.slice(-3) })
+expect(!c.error && c.payment_status === 'paid', `with the courier, paid ${cDue}: ${JSON.stringify(c.error ?? c.payment_status)}`)
+await desk.goto(BASE + '/merchant/dispatch')
+const cRow = desk.locator(`[data-col=right][data-order="${c.public_no}"]`)
+await cRow.locator(tid('dp-courier-cancel')).filter({ hasText: '没来取' }).waitFor()
+await cRow.locator(tid('dp-courier-fail')).click()
+const cSheet = desk.locator(tid('cf-sheet'))
+await cSheet.locator(tid('cf-money')).filter({ hasText: amt(cDue) }).waitFor()
+expect(await cSheet.locator(tid('cf-go')).isDisabled(), 'a reason first')
+await cSheet.locator(`${tid('cf-code')}[data-code=unreachable]`).click()
+expect((await cSheet.locator(tid('cf-fee')).inputValue()) === '90.00', 'the fee as typed when it left')
+await desk.screenshot({ path: `${SHOTS}/sb-09-courier-back.png` })
+await cSheet.locator(tid('cf-go')).click()
+await cSheet.waitFor({ state: 'detached' })
+c = await api(desk, 'GET', `/merchant/orders/${c.id}`)
+expect(c.fulfillment_status === 'delivery_failed' && c.payment_status === 'unpaid' && c.courier_fail?.code === 'unreachable' && c.courier_fail?.fee === 9000,
+  `back with the courier: ${c.fulfillment_status} ${c.payment_status} ${JSON.stringify(c.courier_fail)}`)
+const cMid = desk.locator(`[data-col=mid][data-order="${c.public_no}"]`)
+await cMid.locator(tid('fail-courier')).filter({ hasText: 'Lalamove 跑腿带回' }).waitFor()
+await cMid.locator(tid('fail-info')).filter({ hasText: '联系不上顾客' }).waitFor()
+await desk.screenshot({ path: `${SHOTS}/sb-10-courier-failed-card.png` })
+step(`${c.public_no}: Lalamove brought it back, the ${amt(cDue)} back to it, a failed delivery on the yellow card`)
+await cMid.locator(tid('dp-fail-courier')).click()
+const crSheet = desk.locator(tid('dp-courier-sheet'))
+await crSheet.locator(tid('dp-courier-name')).fill('Move It')
+await crSheet.locator(tid('dp-courier-go')).click()
+await crSheet.waitFor({ state: 'detached' })
+c = await api(desk, 'GET', `/merchant/orders/${c.id}`)
+expect(c.fulfillment_status === 'out_for_delivery' && c.payment_status === 'paid' && !c.courier_fail,
+  `with a courier again: ${c.fulfillment_status} ${c.payment_status}`)
+c = await api(desk, 'POST', `/merchant/orders/${c.id}/courier/done`, {})
+expect(c.fulfillment_status === 'delivered', `delivered by the courier: ${c.fulfillment_status}`)
+step(`${c.public_no} went with another courier from the yellow card, paid as it left, delivered`)
 
 expect(!errors.length, 'errors on the pages:\n' + errors.join('\n'))
 await browser.close()

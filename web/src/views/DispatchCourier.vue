@@ -21,9 +21,11 @@ import { checkText, isCheckError } from '../handoffStaff'
 const props = defineProps<{ orders: Order[]; currency: string; check?: boolean; names?: string[] }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
 
-// a rider of the store has it: take it back first (HAS_RIDER); any other goes, whatever is to collect (PS5)
-const withRider = computed(() => props.orders.filter(o => !!o.delivery))
-const ok = computed(() => props.orders.filter(o => !o.delivery))
+// a rider of the store has it: take it back first (HAS_RIDER); any other goes, whatever is to collect (PS5), a
+// failed delivery back at the store too (its rider is taken off it, docs/DELIVERY_FAIL_DESIGN.md SB2)
+const hasRider = (o: Order) => !!o.delivery && o.delivery.status !== 'failed'
+const withRider = computed(() => props.orders.filter(hasRider))
+const ok = computed(() => props.orders.filter(o => !hasRider(o)))
 const order = computed(() => ok.value.length === 1 ? ok.value[0] : null)
 // what the courier hands the store as it leaves and collects at the door, in cash as the board shows it (PS1,
 // LQ4); 0: paid
