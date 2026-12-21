@@ -433,6 +433,10 @@ function editOff(o: Order): string {
 }
 // a card's corner: "edit" while the details can change, else the log for whoever may see it
 const corner = (o: Order): 'edit' | 'log' | '' => !editOff(o) ? 'edit' : can('order.view') ? 'log' : ''
+// the note and the time change until the order is packed (docs/ORDER_EDIT_DESIGN.md §4.1, the
+// server's window says the same): till then the note has its 修改, written or not (brian 2026-12-21)
+const notePacked = (o: Order) => o.packing_status === 'packed' || !['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
+const noteEdit = (o: Order) => corner(o) === 'edit' && o.kind === 'goods' && !notePacked(o)
 function openEdit(o: Order, focus?: EditPart) {
   const off = editOff(o)
   editing.value = off ? { o, tab: 'log', off } : { o, focus }
@@ -1000,10 +1004,11 @@ const guideCard = computed(() => {
                 </div>
               </section>
             </div>
-            <dl v-if="orderNoteText(selected) || selected.staff_note" class="detail-notes">
-              <div v-if="orderNoteText(selected)" data-testid="ord-order-note"><dt>{{ t('order_note') }}</dt><dd>{{ orderNoteText(selected) }}</dd>
+            <dl v-if="orderNoteText(selected) || selected.staff_note || noteEdit(selected)" class="detail-notes" :class="{ empty: !orderNoteText(selected) && !selected.staff_note }">
+              <div v-if="orderNoteText(selected) || noteEdit(selected)" data-testid="ord-order-note" :data-empty="!orderNoteText(selected) || undefined"><dt>{{ t('order_note') }}</dt>
+                <dd>{{ orderNoteText(selected) || t('oe.no_note') }}</dd>
                 <button v-if="selected.changed?.parts?.order" type="button" class="detail-changed" data-testid="changed-order" @click="openLog(selected, true)">{{ t('oe.changed_n', { n: selected.changed.parts.order }) }}</button>
-                <button v-if="corner(selected) === 'edit'" type="button" class="btn small detail-corner note" data-testid="oe-open-order" @click="openEdit(selected, 'order')">
+                <button v-if="noteEdit(selected)" type="button" class="btn small detail-corner note" data-testid="oe-open-order" @click="openEdit(selected, 'order')">
                   <MxIcon name="edit" :size="12" />{{ t('oe.edit') }}</button></div>
               <div v-if="selected.staff_note"><dt>{{ t('vo.d.staff_note') }}</dt><dd>{{ selected.staff_note }}</dd></div>
             </dl>
@@ -1394,6 +1399,11 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-notes div dd { flex: 1; min-width: 0; }
 .detail-notes dt { flex: none; min-width: 58px; color: var(--detail-amber); font-weight: 700; }
 .detail-notes dd { color: #3e2c13; white-space: pre-wrap; }
+/* nothing written yet: a quiet line with its 修改 (brian 2026-12-21) */
+.detail-notes.empty { border-color: var(--detail-border); background: #fff; }
+.detail-notes.empty dt { color: #7a6c62; }
+.detail-notes [data-empty] dd { color: #a89a8e; }
+.detail-notes [data-empty] .detail-corner.note { background: #fff; border-color: var(--detail-border); color: #4a3a2f; }
 
 /* items as on a ticket: the count first, each choice on a row, 退货 quiet; the money on its own card */
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(262px, 30%, 300px); gap: 20px; align-items: start; padding: 18px 20px; }
