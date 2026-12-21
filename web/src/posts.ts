@@ -23,6 +23,8 @@ export interface FeedPost {
   stats?: PostStats
   // in the plaza's list: the city of the address where it is, and how far in whole km, 0 within one (PLAZA_RADIUS_DESIGN §6.3)
   area?: string; km?: number
+  // a store's post to some of its fans' groups only, and (the store's own list) which (PROFILE_MOMENTS_DESIGN §7.4)
+  audience?: 'groups'; groups?: { id: number; name: string }[]
 }
 // people who saw, opened, went to the store; finished orders within 24 hours and their total
 export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number }
@@ -38,6 +40,8 @@ export interface PostIn {
   publish_at?: string | null; pin: boolean; comments_on: boolean
   // also to the plaza of the store's city (§7.5)
   plaza: boolean
+  // to some fans' groups only, and told in their chats (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
+  audience?: 'public' | 'groups'; groups?: number[]; ping?: boolean
 }
 export interface CommunityMe { handle: string; nickname: string; avatar: boolean; age_ok: boolean; rules_ok: boolean; has_order: boolean; muted_until?: string; off: boolean; level: string; age_min: number; age_said?: number; paused?: boolean
   // the line and the cover of their page, and how many more changes of the line 7 days allow (docs/PROFILE_MOMENTS_DESIGN.md §6.2)

@@ -50,6 +50,9 @@ type GroupDeskItem struct {
 	NewsOn bool `json:"news_on"`
 	// Offers: what offers the group may still get today (§11.1)
 	Offers OfferRoom `json:"offers"`
+	// Posts: the store's own posts it may still get today
+	// (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
+	Posts GroupPostRoom `json:"posts"`
 }
 
 // GroupDesk is the store's group page.
@@ -145,6 +148,9 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 	for i, g := range live {
 		if g.active() {
 			if out.Groups[i].Offers, err = a.offerRoom(ctx, a.DB, g, rules, now); err != nil {
+				return nil, err
+			}
+			if out.Groups[i].Posts, err = groupPostRoom(ctx, a.DB, g, now); err != nil {
 				return nil, err
 			}
 		}

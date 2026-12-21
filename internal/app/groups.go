@@ -417,6 +417,8 @@ type GroupJoinInfo struct {
 	Slug   string `json:"slug"`
 	// Gift: the joining gift this customer would get (§10.1)
 	Gift *GiftOffer `json:"gift,omitempty"`
+	// Preview: what the group's home shows one not in it (PROFILE_MOMENTS_DESIGN §7.8)
+	Preview *GroupJoinPreview `json:"preview,omitempty"`
 }
 
 // GroupJoinInfoOf answers the page of a code; customerID 0 is someone not signed in.
@@ -478,6 +480,9 @@ func (a *App) GroupJoinInfoOf(ctx context.Context, code string, customerID int64
 	}
 	out.Group = &faces[0]
 	if out.Gift, err = giftOffer(ctx, a.DB, brandID, customerID); err != nil {
+		return nil, err
+	}
+	if out.Preview, err = a.groupJoinPreview(ctx, target, ""); err != nil {
 		return nil, err
 	}
 	if customerID != 0 {

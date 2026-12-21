@@ -13,6 +13,7 @@ import { couponTitle } from '../../coupons'
 import { t } from '../../i18n'
 import { storePath } from '../../site'
 import { GROUP_SOURCES, groupError, groupJoinInfo, joinGroup, speakLine, type GroupJoinInfo } from '../../groups'
+import type { FeedPost } from '../../posts'
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
@@ -69,6 +70,19 @@ function goBack() {
   if (window.history.state?.back) router.back()
   else void router.replace(info.value?.slug ? storePath(info.value.slug) : '/')
 }
+// what is on the group's home (docs/PROFILE_MOMENTS_DESIGN.md §7.8): the brand's latest public posts, and a line of what joining shows
+const preview = computed(() => {
+  const p = info.value?.preview
+  return p && (p.posts.length || p.group_posts || p.picks || p.perks) ? p : null
+})
+const lockLine = computed(() => {
+  const p = preview.value
+  if (!p) return ''
+  const lock = p.group_posts && p.picks ? t('gh.preview_lock2', { n: p.group_posts, m: p.picks })
+    : p.group_posts ? t('gh.preview_lock', { n: p.group_posts }) : p.picks ? t('gh.preview_picks_only', { m: p.picks }) : ''
+  return [lock, p.perks ? t('gh.preview_perks', { n: p.perks }) : ''].filter(Boolean).join('，')
+})
+const thumbOf = (p: FeedPost) => p.media.find(m => m.t === 'image')?.url ?? p.media.find(m => m.t === 'video')?.poster ?? ''
 const blocked = computed(() => {
   const i = info.value
   if (!i) return ''
@@ -97,6 +111,12 @@ const blocked = computed(() => {
           <p class="small">{{ t('grp.speak_line', { how: speakLine(info.group.speak) }) }}</p>
         </div>
       </template>
+      <section v-if="preview" class="gj-preview" data-testid="gj-preview">
+        <div class="gj-pv-h"><b>{{ t('gh.preview_title') }}</b><small>{{ t('gh.preview_public') }}</small></div>
+        <router-link v-for="p in preview.posts" :key="p.id" :to="`/p/${p.id}`" class="gj-pv" data-testid="gj-pv-post" :data-id="p.id">
+          <span v-if="thumbOf(p)" class="pic"><img :src="thumbOf(p)" alt="" loading="lazy" /></span><span class="tx">{{ p.body }}</span></router-link>
+        <p v-if="lockLine" class="gj-lock" data-testid="gj-lock">🔒 {{ lockLine }}</p>
+      </section>
       <div v-if="gift && !blocked" class="gj-gift" data-testid="gj-gift">
         <b>🎁 {{ t('grp.gift_offer', { what: gift }) }}</b>
         <small>{{ t('grp.gift_note', { n: info.gift!.valid_days }) }}</small>
@@ -135,6 +155,13 @@ const blocked = computed(() => {
 .gj-rules { justify-self: stretch; text-align: start; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .gj-rules ol { margin: 6px 0; padding-inline-start: 20px; color: var(--muted); font-size: 13.5px; }
 .gj-go { font-size: 16px; padding: 12px; }
+.gj-preview { justify-self: stretch; text-align: start; display: grid; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.gj-pv-h { display: flex; justify-content: space-between; align-items: baseline; } .gj-pv-h small { color: var(--muted); font-size: 12px; }
+.gj-pv { display: flex; gap: 10px; align-items: center; color: var(--ink); text-decoration: none; font-size: 13.5px; }
+.gj-pv .pic { width: 44px; height: 44px; border-radius: 8px; overflow: hidden; flex: none; background: #eee3d3; }
+.gj-pv .pic img { width: 100%; height: 100%; object-fit: cover; }
+.gj-pv .tx { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gj-lock { margin: 0; border: 1px dashed #e6c27a; background: repeating-linear-gradient(135deg, #fffaf0 0 8px, #fff5e0 8px 16px); border-radius: 10px; padding: 8px 10px; color: #8a5a00; font-size: 13px; }
 .gj-gift { justify-self: stretch; display: grid; gap: 2px; background: #fff6ec; border: 1px dashed #e6a26a; border-radius: 12px; padding: 10px 14px; }
 .gj-gift b { color: var(--red); } .gj-gift small { color: var(--muted); }
 </style>

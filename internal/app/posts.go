@@ -113,6 +113,11 @@ type FeedPost struct {
 	Coupon  bool     `json:"coupon,omitempty"`
 	// EditUntil: a customer may change their post until then (Q31)
 	EditUntil *time.Time `json:"edit_until,omitempty"`
+	// Audience: groups for a store's post to some of its fans' groups only
+	// (PROFILE_MOMENTS_DESIGN §7.4); public is left out
+	Audience string `json:"audience,omitempty"`
+	// Groups: the groups a group's own post went to, for the store
+	Groups []PostGroup `json:"groups,omitempty"`
 	// in the plaza's list: the city of the address where it is (Makati) and
 	// how far from the reader, in whole km, 0 within one
 	// (docs/PLAZA_RADIUS_DESIGN.md §6.3)
@@ -168,9 +173,17 @@ type PostIn struct {
 	Lang       string      `json:"lang"`
 	// Plaza: also to the plaza of the city (§7.5); nil is yes
 	Plaza *bool `json:"plaza"`
+	// Audience: public (the store page, the plaza, every group's home) or
+	// groups, to Groups of one brand only (docs/PROFILE_MOMENTS_DESIGN.md
+	// §7.4); Ping: say so in each group's chat (nil is yes, one a day)
+	Audience string  `json:"audience"`
+	Groups   []int64 `json:"groups"`
+	Ping     *bool   `json:"ping"`
 }
 
-func (in *PostIn) toPlaza() bool { return in.Plaza == nil || *in.Plaza }
+func (in *PostIn) toPlaza() bool { return !in.toGroups() && (in.Plaza == nil || *in.Plaza) }
+
+func (in *PostIn) toGroups() bool { return in.Audience == "groups" }
 
 var (
 	postImageRe = regexp.MustCompile(`^` + regexp.QuoteMeta(imagePath) + `([0-9a-f]{16,64})$`)
@@ -280,6 +293,15 @@ func (in *PostIn) clean() error {
 	if !IsLang(in.Lang) {
 		in.Lang = ""
 	}
+	switch in.Audience {
+	case "", "public":
+		in.Audience, in.Groups = "public", nil
+	case "groups":
+		// a group's own post is not pinned on the store's page
+		in.Pin = false
+	default:
+		return ErrValidation("audience: public or groups")
+	}
 	return nil
 }
 
@@ -338,6 +360,14 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 		mediaJSON, _ := json.Marshal(media)
 		status, at := postStatusFor(in.PublishAt)
 		comments := in.CommentsOn == nil || *in.CommentsOn
+		// to fans' groups only: one post, of the groups' brand (§7.4)
+		var groups []*chatGroup
+		if in.toGroups() {
+			if groups, err = postGroups(ctx, tx, branchID, in.Groups); err != nil {
+				return err
+			}
+			in.BrandIDs = []int64{groups[0].BrandID}
+		}
 		seen := map[int64]bool{}
 		for _, bid := range in.BrandIDs {
 			br, err := loadBrand(ctx, tx, branchID, bid)
@@ -380,14 +410,22 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			}
 			var id int64
 			if err := tx.QueryRow(ctx, `INSERT INTO posts (author, branch_id, brand_id, by_user_id, body, lang, template, media, cards, status,
-					comments_on, pinned_at, publish_at)
-				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-				branchID, br.ID, userID, in.Body, in.Lang, in.Template, mediaJSON, cardsJSON, status, comments, pin, at).Scan(&id); err != nil {
+					comments_on, pinned_at, publish_at, audience)
+				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+				branchID, br.ID, userID, in.Body, in.Lang, in.Template, mediaJSON, cardsJSON, status, comments, pin, at, in.Audience).Scan(&id); err != nil {
 				return err
 			}
 			out.IDs = append(out.IDs, id)
+			if groups != nil {
+				if err := a.putPostGroups(ctx, tx, id, groups, cardsAreOffer(cards), in.Ping == nil || *in.Ping); err != nil {
+					return err
+				}
+			}
 			if status == "published" {
 				if err := a.afterStorePost(ctx, tx, rules, id, branchID, chk); err != nil {
+					return err
+				}
+				if err := a.pingPostGroups(ctx, tx, id); err != nil {
 					return err
 				}
 				if in.toPlaza() {
@@ -457,9 +495,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var brandID int64
-		var status string
-		err := tx.QueryRow(ctx, `SELECT brand_id, status FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
-			postID, branchID).Scan(&brandID, &status)
+		var status, audience string
+		err := tx.QueryRow(ctx, `SELECT brand_id, status, audience FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
+			postID, branchID).Scan(&brandID, &status, &audience)
 		if isNoRows(err) {
 			return errPostNotFound
 		}
@@ -468,6 +506,10 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		}
 		if status == "removed" || status == "deleted" {
 			return Err(http.StatusConflict, "POST_GONE", "this post was taken down")
+		}
+		// a group's own post stays one: never to the plaza, never pinned on the store's page
+		if audience == "groups" {
+			in.Audience, in.Pin = "groups", false
 		}
 		br, err := loadBrand(ctx, tx, branchID, brandID)
 		if err != nil {
@@ -531,8 +573,9 @@ func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 func (a *App) PinPost(ctx context.Context, branchID, postID int64, on bool) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var brandID int64
-		err := tx.QueryRow(ctx, `SELECT brand_id FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand'
-			AND status NOT IN ('deleted', 'removed') FOR UPDATE`, postID, branchID).Scan(&brandID)
+		// a group's own post is not on the store's page to be pinned there
+		err := tx.QueryRow(ctx, `SELECT brand_id FROM posts p WHERE id=$1 AND branch_id=$2 AND author='brand'
+			AND status NOT IN ('deleted', 'removed') AND `+postPublicSQL+` FOR UPDATE`, postID, branchID).Scan(&brandID)
 		if isNoRows(err) {
 			return errPostNotFound
 		}
@@ -582,14 +625,14 @@ type tagItem struct {
 
 const postCols = `p.id, p.author, coalesce(p.branch_id, 0), coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.lang, p.media, p.cards,
 	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held,
-	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area`
+	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area, p.audience`
 
 func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	var p postRow
 	var media, cards, items []byte
 	if err := row.Scan(&p.ID, &p.Author.Kind, &p.branchID, &p.brandID, &p.customerID, &p.Body, &p.Lang, &media, &cards,
 		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held,
-		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area); err != nil {
+		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area, &p.Audience); err != nil {
 		return nil, err
 	}
 	p.Media = []PostMedia{}
@@ -917,7 +960,7 @@ func (a *App) StoreFeed(ctx context.Context, slug string, brandID int64, v PostV
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND p.author='brand' AND p.status='published'
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND p.author='brand' AND p.status='published' AND `+postPublicSQL+`
 		ORDER BY p.pinned_at DESC NULLS LAST, p.publish_at DESC, p.id DESC LIMIT $2 OFFSET $3`, br.ID, postPageSize+1, offset)
 	if err != nil {
 		return nil, err
@@ -952,7 +995,7 @@ type StoreFeedInfo struct {
 
 func storeFeedInfo(ctx context.Context, q Querier, brandID int64) (StoreFeedInfo, error) {
 	var f StoreFeedInfo
-	err := q.QueryRow(ctx, `SELECT count(*), max(publish_at) FROM posts WHERE brand_id=$1 AND author='brand' AND status='published'`,
+	err := q.QueryRow(ctx, `SELECT count(*), max(publish_at) FROM posts p WHERE brand_id=$1 AND author='brand' AND status='published' AND `+postPublicSQL,
 		brandID).Scan(&f.Count, &f.Latest)
 	return f, err
 }
@@ -977,6 +1020,16 @@ func (a *App) visiblePost(ctx context.Context, v PostViewer, id int64) (*postRow
 		return p, nil
 	case p.Status != "published":
 		return nil, errPostNotFound
+	}
+	// a group's own post: its groups' members alone (PROFILE_MOMENTS_DESIGN §7.8, §11.2)
+	if p.Audience == "groups" {
+		ok, err := groupPostSees(ctx, a.DB, p.ID, v.CustomerID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, errPostNotFound
+		}
 	}
 	// a customer's post is not shown to one blocked either way, nor once they are switched off (§8.5, §13.1)
 	if p.customerID != 0 {
@@ -1075,6 +1128,20 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 		p.BrandID, p.CardRefs = p.brandID, p.cards
 		if p.CardRefs == nil {
 			p.CardRefs = []CardRef{}
+		}
+		// a group's own post: the groups it went to (PROFILE_MOMENTS_DESIGN §7.4)
+		if p.Audience == "groups" {
+			if err := rowsEach(ctx, a.DB, `SELECT g.id, g.name FROM post_groups pg JOIN chat_groups g ON g.id = pg.group_id WHERE pg.post_id=$1 ORDER BY g.id`,
+				[]any{p.ID}, func(r pgx.Rows) error {
+					var x PostGroup
+					if err := r.Scan(&x.ID, &x.Name); err != nil {
+						return err
+					}
+					p.Groups = append(p.Groups, x)
+					return nil
+				}); err != nil {
+				return nil, err
+			}
 		}
 		if p.Status != "removed" {
 			continue
@@ -1175,6 +1242,9 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 			if err == nil || isNoRows(err) {
 				return errPostNotFound
 			}
+			return err
+		}
+		if err := groupPostGate(ctx, tx, postID, customerID, false); err != nil {
 			return err
 		}
 		// one blocked by the writer, or who blocked them, cannot like it, as
@@ -1321,6 +1391,9 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		}
 		if !commentsOn {
 			return Err(http.StatusConflict, "COMMENTS_OFF", "comments are switched off for this post")
+		}
+		if err := groupPostGate(ctx, tx, postID, customerID, true); err != nil {
+			return err
 		}
 		// one blocked by the writer, or who blocked them, sees nothing to comment on (§8.5)
 		if postCustomer != 0 && postCustomer != customerID {

@@ -6,7 +6,7 @@ import type { Directive } from 'vue'
 
 export type PostEventKind = 'view' | 'open' | 'enter'
 // where it happened: the store's page, the plaza, a person's page, a post opened by itself
-export type PostSrc = '' | 'store' | 'plaza' | 'person' | 'detail'
+export type PostSrc = '' | 'store' | 'plaza' | 'person' | 'detail' | 'group'
 interface Mark { id: number; k: PostEventKind; src: PostSrc }
 
 const deviceKey = 'post-device'

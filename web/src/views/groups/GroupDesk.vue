@@ -14,7 +14,7 @@ import { useLive } from '../../live'
 import { can, session } from '../../session'
 import { noteSent, seedStickers, type StickerSide, type StickerView } from '../../stickers'
 import {
-  banMember, clientId, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMessages, deskPerks, deskRead, deskReport, deskSend,
+  banMember, clientId, groupImageUrl, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMessages, deskPerks, deskRead, deskReport, deskSend,
   dissolveGroup, endGroupPerk, forever, groupBans, groupError, groupLastLine, groupLink, groupLog, groupMembers, groupPicture, muteAll, muteMember,
   MUTE_ALL_STEPS, MUTE_STEPS, groupGift, postPollResult, quoteLine, quoteOf, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
   type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type PerkView, type Speak,
@@ -42,6 +42,7 @@ import CustomerCard from '../chat/CustomerCard.vue'
 import CustomerMoments from '../chat/CustomerMoments.vue'
 import '../chat/customercard.css'
 import type { CustomerCardData } from '../../customerCard'
+import { deskMoments, deskPick, pinGroupPost, type DeskMoments, type HomeItem } from '../../groupHome'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -123,7 +124,7 @@ async function older() {
   void nextTick(() => { if (el) el.scrollTop = el.scrollHeight - h })
 }
 watch(selId, () => {
-  picked.value = 0; answering.value = null; mentions.value = []; draft.value = ''; tab.value = 'info'; infoOpen.value = false
+  picked.value = 0; answering.value = null; mentions.value = []; draft.value = ''; tab.value = 'info'; infoOpen.value = false; moments.value = null
   msgsOf = 0; msgs.value = []; pending.splice(0)
   sharing.value = false; shareGift.value = ''; filledFor.value = 0; members.value = []; log.value = []
   void loadMsgs().catch(e => { note.value = groupError(e) })
@@ -226,6 +227,21 @@ function del(m: GroupMsg) { if (cur.value && window.confirm(t('grpd.delete_confi
 function mute(cid: number, minutes: number) { if (cur.value) void act(() => muteMember(bid, cur.value!.id, cid, minutes)) }
 function remove(cid: number, name: string) { if (cur.value && window.confirm(t('grpd.remove_confirm', { name }))) void act(() => removeMember(bid, cur.value!.id, cid)) }
 function ban(cid: number, name: string) { if (cur.value && window.confirm(t('grpd.ban_confirm', { name }))) void act(() => banMember(bid, cur.value!.id, cid)) }
+// 设为精华 / 取消精华 (docs/PROFILE_MOMENTS_DESIGN.md §7.5, §9): it shows on the group's home
+const pickable = (m: GroupMsg) => m.kind !== 'post' && m.kind !== 'deleted' && m.status === 'published' && !m.recalled
+async function togglePick(m: GroupMsg) {
+  const g = cur.value
+  if (!g) return
+  picked.value = 0
+  const on = !m.picked
+  try {
+    await deskPick(bid, g.id, m.id, on)
+    m.picked = on
+    note.value = on ? t('gh.d.picked') : ''
+    void loadLog()
+    if (tab.value === 'moments') void loadMoments()
+  } catch (e) { note.value = groupError(e) }
+}
 const reporting = ref<GroupMsg | null>(null)
 const sendReport = (reason: string, text: string) => deskReport(bid, cur.value!.id, reporting.value!.id, reason, text)
 const muteWord = (n: number) => n === -1 ? t('grpd.forever') : n === 1440 ? t('grpd.day1') : n >= 60 ? t('grpd.hours', { n: n / 60 }) : t('grpd.mins', { n })
@@ -255,9 +271,42 @@ function perkAct(p: PerkView, what: string) {
   void act(() => what === 'end' ? endGroupPerk(bid, p.id) : postPollResult(bid, p.id), t(what === 'end' ? 'grpd.pk.ended' : 'grpd.pk.result_sent')).then(() => loadPerks())
 }
 
-// ---- the right: settings, people, log ----
-const tab = ref<'info' | 'members' | 'perks' | 'log'>('info'), infoOpen = ref(false)
-watch(tab, v => { if (v === 'perks') void loadPerks() })
+// ---- the right: settings, the group's 动态, people, log ----
+const tab = ref<'info' | 'moments' | 'members' | 'perks' | 'log'>('info'), infoOpen = ref(false)
+watch(tab, v => { if (v === 'perks') void loadPerks(); if (v === 'moments') void loadMoments() })
+// 群动态 (§9): what members see on the group's home, with the numbers; the group's picture opens it
+const moments = ref<DeskMoments | null>(null), momentsBusy = ref(false)
+async function loadMoments(more = false) {
+  const g = cur.value
+  if (!g || !talk.value || momentsBusy.value) return
+  momentsBusy.value = true
+  try {
+    const r = await deskMoments(bid, g.id, more ? moments.value?.items.length ?? 0 : 0)
+    if (cur.value?.id !== g.id) return
+    moments.value = more && moments.value ? { ...r, items: [...moments.value.items, ...r.items] } : r
+  } catch (e) { note.value = groupError(e) } finally { momentsBusy.value = false }
+}
+function openMoments() { tab.value = 'moments'; infoOpen.value = true; void loadMoments() }
+const moKey = (it: HomeItem) => it.kind + ':' + (it.post?.id ?? it.pick?.msg.id ?? 0)
+function moLine(it: HomeItem) {
+  if (it.post) return it.post.body || '—'
+  const m = it.pick?.msg
+  if (!m) return ''
+  return m.kind === 'text' ? m.body || '—' : quoteLine(quoteOf(m)) + (m.kind === 'perk' && m.body ? ' ' + m.body : '')
+}
+const moThumb = (it: HomeItem) => it.post ? (it.post.media[0]?.t === 'video' ? it.post.media[0].poster ?? '' : it.post.media[0]?.url ?? '')
+  : it.pick?.msg.kind === 'image' ? groupImageUrl(it.pick.msg.image ?? '') : ''
+async function moAct(f: () => Promise<unknown>) {
+  try { await f(); await loadMoments(); void loadLog() } catch (e) { note.value = groupError(e) }
+}
+const moPin = (it: HomeItem) => moAct(() => pinGroupPost(bid, cur.value!.id, it.pinned ? 0 : it.post!.id))
+const moUnpick = (it: HomeItem) => moAct(async () => {
+  await deskPick(bid, cur.value!.id, it.pick!.msg.id, false)
+  const m = msgs.value.find(x => x.id === it.pick!.msg.id)
+  if (m) m.picked = false
+})
+// a post's comments: on the store's posts page, its drawer open
+const moComments = (it: HomeItem) => router.push({ path: '/merchant/posts', query: { comments: String(it.post!.id) }, state: { post: JSON.parse(JSON.stringify(it.post)) } })
 const edit = reactive({ name: '', intro: '', notice: '', welcome: '', speak: 'ordered' as Speak, slow_secs: 30, is_default: false, news_on: true,
   notice_cards: [] as CardRef[], welcome_cards: [] as CardRef[] })
 const editViews = ref<Record<string, CardView>>({})
@@ -488,7 +537,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       <template v-else>
         <header class="ms-head dk-head gd-head">
           <button type="button" class="dk-back" data-testid="gd-back" :aria-label="t('back')" @click="router.replace({ query: {} })"><DeskIcon name="back" :size="22" /></button>
-          <span class="dk-ava gd-ava" :style="{ background: groupColor(cur) }"><img v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ groupLetter(cur) }}</template><b>{{ t('grp.mark') }}</b></span>
+          <button type="button" class="dk-ava gd-ava gd-ava-btn" :style="{ background: groupColor(cur) }" :title="t('gh.d.tab')" data-testid="gd-head-ava" @click="openMoments"><img v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ groupLetter(cur) }}</template><b>{{ t('grp.mark') }}</b></button>
           <span class="dk-ttl gd-ttl"><span class="l1"><b data-testid="gd-name">{{ cur.name }}</b><i v-if="cur.is_default" class="dk-chip blue">{{ t('grpd.default') }}</i></span>
             <span class="dk-l2"><span>{{ t('grp.members', { n: cur.members }) }}</span><span>{{ speakLine(cur.speak) }}</span><span>{{ cur.slow_secs ? t('grpd.slow_n', { n: cur.slow_secs }) : t('grpd.slow_off') }}</span><span v-if="allMuted" class="bad" data-testid="gd-muted-line">{{ t('grpd.muted_all_until', { t: whenShort(cur.muted_until!) }) }}</span></span></span>
           <button v-if="cur.status === 'active'" type="button" class="dk-ib gd-share-btn" data-testid="gd-share" :title="t('grpd.share')" :aria-label="t('grpd.share')" @click="openShare()"><DeskIcon name="qr" :size="18" /><span>{{ t('grpd.share_short') }}</span></button>
@@ -528,6 +577,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
                   <button v-if="canWrite" type="button" data-testid="gd-at" @click="atThem(m.who.customer_id!, m.who.name)">{{ t('grpd.at') }}</button>
                   <router-link :to="privateTo(m.who.customer_id!)" data-testid="gd-private">{{ t('grpd.private') }}</router-link>
                 </template>
+                <button v-if="cur.status === 'active' && pickable(m)" type="button" data-testid="gd-pick" :data-on="m.picked || null" @click="togglePick(m)">{{ m.picked ? t('gh.d.unpick') : t('gh.d.pick') }}</button>
                 <button type="button" data-testid="gd-delete" @click="del(m)">{{ t('grpd.delete') }}</button>
                 <template v-if="m.who.kind === 'customer' && m.who.customer_id">
                   <button type="button" data-testid="gd-mute" @click="muting = !muting">{{ t('grpd.mute') }} ▾</button>
@@ -582,7 +632,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
     <aside v-if="cur" class="ms-info dk-info gd-info" :class="{ open: infoOpen }" data-testid="gd-info">
       <div class="ms-info-top"><h4>{{ t('grpd.t_info') }}</h4><button type="button" class="btn link small" @click="infoOpen = false">{{ t('close') }}</button></div>
       <div class="dk-card" data-testid="gd-card">
-        <div class="dk-who"><span class="dk-ava gd-ava" :style="{ background: groupColor(cur) }">{{ groupLetter(cur) }}<b>{{ t('grp.mark') }}</b></span>
+        <div class="dk-who"><button type="button" class="dk-ava gd-ava gd-ava-btn" :style="{ background: groupColor(cur) }" :title="t('gh.d.tab')" data-testid="gd-card-ava" @click="openMoments">{{ groupLetter(cur) }}<b>{{ t('grp.mark') }}</b></button>
           <div><b>{{ cur.name }}</b><small><template v-if="multiBrand() && brandName">{{ brandName }} · </template>{{ t('grpd.code') }} {{ cur.code }}</small></div></div>
         <div class="dk-stats">
           <div><b>{{ cur.members }}</b><span>{{ t('grpd.st_members') }}</span></div>
@@ -593,6 +643,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       </div>
       <div class="dk-tabs gd-tabs" role="tablist">
         <button type="button" role="tab" :class="{ on: tab === 'info' }" data-testid="gd-t-info" @click="tab = 'info'">{{ t('grpd.t_info') }}</button>
+        <button v-if="talk" type="button" role="tab" :class="{ on: tab === 'moments' }" data-testid="gd-t-moments" @click="tab = 'moments'">{{ t('gh.d.tab') }}</button>
         <button type="button" role="tab" :class="{ on: tab === 'members' }" data-testid="gd-t-members" @click="tab = 'members'">{{ t('grpd.t_members') }}</button>
         <button v-if="manage" type="button" role="tab" :class="{ on: tab === 'perks' }" data-testid="gd-t-perks" @click="tab = 'perks'">{{ t('grpd.t_perks') }}</button>
         <button type="button" role="tab" :class="{ on: tab === 'log' }" data-testid="gd-t-log" @click="tab = 'log'">{{ t('grpd.t_log') }}</button>
@@ -708,6 +759,34 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         </div>
       </div>
 
+      <div v-else-if="tab === 'moments'" class="gd-moments" data-testid="gd-moments">
+        <div class="gd-mo-top">
+          <router-link v-if="cur.status === 'active'" :to="{ path: '/merchant/posts', query: { group: String(cur.id) } }" class="btn small primary" data-testid="gd-mo-new">＋ {{ t('gh.d.new') }}</router-link>
+          <small class="muted">{{ t('gh.d.hint') }}</small>
+        </div>
+        <div v-if="moments && !moments.items.length" class="small muted gd-mo-none" data-testid="gd-mo-none">{{ t('gh.d.none') }}</div>
+        <div v-for="it in moments?.items ?? []" :key="moKey(it)" class="gd-mo" data-testid="gd-mo" :data-kind="it.kind" :data-id="it.post?.id ?? it.pick?.msg.id" :data-pinned="it.pinned || null">
+          <span class="th"><img v-if="moThumb(it)" :src="moThumb(it)" alt="" loading="lazy" /><i v-else>{{ [...moLine(it)][0] }}</i></span>
+          <div class="main">
+            <div class="l1"><i class="kind" :class="it.kind">{{ it.kind === 'pick' ? t('gh.pick') : it.kind === 'group' ? t('gh.group_only') : t('gh.to_public') }}</i>
+              <i v-if="it.pinned" class="kind pin">{{ t('gh.pinned') }}</i><span class="txt">{{ moLine(it) }}</span></div>
+            <div class="l2">
+              <template v-if="it.post">{{ whenShort(it.post.at) }} · {{ t('gh.d.views', { n: it.post.stats?.views ?? 0 }) }} · {{ t('gh.d.likes', { n: it.post.likes }) }} · {{ t('gh.d.comments', { n: it.post.comment_count }) }}</template>
+              <template v-else-if="it.pick">{{ it.pick.msg.who.name }} · {{ t('gh.picked_by', { by: it.pick.by || brandName }) }}</template>
+            </div>
+            <div class="ops">
+              <template v-if="it.post">
+                <button type="button" class="btn link small" data-testid="gd-mo-comments" @click="moComments(it)">{{ t('gh.d.comments', { n: it.post.comment_count }) }} ›</button>
+                <button v-if="cur.status === 'active'" type="button" class="btn link small" data-testid="gd-mo-pin" @click="moPin(it)">{{ it.pinned ? t('gh.d.unpin') : t('gh.d.pin') }}</button>
+              </template>
+              <button v-else-if="it.pick && cur.status === 'active'" type="button" class="btn link small" data-testid="gd-mo-unpick" @click="moUnpick(it)">{{ t('gh.d.unpick') }}</button>
+            </div>
+          </div>
+        </div>
+        <button v-if="moments?.more" type="button" class="btn block small" :disabled="momentsBusy" @click="loadMoments(true)">{{ t('grp.more') }}</button>
+        <div v-if="moments" class="gd-mo-foot" data-testid="gd-mo-picks">{{ t('gh.d.picks', { n: moments.picks, max: moments.picks_max }) }}</div>
+      </div>
+
       <div v-else-if="tab === 'perks'" class="gd-perks" data-testid="gd-perks">
         <div class="row between">
           <router-link :to="{ path: '/merchant/groups/perks', query: { g: String(cur.id) } }" class="btn small primary" data-testid="gd-perks-new">🎁 {{ t('grpd.pk.send') }}</router-link>
@@ -775,6 +854,24 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
 .dk-ava.gd-ava { border-radius: 12px; }
 .dk-who .dk-ava.gd-ava { border-radius: 14px; }
 .gd-ava img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+button.gd-ava-btn { border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 700; }
+/* 群动态 (docs/PROFILE_MOMENTS_DESIGN.md §9): the group's home as the store sees it */
+.gd-moments { display: grid; gap: 10px; }
+.gd-mo-top { display: grid; gap: 6px; justify-items: start; }
+.gd-mo { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line, #eadfce); }
+.gd-mo .th { width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: #f3eee7; display: grid; place-items: center; color: #8a7768; font-weight: 700; }
+.gd-mo .th img { width: 100%; height: 100%; object-fit: cover; }
+.gd-mo .th i { font-style: normal; }
+.gd-mo .main { min-width: 0; display: grid; gap: 3px; }
+.gd-mo .l1 { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.gd-mo .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.gd-mo .kind { flex: none; font-style: normal; font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 4px; background: #f3eee7; color: #6b5a4c; }
+.gd-mo .kind.group { background: #fbe7b3; color: #8a5a00; }
+.gd-mo .kind.pick { background: var(--brand, #a02c20); color: #fff; }
+.gd-mo .kind.pin { background: #fff; border: 1px solid #e2c9a6; color: #8a5a00; }
+.gd-mo .l2 { font-size: 12px; color: var(--muted, #8a7768); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gd-mo .ops { display: flex; gap: 12px; }
+.gd-mo-foot { font-size: 12.5px; color: var(--muted, #8a7768); text-align: end; }
 .gd-ava b { position: absolute; inset-inline-end: -3px; bottom: -3px; background: var(--gold, #f4cf73); color: var(--brand, #a02c20); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
 .ms-row.gone { opacity: .6; }
 .gd-hlink { text-decoration: none; }
