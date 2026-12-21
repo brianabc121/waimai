@@ -79,7 +79,6 @@ const tripStart = (o: Order) => new Date(o.handed_off_at ?? o.delivery?.picked_u
 // on the road, by rider, or by outside courier (§20; ids below 0): the one who left first on top
 const courierOf = (o: Order) => board.value?.couriers?.[String(o.id)]
 type Group = { id: number; name: string; phone: string; orders: Order[]; courier?: string; fee: number }
-const rightFor = ref(0)
 const groups = computed(() => {
   const m = new Map<string, Group>(), services: string[] = []
   for (const o of right.value) {
@@ -101,9 +100,7 @@ const groups = computed(() => {
   for (const g of out) g.orders.sort((a, b) => tripStart(a) - tripStart(b))
   return out.sort((a, b) => tripStart(a.orders[0]) - tripStart(b.orders[0]))
 })
-const shownGroups = computed(() => rightFor.value ? groups.value.filter(g => g.id === rightFor.value) : groups.value)
-watch(groups, gs => { if (rightFor.value && !gs.some(g => g.id === rightFor.value)) rightFor.value = 0 })
-
+const deliveryCounts = computed(() => new Map(groups.value.filter(g => g.id > 0).map(g => [g.id, g.orders.length])))
 const unassignedCount = computed(() => mid.value.filter(unassigned).length)
 const leftLate = computed(() => left.value.filter(o => late(o) === 'late').length)
 const midLate = computed(() => mid.value.filter(o => late(o) === 'late').length)
@@ -141,7 +138,6 @@ function nextRider() {
 }
 function pickRider(r: QueuedRider) {
   riderId.value = byHand.value = r.id
-  rightFor.value = groups.value.some(g => g.id === r.id) ? r.id : 0
   queueOpen.value = false
 }
 async function queueSaved() {
@@ -169,19 +165,15 @@ function riderLine(r: QueuedRider): string[] {
     default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
   }
 }
-// the one line under each name in the queue (§24): how long they have waited, or when they should be back
+// the one line under each waiting rider's name: how long they have waited
 function queueLine(r: QueuedRider): string {
   void now.value
   const n = Date.now()
   const collect = r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : ''
-  if (r.since) {
-    const where = r.state === 'away' ? t('dsp.r.away', { d: km(r.distance_m) })
-      : r.state === 'lost' ? r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos') : ''
-    const wait = where ? t('dsp.r.waited', { n: minsFrom(r.since, n) }) : t('dsp.queue.waited', { n: minsFrom(r.since, n) })
-    return [where, wait, collect].filter(Boolean).join(' · ')
-  }
-  if (r.state === 'elsewhere') return [t('dsp.r.elsewhere', { store: r.elsewhere ?? '' }), collect].filter(Boolean).join(' · ')
-  return [t('dsp.queue.out', { n: r.carrying }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : ''].filter(Boolean).join(' · ')
+  const where = r.state === 'away' ? t('dsp.r.away', { d: km(r.distance_m) })
+    : r.state === 'lost' ? r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos') : ''
+  const wait = t(where ? 'dsp.r.waited' : 'dsp.queue.waited', { n: minsFrom(r.since, n) })
+  return [where, wait, collect].filter(Boolean).join(' · ')
 }
 const riderOption = (r: QueuedRider) => [r.display_name, r.next ? t('dsp.r.next') : '', riderLine(r)[0]].filter(Boolean).join(' · ')
 
@@ -682,13 +674,9 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span>{{ g.name }}</span><span class="muted">{{ t('dsp.fin.pick_row', { n: g.orders.length, s: money(finishOf(g.id).back, cur) }) }}</span></button>
               </div>
             </div>
-            <select v-model.number="rightFor" class="d-filter" :aria-label="t('dsp.h.rider')">
-              <option :value="0">{{ t('dsp.c.all') }}</option>
-              <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }} · {{ g.orders.length }}</option>
-            </select>
           </div>
           <div class="d-body">
-            <template v-for="g in shownGroups" :key="g.id">
+            <template v-for="g in groups" :key="g.id">
               <div class="d-gh" :class="{ cr: g.courier }" :data-group="g.name" :data-courier="g.courier">
                 <b>{{ g.name }}</b><span class="d-gseq" data-testid="dp-group-seq">{{ g.orders.map(seqText).filter(Boolean).join(' ') }}</span><span v-if="g.courier" class="m">{{ g.fee ? t('dsp.cr.group_meta', { n: g.orders.length, fee: money(g.fee, cur) }) : t('dsp.recon.courier_n', { n: g.orders.length }) }}</span>
                 <span v-else class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
@@ -739,7 +727,7 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
     </div>
 
-    <DispatchQueue v-if="queueOpen" :riders="riders" :branch-id="bid" :editable="handles" :line="queueLine" :refresh="load"
+    <DispatchQueue v-if="queueOpen" :riders="riders" :delivery-counts="deliveryCounts" :branch-id="bid" :editable="handles" :line="queueLine" :timezone="tz" :refresh="load"
       @close="queueOpen = false" @saved="queueSaved" @pick="pickRider" />
     <div v-if="toast" class="d-toast" data-testid="dp-toast">{{ toast }}</div>
 
@@ -830,7 +818,6 @@ const when = (iso: string) => whenText(iso, tz.value)
 .c-mid .d-stage-icon { color: var(--d-bad); background: #f9e0d9; }
 .c-right .d-stage-icon { color: var(--d-blue); background: #e0ebf7; }
 .d-stage-icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.d-filter { width: auto; max-width: 100%; font-size: 12px; padding: 4px 7px; }
 .d-fin { position: relative; }
 .d-fin-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(40, 25, 15, .18); padding: 10px; display: grid; gap: 6px; min-width: 240px; }
 .d-fin-pop b { font-size: 13px; }

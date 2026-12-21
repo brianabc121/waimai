@@ -3,6 +3,8 @@
 > **状态（2026-12-20）：已落实**（PR #552，方案和代码同一个 PR）· brian 回“给我根据这份方案 全面落实代码”= Q1–Q7 全按推荐（A）；和方案不一样的地方见[第 6 节](#6-实现记录) · 效果图 [mockups/order-edit-popup-screens/](mockups/order-edit-popup-screens/)，原型 [mockups/order-edit-popup-prototype/](mockups/order-edit-popup-prototype/)（`node render.cjs` 出图）· 全部文档见[总目录](README.md)。
 >
 > 只改店员后台的入口和样子，不动改资料的规则、算钱和接口（Q5 只多读一个数）。改资料本身的规则见 [ORDER_EDIT_DESIGN.md](ORDER_EDIT_DESIGN.md)。
+>
+> 外卖单的配送地址编辑区已去掉“怎么走”输入框，仍可换地址或编辑门牌。历史订单原有的地址说明会保留。
 
 - v0.1（2026-12-20）：现状、改法、6 张效果图、7 个问题（都有推荐）。只有文档，不改代码。
 - **v0.2（2026-12-20）：brian 回“给我根据这份方案 全面落实代码”= Q1–Q7 全按推荐（A）**，落实在同一个 PR #552，实现记录见第 6 节。

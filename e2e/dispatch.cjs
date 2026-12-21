@@ -98,17 +98,21 @@ const nextHint = desk.locator(tid('dp-queue-open'))
 await nextHint.getByText(next.display_name, { exact: true }).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-01-overview.png` })
 await nextHint.click()
-// one list (§24): the next in turn on top, marked; no cash, no float, no "other riders", nothing to save yet
+// The ranked queue starts with the next rider. Off-duty and returning riders are shown below it.
 await desk.locator(`${tid('dp-riders')} [data-rider=${next.username}][data-rank="1"] ${tid('dp-queue-first')}`).waitFor()
-expect(!(await queue.locator(tid('dp-off')).count()) && !(await queue.locator(tid('dp-rider-hand-in')).count())
+expect(!(await queue.locator(tid('dp-rider-hand-in')).count())
   && !(await queue.locator(tid('dp-queue-save')).count()) && !(await queue.locator(tid('dp-queue-reason')).count()),
-  'the queue alone: no other riders to open, no hand-in, no reason or save until someone is moved')
-const ranks = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.dataset.state, Number(e.dataset.rank), !!e.querySelector('[data-testid=dp-queue-handle]')]))
-expect(ranks.every(([, r], i) => r === i + 1) && !ranks.some(([st]) => st === 'off'), `numbered top to bottom, nobody off duty: ${JSON.stringify(ranks)}`)
-// out on a trip (left by other scripts, or none): after everyone waiting, faded, not moved by hand
-const roads = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.classList.contains('road'), !!e.querySelector('[data-testid=dp-queue-handle]')]))
-expect(roads.findIndex(([road]) => road) < 0 || roads.slice(roads.findIndex(([road]) => road)).every(([road, handle]) => road && !handle),
-  `those on the road come last, without a handle: ${JSON.stringify(roads)}`)
+  'no hand-in, no reason or save until someone is moved')
+const ranks = await queue.locator('[data-rank]').evaluateAll(els => els.map(e => [e.dataset.rider, Number(e.dataset.rank)]))
+expect(ranks.every(([name, rank], i) => rank === i + 1 && board.riders.some(r => r.username === name && r.since)),
+  `only waiting riders are ranked: ${JSON.stringify(ranks)}`)
+for (const r of board.riders.filter(r => !r.since)) {
+  const hasDelivery = board.orders.some(o => o.delivery?.rider_id === r.id && ['out_for_delivery', 'arrived'].includes(o.fulfillment_status))
+  const group = r.state === 'off' && !r.left_at && !hasDelivery ? 'dp-queue-off' : 'dp-queue-road'
+  const statusRow = queue.locator(`${tid(group)} [data-rider=${r.username}]`)
+  await statusRow.waitFor()
+  expect(!(await statusRow.locator(tid('dp-queue-handle')).count()), `${r.username} is shown without a reorder handle`)
+}
 expect(await desk.locator(tid('dp-rider')).inputValue() === String(next.id), 'the next rider in turn is picked')
 // the queue is how long each has waited, nothing else (brian 2026-12-17)
 const turn = board.riders.map(r => r.username), r1 = board.riders.find(r => r.username === 'rider1')
