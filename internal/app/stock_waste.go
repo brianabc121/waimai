@@ -975,7 +975,7 @@ func wasteDocs(ctx context.Context, q Querier, u *User, branchID int64, where st
 		FROM stock_docs d JOIN waste_reasons r ON r.id = d.reason_id LEFT JOIN users u ON u.id = d.created_by
 		LEFT JOIN users pu ON pu.id = d.posted_by LEFT JOIN users vu ON vu.id = d.voided_by
 		LEFT JOIN orders o ON o.id = d.fail_order_id
-		LEFT JOIN LATERAL (SELECT COALESCE(`+fmt.Sprintf(personName, "ru")+`, j.service) AS who FROM delivery_fails f
+		LEFT JOIN LATERAL (SELECT CASE WHEN f.rider_id IS NULL THEN j.service ELSE `+fmt.Sprintf(personName, "ru")+` END AS who FROM delivery_fails f
 			LEFT JOIN users ru ON ru.id = f.rider_id LEFT JOIN courier_jobs j ON j.id = f.courier_job_id
 			WHERE f.order_id = d.fail_order_id ORDER BY f.id DESC LIMIT 1) fr ON d.fail_order_id IS NOT NULL
 		WHERE d.branch_id=$1 AND d.kind='waste' AND `+where+` ORDER BY d.id DESC LIMIT `+fmt.Sprint(limit), append([]any{branchID}, args...)...)

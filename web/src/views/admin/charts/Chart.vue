@@ -16,7 +16,10 @@ const props = withDefaults(defineProps<{
   height?: number
   label: string // what the chart shows, for assistive technology
   minMax?: number // the axis never tops out below this
-}>(), { height: 190, minMax: 0 })
+  // a page outside the admin says it its own way (店铺统计)
+  emptyText?: string
+  timeHead?: string
+}>(), { height: 190, minMax: 0, emptyText: '', timeHead: '' })
 
 const box = ref<HTMLElement>()
 const width = ref(480)
@@ -60,6 +63,7 @@ function clock(iso: string, long = false): string {
   const d = new Date(iso)
   const day = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (props.stepSeconds >= 86400) return day
   if (props.stepSeconds >= 3600) return long ? `${day} ${time}` : day
   return long && props.stepSeconds > 60 ? `${day} ${time}` : time
 }
@@ -157,7 +161,7 @@ const tip = computed(() => {
           <circle v-for="l in lines" :key="l.s.key" :cx="at >= 0 ? xMid(at) : l.endX" :cy="at >= 0 ? y(l.s.values[at] ?? 0) : l.endY" r="4" :fill="l.s.color" stroke="#fff" stroke-width="2" />
         </template>
       </template>
-      <text v-if="empty" class="none" :x="M.left + plotW / 2" :y="M.top + plotH / 2" text-anchor="middle">{{ t('ad.no_traffic') }}</text>
+      <text v-if="empty" class="none" :x="M.left + plotW / 2" :y="M.top + plotH / 2" text-anchor="middle">{{ emptyText || t('ad.no_traffic') }}</text>
     </svg>
     <div v-if="tip" class="tip" :style="tip.flip ? { right: width - tip.left + 12 + 'px' } : { left: tip.left + 12 + 'px' }">
       <div class="when">{{ tip.time }}</div>
@@ -165,7 +169,7 @@ const tip = computed(() => {
     </div>
     <div class="sr-only"><table>
       <caption>{{ label }}</caption>
-      <thead><tr><th>{{ t('ad.time') }}</th><th v-for="s in series" :key="s.key">{{ s.label }}</th></tr></thead>
+      <thead><tr><th>{{ timeHead || t('ad.time') }}</th><th v-for="s in series" :key="s.key">{{ s.label }}</th></tr></thead>
       <tbody><tr v-for="(tm, i) in times" :key="tm"><td>{{ clock(tm, true) }}</td><td v-for="s in series" :key="s.key">{{ format(s.values[i] ?? 0) }}</td></tr></tbody>
     </table></div>
   </div>
