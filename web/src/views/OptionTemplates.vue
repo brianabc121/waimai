@@ -794,7 +794,9 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
   .merchant-templates .tp-side { grid-template-rows: minmax(0, 1fr); min-height: 0; }
   .merchant-templates .tp-library { min-height: 0; max-height: none; align-content: start; }
   .merchant-templates .tp-edit { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
-  .merchant-templates .tp-eb { align-content: start; overflow-y: auto; scrollbar-width: thin; }
+  /* rows as tall as their content: a scrolling child (the choices table) would otherwise shrink to nothing
+     when the window is short, the body scrolling instead */
+  .merchant-templates .tp-eb { align-content: start; grid-auto-rows: max-content; overflow-y: auto; scrollbar-width: thin; }
   .merchant-templates .tp-right {
     position: static; min-height: 0; max-height: none; align-content: start; overflow-y: auto;
     gap: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card);
