@@ -352,8 +352,10 @@ expect(fo.payment_status === 'unpaid' && fCash > 0, `${F.public_no} has cash to 
 await row(F).locator('input[type=checkbox]').check()
 await desk.click(tid('dp-courier'))
 const dueText = await cr.locator(tid('dp-courier-due')).innerText()
-expect(dueText.includes((fCash / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })),
-  `the card says the courier pays ${fCash} first: ${dueText}`)
+// as money() writes it: ₱89, ₱148.50, ₱1,234
+const fv = fCash / 100
+const fShown = (Number.isInteger(fv) ? String(fv) : fv.toFixed(2)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+expect(dueText.includes(`₱${fShown}`), `the card says the courier pays ${fCash} first: ${dueText}`)
 await cr.locator(tid('dp-courier-name')).fill('Move It')
 await cr.locator(`[data-hc-row="${F.id}"] ${tid('hc-input')}`).fill(F.order_no.slice(-3))
 await cr.locator(`[data-hc-row="${F.id}"][data-state=ok]`).waitFor()
