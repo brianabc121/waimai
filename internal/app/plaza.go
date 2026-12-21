@@ -599,7 +599,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	// num_nulls names each of $1–$7 with its type, whichever of them the tab
 	// uses: a parameter used nowhere has no type and the query is refused
-	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text, $7::bool) >= 0
+	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text, $7::bool) >= 0 AND ` + postPublicSQL + `
 		AND ((p.status = 'published' AND (p.plaza = 'in' OR $7) AND ` + in + `)` + mine + `)
 		AND (p.author = 'customer' OR NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = p.branch_id
 			AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
@@ -958,6 +958,11 @@ const plazaDaySQL = `(now() AT TIME ZONE coalesce(nullif(b.timezone, ''), 'UTC')
 // not while the store is kept out, nor while it is not on the map: the
 // post is read where the store is (PLAZA_RADIUS_DESIGN §7, Q7).
 func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules, postID, branchID int64) error {
+	// a group's own post never goes to the plaza (PROFILE_MOMENTS_DESIGN §11.2)
+	var public bool
+	if err := tx.QueryRow(ctx, `SELECT audience = 'public' FROM posts WHERE id=$1`, postID).Scan(&public); err != nil || !public {
+		return err
+	}
 	plazaID, err := branchPlaza(ctx, tx, branchID)
 	if err != nil {
 		return err

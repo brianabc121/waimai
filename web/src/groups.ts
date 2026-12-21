@@ -4,10 +4,11 @@
 import { ApiError, del, get, patch, post, put, upload } from './api'
 import type { CardRef, CardView } from './cards'
 import type { MsgReact } from './chat'
+import './groupHome' // its words: a group's own posts (gh.*)
 import { extend, intlTag, t } from './i18n'
 import './im/msgs' // "已撤回"
 import { shrink } from './photo'
-import { communityError, type PostFace } from './posts'
+import { communityError, type FeedPost, type PostFace } from './posts'
 import { deviceID } from './postStats'
 import { stickerLine, type StickerView } from './stickers'
 import { toUnicode } from './zawgyi'
@@ -18,7 +19,9 @@ export interface GroupWho { kind: 'customer' | 'staff'; handle?: string; name: s
 export interface GroupQuote { seq: number; name: string; kind: string; text: string }
 export interface GroupMsg {
   id: number; seq: number; who: GroupWho; mine?: boolean
-  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'deleted'
+  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'post' | 'deleted'
+  // kind post: the store's post to the group it tells of (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
+  post?: number
   body?: string; sticker?: StickerView; image?: string; cards?: CardView[]
   // a perk's card (kind perk), its words in body; offer: one of the store's offers of the day (the desk alone sees it)
   perk?: PerkView; offer?: boolean
@@ -27,6 +30,8 @@ export interface GroupMsg {
   status: string; deleted_by?: string; client_id?: string; reports?: number; sent_at: string
   // its sender took it back (a message deleted by them, docs/IM_UX_DESIGN.md §6.9); how many reacted with each emoji, never who (§6.8)
   recalled?: boolean; reacts?: MsgReact[]
+  // the store keeps it on the group's home (精华, docs/PROFILE_MOMENTS_DESIGN.md §7.5)
+  picked?: boolean
 }
 export interface GroupMe {
   member: boolean; can_send: boolean; why?: string; until?: string; slow_secs: number; wait_secs: number
@@ -42,12 +47,15 @@ export interface GroupView {
   state: string
   // the messages the page has that were recalled or reacted to since it last read, and when this was read
   changed?: GroupMsg[]; now?: number
+  home_new?: boolean // the group's home has 动态 the member has not seen: a dot on its picture (PROFILE_MOMENTS_DESIGN §7.9)
 }
 // what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
 export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string; changed?: GroupMsg[]; now?: number }
 export interface GroupJoinInfo {
   code: string; group?: GroupFace; full: boolean; signed_in: boolean; mine?: GroupFace; banned: boolean; closed: boolean; store: string; slug: string
   gift?: GiftOffer // the joining gift this customer would get
+  // the brand's latest public posts, how many of the group's own (docs/PROFILE_MOMENTS_DESIGN.md §7.8)
+  preview?: { posts: FeedPost[]; group_posts: number; picks: number; perks: number }
 }
 export interface MyGroup extends GroupFace {
   last_kind: string; last_text: string; last_at: string | null; unread: number; alert?: 'at' | 'reply' | 'rush'; new_notice: boolean; notify: boolean
@@ -135,6 +143,7 @@ export interface GroupDeskItem {
   paused_note?: string; staff_only_note?: string; dissolved_note?: string; notice_cards: CardRef[]; welcome_cards: CardRef[]; created_at: string
   news_on?: boolean // members may pass the news on to it (docs/NEWS_DESIGN.md §5.5)
   offers?: OfferRoom // the offers it may still get today (§11.1)
+  posts?: { left: number; pings: number } // the store's own posts it may still get today (PROFILE_MOMENTS_DESIGN §7.4)
 }
 // OfferRoom: why none now: paused (by the platform), auto_paused (the brake), quiet (night hours) or day_limit
 export interface OfferRoom { day: number; sent: number; left: number; why?: string; until?: string; note?: string }
@@ -298,6 +307,7 @@ export function groupLastLine(kind: string, text: string): string {
   if (kind === 'image') return t('grp.kind_image')
   if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
   if (kind === 'perk') return t('grp.kind_perk') + (text ? ' ' + text : '')
+  if (kind === 'post') return t('gh.kind_post') + (text ? ' ' + text : '')
   return text
 }
 // quoteOf is a message as an answer quotes it: a sticker's body is its
@@ -311,6 +321,7 @@ export function quoteLine(q: GroupQuote): string {
   if (q.kind === 'image') return t('grp.kind_image')
   if (q.kind === 'cards') return t('grp.kind_cards')
   if (q.kind === 'perk') return t('grp.kind_perk')
+  if (q.kind === 'post') return t('gh.kind_post')
   if (q.kind === 'deleted') return t('grp.deleted')
   return q.text
 }

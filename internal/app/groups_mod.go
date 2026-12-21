@@ -28,19 +28,26 @@ type GroupAround struct {
 
 // groupCleanup is part of the daily clean-up (§6.5): words are kept 180
 // days and pictures 90, like the one-to-one chat; what was reported is
-// kept until the platform dealt with it, and 90 days more.
+// kept until the platform dealt with it, and 90 days more; a pick (精华) as
+// long as it is one and its group lives (docs/PROFILE_MOMENTS_DESIGN.md §7.5).
 var groupCleanup = []string{
 	fmt.Sprintf(`DELETE FROM chat_group_images i WHERE i.created_at < now() - interval '%d days'
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
-			WHERE m.image = i.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))`, chatImageKeepDays, chatReportKeepDays),
+			WHERE m.image = i.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.image = i.token AND `+groupPickKept+`)`, chatImageKeepDays, chatReportKeepDays),
 	fmt.Sprintf(`DELETE FROM chat_group_messages m WHERE m.created_at < now() - interval '%d days'
 		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'gmsg' AND c.target_id = m.id
 			AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
+		AND NOT `+groupPickKept+`
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages r WHERE r.reply_to = m.id AND r.created_at >= now() - interval '%d days')`,
 		chatKeepDays, chatReportKeepDays, chatKeepDays),
 	`DELETE FROM chat_group_images WHERE NOT used AND created_at < now() - interval '1 day'`,
 	`DELETE FROM chat_group_log WHERE at < now() - interval '400 days'`,
 }
+
+// groupPickKept: the message m is a live group's pick, kept past its days.
+const groupPickKept = `EXISTS (SELECT 1 FROM group_picks k JOIN chat_groups g ON g.id = k.group_id AND g.status = 'active'
+	WHERE k.msg_id = m.id AND k.undone_at IS NULL)`
 
 // groupLastGone: a message dealt with that was the group's last one is no
 // longer what the lists show of it, as one recalled (review 5b80f72 B21-3).

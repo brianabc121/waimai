@@ -9,6 +9,7 @@ import { cardKey, type CardView } from '../../cards'
 import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
 import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from '../../groups'
+import '../../groupHome' // the line of a post (gh.*)
 import type { StickerSide, StickerView } from '../../stickers'
 import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
@@ -32,7 +33,9 @@ const props = defineProps<{
 }>()
 // perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
-const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: [] }>()
+// post: the line telling of the store's post to the group was tapped (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
+// refuse: its writer's "不同意" to the store picking it (精华, §7.5)
+const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -50,6 +53,12 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 <template>
   <div v-if="m.kind === 'deleted'" class="gm-tip" :class="{ 'ix-recalled': m.recalled }" data-testid="gm-deleted" :data-by="m.deleted_by" :data-recalled="m.recalled || null" :data-seq="m.seq">
     {{ deletedLine(m) }}<button v-if="reedit" type="button" class="ix-reedit" data-testid="gm-reedit" @click="emit('reedit')">{{ t('ix.reedit') }}</button></div>
+  <!-- the store posted to the group: a small card that opens it on the group's home (§7.4) -->
+  <button v-else-if="m.kind === 'post'" type="button" class="gm-post" data-testid="gm-post" :data-seq="m.seq" :data-post="m.post" :disabled="!m.post" @click="m.post && emit('post', m.post)">
+    <span class="gm-post-ic" aria-hidden="true">📌</span>
+    <span class="gm-post-t"><b>{{ t('gh.posted', { store: brand }) }}</b><small>{{ m.body }}</small></span>
+    <i v-if="m.post">{{ t('gh.see') }} ›</i>
+  </button>
   <div v-else class="gm" :class="{ right, staff, lit, on, cont, failed: state === 'failed' }" data-testid="gm" :data-seq="m.seq" :data-kind="m.kind" :data-mine="!!m.mine || null" :data-staff="staff || null">
     <span v-if="cont && (!right || viewer !== 'customer')" class="gm-ava gap" aria-hidden="true"></span>
     <button v-else-if="!right || viewer !== 'customer'" type="button" class="gm-ava" :class="'t' + tone(m.who.name)" :aria-label="name" data-testid="gm-who" @click="emit('who', $event)">
@@ -62,6 +71,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
         <small v-if="viewer !== 'customer' && m.offer" class="gm-offer" data-testid="gm-offer">{{ t('grp.offer_mark') }}</small>
+        <small v-if="m.picked" class="gm-pickmark" data-testid="gm-picked-mark">{{ t('gh.pick') }}</small>
       </div>
       <div v-if="m.kind === 'sticker'" class="gm-stk" data-testid="gm-sticker" @click="emit('pick')">
         <StickerMsg :id="Number(m.body)" :side="side" :mine="right" @open="v => emit('sticker', v)" />
@@ -85,6 +95,9 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       <small v-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
       <small v-else-if="m.status === 'folded'" class="gm-note" data-testid="gm-folded">{{ t('grp.folded') }}</small>
       <small v-if="state" class="gm-note" :class="{ bad: state === 'failed' }">{{ t(state === 'failed' ? 'ch.failed' : 'ch.sending') }}</small>
+      <!-- the store picked the reader's own message: they alone see this, and may say no (§7.5) -->
+      <small v-if="viewer === 'customer' && m.mine && m.picked" class="gm-picked" data-testid="gm-picked">{{ t('gh.pick_mine') }} ·
+        <button type="button" data-testid="gm-pick-no" @click="emit('refuse')">{{ t('gh.pick_no') }}</button></small>
       <!-- how many reacted with each emoji (§6.8): a customer taps one to react the same -->
       <MsgReacts v-if="m.reacts?.length" class="gm-reacts" :class="{ ro: viewer !== 'customer' }" :reacts="m.reacts" :mine="right"
         @toggle="e => viewer === 'customer' && emit('react', e)" />
@@ -110,6 +123,9 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-staff { font-style: normal; font-size: 11px; background: var(--gold-soft, #fbe7b3); color: #8a5a00; border-radius: 4px; padding: 0 5px; }
 .gm-rep { color: #b42318; }
 .gm-offer { color: #9a3412; background: #ffedd5; border-radius: 4px; padding: 0 5px; }
+.gm-pickmark { color: #fff; background: var(--red, #a02c20); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+.gm-picked { max-width: 260px; font-size: 11.5px; line-height: 1.45; color: var(--muted, #8a7768); background: rgba(0, 0, 0, .04); border-radius: 8px; padding: 4px 8px; text-align: start; }
+.gm-picked button { border: 0; background: none; padding: 0; font: inherit; color: var(--red, #a02c20); text-decoration: underline; cursor: pointer; }
 .gm-bub { background: #fff; border-radius: 4px 14px 14px 14px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.45;
   box-shadow: 0 1px 1px rgba(0, 0, 0, .04); cursor: pointer; max-width: 100%; color: var(--ink); }
 .gm.right .gm-bub { background: var(--red, #a02c20); color: #fff; border-radius: 14px 4px 14px 14px; }
@@ -135,6 +151,14 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-note { font-size: 11.5px; color: #9a6700; } .gm-note.bad { color: #b42318; }
 .gm-reacts { margin: -8px 6px 0; max-width: 100%; }
 .gm-reacts.ro button { cursor: default; }
+.gm-post { align-self: center; display: flex; align-items: center; gap: 10px; width: min(360px, 92%); border: 1px solid #f1d58a; background: #fffaf0; border-radius: 12px; padding: 8px 12px;
+  font: inherit; text-align: start; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+.gm-post:disabled { cursor: default; }
+.gm-post-ic { font-size: 18px; flex: none; }
+.gm-post-t { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.gm-post-t b { font-size: 13.5px; color: var(--ink, #2f1810); }
+.gm-post-t small { font-size: 12px; color: var(--muted, #7b6657); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-post i { font-style: normal; font-size: 13px; color: var(--red, #a02c20); white-space: nowrap; }
 .gm-tip { align-self: center; background: rgba(0, 0, 0, .05); color: #7b6657; font-size: 12px; border-radius: 10px; padding: 4px 12px; max-width: 92%; text-align: center; }
 @media (min-width: 768px) { .gm { max-width: 70%; } }
 </style>

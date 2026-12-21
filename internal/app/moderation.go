@@ -2394,6 +2394,10 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			if err := a.afterStorePost(ctx, tx, rules, id, branchID, chk); err != nil {
 				return err
 			}
+			// a group's own post says so in its groups now (PROFILE_MOMENTS_DESIGN §7.4)
+			if err := a.pingPostGroups(ctx, tx, id); err != nil {
+				return err
+			}
 			if plaza != "ask" {
 				return nil
 			}

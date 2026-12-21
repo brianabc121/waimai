@@ -25,8 +25,9 @@ const postTouchHours = 24
 var postEventKinds = []string{"view", "open", "enter"}
 
 // postEventSources: where it happened. The plaza and a person's page are
-// the plaza; a post opened from a link is neither.
-var postEventSources = []string{"", "store", "plaza", "person", "detail"}
+// the plaza; a post opened from a link is neither; group is a fans' group's home
+// (docs/PROFILE_MOMENTS_DESIGN.md §7).
+var postEventSources = []string{"", "store", "plaza", "person", "detail", "group"}
 
 var deviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 

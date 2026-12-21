@@ -28,6 +28,10 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/customer/groups/join", w, s.joinGroup)
 	api.GET("/customer/groups/:id", s.groupPage)
 	api.GET("/customer/groups/:id/events", s.groupEvents)
+	// the group's home and its tabs (docs/PROFILE_MOMENTS_DESIGN.md §7)
+	api.GET("/customer/groups/:id/home", s.groupHome)
+	api.GET("/customer/groups/:id/moments", s.groupMoments)
+	api.POST("/customer/groups/:id/picks/:seq/refuse", w, s.groupRefusePick)
 	api.POST("/customer/groups/:id/messages", w, s.groupSend)
 	api.POST("/customer/groups/:id/messages/:seq/recall", w, s.groupRecall)
 	api.PUT("/customer/groups/:id/messages/:seq/reaction", w, s.groupReact)
@@ -66,6 +70,11 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/groups/:id/members/:cid/remove", s.groupMemberRemove)
 	auth.POST("/merchant/branches/:bid/groups/:id/members/:cid/ban", s.groupMemberBan)
 	auth.GET("/merchant/branches/:bid/groups/:id/log", s.groupLog)
+	// the group's 动态 on the desk: posts and picks (docs/PROFILE_MOMENTS_DESIGN.md §9)
+	auth.GET("/merchant/branches/:bid/groups/:id/moments", s.storeGroupMoments)
+	auth.POST("/merchant/branches/:bid/groups/:id/picks/:mid", s.storePick)
+	auth.DELETE("/merchant/branches/:bid/groups/:id/picks/:mid", s.storePick)
+	auth.PUT("/merchant/branches/:bid/groups/:id/pin", s.storeGroupPin)
 	auth.GET("/merchant/branches/:bid/group-gift", s.groupGift)
 	auth.PUT("/merchant/branches/:bid/group-gift", s.saveGroupGift)
 	auth.GET("/merchant/branches/:bid/group-perks", s.storeGroupPerks)
@@ -149,6 +158,20 @@ func (s *Server) myGroup(c *gin.Context) (*app.Customer, int64, bool) {
 	return cu, id, ok
 }
 
+func (s *Server) groupHome(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.GroupHomeOf(c, cu.ID, id, reqLang(c))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) groupMoments(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.GroupMomentsOf(c, cu.ID, id, c.Query("tab"), int(queryInt(c, "offset")), reqLang(c))
+		reply(c, out, err)
+	}
+}
+
 func (s *Server) groupPage(c *gin.Context) {
 	cu, id, ok := s.myGroup(c)
 	if !ok {
@@ -190,6 +213,18 @@ func (s *Server) groupRecall(c *gin.Context) {
 	}
 	if seq, ok := idParam(c, "seq"); ok {
 		reply(c, gin.H{"ok": true}, s.App.GroupRecall(c, cu.ID, id, seq))
+	}
+}
+
+// groupRefusePick is the writer's "不同意" to their message kept on the
+// group's home (docs/PROFILE_MOMENTS_DESIGN.md §7.5).
+func (s *Server) groupRefusePick(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	if seq, ok := idParam(c, "seq"); ok {
+		reply(c, gin.H{"ok": true}, s.App.RefusePick(c, cu.ID, id, seq))
 	}
 }
 
@@ -499,6 +534,35 @@ func (s *Server) storeGroupRead(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.StoreGroupRead(c, bid, currentUser(c), id, in.Seq))
+}
+
+func (s *Server) storeGroupMoments(c *gin.Context) {
+	if bid, id, ok := storeGroupScope(c, pChat); ok {
+		out, err := s.App.StoreGroupMoments(c, bid, currentUser(c), id, int(queryInt(c, "offset")), reqLang(c))
+		reply(c, out, err)
+	}
+}
+
+// storePick picks a message for the group's home (POST) or takes it off (DELETE).
+func (s *Server) storePick(c *gin.Context) {
+	bid, id, ok := storeGroupScope(c, pChat)
+	if !ok {
+		return
+	}
+	if mid, ok := idParam(c, "mid"); ok {
+		reply(c, gin.H{"ok": true}, s.App.StorePick(c, bid, currentUser(c), id, mid, c.Request.Method == "POST"))
+	}
+}
+
+func (s *Server) storeGroupPin(c *gin.Context) {
+	bid, id, ok := storeGroupScope(c, pChat)
+	var in struct {
+		PostID int64 `json:"post_id"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.PinGroupPost(c, bid, currentUser(c), id, in.PostID))
 }
 
 func (s *Server) storeGroupDelete(c *gin.Context) {
