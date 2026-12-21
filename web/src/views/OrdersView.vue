@@ -769,10 +769,9 @@ const guideCard = computed(() => {
                 <th scope="col">{{ t('ol.ordered_at') }}</th>
                 <th scope="col">{{ t('order_no') }}</th>
                 <th scope="col">{{ t('customer') }}</th>
-                <th scope="col" class="order-amount">{{ t('vo.total') }}</th>
-                <th scope="col" class="order-address">{{ t('address') }}</th>
                 <th scope="col">{{ t('rider') }}</th>
-                <th scope="col">{{ t('ck.pay_type') }}</th>
+                <th scope="col" class="order-address">{{ t('address') }}</th>
+                <th scope="col" class="order-total">{{ t('vo.total') }}</th>
                 <th scope="col">{{ t('bl.state') }}</th>
                 <th scope="col">{{ t('ox.ops') }}</th>
               </tr>
@@ -803,16 +802,17 @@ const guideCard = computed(() => {
                   <span v-if="o.contact_phone || o.customer_phone || o.customer_phone_raw" class="order-subtext">{{ shopPhone(o.contact_phone || o.customer_phone || o.customer_phone_raw) }}</span>
                   <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
                 </td>
-                <td class="order-amount"><b>{{ money(o.totals.total, o.currency) }}</b></td>
+                <td>{{ o.delivery?.rider_name || '—' }}</td>
                 <td class="order-address">
                   <ZoneTag v-if="o.zone_name" class="order-zone" :name="o.zone_name" :color="o.zone_color" />
                   <span v-else class="order-subtext">{{ svcText(o) }}</span>
                   <AddrText v-if="o.address_line" :o="o" />
                 </td>
-                <td>{{ o.delivery?.rider_name || '—' }}</td>
-                <td>
-                  <span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''">{{ t(o.payment_status) }}</span>
-                  <span v-if="o.payment_method" class="order-subtext">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
+                <!-- the total and how it is paid share one column (brian 2026-12-21): amount and paid/unpaid on
+                     the first line, the payment method on a line of its own -->
+                <td class="order-total">
+                  <span class="order-total-line"><b class="order-amount">{{ money(o.totals.total, o.currency) }}</b><span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''" data-testid="ord-paid">{{ t(o.payment_status) }}</span></span>
+                  <span v-if="o.payment_method" class="order-subtext" data-testid="ord-pay-method">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
                 </td>
                 <td class="order-state">
                   <div class="order-tags">
@@ -834,7 +834,7 @@ const guideCard = computed(() => {
                 <td><button type="button" class="btn small order-details" aria-haspopup="dialog"
                   @click.stop="openOrder(o.id, $event)">{{ t('vo.line_details') }}</button></td>
               </tr>
-              <tr v-if="shown.length === 0"><td class="orders-empty" colspan="9">{{ pickedName ? t('orb.empty', { name: pickedName }) : t('no_orders') }}</td></tr>
+              <tr v-if="shown.length === 0"><td class="orders-empty" colspan="8">{{ pickedName ? t('orb.empty', { name: pickedName }) : t('no_orders') }}</td></tr>
             </tbody>
           </table>
           <div class="orders-grid-fill" :class="{ 'starts-shaded': shown.length % 2 === 1 }" aria-hidden="true"></div>
@@ -1267,7 +1267,6 @@ const guideCard = computed(() => {
 .orders-table thead { background: #4a3634; color: #fff7ee; }
 .orders-table th, .orders-table td { padding: 9px 11px; text-align: start; vertical-align: top; }
 .orders-table thead th { font-size: 12px; font-weight: 650; white-space: nowrap; }
-.orders-table .order-amount { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .orders-table :is(tbody th, td) { border-block-end: 1px solid var(--line); }
 .ord { cursor: pointer; background: var(--register-paper); }
 .ord:nth-child(even) { background: var(--register-stripe); }
@@ -1284,6 +1283,10 @@ const guideCard = computed(() => {
 .order-address { min-width: 166px; overflow-wrap: anywhere; }
 .order-zone { margin-block-end: 3px; }
 .order-address :deep(.addr-text) { display: block; }
+.order-total { min-width: 124px; }
+.order-total-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.order-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.order-total .order-subtext { margin-block-start: 3px; }
 .order-state { width: 220px; min-width: 150px; }
 .order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .order-id .order-tags { margin-block-start: 4px; }
