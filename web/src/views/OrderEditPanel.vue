@@ -2,9 +2,10 @@
 // Changing an order's details after it was placed (docs/ORDER_EDIT_DESIGN.md
 // §5.2, mockup 01), in a popup in the middle of the screen with the change
 // log as its second tab (docs/ORDER_EDIT_POPUP_DESIGN.md §2.2–§2.3): the card
-// the store clicked opens its block (the place, the person, the note and the
-// time), the others are one line each and open too, so several change in one
-// save. Who to reach, the address, the note and the time, and why. What can
+// the store clicked shows its block alone (the place, the person, or the note
+// and the time; brian 2026-12-21); opened without a card (dispatch, service
+// and parcel orders) every block is there, the first open and the others one
+// line each that open too, so several change in one save. Who to reach, the address, the note and the time, and why. What can
 // no longer change is grey with the reason; what was changed is yellow with
 // what it was. A new address in another delivery area, or any new address
 // after the rider set off (at a fee staff type, GZ9), moves the money: the
@@ -36,7 +37,7 @@ import PlaceDesk from './PlaceDesk.vue'
 import MxIcon from './MxIcon.vue'
 import OrderChangeLog from './OrderChangeLog.vue'
 
-// focus: the block of the card clicked (the first one by default); tab: "log"
+// focus: the block of the card clicked, shown alone (else all, the first open); tab: "log"
 // opens the change log (only: its detail changes); off: why nothing can be
 // changed here at all (no order.edit, the order is over), known before
 // asking: the edit tab is grey and the log opens; canLog: order.view
@@ -53,7 +54,7 @@ if (!props.canLog && tab.value === 'log' && !props.off) tab.value = 'edit'
 onMounted(async () => {
   if (props.off) return
   try { win.value = await get<OrderEdit>(`/merchant/orders/${o.id}/details`) } catch (e) { error.value = (e as Error).message }
-  opened.value = [parts.value.includes(props.focus!) ? props.focus! : parts.value[0]]
+  opened.value = [solo.value ?? parts.value[0]]
 })
 const why = (f: string) => win.value?.fields[f] ?? ''
 const open = (f: string) => !!win.value && !win.value.why && why(f) === ''
@@ -262,6 +263,9 @@ const nameOf = (f: string) => visit && f === 'address_line' ? t('oe.home.address
 // in the order of the cards: the place, the person, the note and the time
 const parts = computed<EditPart[]>(() => [...(delivers || hasPoint.value ? ['place' as const] : []), 'contact' as const,
   ...(o.kind !== 'parcel' ? ['order' as const] : [])])
+// the card clicked: its block alone, always open (brian 2026-12-21)
+const solo = computed<EditPart | null>(() => props.focus && parts.value.includes(props.focus) ? props.focus : null)
+const shown = computed<EditPart[]>(() => solo.value ? [solo.value] : parts.value)
 const opened = ref<EditPart[]>([])
 const isOpen = (p: EditPart) => opened.value.includes(p)
 function toggle(p: EditPart) {
@@ -320,8 +324,13 @@ const close = () => { if (!busy.value) emit('close') }
           <div v-if="win?.why" class="banner warn" data-testid="oe-closed">{{ whyText(o, '', win.why) }}</div>
           <template v-if="win && !win.why">
             <!-- a block for each card: the one clicked is open, the others one line (§2.2) -->
-            <section v-for="pt in parts" :key="pt" class="oe-part" :class="{ open: isOpen(pt), chg: partChanged(pt) }" :data-part="pt" :data-testid="'oe-part-' + pt">
-              <button type="button" class="oe-part-head" :aria-expanded="isOpen(pt)" :data-testid="'oe-part-' + pt + '-head'" @click="toggle(pt)">
+            <section v-for="pt in shown" :key="pt" class="oe-part" :class="{ open: isOpen(pt), chg: partChanged(pt), solo: !!solo }" :data-part="pt" :data-testid="'oe-part-' + pt">
+              <!-- from a card: that block alone, its title and nothing to fold (brian 2026-12-21) -->
+              <div v-if="solo" class="oe-part-head" :data-testid="'oe-part-' + pt + '-head'">
+                <MxIcon :name="partIcon(pt)" :size="15" /><b>{{ partName(pt) }}</b>
+                <ZoneTag v-if="pt === 'place' && delivers && win.zone_name" :name="win.zone_name" :color="zoneTint" />
+              </div>
+              <button v-else type="button" class="oe-part-head" :aria-expanded="isOpen(pt)" :data-testid="'oe-part-' + pt + '-head'" @click="toggle(pt)">
                 <MxIcon :name="partIcon(pt)" :size="15" /><b>{{ partName(pt) }}</b>
                 <ZoneTag v-if="pt === 'place' && delivers && win.zone_name" :name="win.zone_name" :color="zoneTint" />
                 <template v-if="isOpen(pt)"><span class="grow"></span><MxIcon name="up" :size="14" /></template>
@@ -492,6 +501,9 @@ const close = () => { if (!busy.value) emit('close') }
 .oe-part-why { color: #a89a8e; font-size: 12px; white-space: nowrap; }
 .oe-part-body { display: grid; gap: 9px; padding: 10px 12px 12px; }
 .oe-part-body .field { margin: 0; }
+/* from a card: one block, nothing to fold */
+.oe-part.solo.open { border-color: var(--oe-line); box-shadow: none; }
+.oe-part.solo .oe-part-head { cursor: default; }
 .oe-why { flex: none; display: grid; gap: 7px; }
 .oe-why b { font-size: 13.5px; }
 .oe-foot { flex: none; display: grid; gap: 4px; padding: 11px 18px 14px; background: #fbf8f4; }
