@@ -125,7 +125,8 @@ await desk.screenshot({ path: `${SHOTS}/sq-04-orders-search.png` })
 await desk.click(tid('order-back')) // the order's window closed, back to the list
 await desk.fill(tid('ord-search'), '')
 await desk.click(tid('ord-sort-seq'))
-const seqs = await desk.locator(`.ord ${tid('ord-seq')}`).allTextContents()
+// another day's number has its date on a line of its own under it: today's only
+const seqs = await desk.locator(`.ord:not(:has(${tid('ord-seq-day')})) ${tid('ord-seq')}`).allTextContents()
 const nums = seqs.map(s => /^#(\d+)$/.exec(s.trim())).filter(Boolean).map(m => Number(m[1]))
 expect(nums.length >= 3, `today's numbers on the cards: ${seqs.join(' ')}`)
 expect(nums.every((x, i) => !i || nums[i - 1] < x), `today's in number order: ${nums.join(' ')}`)

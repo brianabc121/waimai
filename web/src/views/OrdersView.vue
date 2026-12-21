@@ -6,7 +6,7 @@ import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
 import { ORDER_TYPES, colorOf, typeLabel } from '../orderTypes'
-import { bySeq, seqMatch, seqText } from '../seq'
+import { bySeq, seqDay, seqMatch, seqText } from '../seq'
 import '../seqWords'
 import { OUTSIDE_COLOR } from '../workShifts'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
@@ -785,7 +785,8 @@ const guideCard = computed(() => {
                   <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
                 </td>
                 <th scope="row" class="order-id">
-                  <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">{{ seqText(o) }}</span>{{ o.public_no }}</b>
+                  <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">#{{ o.day_seq }}</span>{{ o.public_no }}</b>
+                  <span v-if="seqDay(o)" class="order-seqday" data-testid="ord-seq-day">{{ seqDay(o) }}</span>
                   <span class="order-tags">
                     <BrandTag :name="o.brand_name" :color="o.brand_color" />
                     <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
@@ -1290,6 +1291,7 @@ const guideCard = computed(() => {
 .order-state { width: 220px; min-width: 150px; }
 .order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .order-id .order-tags { margin-block-start: 4px; }
+.order-seqday { display: block; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
 .order-pending-addon { display: block; color: #8a5a12; margin-block-start: 4px; }
 .order-details { white-space: nowrap; }

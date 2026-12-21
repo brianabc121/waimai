@@ -7,8 +7,15 @@ export interface SeqOrder { day_seq?: number | null; seq_day?: string; seq_today
 // seqText is the number as staff read it: '' for none yet.
 export function seqText(o: SeqOrder | null | undefined): string {
   if (!o?.day_seq) return ''
-  const day = !o.seq_today && o.seq_day ? `${o.seq_day.slice(5)} ` : ''
-  return `${day}#${o.day_seq}`
+  const day = seqDay(o)
+  return `${day ? day + ' ' : ''}#${o.day_seq}`
+}
+
+// seqDay is the date ("12-18") of a number taken on another day: '' for
+// today's or none. The orders list writes it on a line of its own under the
+// number, small and grey (brian 2026-12-21).
+export function seqDay(o: SeqOrder | null | undefined): string {
+  return o?.day_seq && !o.seq_today && o.seq_day ? o.seq_day.slice(5) : ''
 }
 
 // seqMatch says whether a search for "23" or "#23" means this order's number:
