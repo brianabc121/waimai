@@ -284,12 +284,14 @@ const error = ref('')
 async function send(expected = round.expect ?? total.value, key = round.key) {
   if (busy.value || !count.value) return
   busy.value = true; error.value = ''
+  // the round as the waiter saw it: the desk's live refresh can bring this
+  // round into the bill before the answer comes, and count it a round too many
+  const no = roundNo.value
   try {
     const b = await post<Bill>(`/merchant/table-sessions/${props.bill.session_id}/batches`, {
       items: round.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags })),
       expected_total: expected, round_tags: round.tags, hand_tags: roundWritten.value, force_stock: !!round.force,
     }, { 'Idempotency-Key': key })
-    const no = roundNo.value
     reset()
     void loadStaffMemory() // what was written just now is a tap away next time
     changed.value = null; cartOpen.value = false

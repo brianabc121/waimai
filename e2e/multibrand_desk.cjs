@@ -7,8 +7,9 @@
 // The brand is named on the bar (kept in sight while the form scrolls), the
 // summary and the button. Picking 好吃党 keeps what was typed about the
 // customer, gives phone C's number there, takes 冰柠檬茶 out and says so; 盐酥
-// finds 香酥鸡块. A number with a brand's code (总店's code + 000001) moves the
-// page to that brand and finds its member; a phone no brand member has says the
+// finds 香酥鸡块. The member found is locked; its × starts a new order. A number
+// with a brand's code (总店's code + 000001) moves the page to that brand,
+// keeping the cart, and finds its member; a phone no brand member has says the
 // order makes one; the order is 江西小吃's own number.
 // Usage: BASE_URL=http://localhost:8080 node e2e/multibrand_desk.cjs   (needs seed data, OTP_DEV_ECHO)
 const { chromium } = require('playwright')
@@ -151,13 +152,20 @@ await pick.fill('')
 step('盐酥 finds 好吃党\'s 香酥鸡块 (盐酥鸡)')
 
 // ---- a number with a brand's code: that brand and its member ----
+// a member on the page is locked; the × beside it starts a new order
+// (docs/MANUAL_ORDER_DESIGN.md, 2026-12-21)
 const member = page.locator(tid('mo-member'))
+expect(await member.isEditable(), false, 'the member found by phone is locked')
+await page.click(tid('mo-clear-member'))
+expect(await page.locator(tid('mo-line')).count(), 0, 'the × starts a new order')
+await add('b1', '卤肉饭')
 await member.fill(`${MAIN}000001`)
 await member.press('Enter')
 await page.locator(`${tid('brand-' + main.id)}.on`).waitFor()
 await page.locator(`${tid('mo-found')}:has-text("李小姐")`).waitFor()
 expect(await member.inputValue(), '000001', '总店 000001')
 await page.locator(`${tid('mo-line')}:has-text("卤肉饭")`).first().waitFor()
+await page.click(tid('mo-clear-member'))
 await member.fill(`${HCD.toLowerCase()}000001-2`)
 await member.press('Enter')
 await page.locator(`${tid('brand-' + hcd.id)}.on`).waitFor()
@@ -166,7 +174,8 @@ await shot(page, 'mbd03-coded')
 step(`${MAIN}000001 moves to 总店 and finds 李小姐; ${HCD.toLowerCase()}000001-2 moves to 好吃党 and finds 王先生`)
 
 // ---- 江西小吃: a phone none of its members has, its own number ----
-await page.locator(`${tid('mo-found')} button`).click()
+await page.click(tid('mo-clear-member'))
+await add('b1', '卤肉饭')
 await page.fill(tid('mo-phone'), phoneD)
 await page.fill(tid('mo-name'), '赵先生')
 await page.click(tid('mo-src-wechat'))

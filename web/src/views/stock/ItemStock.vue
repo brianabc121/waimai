@@ -132,13 +132,13 @@ defineExpose({ save, settable })
     <template v-if="tab">
       <div v-if="hq" class="banner small hqlock" data-testid="item-stock-hq">🔒 {{ t('ls.us.' + hq) }}
         <template v-if="hq === 'recipe'"> {{ t(tab.enabled ? 'ls.us.recipe_on' : 'ls.us.recipe_off') }}</template></div>
-      <div class="kinds" role="radiogroup" data-testid="item-stock-mode">
+      <div class="kinds" role="radiogroup" :aria-label="t(service ? 'kc.us.svc_title' : 'kc.us.title')" data-testid="item-stock-mode">
         <button type="button" role="radio" :aria-checked="f.mode === ''" :class="{ on: f.mode === '' }" data-mode="none" :disabled="!modeOK('')" @click="f.mode = ''">{{ t('kc.us.none') }}</button>
         <button v-if="!service" type="button" role="radio" :aria-checked="f.mode === 'count'" :class="{ on: f.mode === 'count' }" data-mode="count" :disabled="!modeOK('count')" @click="f.mode = 'count'">{{ t(hq === 'none' || hq === 'recipe' ? 'ls.us.own' : 'kc.us.count') }}</button>
         <button type="button" role="radio" :aria-checked="f.mode === 'recipe'" :class="{ on: f.mode === 'recipe' }" data-mode="recipe" :disabled="!modeOK('recipe')"
           @click="f.mode = 'recipe'">{{ t(hq === 'recipe' ? 'ls.us.hq_recipe' : 'kc.us.recipe') }}</button>
       </div>
-      <div v-if="!tab.enabled && !hq" class="small muted">{{ t('kc.us.recipe_off') }}</div>
+      <div v-if="!tab.enabled && !hq" class="small muted stock-recipe-off">{{ t('kc.us.recipe_off') }}</div>
 
       <template v-if="f.mode === 'count'">
         <div class="small muted">{{ t('kc.us.count_hint') }}</div>
@@ -154,13 +154,13 @@ defineExpose({ save, settable })
           <div class="small" data-testid="item-stock-src-now">{{ t('kc.us.src_now', { q: qtyText(picked.qty, picked.unit) }) }}</div>
           <div v-if="!picked.stop" class="small warnline" data-testid="item-stock-src-nostop">{{ t('kc.us.src_nostop', { name: picked.name }) }}</div>
         </template>
-        <template v-else>
+        <div v-else class="stock-count-fields">
           <label class="field"><span>{{ t('kc.us.have') }}</span>
             <input v-model="f.have" type="number" min="0" step="1" data-testid="item-stock-have" @input="f.haveTouched = true" /></label>
           <label class="field"><span>{{ t('kc.us.refill') }}</span>
             <input v-model="f.refill" type="number" min="0" step="1" :placeholder="t('kc.us.refill_ph')" data-testid="item-stock-refill" />
             <small class="muted">{{ t('kc.us.refill_hint') }}</small></label>
-        </template>
+        </div>
       </template>
 
       <fieldset v-else-if="f.mode === 'recipe'" class="recipe" :disabled="!!hq">
@@ -217,6 +217,7 @@ defineExpose({ save, settable })
 <style scoped>
 .notes { margin-top: 14px; display: grid; gap: 8px; }
 .notes h3 { margin: 0; }
+.stock-count-fields { display: contents; }
 .kinds { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; justify-self: start; }
 .kinds button { border: 0; background: none; padding: 6px 14px; border-radius: 999px; font: inherit; cursor: pointer; color: var(--muted); }
 .kinds button.on { background: var(--brand); color: #fff; }

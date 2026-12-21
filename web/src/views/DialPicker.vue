@@ -74,7 +74,7 @@ function choose(r: Row) {
       <div class="sheet dp-sheet" role="dialog" :aria-label="t('dp.title')" data-testid="dial-sheet">
         <div class="sheet-head dp-head">
           <div class="row between"><b>{{ t('dp.title') }}</b><button type="button" class="dp-x" :aria-label="t('close')" @click="open = false">×</button></div>
-          <input ref="box" v-model="q" type="search" class="dp-q" :placeholder="t('dp.search')" data-testid="dial-search" />
+          <input ref="box" v-model="q" type="search" class="dp-q" autocomplete="off" :placeholder="t('dp.search')" data-testid="dial-search" />
         </div>
         <div class="sheet-body dp-body">
           <template v-if="found">

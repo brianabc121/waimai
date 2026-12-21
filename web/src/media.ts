@@ -45,6 +45,7 @@ extend({
   'pm.full': ['最多 {n} 个，请先删除一个。', 'At most {n}. Delete one first.'],
   'pm.uploading': ['正在上传…', 'Uploading…'],
   'im.upload': ['上传图片', 'Upload a picture'], 'im.change': ['换一张', 'Replace'], 'im.remove': ['移除', 'Remove'],
+  'im.set_cover': ['设为主图', 'Set as main image'],
   'im.crop_title': ['裁剪图片', 'Crop the picture'], 'im.or_link': ['或者填图片链接', 'or paste a picture link'],
   'im.dish': ['商品图片', 'Item picture'], 'im.dish_hint': ['正方形，上传时裁剪', 'Square; cropped when uploaded'],
   'im.more': ['更多商品图', 'More pictures'], 'im.more_hint': ['顾客点开商品时左右滑动查看', 'Customers swipe through them on the item page'],

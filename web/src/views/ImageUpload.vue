@@ -9,7 +9,7 @@ import MediaCropper, { type CropResult } from './MediaCropper.vue'
 import { cropUpload, PICTURE_TYPES } from './cropUpload'
 
 // base is the API prefix of the branch; ratio is width / height; width is the stored width in pixels.
-const props = defineProps<{ modelValue: string; base: string; ratio: number; width: number; label: string; hint?: string; testid?: string }>()
+const props = defineProps<{ modelValue: string; base: string; ratio: number; width: number; label: string; hint?: string; testid?: string; uploadOnly?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [v: string] }>()
 
 const picker = ref<HTMLInputElement | null>(null)
@@ -54,7 +54,7 @@ async function save(r: CropResult) {
           <button type="button" class="btn small" data-role="upload" @click="picker?.click()">{{ t(modelValue ? 'im.change' : 'im.upload') }}</button>
           <button v-if="modelValue" type="button" class="btn small" data-role="remove" @click="emit('update:modelValue', '')">{{ t('im.remove') }}</button>
         </div>
-        <input class="link" :value="modelValue" maxlength="500" :placeholder="t('im.or_link')" :aria-label="t('im.or_link')"
+        <input v-if="!uploadOnly" class="link" :value="modelValue" maxlength="500" :placeholder="t('im.or_link')" :aria-label="t('im.or_link')"
           @change="emit('update:modelValue', ($event.target as HTMLInputElement).value.trim())" />
       </div>
     </div>
