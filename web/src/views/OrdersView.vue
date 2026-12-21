@@ -51,6 +51,7 @@ import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, 
 import VoidSheet from './VoidSheet.vue'
 import RefundSheet from './RefundSheet.vue'
 import CreditSpend from './CreditSpend.vue'
+import { creditPending } from '../deskCredit'
 import OverpaidSheet from './OverpaidSheet.vue'
 import { methodText } from '../overpaid'
 import '../credit'
@@ -584,7 +585,7 @@ const detailActions = ref<HTMLDetailsElement | null>(null)
 const moneyLogOpen = ref(false)
 const moneyLogBox = ref<HTMLElement | null>(null)
 const detailOptions = computed(() => !!selected.value && (can('order.view') || canCancel(selected.value) ||
-  canAdjust(selected.value) || canRecordPay(selected.value) || canSpendCredit(selected.value)))
+  canAdjust(selected.value) || canRecordPay(selected.value)))
 // ---- the order details (docs/mockups/order-detail-screens) ----
 // a clock time in the store's time zone: "14:05"
 const hm = (iso: string | null | undefined, tz?: string) =>
@@ -841,6 +842,7 @@ const guideCard = computed(() => {
                     <span v-if="scope === 'active' && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
                     <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
                     <span v-if="o.aftersale" class="tag" :class="o.aftersale.status === 'open' ? 'bad' : ''" data-testid="aftersale-tag">{{ t('as.d.' + o.aftersale.status) }}</span>
+                    <span v-if="creditPending(o)" class="tag warn" data-testid="credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                     <span v-if="addons(o).length && o.service_type !== 'dine_in'" class="tag addon" data-testid="addon-tag">{{ t('ao.tag') }}<template v-if="addons(o).length > 1"> ×{{ addons(o).length }}</template></span>
                   </div>
                   <span v-if="pendingAddon(o)" class="order-pending-addon" data-testid="addon-pending-tag">
@@ -1116,6 +1118,10 @@ const guideCard = computed(() => {
                   · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
                 <div v-if="cashTakeLine(selected)" class="small detail-cash" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
                 <div v-if="tenderOf(selected).text" class="small detail-cash" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
+                <div v-if="creditPending(selected)" class="small credit-pending" data-testid="detail-credit-pending">{{ t('bf.pending', { s: money(selected.credit_wanted ?? 0, selected.currency) }) }}</div>
+                <!-- on the amounts while something is left to pay (docs/BALANCE_FIRST_DESIGN.md §4.6) -->
+                <button v-if="canSpendCredit(selected)" type="button" class="btn small credit-spend" data-testid="credit-spend-btn" @click="spending = true">
+                  {{ (selected.credit_paid ?? 0) > 0 ? t('bf.d.more', { s: money(selected.totals.total - (selected.credit_paid ?? 0), selected.currency) }) : t('sc.s.btn') }}</button>
               </div>
             </section>
           </div>
@@ -1167,7 +1173,6 @@ const guideCard = computed(() => {
                 @click="moneyLogOpen = !moneyLogOpen">{{ t('ml.btn') }}</button>
               <button v-if="canAdjust(selected)" type="button" class="btn link small" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('ck.edit_adj') }}</button>
               <button v-if="canRecordPay(selected)" type="button" class="btn link small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
-              <button v-if="canSpendCredit(selected)" type="button" class="btn link small" data-testid="credit-spend-btn" @click="spending = true">{{ t('sc.s.btn') }}</button>
               <button v-if="canCancel(selected) && can('order.cancel')" type="button" class="btn link small detail-cancel" data-testid="cancel-order" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
               <button v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
             </div>
@@ -1469,6 +1474,8 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-money :deep(.totals .sum td:last-child) { color: var(--detail-accent); font-size: 26px; font-weight: 850; letter-spacing: -.02em; }
 .detail-money .adjrow { margin-block-start: 6px; }
 .adjrow span:last-child { color: var(--detail-amber); text-align: end; }
+.credit-pending { color: #8a5a12; font-weight: 600; }
+.btn.credit-spend { justify-self: start; }
 .detail-pay { display: grid; gap: 4px; margin-block-start: 8px; padding: 7px 9px; border: 1px solid var(--detail-border); border-radius: 8px; background: #fff; color: #4b3f37; font-size: 12.5px; }
 .detail-pay-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .refunds { border-top: 1px dashed var(--line); padding-top: 8px; }

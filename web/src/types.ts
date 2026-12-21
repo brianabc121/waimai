@@ -437,6 +437,9 @@ export interface Order {
   voids?: OrderVoid[]; refunds?: OrderRefund[]; void_open?: boolean; refund_open?: boolean; refunded?: number
   // paid from the customer's store balance, and what is left to collect (docs/REFUND_BALANCE_DESIGN.md §5)
   credit_paid?: number; due?: number
+  // 余额待确认: the delivery desk placed it to be paid from the customer's
+  // balance once they read out the code sent before (docs/BALANCE_FIRST_DESIGN.md §4.6); staff pages only
+  credit_wanted?: number; credit_verify_id?: number
   // what session cards paid, of it their principal and their discount (BK6), and the tips on top (G8)
   pack_paid?: number; pack_principal_paid?: number; pack_discount_paid?: number; tips?: OrderTip[]
   // paid in advance beyond what it came to, what of it went back and what is still owed (docs/PRICING_CHECK.md P6);

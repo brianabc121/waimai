@@ -22,8 +22,9 @@ export interface BranchCredit {
   chain?: ChainWallet
 }
 
-export const requestCreditCode = (orderID: number, purpose: 'spend' | 'refund', phone = '') =>
-  post<CreditCodeSent>(`/merchant/orders/${orderID}/credit-code`, { purpose, phone })
+// guestID: a guest at the table who ordered from their phone (docs/BALANCE_FIRST_DESIGN.md §4.5)
+export const requestCreditCode = (orderID: number, purpose: 'spend' | 'refund', phone = '', guestID = 0) =>
+  post<CreditCodeSent>(`/merchant/orders/${orderID}/credit-code`, guestID ? { purpose, guest_id: guestID } : { purpose, phone })
 // Both buttons below move a balance: each try of one press sends the same
 // Idempotency-Key, so a retry after a lost answer finds the first one.
 export const spendCreditByCode = <T>(orderID: number, id: number, code: string, key: string) =>

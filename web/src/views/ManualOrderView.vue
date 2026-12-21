@@ -59,6 +59,8 @@ import { deliveryBrands, useBrandPick } from '../brands'
 import { brandMemberNo } from '../brandNo'
 import { keepGet, keepSet } from '../keep'
 import BrandSeg from './brands/BrandSeg.vue'
+import { balanceLine, creditPending, deskBalance, deskCreditCode, type DeskBalance } from '../deskCredit'
+import { creditErr } from '../credit'
 
 const PlaceDesk = defineAsyncComponent(() => import('./PlaceDesk.vue'))
 const router = useRouter()
@@ -1243,7 +1245,7 @@ const orderBody = () => ({
   scheduled_for: when.value || null, delivery_fee: service.value === 'delivery' ? feeOverride.value : null,
   note: orderNote.value, note_tag_ids: orderTags.value, staff_note: staffNote.value, accept: accept.value,
   adjust: adjust.value, pay: payChannel.value ? { type: 'online', channel_id: payChannel.value } : null,
-  force_stock: force.value, cash_tender: service.value === 'delivery' && !payChannel.value && tender.value ? tender.value : null,
+  force_stock: force.value, cash_tender: service.value === 'delivery' && !payChannel.value && tender.value && (collect.value ?? 0) > 0 ? tender.value : null,
 })
 
 // ---------- discount at checkout, paid online (docs/CHECKOUT_DISCOUNT_DESIGN.md §5, §6.2) ----------
@@ -1258,9 +1260,63 @@ const payChannel = ref(0)
 const tender = ref(0)
 const cashTable = ref<CashRule | null>(null)
 watch(() => store.value?.branch.id, async b => { if (b) cashTable.value = await cashRule(b) }, { immediate: true })
-const tenderKeys = computed(() => cashKeys(quote.value?.totals.total ?? 0, cashTable.value))
-// the amount grew past it: not said any more
-watch(() => quote.value?.totals.total ?? 0, d => { if (tender.value && tender.value < d) tender.value = 0 })
+const tenderKeys = computed(() => cashKeys(collect.value ?? 0, cashTable.value))
+
+// ---------- the store balance first (docs/BALANCE_FIRST_DESIGN.md §4.6, Q1, Q3) ----------
+// The number's balance shows under the member once it is a whole number (or
+// the member is found); with one, the balance pays first by default and the
+// rest at the door or counter. The customer's OK is the code texted to them
+// before the order exists; placed with it, the balance is taken in the same
+// step. Not yet read out: the order goes, marked 余额待确认.
+const phoneOk = ref(false)
+const bal = ref<DeskBalance | null>(null)
+const useBal = ref(false)
+const code = reactive({ id: 0, sentTo: '', digits: '', later: false, sending: false, error: '' })
+let balFor = '', balTimer = 0
+function resetCredit() {
+  bal.value = null; balFor = ''; useBal.value = false
+  Object.assign(code, { id: 0, sentTo: '', digits: '', later: false, sending: false, error: '' })
+}
+watch([() => f.phone, phoneOk, () => f.no], () => {
+  clearTimeout(balTimer)
+  const p = f.phone.trim()
+  if (p !== balFor && balFor) resetCredit()
+  if (appendId || !p || p === balFor || (!phoneOk.value && !f.no) || !can('order.handle', 'table.use', 'order.manual')) return
+  balTimer = window.setTimeout(async () => {
+    try {
+      const b = await deskBalance(bid, p)
+      if (f.phone.trim() !== p) return
+      bal.value = b; balFor = p
+      useBal.value = b.balance > 0 && !payChannel.value
+    } catch { /* no balance shown */ }
+  }, 400)
+})
+const creditOn = computed(() => useBal.value && !!bal.value && bal.value.balance > 0 && !appendId)
+// the pay list: -1 is the store balance first, then the rest at the door or counter
+const paySel = computed({
+  get: () => creditOn.value ? -1 : payChannel.value,
+  set: (v: number) => { useBal.value = v === -1; payChannel.value = v === -1 ? 0 : v },
+})
+// what the balance pays as the order is placed, and what is left to collect
+const creditUse = computed(() => creditOn.value && total.value != null ? Math.min(bal.value!.balance, total.value) : 0)
+const creditNow = computed(() => code.later ? 0 : creditUse.value)
+const collect = computed(() => total.value != null ? total.value - creditNow.value : null)
+async function sendCode() {
+  code.error = ''; code.sending = true
+  try {
+    const r = await deskCreditCode(bid, f.phone.trim())
+    code.id = r.id; code.sentTo = r.phone; code.digits = r.dev_code ?? ''
+    if (bal.value) bal.value = { ...bal.value, balance: r.balance, bonus: r.bonus ?? 0, chain: r.chain }
+  } catch (e) { code.error = creditErr(e) }
+  code.sending = false
+}
+// what placing the order says of the balance, or null when the code is missing
+function creditBody(): Record<string, unknown> | null {
+  if (!creditOn.value) return {}
+  if (code.later) return { credit_later: true, credit: code.id ? { id: code.id } : null }
+  if (!code.id || !/^\d{6}$/.test(code.digits)) return null
+  return { credit: { id: code.id, code: code.digits }, credit_expected: creditUse.value }
+}
 function openAdjust() {
   if (showIncompleteLine()) return
   if (can('checkout.discount') || approval.value) adjOpen.value = true
@@ -1437,6 +1493,7 @@ const codeOf = (id: number) => items.value.find(x => x.id === id)?.code ?? ''
 function doneTitle(o: Order): string { return t('vo.msg.head', { store: sender(), no: o.public_no }) }
 function message(o: Order, token?: string): string {
   const out = [t('vo.msg.total', { s: m(o.totals.total) })]
+  if (o.credit_paid) out.push(t('bf.mo.msg', { s: m(o.credit_paid), r: m(Math.max(0, o.totals.total - o.credit_paid)) }))
   if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: seqText(o) || o.public_no }))
   else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
   if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
@@ -1472,11 +1529,16 @@ async function draftPicture(): Promise<Blob> {
   return drawOrderPicture({
     ...picHead(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
     rows,
-    fees: q ? totalLines(q.totals, delivery, m, t, appliedPromoName.value) : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
+    fees: q ? [...totalLines(q.totals, delivery, m, t, appliedPromoName.value), ...creditLines(creditNow.value, collect.value ?? 0, delivery)]
+      : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
     total: { label: t('vo.total'), value: q ? m(q.totals.total) : '—' },
     pay: t(payChannel.value ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
     info,
   })
+}
+// the balance's lines under the amounts: what it paid, what is left to collect
+function creditLines(paid: number, left: number, delivery: boolean) {
+  return paid > 0 ? [{ label: t('bf.balance'), value: '−' + m(paid) }, { label: t(delivery ? 'bf.mo.rider' : 'bf.mo.counter'), value: m(left) }] : []
 }
 // whose picture it is: the store with its logo (a brand of several: its
 // name's first character in the circle), the columns
@@ -1504,7 +1566,9 @@ function placedPicture(o: Order, token: string): Promise<Blob> {
     ...picHead(), sub: `${t('vo.pic.done')} · ${stamp(new Date(o.created_at), o.timezone)}`, no: t('vo.pic.no', { no: o.public_no }),
     rows: o.items.filter(i => i.prep_status !== 'cancelled').map(i => ({ code: codeOf(i.item_id), name: giftMark(i.gift) + i.name, qty: i.qty, sum: m(i.line_total),
       opts: savedRows(i, rowWords()) })),
-    fees: totalLines(o.totals, delivery, m, t, pick(o.totals.promotion_name, o.totals.promotion_name_en)),
+    fees: [...totalLines(o.totals, delivery, m, t, pick(o.totals.promotion_name, o.totals.promotion_name_en)),
+      ...creditLines(o.credit_paid ?? 0, Math.max(0, o.totals.total - (o.credit_paid ?? 0)), delivery),
+      ...(creditPending(o) ? [{ label: t('bf.pending', { s: '' }).trim(), value: m(o.credit_wanted ?? 0) }] : [])],
     total: { label: t('vo.total'), value: m(o.totals.total) },
     pay: t(paid ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
     info,
@@ -1575,9 +1639,11 @@ async function place() {
 }
 async function placeNew(): Promise<void> {
   try {
-    // a discount or a payment taken now is checked against the amount the staff saw
-    if ((adjust.value || payChannel.value) && !await freshQuote()) return
-    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value!.total : null }
+    // a discount, a payment taken now or the balance is checked against the amount the staff saw
+    const credit = creditBody()
+    if (!credit) { code.error = t('bf.mo.need_code'); return }
+    if ((adjust.value || payChannel.value || creditOn.value) && !await freshQuote()) return
+    const body = { ...orderBody(), ...creditBody(), expected_total: adjust.value || payChannel.value || creditOn.value ? totals.value!.total : null }
     const r = await post<{ order: Order; member: StoreMember; access_token: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
@@ -1594,7 +1660,11 @@ async function placeNew(): Promise<void> {
     else if (await copy(text)) flash(t('vo.copied'))
   } catch (e) {
     if (forceAgain(e)) return placeNew()
-    error.value = errText(e)
+    if (e instanceof ApiError && e.code === 'CREDIT_CHANGED') {
+      error.value = t('bf.mo.changed', { s: m(Number(e.details?.credit ?? 0)) })
+      try { bal.value = await deskBalance(bid, balFor, true) } catch { /* as it was */ }
+    } else if (e instanceof ApiError && /^(CREDIT_|OTP_)/.test(e.code)) error.value = creditErr(e)
+    else error.value = errText(e)
   }
 }
 // something just sold out by its stock: sold anyway, asked once
@@ -1649,11 +1719,14 @@ function copyTell() {
     .then(how => flash(t(how === 'copied' ? 'vo.pic.copied_qr' : 'vo.pic.saved')))
     .catch(() => void copy(d.text).then(ok => ok && flash(t('vo.copied'))))
 }
+// what the rider collects grew past what the customer pays with: not said any more
+watch(() => collect.value ?? 0, d => { if (tender.value && tender.value < d) tender.value = 0 })
 function next() {
   done.value = null
   clearMember(true)
   when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
   adjust.value = null; payChannel.value = 0; tender.value = 0; approvedNote.value = ''
+  resetCredit()
   // An approval only applies to the previous customer's order.
   approval.value = ''
   quote.value = null; quoteError.value = ''; error.value = ''
@@ -1853,6 +1926,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <dt>{{ t('ck.staff_disc') }}</dt>
                 <dd class="summary-discount">−{{ m((totals.staff_discount ?? 0) + (totals.round_off ?? 0)) }}</dd>
               </div>
+              <template v-if="creditNow > 0">
+                <div data-testid="mo-sum-credit"><dt>{{ t('bf.balance') }}</dt><dd class="summary-discount">−{{ m(creditNow) }}</dd></div>
+                <div data-testid="mo-sum-collect"><dt>{{ t(service === 'delivery' ? 'bf.mo.rider' : 'bf.mo.counter') }}</dt><dd>{{ m(collect ?? 0) }}</dd></div>
+              </template>
+              <div v-else-if="creditOn && code.later && creditUse" data-testid="mo-sum-pending"><dt>{{ t('bf.pending', { s: '' }) }}</dt>
+                <dd>{{ m(creditUse) }}</dd></div>
             </dl>
             <dl class="summary-total">
               <dt>{{ t('vo.total') }}</dt>
@@ -1941,7 +2020,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
               <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
                 <PhoneInput ref="phoneBox" v-model="f.phone" class="mo-pinp" required :country="store?.branch.country_code || 'PH'" :first="store?.branch.country_code"
-                  :label="t('vo.phone')" testid="mo-phone" :input-attrs="{ autocomplete: 'off' }" /></div>
+                  :label="t('vo.phone')" testid="mo-phone" :input-attrs="{ autocomplete: 'off' }" @result="r => phoneOk = !!r && !r.error" /></div>
+              <div v-if="bal && bal.balance > 0 && !appendId" class="sec"><span class="k"></span>
+                <div class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div></div>
               <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
               <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" autocomplete="off" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
               <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
@@ -2060,15 +2141,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   <option v-for="s in store?.slots ?? []" :key="s" :value="s">{{ whenText(s, store?.branch.timezone) }}</option>
                 </select>
                 <span class="k auto">{{ t('vo.pay') }}</span>
-                <select v-model="payChannel" class="inp" data-testid="mo-pay" autocomplete="off">
+                <select v-model="paySel" class="inp" data-testid="mo-pay" autocomplete="off">
+                  <option v-if="bal && bal.balance > 0 && !appendId" :value="-1">{{ t(service === 'pickup' ? 'bf.mo.pay_first_store' : 'bf.mo.pay_first_cod') }}</option>
                   <option :value="0">{{ t(service === 'pickup' ? 'ck.pay_store' : 'ck.cod') }}</option>
                   <option v-for="c in payOpts?.channels ?? []" :key="c.id" :value="c.id">{{ t('ck.paid_online') }} · {{ channelName(c) }}</option>
                 </select>
               </div>
-              <div v-if="service === 'delivery' && !payChannel && quote" class="sec"><span class="k">{{ t('cc.tender_staff') }}</span>
+              <div v-if="creditOn" class="sec top" data-testid="mo-credit"><span class="k">{{ t('bf.mo.ok') }}</span>
+                <div class="grow credit-ok">
+                  <div class="row wrap">
+                    <button class="btn small" type="button" data-testid="mo-credit-send" :disabled="code.sending || code.later" @click="sendCode">{{ t(code.id ? 'sc.r.resend' : 'sc.r.send') }}</button>
+                    <input v-model="code.digits" class="inp credit-code" inputmode="numeric" maxlength="6" autocomplete="off" data-testid="mo-credit-code"
+                      :placeholder="t('sc.r.code')" :aria-label="t('sc.r.code')" :disabled="code.later" />
+                    <label class="small row"><input v-model="code.later" type="checkbox" autocomplete="off" data-testid="mo-credit-later" /> {{ t('bf.mo.later') }}</label>
+                  </div>
+                  <div v-if="code.sentTo" class="muted small" data-testid="mo-credit-sent">{{ t('sc.r.sent', { p: code.sentTo }) }}</div>
+                  <div v-if="code.error" class="red small" role="alert" data-testid="mo-credit-error">{{ code.error }}</div>
+                </div>
+              </div>
+              <div v-if="service === 'delivery' && !payChannel && quote && (collect ?? 0) > 0" class="sec"><span class="k">{{ t('cc.tender_staff') }}</span>
                 <select v-model.number="tender" class="inp" data-testid="mo-tender" autocomplete="off">
                   <option :value="0">{{ t('cc.none') }}</option>
-                  <option :value="quote.totals.total">{{ t('cc.exact', { s: m(quote.totals.total) }) }}</option>
+                  <option :value="collect">{{ t('cc.exact', { s: m(collect ?? 0) }) }}</option>
                   <option v-for="v in tenderKeys" :key="v" :value="v">{{ m(v) }}</option>
                 </select>
               </div>
@@ -2113,7 +2207,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <button v-if="appendId" class="btn primary confirm" data-testid="ao-place" :disabled="placing || !target?.addon?.open" @click="place">
             {{ placing ? t('vo.placing') : t('ao.m.confirm', { s: m(extra) }) }}</button>
           <button v-else class="btn primary confirm" data-testid="mo-place" :disabled="placing" @click="place">
-            {{ placing ? t('vo.placing') : brandName ? t('vo.confirm_brand', { brand: brandName, s: total != null ? m(total) : '—' }) : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
+            {{ placing ? t('vo.placing') : creditNow > 0 ? (collect ? t(service === 'delivery' ? 'bf.mo.confirm_rider' : 'bf.mo.confirm_counter', { s: m(collect) }) : t('bf.mo.confirm_paid'))
+              : brandName ? t('vo.confirm_brand', { brand: brandName, s: total != null ? m(total) : '—' }) : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
         </div>
       </section>
 
@@ -2467,6 +2562,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .pscroll::-webkit-scrollbar { display: none; }
 /* the brand stays in sight while the form scrolls under it */
 .brand-group { position: sticky; inset-block-start: 0; z-index: 4; background: var(--paper); }
+.balline { color: var(--brand-dark); font-weight: 600; }
+.credit-ok { display: grid; gap: 4px; min-width: 0; }
+.credit-ok .row.wrap { flex-wrap: wrap; gap: 8px; }
+.inp.credit-code { width: 9em; flex: none; letter-spacing: .12em; }
 .summary-brand dd { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
 .brand-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .form-group { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--form-pad); }
