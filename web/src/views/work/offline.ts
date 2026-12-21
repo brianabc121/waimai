@@ -30,6 +30,19 @@ export function overlay(tasks: Order[]): Order[] {
   return tasks.map(o => {
     let out = o
     for (const op of queue.ops) {
+      if (op.order !== o.id || !out.delivery) continue
+      const d = out.delivery
+      // the wait at the door starts when the phone said so; calls and
+      // messages are counted (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+      if (op.action === 'wait') {
+        if (!d.wait_started_at && (d.status === 'picked_up' || d.status === 'arrived'))
+          out = { ...out, fulfillment_status: 'arrived', delivery: { ...d, status: 'arrived', wait_started_at: op.at, wait_minutes: d.wait_for || 10 } }
+        continue
+      }
+      if (op.action === 'contact') {
+        out = op.body.kind === 'text' ? { ...out, delivery: { ...d, texts: (d.texts ?? 0) + 1 } } : { ...out, delivery: { ...d, calls: (d.calls ?? 0) + 1 } }
+        continue
+      }
       const next = after[op.action]
       if (op.order !== o.id || !next || !out.delivery || rank.indexOf(next[0]) <= rank.indexOf(out.delivery.status)) continue
       out = { ...out, fulfillment_status: next[1], delivery: { ...out.delivery, status: next[0] } }

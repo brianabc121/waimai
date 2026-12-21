@@ -596,7 +596,8 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 		t.Fatalf("assign: %v", up)
 	}
 
-	orderID, _ := f1.order(t, verifiedCustomer(t))
+	cust := verifiedCustomer(t)
+	orderID, token := f1.order(t, cust)
 	oid := fmt.Sprint(orderID)
 	o := cashier.want(200, "", "POST", "/merchant/orders/"+oid+"/accept", map[string]any{})
 	it := o["items"].([]any)[0].(map[string]any)
@@ -625,7 +626,38 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 	tail := o["order_no"].(string)[17:]
 	rider.want(422, "CHECK_WRONG", "POST", "/rider/tasks/"+taskID+"/pickup", map[string]any{"check_digits": fmt.Sprintf("%03d", (mustAtoi(t, tail)+1)%1000)})
 	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", map[string]any{"check_digits": tail})
-	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"reason": "nobody home"})
+	// cannot reach the customer: wait at the door first, count the calls (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+	rider.want(422, "VALIDATION", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"reason": "nobody home"})
+	rider.want(409, "WAIT_NOT_OVER", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"code": "unreachable"})
+	w := rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/wait", map[string]any{})
+	if d := w["delivery"].(map[string]any); d["wait_started_at"] == nil || d["wait_minutes"].(float64) != 10 {
+		t.Fatalf("waiting: %v", d)
+	}
+	w = rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/contact", map[string]any{"kind": "call"})
+	if w["delivery"].(map[string]any)["calls"].(float64) != 1 {
+		t.Fatalf("a call: %v", w["delivery"])
+	}
+	// the customer's page shows the wait, not who counts what
+	page := cust.want(200, "", "GET", "/customer/orders/"+token, nil)
+	if d := page["delivery"].(map[string]any); d["wait_minutes"].(float64) != 10 || d["calls"].(float64) != 0 || d["wait_for"].(float64) != 0 {
+		t.Fatalf("the customer's page: %v", d)
+	}
+	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"code": "address", "reason": "nobody home"})
+	page = cust.want(200, "", "GET", "/customer/orders/"+token, nil)
+	if d := page["delivery"].(map[string]any); d["fail_code"] != "address" || d["fail_reason"] != "" || page["fail_fault"] != nil {
+		t.Fatalf("the customer reads why, not the rider's words: %v %v", d, page["fail_fault"])
+	}
+	// "I am here, bring it again" (§4.2)
+	page = cust.want(200, "", "POST", "/customer/orders/"+token+"/redeliver", nil)
+	if page["redeliver_asked_at"] == nil {
+		t.Fatalf("asked: %v", page)
+	}
+	cust.want(429, "ASKED_ALREADY", "POST", "/customer/orders/"+token+"/redeliver", nil)
+	if o = cashier.want(200, "", "GET", "/merchant/orders/"+oid, nil); o["redeliver_asked_at"] == nil {
+		t.Fatalf("the store sees it: %v", o["redeliver_asked_at"])
+	}
+	cashier.want(200, "", "GET", "/merchant/orders/"+oid+"/fail-record", nil)
+	owner2.want(404, "NOT_FOUND", "GET", "/merchant/orders/"+oid+"/fail-record", nil)
 	kitchen.want(403, "FORBIDDEN", "POST", "/merchant/orders/"+oid+"/redeliver", map[string]any{"rider_id": f1.riderID})
 	owner2.want(404, "NOT_FOUND", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": "x"})
 	cashier.want(422, "VALIDATION", "POST", "/merchant/orders/"+oid+"/redeliver", map[string]any{"rider_id": f2.riderID})
@@ -634,7 +666,7 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 		t.Fatalf("redeliver: %v", o["fulfillment_status"])
 	}
 	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", map[string]any{"check_digits": tail})
-	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"reason": "wrong address"})
+	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/fail", map[string]any{"code": "address", "reason": "wrong address"})
 	cashier.want(422, "VALIDATION", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": " "})
 	o = cashier.want(200, "", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"reason": "customer unreachable"})
 	if o["acceptance_status"] != "cancelled" || o["payment_status"] != "unpaid" {

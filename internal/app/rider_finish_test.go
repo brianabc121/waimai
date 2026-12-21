@@ -138,7 +138,7 @@ func TestPricingSamplePSS10_FinishOneFailed(t *testing.T) {
 	f := newFinishTrip(t)
 	ctx, a := context.Background(), mapsOn()
 	orders := f.asDue()
-	orders[1] = app.BackOrder{OrderID: f.j.ID, Outcome: "failed", Reason: "联系不上"}
+	orders[1] = app.BackOrder{OrderID: f.j.ID, Outcome: "failed", Code: "unreachable", Reason: "联系不上"}
 	// what he is to hand in, as the sheet says: H 380.00 + 120.00, J only its 45.00 of change, K nothing
 	res, err := a.Finish(ctx, f.branchID, f.rider1, uniq("k"), app.FinishInput{Orders: orders, Counted: i64(54500)}, f.staff)
 	noErr(t, err)

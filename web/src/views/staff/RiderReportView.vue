@@ -14,6 +14,7 @@ import { km, signedKm, type Trip, tripState } from './trips'
 import './strings'
 import './report.css'
 import { tallyText, type StaffTally } from '../../rota'
+import { tripFailText } from '../../deliveryFail'
 import '../rota/strings'
 
 interface Line extends StaffTally { id: number; display_name: string; username: string; gone: boolean; shift_minutes: number; trips: number; orders: number
@@ -142,7 +143,7 @@ const dayText = (d: string) => `${d.slice(5)} ${t('weekday.' + weekday(d))}`
                 <td style="white-space:nowrap" data-col="back"><template v-if="x.returned_at">{{ clock(x.returned_at, tz) }}</template>
                   <span v-else class="tag" :class="x.status === 'done' ? 'warn' : 'brand'">{{ tripState(x) }}</span></td>
                 <td class="num">{{ took(x) }}</td>
-                <td><span v-for="o in x.orders" :key="o.order_id" class="stop" :class="o.outcome || 'pending'" :title="o.fail_reason"><i>{{ o.drop_seq ?? '·' }}</i>{{ o.public_no }}<template v-if="o.outcome === 'failed'"> {{ t('rr.failed') }}</template></span></td>
+                <td><span v-for="o in x.orders" :key="o.order_id" class="stop" :class="o.outcome || 'pending'" :title="tripFailText(o.fail_reason)"><i>{{ o.drop_seq ?? '·' }}</i>{{ o.public_no }}<template v-if="o.outcome === 'failed'"> {{ t('rr.failed') }}</template></span></td>
                 <td class="num" data-col="actual">{{ x.actual_m === null ? '—' : km(x.actual_m) }}<span v-if="x.gap_seconds" class="sub" :title="t('rr.gap_tip')"> *</span></td>
                 <td class="num" data-col="planned">{{ x.compare_m === null ? '—' : km(x.compare_m) }}</td>
                 <td class="num" data-col="over" :class="{ warnt: x.detour }">{{ x.over_m === null ? '—' : signedKm(x.over_m) }}</td>

@@ -292,7 +292,7 @@ func TestCashChangeEdges(t *testing.T) {
 	// a failed delivery takes a discount before it goes again; the new
 	// amount is the one collected on the second trip (LQ12)
 	o = g.readyAndOut(t, g.staffOrder(t, g.cbd(), 0, app.StaffLine{ItemID: g.set, Qty: 1}))
-	o, err = a.RiderFail(ctx, o.Delivery.ID, g.rider1, "nobody home")
+	o, err = a.RiderFail(ctx, o.Delivery.ID, g.rider1, app.FailInput{Code: "other", Reason: "nobody home"})
 	noErr(t, err)
 	if !o.AdjustOpen || !o.AdjustDeparted {
 		t.Fatalf("failed: open %v departed %v", o.AdjustOpen, o.AdjustDeparted)

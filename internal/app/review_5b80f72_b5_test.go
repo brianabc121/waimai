@@ -85,7 +85,7 @@ func TestReviewB5RedeliverPushAndReason(t *testing.T) {
 	o := s.packed(t, s.rider1)
 	_, err := checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
-	_, err = a.RiderFail(ctx, o.Delivery.ID, s.rider1, "nobody home")
+	_, err = a.RiderFail(ctx, o.Delivery.ID, s.rider1, app.FailInput{Code: "other", Reason: "nobody home"})
 	noErr(t, err)
 	trip1 := tripsOf(t, s.rider1)
 	pushes := func(rider int64) int {
@@ -100,7 +100,7 @@ func TestReviewB5RedeliverPushAndReason(t *testing.T) {
 	}
 	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider2)
 	noErr(t, err)
-	_, err = a.RiderFail(ctx, o.Delivery.ID, s.rider2, "wrong address")
+	_, err = a.RiderFail(ctx, o.Delivery.ID, s.rider2, app.FailInput{Code: "other", Reason: "wrong address"})
 	noErr(t, err)
 	reason := func(tripID int64) string {
 		d, err := a.TripDetail(ctx, s.branchID, tripID)

@@ -163,7 +163,7 @@ func (s *Server) undoHandoff(c *gin.Context) {
 
 func (s *Server) staffFail(c *gin.Context) {
 	s.orderCmd(c, pDispatchAct, func(id int64, in orderCommand) (*app.Order, error) {
-		return s.App.StaffFail(c, id, in.Reason, staffActor(c))
+		return s.App.StaffFail(c, id, app.FailInput{Code: in.Code, Reason: in.Reason}, staffActor(c))
 	})
 }
 

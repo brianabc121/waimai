@@ -387,7 +387,7 @@ func TestHandoffCheckCleared(t *testing.T) {
 	wantCode(t, err, "CHECK_REQUIRED")
 	o, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider2)
 	noErr(t, err)
-	o, err = a.RiderFail(ctx, o.Delivery.ID, s.rider2, "nobody home")
+	o, err = a.RiderFail(ctx, o.Delivery.ID, s.rider2, app.FailInput{Code: "other", Reason: "nobody home"})
 	noErr(t, err)
 	o, err = a.Redeliver(ctx, o.ID, s.rider2, s.staff)
 	noErr(t, err)

@@ -400,7 +400,7 @@ func TestPricingSampleGZS7_FailedThenAnotherArea(t *testing.T) {
 	g := newGZShop(t, &app.PromotionInput{Name: "满300减30", Kind: "amount_off", Threshold: 30000, Value: 3000})
 	ctx, a := context.Background(), mapsOn()
 	o := g.readyAndOut(t, g.staffOrder(t, g.cbd(), 0, app.StaffLine{ItemID: g.set, Qty: 1}))
-	o, err := a.RiderFail(ctx, o.Delivery.ID, g.rider1, "nobody home")
+	o, err := a.RiderFail(ctx, o.Delivery.ID, g.rider1, app.FailInput{Code: "other", Reason: "nobody home"})
 	noErr(t, err)
 	checked(t, "GZ-S7 failed", o.ID)
 	w, err := a.OrderEditWindow(ctx, o.ID)

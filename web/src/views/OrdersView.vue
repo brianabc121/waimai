@@ -59,6 +59,10 @@ import MoneyLog from './MoneyLog.vue'
 import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
+import FailAlarm from './FailAlarm.vue'
+import FailInfo from './FailInfo.vue'
+import FailRecordTag from './FailRecordTag.vue'
+import { codeText } from '../deliveryFail'
 import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
 import { lineTagRows, orderNoteText } from '../notes'
@@ -716,6 +720,8 @@ const guideCard = computed(() => {
           <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
       </header>
+      <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
+      <FailAlarm :orders="orders" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
       <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="orders[0]?.timezone"
         :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
       <div class="orders-toolbar">
@@ -806,6 +812,7 @@ const guideCard = computed(() => {
                   <span v-if="o.member_no" :class="{ 'order-subtext': o.customer_name }">{{ memberNo(o) }}</span>
                   <span v-if="o.contact_phone || o.customer_phone || o.customer_phone_raw" class="order-subtext">{{ shopPhone(o.contact_phone || o.customer_phone || o.customer_phone_raw) }}</span>
                   <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
+                  <FailRecordTag :record="o.fail_record" :order-id="o.id" :tz="o.timezone" />
                 </td>
                 <td>{{ o.delivery?.rider_name || '—' }}</td>
                 <td class="order-address">
@@ -904,7 +911,8 @@ const guideCard = computed(() => {
             <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
             <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
               <a v-if="selected.delivery.rider_phone" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a></div>
-            <div v-if="selected.delivery?.fail_reason" class="banner bad">{{ selected.delivery.fail_reason }}</div>
+            <div v-if="failed(selected)" class="banner warn"><FailInfo :o="selected" :now="now" /></div>
+            <div v-else-if="selected.delivery?.fail_reason || selected.delivery?.fail_code" class="banner bad">{{ codeText(selected.delivery.fail_code, selected.delivery.fail_reason) || selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
               <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>
               <div v-if="selected.aftersale.detail" style="white-space:pre-wrap">{{ selected.aftersale.detail }}</div>
@@ -989,6 +997,7 @@ const guideCard = computed(() => {
                   <b v-else-if="contactName(selected)">{{ contactName(selected) }}</b>
                   <a v-if="contactPhone(selected)" :href="telHref(contactPhone(selected))" data-testid="od-phone">{{ shopPhone(contactPhone(selected)) }}</a>
                   <span v-else-if="selected.customer_phone_raw" data-testid="od-phone-raw">{{ selected.customer_phone_raw }}</span>
+                  <FailRecordTag :record="selected.fail_record" :order-id="selected.id" :tz="selected.timezone" />
                 </div>
                 <div v-if="selected.contact_phone && selected.customer_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ shopPhone(selected.customer_phone) }}</div>
                 <div v-if="selected.member_no || selected.placed_by" class="detail-contact-meta small muted" :data-testid="selected.order_source ? 'by-staff' : undefined">

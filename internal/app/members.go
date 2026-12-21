@@ -66,6 +66,10 @@ type MemberStats struct {
 	Spent     int64      `json:"spent"`
 	LastAt    *time.Time `json:"last_at"`
 	Favorites []string   `json:"favorites"`
+	// Failed: the deliveries of the member or the phone that failed through
+	// their fault in the last 30 days, at every store of the merchant
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.6, Q9); nil none.
+	Failed *FailRecord `json:"failed,omitempty"`
 }
 
 // MemberInput is what staff fill in. No is the member number; 0 takes a new one.
@@ -315,7 +319,22 @@ func memberStats(ctx context.Context, q Querier, branchID int64, m *Member) (*Me
 		}
 		st.Favorites = append(st.Favorites, name)
 	}
-	return st, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	var merchantID int64
+	if err := q.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, branchID).Scan(&merchantID); err != nil {
+		return nil, err
+	}
+	failed, err := failRecordOf(ctx, q, merchantID, m.ID, m.Phone, 0)
+	if err != nil {
+		return nil, err
+	}
+	if failed.N > 0 {
+		st.Failed = failed
+	}
+	return st, nil
 }
 
 // SaveMember fills in a member's details: a temporary member becomes a

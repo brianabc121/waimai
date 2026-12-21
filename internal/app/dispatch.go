@@ -357,14 +357,12 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 
 // StaffFail reports, for the rider, that an order they carry cannot be
 // delivered (§8): their phone died, they called the store. It is what the
-// rider's own report does, by the person at the desk.
-func (a *App) StaffFail(ctx context.Context, orderID int64, reason string, actor Actor) (*Order, error) {
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		return nil, ErrValidation("reason is required")
-	}
-	if len([]rune(reason)) > 200 {
-		return nil, ErrValidation("the reason must be at most 200 characters")
+// rider's own report does, by the person at the desk, who does not wait at
+// the door nor take a photo (docs/DELIVERY_FAIL_DESIGN.md §4.1).
+func (a *App) StaffFail(ctx context.Context, orderID int64, in FailInput, actor Actor) (*Order, error) {
+	in.PhotoLater = false
+	if err := in.clean(); err != nil {
+		return nil, err
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if err := notDineIn(o); err != nil {
@@ -385,7 +383,7 @@ func (a *App) StaffFail(ctx context.Context, orderID int64, reason string, actor
 		if status != "picked_up" && status != "arrived" {
 			return ErrInvalidState("only an order a rider is carrying can be reported")
 		}
-		if err := failTx(ctx, tx, o, taskID, riderID, reason, actor); err != nil {
+		if err := a.failTx(ctx, tx, o, taskID, riderID, in, actor); err != nil {
 			return err
 		}
 		if err := a.pushRider(ctx, tx, riderID, o.ID, "failed_by_store"); err != nil {
@@ -393,25 +391,6 @@ func (a *App) StaffFail(ctx context.Context, orderID int64, reason string, actor
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 	})
-}
-
-// failTx records that the order the rider carries came back undelivered.
-func failTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID int64, reason string, actor Actor) error {
-	if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='failed', fail_reason=$2 WHERE id=$1`, taskID, reason); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='delivery_failed', version=version+1,
-		updated_at=now() WHERE id=$1`, o.ID); err != nil {
-		return err
-	}
-	if err := tripDrop(ctx, tx, o.ID, "failed", reason); err != nil {
-		return err
-	}
-	detail := map[string]any{"reason": reason}
-	if actor.Type != "rider" {
-		detail["rider_id"] = riderID
-	}
-	return audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.failed", detail)
 }
 
 // ---- the riders in turn (§7.2, Q5) ----
@@ -683,6 +662,11 @@ type DispatchBoard struct {
 	AtStore []int64 `json:"at_store"`
 	// TripMax: at most this many orders a trip before the desk warns.
 	TripMax int `json:"trip_max"`
+	// FailWait: how long riders wait at the door of a customer they cannot
+	// reach; FailRemind: how long a failed delivery waits before the desk
+	// is reminded (docs/DELIVERY_FAIL_DESIGN.md §6, Q2, Q6).
+	FailWait   int `json:"fail_wait"`
+	FailRemind int `json:"fail_remind"`
 	// HandoffCheck: the ticket is checked before a delivery leaves
 	// (docs/HANDOFF_CHECK_DESIGN.md Q2). CheckStuck: orders at the counter
 	// whose rider typed wrong digits 5 times in a row and not the right ones
@@ -854,12 +838,17 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if b.CheckStuck, b.Stopped, b.StoppedToday, err = boardChecks(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check,
+	// the customer's failed deliveries before (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+	if err := failRecords(ctx, a.DB, orders); err != nil {
+		return nil, err
+	}
+	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check, br.fail_wait_minutes, br.fail_remind_minutes,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in')::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.fulfillment_status = 'delivered'
 				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int
-		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.Pending, &b.DeliveredToday)
+		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.FailWait, &b.FailRemind,
+		&b.Pending, &b.DeliveredToday)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -901,14 +890,21 @@ type DispatchSettingsInput struct {
 	// HandoffCheck: the ticket is checked before a delivery leaves
 	// (docs/HANDOFF_CHECK_DESIGN.md Q2).
 	HandoffCheck *bool `json:"handoff_check"`
+	// FailWait and FailRemind: the wait at the door, 3–30 minutes, and the
+	// reminder of a failed delivery, 5–60 (docs/DELIVERY_FAIL_DESIGN.md §6).
+	FailWait   *int `json:"fail_wait"`
+	FailRemind *int `json:"fail_remind"`
 }
 
 // SetDispatchSettings sets what was said of them all at once: each is
 // checked before any is written, so a refusal leaves every one as it was
 // (review 4985cb9 C-2).
 func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in DispatchSettingsInput, actor Actor) error {
-	if in.TripMax == nil && in.BusyMinutes == nil && in.HandoffCheck == nil {
-		return ErrValidation("say trip_max, busy_minutes or handoff_check")
+	if in.TripMax == nil && in.BusyMinutes == nil && in.HandoffCheck == nil && in.FailWait == nil && in.FailRemind == nil {
+		return ErrValidation("say trip_max, busy_minutes, handoff_check, fail_wait or fail_remind")
+	}
+	if err := checkFailMinutes(in.FailWait, in.FailRemind); err != nil {
+		return err
 	}
 	if in.TripMax != nil {
 		if err := checkTripMax(*in.TripMax); err != nil {
@@ -928,6 +924,11 @@ func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in Dispat
 		}
 		if in.HandoffCheck != nil {
 			if err := setHandoffCheckTx(ctx, tx, branchID, *in.HandoffCheck, actor); err != nil {
+				return err
+			}
+		}
+		if in.FailWait != nil || in.FailRemind != nil {
+			if err := setFailMinutesTx(ctx, tx, branchID, in.FailWait, in.FailRemind, actor); err != nil {
 				return err
 			}
 		}

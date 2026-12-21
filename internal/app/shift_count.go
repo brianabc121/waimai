@@ -83,6 +83,9 @@ type ShiftCountSheet struct {
 	Timezone string            `json:"timezone"`
 	Currency string            `json:"currency"`
 	Shifts   []ShiftCountShift `json:"shifts"`
+	// Failed are the deliveries that failed and wait for the store now, to
+	// hand over with the shift (docs/DELIVERY_FAIL_DESIGN.md §4.3, Q6).
+	Failed []FailedOpen `json:"failed"`
 }
 
 // ShiftCountSheet lists a shift day's shifts with what each drawer should
@@ -93,6 +96,9 @@ func (a *App) ShiftCountSheet(ctx context.Context, branchID int64, day string) (
 		return nil, err
 	}
 	out := &ShiftCountSheet{Day: day, Timezone: b.Timezone, Currency: b.Currency, Shifts: []ShiftCountShift{}}
+	if out.Failed, err = failedOpen(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	if day == "" {
 		var d *string
 		if err := a.DB.QueryRow(ctx, `SELECT to_char(s.shift_day, 'YYYY-MM-DD') FROM work_shift_at($1, now()) s`, branchID).Scan(&d); err != nil {

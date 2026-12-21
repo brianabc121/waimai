@@ -8,6 +8,7 @@ import { money, t, toMinor } from '../i18n'
 import { session } from '../session'
 import { type ShiftCountSheet } from '../workShifts'
 import { clock, dayOf } from './staff/time'
+import { codeText } from '../deliveryFail'
 
 const props = defineProps<{ day?: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -78,6 +79,13 @@ async function save() {
             </div>
           </template>
         </div>
+        <!-- failed deliveries still waiting for the store: the next shift takes them over (docs/DELIVERY_FAIL_DESIGN.md §4.3, Q6) -->
+        <div v-if="sheet?.failed?.length" class="wc wc-failed" data-testid="wc-failed">
+          <b>{{ t('sb.d.shift_failed', { n: sheet.failed.length }) }}</b>
+          <span class="muted small">{{ t('sb.d.shift_hint') }}</span>
+          <router-link v-for="x in sheet.failed" :key="x.order_id" class="small wc-fl" :to="{ path: '/merchant/orders', query: { order: x.order_id } }" :data-failed="x.public_no">
+            <b>{{ x.public_no }}</b> · {{ codeText(x.code) || '—' }}<template v-if="x.failed_at"> · {{ stamp(x.failed_at) }}</template><template v-if="x.rider"> · {{ x.rider }}</template></router-link>
+        </div>
       </div>
     </div>
   </div>
@@ -86,5 +94,7 @@ async function save() {
 <style scoped>
 .wc { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
 .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.wc-failed { border-color: #f0c6c0; background: #fff6f4; }
+.wc-fl { color: inherit; }
 .kv { display: flex; justify-content: space-between; gap: 10px; }
 </style>

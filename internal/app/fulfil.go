@@ -21,10 +21,23 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*
 	// Dine-in bills live on the tables screen, not in the delivery/pickup
 	// desk; service orders on their own page (docs/ORDER_KIND_DESIGN.md §8).
 	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in'`
+	where := `o.branch_id=$1` + notDineIn + ` AND (` + active + `) ORDER BY o.created_at`
 	if scope == "history" {
-		return queryOrders(ctx, a.DB, `o.branch_id=$1`+notDineIn+` AND NOT (`+active+`) ORDER BY o.created_at DESC LIMIT 100`, branchID)
+		where = `o.branch_id=$1` + notDineIn + ` AND NOT (` + active + `) ORDER BY o.created_at DESC LIMIT 100`
 	}
-	return queryOrders(ctx, a.DB, `o.branch_id=$1`+notDineIn+` AND (`+active+`) ORDER BY o.created_at`, branchID)
+	orders, err := queryOrders(ctx, a.DB, where, branchID)
+	if err != nil {
+		return nil, err
+	}
+	// a customer whose deliveries failed through their fault before
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+	return orders, failRecords(ctx, a.DB, orders)
+}
+
+// FailRecords works out, for the store, each delivery's customer's failed
+// deliveries of the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6).
+func (a *App) FailRecords(ctx context.Context, orders ...*Order) error {
+	return failRecords(ctx, a.DB, orders)
 }
 
 // OrderBranch returns the branch an order belongs to, for permission checks.
@@ -883,10 +896,12 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 }
 
-func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason string) (*Order, error) {
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		return nil, ErrValidation("reason is required")
+// RiderFail is the rider's report that the order they carry cannot be
+// delivered (docs/DELIVERY_FAIL_DESIGN.md §4.1): "cannot reach" once the wait
+// at the door is over, it and "refused" with a photo at the door.
+func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, in FailInput) (*Order, error) {
+	if err := in.clean(); err != nil {
+		return nil, err
 	}
 	return a.riderCommand(ctx, taskID, riderID, func(tx pgx.Tx, o *lockedOrder, status string) error {
 		if status == "failed" {
@@ -895,7 +910,10 @@ func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason strin
 		if status != "picked_up" && status != "arrived" {
 			return ErrInvalidState("only an order you are carrying can be reported")
 		}
-		if err := failTx(ctx, tx, o, taskID, riderID, reason, Actor{Type: "rider", ID: riderID}); err != nil {
+		if err := riderFailCheck(ctx, tx, taskID, in); err != nil {
+			return err
+		}
+		if err := a.failTx(ctx, tx, o, taskID, riderID, in, Actor{Type: "rider", ID: riderID}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
@@ -1082,13 +1100,16 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		// a check of the ticket is the rider's who typed it before it left (§5.6)
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
 			status='assigned', fail_reason='', assigned_at=now(), picked_up_at=NULL, arrived_at=NULL, seen_at=NULL,
-			checked_at=NULL, checked_by=NULL
+			checked_at=NULL, checked_by=NULL, wait_started_at=NULL, wait_minutes=0, calls=0, texts=0, fail_code='',
+			failed_at=NULL, failed_by=NULL, photo_later=false
 			WHERE order_id=$1`,
 			o.ID, riderID); err != nil {
 			return err
 		}
+		// what the customer said ("bring it again") is answered (§4.2); whose
+		// fault it was stays with the order (§4.6)
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='awaiting_handoff', handed_off_at=NULL,
-			version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
+			redeliver_asked_at=NULL, version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
 		// the change of this delivery (PS8): the one who failed hands theirs
