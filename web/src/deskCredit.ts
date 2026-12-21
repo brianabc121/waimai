@@ -1,7 +1,8 @@
 // The customer's store balance at the staff's desks (docs/BALANCE_FIRST_DESIGN.md
 // §4.5, §4.6, §4.8; Q1, Q2, Q3, Q9): looked up by number (every look is in
 // the audit log), a code texted before the delivery desk places the order,
-// the guests at a table who ordered from their phone, and 余额待确认.
+// the guests at a table who ordered from their phone, and 余额待确认. 第三批:
+// the customer's pay code and their standing OK (§4.7, Q7, Q8).
 // Texts are [zh, en].
 import { get, post } from './api'
 import { extend, money, t } from './i18n'
@@ -10,7 +11,8 @@ import type { CreditCodeSent } from './credit'
 import type { Order } from './types'
 import './balanceFirst'
 
-export interface DeskBalance { phone: string; balance: number; bonus: number; chain?: ChainWallet }
+// auto_cap: the customer lets the store use the balance up to this an order without a code
+export interface DeskBalance { phone: string; balance: number; bonus: number; chain?: ChainWallet; auto_cap?: number }
 export interface DeskGuest extends DeskBalance { customer_id: number; paid: number }
 
 // a number is looked up once a minute on a page: each look is audited
@@ -26,6 +28,9 @@ export function deskBalance(branchID: number, phone: string, fresh = false): Pro
 }
 export const deskCreditCode = (branchID: number, phone: string) =>
   post<CreditCodeSent>(`/merchant/branches/${branchID}/credit-code`, { phone })
+// the staff turn off a customer's standing OK on their word (never turn it on)
+export const closeAuto = (branchID: number, phone: string) =>
+  post(`/merchant/branches/${branchID}/customer-auto/close`, { phone }).then(() => looked.clear())
 export const tableGuests = (sessionID: number) =>
   get<{ guests: DeskGuest[] }>(`/merchant/table-sessions/${sessionID}/credit-guests`).then(r => r.guests)
 
@@ -76,4 +81,21 @@ extend({
   'bf.d.ask': ['顾客 {phone} 有余额 {s}，这次不用余额？', 'Customer {phone} has {s} in their balance. Not use it this time?'],
   'bf.d.ask_no': ['这次不用，照常结账', 'Not this time, check out'],
   'bf.d.ask_yes': ['用余额', 'Use the balance'],
+  // how the customer agrees (第三批 §4.7, Q7, Q8)
+  'bf.how.code': ['发短信验证码', 'Text a code'],
+  'bf.how.pay': ['顾客出示付款码', 'The customer shows a pay code'],
+  'bf.how.auto': ['按顾客授权自动扣（每单最多 {s}）', "The customer's standing OK (up to {s} an order)"],
+  'bf.how.pay_ph': ['6 位付款码', '6-digit pay code'],
+  'bf.how.auto_short': ['按顾客授权自动扣', "The customer's standing OK"],
+  'bf.how.auto_try': ['顾客在手机上授权过“店员代我下单时自动用余额”的，不用填码，按顾客设的每单上限扣', 'If the customer turned on the standing OK on their phone, no code is needed: up to the limit an order they set'],
+  'bf.how.pay_hint': ['顾客打开“我的 → 店铺余额 → 付款码”，一分钟换一次', 'On their phone: Me → Store balance → Pay code. It changes every minute'],
+  'bf.how.auto_line': ['顾客已授权自动用余额，每单最多 {s}，不用填码', 'The customer lets the store use the balance up to {s} an order: no code needed'],
+  'bf.mo.need_pay': ['请填顾客手机上的 6 位付款码', "Enter the 6-digit pay code on the customer's phone"],
+  'bf.mo.no_consent': ['顾客已经关掉自动用余额：这单标了“余额待确认”，请发验证码或让顾客出示付款码', 'The customer turned off their standing OK: the order is marked balance to confirm. Text a code or ask for their pay code'],
+  'bf.auto.on': ['顾客授权自动用余额：每单最多 {s}', 'Standing OK from the customer: up to {s} an order'],
+  'bf.auto.close': ['帮顾客关掉', 'Turn it off for the customer'],
+  'bf.auto.close_ask': ['顾客要求关掉自动用余额吗？关掉以后用余额要验证码或付款码，只有顾客自己能再打开。', 'Did the customer ask to turn off their standing OK? After this the balance needs a code or a pay code, and only the customer can turn it on again.'],
+  'bf.auto.closed': ['已关掉自动用余额', 'Standing OK turned off'],
+  'bf.p.auto_max': ['顾客授权自动用余额，每单最高', "A customer's standing OK, at most an order"],
+  'bf.p.auto_max_hint': ['顾客可以授权店员代下单时不用验证码直接用余额，每单不超过这个数；填 0 本店不接受', 'Customers may let the staff use their balance on orders without a code, up to this an order; 0: this store takes none'],
 })

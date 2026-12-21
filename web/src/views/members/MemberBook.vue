@@ -10,7 +10,7 @@ import { latest } from '../../retry'
 import { has, money, t } from '../../i18n'
 import { shopPhone } from '../../phoneText'
 import { can, session, sellsServices } from '../../session'
-import { balanceLine, deskBalance, type DeskBalance } from '../../deskCredit'
+import { balanceLine, closeAuto, deskBalance, type DeskBalance } from '../../deskCredit'
 import MemberServiceBox from './MemberServiceBox.vue'
 import OxPager from '../OxPager.vue'
 import '../../officeStrings'
@@ -136,7 +136,7 @@ const open = reactive({ m: null as Member | null, orders: [] as MemberOrder[], t
 async function show(m: Member) {
   const mine = memberTurn.next()
   ordersTurn.next() // the last member's orders on their way are not this one's
-  Object.assign(open, { m, orders: [], total: 0, page: 1, error: '', bal: null })
+  Object.assign(open, { m, orders: [], total: 0, page: 1, error: '', bal: null }); flashAuto.value = ''
   try {
     const one = await get<Member>(memberPath(m))
     if (!mine()) return
@@ -147,6 +147,17 @@ async function show(m: Member) {
     await loadOrders()
   } catch (e) { if (mine()) open.error = errText(e) }
 }
+// the staff turn off a customer's standing OK on their word (第三批 Q8: never turn it on)
+async function stopAuto() {
+  const one = open.m
+  if (!one?.phone || !session.branchId || !confirm(t('bf.auto.close_ask'))) return
+  try {
+    await closeAuto(session.branchId, one.phone)
+    if (open.bal) open.bal = { ...open.bal, auto_cap: 0 }
+    flashAuto.value = t('bf.auto.closed')
+  } catch (e) { open.error = errText(e) }
+}
+const flashAuto = ref('')
 async function loadOrders() {
   if (!open.m) return
   const mine = ordersTurn.next()
@@ -339,6 +350,9 @@ async function save() {
           </template>
 
           <p v-if="open.bal && open.bal.balance > 0" class="small mb-bal" data-testid="member-balance">{{ balanceLine(open.bal, open.m.currency) }}</p>
+          <p v-if="open.bal?.auto_cap" class="small mb-bal" data-testid="member-auto">{{ t('bf.auto.on', { s: money(open.bal.auto_cap, open.m.currency) }) }}
+            <button type="button" class="lnk small" data-testid="member-auto-close" @click="stopAuto">{{ t('bf.auto.close') }}</button></p>
+          <p v-else-if="flashAuto" class="small muted" data-testid="member-auto-closed">{{ flashAuto }}</p>
 
           <MemberServiceBox v-if="!admin && sellsServices()" :key="open.m.id" :no="open.m.no" :brand="open.m.brand_id || brandPick" :currency="open.m.currency" />
 

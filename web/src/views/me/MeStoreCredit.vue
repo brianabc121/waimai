@@ -15,6 +15,7 @@ import { myPacks, usesText, type CustomerPack } from '../../packs'
 import { dayOf } from '../staff/time'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
+import BalanceConsent from './BalanceConsent.vue'
 import '../../hqWallet'
 import { dateTime, describe, me, myStoreCreditEntries, myStoreCredits, type StoreCredit } from './me'
 
@@ -129,6 +130,7 @@ function pick(k: 'cash' | 'bonus') {
             <router-link class="use alt" :to="offersPath(current.slug)" data-testid="credit-topup">{{ t('sv.c.go') }}</router-link>
           </div>
         </div>
+        <BalanceConsent v-if="current && !current.frozen && !current.closed" :bid="branchID" :currency="current.currency" />
         <div class="card rules" data-testid="credit-note">
           <h3>{{ t('sb.how') }}</h3>
           <dl>

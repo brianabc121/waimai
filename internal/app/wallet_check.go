@@ -131,8 +131,9 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 // (docs/BALANCE_FIRST_DESIGN.md §8.1): one customer's balance pays it, the
 // one the order names (W58), and what a customer paid on their own took
 // only their own balance, at a table only while it was open and they were
-// its guest (W57); what the staff paid from it, the customer gave their code
-// for (W55).
+// its guest (W57); what the staff paid from it, the customer gave their code,
+// their pay code or their standing yes for (W55), and what the staff took
+// under a standing yes stayed under its cap and was told (W56).
 func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
@@ -191,8 +192,9 @@ func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
 	}
 	// W55 a balance paid on the staff's say has the customer's word for it:
 	// a code texted to the number of the customer whose balance it took,
-	// for this order (or the store, sent before it existed), used in the five
-	// minutes before (docs/BALANCE_FIRST_DESIGN.md §8.1)
+	// for this order (or the store, sent before it existed), the customer's
+	// own pay code given for this order, or their standing yes used on it,
+	// in the five minutes before (docs/BALANCE_FIRST_DESIGN.md §8.1)
 	var unasked int
 	if err := q.QueryRow(ctx, `SELECT count(DISTINCT j.id) FROM wallet_journals j
 		JOIN wallet_postings p ON p.journal_id = j.id AND p.amount < 0
@@ -201,11 +203,46 @@ func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
 		WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type IS DISTINCT FROM 'customer'
 			AND NOT EXISTS (SELECT 1 FROM wallet_verifications v WHERE v.order_id = j.order_id
 				AND v.purpose IN ('spend', 'desk_spend') AND v.phone = c.phone
-				AND v.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)`, orderID).Scan(&unasked); err != nil {
+				AND v.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)
+			AND NOT EXISTS (SELECT 1 FROM wallet_pay_codes k WHERE k.order_id = j.order_id AND k.customer_id = c.id
+				AND k.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)
+			AND NOT EXISTS (SELECT 1 FROM wallet_auto_uses u WHERE u.order_id = j.order_id AND u.customer_id = c.id
+				AND u.created_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)`, orderID).Scan(&unasked); err != nil {
 		return append(bad, "W55 read: "+err.Error())
 	}
 	if unasked > 0 {
 		fail("W55 %d payments from a customer's balance on the staff's say without the customer's code", unasked)
+	}
+	// W56 what the staff took under a customer's standing yes: no more an
+	// order than the cap it was under, only while it was open and the
+	// customer's own, told to the customer, and in the books to the cent
+	// (journals of the same moment, of that customer)
+	var over, closedOrNot, untold, unbooked int
+	if err := q.QueryRow(ctx, `SELECT
+			count(*) FILTER (WHERE x.run > x.cap),
+			count(*) FILTER (WHERE x.created_at < a.opened_at OR a.closed_at IS NOT NULL AND x.created_at >= a.closed_at
+				OR a.customer_id <> x.customer_id),
+			count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM customer_messages m WHERE m.id = x.message_id
+				AND m.customer_id = x.customer_id AND m.msg_key = 'store_credit_spent')),
+			count(*) FILTER (WHERE x.amount IS DISTINCT FROM (SELECT -sum(p.amount) FROM wallet_journals j
+				JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE j.order_id = x.order_id AND j.kind IN ('spend', 'stored_spend') AND j.created_at = x.created_at
+					AND j.actor_type IS DISTINCT FROM 'customer' AND w.customer_id = x.customer_id))
+		FROM (SELECT u.*, sum(u.amount) OVER (ORDER BY u.id) AS run FROM wallet_auto_uses u WHERE u.order_id = $1) x
+		JOIN wallet_auto_spend a ON a.id = x.auto_id`, orderID).Scan(&over, &closedOrNot, &untold, &unbooked); err != nil {
+		return append(bad, "W56 read: "+err.Error())
+	}
+	if over > 0 {
+		fail("W56 %d uses of a standing yes over the cap the order was under", over)
+	}
+	if closedOrNot > 0 {
+		fail("W56 %d uses of a standing yes not open then or not the customer's", closedOrNot)
+	}
+	if untold > 0 {
+		fail("W56 %d uses of a standing yes the customer was not told of", untold)
+	}
+	if unbooked > 0 {
+		fail("W56 %d uses of a standing yes not the same as the books", unbooked)
 	}
 	return bad
 }

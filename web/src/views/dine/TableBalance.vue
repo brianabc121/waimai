@@ -3,8 +3,9 @@
 // Q1, Q2, Q9): the guests who ordered from their phone signed in, with
 // their store balance, and a number the cashier looks up (each look is in
 // the audit log). With a balance and something to pay, paying from it is
-// the first button; the customer agrees on their phone (a guest) or with a
-// texted code. known is the customer the panel asks about once before
+// the first button; the customer agrees on their phone (a guest), with the
+// pay code on their phone, their standing OK (a number looked up that has
+// one) or a texted code (第三批 §4.7). known is the customer the panel asks about once before
 // checking out without the balance (Q9).
 import { computed, ref, watch } from 'vue'
 import { money, t } from '../../i18n'
@@ -15,7 +16,7 @@ import { balanceLine, deskBalance, tableGuests, type DeskBalance, type DeskGuest
 import type { Order } from '../../types'
 import PhoneInput from '../PhoneInput.vue'
 
-export interface BalanceAsk { guest?: DeskGuest; phone?: string; masked: string; balance: number }
+export interface BalanceAsk { guest?: DeskGuest; phone?: string; masked: string; balance: number; autoCap?: number; how?: 'code' | 'pay' | 'auto' }
 
 const props = defineProps<{ order: Order; sessionId: number; currency: string; due: number }>()
 const emit = defineEmits<{ spend: [who: BalanceAsk] }>()
@@ -58,16 +59,21 @@ const known = computed<BalanceAsk | null>(() => {
   const g = guests.value.find(x => x.balance > 0 && (!payer.value || payer.value === x.customer_id))
   if (g) return { guest: g, masked: g.phone, balance: g.balance }
   const l = looked.value
-  return l && l.balance > 0 ? { phone: l.typed, masked: l.phone, balance: l.balance } : null
+  return l && l.balance > 0 ? { phone: l.typed, masked: l.phone, balance: l.balance, autoCap: l.auto_cap } : null
 })
 
-// how the customer agrees: on their phone (a guest signed in at the table), or a texted code
+// how the customer agrees: on their phone (a guest signed in at the table),
+// their pay code, their standing OK, or a texted code
 const asking = ref<BalanceAsk | null>(null)
 const onPhone = ref(false)
 function start(who: BalanceAsk) {
   onPhone.value = false
-  if (who.guest) asking.value = who
-  else emit('spend', who)
+  asking.value = who
+}
+function go(how: 'code' | 'pay' | 'auto') {
+  const who = asking.value
+  asking.value = null
+  if (who) emit('spend', { ...who, how })
 }
 watch(() => props.due, d => { if (d <= 0) asking.value = null })
 defineExpose({ known, start })
@@ -92,14 +98,16 @@ defineExpose({ known, start })
     <div v-if="looked && looked.balance > 0" class="tb-row" data-testid="dd-balance-looked">
       <div class="tb-who"><span>{{ t('bf.d.looked', { phone: looked.phone }) }}</span><small>{{ balanceLine(looked, currency) }}</small></div>
       <button v-if="payable(looked)" type="button" class="tb-go" data-testid="dd-balance-pay-looked"
-        @click="start({ phone: looked.typed, masked: looked.phone, balance: looked.balance })">{{ payText(looked) }}</button>
+        @click="start({ phone: looked.typed, masked: looked.phone, balance: looked.balance, autoCap: looked.auto_cap })">{{ payText(looked) }}</button>
     </div>
     <div v-if="lookErr" class="small muted" role="status">{{ lookErr }}</div>
     <div v-if="asking" class="tb-how" data-testid="dd-balance-how">
       <small>{{ t('bf.d.how') }}</small>
       <div class="tb-how-btns">
-        <button type="button" class="tb-ghost" :class="{ on: onPhone }" data-testid="dd-balance-on-phone" @click="onPhone = true">{{ t('bf.d.on_phone') }}</button>
-        <button type="button" class="tb-ghost" data-testid="dd-balance-sms" @click="emit('spend', asking); asking = null">{{ t('bf.d.by_sms') }}</button>
+        <button v-if="asking.guest" type="button" class="tb-ghost" :class="{ on: onPhone }" data-testid="dd-balance-on-phone" @click="onPhone = true">{{ t('bf.d.on_phone') }}</button>
+        <button type="button" class="tb-ghost" data-testid="dd-balance-paycode" @click="go('pay')">{{ t('bf.how.pay') }}</button>
+        <button v-if="asking.autoCap" type="button" class="tb-ghost" data-testid="dd-balance-auto" @click="go('auto')">{{ t('bf.how.auto', { s: m(asking.autoCap) }) }}</button>
+        <button type="button" class="tb-ghost" data-testid="dd-balance-sms" @click="go('code')">{{ t('bf.d.by_sms') }}</button>
       </div>
       <div v-if="onPhone" class="small" data-testid="dd-balance-on-phone-hint">{{ t('bf.d.on_phone_hint') }}</div>
     </div>

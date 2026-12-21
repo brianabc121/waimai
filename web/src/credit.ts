@@ -17,7 +17,7 @@ export interface CreditHolder { customer_id: number; phone: string; balance: num
 export interface CreditAlert { kind: 'customer_often' | 'quick_refund' | 'staff_often'; phone?: string; by?: string; public_no?: string; order_id?: number; count?: number; amount?: number }
 export interface BranchCredit {
   currency: string; from: string; to: string; owed: number; customers: number; in: number; used: number; revoked: number
-  holders: CreditHolder[]; entries: CreditEntry[]; alerts: CreditAlert[]; approve_over: number; daily_limit: number
+  holders: CreditHolder[]; entries: CreditEntry[]; alerts: CreditAlert[]; approve_over: number; daily_limit: number; auto_max?: number
   // the chain's shared wallet the balances are in (docs/CHAIN_DESIGN.md §9.2)
   chain?: ChainWallet
 }
@@ -28,13 +28,17 @@ export const requestCreditCode = (orderID: number, purpose: 'spend' | 'refund', 
 // Both buttons below move a balance: each try of one press sends the same
 // Idempotency-Key, so a retry after a lost answer finds the first one.
 export const spendCreditByCode = <T>(orderID: number, id: number, code: string, key: string) =>
-  post<T>(`/merchant/orders/${orderID}/credit`, { id, code }, { 'Idempotency-Key': key })
+  spendCredit<T>(orderID, { id, code }, key)
+// the customer's say-so: a texted code { id, code }, their pay code
+// { pay_code, phone | guest_id }, or their standing OK { auto: true, phone | guest_id }
+export const spendCredit = <T>(orderID: number, body: Record<string, unknown>, key: string) =>
+  post<T>(`/merchant/orders/${orderID}/credit`, body, { 'Idempotency-Key': key })
 export const branchCredit = (branchID: number, q: Record<string, string | number> = {}) => {
   const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => [k, String(v)])).toString()
   return get<BranchCredit>(`/merchant/branches/${branchID}/credit${qs ? '?' + qs : ''}`)
 }
-export const saveCreditLimits = (branchID: number, approveOver: number, dailyLimit: number) =>
-  put(`/merchant/branches/${branchID}/credit-limits`, { approve_over: approveOver, daily_limit: dailyLimit })
+export const saveCreditLimits = (branchID: number, approveOver: number, dailyLimit: number, autoMax?: number) =>
+  put(`/merchant/branches/${branchID}/credit-limits`, { approve_over: approveOver, daily_limit: dailyLimit, auto_max: autoMax ?? null })
 export const revokeCredit = (refundID: number, key: string) => post(`/merchant/refunds/${refundID}/revoke-credit`, {}, { 'Idempotency-Key': key })
 
 // limitText is a limit the server sent back (in hundredths) as money, e.g. ₱500 (J15).
@@ -107,6 +111,11 @@ extend({
   'sc.err.CREDIT_OWED': ['还有顾客的店铺余额没结清', 'Customers still hold store balances here'],
   'sc.err.CREDIT_AT_DOOR': ['骑手已经在门口收过钱了，差的钱请到核款页处理', 'The rider already collected at the door: settle the rest on the cash page'],
   'sc.err.OTP_INVALID': ['验证码不对或已过期', 'The code is wrong or has expired'],
+  'sc.err.PAY_CODE_LOCKED': ['付款码输错太多次，请 10 分钟后再试，或改用短信验证码', 'Too many wrong pay codes: try again in 10 minutes, or text a code'],
+  'sc.err.CREDIT_NO_CONSENT': ['顾客没有授权自动用余额，请发验证码或让顾客出示付款码', "The customer hasn't given a standing OK: text a code or ask for their pay code"],
+  'sc.err.CREDIT_AUTO_USED': ['这单已经扣到顾客授权的上限，剩下的请发验证码或让顾客出示付款码', "This order already used the customer's standing OK up to its limit: text a code or ask for their pay code for the rest"],
+  'sc.err.AUTO_OVER_MAX': ['超过本店允许的每单最高 {amt}', "Over this store's highest, {amt} an order"],
+  'sc.err.AUTO_OFF_AT_STORE': ['这家店不接受自动用余额', "This store doesn't take a standing OK"],
   'sc.err.OTP_WAIT': ['请稍等一分钟再发', 'Wait a minute before sending another'],
   'sc.err.OTP_DAILY_LIMIT': ['这张单今天发的验证码太多了', 'Too many codes for this order today'],
   'sc.err.SMS_FAILED': ['短信没发出去，请稍后再试', 'The text could not be sent. Try again later.'],

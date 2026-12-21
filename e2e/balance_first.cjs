@@ -10,6 +10,10 @@
 // order's balance button takes the code sent before (none sent again) and
 // it is paid; at another table the cashier looks the number up and is asked
 // once before checking out without the balance.
+// 第三批（§4.7, Q7, Q8）: on their balance page the customer lets the store
+// use it without a code up to ₱100 an order; the delivery desk sees it and
+// the order takes ₱100 with no code; then the customer shows a pay code and
+// the desk types it in to pay the next order; the page lists the use.
 // Usage: BASE_URL=http://localhost:8080 node e2e/balance_first.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -274,6 +278,61 @@ await pad.click(tid('dd-balance-ask-no'))
 await pad.waitForSelector(tid('dd-closed'))
 await pad.click(tid('dd-done'))
 step(`table ${t2.name}: the cashier looked the number up, was asked once and checked out in cash`)
+
+// ---- 第三批: the standing OK and the pay code (§4.7, Q7, Q8) ----
+await cust.goto(BASE + '/me/store-credit/1')
+await cust.waitForSelector(tid('credit-auto'))
+await cust.fill(tid('credit-auto-cap'), '100')
+await cust.click(tid('credit-auto-on'))
+await cust.waitForSelector(tid('credit-auto-state'))
+await expectText(cust.locator(tid('credit-auto-state')), /已打开.*₱100/, 'the standing OK')
+async function deskOrder() {
+  await owner.goto(BASE + '/merchant/order/delivery')
+  await owner.waitForSelector(tid('mo-pick'))
+  await owner.click(tid('mo-pickup'))
+  await owner.fill(tid('mo-phone'), local9)
+  await owner.click(tid('mo-src-wechat'))
+  await owner.waitForSelector(tid('mo-balance'))
+  await owner.fill(tid('mo-pick'), 'b1')
+  await owner.waitForSelector(`${tid('mo-pick-drop')} .it.on:has-text("卤肉饭")`)
+  await owner.locator(tid('mo-pick')).press('Enter')
+  await owner.waitForFunction(() => /₱/.test(document.querySelector('[data-testid=mo-total]')?.textContent || ''))
+  await owner.waitForSelector(tid('mo-sum-credit'))
+}
+async function placeDesk() {
+  await owner.click(tid('mo-place'))
+  await owner.waitForSelector(tid('mo-done'))
+  const no = (await owner.locator(`${tid('mo-done')} h2`).innerText()).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
+  await owner.click(tid('mo-next'))
+  return (await api(owner, 'GET', '/merchant/branches/1/orders?scope=active')).orders.find(o => o.public_no === no)
+}
+await deskOrder()
+await owner.waitForSelector(tid('mo-credit-auto'))
+expect(await owner.locator(tid('mo-credit-how')).inputValue() === 'auto', 'the standing OK chosen by default')
+await expectText(owner.locator(tid('mo-credit-auto')), /每单最多\s*₱100/, 'the standing OK at the desk')
+await expectText(owner.locator(tid('mo-sum-credit')), /−₱100/, 'it pays ₱100')
+await shot(owner, 'bf07-desk-standing-ok')
+const autoPaid = await placeDesk()
+expect(autoPaid && autoPaid.credit_paid === 10000, 'the standing OK paid ₱100: ' + (autoPaid && autoPaid.credit_paid))
+step(`the delivery desk used the customer's standing OK: ₱100 of order ${autoPaid.public_no}, no code`)
+
+// the pay code: shown on the phone, typed at the desk
+await cust.goto(BASE + '/me/store-credit/1')
+await cust.click(tid('credit-paycode-show'))
+await cust.waitForSelector(tid('credit-paycode-digits'))
+const payCode = (await cust.locator(tid('credit-paycode-digits')).innerText()).replace(/\D/g, '')
+expect(/^\d{6}$/.test(payCode), 'the pay code: ' + payCode)
+await shot(cust, 'bf08-customer-pay-code')
+await deskOrder()
+await owner.selectOption(tid('mo-credit-how'), 'pay')
+await owner.fill(tid('mo-credit-paycode'), payCode)
+const payTotal = Math.round(Number((await owner.locator(tid('mo-total')).innerText()).replace(/[^\d.]/g, '')) * 100)
+const byCode = await placeDesk()
+expect(byCode && byCode.credit_paid === payTotal, `the pay code paid ${byCode && byCode.credit_paid}, want ${payTotal}`)
+await cust.reload()
+await cust.waitForSelector(tid('credit-auto-use'))
+await expectText(cust.locator(tid('credit-auto-use')).first(), new RegExp(autoPaid.public_no + '.*−₱100'), 'the use listed')
+step(`the customer's pay code paid order ${byCode.public_no}; their page lists the ₱100 taken without a code`)
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()

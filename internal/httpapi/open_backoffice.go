@@ -163,6 +163,7 @@ var keyMoneyRoutes = map[string]bool{
 	"GET /api/v1/merchant/branches/:bid/customer-balance":                  true,
 	"POST /api/v1/merchant/branches/:bid/credit-code":                      true,
 	"GET /api/v1/merchant/table-sessions/:id/credit-guests":                true,
+	"POST /api/v1/merchant/branches/:bid/customer-auto/close":              true,
 	"POST /api/v1/merchant/order-items/:id/void":                           true,
 	"POST /api/v1/merchant/order-items/:id/void-quote":                     true,
 	"POST /api/v1/merchant/bill-items/:id/:action":                         true,

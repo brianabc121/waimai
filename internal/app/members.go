@@ -453,7 +453,12 @@ type StaffOrderInput struct {
 	// docs/BALANCE_FIRST_DESIGN.md §4.6): as much as the balance holds, up to
 	// the total; the rest is paid at the door or counter, so what the rider
 	// collects is right from the start. CreditExpected is what the staff saw
-	// it would pay. Not with Pay.
+	// it would pay. Not with Pay. The say-so is a texted code, a balance pay
+	// code or the customer's standing yes (Auto, 第三批 Q7, Q8); a pay code or
+	// Auto takes the member's number when it names none. When the customer
+	// took back their standing yes the order is placed all the same, the
+	// balance to pay once they say so (余额待确认, CreditNote
+	// CREDIT_NO_CONSENT).
 	Credit         *CreditVerify `json:"credit"`
 	CreditExpected *int64        `json:"credit_expected"`
 	// CreditLater places it with the balance to pay once the customer reads
@@ -524,8 +529,11 @@ func (in *StaffOrderInput) check() error {
 	if (in.Credit != nil || in.CreditLater) && in.Pay != nil {
 		return ErrValidation("the store balance pays first and the rest at the door or counter: not with a payment made online")
 	}
-	if in.Credit != nil && !in.CreditLater && (in.Credit.ID <= 0 || in.Credit.Code == "") {
-		return ErrValidation("the code texted to the customer is needed")
+	if c := in.Credit; c != nil && !in.CreditLater && !c.Auto && !validPayCode(c.PayCode) && (c.ID <= 0 || c.Code == "") {
+		return ErrValidation("the code texted to the customer, their pay code or their standing yes is needed")
+	}
+	if c := in.Credit; c != nil && in.CreditLater && (c.Auto || c.PayCode != "") {
+		return ErrValidation("an order placed before the customer says yes names only the code texted to them")
 	}
 	return nil
 }
@@ -557,6 +565,10 @@ type StaffOrder struct {
 	Order       *Order  `json:"order"`
 	Member      *Member `json:"member"`
 	AccessToken string  `json:"access_token"`
+	// CreditNote is CREDIT_NO_CONSENT when the staff asked to use the
+	// customer's standing yes and there is none any more: the order is
+	// placed with the balance to come (docs/BALANCE_FIRST_DESIGN.md §8.2 B-S68).
+	CreditNote string `json:"credit_note,omitempty"`
 }
 
 type staffPlaced struct {
@@ -579,6 +591,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	var orderID, memberID int64
 	var token string
 	placed := false // this call placed it (not a retry of one placed)
+	creditNote := ""
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		placed = false
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
@@ -775,7 +788,19 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 				return err
 			}
 		case in.Credit != nil:
-			if err := a.deskCredit(ctx, tx, b.ID, orderID, *in.Credit, in.CreditExpected, actor); err != nil {
+			v := *in.Credit
+			if v.Phone == "" && v.GuestID == 0 {
+				v.Phone = phone
+			}
+			err := a.deskCredit(ctx, tx, b.ID, orderID, v, in.CreditExpected, actor)
+			if v.Auto && isCode(err, "CREDIT_NO_CONSENT") {
+				// the customer took back their yes: placed all the same, the
+				// balance to come once they say so (B-S68)
+				if err = creditLater(ctx, tx, b.ID, orderID, phone, 0); err == nil {
+					creditNote = "CREDIT_NO_CONSENT"
+				}
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -823,7 +848,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	if err != nil && err != ErrNotFound {
 		return nil, err
 	}
-	return &StaffOrder{Order: o, Member: m, AccessToken: token}, nil
+	return &StaffOrder{Order: o, Member: m, AccessToken: token, CreditNote: creditNote}, nil
 }
 
 // lockMemberList holds the brand's member numbers while one is taken: a
