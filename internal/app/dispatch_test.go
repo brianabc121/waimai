@@ -497,16 +497,21 @@ func TestRiderQueue(t *testing.T) {
 	if q[0].DisplayName != "Out" || q[0].Next {
 		t.Fatalf("only Out on duty, out on a trip: %s first, next %v", q[0].DisplayName, q[0].Next)
 	}
-	// nobody on duty: nobody is next
-	for _, id := range []int64{out} {
-		_, err = a.SetDuty(ctx, id, false, "")
-		noErr(t, err)
-	}
+	// Going off duty leaves the trip open if the rider still has an order to deliver.
+	pending := s.packed(t, out)
+	_, err = a.DB.Exec(ctx, `INSERT INTO rider_trip_orders (trip_id, order_id, picked_up_at)
+		SELECT id, $2, now() FROM rider_trips WHERE rider_id=$1 AND status='out'`, out, pending.ID)
+	noErr(t, err)
+	_, err = a.SetDuty(ctx, out, false, "")
+	noErr(t, err)
 	q, _, err = a.RiderQueue(ctx, s.branchID)
 	noErr(t, err)
 	for _, r := range q {
 		if r.Next {
 			t.Fatalf("%s is next while off duty", r.DisplayName)
+		}
+		if r.ID == out && (r.State != "off" || r.LeftAt == nil || r.Carrying != 1) {
+			t.Fatalf("off-duty rider should still be out with one order: %+v", r)
 		}
 	}
 }

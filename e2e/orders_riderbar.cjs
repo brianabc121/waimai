@@ -89,6 +89,17 @@ try {
   await desk.screenshot({ path: `${SHOTS}/orb-01-waiting.png` })
   step(`${rider1.display_name} waits to collect ${A.public_no}; ${rider2.display_name} off duty; the five numbers gone`)
 
+  // ---- the columns (brian 2026-12-21): the total and how it is paid in one column, the method on a line of its own ----
+  const heads = (await desk.locator(`${tid('orders-table')} thead th`).allTextContents()).map(s => s.trim())
+  expect(heads.join('|') === '下单时间|订单号|顾客|骑手|地址|总计|状态|操作', `the columns: ${heads.join('|')}`)
+  const totalA = desk.locator(`.ord:has-text("${A.public_no}") .order-total`).first()
+  const [amountBox, paidBox, methodBox] = await Promise.all(['.order-amount', tid('ord-paid'), tid('ord-pay-method')]
+    .map(s => totalA.locator(s).boundingBox()))
+  expect((await totalA.locator(tid('ord-paid')).textContent()).trim() === '未付款', 'paid or not beside the total')
+  expect(Math.abs((paidBox.y + paidBox.height / 2) - (amountBox.y + amountBox.height / 2)) < 6, 'paid or not on the total\'s line')
+  expect(methodBox.y >= amountBox.y + amountBox.height - 1, 'the payment method on a line of its own')
+  step('the columns: time, number, customer, rider, address, total with payment, state, actions')
+
   // ---- collected: on the road ----
   const task = (await api(r1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no)
   const c = await api(r1, 'POST', `/rider/tasks/${task.delivery.id}/check`, { digits: A.order_no.slice(-3) })
