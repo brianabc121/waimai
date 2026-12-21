@@ -61,6 +61,7 @@ async function teaForm(page) {
   await page.waitForSelector(tid('tab-items'))
   await page.click(tid('tab-items'))
   await page.locator('tr', { has: page.locator('b', { hasText: /^珍珠奶茶$/ }) }).locator('button', { hasText: '编辑' }).click()
+  await page.click(tid('item-tab-options'))
   await page.waitForSelector(tid('item-templates'))
   const box = page.locator(tid('item-ov-杯型'))
   await box.locator('.ovhead').click()

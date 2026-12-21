@@ -183,7 +183,7 @@ await owner.goto(BASE + '/merchant/menu')
 const row = owner.locator('tr', { has: owner.locator('b', { hasText: /^盐酥鸡$/ }) })
 await row.locator('button', { hasText: '编辑' }).click()
 await owner.waitForSelector(tid('item-form'))
-const before = await owner.inputValue(`${tid('item-image')} input.link`)
+const before = await owner.locator(`${tid('item-image')} .pic`).locator('img').getAttribute('src')
 await owner.setInputFiles(`${tid('item-image')} input[type=file]`, { name: 'dish.png', mimeType: 'image/png', buffer: Buffer.from(files.png, 'base64') })
 c = await cropOf()
 expect(JSON.stringify(c), JSON.stringify([0, 0, 1, 1]), 'a square picture fills the square frame of a dish')
@@ -194,18 +194,21 @@ await owner.waitForSelector(tid('cropper'), { state: 'detached' })
 const dish = await owner.getAttribute(`${tid('item-image')} .pic img`, 'src')
 expect(dish.startsWith('/api/v1/images/'), true, 'address of the uploaded dish picture')
 await shot(owner, 'pm7-dish-form')
-await owner.click(`${tid('item-form')} .sheet-foot .btn.primary`)
+const [dishSave] = await Promise.all([
+  owner.waitForRequest(r => r.method() === 'PUT' && /\/items\/\d+$/.test(r.url())),
+  owner.click(`${tid('item-form')} .sheet-foot .btn.primary`),
+])
 await owner.waitForSelector(tid('item-form'), { state: 'detached' })
 await phone.reload()
 await phone.waitForSelector(`img[src="${dish}"]`)
 const size = await phone.locator(`img[src="${dish}"]`).first().evaluate(e => e.decode().then(() => [e.naturalWidth, e.naturalHeight]))
 expect(JSON.stringify(size), JSON.stringify([600, 600]), 'the stored picture is the cropped square (half of 1200)')
-// put the demo picture back
-await row.locator('button', { hasText: '编辑' }).click()
-await owner.fill(`${tid('item-image')} input.link`, before)
-await owner.locator(`${tid('item-image')} input.link`).blur()
-await owner.click(`${tid('item-form')} .sheet-foot .btn.primary`)
-await owner.waitForSelector(tid('item-form'), { state: 'detached' })
+// Restore the exact demo image URL using the same item update endpoint.
+const restore = await owner.request.put(dishSave.url(), {
+  data: { ...dishSave.postDataJSON(), image_url: before },
+  headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' },
+})
+expect(restore.ok(), true, 'restoring the demo dish picture')
 step('a dish picture is uploaded, cropped square and shown to customers')
 
 await owner.goto(BASE + '/merchant/templates')
