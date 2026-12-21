@@ -4,6 +4,7 @@
 // Left: the dishes as a table. Right: the store member, the address and the
 // dish search. The store's own members are found by number, phone or name;
 // "new member" holds the next number for an hour.
+import FailRecordTag from './FailRecordTag.vue'
 import { seqText } from '../seq'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1928,7 +1929,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <div class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span></div>
                 <div v-if="stats" class="stats"><span class="k">{{ t('vo.stats') }}</span><span>{{ t('vo.week') }} <b>{{ stats.week }}</b></span>
                   <span>{{ t('vo.month') }} <b>{{ stats.month }}</b></span><span>{{ t('vo.quarter') }} <b>{{ stats.quarter }}</b></span>
-                  <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span></div>
+                  <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span>
+                  <FailRecordTag :record="stats.failed" :tz="store?.branch.timezone" /></div>
                 <div v-if="stats && (stats.last_at || stats.favorites.length)" class="muted small">
                   <template v-if="stats.last_at">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</template>
                   <template v-if="stats.favorites.length"> · {{ t('vo.fav', { s: stats.favorites.join('、') }) }}</template></div>

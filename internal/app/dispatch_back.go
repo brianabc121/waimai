@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -43,7 +42,10 @@ type BackOrder struct {
 	Due       int64     `json:"due"`
 	Collected int64     `json:"collected"`
 	Pay       *PayInput `json:"pay"`
-	Reason    string    `json:"reason"`
+	// Code is why it failed (FailCodes), Reason the words with it
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.1).
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
 }
 
 // RiderBackInput is what the desk confirms for a rider back at the store.
@@ -149,13 +151,11 @@ func backPicks(in []BackOrder) ([]BackOrder, []int64, error) {
 				return nil, nil, err
 			}
 		case "failed":
-			p.Reason = strings.TrimSpace(p.Reason)
-			if p.Reason == "" {
-				return nil, nil, ErrValidation("say why it was not delivered")
+			f := FailInput{Code: p.Code, Reason: p.Reason}
+			if err := f.clean(); err != nil {
+				return nil, nil, err
 			}
-			if len([]rune(p.Reason)) > 200 {
-				return nil, nil, ErrValidation("reason is too long")
-			}
+			p.Code, p.Reason = f.Code, f.Reason
 		default:
 			return nil, nil, ErrValidation("outcome is delivered or failed")
 		}
@@ -227,7 +227,7 @@ func (a *App) backOne(ctx context.Context, tx pgx.Tx, branchID, riderID int64, p
 		return aboutOrder(ErrInvalidState("the rider does not carry this order now"), o.ID, no)
 	}
 	if p.Outcome == "failed" {
-		if err := failTx(ctx, tx, o, taskID, riderID, p.Reason, actor); err != nil {
+		if err := a.failTx(ctx, tx, o, taskID, riderID, FailInput{Code: p.Code, Reason: p.Reason}, actor); err != nil {
 			return aboutOrder(err, o.ID, no)
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})

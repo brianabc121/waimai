@@ -526,7 +526,7 @@ func TestOrderChangeEdges(t *testing.T) {
 	if w.Delivery.Change != 10100 {
 		t.Fatalf("W: change %d; hand-worked 500 − 399 = 101.00", w.Delivery.Change)
 	}
-	w, err = a.RiderFail(ctx, w.Delivery.ID, g.rider1, "联系不上")
+	w, err = a.RiderFail(ctx, w.Delivery.ID, g.rider1, app.FailInput{Code: "other", Reason: "联系不上"})
 	noErr(t, err)
 	checked(t, "edges W failed", w.ID)
 	if c := g.held(t, g.rider1); c.Float != 10100 || c.FloatBack != 10100 {
@@ -560,7 +560,7 @@ func TestOrderChangeEdges(t *testing.T) {
 	// W failed again, sent with Mark: Mark gets his own, Rommel hands in W's
 	w, err = checkedPickup(a, ctx, w.Delivery.ID, g.rider1)
 	noErr(t, err)
-	w, err = a.RiderFail(ctx, w.Delivery.ID, g.rider1, "联系不上")
+	w, err = a.RiderFail(ctx, w.Delivery.ID, g.rider1, app.FailInput{Code: "other", Reason: "联系不上"})
 	noErr(t, err)
 	w, err = a.Redeliver(ctx, w.ID, g.rider2, g.staff)
 	noErr(t, err)

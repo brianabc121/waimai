@@ -9,6 +9,11 @@ extend({
   // a new discount after the rider set off (docs/CASH_CHANGE_DESIGN.md §4.3): only the amount, never why
   'msg.order.amount_changed': ['商家调整了订单金额', "The store changed your order's amount"],
   'msg.order.amount_changed.body': ['{store} · {no} · 应付 {from} → {to}', '{store} · {no} · To pay {from} → {to}'],
+  // the rider at the door, a delivery that failed (docs/DELIVERY_FAIL_DESIGN.md §4.2): why is said in the reader's words
+  'msg.order.rider_waiting': ['骑手在门口等你：联系不上你，会等 {n} 分钟', "Your rider is at the door and can't reach you; they'll wait {n} minutes"],
+  'msg.order.rider_waiting.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.order.delivery_failed': ['没能送到：{why}', "Couldn't deliver: {why}"],
+  'msg.order.delivery_failed.body': ['{store} · {no} · 商品已带回门店，门店会联系你', '{store} · {no} · Your order is back at the store, which will contact you'],
   'msg.order.change_accepted': ['商家同意了你改的订单资料', 'The store accepted the change to your order'],
   'msg.order.change_accepted.body': ['{store} · {no} · 改了：{fields}', '{store} · {no} · Changed: {fields}'],
   'msg.order.change_accepted.body_fee': ['{store} · {no} · 改了：{fields}。配送费 {fee_from} → {fee_to}，应付 {total}', '{store} · {no} · Changed: {fields}. Delivery fee {fee_from} → {fee_to}, to pay {total}'],

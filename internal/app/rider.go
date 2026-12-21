@@ -550,8 +550,11 @@ func (a *App) SaveProof(ctx context.Context, taskID, riderID int64, up Upload) (
 	}
 	// Only the rider carrying the order gets a photo kept.
 	var theirs bool
+	// a failed delivery's door photo the phone kept without signal comes
+	// later (docs/DELIVERY_FAIL_DESIGN.md §4.1, Q3)
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM delivery_tasks WHERE id=$1 AND rider_id=$2
-		AND status IN ('picked_up','arrived','delivered'))`, taskID, riderID).Scan(&theirs); err != nil {
+		AND (status IN ('picked_up','arrived','delivered') OR status = 'failed' AND failed_at > now() - interval '12 hours'))`,
+		taskID, riderID).Scan(&theirs); err != nil {
 		return nil, err
 	}
 	var f *placed
@@ -562,7 +565,7 @@ func (a *App) SaveProof(ctx context.Context, taskID, riderID int64, up Upload) (
 		}
 	}
 	return a.riderCommand(ctx, taskID, riderID, func(tx pgx.Tx, o *lockedOrder, status string) error {
-		if status != "picked_up" && status != "arrived" && status != "delivered" {
+		if status != "picked_up" && status != "arrived" && status != "delivered" && status != "failed" {
 			return ErrInvalidState("a photo can be added once the order is picked up")
 		}
 		if f == nil {
@@ -570,6 +573,9 @@ func (a *App) SaveProof(ctx context.Context, taskID, riderID int64, up Upload) (
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO delivery_proofs (task_id, branch_id, rider_id, image, object) VALUES ($1,$2,$3,$4,$5)
 			ON CONFLICT (task_id) DO UPDATE SET image=$4, object=$5, rider_id=$3, created_at=now()`, taskID, o.BranchID, riderID, f.Data, f.Object); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET photo_later=false WHERE id=$1 AND photo_later`, taskID); err != nil {
 			return err
 		}
 		if err := bump(ctx, tx, o.ID); err != nil {

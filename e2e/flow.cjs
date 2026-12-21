@@ -163,10 +163,11 @@ await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 d
 await rider.click('[data-act=pickup]')
 await expectStatus('配送中')
 // a failed attempt: rider reports a problem, the desk sends the order out again
+// (an address not found needs neither the wait at the door nor a photo: docs/DELIVERY_FAIL_DESIGN.md §4.1)
 await rider.click('[data-act=problem]')
-await rider.click('[data-testid=problem-sheet] button:has-text("联系不上顾客")')
+await rider.click('[data-testid=problem-sheet] button[data-code=address]')
 await rider.click('[data-act=submit-problem]')
-await expectStatus('配送异常')
+await expectStatus('没能送到')
 await desk.locator('.detail button:has-text("重新配送")').waitFor()
 await desk.locator('[data-testid=detail-steps] [data-step=deliver].bad').waitFor()
 await shot(desk, '09a-delivery-failed')

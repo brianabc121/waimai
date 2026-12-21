@@ -1,0 +1,199 @@
+// A delivery that does not reach the customer, in a real browser
+// (docs/DELIVERY_FAIL_DESIGN.md, first batch): the rider who cannot reach
+// the customer waits at the door first and cannot report it before the wait
+// is over, the customer's order page says the rider is at the door; a
+// refusal needs a photo of the door; the rider brings it back; the customer
+// reads why, is not told the order is closed, and says they are in now; the
+// dispatch desk's yellow card shows why, who, the photo and the customer's
+// ask; the store's minutes are set on the desk; the customer's next order
+// carries "30 天 1 次送失败" on the orders page.
+// Usage: BASE_URL=http://localhost:8080 node e2e/delivery_fail.cjs   (needs seed data and OTP_DEV_ECHO=true)
+const { chromium } = require('playwright')
+const { customerLogin } = require('./lib.cjs')
+const { mkdirSync } = require('node:fs')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+const tid = id => `[data-testid=${id}]`
+const step = s => console.log('✓ ' + s)
+const expect = (ok, what) => { if (!ok) throw new Error(what) }
+let answer = ''   // what a prompt() is answered with
+
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: Number(process.env.DPR || 1), locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  const page = await ctx.newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept(answer))
+  return page
+}
+async function login(page, user) {
+  await page.goto(BASE + (/^rider/.test(user) ? '/login?next=/work' : '/login'))
+  await page.fill('input[autocomplete=username]', user)
+  await page.fill('input[type=password]', 'demo1234')
+  await page.click('button.primary')
+  await page.waitForURL(u => !/\/login$/.test(u.pathname))
+}
+// the API from inside a page, its session; a refusal comes back as { error }
+const api = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
+  const r = await fetch('/api/v1' + path, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' },
+    body: body ? JSON.stringify(body) : undefined })
+  const out = await r.json().catch(() => null)
+  return r.ok ? out : { error: out?.error ?? out, status: r.status }
+}, [method, path, body])
+
+// ---- the customer orders a bottle of water and pays the rider ----
+const cust = await open({ width: 390, height: 844 })
+await cust.goto(BASE + '/s/makati')
+await cust.waitForSelector('.item')
+await cust.click('.item:has-text("瓶装水") .stepper button.fill')
+await cust.click('.bottombar .btn.primary')
+await customerLogin(cust, null, { name: '送不到' })
+await cust.waitForSelector('.totals')
+await cust.click('.bottombar .btn.primary')
+await cust.waitForURL('**/o/**')
+await cust.waitForSelector(tid('status'))
+const orderNo = (await cust.locator(tid('order-no')).innerText()).trim()
+const status = async text => cust.waitForFunction(t => document.querySelector('[data-testid=status]')?.textContent?.includes(t), text, { timeout: 10000 })
+
+// ---- the desk takes it, packs it and gives it to rider1, who takes it out ----
+const desk = await open({ width: 1600, height: 950 })
+await login(desk, 'owner1')
+const bid = String((await api(desk, 'GET', '/auth/me')).roles[0].branch_id)
+const find = async no => (await api(desk, 'GET', `/merchant/branches/${bid}/orders`)).orders.find(x => x.public_no === no)
+let o = await find(orderNo)
+expect(o, `the desk sees ${orderNo}`)
+await api(desk, 'POST', `/merchant/orders/${o.id}/accept`, {})
+o = await find(orderNo)
+await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
+const rider = await open({ width: 390, height: 844 })
+await login(rider, 'rider1')
+const riderId = (await api(rider, 'GET', '/auth/me')).id
+const assigned = await api(desk, 'POST', `/merchant/orders/${o.id}/assign-rider`, { rider_id: riderId })
+expect(!assigned.error, `assigned to rider1: ${JSON.stringify(assigned.error)}`)
+const taskId = (await api(rider, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === orderNo).delivery.id
+const checked = await api(rider, 'POST', `/rider/tasks/${taskId}/check`, { digits: o.order_no.slice(-3) })
+expect(checked.ok, `the ticket checks: ${JSON.stringify(checked)}`)
+expect(!(await api(rider, 'POST', `/rider/tasks/${taskId}/pickup`, {})).error, 'picked up')
+await status('配送中')
+step(`${orderNo} is on its way with rider1`)
+
+// ---- cannot reach the customer: wait at the door first (§4.1, Q1) ----
+await rider.goto(BASE + '/work')
+const task = rider.locator(`[data-delivery="${orderNo}"]`)
+await task.waitFor()
+await task.locator('[data-act=open]').click()
+await rider.click('[data-act=problem]')
+await rider.click(`${tid('problem-sheet')} button[data-code=unreachable]`)
+await rider.locator(tid('wait-hint')).filter({ hasText: '10 分钟' }).waitFor()
+expect(!(await rider.locator('[data-act=submit-problem]').count()), 'no report before the wait starts')
+await rider.click('[data-act=start-wait]')
+const waitCard = rider.locator(tid('rider-wait'))
+await waitCard.waitFor()
+await waitCard.locator(tid('rider-wait-left')).filter({ hasText: '还要等 9:' }).waitFor()
+expect(await waitCard.locator('[data-act=wait-report]').isDisabled(), 'reporting waits for the end of the wait')
+// the server says so too, with the time left
+const early = await api(rider, 'POST', `/rider/tasks/${taskId}/fail`, { code: 'unreachable' })
+expect(early.error?.code === 'WAIT_NOT_OVER' && early.error.details?.left > 500, `refused before the wait is over: ${JSON.stringify(early)}`)
+// two calls, counted for the store
+await api(rider, 'POST', `/rider/tasks/${taskId}/contact`, { kind: 'call' })
+await api(rider, 'POST', `/rider/tasks/${taskId}/contact`, { kind: 'call' })
+await waitCard.locator(tid('rider-wait-counts')).filter({ hasText: '打了 2 次电话' }).waitFor()
+await rider.screenshot({ path: `${SHOTS}/sb-01-rider-wait.png` })
+// the customer reads that the rider is at the door, until when
+await status('骑手在门口等你')
+await cust.locator(tid('state-hint')).filter({ hasText: '联系不上你，会等到' }).waitFor()
+await cust.locator(`${tid('act-rider')}:has-text("打给骑手")`).waitFor()
+await cust.screenshot({ path: `${SHOTS}/sb-02-customer-wait.png` })
+step('cannot reach them: the rider waits 10 minutes at the door, the report waits too, the customer is told')
+
+// ---- the customer comes to the door and refuses it: a photo, no wait (Q3) ----
+await rider.click('[data-act=problem]')
+await rider.click(`${tid('problem-sheet')} button[data-code=refused]`)
+await rider.locator(tid('fail-photo')).waitFor()
+expect(await rider.locator('[data-act=submit-problem]').isDisabled(), 'a refusal without a photo cannot be reported')
+const photo = await desk.screenshot({ type: 'jpeg', quality: 60, clip: { x: 0, y: 0, width: 400, height: 300 } })
+await rider.setInputFiles('input[name=fail-proof]', { name: 'door.jpg', mimeType: 'image/jpeg', buffer: photo })
+await rider.locator(tid('fail-photo-done')).waitFor()
+await rider.fill(`${tid('problem-sheet')} textarea`, '说没点过')
+await rider.click('[data-act=submit-problem]')
+const back = rider.locator(`[data-back="${orderNo}"]`)
+await back.waitFor()
+await back.filter({ hasText: '带回店里' }).waitFor()
+await rider.screenshot({ path: `${SHOTS}/sb-03-rider-back.png` })
+step('refused: reported with a photo of the door, and the task says to bring it back')
+
+// ---- the customer: why, not closed, "I'm in" (§4.2, Q4, Q5) ----
+await status('没能送到')
+await cust.locator(tid('state-hint')).filter({ hasText: '订单被拒收' }).waitFor()
+await cust.locator(tid('state-hint')).filter({ hasText: '门店会联系你安排再送' }).waitFor()
+expect(!(await cust.locator(tid('state-hint')).innerText()).includes('关闭'), 'a failed delivery is not said to be closed')
+await cust.locator('.steps li.bad:has-text("配送异常")').waitFor()
+await cust.locator(tid('act-fail-edit')).waitFor()
+await cust.click(tid('act-redeliver'))
+await cust.locator(tid('fail-asked')).waitFor()
+expect(await cust.locator(tid('act-redeliver')).isDisabled(), 'asked once: the button waits 10 minutes')
+await cust.screenshot({ path: `${SHOTS}/sb-04-customer-failed.png` })
+step('the customer reads why, the steps stop at 配送异常, and says they are in now')
+
+// ---- the dispatch desk: the yellow card says it all (§4.3) ----
+await desk.goto(BASE + '/merchant/dispatch')
+const row = desk.locator(`[data-col=mid][data-order="${orderNo}"]`)
+await row.waitFor()
+const info = row.locator(tid('fail-info'))
+await info.filter({ hasText: '顾客拒收' }).waitFor()
+await info.filter({ hasText: '说没点过' }).waitFor()
+await info.locator(tid('fail-wait')).filter({ hasText: '打了 2 次电话' }).waitFor()
+await info.locator(tid('fail-photo')).waitFor()
+await info.locator(tid('fail-asked')).waitFor()
+const img = await desk.request.get(BASE + await info.locator(tid('fail-photo')).getAttribute('href'))
+expect(img.ok() && img.headers()['content-type'] === 'image/jpeg', 'the store opens the door photo')
+await desk.screenshot({ path: `${SHOTS}/sb-05-dispatch-card.png` })
+step('the dispatch desk shows why, the rider\'s words, the calls, the door photo and the customer\'s ask')
+
+// ---- the store's minutes, in 调度设置 (§6) ----
+await desk.click(`${tid('dp-settings')} summary`)
+answer = '12'
+await desk.click(tid('dp-fail-wait'))
+await desk.locator(tid('dp-fail-wait')).filter({ hasText: '12 分钟' }).waitFor()
+answer = '20'
+await desk.click(tid('dp-fail-remind'))
+await desk.locator(tid('dp-fail-remind')).filter({ hasText: '20 分钟' }).waitFor()
+answer = ''
+expect((await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { fail_wait: 2 })).status === 422, 'under 3 minutes is refused')
+await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { fail_wait: 10, fail_remind: 15 })
+step('the wait at the door and the reminder are set on the desk')
+
+// ---- closed; the customer's next order carries the failed one (§4.6, Q9) ----
+o = await find(orderNo)
+expect(!(await api(desk, 'POST', `/merchant/orders/${o.id}/close-failed`, { reason: '顾客拒收' })).error, 'closed')
+await cust.goto(BASE + '/s/makati')
+await cust.waitForSelector('.item')
+await cust.click('.item:has-text("瓶装水") .stepper button.fill')
+await cust.click('.bottombar .btn.primary')
+await customerLogin(cust)
+await cust.waitForSelector('.totals')
+await cust.click('.bottombar .btn.primary')
+await cust.waitForURL('**/o/**')
+await cust.waitForSelector(tid('order-no'))
+const next = (await cust.locator(tid('order-no')).innerText()).trim()
+expect(!(await cust.locator(tid('fail-record')).count()), 'the customer never sees the tag')
+await desk.goto(BASE + '/merchant/orders')
+const tag = desk.locator(`.ord:has-text("${next}") ${tid('fail-record')}`)
+await tag.filter({ hasText: '30 天 1 次送失败' }).waitFor()
+await tag.locator('button').click()
+await tag.locator(tid('fail-record-list')).filter({ hasText: orderNo }).filter({ hasText: '顾客拒收' }).filter({ hasText: '已关闭' }).waitFor()
+await desk.screenshot({ path: `${SHOTS}/sb-06-fail-record.png` })
+const n = await find(next)
+await api(desk, 'POST', `/merchant/orders/${n.id}/reject`, { reason: 'e2e' })
+step(`the next order ${next} is marked: 1 failed delivery in 30 days, the customer's side`)
+
+expect(!errors.length, 'errors on the pages:\n' + errors.join('\n'))
+await browser.close()
+console.log('delivery fail: all checks passed')
+})().catch(e => { console.error(e); process.exit(1) })

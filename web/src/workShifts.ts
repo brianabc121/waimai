@@ -160,6 +160,8 @@ export interface ShiftColumn {
 export interface ShiftCountSheet {
   day: string; timezone: string; currency: string
   shifts: { id: number; name: string; color: string; start: string; end: string; from: string; to: string; started: boolean; running: boolean; expected: number; count: ShiftCashCount | null }[]
+  // deliveries that failed and wait for the store now, handed over with the shift (docs/DELIVERY_FAIL_DESIGN.md §4.3)
+  failed?: { order_id: number; public_no: string; code: string; failed_at: string | null; rider: string }[]
 }
 // a stretch of attendance within one shift
 export interface WorkShiftSpan { day: string; shift_id: number; name: string; color: string; minutes: number }

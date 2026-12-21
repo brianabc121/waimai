@@ -35,6 +35,9 @@ import type { StoppedTry } from '../types'
 import type { StoreHQSettings } from '../hqSettings'
 import '../hqSettings' // the head office's lock texts
 import '../orders'
+import FailAlarm from './FailAlarm.vue'
+import FailInfo from './FailInfo.vue'
+import { FAIL_CODES } from '../deliveryFail'
 
 const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
 
@@ -291,17 +294,27 @@ function unassign(o: Order) {
 function undo(o: Order) {
   if (confirm(t('dsp.undo_q', { no: o.public_no, name: o.delivery?.rider_name ?? '' }))) void act(o, 'undo-handoff')
 }
-const REASONS = ['unreachable', 'not_found', 'refused', 'other'] as const
+// why, one of the rider's five (docs/DELIVERY_FAIL_DESIGN.md §4.1): the store
+// reporting it for the rider neither waits nor takes a photo
 const failing = ref<Order | null>(null)
-const failWhy = ref<(typeof REASONS)[number]>('unreachable')
+const failWhy = ref('')
 const failNote = ref('')
-function openFail(o: Order) { failing.value = o; failWhy.value = 'unreachable'; failNote.value = '' }
-const failText = computed(() => [failWhy.value === 'other' ? '' : t('dsp.fail_r.' + failWhy.value), failNote.value.trim()].filter(Boolean).join(' · '))
+function openFail(o: Order) { failing.value = o; failWhy.value = ''; failNote.value = '' }
+const failReady = computed(() => !!failWhy.value && (failWhy.value !== 'other' || !!failNote.value.trim()))
 async function confirmFail() {
   const o = failing.value
-  if (!o || !failText.value) return
+  if (!o || !failReady.value) return
   failing.value = null
-  await act(o, 'staff-fail', { reason: failText.value })
+  await act(o, 'staff-fail', { code: failWhy.value, reason: failNote.value.trim() })
+}
+// the red bar's "去处理": the oldest failed delivery left, in the middle column
+function goFailed(o: Order) {
+  tab.value = 'mid'
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`[data-col="mid"][data-order="${CSS.escape(o.public_no)}"]`)
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1600)
+  })
 }
 // a failed delivery goes out again with the rider it had, as on the orders page, unless the desk picked
 // another one above by hand (the next in turn put there is not); the button says who (review 4985cb9 F2-1)
@@ -419,6 +432,16 @@ async function setTripMax() {
   try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { trip_max: n }) } catch (e) { error.value = (e as Error).message }
   await refreshNow()
 }
+// the wait at the door and the reminder of a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §4.1, §4.3)
+async function setFailMinutes(key: 'fail_wait' | 'fail_remind') {
+  const wait = key === 'fail_wait', lo = wait ? 3 : 5, hi = wait ? 30 : 60
+  const s = prompt(t(wait ? 'sb.d.wait_q' : 'sb.d.remind_q'), String(board.value?.[key] ?? (wait ? 10 : 15)))
+  if (s === null) return
+  const n = Number(s)
+  if (!Number.isInteger(n) || n < lo || n > hi) { error.value = t(wait ? 'sb.d.wait_bad' : 'sb.d.remind_bad'); return }
+  try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { [key]: n }) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
 
 // ---- the ticket checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §7, Q2) ----
 // a chain's head office may lock it for every store (设置下发)
@@ -506,6 +529,14 @@ const when = (iso: string) => whenText(iso, tz.value)
             <div class="d-settings-body">
               <button v-if="can('settings')" type="button" class="btn small" data-testid="dp-trip-max" @click="setTripMax">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</button>
               <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
+              <template v-if="can('settings')">
+                <button type="button" class="btn small" data-testid="dp-fail-wait" @click="setFailMinutes('fail_wait')">{{ t('sb.d.wait_set', { n: board?.fail_wait ?? 10 }) }}</button>
+                <button type="button" class="btn small" data-testid="dp-fail-remind" @click="setFailMinutes('fail_remind')">{{ t('sb.d.remind_set', { n: board?.fail_remind ?? 15 }) }}</button>
+              </template>
+              <template v-else>
+                <span class="muted small">{{ t('sb.d.wait_set', { n: board?.fail_wait ?? 10 }) }}</span>
+                <span class="muted small">{{ t('sb.d.remind_set', { n: board?.fail_remind ?? 15 }) }}</span>
+              </template>
               <button v-if="can('settings') && board" type="button" class="btn small" :class="{ 'd-hc-off': !board.handoff_check }"
                 :title="hqLock ? t('ls.st.locked_hint') : t('hc.set.hint')" :disabled="hqLock"
                 data-testid="dp-handoff-check" :data-on="board.handoff_check" @click="toggleCheck">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}<span
@@ -523,6 +554,7 @@ const when = (iso: string) => whenText(iso, tz.value)
       </div>
 
       <div v-if="error" class="banner bad" data-testid="dp-error">{{ error }}</div>
+      <FailAlarm :orders="orders" :now="now" :sound="sound" @go="goFailed" />
       <!-- the bags stopped at the counter today (docs/HANDOFF_CHECK_DESIGN.md §6.2) -->
       <button v-if="board?.stopped_today" type="button" class="d-hc-stopped" data-testid="dp-hc-stopped" :data-n="board.stopped_today"
         @click="showStopped = !showStopped">{{ t('hc.dp.stopped', { n: board.stopped_today }) }} {{ showStopped ? '‹' : '›' }}</button>
@@ -609,13 +641,14 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
                   <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
-                  <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}{{ o.delivery?.fail_reason ? ' · ' + o.delivery.fail_reason : '' }}</span>
+                  <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}</span>
                   <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
                 </template>
               </span>
               <span class="d-due"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
                 <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
               </div>
+              <FailInfo v-if="failed(o)" :o="o" :now="now" class="d-fail" />
               <div v-if="changeOf(o) && !isPlatform(o)" class="d-cl" data-testid="dp-change" :data-change="shownChange(o)">
                 <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
                 <span class="d-cl-c">{{ t('rf.d.change_l') }}<input v-if="changeEdit === o.id && changeEditable(o)" v-model="typedChange[o.id]" class="d-cl-in"
@@ -742,10 +775,10 @@ const when = (iso: string) => whenText(iso, tz.value)
       <div class="d-dlg" data-testid="dp-fail-sheet">
         <h3>{{ t('dsp.fail_title', { no: failing.public_no }) }}</h3>
         <p class="muted small">{{ t('dsp.fail_hint') }}</p>
-        <label v-for="r in REASONS" :key="r" class="rad"><input v-model="failWhy" type="radio" :value="r" :data-reason="r">{{ t('dsp.fail_r.' + r) }}</label>
+        <label v-for="r in FAIL_CODES" :key="r" class="rad"><input v-model="failWhy" type="radio" :value="r" :data-reason="r">{{ t('sb.code.' + r) }}</label>
         <input v-model="failNote" class="input" maxlength="150" :placeholder="t('dsp.fail_note')" data-testid="dp-fail-note">
         <div class="row"><span class="sp"></span><button type="button" class="btn" @click="failing = null">{{ t('dsp.cancel') }}</button>
-          <button type="button" class="btn primary" :disabled="!failText" data-testid="dp-fail-go" @click="confirmFail">{{ t('dsp.fail_go') }}</button></div>
+          <button type="button" class="btn primary" :disabled="!failReady" data-testid="dp-fail-go" @click="confirmFail">{{ t('dsp.fail_go') }}</button></div>
       </div>
     </div>
 
@@ -793,6 +826,8 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-next-hint.btn { gap: 6px; background: #fbedd6; border-color: #dec49c; color: #79501a; }
 .d-next-hint b { color: #34271d; }
 .d-settings { position: relative; }
+.d-fail { margin: 4px 0 2px; padding: 6px 8px; border-radius: 7px; background: #fff3d6; }
+.dr.flash { outline: 3px solid #e5352b; outline-offset: 1px; transition: outline-color .3s; }
 .d-settings summary { cursor: pointer; list-style: none; }
 .d-settings summary::-webkit-details-marker { display: none; }
 .d-settings-body { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: calc(100% + 5px); width: min(310px, 86vw); display: grid; gap: 7px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); box-shadow: 0 10px 28px #36251a26; }

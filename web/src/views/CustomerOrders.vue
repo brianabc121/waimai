@@ -94,7 +94,7 @@ async function again(o: OrderCard) {
   catch (e) { window.alert((e as Error).message) }
   busy.value = ''
 }
-const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished(o.display_status) ? '' : 'live'
+const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_status === 'delivery_failed' ? 'bad' : finished(o.display_status) ? '' : 'live'
 </script>
 
 <template>
@@ -163,7 +163,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
             <div v-if="menu === o.token" class="ol-menu">
               <button @click="open(o)">{{ t('ol.detail') }}</button>
               <a v-if="o.store.phone" :href="'tel:' + o.store.phone">{{ t('od.call_store') }}</a>
-              <button v-if="!o.service && !o.parcel && !o.aftersale && !closedStatus(o.display_status) && o.display_status !== 'pending_acceptance'" @click="open(o, { aftersale: '1' })">{{ t('as.apply') }}</button>
+              <button v-if="!o.service && !o.parcel && !o.aftersale && !closedStatus(o.display_status) && !['pending_acceptance', 'delivery_failed'].includes(o.display_status)" @click="open(o, { aftersale: '1' })">{{ t('as.apply') }}</button>
             </div>
           </div>
           <span class="grow"></span>

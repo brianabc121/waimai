@@ -332,6 +332,8 @@ export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
 // what the rider's phone checks a ticket with (docs/HANDOFF_CHECK_DESIGN.md §5.1, §5.5): the order number
 // without its last 3 digits, a salt and hash of them for a phone without signal, checked, printed
 export interface RiderCheck { no_head: string; print: string; checked: boolean; printed: boolean }
+// a customer's deliveries that failed through their fault in the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+export interface FailRecord { n: number; orders?: { public_no: string; created_at: string; code: string; reason: string; closed: boolean }[] }
 export interface DeliveryTask {
   id: number; rider_id: number; rider_name: string; rider_phone: string; assignment_version: number
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
@@ -340,6 +342,12 @@ export interface DeliveryTask {
   checked_at?: string | null
   // the change the store gave this rider for it (docs/RIDER_FINISH_DESIGN.md §4.1, PS8): 0 when none
   change?: number
+  // the wait at the door of a customer the rider cannot reach (docs/DELIVERY_FAIL_DESIGN.md §4.1): when it
+  // started and how long, how long the store has its riders wait, the calls and texts meanwhile
+  wait_started_at?: string | null; wait_minutes?: number; wait_for?: number; calls?: number; texts?: number
+  // why it failed (unreachable, refused, address, vehicle, other) with fail_reason the words, when, by whom;
+  // the door photo still on the rider's phone; when the store is reminded (§4.3)
+  fail_code?: string; failed_at?: string | null; failed_by?: string; photo_later?: boolean; remind_at?: string | null
 }
 // an order found by its order number or the tail of it (docs/ORDER_NO_DESIGN.md §4.6)
 export interface OrderHit {
@@ -378,6 +386,9 @@ export interface Order {
   note_tags?: LineNoteTag[]
   acceptance_status: string; packing_status: string; fulfillment_status: string; payment_status: string
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
+  // a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §4.2–§4.6): whose fault the store takes it to be, when the
+  // customer asked for it again, the customer's failed deliveries of the last 30 days (the store's views)
+  fail_fault?: '' | 'customer' | 'store'; redeliver_asked_at?: string | null; fail_record?: FailRecord
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
@@ -567,7 +578,9 @@ export interface StoreMember {
   // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
   pin_source?: string
   expires_at: string | null; created_at: string
-  stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[] }
+  stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[]
+    // the deliveries that failed through the customer's fault, 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+    failed?: FailRecord }
 }
 export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; zone_color?: string; fee: number | null
   book_id?: number; popular?: boolean; distance_m?: number
@@ -707,6 +720,8 @@ export interface RiderFloat { id: number; rider_id: number; rider_name: string; 
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
   trip_max: number; pending: number; delivered_today: number; now: string
+  // the wait at the door and the reminder of a failed delivery, in minutes (docs/DELIVERY_FAIL_DESIGN.md §6)
+  fail_wait?: number; fail_remind?: number
   // the ticket is checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md Q2); orders whose rider typed
   // wrong digits 5 times and waits (§6.2); today's tries that named another order's bag, the last 20 (Q10)
   handoff_check?: boolean

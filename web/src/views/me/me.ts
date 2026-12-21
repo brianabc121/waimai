@@ -10,6 +10,7 @@ import { couponTitle } from '../../coupons'
 import { offerParts as offerSplit } from '../../offerText'
 import { HOME_DIAL, splitPhone } from '../../dial'
 import './messageStrings'
+import '../../deliveryFail'
 import { fieldNames } from '../../orderFields'
 import type { Promotion } from '../../types'
 import type { ChainRef } from '../../mallBrand'
@@ -59,6 +60,8 @@ export function messageText(m: Message): { title: string; body: string } {
   }
   // why the store said no to the customer's own change, or why it lapsed (§7)
   if (m.key === 'order.change_rejected' || m.key === 'order.change_expired') a.why = a.reason === 'other' ? a.note ?? '' : a.reason ? t('msg.cr.' + a.reason) : ''
+  // why a delivery failed (docs/DELIVERY_FAIL_DESIGN.md §4.2)
+  if (m.key === 'order.delivery_failed') a.why = t('sb.c.code.' + (a.code || 'other'))
   const bodyKey = a._body ?? 'msg.' + m.key + '.body'
   return { title: t('msg.' + m.key, a), body: has(bodyKey) ? t(bodyKey, a) : plain.body }
 }

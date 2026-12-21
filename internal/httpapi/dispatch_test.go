@@ -119,10 +119,11 @@ func TestDispatchOverHTTP(t *testing.T) {
 	// taken back: checked again
 	desk.want(422, "CHECK_REQUIRED", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{})
 	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/handoff", id2), map[string]any{"check_digits": tail2})
-	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": ""})
-	o = desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": "phone died"})
-	if o["fulfillment_status"] != "delivery_failed" {
-		t.Fatalf("failed %v", o["fulfillment_status"])
+	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"reason": "phone died"})
+	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"code": "other", "reason": ""})
+	o = desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/staff-fail", id2), map[string]any{"code": "other", "reason": "phone died"})
+	if o["fulfillment_status"] != "delivery_failed" || o["delivery"].(map[string]any)["fail_code"] != "other" {
+		t.Fatalf("failed %v %v", o["fulfillment_status"], o["delivery"])
 	}
 	kitchen.want(403, "FORBIDDEN", "POST", fmt.Sprintf("/merchant/orders/%d/unassign", id2), map[string]any{})
 
@@ -132,6 +133,13 @@ func TestDispatchOverHTTP(t *testing.T) {
 	owner.want(200, "", "PUT", board+"/settings", map[string]any{"trip_max": 4})
 	if b = desk.want(200, "", "GET", board, nil); b["trip_max"].(float64) != 4 {
 		t.Fatalf("trip max %v", b["trip_max"])
+	}
+	// the wait at the door and the reminder of a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §6)
+	desk.want(403, "FORBIDDEN", "PUT", board+"/settings", map[string]any{"fail_wait": 5})
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"fail_wait": 31})
+	owner.want(200, "", "PUT", board+"/settings", map[string]any{"fail_wait": 5, "fail_remind": 20})
+	if b = desk.want(200, "", "GET", board, nil); b["fail_wait"].(float64) != 5 || b["fail_remind"].(float64) != 20 {
+		t.Fatalf("fail minutes %v %v", b["fail_wait"], b["fail_remind"])
 	}
 
 	// the riders' queue moved by hand (§22): those who handle orders, with a

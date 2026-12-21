@@ -63,7 +63,7 @@ type CustomerEdit struct {
 	// yes first); "" when nothing can be changed, Why says why: platform,
 	// dine_in, parcel_return, not_goods (a visit at the store), too_late (a
 	// home visit within ChangeMin of its start, or on the way), closed,
-	// on_the_way (tell the rider), failed (the store calls), delivered,
+	// on_the_way (tell the rider), delivered,
 	// picked_up, pending (a request waits), limit (no changes left: contact
 	// the store).
 	Mode string `json:"mode"`
@@ -142,8 +142,6 @@ func (a *App) customerEdit(ctx context.Context, q Querier, n *orderNow) (*Custom
 		e.Why = "too_late"
 	case o.ServiceType == "delivery" && (o.Fulfillment == "out_for_delivery" || o.Fulfillment == "arrived"):
 		e.Why = "on_the_way"
-	case o.ServiceType == "delivery" && o.Fulfillment == "delivery_failed":
-		e.Why = "failed"
 	case o.Fulfillment == "delivered":
 		e.Why = "delivered"
 	case o.Fulfillment == "picked_up":

@@ -18,13 +18,15 @@ import { seqText } from '../seq'
 import type { BoardChange, FinishResult, Order, PayChannel, PayOptions } from '../types'
 import '../dispatch'
 import '../riderFloat'
+import { FAIL_CODES, type FailCode } from '../deliveryFail'
 
 const props = defineProps<{ branchId: number; riderId: number; name: string; orders: Order[]
   changes: Record<string, BoardChange>; before: number; float: number; floatBack: number; currency: string }>()
 const emit = defineEmits<{ close: []; changed: []; done: [msg: string] }>()
 
-const REASONS = ['unreachable', 'not_found', 'refused', 'other'] as const
-type Reason = (typeof REASONS)[number]
+// why it failed: the rider's five (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+const REASONS = FAIL_CODES
+type Reason = FailCode
 // what the desk shows is due at the door: nothing once paid; in cash taken to the smallest unit of the
 // country (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4), paid online at the door as it is
 const doorDue = (o: Order, online = false): number => (o.due ?? 0) <= 0 || o.payment_status === 'paid' ? 0
@@ -59,7 +61,7 @@ async function online(r: Row) {
   } catch (e) { error.value = (e as Error).message }
 }
 
-const reasonOf = (r: Row) => [r.why === 'other' ? '' : t('dsp.fail_r.' + r.why), r.note.trim()].filter(Boolean).join(' · ')
+const reasonOf = (r: Row) => r.why === 'other' ? r.note.trim() : r.why
 const gotOf = (r: Row) => toMinor(r.got)
 const badGot = (r: Row) => r.got.trim() === '' || !isFinite(Number(r.got)) || Number(r.got) < 0
 const rowDue = (r: Row) => doorDue(r.o, r.pay === 'online')
@@ -97,7 +99,7 @@ async function go() {
   const body: Record<string, unknown> = {
     orders: rows.map(r => {
       const due = rowDue(r)
-      if (r.outcome === 'failed') return { order_id: r.o.id, outcome: 'failed', reason: reasonOf(r) }
+      if (r.outcome === 'failed') return { order_id: r.o.id, outcome: 'failed', code: r.why, reason: r.note.trim() }
       if (due > 0 && r.pay === 'online') return { order_id: r.o.id, outcome: 'delivered', due, collected: 0, pay: { type: 'online', channel_id: r.channel } }
       return { order_id: r.o.id, outcome: 'delivered', due, collected: due > 0 ? takenOf(r) : 0 }
     }),
@@ -175,7 +177,7 @@ async function go() {
             </template>
             <template v-if="r.outcome === 'failed'">
               <div class="seg wrap">
-                <button v-for="w in REASONS" :key="w" type="button" :class="{ on: r.why === w }" :data-reason="w" @click="r.why = w">{{ t('dsp.fail_r.' + w) }}</button>
+                <button v-for="w in REASONS" :key="w" type="button" :class="{ on: r.why === w }" :data-reason="w" @click="r.why = w">{{ t('sb.code.' + w) }}</button>
               </div>
               <input v-model="r.note" class="input" maxlength="150" :placeholder="t('dsp.fail_note')">
             </template>

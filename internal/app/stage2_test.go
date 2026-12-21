@@ -140,7 +140,7 @@ func TestFailedDelivery(t *testing.T) {
 		noErr(t, err)
 		_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
 		noErr(t, err)
-		o, err = a.RiderFail(ctx, o.Delivery.ID, s.rider1, "no answer")
+		o, err = a.RiderFail(ctx, o.Delivery.ID, s.rider1, app.FailInput{Code: "other", Reason: "no answer"})
 		noErr(t, err)
 		if o.DisplayStatus != "delivery_failed" {
 			t.Fatalf("status %s", o.DisplayStatus)

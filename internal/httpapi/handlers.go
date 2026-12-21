@@ -315,6 +315,12 @@ func customerView(o *app.Order) *app.Order {
 		o.OverpaidRefunds[i].By = ""
 	}
 	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
+	// a delivery that failed: why, not the rider's own words, who said so,
+	// whose fault the store takes it to be (docs/DELIVERY_FAIL_DESIGN.md §4.2)
+	o.FailFault, o.FailRecord = "", nil
+	if d := o.Delivery; d != nil {
+		d.FailReason, d.FailedBy, d.RemindAt, d.PhotoLater, d.Calls, d.Texts, d.WaitFor = "", "", nil, false, 0, 0, 0
+	}
 	// the store's number of the day is a pickup number: a delivery's
 	// customer has no use for it (docs/ORDER_SEQ_DESIGN.md §5.3)
 	if o.ServiceType == "delivery" {
@@ -367,6 +373,13 @@ func (s *Server) customerOrder(c *gin.Context) {
 
 func (s *Server) customerCancel(c *gin.Context) {
 	o, err := s.App.CustomerCancel(c, c.Param("token"))
+	s.customerPage(c, o, err)
+}
+
+// customerRedeliver is the customer's "I am here, bring it again" on a
+// delivery that failed (docs/DELIVERY_FAIL_DESIGN.md §4.2).
+func (s *Server) customerRedeliver(c *gin.Context) {
+	o, err := s.App.CustomerRedeliver(c, c.Param("token"))
 	s.customerPage(c, o, err)
 }
 
@@ -701,6 +714,9 @@ func (s *Server) getOrder(c *gin.Context) {
 		return
 	}
 	o, err := s.App.GetOrder(c, id)
+	if err == nil {
+		err = s.App.FailRecords(c, o)
+	}
 	if err != nil {
 		fail(c, err)
 		return
@@ -708,10 +724,24 @@ func (s *Server) getOrder(c *gin.Context) {
 	c.JSON(200, o)
 }
 
+// orderFailRecord lists the failed deliveries of the order's customer in
+// the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6).
+func (s *Server) orderFailRecord(c *gin.Context) {
+	id, ok := s.orderScope(c, pOrderRead)
+	if !ok {
+		return
+	}
+	r, err := s.App.OrderFailRecord(c, id)
+	reply(c, r, err)
+}
+
 type orderCommand struct {
 	ExpectedVersion int    `json:"expected_version"`
 	Reason          string `json:"reason"`
-	RiderID         int64  `json:"rider_id"`
+	// Code is why a delivery failed (app.FailCodes), with Reason the words
+	// (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+	Code    string `json:"code"`
+	RiderID int64  `json:"rider_id"`
 	// CheckDigits: handing a delivery to its rider, the last 3 digits on
 	// the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 	CheckDigits string `json:"check_digits"`
@@ -1612,6 +1642,14 @@ func (s *Server) riderAction(c *gin.Context) {
 		// typed on the delivery's page (§5.3)
 		CheckDigits string `json:"check_digits"`
 		Digits      string `json:"digits"`
+		// Code: why it failed; PhotoLater: the door photo waits on the
+		// phone for a signal; Kind: a call or a text while waiting at the
+		// door; At: when the phone took the step, sent with a step taken
+		// without signal (docs/DELIVERY_FAIL_DESIGN.md §4.1)
+		Code       string     `json:"code"`
+		PhotoLater bool       `json:"photo_later"`
+		Kind       string     `json:"kind"`
+		At         *time.Time `json:"at"`
 	}
 	if c.Request.ContentLength != 0 && !bind(c, &in) {
 		return
@@ -1641,7 +1679,11 @@ func (s *Server) riderAction(c *gin.Context) {
 		}
 		o, err = s.App.RiderDeliverChecked(c, taskID, riderID, in.CollectedAmount, in.Pay, *in.ExpectDue)
 	case "fail":
-		o, err = s.App.RiderFail(c, taskID, riderID, in.Reason)
+		o, err = s.App.RiderFail(c, taskID, riderID, app.FailInput{Code: in.Code, Reason: in.Reason, PhotoLater: in.PhotoLater})
+	case "wait":
+		o, err = s.App.RiderWait(c, taskID, riderID, in.At)
+	case "contact":
+		o, err = s.App.RiderContact(c, taskID, riderID, in.Kind)
 	case "changes-seen":
 		// the rider opened the task after the store changed its details
 		o, err = s.App.RiderChangesSeen(c, taskID, riderID)
