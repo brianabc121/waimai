@@ -753,6 +753,10 @@ type orderCommand struct {
 	Fault      string `json:"fault"`
 	Kept       int64  `json:"kept"`
 	ExpectPaid *int64 `json:"expect_paid"`
+	// and what came back with it (docs/FAIL_WASTE_STATS_DESIGN.md §3):
+	// what of each line goes back into stock (the rest is wasted), photos
+	Back     []app.FailBackLine `json:"back"`
+	PhotoIDs []int64            `json:"photo_ids"`
 	// CheckDigits: handing a delivery to its rider, the last 3 digits on
 	// the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 	CheckDigits string `json:"check_digits"`
@@ -1774,7 +1778,7 @@ func (s *Server) redeliverOrder(c *gin.Context) {
 func (s *Server) closeFailedOrder(c *gin.Context) {
 	s.orderCmd(c, pHandle, func(id int64, in orderCommand) (*app.Order, error) {
 		return s.App.CloseFailed(c, id, app.CloseFailInput{Code: in.Code, Reason: in.Reason, Fault: in.Fault, Kept: in.Kept,
-			ExpectPaid: in.ExpectPaid}, staffActor(c))
+			ExpectPaid: in.ExpectPaid, Back: in.Back, PhotoIDs: in.PhotoIDs}, staffActor(c))
 	})
 }
 

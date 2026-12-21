@@ -43,6 +43,11 @@ type CloseFailInput struct {
 	Fault      string `json:"fault"`
 	Kept       int64  `json:"kept"`
 	ExpectPaid *int64 `json:"expect_paid"`
+	// what came back (docs/FAIL_WASTE_STATS_DESIGN.md §3): how many
+	// portions of each line go back into stock (none given: all of it is
+	// wasted), and the photos of the waste
+	Back     []FailBackLine `json:"back"`
+	PhotoIDs []int64        `json:"photo_ids"`
 }
 
 // FailCloseQuote is what the close dialog shows before the staff close: what
@@ -61,6 +66,11 @@ type FailCloseQuote struct {
 	// still holds, when the person may see costs.
 	Stock bool   `json:"stock"`
 	Waste *int64 `json:"waste,omitempty"`
+	// the order's lines, to waste or put back (§3.1), and what the order
+	// itself holds (a bag, wasted with them) for who may see costs
+	Lines  []FailGoodsLine `json:"lines"`
+	Extras bool            `json:"extras"`
+	Extra  *int64          `json:"extra,omitempty"`
 }
 
 // failPaidSQL is what order o has taken in that a close may keep: paid in
@@ -98,15 +108,23 @@ func (a *App) FailCloseQuote(ctx context.Context, u *User, orderID int64) (*Fail
 	if q.Credit > 0 && q.Prepaid == 0 {
 		q.PayType, q.Method = "credit", ""
 	}
-	if q.Stock && canCost(u, branchID) {
+	costs := q.Stock && canCost(u, branchID)
+	if costs {
 		q.Waste = &waste
+	}
+	if q.Lines, q.Extras, q.Extra, err = failGoods(ctx, a.DB, orderID, costs); err != nil {
+		return nil, err
+	}
+	if !q.Stock {
+		q.Extra = nil
 	}
 	return &q, nil
 }
 
 // CloseFailed ends a failed delivery without another attempt (§4.4). The
 // goods were made and went to the door, so what the order holds of the
-// stock goes out as 送失败损耗 (SB5). For the store's fault everything paid
+// stock goes out as 送失败损耗 on a waste of its own, but what the staff put
+// back (SB5, docs/FAIL_WASTE_STATS_DESIGN.md §3). For the store's fault everything paid
 // goes back, as for any order closed; for the customer's the store may keep
 // some of it (SB3): kept comes out of what was paid in advance first, then
 // out of the balance, which gets the rest back at once; what was paid in
@@ -164,7 +182,9 @@ func (a *App) CloseFailed(ctx context.Context, orderID int64, in CloseFailInput,
 		if err := a.endPendingAddons(ctx, tx, o.ID, "cancelled"); err != nil {
 			return err
 		}
-		if err := stockFailWaste(ctx, tx, o.ID, actor); err != nil {
+		// what came back: put back, or wasted on a waste of its own (SB5)
+		doc, wasteNo, wasted, err := stockFailBack(ctx, tx, o.BranchID, o.ID, in.Back, in.PhotoIDs, actor)
+		if err != nil {
 			return err
 		}
 		reason := "fail_" + in.Code
@@ -187,7 +207,7 @@ func (a *App) CloseFailed(ctx context.Context, orderID int64, in CloseFailInput,
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.closed_after_failed_delivery", map[string]any{"reason": reason,
 			"code": in.Code, "fault": in.Fault, "paid": paid, "kept": in.Kept, "kept_prepaid": kp, "kept_credit": kc,
-			"credit_back": credit - kc, "to_give_back": prepaid - kp}); err != nil {
+			"credit_back": credit - kc, "to_give_back": prepaid - kp, "waste_doc": doc, "waste_no": wasteNo, "wasted": wasted, "back": putBack(in.Back)}); err != nil {
 			return err
 		}
 		if err := a.notifyCustomerWith(ctx, tx, o.ID, closeNews(paid, in.Kept), closeArgs(paid, in.Kept, currency)); err != nil {

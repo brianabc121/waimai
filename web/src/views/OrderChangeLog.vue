@@ -48,6 +48,8 @@ function who(e: OrderLogEntry): string {
   if (e.by_type === 'staff' || e.by_type === 'admin') return e.by
   return [t('oe.l.by.' + e.by_type), e.by].filter(Boolean).join(' ')
 }
+// a failed delivery closed: the portions put back into stock (§3.3 of FAIL_WASTE_STATS_DESIGN)
+const putN = (e: OrderLogEntry) => Object.values((e.detail?.back ?? {}) as Record<string, number>).reduce((s, n) => s + n, 0)
 const when = (at: string | null) => at ? whenText(at, props.timezone) : ''
 const cash = (v: number) => money(v, props.currency)
 </script>
@@ -85,6 +87,9 @@ const cash = (v: number) => money(v, props.currency)
           <div v-else-if="e.action === 'order.change_rejected' && e.detail" class="ocl-sub" data-testid="change-row-why">{{ t('oe.l.why', { s: e.detail.reason === 'other' ? String(e.detail.note ?? '') : t('oe.rq.r.' + e.detail.reason) }) }}</div>
           <div v-else-if="e.action === 'order.change_expired' && e.detail" class="ocl-sub" data-testid="change-row-why">{{ t('oe.l.why', { s: t('oe.l.end.' + e.detail.why) }) }}</div>
           <div v-else-if="e.action.startsWith('handoff.check') && e.detail" class="ocl-sub" data-testid="change-row-check">{{ checkLine(e) }}</div>
+          <div v-else-if="e.action === 'order.closed_after_failed_delivery' && e.detail && (e.detail.waste_no || putN(e))" class="ocl-sub"
+            data-testid="change-row-waste">{{ [e.detail.waste_no ? t('oe.l.fail_waste', { no: String(e.detail.waste_no) }) : '',
+              putN(e) ? t('oe.l.fail_put', { n: putN(e) }) : ''].filter(Boolean).join(' · ') }}</div>
           <div v-else-if="actionText(e.action) === t('oe.a.other')" class="ocl-sub">{{ e.action }}</div>
         </li>
       </ol>

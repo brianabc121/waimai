@@ -115,7 +115,7 @@ func closeIn(code string, kept int64, paid *int64) app.CloseFailInput {
 // customer said ₱500: 120.00 of change out of the drawer. Undelivered: still
 // unpaid, 380.00 at the door, no takings; Rommel owes the 120.00 back.
 // Closed for the customer's fault: nothing was paid, nothing to keep;
-// 60.00 of stock goes out as 送失败损耗; Rommel hands the 120.00 back.
+// 60.00 of stock goes out on a waste of 送失败带回; Rommel hands the 120.00 back.
 func TestPricingSampleSBS1_CashOnDeliveryClosed(t *testing.T) {
 	s := newSBShop(t)
 	ctx, a := context.Background(), mapsOn()
@@ -173,12 +173,12 @@ func TestPricingSampleSBS1_CashOnDeliveryClosed(t *testing.T) {
 	noErr(t, err)
 	found := false
 	for _, x := range rep.Reasons {
-		if x.Reason.Code == "fail_customer" {
+		if x.Reason.Code == "failed_delivery" {
 			found = x.N == 1 && x.Amount != nil && *x.Amount == 6000
 		}
 	}
 	if !found {
-		t.Fatalf("SB-S6 the waste report: %+v; 送失败损耗（顾客原因）1 order 60.00", rep.Reasons)
+		t.Fatalf("SB-S6 the waste report: %+v; 送失败带回 1 waste 60.00", rep.Reasons)
 	}
 
 	// Rommel back at the store: the 120.00 of change is all he owes

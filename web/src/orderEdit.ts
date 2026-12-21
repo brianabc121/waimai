@@ -153,6 +153,10 @@ extend({
   'oe.a.delivery.arrived': ['骑手到了', 'Rider arrived'],
   'oe.a.delivery.delivered': ['送达', 'Delivered'],
   'oe.a.delivery.failed': ['送失败', 'Delivery failed'],
+  'oe.a.order.closed_after_failed_delivery': ['送失败关闭', 'Closed after a failed delivery'],
+  // what came back with it (docs/FAIL_WASTE_STATS_DESIGN.md §3.3)
+  'oe.l.fail_waste': ['带回报损 {no}', 'Written off on return: {no}'],
+  'oe.l.fail_put': ['放回库存 {n} 份', '{n} put back into stock'],
   // an outside courier (docs/DISPATCH_DESIGN.md §20; docs/DELIVERY_FAIL_DESIGN.md §4.5)
   'oe.a.courier.handed': ['交外部跑腿', 'Sent with a courier'],
   'oe.a.courier.done': ['跑腿送达', 'Delivered by the courier'],

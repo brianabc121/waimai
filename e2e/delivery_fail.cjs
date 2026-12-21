@@ -6,7 +6,8 @@
 // reads why, is not told the order is closed, and says they are in now; the
 // dispatch desk's yellow card shows why, who, the photo and the customer's
 // ask; the store's minutes are set on the desk; the store closes it in the
-// dialog (the customer's side, nothing paid); the customer's next order
+// dialog (the customer's side, nothing paid; the bottle that came back on a
+// waste of 送失败带回); the customer's next order
 // carries "30 天 1 次送失败" on the orders page; a store order paid by GCash
 // closed keeping the delivery fee: the rest to give back, the takings the fee;
 // an outside courier brings one back (送失败带回: what it paid back to it), and
@@ -187,6 +188,16 @@ expect(!(await sheet.locator(tid('fc-kept')).count()), 'nothing paid: nothing to
 await sheet.locator(`${tid('fc-code')}[data-code=other]`).click()
 expect(await sheet.locator(tid('fc-go')).isDisabled(), '其他 needs words and whose side')
 await sheet.locator(`${tid('fc-code')}[data-code=refused]`).click()
+// what came back (docs/FAIL_WASTE_STATS_DESIGN.md §3.1, mockup 01): the
+// bottle is written off by default; put back and taken back out again
+const bottle = sheet.locator(`${tid('fc-good')}[data-item="瓶装水"]`)
+await bottle.locator(tid('fc-good-waste')).filter({ hasText: '1' }).waitFor()
+await bottle.locator(tid('fc-more')).click()
+await bottle.locator(tid('fc-good-back')).filter({ hasText: '1' }).waitFor()
+await bottle.locator(tid('fc-good-waste')).filter({ hasText: '0' }).waitFor()
+expect(await bottle.locator(tid('fc-more')).isDisabled(), 'no more back than came back')
+await bottle.locator(tid('fc-less')).click()
+await sheet.locator(tid('fc-doc-note')).filter({ hasText: orderNo }).waitFor()
 await desk.screenshot({ path: `${SHOTS}/sb-07-close-dialog.png` })
 await sheet.locator(tid('fc-go')).click()
 await sheet.waitFor({ state: 'detached' })
@@ -195,6 +206,18 @@ o = await api(desk, 'GET', `/merchant/orders/${failedId}`)
 expect(o.acceptance_status === 'cancelled' && o.close_reason === 'fail_refused' && o.fail_fault === 'customer' && !o.fail_kept,
   `closed on the customer's side: ${o.acceptance_status} ${o.close_reason} ${o.fail_fault} ${o.fail_kept}`)
 step('closed in the dialog: the rider\'s reason, the customer\'s side, nothing paid so nothing kept')
+// the bottle came back on a waste of 送失败带回, tied to the order (§3.3)
+const wastes = await api(desk, 'GET', `/merchant/branches/${bid}/stock/wastes`)
+const fw = wastes.wastes.find(w => w.order?.no === orderNo)
+expect(fw && fw.status === 'posted' && fw.reason.code === 'failed_delivery' && fw.order.code === 'refused' &&
+  fw.goods?.[0]?.name === '瓶装水' && fw.goods[0].qty === 1, `the waste of ${orderNo}: ${JSON.stringify(fw)}`)
+await desk.goto(BASE + '/merchant/stock/waste')
+const wrow = desk.locator(`[data-doc="${fw.no}"]`)
+await wrow.filter({ hasText: '送失败带回' }).locator(tid('waste-order')).filter({ hasText: orderNo }).waitFor()
+await wrow.click()
+await desk.locator(tid('waste-fail')).filter({ hasText: '顾客拒收' }).waitFor()
+await desk.screenshot({ path: `${SHOTS}/sb-07b-waste-list.png` })
+step(`the bottle came back on ${fw.no} (送失败带回, ${orderNo})`)
 
 // ---- the customer's next order carries the failed one (§4.6, Q9) ----
 await cust.goto(BASE + '/s/makati')

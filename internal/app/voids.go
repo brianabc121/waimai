@@ -364,7 +364,7 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	}
 	// stock: not made comes back as it was taken; made stays out as 退货损耗
 	// (docs/INVENTORY_DESIGN.md §7.1, KC6)
-	if err := stockGiveBack(ctx, tx, itemID, qty, lineQty, fmt.Sprintf("void:%d", voidedLine), wasteKind(wasted), actor); err != nil {
+	if err := stockGiveBack(ctx, tx, itemID, qty, lineQty, fmt.Sprintf("void:%d", voidedLine), wasteKind(wasted), nil, actor); err != nil {
 		return nil, err
 	}
 

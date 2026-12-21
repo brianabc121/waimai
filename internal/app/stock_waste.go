@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -43,6 +44,9 @@ var wasteBuiltIn = []struct {
 }{
 	{"expired", true, true}, {"spoiled", true, true}, {"botched", false, true}, {"spilled", false, true},
 	{"staff_meal", false, false}, {"tasting", false, false}, {"use", false, false}, {"other", false, true},
+	// 送失败带回 (docs/FAIL_WASTE_STATS_DESIGN.md §3.3): only a failed
+	// delivery closed writes it, never the waste form
+	{"failed_delivery", false, true},
 }
 
 // WasteReason is a reason of the merchant: built in (Code, shown in the
@@ -82,7 +86,7 @@ func (a *App) WasteReasons(ctx context.Context, branchID int64, all bool) ([]Was
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id, COALESCE(code, ''), name, photo, wasted, archived FROM waste_reasons
-		WHERE merchant_id=$1 AND (NOT archived OR $2) ORDER BY archived, sort, id`, mid, all)
+		WHERE merchant_id=$1 AND (NOT archived OR $2) AND code IS DISTINCT FROM 'failed_delivery' ORDER BY archived, sort, id`, mid, all)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +117,8 @@ func (a *App) SaveWasteReason(ctx context.Context, branchID, id int64, in WasteR
 		return id, err
 	}
 	tag, err := a.DB.Exec(ctx, `UPDATE waste_reasons SET name=$3, photo=$4, wasted=$5, archived=false
-		WHERE id=$1 AND merchant_id=$2 AND (code IS NOT NULL OR $3 <> '')`, id, mid, in.Name, in.Photo, in.Wasted)
+		WHERE id=$1 AND merchant_id=$2 AND (code IS NOT NULL OR $3 <> '') AND code IS DISTINCT FROM 'failed_delivery'`,
+		id, mid, in.Name, in.Photo, in.Wasted)
 	if err != nil {
 		return 0, err
 	}
@@ -129,7 +134,8 @@ func (a *App) ArchiveWasteReason(ctx context.Context, branchID, id int64) error 
 	if err != nil {
 		return err
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE waste_reasons SET archived=true WHERE id=$1 AND merchant_id=$2`, id, mid)
+	tag, err := a.DB.Exec(ctx, `UPDATE waste_reasons SET archived=true WHERE id=$1 AND merchant_id=$2
+		AND code IS DISTINCT FROM 'failed_delivery'`, id, mid)
 	if err == nil && tag.RowsAffected() == 0 {
 		err = ErrNotFound
 	}
@@ -544,8 +550,8 @@ func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in Waste
 	}
 	var code string
 	var photo bool
-	err = a.DB.QueryRow(ctx, `SELECT COALESCE(code, ''), photo FROM waste_reasons WHERE id=$1 AND merchant_id=$2 AND NOT archived`,
-		in.ReasonID, mid).Scan(&code, &photo)
+	err = a.DB.QueryRow(ctx, `SELECT COALESCE(code, ''), photo FROM waste_reasons WHERE id=$1 AND merchant_id=$2 AND NOT archived
+		AND code IS DISTINCT FROM 'failed_delivery'`, in.ReasonID, mid).Scan(&code, &photo)
 	if isNoRows(err) {
 		return nil, ErrValidation("choose a reason")
 	} else if err != nil {
@@ -849,8 +855,9 @@ func (a *App) UndoWaste(ctx context.Context, u *User, branchID, docID int64, act
 		}
 		type out struct{ line, item, qty, amt int64 }
 		var outs []out
-		if err := rowsEach(ctx, tx, `SELECT l.id, l.stock_item_id, -m.qty, -m.amount FROM stock_doc_lines l
-			JOIN stock_moves m ON m.idem = 'waste-doc:' || l.id WHERE l.doc_id=$1 ORDER BY l.sort, l.id`, []any{docID}, func(r pgx.Rows) error {
+		// a failed delivery's (SB5) went out in many moves, its lines what they add up to
+		if err := rowsEach(ctx, tx, `SELECT l.id, l.stock_item_id, COALESCE(-m.qty, l.qty), COALESCE(-m.amount, l.amount) FROM stock_doc_lines l
+			LEFT JOIN stock_moves m ON m.idem = 'waste-doc:' || l.id WHERE l.doc_id=$1 ORDER BY l.sort, l.id`, []any{docID}, func(r pgx.Rows) error {
 			var o out
 			err := r.Scan(&o.line, &o.item, &o.qty, &o.amt)
 			outs = append(outs, o)
@@ -920,6 +927,22 @@ type Waste struct {
 	UndoUntil  *time.Time     `json:"undo_until,omitempty"`
 	Photos     []int64        `json:"photos"`
 	Lines      []StockDocLine `json:"lines"`
+	// a failed delivery's that came back (docs/FAIL_WASTE_STATS_DESIGN.md
+	// §3.3): the order, and its goods wasted and put back
+	Order *WasteOrder `json:"order,omitempty"`
+	Goods []FailGood  `json:"goods,omitempty"`
+}
+
+// WasteOrder is the failed delivery a waste came back with: why it was
+// closed (the close's code; its words for "other"), whose fault, who
+// delivered it last (a rider, or a courier service).
+type WasteOrder struct {
+	ID     int64  `json:"id"`
+	No     string `json:"no"`
+	Code   string `json:"code"`
+	Reason string `json:"reason,omitempty"`
+	Fault  string `json:"fault"`
+	Rider  string `json:"rider,omitempty"`
 }
 
 // VoidWaste is a 退货损耗: the portions of a void made before they were voided.
@@ -947,9 +970,14 @@ func wasteDocs(ctx context.Context, q Querier, u *User, branchID int64, where st
 	costs, manage := canCost(u, branchID), canManageStock(u, branchID)
 	rows, err := q.Query(ctx, `SELECT d.id, d.seq, d.status, d.note, d.reject_note, d.total, d.item_name, d.portions, d.created_by,
 		`+fmt.Sprintf(personName, "u")+`, d.created_at, d.posted_at, `+fmt.Sprintf(personName, "pu")+`, d.voided_at, `+fmt.Sprintf(personName, "vu")+`,
-		r.id, COALESCE(r.code, ''), r.name, r.photo, r.wasted, r.archived
+		r.id, COALESCE(r.code, ''), r.name, r.photo, r.wasted, r.archived,
+		d.fail_order_id, COALESCE(o.public_no, ''), COALESCE(o.close_reason, ''), COALESCE(o.fail_fault, ''), COALESCE(fr.who, ''), d.goods
 		FROM stock_docs d JOIN waste_reasons r ON r.id = d.reason_id LEFT JOIN users u ON u.id = d.created_by
 		LEFT JOIN users pu ON pu.id = d.posted_by LEFT JOIN users vu ON vu.id = d.voided_by
+		LEFT JOIN orders o ON o.id = d.fail_order_id
+		LEFT JOIN LATERAL (SELECT COALESCE(`+fmt.Sprintf(personName, "ru")+`, j.service) AS who FROM delivery_fails f
+			LEFT JOIN users ru ON ru.id = f.rider_id LEFT JOIN courier_jobs j ON j.id = f.courier_job_id
+			WHERE f.order_id = d.fail_order_id ORDER BY f.id DESC LIMIT 1) fr ON d.fail_order_id IS NOT NULL
 		WHERE d.branch_id=$1 AND d.kind='waste' AND `+where+` ORDER BY d.id DESC LIMIT `+fmt.Sprint(limit), append([]any{branchID}, args...)...)
 	if err != nil {
 		return nil, err
@@ -959,9 +987,26 @@ func wasteDocs(ctx context.Context, q Querier, u *User, branchID int64, where st
 		var seq int
 		var total int64
 		var by *int64
+		var orderID *int64
+		var orderNo, closeReason, fault, rider string
+		var goods []byte
 		err := r.Scan(&w.ID, &seq, &w.Status, &w.Note, &w.RejectNote, &total, &w.ItemName, &w.Portions, &by, &w.By, &w.CreatedAt,
 			&w.PostedAt, &w.PostedBy, &w.VoidedAt, &w.VoidedBy, &w.Reason.ID, &w.Reason.Code, &w.Reason.Name, &w.Reason.Photo,
-			&w.Reason.Wasted, &w.Reason.Archived)
+			&w.Reason.Wasted, &w.Reason.Archived, &orderID, &orderNo, &closeReason, &fault, &rider, &goods)
+		if err != nil {
+			return w, err
+		}
+		if orderID != nil {
+			w.Order = &WasteOrder{ID: *orderID, No: orderNo, Fault: fault, Rider: rider, Code: strings.TrimPrefix(closeReason, "fail_")}
+			if !strings.HasPrefix(closeReason, "fail_") {
+				w.Order.Code, w.Order.Reason = "other", closeReason
+			}
+			if len(goods) > 0 {
+				if err := json.Unmarshal(goods, &w.Goods); err != nil {
+					return w, err
+				}
+			}
+		}
 		w.No = docNo("waste", seq)
 		w.Mine = u != nil && by != nil && *by == u.ID
 		if costs {
@@ -1035,7 +1080,7 @@ func (a *App) StockWastes(ctx context.Context, u *User, branchID int64, mine boo
 		if u != nil {
 			me = u.ID
 		}
-		out.Wastes, err = wasteDocs(ctx, a.DB, u, branchID, "d.created_by=$2", 10, me)
+		out.Wastes, err = wasteDocs(ctx, a.DB, u, branchID, "d.created_by=$2 AND d.fail_order_id IS NULL", 10, me)
 		return out, err
 	}
 	if out.Wastes, err = wasteDocs(ctx, a.DB, u, branchID, "true", 100); err != nil {
@@ -1208,9 +1253,9 @@ func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, no
 	// by reason: what went out this week (an undoing nets its waste); a
 	// waste counts once while it stands
 	if err := rowsEach(ctx, a.DB, `SELECT rs.id, COALESCE(rs.code, ''), rs.name, rs.photo, rs.wasted, rs.archived,
-			count(DISTINCT d.id) FILTER (WHERE d.status = 'posted' AND m.kind = 'waste'), -sum(m.amount)
+			count(DISTINCT d.id) FILTER (WHERE d.status = 'posted' AND m.kind IN ('waste', 'fail_waste')), -sum(m.amount)
 		FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id JOIN waste_reasons rs ON rs.id = d.reason_id
-		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back') AND m.created_at >= $2 AND m.created_at < $3
+		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back', 'fail_waste') AND m.created_at >= $2 AND m.created_at < $3
 		GROUP BY rs.id ORDER BY 8 DESC, rs.sort`, []any{branchID, from, now}, func(row pgx.Rows) error {
 		var x WasteReportRow
 		var amt int64
@@ -1225,24 +1270,6 @@ func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, no
 	}
 	if r.Voids > 0 || voidAmt != 0 {
 		r.Reasons = append(r.Reasons, WasteReportRow{Reason: WasteReason{Code: "void", Wasted: true}, N: r.Voids, Amount: show(voidAmt)})
-	}
-	// 送失败损耗 (docs/DELIVERY_FAIL_DESIGN.md SB5): by whose fault the failed
-	// delivery was closed, so many orders
-	if err := rowsEach(ctx, a.DB, `SELECT o.fail_fault, count(DISTINCT m.order_id), -sum(m.amount)
-		FROM stock_moves m JOIN orders o ON o.id = m.order_id
-		WHERE m.branch_id=$1 AND m.kind='fail_waste' AND m.created_at >= $2 AND m.created_at < $3
-		GROUP BY 1 ORDER BY 1`, []any{branchID, from, now}, func(row pgx.Rows) error {
-		var fault string
-		var x WasteReportRow
-		var amt int64
-		if err := row.Scan(&fault, &x.N, &amt); err != nil {
-			return err
-		}
-		x.Reason, x.Amount = WasteReason{Code: "fail_" + fault, Wasted: true}, show(amt)
-		r.Reasons = append(r.Reasons, x)
-		return nil
-	}); err != nil {
-		return nil, err
 	}
 	// lost on the way (途中损耗, §12): the store that bears it, when taken in
 	var transitN int
@@ -1287,10 +1314,10 @@ func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, no
 		}); err != nil {
 		return nil, err
 	}
-	err := rowsEach(ctx, a.DB, `SELECT `+fmt.Sprintf(personName, "u")+`, count(DISTINCT d.id) FILTER (WHERE d.status = 'posted' AND m.kind = 'waste'),
-			-sum(m.amount)
+	err := rowsEach(ctx, a.DB, `SELECT `+fmt.Sprintf(personName, "u")+`, count(DISTINCT d.id) FILTER (WHERE d.status = 'posted'
+			AND m.kind IN ('waste', 'fail_waste')), -sum(m.amount)
 		FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id LEFT JOIN users u ON u.id = d.created_by
-		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back') AND m.created_at >= $2 AND m.created_at < $3
+		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back', 'fail_waste') AND m.created_at >= $2 AND m.created_at < $3
 		GROUP BY d.created_by, 1 ORDER BY 3 DESC, 2 DESC LIMIT 10`, []any{branchID, from, now}, func(row pgx.Rows) error {
 		var x WastePersonRow
 		var amt int64
