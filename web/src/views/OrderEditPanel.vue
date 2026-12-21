@@ -44,6 +44,7 @@ const props = withDefaults(defineProps<{ order: Order; focus?: EditPart; tab?: '
   { focus: undefined, tab: 'edit', only: false, off: '', canLog: true })
 const emit = defineEmits<{ close: []; saved: [o: Order] }>()
 const o = props.order
+const editDirections = o.kind === 'parcel' || o.service_type === 'home'
 
 const win = ref<OrderEdit | null>(null)
 const error = ref('')
@@ -189,7 +190,7 @@ const changes = computed(() => {
   for (const k of IM) add('contact_' + k, was[k], f[k])
   if (placeChanged.value) out.push({ field: 'address_line', from: o.address_line, to: place.value!.line.trim() })
   add('address_unit', was.address_unit, f.address_unit)
-  add('address_note', was.address_note, f.address_note)
+  if (editDirections) add('address_note', was.address_note, f.address_note)
   if (hasPoint.value && pointId.value !== (pointNow?.id ?? null)) out.push({ field: 'parcel_point', from: pointNow?.name ?? '', to: pointName(pointId.value) })
   add('note', was.note, f.note)
   if (f.scheduled_for !== was.scheduled_for) out.push({ field: 'scheduled_for', from: was.scheduled_for, to: f.scheduled_for })
@@ -269,7 +270,11 @@ function toggle(p: EditPart) {
 }
 const partFields = (p: EditPart): string[] => {
   switch (p) {
-    case 'place': return [...(delivers ? ['address_line', 'address_unit', 'address_note'] : []), ...(hasPoint.value ? ['parcel_point'] : [])]
+    case 'place': return [
+      ...(delivers ? ['address_line', 'address_unit'] : []),
+      ...(delivers && editDirections ? ['address_note'] : []),
+      ...(hasPoint.value ? ['parcel_point'] : []),
+    ]
     case 'contact': return ['customer_name', 'contact_phone', ...IM.filter(k => win.value?.contact_fields.includes(k)).map(k => 'contact_' + k)]
     default: return ['note', ...(o.kind !== 'service' ? ['scheduled_for'] : [])]
   }
@@ -404,7 +409,7 @@ const close = () => { if (!busy.value) emit('close') }
                     <label class="field" :class="{ chg: changed('address_unit') }"><span>{{ fieldName('address_unit') }}<i v-if="changed('address_unit')">{{ t('oe.was', { s: valueText('x', was.address_unit) }) }}</i></span>
                       <input v-model="f.address_unit" maxlength="100" :disabled="!open('address_unit')" data-testid="oe-unit" />
                       <small v-if="why('address_unit')" class="muted">{{ whyText(o, 'address_unit', why('address_unit')) }}</small></label>
-                    <label class="field" :class="{ chg: changed('address_note') }"><span>{{ fieldName('address_note') }}<i v-if="changed('address_note')">{{ t('oe.was', { s: valueText('x', was.address_note) }) }}</i></span>
+                    <label v-if="editDirections" class="field" :class="{ chg: changed('address_note') }"><span>{{ fieldName('address_note') }}<i v-if="changed('address_note')">{{ t('oe.was', { s: valueText('x', was.address_note) }) }}</i></span>
                       <input v-model="f.address_note" maxlength="300" :disabled="!open('address_note')" data-testid="oe-way" />
                       <small v-if="why('address_note')" class="muted">{{ whyText(o, 'address_note', why('address_note')) }}</small></label>
                   </template>

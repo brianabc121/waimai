@@ -189,8 +189,8 @@ extend({
 })
 
 // the order's statuses that close a field are said for that field
-export function whyText(o: Pick<Order, 'service_type'>, field: string, why: string): string {
-  if (why === 'picked_up' && field === 'address_line' && o.service_type === 'delivery') return t('oe.why.rider_took')
+export function whyText(o: Pick<Order, 'service_type' | 'kind'>, field: string, why: string): string {
+  if (why === 'picked_up' && field === 'address_line' && o.service_type === 'delivery' && o.kind === 'parcel') return t('oe.why.rider_took')
   return t('oe.why.' + why)
 }
 

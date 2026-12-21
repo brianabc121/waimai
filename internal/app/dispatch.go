@@ -569,7 +569,8 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 		default:
 			q.State = "in"
 		}
-		if r.OnDuty && ti.status == "out" {
+		// A rider can go off duty before their trip is closed.
+		if ti.status == "out" {
 			q.LeftAt = ti.left
 			if q.LeftAt == nil {
 				q.LeftAt = ti.started
