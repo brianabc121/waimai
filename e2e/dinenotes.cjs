@@ -104,7 +104,11 @@ await pad.fill('.whole .dd-write input', '8点前上完')
 await pad.press('.whole .dd-write input', 'Enter')
 await expectText(pad.locator(tid('dd-round-written')), /8点前上完/, 'the written round note')
 await shot(pad, 'dn01-round')
+// the answer comes late, after the desk's live refresh already has this round
+// in the bill: the toast still says round 1 (it said 第 2 轮 and CI waited)
+await pad.route('**/batches', async r => { const res = await r.fetch(); await new Promise(s => setTimeout(s, 2000)); await r.fulfill({ response: res }) })
 await send(pad, 1)
+await pad.unroute('**/batches')
 const sid = (await api(pad, 'GET', '/merchant/branches/1/tables')).tables.find(x => x.name === table).session.id
 let bill = await api(pad, 'GET', `/merchant/table-sessions/${sid}`)
 const r1 = bill.order.items.filter(i => i.batch_seq === 1)
