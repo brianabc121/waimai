@@ -1,6 +1,6 @@
 # 送失败带回走报损、店铺统计 · 方案 v0.1
 
-> **状态（2026-12-22）：方案，等 brian 选** · 接着 [DELIVERY_FAIL_DESIGN.md](DELIVERY_FAIL_DESIGN.md)（送不到的外卖单，已落实）· 要改它的规则 SB5（“关闭时自动全记送失败损耗”）· 全部文档见[总目录](README.md)
+> **状态（2026-12-22）：方案，等 brian 选** · 方案 PR #587 · 接着 [DELIVERY_FAIL_DESIGN.md](DELIVERY_FAIL_DESIGN.md)（送不到的外卖单，已落实）· 要改它的规则 SB5（“关闭时自动全记送失败损耗”）· 全部文档见[总目录](README.md)
 
 brian 的要求（2026-12-22）：
 
