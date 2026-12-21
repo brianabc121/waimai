@@ -829,6 +829,18 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-big { background: var(--bg); border-radius: 14px; width: min(1280px, 100%); max-height: 92vh; overflow: auto; position: relative; }
 .d-big .x { position: sticky; top: 8px; float: right; margin: 8px; z-index: 2; border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; }
 
+@media (min-width: 901px) and (min-height: 640px) {
+  :global(.shell-main:has(> .dsp)) {
+    display: flex; flex-direction: column; height: calc(100dvh - var(--shell-top, 0px));
+  }
+  .dsp { display: flex; flex: 1; min-height: 0; }
+  .dsp > .page { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+  .dsp > .page > :not(.d-cols) { flex: none; }
+  .d-cols { flex: 1; min-height: 280px; grid-template-rows: minmax(0, 1fr); }
+  .d-col > :not(.d-body) { flex: none; }
+  .d-body { min-height: 0; max-height: none; }
+  .d-body > .d-none:only-child { min-height: 100%; display: grid; place-items: center; }
+}
 @media (max-width: 900px) {
   .d-cols { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
   .c-right { grid-column: 1 / -1; }
