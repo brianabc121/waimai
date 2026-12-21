@@ -440,8 +440,9 @@ func wasteKind(made bool) string {
 // they come back and go out again as waste of that kind at the same
 // quantity and amount, and the book does not change: void_waste (退货损耗)
 // or fail_waste (送失败损耗, docs/DELIVERY_FAIL_DESIGN.md SB5); "" puts them
-// back into stock.
-func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, key, waste string, actor Actor) error {
+// back into stock. doc is the waste (报损单) the waste goes out on, if any:
+// a failed delivery's that came back (docs/FAIL_WASTE_STATS_DESIGN.md §3).
+func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, key, waste string, doc *int64, actor Actor) error {
 	rows, err := tx.Query(ctx, `SELECT branch_id, stock_item_id, max(order_id), -sum(qty), -sum(amount) FROM stock_moves
 		WHERE order_item_id=$1 AND kind IN ('sale', 'sale_back') GROUP BY branch_id, stock_item_id ORDER BY stock_item_id`, lineID)
 	if err != nil {
@@ -484,7 +485,7 @@ func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, ke
 				return err
 			}
 			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: waste, qty: -q, amount: -amt,
-				orderID: &order, lineID: &line, userID: user, idem: fmt.Sprintf("waste:%s:%d", key, h.item)}); err != nil {
+				orderID: &order, lineID: &line, docID: doc, userID: user, idem: fmt.Sprintf("waste:%s:%d", key, h.item)}); err != nil {
 				return err
 			}
 			continue
@@ -511,14 +512,6 @@ func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, ke
 // order, so two of these never wait on each other.
 func stockGiveBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
 	return stockBackOrder(ctx, tx, orderID, "", actor)
-}
-
-// stockFailWaste is a failed delivery closed (docs/DELIVERY_FAIL_DESIGN.md
-// §4.4, SB5): what the order still holds out was made and went out to the
-// customer's door, so it comes back and goes out again as 送失败损耗
-// (fail_waste) at the same quantity and amount; the book does not change.
-func stockFailWaste(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
-	return stockBackOrder(ctx, tx, orderID, "fail_waste", actor)
 }
 
 // stockBackOrder gives back all that an order still holds out, into stock
@@ -593,7 +586,7 @@ func stockBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, waste string,
 		if waste != "" {
 			key = fmt.Sprintf("fail:%d", id)
 		}
-		if err := stockGiveBack(ctx, tx, id, 1, 1, key, waste, actor); err != nil {
+		if err := stockGiveBack(ctx, tx, id, 1, 1, key, waste, nil, actor); err != nil {
 			return err
 		}
 	}

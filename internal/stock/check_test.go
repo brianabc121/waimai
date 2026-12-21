@@ -170,6 +170,35 @@ func TestStockCheckSamples(t *testing.T) {
 		}
 	})
 
+	t.Run("SB-S8 送失败带回：放回一瓶水，其余报损", func(t *testing.T) {
+		// docs/FAIL_WASTE_STATS_DESIGN.md §7: two teas took milk 400 ml
+		// 40.00, pearl 100 g 12.00, cup 2 6.00; two bottles of water 2
+		// 12.00; the bag 1 2.00: 72.00 in all
+		water := Level{Qty: g(24), Amount: 14400}
+		water, sold := Out(water, g(2))
+		if sold != 1200 {
+			t.Fatalf("2 bottles %d, hand-worked 6.00 × 2 = 12.00", sold)
+		}
+		// one bottle goes back (KC4), the other is wasted: what is left
+		q, amt := Share(g(2), 1200, 1, 2)
+		if q != g(1) || amt != 600 {
+			t.Fatalf("1 of 2 back: %d %d", q, amt)
+		}
+		water, _ = In(water, q, amt, false)
+		wq, wamt := Share(g(2)-q, 1200-amt, 1, 1)
+		if wq != g(1) || wamt != 600 || water.Qty != g(23) || water.Amount != 13800 {
+			t.Fatalf("1 wasted %d %d, the book %+v", wq, wamt, water)
+		}
+		// the teas whole: a line given back all of it takes all it took
+		if _, milk := Share(g(400), 4000, 2, 2); milk != 4000 {
+			t.Fatalf("the milk of 2 of 2: %d", milk)
+		}
+		waste := 4000 + 1200 + 600 + wamt + 200
+		if waste != 6600 || waste+amt != 7200 {
+			t.Fatalf("the waste %d + back %d; hand-worked 66.00 + 6.00 = 72.00", waste, amt)
+		}
+	})
+
 	t.Run("KC-S7 半成品管库存：做一批、卖、倒掉", func(t *testing.T) {
 		// 生珍珠 1,000 g for 120.00 (0.12 / g), 黑糖 1,000 g for 100.00 (0.10 / g)
 		raw := Level{Qty: g(1000), Amount: 12000, LastAmt: 12000, LastQty: g(1000)}
