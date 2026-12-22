@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, receipt, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
+import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, receipt, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side, type DeskSeen } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -43,7 +43,7 @@ import { ding, sendKey } from '../../im/prefs'
 import { drop, flush, keeps, newCid, offline, onOutbox, outbox, queue, retryLater, waitingIn, type Waiting } from '../../im/outbox'
 import { afterSend } from '../../homeApp'
 import { useSeen } from '../../im/seen'
-import { receiptLine } from '../../im/receipt'
+import { receiptLine, seenText } from '../../im/receipt'
 
 const props = defineProps<{
   peer: string
@@ -69,6 +69,7 @@ const props = defineProps<{
   typingKey?: string // where "正在输入…" of the other side is heard (im/typing.ts): cleared when their message comes
   typing?: () => Promise<unknown> // tells the other side this one writes (§6.14)
   find?: string // a message found (§6.17): opened there, not at the first new one
+  seenLine?: DeskSeen // the store's or the platform's: who of them saw the other side's last message (docs/READ_RECEIPT_DESIGN.md §6.1)
 }>()
 const router = useRouter()
 const extra = (): ChatEx | undefined => props.staff || props.brand ? { ...props.staff, ...(props.brand ? { brand: props.brand } : {}) } : undefined
@@ -880,6 +881,9 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
           </span>
         </div>
         <MsgReacts v-if="m.reacts?.length && !gone(m)" :reacts="m.reacts" :mine="m.mine" @toggle="e => doReact(m, e)" />
+        <div v-if="seenLine && !m.mine && !gone(m) && seqOf(i) === seenLine.id" class="cp-seen" data-testid="chat-seen" :data-by="seenLine.by || null">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+          {{ seenText(seenLine) }}</div>
         <div v-if="m.recalled && self === 'platform'" class="cp-learnt ix-rtag" :class="{ me: m.mine }" data-testid="chat-recalled-tag">{{ t('ix.recalled_tag') }}</div>
         <div v-if="m.bot && self === 'store' && learnt(m)" class="cp-learnt" :class="{ me: m.mine }" data-testid="chat-bot-learnt">{{ learnt(m) }}</div>
         <CardMessage v-if="m.bot && m.refs?.length" class="cp-botcards" :refs="m.refs" :views="views" :viewer="self" :mine="m.mine" :busy="claiming"

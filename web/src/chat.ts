@@ -22,6 +22,13 @@ export interface OrderTag { id: number; public_no: string; status: string }
 export interface ReadMark { at: string; by?: string }
 // ReadResult: how far a side read, and what it has left (docs/READ_RECEIPT_DESIGN.md §12.4)
 export interface ReadResult { read_id: number; unread: number }
+// DeskSeen: who at the store (or the platform) saw the other side's last
+// message, and how many minutes it has waited for an answer since (已读未回,
+// docs/READ_RECEIPT_DESIGN.md §6.1, §6.2); the team's pages only
+export interface DeskSeen { id: number; at: string; by?: string; waiting?: number }
+// DeskReads: the panel "这个会话谁看过" beside a conversation (§6.1)
+export interface DeskStep { at?: string; by?: string; kind: string; text: string }
+export interface DeskReads { steps: DeskStep[]; peer?: DeskStep; unseen?: DeskStep }
 export interface ChatThread {
   id: number; branch_id: number; slug?: string; store_name?: string; customer_id?: number; customer?: string; phone_tail?: string
   peer: string; last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'system'; last_at: string
@@ -33,6 +40,7 @@ export interface ChatThread {
   assist?: ThreadAssist
   promo?: boolean // the last message is one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.4)
   presence?: Presence // the customer, on the store's desk (docs/IM_UX_DESIGN.md §6.18)
+  seen?: DeskSeen // the store's list and pane (§6.1, §6.2)
 }
 // id: the store's and the platform's pages only; a customer's knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
 export interface ChatOrder { id?: number; order_no: string; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; done_at?: string; token?: string; store_name?: string
@@ -116,8 +124,8 @@ const upTo = (to?: number) => (to ? { to } : {})
 export const customerChatRead = (slug: string, to?: number) => post<ReadResult>(`/customer/chats/${slug}/read`, upTo(to))
 export const customerUnread = () => get<{ chats: number; support: number; notices: number; total: number }>('/customer/unread')
 export interface AssistNeeds { pending: number; urgent: number; latest: number; intent: string }
-export const storeChats = (bid: number, q: { q?: string; unread?: boolean; active?: boolean; brand?: number; need?: boolean; bot?: boolean } = {}) =>
-  get<{ chats: ChatThread[]; unread: number; support_unread: number; needs?: AssistNeeds }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}`)
+export const storeChats = (bid: number, q: { q?: string; unread?: boolean; active?: boolean; brand?: number; need?: boolean; bot?: boolean; waiting?: boolean } = {}) =>
+  get<{ chats: ChatThread[]; unread: number; support_unread: number; needs?: AssistNeeds; waiting?: number }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}${q.waiting ? '&waiting=1' : ''}`)
 export const storeChat = (bid: number, customerId: number) => get<StoreChat>(`/merchant/branches/${bid}/chats/${customerId}`)
 export const chatSetup = (bid: number) => get<ChatSetup>(`/merchant/branches/${bid}/chat-setup`)
 export const addQuickReply = (bid: number, body: string) => post<QuickReply>(`/merchant/branches/${bid}/chat-quick-replies`, { body })
@@ -131,6 +139,9 @@ export const storeChatRead = (bid: number, customerId: number, to?: number) => p
 // 标为未读 for everyone at the store, or not; 全部标为已读 (§6.3): those who may set the chat up
 export const storeChatMark = (bid: number, customerId: number, unread: boolean) => put(`/merchant/branches/${bid}/chats/${customerId}/mark`, { unread })
 export const storeChatReadAll = (bid: number) => post<{ read: number }>(`/merchant/branches/${bid}/chats/read-all`)
+// 已读未回“不用回” (§6.2); who of the store read, how far the customer read (§6.1)
+export const storeChatSkip = (bid: number, customerId: number) => put(`/merchant/branches/${bid}/chats/${customerId}/skip`, {})
+export const storeChatReads = (bid: number, customerId: number) => get<DeskReads>(`/merchant/branches/${bid}/chats/${customerId}/reads`)
 
 // ---- platform support (the platform's shared inbox, p_1) ----
 export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_id: number; orders: ChatOrder[]; assist?: AssistState
@@ -143,6 +154,7 @@ export interface SupportRow {
   brand_id?: number; brand_name?: string; brand_color?: string; store_name?: string // the brand the latest message was about
   assist?: ThreadAssist
   presence?: Presence // the customer, or the store's "平台消息" desk (§6.18)
+  seen?: DeskSeen // which administrator saw it, 已读未回 (§6.1, §6.2)
 }
 export interface SupportDetail extends SupportRow { started_at: string | null; orders: ChatOrder[]; slug?: string; merchant_id?: number; muted: boolean; since: string; chat_enabled: boolean
   brands: BrandRef[]; cases?: AssistCase[] }
@@ -150,13 +162,15 @@ export const customerSupport = () => get<SupportChat>('/customer/support')
 export const customerSupportRead = (to?: number) => post<ReadResult>('/customer/support/read', upTo(to))
 export const storeSupport = (bid: number) => get<SupportChat>(`/merchant/branches/${bid}/support`)
 export const storeSupportRead = (bid: number, to?: number) => post<ReadResult>(`/merchant/branches/${bid}/support/read`, upTo(to))
-export const adminSupport = (q: { q?: string; who?: string; unread?: boolean; open?: boolean; need?: boolean; bot?: boolean; page?: number; page_size?: number }) =>
-  get<{ list: { chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } }>(`/admin/support?q=${encodeURIComponent(q.q ?? '')}&who=${q.who ?? ''}&unread=${q.unread ? 1 : ''}&open=${q.open ? 1 : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}&page=${q.page ?? 1}&page_size=${q.page_size ?? 30}`)
+export const adminSupport = (q: { q?: string; who?: string; unread?: boolean; open?: boolean; need?: boolean; bot?: boolean; waiting?: boolean; page?: number; page_size?: number }) =>
+  get<{ list: { chats: SupportRow[]; total: number; unread: number; open: number; needs?: number; waiting?: number } }>(`/admin/support?q=${encodeURIComponent(q.q ?? '')}&who=${q.who ?? ''}&unread=${q.unread ? 1 : ''}&open=${q.open ? 1 : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}${q.waiting ? '&waiting=1' : ''}&page=${q.page ?? 1}&page_size=${q.page_size ?? 30}`)
 export const adminSupportUnread = () => get<{ unread: number }>('/admin/support/unread')
 export const adminSupportChat = (party: string) => get<SupportDetail>(`/admin/support/${party}`)
 export const adminSupportRead = (party: string, to?: number) => post<ReadResult>(`/admin/support/${party}/read`, upTo(to))
 export const adminSupportMark = (party: string, unread: boolean) => put(`/admin/support/${party}/mark`, { unread })
 export const adminSupportReadAll = () => post<{ read: number }>('/admin/support/read-all')
+export const adminSupportSkip = (party: string) => put(`/admin/support/${party}/skip`, {})
+export const adminSupportReads = (party: string) => get<DeskReads>(`/admin/support/${party}/reads`)
 export const adminSupportResolve = (party: string, resolved: boolean) => post(`/admin/support/${party}/resolve`, { resolved })
 
 // ---- the connection ----

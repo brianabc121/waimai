@@ -5,9 +5,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { money, t } from '../i18n'
 import { useLive } from '../live'
 import { can, currentRole, session } from '../session'
-import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, clock, connect, day, deleteQuickReply, describeChat, lastLine, lastTick, listen, setAutoReply, storeChat, storeChatBlock, storeChatMark, storeChatRead, storeChatReadAll, storeChats, type ChatOrder, type ChatSetup, type ChatThread, type ReadMark, type StoreChat } from '../chat'
+import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, clock, connect, day, deleteQuickReply, describeChat, lastLine, lastTick, listen, setAutoReply, storeChat, storeChatBlock, storeChatMark, storeChatRead, storeChatReadAll, storeChatReads, storeChats, storeChatSkip, type ChatOrder, type ChatSetup, type ChatThread, type DeskReads as DeskReadsData, type DeskSeen, type ReadMark, type StoreChat } from '../chat'
 import RowTick from './im/RowTick.vue'
-import { when } from '../im/receipt'
+import { waitingText, when } from '../im/receipt'
+import DeskReads from './im/DeskReads.vue'
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../webpush'
 import '../officeStrings'
 import ChatPane from './chat/ChatPane.vue'
@@ -33,8 +34,8 @@ import type { AssistNeeds } from '../chat'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
-const filter = reactive({ q: '', unread: false, active: false, need: route.query.f === 'need', bot: false })
-const chats = ref<ChatThread[] | null>(null), unread = ref(0)
+const filter = reactive({ q: '', unread: false, active: false, need: route.query.f === 'need', bot: false, waiting: false })
+const chats = ref<ChatThread[] | null>(null), unread = ref(0), waiting = ref(0)
 const needs = ref<AssistNeeds | null>(null)
 const error = ref(''), readOnly = ref(false), note = ref(''), reporting = ref(false)
 const selectedId = computed(() => Number(route.query.c) || 0)
@@ -45,7 +46,7 @@ const me = computed(() => ({ uid: session.user!.id, name: session.user!.display_
 const { pick: brandPick } = useBrandPick('messages', brandsHere, true)
 async function load() {
   const r = await storeChats(bid, { ...filter, brand: brandPick.value })
-  chats.value = r.chats; unread.value = r.unread; needs.value = r.needs ?? null
+  chats.value = r.chats; unread.value = r.unread; needs.value = r.needs ?? null; waiting.value = r.waiting ?? 0
   // how many the assistant is talking to, for the tile when nobody is picked
   if (!filter.unread && !filter.active && !filter.need && !filter.q.trim()) bots.value = r.chats.filter(c => c.assist?.status === 'active' || c.assist?.status === 'confirming').length
   void loadCases()
@@ -53,11 +54,11 @@ async function load() {
 const live = useLive(() => `/merchant/branches/${bid}/events`, load)
 let typing = 0
 watch(() => filter.q, () => { clearTimeout(typing); typing = window.setTimeout(() => void live.refreshNow(), 250) })
-watch(() => [filter.unread, filter.active, filter.need, filter.bot, brandPick.value], () => void live.refreshNow())
-const allOff = () => { filter.unread = filter.active = filter.need = filter.bot = false }
+watch(() => [filter.unread, filter.active, filter.need, filter.bot, filter.waiting, brandPick.value], () => void live.refreshNow())
+const allOff = () => { filter.unread = filter.active = filter.need = filter.bot = filter.waiting = false }
 // the filters are tabs: one at a time (docs/mockups/customer-messages-screens ②)
-function only(k: '' | 'unread' | 'active' | 'need' | 'bot') { allOff(); if (k) filter[k] = true }
-const anyOn = computed(() => filter.unread || filter.active || filter.need || filter.bot)
+function only(k: '' | 'unread' | 'active' | 'need' | 'bot' | 'waiting') { allOff(); if (k) filter[k] = true }
+const anyOn = computed(() => filter.unread || filter.active || filter.need || filter.bot || filter.waiting)
 const bots = ref(0)
 
 // the customer's picture or name opens their card, by the picture; "看全部动态" the drawer (docs/PROFILE_MOMENTS_DESIGN.md §8)
@@ -142,6 +143,30 @@ async function seen(to: number) {
   void live.refreshNow()
 }
 
+// ---- who of the store saw it, 已读未回 (§6.1, §6.2) ----
+// the line under the customer's last message: the list knows first, as it is
+// read again on every reading of the store's
+const seenLine = computed(() => {
+  const row = chats.value?.find(c => c.customer_id === selectedId.value)
+  return row ? row.seen : current.value?.seen
+})
+async function skip(c: { customer_id?: number }) {
+  rowMenu.value = null
+  try { await storeChatSkip(bid, c.customer_id!) } catch (e) { error.value = (e as Error).message }
+  void live.refreshNow()
+}
+// the panel beside the conversation: read again when someone read further
+const reads = ref<DeskReadsData | null>(null)
+let readsFor = 0
+async function loadReads() {
+  const id = selectedId.value
+  if (!id || !current.value?.id) { reads.value = null; return }
+  if (readsFor !== id) reads.value = null
+  readsFor = id
+  const r = await storeChatReads(bid, id).catch(() => null)
+  if (selectedId.value === id && r) reads.value = r
+}
+
 // ---- 标为未读, 全部标为已读 (§6.3): the whole store's, not one person's ----
 const rowMenu = ref<{ c: ChatThread; x: number; y: number } | null>(null)
 function openRowMenu(e: MouseEvent, c: ChatThread) {
@@ -163,6 +188,7 @@ async function mark(c: { customer_id?: number; unread: number; marked?: ReadMark
   } catch (e) { error.value = (e as Error).message }
   void live.refreshNow()
 }
+const seenWho = (s: DeskSeen) => s.by ? t('rcp.seen_who', { who: s.by }) : ''
 const markTitle = (m: ReadMark) => m.by ? t('rcp.marked_by', { who: m.by, t: when(m.at) }) : t('rcp.marked')
 async function readAll() {
   if (!confirm(t('rcp.read_all_q_store'))) return
@@ -239,6 +265,8 @@ onBeforeUnmount(() => stop())
 // The list is refreshed on every event of the store, so it knows first when
 // the customer has read: the chat server's own receipt can be missed.
 const peerReadId = computed(() => Math.max(chats.value?.find(c => c.customer_id === selectedId.value)?.peer_read_id ?? 0, current.value?.peer_read_id ?? 0))
+watch(() => [current.value?.id, seenLine.value?.id, seenLine.value?.at, peerReadId.value, current.value?.last_id,
+  chats.value?.find(c => c.customer_id === selectedId.value)?.last_id], () => void loadReads())
 // online or how long ago, from the list too: it is read again every 30 seconds
 const presence = computed(() => chats.value?.find(c => c.customer_id === selectedId.value)?.presence ?? current.value?.presence)
 const name = (c: { customer?: string }) => c.customer || t('ch.guest')
@@ -273,6 +301,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         <button v-if="unread" type="button" class="dk-pill red" data-testid="pill-unread" @click="only('unread')">{{ t('ox.ch.unread', { n: unread }) }}</button>
         <button v-if="unread && manager && !readOnly" type="button" class="dk-hbtn" data-testid="chat-read-all" @click="readAll">{{ t('rcp.read_all') }}</button>
         <button v-if="needs?.pending" type="button" class="dk-pill amber dk-hide-phone" data-testid="pill-need" @click="only('need')">{{ t('cmx.need_n', { n: needs.pending }) }}</button>
+        <button v-if="waiting" type="button" class="dk-pill amber dk-hide-phone" data-testid="pill-waiting" :title="t('rcp.waiting_hint')" @click="only('waiting')">{{ t('rcp.waiting_n', { n: waiting }) }}</button>
         <button v-if="setup && !readOnly" type="button" class="dk-hbtn" data-testid="chat-setup-open" :title="t('cmx.setup')" :aria-label="t('cmx.setup')" @click="managing = true">
           <DeskIcon name="bolt" :size="14" /><span class="dk-word">{{ t('cmx.setup') }}</span></button>
         <span v-if="chatPush.supported && !readOnly" class="dk-push" data-testid="desk-push">
@@ -289,6 +318,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
       <div class="dk-tabs" role="tablist">
         <button type="button" role="tab" :class="{ on: !anyOn }" :aria-selected="!anyOn" data-testid="chat-f-all" @click="only('')">{{ t('ch.f_all') }}</button>
         <button type="button" role="tab" :class="{ on: filter.unread }" :aria-selected="filter.unread" data-testid="chat-f-unread" @click="only('unread')">{{ t('ch.f_unread') }}<b v-if="unread">{{ unread > 99 ? '99+' : unread }}</b></button>
+        <button type="button" role="tab" :class="{ on: filter.waiting }" :aria-selected="filter.waiting" data-testid="chat-f-waiting" :title="t('rcp.waiting_hint')" @click="only('waiting')">{{ t('rcp.waiting') }}<b v-if="waiting" class="amber">{{ waiting }}</b></button>
         <button type="button" role="tab" :class="{ on: filter.need }" :aria-selected="filter.need" data-testid="chat-f-need" @click="only('need')">{{ t('cmx.f_need') }}<b v-if="needs?.pending" class="amber">{{ needs.pending }}</b></button>
         <button type="button" role="tab" :class="{ on: filter.bot }" :aria-selected="filter.bot" data-testid="chat-f-bot" @click="only('bot')">{{ t('cmx.f_bot') }}</button>
         <button type="button" role="tab" :class="{ on: filter.active }" :aria-selected="filter.active" data-testid="chat-f-active" @click="only('active')">{{ t('cmx.f_active') }}</button>
@@ -301,7 +331,12 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         <span class="grow">
           <span class="dk-r1"><span class="nm"><BrandTag :name="c.brand_name" :color="c.brand_color" /> {{ who(c) }}<small v-if="c.customer">{{ t('ch.tail', { n: c.phone_tail ?? '' }) }}</small></span><time>{{ day(c.last_at) }}</time></span>
           <span class="dk-r2"><span v-if="typingIn(`store:${c.customer_id}`)" class="last ix-typing" data-testid="chat-row-typing">{{ typingText(typingIn(`store:${c.customer_id}`), true) }}</span><span v-else class="last"><RowTick :tick="lastTick(c, 'store')" />{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i><i v-else-if="c.marked" class="num dot" :title="markTitle(c.marked)" data-testid="chat-row-marked"></i></span>
-          <span v-if="c.order || assistTag(c.assist)" class="dk-r3">
+          <span v-if="c.order || assistTag(c.assist) || c.seen?.waiting" class="dk-r3">
+            <template v-if="c.seen?.waiting">
+              <i class="dk-chip wait" data-testid="chat-row-waiting" :data-min="c.seen.waiting">{{ waitingText(c.seen.waiting) }}</i>
+              <span v-if="!readOnly" class="dk-chip skip" role="button" tabindex="0" data-testid="chat-row-skip" @click.stop="skip(c)" @keydown.enter.stop="skip(c)">{{ t('rcp.skip') }}</span>
+              <small v-if="c.seen.by" class="dk-seenby" data-testid="chat-row-seen-by">{{ seenWho(c.seen) }}</small>
+            </template>
             <i v-if="c.order" class="dk-chip ord" :class="orderTone(c.order.status)"><b>#{{ c.order.public_no }}</b>{{ orderShort(c.order.status) }}</i>
             <i v-if="assistTag(c.assist)" class="ast-tag" :class="assistTag(c.assist)!.cls" data-testid="chat-row-assist" :data-status="c.assist!.status">{{ assistTag(c.assist)!.text }}</i>
           </span>
@@ -312,6 +347,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
       <div class="dk-menu-mask" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null"></div>
       <div class="dk-menu dk-rowmenu" role="menu" :style="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }" data-testid="chat-row-menu">
         <button type="button" role="menuitem" data-testid="chat-row-mark" @click="mark(rowMenu.c)">{{ t(isUnread(rowMenu.c) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+        <button v-if="rowMenu.c.seen?.waiting" type="button" role="menuitem" data-testid="chat-row-menu-skip" @click="skip(rowMenu.c)">{{ t('rcp.skip') }}</button>
       </div>
     </template>
 
@@ -326,10 +362,11 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
           <template v-else>
             <h3>{{ t('cmx.pick') }}</h3><p>{{ t('cmx.pick_hint', { store }) }}</p>
             <p v-if="note" class="dk-done" data-testid="chat-read-all-done">{{ note }}</p>
-            <div v-if="unread || needs?.pending || bots" class="dk-tiles">
+            <div v-if="unread || needs?.pending || bots || waiting" class="dk-tiles">
               <button type="button" class="dk-tile red" :class="{ zero: !unread }" data-testid="tile-unread" @click="only('unread')"><b>{{ unread }}</b><span>{{ t('cmx.t_unread') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button type="button" class="dk-tile amber" :class="{ zero: !needs?.pending }" data-testid="tile-need" @click="only('need')"><b>{{ needs?.pending ?? 0 }}</b><span>{{ t('cmx.t_need') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button type="button" class="dk-tile gold" :class="{ zero: !bots }" data-testid="tile-bot" @click="only('bot')"><b>{{ bots }}</b><span>{{ t('cmx.t_bot') }}</span><i>{{ t('cmx.go') }}</i></button>
+              <button v-if="waiting" type="button" class="dk-tile amber" data-testid="tile-waiting" @click="only('waiting')"><b>{{ waiting }}</b><span>{{ t('rcp.waiting') }}</span><i>{{ t('cmx.go') }}</i></button>
             </div>
             <p v-else-if="chats" class="dk-done" data-testid="chat-all-done">{{ t('cmx.all_done') }}</p>
           </template>
@@ -375,7 +412,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
           :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()" :card-brand="current.brand_id"
           :bot-owner="current.brand_name || currentRole()?.branch_name || ''" :placeholder="talking ? t('ast.input_desk') : ''"
           :typing-key="`store:${current.customer_id}`" :typing="readOnly ? undefined : typingAt(`/merchant/branches/${bid}/chats/${current.customer_id}`)"
-          @seen="seen" @activity="activity" @order="openOrder" @drafting="v => drafting = v">
+          :seen-line="seenLine" @seen="seen" @activity="activity" @order="openOrder" @drafting="v => drafting = v">
           <template #above>
             <div v-if="setup && !blocked" class="dk-quick" data-testid="chat-quick">
               <span class="lb"><DeskIcon name="bolt" :size="14" /><span class="dk-word">{{ t('ch.quick') }}</span></span>
@@ -428,6 +465,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         </div>
         <p v-if="memories.length" class="small muted ms-mem-hint">{{ t('ast.mem.hint') }}</p>
       </section>
+      <DeskReads v-if="current.id" :reads="reads" :note="t('rcp.reads_ours')" :peer-title="t('rcp.peer_title')" />
       <section v-if="history.length" class="dk-sec">
         <h4>{{ t('ast.history') }}</h4>
         <div class="dk-list">

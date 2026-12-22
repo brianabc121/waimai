@@ -80,7 +80,8 @@ func (s *Server) storeSupportImage(c *gin.Context) {
 
 func (s *Server) adminSupport(c *gin.Context) {
 	l, err := s.App.AdminSupport(c, app.SupportFilter{Q: c.Query("q"), Who: c.Query("who"), Unread: c.Query("unread") == "1",
-		Open: c.Query("open") == "1", Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Page: queryPage(c)})
+		Open: c.Query("open") == "1", Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Waiting: c.Query("waiting") == "1",
+		Page: queryPage(c)})
 	reply(c, gin.H{"list": l}, err)
 }
 
@@ -113,6 +114,17 @@ func (s *Server) adminSupportMark(c *gin.Context) {
 	if bind(c, &in) {
 		reply(c, gin.H{"ok": true}, s.App.MarkSupport(c, c.Param("party"), currentUser(c).ID, in.Unread))
 	}
+}
+
+// adminSupportSkip is "不用回" at the support desk (docs/READ_RECEIPT_DESIGN.md §6.2).
+func (s *Server) adminSupportSkip(c *gin.Context) {
+	reply(c, gin.H{"ok": true}, s.App.SkipSupport(c, c.Param("party")))
+}
+
+// adminSupportReads is the panel "这个会话谁看过" (§6.1, §10).
+func (s *Server) adminSupportReads(c *gin.Context) {
+	r, err := s.App.SupportReads(c, c.Param("party"))
+	reply(c, r, err)
 }
 
 func (s *Server) adminSupportReadAll(c *gin.Context) {

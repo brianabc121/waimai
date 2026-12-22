@@ -34,6 +34,7 @@
 .cp-who.me { align-self: flex-end; }
 .cp-who i { font-style: normal; font-weight: 700; font-size: 11px; color: #8a5a00; background: #fdeec8; border-radius: 5px; padding: 0 6px; line-height: 17px; }
 .cp-learnt { font-size: 11.5px; color: #8a7a6c; margin: -4px 0 0; } .cp-learnt.me { align-self: flex-end; }
+.cp-seen { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font-size: 11.5px; color: #8a7a6c; margin: -4px 0 2px 4px; } /* "小林 看过 12:35" (docs/READ_RECEIPT_DESIGN.md §6.1) */
 .cp-msg.bot .cp-bub { border: 1px solid #f1e3c4; }
 .cp-msg.me.bot .cp-bub { background: #fffaf0; color: var(--ink, #2f1810); border: 1px dashed #e6c36a; }
 .cp-msg.lit .cp-bub { box-shadow: 0 0 0 3px #f5a524; transition: box-shadow .2s; }

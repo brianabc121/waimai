@@ -187,6 +187,10 @@ type ChatThread struct {
 	// Marked: someone at the store, or at the platform, marked it unread
 	// (docs/READ_RECEIPT_DESIGN.md §6.3); the store's and the platform's lists only
 	Marked *ReadMark `json:"marked,omitempty"`
+	// Seen: who at the store saw the customer's last message, and whether
+	// it waits for an answer (docs/READ_RECEIPT_DESIGN.md §6.1, §6.2); the
+	// store's list and pane only
+	Seen *DeskSeen `json:"seen,omitempty"`
 }
 
 // threadBrand joins a conversation's brand (the main brand when it has none).
@@ -286,6 +290,8 @@ type ChatFilter struct {
 	// Need: a need the message assistant gathered waits; Bot: the assistant
 	// is asking (docs/MESSAGE_ASSISTANT_DESIGN.md §7.1)
 	Need, Bot bool
+	// Waiting: seen and not answered (已读未回, docs/READ_RECEIPT_DESIGN.md §6.2)
+	Waiting bool
 	Page
 }
 
@@ -320,6 +326,18 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 		where += ` AND ao.id IS NOT NULL`
 	}
 	where += assistListFilter("store", f.Need, f.Bot)
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if f.Waiting {
+		ids, err := a.deskWaiting(ctx, storeDesk, b)
+		if err != nil {
+			return nil, 0, err
+		}
+		args = append(args, ids)
+		where += fmt.Sprintf(` AND t.id = ANY($%d)`, len(args))
+	}
 	open := activeOrder
 	if f.Brand != 0 {
 		args = append(args, f.Brand)
@@ -363,17 +381,21 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	if err != nil {
 		return nil, 0, err
 	}
+	seen, err := a.deskSeen(ctx, storeDesk, b, `t.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, 0, err
+	}
 	cids := make([]int64, len(out))
 	for i := range out {
-		out[i].Assist = as[out[i].ID]
+		out[i].Assist, out[i].Seen = as[out[i].ID], seen[out[i].ID]
 		cids[i] = out[i].CustomerID
 	}
-	seen, err := a.customersPresence(ctx, cids, presenceViewer{})
+	online, err := a.customersPresence(ctx, cids, presenceViewer{})
 	if err != nil {
 		return nil, 0, err
 	}
 	for i := range out {
-		out[i].Presence = seen[out[i].CustomerID]
+		out[i].Presence = online[out[i].CustomerID]
 	}
 	unread, err := a.StoreUnread(ctx, branchID)
 	return out, unread, err
@@ -587,6 +609,17 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, bra
 	}
 	if out.Presence, err = a.customerPresence(ctx, customerID, presenceViewer{}); err != nil {
 		return nil, err
+	}
+	if out.ID != 0 {
+		b, err := a.BranchByID(ctx, branchID)
+		if err != nil {
+			return nil, err
+		}
+		seen, err := a.deskSeen(ctx, storeDesk, b, `t.id = $1`, out.ID)
+		if err != nil {
+			return nil, err
+		}
+		out.Seen = seen[out.ID]
 	}
 	return out, nil
 }
