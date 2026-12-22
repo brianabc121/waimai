@@ -360,6 +360,9 @@ type NewsView struct {
 	CanTranslate bool `json:"can_translate,omitempty"`
 	// Hant: the words were turned into Traditional Chinese
 	Hant bool `json:"hant,omitempty"`
+	// Preview: a preview link's (docs/NEWS_DESK_DESIGN.md §9), not out yet
+	// or not as it is out
+	Preview bool `json:"preview,omitempty"`
 }
 
 var errNewsGone = Err(http.StatusGone, "NEWS_GONE", "this news was taken down")

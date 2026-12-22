@@ -102,16 +102,19 @@ function waited(r: NewsDeskRow) {
             <td class="ttl"><router-link :to="`/admin/news/${r.id}`"><i v-if="r.pinned" class="tag gold">{{ t('ad.nw.pinned') }}</i>
               <i v-if="r.weight !== 'normal'" class="tag" :class="r.weight === 'top' ? 'bad' : 'warn'">{{ t('ad.nw.w.' + r.weight) }}</i>{{ r.title || '—' }}</router-link>
               <i v-if="r.expired" class="tag" data-testid="news-row-expired">{{ t('ad.nw.expired') }}</i>
+              <i v-if="r.mentioned" class="tag bad" data-testid="news-row-at">{{ t('ad.nw.at_you') }}</i>
+              <i v-if="r.pending" class="tag warn" data-testid="news-row-pending">{{ r.pending_review ? t('ad.nw.pending_review') : t('ad.nw.pending') }}</i>
+              <small v-if="r.editing" class="editing" data-testid="news-row-editing">✎ {{ t('ad.nw.editing', { name: r.editing }) }}</small>
               <small v-if="r.status === 'draft' && r.missing" class="lack" :class="{ ok: !r.missing.length }" data-testid="news-row-lack">
                 {{ r.missing.length ? t('ad.nw.lack', { what: lack(r) }) : '✓ ' + t('ad.nw.lack_none') }}</small>
-              <small v-if="r.status === 'review' && r.submitted_at" class="lack" :class="{ late: waitedMin(r) > 30 }" data-testid="news-row-waited">{{ t('ad.nw.waited', { t: waited(r) }) }}</small>
+              <small v-if="(r.status === 'review' || r.pending_review) && r.submitted_at" class="lack" :class="{ late: waitedMin(r) > 30 }" data-testid="news-row-waited">{{ t('ad.nw.waited', { t: waited(r) }) }}<template v-if="r.submits > 1"> · <span data-testid="news-row-submits">{{ t('ad.nw.submits', { n: r.submits }) }}</span></template></small>
               <small v-if="r.waiting" class="wait">{{ t('ad.nw.waiting', { n: r.waiting }) }}</small></td>
             <td>{{ t('ad.nw.k.' + r.kind) }}</td>
             <td><span :class="{ alert: r.alert }">{{ r.section }}</span></td>
             <td>{{ where(r) }}</td>
             <td>{{ r.author }}</td>
-            <td><span class="st" :data-st="r.status">{{ t('ad.nw.st.' + r.status) }}</span></td>
-            <td class="small">{{ when(r) }}</td>
+            <td class="stc"><span class="st" :data-st="r.status">{{ t('ad.nw.st.' + r.status) }}</span></td>
+            <td class="small when">{{ when(r) }}</td>
             <td class="n">{{ r.views }}</td><td class="n">{{ r.comments }}</td><td class="n">{{ r.shares }}</td>
             <td class="ops">
               <a v-if="r.status === 'published'" :href="`/news/${r.id}`" target="_blank" rel="noopener" class="btn sm">{{ t('ad.nw.open_page') }}</a>
@@ -164,4 +167,17 @@ table.data .n { text-align: end; white-space: nowrap; }
 .ops .btn + .btn { margin-inline-start: 6px; }
 .none { text-align: center; padding: 24px; }
 .pager { justify-content: center; }
+.ttl .editing { display: block; color: #1f4f99; font-size: 12px; }
+/* a phone: each story a card, its title, state and time (§12.3) */
+@media (max-width: 760px) {
+  .tbl-wrap { overflow: visible; background: none; border: 0; box-shadow: none; }
+  table.data thead { display: none; }
+  table.data, table.data tbody, table.data tr { display: block; }
+  table.data tr { background: #fff; border: 1px solid var(--line, #eadfd2); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+  table.data td { display: none; border: 0; padding: 0; }
+  table.data td.ttl, table.data td.stc, table.data td.when { display: block; }
+  table.data td.ttl { flex-basis: 100%; min-width: 0; max-width: none; }
+  table.data td.none { display: block; flex-basis: 100%; }
+  .q input { width: 100%; }
+}
 </style>

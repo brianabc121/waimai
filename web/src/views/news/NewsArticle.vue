@@ -16,6 +16,9 @@
 // text is 640 wide with the related news, the day's important ones and
 // Google's button in a column beside it that stays in view
 // (docs/PLAZA_PC_DESIGN.md §8, 效果图 05).
+// By a preview link (docs/NEWS_DESK_DESIGN.md §8.3) it is a story not out
+// yet, or the change not out yet: read only, nothing to like, keep, share or
+// comment, and the reading is not counted.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cameFrom } from '../../cameFrom'
@@ -25,7 +28,7 @@ import { ApiError } from '../../api'
 import { communityError, COMMENT_MAX } from '../../posts'
 import {
   addNewsComment, complainNews, COMPLAINT_REASONS, inWeChat, keepNewsCode, likeNews, markSeen, newsAgo, newsDetail, newsError, newsFrom, newsPath,
-  newsSize, newsTime, newsToday, NEWS_SIZES, saveNews, setNewsSize, translateNews, viewedNews, type NewsCard, type NewsComment, type NewsTranslation, type NewsView,
+  newsPreview, newsSize, newsTime, newsToday, NEWS_SIZES, saveNews, setNewsSize, translateNews, viewedNews, type NewsCard, type NewsComment, type NewsTranslation, type NewsView,
 } from '../../news'
 import { wide } from '../../wide'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -35,7 +38,8 @@ import NewsComments from './NewsComments.vue'
 import NewsGoogle from './NewsGoogle.vue'
 import NewsShare from './NewsShare.vue'
 
-const props = defineProps<{ id: string }>()
+const props = defineProps<{ id?: string; token?: string }>()
+const preview = computed(() => !!props.token)
 const router = useRouter()
 const route = useRoute()
 const news = ref<NewsView | null>(null)
@@ -52,10 +56,11 @@ async function load() {
   error.value = ''
   tr.value = null; showTr.value = false; trBusy.value = false
   try {
-    const n = await newsDetail(Number(props.id))
+    const n = props.token ? await newsPreview(props.token) : await newsDetail(Number(props.id))
     if (my !== seq) return
     news.value = n
     document.title = news.value.title + ' - ' + t('nw.title')
+    if (props.token) return
     markSeen(news.value.id)
     // the code of the link they came by, kept a week in case they sign up (§5.5)
     const code = typeof route.query.s === 'string' ? route.query.s : ''
@@ -74,14 +79,14 @@ onMounted(() => { void load(); window.addEventListener('scroll', onScroll, { pas
 const today = ref<NewsCard[]>([])
 onMounted(async () => { if (wide.value) { try { today.value = await newsToday() } catch { /* the column goes without */ } } })
 onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
-watch(() => props.id, () => { window.scrollTo({ top: 0 }); void load() })
+watch(() => [props.id, props.token], () => { window.scrollTo({ top: 0 }); void load() })
 
 // 读完 (§6.8): the bottom of the screen past three quarters of the text, once a page
 const bodyEl = ref<HTMLElement | null>(null)
 let readTo = 0
 function onScroll() {
   const n = news.value, el = bodyEl.value
-  if (!n || !el || readTo === n.id) return
+  if (!n || !el || readTo === n.id || preview.value) return
   // a link has no text of its own to read to the end (review 5b80f72 F11a-15)
   if (n.kind === 'link') return
   const r = el.getBoundingClientRect()
@@ -196,7 +201,7 @@ async function send(anyway = false) {
   <PlazaPage channel="news" :title="t('nw.title')" back="/news">
     <template #right>
       <button type="button" class="btn link bar-ic" :aria-label="t('nw.size')" data-testid="news-size" @click="sizing = !sizing">Aa</button>
-      <button v-if="news" type="button" class="btn link bar-ic" :aria-label="t('nw.share')" data-testid="news-share-top" @click="sharing = true">
+      <button v-if="news && !preview" type="button" class="btn link bar-ic" :aria-label="t('nw.share')" data-testid="news-share-top" @click="sharing = true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" /></svg></button>
     </template>
     <div v-if="wechat && !wechatOff" class="nwa-wx" data-testid="news-wechat-hint">
@@ -204,13 +209,14 @@ async function send(anyway = false) {
     <div v-if="sizing" class="card nwa-size" data-testid="news-sizes">
       <span>{{ t('nw.size') }}</span>
       <button v-for="n in NEWS_SIZES" :key="n" type="button" class="pill" :class="{ red: size === n }" :style="{ fontSize: (n - 3) + 'px' }" @click="pickSize(n)">A</button>
-      <button v-if="news" type="button" class="btn link small cp" data-testid="news-complain-top" @click="complain">{{ t('nw.complain') }}</button>
+      <button v-if="news && !preview" type="button" class="btn link small cp" data-testid="news-complain-top" @click="complain">{{ t('nw.complain') }}</button>
     </div>
     <div v-if="error" class="card empty" data-testid="news-error">{{ error }}
       <div style="margin-top:12px"><router-link to="/news" class="btn">{{ t('nw.title') }}</router-link></div></div>
     <div v-else-if="!news" class="muted">{{ t('loading') }}</div>
-    <div v-else class="nwa-wrap" :class="{ two: wide }">
+    <div v-else class="nwa-wrap" :class="{ two: wide && !preview }">
      <div class="nwa-main">
+      <p v-if="preview" class="nwa-pv" data-testid="news-preview">{{ t('nw.preview') }}</p>
       <article class="card nwa" data-testid="news-article" :data-id="news.id" :data-kind="news.kind" :style="{ '--nw-size': size + 'px' }">
         <p v-if="news.repost" class="repost" data-testid="news-repost">{{ t('nw.repost', { source: news.repost.name }) }}
           <template v-if="news.repost.url"> · <a :href="news.repost.url" target="_blank" rel="noopener">{{ t('nw.open_original') }}</a></template></p>
@@ -228,7 +234,7 @@ async function send(anyway = false) {
           <span class="when"><time :datetime="news.published_at">{{ newsTime(news.published_at) }}</time>
             <template v-if="news.modified_at"> · {{ t('nw.updated', { time: newsTime(news.modified_at) }) }}</template></span>
         </p>
-        <p v-if="news.can_translate" class="tr">
+        <p v-if="news.can_translate && !preview" class="tr">
           <button type="button" class="btn link small" :disabled="trBusy" data-testid="news-translate" @click="translate">
             {{ trBusy ? t('nw.translating') : showTr ? t('nw.show_original') : t('nw.translate') }}</button>
           <small v-if="showTr" class="muted" data-testid="news-machine">{{ t('nw.machine') }}</small></p>
@@ -271,7 +277,7 @@ async function send(anyway = false) {
         </section>
         <p class="note">{{ news.used_ai ? t('nw.note_ai') : t('nw.note') }}</p>
 
-        <div class="acts">
+        <div v-if="!preview" class="acts">
           <button type="button" :class="{ on: news.liked }" :disabled="busy === 'like'" data-testid="news-like" @click="like">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7.5 10.5v9H4.5v-9zM7.5 10.5l4-7c1.4 0 2.3 1 2 2.4l-.8 3.6h5.6c1.2 0 2 1.1 1.7 2.3l-1.7 6.5c-.2.9-1 1.7-2 1.7H7.5" /></svg>
             {{ t('nw.useful') }} <span data-testid="news-likes">{{ news.likes || '' }}</span></button>
@@ -284,6 +290,7 @@ async function send(anyway = false) {
         </div>
       </article>
 
+      <template v-if="!preview">
       <section v-if="news.related.length && !wide" class="card nwa-rel" data-testid="news-related">
         <h2>{{ t('nw.related') }}</h2>
         <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
@@ -303,9 +310,10 @@ async function send(anyway = false) {
         <button type="button" class="ic" :aria-label="t('nw.share')" @click="sharing = true">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" /></svg></button>
       </div>
+      </template>
      </div>
 
-      <aside v-if="wide" class="nwa-side" data-testid="news-side">
+      <aside v-if="wide && !preview" class="nwa-side" data-testid="news-side">
         <section v-if="news.related.length" class="card nwa-rel" data-testid="news-related">
           <h2>{{ t('nw.related') }}</h2>
           <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
@@ -424,6 +432,7 @@ figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
 .nwa-rel b { font-size: 15px; font-weight: 500; }
 .nwa-rel small { color: var(--muted); font-size: 12px; }
 .nwa-foot { text-align: center; font-size: 12px; color: var(--muted); margin: 4px 0 64px; }
+.nwa-pv { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #fff3d6; color: #7a4b00; font-size: 13px; font-weight: 600; }
 .nwa-wx { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #e9f7ef; color: #155d35; font-size: 13px; }
 .nwa-wx span { flex: 1; }
 .nwa-wx button { border: 0; background: none; font-size: 18px; color: inherit; cursor: pointer; line-height: 1; }

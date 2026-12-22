@@ -119,7 +119,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/channels" data-testid="nav-channels">{{ t('ad.ch.nav') }}</router-link>
       </template>
       <div class="grp">{{ t('ad.nw.g') }}</div>
-      <router-link to="/admin/news" :class="{ 'router-link-active': /^\/admin\/news\/(new|\d+)$/.test($route.path) }" data-testid="nav-news">{{ t('ad.nw.nav') }}</router-link>
+      <router-link to="/admin/news" :class="{ 'router-link-active': /^\/admin\/news\/(new|\d+)$/.test($route.path) }" data-testid="nav-news">{{ t('ad.nw.nav') }}<span v-if="deskCounts.mentions" class="badge" data-testid="news-at-badge">@{{ deskCounts.mentions }}</span></router-link>
       <router-link to="/admin/news/inbox" data-testid="nav-news-inbox">{{ t('ad.nw.inbox') }}<span v-if="deskCounts.urgent" class="badge" data-testid="news-urgent-badge">{{ deskCounts.urgent }}</span>
         <span v-else-if="deskCounts.inbox" class="badge soft" data-testid="news-inbox-badge">{{ deskCounts.inbox > 99 ? '99+' : deskCounts.inbox }}</span></router-link>
       <router-link to="/admin/news/sources" data-testid="nav-news-sources">{{ t('ad.nw.sources') }}<span v-if="deskCounts.ending" class="badge soft">{{ deskCounts.ending }}</span></router-link>

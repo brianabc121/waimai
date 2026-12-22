@@ -2,7 +2,7 @@
 // and pasted words become, where a sentence is, and the check tab's rows.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBlock, blockOf, blocksOf, bodyRunes, insertsFor, pasted, shortcut, slashQuery, stillMissing, systemRows, moveFacts } from '../src/views/admin/news/paperText.ts'
+import { blankBlock, blockOf, blocksOf, bodyRunes, insertsFor, pasted, shortcut, slashQuery, stillMissing, systemRows, moveFacts, diffChars, diffStory } from '../src/views/admin/news/paperText.ts'
 
 test('a line begun as in chat becomes a heading, a list or a quote', () => {
   assert.deepEqual(shortcut('## 怎么买票'), { t: 'h', rest: '怎么买票' })
@@ -95,4 +95,33 @@ test('moveFacts', () => {
   // deleted with what is around it: dropped; another fact kept as it is
   const other = { x: '停电', ok: true, how: 'ok' }
   assert.deepEqual(moveFacts([{ x: '马卡蒂市', ok: true }, other], '停电在马卡蒂市。', '停电在。'), [other])
+})
+
+// 和上次比 (docs/NEWS_DESK_DESIGN.md §10.2): two stories compared line by
+// line, a line changed character by character; a run of changes is one
+// place. Worked out by hand.
+test('diffChars and diffStory', () => {
+  assert.deepEqual(diffChars('₱18,000起', '₱19,000起'), [{ k: 'same', x: '₱1' }, { k: 'del', x: '8' }, { k: 'add', x: '9' }, { k: 'same', x: ',000起' }])
+  assert.deepEqual(diffChars('', '新'), [{ k: 'add', x: '新' }])
+  const a = { title: '台风逼近吕宋', dek: '', body: [{ t: 'p', x: '明天停课' }], impact: [] }
+  const b = { title: '台风逼近吕宋岛', dek: '', body: [{ t: 'p', x: '明天停课' }, { t: 'p', x: '注意安全' }], impact: [] }
+  const d = diffStory(a, b)
+  assert.deepEqual(d.lines, [
+    { what: 'title', parts: [{ k: 'same', x: '台风逼近吕宋' }, { k: 'add', x: '岛' }] },
+    { what: 'body', parts: [{ k: 'same', x: '明天停课' }] },
+    { what: 'body', parts: [{ k: 'add', x: '注意安全' }] },
+  ])
+  assert.equal(d.changes, 2)
+  // the same story: nothing changed
+  assert.equal(diffStory(a, a).changes, 0)
+  // a list's line taken out, 影响 changed in two places
+  const c = { title: 'T', dek: '', body: [{ t: 'ul', items: ['护照', '照片'] }], impact: ['三月一日前报到'] }
+  const e = { title: 'T', dek: '', body: [{ t: 'ul', items: ['护照'] }], impact: ['三月五日后报到'] }
+  const de = diffStory(c, e)
+  assert.deepEqual(de.lines.slice(1), [
+    { what: 'body', parts: [{ k: 'same', x: '• 护照' }] },
+    { what: 'body', parts: [{ k: 'del', x: '• 照片' }] },
+    { what: 'impact', parts: [{ k: 'same', x: '• 三月' }, { k: 'del', x: '一' }, { k: 'add', x: '五' }, { k: 'same', x: '日' }, { k: 'del', x: '前' }, { k: 'add', x: '后' }, { k: 'same', x: '报到' }] },
+  ])
+  assert.equal(de.changes, 3)
 })

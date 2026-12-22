@@ -21,6 +21,8 @@ func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	api.GET("/news/author/:slug", s.newsAuthor)
 	api.GET("/news/pages/:which", s.newsTextPage)
 	api.GET("/news/:id", s.newsDetail)
+	// a preview link (docs/NEWS_DESK_DESIGN.md §9): read only, not counted
+	api.GET("/news/preview/:token", s.newsPreview)
 	api.GET("/news/:id/comments", s.newsComments)
 	api.POST("/news/:id/comments", w, s.addNewsComment)
 	api.PUT("/news/:id/like", w, s.likeNews)
@@ -55,6 +57,18 @@ func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	desk.POST("/articles/:id/unschedule", s.newsAction("unschedule"))
 	desk.POST("/articles/:id/remove", s.newsAction("remove"))
 	desk.POST("/articles/:id/copy", s.copyNews)
+	// the third batch (docs/NEWS_DESK_DESIGN.md §9–§11): one writer at a
+	// time, the notes, the 修改稿 and 更新, a version brought back, a
+	// preview link
+	desk.POST("/articles/:id/lock", s.lockNews(false))
+	desk.DELETE("/articles/:id/lock", s.unlockNews)
+	desk.POST("/articles/:id/takeover", s.lockNews(true))
+	desk.GET("/articles/:id/notes", s.newsNotes)
+	desk.POST("/articles/:id/notes", s.addNewsNote)
+	desk.POST("/articles/:id/update", s.updateNews)
+	desk.DELETE("/articles/:id/pending", s.discardNewsPending)
+	desk.POST("/articles/:id/versions/:vid/restore", s.restoreNewsVersion)
+	desk.POST("/articles/:id/preview-link", s.newsPreviewLink)
 	desk.PUT("/articles/:id/comment-mode", s.setNewsComments)
 	desk.GET("/articles/:id/comments", s.newsDeskComments)
 	desk.POST("/articles/:id/comments", s.replyNews)
@@ -133,6 +147,12 @@ func (s *Server) newsDetail(c *gin.Context) {
 		return
 	}
 	out, err := s.App.NewsDetail(c, s.newsViewer(c), id)
+	reply(c, out, err)
+}
+
+func (s *Server) newsPreview(c *gin.Context) {
+	c.Header("X-Robots-Tag", "noindex")
+	out, err := s.App.NewsPreview(c, s.newsViewer(c), c.Param("token"))
 	reply(c, out, err)
 }
 
@@ -695,4 +715,107 @@ func (s *Server) doneNewsStyleReport(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.DoneNewsStyleReport(c, newsDesk(c), id))
+}
+
+// ---- one writer at a time, notes, 修改稿, versions, preview links ----
+
+func (s *Server) lockNews(take bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		out, err := s.App.LockNews(c, newsDesk(c), id, take)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) unlockNews(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.UnlockNews(c, newsDesk(c), id))
+}
+
+func (s *Server) newsNotes(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.NewsNotes(c, newsDesk(c), id)
+	reply(c, gin.H{"items": out}, err)
+}
+
+func (s *Server) addNewsNote(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.NewsNoteIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	d := newsDesk(c)
+	if _, err := s.App.AddNewsNote(c, d, id, in); err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.NewsNotes(c, d, id)
+	reply(c, gin.H{"items": out}, err)
+}
+
+// updateNews puts a published news's 修改稿 out, or sends it to a reviewer;
+// the answer is the news as it is now.
+func (s *Server) updateNews(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.NewsUpdateIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	d := newsDesk(c)
+	if _, err := s.App.UpdateNews(c, d, id, in); err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.NewsDeskArticleOf(c, d, id)
+	reply(c, out, err)
+}
+
+func (s *Server) discardNewsPending(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	d := newsDesk(c)
+	if err := s.App.DiscardNewsPending(c, d, id); err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.NewsDeskArticleOf(c, d, id)
+	reply(c, out, err)
+}
+
+func (s *Server) restoreNewsVersion(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	vid, ok := idParam(c, "vid")
+	if !ok {
+		return
+	}
+	d := newsDesk(c)
+	if err := s.App.RestoreNewsVersion(c, d, id, vid); err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.NewsDeskArticleOf(c, d, id)
+	reply(c, out, err)
+}
+
+func (s *Server) newsPreviewLink(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.NewsPreviewLink(c, newsDesk(c), id)
+	reply(c, out, err)
 }
