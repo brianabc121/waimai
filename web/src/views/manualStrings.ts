@@ -97,6 +97,12 @@ extend({
   'vo.spec_upto': ['最多 {n} 个', 'Up to {n}'],
   'vo.copy_again': ['再复制一次', 'Copy again'],
   'vo.copy_tell': ['复制告诉客户', 'Copy for the customer'], 'vo.done_ok': ['确认', 'OK'],
+  // the popup before placing (brian 2026-12-22)
+  'vo.ask.head': ['【{store}】确认下单', '[{store}] Place this order?'],
+  'vo.ask.pay': ['付款：{s}', 'Payment: {s}'], 'vo.ask.who': ['顾客：{s}', 'Customer: {s}'],
+  'vo.ask.when': ['送达：{s}', 'Delivery: {s}'], 'vo.ask.when_p': ['取餐：{s}', 'Pickup: {s}'],
+  'vo.ask.items': ['商品：{n} 件', 'Items: {n}'],
+  'vo.ask.back': ['返回修改', 'Go back'], 'vo.ask.ok': ['确认下单', 'Place order'],
   'vo.msg.head': ['【{store}】订单确认 {no}', '[{store}] Order {no} confirmed'],
   'vo.msg.total': ['订单总价：{s}', 'Order total: {s}'],
   'vo.msg.addr': ['地址：{s}', 'Address: {s}'], 'vo.msg.pickup': ['到店自取，取餐码 {s}', 'Pickup, code {s}'],

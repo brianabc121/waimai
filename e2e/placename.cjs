@@ -124,6 +124,7 @@ async function ask(page, words) {
   await page.waitForSelector(tid('mo-line'))
   await page.waitForFunction(() => !document.querySelector('[data-testid=mo-quote-error]'))
   await page.click(tid('mo-place'))
+  await page.click(tid('mo-ask-ok'))
   await page.waitForSelector(tid('mo-done'))
   const text = await page.locator(tid('mo-done-text')).innerText()
   if (!text.includes('trump tower · 32F Unit 3205，1 Kalayaan Ave, Poblacion, Makati (en)')) throw new Error('the text for the customer: ' + text)

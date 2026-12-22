@@ -215,6 +215,7 @@ step(`new member ${no}, phone, source and address filled`)
 
 // place it: the confirmation is shown and copied
 await page.click(tid('mo-place'))
+await page.click(tid('mo-ask-ok'))
 await page.waitForSelector(tid('mo-done'))
 // only the title (store, order number) and three lines: total, address, link (brian 2026-12-20)
 const head = (await page.locator(`${tid('mo-done')} h2`).innerText()).trim()

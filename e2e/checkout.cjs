@@ -167,6 +167,7 @@ await desk.waitForSelector(tid('mo-adj-amt'))
 await desk.waitForTimeout(400)
 await shot(desk, 'ck06-manual-order')
 await desk.click(tid('mo-place'))
+await desk.click(tid('mo-ask-ok'))
 await desk.waitForSelector(tid('mo-done'), { timeout: 8000 }).catch(async e => {
   await shot(desk, 'ck-fail'); throw new Error('placing: ' + (await desk.locator('.banner.bad, .err, [data-testid=mo-error]').allInnerTexts()).join(' | '))
 })

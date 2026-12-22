@@ -198,13 +198,23 @@ const closed = await api(pad, 'POST', `/merchant/table-sessions/${sid}/close`,
 expect(closed.status === 'closed' && closed.order.payment_status === 'paid', 'closed: ' + closed.status)
 step(`the cashier sees ₱138 paid from the balance and closed table ${table.name}`)
 
+// The lines under the number (its balance, "this number has an account")
+// come in a moment after it is typed and push 客户来源 down: a press on 微信
+// before they are in can land on the row above, and the order is then refused
+// for 请选客户来源 (failed on CI this way). Pressed once the page stops moving.
+async function pickSource() {
+  await owner.waitForSelector(tid('mo-balance'))
+  await owner.waitForSelector(tid('mo-phone-account'))
+  await owner.click(tid('mo-src-wechat'))
+  await owner.waitForSelector(`${tid('mo-src-wechat')}[aria-pressed=true]`)
+}
+
 // ---- 第二批: the delivery desk (§4.6) ----
 await owner.goto(BASE + '/merchant/order/delivery')
 await owner.waitForSelector(tid('mo-pick'))
 await owner.click(tid('mo-pickup'))
 await owner.fill(tid('mo-phone'), local9)
-await owner.click(tid('mo-src-wechat'))
-await owner.waitForSelector(tid('mo-balance'))
+await pickSource()
 await expectText(owner.locator(tid('mo-balance')), /店铺余额\s*₱1,?012.*现金.*赠送/, 'the balance under the member')
 expect(await owner.locator(tid('mo-pay')).inputValue() === '-1', 'the balance first by default')
 await expectText(owner.locator(`${tid('mo-pay')} option:checked`), /店铺余额优先.*到店付/, 'the pay list')
@@ -229,6 +239,7 @@ await shot(owner, 'bf05-desk-balance-first')
 await owner.check(tid('mo-credit-later'))
 await owner.waitForSelector(tid('mo-sum-pending'))
 await owner.click(tid('mo-place'))
+await owner.click(tid('mo-ask-ok'))
 await owner.waitForSelector(tid('mo-done'))
 const placedNo = (await owner.locator(`${tid('mo-done')} h2`).innerText()).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
 await owner.click(tid('mo-next'))
@@ -291,8 +302,7 @@ async function deskOrder() {
   await owner.waitForSelector(tid('mo-pick'))
   await owner.click(tid('mo-pickup'))
   await owner.fill(tid('mo-phone'), local9)
-  await owner.click(tid('mo-src-wechat'))
-  await owner.waitForSelector(tid('mo-balance'))
+  await pickSource()
   await owner.fill(tid('mo-pick'), 'b1')
   await owner.waitForSelector(`${tid('mo-pick-drop')} .it.on:has-text("卤肉饭")`)
   await owner.locator(tid('mo-pick')).press('Enter')
@@ -301,6 +311,7 @@ async function deskOrder() {
 }
 async function placeDesk() {
   await owner.click(tid('mo-place'))
+  await owner.click(tid('mo-ask-ok'))
   await owner.waitForSelector(tid('mo-done'))
   const no = (await owner.locator(`${tid('mo-done')} h2`).innerText()).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
   await owner.click(tid('mo-next'))
