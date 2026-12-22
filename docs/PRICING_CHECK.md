@@ -359,7 +359,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 第三批上（骑手零钱）**不改计价引擎、不碰订单金额**：零钱是钱箱借给骑手的现金（`rider_floats`，迁移 00298，`internal/app/rider_float.go`），只进钱箱应有、对账和班次报表的现金一节；收的钱照旧按单核款。零钱不是营业额、不进账单、月结、余额账本。**配送中“完成”第一批起零钱按单备**（docs/RIDER_FINISH_DESIGN.md，Q1 A，迁移 00310 给 `rider_floats` 加 `order_id`）：派单时每单从钱箱拿（PS8），撤回、改派、取消自动收回（PS9）；不再给骑手“一份零钱”，店铺设置里的零钱金额、什么时候收回，核款页“给零钱”，国家现金表的零钱建议都去掉了。下面 LQ8–LQ10 按按单备零钱写。
 
-免找零第一批（找零存进店铺余额，docs/CHANGE_TO_BALANCE_DESIGN.md）**不改计价引擎、不碰订单金额**：顾客说的面额还是 LQ7 那句话，多出来的只是“找零怎么给”（`orders.change_to`：`cash` 找现金、`credit` 全部存进店铺余额、`notes` 找纸币、零头存）。怎么分是 `pricing.ChangeSplit`（页面用同一个算法 `web/src/changeSplit.ts`，测试 `web/tests/changesplit.test.mjs`）；钱在**送达那一刻按顾客实际给的钱**存进顾客在这家店的储值本金（凭证 `change_in`，BALANCE_CHECK.md 规则 W59、W60、W62），订单应付、实收、金额流水、营业额一分不动。代码在 `internal/app/change_balance.go`，迁移 00347。门口改成存得更多（要顾客当面同意）、核款前更正、商家端外卖下单是第二批。
+免找零第一批（找零存进店铺余额，docs/CHANGE_TO_BALANCE_DESIGN.md）**不改计价引擎、不碰订单金额**：顾客说的面额还是 LQ7 那句话，多出来的只是“找零怎么给”（`orders.change_to`：`cash` 找现金、`credit` 全部存进店铺余额、`notes` 找纸币、零头存）。怎么分是 `pricing.ChangeSplit`（页面用同一个算法 `web/src/changeSplit.ts`，测试 `web/tests/changesplit.test.mjs`）；钱在**送达那一刻按顾客实际给的钱**存进顾客在这家店的储值本金（凭证 `change_in`，BALANCE_CHECK.md 规则 W59、W60、W62），订单应付、实收、金额流水、营业额一分不动。代码在 `internal/app/change_balance.go`，迁移 00348。门口改成存得更多（要顾客当面同意）、核款前更正、商家端外卖下单是第二批。
 
 | 编号 | 规则 |
 |---|---|
