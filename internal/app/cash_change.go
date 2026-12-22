@@ -187,7 +187,7 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 		if departed {
 			var taken int64
 			if err := tx.QueryRow(ctx, `SELECT o.handed_off_at, COALESCE(u.display_name, ''),
-					COALESCE((SELECT sum(c.amount_collected) FROM cash_collections c WHERE c.branch_id = o.branch_id
+					COALESCE((SELECT sum(c.amount_collected + c.change_in) FROM cash_collections c WHERE c.branch_id = o.branch_id
 						AND c.rider_id = t.rider_id AND c.reconcile_status = 'pending'), 0)::bigint,
 					COALESCE((SELECT sum(f.amount) FROM rider_floats f WHERE f.branch_id = o.branch_id
 						AND f.rider_id = t.rider_id AND f.status = 'out'), 0)::bigint

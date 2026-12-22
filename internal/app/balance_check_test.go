@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -1319,5 +1320,242 @@ func TestBalanceSampleInterStore(t *testing.T) {
 		w.bgc:     {In: 10000, Used: 39750, Clawback: 3205, Net: 32955},
 		w.ortigas: {In: 38000, Used: 31440, Out: 8000, Clawback: 605, Net: 2045},
 	}, app.InterFlows{In: 83000, Used: 71190, Out: 8000, Clawback: 3810}, 0)
+	walletClean(t)
+}
+
+// ZL-S6 (W9, W59, W62; docs/CHANGE_TO_BALANCE_DESIGN.md §10.3): the balance
+// pays first, the change of what is left at the door goes into stored
+// principal. The store of the change samples (change_balance_test.go): a
+// 381.00 set, 49.00 delivery.
+//
+//	a pickup of 381.00 paid in cash, 120.00 of it given back into the balance:
+//	  refund balance +120.00, store_refund −120.00
+//	a delivery of 430.00: the balance pays 120.00 (store_sales +120.00), 310.00 at the door;
+//	  paid with ₱500: 500.00 − 310.00 = 190.00 stored: principal +190.00, store_change −190.00
+//	the customer holds: refund balance 0, principal 190.00
+//	the store's books: −120.00 + 120.00 − 190.00 = −190.00, minus what the customer holds
+//	the rider hands in 310.00 + 190.00 = 500.00; the drawer: counter 381.00 + 310.00 + 190.00 = 881.00
+func TestBalanceSampleChangeAfterBalance(t *testing.T) {
+	z := newZLShop(t)
+	ctx, a := context.Background(), mapsOn()
+	o, err := z.placeAs(t, z.phone, "pickup", []app.QuoteLineInput{{ItemID: z.set381, Qty: 1}}, false, nil)
+	noErr(t, err)
+	o = finishPickup(t, o, z.staff)
+	_, _, err = a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(o.Items[0].ID, 1), Reason: "凉了", ToCredit: true,
+		Consent: "in_person", Amount: i64(12000), IdemKey: uniq("zl6")}, z.staff)
+	noErr(t, err)
+	checked(t, "ZL-S6 120.00 kept as a balance", o.ID)
+	wantBooks(t, "ZL-S6 refund", storeBooks(t, z.branchID), map[string]int64{"store_refund": -12000})
+
+	d, err := z.place(t, 50000, "credit", true, app.QuoteLineInput{ItemID: z.set381, Qty: 1})
+	noErr(t, err)
+	if c := d.TenderChange; d.Totals.Total != 43000 || d.CreditPaid != 12000 || d.Due != 31000 || c == nil || c.Store != 19000 || c.Back != 0 {
+		t.Fatalf("placed: total %d balance %d due %d change %+v; hand-worked 430.00 − 120.00 = 310.00 at the door, 190.00 to store",
+			d.Totals.Total, d.CreditPaid, d.Due, d.TenderChange)
+	}
+	checked(t, "ZL-S6 placed", d.ID)
+	wantBooks(t, "ZL-S6 spent", storeBooks(t, z.branchID), map[string]int64{"store_refund": -12000, "store_sales": 12000})
+	d = z.out(t, d)
+	if d.Delivery.Change != 0 {
+		t.Fatalf("change carried %d; hand-worked none", d.Delivery.Change)
+	}
+	d, err = z.given(t, d, 50000, "", 31000)
+	noErr(t, err)
+	wantCash(t, "ZL-S6 delivered", d, 31000, 31000, 50000, 19000, 0, "credit")
+	if d.PaymentStatus != "paid" || d.CreditPaid != 12000 || d.Totals.Total != 43000 {
+		t.Fatalf("delivered: %s balance %d total %d", d.PaymentStatus, d.CreditPaid, d.Totals.Total)
+	}
+	checked(t, "ZL-S6 delivered", d.ID)
+	if b := storedAt(t, z.cust, z.branchID); b.Credit != 0 || b.Principal != 19000 || b.Bonus != 0 || b.Balance != 19000 {
+		t.Fatalf("the customer holds %+v; hand-worked refund balance 0, principal 190.00", b)
+	}
+	wantBooks(t, "ZL-S6 stored", storeBooks(t, z.branchID), map[string]int64{"store_refund": -12000, "store_sales": 12000,
+		"store_change": -19000})
+	if got := kv(t, `SELECT w.kind, sum(p.amount)::bigint FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
+			JOIN wallet_accounts w ON w.id = p.account_id
+		WHERE j.order_id = $1 AND j.kind = 'change_in' AND j.branch_id = $2 AND w.branch_id = $2 GROUP BY w.kind`, d.ID, z.branchID); len(got) != 2 ||
+		got["stored_principal"] != 19000 || got["store_change"] != -19000 {
+		t.Fatalf("ZL-S6 change_in: %+v; hand-worked principal +190.00, store_change −190.00", got)
+	}
+	h, err := a.HandIn(ctx, z.branchID, z.rider1, uniq("k"), app.HandInInput{Returned: 50000}, z.staff)
+	noErr(t, err)
+	if h.Owed != 50000 || h.Count != 1 {
+		t.Fatalf("handed in %+v; hand-worked 310.00 + 190.00 = 500.00", h)
+	}
+	r := z.recon(t)
+	if r.Cash.Counter != 38100 || r.Cash.RiderReturned != 31000 || r.Cash.ChangeIn != 19000 || r.Cash.Refunded != 0 ||
+		r.Cash.Expected != 88100 || r.Stored.ChangeIn != 19000 || r.Stored.ChangeCount != 1 {
+		t.Fatalf("the day: cash %+v stored %+v; hand-worked 381.00 + 310.00 + 190.00 = 881.00 in the drawer", r.Cash, r.Stored)
+	}
+	checked(t, "ZL-S6 handed in", d.ID)
+	walletClean(t)
+}
+
+// ZL-S9 (W47, W50, W59, W62): a chain with one wallet. Change stored at
+// Makati goes into the merchant's book and is spent at BGC.
+//
+//	Makati (no tax, service charge or packaging): 330.00 + 69.00 delivery = 399.00, paid
+//	  with ₱500: 500.00 − 399.00 = 101.00 stored: the shared wallet's principal +101.00,
+//	  its store_change −101.00, done at Makati
+//	BGC: a pickup of 330.00, 101.00 of it from the wallet: principal −101.00,
+//	  store_stored_sales +101.00; 229.00 left to pay
+//	店间往来: Makati took in 101.00 (−101.00), BGC used 101.00 (+101.00), together 0;
+//	  the customers hold 0
+func TestBalanceSampleChangeChain(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	w := newWalletChain(t)
+	plainStore(t, w.store)
+	cashRuleOn(t, 100, "down")
+	_, err := a.DB.Exec(ctx, `UPDATE cash_rules SET change_credit=true, change_max=0, change_notes=true WHERE country='PH'`)
+	noErr(t, err)
+	_, err = a.HQSetWallet(ctx, w.boss, w.chain.boss, "PHP", "chain", uniq("w"))
+	noErr(t, err)
+	cust, phone := customer(t)
+	q, err := a.CreateQuote(ctx, w.slugOf(t, w.makati), app.QuoteInput{ServiceType: "delivery", ZoneID: &w.zoneID,
+		Items: []app.QuoteLineInput{{ItemID: hqCopy(t, w.makati, w.good).ID, Qty: 1}}}, phone)
+	noErr(t, err)
+	if q.Totals.Total != 39900 || q.Change == nil || !q.Change.Allowed || q.CreditChain == nil {
+		t.Fatalf("the quote: %d, rule %+v, chain %+v; hand-worked 330.00 + 69.00 = 399.00", q.Totals.Total, q.Change, q.CreditChain)
+	}
+	tender := int64(50000)
+	p, err := a.PlaceOrder(ctx, w.slugOf(t, w.makati), phone, uniq("k"), app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Ann",
+		AddressLine: "1 Main St", CashTender: &tender, ChangeTo: "credit"})
+	noErr(t, err)
+	o, err := a.OrderByToken(ctx, p.AccessToken)
+	noErr(t, err)
+	if c := o.TenderChange; c == nil || c.Store != 10100 || c.Back != 0 {
+		t.Fatalf("placed: %+v; hand-worked 101.00 to store", o.TenderChange)
+	}
+	checked(t, "ZL-S9 placed at Makati", o.ID)
+	o, err = a.Accept(ctx, o.ID, 0, w.staff)
+	noErr(t, err)
+	for _, it := range o.Items {
+		o, err = a.SetItemStatus(ctx, o.ID, it.ID, "ready", app.Actor{Type: "system"})
+		noErr(t, err)
+	}
+	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, w.staff)
+	noErr(t, err)
+	o, err = a.AssignRider(ctx, o.ID, w.rider1, w.staff)
+	noErr(t, err)
+	o, err = checkedPickup(a, ctx, o.Delivery.ID, w.rider1)
+	noErr(t, err)
+	o, err = a.RiderDeliverGiven(ctx, o.Delivery.ID, w.rider1, app.DoorCash{Given: 50000}, 39900)
+	noErr(t, err)
+	wantCash(t, "ZL-S9 delivered", o, 39900, 39900, 50000, 10100, 0, "credit")
+	checked(t, "ZL-S9 delivered at Makati", o.ID)
+	wantJournal(t, "ZL-S9 change_in", `j.order_id = $1 AND j.kind = 'change_in'`, o.ID, w.makati, w.mid,
+		map[string]int64{"stored_principal": 10100, "store_change": -10100})
+	if h := held(t, cust, -w.mid); h["stored_principal"] != 10100 || len(h) != 1 {
+		t.Fatalf("ZL-S9 the customer holds %+v in the shared wallet, hand-worked 101.00 of principal", h)
+	}
+	wantBooks(t, "ZL-S9 the shared wallet", bookAccounts(t, -w.mid), map[string]int64{"store_change": -10100})
+	wantBooks(t, "ZL-S9 Makati's own book", storeBooks(t, w.makati), map[string]int64{})
+
+	o2 := w.order(t, w.bgc, phone, true, "ZL-S9 BGC spends the change stored at Makati")
+	if o2.CreditPaid != 10100 || o2.StoredPrincipalPaid != 10100 || o2.StoredBonusPaid != 0 || o2.Due != 22900 {
+		t.Fatalf("ZL-S9 at BGC: %d from the wallet (principal %d), due %d; hand-worked 101.00 and 229.00", o2.CreditPaid,
+			o2.StoredPrincipalPaid, o2.Due)
+	}
+	wantBooks(t, "ZL-S9 spent", bookAccounts(t, -w.mid), map[string]int64{"store_change": -10100, "store_stored_sales": 10100})
+	span := today()
+	r, err := a.HQInterStoreOf(ctx, w.boss, "PHP", span.From, span.To)
+	noErr(t, err)
+	want := map[int64]app.InterFlows{w.makati: {In: 10100, Net: -10100}, w.bgc: {Used: 10100, Net: 10100}, w.ortigas: {}}
+	for _, s := range r.Stores {
+		if s.InterFlows != want[s.BranchID] {
+			t.Fatalf("ZL-S9 店间往来: store %d %+v, hand-worked %+v", s.BranchID, s.InterFlows, want[s.BranchID])
+		}
+	}
+	if r.Sum != (app.InterFlows{In: 10100, Used: 10100}) || r.HeldTo != 0 {
+		t.Fatalf("ZL-S9 店间往来 together %+v, customers hold %d; hand-worked in 101.00, used 101.00, 0 held", r.Sum, r.HeldTo)
+	}
+	walletClean(t)
+}
+
+// The checks catch change written wrong (LQ13, LQ14, W59, W60, W62), and
+// the database refuses what it can.
+func TestBalanceChangeCheckCatchesTampering(t *testing.T) {
+	z := newZLShop(t)
+	ctx, a := context.Background(), mapsOn()
+	// ZL-S4's notes order: 430.00 paid with ₱500, 50.00 back and 20.00 stored
+	o := z.out(t, z.one(t, 50000, "notes"))
+	o, err := z.given(t, o, 50000, "", 43000)
+	noErr(t, err)
+	wantCash(t, "placed", o, 43000, 43000, 50000, 2000, 5000, "notes")
+	checked(t, "delivered", o.ID)
+	walletClean(t)
+	want := func(prefix string) {
+		t.Helper()
+		bad, err := a.CheckOrderMoney(ctx, o.ID)
+		noErr(t, err)
+		for _, b := range bad {
+			if strings.HasPrefix(b, prefix) {
+				return
+			}
+		}
+		t.Fatalf("%s not caught: %v", prefix, bad)
+	}
+	wantWallet := func(prefix string) {
+		t.Helper()
+		bad, err := a.CheckWallet(ctx)
+		noErr(t, err)
+		for _, b := range bad {
+			if strings.HasPrefix(b, prefix) {
+				return
+			}
+		}
+		t.Fatalf("%s not caught by the wallet check: %v", prefix, bad)
+	}
+	refused := func(what, sql string, args ...any) {
+		t.Helper()
+		if _, err := a.DB.Exec(ctx, sql, args...); err == nil {
+			t.Fatalf("the database took %s", what)
+		}
+	}
+	// the database: what was handed over is what was taken, stored and given back; stored within the cap, a way said
+	refused("more stored than handed over", `UPDATE cash_collections SET change_in = change_in + 100 WHERE order_id=$1`, o.ID)
+	refused("change with nothing handed over", `UPDATE cash_collections SET amount_given = NULL WHERE order_id=$1`, o.ID)
+	refused("more stored than one order may", `UPDATE cash_collections SET change_cap = change_in - 1 WHERE order_id=$1`, o.ID)
+	refused("stored with no way", `UPDATE cash_collections SET change_to = NULL WHERE order_id=$1`, o.ID)
+	refused("stored the cash way", `UPDATE cash_collections SET change_to = 'cash' WHERE order_id=$1`, o.ID)
+	refused("all stored yet some back", `UPDATE cash_collections SET change_to = 'credit' WHERE order_id=$1`, o.ID)
+	refused("a way with no note said", `UPDATE orders SET cash_tender = NULL WHERE id=$1`, o.ID)
+	refused("an unknown way", `UPDATE orders SET change_to = 'wallet' WHERE id=$1`, o.ID)
+	// W59: the collection says 19.00 stored, the books 20.00
+	_, err = a.DB.Exec(ctx, `UPDATE cash_collections SET change_in = change_in - 100, change_cash = change_cash + 100 WHERE order_id=$1`, o.ID)
+	noErr(t, err)
+	want("W59")
+	_, err = a.DB.Exec(ctx, `UPDATE cash_collections SET change_in = change_in + 100, change_cash = change_cash - 100 WHERE order_id=$1`, o.ID)
+	noErr(t, err)
+	checked(t, "put back", o.ID)
+	// W60: a pickup stores no change
+	tamper(t, `UPDATE orders SET service_type = 'pickup' WHERE id=$1`, o.ID)
+	want("W60")
+	tamper(t, `UPDATE orders SET service_type = 'delivery' WHERE id=$1`, o.ID)
+	checked(t, "put back", o.ID)
+	// W62: the store's side is not what was stored for its customers
+	tamper(t, `UPDATE wallet_accounts SET balance = balance + 100 WHERE branch_id=$1 AND kind='store_change'`, z.branchID)
+	wantWallet("W62")
+	tamper(t, `UPDATE wallet_accounts SET balance = balance - 100 WHERE branch_id=$1 AND kind='store_change'`, z.branchID)
+	// W59: a journal of change whose order took no cash at the door
+	tamper(t, `UPDATE cash_collections SET order_id = -order_id WHERE order_id=$1`, o.ID)
+	wantWallet("W59")
+	tamper(t, `UPDATE cash_collections SET order_id = -order_id WHERE order_id=$1`, -o.ID)
+	// the books take a journal of change only between the customer's principal and the store's store_change
+	var prin, side int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT (SELECT id FROM wallet_accounts WHERE branch_id=$1 AND customer_id=$2 AND kind='stored_principal'),
+		(SELECT id FROM wallet_accounts WHERE branch_id=$1 AND customer_id IS NULL AND kind='store_change')`, z.branchID, z.cust).
+		Scan(&prin, &side))
+	refused("a top-up booked against store_change", `SELECT wallet_post_journal('topup', $1, $2, 'PHP', NULL, NULL, NULL, NULL, 'system', 0,
+		NULL, '', NULL, ARRAY[$3, $4]::bigint[], ARRAY[100, -100]::bigint[])`, uniq("zl"), z.branchID, prin, side)
+	// ... while the same between the same accounts is a journal of change (taken back out at once)
+	var jid int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT o_id FROM wallet_post_journal('change_in', $1, $2, 'PHP', $5, NULL, NULL, NULL, 'system', 0,
+		NULL, '', NULL, ARRAY[$3, $4]::bigint[], ARRAY[100, -100]::bigint[])`, uniq("zl"), z.branchID, prin, side, o.ID).Scan(&jid))
+	// W59: the books now hold 21.00 for an order whose collection says 20.00
+	want("W59")
+	noErr(t, a.DB.QueryRow(ctx, `SELECT o_id FROM wallet_post_journal('change_revoke', $1, $2, 'PHP', $5, NULL, NULL, NULL, 'system', 0,
+		NULL, '', $6, ARRAY[$3, $4]::bigint[], ARRAY[-100, 100]::bigint[])`, uniq("zl"), z.branchID, prin, side, o.ID, jid).Scan(&jid))
+	checked(t, "all put back", o.ID)
 	walletClean(t)
 }

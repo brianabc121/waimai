@@ -705,7 +705,7 @@ func (a *App) RiderDeliver(ctx context.Context, taskID, riderID, collected int64
 // online at the door (pay.Type "online"): then no cash is collected and the
 // method is recorded (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.2).
 func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected int64, pay *PayInput) (*Order, error) {
-	return a.riderDeliver(ctx, taskID, riderID, collected, pay, nil)
+	return a.riderDeliver(ctx, taskID, riderID, collected, pay, nil, nil)
 }
 
 // RiderDeliverChecked is RiderDeliverPaid with what the rider's page showed
@@ -713,11 +713,24 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 // amount now (the store changed the discount or the fee on the way) answers
 // 409 AMOUNT_CHANGED with the new one, and nothing is recorded.
 func (a *App) RiderDeliverChecked(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue int64) (*Order, error) {
-	return a.riderDeliver(ctx, taskID, riderID, collected, pay, &expectDue)
+	return a.riderDeliver(ctx, taskID, riderID, collected, pay, &expectDue, nil)
 }
 
-func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue *int64) (*Order, error) {
+// RiderDeliverGiven is RiderDeliverChecked for cash, saying what the
+// customer handed over (door.Given) instead of what the rider keeps: what
+// is taken is that, at most what is due (P13), and the change is given the
+// way the customer chose when they ordered, into their balance at the store
+// when they chose so (docs/CHANGE_TO_BALANCE_DESIGN.md §4.5, LQ13, LQ14).
+// door.ChangeTo gives it another way that stores no more.
+func (a *App) RiderDeliverGiven(ctx context.Context, taskID, riderID int64, door DoorCash, expectDue int64) (*Order, error) {
+	return a.riderDeliver(ctx, taskID, riderID, 0, nil, &expectDue, &door)
+}
+
+func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue *int64, door *DoorCash) (*Order, error) {
 	if err := deliverInput(collected, pay); err != nil {
+		return nil, err
+	}
+	if err := door.check(); err != nil {
 		return nil, err
 	}
 	return a.riderCommand(ctx, taskID, riderID, func(tx pgx.Tx, o *lockedOrder, status string) error {
@@ -743,7 +756,7 @@ func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64
 				return errAmountChanged(*expectDue, due)
 			}
 		}
-		return a.deliverTx(ctx, tx, o, taskID, riderID, collected, pay, Actor{Type: "rider", ID: riderID})
+		return a.deliverTx(ctx, tx, o, taskID, riderID, collected, pay, door, Actor{Type: "rider", ID: riderID})
 	})
 }
 
@@ -764,7 +777,10 @@ func deliverInput(collected int64, pay *PayInput) error {
 // Only the rider at the door leaves where they handed it over. An outside
 // courier (no task, no rider: PS6) handed the store what was due at the door
 // when it left with the order (HandToCourier); nothing is taken now.
-func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID, collected int64, pay *PayInput, actor Actor) error {
+// door, when the cash is taken by a page that says what the customer handed
+// over: collected is worked out from it and the change given as the
+// customer chose (change_balance.go).
+func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID, collected int64, pay *PayInput, door *DoorCash, actor Actor) error {
 	if taskID != 0 {
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
 			return err
@@ -774,6 +790,7 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		return err
 	}
 	paid := o.Payment
+	change := &doorChange{}
 	// what a store balance paid is not collected at the door
 	// nor is what was paid in advance, when dishes were added after
 	// (prepaid > 0 only then, see prepaidDue)
@@ -841,10 +858,40 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		if due, err = takeCash(ctx, tx, o.ID, due, actor); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO cash_collections (order_id, branch_id, rider_id, amount_due,
-			amount_collected) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (order_id) DO NOTHING`,
-			o.ID, o.BranchID, riderID, due, collected); err != nil {
+		// what the customer handed over: taken at most what is due (P13),
+		// the rest given back in cash or put into their balance (LQ13, LQ14)
+		var given, cap *int64
+		var way *string
+		if door == nil {
+			// the customer asked for change to be stored: a page that does
+			// not say what they handed over cannot store it for them, and
+			// must not drop it without a word
+			if err := givenNeeded(ctx, tx, o.ID, due); err != nil {
+				return err
+			}
+		}
+		if door != nil {
+			collected, given = min(door.Given, due), &door.Given
+			if change, err = changeAtDoor(ctx, tx, o, door.Given-due, door.ChangeTo); err != nil {
+				return err
+			}
+			if door.Given > due {
+				way, cap = &change.To, change.Cap
+			}
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO cash_collections (order_id, branch_id, rider_id, amount_due,
+			amount_collected, amount_given, change_in, change_cash, change_to, change_cap)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (order_id) DO NOTHING`,
+			o.ID, o.BranchID, riderID, due, collected, given, change.Store, change.Back, way, cap)
+		if err != nil {
 			return err
+		}
+		if door != nil && tag.RowsAffected() == 1 {
+			if err := a.storeChange(ctx, tx, o, change, door.Given, due, actor); err != nil {
+				return err
+			}
+		} else {
+			change = &doorChange{}
 		}
 		// more than was due is paid too; the difference shows when the
 		// cash is counted
@@ -884,6 +931,13 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		return err
 	}
 	detail := map[string]any{"amount_due": due, "amount_collected": collected}
+	if change.Back > 0 || change.Store > 0 {
+		detail["given"], detail["change_to"], detail["change_in"], detail["change_cash"] = collected+change.Back+change.Store, change.To,
+			change.Store, change.Back
+		if change.To != change.Chosen {
+			detail["change_chosen"] = change.Chosen
+		}
+	}
 	if actor.Type != "rider" && riderID != 0 {
 		detail["rider_id"] = riderID
 	}
@@ -935,7 +989,8 @@ func queryCash(ctx context.Context, q Querier, where string, args ...any) ([]*Ca
 	rows, err := q.Query(ctx, `SELECT c.id, c.order_id, o.public_no, c.rider_id, u.display_name, c.amount_due,
 		c.amount_collected, c.reconcile_status, c.amount_returned, c.reconciled_at, c.note, c.created_at,
 		CASE WHEN o.payment_status = 'unpaid' AND o.fulfillment_status = 'delivered'
-			THEN GREATEST(0, c.amount_due - c.amount_collected) ELSE 0 END, o.late_cash, o.short_waived
+			THEN GREATEST(0, c.amount_due - c.amount_collected) ELSE 0 END, o.late_cash, o.short_waived,
+		c.amount_given, c.change_in, c.change_cash, COALESCE(c.change_to, '')
 		FROM cash_collections c JOIN users u ON u.id = c.rider_id JOIN orders o ON o.id = c.order_id
 		WHERE `+where, args...)
 	if err != nil {
@@ -947,7 +1002,7 @@ func queryCash(ctx context.Context, q Querier, where string, args ...any) ([]*Ca
 		c := &CashCollection{}
 		if err := rows.Scan(&c.ID, &c.OrderID, &c.PublicNo, &c.RiderID, &c.RiderName, &c.AmountDue,
 			&c.AmountCollected, &c.ReconcileStatus, &c.AmountReturned, &c.ReconciledAt, &c.Note, &c.CreatedAt,
-			&c.Short, &c.LateCash, &c.Waived); err != nil {
+			&c.Short, &c.LateCash, &c.Waived, &c.AmountGiven, &c.ChangeIn, &c.ChangeCash, &c.ChangeTo); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -991,9 +1046,9 @@ func (a *App) Reconcile(ctx context.Context, id, amountReturned int64, note stri
 // in the audit.
 func reconcileTx(ctx context.Context, tx pgx.Tx, id, amountReturned int64, note string, actor Actor, more map[string]any) error {
 	var status string
-	var collected, branchID, orderID int64
-	if err := tx.QueryRow(ctx, `SELECT reconcile_status, amount_collected, branch_id, order_id
-		FROM cash_collections WHERE id=$1 FOR UPDATE`, id).Scan(&status, &collected, &branchID, &orderID); err != nil {
+	var collected, stored, branchID, orderID int64
+	if err := tx.QueryRow(ctx, `SELECT reconcile_status, amount_collected, change_in, branch_id, order_id
+		FROM cash_collections WHERE id=$1 FOR UPDATE`, id).Scan(&status, &collected, &stored, &branchID, &orderID); err != nil {
 		if isNoRows(err) {
 			return ErrNotFound
 		}
@@ -1002,8 +1057,10 @@ func reconcileTx(ctx context.Context, tx pgx.Tx, id, amountReturned int64, note 
 	if status != "pending" {
 		return ErrInvalidState("already reconciled")
 	}
+	// the rider holds, with the cash taken for the order, the change of it
+	// that went into the customer's balance: handed back together (LQ16)
 	next := "reconciled"
-	if amountReturned != collected {
+	if amountReturned != collected+stored {
 		next = "discrepancy"
 	}
 	if _, err := tx.Exec(ctx, `UPDATE cash_collections SET reconcile_status=$2, amount_returned=$3,
@@ -1011,6 +1068,9 @@ func reconcileTx(ctx context.Context, tx pgx.Tx, id, amountReturned int64, note 
 		return err
 	}
 	detail := map[string]any{"amount_collected": collected, "amount_returned": amountReturned}
+	if stored > 0 {
+		detail["change_in"] = stored
+	}
 	for k, v := range more {
 		detail[k] = v
 	}

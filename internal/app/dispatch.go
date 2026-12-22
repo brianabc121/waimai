@@ -500,7 +500,7 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 				(SELECT max(sh.started_at) FROM staff_shifts sh WHERE sh.user_id = u.id
 					AND sh.branch_id = $1 AND sh.ended_at IS NULL AND NOT sh.voided)),
 			(SELECT count(*) FROM delivery_tasks k WHERE k.rider_id = u.id AND k.branch_id = $1 AND k.status = 'assigned')::int,
-			(SELECT COALESCE(sum(c.amount_collected), 0) FROM cash_collections c WHERE c.rider_id = u.id AND c.branch_id = $1
+			(SELECT COALESCE(sum(c.amount_collected + c.change_in), 0) FROM cash_collections c WHERE c.rider_id = u.id AND c.branch_id = $1
 				AND c.reconcile_status = 'pending')::bigint,
 			(SELECT COALESCE(sum(f.amount), 0) FROM rider_floats f WHERE f.rider_id = u.id AND f.branch_id = $1
 				AND f.status = 'out')::bigint,

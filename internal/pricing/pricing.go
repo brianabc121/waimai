@@ -642,3 +642,100 @@ func CashRound(due, unit int64, mode string) int64 {
 	}
 	return 0
 }
+
+// The ways the change of a note is given (docs/CHANGE_TO_BALANCE_DESIGN.md
+// §4.2): the rider gives it all back in cash, it all goes into the
+// customer's balance at the store, or the notes back and the rest stored.
+const (
+	ChangeCash   = "cash"
+	ChangeCredit = "credit"
+	ChangeNotes  = "notes"
+)
+
+// notesDP is how far the notes are tried one amount at a time, in units of
+// what they all divide by; no country's cash table comes near it.
+const notesDP = 1_000_000
+
+// NotesUpTo is the most that can be given in the notes (each as many times
+// as wanted) without going over amount: ₱137 in notes of ₱50 and up is ₱100,
+// S$3.30 in notes of S$2 and S$5 is S$2, ¥620 in notes of ¥1,000 and up is 0.
+func NotesUpTo(amount int64, notes []int64) int64 {
+	var ns []int64
+	for _, n := range notes {
+		if n > 0 && n <= amount {
+			ns = append(ns, n)
+		}
+	}
+	if amount <= 0 || len(ns) == 0 {
+		return 0
+	}
+	slices.Sort(ns)
+	g := ns[0]
+	for _, n := range ns[1:] {
+		for a, b := g, n; ; {
+			if b == 0 {
+				g = a
+				break
+			}
+			a, b = b, a%b
+		}
+	}
+	units, lo, hi := amount/g, ns[0]/g, ns[len(ns)-1]/g
+	// from (lo−1)(hi−1) units up, every whole number of units is made
+	// (Schur's bound on the Frobenius number)
+	if lo == 1 || units/(hi-1) >= lo-1 {
+		return units * g
+	}
+	// whole biggest notes first while it is too far to try one by one
+	var base int64
+	if units > notesDP {
+		k := (units-notesDP)/hi + 1
+		base, units = k*hi, units-k*hi
+	}
+	can := make([]bool, units+1)
+	can[0] = true
+	best := int64(0)
+	for u := int64(1); u <= units; u++ {
+		for _, n := range ns {
+			if s := n / g; s <= u && can[u-s] {
+				can[u], best = true, u
+				break
+			}
+		}
+	}
+	return (base + best) * g
+}
+
+// ChangeSplit is how the change of a note is given (rule LQ14): back is
+// what the rider gives back in cash, store what goes into the customer's
+// balance at the store. cash: all of it back. credit: all of it stored.
+// notes: the most the country's notes make of it back, the rest stored.
+// Any other way is cash.
+// ₱570 → cash 570, 0; credit 0, 570; notes (₱50 and up) 550, 20.
+func ChangeSplit(change int64, to string, notes []int64) (back, store int64) {
+	if change <= 0 {
+		return 0, 0
+	}
+	switch to {
+	case ChangeCredit:
+		return 0, change
+	case ChangeNotes:
+		back = NotesUpTo(change, notes)
+		return back, change - back
+	}
+	return change, 0
+}
+
+// ChangeMax is the most one order may store of its change (rule LQ14,
+// Q4): set, what the platform set for the country; 0, the biggest note
+// less the smallest unit of cash (₱1,000 − ₱1 = ₱999): more than a note of
+// change is a top-up, not change. No notes: nothing.
+func ChangeMax(set int64, notes []int64, unit int64) int64 {
+	if set > 0 {
+		return set
+	}
+	if len(notes) == 0 {
+		return 0
+	}
+	return max(0, slices.Max(notes)-max(unit, 1))
+}
