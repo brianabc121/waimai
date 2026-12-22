@@ -229,6 +229,7 @@ await shot(owner, 'bf05-desk-balance-first')
 await owner.check(tid('mo-credit-later'))
 await owner.waitForSelector(tid('mo-sum-pending'))
 await owner.click(tid('mo-place'))
+await owner.click(tid('mo-ask-ok'))
 await owner.waitForSelector(tid('mo-done'))
 const placedNo = (await owner.locator(`${tid('mo-done')} h2`).innerText()).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
 await owner.click(tid('mo-next'))
@@ -301,6 +302,7 @@ async function deskOrder() {
 }
 async function placeDesk() {
   await owner.click(tid('mo-place'))
+  await owner.click(tid('mo-ask-ok'))
   await owner.waitForSelector(tid('mo-done'))
   const no = (await owner.locator(`${tid('mo-done')} h2`).innerText()).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
   await owner.click(tid('mo-next'))

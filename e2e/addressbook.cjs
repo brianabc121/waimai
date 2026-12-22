@@ -56,6 +56,7 @@ async function newOrder(phone) {
 async function place() {
   await page.waitForFunction(() => !document.querySelector('[data-testid=mo-quote-error]'))
   await page.click(tid('mo-place'))
+  await page.click(tid('mo-ask-ok'))
   await page.waitForSelector(tid('mo-done'))
 }
 

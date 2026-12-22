@@ -191,6 +191,7 @@ await page.locator(tid('mo-temp')).waitFor()
 expect(await member.inputValue(), '000001', '江西小吃 numbers from 000001')
 await page.locator(`${tid('mo-place')}:has-text("江西小吃")`).waitFor()
 await page.click(tid('mo-place'))
+await page.click(tid('mo-ask-ok'))
 await page.locator(tid('mo-done')).waitFor()
 expect((await page.locator(tid('mo-done')).innerText()).includes(`【江西小吃】`) && (await page.locator(tid('mo-done')).innerText()).includes(`${JXC}000001`), true,
   'the order is 江西小吃\'s: ' + (await page.locator(tid('mo-done')).innerText()).replace(/\s+/g, ' '))

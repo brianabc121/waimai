@@ -156,7 +156,7 @@ step(`a delivery placed on the map: the fee and the address on the picture (${lo
 // its page; 复制告诉客户 copies it again. The page the code opens is the order's.
 await page.evaluate(() => { navigator.clipboard.writeText('before'); window.__drawn = []; window.__pics = [] })
 await page.waitForSelector('.toast', { state: 'detached' })
-const placed = await copied('orderpic-5-placed', () => page.click(tid('mo-place')))
+const placed = await copied('orderpic-5-placed', async () => { await page.click(tid('mo-place')); await page.click(tid('mo-ask-ok')) })
 const title = (await page.locator(`${tid('mo-done')} h2`).innerText()).trim()
 const publicNo = title.match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
 said(placed, '订单确认', 'placed: confirmed')
