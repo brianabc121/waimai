@@ -25,7 +25,6 @@ CREATE TABLE rider_troubles (
     located_at  TIMESTAMPTZ,
     accuracy    REAL,
     place_note  TEXT NOT NULL DEFAULT '' CHECK (length(place_note) <= 200),
-    photo       TEXT NOT NULL DEFAULT '' CHECK (length(photo) <= 300),
     -- the rider themselves, or the staff who heard it on the phone
     reported_by BIGINT REFERENCES users(id),
     by_staff    BOOLEAN NOT NULL DEFAULT false,
