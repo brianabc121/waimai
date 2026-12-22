@@ -385,7 +385,7 @@ brian 2026-12-22 回“给我全部落实”：Q1–Q14 全按推荐。第 14 �
 
 做了：
 
-- 迁移 `00333_read_receipt`：`chat_threads.customer_read_id`、`store_read_id`、`store_marked_at`、`store_marked_by`；`support_threads.party_read_id`、`platform_read_id`、`platform_marked_at`、`platform_marked_by`；`*_read_at` 直接删掉（没上线，不搬数据）；新表 `im_reads`（第 12.2 节，`kind` 先放好 rider / deal / group）。
+- 迁移 `00334_read_receipt`（`00333` 被换骑手第二批 #598 占了）：`chat_threads.customer_read_id`、`store_read_id`、`store_marked_at`、`store_marked_by`；`support_threads.party_read_id`、`platform_read_id`、`platform_marked_at`、`platform_marked_by`；`*_read_at` 直接删掉（没上线，不搬数据）；新表 `im_reads`（第 12.2 节，`kind` 先放好 rider / deal / group）。
 - 后端 `internal/app/read_receipt.go`：读到哪一条（只增不减、不超过最后一条、重算未读）、记 `im_reads`、长按回执 `ChatReceipt`（第 11 节的隐私：顾客藏了在线状态、店铺拉黑了顾客时，非平台的人只看到“已读”，不给时间；顾客永远看不到哪位店员）、跟着消息清理。店铺 `ReadChat`、`MarkStoreChat`、`ReadAllStoreChats`；平台客服 `ReadSupport`、`MarkSupport`、`ReadAllSupport`；顾客收件箱 `ReadAllInbox`（八种会话都读，并清掉“标为未读”）。
 - 接口：所有店铺聊天、客服的 `…/read` 加可选 `{"to"}`，回 `{read_id, unread}`；`GET …/messages/:mid/receipt`（顾客、门店、门店客服、平台客服四处）；`PUT /merchant/branches/:bid/chats/:cid/mark`、`POST /merchant/branches/:bid/chats/read-all`（要“聊天设置”权限，即店主经理）；平台 `PUT /admin/support/:party/mark`、`POST /admin/support/read-all`；`POST /customer/inbox/read-all`。
 - 实时：读了的提示带读到哪的编号 `r`，也发给自己这一边（`s`），带推送的 tag（`g`）；页面收到自己这边读了就更新角标、收起这个会话的推送。
