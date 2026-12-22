@@ -28,6 +28,7 @@ func (s *Server) hirePersonRoutes(api, admin *gin.RouterGroup) {
 	api.POST(h+"/applications/:id/messages/:mid/recall", w, s.dealRecallBy(s.hiringThread))
 	api.PUT(h+"/applications/:id/messages/:mid/reaction", w, s.dealReactBy(s.hiringThread))
 	api.POST(h+"/applications/:id/read", s.hiringDealRead)
+	api.GET(h+"/applications/:id/messages/:mid/receipt", s.dealReceipt(s.hiringThread))
 	api.POST(h+"/applications/:id/typing", w, s.hiringDealTyping)
 	api.POST(h+"/applications/:id/block", w, s.hiringDealBlock)
 	api.POST(h+"/applications/:id/report", s.limit(s.reportLimit), s.hiringDealReport)
@@ -213,7 +214,10 @@ func (s *Server) hiringDealRead(c *gin.Context) {
 	if !ok {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.ReadDeal(c, p, t))
+	if to, ok := readUpTo(c); ok {
+		r, err := s.App.ReadDeal(c, p, t, to)
+		reply(c, r, err)
+	}
 }
 
 func (s *Server) hiringDealTyping(c *gin.Context) {

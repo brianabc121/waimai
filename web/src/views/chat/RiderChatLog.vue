@@ -15,7 +15,8 @@ import LinkText from '../im/LinkText.vue'
 import './chatpane.css'
 
 // side is who reads (the store or the platform); stickers come with the messages
-const props = defineProps<{ messages: RiderMsg[]; customer: string; rider: string; side: StickerSide; stickers?: Record<string, StickerView> }>()
+// readText: the platform's line under each message, when the other side read it (docs/READ_RECEIPT_DESIGN.md §10)
+const props = defineProps<{ messages: RiderMsg[]; customer: string; rider: string; side: StickerSide; stickers?: Record<string, StickerView>; readText?: (m: RiderMsg) => string }>()
 watch(() => props.stickers, vs => seedStickers(props.side, Object.values(vs ?? {})), { immediate: true })
 const box = ref<HTMLElement | null>(null)
 const gone = ref(new Set<number>())
@@ -76,6 +77,7 @@ watch(() => props.messages.length, n => {
             <small v-if="m.tr" class="rc-tr" data-testid="rcd-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
           </template>
         </div>
+        <small v-if="readText && (m.sender === 'customer' || m.sender === 'rider')" class="rcl-read" :class="{ no: !m.read }" data-testid="rcd-read" :data-read="m.read ? 1 : null">{{ readText(m) }}</small>
       </div>
     </template>
     <LocationView v-if="viewing?.loc" :loc="viewing.loc" :title="locTitle(viewing.loc, whoAt(viewing))" :when="t('lc.at', { t: clock(viewing.sent_at) })"
@@ -87,6 +89,8 @@ watch(() => props.messages.length, n => {
 .rcl-msg { flex-direction: column; align-items: flex-start; gap: 3px; }
 .rcl-msg.me { align-items: flex-end; }
 .rcl-who { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.rcl-read { font-size: 11.5px; color: #a0782a; padding: 0 4px; }
+.rcl-read.no { color: #98a2b3; }
 .rcl-rtag { font-style: normal; margin-inline-start: 6px; padding: 0 5px; border-radius: 4px; background: #f2ebe0; color: #8a5a00; }
 .rcl-quote { display: block; font-size: 12.5px; opacity: .8; border-inline-start: 3px solid #d9b25f; padding-inline-start: 6px; margin-bottom: 4px; }
 .rcl .rc-voice { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0; cursor: pointer; min-width: 76px; }

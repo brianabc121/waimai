@@ -47,6 +47,17 @@ var (
 	storeStoreSide   = readSide{side: "store", col: "store", theirs: `m.sender = 'customer' AND NOT m.quiet`}
 	supportPartySide = readSide{side: "party", col: "party", theirs: `m.sender = 'platform'`}
 	supportOwnSide   = readSide{side: "platform", col: "platform", theirs: `m.sender <> 'platform' AND NOT m.quiet`}
+
+	// an order's conversation with its rider: one person on each side
+	riderConv         = readConv{kind: "rider", threads: "rider_threads", msgs: "rider_messages", key: "order_id", tkey: "order_id"}
+	riderCustomerSide = readSide{side: "customer", col: "customer", theirs: `m.sender = 'rider'`}
+	riderRiderSide    = readSide{side: "rider", col: "rider", theirs: `m.sender = 'customer'`}
+
+	// a listing's or an application's conversation: the system's messages
+	// are for both sides, a warning for the one it names (postDeal)
+	dealConv         = readConv{kind: "deal", threads: "deal_threads", msgs: "deal_messages", key: "thread_id", tkey: "id"}
+	dealCustomerSide = readSide{side: "customer", col: "customer", theirs: `(m.for_side = 'customer' OR (m.for_side = '' AND m.sender <> 'customer'))`}
+	dealOtherSide    = readSide{side: "other", col: "other", theirs: `(m.for_side = 'other' OR (m.for_side = '' AND m.sender <> 'other'))`}
 )
 
 // ReadResult is where a side's reading of a conversation stands.
@@ -252,4 +263,128 @@ func (a *App) ChatReceipt(ctx context.Context, self, peer, id string) (*MsgRecei
 		out.At = nil
 	}
 	return out, err
+}
+
+// hidesReading: a customer who hides when they were online hides when they
+// read too (docs/READ_RECEIPT_DESIGN.md §11).
+func hidesReading(ctx context.Context, q Querier, customerID int64) (bool, error) {
+	if customerID == 0 {
+		return false, nil
+	}
+	var hidden bool
+	err := q.QueryRow(ctx, `SELECT online_hidden FROM customers WHERE id=$1`, customerID).Scan(&hidden)
+	if isNoRows(err) {
+		return false, nil
+	}
+	return hidden, err
+}
+
+// RiderReceipt is a message's receipt in an order's conversation with its
+// rider, for the customer or the rider. A rider is one person: nobody is
+// named. A customer who hides when they read, or a side that blocked the
+// other, reads without a time.
+func (a *App) RiderReceipt(ctx context.Context, v RiderChatViewer, orderID, msgID int64) (*MsgReceipt, error) {
+	side := v.side()
+	if side == "staff" {
+		return nil, ErrNotFound
+	}
+	t, err := riderThreadFor(ctx, a.DB, v, orderID, false)
+	if err != nil {
+		return nil, err
+	}
+	var sender string
+	out := &MsgReceipt{}
+	err = a.DB.QueryRow(ctx, `SELECT sender, sent_at FROM rider_messages WHERE id=$1 AND order_id=$2 AND sender <> 'system'`, msgID, orderID).
+		Scan(&sender, &out.SentAt)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.Mine = sender == side
+	reader := "customer"
+	if sender == "customer" {
+		reader = "rider"
+	}
+	r, err := readOne(ctx, a.DB, "rider", orderID, reader, msgID)
+	if err != nil || r == nil {
+		return out, err
+	}
+	out.Read, out.At = true, &r.at
+	if !out.Mine {
+		return out, nil
+	}
+	hidden := t.RiderBlocked
+	if reader == "customer" {
+		if hidden, err = hidesReading(ctx, a.DB, t.CustomerID); err != nil {
+			return nil, err
+		}
+		hidden = hidden || t.CustomerBlocked
+	}
+	if hidden {
+		out.At = nil
+	}
+	return out, nil
+}
+
+// DealReceipt is a message's receipt in a listing's or an application's
+// conversation. At a store who of them read the other side's message, for
+// the store only. Between two people (a listing, a person's job) a customer
+// who hides when they read sees nobody's time either (§11).
+func (a *App) DealReceipt(ctx context.Context, p DealParty, threadID, msgID int64) (*MsgReceipt, error) {
+	t, err := loadDealThread(ctx, a.DB, threadID, false)
+	if err != nil {
+		return nil, err
+	}
+	if !t.belongs(p) {
+		return nil, errDealNotFound
+	}
+	var sender string
+	out := &MsgReceipt{}
+	err = a.DB.QueryRow(ctx, `SELECT sender, sent_at FROM deal_messages WHERE id=$1 AND thread_id=$2 AND sender <> 'system' AND for_side = ''`, msgID, threadID).
+		Scan(&sender, &out.SentAt)
+	if isNoRows(err) {
+		return nil, errDealNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	side := t.sideOf(p)
+	out.Mine = sender == side
+	reader := otherSide(sender)
+	r, err := readOne(ctx, a.DB, "deal", threadID, reader, msgID)
+	if err != nil || r == nil {
+		return out, err
+	}
+	out.Read, out.At = true, &r.at
+	if !out.Mine {
+		if p.BranchID != 0 {
+			out.By = r.by
+		}
+		return out, nil
+	}
+	// the reader keeps when they read to themselves
+	var hidden bool
+	if reader == "customer" {
+		if hidden, err = hidesReading(ctx, a.DB, t.CustomerID); err != nil {
+			return nil, err
+		}
+		hidden = hidden || t.CustBlocked
+	} else {
+		if hidden, err = hidesReading(ctx, a.DB, t.SellerID); err != nil {
+			return nil, err
+		}
+		hidden = hidden || t.OtherBlocked
+	}
+	// between two people, one who hides sees nobody's time (对等)
+	if !hidden && p.CustomerID != 0 && (reader == "customer" || t.SellerID != 0) {
+		if hidden, err = hidesReading(ctx, a.DB, p.CustomerID); err != nil {
+			return nil, err
+		}
+	}
+	if hidden {
+		out.At = nil
+	}
+	return out, nil
 }

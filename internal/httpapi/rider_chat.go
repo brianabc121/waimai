@@ -26,6 +26,7 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.PUT("/customer/rider-chat/:order/messages/:mid/reaction", w, s.riderChatReact)
 	api.POST("/customer/rider-chat/:order/messages/:mid/translate", w, s.riderChatTranslate)
 	api.POST("/customer/rider-chat/:order/read", w, s.riderChatRead)
+	api.GET("/customer/rider-chat/:order/messages/:mid/receipt", s.riderChatReceipt)
 	api.POST("/customer/rider-chat/:order/images", w, s.riderChatImage)
 	api.POST("/customer/rider-chat/:order/voice", w, s.riderChatVoice)
 	api.POST("/customer/rider-chat/:order/video", w, s.riderChatVideo)
@@ -45,6 +46,7 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.PUT("/rider/chat/:order/messages/:mid/reaction", s.riderChatReact)
 	auth.POST("/rider/chat/:order/messages/:mid/translate", s.riderChatTranslate)
 	auth.POST("/rider/chat/:order/read", s.riderChatRead)
+	auth.GET("/rider/chat/:order/messages/:mid/receipt", s.riderChatReceipt)
 	auth.POST("/rider/chat/:order/images", s.riderChatImage)
 	auth.POST("/rider/chat/:order/voice", s.riderChatVoice)
 	auth.POST("/rider/chat/:order/video", s.riderChatVideo)
@@ -168,7 +170,10 @@ func (s *Server) riderChatSend(c *gin.Context) {
 
 func (s *Server) riderChatRead(c *gin.Context) {
 	if v, id, ok := s.riderChatAs(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.RiderChatRead(c, v, id))
+		if to, ok := readUpTo(c); ok {
+			r, err := s.App.RiderChatRead(c, v, id, to)
+			reply(c, r, err)
+		}
 	}
 }
 
@@ -390,4 +395,17 @@ func (s *Server) adminRiderChatOff(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.AdminRiderChatOff(c, adminActor(c), id, in.Off))
+}
+
+// riderChatReceipt is a message's receipt, for the customer or the rider
+// (docs/READ_RECEIPT_DESIGN.md §5.2).
+func (s *Server) riderChatReceipt(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	if mid, ok := idParam(c, "mid"); ok {
+		r, err := s.App.RiderReceipt(c, v, id, mid)
+		reply(c, r, err)
+	}
 }

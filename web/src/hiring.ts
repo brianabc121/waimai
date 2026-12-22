@@ -37,6 +37,7 @@ export interface StoreApplication {
   id: number; job_id: number; job_title: string; job_category: string; status: string; reject_reason?: string; card: SeekerCard | null
   phone?: string; permit_ok: boolean; permit: string; note?: string; interview?: Record<string, any>; at: string; seen_at?: string
   thread_id: number; unread: number; last_text: string; last_at?: string; hired_user_id?: number; deal?: DealView | null
+  marked?: { at: string; by: string } // someone at the store marked it unread (docs/READ_RECEIPT_DESIGN.md §6.3)
   presence?: Presence // on the list: the applicant online, or when they were (docs/IM_UX_DESIGN.md §6.18)
 }
 export interface StaffPost { kind: 'station' | 'packing' | 'rider'; station_id?: number | null }
@@ -63,6 +64,9 @@ export const storeApps = (bid: number, status: string, job = 0) =>
   get<{ applications: StoreApplication[]; counts: Record<string, number> }>(hb(bid) + `/applications?status=${status}${job ? '&job=' + job : ''}`)
 export const storeApp = (bid: number, id: number) => get<StoreApplication>(hb(bid) + `/applications/${id}`)
 export const storeDeal = (bid: number, id: number): DealSide => ({ base: hb(bid) + `/applications/${id}` })
+// 标为未读 for the whole store, and 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §6.3)
+export const markApp = (bid: number, id: number, unread: boolean) => put(hb(bid) + `/applications/${id}/mark`, { unread })
+export const readAllApps = (bid: number) => post<{ read: number }>(hb(bid) + '/applications/read-all')
 export const setInterview = (bid: number, id: number, at: string, who: string, bring: string) => post(hb(bid) + `/applications/${id}/interview`, { at, who, bring })
 export const rejectApp = (bid: number, id: number, reason: string) => post(hb(bid) + `/applications/${id}/reject`, { reason })
 export const askPhone = (bid: number, id: number) => post(hb(bid) + `/applications/${id}/phone-ask`)

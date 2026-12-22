@@ -318,7 +318,8 @@ func TestReviewB10RiderTextCap(t *testing.T) {
 	// the next day
 	_, err = a.DB.Exec(ctx, `DELETE FROM store_sms_days WHERE branch_id=$1`, s.branchID)
 	noErr(t, err)
-	noErr(t, a.RiderChatRead(ctx, cu, o.ID))
+	_, err = a.RiderChatRead(ctx, cu, o.ID, 0)
+	noErr(t, err)
 	_, err = a.RiderChatSend(ctx, r1, o.ID, app.RiderChatInput{Kind: "text", Text: "still here", ClientID: "tc2"})
 	noErr(t, err)
 	due()

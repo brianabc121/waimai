@@ -201,6 +201,20 @@ func (a *App) AdminRiderChat(ctx context.Context, actor AdminActor, orderID, aft
 		return nil, err
 	}
 	out := &AdminRiderChatView{RiderChatView: v, BranchID: t.BranchID, Reports: []RiderChatReportRow{}}
+	// under each message when the other side read it (docs/READ_RECEIPT_DESIGN.md §10)
+	reads := map[string][]imRead{}
+	for _, side := range []string{"customer", "rider"} {
+		if reads[side], err = readsOf(ctx, a.DB, "rider", orderID, side); err != nil {
+			return nil, err
+		}
+	}
+	for i := range out.Messages {
+		m := &out.Messages[i]
+		reader := map[string]string{"customer": "rider", "rider": "customer"}[m.Sender]
+		if r := readOf(reads[reader], m.ID); reader != "" && r != nil {
+			m.Read = &LineRead{At: r.at}
+		}
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT rider_chat_off_at IS NOT NULL FROM users WHERE id=$1`, t.RiderID).Scan(&out.ChatOff); err != nil {
 		return nil, err
 	}
