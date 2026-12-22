@@ -18596,5 +18596,7 @@
  "rcp.not_watched":"Video aún no visto",
  "rcp.to_reacts":"Ver reacciones nuevas",
  "ix.v_unheard":"La otra persona aún no lo escuchó",
- "nw.expired":"Esta breve es del {date} y puede estar desactualizada"
+ "nw.expired":"Esta breve es del {date} y puede estar desactualizada",
+ "nw.preview":"Vista previa: aún no publicada. Solo lectura, sin comentarios ni compartir",
+ "nw.preview_gone":"Este enlace de vista previa ha caducado; pide uno nuevo al editor"
 }

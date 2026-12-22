@@ -18596,5 +18596,7 @@
  "rcp.not_watched":"Đối phương chưa xem video",
  "rcp.to_reacts":"Xem bày tỏ cảm xúc mới",
  "ix.v_unheard":"Đối phương chưa nghe",
- "nw.expired":"Tin nhanh này từ ngày {date}, có thể đã cũ"
+ "nw.expired":"Tin nhanh này từ ngày {date}, có thể đã cũ",
+ "nw.preview":"Xem trước: chưa đăng. Chỉ đọc, không bình luận hay chia sẻ",
+ "nw.preview_gone":"Liên kết xem trước này đã hết hạn; hãy xin biên tập viên liên kết mới"
 }

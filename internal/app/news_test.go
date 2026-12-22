@@ -188,8 +188,10 @@ func TestNewsDesk(t *testing.T) {
 	fix := newsReport(t, ed, "local", cc, in.Title)
 	fix.Cover = in.Cover
 	fix.Impact = []string{"三月一日前去移民局报到", "带护照、ACR I-Card 和一张照片"}
-	fix.Correction = "要带的材料加了一张照片"
 	_, err = testApp.SaveNews(ctx, ed, id, fix)
+	noErr(t, err)
+	// it waits in the 修改稿 until 更新 (docs/NEWS_DESK_DESIGN.md §11.1)
+	_, err = testApp.UpdateNews(ctx, ed, id, app.NewsUpdateIn{FactChanged: true, Correction: "要带的材料加了一张照片"})
 	noErr(t, err)
 	v, err = testApp.NewsDetail(ctx, app.NewsViewer{Country: cc, Lang: "zh"}, id)
 	noErr(t, err)

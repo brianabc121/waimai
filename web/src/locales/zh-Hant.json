@@ -18598,5 +18598,7 @@
 "rcp.not_watched":"對方還沒看影片",
 "rcp.to_reacts":"看新回應",
 "ix.v_unheard":"對方還沒聽",
-"nw.expired":"這是 {date} 的快訊，可能已經過時"
+"nw.expired":"這是 {date} 的快訊，可能已經過時",
+"nw.preview":"預覽：這篇還沒上線，只能看，不能評論和轉發",
+"nw.preview_gone":"這個預覽連結已過期，請向編輯要新的"
 }
