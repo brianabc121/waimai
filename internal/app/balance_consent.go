@@ -402,11 +402,15 @@ func autoSpendOf(ctx context.Context, tx pgx.Tx, customerID, branchID int64, out
 func (a *App) SetMyAutoSpend(ctx context.Context, customerID, branchID int64, on bool, cap int64) (*AutoSpend, error) {
 	out := &AutoSpend{Uses: []AutoUse{}}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockCustomer(ctx, tx, customerID); err != nil {
-			return err
-		}
+		// the wallet's lock before the customer's row, as everywhere (autoFor,
+		// stored.go): the other way round, the merchant putting its stores'
+		// wallets together at that moment and this waited for each other
+		// (review 21f1e0c B02+B03+B04-6)
 		h, err := walletHomeOf(ctx, tx, branchID)
 		if err != nil {
+			return err
+		}
+		if err := lockCustomer(ctx, tx, customerID); err != nil {
 			return err
 		}
 		lim, err := readBalanceLimits(ctx, tx, branchID)
@@ -474,11 +478,12 @@ func (a *App) CloseAutoSpend(ctx context.Context, branchID int64, raw string, ac
 		} else if err != nil {
 			return wrap("customer", err)
 		}
-		if err := lockCustomer(ctx, tx, cust); err != nil {
-			return err
-		}
+		// the wallet's lock before the customer's row (B02+B03+B04-6)
 		h, err := walletHomeOf(ctx, tx, branchID)
 		if err != nil {
+			return err
+		}
+		if err := lockCustomer(ctx, tx, cust); err != nil {
 			return err
 		}
 		id, _, _, err := openAuto(ctx, tx, h, cust)

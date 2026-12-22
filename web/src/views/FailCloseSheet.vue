@@ -105,7 +105,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 function pickCode(c: string) {
   code.value = c
-  fault.value = faultOf(c) || (c === 'other' ? '' : fault.value)
+  pickFault(faultOf(c) || (c === 'other' ? '' : fault.value))
 }
 function pickFault(f: Fault) {
   fault.value = f
@@ -116,7 +116,8 @@ const paid = computed(() => q.value?.paid ?? 0)
 const plan = computed(() => q.value?.plan)
 // more than was paid cannot be kept: the server says so (kept_ok), and what
 // is not an amount is not asked at all
-const keptOk = computed(() => keptTyped.value && (!fresh.value || !!plan.value?.kept_ok))
+// (only on the customer's side: elsewhere the box is not shown and nothing is kept, review R11 F17-6)
+const keptOk = computed(() => fault.value !== 'customer' || (keptTyped.value && (!fresh.value || !!plan.value?.kept_ok)))
 const how = computed(() => q.value ? methodText(q.value.pay_type, q.value.method) : '')
 const presets = computed(() => [
   { k: 'all_back', v: 0 },
@@ -132,6 +133,8 @@ const costs = computed(() => q.value?.extra != null)
 // what the waste of a line takes, as the server's plan has it
 const wasteCost = (l: Goods) => plan.value?.lines.find(x => x.order_item_id === l.order_item_id)?.cost ?? 0
 const wastes = computed(() => !!plan.value?.wastes)
+// the photos go away with the waste: an upload still going there never says it ended (review R11 F17-7)
+watch(wastes, on => { if (!on) shooting.value = false })
 const photoBase = computed(() => `/merchant/branches/${props.order.branch_id}`)
 const canPhoto = can('inventory.daily', 'inventory.manage')
 

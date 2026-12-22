@@ -535,6 +535,8 @@ export interface CustomerEdit {
   mode: '' | 'direct' | 'request'; why?: string; fields: Record<string, string>; left: number; confirm_minutes: number
   contact_fields: string[]; slots: string[]; address_id: number | null
   point_id?: number | null; points?: ParcelPoint[]
+  // the store's country: a number typed without its code is one of there
+  country?: string
 }
 // one line of an order's change log (§5.4): a change of its details, or a step from the audit log
 export interface OrderLogEntry {
@@ -742,7 +744,7 @@ export interface QueuedRider extends RiderInfo {
   // the rider bar on the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md §3, §11), with ?bar=1 only: the lane, the
   // store's orders on their hands, where their trip is, today's shift on the store's rota and a leave on now
   lane?: RiderLane; orders?: RiderBarOrder[]; trip?: '' | 'loading' | 'out' | 'returning'
-  shift?: { starts_at: string; ends_at: string; label: string } | null
+  shift?: { starts_at: string; ends_at: string; label: string; went_off_at?: string | null } | null
   leave?: { ends_at: string; last_day: string; unit: 'day' | 'half' | 'hour' } | null
 }
 export type RiderLane = 'out' | 'wait' | 'free' | 'off'
@@ -758,6 +760,8 @@ export interface RiderBarOrder {
 // GET /merchant/branches/:bid/riders?bar=1: the riders in turn and what the bar needs besides
 export interface RiderBarData {
   riders: QueuedRider[]; couriers: RiderBarOrder[]; rota_kept: boolean; delivers: boolean
+  // the store's time zone, for the times on the bar
+  timezone?: string
 }
 // The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
 // (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).

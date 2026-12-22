@@ -745,7 +745,7 @@ const guideCard = computed(() => {
       <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
       <FailAlarm :orders="orders" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
       <TroubleAlarm :items="troubleItems" :now="now" :sound="sound" @go="() => $router.push('/merchant/dispatch')" />
-      <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="orders[0]?.timezone"
+      <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="bar.timezone || orders[0]?.timezone"
         :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
       <div class="orders-toolbar">
         <div class="seg light">
@@ -973,7 +973,7 @@ const guideCard = computed(() => {
                 </select>
                 <button class="btn primary" :disabled="!(redeliverTo || selected.delivery?.rider_id)" @click="redeliver(selected)">{{ t('redeliver') }}</button>
               </div>
-              <button class="btn danger" style="align-self:flex-start" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
+              <button v-if="selected.kind !== 'parcel'" class="btn danger" style="align-self:flex-start" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
             </template>
           </div>
 

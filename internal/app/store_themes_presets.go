@@ -34,8 +34,44 @@ const themePresetNameMax = 20
 
 // themePresets are the platform's schemes by template, as this server last
 // read them (LoadThemePresets: at start, after the platform changes one,
-// every minute).
+// every few seconds in every process (WatchSettings), and at once when a
+// look names a scheme this process has not heard of, schemeAddedElsewhere).
 var themePresets atomic.Pointer[map[string][]ThemePreset]
+
+// themePresetsFrom is the server whose database the schemes are read from
+// again; themePresetsAsked when it was last asked for a scheme not known.
+var (
+	themePresetsFrom  atomic.Pointer[App]
+	themePresetsAsked atomic.Int64
+)
+
+// themePresetsAskEvery is how often at most a scheme not known sends this
+// process to the database (a look may name one there never was).
+const themePresetsAskEvery = 2 * time.Second
+
+// schemeAddedElsewhere reads the platform's schemes again for a look that
+// names one this process does not know: the platform may have added it
+// through another server since the last read (the worker read them only
+// at its start, and a second API server up to a minute late: the store's
+// own words were then never translated, and its guests saw classic;
+// review 21f1e0c B39-2). It says whether they were read.
+func schemeAddedElsewhere() bool {
+	a := themePresetsFrom.Load()
+	if a == nil {
+		return false
+	}
+	now := time.Now().UnixNano()
+	if last := themePresetsAsked.Load(); now-last < int64(themePresetsAskEvery) || !themePresetsAsked.CompareAndSwap(last, now) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := a.LoadThemePresets(ctx); err != nil {
+		log.Printf("theme presets: %v", err)
+		return false
+	}
+	return true
+}
 
 // withPlatformPresets are the templates with the platform's schemes after
 // their own (one with a key of the template's own left out).
@@ -83,6 +119,7 @@ func (a *App) LoadThemePresets(ctx context.Context) error {
 		return err
 	}
 	themePresets.Store(&m)
+	themePresetsFrom.Store(a)
 	return nil
 }
 

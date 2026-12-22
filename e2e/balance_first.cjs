@@ -146,6 +146,8 @@ step(`table ${table.name} opened`)
 
 await cust.goto(`${BASE}/t/${table.qr_token}`)
 await cust.waitForSelector('.item')
+// the template alone: not the shell's own page (its bar and "加载中") drawn with it (review R11 F02-1)
+expect(await cust.locator('[data-test=table-own-page]').count() === 0, "the shell's own page is not drawn with the template")
 await cust.click('.item:has-text("冰柠檬茶") .stepper button.fill')
 await cust.click('.dbar .btn.primary')
 await cust.click('[data-test=send-batch]')

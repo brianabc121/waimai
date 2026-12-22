@@ -200,6 +200,7 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 	}
 	riders := []int64{riderID}
 	var prev int64
+	var shown bool
 	err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev)
 	switch {
 	case isNoRows(err):
@@ -220,7 +221,7 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 		if change == nil || *change <= 0 {
 			return false, nil
 		}
-		given, err := giveChangeTx(ctx, tx, o, riderID, change, due, actor)
+		given, err := giveChangeTx(ctx, tx, o, riderID, change, due, false, actor)
 		if err != nil || !given {
 			return false, err
 		}
@@ -230,6 +231,12 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 		return false, notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 	default:
 		riders = append(riders, prev)
+		// the first rider holds its change: the desk shows that amount as
+		// given and sends it back as it is, nobody typed it (giveChangeTx)
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rider_floats WHERE order_id=$1 AND rider_id=$2 AND status='out')`,
+			o.ID, prev).Scan(&shown); err != nil {
+			return false, err
+		}
 		// the new rider checks the ticket again (docs/HANDOFF_CHECK_DESIGN.md §5.6)
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
 			status='assigned', assigned_at=now(), seen_at=NULL, checked_at=NULL, checked_by=NULL WHERE order_id=$1`, o.ID, riderID); err != nil {
@@ -240,7 +247,7 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 			return false, err
 		}
 	}
-	if _, err := giveChangeTx(ctx, tx, o, riderID, change, due, actor); err != nil {
+	if _, err := giveChangeTx(ctx, tx, o, riderID, change, due, shown, actor); err != nil {
 		return false, err
 	}
 	if err := bump(ctx, tx, o.ID); err != nil {
@@ -487,7 +494,9 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 		float, short    int64
 		floatBack       int64
 		trouble         *TroubleBrief
-		cleared         *time.Time
+		// troubleAt: the other store the rider's breakdown is with
+		troubleAt string
+		cleared   *time.Time
 	}
 	info := map[int64]*tripInfo{}
 	rows, err := db.Query(ctx, `SELECT u.id,
@@ -508,10 +517,12 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 				AND f.status = 'short' AND f.settle = '')::bigint,
 			(SELECT COALESCE(sum(f.amount), 0) FROM rider_floats f WHERE f.rider_id = u.id AND f.branch_id = $1
 				AND `+floatsBackSQL+`)::bigint,
-			tr.id, tr.kind, tr.status,
+			tr.id, tr.kind, tr.status, tr.branch_id, tr.store,
 			(SELECT max(x.cleared_at) FROM rider_troubles x WHERE x.rider_id = u.id AND x.cleared_at > now() - interval '24 hours')
 		FROM unnest($2::bigint[]) AS u(id)
-		LEFT JOIN rider_troubles tr ON tr.rider_id = u.id AND tr.cleared_at IS NULL
+		LEFT JOIN LATERAL (SELECT x.id, x.kind, x.status, x.branch_id, (SELECT b.name FROM branches b WHERE b.id = x.branch_id) AS store
+			FROM rider_troubles x WHERE x.rider_id = u.id AND x.cleared_at IS NULL
+			ORDER BY (x.branch_id = $1) DESC, x.id DESC LIMIT 1) tr ON true
 		LEFT JOIN rider_trips t ON t.rider_id = u.id AND t.status <> 'done' AND t.branch_id = $1`, branchID, ids)
 	if err != nil {
 		return nil, nil, err
@@ -519,16 +530,29 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 	for rows.Next() {
 		var id int64
 		var status *string
-		var trID *int64
-		var trKind, trStatus *string
+		var trID, trBranch *int64
+		var trKind, trStatus, trStore *string
 		ti := &tripInfo{}
 		if err := rows.Scan(&id, &status, &ti.started, &ti.left, &ti.durationS, &ti.dist, &ti.pending, &ti.lastEnd, &ti.duty, &ti.waiting, &ti.cash,
-			&ti.float, &ti.short, &ti.floatBack, &trID, &trKind, &trStatus, &ti.cleared); err != nil {
+			&ti.float, &ti.short, &ti.floatBack, &trID, &trKind, &trStatus, &trBranch, &trStore, &ti.cleared); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
-		if trID != nil {
+		// A breakdown is the rider's wherever it was told (§4.5: no new
+		// orders, last in the queue once fixed), so the other stores they
+		// ride for keep them out of the queue too. But the record is the
+		// store's it was told to: here only that there is one, and where
+		// (review 21f1e0c B34+B35-10: the other store was given the record's
+		// number and kind, and had no card to clear it by).
+		switch {
+		case trID == nil:
+		case *trBranch == branchID:
 			ti.trouble = &TroubleBrief{ID: *trID, Kind: *trKind, Status: *trStatus}
+		default:
+			ti.troubleAt = "?"
+			if trStore != nil && *trStore != "" {
+				ti.troubleAt = *trStore
+			}
 		}
 		if status != nil {
 			ti.status = *status
@@ -572,6 +596,9 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 		case ti.trouble != nil:
 			// broken down: not given new orders until fixed or back (Q8)
 			q.State = "trouble"
+		case ti.troubleAt != "":
+			// broken down, told to another store: that store sees to it
+			q.State, q.Elsewhere = "trouble", ti.troubleAt
 		case ti.status == "" && elsewhere[r.ID] != "":
 			q.State, q.Elsewhere = "elsewhere", elsewhere[r.ID]
 		case r.Contact == "lost":
@@ -772,6 +799,12 @@ const dispatchWhere = `o.branch_id=$1 AND o.acceptance_status = 'accepted' AND (
 	OR (o.kind = 'goods' AND o.order_type = 'platform' AND o.platform_pickup = 'rider'
 		AND o.fulfillment_status IN ('none','awaiting_pickup')))`
 
+// deliveredWhere is the orders the desk counts as delivered: the number on
+// the board (DeliveredToday) and the list it opens (DispatchDelivered) read
+// the same ones (review 21f1e0c B34+B35-11: the number counted every order
+// marked delivered, the list only the deliveries).
+const deliveredWhere = `o.service_type = 'delivery' AND o.fulfillment_status = 'delivered'`
+
 // promiseSQL is when an order was promised to the customer (§6.1): the time
 // asked for, or accepted + preparing + the delivery area's minutes and what
 // how busy the store was then adds (Q14). It reads orders o, branches br and
@@ -896,7 +929,7 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check, br.fail_wait_minutes, br.fail_remind_minutes, br.swap_remind_minutes,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in')::int,
-			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.fulfillment_status = 'delivered'
+			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND `+deliveredWhere+`
 				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int,
 			br.timezone
 		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.FailWait, &b.FailRemind, &b.SwapRemind,

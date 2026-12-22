@@ -1,0 +1,633 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>顾客评价页优化和删除评价 · 效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffaf2;--bg:#f8efe1;--gold:#f4cf73;--goldsoft:#fbe7b3;--star:#f5a623;--ok:#166345;--okbg:#e5f4e9;--bad:#a62721;--badbg:#fbe1dc}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#f7f1e7;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:#f1e9dc}
+.ttl{font-size:21px;-webkit-text-stroke:.5px var(--ink);margin:0 0 4px}
+.sub{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.6}
+.pair{display:flex;gap:26px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.lbl{font-size:13px;background:#fff;border-radius:14px;padding:3px 11px;color:#5e4b3c}
+.lbl.now{background:#e4dccf;color:#6b5a4b}
+.lbl.new{background:var(--brand);color:#fff}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.cap{background:#fff;border-radius:10px;padding:9px 13px;margin-top:14px;font-size:13px;line-height:1.7;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.o{border:1.3px solid var(--brand);color:var(--brand);background:var(--card)}
+.btn.sm{padding:3px 10px;font-size:12px;border-radius:14px}
+.btn.big{padding:11px 14px;font-size:15px;border-radius:11px;width:100%}
+.btn.off{background:#dbcdb8;border-color:#dbcdb8;color:#fff}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.gray{background:#ece3d5;color:#6d5a4a}
+.tag.gold{background:var(--goldsoft);color:#7a5a12}
+.tag.mine{background:var(--brand);color:#fff;border-radius:10px;padding:1px 8px;font-size:11px}
+/* stars */
+.stars{display:inline-flex;gap:var(--g,2px);vertical-align:middle}
+.stars svg{width:var(--z,14px);height:var(--z,14px);fill:#e3d6c2;stroke:#e3d6c2}
+.stars svg.on{fill:var(--star);stroke:var(--star)}
+/* phone, the customer's warm look */
+.phone{width:340px;height:720px;background:var(--bg);border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column;flex:none}
+.phone.shot{background:var(--bg)}.phone.shot img{width:100%;display:block}
+.ph-top{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#fff;flex:none;background:linear-gradient(90deg,rgba(143,37,27,.8) 0,rgba(143,37,27,.25) 45%,rgba(143,37,27,0) 75%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cg fill='none' stroke='%23f4cf73' stroke-opacity='.17'%3E%3Ccircle cx='0' cy='0' r='28'/%3E%3Ccircle cx='56' cy='0' r='28'/%3E%3Ccircle cx='0' cy='56' r='28'/%3E%3Ccircle cx='56' cy='56' r='28'/%3E%3Ccircle cx='28' cy='28' r='28'/%3E%3C/g%3E%3Cg fill='%23f4cf73' fill-opacity='.3'%3E%3Cpath d='M28 25l3 3-3 3-3-3zM0 -3l3 3-3 3-3-3zM56 -3l3 3-3 3-3-3zM0 53l3 3-3 3-3-3zM56 53l3 3-3 3-3-3z'/%3E%3C/g%3E%3C/svg%3E") 0 0/56px 56px,var(--brand)}
+.c-top{background:var(--brand);color:#fff;padding:7px 14px 12px;display:flex;align-items:center;gap:10px;flex:none;background:linear-gradient(90deg,rgba(143,37,27,.8) 0,rgba(143,37,27,.25) 45%,rgba(143,37,27,0) 75%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cg fill='none' stroke='%23f4cf73' stroke-opacity='.17'%3E%3Ccircle cx='0' cy='0' r='28'/%3E%3Ccircle cx='56' cy='0' r='28'/%3E%3Ccircle cx='0' cy='56' r='28'/%3E%3Ccircle cx='56' cy='56' r='28'/%3E%3Ccircle cx='28' cy='28' r='28'/%3E%3C/g%3E%3Cg fill='%23f4cf73' fill-opacity='.3'%3E%3Cpath d='M28 25l3 3-3 3-3-3zM0 -3l3 3-3 3-3-3zM56 -3l3 3-3 3-3-3zM0 53l3 3-3 3-3-3zM56 53l3 3-3 3-3-3z'/%3E%3C/g%3E%3C/svg%3E") 0 -24px/56px 56px,var(--brand)}
+.c-top h3{margin:0;font-size:16px;-webkit-text-stroke:.4px #fff;flex:1;text-align:center}
+.c-top .ic{width:22px;font-size:20px;line-height:1}
+.c-b{flex:1;padding:10px 11px 12px;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+.c-card{background:var(--card);border-radius:14px;padding:11px 12px;border:1px solid #eadfce;box-shadow:0 3px 10px #3b1f140d}
+.c-card h4{margin:0;font-size:14.5px;-webkit-text-stroke:.4px var(--ink)}
+.okc{width:36px;height:36px;border-radius:50%;background:var(--okbg);border:2px solid #9bd0ad;color:var(--ok);display:grid;place-items:center;font-size:18px;flex:none}
+.st-t{font-size:15.5px;-webkit-text-stroke:.45px var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:9px 0 8px}
+.item{display:flex;gap:9px;align-items:center;padding:5px 0}
+.pic{width:40px;height:40px;border-radius:8px;flex:none;background:linear-gradient(135deg,#b8673a,#7a3a1d)}
+.pic.tea{background:linear-gradient(160deg,#f3ede4 30%,#b33a23 75%)}
+.logo{width:34px;height:34px;border-radius:9px;background:#d9480f;display:grid;place-items:center;flex:none}
+.logo svg{width:22px;height:22px}
+.logo.sm{width:26px;height:26px;border-radius:7px}.logo.sm svg{width:17px;height:17px}
+.logo.tea{background:#3f8f6b}.logo.chk{background:#c98a1b}
+.mask{position:absolute;inset:0;background:#2b160e99}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:20px 20px 0 0;padding:8px 15px 16px;box-shadow:0 -10px 30px #0003;display:flex;flex-direction:column;gap:9px}
+.grab{width:38px;height:4px;border-radius:2px;background:#dccdb7;align-self:center}
+.sh-h{display:flex;align-items:center}.sh-h b{flex:1;text-align:center;font-size:16px;padding-left:22px}.sh-h .x{width:22px;font-size:20px;color:var(--muted);text-align:right;line-height:1}
+.ov{display:flex;flex-direction:column;align-items:center;gap:5px;padding:4px 0 2px}
+.ov .w{font-size:14px;color:var(--brand);-webkit-text-stroke:.35px var(--brand)}
+.sr{display:flex;align-items:center;justify-content:space-between;padding:4px 2px;font-size:13.5px}
+.ta{border:1.3px solid var(--line);border-radius:11px;background:#fff;padding:9px 10px 20px;font-size:13px;line-height:1.55;position:relative;min-height:74px}
+.ta .n{position:absolute;right:9px;bottom:5px;font-size:11px;color:#a8957f}
+.ta.ph{color:#a8957f}
+.who{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.rule{background:#fff6dc;border:1px solid #efd791;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.6;color:#6b4a0c;display:flex;gap:7px}
+.rule .i{width:16px;height:16px;border-radius:50%;background:#d9a521;color:#fff;font-size:11px;display:grid;place-items:center;flex:none;margin-top:1px}
+.ask{border:1.5px solid var(--gold);background:#fffaf0}
+.chipz{display:flex;flex-wrap:wrap;gap:5px}
+.chipz span{border:1px solid var(--line);background:#fff;border-radius:6px;padding:1px 7px;font-size:11.5px;color:#7b6657;white-space:nowrap}
+.part{display:inline-flex;gap:10px;font-size:12px;color:var(--muted)}
+.part b{color:var(--ink)}
+.del{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:12.5px}
+.del svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:34px;background:#2b211cee;color:#fff;border-radius:18px;padding:7px 15px;font-size:12.5px;white-space:nowrap;z-index:5}
+.gone{border:1.3px dashed #cdbda6;background:#f4ebdd;box-shadow:none;color:var(--muted)}
+.xs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.xs li{display:flex;gap:8px;align-items:flex-start;line-height:1.45}
+.xs li i{width:17px;height:17px;border-radius:50%;background:var(--badbg);color:var(--bad);font-style:normal;font-size:11px;display:grid;place-items:center;flex:none;margin-top:1px}
+.bin{width:44px;height:44px;border-radius:50%;background:var(--badbg);display:grid;place-items:center;align-self:center}
+.bin svg{width:22px;height:22px;stroke:var(--bad);fill:none;stroke-width:1.8}
+.pv{background:#f6eddd;border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.5}
+.tabs{display:flex;gap:4px;padding:8px 10px 2px;flex:none}
+.tabs span{padding:5px 12px;border-radius:16px;font-size:13px;color:var(--muted)}
+.tabs span.on{background:var(--gold);color:var(--ink);-webkit-text-stroke:.35px var(--ink)}
+.nav{height:54px;background:var(--card);border-top:1px solid #eadfce;display:flex;flex:none}
+.nav div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;color:var(--muted)}
+.nav div svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.nav div.on{color:var(--brand)}.nav div.on{background:var(--gold);border-radius:12px;margin:5px 4px}
+.oc{display:flex;flex-direction:column;gap:7px}
+.oc .h{display:flex;align-items:center;gap:7px}.oc .h b{font-size:13.5px}
+.oc .f{display:flex;align-items:center;gap:7px;border-top:1px solid #eee2d0;padding-top:8px}
+/* store page */
+.cover{height:86px;flex:none;background:linear-gradient(120deg,#c98a3c,#8a4a1e 55%,#5d2c14)}
+.shop{background:var(--card);border-radius:18px 18px 14px 14px;margin:-16px 0 0;padding:10px 12px;display:flex;gap:10px;align-items:center;flex:none;position:relative}
+.shop .logo{width:46px;height:46px;border-radius:11px}.shop .logo svg{width:30px;height:30px}
+.shop h4{margin:0;font-size:16px;-webkit-text-stroke:.45px var(--ink)}
+.stabs{display:flex;gap:22px;padding:9px 16px 0;background:var(--card);border-bottom:1px solid #eadfce;margin-top:8px;border-radius:14px 14px 0 0;flex:none;font-size:14.5px;color:var(--muted)}
+.stabs span{padding-bottom:8px}.stabs span.on{color:var(--ink);-webkit-text-stroke:.45px var(--ink);border-bottom:3px solid var(--brand)}
+.stabs small{font-size:10.5px;margin-left:2px}
+.rvb{flex:1;padding:10px 10px 0;display:flex;flex-direction:column;gap:8px;overflow:hidden;background:var(--bg)}
+.sum{display:flex;gap:14px;align-items:center}
+.sum .big{font-size:38px;line-height:1;color:var(--brand);-webkit-text-stroke:.9px var(--brand)}
+.sum .l{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:86px}
+.bars{flex:1;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.bar{display:flex;align-items:center;gap:7px}
+.bar span{width:26px;color:var(--muted)}
+.bar i{flex:1;height:6px;border-radius:3px;background:#eee2cf;position:relative;overflow:hidden;display:block}
+.bar i u{position:absolute;left:0;top:0;bottom:0;background:var(--star);border-radius:3px}
+.bar b{width:22px;text-align:right}
+.note2{font-size:11.5px;color:var(--muted);border-top:1px solid #eee2d0;margin-top:9px;padding-top:7px}
+.fl{display:flex;gap:7px;flex:none}
+.fl span{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:4px 13px;font-size:12.5px;color:#5e4b3c}
+.fl span.on{background:var(--brand);border-color:var(--brand);color:#fff;-webkit-text-stroke:.3px #fff}
+.rv{display:flex;flex-direction:column;gap:7px}
+.rv .h{display:flex;gap:9px;align-items:center}
+.av{width:34px;height:34px;border-radius:50%;background:var(--goldsoft);display:grid;place-items:center;flex:none}
+.av svg{width:20px;height:20px;fill:var(--brand)}
+.rv .nm{font-size:13.5px;display:flex;align-items:center;gap:6px}
+.rv time{font-size:11.5px;color:var(--muted)}
+.rv p{margin:0;font-size:13.5px;line-height:1.6}
+.rv p.none{color:#a8957f;font-size:12.5px}
+.rv .f{display:flex;align-items:center;gap:8px}
+.mine{border:1.3px solid #e3b9a6;background:#fff7f1}
+/* computer */
+.pc{width:1180px;background:var(--bg);border-radius:12px;border:1px solid #d7c8b2;overflow:hidden;box-shadow:0 8px 26px #3b1f1420}
+.chrome{height:30px;background:#e9dfd0;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:11.5px;color:#7b6657}
+.chrome i{width:10px;height:10px;border-radius:50%;background:#cdbda6;display:block}
+.chrome span{margin-left:10px;background:#fff;border-radius:10px;padding:2px 14px}
+.pcb{padding:16px 22px 22px;display:flex;flex-direction:column;gap:12px}
+.pc .shop{margin:0;border-radius:14px;border:1px solid #eadfce;padding:14px 16px}
+.pc .stabs{margin:0;border-radius:14px;border:1px solid #eadfce;padding:11px 18px 0}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+.side{display:flex;flex-direction:column;gap:10px}
+.pc .sum{flex-direction:column;align-items:stretch;gap:12px}
+.pc .sum .l{flex-direction:row;gap:12px;align-items:center;justify-content:flex-start}
+.list{display:flex;flex-direction:column;gap:10px}
+.two-c{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* palettes */
+.pal{width:330px;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:9px;border:1px solid #0001}
+.pal .cd{border-radius:var(--r);padding:11px 12px;background:var(--sf);border:1px solid var(--ln);color:var(--ik)}
+.pal .mu{color:var(--mu)}
+.pal .big{font-size:34px;line-height:1;color:var(--br);-webkit-text-stroke:.8px var(--br)}
+.pal .fl span{background:var(--sf);border-color:var(--ln);color:var(--ik)}
+.pal .fl span.on{background:var(--br);border-color:var(--br);color:var(--ob);-webkit-text-stroke:.3px var(--ob)}
+.pal .bar i{background:var(--ln)}.pal .bar span{color:var(--mu)}
+.pal .av{background:var(--ln)}.pal .av svg{fill:var(--br)}
+.pal .chipz span{background:transparent;border-color:var(--ln);color:var(--mu)}
+.pal .stars svg{fill:var(--ln);stroke:var(--ln)}.pal .stars svg.on{fill:var(--star);stroke:var(--star)}
+.pal .tag.mine{background:var(--br);color:var(--ob)}
+.pal .del{color:var(--mu)}
+/* flow */
+.flow{display:flex;align-items:stretch;gap:0}
+.box{width:150px;border-radius:12px;border:1.5px solid var(--line);background:#fff;padding:10px 11px;font-size:12.5px;line-height:1.55;display:flex;flex-direction:column;gap:3px}
+.box b{font-size:14px}
+.box.g{border-color:#9bd0ad;background:#f1faf3}.box.r{border-color:#e3a79c;background:#fff3f0}.box.y{border-color:#efd791;background:#fffaea}.box.x{border-style:dashed;background:#f4ebdd;color:var(--muted)}
+.arr{width:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;color:var(--muted);text-align:center;line-height:1.3;gap:2px}
+.arr::after{content:'';width:40px;height:0;border-top:2px solid #b9a78f;position:relative;display:block}
+.arr i{font-style:normal;font-size:16px;color:#b9a78f;line-height:.6;order:3;margin-top:-9px;margin-left:36px}
+.tb{border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;font-size:12.5px}
+.tb th,.tb td{padding:7px 11px;border-bottom:1px solid #efe6d8;text-align:left;vertical-align:top;line-height:1.5}
+.tb td:first-child{white-space:nowrap}
+.tb th{background:#f4ebdd;font-weight:400;color:#6b5a4b;white-space:nowrap}
+.tb tr:last-child td{border-bottom:0}
+/* admin */
+.adm{width:1180px;background:#f5f6f8;border-radius:12px;border:1px solid #d9dde3;overflow:hidden;color:#1f2328;display:flex}
+.adm .nv{width:170px;background:#fff;border-right:1px solid #e5e7eb;padding:14px 0;font-size:13px;display:flex;flex-direction:column;gap:2px}
+.adm .nv b{padding:6px 16px;color:#8a8f97;font-size:11.5px;-webkit-text-stroke:0}
+.adm .nv span{padding:7px 16px 7px 26px;color:#3d434b}
+.adm .nv span.on{background:#fff1e8;color:#b93a08;border-right:3px solid #d9480f}
+.adm .mn{flex:1;padding:16px 20px 20px;display:flex;flex-direction:column;gap:12px}
+.adm h2{margin:0;font-size:18px;-webkit-text-stroke:.45px #1f2328}
+.adm .cd{background:#fff;border:1px solid #e5e7eb;border-radius:10px}
+.adm table{width:100%;border-collapse:collapse;font-size:13px}
+.adm th,.adm td{padding:9px 12px;border-bottom:1px solid #eef0f3;text-align:left}
+.adm th{color:#636b78;font-weight:400;font-size:12px;background:#fafbfc}
+.adm td.n,.adm th.n{text-align:right}
+.adm .hl{background:#fff8e6}
+.adm .chip{border:1px solid #d9dde3;border-radius:14px;padding:3px 11px;font-size:12.5px;background:#fff}
+.adm .chip.on{background:#1f2328;border-color:#1f2328;color:#fff}
+.adm .tg{border-radius:6px;padding:1px 7px;font-size:11.5px;background:#eef0f3;color:#4a5160}
+.adm .tg.ok{background:#e5f4e9;color:#166345}.adm .tg.warn{background:#fdecc8;color:#7a4b06}
+.adm .nw{display:inline-block;background:#d9480f;color:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;margin-left:4px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="star" viewBox="0 0 24 24"><path stroke-width="1.6" stroke-linejoin="round" d="M12 3l2.8 5.700 6.200.900-4.500 4.400 1.100 6.200L12 17.300l-5.600 2.900 1.100-6.200L3 9.600l6.200-.900z"/></symbol>
+<symbol id="bowl" viewBox="0 0 24 24"><path fill="#fff" d="M4 11h16c0 3.900-2.600 6.600-6 7.300V20H10v-1.700C6.600 17.600 4 14.900 4 11zm-.5-2.200h17v1.200h-17zM8.200 3.300c1 .9 1 1.700 0 2.600l.8.700c1.500-1.300 1.500-2.700 0-4zm3.300 0c1 .9 1 1.700 0 2.600l.8.700c1.500-1.300 1.500-2.700 0-4zm3.300 0c1 .9 1 1.700 0 2.600l.8.700c1.500-1.300 1.500-2.700 0-4z"/></symbol>
+<symbol id="man" viewBox="0 0 24 24"><circle cx="12" cy="9" r="4.200"/><path d="M3.500 21c.8-4.600 4.300-7 8.500-7s7.700 2.400 8.500 7z"/></symbol>
+<symbol id="pen" viewBox="0 0 24 24"><path d="M19 12v5.500a2 2 0 0 1-2 2H6.500a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2H14M8 10h4M8 14h3M14.500 13.500l6-6-2-2-6 6-.500 2.500z" fill="none" stroke="#a02c20" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="bin" viewBox="0 0 24 24"><path d="M4 7h16M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 11v5M14 11v5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+
+<!-- ============ 01 写评价 ============ -->
+<div class="frame" id="f1">
+<h2 class="ttl">01 写评价：点星星，弹出评价面板</h2>
+<p class="sub">订单完成后 30 天内可以评价。现在是在订单页里直接展开一张表；改成弹出面板，总体分放大，提交前把“只能评一次、不能修改”写清楚。</p>
+<div class="pair">
+ <div class="col"><span class="lbl now">现在（真实截图）</span>
+  <div class="phone shot"><img src="now-review-form.png"></div></div>
+
+ <div class="col"><span class="lbl new">改后 ① 订单页的入口</span>
+ <div class="phone">
+  <div class="ph-top"><span>17:41</span><span>5G ▮▮▮</span></div>
+  <div class="c-top"><span class="ic">‹</span><h3>订单详情</h3><span class="small">中文</span></div>
+  <div class="c-b">
+   <div class="c-card"><div class="row"><span class="okc">✓</span><div><div class="st-t">订单已完成 · 已送达 <span class="tag ok">已付款</span></div><div class="muted small">感谢惠顾，欢迎再来</div></div></div>
+    <div class="two"><span class="btn o">申请退款</span><span class="btn o">联系商家</span></div><span class="btn p big">再来一单</span></div>
+   <div class="c-card ask"><div class="row"><b style="font-size:14.5px">你对本单满意吗？</b><span class="sp"></span><span class="stars" data-s="0" style="--z:24px;--g:5px"></span></div>
+    <div class="muted small" style="margin-top:6px">点星星写评价 · 还可以评 29 天</div></div>
+   <div class="c-card"><div class="row"><span class="grow" style="flex:1">晒到附近广场，别人看了可以点“同款”</span><span class="btn o sm">晒一晒</span></div></div>
+   <div class="c-card"><div class="row"><span class="logo"><svg><use href="#bowl"/></svg></span><div><b style="font-size:14.5px">马卡蒂小馆</b><div class="muted small">商品费用 · 共 2 件</div></div><span class="sp"></span><span class="muted">›</span></div>
+    <div class="item" style="margin-top:6px"><span class="pic"></span><div><b>卤肉饭</b><div class="muted small">×1</div></div><span class="sp"></span><b>₱159</b></div>
+    <div class="item"><span class="pic tea"></span><div><b>冰柠檬茶</b><div class="muted small">×1</div></div><span class="sp"></span><b>₱69</b></div>
+    <div class="row" style="border-top:1px solid #eee2d0;margin-top:6px;padding-top:8px"><span>商品小计</span><span class="sp"></span><span>₱228</span></div>
+    <div class="row" style="padding-top:5px"><span>配送费</span><span class="sp"></span><span>₱49</span></div>
+   </div>
+  </div>
+ </div></div>
+
+ <div class="col"><span class="lbl new">改后 ② 点了第 5 颗星，弹出面板</span>
+ <div class="phone">
+  <div class="ph-top"><span>17:41</span><span>5G ▮▮▮</span></div>
+  <div class="c-top"><span class="ic">‹</span><h3>订单详情</h3><span class="small">中文</span></div>
+  <div class="c-b">
+   <div class="c-card"><div class="row"><span class="okc">✓</span><div><div class="st-t">订单已完成 · 已送达</div><div class="muted small">感谢惠顾，欢迎再来</div></div></div></div>
+  </div>
+  <div class="mask"></div>
+  <div class="sheet">
+   <span class="grab"></span>
+   <div class="sh-h"><b>评价这一单</b><span class="x">×</span></div>
+   <div class="row"><span class="logo"><svg><use href="#bowl"/></svg></span><div><b style="font-size:14px">马卡蒂小馆</b><div class="muted small">卤肉饭、冰柠檬茶 · 12月22日送达</div></div></div>
+   <div class="ov"><span class="stars" data-s="5" style="--z:36px;--g:9px"></span><span class="w">非常满意</span></div>
+   <div style="border-top:1px solid #eee2d0;padding-top:5px">
+    <div class="sr"><span>味道</span><span class="row"><span class="stars" data-s="5" style="--z:22px;--g:6px"></span></span></div>
+    <div class="sr"><span>包装</span><span class="row"><span class="stars" data-s="4" style="--z:22px;--g:6px"></span></span></div>
+    <div class="sr"><span>配送</span><span class="row"><span class="stars" data-s="5" style="--z:22px;--g:6px"></span></span></div>
+   </div>
+   <div class="ta">卤肉饭很香，肉很入味，柠檬茶也够冰。下次还来！<span class="n">24/500</span></div>
+   <div class="who"><span class="av" style="width:20px;height:20px"><svg style="width:13px;height:13px"><use href="#man"/></svg></span>评价显示为“用户-781346”，不显示你的名字和电话</div>
+   <div class="rule"><span class="i">!</span><span>一单只能评价一次，<b>提交后不能修改</b>。之后可以删除，但删除后这一单不能再评价。</span></div>
+   <span class="btn p big">提交评价</span>
+  </div>
+ </div></div>
+
+ <div class="col"><span class="lbl new">改后 ③ 提交以后</span>
+ <div class="phone">
+  <div class="ph-top"><span>17:42</span><span>5G ▮▮▮</span></div>
+  <div class="c-top"><span class="ic">‹</span><h3>订单详情</h3><span class="small">中文</span></div>
+  <span class="toast">✓ 评价已提交，谢谢</span>
+  <div class="c-b">
+   <div class="c-card"><div class="row"><span class="okc">✓</span><div><div class="st-t">订单已完成 · 已送达 <span class="tag ok">已付款</span></div><div class="muted small">感谢惠顾，欢迎再来</div></div></div>
+    <div class="two"><span class="btn o">申请退款</span><span class="btn o">联系商家</span></div><span class="btn p big">再来一单</span></div>
+   <div class="c-card rv">
+    <div class="row"><h4>我的评价</h4><span class="sp"></span><time class="muted small">12月22日 17:41</time></div>
+    <div class="row"><span class="stars" data-s="5" style="--z:19px;--g:4px"></span><b style="color:var(--brand)">非常满意</b></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>5</b></span></div>
+    <p>卤肉饭很香，肉很入味，柠檬茶也够冰。下次还来！</p>
+    <div class="f" style="border-top:1px solid #eee2d0;padding-top:8px"><span class="muted small">显示为 用户-781346 · 不能修改</span><span class="sp"></span><span class="del"><svg><use href="#bin"/></svg>删除评价</span></div>
+   </div>
+   <div class="c-card"><div class="row"><span style="flex:1">晒到附近广场，别人看了可以点“同款”</span><span class="btn o sm">晒一晒</span></div></div>
+   <div class="c-card"><div class="row"><span class="logo"><svg><use href="#bowl"/></svg></span><div><b style="font-size:14.5px">马卡蒂小馆</b><div class="muted small">商品费用 · 共 2 件</div></div><span class="sp"></span><span class="muted">›</span></div>
+    <div class="item" style="margin-top:6px"><span class="pic"></span><div><b>卤肉饭</b><div class="muted small">×1</div></div><span class="sp"></span><b>₱159</b></div>
+    <div class="item"><span class="pic tea"></span><div><b>冰柠檬茶</b><div class="muted small">×1</div></div><span class="sp"></span><b>₱69</b></div>
+   </div>
+  </div>
+ </div></div>
+</div>
+<div class="cap">和现在比：<b>①</b> “你对本单满意吗”和“总体”本来是同一个分，现在占两行，改后合成面板最上面的一排大星星，星星下面有字（很差 / 较差 / 一般 / 满意 / 非常满意）；<b>②</b> 提交按钮上方写清规则：只能评一次、提交后不能修改、删除后不能再评；<b>③</b> 写明评价显示成匿名代号；<b>④</b> 提交后的卡片多了分项、时间和“删除评价”。打分的项目不变：商品单是总体、味道、包装，外卖多一项配送；服务单、集运单照旧。</div>
+</div>
+
+<!-- ============ 02 删除评价 ============ -->
+<div class="frame" id="f2">
+<h2 class="ttl">02 删除评价：先确认，删了不能恢复，这一单也不能再评</h2>
+<p class="sub">订单详情、“我的评价”、店铺页自己那条评价上都有“删除”，点了都是同一个确认面板。</p>
+<div class="pair">
+ <div class="col"><span class="lbl new">① 点“删除评价”，先确认</span>
+ <div class="phone">
+  <div class="ph-top"><span>09:12</span><span>5G ▮▮▮</span></div>
+  <div class="c-top"><span class="ic">‹</span><h3>订单详情</h3><span class="small">中文</span></div>
+  <div class="c-b">
+   <div class="c-card"><div class="row"><span class="okc">✓</span><div><div class="st-t">订单已完成 · 已送达 <span class="tag ok">已付款</span></div><div class="muted small">感谢惠顾，欢迎再来</div></div></div>
+    <div class="two"><span class="btn o">申请退款</span><span class="btn o">联系商家</span></div><span class="btn p big">再来一单</span></div>
+   <div class="c-card rv"><div class="row"><h4>我的评价</h4><span class="sp"></span><time class="muted small">12月22日 17:41</time></div>
+    <div class="row"><span class="stars" data-s="5" style="--z:19px;--g:4px"></span><b style="color:var(--brand)">非常满意</b></div></div>
+  </div>
+  <div class="mask"></div>
+  <div class="sheet" style="padding-bottom:18px;gap:11px">
+   <span class="grab"></span>
+   <span class="bin"><svg><use href="#bin"/></svg></span>
+   <b style="font-size:17px;text-align:center">删除这条评价？</b>
+   <div class="pv"><div class="row"><span class="logo sm"><svg><use href="#bowl"/></svg></span><b>马卡蒂小馆</b><span class="sp"></span><span class="stars" data-s="5" style="--z:13px"></span></div>
+    <div style="margin-top:5px;color:#5e4b3c">卤肉饭很香，肉很入味，柠檬茶也够冰。下次还来！</div></div>
+   <ul class="xs">
+    <li><i>×</i><span>删除后<b>不能恢复</b>，店铺页不再显示这条评价</span></li>
+    <li><i>×</i><span>这一单<b>不能再评价</b></span></li>
+    <li><i>×</i><span>店铺的评分会按剩下的评价重新计算</span></li>
+   </ul>
+   <div class="two" style="margin:2px 0 0"><span class="btn o" style="padding:11px;font-size:15px;border-radius:11px">先不删</span><span class="btn p" style="padding:11px;font-size:15px;border-radius:11px">确认删除</span></div>
+  </div>
+ </div></div>
+
+ <div class="col"><span class="lbl new">② 删除以后的订单详情</span>
+ <div class="phone">
+  <div class="ph-top"><span>09:12</span><span>5G ▮▮▮</span></div>
+  <div class="c-top"><span class="ic">‹</span><h3>订单详情</h3><span class="small">中文</span></div>
+  <span class="toast">评价已删除</span>
+  <div class="c-b">
+   <div class="c-card"><div class="row"><span class="okc">✓</span><div><div class="st-t">订单已完成 · 已送达 <span class="tag ok">已付款</span></div><div class="muted small">感谢惠顾，欢迎再来</div></div></div>
+    <div class="two"><span class="btn o">申请退款</span><span class="btn o">联系商家</span></div><span class="btn p big">再来一单</span></div>
+   <div class="c-card gone"><div class="row"><span class="del" style="font-size:14px;color:#6d5a4a"><svg style="width:15px;height:15px"><use href="#bin"/></svg><b>评价已删除</b></span></div>
+    <div class="small" style="margin-top:5px;line-height:1.6">你在 12月23日 09:12 删除了这一单的评价。这一单不能再评价。</div></div>
+   <div class="c-card"><div class="row"><span style="flex:1">晒到附近广场，别人看了可以点“同款”</span><span class="btn o sm">晒一晒</span></div></div>
+   <div class="c-card"><div class="row"><span class="logo"><svg><use href="#bowl"/></svg></span><div><b style="font-size:14.5px">马卡蒂小馆</b><div class="muted small">商品费用 · 共 2 件</div></div><span class="sp"></span><span class="muted">›</span></div>
+    <div class="item" style="margin-top:6px"><span class="pic"></span><div><b>卤肉饭</b><div class="muted small">×1</div></div><span class="sp"></span><b>₱159</b></div>
+    <div class="item"><span class="pic tea"></span><div><b>冰柠檬茶</b><div class="muted small">×1</div></div><span class="sp"></span><b>₱69</b></div>
+    <div class="row" style="border-top:1px solid #eee2d0;margin-top:6px;padding-top:8px"><span>商品小计</span><span class="sp"></span><span>₱228</span></div>
+    <div class="row" style="padding-top:5px"><span>配送费</span><span class="sp"></span><span>₱49</span></div>
+    <div class="row" style="padding-top:7px;font-size:15px"><b>应付</b><span class="sp"></span><b style="color:var(--brand);font-size:18px">₱277</b></div>
+   </div>
+  </div>
+ </div></div>
+
+ <div class="col"><span class="lbl new">③ 我的订单：三种状态</span>
+ <div class="phone">
+  <div class="ph-top"><span>09:13</span><span>5G ▮▮▮</span></div>
+  <div class="c-top"><span class="ic">‹</span><h3>我的订单</h3><span class="small">中文</span></div>
+  <div class="tabs"><span class="on">全部</span><span>进行中</span><span>待评价 1</span><span>退款/售后</span></div>
+  <div class="c-b" style="padding-top:6px">
+   <div class="c-card oc"><div class="h"><span class="logo sm"><svg><use href="#bowl"/></svg></span><b>马卡蒂小馆</b><span class="sp"></span><span class="tag gray">评价已删除</span></div>
+    <div class="row"><span class="pic"></span><span class="pic tea"></span><span class="sp"></span><div style="text-align:right"><b style="color:var(--brand);font-size:15px">₱277</b><div class="muted small">共 2 件</div></div></div>
+    <div class="muted small">12月22日 17:02 · 已送达</div>
+    <div class="f"><span class="muted small">这一单不能再评价</span><span class="sp"></span><span class="btn o sm">再来一单</span></div></div>
+   <div class="c-card oc"><div class="h"><span class="logo sm tea"><svg><use href="#bowl"/></svg></span><b>茶屿奶茶</b><span class="sp"></span><span class="tag gold">待评价</span></div>
+    <div class="row"><span class="pic tea"></span><span class="sp"></span><div style="text-align:right"><b style="color:var(--brand);font-size:15px">₱138</b><div class="muted small">共 2 件</div></div></div>
+    <div class="muted small">12月21日 15:30 · 已取餐 · 还可以评 28 天</div>
+    <div class="f"><span class="sp"></span><span class="btn sm" style="border-color:#cdbda6">评价</span><span class="btn o sm">再来一单</span></div></div>
+   <div class="c-card oc"><div class="h"><span class="logo sm chk"><svg><use href="#bowl"/></svg></span><b>炸鸡研究所</b><span class="sp"></span><span class="row" style="gap:4px"><span class="tag ok">已评价</span><span class="stars" data-s="4" style="--z:12px;--g:1px"></span></span></div>
+    <div class="row"><span class="pic"></span><span class="sp"></span><div style="text-align:right"><b style="color:var(--brand);font-size:15px">₱349</b><div class="muted small">共 3 件</div></div></div>
+    <div class="muted small">12月18日 19:44 · 已送达</div>
+    <div class="f"><span class="sp"></span><span class="btn o sm">再来一单</span></div></div>
+  </div>
+  <div class="nav" data-on="3"></div>
+ </div></div>
+</div>
+<div class="cap"><b>规则：</b>一张订单只能评价一次，提交后不能修改；写评价的人随时可以删除，<b>删除不能恢复，删除后这一单也不能再评价</b>（哪怕还在 30 天内）。删除的那条马上从店铺页消失，店铺评分、分项分、评价条数当场重算。“待评价”标签里不再出现这一单，订单卡上写“评价已删除”。</div>
+</div>
+
+<!-- ============ 03 店铺页评价（手机） ============ -->
+<div class="frame" id="f3">
+<h2 class="ttl">03 店铺页“评价”标签（手机）</h2>
+<p class="sub">现在这一页是白底灰按钮，和顾客端的深红米金不一样。改成米色卡片；分项分画成横条；每条评价带分项和完整的五颗星；自己写的那条有“我的评价”标记和“删除”。</p>
+<div class="pair">
+ <div class="col"><span class="lbl now">现在（真实截图）</span>
+  <div class="phone shot" style="background:var(--bg)"><img src="now-store-reviews.png"></div></div>
+
+ <div class="col"><span class="lbl new">改后 ① 汇总和列表</span>
+ <div class="phone">
+  <div class="cover"></div>
+  <div class="shop"><span class="logo"><svg><use href="#bowl"/></svg></span><div><h4>马卡蒂小馆</h4><div class="small" style="margin-top:3px"><b style="color:var(--star)">★ 4.8</b> <span class="muted">销量 1,286 单</span> <b style="color:var(--ok)">营业中</b></div></div></div>
+  <div class="stabs"><span>选购</span><span class="on">评价<small>128</small></span><span>商家</span></div>
+  <div class="rvb">
+   <div class="c-card"><div class="sum">
+     <div class="l"><span class="big">4.8</span><span class="stars" data-s="5" style="--z:14px"></span></div>
+     <div class="bars">
+      <div class="bar"><span>味道</span><i><u style="width:98%"></u></i><b>4.9</b></div>
+      <div class="bar"><span>包装</span><i><u style="width:94%"></u></i><b>4.7</b></div>
+      <div class="bar"><span>配送</span><i><u style="width:96%"></u></i><b>4.8</b></div>
+     </div></div>
+    <div class="note2">按最近 2 个月 126 条评价</div></div>
+   <div class="fl"><span class="on">全部</span><span>最新</span><span>好评</span><span>差评</span></div>
+   <div class="c-card rv mine">
+    <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-781346 <span class="tag mine">我的评价</span></div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time>12-22 17:41</time></div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>5</b></span></div>
+    <p>卤肉饭很香，肉很入味，柠檬茶也够冰。下次还来！</p>
+    <div class="f"><div class="chipz" style="flex:1"><span>卤肉饭</span><span>冰柠檬茶</span></div><span class="del"><svg><use href="#bin"/></svg>删除</span></div>
+   </div>
+   <div class="c-card rv">
+    <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-204418</div><div class="row" style="margin-top:3px"><span class="stars" data-s="4"></span><time>12-22 13:05</time></div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>3</b></span></div>
+    <p>分量很足，红烧牛肉面汤头不错，就是配送比平时慢了十分钟。</p>
+    <div class="chipz"><span>红烧牛肉面</span><span>凉拌黄瓜</span><span>瓶装水</span></div>
+   </div>
+  </div>
+  <div class="nav" data-on="0"></div>
+ </div></div>
+
+ <div class="col"><span class="lbl new">改后 ② 往下滑：没写文字的、差评</span>
+ <div class="phone">
+  <div class="ph-top" style="background:var(--card);color:var(--ink)"><span>17:45</span><span>5G ▮▮▮</span></div>
+  <div class="stabs" style="margin-top:0;border-radius:0"><span>选购</span><span class="on">评价<small>128</small></span><span>商家</span></div>
+  <div class="rvb">
+   <div class="fl"><span class="on">全部</span><span>最新</span><span>好评</span><span>差评</span></div>
+   <div class="c-card rv">
+    <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-660925</div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time>12-21 20:18</time></div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>5</b></span></div>
+    <p class="none">这位顾客只打了分，没有写文字</p>
+    <div class="chipz"><span>卤肉饭</span><span>卤蛋</span></div>
+   </div>
+   <div class="c-card rv">
+    <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-118302</div><div class="row" style="margin-top:3px"><span class="stars" data-s="2"></span><time>12-21 12:40</time></div></div></div>
+    <div class="part"><span>味道 <b>3</b></span><span>包装 <b>2</b></span><span>配送 <b>2</b></span></div>
+    <p>等了快四十分钟，汤洒了一点，袋子都湿了。</p>
+    <div class="chipz"><span>红烧牛肉面</span></div>
+   </div>
+   <div class="c-card rv">
+    <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-473051</div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time>12-20 18:02</time></div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>5</b></span><span>配送 <b>5</b></span></div>
+    <p>公司聚餐点了一大桌，每样都分开装好，还多给了餐具，很贴心。</p>
+    <div class="chipz"><span>卤肉饭</span><span>红烧牛肉面</span><span>炸鸡排</span><span style="border-style:dashed">共 7 样 ﹀</span></div>
+   </div>
+   <span class="btn" style="align-self:center;border-radius:18px;padding:7px 26px;background:var(--card)">查看更多</span>
+  </div>
+  <div class="nav" data-on="0"></div>
+ </div></div>
+</div>
+<div class="cap">和现在比：<b>①</b> 白底灰按钮换成米色卡片和红色筛选按钮，和订单、我的页面一个样子；<b>②</b> 味道、包装、配送从三个数字改成横条，一眼看出哪项低；<b>③</b> 每条评价都是完整的五颗星（现在 2 星只画两颗），多一行分项；<b>④</b> 登录的顾客看到自己写的那条带“我的评价”标记，右下角能删除；<b>⑤</b> 没写文字的评价用浅色小字，不占地方。筛选还是“全部 / 最新 / 好评 / 差评”，分数规则不变（平台后台“商家评分”设的）。</div>
+</div>
+
+<!-- ============ 04 店铺页评价（电脑） ============ -->
+<div class="frame" id="f4">
+<h2 class="ttl">04 店铺页“评价”标签（电脑）</h2>
+<p class="sub">电脑上左边是分数卡（往下滚时固定），右边是评价，两条并排。iPad 竖屏和手机一样是一列。</p>
+<div class="pc">
+ <div class="chrome"><i></i><i></i><i></i><span>order.hippo.example/s/makati</span></div>
+ <div class="pcb">
+  <div class="shop"><span class="logo" style="width:58px;height:58px"><svg style="width:38px;height:38px"><use href="#bowl"/></svg></span><div><h4 style="font-size:18px">马卡蒂小馆</h4><div class="small" style="margin-top:4px"><b style="color:var(--star)">★ 4.8</b> <span class="muted">销量 1,286 单</span> <b style="color:var(--ok)">营业中</b></div><div class="chipz" style="margin-top:6px"><span>门店配送</span><span>到店自取</span><span>货到付款</span></div></div><span class="sp"></span><div class="cover" style="width:230px;height:84px;border-radius:10px"></div></div>
+  <div class="stabs"><span>选购</span><span class="on">评价<small>128</small></span><span>商家</span></div>
+  <div class="grid">
+   <div class="side">
+    <div class="c-card"><div class="sum">
+      <div class="l"><span class="big" style="font-size:46px">4.8</span><div><span class="stars" data-s="5" style="--z:18px;--g:3px"></span><div class="muted small" style="margin-top:4px">商家评价</div></div></div>
+      <div class="bars" style="gap:9px;font-size:13px">
+       <div class="bar"><span>味道</span><i><u style="width:98%"></u></i><b>4.9</b></div>
+       <div class="bar"><span>包装</span><i><u style="width:94%"></u></i><b>4.7</b></div>
+       <div class="bar"><span>配送</span><i><u style="width:96%"></u></i><b>4.8</b></div>
+      </div></div>
+     <div class="note2">按最近 2 个月 126 条评价</div></div>
+    <div class="c-card small muted" style="line-height:1.7">评价来自在本店下过单的顾客，一单只能评一次，显示的是匿名代号。</div>
+   </div>
+   <div class="list">
+    <div class="fl"><span class="on">全部</span><span>最新</span><span>好评</span><span>差评</span></div>
+    <div class="two-c">
+     <div class="c-card rv mine">
+      <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-781346 <span class="tag mine">我的评价</span></div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time>2026-12-22 17:41</time></div></div></div>
+      <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>5</b></span></div>
+      <p>卤肉饭很香，肉很入味，柠檬茶也够冰。下次还来！</p>
+      <div class="f"><div class="chipz" style="flex:1"><span>卤肉饭</span><span>冰柠檬茶</span></div><span class="del"><svg><use href="#bin"/></svg>删除</span></div>
+     </div>
+     <div class="c-card rv">
+      <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-204418</div><div class="row" style="margin-top:3px"><span class="stars" data-s="4"></span><time>2026-12-22 13:05</time></div></div></div>
+      <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>3</b></span></div>
+      <p>分量很足，红烧牛肉面汤头不错，就是配送比平时慢了十分钟。</p>
+      <div class="chipz"><span>红烧牛肉面</span><span>凉拌黄瓜</span><span>瓶装水</span></div>
+     </div>
+     <div class="c-card rv">
+      <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-660925</div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time>2026-12-21 20:18</time></div></div></div>
+      <div class="part"><span>味道 <b>5</b></span><span>包装 <b>5</b></span></div>
+      <p class="none">这位顾客只打了分，没有写文字</p>
+      <div class="chipz"><span>卤肉饭</span><span>卤蛋</span></div>
+     </div>
+     <div class="c-card rv">
+      <div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-118302</div><div class="row" style="margin-top:3px"><span class="stars" data-s="2"></span><time>2026-12-21 12:40</time></div></div></div>
+      <div class="part"><span>味道 <b>3</b></span><span>包装 <b>2</b></span><span>配送 <b>2</b></span></div>
+      <p>等了快四十分钟，汤洒了一点，袋子都湿了。</p>
+      <div class="chipz"><span>红烧牛肉面</span></div>
+     </div>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+<div class="cap">电脑上点“删除”弹出的是居中的确认框，文字和手机的确认面板一样。写评价也一样：手机从底部弹出，电脑在中间弹出。</div>
+</div>
+
+<!-- ============ 05 跟着店铺模板配色 ============ -->
+<div class="frame" id="f5">
+<h2 class="ttl">05 评价区跟着店铺模板的配色走</h2>
+<p class="sub">店铺页现在能换模板和配色方案。评价区是平台给所有模板共用的一块，现在写死了白底；改后底色、文字、线条、按钮都用模板的配色变量，星星统一用金色。</p>
+<div class="pair">
+ <div class="col"><span class="lbl">经典 · 深红（商城的米金色）</span>
+ <div class="pal" style="background:#f8efe1;--sf:#fffaf2;--ln:#e6d8c4;--ik:#3b1f14;--mu:#7b6657;--br:#a02c20;--ob:#fff;--r:14px">
+  <div class="cd"><div class="sum"><div class="l"><span class="big">4.8</span><span class="stars" data-s="5" style="--z:14px"></span></div><div class="bars"><div class="bar"><span>味道</span><i><u style="width:98%"></u></i><b>4.9</b></div><div class="bar"><span>包装</span><i><u style="width:94%"></u></i><b>4.7</b></div><div class="bar"><span>配送</span><i><u style="width:96%"></u></i><b>4.8</b></div></div></div></div>
+  <div class="fl"><span class="on">全部</span><span>最新</span><span>好评</span><span>差评</span></div>
+  <div class="cd rv"><div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-781346 <span class="tag mine">我的评价</span></div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time class="mu">12-22 17:41</time></div></div></div>
+   <p>卤肉饭很香，肉很入味，柠檬茶也够冰。</p><div class="f"><div class="chipz" style="flex:1"><span>卤肉饭</span><span>冰柠檬茶</span></div><span class="del"><svg><use href="#bin"/></svg>删除</span></div></div>
+ </div></div>
+ <div class="col"><span class="lbl">大图橱窗 · 薄荷</span>
+ <div class="pal" style="background:#f2f8f5;--sf:#ffffff;--ln:#dbe9e3;--ik:#1c2b26;--mu:#53655e;--br:#1f7a68;--ob:#fff;--r:16px">
+  <div class="cd"><div class="sum"><div class="l"><span class="big">4.8</span><span class="stars" data-s="5" style="--z:14px"></span></div><div class="bars"><div class="bar"><span>味道</span><i><u style="width:98%"></u></i><b>4.9</b></div><div class="bar"><span>包装</span><i><u style="width:94%"></u></i><b>4.7</b></div><div class="bar"><span>配送</span><i><u style="width:96%"></u></i><b>4.8</b></div></div></div></div>
+  <div class="fl"><span class="on">全部</span><span>最新</span><span>好评</span><span>差评</span></div>
+  <div class="cd rv"><div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-781346 <span class="tag mine">我的评价</span></div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time class="mu">12-22 17:41</time></div></div></div>
+   <p>卤肉饭很香，肉很入味，柠檬茶也够冰。</p><div class="f"><div class="chipz" style="flex:1"><span>卤肉饭</span><span>冰柠檬茶</span></div><span class="del"><svg><use href="#bin"/></svg>删除</span></div></div>
+ </div></div>
+ <div class="col"><span class="lbl">夜宵 · 红（深色）</span>
+ <div class="pal" style="background:#121016;--sf:#1e1a24;--ln:#342e3d;--ik:#f5f1f7;--mu:#aaa3b5;--br:#ff4d6d;--ob:#1a0b10;--r:12px">
+  <div class="cd"><div class="sum"><div class="l"><span class="big">4.8</span><span class="stars" data-s="5" style="--z:14px"></span></div><div class="bars"><div class="bar"><span>味道</span><i><u style="width:98%"></u></i><b>4.9</b></div><div class="bar"><span>包装</span><i><u style="width:94%"></u></i><b>4.7</b></div><div class="bar"><span>配送</span><i><u style="width:96%"></u></i><b>4.8</b></div></div></div></div>
+  <div class="fl"><span class="on">全部</span><span>最新</span><span>好评</span><span>差评</span></div>
+  <div class="cd rv"><div class="h"><span class="av"><svg><use href="#man"/></svg></span><div style="flex:1"><div class="nm">用户-781346 <span class="tag mine">我的评价</span></div><div class="row" style="margin-top:3px"><span class="stars" data-s="5"></span><time class="mu">12-22 17:41</time></div></div></div>
+   <p>卤肉饭很香，肉很入味，柠檬茶也够冰。</p><div class="f"><div class="chipz" style="flex:1"><span>卤肉饭</span><span>冰柠檬茶</span></div><span class="del"><svg><use href="#bin"/></svg>删除</span></div></div>
+ </div></div>
+</div>
+<div class="cap">三套都是同一块代码，只是颜色变量不同。这块改了以后，经典、大图橱窗、品牌故事、夜宵四套用到评价区的模板一起变，要过 <b>make theme-check</b>。</div>
+</div>
+
+<!-- ============ 06 我的评价 ============ -->
+<div class="frame" id="f6">
+<h2 class="ttl">06 我的 → 我的评价</h2>
+<p class="sub">顶部还是红色弧形加说明卡。每条评价多了分项和“删除”，说明卡写清规则。</p>
+<div class="pair">
+ <div class="col"><span class="lbl now">现在（真实截图）</span>
+  <div class="phone shot" style="background:var(--bg)"><img src="now-my-reviews.png"></div></div>
+
+ <div class="col"><span class="lbl new">改后 ① 列表</span>
+ <div class="phone">
+  <div class="ph-top"><span>09:10</span><span>5G ▮▮▮</span></div>
+  <div class="c-top" style="padding-bottom:34px;border-radius:0 0 50% 50%/0 0 22px 22px"><span class="ic">‹</span><h3>我的评价</h3><span style="width:22px"></span></div>
+  <div class="c-b" style="margin-top:-30px">
+   <div class="c-card" style="display:flex;gap:11px;align-items:center;border-radius:16px"><span style="width:40px;height:40px;border-radius:50%;background:#f8dcd5;display:grid;place-items:center;flex:none"><svg style="width:22px;height:22px"><use href="#pen"/></svg></span>
+    <div style="border-left:1px solid #eadfce;padding-left:11px"><b style="font-size:14.5px">你给订单的评价</b><div class="muted small" style="margin-top:2px;line-height:1.5">一单只能评一次，提交后不能修改；<br>删除后不能恢复，也不能再评</div></div></div>
+   <div class="c-card rv">
+    <div class="h"><span class="logo"><svg><use href="#bowl"/></svg></span><div style="flex:1"><b style="font-size:14px">马卡蒂小馆</b><div class="muted small">12月22日 17:41</div></div><div style="text-align:right"><span class="stars" data-s="5" style="--z:14px"></span><div class="small" style="color:var(--brand)">非常满意</div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>5</b></span></div>
+    <p>卤肉饭很香，肉很入味，柠檬茶也够冰。下次还来！</p>
+    <div class="chipz"><span>卤肉饭</span><span>冰柠檬茶</span></div>
+    <div class="f" style="border-top:1px solid #eee2d0;padding-top:8px"><span style="color:var(--brand)">查看订单 ›</span><span class="sp"></span><span class="btn sm" style="border-color:#cdbda6;color:#6d5a4a"><svg style="width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8"><use href="#bin"/></svg>删除</span></div>
+   </div>
+   <div class="c-card rv">
+    <div class="h"><span class="logo chk"><svg><use href="#bowl"/></svg></span><div style="flex:1"><b style="font-size:14px">炸鸡研究所</b><div class="muted small">12月18日 20:31</div></div><div style="text-align:right"><span class="stars" data-s="4" style="--z:14px"></span><div class="small" style="color:var(--brand)">满意</div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>4</b></span></div>
+    <p>鸡排很脆，酱料单独装的，好评。</p>
+    <div class="chipz"><span>招牌炸鸡排</span><span>薯条</span><span>可乐</span></div>
+    <div class="f" style="border-top:1px solid #eee2d0;padding-top:8px"><span style="color:var(--brand)">查看订单 ›</span><span class="sp"></span><span class="btn sm" style="border-color:#cdbda6;color:#6d5a4a"><svg style="width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8"><use href="#bin"/></svg>删除</span></div>
+   </div>
+   <div class="c-card rv">
+    <div class="h"><span class="logo tea"><svg><use href="#bowl"/></svg></span><div style="flex:1"><b style="font-size:14px">茶屿奶茶</b><div class="muted small">12月15日 16:08</div></div><div style="text-align:right"><span class="stars" data-s="5" style="--z:14px"></span><div class="small" style="color:var(--brand)">非常满意</div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>5</b></span></div>
+    <p class="none">只打了分，没有写文字</p>
+    <div class="f" style="border-top:1px solid #eee2d0;padding-top:8px"><span style="color:var(--brand)">查看订单 ›</span><span class="sp"></span><span class="btn sm" style="border-color:#cdbda6;color:#6d5a4a"><svg style="width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8"><use href="#bin"/></svg>删除</span></div>
+   </div>
+  </div>
+ </div></div>
+
+ <div class="col"><span class="lbl new">改后 ② 删掉一条以后</span>
+ <div class="phone">
+  <div class="ph-top"><span>09:12</span><span>5G ▮▮▮</span></div>
+  <div class="c-top" style="padding-bottom:34px;border-radius:0 0 50% 50%/0 0 22px 22px"><span class="ic">‹</span><h3>我的评价</h3><span style="width:22px"></span></div>
+  <span class="toast">评价已删除</span>
+  <div class="c-b" style="margin-top:-30px">
+   <div class="c-card" style="display:flex;gap:11px;align-items:center;border-radius:16px"><span style="width:40px;height:40px;border-radius:50%;background:#f8dcd5;display:grid;place-items:center;flex:none"><svg style="width:22px;height:22px"><use href="#pen"/></svg></span>
+    <div style="border-left:1px solid #eadfce;padding-left:11px"><b style="font-size:14.5px">你给订单的评价</b><div class="muted small" style="margin-top:2px;line-height:1.5">一单只能评一次，提交后不能修改；<br>删除后不能恢复，也不能再评</div></div></div>
+   <div class="c-card rv">
+    <div class="h"><span class="logo chk"><svg><use href="#bowl"/></svg></span><div style="flex:1"><b style="font-size:14px">炸鸡研究所</b><div class="muted small">12月18日 20:31</div></div><div style="text-align:right"><span class="stars" data-s="4" style="--z:14px"></span><div class="small" style="color:var(--brand)">满意</div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>4</b></span><span>配送 <b>4</b></span></div>
+    <p>鸡排很脆，酱料单独装的，好评。</p>
+    <div class="chipz"><span>招牌炸鸡排</span><span>薯条</span><span>可乐</span></div>
+    <div class="f" style="border-top:1px solid #eee2d0;padding-top:8px"><span style="color:var(--brand)">查看订单 ›</span><span class="sp"></span><span class="btn sm" style="border-color:#cdbda6;color:#6d5a4a"><svg style="width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8"><use href="#bin"/></svg>删除</span></div>
+   </div>
+   <div class="c-card rv">
+    <div class="h"><span class="logo tea"><svg><use href="#bowl"/></svg></span><div style="flex:1"><b style="font-size:14px">茶屿奶茶</b><div class="muted small">12月15日 16:08</div></div><div style="text-align:right"><span class="stars" data-s="5" style="--z:14px"></span><div class="small" style="color:var(--brand)">非常满意</div></div></div>
+    <div class="part"><span>味道 <b>5</b></span><span>包装 <b>5</b></span></div>
+    <p class="none">只打了分，没有写文字</p>
+    <div class="f" style="border-top:1px solid #eee2d0;padding-top:8px"><span style="color:var(--brand)">查看订单 ›</span><span class="sp"></span><span class="btn sm" style="border-color:#cdbda6;color:#6d5a4a"><svg style="width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8"><use href="#bin"/></svg>删除</span></div>
+   </div>
+   <div class="muted small" style="text-align:center;margin-top:6px;line-height:1.7">—— 没有更多了 ——<br>删除的评价不再显示；那一单的订单详情里写着“评价已删除”</div>
+  </div>
+ </div></div>
+</div>
+<div class="cap">和现在比：<b>①</b> 说明卡把规则写出来；<b>②</b> 每条多一行分项和星星下面的字；<b>③</b> 右下角加“删除”，点了是图 02 的确认面板。删掉的评价在这里不再出现。</div>
+</div>
+
+<!-- ============ 07 规则图 ============ -->
+<div class="frame" id="f7">
+<h2 class="ttl">07 一张订单的评价：只有一次机会</h2>
+<p class="sub">从订单完成到评价、删除，每一步能做什么。</p>
+<div class="flow">
+ <div class="box"><b>订单完成</b><span>送达、已取餐、服务完成、集运已取件</span></div>
+ <div class="arr">30 天内<i>›</i></div>
+ <div class="box y"><b>可以评价</b><span>订单页、我的订单“待评价”都有入口</span><span class="muted">过了 30 天没评：不能评了</span></div>
+ <div class="arr">提交<i>›</i></div>
+ <div class="box g"><b>已评价</b><span>店铺页显示，算进店铺评分</span><span><b style="color:var(--bad)">不能修改</b></span></div>
+ <div class="arr">顾客删除<br>（随时）<i>›</i></div>
+ <div class="box x"><b style="color:#6d5a4a">已删除</b><span>店铺页不再显示，不再算分</span><span><b style="color:var(--bad)">不能恢复，不能再评</b></span></div>
+</div>
+<div class="pair" style="margin-top:18px;gap:18px">
+ <table class="tb" style="width:520px"><tr><th colspan="2">删除以后，这些地方当场跟着变</th></tr>
+  <tr><td style="white-space:nowrap">店铺页</td><td>评价列表没有这条；评价条数减一；总分、味道、包装、配送重算</td></tr>
+  <tr><td>商城</td><td>店铺卡片的分数、“评分高”排序、品牌页、到店服务列表、城市榜单</td></tr>
+  <tr><td>服务单</td><td>给员工打的星一起删掉，员工星级重算</td></tr>
+  <tr><td>商家这边</td><td>总部首页“差评”数、聊天里顾客资料卡的“评价 N 条”、给搜索引擎和 AI 看的评分</td></tr>
+  <tr><td>顾客这边</td><td>“我的评价”没有这条；“待评价”不再出现这一单；订单详情写“评价已删除”</td></tr>
+ </table>
+ <table class="tb" style="width:470px"><tr><th colspan="2">数据怎么留</th></tr>
+  <tr><td style="white-space:nowrap">评价本身</td><td>从评价表里删掉，<b>文字不保留</b></td></tr>
+  <tr><td>留一行记录</td><td>哪一单、哪家店、原来几星、有没有写字、哪天写的、哪天删的。用来挡住重新评价，也给平台做统计</td></tr>
+  <tr><td>谁能删</td><td>写评价的人：拿着这张订单链接的人，或登录后在“我的评价”里。商家和店员不能删</td></tr>
+  <tr><td>钱</td><td>评价不涉及金额和余额，删除也不涉及</td></tr>
+ </table>
+</div>
+<div class="cap">实现上，删掉的评价是<b>真的从评价表里拿走</b>，另放一张“已删除”表。这样现有二十多处读评价的地方（店铺分、商城、榜单、员工星级……）不用一处处加条件，也不会有哪处漏了还把删掉的算进去。数据库里再加一道：这张表里有的订单，评价表拒绝再写。</div>
+</div>
+
+<!-- ============ 08 平台后台 ============ -->
+<div class="frame" id="f8">
+<h2 class="ttl">08 平台后台“商家评分”页：多一列“顾客删除”</h2>
+<p class="sub">顾客能删评价以后，可能有商家私下让顾客“删差评”。平台看得到每家店被删了多少条、其中多少条差评，删得多的排在前面。</p>
+<div class="adm">
+ <div class="nv"><b>商家</b><span>商户</span><span>商城</span><span class="on">商家评分</span><span>入驻申请</span><b>顾客</b><span>会员</span><span>顾客服务</span><b>系统</b><span>密钥设置</span></div>
+ <div class="mn">
+  <h2>商家评分</h2>
+  <div class="row"><span class="chip">全部 164</span><span class="chip">按评价算 97</span><span class="chip">默认分 67</span><span class="chip on">删除多的 3<span class="nw">新</span></span><span class="sp"></span><span class="chip" style="width:240px;color:#8a8f97">搜索店名、品牌、商户、地址</span></div>
+  <div class="cd"><table>
+   <tr><th>店铺</th><th>城市</th><th class="n">全部评价</th><th class="n">最近 2 个月</th><th>顾客看到的分</th><th class="n">顾客删除（最近 2 个月）<span class="nw">新</span></th></tr>
+   <tr class="hl"><td><b>阿强烧烤</b><div class="small" style="color:#8a8f97">阿强餐饮</div></td><td>马卡蒂</td><td class="n">212 条 · 4.6</td><td class="n">58 条 · 4.9</td><td><b style="color:#c2410c">★ 4.9</b> <span class="tg ok">按评价</span></td><td class="n"><b>11 条</b>，其中差评 <b style="color:#b42318">9 条</b> <span class="tg warn">偏多</span></td></tr>
+   <tr class="hl"><td><b>甜心蛋糕</b><div class="small" style="color:#8a8f97">甜心烘焙</div></td><td>帕赛</td><td class="n">96 条 · 4.7</td><td class="n">31 条 · 4.8</td><td><b style="color:#c2410c">★ 4.8</b> <span class="tg ok">按评价</span></td><td class="n"><b>6 条</b>，其中差评 <b style="color:#b42318">5 条</b> <span class="tg warn">偏多</span></td></tr>
+   <tr><td><b>马卡蒂小馆</b><div class="small" style="color:#8a8f97">马卡蒂餐饮</div></td><td>马卡蒂</td><td class="n">128 条 · 4.7</td><td class="n">126 条 · 4.8</td><td><b style="color:#c2410c">★ 4.8</b> <span class="tg ok">按评价</span></td><td class="n">2 条，其中差评 0 条</td></tr>
+   <tr><td><b>茶屿奶茶</b><div class="small" style="color:#8a8f97">茶屿饮品</div></td><td>马卡蒂</td><td class="n">74 条 · 4.9</td><td class="n">40 条 · 4.9</td><td><b style="color:#c2410c">★ 4.9</b> <span class="tg ok">按评价</span></td><td class="n">—</td></tr>
+   <tr><td><b>BGC 发型屋</b><div class="small" style="color:#8a8f97">BGC 美发</div></td><td>塔吉格</td><td class="n">0 条</td><td class="n">—</td><td><b style="color:#c2410c">★ 5.0</b> <span class="tg">默认分</span></td><td class="n">—</td></tr>
+  </table></div>
+  <div class="small" style="color:#636b78;line-height:1.7">“偏多”：最近 2 个月被顾客删掉的差评（1、2 星）满 5 条，并且占这家店同期差评（删掉的 + 还在的）一半以上。只是提醒平台去看，不自动处罚。平台看不到被删评价的文字（已经不保留）。</div>
+ </div>
+</div>
+<div class="cap">这一列只有平台看得到。商家后台本来就没有评价页，这次不加；顾客删评价也不通知商家。</div>
+</div>
+
+<script>
+var NAV = [['首页', 'M4 11l8-7 8 7v8.5a1 1 0 0 1-1 1h-4.500v-6h-5v6H5a1 1 0 0 1-1-1z'], ['广场', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.500 8.500l-2 5-5 2 2-5z'], ['消息', 'M5 5h14a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 16h-6l-4.500 4v-4H5a1.500 1.500 0 0 1-1.500-1.500v-8A1.500 1.500 0 0 1 5 5z'], ['订单', 'M7 4h10a1.500 1.500 0 0 1 1.500 1.500v13A1.500 1.500 0 0 1 17 20H7a1.500 1.500 0 0 1-1.500-1.500v-13A1.500 1.500 0 0 1 7 4zM9 9h6M9 13h6M9 17h3'], ['我的', 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.500 20c.800-4 3.800-6 7.500-6s6.700 2 7.500 6']]
+document.querySelectorAll('.nav').forEach(function (el) {
+  el.innerHTML = NAV.map(function (x, i) { return '<div class="' + (i == el.dataset.on ? 'on' : '') + '"><svg viewBox="0 0 24 24"><path d="' + x[1] + '"/></svg>' + x[0] + '</div>' }).join('')
+})
+document.querySelectorAll('.stars').forEach(function (el) {
+  var n = +el.dataset.s, h = ''
+  for (var i = 1; i <= 5; i++) h += '<svg class="' + (i <= n ? 'on' : '') + '"><use href="#star"/></svg>'
+  el.innerHTML = h
+})
+</script>
+</body></html>

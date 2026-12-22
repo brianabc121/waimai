@@ -14,6 +14,7 @@ import { money, t } from '../i18n'
 import { stableKey } from '../retry'
 import { hm } from '../dispatch'
 import { foodText, kindText, km, mapsAt, minsSince, type SwapOptions, type SwapRider } from '../riderSwap'
+import { firstChoice, keptChoice, waitRiders, type SwapPlan, type SwapRow } from '../swapPlan'
 
 const props = defineProps<{ branchId: number; riderId: number; currency: string; timezone?: string; now: number }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
@@ -21,31 +22,28 @@ const emit = defineEmits<{ close: []; done: [msg: string] }>()
 const opts = ref<SwapOptions | null>(null)
 const error = ref('')
 const busy = ref(false)
-const plan = reactive({ rider: 0, split: false, note: '', tell: true, waitTo: 0 })
+const plan = reactive<SwapPlan>({ rider: 0, split: false, note: '', tell: true, waitTo: 0 })
 // by order: how, who (split), the change with the bag
-const rows = reactive<Record<number, { mode: 'meet' | 'back' | 'remake'; rider: number; float: boolean; old: 'bring' | 'toss' }>>({})
+const rows = reactive<Record<number, SwapRow>>({})
 
-async function load() {
-  error.value = ''
+// keep: read again after the server refused (review R11 F17-1): the refusal stays on the sheet and so does what
+// staff had set, for every order and rider still there
+async function load(keep = false) {
+  if (!keep) error.value = ''
   try {
     const o = await get<SwapOptions>(`/merchant/branches/${props.branchId}/riders/${props.riderId}/swap-options`)
+    const c = keep && opts.value ? keptChoice(o, { plan: { ...plan }, rows: { ...rows } }) : firstChoice(o)
     opts.value = o
-    const riders = o.riders ?? []
-    plan.rider = (riders.find(r => r.next) ?? riders[0])?.rider_id ?? 0
-    plan.waitTo = plan.rider
-    plan.note = o.trouble.place_note
-    // spilled or damaged: made again at the store (§4.9); nobody to come: back to the store
-    const damaged = o.trouble.food === 'damaged'
-    for (const x of o.orders ?? []) {
-      const mode = damaged && x.remake ? 'remake' : riders.length > 0 && !damaged ? 'meet' : 'back'
-      rows[x.order_id] = { mode, rider: plan.rider, float: true, old: 'bring' }
-    }
-  } catch (e) { error.value = (e as Error).message }
+    Object.assign(plan, c.plan)
+    for (const id of Object.keys(rows)) if (!(id in c.rows)) delete rows[Number(id)]
+    Object.assign(rows, c.rows)
+  } catch (e) { if (!keep) error.value = (e as Error).message }
 }
 void load()
 
 const tr = computed(() => opts.value?.trouble)
 const riders = computed(() => opts.value?.riders ?? [])
+const waitAt = computed(() => waitRiders(opts.value))
 const orders = computed(() => (opts.value?.orders ?? []).filter(o => !o.going))
 const going = computed(() => (opts.value?.orders ?? []).filter(o => !!o.going))
 const byId = (id: number) => riders.value.find(r => r.rider_id === id)
@@ -89,7 +87,8 @@ async function go() {
       if (r.mode === 'remake') return { order_id: o.order_id, mode: 'remake', old: r.old }
       return { order_id: o.order_id, mode: 'meet', rider_id: whoFor(o.order_id), float_with: o.change > 0 && r.float }
     }),
-    waiting: plan.waitTo ? (opts.value?.waiting ?? []).map(w => ({ order_id: w.order_id, rider_id: plan.waitTo })) : [],
+    // only to a rider the select lists (review R11 F17-2)
+    waiting: waitAt.value.some(r => r.rider_id === plan.waitTo) ? (opts.value?.waiting ?? []).map(w => ({ order_id: w.order_id, rider_id: plan.waitTo })) : [],
   }
   busy.value = true; error.value = ''
   try {
@@ -100,7 +99,7 @@ async function go() {
   } catch (e) {
     const code = e instanceof ApiError ? e.code : ''
     error.value = t('jj.s.err.' + code) !== 'jj.s.err.' + code ? t('jj.s.err.' + code) : (e as Error).message
-    if (code === 'RIDER_FAR' || code === 'RIDER_OFF' || code === 'RIDER_TROUBLE' || code === 'SWAP_OPEN') void load()
+    if (code === 'RIDER_FAR' || code === 'RIDER_OFF' || code === 'RIDER_TROUBLE' || code === 'SWAP_OPEN') void load(true)
   }
   busy.value = false
 }
@@ -168,7 +167,7 @@ async function go() {
           <div class="small muted">{{ opts.waiting.map(w => w.public_no).join('、') }}</div>
           <select v-model.number="plan.waitTo" class="d-sel" data-testid="swap-wait-to">
             <option :value="0">{{ t('jj.s.keep') }}</option>
-            <option v-for="r in riders.filter(x => x.where === 'in')" :key="r.rider_id" :value="r.rider_id">{{ r.name }}</option></select>
+            <option v-for="r in waitAt" :key="r.rider_id" :value="r.rider_id">{{ r.name }}</option></select>
         </section>
         <!-- the customers (§4.6) -->
         <label v-if="tellLine || remakeLine" class="sw-tell"><input v-model="plan.tell" type="checkbox" data-testid="swap-tell"><span><b>{{ t('jj.s.tell') }}</b>

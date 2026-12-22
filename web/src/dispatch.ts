@@ -25,6 +25,7 @@ extend({
   'dsp.queue.save': ['保存顺序', 'Save order'],
   'dsp.queue.saved': ['骑手顺序已保存', 'Rider order saved'],
   'dsp.queue.stale': ['队列已变化，请载入最新顺序后再调整。', 'The queue changed. Load the latest order before editing.'],
+  'dsp.queue.save_first': ['先保存或撤销刚改的顺序', 'Save or undo the new order first'],
   'dsp.queue.reload': ['载入最新顺序', 'Load latest order'],
   // riders in the queue, riders still out, and off-duty riders (§25)
   'dsp.queue.hint': ['在店里等得最久的先派', 'Whoever has waited longest at the store goes first'],
@@ -125,6 +126,10 @@ extend({
   'dsp.taken': ['{no} 刚被派给 {name} 了，已刷新', '{no} was just given to {name}; refreshed'],
   'dsp.taken_off': ['{no} 刚被撤回了派单，已刷新', '{no} was just taken off its rider; refreshed'],
   'dsp.err_no': ['{no}：{s}', '{no}: {s}'],
+  // the board could not be read (review 21f1e0c F14-10)
+  'dsp.load_never': ['订单没读出来，不是没有订单。', 'The orders could not be read. That does not mean there are none.'],
+  'dsp.load_stale': ['没能更新，下面是上一次读到的。', 'Could not refresh: below is what was read last.'],
+  'dsp.load_again': ['再读一次', 'Read again'],
   'dsp.trip_max': ['每趟最多 {n} 单', 'At most {n} a trip'],
   'dsp.trip_max_q': ['每趟最多几单（超过只提醒，不拦）', 'At most how many orders a trip (going over only warns)'],
   'dsp.trip_max_bad': ['请填 1 到 20', 'Enter 1 to 20'],

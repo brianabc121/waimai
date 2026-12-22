@@ -7,6 +7,7 @@
 import FailRecordTag from './FailRecordTag.vue'
 import { seqText } from '../seq'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { imeKey } from '../ime'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
@@ -293,7 +294,10 @@ function noteMatch(l: Line) {
   for (const g of inlineTags(l.item)) for (const x of g.tags) if (mn(x).toLowerCase().includes(q) || x.name.toLowerCase().includes(q)) return { g, x }
   return null
 }
-function noteEnter(l: Line) {
+function noteEnter(l: Line, e: KeyboardEvent) {
+  // the Enter that picks a word in an input method is not ours (review R11 F02-11)
+  if (imeKey(e)) return
+  e.preventDefault()
   const hit = noteMatch(l)
   if (hit) { if (!l.tags.includes(hit.x.id)) l.tags = toggleTag(l.tags, hit.g, hit.x.id); l.note = '' }
 }
@@ -375,7 +379,7 @@ function pickBlur() {
   later(() => { if (document.activeElement !== pickInput.value) pickOpen.value = false })
 }
 function pickKey(e: KeyboardEvent) {
-  if (e.isComposing) return
+  if (imeKey(e)) return
   if (e.key === 'ArrowDown') { pickAt.value = Math.min(pickAt.value + 1, hits.value.length - 1); e.preventDefault() }
   else if (e.key === 'ArrowUp') { pickAt.value = Math.max(pickAt.value - 1, 0); e.preventDefault() }
   else if (e.key === 'Enter') { e.preventDefault(); const it = hits.value[pickAt.value]; if (it) choose(it) }
@@ -500,7 +504,7 @@ function memberBlur() {
   if (!memberMsg.value) void findMember(undefined, true)
 }
 function memberKey(e: KeyboardEvent) {
-  if (e.isComposing || f.no || creatingMember.value) return
+  if (imeKey(e) || f.no || creatingMember.value) return
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !memberHits.value.length) return
   if (e.key === 'ArrowDown') { memberAt.value = Math.min(memberAt.value + 1, memberHits.value.length - 1); e.preventDefault() }
   else if (e.key === 'ArrowUp') { memberAt.value = Math.max(memberAt.value - 1, 0); e.preventDefault() }
@@ -964,7 +968,7 @@ function addrKey(e: KeyboardEvent) {
     e.preventDefault()
     const n = rows.value.length
     hover(e.key === 'ArrowDown' ? (hintAt.value + 1) % n : (hintAt.value - 1 + n) % n)
-  } else if (e.key === 'Enter' && hintAt.value >= 0 && !e.isComposing) {
+  } else if (e.key === 'Enter' && hintAt.value >= 0 && !imeKey(e)) {
     e.preventDefault()
     const r = rows.value[hintAt.value]
     if (r) pickRow(r)
@@ -1714,20 +1718,7 @@ async function placeNew(): Promise<void> {
     const r = await post<{ order: Order; member: StoreMember; access_token: string; credit_note?: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
-    // the balance paid of it: the number's balance as looked up is old (review 21f1e0c F01-7)
-    if (r.order.credit_paid) forgetBalances()
-    tellPasted()
-    void loadStaffMemory() // what was written just now is a tap away next time
-    if (adjust.value) approval.value = ''
-    const text = message(r.order, r.access_token)
-    const pic = placedPicture(r.order, r.access_token)
-    pic.catch(() => {}) // a picture that cannot be drawn: the words are copied
-    done.value = { order: r.order, token: r.access_token, text, title: doneTitle(r.order), pic,
-      note: r.credit_note === 'CREDIT_NO_CONSENT' ? t('bf.mo.no_consent') : '' }
-    // copied at once: the picture with its QR code, else the words as before
-    // (a browser that copies a picture only inside a click); 复制告诉客户 copies it again
-    if (await copyPicture(pic, '', false).catch(() => null)) flash(t('vo.pic.copied_qr'))
-    else if (await copy(text)) flash(t('vo.copied'))
+    await placedNew(r)
   } catch (e) {
     if (forceAgain(e)) return placeNew()
     if (e instanceof ApiError && (e.code === 'CREDIT_CHANGED' || e.code === 'CREDIT_NONE')) {
@@ -1737,6 +1728,30 @@ async function placeNew(): Promise<void> {
     } else if (e instanceof ApiError && /^(CREDIT_|OTP_)/.test(e.code)) error.value = creditErr(e)
     else error.value = errText(e)
   }
+}
+// The order is saved: nothing after that may read as "not placed", or the next tap on 确认下单 places it a second
+// time under a new key (review R11 F02-10). The words, the picture and the copy each fail on their own; the panel
+// with the order's number always shows.
+const quiet = <T>(f: () => T, or: T): T => { try { return f() } catch (e) { console.error(e); return or } }
+async function placedNew(r: { order: Order; access_token: string; credit_note?: string }): Promise<void> {
+  quiet(() => {
+    // the balance paid of it: the number's balance as looked up is old (review 21f1e0c F01-7)
+    if (r.order.credit_paid) forgetBalances()
+    tellPasted()
+    void loadStaffMemory() // what was written just now is a tap away next time
+  }, undefined)
+  if (adjust.value) approval.value = ''
+  const text = quiet(() => message(r.order, r.access_token), r.order.public_no)
+  const pic = quiet<Promise<Blob> | undefined>(() => placedPicture(r.order, r.access_token), undefined)
+  pic?.catch(() => {}) // a picture that cannot be drawn: the words are copied
+  done.value = { order: r.order, token: r.access_token, text, title: quiet(() => doneTitle(r.order), r.order.public_no), pic,
+    note: r.credit_note === 'CREDIT_NO_CONSENT' ? t('bf.mo.no_consent') : '' }
+  // copied at once: the picture with its QR code, else the words as before
+  // (a browser that copies a picture only inside a click); 复制告诉客户 copies it again
+  try {
+    if (pic && await copyPicture(pic, '', false).catch(() => null)) flash(t('vo.pic.copied_qr'))
+    else if (await copy(text)) flash(t('vo.copied'))
+  } catch (e) { console.error(e) }
 }
 // something just sold out by its stock: sold anyway, asked once
 function forceAgain(e: unknown): boolean {
@@ -1752,13 +1767,14 @@ async function placeAddon(): Promise<void> {
     const r = await post<{ order: Order; seq: number; access_token: string }>(`/merchant/orders/${appendId}/append`,
       body, { 'Idempotency-Key': addonKeys.for(body) })
     addonKeys.done()
-    const text = addonMessage(r.order, r.seq, r.access_token)
+    // saved: what follows fails on its own, never as "not added" (review R11 F02-10)
+    const text = quiet(() => addonMessage(r.order, r.seq, r.access_token), r.order.public_no)
     doneSeq.value = r.seq
     done.value = { order: r.order, token: r.access_token, text }
     target.value = r.order
     // the dishes are on the order now, shown with it above
     lines.value = []; aq.value = null; roundTags.value = []
-    await copy(text)
+    await copy(text).catch(() => false)
   } catch (e) {
     if (forceAgain(e)) return placeAddon()
     error.value = addonErr(e)
@@ -1803,9 +1819,25 @@ function next() {
   quote.value = null; quoteError.value = ''; error.value = ''
   void nextTick(() => memberInput.value?.focus())
 }
-function onKey(e: KeyboardEvent) { if (done.value && e.key === 'Enter') { e.preventDefault(); if (appendId) router.push('/merchant/orders'); else next() } }
+// Enter goes on from the placed order, once it has been on the screen a moment: the Enter that confirmed 确认下单,
+// held down or pressed twice, arrived right after the order was placed and cleared it before anyone saw its number
+// (review R11 F02-8)
+const DONE_QUIET = 400
+const doneEnter = ref(false)
+let doneTimer: ReturnType<typeof setTimeout> | undefined
+watch(done, d => {
+  clearTimeout(doneTimer)
+  doneEnter.value = false
+  if (d) doneTimer = setTimeout(() => { doneEnter.value = true }, DONE_QUIET)
+})
+function onKey(e: KeyboardEvent) {
+  if (!done.value || e.key !== 'Enter') return
+  e.preventDefault()
+  if (e.repeat || imeKey(e) || !doneEnter.value) return
+  if (appendId) router.push('/merchant/orders'); else next()
+}
 onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(doneTimer) })
 
 </script>
 
@@ -1944,7 +1976,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <NoteMemoryChips v-model="l.note" manage :mine="lineMine(l)" :max="noteMax(l.item)" data-testid="mo-item-mem" @manage="openMem(l.item)" />
                     <input :id="'mo-item-note-' + l.key" v-model="l.note" class="note-in" autocomplete="off" :placeholder="notePlaceholder(itemNote(l.item))" :maxlength="noteMax(l.item)"
                       :aria-describedby="'mo-item-note-hint-' + l.key"
-                      data-testid="mo-note-in" @keydown.enter.prevent="noteEnter(l)" />
+                      data-testid="mo-note-in" @keydown.enter="noteEnter(l, $event)" />
                   </div>
                   <div class="line-actions">
                     <button type="button" class="btn small" data-testid="mo-copy-line" @click="copyLine(l)">
@@ -2406,7 +2438,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </dialog>
     <div v-else-if="done" class="sheet-mask center">
       <!-- only the title, what the customer is told, and two buttons (brian 2026-12-20) -->
-      <div class="modal" data-testid="mo-done">
+      <div class="modal" data-testid="mo-done" :data-enter="doneEnter ? 'on' : 'wait'">
         <h2>{{ done.title }}</h2>
         <div v-if="done.note" class="banner warn small" data-testid="mo-done-note">{{ done.note }}</div>
         <!-- the link carries on after its label rather than starting a line of its own -->

@@ -3,7 +3,7 @@
 // §4.6, mockup 06): the customer's failed deliveries on their side, by phone
 // or member. Tapped, it lists them; only a hint, nothing is stopped. The
 // customer never sees it.
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { get } from '../api'
 import { money, reasonText, t, whenText } from '../i18n'
 import { codeText } from '../deliveryFail'
@@ -11,18 +11,32 @@ import type { FailRecord } from '../types'
 
 const props = defineProps<{ record?: FailRecord | null; orderId?: number; tz?: string }>()
 const open = ref(false)
-const lines = ref<FailRecord['orders'] | null>(null)
+// read for the order when the record itself does not bring its lines
+const read = ref<FailRecord['orders'] | null>(null)
 const error = ref('')
+// the record's own lines when it has them: always this customer's (review R11 F17-9)
+const lines = computed(() => props.record?.orders ?? read.value)
 
-async function toggle() {
-  open.value = !open.value
-  if (!open.value || lines.value) return
-  if (props.record?.orders) { lines.value = props.record.orders; return }
-  if (!props.orderId) return
+let turn = 0
+async function load() {
+  if (props.record?.orders || !props.orderId) return
+  const n = ++turn
   error.value = ''
-  try { lines.value = (await get<FailRecord>(`/merchant/orders/${props.orderId}/fail-record`)).orders ?? [] }
-  catch (e) { error.value = (e as Error).message }
+  try {
+    const r = await get<FailRecord>(`/merchant/orders/${props.orderId}/fail-record`)
+    if (n === turn) read.value = r.orders ?? []
+  } catch (e) { if (n === turn) error.value = (e as Error).message }
 }
+function toggle() {
+  open.value = !open.value
+  if (open.value && !lines.value) void load()
+}
+// another order, or another count for the same one: what was read is no longer its list
+watch(() => [props.orderId, props.record?.n], () => {
+  turn++
+  read.value = null; error.value = ''
+  if (open.value) void load()
+})
 </script>
 
 <template>
@@ -36,6 +50,7 @@ async function toggle() {
         <b>{{ l.public_no }}</b> · {{ whenText(l.created_at, tz) }} · {{ l.close_reason ? reasonText(l.close_reason) : codeText(l.code, l.reason) }}
         <template v-if="l.kept"> · {{ t('sb.d.record_kept', { s: money(l.kept, l.currency) }) }}</template>
         <i class="tag" :class="l.closed ? '' : 'warn'">{{ t(l.closed ? 'sb.d.record_closed' : 'sb.d.record_open') }}</i></span>
+      <span v-if="lines && record.n > lines.length" class="small muted" data-testid="fail-record-more">{{ t('sb.d.record_more', { n: lines.length }) }}</span>
       <span class="small muted">{{ t('sb.d.record_hint') }}</span>
     </span>
   </span>

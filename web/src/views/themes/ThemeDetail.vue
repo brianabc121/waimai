@@ -7,7 +7,7 @@
 // link to look at it on a phone, and "Use this template": it is kept as the
 // way in's draft and opens in the editor; guests see nothing new until the
 // owner publishes there.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import { t } from '../../i18n'
@@ -60,6 +60,10 @@ onMounted(async () => {
     channel.value = ways.value.includes(want) ? want : ways.value[0] ?? 'delivery'
     start()
   } catch (e) { error.value = themeErr(e) }
+  // after the watcher of the first way in has run: marked loaded at once, it
+  // took that first pick for a change and started the preview a second time
+  // (review 21f1e0c F16-5)
+  await nextTick()
   loaded.value = true
 })
 
@@ -88,10 +92,18 @@ function own(l: ThemeLook): ThemeLook {
   if (c.tokens && !Object.keys(c.tokens).length) delete c.tokens
   return c
 }
+// asked counts the previews asked for: an answer that comes after another
+// way in was picked is that way's page, not the one picked now (F16-3)
+let asked = 0
 async function openPreview() {
+  const mine = ++asked
   preview.value = null
+  error.value = ''
   if (!look.value || !kindOK.value) return
-  try { preview.value = await post<ThemePreview>(`${base()}/preview${brandQ}`, own(look.value)) } catch (e) { error.value = themeErr(e) }
+  try {
+    const p = await post<ThemePreview>(`${base()}/preview${brandQ}`, own(look.value))
+    if (mine === asked) preview.value = p
+  } catch (e) { if (mine === asked) error.value = themeErr(e) }
 }
 // another scheme starts from its own colours (as in the editor)
 function pickPreset(key: string) {
@@ -132,6 +144,7 @@ const fitNames = computed(() => (def.value?.fit ?? []).map(b => t('su.t.' + b)))
 const qr = ref<ThemePreview | null>(null)
 async function openQr() {
   if (!look.value) return
+  error.value = ''
   try { qr.value = await post<ThemePreview>(`${base()}/preview${brandQ}`, own(look.value)) } catch (e) { error.value = themeErr(e) }
 }
 // what guests see on this way in, by name
@@ -181,6 +194,7 @@ const back = computed(() => ({ path: '/merchant/templates', query: { tab: 'marke
     <div v-if="error" class="banner bad" style="margin:12px 0">{{ error }}</div>
     <p v-if="loaded && !def" class="banner" data-test="gone">{{ t('tm.dt.gone') }}</p>
     <p v-else-if="loaded && !ways.length" class="banner" data-test="no-way">{{ t('tm.dt.no_way') }}</p>
+    <p v-else-if="loaded && !ct && !error" class="banner" data-test="no-channel">{{ t('tm.ed.no_channel', { channel: t('ch.' + channel) }) }}</p>
 
     <div v-if="def && look" class="tdt-body">
       <div class="tdt-stage">

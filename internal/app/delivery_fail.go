@@ -405,16 +405,23 @@ func failRecords(ctx context.Context, q Querier, orders []*Order) error {
 	return nil
 }
 
-// failRecordOf lists the failed deliveries of a customer by member or phone.
+// failRecordLines is how many of a customer's failed deliveries a list shows.
+const failRecordLines = 20
+
+// failRecordOf lists the failed deliveries of a customer by member or phone:
+// the newest failRecordLines of them, and how many there are in all (the
+// number the order's card shows, failRecords; it was the length of the
+// list, 20 of 23: review 21f1e0c B37-13).
 func failRecordOf(ctx context.Context, q Querier, merchantID, memberID int64, phone string, except int64) (*FailRecord, error) {
-	// why: the rider's, else the courier's that brought it back (§4.5)
-	rows, err := q.Query(ctx, `SELECT o.public_no, o.created_at, COALESCE(NULLIF(t.fail_code, ''), j.fail_code, ''),
-			COALESCE(NULLIF(t.fail_reason, ''), j.note, ''),
+	// why: as the failure itself was written down (delivery_fails, the last
+	// of the order's). The rider's task forgets it when the order is sent
+	// again, so a delivery that failed and then arrived had no reason here
+	// (B37-12).
+	rows, err := q.Query(ctx, `SELECT o.public_no, o.created_at, COALESCE(f.code, ''), COALESCE(f.words, ''),
 			o.acceptance_status = 'cancelled', COALESCE(o.close_reason, ''), o.fail_kept, o.currency
-		FROM orders o LEFT JOIN delivery_tasks t ON t.order_id = o.id
-			LEFT JOIN LATERAL (SELECT x.fail_code, x.note FROM courier_jobs x WHERE x.order_id = o.id AND x.status = 'failed'
-				ORDER BY x.id DESC LIMIT 1) j ON true
-		WHERE `+failMine+` ORDER BY o.created_at DESC LIMIT 20`, merchantID, memberID, phone, except)
+		FROM orders o LEFT JOIN LATERAL (SELECT x.code, x.words FROM delivery_fails x WHERE x.order_id = o.id
+				ORDER BY x.id DESC LIMIT 1) f ON true
+		WHERE `+failMine+` ORDER BY o.created_at DESC, o.id DESC LIMIT `+strconv.Itoa(failRecordLines), merchantID, memberID, phone, except)
 	if err != nil {
 		return nil, err
 	}
@@ -425,7 +432,13 @@ func failRecordOf(ctx context.Context, q Querier, merchantID, memberID int64, ph
 	if err != nil {
 		return nil, err
 	}
-	return &FailRecord{N: len(lines), Orders: lines}, nil
+	n := len(lines)
+	if n == failRecordLines {
+		if err := q.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+failMine, merchantID, memberID, phone, except).Scan(&n); err != nil {
+			return nil, err
+		}
+	}
+	return &FailRecord{N: n, Orders: lines}, nil
 }
 
 // OrderFailRecord lists the failed deliveries of the customer of an order,

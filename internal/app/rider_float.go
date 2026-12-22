@@ -81,7 +81,9 @@ func errChangeOver(max int64) error {
 // nil, worked out. An order with nothing to take in cash (paid, a delivery
 // platform's) gets none; a rider who holds this order's change already (it
 // came back to them undelivered and goes out with them again) keeps it.
-func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, typed, due *int64, actor Actor) (bool, error) {
+// shown: typed is not typed, it is the change the desk showed as given to
+// the rider the order is taken from (the desk cannot type another for it).
+func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, typed, due *int64, shown bool, actor Actor) (bool, error) {
 	var held bool
 	var orderType string
 	var tender *int64
@@ -108,7 +110,13 @@ func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64,
 		return false, errAmountChanged(expected, now)
 	}
 	if now == 0 {
-		if typed != nil && *typed > 0 {
+		// change typed for an order with nothing to take is a mistake of
+		// the desk's. The change shown as given to the first rider is not:
+		// the order was paid since (the customer's balance), the first
+		// rider's change is back in the drawer and the next gets none. It
+		// was refused too, and with it every order given in the same tap
+		// (review 21f1e0c B34+B35-6).
+		if typed != nil && *typed > 0 && !shown {
 			return false, ErrValidation("an order with nothing to take at the door gets no change")
 		}
 		return false, nil

@@ -4,6 +4,7 @@
 // browser's prompt box: the order it is about, the common reasons to tap, the
 // box, and who will read it. What is in the box is what is saved.
 import { computed, nextTick, onMounted, ref } from 'vue'
+import { imeKey } from '../ime'
 import { isZh, t } from '../i18n'
 import { noteParts, sentNote, toggleUsual } from '../handNote'
 import { REASON_MAX } from '../reasonPicks'
@@ -38,7 +39,7 @@ function send() { if (ready.value) emit('done', reason.value) }
 // Enter sends, as the browser's box did; Shift+Enter is a new line, and the
 // Enter that picks a Chinese word is the input method's
 function enter(e: KeyboardEvent) {
-  if (e.shiftKey || e.isComposing) return
+  if (e.shiftKey || imeKey(e)) return
   e.preventDefault()
   send()
 }

@@ -1192,7 +1192,27 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 	targets := map[int64]*webhookTarget{}
 	back := []int64{}
 	now := time.Now()
+	// what met an error before anything was sent: handed back, held or a
+	// failed try (whyUnsent)
+	unsent := func(d app.DueDelivery, err error, tried, held string) {
+		switch whyUnsent(ctx, err) {
+		case unsentBack:
+			back = append(back, d.ID)
+		case unsentTried:
+			notMade(ctx, a, d, tried)
+		default:
+			if err := a.DeliveryHeld(context.WithoutCancel(ctx), d, held); err != nil {
+				log.Printf("webhooks: delivery %d: %v", d.ID, err)
+			}
+		}
+	}
 	for _, d := range due {
+		// the server is stopping: what is not sent yet goes back as it was
+		// taken, for the next server (review 21f1e0c B34+B35-3)
+		if ctx.Err() != nil {
+			back = append(back, d.ID)
+			continue
+		}
 		t := targets[d.EndpointID]
 		if t == nil {
 			t = &webhookTarget{}
@@ -1208,16 +1228,17 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 		case gone(t.err) || t.err == nil && t.ep.Status != "active":
 			_ = a.DropDelivery(ctx, d.ID, "the address was removed or turned off")
 			continue
-		// what keeps failing counts as a failed try and waits, so that it
-		// does not come back every second ahead of the address's other
-		// deliveries (review a8647ba D-4)
+		// a secret that never opens counts as a failed try and waits, so
+		// that it does not come back every second ahead of the address's
+		// other deliveries (review a8647ba D-4); a database that did not
+		// answer is our own trouble: held a minute, not a try
 		case t.err != nil:
 			log.Printf("webhooks: address %d: %v", d.EndpointID, t.err)
-			notMade(a, d, "the address's signing secret could not be read")
+			unsent(d, t.err, "the address's signing secret could not be read", heldWords("read the address"))
 			continue
 		case t.keyErr != nil && !keyRefused(t.keyErr):
 			log.Printf("webhooks: address %d's key: %v", d.EndpointID, t.keyErr)
-			notMade(a, d, "the key that made the address could not be read")
+			unsent(d, nil, "", heldWords("read the key that made the address"))
 			continue
 		}
 		if why := keyStops(t, d.Event); why != "" {
@@ -1229,7 +1250,7 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 		body, err := sh.body(ctx, d.Event, pii)
 		if err != nil {
 			log.Printf("webhooks: event %d: %v", d.Event.ID, err)
-			notMade(a, d, "the message could not be made")
+			unsent(d, nil, "", heldWords("make the message"))
 			continue
 		}
 		if !w.admit(d.EndpointID, now) {
@@ -1254,9 +1275,43 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
-// notMade writes a delivery that could not be sent as a failed try.
-func notMade(a *app.App, d app.DueDelivery, why string) {
-	if err := a.DeliveryNotMade(context.Background(), d, why); err != nil {
+// unsentWhat is what becomes of a delivery or a callback taken that met an
+// error before anything was sent.
+type unsentWhat int
+
+const (
+	// our own side failed for now (the database did not answer): it waits
+	// a minute and is not a try
+	unsentHeld unsentWhat = iota
+	// the server is stopping: handed back as it was taken
+	unsentBack
+	// the secret never opens: a failed try (review a8647ba D-4)
+	unsentTried
+)
+
+// whyUnsent sorts the error (nil: one of our own reads failed). A fault of
+// our own side is not the address's failure: it was written as a failed
+// try, which made the wait grow and started the days after which a working
+// address is turned off and its owner told to mend it (review 21f1e0c
+// B34+B35-3).
+func whyUnsent(ctx context.Context, err error) unsentWhat {
+	switch {
+	case ctx.Err() != nil:
+		return unsentBack
+	case err != nil && app.SealUnreadable(err):
+		return unsentTried
+	}
+	return unsentHeld
+}
+
+// heldWords is what a held delivery says in the records.
+func heldWords(what string) string {
+	return "not sent yet: our side could not " + what + " for now (tried again in a minute, not counted as a failed try)"
+}
+
+// notMade writes a delivery whose address's secret never opens as a failed try.
+func notMade(ctx context.Context, a *app.App, d app.DueDelivery, why string) {
+	if err := a.DeliveryNotMade(context.WithoutCancel(ctx), d, why); err != nil {
 		log.Printf("webhooks: delivery %d: %v", d.ID, err)
 	}
 }
@@ -1293,7 +1348,24 @@ func (w *WebhookSender) turnPartners(ctx context.Context, wg *sync.WaitGroup) {
 	targets := map[int64]*partnerTarget{}
 	back := []int64{}
 	now := time.Now()
+	unsent := func(d app.DueCallback, err error, tried, held string) {
+		switch whyUnsent(ctx, err) {
+		case unsentBack:
+			back = append(back, d.ID)
+		case unsentTried:
+			callbackNotMade(ctx, a, d, tried)
+		default:
+			if err := a.PartnerCallbackHeld(context.WithoutCancel(ctx), d, held); err != nil {
+				log.Printf("callbacks: %d: %v", d.ID, err)
+			}
+		}
+	}
 	for _, d := range due {
+		// the server is stopping: handed back (review 21f1e0c B34+B35-3)
+		if ctx.Err() != nil {
+			back = append(back, d.ID)
+			continue
+		}
 		t := targets[d.PartnerID]
 		if t == nil {
 			t = &partnerTarget{}
@@ -1307,15 +1379,17 @@ func (w *WebhookSender) turnPartners(ctx context.Context, wg *sync.WaitGroup) {
 			_ = a.DropPartnerCallback(ctx, d.ID, "the partner is paused or turned off, or has no callback address")
 			continue
 		case t.err != nil:
-			// a failed try that waits, not one taken every second (review a8647ba D-4)
+			// a secret that never opens: a failed try that waits, not one
+			// taken every second (review a8647ba D-4); our own database
+			// not answering: held, not a try
 			log.Printf("callbacks: partner %d: %v", d.PartnerID, t.err)
-			callbackNotMade(a, d, "the partner's signing secret could not be read")
+			unsent(d, t.err, "the partner's signing secret could not be read", heldWords("read the partner"))
 			continue
 		}
 		body, err := a.PartnerCallbackMessage(ctx, t.p, d)
 		if err != nil {
 			log.Printf("callbacks: %d: %v", d.ID, err)
-			callbackNotMade(a, d, "the message could not be made")
+			unsent(d, nil, "", heldWords("make the message"))
 			continue
 		}
 		if !w.admit(-d.PartnerID, now) {
@@ -1337,8 +1411,8 @@ func (w *WebhookSender) turnPartners(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
-func callbackNotMade(a *app.App, d app.DueCallback, why string) {
-	if err := a.PartnerCallbackNotMade(context.Background(), d, why); err != nil {
+func callbackNotMade(ctx context.Context, a *app.App, d app.DueCallback, why string) {
+	if err := a.PartnerCallbackNotMade(context.WithoutCancel(ctx), d, why); err != nil {
 		log.Printf("callbacks: %d: %v", d.ID, err)
 	}
 }

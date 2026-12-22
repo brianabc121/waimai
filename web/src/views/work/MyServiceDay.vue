@@ -51,7 +51,9 @@ const left = computed(() => rows.value.filter(r => r.it.svc?.status !== 'done').
   + classes.value.filter(c => Date.now() < new Date(c.ends_at).getTime()).length)
 // the count on the tab: what is still to do today, so only today's list
 // sets it (another day looked at leaves it as it was)
-watch(left, n => { if (!data.value || data.value.day === today.value) emit('count', n) }, { immediate: true })
+// (watched with the day: back on today with the same number another day had, the tab kept the number today had
+// before, review R11 F03-14)
+watch(() => `${left.value}|${data.value?.day ?? ''}`, () => { if (!data.value || data.value.day === today.value) emit('count', left.value) }, { immediate: true })
 const here = (o: Order) => ['arrived', 'in_service', 'to_pay'].includes(o.service?.status ?? '')
 async function act(it: OrderItem, a: 'start' | 'finish') {
   busy.value = it.id; error.value = ''

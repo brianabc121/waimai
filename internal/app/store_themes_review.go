@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	xdraw "golang.org/x/image/draw"
 )
 
 // The platform's side of the store page's templates (docs/STORE_THEME_DESIGN.md
@@ -383,7 +384,12 @@ type themeReportEntry struct {
 	Version string `json:"version"`
 	Quick   bool   `json:"quick"`
 	Pass    bool   `json:"pass"`
-	Runs    []struct {
+	// Only: the run drew only these test stores (--only); Lighthouse false:
+	// it left the quality scores out (--no-lighthouse). Either is a part of
+	// the checks, not a report to review by (review 21f1e0c B39-13).
+	Only       []string `json:"only"`
+	Lighthouse *bool    `json:"lighthouse"`
+	Runs       []struct {
 		Shot     string `json:"shot"`
 		DiffShot string `json:"diffShot"`
 	} `json:"runs"`
@@ -401,12 +407,19 @@ const (
 type ThemeReportSaved struct {
 	Pass  bool `json:"pass"`
 	Shots int  `json:"shots"`
+	// ReviewBack: the version had passed review, and this report's checks
+	// did not all pass: it waits for review again (review 21f1e0c B39-5).
+	ReviewBack bool `json:"review_back,omitempty"`
 }
 
 // AdminThemeReport keeps the automatic checks' report of the build's
 // version of a template (§8.4 step 5): the template's part of
-// theme-report.json, from a full run (not --quick), and its screenshots
-// made small. Uploading again replaces it.
+// theme-report.json, from a full run (not --quick, --only or
+// --no-lighthouse), and its screenshots made small. Uploading again
+// replaces it; a version that had passed review waits for it again when
+// the new report's checks did not all pass (the review was of the report
+// before: the template stays with the stores that have it, and goes on no
+// trial and is listed for nobody until looked over again).
 func (a *App) AdminThemeReport(ctx context.Context, actor AdminActor, key, version string, zipped []byte) (*ThemeReportSaved, error) {
 	d, ok := builtTheme(key)
 	if !ok {
@@ -466,6 +479,10 @@ func (a *App) AdminThemeReport(ctx context.Context, actor AdminActor, key, versi
 	if entry.Quick {
 		return nil, Err(422, "THEME_REPORT_QUICK", "the report is a quick run; review needs the full one")
 	}
+	if len(entry.Only) > 0 || (entry.Lighthouse != nil && !*entry.Lighthouse) {
+		return nil, ErrD(422, "THEME_REPORT_PART", "the report is of a part of the checks; review needs the full run",
+			map[string]any{"only": entry.Only, "lighthouse": entry.Lighthouse == nil || *entry.Lighthouse})
+	}
 	// the template's part, with when it was made and classic's scores to compare with
 	var kept map[string]any
 	if err := json.Unmarshal(part, &kept); err != nil {
@@ -503,10 +520,13 @@ func (a *App) AdminThemeReport(ctx context.Context, actor AdminActor, key, versi
 			shots[p] = small
 		}
 	}
+	back := false
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
-		err := tx.QueryRow(ctx, `UPDATE theme_versions SET report = $3, report_at = now(), report_by = $4
-			WHERE theme = $1 AND version = $2 RETURNING id`, key, version, report, nullID(actor.ID)).Scan(&id)
+		err := tx.QueryRow(ctx, `UPDATE theme_versions v SET report = $3, report_at = now(), report_by = $4,
+				review = CASE WHEN v.review = 'passed' AND NOT $5 THEN 'waiting' ELSE v.review END
+			FROM theme_versions old WHERE v.theme = $1 AND v.version = $2 AND old.id = v.id
+			RETURNING v.id, old.review = 'passed' AND NOT $5`, key, version, report, nullID(actor.ID), entry.Pass).Scan(&id, &back)
 		if isNoRows(err) {
 			return Err(http.StatusConflict, "THEME_NOT_SYNCED", "the server has not recorded this version yet")
 		} else if err != nil {
@@ -520,12 +540,13 @@ func (a *App) AdminThemeReport(ctx context.Context, actor AdminActor, key, versi
 				return err
 			}
 		}
-		return adminAudit(ctx, tx, actor, "theme.report", "theme_version", id, map[string]any{"theme": key, "version": version, "pass": entry.Pass, "shots": len(shots)})
+		return adminAudit(ctx, tx, actor, "theme.report", "theme_version", id, map[string]any{"theme": key, "version": version, "pass": entry.Pass,
+			"shots": len(shots), "review_back": back})
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &ThemeReportSaved{Pass: entry.Pass, Shots: len(shots)}, nil
+	return &ThemeReportSaved{Pass: entry.Pass, Shots: len(shots), ReviewBack: back}, nil
 }
 
 func readZipped(f *zip.File, max int64) ([]byte, error) {
@@ -550,8 +571,13 @@ func readZipped(f *zip.File, max int64) ([]byte, error) {
 	return b, nil
 }
 
-// shotJPEG makes a screenshot small enough to keep: JPEG, no larger than
-// the report's widest page (1440 wide).
+// themeShotWide is how wide a kept screenshot is at most: the report's
+// widest page.
+const themeShotWide = 1440
+
+// shotJPEG makes a screenshot small enough to keep: JPEG, no wider than
+// the report's widest page (a wider one, drawn at twice the size, is made
+// that wide: it was kept as large as it came, review 21f1e0c B39-11).
 func shotJPEG(png []byte) ([]byte, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(png))
 	if err != nil {
@@ -563,6 +589,12 @@ func shotJPEG(png []byte) ([]byte, error) {
 	img, _, err := image.Decode(bytes.NewReader(png))
 	if err != nil {
 		return nil, err
+	}
+	if w := img.Bounds().Dx(); w > themeShotWide {
+		h := max(img.Bounds().Dy()*themeShotWide/w, 1)
+		small := image.NewRGBA(image.Rect(0, 0, themeShotWide, h))
+		xdraw.ApproxBiLinear.Scale(small, small.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+		img = small
 	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: 78}); err != nil {
@@ -709,6 +741,9 @@ func (a *App) AdminTrialTheme(ctx context.Context, actor AdminActor, key string,
 	}
 	var added []int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// run again after a deadlock: the owners are told once (review
+		// 21f1e0c B39-6)
+		added = added[:0]
 		state, err := needPassed(ctx, tx, d)
 		if err != nil {
 			return err
@@ -765,6 +800,13 @@ func (a *App) AdminEndTrial(ctx context.Context, actor AdminActor, key string, b
 		return ErrNotFound
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// one platform change to a template's trial at a time: a store
+		// being added by someone else is seen below (it was not, and the
+		// template went back to new with a store on trial; review 21f1e0c
+		// B39-9)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM themes WHERE key = $1 FOR UPDATE`, key); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM theme_trials WHERE theme = $1 AND branch_id = $2`, key, branchID)
 		if err != nil {
 			return err
@@ -772,8 +814,12 @@ func (a *App) AdminEndTrial(ctx context.Context, actor AdminActor, key string, b
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		if _, err := tx.Exec(ctx, `UPDATE themes SET state = 'new', state_before = 'new', updated_at = now()
-			WHERE key = $1 AND state = 'trial' AND NOT EXISTS (SELECT 1 FROM theme_trials WHERE theme = $1)`, key); err != nil {
+		// the last store off ends the trial; of a blocked template too,
+		// which then comes back as new, not as on trial with no store
+		// (B39-14)
+		if _, err := tx.Exec(ctx, `UPDATE themes SET state = CASE WHEN state = 'trial' THEN 'new' ELSE state END, state_before = 'new', updated_at = now()
+			WHERE key = $1 AND (state = 'trial' OR (state = 'blocked' AND state_before = 'trial'))
+				AND NOT EXISTS (SELECT 1 FROM theme_trials WHERE theme = $1)`, key); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "theme.trial_end", "branch", branchID, map[string]any{"theme": key})

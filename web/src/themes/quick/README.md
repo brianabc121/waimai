@@ -1,4 +1,4 @@
-# 速点（quick）1.0.0
+# 速点（quick）1.0.1
 
 平台自带的模板，给老顾客多、商品多、要快的店：快餐、早餐、小吃档口（`fit`：`quick`）。外卖和扫码点单都能用（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 3 套，效果图 09）。
 
@@ -34,3 +34,7 @@
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes_builtin.go`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：模板自己的文案，12 种语言；“营业中”“必选”“搜索商品”等用平台文案。
 - `screenshot.png`：1200×900 电脑版截图。
+
+## 版本
+
+- 1.0.1（代码审查 21f1e0c 第 5 批，要 SDK 1.2）：“常点”记满以后还会记新点的，每家店各记各的；搜索框里有字时点分类，先清掉搜索再跳过去（原来这个分类没有搜到的商品就没反应）；给订单加单时提示条不再盖住吸顶的栏。

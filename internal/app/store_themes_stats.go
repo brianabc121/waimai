@@ -474,6 +474,9 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 	var blocked []string
 	n := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// run again after a deadlock: each template's stores are told once
+		// (review 21f1e0c B39-6)
+		blocked, n = nil, 0
 		var mine bool
 		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtext('theme_watch'))`).Scan(&mine); err != nil || !mine {
 			return err
@@ -603,10 +606,16 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 }
 
 // themeStores are the stores whose own look or one of whose brands' looks
-// is published with a template.
+// is published with a template that is open to them, or was until it was
+// blocked: listed, or on trial with them. A store whose trial the platform
+// ended shows classic either way and is told nothing (it was told its
+// guests saw its look again; review 21f1e0c B39-7).
 func themeStores(ctx context.Context, q Querier, key string) ([]int64, error) {
 	rows, err := q.Query(ctx, `SELECT DISTINCT st.branch_id FROM store_themes st JOIN branches b ON b.id = st.branch_id
-		WHERE st.published->>'theme' = $1 AND b.deleted_at IS NULL ORDER BY 1`, key)
+			JOIN themes t ON t.key = $1, LATERAL (SELECT CASE WHEN t.state = 'blocked' THEN t.state_before ELSE t.state END AS was) w
+		WHERE st.published->>'theme' = $1 AND b.deleted_at IS NULL
+			AND (w.was = 'listed' OR (w.was = 'trial' AND EXISTS (SELECT 1 FROM theme_trials tt WHERE tt.theme = $1 AND tt.branch_id = st.branch_id)))
+		ORDER BY 1`, key)
 	if err != nil {
 		return nil, err
 	}
@@ -673,8 +682,12 @@ func (a *App) sendThemeAlerts(ctx context.Context) {
 }
 
 func (a *App) themeAlerts(ctx context.Context, where string, limit int, args ...any) ([]ThemeAlert, error) {
+	return a.themeAlertsBy(ctx, where, `at DESC, id DESC`, limit, args...)
+}
+
+func (a *App) themeAlertsBy(ctx context.Context, where, order string, limit int, args ...any) ([]ThemeAlert, error) {
 	rows, err := a.DB.Query(ctx, `SELECT id, theme, version, kind, hour, facts, at, read_at FROM theme_alerts
-		WHERE `+where+fmt.Sprintf(` ORDER BY at DESC, id DESC LIMIT %d`, limit), args...)
+		WHERE `+where+fmt.Sprintf(` ORDER BY %s LIMIT %d`, order, limit), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -693,12 +706,9 @@ func (a *App) themeAlerts(ctx context.Context, where string, limit int, args ...
 // AdminThemeAlerts are the watch's alerts of the last 30 days, the unread
 // first.
 func (a *App) AdminThemeAlerts(ctx context.Context) ([]ThemeAlert, error) {
-	list, err := a.themeAlerts(ctx, `at >= now() - interval '30 days'`, 50)
-	if err != nil {
-		return nil, err
-	}
-	sort.SliceStable(list, func(i, j int) bool { return list[i].ReadAt == nil && list[j].ReadAt != nil })
-	return list, nil
+	// the unread first, before the 50 are cut: an older one not read was
+	// cut away by 50 newer ones (review 21f1e0c B39-12)
+	return a.themeAlertsBy(ctx, `at >= now() - interval '30 days'`, `read_at IS NOT NULL, at DESC, id DESC`, 50)
 }
 
 // ReadThemeAlert marks an alert read (知道了).

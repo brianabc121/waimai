@@ -413,6 +413,34 @@ func (a *App) CheckTheme(ctx context.Context, branchID, brandID int64, channel s
 
 // ---- publishing and the looks published before ----
 
+func errThemeKind() error {
+	return Err(422, "THEME_KIND", "this template is not made for what the store sells")
+}
+
+// needPresetOffered refuses a colour scheme the platform has put away,
+// unless the channel's published look is painted with it already (the
+// stores that use one keep it; nobody picks it anew: it was only left out
+// of the page's list; review 21f1e0c B39-10).
+func needPresetOffered(ctx context.Context, q Querier, branchID, brandID int64, channel string, l ThemeLook) error {
+	d, ok := themeDef(l.Theme)
+	if !ok {
+		return nil
+	}
+	if p, ok := d.preset(l.Preset); !ok || !p.Hidden {
+		return nil
+	}
+	var theme, preset *string
+	err := q.QueryRow(ctx, `SELECT published->>'theme', published->>'preset' FROM store_themes WHERE branch_id=$1 AND brand_id=$2 AND channel=$3`,
+		branchID, brandID, channel).Scan(&theme, &preset)
+	if err != nil && !isNoRows(err) {
+		return err
+	}
+	if theme != nil && preset != nil && *theme == l.Theme && *preset == l.Preset {
+		return nil
+	}
+	return Err(http.StatusConflict, "THEME_PRESET_GONE", "the platform no longer offers this colour scheme")
+}
+
 // themeHistoryKept is how many published looks are kept for each store,
 // brand and channel (§7.4).
 const themeHistoryKept = 20
@@ -431,6 +459,17 @@ func publishLook(ctx context.Context, tx pgx.Tx, branchID, brandID int64, channe
 		return err
 	}
 	d, _ := themeDef(l.Theme)
+	// what the store sells may have changed since the look was saved, or
+	// since the one gone back to was published: a store that now takes
+	// bookings does not get a page with nowhere to book (review 21f1e0c
+	// B39-4; saving a draft checked it, publishing and going back did not)
+	b, err := readBranch(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	if !d.covers(themeKindsOf(b)) {
+		return errThemeKind()
+	}
 	if f := contrastFindings(l.tokens(d)); len(f) > 0 {
 		return themeContrastErr(f)
 	}
@@ -552,7 +591,7 @@ func (a *App) RestoreTheme(ctx context.Context, branchID, brandID int64, channel
 		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, historyID, true)
 	})
 	if err == nil {
-		err = a.translateLook(ctx, branchID)
+		a.translateLookLater(ctx, branchID)
 	}
 	return err
 }

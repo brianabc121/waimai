@@ -1,4 +1,4 @@
-# 超市货架（mart）1.0.0
+# 超市货架（mart）1.0.1
 
 平台自带的模板，给顾客是来“找东西”的店：超市、便利店、生鲜（`fit`：`mart`）。只用于外卖（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 5 套，效果图 11）。
 
@@ -41,3 +41,7 @@
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes_builtin.go`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：模板自己的文案，12 种语言；“搜索商品”“必选”“换分店”等用平台文案。
 - `screenshot.png`：1200×900 电脑版截图。
+
+## 版本
+
+- 1.0.1（代码审查 21f1e0c 第 5 批，要 SDK 1.2）：“常买”记满 24 个以后还会记新买的（原来新的排在最后、马上被挤掉）；每家店各记各的（原来用同一套模板的店共用一份）；给订单加单时提示条不再盖住吸顶的栏。

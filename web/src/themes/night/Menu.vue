@@ -41,8 +41,15 @@ onMounted(() => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
   }, { rootMargin: '-70px 0px -70% 0px' })
-  document.querySelectorAll('.nt-goods .nt-group').forEach(el => seen!.observe(el))
+  watchGroups()
 })
+function watchGroups() {
+  seen?.disconnect()
+  document.querySelectorAll('.nt-goods .nt-group').forEach(el => seen?.observe(el))
+}
+// the sections there are change (delivery to pickup, the store read again):
+// the new ones are watched too, or their chip never lit (review 21f1e0c F15-15)
+watch(() => [hot.value.length > 0, ...catalog.categories.map(c => c.id)].join(), () => nextTick(watchGroups))
 onBeforeUnmount(() => seen?.disconnect())
 watch(current, id => showChip(row.value, row.value?.querySelector<HTMLElement>(`[data-chip="${id}"]`)))
 </script>
@@ -70,13 +77,13 @@ watch(current, id => showChip(row.value, row.value?.querySelector<HTMLElement>(`
 </template>
 
 <style scoped>
-.nt-chips { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 10px 16px; background: var(--hm-bg); }
+.nt-chips { position: sticky; top: var(--hm-top, 0px); z-index: 5; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 10px 16px; background: var(--hm-bg); }
 .nt-chips::-webkit-scrollbar { display: none; }
 .nt-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 38px; padding: 0 16px; border: 1px solid var(--hm-line); border-radius: 999px; background: var(--hm-surface); color: var(--hm-muted); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .nt-chip.on { border-color: var(--hm-accent); color: var(--hm-accent); box-shadow: 0 0 10px color-mix(in srgb, var(--hm-accent) 45%, transparent), inset 0 0 8px color-mix(in srgb, var(--hm-accent) 20%, transparent); font-weight: 700; }
 .nt-chip small { font-size: 12px; }
 .nt-goods { padding: 0 16px; }
-.nt-group { scroll-margin-top: 64px; padding-top: 8px; }
+.nt-group { scroll-margin-top: calc(64px + var(--hm-top, 0px)); padding-top: 8px; }
 .nt-group h2 { margin: 10px 0 10px; font-size: 17px; letter-spacing: .02em; }
 .nt-group h2 small { color: var(--hm-muted); font-size: 13px; font-weight: 500; }
 .nt-list { display: grid; gap: 10px; }

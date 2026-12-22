@@ -51,8 +51,15 @@ onMounted(() => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
   }, { rootMargin: '-80px 0px -65% 0px' })
-  document.querySelectorAll('.tb-goods .tb-group').forEach(el => seen!.observe(el))
+  watchGroups()
 })
+function watchGroups() {
+  seen?.disconnect()
+  document.querySelectorAll('.tb-goods .tb-group').forEach(el => seen?.observe(el))
+}
+// the sections there are change (delivery to pickup, the store read again):
+// the new ones are watched too, or their chip never lit (review 21f1e0c F15-15)
+watch(() => [hot.value.length > 0, ...catalog.categories.map(c => c.id)].join(), () => nextTick(watchGroups))
 onBeforeUnmount(() => seen?.disconnect())
 watch(current, id => showChip(nav.value, nav.value?.querySelector<HTMLElement>(`[data-nav="${id}"]`)))
 </script>

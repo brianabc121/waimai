@@ -1,4 +1,4 @@
-# 入门模板（starter）0.1.0
+# 入门模板（starter）0.2.1
 
 写新模板从这里开始：`make theme-new KEY=xxx NAME=名字` 把这个文件夹抄一份成 `web/src/themes/xxx/`，改好 `theme.json` 里的 `key`、`name`、版本。它不是给店主选的模板（`builtin: false`，平台的模板清单里没有它），只是一张最小的、能过 `make theme-check` 的店铺页。
 
@@ -35,3 +35,7 @@
 2. 文案写进 `strings.json`（键改成自己的前缀），代码里不写中文或英文。
 3. 金额只用 `HmMoney` 显示，不自己加减（规矩 R3）。
 4. 跑 `make theme-check THEME=xxx`，全过了再提交。规矩见 [STORE_THEME_API.md](../../../../docs/STORE_THEME_API.md)。
+
+## 版本
+
+- 0.2.1（代码审查 21f1e0c 第 5 批）：商品区块声明了 `section` 属性（原来没声明，页面上多出一个 `section="[object Object]"`；`make theme-new` 抄的就是这份）；吸顶的分类栏用 `top: var(--hm-top, 0px)`，加单提示条出现时让开它。

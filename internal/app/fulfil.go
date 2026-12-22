@@ -1193,7 +1193,7 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		}
 		// the change of this delivery (PS8): the one who failed hands theirs
 		// in with what they hold; the same rider keeps it
-		if _, err := giveChangeTx(ctx, tx, o, riderID, nil, nil, actor); err != nil {
+		if _, err := giveChangeTx(ctx, tx, o, riderID, nil, nil, false, actor); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.redeliver",

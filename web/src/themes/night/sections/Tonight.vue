@@ -6,16 +6,13 @@
 // sticker. Tapping it opens every offer.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, showDeals, t, useCart, useDeals, useStore, type PageSection } from '@hm/theme'
-import { clock, running, storeSeconds, within } from '../clock'
+import { clock, running, storeSeconds, tonightDeal, within } from '../clock'
 
 const props = defineProps<{ section: PageSection }>()
 const deals = useDeals()
 const cart = useCart()
 const store = useStore()
-const deal = computed(() => {
-  const all = deals.orderDeals
-  return all.find(d => d.daily && d.liveNow) ?? all.find(d => d.daily) ?? all.find(d => d.liveNow) ?? null
-})
+const deal = computed(() => tonightDeal(deals.orderDeals))
 const sticker = computed(() => String(props.section.settings.sticker || '') || t('night.sticker'))
 const now = ref(storeSeconds(store.value.timezone))
 let tick = 0
