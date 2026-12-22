@@ -7,9 +7,10 @@ test:
 
 # 金额验算（docs/PRICING_CHECK.md）：凡是改动商品价格、订单金额都必须跑通。
 # 需要 TEST_DATABASE_URL；app 包要整包跑，最后的重放验算会检查前面所有测试建的订单。
+# app 整包在慢的机器上超过 go test 默认的 10 分钟会被掐断（不是测试失败），所以给 40 分钟；CI 是 25 分钟。
 pricing-check:
 	go test -count=1 -v -run 'TestPricingCheck|TestPriceMatchesLegacy|TestItemDiscount|TestShare|TestPlatformPrice|TestPlatformCommission|TestFreight' ./internal/pricing/
-	go test -count=1 -p 1 ./internal/app/
+	go test -count=1 -p 1 -timeout 40m ./internal/app/
 	cd web && node --test tests/dishpromo.test.mjs tests/hqprice.test.mjs tests/changesplit.test.mjs
 
 # 余额验算（docs/BALANCE_CHECK.md）：凡是改动店铺余额、储值、平台余额、账本都必须跑通。
