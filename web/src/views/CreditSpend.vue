@@ -75,9 +75,23 @@ async function go() {
       forgetBalances()
       s.expect = now
       s.error = now > 0 ? t('bf.cs.changed', { s: money(now, props.order.currency) }) : t('sc.err.CREDIT_NONE')
-    } else s.error = creditErr(e)
+    } else {
+      // the server wants the customer's number: the box to write it in is
+      // shown. With a pay code or the standing OK there was only the red
+      // line, and nowhere to write the number (review 21f1e0c F01-6).
+      if (e instanceof ApiError && e.code === 'CREDIT_PHONE' && !props.guest) s.needPhone = true
+      if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
+      else s.error = creditErr(e)
+    }
   }
   s.busy = false
+}
+// Enter in the number's box: a code is texted only where a code is the way
+// picked. With a pay code or the standing OK it texted the customer a code
+// nobody asked for (F01-5); there it confirms, once there is enough to.
+function onEnter() {
+  if (s.how === 'code') void send()
+  else if (ready.value && !s.busy) void go()
 }
 </script>
 
@@ -95,7 +109,7 @@ async function go() {
     <div v-if="guest" class="small" data-testid="credit-spend-guest">{{ t('bf.d.guest', { phone: guest.phone }) }}</div>
     <div v-if="s.expect > 0" class="cs-amt" data-testid="credit-spend-amount">{{ t('bf.cs.amount', { s: money(s.expect, order.currency) }) }}</div>
     <div v-if="s.needPhone" class="pfield"><span>{{ t('sc.r.phone') }}</span>
-      <PhoneInput ref="phoneBox" v-model="s.phone" use="sms" required :country="storeCountry()" :label="t('sc.r.phone')" testid="credit-spend-phone" @enter="send" /></div>
+      <PhoneInput ref="phoneBox" v-model="s.phone" use="sms" required :country="storeCountry()" :label="t('sc.r.phone')" testid="credit-spend-phone" @enter="onEnter" /></div>
     <template v-if="s.how === 'pay'">
       <label class="field"><span>{{ t('bf.how.pay_ph') }}</span><input v-model="s.pay" inputmode="numeric" maxlength="6" autocomplete="off" data-testid="credit-spend-paycode" /></label>
       <div class="small muted">{{ t('bf.how.pay_hint') }}</div>

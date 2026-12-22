@@ -66,13 +66,13 @@ watch(current, id => showChip(row.value, row.value?.querySelector<HTMLElement>(`
 
 <style scoped>
 .mt-all-goods { margin-top: 10px; background: var(--hm-surface); }
-.mt-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 8px 12px; background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); }
+.mt-tabs { position: sticky; top: var(--hm-top, 0px); z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 8px 12px; background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); }
 .mt-tabs::-webkit-scrollbar { display: none; }
 .mt-tabs button { flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--hm-bg); color: var(--hm-ink); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .mt-tabs button.on { background: var(--hm-brand); color: var(--hm-on-brand); font-weight: 600; }
 .mt-tabs small { font-size: 12px; }
 .mt-goods { padding: 0 12px 12px; }
-.mt-goods section { scroll-margin-top: 56px; }
+.mt-goods section { scroll-margin-top: calc(56px + var(--hm-top, 0px)); }
 .mt-goods h2 { margin: 16px 4px 10px; font-size: 16px; }
 .mt-goods h2 small { font-size: 12px; font-weight: 400; color: var(--hm-muted); }
 .mt-empty { color: var(--hm-muted); text-align: center; padding: 48px 16px; }

@@ -102,7 +102,7 @@ const canOrder = computed(() => sh.canOrder.value)
 @media (max-width: 767.98px) { .hm-cart.bottombar.cartbar { bottom: var(--tabbar-h); } }
 .bag { position: relative; flex: none; width: 48px; height: 48px; border: 0; border-radius: 12px; background: var(--soft-red); color: var(--red); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .bag.empty { background: #f1ece4; color: #b5a998; }
-.bag .n { position: absolute; top: -7px; inset-inline-end: -9px; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--red); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; border: 2px solid #fff; box-sizing: content-box; }
+.bag .n { position: absolute; top: -7px; inset-inline-end: -9px; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--red); color: var(--on-red, #fff); font-size: 12px; font-weight: 700; line-height: 20px; border: 2px solid #fff; box-sizing: content-box; }
 .sums { flex: 1; min-width: 0; cursor: pointer; }
 .line1 { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
 .amt { font-size: 20px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -111,7 +111,7 @@ const canOrder = computed(() => sh.canOrder.value)
 .hint { color: var(--muted); font-size: 12px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
 .hint .bad { color: var(--bad); }
 .go { flex: none; height: 46px; min-width: 88px; padding: 0 16px; border: 0; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; }
-.btn.go { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.go { background: var(--red); border-color: var(--red); color: var(--on-red, #fff); }
 .btn.go:disabled { background: #d9cfc3; border-color: #d9cfc3; color: #fff; opacity: 1; }
 .go.must { background: var(--gold); color: var(--red-deep); }
 
@@ -124,7 +124,7 @@ const canOrder = computed(() => sh.canOrder.value)
 .hm-side .now { font-size: 24px; font-variant-numeric: tabular-nums; }
 .hm-side .was { font-size: 13px; }
 .hm-side .got { font-size: 12px; color: var(--red); background: #fbe3dc; border-radius: 8px; padding: 7px 10px; }
-.hm-side .btn.primary { background: var(--red); border-color: var(--red); border-radius: 10px; min-height: 46px; }
-.hm-side .btn.primary:disabled { background: #d9cfc3; border-color: #d9cfc3; opacity: 1; }
+.hm-side .btn.primary { background: var(--red); border-color: var(--red); color: var(--on-red, #fff); border-radius: 10px; min-height: 46px; }
+.hm-side .btn.primary:disabled { background: #d9cfc3; border-color: #d9cfc3; color: #fff; opacity: 1; }
 .hm-side .must { background: var(--gold); border-color: var(--gold); color: var(--red-deep); }
 </style>

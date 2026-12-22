@@ -5,6 +5,7 @@ import { get } from './api'
 import { ownSite, ownSiteRedirect, ownSlug, site, storeURL } from './site'
 import { watchPages } from './seo'
 import { urlLang } from './langs'
+import { movedInApp } from './themes/stats'
 
 export const router = createRouter({
   // a page opened in a language (/th/…) keeps it as the visitor goes on
@@ -202,8 +203,8 @@ export const router = createRouter({
         { path: 'menu', component: () => import('./views/MenuView.vue') },
         { path: 'templates', component: () => import('./views/TemplatesView.vue') },
         // designing one channel's look (docs/STORE_THEME_DESIGN.md §7.3); ?brand= one of the store's brands
-        { path: 'templates/edit/:channel(delivery|qr|ipad)', component: () => import('./views/themes/ThemeEditor.vue'), props: true },
-        { path: 'templates/market/:theme([a-z][a-z0-9_]{1,30})', component: () => import('./views/themes/ThemeDetail.vue'), props: true },
+        { path: 'templates/edit/:channel(delivery|qr|ipad)', component: () => import('./views/themes/ThemeEditor.vue'), meta: { fresh: 'brand' }, props: true },
+        { path: 'templates/market/:theme([a-z][a-z0-9_]{1,30})', component: () => import('./views/themes/ThemeDetail.vue'), meta: { fresh: 'brand' }, props: true },
         { path: 'media', component: () => import('./views/MediaView.vue') },
         { path: 'site-link', component: () => import('./views/SiteLinkView.vue') },
         { path: 'brands', component: () => import('./views/brands/BrandsView.vue') },
@@ -456,6 +457,8 @@ function oldOrderPage(q: LocationQuery) {
 // The platform back office and the developers' page are in Chinese or
 // English only (see i18n.ts).
 router.afterEach(to => { adminScope.value = to.path === '/admin' || to.path.startsWith('/admin/') || to.path === '/developers' })
+// a page left for another: a store's page opened from here on did not start with the tab (themes/stats.ts)
+router.afterEach((to, from) => { if (from.matched.length && to.path !== from.path) movedInApp() })
 // what each page tells search engines
 watchPages(router)
 

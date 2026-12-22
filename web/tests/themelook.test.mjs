@@ -3,7 +3,7 @@
 // docs/STORE_THEME_DESIGN.md §7.3, §7.4).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Steps, cleanLook, fullSections, lookChanges, newSection, sameLook, storeThemeOf, tokensOf } from '../src/views/themes/themeLook.ts'
+import { Steps, cleanLook, fullSections, lookChanges, newSection, sameLook, settingSaid, storeThemeOf, tokensOf, typedHex } from '../src/views/themes/themeLook.ts'
 
 const tk = brand => ({ bg: '#f6f6f4', surface: '#ffffff', ink: '#1f2328', muted: '#636b78', line: '#e5e7eb', brand, on_brand: '#ffffff',
   accent: '#c2410c', radius: 12, font: 'system', density: 'normal' })
@@ -145,4 +145,75 @@ test('what changed in the blocks', () => {
   assert.deepEqual(lookChanges(added, a), [{ kind: 'section', what: 'remove', type: 'hello', id: 'hello-2' }])
   // from the template's start (no blocks saved yet) nothing is said about them
   assert.deepEqual(lookChanges(slook(), a), [])
+})
+
+// ---- review 21f1e0c, batch 5 (F16) ----
+
+test('the look to save is the look the server keeps: words tidied, a font as named, no setting the template dropped', () => {
+  const wordy = { ...classic, fonts: ['system', 'Serif'],
+    settings: [...classic.settings, { id: 'hello', type: 'text', default: '' }, { id: 'story', type: 'textarea', default: '' }],
+    sections: [{ type: 'note', max: 1, settings: [{ id: 'words', type: 'text', default: '' }] }], home: ['note'] }
+  // F16-4: the server cuts the spaces around words; left on, the look never compared equal to the published one
+  const typed = look({ settings: { hello: 'Welcome ', story: ' line one\r\nline two \n' }, sections: [{ id: 'note', type: 'note', off: false, settings: { words: '  hi ' } }] })
+  const kept = cleanLook(wordy, typed)
+  assert.deepEqual(kept.settings, { hello: 'Welcome', story: 'line one\nline two' })
+  assert.equal(kept.sections[0].settings.words, 'hi')
+  const published = look({ settings: { hello: 'Welcome', story: 'line one\nline two' }, sections: [{ id: 'note', type: 'note', off: false, settings: { words: 'hi' } }] })
+  assert.ok(sameLook(kept, cleanLook(wordy, published)))
+  // what is typed stays as typed on the screen
+  assert.equal(typed.settings.hello, 'Welcome ')
+  // F16-16: only colours go to small letters
+  assert.deepEqual(cleanLook(wordy, look({ tokens: { font: 'Serif', brand: '#AA2211' } })).tokens, { brand: '#aa2211', font: 'Serif' })
+  // F16-19: a page setting the template no longer has is left out (the server refuses it)
+  assert.deepEqual(cleanLook(classic, look({ settings: { layout: 'grid', columns: '2' } })).settings, { layout: 'grid' })
+  // nothing picked stays nothing: no default is written in for it
+  assert.deepEqual(cleanLook(classic, look()).settings, {})
+})
+
+test('a colour as typed', () => {
+  // F16-8
+  assert.equal(typedHex('#A02C20'), '#a02c20')
+  assert.equal(typedHex('a02c20'), '#a02c20')
+  assert.equal(typedHex(' #abc '), '#aabbcc')
+  assert.equal(typedHex('ABC'), '#aabbcc')
+  for (const bad of ['', '#a02c2', 'a02c2', '#a02c200', 'red', '#ggg', '#12345g']) assert.equal(typedHex(bad), null, bad)
+})
+
+test('a change that is not yet a step', () => {
+  // F16-2: the editor keeps the look on the screen as a step before it goes back
+  const s = new Steps()
+  const a = look(), b = look({ preset: 'teal' }), c = look({ preset: 'teal', tokens: { radius: 4 } })
+  s.push(a); s.push(b)
+  assert.ok(s.isAt(b))
+  assert.ok(!s.isAt(c))
+  s.push(c)
+  assert.deepEqual(s.undo(), b) // one step back, not two
+  assert.deepEqual(s.redo(), c) // and the change can be had again
+})
+
+test('a setting’s change in the history, by the kind of setting', () => {
+  // F16-15: a switch read "true", goods "12,15,18", words in full
+  assert.deepEqual(settingSaid('toggle', true), { as: 'on' })
+  assert.deepEqual(settingSaid('toggle', false), { as: 'off' })
+  assert.deepEqual(settingSaid('items', [12, 15, 18]), { as: 'goods', n: 3 })
+  assert.deepEqual(settingSaid('items', []), { as: 'goods', n: 0 })
+  assert.deepEqual(settingSaid('category', 7), { as: 'picked' })
+  assert.deepEqual(settingSaid('media', 0), { as: 'unpicked' })
+  assert.deepEqual(settingSaid('number', 6), { as: 'number', n: 6 })
+  assert.deepEqual(settingSaid('select', 'grid'), { as: 'option', value: 'grid' })
+  assert.deepEqual(settingSaid('text', '  '), { as: 'own_words' })
+  assert.deepEqual(settingSaid('text', 'Welcome'), { as: 'words', text: 'Welcome' })
+  assert.deepEqual(settingSaid('textarea', 'one two three four\nfive six seven'), { as: 'words', text: 'one two three four f…' })
+  assert.deepEqual(settingSaid('textarea', '欢迎光临本店今天全场商品八折优惠先到先得卖完为止'), { as: 'words', text: '欢迎光临本店今天全场商品八折优惠先到先得…' })
+  // a template the page does not know: the value says what it is
+  assert.deepEqual(settingSaid(undefined, true), { as: 'on' })
+  assert.deepEqual(settingSaid(undefined, [1, 2]), { as: 'goods', n: 2 })
+  assert.deepEqual(settingSaid(undefined, 3), { as: 'number', n: 3 })
+  assert.deepEqual(settingSaid(undefined, 'grid'), { as: 'option', value: 'grid' })
+  // the raw value comes with the change
+  assert.deepEqual(lookChanges(look(), look({ settings: { on: true, picks: [12, 15] } })),
+    [{ kind: 'setting', id: 'on', value: true }, { kind: 'setting', id: 'picks', value: [12, 15] }])
+  // only the version went up: said, not "no changes"
+  assert.deepEqual(lookChanges(look({ version: '1.0.0' }), look({ version: '1.0.1' })), [{ kind: 'version', version: '1.0.1' }])
+  assert.deepEqual(lookChanges(look({ version: '1.0.0' }), look({ version: '1.0.1', preset: 'teal' })), [{ kind: 'preset', preset: 'teal' }])
 })

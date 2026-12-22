@@ -3,6 +3,7 @@ import { extend, intlTag, t } from './i18n'
 import { fixZawgyi, notice } from './zawgyi'
 import { askViewReason, viewParams, withParams } from './viewReason'
 import './gifts'
+import { heard } from './serverClock'
 
 extend({
   // refusals added in review 5b80f72 batch 8, said in the page's language
@@ -61,6 +62,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   } catch {
     throw new ApiError(0, 'NETWORK', 'network error')
   }
+  // what time the server has (serverClock.ts)
+  heard(res.headers.get('Date'), res.headers.get('Age'))
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const e = data?.error ?? {}
@@ -86,6 +89,23 @@ function limitText(e: { code?: string; details?: any }): string | undefined {
   if (e.code !== 'ITEM_LIMIT' || !e.details) return undefined
   const d = e.details
   return t(d.kind === 'day' ? 'lim.day' : 'lim.order', { name: d.name ?? '', n: d.limit ?? 0, left: d.left ?? 0 })
+}
+
+// lastWord sends a write as the page is closed or put away (keepalive: it
+// still goes out when the page is gone). For a save the page would have made
+// a moment later anyway; it fails as api() does.
+export async function lastWord(method: 'POST' | 'PUT', path: string, body: unknown = {}): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch('/api/v1' + path, { method, credentials: 'same-origin', keepalive: true,
+      headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'X-Active': active(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) })
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'network error')
+  }
+  if (res.ok) return
+  const e = (await res.json().catch(() => null))?.error ?? {}
+  throw new ApiError(res.status, e.code ?? 'UNKNOWN', limitText(e) ?? e.message ?? res.statusText, e.details)
 }
 
 export const get = <T = any>(path: string) => api<T>('GET', path)

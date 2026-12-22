@@ -9,7 +9,7 @@ package app
 // galleryTheme: the cover across the top, categories that stay in reach
 // and the goods as big pictures (web/src/themes/gallery).
 var galleryTheme = ThemeDef{
-	Key: "gallery", Version: "1.0.1", Name: "大图橱窗", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Key: "gallery", Version: "1.0.2", Name: "大图橱窗", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"tea", "bakery"}, Needs: ThemeNeeds{ItemPhotos: 6}, Fonts: []string{"system", "rounded"},
 	Presets: []ThemePreset{
 		{Key: "milk", Tokens: themeTokens("#fbf7f1", "#ffffff", "#2a211c", "#6b5e54", "#eee4d8", "#b4532a", "#9c4a12", 16, "rounded")},
@@ -35,7 +35,7 @@ var galleryTheme = ThemeDef{
 // customer's usual goods, one good a line with its code and stepper
 // (web/src/themes/quick).
 var quickTheme = ThemeDef{
-	Key: "quick", Version: "1.0.0", Name: "速点", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Key: "quick", Version: "1.0.1", Name: "速点", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"quick"}, Fonts: []string{"system", "condensed"},
 	Presets: []ThemePreset{
 		{Key: "orange", Tokens: themeTokens("#f6f6f4", "#ffffff", "#1f1f1f", "#5c6066", "#e5e5e1", "#c2410c", "#a34a06", 10, "system")},
@@ -52,7 +52,7 @@ var quickTheme = ThemeDef{
 // storyTheme: the brand before the order, a restaurant's own website on a
 // computer (web/src/themes/story).
 var storyTheme = ThemeDef{
-	Key: "story", Version: "1.0.1", Name: "品牌故事", Channels: []string{"delivery"}, Kinds: []string{"goods"},
+	Key: "story", Version: "1.0.2", Name: "品牌故事", Channels: []string{"delivery"}, Kinds: []string{"goods"},
 	Fit: []string{"full", "tea"}, Needs: ThemeNeeds{Media: 1, Intro: true}, Fonts: []string{"serif", "system"},
 	Presets: []ThemePreset{
 		{Key: "forest", Tokens: storyTokens("#f5efe4", "#fffaf2", "#1f2a24", "#5b6359", "#e6dccb", "#1f4d3a", "#fff8ea", "#86561a", 6)},
@@ -89,7 +89,7 @@ var storyTheme = ThemeDef{
 // of categories, shelves of deals and usual buys, goods three a row
 // (web/src/themes/mart).
 var martTheme = ThemeDef{
-	Key: "mart", Version: "1.0.0", Name: "超市货架", Channels: []string{"delivery"}, Kinds: []string{"goods"},
+	Key: "mart", Version: "1.0.1", Name: "超市货架", Channels: []string{"delivery"}, Kinds: []string{"goods"},
 	Fit: []string{"mart"}, Needs: ThemeNeeds{Items: 50}, Fonts: []string{"system", "rounded"},
 	Presets: []ThemePreset{
 		{Key: "green", Tokens: compactTokens("#f3f5f2", "#ffffff", "#1a1f1b", "#59625b", "#e2e8e2", "#15803d", "#c0262d", 12, "system")},
@@ -113,7 +113,7 @@ var martTheme = ThemeDef{
 // nightTheme: dark with neon touches, tonight's offer counting down, the
 // best sellers first (web/src/themes/night).
 var nightTheme = ThemeDef{
-	Key: "night", Version: "1.0.2", Name: "夜宵", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Key: "night", Version: "1.0.3", Name: "夜宵", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"full", "quick"}, Fonts: []string{"system", "condensed"},
 	Presets: []ThemePreset{
 		{Key: "red", Tokens: darkTokens("#121016", "#1e1a24", "#f5f1f7", "#aaa3b5", "#342e3d", "#ff4d6d", "#1a0b10", "#3dd6f5", "system")},
@@ -133,7 +133,7 @@ var nightTheme = ThemeDef{
 // categories down the side, big pictures, this round always open beside
 // them (web/src/themes/tablet).
 var tabletTheme = ThemeDef{
-	Key: "tablet", Version: "1.0.0", Name: "平板点单", Channels: []string{"ipad", "qr"}, Kinds: []string{"goods"},
+	Key: "tablet", Version: "1.0.1", Name: "平板点单", Channels: []string{"ipad", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"full"}, Needs: ThemeNeeds{ItemPhotos: 6}, Fonts: []string{"system", "rounded"},
 	Presets: []ThemePreset{
 		{Key: "wood", Tokens: themeTokens("#f4ede4", "#fffaf3", "#2b1f17", "#6b5a4c", "#e6d9c8", "#7a4a24", "#9a3412", 14, "system")},

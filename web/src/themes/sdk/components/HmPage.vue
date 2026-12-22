@@ -6,7 +6,7 @@
 // tabs on a phone. Keeping them inside the page keeps them in its colours.
 // At a table (the qr and ipad channels) the cart sheet is the round to be
 // sent to the kitchen, and there are no customer's tabs.
-import { computed, defineAsyncComponent, reactive, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { addLine } from '../../../cart'
 import { customer } from '../../../customer'
@@ -22,6 +22,7 @@ import DishDetail from '../../../views/DishDetail.vue'
 import CustomerTabs from '../../../views/me/CustomerTabs.vue'
 import { brandVars } from '../../../theme'
 import { useShell } from '../shell'
+import HmPlatformParts from '../guard'
 import HmTableRound from './HmTableRound.vue'
 
 const AddressSheet = defineAsyncComponent(() => import('../../../views/AddressSheet.vue'))
@@ -65,8 +66,27 @@ const vars = computed(() => {
     else if (typeof v === 'string' && /^[#\w\s(),.%-]+$/.test(v)) out['--hm-' + k.replace(/_/g, '-')] = v
     else if (typeof v === 'number') out['--hm-' + k] = k === 'radius' ? `${v}px` : String(v)
   }
+  out['--hm-top'] = `${barTall.value}px`
   return props.look === 'brand' ? { ...out, ...brandVars(store.value.theme?.tokens?.brand) } : out
 })
+
+// --hm-top is how much of the page's top the platform's own bar takes (the
+// bar of an order being added to, which stays in view; 0px without it): a
+// template's own sticky bars stand under it with top: var(--hm-top, 0px).
+// Both stood at 0 and covered each other (review 21f1e0c F15-17).
+const bar = ref<HTMLElement | null>(null)
+const barTall = ref(0)
+let barSeen: ResizeObserver | null = null
+watch(bar, el => {
+  barSeen?.disconnect(); barSeen = null
+  if (!el) { barTall.value = 0; return }
+  barTall.value = Math.round(el.getBoundingClientRect().height)
+  if (typeof ResizeObserver !== 'undefined') {
+    barSeen = new ResizeObserver(() => { barTall.value = Math.round(el.getBoundingClientRect().height) })
+    barSeen.observe(el)
+  }
+}, { flush: 'post' })
+onBeforeUnmount(() => barSeen?.disconnect())
 
 function exitAppend() { router.replace(`/o/${appendTok}`) }
 
@@ -99,19 +119,21 @@ async function sendReport() {
 </script>
 
 <template>
-  <div :class="{ warm: look === 'warm' }" :style="vars">
-    <div v-if="appendTok" class="addbanner" data-testid="addon-banner">
+  <div class="hm-page" :class="{ warm: look === 'warm', 'hm-brand': look === 'brand', tabbed: !tb }" :style="vars">
+    <div v-if="appendTok" ref="bar" class="addbanner" data-testid="addon-banner">
       <span class="grow">{{ t(appendOrder?.service_type === 'pickup' ? 'ao.c.banner_p' : 'ao.c.banner', { no: appendOrder?.public_no ?? '' }) }}</span>
       <button class="btn small" data-testid="addon-exit" @click="exitAppend">{{ t('ao.c.exit') }}</button>
     </div>
     <slot />
 
+    <!-- the platform's own layers: what breaks in them is not the template's fault -->
+    <HmPlatformParts>
     <AddressSheet v-if="ui.addresses" manage :slug="mapMode ? slug : undefined" :currency="cur" :shop="shopPin" :country="store.branch.country_code" :fields="store.branch.contact_fields" @close="ui.addresses = false" />
 
     <!-- the dish page -->
     <DishDetail v-if="ui.dish" :item="ui.dish" :currency="cur" :can-order="sh.orderable(ui.dish)" :qty="sh.qtyOf(ui.dish.id)"
-      :slug="appendTok ? undefined : slug" :brand="store.brand && !store.brand.is_main ? store.brand.id : undefined" :store="sn(store.branch)"
-      :chat="!appendTok ? `/chat/${store.branch.slug}` : ''"
+      :slug="appendTok || tb ? undefined : slug" :brand="store.brand && !store.brand.is_main ? store.brand.id : undefined" :store="sn(store.branch)"
+      :chat="!appendTok && !tb ? `/chat/${store.branch.slug}` : ''"
       @add="addFromDish" @dec="sh.dec(ui.dish!.id)" @close="ui.dish = null" />
 
     <!-- item options (C04/C05) -->
@@ -188,6 +210,7 @@ async function sendReport() {
     <div v-if="ownSite() && !tb" class="powered" data-testid="powered">{{ t('site.powered') }}</div>
     <div v-if="ui.toast" class="toast">{{ ui.toast }}</div>
     <CustomerTabs v-if="!tb" active="home" class="shoptabbar" />
+    </HmPlatformParts>
   </div>
 </template>
 
@@ -204,17 +227,27 @@ async function sendReport() {
 .carthead p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .carthead .x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #f3eee7; color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0; }
 
+/* A template of its own colours (look="brand"): the platform's parts (the
+   cart bar, the cart beside the goods, the offers) take the colour scheme's
+   main colour where the marketplace's look has its red, gold and paper.
+   They were left with no colour at all there: a white checkout button on a
+   white bar, no count on the basket, sheets with no background (review
+   21f1e0c F15-1). --on-red is what is written on the main colour. */
+.hm-brand { --red: var(--brand); --red-deep: var(--brand-dark); --red-light: var(--brand); --soft-red: var(--brand-soft);
+  --gold: var(--brand-soft); --gold-soft: var(--brand-soft); --paper: var(--hm-surface, #fff); --red-bg: var(--brand);
+  --on-red: var(--hm-on-brand, #fff); }
+
 /* the offers: tickets with a red stub */
 .promosheet { background: var(--paper); max-height: min(80vh, 640px); overflow: hidden; }
-.promosheet .carthead { background: var(--red-bg); color: #fff; border-bottom: 0; border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; }
-.promosheet .carthead h2 { color: #fff; }
-.promosheet .carthead .cnt { color: #fff; background: rgba(255, 255, 255, .2); }
+.promosheet .carthead { background: var(--red-bg); color: var(--on-red, #fff); border-bottom: 0; border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; }
+.promosheet .carthead h2 { color: var(--on-red, #fff); }
+.promosheet .carthead .cnt { color: var(--on-red, #fff); background: rgba(255, 255, 255, .2); }
 .promosheet .carthead p { color: rgba(255, 255, 255, .85); }
 .promosheet .carthead .x { background: rgba(255, 255, 255, .18); color: #fff; }
 .tickets { overflow-y: auto; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 10px; }
 .ticket { position: relative; display: flex; min-height: 84px; background: #fff; border-radius: 12px; box-shadow: 0 1px 6px rgba(59, 31, 20, .08); overflow: hidden; }
-.stub { flex: none; width: 104px; display: grid; place-content: center; justify-items: center; gap: 2px; padding: 8px 6px; text-align: center; color: #fff; background: linear-gradient(150deg, #b8382a, var(--red)); position: relative; }
-.stub.free_delivery { background: linear-gradient(150deg, #d9a43c, #c08a22); }
+.stub { flex: none; width: 104px; display: grid; place-content: center; justify-items: center; gap: 2px; padding: 8px 6px; text-align: center; color: var(--on-red, #fff); background: linear-gradient(150deg, var(--red-light, #b8382a), var(--red)); position: relative; }
+.stub.free_delivery { color: #fff; background: linear-gradient(150deg, #d9a43c, #c08a22); }
 /* the punched edge between the stub and the rule */
 .stub::after { content: ''; position: absolute; top: 6px; bottom: 6px; inset-inline-end: -4px; width: 8px; background: radial-gradient(circle at 4px 5px, #fff 3px, transparent 3.5px) 0 0 / 8px 10px repeat-y; }
 .stub b { font-size: 22px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -232,10 +265,14 @@ async function sendReport() {
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: rgba(0,0,0,.8); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 14px; z-index: 90; }
 
 /* on a phone the customer's navigation lies under the cart bar, and the
-   sheets and the toast stand above both */
+   sheets and the toast stand above both. --tabs is its height in every
+   look (0 at a table, which has none): set on the marketplace's look only,
+   a template of its own colours lost its toast off the screen and had its
+   foot under the cart bar (review 21f1e0c F15-2) */
+.hm-page { --tabs: 0px; }
 .shoptabbar { display: none; }
 @media (max-width: 767.98px) {
-  .warm { --tabs: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .hm-page.tabbed { --tabs: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
   .shoptabbar { display: block; }
   .cartmask { padding-bottom: var(--tabs); }
   .toast { bottom: calc(96px + var(--tabs)); }

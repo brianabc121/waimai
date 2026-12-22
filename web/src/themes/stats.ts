@@ -7,10 +7,23 @@
 // ends (the page left or put away), in one small request the page does not
 // wait for. The platform blocks a template more than 1% of whose opens broke.
 
-export interface ThemeOpen { t: string; v: string; x: boolean; f: boolean; a: boolean; c: boolean; ms: number | null; t0: number }
+// away: the page was not on screen when the open began or when it was drawn
+// (a tab opened behind another): its first screen is not timed
+export interface ThemeOpen { t: string; v: string; x: boolean; f: boolean; a: boolean; c: boolean; ms: number | null; t0: number; away?: boolean }
 
 let current: ThemeOpen | null = null
 let first = true
+// the tab has gone from one page of the app to another
+let moved = false
+
+// movedInApp is told by the router once a page was left for another in this
+// tab: a store's page opened after that did not start with the tab, and its
+// first screen is timed from when it was opened (a guest who looked around
+// the mall for five minutes first had those five minutes counted as the
+// template's first screen; review 21f1e0c F15-7).
+export function movedInApp() { moved = true }
+
+const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
 // what goes to POST /api/v1/theme-beacon for an open
 export function beaconBody(o: ThemeOpen) {
@@ -28,11 +41,11 @@ function send(o: ThemeOpen) {
 }
 
 // openTheme starts an open of a store's page drawn with template t, version
-// v (the one ending before is told). The first open of a tab counts its
+// v (the one ending before is told). The open a tab starts with counts its
 // first screen from the page's start, the others from now.
 export function openTheme(t: string, v: string) {
   endTheme()
-  current = { t, v, x: false, f: false, a: false, c: false, ms: null, t0: first ? 0 : performance.now() }
+  current = { t, v, x: false, f: false, a: false, c: false, ms: null, t0: first && !moved ? 0 : performance.now(), away: hidden() }
   first = false
 }
 
@@ -47,7 +60,11 @@ export function endTheme() {
 export function themeDrawn() {
   const o = current
   if (!o || o.ms != null) return
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (current === o && o.ms == null) o.ms = Math.round(performance.now() - o.t0) }))
+  // drawn behind another tab: the frames below come when it is looked at,
+  // minutes later
+  if (hidden()) o.away = true
+  if (o.away) return
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (current === o && o.ms == null && !o.away) o.ms = Math.round(performance.now() - o.t0) }))
 }
 // it threw (a template other than classic gives way to it too)
 export function themeBroke() { if (current) current.x = true }

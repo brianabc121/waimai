@@ -7,7 +7,7 @@ import { reactive } from 'vue'
 import { ApiError, get } from '../../api'
 import { locale, t } from '../../i18n'
 import type { Channel } from '../../types'
-import { OWNER_TOKENS, type LookChange, type OwnerToken } from './themeLook'
+import { OWNER_TOKENS, settingSaid, type LookChange, type OwnerToken } from './themeLook'
 import './themeStrings'
 
 type Words = Partial<Record<string, string>>
@@ -67,9 +67,14 @@ function platformName(theme: string, preset: string): Words | undefined {
   }
   return w
 }
-// learnPresets keeps the names of the platform's schemes a list brought
-export function learnPresets(list: { key: string; presets: { key: string; name?: Words }[] }[]) {
-  for (const d of list) for (const p of d.presets) if (p.name) platformNames[`${d.key}/${p.key}`] = p.name
+// learnPresets keeps the names of the platform's schemes a list brought,
+// and what kind each of the templates' page settings is (for changeText)
+const settingTypes: Record<string, string> = {}
+export function learnPresets(list: { key: string; presets: { key: string; name?: Words }[]; settings?: { id: string; type: string }[] }[]) {
+  for (const d of list) {
+    for (const p of d.presets) if (p.name) platformNames[`${d.key}/${p.key}`] = p.name
+    for (const s of d.settings ?? []) settingTypes[`${d.key}/${s.id}`] = s.type
+  }
 }
 
 // a setting's name and a choice's, from the template's strings.json
@@ -95,6 +100,19 @@ export function tokenValue(k: OwnerToken, v: string | number): string {
   return String(v)
 }
 
+// a page setting's value in words, by the kind of setting it is (review
+// 21f1e0c F16-15: a switch read "true", goods "12,15,18", words in full)
+function settingValue(theme: string, id: string, v: unknown): string {
+  const said = settingSaid(settingTypes[`${theme}/${id}`], v)
+  switch (said.as) {
+    case 'option': return optionName(theme, id, said.value)
+    case 'on': case 'off': case 'picked': case 'unpicked': case 'own_words': return t('tm.chg.v_' + said.as)
+    case 'goods': return t('tm.chg.v_goods', { n: said.n })
+    case 'number': return String(said.n)
+    case 'words': return said.text
+  }
+}
+
 // changeText says one change of a look (themeLook.lookChanges) in words
 export function changeText(c: LookChange, theme: string): string {
   switch (c.kind) {
@@ -103,7 +121,8 @@ export function changeText(c: LookChange, theme: string): string {
     case 'preset': return t('tm.chg.preset', { name: presetName(theme, c.preset) })
     case 'token': return c.value === null ? t('tm.chg.token_back', { name: t('tm.tok.' + c.token) })
       : t('tm.chg.token', { name: t('tm.tok.' + c.token), value: tokenValue(c.token, c.value) })
-    case 'setting': return t('tm.chg.setting', { name: settingName(theme, c.id), value: optionName(theme, c.id, c.value) })
+    case 'version': return t('tm.chg.version', { version: c.version })
+    case 'setting': return t('tm.chg.setting', { name: settingName(theme, c.id), value: settingValue(theme, c.id, c.value) })
     case 'section': return t('tm.chg.sec_' + c.what, { name: blockName(theme, c.type, c.id) })
     case 'order': return t('tm.chg.order')
   }

@@ -1,7 +1,7 @@
 // Run with: node --test tests/nightclock.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clock, running, within } from '../src/themes/night/clock.ts'
+import { clock, running, tonightDeal, within } from '../src/themes/night/clock.ts'
 
 const night = { from: '18:00', to: '02:00' }
 const at = (h, m = 0) => h * 3600 + m * 60
@@ -29,4 +29,16 @@ test('an offer counts down only while it runs, and no longer than to its end', (
   assert.equal(running(night, at(21, 30), true, -5), null)
   // outside the hours: nothing, live or not
   assert.equal(running(night, at(12), true, null), null)
+})
+
+test("tonight's offer: one with hours that runs first, and none when no offer is on the whole order", () => {
+  // review 21f1e0c F15-20: the table page lists the offers itself when this gives nothing
+  const a = { label: 'a', daily: null, liveNow: true }
+  const b = { label: 'b', daily: night, liveNow: false }
+  const c = { label: 'c', daily: night, liveNow: true }
+  assert.equal(tonightDeal([a, b, c]), c)
+  assert.equal(tonightDeal([a, b]), b)
+  assert.equal(tonightDeal([a]), a)
+  assert.equal(tonightDeal([{ label: 'd', daily: null, liveNow: false }]), null)
+  assert.equal(tonightDeal([]), null)
 })

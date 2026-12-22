@@ -51,7 +51,7 @@ test('the copy itself passes', () => {
 
 test('MB1: the package', () => {
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"key": "bad"', '"key": "other"')))), ['MB1'])
-  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"version": "0.2.0"', '"version": "1.0"')))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace(/"version": "[^"]+"/, '"version": "1.0"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"sdk": "^1.0"', '"sdk": "^2.0"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"default": "2"', '"default": "3"')))), ['MB1'])
   // owner_tokens: only its own channels, only the five the owner may change
@@ -152,27 +152,32 @@ test('MB14: versions', async () => {
     for (const f of ['Home.vue', ...readdirSync(join(dir, 'sections')).map(f => 'sections/' + f)]) edit(f, s => s.replaceAll("t('starter.", "t('bad."))
     git('init', '-q')
     git('add', '.')
-    git('commit', '-q', '-m', 'bad 0.2.0')
+    git('commit', '-q', '-m', 'bad as it is')
+    // starter's version as it is now, and the next one after a fix
+    const v0 = JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')).version
+    const v1 = v0.replace(/\d+$/, n => String(Number(n) + 1))
+    const esc = v => v.replaceAll('.', '\\.')
+    const version = (from, to) => edit('theme.json', s => { assert.ok(s.includes(`"version": "${from}"`), from); return s.replace(`"version": "${from}"`, `"version": "${to}"`) })
     const mb14 = () => checkTheme(dir, { since: 'HEAD' }).found.filter(f => f.rule === 'MB14').map(f => f.text).join('; ')
     assert.equal(mb14(), '')
     edit('Home.vue', s => s + '\n<!-- a change -->\n')
-    assert.match(mb14(), /still version 0\.2\.0/)
-    edit('theme.json', s => s.replace('"version": "0.2.0"', '"version": "0.2.1"'))
+    assert.match(mb14(), new RegExp(`still version ${esc(v0)}`))
+    version(v0, v1)
     assert.equal(mb14(), '')
     // a block taken away: a major version
     edit('theme.json', s => { const m = JSON.parse(s); delete m.sections.banner; return JSON.stringify(m, null, 2) })
     rmSync(join(dir, 'sections/Banner.vue'), { force: true })
     assert.match(mb14(), /section banner.* taken away/)
-    edit('theme.json', s => s.replace('"version": "0.2.1"', '"version": "1.0.0"'))
+    version(v1, '1.0.0')
     assert.equal(mb14(), '')
     // the platform's own: not in its folder
     git('checkout', '-q', '--', '.')
     edit('theme.json', s => s.replace('"builtin": false', '"builtin": true'))
     git('commit', '-q', '-am', 'bad builtin')
-    edit('theme.json', s => s.replace('"version": "0.2.0"', '"version": "1.0.0"'))
+    version(v0, '1.0.0')
     assert.match(mb14(), /new template with a new key/)
-    edit('theme.json', s => s.replace('"version": "1.0.0"', '"version": "0.1.0"'))
-    assert.match(mb14(), /0\.1\.0 is before 0\.2\.0/)
+    version('1.0.0', '0.1.0')
+    assert.match(mb14(), new RegExp(`0\\.1\\.0 is before ${esc(v0)}`))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

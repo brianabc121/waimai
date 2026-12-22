@@ -196,9 +196,9 @@ export const FIXTURES = [
       return store('t12', {
         categories: cats, itemLimits: [{ item_id: a.id, per_order: 2 }, { item_id: b.id, per_day: 1 }],
         itemGifts: [{ item_id: c.id, gift_item_id: cats[2].items[0].id, qty: 1, promotion_id: 7 }],
-        promotions: [...tiers(), promo(5, 'dish_second', '第二件半价', 'Second at half price', { value: 5000, items: [cats[0].items[3].id] }),
-          promo(6, 'dish_limit_order', '每单限购', 'Limit per order', { value: 2, items: [a.id] }),
-          promo(7, 'dish_gift', '买一送一', 'Buy one, get one', { value: 1, items: [c.id], gift: cats[2].items[0].id })],
+        // limits and gifts come as itemLimits and itemGifts only: the store
+        // page never lists them among the offers (review 21f1e0c F15-11)
+        promotions: [...tiers(), promo(5, 'dish_second', '第二件半价', 'Second at half price', { value: 5000, items: [cats[0].items[3].id] })],
       })
     },
   },
@@ -226,7 +226,7 @@ export const FIXTURES = [
         service: { dur_do: 45, dur_wait: 0, dur_do2: 0, buffer_min: 5, online_bookable: true, price_from: false, staff_need: 1, chosen_fee: null,
           level_prices: [], staff_ids: [], room_kinds: [], book_shape: 'slot', where: 'visit' } })
       return store('t16', {
-        branch: { service_modes: ['visit'], business_type: 'salon', name: '测试发型屋', name_en: 'Test Salon',
+        branch: { service_modes: ['visit'], business_type: 'hair', name: '测试发型屋', name_en: 'Test Salon',
           booking_settings: { confirm: false, slot_min: 15, lead_min: 30, ahead_days: 30, change_min: 120, max_future: 3, no_shows: 2, staff_word: '', staff_word_en: '',
             chosen_fee: 5000, gender_pick: false, room_pick: false, notice: '迟到 15 分钟以上算爽约。', remind_off: false, rotation: 'fewest_any', chosen_counts: false,
             minors_parent: false, expired_card: '', comeback_weeks: 0, timed_late: '', home_trip: 30, home_lead_min: 120, class_wait_min: 120, class_late_min: 240, class_deduct: false } },

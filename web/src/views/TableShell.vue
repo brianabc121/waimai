@@ -285,7 +285,9 @@ const api: ShellApi = {
   orderable: it => !it.sold_out, qtyOf, add,
   // the round's lines are not one per item: "−" takes from the first of them
   dec: id => changeQty(round.lines.findIndex(l => l.item_id === id), -1),
-  show: () => {},
+  // the item page, for a good offered at the table (a template's cards and
+  // names were to be tapped and nothing came of it: review 21f1e0c F15-16)
+  show: id => { const it = dineItems.value.get(id); if (it) ui.dish = it },
   promos: computed(() => store.value?.dine_promotions ?? []), livePromos: computed(() => store.value?.dine_promotions ?? []),
   sums, minimum: computed(() => 0), hasUnavailable: hasBad, missing: computed(() => []),
   blocked: computed(() => busy.value || hasBad.value), canOrder: computed(() => true), soon: no, ahead: no,

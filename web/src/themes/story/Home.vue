@@ -93,7 +93,7 @@ const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavio
 
 <style scoped>
 .sy { min-height: 100vh; background: var(--hm-bg); color: var(--hm-ink); font-family: var(--hm-font); padding-bottom: calc(96px + var(--tabs, 0px)); }
-.sy-bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px max(16px, calc((100% - 1120px) / 2)); background: var(--hm-brand); color: var(--hm-on-brand); }
+.sy-bar { position: sticky; top: var(--hm-top, 0px); z-index: 20; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px max(16px, calc((100% - 1120px) / 2)); background: var(--hm-brand); color: var(--hm-on-brand); }
 .sy-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-inline-start: -6px; color: inherit; border-radius: 999px; }
 .sy-logo { flex: none; width: 38px; height: 38px; border-radius: 999px; border: 2px solid var(--hm-on-brand); }
 .sy-bar h1 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

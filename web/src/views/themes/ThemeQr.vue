@@ -11,9 +11,19 @@ const props = defineProps<{ preview: ThemePreview }>()
 defineEmits<{ close: [] }>()
 const url = ref('')
 const img = ref('')
+// the code could not be drawn: said, the link below still works
+const failed = ref(false)
 watchEffect(async () => {
-  url.value = location.origin + previewPath(props.preview)
-  img.value = await QRCode.toDataURL(url.value, { width: 360, margin: 1 })
+  const u = location.origin + previewPath(props.preview)
+  url.value = u
+  failed.value = false
+  try {
+    const data = await QRCode.toDataURL(u, { width: 360, margin: 1 })
+    // an older link's code, drawn late, is not this link's
+    if (url.value === u) img.value = data
+  } catch {
+    if (url.value === u) { img.value = ''; failed.value = true }
+  }
 })
 const copied = ref(false)
 async function copy() {
@@ -26,6 +36,7 @@ async function copy() {
     <div class="modal card stack" role="dialog" data-test="qr-box">
       <h2 style="margin:0">{{ t('tm.qr.title') }}</h2>
       <img v-if="img" :src="img" alt="" class="qr" />
+      <p v-else-if="failed" class="small bad-text" style="margin:0" data-test="qr-failed">{{ t('tm.qr.failed') }}</p>
       <p class="small muted" style="margin:0">{{ t('tm.qr.note', { time: whenText(preview.expires_at) }) }}</p>
       <input class="small" :value="url" readonly data-test="qr-url" @focus="($event.target as HTMLInputElement).select()" />
       <div class="row" style="gap:8px;justify-content:center">

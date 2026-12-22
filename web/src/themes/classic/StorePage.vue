@@ -78,10 +78,27 @@ const shownCats = computed(() => catalog.search(query.value))
 // ---- a required category the cart still lacks ----
 const menu = ref<InstanceType<typeof MenuList> | null>(null)
 onShowCategory(async id => {
+  // the goods' side too: on the services there is no list to scroll, and no
+  // cart bar either (review 21f1e0c F15-24)
   searching.value = false; query.value = ''; tab.value = 'menu'
+  if (sells.value.goods) side.value = 'goods'
   await nextTick()
   menu.value?.scrollTo(id)
 })
+
+// "skip to the goods" from another tab: the goods are not on the page there,
+// so the tab is opened first (review 21f1e0c F15-25)
+async function skipToGoods(e: Event) {
+  if (tab.value === 'menu') return
+  e.preventDefault()
+  tab.value = 'menu'
+  await nextTick()
+  const el = document.getElementById('hm-goods')
+  if (!el) return
+  el.setAttribute('tabindex', '-1')
+  el.focus({ preventScroll: true })
+  el.scrollIntoView()
+}
 
 // ---- hours ----
 const hoursText = computed(() => {
@@ -96,7 +113,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 
 <template>
   <HmPage class="phone wide shop" :class="{ solo: tab !== 'menu' || onSvc, parcel: parcel.only, rv: tab === 'reviews' }">
-    <HmSkipLink to="hm-goods" />
+    <HmSkipLink to="hm-goods" @click="skipToGoods" />
     <div class="hero" :class="{ media: media.length || store.cover }">
     <div v-if="media.length" class="hero-media"><HmMedia /><i class="lip"></i></div>
     <div v-else-if="store.cover" class="hero-media"><div class="still" data-testid="hero-cover"><img :src="store.cover" alt="" fetchpriority="high" /></div><i class="lip"></i></div>
@@ -333,7 +350,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 .sides button { border: 0; background: none; padding: 6px 18px; border-radius: 999px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
 .sides button.on { background: var(--brand); color: #fff; font-weight: 600; }
 /* the three tabs */
-.shoptabs { position: sticky; top: 0; z-index: 15; display: flex; gap: 30px; height: 50px; margin-top: 10px; padding: 0 22px; background: var(--paper); border-radius: 18px 18px 0 0; border-bottom: 1px solid var(--line); }
+.shoptabs { position: sticky; top: var(--hm-top, 0px); z-index: 15; display: flex; gap: 30px; height: 50px; margin-top: 10px; padding: 0 22px; background: var(--paper); border-radius: 18px 18px 0 0; border-bottom: 1px solid var(--line); }
 .shoptabs button { position: relative; border: 0; background: none; padding: 0 2px; font-size: 16px; color: var(--muted); cursor: pointer; }
 .shoptabs button.on { color: var(--ink); font-weight: 700; }
 .shoptabs button.on::after { content: ''; position: absolute; left: 50%; bottom: 6px; width: 22px; height: 3px; margin-inline-start: -11px; border-radius: 2px; background: var(--brand); }
@@ -352,6 +369,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 .shop-main > * { flex: none; }
 .menuwrap { background: var(--paper); flex: 1 0 auto !important; display: flex; flex-direction: column; }
 .menuwrap > .menu { flex: 1; }
+.menuwrap:focus { outline: none; }
 .pre { padding: 10px 14px 0; } .pre:last-of-type { padding-bottom: 10px; }
 .searchbox { width: 100%; border: 0; background: var(--rail-bg); border-radius: 999px; padding: 9px 16px; font-size: 15px; }
 
@@ -419,7 +437,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   .menuwrap { background: none; }
   .menuwrap :deep(.pre) { padding-inline: 0; }
   .menuwrap :deep(.menu.list .body) { --rail: 112px; background: none; gap: 14px; }
-  .menuwrap :deep(.menu.list .cats) { position: sticky; top: var(--menu-top); width: var(--rail); padding: 6px; background: var(--paper); border: 1px solid #efe3d1; border-radius: 12px; max-height: calc(100vh - var(--menu-top) - 16px); }
+  .menuwrap :deep(.menu.list .cats) { position: sticky; top: calc(var(--menu-top) + var(--hm-top, 0px)); width: var(--rail); padding: 6px; background: var(--paper); border: 1px solid #efe3d1; border-radius: 12px; max-height: calc(100vh - var(--menu-top) - 16px); }
   .menuwrap :deep(.menu.list .cats button) { border-radius: 8px; padding: 12px 10px; text-align: start; }
   .menuwrap :deep(.menu.list .cats button.on) { background: #fff; color: var(--red); box-shadow: 0 1px 4px rgba(59, 31, 20, .08); }
   .menuwrap :deep(.menu.list .cats button.on::before) { top: 10px; bottom: 10px; border-radius: 2px; }
@@ -434,7 +452,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   .menuwrap :deep(.menu.list .item .bold) { font-size: 15px; }
 
   /* the cart (HmCartBar's side card) */
-  .sidecart { display: block; position: sticky; top: 12px; align-self: start; margin-top: -64px; }
+  .sidecart { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: -64px; }
 }
 /* a forwarder (docs/PARCEL_DESIGN.md §23): its chips, customer service resting
    as a small line, its page on the beige; three numbers on a computer */

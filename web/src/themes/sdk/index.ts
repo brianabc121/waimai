@@ -3,6 +3,7 @@
 // (MB2). The data are the store's as the customer sees it; money, choices,
 // checkout, logging in and everything about the customer stay with the
 // platform, which a template only opens (§4.3).
+import { agoParts } from './ago'
 import { computed, reactive, type ComputedRef } from 'vue'
 import { customer } from '../../customer'
 import { hasChoices } from '../../notes'
@@ -20,7 +21,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.1.4'
+export const SDK_VERSION = '1.2.1'
 
 // ---- reading the store ----
 
@@ -86,7 +87,9 @@ function tableCategories(s: Storefront) {
 // useCatalog is the goods by category (必用): those of the page's channel; search(q) finds them by name in any of the store's languages.
 export function useCatalog() {
   const sh = useShell()
-  const raw = computed(() => sh.table ? tableCategories(sh.store.value) : onlineCategories(sh.store.value))
+  // a category with nothing for this page's channel is not on it (a tab
+  // and a heading with no goods under them; review 21f1e0c F15-4)
+  const raw = computed(() => (sh.table ? tableCategories(sh.store.value) : onlineCategories(sh.store.value)).filter(c => c.items.length))
   const categories = computed<ThemeCategory[]>(() => raw.value.map(c => ({ id: c.id, name: mn(c), required: !!c.required, items: c.items.map(i => themeItem(sh, i)) })))
   function search(q: string): ThemeCategory[] {
     const s = q.trim().toLowerCase()
@@ -94,12 +97,14 @@ export function useCatalog() {
     return raw.value.map(c => ({ id: c.id, name: mn(c), required: !!c.required,
       items: c.items.filter(i => (i.name + ' ' + i.name_en + ' ' + (i.name_tr ?? '')).toLowerCase().includes(s)).map(i => themeItem(sh, i)) })).filter(c => c.items.length)
   }
-  const byId = (id: number) => { const it = sh.items.value.get(id); return it ? themeItem(sh, it) : null }
+  // the goods on this page, by id
+  const here = computed(() => new Map(categories.value.flatMap(c => c.items).map(i => [i.id, i])))
+  // byId is one of them (null for one not on this page: a service, a good of
+  // another channel; at a table those came back as to be bought, with a "+"
+  // that did nothing; review 21f1e0c F15-26)
+  const byId = (id: number): ThemeItem | null => here.value.get(id) ?? null
   // pick is the goods an items setting holds, in its order: those on this page
-  const pick = (ids: unknown): ThemeItem[] => {
-    const here = new Map(categories.value.flatMap(c => c.items).map(i => [i.id, i]))
-    return idList(ids).map(id => here.get(id)).filter((i): i is ThemeItem => !!i)
-  }
+  const pick = (ids: unknown): ThemeItem[] => idList(ids).map(id => here.value.get(id)).filter((i): i is ThemeItem => !!i)
   // category is the one a category setting names (0 or one gone: null)
   const category = (id: unknown): ThemeCategory | null => categories.value.find(c => c.id === Number(id)) ?? null
   return reactive({ categories, search, byId, pick, category })
@@ -254,7 +259,9 @@ export function useCart() {
     saved: computed(() => s.value.off),
     nextDeal: next,
     belowMin: computed(() => Math.max(0, sh.minimum.value - s.value.subtotal)),
-    canCheckout: computed(() => !sh.blocked.value && !sh.missing.value.length),
+    // (a round with nothing in it cannot be sent either: at a table blocked
+    // does not look at the count; review 21f1e0c F15-12)
+    canCheckout: computed(() => !sh.blocked.value && !sh.missing.value.length && s.value.count > 0),
     blockReason,
     // the cart sheet (at a table: this round, to be sent to the kitchen) is open
     open: computed(() => sh.ui.cart),
@@ -310,8 +317,7 @@ export function when(iso: string, style: 'time' | 'day' | 'ago' = 'time'): strin
   if (isNaN(+d)) return ''
   const tz = active.value?.store.value.branch.timezone
   if (style === 'ago') {
-    const s = Math.round((d.getTime() - Date.now()) / 1000), a = Math.abs(s)
-    const [v, u]: [number, Intl.RelativeTimeFormatUnit] = a < 3600 ? [Math.round(s / 60), 'minute'] : a < 86400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86400), 'day']
+    const [v, u] = agoParts((d.getTime() - Date.now()) / 1000)
     return new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' }).format(v, u)
   }
   return new Intl.DateTimeFormat(locale.value, style === 'day' ? { month: 'short', day: 'numeric', timeZone: tz } : { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(d)
@@ -327,9 +333,12 @@ export function t(key: string, vars: Record<string, string | number> = {}): stri
   return platformT(key, vars)
 }
 
-// remember keeps a little on this device for the template (up to 2 KB a template).
+// remember keeps a little on this device for the template at this store (up
+// to 2 KB a key). Each store has its own: kept by the template alone, what
+// one store's customer picked filled another store's shelf, and ids of one
+// store were read at another (review 21f1e0c F15-9).
 export function remember(key: string, value?: string): string {
-  const k = `hm-theme:${active.value?.theme.value ?? ''}:${key}`
+  const k = `hm-theme:${active.value?.theme.value ?? ''}:${active.value?.slug ?? ''}:${key}`
   try {
     if (value === undefined) return localStorage.getItem(k) ?? ''
     if (value.length > 2048) throw new ThemeError('TOO_BIG', '')
@@ -337,6 +346,8 @@ export function remember(key: string, value?: string): string {
   } catch (e) { if (e instanceof ThemeError) throw e }
   return value ?? ''
 }
+
+export { oftenBump, oftenOrder, oftenRead, oftenText } from './often'
 
 // ---- the platform's components ----
 export { default as HmPage } from './components/HmPage.vue'
