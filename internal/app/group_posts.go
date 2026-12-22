@@ -75,52 +75,108 @@ type PostGroup struct {
 }
 
 // GroupPostRoom is how many of the store's own posts a group may still
-// get today, and of them how many told in its chat (§7.4).
+// get on a day, and of them how many told in its chat (§7.4).
 type GroupPostRoom struct {
 	Left  int `json:"left"`
 	Pings int `json:"pings"`
 }
 
-func groupPostRoom(ctx context.Context, q Querier, g *chatGroup, now time.Time) (GroupPostRoom, error) {
+// groupPostRoom counts the group's posts of the store's day of at: the day
+// a post goes out, not the day it was written, so posts written over a
+// week and all set for one noon are that noon's (review 21f1e0c B38-4).
+// One taken down before its time never went out and takes no room; except
+// is the post being moved.
+func groupPostRoom(ctx context.Context, q Querier, g *chatGroup, at time.Time, except int64) (GroupPostRoom, error) {
+	start := storeDayStart(at, g.location())
+	end := storeDayStart(start.Add(36*time.Hour), g.location())
 	var n, pinged int
-	if err := q.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE ping) FROM post_groups WHERE group_id=$1 AND created_at >= $2`,
-		g.ID, storeDayStart(now, g.location())).Scan(&n, &pinged); err != nil {
+	if err := q.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE pg.ping) FROM post_groups pg JOIN posts p ON p.id = pg.post_id
+		WHERE pg.group_id=$1 AND pg.post_id <> $4 AND p.publish_at >= $2 AND p.publish_at < $3
+			AND NOT (p.status IN ('deleted', 'removed') AND p.gone_at IS NOT NULL AND p.gone_at < p.publish_at)`,
+		g.ID, start, end, except).Scan(&n, &pinged); err != nil {
 		return GroupPostRoom{}, err
 	}
 	return GroupPostRoom{Left: max(groupPostsDay-n, 0), Pings: max(groupPingsDay-pinged, 0)}, nil
 }
 
-// putPostGroups sends a post to its groups: each takes 3 a day; one with an
-// offer takes one of the group's offers of the day and none while its
-// offers are paused or at night; the first of the day may be told in the
-// chat, the others only on the group's home.
-func (a *App) putPostGroups(ctx context.Context, tx pgx.Tx, postID int64, gs []*chatGroup, offer, ping bool) error {
+// putPostGroups sends a post to its groups: each takes 3 on the day it goes
+// out; one with an offer takes one of the group's offers of that day and
+// none while its offers are paused or at night; the first of the day may be
+// told in the chat, the others only on the group's home.
+func (a *App) putPostGroups(ctx context.Context, tx pgx.Tx, postID int64, gs []*chatGroup, offer, ping bool, at time.Time) error {
 	rules, err := a.groupRules(ctx)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
 	for _, g := range gs {
-		room, err := groupPostRoom(ctx, tx, g, now)
+		room, err := a.postGroupRoom(ctx, tx, postID, g, rules, offer, at)
 		if err != nil {
 			return err
 		}
-		if room.Left == 0 {
-			return errGroupPostsDay(g)
-		}
-		if offer {
-			r, err := a.offerRoom(ctx, tx, g, rules, now)
-			if err != nil {
-				return err
-			}
-			if r.Why != "" {
-				e := errNoOffers(r)
-				e.Details.(map[string]any)["group"] = g.Name
-				return e
-			}
-		}
 		if _, err := tx.Exec(ctx, `INSERT INTO post_groups (post_id, group_id, offer, ping) VALUES ($1,$2,$3,$4)`,
 			postID, g.ID, offer, ping && room.Pings > 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// postGroupRoom says a group can take the post on the day of at, or why not.
+func (a *App) postGroupRoom(ctx context.Context, tx pgx.Tx, postID int64, g *chatGroup, rules GroupRules, offer bool, at time.Time) (GroupPostRoom, error) {
+	room, err := groupPostRoom(ctx, tx, g, at, postID)
+	if err != nil {
+		return room, err
+	}
+	if room.Left == 0 {
+		return room, errGroupPostsDay(g)
+	}
+	if offer {
+		r, err := a.offerRoomBut(ctx, tx, g, rules, at, postID)
+		if err != nil {
+			return room, err
+		}
+		if r.Why != "" {
+			e := errNoOffers(r)
+			e.Details.(map[string]any)["group"] = g.Name
+			return room, e
+		}
+	}
+	return room, nil
+}
+
+// movePostGroups is a waiting post set for another time, or its cards
+// changed: its groups are asked again for the new day, and it holds a
+// reminder there only if that day has one left (review 21f1e0c B38-4).
+func (a *App) movePostGroups(ctx context.Context, tx pgx.Tx, branchID, postID int64, offer bool, at time.Time) error {
+	rows, err := tx.Query(ctx, `SELECT group_id FROM post_groups WHERE post_id=$1 ORDER BY group_id`, postID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	if err := lockGroups(ctx, tx, ids); err != nil {
+		return err
+	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		g, err := storeGroup(ctx, tx, branchID, id, false)
+		if err == ErrNotFound || (err == nil && !g.active()) {
+			continue // a group gone since gets nothing
+		}
+		if err != nil {
+			return err
+		}
+		room, err := a.postGroupRoom(ctx, tx, postID, g, rules, offer, at)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE post_groups SET offer=$3, ping = ping AND $4 WHERE post_id=$1 AND group_id=$2`,
+			postID, id, offer, room.Pings > 0); err != nil {
 			return err
 		}
 	}
@@ -141,8 +197,13 @@ func (a *App) pingPostGroups(ctx context.Context, tx pgx.Tx, postID int64) error
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `UPDATE post_groups pg SET pinged_at=now() FROM chat_groups g
-		WHERE pg.post_id=$1 AND pg.ping AND pg.pinged_at IS NULL AND g.id = pg.group_id AND g.status='active' RETURNING pg.group_id`, postID)
+	// asked again as it is sent: a group is told once a day, whatever the
+	// posts were promised when they were written (review 21f1e0c B38-4)
+	rows, err := tx.Query(ctx, `UPDATE post_groups pg SET pinged_at=now() FROM chat_groups g JOIN branches b ON b.id = g.branch_id
+		WHERE pg.post_id=$1 AND pg.ping AND pg.pinged_at IS NULL AND g.id = pg.group_id AND g.status='active'
+			AND (SELECT count(*) FROM post_groups x WHERE x.group_id = pg.group_id
+				AND x.pinged_at >= date_trunc('day', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone) < $2
+		RETURNING pg.group_id`, postID, groupPingsDay)
 	if err != nil {
 		return err
 	}

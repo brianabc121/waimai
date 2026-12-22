@@ -74,17 +74,29 @@ func storeDayStart(t time.Time, loc *time.Location) time.Time {
 // offerRoom counts the offers the group got since the store's midnight,
 // those deleted since included (deleting one gives no room back).
 func (a *App) offerRoom(ctx context.Context, q Querier, g *chatGroup, rules GroupRules, now time.Time) (OfferRoom, error) {
+	return a.offerRoomBut(ctx, q, g, rules, now, 0)
+}
+
+// offerRoomBut is the group's room for an offer on the store's day of at,
+// post except not counted. A group's own post with a coupon is one of the
+// day it goes out (PROFILE_MOMENTS_DESIGN §7.4; review 21f1e0c B38-4: it
+// was one of the day it was written, so a week of posts set for one noon
+// went past the day's offers), unless taken down before its time; whether
+// the offers are paused or it is night is asked of that time too.
+func (a *App) offerRoomBut(ctx context.Context, q Querier, g *chatGroup, rules GroupRules, now time.Time, except int64) (OfferRoom, error) {
 	lim, err := storeGroupLimits(ctx, q, rules, g.BranchID)
 	if err != nil {
 		return OfferRoom{}, err
 	}
 	loc := g.location()
 	start := storeDayStart(now, loc)
+	end := storeDayStart(start.Add(36*time.Hour), loc)
 	r := OfferRoom{Day: lim.OffersDay}
-	// a group's own post with a coupon is one too (PROFILE_MOMENTS_DESIGN §7.4)
-	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND offer AND created_at >= $2)
-		+ (SELECT count(*) FROM post_groups WHERE group_id=$1 AND offer AND created_at >= $2)`,
-		g.ID, start).Scan(&r.Sent); err != nil {
+	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND offer AND created_at >= $2 AND created_at < $3)
+		+ (SELECT count(*) FROM post_groups pg JOIN posts p ON p.id = pg.post_id
+			WHERE pg.group_id=$1 AND pg.offer AND pg.post_id <> $4 AND p.publish_at >= $2 AND p.publish_at < $3
+				AND NOT (p.status IN ('deleted', 'removed') AND p.gone_at IS NOT NULL AND p.gone_at < p.publish_at))`,
+		g.ID, start, end, except).Scan(&r.Sent); err != nil {
 		return r, err
 	}
 	r.Left = max(r.Day-r.Sent, 0)

@@ -96,6 +96,16 @@ func (v RiderChatViewer) side() string {
 	return "staff"
 }
 
+// formerUntil: for a rider who was replaced, until when the conversation
+// was theirs (nil for everyone else: all of it is); false when no time of
+// theirs is known.
+func (t *riderThread) formerUntil() (*time.Time, bool) {
+	if !t.former {
+		return nil, true
+	}
+	return t.leftAt, t.leftAt != nil
+}
+
 type riderThread struct {
 	OrderID, BranchID, CustomerID, RiderID int64
 	EndedAt                                *time.Time

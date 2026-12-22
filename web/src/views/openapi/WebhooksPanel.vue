@@ -14,7 +14,7 @@ interface Webhook {
   id: number; merchant_id: number; key_id: number | null; key_name: string; url: string; note: string; hint: string; old_until: string | null
   types: string[]; all_branches: boolean; branch_ids: number[]; pii: boolean; status: string; disabled_at: string | null; disabled_reason: string
   failing_since: string | null; last_ok_at: string | null; last_fail_at: string | null; created_by: string; created_at: string
-  sent_24h: number; failed_24h: number; waiting: number; avg_ms_24h: number; can_manage: boolean
+  sent_24h: number; failed_24h: number; waiting: number; avg_ms_24h: number; can_manage: boolean; stranded?: boolean
 }
 interface Delivery {
   id: number; event_id: number; type: string; branch_id: number; object: string; object_id: number; status: string; attempts: number
@@ -272,8 +272,10 @@ defineExpose({ load })
                     <button v-else class="op" data-testid="wh-disable" :disabled="!twoStep" @click="askFor('disable', w)">{{ t('oa.w.disable') }}</button>
                     <button class="op bad" data-testid="wh-delete" :disabled="!twoStep" @click="askFor('delete', w)">{{ t('oa.w.delete') }}</button>
                   </template>
+                  <button v-else-if="w.stranded" class="op bad" data-testid="wh-delete" :disabled="!twoStep" @click="askFor('delete', w)">{{ t('oa.w.delete') }}</button>
                 </span>
-                <div v-if="!w.can_manage" class="muted small">{{ t('oa.not_yours') }}</div>
+                <div v-if="w.stranded" class="muted small" data-testid="wh-stranded">{{ t('oa.w.stranded') }}</div>
+                <div v-else-if="!w.can_manage" class="muted small">{{ t('oa.not_yours') }}</div>
               </td>
             </tr>
             <tr v-if="tested[w.id]" class="wh-tested"><td colspan="6">

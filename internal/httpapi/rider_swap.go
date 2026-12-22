@@ -62,15 +62,9 @@ func (s *Server) riderMissedSwap(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	o, err := s.App.MissedSwap(c, id, currentUser(c).ID, in.Why)
-	if err == nil {
-		err = s.App.ForRider(c, o)
-	}
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(200, riderView(o))
+	// the bag is not theirs: the answer is not the order (review 21f1e0c
+	// B31+B32-1, B37-7)
+	reply(c, gin.H{"ok": true}, s.App.MissedSwap(c, id, currentUser(c).ID, in.Why))
 }
 
 // staffTrouble is the store telling a breakdown for its rider (§4.2).

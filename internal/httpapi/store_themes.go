@@ -13,8 +13,20 @@ import (
 // The store page's templates (docs/STORE_THEME_DESIGN.md §11): the owner's
 // look of each channel, for the store or ?brand= one of its brands.
 
-func (s *Server) listStoreThemes(c *gin.Context) {
+// themeScope: the store's look, or ?brand= a brand's, is its own to who
+// works on that brand; the store's own is the main brand's (brands that
+// chose none follow it). Only the permission was asked, and someone who
+// works on one brand published another's (review 21f1e0c B31+B32-5).
+func (s *Server) themeScope(c *gin.Context) (int64, bool) {
 	bid, ok := branchScope(c, pDesign)
+	if !ok || !s.mayUseBrand(c, bid, queryInt(c, "brand")) {
+		return 0, false
+	}
+	return bid, true
+}
+
+func (s *Server) listStoreThemes(c *gin.Context) {
+	bid, ok := s.themeScope(c)
 	if !ok {
 		return
 	}
@@ -58,7 +70,7 @@ func (s *Server) setThemeVolunteer(c *gin.Context) {
 }
 
 func (s *Server) saveThemeDraft(c *gin.Context) {
-	bid, ok := branchScope(c, pDesign)
+	bid, ok := s.themeScope(c)
 	if !ok {
 		return
 	}
@@ -77,7 +89,7 @@ func (s *Server) saveThemeDraft(c *gin.Context) {
 // take a look (the one being worked on): the check before publishing, and a
 // link to look at it for an hour.
 func (s *Server) themeAction(c *gin.Context) {
-	bid, ok := branchScope(c, pDesign)
+	bid, ok := s.themeScope(c)
 	if !ok {
 		return
 	}
@@ -120,7 +132,7 @@ func (s *Server) themeAction(c *gin.Context) {
 
 // themeHistory are the looks published on a channel before, the live one first.
 func (s *Server) themeHistory(c *gin.Context) {
-	bid, ok := branchScope(c, pDesign)
+	bid, ok := s.themeScope(c)
 	if !ok {
 		return
 	}
@@ -134,7 +146,7 @@ func (s *Server) themeHistory(c *gin.Context) {
 
 // restoreTheme goes back to a look published before.
 func (s *Server) restoreTheme(c *gin.Context) {
-	bid, ok := branchScope(c, pDesign)
+	bid, ok := s.themeScope(c)
 	if !ok {
 		return
 	}
@@ -151,7 +163,7 @@ func (s *Server) restoreTheme(c *gin.Context) {
 
 // themeFit is what the store has that templates are made for ("适合你吗").
 func (s *Server) themeFit(c *gin.Context) {
-	bid, ok := branchScope(c, pDesign)
+	bid, ok := s.themeScope(c)
 	if !ok {
 		return
 	}
@@ -256,7 +268,7 @@ func (s *Server) themeBeacon(c *gin.Context) {
 		fail(c, app.ErrValidation("the counts cannot be read"))
 		return
 	}
-	s.ThemeStats.Note(b)
+	s.ThemeStats.NoteFrom(b, c.ClientIP())
 	c.Status(http.StatusNoContent)
 }
 

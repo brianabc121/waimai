@@ -81,17 +81,49 @@ func lineNotes(lines []QuoteLineInput) []NoteEntry {
 
 var memPhraseSep = regexp.MustCompile(`[，,；;。\n\r]+`)
 
+// memNumberRun is digits with only spaces and the marks of a written number
+// between them: a phone number however it is spaced or broken up.
+var memNumberRun = regexp.MustCompile(`\p{Nd}[\p{Nd}\s,，.。·\-–—()（）+/]*\p{Nd}`)
+
+// longNumbers are the stretches of s that are one number of seven digits or
+// more, across the commas and full stops that split phrases too: "0917, 123,
+// 4567" is a phone number, not three short phrases (review 21f1e0c B40-11).
+func longNumbers(s string) [][]int {
+	var out [][]int
+	for _, m := range memNumberRun.FindAllStringIndex(s, -1) {
+		digits := 0
+		for _, r := range s[m[0]:m[1]] {
+			if unicode.IsDigit(r) {
+				digits++
+			}
+		}
+		if digits > memDigitsMax {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // NotePhrases splits what was written into the phrases remembered: between
 // commas, semicolons, full stops and new lines; each once. 、 joins what is
 // one wish (葱、蒜都不要), as on the desk (web/src/handNote.ts). Long phrases,
-// those with seven digits or more, and those with no letter at all (only
-// marks, emoji or numbers) are left out (§4).
+// those with seven digits or more, those a number of seven digits or more
+// runs into, and those with no letter at all (only marks, emoji or numbers)
+// are left out (§4).
 func NotePhrases(s string) []string {
 	out := []string{}
 	seen := map[string]bool{}
-	for _, p := range memPhraseSep.Split(s, -1) {
-		p = strings.TrimSpace(p)
+	numbers := longNumbers(s)
+	from := 0
+	cuts := append(memPhraseSep.FindAllStringIndex(s, -1), []int{len(s), len(s)})
+	for _, cut := range cuts {
+		lo, hi := from, cut[0]
+		from = cut[1]
+		p := strings.TrimSpace(s[lo:hi])
 		if p == "" || seen[p] || len([]rune(p)) > memPhraseMax {
+			continue
+		}
+		if slices.ContainsFunc(numbers, func(n []int) bool { return n[0] < hi && lo < n[1] }) {
 			continue
 		}
 		digits, letters := 0, 0

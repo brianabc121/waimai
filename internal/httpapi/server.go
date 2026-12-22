@@ -80,6 +80,9 @@ type Server struct {
 	// account, per person (review 4985cb9 D2-4): typing an order asks a few
 	// times, going down a list of numbers is stopped
 	phoneAskLimit *limiter
+	// balanceAskLimit: the desk asking a number's store balance, or closing
+	// its standing yes, per person (review 21f1e0c B31+B32-10)
+	balanceAskLimit *limiter
 	// beaconLimit: the store pages' template counts, per address (a page
 	// sends when it is left, or every minute with something to tell)
 	beaconLimit *limiter
@@ -107,15 +110,16 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		shareLimit:   newLimiter(10, 20),
 		pasteLimit:   newLimiter(10, 10),
 		// a store's staff, together
-		deskPasteLimit: newLimiter(60, 30),
-		openKeyLimit:   newLimiter(30, 20),
-		phoneAskLimit:  newLimiter(30, 30),
-		template:       &pageTemplate{},
-		pages:          newPageCache(cfg.PageCacheSeconds),
-		OpenStats:      a.NewOpenStats(log.Printf),
-		ThemeStats:     a.NewThemeStats(log.Printf),
-		beaconLimit:    newLimiter(120, 60),
-		open:           newOpenGate(),
+		deskPasteLimit:  newLimiter(60, 30),
+		openKeyLimit:    newLimiter(30, 20),
+		phoneAskLimit:   newLimiter(30, 30),
+		balanceAskLimit: newLimiter(30, 30),
+		template:        &pageTemplate{},
+		pages:           newPageCache(cfg.PageCacheSeconds),
+		OpenStats:       a.NewOpenStats(log.Printf),
+		ThemeStats:      a.NewThemeStats(log.Printf),
+		beaconLimit:     newLimiter(120, 60),
+		open:            newOpenGate(),
 	}
 	s.Webhooks = newWebhookSender(s)
 	return s

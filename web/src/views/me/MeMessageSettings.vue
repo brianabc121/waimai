@@ -52,9 +52,14 @@ async function load() {
 }
 watch(() => me.profile?.id, id => { if (id) void load() }, { immediate: true })
 
+// redrawn: a switch that could not be saved goes back to what the server
+// has. Its checkbox was left where the customer put it ("显示我的在线状态"
+// read off while stores still saw them online: review 21f1e0c F01-14); the
+// setting did not change, so nothing drew it again.
+const redrawn = ref(0)
 async function run(fn: () => Promise<unknown>) {
   busy.value = true; error.value = ''
-  try { await fn(); await load() } catch (e) { error.value = describe(e) }
+  try { await fn(); await load() } catch (e) { error.value = describe(e); redrawn.value++ }
   busy.value = false
 }
 const toggle = (on: boolean) => run(() => setPromoOn(on))
@@ -99,7 +104,7 @@ async function clearDevice() {
         <button v-else-if="home.ios && !home.standalone" type="button" class="pill" data-testid="mst-push-how" @click="showGuide">{{ t('hi.how') }}</button>
       </div>
       <label v-if="set" class="mst-on"><span class="grow">{{ t('mst.preview') }}<small>{{ t('mst.preview_hint') }}</small></span>
-        <input type="checkbox" class="switch" :checked="set.push_preview" :disabled="busy" data-testid="mst-preview" @change="preview(on($event))" /></label>
+        <input type="checkbox" :key="'mst-preview' + redrawn" class="switch" :checked="set.push_preview" :disabled="busy" data-testid="mst-preview" @change="preview(on($event))" /></label>
       <label class="mst-on"><span class="grow">{{ t('mst.sound') }}</span>
         <input type="checkbox" class="switch" :checked="sounds" data-testid="mst-sound" @change="setSounds(on($event))" /></label>
       <div class="mst-on" data-testid="mst-home">
@@ -120,7 +125,7 @@ async function clearDevice() {
       <label class="mst-on"><span class="grow">{{ t('mst.enter') }}<small>{{ t('mst.enter_hint') }}</small></span>
         <input type="checkbox" class="switch" :checked="enterSends" data-testid="mst-enter" @change="setEnterSends(on($event))" /></label>
       <label v-if="set" class="mst-on"><span class="grow">{{ t('mst.online') }}<small>{{ t('mst.online_hint') }}</small></span>
-        <input type="checkbox" class="switch" :checked="set.show_online" :disabled="busy" data-testid="mst-online" @change="showOnline(on($event))" /></label>
+        <input type="checkbox" :key="'mst-online' + redrawn" class="switch" :checked="set.show_online" :disabled="busy" data-testid="mst-online" @change="showOnline(on($event))" /></label>
     </div>
     <p class="note mst-note">{{ t('mst.tr_hint') }}</p>
 
@@ -128,7 +133,7 @@ async function clearDevice() {
       <h3 class="mst-h">{{ t('mst.h_offers') }}</h3>
       <div class="card me-rows">
         <label class="mst-on"><span>{{ t('mst.promo_on') }}</span>
-          <input type="checkbox" class="switch" :checked="set.promo_on" :disabled="busy" data-testid="mst-promo-on"
+          <input :key="'mst-promo' + redrawn" type="checkbox" class="switch" :checked="set.promo_on" :disabled="busy" data-testid="mst-promo-on"
             @change="toggle(on($event))" /></label>
       </div>
       <p class="note mst-note">{{ t('mst.promo_hint') }}</p>

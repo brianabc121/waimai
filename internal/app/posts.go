@@ -417,7 +417,7 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			}
 			out.IDs = append(out.IDs, id)
 			if groups != nil {
-				if err := a.putPostGroups(ctx, tx, id, groups, cardsAreOffer(cards), in.Ping == nil || *in.Ping); err != nil {
+				if err := a.putPostGroups(ctx, tx, id, groups, cardsAreOffer(cards), in.Ping == nil || *in.Ping, at); err != nil {
 					return err
 				}
 			}
@@ -539,9 +539,22 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at, in.toPlaza(), in.Lang); err != nil {
 			return err
 		}
+		// one still waiting, set for another time or given a coupon: its
+		// groups are asked again for that day (review 21f1e0c B38-4)
+		if status == "scheduled" && audience == "groups" {
+			if err := a.movePostGroups(ctx, tx, branchID, postID, cardsAreOffer(cards), *at); err != nil {
+				return err
+			}
+		}
 		if next == "published" {
 			if err := a.afterStorePost(ctx, tx, rules, postID, branchID, chk); err != nil {
 				return err
+			}
+			// set to go out now, it says so in its groups as one whose time came
+			if status == "scheduled" && audience == "groups" {
+				if err := a.pingPostGroups(ctx, tx, postID); err != nil {
+					return err
+				}
 			}
 			if status == "scheduled" && in.toPlaza() {
 				return a.storeToPlaza(ctx, tx, rules, postID, branchID)

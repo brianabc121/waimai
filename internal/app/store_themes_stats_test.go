@@ -71,21 +71,21 @@ func TestStoreThemeWatch(t *testing.T) {
 	st := a.NewThemeStats(t.Logf)
 	st.Now = func() time.Time { return hour.Add(-30 * time.Minute) }
 	e := app.ThemeBeaconEntry{Theme: "watchme", Version: "0.1.0", Opens: 50, Fallbacks: 1, Adds: 20, Checkouts: 10, MS: []int{200, 800, 1200, 2600, 999999}}
-	if n := st.Note(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{e,
+	if n := st.NoteFrom(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{e,
 		{Theme: "watchme", Version: "0.0.9", Opens: 5}, // a page open since before the deploy
 		{Theme: "nosuch", Opens: 5},
 		{Theme: "watchme", Opens: 51},         // more than a beacon tells of
 		{Theme: "watchme", Opens: 2, Adds: 3}, // more added than opened
 		{Theme: "watchme", Opens: 0},
-	}}); n != 1 {
+	}}, "203.0.113.1"); n != 1 {
 		t.Fatalf("counted %d entries", n)
 	}
 	noErr(t, st.Flush(ctx))
 	noErr(t, st.Flush(ctx)) // nothing more to write
 	e.MS = nil
-	st.Note(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{e}})
+	st.NoteFrom(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{e}}, "203.0.113.2")
 	e.Version = "" // the build's version
-	st.Note(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{e}})
+	st.NoteFrom(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{e}}, "203.0.113.3")
 	noErr(t, st.Flush(ctx))
 	var opens, fallbacks, adds, checkouts int
 	var ms []int32
@@ -109,22 +109,64 @@ func TestStoreThemeWatch(t *testing.T) {
 	if n != 0 || guest() != "watchme" {
 		t.Fatalf("150 opens, 2%% broken: %d alerts, guests see %s", n, guest())
 	}
-	// 50 more this hour, none broken: 200 opens, 3 broken (1.5%) — blocked
+	// 50 more this hour, none broken: 200 opens, 3 broken (1.5%), over the
+	// line. But the broken ones came from 3 addresses: anyone can send the
+	// page's beacon, so so few switch nothing off; the platform is told
+	// (review 21f1e0c B31+B32-2, B39-1)
 	st.Now = func() time.Time { return now }
 	st.Note(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{{Theme: "watchme", Version: "0.1.0", Opens: 50, Adds: 10, Checkouts: 5}}})
 	noErr(t, st.Flush(ctx))
 	n, err = a.ThemeWatchAt(ctx, now)
 	noErr(t, err)
-	if n != 1 || guest() != "classic" {
-		t.Fatalf("200 opens, 1.5%% broken: %d alerts, guests see %s", n, guest())
+	if n != 1 || guest() != "watchme" {
+		t.Fatalf("200 opens, 1.5%% broken from 3 addresses: %d alerts, guests see %s", n, guest())
 	}
 	d, err := a.AdminTheme(ctx, "watchme")
 	noErr(t, err)
-	if d.State != app.ThemeBlocked || !d.BlockedAuto || !strings.Contains(d.BlockedReason, "自动停用") || !strings.Contains(d.BlockedReason, "200 次打开里 3 次") {
+	if d.State == app.ThemeBlocked || len(d.Alerts) != 1 || d.Alerts[0].Kind != "few_sources" || d.Alerts[0].Facts["bad"] != float64(3) ||
+		d.Alerts[0].Facts["sources"] != float64(3) || d.Alerts[0].Facts["need"] != float64(5) || !strings.Contains(d.Alerts[0].Text(), "只来自 3 个网络地址") {
+		t.Fatalf("too few addresses: %s, %+v", d.State, d.Alerts)
+	}
+	if len(notes[s.branchID]) != 0 {
+		t.Fatalf("the owner told of a template still on: %q", notes[s.branchID])
+	}
+	if n, err := a.ThemeWatchAt(ctx, now); err != nil || n != 0 {
+		t.Fatalf("told again within the hour: %d %v", n, err)
+	}
+	// one address telling of many broken pages is still one, and so are two
+	// addresses of one IPv6 /64
+	for range 4 {
+		st.NoteFrom(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{{Theme: "watchme", Opens: 1, Errors: 1, Fallbacks: 1}}}, "203.0.113.1")
+	}
+	st.NoteFrom(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{{Theme: "watchme", Opens: 1, Fallbacks: 1}}}, "2001:db8:1:2::a")
+	st.NoteFrom(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{{Theme: "watchme", Opens: 1, Fallbacks: 1}}}, "2001:db8:1:2::b")
+	noErr(t, st.Flush(ctx))
+	if n, err := a.ThemeWatchAt(ctx, now); err != nil || n != 0 || guest() != "watchme" {
+		t.Fatalf("206 opens, 9 broken from 2 addresses this hour: %d %v, guests see %s", n, err, guest())
+	}
+	// broken pages from 5 addresses in the hour: 210 opens, 13 broken — blocked
+	for _, from := range []string{"198.51.100.7", "198.51.100.8", "198.51.100.9", "2001:db8:9::1"} {
+		st.NoteFrom(app.ThemeBeacon{Entries: []app.ThemeBeaconEntry{{Theme: "watchme", Opens: 1, Fallbacks: 1}}}, from)
+	}
+	noErr(t, st.Flush(ctx))
+	n, err = a.ThemeWatchAt(ctx, now)
+	noErr(t, err)
+	if n != 1 || guest() != "classic" {
+		t.Fatalf("210 opens, 13 broken from 6 addresses: %d alerts, guests see %s", n, guest())
+	}
+	d, err = a.AdminTheme(ctx, "watchme")
+	noErr(t, err)
+	if d.State != app.ThemeBlocked || !d.BlockedAuto || !strings.Contains(d.BlockedReason, "自动停用") || !strings.Contains(d.BlockedReason, "210 次打开里 13 次") {
 		t.Fatalf("blocked by the watch: %+v", d.AdminThemeRow)
 	}
-	if len(d.Alerts) != 1 || d.Alerts[0].Kind != "blocked" || d.Alerts[0].Facts["opens"] != float64(200) || d.Alerts[0].Facts["bad"] != float64(3) ||
-		d.Alerts[0].Facts["stores"] != float64(1) || !strings.Contains(d.Alerts[0].Text(), "盯着（watchme） 0.1.0 自动停用") {
+	var told *app.ThemeAlert
+	for i := range d.Alerts {
+		if d.Alerts[i].Kind == "blocked" {
+			told = &d.Alerts[i]
+		}
+	}
+	if len(d.Alerts) != 2 || told == nil || told.Facts["opens"] != float64(210) || told.Facts["bad"] != float64(13) ||
+		told.Facts["stores"] != float64(1) || !strings.Contains(told.Text(), "盯着（watchme） 0.1.0 自动停用") {
 		t.Fatalf("the platform told: %+v", d.Alerts)
 	}
 	if got := notes[s.branchID]; len(got) != 1 || !strings.Contains(got[0], "「盯着」") || !strings.Contains(got[0], "暂时停用") {
@@ -193,7 +235,7 @@ func TestStoreThemeWatch(t *testing.T) {
 	list, err := a.AdminThemes(ctx)
 	noErr(t, err)
 	w := list[at].Week
-	if list[at].Key != "watchme" || w.Opens != 200 || w.Fallbacks != 3 || w.Adds != 70 || w.Checkouts != 20 || w.P75 == 0 {
+	if list[at].Key != "watchme" || w.Opens != 210 || w.Errors != 4 || w.Fallbacks != 13 || w.Adds != 70 || w.Checkouts != 20 || w.P75 == 0 {
 		t.Fatalf("the week: %+v", list[at])
 	}
 	d, err = a.AdminTheme(ctx, "watchme")
@@ -202,7 +244,7 @@ func TestStoreThemeWatch(t *testing.T) {
 	for _, day := range d.Days {
 		days += day.Opens
 	}
-	if days != 200 || len(d.Days) == 0 {
+	if days != 210 || len(d.Days) == 0 {
 		t.Fatalf("by day: %+v", d.Days)
 	}
 }

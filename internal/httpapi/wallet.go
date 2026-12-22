@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -27,13 +28,15 @@ func (s *Server) walletRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/orders/:id/credit-code", s.requestCreditCode)
 	auth.POST("/merchant/orders/:id/credit", s.spendCreditByCode)
 	// 付款时优先用余额第二批 (docs/BALANCE_FIRST_DESIGN.md §4.5, §4.6, §7)
-	auth.GET("/merchant/branches/:bid/customer-balance", s.deskBalance)
+	// the number goes in the body, not in the address: every access log on
+	// the way kept it (review 21f1e0c B31+B32-9)
+	auth.POST("/merchant/branches/:bid/customer-balance", s.deskBalance)
 	auth.POST("/merchant/branches/:bid/credit-code", s.deskCreditCode)
 	auth.GET("/merchant/table-sessions/:id/credit-guests", s.tableCreditGuests)
 	// 第三批: the balance pay code and the customer's standing yes (§4.7, Q7, Q8)
-	api.POST("/customer/store-credits/:bid/pay-code", s.myPayCode)
+	api.POST("/customer/store-credits/:bid/pay-code", s.limit(s.publicWrites), s.myPayCode)
 	api.GET("/customer/store-credits/:bid/auto", s.myAutoSpend)
-	api.PUT("/customer/store-credits/:bid/auto", s.setMyAutoSpend)
+	api.PUT("/customer/store-credits/:bid/auto", s.limit(s.publicWrites), s.setMyAutoSpend)
 	auth.POST("/merchant/branches/:bid/customer-auto/close", s.closeAutoSpend)
 
 	admin.GET("/customers/:id/store-credits", s.adminStoreCredits)
@@ -223,14 +226,33 @@ func (s *Server) spendCreditByCode(c *gin.Context) {
 // store balance and pays from it with their code (Q2).
 var pDeskCredit = need(app.PermOrderHandle, app.PermTableUse, app.PermOrderManual)
 
+// balanceAsked counts a number asked about at the desk (its balance, its
+// standing yes closed) against the person asking: an order typed asks a
+// few times, a list of numbers gone down is stopped (review 21f1e0c
+// B31+B32-10, -15; the same count as deskPhoneAccount's, kept apart so that
+// an order desk asking both of every number is not stopped at half).
+func (s *Server) balanceAsked(c *gin.Context) bool {
+	if s.balanceAskLimit.allow(strconv.FormatInt(currentUser(c).ID, 10)) {
+		return true
+	}
+	fail(c, app.Err(http.StatusTooManyRequests, "RATE_LIMITED", "too many numbers asked, wait a moment"))
+	return false
+}
+
 // deskBalance is the store balance of the number the staff typed; every
 // look is audited.
 func (s *Server) deskBalance(c *gin.Context) {
-	bid, ok := branchScope(c, pDeskCredit)
-	if !ok {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !bind(c, &in) {
 		return
 	}
-	out, err := s.App.DeskBalance(c, bid, c.Query("phone"), staffActor(c))
+	bid, ok := branchScope(c, pDeskCredit)
+	if !ok || !s.balanceAsked(c) {
+		return
+	}
+	out, err := s.App.DeskBalance(c, bid, in.Phone, staffActor(c))
 	reply(c, out, err)
 }
 
@@ -364,7 +386,7 @@ func (s *Server) closeAutoSpend(c *gin.Context) {
 		return
 	}
 	bid, ok := branchScope(c, pDeskCredit)
-	if !ok {
+	if !ok || !s.balanceAsked(c) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.CloseAutoSpend(c, bid, in.Phone, staffActor(c)))

@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"net/http"
 	"slices"
 	"strings"
@@ -324,9 +326,100 @@ var (
 	errCloseBalance = Err(http.StatusConflict, "ACCOUNT_HAS_BALANCE", "spend or take out the balance first")
 	errCloseOrders  = Err(http.StatusConflict, "ACCOUNT_HAS_ORDERS", "wait for the orders under way to finish")
 	// a mute, or a stop in the market or the jobs, runs out first: the
-	// number signed up again would start with none (review 5b80f72 B24-4)
+	// number signed up again would start with none (review 5b80f72 B24-4).
+	// One for ever never runs out: that account may be closed, and the
+	// stop is kept under the number (stopsOf, carryStops)
 	errCloseStopped = Err(http.StatusConflict, "ACCOUNT_STOPPED", "wait for the platform's stop on the account to end")
 )
+
+// stopForEver is the "until" of a stop with no end (mute, market_mod.go,
+// hire_person.go write it).
+var stopForEver = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
+// phoneStops are the platform's stops for ever that an account was closed
+// under: kept by the number, for the account that signs up with it next.
+type phoneStops struct {
+	Muted    bool
+	MuteRule int
+	Market   bool
+	Hire     bool
+}
+
+func (a *App) phoneStopHash(phone string) []byte {
+	m := hmac.New(sha256.New, a.Secret)
+	m.Write([]byte("stop:" + phone))
+	return m.Sum(nil)
+}
+
+// stopsOf reads the stops running on an account as it is closed: those for
+// ever, to keep under the number; timed says one with an end still runs
+// (the account waits for it).
+func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, timed bool, err error) {
+	var muted, market, hire *time.Time
+	if err := tx.QueryRow(ctx, `SELECT (SELECT muted_until FROM community_profiles WHERE customer_id=$1),
+			(SELECT market_off_until FROM community_profiles WHERE customer_id=$1),
+			(SELECT hire_off_until FROM customers WHERE id=$1)`, customerID).Scan(&muted, &market, &hire); err != nil {
+		return st, false, err
+	}
+	now := time.Now()
+	read := func(until *time.Time) bool {
+		switch {
+		case until == nil || !until.After(now):
+			return false
+		case until.Before(stopForEver):
+			timed = true
+			return false
+		}
+		return true
+	}
+	st.Muted, st.Market, st.Hire = read(muted), read(market), read(hire)
+	if st.Muted {
+		err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT rule FROM moderation_actions WHERE customer_id=$1 AND kind IN ('mute', 'severe')
+			AND days < 0 AND lifted_at IS NULL AND appeal <> 'overturned' ORDER BY id DESC LIMIT 1), 0)`, customerID).Scan(&st.MuteRule)
+	}
+	return st, timed, err
+}
+
+// carryStops gives a customer the stops kept under their number: the
+// account of that number before was closed while stopped for ever (review
+// 21f1e0c B22b…B27-10: such a customer could never close their account;
+// now they can, and the number signed up again starts where it left off).
+// The mute is written down as one of the new account's, so that it is told
+// why, can appeal, and a later mute lifted does not take this one with it.
+func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone string) error {
+	var st phoneStops
+	err := tx.QueryRow(ctx, `DELETE FROM phone_stops WHERE phone_hash=$1 RETURNING muted, mute_rule, market_off, hire_off`,
+		a.phoneStopHash(phone)).Scan(&st.Muted, &st.MuteRule, &st.Market, &st.Hire)
+	if isNoRows(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if st.Hire {
+		if _, err := tx.Exec(ctx, `UPDATE customers SET hire_off_until=$2 WHERE id=$1`, customerID, stopForEver); err != nil {
+			return err
+		}
+	}
+	if !st.Muted && !st.Market {
+		return nil
+	}
+	if _, err := communityProfile(ctx, tx, customerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until = CASE WHEN $2 THEN $4 ELSE muted_until END,
+			market_off_until = CASE WHEN $3 THEN $4 ELSE market_off_until END WHERE customer_id=$1`,
+		customerID, st.Muted, st.Market, stopForEver); err != nil {
+		return err
+	}
+	if st.Muted {
+		until := stopForEver
+		if _, err := a.recordAction(ctx, tx, actionIn{Kind: "mute", CustomerID: customerID, Rule: st.MuteRule, Auto: true, Until: &until, Days: -1,
+			Note: "这个号码以前的账号注销时还在永久禁言，禁言随号码保留"}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // CloseAccount closes a customer's account (§9.4): what they wrote and liked
 // is taken down (the platform keeps it 90 days), their page, picture,
@@ -361,14 +454,23 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 		if orders {
 			return errCloseOrders
 		}
-		var stopped bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1
-				AND (muted_until > now() OR market_off_until > now()))
-			OR EXISTS (SELECT 1 FROM customers WHERE id=$1 AND hire_off_until > now())`, customerID).Scan(&stopped); err != nil {
+		// a stop with an end is waited for; one for ever is kept under the
+		// number (review 21f1e0c B22b…B27-10)
+		stops, timed, err := stopsOf(ctx, tx, customerID)
+		if err != nil {
 			return err
 		}
-		if stopped {
+		if timed {
 			return errCloseStopped
+		}
+		if stops.Muted || stops.Market || stops.Hire {
+			if _, err := tx.Exec(ctx, `INSERT INTO phone_stops (phone_hash, muted, mute_rule, market_off, hire_off) VALUES ($1,$2,$3,$4,$5)
+				ON CONFLICT (phone_hash) DO UPDATE SET muted = phone_stops.muted OR EXCLUDED.muted,
+					mute_rule = CASE WHEN EXCLUDED.muted THEN EXCLUDED.mute_rule ELSE phone_stops.mute_rule END,
+					market_off = phone_stops.market_off OR EXCLUDED.market_off, hire_off = phone_stops.hire_off OR EXCLUDED.hire_off, kept_at = now()`,
+				a.phoneStopHash(phone), stops.Muted, stops.MuteRule, stops.Market, stops.Hire); err != nil {
+				return err
+			}
 		}
 		for _, q := range []string{
 			// what they liked

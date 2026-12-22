@@ -3,6 +3,7 @@ import { ApiError, apiScope, get, post } from './api'
 import type { BranchRole, Entry, HQRole, User } from './types'
 import { signOut } from './retry'
 import { t } from './i18n'
+import { photoKeysToDrop, photoTasks } from './views/work/photoKeys'
 
 // A platform administrator can open one store's back office read-only. The
 // store is remembered here and shown to the staff screens as if it were a role.
@@ -236,15 +237,27 @@ export async function switchEntry(entry: 'office' | 'work', password = '') {
 // lost or the server failed, the session still works: nothing is forgotten
 // here, the person is told, and can try again (CODE_REVIEW_FIX_PLAN M15).
 export async function logout(): Promise<boolean> {
+  // door photos this rider's phone kept for when there is signal
+  // (laterPhoto.ts): signing out needs the server too, so they are sent
+  // first, as the rider still signed in; what is left is deleted below
+  const uid = session.user?.id ?? 0
+  try {
+    if (!apiScope.admin && photoTasks(Object.keys(localStorage), uid).length) await (await import('./views/work/laterPhoto')).sendLater()
+  } catch { /* not sent: they do not stay on the phone all the same */ }
   if (!(await signOut(() => post(apiScope.admin ? '/admin/auth/logout' : '/auth/logout')))) {
     window.alert(t('logout_failed'))
     return false
   }
   localStorage.removeItem(VIEW_KEY)
   localStorage.removeItem(USER_KEY)
-  // the workbench's lists of tasks and points name customers: gone on every
-  // sign-out, not only the workbench's own (review 5b80f72 F03-35)
-  try { for (const k of Object.keys(localStorage)) if (/^work-(points|tasks)/.test(k)) localStorage.removeItem(k) } catch { /* private mode */ }
+  // the workbench's lists of tasks and points name customers, its kept
+  // photos show their doors: gone on every sign-out, not only the
+  // workbench's own (review 5b80f72 F03-35, review 21f1e0c F03-3)
+  try {
+    const keys = Object.keys(localStorage)
+    for (const k of keys) if (/^work-(points|tasks)/.test(k)) localStorage.removeItem(k)
+    for (const k of photoKeysToDrop(keys, uid)) localStorage.removeItem(k)
+  } catch { /* private mode */ }
   session.user = null
   return true
 }

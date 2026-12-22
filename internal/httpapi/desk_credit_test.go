@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"fmt"
-	"net/url"
 	"testing"
 	"time"
 )
@@ -21,9 +20,9 @@ func TestDeskCreditOverHTTP(t *testing.T) {
 	sent := guest.want(200, "", "POST", "/otp/request", map[string]string{"phone": phone})
 	guest.want(200, "", "POST", "/otp/verify", map[string]string{"phone": phone, "code": sent["dev_code"].(string)})
 
-	look := "/merchant/branches/" + b + "/customer-balance?phone=" + url.QueryEscape(phone)
-	kitchen.want(403, "FORBIDDEN", "GET", look, nil)
-	bal := cashier.want(200, "", "GET", look, nil)
+	look := "/merchant/branches/" + b + "/customer-balance"
+	kitchen.want(403, "FORBIDDEN", "POST", look, map[string]any{"phone": phone})
+	bal := cashier.want(200, "", "POST", look, map[string]any{"phone": phone})
 	if bal["balance"].(float64) != 0 || bal["phone"] == phone {
 		t.Fatalf("the desk sees %v", bal)
 	}

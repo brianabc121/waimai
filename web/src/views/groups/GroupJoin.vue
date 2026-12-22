@@ -38,14 +38,30 @@ async function load() {
     else error.value = groupError(e)
   }
 }
+// "I pressed join, then went to sign in": kept on this device, in this tab,
+// for this code and a quarter of an hour. It was a ?join=1 in the address,
+// which anyone could put in a link or print in a QR: whoever opened it
+// signed in was put in the group without pressing anything (review 21f1e0c
+// F10b-2).
+const ASKED = 'group-join-asked'
+function askedToJoin(): boolean {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(ASKED) || 'null') as { code?: string; at?: number } | null
+    sessionStorage.removeItem(ASKED)
+    return !!v && v.code === props.code && typeof v.at === 'number' && Date.now() - v.at < 15 * 60 * 1000
+  } catch { return false }
+}
 onMounted(async () => {
+  const asked = askedToJoin()
   await load()
+  // an old link may still carry the mark: it means nothing now, and goes
+  if (route.query.join !== undefined) {
+    const query = { ...route.query }
+    delete query.join
+    await router.replace({ query })
+  }
   // back from signing in to join: join now, once
-  if (route.query.join !== '1') return
-  const query = { ...route.query }
-  delete query.join
-  await router.replace({ query })
-  if (info.value?.signed_in && !blocked.value && !other.value) await join()
+  if (asked && info.value?.signed_in && !blocked.value && !other.value) await join()
 })
 
 const here = computed(() => !!info.value?.mine && info.value.mine.id === info.value.group?.id)
@@ -54,7 +70,11 @@ const gift = computed(() => info.value?.gift && !other.value && !here.value ? co
 async function join(move = false) {
   const i = info.value
   if (!i || busy.value) return
-  if (!i.signed_in) { await router.push(loginRoute(router.resolve({ query: { ...route.query, join: '1' } }).fullPath)); return }
+  if (!i.signed_in) {
+    try { sessionStorage.setItem(ASKED, JSON.stringify({ code: props.code, at: Date.now() })) } catch { /* private mode: one more press after signing in */ }
+    await router.push(loginRoute(route.fullPath))
+    return
+  }
   if (here.value && i.mine) { await router.replace(`/groups/${i.mine.id}`); return }
   busy.value = true; error.value = ''
   try {

@@ -687,19 +687,25 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 				return err
 			}
 		}
+		// One that never went out (unsent) is not the number's: no minute
+		// to wait, not one of its ten. It is still one the address asked
+		// for, and a number is not tried more than ten times a day that way:
+		// asking over and over for numbers the gateway refuses reached the
+		// SMS provider every time (review 21f1e0c B09+B10+B11+B12a-14).
 		var recent bool
-		var today, fromIP int
+		var today, failed, fromIP int
 		if err := tx.QueryRow(ctx, `SELECT
-			EXISTS (SELECT 1 FROM phone_verifications WHERE phone=$1 AND created_at > now() - make_interval(secs => $2)),
-			(SELECT count(*) FROM phone_verifications WHERE phone=$1 AND created_at > now() - interval '24 hours'),
+			EXISTS (SELECT 1 FROM phone_verifications WHERE phone=$1 AND NOT unsent AND created_at > now() - make_interval(secs => $2)),
+			(SELECT count(*) FROM phone_verifications WHERE phone=$1 AND NOT unsent AND created_at > now() - interval '24 hours'),
+			(SELECT count(*) FROM phone_verifications WHERE phone=$1 AND unsent AND created_at > now() - interval '24 hours'),
 			(SELECT count(*) FROM phone_verifications WHERE ip=$3 AND ip <> '' AND created_at > now() - interval '24 hours')`,
-			phone, otpResendInterval.Seconds(), ip).Scan(&recent, &today, &fromIP); err != nil {
+			phone, otpResendInterval.Seconds(), ip).Scan(&recent, &today, &failed, &fromIP); err != nil {
 			return err
 		}
 		if recent {
 			return Err(http.StatusTooManyRequests, "OTP_WAIT", "please wait a minute before requesting another code")
 		}
-		if today >= OTPDailyPerPhone || (a.ipCapsOn() && fromIP >= OTPDailyPerIP) {
+		if today >= OTPDailyPerPhone || failed >= OTPDailyPerPhone || (a.ipCapsOn() && fromIP >= OTPDailyPerIP) {
 			return Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "too many codes today, please try again tomorrow")
 		}
 		// A new code ends the ones before it: an older code must not come
@@ -725,10 +731,11 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 	}
 	if err := a.smsSender().Send(ctx, phone, msg); err != nil {
 		log.Printf("verification code: send: %v", err)
-		// a code that never went out is not counted: no minute to wait,
-		// not one of the day's ten (review 5b80f72 B12a-12)
-		if _, derr := a.DB.Exec(ctx, `DELETE FROM phone_verifications WHERE id=$1`, sent); derr != nil {
-			log.Printf("verification code: forget the unsent: %v", derr)
+		// a code that never went out is not counted against the number: no
+		// minute to wait, not one of the day's ten (review 5b80f72 B12a-12).
+		// Its row stays, marked: it is one of those the address asked for.
+		if _, derr := a.DB.Exec(ctx, `UPDATE phone_verifications SET unsent = true, consumed_at = now() WHERE id=$1`, sent); derr != nil {
+			log.Printf("verification code: mark the unsent: %v", derr)
 		}
 		return "", Err(http.StatusBadGateway, "SMS_FAILED", "the code could not be sent")
 	}
@@ -810,6 +817,9 @@ func (a *App) VerifyOTP(ctx context.Context, phone, code string) (token string, 
 			ON CONFLICT (phone) DO UPDATE SET last_login_at = now() RETURNING id, xmax = 0`, phone).Scan(&customerID, &isNew); err != nil {
 			return err
 		}
+		if err := a.carryStops(ctx, tx, customerID, phone); err != nil {
+			return err
+		}
 		if isNew {
 			if err := giftNewCustomer(ctx, tx, customerID); err != nil {
 				return err
@@ -859,6 +869,9 @@ func (a *App) CustomerBySession(ctx context.Context, token string) (*Customer, e
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `INSERT INTO customers (phone) VALUES ($1)
 			ON CONFLICT (phone) DO UPDATE SET phone = EXCLUDED.phone RETURNING id`, c.Phone).Scan(&c.ID); err != nil {
+			return err
+		}
+		if err := a.carryStops(ctx, tx, c.ID, c.Phone); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE customer_sessions SET customer_id=$1 WHERE token_hash=$2`, c.ID, hashToken(token))

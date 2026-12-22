@@ -17,12 +17,29 @@ import '../profile/pfStrings'
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true })
 const blocked = ref(0)
 const ready = ref(false), error = ref(''), saved = ref(false)
-onMounted(async () => {
+// got: the settings were read. Until they are, their switches are not
+// shown: drawn from the defaults above, one tap saved all five of them over
+// what the customer had chosen (a page for all to see, shops reading their
+// posts: review 21f1e0c F01-4). last is what the server has, to go back to
+// when a change could not be saved.
+const got = ref(false), reading = ref(false)
+let last: Privacy | null = null
+async function read() {
+  reading.value = true; error.value = ''
   try {
-    const [pv, bl] = await Promise.all([myPrivacy(), myBlocks()])
-    Object.assign(p, pv)
-    blocked.value = bl.people.length + bl.brands.length
+    last = await myPrivacy()
+    Object.assign(p, last)
+    got.value = true
   } catch (e) { error.value = plazaError(e) }
+  reading.value = false
+}
+onMounted(async () => {
+  await read()
+  // the block list is its own: failing, it hides no setting
+  try {
+    const bl = await myBlocks()
+    blocked.value = bl.people.length + bl.brands.length
+  } catch (e) { error.value ||= plazaError(e) }
   if (await loadCustomer()) await loadCustomerMemory(true)
   ready.value = true
 })
@@ -36,12 +53,17 @@ async function saveNotes(e: Event) {
 }
 let timer = 0
 async function save() {
+  if (!got.value) return
   error.value = ''
   try {
-    Object.assign(p, await savePrivacy({ ...p }))
+    last = await savePrivacy({ ...p })
+    Object.assign(p, last)
     saved.value = true
     clearTimeout(timer); timer = window.setTimeout(() => { saved.value = false }, 1600)
-  } catch (e) { error.value = plazaError(e) }
+  } catch (e) {
+    error.value = plazaError(e)
+    if (last) Object.assign(p, last)
+  }
 }
 const tiers = ['all', 'month', 'self'] as const
 </script>
@@ -51,20 +73,24 @@ const tiers = ['all', 'month', 'self'] as const
     <MeIntro :title="t('mi.privacy')" :sub="t('mi.privacy_sub')" icon="M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2.5" />
     <div v-if="error" class="banner bad" data-testid="privacy-error">{{ error }}</div>
     <template v-if="ready">
-      <div class="card">
+      <div v-if="!got" class="card" data-testid="privacy-unread">
+        <p class="note">{{ t('pz.privacy_unread') }}</p>
+        <button type="button" class="btn" :disabled="reading" data-testid="privacy-retry" @click="read">{{ t('retry') }}</button>
+      </div>
+      <div v-if="got" class="card">
         <h2>{{ t('pz.who_sees') }}</h2>
         <label v-for="v in tiers" :key="v" class="tier" :data-v="v">
           <input v-model="p.visibility" type="radio" :value="v" @change="save" />
           <span><b>{{ t('pz.v.' + v) }}</b><small>{{ t('pz.v.' + v + '_sub') }}</small></span>
         </label>
       </div>
-      <div class="card me-rows">
+      <div v-if="got" class="card me-rows">
         <label class="sw"><span>{{ t('pz.show_city') }}</span><input v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
         <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
         <!-- docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4 -->
         <label class="sw"><span>{{ t('pf.shops_see') }}<small>{{ t('pf.shops_see_sub') }}</small></span><input v-model="p.shops_see" type="checkbox" role="switch" data-testid="privacy-shops" @change="save" /></label>
       </div>
-      <div class="card me-rows">
+      <div v-if="got" class="card me-rows">
         <label class="sw"><span>{{ t('pz.search_ok') }}<small>{{ t('pz.search_ok_sub') }}</small></span><input v-model="p.search" type="checkbox" role="switch" data-testid="privacy-search" @change="save" /></label>
       </div>
       <div v-if="customerMemory" class="card me-rows">

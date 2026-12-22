@@ -106,6 +106,8 @@ type WebhookEndpoint struct {
 	Waiting  int  `json:"waiting"`
 	AvgMs24  int  `json:"avg_ms_24h"`
 	CanEdit  bool `json:"can_manage"`
+	// Stranded: it reaches no store now; any owner may take it away.
+	Stranded bool `json:"stranded,omitempty"`
 
 	secret, oldSecret []byte
 }
@@ -287,6 +289,14 @@ func (a *App) WebhookSecrets(ctx context.Context, w *WebhookEndpoint) ([]string,
 
 // ---- the owner's (the back office) ----
 
+// strandedWebhook is an address that reaches no store now (its owner owns
+// none, or its key reaches none): nothing is sent to it and it still takes
+// one of the merchant's 10, so every owner of a store of the merchant sees
+// it and may take it away, nothing else (review 21f1e0c B34+B35-4).
+func strandedWebhook(u *User, w *WebhookEndpoint) bool {
+	return len(w.Reach) == 0 && len(ownerStores(u, w.MerchantID)) > 0
+}
+
 // canManageWebhook: the owner of every store it reaches.
 func canManageWebhook(u *User, w *WebhookEndpoint, all []int64) bool {
 	return canManageKey(u, &OpenKey{MerchantID: w.MerchantID, AllBranches: w.AllBranches, BranchIDs: w.BranchIDs, Reach: w.Reach}, all)
@@ -314,10 +324,14 @@ func (a *App) Webhooks(ctx context.Context, u *User, branchID int64) ([]*Webhook
 	own := ownerStores(u, mid)
 	out := []*WebhookEndpoint{}
 	for _, w := range l {
-		if !slices.ContainsFunc(w.Reach, func(b int64) bool { return slices.Contains(own, b) }) {
+		switch {
+		case strandedWebhook(u, w):
+			w.Stranded = true
+		case !slices.ContainsFunc(w.Reach, func(b int64) bool { return slices.Contains(own, b) }):
 			continue
+		default:
+			w.CanEdit = canManageWebhook(u, w, all)
 		}
-		w.CanEdit = canManageWebhook(u, w, all)
 		out = append(out, w)
 	}
 	return out, nil
@@ -601,7 +615,11 @@ func (a *App) DeleteWebhook(ctx context.Context, by WebhookActor, id int64, pass
 		return err
 	}
 	if _, err := a.managedWebhook(ctx, by, mid, all, id); err != nil {
-		return err
+		// one that reaches no store now is any owner's to take away
+		w, e := a.WebhookByID(ctx, id)
+		if by.Key != nil || e != nil || w.MerchantID != mid || !strandedWebhook(by.User, w) {
+			return err
+		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE webhook_endpoints SET deleted_at=now() WHERE id=$1`, id); err != nil {

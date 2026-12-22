@@ -26,7 +26,8 @@ export function deskBalance(branchID: number, phone: string, fresh = false): Pro
   const k = `${branchID}|${phone}`
   const had = looked.get(k)
   if (had && !fresh && Date.now() - had.at < 60_000) return had.p
-  const p = get<DeskBalance>(`/merchant/branches/${branchID}/customer-balance?phone=${encodeURIComponent(phone)}`)
+  // the number in the body, not in the address (review 21f1e0c B31+B32-9)
+  const p = post<DeskBalance>(`/merchant/branches/${branchID}/customer-balance`, { phone })
   looked.set(k, { at: Date.now(), p })
   p.catch(() => looked.delete(k))
   return p

@@ -5,6 +5,7 @@
 // (presence on its answer); this file keeps the pages saying they are here,
 // and says what a presence reads as.
 import { ref } from 'vue'
+import { apiScope } from './api'
 import { extend, intlTag, t } from './i18n'
 
 extend({
@@ -58,7 +59,10 @@ function send(p: string, away: boolean) {
   // keepalive: the last word of a page that is closing still goes
   void fetch('/api/v1' + p, {
     method: 'POST', credentials: 'same-origin', keepalive: true,
-    headers: { 'X-Requested-With': 'waimai-web', 'Content-Type': 'application/json' },
+    // X-Session as api() sends it: with a platform sign-in and a store's in
+    // one browser, the server otherwise took the store's, and the platform
+    // looking at a store lit that store's "店员在线" (review 21f1e0c F10a-13)
+    headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'Content-Type': 'application/json' },
     body: JSON.stringify(away ? { away: true } : {}),
   }).then(r => { if (r.status === 401 || r.status === 403 || r.status === 404) refused = p }, () => {})
 }

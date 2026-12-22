@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"fmt"
-	"net/url"
 	"testing"
 	"time"
 )
@@ -36,8 +35,8 @@ func TestConsentOverHTTP(t *testing.T) {
 		on["cap"].(float64) != 100000 {
 		t.Fatalf("opened %v", on)
 	}
-	look := "/merchant/branches/" + b + "/customer-balance?phone=" + url.QueryEscape(phone)
-	if bal := cashier.want(200, "", "GET", look, nil); bal["auto_cap"].(float64) != 100000 {
+	look := "/merchant/branches/" + b + "/customer-balance"
+	if bal := cashier.want(200, "", "POST", look, map[string]any{"phone": phone}); bal["auto_cap"].(float64) != 100000 {
 		t.Fatalf("the desk sees %v", bal)
 	}
 

@@ -656,6 +656,18 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	if err := a.cleanMember(ctx, a.DB, branchID, &in.Member, in.ServiceType == "delivery"); err != nil {
 		return nil, err
 	}
+	// the customer's code is looked at before the order is placed, in a
+	// transaction of its own (code_gate.go)
+	if in.Credit != nil && !in.CreditLater {
+		v := *in.Credit
+		if v.Phone == "" && v.GuestID == 0 {
+			v.Phone = in.Member.Phone
+		}
+		if err := a.codeGate(ctx, &v, codeFor{purpose: "spend", branchID: branchID}); err != nil {
+			return nil, err
+		}
+		in.Credit.look = v.look
+	}
 	var orderID, memberID int64
 	var token string
 	placed := false // this call placed it (not a retry of one placed)

@@ -291,7 +291,7 @@ extend({
   'ad.set.k.MENU_VISION_MODEL': ['识别用的模型', 'Model that reads pictures'], 'ad.set.k.MENU_VISION_DAILY_LIMIT': ['每店每天最多识别几张（默认 60）', 'Pictures per store per day (60 by default)'],
   'ad.set.g.parcel_track': ['集运第三方轨迹（17TRACK）', 'Parcel tracking (17TRACK)'], 'ad.set.g.parcel_track_hint': ['集运商家用本地快递派送时，平台用 17TRACK 自动查快递轨迹给顾客看（每小时查一轮，每个单号 6 小时查一次）。每登记一个单号算一次 17TRACK 额度：2026 年起新账号只送一次 200 个，用完要在 17TRACK 买；不填就只给顾客快递链接。', 'When a parcel store sends the last mile by a local courier, the platform follows the number through 17TRACK for the customer (hourly, each number every six hours). Each number registered uses 17TRACK quota: new accounts get 200 once since 2026, then it is bought at 17TRACK. Empty: the customer only gets the courier link.'],
   'ad.set.g.mail': ['邮件', 'Email'], 'ad.set.g.mail_hint': ['平台发的邮件：新闻投诉的处理结果发给投诉人。没配置时只写日志、不发。', 'The platform\'s emails: the result of a news complaint goes to who complained. Without a server they are only written to the log.'],
-  'ad.set.k.MAIL_SMTP_URL': ['发信服务器（smtp://用户名:密码@主机:587，或 smtps://…:465）', 'Mail server (smtp://user:password@host:587, or smtps://…:465)'],
+  'ad.set.k.MAIL_SMTP_URL': ['发信服务器（smtp://用户名:密码@主机:587，服务器要支持 STARTTLS；或 smtps://…:465）', 'Mail server (smtp://user:password@host:587, the server must offer STARTTLS; or smtps://…:465)'],
   'ad.set.k.MAIL_FROM': ['发件人邮箱', 'Sender address'], 'ad.set.mail_off': ['没配置，只写日志', 'Not set up: written to the log only'],
   'ad.set.k.TRACK17_KEY': ['17TRACK API 密钥（17token）', '17TRACK API key (17token)'], 'ad.set.track_stub': ['测试替身', 'Test stand-in'],
   'ad.set.k.GOOGLE_VISION_API_KEY': ['Google Cloud Vision 密钥（价格二次核对，可不填）', 'Google Cloud Vision key (second check of prices, optional)'],

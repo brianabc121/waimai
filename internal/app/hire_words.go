@@ -96,7 +96,12 @@ var hireHoldWords = []string{
 // the box "住家" was ticked (docs/SECURITY_REVIEW_NEW_MODULES.md R35).
 var hireLiveInWords = []string{
 	"住家", "包住", "包吃住", "管吃住", "管住", "提供住宿", "住雇主家", "同吃同住", "吃住在家", "住在家里",
-	"livein", "liveinhelper", "liveinmaid", "liveinnanny", "staysin", "stayin", "accommodation provided", "free accommodation", "board and lodging",
+	// "live-in" is one word; written apart it is read with what follows
+	// ("live in maid"), since "live in Makati" is no such job. They were
+	// still written together when the lists went to whole words, and "live
+	// in maid, stay in" went out unread (review 21f1e0c B22b…B27-2).
+	"livein", "live in helper", "live in maid", "live in nanny", "live in yaya", "live in caregiver", "live in housekeeper",
+	"stay in", "stays in", "accommodation provided", "free accommodation", "board and lodging",
 }
 
 // hireCheck is what the checks of a job found (§7.2: the list beside the form).

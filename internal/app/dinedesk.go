@@ -218,7 +218,9 @@ const (
 // last 30 days: lines staff took (the dine-in desk, the delivery desk, their
 // add-ons), each part between commas counted once a line, those written at
 // least twice, the six most often per item. Customers' own words are left
-// out: they may hold a phone number or a name.
+// out: they may hold a phone number or a name; so are the rounds a customer
+// added to an order staff took (review 21f1e0c B02+B03+B04-9: the first
+// round of a desk order is the staff's, a later one only if staff sent it).
 func (a *App) UsualNotes(ctx context.Context, branchID int64) (map[int64][]UsualNote, error) {
 	rows, err := a.DB.Query(ctx, `
 		SELECT item_id, part, n FROM (
@@ -229,7 +231,7 @@ func (a *App) UsualNotes(ctx context.Context, branchID int64) (map[int64][]Usual
 				JOIN order_batches b ON b.id = i.batch_id
 				CROSS JOIN LATERAL regexp_split_to_table(i.note, '[，,]') AS p
 				WHERE o.branch_id = $1 AND o.created_at > now() - make_interval(days => $2)
-					AND (o.channel = 'staff' OR b.source = 'staff')
+					AND (b.source = 'staff' OR (o.channel = 'staff' AND b.seq = 1))
 					AND i.note <> '' AND i.prep_status <> 'cancelled' AND NOT i.is_gift
 				GROUP BY 1, 2
 			) c WHERE part <> '' AND char_length(part) <= $3 AND n >= $4

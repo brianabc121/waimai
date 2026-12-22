@@ -31,7 +31,7 @@ async function go() {
   <MePage :title="t('pz.close_title')" back="/me/privacy" layout="narrow">
     <div class="card">
       <h2>{{ t('pz.close_what') }}</h2>
-      <ul class="list"><li v-for="n in 5" :key="n">{{ t('pz.close_' + n) }}</li></ul>
+      <ul class="list"><li v-for="n in 6" :key="n">{{ t('pz.close_' + n) }}</li></ul>
       <p class="note">{{ t('pz.close_need') }}</p>
     </div>
     <div class="card">

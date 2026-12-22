@@ -23,7 +23,7 @@ async function go() {
     emit('done', t('jj.d.reported', { name: props.name }))
   } catch (e) {
     const d = e instanceof ApiError ? e.details as { field?: string } | undefined : undefined
-    f.error = e instanceof ApiError && e.code === 'NOT_ON_THE_ROAD' ? t('jj.s.err.NOT_ON_THE_ROAD') : d?.field === 'place_note' ? t('jj.r.no_pos') : (e as Error).message
+    f.error = e instanceof ApiError && (e.code === 'NOT_ON_THE_ROAD' || e.code === 'TROUBLE_ELSEWHERE') ? t('jj.s.err.' + e.code) : d?.field === 'place_note' ? t('jj.r.no_pos') : (e as Error).message
   }
   f.busy = false
 }

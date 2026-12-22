@@ -37,6 +37,8 @@ extend({
   'oa.w.disable': ['停用', 'Turn off'],
   'oa.w.enable': ['重新启用', 'Turn on'],
   'oa.w.delete': ['删除', 'Delete'],
+  'oa.w.stranded': ['这个地址现在碰不到任何门店（设它的人已经不是任何一家店的店主），收不到通知，但还占着一个名额。你可以把它删除',
+    'This address reaches no store now (the person who set it no longer owns any store). It gets nothing but still takes one of your addresses. You can delete it'],
   'oa.w.test_ok': ['测试消息送到了：HTTP {code} · {ms}', 'The test message got through: HTTP {code} · {ms}'],
   'oa.w.test_bad': ['测试消息没送到：{why}', 'The test message did not get through: {why}'],
   'oa.w.foot': ['重试间隔：1 分钟、5 分钟、30 分钟、2 小时、5 小时、10 小时、之后每 12 小时，一共 3 天；3 天一次都没成功，这个地址自动停用并通知店主。15 天内的事件都能手动重发。',

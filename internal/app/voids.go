@@ -787,6 +787,13 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 		in.PayType != "store_credit" {
 		return nil, nil, ErrValidation("pay_type is cash, transfer, online or other")
 	}
+	// the customer's texted code is looked at before the refund begins, in
+	// a transaction of its own (code_gate.go)
+	if !in.Dry {
+		if err := a.codeGate(ctx, in.Verify, codeFor{purpose: "refund", orderID: orderID}); err != nil {
+			return nil, nil, err
+		}
+	}
 	var out *RefundQuote
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		o, err := lockOrder(ctx, tx, orderID)

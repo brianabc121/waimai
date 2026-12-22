@@ -120,7 +120,7 @@ func TestMerchantCustomerCard(t *testing.T) {
 	if card.Visibility != "month" || card.Posts != 1 || card.City == "" {
 		t.Fatalf("the last 30 days: %+v", card)
 	}
-	_, err = testApp.SavePrivacy(ctx, ann, app.Privacy{Visibility: "self"})
+	_, err = testApp.SavePrivacy(ctx, ann, app.Privacy{Visibility: "self", ShowCity: true})
 	noErr(t, err)
 	card, err = testApp.CustomerCardOf(ctx, s.branchID, ann, fromOrder, "zh")
 	noErr(t, err)
