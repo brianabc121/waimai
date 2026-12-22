@@ -16,6 +16,8 @@ func (s *Server) inboxRoutes(api *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/customer/inbox", s.customerInbox)
 	api.PUT("/customer/inbox/:kind/:id", w, s.customerInboxPref)
+	// 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §9)
+	api.POST("/customer/inbox/read-all", w, s.customerInboxReadAll)
 	// searching all of them, or one (internal/app/conv_find.go)
 	api.GET("/customer/inbox/search", s.limit(s.publicWrites), s.inboxSearch)
 	api.GET("/customer/inbox/:kind/:id/find", s.limit(s.publicWrites), s.convFind)
@@ -92,6 +94,33 @@ func (s *Server) inbox(c *gin.Context, customerID int64) {
 	}
 	in, err := s.App.CustomerInbox(c, customerID, scope)
 	reply(c, in, err)
+}
+
+// customerInboxReadAll reads every conversation of the list in view ({"archived": true}: the archive) and answers with the list.
+func (s *Server) customerInboxReadAll(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Archived bool `json:"archived"`
+	}
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
+	var scope *app.InboxScope
+	if slug := c.Query("site"); slug != "" {
+		var err error
+		if scope, err = s.App.InboxScopeOf(c, slug); err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	if _, err := s.App.ReadAllInbox(c, cu.ID, scope, in.Archived); err != nil {
+		fail(c, err)
+		return
+	}
+	s.inbox(c, cu.ID)
 }
 
 func (s *Server) customerInboxPref(c *gin.Context) {

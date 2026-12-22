@@ -152,7 +152,8 @@ func TestChatOwnEngine(t *testing.T) {
 	for h != nil && h["r"] == nil {
 		h = heard(desk, 3*time.Second) // the store's own answer, heard by its other pages
 	}
-	if h == nil || h["u"] != bIM || h["p"] != cIM || h["r"] != true {
+	// read up to the store's answer, by its number (docs/READ_RECEIPT_DESIGN.md §12.1)
+	if h == nil || h["u"] != bIM || h["p"] != cIM || h["r"] != ans["seq"] {
 		t.Fatalf("desk heard %v", h)
 	}
 

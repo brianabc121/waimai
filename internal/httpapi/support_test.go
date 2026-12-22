@@ -123,7 +123,7 @@ func TestPlatformSupport(t *testing.T) {
 
 	// answering and reading
 	admin.want(200, "", "POST", "/admin/support/"+cIM+"/read", nil)
-	if s := cust.want(200, "", "GET", "/customer/support", nil); s["peer_read_at"] == nil {
+	if s := cust.want(200, "", "GET", "/customer/support", nil); s["peer_read_id"].(float64) == 0 {
 		t.Fatalf("mark read: %v", s)
 	}
 	if why := say(t, pIM, cIM, "refund sent", adminID); why != "" {
@@ -139,7 +139,7 @@ func TestPlatformSupport(t *testing.T) {
 	if sup, ok := cl["support"].(map[string]any); !ok || sup["unread"].(float64) != 1 || sup["last_text"] != "refund sent" || sup["last_sender"] != "store" {
 		t.Fatalf("support row in the customer's list: %v", cl)
 	}
-	if s := cust.want(200, "", "GET", "/customer/support", nil); s["peer_read_at"] == nil || s["unread"].(float64) != 1 {
+	if s := cust.want(200, "", "GET", "/customer/support", nil); s["peer_read_id"].(float64) == 0 || s["unread"].(float64) != 1 {
 		t.Fatalf("read by the platform: %v", s)
 	}
 	cust.want(200, "", "POST", "/customer/support/read", nil)

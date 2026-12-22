@@ -38,6 +38,9 @@ func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/chats/login", s.storeChatLogin)
 	auth.GET("/merchant/branches/:bid/chats/:cid", s.looks(app.ViewStoreChat), s.storeChat)
 	auth.POST("/merchant/branches/:bid/chats/:cid/read", s.storeChatRead)
+	// 标为未读、全部标为已读 (docs/READ_RECEIPT_DESIGN.md §6.3)
+	auth.PUT("/merchant/branches/:bid/chats/:cid/mark", s.storeChatMark)
+	auth.POST("/merchant/branches/:bid/chats/read-all", s.storeChatReadAll)
 	auth.POST("/merchant/branches/:bid/chats/:cid/images", s.storeChatImage)
 	auth.GET("/merchant/branches/:bid/chat-order/:oid", s.chatOrderCustomer)
 	auth.GET("/merchant/branches/:bid/chat-setup", s.chatSetup)
@@ -58,6 +61,8 @@ func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 	admin.POST("/support/login", s.adminSupportLogin)
 	admin.GET("/support/:party", s.supportLook, s.adminSupportChat)
 	admin.POST("/support/:party/read", s.adminSupportRead)
+	admin.PUT("/support/:party/mark", s.adminSupportMark)
+	admin.POST("/support/read-all", s.adminSupportReadAll)
 	admin.POST("/support/:party/images", s.adminSupportImage)
 	admin.POST("/support/:party/resolve", s.adminSupportResolve)
 
@@ -104,16 +109,36 @@ func (s *Server) customerChat(c *gin.Context) {
 	}
 }
 
+// readUpTo is the message a page read up to (docs/READ_RECEIPT_DESIGN.md
+// §4): {"to": <its number>}; no body, or 0, is the last one ("mark read").
+func readUpTo(c *gin.Context) (int64, bool) {
+	if c.Request.ContentLength == 0 {
+		return 0, true
+	}
+	var in struct {
+		To int64 `json:"to"`
+	}
+	if !bind(c, &in) {
+		return 0, false
+	}
+	return max(in.To, 0), true
+}
+
 func (s *Server) customerChatRead(c *gin.Context) {
 	cu, ok := s.me(c)
 	if !ok {
 		return
 	}
-	chat, err := s.App.CustomerChat(c, cu.ID, c.Param("slug"))
-	if err == nil {
-		err = s.App.ReadChat(c, "customer", chat.BranchID, cu.ID)
+	to, ok := readUpTo(c)
+	if !ok {
+		return
 	}
-	reply(c, gin.H{"ok": true}, err)
+	chat, err := s.App.CustomerChat(c, cu.ID, c.Param("slug"))
+	var r app.ReadResult
+	if err == nil {
+		r, err = s.App.ReadChat(c, "customer", chat.BranchID, cu.ID, to, 0)
+	}
+	reply(c, r, err)
 }
 
 // ---- store ----
@@ -192,8 +217,41 @@ func (s *Server) storeChatRead(c *gin.Context) {
 		return
 	}
 	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
-		reply(c, gin.H{"ok": true}, s.App.ReadChat(c, "store", bid, cid))
+		if to, ok := readUpTo(c); ok {
+			r, err := s.App.ReadChat(c, "store", bid, cid, to, currentUser(c).ID)
+			reply(c, r, err)
+		}
 	}
+}
+
+// storeChatMark is "标为未读" on a conversation, {"unread": false} takes it away.
+func (s *Server) storeChatMark(c *gin.Context) {
+	bid, ok := branchScope(c, pChat)
+	if !ok {
+		return
+	}
+	var in struct {
+		Unread bool `json:"unread"`
+	}
+	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) && bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.MarkStoreChat(c, bid, cid, currentUser(c).ID, in.Unread))
+	}
+}
+
+// storeChatReadAll is "全部标为已读": those who may set the store's chat
+// up, the owner and managers by default, since the customers then see
+// "read" on everything (docs/READ_RECEIPT_DESIGN.md §6.3, Q11).
+func (s *Server) storeChatReadAll(c *gin.Context) {
+	bid, ok := branchScope(c, pChatSettings)
+	if !ok {
+		return
+	}
+	brands, ok := s.brandView(c, bid)
+	if !ok {
+		return
+	}
+	n, err := s.App.ReadAllStoreChats(c, bid, currentUser(c).ID, brands)
+	reply(c, gin.H{"read": n}, err)
 }
 
 // ---- reminders, blocks and reports (internal/app/chat_alerts.go) ----

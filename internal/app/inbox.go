@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"slices"
 	"sort"
@@ -578,7 +579,7 @@ func (a *App) SetInboxPref(ctx context.Context, customerID int64, kind string, c
 		}
 		if in.Delete {
 			if kind == InboxStore {
-				if _, err := tx.Exec(ctx, `UPDATE chat_threads SET customer_hidden_at=now(), customer_unread=0, customer_read_at=now()
+				if _, err := tx.Exec(ctx, `UPDATE chat_threads SET customer_hidden_at=now(), customer_unread=0
 					WHERE id=$2 AND customer_id=$1`, customerID, convID); err != nil {
 					return err
 				}
@@ -641,4 +642,53 @@ func inboxMuted(ctx context.Context, q Querier, customerID int64, kind string, c
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_prefs WHERE customer_id=$1 AND kind=$2 AND conv_id=$3 AND muted_until > now())`,
 		customerID, kind, convID).Scan(&muted)
 	return muted, err
+}
+
+// ReadAllInbox is "mark all read" on the customer's list
+// (docs/READ_RECEIPT_DESIGN.md §9): every conversation on the list in view
+// (the archive, or the rest) read to its last message, and the customer's
+// own marks gone. On a store's own page, that page's list. It says how many.
+func (a *App) ReadAllInbox(ctx context.Context, customerID int64, scope *InboxScope, archived bool) (int, error) {
+	in, err := a.CustomerInbox(ctx, customerID, scope)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range in.Rows {
+		if r.Archived != archived || r.Unread == 0 && !r.Marked {
+			continue
+		}
+		if r.Unread > 0 {
+			switch r.Kind {
+			case InboxStore:
+				_, err = a.ReadChat(ctx, "customer", r.Store.BranchID, customerID, 0, 0)
+			case InboxSupport:
+				_, err = a.ReadSupport(ctx, CustomerParty(customerID), false, 0, 0)
+			case InboxRider:
+				err = a.RiderChatRead(ctx, RiderChatViewer{CustomerID: customerID}, r.conv)
+			case InboxGroup:
+				// the group's seq is kept to its last message
+				err = a.ReadGroup(ctx, customerID, r.ID, math.MaxInt64)
+			case InboxDeal:
+				err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.ID)
+			case InboxJob:
+				err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Job.ThreadID)
+			case InboxHiring:
+				err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Hiring.ThreadID)
+			case InboxNotices:
+				err = a.ReadMessages(ctx, customerID, 0)
+			}
+			if err != nil {
+				return n, err
+			}
+		}
+		if r.Marked {
+			if _, err := a.DB.Exec(ctx, `UPDATE inbox_prefs SET marked_unread=false WHERE customer_id=$1 AND kind=$2 AND conv_id=$3`,
+				customerID, r.Kind, r.conv); err != nil {
+				return n, err
+			}
+		}
+		n++
+	}
+	return n, nil
 }

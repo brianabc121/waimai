@@ -66,15 +66,15 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 	// The staff have the conversation open and read the message: they get
 	// the first word, once (§5.1).
 	if !c.Waited && act == "" {
-		col := "store_read_at"
+		col := "store_read_id"
 		if c.Kind == "support" {
-			col = "platform_read_at"
+			col = "platform_read_id"
 		}
-		var readAt *time.Time
-		if err := a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE id=$1`, col, threadTable(c.Kind)), c.ThreadID).Scan(&readAt); err != nil {
+		var readID int64
+		if err := a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE id=$1`, col, threadTable(c.Kind)), c.ThreadID).Scan(&readID); err != nil {
 			return err
 		}
-		if readAt != nil && !readAt.Before(latestAt) {
+		if readID >= latest {
 			return a.inTx(ctx, func(tx pgx.Tx) error {
 				if _, err := tx.Exec(ctx, `UPDATE assist_cases SET waited=true WHERE id=$1`, c.ID); err != nil {
 					return err

@@ -89,7 +89,8 @@ func TestCardPromoWindow(t *testing.T) {
 	// three days later, everything read: one of the store's offers,
 	// counted, neither pushed nor texted
 	quiet(t, s.branchID, cust, 3)
-	_, err = a.DB.Exec(ctx, `UPDATE chat_threads SET customer_unread=0, customer_read_at=now() WHERE branch_id=$1 AND customer_id=$2`,
+	_, err = a.DB.Exec(ctx, `UPDATE chat_threads SET customer_unread=0,
+		customer_read_id=(SELECT COALESCE(max(m.id), 0) FROM chat_messages m WHERE m.thread_id=chat_threads.id) WHERE branch_id=$1 AND customer_id=$2`,
 		s.branchID, cust)
 	noErr(t, err)
 	alerts := countOf(t, `SELECT count(*) FROM jobs WHERE kind='chat_alert' AND payload->>'to' IN ('customer','sms')`)

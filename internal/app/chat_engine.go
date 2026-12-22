@@ -63,7 +63,7 @@ func (a *App) ChatDeliver(ctx context.Context, h ChatIn) (ChatIn, error) {
 		return h, err
 	}
 	if kept {
-		a.tellChat(ctx, h.SendID, h.RecvID, false)
+		a.tellChat(ctx, h.SendID, h.RecvID)
 		return h, nil
 	}
 	if err := a.orderCardByNo(ctx, &h); err != nil {
@@ -72,11 +72,17 @@ func (a *App) ChatDeliver(ctx context.Context, h ChatIn) (ChatIn, error) {
 	if err := a.chatCheck(ctx, h); err != nil {
 		return h, err
 	}
-	if err := a.chatKeep(ctx, h); err != nil {
+	read, err := a.chatKeep(ctx, h)
+	if err != nil {
 		return h, err
 	}
-	a.tellChat(ctx, h.RecvID, h.SendID, false)
-	a.tellChat(ctx, h.SendID, h.RecvID, false) // the sender's other pages
+	a.tellChat(ctx, h.RecvID, h.SendID)
+	a.tellChat(ctx, h.SendID, h.RecvID) // the sender's other pages
+	if read != 0 {
+		// by writing, the sender read what came before: the other side's
+		// messages show "read" (docs/READ_RECEIPT_DESIGN.md §12.5)
+		a.tellChatHint(ctx, h.RecvID, ChatHint{To: h.RecvID, Peer: h.SendID, Read: read})
+	}
 	return h, nil
 }
 
@@ -87,19 +93,24 @@ func randomHex(n int) string {
 }
 
 // ChatHint tells a page that a conversation has something new: messages, or
-// that the other side read. It carries no message (a hint can be lost; the
-// page fetches what is new).
+// that someone read. It carries no message (a hint can be lost; the page
+// fetches what is new).
 type ChatHint struct {
 	To   string `json:"u"` // the account whose page this is for
 	Peer string `json:"p"` // the other side of the conversation
-	Read bool   `json:"r,omitempty"`
+	// Read: the other side read up to this message; with Self, this side
+	// did, on another page or device, which takes the number off and closes
+	// the conversation's reminder Tag (docs/READ_RECEIPT_DESIGN.md §9, §12.5)
+	Read int64  `json:"r,omitempty"`
+	Self bool   `json:"s,omitempty"`
+	Tag  string `json:"g,omitempty"`
 	// Edit: this message changed (recalled, reacted to); the page fetches it again
 	Edit string `json:"e,omitempty"`
 }
 
-// tellChat sends a hint to the pages of account to, about its conversation with peer.
-func (a *App) tellChat(ctx context.Context, to, peer string, read bool) {
-	a.tellChatHint(ctx, to, ChatHint{To: to, Peer: peer, Read: read})
+// tellChat tells the pages of account to that its conversation with peer has new messages.
+func (a *App) tellChat(ctx context.Context, to, peer string) {
+	a.tellChatHint(ctx, to, ChatHint{To: to, Peer: peer})
 }
 
 func (a *App) tellChatHint(ctx context.Context, to string, h ChatHint) {

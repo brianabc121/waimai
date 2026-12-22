@@ -264,13 +264,13 @@ func (a *App) supportCheck(ctx context.Context, h ChatIn) error {
 }
 
 // supportKeep keeps this system's copy of a support message.
-func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
+func (a *App) supportKeep(ctx context.Context, h ChatIn) (read int64, err error) {
 	m, err := a.readSupportChat(&h)
 	if err != nil || m.bot || m.botLate {
-		return nil // nothing this system keeps; the assistant stored its own already
+		return 0, nil // nothing this system keeps; the assistant stored its own already
 	}
 	if h.ServerMsgID == "" {
-		return ErrValidation("serverMsgID is required")
+		return 0, ErrValidation("serverMsgID is required")
 	}
 	at := time.Now()
 	if h.SendTime > 0 {
@@ -283,7 +283,7 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 	if m.msgKind == "sticker" {
 		lastKind, lastText = a.stickerStored(ctx, m.body)
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var customer, branch *int64
 		if m.kind == "customer" {
 			customer = &m.id
@@ -347,25 +347,31 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 				return err
 			}
 		}
-		// as in chat.go: the writer has read what came before, and the other
-		// side may have read this message before the callback came
+		// as in chat.go: the writer has read what came before, and this
+		// message; someone at the platform who answers takes its "mark
+		// unread" away (docs/READ_RECEIPT_DESIGN.md §6.3)
 		gate, err := a.assistSupportMessage(ctx, tx, m, threadID, msgID)
 		if err != nil {
 			return err
 		}
-		unread := `platform_unread = platform_unread + CASE WHEN platform_read_at >= $5 THEN 0 ELSE 1 END,
-			party_unread = 0, party_read_at = GREATEST(party_read_at, $5), resolved_at = NULL, resolved_by = NULL`
+		unread := `platform_unread = platform_unread + 1,
+			party_unread = 0, party_read_id = $7, resolved_at = NULL, resolved_by = NULL`
 		if gate.Quiet {
 			// the assistant is on it: the platform is told once the need is clear
-			unread = `party_unread = 0, party_read_at = GREATEST(party_read_at, $5), resolved_at = NULL, resolved_by = NULL`
+			unread = `party_unread = 0, party_read_id = $7, resolved_at = NULL, resolved_by = NULL`
 			// never unread for the platform (review 5b80f72 B19-7)
 			if _, err := tx.Exec(ctx, `UPDATE support_messages SET quiet=true WHERE id=$1`, msgID); err != nil {
 				return err
 			}
 		}
+		side := supportPartySide
 		if m.sender == "platform" {
-			unread = `party_unread = party_unread + CASE WHEN party_read_at >= $5 THEN 0 ELSE 1 END,
-				platform_unread = 0, platform_read_at = GREATEST(platform_read_at, $5)`
+			side = supportOwnSide
+			unread = `party_unread = party_unread + 1,
+				platform_unread = 0, platform_read_id = $7, platform_marked_at = NULL, platform_marked_by = NULL`
+		}
+		if read, err = readBySending(ctx, tx, supportConv, side, threadID, msgID, m.staffID); err != nil {
+			return err
 		}
 		var partyUnread int
 		keptText, lastSealed, err := a.keptLast(ctx, "support_threads", threadID, lastKind, lastText)
@@ -374,7 +380,7 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 		}
 		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5, last_sealed=$6,
 			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING party_unread`,
-			threadID, lastKind, keptText, m.sender, at, lastSealed).Scan(&partyUnread); err != nil {
+			threadID, lastKind, keptText, m.sender, at, lastSealed, msgID).Scan(&partyUnread); err != nil {
 			return err
 		}
 		if m.sender == "platform" && partyUnread == 1 {
@@ -387,6 +393,10 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return read, nil
 }
 
 // supportAlertJob reminds a customer or a store of an answer from the
@@ -453,7 +463,7 @@ type SupportChat struct {
 	Peer       string      `json:"peer"`
 	ThreadID   int64       `json:"thread_id"`
 	Unread     int         `json:"unread"`
-	PeerReadAt *time.Time  `json:"peer_read_at"`
+	PeerReadID int64       `json:"peer_read_id"` // the platform read up to this message
 	Orders     []ChatOrder `json:"orders"`
 	// Assist: whether the platform's assistant answers, and its inquiry
 	Assist *AssistState `json:"assist"`
@@ -478,8 +488,8 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 			out.Orders[i].ID = 0 // a customer's page: no internal ids
 		}
 	}
-	err = a.DB.QueryRow(ctx, `SELECT id, party_unread, platform_read_at FROM support_threads WHERE party=$1`, party).
-		Scan(&out.ThreadID, &out.Unread, &out.PeerReadAt)
+	err = a.DB.QueryRow(ctx, `SELECT id, party_unread, platform_read_id FROM support_threads WHERE party=$1`, party).
+		Scan(&out.ThreadID, &out.Unread, &out.PeerReadID)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -526,29 +536,94 @@ func (a *App) SupportUnread(ctx context.Context, party string) (int, error) {
 	return n, err
 }
 
-// ReadSupport marks a support conversation read by the party or by the platform.
-func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool) error {
-	col := "party"
+// ReadSupport moves the party's or the platform's reading of a support
+// conversation forward to the message to (0: the last one); by is the member
+// of staff (a store's) or the administrator who read. An administrator
+// reading takes the platform's "mark unread" away (docs/READ_RECEIPT_DESIGN.md §6.3).
+func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool, to, by int64) (ReadResult, error) {
+	s := supportPartySide
 	if byPlatform {
-		col = "platform"
+		s = supportOwnSide
 	}
+	var out ReadResult
+	var threadID int64
 	var branch *int64
-	err := a.DB.QueryRow(ctx, `UPDATE support_threads SET `+col+`_unread=0, `+col+`_read_at=now() WHERE party=$1 RETURNING branch_id`, party).Scan(&branch)
-	if isNoRows(err) {
+	var unmarked bool
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT id, branch_id FROM support_threads WHERE party=$1`, party).Scan(&threadID, &branch)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if out, err = readTo(ctx, tx, supportConv, s, threadID, to, by); err != nil {
+			return err
+		}
+		if byPlatform {
+			tag, err := tx.Exec(ctx, `UPDATE support_threads SET platform_marked_at=NULL, platform_marked_by=NULL WHERE id=$1 AND platform_marked_at IS NOT NULL`, threadID)
+			if err != nil {
+				return err
+			}
+			unmarked = tag.RowsAffected() > 0
+		}
 		return nil
+	})
+	if err != nil || threadID == 0 {
+		return out, err
 	}
+	if out.moved {
+		me, peer := party, platformIM
+		if byPlatform {
+			me, peer = peer, me
+		}
+		a.tellRead(ctx, me, peer, out.ReadID, fmt.Sprintf("support-%d", threadID))
+	}
+	if unmarked {
+		if err := notify(ctx, a.DB, Event{Platform: true}); err != nil {
+			return out, err
+		}
+	}
+	if out.moved && branch != nil {
+		return out, notify(ctx, a.DB, Event{BranchID: *branch})
+	}
+	return out, nil
+}
+
+// MarkSupport is the platform's "mark unread" on a support conversation, or
+// takes it away (§6.3).
+func (a *App) MarkSupport(ctx context.Context, party string, by int64, unread bool) error {
+	q := `UPDATE support_threads SET platform_marked_at=NULL, platform_marked_by=NULL WHERE party=$1 AND $2::bigint = $2`
+	if unread {
+		q = `UPDATE support_threads SET platform_marked_at=now(), platform_marked_by=NULLIF($2::bigint, 0) WHERE party=$1`
+	}
+	tag, err := a.DB.Exec(ctx, q, party, by)
 	if err != nil {
 		return err
 	}
-	me, peer := party, platformIM
-	if byPlatform {
-		me, peer = peer, me
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
 	}
-	a.tellChat(ctx, peer, me, true)
-	if branch != nil {
-		return notify(ctx, a.DB, Event{BranchID: *branch})
+	return notify(ctx, a.DB, Event{Platform: true})
+}
+
+// ReadAllSupport is the platform's "mark all read" (§6.3): every support
+// conversation read to its last message, the marks gone. It says how many.
+func (a *App) ReadAllSupport(ctx context.Context, by int64) (int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT party FROM support_threads WHERE platform_unread > 0 OR platform_marked_at IS NOT NULL`)
+	if err != nil {
+		return 0, err
 	}
-	return nil
+	parties, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	for _, p := range parties {
+		if _, err := a.ReadSupport(ctx, p, true, 0, by); err != nil {
+			return 0, err
+		}
+	}
+	return len(parties), nil
 }
 
 // AddSupportImage keeps a picture about to be sent in a support conversation.
@@ -618,13 +693,15 @@ type SupportRow struct {
 	LastAt     time.Time  `json:"last_at"`
 	Unread     int        `json:"unread"`
 	Count      int        `json:"count"`
-	PeerReadAt *time.Time `json:"peer_read_at"`
+	PeerReadID int64      `json:"peer_read_id"` // the customer or the store read up to this message
 	ResolvedAt *time.Time `json:"resolved_at"`
 	Resolver   string     `json:"resolved_by,omitempty"`
 	// Assist is the platform assistant's latest inquiry here
 	Assist *ThreadAssist `json:"assist,omitempty"`
 	// Presence: the customer or the store (its "平台消息" desk), presence.go
 	Presence *Presence `json:"presence,omitempty"`
+	// Marked: an administrator marked it unread (docs/READ_RECEIPT_DESIGN.md §6.3)
+	Marked *ReadMark `json:"marked,omitempty"`
 }
 
 // supportPresence fills in the rows' customers and stores, as the platform sees them.
@@ -680,8 +757,9 @@ const supportName = `CASE WHEN t.customer_id IS NOT NULL THEN COALESCE(NULLIF(c.
 
 const supportCols = `t.id, t.party, COALESCE(t.customer_id,0), COALESCE(t.branch_id,0), ` + supportName + `,
 	COALESCE(c.phone, b.phone, ''), COALESCE(m.name, ''), t.last_kind, t.last_text, t.last_sender, t.last_at,
-	t.platform_unread, t.msg_count, t.party_read_at, t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
-	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,''), t.last_sealed`
+	t.platform_unread, t.msg_count, t.party_read_id, t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
+	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,''), t.last_sealed,
+	t.platform_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.platform_marked_by)`
 
 const supportFrom = ` FROM support_threads t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN branches b ON b.id=t.branch_id
 	LEFT JOIN merchants m ON m.id=b.merchant_id LEFT JOIN users ru ON ru.id=t.resolved_by
@@ -690,9 +768,11 @@ const supportFrom = ` FROM support_threads t LEFT JOIN customers c ON c.id=t.cus
 func (a *App) scanSupport(ctx context.Context, row interface{ Scan(...any) error }) (SupportRow, error) {
 	var r SupportRow
 	var sealed []byte
+	var mark markRow
 	err := row.Scan(&r.ID, &r.Party, &r.CustomerID, &r.BranchID, &r.Name, &r.Phone, &r.Merchant, &r.LastKind, &r.LastText,
-		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadAt, &r.ResolvedAt, &r.Resolver,
-		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed)
+		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadID, &r.ResolvedAt, &r.Resolver,
+		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed, &mark.at, &mark.by)
+	r.Marked = mark.mark()
 	r.LastText = a.lastWords(ctx, "support_threads", r.ID, r.LastText, sealed)
 	r.Kind = "customer"
 	if r.BranchID != 0 {
@@ -715,7 +795,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		where += ` AND t.branch_id IS NOT NULL`
 	}
 	if f.Unread {
-		where += ` AND t.platform_unread > 0`
+		where += ` AND (t.platform_unread > 0 OR t.platform_marked_at IS NOT NULL)`
 	}
 	if f.Open {
 		where += ` AND t.resolved_at IS NULL`
@@ -736,7 +816,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+supportFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE platform_unread > 0), count(*) FILTER (WHERE resolved_at IS NULL),
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE platform_unread > 0 OR platform_marked_at IS NOT NULL), count(*) FILTER (WHERE resolved_at IS NULL),
 			(SELECT count(*) FROM assist_cases WHERE kind='support' AND status='pending')
 		FROM support_threads`).Scan(&out.Unread, &out.Open, &out.Needs); err != nil {
 		return nil, err
@@ -744,7 +824,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	limit, offset := f.limitOffset()
 	args = append(args, limit, offset)
 	rows, err := a.DB.Query(ctx, `SELECT `+supportCols+supportFrom+` WHERE `+where+
-		fmt.Sprintf(` ORDER BY `+assistFirstOrder("support")+`, (t.platform_unread > 0) DESC, t.last_at DESC, t.id DESC LIMIT $%d OFFSET $%d`,
+		fmt.Sprintf(` ORDER BY `+assistFirstOrder("support")+`, (t.platform_unread > 0 OR t.platform_marked_at IS NOT NULL) DESC, t.last_at DESC, t.id DESC LIMIT $%d OFFSET $%d`,
 			len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -880,8 +960,8 @@ func (a *App) SupportThreadOf(ctx context.Context, party string) (*ChatThread, e
 	t := &ChatThread{Peer: platformIM}
 	var sealed []byte
 	err := a.DB.QueryRow(ctx, `SELECT id, last_kind, last_text, CASE WHEN last_sender='platform' THEN 'store' ELSE 'customer' END,
-			last_at, party_unread, msg_count, platform_read_at, last_sealed FROM support_threads WHERE party=$1`, party).
-		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadAt, &sealed)
+			last_at, party_unread, msg_count, platform_read_id, last_sealed FROM support_threads WHERE party=$1`, party).
+		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadID, &sealed)
 	if isNoRows(err) {
 		return nil, nil
 	}

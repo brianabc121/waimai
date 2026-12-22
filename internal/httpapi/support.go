@@ -20,7 +20,10 @@ func (s *Server) customerSupport(c *gin.Context) {
 
 func (s *Server) customerSupportRead(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.ReadSupport(c, app.CustomerParty(cu.ID), false))
+		if to, ok := readUpTo(c); ok {
+			r, err := s.App.ReadSupport(c, app.CustomerParty(cu.ID), false, to, 0)
+			reply(c, r, err)
+		}
 	}
 }
 
@@ -55,7 +58,10 @@ func (s *Server) storeSupport(c *gin.Context) {
 
 func (s *Server) storeSupportRead(c *gin.Context) {
 	if bid, ok := branchScope(c, pSupport); ok {
-		reply(c, gin.H{"ok": true}, s.App.ReadSupport(c, app.StoreParty(bid), false))
+		if to, ok := readUpTo(c); ok {
+			r, err := s.App.ReadSupport(c, app.StoreParty(bid), false, to, currentUser(c).ID)
+			reply(c, r, err)
+		}
 	}
 }
 
@@ -93,7 +99,25 @@ func (s *Server) adminSupportChat(c *gin.Context) {
 }
 
 func (s *Server) adminSupportRead(c *gin.Context) {
-	reply(c, gin.H{"ok": true}, s.App.ReadSupport(c, c.Param("party"), true))
+	if to, ok := readUpTo(c); ok {
+		r, err := s.App.ReadSupport(c, c.Param("party"), true, to, currentUser(c).ID)
+		reply(c, r, err)
+	}
+}
+
+// adminSupportMark is the platform's "标为未读" (docs/READ_RECEIPT_DESIGN.md §6.3).
+func (s *Server) adminSupportMark(c *gin.Context) {
+	var in struct {
+		Unread bool `json:"unread"`
+	}
+	if bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.MarkSupport(c, c.Param("party"), currentUser(c).ID, in.Unread))
+	}
+}
+
+func (s *Server) adminSupportReadAll(c *gin.Context) {
+	n, err := s.App.ReadAllSupport(c, currentUser(c).ID)
+	reply(c, gin.H{"read": n}, err)
 }
 
 func (s *Server) adminSupportImage(c *gin.Context) {

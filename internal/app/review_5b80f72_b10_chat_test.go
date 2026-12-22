@@ -26,15 +26,15 @@ func TestReviewB10ClosedAnswer(t *testing.T) {
 	noErr(t, err)
 	var thread int64
 	var storeUnread, customerUnread, autos int
-	var storeRead *time.Time
-	noErr(t, a.DB.QueryRow(ctx, `SELECT id, store_unread, customer_unread, store_read_at FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`,
+	var storeRead int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id, store_unread, customer_unread, store_read_id FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`,
 		s.branchID, cid).Scan(&thread, &storeUnread, &customerUnread, &storeRead))
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_messages WHERE thread_id=$1 AND sender='store'`, thread).Scan(&autos))
 	if autos != 1 || customerUnread != 1 {
 		t.Fatalf("the answer while closed: %d messages, customer unread %d", autos, customerUnread)
 	}
-	if storeUnread != 1 || storeRead != nil {
-		t.Fatalf("the store read the customer's words by answering while closed: unread %d, read at %v", storeUnread, storeRead)
+	if storeUnread != 1 || storeRead != 0 {
+		t.Fatalf("the store read the customer's words by answering while closed: unread %d, read up to %d", storeUnread, storeRead)
 	}
 	alerts := func(to string) int {
 		var n int

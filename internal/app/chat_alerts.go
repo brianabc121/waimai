@@ -276,7 +276,8 @@ func (a *App) SetChatQuiet(ctx context.Context, customerID, branchID int64, quie
 // HideChat takes a conversation off the customer's list. The store and the
 // platform still have it, and the next message brings it back.
 func (a *App) HideChat(ctx context.Context, customerID, branchID int64) error {
-	_, err := a.DB.Exec(ctx, `UPDATE chat_threads SET customer_hidden_at=now(), customer_unread=0, customer_read_at=now()
+	// removing it reads nothing: the store sees what was read before (docs/READ_RECEIPT_DESIGN.md §4)
+	_, err := a.DB.Exec(ctx, `UPDATE chat_threads SET customer_hidden_at=now(), customer_unread=0
 		WHERE customer_id=$1 AND branch_id=$2`, customerID, branchID)
 	return err
 }
