@@ -19,7 +19,9 @@ export interface NewsDeskInfo {
   // the second batch: the inbox, licences ending, complaints, topics, what AI does
   inbox: number; urgent: number; licenses_ending: number; complaints: number; complaints_late: number; topics: NewsTopic[]; ai_draft: boolean; translate: boolean
 }
-export interface NewsFact { x: string; ok: boolean }
+// a fact to check (docs/NEWS_DESK_DESIGN.md §6.2): how it was checked — as the source says (ok), written
+// again as it says (fixed), on another ground (other, basis); who and when the server writes
+export interface NewsFact { x: string; ok: boolean; how?: '' | 'ok' | 'fixed' | 'other'; basis?: string; by?: string; by_id?: number; at?: string }
 export interface NewsTopic {
   id: number; slug: string; name: string; names: Record<string, string>; intro: string; cover: NewsCover | null; starts_on: string; ends_on: string
   active: boolean; articles: number
@@ -40,11 +42,15 @@ export interface NewsComplaint {
   id: number; article_id: number; title: string; article_status: string; reason: string; body: string; email: string; signed_in: boolean
   status: 'open' | 'rejected' | 'corrected' | 'removed'; result: string; handled_by?: string; handled_at?: string; created_at: string; overdue: boolean
 }
-export interface NewsDraft { titles: string[]; dek: string; body: NewsBlock[]; impact: string[]; facts: NewsFact[] }
+export interface NewsDraft { titles: string[]; dek: string; body: NewsBlock[]; impact: string[]; facts: NewsFact[]; style?: NewsAIStyle[] }
+// the model's style check (§6.3): the words as written, what instead, why
+export interface NewsAIStyle { text: string; fix: string; why: string }
 export interface NewsDeskRow {
   id: number; kind: string; status: string; title: string; section_id: number; section: string; alert: boolean; scope: string; country: string
   plaza?: string; weight: string; pinned: boolean; author_id: number; author: string; mine: boolean; publish_at?: string; published_at?: string
   removed_at?: string; updated_at: string; views: number; likes: number; comments: number; shares: number; waiting: number
+  // the second batch (docs/NEWS_DESK_DESIGN.md §12.1): what a draft lacks, since when one waits for review, a brief past its time
+  missing?: string[]; submitted_at?: string; expires_at?: string; expired?: boolean
 }
 export interface NewsDeskPage { items: NewsDeskRow[]; total: number; counts: Record<string, number> }
 export interface NewsIn {
@@ -56,7 +62,36 @@ export interface NewsIn {
   topic_id: number; license_id: number; link_url: string; facts: NewsFact[]
   // the save this page read (docs/NEWS_DESK_DESIGN.md §10.3): one older is refused, not written over another's
   rev?: number
+  // a brief holds until (§12.3); the style marks let be (§6.3)
+  expires_at?: string | null; style_skip?: string[]
 }
+
+// ---- the checks in the text (§6, §13.4) ----
+// a place the check points at: field and block (a list's line: item), From and To in the page's characters;
+// kind fact (to check), fact_ok, nosrc (not in the material), similar (too like it), style
+export type MarkKind = 'fact' | 'fact_ok' | 'nosrc' | 'similar' | 'style'
+export interface NewsMark {
+  field: 'title' | 'dek' | 'body' | 'impact'; block: number; item: number; from: number; to: number; kind: MarkKind; text: string
+  fact: number; rule?: string; fix?: string; hint?: string; word?: number; key?: string
+}
+export interface NewsFactState { found: boolean; in_src: boolean; src?: string; open: boolean; bad: boolean }
+export interface NewsCheck { missing: string[]; facts: NewsFactState[]; marks: NewsMark[]; style: number; review: boolean; ai_style: boolean }
+export const checkNews = (n: NewsIn) => post<NewsCheck>(D + '/check', n)
+// the style rules and the word list (§6.3)
+export const STYLE_RULES = ['space', 'date', 'bait', 'money', 'vague', 'twice', 'punct', 'long'] as const
+export interface NewsStyleWord { id: number; word: string; suggest: string; note: string; active: boolean; by: string; updated_at: string }
+export interface NewsStyleRule { rule: string; active: boolean; why: string; by?: string; at?: string; reports: number }
+export interface NewsStyleReport {
+  id: number; rule: string; word_id?: number; word?: string; text: string; context: string; article_id?: number; title?: string; by: string; created_at: string
+}
+export interface NewsStylePage { rules: NewsStyleRule[]; words: NewsStyleWord[]; reports: NewsStyleReport[] }
+export const newsStyle = () => get<NewsStylePage>(D + '/style')
+export const saveStyleWord = (w: { id?: number; word: string; suggest: string; note: string; active: boolean }) =>
+  w.id ? put<{ id: number }>(`${D}/style-words/${w.id}`, w) : post<{ id: number }>(D + '/style-words', w)
+export const deleteStyleWord = (id: number) => del(`${D}/style-words/${id}`)
+export const setStyleRule = (rule: string, active: boolean, why: string) => put(`${D}/style-rules/${rule}`, { active, why })
+export const reportStyle = (r: { rule: string; word_id?: number; text: string; context: string; article_id: number }) => post<{ id: number }>(D + '/style-reports', r)
+export const doneStyleReport = (id: number) => post(`${D}/style-reports/${id}/done`, {})
 export interface NewsVersion { id: number; by: string; title: string; dek: string; body: NewsBlock[]; impact: string[]; note: string; at: string }
 export interface NewsDeskArticle extends Omit<NewsIn, 'comment_days'> {
   id: number; status: string; unconfirmed: boolean; comment_days: number; comments_until?: string | null; author_id: number; reviewer_id: number
@@ -81,8 +116,9 @@ export interface NewsEditorIn { username?: string; self?: boolean; name: string;
 
 const D = '/admin/news'
 export const deskInfo = () => get<NewsDeskInfo>(D + '/me')
-export const deskList = (q: { status: string; kind: string; section: number; country: string; mine: boolean; q: string; page: number }) =>
-  get<NewsDeskPage>(`${D}/articles?status=${q.status}&kind=${q.kind}&section=${q.section || ''}&country=${encodeURIComponent(q.country)}&mine=${q.mine ? 1 : ''}&q=${encodeURIComponent(q.q)}&page=${q.page}`)
+// view is a quick pick (docs/NEWS_DESK_DESIGN.md §12.1): mine (my drafts), review_me (waiting for me to review)
+export const deskList = (q: { status: string; view?: string; kind: string; section: number; country: string; mine: boolean; q: string; page: number }) =>
+  get<NewsDeskPage>(`${D}/articles?status=${q.status}&view=${q.view ?? ''}&kind=${q.kind}&section=${q.section || ''}&country=${encodeURIComponent(q.country)}&mine=${q.mine ? 1 : ''}&q=${encodeURIComponent(q.q)}&page=${q.page}`)
 export const deskArticle = (id: number) => get<NewsDeskArticle>(`${D}/articles/${id}`)
 export const saveArticle = (id: number, n: NewsIn) => id ? put<NewsDeskArticle>(`${D}/articles/${id}`, n) : post<NewsDeskArticle>(D + '/articles', n)
 export const deleteDraft = (id: number) => del(`${D}/articles/${id}`)
@@ -120,7 +156,7 @@ export const saveTopic = (x: NewsTopic) => x.id ? put<{ id: number }>(`${D}/topi
 export const newsComplaints = (status: string, page = 1) => get<{ items: NewsComplaint[]; total: number }>(`${D}/complaints?status=${status}&page=${page}`)
 export const handleComplaint = (id: number, a: { action: 'reject' | 'correct' | 'remove'; result: string; correction?: string }) => post(`${D}/complaints/${id}`, a)
 // part asks for one piece (docs/NEWS_DESK_DESIGN.md §8): titles, dek, impact, or shorter (text said in fewer words)
-export type NewsDraftPart = '' | 'titles' | 'dek' | 'impact' | 'shorter'
+export type NewsDraftPart = '' | 'titles' | 'dek' | 'impact' | 'shorter' | 'style'
 export const draftNews = (d: { kind: string; refs: string; sources: NewsSource[]; part?: NewsDraftPart; text?: string }) => post<NewsDraft>(D + '/ai-draft', d)
 // 新闻数据 (§6.8): who may review sees it
 export interface NewsStatDay { day: string; reads: number; done: number }
@@ -244,7 +280,8 @@ export const SENSITIVE = ['case', 'casualty', 'politics', 'minor'] as const
 export const CREDIT_KINDS = ['own', 'licensed', 'public', 'stock', 'title'] as const
 export const SOURCE_USES = ['ref', 'quote', 'image'] as const
 export const MODES = ['open', 'review', 'off'] as const
-export const CHECKS = ['facts', 'sources', 'no_names'] as const
+// the facts are checked one by one in the text (docs/NEWS_DESK_DESIGN.md §6.2), not with a box
+export const CHECKS = ['sources', 'no_names'] as const
 export const SOURCE_KINDS = ['gov', 'embassy', 'local', 'chinese', 'group', 'other'] as const
 export const SOURCE_RIGHTS = ['link', 'quote', 'licensed', 'public'] as const
 export const SOURCE_TRUSTS = ['official', 'major', 'normal', 'watch'] as const
@@ -313,7 +350,7 @@ extend({
   'ad.nw.times': ['创建 {made} · 修改 {changed}', 'Made {made} · changed {changed}'], 'ad.nw.corrections': ['更正记录', 'Corrections'], 'ad.nw.body_count': ['正文 {n} 字（{min}–{max}）', 'Text: {n} characters ({min}–{max})'],
   // checks
   'ad.nw.checks': ['核对清单', 'Checklist'], 'ad.nw.chk.facts': ['数字、日期、人名、机构名都核对过', 'Numbers, dates, names and bodies checked'],
-  'ad.nw.chk.sources': ['来源都能打开，至少一个是第一手的', 'Every source opens; at least one is first-hand'],
+  'ad.nw.chk.sources': ['来源里至少一个是第一手的', 'At least one source is first-hand'],
   'ad.nw.chk.no_names': ['没有点名普通人（嫌疑人、受害者、未成年人）', 'No ordinary person named (suspects, victims, minors)'],
   'ad.nw.chk.ai': ['AI 写的部分逐句看过', 'What AI wrote was read line by line'],
   'ad.nw.similar': ['查重', 'Likeness'], 'ad.nw.similar_none': ['没有和参考资料一样的句子', 'No sentence the same as the reference'],
@@ -384,7 +421,7 @@ extend({
   'ad.nw.i.link_item': ['链到哪条报道', 'Which report it opens'], 'ad.nw.i.link_go': ['发外链', 'Post the link'], 'ad.nw.i.link_review': ['已提交复核', 'Sent for review'],
   'ad.nw.i.link_out': ['已发布', 'Published'], 'ad.nw.urgent_banner': ['采集箱有 {n} 条紧急线索', '{n} urgent leads in the inbox'], 'ad.nw.go_see': ['去看看', 'See them'],
   // topics (§6.6)
-  'ad.nw.topics': ['专题', 'Topics'],
+  'ad.nw.topics': ['专题', 'Topics'], 'ad.nw.style': ['写法词表', 'Style'],
   'ad.nw.tp.intro': ['把同一件事的稿子串起来，如“2026 年度报告怎么办”。在写稿页选专题；进行中的专题显示在新闻频道“专题”里，满 3 篇才让搜索引擎收录专题页。', 'Strings stories of one subject together. Pick the topic on the writing page; running topics show in the channel, and a topic page is indexed from 3 stories.'],
   'ad.nw.tp.new': ['新专题', 'New topic'], 'ad.nw.tp.name': ['名称', 'Name'], 'ad.nw.tp.slug': ['网址短名', 'Address'], 'ad.nw.tp.slug_hint': ['小写字母、数字和横线，如 annual-report-2026', 'Lower-case letters, digits and dashes, like annual-report-2026'],
   'ad.nw.tp.intro_f': ['简介', 'About'], 'ad.nw.tp.cover': ['封面', 'Cover'], 'ad.nw.tp.starts': ['开始', 'From'], 'ad.nw.tp.ends': ['结束', 'Until'],

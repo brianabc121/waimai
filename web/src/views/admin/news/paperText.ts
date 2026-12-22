@@ -4,6 +4,7 @@
 // typed or pasted becomes, where a sentence is, how far a story is from
 // going out. No texts here: the page says them.
 import type { NewsBlock } from '../../../news'
+import type { NewsMark } from './newsAdmin'
 
 export type BlockKind = NewsBlock['t']
 // the blocks one types in, as against the cards (a picture, a store, a table)
@@ -99,6 +100,41 @@ const len = (s: string) => [...s].length
 const cells = (l?: string[]) => (l ?? []).reduce((m, it) => m + len(it), 0)
 export const bodyRunes = (body: NewsBlock[]) =>
   body.reduce((n, b) => n + len(b.x ?? '') + cells(b.items) + cells(b.head) + (b.rows ?? []).reduce((m, r) => m + cells(r), 0), 0)
+
+// ---- the marks in the text (§6.2) ----
+
+// a mark of the body, k its place in the page's list of all marks
+export interface BodyMark extends NewsMark { k: number }
+// what typing changed in a block: the facts move with it
+export interface BodyEdit { i: number; j: number; before: string; after: string }
+
+// moveFacts follows an edit of a block's words: a fact whose words were
+// changed (not only touched at an edge) is its new words, to check again;
+// one whose words are all gone is dropped (docs/NEWS_DESK_DESIGN.md §6.2).
+export function moveFacts<F extends { x: string; ok: boolean }>(facts: F[], before: string, after: string): { x: string; ok: boolean }[] | null {
+  let p = 0
+  while (p < before.length && p < after.length && before[p] === after[p]) p++
+  let s = 0
+  while (s < before.length - p && s < after.length - p && before[before.length - 1 - s] === after[after.length - 1 - s]) s++
+  const oe = before.length - s, ne = after.length - s, d = after.length - before.length
+  let moved = false
+  const out: { x: string; ok: boolean }[] = []
+  for (const f of facts) {
+    let hit: string | null = null
+    for (let o = before.indexOf(f.x); f.x && o >= 0; o = before.indexOf(f.x, o + 1)) {
+      const e = o + f.x.length
+      // the change and the fact share a character, or the change is inside it
+      if (p < e && oe > o || p === oe && p > o && p < e) {
+        hit = after.slice(Math.min(o, p), e <= oe ? ne : e + d).trim()
+        break
+      }
+    }
+    if (hit === null) { out.push(f); continue }
+    moved = true
+    if (hit && !out.some(x => x.x === hit)) out.push({ x: hit, ok: false })
+  }
+  return moved ? out : null
+}
 
 // ---- the check tab (§6.1) ----
 

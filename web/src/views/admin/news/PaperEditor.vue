@@ -10,14 +10,19 @@
 // their ⋮⋮, which also opens their menu. Kept as before: NewsBlock[], the
 // JSON of the readers' page. Undo is its own: the browser's knows nothing
 // of blocks.
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, watch, type Directive } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, toRaw, watch, type Directive } from 'vue'
 import { t } from '../../../i18n'
 import type { NewsBlock } from '../../../news'
-import { blankBlock, blocksOf, insertsFor, isText, pasted, shortcut, slashQuery, type BlockKind } from './paperText'
-
-const props = defineProps<{ body: NewsBlock[]; editable: boolean; upload: (f: File) => Promise<{ url: string; w: number; h: number }> }>()
-const emit = defineEmits<{ error: [string]; focus: [number] }>()
+import { blankBlock, blocksOf, insertsFor, isText, pasted, shortcut, slashQuery, type BlockKind, type BodyEdit, type BodyMark } from './paperText'
+import type { NewsMark } from './newsAdmin'
+const props = defineProps<{ body: NewsBlock[]; editable: boolean; upload: (f: File) => Promise<{ url: string; w: number; h: number }>; marks?: BodyMark[] }>()
+const emit = defineEmits<{ error: [string]; focus: [number]; mark: [number, DOMRect]; edit: [BodyEdit] }>()
 const root = ref<HTMLElement | null>(null)
+
+// The checks are drawn over the words (§6.2, §13.3): a layer under the
+// page's text, from Range.getClientRects(), so copying, undo and saving know
+// nothing of them; a mark whose words changed since it was found is not
+// drawn until the next check. A click on marked words opens its card.
 
 // a block keeps its key while it moves: its object is its name
 const ids = new WeakMap<object, number>()
@@ -145,7 +150,9 @@ function onInput(e: Event) {
   if (!el.textContent) el.replaceChildren()
   const v = el.textContent ?? ''
   typing()
+  const was = textOf(p)
   setText(p, v)
+  if (was !== v) emit('edit', { i: p.i, j: p.j, before: was, after: v })
   const ie = e as InputEvent
   if (p.j < 0 && props.body[p.i].t === 'p' && ie.inputType === 'insertText' && ie.data === ' ') {
     const s = shortcut(v)
@@ -517,11 +524,86 @@ function flash(i: number) {
   el.classList.add('ai-flash')
   setTimeout(() => el.classList.remove('ai-flash'), 3000)
 }
-defineExpose({ focusBlock, flash, blockEl, lastText })
+// ---- the marks (§6.2) ----
+const sp = (s: string) => s.replace(/\u00a0/g, ' ')
+interface Box { k: number; kind: string; x: number; y: number; w: number; h: number }
+const boxes = ref<Box[]>([])
+function rangeIn(el: HTMLElement, from: number, to: number): Range | null {
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const r = document.createRange()
+  let n = 0, started = false
+  for (let x = w.nextNode(); x; x = w.nextNode()) {
+    const l = (x as Text).length
+    if (!started && from <= n + l) { r.setStart(x, Math.max(0, from - n)); started = true }
+    if (started && to <= n + l) { r.setEnd(x, Math.max(0, to - n)); return r }
+    n += l
+  }
+  return null
+}
+// a mark is of the words as they are now
+const live = (m: NewsMark) => sp(textOf({ i: m.block, j: m.item })).slice(m.from, m.to) === m.text
+function draw() {
+  const box = root.value?.getBoundingClientRect()
+  if (!box) return
+  const out: Box[] = []
+  for (const m of props.marks ?? []) {
+    const el = elOf({ i: m.block, j: m.item })
+    if (!el || !live(m)) continue
+    const r = rangeIn(el, m.from, m.to)
+    if (!r) continue
+    for (const c of r.getClientRects()) if (c.width > 0) out.push({ k: m.k, kind: m.kind, x: c.left - box.left, y: c.top - box.top, w: c.width, h: c.height })
+  }
+  // the same boxes again are not set: the page would draw itself over and over
+  if (JSON.stringify(out) !== JSON.stringify(boxes.value)) boxes.value = out
+}
+let frame = 0
+function drawSoon() { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw) }
+watch(() => props.marks, drawSoon)
+onUpdated(drawSoon)
+let seen: ResizeObserver | null = null
+onMounted(() => { seen = new ResizeObserver(drawSoon); if (root.value) seen.observe(root.value); drawSoon() })
+onUnmounted(() => { seen?.disconnect(); cancelAnimationFrame(frame) })
+const RANK: Record<string, number> = { nosrc: 0, similar: 1, fact: 2, fact_ok: 3, style: 4 }
+function markRect(k: number): DOMRect | null {
+  const m = props.marks?.find(x => x.k === k)
+  const el = m && elOf({ i: m.block, j: m.item })
+  if (!m || !el || !live(m)) return null
+  return rangeIn(el, m.from, m.to)?.getClientRects()[0] ?? el.getBoundingClientRect()
+}
+// a click on marked words, the caret in them, opens the most pressing mark there
+function onClickMark(e: MouseEvent) {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('.ed')
+  const s = getSelection()
+  if (!el || !props.marks?.length || (s && !s.isCollapsed)) return
+  const p = posOf(el), at = selIn(el)[0]
+  const hits = props.marks.filter(m => m.block === p.i && m.item === p.j && m.from <= at && at <= m.to && live(m))
+    .sort((a, b) => RANK[a.kind] - RANK[b.kind] || (a.to - a.from) - (b.to - b.from))
+  const r = hits.length ? markRect(hits[0].k) : null
+  if (r) emit('mark', hits[0].k, r)
+}
+// the card's buttons: put the caret on the words, or write others instead
+async function selectRange(i: number, j: number, from: number, to: number) {
+  await nextTick()
+  const el = elOf({ i, j })
+  if (!el) return
+  el.focus({ preventScroll: true })
+  const r = rangeIn(el, from, to), s = getSelection()
+  if (r && s) { s.removeAllRanges(); s.addRange(r) }
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+function replaceRange(i: number, j: number, from: number, to: number, text: string) {
+  const p = { i, j }
+  remember()
+  const before = textOf(p), after = before.slice(0, from) + text + before.slice(to)
+  setText(p, after)
+  emit('edit', { i, j, before, after })
+  void focusAt(p, from + text.length)
+}
+defineExpose({ focusBlock, flash, blockEl, lastText, markRect, selectRange, replaceRange })
 </script>
 
 <template>
-  <div ref="root" class="paperb" :class="{ ro: !editable }" data-testid="nf-body" @drop="onDrop" @dragover.prevent @dragend="endDrag">
+  <div ref="root" class="paperb" :class="{ ro: !editable }" data-testid="nf-body" @drop="onDrop" @dragover.prevent @dragend="endDrag" @click="onClickMark">
     <div v-for="(b, i) in body" :key="keyOf(b)" class="blk" :data-blk="i" :data-t="b.t"
       :class="{ 'drop-before': drag.from >= 0 && drag.to === i, 'drop-after': drag.from >= 0 && drag.to === i + 1 && i === body.length - 1, dragging: drag.from === i }"
       @dragover="overBlock(i, $event)">
@@ -591,12 +673,23 @@ defineExpose({ focusBlock, flash, blockEl, lastText })
       <hr />
       <button type="button" class="del" data-testid="nf-block-del" @click="blockDo('del')">{{ t('ad.nw.d.bm.del') }}</button>
     </div>
+    <div class="marks" aria-hidden="true">
+      <i v-for="(b, n) in boxes" :key="n" class="mk" :class="'mk-' + b.kind" data-testid="nf-mark" :data-kind="b.kind" :data-k="b.k"
+        :style="{ left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' }"></i>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .paperb { position: relative; display: grid; gap: 0; font-size: 17px; line-height: 1.8; color: #2b211b; }
 .blk { position: relative; padding: 2px 0; border-radius: 6px; }
+/* the marks (§6.2): yellow to check, green checked, red not in the sources or too like them, blue a style note */
+.marks { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.mk { position: absolute; border-radius: 2px; }
+.mk-fact { background: rgba(255, 205, 0, .4); mix-blend-mode: multiply; }
+.mk-nosrc, .mk-similar { background: rgba(220, 38, 38, .22); mix-blend-mode: multiply; box-shadow: inset 0 -2px 0 rgba(185, 28, 28, .7); }
+.mk-fact_ok { box-shadow: inset 0 -2px 0 #3f9a4a; }
+.mk-style { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3E%3Cpath d='M0 2.5 Q1.5 0 3 2.5 T6 2.5' fill='none' stroke='%232f6fdf' stroke-width='1.1'/%3E%3C/svg%3E") repeat-x left bottom / 6px 3px; }
 .blk.dragging { opacity: .4; }
 .blk.drop-before { box-shadow: 0 -3px 0 #2f6fdf; }
 .blk.drop-after { box-shadow: 0 3px 0 #2f6fdf; }

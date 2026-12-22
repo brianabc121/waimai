@@ -1,17 +1,28 @@
 <script setup lang="ts">
 // The side's "检查" tab (docs/NEWS_DESK_DESIGN.md §6.1): how far the story
-// is from going out, in four groups — what the page checks by itself (a
-// click goes to the place), the facts the AI draft listed, the boxes only a
-// person can tick, and notes that do not hold it up.
+// is from going out, in four groups — what the server checks by itself (a
+// click goes to the place), the facts marked in the text one by one, the
+// boxes only a person can tick, and notes that do not hold it up, the style
+// notes with them. The marks listed here are the ones drawn in the text: a
+// click opens the same card.
 import { computed } from 'vue'
 import { t } from '../../../i18n'
-import { checksOf, type NewsIn } from './newsAdmin'
-import type { CheckRow } from './paperText'
+import { checksOf, type NewsCheck, type NewsIn } from './newsAdmin'
+import type { BodyMark, CheckRow } from './paperText'
 
-const props = defineProps<{ f: NewsIn; rows: CheckRow[]; left: number; what: string; editable: boolean; similar: string[]; notes: { k: string; sub?: string }[] }>()
-const emit = defineEmits<{ jump: [string] }>()
+const props = defineProps<{
+  f: NewsIn; rows: CheckRow[]; left: number; what: string; editable: boolean; notes: { k: string; sub?: string }[]
+  marks: BodyMark[]; chk: NewsCheck | null; aiBusy: boolean; factSt: ('open' | 'bad' | 'ok' | 'gone')[]
+}>()
+const emit = defineEmits<{ jump: [string]; mark: [number]; 'ai-style': []; 'drop-fact': [number] }>()
 const boxes = computed(() => [...checksOf(props.f.kind), ...(props.f.used_ai ? ['ai'] : [])])
-const factsOpen = computed(() => props.f.facts.filter(x => !x.ok).length)
+// each fact as it stands: to check, not in the material, checked, or no longer in the text
+type FactRow = { i: number; x: string; st: 'open' | 'bad' | 'ok' | 'gone'; k: number }
+const facts = computed<FactRow[]>(() => props.f.facts.map((x, i) => ({ i, x: x.x, st: props.factSt[i] ?? 'open', k: props.marks.find(m => m.fact === i)?.k ?? -1 })))
+const factsLeft = computed(() => facts.value.filter(r => r.st === 'open' || r.st === 'bad').length)
+const similar = computed(() => props.marks.filter(m => m.kind === 'similar'))
+const style = computed(() => props.marks.filter(m => m.kind === 'style'))
+const ruleName = (m: BodyMark) => t(m.rule === 'word' ? 'ad.nw.d.st.word' : 'ad.nw.d.st.' + (m.rule ?? ''))
 function sub(r: CheckRow): string {
   if (r.ok) return ''
   switch (r.k) {
@@ -39,13 +50,20 @@ function sub(r: CheckRow): string {
         <span>{{ t('ad.nw.d.r.' + r.k, r.vars) }}<small v-if="sub(r)">{{ sub(r) }}</small></span>
         <em v-if="!r.ok">{{ t('ad.nw.d.go') }} ›</em>
       </button>
-      <ul v-if="similar.length" class="sim" data-testid="nf-similar"><li v-for="(s, i) in similar" :key="i">{{ s }}</li></ul>
+      <div v-if="similar.length" class="sim" data-testid="nf-similar">
+        <button v-for="m in similar" :key="m.k" type="button" @click="emit('mark', m.k)">{{ m.text }}</button>
+      </div>
     </section>
 
     <section v-if="f.facts.length" data-testid="nf-facts">
       <h4>{{ t('ad.nw.d.g.facts') }} <small>{{ t('ad.nw.d.g.facts_em') }}</small></h4>
-      <p class="fl" :class="factsOpen ? 'badc' : 'goodc'">{{ factsOpen ? t('ad.nw.d.facts_left', { n: factsOpen }) : t('ad.nw.d.facts_ok', { n: f.facts.length }) }}</p>
-      <label v-for="(x, i) in f.facts" :key="i" class="tick"><input v-model="x.ok" type="checkbox" :disabled="!editable" data-testid="nf-fact" /> <span>{{ x.x }}</span></label>
+      <p class="fl" :class="factsLeft ? 'badc' : 'goodc'">{{ factsLeft ? t('ad.nw.d.facts_left', { n: factsLeft }) : t('ad.nw.d.facts_ok', { n: facts.filter(r => r.st === 'ok').length }) }}</p>
+      <div v-for="r in facts" :key="r.i" class="fact" :class="r.st">
+        <button type="button" :disabled="r.k < 0" data-testid="nf-fact" :data-state="r.st" @click="emit('mark', r.k)">
+          <i></i><span>{{ r.x }}</span><small>{{ t('ad.nw.d.fst.' + r.st) }}</small>
+        </button>
+        <button v-if="r.st === 'gone' && editable" type="button" class="btn link sm" data-testid="nf-fact-drop" @click="emit('drop-fact', r.i)">{{ t('ad.nw.d.fact_drop') }}</button>
+      </div>
     </section>
 
     <section>
@@ -54,9 +72,16 @@ function sub(r: CheckRow): string {
         <input v-model="f.checks[k]" type="checkbox" :disabled="!editable" :data-check="k" /> <span>{{ t('ad.nw.chk.' + k) }}</span></label>
     </section>
 
-    <section v-if="notes.length">
+    <section v-if="notes.length || style.length || chk?.ai_style">
       <h4>{{ t('ad.nw.d.g.notes') }} <small>{{ t('ad.nw.d.g.notes_em') }}</small></h4>
       <p v-for="n in notes" :key="n.k" class="note" :data-note="n.k"><i>i</i><span>{{ t('ad.nw.d.n.' + n.k) }}<small v-if="n.sub">{{ n.sub }}</small></span></p>
+      <p v-if="style.length" class="note" data-note="style"><i>i</i><span>{{ t('ad.nw.d.n.style', { n: style.length }) }}<small>{{ t('ad.nw.d.n.style_sub') }}</small></span></p>
+      <div v-if="style.length" class="styl" data-testid="nf-style-list">
+        <button v-for="m in style" :key="m.k" type="button" data-testid="nf-style" :data-rule="m.rule" @click="emit('mark', m.k)">
+          <b>{{ m.text }}</b><small>{{ ruleName(m) }}</small></button>
+      </div>
+      <button v-if="chk?.ai_style && editable" type="button" class="btn sm aist" :disabled="aiBusy" data-testid="nf-ai-style" @click="emit('ai-style')">
+        {{ aiBusy ? t('ad.nw.ai.busy') : t('ad.nw.d.ai_style') }}</button>
     </section>
   </div>
 </template>
@@ -79,14 +104,31 @@ h4 small { font-weight: 400; color: #9a8b7d; margin-inline-start: 4px; }
 .crow.bad span { color: #9b1c1c; font-weight: 600; }
 .crow small { display: block; font-weight: 400; color: #8a7767; font-size: 12px; }
 .crow em { font-style: normal; color: #9b1c1c; font-size: 12px; white-space: nowrap; margin-top: 2px; }
-.sim { margin: 0 0 0 36px; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12.5px; color: #9b1c1c; }
-.sim li { background: #fff3f1; border-radius: 6px; padding: 4px 8px; }
+.sim { margin: 0 0 0 36px; display: grid; gap: 4px; }
+.sim button { text-align: start; border: 0; font: inherit; font-size: 12.5px; color: #9b1c1c; background: #fff3f1; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
 .fl { margin: 0 0 2px; font-size: 12.5px; }
 .badc { color: #9b1c1c; } .goodc { color: #2f6b2f; }
+.fact { display: flex; align-items: center; gap: 4px; }
+.fact > button:first-child { flex: 1; display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; text-align: start; border: 0; background: none;
+  padding: 5px 8px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px; color: var(--ink); }
+.fact > button:first-child:hover:not(:disabled) { background: #f6f1ea; }
+.fact > button:disabled { cursor: default; }
+.fact i { width: 10px; height: 10px; border-radius: 3px; }
+.fact small { font-size: 12px; color: #8a7767; white-space: nowrap; }
+.fact.open i { background: #f5c800; } .fact.open small { color: #8a6d00; }
+.fact.bad i { background: #c62828; } .fact.bad span, .fact.bad small { color: #9b1c1c; }
+.fact.ok i { background: #3f9a4a; } .fact.ok small { color: #2f6b2f; }
+.fact.gone i { background: #cfc5b8; } .fact.gone span { color: #9a8b7d; text-decoration: line-through; }
 .tick { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; font-size: 13.5px; line-height: 1.5; padding: 4px 8px; border-radius: 8px; }
 .tick input { margin-top: 3px; width: 16px; height: 16px; }
 .tick.open { background: #fff8ec; }
 .note { display: grid; grid-template-columns: 18px 1fr; gap: 8px; margin: 0; font-size: 13px; line-height: 1.5; padding: 4px 8px; color: #1f4f99; }
 .note i { font-style: italic; font-weight: 700; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #e3edfb; font-size: 11px; margin-top: 1px; }
 .note small { display: block; color: #6b7a90; font-size: 12px; }
+.styl { display: grid; gap: 2px; margin-inline-start: 34px; }
+.styl button { display: flex; gap: 8px; align-items: baseline; text-align: start; border: 0; background: none; padding: 3px 6px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+.styl button:hover { background: #eef3fc; }
+.styl b { font-weight: 500; color: #1f3f7a; text-decoration: underline wavy #2f6fdf 1px; text-underline-offset: 3px; }
+.styl small { color: #6b7a90; font-size: 12px; }
+.aist { justify-self: start; margin-inline-start: 34px; }
 </style>

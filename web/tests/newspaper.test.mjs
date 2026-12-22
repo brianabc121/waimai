@@ -2,7 +2,7 @@
 // and pasted words become, where a sentence is, and the check tab's rows.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBlock, blockOf, blocksOf, bodyRunes, insertsFor, pasted, shortcut, slashQuery, stillMissing, systemRows } from '../src/views/admin/news/paperText.ts'
+import { blankBlock, blockOf, blocksOf, bodyRunes, insertsFor, pasted, shortcut, slashQuery, stillMissing, systemRows, moveFacts } from '../src/views/admin/news/paperText.ts'
 
 test('a line begun as in chat becomes a heading, a list or a quote', () => {
   assert.deepEqual(shortcut('## 怎么买票'), { t: 'h', rest: '怎么买票' })
@@ -80,4 +80,19 @@ test('each kind has its rows: a link its address, a copy its licence, a brief no
   assert.deepEqual(systemRows({ ...story, kind: 'repost', refs: false, missing: ['license'] }).map(r => r.k), ['title', 'dek', 'body', 'sources', 'license_none', 'where'])
   assert.deepEqual(systemRows({ ...story, kind: 'brief', refs: false }).map(r => r.k), ['title', 'dek', 'body', 'sources', 'where'])
   assert.deepEqual(systemRows({ ...story, kind: 'brief', refs: false, missing: ['img_credit'] }).find(r => r.k === 'img_credit')?.jump, 'img')
+})
+
+// A fact follows its words (docs/NEWS_DESK_DESIGN.md §6.2): changed, it is
+// its new words to check again; touched only at its edge, it stays; all gone,
+// it is dropped. The cases worked out by hand.
+test('moveFacts', () => {
+  // ₱18,000 → ₱19,000: the change is inside the fact
+  assert.deepEqual(moveFacts([{ x: '₱18,000', ok: true }], '电费涨到₱18,000起', '电费涨到₱19,000起'), [{ x: '₱19,000', ok: false }])
+  // typed right after it: nothing moved
+  assert.equal(moveFacts([{ x: '马卡蒂市', ok: true }], '马卡蒂市停电', '马卡蒂市今天停电'), null)
+  // a character put inside it
+  assert.deepEqual(moveFacts([{ x: '马卡蒂市', ok: true }], '马卡蒂市', '马卡蒂新市'), [{ x: '马卡蒂新市', ok: false }])
+  // deleted with what is around it: dropped; another fact kept as it is
+  const other = { x: '停电', ok: true, how: 'ok' }
+  assert.deepEqual(moveFacts([{ x: '马卡蒂市', ok: true }, other], '停电在马卡蒂市。', '停电在。'), [other])
 })

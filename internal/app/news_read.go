@@ -102,6 +102,10 @@ const newsShownSQL = `n.status = 'published' AND (n.scope = 'global' OR (n.scope
 	OR (n.scope = 'city' AND (n.plaza_id = $2 OR ($2::bigint = 0 AND n.country = $1))))
 	AND s.active AND (cardinality(s.countries) = 0 OR $1 = ANY(s.countries))`
 
+// newsLiveSQL leaves out a brief past its time (docs/NEWS_DESK_DESIGN.md
+// §12.3): it is not picked for the channel or 今日要闻, its page stays.
+const newsLiveSQL = ` AND (n.expires_at IS NULL OR n.expires_at > now())`
+
 // newsRankSQL orders the channel (§5.2): pinned first, then by weight,
 // place and freshness, an hour of age taking off one point.
 const newsRankSQL = `(n.pinned_until > now()) IS TRUE DESC,
@@ -216,7 +220,7 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 		// 头条: the city's first, then the country's, of the last two days;
 		// left out of every page of the list, not only the first, so that the
 		// pages do not slip by one (review 5b80f72 B26-5)
-		rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+` AND n.weight = 'top'
+		rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+newsLiveSQL+` AND n.weight = 'top'
 			AND n.published_at > now() - interval '48 hours' AND n.section_id = ANY($3)
 			ORDER BY (n.scope = 'city') DESC, (n.scope = 'country') DESC, n.published_at DESC LIMIT 1`, v.Country, v.PlazaID, feedSecs)
 		if err != nil {
@@ -232,7 +236,7 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 	}
 	if rec && q.Offset == 0 {
 		out.Top = topCard
-		rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+` AND n.kind = 'brief'
+		rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+newsLiveSQL+` AND n.kind = 'brief'
 			AND n.published_at > now() - interval '24 hours' AND n.id <> $3 ORDER BY n.published_at DESC LIMIT $4`,
 			v.Country, v.PlazaID, skip, newsFlashMax)
 		if err != nil {
@@ -269,7 +273,7 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 	if rec {
 		args = append(args, feedSecs)
 		// the briefs of the day are above already
-		where += fmt.Sprintf(` AND n.section_id = ANY($%d) AND NOT (n.kind = 'brief' AND n.published_at > now() - interval '24 hours')`, len(args))
+		where += fmt.Sprintf(` AND n.section_id = ANY($%d) AND NOT (n.kind = 'brief' AND n.published_at > now() - interval '24 hours')`, len(args)) + newsLiveSQL
 	}
 	args = append(args, newsPageSize+1, q.Offset)
 	rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+where+` ORDER BY `+order+
@@ -316,24 +320,26 @@ type NewsCommentState struct {
 
 // NewsView is a news as its reader sees it (效果图 02).
 type NewsView struct {
-	ID          int64            `json:"id"`
-	Kind        string           `json:"kind"`
-	Lang        string           `json:"lang"`
-	Title       string           `json:"title"`
-	Dek         string           `json:"dek"`
-	Body        []NewsBlock      `json:"body"`
-	Impact      []string         `json:"impact"`
-	Cover       *NewsCover       `json:"cover,omitempty"`
-	Section     NewsSectionRef   `json:"section"`
-	Scope       string           `json:"scope"`
-	Country     string           `json:"country,omitempty"`
-	City        string           `json:"city,omitempty"`
-	CitySlug    string           `json:"city_slug,omitempty"`
-	Unconfirmed bool             `json:"unconfirmed,omitempty"`
-	Author      NewsByline       `json:"author"`
-	Publisher   string           `json:"publisher"`
-	PublishedAt time.Time        `json:"published_at"`
-	ModifiedAt  *time.Time       `json:"modified_at,omitempty"`
+	ID          int64          `json:"id"`
+	Kind        string         `json:"kind"`
+	Lang        string         `json:"lang"`
+	Title       string         `json:"title"`
+	Dek         string         `json:"dek"`
+	Body        []NewsBlock    `json:"body"`
+	Impact      []string       `json:"impact"`
+	Cover       *NewsCover     `json:"cover,omitempty"`
+	Section     NewsSectionRef `json:"section"`
+	Scope       string         `json:"scope"`
+	Country     string         `json:"country,omitempty"`
+	City        string         `json:"city,omitempty"`
+	CitySlug    string         `json:"city_slug,omitempty"`
+	Unconfirmed bool           `json:"unconfirmed,omitempty"`
+	Author      NewsByline     `json:"author"`
+	Publisher   string         `json:"publisher"`
+	PublishedAt time.Time      `json:"published_at"`
+	ModifiedAt  *time.Time     `json:"modified_at,omitempty"`
+	// Expired: a brief past the time it holds until (docs/NEWS_DESK_DESIGN.md §12.3)
+	Expired     bool             `json:"expired,omitempty"`
 	Sources     []NewsSourceRef  `json:"sources"`
 	Corrections []NewsCorrection `json:"corrections"`
 	UsedAI      bool             `json:"used_ai,omitempty"`
@@ -389,7 +395,7 @@ func (a *App) newsView(ctx context.Context, v NewsViewer, n *newsRow) (*NewsView
 		Section: NewsSectionRef{Code: sec.Code, Name: sec.nameIn(a, ctx, v.Lang), Alert: sec.Alert}, Scope: n.Scope, Country: n.Country,
 		Unconfirmed: n.Unconfirmed, Publisher: newsPublisher, Sources: n.Sources, UsedAI: n.UsedAI,
 		Likes: n.Likes, Comments: n.Comments, Saves: n.Saves, Shares: n.Shares, Comment: n.commentState(), Related: []NewsCard{},
-		CanTranslate: a.newsCanTranslate(n.Lang, v.Lang)}
+		CanTranslate: a.newsCanTranslate(n.Lang, v.Lang), Expired: n.ExpiresAt != nil && n.ExpiresAt.Before(time.Now())}
 	switch n.Kind {
 	case "link":
 		out.LinkURL = n.LinkURL
