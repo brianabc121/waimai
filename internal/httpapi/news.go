@@ -89,6 +89,15 @@ func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	desk.GET("/complaints", s.newsComplaints)
 	desk.POST("/complaints/:id", s.handleNewsComplaint)
 	desk.POST("/ai-draft", s.draftNews)
+	// the checks as the editor writes, the style rules (docs/NEWS_DESK_DESIGN.md §6)
+	desk.POST("/check", s.checkNews)
+	desk.GET("/style", s.newsStyle)
+	desk.POST("/style-reports", s.reportNewsStyle)
+	desk.POST("/style-reports/:id/done", requireAdmin, s.doneNewsStyleReport)
+	desk.POST("/style-words", requireAdmin, s.saveNewsStyleWord)
+	desk.PUT("/style-words/:id", requireAdmin, s.saveNewsStyleWord)
+	desk.DELETE("/style-words/:id", requireAdmin, s.deleteNewsStyleWord)
+	desk.PUT("/style-rules/:rule", requireAdmin, s.setNewsStyleRule)
 	// the bylines are the administrators' (§6.10)
 	desk.GET("/editors", requireAdmin, s.newsEditors)
 	desk.POST("/editors", requireAdmin, s.createNewsEditor)
@@ -358,7 +367,7 @@ func (s *Server) newsDeskMe(c *gin.Context) {
 
 func (s *Server) newsDeskList(c *gin.Context) {
 	out, err := s.App.NewsDeskList(c, newsDesk(c), app.NewsDeskFilter{Status: c.Query("status"), Kind: c.Query("kind"),
-		SectionID: queryInt(c, "section"), Country: c.Query("country"), Mine: c.Query("mine") == "1", Q: c.Query("q"), Page: queryPage(c)})
+		SectionID: queryInt(c, "section"), Country: c.Query("country"), Mine: c.Query("mine") == "1", View: c.Query("view"), Q: c.Query("q"), Page: queryPage(c)})
 	reply(c, out, err)
 }
 
@@ -621,4 +630,69 @@ func (s *Server) resetNewsEditorPassword(c *gin.Context) {
 	}
 	pw, err := s.App.ResetNewsEditorPassword(c, adminActor(c), uid)
 	reply(c, gin.H{"password": pw}, err)
+}
+
+// ---- the checks and the style rules (docs/NEWS_DESK_DESIGN.md §6) ----
+
+func (s *Server) checkNews(c *gin.Context) {
+	var in app.NewsIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.CheckNews(c, newsDesk(c), in)
+	reply(c, out, err)
+}
+
+func (s *Server) newsStyle(c *gin.Context) {
+	out, err := s.App.NewsStyle(c, newsDesk(c))
+	reply(c, out, err)
+}
+
+func (s *Server) saveNewsStyleWord(c *gin.Context) {
+	var id int64
+	if c.Param("id") != "" {
+		var ok bool
+		if id, ok = idParam(c, "id"); !ok {
+			return
+		}
+	}
+	var in app.NewsStyleWordIn
+	if !bind(c, &in) {
+		return
+	}
+	n, err := s.App.SaveNewsStyleWord(c, newsDesk(c), id, in)
+	reply(c, gin.H{"id": n}, err)
+}
+
+func (s *Server) deleteNewsStyleWord(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DeleteNewsStyleWord(c, newsDesk(c), id))
+}
+
+func (s *Server) setNewsStyleRule(c *gin.Context) {
+	var in app.NewsStyleRuleIn
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetNewsStyleRule(c, newsDesk(c), c.Param("rule"), in))
+}
+
+func (s *Server) reportNewsStyle(c *gin.Context) {
+	var in app.NewsStyleReportIn
+	if !bind(c, &in) {
+		return
+	}
+	n, err := s.App.ReportNewsStyle(c, newsDesk(c), in)
+	reply(c, gin.H{"id": n}, err)
+}
+
+func (s *Server) doneNewsStyleReport(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DoneNewsStyleReport(c, newsDesk(c), id))
 }

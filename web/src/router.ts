@@ -339,6 +339,7 @@ export const router = createRouter({
         { path: 'news/sections', component: () => import('./views/admin/news/NewsSections.vue'), meta: { title: 'ad.nw.sections', news: true } },
         { path: 'news/inbox', component: () => import('./views/admin/news/NewsInbox.vue'), meta: { title: 'ad.nw.inbox', news: true } },
         { path: 'news/topics', component: () => import('./views/admin/news/NewsTopics.vue'), meta: { title: 'ad.nw.topics', news: true } },
+        { path: 'news/style', component: () => import('./views/admin/news/NewsStyle.vue'), meta: { title: 'ad.nw.style', news: true } },
         { path: 'news/complaints', component: () => import('./views/admin/news/NewsComplaints.vue'), meta: { title: 'ad.nw.complaints', news: true } },
         { path: 'news/stats', component: () => import('./views/admin/news/NewsStats.vue'), meta: { title: 'ad.nw.stats', news: true } },
         { path: 'news/editors', component: () => import('./views/admin/news/NewsEditors.vue'), meta: { title: 'ad.nw.editors' } },

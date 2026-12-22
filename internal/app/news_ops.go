@@ -203,7 +203,7 @@ func (a *App) newsPushAt(ctx context.Context, now time.Time) (int, error) {
 		var article int64
 		err = a.DB.QueryRow(ctx, `SELECT n.id FROM news_articles n JOIN news_sections s ON s.id = n.section_id
 			WHERE n.status = 'published' AND n.scope = 'country' AND n.country = $1 AND n.kind IN ('report', 'brief') AND s.active
-				AND n.published_at > now() - interval '24 hours'
+				AND n.published_at > now() - interval '24 hours' AND (n.expires_at IS NULL OR n.expires_at > now())
 			ORDER BY (n.pinned_until > now()) IS TRUE DESC, CASE n.weight WHEN 'top' THEN 0 WHEN 'important' THEN 1 ELSE 2 END,
 				n.views DESC, n.published_at DESC LIMIT 1`, cc).Scan(&article)
 		if isNoRows(err) {
@@ -558,7 +558,7 @@ func (a *App) NewsToday(ctx context.Context, v NewsViewer) ([]NewsCard, error) {
 	if err != nil || !on {
 		return out, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+` AND n.scope <> 'global' AND n.kind <> 'link'
+	rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+newsLiveSQL+` AND n.scope <> 'global' AND n.kind <> 'link'
 			AND n.published_at > now() - interval '48 hours' AND (n.weight IN ('top', 'important') OR n.pinned_until > now())
 		ORDER BY (n.scope = 'city') DESC, (n.pinned_until > now()) IS TRUE DESC, CASE n.weight WHEN 'top' THEN 0 ELSE 1 END, n.published_at DESC
 		LIMIT $3`, v.Country, v.PlazaID, newsTodayMax)

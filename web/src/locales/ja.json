@@ -18595,5 +18595,6 @@
  "rcp.watched_by":"{who} が {t} に動画を視聴",
  "rcp.not_watched":"相手はまだ動画を見ていません",
  "rcp.to_reacts":"新しいリアクションを見る",
- "ix.v_unheard":"相手はまだ聞いていません"
+ "ix.v_unheard":"相手はまだ聞いていません",
+ "nw.expired":"これは {date} の速報です。情報が古くなっている可能性があります"
 }

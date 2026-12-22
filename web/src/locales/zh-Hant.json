@@ -18597,5 +18597,6 @@
 "rcp.watched_by":"{who} {t} 看過影片",
 "rcp.not_watched":"對方還沒看影片",
 "rcp.to_reacts":"看新回應",
-"ix.v_unheard":"對方還沒聽"
+"ix.v_unheard":"對方還沒聽",
+"nw.expired":"這是 {date} 的快訊，可能已經過時"
 }

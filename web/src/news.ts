@@ -38,6 +38,8 @@ export interface NewsView {
   section: NewsSectionTab; scope: string; country?: string; city?: string; city_slug?: string; unconfirmed?: boolean
   author: NewsByline; publisher: string; published_at: string; modified_at?: string; sources: NewsSource[]
   corrections: { note: string; at: string }[]; used_ai?: boolean
+  // a brief past the time it holds until (docs/NEWS_DESK_DESIGN.md §12.3)
+  expired?: boolean
   likes: number; comments: number; saves: number; shares: number; liked: boolean; saved: boolean
   comment: NewsCommentState; related: NewsCard[]
   link_url?: string; repost?: NewsSource; topic?: NewsTopicRef; can_translate?: boolean; hant?: boolean
@@ -180,6 +182,8 @@ extend({
   'nw.pinned': ['置顶', 'Pinned'],
   'nw.alert': ['提醒', 'Alert'],
   'nw.unconfirmed': ['（待证实）', ' (unconfirmed)'],
+  // a brief past the time it holds until (docs/NEWS_DESK_DESIGN.md §12.3)
+  'nw.expired': ['这是 {date} 的快讯，可能已经过时', 'This brief is from {date} and may be out of date'],
   'nw.none': ['这里还没有新闻', 'No news here yet'],
   'nw.none_q': ['没有找到相关新闻', 'No news found'],
   'nw.off': ['这个国家还没开通新闻', 'News is not available in this country yet'],

@@ -18595,5 +18595,6 @@
  "rcp.watched_by":"Vidéo regardée par {who} {t}",
  "rcp.not_watched":"Vidéo pas encore regardée",
  "rcp.to_reacts":"Voir les nouvelles réactions",
- "ix.v_unheard":"Pas encore écouté par l’autre"
+ "ix.v_unheard":"Pas encore écouté par l’autre",
+ "nw.expired":"Cette brève date du {date} et n’est peut-être plus à jour"
 }

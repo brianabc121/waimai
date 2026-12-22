@@ -170,13 +170,32 @@ await admin.click(tid('nf-ai-use'))
 await admin.click('[data-side=check]')
 await admin.waitForSelector(tid('nf-facts'))
 await admin.waitForSelector(tid('nf-missing'))
-for (const box of await admin.locator(tid('nf-fact')).all()) await box.check()
+// each fact is marked in the text (docs/NEWS_DESK_DESIGN.md §6.2): yellow is checked as the
+// source says; red (the English notes do not say 本周 or 年度报告) needs another ground written
+for (let n = 0; ; n++) {
+  expect(n < 30, 'the facts are all checked')
+  const left = admin.locator(`${tid('nf-fact')}[data-state=open]:not([disabled]), ${tid('nf-fact')}[data-state=bad]:not([disabled])`)
+  if (!(await left.count())) {
+    if (await admin.locator(`${tid('nf-fact')}[data-state=open], ${tid('nf-fact')}[data-state=bad]`).count()) { await admin.waitForTimeout(500); continue }
+    break
+  }
+  await left.first().click()
+  const card = admin.locator(tid('nf-mark-card'))
+  await card.waitFor()
+  if (await card.getAttribute('data-kind') === 'nosrc') {
+    await card.locator(tid('nf-mk-other')).click()
+    await card.locator(tid('nf-mk-basis')).fill('移民局官网通知原文')
+    await card.locator(tid('nf-mk-basis-save')).click()
+  } else await card.locator(tid('nf-mk-ok')).click()
+  await card.waitFor({ state: 'detached' })
+  await admin.click('[data-side=check]')
+}
 await admin.click('[data-side=settings]')
 await admin.selectOption(tid('nf-topic'), { label: `年度报告怎么办${stamp}` })
 await admin.click(tid('nf-title-cover'))
 await admin.waitForSelector(tid('nf-cover'))
 await admin.click('[data-side=check]')
-for (const k of ['facts', 'sources', 'no_names', 'ai']) await admin.check(`[data-check=${k}]`)
+for (const k of ['sources', 'no_names', 'ai']) await admin.check(`[data-check=${k}]`)
 await admin.waitForSelector(tid('nf-ready'))
 const reportTitle = await admin.inputValue(tid('nf-title'))
 await admin.click(tid('nf-publish'))

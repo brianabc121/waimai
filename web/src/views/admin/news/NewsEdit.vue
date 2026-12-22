@@ -19,10 +19,11 @@ import { fmtDateTime, fmtTime } from '../util'
 import type { NewsBlock, NewsSource } from '../../../news'
 import {
   BODY_RUNES, bodyPicture, checksOf, copyArticle, coverFrom, CREDIT_KINDS, deleteDraft, DEK_MAX, deskArticle, deskError, deskInfo, IMPACT_MAX,
-  newsLicenses, newsSources, saveArticle, similarSentences, SOURCE_USES, stepArticle, TITLE_MAX, titleCover, type NewsDeskArticle, type NewsDeskInfo,
-  type NewsIn, type NewsLicense, type NewsSourceRow, type NewsStep,
+  newsLicenses, newsSources, saveArticle, SOURCE_USES, stepArticle, TITLE_MAX, titleCover, type NewsDeskArticle, type NewsDeskInfo,
+  type NewsIn, type NewsLicense, type NewsSourceRow, type NewsStep, checkNews, draftNews, reportStyle, type NewsAIStyle, type NewsCheck, type NewsMark,
 } from './newsAdmin'
-import { blockOf, bodyRunes, stillMissing, systemRows } from './paperText'
+import { bodyRunes, moveFacts, stillMissing, systemRows, type BodyEdit, type BodyMark } from './paperText'
+import MarkCard from './MarkCard.vue'
 import './newsWriteStrings'
 import PaperEditor from './PaperEditor.vue'
 import SideCheck from './SideCheck.vue'
@@ -49,7 +50,7 @@ const blank = (): NewsIn => ({
   kind: 'report', lang: 'zh', title: '', dek: '', body: [{ t: 'p', x: '' }], impact: ['', ''], cover: null, section_id: 0, scope: 'country', country: '',
   plaza_id: 0, weight: 'normal', pinned_until: null, sensitive: [], comment_mode: '', comment_days: 7, push: false, used_ai: false,
   sources: [{ name: '', url: '', title: '', use: 'ref' }], checks: {}, refs: '', publish_at: null, correction: '', note: '',
-  topic_id: 0, license_id: 0, link_url: '', facts: [],
+  topic_id: 0, license_id: 0, link_url: '', facts: [], expires_at: null, style_skip: [],
 })
 const f = reactive<NewsIn>(blank())
 const isNew = computed(() => !props.id)
@@ -64,9 +65,10 @@ function fill(x: NewsDeskArticle) {
     push: x.push, used_ai: x.used_ai, sources: x.sources.length ? x.sources.map(s => ({ ...s })) : [{ name: '', url: '', title: '', use: 'ref' }],
     checks: { ...x.checks }, refs: x.refs, publish_at: x.publish_at, correction: '', note: '',
     topic_id: x.topic_id ?? 0, license_id: x.license_id ?? 0, link_url: x.link_url ?? '', facts: (x.facts ?? []).map(k => ({ ...k })),
+    expires_at: x.expires_at ?? null, style_skip: [...(x.style_skip ?? [])],
   })
   a.value = x
-  similar.value = x.similar ?? []
+  chk.value = null; aiStyle.value = []
   settled()
 }
 // a new story: the first open section and its place
@@ -76,6 +78,9 @@ function startNew() {
   f.section_id = sec?.id ?? 0
   f.country = info.value?.countries[0] ?? ''
   if (sec?.scope === 'global') f.scope = 'global'
+  // 写快讯 on the list (§12.1)
+  if (router.currentRoute.value.query.kind === 'brief') f.kind = 'brief'
+  chk.value = null; aiStyle.value = []
   settled()
 }
 // what is on the page is what the server has: nothing to save, and a copy
@@ -101,7 +106,7 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onUnload); clearT
 // another story on this same page (写新稿, a copy): nothing of the one before stays (review 5b80f72 F07b-10)
 function forget() {
   a.value = null
-  similar.value = []; view.value = 'write'; side.value = 'check'; sheet.mode = null; kept.value = null
+  chk.value = null; aiStyle.value = []; card.k = -1; view.value = 'write'; side.value = 'check'; sheet.mode = null; kept.value = null
   state.error = ''; state.loaded = false
   clearTimeout(timer)
 }
@@ -151,6 +156,7 @@ function clean(): NewsIn {
     impact: link ? [] : f.impact.map(x => x.trim()).filter(Boolean),
     cover: link ? null : f.cover,
     link_url: link ? f.link_url.trim() : '',
+    expires_at: f.kind === 'brief' ? f.expires_at ?? null : null,
     license_id: f.kind === 'repost' ? f.license_id : 0,
     sources: f.sources.filter(s => s.name.trim() || s.url.trim()).map(s => ({ ...s, name: s.name.trim(), url: s.url.trim(), title: s.title?.trim() })),
     comment_mode: f.comment_mode || section.value?.comment_mode || 'open',
@@ -293,20 +299,171 @@ function useKept() {
 }
 function dropKept() { keepDrop(keepKey()); kept.value = null }
 
-// ---- the likeness check (NEWS_DESIGN §4.5), as the editor writes ----
-const similar = ref<string[]>([])
-let simTimer = 0
-watch(() => [f.refs, JSON.stringify(f.body)], () => {
-  clearTimeout(simTimer)
-  simTimer = window.setTimeout(async () => {
-    if (!f.refs.trim()) { similar.value = []; return }
-    try { similar.value = await similarSentences(f.refs, clean().body) } catch { /* shown when saved */ }
-  }, 900)
+// ---- the check on the server (§6.1, §13.4): 2 seconds after the editor stops ----
+// the story as it is on the page, every block in its place (the marks name them), empty ones too
+function checkIn(): NewsIn {
+  const link = f.kind === 'link'
+  return {
+    ...clean(), title: sp(f.title), dek: sp(f.dek), impact: link ? [] : f.impact.map(sp),
+    body: link ? [] : f.body.map(b => !full(b) ? { t: 'p', x: '' } : b.t === 'store' ? { t: 'store', id: Number(b.id) }
+      : b.t === 'ul' ? { ...b, items: (b.items ?? []).map(sp) } : b.x !== undefined ? { ...b, x: sp(b.x) } : b),
+  }
+}
+const chk = ref<NewsCheck | null>(null)
+// the facts' words the check was of: its answers are matched to the facts by them
+let chkX: string[] = []
+let chkTimer = 0, chkTurn = 0
+async function runCheck() {
+  clearTimeout(chkTimer)
+  if (!state.loaded || !info.value) return
+  const mine = ++chkTurn, sent = checkIn()
+  try {
+    const r = await checkNews(sent)
+    if (mine === chkTurn) { chkX = sent.facts.map(x => x.x); chk.value = r }
+  } catch { /* the page's own check stands */ }
+}
+// how each fact stands now (§6.2): the last check, with what was ticked since
+type FactSt = 'open' | 'bad' | 'ok' | 'gone'
+const factSt = computed<FactSt[]>(() => f.facts.map(x => {
+  const i = chk.value ? chkX.indexOf(x.x) : -1
+  const s = i >= 0 ? chk.value!.facts[i] : null
+  if (!s) return x.ok ? 'ok' : 'open'
+  if (!s.found) return 'gone'
+  const other = x.ok && x.how === 'other' && !!x.basis?.trim()
+  return f.refs.trim() && !s.in_src && !other ? 'bad' : x.ok ? 'ok' : 'open'
+}))
+const factKind = { open: 'fact', bad: 'nosrc', ok: 'fact_ok', gone: 'fact' } as const
+watch(() => state.loaded && JSON.stringify(checkIn()), v => {
+  clearTimeout(chkTimer)
+  if (v) chkTimer = window.setTimeout(runCheck, chk.value ? 2000 : 300)
 })
+// the model's style notes (§6.3), found again in the words as they are now
+const aiStyle = ref<NewsAIStyle[]>([])
+const aiBusy = ref(false)
+async function askAiStyle() {
+  aiBusy.value = true; state.error = ''
+  try {
+    const text = f.body.flatMap(b => b.t === 'ul' ? b.items ?? [] : b.t === 'p' || b.t === 'h' ? [b.x ?? ''] : []).map(sp).join('\n')
+    aiStyle.value = (await draftNews({ kind: f.kind, refs: '', sources: [], part: 'style', text })).style ?? []
+  } catch (e) { state.error = deskError(e) }
+  aiBusy.value = false
+}
+// all the marks: the server's, and the model's where its words are
+const marks = computed<NewsMark[]>(() => {
+  const out: NewsMark[] = []
+  for (const m of chk.value?.marks ?? []) {
+    if (m.fact < 0) { out.push(m); continue }
+    const i = f.facts.findIndex(x => x.x === chkX[m.fact])
+    if (i >= 0) out.push({ ...m, fact: i, kind: factKind[factSt.value[i]] })
+  }
+  for (const x of aiStyle.value) {
+    f.body.forEach((b, i) => {
+      const texts = b.t === 'ul' ? (b.items ?? []) : b.t === 'p' || b.t === 'h' ? [b.x ?? ''] : []
+      texts.forEach((tx, j) => {
+        const at = sp(tx).indexOf(x.text), key = 'ai||' + x.text
+        if (at >= 0 && !f.style_skip?.includes(key))
+          out.push({ field: 'body', block: i, item: b.t === 'ul' ? j : -1, from: at, to: at + x.text.length, kind: 'style', text: x.text, fact: -1, rule: 'ai', fix: x.fix, hint: x.why, key })
+      })
+    })
+  }
+  return out
+})
+const bodyMarks = computed<BodyMark[]>(() => marks.value.flatMap((m, k) => m.field === 'body' ? [{ ...m, k }] : []))
+const similar = computed(() => marks.value.filter(m => m.kind === 'similar').map(m => m.text))
+// a mark of the title, the lead or "影响" is of their words as they are now
+const fieldText = (m: NewsMark) => sp(m.field === 'title' ? f.title : m.field === 'dek' ? f.dek : m.field === 'impact' ? f.impact[m.block] ?? '' : '')
+const bodyText = (m: NewsMark) => { const b = f.body[m.block]; return sp((m.item >= 0 ? b?.items?.[m.item] : b?.x) ?? '') }
+const liveMark = (m: NewsMark) => (m.field === 'body' ? bodyText(m) : fieldText(m)).slice(m.from, m.to) === m.text
+// the side lists the marks of the words as they are now
+const sideMarks = computed<BodyMark[]>(() => marks.value.flatMap((m, k) => liveMark(m) ? [{ ...m, k }] : []))
+
+// typing moved the facts' words (§6.2): a fact changed is to check again
+function onEdit(e: BodyEdit) {
+  const moved = moveFacts(f.facts, sp(e.before), sp(e.after))
+  if (moved) f.facts = moved
+}
+
+// ---- a mark's card ----
+const card = reactive({ k: -1, x: 0, y: 0, top: 0 })
+const cardMark = computed(() => card.k >= 0 ? marks.value[card.k] ?? null : null)
+function openCard(k: number, r: DOMRect | null) {
+  if (!r) return
+  card.k = k; card.x = r.left; card.y = r.bottom; card.top = r.top
+}
+// from the side's list: to the words, then the card
+async function openMark(k: number) {
+  const m = marks.value[k]
+  if (!m) return
+  sideOpen.value = false
+  view.value = 'write'
+  if (m.field === 'body') {
+    paper.value?.blockEl(m.block)?.scrollIntoView({ block: 'center' })
+    await nextTick()
+    openCard(k, paper.value?.markRect(k) ?? null)
+    return
+  }
+  const el = m.field === 'title' ? titleEl.value : m.field === 'dek' ? dekEl.value
+    : root.value?.querySelectorAll<HTMLInputElement>('[data-testid=nf-impact] input')[m.block] ?? null
+  if (!el) return
+  el.scrollIntoView({ block: 'center' })
+  el.focus({ preventScroll: true })
+  el.setSelectionRange(m.from, m.to)
+  openCard(k, el.getBoundingClientRect())
+}
+function setField(m: NewsMark, v: string) {
+  if (m.field === 'title') f.title = v
+  else if (m.field === 'dek') f.dek = v
+  else if (m.field === 'impact') f.impact[m.block] = v
+}
+const fixing = new Set<string>()
+function cardDo(what: string, arg = '') {
+  const m = cardMark.value
+  if (!m) return
+  const fx = m.fact >= 0 ? f.facts[m.fact] : undefined
+  switch (what) {
+    case 'verify':
+      if (fx) Object.assign(fx, { ok: true, how: fixing.has(fx.x) ? 'fixed' : 'ok', basis: '' })
+      break
+    case 'basis':
+      if (fx) Object.assign(fx, { ok: true, how: 'other', basis: arg.trim() })
+      break
+    case 'unverify':
+      if (fx) Object.assign(fx, { ok: false, how: '', basis: '' })
+      break
+    case 'select':
+      if (fx) fixing.add(fx.x)
+      if (m.field === 'body') void paper.value?.selectRange(m.block, m.item, m.from, m.to)
+      else void openMark(card.k)
+      break
+    case 'sources':
+      card.k = -1
+      void jump('sources')
+      return
+    case 'quote':
+    case 'fix': {
+      const to = what === 'quote' ? '“' + m.text + '”' : m.fix ?? ''
+      if (m.field === 'body') paper.value?.replaceRange(m.block, m.item, m.from, m.to, to)
+      else { const v = fieldText(m); setField(m, v.slice(0, m.from) + to + v.slice(m.to)) }
+      break
+    }
+    case 'skip':
+      if (m.key) f.style_skip = [...(f.style_skip ?? []), m.key]
+      break
+    case 'report': {
+      const ctx = m.field === 'body' ? sp(paper.value?.blockEl(m.block)?.textContent ?? '') : fieldText(m)
+      reportStyle({ rule: m.rule === 'word' || !m.rule ? 'word' : m.rule, word_id: m.word, text: m.text, context: ctx.slice(0, 300), article_id: a.value?.id ?? 0 })
+        .then(() => { save.why = t('ad.nw.d.mk.reported') }).catch(e => { state.error = deskError(e) })
+      break
+    }
+  }
+  if (what !== 'select' || m.field === 'body') card.k = -1
+}
+const firstSource = computed(() => f.sources.find(s => /^https?:\/\//.test(s.url.trim()))?.url.trim() ?? '')
 
 // ---- the checks (§6.1): as far as this page can tell; the server says the rest ----
 const needsReview = computed(() => !!section.value && (section.value.review || section.value.alert) || f.sensitive.length > 0 || f.push)
-const missing = computed(() => {
+const missing = computed(() => chk.value?.missing ?? localMissing.value)
+const localMissing = computed(() => {
   const m: string[] = []
   if (!f.title.trim() || len(f.title) > TITLE_MAX) m.push('title')
   if (len(f.dek) > DEK_MAX || isLink.value && !f.dek.trim()) m.push('dek')
@@ -327,7 +484,8 @@ const rows = computed(() => systemRows({
   kind: f.kind, title: f.title, dek: f.dek, body: runes.value, lim: lim.value, impact: f.impact.filter(x => x.trim()).length,
   sources: f.sources.filter(s => s.name.trim()).length, missing: missing.value, similar: similar.value.length, refs: !!f.refs.trim(),
 }))
-const factsOpen = computed(() => f.facts.filter(x => !x.ok).length)
+// the facts left: to check, and not in the material without a ground (one row each)
+const factsOpen = computed(() => factSt.value.filter(x => x === 'open' || x === 'bad').length)
 const boxesOpen = computed(() => [...checksOf(f.kind), ...(f.used_ai ? ['ai'] : [])].filter(k => !f.checks[k]).length)
 const left = computed(() => stillMissing(rows.value, factsOpen.value, boxesOpen.value))
 // what the panel lists: the rows that fail, the facts and the boxes left
@@ -530,8 +688,13 @@ async function jump(to: string) {
       break
     }
     case 'similar': {
-      const i = similar.value.map(s => blockOf(f.body, s)).find(k => k >= 0) ?? -1
-      if (i >= 0) { paper.value?.focusBlock(i); paper.value?.flash(i) }
+      const k = marks.value.findIndex(m => m.kind === 'similar')
+      if (k >= 0) void openMark(k)
+      break
+    }
+    case 'facts': {
+      const k = marks.value.findIndex(m => m.kind === 'nosrc' || m.kind === 'fact')
+      if (k >= 0) void openMark(k)
       break
     }
   }
@@ -644,7 +807,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
               <small v-if="state.uploading" class="muted">{{ t('ad.nw.uploading') }}</small>
             </fieldset>
 
-            <PaperEditor ref="paper" :body="f.body" :editable="editable" :upload="upload" @error="e => state.error = e" />
+            <PaperEditor ref="paper" :body="f.body" :editable="editable" :upload="upload" :marks="bodyMarks" @error="e => state.error = e" @mark="openCard" @edit="onEdit" />
             <small class="cnt body-cnt" :class="{ over: runes < lim[0] || runes > lim[1] }" data-testid="nf-body-count">{{ t('ad.nw.body_count', { n: runes, min: lim[0], max: lim[1] }) }}</small>
 
             <fieldset ref="impactBox" class="impact" :disabled="!editable">
@@ -679,7 +842,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
           <button type="button" class="x" :aria-label="t('ad.nw.d.close')" @click="sideOpen = false">×</button>
         </div>
         <div class="sbody">
-          <SideCheck v-if="side === 'check'" :f="f" :rows="rows" :left="left" :what="what" :editable="editable" :similar="similar" :notes="notes" @jump="jump" />
+          <SideCheck v-if="side === 'check'" :f="f" :rows="rows" :left="left" :what="what" :editable="editable" :notes="notes" :marks="sideMarks" :chk="chk" :fact-st="factSt"
+            :ai-busy="aiBusy" @jump="jump" @mark="openMark" @ai-style="askAiStyle" @drop-fact="i => f.facts.splice(i, 1)" />
           <SideSettings v-else-if="side === 'settings'" :f="f" :info="info" :a="a" :out="out" :editable="editable" :licenses="licenses" :section="section" :why="why" />
           <SideAi v-else-if="side === 'ai'" :f="f" :info="info" :editable="editable" :focus-p="lastP" @flash="flash" @error="e => state.error = e" />
           <div v-else-if="a" class="vers">
@@ -697,6 +861,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
 
     <PublishSheet v-if="sheet.mode" :mode="sheet.mode" :f="f" :a="a" :section="section" :place="placeName" :bad="badRows" :left="left"
       :busy="state.busy" :error="sheet.error" @close="sheet.mode = null" @go="sheetGo" @jump="jump" />
+    <MarkCard v-if="cardMark" :key="card.k" :mark="cardMark" :fact="cardMark.fact >= 0 ? f.facts[cardMark.fact] : undefined"
+      :state="cardMark.fact >= 0 ? chk?.facts[chkX.indexOf(f.facts[cardMark.fact]?.x)] : undefined" :x="card.x" :y="card.y" :top="card.top" :editable="editable" :url="firstSource"
+      @do="cardDo" @close="card.k = -1" />
     <div v-if="pv" class="pv-mask" @click.self="pv = false">
       <div class="pv-box"><div class="pv-head"><b>{{ t('ad.nw.d.preview') }}</b><button type="button" class="btn link" @click="pv = false">×</button></div>
         <NewsPreviews :f="f" :section="section?.name ?? ''" :link="a?.link" /></div>

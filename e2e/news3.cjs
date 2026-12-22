@@ -87,7 +87,7 @@ await admin.fill(tid('nf-src-url'), 'https://immigration.gov.ph/')
 await admin.click(tid('nf-title-cover'))
 await admin.waitForSelector(tid('nf-cover'))
 await admin.click('[data-side=check]')
-for (const k of ['facts', 'sources', 'no_names']) await admin.check(`[data-check=${k}]`)
+for (const k of ['sources', 'no_names']) await admin.check(`[data-check=${k}]`)
 // a draft saves itself (docs/NEWS_DESK_DESIGN.md §10.3): its address once it has one, "已自动保存" once all is in
 await admin.waitForURL(/\/admin\/news\/\d+$/)
 await admin.waitForSelector(`${tid('nf-saved')}[data-st=saved]`)

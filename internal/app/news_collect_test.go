@@ -774,6 +774,20 @@ func TestNewsDraftAndFacts(t *testing.T) {
 	}
 	_, err = testApp.SaveNews(ctx, d, id, in)
 	noErr(t, err)
+	// the stand-in's 本周 and 年度报告 are not in the notes (English) nor the
+	// source's name and title (菲律宾移民局：Annual Report 2027): ticked, they
+	// are still red until another ground is written (docs/NEWS_DESK_DESIGN.md §6.2)
+	_, err = testApp.PublishNews(ctx, d, id)
+	if miss, _ := errDetails(t, err, "NEWS_NOT_READY")["missing"].([]string); !slices.Equal(miss, []string{"nosrc"}) {
+		t.Fatalf("missing %v", miss)
+	}
+	for i := range in.Facts {
+		if in.Facts[i].X != "移民局" {
+			in.Facts[i].How, in.Facts[i].Basis = "other", "移民局官网通知原文"
+		}
+	}
+	_, err = testApp.SaveNews(ctx, d, id, in)
+	noErr(t, err)
 	_, err = testApp.PublishNews(ctx, d, id)
 	noErr(t, err)
 	art, err := testApp.NewsDeskArticleOf(ctx, d, id)

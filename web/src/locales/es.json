@@ -18595,5 +18595,6 @@
  "rcp.watched_by":"Video visto por {who} {t}",
  "rcp.not_watched":"Video aún no visto",
  "rcp.to_reacts":"Ver reacciones nuevas",
- "ix.v_unheard":"La otra persona aún no lo escuchó"
+ "ix.v_unheard":"La otra persona aún no lo escuchó",
+ "nw.expired":"Esta breve es del {date} y puede estar desactualizada"
 }

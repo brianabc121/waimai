@@ -18595,5 +18595,6 @@
  "rcp.watched_by":"{who} đã xem video {t}",
  "rcp.not_watched":"Đối phương chưa xem video",
  "rcp.to_reacts":"Xem bày tỏ cảm xúc mới",
- "ix.v_unheard":"Đối phương chưa nghe"
+ "ix.v_unheard":"Đối phương chưa nghe",
+ "nw.expired":"Tin nhanh này từ ngày {date}, có thể đã cũ"
 }
