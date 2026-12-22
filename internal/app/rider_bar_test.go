@@ -67,11 +67,8 @@ func TestRiderBar(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, fee, currency) VALUES ($1, $2, 'Lalamove', 0, 'PHP')`,
 		s.branchID, oc.ID)
 	noErr(t, err)
-	// today's rota: Late came on 26 minutes ago by it; Leave is on leave,
-	// with a shift later today (in two hours, or in the day's last second
-	// when the store's day ends before that: after 22:00 the shift of "in
-	// two hours" was tomorrow's, and the test failed every evening); None
-	// has no shift today
+	// today's rota: Late came on 26 minutes ago by it; Leave is on leave;
+	// None has no shift today
 	var tz string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, s.branchID).Scan(&tz))
 	_, err = a.DB.Exec(ctx, `INSERT INTO rota_weeks (branch_id, monday) VALUES ($1, date_trunc('week', now() AT TIME ZONE $2)::date)`, s.branchID, tz)
@@ -79,8 +76,7 @@ func TestRiderBar(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `INSERT INTO rota_shifts (branch_id, monday, day, user_id, start_min, end_min, starts_at, ends_at, label)
 		SELECT $1, date_trunc('week', now() AT TIME ZONE $2)::date, (now() AT TIME ZONE $2)::date, u, 600, 840, s, e, '午班'
 		FROM (VALUES ($3::bigint, now() - interval '26 minutes', now() + interval '4 hours'),
-		             ($4::bigint, LEAST(now() + interval '2 hours', date_trunc('day', now() AT TIME ZONE $2) AT TIME ZONE $2 + interval '1 day' - interval '1 second'),
-		              now() + interval '6 hours')) AS v(u, s, e)`,
+		             ($4::bigint, now() + interval '2 hours', now() + interval '6 hours')) AS v(u, s, e)`,
 		s.branchID, tz, late, leave)
 	noErr(t, err)
 	var merchant, ltype, req int64
