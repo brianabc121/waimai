@@ -108,6 +108,17 @@ await rider.click(`${tid('rc-quick')} button[data-code=downstairs]`)
 await cust.locator(`${tid('rc-msg')}[data-mine=false]:has-text("我在楼下")`).waitFor()
 step('the rider read it (the customer sees "read"), both saw the other typing, and the rider answered with a ready-made sentence')
 
+// read receipts (docs/READ_RECEIPT_DESIGN.md §5): on the workbench the ticks say 已读, and a long press says when
+await rider.waitForFunction(sel => [...document.querySelectorAll(sel)].some(e => e.textContent.includes('我在楼下') && e.querySelector('[data-testid=msg-read-word]')?.textContent === '已读'),
+  `${tid('rc-msg')}[data-mine=true]`, { timeout: 15000 })
+await rider.locator(`${tid('rc-msg')}[data-mine=true]`, { hasText: '我在楼下' }).click({ button: 'right' })
+await rider.waitForFunction(sel => /^已读 今天 \d\d:\d\d$/.test(document.querySelector(sel)?.textContent?.trim() ?? ''), tid('msg-receipt'))
+await rider.keyboard.press('Escape')
+await cust.locator(`${tid('rc-msg')}[data-mine=true]`, { hasText: hello }).click({ button: 'right' })
+await cust.waitForFunction(sel => /^已读 今天 \d\d:\d\d$/.test(document.querySelector(sel)?.textContent?.trim() ?? ''), tid('msg-receipt'))
+await cust.keyboard.press('Escape')
+step('the rider\'s ticks say 已读; a long press on either side says when the other read it')
+
 // 在线 both ways (docs/IM_UX_DESIGN.md §6.18): the rider left the task list for
 // the chat page and is still online for the customer
 await cust.locator(`.ch-ttl ${tid('presence')}[data-online="1"]`).waitFor({ timeout: 15000 })

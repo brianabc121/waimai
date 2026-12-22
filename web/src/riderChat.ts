@@ -2,7 +2,7 @@
 // (docs/RIDER_CHAT_DESIGN.md). One conversation per order; both sides use the
 // same page (views/chat/RiderChat.vue) over this system's own API.
 import { ApiError, get, post, put, upload } from './api'
-import { describeChat } from './chat'
+import { describeChat, type MsgReceipt } from './chat'
 import { extend, t } from './i18n'
 import './im/msgs' // "已撤回", "撤回了一条消息"
 import './locations' // its words: [位置] and the refusals
@@ -21,6 +21,7 @@ export interface RiderMsg {
   loc?: ChatLoc // a location's point; missing once it was cleared (docs/CARD_MESSAGE_DESIGN.md §9.6)
   // the message it quotes, whether its sender took it back, the reactions, w being the side (docs/IM_UX_DESIGN.md §6.7–§6.9)
   reply?: RiderQuote; recalled?: boolean; reacts?: { e: string; w: string }[]
+  read?: { at: string } // when the other side read it, for the platform (docs/READ_RECEIPT_DESIGN.md §10)
 }
 export interface RiderQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
 export interface RiderPeer { name: string; phone: string; id?: number } // id: the customer, on the store's page (opens their card)
@@ -58,7 +59,10 @@ export const recallRider = (base: string, id: number) => post(`${base}/messages/
 export const translateRider = (base: string, id: number) => post<{ tr?: string; pending?: boolean }>(`${base}/messages/${id}/translate`)
 export const reactRider = (base: string, id: number, emoji: string) => put(`${base}/messages/${id}/reaction`, { emoji })
 export const riderChats = (side: RiderSide) => get<{ chats: RiderChatCard[] }>(side === 'customer' ? '/customer/rider-chats' : '/rider/chats')
-export const riderChatRead = (base: string) => post(`${base}/read`)
+// read up to message to, the last one on screen (docs/READ_RECEIPT_DESIGN.md §4)
+export const riderChatRead = (base: string, to?: number) => post(`${base}/read`, to ? { to } : {})
+// when the other side read a message (§5.2)
+export const riderReceipt = (base: string, id: number) => get<MsgReceipt>(`${base}/messages/${id}/receipt`)
 
 export const clientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 

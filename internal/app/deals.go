@@ -430,6 +430,14 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 		return tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND client_id=$3`, t.ID, side, m.Client).Scan(&out.ID)
 	}
 	out.ID = id
+	// writing also means having read what came before (docs/READ_RECEIPT_DESIGN.md §12.1)
+	rs, by := dealSide(t, p)
+	if _, err := readBySending(ctx, tx, dealConv, rs, t.ID, id, by); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE deal_threads SET `+rs.col+`_read_id = greatest(`+rs.col+`_read_id, $2), `+rs.col+`_unread = 0 WHERE id=$1`, t.ID, id); err != nil {
+		return err
+	}
 	if t.Kind == "application" && side == "other" {
 		// the store answered: the application is being talked about
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='talking', updated_at=now() WHERE id=$1 AND status IN ('new', 'seen')`,
@@ -568,9 +576,12 @@ func hireUsers(ctx context.Context, q Querier, branchID int64) ([]int64, error) 
 	return out, rows.Err()
 }
 
-// ReadDeal marks what a side has read.
-func (a *App) ReadDeal(ctx context.Context, p DealParty, threadID int64) error {
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+// ReadDeal moves a side's "read up to" forward to message to (0: the last
+// one; docs/READ_RECEIPT_DESIGN.md §4). At a store it writes down who read;
+// both sides' pages hear of it when it reached something new.
+func (a *App) ReadDeal(ctx context.Context, p DealParty, threadID, to int64) (ReadResult, error) {
+	var out ReadResult
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := loadDealThread(ctx, tx, threadID, true)
 		if err != nil {
 			return err
@@ -578,14 +589,82 @@ func (a *App) ReadDeal(ctx context.Context, p DealParty, threadID int64) error {
 		if !t.belongs(p) {
 			return errDealNotFound
 		}
-		col := "customer"
-		if t.sideOf(p) == "other" {
-			col = "other"
+		s, by := dealSide(t, p)
+		if out, err = readTo(ctx, tx, dealConv, s, threadID, to, by); err != nil {
+			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE deal_threads SET `+col+`_unread = 0,
-			`+col+`_read_id = coalesce((SELECT max(id) FROM deal_messages WHERE thread_id=$1), 0) WHERE id=$1`, threadID)
-		return err
+		if s.side == "other" && p.BranchID != 0 {
+			// someone at the store opened it: "标为未读" is done with (§6.3)
+			tag, err := tx.Exec(ctx, `UPDATE deal_threads SET other_marked_at=NULL, other_marked_by=NULL WHERE id=$1 AND other_marked_at IS NOT NULL`, threadID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				out.moved = true
+			}
+		}
+		if !out.moved {
+			return nil
+		}
+		return dealNotify(ctx, tx, t)
 	})
+	if err == nil && out.moved && p.CustomerID != 0 {
+		// the customer's other devices put its reminders away (§9)
+		me := customerIM(p.CustomerID)
+		a.tellChatHint(ctx, me, ChatHint{To: me, Peer: fmt.Sprintf("deal:%d", threadID), Read: out.ReadID, Self: true,
+			Tag: fmt.Sprintf("deal-%d", threadID)})
+	}
+	return out, err
+}
+
+// MarkStoreDeal is the store's "标为未读" on an application's conversation
+// (docs/READ_RECEIPT_DESIGN.md §6.3): one mark for the whole store, gone
+// when someone there opens it; unread false takes it away.
+func (a *App) MarkStoreDeal(ctx context.Context, branchID, threadID, by int64, unread bool) error {
+	q := `UPDATE deal_threads SET other_marked_at=NULL, other_marked_by=NULL WHERE id=$1 AND branch_id=$2 AND $3::bigint = $3`
+	if unread {
+		q = `UPDATE deal_threads SET other_marked_at=now(), other_marked_by=NULLIF($3::bigint, 0) WHERE id=$1 AND branch_id=$2`
+	}
+	tag, err := a.DB.Exec(ctx, q, threadID, branchID, by)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errDealNotFound
+	}
+	return notify(ctx, a.DB, Event{BranchID: branchID})
+}
+
+// ReadAllStoreDeals is "全部标为已读" on the store's applications: every
+// conversation with something unread or marked, read to its last message.
+// It says how many.
+func (a *App) ReadAllStoreDeals(ctx context.Context, branchID, by int64) (int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT id FROM deal_threads WHERE branch_id=$1 AND kind='application' AND (other_unread > 0 OR other_marked_at IS NOT NULL)`, branchID)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := scanIDs(rows)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if _, err := a.ReadDeal(ctx, DealParty{BranchID: branchID, UserID: by}, id, 0); err != nil {
+			return 0, err
+		}
+	}
+	return len(ids), nil
+}
+
+// dealSide is a party's side of the conversation as reading sees it, and
+// at a store who of them it is.
+func dealSide(t *dealThread, p DealParty) (readSide, int64) {
+	if t.sideOf(p) == "other" {
+		if p.BranchID != 0 {
+			return dealOtherSide, p.UserID
+		}
+		return dealOtherSide, 0
+	}
+	return dealCustomerSide, 0
 }
 
 // BlockDeal stops (or lets again) the other side writing to this side here.

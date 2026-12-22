@@ -7,7 +7,9 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
-import { APP_TABS, REJECT_REASONS, askPhone, hireError, rejectApp, setInterview, storeApp, storeApps, storeDeal, type StoreApplication, type StoreJob } from '../../hiring'
+import { APP_TABS, REJECT_REASONS, askPhone, hireError, markApp, readAllApps, rejectApp, setInterview, storeApp, storeApps, storeDeal, type StoreApplication, type StoreJob } from '../../hiring'
+import { readDeal } from '../../jobs'
+import { when } from '../../im/receipt'
 import { catName, dayAgo, langName, statusName } from '../../jobs'
 import DealChat from '../jobs/DealChat.vue'
 import SeekerCardFace from '../jobs/SeekerCardFace.vue'
@@ -57,6 +59,33 @@ onMounted(load)
 useLive(() => `/merchant/branches/${props.bid}/events`, load)
 
 const at = computed(() => storeDeal(props.bid, openId.value))
+
+// 标为未读 for the whole store, and 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §6.3)
+const rowMenu = ref<{ a: StoreApplication; x: number; y: number } | null>(null)
+const isUnread = (a: StoreApplication) => a.unread > 0 || !!a.marked
+const anyUnread = computed(() => (list.value ?? []).some(isUnread))
+function openRowMenu(e: MouseEvent, a: StoreApplication) {
+  rowMenu.value = { a, x: Math.min(e.clientX, window.innerWidth - 180), y: Math.min(e.clientY, window.innerHeight - 60) }
+}
+async function mark(a: StoreApplication) {
+  rowMenu.value = null
+  try {
+    if (isUnread(a)) await readDeal(storeDeal(props.bid, a.id))
+    else {
+      // marked from the open conversation: it is left, or it would be read again at once
+      if (openId.value === a.id) openId.value = 0
+      await markApp(props.bid, a.id, true)
+    }
+    await loadList()
+  } catch (e) { error.value = hireError(e) }
+}
+const markTitle = (a: StoreApplication) => a.marked ? t('rcp.marked_by', { who: a.marked.by || '—', t: when(a.marked.at) }) : ''
+async function readAll() {
+  if (!confirm(t('rcp.read_all_q_store'))) return
+  try { const r = await readAllApps(props.bid); note.value = t('rcp.read_all_n', { n: r.read }); await loadList() }
+  catch (e) { error.value = hireError(e) }
+}
+const note = ref('')
 const card = computed(() => open.value?.card ?? null)
 const ended = computed(() => ['hired', 'rejected', 'withdrawn', 'closed'].includes(open.value?.status ?? ''))
 
@@ -105,17 +134,26 @@ function hired() { hiring.value = false; void load(); emit('changed') }
     </aside>
 
     <section class="ox-panel flush lst">
+      <div v-if="anyUnread" class="readall"><span v-if="note" class="muted" data-testid="apps-read-all-done">{{ note }}</span><button type="button" class="btn link small" data-testid="apps-read-all" @click="readAll">{{ t('rcp.read_all') }}</button></div>
+      <div v-else-if="note" class="readall"><span class="muted" data-testid="apps-read-all-done">{{ note }}</span></div>
       <div v-if="list && !list.length" class="ox-empty" data-testid="apps-none">{{ t('hr.a.none') }}</div>
-      <button v-for="a in list ?? []" :key="a.id" type="button" class="arow" :class="{ on: openId === a.id }" data-testid="app-row" :data-id="a.id" @click="openId = a.id">
+      <button v-for="a in list ?? []" :key="a.id" type="button" class="arow" :class="{ on: openId === a.id }" data-testid="app-row" :data-id="a.id" :data-marked="a.marked ? 1 : null"
+        @click="openId = a.id" @contextmenu.prevent="openRowMenu($event, a)">
         <span class="ava">{{ (a.card?.name ?? '?').slice(0, 1) }}<i v-if="a.presence?.online" class="ix-on" data-testid="app-row-online" aria-hidden="true"></i></span>
         <span class="grow">
           <span class="l1"><b>{{ a.card?.name || '—' }}</b><i v-if="a.status === 'new'" class="newm">{{ t('hr.a.new_mark') }}</i>
-            <i v-if="a.unread" class="num">{{ a.unread }}</i><small class="muted">{{ dayAgo(a.last_at ?? a.at) }}</small></span>
+            <i v-if="a.unread" class="num">{{ a.unread }}</i><i v-else-if="a.marked" class="num dot" :title="markTitle(a)" data-testid="app-row-marked"></i><small class="muted">{{ dayAgo(a.last_at ?? a.at) }}</small></span>
           <small>{{ t('hr.a.applied_to', { title: a.job_title }) }}</small>
           <small v-if="a.card" class="muted">{{ a.card.wants.map(catName).join('、') }}<template v-if="a.card.kinds.length"> · {{ a.card.kinds.map(k => t('jb.kind.' + k)).join('/') }}</template></small>
           <small v-if="a.card?.langs.length" class="muted">{{ a.card.langs.map(l => langName(l.code)).join(' · ') }}</small>
         </span>
       </button>
+      <template v-if="rowMenu">
+        <div class="rmask" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null"></div>
+        <div class="rmenu" role="menu" :style="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }" data-testid="app-row-menu">
+          <button type="button" role="menuitem" data-testid="app-row-mark" @click="mark(rowMenu.a)">{{ t(isUnread(rowMenu.a) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+        </div>
+      </template>
     </section>
 
     <section class="ox-panel one">
@@ -189,6 +227,12 @@ function hired() { hiring.value = false; void load(); emit('changed') }
 .l1 small { margin-inline-start: auto; }
 .newm { font-style: normal; font-size: 11px; background: var(--brand); color: #fff; border-radius: 4px; padding: 0 5px; }
 .num { font-style: normal; font-size: 11px; min-width: 16px; height: 16px; border-radius: 8px; background: #d4380d; color: #fff; display: inline-grid; place-items: center; padding: 0 4px; }
+.num.dot { min-width: 9px; width: 9px; height: 9px; padding: 0; border-radius: 50%; }
+.readall { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.rmask { position: fixed; inset: 0; z-index: 40; }
+.rmenu { position: fixed; z-index: 41; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 4px; min-width: 140px; }
+.rmenu button { display: block; width: 100%; text-align: start; border: 0; background: none; padding: 8px 12px; border-radius: 6px; font: inherit; cursor: pointer; color: var(--ink); }
+.rmenu button:hover { background: var(--pink); }
 .arow small { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .one { display: grid; gap: 12px; }
 .who { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }

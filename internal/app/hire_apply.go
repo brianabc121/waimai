@@ -868,19 +868,23 @@ type StoreApplication struct {
 	Deal         *DealView       `json:"deal,omitempty"`
 	// Presence: the applicant online, or when they were (docs/IM_UX_DESIGN.md §6.18); on the list
 	Presence *Presence `json:"presence,omitempty"`
+	// Marked: someone at the store marked it unread (docs/READ_RECEIPT_DESIGN.md §6.3)
+	Marked *ReadMark `json:"marked,omitempty"`
 }
 
 const storeApplicationCols = `x.id, x.post_id, p.title, p.category, x.status, x.reject_reason, x.card, x.phone, x.permit_ok, p.permit, x.note, x.interview,
 	x.created_at, x.seen_at, coalesce(t.id, 0), coalesce(t.other_unread, 0), coalesce(t.last_text, ''), t.last_at, coalesce(x.hired_user_id, 0),
-	t.last_sealed`
+	t.last_sealed, t.other_marked_at, (SELECT COALESCE(NULLIF(mu.display_name, ''), mu.username) FROM users mu WHERE mu.id = t.other_marked_by)`
 
 // scanStoreApplication reads an application, the conversation's last
 // words opened (chat_seal.go).
 func (a *App) scanStoreApplication(r pgx.CollectableRow) (*StoreApplication, error) {
 	s := &StoreApplication{}
 	var card, iv, sealed []byte
+	var mark markRow
 	err := r.Scan(&s.ID, &s.JobID, &s.JobTitle, &s.JobCategory, &s.Status, &s.RejectReason, &card, &s.Phone, &s.PermitOK, &s.Permit, &s.Note, &iv,
-		&s.At, &s.SeenAt, &s.ThreadID, &s.Unread, &s.LastText, &s.LastAt, &s.HiredUserID, &sealed)
+		&s.At, &s.SeenAt, &s.ThreadID, &s.Unread, &s.LastText, &s.LastAt, &s.HiredUserID, &sealed, &mark.at, &mark.by)
+	s.Marked = mark.mark()
 	s.LastText = a.lastWords(context.Background(), "deal_threads", s.ThreadID, s.LastText, sealed)
 	if len(card) > 2 {
 		s.Card = &SeekerCard{}

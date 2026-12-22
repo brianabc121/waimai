@@ -8,7 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { has, intlTag, locale, t } from '../../i18n'
 import {
-  DEAL_REPORT_REASONS, blockDeal, jobError, reactDeal, readDeal, recallDeal, reportDeal, riskText, sendDeal, timeText,
+  DEAL_REPORT_REASONS, blockDeal, dealReceipt, jobError, reactDeal, readDeal, recallDeal, reportDeal, riskText, sendDeal, timeText,
   type DealMessage, type DealQuote, type DealSide, type DealView, type Interview,
 } from '../../jobs'
 import { googleMapsLink } from '../../maps'
@@ -28,6 +28,8 @@ import { reactsOf } from '../../chat'
 import { RECALL_MS, quoteText } from '../../im/press'
 import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu from '../im/MsgMenu.vue'
+import { useSeen } from '../../im/seen'
+import { receiptLine } from '../../im/receipt'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import { sendKey } from '../../im/prefs'
@@ -98,7 +100,9 @@ function changeTime() { emit('interview', 'change', changeNote.value.trim()); as
 
 // how the list scrolls: new messages count on the "↓" button while reading above
 const scroll = useChatScroll(list)
-function markRead() { if (document.visibilityState === 'visible') void readDeal(props.at).catch(() => null).then(touched) }
+// what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
+const seenCtl = useSeen(list, to => { void readDeal(props.at, to).catch(() => null).then(touched) })
+function markRead() { seenCtl.check() }
 // "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
 const theyType = typingOf(() => props.typingKey)
 const ping = pinger(() => typingAt(props.at.base)())
@@ -157,6 +161,16 @@ const acts = useMsgActions<DealMessage>({
   quoted() { void nextTick(() => input.value?.focus()) },
 })
 const { menu: msgMenu, quoting, toast, press } = acts
+// the grey line on top of the menu: when one's own message was read, and at
+// a store who of them read the other side's (docs/READ_RECEIPT_DESIGN.md §5.2)
+const menuNote = ref('')
+watch(() => msgMenu.value?.m, async m => {
+  menuNote.value = ''
+  if (!m || m.sender === 'system' || m.recalled || m.removed || (!m.mine && (props.side !== 'store' || props.person))) return
+  menuNote.value = t('rcp.loading')
+  try { const r = await dealReceipt(props.at, m.id); if (msgMenu.value?.m === m) menuNote.value = receiptLine(r) }
+  catch { if (msgMenu.value?.m === m) menuNote.value = '' }
+})
 const quoteOf = (m: DealMessage): DealQuote => ({ id: m.id, sender: m.sender, kind: m.kind, text: m.body })
 const quoteName = (q: DealQuote) => q.sender === me.value ? t('ix.me') : props.side === 'customer' && props.storeName ? props.storeName : t('ix.them')
 const quoteLine = (q: DealQuote) => quoteText(q.kind, q.text ?? '', q.recalled)
@@ -192,13 +206,13 @@ function key(e: KeyboardEvent) {
         <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
         <div v-if="m.id === newId" class="ix-new" data-new data-testid="deal-new-line">{{ t('ix.new_line_1') }}</div>
         <!-- what happened: centred -->
-        <div v-if="m.kind === 'event'" class="ev" data-testid="deal-event" :data-event="m.data.event">
+        <div v-if="m.kind === 'event'" class="ev" data-testid="deal-event" :data-event="m.data.event" :data-seq="m.id">
           {{ who(m) }}{{ pt('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
         <!-- the platform's warning, to one side -->
-        <div v-else-if="m.kind === 'tip'" class="tip" data-testid="deal-tip">
+        <div v-else-if="m.kind === 'tip'" class="tip" data-testid="deal-tip" :data-seq="m.id">
           <b>⚠ {{ t('dl.tip') }}</b><p v-for="tg in m.data.tags ?? []" :key="tg">{{ riskText(tg) }}</p></div>
         <!-- the interview card -->
-        <div v-else-if="m.kind === 'interview'" class="row" :class="{ mine: m.mine }">
+        <div v-else-if="m.kind === 'interview'" class="row" :class="{ mine: m.mine }" :data-seq="m.id">
           <div class="ivc" data-testid="deal-interview">
             <b>📅 {{ t('dl.iv.title') }}</b>
             <p><span>{{ t('dl.iv.at') }}</span>{{ timeText(m.data.at) }}</p>
@@ -223,7 +237,7 @@ function key(e: KeyboardEvent) {
           </div>
         </div>
         <!-- the card to meet, of a listing (§6.4) -->
-        <div v-else-if="m.kind === 'meet'" class="row" :class="{ mine: m.mine }">
+        <div v-else-if="m.kind === 'meet'" class="row" :class="{ mine: m.mine }" :data-seq="m.id">
           <div class="ivc meet" data-testid="deal-meet" :data-state="m.data.state">
             <b class="mh">📅 {{ t('xz.m.title') }}</b>
             <p><span>{{ t('xz.m.at') }}</span>{{ timeText(m.data.at) }}</p>
@@ -242,24 +256,24 @@ function key(e: KeyboardEvent) {
           </div>
         </div>
         <!-- the store asks for the phone number -->
-        <div v-else-if="m.kind === 'phone_ask'" class="ev ask" data-testid="deal-phone-ask">
+        <div v-else-if="m.kind === 'phone_ask'" class="ev ask" data-testid="deal-phone-ask" :data-seq="m.id">
           <template v-if="side === 'customer'">{{ pt('dl.phone_ask') }}
             <button v-if="!phoneSent" type="button" class="btn primary small" data-testid="deal-give-phone" @click="emit('phone')">{{ t('dl.phone_give') }}</button>
             <span v-else class="muted"> · {{ pt('dl.phone_given') }}</span></template>
           <template v-else>{{ t('dl.phone_ask_store') }}</template>
         </div>
-        <div v-else-if="m.kind === 'hired' || m.kind === 'rejected'" class="ev big" :data-testid="'deal-' + m.kind">
+        <div v-else-if="m.kind === 'hired' || m.kind === 'rejected'" class="ev big" :data-testid="'deal-' + m.kind" :data-seq="m.id">
           {{ side !== 'customer' ? t('dl.' + m.kind + '_store') : m.kind === 'hired' && m.data?.person ? t('dl.hired_p') : t('dl.' + m.kind) }}
           <!-- a person's live-in job: the law of the country (§8) -->
           <small v-if="m.kind === 'hired' && m.data?.live_in" class="law" data-testid="deal-hired-law">{{ has('dl.hired_live_in_' + m.data.country) ? t('dl.hired_live_in_' + m.data.country) : t('dl.hired_live_in') }}</small></div>
         <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
-        <div v-else-if="m.recalled" class="ev ix-recalled" data-testid="deal-recalled" :data-mid="m.id" :data-mine="m.mine">
+        <div v-else-if="m.recalled" class="ev ix-recalled" data-testid="deal-recalled" :data-mid="m.id" :data-mine="m.mine" :data-seq="m.id">
           {{ t(m.mine ? 'ix.recalled_me' : 'ix.recalled_them') }}
           <button v-if="unsentWords[m.id]" type="button" class="ix-reedit" data-testid="deal-reedit" @click="reedit(m)">{{ t('ix.reedit') }}</button>
         </div>
         <!-- words, and the phone number -->
         <template v-else>
-        <div class="row" :class="{ mine: m.mine, cont: !lay.head[i] }" data-testid="deal-msg" :data-mine="m.mine" :data-mid="m.id"
+        <div class="row" :class="{ mine: m.mine, cont: !lay.head[i] }" data-testid="deal-msg" :data-mine="m.mine" :data-mid="m.id" :data-seq="m.id"
           @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
           @touchend="press.end($event)" @touchcancel="press.end()">
           <div class="bub" :class="{ gone: m.removed, tail: lay.tail[i] }">
@@ -271,7 +285,7 @@ function key(e: KeyboardEvent) {
               <template v-if="m.by">{{ m.by }}</template>
               <button v-if="!m.mine && m.sender !== 'system' && !m.removed" type="button" class="rep" data-testid="deal-report" @click="reporting = m.id">{{ t('dl.report') }}</button>
             </small>
-            <MsgMeta :at="m.at" :tick="tick(m)" :data-testid="m.mine && m.id <= deal.other_read_id ? 'deal-read' : undefined" />
+            <MsgMeta :at="m.at" :tick="tick(m)" :label="side === 'store' && !person" :data-testid="m.mine && m.id <= deal.other_read_id ? 'deal-read' : undefined" />
           </div>
           <!-- on a computer: reply and the menu beside the bubble, on hover -->
           <span v-if="acts.hasMenu(m)" class="ix-hov">
@@ -301,7 +315,7 @@ function key(e: KeyboardEvent) {
     <div v-if="note" class="dnote" role="status" data-testid="deal-note">{{ note }}</div>
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" @close="picAt = -1" @locate="k => { picAt = -1; scroll.reveal(`[data-mid='${k}']`) }" />
     <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="actsOn(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="actsOn(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
-      :recall="recallable(msgMenu.m)"
+      :recall="recallable(msgMenu.m)" :note="menuNote"
       @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && acts.quote(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall(msgMenu.all)"
       @close="msgMenu = null" />
     <div v-if="toast" class="ix-toast" role="status" data-testid="deal-toast">{{ toast }}</div>

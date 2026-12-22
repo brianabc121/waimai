@@ -267,9 +267,23 @@ await owner.waitForSelector(tid('iv-sheet'), { state: 'detached' })
 await owner.waitForSelector(`${tid('app-open')}[data-status=interview]`)
 step('the store opens the application, writes in it and sends an interview card')
 
+// 标为未读 for the whole store (docs/READ_RECEIPT_DESIGN.md §6.3): a red dot, gone once someone opens it
+await owner.click('.ox-cat[data-status=interview]') // the application left the tab of new ones
+await arow.waitFor()
+await arow.click({ button: 'right' })
+await owner.click(tid('app-row-mark'))
+await owner.waitForSelector(`${tid('app-row')}[data-id="${appId}"][data-marked] ${tid('app-row-marked')}`)
+await arow.click()
+await owner.waitForSelector(`${tid('app-row')}[data-id="${appId}"][data-marked]`, { state: 'detached', timeout: 15000 })
+await owner.waitForSelector(`${tid('app-open')}[data-status=interview]`)
+step('标为未读 puts a dot on the application; opening it takes the dot away')
+
 await cust.reload()
 await cust.waitForSelector(`${tid('deal-event')}[data-event=seen]`)
 await cust.locator(tid('deal-msg'), { hasText: '明天下午' }).waitFor()
+// the customer read it: at the store the ticks say 已读 (§5.1)
+await owner.waitForFunction(sel => [...document.querySelectorAll(sel)].some(e => e.textContent.includes('明天下午') && e.querySelector('[data-testid=msg-read-word]')?.textContent === '已读'),
+  `${tid('deal-msg')}[data-mine=true]`, { timeout: 15000 })
 const card = cust.locator(tid('deal-interview'))
 await card.waitFor()
 expect((await card.innerText()).includes('王经理'), 'who to ask for')

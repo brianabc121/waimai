@@ -9,7 +9,7 @@ import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
-  canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine, translateRider,
+  canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine, riderReceipt, translateRider,
   riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderSticker, sendRiderText, sendRiderVideo, sendRiderVoice,
   type Recording, type RiderChat, type RiderMsg, type RiderQuote,
 } from '../../riderChat'
@@ -45,6 +45,8 @@ import { aboutPath, showAbout } from '../../im/pane'
 import { RECALL_MS } from '../../im/press'
 import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
+import { useSeen } from '../../im/seen'
+import { receiptLine } from '../../im/receipt'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import PresenceText from '../im/PresenceText.vue'
@@ -118,8 +120,12 @@ async function load() {
   for (const [id, tr] of Object.entries(v.translations ?? {})) { const m = list.value.find(x => x.id === +id); if (m) m.tr = tr }
   ready.value = true
   if (props.side === 'customer') void keep(cacheKey(), JSON.parse(JSON.stringify({ ...v, messages: list.value.slice(-CACHE_MSGS) })))
-  if (v.unread > 0 && document.visibilityState === 'visible') void riderChatRead(base.value).catch(() => null).then(touched)
+  seenCtl.check()
 }
+// what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
+const seenCtl = useSeen(box, to => { if (info.value) void riderChatRead(base.value, to).catch(() => null).then(touched) })
+// the number a bubble is read by: an album's, its last picture's
+const seqOf = (i: number) => lay.value.album[i]?.length ? Math.max(...lay.value.album[i].map(j => list.value[j].id)) : list.value[i].id
 // the conversation as this device kept it shows at once, and the server's
 // news are added to it (docs/IM_UX_DESIGN.md §8)
 const cacheKey = () => 'rchat:' + props.order
@@ -365,6 +371,15 @@ const acts = useMsgActions<RiderMsg>({
   quoted() { stk.value = false; void nextTick(() => input.value?.focus()) },
 })
 const { menu: msgMenu, quoting, toast, press } = acts
+// the grey line on top of the menu of one's own message: when the other side read it (docs/READ_RECEIPT_DESIGN.md §5.2)
+const menuNote = ref('')
+watch(() => msgMenu.value?.m, async m => {
+  menuNote.value = ''
+  if (!m || !mine(m) || m.kind === 'event' || m.kind === 'call' || m.recalled) return
+  menuNote.value = t('rcp.loading')
+  try { const r = await riderReceipt(base.value, m.id); if (msgMenu.value?.m === m) menuNote.value = receiptLine(r) }
+  catch { if (msgMenu.value?.m === m) menuNote.value = '' }
+})
 const quoteOf = (m: RiderMsg): RiderQuote => ({ id: m.id, sender: mine(m) ? props.side : m.sender, kind: m.kind, text: m.body })
 const quoteName = (q: RiderQuote) => q.sender === props.side ? t('ix.me') : peerName.value
 const quoteLine = (q: RiderQuote) => q.recalled ? t('ix.quote_gone') : riderLine(q.kind, q.text ?? '')
@@ -458,24 +473,24 @@ function goBack() {
          <template v-if="!lay.inAlbum[i]">
           <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
           <div v-if="m.id === newId" class="ix-new" data-new data-testid="rc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
-          <div v-if="m.kind === 'event'" class="ch-tip" data-testid="rc-event" :data-code="m.body">{{ t('rc.ev.' + m.body) }}</div>
+          <div v-if="m.kind === 'event'" class="ch-tip" data-testid="rc-event" :data-code="m.body" :data-seq="m.id">{{ t('rc.ev.' + m.body) }}</div>
           <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
-          <div v-else-if="m.recalled" class="cp-sys ix-recalled" data-testid="rc-recalled" :data-mid="m.id" :data-mine="mine(m)">
+          <div v-else-if="m.recalled" class="cp-sys ix-recalled" data-testid="rc-recalled" :data-mid="m.id" :data-mine="mine(m)" :data-seq="m.id">
             {{ t(mine(m) ? 'ix.recalled_me' : 'ix.recalled_them') }}
             <button v-if="unsentWords[m.id]" type="button" class="ix-reedit" data-testid="rc-reedit" @click="reedit(m)">{{ t('ix.reedit') }}</button>
           </div>
           <template v-else>
-            <div class="cp-msg" :class="{ me: mine(m), cont: !lay.head[i], tail: lay.tail[i], lit: lit === m.id }" data-testid="rc-msg" :data-mine="mine(m)" :data-kind="m.kind" :data-mid="m.id"
+            <div class="cp-msg" :class="{ me: mine(m), cont: !lay.head[i], tail: lay.tail[i], lit: lit === m.id }" data-testid="rc-msg" :data-mine="mine(m)" :data-kind="m.kind" :data-mid="m.id" :data-seq="seqOf(i)"
               @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
               @touchend="press.end($event)" @touchcancel="press.end()">
               <div v-if="m.kind === 'sticker'" class="cp-stk" data-testid="rc-sticker">
                 <StickerMsg :id="Number(m.body)" :side="stickerSide" :mine="mine(m)" @open="v => (bigMsg = v)" />
                 <em v-if="m.rider_name">{{ t('rc.was_rider', { name: m.rider_name }) }}</em>
-                <MsgMeta class="stk" :at="m.sent_at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'rc-read' : undefined" />
+                <MsgMeta class="stk" :at="m.sent_at" :tick="tick(m)" :label="side === 'rider'" :data-testid="m.id === lastRead ? 'rc-read' : undefined" />
               </div>
               <div v-else-if="lay.album[i].length" class="cp-bub">
                 <ImageGrid :pics="album(i)" testid="rc-image" @open="n => view(list[lay.album[i][n]].id)" />
-                <MsgMeta over :at="list[lay.album[i][lay.album[i].length - 1]].sent_at" :tick="tick(list[lay.album[i][lay.album[i].length - 1]])"
+                <MsgMeta over :at="list[lay.album[i][lay.album[i].length - 1]].sent_at" :tick="tick(list[lay.album[i][lay.album[i].length - 1]])" :label="side === 'rider'"
                   :data-testid="lay.album[i].some(j => list[j].id === lastRead) ? 'rc-read' : undefined" />
               </div>
               <div v-else class="cp-bub">
@@ -496,7 +511,7 @@ function goBack() {
                   <small v-if="trOn(m) && !mine(m)" class="rc-tr" data-testid="rc-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
                 </template>
                 <em v-if="m.rider_name" data-testid="rc-was">{{ t('rc.was_rider', { name: m.rider_name }) }}</em>
-                <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.sent_at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'rc-read' : undefined" />
+                <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.sent_at" :tick="tick(m)" :label="side === 'rider'" :data-testid="m.id === lastRead ? 'rc-read' : undefined" />
               </div>
               <!-- on a computer: reply and the menu beside the bubble, on hover -->
               <span v-if="acts.hasMenu(m)" class="ix-hov">
@@ -580,7 +595,7 @@ function goBack() {
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!!info?.can_send" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
     <ChatReport v-if="reporting" :path="`${base}/report`" :title="t('rc.report')" @close="reporting = false" @done="reporting = false; notice = t('ch.reported')" />
     <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="actsOn(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="actsOn(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
-      :recall="msgMenu.all.some(recallable)" :items="menuItems(msgMenu.m)"
+      :recall="msgMenu.all.some(recallable)" :items="menuItems(msgMenu.m)" :note="menuNote"
       @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && acts.quote(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall(msgMenu.all)"
       @pick="menuPick" @close="msgMenu = null" />
     <div v-if="toast" class="ix-toast" role="status" data-testid="rc-toast">{{ toast }}</div>

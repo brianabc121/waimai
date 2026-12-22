@@ -337,7 +337,8 @@ func TestJobApplyHire(t *testing.T) {
 	if n == 0 {
 		t.Fatalf("unread for the applicant")
 	}
-	noErr(t, testApp.ReadDeal(ctx, app.DealParty{CustomerID: cust}, applied.ThreadID))
+	_, err = testApp.ReadDeal(ctx, app.DealParty{CustomerID: cust}, applied.ThreadID, 0)
+	noErr(t, err)
 	n, err = testApp.DealUnread(ctx, cust)
 	noErr(t, err)
 	if n != 0 {

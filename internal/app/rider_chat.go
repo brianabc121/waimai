@@ -209,6 +209,8 @@ type RiderMessage struct {
 	Recalled bool `json:"recalled,omitempty"`
 	// Reacts: one reaction from each side, w being the side (§6.8).
 	Reacts []Reaction `json:"reacts,omitempty"`
+	// Read: when the other side read it, for the platform (docs/READ_RECEIPT_DESIGN.md §10)
+	Read *LineRead `json:"read,omitempty"`
 
 	lang string
 	tr   map[string]string
@@ -653,7 +655,14 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 		if err != nil {
 			return err
 		}
-		// writing also means having read what came before
+		// writing also means having read what came before (§12.1)
+		rs, by := riderCustomerSide, int64(0)
+		if side == "rider" {
+			rs, by = riderRiderSide, v.RiderID
+		}
+		if _, err := readBySending(ctx, tx, riderConv, rs, orderID, id, by); err != nil {
+			return err
+		}
 		first := false
 		if side == "customer" {
 			err = tx.QueryRow(ctx, `UPDATE rider_threads SET msg_count=msg_count+1, last_kind=$2, last_text=$3, last_sender=$4, last_at=now(),
@@ -685,27 +694,37 @@ func riderChatNotify(ctx context.Context, q Querier, t *riderThread) error {
 	return notify(ctx, q, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}})
 }
 
-// RiderChatRead marks everything in the conversation as read by the viewer.
-func (a *App) RiderChatRead(ctx context.Context, v RiderChatViewer, orderID int64) error {
+// RiderChatRead moves the viewer's "read up to" forward to message to (0:
+// the last one; docs/READ_RECEIPT_DESIGN.md §4). Both sides' pages hear of
+// it when it reached something new: the other's ticks, the viewer's other
+// devices.
+func (a *App) RiderChatRead(ctx context.Context, v RiderChatViewer, orderID, to int64) (ReadResult, error) {
+	var out ReadResult
 	side := v.side()
 	if side == "staff" {
-		return nil // the store's page leaves no trace
+		return out, nil // the store's page leaves no trace
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := riderThreadFor(ctx, tx, v, orderID, true)
 		if err != nil || t.former {
 			return err
 		}
-		if (side == "customer" && t.CustomerUnread == 0) || (side == "rider" && t.RiderUnread == 0) {
-			return nil
+		s, by := riderCustomerSide, int64(0)
+		if side == "rider" {
+			s, by = riderRiderSide, v.RiderID
 		}
-		col := side // customer or rider: fixed words, not input
-		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE rider_threads SET %[1]s_unread=0,
-			%[1]s_read_id=(SELECT COALESCE(max(id), 0) FROM rider_messages WHERE order_id=$1) WHERE order_id=$1`, col), orderID); err != nil {
+		if out, err = readTo(ctx, tx, riderConv, s, orderID, to, by); err != nil || !out.moved {
 			return err
 		}
 		return riderChatNotify(ctx, tx, t)
 	})
+	if err == nil && out.moved && side == "customer" {
+		// the customer's other devices put its reminders away (§9)
+		me := customerIM(v.CustomerID)
+		a.tellChatHint(ctx, me, ChatHint{To: me, Peer: fmt.Sprintf("rider:%d", orderID), Read: out.ReadID, Self: true,
+			Tag: fmt.Sprintf("rider-chat-%d", orderID)})
+	}
+	return out, err
 }
 
 // AddRiderChatImage keeps a picture one side is about to send and returns its

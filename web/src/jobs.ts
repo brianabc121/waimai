@@ -166,7 +166,10 @@ export const sendDeal = (s: DealSide, body: string, clientId: string, lang = '',
 // taking back one's words or photo within 15 minutes, and one's reaction ("" takes it back)
 export const recallDeal = (s: DealSide, id: number) => post(`${s.base}/messages/${id}/recall`)
 export const reactDeal = (s: DealSide, id: number, emoji: string) => put(`${s.base}/messages/${id}/reaction`, { emoji })
-export const readDeal = (s: DealSide) => post(s.base + '/read')
+// read up to message to, the last one on screen (docs/READ_RECEIPT_DESIGN.md §4)
+export const readDeal = (s: DealSide, to?: number) => post(s.base + '/read', to ? { to } : {})
+// when the other side read a message, at a store who of them read (§5.2)
+export const dealReceipt = (s: DealSide, id: number) => get<{ mine: boolean; sent_at: string; read: boolean; at?: string; by?: string }>(s.base + `/messages/${id}/receipt`)
 export const blockDeal = (s: DealSide, on: boolean) => post(s.base + '/block', { on })
 export const reportDeal = (s: DealSide, messageId: number, reason: string, note: string) => post(s.base + '/report', { message_id: messageId, reason, note })
 

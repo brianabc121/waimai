@@ -40,6 +40,7 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/customer/job-applications/:id/messages/:mid/recall", w, s.dealRecallBy(s.myThread))
 	api.PUT("/customer/job-applications/:id/messages/:mid/reaction", w, s.dealReactBy(s.myThread))
 	api.POST("/customer/job-applications/:id/read", s.myDealRead)
+	api.GET("/customer/job-applications/:id/messages/:mid/receipt", s.dealReceipt(s.myThread))
 	api.POST("/customer/job-applications/:id/block", w, s.myDealBlock)
 	api.POST("/customer/job-applications/:id/report", s.limit(s.reportLimit), s.myDealReport)
 	api.GET("/customer/deals/unread", s.myDealUnread)
@@ -61,6 +62,9 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST(b+"/applications/:id/messages/:mid/recall", s.dealRecallBy(s.storeThread))
 	auth.PUT(b+"/applications/:id/messages/:mid/reaction", s.dealReactBy(s.storeThread))
 	auth.POST(b+"/applications/:id/read", s.storeDealRead)
+	auth.GET(b+"/applications/:id/messages/:mid/receipt", s.dealReceipt(s.storeThread))
+	auth.PUT(b+"/applications/:id/mark", s.storeDealMark)
+	auth.POST(b+"/applications/read-all", s.storeDealReadAll)
 	auth.POST(b+"/applications/:id/block", s.storeDealBlock)
 	auth.POST(b+"/applications/:id/report", s.storeDealReport)
 	auth.POST(b+"/applications/:id/interview", s.setInterview)
@@ -318,7 +322,10 @@ func (s *Server) myDealRead(c *gin.Context) {
 	if !ok {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.ReadDeal(c, p, t))
+	if to, ok := readUpTo(c); ok {
+		r, err := s.App.ReadDeal(c, p, t, to)
+		reply(c, r, err)
+	}
 }
 
 func (s *Server) myDealBlock(c *gin.Context) {
@@ -519,7 +526,10 @@ func (s *Server) storeDealRead(c *gin.Context) {
 	if !ok {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.ReadDeal(c, p, t))
+	if to, ok := readUpTo(c); ok {
+		r, err := s.App.ReadDeal(c, p, t, to)
+		reply(c, r, err)
+	}
 }
 
 func (s *Server) storeDealBlock(c *gin.Context) {
@@ -765,3 +775,42 @@ func (s *Server) dealReactBy(find func(*gin.Context) (app.DealParty, int64, bool
 		}
 	}
 }
+
+// dealReceipt is a message's receipt in a listing's or an application's
+// conversation, for a side of it (docs/READ_RECEIPT_DESIGN.md §5.2).
+func (s *Server) dealReceipt(thread func(*gin.Context) (app.DealParty, int64, bool)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, t, ok := thread(c)
+		if !ok {
+			return
+		}
+		if mid, ok := idParam(c, "mid"); ok {
+			r, err := s.App.DealReceipt(c, p, t, mid)
+			reply(c, r, err)
+		}
+	}
+}
+
+// storeDealMark is "标为未读" on an application's conversation, for the
+// whole store; {"unread": false} takes it away (docs/READ_RECEIPT_DESIGN.md §6.3).
+func (s *Server) storeDealMark(c *gin.Context) {
+	p, t, ok := s.storeThread(c)
+	var in struct {
+		Unread bool `json:"unread"`
+	}
+	if ok && bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.MarkStoreDeal(c, p.BranchID, t, p.UserID, in.Unread))
+	}
+}
+
+// storeDealReadAll is "全部标为已读" on the store's applications: only those
+// who handle them, a manager by default (§6.3, Q11).
+func (s *Server) storeDealReadAll(c *gin.Context) {
+	bid, ok := branchScope(c, pHire)
+	if !ok {
+		return
+	}
+	n, err := s.App.ReadAllStoreDeals(c, bid, currentUser(c).ID)
+	reply(c, gin.H{"read": n}, err)
+}
+

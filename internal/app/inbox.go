@@ -665,16 +665,16 @@ func (a *App) ReadAllInbox(ctx context.Context, customerID int64, scope *InboxSc
 			case InboxSupport:
 				_, err = a.ReadSupport(ctx, CustomerParty(customerID), false, 0, 0)
 			case InboxRider:
-				err = a.RiderChatRead(ctx, RiderChatViewer{CustomerID: customerID}, r.conv)
+				_, err = a.RiderChatRead(ctx, RiderChatViewer{CustomerID: customerID}, r.conv, 0)
 			case InboxGroup:
 				// the group's seq is kept to its last message
 				err = a.ReadGroup(ctx, customerID, r.ID, math.MaxInt64)
 			case InboxDeal:
-				err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.ID)
+				_, err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.ID, 0)
 			case InboxJob:
-				err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Job.ThreadID)
+				_, err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Job.ThreadID, 0)
 			case InboxHiring:
-				err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Hiring.ThreadID)
+				_, err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Hiring.ThreadID, 0)
 			case InboxNotices:
 				err = a.ReadMessages(ctx, customerID, 0)
 			}

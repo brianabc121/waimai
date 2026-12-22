@@ -94,7 +94,8 @@ func TestRiderChat(t *testing.T) {
 	if rv.Unread != 1 || len(rv.Messages) != 1 || rv.Peer.Phone == "" || rv.PeerReadID != m.ID {
 		t.Fatalf("rider's view: %+v", rv)
 	}
-	noErr(t, a.RiderChatRead(ctx, r1, o.ID))
+	_, err = a.RiderChatRead(ctx, r1, o.ID, 0)
+	noErr(t, err)
 	q, err := a.RiderChatSend(ctx, r1, o.ID, app.RiderChatInput{Kind: "quick", Code: "arrived"})
 	noErr(t, err)
 	token, err := a.AddRiderChatImage(ctx, r1, o.ID, smallJPEG(t))
@@ -432,7 +433,8 @@ func TestRiderChatDesk(t *testing.T) {
 	if v.CanSend || v.Why != "readonly" || v.Customer == nil || v.Rider == nil || !strings.Contains(v.Customer.Phone, "•") || len(v.Messages) != 1 {
 		t.Fatalf("the store's view: %+v", v)
 	}
-	noErr(t, a.RiderChatRead(ctx, app.RiderChatViewer{BranchID: s.branchID}, o.ID))
+	_, err = a.RiderChatRead(ctx, app.RiderChatViewer{BranchID: s.branchID}, o.ID, 0)
+	noErr(t, err)
 	if rv, err := a.RiderChat(ctx, r1, o.ID, 0); err != nil || rv.Unread != 1 {
 		t.Fatalf("the store's reading touched the rider's unread: %+v %v", rv, err)
 	}

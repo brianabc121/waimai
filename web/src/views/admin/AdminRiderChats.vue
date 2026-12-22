@@ -27,7 +27,10 @@ extend({
   'axr.rider_off': ['禁止这个骑手使用聊天', 'Stop this rider from using the chat'], 'axr.rider_on': ['恢复这个骑手的聊天', 'Let this rider use the chat again'],
   'axr.rider_off_confirm': ['禁止后，这个骑手在所有订单上都不能再给顾客发消息和打语音电话，聊天记录仍然可以查看。确定吗？', 'This rider will not be able to message or call customers on any order. Their conversations stay readable. Continue?'],
   'axr.chat_off': ['骑手聊天已禁止', 'Rider chat stopped'],
+  'axr.read_c': ['顾客 已读 {t}', 'Customer read it {t}'], 'axr.read_r': ['骑手 已读 {t}', 'Rider read it {t}'], 'axr.unread': ['对方未读', 'Not read yet'],
 })
+// under each message: when the other side read it (docs/READ_RECEIPT_DESIGN.md §10)
+const readText = (m: RiderMsg) => !m.read ? t('axr.unread') : t(m.sender === 'rider' ? 'axr.read_c' : 'axr.read_r', { t: fmtDateTime(m.read.at) })
 
 const SIZE = 20
 const route = useRoute(), router = useRouter()
@@ -154,7 +157,7 @@ onBeforeUnmount(() => { clearInterval(timer); clearTimeout(typing) })
           <button class="btn link ax-back" @click="router.push({ query: {} })">‹ {{ t('back') }}</button>
           <b data-testid="axr-title">#{{ detail.public_no }} · {{ detail.customer?.name || t('rc.customer') }} ↔ {{ detail.rider?.name }}</b><span class="tag">{{ t('ax.read_only') }}</span>
         </header>
-        <RiderChatLog :messages="msgs" :customer="detail.customer?.name || t('rc.customer')" :rider="detail.rider?.name || ''" :side="{ kind: 'platform' }" :stickers="detail.stickers" />
+        <RiderChatLog :messages="msgs" :customer="detail.customer?.name || t('rc.customer')" :rider="detail.rider?.name || ''" :side="{ kind: 'platform' }" :stickers="detail.stickers" :read-text="readText" />
         <div class="ax-note">{{ t('axr.note') }}</div>
       </template>
     </section>
