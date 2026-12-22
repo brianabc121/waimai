@@ -179,7 +179,7 @@ func TestCityDraft(t *testing.T) {
 	want := []string{
 		"p:11 月，Makati在河马点餐上完成的外卖和自取订单里，中餐占 50%，茶饮占 30%。11:00–13:00 是下单最多的两个小时，占全天的 46%。",
 		"h:卖得最多的 2 个商品", "table:", "h:下单最多的 3 家店", "table:", "h:各类店铺的订单占比", "bars:",
-		"p:外卖占 75%，到店自取占 25%。这个月Makati新开了 2 家店。",
+		"p:卖得最多的是一品湘的小炒肉，下单最多的店是一品湘。外卖占 75%，到店自取占 25%。这个月Makati新开了 2 家店。",
 	}
 	if len(text) != len(want)+1 || !slices.Equal(text[:len(want)], want) {
 		t.Fatalf("body:\n%s", strings.Join(text, "\n"))
@@ -203,13 +203,22 @@ func TestCityDraft(t *testing.T) {
 			t.Fatalf("%q in the draft: %s", no, all)
 		}
 	}
-	// each number for the editor to tick, none ticked
-	if len(in.Facts) != 8 || in.Facts[0].X != "卖得最多：小炒肉（一品湘）" || in.Facts[5].X != "下单高峰 11:00–13:00，占 46%" {
-		t.Fatalf("facts: %+v", in.Facts)
-	}
+	// each number for the editor to tick, none ticked, each a phrase of the
+	// text so that it is marked there
+	facts := []string{}
 	for _, f := range in.Facts {
+		facts = append(facts, f.X)
 		if f.OK {
 			t.Fatalf("ticked: %+v", f)
+		}
+	}
+	if !slices.Equal(facts, []string{"卖得最多的是一品湘的小炒肉", "下单最多的店是一品湘", "中餐占 50%", "茶饮占 30%",
+		"11:00–13:00 是下单最多的两个小时，占全天的 46%", "外卖占 75%，到店自取占 25%", "新开了 2 家店"}) {
+		t.Fatalf("facts: %q", facts)
+	}
+	for _, st := range newsFactStates(&in, "") {
+		if !st.Found || !st.Open {
+			t.Fatalf("a fact not in the text: %+v", st)
 		}
 	}
 	if len(in.Sources) != 1 || in.Sources[0].URL != "https://order.test/mall/ph/makati" || len(in.Impact) != 2 {

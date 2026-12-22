@@ -201,6 +201,8 @@ await shot(reader, 'nc-04-expired')
 await ed.goto(BASE + '/admin/news')
 await ed.waitForSelector(`${tid('news-desk-row')}[data-id="${brief}"] ${tid('news-row-expired')}`)
 await ed.click('[data-view=mine]')
+// the list of all goes first: the brief (published) leaves it
+await ed.waitForSelector(`${tid('news-desk-row')}[data-id="${brief}"]`, { state: 'detached' })
 await ed.waitForSelector(`${tid('news-desk-row')}[data-id="${id}"] ${tid('news-row-lack')}`)
 expect(await ed.locator(`${tid('news-desk-row')}:not([data-status=draft])`).count() === 0, '我的草稿 lists drafts only')
 const lack = await ed.innerText(`${tid('news-desk-row')}[data-id="${id}"] ${tid('news-row-lack')}`)
