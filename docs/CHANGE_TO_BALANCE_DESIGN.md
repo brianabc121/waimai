@@ -1,8 +1,9 @@
 # 外卖货到付款“免找零”：找零存进店铺余额 · 设计方案 v0.1
 
-> **状态（2026-12-23）：只有方案** · 方案 PR #614 · 全部文档见[总目录](README.md)。等 brian 回第 12 节 Q1–Q15。
+> **状态（2026-12-23）：部分落实** · 方案 PR #614；第一批 PR #619（顾客自己下的单、骑手、交回和对账、平台和店铺设置） · 全部文档见[总目录](README.md)。brian 2026-12-23 选“全部按推荐落实”（Q1–Q15 全 A，两批各一个 PR）。第二批（商家端外卖下单、门口改成存得更多、核款前更正、按骑手统计）还没做。实现时定的细节和改动见第 14 节，以第 14 节为准。
 
 - v0.1（2026-12-23）：现状、业内做法和法规、方案、7 张效果图，15 个问题，金额规则 LQ13–LQ16、余额规则 W59–W62、手算样例 ZL-S1–ZL-S8。只有文档，不改代码。
+- v0.2（2026-12-23）：第一批落实，加第 14 节“实现记录”。
 
 brian 的要求（2026-12-23）：
 
@@ -364,3 +365,35 @@ PRICING_CHECK.md 第 3 节加一格：“货到付款找零存余额：全存、
 - 菲律宾硬币不回流：[Daily Guardian](https://dailyguardian.com.ph/?p=384980)、[SunStar](https://www.sunstar.com.ph/more-articles/bsp-confirms-coin-shortage-in-oro)
 - 菲律宾 RA 10909《不少找零法》：[参议院法规库](https://ldr.senate.gov.ph/legislative-issuance/republic-act-no-10909)、[DTI 实施细则](https://dti.gov.ph/archives/news-archives/dti-issues-irr-on-no-shortchanging-act)、[Primer 解读](https://primer.com.ph/blog/2016/08/10/exact-change-has-come-no-shortchanging-bill-lapses-into-law)
 - 储值的法规（礼品券法、BSP 1166、新加坡、马来西亚）见 [STORED_VALUE_DESIGN.md](STORED_VALUE_DESIGN.md) 第 2.3 节和参考资料
+
+## 14. 实现记录（和正文不一样的地方以这一节为准）
+
+### 14.1 第一批：顾客自己下的单（PR #619，迁移 00347，2026-12-23）
+
+落在哪：
+
+| 部分 | 代码 |
+|---|---|
+| 能不能存、怎么分、存进余额、消息、检查 | `internal/app/change_balance.go`（`changeRuleOf`、`ChangeRule.plan`、`setChangeTo`、`changeAtDoor`、`storeChange`、`CustomerSetChangeTo`、`checkOrderChange`、`checkChangeBooks`），算法 `internal/pricing/pricing.go` 的 `ChangeSplit`、`NotesUpTo`、`ChangeMax` |
+| 送达、备零钱、交回、对账 | `fulfil.go`（`RiderDeliverGiven`、`deliverTx`）、`rider_float.go`（`boardChange`）、`dispatch_back.go`、`reconcile.go`、`shift_report.go`、`hq_finance.go`、`hq_interstore.go` |
+| 页面 | 算法 `web/src/changeSplit.ts`、文字 `web/src/change.ts`；结算页 `CheckoutView.vue`、订单详情 `ChangeLine.vue`、骑手 `work/WorkRider.vue`、配送调度 `DispatchView.vue`、`DispatchBack.vue`（共用 `deskChange.ts`）、全部订单、对账、班次报表、余额页、店铺付款设置 `checkout/PaySettingsCard.vue`、平台 `admin/AdminCashRules.vue` |
+| 测试 | `internal/app/change_balance_test.go`、`balance_check_test.go`（ZL-S6、ZL-S9、改坏数据）、`internal/pricing/check_test.go`（`TestPricingCheckChange`）、`internal/httpapi/change_balance_test.go`、`web/tests/changesplit.test.mjs`、`web/tests/deskchange.test.mjs`、`e2e/change_balance.cjs`（CI 第 2 组） |
+
+编号定下来的：规则 LQ13–LQ16、W59、W60、W62（W61 留给第二批），样例 ZL-S1–ZL-S7 加 ZL-S9（ZL-S8 第二批），PRICING_CHECK.md 第 3 节第 127 格。
+
+实现时定的、和正文不一样的：
+
+1. **一律按顾客在门口实际给的钱算**（brian 2026-12-23 问：430 的单本来打算给 1,000，中途只给 500 怎么办）。骑手送达页先填“顾客给了多少”，默认是下单时说的面额：给 500 就按 500 算，找零 70 按顾客选的给法存；给的刚好不存；给少了照旧记少收。顾客选了存的单，送达不带“给了多少”回 422 `GIVEN_NEEDED`。每次送达顾客都收到一条消息，写着“骑手记的是你给了多少、应付多少、找回多少、存了多少”：存了的是“找零已存进余额”，选了存却没存的是“这单的找零没有存进余额”。
+2. **门口改成存得更少，提前到第一批**。正文把“门口改给法”整个放在第二批；第一批先做了“改成找现金”“改成找纸币、零头存”（存得比顾客选的少，不用顾客再同意），因为顾客当面反悔、存不了的时候骑手要有路走。存得更多（顾客选的是找现金，门口想存）还是第二批：现在回 409 `CHANGE_NOT_ASKED`。
+3. **存不了时系统不替骑手改**。按顾客选的存不了（账户冻结、超过每单上限或储值上限、国家关了）时，骑手页面写明原因、送达按钮灰掉，骑手点“改成找现金”再送达。配送调度“完成”框替骑手确认时，存不了的单自动按找现金记。
+4. **顾客下单后还能改给法**（正文没写）：订单详情“找零”一行有“改”，到骑手接单为止（`POST /customer/orders/:token/change-to`）；骑手接单以后回 409 `CHANGE_WAY_CLOSED`，因为备的零钱已经按那时的给法算了，要改当面和骑手说。
+5. **核款记录比正文多两列**：`change_to`（门口实际的给法）、`change_cap`（那一刻这单最多能存多少），W60 靠它们逐单查。
+6. **报价里的 `change`** 是规则（`allowed`、`why`、`max`、`notes`、`room`、`last`、`cash_unit`、`cash_mode`），三种给法各存多少由页面用 `changeSplit.ts` 算（和后端同一个算法、同一组手算数字对照），不是正文写的 `options` 列表。骑手看到的规则不带“顾客还能存多少”和“上次怎么选的”。
+7. **总部下发没有单独加一项**：开关放在店铺“付款设置”那一块里，总部锁了付款设置就一起锁。
+8. **全连锁通用的币种**：找零存进商户的全连锁钱包，消息写“全部 N 家门店都能用”，店间往来把它和充值一样算收进（样例 ZL-S9，正文没有）。
+9. **交给外部跑腿的单不存**：跑腿出发时已经把门口要收的交给店里（PS5），找零由跑腿自己找；订单页不再写“存进余额”。现在顾客收不到说明，第二批在交给跑腿时提醒店员、通知顾客。
+10. **平台设置**：没开储值的国家开“免找零存余额”回 409 `CHANGE_NEEDS_STORED`；“每单最多存”超过储值上限回 422 `CHANGE_MAX_OVER`。
+11. **对账**多的几格：钱箱一节 `change_taken`、`change_count`（骑手收了多少、几张）、`change_pending`（还在骑手手里）、`change_in`（已交回），储值一节 `change_in`、`change_count`；“骑手已交回”下面分“订单现金”“找零存入”两小行。班次报表、总部财务、导出都带。
+12. **开放接口**：`wallet.changed` 自动带 `kind: change_in`。订单读出 `change_to`、`change_in` 和下单带 `cash_tender` + `change_to` 一起放第二批（开放接口的订单现在本来就不带“用多少钱付”）。
+
+第二批还没做：商家端外卖下单的三个按钮和出发前改、开放接口、门口改成存得更多（顾客当面同意、通知、“不是我同意的”）、核款前更正（`change_revoke`、`cash_change_fixes`、W61、ZL-S8）、交给外部跑腿时的提醒、平台按骑手统计。

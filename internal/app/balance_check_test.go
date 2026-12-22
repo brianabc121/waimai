@@ -1450,6 +1450,13 @@ func TestBalanceSampleChangeChain(t *testing.T) {
 	}
 	wantBooks(t, "ZL-S9 the shared wallet", bookAccounts(t, -w.mid), map[string]int64{"store_change": -10100})
 	wantBooks(t, "ZL-S9 Makati's own book", storeBooks(t, w.makati), map[string]int64{})
+	// the customer is told it is good at every store of the chain
+	var body, stores, amount string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT msg_args->>'_body', msg_args->>'stores', msg_args->>'amount' FROM customer_messages
+		WHERE customer_id=$1 AND msg_key='store_change_in'`, cust).Scan(&body, &stores, &amount))
+	if body != "msg.store_change_in.body_chain" || stores != "3" || amount != "₱101" {
+		t.Fatalf("ZL-S9 the message: body %q, %s stores, %s; hand-worked the chain's wording, 3 stores, ₱101", body, stores, amount)
+	}
 
 	o2 := w.order(t, w.bgc, phone, true, "ZL-S9 BGC spends the change stored at Makati")
 	if o2.CreditPaid != 10100 || o2.StoredPrincipalPaid != 10100 || o2.StoredBonusPaid != 0 || o2.Due != 22900 {
