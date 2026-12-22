@@ -1,6 +1,6 @@
 # 配送途中换骑手（车坏了、出事故）· 设计方案 v0.1
 
-> **状态（2026-12-22）：第一批已落实** · 方案 PR #592 · brian 2026-12-22 选“全部按推荐落实”（Q1–Q14 全按推荐，分两批，每批一个 PR） · 第一批（路上交接、带回店里，JJ1–JJ5，样例 JJ-S1–JJ-S3）PR #594 · 第二批（店里重做、准时率筛选“换过骑手”、Webhook，JJ6、JJ-S4）还没做 · 实现和方案不一样的地方见第 13 节 · 接着 [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md)（配送调度，已落实）和 [DELIVERY_FAIL_DESIGN.md](DELIVERY_FAIL_DESIGN.md)（送不到的外卖单，已落实）· 要改 DISPATCH_DESIGN 第 8 节“在路上换人不做”· 全部文档见[总目录](README.md)
+> **状态（2026-12-22）：第一批已落实** · 方案 PR #592 · brian 2026-12-22 选“全部按推荐落实”（Q1–Q14 全按推荐，分两批，每批一个 PR） · 第一批（路上交接、带回店里，JJ1–JJ5，样例 JJ-S1–JJ-S3）PR #595 · 第二批（店里重做、准时率筛选“换过骑手”、Webhook，JJ6、JJ-S4）还没做 · 实现和方案不一样的地方见第 13 节 · 接着 [DISPATCH_DESIGN.md](DISPATCH_DESIGN.md)（配送调度，已落实）和 [DELIVERY_FAIL_DESIGN.md](DELIVERY_FAIL_DESIGN.md)（送不到的外卖单，已落实）· 要改 DISPATCH_DESIGN 第 8 节“在路上换人不做”· 全部文档见[总目录](README.md)
 
 brian 的要求（2026-12-22）：
 
