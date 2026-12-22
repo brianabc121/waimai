@@ -34,6 +34,15 @@ type CreditVerify struct {
 	Auto    bool   `json:"auto,omitempty"`
 	Phone   string `json:"phone,omitempty"`
 	GuestID int64  `json:"guest_id,omitempty"`
+	// Expect is what the staff's page says the balance pays (the button's
+	// amount): exactly that is taken, or nothing and CREDIT_CHANGED. nil
+	// (the order page): as much as the balance holds of what is to pay.
+	Expect *int64 `json:"expect,omitempty"`
+	// Due is what the staff's page shows is still to pay, where it names no
+	// amount for the balance (the customer's balance is not known yet): no
+	// more than it is taken. A discount chosen and not saved yet makes it
+	// less than the bill as saved.
+	Due *int64 `json:"due,omitempty"`
 }
 
 // CreditCodeSent is what the staff see after asking for a code.
@@ -263,6 +272,12 @@ func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, pur
 			return 0, Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
 		}
 	}
+	if err != nil {
+		return 0, err
+	}
+	// whose word the code was, for the check of the books (W55): the number
+	// alone no longer finds a customer who closed their account
+	_, err = tx.Exec(ctx, `UPDATE wallet_verifications SET customer_id=$2 WHERE id=$1`, v.ID, cust)
 	return cust, err
 }
 
@@ -286,10 +301,32 @@ func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVeri
 			return ErrInvalidState("the order is already paid or closed")
 		}
 		// a texted code, a pay code or the customer's standing yes; the
-		// customer hears of it (Q11)
-		used, err := a.staffCredit(ctx, tx, o.ID, v, o.Total, actor)
+		// customer hears of it (Q11). With the amount the staff's page said
+		// (Expect), that and no more: the table's panel said 900.00 of a bill
+		// with a discount not saved yet, this took 1,000.00 of the bill as
+		// saved, and the discount was gone (review 21f1e0c F02-3).
+		want := o.Total
+		if v.Due != nil {
+			if *v.Due <= 0 {
+				return ErrValidation("due is what the page shows is still to pay")
+			}
+			want = min(want, *v.Due)
+		}
+		if v.Expect != nil {
+			if *v.Expect <= 0 {
+				return ErrValidation("expect is the amount the balance pays")
+			}
+			want = *v.Expect
+		}
+		used, err := a.staffCredit(ctx, tx, o.ID, v, want, actor)
 		if err != nil {
 			return err
+		}
+		if v.Expect != nil && used != *v.Expect {
+			// nothing is taken: the code, the pay code and the standing yes
+			// are as they were (this transaction is undone)
+			return ErrD(http.StatusConflict, "CREDIT_CHANGED", "the customer's balance or the bill changed, please confirm again",
+				map[string]any{"credit": used})
 		}
 		if used == 0 {
 			return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")

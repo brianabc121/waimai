@@ -18598,5 +18598,13 @@
  "ix.v_unheard":"Pas encore écouté par l’autre",
  "nw.expired":"Cette brève date du {date} et n’est peut-être plus à jour",
  "rf.c.changed":"La monnaie que {name} doit rendre a changé : c’est maintenant {s}. Vérifiez puis confirmez à nouveau",
- "jj.l.why.left":"plus besoin de changer de livreur"
+ "jj.l.why.left":"plus besoin de changer de livreur",
+ "bf.d.payer":"{s} de cette note sont déjà payés avec le solde du client {phone} : seul le solde de ce client peut payer la suite",
+ "bf.cs.amount":"Cette fois, {s} payés avec le solde",
+ "bf.cs.changed":"Le solde du client ou la note a changé : le solde paie maintenant {s}. Pour confirmer, appuyez de nouveau",
+ "kc.ex.held":"{n} autres lots figurent déjà sur une mise au rebut en attente du responsable et n'ont pas été repris",
+ "kc.ex.waiting":"Perte à approuver {qty}",
+ "kc.ex.waiting_all":"Perte à approuver",
+ "kc.err.BATCH_HELD":"Ce lot de « {name} » figure déjà sur la mise au rebut {no}, en attente du responsable : on peut encore en déclarer {left}. Attendez qu'elle soit approuvée ou réduisez la quantité",
+ "kc.gm.sent_before":"Ce document a déjà été envoyé une fois et il est enregistré sous {no} ({at}) ; seule la réponse n'est pas arrivée. Ce qui est sur la page maintenant n'est pas ce qui a été envoyé alors, donc rien n'a été envoyé cette fois. Regardez d'abord {no} parmi les documents ; si c'est vraiment un autre document, appuyez de nouveau et il partira comme un nouveau"
 }

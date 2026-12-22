@@ -523,6 +523,7 @@ func (s *Server) checkPurchase(c *gin.Context, bid int64) {
 	if !bind(c, &in) {
 		return
 	}
+	in.IdemKey = c.GetHeader("Idempotency-Key")
 	v, err := s.App.CheckPurchase(c, currentUser(c), bid, id, in, time.Now())
 	answer(c, v, err)
 }

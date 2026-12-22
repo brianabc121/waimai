@@ -167,7 +167,16 @@ async function repreview() {
 const total = computed(() => tot.value.total)
 const due = computed(() => Math.max(0, tot.value.total - (o.value.credit_paid ?? 0)))
 const spending = ref(false)
-function spent(order: Order) { spending.value = false; spendFor.value = null; own(order); emit('update', { ...props.bill, order }); resetPay(order.manifest_version) }
+// The balance paid: the discount chosen stays (it is asked again for the
+// bill as it is), only the cash typed is for the amount before. It was all
+// thrown away, so a 9 折 chosen before the balance paid was gone with the
+// balance having paid the bill before it (review 21f1e0c F02-3).
+function spent(order: Order) {
+  spending.value = false; spendFor.value = null
+  own(order); emit('update', { ...props.bill, order })
+  pay.digits = ''; pay.manifest = order.manifest_version
+  void repreview()
+}
 // 顾客余额 (docs/BALANCE_FIRST_DESIGN.md §4.5): a guest or a number looked up pays with a texted code
 const balBox = ref<InstanceType<typeof TableBalance> | null>(null)
 const spendFor = ref<BalanceAsk | null>(null)
@@ -296,7 +305,7 @@ const done = ref(false)
     </div>
 
     <CreditSpend v-if="spending" :order="o" :guest="spendFor?.guest" :phone="spendFor?.phone" :how="spendFor?.how" :auto-cap="spendFor?.autoCap"
-      @done="spent" @close="spending = false; spendFor = null" />
+      :expect="spendFor?.expect" :due="due" @done="spent" @close="spending = false; spendFor = null" />
     <!-- checking out without the balance (Q9): asked once, never stopped -->
     <div v-if="balAsk" class="dd-mask" @click.self="balAsk = null">
       <div class="dd-modal" data-testid="dd-balance-ask">

@@ -190,7 +190,7 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 	if err != nil {
 		return nil, err
 	}
-	plan, err := payrollPlan(ctx, a.DB, branchID, cur, end)
+	plan, err := payrollPlan(ctx, a.DB, branchID, cur, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,15 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 // owed now is read as the newest debts (what came back paid off the oldest
 // first): a loan paid back long ago proposes nothing when the person owes for
 // something else (review 5b80f72 B05-6). Loans paid out before end count.
-func payrollPlan(ctx context.Context, q Querier, branchID int64, cur string, end time.Time) (map[int64]int64, error) {
+//
+// A fine to come off the pay is not one of those debts once its month is
+// past: it came off with that month's wages (the sheet's own Fines), so what
+// was paid then paid it, not the oldest debt. Read as still owed, a fine
+// written after a loan took its amount off the loan every month after: 1,000
+// lent at 500 a month and a fine of 100 proposed 600, 400 and then nothing,
+// with 100 owed for good (review 21f1e0c B05+B06+B07+B08-1). The fines of
+// the sheet's own month (from start) are still to come off, and stay.
+func payrollPlan(ctx context.Context, q Querier, branchID int64, cur string, start, end time.Time) (map[int64]int64, error) {
 	plan := map[int64]int64{}
 	left := map[int64]int64{}        // what the person owes now, not yet matched to a debt
 	ofLoan := map[[2]int64]int64{}   // person, loan: what is still owed of it
@@ -234,7 +242,9 @@ func payrollPlan(ctx context.Context, q Querier, branchID int64, cur string, end
 				AND r.detail->'advance'->>'repay' = 'payroll'
 		WHERE a.kind = 'staff_due' AND a.branch_id = $1 AND a.currency = $2 AND a.balance < 0 AND p.amount < 0
 			AND j.reverses IS NULL AND NOT EXISTS (SELECT 1 FROM wallet_journals x WHERE x.reverses = j.id)
-		ORDER BY a.staff_user_id, p.seq DESC`, []any{branchID, cur, end}, func(r pgx.Rows) error {
+			AND NOT EXISTS (SELECT 1 FROM staff_actions f WHERE f.journal_id = j.id AND f.level = 'fine' AND f.how = 'payroll'
+				AND f.status = 'effective' AND f.effective_at < $4)
+		ORDER BY a.staff_user_id, p.seq DESC`, []any{branchID, cur, end, start}, func(r pgx.Rows) error {
 		var user, owed, debt, loan, monthly int64
 		if err := r.Scan(&user, &owed, &debt, &loan, &monthly); err != nil {
 			return err

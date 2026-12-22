@@ -201,7 +201,15 @@ type StockBatch struct {
 	// near (临期) or expired (过期)
 	Status string `json:"status"`
 	DocNo  string `json:"doc_no,omitempty"`
+	// Waiting: how much of it is on write-offs that wait for a manager
+	// (batchHeld); nothing moves until they are approved, so the page writes
+	// off only the rest
+	Waiting int64 `json:"waiting,omitempty"`
 }
+
+// batchHeldSQL is how much of batch b is on write-offs waiting for a manager.
+const batchHeldSQL = `COALESCE((SELECT sum(x.qty) FROM stock_doc_lines x JOIN stock_docs w ON w.id = x.doc_id
+	WHERE x.batch_id = b.id AND w.kind = 'waste' AND w.status = 'waiting'), 0)`
 
 // expiringBatches are the store's batches with goods left that are near
 // their expiry (by each item's days) or past it, the first to expire first.
@@ -212,7 +220,7 @@ func expiringBatches(ctx context.Context, q Querier, branchID int64, now time.Ti
 	}
 	out := []StockBatch{}
 	err = rowsEach(ctx, q, `SELECT b.id, b.stock_item_id, s.name, s.unit, b.expires_on, b.left_qty, b.expires_on - $2::date,
-		COALESCE(d.kind, ''), COALESCE(d.seq, 0)
+		COALESCE(d.kind, ''), COALESCE(d.seq, 0), `+batchHeldSQL+`
 		FROM stock_batches b JOIN stock_items s ON s.id = b.stock_item_id LEFT JOIN stock_docs d ON d.id = b.doc_id
 		WHERE b.branch_id=$1 AND b.left_qty > 0 AND s.expiry AND NOT s.archived AND b.expires_on IS NOT NULL
 		AND b.expires_on - $2::date <= s.near_days ORDER BY b.expires_on, s.name, b.id`, []any{branchID, today.Format(time.DateOnly)},
@@ -221,9 +229,10 @@ func expiringBatches(ctx context.Context, q Querier, branchID int64, now time.Ti
 			var on time.Time
 			var kind string
 			var seq int
-			if err := r.Scan(&b.ID, &b.StockItemID, &b.Name, &b.Unit, &on, &b.Left, &b.Days, &kind, &seq); err != nil {
+			if err := r.Scan(&b.ID, &b.StockItemID, &b.Name, &b.Unit, &on, &b.Left, &b.Days, &kind, &seq, &b.Waiting); err != nil {
 				return err
 			}
+			b.Waiting = min(b.Waiting, b.Left)
 			b.ExpiresOn = on.Format(time.DateOnly)
 			b.Status = "near"
 			if b.Days < 0 {

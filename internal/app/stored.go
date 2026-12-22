@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"math"
 	"math/big"
 	"net/http"
 	"strings"
@@ -245,6 +244,7 @@ func (a *App) StoredOverview(ctx context.Context, branchID int64) (*StoredOvervi
 		return nil, err
 	}
 	month := `(j.created_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone)`
+	var topupOver *int64
 	if err := a.DB.QueryRow(ctx, `SELECT b.stored_terms_at, b.topup_approve_over,
 			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE `+inBook("w", "b.id")+` AND w.kind = 'stored_principal'), 0),
 			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE `+inBook("w", "b.id")+` AND w.kind = 'stored_bonus'), 0),
@@ -266,10 +266,12 @@ func (a *App) StoredOverview(ctx context.Context, branchID int64) (*StoredOvervi
 			COALESCE((SELECT -sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 				JOIN wallet_accounts w ON w.id = p.account_id WHERE j.branch_id = b.id AND w.kind = 'stored_bonus'
 				AND j.kind IN ('stored_spend', 'stored_return', 'stored_refund') AND `+month+`), 0)
-		FROM branches b WHERE b.id=$1`, branchID).Scan(&out.TermsAt, &out.ApproveOver, &out.Principal, &out.Bonus,
+		FROM branches b WHERE b.id=$1`, branchID).Scan(&out.TermsAt, &topupOver, &out.Principal, &out.Bonus,
 		&out.Holders, &out.NewHolders, &out.MonthCount, &out.MonthPaid, &out.MonthGiven, &out.MonthSpentP, &out.MonthSpentB); err != nil {
 		return nil, err
 	}
+	// the owner's line, or its default in the store's money (M3-12)
+	out.ApproveOver = limitOr(topupOver, defTopupApproveOver, b.Currency)
 	if out.Campaigns, err = loadCampaigns(ctx, a.DB, `c.branch_id=$1`, branchID); err != nil {
 		return nil, err
 	}
@@ -1176,10 +1178,11 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 				return err
 			}
 		}
-		var approveOver int64
-		if err := tx.QueryRow(ctx, `SELECT topup_approve_over FROM branches WHERE id=$1`, branchID).Scan(&approveOver); err != nil {
+		lim, err := readBalanceLimits(ctx, tx, branchID)
+		if err != nil {
 			return err
 		}
+		approveOver := lim.TopupApprove
 		if pay > approveOver {
 			mgr, err := isManager(ctx, tx, actor.ID, branchID)
 			if err != nil {
@@ -1552,14 +1555,7 @@ const storedCashoutApproval = 200000
 // some eight US cents, and every payback in Vietnam needed the owner (review
 // 5b80f72 B04-11). A currency the rough rates do not know keeps 2,000.00.
 func storedCashoutApprovalOf(currency string) int64 {
-	r, ok := usdRate[currency]
-	if !ok || currency == "PHP" {
-		return storedCashoutApproval
-	}
-	x := float64(storedCashoutApproval) / 100 / usdRate["PHP"] * r
-	// two figures: 862,068.97 → 860,000; 34.48 → 34
-	unit := math.Pow(10, math.Floor(math.Log10(x))-1)
-	return int64(math.Round(x/unit)*unit*100 + 0.5)
+	return aboutPesos(storedCashoutApproval, currency)
 }
 
 func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in CashoutInput, actor Actor) (*CashoutQuote, error) {

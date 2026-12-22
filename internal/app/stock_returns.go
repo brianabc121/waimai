@@ -51,6 +51,7 @@ func (a *App) PostReturn(ctx context.Context, u *User, branchID int64, in Return
 type docHook func(ctx context.Context, tx pgx.Tx, docID int64, no string) error
 
 func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in ReturnInput, idemKey string, actor Actor, hook docHook) (*StockDoc, error) {
+	sent := hashJSON(in)
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.Note) > 300 {
 		return nil, ErrValidation("the note is up to 300 characters")
@@ -72,13 +73,9 @@ func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in Return
 	}
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if key != nil {
-			err := tx.QueryRow(ctx, `SELECT id FROM stock_docs WHERE idem=$1`, *key).Scan(&docID)
-			if err == nil {
-				return nil
-			} else if !isNoRows(err) {
-				return err
-			}
+		var err error
+		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+			return err
 		}
 		s, err := supplierOf(ctx, tx, branchID, in.SupplierID)
 		if err != nil {
@@ -156,9 +153,9 @@ func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in Return
 			total += l.amt
 			bill += l.bill
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, supplier_id, note, total, idem, created_by)
-			VALUES ($1, 'return', $2, $3, $4, $5, $6, $7, $8) RETURNING id`, branchID, seq, s.Name, s.ID, in.Note, total, key,
-			nullID(actor.ID)).Scan(&docID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, supplier_id, note, total, idem, created_by,
+			idem_hash) VALUES ($1, 'return', $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`, branchID, seq, s.Name, s.ID, in.Note, total, key,
+			nullID(actor.ID), sent).Scan(&docID); err != nil {
 			return err
 		}
 		user := moveUser(actor)

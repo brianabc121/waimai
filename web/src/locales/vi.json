@@ -18598,5 +18598,13 @@
  "ix.v_unheard":"Đối phương chưa nghe",
  "nw.expired":"Tin nhanh này từ ngày {date}, có thể đã cũ",
  "rf.c.changed":"Tiền lẻ {name} phải nộp lại đã thay đổi, hiện là {s}. Hãy xem lại rồi xác nhận",
- "jj.l.why.left":"đơn này không cần đổi tài xế nữa"
+ "jj.l.why.left":"đơn này không cần đổi tài xế nữa",
+ "bf.d.payer":"Hóa đơn này đã trả {s} bằng số dư của khách {phone}: chỉ số dư của khách này mới trả tiếp được",
+ "bf.cs.amount":"Lần này trả {s} bằng số dư",
+ "bf.cs.changed":"Số dư của khách hoặc hóa đơn đã thay đổi: giờ số dư trả được {s}. Nếu đồng ý, hãy bấm lại lần nữa",
+ "kc.ex.held":"Còn {n} lô đã nằm trong phiếu hao hụt đang chờ quản lý duyệt nên không đưa vào nữa",
+ "kc.ex.waiting":"Hao hụt chờ duyệt {qty}",
+ "kc.ex.waiting_all":"Hao hụt chờ duyệt",
+ "kc.err.BATCH_HELD":"Lô này của “{name}” đã nằm trong phiếu hao hụt {no} đang chờ quản lý duyệt, còn báo được {left}. Hãy chờ duyệt phiếu đó rồi báo, hoặc giảm số lượng",
+ "kc.gm.sent_before":"Phiếu này đã được gửi một lần trước đây và ghi thành {no} ({at}), chỉ là không nhận được phản hồi của lần đó. Nội dung trên trang bây giờ khác với phiếu đó nên lần này chưa gửi. Hãy xem {no} trong danh sách chứng từ trước; nếu nội dung bây giờ đúng là một phiếu khác, bấm lại lần nữa để gửi thành phiếu mới"
 }

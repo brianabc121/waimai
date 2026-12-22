@@ -307,13 +307,13 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 	if out.Chain, err = chainWalletOf(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT currency, credit_approve_over, credit_daily_limit, auto_spend_max FROM branches WHERE id=$1`, branchID).
-		Scan(&out.Currency, &out.ApproveOver, &out.DailyLimit, &out.AutoMax); err != nil {
-		if isNoRows(err) {
-			return nil, ErrNotFound
-		}
+	lim, err := readBalanceLimits(ctx, a.DB, branchID)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
 		return nil, err
 	}
+	out.Currency, out.ApproveOver, out.DailyLimit, out.AutoMax = lim.Currency, lim.ApproveOver, lim.DailyLimit, lim.AutoMax
 	rows, err := a.DB.Query(ctx, `SELECT w.customer_id, c.phone, w.balance, w.frozen, w.created_at
 		FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id
 		WHERE w.kind='store_credit' AND `+inBook("w", "$1")+` AND w.currency=$2 AND w.balance > 0 ORDER BY w.balance DESC, w.id LIMIT 500`,

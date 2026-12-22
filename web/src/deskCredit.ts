@@ -12,8 +12,13 @@ import type { Order } from './types'
 import './balanceFirst'
 
 // auto_cap: the customer lets the store use the balance up to this an order without a code
-export interface DeskBalance { phone: string; balance: number; bonus: number; chain?: ChainWallet; auto_cap?: number }
+// customer_id: who the number is (0 or none: nobody yet), told from whoever's balance paid a bill
+export interface DeskBalance { phone: string; balance: number; bonus: number; chain?: ChainWallet; auto_cap?: number; customer_id?: number }
 export interface DeskGuest extends DeskBalance { customer_id: number; paid: number }
+// whose balance has paid of a table's bill, a guest at the table or a number
+// the cashier looked up: only theirs pays more of it (Q5). phone is masked
+export interface DeskPayer { customer_id: number; phone: string; paid: number }
+export interface TableGuests { guests: DeskGuest[]; payer?: DeskPayer | null }
 
 // a number is looked up once a minute on a page: each look is audited
 const looked = new Map<string, { at: number; p: Promise<DeskBalance> }>()
@@ -26,13 +31,17 @@ export function deskBalance(branchID: number, phone: string, fresh = false): Pro
   p.catch(() => looked.delete(k))
   return p
 }
+// A balance was just used here: what was looked up before it is old. The
+// number went on showing what it held before for a minute, with a button to
+// pay from it again (review 21f1e0c F01-7).
+export const forgetBalances = () => looked.clear()
 export const deskCreditCode = (branchID: number, phone: string) =>
   post<CreditCodeSent>(`/merchant/branches/${branchID}/credit-code`, { phone })
 // the staff turn off a customer's standing OK on their word (never turn it on)
 export const closeAuto = (branchID: number, phone: string) =>
   post(`/merchant/branches/${branchID}/customer-auto/close`, { phone }).then(() => looked.clear())
-export const tableGuests = (sessionID: number) =>
-  get<{ guests: DeskGuest[] }>(`/merchant/table-sessions/${sessionID}/credit-guests`).then(r => r.guests)
+export const tableGuests = (sessionID: number) => get<TableGuests>(`/merchant/table-sessions/${sessionID}/credit-guests`)
+export { balancePays, mayPay } from './deskPay'
 
 // 余额待确认: placed to be paid from the balance, the customer's code not in yet
 export const creditPending = (o: Order) => (o.credit_wanted ?? 0) > 0 && !(o.credit_paid ?? 0) && o.payment_status !== 'paid' &&
@@ -70,6 +79,9 @@ extend({
   'bf.d.guest': ['扫码顾客 {phone}', 'Guest {phone}, ordered by phone'],
   'bf.d.looked': ['顾客 {phone}', 'Customer {phone}'],
   'bf.d.paid': ['已用余额付 {s}', 'Paid {s} from the balance'],
+  'bf.d.payer': ['这张单已经用顾客 {phone} 的余额付了 {s}，只有这位顾客的余额能接着付', "{s} of this bill is paid from customer {phone}'s balance: only their balance pays more of it"],
+  'bf.cs.amount': ['这次用余额付 {s}', '{s} from the balance this time'],
+  'bf.cs.changed': ['顾客的余额或账单变了：现在用余额能付 {s}。确认的话请再点一次', "The customer's balance or the bill changed: the balance now pays {s}. Confirm again to go on"],
   'bf.d.phone': ['输手机号查余额', 'Look up a phone number'],
   'bf.d.look': ['查余额', 'Look up'],
   'bf.d.none': ['这个号码在本店没有余额', 'This number has no balance here'],

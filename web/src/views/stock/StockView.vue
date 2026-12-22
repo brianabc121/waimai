@@ -32,7 +32,7 @@ import TplOffer from './TplOffer.vue'
 import StockOffSale from './StockOffSale.vue'
 import { GOODS_OFF_MAX } from '../../stockGoodsOff'
 import type { TransferPrefill } from '../../stockTransfer'
-import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
+import { batchFree, daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import '../../officeStrings'
 import '../../stockForce'
 import '../../stockTools'
@@ -220,7 +220,8 @@ const countPill = (s: string) => s === 'submitted' ? 'warn' : s === 'posted' ? '
 const wasting = ref(false)
 // 临期和过期 (§13): a batch (or all expired ones) written off in one tap
 const wprefill = ref<WastePrefill | null>(null)
-const expired = computed(() => (ov.value?.expiring ?? []).filter(b => b.days < 0))
+// expired, and not all of it on a write-off that waits for a manager already
+const expired = computed(() => (ov.value?.expiring ?? []).filter(b => b.days < 0 && batchFree(b) > 0))
 function writeOffBatches(bs: StockBatch[]) { wprefill.value = writeOff(bs); wasting.value = true; notice.value = '' }
 const wpanel = ref<InstanceType<typeof WastePanel> | null>(null)
 async function wasted(w: Waste) {
@@ -385,8 +386,9 @@ async function drop(kind: 'categories' | 'places', id: number) {
           <div v-for="b in ov.expiring" :key="b.id" class="row between oprow" :data-stock="b.name" :data-batch="b.id" :data-status="b.status">
             <span><b>{{ b.name }}</b> {{ qtyText(b.left, b.unit) }}
               <span class="small muted"> · {{ t('kc.ex.expires') }} {{ b.expires_on }}<span v-if="b.doc_no"> · {{ t('kc.ex.from', { no: b.doc_no }) }}</span></span>
-              <span class="ox-pill" :class="b.days < 0 ? 'bad' : 'warn'"> {{ daysText(b) }}</span></span>
-            <button class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="writeOffBatches([b])">{{ t('kc.ex.write_off') }}</button>
+              <span class="ox-pill" :class="b.days < 0 ? 'bad' : 'warn'"> {{ daysText(b) }}</span>
+              <span v-if="b.waiting" class="ox-pill" data-testid="stock-batch-waiting"> {{ batchFree(b) > 0 ? t('kc.ex.waiting', { qty: qtyText(b.waiting, b.unit) }) : t('kc.ex.waiting_all') }}</span></span>
+            <button v-if="batchFree(b) > 0" class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="writeOffBatches([b])">{{ t('kc.ex.write_off') }}</button>
           </div>
         </section>
         <div class="ox-tools">

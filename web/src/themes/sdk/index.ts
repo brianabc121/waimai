@@ -14,13 +14,13 @@ import { money as fmtMoney } from '../../moneyFmt'
 import { dishTag, limitTexts, promoHours } from '../../offerText'
 import { ownSite } from '../../site'
 import type { Item, Promotion, Storefront } from '../../types'
-import { idList, sectionsOf, withWords } from './blocks'
+import { bestTier, idList, sectionsOf, withWords } from './blocks'
 import { active, useShell, type ShellApi } from './shell'
 import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.1.1'
+export const SDK_VERSION = '1.1.2'
 
 // ---- reading the store ----
 
@@ -207,8 +207,8 @@ export function useFeed() {
 export function useStoredOffer() {
   const sh = useShell()
   const campaign = computed(() => sh.stored.value?.campaign ?? null)
-  // the tier that gives the most for what is paid
-  const best = computed(() => [...(campaign.value?.tiers ?? [])].filter(x => !x.closed).sort((a, b) => b.bonus * a.pay - a.bonus * b.pay)[0] ?? null)
+  // the tier that gives the most money for what is paid, null when none gives any
+  const best = computed(() => bestTier(campaign.value?.tiers))
   return reactive({
     on: computed(() => !!campaign.value),
     name: computed(() => campaign.value ? campaign.value.name_tr || campaign.value.name : ''),

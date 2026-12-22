@@ -143,7 +143,10 @@ async function checkBuy(action: 'approve' | 'return') {
   if (receipts.some(x => !x.ok && !x.note.trim())) { error.value = t('jc.b.refuse_ph'); return }
   busy.value = true; error.value = ''
   try {
-    await post(`${base}/requests/${r.id}/settle`, { action, note: note.value, receipts })
+    // with the button's key like every other button here that moves a
+    // person's money (BALANCE_CHECK W20; review 21f1e0c F08+F09a+F09b-13)
+    const body = { action, note: note.value, receipts }
+    await post(`${base}/requests/${r.id}/settle`, body, { 'Idempotency-Key': actKey.for({ settle: r.id, ...body }) }); actKey.done()
     window.dispatchEvent(new Event('requests-changed'))
     notice.value = t(action === 'approve' ? 'jc.c.checked' : 'rq.o.done_return', { no: r.no }); note.value = ''
     await loadBox(); await open(r.id)

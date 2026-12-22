@@ -622,15 +622,20 @@ func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, 
 		fmt.Sprintf("credit-refund-day:%d:%d", branchID, actor.ID)); err != nil {
 		return err
 	}
-	var over, daily, today int64
-	var currency string
-	if err := tx.QueryRow(ctx, `SELECT b.credit_approve_over, b.credit_daily_limit, b.currency,
+	var today int64
+	if err := tx.QueryRow(ctx, `SELECT
 		COALESCE((SELECT sum(r.to_credit + r.revoked_credit - (r.amount - r.cash_part)) FROM order_refunds r
 			WHERE r.branch_id = b.id AND r.refunded_by = $2
 			AND (r.created_at AT TIME ZONE b.timezone)::date = (now() AT TIME ZONE b.timezone)::date), 0)
-		FROM branches b WHERE b.id=$1`, branchID, actor.ID).Scan(&over, &daily, &currency, &today); err != nil {
+		FROM branches b WHERE b.id=$1`, branchID, actor.ID).Scan(&today); err != nil {
 		return err
 	}
+	// the owner's limits, or their defaults in the store's money (M3-12)
+	lim, err := readBalanceLimits(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	over, daily, currency := lim.ApproveOver, lim.DailyLimit, lim.Currency
 	if today+amount > daily {
 		ok, err := isOwner(ctx, tx, actor.ApprovedBy, branchID)
 		if err != nil {

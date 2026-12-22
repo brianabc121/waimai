@@ -18598,5 +18598,13 @@
  "ix.v_unheard":"La otra persona aún no lo escuchó",
  "nw.expired":"Esta breve es del {date} y puede estar desactualizada",
  "rf.c.changed":"El cambio que {name} debe devolver ha cambiado: ahora es {s}. Revísalo y confirma de nuevo",
- "jj.l.why.left":"ya no hace falta cambiar de repartidor"
+ "jj.l.why.left":"ya no hace falta cambiar de repartidor",
+ "bf.d.payer":"De esta cuenta ya se pagaron {s} con el saldo del cliente {phone}: solo el saldo de ese cliente puede seguir pagando",
+ "bf.cs.amount":"Esta vez se pagan {s} con el saldo",
+ "bf.cs.changed":"El saldo del cliente o la cuenta cambió: ahora el saldo paga {s}. Para confirmar, pulse otra vez",
+ "kc.ex.held":"Otros {n} lotes ya están en una baja que espera la aprobación del encargado y no se han incluido",
+ "kc.ex.waiting":"Baja por aprobar {qty}",
+ "kc.ex.waiting_all":"Baja por aprobar",
+ "kc.err.BATCH_HELD":"Este lote de «{name}» ya está en la baja {no}, que espera la aprobación del encargado: aún se pueden dar de baja {left}. Espere a que se apruebe esa o reduzca la cantidad",
+ "kc.gm.sent_before":"Este documento ya se envió una vez y está registrado como {no} ({at}); solo que no llegó la respuesta de aquella vez. Lo que hay ahora en la página no es lo que se envió entonces, así que esta vez no se ha enviado. Mire primero {no} entre los documentos; si lo de ahora es de verdad otro documento, pulse otra vez y se enviará como uno nuevo"
 }

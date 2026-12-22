@@ -22,7 +22,7 @@ import StockItemForm from './StockItemForm.vue'
 import TplBar from './TplBar.vue'
 import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
-import '../../stockGridMore'
+import { sentBefore } from '../../stockGridMore'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ base: string; overview: StockOverview; stores: StockStore[]; prefill: TransferPrefill; canNew?: boolean; cur?: string }>()
@@ -98,7 +98,13 @@ async function save() {
         lines: f.lines.map(l => ({ ...l })), items: props.overview.items })
     }
     emit('done', d)
-  } catch (e) { error.value = stockError(e) } finally { busy.value = false }
+  } catch (e) {
+    error.value = stockError(e)
+    // in the books already under this key, with other lines: said, and what
+    // is on the page goes as a new document when pressed again
+    const was = sentBefore(e)
+    if (was) { error.value = was; key = newKey(); tools.rekey() }
+  } finally { busy.value = false }
 }
 
 // ---- the page and its grid on a computer (§14.6) ----

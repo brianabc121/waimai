@@ -44,3 +44,18 @@ test('an items setting is the goods\' numbers in order', () => {
   assert.deepEqual(idList(undefined), [])
   assert.deepEqual(idList('3'), [])
 })
+
+// review 21f1e0c F15-22: the tier a store's page names gives money
+import { bestTier } from '../src/themes/sdk/blocks.ts'
+test('the top-up tier named on the page is one that gives money', () => {
+  // 500 gives 50 (10%), 1,000 gives 200 (20%): the second
+  assert.deepEqual(bestTier([{ pay: 50000, bonus: 5000 }, { pay: 100000, bonus: 20000 }]), { pay: 100000, bonus: 20000 })
+  // the better one is used up for this customer: the other
+  assert.deepEqual(bestTier([{ pay: 50000, bonus: 5000 }, { pay: 100000, bonus: 20000, closed: 'first_only' }]), { pay: 50000, bonus: 5000 })
+  // coupons only: no tier to name ("充 ₱500 送 ₱0" was said)
+  assert.equal(bestTier([{ pay: 50000, bonus: 0 }, { pay: 100000, bonus: 0 }]), null)
+  // the one that gave money is used up, the one left gives a coupon
+  assert.equal(bestTier([{ pay: 50000, bonus: 0 }, { pay: 100000, bonus: 20000, closed: 'quota' }]), null)
+  assert.equal(bestTier([]), null)
+  assert.equal(bestTier(null), null)
+})
