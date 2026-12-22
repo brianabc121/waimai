@@ -813,4 +813,3 @@ func (s *Server) storeDealReadAll(c *gin.Context) {
 	n, err := s.App.ReadAllStoreDeals(c, bid, currentUser(c).ID)
 	reply(c, gin.H{"read": n}, err)
 }
-

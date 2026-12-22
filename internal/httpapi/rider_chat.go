@@ -409,4 +409,3 @@ func (s *Server) riderChatReceipt(c *gin.Context) {
 		reply(c, r, err)
 	}
 }
-
