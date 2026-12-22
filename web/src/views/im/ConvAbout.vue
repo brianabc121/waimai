@@ -5,6 +5,7 @@
 // kind of conversation; what it lists differs. On a wide screen the same
 // thing is the third column beside the open conversation (§5.10, mockup 10).
 import { computed, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { canDelete, convId, loadInbox, merchantRow, rowLink, rowName, setInboxPref, type InboxRow } from '../../inbox'
@@ -31,22 +32,30 @@ const media = ref<ConvMedia | null>(null)
 const feed = ref<StoreCard | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false), reporting = ref(false), gone = ref(false)
 
+// Every answer is of the conversation it was asked for: one that comes
+// after another conversation was picked is dropped. The store's card, the
+// store and the rider were each put in as they came, so store A's posts
+// (and the link to A's page) showed under store B's conversation (review
+// 21f1e0c F10a-16)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''; gone.value = false; store.value = null; rider.value = null; media.value = null; feed.value = null
   try {
     const box = await loadInbox()
+    if (!mine()) return
     row.value = box.rows.find(r => r.kind === props.kind && convId(r) === props.id) ?? null
     if (!row.value) { gone.value = true; return }
     const r = row.value
     const [m] = await Promise.all([
       r.kind === 'notices' ? null : convMedia(r.kind, convId(r)).catch(() => null),
-      r.kind === 'store' && r.store?.slug ? customerChat(r.store.slug).then(v => { store.value = v }, () => null) : null,
-      r.kind === 'store' && r.store?.slug ? storeCard(r.store.slug).then(v => { feed.value = v }, () => null) : null,
+      r.kind === 'store' && r.store?.slug ? customerChat(r.store.slug).then(v => { if (mine()) store.value = v }, () => null) : null,
+      r.kind === 'store' && r.store?.slug ? storeCard(r.store.slug).then(v => { if (mine()) feed.value = v }, () => null) : null,
       // only what the conversation is about: no messages (after the last there can be)
-      r.kind === 'rider' && r.rider?.token ? riderChat(`/customer/rider-chat/${r.rider.token}`, Number.MAX_SAFE_INTEGER).then(v => { rider.value = v }, () => null) : null,
+      r.kind === 'rider' && r.rider?.token ? riderChat(`/customer/rider-chat/${r.rider.token}`, Number.MAX_SAFE_INTEGER).then(v => { if (mine()) rider.value = v }, () => null) : null,
     ])
-    media.value = m
-  } catch (e) { error.value = (e as Error).message }
+    if (mine()) media.value = m
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 watch(() => [props.kind, props.id], () => void load(), { immediate: true })
 

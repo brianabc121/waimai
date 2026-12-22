@@ -27,13 +27,18 @@ const pick = ref(props.start ?? 0)
 const cur = computed(() => props.codes[Math.min(pick.value, props.codes.length - 1)])
 const link = computed(() => cur.value ? groupLink(cur.value.code, props.from ?? '') : '')
 const img = ref(''), imgFor = ref(''), error = ref(''), note = ref('')
-// the picture of the code chosen now: a slower drawing of another code never lands
+// the picture of the code chosen now: a slower drawing of another code never
+// lands, and while one is drawn there is none to save or send. The picture
+// before it was only hidden: 保存 and 分享, pressed while the next code's
+// card was still drawn, gave the other code's QR under this code's file
+// name and link (review 21f1e0c F10b-3)
+const ready = computed(() => !!img.value && !!cur.value && imgFor.value === cur.value.code)
 let seq = 0
 async function draw() {
   const c = cur.value
   if (!c) return
   const n = ++seq
-  error.value = ''
+  error.value = ''; imgFor.value = ''
   try {
     const url = await drawShareCard({ brand: props.brand, logo: props.logo, group: c.group ?? props.group, line: c.line ?? props.line, gift: props.gift ?? '', link: link.value, code: c.code })
     if (n !== seq) return
@@ -45,7 +50,7 @@ watch(() => [cur.value?.code, cur.value?.group, cur.value?.line, props.gift, pro
 
 const fileName = computed(() => `group-${cur.value?.code ?? ''}.png`)
 function save() {
-  if (!img.value) return
+  if (!ready.value) return
   const a = document.createElement('a')
   a.href = img.value; a.download = fileName.value; a.click()
   note.value = t('gsh.saved')
@@ -54,7 +59,7 @@ const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 
 async function share() {
   const words = t('gsh.share_text', { group: cur.value?.group ?? props.group })
   try {
-    const blob = img.value ? await (await fetch(img.value)).blob() : null
+    const blob = ready.value ? await (await fetch(img.value)).blob() : null
     const f = blob ? new File([blob], fileName.value, { type: 'image/png' }) : null
     // the picture with the link in its words; without a picture the link as the link
     if (f && navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], text: `${words} ${link.value}` })
@@ -81,19 +86,20 @@ async function copy() {
         </div>
         <p v-if="cur?.hint" class="gsh-hint">{{ cur.hint }}</p>
         <div class="gsh-pic">
-          <img v-if="img && imgFor === cur?.code" :src="img" :alt="t('gsh.alt', { group })" data-testid="gsh-img" :data-code="imgFor" :data-link="link" :data-gift="gift || undefined" />
+          <img v-if="ready" :src="img" :alt="t('gsh.alt', { group })" data-testid="gsh-img" :data-code="imgFor" :data-link="link" :data-gift="gift || undefined" />
           <span v-else-if="error" class="bad small">{{ error }}</span>
           <span v-else class="muted small">{{ t('gsh.drawing') }}</span>
         </div>
         <p class="gsh-tip">{{ t('gsh.tip') }}</p>
         <div class="gsh-acts">
-          <button type="button" class="btn primary" :disabled="!img" data-testid="gsh-save" @click="save">{{ t('gsh.save') }}</button>
-          <button v-if="canShare" type="button" class="btn" :disabled="!img" data-testid="gsh-share" @click="share">{{ t('gsh.share') }}</button>
+          <button type="button" class="btn primary" :disabled="!ready" data-testid="gsh-save" @click="save">{{ t('gsh.save') }}</button>
+          <button v-if="canShare" type="button" class="btn" :disabled="!ready" data-testid="gsh-share" @click="share">{{ t('gsh.share') }}</button>
           <button type="button" class="btn" data-testid="gsh-copy" @click="copy">{{ t('gsh.copy') }}</button>
         </div>
         <div class="gsh-link" data-testid="gsh-link" dir="ltr">{{ link }}</div>
         <div v-if="note" class="gsh-note" role="status" data-testid="gsh-note">{{ note }}</div>
-        <slot />
+        <!-- what the page adds under the card works with the code on it -->
+        <slot :code="cur?.code ?? ''" />
       </div>
     </div>
   </div>

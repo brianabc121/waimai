@@ -36,7 +36,7 @@ function step(d: number) {
 const label = computed(() => hits.value.length ? `${at.value + 1} / ${hits.value.length}` : q.value.trim() && !busy.value ? '0' : '')
 function key(e: KeyboardEvent) {
   if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) }
-  else if (e.key === 'Escape') emit('close')
+  else if (e.key === 'Escape') { e.preventDefault(); emit('close') } // taken: not also the messages window's (imPop.ts)
 }
 </script>
 

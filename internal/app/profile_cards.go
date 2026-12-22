@@ -249,28 +249,48 @@ func errBioTooSoon(next time.Time) *Error {
 // What changed is then read by the model; what it doubts goes to the
 // platform's queue as the page (§11.2 of FEED_PLAZA_DESIGN).
 func (a *App) SaveLook(ctx context.Context, customerID int64, in Look) (*CommunityMe, error) {
+	// read, checked and written against what was read: a save that finds
+	// the page changed meanwhile starts over, so that several at once count
+	// one after the other (review 21f1e0c B38-9: five at once all read "2
+	// changes so far" and all went through)
+	for try := 0; ; try++ {
+		out, again, err := a.saveLook(ctx, customerID, in)
+		if err != nil || !again {
+			return out, err
+		}
+		if try >= 5 {
+			return nil, Err(http.StatusConflict, "LOOK_CHANGED", "the page was changed at the same time; try again")
+		}
+	}
+}
+
+// saveLook is one try of SaveLook; again says the page changed between its
+// read and its write, and nothing was written.
+func (a *App) saveLook(ctx context.Context, customerID int64, in Look) (out *CommunityMe, again bool, err error) {
+	ret := func(m *CommunityMe, err error) (*CommunityMe, bool, error) { return m, false, err }
 	w, err := a.writer(ctx, a.DB, customerID)
 	if err != nil {
-		return nil, err
+		return ret(nil, err)
 	}
 	if w.off {
-		return nil, errCommunityOff
+		return ret(nil, errCommunityOff)
 	}
 	if w.muted != nil {
-		return nil, errMuted(*w.muted)
+		return ret(nil, errMuted(*w.muted))
 	}
 	var bio, cover string
 	var bioAt *time.Time
 	var bioN int
 	if err := a.DB.QueryRow(ctx, `SELECT bio, cover, bio_at, bio_n FROM community_profiles WHERE customer_id=$1`, customerID).
 		Scan(&bio, &cover, &bioAt, &bioN); err != nil {
-		return nil, err
+		return ret(nil, err)
 	}
+	wasAt, wasN := bioAt, bioN
 	newBio, newCover := bio, cover
 	if in.Bio != nil {
 		newBio = strings.Join(strings.Fields(*in.Bio), " ")
 		if utf8.RuneCountInString(newBio) > bioMax {
-			return nil, ErrValidation("the line is at most 30 characters")
+			return ret(nil, ErrValidation("the line is at most 30 characters"))
 		}
 	}
 	if in.Cover != nil {
@@ -278,31 +298,31 @@ func (a *App) SaveLook(ctx context.Context, customerID int64, in Look) (*Communi
 		if newCover != "" && newCover != cover {
 			m := postImageRe.FindStringSubmatch(newCover)
 			if m == nil {
-				return nil, ErrValidation("the cover must be a picture you uploaded")
+				return ret(nil, ErrValidation("the cover must be a picture you uploaded"))
 			}
 			var ok bool
 			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM post_photos WHERE token=$1 AND customer_id=$2)`, m[1], customerID).Scan(&ok); err != nil {
-				return nil, err
+				return ret(nil, err)
 			}
 			if !ok {
-				return nil, ErrValidation("the cover must be a picture you uploaded")
+				return ret(nil, ErrValidation("the cover must be a picture you uploaded"))
 			}
 		}
 	}
 	if newBio == bio && newCover == cover {
-		return a.CommunityOf(ctx, customerID)
+		return ret(a.CommunityOf(ctx, customerID))
 	}
 	if newBio != bio {
 		if newBio != "" {
 			chk, err := a.checkText(ctx, newBio, false)
 			if err != nil {
-				return nil, err
+				return ret(nil, err)
 			}
 			if chk.Contact != "" {
-				return nil, errContact(chk.Contact)
+				return ret(nil, errContact(chk.Contact))
 			}
 			if chk.Block {
-				return nil, errBlocked(chk.BlockRule)
+				return ret(nil, errBlocked(chk.BlockRule))
 			}
 		}
 		// the 7 days count from the first change of the three
@@ -311,14 +331,21 @@ func (a *App) SaveLook(ctx context.Context, customerID int64, in Look) (*Communi
 			bioAt, bioN = &now, 0
 		}
 		if bioN >= bioTimes {
-			return nil, errBioTooSoon(bioAt.Add(bioDays * 24 * time.Hour))
+			return ret(nil, errBioTooSoon(bioAt.Add(bioDays*24*time.Hour)))
 		}
 		bioN++
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET bio=$2, cover=$3, bio_at=$4, bio_n=$5 WHERE customer_id=$1`,
-			customerID, newBio, newCover, bioAt, bioN); err != nil {
+		// as it was read, or not at all
+		tag, err := tx.Exec(ctx, `UPDATE community_profiles SET bio=$2, cover=$3, bio_at=$4, bio_n=$5 WHERE customer_id=$1
+			AND bio = $6 AND cover = $7 AND bio_n = $8 AND bio_at IS NOT DISTINCT FROM $9`,
+			customerID, newBio, newCover, bioAt, bioN, bio, cover, wasN, wasAt)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			again = true
+			return nil
 		}
 		// emptied, there is nothing to read
 		if newBio == "" && newCover == "" {
@@ -326,10 +353,10 @@ func (a *App) SaveLook(ctx context.Context, customerID int64, in Look) (*Communi
 		}
 		return enqueue(ctx, tx, "community_review", communityReviewJob{Kind: "person", ID: customerID})
 	})
-	if err != nil {
-		return nil, err
+	if err != nil || again {
+		return nil, again, err
 	}
-	return a.CommunityOf(ctx, customerID)
+	return ret(a.CommunityOf(ctx, customerID))
 }
 
 // ---- a store ----

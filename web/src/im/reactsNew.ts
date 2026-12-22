@@ -9,6 +9,11 @@ import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 import { focused } from './seen'
 
 export function useReactsNew(box: Ref<HTMLElement | null>, seen: (keys: string[]) => void) {
+  // the bubbles half on screen, with a new reaction or (that one seen) not
+  // any more: one stays here while it stays on screen, so that the next
+  // reaction to it is seen as it comes. Kept only while it carried a new
+  // one, it was forgotten once seen, and nothing told the page it was
+  // still in front of the person (review 21f1e0c F10a-8)
   const shown = new Set<Element>()
   let io: IntersectionObserver | null = null, mo: MutationObserver | null = null, cur: HTMLElement | null = null
   let timer = 0, hover = false
@@ -20,8 +25,8 @@ export function useReactsNew(box: Ref<HTMLElement | null>, seen: (keys: string[]
     const keys: string[] = []
     for (const e of shown) {
       const k = (e as HTMLElement).dataset.reactNew
-      if (!e.isConnected || !k) shown.delete(e)
-      else keys.push(k)
+      if (!e.isConnected) shown.delete(e)
+      else if (k) keys.push(k)
     }
     if (keys.length) seen(keys)
   }
@@ -43,12 +48,13 @@ export function useReactsNew(box: Ref<HTMLElement | null>, seen: (keys: string[]
       for (const x of entries) {
         const root = x.rootBounds?.height ?? 0
         const enough = x.isIntersecting && (x.intersectionRatio >= 0.5 || (root > 0 && x.intersectionRect.height >= root / 2))
-        if (enough && (x.target as HTMLElement).dataset.reactNew) shown.add(x.target); else shown.delete(x.target)
+        if (enough) shown.add(x.target); else shown.delete(x.target)
       }
       poke()
     }, { root: el, threshold: [0, 0.25, 0.5, 0.75, 1] })
     // a reaction that comes while the bubble is on screen: watched as it comes
-    mo = new MutationObserver(watchAll)
+    // (and counted a moment later when its bubble is one already on screen)
+    mo = new MutationObserver(() => { watchAll(); poke() })
     mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-react-new'] })
     watchAll()
   }
@@ -72,7 +78,11 @@ export function useReactsNew(box: Ref<HTMLElement | null>, seen: (keys: string[]
     el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     el.classList.remove('ix-flash'); void el.offsetWidth; el.classList.add('ix-flash')
     window.setTimeout(() => el.classList.remove('ix-flash'), 2400)
-    hover = true; poke()
+    // (the tap gave the window the person's attention; the pointer is not
+    // said to be over the list, which nothing would take back when it never
+    // was: every later reaction was then seen with the person in another
+    // application; review 21f1e0c F10a-18)
+    poke()
   }
 
   onMounted(() => {

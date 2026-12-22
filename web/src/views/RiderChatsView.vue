@@ -42,15 +42,22 @@ const infoOpen = ref(false)
 const tab = computed(() => filter.missed ? 'missed' : filter.state || 'all')
 function setTab(v: 'all' | 'active' | 'closed' | 'missed') { filter.state = v === 'active' || v === 'closed' ? v : ''; filter.missed = v === 'missed' }
 
-// the numbers on the empty side (nothing picked): how many conversations
-// are going on, had a call nobody answered, are closed; each a tap to list them
+// the numbers: how many conversations are going on, had a call nobody
+// answered, are closed. On the empty side (nothing picked) each a tap to
+// list them; the missed ones also on the red pill in the title and on the
+// tab, which stay with a conversation open. So they are read again with the
+// list, every few seconds and whatever is open, and only the latest reading
+// lands: with a conversation open they stayed as they were at its opening,
+// and a slow answer for the brand picked before replaced the next brand's
+// (review 21f1e0c F10a-11). One row each: the number is its total
 const counts = ref<{ active: number; missed: number; closed: number } | null>(null)
+const countsRead = latest()
 async function loadCounts() {
-  const brand = brandPick.value
+  const brand = brandPick.value, mine = countsRead.next()
   try {
-    const [a, m, c] = await Promise.all([storeRiderChats(bid, { state: 'active', brand }), storeRiderChats(bid, { missed: true, brand }), storeRiderChats(bid, { state: 'closed', brand })])
-    counts.value = { active: a.total, missed: m.total, closed: c.total }
-  } catch { counts.value = null }
+    const [a, m, c] = await Promise.all([storeRiderChats(bid, { state: 'active', brand, page_size: 1 }), storeRiderChats(bid, { missed: true, brand, page_size: 1 }), storeRiderChats(bid, { state: 'closed', brand, page_size: 1 })])
+    if (mine()) counts.value = { active: a.total, missed: m.total, closed: c.total }
+  } catch { if (mine()) counts.value = null }
 }
 
 // only the latest reading lands: a slow one for words since changed is
@@ -70,6 +77,11 @@ function firstPage() { if (filter.page !== 1) filter.page = 1; else void loadLis
 async function loadChat(fresh = false) {
   const id = selectedId.value
   if (!id) { current.value = null; msgs.value = []; return }
+  // another order picked: the conversation before leaves the screen now, not
+  // when (or if) the next one's answer comes; a reading that failed left
+  // order #12's messages, name and customer card under row #15 (review
+  // 21f1e0c F10a-19)
+  if (current.value && current.value.order_id !== id) { current.value = null; msgs.value = []; cc.value = null; cm.value = null }
   const after = fresh || current.value?.order_id !== id ? 0 : msgs.value[msgs.value.length - 1]?.id ?? 0
   try {
     const v = await storeRiderChat(bid, id, after, after ? current.value?.now ?? 0 : 0)
@@ -92,16 +104,15 @@ watch(() => filter.q, () => { clearTimeout(qTimer); qTimer = window.setTimeout(f
 watch(() => [filter.state, filter.missed, filter.rider, brandPick.value], firstPage)
 watch(() => filter.page, () => void loadList())
 watch(selectedId, id => { infoOpen.value = false; void loadChat(true); if (!id) void loadCounts() })
-watch(brandPick, () => { if (!selectedId.value) void loadCounts() })
+watch(brandPick, () => void loadCounts())
 
 let timer: number | undefined
 onMounted(() => {
   document.title = t('rcd.nav')
-  void loadList(); void loadChat(true)
-  if (!selectedId.value) void loadCounts()
+  void loadList(); void loadChat(true); void loadCounts()
   timer = window.setInterval(() => {
     if (document.hidden) return
-    void loadList(); void loadChat()
+    void loadList(); void loadChat(); void loadCounts()
   }, 8000)
 })
 onBeforeUnmount(() => { clearInterval(timer); clearTimeout(qTimer) })
@@ -196,7 +207,8 @@ const custName = computed(() => current.value?.customer?.name || t('rc.customer'
           <header class="ms-head dk-head rcd-head">
             <button type="button" class="dk-back" data-testid="rcd-back" :aria-label="t('back')" @click="router.push({ query: {} })"><DeskIcon name="back" :size="22" /></button>
             <span class="rcd-pair">
-              <span class="dk-ava" :class="{ 'cc-tap': !!current.customer?.id }" :title="t('ccd.label')" :style="{ background: custColour(current.customer?.name) }" data-testid="rcd-head-ava" @click="openCard">{{ letter(custName) }}</span>
+              <span class="dk-ava" :class="{ 'cc-tap': !!current.customer?.id }" :role="current.customer?.id ? 'button' : undefined" :tabindex="current.customer?.id ? 0 : undefined" :aria-label="t('ccd.label')" :title="t('ccd.label')"
+                :style="{ background: custColour(current.customer?.name) }" data-testid="rcd-head-ava" @click="openCard" @keydown.enter.prevent="openCard" @keydown.space.prevent="openCard">{{ letter(custName) }}</span>
               <i :style="{ background: avaColour(row?.rider_id ?? 0) }">{{ letter(current.rider?.name) }}</i>
             </span>
             <span class="dk-ttl">

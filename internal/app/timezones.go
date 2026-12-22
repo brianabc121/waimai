@@ -55,6 +55,36 @@ var timezoneByCountry = map[string]string{
 	"CM": "Africa/Douala",
 }
 
+// arizonaWest is Arizona's west border at a latitude: Nevada's line in the
+// north, then the Colorado River, by the towns on its two banks. (One box
+// to -114.8 took Laughlin and Mesquite in Nevada, Needles and Blythe in
+// California for Arizona; review 21f1e0c B22b…B27-14.)
+func arizonaWest(lat float64) float64 {
+	switch {
+	case lat >= 36.1:
+		return -114.05 // the line with Nevada: Mesquite is west of it
+	case lat >= 35.3:
+		return -114.70 // Lake Mohave
+	case lat >= 35.1:
+		return -114.57 // Bullhead City | Laughlin
+	case lat >= 34.9:
+		return -114.62 // Fort Mohave, Mohave Valley
+	case lat >= 34.7:
+		return -114.60 // Topock | Needles
+	case lat >= 34.3:
+		return -114.38 // Lake Havasu City | Havasu Lake
+	case lat >= 34.0:
+		return -114.30 // Parker | Earp
+	case lat >= 33.4:
+		return -114.53 // Ehrenberg | Blythe
+	case lat >= 33.15:
+		return -114.70 // Cibola
+	case lat >= 32.73:
+		return -114.52 // Martinez Lake | Bard, Winterhaven
+	}
+	return -114.82 // Yuma, Somerton, San Luis
+}
+
 // TimezoneOf is the time zone of a place in a country. A country with no
 // known zone gets the hour of its longitude.
 func TimezoneOf(cc string, lat, lng float64) string {
@@ -69,8 +99,13 @@ func TimezoneOf(cc string, lat, lng float64) string {
 			return "Pacific/Honolulu"
 		case lat > 51 && lng < -130:
 			return "America/Anchorage"
-		case lat > 31.3 && lat < 37 && lng > -114.8 && lng < -109.05:
+		case lat > 31.3 && lat < 37 && lng > arizonaWest(lat) && lng < -109.05:
 			return "America/Phoenix" // standard time all year
+		case lat > 32.5 && lat < 42 && lng > -115 && lng < -114.05:
+			// the east edge of Nevada and California, west of Arizona and
+			// Utah: Pacific, where the line by longitude below says Mountain
+			// (review 21f1e0c B22b…B27-14: Laughlin and Mesquite, Nevada)
+			return "America/Los_Angeles"
 		case lat > 42 && lat < 45.5 && lng > -117.25 && lng < -111:
 			return "America/Boise"
 		case lat > 25.8 && lat < 36.5 && lng > -106.7 && lng < -93.5 && !(lat > 32 && lng < -103.05):

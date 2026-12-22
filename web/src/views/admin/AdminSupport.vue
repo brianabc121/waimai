@@ -131,10 +131,13 @@ async function open(p: string) {
 watch(party, p => void open(p), { immediate: true })
 
 // read up to the message on screen (docs/READ_RECEIPT_DESIGN.md §4)
-async function seen(to: number) {
-  if (!party.value) return
-  await adminSupportRead(party.value, to).catch(() => null)
-  monitor.supportUnread = Math.max(0, monitor.supportUnread - (list.value?.chats.find(c => c.party === party.value)?.unread ?? 0))
+// (of the conversation the pane was of, which is its peer: the last report
+// comes as the pane closes for the next one, and went to that one; review
+// 21f1e0c F10a-10. A failure goes back to the pane, which reports again)
+async function seen(to: number, peer: string) {
+  if (!peer) return
+  await adminSupportRead(peer, to)
+  monitor.supportUnread = Math.max(0, monitor.supportUnread - (list.value?.chats.find(c => c.party === peer)?.unread ?? 0))
   void load()
 }
 async function activity() {
@@ -153,17 +156,27 @@ function openRowMenu(e: MouseEvent, r: SupportRow) {
   rowMenu.value = { r, x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 60) }
 }
 const isUnread = (r: { unread: number; marked?: ReadMark }) => r.unread > 0 || !!r.marked
+// the open conversation as the list has it now, when it is on the list's
+// page: read here since it was opened, it is no longer "unread" (as in the
+// store's Messages; review 21f1e0c F10a-3)
+const openRow = computed(() => {
+  const d = detail.value
+  if (!d) return null
+  return list.value?.chats.find(c => c.party === d.party) ?? d
+})
 async function mark(r: { party: string; unread: number; marked?: ReadMark }) {
   rowMenu.value = null
+  let stay = () => {}
   try {
     if (isUnread(r)) await adminSupportRead(r.party)
     else {
-      // left, else reading it again takes the mark away
-      if (party.value === r.party) leaveUnread()
+      // left, else reading it again takes the mark away; its page tells
+      // nothing more until it closes
+      if (party.value === r.party) stay = leaveUnread()
       await adminSupportMark(r.party, true)
       if (party.value === r.party) await router.push({ query: {} })
     }
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { stay(); error.value = (e as Error).message }
   void load()
 }
 const markTitle = (m: ReadMark) => m.by ? t('rcp.marked_by', { who: m.by, t: when(m.at) }) : t('rcp.marked')
@@ -276,7 +289,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
           <span v-if="detail.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
           <span v-if="theyType" class="small ix-typing" data-testid="as-typing">{{ typingText(theyType, true) }}</span>
           <span v-else-if="detail.presence" class="small"><PresenceText :p="detail.presence" :who="detail.kind === 'store' ? 'store' : ''" /></span>
-          <button v-if="detail.id" class="btn small" data-testid="as-mark" @click="mark(detail)">{{ t(isUnread(detail) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+          <button v-if="detail.id" class="btn small" data-testid="as-mark" @click="mark(openRow ?? detail)">{{ t(isUnread(openRow ?? detail) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
           <button class="btn small asp-resolve" data-testid="as-resolve" :disabled="!detail.id" @click="resolve">{{ t(detail.resolved_at ? 'as.reopen' : 'as.resolve') }}</button>
         </header>
         <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order :remembered="topFacts(memories)"

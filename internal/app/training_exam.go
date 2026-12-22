@@ -431,7 +431,7 @@ func cleanExam(ctx context.Context, q Querier, s *trainingScope, in ExamInput) (
 	if in.Rules, err = checkRules(rules); err != nil {
 		return in, err
 	}
-	if err := checkRuleRefs(ctx, q, s.merchant, in.Rules); err != nil {
+	if in.Rules, err = checkRuleRefs(ctx, q, s.merchant, in.Rules); err != nil {
 		return in, err
 	}
 	if !in.AllBranches {

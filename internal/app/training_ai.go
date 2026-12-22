@@ -191,9 +191,13 @@ func (a *App) trainingAIBegin(ctx context.Context, u *User, branchID, id int64) 
 	return m, s, p, model, nil
 }
 
-// trainingAIDay is the day of the store ($2) the help is asked in: the asks
-// a day start again at the store's midnight, not the database's (B17b-13).
-const trainingAIDay = `(now() AT TIME ZONE (SELECT timezone FROM branches WHERE id=$2))::date`
+// trainingAIDay is the merchant's day the help is asked in: the asks a day
+// start again at midnight where the merchant's first store is, not the
+// database's (B17b-13). One clock for the whole merchant, whichever store
+// ($2) asks: by each store's own, stores a date apart each had a full day's
+// asks (review 21f1e0c B17a…B22a-10).
+const trainingAIDay = `(now() AT TIME ZONE (SELECT b.timezone FROM branches b
+	WHERE b.merchant_id = (SELECT merchant_id FROM branches WHERE id=$2) ORDER BY b.id LIMIT 1))::date`
 
 // trainingAICount counts an ask: a call that fails counts too.
 func (a *App) trainingAICount(ctx context.Context, merchant, branchID int64, day int) error {

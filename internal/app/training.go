@@ -609,8 +609,12 @@ const ruleName = `CASE
 			ELSE '' END`
 
 // checkRuleRefs checks the people and the stations rules name are the
-// merchant's.
-func checkRuleRefs(ctx context.Context, q Querier, merchant int64, rules []TrainingRule) error {
+// merchant's, and gives the rules to keep. Someone who has left, or a station
+// taken away, that a manual or an exam of the merchant still names is an old
+// rule the editor sent back as it was kept: it names nobody, so it goes
+// quietly and the rest is saved (review 21f1e0c B17a…B22a-1). Anyone else
+// unknown is refused.
+func checkRuleRefs(ctx context.Context, q Querier, merchant int64, rules []TrainingRule) ([]TrainingRule, error) {
 	var users, stations []int64
 	for _, r := range rules {
 		switch {
@@ -623,23 +627,45 @@ func checkRuleRefs(ctx context.Context, q Querier, merchant int64, rules []Train
 		}
 	}
 	if len(users) == 0 && len(stations) == 0 {
-		return nil
+		return rules, nil
 	}
-	var badUser, badStation bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM unnest($2::bigint[]) x WHERE NOT EXISTS (SELECT 1 FROM user_branch_roles ur
-			JOIN branches b ON b.id = ur.branch_id WHERE ur.user_id = x AND b.merchant_id = $1)),
-		EXISTS (SELECT 1 FROM unnest($3::bigint[]) x WHERE NOT EXISTS (SELECT 1 FROM kitchen_stations k
-			JOIN branches b ON b.id = k.branch_id WHERE k.id = x AND b.merchant_id = $1))`,
-		merchant, users, stations).Scan(&badUser, &badStation); err != nil {
-		return err
+	var goneUsers, goneStations []string
+	if err := q.QueryRow(ctx, `SELECT coalesce(array(SELECT x::text FROM unnest($2::bigint[]) x WHERE NOT EXISTS (SELECT 1 FROM user_branch_roles ur
+			JOIN branches b ON b.id = ur.branch_id WHERE ur.user_id = x AND b.merchant_id = $1)), '{}'),
+		coalesce(array(SELECT 'station:' || x FROM unnest($3::bigint[]) x WHERE NOT EXISTS (SELECT 1 FROM kitchen_stations k
+			JOIN branches b ON b.id = k.branch_id WHERE k.id = x AND b.merchant_id = $1)), '{}')`,
+		merchant, users, stations).Scan(&goneUsers, &goneStations); err != nil {
+		return nil, err
 	}
-	switch {
-	case badUser:
-		return ErrValidation("unknown person")
-	case badStation:
-		return ErrValidation("unknown post")
+	if len(goneUsers) == 0 && len(goneStations) == 0 {
+		return rules, nil
 	}
-	return nil
+	// the ones the merchant's own manuals and exams already name
+	var kept []string
+	if err := q.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT r.target || '|' || r.ref), '{}') FROM (
+			SELECT r.target, r.ref FROM training_rules r JOIN training_manuals m ON m.id = r.manual_id WHERE m.merchant_id = $1
+			UNION ALL
+			SELECT r.target, r.ref FROM training_exam_rules r JOIN training_exams e ON e.id = r.exam_id WHERE e.merchant_id = $1) r
+		WHERE (r.target = 'user' AND r.ref = ANY($2::text[])) OR (r.target = 'post' AND r.ref = ANY($3::text[]))`,
+		merchant, goneUsers, goneStations).Scan(&kept); err != nil {
+		return nil, err
+	}
+	out := make([]TrainingRule, 0, len(rules))
+	for _, r := range rules {
+		user := r.Target == "user" && slices.Contains(goneUsers, r.Ref)
+		station := r.Target == "post" && slices.Contains(goneStations, r.Ref)
+		switch {
+		case !user && !station:
+			out = append(out, r)
+		case slices.Contains(kept, r.Target+"|"+r.Ref):
+			// an old rule for someone gone
+		case user:
+			return nil, ErrValidation("unknown person")
+		default:
+			return nil, ErrValidation("unknown post")
+		}
+	}
+	return out, nil
 }
 
 func trainingRules(ctx context.Context, q Querier, manualID int64) ([]TrainingRule, error) {
@@ -1077,7 +1103,7 @@ func (a *App) SaveTrainingManual(ctx context.Context, u *User, branchID, id int6
 	if err != nil {
 		return nil, err
 	}
-	if err := checkRuleRefs(ctx, a.DB, s.merchant, rules); err != nil {
+	if rules, err = checkRuleRefs(ctx, a.DB, s.merchant, rules); err != nil {
 		return nil, err
 	}
 	if !in.AllBranches {
@@ -1418,14 +1444,18 @@ func (a *App) SetTrainingManualState(ctx context.Context, u *User, branchID, id 
 			}
 			_, err = tx.Exec(ctx, `UPDATE training_manuals SET status = CASE WHEN version = 0 THEN 'off' ELSE status END,
 				published = coalesce(published, draft), deleted_at=now(), updated_at=clock_timestamp() WHERE id=$1`, id)
-			// off the goods it was on: a manual in the trash does not fill
-			// a good's three (review 5b80f72 B17b-4)
-			if err == nil {
-				_, err = tx.Exec(ctx, `DELETE FROM training_item_links WHERE manual_id=$1`, id)
-			}
+			// it stays on its goods, to come back to them: a manual in the
+			// trash is not counted among a good's three (review 5b80f72
+			// B17b-4; liveItemLinks) and is listed on none
 		case "restore":
 			if m.DeletedAt == nil {
 				return nil
+			}
+			// back on the goods it was on (review 21f1e0c B17a…B22a-6: it
+			// came back on none, and the people who make them were no longer
+			// asked to read it), except those that have their three since
+			if _, err = tx.Exec(ctx, `DELETE FROM training_item_links l WHERE l.manual_id=$1 AND `+liveItemLinks+` >= $2`, id, trainingItemMax); err != nil {
+				return err
 			}
 			_, err = tx.Exec(ctx, `UPDATE training_manuals SET deleted_at=NULL,
 				status = CASE WHEN version = 0 THEN 'draft' ELSE 'off' END,

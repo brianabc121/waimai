@@ -152,7 +152,9 @@ func (a *App) StoreWaiting(ctx context.Context, branchID int64, brands []int64) 
 		return len(ids), err
 	}
 	var n int
-	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_threads t WHERE t.id = ANY($1) AND `+chatDealt(2), ids, brands).Scan(&n)
+	// (with the conversation's brand joined, as chatDealt names it: without
+	// it the count failed for anyone held to some brands; review 21f1e0c B38-1)
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_threads t `+threadBrand+` WHERE t.id = ANY($1) AND `+chatDealt(2), ids, brands).Scan(&n)
 	return n, err
 }
 

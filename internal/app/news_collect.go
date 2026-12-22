@@ -48,6 +48,9 @@ const (
 	newsSameEvent = 0.6
 	// newsTagTurn leads are read by the model in one turn
 	newsTagTurn = 20
+	// newsTagTries answers that do not read, and a lead is left with its
+	// source's title
+	newsTagTries = 3
 	// newsFailRed: a source failing this long turns red (§6.4)
 	newsFailRed = 24 * time.Hour
 	// newsBackoffMax: a failing source waits at most this long
@@ -863,6 +866,22 @@ type newsTagLead struct {
 	Summary string   `json:"summary"`
 	Country string   `json:"source_country"`
 	Lang    string   `json:"source_language"`
+	// Tries: the answers that did not read with this lead in the turn
+	Tries int `json:"-"`
+}
+
+// newsTagSize is how many leads are asked at once when the first of them
+// was in so many turns whose answer did not read: all, then five, then
+// the lead alone, so that the one the model cannot answer is found
+// (review 21f1e0c B22b…B27-12).
+func newsTagSize(tries int) int {
+	switch {
+	case tries <= 0:
+		return newsTagTurn
+	case tries == 1:
+		return 5
+	}
+	return 1
 }
 
 // tagNewsLeads has the model read the leads it has not read; it answers how
@@ -875,14 +894,14 @@ func (a *App) tagNewsLeads(ctx context.Context) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT l.id, l.country,
 			coalesce((SELECT array_agg(i.title ORDER BY i.id) FROM (SELECT title, id FROM news_feed_items WHERE lead_id = l.id ORDER BY id LIMIT 3) i), '{}'),
 			coalesce((SELECT i.summary FROM news_feed_items i WHERE i.lead_id = l.id AND i.summary <> '' ORDER BY i.id LIMIT 1), ''),
-			coalesce((SELECT i.lang FROM news_feed_items i WHERE i.lead_id = l.id ORDER BY i.id LIMIT 1), '')
+			coalesce((SELECT i.lang FROM news_feed_items i WHERE i.lead_id = l.id ORDER BY i.id LIMIT 1), ''), l.ai_tries
 		FROM news_leads l WHERE l.ai_at IS NULL AND l.status = 'new' ORDER BY l.id LIMIT $1`, newsTagTurn)
 	if err != nil {
 		return 0, err
 	}
 	leads, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (newsTagLead, error) {
 		var l newsTagLead
-		err := r.Scan(&l.ID, &l.Country, &l.Titles, &l.Summary, &l.Lang)
+		err := r.Scan(&l.ID, &l.Country, &l.Titles, &l.Summary, &l.Lang, &l.Tries)
 		l.Summary = firstRunes(l.Summary, 200)
 		return l, err
 	})
@@ -896,9 +915,21 @@ func (a *App) tagNewsLeads(ctx context.Context) (int, error) {
 		}
 	}
 	leads = keep
+	// a lead whose answer did not read newsTagTries times, the last time
+	// asked alone, keeps its source's title and is not asked again: the
+	// inbox's newer leads are not kept waiting behind it for ever, each
+	// turn paid for (review 21f1e0c B22b…B27-12)
+	for len(leads) > 0 && leads[0].Tries >= newsTagTries {
+		if _, err := a.DB.Exec(ctx, `UPDATE news_leads SET ai_at = now() WHERE id = $1 AND ai_at IS NULL`, leads[0].ID); err != nil {
+			return 0, err
+		}
+		log.Printf("news: lead %d is left with its source's title: its tags did not read %d times", leads[0].ID, leads[0].Tries)
+		leads = leads[1:]
+	}
 	if len(leads) == 0 {
 		return 0, nil
 	}
+	leads = leads[:min(len(leads), newsTagSize(leads[0].Tries))]
 	secs, err := a.NewsSections(ctx, false)
 	if err != nil {
 		return 0, err
@@ -930,10 +961,16 @@ func (a *App) tagNewsLeads(ctx context.Context) (int, error) {
 			Leads []newsTag `json:"leads"`
 		}
 		// an answer that does not read (cut short, most likely) is a call
-		// that failed: they are tried again, none marked read (review 5b80f72 B26-4)
+		// that failed: they are tried again, none marked read (review
+		// 5b80f72 B26-4), in a smaller turn the next time (newsTagSize)
 		if json.Unmarshal([]byte(replyJSON(res.Text)), &out) != nil {
 			log.Printf("news: the tags of %d leads do not read", len(leads))
-			return 0, nil
+			ids := make([]int64, 0, len(leads))
+			for _, l := range leads {
+				ids = append(ids, l.ID)
+			}
+			_, err := a.DB.Exec(ctx, `UPDATE news_leads SET ai_tries = ai_tries + 1 WHERE id = ANY($1) AND ai_at IS NULL`, ids)
+			return 0, err
 		}
 		tags = out.Leads
 	}

@@ -507,9 +507,14 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		if status == "removed" || status == "deleted" {
 			return Err(http.StatusConflict, "POST_GONE", "this post was taken down")
 		}
-		// a group's own post stays one: never to the plaza, never pinned on the store's page
+		// who it is for is not changed by an edit: what goes by it (the
+		// plaza) goes by what is kept, not by what the request says (review
+		// 21f1e0c B22b…B27-16: a public post sent "groups" left the plaza
+		// and was no group's either). A group's own post stays one: never to
+		// the plaza, never pinned on the store's page
+		in.Audience = audience
 		if audience == "groups" {
-			in.Audience, in.Pin = "groups", false
+			in.Pin = false
 		}
 		br, err := loadBrand(ctx, tx, branchID, brandID)
 		if err != nil {
@@ -535,9 +540,22 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		// (review 5b80f72 B24-26: rewritten in English, it was still "zh")
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, cards=$4, comments_on=$5, template=$6, tr='{}',
 				status=$7, publish_at=coalesce($8, publish_at), edited_at = CASE WHEN status='scheduled' THEN NULL ELSE now() END,
-				plaza = CASE WHEN status='scheduled' THEN (CASE WHEN $9 THEN 'ask' ELSE '' END) ELSE plaza END, lang=$10
+				plaza = CASE WHEN status='scheduled' THEN (CASE WHEN $9 THEN 'ask' ELSE '' END) ELSE plaza END,
+				lang = coalesce(nullif($10, ''), lang)
 			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at, in.toPlaza(), in.Lang); err != nil {
 			return err
+		}
+		// set to go out now with the pin it was given: it takes the pin as one
+		// whose time came does (PublishDuePosts), the one pinned before gives
+		// it up (review 21f1e0c B22b…B27-5: the brand had two pinned)
+		if status == "scheduled" && next == "published" {
+			if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=NULL WHERE brand_id=$1 AND id<>$2 AND pinned_at IS NOT NULL
+				AND EXISTS (SELECT 1 FROM posts WHERE id=$2 AND pinned_at IS NOT NULL)`, brandID, postID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=now() WHERE id=$1 AND pinned_at IS NOT NULL`, postID); err != nil {
+				return err
+			}
 		}
 		// one still waiting, set for another time or given a coupon: its
 		// groups are asked again for that day (review 21f1e0c B38-4)

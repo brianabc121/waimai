@@ -55,6 +55,11 @@ let dropping: number | undefined // dropHere's moment of grace
 let wired = false
 let refused = '' // a path the server said no to: quiet until the page moves elsewhere
 
+// this page's own name, so that the server tells it from the person's other
+// pages: the phone still in view is not away because the laptop's tab went
+// (review 21f1e0c B38-7)
+const page = Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
+
 function send(p: string, away: boolean) {
   // keepalive: the last word of a page that is closing still goes
   void fetch('/api/v1' + p, {
@@ -63,7 +68,7 @@ function send(p: string, away: boolean) {
     // one browser, the server otherwise took the store's, and the platform
     // looking at a store lit that store's "店员在线" (review 21f1e0c F10a-13)
     headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'Content-Type': 'application/json' },
-    body: JSON.stringify(away ? { away: true } : {}),
+    body: JSON.stringify(away ? { away: true, page } : { page }),
   }).then(r => { if (r.status === 401 || r.status === 403 || r.status === 404) refused = p }, () => {})
 }
 

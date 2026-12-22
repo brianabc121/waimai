@@ -30,6 +30,10 @@ type AssistWeek struct {
 	BlockedWhy map[string]int `json:"blocked_why"`
 	// Gaps are what the customers asked most that no member of staff answered yet.
 	Gaps []AssistGap `json:"gaps"`
+	// GapsLost: the week's questions are kept and cannot be opened now (the
+	// chat key of then is not at hand): told as that, not as "none asked"
+	// (review 21f1e0c B22b…B27-15)
+	GapsLost bool `json:"gaps_lost,omitempty"`
 	// Offered: inquiries where the assistant brought up an offer; Ordered:
 	// those the customer ordered in within a day (a hint only).
 	Offered int        `json:"offered"`
@@ -318,8 +322,13 @@ func (a *App) AssistWeeklyOf(ctx context.Context, branchID int64) (*AssistWeekly
 		if json.Unmarshal(raw, &w) == nil {
 			w.MadeAt = &at
 			w.Gaps = []AssistGap{}
-			if plain, err := a.open(ctx, weeklyWhat(branchID, week), gaps); err == nil {
-				_ = json.Unmarshal(plain, &w.Gaps)
+			plain, oerr := a.open(ctx, weeklyWhat(branchID, week), gaps)
+			if oerr == nil {
+				oerr = json.Unmarshal(plain, &w.Gaps)
+			}
+			if oerr != nil {
+				log.Printf("assist weekly: store %d week %s: the questions do not open: %v", branchID, week, oerr)
+				w.Gaps, w.GapsLost = []AssistGap{}, true
 			}
 			out.Weeks = append(out.Weeks, w)
 		}

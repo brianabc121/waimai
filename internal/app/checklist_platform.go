@@ -336,7 +336,11 @@ func templateTexts(ctx context.Context, q Querier, rows []*ckTplRow, lang string
 			if err := row.Scan(&id, &field, &l, &text, &t.Status, &t.hash); err != nil {
 				return err
 			}
-			if now, ok := src[strconv.FormatInt(id, 10)+"/"+field]; !ok || !t.shown(platformLang, now) {
+			// also one a person wrote: a field is a place, and theirs was
+			// written for the item that was there (review 21f1e0c
+			// B17a…B22a-12). The job translates the place again, offering
+			// theirs back.
+			if now, ok := src[strconv.FormatInt(id, 10)+"/"+field]; !ok || !t.current(platformLang, strings.TrimSpace(now)) {
 				return nil // of an earlier wording, or of a text gone
 			}
 			if by[id] == nil {

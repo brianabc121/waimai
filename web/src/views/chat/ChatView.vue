@@ -75,7 +75,8 @@ function bring() {
   if (q.item || q.paste) void router.replace({ query: {} })
 }
 // read up to the message the page saw (docs/READ_RECEIPT_DESIGN.md §4)
-async function seen(to: number) { await customerChatRead(props.slug, to).catch(() => null); void loadProfile(); touched() }
+// (a failure goes back to the pane, which reports again: im/seen.ts)
+async function seen(to: number) { await customerChatRead(props.slug, to); void loadProfile(); touched() }
 // "no more" under one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.3)
 async function noMore(msg: string) {
   const store = info.value ? pick(info.value.store_name, info.value.store_name_en) : ''

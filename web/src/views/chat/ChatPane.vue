@@ -43,6 +43,7 @@ import { ding, sendKey } from '../../im/prefs'
 import { drop, flush, keeps, newCid, offline, onOutbox, outbox, queue, retryLater, waitingIn, type Waiting } from '../../im/outbox'
 import { afterSend } from '../../homeApp'
 import { useSeen } from '../../im/seen'
+import { nextWait } from '../../im/reconnect'
 import { later, useReactsNew } from '../../im/reactsNew'
 import { receiptLine, seenText } from '../../im/receipt'
 
@@ -71,6 +72,11 @@ const props = defineProps<{
   typing?: () => Promise<unknown> // tells the other side this one writes (§6.14)
   find?: string // a message found (§6.17): opened there, not at the first new one
   seenLine?: DeskSeen // the store's or the platform's: who of them saw the other side's last message (docs/READ_RECEIPT_DESIGN.md §6.1)
+  // @seen: read up to this message, of this conversation (peer). A prop and
+  // not an event, so that its promise comes back: a report that fails is
+  // made again (im/seen.ts), and the page hears whose conversation it was
+  // even as the pane closes for the next one (review 21f1e0c F10a-7, F10a-10)
+  onSeen?: (to: number, peer: string) => unknown
 }>()
 const router = useRouter()
 const extra = (): ChatEx | undefined => props.staff || props.brand ? { ...props.staff, ...(props.brand ? { brand: props.brand } : {}) } : undefined
@@ -84,7 +90,7 @@ function brandAt(i: number): BrandRef | null {
   }
   return props.brands.find(b => b.id === m.brand) ?? null
 }
-const emit = defineEmits<{ seen: [to: number]; activity: []; order: [order: ChatOrder]; drafting: [on: boolean]; optout: [msg: string] }>()
+const emit = defineEmits<{ activity: []; order: [order: ChatOrder]; drafting: [on: boolean]; optout: [msg: string] }>()
 
 const list = ref<ChatMsg[]>([])
 // the store's desk: where the learnt pieces an assistant's message used came
@@ -114,7 +120,7 @@ watch(() => props.peerReadId, v => { readTo.value = Math.max(readTo.value, v || 
 const scroll = useChatScroll(box, { older: () => earlier(), hasOlder: () => !end.value && !loading.value })
 function toBottom() { scroll.toBottom() }
 // what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
-const seenCtl = useSeen(box, to => emit('seen', to))
+const seenCtl = useSeen(box, to => props.onSeen?.(to, props.peer))
 function seen() { seenCtl.check() }
 // the other side's reactions to my messages not seen yet: the "❤" button (docs/READ_RECEIPT_DESIGN.md §9)
 const newReacts = computed(() => list.value.filter(m => m.mine && m.seq && reactsNew(m.reacts)).length)
@@ -595,7 +601,7 @@ defineExpose({ put, say, highlight, hasDraft, pend, closePanel })
 // Enter sends on every chat page, Shift+Enter breaks the line (a customer can
 // make Enter a new line in the message settings: im/prefs.ts)
 function key(e: KeyboardEvent) {
-  if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
+  if (e.key === 'Escape' && quoting.value) { e.preventDefault(); quoting.value = null; return } // taken: not also the messages window's (imPop.ts)
   if (!sendKey(e)) return
   e.preventDefault(); send()
 }
@@ -635,18 +641,27 @@ watch(() => props.peer, () => { void endRec(false); pending.value = null; linkCa
 // a sign-in that failed is tried again by itself, soon first, then once a
 // minute; back on, what may have been missed is read again (the state goes
 // down, connecting, on: review 5b80f72 F10a-12)
+// (a pane opened while the sign-in is already down has seen no change of
+// state: it starts as "was down", so that 重试 and the tries by themselves
+// read the messages once back on; a sign-in the server turned down is not
+// asked again by itself, only by the button; review 21f1e0c F10a-5)
 let downTimer = 0, downWait = 0, wasDown = false
+function wentDown() {
+  wasDown = true
+  clearTimeout(downTimer)
+  const wait = nextWait(downWait, chat.refused)
+  if (!wait) return
+  downWait = wait
+  downTimer = window.setTimeout(() => { void connect(props.branchId).catch(() => null) }, wait)
+}
 watch(() => chat.state, now => {
-  if (now === 'down') {
-    wasDown = true
-    clearTimeout(downTimer)
-    downWait = Math.min(downWait ? downWait * 2 : 5000, 60000)
-    downTimer = window.setTimeout(() => { void connect(props.branchId).catch(() => null) }, downWait)
-  } else if (now === 'on' && wasDown) {
+  if (now === 'down') wentDown()
+  else if (now === 'on' && wasDown) {
     wasDown = false; downWait = 0; clearTimeout(downTimer)
     void load()
   }
 })
+if (chat.state === 'down') wentDown()
 
 // the last message of mine the other side has read
 const lastRead = computed(() => {

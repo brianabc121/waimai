@@ -42,8 +42,15 @@ var hireAgeRe = regexp.MustCompile(`\d{2}\s*(?:-|~|至|到)?\s*\d{0,2}\s*(?:岁|
 	`|\bage[ds]?\s*(?:under|below|over|above|between|from)?\s*\d{2}\b`)
 
 // hireAgeOK: the age of work of the law ("满 18 岁", "年满16周岁") is not
-// a condition of the store.
-var hireAgeOK = regexp.MustCompile(`(?:满|年满)\s*1[68]\s*(?:岁|周岁)`)
+// a condition of the store. Nor in English: "minimum age 18", "legal age
+// of 18", "aged 18 and above", "age 18+", "over 18 years old" (16, 18, and
+// 21 where drink is served). A range or a top ("aged 18-35", "age 35") is
+// still one (review 21f1e0c B22b…B27-7: "minimum age 18 required by law"
+// was sent back as an age asked for).
+var hireAgeOK = regexp.MustCompile(`(?:满|年满)\s*1[68]\s*(?:岁|周岁)` +
+	`|\b(?:minimum|min\.?|legal|lawful)\s+(?:working\s+|drinking\s+)?age\s*(?:of|is|:)?\s*(?:1[68]|21)\b(?:\s*(?:\+|years?\s*old|yrs?\s*old))?` +
+	`|\bage[ds]?\s*(?:1[68]|21)\s*(?:\+|(?:years?\s*old\s*)?(?:and|or)\s*(?:above|over|older|up)\b)` +
+	`|\b(?:over|above)\s*(?:1[68]|21)\s*(?:years?\s*old|yrs?\s*old|y\s*/?\s*o\b)`)
 
 // hireAbroadWords: a place of work somewhere else (§8.3: blocked).
 var hireAbroadWords = []string{
@@ -173,6 +180,12 @@ func (t listText) run(w string, i int) int {
 	multi := joined != w
 	got := ""
 	for j := i; j < len(t.toks); j++ {
+		// the gap where words were taken out (without): nothing joins
+		// across it (review 21f1e0c B22b…B27-13: "female, any gender, only
+		// weekends" read "female only")
+		if t.toks[j] == "" {
+			break
+		}
 		got += t.toks[j]
 		if got == joined || got == joined+"s" || got == joined+"es" {
 			return j - i + 1

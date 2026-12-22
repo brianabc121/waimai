@@ -67,7 +67,7 @@ const style = computed(() => ({
 const fade = computed(() => drag.dy > 0 ? Math.max(0.35, 1 - drag.dy / 400) : 1)
 
 function key(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close')
+  if (e.key === 'Escape') { e.preventDefault(); emit('close') } // taken: not also the messages window's (imPop.ts)
   else if (e.key === 'ArrowRight') go(document.dir === 'rtl' ? -1 : 1)
   else if (e.key === 'ArrowLeft') go(document.dir === 'rtl' ? 1 : -1)
 }
