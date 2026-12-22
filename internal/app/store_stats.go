@@ -192,6 +192,12 @@ type StatsGoods struct {
 // wasteKinds are the moves of a waste or an undoing of one.
 const statsWasteMoves = `m.kind IN ('waste', 'waste_back', 'fail_waste')`
 
+// failClosedSQL says order o was closed after a delivery that failed: by
+// what it is, not by the words of its reason, which for "other" are the
+// staff's own (CloseFailed; review 21f1e0c B37-3: those were left out of the
+// closed orders and of the goods that came back).
+const failClosedSQL = `(o.acceptance_status = 'cancelled' AND o.fulfillment_status = 'delivery_failed')`
+
 // StoreWasteStats is 店铺统计 · 报损.
 func (a *App) StoreWasteStats(ctx context.Context, u *User, branchID int64, period, from, to string) (*StatsWaste, error) {
 	p, err := a.statsPeriodOf(ctx, branchID, period, from, to)
@@ -406,7 +412,7 @@ func (a *App) StoreWasteStats(ctx context.Context, u *User, branchID int64, peri
 		g := &StatsGoods{}
 		if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT o.id), COALESCE(sum(oi.qty), 0), COALESCE(sum(oi.line_total), 0)
 			FROM orders o JOIN order_items oi ON oi.order_id = o.id AND oi.prep_status <> 'cancelled'
-			WHERE o.branch_id=$1 AND o.close_reason LIKE 'fail\_%' AND o.closed_at >= $2 AND o.closed_at < $3`,
+			WHERE o.branch_id=$1 AND `+failClosedSQL+` AND o.closed_at >= $2 AND o.closed_at < $3`,
 			branchID, p.from, p.to).Scan(&g.FailOrders, &g.FailPortions, &g.FailValue); err != nil {
 			return nil, err
 		}
@@ -573,7 +579,7 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 	}
 	// what became of the orders that failed
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE o.fulfillment_status = 'delivered'),
-			count(*) FILTER (WHERE o.acceptance_status = 'cancelled' AND o.close_reason LIKE 'fail\_%'),
+			count(*) FILTER (WHERE `+failClosedSQL+`),
 			count(*) FILTER (WHERE o.acceptance_status <> 'cancelled' AND o.fulfillment_status = 'delivery_failed'),
 			count(*) FILTER (WHERE o.acceptance_status <> 'cancelled' AND o.fulfillment_status NOT IN ('delivered', 'delivery_failed'))
 		FROM orders o WHERE o.id IN (SELECT order_id FROM delivery_fails WHERE branch_id=$1 AND at >= $2 AND at < $3)`,

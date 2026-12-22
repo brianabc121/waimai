@@ -163,8 +163,9 @@ type DeliveryTask struct {
 	// CheckedAt is when this rider typed the right digits of the ticket
 	// (docs/HANDOFF_CHECK_DESIGN.md §5.2); nil when not (yet).
 	CheckedAt *time.Time `json:"checked_at"`
-	// Change is what the store gave this rider for this order to give
-	// change with (docs/RIDER_FINISH_DESIGN.md §4.1, PS8); 0 none.
+	// Change is what this rider holds of the store's for this order to
+	// give change with (docs/RIDER_FINISH_DESIGN.md §4.1, PS8); 0 none,
+	// also once it came back to the drawer (review 21f1e0c B34+B35-5).
 	Change int64 `json:"change"`
 	// The wait at the door of a customer the rider cannot reach
 	// (docs/DELIVERY_FAIL_DESIGN.md §4.1): WaitStartedAt nil when not
@@ -696,7 +697,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		t.status, t.fail_reason, t.assigned_at, t.picked_up_at, t.arrived_at, t.delivered_at, t.seen_at,
 		(SELECT p.created_at FROM delivery_proofs p WHERE p.task_id = t.id), t.checked_at,
 		COALESCE((SELECT f.amount FROM rider_floats f WHERE f.order_id = t.order_id AND f.rider_id = t.rider_id
-			ORDER BY f.id DESC LIMIT 1), 0),
+			AND f.status = 'out' ORDER BY f.id DESC LIMIT 1), 0),
 		t.wait_started_at, t.wait_minutes, b.fail_wait_minutes, t.calls, t.texts, t.fail_code, t.failed_at,
 		COALESCE((SELECT x.display_name FROM users x WHERE x.id = t.failed_by), ''), t.photo_later,
 		t.failed_at + make_interval(mins => b.fail_remind_minutes)
@@ -1265,6 +1266,10 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 			return err
 		}
 		if err := a.pushRider(ctx, tx, riderID, o.ID, "cancelled"); err != nil {
+			return err
+		}
+		// closed on the road: a change of rider going for it is called off
+		if err := a.swapLeftTx(ctx, tx, o.ID, riderID, actor); err != nil {
 			return err
 		}
 	} else if !isNoRows(err) {

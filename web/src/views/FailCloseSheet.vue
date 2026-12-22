@@ -7,7 +7,11 @@
 // meanwhile nothing is done and the dialog shows it again. What came back
 // (docs/FAIL_WASTE_STATS_DESIGN.md §3.1, mockup 01) is wasted by default,
 // line by line; what can still be sold is put back into stock.
-import { computed, onMounted, reactive, ref } from 'vue'
+// Every amount shown is the server's: the same GET takes what the staff
+// picked (whose side, kept, what goes back) and answers the plan of that
+// close; this page works out no money of its own (PRICING_CHECK §5 point 6;
+// review 21f1e0c F17-16), and closes only on a plan of what is picked now.
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
 import { has, money, t, toMinor } from '../i18n'
 import { methodText } from '../overpaid'
@@ -18,11 +22,18 @@ import '../deliveryFail'
 import type { Order } from '../types'
 
 interface Goods { order_item_id: number; name: string; qty: number; stock: boolean; cost?: number }
-interface Quote {
-  paid: number; prepaid: number; credit: number; pay_type: string; method: string; fee: number
-  code: string; fault: '' | 'customer' | 'store'; stock: boolean; waste?: number; lines: Goods[]; extras: boolean; extra?: number
-}
 type Fault = '' | 'customer' | 'store'
+// the plan of a close (app.FailClosePlan): kept_ok false, the close would
+// refuse what is kept; cost and cost_back only for who may see costs
+interface Plan {
+  fault: Fault; kept: number; kept_ok: boolean; give_back: number; credit_back: number; back: number
+  lines: { order_item_id: number; wasted: number; back: number; cost?: number }[]
+  wasted: number; put_back: number; bag_back: boolean; wastes: boolean; cost?: number; cost_back?: number
+}
+interface Quote {
+  paid: number; prepaid: number; credit: number; pay_type: string; method: string; fee: number; keep_fee: number
+  code: string; fault: Fault; stock: boolean; waste?: number; lines: Goods[]; extras: boolean; extra?: number; plan: Plan
+}
 
 const props = defineProps<{ order: Order }>()
 const emit = defineEmits<{ close: []; done: [] }>()
@@ -44,19 +55,53 @@ const fault = ref<Fault>('')
 const keptText = ref('0')
 
 const text = (v: number) => (v / 100).toFixed(2)
+// what came back (§3.1): each line wasted unless some of it is put back
+const back = reactive<Record<number, number>>({})
+const putOf = (l: Goods) => back[l.order_item_id] ?? 0
+function step(l: Goods, d: number) { back[l.order_item_id] = Math.min(l.qty, Math.max(0, putOf(l) + d)) }
+
+// what is typed to keep: a well-formed amount or nothing the server is asked
+// about; on the store's side nothing is kept (SB3)
+const keptTyped = computed(() => /^\d*(\.\d{0,2})?$/.test(keptText.value.trim()))
+const kept = computed(() => fault.value === 'customer' && keptTyped.value ? toMinor(keptText.value.trim() || '0') : 0)
+// what is picked now, as the server is asked for its plan
+const pick = computed(() => {
+  const b = Object.entries(back).filter(([, n]) => n > 0).map(([id, n]) => `${id}:${n}`).sort().join(',')
+  return `fault=${fault.value}&kept=${kept.value}` + (b ? `&back=${b}` : '')
+})
+// the pick the plan shown answers: the numbers are of what is picked now
+// only when the two are the same
+const planned = ref('')
+const fresh = computed(() => !!q.value && planned.value === pick.value)
+let asked = 0
 async function load(first: boolean) {
+  const n = ++asked, p = first ? '' : pick.value
   try {
-    const x = await get<Quote>(`/merchant/orders/${props.order.id}/close-failed`)
+    const x = await get<Quote>(`/merchant/orders/${props.order.id}/close-failed` + (p ? '?' + p : ''))
+    if (n !== asked) return
     q.value = x
     if (first) {
       // the rider's reason, and whose side it makes it (§4.4: 默认带骑手报的原因)
       code.value = CODES.includes(x.code) ? x.code : ''
       fault.value = x.fault || faultOf(code.value)
     }
-    if (kept.value > x.paid) keptText.value = text(x.paid)
-  } catch (e) { error.value = (e as Error).message }
+    // the plan that came is of what was asked: on opening, of nothing kept
+    // and nothing back on the side the rider's reason makes it
+    planned.value = first ? `fault=${x.plan.fault}&kept=0` : p
+    // picked on meanwhile: asked again, so the plan is never left behind
+    if (planned.value !== pick.value) void load(false)
+  } catch (e) { if (n === asked) error.value = (e as Error).message }
 }
 onMounted(() => void load(true))
+// a change of what is picked: the plan is asked again, a moment after the
+// last key
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(pick, () => {
+  clearTimeout(timer)
+  if (!q.value || planned.value === pick.value) return
+  timer = setTimeout(() => void load(false), 200)
+})
+onBeforeUnmount(() => clearTimeout(timer))
 
 function pickCode(c: string) {
   code.value = c
@@ -68,50 +113,30 @@ function pickFault(f: Fault) {
 }
 
 const paid = computed(() => q.value?.paid ?? 0)
-// on the store's side nothing is kept (SB3)
-const kept = computed(() => fault.value === 'customer' ? toMinor(keptText.value.trim() || '0') : 0)
-const keptOk = computed(() => /^\d*(\.\d{0,2})?$/.test(keptText.value.trim()) && kept.value >= 0 && kept.value <= paid.value)
-// what is kept comes out of what was paid ahead first, then the balance (SB3)
-const keptAhead = computed(() => Math.min(kept.value, q.value?.prepaid ?? 0))
-const keptCredit = computed(() => kept.value - keptAhead.value)
-const giveBack = computed(() => Math.max(0, (q.value?.prepaid ?? 0) - keptAhead.value))
-const creditBack = computed(() => Math.max(0, (q.value?.credit ?? 0) - keptCredit.value))
+const plan = computed(() => q.value?.plan)
+// more than was paid cannot be kept: the server says so (kept_ok), and what
+// is not an amount is not asked at all
+const keptOk = computed(() => keptTyped.value && (!fresh.value || !!plan.value?.kept_ok))
 const how = computed(() => q.value ? methodText(q.value.pay_type, q.value.method) : '')
-const fee = computed(() => Math.min(q.value?.fee ?? 0, paid.value))
 const presets = computed(() => [
   { k: 'all_back', v: 0 },
-  ...(fee.value > 0 && fee.value < paid.value ? [{ k: 'keep_fee', v: fee.value }] : []),
+  ...(q.value?.keep_fee ? [{ k: 'keep_fee', v: q.value.keep_fee }] : []),
   { k: 'keep_all', v: paid.value },
 ])
 
-// what came back (§3.1): each line wasted unless some of it is put back
-const back = reactive<Record<number, number>>({})
 const photos = ref<number[]>([])
 const shooting = ref(false)
 const goods = computed(() => q.value?.lines ?? [])
 const stockLines = computed(() => goods.value.filter(l => l.stock))
 const costs = computed(() => q.value?.extra != null)
-const putOf = (l: Goods) => back[l.order_item_id] ?? 0
-function step(l: Goods, d: number) { back[l.order_item_id] = Math.min(l.qty, Math.max(0, putOf(l) + d)) }
-// what goes back is worth its share of what the line took (KC4)
-const backCost = (l: Goods) => l.qty ? Math.round((l.cost ?? 0) * putOf(l) / l.qty) : 0
-// the bag goes with the goods: back only when every line of stock comes back whole (SB-S9)
-const allBack = computed(() => stockLines.value.length > 0 && stockLines.value.every(l => putOf(l) === l.qty))
-const sum = computed(() => {
-  const extra = q.value?.extra ?? 0
-  let n = 0, nBack = 0, cost = allBack.value ? 0 : extra, costBack = allBack.value ? extra : 0
-  for (const l of stockLines.value) {
-    n += l.qty - putOf(l); nBack += putOf(l)
-    cost += (l.cost ?? 0) - backCost(l); costBack += backCost(l)
-  }
-  return { n, nBack, cost, costBack }
-})
-const wastes = computed(() => sum.value.n > 0 || (!!q.value?.extras && !allBack.value))
+// what the waste of a line takes, as the server's plan has it
+const wasteCost = (l: Goods) => plan.value?.lines.find(x => x.order_item_id === l.order_item_id)?.cost ?? 0
+const wastes = computed(() => !!plan.value?.wastes)
 const photoBase = computed(() => `/merchant/branches/${props.order.branch_id}`)
 const canPhoto = can('inventory.daily', 'inventory.manage')
 
-const ready = computed(() => !!q.value && !!code.value && (code.value !== 'other' || !!words.value.trim()) && !!fault.value && keptOk.value
-  && !shooting.value)
+const ready = computed(() => !!q.value && fresh.value && !!code.value && (code.value !== 'other' || !!words.value.trim()) && !!fault.value
+  && keptOk.value && !shooting.value)
 
 async function go() {
   if (!ready.value || busy.value || !q.value) return
@@ -120,7 +145,7 @@ async function go() {
   try {
     await post(`/merchant/orders/${props.order.id}/close-failed`, {
       expected_version: props.order.version, code: code.value, reason: code.value === 'other' ? words.value.trim() : '',
-      fault: fault.value, kept: kept.value, expect_paid: q.value.paid,
+      fault: fault.value, kept: q.value.plan.kept, expect_paid: q.value.paid,
       back: stockLines.value.filter(l => putOf(l) > 0).map(l => ({ order_item_id: l.order_item_id, put_back: putOf(l) })),
       photo_ids: wastes.value ? photos.value : [],
     })
@@ -189,13 +214,13 @@ async function go() {
               <input v-model="keptText" inputmode="decimal" class="fc-amount" :class="{ bad: !keptOk }" data-testid="fc-kept" />
               <span class="fc-muted" :class="{ bad: !keptOk }">{{ t(keptOk ? 'sb.cl.kept_hint' : 'sb.cl.kept_bad', { s: m(paid) }) }}</span>
             </label>
-            <div class="fc-boxes">
-              <div class="fc-box"><span>{{ t('sb.cl.takings') }}</span><b data-testid="fc-takings">{{ m(kept) }}</b></div>
+            <div v-if="plan?.kept_ok" class="fc-boxes" :class="{ stale: !fresh }" :aria-busy="!fresh">
+              <div class="fc-box"><span>{{ t('sb.cl.takings') }}</span><b data-testid="fc-takings">{{ m(plan.kept) }}</b></div>
               <div class="fc-box back"><span>{{ t('sb.cl.give_back') }}</span>
-                <b data-testid="fc-give-back">{{ m(giveBack + creditBack) }}</b>
-                <small v-if="giveBack"><template v-if="creditBack">{{ m(giveBack) }} · </template>{{ t('sb.cl.give_how', { how }) }}</small>
-                <small v-if="creditBack" data-testid="fc-credit-back">{{ t('sb.cl.credit_back', { s: m(creditBack) }) }}</small>
-                <small v-if="!giveBack && !creditBack">{{ t('sb.cl.nothing_back') }}</small>
+                <b data-testid="fc-give-back">{{ m(plan.back) }}</b>
+                <small v-if="plan.give_back"><template v-if="plan.credit_back">{{ m(plan.give_back) }} · </template>{{ t('sb.cl.give_how', { how }) }}</small>
+                <small v-if="plan.credit_back" data-testid="fc-credit-back">{{ t('sb.cl.credit_back', { s: m(plan.credit_back) }) }}</small>
+                <small v-if="!plan.back">{{ t('sb.cl.nothing_back') }}</small>
               </div>
             </div>
           </template>
@@ -217,15 +242,15 @@ async function go() {
               <b data-testid="fc-good-back">{{ putOf(l) }}</b>
               <button type="button" :disabled="putOf(l) >= l.qty" :aria-label="t('sb.cl.more', { name: l.name })" data-testid="fc-more" @click="step(l, 1)">＋</button>
             </span></span>
-            <span v-if="costs" class="r fc-num">{{ m((l.cost ?? 0) - backCost(l)) }}</span>
+            <span v-if="costs" class="r fc-num" :class="{ stale: !fresh }">{{ m(wasteCost(l)) }}</span>
           </template>
           <span v-else class="fc-muted fc-nostock">{{ t('sb.cl.no_stock') }}</span>
         </div>
-        <p v-if="q.extras && !allBack" class="fc-muted fc-extra">{{ t(costs ? 'sb.cl.extra' : 'sb.cl.extra_any', { s: m(q.extra ?? 0) }) }}</p>
-        <div class="fc-row fc-gsum" data-testid="fc-goods-sum">
-          <span v-if="wastes">{{ t('sb.cl.sum', { n: sum.n }) }}<template v-if="costs"> · {{ t('sb.cl.sum_cost') }} <b class="fc-num">{{ m(sum.cost) }}</b></template></span>
+        <p v-if="q.extras && !q.plan.bag_back" class="fc-muted fc-extra">{{ t(costs ? 'sb.cl.extra' : 'sb.cl.extra_any', { s: m(q.extra ?? 0) }) }}</p>
+        <div class="fc-row fc-gsum" :class="{ stale: !fresh }" :aria-busy="!fresh" data-testid="fc-goods-sum">
+          <span v-if="wastes">{{ t('sb.cl.sum', { n: q.plan.wasted }) }}<template v-if="costs"> · {{ t('sb.cl.sum_cost') }} <b class="fc-num">{{ m(q.plan.cost ?? 0) }}</b></template></span>
           <span v-else>{{ t('sb.cl.all_put') }}</span>
-          <span v-if="sum.nBack" class="fc-muted">· {{ t('sb.cl.sum_back', { n: sum.nBack }) }}<template v-if="costs"> {{ m(sum.costBack) }}</template></span>
+          <span v-if="q.plan.put_back" class="fc-muted">· {{ t('sb.cl.sum_back', { n: q.plan.put_back }) }}<template v-if="costs"> {{ m(q.plan.cost_back ?? 0) }}</template></span>
         </div>
         <StockPhotos v-if="canPhoto && wastes" v-model="photos" :base="photoBase" :max="3" :label="t('sb.cl.photos')"
           @busy="shooting = $event" @error="error = $event" />
@@ -304,6 +329,8 @@ async function go() {
 .fc-step button:disabled { opacity: .35; cursor: default; }
 .fc-step b { min-width: 26px; text-align: center; }
 .fc-num { font-variant-numeric: tabular-nums; }
+/* the server is being asked again: what is shown is of what was picked before */
+.stale { opacity: .45; }
 .fc-extra { margin: 6px 0 0; }
 .fc-gsum { margin: 10px 0 8px; justify-content: flex-end; font-size: 14px; }
 .fc-goods :deep(.field) { display: grid; gap: 6px; }

@@ -21,3 +21,15 @@ test('the way of paying starts on one the store takes', () => {
   // a store that takes nothing: left as it is, the server says why
   assert.equal(allowedPay({ cash: false, card: false, channels: [] }, cash), cash)
 })
+
+test('a parcel paid when it is picked up stays so chosen', () => {
+  // review 21f1e0c F01-1: 到付 jumped back to cash (or card, or online), and the press wrote the parcel paid
+  const cod = { type: 'cod', channel_id: 0, note: '' }
+  assert.equal(allowedPay({ cash: true, card: true, channels: [{ id: 7 }] }, cod), cod)
+  assert.equal(allowedPay({ cash: true, channels: [] }, cod), cod)
+  assert.equal(allowedPay({ cash: false, card: true, channels: [] }, cod), cod)
+  assert.equal(allowedPay({ cash: false, card: false, channels: [{ id: 7 }] }, cod), cod)
+  assert.equal(allowedPay(null, cod), cod)
+  // and back from it to a way the store does not take: the first it does
+  assert.deepEqual(allowedPay({ cash: false, card: true, channels: [] }, { type: 'cash', channel_id: 0, note: '' }), { type: 'card', channel_id: 0, note: '' })
+})

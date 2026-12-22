@@ -337,9 +337,12 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 				others = append(others, *p)
 				continue
 			}
-			// still offered, whatever its terms are now (its own decide the threshold)
-			w := p.why(pol.at, b.location(), m.promo(), sub)
-			offered = w == "" || w == "below_threshold"
+			// still offered, whatever its terms are now (its own decide
+			// the threshold): asked at an amount its threshold of now
+			// lets through, so that a quota used up is not hidden behind
+			// a threshold the store raised since (review 21f1e0c B01-8:
+			// the bill kept it and could never be paid)
+			offered = p.why(pol.at, b.location(), m.promo(), max(sub, p.Threshold)) == ""
 		}
 		promos = others
 		if pol.live && cur != nil && !offered {

@@ -319,16 +319,18 @@ func setLocalOptionPrices(ctx context.Context, tx pgx.Tx, branchID, itemID int64
 			// back to the head office's price: a line that only held the
 			// store's own price goes, or the head office would show the good
 			// as waiting to be handed down; one with the good's own head office
-			// price stays (review 5b80f72 B09-7)
+			// price stays (review 5b80f72 B09-7). The line itself says which
+			// it is: the head office's price in it is the template's. The
+			// head office's draft does not: a price of the good's own taken
+			// out of the draft and not handed down yet is still the store's
+			// (LS9; review 21f1e0c B09+B10+B11+B12a-3)
 			if _, err := tx.Exec(ctx, `UPDATE menu_item_option_overrides SET local_price=NULL, price=hq_price
 				WHERE item_id=$1 AND template_item_id=$2`, itemID, o.ChoiceID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `DELETE FROM menu_item_option_overrides v USING option_template_items x, menu_items i
-				WHERE v.item_id=$1 AND v.template_item_id=$2 AND x.id = v.template_item_id AND i.id = v.item_id
-				  AND NOT EXISTS (SELECT 1 FROM hq_items h, jsonb_array_elements(h.option_prices) e
-				    WHERE h.id = i.hq_item_id AND (e->>'template_item_id')::bigint = x.hq_item_id AND jsonb_typeof(e->'price') = 'number')`,
-				itemID, o.ChoiceID); err != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM menu_item_option_overrides v USING option_template_items x
+				WHERE v.item_id=$1 AND v.template_item_id=$2 AND x.id = v.template_item_id
+				  AND COALESCE(v.hq_price, x.price) = x.price`, itemID, o.ChoiceID); err != nil {
 				return err
 			}
 		case row:

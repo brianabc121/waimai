@@ -1308,11 +1308,20 @@ const paySel = computed({
   get: () => creditOn.value ? -1 : payChannel.value,
   set: (v: number) => { useBal.value = v === -1; payChannel.value = v === -1 ? 0 : v },
 })
-// what the balance pays as the order is placed, and what is left to collect
-const creditUse = computed(() => creditOn.value && total.value != null
-  ? Math.min(bal.value!.balance, total.value, code.how === 'auto' && bal.value!.auto_cap ? bal.value!.auto_cap : Infinity) : 0)
-const creditNow = computed(() => code.how === 'code' && code.later ? 0 : creditUse.value)
-const collect = computed(() => total.value != null ? total.value - creditNow.value : null)
+// How the balance the desk looked up is to pay, as the quote is asked: the
+// quote answers what it pays and what is left to collect (desk), and this
+// page shows those numbers and works out none (PRICING_CHECK §5 point 6;
+// review 21f1e0c F02-16: it subtracted on its own, and "the rider collects"
+// was not the cash the rider takes where cash is rounded).
+const creditPlan = computed(() => creditOn.value && bal.value
+  ? { how: code.how === 'auto' ? 'auto' : code.how === 'code' && code.later ? 'later' : 'now', balance: bal.value.balance, cap: bal.value.auto_cap ?? 0 }
+  : null)
+const desk = computed(() => quote.value?.desk ?? null)
+// what the balance pays as the order is placed; what it is to pay once the code comes (余额待确认)
+const creditNow = computed(() => creditOn.value ? desk.value?.credit_pays ?? 0 : 0)
+const creditWanted = computed(() => creditOn.value ? desk.value?.credit_wanted ?? 0 : 0)
+// what is left to collect: a rider takes cash, to the smallest unit of the country's money
+const collect = computed(() => desk.value ? service.value === 'delivery' ? desk.value.cash_collect : desk.value.collect : null)
 async function sendCode() {
   code.error = ''; code.sending = true
   try {
@@ -1325,11 +1334,11 @@ async function sendCode() {
 // what placing the order says of the balance, or null when the code is missing
 function creditBody(): Record<string, unknown> | null {
   if (!creditOn.value) return {}
-  if (code.how === 'auto') return { credit: { auto: true }, credit_expected: creditUse.value }
-  if (code.how === 'pay') return /^\d{6}$/.test(code.pay) ? { credit: { pay_code: code.pay }, credit_expected: creditUse.value } : null
+  if (code.how === 'auto') return { credit: { auto: true }, credit_expected: creditNow.value }
+  if (code.how === 'pay') return /^\d{6}$/.test(code.pay) ? { credit: { pay_code: code.pay }, credit_expected: creditNow.value } : null
   if (code.later) return { credit_later: true, credit: code.id ? { id: code.id } : null }
   if (!code.id || !/^\d{6}$/.test(code.digits)) return null
-  return { credit: { id: code.id, code: code.digits }, credit_expected: creditUse.value }
+  return { credit: { id: code.id, code: code.digits }, credit_expected: creditNow.value }
 }
 function openAdjust() {
   if (showIncompleteLine()) return
@@ -1361,7 +1370,7 @@ const adjLabel = computed(() => {
 let quoteTimer = 0, quoteSeq = 0
 // what the amounts on screen were worked out for: placing checks against a
 // quote of what is on screen now, never one for an earlier cart (J8)
-const quoteInputs = () => JSON.stringify([brandPick.value, orderBody().items, service.value, zoneId.value, f.lat, f.lng, feeOverride.value, when.value, phoneE164.value, roundTags.value, adjust.value, force.value])
+const quoteInputs = () => JSON.stringify([brandPick.value, orderBody().items, service.value, zoneId.value, f.lat, f.lng, feeOverride.value, when.value, phoneE164.value, roundTags.value, adjust.value, force.value, payChannel.value, creditPlan.value])
 let quotedFor = ''
 watch(quoteInputs, () => {
   clearTimeout(quoteTimer)
@@ -1373,7 +1382,7 @@ async function requote() {
   if (!lines.value.length || incompleteLine.value) { quote.value = null; aq.value = null; quoteError.value = ''; return }
   if (appendId) return requoteAddon(seq, key)
   try {
-    const q = await post<Quote>(`${base}/staff-quotes`, orderBody())
+    const q = await post<Quote>(`${base}/staff-quotes`, { ...orderBody(), credit_plan: creditPlan.value })
     if (seq === quoteSeq && key === quoteInputs()) { quote.value = q; quoteError.value = ''; quotedFor = key }
   } catch (e) {
     if (seq !== quoteSeq || key !== quoteInputs()) return
@@ -1457,11 +1466,12 @@ const feeText = computed(() => {
 const summaryOffers = computed(() => {
   const q = currentQuote.value
   const deliveryDiscount = deliveryQuote.value?.delivery_discount ?? 0
-  const otherDiscount = (q?.totals.discount ?? 0) - deliveryDiscount
+  // the promotion's two parts as the quote gives them (desk): none worked out here
+  const otherDiscount = q?.desk?.other_discount ?? 0
   const originalFee = deliveryQuote.value?.totals.delivery_fee ?? 0
   return [
     { key: 'fee', label: t('vo.delivery_fee'), original: deliveryDiscount ? m(originalFee) : '',
-      value: deliveryDiscount ? m(originalFee - deliveryDiscount) : feeText.value,
+      value: deliveryDiscount ? m(deliveryQuote.value?.desk?.fee_due ?? 0) : feeText.value,
       discounted: !!deliveryDiscount, name: deliveryDiscount ? appliedPromoName.value : '' },
     { key: 'discount', label: t('vo.discount'), original: '',
       value: otherDiscount ? '−' + m(otherDiscount) : '—', discounted: !!otherDiscount,
@@ -1675,7 +1685,7 @@ const askLines = computed(() => {
   const rest = t(delivery ? 'ck.cod' : 'ck.pay_store')
   const pay = ch ? `${t('ck.paid_online')} · ${channelName(ch)}`
     : creditNow.value > 0 ? [`${t('bf.balance')} −${m(creditNow.value)}`, collect.value ? `${t(delivery ? 'bf.mo.rider' : 'bf.mo.counter')} ${m(collect.value)}` : ''].filter(Boolean).join('，')
-      : creditOn.value && code.later && creditUse.value ? `${t('bf.pending', { s: m(creditUse.value) })}，${rest}`
+      : creditWanted.value ? `${t('bf.pending', { s: m(creditWanted.value) })}，${rest}`
         : rest
   const tz = store.value?.branch.timezone
   return [
@@ -1988,8 +1998,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <div data-testid="mo-sum-credit"><dt>{{ t('bf.balance') }}</dt><dd class="summary-discount">−{{ m(creditNow) }}</dd></div>
                 <div data-testid="mo-sum-collect"><dt>{{ t(service === 'delivery' ? 'bf.mo.rider' : 'bf.mo.counter') }}</dt><dd>{{ m(collect ?? 0) }}</dd></div>
               </template>
-              <div v-else-if="creditOn && code.how === 'code' && code.later && creditUse" data-testid="mo-sum-pending"><dt>{{ t('bf.pending', { s: '' }) }}</dt>
-                <dd>{{ m(creditUse) }}</dd></div>
+              <div v-else-if="creditWanted" data-testid="mo-sum-pending"><dt>{{ t('bf.pending', { s: '' }) }}</dt>
+                <dd>{{ m(creditWanted) }}</dd></div>
             </dl>
             <dl class="summary-total">
               <dt>{{ t('vo.total') }}</dt>

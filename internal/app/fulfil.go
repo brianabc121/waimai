@@ -687,6 +687,10 @@ func (a *App) RiderArrive(ctx context.Context, taskID, riderID int64) (*Order, e
 		if err := audit(ctx, tx, o.BranchID, o.ID, Actor{Type: "rider", ID: riderID}, "delivery.arrived", nil); err != nil {
 			return err
 		}
+		// at the door after a breakdown: nobody comes for it any more
+		if err := a.swapLeftTx(ctx, tx, o.ID, riderID, Actor{Type: "rider", ID: riderID}); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 	})
 }
@@ -887,6 +891,11 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		detail["courier"] = true
 	}
 	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.delivered", detail); err != nil {
+		return err
+	}
+	// brought to the door by a rider who had broken down: nobody comes
+	// for it any more
+	if err := a.swapLeftTx(ctx, tx, o.ID, riderID, actor); err != nil {
 		return err
 	}
 	var riders []int64
@@ -1124,7 +1133,7 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		}
 		// the change of this delivery (PS8): the one who failed hands theirs
 		// in with what they hold; the same rider keeps it
-		if err := giveChangeTx(ctx, tx, o, riderID, nil, nil, actor); err != nil {
+		if _, err := giveChangeTx(ctx, tx, o, riderID, nil, nil, actor); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.redeliver",

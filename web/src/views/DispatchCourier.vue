@@ -57,6 +57,9 @@ async function copy() {
   try { await navigator.clipboard.writeText(forCourier(order.value)); copied.value = true } catch { copied.value = false }
 }
 
+// while the request is on its way the sheet stays, to say what came of it
+// (review 21f1e0c F14-7)
+function shut() { if (!busy.value) emit('close') }
 async function send() {
   const o = order.value
   if (!o || busy.value) return
@@ -79,7 +82,7 @@ async function send() {
 </script>
 
 <template>
-  <div class="d-mask" @click.self="emit('close')">
+  <div class="d-mask" @click.self="shut">
     <div class="d-dlg cr" data-testid="dp-courier-sheet">
       <h3>{{ order ? t('dsp.cr.title', { no: order.public_no }) : t('dsp.cr.btn') }}</h3>
       <div v-if="error" class="banner bad" data-testid="dp-courier-error">{{ error }}</div>
@@ -114,7 +117,7 @@ async function send() {
 
       <div class="row">
         <template v-if="order">
-          <button type="button" class="btn" @click="emit('close')">{{ t('dsp.cancel') }}</button>
+          <button type="button" class="btn" :disabled="busy" data-testid="dp-courier-cancel" @click="shut">{{ t('dsp.cancel') }}</button>
           <button type="button" class="btn primary" :disabled="!ready || busy" data-testid="dp-courier-go" @click="send">{{ t('dsp.cr.go') }}</button>
         </template>
         <button v-else type="button" class="btn" data-testid="dp-courier-close" @click="emit('close')">{{ t('dsp.close') }}</button>

@@ -464,6 +464,71 @@ type StaffOrderInput struct {
 	// CreditLater places it with the balance to pay once the customer reads
 	// out the code (余额待确认); Credit then names the code sent, if any.
 	CreditLater bool `json:"credit_later"`
+	// CreditPlan, on a quote only: how the balance the staff looked up is
+	// to pay, so the quote says what it pays and what is left to collect
+	// (Quote.Desk).
+	CreditPlan *CreditPlan `json:"credit_plan"`
+}
+
+// CreditPlan is how the staff mean a customer's store balance to pay an
+// order they are about to place: How is "now" (a texted code or a pay code),
+// "auto" (the customer's standing yes, up to Cap an order) or "later"
+// (余额待确认); Balance and Cap are what the desk's look showed (DeskBalance:
+// every look is in the audit log, so a quote does not look again).
+type CreditPlan struct {
+	How     string `json:"how"`
+	Balance int64  `json:"balance"`
+	Cap     int64  `json:"cap"`
+}
+
+// DeskMoney is how a staff order about to be placed is paid, as the desk
+// shows it and prints it for the customer: the page shows these numbers and
+// works out none itself (PRICING_CHECK §5 point 6; review 21f1e0c F02-16:
+// the page subtracted on its own, and "the rider collects ₱145.50" was not
+// the ₱145.00 the rider takes where cash is rounded).
+type DeskMoney struct {
+	// CreditPays is what the balance pays as the order is placed;
+	// CreditWanted what it is to pay once the customer's code comes (余额待确认)
+	CreditPays   int64 `json:"credit_pays"`
+	CreditWanted int64 `json:"credit_wanted"`
+	// Collect is what is left to take, 0 for an order paid ahead; CashCollect
+	// is it in cash, to the smallest unit of the country's money (LQ4): what
+	// a rider takes at the door
+	Collect     int64 `json:"collect"`
+	CashCollect int64 `json:"cash_collect"`
+	// the promotion's two parts as the desk's summary shows them: FeeDue is
+	// the delivery fee less what the promotion takes off it, OtherDiscount
+	// the rest of Totals.Discount
+	FeeDue        int64 `json:"fee_due"`
+	OtherDiscount int64 `json:"other_discount"`
+}
+
+// deskMoney works out DeskMoney for a quote of total.
+func deskMoney(ctx context.Context, q Querier, branchID int64, quote *Quote, in StaffOrderInput) (*DeskMoney, error) {
+	total := quote.Totals.Total
+	d := &DeskMoney{FeeDue: quote.Totals.DeliveryFee - quote.DeliveryDiscount, OtherDiscount: quote.Totals.Discount - quote.DeliveryDiscount}
+	if in.Pay != nil {
+		return d, nil
+	}
+	if p := in.CreditPlan; p != nil {
+		switch p.How {
+		case "now":
+			d.CreditPays = pricing.DeskCredit(total, p.Balance, 0)
+		case "auto":
+			d.CreditPays = pricing.DeskCredit(total, p.Balance, p.Cap)
+		case "later":
+			d.CreditWanted = pricing.DeskCredit(total, p.Balance, 0)
+		default:
+			return nil, ErrValidation("credit_plan.how is now, auto or later")
+		}
+	}
+	d.Collect = total - d.CreditPays
+	unit, mode, err := branchCashRule(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	d.CashCollect = d.Collect - pricing.CashRound(d.Collect, unit, mode)
+	return d, nil
 }
 
 // HasAdjust says whether the order comes with a discount at checkout.
@@ -557,6 +622,9 @@ func (a *App) StaffQuote(ctx context.Context, branchID int64, in StaffOrderInput
 		return nil, err
 	}
 	q.DeliveryDiscount = q.pr.Result.Totals.DeliveryDiscount
+	if q.Desk, err = deskMoney(ctx, a.DB, branchID, q, in); err != nil {
+		return nil, err
+	}
 	return q, nil
 }
 

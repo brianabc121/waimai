@@ -897,8 +897,14 @@ func lineQuote(l *ParcelLine, box pricing.Box) (LineQuote, bool) {
 // StoreQuote is a store's lines priced for a parcel the customer describes
 // on its page (店铺页“自己填重量尺寸”).
 type StoreQuote struct {
-	Assumed bool        `json:"assumed"`
-	Quotes  []LineQuote `json:"quotes"`
+	Assumed bool `json:"assumed"`
+	// Sized: the customer gave the three sides. Without them the box is
+	// priced as 1 cm a side (shipBox), which on a line by volume is only the
+	// line's least and no estimate of this parcel: the page shows that line's
+	// reference price and leaves it out of "cheapest" (review 21f1e0c
+	// F08+F09a+F09b-4: 20 kg with no size read "about ₱90, cheapest" by sea).
+	Sized  bool        `json:"sized"`
+	Quotes []LineQuote `json:"quotes"`
 }
 
 // QuoteParcelStore prices one box on each of the store's open lines, the
@@ -917,7 +923,7 @@ func (a *App) QuoteParcelStore(ctx context.Context, slug, try string, weightG, l
 	if err != nil {
 		return nil, err
 	}
-	out := &StoreQuote{Assumed: assumed, Quotes: []LineQuote{}}
+	out := &StoreQuote{Assumed: assumed, Sized: l > 0 && w > 0 && h > 0, Quotes: []LineQuote{}}
 	for _, ln := range lines {
 		if q, ok := lineQuote(ln, box); ok {
 			out.Quotes = append(out.Quotes, q)

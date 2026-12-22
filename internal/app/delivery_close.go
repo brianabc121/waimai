@@ -71,6 +71,41 @@ type FailCloseQuote struct {
 	Lines  []FailGoodsLine `json:"lines"`
 	Extras bool            `json:"extras"`
 	Extra  *int64          `json:"extra,omitempty"`
+	// KeepFee is the "keep the delivery fee" choice: the fee, when it is
+	// part of what was paid and not all of it (0: no such choice)
+	KeepFee int64 `json:"keep_fee"`
+	// Plan is what the close would do with what the staff picked
+	Plan FailClosePlan `json:"plan"`
+}
+
+// FailClosePlan is what a close would do with what the staff picked (whose
+// side, how much is kept, what goes back into stock), for the dialog to show
+// before they close. The page shows these numbers and works out none itself
+// (PRICING_CHECK §5 point 6; review 21f1e0c F17-16: the dialog split what is
+// kept and shared the cost of what goes back on its own, and a line of three
+// stock items showed ₱0.10 back where the waste wrote ₱0.09).
+type FailClosePlan struct {
+	Fault string `json:"fault"`
+	// Kept is what was asked; KeptOK false: the close would refuse it (below
+	// 0, more than was paid, or any on the store's side), and nothing of the
+	// money below is said
+	Kept   int64 `json:"kept"`
+	KeptOK bool  `json:"kept_ok"`
+	// GiveBack goes back the way it was paid (P6), CreditBack into the store
+	// balance (SB3); Back is the two
+	GiveBack   int64 `json:"give_back"`
+	CreditBack int64 `json:"credit_back"`
+	Back       int64 `json:"back"`
+	// the goods (SB5, KC4): portions wasted and put back, whether the bag
+	// goes back with them, whether a waste is written, and for who may see
+	// costs what the waste takes and what goes back
+	Lines    []FailPlanLine `json:"lines"`
+	Wasted   int            `json:"wasted"`
+	PutBack  int            `json:"put_back"`
+	BagBack  bool           `json:"bag_back"`
+	Wastes   bool           `json:"wastes"`
+	Cost     *int64         `json:"cost,omitempty"`
+	CostBack *int64         `json:"cost_back,omitempty"`
 }
 
 // failPaidSQL is what order o has taken in that a close may keep: paid in
@@ -78,8 +113,19 @@ type FailCloseQuote struct {
 // were added is no part of it) and from a store balance (SB3).
 const failPaidSQL = `CASE WHEN ` + prepaidSQL + ` THEN GREATEST(0, o.amount_received - o.topup_cash) ELSE 0 END, o.credit_paid`
 
-// FailCloseQuote is what the close dialog of a failed delivery shows.
+// FailCloseQuote is what the close dialog of a failed delivery shows, with
+// the plan of a close that keeps nothing and puts nothing back.
 func (a *App) FailCloseQuote(ctx context.Context, u *User, orderID int64) (*FailCloseQuote, error) {
+	return a.FailCloseQuoteFor(ctx, u, orderID, CloseFailInput{})
+}
+
+// FailCloseQuoteFor is the quote with the plan of the close the staff are
+// about to make: pick's fault (none: the rider's reason's), kept and back.
+func (a *App) FailCloseQuoteFor(ctx context.Context, u *User, orderID int64, pick CloseFailInput) (*FailCloseQuote, error) {
+	pick.Fault = strings.TrimSpace(pick.Fault)
+	if pick.Fault != "" && pick.Fault != "customer" && pick.Fault != "store" {
+		return nil, ErrValidation("say whose fault it was: the customer's or the store's")
+	}
 	var q FailCloseQuote
 	var branchID int64
 	var acceptance, fulfillment string
@@ -118,6 +164,22 @@ func (a *App) FailCloseQuote(ctx context.Context, u *User, orderID int64) (*Fail
 	if !q.Stock {
 		q.Extra = nil
 	}
+	if q.Fee > 0 && q.Fee < q.Paid {
+		q.KeepFee = q.Fee
+	}
+	// the plan: the split of what is kept as the close makes it (SB3)
+	p := FailClosePlan{Fault: pick.Fault, Kept: pick.Kept}
+	if p.Fault == "" {
+		p.Fault = q.Fault
+	}
+	if kp, kc, ok := pricing.FailKept(pick.Kept, q.Prepaid, q.Credit); ok && (pick.Kept == 0 || p.Fault == "customer") {
+		p.KeptOK, p.GiveBack, p.CreditBack = true, q.Prepaid-kp, q.Credit-kc
+		p.Back = p.GiveBack + p.CreditBack
+	}
+	if p.Lines, p.Wasted, p.PutBack, p.BagBack, p.Wastes, p.Cost, p.CostBack, err = failPlanGoods(ctx, a.DB, orderID, pick.Back, costs); err != nil {
+		return nil, err
+	}
+	q.Plan = p
 	return &q, nil
 }
 

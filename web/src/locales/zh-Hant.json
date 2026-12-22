@@ -18597,5 +18597,7 @@
 "rcp.watched_by":"{who} {t} 看過影片",
 "rcp.not_watched":"對方還沒看影片",
 "rcp.to_reacts":"看新回應",
-"ix.v_unheard":"對方還沒聽"
+"ix.v_unheard":"對方還沒聽",
+"rf.c.changed":"{name}該交回的零錢變了，現在是 {s}。請看一下再確認",
+"jj.l.why.left":"這單不用換騎手了"
 }

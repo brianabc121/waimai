@@ -18595,5 +18595,7 @@
  "rcp.watched_by":"{who} đã xem video {t}",
  "rcp.not_watched":"Đối phương chưa xem video",
  "rcp.to_reacts":"Xem bày tỏ cảm xúc mới",
- "ix.v_unheard":"Đối phương chưa nghe"
+ "ix.v_unheard":"Đối phương chưa nghe",
+ "rf.c.changed":"Tiền lẻ {name} phải nộp lại đã thay đổi, hiện là {s}. Hãy xem lại rồi xác nhận",
+ "jj.l.why.left":"đơn này không cần đổi tài xế nữa"
 }

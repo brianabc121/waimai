@@ -6,7 +6,7 @@
 // sticker. Tapping it opens every offer.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, showDeals, t, useCart, useDeals, useStore, type PageSection } from '@hm/theme'
-import { clock, storeSeconds, within } from '../clock'
+import { clock, running, storeSeconds, within } from '../clock'
 
 const props = defineProps<{ section: PageSection }>()
 const deals = useDeals()
@@ -22,10 +22,12 @@ let tick = 0
 onMounted(() => { tick = window.setInterval(() => { now.value = storeSeconds(store.value.timezone) }, 1000) })
 onBeforeUnmount(() => window.clearInterval(tick))
 const when = computed(() => {
-  const d = deal.value?.daily
-  if (!d) return ''
-  const w = within(d, now.value)
-  return w.inside ? t('night.left', { time: clock(w.left) }) : t('night.starts', { time: d.from })
+  const x = deal.value, d = x?.daily
+  if (!x || !d) return ''
+  // counted down only while it really runs, and no longer than to its end
+  const left = running(d, now.value, x.liveNow, x.endsAt ? (Date.parse(x.endsAt) - Date.now()) / 1000 : null)
+  if (left !== null) return t('night.left', { time: clock(left) })
+  return within(d, now.value).inside ? '' : t('night.starts', { time: d.from })
 })
 </script>
 

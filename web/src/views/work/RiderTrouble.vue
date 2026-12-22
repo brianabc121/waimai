@@ -94,7 +94,7 @@ async function fixed(ask: boolean) {
         <div class="small muted">{{ t('jj.r.give') }}</div>
         <div v-for="s in c.lines" :key="s.id" class="jj-bag" data-testid="rider-trouble-bag" :data-order="s.public_no">
           <b>{{ t('jj.r.bag', { no: s.public_no, b: s.bags, tail: s.tail ?? '' }) }}</b>
-          <span v-if="s.float_with && s.float" class="small" data-testid="rider-trouble-float">{{ t('jj.r.float', { s: money(s.float, currency) }) }}</span>
+          <span v-if="s.float_with && s.float" class="small" data-testid="rider-trouble-float">{{ t('jj.r.float', { s: money(s.float, s.currency || currency) }) }}</span>
         </div>
       </div>
     </template>

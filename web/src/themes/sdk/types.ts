@@ -61,7 +61,11 @@ export interface ThemeItem {
   details: string
   image: string
   photos: string[]
-  // from: the lowest price when there are choices
+  // the item's own price, before any choice is added: a choice that costs
+  // more adds to it in the options sheet and the cart (hasOptions says there
+  // are some), so write "from" beside it when you show it (review 21f1e0c
+  // F15-23: this said "the lowest price when there are choices", which a
+  // group every choice of which costs more is not)
   price: number
   soldOut: boolean
   // can be ordered now with the cart's service (not sold out, sold that way)

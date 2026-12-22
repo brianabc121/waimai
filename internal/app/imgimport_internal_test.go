@@ -42,13 +42,18 @@ func TestParseMenuPrice(t *testing.T) {
 		"Rp. 25.000":  2500000,
 		"25.000,-":    2500000,
 		"Rp 25.000.-": 2500000,
+		"95.":         9500,
+		"0.50":        50,
 	}
 	for text, want := range good {
 		if got, ok := parseMenuPrice(text); !ok || got != want {
 			t.Errorf("%q: got %d %v, want %d", text, got, ok, want)
 		}
 	}
-	for _, text := range []string{"", "时价", "95-120", "95/110", "95 110", "0", "0.00", "-5", "10,000,001", "1.2.3", "12,5,0", "abc", "9½", "3 for 100"} {
+	// a price that starts with its decimal point is asked for, not read as
+	// 100 times more (review 21f1e0c B09+B10+B11+B12a-2: ".50" was 50.00)
+	for _, text := range []string{"", "时价", "95-120", "95/110", "95 110", "0", "0.00", "-5", "10,000,001", "1.2.3", "12,5,0", "abc", "9½", "3 for 100",
+		".50", "$.75", "₱.50", "+.50", ",50", "RM .90", "P.5", ".200", ".5.0", "Rs.95"} {
 		if got, ok := parseMenuPrice(text); ok {
 			t.Errorf("%q: accepted as %d", text, got)
 		}
