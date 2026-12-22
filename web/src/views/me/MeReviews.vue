@@ -47,7 +47,7 @@ function removed() {
           <div class="small muted">{{ dateTime(r.created_at) }}</div></div>
         <div class="score"><ReviewStars :value="r.rating" :size="15" :gap="3" /><b v-if="starWord(r.rating)">{{ t(starWord(r.rating)) }}</b></div>
       </div>
-      <div v-if="reviewParts(r).length" class="rv-parts"><span v-for="p in reviewParts(r)" :key="p.key">{{ t(p.key) }}<b>{{ p.n }}</b></span></div>
+      <div v-if="reviewParts(r).length" class="rv-parts"><span v-for="p in reviewParts(r)" :key="p.key">{{ t(p.key) }} <b>{{ p.n }}</b></span></div>
       <p :class="{ quiet: !r.comment }">{{ r.comment || t('rv.no_text') }}</p>
       <div v-if="r.items.length" class="rv-chips"><span v-for="(it, i) in r.items" :key="i">{{ pick(it.name, it.name_en) }}</span></div>
       <div class="foot">

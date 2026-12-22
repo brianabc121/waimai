@@ -1,5 +1,10 @@
 // The words of writing and deleting a review (docs/STORE_REVIEW_DESIGN.md).
+// The names of the scores are the store page's (sf.taste …) and a shipment's
+// (jy.rv.speed …): they come along, so that "my reviews" and the order's
+// page have them without the store page.
 import { extend } from '../../i18n'
+import '../storeStrings'
+import '../parcel/parcelBrief'
 
 extend({
   'rv.w1': ['很差', 'Very poor'], 'rv.w2': ['较差', 'Poor'], 'rv.w3': ['一般', 'Okay'], 'rv.w4': ['满意', 'Good'], 'rv.w5': ['非常满意', 'Excellent'],

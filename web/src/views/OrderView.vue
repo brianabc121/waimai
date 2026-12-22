@@ -474,7 +474,7 @@ async function copyNo() {
           <section v-else-if="review?.review" class="od-card od-rate rvx" data-testid="review-done">
             <div class="od-line"><h2>{{ t('rv.mine') }}</h2><span class="muted small">{{ shortStamp(review.review.created_at, order.timezone) }}</span></div>
             <div class="od-rvstars"><ReviewStars :value="review.review.rating" :size="18" :gap="4" /><b v-if="starWord(review.review.rating)">{{ t(starWord(review.review.rating)) }}</b></div>
-            <div v-if="reviewParts_.length" class="rv-parts" data-testid="review-parts"><span v-for="p in reviewParts_" :key="p.key">{{ t(p.key) }}<b>{{ p.n }}</b></span></div>
+            <div v-if="reviewParts_.length" class="rv-parts" data-testid="review-parts"><span v-for="p in reviewParts_" :key="p.key">{{ t(p.key) }} <b>{{ p.n }}</b></span></div>
             <div v-for="p in (review.review.staff ?? []).filter(x => x.stars)" :key="p.id" class="od-line small"><span>{{ p.name }}</span><ReviewStars :value="p.stars" :size="14" /></div>
             <p v-if="review.review.comment" class="od-rvtext">{{ review.review.comment }}</p>
             <div class="od-line od-rvfoot">

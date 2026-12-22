@@ -24,7 +24,7 @@
 
 /* "味道 5 · 包装 4 · 配送 5" */
 .rv-parts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; color: var(--rv-muted); }
-.rv-parts b { color: var(--rv-ink); font-weight: 600; margin-inline-start: 3px; }
+.rv-parts b { color: var(--rv-ink); font-weight: 600; }
 /* the goods of the reviewed order */
 .rv-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .rv-chips span, .rv-chips button { border: 1px solid var(--rv-line); background: transparent; color: var(--rv-muted); border-radius: 6px; padding: 1px 7px; font-size: 12px; line-height: 20px;

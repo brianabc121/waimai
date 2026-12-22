@@ -142,8 +142,8 @@
 | 文档 | 讲什么 | 状态 | 落实的 PR | 要注意 |
 |---|---|---|---|---|
 | [MALL_DESIGN.md](MALL_DESIGN.md) | 外卖商城（网站首页，左上角定位、右上角消息、店铺列表） | **已落实** | #50 | 后来改过：PR #56 一度不显示送不到的店，PR #65 改成在可配送店后面列 50 公里内“暂不配送”的店；二手闲置、求职招聘入口从商城首页移到广场（PR #244）；“满 5 条评价才显示评分”改成按平台评分规则（新店默认 5.0，PR #611），见 [RATING_DESIGN.md](RATING_DESIGN.md) |
-| [RATING_DESIGN.md](RATING_DESIGN.md) | 商家评分规则（平台后台“商家评分”页：默认 5 星、按最近 2 个月的评价算、至少几条评价，所有显示店铺分的地方共用） | **已落实** | #611 | 默认分不写进给搜索引擎和 AI 看的内容；店铺模板 SDK 1.1.3 |
-| [STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md) | 顾客评价页优化和删除评价：写评价改成弹出面板、店铺页“评价”标签和“我的评价”换成深红米金并跟店铺模板配色；一单只能评一次、提交后不能修改；顾客可以删除自己的评价，删除不能恢复、这一单不能再评；删掉的评价不留文字，平台后台看被删差评数 | **只有方案** | 方案 #616 | 等 brian 回第 11 节 Q1–Q10。规则 PJ1–PJ11。不涉及金额和余额。落实时改 `<HmReviews>`（店铺模板 SDK），要过 `make theme-check`；店铺分仍按 [RATING_DESIGN.md](RATING_DESIGN.md) 的规则 |
+| [RATING_DESIGN.md](RATING_DESIGN.md) | 商家评分规则（平台后台“商家评分”页：默认 5 星、按最近 2 个月的评价算、至少几条评价，所有显示店铺分的地方共用） | **已落实** | #611 | 默认分不写进给搜索引擎和 AI 看的内容；店铺模板 SDK 1.1.3。后来加过：“商家评分”页多一列“顾客删除”和筛选“删除多的”（PR #PRNUM，见 [STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md) 第 4.6 节） |
+| [STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md) | 顾客评价页优化和删除评价：写评价改成弹出面板、店铺页“评价”标签和“我的评价”换成深红米金并跟店铺模板配色；一单只能评一次、提交后不能修改；顾客可以删除自己的评价，删除不能恢复、这一单不能再评；删掉的评价不留文字，平台后台看被删差评数 | **已落实** | 方案 #616，实现 #PRNUM | brian 选“全部按推荐落实”（Q1–Q10 全 A）。规则 PJ1–PJ11，迁移 00346。不涉及金额和余额。店铺模板 SDK 1.2.1，经典、夜宵 1.0.3；店铺分仍按 [RATING_DESIGN.md](RATING_DESIGN.md) 的规则。落实时和方案不一样的地方见第 12 节 |
 | [I18N_DESIGN.md](I18N_DESIGN.md) | 多语言（12 种语言、商品自动翻译、店铺信息三语、后台“语言适配”） | **已落实** | #71–#73、#75、#77、#78 | 后来改过：商家端看到的样子按 [I18N_SIMPLE_DESIGN.md](I18N_SIMPLE_DESIGN.md) 简化过；聊天翻译改成像微信一样长按点“翻译”才翻（PR #238） |
 | [I18N_SIMPLE_DESIGN.md](I18N_SIMPLE_DESIGN.md) | 商家端多语言简化（表单只留一种语言、每处一个“多语言”按钮） | **已落实** | #166、#167、#170、#171 |  |
 | [SEO_DESIGN.md](SEO_DESIGN.md) | SEO（首屏 HTML、一店一网址、语言前缀、城市页、结构化数据） | **已落实** | #223、#224、#227、#228、#230、#233 | 还没做：上线后要设 PUBLIC_BASE_URL、填 Search Console 验证码 |
@@ -226,7 +226,7 @@
 |---|---|---|---|---|
 | [MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md) | 商家自助开店（不用审批）、开店引导、新店期和平台巡检 | **已落实** | #186、#188、#191、#194 |  |
 | [ADMIN_DESIGN.md](ADMIN_DESIGN.md) | 平台管理员后台第一版（商户门店账号商品、Worker 和任务队列、API 监控） | **已落实** | #11–#14 | 后来改过：商家现在自己注册开店，不用平台审批，见 [MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)；后台后来加的页面（密钥设置、存储、模型接入、Token 用量、AI 搜索、开放平台等）见各自方案 |
-| [OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) | 开放接口（商家 API、外卖平台推单 API、Webhook、限流、平台监控、开发者页、沙箱站） | **已落实** | #436、#438–#441、#443、#446、#448、#450、#451、#453、#455、#467、#470–#472，审查修复 #474–#476 | 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭。后来改过：订单列表翻页游标改用时间加订单编号，没有内部 id（代码审查 4985cb9 D-4）；`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`、`CHECK_WAIT`），见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514）；Webhook 多一种 `order.rider_swapped`（配送途中换了骑手），见 [RIDER_SWAP_DESIGN.md](RIDER_SWAP_DESIGN.md) 第 13.2 节（PR #598）；代码审查 21f1e0c 第 3 批（PR #613）：密钥查不了余额；碰不到任何门店的密钥和 Webhook 地址每位店主都看得到、只能作废或删除；迁移 00344 重填老密钥按谁的店算；见方案第 14.1 节；代码审查 21f1e0c 第 4 批（PR #615）：Webhook 我们自己这边出的错不算地址的一次失败（等一分钟再发），只有密钥解不开才算 |
+| [OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) | 开放接口（商家 API、外卖平台推单 API、Webhook、限流、平台监控、开发者页、沙箱站） | **已落实** | #436、#438–#441、#443、#446、#448、#450、#451、#453、#455、#467、#470–#472，审查修复 #474–#476 | 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭。后来改过：订单列表翻页游标改用时间加订单编号，没有内部 id（代码审查 4985cb9 D-4）；`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`、`CHECK_WAIT`），见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514）；Webhook 多一种 `order.rider_swapped`（配送途中换了骑手），见 [RIDER_SWAP_DESIGN.md](RIDER_SWAP_DESIGN.md) 第 13.2 节（PR #598）；代码审查 21f1e0c 第 3 批（PR #613）：密钥查不了余额；碰不到任何门店的密钥和 Webhook 地址每位店主都看得到、只能作废或删除；迁移 00344 重填老密钥按谁的店算；见方案第 14.1 节；代码审查 21f1e0c 第 4 批（PR #615）：Webhook 我们自己这边出的错不算地址的一次失败（等一分钟再发），只有密钥解不开才算；Webhook 多一个事件 `review.deleted`（顾客删了自己的评价，PR #PRNUM） |
 
 ## 十三、存储、模型和安全
 

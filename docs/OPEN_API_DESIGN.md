@@ -8,6 +8,7 @@
 > - 出发前核对订单号（2026-12-18）：门店开着这项时，`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（袋子上小票的订单编号后 3 位）；错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`（422）、`CHECK_WAIT`（429），不说是哪一单的袋子。见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514）
 > - 代码审查 21f1e0c 第 3 批（2026-12-22，PR #613）：密钥查不了顾客余额和桌上客人的余额（403 `KEY_NOT_ALLOWED`）；设“全部门店”的人不再是任何一家店的店主以后，这把密钥或 Webhook 地址每位店主都看得到（标着“碰不到任何门店”），只能作废或删除；迁移 00344 把老密钥“按谁的店算”重填成最后一次改范围的人，见第 14.1 节“审查 21f1e0c 第 3 批”
 > - 代码审查 21f1e0c 第 4 批（2026-12-22，PR #615）：往 Webhook 地址和合作方回调发消息时，我们自己这边出的错（库慢、消息拼不出、请求被取消）不算地址的一次失败：被取消的原样放回，其余等一分钟再发，不记尝试、不动地址“出问题”的状态；只有密钥解不开才记一次失败。事件列表的 `since` 按 64 位整数认（原来超过 2^31 回 500）。见第 6.8 节
+> - 顾客能删除自己的评价（2026-12-23，PR #PRNUM，[STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md)）：Webhook 多一个事件 `review.deleted`，内容只有 `{id, order_id, brand_id, deleted_at}`；评价不能修改，没有 `review.updated`。
 
 - v0.1（2026-12-15）：调研、现状、方案、12 张效果图、24 个问题（第 15 节）。**只有文档，不改代码**，等 brian 确认。
 - brian 2026-12-15 选“全部按推荐落实”（Q1–Q24 全 A），六批按顺序写。第一批拆三个 PR：上（底座和门店/商品/订单的读）、中（其余的读）、下（两边后台的页面）。落实时定下的细节记在第 14.1 节。
@@ -423,6 +424,7 @@ Content-Type: application/json
 | `member.created` / `member.updated` | 会员 |
 | `wallet.changed` | 顾客在本店的余额或储值变了（只给顾客号和变动，不给手机号；落实时改成顾客号，见 14.1“第四批下”） |
 | `review.created` | 新评价 |
+| `review.deleted` | 顾客删了自己的评价（[STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md) Q8）：`data.object` 只有 `{id, order_id, brand_id, deleted_at}`，没有文字和星；收到后把自己那边存的这条评价删掉。评价不能修改，所以没有 `review.updated` |
 | `store.status_changed` | 营业、暂停、休息 |
 | `export.ready` | 导出做好了 |
 

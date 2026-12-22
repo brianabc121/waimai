@@ -56,7 +56,7 @@ const parts = computed(() => {
     if (s.goods === 0) out.push({ id: 'packing', label: 'jy.rv.packing', score: s.packaging })
     out.push({ id: 'service', label: 'jy.rv.service', score: s.service ?? 0 })
   }
-  return out
+  return out.filter(p => p.score > 0)
 })
 
 // 2026-11-19 18:38 on the store's clock; within this year a phone shows 11-19 18:38
@@ -120,7 +120,7 @@ async function removed(_: OrderReview) {
                   <time :datetime="r.created_at"><span class="t-short">{{ shortWhen(when(r.created_at)) }}</span><span class="t-full">{{ when(r.created_at) }}</span></time></div>
               </div>
             </div>
-            <div v-if="reviewParts(r).length" class="rv-parts"><span v-for="p in reviewParts(r)" :key="p.key">{{ t(p.key) }}<b>{{ p.n }}</b></span></div>
+            <div v-if="reviewParts(r).length" class="rv-parts"><span v-for="p in reviewParts(r)" :key="p.key">{{ t(p.key) }} <b>{{ p.n }}</b></span></div>
             <div v-for="p in (r.staff ?? []).filter(x => x.stars)" :key="p.id" class="staff"><span>{{ p.name }}</span><ReviewStars :value="p.stars" :size="12" /></div>
             <p :class="{ quiet: !r.comment }">{{ r.comment || t('sf.no_comment') }}</p>
             <div v-if="r.items.length || (r.mine && r.token)" class="foot">
