@@ -150,6 +150,6 @@ extend({
   'oa.w.t.table.closed': ['清台', 'Table closed'],
   'oa.w.t.stock.doc_posted': ['库存单据过账', 'Stock document posted'],
   'oa.w.t.stock.low': ['库存低于下限', 'Stock running low'],
-  'oa.w.t.review.created': ['新评价', 'New review'],
+  'oa.w.t.review.created': ['新评价', 'New review'], 'oa.w.t.review.deleted': ['评价被顾客删除', 'Review deleted by its customer'],
   'oa.w.t.wallet.changed': ['顾客在本店的余额或储值变了（不带手机号）', "A customer's balance or stored value at the store changed (no phone number)"],
 })

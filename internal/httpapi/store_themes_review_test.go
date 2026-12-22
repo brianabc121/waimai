@@ -18,16 +18,16 @@ func TestStoreThemeReviewOverHTTP(t *testing.T) {
 		t.Fatalf("the platform's list: %v", out)
 	}
 	d := admin.want(200, "", "GET", "/admin/themes/classic", nil)
-	if vs := list(d, "versions"); len(vs) == 0 || vs[0].(map[string]any)["version"] != "1.0.1" {
+	if vs := list(d, "versions"); len(vs) == 0 || vs[0].(map[string]any)["version"] != "1.0.2" {
 		t.Fatalf("classic: %v", d)
 	}
 	admin.want(404, "NOT_FOUND", "GET", "/admin/themes/nosuch", nil)
 	admin.want(409, "THEME_FALLBACK", "POST", "/admin/themes/classic/block", map[string]any{"reason": "no"})
 	admin.want(404, "NOT_FOUND", "POST", "/admin/themes/classic/promote", nil)
-	if st, body := admin.postFile("/admin/themes/classic/versions/1.0.1/report", []byte("not a zip")); st != 422 || errCode(body) != "THEME_REPORT" {
+	if st, body := admin.postFile("/admin/themes/classic/versions/1.0.2/report", []byte("not a zip")); st != 422 || errCode(body) != "THEME_REPORT" {
 		t.Fatalf("a report that is not a zip: %d %v", st, body)
 	}
-	admin.want(404, "NOT_FOUND", "GET", "/admin/themes/classic/versions/1.0.1/shot?path=shots/classic/x.png", nil)
+	admin.want(404, "NOT_FOUND", "GET", "/admin/themes/classic/versions/1.0.2/shot?path=shots/classic/x.png", nil)
 	admin.want(422, "VALIDATION", "POST", "/admin/themes/classic/trial", map[string]any{"branch_ids": []int64{}})
 	// the stores to try a template at, by name
 	st := admin.want(200, "", "GET", "/admin/themes/classic/stores?q="+f.slug, nil)
@@ -85,7 +85,7 @@ func TestStoreThemeReviewOverHTTP(t *testing.T) {
 // read is refused; the platform's list carries the watch's alerts.
 func TestThemeBeaconOverHTTP(t *testing.T) {
 	guest := newClient(t)
-	if st, _ := guest.do("POST", "/theme-beacon", map[string]any{"e": []any{map[string]any{"t": "classic", "v": "1.0.1", "o": 1, "a": 1, "c": 1, "ms": []int{640}}}}); st != 204 {
+	if st, _ := guest.do("POST", "/theme-beacon", map[string]any{"e": []any{map[string]any{"t": "classic", "v": "1.0.2", "o": 1, "a": 1, "c": 1, "ms": []int{640}}}}); st != 204 {
 		t.Fatalf("the beacon: %d", st)
 	}
 	if st, _ := guest.do("POST", "/theme-beacon", map[string]any{"e": []any{map[string]any{"t": "nosuch", "o": 1}}}); st != 204 {

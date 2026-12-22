@@ -13,7 +13,7 @@ extend({
   'ol.ordered_at': ['下单时间', 'Ordered'], 'ol.n_items': ['共 {n} 件', '{n} items'], 'ol.n_more': ['还有 {n} 样', '{n} more'],
   'ol.more': ['更多', 'More'], 'ol.detail': ['订单详情', 'Order details'],
   'ol.review': ['评价', 'Review'], 'ol.reviewed': ['已评价', 'Reviewed'], 'ol.again': ['再来一单', 'Order again'],
-  'ol.to_review': ['待评价', 'To review'], 'ol.done': ['已完成', 'Completed'],
+  'ol.to_review': ['待评价', 'To review'], 'ol.done': ['已完成', 'Completed'], 'ol.review_removed': ['评价已删除', 'Review deleted'],
   'ol.load_more': ['加载更多', 'Load more'], 'ol.end': ['没有更多了', 'That is all'],
   'ol.login_first': ['登录后查看订单', 'Log in to see your orders'],
   'ol.gone_all': ['这一单里的商品现在都已下架，去店里看看别的吧。', 'Nothing from this order is sold any more. Have a look at the catalog.'],
@@ -92,9 +92,11 @@ export const finished = (status: string) => status === 'delivered' || status ===
 export const closedStatus = (status: string) => ['rejected', 'cancelled', 'parcel_lost'].includes(status)
 
 // The short status of a card in the list.
-export function cardStatus(c: { display_status: string; can_review: boolean; aftersale: string }): string {
+// A finished order says where its one review stands: to be written, written,
+// or deleted by its writer (docs/STORE_REVIEW_DESIGN.md §4.5).
+export function cardStatus(c: { display_status: string; can_review: boolean; aftersale: string; reviewed?: boolean; review_removed?: boolean }): string {
   if (c.aftersale) return t('as.' + c.aftersale)
-  if (finished(c.display_status)) return t(c.can_review ? 'ol.to_review' : 'ol.done')
+  if (finished(c.display_status)) return t(c.can_review ? 'ol.to_review' : c.review_removed ? 'ol.review_removed' : c.reviewed ? 'ol.reviewed' : 'ol.done')
   return t('s.' + c.display_status)
 }
 

@@ -46,6 +46,13 @@ type OrderCard struct {
 	Items     []CardItem `json:"items"`
 	CanReview bool       `json:"can_review"`
 	Reviewed  bool       `json:"reviewed"`
+	// ReviewRating is the stars of its review (0 without one); ReviewDaysLeft
+	// how many days it can still be reviewed, while it can; ReviewRemoved:
+	// its review was deleted, so it is not reviewed again
+	// (docs/STORE_REVIEW_DESIGN.md §4.5).
+	ReviewRating   int  `json:"review_rating,omitempty"`
+	ReviewDaysLeft int  `json:"review_days_left,omitempty"`
+	ReviewRemoved  bool `json:"review_removed,omitempty"`
 	// Aftersale is the state of the after-sales request: "", open, resolved or declined.
 	Aftersale string `json:"aftersale"`
 	// Kind is goods or service; Service is a service order's booking.
@@ -108,8 +115,8 @@ const inProgress = `(o.acceptance_status = 'pending' OR (o.acceptance_status = '
 	AND o.fulfillment_status NOT IN ('delivered','picked_up')))`
 
 // CustomerOrders lists a customer's delivery and pickup orders, newest first.
-// tab is all, active (still on the way), review (finished, not reviewed yet)
-// or aftersale; search matches the store's or a dish's name; before is the
+// tab is all, active (still on the way), review (finished, not reviewed yet
+// and its review not deleted) or aftersale; search matches the store's or a dish's name; before is the
 // cursor a previous page returned.
 func (a *App) CustomerOrders(ctx context.Context, customerID int64, tab, search string, before int64) (*OrderCardPage, error) {
 	return a.CustomerOrdersAt(ctx, customerID, 0, 0, tab, search, before)
@@ -126,7 +133,8 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		cond += " AND " + inProgress
 	case "review":
 		cond += ` AND o.acceptance_status = 'accepted' AND o.fulfillment_status IN ('delivered','picked_up')
-			AND o.completed_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)`
+			AND o.completed_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)
+			AND NOT EXISTS (SELECT 1 FROM review_removals x WHERE x.order_id = o.id)`
 	case "aftersale":
 		cond += ` AND s.id IS NOT NULL`
 	case "service":
@@ -154,8 +162,8 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.token_nonce, o.order_no, o.public_no, o.service_type, o.acceptance_status,
 		o.fulfillment_status, o.release_at, o.completed_at, o.created_at, o.total, o.currency,
 		br.slug, br.name, br.name_en, b.phone, b.address, b.timezone, COALESCE(NULLIF(br.logo_url, ''), b.logo_url),
-		EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END,
-		o.kind, o.service_status, o.starts_at, o.ends_at, o.guests
+		COALESCE((SELECT r.rating FROM reviews r WHERE r.order_id = o.id), 0), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END,
+		o.kind, o.service_status, o.starts_at, o.ends_at, o.guests, EXISTS (SELECT 1 FROM review_removals x WHERE x.order_id = o.id)
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN brands br ON br.id = o.brand_id
 		LEFT JOIN order_aftersales s ON s.order_id = o.id
 		WHERE o.customer_id = $1 AND o.service_type <> 'dine_in' AND (`+cond+`)
@@ -179,8 +187,8 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		var guests int
 		if err := rows.Scan(&c.id, &nonce, &c.OrderNo, &c.PublicNo, &c.ServiceType, &acceptance, &fulfillment, &releaseAt,
 			&completedAt, &c.CreatedAt, &c.Total, &c.Currency, &c.Store.Slug, &c.Store.Name, &c.Store.NameEn,
-			&c.Store.Phone, &c.Store.Address, &c.Timezone, &c.Store.LogoURL, &c.Reviewed, &c.Aftersale, &c.branchID,
-			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests); err != nil {
+			&c.Store.Phone, &c.Store.Address, &c.Timezone, &c.Store.LogoURL, &c.ReviewRating, &c.Aftersale, &c.branchID,
+			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests, &c.ReviewRemoved); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -193,13 +201,17 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		if c.DisplayStatus == "preparing" && releaseAt != nil && releaseAt.After(time.Now()) {
 			c.DisplayStatus = "scheduled"
 		}
-		c.CanReview = !c.Reviewed && (c.DisplayStatus == "delivered" || c.DisplayStatus == "picked_up") &&
+		c.Reviewed = c.ReviewRating > 0
+		c.CanReview = !c.Reviewed && !c.ReviewRemoved && (c.DisplayStatus == "delivered" || c.DisplayStatus == "picked_up") &&
 			completedAt != nil && time.Since(*completedAt) < reviewWindow
+		if c.CanReview {
+			c.ReviewDaysLeft = reviewDaysLeft(completedAt)
+		}
 		c.done = completedAt
 		if svcStatus != nil && svcFrom != nil && svcTo != nil {
 			c.Service = &ServiceCard{Status: *svcStatus, StartsAt: *svcFrom, EndsAt: *svcTo, Guests: guests, Staff: []string{}}
 			c.DisplayStatus = "svc_" + *svcStatus
-			c.CanReview = false
+			c.CanReview, c.ReviewDaysLeft = false, 0
 		}
 		idx[c.id] = len(out.Orders)
 		ids = append(ids, c.id)
@@ -598,7 +610,11 @@ func (a *App) parcelCards(ctx context.Context, out *OrderCardPage, idx map[int64
 			c.DisplayStatus = "parcel_lost"
 		}
 		// a shipment taken is reviewed for speed, packing and service (§4.8)
-		c.CanReview = !c.Reviewed && c.DisplayStatus == "parcel_done" && c.done != nil && time.Since(*c.done) < reviewWindow
+		c.CanReview = !c.Reviewed && !c.ReviewRemoved && c.DisplayStatus == "parcel_done" && c.done != nil && time.Since(*c.done) < reviewWindow
+		c.ReviewDaysLeft = 0
+		if c.CanReview {
+			c.ReviewDaysLeft = reviewDaysLeft(c.done)
+		}
 		if c.DisplayStatus != "parcel_at_point" {
 			pc.PickupCode = ""
 		}

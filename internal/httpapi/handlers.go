@@ -462,7 +462,8 @@ func (s *Server) handleAftersale(c *gin.Context) {
 
 func (s *Server) storeReviews(c *gin.Context) {
 	offset, _ := strconv.Atoi(c.Query("offset"))
-	page, err := s.App.StoreReviews(c, c.Param("slug"), c.Query("filter"), offset)
+	// a signed-in customer's own are marked, with the link that deletes them
+	page, err := s.App.StoreReviewsFor(c, c.Param("slug"), c.Query("filter"), offset, s.customerID(c))
 	if err != nil {
 		fail(c, err)
 		return
@@ -497,6 +498,17 @@ func (s *Server) submitReview(c *gin.Context) {
 		return
 	}
 	r, err := s.App.SubmitReview(c, c.Param("token"), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, r)
+}
+
+// removeReview deletes the order's review for whoever holds its link; who
+// is signed in is kept with it.
+func (s *Server) removeReview(c *gin.Context) {
+	r, err := s.App.RemoveReview(c, c.Param("token"), s.customerID(c))
 	if err != nil {
 		fail(c, err)
 		return

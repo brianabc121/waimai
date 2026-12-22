@@ -113,7 +113,7 @@ var martTheme = ThemeDef{
 // nightTheme: dark with neon touches, tonight's offer counting down, the
 // best sellers first (web/src/themes/night).
 var nightTheme = ThemeDef{
-	Key: "night", Version: "1.0.1", Name: "夜宵", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Key: "night", Version: "1.0.2", Name: "夜宵", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"full", "quick"}, Fonts: []string{"system", "condensed"},
 	Presets: []ThemePreset{
 		{Key: "red", Tokens: darkTokens("#121016", "#1e1a24", "#f5f1f7", "#aaa3b5", "#342e3d", "#ff4d6d", "#1a0b10", "#3dd6f5", "system")},

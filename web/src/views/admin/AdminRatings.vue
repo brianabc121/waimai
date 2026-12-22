@@ -13,11 +13,14 @@ interface RatingRules { default_score: number; months: number; min_reviews: numb
 interface RatingStoreRow {
   brand_id: number; branch_id: number; store: string; brand?: string; slug: string; merchant_id: number; merchant: string; city: string
   reviews: number; average: number; recent: number; recent_avg: number; score: number; default: boolean
+  // reviews their writers deleted in the months of a score, the bad ones (1 or 2 stars) among them, and
+  // whether that is many: 5 bad ones or more, and half of the period's bad reviews or more (docs/STORE_REVIEW_DESIGN.md PJ11)
+  removed: number; removed_bad: number; removed_flag: boolean
 }
 interface RatingStoreList { items: RatingStoreRow[]; total: number; counts: Record<string, number>; rules: RatingRules; since: string }
 
 const SIZE = 20
-const SHOWS = ['', 'scored', 'default'] as const
+const SHOWS = ['', 'scored', 'default', 'removed'] as const
 const f = ref<RatingRules | null>(null), error = ref(''), saved = ref(false), saving = ref(false)
 const q = ref(''), show = ref<string>(''), page = ref(1), list = ref<RatingStoreList | null>(null), listError = ref('')
 
@@ -106,9 +109,10 @@ const months = computed(() => list.value?.rules.months ?? f.value?.months ?? 2)
     <div class="card flush">
       <table class="data">
         <thead><tr><th>{{ t('ad.rt.col.store') }}</th><th>{{ t('ad.rt.col.city') }}</th><th class="num">{{ t('ad.rt.col.all') }}</th>
-          <th class="num">{{ t('ad.rt.col.recent', { m: months }) }}</th><th>{{ t('ad.rt.col.score') }}</th></tr></thead>
+          <th class="num">{{ t('ad.rt.col.recent', { m: months }) }}</th><th>{{ t('ad.rt.col.score') }}</th>
+          <th class="num">{{ t('ad.rt.col.removed', { m: months }) }}</th></tr></thead>
         <tbody>
-          <tr v-for="r in list?.items ?? []" :key="r.brand_id" data-testid="rt-row" :data-store="r.store" :data-brand="r.brand ?? ''">
+          <tr v-for="r in list?.items ?? []" :key="r.brand_id" :class="{ 'rt-many': r.removed_flag }" data-testid="rt-row" :data-store="r.store" :data-brand="r.brand ?? ''">
             <td><a :href="'/s/' + r.slug" target="_blank" rel="noopener"><b>{{ r.store }}</b><template v-if="r.brand"> · {{ r.brand }}</template></a>
               <div class="small muted">{{ r.merchant }}</div></td>
             <td>{{ r.city || '—' }}</td>
@@ -116,12 +120,18 @@ const months = computed(() => list.value?.rules.months ?? f.value?.months ?? 2)
             <td class="num">{{ r.recent ? t('ad.rt.n_avg', { n: r.recent, avg: one(r.recent_avg) }) : '—' }}</td>
             <td><b class="rt-score" data-testid="rt-score">★ {{ one(r.score) }}</b>
               <span class="tag" :class="{ ok: !r.default }" data-testid="rt-kind" :data-default="r.default">{{ t(r.default ? 'ad.rt.tag_default' : 'ad.rt.tag_scored') }}</span></td>
+            <!-- what customers deleted: how many, the bad ones among them, never their words (they are not kept) -->
+            <td class="num" data-testid="rt-removed" :data-removed="r.removed" :data-bad="r.removed_bad">
+              <template v-if="r.removed">{{ t('ad.rt.removed_n', { n: r.removed }) }}<b :class="{ 'rt-bad': r.removed_bad > 0 }">{{ t('ad.rt.removed_bad', { n: r.removed_bad }) }}</b>
+                <span v-if="r.removed_flag" class="tag warn" data-testid="rt-many">{{ t('ad.rt.many') }}</span></template>
+              <template v-else>—</template></td>
           </tr>
-          <tr v-if="list && list.items.length === 0"><td colspan="5" class="muted">{{ t('ad.rt.empty') }}</td></tr>
+          <tr v-if="list && list.items.length === 0"><td colspan="6" class="muted">{{ t('ad.rt.empty') }}</td></tr>
         </tbody>
       </table>
     </div>
     <Pager :total="list?.total ?? 0" :page="page" :size="SIZE" @go="go" />
+    <p class="small muted" style="margin:0" data-testid="rt-removed-note">{{ t('ad.rt.removed_note', { m: months }) }}</p>
   </div>
 </template>
 
@@ -142,6 +152,10 @@ const months = computed(() => list.value?.rules.months ?? f.value?.months ?? 2)
 .rt-chips button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 14px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .rt-chips button.on { border-color: var(--brand); color: var(--brand-dark, var(--brand)); background: #fff4ef; }
 .rt-score { color: #d48806; margin-inline-end: 6px; white-space: nowrap; }
+.rt-many > td { background: #fff7e2; }
+.rt-bad { color: #c0392b; }
+td[data-testid=rt-removed] b { font-weight: 600; }
+td[data-testid=rt-removed] .tag { margin-inline-start: 6px; }
 @media (max-width: 1000px) { .rt-grid { grid-template-columns: 1fr; } }
 @media (max-width: 767px) { .rt-row { grid-template-columns: 1fr; } }
 </style>

@@ -115,7 +115,7 @@ func (s ThemeSetting) defaultFor(channel string) any {
 // left (list), a strip of signature goods first (featured) or in a grid
 // (grid, the tablet's).
 var classicTheme = ThemeDef{
-	Key: "classic", Version: "1.0.1", Name: "经典", Channels: ThemeChannels, Kinds: []string{"goods", "service", "parcel"},
+	Key: "classic", Version: "1.0.2", Name: "经典", Channels: ThemeChannels, Kinds: []string{"goods", "service", "parcel"},
 	Fit: []string{}, Fonts: []string{"system"},
 	Presets: []ThemePreset{
 		{Key: "orange", Tokens: classicTokens("#d9480f")},

@@ -36,7 +36,7 @@ func TestStoreThemes(t *testing.T) {
 	}
 	sf, err := a.Storefront(ctx, s.slug)
 	noErr(t, err)
-	if sf.Theme == nil || sf.Theme.Key != "classic" || sf.Theme.Version != "1.0.1" || sf.Theme.Preset != "orange" ||
+	if sf.Theme == nil || sf.Theme.Key != "classic" || sf.Theme.Version != "1.0.2" || sf.Theme.Preset != "orange" ||
 		sf.Theme.Tokens["brand"] != "#d9480f" || layout(sf.Theme) != "list" || len(sf.Theme.Sections) != 0 {
 		t.Fatalf("the page's default theme: %+v", sf.Theme)
 	}

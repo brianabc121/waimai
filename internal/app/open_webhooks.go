@@ -34,7 +34,8 @@ import (
 // the rider set off (order.amount_changed) with docs/CASH_CHANGE_DESIGN.md §9,
 // a delivery that failed (order.delivery_failed) with
 // docs/DELIVERY_FAIL_DESIGN.md §7, an order that changed rider on the way
-// (order.rider_swapped) with docs/RIDER_SWAP_DESIGN.md §7 (Q14).
+// (order.rider_swapped) with docs/RIDER_SWAP_DESIGN.md §7 (Q14), a review
+// its writer deleted (review.deleted) with docs/STORE_REVIEW_DESIGN.md Q8.
 var WebhookTypes = []string{
 	"order.created", "order.status_changed", "order.items_changed", "order.cancelled", "order.refunded", "order.amount_mismatch",
 	"order.details_changed", "order.change_requested", "order.amount_changed", "order.delivery_failed", "order.rider_swapped",
@@ -43,7 +44,7 @@ var WebhookTypes = []string{
 	"store.status_changed",
 	"table.opened", "table.closed",
 	"stock.doc_posted", "stock.low",
-	"review.created",
+	"review.created", "review.deleted",
 	"wallet.changed",
 }
 
@@ -1072,7 +1073,8 @@ func (a *App) DropDelivery(ctx context.Context, id int64, why string) error {
 // OpenBrief is a small object for the events that have no read of their
 // own in the stable API: a review, a stock document, a stock item (no
 // quantities or costs: who may see those depends on the person). nil when
-// it is gone.
+// it is gone. A review its writer deleted is its id, its order and when it
+// was deleted.
 func (a *App) OpenBrief(ctx context.Context, kind string, id, branchID int64) (map[string]any, string, error) {
 	var tz string
 	if err := a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, branchID).Scan(&tz); err != nil {
@@ -1096,6 +1098,14 @@ func (a *App) OpenBrief(ctx context.Context, kind string, id, branchID int64) (m
 			&comment, &name, &at)
 		out = map[string]any{"id": id, "order_id": orderNo, "brand_id": brand, "rating": rating, "taste": taste, "packaging": pack,
 			"delivery": delivery, "speed": speed, "service": service, "comment": comment, "display_name": name, "created_at": at}
+		if isNoRows(err) {
+			// its writer deleted it (review.deleted): which one and when,
+			// nothing of what it said (docs/STORE_REVIEW_DESIGN.md PJ10)
+			var gone time.Time
+			err = a.DB.QueryRow(ctx, `SELECT COALESCE(o.order_no, ''), x.brand_id, x.removed_at
+				FROM review_removals x LEFT JOIN orders o ON o.id = x.order_id WHERE x.review_id=$1 AND x.branch_id=$2`, id, branchID).Scan(&orderNo, &brand, &gone)
+			out = map[string]any{"id": id, "order_id": orderNo, "brand_id": brand, "deleted_at": gone}
+		}
 	case "stock_doc":
 		var kindOf, status, name, note string
 		var seq int
