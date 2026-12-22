@@ -1390,16 +1390,41 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 			if err := bk.checkLines(in.Services); err != nil {
 				return err
 			}
-			p, ok := bk.plan(start, in.Services)
-			if !ok {
-				return errNoTime
+			// a table charged by the time is timed from the moment it is added
+			// (startTimed below), so it takes the table from then, beside the
+			// tables the order has, and at any hour, as one opened at the
+			// tables page: not after the guest's first table's hour, which
+			// near closing or midnight was refused (G6; review 5b80f72 B14-7)
+			var tables, rest []ServiceLineInput
+			for _, l := range in.Services {
+				if bk.items[l.ItemID].Service.BookShape == ShapeTimed {
+					tables = append(tables, l)
+				} else {
+					rest = append(rest, l)
+				}
 			}
-			keepBusy(p)
-			sl, err := pricePlan(ctx, tx, b, bk, p, "", false)
-			if err != nil {
-				return err
+			bk.anyHour = true
+			for _, set := range []struct {
+				at    time.Time
+				lines []ServiceLineInput
+			}{{time.Now(), tables}, {start, rest}} {
+				if len(set.lines) == 0 {
+					continue
+				}
+				p, ok := bk.plan(set.at, set.lines)
+				if !ok {
+					return errNoTime
+				}
+				keepBusy(p)
+				for _, x := range p {
+					bk.busy = append(bk.busy, x.busy...)
+				}
+				sl, err := pricePlan(ctx, tx, b, bk, p, "", false)
+				if err != nil {
+					return err
+				}
+				add = append(add, sl...)
 			}
-			add = append(add, sl...)
 		}
 		if len(in.Goods) > 0 {
 			// only goods are sold this way: a service or a class here would be

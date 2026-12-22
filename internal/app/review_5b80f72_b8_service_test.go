@@ -173,6 +173,57 @@ func TestReview5b80f72B8TwoTables(t *testing.T) {
 	checked(t, "two tables stopped", o.ID)
 }
 
+// B14-7: a table added to an order is timed from the moment it is added,
+// beside the order's first table, and at any hour: with the store closing
+// in half an hour it is added, where its hour used to be put after the
+// first table's and was turned down near closing or midnight (every night
+// from 22:00 in Manila). A service of an hour still keeps to the hours.
+func TestReview5b80f72B8TableAddedNearClosing(t *testing.T) {
+	now := minuteNow()
+	s := newVenueShop(t, now.Add(6*time.Hour))
+	ctx, a := context.Background(), testApp
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET open_time=$2, close_time=$3 WHERE id=$1`, s.branchID,
+		clock(now.Add(-3*time.Hour), s.loc), clock(now.Add(30*time.Minute), s.loc))
+	noErr(t, err)
+	lesson := s.service(t, 0, app.ItemInput{Name: "教练课", Price: 20000, Service: &app.ServiceSpec{DurDo: 60}})
+	o := s.open(t, "台球1")
+	var item int64
+	for _, it := range o.Items {
+		if it.Svc != nil && it.Svc.ResourceID != nil {
+			item = it.ItemID
+		}
+	}
+	from := time.Now()
+	noErr(t, a.AddToService(ctx, o.ID, app.ServiceAddInput{Services: []app.ServiceLineInput{{Guest: 1, ItemID: item,
+		ResourceID: s.rooms["台球2"]}}, ExpectedVersion: s.order(t, o.ID).Version}, s.staff0()))
+	to := time.Now()
+	o = s.order(t, o.ID)
+	checked(t, "table added near closing", o.ID)
+	var line *app.ServiceLine
+	for _, it := range o.Items {
+		if it.Svc != nil && it.Svc.ResourceID != nil && *it.Svc.ResourceID == s.rooms["台球2"] && it.Svc.TimedID == nil {
+			line = it.Svc
+		}
+	}
+	if line == nil || line.StartsAt == nil || line.StartsAt.Before(from.Truncate(time.Second)) || line.StartsAt.After(to) {
+		t.Fatalf("台球2 not from when it was added (%s–%s): %+v", from.Format(time.TimeOnly), to.Format(time.TimeOnly), line)
+	}
+	// timed from that moment, not the minute's start nor an hour on: the
+	// money as it was
+	var started time.Time
+	noErr(t, a.DB.QueryRow(ctx, `SELECT starts_at FROM timed_sessions WHERE order_id=$1 AND resource_id=$2 AND state='running'`,
+		o.ID, s.rooms["台球2"]).Scan(&started))
+	if started.Before(from.Truncate(time.Second)) || started.After(to) {
+		t.Fatalf("台球2 timed from %s, added %s–%s", started.Format(time.TimeOnly), from.Format(time.TimeOnly), to.Format(time.TimeOnly))
+	}
+	// an hour's lesson does not fit before closing
+	err = a.AddToService(ctx, o.ID, app.ServiceAddInput{Services: []app.ServiceLineInput{{Guest: 1, ItemID: lesson}},
+		ExpectedVersion: s.order(t, o.ID).Version}, s.staff0())
+	wantCode(t, err, "SLOT_TAKEN")
+	noErr(t, s.timed(t, o, "stop", ""))
+	checked(t, "both tables stopped", o.ID)
+}
+
 // S70 (a), by hand (rule G6, PRICING_CHECK.md; review 5b80f72 B14-7,
 // B14-8): one order on two tables, all at the plain price (the peak is 6
 // hours on): 30-minute blocks at 90.00, 5 minutes' grace, at least 1.

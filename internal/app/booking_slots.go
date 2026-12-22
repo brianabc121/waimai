@@ -101,6 +101,10 @@ type bookBook struct {
 	customer bool
 	// force: staff put the booking in even where it clashes
 	force bool
+	// anyHour: a table charged by the time is added to an order at any hour,
+	// as one is opened at the tables page: its stretch is not held to the
+	// store's hours nor to one day (G6; review 5b80f72 B14-7)
+	anyHour bool
 	// home: the booking is at the customer's home (§5.9): the people who
 	// go there, no rooms, and the way there and back (trip) kept free
 	home bool
@@ -435,7 +439,8 @@ func (bk *bookBook) plan(t time.Time, lines []ServiceLineInput) ([]*planLine, bo
 		p.tidy = p.end.Add(time.Duration(sp.Buffer) * time.Minute)
 		next[l.Guest] = p.end
 		// the guest is at the store while it is open, all on one day
-		if !bk.force && (!bk.within(day, store, p.start, p.end) || bk.dayOf(p.end.Add(-time.Minute)) != day) {
+		if !bk.force && !(bk.anyHour && sp.BookShape == ShapeTimed) &&
+			(!bk.within(day, store, p.start, p.end) || bk.dayOf(p.end.Add(-time.Minute)) != day) {
 			return nil, false
 		}
 		out[i] = p
