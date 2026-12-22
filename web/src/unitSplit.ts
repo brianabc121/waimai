@@ -890,6 +890,18 @@ const HOUSE = /\d+[A-Za-z]?(?:之\d+)?\s*[号號](?![楼樓房])/g
 // the letters and digits of s, to tell whether a place says it
 const bare_ = (s: string) => ascii(plain(s)).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 
+// unechoed: a place's name as Google gives it back, now that it is asked for all that was typed,
+// the unit too (section 22). Where the name says the typed words, unit and all (the geocoder names
+// a place by what was typed: "4001 trump tower makati"), it is the same without the unit
+// ("trump tower makati"), which goes to the unit box as before; any other name stays as it is.
+export function unechoed(name: string, typed: string, span: UnitSpan | null): string {
+  const t = typed.trim()
+  if (!span || !t) return name
+  const same = name.toLowerCase().length === name.length && t.toLowerCase().length === t.length
+  const i = same ? name.toLowerCase().indexOf(t.toLowerCase()) : name.indexOf(t)
+  return i < 0 ? name : `${name.slice(0, i)}${span.address}${name.slice(i + t.length)}`.trim()
+}
+
 // keptUnit: what of an address typed with its unit stays in front of the place
 // chosen for it (sections 5 and 14). The unit found, unless it is the place's
 // own house number ("6750 Ayala Avenue"). And what was typed after a Chinese

@@ -28,7 +28,7 @@ import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
 import { changedFields, noteWith, pointOf, type PasteResult } from '../paste'
 import { deskPaste, deskPasteSaved, unicode, type Changed } from '../pasteAsk'
-import { buildingIn, inStreet, keptUnit, splitUnit, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
+import { buildingIn, inStreet, keptUnit, splitUnit, unechoed, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
 import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
@@ -927,7 +927,9 @@ async function useGoogle(p: Place) {
   const full = p.at ? null : await p.open?.() ?? null
   if (mine !== addrTurn || f.line !== typed || addressPin !== previousPin) return
   const at = p.at ?? full?.at ?? null
-  const place = joined(p.label, full?.address || p.detail || '').slice(0, 300)
+  // asked for all that was typed: a name that says it back is the place without the unit (§22)
+  const label = unechoed(p.label, typed, span)
+  const place = joined(label, full?.address || p.detail || '').slice(0, 300)
   // the building typed stays with the place; the place's pin is then its compound's (§20)
   const line = withBuilding(place, bld).slice(0, 300)
   const sameAddress = addressKey(line) === addressKey(lineFree.value)
@@ -942,7 +944,7 @@ async function useGoogle(p: Place) {
   f.placeId = at ? full?.id || p.id || '' : ''
   f.pin = at ? (line !== place ? 'compound' : 'google') : ''
   // a suggestion with a second line is a place by name; a bare street address is not
-  f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
+  f.placeName = (full?.address || p.detail) && keepsName(line, label) ? label : ''
   f.line = chosenLine = withUnit(kept, line)
   rememberAddressPin()
   gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false
