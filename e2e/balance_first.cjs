@@ -56,6 +56,8 @@ const owner = await open({ width: 1366, height: 860 })
 await login(owner, 'owner1')
 await owner.goto(BASE + '/merchant/marketing')
 await owner.waitForSelector(tid('marketing-page'))
+// the page's data comes after the page: the terms (new demo data) or 新建 once it is there
+await owner.waitForSelector(`${tid('mk-terms-ok')}, ${tid('mk-new')}`)
 if (await owner.locator(tid('mk-terms-ok')).count()) await owner.click(tid('mk-terms-ok'))
 await owner.waitForSelector(tid('mk-new'))
 if (!(await owner.locator(tid('mk-campaign')).count())) {
