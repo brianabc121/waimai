@@ -195,9 +195,10 @@ func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
 	// for this order (or the store, sent before it existed), the customer's
 	// own pay code given for this order, or their standing yes used on it,
 	// in the five minutes before (docs/BALANCE_FIRST_DESIGN.md §8.1). The
-	// code names the customer it was used for: found by the number it went
-	// to, a customer who closed their account since (their number is gone)
-	// had every such payment reported (review 21f1e0c B02+B03+B04-3).
+	// code names the customer it was used for, and went to the number that
+	// customer has; found by the number alone, a customer who closed their
+	// account since (their number is gone from the account) had every such
+	// payment reported (review 21f1e0c B02+B03+B04-3).
 	var unasked int
 	if err := q.QueryRow(ctx, `SELECT count(DISTINCT j.id) FROM wallet_journals j
 		JOIN wallet_postings p ON p.journal_id = j.id AND p.amount < 0
@@ -205,7 +206,7 @@ func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
 		JOIN customers c ON c.id = w.customer_id
 		WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type IS DISTINCT FROM 'customer'
 			AND NOT EXISTS (SELECT 1 FROM wallet_verifications v WHERE v.order_id = j.order_id
-				AND v.purpose IN ('spend', 'desk_spend') AND v.customer_id = c.id
+				AND v.purpose IN ('spend', 'desk_spend') AND v.customer_id = c.id AND (v.phone = c.phone OR c.closed_at IS NOT NULL)
 				AND v.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)
 			AND NOT EXISTS (SELECT 1 FROM wallet_pay_codes k WHERE k.order_id = j.order_id AND k.customer_id = c.id
 				AND k.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)
