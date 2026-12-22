@@ -36,8 +36,9 @@ extend({
   'mst.tr_hint': ['长按店铺或客服用别的语言写的消息，点“翻译”，下面就加一行这种语言的译文。', 'Long-press a message from a store or support in another language and pick “Translate” to see its translation in this one.'],
   'mst.enter': ['回车键发送', 'Enter sends'],
   'mst.enter_hint': ['关掉后回车换行，点发送键才发出', 'When off, Enter starts a new line and the send button sends'],
-  'mst.online': ['显示我的在线状态', 'Show when I’m online'],
-  'mst.online_hint': ['关掉后，商家、骑手和二手、招聘里聊天的人都看不到你是否在线、多久前在线，你也看不到其他顾客的。平台客服仍能看到。', 'When off, stores, riders and people you chat with about second-hand items or jobs can’t see whether or when you were last online, and you can’t see other customers’. Platform support still can.'],
+  // one switch for being seen online and when one read (docs/READ_RECEIPT_DESIGN.md §11, Q3)
+  'mst.online': ['显示我的在线状态和已读时间', 'Show when I’m online and when I read messages'],
+  'mst.online_hint': ['关掉后，商家、骑手和二手、招聘里聊天的人都看不到你是否在线、多久前在线、几点读的消息（仍会看到“已读”），你也看不到其他顾客的。平台客服仍能看到。', 'When off, stores, riders and people you chat with about second-hand items or jobs can’t see whether or when you were last online or when you read their messages (they still see “Read”), and you can’t see other customers’. Platform support still can.'],
   'mst.kept': ['本机存了 {n} 个聊天，约 {size}', '{n} chats kept on this device, about {size}'],
   'mst.kept_none': ['本机没有存聊天记录', 'Nothing kept on this device'],
   'mst.clear': ['清除本机聊天记录', 'Clear chats on this device'],

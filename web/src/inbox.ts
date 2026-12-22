@@ -4,7 +4,7 @@
 // (internal/app/inbox.go); this file reads it and says each row in words.
 import { get, post, put } from './api'
 import { extend, t, pick, intlTag } from './i18n'
-import { lastLine, type ChatThread } from './chat'
+import { lastLine, lastTick, type ChatThread } from './chat'
 import { riderLastLine, type RiderChatCard } from './riderChat'
 import { groupLastLine, type MyGroup } from './groups'
 import { dealLast, phaseName, type DealRow } from './market'
@@ -37,6 +37,8 @@ export const loadInbox = () => get<Inbox>('/customer/inbox' + site())
 // its number, or a rider chat's order number
 export const convId = (r: { id: number; key?: string }) => r.key || String(r.id)
 export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/customer/inbox/${r.kind}/${convId(r)}${site()}`, body)
+// 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §9): the list in view, the archive or the rest
+export const readAllInbox = (archived: boolean) => post<Inbox>('/customer/inbox/read-all' + site(), { archived })
 
 // the key a conversation's draft is kept under on this device (im/local.ts)
 export const convKey = (r: Pick<InboxRow, 'kind' | 'id' | 'key'>) => `${r.kind}:${convId(r)}`
@@ -91,8 +93,8 @@ export function rowLast(r: InboxRow): string {
 // mine: the last message is the customer's own, read by the other side or not
 export function rowMine(r: InboxRow): 'read' | 'sent' | '' {
   if ((r.kind !== 'store' && r.kind !== 'support') || !r.store || r.store.last_sender !== 'customer') return ''
-  // by the time, not the text: "…:05Z" sorts after "…:05.1Z" as text (review 58fcf7d L41)
-  return r.store.peer_read_at && Date.parse(r.store.peer_read_at) >= Date.parse(r.store.last_at) ? 'read' : 'sent'
+  // by the message's number: how far the other side read (docs/READ_RECEIPT_DESIGN.md §12.1)
+  return lastTick(r.store, 'customer') || 'sent'
 }
 
 export interface RowTag { text: string; tone: '' | 'warn' | 'rider' | 'group' | 'info' | 'promo' }

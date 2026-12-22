@@ -171,8 +171,8 @@ func TestAssistantStore(t *testing.T) {
 	if as := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil)["assist"].(map[string]any); as["state"] != "active" {
 		t.Fatalf("the customer sees the assistant at work: %v", as)
 	}
-	var readBefore *time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT store_read_at FROM chat_threads WHERE id=$1`, thread).Scan(&readBefore); err != nil {
+	var readBefore int64
+	if err := a.DB.QueryRow(ctx, `SELECT store_read_id FROM chat_threads WHERE id=$1`, thread).Scan(&readBefore); err != nil {
 		t.Fatal(err)
 	}
 
@@ -189,11 +189,11 @@ func TestAssistantStore(t *testing.T) {
 		t.Fatalf("the customer has the answer unread: %v", u)
 	}
 	var storeUnread int
-	var readAfter *time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT store_unread, store_read_at FROM chat_threads WHERE id=$1`, thread).Scan(&storeUnread, &readAfter); err != nil {
+	var readAfter int64
+	if err := a.DB.QueryRow(ctx, `SELECT store_unread, store_read_id FROM chat_threads WHERE id=$1`, thread).Scan(&storeUnread, &readAfter); err != nil {
 		t.Fatal(err)
 	}
-	if storeUnread != 0 || (readBefore == nil) != (readAfter == nil) || (readAfter != nil && !readAfter.Equal(*readBefore)) {
+	if storeUnread != 0 || readAfter != readBefore {
 		t.Fatalf("the assistant's message is nobody's reading at the store: %d %v %v", storeUnread, readBefore, readAfter)
 	}
 	// the usage is put down against the store and the message (§10.1)

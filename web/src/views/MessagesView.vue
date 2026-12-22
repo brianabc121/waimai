@@ -5,7 +5,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { money, t } from '../i18n'
 import { useLive } from '../live'
 import { can, currentRole, session } from '../session'
-import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, clock, connect, day, deleteQuickReply, describeChat, lastLine, listen, setAutoReply, storeChat, storeChatBlock, storeChatRead, storeChats, type ChatOrder, type ChatSetup, type ChatThread, type StoreChat } from '../chat'
+import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, clock, connect, day, deleteQuickReply, describeChat, lastLine, lastTick, listen, setAutoReply, storeChat, storeChatBlock, storeChatMark, storeChatRead, storeChatReadAll, storeChats, type ChatOrder, type ChatSetup, type ChatThread, type ReadMark, type StoreChat } from '../chat'
+import RowTick from './im/RowTick.vue'
+import { when } from '../im/receipt'
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../webpush'
 import '../officeStrings'
 import ChatPane from './chat/ChatPane.vue'
@@ -132,9 +134,39 @@ async function openChat(id: number) {
 watch(selectedId, id => void openChat(id), { immediate: true })
 watch(() => route.query.f, f => { if (f === 'need') filter.need = true })
 function pick(c: ChatThread) { void router.push({ query: { c: c.customer_id } }) }
-async function seen() {
+// read up to the message on screen (docs/READ_RECEIPT_DESIGN.md §4); the
+// platform looking at the store's page reads nothing
+async function seen(to: number) {
   if (!current.value || readOnly.value) return
-  await storeChatRead(bid, current.value.customer_id!).catch(() => null)
+  await storeChatRead(bid, current.value.customer_id!, to).catch(() => null)
+  void live.refreshNow()
+}
+
+// ---- 标为未读, 全部标为已读 (§6.3): the whole store's, not one person's ----
+const rowMenu = ref<{ c: ChatThread; x: number; y: number } | null>(null)
+function openRowMenu(e: MouseEvent, c: ChatThread) {
+  if (readOnly.value) return
+  e.preventDefault()
+  rowMenu.value = { c, x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 60) }
+}
+const isUnread = (c: { unread: number; marked?: ReadMark }) => c.unread > 0 || !!c.marked
+async function mark(c: { customer_id?: number; unread: number; marked?: ReadMark }) {
+  rowMenu.value = null; moreOpen.value = false
+  const id = c.customer_id!
+  try {
+    if (isUnread(c)) await storeChatRead(bid, id)
+    else {
+      await storeChatMark(bid, id, true)
+      // marked from inside: the conversation is left, else reading it again takes the mark away
+      if (selectedId.value === id) await router.push({ query: {} })
+    }
+  } catch (e) { error.value = (e as Error).message }
+  void live.refreshNow()
+}
+const markTitle = (m: ReadMark) => m.by ? t('rcp.marked_by', { who: m.by, t: when(m.at) }) : t('rcp.marked')
+async function readAll() {
+  if (!confirm(t('rcp.read_all_q_store'))) return
+  try { const r = await storeChatReadAll(bid); note.value = t('rcp.read_all_n', { n: r.read }) } catch (e) { error.value = (e as Error).message }
   void live.refreshNow()
 }
 async function activity() {
@@ -194,7 +226,8 @@ onMounted(async () => {
   void loadSetup()
   void setupChatPush('staff')
   if (Number(route.query.order)) void fromOrder(Number(route.query.order))
-  stop = listen(() => void live.refreshNow())
+  // a message, or a reading on either side: the list's numbers and ticks
+  stop = listen(() => void live.refreshNow(), () => void live.refreshNow())
   try { await connect(bid) } catch (e) {
     const code = (e as { code?: string }).code
     if (code === 'READ_ONLY') readOnly.value = true
@@ -205,7 +238,7 @@ onBeforeUnmount(() => stop())
 
 // The list is refreshed on every event of the store, so it knows first when
 // the customer has read: the chat server's own receipt can be missed.
-const peerReadAt = computed(() => chats.value?.find(c => c.customer_id === selectedId.value)?.peer_read_at ?? current.value?.peer_read_at ?? null)
+const peerReadId = computed(() => Math.max(chats.value?.find(c => c.customer_id === selectedId.value)?.peer_read_id ?? 0, current.value?.peer_read_id ?? 0))
 // online or how long ago, from the list too: it is read again every 30 seconds
 const presence = computed(() => chats.value?.find(c => c.customer_id === selectedId.value)?.presence ?? current.value?.presence)
 const name = (c: { customer?: string }) => c.customer || t('ch.guest')
@@ -238,6 +271,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
       <div class="dk-title"><h1>{{ t('msg.customer') }}</h1><p>{{ t('cmx.sub') }}</p></div>
       <div class="dk-acts">
         <button v-if="unread" type="button" class="dk-pill red" data-testid="pill-unread" @click="only('unread')">{{ t('ox.ch.unread', { n: unread }) }}</button>
+        <button v-if="unread && manager && !readOnly" type="button" class="dk-hbtn" data-testid="chat-read-all" @click="readAll">{{ t('rcp.read_all') }}</button>
         <button v-if="needs?.pending" type="button" class="dk-pill amber dk-hide-phone" data-testid="pill-need" @click="only('need')">{{ t('cmx.need_n', { n: needs.pending }) }}</button>
         <button v-if="setup && !readOnly" type="button" class="dk-hbtn" data-testid="chat-setup-open" :title="t('cmx.setup')" :aria-label="t('cmx.setup')" @click="managing = true">
           <DeskIcon name="bolt" :size="14" /><span class="dk-word">{{ t('cmx.setup') }}</span></button>
@@ -261,11 +295,12 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
       </div>
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="chat-brand" /></div>
       <div v-if="chats && !chats.length" class="ms-empty" data-testid="chats-empty">{{ t('ch.none_desk') }}</div>
-      <button v-for="c in chats ?? []" :key="c.id" class="ms-row dk-row" :class="{ on: c.customer_id === selectedId, unread: c.unread > 0 }" data-testid="chat-row" :data-customer="c.customer_id" @click="pick(c)">
+      <button v-for="c in chats ?? []" :key="c.id" class="ms-row dk-row" :class="{ on: c.customer_id === selectedId, unread: isUnread(c) }" data-testid="chat-row" :data-customer="c.customer_id" :data-marked="c.marked ? 1 : null"
+        @click="pick(c)" @contextmenu="openRowMenu($event, c)">
         <span class="dk-ava" :class="{ dg: ava(c).digits }" :style="{ background: avaColour(c.customer_id) }">{{ ava(c).text }}<i v-if="c.presence?.online" class="ix-on" data-testid="chat-row-online" aria-hidden="true"></i></span>
         <span class="grow">
           <span class="dk-r1"><span class="nm"><BrandTag :name="c.brand_name" :color="c.brand_color" /> {{ who(c) }}<small v-if="c.customer">{{ t('ch.tail', { n: c.phone_tail ?? '' }) }}</small></span><time>{{ day(c.last_at) }}</time></span>
-          <span class="dk-r2"><span v-if="typingIn(`store:${c.customer_id}`)" class="last ix-typing" data-testid="chat-row-typing">{{ typingText(typingIn(`store:${c.customer_id}`), true) }}</span><span v-else class="last">{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
+          <span class="dk-r2"><span v-if="typingIn(`store:${c.customer_id}`)" class="last ix-typing" data-testid="chat-row-typing">{{ typingText(typingIn(`store:${c.customer_id}`), true) }}</span><span v-else class="last"><RowTick :tick="lastTick(c, 'store')" />{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i><i v-else-if="c.marked" class="num dot" :title="markTitle(c.marked)" data-testid="chat-row-marked"></i></span>
           <span v-if="c.order || assistTag(c.assist)" class="dk-r3">
             <i v-if="c.order" class="dk-chip ord" :class="orderTone(c.order.status)"><b>#{{ c.order.public_no }}</b>{{ orderShort(c.order.status) }}</i>
             <i v-if="assistTag(c.assist)" class="ast-tag" :class="assistTag(c.assist)!.cls" data-testid="chat-row-assist" :data-status="c.assist!.status">{{ assistTag(c.assist)!.text }}</i>
@@ -273,6 +308,12 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         </span>
       </button>
     </aside>
+    <template v-if="rowMenu">
+      <div class="dk-menu-mask" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null"></div>
+      <div class="dk-menu dk-rowmenu" role="menu" :style="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }" data-testid="chat-row-menu">
+        <button type="button" role="menuitem" data-testid="chat-row-mark" @click="mark(rowMenu.c)">{{ t(isUnread(rowMenu.c) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+      </div>
+    </template>
 
     <section class="ms-chat dk-cream">
       <div v-if="error" class="banner bad" style="margin:12px" data-testid="chat-page-error">{{ error }}</div>
@@ -284,6 +325,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
           </template>
           <template v-else>
             <h3>{{ t('cmx.pick') }}</h3><p>{{ t('cmx.pick_hint', { store }) }}</p>
+            <p v-if="note" class="dk-done" data-testid="chat-read-all-done">{{ note }}</p>
             <div v-if="unread || needs?.pending || bots" class="dk-tiles">
               <button type="button" class="dk-tile red" :class="{ zero: !unread }" data-testid="tile-unread" @click="only('unread')"><b>{{ unread }}</b><span>{{ t('cmx.t_unread') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button type="button" class="dk-tile amber" :class="{ zero: !needs?.pending }" data-testid="tile-need" @click="only('need')"><b>{{ needs?.pending ?? 0 }}</b><span>{{ t('cmx.t_need') }}</span><i>{{ t('cmx.go') }}</i></button>
@@ -314,6 +356,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
             <template v-if="moreOpen">
               <div class="dk-menu-mask" @click="moreOpen = false"></div>
               <div class="dk-menu" role="menu">
+                <button v-if="current.id" type="button" role="menuitem" data-testid="chat-mark" @click="mark(current)"><DeskIcon name="chat" :size="15" /> {{ t(isUnread(current) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
                 <button type="button" role="menuitem" data-testid="chat-block" :data-on="current.blocked || null" @click="moreOpen = false; block()"><DeskIcon name="ban" :size="15" /> {{ t(current.blocked ? 'ch.unblock' : 'ch.block') }}</button>
                 <button v-if="current.id" type="button" role="menuitem" class="bad" data-testid="chat-report-open" @click="moreOpen = false; reporting = true"><DeskIcon name="flag" :size="15" /> {{ t('ch.report_customer') }}</button>
               </div>
@@ -328,7 +371,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         <div v-if="note" class="banner ok" style="margin:10px 12px 0" data-testid="chat-note">{{ note }}</div>
         <AssistCard :cases="cases" :act="readOnly ? undefined : actCase" :drafting="drafting" note-on-bad :remembered="cardFacts"
           @fill="text => pane?.put(text)" @highlight="showSource" @order="openOrderId" @changed="caseChanged" @memory="showMemory" />
-        <ChatPane ref="pane" :key="current.peer" :peer="current.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="peerReadAt" :title="name(current)"
+        <ChatPane ref="pane" :key="current.peer" :peer="current.peer" self="store" :branch-id="bid" :staff="me" :peer-read-id="peerReadId" :title="name(current)"
           :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()" :card-brand="current.brand_id"
           :bot-owner="current.brand_name || currentRole()?.branch_name || ''" :placeholder="talking ? t('ast.input_desk') : ''"
           :typing-key="`store:${current.customer_id}`" :typing="readOnly ? undefined : typingAt(`/merchant/branches/${bid}/chats/${current.customer_id}`)"

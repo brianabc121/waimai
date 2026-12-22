@@ -39,6 +39,11 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/im/:peer/messages/:mid/translate", s.imTranslate(s.storeIMSides))
 	auth.POST("/merchant/branches/:bid/support/messages/:mid/translate", s.imTranslate(s.deskIMSides))
 	admin.POST("/support/:party/messages/:mid/translate", s.imTranslate(platformIMSides))
+	// when a message was read, and who (docs/READ_RECEIPT_DESIGN.md §5.2)
+	api.GET("/customer/im/:peer/messages/:mid/receipt", s.imReceipt(s.customerIMSides))
+	auth.GET("/merchant/branches/:bid/im/:peer/messages/:mid/receipt", s.imReceipt(s.storeIMSides))
+	auth.GET("/merchant/branches/:bid/support/messages/:mid/receipt", s.imReceipt(s.deskIMSides))
+	admin.GET("/support/:party/messages/:mid/receipt", s.imReceipt(platformIMSides))
 
 	// voice messages and videos (§6.11): recorded first, then sent as a message with the token
 	for _, kind := range []string{"voice", "video"} {
@@ -164,6 +169,17 @@ func (s *Server) imTranslate(sides imSides) gin.HandlerFunc {
 		}
 		st, err := s.App.ChatTranslate(c, self, peer, c.Param("mid"), in.Lang)
 		reply(c, st, err)
+	}
+}
+
+func (s *Server) imReceipt(sides imSides) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		self, peer, ok := sides(c)
+		if !ok {
+			return
+		}
+		r, err := s.App.ChatReceipt(c, self, peer, c.Param("mid"))
+		reply(c, r, err)
 	}
 }
 

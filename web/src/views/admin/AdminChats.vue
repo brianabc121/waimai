@@ -26,6 +26,9 @@ extend({
   'ax.all': ['全部', 'All'], 'ax.today': ['今天', 'Today'], 'ax.all_stores': ['全部门店', 'All stores'],
   'ax.none': ['还没有会话', 'No conversations yet'], 'ax.pick': ['点左边的会话查看内容', 'Choose a conversation on the left'],
   'ax.n_msgs': ['{n} 条', '{n} messages'], 'ax.read_only': ['只读', 'Read-only'],
+  // under each message: whether the other side read it, when, and at the store who (docs/READ_RECEIPT_DESIGN.md §10, Q13)
+  'ax.read_c': ['顾客 已读 {t}', 'Customer read it {t}'], 'ax.read_s': ['门店 {who} 看过 {t}', 'Store: {who} read it {t}'],
+  'ax.read_s0': ['门店 已读 {t}', 'Store read it {t}'], 'ax.unread': ['对方未读', 'Not read yet'],
   'ax.note': ['平台只能查看，不能代替任何一方发消息。每次打开会话都会记进“操作记录”。', 'The platform can only read. Every time a conversation is opened it is written to the audit trail.'],
   'ax.customer': ['顾客', 'Customer'], 'ax.store': ['门店', 'Store'], 'ax.merchant': ['商户：{n}', 'Merchant: {n}'], 'ax.guest': ['顾客', 'Customer'],
   'ax.about': ['这个会话', 'This conversation'], 'ax.started': ['开始于 {d}', 'Started {d}'], 'ax.count': ['共 {n} 条消息', '{n} messages'],
@@ -50,7 +53,8 @@ interface Row {
   brand_name?: string
 }
 interface Report { id: number; reported_by: 'customer' | 'store'; staff?: string; reason: string; detail: string; created_at: string; resolved_at: string | null }
-interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; public_no: string; sent_at: string; brand?: string; bot?: boolean; case?: number; cards?: CardRef[]; msg?: string; recalled?: boolean }
+interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; public_no: string; sent_at: string; brand?: string; bot?: boolean; case?: number; cards?: CardRef[]; msg?: string; recalled?: boolean
+  read?: { at: string; by?: string } }
 // the store, with the brand the customer wrote to when it is not the store's own name (docs/MULTI_BRAND_DESIGN.md §9)
 const storeOf = (r: Row) => r.brand_name && r.brand_name !== r.store_name ? `${r.store_name} · ${r.brand_name}` : r.store_name
 interface Order { id: number; public_no: string; status: string; total: number; currency: string; created_at: string }
@@ -144,6 +148,13 @@ onMounted(async () => {
 })
 const who = (r: { customer: string }) => r.customer || t('ax.guest')
 const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'recalled' ? t('ix.recalled_tag') : r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'voice' || r.last_kind === 'video' ? t('ch.kind_' + r.last_kind) : r.last_kind === 'quick' ? t('ch.q.' + r.last_text) : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
+// the other side's reading of a message: the platform sees both sides, at the store who, whatever the customer hides (§10, §11)
+function readLine(m: Line): string {
+  if (!m.read) return t('ax.unread')
+  const at = fmtDateTime(m.read.at)
+  if (m.sender === 'store') return t('ax.read_c', { t: at })
+  return m.read.by ? t('ax.read_s', { who: m.read.by, t: at }) : t('ax.read_s0', { t: at })
+}
 </script>
 
 <template>
@@ -198,7 +209,8 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
               <StickerMsg v-else-if="m.kind === 'sticker'" :id="Number(m.body)" :side="{ kind: 'platform' }" :mine="m.sender === 'store'" small data-testid="ax-sticker" />
               <span v-else data-testid="ax-order">{{ t('ax.order') }} {{ m.public_no }}
                 <router-link v-if="m.order_no" class="mono" :to="{ path: '/admin/orders', query: { no: m.order_no } }" data-testid="ax-order-no">{{ orderNoText(m.order_no) }}</router-link></span>
-              <em><i v-if="m.recalled" class="ax-recalled" data-testid="ax-recalled">{{ t('ix.recalled_tag') }} · </i>{{ m.bot ? t('ax.bot') : m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em></div>
+              <em><i v-if="m.recalled" class="ax-recalled" data-testid="ax-recalled">{{ t('ix.recalled_tag') }} · </i>{{ m.bot ? t('ax.bot') : m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em>
+              <small v-if="m.sender !== 'system' && m.kind !== 'system'" class="ax-read" :class="{ no: !m.read }" data-testid="ax-read" :data-read="m.read ? 1 : null">{{ readLine(m) }}</small></div>
           </div>
         </div>
         <div class="ax-note">{{ t('ax.note') }}</div>

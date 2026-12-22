@@ -154,22 +154,25 @@ type OrderTag struct {
 // who is looking: a customer sees the store, a store the customer, the
 // platform both.
 type ChatThread struct {
-	ID         int64      `json:"id"`
-	BranchID   int64      `json:"branch_id"`
-	Slug       string     `json:"slug,omitempty"`
-	StoreName  string     `json:"store_name,omitempty"`
-	CustomerID int64      `json:"customer_id,omitempty"`
-	Customer   string     `json:"customer,omitempty"`
-	PhoneTail  string     `json:"phone_tail,omitempty"`
-	Peer       string     `json:"peer"` // the other side's account (c_1, b_2)
-	LastKind   string     `json:"last_kind"`
-	LastText   string     `json:"last_text"`
-	LastSender string     `json:"last_sender"`
-	LastAt     time.Time  `json:"last_at"`
-	Unread     int        `json:"unread"`
-	Count      int        `json:"count"`
-	PeerReadAt *time.Time `json:"peer_read_at"`
-	Order      *OrderTag  `json:"order"`
+	ID         int64     `json:"id"`
+	BranchID   int64     `json:"branch_id"`
+	Slug       string    `json:"slug,omitempty"`
+	StoreName  string    `json:"store_name,omitempty"`
+	CustomerID int64     `json:"customer_id,omitempty"`
+	Customer   string    `json:"customer,omitempty"`
+	PhoneTail  string    `json:"phone_tail,omitempty"`
+	Peer       string    `json:"peer"` // the other side's account (c_1, b_2)
+	LastKind   string    `json:"last_kind"`
+	LastText   string    `json:"last_text"`
+	LastSender string    `json:"last_sender"`
+	LastAt     time.Time `json:"last_at"`
+	Unread     int       `json:"unread"`
+	Count      int       `json:"count"`
+	// PeerReadID: the other side read up to this message (docs/READ_RECEIPT_DESIGN.md §12.1)
+	PeerReadID int64 `json:"peer_read_id"`
+	// LastID is the last message's number: the list's ✓ or ✓✓ (§5.1)
+	LastID int64     `json:"last_id"`
+	Order  *OrderTag `json:"order"`
 	// BrandID is the brand the customer last wrote to (docs/MULTI_BRAND_DESIGN.md §9);
 	// the store's desk shows it when the store has several brands.
 	BrandID    int64  `json:"brand_id"`
@@ -181,6 +184,9 @@ type ChatThread struct {
 	Promo bool `json:"promo,omitempty"`
 	// Presence: the customer, on the store's list and pane (presence.go)
 	Presence *Presence `json:"presence,omitempty"`
+	// Marked: someone at the store, or at the platform, marked it unread
+	// (docs/READ_RECEIPT_DESIGN.md §6.3); the store's and the platform's lists only
+	Marked *ReadMark `json:"marked,omitempty"`
 }
 
 // threadBrand joins a conversation's brand (the main brand when it has none).
@@ -214,7 +220,7 @@ func orderTag(id *int64, no, acceptance, fulfillment *string) *OrderTag {
 func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.branch_id, CASE WHEN tb.is_main IS NOT FALSE THEN b.slug ELSE tb.slug END,
 			CASE WHEN tb.is_main IS NOT FALSE THEN b.name ELSE tb.name END, t.last_kind, t.last_text, t.last_sender, t.last_at,
-			t.customer_unread, t.msg_count, t.store_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status, COALESCE(tb.id, 0),
+			t.customer_unread, t.msg_count, t.store_read_id, COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0), ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status, COALESCE(tb.id, 0),
 			t.last_promo AND t.last_sender = 'store', t.last_sealed
 		FROM chat_threads t JOIN branches b ON b.id=t.branch_id `+threadBrand+` `+activeOrder+`
 		WHERE t.customer_id=$1 AND b.deleted_at IS NULL AND (t.customer_hidden_at IS NULL OR t.last_at > t.customer_hidden_at)
@@ -230,7 +236,7 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 		var no, acc, ful *string
 		var sealed []byte
 		if err := rows.Scan(&t.ID, &t.BranchID, &t.Slug, &t.StoreName, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-			&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.Promo, &sealed); err != nil {
+			&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.Promo, &sealed); err != nil {
 			return nil, err
 		}
 		t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
@@ -288,23 +294,27 @@ func (a *App) scanStoreThread(ctx context.Context, rows pgx.Rows) (ChatThread, e
 	var oid *int64
 	var no, acc, ful *string
 	var sealed []byte
+	var mark markRow
 	err := rows.Scan(&t.ID, &t.BranchID, &t.CustomerID, &t.Customer, &t.PhoneTail, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-		&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed)
+		&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed, &mark.at, &mark.by)
+	t.Marked = mark.mark()
 	t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 	t.Peer, t.Order = customerIM(t.CustomerID), orderTag(oid, no, acc, ful)
 	return t, err
 }
 
 const storeThreadCols = `t.id, t.branch_id, t.customer_id, ` + customerName + `, right(c.phone, 4), t.last_kind, t.last_text,
-	t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
-	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed`
+	t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_id, COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0), ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
+	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed,
+	t.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.store_marked_by)`
 
 // StoreChats lists a store's conversations: the ones with an open order
 // first, then the latest.
 func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]ChatThread, int, error) {
 	where, args := `t.branch_id=$1`, []any{branchID}
 	if f.Unread {
-		where += ` AND t.store_unread > 0`
+		// marked unread by someone at the store counts (docs/READ_RECEIPT_DESIGN.md §6.3)
+		where += ` AND (t.store_unread > 0 OR t.store_marked_at IS NOT NULL)`
 	}
 	if f.Active {
 		where += ` AND ao.id IS NOT NULL`
@@ -374,7 +384,9 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 // What the assistant is still asking about does not count.
 func (a *App) StoreUnread(ctx context.Context, branchID int64) (int, error) {
 	var n int
-	err := a.DB.QueryRow(ctx, `SELECT (SELECT COALESCE(sum(store_unread),0) FROM chat_threads WHERE branch_id=$1)
+	// a conversation someone marked unread counts one (docs/READ_RECEIPT_DESIGN.md §6.3)
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT COALESCE(sum(store_unread),0) + count(*) FILTER (WHERE store_marked_at IS NOT NULL AND store_unread = 0)
+			FROM chat_threads WHERE branch_id=$1)
 		+ (SELECT count(*) FROM assist_cases WHERE kind='store' AND branch_id=$1 AND status='pending')`, branchID).Scan(&n)
 	return n, err
 }
@@ -434,21 +446,21 @@ func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limi
 
 // CustomerChat is what the customer's chat page with one store starts from.
 type CustomerChat struct {
-	BranchID    int64      `json:"branch_id"`
-	Slug        string     `json:"slug"`
-	StoreName   string     `json:"store_name"`
-	StoreNameEn string     `json:"store_name_en"`
-	Phone       string     `json:"phone"`
-	OpenNow     bool       `json:"open_now"`
-	OpenTime    string     `json:"open_time"`
-	CloseTime   string     `json:"close_time"`
-	Address     string     `json:"address"`
-	Peer        string     `json:"peer"`
-	Enabled     bool       `json:"enabled"` // false: the platform closed this store's chat
-	Muted       bool       `json:"muted"`   // the platform stopped this customer from writing
-	ThreadID    int64      `json:"thread_id"`
-	PeerReadAt  *time.Time `json:"peer_read_at"`
-	Quiet       bool       `json:"quiet"` // no reminders about this store's messages
+	BranchID    int64  `json:"branch_id"`
+	Slug        string `json:"slug"`
+	StoreName   string `json:"store_name"`
+	StoreNameEn string `json:"store_name_en"`
+	Phone       string `json:"phone"`
+	OpenNow     bool   `json:"open_now"`
+	OpenTime    string `json:"open_time"`
+	CloseTime   string `json:"close_time"`
+	Address     string `json:"address"`
+	Peer        string `json:"peer"`
+	Enabled     bool   `json:"enabled"` // false: the platform closed this store's chat
+	Muted       bool   `json:"muted"`   // the platform stopped this customer from writing
+	ThreadID    int64  `json:"thread_id"`
+	PeerReadID  int64  `json:"peer_read_id"`
+	Quiet       bool   `json:"quiet"` // no reminders about this store's messages
 	// ReplyIn: how soon the store usually answers, "" for nothing to say (chat_reply_time.go)
 	ReplyIn string `json:"reply_in,omitempty"`
 	// Unread is how many of the store's messages the customer has not read:
@@ -496,10 +508,10 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 		out.Orders[i].Token = a.orderToken(out.Orders[i].nonce)
 		out.Orders[i].ID = 0
 	}
-	err = a.DB.QueryRow(ctx, `SELECT id, store_read_at, customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p
+	err = a.DB.QueryRow(ctx, `SELECT id, store_read_id, customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p
 			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now()), customer_unread
 		FROM chat_threads t WHERE customer_id=$1 AND branch_id=$2`, customerID, b.ID).
-		Scan(&out.ThreadID, &out.PeerReadAt, &out.Quiet, &out.Unread)
+		Scan(&out.ThreadID, &out.PeerReadID, &out.Quiet, &out.Unread)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -549,11 +561,14 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, bra
 	out.BranchID, out.CustomerID, out.Peer = branchID, customerID, customerIM(customerID)
 	out.Phone, out.PhoneTail = "•••• "+last4(phone), last4(phone)
 	var lastSealed []byte
-	err = a.DB.QueryRow(ctx, `SELECT t.id, t.last_kind, t.last_text, t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_at,
-			COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed
+	var mark markRow
+	err = a.DB.QueryRow(ctx, `SELECT t.id, t.last_kind, t.last_text, t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_id,
+			COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0), COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed,
+			t.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.store_marked_by)
 		FROM chat_threads t `+threadBrand+` WHERE t.branch_id=$1 AND t.customer_id=$2`, branchID, customerID).
-		Scan(&out.ID, &out.LastKind, &out.LastText, &out.LastSender, &out.LastAt, &out.Unread, &out.Count, &out.PeerReadAt,
-			&out.BrandID, &out.BrandName, &out.BrandColor, &lastSealed)
+		Scan(&out.ID, &out.LastKind, &out.LastText, &out.LastSender, &out.LastAt, &out.Unread, &out.Count, &out.PeerReadID,
+			&out.LastID, &out.BrandID, &out.BrandName, &out.BrandColor, &lastSealed, &mark.at, &mark.by)
+	out.Marked = mark.mark()
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -576,25 +591,127 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, bra
 	return out, nil
 }
 
-// ReadChat marks a conversation read by one side ("customer" or "store") and
-// tells the store's screens and the other side's pages.
-func (a *App) ReadChat(ctx context.Context, side string, branchID, customerID int64) error {
-	col := "customer"
+// ReadChat moves one side's reading of a conversation ("customer" or
+// "store") forward to the message to (0: the last one, "mark read"); by is
+// who read at the store (docs/READ_RECEIPT_DESIGN.md §4, §12). Someone at
+// the store reading takes the store's "mark unread" away (§6.3). The other
+// side's pages then show "read", and the reader's own other pages and
+// devices take the number off (§9).
+func (a *App) ReadChat(ctx context.Context, side string, branchID, customerID, to, by int64) (ReadResult, error) {
+	s := storeCustomerSide
 	if side == "store" {
-		col = "store"
+		s = storeStoreSide
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE chat_threads SET `+col+`_unread=0, `+col+`_read_at=now()
-		WHERE branch_id=$1 AND customer_id=$2`, branchID, customerID)
-	if err != nil || tag.RowsAffected() == 0 {
+	var out ReadResult
+	var threadID int64
+	var unmarked bool
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT id FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`, branchID, customerID).Scan(&threadID)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if out, err = readTo(ctx, tx, storeConv, s, threadID, to, by); err != nil {
+			return err
+		}
+		if side == "store" {
+			tag, err := tx.Exec(ctx, `UPDATE chat_threads SET store_marked_at=NULL, store_marked_by=NULL WHERE id=$1 AND store_marked_at IS NOT NULL`, threadID)
+			if err != nil {
+				return err
+			}
+			unmarked = tag.RowsAffected() > 0
+		}
+		return nil
+	})
+	if err != nil || threadID == 0 {
+		return out, err
+	}
+	if out.moved {
+		me, peer := customerIM(customerID), branchIM(branchID)
+		if side == "store" {
+			me, peer = peer, me
+		}
+		a.tellRead(ctx, me, peer, out.ReadID, fmt.Sprintf("chat-%d", threadID))
+	}
+	if out.moved || unmarked {
+		return out, notify(ctx, a.DB, Event{BranchID: branchID})
+	}
+	return out, nil
+}
+
+// ReadMark is who marked a conversation unread, and when.
+type ReadMark struct {
+	At time.Time `json:"at"`
+	By string    `json:"by"`
+}
+
+// markRow scans a conversation's mark.
+type markRow struct {
+	at *time.Time
+	by *string
+}
+
+func (r markRow) mark() *ReadMark {
+	if r.at == nil {
+		return nil
+	}
+	m := &ReadMark{At: *r.at}
+	if r.by != nil {
+		m.By = *r.by
+	}
+	return m
+}
+
+// MarkStoreChat is "mark unread" (or takes it away) on a conversation of
+// the store's: the whole store sees it, the customer nothing (§6.3).
+func (a *App) MarkStoreChat(ctx context.Context, branchID, customerID, by int64, unread bool) error {
+	q := `UPDATE chat_threads SET store_marked_at=NULL, store_marked_by=NULL WHERE branch_id=$1 AND customer_id=$2 AND $3::bigint = $3`
+	if unread {
+		q = `UPDATE chat_threads SET store_marked_at=now(), store_marked_by=NULLIF($3::bigint, 0) WHERE branch_id=$1 AND customer_id=$2`
+	}
+	tag, err := a.DB.Exec(ctx, q, branchID, customerID, by)
+	if err != nil {
 		return err
 	}
-	// the other side's open pages then show "read"
-	me, peer := customerIM(customerID), branchIM(branchID)
-	if side == "store" {
-		me, peer = peer, me
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
 	}
-	a.tellChat(ctx, peer, me, true)
 	return notify(ctx, a.DB, Event{BranchID: branchID})
+}
+
+// ReadAllStoreChats is "mark all read" on the store's list (§6.3): every
+// conversation of the brands the person works on (nil: all) read to its
+// last message, and the marks gone. It says how many were read.
+func (a *App) ReadAllStoreChats(ctx context.Context, branchID, by int64, brands []int64) (int, error) {
+	q, args := `SELECT t.customer_id FROM chat_threads t `+threadBrand+` WHERE t.branch_id=$1 AND (t.store_unread > 0 OR t.store_marked_at IS NOT NULL)`, []any{branchID}
+	if brands != nil {
+		args = append(args, brands)
+		q += ` AND ` + chatDealt(len(args))
+	}
+	rows, err := a.DB.Query(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := scanIDs(rows)
+	if err != nil {
+		return 0, err
+	}
+	for _, cid := range ids {
+		if _, err := a.ReadChat(ctx, "store", branchID, cid, 0, by); err != nil {
+			return 0, err
+		}
+	}
+	return len(ids), nil
+}
+
+// tellRead tells the other side's pages how far me read, and me's own other
+// pages and devices, which take the conversation's number off and close its
+// reminder (tag; §9).
+func (a *App) tellRead(ctx context.Context, me, peer string, readID int64, tag string) {
+	a.tellChatHint(ctx, peer, ChatHint{To: peer, Peer: me, Read: readID})
+	a.tellChatHint(ctx, me, ChatHint{To: me, Peer: peer, Read: readID, Self: true, Tag: tag})
 }
 
 // ---- checking and keeping a message ----
@@ -915,18 +1032,19 @@ func preview(kind, body string) string {
 }
 
 // chatKeep keeps a message that passed chatCheck. One that comes twice is
-// stored once.
-func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
+// stored once. read is how far the sender read by writing it (0: they did
+// not, or it was kept before): the other side's page shows it.
+func (a *App) chatKeep(ctx context.Context, h ChatIn) (read int64, err error) {
 	typingSent(h.SendID, h.RecvID)
 	if h.support() {
 		return a.supportKeep(ctx, h)
 	}
 	m, err := a.readChat(&h)
 	if err != nil || m.bot || m.botLate {
-		return nil // nothing this system keeps; the assistant stored its own already
+		return 0, nil // nothing this system keeps; the assistant stored its own already
 	}
 	if h.ServerMsgID == "" {
-		return ErrValidation("serverMsgID is required")
+		return 0, ErrValidation("serverMsgID is required")
 	}
 	at := time.Now()
 	if h.SendTime > 0 {
@@ -950,7 +1068,7 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 	if m.sender == "store" && m.send == nil && m.kind == "cards" && promoCards(cardsOfBody(m.body)) {
 		set, err := readCardSendSettings(ctx, a.DB)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		window = set.WindowHours
 	}
@@ -1049,26 +1167,36 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 		if gate, err = a.assistStoreMessage(ctx, tx, m, threadID, msgID, at); err != nil {
 			return err
 		}
-		// The sender has, by writing, read what came before. The other side
-		// may have the conversation open and have read this message before
-		// this callback arrived: then it does not count as unread.
-		unread := `store_unread = store_unread + CASE WHEN store_read_at >= $5 THEN 0 ELSE 1 END,
-			customer_unread = 0, customer_read_at = GREATEST(customer_read_at, $5)`
+		// The sender has, by writing, read what came before, and this
+		// message (docs/READ_RECEIPT_DESIGN.md §12.1): someone at the store
+		// who answers also takes the store's "mark unread" away (§6.3). The
+		// other side has one more to read.
+		unread := `store_unread = store_unread + 1, customer_unread = 0, customer_read_id = $8`
 		if gate.Quiet {
 			// the assistant is on it: the desk is told once the need is clear (§7.2)
-			unread = `customer_unread = 0, customer_read_at = GREATEST(customer_read_at, $5)`
+			unread = `customer_unread = 0, customer_read_id = $8`
 			// never unread for the store: taken back, it takes nothing off (review 5b80f72 B19-7)
 			if _, err := tx.Exec(ctx, `UPDATE chat_messages SET quiet=true WHERE id=$1`, msgID); err != nil {
 				return err
 			}
 		}
+		reads := true
 		if m.sender == "store" {
-			unread = `customer_unread = customer_unread + CASE WHEN customer_read_at >= $5 THEN 0 ELSE 1 END,
-				store_unread = 0, store_read_at = GREATEST(store_read_at, $5)`
+			unread = `customer_unread = customer_unread + 1, store_unread = 0, store_read_id = $8,
+				store_marked_at = NULL, store_marked_by = NULL`
 			if m.auto || m.send != nil {
 				// the store's answer while closed, or a card sent to many: nobody
 				// at the store read the customer's words (review 5b80f72 B19-1)
-				unread = `customer_unread = customer_unread + CASE WHEN customer_read_at >= $5 THEN 0 ELSE 1 END`
+				unread, reads = `customer_unread = customer_unread + 1`, false
+			}
+		}
+		if reads {
+			side, by := storeCustomerSide, int64(0)
+			if m.sender == "store" {
+				side, by = storeStoreSide, m.staffID
+			}
+			if read, err = readBySending(ctx, tx, storeConv, side, threadID, msgID, by); err != nil {
+				return err
 			}
 		}
 		if m.sender == "customer" {
@@ -1081,8 +1209,8 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5, last_promo=$6,
-			last_sealed=$7, msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING store_unread, customer_unread`,
-			threadID, lastKind, keptText, m.sender, at, m.promo, lastSealed).Scan(&storeUnread, &customerUnread); err != nil {
+			last_sealed=$7, msg_count = msg_count + 1, `+unread+` WHERE id=$1 AND $8::bigint > 0 RETURNING store_unread, customer_unread`,
+			threadID, lastKind, keptText, m.sender, at, m.promo, lastSealed, msgID).Scan(&storeUnread, &customerUnread); err != nil {
 			return err
 		}
 		// the other side's first unread message: remind them in a while if it
@@ -1094,7 +1222,7 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 			// someone at the store after it is (review 5b80f72 B19-2)
 			if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM chat_messages WHERE thread_id=$1 AND sender='store' AND NOT promo
 				AND NOT (kind = 'text' AND COALESCE(ex->>'auto', '') = 'true' AND COALESCE(ex->>'uid', '0') IN ('0', ''))
-				AND id <> $2 AND sent_at > (SELECT COALESCE(customer_read_at, '-infinity') FROM chat_threads WHERE id=$1))`,
+				AND id <> $2 AND id > (SELECT customer_read_id FROM chat_threads WHERE id=$1))`,
 				threadID, msgID).Scan(&first); err != nil {
 				return err
 			}
@@ -1109,7 +1237,7 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 	if err == nil && fresh && m.sender == "customer" && !gate.Took {
 		a.chatAutoReply(ctx, m.branchID, m.customerID)
 	}
-	return err
+	return read, err
 }
 
 // ---- the platform ----
@@ -1227,6 +1355,39 @@ type ChatLine struct {
 	Msg   string    `json:"msg,omitempty"`
 	// Recalled: its sender took it back; the platform still reads it (docs/IM_UX_DESIGN.md §6.9)
 	Recalled bool `json:"recalled,omitempty"`
+	// Read: when the other side read it, and at a store who
+	// (docs/READ_RECEIPT_DESIGN.md §10); none while unread
+	Read *LineRead `json:"read,omitempty"`
+}
+
+// LineRead is when a message was read, and by whom at a store or the platform.
+type LineRead struct {
+	At time.Time `json:"at"`
+	By string    `json:"by,omitempty"`
+}
+
+// lineReads fills in when each message was read, from the reading of the
+// side that is not its sender's (side names that side for a sender).
+func lineReads(ctx context.Context, q Querier, kind string, id int64, lines []ChatLine, side func(sender string) string) error {
+	reads := map[string][]imRead{}
+	for i := range lines {
+		s := side(lines[i].Sender)
+		if s == "" {
+			continue
+		}
+		rs, ok := reads[s]
+		if !ok {
+			var err error
+			if rs, err = readsOf(ctx, q, kind, id, s); err != nil {
+				return err
+			}
+			reads[s] = rs
+		}
+		if r := readOf(rs, lines[i].ID); r != nil {
+			lines[i].Read = &LineRead{At: r.at, By: r.by}
+		}
+	}
+	return nil
 }
 
 // cardLine fills a card message's cards from what is kept of it.
@@ -1299,6 +1460,19 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	}
 	for i, j := 0, len(out.Messages)-1; i < j; i, j = i+1, j-1 { // oldest first
 		out.Messages[i], out.Messages[j] = out.Messages[j], out.Messages[i]
+	}
+	// whether each side read the other's, when, and who at the store; the
+	// customer's privacy does not hide it from the platform (§10, §11)
+	if err := lineReads(ctx, a.DB, "store", id, out.Messages, func(sender string) string {
+		switch sender {
+		case "customer":
+			return "store"
+		case "store":
+			return "customer"
+		}
+		return ""
+	}); err != nil {
+		return nil, err
 	}
 	if out.Orders, err = chatOrders(ctx, a.DB, row.BranchID, row.CustomerID, 5, nil); err != nil {
 		return nil, err

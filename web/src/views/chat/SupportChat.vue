@@ -60,7 +60,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const phone = computed(() => platform.value?.support_phone?.replace(/[^+\d]/g, '') ?? '')
-async function seen() { await customerSupportRead().catch(() => null); void loadProfile(); touched() }
+async function seen(to: number) { await customerSupportRead(to).catch(() => null); void loadProfile(); touched() }
 // "正在输入…" (§6.14): the platform, or its assistant thinking
 const pane2 = inPane()
 useLive(() => pane2.value ? null : '/customer/events', () => {})
@@ -96,7 +96,7 @@ const card = ref(false)
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner info" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <AssistBar v-if="info" :state="info.assist" support @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :title="t('sp.title')" :unread="info.unread" draft-key="support:0" typing-key="support:0" :typing="ping" :find="found || undefined"
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-id="info.peer_read_id" :title="t('sp.title')" :unread="info.unread" draft-key="support:0" typing-key="support:0" :typing="ping" :find="found || undefined"
       upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="support-tip">{{ t('sp.tip') }}</div>

@@ -37,7 +37,8 @@ onMounted(async () => {
     else error.value = describeChat(code ?? 'CHAT_DOWN')
   }
 })
-async function seen() { if (!readOnly.value) await storeSupportRead(bid).catch(() => null) }
+// the platform looking at the store's page reads nothing (docs/READ_RECEIPT_DESIGN.md §4)
+async function seen(to: number) { if (!readOnly.value) await storeSupportRead(bid, to).catch(() => null) }
 const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
 // a sentence another page wrote for the owner ("I would like the store
 // membership", docs/STICKER_DESIGN.md §7.4): in the box, sent only when they tap send
@@ -72,7 +73,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
     <div v-if="error" class="banner bad" style="margin:12px" data-testid="support-error">{{ error }}</div>
     <AssistBar v-if="info" :state="info.assist" support :blocked="!!blocked" @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
     <div v-if="info?.assist?.on" class="spd-ai" data-testid="chat-privacy">{{ t('ast.privacy') }}</div>
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="store" :branch-id="`desk:${bid}`" :staff="me" :peer-read-at="info.peer_read_at" :blocked="blocked" desk :title="t('sp.title')"
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="store" :branch-id="`desk:${bid}`" :staff="me" :peer-read-id="info.peer_read_id" :blocked="blocked" desk :title="t('sp.title')"
       :upload-path="`/merchant/branches/${bid}/support/images`" :orders="info.orders" :empty-text="t('sp.store_start')"
       :brand="brandPick || undefined" :brands="brandsHere()" :bot-owner="t('sp.title')"
       typing-key="support:0" :typing="readOnly ? undefined : typingAt(`/merchant/branches/${bid}/support`)"

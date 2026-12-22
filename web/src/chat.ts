@@ -14,13 +14,21 @@ import type { Presence } from './presence'
 import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
 import './im/msgs' // the words of a recalled message
+import { closeNotes } from './im/notes'
 
 export interface ChatLogin { user_id: string; voice?: boolean; video?: boolean; translate?: boolean }
 export interface OrderTag { id: number; public_no: string; status: string }
+// ReadMark: who marked a conversation unread for everyone at the store, or at the platform, and when
+export interface ReadMark { at: string; by?: string }
+// ReadResult: how far a side read, and what it has left (docs/READ_RECEIPT_DESIGN.md §12.4)
+export interface ReadResult { read_id: number; unread: number }
 export interface ChatThread {
   id: number; branch_id: number; slug?: string; store_name?: string; customer_id?: number; customer?: string; phone_tail?: string
   peer: string; last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'system'; last_at: string
-  unread: number; count: number; peer_read_at: string | null; order: OrderTag | null
+  unread: number; count: number; order: OrderTag | null
+  peer_read_id: number // the other side read up to this message (docs/READ_RECEIPT_DESIGN.md §12.1)
+  last_id: number // the last message's number: ✓ or ✓✓ in the lists (§5.1)
+  marked?: ReadMark // someone at the store marked it unread (§6.3)
   brand_id?: number; brand_name?: string; brand_color?: string
   assist?: ThreadAssist
   promo?: boolean // the last message is one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.4)
@@ -32,7 +40,7 @@ export interface ChatOrder { id?: number; order_no: string; public_no: string; s
 export interface CustomerChat {
   branch_id: number; slug: string; store_name: string; store_name_en: string; phone: string; open_now: boolean; open_time: string
   close_time?: string; address?: string; unread?: number
-  peer: string; enabled: boolean; muted: boolean; thread_id: number; peer_read_at: string | null; orders: ChatOrder[]; quiet: boolean
+  peer: string; enabled: boolean; muted: boolean; thread_id: number; peer_read_id: number; orders: ChatOrder[]; quiet: boolean
   reply_in?: 'minutes' | 'hour' | 'hours' // how soon the store usually answers (§6.3, Q17)
   brand_id?: number; assist?: AssistState
   presence?: Presence // someone at the store who answers customers (§6.18)
@@ -70,6 +78,7 @@ export interface AssistCard {
 // One message as the pages show it.
 export interface ChatMsg {
   id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'cards' | 'sticker' | 'voice' | 'video' | 'other'; text: string; at: number
+  seq?: number // the server's number of it: how far a side read is counted in these (docs/READ_RECEIPT_DESIGN.md §12.1)
   state: 'sent' | 'sending' | 'failed' | 'waiting'; staff?: string; error?: string
   cid?: string // a message waiting to be sent without signal (im/outbox.ts)
   image?: string   // the picture's address
@@ -102,7 +111,9 @@ export const chatMediaUrl = (token: string) => `/api/v1/chat-media/${token}`
 // ---- this system's API ----
 export const customerChats = () => get<{ chats: ChatThread[]; support: ChatThread | null }>('/customer/chats')
 export const customerChat = (slug: string) => get<CustomerChat>(`/customer/chats/${slug}`)
-export const customerChatRead = (slug: string) => post(`/customer/chats/${slug}/read`)
+// the …Read calls: read up to message to (§4), or to the last one ("mark read")
+const upTo = (to?: number) => (to ? { to } : {})
+export const customerChatRead = (slug: string, to?: number) => post<ReadResult>(`/customer/chats/${slug}/read`, upTo(to))
 export const customerUnread = () => get<{ chats: number; support: number; notices: number; total: number }>('/customer/unread')
 export interface AssistNeeds { pending: number; urgent: number; latest: number; intent: string }
 export const storeChats = (bid: number, q: { q?: string; unread?: boolean; active?: boolean; brand?: number; need?: boolean; bot?: boolean } = {}) =>
@@ -116,15 +127,19 @@ export const chatCustomerOfOrder = (bid: number, orderId: number) => get<{ custo
 export const customerChatQuiet = (slug: string, quiet: boolean) => post(`/customer/chats/${slug}/quiet`, { quiet })
 export const customerChatHide = (slug: string) => post(`/customer/chats/${slug}/hide`)
 export const storeChatBlock = (bid: number, customerId: number, blocked: boolean) => post(`/merchant/branches/${bid}/chats/${customerId}/block`, { blocked })
-export const storeChatRead = (bid: number, customerId: number) => post(`/merchant/branches/${bid}/chats/${customerId}/read`)
+export const storeChatRead = (bid: number, customerId: number, to?: number) => post<ReadResult>(`/merchant/branches/${bid}/chats/${customerId}/read`, upTo(to))
+// 标为未读 for everyone at the store, or not; 全部标为已读 (§6.3): those who may set the chat up
+export const storeChatMark = (bid: number, customerId: number, unread: boolean) => put(`/merchant/branches/${bid}/chats/${customerId}/mark`, { unread })
+export const storeChatReadAll = (bid: number) => post<{ read: number }>(`/merchant/branches/${bid}/chats/read-all`)
 
 // ---- platform support (the platform's shared inbox, p_1) ----
-export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_at: string | null; orders: ChatOrder[]; assist?: AssistState
+export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_id: number; orders: ChatOrder[]; assist?: AssistState
   presence?: Presence } // an administrator (§6.18)
 export interface SupportRow {
   id: number; party: string; kind: 'customer' | 'store'; customer_id?: number; branch_id?: number; name: string; phone: string; phone_tail: string; merchant?: string
   last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'platform'; last_at: string; unread: number; count: number
-  peer_read_at: string | null; resolved_at: string | null; resolved_by?: string
+  peer_read_id: number; last_id: number; resolved_at: string | null; resolved_by?: string
+  marked?: ReadMark // an administrator marked it unread (§6.3)
   brand_id?: number; brand_name?: string; brand_color?: string; store_name?: string // the brand the latest message was about
   assist?: ThreadAssist
   presence?: Presence // the customer, or the store's "平台消息" desk (§6.18)
@@ -132,14 +147,16 @@ export interface SupportRow {
 export interface SupportDetail extends SupportRow { started_at: string | null; orders: ChatOrder[]; slug?: string; merchant_id?: number; muted: boolean; since: string; chat_enabled: boolean
   brands: BrandRef[]; cases?: AssistCase[] }
 export const customerSupport = () => get<SupportChat>('/customer/support')
-export const customerSupportRead = () => post('/customer/support/read')
+export const customerSupportRead = (to?: number) => post<ReadResult>('/customer/support/read', upTo(to))
 export const storeSupport = (bid: number) => get<SupportChat>(`/merchant/branches/${bid}/support`)
-export const storeSupportRead = (bid: number) => post(`/merchant/branches/${bid}/support/read`)
+export const storeSupportRead = (bid: number, to?: number) => post<ReadResult>(`/merchant/branches/${bid}/support/read`, upTo(to))
 export const adminSupport = (q: { q?: string; who?: string; unread?: boolean; open?: boolean; need?: boolean; bot?: boolean; page?: number; page_size?: number }) =>
   get<{ list: { chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } }>(`/admin/support?q=${encodeURIComponent(q.q ?? '')}&who=${q.who ?? ''}&unread=${q.unread ? 1 : ''}&open=${q.open ? 1 : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}&page=${q.page ?? 1}&page_size=${q.page_size ?? 30}`)
 export const adminSupportUnread = () => get<{ unread: number }>('/admin/support/unread')
 export const adminSupportChat = (party: string) => get<SupportDetail>(`/admin/support/${party}`)
-export const adminSupportRead = (party: string) => post(`/admin/support/${party}/read`)
+export const adminSupportRead = (party: string, to?: number) => post<ReadResult>(`/admin/support/${party}/read`, upTo(to))
+export const adminSupportMark = (party: string, unread: boolean) => put(`/admin/support/${party}/mark`, { unread })
+export const adminSupportReadAll = () => post<{ read: number }>('/admin/support/read-all')
 export const adminSupportResolve = (party: string, resolved: boolean) => post(`/admin/support/${party}/resolve`, { resolved })
 
 // ---- the connection ----
@@ -155,7 +172,9 @@ let own: { side: Side } | null = null
 
 type Incoming = (peer: string, m: ChatMsg) => void
 const onMessage = new Set<Incoming>()
-const onRead = new Set<(peer: string) => void>()
+// read: the other side read up to a message; self: this side did, on another page (§12.5)
+type OnRead = (peer: string, to: number, self: boolean) => void
+const onRead = new Set<OnRead>()
 const onUpdate = new Set<Incoming>()
 
 // cardsOf keeps the cards that have the shape the page shows; a picture only
@@ -175,7 +194,7 @@ function toMsg(m: any, self: string): ChatMsg {
   let staff = '', auto = false, brand = 0, ex: any = {}
   try { ex = JSON.parse(m.ex || '{}') || {}; staff = ex.name ?? ''; auto = !!ex.auto; brand = Number(ex.brand) || 0 } catch { /* no extra */ }
   const out: ChatMsg = {
-    id: m.clientMsgID, mine: m.sendID === self, kind: 'other', text: '',
+    id: m.clientMsgID, seq: Number(m.seq) || undefined, mine: m.sendID === self, kind: 'other', text: '',
     at: m.sendTime || m.createTime || Date.now(), state: m.status === 3 ? 'failed' : 'sent', staff, auto, brand: brand || undefined,
   }
   // the assistant's messages are signed by the server, which refuses a
@@ -265,7 +284,7 @@ export function disconnect() {
 
 // listen hears new messages, "read", and messages that changed (recalled,
 // reacted to).
-export function listen(message: Incoming, read: (peer: string) => void = () => {}, update: Incoming = () => {}): () => void {
+export function listen(message: Incoming, read: OnRead = () => {}, update: Incoming = () => {}): () => void {
   onMessage.add(message); onRead.add(read); onUpdate.add(update)
   return () => { onMessage.delete(message); onRead.delete(read); onUpdate.delete(update) }
 }
@@ -276,6 +295,11 @@ export async function recall(side: Side, peer: string, id: string): Promise<void
 export async function react(side: Side, peer: string, id: string, emoji: string): Promise<void> {
   await put(msgsPath(side, peer) + `/${encodeURIComponent(id)}/reaction`, { emoji }).catch(e => { throw ownError(e) })
 }
+// MsgReceipt: when a message was read, and at a store or the platform by
+// whom (docs/READ_RECEIPT_DESIGN.md §5.2); no at when the reader hides it (§11)
+export interface MsgReceipt { mine: boolean; sent_at: string; read: boolean; at?: string; by?: string }
+export const receipt = (side: Side, peer: string, id: string) =>
+  get<MsgReceipt>(msgsPath(side, peer) + `/${encodeURIComponent(id)}/receipt`).catch(e => { throw ownError(e) })
 
 export function describeChat(code: string): string {
   const key = 'ch.err_' + code
@@ -465,9 +489,10 @@ function ownHints() {
   if (hooked) return
   hooked = true
   window.addEventListener('live-chat', e => {
-    const h = (e as CustomEvent<{ u?: string; p?: string; r?: boolean; e?: string }>).detail
+    // r: read up to that message; s: by this side, on another page; g: the push notifications it closes
+    const h = (e as CustomEvent<{ u?: string; p?: string; r?: number; s?: boolean; g?: string; e?: string }>).detail
     if (!own || !h?.p || h.u !== chat.user) return
-    if (h.r) onRead.forEach(f => f(h.p!))
+    if (h.r) { onRead.forEach(f => f(h.p!, Number(h.r), !!h.s)); if (h.s && h.g) closeNotes(h.g) }
     else if (h.e) fetchOne(h.p, h.e)
     else fetchNew(h.p)
   })
@@ -490,6 +515,11 @@ export function day(at: number | string): string {
   if (d.toDateString() === now.toDateString()) return clock(at)
   const md = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
+}
+// lastTick: the last message is this side's own, read by the other side or not (§5.1)
+export function lastTick(c: { last_sender: string; last_id: number; peer_read_id: number }, mine: string): 'read' | 'sent' | '' {
+  if (c.last_sender !== mine || !c.last_id) return ''
+  return c.peer_read_id >= c.last_id ? 'read' : 'sent'
 }
 export function lastLine(c: ChatThread, self: 'customer' | 'store'): string {
   if (c.last_kind === 'recalled') return t(c.last_sender === self ? 'ix.recalled_me' : self === 'store' && c.last_sender === 'customer' ? 'ix.recalled_cust' : 'ix.recalled_them')
