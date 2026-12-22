@@ -197,10 +197,14 @@ func boardChange(ctx context.Context, q Querier, branchID int64, orders []*Order
 
 // floatsBackSQL picks the change a rider is to hand in (rider_floats f):
 // out, of an order they do not carry now (delivered, brought back, taken
-// off them on the way); the change of the orders they still carry stays
-// with them.
+// off them on the way, handed over to another rider on the road); the
+// change of the orders they still carry stays with them, and so does that
+// of an order they are on the way to take over (given at the store, JJ3 of
+// docs/RIDER_SWAP_DESIGN.md).
 const floatsBackSQL = `f.status = 'out' AND NOT EXISTS (SELECT 1 FROM delivery_tasks t WHERE t.order_id = f.order_id
-	AND t.rider_id = f.rider_id AND t.status IN ('assigned', 'picked_up', 'arrived'))`
+	AND t.rider_id = f.rider_id AND t.status IN ('assigned', 'picked_up', 'arrived'))
+	AND NOT EXISTS (SELECT 1 FROM rider_swaps s WHERE s.order_id = f.order_id AND s.to_rider_id = f.rider_id
+		AND s.status = 'going')`
 
 // RiderFloat is the change given to a rider for an order. Gap is what of
 // it did not come back and is still in the rider's name (short, not

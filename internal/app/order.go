@@ -402,7 +402,12 @@ type Order struct {
 	// order is a failed delivery and the failure is the courier's (no rider
 	// task failed: the rider's is in Delivery).
 	CourierFail *CourierFailInfo `json:"courier_fail,omitempty"`
-	Cash        *CashCollection  `json:"cash"`
+	// Swap is the order's latest change of rider on the road; Trouble the
+	// breakdown of the rider carrying it, not dealt with yet
+	// (docs/RIDER_SWAP_DESIGN.md §4.2, §4.7).
+	Swap    *SwapLine       `json:"swap,omitempty"`
+	Trouble *TroubleBrief   `json:"trouble,omitempty"`
+	Cash    *CashCollection `json:"cash"`
 	// Aftersale is the customer's after-sales request, nil when there is none.
 	Aftersale *Aftersale `json:"aftersale"`
 	// Discounts lists the promotion and each coupon taken off.
@@ -718,6 +723,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 	}
 
 	if err := loadCourierFails(ctx, q, orders); err != nil {
+		return nil, err
+	}
+	if err := loadSwaps(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
 	if err := attachTrips(ctx, q, byID, ids); err != nil {

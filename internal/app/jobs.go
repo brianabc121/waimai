@@ -114,6 +114,11 @@ func (a *App) newsArgs(ctx context.Context, q Querier, lang string, news *orderN
 			out = append(out, "why", a.sysTextIn(ctx, q, lang, "sys.order.fail_code."+news.Args[i+1]))
 			continue
 		}
+		// what happened to the rider on the way (docs/RIDER_SWAP_DESIGN.md §4.6)
+		if news.Args[i] == "trouble" {
+			out = append(out, "why", a.sysTextIn(ctx, q, lang, "sys.order.trouble."+news.Args[i+1]))
+			continue
+		}
 		out = append(out, news.Args[i], news.Args[i+1])
 	}
 	return out

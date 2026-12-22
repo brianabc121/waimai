@@ -9,7 +9,7 @@ import { creditPending } from '../deskCredit'
 import '../seqWords'
 import '../handoffWords'
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
-import { ApiError, api, get, post } from '../api'
+import { ApiError, api, get, newKey, post } from '../api'
 import { money, t, toMajor, toMinor, whenText } from '../i18n'
 import { useLive } from '../live'
 import { useNow } from '../now'
@@ -39,6 +39,10 @@ import '../orders'
 import FailAlarm from './FailAlarm.vue'
 import FailInfo from './FailInfo.vue'
 import { FAIL_CODES } from '../deliveryFail'
+import TroubleAlarm from './TroubleAlarm.vue'
+import SwapSheet from './SwapSheet.vue'
+import TroubleDesk from './TroubleDesk.vue'
+import { foodText, kindText, mapsAt, minsSince, troubleOpen, type RiderTrouble, type TroubleItem } from '../riderSwap'
 
 const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
 
@@ -166,6 +170,7 @@ function riderLine(r: QueuedRider): string[] {
     case 'out': return [t('dsp.r.out', { n: r.carrying, m: minsFrom(r.left_at, n) }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : '']
     case 'lost': return [r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos'), wait]
     case 'elsewhere': return [t('dsp.r.elsewhere', { store: r.elsewhere ?? '' }), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
+    case 'trouble': return [t('jj.q.trouble'), r.carrying ? t('dsp.queue.delivering', { n: r.carrying }) : '']
     default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
   }
 }
@@ -321,7 +326,10 @@ function goFailed(o: Order) {
 }
 // a failed delivery goes out again with the rider it had, as on the orders page, unless the desk picked
 // another one above by hand (the next in turn put there is not); the button says who (review 4985cb9 F2-1)
-const redeliverTo = (o: Order) => (byHand.value && byHand.value === riderId.value ? riderId.value : 0) || o.delivery?.rider_id || riderId.value
+// not a rider whose vehicle broke down and is not fixed (docs/RIDER_SWAP_DESIGN.md §4.5): brought back for that, it goes with the next
+const troubled = (id: number) => riders.value.some(r => r.id === id && r.state === 'trouble')
+const redeliverTo = (o: Order) => (byHand.value && byHand.value === riderId.value ? riderId.value : 0)
+  || (o.delivery?.rider_id && !troubled(o.delivery.rider_id) ? o.delivery.rider_id : 0) || riderId.value
 const redeliverName = (o: Order) => {
   const id = redeliverTo(o)
   return riders.value.find(r => r.id === id)?.display_name ?? (id === o.delivery?.rider_id ? o.delivery?.rider_name : '') ?? ''
@@ -513,6 +521,81 @@ watch(alerts, a => {
   rang = new Set([...(rang ?? []), ...a])
 })
 
+// ---- a rider whose vehicle broke down (docs/RIDER_SWAP_DESIGN.md §4.2, §4.3, §4.7) ----
+const troubles = computed(() => board.value?.troubles ?? [])
+const troubleOf = (id: number) => troubles.value.find(x => x.rider_id === id)
+// the red bar: told and nobody arranged for the orders still in the bags
+const alarmItems = computed<TroubleItem[]>(() => troubles.value.filter(x => x.status === 'open' && (x.carried?.length ?? 0) > 0)
+  .map(x => ({ id: x.id, riderId: x.rider_id, name: x.rider_name, kind: x.kind, at: x.reported_at, n: x.carried?.length ?? 0, place: x.place_note })))
+// a breakdown whose rider carries nothing on the road any more: its own line on top of the right column
+const troubleOnly = computed(() => troubles.value.filter(x => !groups.value.some(g => g.id === x.rider_id)))
+const troubleHead = (x: RiderTrouble) => t('jj.d.head', { kind: kindText(x.kind), time: hm(x.reported_at, tz.value), food: foodText(x.food) })
+const troublePos = (x: RiderTrouble) => {
+  const lat = x.now_lat ?? x.lat, lng = x.now_lng ?? x.lng
+  return lat != null && lng != null ? { url: mapsAt(lat, lng), at: x.now_at ?? x.located_at } : null
+}
+// who is on the way to take the bags over, if anyone
+const comingTo = (x: RiderTrouble) => (x.swaps ?? []).find(s => s.status === 'going' && s.mode === 'meet')?.to_name ?? ''
+const swapFor = ref(0)
+function swapDone(msg: string) { swapFor.value = 0; say(msg); void refreshNow() }
+const reportFor = ref<{ id: number; name: string } | null>(null)
+function reported(msg: string) { reportFor.value = null; say(msg); void refreshNow() }
+async function troubleFixed(x: RiderTrouble) {
+  if (!confirm(t('jj.d.fixed_q', { name: x.rider_name }))) return
+  error.value = ''
+  try {
+    await post(`/merchant/branches/${bid}/riders/${x.rider_id}/trouble/fixed`, {}, { 'Idempotency-Key': newKey() })
+    say(t('jj.d.fixed_done', { name: x.rider_name }))
+  } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
+// an order's change of rider: on the way to it, or taken over
+const swapGoing = (o: Order) => o.swap?.status === 'going' && o.swap.mode === 'meet' ? o.swap : null
+const swapTaken = (o: Order) => o.swap?.status === 'done' && o.swap.mode === 'meet' && o.delivery?.rider_id === o.swap.to_rider_id ? o.swap : null
+// past the time the new rider was to be there, by 5 minutes or more
+const takeLate = (o: Order) => { void now.value; const s = swapGoing(o); return s?.eta_meet ? minsSince(s.eta_meet, Date.now()) : 0 }
+// the new rider reads the ticket's last 3 digits on the phone, the desk types them (§4.4)
+async function staffTake(o: Order) {
+  const s = swapGoing(o)
+  if (!s) return
+  let digits = ''
+  if (s.check_on) {
+    const d = prompt(t('jj.d.take_q', { no: o.public_no, name: s.to_name }))
+    if (d === null) return
+    digits = d.trim()
+  }
+  let float = false
+  if (s.float_with && s.float) {
+    if (!confirm(t('jj.t.float', { s: money(s.float, o.currency) }))) return
+    float = true
+  } else if (!s.check_on && !confirm(`${t('jj.d.take')} · ${o.public_no} → ${s.to_name}`)) return
+  error.value = ''
+  try {
+    await post(`/merchant/swaps/${s.id}/take`, { digits, float_taken: float })
+    say(t('jj.d.taken_done', { no: o.public_no, name: s.to_name }))
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : ''
+    error.value = `${o.public_no}: ${code === 'CHECK_WRONG' ? t('hc.bad.plain') : code === 'CHECK_REQUIRED' ? t('hc.required') : (e as Error).message}`
+  }
+  await refreshNow()
+}
+async function swapCancel(o: Order) {
+  const s = swapGoing(o)
+  if (!s || !confirm(t('jj.d.cancel_q', { no: o.public_no, name: s.to_name }))) return
+  error.value = ''
+  try { await post(`/merchant/swaps/${s.id}/cancel`, {}, { 'Idempotency-Key': newKey() }) } catch (e) { error.value = `${o.public_no}: ${(e as Error).message}` }
+  await refreshNow()
+}
+// after how many minutes an unarranged breakdown chimes again (§4.2, 3–30)
+async function setSwapRemind() {
+  const s = prompt(t('jj.d.remind_q'), String(board.value?.swap_remind ?? 5))
+  if (s === null) return
+  const n = Number(s)
+  if (!Number.isInteger(n) || n < 3 || n > 30) { error.value = t('jj.d.remind_bad'); return }
+  try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { swap_remind: n }) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
+
 // ---- phone: one column at a time (§12) ----
 const tab = ref<'left' | 'mid' | 'right'>('mid')
 const unseenIn = (g: { orders: Order[] }) => g.orders.filter(riderUnseen).length
@@ -539,10 +622,12 @@ const when = (iso: string) => whenText(iso, tz.value)
               <template v-if="can('settings')">
                 <button type="button" class="btn small" data-testid="dp-fail-wait" @click="setFailMinutes('fail_wait')">{{ t('sb.d.wait_set', { n: board?.fail_wait ?? 10 }) }}</button>
                 <button type="button" class="btn small" data-testid="dp-fail-remind" @click="setFailMinutes('fail_remind')">{{ t('sb.d.remind_set', { n: board?.fail_remind ?? 15 }) }}</button>
+                <button type="button" class="btn small" data-testid="dp-swap-remind" @click="setSwapRemind">{{ t('jj.d.remind_set', { n: board?.swap_remind ?? 5 }) }}</button>
               </template>
               <template v-else>
                 <span class="muted small">{{ t('sb.d.wait_set', { n: board?.fail_wait ?? 10 }) }}</span>
                 <span class="muted small">{{ t('sb.d.remind_set', { n: board?.fail_remind ?? 15 }) }}</span>
+                <span class="muted small">{{ t('jj.d.remind_set', { n: board?.swap_remind ?? 5 }) }}</span>
               </template>
               <button v-if="can('settings') && board" type="button" class="btn small" :class="{ 'd-hc-off': !board.handoff_check }"
                 :title="hqLock ? t('ls.st.locked_hint') : t('hc.set.hint')" :disabled="hqLock"
@@ -562,6 +647,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 
       <div v-if="error" class="banner bad" data-testid="dp-error">{{ error }}</div>
       <FailAlarm :orders="orders" :now="now" :sound="sound" @go="goFailed" />
+      <TroubleAlarm :items="alarmItems" :now="now" :sound="sound" :remind="board?.swap_remind" @go="x => (swapFor = x.riderId)" />
       <!-- the bags stopped at the counter today (docs/HANDOFF_CHECK_DESIGN.md §6.2) -->
       <button v-if="board?.stopped_today" type="button" class="d-hc-stopped" data-testid="dp-hc-stopped" :data-n="board.stopped_today"
         @click="showStopped = !showStopped">{{ t('hc.dp.stopped', { n: board.stopped_today }) }} {{ showStopped ? '‹' : '›' }}</button>
@@ -726,12 +812,32 @@ const when = (iso: string) => whenText(iso, tz.value)
             </div>
           </div>
           <div class="d-body">
+            <div v-for="x in troubleOnly" :key="'tr' + x.id" class="d-gh tr" data-testid="dp-trouble-only" :data-group="x.rider_name" :data-status="x.status">
+              <b>{{ x.rider_name }}</b><span class="d-trl">{{ troubleHead(x) }}</span>
+              <span class="m">{{ comingTo(x) ? t('jj.d.handing', { name: comingTo(x) }) : t('jj.d.handed') }}</span>
+              <span class="sp"></span>
+              <a v-if="x.rider_phone" class="d-bk" :href="'tel:' + x.rider_phone">{{ t('dsp.call') }}</a>
+              <button v-if="handles" type="button" class="d-bk" data-testid="dp-trouble-fixed" @click="troubleFixed(x)">{{ t('jj.r.fixed') }}</button>
+              <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(x.rider_id)">{{ t('dsp.fin.btn') }}</button>
+            </div>
             <template v-for="g in groups" :key="g.id">
-              <div class="d-gh" :class="{ cr: g.courier }" :data-group="g.name" :data-courier="g.courier">
+              <div class="d-gh" :class="{ cr: g.courier, tr: !g.courier && troubleOf(g.id) }" :data-group="g.name" :data-courier="g.courier">
                 <b>{{ g.name }}</b><span class="d-gseq" data-testid="dp-group-seq">{{ g.orders.map(seqText).filter(Boolean).join(' ') }}</span><span v-if="g.courier" class="m">{{ g.fee ? t('dsp.cr.group_meta', { n: g.orders.length, fee: money(g.fee, cur) }) : t('dsp.recon.courier_n', { n: g.orders.length }) }}</span>
                 <span v-else class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
+                <!-- the rider's vehicle broke down (docs/RIDER_SWAP_DESIGN.md §4.2, §4.7) -->
+                <template v-if="!g.courier && troubleOf(g.id)">
+                  <span class="d-trl" data-testid="dp-trouble" :data-status="troubleOf(g.id)!.status">{{ troubleHead(troubleOf(g.id)!) }}<template v-if="troubleOf(g.id)!.place_note"> · {{ troubleOf(g.id)!.place_note }}</template></span>
+                  <span v-if="comingTo(troubleOf(g.id)!)" class="m">{{ t('jj.d.handing', { name: comingTo(troubleOf(g.id)!) }) }}</span>
+                  <span v-if="troublePos(troubleOf(g.id)!)" class="m">{{ t('jj.d.pos', { n: minsSince(troublePos(troubleOf(g.id)!)!.at, now) }) }}<template v-if="troubleOf(g.id)!.battery != null"> · {{ t('jj.d.battery', { n: troubleOf(g.id)!.battery! }) }}</template></span>
+                </template>
                 <span class="sp"></span>
+                <template v-if="!g.courier && troubleOf(g.id)">
+                  <a v-if="troublePos(troubleOf(g.id)!)" class="d-bk" :href="troublePos(troubleOf(g.id)!)!.url" target="_blank" rel="noopener">{{ t('jj.d.see') }}</a>
+                  <button v-if="handles && troubleOpen(troubleOf(g.id))" type="button" class="d-bk bad" data-testid="dp-swap" @click="swapFor = g.id">{{ t('jj.d.swap') }}</button>
+                  <button v-if="handles" type="button" class="d-bk" data-testid="dp-trouble-fixed" @click="troubleFixed(troubleOf(g.id)!)">{{ t('jj.r.fixed') }}</button>
+                </template>
+                <button v-else-if="handles && g.id > 0 && !g.courier" type="button" class="d-bk" data-testid="dp-trouble-report" @click="reportFor = { id: g.id, name: g.name }">{{ t('jj.d.report') }}</button>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
                 <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="openBack(g.id)">{{ t('dsp.fin.btn') }}</button>
               </div>
@@ -753,6 +859,20 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="courierOf(o)" class="d-cr" data-testid="dp-courier-rider">{{ courierOf(o)!.rider }}<a v-if="courierOf(o)!.track_url" :href="courierOf(o)!.track_url" target="_blank" rel="noopener noreferrer"><template v-if="courierOf(o)!.rider"> · </template>{{ t('dsp.cr.track_link') }} ↗</a></span></span>
                 <span class="d-due"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
                   <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
+                </div>
+                <div v-if="swapGoing(o) || swapTaken(o) || o.trouble" class="d-sw" data-testid="dp-swap-row">
+                  <template v-if="swapGoing(o)">
+                    <span class="d-tg warn" data-testid="dp-swap-wait">{{ t('jj.d.wait_take', { name: swapGoing(o)!.to_name, time: hm(swapGoing(o)!.eta_meet, tz) }) }}</span>
+                    <span v-if="takeLate(o) >= 5" class="d-tg bad">{{ t('jj.d.late_take', { n: takeLate(o) }) }}</span>
+                    <span v-if="swapGoing(o)!.lost_at" class="d-tg bad" data-testid="dp-swap-lost">{{ t('jj.d.lost', { name: swapGoing(o)!.to_name }) }}</span>
+                    <button v-if="handles" type="button" class="d-bk" data-testid="dp-swap-take" @click="staffTake(o)">{{ t('jj.d.take') }}</button>
+                    <button v-if="handles" type="button" class="d-bk" data-testid="dp-swap-cancel" @click="swapCancel(o)">{{ t('jj.d.cancel') }}</button>
+                  </template>
+                  <template v-else-if="swapTaken(o)">
+                    <span class="d-tg blue" data-testid="dp-swap-taken">{{ t('jj.d.taken_from', { name: swapTaken(o)!.from_name, time: hm(swapTaken(o)!.taken_at, tz) }) }}</span>
+                    <small v-if="swapTaken(o)!.eta_drop" class="muted">{{ t('jj.d.new_eta', { time: hm(swapTaken(o)!.eta_drop, tz) }) }}</small>
+                  </template>
+                  <span v-else class="d-tg bad" data-testid="dp-swap-trouble">{{ t('jj.d.tag') }}</span>
                 </div>
                 <div v-if="changeOf(o)" class="d-cl" data-testid="dp-change" :data-change="changeOf(o)!.change">
                   <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
@@ -806,6 +926,8 @@ const when = (iso: string) => whenText(iso, tz.value)
     <CourierFailSheet v-if="courierBack && courierOf(courierBack)" :key="'cf' + courierBack.id" :order="courierBack" :job="courierOf(courierBack)!"
       @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+    <SwapSheet v-if="swapFor" :key="'sw' + swapFor" :branch-id="bid" :rider-id="swapFor" :currency="cur" :timezone="tz" :now="now" @close="swapFor = 0" @done="swapDone" />
+    <TroubleDesk v-if="reportFor" :key="'td' + reportFor.id" :branch-id="bid" :rider-id="reportFor.id" :name="reportFor.name" @close="reportFor = null" @done="reported" />
     <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
@@ -861,6 +983,10 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-cr { font-size: 11.5px; color: var(--muted); }
 .d-cr a { color: var(--d-blue); }
 .d-gh.cr { background: #f3eee6; }
+/* a rider whose vehicle broke down (docs/RIDER_SWAP_DESIGN.md §4.2) */
+.d-gh.tr { background: #fbe4df; border-bottom-color: #efc1b8; }
+.d-trl { font-size: 11.5px; font-weight: 800; color: var(--d-bad); }
+.d-sw { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .d-ptabs { display: none; }
 .d-cols { display: grid; gap: 10px; grid-template-columns: minmax(0, .83fr) minmax(0, 1.35fr) minmax(0, 1fr); align-items: stretch; }
 .d-col { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }

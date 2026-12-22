@@ -42,6 +42,7 @@ import { orderNoText } from '../orderNo'
 import '../orderNoWords'
 import GroupEntry from './groups/GroupEntry.vue'
 import { seqText } from '../seq'
+import '../riderSwap'
 import '../seqWords'
 import { clock, failNow, waitEnd, waitedMinutes } from '../deliveryFail'
 import { useNow } from '../now'
@@ -107,6 +108,10 @@ const failWhy = computed(() => {
   return t('sb.c.why', { why: t('sb.c.code.' + (c || 'other')) })
 })
 const failWaited = computed(() => failed.value ? waitedMinutes(order.value?.delivery) : 0)
+// the rider's vehicle broke down and another takes the order over (docs/RIDER_SWAP_DESIGN.md §4.6): who, and the new time
+const swapping = computed(() => { const s = order.value?.swap; return s?.status === 'going' && s.mode === 'meet' && onTheWay.value ? s : null })
+const swapTaken = computed(() => { const s = order.value?.swap; return s?.status === 'done' && s.mode === 'meet' && onTheWay.value ? s : null })
+const clockOf = (at: string) => new Date(at).toLocaleTimeString('en-GB', { timeZone: order.value?.timezone, hour: '2-digit', minute: '2-digit' })
 // "I'm in": once every 10 minutes (§4.2, Q5)
 const ASK_EVERY = 10 * 60000
 const askedAt = computed(() => order.value?.redeliver_asked_at ? Date.parse(order.value.redeliver_asked_at) : 0)
@@ -331,10 +336,13 @@ async function copyNo() {
               <span class="od-stateic" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="stateIcon" /></svg></span>
               <div class="od-title">
                 <div class="od-tline">
-                  <h1 data-testid="status">{{ finished ? t('od.done_title') + ' · ' : '' }}{{ failed ? t('sb.c.failed') : waitUntil != null ? t('sb.c.waiting') : t('s.' + status) }}</h1>
+                  <h1 data-testid="status">{{ finished ? t('od.done_title') + ' · ' : '' }}{{ failed ? t('sb.c.failed') : waitUntil != null ? t('sb.c.waiting') : swapping ? t('jj.c.swapping') : t('s.' + status) }}</h1>
                   <span class="paid" :class="order.payment_status === 'paid' ? 'ok' : 'warn'" data-testid="state-paid">{{ t(order.payment_status) }}</span>
                 </div>
                 <p data-testid="state-hint">{{ hint }}</p>
+                <p v-if="swapping" class="od-sched" data-testid="swap-line">{{ t('jj.c.kind.' + (swapping.kind || 'other')) }} · {{ t('jj.c.sent', { name: swapping.to_name }) }}<template v-if="swapping.eta_drop">
+                  · {{ swapping.late_minutes > 0 ? t('jj.c.eta', { time: clockOf(swapping.eta_drop), n: swapping.late_minutes }) : t('jj.c.eta_ontime', { time: clockOf(swapping.eta_drop) }) }}</template></p>
+                <p v-else-if="swapTaken" class="od-sched" data-testid="swap-taken">{{ t('jj.c.taken', { name: swapTaken.to_name }) }}</p>
                 <p v-if="failWaited" class="od-sched" data-testid="fail-waited">{{ t('sb.c.waited', { n: failWaited }) }}</p>
                 <p v-if="order.scheduled_for" class="od-sched" data-testid="scheduled">{{ t(order.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} {{ whenText(order.scheduled_for, order.timezone) }}</p>
                 <p v-if="order.relay_id" class="od-sched" data-testid="relay">{{ t('od.relay_from', { title: order.relay_title ?? '' }) }}</p>

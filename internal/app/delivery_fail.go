@@ -511,7 +511,7 @@ type orderPushJob struct {
 // only the message box: the rider is at the door, it could not be
 // delivered, the store closed it and what happens to what was paid.
 var orderPushEvents = []string{"rider_waiting", "delivery_failed", "delivery_closed", "delivery_closed_back", "delivery_closed_kept",
-	"delivery_closed_all"}
+	"delivery_closed_all", "rider_swap", "rider_swap_ontime", "rider_swap_plain"}
 
 func (a *App) runOrderPush(ctx context.Context, p orderPushJob) error {
 	m := PushMessage{TitleKey: "sys.order." + p.Event, Args: p.Args, Body: p.Body, URL: p.URL, Tag: "order"}
@@ -521,6 +521,17 @@ func (a *App) runOrderPush(ctx context.Context, p orderPushJob) error {
 			if p.Args[i] == "code" {
 				m.Args = []string{}
 				m.ArgKeys = []string{"why", "sys.order.fail_code." + p.Args[i+1]}
+			}
+		}
+	}
+	if strings.HasPrefix(p.Event, "rider_swap") {
+		// what happened to the rider, in the phone's own language (docs/RIDER_SWAP_DESIGN.md §4.6)
+		m.Args = []string{}
+		for i := 0; i+1 < len(p.Args); i += 2 {
+			if p.Args[i] == "trouble" {
+				m.ArgKeys = []string{"why", "sys.order.trouble." + p.Args[i+1]}
+			} else {
+				m.Args = append(m.Args, p.Args[i], p.Args[i+1])
 			}
 		}
 	}

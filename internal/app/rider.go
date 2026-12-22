@@ -111,7 +111,11 @@ func setDuty(ctx context.Context, q Querier, userID int64, on bool, session []by
 	}
 	_, err := q.Exec(ctx, `UPDATE rider_status SET on_duty=false, duty_since=NULL, duty_session=NULL, lat=NULL, lng=NULL,
 		accuracy=NULL, located_at=NULL, updated_at=now() WHERE user_id=$1 AND on_duty`, userID)
-	return err
+	if err != nil {
+		return err
+	}
+	// a breakdown dealt with is over when the rider goes home (docs/RIDER_SWAP_DESIGN.md §4.5)
+	return clearTroubles(ctx, q, userID)
 }
 
 // LocationPoint is one position fix from the rider's phone.

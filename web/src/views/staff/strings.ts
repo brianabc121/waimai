@@ -42,6 +42,8 @@ extend({
   'rr.events': ['这一趟的经过', 'What happened'],
   'rr.ev.start': ['取餐', 'Collected'], 'rr.ev.start_d': ['这一趟共 {n} 单', '{n} orders on this trip'], 'rr.ev.left': ['出发', 'Left'], 'rr.ev.left_d': ['离开店铺 150 米', '150 m from the store'],
   'rr.ev.delivered': ['送达', 'delivered'], 'rr.ev.failed': ['异常', 'failed'], 'rr.ev.removed': ['中途取消', 'cancelled on the way'],
+  'rr.ev.handed': ['交接给别的骑手', 'handed to another rider'], 'rr.handed': ['交接出去', 'handed over'], 'rr.took_over': ['接手', 'taken over'],
+  'rr.swaps': ['接手 {a} · 交接出去 {b}', '{a} taken over · {b} handed over'],
   'rr.ev.gap': ['轨迹中断 {n} 分钟', 'No track for {n} min'], 'rr.ev.gap_d': ['这一段按直线估算', 'measured as a straight line'], 'rr.ev.back': ['回到店里', 'Back at the store'],
   'rr.forgotten': ['这一趟的路线图已超过 {n} 天，已按规定删除，里程和单数仍然保留。', 'The route of this trip is older than {n} days and was deleted; the figures are kept.'],
   'rr.no_track': ['这一趟没有收到骑手手机的位置，所以没有实际路线和里程。常见原因：没开定位权限，或者只用浏览器、锁屏后不再上报。', 'No position came from the rider\'s phone on this trip, so there is no route ridden. Usual causes: location not allowed, or a browser that stops reporting when the screen locks.'],

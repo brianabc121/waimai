@@ -153,6 +153,13 @@ extend({
   'oe.a.delivery.arrived': ['骑手到了', 'Rider arrived'],
   'oe.a.delivery.delivered': ['送达', 'Delivered'],
   'oe.a.delivery.failed': ['送失败', 'Delivery failed'],
+  // a change of rider on the way (docs/RIDER_SWAP_DESIGN.md §4.8)
+  'oe.a.rider.trouble': ['骑手报车坏了 / 出事故', 'Rider reported a breakdown'],
+  'oe.a.delivery.swap_arranged': ['安排换骑手', 'Change of rider arranged'],
+  'oe.a.delivery.swapped': ['新骑手接手', 'Taken over by another rider'],
+  'oe.a.delivery.swap_cancelled': ['撤回换骑手', 'Change of rider called off'],
+  'oe.a.delivery.swap_missed': ['接手没成', 'Not taken over'],
+  'oe.a.cash.float_moved': ['零钱跟着袋子交给新骑手', 'Change handed on with the bag'],
   'oe.a.order.closed_after_failed_delivery': ['送失败关闭', 'Closed after a failed delivery'],
   // what came back with it (docs/FAIL_WASTE_STATS_DESIGN.md §3.3)
   'oe.l.fail_waste': ['带回报损 {no}', 'Written off on return: {no}'],

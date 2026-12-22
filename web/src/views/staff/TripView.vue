@@ -241,7 +241,7 @@ const events = computed<Ev[]>(() => {
 .planned { fill: none; stroke: #1d4ed8; stroke-width: 4; stroke-dasharray: 10 7; stroke-linejoin: round; }
 .actual { fill: none; stroke: #d9480f; stroke-width: 4.5; stroke-linejoin: round; stroke-linecap: round; }
 .gapline { fill: none; stroke: #d9480f; stroke-width: 3.5; stroke-dasharray: 1 8; stroke-linecap: round; }
-.stoppin circle { fill: #1f2328; stroke: #fff; stroke-width: 2.5; } .stoppin.failed circle { fill: #b45309; } .stoppin.pending circle { fill: #6b7280; }
+.stoppin circle { fill: #1f2328; stroke: #fff; stroke-width: 2.5; } .stoppin.failed circle { fill: #b45309; } .stoppin.pending circle { fill: #6b7280; } .stoppin.handed circle { fill: #9aa1ab; }
 .stoppin .n { fill: #fff; font-size: 13px; font-weight: 700; }
 .stoppin .lbl { font-size: 13px; font-weight: 700; fill: #1f2328; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
 .slider { position: absolute; inset-inline-start: 12px; inset-inline-end: 64px; bottom: 26px; display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 10px; padding: 7px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.18); z-index: 2; }

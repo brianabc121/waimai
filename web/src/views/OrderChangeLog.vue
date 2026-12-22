@@ -12,6 +12,7 @@ import { fieldName } from '../orderFields'
 import { actionText, valueText } from '../orderEdit'
 import '../cashChange'
 import '../handoffWords'
+import { foodText, kindText } from '../riderSwap'
 import type { OrderLogEntry } from '../types'
 
 const props = defineProps<{ orderId: number; version?: number; timezone?: string; currency?: string; only?: boolean }>()
@@ -50,6 +51,19 @@ function who(e: OrderLogEntry): string {
 }
 // a failed delivery closed: the portions put back into stock (§3.3 of FAIL_WASTE_STATS_DESIGN)
 const putN = (e: OrderLogEntry) => Object.values((e.detail?.back ?? {}) as Record<string, number>).reduce((s, n) => s + n, 0)
+// a change of rider on the way (docs/RIDER_SWAP_DESIGN.md §4.8): what happened, how, where it was taken over
+function swapLine(e: OrderLogEntry): string {
+  const d = e.detail ?? {}
+  switch (e.action) {
+    case 'rider.trouble': return [kindText(String(d.kind ?? '')), foodText(String(d.food ?? '')), d.place_note, d.note].filter(Boolean).join(' · ')
+    case 'delivery.swap_arranged': return d.mode === 'back' ? t('jj.l.back')
+      : [t('jj.s.mode.meet'), d.float_with ? t('jj.l.float_with') : d.from_store ? t('jj.l.float_store') : '', d.told ? t('jj.l.told') : ''].filter(Boolean).join(' · ')
+    case 'delivery.swapped': return d.meters != null ? t('jj.l.meters', { n: Number(d.meters) }) : ''
+    case 'delivery.swap_cancelled': case 'delivery.swap_missed': return d.why ? t('jj.l.why.' + d.why) : ''
+    case 'cash.float_moved': return cash(Number(d.amount ?? 0))
+  }
+  return ''
+}
 const when = (at: string | null) => at ? whenText(at, props.timezone) : ''
 const cash = (v: number) => money(v, props.currency)
 </script>
@@ -90,6 +104,7 @@ const cash = (v: number) => money(v, props.currency)
           <div v-else-if="e.action === 'order.closed_after_failed_delivery' && e.detail && (e.detail.waste_no || putN(e))" class="ocl-sub"
             data-testid="change-row-waste">{{ [e.detail.waste_no ? t('oe.l.fail_waste', { no: String(e.detail.waste_no) }) : '',
               putN(e) ? t('oe.l.fail_put', { n: putN(e) }) : ''].filter(Boolean).join(' · ') }}</div>
+          <div v-else-if="swapLine(e)" class="ocl-sub" data-testid="change-row-swap">{{ swapLine(e) }}</div>
           <div v-else-if="actionText(e.action) === t('oe.a.other')" class="ocl-sub">{{ e.action }}</div>
         </li>
       </ol>
