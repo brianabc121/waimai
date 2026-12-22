@@ -28,6 +28,7 @@ import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
 import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
+import { apiChangeError, changeSplit, planAtDoor, riderChangeLine, type ChangeTo } from '../../change'
 import { seqText } from '../../seq'
 import '../../seqWords'
 import '../../riderFloat'
@@ -133,10 +134,13 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
     ok = false
     // the store changed what to collect while the page showed the old amount (docs/CASH_CHANGE_DESIGN.md §4.4)
     const d = e instanceof ApiError ? e.details as { expected?: number; due?: number } | undefined : undefined
+    const zl = e instanceof ApiError ? apiChangeError(code, e.details, o.currency) : ''
     error.value = code === 'NOT_ASSIGNED' ? t('wk.reassigned') : code === 'NOT_RIDER' ? t('wk.only_rider')
       : code === 'CHECK_REQUIRED' ? t('hc.required') : code === 'CHECK_WRONG' ? t('hc.bad.plain')
       : code === 'AMOUNT_CHANGED' && d ? t('lq.rd.just', { from: money(d.expected ?? 0, o.currency), to: money(d.due ?? 0, o.currency) })
       : code === 'UPDATE_APP' ? t('lq.rd.update')
+      // the change the customer has put into their balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.5)
+      : zl ? zl
       // the wait at the door, the photo (docs/DELIVERY_FAIL_DESIGN.md §4.1)
       : code === 'WAIT_NOT_OVER' ? t('sb.r.not_over', { time: mmss(Number((e as ApiError).details?.left ?? 0) * 1000) })
       : code === 'PHOTO_REQUIRED' ? t('sb.r.photo_need') : (e as Error).message
@@ -257,6 +261,30 @@ const was = (o: Order) => { const b = totalBefore(o); return b != null && b !== 
 const quick = computed(() => cur.value ? cashKeys(collect(cur.value), rule.value).map(toMajor) : [])
 const got = computed(() => toMinor(cash.value))
 const diff = computed(() => cur.value ? got.value - collect(cur.value) : 0)
+// The change the customer chose to have put into their balance at the store (docs/CHANGE_TO_BALANCE_DESIGN.md §4.5,
+// LQ14): worked out here from what they really hand over, the way the server does, so the rider sees what to give
+// back before confirming. At the door the rider may give it a way that stores less when the customer says so
+// (cash, or the notes back); to store more than they chose is not the rider's to decide.
+const chosen = (o: Order) => o.change_to ?? 'cash'
+const stores = (o: Order) => due(o) && chosen(o) !== 'cash'
+const doorWay = ref<ChangeTo | ''>('')
+watch(() => cur.value?.id, () => { doorWay.value = '' })
+const plan = computed(() => cur.value ? planAtDoor(got.value, collect(cur.value), chosen(cur.value), doorWay.value, cur.value.tender_change?.rule) : null)
+// the notes back and the rest stored is offered when the customer chose to store it all and the notes make a part of it
+const canNotes = computed(() => {
+  const o = cur.value, r = o?.tender_change?.rule
+  if (!o || chosen(o) !== 'credit' || !r?.allowed || !r.notes.length || !plan.value) return false
+  const n = changeSplit(plan.value.change, 'notes', r.notes)
+  return n.back > 0 && n.store > 0
+})
+watch(canNotes, ok => { if (!ok && doorWay.value === 'notes') doorWay.value = '' })
+const planBlock = computed(() => {
+  const p = plan.value, o = cur.value
+  if (!p?.err || !o) return ''
+  const a = { c: money(p.change, o.currency), s: money(p.max ?? 0, o.currency) }
+  return p.err === 'CHANGE_TOO_BIG' ? t('zl.r.block.CHANGE_TOO_BIG', a) : t('zl.r.block.CHANGE_OFF', a)
+})
+const wayLine = (o: Order) => riderChangeLine(o)
 // a customer may pay the rider online at the door (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.2)
 // The ways are the order's store's: a rider carrying orders of two stores
 // gets each store's own (review 58fcf7d J25), and a late answer for the
@@ -290,8 +318,11 @@ async function deliver(o: Order) {
   const kept = Math.min(got.value, collect(o))
   // what the page shows to collect goes with it: another amount now is refused, nothing recorded (LQ3)
   const expect_due = due(o) ? (online ? collectOnline(o) : collect(o)) : 0
+  // given: what the customer handed over, by which the server works out the change that goes into their balance
+  // and what comes back in cash; change_to when the way was changed at the door
   if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel }, expect_due }
-    : { collected_amount: due(o) ? kept : 0, expect_due })) void back()
+    : due(o) ? { collected_amount: kept, expect_due, given: got.value, change_to: doorWay.value || undefined }
+      : { collected_amount: 0, expect_due })) void back()
 }
 
 // ---- photo at the door (optional) ----
@@ -522,7 +553,9 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <div v-if="due(cur)" class="card stack cash">
               <div class="row between"><span class="k">{{ t('wk.due') }}</span><b class="amt" style="font-size:28px" data-testid="rider-due">{{ money(door.online ? collectOnline(cur) : collect(cur), cur.currency) }}</b></div>
               <div v-if="!door.online && cur.cash_off" class="small muted" data-testid="rider-cash-off">{{ cashOffLine(cur.cash_off, cur.currency) }}</div>
-              <div v-if="said(cur).text" class="small" :style="{ color: said(cur).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender">{{ said(cur).text }}</div>
+              <div v-if="!door.online && wayLine(cur)" class="banner small" :class="cur.tender_change?.why ? 'warn' : 'info'" data-testid="rider-way">{{ wayLine(cur) }}
+                <span v-if="!cur.tender_change?.why" class="muted"> · {{ t(chosen(cur) === 'notes' ? 'zl.r.chosen_notes' : 'zl.r.chosen_credit') }}</span></div>
+              <div v-else-if="said(cur).text" class="small" :style="{ color: said(cur).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender">{{ said(cur).text }}</div>
               <div v-if="cur.delivery?.change" class="small muted" data-testid="rider-change">{{ t('rf.w.change', { s: money(cur.delivery.change, cur.currency) }) }}</div>
               <div class="seg light" data-testid="door-pay">
                 <button :class="{ on: !door.online }" data-testid="door-cash" @click="door.online = false">{{ t('ck.rider_cash') }}</button>
@@ -541,7 +574,19 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
                 <button :class="{ on: diff === 0 }" @click="cash.value = String(toMajor(collect(cur)))">{{ t('wk.exact', { amt: money(collect(cur), cur.currency) }) }}</button>
                 <button v-for="v in quick" :key="v" :class="{ on: got === toMinor(v) }" :data-quick="v" @click="cash.value = String(v)">{{ money(toMinor(v), cur.currency) }}</button>
               </div>
-              <div v-if="diff > 0" class="muted small" data-testid="change">{{ t('wk.change', { got: money(got, cur.currency), change: money(diff, cur.currency) }) }}</div>
+              <template v-if="stores(cur) && plan && diff > 0">
+                <div v-if="planBlock" class="banner bad small" data-testid="rider-way-block">{{ planBlock }}</div>
+                <div v-else-if="plan.store > 0" class="small wk-keep" data-testid="rider-way-plan" :data-store="plan.store" :data-back="plan.back">
+                  {{ plan.back > 0 ? t('zl.r.plan_notes', { b: money(plan.back, cur.currency), s: money(plan.store, cur.currency) }) : t('zl.r.plan_credit', { s: money(plan.store, cur.currency) }) }}</div>
+                <div v-else class="muted small" data-testid="rider-way-plan" data-store="0" :data-back="plan.back">{{ t('zl.r.plan_cash', { b: money(plan.back, cur.currency) }) }}</div>
+                <div class="small muted">{{ t('zl.r.way') }}</div>
+                <div class="quick" data-testid="rider-way-pick">
+                  <button :class="{ on: plan.to === chosen(cur) }" data-way="" @click="doorWay = ''">{{ t('zl.r.to_chosen') }}</button>
+                  <button v-if="canNotes" :class="{ on: plan.to === 'notes' && chosen(cur) !== 'notes' }" data-way="notes" @click="doorWay = 'notes'">{{ t('zl.r.to_notes') }}</button>
+                  <button :class="{ on: plan.to === 'cash' }" data-way="cash" @click="doorWay = 'cash'">{{ t('zl.r.to_cash') }}</button>
+                </div>
+              </template>
+              <div v-else-if="diff > 0" class="muted small" data-testid="change">{{ t('wk.change', { got: money(got, cur.currency), change: money(diff, cur.currency) }) }}</div>
               <div v-else-if="diff < 0" class="small" style="color:var(--warn)">{{ t('wk.short', { amt: money(-diff, cur.currency) }) }}</div>
               </template>
             </div>
@@ -555,7 +600,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div class="small muted">{{ t('wk.photo_hint') }}</div>
               <div v-if="photo.error" class="banner bad small">{{ photo.error }}</div>
             </div>
-            <button class="btn primary block big" :disabled="busy || (due(cur) && door.online && !door.channel)" data-act="deliver" @click="deliver(cur)">
+            <button class="btn primary block big" :disabled="busy || (due(cur) && door.online && !door.channel) || (due(cur) && !door.online && !!planBlock)" data-act="deliver" @click="deliver(cur)">
               {{ due(cur) && door.online ? t('wk.confirm_deliver') : due(cur) ? t('wk.confirm_deliver_cash', { amt: money(collect(cur), cur.currency) }) : t('wk.confirm_deliver') }}</button>
           </template>
           <button class="btn link block" style="color:var(--bad)" data-act="problem" @click="openProblem()">{{ t('wk.cannot_deliver') }}</button>
@@ -663,7 +708,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="unseen(o)" class="banner small" :class="addrChanged(o) ? 'bad' : 'warn'" data-testid="rider-changed-card">{{ t('oe.rd.bar', { fields: changedFields(o), time: changeTime(o) }) }}</div>
           <div class="row between small muted"><span>{{ itemsText(o) }}</span>
             <span style="white-space:nowrap">{{ due(o) ? t('wk.cod_short') : t('wk.prepaid') }} <span v-if="due(o) && was(o)" class="small muted">{{ was(o) }} </span><b v-if="due(o)" style="color:var(--brand-dark);font-size:16px">{{ money(collect(o), o.currency) }}</b></span></div>
-          <div v-if="said(o).text" class="small" :style="{ color: said(o).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender-card">{{ said(o).text }}</div>
+          <div v-if="wayLine(o)" class="small" :style="{ color: o.tender_change?.why ? 'var(--warn)' : 'var(--brand-dark)' }" data-testid="rider-way-card">{{ wayLine(o) }}</div>
+          <div v-else-if="said(o).text" class="small" :style="{ color: said(o).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender-card">{{ said(o).text }}</div>
           <div v-if="o.delivery?.change" class="small muted" data-testid="rider-change-card">{{ t('rf.w.change', { s: money(o.delivery.change, o.currency) }) }}</div>
           <button class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
         </div>
@@ -694,6 +740,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
 .wk-changed { gap: 4px; }
 .wk-old { display: block; color: #6b7280; }
+.wk-keep { color: var(--ok); font-weight: 600; }
 .wk-old.marked { color: inherit; }
 .wk-chat { display: flex; gap: 6px; align-items: center; justify-content: center; }
 .hc-card { border: 2px solid #f0d9b5; background: #fffaf2; }

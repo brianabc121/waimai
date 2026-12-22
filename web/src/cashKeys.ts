@@ -6,6 +6,11 @@ export interface CashRule {
   country: string; currency: string; notes: number[]; coins: number[]; min_unit: number
   rounding: 'down' | 'nearest' | 'none'; big_notes: number[]; habit: string; verified: boolean
   verified_at?: string; verified_by?: string; updated_at?: string; stores?: number
+  // change of a delivery kept as the customer's balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11): the country's
+  // switch, the most one order stores as set (0: the biggest note less the smallest unit) and what that comes to
+  // (change_cap), whether "the notes back, the rest stored" is offered; whether stored value is on there and the
+  // most a customer may hold (0: no cap); change_on: all of it holds, stores may take change into balances
+  change_credit?: boolean; change_max?: number; change_notes?: boolean; change_cap?: number; stored?: boolean; stored_cap?: number; change_on?: boolean
 }
 
 // round amounts of 1, 2 and 5 of every size, for a country not checked yet

@@ -358,6 +358,13 @@ func (a *App) storeChange(ctx context.Context, tx pgx.Tx, o *lockedOrder, d *doo
 	if err != nil {
 		return err
 	}
+	// the page's words for it: its own, with the chain's line when the
+	// balance is good at all its stores
+	if _, chain := args["_body"]; chain && d.Store > 0 {
+		args["_body"] = "msg.store_change_in.body_chain"
+	} else {
+		delete(args, "_body")
+	}
 	said := fmt.Sprintf("订单 %s：骑手记的是你给了 %s，应付 %s，找回现金 %s，存进余额 %s。", no, args["given"], args["due"], args["back"], args["amount"])
 	saidEn := fmt.Sprintf("Order %s: the rider wrote down %s handed over for %s due, %s given back in cash, %s put into your balance.",
 		no, args["given"], args["due"], args["back"], args["amount"])

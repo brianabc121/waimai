@@ -28,6 +28,7 @@ import { discountLabel, kindBadge } from '../coupons'
 import './storeStrings'
 import '../hqWallet'
 import { cashKeys, cashRule, type CashRule } from '../cash'
+import { apiChangeError, changeChoices, doorDue, planError, type ChangeTo } from '../change'
 
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
 const CustomerMemoryManage = defineAsyncComponent(() => import('./CustomerMemoryManage.vue'))
@@ -305,6 +306,20 @@ const tenderShort = computed(() => tenderValue.value != null && tenderValue.valu
 watch(due, d => { if (tender.value != null && tender.value < d) tender.value = null })
 function pickTender(v: number) { tenderOther.value = false; tender.value = tender.value === v ? null : v }
 
+// the change of that note may go into their balance at the store instead of coming back in cash: all of it, or the
+// notes back and the rest stored (docs/CHANGE_TO_BALANCE_DESIGN.md §4.3, LQ14). Offered only where the quote says
+// it may; back in cash unless they choose, starting from how they had it the last time (Q2).
+const changeRule = computed(() => delivery.value ? quote.value?.change ?? null : null)
+const change = computed(() => tenderValue.value == null || !changeRule.value ? 0 : Math.max(0, tenderValue.value - doorDue(due.value, changeRule.value)))
+const changeWays = computed(() => changeChoices(change.value, changeRule.value))
+const changePick = ref<ChangeTo | null>(null)
+const changeWay = computed(() => {
+  const ok = (to: string | null | undefined) => changeWays.value.find(c => c.to === to && !c.err)
+  return ok(changePick.value) ?? ok(changePick.value ? null : changeRule.value?.last) ?? changeWays.value[0] ?? null
+})
+// said once, the first time they have change stored
+const changeFirst = computed(() => !!changeWay.value?.store && (changeRule.value?.last ?? 'cash') === 'cash')
+
 const ready = computed(() => !!quote.value && !quoting.value && customer.verified && (delivery.value ? !!address.value : cart.name.trim() !== ''))
 
 async function submit() {
@@ -319,7 +334,7 @@ async function submit() {
       // a delivery takes the name and the address from the saved address
       quote_id: quote.value.id, customer_name: delivery.value ? '' : cart.name, note: cart.note, note_tag_ids: orderTagIds.value,
       use_credit: credit.value > 0, credit_expected: credit.value > 0 ? credit.value : undefined,
-      cash_tender: tenderValue.value ?? undefined,
+      cash_tender: tenderValue.value ?? undefined, change_to: changeWay.value?.to,
       came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
     }, { 'Idempotency-Key': idemKey })
     placed(r.access_token)
@@ -328,6 +343,12 @@ async function submit() {
       // Show the new amount first; the customer confirms again.
       await requote()
       notice.value = t(e.code === 'CREDIT_CHANGED' ? 'co.credit_changed' : 'amount_changed')
+    } else if (e instanceof ApiError && apiChangeError(e.code, e.details, cur.value)) {
+      // the rule changed since the quote (the store's switch, what they hold): back in cash, and the new rule read
+      const why = apiChangeError(e.code, e.details, cur.value)
+      changePick.value = 'cash'
+      await requote()
+      error.value = why
     } else if (e instanceof ApiError && e.code === 'TENDER_SHORT') {
       tender.value = null
       error.value = t('cc.err.TENDER_SHORT', { s: money((e.details as { due?: number } | undefined)?.due ?? due.value, cur.value) })
@@ -445,6 +466,19 @@ async function submit() {
           </div>
           <input v-if="tenderOther" v-model="tenderText" class="co-tin" inputmode="decimal" :placeholder="t('cc.other_ph', { s: money(due, cur) })" data-testid="co-tender-input" />
           <small v-if="tenderShort" class="co-tshort" data-testid="co-tender-short">{{ t('cc.short', { s: money(due, cur) }) }}</small>
+        </div>
+        <div v-if="delivery && quote && !quoting && changeWays.length && changeWay" class="co-change" data-testid="co-change" :data-change="change">
+          <b>{{ t('zl.ask', { s: money(change, cur) }) }}</b>
+          <label v-for="c in changeWays" :key="c.to" class="co-cway" :class="{ on: changeWay.to === c.to, off: !!c.err }" :data-testid="'co-change-' + c.to">
+            <input type="radio" name="change_to" :value="c.to" :checked="changeWay.to === c.to" :disabled="!!c.err" @change="changePick = c.to" />
+            <span v-if="c.to === 'cash'"><b>{{ t('zl.cash', { s: money(c.back, cur) }) }}</b></span>
+            <span v-else-if="c.err"><b>{{ t('zl.credit', { s: money(change, cur) }) }}</b><small data-testid="co-change-why">{{ planError(c, cur) }}</small></span>
+            <span v-else-if="c.to === 'credit'"><b>{{ t('zl.credit', { s: money(c.store, cur) }) }}</b><small>{{ t('zl.credit_sub') }}</small></span>
+            <span v-else><b>{{ t('zl.notes', { b: money(c.back, cur), s: money(c.store, cur) }) }}</b></span>
+          </label>
+          <small>{{ quote.credit_chain ? t('zl.hint_chain', { chain: quote.credit_chain.name, n: quote.credit_chain.stores }) : t('zl.hint', { store: store ? sn(store.branch) : '' }) }}
+            <template v-if="changeFirst">{{ t('zl.first') }}</template></small>
+          <small v-if="changeWay.store" class="co-csum" data-testid="co-change-sum">{{ t('zl.sum', { g: money(tenderValue ?? 0, cur), s: money(changeWay.store, cur) }) }}</small>
         </div>
         <div class="co-row co-acct" v-if="customer.verified" data-testid="account-phone"><span>{{ t('co.account') }}</span><span>{{ prettyPhone(customer.phone) }}</span></div>
       </div>
@@ -625,6 +659,15 @@ async function submit() {
 .co-tchips button.on { background: var(--red); color: #fff; }
 .co-tin { padding: 8px 10px; border: 1px solid #e3d6c6; border-radius: 10px; font-size: 14px; }
 .co-tender .co-tshort { color: var(--red); }
+.co-change { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.co-change small { color: var(--muted); }
+.co-cway { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border: 1px solid #e3d6c6; border-radius: 10px; background: #fff; cursor: pointer; font-size: 14px; }
+.co-cway.on { border-color: var(--red); background: #fdf3ee; }
+.co-cway.off { opacity: .6; cursor: default; }
+.co-cway input { margin-top: 3px; accent-color: var(--red); }
+.co-cway span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.co-cway b { font-weight: 600; }
+.co-change .co-csum { color: var(--red); font-weight: 600; }
 .co-credit { margin: 4px 0 10px; }
 .co-paywith .co-rest { color: var(--ink, #222); white-space: nowrap; }
 .co-paywith .ic { flex: none; color: var(--red); }

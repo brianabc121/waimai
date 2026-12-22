@@ -104,6 +104,15 @@ extend({
   // a balance in a chain's shared wallet (docs/CHAIN_DESIGN.md §9.2)
   'msg.chain_wallet.body': ['{chain} 全部 {stores} 家门店都能用。', 'Good at all {stores} {chain} stores.'],
   'msg.chain_wallet.body_order': ['{chain} 全部 {stores} 家门店都能用。订单 {no}', 'Good at all {stores} {chain} stores. Order {no}'],
+  // change of a delivery paid at the door, kept as a balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.9)
+  'msg.store_change_in': ['找零 {amount} 已存进你在 {store} 的余额', '{amount} of change went into your balance at {store}'],
+  'msg.store_change_in.body': ['订单 {no}：骑手记的是你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}。现在余额 {balance}，下次下单会自动先用，也可以随时到店退现金。只能在本店使用。不对的话请联系店铺。',
+    'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. Your balance is now {balance}: it pays your next order first, and the store pays it back in cash whenever you ask. It can only be spent at this store. Not right? Contact the store.'],
+  'msg.store_change_in.body_chain': ['订单 {no}：骑手记的是你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}。现在余额 {balance}，下次下单会自动先用，也可以随时到店退现金。{chain} 全部 {stores} 家门店都能用。不对的话请联系店铺。',
+    'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. Your balance is now {balance}: it pays your next order first, and a store pays it back in cash whenever you ask. Good at all {stores} {chain} stores. Not right? Contact the store.'],
+  'msg.store_change_none': ['这单的找零没有存进 {store} 的余额', 'No change went into your balance at {store}'],
+  'msg.store_change_none.body': ['订单 {no}：骑手记的是你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}。不对的话请联系店铺。',
+    'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. Not right? Contact the store.'],
   'msg.stored_refund': ['{store} 退款 {amount} 已退回你的储值余额', '{store} refunded {amount} to your stored value'],
   'msg.stored_refund.body': ['订单 {no}', 'Order {no}'],
   'msg.stored_cashout': ['{store} 已退还你的储值 {amount}', '{store} paid back {amount} of your stored value'],

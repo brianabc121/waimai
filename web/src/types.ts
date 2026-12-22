@@ -1,6 +1,7 @@
 import type { ParcelInfo, ParcelPoint } from './parcel'
 import type { HandoffOrder } from './handoffCheck'
 import type { ChainWallet } from './hqWallet'
+import type { ChangeRule, ChangeTo, TenderChange } from './changeSplit'
 import type { RiderTrouble, SwapLine, TroubleBrief } from './riderSwap'
 export type { ChainWallet }
 export interface Branch {
@@ -263,7 +264,10 @@ export interface Totals {
 export interface PayChannel { id: number; country: string; name: string; names: Record<string, string>; icon_url: string; sort: number; active: boolean; stores?: number; uses?: number }
 export interface PayOptions { cash: boolean; card: boolean; channels: PayChannel[]; all: PayChannel[]; off: number[]; reasons: string[] | null; country: string
   // taking cash to the smallest unit (docs/CASH_CHANGE_DESIGN.md §5.2): the store's switch, the country's rule once checked
-  cash_rounding?: boolean; cash_unit?: number; cash_mode?: 'down' | 'nearest'; currency?: string }
+  cash_rounding?: boolean; cash_unit?: number; cash_mode?: 'down' | 'nearest'; currency?: string
+  // change of a delivery kept as the customer's balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11): the store's switch,
+  // whether the country has it on (stored value on, the cash table checked) and the most one order stores there
+  change_credit?: boolean; change_on?: boolean; change_cap?: number }
 export interface Adjust { percent_bp: number; mode: '' | 'round' | 'set_total'; amount: number; reason: string }
 export interface PayChoice { type: 'cash' | 'card' | 'online'; channel_id: number }
 export interface LineOption { option_id?: number; group: string; group_en: string; name: string; name_en: string; price_delta: number; group_tr?: string; name_tr?: string; qty?: number; topping?: boolean
@@ -378,6 +382,9 @@ export interface Cash {
   reconcile_status: string; amount_returned: number | null; note: string; created_at: string
   // what the rider did not collect of an order still unpaid; how it was settled
   short?: number; late_cash?: number; waived?: number
+  // what the customer handed over, and of the change what went into their balance and what came back in cash
+  // (docs/CHANGE_TO_BALANCE_DESIGN.md §4.6); the rider owes amount_collected + change_in (LQ16)
+  amount_given?: number; change_in?: number; change_cash?: number; change_to?: string
 }
 export interface Order {
   // order_no: the platform-wide order number, 20 digits (docs/ORDER_NO_DESIGN.md); public_no: the store's own
@@ -424,6 +431,10 @@ export interface Order {
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
   // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
   cash_tender?: number
+  // how they want the change of that note: back in cash, into their balance at the store, or the notes back and the
+  // rest stored; tender_change what that comes to and what was done at the door; change_open, on the customer's own
+  // page: they may still choose another way, under this rule (docs/CHANGE_TO_BALANCE_DESIGN.md §4.2, §4.3)
+  change_to?: ChangeTo; tender_change?: TenderChange | null; change_open?: ChangeRule | null
   // what is left to take in cash once rounded to the country's smallest unit, when not due; by how much (docs/CASH_CHANGE_DESIGN.md §5.2)
   cash_due?: number; cash_off?: number
   pay_method?: string; table_tags?: string[]
@@ -651,6 +662,8 @@ export interface Quote { id: string; currency: string; service_type: string; zon
   store_credit_bonus?: number
   // the balance is a chain's shared wallet, good at all its stores (docs/CHAIN_DESIGN.md §9.2)
   credit_chain?: ChainWallet
+  // on a delivery quote: whether the change of a note may go into the customer's balance here, and how much
+  change?: ChangeRule | null
   coupons: AppliedCoupon[]; coupon_choices: CouponChoice[]
   dish_discounts?: { promotion_id: number; name: string; name_en: string; kind: string; amount: number }[]
   lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number; gift?: boolean; gift_value?: number }[] }
@@ -787,7 +800,9 @@ export interface DispatchBoard {
 }
 // back: before + each order's due and change; before: what they held to hand in before this trip
 export interface RiderFinish { back: number; before: number; count: number }
-export interface BoardChange { change: number; given: boolean; guess: boolean; max: number; back: number }
+// store: what of the change the customer chose to have put into their balance, not carried (LQ15); it comes back
+// with the cash at the door (back = due + change + store)
+export interface BoardChange { change: number; given: boolean; guess: boolean; max: number; back: number; store?: number }
 // A try at the counter that named the bag of another order (docs/HANDOFF_CHECK_DESIGN.md §6.2): bag is
 // whose bag it was, for the order it was typed for (none from the rider's list).
 export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by: string; typed: string; bag: HandoffOrder; for?: HandoffOrder }

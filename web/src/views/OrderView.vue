@@ -23,6 +23,7 @@ import type { Order, OrderReview } from '../types'
 import { tagOrders, type TagOrder } from '../plaza'
 import './storeStrings'
 import TotalsTable from './TotalsTable.vue'
+import ChangeLine from './ChangeLine.vue'
 import CustomerFrame from './me/CustomerFrame.vue'
 import { couponTitle, lastDay } from '../coupons'
 import '../voids'
@@ -537,6 +538,7 @@ async function copyNo() {
               <dd>{{ order.scheduled_for ? whenText(order.scheduled_for, order.timezone) : t(order.service_type === 'delivery' ? 'od.asap' : 'od.asap_pickup') }}</dd></div>
             <div><dt>{{ t('pay_method') }}</dt>
               <dd>{{ isSvc && order.payment_status !== 'paid' ? t('bk.c.pay_at_store') : t(order.payment_method) }}<span class="paid" :class="order.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(order.payment_status) }}</span></dd></div>
+            <ChangeLine v-if="order.service_type === 'delivery' && (order.tender_change || order.change_open)" :order="order" :token="token" @update="order = $event" />
             <div v-if="orderNoteText(order, true)"><dt>{{ t('order_note') }}</dt><dd data-testid="od-order-note">{{ orderNoteText(order, true) }}</dd></div>
           </dl>
         </section>
