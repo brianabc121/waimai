@@ -97,7 +97,7 @@
       "level": "high",
       "money": true,
       "match": [
-        "^internal/app/(?:wallet[^/]*|stored|chain_wallet|hq_stored|hq_interstore|hq_finance|membership|members|members_list)\\.go$"
+        "^internal/app/(?:wallet[^/]*|stored|chain_wallet|hq_stored|hq_interstore|hq_finance|membership|members|members_list|balance_consent|desk_credit|table_credit)\\.go$"
       ]
     },
     {
@@ -372,6 +372,40 @@
       ]
     },
     {
+      "code": "B37",
+      "title": "送不到的外卖单、送失败报损、途中换骑手、出发前核对订单号、骑手栏、店铺统计",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:delivery_close|delivery_fail|fail_waste|rider_swap[^/]*|handoff_check|rider_bar|store_stats)\\.go$"
+      ]
+    },
+    {
+      "code": "B38",
+      "title": "聊天已读未读、在线状态、点头像看资料和动态、群主页和群动态",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:read_[^/]*|presence|customer_card|profile_cards|group_home|group_picks|group_posts)\\.go$"
+      ]
+    },
+    {
+      "code": "B39",
+      "title": "店铺模板市场：自带模板、预设、区块、店主和总部设置、平台审核、统计、店铺图片",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:store_themes_[^/]*|store_pictures)\\.go$"
+      ]
+    },
+    {
+      "code": "B40",
+      "title": "号码校验和整理、常用备注",
+      "level": "medium",
+      "match": [
+        "^internal/app/(?:phone|notememory)\\.go$",
+        "^internal/phone/"
+      ]
+    },
+    {
       "code": "B36",
       "title": "没归块的后端文件（新模块请在 chunks.json 归块）",
       "level": "high",
@@ -403,12 +437,38 @@
       ]
     },
     {
+      "code": "F15",
+      "title": "店铺模板：SDK @hm/theme 和平台自带模板",
+      "level": "high",
+      "match": [
+        "^web/src/themes/"
+      ]
+    },
+    {
+      "code": "F16",
+      "title": "店铺模板：模板市场、详情、编辑器页面",
+      "level": "medium",
+      "match": [
+        "^web/src/views/themes/"
+      ]
+    },
+    {
+      "code": "F17",
+      "title": "送不到的外卖单、送失败、途中换骑手、出发前核对、骑手栏、店铺统计页面",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/(?:deliveryFail|handoffCheck|handoffStaff|handoffWords|riderBar|riderBarStrings|riderSwap|stats|reasonPicks|reasonWords|writeOff|zoneColor|zoneTime)\\.ts$",
+        "^web/src/views/(?:CourierFailSheet|DeliveredSheet|FailAlarm|FailCloseSheet|FailInfo|FailRecordTag|HandoffCheckRow|HandoffCheckSheet|HandoffDigits|OrdersRiderBar|ReasonSheet|StatsView|SwapSheet|TroubleAlarm|TroubleDesk|ZoneTag)\\.vue$"
+      ]
+    },
+    {
       "code": "F01",
       "title": "顾客下单、结算、订单、余额（顾客端算钱的页面）",
       "level": "high",
       "money": true,
       "match": [
-        "^web/src/(cart|cartSums|checkout|coupons|credit|customer|dishPromo|gifts|extras|addon|moneyFmt|offerText|overpaid|orders|orderKind|orderTypes|voids|notes|noteSpread|toppings|packs|stored|walletLedger)\\.ts$|^web/src/themes/|^web/src/views/(AddonCheckout|CartPanel|CheckoutView|ChoiceSheet|CouponSheet|CreditSpend|CreditView|CustomerOrders|DishDetail|OrderView|StoreShell|StoreCoupons|StoreOffers|StoreReviews|LineExtras|TrackRider|WalletDays|WalletLedger|MoneyLog|TotalsTable|OverpaidSheet|RefundSheet|VoidSheet|VoidsView|BillLines|NotePicker|storeStrings)\\.|^web/src/views/(checkout|me)/"
+        "^web/src/(cart|cartSums|checkout|coupons|credit|customer|dishPromo|gifts|extras|addon|moneyFmt|offerText|overpaid|orders|orderKind|orderTypes|voids|notes|noteSpread|toppings|packs|stored|walletLedger|balanceConsent|balanceFirst|deskCredit|payDefault|amountText|wasTotal|receivePrice)\\.ts$|^web/src/views/(BalanceRow|TableCreditBox|AddonCheckout|CartPanel|CheckoutView|ChoiceSheet|CouponSheet|CreditSpend|CreditView|CustomerOrders|DishDetail|OrderView|StoreShell|StoreCoupons|StoreOffers|StoreReviews|LineExtras|TrackRider|WalletDays|WalletLedger|MoneyLog|TotalsTable|OverpaidSheet|RefundSheet|VoidSheet|VoidsView|BillLines|NotePicker|storeStrings)\\.|^web/src/views/(checkout|me)/"
       ]
     },
     {
@@ -416,7 +476,7 @@
       "title": "商家点单台、订单台、堂食、后厨、排队",
       "level": "high",
       "match": [
-        "^web/src/(manualAddress|platformOrders|platforms|progress|prep|tables|paste|pasteAsk|place|placeList|picked|queue)\\.ts$|^web/src/views/(ManualOrderView|OrdersView|PlatformOrderView|PlatformBlock|PlatformsCard|DineOrderView|TableShell|TablesView|TicketView|KitchenView|KitchenNote|ProgressView|PlaceDesk|PlacePicker|PasteSheet|MembersView|manualStrings|AddrText)\\.|^web/src/views/(dine|manual|prep|members|queue)/"
+        "^web/src/(manualAddress|platformOrders|platforms|progress|prep|tables|paste|pasteAsk|place|placeList|picked|queue|noteMemory|noteMemoryStrings|customerMemory|staffMemory|handNote|itemRows|itemWords|countSplit)\\.ts$|^web/src/views/(NoteMemoryChips|NoteMemoryManage|CustomerMemoryManage|ItemRows|ManualOrderView|OrdersView|PlatformOrderView|PlatformBlock|PlatformsCard|DineOrderView|TableShell|TablesView|TicketView|KitchenView|KitchenNote|ProgressView|PlaceDesk|PlacePicker|PasteSheet|MembersView|manualStrings|AddrText)\\.|^web/src/views/(dine|manual|prep|members|queue)/"
       ]
     },
     {
@@ -506,7 +566,7 @@
       "title": "聊天、收件箱、表情、卡片",
       "level": "medium",
       "match": [
-        "^web/src/views/(chat|im)/|^web/src/im/|^web/src/(chat|inbox|inboxBadge|stickers|cards|cardClip|cardRecent|cardRefs|cardSends|relay|riderCall|riderChat|riderChatDesk)\\.ts$|^web/src/views/(MessagesView|SupportDesk|RiderChatsView|CardSendsView)\\."
+        "^web/src/views/(chat|im|profile)/|^web/src/im/|^web/src/(customerCard|presence|profile|imPop|chat|inbox|inboxBadge|stickers|cards|cardClip|cardRecent|cardRefs|cardSends|relay|riderCall|riderChat|riderChatDesk)\\.ts$|^web/src/views/(MessagesView|SupportDesk|RiderChatsView|CardSendsView)\\."
       ]
     },
     {
@@ -514,7 +574,7 @@
       "title": "粉丝群、消息助手页面",
       "level": "medium",
       "match": [
-        "^web/src/views/(groups|assist)/|^web/src/(groups|assist|aiNames)\\.ts$|^web/src/views/AssistantSettings\\."
+        "^web/src/views/(groups|assist)/|^web/src/(groups|groupHome|assist|aiNames)\\.ts$|^web/src/views/AssistantSettings\\."
       ]
     },
     {
