@@ -26,7 +26,7 @@ import type { Picked } from '../picked'
 import { ApiError } from '../api'
 import MapCanvas from './MapCanvas.vue'
 import UnitMark from './UnitMark.vue'
-import { buildingIn, keptUnit, splitUnit, withBuilding, withoutBuilding } from '../unitSplit'
+import { buildingIn, keptUnit, splitUnit, unechoed, withBuilding, withoutBuilding } from '../unitSplit'
 
 
 const props = defineProps<{
@@ -207,8 +207,9 @@ function toCity(c: PlazaCity) {
 
 // ---- ② the search ----
 const searching = ref(false), q = ref('')
-// "4001 trump tower": the unit is marked in the box, looked up without, and
-// goes to the form's unit box with the place picked (docs/ADDRESS_UNIT_DESIGN.md §6)
+// "4001 trump tower": the unit is marked in the box, looked up in our addresses without it, and
+// goes to the form's unit box with the place picked (docs/ADDRESS_UNIT_DESIGN.md §6); Google is
+// asked for all of it, as typed (§22, brian 2026-12-22)
 const qSkip = ref<string[]>([])
 const qspan = computed(() => kind.value === 'address' ? splitUnit(q.value, { places: [city.value], skip: qSkip.value, country: country.value }) : null)
 // the unit of the place picked in the search, given back with it
@@ -241,7 +242,8 @@ const popular = computed(() => list.value.filter(p => p.popular).slice(0, 5))
 function onType() {
   openSearch()
   clearTimeout(typeTimer)
-  const text = (qspan.value?.address ?? q.value).trim()
+  // text: all that is typed, for Google; free: without the unit, for our addresses, kept without it
+  const text = q.value.trim(), free = (qspan.value?.address ?? q.value).trim()
   const n = ++findSeq
   if ([...text].length < 2) { found.value = []; searchedFor.value = ''; finding.value = false; return }
   finding.value = true
@@ -249,14 +251,18 @@ function onType() {
     // typed coordinates are a point, not words to look up
     const direct = parseLatLng(text)
     if (direct) { found.value = [{ label: text, at: direct }]; moreAt.value = 1; finding.value = false; searchedFor.value = text; return }
-    const ours = (await ownAddresses({ q: text, slug: props.slug, near: at.value })).map(hintPlace).filter(p => p.at)
+    const ours = [...free].length >= 2 ? (await ownAddresses({ q: free, slug: props.slug, near: at.value })).map(hintPlace).filter(p => p.at) : []
     if (n !== findSeq) return
-    found.value = ours; moreAt.value = ours.length; searchedFor.value = text
+    found.value = ours; moreAt.value = ours.length; searchedFor.value = free
     // Google's suggestions follow by themselves, those already ours left out (Q5)
     let google = await map.value!.suggest(text).catch(() => [] as Place[])
-    // Google seldom knows a compound's buildings: nothing with "5棟", ask again without it (§20, Q8)
-    const base = withoutBuilding(text)
-    if (!google.length && base !== text && [...base].length >= 2) google = await map.value!.suggest(base).catch(() => [] as Place[])
+    // Only when Google finds nothing for all of it: Google seldom knows a compound's buildings,
+    // without "5棟" (§20, Q8); then without the unit (§22)
+    const tried = new Set([text])
+    for (const again of [withoutBuilding(text), free]) {
+      if (google.length || n !== findSeq) break
+      if ([...again].length >= 2 && !tried.has(again)) { tried.add(again); google = await map.value!.suggest(again).catch(() => [] as Place[]) }
+    }
     if (n !== findSeq) return
     const r = searched(ours, google)
     found.value = r.list; moreAt.value = r.more; finding.value = false
@@ -301,9 +307,11 @@ async function pickFound(p: Place) {
   // the building typed is the address's: a place without it (the compound,
   // Google's place) keeps it in its name, as the desk does (§20, Q6)
   const bld = kind.value !== 'address' ? '' : (span ? span.building : buildingIn(typed))?.s ?? ''
-  kept = { label: bld ? withBuilding(p.label, bld) : p.label, detail: p.detail, id: p.id, book: p.book, popular: p.popular }
+  // Google is asked for all that was typed: a name that says it back is the place without the unit (§22)
+  const label = unechoed(p.label, typed, span)
+  kept = { label: bld ? withBuilding(label, bld) : label, detail: p.detail, id: p.id, book: p.book, popular: p.popular }
   // what was typed after a Chinese house number and the place does not say goes with it (§14)
-  pickedUnit = keptUnit(typed, span, [p.label, p.detail].join(' '))
+  pickedUnit = keptUnit(typed, span, [label, p.detail].join(' '))
   closeSearch()
   const c = map.value?.view.center
   if (c && Math.abs(where[0] - c[0]) < 1e-7 && Math.abs(where[1] - c[1]) < 1e-7) { void around(where); return }

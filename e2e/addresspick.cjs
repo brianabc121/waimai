@@ -108,7 +108,8 @@ await page.screenshot({ path: `${SHOTS}/ap2-chose-place.png` })
 step('tapping a place takes the pin to it, the list staying as it was')
 
 // ② the search: the book first, Google's after "更多地点"; a unit typed with the
-// place is marked and left out of the search (docs/ADDRESS_UNIT_DESIGN.md §6)
+// place is marked, left out of the book's search, and Google is asked for all of it
+// (docs/ADDRESS_UNIT_DESIGN.md §6, §22; the stand-in names its places by what it was asked)
 await page.fill(tid('pin-search'), `4001 PK${run}`)
 expect((await page.locator(tid('unit-mark')).innerText()).trim(), '4001', 'the unit marked in the search box')
 const results = page.locator(`${tid('pin-results')} ${tid('pin-place')}`)
@@ -121,15 +122,16 @@ if (firstGoogle < 2 || found.slice(0, firstGoogle).some(r => !r.name.startsWith(
   throw new Error('the book first, then Google: ' + JSON.stringify(found))
 for (const n of [garden.name, court.name]) if (!found.slice(0, firstGoogle).some(r => r.name === n)) throw new Error(`${n} is not among the book's: ` + JSON.stringify(found))
 expect(await results.nth(firstGoogle).locator('mark').first().innerText(), `PK${run}`, 'the typed words are marked')
+if (!found.slice(firstGoogle).some(r => r.name === `4001 PK${run} Mall`)) throw new Error('Google is asked for all that was typed, the unit too: ' + JSON.stringify(found))
 await page.screenshot({ path: `${SHOTS}/ap3-search.png` })
-step('typing lists the book\'s places first and Google\'s after "更多地点", the typed words marked; the unit typed is marked and not looked up')
+step('typing lists the book\'s places first and Google\'s after "更多地点", the typed words marked; the unit typed is marked, Google asked for all of it')
 
 // one of Google's picked: back to the map, chosen and first
 const mall = `PK${run} Mall`
 await page.click(`${tid('pin-results')} ${tid('pin-place')}:has-text("${mall}")`)
 await page.waitForSelector(tid('pin-results'), { state: 'detached' })
 await page.locator(`${tid('pin-list')} ${tid('pin-place')}.on:has-text("${mall}")`).waitFor()
-expect((await page.locator(`${tid('pin-list')} ${tid('pin-place')} .nm`).first().innerText()).trim(), mall, 'the place picked in the search is listed first')
+expect((await page.locator(`${tid('pin-list')} ${tid('pin-place')} .nm`).first().innerText()).trim(), mall, 'the place picked in the search is listed first, without the unit it was asked with')
 await page.click(tid('pin-confirm') + ':not([disabled])')
 await page.locator(`${tid('af-place')} b:has-text("${mall}")`).waitFor()
 expect(await page.locator(tid('pin-confirm')).isVisible(), false, 'the map closes once confirmed')

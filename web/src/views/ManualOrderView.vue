@@ -28,7 +28,7 @@ import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
 import { changedFields, noteWith, pointOf, type PasteResult } from '../paste'
 import { deskPaste, deskPasteSaved, unicode, type Changed } from '../pasteAsk'
-import { buildingIn, inStreet, keptUnit, splitUnit, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
+import { buildingIn, inStreet, keptUnit, splitUnit, unechoed, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
 import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
@@ -869,22 +869,28 @@ async function loadHints() {
   // only while the address is still being typed in
   hintsOpen.value = document.activeElement?.getAttribute('data-testid') === 'mo-address'
   clearTimeout(autoTimer)
-  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, lineFree.value)) {
+  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, f.line)) {
     autoTimer = window.setTimeout(() => { if (n === hintSeq && hintsOpen.value) void loadGoogle() }, AUTO_WAIT)
   }
 }
-// "More" was reached: ask Google once for what is typed now.
+// "More" was reached: ask Google once for what is typed now, all of it as typed, the unit
+// too (brian 2026-12-22: "6789 tower" is a building's name, "tower" alone finds nothing).
+// Our own addresses are still looked up without the unit, as they are kept.
 async function loadGoogle() {
-  const q = lineFree.value.trim()
+  const q = f.line.trim(), free = lineFree.value.trim()
   if (!mapKey.value || !q || gq.asked === q) return
   gq.asked = q; gq.loading = true
   const b = store.value?.branch
   const near = b?.lat != null && b?.lng != null ? [b.lat, b.lng] as [number, number] : undefined
   const ask = (x: string) => suggestPlaces(mapKey.value, x, { country: b?.country_code || undefined, near }).catch(() => ({ places: [] as Place[], weak: false }))
   let r = await ask(q)
-  // Google seldom knows the buildings of a compound: nothing with it, the compound without it (§20, Q8)
-  const bare = withoutBuilding(q)
-  if (!r.places.length && bare !== q && gq.asked === q) r = await ask(bare)
+  // Only when Google finds nothing for all of it: Google seldom knows the buildings of a
+  // compound, the compound without it (§20, Q8); then the address without the unit
+  const tried = new Set([q])
+  for (const again of [withoutBuilding(q), free]) {
+    if (r.places.length || gq.asked !== q) break
+    if (again && !tried.has(again)) { tried.add(again); r = await ask(again) }
+  }
   if (gq.asked !== q) return
   gq.list = r.places; gq.weak = r.weak; gq.loading = false
 }
@@ -921,7 +927,9 @@ async function useGoogle(p: Place) {
   const full = p.at ? null : await p.open?.() ?? null
   if (mine !== addrTurn || f.line !== typed || addressPin !== previousPin) return
   const at = p.at ?? full?.at ?? null
-  const place = joined(p.label, full?.address || p.detail || '').slice(0, 300)
+  // asked for all that was typed: a name that says it back is the place without the unit (§22)
+  const label = unechoed(p.label, typed, span)
+  const place = joined(label, full?.address || p.detail || '').slice(0, 300)
   // the building typed stays with the place; the place's pin is then its compound's (§20)
   const line = withBuilding(place, bld).slice(0, 300)
   const sameAddress = addressKey(line) === addressKey(lineFree.value)
@@ -936,7 +944,7 @@ async function useGoogle(p: Place) {
   f.placeId = at ? full?.id || p.id || '' : ''
   f.pin = at ? (line !== place ? 'compound' : 'google') : ''
   // a suggestion with a second line is a place by name; a bare street address is not
-  f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
+  f.placeName = (full?.address || p.detail) && keepsName(line, label) ? label : ''
   f.line = chosenLine = withUnit(kept, line)
   rememberAddressPin()
   gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false
@@ -1636,12 +1644,55 @@ const done = ref<{ order: Order; token: string; text: string; title?: string; pi
 async function place() {
   error.value = ''
   if (!lines.value.length) { error.value = t('vo.need_items'); return }
-  if (placing.value) return
+  if (placing.value || asking.value) return
   if (showIncompleteLine()) return
   // a number that cannot be called is said under it (an add-on keeps the order's)
   if (!appendId && phoneBox.value && !phoneBox.value.check()) return
+  if (appendId) {
+    placing.value = true
+    try { await placeAddon() } finally { placing.value = false }
+    return
+  }
+  // the customer's OK for the balance is asked for on the page, before the popup
+  if (!creditBody()) { code.error = t(code.how === 'pay' ? 'bf.mo.need_pay' : 'bf.mo.need_code'); return }
+  // the popup's amounts are the server's for what is on screen
+  if (quotedFor !== quoteInputs()) { clearTimeout(quoteTimer); await requote() }
+  asking.value = true
+  await nextTick()
+  askDialog.value?.showModal()
+}
+
+// Asked before a new order is placed (brian 2026-12-22: 确认下单 placed it at
+// once, easy to press by mistake): the same popup as once it is placed, with
+// what is about to go: the total, how it is paid, where, when, who, how many.
+// Only 确认下单 in it places the order; 返回修改 or Esc goes back to the page.
+// Once placed, the popup becomes the placed order's (订单确认, 复制告诉客户).
+const asking = ref(false)
+const askDialog = ref<HTMLDialogElement | null>(null)
+const askLines = computed(() => {
+  const delivery = service.value === 'delivery'
+  const ch = payChannel.value ? payOpts.value?.channels.find(c => c.id === payChannel.value) : null
+  const rest = t(delivery ? 'ck.cod' : 'ck.pay_store')
+  const pay = ch ? `${t('ck.paid_online')} · ${channelName(ch)}`
+    : creditNow.value > 0 ? [`${t('bf.balance')} −${m(creditNow.value)}`, collect.value ? `${t(delivery ? 'bf.mo.rider' : 'bf.mo.counter')} ${m(collect.value)}` : ''].filter(Boolean).join('，')
+      : creditOn.value && code.later && creditUse.value ? `${t('bf.pending', { s: m(creditUse.value) })}，${rest}`
+        : rest
+  const tz = store.value?.branch.timezone
+  return [
+    t('vo.msg.total', { s: total.value != null ? m(total.value) : '—' }),
+    t('vo.ask.pay', { s: pay }),
+    delivery ? t('vo.msg.addr', { s: f.line.trim() ? addrText({ address_line: lineFree.value, address_unit: f.unit, place_name: f.placeName }, '，') : '—' }) : t('vo.pickup'),
+    t(delivery ? 'vo.ask.when' : 'vo.ask.when_p', { s: when.value ? whenText(when.value, tz) : t(delivery ? 'vo.asap' : 'vo.asap_pickup') }),
+    t('vo.ask.who', { s: [f.name.trim(), phoneE164.value].filter(Boolean).join(' · ') || '—' }),
+    t('vo.ask.items', { n: count.value }),
+  ]
+})
+// Esc or 返回修改: back to the page, nothing placed (not while it is being placed)
+function closeAsk() { if (!placing.value) asking.value = false }
+async function confirmPlace() {
+  if (placing.value) return
   placing.value = true
-  try { await (appendId ? placeAddon() : placeNew()) } finally { placing.value = false }
+  try { await placeNew() } finally { placing.value = false; asking.value = false }
 }
 async function placeNew(): Promise<void> {
   try {
@@ -2327,6 +2378,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </div>
       </div>
     </div>
+    <!-- asked before the order is placed (brian 2026-12-22): what goes, and 返回修改 / 确认下单 -->
+    <dialog v-else-if="asking && !done" ref="askDialog" class="modal ask" data-testid="mo-ask" aria-labelledby="mo-ask-title"
+      @cancel.prevent="closeAsk" @close="closeAsk">
+      <h2 id="mo-ask-title">{{ t('vo.ask.head', { store: sender() }) }}</h2>
+      <div class="copytext" data-testid="mo-ask-text">
+        <div v-for="(l, i) in askLines" :key="i" :class="{ total: i === 0 }">{{ l }}</div>
+      </div>
+      <div class="row wrap" style="justify-content:flex-end;margin-top:14px">
+        <button class="btn" type="button" data-testid="mo-ask-back" :disabled="placing" @click="closeAsk">{{ t('vo.ask.back') }}</button>
+        <button class="btn primary" type="button" autofocus data-testid="mo-ask-ok" :disabled="placing" @click="confirmPlace">
+          {{ placing ? t('vo.placing') : t('vo.ask.ok') }}</button>
+      </div>
+    </dialog>
     <div v-else-if="done" class="sheet-mask center">
       <!-- only the title, what the customer is told, and two buttons (brian 2026-12-20) -->
       <div class="modal" data-testid="mo-done">
@@ -2702,6 +2766,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .modal { width: 520px; max-width: calc(100vw - 32px); background: var(--paper); border-radius: 14px; padding: 22px 24px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
 .modal h2 { margin: 0 0 4px; font-size: 19px; }
 .copytext .link { word-break: break-all; }
+/* the popup before placing looks as the one after (brian 2026-12-22) */
+.modal.ask { margin: auto; border: 0; color: var(--ink); overflow-wrap: anywhere; }
+.modal.ask::backdrop { background: rgba(0,0,0,.45); }
+.copytext .total { font-weight: 700; font-size: 15px; }
 .copytext { background: #fff; border: 1px solid var(--edge); border-radius: 10px; padding: 12px 14px; line-height: 1.7; font-size: 13.5px; margin: 12px 0 0; white-space: pre-wrap; font-family: inherit; max-height: 50vh; overflow: auto; }
 .toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: #18794e; color: #fff; padding: 8px 18px; border-radius: 999px; font-weight: 700; z-index: 61; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
 /* the map opens over the items, the customer stays in sight (docs/MANUAL_ADDRESS_DESIGN.md §8) */

@@ -592,6 +592,68 @@ var fourDigits = js(`^\d{4}$`, "")
 var cnStreetHead = js(`^[路街道巷弄号號]`, "")
 var phoneWord = js(`(?:电话|電話|手机|手機|tel|phone|mobile|cp|cell)[:：]?$`, "i")
 
+var nameNumber = js(`^\d{2,5}$`, "")
+var anyNumber = js(`^\d{1,5}$`, "")
+
+// numberName: a building named by its number ("6789 Tower", brian 2026-12-22): a number right before
+// a building's word, where the rest of the address names nothing but that word, the town, and a unit
+// ("6789 Tower Makati", "6789 Tower 12F"). Without the number the address is only "tower": the number
+// is the building's name, not the unit. marked: the pieces with a mark.
+func numberName(ts []tok, i int, places []string, marked []*piece) bool {
+	if !nameNumber.tests(ts[i].w) || ts[i].cut || i+1 >= len(ts) || !building[ts[i+1].w] {
+		return false
+	}
+	var rest []string
+	for j, t := range ts {
+		on := j == i
+		for _, p := range marked {
+			if t.from < p.to && p.from < t.to {
+				on = true
+			}
+		}
+		if !on {
+			rest = append(rest, t.w)
+		}
+	}
+	var towns [][]string
+	for _, p := range places {
+		towns = append(towns, strings.Fields(p))
+	}
+	for _, p := range places {
+		towns = append(towns, strings.Fields(cityEnd.replaceStr(p, with(""))))
+	}
+	sort.SliceStable(towns, func(a, b int) bool { return len(towns[a]) > len(towns[b]) })
+	for k := 0; k < len(rest); {
+		w := rest[k]
+		if building[w] || bareRe.tests(w) || anyNumber.tests(w) || !strings.ContainsFunc(w, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) {
+			k++
+			continue
+		}
+		n := 0
+		for _, p := range towns {
+			if len(p) == 0 || k+len(p) > len(rest) {
+				continue
+			}
+			ok := true
+			for x, pw := range p {
+				if rest[k+x] != pw {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				n = len(p)
+				break
+			}
+		}
+		if n == 0 {
+			return false
+		}
+		k += n
+	}
+	return true
+}
+
 // bare: a number standing by itself at ts[i] reads as a unit; ph: the Philippines' way.
 func bare(ts []tok, i int, places []string, ph bool) bool {
 	t := ts[i]
@@ -1134,9 +1196,10 @@ func SplitUnit(text string, o UnitOpts) *UnitSpan {
 	found := marksOf(m)
 	house := hitsOf(houseMark, m)
 	ts := tokens(m)
+	marked := append([]*piece{}, found...)
 	for i, t := range ts {
 		p := &piece{from: t.from, to: t.to}
-		if !bare(ts, i, places, ph) {
+		if !bare(ts, i, places, ph) || numberName(ts, i, places, marked) {
 			continue
 		}
 		onHouse := false
