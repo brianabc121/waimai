@@ -28,7 +28,7 @@ import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
 import { changedFields, noteWith, pointOf, type PasteResult } from '../paste'
 import { deskPaste, deskPasteSaved, unicode, type Changed } from '../pasteAsk'
-import { buildingIn, inStreet, keptUnit, splitUnit, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
+import { buildingIn, inStreet, keptUnit, splitUnit, unechoed, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
 import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
@@ -869,22 +869,28 @@ async function loadHints() {
   // only while the address is still being typed in
   hintsOpen.value = document.activeElement?.getAttribute('data-testid') === 'mo-address'
   clearTimeout(autoTimer)
-  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, lineFree.value)) {
+  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, f.line)) {
     autoTimer = window.setTimeout(() => { if (n === hintSeq && hintsOpen.value) void loadGoogle() }, AUTO_WAIT)
   }
 }
-// "More" was reached: ask Google once for what is typed now.
+// "More" was reached: ask Google once for what is typed now, all of it as typed, the unit
+// too (brian 2026-12-22: "6789 tower" is a building's name, "tower" alone finds nothing).
+// Our own addresses are still looked up without the unit, as they are kept.
 async function loadGoogle() {
-  const q = lineFree.value.trim()
+  const q = f.line.trim(), free = lineFree.value.trim()
   if (!mapKey.value || !q || gq.asked === q) return
   gq.asked = q; gq.loading = true
   const b = store.value?.branch
   const near = b?.lat != null && b?.lng != null ? [b.lat, b.lng] as [number, number] : undefined
   const ask = (x: string) => suggestPlaces(mapKey.value, x, { country: b?.country_code || undefined, near }).catch(() => ({ places: [] as Place[], weak: false }))
   let r = await ask(q)
-  // Google seldom knows the buildings of a compound: nothing with it, the compound without it (§20, Q8)
-  const bare = withoutBuilding(q)
-  if (!r.places.length && bare !== q && gq.asked === q) r = await ask(bare)
+  // Only when Google finds nothing for all of it: Google seldom knows the buildings of a
+  // compound, the compound without it (§20, Q8); then the address without the unit
+  const tried = new Set([q])
+  for (const again of [withoutBuilding(q), free]) {
+    if (r.places.length || gq.asked !== q) break
+    if (again && !tried.has(again)) { tried.add(again); r = await ask(again) }
+  }
   if (gq.asked !== q) return
   gq.list = r.places; gq.weak = r.weak; gq.loading = false
 }
@@ -921,7 +927,9 @@ async function useGoogle(p: Place) {
   const full = p.at ? null : await p.open?.() ?? null
   if (mine !== addrTurn || f.line !== typed || addressPin !== previousPin) return
   const at = p.at ?? full?.at ?? null
-  const place = joined(p.label, full?.address || p.detail || '').slice(0, 300)
+  // asked for all that was typed: a name that says it back is the place without the unit (§22)
+  const label = unechoed(p.label, typed, span)
+  const place = joined(label, full?.address || p.detail || '').slice(0, 300)
   // the building typed stays with the place; the place's pin is then its compound's (§20)
   const line = withBuilding(place, bld).slice(0, 300)
   const sameAddress = addressKey(line) === addressKey(lineFree.value)
@@ -936,7 +944,7 @@ async function useGoogle(p: Place) {
   f.placeId = at ? full?.id || p.id || '' : ''
   f.pin = at ? (line !== place ? 'compound' : 'google') : ''
   // a suggestion with a second line is a place by name; a bare street address is not
-  f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
+  f.placeName = (full?.address || p.detail) && keepsName(line, label) ? label : ''
   f.line = chosenLine = withUnit(kept, line)
   rememberAddressPin()
   gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false
