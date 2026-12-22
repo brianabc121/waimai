@@ -73,6 +73,8 @@ let watch: number | null = null
 let last: Point | null = null
 let battery: number | undefined
 let busy: () => boolean = () => false
+// the last position read on this phone, for a breakdown told to the store (docs/RIDER_SWAP_DESIGN.md §4.1)
+export const lastFix = (): Point | null => last
 
 function onFix(c: { latitude: number; longitude: number; accuracy: number }, time: number) {
   duty.geo = 'ok'

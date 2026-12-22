@@ -322,6 +322,12 @@ func customerView(o *app.Order) *app.Order {
 	if d := o.Delivery; d != nil {
 		d.FailReason, d.FailedBy, d.RemindAt, d.PhotoLater, d.Calls, d.Texts, d.WaitFor = "", "", nil, false, 0, 0, 0
 	}
+	// a change of rider on the road: that it happens, who comes and when it
+	// should be there (docs/RIDER_SWAP_DESIGN.md §4.6); not the breakdown
+	o.Trouble = nil
+	if o.Swap != nil {
+		o.Swap.ForCustomer()
+	}
 	// an outside courier that brought it back: why, not which courier, its
 	// fee or who of the staff said so (§4.5)
 	if f := o.CourierFail; f != nil {
@@ -1628,7 +1634,19 @@ func (s *Server) riderTasks(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"tasks": orders, "cash": cash})
+	// their own breakdown not dealt with, and the bags they are sent to take
+	// over (docs/RIDER_SWAP_DESIGN.md §4.1, §4.4)
+	trouble, err := s.App.RiderOwnTrouble(c, currentUser(c).ID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	takeovers, err := s.App.RiderTakeovers(c, currentUser(c).ID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"tasks": orders, "cash": cash, "trouble": trouble, "takeovers": takeovers})
 }
 
 func (s *Server) riderEvents(c *gin.Context) {

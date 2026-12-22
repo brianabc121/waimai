@@ -40,6 +40,13 @@ extend({
   // an outside courier that did not come for it (docs/DELIVERY_FAIL_DESIGN.md §4.5): the customer was told it was on the way
   'msg.order.courier_off': ['正在换人配送，请稍等', "We're getting another rider for your order; please wait"],
   'msg.order.courier_off.body': ['{store} · {no}', '{store} · {no}'],
+  // the rider's vehicle broke down, another takes it over (docs/RIDER_SWAP_DESIGN.md §4.6)
+  'msg.order.rider_swap': ['{why}，{name} 去接手，预计 {time} 送到，晚 {late} 分钟', '{why}; {name} takes over, now by {time}, {late} min late'],
+  'msg.order.rider_swap.body': ['{store} · {no} · 抱歉', '{store} · {no} · Sorry'],
+  'msg.order.rider_swap_ontime': ['{why}，{name} 去接手，预计 {time} 送到', '{why}; {name} takes over, by {time}'],
+  'msg.order.rider_swap_ontime.body': ['{store} · {no} · 抱歉', '{store} · {no} · Sorry'],
+  'msg.order.rider_swap_plain': ['{why}，门店已安排 {name} 去接手', '{why}; the store sent {name} to take over'],
+  'msg.order.rider_swap_plain.body': ['{store} · {no} · 抱歉', '{store} · {no} · Sorry'],
   'msg.order.ready_for_pickup': ['可以取餐了', 'Your order is ready for pickup'],
   'msg.order.ready_for_pickup.body': ['{store} · {no} · 取餐号 {code}', '{store} · {no} · pickup code {code}'],
   'msg.order.rejected': ['商家未能接单，订单已关闭', 'The store could not take your order'],

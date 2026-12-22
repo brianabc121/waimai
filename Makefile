@@ -92,6 +92,7 @@ E2E_NODE = node -r ./e2e/patient-login.cjs
 e2e:
 	$(E2E_NODE) e2e/flow.cjs
 	$(E2E_NODE) e2e/delivery_fail.cjs
+	$(E2E_NODE) e2e/rider_swap.cjs
 	$(E2E_NODE) e2e/lostorder.cjs
 	$(E2E_NODE) e2e/dinein.cjs
 	$(E2E_NODE) e2e/dineextras.cjs

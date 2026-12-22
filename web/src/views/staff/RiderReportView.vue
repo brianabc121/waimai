@@ -19,7 +19,7 @@ import '../rota/strings'
 
 interface Line extends StaffTally { id: number; display_name: string; username: string; gone: boolean; shift_minutes: number; trips: number; orders: number
   delivered: number; failed: number; actual_m: number; no_track: number; compare_m: number; compared_actual_m: number; detours: number
-  gaps: number; cash: number; on_trip: boolean }
+  gaps: number; cash: number; on_trip: boolean; handed_out?: number; took_over?: number }
 interface Report { timezone: string; currency: string; detour_percent: number; detour_meters: number; store_set: boolean; road_routes: boolean; riders: Line[] }
 interface Day { day: string; trips: number; delivered: number; failed: number; actual_m: number }
 interface Detail { days: Day[]; trips: Trip[] }
@@ -105,7 +105,7 @@ const dayText = (d: string) => `${d.slice(5)} ${t('weekday.' + weekday(d))}`
             <tr v-for="l in report.riders" :key="l.id" :class="{ on: l.id === who }" :data-rider="l.username" @click="who = l.id">
               <td><b>{{ l.display_name }}</b> <span v-if="l.on_trip" class="tag brand">{{ t('rr.on_trip') }}</span><span v-if="l.gone" class="tag">{{ t('kr.gone') }}</span></td>
               <td class="num">{{ l.shift_minutes ? hm(l.shift_minutes) : '—' }}</td>
-              <td class="num" data-col="trips">{{ l.trips }}</td><td class="num" data-col="delivered">{{ l.delivered }}</td>
+              <td class="num" data-col="trips">{{ l.trips }}</td><td class="num" data-col="delivered">{{ l.delivered }}<div v-if="l.handed_out || l.took_over" class="sub" data-col="swaps">{{ t('rr.swaps', { a: l.took_over ?? 0, b: l.handed_out ?? 0 }) }}</div></td>
               <td class="num" :class="{ warnt: l.failed }">{{ l.failed }}</td><td class="num">{{ perTrip(l.orders, l.trips) }}</td>
               <td class="num" data-col="actual">{{ l.trips > l.no_track ? km(l.actual_m) : '—' }}<span v-if="l.gaps || (l.no_track && l.trips > l.no_track)" class="sub" :title="t('rr.partial_tip')"> *</span></td>
               <td class="num" data-col="planned">{{ l.compare_m ? km(l.compare_m) : '—' }}</td>
@@ -143,7 +143,7 @@ const dayText = (d: string) => `${d.slice(5)} ${t('weekday.' + weekday(d))}`
                 <td style="white-space:nowrap" data-col="back"><template v-if="x.returned_at">{{ clock(x.returned_at, tz) }}</template>
                   <span v-else class="tag" :class="x.status === 'done' ? 'warn' : 'brand'">{{ tripState(x) }}</span></td>
                 <td class="num">{{ took(x) }}</td>
-                <td><span v-for="o in x.orders" :key="o.order_id" class="stop" :class="o.outcome || 'pending'" :title="tripFailText(o.fail_reason)"><i>{{ o.drop_seq ?? '·' }}</i>{{ o.public_no }}<template v-if="o.outcome === 'failed'"> {{ t('rr.failed') }}</template></span></td>
+                <td><span v-for="o in x.orders" :key="o.order_id" class="stop" :class="o.outcome || 'pending'" :title="tripFailText(o.fail_reason)"><i>{{ o.drop_seq ?? '·' }}</i>{{ o.public_no }}<template v-if="o.outcome === 'failed'"> {{ t('rr.failed') }}</template><template v-else-if="o.outcome === 'handed'"> {{ t('rr.handed') }}</template><template v-if="o.from_swap"> · {{ t('rr.took_over') }}</template></span></td>
                 <td class="num" data-col="actual">{{ x.actual_m === null ? '—' : km(x.actual_m) }}<span v-if="x.gap_seconds" class="sub" :title="t('rr.gap_tip')"> *</span></td>
                 <td class="num" data-col="planned">{{ x.compare_m === null ? '—' : km(x.compare_m) }}</td>
                 <td class="num" data-col="over" :class="{ warnt: x.detour }">{{ x.over_m === null ? '—' : signedKm(x.over_m) }}</td>
@@ -168,5 +168,5 @@ const dayText = (d: string) => `${d.slice(5)} ${t('weekday.' + weekday(d))}`
 .stop { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px 1px 2px; margin-inline-end: 5px; font-size: 13px; font-variant-numeric: tabular-nums; background: #fff; }
 .stop i { font-style: normal; width: 18px; height: 18px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .stop.failed { border-color: #f0d9a8; color: var(--warn); } .stop.failed i { background: var(--warn); }
-.stop.pending i { background: #9aa1ab; } .stop.removed { text-decoration: line-through; color: var(--muted); } .stop.removed i { background: #9aa1ab; }
+.stop.pending i { background: #9aa1ab; } .stop.removed { text-decoration: line-through; color: var(--muted); } .stop.removed i { background: #9aa1ab; } .stop.handed { color: var(--muted); } .stop.handed i { background: #9aa1ab; }
 </style>

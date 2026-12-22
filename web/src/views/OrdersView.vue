@@ -61,6 +61,8 @@ import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
 import FailAlarm from './FailAlarm.vue'
+import TroubleAlarm from './TroubleAlarm.vue'
+import { kindText, type TroubleItem } from '../riderSwap'
 import FailInfo from './FailInfo.vue'
 import FailRecordTag from './FailRecordTag.vue'
 import { codeText } from '../deliveryFail'
@@ -230,6 +232,17 @@ const error = ref('')
 // storage the browser refuses (a private window, blocked site data) does not stop the page (review 58fcf7d L25)
 const sound = ref((() => { try { return localStorage.getItem('order-sound') !== 'off' } catch { return true } })())
 const now = useNow(15000)
+// riders whose vehicle broke down and nobody arranged anyone yet (docs/RIDER_SWAP_DESIGN.md §4.2): from the orders they carry
+const troubleItems = computed<TroubleItem[]>(() => {
+  const m = new Map<number, TroubleItem>()
+  for (const o of orders.value) {
+    const tr = o.trouble
+    if (!tr || tr.status !== 'open' || !o.delivery) continue
+    const x = m.get(tr.id) ?? { id: tr.id, riderId: o.delivery.rider_id, name: o.delivery.rider_name, kind: tr.kind, at: tr.reported_at ?? o.created_at, n: 0, place: '' }
+    x.n++; m.set(tr.id, x)
+  }
+  return [...m.values()]
+})
 const today = computed(() => dayOf(now.value, orders.value[0]?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone))
 function clearDates() { dateFrom.value = ''; dateTo.value = '' }
 function useToday() { dateFrom.value = today.value; dateTo.value = today.value }
@@ -730,6 +743,7 @@ const guideCard = computed(() => {
       </header>
       <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
       <FailAlarm :orders="orders" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
+      <TroubleAlarm :items="troubleItems" :now="now" :sound="sound" @go="() => $router.push('/merchant/dispatch')" />
       <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="orders[0]?.timezone"
         :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
       <div class="orders-toolbar">
@@ -921,6 +935,12 @@ const guideCard = computed(() => {
             <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
               <a v-if="selected.delivery.rider_phone" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a></div>
             <div v-if="failed(selected)" class="banner warn"><FailInfo :o="selected" :now="now" /></div>
+            <!-- the rider's vehicle broke down on the way (docs/RIDER_SWAP_DESIGN.md §4.2) -->
+            <div v-if="selected.swap?.status === 'going' && selected.swap.mode === 'meet'" class="banner warn" data-testid="order-swap">{{ kindText(selected.swap.kind) }} · {{ t('jj.d.wait_take', { name: selected.swap.to_name, time: hm(selected.swap.eta_meet, selected.timezone) }) }}
+              <router-link v-if="can('delivery.dispatch')" to="/merchant/dispatch">{{ t('dsp.nav') }} ›</router-link></div>
+            <div v-else-if="selected.trouble" class="banner bad" data-testid="order-trouble">{{ t('rider') }} · {{ kindText(selected.trouble.kind) }}
+              <router-link v-if="can('delivery.dispatch')" to="/merchant/dispatch">{{ t('jj.d.go') }} ›</router-link></div>
+            <div v-else-if="selected.swap?.status === 'done' && selected.swap.mode === 'meet'" class="banner info small" data-testid="order-swapped">{{ t('jj.d.taken_from', { name: selected.swap.from_name, time: hm(selected.swap.taken_at, selected.timezone) }) }}</div>
             <div v-else-if="selected.delivery?.fail_reason || selected.delivery?.fail_code" class="banner bad">{{ codeText(selected.delivery.fail_code, selected.delivery.fail_reason) || selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
               <div><b>{{ t('as.d.' + selected.aftersale.status) }}</b> · {{ t('as.r.' + selected.aftersale.reason) }} · {{ whenText(selected.aftersale.created_at, selected.timezone) }}</div>

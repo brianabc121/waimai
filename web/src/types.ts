@@ -1,6 +1,7 @@
 import type { ParcelInfo, ParcelPoint } from './parcel'
 import type { HandoffOrder } from './handoffCheck'
 import type { ChainWallet } from './hqWallet'
+import type { RiderTrouble, SwapLine, TroubleBrief } from './riderSwap'
 export type { ChainWallet }
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
@@ -407,6 +408,10 @@ export interface Order {
   // the outside courier that brought a failed delivery back (docs/DELIVERY_FAIL_DESIGN.md §4.5): set while it is a
   // failed delivery the courier's; the customer gets only why and when
   courier_fail?: CourierFail
+  // a change of rider on the way (docs/RIDER_SWAP_DESIGN.md): the latest one, and the breakdown of the rider who
+  // carries it now (not for the customer)
+  swap?: SwapLine
+  trouble?: TroubleBrief
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
@@ -702,8 +707,10 @@ export interface StaffMember { id: number; username: string; display_name: strin
 // back_at: on a trip; carrying: on the trip, not dropped yet; waiting: given and not collected; next: first in turn.
 // elsewhere: on a trip for another store they ride for, named in elsewhere (docs/ORDERS_RIDER_BAR_DESIGN.md Q9).
 export interface QueuedRider extends RiderInfo {
-  state: 'in' | 'away' | 'out' | 'elsewhere' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
+  state: 'in' | 'away' | 'out' | 'elsewhere' | 'lost' | 'off' | 'trouble'; since: string | null; left_at: string | null; back_at: string | null
   elsewhere?: string
+  // a breakdown not cleared yet: out of the queue till fixed or back (docs/RIDER_SWAP_DESIGN.md §4.5)
+  trouble?: TroubleBrief
   carrying: number; waiting: number; next: boolean
   queue_adjustment?: { from: number; to: number; reason: string }
   // the store's cash the rider holds (LQ10): taken at the door and not handed back yet (cash_taken, PS1) and the
@@ -766,6 +773,8 @@ export interface DispatchBoard {
   change?: Record<string, BoardChange> | null
   // by rider on the road: what they hand in when every order they carry is delivered and paid in cash as due (PS10)
   finish?: Record<string, RiderFinish> | null
+  // riders whose vehicle broke down, and after how many minutes an unarranged one chimes again (docs/RIDER_SWAP_DESIGN.md §4.2)
+  troubles?: RiderTrouble[] | null; swap_remind?: number
 }
 // back: before + each order's due and change; before: what they held to hand in before this trip
 export interface RiderFinish { back: number; before: number; count: number }

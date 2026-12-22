@@ -13,6 +13,7 @@ import './messageStrings'
 import '../../deliveryFail'
 import { fieldNames } from '../../orderFields'
 import type { Promotion } from '../../types'
+import '../../riderSwap'
 import type { ChainRef } from '../../mallBrand'
 
 export interface Wallet { currency: string; balance: number; bonus: number }
@@ -62,6 +63,8 @@ export function messageText(m: Message): { title: string; body: string } {
   if (m.key === 'order.change_rejected' || m.key === 'order.change_expired') a.why = a.reason === 'other' ? a.note ?? '' : a.reason ? t('msg.cr.' + a.reason) : ''
   // why a delivery failed (docs/DELIVERY_FAIL_DESIGN.md §4.2)
   if (m.key === 'order.delivery_failed') a.why = t('sb.c.code.' + (a.code || 'other'))
+  // why the rider was changed on the way (docs/RIDER_SWAP_DESIGN.md §4.6)
+  if (m.key.startsWith('order.rider_swap')) a.why = t('jj.c.kind.' + (a.trouble || 'other'))
   const bodyKey = a._body ?? 'msg.' + m.key + '.body'
   return { title: t('msg.' + m.key, a), body: has(bodyKey) ? t(bodyKey, a) : plain.body }
 }

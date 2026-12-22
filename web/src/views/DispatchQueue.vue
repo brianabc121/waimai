@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import { hm } from '../dispatch'
 import type { QueuedRider } from '../types'
 import MxIcon from './MxIcon.vue'
+import '../riderSwap'
 import { useLineReorder } from './manual/useLineReorder'
 
 const p = defineProps<{
@@ -32,6 +33,8 @@ const roster = computed(() => {
 const initial = (name: string) => [...(name.trim().split(/\s+/).pop() ?? '')][0]?.toUpperCase() ?? '?'
 function roadStatus(r: QueuedRider) {
   const count = Math.max(r.carrying, p.deliveryCounts.get(r.id) ?? 0)
+  // a breakdown not cleared: out of the queue till fixed or back (docs/RIDER_SWAP_DESIGN.md §4.5)
+  if (r.state === 'trouble') return [t('jj.q.trouble'), count ? t('dsp.queue.delivering', { n: count }) : ''].filter(Boolean).join(' · ')
   if (count) return t('dsp.queue.delivering', { n: count })
   if (r.state === 'elsewhere') return t('dsp.r.elsewhere', { store: r.elsewhere ?? '' })
   return t('dsp.queue.returning')
