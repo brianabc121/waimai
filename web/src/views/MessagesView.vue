@@ -31,6 +31,7 @@ import './chat/customercard.css'
 import { assistTag, deleteStoreMemory, intentName, isFact, memoryDay, storeAssistAct, storeChatCases, storeMemories, topFacts,
   type AssistCase, type AssistDo, type AssistMemory } from '../assist'
 import type { AssistNeeds } from '../chat'
+import { leaveUnread } from '../im/seen'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -181,8 +182,9 @@ async function mark(c: { customer_id?: number; unread: number; marked?: ReadMark
   try {
     if (isUnread(c)) await storeChatRead(bid, id)
     else {
-      await storeChatMark(bid, id, true)
       // marked from inside: the conversation is left, else reading it again takes the mark away
+      if (selectedId.value === id) leaveUnread()
+      await storeChatMark(bid, id, true)
       if (selectedId.value === id) await router.push({ query: {} })
     }
   } catch (e) { error.value = (e as Error).message }

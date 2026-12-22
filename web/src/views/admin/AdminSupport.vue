@@ -26,6 +26,7 @@ import { latest } from '../../retry'
 import './cardAdmin'
 import { useLive } from '../../live'
 import PresenceText from '../im/PresenceText.vue'
+import { leaveUnread } from '../../im/seen'
 import { typingAt, typingIn, typingOf, typingText } from '../../im/typing'
 
 extend({
@@ -157,6 +158,8 @@ async function mark(r: { party: string; unread: number; marked?: ReadMark }) {
   try {
     if (isUnread(r)) await adminSupportRead(r.party)
     else {
+      // left, else reading it again takes the mark away
+      if (party.value === r.party) leaveUnread()
       await adminSupportMark(r.party, true)
       if (party.value === r.party) await router.push({ query: {} })
     }

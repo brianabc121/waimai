@@ -14,6 +14,7 @@ import { catName, dayAgo, langName, statusName } from '../../jobs'
 import DealChat from '../jobs/DealChat.vue'
 import SeekerCardFace from '../jobs/SeekerCardFace.vue'
 import HireDialog from './HireDialog.vue'
+import { leaveUnread } from '../../im/seen'
 import '../im/presence.css'
 
 const props = defineProps<{ bid: number; jobs: StoreJob[]; address: string }>()
@@ -73,7 +74,7 @@ async function mark(a: StoreApplication) {
     if (isUnread(a)) await readDeal(storeDeal(props.bid, a.id))
     else {
       // marked from the open conversation: it is left, or it would be read again at once
-      if (openId.value === a.id) openId.value = 0
+      if (openId.value === a.id) { leaveUnread(); openId.value = 0 }
       await markApp(props.bid, a.id, true)
     }
     await loadList()

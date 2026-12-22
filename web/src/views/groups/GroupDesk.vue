@@ -11,7 +11,7 @@ import { cardKey, lookCards, type CardRef, type CardView } from '../../cards'
 import '../../chat'
 import type { DeskSeen, ReadMark } from '../../chat'
 import { seenText, waitingText, when } from '../../im/receipt'
-import { useSeen } from '../../im/seen'
+import { leaveUnread, useSeen } from '../../im/seen'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { can, session } from '../../session'
@@ -152,8 +152,9 @@ async function mark(g: GroupDeskItem) {
   try {
     if (isUnread(g)) await deskRead(bid, g.id, Number.MAX_SAFE_INTEGER)
     else {
-      await deskMark(bid, g.id, true)
       // marked from inside: the group is left, else reading it again takes the mark away
+      if (selId.value === g.id) leaveUnread()
+      await deskMark(bid, g.id, true)
       if (selId.value === g.id) await router.replace({ query: {} })
     }
   } catch (e) { error.value = groupError(e) }

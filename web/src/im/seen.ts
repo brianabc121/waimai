@@ -18,10 +18,18 @@ export interface SeenOpts {
 // Number.MAX_SAFE_INTEGER (it sorts last): it is nobody's to read
 const real = (n: number) => n > 0 && n < 2 ** 50
 
+// leaveUnread: the open conversation was just marked unread and is left.
+// What its page saw and has not told yet is not told, now nor as it closes,
+// or reading it would take the mark away at once (docs/READ_RECEIPT_DESIGN.md §6.3).
+// Pages opened after it (the same conversation opened again) report as usual.
+let quietFrom = 0
+export function leaveUnread() { quietFrom = Date.now() }
+const quiet = (born: number) => born <= quietFrom && Date.now() < quietFrom + 1500
+
 export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => void, opts: SeenOpts = {}) {
   const every = opts.every ?? 1000
   const shown = new Map<Element, number>() // the bubbles on screen enough, with their numbers
-  let reported = 0, last = 0, timer = 0, hover = false
+  let reported = 0, last = 0, timer = 0, hover = false, born = Date.now()
   let io: IntersectionObserver | null = null, mo: MutationObserver | null = null, cur: HTMLElement | null = null
 
   // in front, and on a computer the window in front or the mouse over it.
@@ -42,7 +50,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   }
   function flush() {
     timer = 0
-    if (!attentive()) return
+    if (!attentive() || quiet(born)) return
     const n = best()
     if (n <= reported) return
     reported = n; last = Date.now()
@@ -112,7 +120,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   })
   return {
     // reset: another conversation, nothing reported in it yet
-    reset() { reported = 0; clearTimeout(timer); timer = 0; start() },
+    reset() { reported = 0; born = Date.now(); clearTimeout(timer); timer = 0; start() },
     // check: look again now (a message came, the list was read)
     check: poke,
   }
