@@ -379,6 +379,25 @@ function placeBy(ts: Tok[], i: number, side: -1 | 1, places: string[]): boolean 
   return [one, two].some(x => !!x && (places.includes(x) || places.includes(x.replace(/\s+city$/, ''))))
 }
 
+// numberName: a building named by its number ("6789 Tower", brian 2026-12-22): a number right before a
+// building's word, where the rest of the address names nothing but that word, the town, and a unit
+// ("6789 Tower Makati", "6789 Tower 12F", "6789 Tower 1203"). Without the number the address is
+// only "tower", which finds nothing: the number is the building's name, not the unit.
+// "4001 trump tower" still has a name ("trump"): 4001 is its unit. marked: the pieces with a mark.
+function numberName(ts: Tok[], i: number, places: string[], marked: Piece[]): boolean {
+  if (!/^\d{2,5}$/.test(ts[i].w) || ts[i].cut || !BUILDING.has(ts[i + 1]?.w ?? '')) return false
+  const rest = ts.filter((t, j) => j !== i && !marked.some(p => meets(t, p))).map(t => t.w)
+  const towns = [...places, ...places.map(p => p.replace(/\s+city$/, ''))].map(p => p.split(/\s+/)).sort((a, b) => b.length - a.length)
+  for (let k = 0; k < rest.length;) {
+    const w = rest[k]
+    if (BUILDING.has(w) || BARE.test(w) || /^\d{1,5}$/.test(w) || !/[\p{L}\p{N}]/u.test(w)) { k++; continue }
+    const town = towns.find(p => p.every((x, n) => rest[k + n] === x))
+    if (!town) return false
+    k += town.length
+  }
+  return true
+}
+
 // bare: a number standing by itself at ts[i] reads as a unit; ph: the Philippines' way (or not known).
 function bare(ts: Tok[], i: number, places: string[], ph: boolean): boolean {
   const t = ts[i]
@@ -655,9 +674,10 @@ export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
   const found = marksOf(m)
   const house = hits(HOUSE_MARK, m)
   const ts = tokens(m)
+  const marked = [...found]
   ts.forEach((t, i) => {
     const p = { from: t.from, to: t.to }
-    if (!bare(ts, i, places, ph) || house.some(h => meets(p, h))) return
+    if (!bare(ts, i, places, ph) || numberName(ts, i, places, marked) || house.some(h => meets(p, h))) return
     // a bare number taken for a unit counts in full ("#4001 trump tower")
     const near = found.filter(f => meets(p, f))
     if (!near.length) found.push({ ...p, bare: true })

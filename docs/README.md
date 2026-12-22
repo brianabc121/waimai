@@ -130,7 +130,7 @@
 | [ADDRESS_PLACE_DESIGN.md](ADDRESS_PLACE_DESIGN.md) | 地标型地址（谷歌推荐带地点名）、地址推荐统一模块 | **已落实** | #160、#163、#164 |  |
 | [ADDRESS_PICK_DESIGN.md](ADDRESS_PICK_DESIGN.md) | 顾客新增收货地址改版（先地图选点、附近推荐、搜索、联系人推荐、粘贴识别） | **已落实** | #286、#303、#305 | 后来改过：“粘贴识别”改由后端负责，见 [ADDRESS_PASTE_DESIGN.md](ADDRESS_PASTE_DESIGN.md) |
 | [MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md) | 外卖下单的地址选择和陌生地址（粘贴定位、地图在左、可靠程度、骑手送达点） | **已落实** | #306、#309、#310 | 后来改过：v0.4、v0.5：不要顾客在系统里确认位置，去掉核对卡（地址框下只一行字），以文档 v0.5 为准 |
-| [ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md) | 地址框认出门牌（高亮、门牌号栏同步、楼栋算地址、七语四轮测试集） | **已落实** | #311–#317、#319–#322 |  |
+| [ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md) | 地址框认出门牌（高亮、门牌号栏同步、楼栋算地址、七语四轮测试集） | **已落实** | #311–#317、#319–#322 | 后来改过：`6789 tower` 这种数字就是楼名的不再当门牌（第 22 节，brian 2026-12-22） |
 | [ADDRESS_PASTE_DESIGN.md](ADDRESS_PASTE_DESIGN.md) | 整段识别改由后端负责（规则识别、颜色标注、模型兜底、平台“粘贴识别”页） | **已落实** | #323、#324、#326 |  |
 | [PHONE_CHECK_DESIGN.md](PHONE_CHECK_DESIGN.md) | 全平台号码校验和整理（谷歌号码库、一个号码框、红黄灰三种提示、统一存 E.164、按看的人显示本地或国际写法） | **已落实** | 方案 #525；第一批 #532；第二批 #536 | brian 选全按推荐（Q1–Q12 全 A），分两批；第一批：号码模块、号码框、顾客端、外卖下单、会员资料；第二批：其余号码框、名单和搜索、开放接口、平台推单原文、显示、25 个号码列约束<br>还没做：Excel 导入按用途检查号码；效果图 docs/mockups/phone-check-screens/ |
 

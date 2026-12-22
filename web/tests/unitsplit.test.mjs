@@ -41,6 +41,28 @@ test('what stays in the address', () => {
   }
 })
 
+// brian 2026-12-22: "6789 tower" is a building's name. Taking 6789 for the unit left only "tower" to
+// look up, which finds nothing.
+test('a building named by its number is not a unit', () => {
+  const ph = { places: ['Makati City', 'Metro Manila'], country: 'PH' }
+  for (const s of ['6789 tower', '6789 Tower', '6789 TOWER', '6789 tower makati', '6789 Tower, Makati City', '6789 Tower, Makati, Metro Manila',
+    'makati 6789 tower', '6789 tower philippines', '6789 condo', '6789 Residences']) {
+    assert.equal(splitUnit(s, ph), null, s)
+    assert.equal(splitUnit(s, { ...ph, country: 'US' }), null, s)
+  }
+  // with a unit after it, the unit is that one
+  assert.deepEqual(split('6789 tower 12F', ph), ['6789 tower', '12F'])
+  assert.deepEqual(split('6789 Tower 1203', ph), ['6789 Tower', '1203'])
+  assert.deepEqual(split('6789 tower unit 1203 makati', ph), ['6789 tower makati', 'unit 1203'])
+  // a name besides the building's word: the number in front is the unit, as before
+  assert.deepEqual(split('4001 trump tower makati', ph), ['trump tower makati', '4001'])
+  assert.deepEqual(split('4001 tower one', ph), ['tower one', '4001'])
+  assert.deepEqual(split('4001 Trump Tower', ph), ['Trump Tower', '4001'])
+  // marked as a unit, or after the building's word: a unit
+  assert.deepEqual(split('#6789 tower', ph), ['tower', '#6789'])
+  assert.deepEqual(split('Unit 6789 tower one', ph), ['tower one', 'Unit 6789'])
+})
+
 test('one only, the first; Chinese, capitals, spaces, full-width digits', () => {
   assert.deepEqual(split('4001 trump tower 4002'), ['trump tower 4002', '4001'])
   assert.deepEqual(split('  4001   TRUMP   tower  '), ['TRUMP tower', '4001'])
