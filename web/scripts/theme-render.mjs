@@ -439,7 +439,12 @@ export async function render(opt) {
       const devices = quick ? ['phone'] : Object.keys(DEVICES)
       const presets = quick ? [m.presets[0]] : m.presets
       const hasBlocks = Object.keys(m.sections ?? {}).length > 0
-      const theme = { key, version: m.version, quick, static: checkTheme(join(THEMES_DIR, key), { since: opt.since }), runs: [], notes: [], found: [], quality: null }
+      // only, lighthouse: what a run left out is said in the report, which
+      // the platform does not take for review then (--only draws a few
+      // test stores, --no-lighthouse leaves MB9 unchecked; either could
+      // say pass; review 21f1e0c B39-13)
+      const theme = { key, version: m.version, quick, only: opt.only ?? null, lighthouse: !!opt.lighthouse || !m.channels.includes('delivery'),
+        static: checkTheme(join(THEMES_DIR, key), { since: opt.since }), runs: [], notes: [], found: [], quality: null }
       for (const device of devices) {
         const ctx = await browser.newContext({ ...DEVICES[device], deviceScaleFactor: 1, locale: 'zh-CN', timezoneId: 'Asia/Manila' })
         const run = { device, notes: theme.notes, first: m.presets[0] }

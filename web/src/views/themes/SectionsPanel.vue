@@ -62,6 +62,12 @@ function remove(i: number) {
 // ---- dragging ----
 const dragging = ref(-1)
 const over = ref(-1)
+function startDrag(i: number, e: DragEvent) {
+  dragging.value = i
+  // the whole block goes along under the pointer, not its head alone
+  const li = (e.currentTarget as HTMLElement).closest('li')
+  if (li && e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setDragImage(li, 12, 12) }
+}
 function drop(i: number) {
   if (dragging.value >= 0 && !props.locked) move(dragging.value, i)
   dragging.value = over.value = -1
@@ -73,8 +79,11 @@ function drop(i: number) {
     <p v-if="!locked" class="small muted" style="margin:0 0 8px">{{ t('tm.bk.hint') }}</p>
     <ol class="sp-list">
       <li v-for="(s, i) in sections" :key="s.id" class="sp-block" :class="{ open: selected === s.id, off: s.off, over: over === i && dragging !== i }"
-        :data-block="s.id" :draggable="!locked" @dragstart="dragging = i" @dragend="dragging = over = -1" @dragover.prevent="over = i" @drop.prevent="drop(i)">
+        :data-block="s.id" @dragover.prevent="over = i" @drop.prevent="drop(i)">
+        <!-- only the head is dragged: with the whole block draggable, words in its
+             settings could not be picked with the mouse (review 21f1e0c F16-17) -->
         <div class="sp-head row" role="button" tabindex="0" :aria-expanded="selected === s.id" data-test="block-head"
+          :draggable="!locked" @dragstart="startDrag(i, $event)" @dragend="dragging = over = -1"
           @click="emit('select', selected === s.id ? '' : s.id)" @keydown.enter.prevent="emit('select', selected === s.id ? '' : s.id)">
           <span v-if="!locked" class="grip" aria-hidden="true">≡</span>
           <b class="grow">{{ nameOf(s) }}</b>

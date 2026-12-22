@@ -41,3 +41,11 @@ export function clock(left: number): string {
   const two = (v: number) => String(v).padStart(2, '0')
   return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`
 }
+
+// The offer "tonight's offer" shows, of the store's offers on the whole
+// order: one with hours each day that runs now, else one with hours, else
+// one that runs now; none when there is no such offer. The table page asks
+// too, to list the offers itself when the block has nothing to show.
+export function tonightDeal<T extends { daily?: unknown; liveNow: boolean }>(all: readonly T[]): T | null {
+  return all.find(d => d.daily && d.liveNow) ?? all.find(d => d.daily) ?? all.find(d => d.liveNow) ?? null
+}

@@ -505,6 +505,11 @@ func (a *App) WatchSettings(ctx context.Context, logf func(string, ...any)) {
 			continue
 		}
 		last = time.Now()
+		// the platform's colour schemes, changed through another process
+		// (the worker reads them here too: review 21f1e0c B39-2)
+		if err := a.LoadThemePresets(ctx); err != nil && ctx.Err() == nil {
+			logf("theme presets: %v", err)
+		}
 		changed, err := a.SettingsChanged(ctx)
 		if err == nil && changed {
 			if err = a.reloadKeys(ctx); err == nil {

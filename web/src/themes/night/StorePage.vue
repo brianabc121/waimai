@@ -78,7 +78,7 @@ const initial = computed(() => Array.from(store.value.name.trim())[0] ?? '')
 @media (min-width: 1100px) {
   .nt { padding-bottom: 24px; }
   .nt-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding: 0 16px; }
-  .nt-side { display: block; position: sticky; top: 12px; align-self: start; margin-top: 16px; }
+  .nt-side { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: 16px; }
   .nt-bar { display: none; }
 }
 </style>

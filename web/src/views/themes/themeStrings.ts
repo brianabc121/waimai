@@ -101,6 +101,13 @@ extend({
   'tm.chg.token': ['{name}改成 {value}', '{name} changed to {value}'],
   'tm.chg.token_back': ['{name}用回配色方案的', '{name} back to the scheme’s'],
   'tm.chg.setting': ['{name}：{value}', '{name}: {value}'],
+  'tm.chg.version': ['模板更新到 {version}', 'Template updated to {version}'],
+  'tm.chg.v_on': ['开', 'on'],
+  'tm.chg.v_off': ['关', 'off'],
+  'tm.chg.v_goods': ['选了 {n} 个商品', '{n} goods picked'],
+  'tm.chg.v_picked': ['已选', 'picked'],
+  'tm.chg.v_unpicked': ['不选', 'none picked'],
+  'tm.chg.v_own_words': ['用模板自带的文字', 'the template’s own words'],
   'tm.chg.sec_add': ['加了{name}', 'Added {name}'],
   'tm.chg.sec_remove': ['删了{name}', 'Took out {name}'],
   'tm.chg.sec_on': ['打开{name}', 'Turned on {name}'],
@@ -182,6 +189,9 @@ extend({
   'tm.ed.live': ['顾客现在看到的就是这个样子。', 'This is what guests see now.'],
   'tm.ed.rules': ['只能改配色、字体、圆角、疏密和模板给的设置，不能写代码、不能加自定义样式。营业状态、语言按钮、购物车、举报是平台的，一直都在。', 'You can change the colours, font, corners, spacing and the template’s settings, but not add code or your own styles. The open status, language button, cart and report button are the platform’s and are always there.'],
   'tm.ed.frame': ['预览用的是你店里真实的商品和活动，里面不能下单。', 'The preview shows your real goods and offers; you can’t order in it.'],
+  'tm.ed.no_channel': ['这里没有“{channel}”这个页面可以装修。', 'There is no “{channel}” page to design here.'],
+  'tm.ed.nothing': ['现在的样子和顾客看到的一样，没有要发布的。', 'This is what guests see already: there is nothing to publish.'],
+  'tm.ed.no_preview': ['预览没有打开。', 'The preview did not open.'],
   'tm.ed.gone': ['平台没有这套模板了，顾客看到的是经典模板。', 'The platform no longer has this template; guests see the classic one.'],
   'tm.ed.published': ['已发布，顾客现在看到的就是这个', 'Published: guests see this now'],
 
@@ -204,6 +214,7 @@ extend({
 
   'tm.qr.title': ['扫码在手机上看', 'Look at it on your phone'],
   'tm.qr.note': ['链接到 {time} 前有效，只有拿到链接的人能看，顾客看不到草稿。', 'The link works until {time}. Only people with it can see the draft; guests can’t.'],
+  'tm.qr.failed': ['二维码没生成出来，请复制下面的链接到手机上打开。', 'The code could not be drawn. Copy the link below and open it on your phone.'],
   'tm.qr.copy': ['复制链接', 'Copy link'],
   'tm.qr.copied': ['已复制', 'Copied'],
 

@@ -666,3 +666,8 @@ func (a *App) CloseForTest(ctx context.Context, orderID int64, reason string, ac
 func ForgetPresence() {
 	presenceWrote.Range(func(k, _ any) bool { presenceWrote.Delete(k); return true })
 }
+
+// ForgetThemePresetAsk lets the next look naming a colour scheme this
+// process does not know send it to the database at once (the tests do not
+// wait out themePresetsAskEvery).
+func ForgetThemePresetAsk() { themePresetsAsked.Store(0) }

@@ -18622,5 +18622,16 @@
  "dsp.queue.save_first":"先に並び順を保存するか元に戻してください",
  "oe.l.by.guest":"お客様（テーブルコード）",
  "orb.l.went_off":"{time} に退勤 · シフトは {b} まで",
- "sb.d.record_more":"最新の {n} 件のみ表示"
+ "sb.d.record_more":"最新の {n} 件のみ表示",
+ "tm.qr.failed":"QRコードを作成できませんでした。下のリンクをコピーしてスマホで開いてください。",
+ "tm.chg.version":"テンプレートを {version} に更新",
+ "tm.chg.v_on":"オン",
+ "tm.chg.v_off":"オフ",
+ "tm.chg.v_goods":"商品を {n} 点選択",
+ "tm.chg.v_picked":"選択済み",
+ "tm.chg.v_unpicked":"選択なし",
+ "tm.chg.v_own_words":"テンプレートの文言を使用",
+ "tm.ed.no_channel":"ここには「{channel}」のページがなく、デザインできません。",
+ "tm.ed.nothing":"今の見た目はお客様に表示されているものと同じです。公開するものはありません。",
+ "tm.ed.no_preview":"プレビューを開けませんでした。"
 }

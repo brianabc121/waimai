@@ -30,7 +30,9 @@ extend({
   'ad.th.unblock': ['解除停用', 'Unblock'], 'ad.th.blocked': ['已停用：{r}', 'Blocked: {r}'],
   'ad.th.classic': ['经典外卖是所有模板退回的地方，不能停用', 'Classic is what every template falls back on and cannot be blocked'],
   'ad.th.done.list': ['已上架', 'Listed'], 'ad.th.done.block': ['已停用', 'Blocked'], 'ad.th.done.unblock': ['已解除停用', 'Unblocked'],
-  'ad.th.done.report': ['报告已保存：{n} 张截图', 'Report kept: {n} screenshots'], 'ad.th.done.pass': ['这一版已通过', 'This version passed'],
+  'ad.th.done.report': ['报告已保存：{n} 张截图', 'Report kept: {n} screenshots'],
+  'ad.th.done.review_back': ['这一版原来已经审核通过，新报告的自动检查没有全过，所以退回“待审核”：重新看过才能再试用、上架；已经在用它的店不受影响。',
+    'This version had passed review. The new report\'s checks did not all pass, so it waits for review again before any new trial or listing; stores already using it are not affected.'], 'ad.th.done.pass': ['这一版已通过', 'This version passed'],
   'ad.th.done.return': ['这一版已退回', 'This version was returned'], 'ad.th.done.trial': ['已加入试用', 'Added to the trial'],
   'ad.th.done.trial_end': ['已移出试用', 'Taken off the trial'],
 

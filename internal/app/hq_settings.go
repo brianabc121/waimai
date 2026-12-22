@@ -67,6 +67,18 @@ func (v SettingValue) json() string {
 
 func sameSetting(a, b SettingValue) bool { return a.json() == b.json() }
 
+// sameSettingOf: the two values of the setting key are the same. A
+// channel's look is compared as the template reads it today (lookToday):
+// one kept before the template's next version, which adds blocks and
+// settings, is otherwise never the same as a store's again, and a locked
+// store could save nothing, not even its own picks (review 21f1e0c B39-3).
+func sameSettingOf(key string, a, b SettingValue) bool {
+	if ch := themeKeyChannel(key); ch != "" && a.Look != nil && b.Look != nil {
+		return sameSetting(SettingValue{Look: lookToday(ch, a.Look)}, SettingValue{Look: lookToday(ch, b.Look)})
+	}
+	return sameSetting(a, b)
+}
+
 var minuteRange = map[string][2]int{"accept": {1, 120}, "addon": {1, 60}, "prep": {5, 240}, "cook_target": {5, 90},
 	"kitchen_slow": {1, 120}}
 
@@ -263,7 +275,7 @@ func sameTemplate(a, b map[string]hqTmpl) bool {
 	}
 	for k, x := range a {
 		y, ok := b[k]
-		if !ok || x.Mode != y.Mode || !sameSetting(x.Value, y.Value) {
+		if !ok || x.Mode != y.Mode || !sameSettingOf(k, x.Value, y.Value) {
 			return false
 		}
 	}
@@ -398,7 +410,7 @@ func (a *App) HQSettingsOf(ctx context.Context, s *HQScope) (*HQSettings, error)
 			if !ok {
 				continue
 			}
-			i := slices.IndexFunc(row.Stores, func(x HQSettingSpread) bool { return sameSetting(x.Value, v) })
+			i := slices.IndexFunc(row.Stores, func(x HQSettingSpread) bool { return sameSettingOf(key, x.Value, v) })
 			if i < 0 {
 				row.Stores = append(row.Stores, HQSettingSpread{Value: v})
 				i = len(row.Stores) - 1
@@ -584,9 +596,9 @@ func planSettings(ctx context.Context, q Querier, stores []HQSettingStore, tmpl 
 				continue
 			case !in:
 				ln.Mode, ln.Action, ln.After = "", "released", ptr(now)
-			case t.Mode == "suggest" && had && l.Mode == "suggest" && !override && !sameSetting(now, l.Value):
+			case t.Mode == "suggest" && had && l.Mode == "suggest" && !override && !sameSettingOf(key, now, l.Value):
 				ln.Action, ln.After = "kept", ptr(now)
-			case sameSetting(now, t.Value):
+			case sameSettingOf(key, now, t.Value):
 				ln.Action, ln.After = "same", ptr(t.Value)
 			default:
 				ln.Action, ln.After = "set", ptr(t.Value)
@@ -926,7 +938,7 @@ func checkHQLocks(ctx context.Context, q Querier, branchID int64, want map[strin
 			if err := json.Unmarshal(raw, &v); err != nil {
 				return err
 			}
-			if !sameSetting(v, w) {
+			if !sameSettingOf(key, v, w) {
 				return errHQSetting(key)
 			}
 			return nil
@@ -991,11 +1003,11 @@ func checkHQSettings(ctx context.Context, q Querier, bad *[]string) error {
 		if err != nil {
 			return err
 		}
-		if t, ok := x.publish[x.key]; !ok || t.Mode != "lock" || !sameSetting(t.Value, x.value) {
+		if t, ok := x.publish[x.key]; !ok || t.Mode != "lock" || !sameSettingOf(x.key, t.Value, x.value) {
 			*bad = append(*bad, fmt.Sprintf("LS14 store %d (%s): %s is locked at %s, the hand-down that locked it gave %s",
 				x.branch, x.name, x.key, x.value.json(), t.Value.json()))
 		}
-		if !sameSetting(now[x.key], x.value) {
+		if !sameSettingOf(x.key, now[x.key], x.value) {
 			*bad = append(*bad, fmt.Sprintf("LS14 store %d (%s): the head office locks %s at %s, the store has %s",
 				x.branch, x.name, x.key, x.value.json(), now[x.key].json()))
 		}

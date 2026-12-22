@@ -7,12 +7,17 @@ import { computed } from 'vue'
 import { setTableView, t, useDeals, useSections, useStore, useTable, HmBill, HmCartBar, HmLangButton, HmPage, HmStatusBar } from '@hm/theme'
 import Menu from './Menu.vue'
 import Tonight from './sections/Tonight.vue'
+import { tonightDeal } from './clock'
 
 const store = useStore()
 const table = useTable()
 const deals = useDeals()
 const sections = useSections()
 const tonight = computed(() => sections.value.find(s => s.type === 'tonight') ?? null)
+// the block shows an offer on the whole order only: with none of those (an
+// offer on one good, say) the table's offers are listed in a line instead of
+// nothing at all (review 21f1e0c F15-20)
+const tonightShows = computed(() => !!tonight.value && !!tonightDeal(deals.orderDeals))
 </script>
 
 <template>
@@ -31,7 +36,7 @@ const tonight = computed(() => sections.value.find(s => s.type === 'tonight') ??
     <div v-show="table!.view === 'menu'">
       <div class="nt-ink">
         <HmStatusBar part="note" />
-        <Tonight v-if="tonight" :section="tonight" />
+        <Tonight v-if="tonight && tonightShows" :section="tonight" />
         <p v-else-if="deals.all.length" class="nt-offers" data-test="dine-promos"><b>{{ t('ck.dine_offers') }}</b> · {{ deals.all.map(d => d.label).join(' · ') }}</p>
         <Menu />
       </div>

@@ -57,7 +57,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | 函数 | 级别 | 给什么 |
 |---|---|---|
 | `useStore()` | 必用 | `StoreInfo`（第 5 节）：店名、头像、封面、公告、介绍、地址电话、营业状态和时间、配送/自取/堂食、能不能预订、起送价、评分、销量、业态、卖什么、品牌、连锁、配送区、试单模式 |
-| `useCatalog()` | 必用 | `{categories, search(q), byId(id), pick(ids), category(id)}`：分类和商品。外卖渠道只有外卖或自取能买的商品（不含服务，服务在 `<HmBooking>` 里）；扫码和平板只有堂食能买的。`search` 按商品名在店铺所有语言里找；`pick` 把 `items` 设置（商品编号）换成这一页有的商品，按店主排的顺序，下架的、这个渠道不卖的跳过；`category` 把 `category` 设置换成那个分类，`0` 或分类没了是 `null` |
+| `useCatalog()` | 必用 | `{categories, search(q), byId(id), pick(ids), category(id)}`：分类和商品。外卖渠道只有外卖或自取能买的商品（不含服务，服务在 `<HmBooking>` 里）；扫码和平板只有堂食能买的。`search` 按商品名在店铺所有语言里找；`pick` 把 `items` 设置（商品编号）换成这一页有的商品，按店主排的顺序，下架的、这个渠道不卖的跳过；`category` 把 `category` 设置换成那个分类，`0` 或分类没了是 `null`。SDK 1.2 起：`categories` 只有这个渠道有商品的分类（原来没有商品的分类也在，导航里多一个点了什么都没有的标签）；`byId` 只认这一页有的商品，别的是 `undefined` |
 | `useChannel()` | 必用 | `{channel: 'delivery'\|'qr'\|'ipad', service: 'delivery'\|'pickup'\|'dine_in', ownSite, inMall}`：在哪儿打开的（商城、店铺自己的网站、扫码、平板） |
 | `useTable()` | 必用（扫码、平板） | `TableInfo`：`{name, guests, sent, view, online}` 桌名、几位、这次坐下送了几件去厨房、现在看“点单”还是“已点”、和店里连着没有；外卖渠道是 `null`。**模板靠它分外卖页和桌台页** |
 | `useSettings()` | 推荐 | 店主给这套模板整页的设置（`theme.json` 的 `settings`，没设的是默认值），如 `{layout: 'grid'}`；店主写的字已经换成顾客语言的译文（4.6） |
@@ -86,7 +86,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `saved` | 活动已经省了多少 |
 | `nextDeal` | `{label, gap}`：再买 `gap` 能享受 `label`；没有下一档是 `null` |
 | `belowMin` | 离起送价还差多少，`0` = 够了 |
-| `canCheckout` / `blockReason` | 能不能去结算；不能时的原因，已是顾客语言（“还差 ₱120 起送”“请选必选分类 · 饮品”“休息中”） |
+| `canCheckout` / `blockReason` | 能不能去结算（购物篮是空的时候是 `false`，桌边也一样）；不能时的原因，已是顾客语言（“还差 ₱120 起送”“请选必选分类 · 饮品”“休息中”） |
 | `open` | 购物车弹层开着没有 |
 | `qtyOf(itemId)` | 这件商品在购物车里几份 |
 | `add(itemId)` | 加一份；有规格、加料、必选口味的打开平台选规格弹层；现在买不了的不加 |
@@ -118,8 +118,9 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `text(o, field)` | 原始对象挑顾客语言的文字（先译文 `x_tr`，再按语言挑 `x`/`x_en`；店家开了“看原文”时给原文） |
 | `when(iso, style)` | 按门店时区：`time` 14:30、`day` 12月20日、`ago` 3 天前 |
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
-| `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读 |
-| `SDK_VERSION` | `'1.1.0'` |
+| `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
+| `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
+| `SDK_VERSION` | `'1.2.0'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -409,7 +410,7 @@ web/src/themes/<key>/
 | `data-hm="cat-items" :data-id="c.id"` | 分类下商品的外框（点分类时滚到这里） | 推荐，第三批渲染测试用 |
 | `data-hm="cart"`、`"bill"`、`"round"` | 购物车条、已点、这一轮（平台组件自带） | — |
 
-**页面结构**：`<main>` 里放商品；导航用 `<nav>`；不要盖住 `<HmStatusBar>` 和 `<HmCartBar>`；手机底部有平台导航，底部留白写 `calc(96px + var(--tabs, 0px))`；手机 360–430、平板 768–1024、电脑 1280 以上都要好看；阿拉伯文时整页从右到左（用 `margin-inline-start` 这类写法，不写死 left/right）。
+**页面结构**：`<main>` 里放商品；导航用 `<nav>`；不要盖住 `<HmStatusBar>` 和 `<HmCartBar>`；手机底部有平台导航，底部留白写 `calc(96px + var(--tabs, 0px))`（SDK 1.2 起 `--tabs` 在每种外观下都有值，原来 `look="brand"` 下是 0，轻提示和购物篮弹层被底部导航压住）；自己吸顶的栏写 `top: var(--hm-top, 0px)`（SDK 1.2）：顾客给订单加单时页面顶上有一条平台的提示条，`--hm-top` 是它的高度，平时是 0；手机 360–430、平板 768–1024、电脑 1280 以上都要好看；阿拉伯文时整页从右到左（用 `margin-inline-start` 这类写法，不写死 left/right）。
 
 **分类导航跟着当前分类走**：只改导航自己的 `scrollLeft` / `scrollTop`，别对导航里的按钮用 `scrollIntoView`：Chrome 153 会把键盘 Tab 的起点挪到那个按钮，第一下 Tab 跳过“跳到商品”（MB10 会挡）。点了分类滚到那一段商品，用 `scrollIntoView` 没问题。
 
@@ -508,6 +509,7 @@ web/src/themes/<key>/
 - SDK 1.1.1（修问题，代码审查 21f1e0c 第 1 批）：`useDeals().limit(item)` 在桌边（扫码、平板）给的是堂食的限购（原来总是外卖和自取的，桌台账单真正用的那条从不显示）；`ThemeItem.price` 的说明改对了：是商品自己的价，选项的加价另算（原来写“有规格时是最低价”）。夜宵模板跟着出 1.0.1：“今晚特价”的倒计时只在活动正在进行时走，最多数到活动结束。
 - SDK 1.1.2（修问题，代码审查 21f1e0c 第 2 批）：`useStoredOffer().best` 只在有送钱的档位时才给（原来档位只送券，或者送钱的档位这位顾客已经充过时，给的是送 0 的那一档，储值条写成“充 ₱500 送 ₱0”）；这时是 `null`，模板照旧写活动名。
 - SDK 1.1.3（商家评分规则，[RATING_DESIGN.md](RATING_DESIGN.md)）：`store.rating.average` 改成平台评分规则算出的店铺分——最近几个月（平台设，默认 2 个月）的评价够了是它们的平均分，不够（包括还没有评价的新店）是平台设的默认分（默认 5.0），所以新店也有分，`rating` 不再因为没有评价而是 `null`；`count` 还是全部评价条数，可能是 0。经典、大图橱窗、品牌故事三套模板跟着出 1.0.1：没有评价时不写“(0)”“0 条评价”。
+- SDK 1.2（代码审查 21f1e0c 第 5 批，8 套模板都跟着出了修订版）。**新加的**：`oftenRead` / `oftenBump` / `oftenOrder` / `oftenText`（“常买”“常点”的计数，第 4.4 节）；CSS 变量 `--hm-top`（加单提示条的高度，吸顶的栏让开它）。**修的**：`<HmPage look="brand">` 下购物篮栏、结算按钮和优惠弹层的字用 `--hm-on-brand`（原来写死白色，浅色主色上看不清），`--tabs` 在每种外观下都有值；`useCatalog().categories` 不再带这个渠道没有商品的分类，`byId` 只认这一页的商品；`useCart().canCheckout` 在购物篮空的时候是 `false`；`when(…, 'ago')` 先取整再选单位（原来会写“60 分钟前”“24 小时前”）；`remember` 按店分开记；平台自己的组件（购物篮、选项、商品详情这些）出错不再算成模板坏了、也不把模板换成经典（`HmPlatformParts`）；桌边点商品能打开商品详情（`openItem` 原来在桌台外壳里什么都不做）。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块（店主可能存过）是主版本。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

@@ -1,4 +1,4 @@
-# 大图橱窗（gallery）1.0.0
+# 大图橱窗（gallery）1.0.2
 
 平台自带的模板，给图比字重要的店：奶茶、甜品、烘焙、颜值高的餐厅（`fit`：`tea`、`bakery`）。外卖和扫码点单都能用（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 2 套，效果图 08）。
 
@@ -43,3 +43,8 @@
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes_builtin.go`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：模板自己的文案，12 种语言；“搜索商品”“全部”“必选”“评价”等用平台文案。
 - `screenshot.png`：1200×900 电脑版截图。
+
+## 版本
+
+- 1.0.2（代码审查 21f1e0c 第 5 批）：给订单加单时顶上的提示条不再盖住吸顶的分类栏（SDK 1.2 的 `--hm-top`）。
+- 1.0.1（商家评分规则，PR #611）：还没有评价的店不写“(0)”“0 条评价”，店铺分按平台的评分规则给。

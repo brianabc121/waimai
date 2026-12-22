@@ -83,6 +83,19 @@ func (l ThemeLook) withoutPicks(d ThemeDef, channel string) ThemeLook {
 	return c
 }
 
+// lookToday is a kept look as its template reads it today, without a
+// store's picks: the blocks and settings a later version added are there
+// at their defaults. One the platform no longer has is left as kept.
+func lookToday(channel string, l *ThemeLook) *ThemeLook {
+	c := l.clone()
+	if c.normalize(channel) != nil {
+		return l
+	}
+	d, _ := themeDef(c.Theme)
+	c = c.withoutPicks(d, channel)
+	return &c
+}
+
 func fmtToken(v any) string {
 	if n, ok := wholeNumber(v); ok {
 		return strconv.Itoa(n)

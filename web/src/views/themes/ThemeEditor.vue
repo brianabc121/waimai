@@ -14,9 +14,9 @@
 // store picks only the goods, category and pictures in it.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ApiError, get, post, put } from '../../api'
+import { ApiError, get, lastWord, post, put } from '../../api'
 import { locale, t, whenText } from '../../i18n'
-import { session } from '../../session'
+import { currentRole, session } from '../../session'
 import type { Channel, ChannelTheme, Storefront, ThemeCheck, ThemeDef, ThemeFinding, ThemeLook, ThemePreview, ThemeSection } from '../../types'
 import { blockName, learnPresets, optionName, ownerTokens, presetName, schemeName, settingName, themeErr, themeName, tokenValue } from './catalog'
 import { offeredPresets } from './market'
@@ -26,7 +26,7 @@ import ThemeQr from './ThemeQr.vue'
 import SectionsPanel from './SectionsPanel.vue'
 import SettingField from './SettingField.vue'
 import { stockOf, type Stock } from './stock'
-import { cleanLook, DENSITIES, fullSections, isPick, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, type OwnerToken } from './themeLook'
+import { cleanLook, DENSITIES, fullSections, isPick, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, typedHex, type OwnerToken } from './themeLook'
 import WordsPanel from './WordsPanel.vue'
 
 const props = defineProps<{ channel: Channel }>()
@@ -82,66 +82,135 @@ function take(l: ThemeLook) {
   look.value = c
 }
 onMounted(async () => {
+  window.addEventListener('pagehide', onHide)
+  document.addEventListener('visibilitychange', onHidden)
   try {
     await load()
-    if (!ct.value) return
+    // a way in the store (or the brand) has no page for: said (review 21f1e0c F16-11)
+    if (!ct.value) { error.value = t('tm.ed.no_channel', { channel: title.value }); return }
     take(ct.value.draft ?? ct.value.published)
     if (!def.value) { error.value = t('tm.ed.gone'); return }
     steps.push(clean()); syncSteps()
+    // only once the look just taken has been seen by its watcher: it is not a
+    // change of the owner's, and the draft is not written again for it (F16-12)
+    await nextTick()
     ready = true
     void runCheck()
-    preview.value = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
-    void loadStock()
-  } catch (e) { error.value = themeErr(e) }
+  } catch (e) { error.value = themeErr(e); return }
+  // each by itself: what the owner picks from does not wait for the preview,
+  // nor is it lost with it (F16-21)
+  void loadStock()
+  if (await openPreview() && !stock.value) void loadStock()
 })
 
 // ---- the draft keeps itself ----
 let timer = 0
 let chain: Promise<void> = Promise.resolve()
+// the last save did not reach the server (the banner says why)
+let saveFailed = false
 watch(look, () => {
   if (!ready) return
+  syncSteps()
   window.clearTimeout(timer)
   timer = window.setTimeout(() => { void flush() }, 700)
 }, { deep: true })
-// flush saves what is on the screen now (one save after another)
-function flush(): Promise<void> {
-  window.clearTimeout(timer)
-  chain = chain.then(save, save)
-  return chain
+// flush saves what is on the screen now (one save after another); false when
+// the server does not have it. keep: as the page goes (api.ts lastWord).
+function flush(keep = false): Promise<boolean> {
+  window.clearTimeout(timer); timer = 0
+  const run = chain.then(() => save(keep))
+  chain = run.then(() => {}, () => {})
+  return run
 }
-async function save() {
-  if (!look.value || !def.value) return
+async function save(keep = false): Promise<boolean> {
+  if (!look.value || !def.value) return true
   const l = clean()
   steps.push(l); syncSteps()
-  if (draft.value ? sameLook(l, draft.value) : sameLook(l, published.value)) return
+  if (draft.value ? sameLook(l, draft.value) : sameLook(l, published.value)) {
+    // what did not save is no longer what is wanted: its banner goes (F16-22)
+    if (saveFailed) { saveFailed = false; error.value = '' }
+    return true
+  }
   saving.value = true
+  let ok = true
   try {
-    if (sameLook(l, published.value)) await post(`${base}/discard${brandQ}`)
+    const none = sameLook(l, published.value)
+    if (keep) await lastWord(none ? 'POST' : 'PUT', none ? `${base}/discard${brandQ}` : base + brandQ, none ? {} : l)
+    else if (none) await post(`${base}/discard${brandQ}`)
     else await put(base + brandQ, l)
-    draft.value = sameLook(l, published.value) ? null : l
+    draft.value = none ? null : l
     savedAt.value = new Date().toISOString()
     error.value = ''
-  } catch (e) { error.value = themeErr(e) }
+    saveFailed = false
+  } catch (e) { error.value = themeErr(e); saveFailed = true; ok = false }
   saving.value = false
   void runCheck()
+  return ok
 }
 async function runCheck() {
   if (!look.value || !def.value) return
   try { check.value = await post<ThemeCheck>(`${base}/check${brandQ}`, clean()) } catch { /* said when publishing */ }
 }
-onBeforeUnmount(() => { if (timer) void flush() })
+// the tab closed, refreshed or put away before the wait after a change was
+// over: the change is sent as the page goes (F16-9)
+function onHide() { if (timer) void flush(true) }
+function onHidden() { if (document.visibilityState === 'hidden') onHide() }
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', onHide)
+  document.removeEventListener('visibilitychange', onHidden)
+  window.clearTimeout(renew)
+  if (timer) void flush()
+})
 
 // ---- undo and redo ----
 const steps = new Steps()
 const may = reactive({ undo: false, redo: false })
-function syncSteps() { may.undo = steps.canUndo; may.redo = steps.canRedo }
+// a change not yet kept as a step counts as one: it can be undone at once
+function syncSteps() {
+  const kept = !look.value || !def.value || steps.isAt(clean())
+  may.undo = steps.canUndo || !kept
+  may.redo = steps.canRedo && kept
+}
 function stepTo(l: ThemeLook | null) { if (l) { take(l); syncSteps() } }
+// The look on the screen is kept as a step first: a change undone within the
+// wait before it saves went back two steps, and could not be had again (F16-2).
+function keepStep() { if (look.value && def.value) steps.push(clean()) }
+function undo() { keepStep(); stepTo(steps.undo()) }
+function redo() { keepStep(); stepTo(steps.redo()) }
 
 // ---- the preview beside (sent each look as it changes) ----
 const devices = computed(() => devicesFor(props.channel))
 const device = ref<Device>(firstDevice(props.channel))
 const preview = ref<ThemePreview | null>(null)
 const frameTheme = computed(() => def.value && look.value ? storeThemeOf(def.value, look.value, props.channel) : null)
+// The link the frame opens works for an hour. A new one is asked for a
+// little before that and the frame opens it: an old one left the page in
+// the frame deaf to every change once it read the store again (F16-20). One
+// that could not be had is said, with a button to try again (F16-21).
+const previewFailed = ref(false)
+let renew = 0
+let renewTries = 0
+async function openPreview(): Promise<boolean> {
+  window.clearTimeout(renew)
+  if (!look.value || !def.value) return false
+  try {
+    const p = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
+    preview.value = p
+    previewFailed.value = false
+    renewTries = 0
+    renew = window.setTimeout(() => { void openPreview() }, Math.max(60_000, Date.parse(p.expires_at) - Date.now() - 5 * 60_000))
+    return true
+  } catch (e) {
+    // a link still in the frame: asked for again by itself a few times
+    if (preview.value && renewTries++ < 5) renew = window.setTimeout(() => { void openPreview() }, 60_000)
+    else { previewFailed.value = true; error.value = themeErr(e) }
+    return false
+  }
+}
+async function retryPreview() {
+  error.value = ''
+  if (await openPreview() && !stock.value) void loadStock()
+}
 
 // ---- tabs: the whole page, the blocks, the words ----
 const tab = ref<'whole' | 'blocks' | 'words'>('whole')
@@ -172,9 +241,13 @@ function picked(id: string) {
 // what the owner may pick for a block: what the page has (stock.ts)
 const stock = ref<Stock | null>(null)
 async function loadStock() {
-  if (!hasBlocks.value || !preview.value) return
+  if (!hasBlocks.value && !def.value?.settings.some(isPick)) return
+  // the page's address: the preview link's, or the store's own (a brand's
+  // page has its own, which only the link says)
+  const slug = preview.value?.slug ?? (brand ? '' : currentRole()?.slug ?? '')
+  if (!slug) return
   const dine = props.channel === 'delivery' ? '' : `&service=dine_in`
-  try { stock.value = stockOf(await get<Storefront>(`/stores/${preview.value.slug}?channel=${props.channel}${dine}&lang=${locale.value}`), props.channel) } catch { /* the pickers stay empty */ }
+  try { stock.value = stockOf(await get<Storefront>(`/stores/${slug}?channel=${props.channel}${dine}&lang=${locale.value}`), props.channel) } catch { /* the pickers stay empty */ }
 }
 // the words' languages window: this page's (a brand's page its own, filled once it is published)
 const wordsScope = computed(() => `theme/${props.channel}` + (brand ? `/${brand}` : ''))
@@ -199,10 +272,13 @@ function pickPreset(key: string) {
   look.value!.preset = key
   look.value!.tokens = rest
 }
-const HEX = /^#[0-9a-f]{6}$/i
 function typedColour(k: OwnerToken, e: Event) {
-  const v = (e.target as HTMLInputElement).value.trim()
-  if (HEX.test(v)) setToken(k, v.toLowerCase())
+  const el = e.target as HTMLInputElement
+  const v = typedHex(el.value)
+  if (v) setToken(k, v)
+  // what is not a colour does not stay in the box as if it were taken: the
+  // box says the colour in use again (review 21f1e0c F16-8)
+  el.value = v ?? String(tokens.value[k] ?? '')
 }
 const settingOf = (id: string) => look.value?.settings?.[id] ?? settingDefault(def.value!, id, props.channel)
 function setSetting(id: string, v: unknown) { look.value!.settings = { ...(look.value!.settings ?? {}), [id]: v } }
@@ -227,8 +303,17 @@ const colourBad = computed(() => (dlg.check?.findings ?? []).filter(f => f.rule 
 const needs = computed(() => (dlg.check?.findings ?? []).filter(f => f.rule === 'needs'))
 async function askPublish() {
   Object.assign(dlg, { open: true, busy: true, check: null })
-  notice.value = ''
-  try { await flush(); dlg.check = await post<ThemeCheck>(`${base}/check${brandQ}`, clean()) } catch (e) { error.value = themeErr(e); dlg.open = false }
+  notice.value = ''; error.value = ''
+  try {
+    // What the server publishes is its draft: the look on the screen has to
+    // be that draft first. A save that failed was passed over, and an older
+    // draft went live under "published" (review 21f1e0c F16-1).
+    if (!(await flush())) dlg.open = false
+    // put back by hand to what guests see: the draft is gone with it, and
+    // there is nothing to publish (F16-18)
+    else if (!draft.value && live.value) { dlg.open = false; notice.value = t('tm.ed.nothing') }
+    else dlg.check = await post<ThemeCheck>(`${base}/check${brandQ}`, clean())
+  } catch (e) { error.value = themeErr(e); dlg.open = false }
   dlg.busy = false
 }
 async function useSuggest(f: ThemeFinding) {
@@ -238,8 +323,9 @@ async function useSuggest(f: ThemeFinding) {
 }
 async function publish() {
   dlg.busy = true
+  error.value = ''
   try {
-    await flush()
+    if (!(await flush())) { dlg.open = false; dlg.busy = false; return }
     await post(`${base}/publish${brandQ}`)
     dlg.open = false
     await load()
@@ -252,17 +338,22 @@ async function publish() {
 }
 async function discard() {
   if (!confirm(t('tm.ed.discard_q'))) return
-  window.clearTimeout(timer)
+  window.clearTimeout(timer); timer = 0
+  error.value = ''; notice.value = ''
   await chain
   try {
     await post(`${base}/discard${brandQ}`)
     await load()
     take(ct.value!.published)
     savedAt.value = ''
+    saveFailed = false
+    // what the check said of the draft's colours is not said of these (F16-6)
+    void runCheck()
   } catch (e) { error.value = themeErr(e) }
 }
 const qr = ref<ThemePreview | null>(null)
 async function openQr() {
+  error.value = ''
   try {
     await flush()
     qr.value = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
@@ -284,8 +375,8 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
         <div class="seg" role="group">
           <button v-for="d in devices" :key="d" :class="{ on: device === d }" :data-device="d" @click="device = d">{{ t('tm.ed.' + d) }}</button>
         </div>
-         <button class="btn step" :disabled="!may.undo" :title="t('tm.ed.undo')" :aria-label="t('tm.ed.undo')" data-test="undo" @click="stepTo(steps.undo())">↶</button>
-         <button class="btn step" :disabled="!may.redo" :title="t('tm.ed.redo')" :aria-label="t('tm.ed.redo')" data-test="redo" @click="stepTo(steps.redo())">↷</button>
+         <button class="btn step" :disabled="!may.undo" :title="t('tm.ed.undo')" :aria-label="t('tm.ed.undo')" data-test="undo" @click="undo">↶</button>
+         <button class="btn step" :disabled="!may.redo" :title="t('tm.ed.redo')" :aria-label="t('tm.ed.redo')" data-test="redo" @click="redo">↷</button>
         <button class="btn" :disabled="!look" data-test="qr" @click="openQr">{{ t('tm.ed.qr') }}</button>
         <button v-if="draft" class="btn" data-test="discard" @click="discard">{{ t('tm.ed.discard') }}</button>
         <button class="btn primary" :disabled="!look || (!draft && live)" data-test="publish" @click="askPublish">{{ t('tm.ed.publish') }}</button>
@@ -365,6 +456,8 @@ const status = computed(() => saving.value ? t('tm.ed.saving') : draft.value ? (
         <p class="small muted" style="margin:0 0 8px" data-test="guests-see">
           {{ live ? t('tm.ed.live') : t('tm.ed.guests_see', { name: themeName(ct!.published.theme), scheme: schemeName(ct!.published.theme, ct!.published.preset, channel) }) }}
           {{ t('tm.ed.frame') }}</p>
+        <p v-if="previewFailed" class="small bad-text" style="margin:0 0 8px" data-test="preview-failed">{{ t('tm.ed.no_preview') }}
+          <button type="button" class="btn link small" data-test="preview-retry" @click="retryPreview">{{ t('retry') }}</button></p>
         <ThemeFrame :preview="preview" :theme="frameTheme" :device="device" :focus="hasBlocks ? focus : undefined" @section="picked" />
       </div>
     </div>

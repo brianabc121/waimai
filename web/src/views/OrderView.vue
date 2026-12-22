@@ -46,6 +46,7 @@ import '../riderSwap'
 import '../seqWords'
 import { clock, failNow, waitEnd, waitedMinutes } from '../deliveryFail'
 import { useNow } from '../now'
+import { serverNow } from '../serverClock'
 
 // The "contact store" entry shows only where chat is set up.
 
@@ -97,7 +98,8 @@ const now = useNow(1000)
 const waitUntil = computed(() => onTheWay.value ? waitEnd(order.value?.delivery) : null)
 const waitHint = computed(() => {
   if (waitUntil.value == null) return ''
-  const left = waitUntil.value - now.value
+  // against the server's clock, which wrote the time (serverClock.ts)
+  const left = waitUntil.value - serverNow(now.value)
   if (left <= 0) return t('sb.c.wait_over')
   const time = new Date(waitUntil.value).toLocaleTimeString('en-GB', { timeZone: order.value?.timezone, hour: '2-digit', minute: '2-digit' })
   return t('sb.c.wait_hint', { time, left: clock(left) })
@@ -112,15 +114,19 @@ const failWaited = computed(() => failed.value ? waitedMinutes(order.value?.deli
 const swapping = computed(() => { const s = order.value?.swap; return s?.status === 'going' && s.mode === 'meet' && onTheWay.value ? s : null })
 const swapTaken = computed(() => { const s = order.value?.swap; return s?.status === 'done' && s.mode === 'meet' && onTheWay.value ? s : null })
 // its food was spoiled on the way and the store makes it again (§4.9), till it is out again
+// (an order cancelled or finished meanwhile is not being made: its page said
+// "cancelled" with "the store is making it again" under it, review 21f1e0c F01-12)
 const remaking = computed(() => {
   const s = order.value?.swap, f = order.value?.fulfillment_status
-  return s?.mode === 'remake' && (f === 'none' || f === 'awaiting_handoff') ? s : null
+  return s?.mode === 'remake' && (f === 'none' || f === 'awaiting_handoff') && !closed.value && !finished.value ? s : null
 })
 const clockOf = (at: string) => new Date(at).toLocaleTimeString('en-GB', { timeZone: order.value?.timezone, hour: '2-digit', minute: '2-digit' })
 // "I'm in": once every 10 minutes (§4.2, Q5)
 const ASK_EVERY = 10 * 60000
 const askedAt = computed(() => order.value?.redeliver_asked_at ? Date.parse(order.value.redeliver_asked_at) : 0)
-const askLeft = computed(() => askedAt.value ? askedAt.value + ASK_EVERY - now.value : 0)
+// counted on the server's clock, which wrote when they asked: on a phone 12
+// minutes fast the wait was over at once, on a slow one it lasted 22 (F01-13)
+const askLeft = computed(() => askedAt.value ? askedAt.value + ASK_EVERY - serverNow(now.value) : 0)
 const askBusy = ref(false)
 async function askAgain() {
   askBusy.value = true; error.value = ''

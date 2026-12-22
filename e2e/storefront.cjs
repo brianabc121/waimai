@@ -178,7 +178,9 @@ await cust.locator(`${tid('report-sheet')} button.primary`).click()
 await cust.locator(`${tid('report-sheet')} .banner.ok`).waitFor()
 const admin = await open({ width: 1280, height: 860 })
 await login(admin, 'admin')
-await admin.goto(`${BASE}/admin/merchants/${store.branch.merchant_id}`)
+// the public store page no longer says which merchant a store belongs to
+const mine = (await (await admin.request.get(BASE + '/api/v1/admin/branches')).json()).branches.find(b => b.id === store.branch.id)
+await admin.goto(`${BASE}/admin/merchants/${mine.merchant_id}`)
 await admin.locator(`${tid('reports')} tr:has-text("${mark}"):has-text("服务态度差")`).waitFor()
 step('a report from the store page reaches the platform back office')
 
