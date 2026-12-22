@@ -629,6 +629,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/change-requests/:rid/reject", s.rejectChangeRequest)
 	// the dispatch desk (docs/DISPATCH_DESIGN.md §14)
 	auth.GET("/merchant/branches/:bid/dispatch", s.dispatchBoard)
+	auth.GET("/merchant/branches/:bid/dispatch/delivered", s.dispatchDelivered)
 	auth.POST("/merchant/branches/:bid/dispatch/assign", s.dispatchAssign)
 	auth.PUT("/merchant/branches/:bid/dispatch/rider-queue", s.dispatchRiderQueue)
 	auth.PUT("/merchant/branches/:bid/dispatch/settings", s.dispatchSettings)

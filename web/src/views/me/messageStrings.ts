@@ -47,6 +47,9 @@ extend({
   'msg.order.rider_swap_ontime.body': ['{store} · {no} · 抱歉', '{store} · {no} · Sorry'],
   'msg.order.rider_swap_plain': ['{why}，门店已安排 {name} 去接手', '{why}; the store sent {name} to take over'],
   'msg.order.rider_swap_plain.body': ['{store} · {no} · 抱歉', '{store} · {no} · Sorry'],
+  // the food was spoiled on the way: made again at the store (§4.9)
+  'msg.order.rider_swap_remake': ['{why}，门店正在重新做，预计 {time} 送到', '{why}; the store is making it again, by {time}'],
+  'msg.order.rider_swap_remake.body': ['{store} · {no} · 抱歉', '{store} · {no} · Sorry'],
   'msg.order.ready_for_pickup': ['可以取餐了', 'Your order is ready for pickup'],
   'msg.order.ready_for_pickup.body': ['{store} · {no} · 取餐号 {code}', '{store} · {no} · pickup code {code}'],
   'msg.order.rejected': ['商家未能接单，订单已关闭', 'The store could not take your order'],

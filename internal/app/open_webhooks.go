@@ -33,10 +33,11 @@ import (
 // them (order.change_requested) with its batch 2 below, its discount after
 // the rider set off (order.amount_changed) with docs/CASH_CHANGE_DESIGN.md §9,
 // a delivery that failed (order.delivery_failed) with
-// docs/DELIVERY_FAIL_DESIGN.md §7.
+// docs/DELIVERY_FAIL_DESIGN.md §7, an order that changed rider on the way
+// (order.rider_swapped) with docs/RIDER_SWAP_DESIGN.md §7 (Q14).
 var WebhookTypes = []string{
 	"order.created", "order.status_changed", "order.items_changed", "order.cancelled", "order.refunded", "order.amount_mismatch",
-	"order.details_changed", "order.change_requested", "order.amount_changed", "order.delivery_failed",
+	"order.details_changed", "order.change_requested", "order.amount_changed", "order.delivery_failed", "order.rider_swapped",
 	"item.updated", "item.sold_out", "item.back_in_stock",
 	"member.created", "member.updated",
 	"store.status_changed",

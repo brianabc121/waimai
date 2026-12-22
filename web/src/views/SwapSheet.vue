@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // "换骑手" (docs/RIDER_SWAP_DESIGN.md §4.3, mockup 03): one sheet for all the
 // orders a rider who broke down still carries. Each order is handed over on
-// the road (the default) or brought back to the store; who comes is one of
+// the road (the default), brought back to the store, or made again at the
+// store (§4.9: the default when the food was spoiled; the portion the rider
+// carries is brought back or thrown away, wasted either way); who comes is one of
 // the riders waiting at the store or one close by on the road, with how long
 // they take and when each order would now arrive, all worked out by the
 // server. The change of an order goes with its bag unless unticked (JJ3).
@@ -21,7 +23,7 @@ const error = ref('')
 const busy = ref(false)
 const plan = reactive({ rider: 0, split: false, note: '', tell: true, waitTo: 0 })
 // by order: how, who (split), the change with the bag
-const rows = reactive<Record<number, { mode: 'meet' | 'back'; rider: number; float: boolean }>>({})
+const rows = reactive<Record<number, { mode: 'meet' | 'back' | 'remake'; rider: number; float: boolean; old: 'bring' | 'toss' }>>({})
 
 async function load() {
   error.value = ''
@@ -32,9 +34,12 @@ async function load() {
     plan.rider = (riders.find(r => r.next) ?? riders[0])?.rider_id ?? 0
     plan.waitTo = plan.rider
     plan.note = o.trouble.place_note
-    // spilled or damaged: no handing over on the road in this batch, back to the store
-    const meet = riders.length > 0 && o.trouble.food !== 'damaged'
-    for (const x of o.orders ?? []) rows[x.order_id] = { mode: meet ? 'meet' : 'back', rider: plan.rider, float: true }
+    // spilled or damaged: made again at the store (§4.9); nobody to come: back to the store
+    const damaged = o.trouble.food === 'damaged'
+    for (const x of o.orders ?? []) {
+      const mode = damaged && x.remake ? 'remake' : riders.length > 0 && !damaged ? 'meet' : 'back'
+      rows[x.order_id] = { mode, rider: plan.rider, float: true, old: 'bring' }
+    }
   } catch (e) { error.value = (e as Error).message }
 }
 void load()
@@ -65,7 +70,11 @@ const tellLine = computed(() => {
   const r = byId(whoFor(first.order_id)), d = drop(first.order_id)
   return t('jj.s.tell_line', { why: t('jj.c.kind.' + tr.value.kind), name: r?.name ?? '', time: d?.at ? hm(d.at, props.timezone) : '—' })
 })
-const ready = computed(() => orders.value.length > 0 && orders.value.every(o => rows[o.order_id]?.mode === 'back' || !!whoFor(o.order_id)))
+// where and who only matter when some order is handed over on the road
+const anyMeet = computed(() => orders.value.some(o => rows[o.order_id]?.mode === 'meet'))
+const ready = computed(() => orders.value.length > 0 && orders.value.every(o => rows[o.order_id]?.mode !== 'meet' || !!whoFor(o.order_id)))
+// what the customers of the orders made again are told
+const remakeLine = computed(() => tr.value && orders.value.some(o => rows[o.order_id]?.mode === 'remake') ? t('jj.s.tell_remake', { why: t('jj.c.kind.' + tr.value.kind) }) : '')
 const key = stableKey()
 async function go() {
   const x = tr.value
@@ -76,7 +85,9 @@ async function go() {
     ...(opts.value?.meet ? { meet_lat: opts.value.meet[0], meet_lng: opts.value.meet[1] } : p ? { meet_lat: p.lat, meet_lng: p.lng } : {}),
     orders: orders.value.map(o => {
       const r = rows[o.order_id]
-      return r.mode === 'back' ? { order_id: o.order_id, mode: 'back' } : { order_id: o.order_id, mode: 'meet', rider_id: whoFor(o.order_id), float_with: o.change > 0 && r.float }
+      if (r.mode === 'back') return { order_id: o.order_id, mode: 'back' }
+      if (r.mode === 'remake') return { order_id: o.order_id, mode: 'remake', old: r.old }
+      return { order_id: o.order_id, mode: 'meet', rider_id: whoFor(o.order_id), float_with: o.change > 0 && r.float }
     }),
     waiting: plan.waitTo ? (opts.value?.waiting ?? []).map(w => ({ order_id: w.order_id, rider_id: plan.waitTo })) : [],
   }
@@ -85,7 +96,7 @@ async function go() {
     await post(`/merchant/branches/${props.branchId}/riders/${props.riderId}/swap`, body, { 'Idempotency-Key': key.for(body) })
     key.done()
     const meet = body.orders.find(o => o.mode === 'meet') as { rider_id: number } | undefined
-    emit('done', meet ? t('jj.s.done', { name: byId(meet.rider_id)?.name ?? '' }) : t('jj.s.done_back'))
+    emit('done', meet ? t('jj.s.done', { name: byId(meet.rider_id)?.name ?? '' }) : body.orders.some(o => o.mode === 'remake') ? t('jj.s.done_remake') : t('jj.s.done_back'))
   } catch (e) {
     const code = e instanceof ApiError ? e.code : ''
     error.value = t('jj.s.err.' + code) !== 'jj.s.err.' + code ? t('jj.s.err.' + code) : (e as Error).message
@@ -103,15 +114,15 @@ async function go() {
       <template v-if="tr">
         <div class="small sw-tr">{{ t('jj.d.head', { kind: kindText(tr.kind), time: hm(tr.reported_at, timezone), food: foodText(tr.food) }) }}<template v-if="tr.note"> · {{ tr.note }}</template></div>
         <!-- where to meet: the rider's last position, and a line about the place (§4.3 1) -->
-        <section class="sw-sec">
+        <section v-if="anyMeet" class="sw-sec">
           <b>{{ t('jj.s.meet') }}</b>
           <div class="small muted">
             <template v-if="pos">{{ t('jj.s.meet_at', { name: tr.rider_name, n: minsSince(pos.at, now) }) }} · <a :href="mapsAt(pos.lat, pos.lng)" target="_blank" rel="noopener">{{ t('jj.d.see') }} ↗</a></template>
             <template v-else>{{ t('jj.s.meet_none') }}</template></div>
           <input v-model="plan.note" class="input" maxlength="200" :placeholder="t('jj.s.meet_note')" data-testid="swap-meet-note">
         </section>
-        <!-- who comes (§4.3 3) -->
-        <section class="sw-sec">
+        <!-- who comes (§4.3 3); with no one to send, why meeting is greyed -->
+        <section v-if="anyMeet || !riders.length" class="sw-sec">
           <div class="row between"><b>{{ t('jj.s.who') }}</b>
             <button v-if="riders.length > 1 && orders.length > 1" type="button" class="btn link small" data-testid="swap-split" @click="plan.split = !plan.split">{{ plan.split ? t('jj.s.together') : t('jj.s.split') }}</button></div>
           <div v-if="!riders.length" class="banner warn small" data-testid="swap-none">{{ t('jj.s.none') }}</div>
@@ -131,6 +142,7 @@ async function go() {
             <div class="sw-seg">
               <button type="button" :class="{ on: rows[o.order_id]?.mode === 'meet' }" :disabled="!riders.length" data-mode="meet" @click="rows[o.order_id].mode = 'meet'">{{ t('jj.s.mode.meet') }}</button>
               <button type="button" :class="{ on: rows[o.order_id]?.mode === 'back' }" data-mode="back" @click="rows[o.order_id].mode = 'back'">{{ t('jj.s.mode.back') }}</button>
+              <button v-if="o.remake" type="button" :class="{ on: rows[o.order_id]?.mode === 'remake' }" data-mode="remake" @click="rows[o.order_id].mode = 'remake'">{{ t('jj.s.mode.remake') }}</button>
             </div>
             <template v-if="rows[o.order_id]?.mode === 'meet'">
               <select v-if="plan.split" v-model.number="rows[o.order_id].rider" class="d-sel" data-testid="swap-order-rider">
@@ -139,6 +151,12 @@ async function go() {
               <div v-if="drop(o.order_id)?.at" class="small" :class="{ 'sw-warn': (drop(o.order_id)?.late ?? 0) > 0 }" data-testid="swap-drop">
                 {{ t('jj.s.drop', { p: hm(o.promise, timezone), e: hm(drop(o.order_id)!.at, timezone) }) }}<template v-if="(drop(o.order_id)?.late ?? 0) > 0"> · {{ t('jj.s.late', { n: drop(o.order_id)!.late }) }}</template></div>
               <label v-if="o.change > 0" class="small sw-float"><input v-model="rows[o.order_id].float" type="checkbox" data-testid="swap-float">{{ floatLine(o.order_id, o.change) }}</label>
+            </template>
+            <template v-else-if="rows[o.order_id]?.mode === 'remake'">
+              <div class="small muted">{{ t('jj.s.remake_note') }}</div>
+              <div class="sw-old small" data-testid="swap-old"><span>{{ t('jj.s.old', { name: tr.rider_name }) }}</span>
+                <label><input v-model="rows[o.order_id].old" type="radio" :name="'old-' + o.order_id" value="bring" data-old="bring">{{ t('jj.s.old.bring') }}</label>
+                <label><input v-model="rows[o.order_id].old" type="radio" :name="'old-' + o.order_id" value="toss" data-old="toss">{{ t('jj.s.old.toss') }}</label></div>
             </template>
             <div v-else class="small muted">{{ t('jj.s.back_note') }}</div>
           </div>
@@ -153,8 +171,9 @@ async function go() {
             <option v-for="r in riders.filter(x => x.where === 'in')" :key="r.rider_id" :value="r.rider_id">{{ r.name }}</option></select>
         </section>
         <!-- the customers (§4.6) -->
-        <label v-if="tellLine" class="sw-tell"><input v-model="plan.tell" type="checkbox" data-testid="swap-tell"><span><b>{{ t('jj.s.tell') }}</b>
-          <span class="small muted sw-line">{{ tellLine }}</span></span></label>
+        <label v-if="tellLine || remakeLine" class="sw-tell"><input v-model="plan.tell" type="checkbox" data-testid="swap-tell"><span><b>{{ t('jj.s.tell') }}</b>
+          <span v-if="tellLine" class="small muted sw-line">{{ tellLine }}</span>
+          <span v-if="remakeLine" class="small muted sw-line" data-testid="swap-tell-remake">{{ remakeLine }}</span></span></label>
       </template>
       <div v-else-if="!error" class="small muted">…</div>
       <div class="row"><span class="sp"></span><button type="button" class="btn" @click="emit('close')">{{ t('dsp.cancel') }}</button>
@@ -183,6 +202,8 @@ async function go() {
 .sw-seg button.on { background: #2f1810; color: #fff; font-weight: 700; }
 .sw-seg button:disabled { opacity: .5; cursor: default; }
 .sw-float, .sw-tell { display: flex; gap: 6px; align-items: flex-start; }
+.sw-old { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.sw-old label { display: inline-flex; gap: 4px; align-items: center; }
 .d-sel { border: 1px solid #decab3; border-radius: 7px; background: var(--card); padding: 5px 8px; font-size: 13px; }
 .d-tg { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; line-height: 16px; }
 .d-tg.ok { background: #e3f4e6; color: #1f7a35; }
