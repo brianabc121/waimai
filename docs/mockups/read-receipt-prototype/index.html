@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>聊天已读 / 未读 · 效果图</title>
+<link rel="stylesheet" href="desk.css" />
+<link rel="stylesheet" href="pm.css" />
+<link rel="stylesheet" href="rr.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 聊天已读 / 未读（docs/READ_RECEIPT_DESIGN.md）· 效果图原型。?s=1..8 每一张图。
+// 示意的门店：马卡蒂小馆（菲律宾，比索 ₱），顾客陈小姐，店员小林、阿May。名字、时间、数字都是示意。
+const P = n => `../../../web/public/demo/${n}.jpg`
+const bg = n => `style="background-image:url(${P(n)})"`
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  bolt: (s = 14) => sv('<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>', s, 2),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 2),
+  gear: (s = 14) => sv('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  smile: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8h.01M15 9.8h.01" stroke-width="2.4"/>', s, 1.8),
+  clip: (s = 22) => sv('<path d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.3-8.3a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.5-7.5"/>', s, 1.8),
+  mic: (s = 22) => sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', s, 1.9),
+  plus: (s = 22) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', s, 1.8),
+  tick: (s = 13) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>`,
+  ticks: (s = 15) => `<svg viewBox="0 0 20 16" width="${s + 2}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m1.5 8.5 3 3 7-7M8.5 11.5l7-7"/></svg>`,
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  down: (s = 20) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.6),
+  chev: (s = 12) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.6),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  phone: (s = 18) => sv('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>', s, 1.9),
+  eye: (s = 14) => sv('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', s, 2),
+  play: (s = 14) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>`,
+  check: (s = 15) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.4),
+  menu: (s = 22) => sv('<path d="M4 7h16M4 12h16M4 17h16"/>', s, 2.2),
+  home: (s = 22) => sv('<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', s, 1.8),
+  chat: (s = 22) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 1.8),
+  list: (s = 22) => sv('<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>', s, 1.8),
+  user: (s = 22) => sv('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>', s, 1.8),
+  globe: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>', s, 1.8),
+}
+const board = (title, lead, inner, cls = '') => `<div class="board ${cls}"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const mk = (n, x, y, g = true) => `<i class="mk ${g ? 'g' : ''}" style="left:${x}px;top:${y}px">${n}</i>`
+const legend = (items, w = 380, title = '说明（绿色编号）') => `<div class="legend" style="width:${w}px"><h3>${title}</h3>${items.map(([n, t, p]) => `<div class="it"><i class="mk g">${n}</i><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>`
+
+// ---------- 顾客端手机 ----------
+const sbarC = (cls = 'qibao') => `<div class="cbar-s ${cls}"><span>18:32</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const cphone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const bav = (t = '马') => `<span class="bav">${t}</span>`
+const storeBar = (sub = '<span class="g"></span>店员在线') => `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span>${bav()}<span class="ctitle"><b>马卡蒂小馆</b><small>${sub}</small></span><span class="ic">${I.phone(19)}</span><span class="ic">${I.dots(20)}</span></div>`
+const cstrip = () => `<div class="cstrip"><span class="k">#MAK000012</span>备餐中 · 预计 18:55 送达<span class="go">查看 ›</span></div>`
+// 气泡：mine 自己发的；tk = '' | 'sent' | 'read'
+const tkSvg = tk => tk === 'read' ? `<span class="tk rd">${I.ticks(12)}</span>` : tk === 'sent' ? `<span class="tk">${I.tick(12)}</span>` : ''
+const cm = (text, at, o = {}) => `<div class="cm ${o.me ? 'me' : ''} ${o.cls || ''}" ${o.style ? `style="${o.style}"` : ''}><div class="cb">${text}<span class="cmeta">${at}${o.me ? tkSvg(o.tk) : ''}</span></div>${o.react ? `<span class="creact">${o.react}</span>` : ''}</div>`
+const cbox = (ph = '说点什么…') => `<div class="cbox2"><span class="in">${I.smile(20)}<span style="flex:1">${ph}</span>${I.clip(20)}</span><span class="mic">${I.mic(20)}</span></div>`
+const wave = (n = 26, seed = 3) => `<span class="wave">${Array.from({ length: n }, (_, i) => `<i style="height:${6 + ((i * 7 + seed * 5) % 15)}px"></i>`).join('')}</span>`
+const voice = (len, at, o = {}) => `<div class="cm ${o.me ? 'me' : ''}"><div class="cb"><span class="vb"><span class="pl">${I.play(13)}</span>${wave(22, o.seed || 3)}<span class="len">${len}</span>${o.dot ? `<span class="vdot ${o.me ? 'grey' : ''}"></span>` : ''}</span><span class="cmeta">${at}${o.me ? tkSvg(o.tk) : ''}</span></div></div>`
+
+// ---------- 商家后台 ----------
+const C = {
+  chen: { name: '陈小姐', tail: '4567', color: '#b5532a', online: true, time: '12:36', last: '你：好的陈小姐，已经帮您改好地址，骑手到楼下会打给您', tk: 'read' },
+  g33: { name: '', tail: '4433', color: '#2f6b4f', online: true, time: '12:35', last: '请问今天还有卤肉饭吗？', unread: 1 },
+  maria: { name: 'Maria', tail: '6621', color: '#7a4a8c', online: false, time: '12:31', last: '可以帮我把饮料换成少冰吗？', unans: '已读未回 6 分钟', seenBy: '阿May' },
+  g71: { name: '', tail: '9171', color: '#3b5b8c', online: false, time: '12:20', last: '你：骑手已经出发，很快送到', tk: 'sent', marked: true },
+  wang: { name: '王先生', tail: '3080', color: '#9a6a1c', online: false, time: '12:02', last: '发票抬头写公司名，谢谢', unans: '已读未回 34 分钟', seenBy: '小林' },
+  g12: { name: '', tail: '7712', color: '#a8456b', online: false, time: '11:40', last: '你：不客气，欢迎下次再来～', tk: 'read' },
+  jun: { name: 'Jun', tail: '2290', color: '#4f6b7a', online: false, time: '昨天', last: '谢谢！', },
+}
+const ORDER = ['chen', 'g33', 'maria', 'g71', 'wang', 'g12', 'jun']
+const avaTxt = c => c.name ? c.name[0] : c.tail.slice(-2)
+const ava = (c, extra = '') => `<span class="ava ${c.name ? '' : 'dg'} ${extra}" style="background:${c.color}">${avaTxt(c)}${c.online ? '<i class="on"></i>' : ''}</span>`
+const nameOf = c => c.name ? `${c.name}<small>尾号 ${c.tail}</small>` : `尾号 ${c.tail}`
+const lastOf = c => {
+  if (!c.last.startsWith('你：')) return c.last
+  const t = c.tk === 'read' ? `<span class="tk">${I.ticks(12)}</span>` : `<span class="tk ur">${I.tick(12)}</span>`
+  return `<span class="me">${t}你：</span>${c.last.slice(2)}`
+}
+const row = (id, on) => {
+  const c = C[id]
+  const right = c.unread ? `<span class="badge">${c.unread}</span>` : c.marked ? '<span class="rdot"></span>' : ''
+  return `<div class="crow ${on ? 'on' : ''} ${c.unread ? 'unread' : ''} ${c.marked ? 'marked' : ''}" data-id="${id}">${ava(c)}<div style="min-width:0">
+    <div class="cr1"><span class="nm">${nameOf(c)}</span><time>${c.time}</time></div>
+    <div class="cr2"><span class="last">${lastOf(c)}</span>${right}</div>
+    ${c.unans ? `<div class="cr3"><span class="chip unans">${c.unans}</span><span class="chip skip">不用回</span><span class="chip" style="color:#8a7a6c;font-weight:500">${c.seenBy} 看过</span></div>` : ''}
+    ${c.marked ? `<div class="cr3"><span class="chip need" style="background:#fde8e7">小林 12:40 标为未读</span></div>` : ''}</div></div>`
+}
+const tabs = (list, on = 0) => `<div class="tabs">${list.map(([t, n, c], i) => `<span class="${i === on ? 'on' : ''}">${t}${n ? `<b class="${c || ''}">${n}</b>` : ''}</span>`).join('')}</div>`
+const list = (sel) => `<div class="list"><div class="search">${I.search()}搜索顾客、手机尾号、订单号</div>${tabs([['全部'], ['未读', '2'], ['已读未回', '2', 'am'], ['待处理'], ['助手接待']])}<div class="rows">${ORDER.map(id => row(id, id === sel)).join('')}</div></div>`
+const nav = (on = '客户消息', badge = '2') => `<div class="nav"><div class="store">马卡蒂小馆</div><div class="who"><i>店主</i>店长 owner1</div>
+  ${['点单', '订单列表', '客户管理', '桌台', '后厨'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}
+  <a>消息<span class="cv" style="transform:rotate(180deg)">${I.chev()}</span></a>
+  ${['客户消息', '客户群', '骑手会话', '平台消息', '消息助手'].map(t => `<a class="sub ${t === on ? 'on' : ''}">${t}${t === '客户消息' ? `<span class="n">${badge}</span>` : ''}</a>`).join('')}
+  ${['商品', '库存', '店铺装修', '市场营销', '财务', '配送管理', '员工'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}</div>`
+const phead = () => `<div class="phead"><h1>客户消息</h1><span class="sub">${I.info(13)}全店共用一个收件箱，顾客只看到店名</span><span class="sp"></span>
+  <span class="pill red"><i class="d"></i>2 条未读</span><span class="hlink">全部标为已读</span><span class="pill amber"><i class="d"></i>2 个已读未回</span>
+  <span class="hbtn">${I.bolt()}快捷回复和自动回复</span><span class="hbtn">${I.bell()}新消息提醒 <span class="on">已开</span></span></div>`
+const chead = () => `<div class="chead">${ava(C.chen)}<div class="ttl"><b>陈小姐<small>尾号 4567</small></b>
+  <div class="l2"><span class="onl">在线</span><span>本店 8 单</span><span>+63 917 ••• 4567</span></div></div><span class="ibtn">${I.dots()}</span></div>`
+const ostrip = () => `<div class="ostrip"><span class="k">进行中</span><b>#MAK000012</b><span class="st">已打包</span><span class="txt">等骑手取餐 · 12:20 下单 · 外卖 · ₱486.00</span><span class="go">查看订单 ›</span></div>`
+// 后台气泡的时间 + 勾 + 字
+const dmeta = (at, tk) => `<span class="meta">${at} ${tk === 'read' ? `<span class="tk">${I.ticks(13)}</span><span class="rd">已读</span>` : tk === 'sent' ? `<span class="tk ur">${I.tick(13)}</span><span class="ur">未读</span>` : ''}</span>`
+const dm = (text, at, o = {}) => `<div class="m ${o.me ? 'me' : ''} ${o.cls || ''}"><div class="bub">${text}${dmeta(at, o.tk)}${o.staff ? `<span class="staff">${o.staff}</span>` : ''}</div></div>`
+const seenLine = (t) => `<span class="seen"><span class="eye">${I.eye(13)}</span>${t}</span>`
+const quick = () => `<div class="quick"><span class="lb">${I.bolt(13)}快捷回复</span>${['您好，已经收到您的消息，马上为您处理。', '您的餐正在制作中，请稍等。', '骑手已经出发，很快送到。'].map(q => `<span class="q">${q}</span>`).join('')}<span class="mg">${I.gear(13)}管理</span></div>`
+const box = () => `<div class="box"><div class="pillbox"><span class="tool">${I.smile()}</span><span class="ph">输入消息，回车发送…</span><span class="tool">${I.clip()}</span></div><span class="send">${I.mic()}</span></div>`
+const desk = (inner, extra = '', navArgs = []) => `<div class="screenwrap"><div class="desk" style="position:relative">${nav(...navArgs)}<div class="main">${phead()}${inner}</div>${extra}</div></div>`
+
+// ================= 第 1 张：什么算读了 =================
+const s1Phone = () => `${storeBar()}${cstrip()}<div class="cmsgs top" style="padding-top:8px">
+  <span class="cday">昨天</span>
+  ${cm('昨天那单的发票能开吗？', '19:02', { me: true, tk: 'read' })}
+  ${cm('可以的，明天一起给您', '19:05')}
+  <div class="cm" style="align-self:flex-start"><div class="cphoto" ${bg('braised-pork-rice')}><span class="cmeta">19:06</span></div></div>
+  <span class="cday">今天</span>
+  ${cm('老板，卤肉饭可以少放点辣吗？', '18:20', { me: true, tk: 'read' })}
+  ${cm('可以的，已经给您备注少辣 🙂', '18:21')}
+  ${cm('谢谢！', '18:21', { me: true, tk: 'read' })}
+  ${cm('不客气～', '18:22')}
+  ${cm('大概几点能到？', '18:25', { me: true, tk: 'read' })}
+  ${cm('18:55 前送到', '18:26')}
+  <div class="seenbox" style="top:4px;bottom:4px"><b>屏幕上看到的</b></div>
+  <div class="jumps" style="bottom:14px"><span class="jbtn">${I.down(20)}<i>3</i></span></div>
+  </div>${cbox()}`
+const s1Desk = () => `<div class="screenwrap" style="width:690px"><div style="width:760px;height:720px;zoom:.908;display:flex;flex-direction:column;background:var(--chat)" class="chat">
+  <div class="chead">${ava(C.chen)}<div class="ttl"><b>陈小姐<small>尾号 4567</small></b><div class="l2"><span class="onl">在线</span><span>本店 8 单</span></div></div><span class="ibtn">${I.dots()}</span></div>
+  <div class="msgs" style="padding:12px 26px">
+  <span class="day">今天</span>
+  <div class="m"><div class="bub">老板，卤肉饭可以少放点辣吗？<span class="meta">18:20</span></div></div>
+  ${dm('可以的，已经给您备注少辣 🙂', '18:21', { me: true, tk: 'read', staff: '小林' })}
+  <div class="m"><div class="bub">谢谢！<span class="meta">18:21</span></div></div>
+  ${dm('不客气～', '18:22', { me: true, tk: 'read', staff: '小林' })}
+  <div class="m"><div class="bub">大概几点能到？<span class="meta">18:25</span></div></div>
+  ${dm('18:55 前送到', '18:26', { me: true, tk: 'read', staff: '小林' })}
+  <div class="rel" style="display:flex;flex-direction:column;gap:7px;align-items:flex-end">
+  ${dm('陈小姐，卤肉饭今天卖完了 😢', '18:30', { me: true, tk: 'sent', staff: '小林' })}
+  ${dm('换成鸡排饭可以吗？价格一样', '18:30', { me: true, tk: 'sent', staff: '小林' })}
+  ${dm('或者退卤肉饭的钱也可以', '18:31', { me: true, tk: 'sent', staff: '小林' })}
+  <div class="below" style="inset:-8px -12px -8px -300px"><b style="left:auto;right:12px;top:-11px">顾客还没看到：未读</b></div>
+  </div>
+  </div>${box()}</div></div>`
+const track = () => `<div class="track"><h3>“读到哪”记成一条消息的编号</h3>
+  <div class="lane"><div class="ttl">现在 <span class="tg gr">打开会话就整段算读</span></div>
+    <div class="ids">${['101', '102', '103', '104', '105', '106', '107', '108'].map(n => `<span class="rd">#${n}</span>`).join('')}</div>
+    <div class="ptr"><b style="left:94%">读到 #108</b></div>
+    <p>顾客开着聊天往上翻，店员发来 #106–#108，<em>马上全变 ✓✓</em>，其实一条都没看到。</p></div>
+  <div class="lane"><div class="ttl">以后 <span class="tg ok">真看到才算</span></div>
+    <div class="ids">${['101', '102', '103', '104', '105'].map(n => `<span class="rd">#${n}</span>`).join('')}${['106', '107', '108'].map(n => `<span class="un">#${n}</span>`).join('')}</div>
+    <div class="ptr"><b style="left:56%">读到 #105</b></div>
+    <p>只算到屏幕上露出来的 <strong>#105</strong>；#106–#108 还是 ✓“未读”，顾客那边右下角“↓ 3”。他滑下去看到了，才变 ✓✓。</p></div>
+  <div class="lane"><div class="ttl">三条都满足才算读</div>
+    <p>① 页面在前台（标签页没切走、手机没锁屏、电脑消息小窗没收起）<br>② 电脑上窗口在最前面（鼠标移进来或点一下）<br>③ 那条消息露出一半以上</p>
+    <p>每秒最多报一次“看到的最下面那条”；只往前走不往回退。<br>平台查看、只读页、消息助手、后厨屏<em style="color:#4b5563;font-weight:400">都不算读</em>。</p></div></div>`
+const s1 = () => board('什么算“读了”：真看到那条才算（像 Telegram）', '现在一打开会话就整段算读。以后页面把“看到的最下面那一条”报给服务器，读到哪以前的算读，后面的照旧未读：顾客往上翻着看旧消息时，店员新发的 3 条不会变成已读。',
+  `<div class="frames" style="align-items:center">${cphone(s1Phone(), '<b>顾客手机</b>：往上翻找昨天的发票（绿框是屏幕上看到的）。店员刚发的 3 条在下面没看到，右下角“↓ 3”')}
+  ${track()}
+  <div class="colc">${s1Desk()}<div class="cap"><b>商家电脑</b>：看到的那几条是 ✓✓ 金色“已读”，下面 3 条是 ✓ 灰色“未读”（红框）。店里谁看过顾客的消息另有一行“小林 看过”（效果图 03）</div></div></div>`, 'wide')
+
+// ================= 第 2 张：已读时间 =================
+const s2a = () => `${storeBar()}${cstrip()}<div class="cmsgs">
+  <span class="cday">今天</span>
+  ${cm('老板，卤肉饭可以少放点辣吗？', '18:20', { me: true, tk: 'read' })}
+  ${cm('可以的，已经给您备注少辣 🙂', '18:21')}
+  ${cm('地址改一下：Trump Tower 4001，到楼下打我电话', '18:30', { me: true, tk: 'read' })}
+  ${cm('好的，已经改好了', '18:33')}
+  </div>${cbox()}
+  <div class="lpmask"></div>
+  <div class="lpwrap" style="top:250px">
+    <div class="reacts"><span>👍</span><span>❤️</span><span>😂</span><span>😮</span><span>🙏</span><span>＋</span></div>
+    ${cm('地址改一下：Trump Tower 4001，到楼下打我电话', '18:30', { me: true, tk: 'read', style: 'max-width:86%' })}
+    <div class="lpmenu"><div class="rcpt"><b><span class="tk">${I.ticks(13)}</span>已读 今天 18:32</b><small>发出 今天 18:30</small></div>
+      <div class="it">回复<i>↩</i></div><div class="it">复制<i>⧉</i></div><div class="it">翻译<i>文</i></div><div class="it bad">撤回<i>↶</i></div></div>
+  </div>`
+const s2b = () => `${storeBar()}${cstrip()}<div class="cmsgs">
+  <span class="cday">今天</span>
+  ${cm('可以的，已经给您备注少辣 🙂', '18:21')}
+  ${cm('谢谢！', '18:21', { me: true, tk: 'read' })}
+  ${cm('能不能再加一份盐酥鸡？', '18:35', { me: true, tk: 'sent' })}
+  </div>${cbox()}
+  <div class="lpmask"></div>
+  <div class="lpwrap" style="top:380px">
+    <div class="reacts"><span>👍</span><span>❤️</span><span>😂</span><span>😮</span><span>🙏</span><span>＋</span></div>
+    ${cm('能不能再加一份盐酥鸡？', '18:35', { me: true, tk: 'sent' })}
+    <div class="lpmenu"><div class="rcpt"><b class="no"><span class="tk" style="color:#8a7a6c">${I.tick(13)}</span>已发出 18:35</b><small>店里还没看</small></div>
+      <div class="it">回复<i>↩</i></div><div class="it">复制<i>⧉</i></div><div class="it bad">撤回<i>↶</i></div></div>
+  </div>`
+const dealBar = () => `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span><span class="av" style="background:#b5532a;width:36px;height:36px">L</span><span class="ctitle"><b>Lina · 九成新电饭煲</b><small>闲置买卖</small></span><span class="ic">${I.dots(20)}</span></div>
+  <div class="cstrip"><span class="th" style="width:30px;height:30px;border-radius:6px;background:#e8dccb"></span>₱1,200 · 在售<span class="go">查看 ›</span></div>`
+const s2c = () => `${dealBar()}<div class="cmsgs">
+  <span class="cday">今天</span>
+  ${cm('你好，电饭煲还在吗？', '17:50', { me: true, tk: 'read' })}
+  ${cm('在的，明天下午可以在 Greenbelt 见面', '17:58')}
+  ${cm('好，明天 3 点 Greenbelt 1 门口', '18:02', { me: true, tk: 'read' })}
+  </div>${cbox()}
+  <div class="lpmask"></div>
+  <div class="lpwrap" style="top:410px">
+    ${cm('好，明天 3 点 Greenbelt 1 门口', '18:02', { me: true, tk: 'read' })}
+    <div class="lpmenu"><div class="rcpt"><b><span class="tk">${I.ticks(13)}</span>已读</b><small>对方没有公开已读时间</small></div>
+      <div class="it">回复<i>↩</i></div><div class="it">复制<i>⧉</i></div><div class="it bad">撤回<i>↶</i></div></div>
+  </div>`
+const s2 = () => board('已读时间：长按自己的消息看几点读的', '菜单最上面一行灰字。读了写“已读 今天 18:32”，没读写“已发出 18:35 · 店里还没看”。顾客在消息设置里关了“显示我的在线状态和已读时间”，别人只看到“已读”不看到几点，他自己也看不到其他顾客的（对等，Telegram 的规则）；店铺、骑手、平台的照样看得到。电脑上鼠标停在 ✓✓ 上也显示这句。',
+  `<div class="phones">${cphone(s2a(), '<b>① 读了</b>：“已读 今天 18:32”，下面一行是发出时间。时间跟消息一起保留，不像 Telegram 只留 7 天（Q2）')}
+  ${cphone(s2b(), '<b>② 还没读</b>：一个勾，“已发出 18:35 · 店里还没看”。店铺那边是“店里”，骑手会话是“骑手”')}
+  ${cphone(s2c(), '<b>③ 对方隐藏了</b>：闲置买卖的对方 Lina 关了在线状态，只看到“已读”。顾客看店铺、骑手、客服的不受影响')}</div>`)
+
+// ================= 第 3 张：商家客户消息 =================
+const s3Chat = () => `<div class="chat rel">${chead()}${ostrip()}<div class="msgs">
+  <span class="day">今天</span>
+  <div class="m"><div class="bub">你好，我刚下的单大概多久能到？<span class="meta">12:31</span></div></div>
+  ${dm('您好！订单已经打包好，正在等骑手取餐，预计 12:55 前送到。', '12:32', { me: true, tk: 'read', staff: '小林' })}
+  <div class="m"><div class="bub">地址能改一下吗？送到 Trump Tower 4001，到楼下打我电话<span class="meta">12:33</span></div></div>
+  ${seenLine('小林 看过 12:35')}
+  <div class="rel" style="align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end">
+  ${dm('好的陈小姐，已经帮您改好地址，骑手到楼下会打电话给您～', '12:36', { me: true, tk: 'read', staff: '小林' })}
+  <span class="tip" style="right:2px;top:-44px">陈小姐 已读 今天 12:36</span></div>
+  ${dm('骑手 Jun 已经出发了', '12:41', { me: true, tk: 'sent', staff: '阿May' })}
+  </div>${quick()}${box()}</div>`
+const s3Info = () => `<div class="info">
+  <div class="ccard"><div class="top">${ava(C.chen)}<div><b>陈小姐</b><small>+63 917 ••• 4567</small><br><span class="onl">在线</span></div></div>
+    <div class="stats" style="grid-template-columns:1fr 1fr"><div><b>8</b><span>本店订单</span></div><div><b>1</b><span>进行中</span></div></div></div>
+  <div class="sec"><h4>这个会话谁看过<small>只有店里看得到</small></h4><div class="hist">
+    <div><span class="d">12:40</span><span class="t">阿May 打开过</span></div>
+    <div><span class="d">12:35</span><span class="t">小林 看到“地址能改一下吗”</span></div>
+    <div><span class="d">12:31</span><span class="t">小林 看到“大概多久能到”</span></div></div></div>
+  <div class="sec"><h4>顾客读到哪</h4><div class="ocard"><span>已读到 12:36 你们发的“已经帮您改好地址”</span><span style="color:var(--muted)">12:41 阿May 那条还没看</span></div></div>
+  </div>`
+const s3Menu = () => `<div class="menu" style="left:279px;top:452px;zoom:1.28"><span class="hl">标为未读</span><span>不用回</span><span>置顶</span><span class="bad">拉黑</span></div>`
+const s3 = () => board('商家电脑：客户消息', '店员的勾后面直接写“已读 / 未读”；顾客发的消息下面记“小林 看过 12:35”（顾客那边只看到店铺已读）；列表一行的“你：”前面带勾；看过没回的挑出来叫“已读未回”；同事可以把会话标为未读提醒别人回来处理。',
+  `<div class="frames"><div class="rel">${desk(`<div class="panel">${list('chen')}${s3Chat()}${s3Info()}</div>`, s3Menu())}
+    ${mk(1, 819, 42)}${mk(2, 909, 42)}${mk(3, 190, 145)}${mk(4, 190, 271)}${mk(5, 190, 342)}${mk(6, 460, 507)}${mk(7, 1000, 548)}${mk(8, 1000, 604)}${mk(9, 1214, 192)}</div>
+  ${legend([
+    [1, '全部标为已读', '页头“2 条未读”旁边。先确认“把 2 个会话都标为已读？顾客那边会显示已读”。只有店主、经理能用。'],
+    [2, '已读未回', '顾客最后一句店员看过、3 分钟没人回（消息助手回的不算），营业时间里才计时。点了只看这些；列表上方标签也能切。'],
+    [3, '列表行带勾', '最后一条是店里发的，“你：”前面金色 ✓✓（顾客读了）或灰色 ✓（还没读）。'],
+    [4, '已读未回 6 分钟', '琥珀色标签，后面是谁看过的。“不用回”点了就收起，顾客再发消息才会再算。顾客最后只发了表情、回应不算。'],
+    [5, '标为未读', '右键或“⋯”。这一行出红点、左边菜单数字加 1，全店都看得到“小林 12:40 标为未读”，谁打开就清掉。顾客那边不变。'],
+    [6, '小林 看过 12:35', '顾客消息下面的小灰字：店里哪位、几点看的。顾客永远只看到“已读”，看不到是谁。'],
+    [7, '勾后面写字', '店员发的：✓✓ 金色“已读”、✓ 灰色“未读”。鼠标停在上面：“陈小姐 已读 今天 12:36”（顾客关了已读时间就只写“已读”）。'],
+    [8, '没读的那条', '阿May 12:41 发的，顾客还没看到。'],
+    [9, '右栏', '这个会话谁看过、顾客读到哪。只在店里显示。'],
+  ], 400)}</div>`)
+
+// ================= 第 4 张：粉丝群 =================
+const gMember = (u, name, text, at, extra = '') => `<div class="gm"><span class="av" style="background:${u}">${name[0]}</span><div><span class="nm">${name}</span><span class="bb">${text}<span class="cmeta" style="float:right;margin:6px 0 -3px 8px">${at}</span></span>${extra}</div></div>`
+const s4Phone = () => `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span><span class="bav" style="position:relative">马<i class="g">群</i></span><span class="ctitle"><b>马卡蒂小馆粉丝福利群</b><small>128 人 · 下过单的顾客可以说话</small></span><span class="ic">${I.dots(20)}</span></div>
+  <div class="gnotice"><b>📢 公告</b><span>周五新品试吃，群友先尝；接龙报名送小菜一份</span></div>
+  <div class="gchat" style="gap:8px">
+  <span class="gday">今天</span>
+  <div class="gm"><span class="bav" style="width:36px;height:36px;font-size:14px">马</span><div><span class="nm">马卡蒂小馆 · 小林<span class="mbadge">商家</span></span><span class="bb">大家中午好～今天卤肉饭加量不加价！</span></div></div>
+  ${gMember('#7a4a8c', 'Maria 爱吃辣', '周五试吃几点开始呀？', '12:10')}
+  <div class="cm me"><div class="cb">我也想去！可以带朋友吗？<span class="cmeta">12:14${tkSvg('read')}</span></div></div>
+  ${gMember('#2f6b4f', '阿杰', '+1', '12:15')}
+  <div class="cm me"><div class="cb">另外问一下，周五有素食吗？<span class="cmeta">12:21${tkSvg('sent')}</span></div></div>
+  </div>
+  <div class="gbox"><span class="ic">${I.smile(22)}</span><span class="in">说点什么…</span><span class="ic">${I.plus(22)}</span></div>
+  <div class="lpmask"></div>
+  <div class="lpwrap" style="top:395px">
+    <div class="cm me"><div class="cb">我也想去！可以带朋友吗？<span class="cmeta">12:14${tkSvg('read')}</span></div></div>
+    <div class="lpmenu"><div class="rcpt"><b><span class="tk">${I.ticks(13)}</span>店员已看过</b><small>群里谁看过不显示</small></div>
+      <div class="it">回复<i>↩</i></div><div class="it">复制<i>⧉</i></div><div class="it bad">撤回<i>↶</i></div></div></div>`
+const GROUPS = [['马卡蒂小馆粉丝福利群', '128 人', '12:21', 1, true], ['马卡蒂小馆 BGC 群', '86 人', '11:02', 0], ['周五试吃接龙群', '42 人', '昨天', 0]]
+const s4Desk = () => `<div class="screenwrap"><div class="desk" style="position:relative;width:1300px;height:860px">${nav('客户群')}<div class="main">
+  <div class="phead"><h1>客户群</h1><span class="sub">${I.info(13)}群里的消息全店共用，店员发言带“商家”标识</span><span class="sp"></span><span class="pill red"><i class="d"></i>1 条未读</span><span class="pill amber"><i class="d"></i>1 个已读未回</span></div>
+  <div class="panel two"><div class="list"><div class="search">${I.search()}搜索群名</div>${tabs([['全部'], ['未读', '1'], ['已读未回', '1', 'am'], ['@我']])}
+    <div class="rows">${GROUPS.map(([n, c, t, u, on]) => `<div class="crow ${on ? 'on' : ''} ${u ? 'unread' : ''}"><span class="bav" style="width:44px;height:44px;border-radius:12px;font-size:17px">马</span><div style="min-width:0"><div class="cr1"><span class="nm">${n}<small>${c}</small></span><time>${t}</time></div><div class="cr2"><span class="last">${on ? '你：另外问一下，周五有素食吗？' : '阿杰：+1'}</span>${u ? '<span class="badge">1</span>' : ''}</div></div></div>`).join('')}</div></div>
+  <div class="chat rel"><div class="chead"><span class="bav" style="width:40px;height:40px;border-radius:11px">马</span><div class="ttl"><b>马卡蒂小馆粉丝福利群<small>128 人</small></b><div class="l2"><span>今天 23 条消息</span><span>3 个福利进行中</span></div></div><span class="ibtn">${I.dots()}</span></div>
+  <div class="msgs">
+    <span class="day">今天</span>
+    <div class="mwrap">${dm('大家中午好～今天卤肉饭加量不加价！', '11:30', { me: true, staff: '小林' })}<span class="views">${I.eye(13)}<b>86</b>/128 已读</span></div>
+    <div class="mwrap rel"><div class="m me"><div class="card2"><span class="k">🎁 限时抢券 · 群专享</span><b>满 ₱300 减 ₱40</b><small>今天 12:00 开抢 · 共 50 张</small></div></div><span class="views">${I.eye(13)}<b>64</b>/128 已读</span>
+      <span class="tip up" style="right:0;top:118px;white-space:normal;width:330px">发这条时在群里的 128 位群友，64 位看过；<br>后来进群、已经退群的不算。顾客那边不显示人数。</span></div>
+    <div class="gmsg" style="margin-top:46px">${ava({ name: 'Maria', color: '#7a4a8c' })}<div><div class="nm2">Maria 爱吃辣</div><div class="bub">周五试吃几点开始呀？<span class="meta">12:10</span></div></div></div>
+    <div class="gmsg"><span class="ava" style="background:#3b5b8c">我</span><div><div class="nm2">陈小姐（尾号 4567）</div><div class="bub">我也想去！可以带朋友吗？<span class="meta">12:14</span></div></div></div>
+    ${seenLine('阿May 看过 12:16')}
+    <div class="gmsg"><span class="ava" style="background:#3b5b8c">我</span><div><div class="nm2">陈小姐（尾号 4567）</div><div class="bub">另外问一下，周五有素食吗？<span class="meta">12:21</span></div></div></div>
+  </div>${box()}</div></div></div></div></div>`
+const s4 = () => board('粉丝群：顾客的消息“店员看过”，店铺的消息看几人读了', '顾客自己发的消息：✓ 已发出，店员看过变 ✓✓，长按写“店员已看过”。店铺发的话、福利卡：商家后台每条下面“86/128 已读”，像 Telegram 频道的浏览数；顾客那边不显示人数，也不给“谁读了”的名单（Q8、Q9）。',
+  `<div class="frames" style="align-items:flex-start">${cphone(s4Phone(), '<b>顾客手机</b>：12:14 那条店员看过了（✓✓），12:21 那条还没看（✓）。长按写“店员已看过”，不写几点、不写是谁')}
+  <div class="colc">${s4Desk()}<div class="cap" style="max-width:900px"><b>商家电脑“客户群”</b>：店铺发的每条带“👁 86/128 已读”，鼠标停上去看算法；群友的消息下面也记“阿May 看过 12:16”；列表有“已读未回”（只看 @店铺 和回复店员的）</div></div></div>`)
+
+// ================= 第 5 张：语音听过没、新回应 =================
+const riderPhone = () => `<div class="colc"><div class="phone"><div class="screen">
+  <div class="sbar"><span>18:41</span><span>${I.wifi()}</span></div>
+  <div class="wbar"><span class="back">${I.back()}</span><span class="ava" style="width:36px;height:36px;background:#b5532a;font-size:15px">陈</span><div class="t"><b>陈小姐 · #MAK000012</b><small>顾客 · 5 分钟前在线</small></div><span class="ibtn">${I.phone(18)}</span></div>
+  <div class="wstrip">配送中 · Trump Tower 4001 · 预计 18:45</div>
+  <div class="msgs" style="background:var(--chat)">
+    <span class="day">今天</span>
+    <div class="m"><div class="bub">到楼下打我电话<span class="meta">18:20</span></div></div>
+    <div class="m me"><div class="bub"><span class="vb" style="color:#fff6e3"><span class="pl">${I.play(13)}</span>${wave(20, 2)}<span class="len">0:05</span></span><span class="meta">18:36 <span class="tk">${I.ticks(13)}</span><span class="rd">已听</span></span></div></div>
+    <div class="m me"><div class="bub"><span class="vb" style="color:#fff6e3"><span class="pl">${I.play(13)}</span>${wave(20, 5)}<span class="len">0:06</span><span class="vdot grey"></span></span><span class="meta">18:40 <span class="tk">${I.ticks(13)}</span><span class="rd">已读</span> · <span class="ur">没听</span></span></div></div>
+  </div>
+  <div class="box"><div class="pillbox"><span class="tool">${I.smile()}</span><span class="ph">说点什么…</span></div><span class="send">${I.mic()}</span></div>
+  <span class="homebar"></span></div></div><div class="cap"><b>① 骑手（员工工作台）</b>：18:36 那条顾客听过了；18:40 “我到楼下了”顾客打开会话看到了（已读），但<b>还没听</b>，气泡上有个灰点。骑手一看就知道该直接打电话</div></div>`
+const s5b = () => `${sbarC()}<div class="cbar qibao"><span class="ic">${I.back()}</span><span class="av" style="background:#2f6b4f;width:36px;height:36px">J</span><span class="ctitle"><b>骑手 Jun</b><small>配送中 · 预计 18:45 送达</small></span><span class="ic">${I.phone(19)}</span></div>
+  <div class="cmsgs">
+  <span class="cday">今天</span>
+  ${cm('到楼下打我电话', '18:20', { me: true, tk: 'read' })}
+  ${voice('0:05', '18:36', { seed: 2 })}
+  ${voice('0:06', '18:40', { seed: 5, dot: true })}
+  </div>${cbox()}`
+const s5c = () => `${storeBar()}${cstrip()}<div class="cmsgs">
+  <span class="cday">今天</span>
+  ${cm('老板，卤肉饭可以少放点辣吗？', '18:20', { me: true, tk: 'read', cls: 'react', react: '👍 1' })}
+  ${cm('可以的，已经给您备注少辣 🙂', '18:21')}
+  ${cm('谢谢！', '18:21', { me: true, tk: 'read' })}
+  ${cm('今天有优惠吗？', '18:24', { me: true, tk: 'read', cls: 'react', react: '❤️ 1' })}
+  ${cm('有的，满 ₱300 减 ₱40', '18:26')}
+  ${cm('那我再加一份盐酥鸡', '18:27', { me: true, tk: 'read' })}
+  ${cm('好嘞', '18:28')}
+  <div class="jumps"><span class="jbtn heart">❤️<i>2</i></span><span class="jbtn">${I.down(20)}</span></div>
+  </div>${cbox()}`
+const s5 = () => board('语音“听过没”告诉发的人；有人回应了我的消息时的跳转按钮', '语音放过一次就告诉服务器：所有设备的红点一起消失，发的人那边的灰点也消失（Telegram 的 readMessageContents）。别人对我的消息点了回应、我还没看到时，右下角“↓”上面多一个 ❤ 按钮，点一下跳到那条；不算红色未读、不推送。',
+  `<div class="phones">${riderPhone()}
+  ${cphone(s5b(), '<b>② 顾客</b>：骑手的两条语音，18:40 那条还有红点。在手机上听了，电脑上的红点也跟着消失（现在只记在本机）')}
+  ${cphone(s5c(), '<b>③ 新回应</b>：店员对我两条消息点了 👍、❤，我在上面翻着没看到，右下角 ❤ 2。点一下跳到第一条，再点跳第二条（Q12）')}</div>`)
+
+// ================= 第 6 张：顾客收件箱 =================
+const IROWS = [
+  ['马卡蒂小馆', '马', '', '18:31', '老板，卤肉饭今天卖完了，换成鸡排饭可以吗？', 3, true],
+  ['骑手 Jun · #MAK000012', 'J', '#2f6b4f', '18:40', '[语音 0:06]', 1, false],
+  ['马卡蒂小馆粉丝福利群', '群', '', '12:21', 'Maria 爱吃辣：周五试吃几点开始呀？', 12, true, 'g'],
+  ['Lina · 九成新电饭煲', 'L', '#b5532a', '17:58', '在的，明天下午可以在 Greenbelt 见面', 0, false, '', 'mark'],
+  ['河马点餐客服<span class="obadge">✓ 官方</span>', '河', '#d9480f', '昨天', '您的退款已经退回原支付方式', 1, false],
+]
+const irow = ([n, a, c, t, last, num, sq, g, mark]) => `<div class="irow ${num || mark ? 'un' : ''}"><span class="iav ${!c ? 'sq' : ''}" ${c ? `style="background:${c}"` : ''}>${a}</span><div style="min-width:0"><div class="i1"><b>${n}</b><time>${t}</time></div><div class="i2"><span>${last}</span>${num ? `<span class="n ${g ? 'g' : ''}">${num}</span>` : mark ? '<span class="mk2"></span>' : ''}</div></div></div>`
+const inbox = (o = {}) => `${sbarC()}<div class="ibar qibao"><div class="r1"><b>消息</b>${I.dots(20)}</div><div class="srch">${I.search(15)}搜索会话</div></div>
+  <div class="ichips"><span>全部</span><span class="on">未读 <i>5</i></span><span>订单</span><span>粉丝群</span><span>闲置和招聘</span></div>
+  <div class="readall">5 个会话有没读的消息<b>${I.check(14)}全部标为已读</b></div>
+  <div class="irows">${IROWS.map(irow).join('')}</div>
+  <div class="tabbar"><span>${I.home()}首页</span><span>${I.globe()}广场</span><span class="on">${I.chat()}消息<i>5</i></span><span>${I.list()}订单</span><span>${I.user()}我的</span></div>
+  ${o.confirm ? `<div class="lpmask"></div><div class="confirm"><b>把 5 个会话都标为已读？</b><p>店铺、骑手、客服、闲置的对方会看到“已读”。<br>粉丝群和通知一起清掉。</p><div class="bt"><span>取消</span><span class="pri">全部已读</span></div></div>` : ''}`
+const settings = () => `${sbarC()}<div class="mepage"><div class="mehead qibao"><span>${I.back()}</span><b>消息设置</b></div>
+  <div class="mecard"><h6>提醒</h6><div class="set2">开启提醒<span class="r">已开 ›</span></div><div class="set2"><div>通知显示消息内容</div><span class="sw"></span></div></div>
+  <div class="mecard hl"><h6>聊天</h6>
+    <div class="set2"><div>显示我的在线状态和已读时间<span class="newtag">改名</span><small>关掉以后：店铺、骑手、闲置和招聘的对方看不到你在不在线，看你读了只显示“已读”，不显示几点。你也看不到其他顾客的在线状态和已读时间。店铺、骑手、客服的照样看得到。<br>“已读”两个勾不能关：店里要知道你看到了没有。</small></div><span class="sw"></span></div>
+    <div class="set2"><div>回车发送</div><span class="sw"></span></div></div>
+  <div class="mecard"><h6>本机存储</h6><div class="set2">已用 18 MB<span class="r">清除 ›</span></div></div></div>`
+const s6 = () => board('顾客：全部标为已读、标为未读、一台设备读了别的设备跟着变', '收件箱筛“未读”时上面多一行“全部标为已读”，先确认。左滑或长按一行“标为未读”（已有）：没有数字的红点。在电脑上读了，手机上的数字、底部红点、主屏幕角标马上变，手机开着页面时已经弹出的推送也收起。',
+  `<div class="phones">${cphone(inbox(), '<b>① 未读筛选</b>：上面一行“全部标为已读”。粉丝群是灰色数字（普通消息），Lina 那行是自己“标为未读”的红点。未读数规则不变，只是按“读到哪”重算')}
+  ${cphone(inbox({ confirm: true }), '<b>② 先确认</b>：说清楚对方会看到“已读”。电脑版消息小窗里同样有')}
+  ${cphone(settings(), '<b>③ 消息设置</b>：原来的“显示我的在线状态”改名，一个开关管在线和已读时间（Q3）；写明两个勾不能关（Q4）')}</div>`)
+
+// ================= 第 7 张：平台所有会话 =================
+const anav = () => `<div class="nav" style="background:#1f2a37"><div class="store">河马点餐 · 平台</div><div class="who"><i style="background:#334155">管理员</i>admin</div>
+  ${['总览', '商户和门店', '订单', '顾客服务'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}
+  <a>消息<span class="cv" style="transform:rotate(180deg)">${I.chev()}</span></a>
+  ${['平台客服', '所有会话', '举报处理', '骑手会话'].map(t => `<a class="sub ${t === '所有会话' ? 'on' : ''}" style="${t === '所有会话' ? 'background:#273445' : ''}">${t}</a>`).join('')}
+  ${['社区', '财务', '系统'].map(t => `<a>${t}<span class="cv">${I.chev()}</span></a>`).join('')}</div>`
+const pline = (t, c = '#6b7280') => `<span class="seen" style="color:${c};margin-top:-3px">${t}</span>`
+const s7Chat = () => `<div class="chat rel"><div class="chead"><span class="bav" style="width:40px;height:40px;border-radius:11px">马</span><div class="ttl"><b>马卡蒂小馆 ↔ 陈小姐<small>尾号 4567</small></b><div class="l2"><span>店铺聊天</span><span>有 1 条投诉</span><span>只读，平台看了不算已读</span></div></div><span class="ibtn">${I.dots()}</span></div>
+  <div class="msgs" style="gap:5px">
+  <span class="day">今天</span>
+  <div class="m"><div class="bub">老板，卤肉饭不要辣，我对辣椒过敏<span class="meta">18:30</span></div></div>
+  ${pline('顾客 18:30 发 · <b style="color:#1f7a46">店铺 小林 18:31 看过</b>')}
+  <div class="m"><div class="bub">麻烦一定备注一下<span class="meta">18:30</span></div></div>
+  ${pline('店铺 小林 18:31 看过')}
+  ${dm('好的，已经备注不要辣', '18:40', { me: true, tk: 'read', staff: '小林' })}
+  <span class="seen" style="align-self:flex-end;color:#6b7280;margin-top:-3px">店铺 小林 18:40 发 · 顾客 18:41 已读</span>
+  <span class="sys">订单 #MAK000012 18:45 已出餐 · 19:10 送达</span>
+  <div class="m"><div class="bub">送来的还是辣的！我 18:30 就说了<span class="meta">19:20</span></div></div>
+  ${pline('顾客 19:20 发 · <b style="color:#b42318">店铺还没看（40 分钟）</b>')}
+  </div></div>`
+const s7Info = () => `<div class="info">
+  <div class="ccard"><b style="font-size:15px">投诉 #T-2291</b><span style="font-size:13px;color:var(--muted)">顾客说备注了不要辣，送来是辣的</span>
+    <div class="stats" style="grid-template-columns:1fr 1fr"><div><b>18:31</b><span>店铺看到备注</span></div><div><b>9 分钟</b><span>看到后多久回</span></div></div></div>
+  <div class="sec"><h4>双方读到哪</h4><div class="hist">
+    <div><span class="d">顾客</span><span class="t">读到 18:40 店铺“已经备注不要辣”</span></div>
+    <div><span class="d">店铺</span><span class="t">读到 18:30“麻烦一定备注”（小林）</span></div>
+    <div><span class="d">店铺</span><span class="t" style="color:#b42318">19:20 那条还没看</span></div></div></div>
+  <div class="sec"><h4>说明</h4><div class="ocard" style="font-size:12.5px;color:#4b5563">平台看到的已读时间不受顾客隐私开关影响（处理投诉要用）；平台打开会话不会把它读掉。</div></div></div>`
+const s7 = () => board('平台“所有会话”：每条消息谁读了、几点读的', '处理投诉时一眼看清：顾客几点说的、店里哪位几点看到、看到后多久回、顾客几点读到回复。平台看到的不受顾客隐私开关影响，平台打开会话也不算读（Q13）。平台客服台和商家一样：勾后面写字、记哪位管理员看过、标为未读、全部标为已读、已读未回。',
+  `<div class="frames"><div class="screenwrap"><div class="desk" style="position:relative;width:1500px;height:900px">${anav()}<div class="main">
+    <div class="phead"><h1>所有会话</h1><span class="sub">${I.info(13)}只读：平台看会话不会把它读掉，查看会留痕</span></div>
+    <div class="panel"><div class="list"><div class="search">${I.search()}店名、顾客尾号、订单号</div>${tabs([['全部'], ['有举报', '1'], ['店铺聊天'], ['骑手'], ['闲置招聘']])}
+      <div class="rows">${[['马卡蒂小馆 ↔ 陈小姐', '19:20', '送来的还是辣的！我 18:30 就说了', true], ['一品湘 ↔ 尾号 3321', '19:02', '好的，明天见'], ['骑手 Jun ↔ 尾号 9171', '18:58', '[语音 0:04]'], ['Lina ↔ 尾号 2290', '18:30', '明天 3 点 Greenbelt 1 门口']].map(([n, t, l, on]) => `<div class="crow ${on ? 'on' : ''}"><span class="ava" style="background:${on ? '#b5532a' : '#7b8794'}">${n[0]}</span><div style="min-width:0"><div class="cr1"><span class="nm">${n}</span><time>${t}</time></div><div class="cr2"><span class="last">${l}</span></div>${on ? '<div class="cr3"><span class="chip need">举报 1</span><span class="chip unans">店铺 40 分钟没看</span></div>' : ''}</div></div>`).join('')}</div></div>
+      ${s7Chat()}${s7Info()}</div></div></div></div></div>`)
+
+// ================= 第 8 张：流程 =================
+const s8 = () => board('一张图看懂：从“看到”到“✓✓”（给开发看）', '四种会话统一成一个“读到哪”的编号（粉丝群照旧用序号），每次往前走记一行“谁、几点、读到哪”，再用现有的实时通道告诉对方和自己的其他设备。',
+  `<div class="flow">
+  <div class="fbox"><h4>① 页面：看到了哪条</h4><ul><li>页面在前台（<code>visibilityState</code>）</li><li>电脑窗口在最前面（有焦点）</li><li>气泡露出一半以上（<code>IntersectionObserver</code>）</li></ul><p>每秒最多报一次<b>看到的最下面那条</b>：<code>POST …/read {to: 105}</code><br>粉丝群照旧最多 10 秒一次。<br>新文件 <code>web/src/im/seen.ts</code>，七个聊天页共用。</p></div>
+  <div class="arrow">→</div>
+  <div class="fbox g"><h4>② 服务器：只进不退</h4><ul><li><code>read_id = max(旧的, min(105, 最后一条))</code></li><li>写一行 <code>im_reads</code>：会话、哪一边、读到 105、几点、<b>哪位员工</b></li><li>未读数重算：对方在 105 之后、没撤回的有几条</li><li>店铺聊天和客服的 <code>*_read_at</code> 换成 <code>*_read_id</code>（没上线，直接换）</li></ul><p>不算读：平台查看、只读页、消息助手、后厨屏。</p></div>
+  <div class="arrow">→</div>
+  <div class="outs">
+    <div class="fbox b"><h4>③ 对方的页面（SSE <code>chat</code> 事件，r = 105）</h4><p>✓ 变 ✓✓，后台写“已读”。长按时取 <code>GET …/messages/:id/receipt</code>：几点、谁（按隐私开关过滤，平台不过滤）。</p></div>
+    <div class="fbox a"><h4>④ 自己的其他设备、店里其他屏幕（新：同一事件也发给自己这边）</h4><p>收件箱数字、底部红点、主屏幕角标马上变；<code>getNotifications({tag})</code> 收起这个会话已弹出的推送；店里显示“小林 看过”、已读未回现算。</p></div>
+    <div class="fbox q"><h4>⑤ 提醒照旧</h4><p>20 秒后还没读才推送、3 分钟短信兜底（<code>chat_alerts.go</code>），只是“没读”更准了：开着会话往上翻、没看到的，照样会提醒。</p></div>
+  </div></div>
+  <div class="flownote">
+    <div class="fbox q"><h4>新表和新列</h4><p><code>im_reads(kind, thread_id, side, to_id, at, by)</code>，跟着消息一起清理；粉丝群只记店铺这边。<br>语音：<code>heard_at / heard_by</code>。标为未读：<code>store_marked_at / by</code> 等。已读未回不存，现算；“不用回”记 <code>store_skip_id</code>。</p></div>
+    <div class="fbox q"><h4>粉丝群几人读了（只给店铺）</h4><p>群友 <code>read_seq</code> ≥ 这条的序号，进群早于这条、现在还在群里 → 数一下。群友端本来就 10 秒报一次，所以不加写入。</p></div>
+  </div>`)
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [s1, s2, s3, s4, s5, s6, s7, s8][s - 1]()
+</script>
+</body>
+</html>
