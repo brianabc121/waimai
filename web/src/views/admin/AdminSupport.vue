@@ -6,9 +6,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { orderNoText } from '../../orderNo'
 import { extend, money, t } from '../../i18n'
 import { session } from '../../session'
-import { adminSupport, adminSupportChat, adminSupportMark, adminSupportRead, adminSupportReadAll, adminSupportResolve, connect, day, describeChat, lastTick, listen, type ReadMark, type SupportDetail, type SupportRow } from '../../chat'
+import { adminSupport, adminSupportChat, adminSupportMark, adminSupportRead, adminSupportReadAll, adminSupportReads, adminSupportResolve, adminSupportSkip, connect, day, describeChat, lastTick, listen,
+  type DeskReads as DeskReadsData, type DeskSeen, type ReadMark, type SupportDetail, type SupportRow } from '../../chat'
 import RowTick from '../im/RowTick.vue'
-import { when } from '../../im/receipt'
+import DeskReads from '../im/DeskReads.vue'
+import { waitingText, when } from '../../im/receipt'
 import ChatPane from '../chat/ChatPane.vue'
 import { cardLine } from '../../cards'
 import { stickerLine } from '../../stickers'
@@ -41,12 +43,14 @@ extend({
   'as.muted': ['已被禁止给商家发消息', 'Cannot message stores (muted)'], 'as.store_off': ['这家店的聊天已关闭', 'This store\'s chat is closed'],
   'as.merchant': ['商户：{n}', 'Merchant: {n}'], 'as.to_merchant': ['查看商户 ›', 'Open merchant ›'], 'as.to_store': ['打开店铺页 ›', 'Open store page ›'],
   'as.need': ['待处理需求', 'Requests'], 'as.bot': ['助手接待中', 'With assistant'],
+  'as.waiting_hint': ['对方最后一句有管理员看过、3 分钟没人回', 'An administrator saw their last message and nobody replied for 3 minutes'],
+  'as.reads_ours': ['只有平台看得到', 'Only the platform sees this'], 'as.peer_title': ['对方读到哪', 'How far they read'],
 })
 
 const SIZE = 30
 const route = useRoute(), router = useRouter()
-const ask = reactive({ q: '', who: '', unread: false, open: false, need: false, bot: false, page: 1 })
-const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } | null>(null)
+const ask = reactive({ q: '', who: '', unread: false, open: false, need: false, bot: false, waiting: false, page: 1 })
+const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number; waiting?: number } | null>(null)
 const error = ref(''), loaded = ref<SupportDetail | null>(null)
 const party = computed(() => /^[cbs]_\d+$/.test(String(route.query.party ?? '')) ? String(route.query.party) : '')
 // What is on screen is the conversation picked in the list, or nothing: a
@@ -61,12 +65,12 @@ async function load() {
     list.value = r.list
     // keep the "read" mark of the open conversation current
     const row = r.list.chats.find(c => c.party === party.value)
-    if (row && loaded.value?.party === row.party) { loaded.value.peer_read_id = Math.max(loaded.value.peer_read_id, row.peer_read_id); loaded.value.presence = row.presence; loaded.value.marked = row.marked }
+    if (row && loaded.value?.party === row.party) { loaded.value.peer_read_id = Math.max(loaded.value.peer_read_id, row.peer_read_id); loaded.value.presence = row.presence; loaded.value.marked = row.marked; loaded.value.seen = row.seen; loaded.value.last_id = row.last_id }
   } catch (e) { error.value = (e as Error).message }
 }
 let typing = 0
 watch(() => ask.q, () => { clearTimeout(typing); typing = window.setTimeout(() => { ask.page = 1; void load() }, 300) })
-watch(() => [ask.who, ask.unread, ask.open, ask.need, ask.bot], () => { ask.page = 1; void load() })
+watch(() => [ask.who, ask.unread, ask.open, ask.need, ask.bot, ask.waiting], () => { ask.page = 1; void load() })
 
 // ---- the support assistant's requests (docs/MESSAGE_ASSISTANT_DESIGN.md §8.2) ----
 const pane = ref<InstanceType<typeof ChatPane> | null>(null), drafting = ref(false)
@@ -160,6 +164,21 @@ async function mark(r: { party: string; unread: number; marked?: ReadMark }) {
   void load()
 }
 const markTitle = (m: ReadMark) => m.by ? t('rcp.marked_by', { who: m.by, t: when(m.at) }) : t('rcp.marked')
+// ---- which administrator saw it, 已读未回 (§6.1, §6.2, §10) ----
+const seenWho = (s: DeskSeen) => s.by ? t('rcp.seen_who', { who: s.by }) : ''
+async function skip(r: { party: string }) {
+  rowMenu.value = null
+  try { await adminSupportSkip(r.party) } catch (e) { error.value = (e as Error).message }
+  void load()
+}
+const reads = ref<DeskReadsData | null>(null)
+async function loadReads() {
+  const p = party.value
+  if (!p || !detail.value?.id) { reads.value = null; return }
+  const r = await adminSupportReads(p).catch(() => null)
+  if (party.value === p && r) reads.value = r
+}
+watch(() => [party.value, detail.value?.id, detail.value?.seen?.at, detail.value?.peer_read_id, detail.value?.last_id], () => void loadReads())
 async function readAll() {
   if (!confirm(t('rcp.read_all_q', { n: list.value?.unread ?? 0 }))) return
   try { await adminSupportReadAll(); monitor.supportUnread = 0 } catch (e) { error.value = (e as Error).message }
@@ -196,8 +215,9 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
     <aside class="asp-list">
       <div class="asp-search"><input v-model="ask.q" type="search" :placeholder="t('as.search')" data-testid="as-search" /></div>
       <div class="asp-filters">
-        <button :class="{ on: !ask.unread && !ask.open && !ask.need && !ask.bot }" @click="ask.unread = ask.open = ask.need = ask.bot = false">{{ t('as.all') }}<template v-if="list"> {{ list.total }}</template></button>
+        <button :class="{ on: !ask.unread && !ask.open && !ask.need && !ask.bot && !ask.waiting }" @click="ask.unread = ask.open = ask.need = ask.bot = ask.waiting = false">{{ t('as.all') }}<template v-if="list"> {{ list.total }}</template></button>
         <button :class="{ on: ask.unread }" data-testid="as-unread" @click="ask.unread = !ask.unread">{{ t('as.unread') }}<template v-if="list?.unread"> {{ list.unread }}</template></button>
+        <button :class="{ on: ask.waiting }" class="asp-wf" data-testid="as-waiting" :title="t('as.waiting_hint')" @click="ask.waiting = !ask.waiting">{{ t('rcp.waiting') }}<template v-if="list?.waiting"> {{ list.waiting }}</template></button>
         <button :class="{ on: ask.open }" data-testid="as-open" @click="ask.open = !ask.open">{{ t('as.open') }}<template v-if="list?.open"> {{ list.open }}</template></button>
         <button :class="{ on: ask.need }" data-testid="as-need" @click="ask.need = !ask.need">{{ t('as.need') }}<template v-if="list?.needs"> {{ list.needs }}</template></button>
         <button :class="{ on: ask.bot }" data-testid="as-bot" @click="ask.bot = !ask.bot">{{ t('as.bot') }}</button>
@@ -224,6 +244,11 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
             <span v-if="r.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
             <i v-if="assistTag(r.assist, supportIntent)" class="ast-tag" :class="assistTag(r.assist, supportIntent)!.cls" data-testid="as-row-assist">{{ assistTag(r.assist, supportIntent)!.text }}</i>
           </span>
+          <span v-if="r.seen?.waiting" class="row asp-wait" style="gap:6px">
+            <i class="asp-wtag" data-testid="as-row-waiting" :data-min="r.seen.waiting">{{ waitingText(r.seen.waiting) }}</i>
+            <span class="asp-skip" role="button" tabindex="0" data-testid="as-row-skip" @click.stop="skip(r)" @keydown.enter.stop="skip(r)">{{ t('rcp.skip') }}</span>
+            <small v-if="r.seen.by" class="muted" data-testid="as-row-seen-by">{{ seenWho(r.seen) }}</small>
+          </span>
         </span>
       </button>
       <Pager v-if="list && list.total > SIZE" style="padding:10px 12px" :total="list.total" :page="ask.page" :size="SIZE" @go="p => { ask.page = p; load() }" />
@@ -233,6 +258,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
       <div class="asp-mask" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null"></div>
       <div class="asp-rowmenu" role="menu" :style="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }" data-testid="as-row-menu">
         <button type="button" role="menuitem" data-testid="as-row-mark" @click="mark(rowMenu.r)">{{ t(isUnread(rowMenu.r) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+        <button v-if="rowMenu.r.seen?.waiting" type="button" role="menuitem" data-testid="as-row-menu-skip" @click="skip(rowMenu.r)">{{ t('rcp.skip') }}</button>
       </div>
     </template>
 
@@ -255,7 +281,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
         <ChatPane ref="pane" :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-id="detail.peer_read_id" :title="name(detail)"
           desk :upload-path="`/admin/support/${detail.party}/images`" :orders="detail.orders" :empty-text="t('as.not_started')"
           :brands="detail.brands" :brand-note="t('as.about_brand')" :bot-owner="t('sp.title')" :placeholder="talking ? t('ast.input_desk') : ''"
-          :typing-key="`support:${detail.party}`" :typing="typingAt(`/admin/support/${detail.party}`)"
+          :typing-key="`support:${detail.party}`" :typing="typingAt(`/admin/support/${detail.party}`)" :seen-line="detail.seen"
           @seen="seen" @activity="activity" @drafting="v => drafting = v" @vue:mounted="paneReady" />
       </template>
     </section>
@@ -294,6 +320,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
       <div v-else class="small muted">{{ t('as.not_started') }}</div>
       <div v-if="detail.resolved_at" class="small">{{ t('as.resolved_by', { who: detail.resolved_by || '—', d: fmtDateTime(detail.resolved_at) }) }}</div>
       <div class="small muted">{{ t('as.resolve_hint') }}</div>
+      <DeskReads v-if="detail.id" class="asp-reads" :reads="reads" :note="t('as.reads_ours')" :peer-title="t('as.peer_title')" />
       <h4>{{ t('as.orders') }}</h4>
       <div v-for="o in detail.orders" :key="o.id" class="small" data-testid="as-order"><router-link v-if="o.id" :to="{ path: '/admin/orders', query: { id: o.id } }" :title="orderNoText(o.order_no)" data-testid="as-order-open">#{{ o.public_no }}</router-link><template v-else>#{{ o.public_no }}</template><template v-if="detail.kind === 'customer'"> · {{ o.store_name }}</template><template v-if="o.brand_name && (detail.kind === 'customer' ? o.brand_name !== o.store_name : detail.brands.length > 1)"> · <span class="asp-brand" :style="{ background: o.brand_color || '#a02c20' }">{{ o.brand_name }}</span></template> · {{ fmtDate(o.created_at) }} · {{ money(o.total, o.currency) }} · {{ t('s.' + o.status) }}</div>
       <div v-if="!detail.orders.length" class="small muted">—</div>
@@ -318,7 +345,12 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
 .asp-row .grow { min-width: 0; display: grid; gap: 3px; }
 .asp-row .grow > .row { min-width: 0; }
 .asp-row .last { flex: 1; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* 标为未读 and 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §6.3) */
+/* 标为未读 and 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §6.3); 已读未回 (§6.2) */
+.asp-wtag { font-style: normal; font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 1px 7px; line-height: 18px; background: #fdf3dc; color: #8a5a12; border: 1px solid #f3dca8; }
+.asp-skip { font-size: 11.5px; border-radius: 6px; padding: 1px 7px; line-height: 18px; border: 1px solid #d6dae0; background: #fff; cursor: pointer; }
+.asp-skip:hover { background: #f4f5f7; }
+.asp-wait small { font-size: 11.5px; }
+.asp-reads { margin-top: 8px; }
 .asp-filters .asp-readall { margin-inline-start: auto; border-color: transparent; color: var(--brand-dark); font-weight: 600; }
 .asp-mask { position: fixed; inset: 0; z-index: 30; }
 .asp-rowmenu { position: fixed; z-index: 31; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, .16); padding: 5px; min-width: 160px; display: grid; }

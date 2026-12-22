@@ -703,6 +703,9 @@ type SupportRow struct {
 	Presence *Presence `json:"presence,omitempty"`
 	// Marked: an administrator marked it unread (docs/READ_RECEIPT_DESIGN.md §6.3)
 	Marked *ReadMark `json:"marked,omitempty"`
+	// Seen: which administrator saw the customer's or the store's last
+	// message, and whether it waits for an answer (§6.1, §6.2)
+	Seen *DeskSeen `json:"seen,omitempty"`
 }
 
 // supportPresence fills in the rows' customers and stores, as the platform sees them.
@@ -740,6 +743,8 @@ type SupportList struct {
 	Unread int          `json:"unread"` // conversations with something unread
 	Open   int          `json:"open"`   // conversations not marked dealt with
 	Needs  int          `json:"needs"`  // needs the assistant gathered, waiting
+	// Waiting: conversations seen and not answered (已读未回, §6.2)
+	Waiting int `json:"waiting"`
 }
 
 // SupportFilter narrows the platform's inbox.
@@ -748,8 +753,8 @@ type SupportFilter struct {
 	Who    string // customer or store
 	Unread bool
 	Open   bool
-	// Need, Bot: as in ChatFilter
-	Need, Bot bool
+	// Need, Bot, Waiting: as in ChatFilter
+	Need, Bot, Waiting bool
 	Page
 }
 
@@ -802,6 +807,14 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		where += ` AND t.resolved_at IS NULL`
 	}
 	where += assistListFilter("support", f.Need, f.Bot)
+	waiting, err := a.deskWaiting(ctx, supportDesk, nil)
+	if err != nil {
+		return nil, err
+	}
+	if f.Waiting {
+		args = append(args, waiting)
+		where += fmt.Sprintf(` AND t.id = ANY($%d)`, len(args))
+	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
 		n, ph := len(args)-2, fmt.Sprintf("$%d", len(args))
@@ -813,7 +826,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 				AND (o.customer_id=t.customer_id OR o.branch_id=t.branch_id)))`,
 			supportName, n, phoneHas("c.phone", ph), phoneHas("b.phone", ph), n, n, n, n, n, n+1)
 	}
-	out := &SupportList{Chats: []SupportRow{}}
+	out := &SupportList{Chats: []SupportRow{}, Waiting: len(waiting)}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+supportFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
 		return nil, err
 	}
@@ -849,9 +862,13 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	if err != nil {
 		return nil, err
 	}
+	seen, err := a.deskSeen(ctx, supportDesk, nil, `t.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
 	rs := make([]*SupportRow, len(out.Chats))
 	for i := range out.Chats {
-		out.Chats[i].Assist = as[out.Chats[i].ID]
+		out.Chats[i].Assist, out.Chats[i].Seen = as[out.Chats[i].ID], seen[out.Chats[i].ID]
 		rs[i] = &out.Chats[i]
 	}
 	return out, a.supportPresence(ctx, rs)
@@ -893,6 +910,11 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 	switch {
 	case err == nil:
 		out.SupportRow = row
+		seen, err := a.deskSeen(ctx, supportDesk, nil, `t.id = $1`, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		out.Seen = seen[row.ID]
 		var started time.Time
 		if err := a.DB.QueryRow(ctx, `SELECT created_at FROM support_threads WHERE id=$1`, row.ID).Scan(&started); err != nil {
 			return nil, err

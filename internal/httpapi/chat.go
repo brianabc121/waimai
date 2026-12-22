@@ -41,6 +41,9 @@ func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 	// 标为未读、全部标为已读 (docs/READ_RECEIPT_DESIGN.md §6.3)
 	auth.PUT("/merchant/branches/:bid/chats/:cid/mark", s.storeChatMark)
 	auth.POST("/merchant/branches/:bid/chats/read-all", s.storeChatReadAll)
+	// 已读未回“不用回”、这个会话谁看过 (§6.2, §6.1)
+	auth.PUT("/merchant/branches/:bid/chats/:cid/skip", s.storeChatSkip)
+	auth.GET("/merchant/branches/:bid/chats/:cid/reads", s.looks(app.ViewStoreChat), s.storeChatReads)
 	auth.POST("/merchant/branches/:bid/chats/:cid/images", s.storeChatImage)
 	auth.GET("/merchant/branches/:bid/chat-order/:oid", s.chatOrderCustomer)
 	auth.GET("/merchant/branches/:bid/chat-setup", s.chatSetup)
@@ -63,6 +66,8 @@ func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 	admin.POST("/support/:party/read", s.adminSupportRead)
 	admin.PUT("/support/:party/mark", s.adminSupportMark)
 	admin.POST("/support/read-all", s.adminSupportReadAll)
+	admin.PUT("/support/:party/skip", s.adminSupportSkip)
+	admin.GET("/support/:party/reads", s.supportLook, s.adminSupportReads)
 	admin.POST("/support/:party/images", s.adminSupportImage)
 	admin.POST("/support/:party/resolve", s.adminSupportResolve)
 
@@ -153,7 +158,7 @@ func (s *Server) storeChats(c *gin.Context) {
 		return
 	}
 	f := app.ChatFilter{Q: c.Query("q"), Unread: c.Query("unread") == "1", Active: c.Query("active") == "1",
-		Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Brands: brands}
+		Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Waiting: c.Query("waiting") == "1", Brands: brands}
 	// a brand picked: the conversations last written to it, among those the
 	// person may open (codex review 08d6ec0 H02)
 	if queryInt(c, "brand") != 0 {
@@ -168,7 +173,12 @@ func (s *Server) storeChats(c *gin.Context) {
 	if err == nil {
 		needs, err = s.App.StoreNeeds(c, bid)
 	}
-	reply(c, gin.H{"chats": chats, "unread": unread, "support_unread": support, "needs": needs}, err)
+	// seen and not answered (已读未回, docs/READ_RECEIPT_DESIGN.md §6.2)
+	var waiting int
+	if err == nil {
+		waiting, err = s.App.StoreWaiting(c, bid, brands)
+	}
+	reply(c, gin.H{"chats": chats, "unread": unread, "support_unread": support, "needs": needs, "waiting": waiting}, err)
 }
 
 func (s *Server) storeChatLogin(c *gin.Context) {
@@ -235,6 +245,30 @@ func (s *Server) storeChatMark(c *gin.Context) {
 	}
 	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) && bind(c, &in) {
 		reply(c, gin.H{"ok": true}, s.App.MarkStoreChat(c, bid, cid, currentUser(c).ID, in.Unread))
+	}
+}
+
+// storeChatSkip is "不用回" on a conversation seen and not answered
+// (docs/READ_RECEIPT_DESIGN.md §6.2): anyone at the desk.
+func (s *Server) storeChatSkip(c *gin.Context) {
+	bid, ok := branchScope(c, pChat)
+	if !ok {
+		return
+	}
+	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
+		reply(c, gin.H{"ok": true}, s.App.SkipStoreChat(c, bid, cid))
+	}
+}
+
+// storeChatReads is the panel "这个会话谁看过" beside a conversation (§6.1).
+func (s *Server) storeChatReads(c *gin.Context) {
+	bid, ok := branchScope(c, pChat)
+	if !ok {
+		return
+	}
+	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
+		r, err := s.App.StoreChatReads(c, bid, cid)
+		reply(c, r, err)
 	}
 }
 

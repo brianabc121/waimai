@@ -113,6 +113,9 @@
 .dk-chip.ord.gone::before, .dk-ostrip .st.gone::before, .dk-ocard .st.gone::before { background: #b8aa9c; }
 .dk-chip.ord.bad::before, .dk-ostrip .st.bad::before, .dk-ocard .st.bad::before { background: #d92d20; }
 .dk-r3 .ast-tag { border-radius: 6px; font-size: 11.5px; line-height: 18px; padding: 1px 7px; font-weight: 600; }
+.dk-chip.wait { background: #fdf3dc; color: #8a5a12; border: 1px solid #f3dca8; } /* 已读未回 (docs/READ_RECEIPT_DESIGN.md §6.2) */
+.dk-chip.skip { background: #fff; color: #6b4b2a; border: 1px solid #eadcc6; font-weight: 500; cursor: pointer; } .dk-chip.skip:hover { background: #fdf8f0; }
+.dk-r3 .dk-seenby { font-size: 11.5px; color: #a8927f; line-height: 20px; }
 
 /* a conversation's title: one line; the details and the rarer actions behind icons */
 .ms-head.dk-head { align-items: center; flex-wrap: nowrap; gap: 12px; padding: 10px 14px 10px 16px; }

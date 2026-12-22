@@ -21,6 +21,29 @@ export function receiptLine(r: Receipt): string {
   return r.by ? t('rcp.seen_by', { who: r.by, t: when(r.at) }) : t('rcp.seen_at', { t: when(r.at) })
 }
 
+// near: today only the time ("12:35"), else the day too
+const near = (at: string) => new Date(at).toDateString() === new Date().toDateString() ? hm(at) : when(at)
+
+// seenText is the line under the other side's last message at a store or
+// the platform (§6.1): "小林 看过 12:35"
+export function seenText(s: { at: string; by?: string }): string {
+  return s.by ? t('rcp.seen_by', { who: s.by, t: near(s.at) }) : t('rcp.seen_at', { t: near(s.at) })
+}
+
+// waitingText is the amber tag of a conversation seen and not answered
+// (§6.2): "已读未回 6 分钟", then hours
+export function waitingText(min: number): string {
+  return min < 60 ? t('rcp.waiting_min', { n: min }) : t('rcp.waiting_h', { n: Math.floor(min / 60) })
+}
+
+// stepText is a message of the panel in a few words
+export function stepText(s: { kind: string; text: string }): string {
+  if (s.text) return s.text
+  if (s.kind === 'recalled') return t('ix.recalled_tag')
+  return ['image', 'order', 'voice', 'video'].includes(s.kind) ? t('ch.kind_' + s.kind) : t('rcp.kind_other')
+}
+export const stepWhen = (at?: string) => (at ? near(at) : '')
+
 extend({
   'rcp.read': ['已读', 'Read'],
   'rcp.unread': ['未读', 'Unread'],
@@ -38,4 +61,23 @@ extend({
   'rcp.read_all_n': ['{n} 个会话已标为已读', '{n} conversations marked as read'],
   'rcp.marked_by': ['{who} {t} 标的未读', 'Marked unread by {who} {t}'],
   'rcp.marked': ['标为未读', 'Marked unread'],
+  // 第二批 (§6.1, §6.2): who at the store saw it, 已读未回, the panel
+  'rcp.waiting': ['已读未回', 'Seen, no reply'],
+  'rcp.waiting_min': ['已读未回 {n} 分钟', 'Seen, no reply · {n} min'],
+  'rcp.waiting_h': ['已读未回 {n} 小时', 'Seen, no reply · {n} h'],
+  'rcp.waiting_n': ['{n} 个已读未回', '{n} seen, no reply'],
+  'rcp.waiting_hint': ['顾客最后一句店里看过、3 分钟没人回（营业时间里计时）', 'Someone here saw the customer\'s last message and nobody replied for 3 minutes (opening hours only)'],
+  'rcp.skip': ['不用回', 'No reply needed'],
+  'rcp.seen_who': ['{who} 看过', 'Seen by {who}'],
+  'rcp.reads': ['这个会话谁看过', 'Who read this conversation'],
+  'rcp.reads_ours': ['只有店里看得到', 'Only your store sees this'],
+  'rcp.reads_none': ['店里还没人看过', 'Nobody here has read it yet'],
+  'rcp.reads_step': ['{who} 看到“{x}”', '{who} read “{x}”'],
+  'rcp.peer_title': ['顾客读到哪', 'How far the customer read'],
+  'rcp.peer_read': ['{t} 读到你们发的“{x}”', 'Read “{x}” you sent, at {t}'],
+  'rcp.peer_read_hidden': ['读到你们发的“{x}”', 'Read “{x}” you sent'],
+  'rcp.peer_unseen': ['{t} {who} 发的那条还没看', 'Not read yet: what {who} sent at {t}'],
+  'rcp.peer_unseen_anon': ['{t} 发的那条还没看', 'Not read yet: what you sent at {t}'],
+  'rcp.peer_none': ['还没读过你们的消息', 'Has not read your messages yet'],
+  'rcp.kind_other': ['[消息]', '[Message]'],
 })
