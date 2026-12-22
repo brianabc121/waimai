@@ -37,7 +37,9 @@ import { groupHomePath, refusePick } from '../../groupHome'
 import '../chat/chatpage.css'
 import '../chat/chatpane.css'
 import '../im/im.css'
-import { layout, PHOTO_MAX } from '../../im/msgs'
+import { hm, layout, PHOTO_MAX } from '../../im/msgs'
+import { useSeen } from '../../im/seen'
+import '../../im/receipt' // the words of reading (rcp.*)
 import { useChatScroll } from '../../im/scroll'
 import '../../im/find' // its words: a message found too far back
 import { CACHE_MSGS, cached, draftOf, keep, setDraft, touched } from '../../im/local'
@@ -121,17 +123,21 @@ function takeAway(gone: number[] | undefined) {
   }
 }
 
-// What has been read goes to the server at most every 10 seconds: in a busy
-// group 500 members read every message (§17.6).
-let readSent = 0, readSeen = 0, readAt = 0, readTimer = 0
-function markRead(now = false) {
-  const last = lastSeq()
-  clearTimeout(readTimer)
-  if (!gid.value || last <= Math.max(readSent, readSeen) || document.visibilityState !== 'visible') return
-  const left = 10_000 - (Date.now() - readAt)
-  if (left > 0 && !now) { readTimer = window.setTimeout(() => markRead(), left); return }
-  readSent = last; readAt = Date.now()
-  void groupRead(gid.value, last).catch(() => null).then(touched)
+// What has been read, what was on screen (docs/READ_RECEIPT_DESIGN.md §4),
+// goes to the server at most every 10 seconds: in a busy group 500 members
+// read every message (§17.6), and the store counts who read its own (§7).
+let readSeen = 0
+const seenCtl = useSeen(box, to => {
+  if (!gid.value || to <= readSeen) return
+  readSeen = to
+  void groupRead(gid.value, to).catch(() => null).then(touched)
+}, { every: 10_000 })
+function markRead() { seenCtl.check() }
+// the store's desk saw up to this message: the member's own up to it are ✓✓ "店员看过" (§7)
+const storeRead = ref(0)
+function receiptNote(m: GroupMsg): string {
+  if (!m.mine || m.status !== 'published' || m.kind === 'deleted') return ''
+  return m.seq <= storeRead.value ? `${t('rcp.g_seen')} · ${t('rcp.g_private')}` : t('rcp.g_unseen', { t: hm(m.sent_at) })
 }
 
 // A hint brings only what is new (§17.6); the whole page is read again when
@@ -156,6 +162,7 @@ async function load(hint = false) {
     if (n.messages.some(m => m.kind === 'post')) homeDot.value = true
     takeAway(n.gone)
     changed(n.changed, n.now)
+    storeRead.value = Math.max(storeRead.value, n.store_read ?? 0)
     if (n.state === state) { markRead(); return }
   }
   const v = await groupPage(gid.value, first ? {} : { after: lastSeq(), since })
@@ -166,7 +173,8 @@ async function load(hint = false) {
   // the dot on the group's picture: what came out on its home since they last looked (PROFILE_MOMENTS_DESIGN §7.9)
   if (first) homeDot.value = !!v.home_new
   else if (v.home_new || v.messages.some(m => m.kind === 'post')) homeDot.value = true
-  state = v.state; fullAt = Date.now(); readSeen = v.me.read_seq
+  state = v.state; fullAt = Date.now(); readSeen = Math.max(readSeen, v.me.read_seq)
+  storeRead.value = Math.max(storeRead.value, v.store_read ?? 0)
   if (first) {
     more.value = v.more; list.value = []; add(v.messages, true)
     // open at the first message not read yet, under "N new messages" (§6.4)
@@ -205,7 +213,8 @@ onMounted(async () => {
   await load().catch(e => { error.value = groupError(e) })
 })
 let alive = true
-onBeforeUnmount(() => { alive = false; clearInterval(tick); clearInterval(rushTimer); markRead(true) })
+// what was seen and not told yet goes as the page closes (useSeen)
+onBeforeUnmount(() => { alive = false; clearInterval(tick); clearInterval(rushTimer) })
 watch(gid, (now, was) => {
   // the words being written, and the message answered, stay with the group they were for (review 58fcf7d L43)
   if (was) { clearTimeout(draftTimer); setDraft(`group:${was}`, draft.value) }
@@ -214,7 +223,7 @@ watch(gid, (now, was) => {
   // and are not shown here, its live hints stop (review 5b80f72 F10b-5)
   more.value = false; newSeq.value = 0; newCount.value = 0; ats.value = []; error.value = ''; notice.value = ''; picked.value = 0; tapped.clear()
   gateThen = null; countDown(0)
-  ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSent = readSeen = readAt = 0
+  ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSeen = 0; storeRead.value = 0; seenCtl.reset()
   live.reconnect()
   void load().catch(e => { error.value = groupError(e) }) })
 
@@ -667,6 +676,7 @@ async function refuse(m: GroupMsg) {
           <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
           <div v-if="m.seq === newSeq" class="ix-new" data-new data-testid="gc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]"
+            :seen="!!m.mine && m.seq <= storeRead"
             :perk-busy="!!m.perk && perkBusy === m.perk.id" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
             @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
             @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
@@ -794,7 +804,7 @@ async function refuse(m: GroupMsg) {
     <StoreCard v-if="cardOf?.kind === 'store' && view" :slug="view.slug" :brand="view.group.brand_id" :name="brand" :logo="view.group.brand.logo" @close="cardOf = null" />
     <PersonCard v-if="cardOf?.kind === 'person'" :handle="cardOf.m.who.handle!" :name="cardOf.m.who.name" :avatar="cardOf.m.who.avatar" :group="gid"
       @close="cardOf = null" @hide="cardHide" @unhide="cardUnhide" @note="v => (notice = v)" />
-    <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="canReact(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="canAnswer(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
+    <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :note="receiptNote(msgMenu.m)" :react="canReact(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="canAnswer(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
       :recall="recallable(msgMenu.m)" :items="menuItems(msgMenu.m)"
       @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && menuAnswer(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall([msgMenu.m])"
       @pick="menuPick" @close="msgMenu = null" />

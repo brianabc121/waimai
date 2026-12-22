@@ -4,17 +4,20 @@
 // the chat in the middle, where staff write under the brand and act on a
 // customer's message; the group's settings, its people and what was done on
 // the right. On a phone one column at a time.
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { brandById, brandsHere, multiBrand, useBrandPick } from '../../brands'
 import { cardKey, lookCards, type CardRef, type CardView } from '../../cards'
 import '../../chat'
+import type { DeskSeen, ReadMark } from '../../chat'
+import { seenText, waitingText, when } from '../../im/receipt'
+import { useSeen } from '../../im/seen'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { can, session } from '../../session'
 import { noteSent, seedStickers, type StickerSide, type StickerView } from '../../stickers'
 import {
-  banMember, clientId, groupImageUrl, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMessages, deskPerks, deskRead, deskReport, deskSend,
+  banMember, clientId, groupImageUrl, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMark, deskMessages, deskPerks, deskRead, deskReadAll, deskReport, deskSend, deskSkip, deskViews,
   dissolveGroup, endGroupPerk, forever, groupBans, groupError, groupLastLine, groupLink, groupLog, groupMembers, groupPicture, muteAll, muteMember,
   MUTE_ALL_STEPS, MUTE_STEPS, groupGift, postPollResult, quoteLine, quoteOf, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
   type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type PerkView, type Speak,
@@ -53,19 +56,21 @@ const owner = computed(() => can('owner'))
 
 // ---- the list ----
 const desk = ref<GroupDesk | null>(null), error = ref(''), note = ref('')
-const filter = ref<'all' | 'unread' | 'at' | 'reports'>('all'), q = ref('')
+const filter = ref<'all' | 'unread' | 'waiting' | 'at' | 'reports'>('all'), q = ref('')
 const { pick: brandPick } = useBrandPick('groups', brandsHere, true)
 const selId = computed(() => Number(route.query.g) || 0)
 const cur = computed<GroupDeskItem | null>(() => desk.value?.groups.find(g => g.id === selId.value) ?? null)
 const shown = computed(() => (desk.value?.groups ?? []).filter(g => (!brandPick.value || g.brand_id === brandPick.value)
-  && (filter.value !== 'unread' || g.unread > 0) && (filter.value !== 'at' || g.ats > 0) && (filter.value !== 'reports' || g.reports > 0)
+  && (filter.value !== 'unread' || isUnread(g)) && (filter.value !== 'waiting' || !!g.waiting) && (filter.value !== 'at' || g.ats > 0) && (filter.value !== 'reports' || g.reports > 0)
   && (!q.value.trim() || g.name.toLowerCase().includes(q.value.trim().toLowerCase()))))
 const ats = computed(() => (desk.value?.groups ?? []).reduce((n, g) => n + g.ats, 0))
 const reports = computed(() => (desk.value?.groups ?? []).filter(g => g.reports > 0).length)
 const unread = computed(() => (desk.value?.groups ?? []).reduce((n, g) => n + g.unread, 0))
 const unreadGroups = computed(() => (desk.value?.groups ?? []).filter(g => g.unread > 0).length)
+// 已读未回 (docs/READ_RECEIPT_DESIGN.md §6.2, §7): a question to the store seen and not answered
+const waiting = computed(() => (desk.value?.groups ?? []).filter(g => g.waiting).length)
 // a number at the top or on the empty side: the list shows those groups (the customer messages' tiles, mockup 03)
-function only(f: 'unread' | 'at' | 'reports') { filter.value = f; q.value = '' }
+function only(f: 'unread' | 'waiting' | 'at' | 'reports') { filter.value = f; q.value = '' }
 const brandOf = (g: { brand_id: number }) => brandById(g.brand_id)
 const brandName = computed(() => cur.value ? brandOf(cur.value)?.name ?? '' : '')
 const brandLogo = computed(() => '')
@@ -87,7 +92,13 @@ function pick(g: GroupDeskItem) { void router.replace({ query: { ...route.query,
 // ---- the chat ----
 const msgs = ref<GroupMsg[]>([]), more = ref(false)
 const box = ref<HTMLElement | null>(null)
-let msgsOf = 0, readSent = 0
+let msgsOf = 0
+// what was on screen is read (docs/READ_RECEIPT_DESIGN.md §4), told at most every 5 seconds: the
+// customers whose messages it reaches see ✓✓ "店员看过", and who here saw them is kept (§6.1, §7)
+const seenCtl = useSeen(box, to => {
+  const g = cur.value
+  if (g && msgsOf === g.id && talk.value) void deskRead(bid, g.id, to).catch(() => null)
+}, { every: 5000 })
 function nearBottom() { const el = box.value; return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 140 }
 function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
 function merge(ms: GroupMsg[]) {
@@ -105,13 +116,62 @@ async function loadMsgs() {
   const fresh = msgsOf !== g.id, stick = fresh || nearBottom()
   const r = await deskMessages(bid, g.id)
   if (cur.value?.id !== g.id) return
-  if (fresh) { msgs.value = []; more.value = r.more; msgsOf = g.id; readSent = 0 }
+  if (fresh) { msgs.value = []; more.value = r.more; msgsOf = g.id; seenCtl.reset() }
   merge(r.messages)
   for (const p of [...pending]) if (msgs.value.some(m => m.client_id === p.m.client_id)) pending.splice(pending.indexOf(p), 1)
   if (stick) toBottom()
-  const last = msgs.value.length ? msgs.value[msgs.value.length - 1].seq : 0
-  if (last > readSent && document.visibilityState === 'visible') { readSent = last; void deskRead(bid, g.id, last).catch(() => null) }
+  seenCtl.check()
 }
+// "86/128 已读" under the store's messages again every 10 seconds while the group is open (§7)
+async function refreshViews() {
+  const g = cur.value
+  if (!g || msgsOf !== g.id || document.visibilityState !== 'visible') return
+  const ours = msgs.value.filter(m => m.who.kind === 'staff' && m.kind !== 'deleted').slice(-100)
+  if (!ours.length) return
+  const r = await deskViews(bid, g.id, ours.map(m => m.seq)).catch(() => null)
+  if (!r || cur.value?.id !== g.id) return
+  for (const m of ours) { const v = r.views[String(m.seq)]; if (v) m.views = v }
+}
+let viewsTimer = 0
+onMounted(() => { viewsTimer = window.setInterval(() => void refreshViews(), 10_000) })
+onBeforeUnmount(() => clearInterval(viewsTimer))
+// the line under the customers' last message seen here: "阿May 看过 12:16" (§6.1)
+const seenSeq = computed(() => { for (let i = msgs.value.length - 1; i >= 0; i--) { const m = msgs.value[i]; if (m.who.kind !== 'staff' && m.read_at) return m.seq } return 0 })
+const seenOf = (m: GroupMsg) => seenText({ at: m.read_at!, by: m.read_by })
+
+// ---- 标为未读, 不用回, 全部标为已读 (§6.3): the whole store's ----
+const isUnread = (g: { unread: number; marked?: ReadMark }) => g.unread > 0 || !!g.marked
+const rowMenu = ref<{ g: GroupDeskItem; x: number; y: number } | null>(null)
+function openRowMenu(e: MouseEvent, g: GroupDeskItem) {
+  if (!talk.value || g.status !== 'active') return
+  e.preventDefault()
+  rowMenu.value = { g, x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 60) }
+}
+async function mark(g: GroupDeskItem) {
+  rowMenu.value = null; moreMenu.value = false
+  try {
+    if (isUnread(g)) await deskRead(bid, g.id, Number.MAX_SAFE_INTEGER)
+    else {
+      await deskMark(bid, g.id, true)
+      // marked from inside: the group is left, else reading it again takes the mark away
+      if (selId.value === g.id) await router.replace({ query: {} })
+    }
+  } catch (e) { error.value = groupError(e) }
+  void live.refreshNow()
+}
+async function skip(g: GroupDeskItem) {
+  rowMenu.value = null
+  try { await deskSkip(bid, g.id) } catch (e) { error.value = groupError(e) }
+  void live.refreshNow()
+}
+async function readAll() {
+  if (!confirm(t('rcp.read_all_q_group'))) return
+  try { const r = await deskReadAll(bid); note.value = t('rcp.read_all_n_group', { n: r.read }) } catch (e) { error.value = groupError(e) }
+  void live.refreshNow()
+}
+const markTitle = (m: ReadMark) => m.by ? t('rcp.marked_by', { who: m.by, t: when(m.at) }) : t('rcp.marked')
+const seenWho = (s: DeskSeen) => s.by ? t('rcp.seen_who', { who: s.by }) : ''
+const anyUnread = computed(() => (desk.value?.groups ?? []).some(g => g.status === 'active' && isUnread(g)))
 async function older() {
   const g = cur.value
   if (!g || !msgs.value.length) return
@@ -471,7 +531,9 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
     <div class="ox-head ms-pagehead dk-pagehead">
       <div class="dk-title"><h1>{{ t('grpd.nav') }}</h1><p>{{ t('grpd.sub') }}</p></div>
       <div class="dk-acts">
+        <button v-if="anyUnread && manage" type="button" class="dk-hbtn" data-testid="gd-read-all" @click="readAll">{{ t('rcp.read_all') }}</button>
         <button v-if="ats" type="button" class="dk-pill red" data-testid="gd-pill-ats" @click="only('at')">{{ t('grpd.ats', { n: ats }) }}</button>
+        <button v-if="waiting" type="button" class="dk-pill amber dk-hide-phone" data-testid="gd-pill-waiting" :title="t('rcp.waiting_hint_g')" @click="only('waiting')">{{ t('rcp.waiting_n', { n: waiting }) }}</button>
         <button v-if="reports" type="button" class="dk-pill amber dk-hide-phone" data-testid="gd-pill-reports" @click="only('reports')">{{ t('grpd.reported_groups', { n: reports }) }}</button>
         <template v-if="manage">
           <router-link class="dk-hbtn dk-hide-phone gd-hlink" to="/merchant/groups/perks" data-testid="gd-h-perks">🎁 {{ t('grpd.pk.menu') }}</router-link>
@@ -489,20 +551,27 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       <div class="dk-tabs" role="tablist">
         <button type="button" role="tab" :class="{ on: filter === 'all' }" :aria-selected="filter === 'all'" data-testid="gd-f-all" @click="filter = 'all'">{{ t('grpd.f_all') }}</button>
         <button type="button" role="tab" :class="{ on: filter === 'unread' }" :aria-selected="filter === 'unread'" data-testid="gd-f-unread" @click="filter = 'unread'">{{ t('grpd.f_unread') }}<b v-if="unread">{{ unread > 99 ? '99+' : unread }}</b></button>
+        <button type="button" role="tab" :class="{ on: filter === 'waiting' }" :aria-selected="filter === 'waiting'" data-testid="gd-f-waiting" :title="t('rcp.waiting_hint_g')" @click="filter = 'waiting'">{{ t('rcp.waiting') }}<b v-if="waiting" class="amber">{{ waiting }}</b></button>
         <button type="button" role="tab" :class="{ on: filter === 'at' }" :aria-selected="filter === 'at'" data-testid="gd-f-at" @click="filter = 'at'">{{ t('grpd.f_at') }}<b v-if="ats">{{ ats > 99 ? '99+' : ats }}</b></button>
         <button type="button" role="tab" :class="{ on: filter === 'reports' }" :aria-selected="filter === 'reports'" data-testid="gd-f-reports" @click="filter = 'reports'">{{ t('grpd.f_reports') }}<b v-if="reports" class="amber">{{ reports }}</b></button>
       </div>
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all /></div>
       <div v-if="desk && !desk.groups.length" class="ms-empty" data-testid="gd-none">{{ t('grpd.none') }}</div>
       <div v-else-if="desk && !shown.length" class="ms-empty">{{ t('grpd.none_here') }}</div>
-      <button v-for="g in shown" :key="g.id" class="ms-row dk-row" :class="{ on: g.id === selId, gone: g.status === 'dissolved', unread: g.unread > 0 }" data-testid="gd-row" :data-id="g.id" @click="pick(g)">
+      <button v-for="g in shown" :key="g.id" class="ms-row dk-row" :class="{ on: g.id === selId, gone: g.status === 'dissolved', unread: isUnread(g) }" data-testid="gd-row" :data-id="g.id"
+        :data-marked="g.marked ? 1 : null" @click="pick(g)" @contextmenu="openRowMenu($event, g)">
         <span class="dk-ava gd-ava" :style="{ background: groupColor(g) }">{{ groupLetter(g) }}<b>{{ t('grp.mark') }}</b></span>
         <span class="grow">
           <span class="dk-r1"><span class="nm"><BrandTag v-if="multiBrand()" :name="brandOf(g)?.name" :color="brandOf(g)?.color" /> {{ g.name }}</span><time>{{ g.last_at ? whenShort(g.last_at) : '' }}</time></span>
-          <span class="dk-r2"><span class="last">{{ groupLastLine(g.last_kind, g.last_text) }}</span><i v-if="g.unread" class="num" data-testid="gd-row-unread">{{ g.unread > 99 ? '99+' : g.unread }}</i></span>
+          <span class="dk-r2"><span class="last">{{ groupLastLine(g.last_kind, g.last_text) }}</span><i v-if="g.unread" class="num" data-testid="gd-row-unread">{{ g.unread > 99 ? '99+' : g.unread }}</i><i v-else-if="g.marked" class="num dot" :title="markTitle(g.marked)" data-testid="gd-row-marked"></i></span>
           <span class="dk-r3 gd-tags">
             <span class="dk-chip quiet">{{ t('grp.members', { n: g.members }) }}</span>
             <span v-if="g.ats" class="dk-chip red" data-testid="gd-row-ats">{{ t('grpd.ats', { n: g.ats }) }}</span>
+            <template v-if="g.waiting">
+              <i class="dk-chip wait" data-testid="gd-row-waiting" :data-min="g.waiting.waiting" :title="t('rcp.waiting_hint_g')">{{ waitingText(g.waiting.waiting!) }}</i>
+              <span v-if="talk" class="dk-chip skip" role="button" tabindex="0" data-testid="gd-row-skip" @click.stop="skip(g)" @keydown.enter.stop="skip(g)">{{ t('rcp.skip') }}</span>
+              <small v-if="g.waiting.by" class="dk-seenby" data-testid="gd-row-seen-by">{{ seenWho(g.waiting) }}</small>
+            </template>
             <span v-if="g.reports" class="dk-chip amber">{{ t('grpd.reports', { n: g.reports }) }}</span>
             <span v-if="statusTag(g)" class="dk-chip amber">{{ t(statusTag(g)) }}</span>
             <span v-if="g.is_default && g.status === 'active'" class="dk-chip blue">{{ t('grpd.default') }}</span>
@@ -511,6 +580,13 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       </button>
       <p v-if="desk && manage" class="ms-shared">{{ t('grpd.limits', { g: desk.limits.max_groups, m: desk.limits.max_members }) }}</p>
     </aside>
+    <template v-if="rowMenu">
+      <div class="dk-menu-mask" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null"></div>
+      <div class="dk-menu dk-rowmenu" role="menu" :style="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }" data-testid="gd-row-menu">
+        <button type="button" role="menuitem" data-testid="gd-row-mark" @click="mark(rowMenu.g)">{{ t(isUnread(rowMenu.g) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+        <button v-if="rowMenu.g.waiting" type="button" role="menuitem" data-testid="gd-row-menu-skip" @click="skip(rowMenu.g)">{{ t('rcp.skip') }}</button>
+      </div>
+    </template>
 
     <section class="ms-chat dk-cream">
       <div v-if="!cur" class="dk-welcome" data-testid="gd-empty">
@@ -524,6 +600,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <h3>{{ t('grpd.w_pick') }}</h3><p>{{ t('grpd.sub') }}</p>
             <div class="dk-tiles">
               <button type="button" class="dk-tile red" :class="{ zero: !unread }" data-testid="gd-tile-unread" @click="only('unread')"><b>{{ unread }}</b><span>{{ unreadGroups ? t('grpd.w_unread', { n: unreadGroups }) : t('cmx.t_unread') }}</span><i>{{ t('cmx.go') }}</i></button>
+              <button v-if="waiting" type="button" class="dk-tile amber" data-testid="gd-tile-waiting" @click="only('waiting')"><b>{{ waiting }}</b><span>{{ t('rcp.waiting') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button type="button" class="dk-tile red" :class="{ zero: !ats }" data-testid="gd-tile-at" @click="only('at')"><b>{{ ats }}</b><span>{{ t('grpd.w_at') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button type="button" class="dk-tile amber" :class="{ zero: !reports }" data-testid="gd-tile-reports" @click="only('reports')"><b>{{ reports }}</b><span>{{ t('grpd.w_reports') }}</span><i>{{ t('cmx.go') }}</i></button>
             </div>
@@ -555,6 +632,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
                     <button v-if="allMuted" type="button" class="sub" data-min="0" @click="setMuteAll(0)">{{ t('grpd.unmute_all') }}</button>
                   </template>
                 </template>
+                <button v-if="cur.status === 'active' && talk" type="button" data-testid="gd-mark" @click="mark(cur)">{{ t(isUnread(cur) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
                 <button type="button" @click="openInfo"><DeskIcon name="user" :size="15" /> {{ t('grpd.t_info') }}</button>
               </div>
             </template>
@@ -571,6 +649,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <div v-if="stamp(i)" class="cp-day">{{ whenShort(m.sent_at) }}</div>
             <GroupBubble :m="m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :on="picked === m.seq"
               @pick="m.kind !== 'deleted' && pickMsg(m)" @who="e => cardOf(m.who.customer_id, m.who.name, e)" @sticker="v => (bigMsg = v)" @perk="w => m.perk && (w === 'end' || w === 'result') && perkAct(m.perk, w)">
+              <div v-if="picked === m.seq && m.read_at" class="gd-readby" data-testid="gd-read-by">{{ seenOf(m) }}</div>
               <div v-if="picked === m.seq" class="gc-acts gd-msg-acts" data-testid="gd-acts">
                 <button v-if="canWrite" type="button" data-testid="gd-quote" @click="quote(m)">{{ t('grpd.quote') }}</button>
                 <template v-if="m.who.kind === 'customer' && m.who.customer_id">
@@ -591,6 +670,8 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
                 <button type="button" data-min="0" @click="mute(m.who.customer_id!, 0)">{{ t('grpd.unmute') }}</button>
               </div>
             </GroupBubble>
+            <div v-if="m.seq === seenSeq && picked !== m.seq" class="cp-seen gd-seen" data-testid="gd-seen" :data-by="m.read_by || null">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>{{ seenOf(m) }}</div>
           </template>
           <GroupBubble v-for="p in pending" :key="p.m.client_id" :m="p.m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :state="p.state"
             @pick="p.state === 'failed' && post(p)" />
@@ -896,6 +977,8 @@ button.gd-ava-btn { border: 0; padding: 0; cursor: pointer; font: inherit; font-
 .gd-list { gap: 12px; }
 .gd-older { align-self: center; }
 .gd-msg-acts { flex-wrap: wrap; }
+.gd-seen { margin-inline-start: 50px; }
+.gd-readby { font-size: 12px; color: #8a7a6c; margin: 2px 0 0; }
 .gd-msg-acts a { color: #fff; font-size: 13px; padding: 5px 10px; }
 /* under the messages: the line of tools (like the quick replies), then the box */
 .gd-tools { flex: none; display: flex; gap: 6px; align-items: center; padding: 7px 16px 3px; background: var(--card); border-top: 1px solid var(--line); min-width: 0; }

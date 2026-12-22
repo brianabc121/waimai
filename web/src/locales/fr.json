@@ -18577,5 +18577,13 @@
  "rcp.peer_unseen":"Pas encore lu : le message de {who} à {t}",
  "rcp.peer_unseen_anon":"Pas encore lu : le message envoyé à {t}",
  "rcp.peer_none":"N’a encore lu aucun de vos messages",
- "rcp.kind_other":"[Message]"
+ "rcp.kind_other":"[Message]",
+ "rcp.g_seen":"Vu par le magasin",
+ "rcp.g_unseen":"Envoyé {t} · pas encore vu par le magasin",
+ "rcp.g_private":"Qui l'a lu dans le groupe n'est pas affiché",
+ "rcp.views":"{n}/{of} lu",
+ "rcp.views_hint":"Sur les {of} membres présents dans le groupe à l'envoi, {n} l'ont lu. Ceux arrivés après ou partis ne comptent pas. Les clients ne voient pas ce nombre.",
+ "rcp.waiting_hint_g":"Quelqu'un ici a vu une mention @magasin ou une réponse au personnel, et personne n'a répondu en 3 minutes (heures d'ouverture uniquement)",
+ "rcp.read_all_q_group":"Marquer tous les groupes non lus comme lus ? Les clients verront leurs messages comme vus par le magasin.",
+ "rcp.read_all_n_group":"{n} groupes marqués comme lus"
 }

@@ -14,6 +14,10 @@ export interface SeenOpts {
   every?: number // the least time between two reports, in milliseconds
 }
 
+// a message still on its way carries a stand-in number near
+// Number.MAX_SAFE_INTEGER (it sorts last): it is nobody's to read
+const real = (n: number) => n > 0 && n < 2 ** 50
+
 export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => void, opts: SeenOpts = {}) {
   const every = opts.every ?? 1000
   const shown = new Map<Element, number>() // the bubbles on screen enough, with their numbers
@@ -29,7 +33,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   function best(): number {
     if (!io) {
       let n = 0
-      cur?.querySelectorAll<HTMLElement>('[data-seq]').forEach(e => { n = Math.max(n, Number(e.dataset.seq) || 0) })
+      cur?.querySelectorAll<HTMLElement>('[data-seq]').forEach(e => { const v = Number(e.dataset.seq) || 0; if (real(v)) n = Math.max(n, v) })
       return n
     }
     let n = 0
@@ -66,7 +70,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
         const seq = Number((x.target as HTMLElement).dataset.seq) || 0
         const root = x.rootBounds?.height ?? 0
         const enough = x.isIntersecting && (x.intersectionRatio >= 0.5 || (root > 0 && x.intersectionRect.height >= root / 2))
-        if (enough && seq) shown.set(x.target, seq); else shown.delete(x.target)
+        if (enough && real(seq)) shown.set(x.target, seq); else shown.delete(x.target)
       }
       poke()
     }, { root: el, threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1] })
@@ -99,6 +103,8 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   })
   watch(box, () => start())
   onBeforeUnmount(() => {
+    // what was seen and waits for its turn goes now: the page is closing
+    if (timer) { clearTimeout(timer); flush() }
     stop(); clearTimeout(timer)
     document.removeEventListener('visibilitychange', back)
     window.removeEventListener('focus', back)

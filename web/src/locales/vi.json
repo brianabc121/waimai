@@ -18577,5 +18577,13 @@
  "rcp.peer_unseen":"Tin {who} gửi lúc {t} chưa được đọc",
  "rcp.peer_unseen_anon":"Tin gửi lúc {t} chưa được đọc",
  "rcp.peer_none":"Chưa đọc tin nhắn nào của bạn",
- "rcp.kind_other":"[Tin nhắn]"
+ "rcp.kind_other":"[Tin nhắn]",
+ "rcp.g_seen":"Cửa hàng đã xem",
+ "rcp.g_unseen":"Đã gửi {t} · cửa hàng chưa xem",
+ "rcp.g_private":"Không hiển thị ai trong nhóm đã đọc",
+ "rcp.views":"{n}/{of} đã đọc",
+ "rcp.views_hint":"Trong {of} thành viên có mặt trong nhóm khi gửi tin này, {n} người đã xem. Người vào nhóm sau hoặc đã rời nhóm không được tính. Khách hàng không thấy con số này.",
+ "rcp.waiting_hint_g":"Cửa hàng đã xem tin khách @cửa hàng hoặc trả lời nhân viên nhưng 3 phút chưa ai trả lời (chỉ tính giờ mở cửa)",
+ "rcp.read_all_q_group":"Đánh dấu tất cả nhóm chưa đọc là đã đọc? Khách hàng sẽ thấy tin của mình đã được cửa hàng xem.",
+ "rcp.read_all_n_group":"Đã đánh dấu {n} nhóm là đã đọc"
 }

@@ -63,6 +63,12 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/groups/:id/messages", s.storeGroupSend)
 	auth.POST("/merchant/branches/:bid/groups/:id/images", s.storeGroupImage)
 	auth.POST("/merchant/branches/:bid/groups/:id/read", s.storeGroupRead)
+	// 已读未读 (docs/READ_RECEIPT_DESIGN.md §7): how many read the store's
+	// messages, "不用回", "标为未读", "全部标为已读"
+	auth.GET("/merchant/branches/:bid/groups/:id/views", s.storeGroupViews)
+	auth.PUT("/merchant/branches/:bid/groups/:id/skip", s.storeGroupSkip)
+	auth.PUT("/merchant/branches/:bid/groups/:id/mark", s.storeGroupMark)
+	auth.POST("/merchant/branches/:bid/groups/read-all", s.storeGroupReadAll)
 	auth.POST("/merchant/branches/:bid/groups/:id/messages/:mid/delete", s.storeGroupDelete)
 	auth.POST("/merchant/branches/:bid/groups/:id/messages/:mid/report", s.storeGroupReport)
 	auth.GET("/merchant/branches/:bid/groups/:id/members", s.groupMembers)
@@ -253,7 +259,7 @@ func (s *Server) groupEvents(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	s.Hub.serve(c, &subscription{group: id})
+	s.Hub.serve(c, &subscription{group: id, member: cu.ID})
 }
 
 func (s *Server) groupSend(c *gin.Context) {
@@ -534,6 +540,50 @@ func (s *Server) storeGroupRead(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.StoreGroupRead(c, bid, currentUser(c), id, in.Seq))
+}
+
+// storeGroupViews is "86/128 已读" again under the store's messages on
+// screen, seqs=1,2,3 (docs/READ_RECEIPT_DESIGN.md §7).
+func (s *Server) storeGroupViews(c *gin.Context) {
+	bid, id, ok := storeGroupScope(c, pChat)
+	if !ok {
+		return
+	}
+	var seqs []int64
+	for _, x := range strings.Split(c.Query("seqs"), ",") {
+		if n, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64); err == nil && n > 0 {
+			seqs = append(seqs, n)
+		}
+	}
+	views, err := s.App.StoreGroupViews(c, bid, currentUser(c), id, seqs)
+	reply(c, gin.H{"views": views}, err)
+}
+
+// storeGroupSkip is "不用回" on a group's question to the store (§6.2).
+func (s *Server) storeGroupSkip(c *gin.Context) {
+	if bid, id, ok := storeGroupScope(c, pChat); ok {
+		reply(c, gin.H{"ok": true}, s.App.SkipStoreGroup(c, bid, currentUser(c), id))
+	}
+}
+
+// storeGroupMark is "标为未读" on a group, {"unread": false} takes it away (§6.3).
+func (s *Server) storeGroupMark(c *gin.Context) {
+	bid, id, ok := storeGroupScope(c, pChat)
+	var in struct {
+		Unread bool `json:"unread"`
+	}
+	if ok && bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.MarkStoreGroup(c, bid, currentUser(c), id, in.Unread))
+	}
+}
+
+// storeGroupReadAll is "全部标为已读" on the store's groups: those who
+// manage the groups, since the customers then see ✓✓ on everything (§6.3).
+func (s *Server) storeGroupReadAll(c *gin.Context) {
+	if bid, ok := branchScope(c, pGroupManage); ok {
+		n, err := s.App.ReadAllStoreGroups(c, bid, currentUser(c))
+		reply(c, gin.H{"read": n}, err)
+	}
 }
 
 func (s *Server) storeGroupMoments(c *gin.Context) {

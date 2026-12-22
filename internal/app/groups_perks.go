@@ -761,7 +761,7 @@ func (a *App) putPerkMsg(ctx context.Context, tx pgx.Tx, g *chatGroup, u *User, 
 	if err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET store_read_seq = greatest(store_read_seq, $2) WHERE id=$1`, g.ID, seq); err != nil {
+	if err := groupStaffPut(ctx, tx, g.ID, seq); err != nil {
 		return 0, err
 	}
 	rules, err := a.groupRules(ctx)

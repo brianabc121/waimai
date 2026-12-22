@@ -80,4 +80,13 @@ extend({
   'rcp.peer_unseen_anon': ['{t} 发的那条还没看', 'Not read yet: what you sent at {t}'],
   'rcp.peer_none': ['还没读过你们的消息', 'Has not read your messages yet'],
   'rcp.kind_other': ['[消息]', '[Message]'],
+  // 粉丝群 (§7): a customer sees only whether the store saw theirs; the store how many read its own
+  'rcp.g_seen': ['店员已看过', 'Seen by the store'],
+  'rcp.g_unseen': ['已发出 {t} · 店员还没看', 'Sent {t} · not seen by the store yet'],
+  'rcp.g_private': ['群里谁看过不显示', 'Who in the group read it is not shown'],
+  'rcp.views': ['{n}/{of} 已读', '{n}/{of} read'],
+  'rcp.views_hint': ['发这条时在群里的 {of} 位群友，{n} 位看过；后来进群、已经退群的不算。顾客那边不显示人数。', 'Of the {of} members in the group when this was sent, {n} have read it. Members who joined later or have left are not counted. Customers do not see this number.'],
+  'rcp.waiting_hint_g': ['顾客 @店铺 或回复店员的话店里看过、3 分钟没人回（营业时间里计时）', 'Someone here saw a customer\'s @ or reply to the store and nobody answered for 3 minutes (opening hours only)'],
+  'rcp.read_all_q_group': ['把所有未读的群都标为已读？顾客自己的消息会显示店员看过。', 'Mark every unread group as read? Customers will see their messages as seen by the store.'],
+  'rcp.read_all_n_group': ['{n} 个群已标为已读', '{n} groups marked as read'],
 })

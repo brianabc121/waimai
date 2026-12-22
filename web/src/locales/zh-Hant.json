@@ -18579,5 +18579,13 @@
 "rcp.peer_unseen":"{t} {who} 發的那條還沒看",
 "rcp.peer_unseen_anon":"{t} 發的那條還沒看",
 "rcp.peer_none":"還沒讀過你們的訊息",
-"rcp.kind_other":"[訊息]"
+"rcp.kind_other":"[訊息]",
+"rcp.g_seen":"店員已看過",
+"rcp.g_unseen":"已發出 {t} · 店員還沒看",
+"rcp.g_private":"群裡誰看過不顯示",
+"rcp.views":"{n}/{of} 已讀",
+"rcp.views_hint":"發這條時在群裡的 {of} 位群友，{n} 位看過；後來進群、已經退群的不算。顧客那邊不顯示人數。",
+"rcp.waiting_hint_g":"顧客 @店鋪 或回覆店員的話店裡看過、3 分鐘沒人回（營業時間裡計時）",
+"rcp.read_all_q_group":"把所有未讀的群都標為已讀？顧客自己的訊息會顯示店員看過。",
+"rcp.read_all_n_group":"{n} 個群已標為已讀"
 }

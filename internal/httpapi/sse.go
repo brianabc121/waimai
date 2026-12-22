@@ -32,6 +32,8 @@ type subscription struct {
 	// the members of a customer group, and a store's group desk
 	group       int64
 	groupBranch int64
+	// member: whose page of the group it is (app.Event.GroupFor)
+	member int64
 	// the administrators' support desk
 	platform bool
 	// scoped: a store's staff, who hear the hints with data (typing, chat)
@@ -86,7 +88,7 @@ func (s *subscription) matches(ev app.Event) bool {
 		return s.customer == ev.CustomerID
 	}
 	if s.group != 0 {
-		return s.group == ev.GroupID
+		return s.group == ev.GroupID && (ev.GroupFor == nil || slices.Contains(ev.GroupFor, s.member))
 	}
 	if s.groupBranch != 0 {
 		return s.groupBranch == ev.GroupBranch
