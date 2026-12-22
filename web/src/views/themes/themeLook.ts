@@ -87,6 +87,14 @@ export function storeThemeOf(def: ThemeDef, look: ThemeLook, channel: Channel): 
     settings: settingsWith(def.settings, look.settings, channel), sections: fullSections(def, look, channel) }
 }
 
+// tidy is a setting's value as the server keeps it (store_themes_sections.go
+// ThemeSetting.check): words without the spaces around them and with plain
+// line ends. Left as typed, a look with "Welcome " never compared equal to
+// the published "Welcome", and the editor never said it was live (F16-4).
+function tidy(s: ThemeSetting | undefined, v: unknown): unknown {
+  return s && (s.type === 'text' || s.type === 'textarea') && typeof v === 'string' ? v.replace(/\r\n/g, '\n').trim() : v
+}
+
 // cleanLook is the look to save: the scheme's own values are not kept as
 // changes, so picking another scheme is not held back by them; the blocks
 // all there (fullSections), so a look and the server's copy of it compare
@@ -96,11 +104,31 @@ export function cleanLook(def: ThemeDef, look: ThemeLook, channel: Channel = 'de
   for (const k of OWNER_TOKENS) {
     const v = look.tokens?.[k]
     if (v === undefined || v === '' || String(v).toLowerCase() === String(base[k] ?? '').toLowerCase()) continue
-    tokens[k] = typeof v === 'string' ? v.toLowerCase() : v
+    // a colour in small letters; a font group is kept as the template names
+    // it, which the server compares letter for letter (review 21f1e0c F16-16)
+    tokens[k] = typeof v === 'string' && (k === 'brand' || k === 'accent') ? v.toLowerCase() : v
   }
-  const out: ThemeLook = { theme: look.theme, version: look.version ?? '', preset: look.preset, settings: { ...(look.settings ?? {}) }, sections: fullSections(def, look, channel) }
+  // the page's settings the template still has: one it dropped is refused by
+  // the server, and nothing in the editor could take it out (F16-19)
+  const settings: Record<string, unknown> = {}
+  for (const s of def.settings) if (look.settings && s.id in look.settings) settings[s.id] = tidy(s, look.settings[s.id])
+  const sections = fullSections(def, look, channel).map(b => {
+    const k = sectionDef(def, b.type)
+    return k ? { ...b, settings: Object.fromEntries(Object.entries(b.settings ?? {}).map(([id, v]) => [id, tidy(k.settings.find(s => s.id === id), v)])) } : b
+  })
+  const out: ThemeLook = { theme: look.theme, version: look.version ?? '', preset: look.preset, settings, sections }
   if (Object.keys(tokens).length) out.tokens = tokens
   return out
+}
+
+// typedHex is a colour as the owner typed it, as the look keeps it
+// (#rrggbb, small letters): "#abc" and either without the "#" are taken too;
+// null for anything else
+export function typedHex(typed: string): string | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(typed.trim())
+  if (!m) return null
+  const h = m[1].toLowerCase()
+  return '#' + (h.length === 3 ? [...h].map(c => c + c).join('') : h)
 }
 
 // sameLook says whether two looks show the same page
@@ -119,9 +147,11 @@ export function sameLook(a: ThemeLook | null | undefined, b: ThemeLook | null | 
 export type LookChange =
   | { kind: 'first' }
   | { kind: 'theme'; theme: string; version: string }
+  // the same template in another version, with nothing else to say
+  | { kind: 'version'; version: string }
   | { kind: 'preset'; preset: string }
   | { kind: 'token'; token: OwnerToken; value: string | number | null }
-  | { kind: 'setting'; id: string; value: string }
+  | { kind: 'setting'; id: string; value: unknown }
   // a block: put in, taken out, turned on or off, set up otherwise; or the blocks put in another order
   | { kind: 'section'; what: 'add' | 'remove' | 'on' | 'off' | 'set'; type: string; id: string }
   | { kind: 'order' }
@@ -139,9 +169,39 @@ export function lookChanges(prev: ThemeLook | null, next: ThemeLook): LookChange
   const ids = [...new Set([...Object.keys(prev.settings ?? {}), ...Object.keys(next.settings ?? {})])].sort()
   for (const id of ids) {
     const a = prev.settings?.[id], b = next.settings?.[id]
-    if (String(a ?? '') !== String(b ?? '') && b !== undefined) out.push({ kind: 'setting', id, value: String(b) })
+    if (String(a ?? '') !== String(b ?? '') && b !== undefined) out.push({ kind: 'setting', id, value: b })
   }
-  return [...out, ...sectionChanges(prev.sections ?? [], next.sections ?? [])]
+  out.push(...sectionChanges(prev.sections ?? [], next.sections ?? []))
+  // only the version went up: said, and not "no changes" (review 21f1e0c F16-15)
+  if (!out.length && (prev.version || '') !== (next.version || '') && next.version) out.push({ kind: 'version', version: next.version })
+  return out
+}
+
+// SettingSaid is a setting's value as the history says it: by the kind of
+// thing it is (a choice by its name, on or off, how many goods, words cut
+// short), not the value as stored ("true", "12,15,18", a whole paragraph)
+export type SettingSaid =
+  | { as: 'option'; value: string }
+  | { as: 'on' } | { as: 'off' }
+  | { as: 'goods'; n: number }
+  | { as: 'number'; n: number }
+  | { as: 'picked' } | { as: 'unpicked' }
+  | { as: 'words'; text: string } | { as: 'own_words' }
+const SAID_WORDS = 20
+// type: the setting's (theme.json), when the template is known; else the value says
+export function settingSaid(type: string | undefined, v: unknown): SettingSaid {
+  if (type === 'toggle' || typeof v === 'boolean') return v ? { as: 'on' } : { as: 'off' }
+  if (type === 'items' || Array.isArray(v)) return { as: 'goods', n: Array.isArray(v) ? v.length : 0 }
+  if (type === 'category' || type === 'media') return Number(v) > 0 ? { as: 'picked' } : { as: 'unpicked' }
+  if (type === 'number' || typeof v === 'number') return { as: 'number', n: Number(v) || 0 }
+  const s = String(v ?? '')
+  if (type === 'text' || type === 'textarea') {
+    const one = s.replace(/\s+/g, ' ').trim()
+    if (!one) return { as: 'own_words' }
+    const letters = [...one]
+    return { as: 'words', text: letters.length > SAID_WORDS ? letters.slice(0, SAID_WORDS).join('') + '…' : one }
+  }
+  return { as: 'option', value: s }
 }
 
 // sectionChanges is what changed in the blocks (an empty list is the
@@ -177,6 +237,8 @@ export class Steps {
     if (this.list.length > this.max) this.list.shift()
     this.at = this.list.length - 1
   }
+  // isAt: the look is the step the owner is at (nothing new to keep)
+  isAt(look: ThemeLook) { return this.list[this.at] === JSON.stringify(look) }
   get canUndo() { return this.at > 0 }
   get canRedo() { return this.at < this.list.length - 1 }
   undo(): ThemeLook | null { return this.canUndo ? JSON.parse(this.list[--this.at]) : null }

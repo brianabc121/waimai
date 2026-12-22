@@ -18624,5 +18624,16 @@
 "dsp.queue.save_first":"先儲存或復原剛改的順序",
 "oe.l.by.guest":"客人掃碼",
 "orb.l.went_off":"{time} 下班了 · 班到 {b}",
-"sb.d.record_more":"只列最近 {n} 張"
+"sb.d.record_more":"只列最近 {n} 張",
+"tm.qr.failed":"QR Code 沒有產生出來，請複製下面的連結到手機上開啟。",
+"tm.chg.version":"範本更新到 {version}",
+"tm.chg.v_on":"開",
+"tm.chg.v_off":"關",
+"tm.chg.v_goods":"選了 {n} 個商品",
+"tm.chg.v_picked":"已選",
+"tm.chg.v_unpicked":"不選",
+"tm.chg.v_own_words":"用範本自帶的文字",
+"tm.ed.no_channel":"這裡沒有「{channel}」這個頁面可以裝修。",
+"tm.ed.nothing":"現在的樣子和顧客看到的一樣，沒有要發佈的。",
+"tm.ed.no_preview":"預覽沒有打開。"
 }

@@ -34,6 +34,8 @@ const later = () => { cancelAnimationFrame(frameReq); frameReq = requestAnimatio
 
 export function editorBridge(): () => void {
   if (window.parent === window) return () => {}
+  // false once taken down: a frame asked for before then draws nothing
+  let on = true
   const onMessage = (e: MessageEvent) => {
     const d = e.data as { type?: string; id?: string; label?: string } | null
     if (e.origin !== location.origin || e.source !== window.parent || d?.type !== 'hm:focus') return
@@ -43,6 +45,7 @@ export function editorBridge(): () => void {
     if (!focusId) { box?.remove(); box = null; return }
     // after the page has drawn the look that came with it
     requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!on) return
       const el = blockEl(focusId)
       if (el && moved) el.scrollIntoView({ block: 'start', behavior: 'smooth' })
       place()
@@ -66,6 +69,11 @@ export function editorBridge(): () => void {
     window.removeEventListener('scroll', later, { capture: true })
     window.removeEventListener('resize', later)
     watcher.disconnect()
+    // nothing is outlined any more, and no frame still waiting draws the
+    // outline again with nobody left to move or remove it (review 21f1e0c F16-13)
+    on = false
+    cancelAnimationFrame(frameReq)
+    focusId = ''; focusLabel = ''
     box?.remove(); box = null
   }
 }

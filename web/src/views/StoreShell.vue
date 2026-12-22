@@ -10,6 +10,7 @@ import { canonical, pageTitle } from '../seo'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get } from '../api'
+import { latest } from '../retry'
 import { addLine, linePrice, pruneNoteTags, useCart } from '../cart'
 import { cartSums } from '../cartSums'
 import { hasChoices } from '../notes'
@@ -109,13 +110,20 @@ const feedUnseen = ref(false)
 // what the page says about the store first, the same words search engines
 // and AI read (docs/GEO_DESIGN.md §6.2, §6.3): read when the template asks
 const facts = ref<StoreFacts | null>(null)
+// factsLang: the language they are in, or are being read in. A read that
+// failed is forgotten, so the next ask reads again (it was never read again
+// in that language), and an answer in a language the page has left is not
+// shown (review 21f1e0c F01-10).
 let factsLang = '', factsWanted = false
 async function loadFacts() {
   factsWanted = true
-  if (factsLang === locale.value) return
-  factsLang = locale.value
-  const r = await get<{ lang: string; glance: string; facts: { label?: string; text: string }[] }>(`/stores/${props.slug}/facts?lang=${locale.value}`).catch(() => null)
+  const lang = locale.value
+  if (factsLang === lang) return
+  factsLang = lang
+  const r = await get<{ lang: string; glance: string; facts: { label?: string; text: string }[] }>(`/stores/${props.slug}/facts?lang=${lang}`).catch(() => null)
+  if (factsLang !== lang) return
   facts.value = r ? { glance: r.glance, facts: r.facts.map(x => ({ label: x.label ?? '', text: x.text })) } : null
+  if (!r) factsLang = ''
 }
 watch(locale, () => { if (factsWanted) void loadFacts() })
 
@@ -124,10 +132,16 @@ onUnmounted(() => document.querySelector('link[rel=canonical]')?.remove())
 // the store's top-up offer, for the bar that leads to its offers page
 const stored = ref<StoredOffers | null>(null)
 
+// loads: the store is read again when the language changes, and only the
+// last read is taken. The answer of an earlier one, come late, left the
+// goods in a language the page had already left (review 21f1e0c F01-11).
+const loads = latest()
 async function load() {
   error.value = ''
+  const mine = loads.next()
   try {
     const s = await get<Storefront>(withTry(props.slug, `/stores/${props.slug}?lang=${locale.value}`) + (previewTok ? `&preview=${encodeURIComponent(previewTok)}` : ''))
+    if (!mine()) return
     // the template editor beside this page keeps the look it is changing
     if (s.preview === 'on' && liveLook) s.theme = liveLook
     store.value = s
@@ -154,7 +168,7 @@ async function load() {
     if (cart.zoneId && !s.zones.some(z => z.id === cart.zoneId)) cart.zoneId = null
     if (s.branch.zone_mode === 'map') await relocate()
   } catch (e) {
-    error.value = e instanceof ApiError && e.status === 404 ? t('not_found') : t('offline')
+    if (mine()) error.value = e instanceof ApiError && e.status === 404 ? t('not_found') : t('offline')
   }
 }
 onMounted(load)

@@ -84,7 +84,7 @@ function noted(e: Event) {
 @media (min-width: 1100px) {
   .mt { padding-bottom: 24px; }
   .mt-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding: 0 16px; }
-  .mt-side { display: block; position: sticky; top: 12px; align-self: start; margin-top: 10px; }
+  .mt-side { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: 10px; }
   .mt-bar { display: none; }
 }
 </style>

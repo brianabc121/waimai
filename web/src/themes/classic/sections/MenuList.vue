@@ -108,14 +108,14 @@ defineExpose({ scrollTo })
 
 <style scoped>
 .deal { display: inline-block; align-self: flex-start; width: fit-content; margin-top: 2px; padding: 0 6px; border: 1px solid #c2410c; border-radius: 4px; color: #c2410c; font-size: 11px; line-height: 16px; }
-.cats { display: flex; gap: 8px; overflow-x: auto; padding: 10px 14px; position: sticky; top: var(--menu-top, 0px); background: var(--bg); z-index: 10; }
+.cats { display: flex; gap: 8px; overflow-x: auto; padding: 10px 14px; position: sticky; top: calc(var(--menu-top, 0px) + var(--hm-top, 0px)); background: var(--bg); z-index: 10; }
 .cats button { position: relative; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 14px; white-space: nowrap; cursor: pointer; }
 .cats button.on { border-color: var(--brand); color: var(--brand-dark); }
 .badge { display: inline-block; margin-inline-start: 5px; vertical-align: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #e5352b; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
 .must { display: inline-block; margin-inline-start: 4px; padding: 0 5px; border-radius: 4px; background: var(--brand-soft); color: var(--brand-dark); font-size: 11px; font-weight: 600; line-height: 16px; vertical-align: middle; white-space: nowrap; }
 .body { padding-bottom: var(--menu-pad, 0px); }
 .lists { padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 14px; }
-.cat { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: calc(var(--menu-top, 0px) + 60px); }
+.cat { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: calc(var(--menu-top, 0px) + 60px + var(--hm-top, 0px)); }
 .items { display: flex; flex-direction: column; gap: 10px; }
 .item { display: flex; gap: 12px; cursor: pointer; }
 .item img, .item .ph { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; flex: none; }
@@ -143,7 +143,7 @@ defineExpose({ scrollTo })
 .list .cats .badge { position: absolute; top: 4px; inset-inline-end: 4px; margin: 0; }
 .list .cats .must { display: block; width: fit-content; margin: 3px auto 0; }
 .list .lists { flex: 1; min-width: 0; padding: 0 12px 14px; gap: 6px; }
-.list .cat { scroll-margin-top: var(--menu-top, 0px); gap: 0; }
+.list .cat { scroll-margin-top: calc(var(--menu-top, 0px) + var(--hm-top, 0px)); gap: 0; }
 .list .cat > h2 { font-size: 13px; font-weight: 600; color: var(--muted); padding: 12px 0 2px; }
 .list .items { gap: 0; }
 .list .item { border: 0; border-radius: 0; box-shadow: none; background: none; padding: 10px 0; gap: 12px; }

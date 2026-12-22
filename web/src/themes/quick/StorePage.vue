@@ -69,7 +69,7 @@ const firstDeal = computed(() => deals.orderDeals.find(d => d.liveNow) ?? null)
 @media (min-width: 1100px) {
   .qk { padding-bottom: 24px; }
   .qk-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; padding: 0 24px; }
-  .qk-side { display: block; position: sticky; top: 12px; align-self: start; margin-top: 16px; }
+  .qk-side { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: 16px; }
   .qk-bar { display: none; }
 }
 </style>

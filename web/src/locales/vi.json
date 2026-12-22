@@ -18622,5 +18622,16 @@
  "dsp.queue.save_first":"Hãy lưu hoặc hoàn tác thứ tự mới trước",
  "oe.l.by.guest":"Khách (mã bàn)",
  "orb.l.went_off":"Nghỉ từ {time} · ca đến {b}",
- "sb.d.record_more":"Chỉ hiện {n} đơn gần nhất"
+ "sb.d.record_more":"Chỉ hiện {n} đơn gần nhất",
+ "tm.qr.failed":"Không tạo được mã QR. Hãy sao chép liên kết bên dưới và mở trên điện thoại.",
+ "tm.chg.version":"Mẫu được cập nhật lên {version}",
+ "tm.chg.v_on":"bật",
+ "tm.chg.v_off":"tắt",
+ "tm.chg.v_goods":"đã chọn {n} sản phẩm",
+ "tm.chg.v_picked":"đã chọn",
+ "tm.chg.v_unpicked":"không chọn",
+ "tm.chg.v_own_words":"dùng chữ có sẵn của mẫu",
+ "tm.ed.no_channel":"Ở đây không có trang “{channel}” để thiết kế.",
+ "tm.ed.nothing":"Giao diện hiện tại giống với những gì khách đang thấy: không có gì để xuất bản.",
+ "tm.ed.no_preview":"Bản xem trước chưa mở được."
 }

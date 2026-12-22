@@ -65,9 +65,13 @@ import { keepGet } from '../keep'
 
 const router = useRouter(), route = useRoute()
 // a page marked fresh is a page of its own for every address: a copy opened
-// from the manual's editor edits the copy (review 5b80f72 F09a-1)
+// from the manual's editor edits the copy (review 5b80f72 F09a-1). 'brand':
+// by the path and ?brand= only (the template pages: another channel, template
+// or brand typed into the address is another page, while ?channel= changing
+// on a template's page is not: review 21f1e0c F16-10)
 const viewKey = computed(() => {
   const f = route.meta.fresh
+  if (f === 'brand') return `${session.branchId}|${route.path}|${String(route.query.brand ?? '')}`
   return f === 'full' ? `${session.branchId}|${route.fullPath}` : f ? `${session.branchId}|${route.path}` : String(session.branchId)
 })
 const shell = useShell('store')

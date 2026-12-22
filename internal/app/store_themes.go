@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"slices"
 	"time"
 
@@ -115,7 +116,7 @@ func (s ThemeSetting) defaultFor(channel string) any {
 // left (list), a strip of signature goods first (featured) or in a grid
 // (grid, the tablet's).
 var classicTheme = ThemeDef{
-	Key: "classic", Version: "1.0.1", Name: "经典", Channels: ThemeChannels, Kinds: []string{"goods", "service", "parcel"},
+	Key: "classic", Version: "1.0.2", Name: "经典", Channels: ThemeChannels, Kinds: []string{"goods", "service", "parcel"},
 	Fit: []string{}, Fonts: []string{"system"},
 	Presets: []ThemePreset{
 		{Key: "orange", Tokens: classicTokens("#d9480f")},
@@ -220,7 +221,14 @@ func (l *ThemeLook) normalize(channel string) error {
 		l.Preset = d.Presets[0].Key
 	}
 	if _, ok := d.preset(l.Preset); !ok {
-		return ErrValidation("the template has no such colour scheme")
+		// one the platform added through another server since this one
+		// last read them?
+		if schemeAddedElsewhere() {
+			d, _ = themeDef(l.Theme)
+		}
+		if _, ok := d.preset(l.Preset); !ok {
+			return ErrValidation("the template has no such colour scheme")
+		}
 	}
 	settings, err := normalizeSettings(d.Settings, l.Settings, channel, "")
 	if err != nil {
@@ -451,9 +459,12 @@ func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, chann
 		return err
 	}
 	if d, _ := themeDef(l.Theme); !d.covers(themeKindsOf(b)) {
-		return Err(422, "THEME_KIND", "this template is not made for what the store sells")
+		return errThemeKind()
 	}
 	if err := needThemeOpen(ctx, a.DB, branchID, l.Theme); err != nil {
+		return err
+	}
+	if err := needPresetOffered(ctx, a.DB, branchID, brandID, channel, l); err != nil {
 		return err
 	}
 	if err := checkThemeLock(ctx, a.DB, branchID, brandID, channel, l); err != nil {
@@ -513,10 +524,14 @@ func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel
 		if err := checkThemeLock(ctx, tx, branchID, brandID, channel, l); err != nil {
 			return err
 		}
+		// a draft kept from before the platform put its scheme away
+		if err := needPresetOffered(ctx, tx, branchID, brandID, channel, l); err != nil {
+			return err
+		}
 		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, 0, false)
 	})
 	if err == nil {
-		err = a.translateLook(ctx, branchID)
+		a.translateLookLater(ctx, branchID)
 	}
 	return err
 }
@@ -529,4 +544,15 @@ func (a *App) translateLook(ctx context.Context, branchID int64) error {
 		return err
 	}
 	return a.QueueTranslate(ctx, branchID, false)
+}
+
+// translateLookLater is translateLook after a look was published: the look
+// is live whatever becomes of this, so a fault here is not the owner's to
+// see (told "failed", the owner published again and got "no draft", with
+// guests on the new look already; review 21f1e0c B39-8). The words not
+// queued now go with the store's next translation.
+func (a *App) translateLookLater(ctx context.Context, branchID int64) {
+	if err := a.translateLook(ctx, branchID); err != nil {
+		log.Printf("store %d: the words of the look just published were not queued for translation: %v", branchID, err)
+	}
 }

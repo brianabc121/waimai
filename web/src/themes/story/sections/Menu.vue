@@ -2,7 +2,7 @@
 // The goods (block "menu", required): the categories in a row under the
 // top bar, and each category's goods as lines with a picture beside them,
 // in two columns on a computer.
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onShowCategory, openItem, t, useCatalog, HmAdd, HmDealTag, HmImg, HmMoney, type PageSection } from '@hm/theme'
 
 defineProps<{ section: PageSection }>()
@@ -32,8 +32,15 @@ onMounted(() => {
     current.value = Number((hit.target as HTMLElement).dataset.id)
     showChip(row.value, row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${current.value}"]`))
   }, { rootMargin: '-130px 0px -65% 0px' })
-  document.querySelectorAll('.sy-menu [data-hm="cat-items"]').forEach(el => seen!.observe(el))
+  watchGroups()
 })
+function watchGroups() {
+  seen?.disconnect()
+  document.querySelectorAll('.sy-menu [data-hm="cat-items"]').forEach(el => seen?.observe(el))
+}
+// the sections there are change (delivery to pickup, the store read again):
+// the new ones are watched too, or their chip never lit (review 21f1e0c F15-15)
+watch(() => catalog.categories.map(c => c.id).join(), () => nextTick(watchGroups))
 onBeforeUnmount(() => seen?.disconnect())
 </script>
 
@@ -65,14 +72,14 @@ onBeforeUnmount(() => seen?.disconnect())
 </template>
 
 <style scoped>
-.sy-menu { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 0 0; scroll-margin-top: 60px; }
+.sy-menu { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 0 0; scroll-margin-top: calc(60px + var(--hm-top, 0px)); }
 .sy-menu > h2 { margin: 0 20px 10px; font-size: clamp(24px, 5.5vw, 32px); font-weight: 600; }
-.sy-cats { position: sticky; top: 60px; z-index: 6; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 0 12px; background: var(--hm-bg); border-bottom: 1px solid var(--hm-line); }
+.sy-cats { position: sticky; top: calc(60px + var(--hm-top, 0px)); z-index: 6; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 0 12px; background: var(--hm-bg); border-bottom: 1px solid var(--hm-line); }
 .sy-cats button { flex: none; min-height: 48px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--hm-muted); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
 .sy-cats button.on { color: var(--hm-ink); border-bottom-color: var(--hm-accent); }
 .sy-cats small { font-size: 12px; }
 .sy-goods { padding: 0 20px; }
-.sy-goods > section { scroll-margin-top: 120px; }
+.sy-goods > section { scroll-margin-top: calc(120px + var(--hm-top, 0px)); }
 .sy-goods h3 { margin: 28px 0 6px; font-size: 20px; font-weight: 600; }
 .sy-goods h3 small { font-size: 13px; color: var(--hm-muted); font-weight: 400; }
 .sy-empty { color: var(--hm-muted); text-align: center; padding: 48px 0; }

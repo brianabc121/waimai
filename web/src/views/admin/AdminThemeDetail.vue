@@ -57,10 +57,14 @@ async function sendReport(e: Event) {
   if (!f || !live.value) return
   const v = live.value.version
   let n = 0
+  // back: the version had passed review and the new report's checks did
+  // not all pass, so it waits for review again (review 21f1e0c B39-5)
+  let back = false
   await run(async () => {
-    n = (await upload<{ shots: number }>(`/admin/themes/${key.value}/versions/${encodeURIComponent(v)}/report`, f, { 'Content-Type': 'application/zip' })).shots
+    const r = await upload<{ shots: number; review_back?: boolean }>(`/admin/themes/${key.value}/versions/${encodeURIComponent(v)}/report`, f, { 'Content-Type': 'application/zip' })
+    n = r.shots; back = !!r.review_back
   })
-  if (!error.value) done.value = t('ad.th.done.report', { n })
+  if (!error.value) done.value = t('ad.th.done.report', { n }) + (back ? ' ' + t('ad.th.done.review_back') : '')
   if (file.value) file.value.value = ''
 }
 const fails = computed(() => (report.value ? failures(report.value) : []))

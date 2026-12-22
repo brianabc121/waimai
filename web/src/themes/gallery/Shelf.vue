@@ -87,7 +87,7 @@ watch(current, id => {
 </template>
 
 <style scoped>
-.gl-cats { position: sticky; top: 0; z-index: 5; background: var(--hm-bg); padding: 10px 0; }
+.gl-cats { position: sticky; top: var(--hm-top, 0px); z-index: 5; background: var(--hm-bg); padding: 10px 0; }
 .gl-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px max(16px, calc((100% - 1148px) / 2)); }
 .gl-row::-webkit-scrollbar { display: none; }
 .gl-chip { flex: none; min-height: 40px; padding: 0 16px; border: 1px solid var(--hm-line); border-radius: 999px; background: var(--hm-surface); color: var(--hm-ink); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }

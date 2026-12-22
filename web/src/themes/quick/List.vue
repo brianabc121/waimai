@@ -5,7 +5,7 @@
 // about it, price and stepper. No pictures unless the owner turns them on.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings,
+  oftenBump, oftenOrder, oftenRead, oftenText, onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings,
   HmAdd, HmDealTag, HmImg, HmMoney, type ThemeCategory, type ThemeItem,
 } from '@hm/theme'
 
@@ -25,21 +25,12 @@ const shown = computed<ThemeCategory[]>(() => {
 
 // ---- the usual goods: how often each was added here ----
 const MOST = 24
-const counts = ref<Map<number, number>>(read())
-function read(): Map<number, number> {
-  const out = new Map<number, number>()
-  for (const part of remember('often').split(',')) {
-    const [id, n] = part.split(':').map(Number)
-    if (id > 0 && n > 0) out.set(id, n)
-  }
-  return out
-}
+const counts = ref<Map<number, number>>(oftenRead(remember('often')))
+// one more of a good: when 24 are kept, the one ordered least and longest
+// ago makes room for a new one
 function bump(id: number) {
-  const m = new Map(counts.value)
-  m.set(id, (m.get(id) ?? 0) + 1)
-  const top = [...m].sort((a, b) => b[1] - a[1]).slice(0, MOST)
-  counts.value = new Map(top)
-  remember('often', top.map(([i, n]) => `${i}:${n}`).join(','))
+  counts.value = oftenBump(counts.value, id, MOST)
+  remember('often', oftenText(counts.value))
 }
 // a "+" tapped anywhere in the list counts for its good
 function noted(e: Event) {
@@ -50,18 +41,25 @@ function noted(e: Event) {
 const often = computed<ThemeItem[]>(() => {
   if (settings.value.often === false) return []
   const here = new Map(catalog.categories.flatMap(c => c.items).map(i => [i.id, i]))
-  return [...counts.value].sort((a, b) => b[1] - a[1]).map(([id]) => here.get(id)).filter((i): i is ThemeItem => !!i && i.available).slice(0, 6)
+  return oftenOrder(counts.value).map(id => here.get(id)).filter((i): i is ThemeItem => !!i && i.available).slice(0, 6)
 })
 function again(it: ThemeItem) { bump(it.id); cart.add(it.id) }
 
 // ---- the tabs ----
 const current = ref(0)
 const tabs = ref<HTMLElement | null>(null)
-function go(id: number) {
+function to(id: number) {
   current.value = id
   document.getElementById('qk-cat-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
-onShowCategory(id => { q.value = ''; nextTick(() => go(id)) })
+// a tab leaves the search: the category may have nothing of what was
+// searched for, and was then not on the page to go to (review 21f1e0c F15-21)
+function go(id: number) {
+  if (!q.value) { to(id); return }
+  q.value = ''
+  nextTick(() => to(id))
+}
+onShowCategory(go)
 // keeps the chip of the category in view by scrolling its own row only:
 // scrollIntoView would also move where Tab starts (Chrome 153) and the page
 function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null | undefined) {
@@ -136,11 +134,11 @@ watch(current, id => showChip(tabs.value, tabs.value?.querySelector<HTMLElement>
 .qk-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .qk-chip { flex: none; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--hm-line); background: var(--hm-bg); color: var(--hm-ink); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .qk-chip b { color: var(--hm-brand); }
-.qk-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 0 8px; background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); }
+.qk-tabs { position: sticky; top: var(--hm-top, 0px); z-index: 5; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 0 8px; background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); }
 .qk-tabs button { flex: none; min-height: 48px; padding: 0 10px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--hm-muted); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
 .qk-tabs button.on { color: var(--hm-brand); border-bottom-color: var(--hm-brand); font-weight: 700; }
 .qk-tabs small { font-size: 12px; }
-.qk-goods section { scroll-margin-top: 50px; }
+.qk-goods section { scroll-margin-top: calc(50px + var(--hm-top, 0px)); }
 .qk-goods h2 { margin: 0; padding: 8px 16px; font-size: 13px; font-weight: 500; color: var(--hm-muted); background: var(--hm-bg); border-bottom: 1px solid var(--hm-line); }
 .qk-goods h2 small { font-size: 12px; }
 .qk-empty { color: var(--hm-muted); text-align: center; padding: 48px 16px; }

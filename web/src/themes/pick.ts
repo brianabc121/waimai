@@ -21,11 +21,23 @@ export function pickTheme(wanted: ComputedRef<string>): ComputedRef<ThemeEntry |
   watch(wanted, async key => {
     loaded.value = null
     const get = THEMES[key]
-    if (key === CLASSIC.key || !get) return
+    if (key === CLASSIC.key) return
+    if (!get) {
+      // a template this page's code does not have (an older copy of the
+      // page still open, a key not known): classic is drawn, and the open
+      // is told as one that gave way, not as the template's own good one
+      // (review 21f1e0c F15-13). After the shell has started the open.
+      await Promise.resolve()
+      if (wanted.value === key) fallBack(key, 'not in this build')
+      return
+    }
     let timer = 0
     try {
-      loaded.value = await Promise.race([get(), new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error('timeout')), THEME_WAIT_MS) })])
-    } catch (e) { fallBack(key, e) } finally { clearTimeout(timer) }
+      const got = await Promise.race([get(), new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error('timeout')), THEME_WAIT_MS) })])
+      // the page wants another by now: one that comes late does not take
+      // its place, nor does its being late count against it (review 21f1e0c F15-6)
+      if (wanted.value === key) loaded.value = got
+    } catch (e) { if (wanted.value === key) fallBack(key, e) } finally { clearTimeout(timer) }
   }, { immediate: true })
   // while another template comes, nothing; when it does not, the classic one
   const theme = computed<ThemeEntry | null>(() => wanted.value === CLASSIC.key || !THEMES[wanted.value] || fellBack.value === wanted.value ? CLASSIC : loaded.value)
