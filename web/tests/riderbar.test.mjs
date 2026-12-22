@@ -2,7 +2,7 @@
 // rider's name, and the tags on their orders. Now is 18:26 Manila time on 2026-12-18 (10:26 UTC).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chipOf, counts, lanes, lines } from '../src/riderBar.ts'
+import { chipOf, counts, km, lanes, lines } from '../src/riderBar.ts'
 
 const now = Date.parse('2026-12-18T10:26:00Z')
 const tz = 'Asia/Manila'
@@ -79,4 +79,29 @@ test('off duty: late first, then by the shift, leave, none', () => {
   assert.deepEqual(lines(none, now, true, tz), [{ k: 'no_shift' }])
   // a store without a rota this week: the name alone
   assert.deepEqual(lines(none, now, false, tz), [])
+})
+
+// review R11 F17-15: a rider who was on in the shift and went off part way through (a rest) is not "late" for it
+test('off duty part way through the shift: not late, after the late ones', () => {
+  const off = { lane: 'off', on_duty: false, state: 'off' }
+  const mia = rider(11, 'Mia', { ...off, shift: { starts_at: at(-26), ends_at: at(240), label: '' } })
+  // 14:00–22:00 by the rota, on from 14:00, off at 18:00
+  const rest = rider(16, 'Rest', { ...off, shift: { starts_at: at(-266), ends_at: at(214), label: '', went_off_at: at(-26) } })
+  const paolo = rider(12, 'Paolo', { ...off, shift: { starts_at: at(34), ends_at: at(300), label: '' } })
+  assert.deepEqual(lines(rest, now, true, tz), [{ k: 'went_off', v: { time: '18:00', b: '22:00' } }])
+  assert.deepEqual(lanes([paolo, rest, mia], now).off.map(r => r.display_name), ['Mia', 'Rest', 'Paolo'])
+  // never on in it: late since 14:00
+  const never = rider(17, 'Never', { ...off, shift: { starts_at: at(-266), ends_at: at(214), label: '', went_off_at: null } })
+  assert.deepEqual(lines(never, now, true, tz), [{ k: 'late', v: { time: '14:00', n: 266 }, bad: true }])
+})
+
+// review R11 F17-18: rounded first, so just under a kilometre is not "1000 m"
+test('a distance in words', () => {
+  assert.equal(km(null), '')
+  assert.equal(km(20), '20 m')
+  assert.equal(km(994), '990 m')
+  assert.equal(km(995), '1.0 km')
+  assert.equal(km(996), '1.0 km')
+  assert.equal(km(1000), '1.0 km')
+  assert.equal(km(1240), '1.2 km')
 })

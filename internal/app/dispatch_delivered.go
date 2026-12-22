@@ -91,7 +91,7 @@ func (a *App) DispatchDelivered(ctx context.Context, branchID int64, day, only s
 			LEFT JOIN delivery_tasks t ON t.order_id = o.id LEFT JOIN users u ON u.id = t.rider_id
 			LEFT JOIN LATERAL (SELECT c.service FROM courier_jobs c WHERE c.order_id = o.id AND c.status = 'done'
 				ORDER BY c.id DESC LIMIT 1) cj ON true
-		WHERE o.branch_id = $1 AND o.service_type = 'delivery' AND o.fulfillment_status = 'delivered'
+		WHERE o.branch_id = $1 AND `+deliveredWhere+`
 			AND o.completed_at >= $2 AND o.completed_at < $3
 		ORDER BY o.completed_at DESC, o.id DESC`, []any{branchID, from, to}, func(r pgx.Rows) error {
 		var d DeliveredRow

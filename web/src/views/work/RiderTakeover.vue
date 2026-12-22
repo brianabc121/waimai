@@ -13,29 +13,31 @@ import HandoffDigits from '../HandoffDigits.vue'
 import { maskedNo, waitLeft } from '../../handoffCheck'
 import '../../handoffWords'
 import { mapsAt, mapsTo, minsSince, type SwapLine } from '../../riderSwap'
+import { takeGroups } from '../../takeover'
 
 const props = defineProps<{ swaps: SwapLine[]; currency: string; timezone?: string; now: number }>()
 const emit = defineEmits<{ changed: [] }>()
 
 // by the rider who broke down
-const groups = computed(() => {
-  const m = new Map<number, SwapLine[]>()
-  for (const s of props.swaps) m.set(s.trouble_id, [...(m.get(s.trouble_id) ?? []), s])
-  return [...m.values()].map(lines => ({ id: lines[0].trouble_id, first: lines[0], lines,
-    going: lines.filter(s => s.status === 'going'), lost: lines.some(s => s.status === 'going' && !!s.lost_at) }))
-})
+const groups = computed(() => takeGroups(props.swaps))
 const hm = (at: string | null | undefined) => at ? whenText(at, props.timezone).split(' ').pop() ?? '' : ''
 
 // per bag: the change ticked, a message, the wait after wrong digits
-const st = reactive<Record<number, { float: boolean; msg: string; bad: boolean; wait: string; busy: boolean }>>({})
+// held: the digits typed (or "已拿到" tapped) before the change was ticked, sent once it is
+const st = reactive<Record<number, { float: boolean; msg: string; bad: boolean; wait: string; busy: boolean; held?: string }>>({})
 const of = (s: SwapLine) => (st[s.id] ??= { float: false, msg: '', bad: false, wait: '', busy: false })
+// no signal says so in the rider's language, not "network error" (review R11 F03-11)
+const errWords = (e: unknown) => e instanceof ApiError && e.code === 'NETWORK' ? t('offline') : (e as Error).message
 const waiting = (s: SwapLine) => !!of(s).wait && new Date(of(s).wait).getTime() > props.now
 // the digit boxes, emptied after a refusal so the rider can type again
 const boxes: Record<number, { clear: () => void } | undefined> = {}
 const keepBox = (id: number, el: unknown) => { boxes[id] = (el ?? undefined) as { clear: () => void } | undefined }
 async function take(s: SwapLine, digits = '') {
   const x = of(s)
-  if (s.float_with && s.float && !x.float) { x.msg = t('jj.t.float_need'); x.bad = true; return }
+  // the digits stay as typed and go once the change is ticked: the boxes only send on a key, so ticking after the
+  // hint did nothing (review R11 F03-10)
+  if (s.float_with && s.float && !x.float) { x.msg = t('jj.t.float_need'); x.bad = true; x.held = digits; return }
+  x.held = undefined
   x.busy = true; x.msg = ''; x.bad = false
   try {
     await post(`/rider/swaps/${s.id}/take`, { digits, float_taken: x.float })
@@ -48,7 +50,7 @@ async function take(s: SwapLine, digits = '') {
     x.msg = code === 'CHECK_WRONG' ? t('hc.bad.plain') : code === 'CHECK_REQUIRED' ? t('hc.required')
       : code === 'CHECK_WAIT' ? t('hc.wait', { time: waitLeft(d?.wait_until, props.now) })
       : code === 'FLOAT_CONFIRM' ? t('jj.t.float_need') : code === 'SWAP_GONE' ? t('jj.t.gone')
-      : code === 'NOT_ASSIGNED' ? t('wk.reassigned') : (e as Error).message
+      : code === 'NOT_ASSIGNED' ? t('wk.reassigned') : errWords(e)
     if (code === 'SWAP_GONE' || code === 'NOT_ASSIGNED') emit('changed')
     boxes[s.id]?.clear()
   }
@@ -61,14 +63,19 @@ async function missed(s: SwapLine, why: 'bag' | 'nobody') {
   try {
     await post(`/rider/swaps/${s.id}/missed`, { why })
     emit('changed')
-  } catch (e) { x.msg = (e as Error).message; x.bad = true }
+  } catch (e) { x.msg = errWords(e); x.bad = true }
   x.busy = false
+}
+// the change ticked after the hint: what was typed goes now
+function ticked(s: SwapLine) {
+  const x = of(s)
+  if (x.float && x.held !== undefined && !x.busy) void take(s, x.held)
 }
 </script>
 
 <template>
   <div v-for="g in groups" :key="g.id" class="card stack jj-take" data-testid="rider-takeover" :data-from="g.first.from_name">
-    <div class="row between"><b>{{ t('jj.t.title', { name: g.first.from_name, n: g.lines.length }) }}</b>
+    <div class="row between"><b>{{ t('jj.t.title', { name: g.first.from_name, n: g.n }) }}</b>
       <span v-if="g.going.length && g.first.eta_meet" class="small" data-testid="rider-takeover-eta">{{ t('jj.t.eta', { time: hm(g.first.eta_meet) }) }}</span></div>
     <template v-if="g.going.length">
       <div class="small"><span class="muted">{{ t('jj.t.meet') }}</span> <b>{{ g.first.meet_note || '—' }}</b></div>
@@ -87,7 +94,7 @@ async function missed(s: SwapLine, why: 'bag' | 'nobody') {
         <span v-else-if="s.status === 'missed'" class="tag bad">{{ t('jj.t.missed_done') }}</span></div>
       <template v-if="s.status === 'going'">
         <div v-if="s.no_head" class="small hc-no">{{ maskedNo(s.no_head) }}</div>
-        <label v-if="s.float_with && s.float" class="small jj-float"><input v-model="of(s).float" type="checkbox" data-testid="rider-takeover-float">
+        <label v-if="s.float_with && s.float" class="small jj-float"><input v-model="of(s).float" type="checkbox" data-testid="rider-takeover-float" @change="ticked(s)">
           {{ t('jj.t.float', { s: money(s.float, s.currency || currency) }) }}</label>
         <HandoffDigits v-if="s.check_on" :ref="el => keepBox(s.id, el)" :state="of(s).bad ? 'bad' : ''" :disabled="of(s).busy || waiting(s)" :label="s.public_no" @done="d => take(s, d)" />
         <button v-else class="btn primary block" :disabled="of(s).busy" data-testid="rider-takeover-got" @click="take(s)">{{ t('jj.t.got') }}</button>
@@ -99,7 +106,7 @@ async function missed(s: SwapLine, why: 'bag' | 'nobody') {
       <div v-if="g.lost" class="banner warn small" data-testid="rider-takeover-lost">{{ t('jj.t.lost_sent', { name: g.first.from_name }) }}</div>
       <button v-else class="btn block" data-testid="rider-takeover-nobody" @click="missed(g.going[0], 'nobody')">{{ t('jj.t.lost', { name: g.first.from_name }) }}</button>
     </template>
-    <b v-else-if="g.lines.some(s => s.status === 'done')" class="jj-all" data-testid="rider-takeover-all">{{ t('jj.t.all') }}</b>
+    <b v-else-if="g.allTaken" class="jj-all" data-testid="rider-takeover-all">{{ t('jj.t.all') }}</b>
   </div>
 </template>
 

@@ -303,9 +303,8 @@ active.value = api
 
 <template>
   <component :is="theme.home" v-if="phase === 'ready' && store && bill && theme" :key="theme.key" @vue:mounted="themeDrawn" />
-  <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
   <!-- the sitting before there is a bill to order on: the shell's own page -->
-  <div v-else :class="ipad ? 'tablet' : 'phone wide'" :style="{ paddingBottom: 0, ...themeVars(store?.theme) }">
+  <div v-else :class="ipad ? 'tablet' : 'phone wide'" :style="{ paddingBottom: 0, ...themeVars(store?.theme) }" data-test="table-own-page">
     <div class="topbar">
       <div class="row between">
         <h1 class="row" style="gap:8px"><img v-if="store?.logo" :src="store.logo" alt="" class="logo" />{{ access?.store_name ?? t('dine_in') }}<span v-if="access"> · {{ t('table') }} {{ access.table_name }}</span></h1>
@@ -334,6 +333,9 @@ active.value = api
     </div>
     <div v-else-if="phase === 'idle'" class="section"><div class="card welcome" data-test="idle">{{ t('waiting_open') }}</div></div>
   </div>
+  <!-- after the pair above, as in StoreShell: between them it took the v-else for itself, and the shell's own page
+       was drawn together with the template (review R11 F02-1) -->
+  <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
 </template>
 
 <style scoped>

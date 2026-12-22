@@ -26,7 +26,8 @@ type Tab = 'overview' | 'waste' | 'failed'
 const tab = computed<Tab>(() => (route.query.tab === 'failed' || route.query.tab === 'waste' ? route.query.tab : 'overview'))
 const period = computed<StatsPeriodKey>(() => STATS_PERIODS.find(p => p === route.query.p) ?? (route.query.from ? 'custom' : 'month'))
 const days = ref({ from: '', to: '' })
-const custom = ref(false)
+// a link with its own days opens with the days shown (review R11 F17-10)
+const custom = ref(period.value === 'custom')
 const query = (q: Record<string, string>) => router.replace({ query: Object.fromEntries(Object.entries(q).filter(([, v]) => v)) })
 const setTab = (k: Tab) => query({ ...keep(), tab: k === 'overview' ? '' : k })
 function keep(): Record<string, string> {
@@ -86,7 +87,8 @@ const prevWord = computed(() => (per.value ? t('tj.prev.' + per.value.period, { 
 function change(now: number, before: number) {
   const pct = changePct(now, before)
   if (pct == null) return null
-  return { up: pct > 0, text: pct === 0 ? t('tj.flat') : t(pct > 0 ? 'tj.up' : 'tj.down', { pct: Math.abs(pct).toFixed(1) }) }
+  // tone: the same as before is neither better nor worse (review R11 F17-11)
+  return { up: pct > 0, flat: pct === 0, text: pct === 0 ? t('tj.flat') : t(pct > 0 ? 'tj.up' : 'tj.down', { pct: Math.abs(pct).toFixed(1) }) }
 }
 // the store's time: 12-22 12:41
 const at = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: per.value?.timezone, hour12: false }).slice(5, 16)
@@ -144,17 +146,19 @@ const othersText = computed(() => (waste.value?.others ?? []).map(x => `${reason
 // a reason's row opened: its wastes of these days
 const opened = ref(0)
 const docs = ref<StatsWasteDocs | null>(null)
+// why the opened row has no wastes to show (review R11 F17-12: it used to stay on "…")
+const docsError = ref('')
 const docsTurn = latest()
 async function openReason(x: StatsReasonRow) {
   if (!x.reason.id) return
   if (opened.value === x.reason.id) { opened.value = 0; return }
   opened.value = x.reason.id
-  docs.value = null
+  docs.value = null; docsError.value = ''
   const mine = docsTurn.next()
   try {
     const r = await get<StatsWasteDocs>(`${base}/stats/waste/docs?reason=${x.reason.id}&${q.value}`)
     if (mine()) docs.value = r
-  } catch (e) { if (mine()) error.value = t('tj.error', { msg: (e as Error).message }) }
+  } catch (e) { if (mine()) docsError.value = t('tj.error', { msg: (e as Error).message }) }
 }
 // a quantity in its base unit, grouped: 7,200 ml
 const qty = (milli: number, unit: string) => `${(milli / 1000).toLocaleString(intlTag(), { maximumFractionDigits: 3 })} ${unitLabel(unit)}`
@@ -206,12 +210,12 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
       <div class="ox-stats" data-testid="stats-overview-tiles">
         <div v-if="ov.money" class="ox-stat"><span class="l">{{ t('tj.o.total') }}</span>
           <b class="v" data-testid="stats-total">{{ amt(ov.total) }}</b>
-          <span class="s"><template v-if="totalChange"><span :class="totalChange.up ? 'good' : 'bad'">{{ totalChange.text }}</span>
+          <span class="s"><template v-if="totalChange"><span :class="totalChange.flat ? '' : totalChange.up ? 'good' : 'bad'">{{ totalChange.text }}</span>
             {{ t('tj.before', { cmp: prevWord, v: amt(ov.prev_total) }) }} · </template>{{ t('tj.o.same') }}</span></div>
         <div class="ox-stat"><span class="l">{{ t('tj.o.orders') }}</span>
           <b class="v" data-testid="stats-orders">{{ t('tj.o.orders_v', { n: ov.count.toLocaleString(intlTag()) }) }}</b>
           <span v-if="servesText" class="s">{{ servesText }}</span>
-          <span v-if="countChange" class="s"><span :class="countChange.up ? 'good' : 'bad'">{{ countChange.text }}</span>
+          <span v-if="countChange" class="s"><span :class="countChange.flat ? '' : countChange.up ? 'good' : 'bad'">{{ countChange.text }}</span>
             {{ t('tj.before', { cmp: prevWord, v: t('tj.o.orders_v', { n: ov.prev_count }) }) }}</span></div>
         <div v-if="ov.money" class="ox-stat"><span class="l">{{ t('tj.o.average') }}</span>
           <b class="v" data-testid="stats-average">{{ amt(ov.average) }}</b><span class="s">{{ t('tj.o.average_s') }}</span></div>
@@ -259,7 +263,7 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
       <div v-if="waste.stock" class="ox-stats" data-testid="stats-waste-tiles">
         <div class="ox-stat"><span class="l">{{ costs ? t('tj.w.total') : t('tj.w.total_n') }}</span>
           <b class="v" data-testid="stats-waste-total">{{ costs ? amt(waste.total) : docsN }}</b>
-          <span v-if="wasteChange" class="s"><span :class="wasteChange.up ? 'up' : 'dn'">{{ wasteChange.text }}</span> {{ t('tj.before', { cmp: prevWord, v: amt(waste.prev_total) }) }}</span></div>
+          <span v-if="wasteChange" class="s"><span :class="wasteChange.flat ? '' : wasteChange.up ? 'up' : 'dn'">{{ wasteChange.text }}</span> {{ t('tj.before', { cmp: prevWord, v: amt(waste.prev_total) }) }}</span></div>
         <div v-if="costs" class="ox-stat"><span class="l">{{ t('tj.w.share') }}</span>
           <b class="v" data-testid="stats-waste-share">{{ ofBuys != null ? ofBuys.toFixed(1) + '%' : '—' }}</b>
           <span class="s">{{ waste.purchases ? t('tj.w.share_s', { v: amt(waste.purchases) }) : t('tj.w.no_buy') }}</span></div>
@@ -302,7 +306,8 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
                     <td class="barcol"><span class="track"><i :class="barClass(x)" :style="{ width: width(x) }"></i></span></td>
                   </tr>
                   <tr v-if="opened && opened === x.reason.id" class="docs" data-testid="stats-waste-docs"><td :colspan="costs ? 4 : 3">
-                    <div v-if="!docs" class="small muted">…</div>
+                    <div v-if="docsError" class="small" style="color: var(--bad)" data-testid="stats-waste-docs-error">{{ docsError }}</div>
+                    <div v-else-if="!docs" class="small muted">…</div>
                     <div v-else-if="!docs.wastes.length" class="small muted">{{ t('tj.w.docs_none') }}</div>
                     <template v-else>
                       <router-link v-for="w in docs.wastes" :key="w.id" class="doc" :to="{ path: '/merchant/stock/waste', query: { doc: String(w.id) } }" :data-doc="w.no">
@@ -348,7 +353,7 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
       <div class="ox-stats" data-testid="stats-failed-tiles">
         <div class="ox-stat"><span class="l">{{ t('tj.f.fails') }}</span><b class="v" data-testid="stats-failed-n">{{ t('tj.f.fails_v', { n: f.fails }) }}</b>
           <span class="s">{{ failShare != null ? t('tj.f.fails_s', { n: f.orders, pct: failShare.toFixed(1), out: f.out }) : t('tj.f.fails_s0', { n: f.orders }) }}</span>
-          <span v-if="failChange" class="s"><span :class="failChange.up ? 'up' : 'dn'">{{ failChange.text }}</span> {{ t('tj.before', { cmp: prevWord, v: t('tj.f.fails_v', { n: f.prev_fails }) }) }}</span></div>
+          <span v-if="failChange" class="s"><span :class="failChange.flat ? '' : failChange.up ? 'up' : 'dn'">{{ failChange.text }}</span> {{ t('tj.before', { cmp: prevWord, v: t('tj.f.fails_v', { n: f.prev_fails }) }) }}</span></div>
         <div class="ox-stat"><span class="l">{{ t('tj.f.delivered') }}</span><b class="v ok" data-testid="stats-failed-delivered">{{ t('tj.f.orders_v', { n: f.delivered }) }}</b>
           <span class="s">{{ t('tj.f.delivered_s', { a: f.again, o: f.open }) }}</span></div>
         <div class="ox-stat"><span class="l">{{ t('tj.f.closed') }}</span><b class="v red" data-testid="stats-failed-closed">{{ t('tj.f.orders_v', { n: f.closed }) }}</b>

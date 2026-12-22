@@ -32,10 +32,12 @@ type Reason = FailCode
 const doorDue = (o: Order, online = false): number => (o.due ?? 0) <= 0 || o.payment_status === 'paid' ? 0
   : online ? o.due ?? 0 : o.cash_due ?? o.due ?? 0
 const changeOf = (o: Order) => props.changes[String(o.id)]?.change ?? 0
-interface Row { o: Order; outcome: 'delivered' | 'failed'; pay: 'cash' | 'online'; got: string; channel: number; why: Reason
+// why: nothing picked at first, as in the desk's own dialog. "Could not reach the customer" was picked beforehand, and
+// a tap on 没送到 alone wrote the failure down as the customer's side (review 21f1e0c F14-11)
+interface Row { o: Order; outcome: 'delivered' | 'failed'; pay: 'cash' | 'online'; got: string; channel: number; why: Reason | ''
   note: string; edit: boolean }
 const rowOf = (o: Order): Row => ({ o, outcome: 'delivered', pay: 'cash', got: String(toMajor(doorDue(o))), channel: 0,
-  why: 'unreachable', note: '', edit: false })
+  why: '', note: '', edit: false })
 const rows = reactive<Row[]>(props.orders.map(rowOf))
 // the board was read again: an order the rider finished on the phone leaves, one whose amount changed is
 // collected in full again
@@ -184,6 +186,7 @@ async function go() {
               </div>
             </template>
             <template v-if="r.outcome === 'failed'">
+              <div v-if="!r.why" class="muted small" data-testid="dp-back-why">{{ t('sb.r.why') }}</div>
               <div class="seg wrap">
                 <button v-for="w in REASONS" :key="w" type="button" :class="{ on: r.why === w }" :data-reason="w" @click="r.why = w">{{ t('sb.code.' + w) }}</button>
               </div>

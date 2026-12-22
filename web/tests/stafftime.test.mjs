@@ -46,3 +46,12 @@ test('a time started later keeps its end in step (review 5b80f72 F03-19)', async
   // 22:00–01:00 started at 00:30: the same night's 01:00
   assert.deepEqual(startAt(1320, 1500, 30), [30, 60])
 })
+
+// review R11 F03-13: one of the two days cleared, then an arrow: nothing moves, nothing throws
+test('a period with a day missing stays as it is', async () => {
+  const { stepPeriod } = await import('../src/views/staff/time.ts')
+  assert.deepEqual(stepPeriod('2026-12-08', '', -1, '2026-12-15'), ['2026-12-08', ''])
+  assert.deepEqual(stepPeriod('', '2026-12-14', 1, '2026-12-15'), ['', '2026-12-14'])
+  assert.deepEqual(stepPeriod('', '', 1, '2026-12-15'), ['', ''])
+  assert.deepEqual(stepPeriod('2026-12-08', 'x', 1, '2026-12-15'), ['2026-12-08', 'x'])
+})

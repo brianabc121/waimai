@@ -23,3 +23,15 @@ export function photoKeysToDrop(keys: string[], user: number): string[] {
   const mine = `${PHOTO_PREFIX}${user}:`
   return keys.filter(k => k.startsWith(PHOTO_PREFIX) && ((user > 0 && k.startsWith(mine)) || !k.slice(PHOTO_PREFIX.length).includes(':')))
 }
+
+// photoRefused says the server answered and will never take this photo: the
+// delivery moved on, it is another rider's, the file is not a picture. Only
+// then is a kept photo dropped from the phone. No answer at all, a sign-in
+// that ran out (401), a wait given up (408), too many requests (429) and a
+// server error (a deploy's 502) are "send it later": dropped there, the
+// store's order stayed on "the door photo is still on the rider's phone"
+// for good (review R11 F03-1).
+export function photoRefused(e: unknown): boolean {
+  const status = (e as { status?: unknown } | null)?.status
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
+}

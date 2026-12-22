@@ -4,8 +4,11 @@
 // out; the words being typed after the last comma can find one of the
 // store's tags, and Enter picks it. Pure, for web/tests/handnote.test.mjs.
 
-const SEP = /[，,]/
-const lastSep = (s: string) => Math.max(s.lastIndexOf('，'), s.lastIndexOf(','))
+// the marks between parts: the same as the server's when it remembers a note's phrases (memPhraseSep in
+// internal/app/notememory.go), so a note written "少辣；不要葱" shows both of its remembered phrases as picked
+// (review R11 F02-12)
+const SEP = /[，,；;。\n\r]/
+const lastSep = (s: string) => Math.max(...['，', ',', '；', ';', '。', '\n', '\r'].map(c => s.lastIndexOf(c)))
 
 // noteParts are the parts between commas, trimmed, the empty ones left out.
 export const noteParts = (s: string): string[] => s.split(SEP).map(x => x.trim()).filter(Boolean)
@@ -29,7 +32,7 @@ export function dropTyping(text: string): string {
 }
 
 // sentNote is the note as it goes with the line: no spaces or commas at its ends.
-export const sentNote = (text: string): string => text.replace(/^[\s，,]+|[\s，,]+$/g, '')
+export const sentNote = (text: string): string => text.replace(/^[\s，,；;]+|[\s，,；;]+$/g, '')
 
 // usualShown are the usual words that are not one of the store's own tags
 // already (those are chips of their own).

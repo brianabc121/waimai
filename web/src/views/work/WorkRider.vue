@@ -36,7 +36,8 @@ import { maskedNo, printOk, waitLeft, type HandoffCheckResult, type HandoffOrder
 import '../../handoffWords'
 import { useNow } from '../../now'
 import { FAIL_CODES, clock as mmss, needsPhoto, needsWait, photoTaken, waitEnd } from '../../deliveryFail'
-import { keepPhoto, later, sendLater } from './laterPhoto'
+import { keepPhoto, later, sendLater, supersede } from './laterPhoto'
+import { photoRefused } from './photoKeys'
 import RiderTrouble from './RiderTrouble.vue'
 import RiderTakeover from './RiderTakeover.vue'
 import type { RiderTrouble as Trouble, SwapLine } from '../../riderSwap'
@@ -304,11 +305,14 @@ async function addPhoto(o: Order, e: Event) {
   let small: Blob | null = null
   try {
     small = await shrink(file)
+    // this one is the delivery's photo now: one kept from before is not sent over it
+    await supersede(o.delivery!.id)
     await sendFile(`/rider/tasks/${o.delivery!.id}/proof`, 'proof', new File([small], 'proof.jpg', { type: 'image/jpeg' }))
     await refreshNow()
   } catch (err) {
-    // no signal: the phone keeps it and sends it later (docs/DELIVERY_FAIL_DESIGN.md §4.1, Q3)
-    if (err instanceof ApiError && err.code === 'NETWORK' && small) {
+    // no signal, or the server cannot take it just now: the phone keeps it and sends it later
+    // (docs/DELIVERY_FAIL_DESIGN.md §4.1, Q3); only what the server turned down is said to have failed
+    if (small && !photoRefused(err)) {
       if (!(await keepPhoto(o.delivery!.id, small))) photo.error = t('wk.photo_offline')
     } else photo.error = t('wk.photo_failed')
   }

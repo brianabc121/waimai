@@ -1,7 +1,7 @@
 // Run with: node --test tests/retry.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { latest, refused, stableKey } from '../src/retry.ts'
+import { latest, openTurns, refused, stableKey } from '../src/retry.ts'
 
 function memory() {
   const m = new Map()
@@ -95,4 +95,25 @@ test('a key is spent when the server turned the request down, kept when its answ
   for (const status of [400, 403, 404, 409, 422, 429]) assert.equal(refused({ status }), true, String(status))
   if (refused({ status: 409 })) k.done()
   assert.notEqual(k.for(body), first)
+})
+
+// review R11 F03-9: one time is open, the person scans another; the scan's own store event has the page read the
+// open one again, which with one latest() for both threw the person's open away
+test("a quiet read never drops the person's open", () => {
+  const t = openTurns()
+  const a = t.open() // the person opens A
+  const ra = t.refresh() // the page reads A again by itself
+  const b = t.open() // the person scans B
+  const ra2 = t.refresh() // the scan's store event: A (still on the screen) is read again
+  assert.equal(b(), true) // B opens
+  assert.equal(a(), false)
+  assert.equal(ra(), false) // started before the person opened B
+  assert.equal(ra2(), true) // the page then drops it by itself, A no longer being the one open
+  // of two quiet reads the later counts; closing drops whatever is still on its way
+  const r1 = t.refresh(), r2 = t.refresh()
+  assert.equal(r1(), false)
+  assert.equal(r2(), true)
+  t.close()
+  assert.equal(r2(), false)
+  assert.equal(b(), false)
 })

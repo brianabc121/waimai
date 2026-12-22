@@ -49,3 +49,18 @@ test('typed words find the first tag holding them, case aside', () => {
   assert.equal(findTag(tags, x => x.n, ' '), null)
   assert.equal(findTag(tags, x => x.n, '辣'), null)
 })
+
+// review R11 F02-12: the server remembers a note's phrases split at ， , ； ; 。 and line breaks; the box splits at
+// the same marks, so each remembered phrase shows as picked and a tap takes it out instead of adding it twice
+test('parts between the same marks the server splits a remembered note at', () => {
+  assert.deepEqual(noteParts('少辣；不要葱'), ['少辣', '不要葱'])
+  assert.deepEqual(noteParts('少辣;不要葱。打包\n多给纸巾'), ['少辣', '不要葱', '打包', '多给纸巾'])
+  // tapping 少辣 takes it out (it was added again: "少辣；不要葱，少辣")
+  assert.equal(toggleUsual('少辣；不要葱', '少辣', 50), '不要葱')
+  assert.equal(toggleUsual('少辣；不要葱', '打包', 50), '少辣，不要葱，打包')
+  assert.equal(typingPart('少辣；葱'), '葱')
+  assert.equal(dropTyping('少辣；葱'), '少辣')
+  assert.equal(sentNote('；少辣；不要葱； '), '少辣；不要葱')
+  // a full stop at the end of what was written stays as written
+  assert.equal(sentNote('少放盐。'), '少放盐。')
+})

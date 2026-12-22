@@ -50,6 +50,11 @@ func sealUnreadable(err error) bool {
 	return errors.Is(err, ErrSealedGone) || errors.Is(err, errSealBroken)
 }
 
+// SealUnreadable is sealUnreadable for the senders outside the package: a
+// secret that never opens is the address's own trouble, a database that did
+// not answer is ours (review 21f1e0c B34+B35-3).
+func SealUnreadable(err error) bool { return sealUnreadable(err) }
+
 // vaultPurpose is what a purpose's keys are for: monthly, and how many days
 // after its month ends a key is destroyed (0: never).
 type vaultPurpose struct {

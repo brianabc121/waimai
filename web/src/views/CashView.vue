@@ -216,6 +216,9 @@ async function settle() {
         <p class="ox-rail-tip">{{ t('ox.cs.tip') }}</p>
       </aside>
       <section class="ox-panel">
+        <!-- rows already on the page and the read after a step failed: they are old, said so (review R11 F03-15) -->
+        <div v-if="failed && rows.length > 0" class="banner bad row between" data-testid="cash-stale">{{ t('cs.load_failed') }}
+          <button type="button" class="btn small" @click="load">{{ t('retry') }}</button></div>
         <div v-if="failed && rows.length === 0" class="ox-empty" data-testid="cash-failed">{{ t('cs.load_failed') }}
           <button type="button" class="btn small" @click="load">{{ t('retry') }}</button></div>
         <div v-else-if="rows.length === 0" class="ox-empty">{{ t('no_cash') }}</div>

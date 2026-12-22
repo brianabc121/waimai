@@ -781,7 +781,7 @@ func (a *App) SwapOptions(ctx context.Context, branchID, riderID int64, meet *La
 		return nil, err
 	}
 	out.Store = store
-	out.Riders, err = swapRiders(ctx, a.DB, branchID, riderID, queue, store, out.Meet, out.Orders, out.Now)
+	out.Riders, err = swapRiders(ctx, a.DB, branchID, riderID, queue, store, out.Meet, out.Orders, out.Now, swapNearMax)
 	return out, err
 }
 
@@ -837,7 +837,7 @@ func swapOrders(ctx context.Context, q Querier, branchID, riderID int64, out *Sw
 // nearest swapNearMax. Off duty, broken down themselves, the rider who
 // broke down: not.
 func swapRiders(ctx context.Context, q Querier, branchID, riderID int64, queue []QueuedRider, store *LatLng, meet *LatLng,
-	orders []SwapOrder, now time.Time) ([]SwapRider, error) {
+	orders []SwapOrder, now time.Time, nearMax int) ([]SwapRider, error) {
 	var in, road []SwapRider
 	for _, r := range queue {
 		if r.ID == riderID || r.State == "off" || r.State == "trouble" || r.State == "elsewhere" {
@@ -886,8 +886,10 @@ func swapRiders(ctx context.Context, q Querier, branchID, riderID int64, queue [
 		}
 	}
 	sort.SliceStable(road, func(i, j int) bool { return *road[i].DistanceM < *road[j].DistanceM })
-	if len(road) > swapNearMax {
-		road = road[:swapNearMax]
+	// nearMax: how many of those on the road are listed (0: all of them,
+	// for the arrangement to find the one picked among)
+	if nearMax > 0 && len(road) > nearMax {
+		road = road[:nearMax]
 	}
 	out := append(in, road...)
 	if out == nil {
@@ -1085,7 +1087,10 @@ func (a *App) ArrangeSwap(ctx context.Context, branchID, riderID int64, idemKey 
 				return err
 			}
 			arranged = opts.Orders
-			cands, err := swapRiders(ctx, tx, branchID, riderID, queue, store, meet, arranged, time.Now())
+			// every rider near enough, not only the nearest few the sheet
+			// lists: the one picked may be the fourth nearest by now, and
+			// was refused as far (RIDER_FAR) at 1.5 km (review 21f1e0c B37-10)
+			cands, err := swapRiders(ctx, tx, branchID, riderID, queue, store, meet, arranged, time.Now(), 0)
 			if err != nil {
 				return err
 			}
@@ -1192,7 +1197,7 @@ func (a *App) ArrangeSwap(ctx context.Context, branchID, riderID int64, idemKey 
 				// the change stays with the rider who broke down: a new rider
 				// setting off from the store is given the order's own (JJ3)
 				if !p.FloatWith && fromStore {
-					if _, err := giveChangeTx(ctx, tx, o, p.RiderID, nil, nil, actor); err != nil {
+					if _, err := giveChangeTx(ctx, tx, o, p.RiderID, nil, nil, false, actor); err != nil {
 						return aboutOrder(err, o.ID, no)
 					}
 				}

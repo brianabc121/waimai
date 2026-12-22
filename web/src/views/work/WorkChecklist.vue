@@ -13,7 +13,7 @@ import { sendFile } from '../../directUpload'
 import { locale, t } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { useLive } from '../../live'
-import { latest } from '../../retry'
+import { openTurns } from '../../retry'
 import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, stockItem, tickItem, withUnit, type CkBoard, type CkHow, type CkMark, type CkRun, type WorkDay } from '../../checklist'
 import { stockCan } from '../../stockActs'
 import { here } from './duty'
@@ -71,11 +71,14 @@ watch(() => props.active, on => { if (on) void refreshNow() })
 // runTurn: only the last time asked for is shown, and a quiet refresh only
 // writes back into the time still open: one that comes back after 返回 or
 // 全店 does not open the time again (review 5b80f72 F03-9).
-const runTurn = latest()
-function closeRun() { runTurn.next(); run.value = null; sheet.value = null }
+// A quiet refresh takes no turn of the person's: one that started after they
+// opened another time (a scan, a reminder) used to throw that open away
+// (review R11 F03-9).
+const runTurn = openTurns()
+function closeRun() { runTurn.close(); run.value = null; sheet.value = null }
 async function openRun(id: number, quiet = false, mark: number | null = null) {
   if (!id) return
-  const mine = runTurn.next()
+  const mine = quiet ? runTurn.refresh() : runTurn.open()
   try {
     const r = await get<CkRun>(`/work/checklist-runs/${id}?lang=${locale.value}`)
     if (!mine() || (quiet && run.value?.id !== id)) return

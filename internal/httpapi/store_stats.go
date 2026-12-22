@@ -56,6 +56,10 @@ func statsReasonName(w func(zh, en string) string, r app.WasteReason) string {
 		return w("其他", "Other")
 	case "failed_delivery":
 		return w("送失败带回", "Failed delivery, brought back")
+	case "swap_remake":
+		// as the stock pages call it (kc.ws.r.swap_remake); the Excel
+		// showed the code (review 21f1e0c B37-14)
+		return w("换骑手重做", "Made again after a rider broke down")
 	case "void":
 		return w("退货损耗", "Returned after made")
 	case "transit":

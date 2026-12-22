@@ -47,7 +47,9 @@ function checkLine(e: OrderLogEntry): string {
 
 function who(e: OrderLogEntry): string {
   if (e.by_type === 'staff' || e.by_type === 'admin') return e.by
-  return [t('oe.l.by.' + e.by_type), e.by].filter(Boolean).join(' ')
+  // a kind without words of its own: the name alone, never the key of the words (F14-18)
+  const key = 'oe.l.by.' + e.by_type, kind = t(key)
+  return [kind === key ? '' : kind, e.by].filter(Boolean).join(' ')
 }
 // a failed delivery closed: the portions put back into stock (§3.3 of FAIL_WASTE_STATS_DESIGN)
 const putN = (e: OrderLogEntry) => Object.values((e.detail?.back ?? {}) as Record<string, number>).reduce((s, n) => s + n, 0)

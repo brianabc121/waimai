@@ -36,8 +36,10 @@ async function load() {
     if (n === loads) { guests.value = r.guests; payer.value = r.payer ?? null }
   } catch { if (n === loads) { guests.value = []; payer.value = null } }
 }
-// again as the bill changes: a round sent, the balance paid on a phone
-watch(() => [props.sessionId, props.order.credit_paid, props.order.manifest_version], load, { immediate: true })
+// again as the bill changes: a round sent, the balance paid on a phone (one
+// string: an array made anew at every refresh of the bill would read the
+// guests again each time, review R11 F02-6)
+watch(() => `${props.sessionId}|${props.order.credit_paid}|${props.order.manifest_version}`, () => void load(), { immediate: true })
 
 // a number typed at the counter
 const typing = ref(false)

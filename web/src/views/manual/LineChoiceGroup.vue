@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
+import { imeKey } from '../../ime'
 import { t } from '../../i18n'
 
 const props = defineProps<{
@@ -66,7 +67,7 @@ function closeAddonList() {
   query.value = ''
 }
 function dismissAddonList(event: KeyboardEvent) {
-  if (!props.addonSearch || !addonListOpen.value || event.isComposing) return
+  if (!props.addonSearch || !addonListOpen.value || imeKey(event)) return
   event.preventDefault()
   addonListOpen.value = false
   addonToggle.value?.focus()
@@ -79,7 +80,7 @@ async function collapseSelected(id: number) {
   return true
 }
 async function addMatch(event: KeyboardEvent) {
-  if (!props.addonSearch || event.isComposing) return
+  if (!props.addonSearch || imeKey(event)) return
   event.preventDefault()
   const match = visible.value[0]
   if (!addonListOpen.value || !query.value.trim() || !match || match.disabled) return

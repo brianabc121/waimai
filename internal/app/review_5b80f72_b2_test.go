@@ -324,17 +324,21 @@ func TestStoreFreedKeepsABalanceFrozenOnItsOwn(t *testing.T) {
 	wantCode(t, err, "CREDIT_FROZEN")
 
 	// the store's frozen again, X's freed on its own: still frozen, as the
-	// store's; freed with them
+	// store's, and for the store's reason (review 21f1e0c B02+B03+B04-8: the
+	// reason was emptied); freed with them
 	_, err = a.AdminFreezeBranchCredits(ctx, admin, s.branchID, true, "盘账")
 	noErr(t, err)
 	noErr(t, a.AdminFreezeCredit(ctx, admin, acctX, false, ""))
-	if x := notes(custX); x["store_credit"] != "true:false:" {
+	if x := notes(custX); x["store_credit"] != "true:false:盘账" {
 		t.Fatalf("X freed on its own in a frozen store: %v", x)
 	}
 	_, err = s.placeAs(t, phoneX, "pickup", water, true, nil)
 	wantCode(t, err, "CREDIT_FROZEN")
 	_, err = a.AdminFreezeBranchCredits(ctx, admin, s.branchID, false, "")
 	noErr(t, err)
+	if x := notes(custX); x["store_credit"] != "false:false:" {
+		t.Fatalf("X once the store's are freed: %v", x)
+	}
 	ox, err := s.placeAs(t, phoneX, "pickup", water, true, nil)
 	noErr(t, err)
 	// water 30.00 of the 50.00

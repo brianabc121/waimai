@@ -713,7 +713,7 @@ func (s *Server) listRiders(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"riders": riders, "store": store, "couriers": bar.Couriers, "rota_kept": bar.RotaKept,
-		"delivers": bar.Delivers})
+		"delivers": bar.Delivers, "timezone": bar.Timezone})
 }
 
 // getOrder is the whole order, contact details and money included: for the

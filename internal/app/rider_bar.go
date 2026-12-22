@@ -49,6 +49,10 @@ type RiderShift struct {
 	StartsAt time.Time `json:"starts_at"`
 	EndsAt   time.Time `json:"ends_at"`
 	Label    string    `json:"label"`
+	// WentOffAt: when they last went off duty having been on in this shift;
+	// nil when they have not been on in it. One who went off part way
+	// through is not late for it (review R11 F17-15).
+	WentOffAt *time.Time `json:"went_off_at,omitempty"`
 }
 
 // RiderLeave is an approved leave the rider is on now (§4): until EndsAt,
@@ -67,6 +71,10 @@ type RiderBar struct {
 	Couriers []RiderBarOrder `json:"couriers"`
 	RotaKept bool            `json:"rota_kept"`
 	Delivers bool            `json:"delivers"`
+	// Timezone: the store's, for the times on the bar. The page used the
+	// first order's, and with no order yet the viewer's own clock (review
+	// R11 F02-15).
+	Timezone string `json:"timezone"`
 }
 
 // barOrder is an order as the bar shows it.
@@ -194,7 +202,9 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 	// else the last that ended today; "today" on the store's clock
 	if err := rowsEach(ctx, a.DB, `WITH d AS (SELECT br.id, (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone) AS day0
 			FROM branches br WHERE br.id = $1)
-		SELECT DISTINCT ON (s.user_id) s.user_id, s.starts_at, s.ends_at, s.label
+		SELECT DISTINCT ON (s.user_id) s.user_id, s.starts_at, s.ends_at, s.label,
+			(SELECT max(w.ended_at) FROM staff_shifts w WHERE w.user_id = s.user_id AND NOT w.voided
+				AND w.ended_at > s.starts_at AND w.started_at < s.ends_at)
 		FROM rota_shifts s JOIN d ON d.id = s.branch_id
 		WHERE s.user_id = ANY($2) AND s.ends_at > d.day0 AND s.starts_at < d.day0 + interval '1 day'
 		ORDER BY s.user_id,
@@ -203,7 +213,7 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 		[]any{branchID, ids}, func(r pgx.Rows) error {
 			var id int64
 			var sh RiderShift
-			if err := r.Scan(&id, &sh.StartsAt, &sh.EndsAt, &sh.Label); err != nil {
+			if err := r.Scan(&id, &sh.StartsAt, &sh.EndsAt, &sh.Label, &sh.WentOffAt); err != nil {
 				return err
 			}
 			riders[at[id]].Shift = &sh
@@ -227,7 +237,8 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rota_weeks w JOIN branches br ON br.id = w.branch_id
 			WHERE w.branch_id = $1 AND w.monday = date_trunc('week', now() AT TIME ZONE br.timezone)::date),
-		(SELECT delivery_enabled FROM branches WHERE id = $1)`, branchID).Scan(&bar.RotaKept, &bar.Delivers); err != nil {
+		(SELECT delivery_enabled FROM branches WHERE id = $1),
+		(SELECT timezone FROM branches WHERE id = $1)`, branchID).Scan(&bar.RotaKept, &bar.Delivers, &bar.Timezone); err != nil {
 		return nil, err
 	}
 	// a rider's orders: at the door first, then on the way by when they were

@@ -17,7 +17,12 @@ const ms = (iso: string | null | undefined) => iso ? new Date(iso).getTime() : N
 export const hhmm = (iso: string | null | undefined, tz?: string) =>
   iso ? new Date(iso).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : ''
 
-export const km = (m: number | null | undefined) => m == null ? '' : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
+// a distance in words: to the nearest 10 m, and from 995 m on in km (996 m is "1.0 km", never "1000 m")
+export function km(m: number | null | undefined): string {
+  if (m == null) return ''
+  const r = Math.round(m / 10) * 10
+  return r < 1000 ? `${r} m` : `${(m / 1000).toFixed(1)} km`
+}
 
 // on the way: collected and not delivered (at the door counts); the rest were given and are still to collect
 export const carried = (r: QueuedRider) => (r.orders ?? []).filter(o => o.status === 'picked_up' || o.status === 'arrived')
@@ -48,7 +53,8 @@ export function offRank(r: QueuedRider, now: number): [number, number] {
   const s = r.shift
   if (!s) return [4, 0]
   const a = ms(s.starts_at), b = ms(s.ends_at)
-  if (now >= a && now < b) return [0, a]
+  // one who was on in this shift and went off part way through is not late: with those whose shift is still to come
+  if (now >= a && now < b) return s.went_off_at ? [1, a] : [0, a]
   if (now < a) return [1, a]
   return [2, a]
 }
@@ -122,6 +128,7 @@ export function lines(r: QueuedRider, now: number, rotaKept: boolean, tz?: strin
   if (s) {
     const a = ms(s.starts_at), b = ms(s.ends_at)
     if (now < a) return [s.label ? { k: 'shift_at_l', v: { label: s.label, time: hhmm(s.starts_at, tz) } } : { k: 'shift_at', v: { time: hhmm(s.starts_at, tz) } }]
+    if (now < b && s.went_off_at) return [{ k: 'went_off', v: { time: hhmm(s.went_off_at, tz), b: hhmm(s.ends_at, tz) } }]
     if (now < b) return [{ k: 'late', v: { time: hhmm(s.starts_at, tz), n: Math.max(1, mins(s.starts_at, now)) }, bad: true }]
     return [{ k: 'shift_done', v: { a: hhmm(s.starts_at, tz), b: hhmm(s.ends_at, tz) } }]
   }
