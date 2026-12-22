@@ -21,6 +21,7 @@ var pReportView = need(app.PermReportView)
 
 func (s *Server) statsRoutes(auth *gin.RouterGroup) {
 	b := "/merchant/branches/:bid"
+	auth.GET(b+"/stats/overview", s.withBranch(pReportView, s.statsOverview))
 	auth.GET(b+"/stats/waste", s.withBranch(pReportView, s.statsWaste))
 	auth.GET(b+"/stats/waste/docs", s.withBranch(pReportView, func(c *gin.Context, bid int64) {
 		reason, _ := strconv.ParseInt(c.Query("reason"), 10, 64)
@@ -192,4 +193,50 @@ func (s *Server) statsFailed(c *gin.Context, bid int64) {
 	sendXLSX(c, fmt.Sprintf("stats-failed-%s-%s", p.From, p.To), xlsx.Sheet{Name: w("合计", "Summary"), Rows: sum},
 		xlsx.Sheet{Name: w("按原因", "By reason"), Rows: byReason}, xlsx.Sheet{Name: w("按骑手和跑腿", "By rider"), Rows: who},
 		xlsx.Sheet{Name: w("每一次", "Each one"), Rows: rows})
+}
+
+func (s *Server) statsOverview(c *gin.Context, bid int64) {
+	v, err := s.App.StoreOverview(c, currentUser(c), bid, c.Query("period"), c.Query("from"), c.Query("to"))
+	if err != nil || !wantsXLSX(c) {
+		reply(c, v, err)
+		return
+	}
+	w := words(c)
+	p := v.Period
+	serve := map[string]string{"delivery": w("外卖", "Delivery"), "dine_in": w("堂食", "Dine-in"), "pickup": w("自取", "Pickup"),
+		"service": w("服务订单", "Service orders"), "parcel": w("集运", "Parcels")}
+	channel := map[string]string{"dine_in": w("堂食", "Dine-in"), "delivery": w("外卖（自己配送）", "Delivery (own riders)"),
+		"pickup": w("自取", "Pickup"), "platform": w("外卖平台", "Delivery platforms"), "staff": w("代客下单", "Taken by staff"),
+		"service": w("服务订单", "Service orders"), "parcel": w("集运", "Parcels")}
+	sum := [][]any{
+		{w("门店日期", "Store days"), p.From + " – " + p.To},
+		{w("上一段", "Set against"), p.PrevFrom + " – " + p.PrevTo},
+		{w("营业额（和对账同一个数，按付款那天）", "Takings (as the takings page, by the day paid)"), amountOrNil(v.Total)},
+		{w("上一段营业额", "Takings before"), amountOrNil(v.PrevTotal)},
+		{w("订单", "Orders"), v.Count},
+		{w("上一段订单", "Orders before"), v.PrevCount},
+		{w("客单价", "Per order"), amountOrNil(v.Average)},
+		{w("退货退款", "Refunds for goods"), amountOrNil(v.Refunds)},
+		{w("营业额减退款", "Takings less refunds"), amountOrNil(v.Net)},
+		{w("损耗合计（原料成本）", "Lost (stock cost)"), amountOrNil(v.Lost)},
+		{w("送失败单数", "Orders failed to deliver"), v.FailOrders},
+	}
+	for _, x := range v.Serves {
+		sum = append(sum, []any{w("订单 · ", "Orders · ") + serve[x.Key], x.Count})
+	}
+	days := [][]any{{w("日期", "Day"), w("单数", "Orders"), w("营业额", "Takings")}}
+	for _, d := range v.Days {
+		days = append(days, []any{d.Key, d.Count, amountOrNil(d.Amount)})
+	}
+	chans := [][]any{{w("渠道", "Channel"), w("单数", "Orders"), w("营业额", "Takings")}}
+	for _, x := range v.Channels {
+		chans = append(chans, []any{channel[x.Key], x.Count, amountOrNil(x.Amount)})
+	}
+	items := [][]any{{w("编号", "Code"), w("商品", "Good"), w("份数", "Portions"), w("销售额（不含税）", "Sales (before tax)")}}
+	for _, x := range v.Items {
+		items = append(items, []any{x.Code, x.Name, x.Qty, amountOrNil(x.Amount)})
+	}
+	sendXLSX(c, fmt.Sprintf("stats-overview-%s-%s", p.From, p.To), xlsx.Sheet{Name: w("合计", "Summary"), Rows: sum},
+		xlsx.Sheet{Name: w("每天", "By day"), Rows: days}, xlsx.Sheet{Name: w("按渠道", "By channel"), Rows: chans},
+		xlsx.Sheet{Name: w("商品", "Goods"), Rows: items})
 }

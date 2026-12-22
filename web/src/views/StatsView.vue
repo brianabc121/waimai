@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// 店铺统计 (docs/FAIL_WASTE_STATS_DESIGN.md §4, 效果图 03、04、06): the
-// store's waste and failed deliveries over the store's days, against the days
-// before (TJ1). Read only; each block downloads as Excel. Costs only for who
-// may see them, the money of the closes only for who reconciles: the server
-// leaves them out.
+// 店铺统计 (docs/FAIL_WASTE_STATS_DESIGN.md §4, 效果图 03–06): the store's
+// takings, waste and failed deliveries over the store's days, against the
+// days before (TJ1). Read only; each block downloads as Excel. The takings
+// are the takings page's (TJ3); costs only for who may see them, money only
+// for who reconciles: the server leaves them out.
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import '../officeStrings'
@@ -13,21 +13,22 @@ import { latest } from '../retry'
 import { session } from '../session'
 import { reasonName, unitLabel, wasteWhat } from '../stock'
 import '../deliveryFail'
-import { changePct, sharePct, STATS_PERIODS, type StatsFailed, type StatsPeriod, type StatsPeriodKey, type StatsReasonRow, type StatsWaste,
-  type StatsWasteDocs } from '../stats'
+import '../hqSales'
+import { changePct, sharePct, STATS_PERIODS, type StatsFailed, type StatsOverview, type StatsPeriod, type StatsPeriodKey, type StatsReasonRow,
+  type StatsWaste, type StatsWasteDocs } from '../stats'
 import Chart, { type ChartSeries } from './admin/charts/Chart.vue'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 
-type Tab = 'waste' | 'failed'
-const tab = computed<Tab>(() => (route.query.tab === 'failed' ? 'failed' : 'waste'))
+type Tab = 'overview' | 'waste' | 'failed'
+const tab = computed<Tab>(() => (route.query.tab === 'failed' || route.query.tab === 'waste' ? route.query.tab : 'overview'))
 const period = computed<StatsPeriodKey>(() => STATS_PERIODS.find(p => p === route.query.p) ?? (route.query.from ? 'custom' : 'month'))
 const days = ref({ from: '', to: '' })
 const custom = ref(false)
 const query = (q: Record<string, string>) => router.replace({ query: Object.fromEntries(Object.entries(q).filter(([, v]) => v)) })
-const setTab = (k: Tab) => query({ ...keep(), tab: k === 'waste' ? '' : k })
+const setTab = (k: Tab) => query({ ...keep(), tab: k === 'overview' ? '' : k })
 function keep(): Record<string, string> {
   const q = route.query
   return { tab: (q.tab as string) ?? '', p: (q.p as string) ?? '', from: (q.from as string) ?? '', to: (q.to as string) ?? '' }
@@ -45,9 +46,10 @@ const exportHref = computed(() => `/api/v1${base}/stats/${tab.value}?${q.value}&
 
 const error = ref('')
 const loading = ref(false)
+const overview = ref<StatsOverview | null>(null)
 const waste = ref<StatsWaste | null>(null)
 const failed = ref<StatsFailed | null>(null)
-const per = computed<StatsPeriod | null>(() => (tab.value === 'waste' ? waste.value?.period : failed.value?.period) ?? null)
+const per = computed<StatsPeriod | null>(() => ({ overview: overview.value, waste: waste.value, failed: failed.value })[tab.value]?.period ?? null)
 const cur = computed(() => per.value?.currency ?? 'PHP')
 const turn = latest()
 async function load() {
@@ -55,7 +57,12 @@ async function load() {
   loading.value = true
   const mine = turn.next()
   try {
-    if (tab.value === 'waste') {
+    if (tab.value === 'overview') {
+      const r = await get<StatsOverview>(`${base}/stats/overview?${q.value}`)
+      if (!mine()) return
+      overview.value = r
+      days.value = { from: r.period.from, to: r.period.to }
+    } else if (tab.value === 'waste') {
       const r = await get<StatsWaste>(`${base}/stats/waste?${q.value}`)
       if (!mine()) return
       waste.value = r
@@ -83,6 +90,29 @@ function change(now: number, before: number) {
 }
 // the store's time: 12-22 12:41
 const at = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: per.value?.timezone, hour12: false }).slice(5, 16)
+
+// ---- 概况 ----
+const ov = computed(() => overview.value)
+const totalChange = computed(() => (ov.value && ov.value.total != null && ov.value.prev_total != null ? change(ov.value.total, ov.value.prev_total) : null))
+const countChange = computed(() => (ov.value && !ov.value.money ? change(ov.value.count, ov.value.prev_count) : null))
+const servesText = computed(() => (ov.value?.serves ?? []).map(x => `${t('tj.o.serve.' + x.key)} ${x.count}`).join(' · '))
+const lostText = computed(() => {
+  const o = ov.value
+  if (!o) return ''
+  const parts = o.lost != null ? [t('tj.o.lost_waste'), t('tj.o.lost_fail', { n: o.fail_orders })] : []
+  if (o.refunds != null) parts.push(t('tj.o.lost_refund', { v: amt(o.refunds) }))
+  return parts.join(' · ')
+})
+const daySeries = computed<ChartSeries[]>(() => {
+  const o = ov.value
+  const ds = o?.days ?? []
+  return [{ key: 'takings', label: o?.money ? t('tj.o.chart') : t('tj.o.chart_n'), color: '#c9972b',
+    values: ds.map(d => (o?.money ? d.amount ?? 0 : d.count)) }]
+})
+const dayTimes = computed(() => (ov.value?.days ?? []).map(d => d.key + 'T00:00:00'))
+const dayFormat = (v: number) => (ov.value?.money ? money(Math.round(v), cur.value).replace(/[.,]00$/, '') : String(Math.round(v)))
+const allItems = ref(false)
+const shownItems = computed(() => (allItems.value ? ov.value?.items ?? [] : (ov.value?.items ?? []).slice(0, 10)))
 
 // ---- 报损 ----
 const costs = computed(() => !!waste.value?.costs)
@@ -163,11 +193,64 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
       <input v-model="days.to" type="date" :min="days.from || undefined" data-testid="stats-to" @change="setDays" />
     </div>
     <div class="ox-tabs" role="tablist">
+      <button type="button" role="tab" :class="{ on: tab === 'overview' }" data-testid="stats-tab-overview" @click="setTab('overview')">{{ t('tj.tab.overview') }}</button>
       <button type="button" role="tab" :class="{ on: tab === 'waste' }" data-testid="stats-tab-waste" @click="setTab('waste')">{{ t('tj.tab.waste') }}</button>
       <button type="button" role="tab" :class="{ on: tab === 'failed' }" data-testid="stats-tab-failed" @click="setTab('failed')">{{ t('tj.tab.failed') }}</button>
       <span v-if="per" class="end small muted" data-testid="stats-days">{{ t('tj.days', { from: per.from, to: per.to }) }}</span>
     </div>
     <div v-if="error" class="banner bad" data-testid="stats-error">{{ error }}</div>
+
+    <!-- 概况 -->
+    <template v-if="tab === 'overview' && ov">
+      <p v-if="!ov.money" class="banner warnish small">{{ t('tj.o.no_money') }}</p>
+      <div class="ox-stats" data-testid="stats-overview-tiles">
+        <div v-if="ov.money" class="ox-stat"><span class="l">{{ t('tj.o.total') }}</span>
+          <b class="v" data-testid="stats-total">{{ amt(ov.total) }}</b>
+          <span class="s"><template v-if="totalChange"><span :class="totalChange.up ? 'good' : 'bad'">{{ totalChange.text }}</span>
+            {{ t('tj.before', { cmp: prevWord, v: amt(ov.prev_total) }) }} · </template>{{ t('tj.o.same') }}</span></div>
+        <div class="ox-stat"><span class="l">{{ t('tj.o.orders') }}</span>
+          <b class="v" data-testid="stats-orders">{{ t('tj.o.orders_v', { n: ov.count.toLocaleString(intlTag()) }) }}</b>
+          <span v-if="servesText" class="s">{{ servesText }}</span>
+          <span v-if="countChange" class="s"><span :class="countChange.up ? 'good' : 'bad'">{{ countChange.text }}</span>
+            {{ t('tj.before', { cmp: prevWord, v: t('tj.o.orders_v', { n: ov.prev_count }) }) }}</span></div>
+        <div v-if="ov.money" class="ox-stat"><span class="l">{{ t('tj.o.average') }}</span>
+          <b class="v" data-testid="stats-average">{{ amt(ov.average) }}</b><span class="s">{{ t('tj.o.average_s') }}</span></div>
+        <div class="ox-stat"><span class="l">{{ t('tj.o.lost') }}</span>
+          <b class="v" data-testid="stats-lost">{{ ov.lost != null ? amt(ov.lost) : t('tj.o.lost_fail', { n: ov.fail_orders }) }}</b>
+          <span v-if="lostText" class="s">{{ lostText }}</span></div>
+      </div>
+      <section class="ox-panel tj-chart" data-testid="stats-overview-chart">
+        <div class="ox-panel-h"><h2>{{ ov.money ? t('tj.o.chart') : t('tj.o.chart_n') }}</h2></div>
+        <Chart kind="bars" :times="dayTimes" :step-seconds="86400" :series="daySeries" :format="dayFormat" :height="200" :min-max="ov.money ? 10000 : 4"
+          :label="ov.money ? t('tj.o.chart') : t('tj.o.chart_n')" :empty-text="t('tj.o.none_days')" :time-head="t('tj.w.day')" />
+      </section>
+      <div class="tj-cols">
+        <section class="ox-panel" data-testid="stats-overview-items">
+          <div class="ox-panel-h"><h2>{{ t('tj.o.items') }}</h2><span v-if="ov.money" class="small muted">{{ t('tj.o.items_hint') }}</span></div>
+          <div v-if="!ov.items.length" class="ox-empty">{{ t('tj.o.no_items') }}</div>
+          <table v-else class="data">
+            <thead><tr><th>{{ t('tj.o.col.good') }}</th><th class="right">{{ t('tj.o.col.qty') }}</th><th v-if="ov.money" class="right">{{ t('tj.o.col.sales') }}</th></tr></thead>
+            <tbody><tr v-for="x in shownItems" :key="x.item_id + x.name" :data-item="x.name">
+              <td><span v-if="x.code" class="ox-code">{{ x.code }}</span> {{ x.name }}</td>
+              <td class="right" :data-label="t('tj.o.col.qty')">{{ x.qty.toLocaleString(intlTag()) }}</td>
+              <td v-if="ov.money" class="right ox-money" :data-label="t('tj.o.col.sales')">{{ amt(x.amount) }}</td></tr></tbody>
+          </table>
+          <button v-if="ov.items.length > 10" type="button" class="btn link small" data-testid="stats-items-all" @click="allItems = !allItems">
+            {{ allItems ? t('tj.o.items_less') : t('tj.o.items_all', { n: ov.items.length }) }}</button>
+        </section>
+        <section class="ox-panel" data-testid="stats-overview-channels">
+          <div class="ox-panel-h"><h2>{{ t('tj.o.channels') }}</h2></div>
+          <div v-if="!ov.channels.length" class="ox-empty">{{ t('tj.o.none_days') }}</div>
+          <table v-else class="data">
+            <thead><tr><th>{{ t('tj.o.col.channel') }}</th><th class="right">{{ t('tj.o.col.n') }}</th><th v-if="ov.money" class="right">{{ t('tj.o.col.total') }}</th></tr></thead>
+            <tbody><tr v-for="x in ov.channels" :key="x.key" :data-channel="x.key"><td>{{ t('ls.sa.ch.' + x.key) }}</td>
+              <td class="right" :data-label="t('tj.o.col.n')">{{ x.count.toLocaleString(intlTag()) }}</td>
+              <td v-if="ov.money" class="right ox-money" :data-label="t('tj.o.col.total')">{{ amt(x.amount) }}</td></tr></tbody>
+          </table>
+        </section>
+      </div>
+      <p class="small muted">{{ t('tj.o.note') }}</p>
+    </template>
 
     <!-- 报损 -->
     <template v-if="tab === 'waste' && waste">
@@ -317,7 +400,7 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
         </section>
       </template>
     </template>
-    <div v-if="loading && !waste && !failed" class="ox-empty">…</div>
+    <div v-if="loading && !overview && !waste && !failed" class="ox-empty">…</div>
   </div>
   </div>
 </template>
@@ -330,6 +413,9 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
 .ox-stat .up { color: #b42318; font-weight: 700; }
 .ox-stat .dn { color: #2f7a2a; font-weight: 700; }
 .ox-stat .v.ok { color: #2f7a2a; }
+/* takings and orders going up is good news, waste and failures going up is not */
+.ox-stat .good { color: #2f7a2a; font-weight: 700; }
+.ox-stat .bad { color: #b42318; font-weight: 700; }
 .tj-cols { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .tj-side { display: grid; gap: 14px; }
 .tj-reasons .barcol { width: 32%; }
