@@ -70,6 +70,10 @@ function branch(slug, o = {}) {
   }
 }
 
+// a store nobody reviewed yet: the platform's default score (docs/RATING_DESIGN.md)
+const noReviews = { count: 0, average: 5, taste: 5, packaging: 5, delivery: 5, goods: 0, speed: 5, service: 5, parcel: 0,
+  recent: 0, default: true, months: 2 }
+
 // a store: its branch, goods and the rest of what the page reads
 function store(slug, o = {}) {
   const b = branch(slug, o.branch)
@@ -80,7 +84,7 @@ function store(slug, o = {}) {
     logo: 'logo' in o ? o.logo : b.logo_url, cover: 'cover' in o ? o.cover : b.cover_url,
     // the look is the one being checked: the lab puts it in (scripts/theme-lab.mjs)
     theme: { key: 'classic', version: '1.0.0', preset: '', tokens: {}, settings: {}, sections: [] },
-    sales: o.sales ?? 0, rating: o.rating ?? { count: 0, average: 0, taste: 0, packaging: 0, delivery: 0, goods: 0, speed: 0, service: 0, parcel: 0 },
+    sales: o.sales ?? 0, rating: o.rating ?? noReviews,
     media: o.media ?? [], feed: o.feed ?? { count: 0 }, order_notes: o.orderNotes ?? [], machine_translated: !!o.machineTranslated,
     try_mode: !!o.tryMode, canonical: `http://localhost/mall/s/${slug}`, branch: b, ...(o.chain ? { chain: o.chain } : {}),
   }
@@ -115,7 +119,8 @@ function menu(n, c, o = {}) {
 const tiers = () => [promo(1, 'amount_off', '满200减20', 'Save 20 over 200', { threshold: 20000, value: 2000 }),
   promo(2, 'amount_off', '满300减40', 'Save 40 over 300', { threshold: 30000, value: 4000 }),
   promo(3, 'amount_off', '满500减80', 'Save 80 over 500', { threshold: 50000, value: 8000 })]
-const reviewed = { count: 128, average: 4.7, taste: 4.8, packaging: 4.6, delivery: 4.5, goods: 120, speed: 0, service: 0, parcel: 0 }
+const reviewed = { count: 128, average: 4.7, taste: 4.8, packaging: 4.6, delivery: 4.5, goods: 120, speed: 0, service: 0, parcel: 0,
+  recent: 46, default: false, months: 2 }
 
 // The standard store's goods the checks add (T01): no choices, ₱45.00, in the first category
 export const T01_ADD = { id: 1, price: 4500 }

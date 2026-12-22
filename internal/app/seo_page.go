@@ -512,8 +512,8 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 		}
 		v.Crumbs = crumbs
 	}
-	if sf.Rating.Count >= 5 {
-		v.Rating = fmt.Sprintf("★%.1f (%d)", sf.Rating.Average, sf.Rating.Count)
+	if sf.Rating.forSEO() {
+		v.Rating = fmt.Sprintf("★%.1f (%d)", sf.Rating.Average, sf.Rating.Recent)
 	}
 	// the glance, the facts and what customers wrote (GEO_DESIGN §6.2, §6.3)
 	facts, err := p.storeFacts(sf, true)
@@ -1447,9 +1447,9 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFa
 	if len(amenities) > 0 {
 		st["amenityFeature"] = amenities
 	}
-	if sf.Rating.Count >= 5 {
+	if sf.Rating.forSEO() {
 		st["aggregateRating"] = map[string]any{"@type": "AggregateRating", "ratingValue": math.Round(sf.Rating.Average*10) / 10,
-			"reviewCount": sf.Rating.Count, "bestRating": 5}
+			"reviewCount": sf.Rating.Recent, "bestRating": 5}
 	}
 	// the menu: what is sold for delivery or pickup, at the brand's price, at most 300
 	var sections []any

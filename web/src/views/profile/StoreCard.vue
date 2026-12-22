@@ -31,7 +31,8 @@ const slug = computed(() => card.value?.store.slug || props.slug)
 const line = computed(() => {
   const c = card.value
   if (!c) return []
-  return [c.reviews ? `★ ${c.rating.toFixed(1)}` : t('pf.no_rating'), t(c.open_now ? 'pf.open' : 'pf.closed'), c.km != null ? t('pf.km', { km: c.km }) : '']
+  // the score under the platform's rules, a new store's default too (docs/RATING_DESIGN.md)
+  return [c.rating ? `★ ${c.rating.toFixed(1)}` : t('pf.no_rating'), t(c.open_now ? 'pf.open' : 'pf.closed'), c.km != null ? t('pf.km', { km: c.km }) : '']
 })
 function go(to: string) { emit('close'); void router.push(to) }
 const feed = () => go(storePath(slug.value) + '?tab=feed')

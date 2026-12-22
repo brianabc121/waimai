@@ -790,8 +790,8 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 		var els []any
 		for i, it := range l.Items {
 			line := nonEmpty(it.Place, it.Metric)
-			if it.Rating != nil {
-				line = append(line, fmt.Sprintf("★%.1f", *it.Rating))
+			if r := it.card.seoRating(); r != nil {
+				line = append(line, fmt.Sprintf("★%.1f", *r))
 			}
 			fl.Items = append(fl.Items, fsPlaceItem{Name: it.Name, Href: langURL(homes[i], p.urlLang), Line: strings.Join(line, " · ")})
 			els = append(els, map[string]any{"@type": "ListItem", "position": i + 1, "url": homes[i], "name": it.Name})
@@ -828,8 +828,8 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 				}
 			}
 			line := []string{s.District, strings.Join(kinds, sep)}
-			if s.Rating != nil {
-				line = append(line, fmt.Sprintf("★%.1f", *s.Rating))
+			if r := s.seoRating(); r != nil {
+				line = append(line, fmt.Sprintf("★%.1f", *r))
 			}
 			href := langURL(homes[i], p.urlLang)
 			name := firstOf(s.NameTr, s.Name)

@@ -15,7 +15,8 @@ export interface MallPromo { kind: string; threshold: number; value: number; max
 export interface MallDish { name: string; name_en: string; price: number; image_url: string }
 export interface MallStore {
   slug: string; name: string; name_en: string; logo_url: string; cover_url: string; tagline: string; categories: string[]
-  currency: string; city: string; district: string; rating: number | null; monthly_sales: number
+  // rating: the store's score under the platform's rules, rating_default: the default one (docs/RATING_DESIGN.md)
+  currency: string; city: string; district: string; rating: number | null; rating_default?: boolean; monthly_sales: number
   status: 'open' | 'closed' | 'paused'; opens_at: string; opens_tomorrow: boolean; scheduling: boolean
   delivery: { fee: number; min_order: number; eta_minutes: number | null } | null; pickup: boolean
   // near the customer (within 50 km) but does not deliver to them

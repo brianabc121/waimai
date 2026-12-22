@@ -1796,6 +1796,7 @@
  "sf.saved": "Скидка {amt}",
  "sf.basket_empty": "Эта корзина пуста",
  "sf.rating_title": "Рейтинг",
+ "sf.rating_recent": "По {n} отзывам за {m} мес.",
  "sf.taste": "Вкус",
  "sf.packaging": "Упаковка",
  "sf.delivery_score": "Доставка",

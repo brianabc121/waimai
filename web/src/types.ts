@@ -228,7 +228,12 @@ export interface Crop { x: number; y: number; w: number; h: number }
 // A promotional picture, GIF or video at the top of the store page.
 export interface PromoMedia { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster_url: string; title: string; title_tr?: string
   crop: Crop; trim_start: number; trim_end: number; active: boolean; size: number; created_at: string }
+// The store's score under the platform's rules (docs/RATING_DESIGN.md): count
+// is every review; average and the parts are of the reviews of the last
+// months (recent of them), or the platform's default score while there are
+// too few (default). A part with no recent review is 0.
 export interface ReviewSummary { count: number; average: number; taste: number; packaging: number; delivery: number
+  recent?: number; default?: boolean; months?: number
   // reviews of goods orders: a store that only serves has none, and taste and packaging are hidden
   goods?: number
   // a parcel forwarder's: how fast and how it served (packing is packaging); parcel counts those reviews

@@ -153,8 +153,9 @@ func (p *page) chainBrand(slug string) (*PageHead, error) {
 	// the page itself: 商城 › the brand, then its outlets
 	crumbs := []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}}
 	sub := p.t("sys.seo.brand_count", "n", strconv.Itoa(len(outlets)))
-	if bp.Rating != nil {
-		sub += fmt.Sprintf(" · ★%.1f (%d)", *bp.Rating, bp.Reviews)
+	// a real average of enough reviews, never the default score (rating.go)
+	if bp.Rating != nil && !bp.RatingDefault && bp.recent >= seoMinReviews {
+		sub += fmt.Sprintf(" · ★%.1f (%d)", *bp.Rating, bp.recent)
 	}
 	v := fsBrand{Crumbs: crumbs, Logo: logo, Name: name, Sub: sub, Intro: bp.Intro, OutletsLabel: p.t("sys.seo.brand_outlets")}
 	subs := []any{}

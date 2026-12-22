@@ -138,7 +138,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
           <span class="body">
             <span class="logo"><img v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i></span>
             <b>{{ v.name }}</b>
-            <small><template v-if="v.reviews">★ {{ (v.rating ?? 0).toFixed(1) }} · </template>{{ v.open ? t('cm.open') : t('cm.closed') }} · {{ v.open_time }}</small>
+            <small><template v-if="v.rating">★ {{ v.rating.toFixed(1) }} · </template>{{ v.open ? t('cm.open') : t('cm.closed') }} · {{ v.open_time }}</small>
             <small>{{ [v.delivery ? t('cm.delivery') : '', v.pickup ? t('cm.pickup') : '', v.book ? t('cm.book') : ''].filter(Boolean).join(' · ') }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
             <span v-if="viewer === 'customer'" class="btn small primary go">{{ t('cm.visit') }}</span>
           </span>

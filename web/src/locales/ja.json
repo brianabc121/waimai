@@ -1796,6 +1796,7 @@
  "sf.saved": "{amt}オフ",
  "sf.basket_empty": "このバスケットは空です",
  "sf.rating_title": "評価",
+ "sf.rating_recent": "直近 {m} か月の {n} 件の評価から",
  "sf.taste": "味",
  "sf.packaging": "梱包",
  "sf.delivery_score": "配達",

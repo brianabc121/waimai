@@ -14931,6 +14931,7 @@
 "sf.saved":"已減 {amt}",
 "sf.basket_empty":"這個購物籃是空的",
 "sf.rating_title":"商家評價",
+"sf.rating_recent":"按最近 {m} 個月 {n} 條評價",
 "sf.taste":"味道",
 "sf.packaging":"包裝",
 "sf.delivery_score":"配送",

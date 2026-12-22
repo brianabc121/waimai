@@ -70,7 +70,7 @@ const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavio
         <p v-if="kicker" class="sy-kicker">{{ kicker }}</p>
         <p class="sy-headline">{{ headline }}</p>
         <p class="sy-facts">
-          <span v-if="rating">★ {{ rating.average.toFixed(1) }} · {{ t('story.reviews_n', { n: rating.count }) }}</span>
+          <span v-if="rating">★ {{ rating.average.toFixed(1) }}<template v-if="rating.count"> · {{ t('story.reviews_n', { n: rating.count }) }}</template></span>
           <span v-if="store.status === 'open' && store.openNow">{{ allDay ? t('story.all_day') : t('story.until', { time: store.hours.close }) }}</span>
         </p>
         <div class="sy-go">

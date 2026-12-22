@@ -1796,6 +1796,7 @@
  "sf.saved": "Giảm {amt}",
  "sf.basket_empty": "Giỏ này trống",
  "sf.rating_title": "Đánh giá",
+ "sf.rating_recent": "Từ {n} đánh giá trong {m} tháng gần đây",
  "sf.taste": "Hương vị",
  "sf.packaging": "Đóng gói",
  "sf.delivery_score": "Giao hàng",

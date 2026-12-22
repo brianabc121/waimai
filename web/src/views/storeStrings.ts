@@ -26,7 +26,7 @@ extend({
   'sf.basket_subtotal': ['购物篮小计', 'Basket subtotal'], 'sf.all_baskets': ['全部购物篮合计', 'All baskets'],
   'sf.got_promo': ['已享「{name}」', 'Got "{name}"'], 'sf.saved': ['已减 {amt}', '{amt} off'],
   'sf.basket_empty': ['这个购物篮是空的', 'This basket is empty'],
-  'sf.rating_title': ['商家评价', 'Rating'], 'sf.taste': ['味道', 'Taste'], 'sf.packaging': ['包装', 'Packaging'], 'sf.delivery_score': ['配送', 'Delivery'],
+  'sf.rating_title': ['商家评价', 'Rating'], 'sf.rating_recent': ['按最近 {m} 个月 {n} 条评价', 'From {n} reviews, last {m} mo.'], 'sf.taste': ['味道', 'Taste'], 'sf.packaging': ['包装', 'Packaging'], 'sf.delivery_score': ['配送', 'Delivery'],
   'sf.f_all': ['全部', 'All'], 'sf.f_latest': ['最新', 'Recent'], 'sf.f_good': ['好评', 'Good'], 'sf.f_bad': ['差评', 'Bad'],
   'sf.no_reviews': ['还没有评价', 'No reviews yet'], 'sf.no_comment': ['顾客没有填写文字评价', 'No written comment'],
   'sf.more': ['加载更多', 'Load more'],

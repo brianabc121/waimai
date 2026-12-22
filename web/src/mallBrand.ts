@@ -46,7 +46,7 @@ export interface ChainRef { id: number; slug: string; name: string; name_en: str
 export interface BrandOutlet extends MallStore { store?: string; name_tr?: string }
 export interface MallBrandPage {
   id: number; slug: string; name: string; name_en: string; code: string; color: string; logo_url: string; cover_url: string; intro: string
-  rating: number | null; reviews: number; outlets: BrandOutlet[]; pick: string; far: number
+  rating: number | null; rating_default?: boolean; reviews: number; outlets: BrandOutlet[]; pick: string; far: number
 }
 export interface CarriedLine { item_id: number; option_ids: number[]; note_tags: number[]; missing?: 'item' | 'option' }
 

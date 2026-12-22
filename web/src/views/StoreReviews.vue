@@ -40,22 +40,26 @@ function when(iso: string) {
 <template>
   <div class="reviews">
     <div class="sum" data-testid="review-summary">
-      <b class="avg">{{ summary.count ? one(summary.average) : '–' }}</b>
+      <!-- the score under the platform's rules: a new store's too (docs/RATING_DESIGN.md) -->
+      <b class="avg" data-testid="review-score">{{ summary.average ? one(summary.average) : '–' }}</b>
       <div class="grow">
         <div class="muted">{{ t('sf.rating_title') }}</div>
-        <div class="stars big"><i v-for="n in 5" :key="n" :class="{ on: summary.count > 0 && n <= Math.round(summary.average) }">★</i></div>
+        <div class="stars big"><i v-for="n in 5" :key="n" :class="{ on: n <= Math.round(summary.average) }">★</i></div>
       </div>
       <template v-if="summary.goods !== 0">
-        <div class="part"><span>{{ t('sf.taste') }}</span><b>{{ summary.count ? one(summary.taste) : '–' }}</b></div>
-        <div class="part"><span>{{ t('sf.packaging') }}</span><b>{{ summary.count ? one(summary.packaging) : '–' }}</b></div>
+        <div class="part"><span>{{ t('sf.taste') }}</span><b>{{ summary.taste ? one(summary.taste) : '–' }}</b></div>
+        <div class="part"><span>{{ t('sf.packaging') }}</span><b>{{ summary.packaging ? one(summary.packaging) : '–' }}</b></div>
       </template>
       <div class="part" v-if="delivery && !(summary.parcel && summary.goods === 0)"><span>{{ t('sf.delivery_score') }}</span><b>{{ summary.delivery ? one(summary.delivery) : '–' }}</b></div>
       <!-- a forwarder's: speed, packing, service (docs/PARCEL_DESIGN.md §4.8) -->
       <template v-if="summary.parcel">
-        <div class="part" data-testid="review-speed"><span>{{ t('jy.rv.speed') }}</span><b>{{ one(summary.speed ?? 0) }}</b></div>
-        <div v-if="summary.goods === 0" class="part"><span>{{ t('jy.rv.packing') }}</span><b>{{ one(summary.packaging) }}</b></div>
-        <div class="part"><span>{{ t('jy.rv.service') }}</span><b>{{ one(summary.service ?? 0) }}</b></div>
+        <div class="part" data-testid="review-speed"><span>{{ t('jy.rv.speed') }}</span><b>{{ summary.speed ? one(summary.speed) : '–' }}</b></div>
+        <div v-if="summary.goods === 0" class="part"><span>{{ t('jy.rv.packing') }}</span><b>{{ summary.packaging ? one(summary.packaging) : '–' }}</b></div>
+        <div class="part"><span>{{ t('jy.rv.service') }}</span><b>{{ summary.service ? one(summary.service) : '–' }}</b></div>
       </template>
+      <!-- what the score is of: a line of its own under the scores -->
+      <div v-if="!summary.default && summary.recent && summary.months" class="recent muted" data-testid="review-recent">
+        {{ t('sf.rating_recent', { m: summary.months, n: summary.recent }) }}</div>
     </div>
     <div class="filters">
       <button v-for="f in filters" :key="f" :class="{ on: filter === f }" :data-filter="f" @click="filter = f">{{ t('sf.f_' + f) }}</button>
@@ -83,11 +87,14 @@ function when(iso: string) {
 
 <style scoped>
 .reviews { background: #fff; padding-bottom: 16px; }
-.sum { display: flex; align-items: center; gap: 14px; padding: 18px 16px; border-bottom: 6px solid #f4f4f4; }
+.sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 18px 16px; border-bottom: 6px solid #f4f4f4; }
+.sum .grow { min-width: 92px; }
+.recent { flex-basis: 100%; font-size: 13px; }
 .avg { font-size: 40px; line-height: 1; color: var(--star); min-width: 64px; text-align: center; }
 .stars i { font-style: normal; color: #cfd3d9; font-size: 15px; letter-spacing: 1px; }
 .stars i.on { color: var(--star); }
-.stars.big i { font-size: 20px; }
+.stars.big { white-space: nowrap; }
+.stars.big i { font-size: 17px; letter-spacing: 0; }
 .part { display: flex; flex-direction: column; gap: 4px; font-size: 15px; min-width: 44px; }
 .part b { font-weight: 500; }
 .filters { display: flex; gap: 10px; padding: 14px 16px 6px; flex-wrap: wrap; }
@@ -104,7 +111,8 @@ function when(iso: string) {
 .chips span { border: 1px solid #c9cdd3; color: #8a8f97; border-radius: 6px; padding: 1px 7px; font-size: 13px; line-height: 22px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .chips button { position: absolute; inset-inline-end: 0; top: 0; width: 28px; height: 26px; border: 1px solid #c9cdd3; border-radius: 6px; background: #fff; color: #8a8f97; cursor: pointer; font-size: 11px; }
 @media (min-width: 768px) {
-  .sum { padding: 22px 24px; gap: 22px; }
+  .sum { padding: 22px 24px; gap: 8px 22px; }
+  .stars.big i { font-size: 20px; letter-spacing: 1px; }
   .part { min-width: 64px; }
   .filters, .rv { padding-inline-start: 24px; padding-inline-end: 24px; }
 }
