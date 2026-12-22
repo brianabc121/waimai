@@ -512,6 +512,11 @@ type NewsDraftIn struct {
 	Kind    string          `json:"kind"`
 	Refs    string          `json:"refs"`
 	Sources []NewsSourceRef `json:"sources"`
+	// Part asks for one piece only (docs/NEWS_DESK_DESIGN.md §8): titles,
+	// dek, impact, or shorter (Text, one paragraph, said in fewer words);
+	// empty is the whole draft. Text is what the editor wrote so far.
+	Part string `json:"part"`
+	Text string `json:"text"`
 }
 
 // NewsDraft is the model's first draft: titles to pick from, a lead, the
@@ -559,6 +564,9 @@ var (
 func (a *App) DraftNews(ctx context.Context, d NewsDesk, in NewsDraftIn) (*NewsDraft, error) {
 	if in.Kind != "brief" {
 		in.Kind = "report"
+	}
+	if in.Part != "" {
+		return a.draftNewsPart(ctx, d, in)
 	}
 	in.Refs = strings.TrimSpace(in.Refs)
 	var material strings.Builder
@@ -642,6 +650,120 @@ func (a *App) DraftNews(ctx context.Context, d NewsDesk, in NewsDraftIn) (*NewsD
 		}
 	}
 	if len(out.Titles) == 0 || len(out.Body) == 0 {
+		return nil, errNewsDraftFailed
+	}
+	return out, nil
+}
+
+// the pieces the AI helper writes one at a time (docs/NEWS_DESK_DESIGN.md §8)
+var newsDraftParts = map[string]struct {
+	ask    string
+	schema map[string]any
+}{
+	"titles": {"Write three headlines to choose from for this news, each at most 40 characters.",
+		map[string]any{"titles": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}},
+	"dek": {"Write the lead: one sentence, at most 80 characters, saying what happened and why it matters to readers living there.",
+		map[string]any{"dek": map[string]any{"type": "string"}}},
+	"impact": {"Write 2 to 5 short lines on what this news means for readers living there and what to do (documents, where, deadlines), each at most 60 characters.",
+		map[string]any{"impact": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}},
+	"shorter": {"Say the paragraph given as \"text\" in about half as many characters, keeping every number, date, name and place in it. Add nothing.",
+		map[string]any{"text": map[string]any{"type": "string"}}},
+}
+
+const newsPartPrompt = `You help an editor of 河马新闻, a Chinese-language local news service for overseas Chinese, with one piece of a news at a time.
+Rules:
+- Write in simplified Chinese, plainly, in your own words: never copy 20 characters in a row from the material.
+- Use only the facts in the material and the editor's text. Do not add numbers, dates, names, places or reasons that are not there.
+- No opinions on politics, religion or ethnicity. Do not name private people involved in cases or accidents.
+Answer as JSON only.`
+
+// draftNewsPart is one piece of a draft: from the editor's text so far and
+// the material, cheaper than the whole draft again.
+func (a *App) draftNewsPart(ctx context.Context, d NewsDesk, in NewsDraftIn) (*NewsDraft, error) {
+	p, ok := newsDraftParts[in.Part]
+	if !ok {
+		return nil, ErrValidation("ask for titles, dek, impact or shorter")
+	}
+	in.Refs, in.Text = strings.TrimSpace(in.Refs), strings.TrimSpace(in.Text)
+	if runes(in.Refs) > newsRefsMax || runes(in.Text) > 20000 {
+		return nil, ErrValidation(fmt.Sprintf("the notes are at most %d characters", newsRefsMax))
+	}
+	var material strings.Builder
+	for _, s := range in.Sources {
+		if s.Name != "" || s.Title != "" {
+			fmt.Fprintf(&material, "%s：%s\n", oneLine(s.Name), oneLine(s.Title))
+		}
+	}
+	material.WriteString(in.Refs)
+	if in.Part == "shorter" {
+		if runes(in.Text) < 20 {
+			return nil, ErrValidation("pick a paragraph of 20 characters or more")
+		}
+	} else if runes(strings.TrimSpace(material.String()))+runes(in.Text) < 20 {
+		return nil, ErrValidation("write some of the news or paste the sources' text in the notes first")
+	}
+	model, err := a.newsAIModel(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	if model == "" {
+		return nil, errNewsDraftOff
+	}
+	ctx = withAIUse(ctx, AIUse{Feature: "news_draft", ActorKind: "admin", ActorID: d.UserID, ActorName: a.adminName(ctx, d.UserID)})
+	var raw struct {
+		Titles []string `json:"titles"`
+		Dek    string   `json:"dek"`
+		Impact []string `json:"impact"`
+		Text   string   `json:"text"`
+	}
+	if isStubModel(model) {
+		// the tests' stand-in: the same every time
+		a.aiGateway().recordStub(ctx, model, int64(runes(material.String())+runes(in.Text)), 120, false)
+		switch in.Part {
+		case "titles":
+			raw.Titles = []string{"年度报告今年起可网上预约", "移民局公布年度报告新安排", "外国人年度报告这样办"}
+		case "dek":
+			raw.Dek = "移民局公布了今年年度报告的办理时间、地点和要带的材料。"
+		case "impact":
+			raw.Impact = []string{"带好护照原件和居留卡", "先在网上预约再去现场", "逾期办理可能要缴罚款"}
+		case "shorter":
+			r := []rune(in.Text)
+			raw.Text = strings.TrimRight(string(r[:(len(r)+1)/2]), "，、；： ") + "。"
+		}
+	} else {
+		ask, _ := json.Marshal(map[string]any{"kind": in.Kind, "task": p.ask, "material": material.String(), "text": in.Text})
+		var keys []string
+		for k := range p.schema {
+			keys = append(keys, k)
+		}
+		schema := map[string]any{"type": "object", "properties": p.schema, "required": keys, "additionalProperties": false}
+		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		res, err := a.aiGateway().Call(cctx, aiRequest{Model: model, System: newsPartPrompt, Parts: []aiPart{{Text: string(ask)}},
+			MaxTokens: 1200, Schema: schema, SchemaName: "news_part", Retries: 1, CacheSystem: true})
+		if err != nil || res.Stop == "refusal" {
+			return nil, errNewsDraftFailed
+		}
+		if json.Unmarshal([]byte(replyJSON(res.Text)), &raw) != nil {
+			return nil, errNewsDraftFailed
+		}
+	}
+	out := &NewsDraft{Titles: []string{}, Body: []NewsBlock{}, Impact: []string{}, Facts: []NewsFact{}}
+	for _, t := range raw.Titles {
+		if t = firstRunes(oneLine(t), newsTitleMax); t != "" && len(out.Titles) < 3 {
+			out.Titles = append(out.Titles, t)
+		}
+	}
+	out.Dek = firstRunes(oneLine(raw.Dek), newsDekMax)
+	for _, s := range raw.Impact {
+		if s = firstRunes(oneLine(s), 120); s != "" && len(out.Impact) < newsImpactMax {
+			out.Impact = append(out.Impact, s)
+		}
+	}
+	if t := firstRunes(strings.Join(strings.Fields(raw.Text), " "), 2000); t != "" {
+		out.Body = append(out.Body, NewsBlock{T: "p", X: t})
+	}
+	if len(out.Titles)+len(out.Impact)+len(out.Body) == 0 && out.Dek == "" {
 		return nil, errNewsDraftFailed
 	}
 	return out, nil

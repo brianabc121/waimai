@@ -54,6 +54,8 @@ export interface NewsIn {
   publish_at: string | null; correction?: string; note?: string
   // the second batch (§4.1, §6.3): its topic, a licensed copy's licence, a link's original, the facts AI asks to check
   topic_id: number; license_id: number; link_url: string; facts: NewsFact[]
+  // the save this page read (docs/NEWS_DESK_DESIGN.md §10.3): one older is refused, not written over another's
+  rev?: number
 }
 export interface NewsVersion { id: number; by: string; title: string; dek: string; body: NewsBlock[]; impact: string[]; note: string; at: string }
 export interface NewsDeskArticle extends Omit<NewsIn, 'comment_days'> {
@@ -62,6 +64,7 @@ export interface NewsDeskArticle extends Omit<NewsIn, 'comment_days'> {
   review_note: string; likes: number; comments: number; saves: number; shares: number; views: number; created_at: string; updated_at: string
   author: { name: string; slug?: string }; reviewer?: string; versions: NewsVersion[]; corrections: { note: string; at: string }[]
   needs_review: boolean; missing: string[]; similar: string[]; may_edit: boolean; may_approve: boolean; may_remove: boolean; link?: string
+  rev: number
 }
 export interface NewsDeskComment extends NewsComment { held: boolean; sources?: string[]; case_id?: number; reports?: number; editor?: string }
 export interface NewsSourceRow {
@@ -116,7 +119,9 @@ export const newsTopics = () => get<{ items: NewsTopic[] }>(D + '/topics').then(
 export const saveTopic = (x: NewsTopic) => x.id ? put<{ id: number }>(`${D}/topics/${x.id}`, x) : post<{ id: number }>(D + '/topics', x)
 export const newsComplaints = (status: string, page = 1) => get<{ items: NewsComplaint[]; total: number }>(`${D}/complaints?status=${status}&page=${page}`)
 export const handleComplaint = (id: number, a: { action: 'reject' | 'correct' | 'remove'; result: string; correction?: string }) => post(`${D}/complaints/${id}`, a)
-export const draftNews = (d: { kind: string; refs: string; sources: NewsSource[] }) => post<NewsDraft>(D + '/ai-draft', d)
+// part asks for one piece (docs/NEWS_DESK_DESIGN.md §8): titles, dek, impact, or shorter (text said in fewer words)
+export type NewsDraftPart = '' | 'titles' | 'dek' | 'impact' | 'shorter'
+export const draftNews = (d: { kind: string; refs: string; sources: NewsSource[]; part?: NewsDraftPart; text?: string }) => post<NewsDraft>(D + '/ai-draft', d)
 // 新闻数据 (§6.8): who may review sees it
 export interface NewsStatDay { day: string; reads: number; done: number }
 export interface NewsStatRow { name: string; code?: string; articles: number; reads: number; avg_reads?: number }

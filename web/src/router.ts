@@ -333,8 +333,8 @@ export const router = createRouter({
         // the two channels of the mall (docs/SECONDHAND_JOBS_DESIGN.md §12)
         // the news desk (docs/NEWS_DESIGN.md §6): a news editor sees only these
         { path: 'news', component: () => import('./views/admin/news/NewsDesk.vue'), meta: { title: 'ad.nw.nav', news: true } },
-        { path: 'news/new', component: () => import('./views/admin/news/NewsEdit.vue'), meta: { title: 'ad.nw.write', news: true } },
-        { path: 'news/:id(\\d+)', component: () => import('./views/admin/news/NewsEdit.vue'), props: true, meta: { title: 'ad.nw.edit', news: true } },
+        { path: 'news/new', component: () => import('./views/admin/news/NewsEdit.vue'), meta: { title: 'ad.nw.write', news: true, compactNav: true } },
+        { path: 'news/:id(\\d+)', component: () => import('./views/admin/news/NewsEdit.vue'), props: true, meta: { title: 'ad.nw.edit', news: true, compactNav: true } },
         { path: 'news/sources', component: () => import('./views/admin/news/NewsSources.vue'), meta: { title: 'ad.nw.sources', news: true } },
         { path: 'news/sections', component: () => import('./views/admin/news/NewsSections.vue'), meta: { title: 'ad.nw.sections', news: true } },
         { path: 'news/inbox', component: () => import('./views/admin/news/NewsInbox.vue'), meta: { title: 'ad.nw.inbox', news: true } },
