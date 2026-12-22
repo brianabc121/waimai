@@ -805,6 +805,18 @@ func kitchenView(o *app.Order) *app.Order {
 	o.Overpaid, o.OverpaidBack, o.OverpaidOwed, o.OverpaidOpen, o.OverpaidRefunds = 0, 0, 0, false, nil
 	o.Platform = nil
 	o.OldAddress, o.ChangeRequest = nil, nil
+	// the balance waiting on the customer's word and what the courier was
+	// paid are money too (review 21f1e0c B28a…B30-11)
+	o.CreditWanted, o.CreditVerifyID = 0, 0
+	if o.CourierFail != nil {
+		o.CourierFail.Fee = 0
+	}
+	// of a change of rider the kitchen sees that the order is made again:
+	// not the customer's address, the riders' numbers or the digits of the
+	// ticket (review 21f1e0c B37-8)
+	if o.Swap != nil {
+		o.Swap = &app.SwapLine{Mode: o.Swap.Mode, Status: o.Swap.Status}
+	}
 	// of a change of the details, the kitchen sees the note's
 	if ch := o.Changed; ch != nil {
 		var keep []app.FieldChange
@@ -1594,6 +1606,11 @@ func (s *Server) packOrder(c *gin.Context) {
 // contact details once the task is over.
 func riderView(o *app.Order) *app.Order {
 	o.Cash = nil
+	// the digits a bag is taken over by are read off its ticket, never told
+	// to a rider's phone (review 21f1e0c B37-6)
+	if o.Swap != nil {
+		o.Swap.Tail = ""
+	}
 	// what the customer asked for counts once the store said yes; the
 	// kitchen's 备注已改 is the kitchen's
 	o.ChangeRequest, o.NoteChange = nil, nil

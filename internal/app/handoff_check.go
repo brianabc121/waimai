@@ -244,11 +244,23 @@ func whoseDigits(ctx context.Context, q Querier, branches []int64, tail string, 
 }
 
 // checkStreak reads the person's latest tries (Q6): how many wrong ones in
-// a row count now, and, when the last of them was the one that made
-// checkTries, until when they wait. Tries older than 10 minutes and those
-// before a right one or before a wait no longer count.
+// a row count now, and, when one of them made checkTries and its minute is
+// not over, until when they wait. Tries older than 10 minutes and those
+// before a right one or before a wait no longer count. The wait stands
+// whatever was tried after it: read only off the latest try, a wrong try
+// sent as a step kept without signal (which never waited) put it out, and
+// there was no end of tries (review 21f1e0c B37-5).
 func checkStreak(ctx context.Context, q Querier, actor Actor) (int, *time.Time, error) {
 	actor = triedBy(actor)
+	var until *time.Time
+	if err := q.QueryRow(ctx, `SELECT max(created_at) + make_interval(secs => $3) FROM handoff_checks
+		WHERE actor_type = $1 AND actor_id = $2 AND tripped AND created_at + make_interval(secs => $3) > now()`,
+		actor.Type, actor.ID, checkWaitFor.Seconds()).Scan(&until); err != nil {
+		return 0, nil, err
+	}
+	if until != nil {
+		return checkTries, until, nil
+	}
 	rows, err := q.Query(ctx, `SELECT ok, tripped, created_at + make_interval(secs => $3), created_at + make_interval(secs => $3) > now()
 		FROM handoff_checks WHERE actor_type = $1 AND actor_id = $2 AND created_at > now() - interval '10 minutes'
 		ORDER BY id DESC LIMIT $4`, actor.Type, actor.ID, checkWaitFor.Seconds(), checkTries)
@@ -359,7 +371,7 @@ func (a *App) checkWrong(ctx context.Context, branches []int64, asked, branch in
 	if other != nil {
 		branch = otherBranch
 	}
-	tripped := !offline && res.Fails >= checkTries
+	tripped := res.Fails >= checkTries
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		at, err := recordTry(ctx, tx, handoffTry{branchID: branch, orderID: asked, matchedID: otherID, actor: actor,
 			typed: typed, offline: offline, tripped: tripped})
@@ -509,12 +521,21 @@ func (a *App) RiderCheckTask(ctx context.Context, taskID, riderID int64, typed s
 }
 
 // riderCheckOffline checks again, as a step kept on a phone without signal
-// is sent, the digits the phone checked there (Q9). It does not make the
-// rider wait: the phone already took them as right.
+// is sent, the digits the phone checked there (Q9). The phone already took
+// them as right, so a rider's own step never waits; digits that are wrong
+// here were not checked by the phone, and count as tries like any other:
+// after checkTries of them the minute's wait holds for this way too.
 func (a *App) riderCheckOffline(ctx context.Context, taskID, riderID int64, typed string) (bool, error) {
 	tail := checkTail(typed)
 	if tail == "" {
 		return false, errCheckDigits
+	}
+	fails, wait, err := checkStreak(ctx, a.DB, Actor{Type: "rider", ID: riderID})
+	if err != nil {
+		return false, err
+	}
+	if wait != nil {
+		return false, errCheckWait(wait)
 	}
 	own, err := ownCheckTasks(ctx, a.DB, riderID)
 	if err != nil {
@@ -527,7 +548,7 @@ func (a *App) riderCheckOffline(ctx context.Context, taskID, riderID int64, type
 		if t.tail == tail {
 			return true, a.checkOwn(ctx, t, riderID, tail, true)
 		}
-		res, err := a.checkWrong(ctx, []int64{t.branchID}, t.OrderID, t.branchID, Actor{Type: "rider", ID: riderID}, tail, 0, true)
+		res, err := a.checkWrong(ctx, []int64{t.branchID}, t.OrderID, t.branchID, Actor{Type: "rider", ID: riderID}, tail, fails, true)
 		if err != nil {
 			return false, err
 		}

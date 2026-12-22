@@ -329,6 +329,7 @@ extend({
   'pz.rules': ['社区规范', 'Community rules'],
   'pz.close': ['注销账号', 'Close my account'],
   'pz.privacy_note': ['广场不会显示你的位置、手机号和订单信息。顾客之间不能私信', 'The plaza never shows your location, phone number or orders. Customers cannot message each other.'],
+  'pz.privacy_unread': ['隐私设置没有读出来，先不显示开关，免得把你原来的设置改掉。', 'Your privacy settings could not be read. The switches are hidden so that nothing you chose is changed.'],
   'pz.saved': ['已保存', 'Saved'],
   // the block list
   'pz.blocked_people': ['拉黑的人', 'People'], 'pz.hidden_stores': ['不看的店', 'Stores'],
@@ -346,6 +347,7 @@ extend({
   'pz.close_3': ['已经完成的订单留在店铺那里，用于对账和售后', 'Finished orders stay with the stores for their accounts and after-sales'],
   'pz.close_4': ['正在处理的举报涉及的内容，平台保留 90 天后彻底删除', 'What an open report is about is kept by the platform for 90 days, then deleted'],
   'pz.close_5': ['这个手机号以后可以重新注册，但看不到以前的内容', 'The number can sign up again, without what was here before'],
+  'pz.close_6': ['账号如果被平台永久禁言或永久停用，注销后这个手机号再注册，限制仍然有效', 'If the platform has muted or stopped this account for good, that stays with the number when it signs up again'],
   'pz.close_need': ['还有余额或正在进行的订单时不能注销', 'An account with a balance or an order under way cannot be closed'],
   'pz.close_type': ['输入“{word}”确认', 'Type "{word}" to confirm'],
   'pz.close_word': ['注销', 'CLOSE'],

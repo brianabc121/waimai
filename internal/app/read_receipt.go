@@ -309,15 +309,27 @@ func (a *App) RiderReceipt(ctx context.Context, v RiderChatViewer, orderID, msgI
 	if err != nil {
 		return nil, err
 	}
+	// a rider who was replaced: of what was sent while the order was theirs
+	// (review 21f1e0c B38-3)
+	until, ok := t.formerUntil()
+	if !ok {
+		return nil, ErrNotFound
+	}
 	var sender string
+	var by *int64
 	out := &MsgReceipt{}
-	err = a.DB.QueryRow(ctx, `SELECT sender, sent_at FROM rider_messages WHERE id=$1 AND order_id=$2 AND sender <> 'system'`, msgID, orderID).
-		Scan(&sender, &out.SentAt)
+	err = a.DB.QueryRow(ctx, `SELECT sender, rider_id, sent_at FROM rider_messages WHERE id=$1 AND order_id=$2 AND sender <> 'system'
+		AND ($3::timestamptz IS NULL OR sent_at <= $3)`, msgID, orderID, until).Scan(&sender, &by, &out.SentAt)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	// a rider's own is what that rider wrote: the rider before or after
+	// them is another person, whose receipts are not theirs to read
+	if side == "rider" && sender == "rider" && by != nil && *by != v.RiderID {
+		return nil, ErrNotFound
 	}
 	out.Mine = sender == side
 	reader := "customer"

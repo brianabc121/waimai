@@ -18608,5 +18608,10 @@
  "kc.ex.waiting":"Perte à approuver {qty}",
  "kc.ex.waiting_all":"Perte à approuver",
  "kc.err.BATCH_HELD":"Ce lot de « {name} » figure déjà sur la mise au rebut {no}, en attente du responsable : on peut encore en déclarer {left}. Attendez qu'elle soit approuvée ou réduisez la quantité",
- "kc.gm.sent_before":"Ce document a déjà été envoyé une fois et il est enregistré sous {no} ({at}) ; seule la réponse n'est pas arrivée. Ce qui est sur la page maintenant n'est pas ce qui a été envoyé alors, donc rien n'a été envoyé cette fois. Regardez d'abord {no} parmi les documents ; si c'est vraiment un autre document, appuyez de nouveau et il partira comme un nouveau"
+ "kc.gm.sent_before":"Ce document a déjà été envoyé une fois et il est enregistré sous {no} ({at}) ; seule la réponse n'est pas arrivée. Ce qui est sur la page maintenant n'est pas ce qui a été envoyé alors, donc rien n'a été envoyé cette fois. Regardez d'abord {no} parmi les documents ; si c'est vraiment un autre document, appuyez de nouveau et il partira comme un nouveau",
+ "oa.stranded":"Cette clé n'atteint plus aucun magasin (la personne qui l'a définie n'est plus propriétaire d'aucun magasin). Elle ne peut plus appeler l'API mais occupe encore une place. Vous pouvez la révoquer",
+ "oa.w.stranded":"Cette adresse n'atteint plus aucun magasin (la personne qui l'a définie n'est plus propriétaire d'aucun magasin). Elle ne reçoit rien mais occupe encore une place. Vous pouvez la supprimer",
+ "pz.close_6":"Si la plateforme a réduit ce compte au silence ou l'a suspendu définitivement, cette restriction reste attachée au numéro quand il se réinscrit",
+ "pz.privacy_unread":"Vos réglages de confidentialité n'ont pas pu être lus. Les interrupteurs sont masqués pour ne rien changer à vos choix.",
+ "jj.s.err.TROUBLE_ELSEWHERE":"Ce livreur a déjà signalé une panne dans un autre magasin, qui s'en occupe"
 }

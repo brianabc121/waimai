@@ -265,7 +265,9 @@ func (a *App) CustomerCardOf(ctx context.Context, branchID, customerID int64, in
 	}
 	s := sp.s
 	out.Handle, out.Nickname, out.Avatar, out.Bio, out.Cover, out.Hidden = sp.handle, s.face.Name, s.face.Avatar, s.bio, s.cover, s.hidden
-	if s.showCity {
+	// a page kept to oneself shows no city either, to a store as to anyone
+	// (review 21f1e0c B38-2)
+	if s.showCity && !s.hidden {
 		if out.City, err = a.personCity(ctx, s, lang); err != nil {
 			return nil, err
 		}

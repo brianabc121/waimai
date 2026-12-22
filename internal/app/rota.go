@@ -926,13 +926,16 @@ func (a *App) rotaLeaves(ctx context.Context, q Querier, branchID int64, lang st
 	}
 	leaves, asks := []RotaLeave{}, []RotaLeave{}
 	// approved at another of the merchant's stores too: the person is away
-	// here as well (review 5b80f72 B16-2)
+	// here as well (review 5b80f72 B16-2). Of the people of this store only:
+	// the leave of everyone at the merchant's other stores came with it,
+	// people this store has nothing to do with (review 21f1e0c B12b…B16-6).
 	err = rowsEach(ctx, q, `SELECT l.user_id, l.request_id, r.no, r.kind, l.type_id, to_char(l.first_day, 'YYYY-MM-DD'),
 		to_char(l.last_day, 'YYYY-MM-DD'), l.unit, l.starts_at, l.ends_at, l.status
 		FROM staff_leaves l JOIN staff_requests r ON r.id = l.request_id
 		WHERE l.status IN ('asked', 'approved') AND l.starts_at < $3 AND l.ends_at > $2
 		AND (l.branch_id=$1 OR (l.status = 'approved'
-			AND l.branch_id IN (SELECT id FROM branches WHERE merchant_id = (SELECT merchant_id FROM branches WHERE id=$1))))
+			AND l.branch_id IN (SELECT id FROM branches WHERE merchant_id = (SELECT merchant_id FROM branches WHERE id=$1))
+			AND l.user_id IN (SELECT user_id FROM user_branch_roles WHERE branch_id=$1)))
 		AND (l.status = 'approved' OR r.status = 'pending') ORDER BY l.starts_at`, []any{branchID, from, to}, func(r pgx.Rows) error {
 		var x RotaLeave
 		var uid, typeID int64

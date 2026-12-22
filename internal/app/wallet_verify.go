@@ -43,6 +43,8 @@ type CreditVerify struct {
 	// more than it is taken. A discount chosen and not saved yet makes it
 	// less than the bill as saved.
 	Due *int64 `json:"due,omitempty"`
+	// look: what the gate found of the code (code_gate.go)
+	look codeLook
 }
 
 // CreditCodeSent is what the staff see after asking for a code.
@@ -220,7 +222,8 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 	return out, nil
 }
 
-// useCreditVerify checks a texted code for the order (the order row locked)
+// useCreditVerify uses up a texted code for the order (the order row locked;
+// the code was compared at the gate, codeGate, before the transaction)
 // and returns the customer whose balance it names. A refund opens the
 // customer's account if they have none yet; spending needs one. To spend, a
 // code the delivery desk sent before the order was placed (desk_spend, of
@@ -228,6 +231,11 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 // (docs/BALANCE_FIRST_DESIGN.md §4.6: the code is not sent again).
 func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, purpose string, v CreditVerify) (int64, error) {
 	bad := Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the code is wrong or expired")
+	// compared, and a wrong try counted, at the gate before this
+	// transaction began (code_gate.go)
+	if err := v.gated(); err != nil {
+		return 0, err
+	}
 	var phone string
 	var hash []byte
 	var attempts int
@@ -242,16 +250,7 @@ func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, pur
 	} else if err != nil {
 		return 0, err
 	}
-	if attempts >= otpMaxAttempts {
-		return 0, bad
-	}
-	if !hmac.Equal(hash, a.creditCodeHash(v.ID, phone, v.Code)) {
-		// The wrong try is counted even though the request fails: it is
-		// written outside this transaction (which holds no lock on the row:
-		// the order's lock keeps two uses of a code apart).
-		if _, err := a.DB.Exec(ctx, `UPDATE wallet_verifications SET attempts = attempts + 1 WHERE id=$1`, v.ID); err != nil {
-			return 0, err
-		}
+	if attempts >= otpMaxAttempts || !hmac.Equal(hash, a.creditCodeHash(v.ID, phone, v.Code)) {
 		return 0, bad
 	}
 	tag, err := tx.Exec(ctx, `UPDATE wallet_verifications SET consumed_at=now(), order_id=$3 WHERE id=$1 AND consumed_at IS NULL
@@ -266,6 +265,9 @@ func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, pur
 	if purpose == "refund" {
 		err = tx.QueryRow(ctx, `INSERT INTO customers (phone) VALUES ($1)
 			ON CONFLICT (phone) DO UPDATE SET phone = EXCLUDED.phone RETURNING id`, phone).Scan(&cust)
+		if err == nil {
+			err = a.carryStops(ctx, tx, cust, phone)
+		}
 	} else {
 		err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust)
 		if isNoRows(err) {
@@ -287,6 +289,9 @@ func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, pur
 // Idempotency-Key (the answer was lost) it gives the order as it is, instead
 // of refusing the code that was used (review 58fcf7d J7).
 func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVerify, idemKey string, actor Actor) (*Order, error) {
+	if err := a.codeGate(ctx, &v, codeFor{purpose: "spend", orderID: orderID}); err != nil {
+		return nil, err
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		o, err := lockOrder(ctx, tx, orderID)
 		if err != nil {

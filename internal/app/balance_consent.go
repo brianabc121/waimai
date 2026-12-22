@@ -61,7 +61,10 @@ type walletHome struct {
 
 func walletHomeOf(ctx context.Context, tx pgx.Tx, branchID int64) (walletHome, error) {
 	var h walletHome
-	if err := tx.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&h.Currency); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&h.Currency); isNoRows(err) {
+		// a store that is not there is not the server's fault (review 21f1e0c B31+B32-15)
+		return h, ErrNotFound
+	} else if err != nil {
 		return h, wrap("branch", err)
 	}
 	m, chain, err := walletBook(ctx, tx, branchID, h.Currency)
@@ -100,14 +103,7 @@ func creditCustomerOf(ctx context.Context, tx pgx.Tx, orderID int64, v CreditVer
 		if err := tx.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1`, orderID).Scan(&branchID); err != nil {
 			return 0, wrap("order", err)
 		}
-		phone, err := phoneAt(ctx, tx, branchID, v.Phone, forContact)
-		if err != nil {
-			return 0, err
-		}
-		err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust)
-		if isNoRows(err) {
-			return 0, Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
-		}
+		return creditCustomerAt(ctx, tx, branchID, v.Phone)
 	default:
 		var c *int64
 		err = tx.QueryRow(ctx, `SELECT customer_id FROM orders WHERE id=$1`, orderID).Scan(&c)
@@ -117,6 +113,23 @@ func creditCustomerOf(ctx context.Context, tx pgx.Tx, orderID int64, v CreditVer
 		if c != nil {
 			cust = *c
 		}
+	}
+	return cust, err
+}
+
+// creditCustomerAt is the customer of the number typed at a store.
+func creditCustomerAt(ctx context.Context, tx pgx.Tx, branchID int64, typed string) (int64, error) {
+	if typed == "" {
+		return 0, Err(http.StatusUnprocessableEntity, "CREDIT_PHONE", "enter the customer's mobile number")
+	}
+	phone, err := phoneAt(ctx, tx, branchID, typed, forContact)
+	if err != nil {
+		return 0, err
+	}
+	var cust int64
+	err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust)
+	if isNoRows(err) {
+		return 0, Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
 	}
 	return cust, err
 }
@@ -142,7 +155,7 @@ func (a *App) staffCredit(ctx context.Context, tx pgx.Tx, orderID int64, v Credi
 		if cust, err = creditCustomerOf(ctx, tx, orderID, v); err != nil {
 			return 0, err
 		}
-		if err := a.usePayCode(ctx, tx, orderID, cust, v.PayCode); err != nil {
+		if err := a.usePayCode(ctx, tx, orderID, cust, v); err != nil {
 			return 0, err
 		}
 	default:
@@ -248,11 +261,15 @@ func (a *App) payCodeHash(id, customerID int64, code string) []byte {
 	return a.creditCodeHash(id, fmt.Sprintf("pay:%d", customerID), code)
 }
 
-// usePayCode checks the customer's pay code for the order (its row locked):
-// their newest, good for the wallet the order's store keeps, not used and
-// not expired. A wrong one counts against the customer's codes even though
-// the request fails.
-func (a *App) usePayCode(ctx context.Context, tx pgx.Tx, orderID, customerID int64, code string) error {
+// usePayCode uses up the customer's pay code for the order (its row
+// locked): their newest, good for the wallet the order's store keeps, not
+// used and not expired. It was compared, and a wrong one counted against the
+// customer's codes, at the gate before this transaction began (codeGate):
+// what the gate refused is refused here.
+func (a *App) usePayCode(ctx context.Context, tx pgx.Tx, orderID, customerID int64, v CreditVerify) error {
+	if err := v.gated(); err != nil {
+		return err
+	}
 	if locked, err := payCodeLocked(ctx, tx, customerID); err != nil {
 		return err
 	} else if locked {
@@ -276,11 +293,8 @@ func (a *App) usePayCode(ctx context.Context, tx pgx.Tx, orderID, customerID int
 	} else if err != nil {
 		return err
 	}
-	if !validPayCode(code) || !hmac.Equal(hash, a.payCodeHash(id, customerID, code)) {
-		// written outside this transaction, so that it stays
-		if _, err := a.DB.Exec(ctx, `UPDATE wallet_pay_codes SET attempts = attempts + 1 WHERE id=$1`, id); err != nil {
-			return err
-		}
+	// the one the gate saw, unless the customer took a new one since
+	if !validPayCode(v.PayCode) || !hmac.Equal(hash, a.payCodeHash(id, customerID, v.PayCode)) {
 		return errCodeInvalid
 	}
 	tag, err := tx.Exec(ctx, `UPDATE wallet_pay_codes SET consumed_at=now(), order_id=$2 WHERE id=$1 AND consumed_at IS NULL`,
@@ -450,8 +464,14 @@ func (a *App) CloseAutoSpend(ctx context.Context, branchID int64, raw string, ac
 		if err != nil {
 			return err
 		}
+		// a number with no account has nothing to close: the same answer as
+		// one with, so that the desk is not told which numbers are accounts
+		// (it answered 500 and was logged as the server's fault, review
+		// 21f1e0c B31+B32-15)
 		var cust int64
-		if err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust); isNoRows(err) {
+			return nil
+		} else if err != nil {
 			return wrap("customer", err)
 		}
 		if err := lockCustomer(ctx, tx, cust); err != nil {

@@ -43,6 +43,8 @@ extend({
   'oa.rotate': ['换一把新的', 'Replace'],
   'oa.revoke': ['作废', 'Revoke'],
   'oa.not_yours': ['这把密钥还能碰你不是店主的门店，只有那些店的店主能改', 'This key also reaches stores you do not own; only their owner can change it'],
+  'oa.stranded': ['这把密钥现在碰不到任何门店（设它的人已经不是任何一家店的店主），调不了接口，但还占着一个名额。你可以把它作废',
+    'This key reaches no store now (the person who set it no longer owns any store). It cannot call the API but still takes one of your keys. You can revoke it'],
   'oa.note': ['密钥就像一个不能登录、只能调接口的员工账号：权限就是员工角色权限那几项；它永远不是店主，改不了角色权限、员工和密钥。',
     'A key is like a staff account that cannot sign in and only calls the API: its permissions are the role permissions; it is never the owner and cannot change role permissions, staff or keys.'],
   'oa.none': ['还没有密钥。新建一把，你的程序就能读这家店的订单、商品和报表。', 'No keys yet. Make one and your software can read this store’s orders, items and reports.'],

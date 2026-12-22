@@ -3,7 +3,7 @@
 // when a note first shows, again after an order or a round went through (the
 // server keeps the new phrases then), and changed at once when one is taken
 // out, all are cleared or keeping is turned off.
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { del, get, put } from './api'
 import { customer } from './customer'
 import { forgetLocal, type MemField, type NoteMemory } from './noteMemory'
@@ -13,14 +13,27 @@ export const customerMemory = ref<NoteMemory | null>(null)
 let readFor = '' // the account the list is of
 let stale = true
 
+// The list is one account's. Signed out, or another account signed in, it
+// is gone at once: on a shared device the next customer saw the phrases the
+// one before had written, under their own note, for as long as their own
+// list was being read, and for good when that failed (review 21f1e0c F02-9).
+watch(() => [customer.verified, customer.phone], () => {
+  if (!customer.verified || readFor !== customer.phone) { customerMemory.value = null; readFor = ''; stale = true }
+}, { flush: 'sync' })
+
 // loadCustomerMemory reads the list when it is not read yet for this
-// account, or an order went through since; a failure leaves the old one.
+// account, or an order went through since; a failure leaves the account's
+// own old one (never another account's).
 export async function loadCustomerMemory(force = false) {
   if (!customer.verified) { customerMemory.value = null; readFor = ''; return }
+  if (readFor !== customer.phone) { customerMemory.value = null; readFor = '' }
   if (!force && !stale && readFor === customer.phone) return
+  const who = customer.phone
   try {
-    customerMemory.value = await get<NoteMemory>('/customer/note-memory')
-    readFor = customer.phone; stale = false
+    const list = await get<NoteMemory>('/customer/note-memory')
+    if (!customer.verified || customer.phone !== who) return // signed out, or someone else, while it was read
+    customerMemory.value = list
+    readFor = who; stale = false
   } catch { /* the note works without it */ }
 }
 

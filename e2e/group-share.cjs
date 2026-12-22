@@ -139,6 +139,22 @@ await owner.click(`${tid('gd-member')}[data-id="${friend.customer_id}"] .gd-mem-
 await owner.waitForSelector(`${tid('gd-member')}[data-id="${friend.customer_id}"]:has-text("群友分享")`)
 step('a friend opening the member\'s link joins the same way; the member list says they came by 群友分享')
 
+// ---- a link that says "join" joins nobody (review 21f1e0c F10b-2) ----
+const dan = await open({ width: 390, height: 844 })
+await dan.goto(`${BASE}/account/login`)
+await signIn(dan)
+await dan.waitForURL(u => u.pathname !== '/account/login')
+await dan.goto(`${BASE}/g/${code}?join=1`)
+await dan.waitForSelector(`${tid('gj-name')}:has-text("${name}")`)
+await dan.waitForURL(u => !u.search.includes('join='))
+await dan.waitForTimeout(800)
+expect(new URL(dan.url()).pathname === `/g/${code}`, `a signed-in visitor of a ?join=1 link was moved: ${dan.url()}`)
+const still = (await api(owner, 'GET', `/merchant/branches/${bid}/groups/${gid}/members`)).members
+expect(still.length === 2, `a ?join=1 link put its visitor in the group: ${still.length} members`)
+await dan.click(tid('gj-join'))
+await dan.waitForURL(u => u.pathname === `/groups/${gid}`)
+step('a link ending in ?join=1 opened by a signed-in customer joins nobody: the mark goes from the address and the button waits; pressed, they are in')
+
 // ---- the code's page opened by a scan: back goes to the store ----
 const carl = await open({ width: 390, height: 844 })
 await carl.goto(`${BASE}/g/${code}`)

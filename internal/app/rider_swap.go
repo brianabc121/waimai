@@ -407,12 +407,27 @@ func (a *App) reportTrouble(ctx context.Context, branchID, riderID int64, idemKe
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('rider_trouble:' || $1::bigint::text, 0))`, riderID); err != nil {
 			return err
 		}
-		var cur int64
+		// the store tells it for its own rider: asked first, a rider of
+		// another store (of another merchant) with a breakdown not dealt
+		// with was answered with that store's breakdown, the rider's place,
+		// the customers' addresses and the digits of the tickets (review
+		// 21f1e0c B37-1)
+		if actor.Type != "rider" {
+			if err := storeRider(ctx, tx, branchID, riderID); err != nil {
+				return err
+			}
+		}
+		var cur, at int64
 		var status string
-		err := tx.QueryRow(ctx, `SELECT id, status FROM rider_troubles WHERE rider_id = $1 AND cleared_at IS NULL FOR UPDATE`, riderID).
-			Scan(&cur, &status)
+		err := tx.QueryRow(ctx, `SELECT id, status, branch_id FROM rider_troubles WHERE rider_id = $1 AND cleared_at IS NULL FOR UPDATE`, riderID).
+			Scan(&cur, &status, &at)
 		switch {
 		case err == nil && (status == "open" || status == "arranged"):
+			if at != branchID && actor.Type != "rider" {
+				// a rider of two stores, broken down with the other's orders:
+				// that store arranges it, and this one is not shown how
+				return Err(http.StatusConflict, "TROUBLE_ELSEWHERE", "the rider told a breakdown at another store, which arranges it")
+			}
 			id = cur
 			return idemSave(ctx, tx, scope, idemKey, id)
 		case err == nil:
@@ -454,13 +469,8 @@ func (a *App) reportTrouble(ctx context.Context, branchID, riderID int64, idemKe
 		if lat == nil && in.PlaceNote == "" {
 			return ErrD(http.StatusUnprocessableEntity, "VALIDATION", "no position: say where", map[string]any{"field": "place_note"})
 		}
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts WHERE user_id=$1 AND branch_id=$2 AND kind='rider')`,
-			riderID, branchID).Scan(&ok); err != nil {
+		if err := storeRider(ctx, tx, branchID, riderID); err != nil {
 			return err
-		}
-		if !ok {
-			return ErrNotFound
 		}
 		var by *int64
 		if actor.ID != 0 {
@@ -495,6 +505,19 @@ func (a *App) reportTrouble(ctx context.Context, branchID, riderID int64, idemKe
 // clearTroubles puts the rider back in the queue: their breakdowns dealt
 // with are over (they said it is fixed, are back at the store, went off
 // duty).
+// storeRider: the rider has a rider's post at the store.
+func storeRider(ctx context.Context, q Querier, branchID, riderID int64) error {
+	var ok bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts WHERE user_id=$1 AND branch_id=$2 AND kind='rider')`,
+		riderID, branchID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func clearTroubles(ctx context.Context, q Querier, riderID int64) error {
 	_, err := q.Exec(ctx, `UPDATE rider_troubles SET cleared_at = now() WHERE rider_id = $1 AND cleared_at IS NULL
 		AND status IN ('done', 'fixed')`, riderID)
@@ -1557,20 +1580,23 @@ func (a *App) endSwapTx(ctx context.Context, tx pgx.Tx, s SwapLine, status, why 
 // the order stays with the rider who broke down and the store sees it
 // again) or cannot find the rider ("nobody": the store is told, the
 // change of rider stands) (§4.4, §4.10).
-func (a *App) MissedSwap(ctx context.Context, swapID, riderID int64, why string) (*Order, error) {
+func (a *App) MissedSwap(ctx context.Context, swapID, riderID int64, why string) error {
 	if why != "bag" && why != "nobody" {
-		return nil, ErrValidation("why is bag or nobody")
+		return ErrValidation("why is bag or nobody")
 	}
 	ss, err := querySwaps(ctx, a.DB, `s.id = $1`, swapID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(ss) == 0 || ss[0].ToRiderID != riderID {
-		return nil, Err(http.StatusNotFound, "NOT_ASSIGNED", "this hand-over is not yours")
+		return Err(http.StatusNotFound, "NOT_ASSIGNED", "this hand-over is not yours")
 	}
 	s := ss[0]
 	actor := Actor{Type: "rider", ID: riderID}
-	return a.command(ctx, s.OrderID, func(tx pgx.Tx, o *lockedOrder) error {
+	// the order is not answered: the bag is not this rider's, and the order
+	// is its number (whose last digits take the bag over), the customer's
+	// number and address (review 21f1e0c B31+B32-1, B37-7)
+	_, err = a.command(ctx, s.OrderID, func(tx pgx.Tx, o *lockedOrder) error {
 		var status string
 		if err := tx.QueryRow(ctx, `SELECT status FROM rider_swaps WHERE id = $1 FOR UPDATE`, swapID).Scan(&status); err != nil {
 			return err
@@ -1597,6 +1623,7 @@ func (a *App) MissedSwap(ctx context.Context, swapID, riderID int64, why string)
 		}
 		return troubleSettle(ctx, tx, s.TroubleID)
 	})
+	return err
 }
 
 // loadSwaps attaches to each order its latest change of rider, and to a

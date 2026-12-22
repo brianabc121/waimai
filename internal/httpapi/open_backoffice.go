@@ -166,7 +166,7 @@ var keyMoneyRoutes = map[string]bool{
 	"POST /api/v1/merchant/orders/:id/credit-code":                 true,
 	// a customer's store balance at the desk and the table: looked up, a
 	// code texted to spend it (docs/BALANCE_FIRST_DESIGN.md Q2, Q3)
-	"GET /api/v1/merchant/branches/:bid/customer-balance":                  true,
+	"POST /api/v1/merchant/branches/:bid/customer-balance":                 true,
 	"POST /api/v1/merchant/branches/:bid/credit-code":                      true,
 	"GET /api/v1/merchant/table-sessions/:id/credit-guests":                true,
 	"POST /api/v1/merchant/branches/:bid/customer-auto/close":              true,
@@ -316,11 +316,15 @@ func keyRouteRule(method, route string, hq bool) string {
 			return keyNever
 		}
 	}
-	if method == http.MethodGet || method == http.MethodHead {
-		return ""
-	}
+	// a route named in keyMoneyRoutes is a key's only with 动钱, a read too
+	// (the balances of a table's guests): read after the GETs were let
+	// through, the GETs named there were never looked at (review 21f1e0c
+	// B31+B32-3)
 	if keyMoneyRoutes[mr] {
 		return keyMoney
+	}
+	if method == http.MethodGet || method == http.MethodHead {
+		return ""
 	}
 	for _, p := range keyMoneyParts {
 		if strings.Contains(route, p) {

@@ -99,6 +99,8 @@ extend({
   'ad.th.al.title': ['提醒', 'Alerts'],
   'ad.th.al.blocked': ['{n} {v} 自动停用：{o} 次打开里 {b} 次出错换成了经典（{p}），{s} 家店退回经典，店主都通知了',
     '{n} {v} blocked by the watch: {b} of {o} opens broke and showed Classic ({p}); {s} stores back on Classic, their owners told'],
+  'ad.th.al.few': ['{n} {v}：{o} 次打开里 {b} 次出错（{p}），但出错只来自 {s} 个网络地址（不到 {m} 个），可能是伪造的上报：没有自动停用，请看一下',
+    '{n} {v}: {b} of {o} opens broke ({p}), told from only {s} addresses (fewer than {m}); the counts may be made up: nothing was blocked, have a look'],
   'ad.th.al.conversion': ['{n} 加购后去结算 {p}，上周同一小时 {w}，低了 {d}%（只提醒，没有停用）',
     '{n}: {p} went from the cart to checkout, {w} the same hour a week before, {d}% less (told, not blocked)'],
   'ad.th.al.read': ['知道了', 'Got it'], 'ad.th.al.hour': ['{h} 那个小时', 'the hour of {h}'],

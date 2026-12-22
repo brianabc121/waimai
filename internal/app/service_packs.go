@@ -428,6 +428,9 @@ func (a *App) StartPackSale(ctx context.Context, branchID int64, in PackSaleInpu
 			ON CONFLICT (phone) DO UPDATE SET phone = EXCLUDED.phone RETURNING id`, phone).Scan(&cust); err != nil {
 			return err
 		}
+		if err := a.carryStops(ctx, tx, cust, phone); err != nil {
+			return err
+		}
 		if err := lockCustomer(ctx, tx, cust); err != nil {
 			return err
 		}
@@ -518,6 +521,11 @@ func (a *App) checkPackCode(ctx context.Context, tx pgx.Tx, packID int64, v *Cre
 	if v == nil {
 		return bad
 	}
+	// compared, and a wrong try counted, at the gate before this
+	// transaction began (code_gate.go)
+	if err := v.gated(); err != nil {
+		return err
+	}
 	var phone string
 	var hash []byte
 	var attempts int
@@ -529,10 +537,6 @@ func (a *App) checkPackCode(ctx context.Context, tx pgx.Tx, packID int64, v *Cre
 		return err
 	}
 	if !hmac.Equal(hash, a.creditCodeHash(v.ID, phone, v.Code)) {
-		// counted outside the transaction, which is rolled back
-		if _, err := a.DB.Exec(ctx, `UPDATE wallet_verifications SET attempts = attempts + 1 WHERE id=$1`, v.ID); err != nil {
-			return err
-		}
 		return bad
 	}
 	tag, err := tx.Exec(ctx, `UPDATE wallet_verifications SET consumed_at=now() WHERE id=$1 AND consumed_at IS NULL`, v.ID)
@@ -558,6 +562,9 @@ type PackConfirm struct {
 func (a *App) ConfirmPackSale(ctx context.Context, branchID, id int64, in PackConfirm, actor Actor) (*CustomerPack, error) {
 	b, err := readBranch(ctx, a.DB, branchID)
 	if err != nil {
+		return nil, err
+	}
+	if err := a.codeGate(ctx, in.Verify, codeFor{purpose: "pack", packID: id, branchID: branchID}); err != nil {
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {

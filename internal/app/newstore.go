@@ -988,10 +988,10 @@ func (a *App) AdminSignupFunnel(ctx context.Context) (*SignupFunnel, error) {
 		}
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM phone_verifications WHERE purpose = 'merchant_signup' AND created_at > now() - interval '24 hours'),
+		(SELECT count(*) FROM phone_verifications WHERE purpose = 'merchant_signup' AND NOT unsent AND created_at > now() - interval '24 hours'),
 		count(*) FILTER (WHERE outcome = 'created'), count(*) FILTER (WHERE outcome = 'limited'),
 		count(*) FILTER (WHERE outcome = 'robot'), count(*) FILTER (WHERE outcome IN ('closed', 'country', 'phone_taken')),
-		(SELECT count(*) FROM phone_verifications WHERE created_at > now() - interval '24 hours')
+		(SELECT count(*) FROM phone_verifications WHERE NOT unsent AND created_at > now() - interval '24 hours')
 		FROM signup_attempts WHERE at > now() - interval '24 hours'`).
 		Scan(&out.Codes, &out.Created, &out.Limited, &out.Robots, &out.Refused, &out.OTPAll); err != nil {
 		return nil, err

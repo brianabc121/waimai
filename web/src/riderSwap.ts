@@ -204,6 +204,7 @@ extend({
   'jj.s.err.SWAP_OPEN': ['这单已经在换人了', 'This order is already being handed over'],
   'jj.s.err.NOT_ON_THE_ROAD': ['这单已经不在配送中', 'This order is no longer on the road'],
   'jj.s.err.TROUBLE_GONE': ['这次车坏了已经处理完了', 'This breakdown is already dealt with'],
+  'jj.s.err.TROUBLE_ELSEWHERE': ['这位骑手已经在另一家店报了车坏了，由那家店安排', 'This rider has already reported a breakdown at another store, which is arranging it'],
   'jj.s.err.NOT_REMADE': ['这单不是店里做的商品，不能重做', 'Only goods the store makes can be made again'],
   // made again at the store (§4.9)
   'jj.s.mode.remake': ['店里重做', 'Make it again'],

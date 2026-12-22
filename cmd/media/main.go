@@ -32,11 +32,14 @@ var keys = []string{"DATABASE_URL", "DIRECT_DATABASE_URL", "MIGRATE_DATABASE_URL
 	"TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "SMS_WEBHOOK_URL", "SMS_WEBHOOK_AUTH",
 	"LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "VAPID_PRIVATE_KEY", "FCM_SERVICE_ACCOUNT", "TURNSTILE_SECRET_KEY",
 	"GOOGLE_INDEXING_ACCOUNT", "GOOGLE_MAPS_API_KEY", "GOOGLE_ROUTES_API_KEY", "GOOGLE_TRANSLATE_API_KEY",
-	"GOOGLE_VISION_API_KEY", "TRACK17_KEY"}
+	"GOOGLE_VISION_API_KEY", "TRACK17_KEY",
+	// the mail server's address carries its password: smtp://user:password@host
+	// (review 21f1e0c B33-4: it was on no list)
+	"MAIL_SMTP_URL"}
 
 // keyWords are how a key is named anywhere: a variable of another program
 // (a cloud's token, a database's password) has no place here either.
-var keyWords = []string{"SECRET", "PASSWORD", "PASSWD", "TOKEN", "PRIVATE_KEY", "API_KEY", "ACCESS_KEY", "CREDENTIAL", "DATABASE_URL"}
+var keyWords = []string{"SECRET", "PASSWORD", "PASSWD", "TOKEN", "PRIVATE_KEY", "API_KEY", "ACCESS_KEY", "CREDENTIAL", "DATABASE_URL", "SMTP"}
 
 // keyIn names the first variable of an environment ("NAME=value" lines) that
 // holds a key, "" when there is none. An empty value is no key: compose

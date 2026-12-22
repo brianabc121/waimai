@@ -28,7 +28,7 @@ interface Key {
   id: number; merchant_id: number; name: string; mode: string; hint: string; old_hint?: string; old_until?: string
   all_branches: boolean; branch_ids: number[]; perms: string[]; hq_perms: string[]; money: boolean; money_caps: Record<string, number>; money_today?: Record<string, number>; pii: boolean
   allowed_ips: string[]; expires_at: string | null; created_by: string; created_at: string; revoked_at?: string; revoke_reason?: string
-  paused_at?: string; pause_reason?: string; last_used_at: string | null; last_used_ip: string; state: string; can_manage: boolean
+  paused_at?: string; pause_reason?: string; last_used_at: string | null; last_used_ip: string; state: string; can_manage: boolean; stranded?: boolean
 }
 interface PermDef { code: string; group: string; requires?: string[] }
 interface Limit { rate: number; burst: number }
@@ -309,8 +309,11 @@ watch(tab, (v, was) => {
                       <button class="op" data-testid="oa-rotate" :disabled="!twoStep" @click="askFor('rotate', k)">{{ t('oa.rotate') }}</button>
                       <button class="op bad" data-testid="oa-revoke" :disabled="!twoStep" @click="askFor('revoke', k)">{{ t('oa.revoke') }}</button>
                     </template>
+                    <button v-else-if="k.stranded && k.state !== 'revoked'" class="op bad" data-testid="oa-revoke" :disabled="!twoStep"
+                      @click="askFor('revoke', k)">{{ t('oa.revoke') }}</button>
                   </span>
-                  <div v-if="!k.can_manage && k.state !== 'revoked'" class="muted small">{{ t('oa.not_yours') }}</div>
+                  <div v-if="k.stranded && k.state !== 'revoked'" class="muted small" data-testid="oa-stranded">{{ t('oa.stranded') }}</div>
+                  <div v-else-if="!k.can_manage && k.state !== 'revoked'" class="muted small">{{ t('oa.not_yours') }}</div>
                 </td>
               </tr>
               <tr v-if="loaded && !keys.length"><td colspan="8" class="ox-empty">{{ t('oa.none') }}</td></tr>

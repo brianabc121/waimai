@@ -137,22 +137,25 @@ type OpenKey struct {
 	MoneyCaps map[string]int64 `json:"money_caps"`
 	// MoneyToday is what it moved today against the caps (KF6), by currency;
 	// only the keys' list fills it.
-	MoneyToday  map[string]int64 `json:"money_today,omitempty"`
-	PII         bool             `json:"pii"`
-	AllowedIPs  []string         `json:"allowed_ips"`
-	ExpiresAt   *time.Time       `json:"expires_at"`
-	CreatedBy   string           `json:"created_by"`
-	CreatedAt   time.Time        `json:"created_at"`
-	UpdatedAt   time.Time        `json:"updated_at"`
-	RevokedAt   *time.Time       `json:"revoked_at,omitempty"`
-	RevokeWhy   string           `json:"revoke_reason,omitempty"`
-	PausedAt    *time.Time       `json:"paused_at,omitempty"`
-	PauseWhy    string           `json:"pause_reason,omitempty"`
-	LastUsedAt  *time.Time       `json:"last_used_at"`
-	LastUsedIP  string           `json:"last_used_ip"`
-	State       string           `json:"state"`
-	CanManage   bool             `json:"can_manage"`
-	UserID      int64            `json:"-"`
+	MoneyToday map[string]int64 `json:"money_today,omitempty"`
+	PII        bool             `json:"pii"`
+	AllowedIPs []string         `json:"allowed_ips"`
+	ExpiresAt  *time.Time       `json:"expires_at"`
+	CreatedBy  string           `json:"created_by"`
+	CreatedAt  time.Time        `json:"created_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
+	RevokedAt  *time.Time       `json:"revoked_at,omitempty"`
+	RevokeWhy  string           `json:"revoke_reason,omitempty"`
+	PausedAt   *time.Time       `json:"paused_at,omitempty"`
+	PauseWhy   string           `json:"pause_reason,omitempty"`
+	LastUsedAt *time.Time       `json:"last_used_at"`
+	LastUsedIP string           `json:"last_used_ip"`
+	State      string           `json:"state"`
+	CanManage  bool             `json:"can_manage"`
+	// Stranded: it reaches no store now (the one who set it for every store
+	// owns none): it calls nothing, and any owner may revoke it.
+	Stranded    bool  `json:"stranded,omitempty"`
+	UserID      int64 `json:"-"`
 	createdByID int64
 }
 
@@ -284,6 +287,14 @@ func canManageKey(u *User, k *OpenKey, all []int64) bool {
 	return true
 }
 
+// strandedKey is a key for every store whose setter owns no store now. It
+// calls nothing (KEY_REVOKED) and still takes one of the merchant's 20, so
+// every owner of a store of the merchant sees it and may revoke it, nothing
+// else (review 21f1e0c B34+B35-4: nobody could see it or be rid of it).
+func strandedKey(u *User, k *OpenKey, all []int64) bool {
+	return len(k.reachOr(all)) == 0 && len(ownerStores(u, k.MerchantID)) > 0
+}
+
 // reachOr is the stores the key reaches: for every store, the stores the
 // person who set it owns (Reach, read with the key), or all when it was
 // not read (review a8647ba A-7).
@@ -332,10 +343,14 @@ func (a *App) OpenKeys(ctx context.Context, u *User, branchID int64) ([]*OpenKey
 		if err != nil {
 			return nil, err
 		}
-		if !slices.ContainsFunc(k.reachOr(all), func(b int64) bool { return slices.Contains(own, b) }) {
+		switch {
+		case strandedKey(u, k, all):
+			k.Stranded = true
+		case !slices.ContainsFunc(k.reachOr(all), func(b int64) bool { return slices.Contains(own, b) }):
 			continue
+		default:
+			k.CanManage = canManageKey(u, k, all)
 		}
-		k.CanManage = canManageKey(u, k, all)
 		out = append(out, k)
 	}
 	if err := rows.Err(); err != nil {
@@ -582,6 +597,12 @@ func (a *App) apiKeyByID(ctx context.Context, id int64) (*OpenKey, error) {
 
 // managedKey reads a key of the store's merchant the person may change.
 func (a *App) managedKey(ctx context.Context, u *User, mid, keyID int64) (*OpenKey, []int64, error) {
+	return a.keyFor(ctx, u, mid, keyID, false)
+}
+
+// keyFor reads a key of the store's merchant the person may change, or, to
+// revoke it, one that reaches no store now.
+func (a *App) keyFor(ctx context.Context, u *User, mid, keyID int64, revoke bool) (*OpenKey, []int64, error) {
 	k, err := a.apiKeyByID(ctx, keyID)
 	if err != nil {
 		return nil, nil, err
@@ -593,7 +614,7 @@ func (a *App) managedKey(ctx context.Context, u *User, mid, keyID int64) (*OpenK
 	if err != nil {
 		return nil, nil, err
 	}
-	if !canManageKey(u, k, all) {
+	if !canManageKey(u, k, all) && !(revoke && strandedKey(u, k, all)) {
 		return nil, nil, errKeyNotYours
 	}
 	if k.RevokedAt != nil {
@@ -728,7 +749,7 @@ func (a *App) RevokeOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 	if err != nil {
 		return err
 	}
-	k, _, err := a.managedKey(ctx, u, mid, keyID)
+	k, _, err := a.keyFor(ctx, u, mid, keyID, true)
 	if err != nil {
 		return err
 	}

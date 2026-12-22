@@ -18608,5 +18608,10 @@
  "kc.ex.waiting":"Hao hụt chờ duyệt {qty}",
  "kc.ex.waiting_all":"Hao hụt chờ duyệt",
  "kc.err.BATCH_HELD":"Lô này của “{name}” đã nằm trong phiếu hao hụt {no} đang chờ quản lý duyệt, còn báo được {left}. Hãy chờ duyệt phiếu đó rồi báo, hoặc giảm số lượng",
- "kc.gm.sent_before":"Phiếu này đã được gửi một lần trước đây và ghi thành {no} ({at}), chỉ là không nhận được phản hồi của lần đó. Nội dung trên trang bây giờ khác với phiếu đó nên lần này chưa gửi. Hãy xem {no} trong danh sách chứng từ trước; nếu nội dung bây giờ đúng là một phiếu khác, bấm lại lần nữa để gửi thành phiếu mới"
+ "kc.gm.sent_before":"Phiếu này đã được gửi một lần trước đây và ghi thành {no} ({at}), chỉ là không nhận được phản hồi của lần đó. Nội dung trên trang bây giờ khác với phiếu đó nên lần này chưa gửi. Hãy xem {no} trong danh sách chứng từ trước; nếu nội dung bây giờ đúng là một phiếu khác, bấm lại lần nữa để gửi thành phiếu mới",
+ "oa.stranded":"Khóa này hiện không còn thuộc cửa hàng nào (người thiết lập không còn là chủ cửa hàng nào). Khóa không gọi được API nhưng vẫn chiếm một suất. Bạn có thể thu hồi khóa",
+ "oa.w.stranded":"Địa chỉ này hiện không còn thuộc cửa hàng nào (người thiết lập không còn là chủ cửa hàng nào). Địa chỉ không nhận được gì nhưng vẫn chiếm một suất. Bạn có thể xóa nó",
+ "pz.close_6":"Nếu nền tảng đã cấm đăng hoặc dừng tài khoản này vĩnh viễn, hạn chế đó vẫn theo số điện thoại khi số này đăng ký lại",
+ "pz.privacy_unread":"Không đọc được cài đặt quyền riêng tư. Các công tắc đang ẩn để không làm thay đổi những gì bạn đã chọn.",
+ "jj.s.err.TROUBLE_ELSEWHERE":"Tài xế này đã báo hỏng xe ở một cửa hàng khác, cửa hàng đó đang sắp xếp"
 }

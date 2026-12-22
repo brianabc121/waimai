@@ -503,7 +503,7 @@ func TestRiderSwapEdges(t *testing.T) {
 		t.Fatalf("B called off: %s, %s", swapOf(t, tr, f.b.ID).Status, tr.Status)
 	}
 	// C's bag missed: the store sees the breakdown again
-	_, err = a.MissedSwap(ctx, sc.ID, f.rider2, "bag")
+	err = a.MissedSwap(ctx, sc.ID, f.rider2, "bag")
 	noErr(t, err)
 	tr, err = a.RiderOwnTrouble(ctx, f.rider1)
 	noErr(t, err)

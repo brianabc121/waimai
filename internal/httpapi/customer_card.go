@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -19,6 +21,19 @@ func (s *Server) customerCardRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/community/shop-views", s.shopViews)
 }
 
+// noPlatformCard: the platform looking at a store read-only does not open
+// its customers' cards. The opening was counted as the store's own (one of
+// its 500 customers a day, §8.4) and left no line in the platform's log of
+// what it looked at (review 21f1e0c B28a…B30-4); the platform reads a
+// customer on its own pages.
+func noPlatformCard(c *gin.Context, bid int64) bool {
+	if u := currentUser(c); u.RoleIn(bid) == "" && u.PlatformView() {
+		fail(c, app.Err(http.StatusForbidden, "READ_ONLY", "the platform's view of a store does not open a customer's card"))
+		return true
+	}
+	return false
+}
+
 // cardScope checks the person may open the page the card was opened from.
 func (s *Server) cardScope(c *gin.Context) (bid, cid int64, in app.CardFrom, ok bool) {
 	in = app.CardFrom{From: c.Query("from"), Ref: queryInt(c, "ref")}
@@ -27,7 +42,7 @@ func (s *Server) cardScope(c *gin.Context) (bid, cid int64, in app.CardFrom, ok 
 		fail(c, app.ErrValidation("from: chat, group, order or rider"))
 		return 0, 0, in, false
 	}
-	if bid, ok = branchScope(c, perms); !ok {
+	if bid, ok = branchScope(c, perms); !ok || noPlatformCard(c, bid) {
 		return 0, 0, in, false
 	}
 	if cid, ok = idParam(c, "cid"); !ok {
@@ -49,7 +64,7 @@ func (s *Server) customerCard(c *gin.Context) {
 
 func (s *Server) orderCustomerCard(c *gin.Context) {
 	bid, ok := branchScope(c, pOrderView)
-	if !ok {
+	if !ok || noPlatformCard(c, bid) {
 		return
 	}
 	oid, ok := idParam(c, "oid")

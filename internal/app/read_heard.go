@@ -105,9 +105,17 @@ func (a *App) RiderChatHeard(ctx context.Context, v RiderChatViewer, orderID, ms
 		if err != nil {
 			return err
 		}
+		// a rider who was replaced hears what was sent while the order was
+		// theirs, which is all they are shown: not what the customer sent
+		// the rider after them (review 21f1e0c B38-3)
+		until, ok := t.formerUntil()
+		if !ok {
+			return nil
+		}
 		tag, err := tx.Exec(ctx, `UPDATE rider_messages SET heard_at=now(), heard_by=$3, changed_at=now() WHERE id=$1 AND order_id=$2
-			AND kind IN ('voice', 'video') AND sender NOT IN ($4, 'system') AND heard_at IS NULL AND recalled_at IS NULL`,
-			msgID, orderID, nullUser(v.RiderID), side)
+			AND kind IN ('voice', 'video') AND sender NOT IN ($4, 'system') AND heard_at IS NULL AND recalled_at IS NULL
+			AND ($5::timestamptz IS NULL OR sent_at <= $5)`,
+			msgID, orderID, nullUser(v.RiderID), side, until)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
@@ -164,6 +172,12 @@ func (a *App) RiderReactsSeen(ctx context.Context, v RiderChatViewer, orderID in
 	}
 	if _, err := riderThreadFor(ctx, a.DB, v, orderID, false); err != nil {
 		return err
+	}
+	if side == "rider" {
+		// a rider's own messages, not those of the rider before or after
+		// them (review 21f1e0c B38-3)
+		return reactsSeen(ctx, a.DB, "rider", "rider_messages m", "m.order_id = $1 AND m.sender = $2 AND m.rider_id = $3", side, ids,
+			orderID, side, v.RiderID)
 	}
 	return reactsSeen(ctx, a.DB, "rider", "rider_messages m", "m.order_id = $1 AND m.sender = $2", side, ids, orderID, side)
 }

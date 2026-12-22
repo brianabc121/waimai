@@ -45,6 +45,12 @@ func TestNotePhrases(t *testing.T) {
 		{"！！！，123，😀", "[]"},              // no letter
 		{"这一句写得非常非常长一共超过了二十个字的样子", "[]"}, // over 20
 		{"no ice, less sugar", "[no ice less sugar]"},
+		// a number written across the commas and full stops that split
+		// phrases is still one number (review 21f1e0c B40-11)
+		{"tel 0917, 123, 4567 ok", "[]"},
+		{"电话0917,1234567", "[]"},
+		{"少放辣，电话 0917.123.4567", "[少放辣]"},
+		{"房间 802，3 楼", "[房间 802 3 楼]"}, // four digits: a room and a floor
 	} {
 		if got := fmt.Sprint(app.NotePhrases(c.in)); got != c.want {
 			t.Errorf("%q: %s, want %s", c.in, got, c.want)

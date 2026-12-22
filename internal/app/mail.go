@@ -40,7 +40,7 @@ func enqueueMail(ctx context.Context, tx pgx.Tx, to, subject, body string) error
 type mailServer struct {
 	host, port string
 	user, pass string
-	tls        bool // smtps: TLS from the start; else STARTTLS when offered
+	tls        bool // smtps: TLS from the start; else STARTTLS, which the server must offer
 }
 
 // parseMailServer reads smtp://user:password@host:587 or smtps://…:465.
@@ -71,6 +71,16 @@ func parseMailServer(v string) (*mailServer, error) {
 		m.pass, _ = u.User.Password()
 	}
 	return m, nil
+}
+
+// thisMachine says the host is this machine itself (localhost, a loopback
+// address): what goes there never crosses a network.
+func thisMachine(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // mailServerOf is the configured server; nil when none (or a wrong one).
@@ -135,10 +145,18 @@ func (a *App) sendMail(ctx context.Context, p mailJob) error {
 	}
 	defer c.Close()
 	if !m.tls {
-		if ok, _ := c.Extension("STARTTLS"); ok {
+		// smtp:// goes on only once the line is encrypted: a server that
+		// does not offer STARTTLS, or a box in between that strips the
+		// offer, got the whole email in the clear (review 21f1e0c
+		// B12b…B16-9). A relay on this machine is the one exception.
+		ok, _ := c.Extension("STARTTLS")
+		switch {
+		case ok:
 			if err := c.StartTLS(&tls.Config{ServerName: m.host, MinVersion: tls.VersionTLS12}); err != nil {
 				return fmt.Errorf("mail: %w", err)
 			}
+		case !thisMachine(m.host):
+			return errors.New("mail: the server does not offer STARTTLS, nothing was sent (use a server that does, or smtps://)")
 		}
 	}
 	if m.user != "" {

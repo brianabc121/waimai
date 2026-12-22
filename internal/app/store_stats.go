@@ -554,6 +554,22 @@ type StatsFailRow struct {
 
 const statsFailRowsMax = 500
 
+// statsBrands are the brands whose orders a person's statistics add up:
+// nil all of the store's (everyone who works on every brand, the platform,
+// a job of the system's), else the brands they work on.
+func statsBrands(u *User, branchID int64) []int64 {
+	if u == nil || u.AllBrands(branchID) {
+		return nil
+	}
+	return append([]int64{}, u.BrandsOf(branchID)...)
+}
+
+// brandOrders narrows a query to the orders of the brands in its
+// parameter n (NULL: every order); col is its column of the order's id.
+func brandOrders(n int, col string) string {
+	return fmt.Sprintf(` AND ($%d::bigint[] IS NULL OR %s IN (SELECT bo.id FROM orders bo WHERE bo.brand_id = ANY($%d)))`, n, col, n)
+}
+
 // StoreFailedStats is 店铺统计 · 送失败.
 func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, period, from, to string) (*StatsFailed, error) {
 	p, err := a.statsPeriodOf(ctx, branchID, period, from, to)
@@ -563,18 +579,21 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 	money := u == nil || u.Can(branchID, PermReconcile)
 	costs := canCost(u, branchID)
 	r := &StatsFailed{Period: *p, Money: money, Costs: costs, Reasons: []StatsFailReason{}, Who: []StatsFailWho{}, Rows: []StatsFailRow{}}
+	// the orders of the brands the person works on (B31+B32-4, as the overview)
+	brands := statsBrands(u, branchID)
 
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE at >= $2 AND at < $3), count(DISTINCT order_id) FILTER (WHERE at >= $2 AND at < $3),
 			count(*) FILTER (WHERE at >= $4 AND at < $5)
-		FROM delivery_fails WHERE branch_id=$1 AND ((at >= $2 AND at < $3) OR (at >= $4 AND at < $5))`,
-		branchID, p.from, p.to, p.pfrom, p.pto).Scan(&r.Fails, &r.Orders, &r.PrevFails); err != nil {
+		FROM delivery_fails WHERE branch_id=$1 AND ((at >= $2 AND at < $3) OR (at >= $4 AND at < $5))`+brandOrders(6, "order_id"),
+		branchID, p.from, p.to, p.pfrom, p.pto, brands).Scan(&r.Fails, &r.Orders, &r.PrevFails); err != nil {
 		return nil, err
 	}
 	// the delivery orders that went out: taken by a rider, handed to a courier
 	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT order_id) FROM (
 			SELECT order_id FROM delivery_tasks WHERE branch_id=$1 AND picked_up_at >= $2 AND picked_up_at < $3
-			UNION SELECT order_id FROM courier_jobs WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3) x`,
-		branchID, p.from, p.to).Scan(&r.Out); err != nil {
+			UNION SELECT order_id FROM courier_jobs WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3) x
+		WHERE true`+brandOrders(4, "x.order_id"),
+		branchID, p.from, p.to, brands).Scan(&r.Out); err != nil {
 		return nil, err
 	}
 	// what became of the orders that failed
@@ -582,8 +601,9 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 			count(*) FILTER (WHERE `+failClosedSQL+`),
 			count(*) FILTER (WHERE o.acceptance_status <> 'cancelled' AND o.fulfillment_status = 'delivery_failed'),
 			count(*) FILTER (WHERE o.acceptance_status <> 'cancelled' AND o.fulfillment_status NOT IN ('delivered', 'delivery_failed'))
-		FROM orders o WHERE o.id IN (SELECT order_id FROM delivery_fails WHERE branch_id=$1 AND at >= $2 AND at < $3)`,
-		branchID, p.from, p.to).Scan(&r.Delivered, &r.Closed, &r.Open, &r.Again); err != nil {
+		FROM orders o WHERE o.id IN (SELECT order_id FROM delivery_fails WHERE branch_id=$1 AND at >= $2 AND at < $3)
+			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		branchID, p.from, p.to, brands).Scan(&r.Delivered, &r.Closed, &r.Open, &r.Again); err != nil {
 		return nil, err
 	}
 	// the closes of the period, as they were recorded
@@ -591,14 +611,14 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE detail->>'fault' = 'customer'), count(*) FILTER (WHERE detail->>'fault' = 'store'),
 			COALESCE(sum((detail->>'kept')::bigint), 0),
 			COALESCE(sum(COALESCE((detail->>'to_give_back')::bigint, 0) + COALESCE((detail->>'credit_back')::bigint, 0)), 0)
-		FROM audit_logs WHERE branch_id=$1 AND action = 'order.closed_after_failed_delivery' AND created_at >= $2 AND created_at < $3`,
-		branchID, p.from, p.to).Scan(&r.ClosedCustomer, &r.ClosedStore, &kept, &gave); err != nil {
+		FROM audit_logs WHERE branch_id=$1 AND action = 'order.closed_after_failed_delivery' AND created_at >= $2 AND created_at < $3`+
+		brandOrders(4, "order_id"), branchID, p.from, p.to, brands).Scan(&r.ClosedCustomer, &r.ClosedStore, &kept, &gave); err != nil {
 		return nil, err
 	}
 	var wasted int64
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(-sum(m.amount), 0) FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id
-		WHERE m.branch_id=$1 AND d.fail_order_id IS NOT NULL AND m.kind IN ('fail_waste', 'waste_back') AND m.created_at >= $2 AND m.created_at < $3`,
-		branchID, p.from, p.to).Scan(&wasted); err != nil {
+		WHERE m.branch_id=$1 AND d.fail_order_id IS NOT NULL AND m.kind IN ('fail_waste', 'waste_back') AND m.created_at >= $2 AND m.created_at < $3`+
+		brandOrders(4, "d.fail_order_id"), branchID, p.from, p.to, brands).Scan(&wasted); err != nil {
 		return nil, err
 	}
 	if money {
@@ -609,30 +629,31 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 	}
 
 	if err := rowsEach(ctx, a.DB, `SELECT CASE WHEN code = '' THEN 'other' ELSE code END, count(*) FROM delivery_fails
-		WHERE branch_id=$1 AND at >= $2 AND at < $3 GROUP BY 1 ORDER BY 2 DESC, 1`, []any{branchID, p.from, p.to}, func(row pgx.Rows) error {
-		var x StatsFailReason
-		if err := row.Scan(&x.Code, &x.N); err != nil {
-			return err
-		}
-		r.Reasons = append(r.Reasons, x)
-		return nil
-	}); err != nil {
+		WHERE branch_id=$1 AND at >= $2 AND at < $3`+brandOrders(4, "order_id")+` GROUP BY 1 ORDER BY 2 DESC, 1`,
+		[]any{branchID, p.from, p.to, brands}, func(row pgx.Rows) error {
+			var x StatsFailReason
+			if err := row.Scan(&x.Code, &x.N); err != nil {
+				return err
+			}
+			r.Reasons = append(r.Reasons, x)
+			return nil
+		}); err != nil {
 		return nil, err
 	}
 	// by rider and courier service: their failures, what they took out
 	if err := rowsEach(ctx, a.DB, `WITH f AS (SELECT f.rider_id, j.service, count(*) AS n FROM delivery_fails f
 				LEFT JOIN courier_jobs j ON j.id = f.courier_job_id
-			WHERE f.branch_id=$1 AND f.at >= $2 AND f.at < $3 GROUP BY 1, 2),
+			WHERE f.branch_id=$1 AND f.at >= $2 AND f.at < $3`+brandOrders(4, "f.order_id")+` GROUP BY 1, 2),
 		o AS (SELECT rider_id, NULL::text AS service, count(*) AS n FROM delivery_tasks
-				WHERE branch_id=$1 AND picked_up_at >= $2 AND picked_up_at < $3 GROUP BY 1
+				WHERE branch_id=$1 AND picked_up_at >= $2 AND picked_up_at < $3`+brandOrders(4, "order_id")+` GROUP BY 1
 			UNION ALL SELECT NULL, service, count(DISTINCT order_id) FROM courier_jobs
-				WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3 GROUP BY 2)
+				WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3`+brandOrders(4, "order_id")+` GROUP BY 2)
 		SELECT CASE WHEN f.rider_id IS NULL THEN COALESCE(f.service, '') ELSE `+fmt.Sprintf(personName, "u")+` END,
 			CASE WHEN f.rider_id IS NULL THEN 'courier' ELSE 'rider' END,
 			f.n, COALESCE(o.n, 0)
 		FROM f LEFT JOIN o ON o.rider_id IS NOT DISTINCT FROM f.rider_id AND o.service IS NOT DISTINCT FROM f.service
 		LEFT JOIN users u ON u.id = f.rider_id
-		ORDER BY 3 DESC, 1`, []any{branchID, p.from, p.to}, func(row pgx.Rows) error {
+		ORDER BY 3 DESC, 1`, []any{branchID, p.from, p.to, brands}, func(row pgx.Rows) error {
 		var x StatsFailWho
 		if err := row.Scan(&x.Name, &x.Kind, &x.Fails, &x.Out); err != nil {
 			return err
@@ -654,8 +675,9 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 		FROM delivery_fails f JOIN orders o ON o.id = f.order_id
 		LEFT JOIN users u ON u.id = f.rider_id LEFT JOIN courier_jobs j ON j.id = f.courier_job_id
 		LEFT JOIN stock_docs d ON d.fail_order_id = o.id AND d.status = 'posted'
-		WHERE f.branch_id=$1 AND f.at >= $2 AND f.at < $3 ORDER BY f.at DESC, f.id DESC LIMIT $4`,
-		[]any{branchID, p.from, p.to, statsFailRowsMax}, func(row pgx.Rows) error {
+		WHERE f.branch_id=$1 AND f.at >= $2 AND f.at < $3 AND ($5::bigint[] IS NULL OR o.brand_id = ANY($5))
+		ORDER BY f.at DESC, f.id DESC LIMIT $4`,
+		[]any{branchID, p.from, p.to, statsFailRowsMax, brands}, func(row pgx.Rows) error {
 			var x StatsFailRow
 			var kept int64
 			var reason string
@@ -774,13 +796,18 @@ func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period
 	}
 	r := &StatsOverview{Period: *p, Money: money, Costs: costs, Stock: stock, Serves: []StatsCell{}, Days: []StatsCell{},
 		Channels: []StatsCell{}, Items: []StatsItem{}}
+	// someone who works on some of the store's brands is given those, as on
+	// the takings page (docs/MULTI_BRAND_DESIGN.md §13): they were given
+	// the whole store's takings, channels and goods here (review 21f1e0c
+	// B31+B32-4)
+	brands := statsBrands(u, branchID)
 
 	// TJ3: the takings page, these days and the days before
-	now, err := a.Reconciliation(ctx, branchID, nil, p.From, p.To)
+	now, err := a.Reconciliation(ctx, branchID, brands, p.From, p.To)
 	if err != nil {
 		return nil, err
 	}
-	prev, err := a.Reconciliation(ctx, branchID, nil, p.PrevFrom, p.PrevTo)
+	prev, err := a.Reconciliation(ctx, branchID, brands, p.PrevFrom, p.PrevTo)
 	if err != nil {
 		return nil, err
 	}
@@ -791,7 +818,7 @@ func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period
 
 	// every key that has orders; every day, with orders or not
 	cells := func(key string, keys []string, every bool) ([]StatsCell, error) {
-		got, err := salesCells(ctx, a.DB, branchID, nil, p.From, p.To, "", key)
+		got, err := salesCells(ctx, a.DB, branchID, brands, p.From, p.To, "", key)
 		if err != nil {
 			return nil, err
 		}
@@ -815,7 +842,7 @@ func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period
 
 	// the goods: a head office good as one, the store's own by its good, a
 	// line of no good by its name
-	lines, err := goodsSold(ctx, a.DB, branchID, nil, p.From, p.To, "")
+	lines, err := goodsSold(ctx, a.DB, branchID, brands, p.From, p.To, "")
 	if err != nil {
 		return nil, err
 	}
@@ -865,8 +892,8 @@ func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period
 		}
 		r.Lost = &lost
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT order_id) FROM delivery_fails WHERE branch_id=$1 AND at >= $2 AND at < $3`,
-		branchID, p.from, p.to).Scan(&r.FailOrders); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT order_id) FROM delivery_fails WHERE branch_id=$1 AND at >= $2 AND at < $3`+
+		brandOrders(4, "order_id"), branchID, p.from, p.to, brands).Scan(&r.FailOrders); err != nil {
 		return nil, err
 	}
 	return r, nil
