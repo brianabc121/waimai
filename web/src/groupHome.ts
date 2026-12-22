@@ -4,7 +4,7 @@
 // 精华), 照片, 晒单; the store's desk lists the same 动态 (§9). Its texts are
 // gh.*; the group's own (grp.*) are reused where they say the same.
 import { del, get, post, put } from './api'
-import type { GroupFace, GroupMsg, GroupNote, PerkView } from './groups'
+import type { GiftOffer, GroupFace, GroupMsg, GroupNote, PerkView } from './groups'
 import { extend } from './i18n'
 import type { FeedPost } from './posts'
 
@@ -14,6 +14,8 @@ export interface GroupHome {
   // the group's own posts, the brand's public ones, the picks, customers' about the brand
   counts: { group: number; public: number; picks: number; shaidan: number }
   muted?: boolean
+  join_gift?: GiftOffer // the brand's joining gift a friend gets now: on the QR card shared from here
+  history_days?: number // how many days before joining a new member's chat (and its photos) goes back
 }
 // a picture of the chat (its message's number) or of a post
 export interface GroupPhoto { url: string; at: string; seq?: number; post?: number }

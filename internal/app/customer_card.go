@@ -272,8 +272,11 @@ func (a *App) CustomerCardOf(ctx context.Context, branchID, customerID int64, in
 			return nil, err
 		}
 	}
+	// (under the posts the drawer lists them under, CustomerMomentsOf: one
+	// under a post taken down is not counted; review 21f1e0c B38-10)
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM post_comments k JOIN posts p ON p.id = k.post_id
-		WHERE k.customer_id=$1 AND k.status IN ('published', 'folded') AND p.author='brand' AND p.brand_id = ANY($2)`, customerID, brands).
+		WHERE k.customer_id=$1 AND k.status IN ('published', 'folded') AND p.author='brand' AND p.brand_id = ANY($2)
+			AND p.status IN ('published', 'folded')`, customerID, brands).
 		Scan(&out.Ours.Comments); err != nil {
 		return nil, err
 	}

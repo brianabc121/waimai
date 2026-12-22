@@ -525,7 +525,14 @@ func expandPDFStep(ctx context.Context, tx pgx.Tx, manualID, fileID int64, pages
 			continue
 		}
 		if found {
-			continue // the same PDF twice: its pages once
+			// the same PDF twice: its pages once. What was written on
+			// this step stays, as a step without the file (review 21f1e0c
+			// B17a…B22a-13: the step went with its words)
+			if st.Title != "" || st.Body != "" || len(st.Points) > 0 || st.Timer != 0 || st.Table != nil {
+				st.Media = nil
+				out = append(out, st)
+			}
+			continue
 		}
 		found = true
 		for i, id := range pages {

@@ -34,6 +34,14 @@ type GroupHome struct {
 	Counts HomeCounts `json:"counts"`
 	// Muted: the member may not comment (muted in the group, §7.7)
 	Muted bool `json:"muted,omitempty"`
+	// JoinGift: the brand's joining gift as a friend who has had none gets it
+	// now, on the QR card shared from here as on the one shared from the
+	// chat (review 21f1e0c F10b-16)
+	JoinGift *GiftOffer `json:"join_gift,omitempty"`
+	// HistoryDays: how many days before joining a new member's chat goes
+	// back, and with it the chat's photos here: the 照片 tab says the number
+	// (it said 3 whatever the platform set; review 21f1e0c F10b-8)
+	HistoryDays int `json:"history_days"`
 }
 
 // HomePerk is a perk running in the group, with its message's number.
@@ -96,8 +104,21 @@ func (a *App) GroupHomeOf(ctx context.Context, customerID, groupID int64, lang s
 	if out.Code, err = groupCode(ctx, a.DB, groupID); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(nullif(br.cover_url, ''), b.cover_url) FROM brands br JOIN branches b ON b.id = br.branch_id
-		WHERE br.id=$1`, g.BrandID).Scan(&out.Cover); err != nil {
+	if out.JoinGift, err = giftOffer(ctx, a.DB, g.BrandID, 0); err != nil {
+		return nil, err
+	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.HistoryDays = rules.HistoryDays
+	// seenAt: the home as of now is what the member sees; a post or a pick
+	// that comes out while the rest is read is after it, and keeps its dot
+	// (the time was taken at the end: what came meanwhile never had one;
+	// review 21f1e0c B38-12)
+	var seenAt time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(nullif(br.cover_url, ''), b.cover_url), now() FROM brands br JOIN branches b ON b.id = br.branch_id
+		WHERE br.id=$1`, g.BrandID).Scan(&out.Cover, &seenAt); err != nil {
 		return nil, err
 	}
 	if out.Notice, err = a.groupNote(ctx, CardViewer{Kind: "customer", CustomerID: customerID}, g.Notice, g.NoticeCards, g.NoticeAt, lang); err != nil {
@@ -139,7 +160,8 @@ func (a *App) GroupHomeOf(ctx context.Context, customerID, groupID int64, lang s
 		return nil, err
 	}
 	// seen: the dot on the group's picture in the chat goes (§7.9)
-	if _, err := a.DB.Exec(ctx, `UPDATE chat_group_members SET home_seen_at=now() WHERE group_id=$1 AND customer_id=$2`, groupID, customerID); err != nil {
+	if _, err := a.DB.Exec(ctx, `UPDATE chat_group_members SET home_seen_at = GREATEST(COALESCE(home_seen_at, $3), $3)
+		WHERE group_id=$1 AND customer_id=$2`, groupID, customerID, seenAt); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -205,17 +227,21 @@ func (a *App) GroupMomentsOf(ctx context.Context, customerID, groupID int64, tab
 		}
 		// the chat's as the chat shows them to this member (a newcomer: from
 		// 3 days before they came); the picks' and the posts' all
-		err = rowsEach(ctx, a.DB, `SELECT * FROM (
-				SELECT m.image, m.created_at, m.seq, 0::bigint FROM chat_group_messages m
+		// (in one order whatever the page: a post's pictures all have its
+		// time, and by the time alone a page could give some of them twice
+		// and others never; review 21f1e0c B38-6)
+		err = rowsEach(ctx, a.DB, `SELECT x.url, x.at, x.seq, x.post FROM (
+				SELECT m.image AS url, m.created_at AS at, m.seq AS seq, 0::bigint AS post, 0::bigint AS n FROM chat_group_messages m
 				WHERE m.group_id = $1 AND m.kind = 'image' AND m.status = 'published' AND m.recalled_at IS NULL AND m.image <> ''
 					AND ((`+customerSees(rules.HistoryDays)+`)
 						OR (EXISTS (SELECT 1 FROM group_picks k WHERE k.msg_id = m.id AND k.undone_at IS NULL)
 							AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = $1 AND h.customer_id = $2 AND h.hidden_id = m.customer_id)))
 				UNION ALL
-				SELECT e->>'url', p.publish_at, 0::bigint, p.id FROM posts p CROSS JOIN LATERAL jsonb_array_elements(p.media) e
-				WHERE p.audience = 'groups' AND p.status = 'published' AND p.publish_at <= now() AND e->>'t' = 'image'
+				SELECT e.v->>'url', p.publish_at, 0::bigint, p.id, e.n FROM posts p CROSS JOIN LATERAL jsonb_array_elements(p.media) WITH ORDINALITY AS e(v, n)
+				WHERE p.audience = 'groups' AND p.status = 'published' AND p.publish_at <= now() AND e.v->>'t' = 'image'
 					AND EXISTS (SELECT 1 FROM post_groups pg WHERE pg.post_id = p.id AND pg.group_id = $1)
-			) x ORDER BY 2 DESC LIMIT `+strconv.Itoa(groupPhotosPage+1)+` OFFSET `+strconv.Itoa(offset), []any{groupID, customerID}, func(r pgx.Rows) error {
+			) x ORDER BY x.at DESC, x.post DESC, x.seq DESC, x.n
+			LIMIT `+strconv.Itoa(groupPhotosPage+1)+` OFFSET `+strconv.Itoa(offset), []any{groupID, customerID}, func(r pgx.Rows) error {
 			var ph GroupPhoto
 			if err := r.Scan(&ph.URL, &ph.At, &ph.Seq, &ph.Post); err != nil {
 				return err

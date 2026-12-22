@@ -54,7 +54,8 @@ const diff = (a: number, b: number) => a === b ? '' : (a > b ? '↑' : '↓') + 
         <div class="kw-tile"><span>{{ t('kb.ev.blocked') }}</span><b>{{ w.blocked }}</b><small v-if="reasons(w.blocked_why)">{{ reasons(w.blocked_why) }}</small></div>
       </div>
       <div class="kw-gaps-h"><h3>{{ t('kb.w.gaps') }}</h3><span class="small muted">{{ t('kb.w.gaps_hint') }}</span></div>
-      <p v-if="!w.gaps?.length" class="small muted kw-none">{{ t('kb.w.no_gaps') }}</p>
+      <p v-if="w.gaps_lost" class="small kw-none kw-lost" data-testid="weekly-gaps-lost">{{ t('kb.w.gaps_lost') }}</p>
+      <p v-else-if="!w.gaps?.length" class="small muted kw-none">{{ t('kb.w.no_gaps') }}</p>
       <ol v-else class="kw-gaps">
         <li v-for="g in w.gaps" :key="g.question" data-testid="weekly-gap">
           <b class="kw-n">{{ t('kb.w.gap_n', { n: g.count }) }}</b>
@@ -98,6 +99,7 @@ const diff = (a: number, b: number) => a === b ? '' : (a > b ? '↑' : '↓') + 
 .kw-tile.ok b { color: #2f7a2a; } .kw-tile.warn b { color: #a15c07; }
 .kw-gaps-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 16px; }
 .kw-gaps-h h3 { font-size: 15.5px; color: #2f1810; margin: 0; }
+.kw-lost { color: #a3541b; }
 .kw-none { margin: 6px 0 0; }
 .kw-gaps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; }
 .kw-gaps li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }

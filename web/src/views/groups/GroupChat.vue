@@ -39,6 +39,7 @@ import '../chat/chatpane.css'
 import '../im/im.css'
 import { hm, layout, PHOTO_MAX } from '../../im/msgs'
 import { useSeen } from '../../im/seen'
+import { groupLines } from '../../im/groupLine'
 import { later, useReactsNew } from '../../im/reactsNew'
 import { reactsNew, reactsSeenOf } from '../../chat'
 import '../../im/receipt' // the words of reading (rcp.*)
@@ -71,6 +72,8 @@ const signedIn = ref(false)
 // F10b-5), gated one the community's first words stopped.
 interface Pending { m: GroupMsg; g: number; state: 'sending' | 'failed'; again: () => Promise<GroupMsg>; gated?: boolean }
 const pending = reactive<Pending[]>([])
+const lines = groupLines({ now: () => Date.now(), sleep: ms => new Promise(r => window.setTimeout(r, ms)) })
+const slowOf = new Map<number, number>() // a group's pause between two messages of mine, as it last said
 const pendingHere = computed(() => pending.filter(p => p.g === gid.value))
 
 // how the list scrolls (docs/IM_UX_DESIGN.md §6.4): earlier messages come in
@@ -109,13 +112,17 @@ function nextAt() {
 const lastSeq = () => list.value.length ? list.value[list.value.length - 1].seq : 0
 
 // the time left before the next message, counted down here
+// wait: the seconds the group on screen still asks before my next message;
+// the pauses themselves are kept by group (im/groupLine.ts), so that a
+// message waits for its own group whichever one the page shows
 const wait = ref(0)
 let tick = 0
-function countDown(n: number) {
+function showWait(n: number) {
   wait.value = n
   clearInterval(tick)
   if (n > 0) tick = window.setInterval(() => { if (--wait.value <= 0) clearInterval(tick) }, 1000)
 }
+function countDown(n: number) { lines.hold(gid.value, n); showWait(n) }
 
 // what was taken away lately: deleted, removed by the platform, or reported
 function takeAway(gone: number[] | undefined) {
@@ -143,8 +150,10 @@ const rx = useReactsNew(box, keys => {
 })
 const seenCtl = useSeen(box, to => {
   if (!gid.value || to <= readSeen) return
+  const was = readSeen
   readSeen = to
-  void groupRead(gid.value, to).catch(() => null).then(touched)
+  // not told: to be told again (im/seen.ts reports it once more)
+  return groupRead(gid.value, to).then(touched, e => { if (readSeen === to) readSeen = was; throw e })
 }, { every: 10_000 })
 function markRead() { seenCtl.check() }
 // the store's desk saw up to this message: the member's own up to it are ✓✓ "店员看过" (§7)
@@ -182,6 +191,7 @@ async function load(hint = false) {
   const v = await groupPage(gid.value, first ? {} : { after: lastSeq(), since })
   if (g !== gid.value) return
   view.value = v
+  slowOf.set(g, v.me.slow_secs ?? 0)
   if (!first) changed(v.changed, v.now)
   else if (v.now) since = v.now
   // the dot on the group's picture: what came out on its home since they last looked (PROFILE_MOMENTS_DESIGN §7.9)
@@ -236,7 +246,7 @@ watch(gid, (now, was) => {
   // nothing of the group before stays: its messages on their way go to it
   // and are not shown here, its live hints stop (review 5b80f72 F10b-5)
   more.value = false; newSeq.value = 0; newCount.value = 0; ats.value = []; error.value = ''; notice.value = ''; picked.value = 0; tapped.clear()
-  gateThen = null; countDown(0)
+  gateThen = null; showWait(Math.ceil(lines.waitOf(now) / 1000))
   ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSeen = 0; storeRead.value = 0; seenCtl.reset()
   live.reconnect()
   void load().catch(e => { error.value = groupError(e) }) })
@@ -287,32 +297,33 @@ async function deliver(p: Pending) {
   p.state = 'sending'
   try {
     const m = await p.again()
-    if (p.g !== gid.value) { const i = pending.indexOf(p); if (i >= 0) pending.splice(i, 1); return }
+    // its group's pause starts, on screen or not
+    const slow = slowOf.get(p.g) ?? 0
+    if (slow > 0) lines.hold(p.g, slow)
+    if (!alive || p.g !== gid.value) { const i = pending.indexOf(p); if (i >= 0) pending.splice(i, 1); touched(); return }
     add([m]); touched()
-    const slow = view.value?.me.slow_secs ?? 0
-    if (slow > 0) countDown(slow)
+    if (slow > 0) showWait(slow)
   } catch (e) {
     p.state = 'failed'
-    if (p.g !== gid.value) return
+    if (e instanceof ApiError && e.code === 'TOO_SOON') lines.hold(p.g, Number(e.details?.wait_secs ?? 1))
+    // not on screen: it stays, failed, in its group, to be seen and sent again there
+    if (!alive || p.g !== gid.value) return
     // stopped by the first words: sent again once they are passed, with the
     // other messages so stopped (review 5b80f72 F10b-8)
     if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { p.gated = true; if (!gate.open) await openGate(); return }
-    if (e instanceof ApiError && e.code === 'TOO_SOON') countDown(Number(e.details?.wait_secs ?? 1))
+    if (e instanceof ApiError && e.code === 'TOO_SOON') showWait(Number(e.details?.wait_secs ?? 1))
     notice.value = groupError(e)
     void load().catch(() => null) // why it failed may show: muted, left, the group closed
   }
 }
 // The messages go one after the other, in the order written: a caption after
 // its pictures, the words after the cards; in a slow group each waits for
-// the time the group asks between two (review 5b80f72 F10b-4, F10b-9).
-let line: Promise<unknown> = Promise.resolve()
-const sleep = (ms: number) => new Promise(r => window.setTimeout(r, ms))
+// the time the group asks between two (review 5b80f72 F10b-4, F10b-9). By
+// group, and also once the page shows another group or was left: what was
+// written is sent (im/groupLine.ts; review 21f1e0c F10b-1, F10b-15).
 function post(p: Pending) {
   p.state = 'sending'
-  line = line.then(async () => {
-    while (alive && p.g === gid.value && wait.value > 0) await sleep(300)
-    if (alive && pending.includes(p)) await deliver(p)
-  }).catch(() => null)
+  lines.post(p.g, async () => { if (pending.includes(p)) await deliver(p) })
 }
 // queue says whether it took the message: one the page cannot send yet is
 // left where it was written (review 5b80f72 F10b-7)
@@ -447,7 +458,8 @@ const sendReport = (reason: string, note: string) => reportInGroup(gid.value, re
 
 // ---- the menu of a message (docs/IM_UX_DESIGN.md §6.6–§6.9): held on a phone,
 // right-clicked or "更多操作" on a computer; reactions counted, never who ----
-const shown = (m: GroupMsg) => m.id > 0 && m.status === 'published' && m.kind !== 'deleted' && m.kind !== 'perk'
+// (nor the line of a post to the group: it shows no reactions, and one tapped onto it was never seen; review 21f1e0c F10b-11)
+const shown = (m: GroupMsg) => m.id > 0 && m.status === 'published' && m.kind !== 'deleted' && m.kind !== 'perk' && m.kind !== 'post'
 const canReact = (m: GroupMsg) => !!me.value?.member && shown(m)
 const canAnswer = (m: GroupMsg) => canSend.value && shown(m)
 const recallable = (m: GroupMsg) => m.id > 0 && !!m.mine && m.kind !== 'deleted' && m.status !== 'removed' && Date.now() - Date.parse(m.sent_at) < RECALL_MS
@@ -643,7 +655,15 @@ const closed = computed(() => {
 })
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
 // the group's home, at a post the line in the chat told of (docs/PROFILE_MOMENTS_DESIGN.md §7.1, §7.4)
-function toHome(post = 0) { homeDot.value = false; void router.push(groupHomePath(gid.value, post)) }
+// the group's home is its members', while the group runs: someone who left
+// (the chat still opens, with the way back in) or a member of a group since
+// closed gets the group's info here instead, as before there was a home; the
+// home answered them "你不在这个群里" over an empty cover (review 21f1e0c F10b-6)
+const hasHome = computed(() => !!view.value?.me.member && view.value.group.status === 'active')
+function toHome(post = 0) {
+  if (!hasHome.value) { info.value = true; return }
+  homeDot.value = false; void router.push(groupHomePath(gid.value, post))
+}
 // the writer's "不同意" to the store picking their message (§7.5)
 async function refuse(m: GroupMsg) {
   if (!window.confirm(t('gh.pick_no_confirm'))) return
@@ -771,7 +791,7 @@ async function refuse(m: GroupMsg) {
             <span class="gc-share-go rtl-flip" aria-hidden="true">›</span>
           </button>
           <!-- the intro and the notice are on the group's home (§7.1) -->
-          <router-link :to="groupHomePath(gid)" class="gc-home-row" data-testid="gc-home"><b>{{ t('gh.title') }}</b><span class="rtl-flip" aria-hidden="true">›</span></router-link>
+          <router-link v-if="hasHome" :to="groupHomePath(gid)" class="gc-home-row" data-testid="gc-home"><b>{{ t('gh.title') }}</b><span class="rtl-flip" aria-hidden="true">›</span></router-link>
           <h4>{{ t('grp.my_name') }}</h4>
           <div class="row between"><span>{{ view.me.nickname || '—' }}</span><router-link to="/me/community" class="btn link small">{{ t('grp.edit_name') }}</router-link></div>
           <p class="small muted">{{ t('grp.my_name_hint') }}</p>

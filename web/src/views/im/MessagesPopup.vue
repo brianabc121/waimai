@@ -10,7 +10,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { extend, t } from '../../i18n'
-import { POP_NAME, POP_TYPE, closeMessages, imPop, place, popAt, type PopNote } from '../../imPop'
+import { POP_HEARD, POP_NAME, POP_TYPE, closeMessages, imPop, place, popAt, type PopNote } from '../../imPop'
 import { countText, inboxCount, siteUnread } from '../../inboxBadge'
 import { startCall } from '../../riderCall'
 import { ownSite } from '../../site'
@@ -50,6 +50,7 @@ function onNote(e: MessageEvent) {
   if (e.origin !== location.origin || !frame.value || e.source !== frame.value.contentWindow) return
   const d = e.data as ({ type?: string } & PopNote) | null
   if (!d || d.type !== POP_TYPE) return
+  if (d.esc === true && imPop.open) closeMessages()
   if (typeof d.go === 'string' && d.go.startsWith('/') && !d.go.startsWith('//')) {
     closeMessages()
     void router.push(d.go)
@@ -57,6 +58,7 @@ function onNote(e: MessageEvent) {
   const c = d.call
   if (c && (c.side === 'customer' || c.side === 'rider') && typeof c.base === 'string' && c.base.startsWith('/')) {
     const port = e.ports[0]
+    port?.postMessage(POP_HEARD) // heard: the answer may take as long as the person takes
     void startCall(c.side, c.base).then(n => port?.postMessage(n), () => port?.postMessage(''))
   }
   const u = d.unread

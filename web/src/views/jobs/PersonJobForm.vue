@@ -20,6 +20,9 @@ const props = defineProps<{ form: PersonHireForm; job: PersonJobIn; id?: number 
 // from it, not from the job it started with (F11b-2)
 const emit = defineEmits<{ done: [id: number, status: string]; place: [lat: number, lng: number, draft: PersonJobIn]; kind: [draft: PersonJobIn] }>()
 const draft = (): PersonJobIn => JSON.parse(JSON.stringify(j))
+// the page asks for what is filled in now (the place's country was read
+// meanwhile, and the form is drawn again from this)
+defineExpose({ draft })
 
 const PHOTOS_MAX = 3
 const LIVE_IN_INDS = ['domestic', 'care']

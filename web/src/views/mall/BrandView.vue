@@ -28,19 +28,24 @@ const failed = ref('')
 const chosen = ref('')
 
 const spot = computed(() => mall.loc?.source === 'region' ? null : mallSpot())
-let seq = 0
+// shownFor: the address of the brand on screen. A reading that fails keeps
+// the page only when it is the same brand's (its place or language
+// changed); another brand's page never stays under this address: brand A's
+// name and outlets stood at /brand/b, and 去点单 went into one of A's stores
+// (review 21f1e0c F11a+F11b-4)
+let seq = 0, shownFor = ''
 async function load() {
-  const n = ++seq
+  const n = ++seq, slug = props.slug
   try {
-    const p = await mallBrand(props.slug, spot.value)
+    const p = await mallBrand(slug, spot.value)
     if (n !== seq) return
-    page.value = p; missing.value = false; failed.value = ''
+    page.value = p; shownFor = slug; missing.value = false; failed.value = ''
     if (!p.outlets.some(o => o.slug === chosen.value)) chosen.value = p.pick || p.outlets[0]?.slug || ''
     pageTitle(`${pick(p.name, p.name_en)} - ${t('ml.brand')}`)
   } catch (e) {
     if (n !== seq) return
     if (e instanceof ApiError && goneStatus(e.status, e.code)) { missing.value = true; page.value = null; failed.value = '' }
-    else if (!page.value) failed.value = t('load_failed')
+    else if (!page.value || shownFor !== slug) { page.value = null; chosen.value = ''; failed.value = t('load_failed') }
   }
 }
 watch(() => [props.slug, spot.value?.lat, spot.value?.lng, locale.value].join('|'), () => void load(), { immediate: true })

@@ -6,6 +6,7 @@
 // posts and their reviews. Read only: a post opens in a new tab.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError } from '../../api'
+import { latest } from '../../retry'
 import { intlTag, t } from '../../i18n'
 import { avatarOf, type FeedPost } from '../../posts'
 import { customerMoments, type CardFrom, type CustomerCardData, type CustomerMomentsData } from '../../customerCard'
@@ -20,15 +21,22 @@ const emit = defineEmits<{ close: [] }>()
 const tab = ref<'all' | 'ours'>(props.ours ? 'ours' : 'all')
 const data = ref<CustomerMomentsData | null>(null), posts = ref<FeedPost[]>([]), error = ref(''), busy = ref(false)
 
+// Each tab asks for itself, whatever is still on its way, and an answer that
+// comes after the tab changed is dropped: the first tab's answer used to
+// land under the next tab's heading (which never asked, `busy` being on), or
+// a late "more" left the drawer blank (review 21f1e0c F10a-2)
+const turn = latest()
 async function load(more = false) {
-  if (busy.value) return
+  if (more && busy.value) return
+  const mine = turn.next()
   busy.value = true; error.value = ''
   try {
     const r = await customerMoments(props.bid, props.cid, props.from, props.refId ?? 0, tab.value === 'ours', more ? posts.value.length : 0)
+    if (!mine()) return
     if (more) posts.value = [...posts.value, ...r.posts]
     else { data.value = r; posts.value = r.posts }
     if (data.value) data.value.more = r.more
-  } catch (e) { error.value = e instanceof ApiError ? e.message : String(e) } finally { busy.value = false }
+  } catch (e) { if (mine()) error.value = e instanceof ApiError ? e.message : String(e) } finally { if (mine()) busy.value = false }
 }
 watch(tab, () => { data.value = null; posts.value = []; void load() }, { immediate: true })
 

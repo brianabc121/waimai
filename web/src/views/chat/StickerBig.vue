@@ -22,7 +22,7 @@ function sendIt() {
   if (props.view.lock) { emit('locked', props.view); return }
   emit('send', props.view)
 }
-const key = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
+const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); emit('close') } } // taken: not also the messages window's (imPop.ts)
 onMounted(() => {
   document.addEventListener('keydown', key)
   // whether it is a favourite comes with the panel

@@ -18634,6 +18634,8 @@
  "tm.ed.no_channel":"Ở đây không có trang “{channel}” để thiết kế.",
  "tm.ed.nothing":"Giao diện hiện tại giống với những gì khách đang thấy: không có gì để xuất bản.",
  "tm.ed.no_preview":"Bản xem trước chưa mở được.",
+ "kb.w.gaps_lost":"Hiện chưa đọc được các câu hỏi của tuần này. Điều đó không có nghĩa là không ai hỏi. Vui lòng liên hệ nền tảng.",
+ "pf.e_changed":"Trang của bạn vừa được sửa ở nơi khác nên lần này chưa lưu được. Vui lòng lưu lại.",
  "zl.ask":"Tiền thừa {s}: bạn muốn nhận thế nào?",
  "zl.cash":"Tài xế trả lại {s} tiền mặt",
  "zl.credit":"Giữ {s} làm số dư của tôi tại cửa hàng này",

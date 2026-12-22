@@ -2,6 +2,7 @@
 // and send, the conversation of a listing, and their texts. Texts are [zh, en];
 // the other languages are in locales/. The prefix is xz. (mk. was taken).
 import { ApiError, del, get, newKey, post, put } from './api'
+import { dealMark } from './dealMark'
 import { extend, intlTag, locale, money, t } from './i18n'
 import './im/msgs' // "已撤回"
 import type { PostFace } from './posts'
@@ -138,14 +139,15 @@ export function replyText(mins?: number): string {
 // dealLast: the last line of a conversation in a list ("[photo]" is a picture)
 // The server writes "[kind]" for a message that is not words; only those kinds
 // are markers. Anything else in brackets ("[OK]") is what someone wrote (F11b-15).
-const DEAL_KINDS = ['interview', 'hired', 'rejected', 'phone', 'phone_ask', 'review', 'system', 'sticker', 'video', 'cards', 'tip']
+// (which they are: dealMark.ts)
 export function dealLast(text: string): string {
-  const m = /^\[(\w+)\]$/.exec(text)
-  if (!m) return text
-  if (m[1] === 'photo') return t('dl.photo')
-  if (m[1] === 'meet') return t('dl.meet')
-  if (m[1] === 'recalled') return t('ix.recalled_tag')
-  return DEAL_KINDS.includes(m[1]) ? '' : text
+  switch (dealMark(text)) {
+    case 'photo': return t('dl.photo')
+    case 'meet': return t('dl.meet')
+    case 'recalled': return t('ix.recalled_tag')
+    case 'quiet': return ''
+    default: return text
+  }
 }
 // the cover keeps its shape, at most 4:5 tall
 export const coverRatio = (p?: ListingPhoto) => p && p.w && p.h ? Math.max(p.w / p.h, 0.8) : 1

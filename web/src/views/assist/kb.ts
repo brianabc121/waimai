@@ -51,7 +51,7 @@ export interface AssistGap { question: string; count: number; examples: string[]
 export interface AssistWeek {
   week: string; cases: number; direct: number; prev_cases: number; prev_direct: number
   learned: number; updated: number; paused: number; blocked: number; paused_why: Record<string, number>; blocked_why: Record<string, number>
-  gaps: AssistGap[]; offered: number; ordered: number; live: boolean; made_at: string | null
+  gaps: AssistGap[]; gaps_lost?: boolean; offered: number; ordered: number; live: boolean; made_at: string | null
 }
 
 const sb = (bid: number) => `/merchant/branches/${bid}/assistant`
@@ -138,7 +138,7 @@ extend({
   'kb.w.learn': ['学会 {l} · 更新 {u} · 停用 {p} · 没学 {b}', '{l} learnt · {u} updated · {p} paused · {b} not learnt'],
   'kb.w.gaps': ['顾客常问、还没有店员答过的', 'Asked often, not answered by the staff yet'],
   'kb.w.gaps_hint': ['店员回复一次，助手就会学会', 'Once the staff answer, the assistant learns it'], 'kb.w.gap_n': ['{n} 次', '{n} times'],
-  'kb.w.no_gaps': ['没有', 'None'], 'kb.w.offers': ['助手提过活动 {n} 次，之后 24 小时内下单 {o} 次（只是参考）', 'The assistant brought up an offer {n} times; {o} ordered within a day (a hint only)'],
+  'kb.w.no_gaps': ['没有', 'None'], 'kb.w.gaps_lost': ['这一周的问题现在读不出来，不是没有人问。请联系平台。', 'This week\'s questions cannot be read right now. That does not mean nobody asked. Please contact the platform.'], 'kb.w.offers': ['助手提过活动 {n} 次，之后 24 小时内下单 {o} 次（只是参考）', 'The assistant brought up an offer {n} times; {o} ordered within a day (a hint only)'],
   'kb.w.trend': ['最近 {n} 周', 'Last {n} weeks'],
   'kb.w.empty': ['还没有周报。第一份在下周一早上。', 'No report yet. The first comes next Monday morning.'],
   // the platform's limits tab

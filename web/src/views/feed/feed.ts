@@ -2,6 +2,7 @@
 // on top of them (writing a comment, reporting, a picture full screen, a
 // short note) and the steps every page takes the same way.
 import { reactive } from 'vue'
+import { isGone, unblock, unhide } from './gone'
 import { ApiError } from '../../api'
 import type { Router } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
@@ -26,12 +27,13 @@ export const fx = reactive({
 })
 
 export function blocked(handle: string) { fx.blocked = handle }
+// unblocked, a store shown again: their posts are no longer taken out (gone.ts)
+export function unblocked(handle: string) { unblock(fx, handle) }
+export function unhidBrand(brandID: number) { unhide(fx, brandID) }
 export function dropped(postID: number) { if (!fx.dropped.includes(postID)) fx.dropped.push(postID) }
 export function hidBrand(brandID: number) { if (!fx.hiddenBrands.includes(brandID)) fx.hiddenBrands.push(brandID) }
 // gonePost: whether a list should no longer show the post
-export function gonePost(p: { id: number; brand_id?: number | null; author: { handle?: string } }) {
-  return fx.dropped.includes(p.id) || (!!p.brand_id && fx.hiddenBrands.includes(p.brand_id)) || (!!fx.blocked && p.author.handle === fx.blocked)
-}
+export function gonePost(p: { id: number; brand_id?: number | null; author: { handle?: string } }) { return isGone(fx, p) }
 
 let noteTimer = 0
 export function note(s: string) {

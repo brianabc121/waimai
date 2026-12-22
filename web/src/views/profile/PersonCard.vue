@@ -6,6 +6,7 @@
 // them. A page kept to oneself shows the name and the picture only; one's
 // own card leads to the profile and the privacy settings.
 import { computed, ref, watch } from 'vue'
+import { blocked, unblocked } from '../feed/feed'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
@@ -43,6 +44,7 @@ async function block() {
   busy.value = true
   try {
     await blockPerson(props.handle, on)
+    if (on) blocked(props.handle); else unblocked(props.handle) // the lists kept underneath
     emit('note', t(on ? 'pz.blocked' : 'pz.unblocked'))
     await load()
   } catch (e) { error.value = plazaError(e) } finally { busy.value = false }

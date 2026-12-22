@@ -9,10 +9,17 @@
 // The bubbles carry their number in data-seq. Without IntersectionObserver
 // (old browsers, tests) everything in the list counts as on screen.
 import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
+import { born as pageBorn, quiet, told } from './seenCore'
+
+export { leaveUnread } from './seenCore'
 
 export interface SeenOpts {
   every?: number // the least time between two reports, in milliseconds
 }
+
+// a report that did not get through is made again after this long, while
+// the page is still looked at
+const AGAIN = 5000
 
 // a message still on its way carries a stand-in number near
 // Number.MAX_SAFE_INTEGER (it sorts last): it is nobody's to read
@@ -23,18 +30,18 @@ const real = (n: number) => n > 0 && n < 2 ** 50
 // window counts, the frame need not have been clicked into.
 export const focused = () => { try { return (window.top ?? window).document.hasFocus() } catch { return document.hasFocus() } }
 
-// leaveUnread: the open conversation was just marked unread and is left.
-// What its page saw and has not told yet is not told, now nor as it closes,
-// or reading it would take the mark away at once (docs/READ_RECEIPT_DESIGN.md §6.3).
-// Pages opened after it (the same conversation opened again) report as usual.
-let quietFrom = 0
-export function leaveUnread() { quietFrom = Date.now() }
-const quiet = (born: number) => born <= quietFrom && Date.now() < quietFrom + 1500
-
-export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => void, opts: SeenOpts = {}) {
+// report: tells the server "read up to this one". When it answers a promise
+// that fails, the number is not taken as told and is reported again.
+export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => unknown, opts: SeenOpts = {}) {
   const every = opts.every ?? 1000
-  const shown = new Map<Element, number>() // the bubbles on screen enough, with their numbers
-  let reported = 0, last = 0, timer = 0, hover = false, born = Date.now()
+  // the bubbles on screen enough. Their numbers are read as they are when
+  // asked: a picture that joins an album on screen changes the bubble's
+  // number and nothing else (the number kept from when it came on screen
+  // was the first picture's, and the later ones were never read; review
+  // 21f1e0c F10a-1)
+  const shown = new Set<HTMLElement>()
+  const sent = told()
+  let last = 0, timer = 0, again = 0, hover = false, born = pageBorn(), closed = false
   let io: IntersectionObserver | null = null, mo: MutationObserver | null = null, cur: HTMLElement | null = null
 
   const attentive = () => document.visibilityState === 'visible' && (hover || focused())
@@ -46,16 +53,31 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
       return n
     }
     let n = 0
-    for (const [e, s] of shown) { if (!e.isConnected) shown.delete(e); else if (s > n) n = s }
+    for (const e of shown) {
+      if (!e.isConnected) { shown.delete(e); continue }
+      const v = Number(e.dataset.seq) || 0
+      if (real(v) && v > n) n = v
+    }
     return n
   }
   function flush() {
     timer = 0
     if (!attentive() || quiet(born)) return
     const n = best()
-    if (n <= reported) return
-    reported = n; last = Date.now()
-    report(n)
+    const back = sent.claim(n)
+    if (!back) return
+    last = Date.now()
+    let p: unknown
+    try { p = report(n) } catch (e) { p = Promise.reject(e) }
+    if (p && typeof (p as Promise<unknown>).then === 'function') {
+      (p as Promise<unknown>).then(undefined, () => {
+        // not told after all: again at the next look, and by itself in a while
+        back()
+        if (closed) return
+        clearTimeout(again)
+        again = window.setTimeout(poke, AGAIN)
+      })
+    }
   }
   // poke: something may have come on screen; reported at most once in `every`
   function poke() {
@@ -73,19 +95,25 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
     el.addEventListener('pointerenter', enter)
     el.addEventListener('pointerleave', leave)
     el.addEventListener('pointerdown', enter)
-    if (typeof IntersectionObserver === 'undefined') { mo = new MutationObserver(poke); mo.observe(el, { childList: true, subtree: true }); poke(); return }
+    if (typeof IntersectionObserver === 'undefined') {
+      mo = new MutationObserver(poke)
+      mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-seq'] })
+      poke()
+      return
+    }
     io = new IntersectionObserver(entries => {
       for (const x of entries) {
         const seq = Number((x.target as HTMLElement).dataset.seq) || 0
         const root = x.rootBounds?.height ?? 0
         const enough = x.isIntersecting && (x.intersectionRatio >= 0.5 || (root > 0 && x.intersectionRect.height >= root / 2))
-        if (enough && real(seq)) shown.set(x.target, seq); else shown.delete(x.target)
+        if (enough && real(seq)) shown.add(x.target as HTMLElement); else shown.delete(x.target as HTMLElement)
       }
       poke()
     }, { root: el, threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1] })
-    // bubbles that come later: watched as they come
-    mo = new MutationObserver(watchAll)
-    mo.observe(el, { childList: true, subtree: true })
+    // bubbles that come later: watched as they come; one on screen that
+    // takes another number (an album's next picture) is looked at again
+    mo = new MutationObserver(ms => { watchAll(); if (ms.some(m => m.type === 'attributes')) poke() })
+    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-seq'] })
     watchAll()
   }
   function stop() {
@@ -114,14 +142,15 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   onBeforeUnmount(() => {
     // what was seen and waits for its turn goes now: the page is closing
     if (timer) { clearTimeout(timer); flush() }
-    stop(); clearTimeout(timer)
+    closed = true
+    stop(); clearTimeout(timer); clearTimeout(again)
     document.removeEventListener('visibilitychange', back)
     window.removeEventListener('focus', back)
     if (top !== window) top.removeEventListener('focus', back)
   })
   return {
     // reset: another conversation, nothing reported in it yet
-    reset() { reported = 0; born = Date.now(); clearTimeout(timer); timer = 0; start() },
+    reset() { sent.reset(); born = pageBorn(); clearTimeout(timer); clearTimeout(again); timer = 0; start() },
     // check: look again now (a message came, the list was read)
     check: poke,
   }

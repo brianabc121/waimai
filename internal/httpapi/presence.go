@@ -8,7 +8,8 @@ import (
 
 // 在线和多久前在线 (internal/app/presence.go, docs/IM_UX_DESIGN.md §6.18). A
 // page in view says so every 45 seconds, and {"away": true} when it goes out
-// of view; the answer is always an empty ok. Nothing comes back: what the
+// of view, each time with its own name ("page"); the answer is always an
+// empty ok. Nothing comes back: what the
 // other side of a conversation sees comes with the conversation.
 
 func (s *Server) presenceRoutes(api, auth, admin *gin.RouterGroup) {
@@ -34,8 +35,11 @@ func (s *Server) orderCustomerPresence(c *gin.Context) {
 	}
 }
 
+// Page: the page's own name for itself (review 21f1e0c B38-7: one page of
+// a person's going away is not the person away).
 type hereIn struct {
-	Away bool `json:"away"`
+	Away bool   `json:"away"`
+	Page string `json:"page"`
 }
 
 func (s *Server) customerHere(c *gin.Context) {
@@ -44,7 +48,7 @@ func (s *Server) customerHere(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.Here(c, []string{app.CustomerSeat(cu.ID)}, in.Away))
+	reply(c, gin.H{"ok": true}, s.App.HereOn(c, []string{app.CustomerSeat(cu.ID)}, in.Page, in.Away))
 }
 
 func (s *Server) staffHere(c *gin.Context) {
@@ -61,19 +65,19 @@ func (s *Server) staffHere(c *gin.Context) {
 		may := func(p []string) bool { return permError(c, bid, p) == nil }
 		seats = app.StaffSeats(u.ID, bid, may(pChat), may(pSupport), may(pHire))
 	}
-	reply(c, gin.H{"ok": true}, s.App.Here(c, seats, in.Away))
+	reply(c, gin.H{"ok": true}, s.App.HereOn(c, seats, in.Page, in.Away))
 }
 
 func (s *Server) workHere(c *gin.Context) {
 	var in hereIn
 	if bind(c, &in) {
-		reply(c, gin.H{"ok": true}, s.App.Here(c, []string{app.UserSeat(currentUser(c).ID)}, in.Away))
+		reply(c, gin.H{"ok": true}, s.App.HereOn(c, []string{app.UserSeat(currentUser(c).ID)}, in.Page, in.Away))
 	}
 }
 
 func (s *Server) adminHere(c *gin.Context) {
 	var in hereIn
 	if bind(c, &in) {
-		reply(c, gin.H{"ok": true}, s.App.Here(c, []string{app.UserSeat(currentUser(c).ID), app.PlatformSeat}, in.Away))
+		reply(c, gin.H{"ok": true}, s.App.HereOn(c, []string{app.UserSeat(currentUser(c).ID), app.PlatformSeat}, in.Page, in.Away))
 	}
 }

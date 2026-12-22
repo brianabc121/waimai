@@ -14,6 +14,7 @@
 // marked read there, so the page's button shows what comes in.
 import { reactive } from 'vue'
 import type { Router } from 'vue-router'
+import { imeKey } from './ime'
 
 export const POP_NAME = 'hippo-im-pop'
 
@@ -66,8 +67,12 @@ export interface PopNote {
   call?: { side: 'customer' | 'rider'; base: string } // start a voice call there
   unread?: { total: number; notices?: number } // the numbers on the message buttons
   shown?: boolean // from the page: the window shows, or was put away
+  esc?: boolean // Esc was pressed in the frame, and nothing there took it
 }
 export const POP_TYPE = 'hippo-im-pop'
+// the page's first answer to askPage: heard, the real answer follows. Never a
+// call's trouble, which is words
+export const POP_HEARD = '\u0006heard'
 export function tellPage(note: PopNote) {
   try { window.parent.postMessage({ type: POP_TYPE, ...note }, location.origin) } catch { /* the page is gone */ }
 }
@@ -76,8 +81,15 @@ export function askPage(note: PopNote): Promise<string> {
   return new Promise(resolve => {
     const ch = new MessageChannel()
     const done = (s: string) => { window.clearTimeout(late); ch.port1.close(); resolve(s) }
-    const late = window.setTimeout(() => done(''), 15000)
-    ch.port1.onmessage = e => done(typeof e.data === 'string' ? e.data : '')
+    // 15 s for the page to say it heard; then it is the person's time (the
+    // browser asking for the microphone), and the answer is waited for: one
+    // that came after 15 s, "microphone not allowed", was never shown
+    // (review 21f1e0c F10a-15)
+    let late = window.setTimeout(() => done(''), 15000)
+    ch.port1.onmessage = e => {
+      if (e.data === POP_HEARD) { window.clearTimeout(late); late = window.setTimeout(() => done(''), 10 * 60_000); return }
+      done(typeof e.data === 'string' ? e.data : '')
+    }
     try { window.parent.postMessage({ type: POP_TYPE, ...note }, location.origin, [ch.port2]) } catch { done('') }
   })
 }
@@ -92,6 +104,16 @@ export function keepToMessages(router: Router) {
     return false
   })
   hideWithWindow()
+  // Esc puts the window away also with the cursor in it: a key pressed in a
+  // frame never reaches the page that holds the frame, so with a
+  // conversation open and typed in, Esc did nothing (review 21f1e0c
+  // F10a-14). Not the Esc that closes something in here (a menu, a picture,
+  // the quote over the composer: each marks the key taken, which is asked
+  // once all of them heard it) or one that only ends an input method's word
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || imeKey(e)) return
+    window.setTimeout(() => { if (!e.defaultPrevented) tellPage({ esc: true }) })
+  })
 }
 
 // hideWithWindow: the window put away reads as the tab out of sight
