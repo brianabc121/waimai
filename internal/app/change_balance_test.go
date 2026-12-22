@@ -668,3 +668,140 @@ func TestPricingSampleZLS7_Limits(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// The customer chooses another way after ordering (§4.3): until the order
+// is given to a rider, held to the rule as a new choice is; after that it
+// is said at the door. 430.00 paid with ₱1,000: 570.00 of change, 550.00 of
+// it in notes (500 + 50) and 20.00 left over.
+func TestChangeWayAfterOrdering(t *testing.T) {
+	z := newZLShop(t)
+	ctx, a := context.Background(), mapsOn()
+	placed := func(tender int64, to string) (string, *app.Order) {
+		t.Helper()
+		q, err := a.CreateQuote(ctx, z.slug, app.QuoteInput{ServiceType: "delivery", AddressID: &z.home,
+			Items: []app.QuoteLineInput{{ItemID: z.set381, Qty: 1}}}, z.phone)
+		noErr(t, err)
+		in := app.PlaceOrderInput{QuoteID: q.ID, ChangeTo: to}
+		if tender > 0 {
+			in.CashTender = &tender
+		}
+		out, err := a.PlaceOrder(ctx, z.slug, z.phone, uniq("k"), in)
+		noErr(t, err)
+		return out.AccessToken, z.page(t, out.AccessToken)
+	}
+
+	// said ₱1,000 and nothing of the change: back in cash, another way is open
+	token, o := placed(100000, "")
+	if o.ChangeTo != "" || o.TenderChange != nil || o.ChangeOpen == nil || !o.ChangeOpen.Allowed || o.ChangeOpen.Max != 99900 {
+		t.Fatalf("placed: way %q change %+v open %+v; hand-worked nothing chosen, another way open under 999.00 an order",
+			o.ChangeTo, o.TenderChange, o.ChangeOpen)
+	}
+	// all of it into the balance: 570.00
+	o, err := a.CustomerSetChangeTo(ctx, token, "credit")
+	noErr(t, err)
+	if c := o.TenderChange; o.ChangeTo != "credit" || c == nil || c.Back != 0 || c.Store != 57000 || c.Done {
+		t.Fatalf("to the balance: %s %+v; hand-worked 570.00 stored, none back", o.ChangeTo, o.TenderChange)
+	}
+	checked(t, "the way changed to the balance", o.ID)
+	// the notes back: 550.00 back, 20.00 stored; said twice, once done
+	for range 2 {
+		o, err = a.CustomerSetChangeTo(ctx, token, "notes")
+		noErr(t, err)
+	}
+	if c := o.TenderChange; o.ChangeTo != "notes" || c == nil || c.Back != 55000 || c.Store != 2000 {
+		t.Fatalf("the notes back: %s %+v; hand-worked 550.00 back, 20.00 stored", o.ChangeTo, o.TenderChange)
+	}
+	var n int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE order_id=$1 AND action='order.change_to'`, o.ID).Scan(&n))
+	if n != 2 {
+		t.Fatalf("%d changes of the way written down; hand-worked 2 (to the balance, to the notes)", n)
+	}
+	_, err = a.CustomerSetChangeTo(ctx, token, "gold")
+	wantCode(t, err, "VALIDATION")
+	_, err = a.CustomerSetChangeTo(ctx, "no-such-order", "cash")
+	wantCode(t, err, "NOT_FOUND")
+	checked(t, "the way changed to the notes", o.ID)
+
+	// given to a rider: the change to carry was worked out (550.00), another way is said at the door
+	o = z.out(t, o)
+	if o.Delivery == nil || o.Delivery.Change != 55000 {
+		t.Fatalf("on the way: %+v; hand-worked 550.00 of change carried", o.Delivery)
+	}
+	_, err = a.CustomerSetChangeTo(ctx, token, "cash")
+	wantCode(t, err, "CHANGE_WAY_CLOSED")
+	if p := z.page(t, token); p.ChangeOpen != nil || p.ChangeTo != "notes" {
+		t.Fatalf("with the rider: way %q open %+v; hand-worked the notes, closed", p.ChangeTo, p.ChangeOpen)
+	}
+	o, err = z.given(t, o, 100000, "", 43000)
+	noErr(t, err)
+	wantCash(t, "the way chosen after ordering", o, 43000, 43000, 100000, 2000, 55000, "notes")
+	if p := z.page(t, token); p.ChangeOpen != nil || p.TenderChange == nil || !p.TenderChange.Done || p.TenderChange.Store != 2000 ||
+		p.TenderChange.Back != 55000 {
+		t.Fatalf("delivered, the customer's page: open %+v change %+v; hand-worked 20.00 stored, 550.00 back", p.ChangeOpen, p.TenderChange)
+	}
+	_, err = a.CustomerSetChangeTo(ctx, token, "cash")
+	wantCode(t, err, "INVALID_STATE")
+	checked(t, "the way chosen after ordering, delivered", o.ID)
+
+	// nothing said of what they pay with: nothing to choose
+	token, o = placed(0, "")
+	if o.ChangeOpen != nil {
+		t.Fatalf("no note said, yet a way is open: %+v", o.ChangeOpen)
+	}
+	_, err = a.CustomerSetChangeTo(ctx, token, "credit")
+	wantCode(t, err, "INVALID_STATE")
+	// the exact amount: no change
+	token, o = placed(43000, "")
+	_, err = a.CustomerSetChangeTo(ctx, token, "credit")
+	wantCode(t, err, "INVALID_STATE")
+	if o.ChangeOpen != nil {
+		t.Fatalf("the exact amount, yet a way is open: %+v", o.ChangeOpen)
+	}
+
+	// ₱2,000: 1,570.00 of change is more than 999.00 an order; the notes back leaves 20.00
+	token, o = placed(200000, "")
+	_, err = a.CustomerSetChangeTo(ctx, token, "credit")
+	wantCode(t, err, "CHANGE_TOO_BIG")
+	o, err = a.CustomerSetChangeTo(ctx, token, "notes")
+	noErr(t, err)
+	if c := o.TenderChange; c == nil || c.Back != 155000 || c.Store != 2000 {
+		t.Fatalf("₱2,000, the notes back: %+v; hand-worked 1,550.00 back, 20.00 stored", o.TenderChange)
+	}
+	checked(t, "₱2,000, the notes back", o.ID)
+
+	// the store's switch off: one who chose nothing has nothing to choose; one who chose to store may still take cash
+	kept, k := placed(100000, "credit")
+	token, o = placed(100000, "")
+	off := false
+	noErr(t, a.SavePaySettings(ctx, z.branchID, app.PaySettingsInput{Cash: true, Card: true, ChangeCredit: &off}, z.staff))
+	if p := z.page(t, token); p.ChangeOpen != nil {
+		t.Fatalf("the switch off, nothing chosen, yet a way is open: %+v", p.ChangeOpen)
+	}
+	_, err = a.CustomerSetChangeTo(ctx, token, "credit")
+	wantCode(t, err, "CHANGE_OFF")
+	if p := z.page(t, kept); p.ChangeOpen == nil || p.ChangeOpen.Allowed || p.ChangeOpen.Why != "store" || p.TenderChange == nil ||
+		p.TenderChange.Store != 57000 {
+		t.Fatalf("the switch off, chosen before: open %+v change %+v; hand-worked still 570.00 to store, cash may be chosen",
+			p.ChangeOpen, p.TenderChange)
+	}
+	k, err = a.CustomerSetChangeTo(ctx, kept, "cash")
+	noErr(t, err)
+	if k.ChangeTo != "cash" || k.TenderChange != nil {
+		t.Fatalf("back in cash: %s %+v", k.ChangeTo, k.TenderChange)
+	}
+	// and not back again while the switch is off
+	_, err = a.CustomerSetChangeTo(ctx, kept, "credit")
+	wantCode(t, err, "CHANGE_OFF")
+	checked(t, "the switch off, back in cash", k.ID)
+	walletClean(t)
+}
+
+// page is the customer's own page of the order.
+func (z *zlShop) page(t *testing.T, token string) *app.Order {
+	t.Helper()
+	a, ctx := mapsOn(), context.Background()
+	o, err := a.OrderByToken(ctx, token)
+	noErr(t, err)
+	noErr(t, a.CustomerOrderView(ctx, o))
+	return o
+}
