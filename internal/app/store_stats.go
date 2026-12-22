@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -680,4 +681,187 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 			return nil
 		})
 	return r, err
+}
+
+// ---- 概况 (§4.4) ----
+
+// StatsOverview is 店铺统计 · 概况. The takings are the takings page's
+// (TJ3): the same Reconciliation of the whole store, by the day the orders
+// were paid, so they are what 财务 → 对账 adds up for these days and what
+// the head office's sales report gives for the store; the orders by how
+// they were served, the days, the channels and the goods split that same
+// set of orders as the sales report does (salesCells, goodsSold), so each
+// adds up to it. What was lost: TJ2 at cost, the orders that failed to be
+// delivered, the money given back for goods. Money is for who may
+// reconcile, the waste's cost for who may see costs: null otherwise.
+type StatsOverview struct {
+	Period StatsPeriod `json:"period"`
+	Money  bool        `json:"money"`
+	Costs  bool        `json:"costs"`
+	Stock  bool        `json:"stock"`
+
+	Count     int    `json:"count"`
+	PrevCount int    `json:"prev_count"`
+	Total     *int64 `json:"total"`
+	PrevTotal *int64 `json:"prev_total"`
+	// Average is the takings per order (客单价, HQFinRecon.Average)
+	Average *int64 `json:"average"`
+	// Refunds is the money given back for goods in the period (退货退款),
+	// Net the takings less it
+	Refunds *int64 `json:"refunds"`
+	Net     *int64 `json:"net"`
+
+	// Serves is the orders by how they were served: delivery, dine_in,
+	// pickup, service, parcel (only those there are)
+	Serves   []StatsCell `json:"serves"`
+	Days     []StatsCell `json:"days"`
+	Channels []StatsCell `json:"channels"`
+	Items    []StatsItem `json:"items"`
+
+	// Lost is TJ2 (a store keeping stock, for who may see costs);
+	// FailOrders the orders that failed to be delivered in the period
+	Lost       *int64 `json:"lost"`
+	FailOrders int    `json:"fail_orders"`
+}
+
+// StatsCell is so many orders and what they came to, under a key.
+type StatsCell struct {
+	Key    string `json:"key"`
+	Count  int    `json:"count"`
+	Amount *int64 `json:"amount"`
+}
+
+// StatsItem is a good sold: portions, and what they brought in 不含税
+// (BK5, as the sales report and the margin report).
+type StatsItem struct {
+	ItemID int64  `json:"item_id"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Qty    int    `json:"qty"`
+	Amount *int64 `json:"amount"`
+}
+
+// statsServeSQL is how an order was served, one each.
+const statsServeSQL = `(CASE WHEN o.kind = 'parcel' THEN 'parcel' WHEN o.kind = 'service' THEN 'service'
+	WHEN o.service_type = 'dine_in' THEN 'dine_in' WHEN o.service_type = 'pickup' THEN 'pickup' ELSE 'delivery' END)`
+
+// StatsServes are the ways an order is served, as the page lists them.
+var StatsServes = []string{"delivery", "dine_in", "pickup", "service", "parcel"}
+
+// StoreOverview is 店铺统计 · 概况.
+func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period, from, to string) (*StatsOverview, error) {
+	p, err := a.statsPeriodOf(ctx, branchID, period, from, to)
+	if err != nil {
+		return nil, err
+	}
+	stock, err := stockEnabled(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	money := u == nil || u.Can(branchID, PermReconcile)
+	costs := canCost(u, branchID)
+	show := func(v int64) *int64 {
+		if !money {
+			return nil
+		}
+		return &v
+	}
+	r := &StatsOverview{Period: *p, Money: money, Costs: costs, Stock: stock, Serves: []StatsCell{}, Days: []StatsCell{},
+		Channels: []StatsCell{}, Items: []StatsItem{}}
+
+	// TJ3: the takings page, these days and the days before
+	now, err := a.Reconciliation(ctx, branchID, nil, p.From, p.To)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := a.Reconciliation(ctx, branchID, nil, p.PrevFrom, p.PrevTo)
+	if err != nil {
+		return nil, err
+	}
+	sum := finRecon(now)
+	r.Count, r.PrevCount = sum.Count, prev.Count
+	r.Total, r.PrevTotal, r.Average = show(sum.Total), show(prev.Total), show(sum.Average())
+	r.Refunds, r.Net = show(sum.Refunds), show(sum.Net)
+
+	// every key that has orders; every day, with orders or not
+	cells := func(key string, keys []string, every bool) ([]StatsCell, error) {
+		got, err := salesCells(ctx, a.DB, branchID, nil, p.From, p.To, "", key)
+		if err != nil {
+			return nil, err
+		}
+		out := []StatsCell{}
+		for _, k := range keys {
+			if c, ok := got[k]; ok || every {
+				out = append(out, StatsCell{Key: k, Count: c.Count, Amount: show(c.Amount)})
+			}
+		}
+		return out, nil
+	}
+	if r.Serves, err = cells(statsServeSQL, StatsServes, false); err != nil {
+		return nil, err
+	}
+	if r.Channels, err = cells(hqChannelSQL, HQChannels, false); err != nil {
+		return nil, err
+	}
+	if r.Days, err = cells(`((o.paid_at AT TIME ZONE b.timezone)::date)::text`, p.days(), true); err != nil {
+		return nil, err
+	}
+
+	// the goods: a head office good as one, the store's own by its good, a
+	// line of no good by its name
+	lines, err := goodsSold(ctx, a.DB, branchID, nil, p.From, p.To, "")
+	if err != nil {
+		return nil, err
+	}
+	type item struct {
+		StatsItem
+		amount int64
+	}
+	byKey := map[string]*item{}
+	var items []*item
+	for _, l := range lines {
+		key := "line:" + l.name
+		switch {
+		case l.hq > 0:
+			key = fmt.Sprintf("hq:%d", l.hq)
+		case l.item > 0:
+			key = fmt.Sprintf("item:%d", l.item)
+		}
+		it := byKey[key]
+		if it == nil {
+			it = &item{StatsItem: StatsItem{ItemID: l.item, Code: l.code, Name: l.name}}
+			byKey[key] = it
+			items = append(items, it)
+		}
+		it.Qty += l.qty
+		it.amount += l.base
+	}
+	// the most portions first; then what they brought in; then by name
+	slices.SortStableFunc(items, func(x, y *item) int {
+		if c := cmpDesc(int64(x.Qty), int64(y.Qty)); c != 0 {
+			return c
+		}
+		if c := cmpDesc(x.amount, y.amount); c != 0 {
+			return c
+		}
+		return strings.Compare(x.Name, y.Name)
+	})
+	for _, it := range items {
+		it.Amount = show(it.amount)
+		r.Items = append(r.Items, it.StatsItem)
+	}
+
+	// what was lost
+	if stock && costs {
+		lost, _, err := a.statsLost(ctx, branchID, p)
+		if err != nil {
+			return nil, err
+		}
+		r.Lost = &lost
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT order_id) FROM delivery_fails WHERE branch_id=$1 AND at >= $2 AND at < $3`,
+		branchID, p.from, p.to).Scan(&r.FailOrders); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
