@@ -1,0 +1,140 @@
+// What the writing page's paper does with words (docs/NEWS_DESK_DESIGN.md
+// §5, §6.1): the text is one run of blocks, kept as the readers' page has
+// it; these are the pieces that need no page to be tested — what a line
+// typed or pasted becomes, where a sentence is, how far a story is from
+// going out. No texts here: the page says them.
+import type { NewsBlock } from '../../../news'
+
+export type BlockKind = NewsBlock['t']
+// the blocks one types in, as against the cards (a picture, a store, a table)
+export const isText = (b: NewsBlock) => b.t === 'p' || b.t === 'h' || b.t === 'quote'
+export const INSERTS: BlockKind[] = ['p', 'h', 'ul', 'quote', 'img', 'store', 'table', 'bars']
+
+export function blankBlock(t: BlockKind, x = ''): NewsBlock {
+  switch (t) {
+    case 'ul': return { t, items: [x] }
+    case 'quote': return { t, x, by: '' }
+    case 'img': return { t, url: '', x: '', credit: '' }
+    case 'store': return { t, id: 0 }
+    case 'table': return { t, x: '', head: [], rows: [] }
+    case 'bars': return { t, x: '', rows: [] }
+    default: return { t, x }
+  }
+}
+
+// a paragraph begun the way people write in chat: "## " a heading, "- " a
+// list, "> " a quote
+export function shortcut(x: string): { t: 'h' | 'ul' | 'quote'; rest: string } | null {
+  const m = /^(#{1,3}|[-*•]|>|1[.、])[ \u00a0]/.exec(x)
+  if (!m) return null
+  const rest = x.slice(m[0].length)
+  if (m[1].startsWith('#')) return { t: 'h', rest }
+  if (m[1] === '>') return { t: 'quote', rest }
+  return { t: 'ul', rest }
+}
+
+// "/" typed at the start of an empty paragraph opens the insert menu; what
+// follows it narrows the menu
+export function slashQuery(x: string): string | null {
+  const m = /^\/(\S{0,12})$/.exec(x)
+  return m ? m[1] : null
+}
+
+// the kinds a query names: by the words of the menu (in the page's
+// language), the code, or its pinyin's first letters
+const ALIASES: Record<BlockKind, string[]> = {
+  p: ['p', 'dl', 'duanluo', 'text', 'paragraph'], h: ['h', 'xbt', 'biaoti', 'heading', 'title'], ul: ['ul', 'lb', 'liebiao', 'list'],
+  quote: ['quote', 'yy', 'yinyong'], img: ['img', 'tp', 'tupian', 'picture', 'image'], store: ['store', 'dp', 'dianpu', 'shop'],
+  table: ['table', 'bg', 'biaoge'], bars: ['bars', 'zbt', 'zhanbi', 'shares', 'chart'],
+}
+export function insertsFor(q: string, label: (t: BlockKind) => string): BlockKind[] {
+  const s = q.trim().toLowerCase()
+  if (!s) return INSERTS
+  return INSERTS.filter(t => label(t).toLowerCase().includes(s) || ALIASES[t].some(a => a.startsWith(s)))
+}
+
+// what pasted words become: cells split by tabs (from a spreadsheet) are a
+// table; anything else, a paragraph a line, the empty lines dropped
+export type Pasted = { lines: string[] } | { head: string[]; rows: string[][] }
+export function pasted(text: string): Pasted {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/\s+$/, ''))
+  const full = lines.filter(l => l.trim())
+  if (full.length >= 2 && full.every(l => l.includes('\t'))) {
+    const cells = full.map(l => l.split('\t').map(c => c.trim()))
+    return { head: cells[0], rows: cells.slice(1) }
+  }
+  return { lines: full.map(l => l.replace(/[\t\u00a0]+/g, ' ').trim()) }
+}
+
+// pasted lines after the first, as blocks: "## " a heading, "> " a quote,
+// lines begun "- " one list, the rest paragraphs
+export function blocksOf(lines: string[]): NewsBlock[] {
+  const out: NewsBlock[] = []
+  for (const l of lines) {
+    const s = shortcut(l)
+    const last = out[out.length - 1]
+    if (s?.t === 'ul') { if (last?.t === 'ul') last.items!.push(s.rest); else out.push({ t: 'ul', items: [s.rest] }); continue }
+    out.push(!s ? { t: 'p', x: l } : s.t === 'quote' ? { t: 'quote', x: s.rest, by: '' } : { t: 'h', x: s.rest })
+  }
+  return out
+}
+
+// the block the likeness check's sentence is in: the most of it matched
+export function blockOf(body: NewsBlock[], sentence: string): number {
+  const want = sentence.replace(/\s+/g, '')
+  if (!want) return -1
+  let best = -1, most = 0
+  body.forEach((b, i) => {
+    const has = [b.x ?? '', ...(b.items ?? [])].join('').replace(/\s+/g, '')
+    if (has.includes(want)) { if (want.length > most) { best = i; most = want.length } return }
+    // the sentence as the check cut it may run past the block: its first 20
+    const head = want.slice(0, 20)
+    if (head.length >= 10 && has.includes(head) && head.length > most) { best = i; most = head.length }
+  })
+  return best
+}
+
+// counted as the server counts (newsTextRunes): a table's cells too
+const len = (s: string) => [...s].length
+const cells = (l?: string[]) => (l ?? []).reduce((m, it) => m + len(it), 0)
+export const bodyRunes = (body: NewsBlock[]) =>
+  body.reduce((n, b) => n + len(b.x ?? '') + cells(b.items) + cells(b.head) + (b.rows ?? []).reduce((m, r) => m + cells(r), 0), 0)
+
+// ---- the check tab (§6.1) ----
+
+// CheckIn is what the page knows of the story; missing are the codes the
+// server answers with too (newsMissing), worked out on the page
+export interface CheckIn {
+  kind: string; title: string; dek: string; body: number; lim: [number, number]; impact: number; sources: number
+  missing: string[]; similar: number; refs: boolean
+}
+// a row of 系统检查: k names its words, jump where a click goes
+export interface CheckRow { k: string; ok: boolean; jump: string; vars?: Record<string, string | number> }
+
+export function systemRows(c: CheckIn): CheckRow[] {
+  const m = new Set(c.missing)
+  const rows: CheckRow[] = []
+  const tl = len(c.title.trim()), dl = len(c.dek.trim())
+  rows.push({ k: !tl ? 'title_none' : m.has('title') ? 'title_long' : 'title', ok: !m.has('title'), jump: 'title', vars: { n: tl } })
+  if (c.kind === 'link') rows.push({ k: !dl ? 'dek_none' : m.has('dek') ? 'dek_long' : 'dek', ok: !m.has('dek'), jump: 'dek', vars: { n: dl } })
+  else if (dl || m.has('dek')) rows.push({ k: m.has('dek') ? 'dek_long' : 'dek', ok: !m.has('dek'), jump: 'dek', vars: { n: dl } })
+  if (c.kind === 'link') rows.push({ k: m.has('link') ? 'link_none' : 'link', ok: !m.has('link'), jump: 'link' })
+  else rows.push({ k: 'body', ok: !m.has('body'), jump: 'body', vars: { n: c.body, min: c.lim[0], max: c.lim[1] } })
+  if (c.kind === 'report') rows.push({ k: 'impact', ok: !m.has('impact'), jump: 'impact', vars: { n: c.impact } })
+  rows.push({ k: m.has('sources') ? 'sources_none' : 'sources', ok: !m.has('sources'), jump: 'sources', vars: { n: c.sources } })
+  if (c.kind !== 'link') {
+    const k = m.has('cover') ? 'cover' : m.has('cover_credit') ? 'cover_credit' : m.has('img_credit') ? 'img_credit' : 'pictures'
+    if (k !== 'pictures' || c.kind === 'report') rows.push({ k, ok: k === 'pictures', jump: k === 'img_credit' ? 'img' : 'cover' })
+  }
+  if (c.kind === 'repost') rows.push({ k: m.has('license') ? 'license_none' : 'license', ok: !m.has('license'), jump: 'set:where' })
+  rows.push({ k: m.has('where') || m.has('section') ? 'where_none' : 'where', ok: !m.has('where') && !m.has('section'), jump: 'set:where' })
+  if ((c.kind === 'report' || c.kind === 'brief') && (c.refs || c.similar))
+    rows.push({ k: c.similar ? 'similar' : 'similar_none', ok: !c.similar, jump: 'similar', vars: { n: c.similar } })
+  return rows
+}
+
+// how many things keep it from going out: the rows of the system that fail,
+// the facts not checked (one thing), each box not ticked
+export function stillMissing(rows: CheckRow[], factsOpen: number, boxesOpen: number): number {
+  return rows.filter(r => !r.ok).length + (factsOpen > 0 ? 1 : 0) + boxesOpen
+}

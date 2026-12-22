@@ -32,6 +32,10 @@ const route = useRoute()
 onMounted(() => keepHere('/admin/presence'))
 onUnmounted(() => dropHere('/admin/presence'))
 const shell = useShell('admin')
+// the writing page wants the room: the menu is a drawer there, opened from the top bar (docs/NEWS_DESK_DESIGN.md §4)
+const compact = computed(() => !!route.meta.compactNav)
+const drawer = computed(() => shell.drawer.value || compact.value)
+function showNav() { if (compact.value) shell.open.value = true; else shell.show() }
 const title = computed(() => t(String(route.meta.title ?? 'ad.title')))
 // a news editor signs in here too and sees the news only (docs/NEWS_DESIGN.md §6.10)
 const platform = computed(() => !!session.user?.is_platform_admin)
@@ -53,11 +57,11 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
 </script>
 
 <template>
-  <div class="adm" :class="{ drawer: shell.drawer.value, open: shell.open.value }">
+  <div class="adm" :class="{ drawer, open: shell.open.value }">
     <div class="shell-mask" @click="shell.open.value = false"></div>
     <nav class="adm-side">
       <div class="brand row between"><span>{{ t('ad.product') }}<small>{{ t('ad.title') }}</small></span>
-        <button v-if="!shell.narrow.value" class="shell-fold" :title="t('nav_fold')" :aria-label="t('nav_fold')" @click="shell.fold()">«</button>
+        <button v-if="!shell.narrow.value && !compact" class="shell-fold" :title="t('nav_fold')" :aria-label="t('nav_fold')" @click="shell.fold()">«</button>
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button></div>
       <template v-if="platform">
       <div class="grp">{{ t('ad.g_monitor') }}</div>
@@ -137,7 +141,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
     </nav>
     <div class="adm-main">
       <div class="adm-top">
-        <button class="shell-menu" data-testid="nav-open" :aria-label="t('nav_menu')" @click="shell.show()"><i></i><i></i><i></i></button>
+        <button class="shell-menu" data-testid="nav-open" :aria-label="t('nav_menu')" @click="showNav"><i></i><i></i><i></i></button>
         <h1 class="grow">{{ title }}</h1>
         <button class="lang" @click="setLocale(locale === 'zh' ? 'en' : 'zh')">{{ locale === 'zh' ? 'EN' : '中文' }}</button>
         <span class="who">{{ session.user?.display_name }}</span>

@@ -134,6 +134,9 @@ type NewsIn struct {
 	// LinkURL: a link's original (§4.1)
 	LinkURL string     `json:"link_url"`
 	Facts   []NewsFact `json:"facts"`
+	// Rev is the save the page read (docs/NEWS_DESK_DESIGN.md §13.1): an
+	// older one is refused, not written over another's; 0 does not ask
+	Rev int `json:"rev"`
 }
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
@@ -838,13 +841,15 @@ type newsRow struct {
 	Facts         []NewsFact      `json:"facts"`
 	// Byline signs it instead of its author: 河马数据 (docs/GEO_DESIGN.md §7)
 	Byline string `json:"byline,omitempty"`
+	// Rev counts the saves (docs/NEWS_DESK_DESIGN.md §13.1)
+	Rev int `json:"rev"`
 }
 
 const newsCols = `n.id, n.kind, n.status, n.lang, n.title, n.dek, n.body, n.impact, n.cover, n.section_id, n.scope, n.country, coalesce(n.plaza_id, 0),
 	n.weight, n.pinned_until, n.sensitive, n.unconfirmed, n.comment_mode, n.comment_days, n.comments_until, n.push, n.used_ai, n.sources, n.checks,
 	coalesce(n.author_id, 0), coalesce(n.reviewer_id, 0), n.submitted_at, n.publish_at, n.published_at, n.modified_at, n.removed_at, n.removed_reason,
 	n.review_note, n.likes, n.comments, n.saves, n.shares, n.views, n.created_at, n.updated_at,
-	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts, n.byline`
+	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts, n.byline, n.rev`
 
 func scanNews(r pgx.Row) (*newsRow, error) {
 	n := &newsRow{}
@@ -853,7 +858,7 @@ func scanNews(r pgx.Row) (*newsRow, error) {
 		&n.Weight, &n.PinnedUntil, &n.Sensitive, &n.Unconfirmed, &n.CommentMode, &n.CommentDays, &n.CommentsUntil, &n.Push, &n.UsedAI, &sources, &checks,
 		&n.AuthorID, &n.ReviewerID, &n.SubmittedAt, &n.PublishAt, &n.PublishedAt, &n.ModifiedAt, &n.RemovedAt, &n.RemovedReason,
 		&n.ReviewNote, &n.Likes, &n.Comments, &n.Saves, &n.Shares, &n.Views, &n.CreatedAt, &n.UpdatedAt,
-		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts, &n.Byline)
+		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts, &n.Byline, &n.Rev)
 	if err != nil {
 		return nil, err
 	}
@@ -1111,6 +1116,10 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				return errNewsRemoved
 			case !d.mayEdit(was):
 				return errNewsMine
+			case in.Rev != 0 && in.Rev != was.Rev:
+				// another save came between: theirs stays, this page reads it again
+				return ErrD(http.StatusConflict, "NEWS_CHANGED", "this news was saved by someone else since you opened it",
+					map[string]any{"rev": was.Rev, "at": was.UpdatedAt})
 			case in.Push && !was.Push && !d.lead():
 				return errNewsLead
 			case was.Push && !in.Push && !d.lead():
@@ -1198,7 +1207,7 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 			}
 			_, err = tx.Exec(ctx, `UPDATE news_articles SET kind=$2, lang=$3, title=$4, dek=$5, body=$6, impact=$7, cover=$8, section_id=$9, scope=$10,
 					country=$11, plaza_id=nullif($12,0), weight=$13, pinned_until=$14, sensitive=$15, comment_mode=$16, comment_days=$17, push=$18,
-					used_ai=$19, sources=$20, checks=$21, publish_at=$22, search=$23, comments_until=$24, updated_at=now(),
+					used_ai=$19, sources=$20, checks=$21, publish_at=$22, search=$23, comments_until=$24, updated_at=now(), rev=rev+1,
 					modified_at = CASE WHEN status = 'published' AND $25 THEN now() ELSE modified_at END,
 					unconfirmed = CASE WHEN status = 'published' THEN $26 ELSE unconfirmed END,
 					topic_id=nullif($27,0), license_id=nullif($28,0), link_url=$29, facts=$30,
