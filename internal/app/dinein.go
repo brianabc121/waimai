@@ -441,7 +441,7 @@ func lockSession(ctx context.Context, tx pgx.Tx, id int64) (*lockedSession, erro
 
 // recomputeBill sets a table bill's amounts from its live lines.
 func recomputeBill(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) (Totals, error) {
-	return repriceTable(ctx, tx, b, orderID, false)
+	return repriceTable(ctx, tx, b, orderID, false, false)
 }
 
 // dinePolicy is how a table bill decides its promotion: the best dine-in
@@ -450,22 +450,32 @@ func recomputeBill(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) (To
 // still applies when the lunch guests pay at 14:20; its status and quota are
 // checked now. A dish voided through the store's fault keeps the guests'
 // promotion even below its threshold, scaled to the dishes still bought
-// (docs/VOID_ITEM_DESIGN.md §6).
-func dinePolicy(m *orderMoney, storeFault bool) promoPolicy {
+// (docs/VOID_ITEM_DESIGN.md §6). A round added to a bill whose promotion
+// was kept that way (it is below its own threshold) keeps at least what was
+// kept, as an add-on to a delivery does (addonPolicy; brian 2026-12-22,
+// review 21f1e0c B01-1: the round took the whole of it away, and the bill
+// went up by more than what was added); a dish the guests take off after
+// that prices it on what is left, as before.
+func dinePolicy(m *orderMoney, storeFault, added bool) promoPolicy {
 	// current: the bill's own promotion is worked out again on its own terms
 	// every time; choosePromo leaves it out of the ones to move to, so
 	// without it every other round dropped it (review 5b80f72 B01-1). live:
 	// only while it is still offered, as the comment above says.
-	return promoPolicy{at: m.Opened, pick: true, current: true, live: true, floor: storeFault, prorate: storeFault}
+	pol := promoPolicy{at: m.Opened, pick: true, current: true, live: true, floor: storeFault, prorate: storeFault}
+	if added && m.Promo != nil && m.PromoAmount > 0 && m.Promo.Kind != "free_delivery" && m.Subtotal-m.DishAmount < m.Promo.Threshold {
+		pol.floor = true
+	}
+	return pol
 }
 
-// repriceTable prices a table bill again and saves it.
-func repriceTable(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, storeFault bool) (Totals, error) {
+// repriceTable prices a table bill again and saves it: storeFault, a dish
+// voided through the store's fault; added, a round added.
+func repriceTable(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, storeFault, added bool) (Totals, error) {
 	m, err := loadMoney(ctx, tx, orderID)
 	if err != nil {
 		return Totals{}, err
 	}
-	p, _, err := m.reprice(ctx, tx, b, nil, dinePolicy(m, storeFault))
+	p, _, err := m.reprice(ctx, tx, b, nil, dinePolicy(m, storeFault, added))
 	if err != nil {
 		return Totals{}, err
 	}
@@ -658,7 +668,7 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		if err := moneyEvent(ctx, tx, "table", batchID, actor); err != nil {
 			return err
 		}
-		t, err := recomputeBill(ctx, tx, b, s.OrderID)
+		t, err := repriceTable(ctx, tx, b, s.OrderID, false, true)
 		if err != nil {
 			return err
 		}

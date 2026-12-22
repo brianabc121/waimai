@@ -44,7 +44,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`discipline_money_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S32、B-S35、B-S36 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记、罚款和奖金的凭证能被 W28–W36 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`、`TestDisciplineMoneyCheckCatchesTampering`） |
 | 欠供应商 | `internal/app/stock_purchase_test.go`、`supplier_pay_test.go` | 第 4 节 B-S33、B-S34 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`）；改坏付款金额、付款方式、手动标撤销、勾别家的入库单能被 W37、W41–W43 抓到（`TestSupplierMoveChecksCatchTampering`）；`internal/app/stock_receive_check_test.go` B-S41、B-S42 逐分相等，店员从钱箱付的各种拒绝什么都不记（W53），接口 `TestStockReceiveCheckOverHTTP`；`internal/app/stock_notes_test.go` B-S46 逐分相等，同一张票据、同一个单号的各种拒绝什么都不记，改坏能被 W54 和 PRICING_CHECK.md KC17 抓到（`TestBalanceSampleNoteOnce`）；按订货单收货拍票据（PRICING_CHECK.md KC-S23，`TestStockNoteOrder`）欠 3,555.00 逐分相等、`walletClean` |
 | 付款时优先用余额 | `internal/app/balance_first_test.go`、`internal/httpapi/table_credit_test.go` | 第 4 节 B-S65、B-S67 逐分相等（扫码分两次用余额买单、结账抹零退回；结算页用余额、加单再用、退货退回），B-S68 拒绝的什么都不记；店员凭验证码用余额给顾客发消息；改坏 `credit_customer_id`、删掉扫码顾客的到桌记录、改凭证的操作人能被 W57、W58 抓到（`TestBalanceFirstChecksCatchTampering`）；接口 `TestTableCreditOverHTTP`（没登录、没扫这桌的码、没带键都拒） |
-| 付款时优先用余额 · 店员端 | `internal/app/balance_desk_test.go`、`internal/httpapi/desk_credit_test.go` | 第 4 节 B-S64 逐分相等（外卖下单先发验证码、下单时一起扣、退货后骑手少收）；输错码、看到的金额不对、带了在线付款都不下单不扣，用过的码不能再用；“先下单，余额等顾客回码”的单在订单详情用同一个码扣；码过期、别家店的码不能用；店员查余额记审计；把验证码改成别的号码、改到 5 分钟以前、去掉订单能被 W55 抓到（`TestBalanceFirstDeskCheckCatchesTampering`）；接口 `TestDeskCreditOverHTTP`（没有接单/桌台/代客下单权限、开放接口的键都拒，扫码顾客按 `guest_id` 发码） |
+| 付款时优先用余额 · 店员端 | `internal/app/balance_desk_test.go`、`internal/app/review_r11_money_test.go`、`internal/httpapi/desk_credit_test.go` | 第 4 节 B-S64、B-S70 逐分相等（外卖下单先发验证码、下单时一起扣、退货后骑手少收）；输错码、看到的金额不对、带了在线付款都不下单不扣，用过的码不能再用；“先下单，余额等顾客回码”的单在订单详情用同一个码扣；码过期、别家店的码不能用；店员查余额记审计；把验证码改成别的号码、改到 5 分钟以前、去掉订单能被 W55 抓到（`TestBalanceFirstDeskCheckCatchesTampering`）；接口 `TestDeskCreditOverHTTP`（没有接单/桌台/代客下单权限、开放接口的键都拒，扫码顾客按 `guest_id` 发码） |
 | 付款时优先用余额 · 付款码和授权 | `internal/app/balance_consent_test.go`、`internal/httpapi/consent_test.go` | 第 4 节 B-S66 逐分相等（授权自动扣到每单上限、剩下的验证码补扣、顾客收到两条消息），B-S68 后两条（关了授权再按授权下单：照下、标余额待确认、不记；付款码过期、用过、输错都不记）；付款码一分钟一个、新的出来旧的作废、别家店的单不收、输错 5 次锁 10 分钟（`TestBalanceFirstPayCode`）；授权上限不超过门店最高、店主改低按低的扣、门店填 0 不接受、店员能帮关不能帮开（`TestBalanceFirstAutoSpendLimits`）；改授权记录的上限、时间、金额、消息，把付款码的用掉时间往前挪，都能被 W55、W56 抓到（`TestBalanceFirstConsentChecksCatchTampering`）；接口 `TestConsentOverHTTP`（没登录拒、超过门店最高拒、厨房不能关、开放接口的键不能调） |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
@@ -1253,6 +1253,25 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - 顾客关了授权以后（B-S66 接着）店员再按授权下单 1,280.00：给 `CREDIT_NO_CONSENT` 的提示，订单照下、标“余额待确认” `credit_wanted` = min(520.00, 1,280.00) = **520.00**，不记凭证（第三批）
 - 付款码（第三批）：第一位顾客（本金 200.00、赠送 40.00）输错回 `OTP_INVALID`，用对的付自取饭 281.00：赠送 ⌊24000 × 4000 ÷ 24000⌋ = **40.00**、本金 **200.00**，到店付 **41.00**；同一个码再用回 `OTP_INVALID`，余额用完再要码回 `CREDIT_NONE`。第二位顾客（本金 200.00、赠送 40.00）：换了新码以后的旧码、过期的码、别家店的单都回 `OTP_INVALID`；10 分钟内输错 5 次以后对的也回 `PAY_CODE_LOCKED`，也拿不到新码；余额不变（本金 200.00、赠送 40.00）
 - 每一步后 `walletClean`，账本上没有多出来的凭证
+
+### B-S70 外卖下单页显示的“余额付多少、还要收多少”是后端算的（`TestBalanceSampleBS70_DeskQuoteSaysWhatTheBalancePays`，凭证 `refund`、`spend`，规则 W4、W56；docs/BALANCE_FIRST_DESIGN.md 第 4.6 节，PRICING_CHECK.md 第 5 节第 6 点，审查 21f1e0c F02-16）
+
+不加新凭证种类，不改记账。外卖下单页原来自己拿“应付 − 余额”算给店员看、印给顾客；现在报价（`StaffQuote`）带一份 `desk`（`DeskMoney`）：请求里的 `credit_plan` 说店员打算怎么用余额（`now` 验证码或付款码、`auto` 长期同意、`later` 余额待确认）和查余额时看到的余额、每单上限，后端用 `pricing.DeskCredit` 算，页面只显示。报价不记账、不再查一次余额（每次查都进审计）。
+
+SB-S1 的店（马卡蒂 CBD 配送费 49.00，不设税、服务费、包装费，没有活动），现金向下凑到 ₱1；顾客前一单退了 **100.00** 进店铺余额（`refund`）。珍珠奶茶 165.50 + 49.00 = **214.50**。
+
+| 店员怎么选 | 余额现在付 | 等确认再付 | 还要收 | 骑手收现金 |
+|---|---|---|---|---|
+| 不用余额 | 0 | 0 | **214.50** | 向下凑到 ₱1：**214.00** |
+| 验证码（看到余额 100.00） | min(214.50, 100.00) = **100.00** | 0 | 214.50 − 100.00 = **114.50** | **114.00** |
+| 长期同意，每单上限 80.00 | min(100.00, 80.00) = **80.00** | 0 | 214.50 − 80.00 = **134.50** | **134.00** |
+| 余额待确认 | 0 | **100.00** | **214.50**（码来以前） | **214.00** |
+| 验证码，余额 500.00 | min(214.50, 500.00) = **214.50** | 0 | 0 | 0 |
+| GCash 预付 | 0 | 0 | 0 | 0 |
+
+- `how` 写别的回 `VALIDATION`
+- 顾客打开长期同意、每单上限 80.00；店员查余额看到 100.00、上限 80.00，照报价下单（`credit_expected` = 报价的 80.00）：`spend` **80.00**，订单 `credit_paid` = **80.00**、门口要收 **134.50**、收现金 **134.00**，和报价一样；顾客余额 100.00 − 80.00 = **20.00**
+- 账本上这张单：`spend` −80.00 = `credit_paid`（W4），按授权扣的不超过上限（W56）；`checked`，最后 `walletClean`
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

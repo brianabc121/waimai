@@ -366,7 +366,17 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		fail("P6 gave back %d of %d taken in beyond the amount", back, over)
 	}
 	if topUp+late+waived > 0 {
-		if pay != "paid" {
+		// an order out with a courier that handed over the difference of an
+		// order paid in advance as it left, and more came to be due on the
+		// way (GZ9), is unpaid for that only: its top-up stays (PS6)
+		var onWay bool
+		if pay != "paid" && late+waived == 0 {
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM courier_jobs WHERE order_id=$1 AND status='active' AND paid_in)`,
+				orderID).Scan(&onWay); err != nil {
+				return nil, err
+			}
+		}
+		if pay != "paid" && !onWay {
 			fail("P1 order is %s with top-up %d, late cash %d, let go %d", pay, topUp, late, waived)
 		}
 		if due := o.total - credit; topUp > due || late > due || waived > due || late > 0 && waived > 0 {

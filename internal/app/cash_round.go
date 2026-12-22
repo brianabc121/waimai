@@ -35,6 +35,24 @@ func cashRuleOf(ctx context.Context, q Querier, orderID int64) (int64, string, e
 	return *unit, *mode, nil
 }
 
+// branchCashRule is the rounding that counts at a store now, for an order
+// not placed yet (it will be in the store's money): as cashRuleOf.
+func branchCashRule(ctx context.Context, q Querier, branchID int64) (int64, string, error) {
+	var country, currency string
+	var on bool
+	var unit *int64
+	var mode *string
+	if err := q.QueryRow(ctx, `SELECT upper(b.country_code), b.currency, b.cash_rounding, r.min_unit, r.rounding
+		FROM branches b LEFT JOIN cash_rules r ON r.country = upper(b.country_code) AND r.verified_at IS NOT NULL
+		WHERE b.id = $1`, branchID).Scan(&country, &currency, &on, &unit, &mode); err != nil {
+		return 0, "", err
+	}
+	if !on || unit == nil || CurrencyOf(country) != currency {
+		return 0, "", nil
+	}
+	return *unit, *mode, nil
+}
+
 // cashRoundFor is what cash of due for the order would be rounded by now
 // (LQ4): taken off, less than 0 when rounded up; 0 for none.
 func cashRoundFor(ctx context.Context, q Querier, orderID, due int64) (int64, error) {
@@ -98,9 +116,13 @@ func undoCash(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error 
 	if err := saveCash(ctx, tx, orderID, m, 0, actor); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE orders SET amount_received = total - credit_paid - pack_paid
-		WHERE id=$1 AND amount_received IS NOT NULL AND amount_received < total - credit_paid - pack_paid`, orderID)
-	return err
+	if _, err = tx.Exec(ctx, `UPDATE orders SET amount_received = total - credit_paid - pack_paid
+		WHERE id=$1 AND amount_received IS NOT NULL AND amount_received < total - credit_paid - pack_paid`, orderID); err != nil {
+		return err
+	}
+	// pricing it again found more to pay than was received and called it
+	// unpaid (prepaidDue); what was received is all of it now
+	return prepaidDue(ctx, tx, orderID)
 }
 
 // saveCash prices the order m again from its own snapshot with cash rounded

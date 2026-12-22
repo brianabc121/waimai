@@ -36,6 +36,19 @@ export function stableKey(keep?: Keep, name = 'idem-key') {
   }
 }
 
+// refused says the server answered the request and turned it down (a 4xx):
+// nothing was recorded, so its key is spent and the next try is a new
+// request. A lost answer (no status) or a 5xx may have been recorded all the
+// same: the key stays, and asking again finds the first try instead of
+// being taken for a new request (review 21f1e0c F14-2: a rider's hand-in
+// sent again with a new key was answered "nothing held, the money was not
+// taken" although the first try had taken it).
+export function refused(e: unknown): boolean {
+  const status = (e as { status?: unknown } | null)?.status
+  // 408: something on the way gave up waiting, and the server may have gone on
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408
+}
+
 // latest tells a late answer from the current one: take a ticket before the
 // request, and use the answer only when the ticket still holds.
 //   const mine = turn.next(); const r = await get(...); if (!mine()) return

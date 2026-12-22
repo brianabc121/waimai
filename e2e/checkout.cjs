@@ -132,6 +132,53 @@ if (c2.totals.total !== 10000 || c2.totals.adj_mode !== 'set_total' || c2.pay_ty
 await desk.click(tid('dd-done'))
 step(`order taker set the amount to pay to ₱100 with ${c2.adj_approved_by}'s code; cash with change`)
 
+// ---------- a discount chosen, then the cashier takes a dish off: the panel shows the new amount ----------
+// (review 21f1e0c F02-7: it went on showing what was to pay before the dish was taken off)
+const t3 = await tableWithFood(pad, kitchen)
+await toBill(pad, t3.table)
+await pad.click(tid('dd-adj'))
+await pad.waitForSelector(tid('adj-sheet'))
+await pad.locator(tid('adj-pct')).nth(1).click()          // 9 折
+await pad.locator(tid('adj-reason')).first().click()       // 熟客
+await pad.waitForFunction(() => /→/.test(document.querySelector('[data-testid=adj-summary]')?.textContent || ''))
+await pad.click(tid('adj-apply'))
+await pad.waitForSelector(`${tid('dd-adj')}.set`)
+const b3 = (await api(pad, 'GET', `/merchant/table-sessions/${t3.session}`)).order
+const off = { percent_bp: 9000, mode: '', amount: 0, reason: '熟客' }
+const money = n => '₱' + (n % 100 ? (n / 100).toFixed(2) : String(n / 100))
+const three = (await api(pad, 'POST', `/merchant/orders/${b3.id}/adjust-preview`, off)).total
+await pad.locator(`${tid('dd-due')}:has-text("${money(three)}")`).waitFor()
+await pad.locator(tid('dd-quick')).first().click()
+await pad.locator(tid('dd-change')).waitFor()
+const typed3 = await pad.locator(tid('dd-change')).innerText()
+await pad.locator(`${tid('dd-bill-item')}:has-text("卤肉饭")`).first().click()
+if (!await pad.locator(tid('dd-void')).isVisible()) await pad.locator(`${tid('dd-bill-item')}:has-text("卤肉饭")`).first().click()
+await pad.click(tid('dd-void'))
+await pad.waitForSelector(tid('void-sheet'))
+await pad.locator(tid('void-reason')).first().click()
+await pad.click(tid('void-ok'))
+// the rice was made already: a loss, which the owner's code approves when it is asked for
+await Promise.race([pad.waitForSelector(tid('approve-dialog')), pad.locator(`${tid('dd-bill-item')}.void`).waitFor()])
+if (await pad.locator(tid('approve-dialog')).count()) {
+  await pad.fill(tid('approve-pin'), '246810')
+  await pad.click(tid('approve-go'))
+}
+await pad.locator(`${tid('dd-bill-item')}.void`).waitFor()
+const two = (await api(pad, 'POST', `/merchant/orders/${b3.id}/adjust-preview`, off)).total
+if (!(two < three)) throw new Error(`a dish taken off: ${three} → ${two}`)
+await pad.locator(`${tid('dd-due')}:has-text("${money(two)}")`).waitFor()
+if (!await pad.locator(`${tid('dd-adj')}.set`).count()) throw new Error('the discount chosen is gone after the cashier took a dish off')
+const typedNow = await pad.locator(tid('dd-change')).innerText()
+if (typedNow === typed3) throw new Error(`the change still reads ${typedNow}, as before the dish was taken off`)
+await shot(pad, 'ck05b-void-with-discount')
+await pad.click(tid('dd-close'))
+await pad.waitForSelector(tid('dd-closed'))
+const c3 = (await api(pad, 'GET', `/merchant/table-sessions/${t3.session}`)).order
+if (c3.totals.total !== two || c3.totals.adj_percent_bp !== 9000 || c3.payment_status !== 'paid')
+  throw new Error('closed after a dish was taken off: ' + JSON.stringify({ t: c3.totals, pay: c3.payment_status, two }))
+await pad.click(tid('dd-done'))
+step(`table ${t3.table}: 9 折 chosen, a dish taken off: ${money(three)} → ${money(two)} to pay, the discount kept, closed at it`)
+
 // ---------- a delivery order paid online before it was placed ----------
 await desk.goto(BASE + '/merchant/order/delivery')
 await desk.waitForSelector(tid('manual-order'))

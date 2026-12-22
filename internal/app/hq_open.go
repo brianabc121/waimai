@@ -280,11 +280,15 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		if has("parcel") {
 			// copying the settings brings the store's extras along; a store
 			// copied from one with none starts with the usual ones (review
-			// 5b80f72 B10-10)
+			// 5b80f72 B10-10). The lines are not copied, so an extra offered
+			// on some lines only comes switched off, for the store to say
+			// which of its own lines have it: on, every line would charge it
+			// (review 21f1e0c B09+B10+B11+B12a-5)
 			copied := int64(0)
 			if in.Copy.Settings {
 				tag, err := tx.Exec(ctx, `INSERT INTO parcel_extras (branch_id, name, name_en, price, per, active, sort)
-					SELECT $1, name, name_en, price, per, active, sort FROM parcel_extras WHERE branch_id=$2 ORDER BY sort, id`, bid, in.From)
+					SELECT $1, name, name_en, price, per, active AND cardinality(line_ids) = 0, sort
+					FROM parcel_extras WHERE branch_id=$2 ORDER BY sort, id`, bid, in.From)
 				if err != nil {
 					return err
 				}

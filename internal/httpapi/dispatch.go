@@ -284,8 +284,11 @@ func (s *Server) riderFloatReturn(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// expect: the change the page showed was to come back (FLOAT_CHANGED when
+	// it is another amount now)
 	var in struct {
 		Returned *int64 `json:"returned"`
+		Expect   *int64 `json:"expect"`
 	}
 	if !bind(c, &in) {
 		return
@@ -294,7 +297,7 @@ func (s *Server) riderFloatReturn(c *gin.Context) {
 		fail(c, app.ErrValidation("returned is required"))
 		return
 	}
-	out, err := s.App.ReturnFloat(c, bid, rid, c.GetHeader("Idempotency-Key"), *in.Returned, staffActor(c))
+	out, err := s.App.ReturnFloatSeen(c, bid, rid, c.GetHeader("Idempotency-Key"), *in.Returned, in.Expect, staffActor(c))
 	reply(c, out, err)
 }
 

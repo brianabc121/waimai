@@ -636,6 +636,10 @@ export interface TableCredit { signed_in: boolean; balance: number; bonus: numbe
 export interface BatchLine { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[] }
 export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_color?: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
   delivery_discount?: number
+  // on staff quotes (app.DeskMoney): what the customer's balance pays as the order is placed (credit_pays) or once
+  // their code comes (credit_wanted), what is left to collect and that in cash (rounded, what a rider takes), the
+  // delivery fee less the promotion's part of it, and the rest of the discount. The desk shows these as they are.
+  desk?: { credit_pays: number; credit_wanted: number; collect: number; cash_collect: number; fee_due: number; other_discount: number }
   // the logged-in customer's balance at this store, and how much of it would pay this order
   store_credit?: number; credit?: number
   // the part of store_credit that is stored-value bonus; the rest is cash (docs/BALANCE_FIRST_DESIGN.md §4.1)

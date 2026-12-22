@@ -32,17 +32,23 @@ export interface PickRow {
 }
 
 // pickRows: the lines priced at the weight tapped (g, from WEIGHTS), or by
-// the server's quote for the parcel the customer described.
-export function pickRows(lines: PickLine[], g: number, quotes?: PickQuote[] | null): PickRow[] {
+// the server's quote for the parcel the customer described. sized: the
+// customer gave the three sides (the quote's "sized"). Without them a line
+// by volume has no estimate of this parcel: the server prices the box as 1 cm
+// a side, which is only the line's least, and that read "about ₱90" with the
+// "cheapest" mark for 20 kg of nobody knows what size (review 21f1e0c
+// F08+F09a+F09b-4). It shows its reference price, as when a weight is tapped.
+export function pickRows(lines: PickLine[], g: number, quotes?: PickQuote[] | null, sized = true): PickRow[] {
   const rows: PickRow[] = lines.map(l => {
     const byVolume = l.plan.calc === 'volume'
     const row: PickRow = { id: l.id, total: null, byVolume, tooBig: false, cheapest: false, fastest: false }
     if (quotes) {
       const q = quotes.find(x => x.line_id === l.id)
       if (!q) return row
+      if (q.too_big) { row.tooBig = true; row.chargeG = q.charge_g; row.cc = q.cc; row.boxCC = q.box_cc; return row }
+      if (byVolume && !sized) { row.from = l.refs?.find(r => r.cc); return row }
       row.chargeG = q.charge_g; row.cc = q.cc; row.boxCC = q.box_cc
-      if (q.too_big) row.tooBig = true
-      else row.total = q.total
+      row.total = q.total
       return row
     }
     if (byVolume) {

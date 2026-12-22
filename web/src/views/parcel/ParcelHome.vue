@@ -46,7 +46,7 @@ const w = ref(5000)
 // the server's quote for the parcel the customer described, and that parcel in words
 const quote = ref<StoreQuote | null>(null), asked = ref('')
 const rows = computed(() => {
-  const lines = s.value?.lines ?? [], r = pickRows(lines, w.value, quote.value?.quotes)
+  const lines = s.value?.lines ?? [], r = pickRows(lines, w.value, quote.value?.quotes, quote.value ? quote.value.sized : true)
   return lines.map((l, i) => ({ l, r: r[i] }))
 })
 function pickW(g: number) { w.value = g; quote.value = null; asked.value = '' }

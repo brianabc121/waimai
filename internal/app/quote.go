@@ -159,6 +159,9 @@ type Quote struct {
 	Totals        Totals      `json:"totals"`
 	// DeliveryDiscount is the delivery part of Totals.Discount shown on staff quotes.
 	DeliveryDiscount int64 `json:"delivery_discount,omitempty"`
+	// Desk, on staff quotes: what the customer's balance pays and what is
+	// left to collect.
+	Desk *DeskMoney `json:"desk,omitempty"`
 	// Coupons are the coupons used; CouponChoices are all of the customer's
 	// coupons that work at this store, for the picker.
 	Coupons []AppliedCoupon `json:"coupons"`

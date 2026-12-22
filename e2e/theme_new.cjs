@@ -97,7 +97,10 @@ async function passAndTry(key, preset) {
   expect(/待审核/.test(await admin.locator(tid('theme-state')).innerText()), `${key} waits for its review`)
   const shotPath = `shots/${key}/T01.phone.${preset}.png`
   const quality = { mobile: { perf: 90, a11y: 96, bp: 100, lcp: 1800, cls: 0.02 }, desktop: { perf: 97, a11y: 96, bp: 100, lcp: 700, cls: 0 } }
-  const entry = { key, version: '1.0.0', quick: false, pass: true, static: { found: [], size: { code: 10000, style: 7000 } },
+  // the version this build carries, as the page lists it (a template mended since is 1.0.1 and later)
+  const version = (await admin.locator(tid('theme-version')).first().innerText()).match(/\b(\d+\.\d+\.\d+)\b/)?.[1]
+  expect(version, `${key} lists its version`)
+  const entry = { key, version, quick: false, pass: true, static: { found: [], size: { code: 10000, style: 7000 } },
     runs: [{ fixture: 'T01', device: 'phone', preset, shot: shotPath, ms: 800, found: [], diff: 0 }], found: [], notes: [], quality }
   const file = join(tmpdir(), `theme-report-${key}-${process.pid}.zip`)
   writeFileSync(file, zip({ 'theme-report/theme-report.json': Buffer.from(JSON.stringify({ at: new Date().toISOString(), quick: false, themes: [entry], classic: quality })),

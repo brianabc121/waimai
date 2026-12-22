@@ -26,7 +26,8 @@ export interface SwapLine {
   meet_lat: number | null; meet_lng: number | null; meet_note: string
   from_lat?: number | null; from_lng?: number | null; from_at?: string | null
   eta_meet: string | null; eta_drop: string | null; late_minutes: number
-  float_with: boolean; float: number; from_store: boolean; check_on: boolean; told_customer: boolean
+  // currency: the order's, the money float is in (review 21f1e0c F03-5)
+  float_with: boolean; float: number; currency?: string; from_store: boolean; check_on: boolean; told_customer: boolean
   arranged_by?: string; arranged_at: string; taken_at: string | null; taken_m?: number; ended_at: string | null
   end_note?: string; lost_at?: string | null; kind: string
   // made again at the store (§4.9): what the rider does with the portion they carry, the waste it is on
@@ -263,6 +264,7 @@ extend({
   'jj.l.why.bag': ['袋子没拿到', 'bag not taken'],
   'jj.l.why.nobody': ['找不到人', 'couldn’t find them'],
   'jj.l.why.desk': ['店里撤回', 'called off by the store'],
+  'jj.l.why.left': ['这单不用换骑手了', 'no change of rider needed any more'],
 })
 
 export const kindText = (k: string) => t('jj.kind.' + (k || 'other'))

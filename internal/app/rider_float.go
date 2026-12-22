@@ -81,23 +81,23 @@ func errChangeOver(max int64) error {
 // nil, worked out. An order with nothing to take in cash (paid, a delivery
 // platform's) gets none; a rider who holds this order's change already (it
 // came back to them undelivered and goes out with them again) keeps it.
-func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, typed, due *int64, actor Actor) error {
+func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, typed, due *int64, actor Actor) (bool, error) {
 	var held bool
 	var orderType string
 	var tender *int64
 	if err := tx.QueryRow(ctx, `SELECT order_type, cash_tender,
 			EXISTS (SELECT 1 FROM rider_floats WHERE order_id = $1 AND rider_id = $2 AND status = 'out')
 		FROM orders WHERE id = $1`, o.ID, riderID).Scan(&orderType, &tender, &held); err != nil {
-		return err
+		return false, err
 	}
 	if held {
-		return nil
+		return false, nil
 	}
 	now := int64(0)
 	if orderType != TypePlatform {
 		var err error
 		if now, err = cashDoorDue(ctx, tx, o.ID); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if typed != nil && (due == nil || *due != now) {
@@ -105,35 +105,35 @@ func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64,
 		if due != nil {
 			expected = *due
 		}
-		return errAmountChanged(expected, now)
+		return false, errAmountChanged(expected, now)
 	}
 	if now == 0 {
 		if typed != nil && *typed > 0 {
-			return ErrValidation("an order with nothing to take at the door gets no change")
+			return false, ErrValidation("an order with nothing to take at the door gets no change")
 		}
-		return nil
+		return false, nil
 	}
 	big, err := branchBigNotes(ctx, tx, o.BranchID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	amount, guess := pricing.ChangeFor(now, tender, big)
 	if typed != nil {
 		if max := changeCap(tender, big); *typed > max {
-			return errChangeOver(max)
+			return false, errChangeOver(max)
 		}
 		amount, guess = *typed, false
 	}
 	if amount == 0 {
-		return nil
+		return false, nil
 	}
 	var id int64
 	if err := tx.QueryRow(ctx, `INSERT INTO rider_floats (branch_id, rider_id, order_id, currency, amount, given_by)
 		SELECT branch_id, $2, id, currency, $3, NULLIF($4, 0) FROM orders WHERE id = $1 RETURNING id`,
 		o.ID, riderID, amount, actor.ID).Scan(&id); err != nil {
-		return err
+		return false, err
 	}
-	return audit(ctx, tx, o.BranchID, o.ID, actor, "cash.float_out",
+	return true, audit(ctx, tx, o.BranchID, o.ID, actor, "cash.float_out",
 		map[string]any{"rider_id": riderID, "float_id": id, "amount": amount, "due": now, "typed": typed != nil, "guess": guess})
 }
 
@@ -182,11 +182,20 @@ func boardChange(ctx context.Context, q Querier, branchID int64, orders []*Order
 	for _, o := range orders {
 		due := boardDue(o)
 		c := BoardChange{Max: changeCap(o.CashTender, big)}
-		if d := o.Delivery; d != nil && d.Change > 0 && slices.Contains([]string{"assigned", "picked_up", "arrived"}, d.Status) {
+		d := o.Delivery
+		switch {
+		case d != nil && d.Change > 0 && slices.Contains([]string{"assigned", "picked_up", "arrived"}, d.Status):
 			c.Change, c.Given = d.Change, true
-		} else if due > 0 {
+		case d != nil && (d.Status == "picked_up" || d.Status == "arrived"):
+			// on the road with none written down: they were given none,
+			// and none is worked out for them to bring back (PS8, PS10;
+			// review 21f1e0c B34+B35-2)
+			if due == 0 {
+				continue
+			}
+		case due > 0:
 			c.Change, c.Guess = pricing.ChangeFor(due, o.CashTender, big)
-		} else {
+		default:
 			continue
 		}
 		c.Back = due + c.Change
@@ -290,6 +299,18 @@ type FloatBack struct {
 // in order by order. The change of the orders they still carry stays with
 // them (floatsBackSQL).
 func (a *App) ReturnFloat(ctx context.Context, branchID, riderID int64, idemKey string, returned int64, actor Actor) (*FloatBack, error) {
+	return a.ReturnFloatSeen(ctx, branchID, riderID, idemKey, returned, nil, actor)
+}
+
+// ReturnFloatSeen is ReturnFloat held to what the cash page showed: seen is
+// the change the page said the rider was to hand in. The page asks "short by
+// X, in the rider's name?" against its own list, and the server shares
+// returned over what is to come back at this moment (LQ9); a delivery
+// finished in between made the two differ, and the page's own amount, typed
+// as shown, left the new order's change short in the rider's name with
+// nobody asked (review 21f1e0c F03-7). Another amount now is FLOAT_CHANGED
+// and nothing is written: the page reads again and asks.
+func (a *App) ReturnFloatSeen(ctx context.Context, branchID, riderID int64, idemKey string, returned int64, seen *int64, actor Actor) (*FloatBack, error) {
 	if returned < 0 {
 		return nil, ErrValidation("returned must not be negative")
 	}
@@ -305,6 +326,10 @@ func (a *App) ReturnFloat(ctx context.Context, branchID, riderID int64, idemKey 
 		}
 		if b.Count == 0 {
 			return Err(http.StatusConflict, "NOTHING_HELD", "the rider holds no change to hand in")
+		}
+		if seen != nil && *seen != b.Float {
+			return ErrD(http.StatusConflict, "FLOAT_CHANGED", "the change to hand in is not what the page showed, look again",
+				map[string]any{"float": b.Float, "seen": *seen})
 		}
 		*out = *b
 		if err := notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{riderID}}); err != nil {

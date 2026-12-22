@@ -1807,7 +1807,31 @@ func (s *Server) failCloseQuote(c *gin.Context) {
 	if !ok {
 		return
 	}
-	q, err := s.App.FailCloseQuote(c, currentUser(c), id)
+	// what the staff picked so far (?fault=customer&kept=20000&back=12:1,13:2,
+	// a line's id and how many of it go back): the answer carries the plan of
+	// that close, so the dialog shows the server's numbers and works out none
+	pick := app.CloseFailInput{Fault: c.Query("fault")}
+	if v := c.Query("kept"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			fail(c, app.ErrValidation("kept is an amount in the smallest unit"))
+			return
+		}
+		pick.Kept = n
+	}
+	if v := c.Query("back"); v != "" {
+		for _, part := range strings.Split(v, ",") {
+			line, n, found := strings.Cut(part, ":")
+			lid, err1 := strconv.ParseInt(line, 10, 64)
+			k, err2 := strconv.Atoi(n)
+			if !found || err1 != nil || err2 != nil {
+				fail(c, app.ErrValidation("back is line:portions, line:portions"))
+				return
+			}
+			pick.Back = append(pick.Back, app.FailBackLine{ItemID: lid, PutBack: k})
+		}
+	}
+	q, err := s.App.FailCloseQuoteFor(c, currentUser(c), id, pick)
 	if err != nil {
 		fail(c, err)
 		return

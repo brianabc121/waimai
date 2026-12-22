@@ -18596,5 +18596,7 @@
  "rcp.not_watched":"Vidéo pas encore regardée",
  "rcp.to_reacts":"Voir les nouvelles réactions",
  "ix.v_unheard":"Pas encore écouté par l’autre",
- "nw.expired":"Cette brève date du {date} et n’est peut-être plus à jour"
+ "nw.expired":"Cette brève date du {date} et n’est peut-être plus à jour",
+ "rf.c.changed":"La monnaie que {name} doit rendre a changé : c’est maintenant {s}. Vérifiez puis confirmez à nouveau",
+ "jj.l.why.left":"plus besoin de changer de livreur"
 }

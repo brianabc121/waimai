@@ -23,11 +23,14 @@ function fill(r: RepurchaseRule) {
   Object.assign(f, { enabled: r.enabled, kind: r.kind, value: toMajor(r.value), threshold: toMajor(r.threshold), valid_days: r.valid_days,
     min_order: toMajor(r.min_order), monthly_cap: r.monthly_cap ?? '' })
 }
-// the brand asked for last: an answer for the one before is dropped
+// the brand asked for last: an answer for the one before is dropped. Until
+// its rule is here there is none to switch or save: the form went on showing
+// the brand before, and the switch pressed then (or after a read that
+// failed) wrote that brand's rule over this one's (review 21f1e0c F03-6).
 let asked = 0
 watch(() => props.brand, async () => {
   const n = ++asked
-  saved.value = false
+  saved.value = false; error.value = ''; rule.value = null
   try {
     const r = await get<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase${bq()}`)
     if (n === asked) fill(r)
@@ -43,11 +46,14 @@ const unsaved = computed(() => {
     x.min_order !== r.min_order || x.monthly_cap !== (r.monthly_cap ?? null))
 })
 async function save() {
+  if (!rule.value) return
+  const n = asked
   error.value = ''; saved.value = false; busy.value = true
   try {
-    fill(await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: props.brand ?? 0, enabled: f.enabled, ...typed() }))
-    saved.value = true
-  } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+    const now = await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: props.brand ?? 0, enabled: f.enabled, ...typed() })
+    // the brand was changed meanwhile: the answer is not the rule on screen
+    if (n === asked) { fill(now); saved.value = true }
+  } catch (e) { if (n === asked) error.value = (e as Error).message } finally { busy.value = false }
 }
 // The switch turns the rule as it is saved on or off. What is being typed in
 // the form is neither saved by it nor lost: it waits for "save" (review
@@ -56,13 +62,13 @@ async function save() {
 async function toggle() {
   const r = rule.value
   if (!r) return
+  const n = asked
   error.value = ''; saved.value = false; busy.value = true
   try {
     const now = await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: props.brand ?? 0, enabled: !r.enabled,
       kind: r.kind, value: r.value, threshold: r.threshold, valid_days: r.valid_days, min_order: r.min_order, monthly_cap: r.monthly_cap ?? null })
-    rule.value = now; f.enabled = now.enabled
-    saved.value = true
-  } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+    if (n === asked) { rule.value = now; f.enabled = now.enabled; saved.value = true }
+  } catch (e) { if (n === asked) error.value = (e as Error).message } finally { busy.value = false }
 }
 const cur = computed(() => rule.value?.currency ?? 'PHP')
 const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold) }))
@@ -113,6 +119,8 @@ const rate = computed(() => rule.value?.stats.issued ? Math.round(rule.value.sta
     </div>
     <ClaimBatches class="wide" :currency="cur" :brand="props.brand ?? 0" />
   </div>
+  <!-- the rule could not be read: nothing to switch or save, and why -->
+  <div v-else-if="error" class="banner bad" data-testid="repurchase-error">{{ error }}</div>
 </template>
 
 <style scoped>

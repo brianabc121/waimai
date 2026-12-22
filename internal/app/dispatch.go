@@ -210,7 +210,24 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 	case err != nil:
 		return false, err
 	case prev == riderID:
-		return false, nil
+		// theirs already: nothing but the change they were not given for
+		// it yet (typed 0 the first time, or nothing was to take at the
+		// door then and an add-on made it so). The desk shows that change
+		// as not given and asks for it out of the drawer, so it is written
+		// down (PS8, LQ8; review 21f1e0c B34+B35-1): only what the desk
+		// typed, a tap again without it gives none. The rider is not told
+		// again.
+		if change == nil || *change <= 0 {
+			return false, nil
+		}
+		given, err := giveChangeTx(ctx, tx, o, riderID, change, due, actor)
+		if err != nil || !given {
+			return false, err
+		}
+		if err := bump(ctx, tx, o.ID); err != nil {
+			return false, err
+		}
+		return false, notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 	default:
 		riders = append(riders, prev)
 		// the new rider checks the ticket again (docs/HANDOFF_CHECK_DESIGN.md §5.6)
@@ -223,7 +240,7 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 			return false, err
 		}
 	}
-	if err := giveChangeTx(ctx, tx, o, riderID, change, due, actor); err != nil {
+	if _, err := giveChangeTx(ctx, tx, o, riderID, change, due, actor); err != nil {
 		return false, err
 	}
 	if err := bump(ctx, tx, o.ID); err != nil {

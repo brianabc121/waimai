@@ -686,6 +686,25 @@ func TestStationsAndFailedDeliveryOverHTTP(t *testing.T) {
 	}
 	cashier.want(422, "VALIDATION", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"code": "address", "expect_paid": 0,
 		"back": []any{map[string]any{"order_item_id": line["order_item_id"], "put_back": 1}}})
+	// the plan of the close the staff are about to make (review 21f1e0c
+	// F17-16: the dialog shows the server's numbers): nothing was paid, so
+	// nothing can be kept; what the close would refuse the plan refuses too
+	plan, _ := q["plan"].(map[string]any)
+	if plan["fault"] != "customer" || plan["kept_ok"] != true || plan["back"] != float64(0) || plan["wastes"] != false || q["keep_fee"] != float64(0) {
+		t.Fatalf("the close dialog's plan: %v", q)
+	}
+	q = cashier.want(200, "", "GET", "/merchant/orders/"+oid+"/close-failed?fault=store&kept=0", nil)
+	if plan, _ = q["plan"].(map[string]any); plan["fault"] != "store" || plan["kept_ok"] != true {
+		t.Fatalf("the plan on the store's side: %v", plan)
+	}
+	q = cashier.want(200, "", "GET", "/merchant/orders/"+oid+"/close-failed?fault=customer&kept=100", nil)
+	if plan, _ = q["plan"].(map[string]any); plan["kept_ok"] != false || plan["kept"] != float64(100) {
+		t.Fatalf("the plan keeping what was not paid: %v", plan)
+	}
+	cashier.want(422, "VALIDATION", "GET", fmt.Sprintf("/merchant/orders/%s/close-failed?back=%v:1", oid, line["order_item_id"]), nil)
+	cashier.want(422, "VALIDATION", "GET", "/merchant/orders/"+oid+"/close-failed?back=x", nil)
+	cashier.want(422, "VALIDATION", "GET", "/merchant/orders/"+oid+"/close-failed?kept=1.5", nil)
+	cashier.want(422, "VALIDATION", "GET", "/merchant/orders/"+oid+"/close-failed?fault=nobody", nil)
 	owner2.want(404, "NOT_FOUND", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
 	kitchen.want(403, "FORBIDDEN", "GET", "/merchant/orders/"+oid+"/close-failed", nil)
 	cashier.want(422, "KEPT_OVER", "POST", "/merchant/orders/"+oid+"/close-failed", map[string]any{"code": "address", "kept": 100})

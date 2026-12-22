@@ -20,7 +20,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.1.0'
+export const SDK_VERSION = '1.1.1'
 
 // ---- reading the store ----
 
@@ -166,7 +166,9 @@ export function useDeals() {
   const ok = (it: Item) => sh.orderable(it)
   // at a table, what an item comes with there
   const gift = (id: number) => giftsOf(sh.table ? sh.store.value.dine_item_gifts : sh.store.value.item_gifts, sh.items.value, id, ok).map(g => g.text)
-  const limit = (id: number) => limitTexts((sh.store.value.item_limits ?? []).find(x => x.item_id === id), platformT)
+  // at a table the limits are the table's too: the ones of delivery and pickup say nothing of what a bill may
+  // hold (review 21f1e0c F15-3: the card said "2 an order" and the round of 3 was refused by a limit never shown)
+  const limit = (id: number) => limitTexts(((sh.table ? sh.store.value.dine_item_limits : sh.store.value.item_limits) ?? []).find(x => x.item_id === id), platformT)
   // every tag of an item: its dish promotion, what comes with it, its limits
   const tags = (id: number) => [itemDeal(id)?.label ?? '', ...gift(id), ...limit(id)].filter(Boolean)
   return reactive({ all, orderDeals, itemDeal, gift, limit, tags })

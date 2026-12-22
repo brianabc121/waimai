@@ -1,7 +1,7 @@
 // Run with: node --test tests/retry.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { latest, stableKey } from '../src/retry.ts'
+import { latest, refused, stableKey } from '../src/retry.ts'
 
 function memory() {
   const m = new Map()
@@ -77,4 +77,22 @@ test('signing out only counts when the server knows', async () => {
   assert.equal(await signOut(() => Promise.reject(err(401, 'UNAUTHENTICATED'))), true) // already expired
   assert.equal(await signOut(() => Promise.reject(err(0, 'NETWORK'))), false) // no network
   assert.equal(await signOut(() => Promise.reject(err(500, 'INTERNAL'))), false) // database error
+})
+
+test('a key is spent when the server turned the request down, kept when its answer was lost', () => {
+  // review 21f1e0c F14-2: every failure threw the key away, so the second try of a hand-in whose first answer was
+  // lost went out as a new request and was told "nothing held" of money the first try had taken
+  const k = stableKey()
+  const body = { rider: 7, returned: 39900 }
+  const first = k.for(body)
+  // the answer never came (no status), or the server broke after it may have written
+  for (const e of [new TypeError('Failed to fetch'), { status: 500 }, { status: 502 }, { status: 504 }, { status: 408 }, null, undefined, 'x']) {
+    assert.equal(refused(e), false)
+    if (refused(e)) k.done()
+    assert.equal(k.for(body), first)
+  }
+  // turned down: nothing was written, the next try is a new request
+  for (const status of [400, 403, 404, 409, 422, 429]) assert.equal(refused({ status }), true, String(status))
+  if (refused({ status: 409 })) k.done()
+  assert.notEqual(k.for(body), first)
 })

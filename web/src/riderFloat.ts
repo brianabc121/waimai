@@ -43,6 +43,7 @@ extend({
   'rf.c.waive': ['不追了', 'Let it go'],
   'rf.c.waive_q': ['为什么不追了？', 'Why let it go?'],
   'rf.c.back_done': ['{name} 交回零钱 {s}', '{name} handed {s} of float back'],
+  'rf.c.changed': ['{name}该交回的零钱变了，现在是 {s}。请看一下再确认', 'The change {name} is to hand in is now {s}. Check it and confirm again'],
   'rf.c.over': ['交回的比零钱多：多的是收的钱，请在上面一单一单核款', 'More than the float came back: the rest is takings, check it order by order above'],
   // the reconciliation and the shift report
   'rf.r.out': ['给骑手零钱', 'Float given to riders'],

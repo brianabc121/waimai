@@ -18598,5 +18598,7 @@
 "rcp.not_watched":"對方還沒看影片",
 "rcp.to_reacts":"看新回應",
 "ix.v_unheard":"對方還沒聽",
-"nw.expired":"這是 {date} 的快訊，可能已經過時"
+"nw.expired":"這是 {date} 的快訊，可能已經過時",
+"rf.c.changed":"{name}該交回的零錢變了，現在是 {s}。請看一下再確認",
+"jj.l.why.left":"這單不用換騎手了"
 }

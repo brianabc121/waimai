@@ -80,3 +80,23 @@ test('one box of sides on a computer', () => {
   assert.equal(splitSides('40×30'), null)
   assert.equal(splitSides('40×30×25×2'), null)
 })
+
+test('only a weight given: a line by volume has no estimate, and is not the cheapest', () => {
+  // review 21f1e0c F08+F09a+F09b-4: 20 kg and no size. The server prices the box as 1 cm a side: air 1,500.00, and
+  // bulky its least, 0.1 m³ = 900.00, which read "about ₱900, cheapest" for a parcel of a size nobody knows
+  const quotes = [{ line_id: 1, charge_g: 20000, total: 150000 }, { line_id: 2, charge_g: 20000, total: 190000 },
+    { line_id: 3, charge_g: 0, cc: 100000, box_cc: 1, total: 90000 }]
+  const [a, s, b] = pickRows([air, sea, bulky], 5000, quotes, false)
+  assert.equal(b.total, null); assert.ok(b.byVolume && !b.cheapest && !b.fastest && !b.tooBig)
+  assert.deepEqual(b.from, { cc: 100000, total: 90000 })
+  assert.equal(b.cc, undefined)
+  // the lines by weight are compared among themselves
+  assert.equal(a.total, 150000); assert.ok(a.cheapest && a.fastest)
+  assert.equal(s.total, 190000); assert.ok(!s.cheapest)
+  // with the three sides the same answer is an estimate, as before
+  const sized = pickRows([air, sea, bulky], 5000, quotes, true)
+  assert.equal(sized[2].total, 90000); assert.ok(sized[2].cheapest)
+  // a box no line takes stays "too big" with or without a size
+  const big = pickRows([bulky], 5000, [{ line_id: 3, charge_g: 0, cc: 100000, total: 0, too_big: true }], false)
+  assert.ok(big[0].tooBig); assert.equal(big[0].total, null)
+})

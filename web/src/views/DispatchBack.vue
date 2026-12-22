@@ -11,7 +11,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
-import { stableKey } from '../retry'
+import { refused, stableKey } from '../retry'
 import { can } from '../session'
 import { channelName } from '../checkout'
 import { seqText } from '../seq'
@@ -94,6 +94,14 @@ const done = ref(false)
 const sent = ref(0)
 
 const key = stableKey()
+// While the request is on its way the sheet stays: its answer says which
+// orders were skipped and whether the money was taken, and a sheet closed
+// would show none of it (review 21f1e0c F14-7).
+function shut() {
+  if (busy.value) return
+  if (done.value) emit('done', '')
+  else emit('close')
+}
 async function go() {
   if (!ready.value || busy.value || (keeps.value && badCounted.value)) return
   const body: Record<string, unknown> = {
@@ -124,7 +132,7 @@ async function go() {
       done.value = true
     }
   } catch (e) {
-    if (e instanceof ApiError) key.done()
+    if (refused(e)) key.done()
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
     if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') {
       error.value = t('dsp.bk.changed', { no: String(d?.public_no ?? '') })
@@ -135,7 +143,7 @@ async function go() {
 </script>
 
 <template>
-  <div class="d-mask" @click.self="done ? emit('done', '') : emit('close')">
+  <div class="d-mask" @click.self="shut">
     <div class="d-dlg fin" data-testid="dp-back-sheet">
       <h3>{{ t('dsp.fin.title', { name, n: done ? sent : rows.length }) }}</h3>
       <div v-if="error" class="banner bad" data-testid="dp-back-error">{{ error }}</div>
@@ -191,7 +199,7 @@ async function go() {
           <input v-model="counted" class="input" inputmode="decimal" :class="{ bad: badCounted }" data-testid="dp-back-counted"
             @input="typed = true" @keydown.enter="go"></label>
         <p v-else class="muted small" data-testid="dp-back-no-perm">{{ t('dsp.fin.no_perm', { s: money(owed, currency) }) }}</p>
-        <div class="row"><span class="sp"></span><button type="button" class="btn" data-testid="dp-back-close" @click="emit('close')">{{ t('dsp.cancel') }}</button>
+        <div class="row"><span class="sp"></span><button type="button" class="btn" :disabled="busy" data-testid="dp-back-close" @click="shut">{{ t('dsp.cancel') }}</button>
           <button type="button" class="btn primary" :disabled="!ready || busy || (keeps && badCounted)" data-testid="dp-back-go" @click="go">
             {{ keeps ? t('dsp.fin.go') : t('dsp.fin.go_orders', { n: rows.length }) }}</button></div>
       </template>

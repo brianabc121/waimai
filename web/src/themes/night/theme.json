@@ -1,7 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "key": "night",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sdk": "^1.1",
   "name": {
     "zh": "夜宵",

@@ -23,6 +23,18 @@ export function within(daily: { from: string; to: string }, now: number): { insi
   return { inside, left: ((inside ? to : from) - now + DAY) % DAY }
 }
 
+// running is how long an offer still runs now, in seconds: inside its hours
+// of the day and live (started, not ended, uses left), to the end of today's
+// hours or to its own last moment (endsIn seconds from now; null: it has
+// none), whichever comes first. null: it is not running, nothing to count
+// down (review 21f1e0c F15-8: the hours alone counted down an offer that
+// was over, or past its end).
+export function running(daily: { from: string; to: string }, now: number, live: boolean, endsIn: number | null): number | null {
+  const w = within(daily, now)
+  if (!w.inside || !live || (endsIn !== null && endsIn <= 0)) return null
+  return endsIn === null ? w.left : Math.min(w.left, Math.floor(endsIn))
+}
+
 // 2:41:56, or 41:56 under an hour
 export function clock(left: number): string {
   const h = Math.floor(left / 3600), m = Math.floor(left / 60) % 60, s = left % 60

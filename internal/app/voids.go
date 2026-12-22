@@ -380,7 +380,7 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		if err := moneyEvent(ctx, tx, "void", itemID, actor); err != nil {
 			return nil, err
 		}
-		if after, err = repriceTable(ctx, tx, b, o.ID, in.ReasonKind == "store"); err != nil {
+		if after, err = repriceTable(ctx, tx, b, o.ID, in.ReasonKind == "store", false); err != nil {
 			return nil, err
 		}
 	default:

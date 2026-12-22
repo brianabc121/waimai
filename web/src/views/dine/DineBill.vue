@@ -108,10 +108,16 @@ function approved(token: string, name: string) {
   approving.value = false; approval.value = token
   notice.value = t('ck.approved', { name }); adjOpen.value = true
 }
+// repricing: the discount chosen is being asked again for the bill as it is
+// now (repreview below); previewNo tells the last asking from one overtaken
+const repricing = ref(false)
+let previewNo = 0
 const previewAdj = (a: Adjust) => post<Totals>(`/merchant/orders/${o.value.id}/adjust-preview`, a)
 function setAdjust(a: Adjust | null, tot: Totals | null) {
   adjOpen.value = false
   adjust.value = a; adjTotals.value = a ? tot : null
+  // chosen anew: an answer still on its way for the one before is not this one's
+  previewNo++; repricing.value = false
 }
 const tot = computed(() => adjTotals.value ?? o.value.totals)
 const adjLabel = computed(() => {
@@ -124,7 +130,7 @@ const adjLabel = computed(() => {
   return parts.join(' · ') + (a.reason ? ` · ${a.reason}` : '')
 })
 
-function resetPay(manifest = o.value.manifest_version) { pay.digits = ''; pay.manifest = manifest; adjust.value = null; adjTotals.value = null }
+function resetPay(manifest = o.value.manifest_version) { pay.digits = ''; pay.manifest = manifest; adjust.value = null; adjTotals.value = null; previewNo++; repricing.value = false }
 resetPay()
 // The bill changed under the cashier (another device): what was typed is
 // for the old bill. The cashier's own change (a void, the balance paid) is
@@ -133,9 +139,29 @@ let ownManifest = 0
 function own(b: Bill | Order) { ownManifest = 'order' in b ? b.order.manifest_version : b.manifest_version }
 watch(() => o.value.manifest_version, v => {
   if (!pay.manifest || v === pay.manifest) return
-  if (v === ownManifest) { pay.manifest = v; return }
+  if (v === ownManifest) { pay.manifest = v; void repreview(); return }
   resetPay(); error.value = t('bill_changed')
 })
+// The discount chosen was worked out by the server for the bill as it was:
+// after the cashier's own change (a void) it is asked again for the bill as
+// it is, and until the answer comes nothing is shown to collect and nothing
+// can be closed. The panel went on saying 900.00 of a bill that had become
+// 720.00, and the close was refused with all that was typed thrown away
+// (review 21f1e0c F02-7). What was typed is kept.
+async function repreview() {
+  const a = adjust.value
+  if (!a) return
+  const n = ++previewNo
+  repricing.value = true
+  try {
+    const x = await previewAdj(a)
+    if (n === previewNo && adjust.value === a) adjTotals.value = x
+  } catch {
+    // the discount does not fit the bill any more: taken off, and said so
+    if (n === previewNo && adjust.value === a) { resetPay(); error.value = t('bill_changed') }
+  }
+  if (n === previewNo) repricing.value = false
+}
 // amounts are typed in major units; the bill is in minor units
 // what is still collected: the bill less what the customer's store balance paid (docs/REFUND_BALANCE_DESIGN.md §5)
 const total = computed(() => tot.value.total)
@@ -156,7 +182,7 @@ const cashOff = computed(() => cashLike.value ? payCashOff(due.value, payOpts.va
 const cashDue = computed(() => due.value - cashOff.value)
 const received = computed(() => pay.digits ? toMinor(pay.digits) : cashDue.value)
 const change = computed(() => received.value - cashDue.value)
-const canClose = computed(() => !cooking.value && change.value >= 0 && !pay.busy && (choice.value.type !== 'online' || !!choice.value.channel_id))
+const canClose = computed(() => !cooking.value && !repricing.value && change.value >= 0 && !pay.busy && (choice.value.type !== 'online' || !!choice.value.channel_id))
 // the quick amounts: the notes of the store's country just above the bill
 // (docs/CASH_CHANGE_DESIGN.md §5.1), in whole units of money
 const rule = ref<CashRule | null>(null)
@@ -232,14 +258,14 @@ const done = ref(false)
           </template>
         </template>
         <div v-if="!rounds.length" class="dd-empty">{{ t('dd.not_ordered') }}</div>
-        <div v-if="phone && bill.status === 'open'" class="dd-pfoot"><span>{{ t('dd.due') }} <b>{{ m(due) }}</b></span>
+        <div v-if="phone && bill.status === 'open'" class="dd-pfoot"><span>{{ t('dd.due') }} <b>{{ repricing ? '…' : m(due) }}</b></span>
           <button class="dd-big gold" data-testid="dd-pay" @click="paying = true">{{ t('dd.pay') }}</button></div>
       </section>
 
       <section v-if="paying && bill.status === 'open'" class="dd-pay" data-testid="dd-pay-panel">
         <div class="ph"><div class="dd-lbl">{{ t('dd.pay_title') }}</div><button v-if="phone" class="lnk" @click="paying = false">✕</button></div>
         <TableBalance v-if="can('order.handle', 'table.use', 'order.manual')" ref="balBox" :order="o" :session-id="bill.session_id" :currency="currency"
-          :due="due" @spend="spendFrom" />
+          :due="repricing ? 0 : due" @spend="spendFrom" />
         <div class="kv"><span>{{ t('dd.items_n', { n: live.reduce((s, i) => s + i.qty, 0) }) }}</span><span>{{ m(o.totals.subtotal) }}</span></div>
         <div v-if="o.totals.discount" class="kv promo" data-testid="dd-promo"><span>{{ t('ck.tab_dine') }} · {{ pick(o.totals.promotion_name, o.totals.promotion_name_en) }}</span><span>−{{ m(o.totals.discount) }}</span></div>
         <div v-if="o.totals.service_charge" class="kv"><span>{{ t('dd.service') }}</span><span>{{ m(o.totals.service_charge) }}</span></div>
@@ -249,9 +275,10 @@ const done = ref(false)
         <div v-if="notice" class="muted small" data-testid="dd-approved">{{ notice }}</div>
         <div v-if="o.credit_paid" class="kv promo" data-testid="dd-credit"><span>{{ t('co.credit_line') }}</span><span>−{{ m(o.credit_paid) }}</span></div>
         <!-- the balance again while there is more to pay: one table, rounds after rounds (docs/BALANCE_FIRST_DESIGN.md Q5) -->
-        <button v-if="(!o.credit_paid || due > 0) && can('order.handle', 'table.use', 'order.manual')" class="kv adj" data-testid="dd-use-credit" @click="spending = true">
+        <button v-if="(!o.credit_paid || due > 0) && can('order.handle', 'table.use', 'order.manual')" class="kv adj" :disabled="repricing" data-testid="dd-use-credit" @click="spending = true">
           <span>{{ o.credit_paid ? t('bf.d.more', { s: m(due) }) : t('sc.s.btn') }}</span><span class="rtl-flip">›</span></button>
-        <div class="due"><span>{{ t('dd.due') }}</span><b data-testid="dd-due"><s v-if="adjTotals && adjTotals.total !== o.totals.total" class="was">{{ m(o.totals.total) }}</s>{{ m(due) }}</b></div>
+        <div class="due" :aria-busy="repricing"><span>{{ t('dd.due') }}</span><b v-if="repricing" data-testid="dd-due-wait">…</b>
+          <b v-else data-testid="dd-due"><s v-if="adjTotals && adjTotals.total !== o.totals.total" class="was">{{ m(o.totals.total) }}</s>{{ m(due) }}</b></div>
         <PayPicker v-model="choice" :options="payOpts" class="methods" />
         <template v-if="cashLike">
           <div v-if="cashOff" class="kv cash-off" data-testid="dd-cash-off"><span>{{ cashOffLine(cashOff, currency) }}</span><b data-testid="dd-cash-due">{{ m(cashDue) }}</b></div>

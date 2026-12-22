@@ -250,6 +250,13 @@ func TestPricingSampleS74_StaffDeliveryDiscountBreakdown(t *testing.T) {
 			t.Fatalf("delivery discount %d, totals %+v, want delivery discount %d, discount %d and total %d",
 				q.DeliveryDiscount, q.Totals, deliveryOff, discount, total)
 		}
+		// the two parts as the desk's summary shows them, and all of it to
+		// collect (review 21f1e0c F02-16: the page shows these and works out none)
+		if d := q.Desk; d == nil || d.FeeDue != 4900-deliveryOff || d.OtherDiscount != discount-deliveryOff || d.Collect != total ||
+			d.CashCollect != total || d.CreditPays != 0 {
+			t.Fatalf("the desk's numbers %+v; hand-worked fee %d, other discount %d, %d to collect", d, 4900-deliveryOff,
+				discount-deliveryOff, total)
+		}
 	}
 	checkQuote(0, 0, 39700)
 	s.promo(t, app.PromotionInput{Name: "Free delivery over 300", Kind: "free_delivery", Threshold: 30000, AppliesDelivery: true})

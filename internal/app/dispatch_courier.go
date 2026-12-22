@@ -443,35 +443,70 @@ func (a *App) CourierFail(ctx context.Context, orderID int64, in CourierFailInpu
 // as it leaves with it (PS5, §26, brian 2026-12-21): what was due at the
 // door, in cash rounded to the smallest unit now it is taken (LQ5), as at
 // the counter: no rider holds it, no cash_collections, the drawer's on the
-// day it is paid. prepaid is what was paid in advance of an order dishes were
-// added to: the rest is its difference in cash (P1). It returns the cash;
-// the caller marks the order paid. Paid another way after all (the courier
-// sent it by GCash), the order page corrects it (SetOrderPayment).
+// day it is paid. prepaid is what came in for the order before (paid in
+// advance and dishes added after; or what this courier handed over as it
+// left, when more came to be due on the way). What came in is written down
+// with every order (amount_received), cash on delivery too: more to pay
+// later (an address typed at a fee on the way, GZ9) makes the order unpaid
+// again for the difference only (prepaidDue), and the courier hands that
+// over when it is delivered (PS6; review 21f1e0c B34+B35-7: an order with
+// nothing written down stayed paid and the difference was never taken).
+// The cash of an order paid another way in advance adds up in topup_cash
+// (P1): the difference at the hand-over and the one on the way. It returns
+// the cash; the caller marks the order paid. Paid another way after all
+// (the courier sent it by GCash), the order page corrects it
+// (SetOrderPayment).
 func courierPays(ctx context.Context, tx pgx.Tx, orderID, due, prepaid int64, actor Actor) (int64, error) {
 	if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, orderID); err != nil {
+		return 0, err
+	}
+	// what of prepaid was paid in advance another way: not what this
+	// courier handed over before
+	handed, err := courierHanded(ctx, tx, orderID)
+	if err != nil {
 		return 0, err
 	}
 	cash, err := takeCash(ctx, tx, orderID, due, actor)
 	if err != nil {
 		return 0, err
 	}
-	if prepaid > 0 {
-		if _, err := tx.Exec(ctx, `UPDATE orders SET topup_cash=$2, amount_received=total - credit_paid WHERE id=$1`,
-			orderID, cash); err != nil {
-			return 0, err
-		}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET topup_cash = topup_cash + CASE WHEN $3 OR pay_type <> 'cash' THEN $2::bigint ELSE 0 END,
+		amount_received = total - credit_paid WHERE id=$1`, orderID, cash, prepaid-handed > 0); err != nil {
+		return 0, err
+	}
+	// on the way already (the difference at the door): the courier's job
+	// says all it handed over
+	if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET cash = cash + $2, paid_in = true WHERE order_id=$1 AND status='active'`,
+		orderID, cash); err != nil {
+		return 0, err
 	}
 	return cash, nil
+}
+
+// courierHanded is the cash the courier on the way with the order handed
+// the store as it left (courier_jobs.cash); 0 none, or no courier.
+func courierHanded(ctx context.Context, tx pgx.Tx, orderID int64) (int64, error) {
+	var cash int64
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT cash FROM courier_jobs WHERE order_id=$1 AND status='active' AND paid_in), 0)`,
+		orderID).Scan(&cash)
+	return cash, err
 }
 
 // courierPaysBack gives the courier back what it handed over (courierPays):
 // the courier is called off and the order waits at the counter again, unpaid,
 // what it came to before its cash was rounded (undoCash); an order paid in
 // advance keeps what came in advance and the way it was paid, the
-// difference in cash gone; any other order has no way of paying again.
+// difference in cash gone; any other order has no way of paying again and
+// nothing received. Called while the courier's job is still active: what
+// came in advance is what was received less what the courier handed over.
 func courierPaysBack(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
+	handed, err := courierHanded(ctx, tx, orderID)
+	if err != nil {
+		return err
+	}
 	var prepaid *int64
-	if err := tx.QueryRow(ctx, `SELECT NULLIF(amount_received - topup_cash, 0) FROM orders WHERE id=$1`, orderID).Scan(&prepaid); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT NULLIF(GREATEST(0, amount_received - $2), 0) FROM orders WHERE id=$1`, orderID, handed).
+		Scan(&prepaid); err != nil {
 		return err
 	}
 	if err := undoCash(ctx, tx, orderID, actor); err != nil {
@@ -482,8 +517,8 @@ func courierPaysBack(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor)
 			version=version+1, updated_at=now() WHERE id=$1`, orderID, *prepaid)
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE orders SET payment_status='unpaid', pay_type='', pay_channel_id=NULL, pay_method='',
-		version=version+1, updated_at=now() WHERE id=$1`, orderID)
+	_, err = tx.Exec(ctx, `UPDATE orders SET payment_status='unpaid', pay_type='', pay_channel_id=NULL, pay_method='',
+		amount_received=NULL, topup_cash=0, version=version+1, updated_at=now() WHERE id=$1`, orderID)
 	return err
 }
 
