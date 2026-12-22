@@ -9,7 +9,13 @@
 // Each save names the save it read (rev): one that came after another's is
 // refused, not written over it; what was typed stays on this device until
 // it is saved. A news editor's menu folds into a drawer here (compactNav).
+// The third batch (§9–§12): one editor writes at a time, another reads and
+// may take over; the notes; the reviewer's tab; a published story saves
+// itself to its 修改稿, out at "更新…"; the versions compared and brought
+// back; a preview link; on a phone, a brief in six fields and a bar for the
+// reviewer.
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, watch, type Directive } from 'vue'
+import { session } from '../../../session'
 import { useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
 import { t } from '../../../i18n'
@@ -21,8 +27,13 @@ import {
   BODY_RUNES, bodyPicture, checksOf, copyArticle, coverFrom, CREDIT_KINDS, deleteDraft, DEK_MAX, deskArticle, deskError, deskInfo, IMPACT_MAX,
   newsLicenses, newsSources, saveArticle, SOURCE_USES, stepArticle, TITLE_MAX, titleCover, type NewsDeskArticle, type NewsDeskInfo,
   type NewsIn, type NewsLicense, type NewsSourceRow, type NewsStep, checkNews, draftNews, reportStyle, type NewsAIStyle, type NewsCheck, type NewsMark,
+  lockArticle, unlockArticle, updateArticle, discardPending, restoreVersion, previewLink, loadDeskCounts, type NewsVersion,
 } from './newsAdmin'
-import { bodyRunes, moveFacts, stillMissing, systemRows, type BodyEdit, type BodyMark } from './paperText'
+import { bodyRunes, diffStory, moveFacts, stillMissing, systemRows, type BodyEdit, type BodyMark, type StoryWords } from './paperText'
+import SideNotes from './SideNotes.vue'
+import SideReview from './SideReview.vue'
+import SideVersions from './SideVersions.vue'
+import NewsDiff from './NewsDiff.vue'
 import MarkCard from './MarkCard.vue'
 import './newsWriteStrings'
 import PaperEditor from './PaperEditor.vue'
@@ -40,7 +51,8 @@ const a = ref<NewsDeskArticle | null>(null)
 const library = ref<NewsSourceRow[]>([])
 const licenses = ref<NewsLicense[]>([])
 const view = ref<'write' | 'comments'>('write')
-const side = ref<'check' | 'settings' | 'ai' | 'versions'>('check')
+type Side = 'review' | 'check' | 'settings' | 'ai' | 'notes' | 'versions'
+const side = ref<Side>('check')
 const sideOpen = ref(false) // a drawer under 1100 wide
 const state = reactive({ error: '', uploading: false, busy: false, loaded: false })
 const paper = ref<InstanceType<typeof PaperEditor> | null>(null)
@@ -55,19 +67,24 @@ const blank = (): NewsIn => ({
 const f = reactive<NewsIn>(blank())
 const isNew = computed(() => !props.id)
 const out = computed(() => a.value?.status === 'published' || a.value?.status === 'scheduled')
-const editable = computed(() => !a.value || (a.value.may_edit && a.value.status !== 'removed'))
+// one editor writes at a time (§10.4): another's page reads
+const lock = reactive({ mine: true, by: '', at: '', lost: false })
+const editable = computed(() => !a.value || (a.value.may_edit && a.value.status !== 'removed' && lock.mine))
 
 function fill(x: NewsDeskArticle) {
+  // a published story's 修改稿 is what is written (§11.1)
+  const w = x.pending ? { ...x, ...x.pending } : x
   Object.assign(f, {
-    kind: x.kind, lang: x.lang, title: x.title, dek: x.dek, body: x.body.length ? x.body.map(b => ({ ...b, items: b.items ? [...b.items] : undefined })) : [{ t: 'p', x: '' }],
-    impact: x.impact.length ? [...x.impact] : ['', ''], cover: x.cover ? { ...x.cover } : null, section_id: x.section_id, scope: x.scope, country: x.country, plaza_id: x.plaza_id,
+    kind: x.kind, lang: x.lang, title: w.title, dek: w.dek, body: w.body.length ? w.body.map(b => ({ ...b, items: b.items ? [...b.items] : undefined })) : [{ t: 'p', x: '' }],
+    impact: w.impact.length ? [...w.impact] : ['', ''], cover: w.cover ? { ...w.cover } : null, section_id: x.section_id, scope: x.scope, country: x.country, plaza_id: x.plaza_id,
     weight: x.weight, pinned_until: x.pinned_until, sensitive: [...(x.sensitive ?? [])], comment_mode: x.comment_mode, comment_days: x.comment_days,
-    push: x.push, used_ai: x.used_ai, sources: x.sources.length ? x.sources.map(s => ({ ...s })) : [{ name: '', url: '', title: '', use: 'ref' }],
+    push: x.push, used_ai: x.used_ai, sources: w.sources.length ? w.sources.map(s => ({ ...s })) : [{ name: '', url: '', title: '', use: 'ref' }],
     checks: { ...x.checks }, refs: x.refs, publish_at: x.publish_at, correction: '', note: '',
-    topic_id: x.topic_id ?? 0, license_id: x.license_id ?? 0, link_url: x.link_url ?? '', facts: (x.facts ?? []).map(k => ({ ...k })),
-    expires_at: x.expires_at ?? null, style_skip: [...(x.style_skip ?? [])],
+    topic_id: x.topic_id ?? 0, license_id: x.license_id ?? 0, link_url: w.link_url ?? '', facts: (w.facts ?? []).map(k => ({ ...k })),
+    expires_at: x.expires_at ?? null, style_skip: [...(w.style_skip ?? [])],
   })
   a.value = x
+  if (x.editing && !x.editing.mine) Object.assign(lock, { mine: false, by: x.editing.by ?? '', at: x.editing.at ?? '' })
   chk.value = null; aiStyle.value = []
   settled()
 }
@@ -97,14 +114,15 @@ onMounted(async () => {
   try {
     const [i, lib, lics] = await Promise.all([deskInfo(), newsSources().catch(() => []), newsLicenses().catch(() => [])])
     info.value = i; library.value = lib.filter(s => s.status !== 'off'); licenses.value = lics
-    if (props.id) fill(await deskArticle(Number(props.id)))
+    if (props.id) { fill(await deskArticle(Number(props.id))); hold() }
     else startNew()
   } catch (e) { state.error = deskError(e) }
 })
-onUnmounted(() => { window.removeEventListener('beforeunload', onUnload); clearTimeout(timer); clearTimeout(keepTimer) })
+onUnmounted(() => { window.removeEventListener('beforeunload', onUnload); clearTimeout(timer); clearTimeout(keepTimer); letGo() })
 
 // another story on this same page (写新稿, a copy): nothing of the one before stays (review 5b80f72 F07b-10)
 function forget() {
+  letGo()
   a.value = null
   chk.value = null; aiStyle.value = []; card.k = -1; view.value = 'write'; side.value = 'check'; sheet.mode = null; kept.value = null
   state.error = ''; state.loaded = false
@@ -114,7 +132,57 @@ watch(() => props.id, async v => {
   if (v && a.value?.id === Number(v)) return
   forget()
   if (!v) { startNew(); return }
-  try { fill(await deskArticle(Number(v))) } catch (e) { state.error = deskError(e) }
+  try { fill(await deskArticle(Number(v))); hold() } catch (e) { state.error = deskError(e) }
+})
+
+// ---- one editor at a time (§10.4): held every 30 seconds, let go on leaving ----
+let lockTimer = 0, held = 0, lockOk = false
+function hold() {
+  clearInterval(lockTimer)
+  lockOk = false
+  if (!a.value?.may_edit || a.value.status === 'removed') return
+  held = a.value.id
+  void keepLock()
+  lockTimer = window.setInterval(() => void keepLock(), 30000)
+}
+async function keepLock(take = false) {
+  const id = a.value?.id
+  if (!id) return
+  try {
+    const e = await lockArticle(id, take)
+    if (a.value?.id !== id) return
+    if (e.mine) {
+      const was = lock.mine
+      lockOk = true
+      Object.assign(lock, { mine: true, by: '', at: '', lost: false })
+      // taken over: the newest the other saved, then what this device kept
+      if (!was) await reload()
+      return
+    }
+    if (lock.mine && lockOk && state.loaded) {
+      // another took it over: what was typed stays on this device
+      keepNow()
+      lock.lost = true
+    }
+    Object.assign(lock, { mine: false, by: e.by ?? '', at: e.at ?? '' })
+    // what they saved, to read
+    if (!dirty.value) { const x = await deskArticle(id).catch(() => null); if (x && a.value?.id === id && !lock.mine) fill(x) }
+  } catch { /* offline: the next time */ }
+}
+function letGo() {
+  clearInterval(lockTimer)
+  if (held && lock.mine) unlockArticle(held)
+  held = 0
+  Object.assign(lock, { mine: true, by: '', at: '', lost: false })
+}
+async function takeOver() {
+  state.busy = true
+  try { await keepLock(true) } finally { state.busy = false }
+}
+const lockAgo = computed(() => {
+  if (!lock.at) return ''
+  const m = Math.max(0, Math.round((Date.now() - new Date(lock.at).getTime()) / 60000))
+  return m < 1 ? t('ad.nw.d.lk.now') : t('ad.nw.d.lk.ago', { t: m < 60 ? t('ad.nw.min', { n: m }) : t('ad.nw.hours', { n: Math.floor(m / 60) }) })
 })
 
 // ---- what the story is ----
@@ -175,8 +243,9 @@ const base = ref('')
 const dirty = computed(() => state.loaded && current.value !== base.value)
 
 // ---- saving by itself (§10.3) ----
-// a draft and one waiting for review save themselves; one out waits for 更新
-const autoKind = computed(() => editable.value && (!a.value || a.value.status === 'draft' || a.value.status === 'review'))
+// a draft and one waiting for review save themselves; one out saves to its
+// 修改稿, out at 更新 (§11.1); a scheduled one waits for its button
+const autoKind = computed(() => editable.value && (!a.value || a.value.status === 'draft' || a.value.status === 'review' || a.value.status === 'published'))
 const worth = computed(() => !!a.value || (!!f.section_id && (!!f.title.trim() || !!f.dek.trim() || runes.value > 0)))
 const save = reactive({ st: 'idle' as 'idle' | 'waiting' | 'saving' | 'saved' | 'error' | 'offline' | 'conflict', at: '', why: '', theirs: '' })
 let timer = 0
@@ -211,6 +280,7 @@ async function persist(): Promise<string> {
         keepDrop('nwdesk:new')
         moving = true
         try { await router.replace(`/admin/news/${x.id}`) } finally { moving = false }
+        hold()
       }
       if (!dirty.value) keepDrop(keepKey())
       else { save.st = 'waiting'; timer = window.setTimeout(() => void persist(), 2000) }
@@ -222,6 +292,12 @@ async function persist(): Promise<string> {
         return t('ad.nw.d.conflict', { time: save.theirs })
       }
       keepNow()
+      if (e instanceof ApiError && e.code === 'NEWS_LOCKED') {
+        // another took it over meanwhile: this page reads now
+        Object.assign(lock, { mine: false, by: e.details?.by ?? '', at: e.details?.at ?? '', lost: true })
+        save.st = 'idle'
+        return t('ad.nw.d.lk.lost', { name: lock.by })
+      }
       if (e instanceof ApiError && e.status === 0) {
         save.st = 'offline'
         if (autoKind.value) timer = window.setTimeout(() => void persist(), 10000)
@@ -244,11 +320,12 @@ const savedLine = computed(() => {
   switch (save.st) {
     case 'waiting': return t('ad.nw.d.waiting')
     case 'saving': return t('ad.nw.d.saving')
-    case 'saved': return t('ad.nw.d.saved', { time: fmtTime(save.at) })
+    case 'saved': return a.value?.status === 'published' ? t('ad.nw.d.saved_pending', { time: fmtTime(save.at) }) : t('ad.nw.d.saved', { time: fmtTime(save.at) })
     case 'error': return t('ad.nw.d.save_err', { why: save.why })
     case 'offline': return t('ad.nw.d.offline')
     case 'conflict': return t('ad.nw.d.conflict_short')
   }
+  if (a.value?.status === 'published') return a.value.pending ? t('ad.nw.d.saved_pending', { time: fmtTime(a.value.pending_at ?? a.value.updated_at) }) : t('ad.nw.d.out_same')
   return a.value ? t('ad.nw.d.saved', { time: fmtTime(a.value.updated_at) }) : worth.value ? '' : t('ad.nw.d.not_yet')
 })
 
@@ -262,6 +339,7 @@ const offLeave = router.beforeEach(async (to, from) => {
 })
 onUnmounted(offLeave)
 function onUnload(e: BeforeUnloadEvent) {
+  if (held && lock.mine && !dirty.value) unlockArticle(held)
   if (!dirty.value || !editable.value) return
   keepNow()
   e.preventDefault()
@@ -515,14 +593,17 @@ const primary = computed<Mode | ''>(() => {
   const s = a.value?.status
   if (!s || s === 'draft') return editable.value ? (needsReview.value ? 'submit' : 'publish') : ''
   if (s === 'review') return a.value!.may_approve ? 'approve' : ''
-  if (s === 'published') return editable.value ? 'update' : ''
+  if (s === 'published') return editable.value && !a.value!.pending_review ? 'update' : ''
   if (s === 'scheduled') return editable.value ? 'reschedule' : ''
   return ''
 })
 const what = computed(() => t(primary.value === 'submit' ? 'ad.nw.d.to_submit' : primary.value === 'update' ? 'ad.nw.d.to_update' : 'ad.nw.d.to_publish'))
 const sheet = reactive({ mode: null as Mode | null, error: '' })
+// 更新: whether a fact changed, said in the panel (§11.1)
+const upd = reactive<{ fact: boolean | null }>({ fact: null })
 async function openSheet(m: Mode) {
   state.error = ''
+  upd.fact = null
   // what the panel checks is what the server has
   if (autoKind.value && (dirty.value || !a.value) && worth.value) await persist()
   sheet.error = ''
@@ -534,8 +615,13 @@ async function sheetGo() {
   state.busy = true; sheet.error = ''
   try {
     let x: NewsDeskArticle
-    if (m === 'update' || m === 'reschedule') x = await saveArticle(a.value!.id, { ...clean(), rev: a.value!.rev })
-    else {
+    if (m === 'reschedule') x = await saveArticle(a.value!.id, { ...clean(), rev: a.value!.rev })
+    else if (m === 'update') {
+      // the 修改稿 as it is on the page, then out (or to review)
+      const why = await persist()
+      if (why) { sheet.error = why; return }
+      x = await updateArticle(a.value!.id, { fact_changed: !!upd.fact, correction: upd.fact ? f.correction ?? '' : '', note: f.note ?? '', rev: a.value!.rev })
+    } else {
       // the time and weight chosen in the panel go with the words
       if (editable.value && (dirty.value || !a.value)) {
         const why = await persist()
@@ -560,8 +646,12 @@ async function step(s: NewsStep, body: { note?: string; reason?: string } = {}) 
   } catch (e) { state.error = deskError(e) } finally { state.busy = false }
 }
 function sendBack() {
-  const note = prompt(t('ad.nw.return_ask'))
-  if (note !== null) void step('return', { note })
+  // the reason is written in the review tab (§10.2), kept in the notes
+  side.value = 'review'; sideOpen.value = true
+}
+async function giveBack(note: string) {
+  await step('return', { note })
+  if (!state.error) notesKey.value++
 }
 function takeDown() {
   const reason = prompt(t('ad.nw.remove_ask'))
@@ -708,6 +798,109 @@ function flash(where: string | number) {
 }
 const lastP = computed(() => paper.value?.lastText ?? -1)
 
+// ---- the review tab (§10.2), the notes (§10.1), the versions (§11.2) ----
+const me = computed(() => session.user?.id ?? 0)
+const reviewing = computed(() => !!a.value?.may_approve && (a.value.status === 'review' || a.value.pending_review))
+const tabs = computed<Side[]>(() => [...(reviewing.value ? ['review' as const] : []), 'check', 'settings', 'ai', ...(a.value ? ['notes' as const, 'versions' as const] : [])])
+// the reviewer opens on the review tab
+watch(() => a.value?.id, () => { if (reviewing.value) side.value = 'review' })
+const pageWords = (): StoryWords => ({ title: sp(f.title), dek: sp(f.dek), body: clean().body, impact: clean().impact })
+const liveWords = (): StoryWords => ({ title: a.value!.title, dek: a.value!.dek, body: a.value!.body, impact: a.value!.impact })
+const vWords = (v: NewsVersion): StoryWords => ({ title: v.title, dek: v.dek, body: v.body, impact: v.impact })
+// 和上次比: what was sent the time before; a published story's change, with what is out
+const lastSent = computed(() => a.value?.versions.filter(v => v.kind === 'submit')[1] ?? null)
+const sinceWords = computed<StoryWords | null>(() => a.value?.pending_review ? liveWords() : a.value && a.value.submits > 1 && lastSent.value ? vWords(lastSent.value) : null)
+const sinceChanges = computed(() => sinceWords.value ? diffStory(sinceWords.value, pageWords()).changes : null)
+const diff = reactive<{ title: string; from: StoryWords | null; to: StoryWords | null }>({ title: '', from: null, to: null })
+function diffSince() {
+  if (!sinceWords.value) return
+  diff.title = a.value?.pending_review ? t('ad.nw.d.df.live') : t('ad.nw.d.df.last', { k: a.value?.submits ?? 0 })
+  diff.from = sinceWords.value; diff.to = pageWords()
+}
+// a version with what is out; null: the 修改稿 with what is out
+function diffVersion(v: NewsVersion | null) {
+  diff.title = v ? t('ad.nw.d.df.version') : t('ad.nw.d.df.pending')
+  diff.from = v ? vWords(v) : liveWords(); diff.to = v ? liveWords() : pageWords()
+}
+async function restore(vid: number) {
+  if (!a.value || !confirm(t('ad.nw.d.vs.restore_ask'))) return
+  state.busy = true; state.error = ''
+  try {
+    if (dirty.value) { const why = await persist(); if (why) { state.error = why; return } }
+    fill(await restoreVersion(a.value.id, vid))
+  } catch (e) { state.error = deskError(e) } finally { state.busy = false }
+}
+async function discard() {
+  if (!a.value || !confirm(t('ad.nw.d.pd.discard_ask'))) return
+  state.busy = true; state.error = ''; more.value = false
+  clearTimeout(timer)
+  try { const x = await discardPending(a.value.id); keepDrop(keepKey()); fill(x) } catch (e) { state.error = deskError(e) } finally { state.busy = false }
+}
+// the words selected in the text, for a note to quote
+const selected = ref('')
+function onSelect() {
+  const sel = document.getSelection()
+  if (!sel || sel.isCollapsed || !sel.anchorNode) return
+  const el = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode.parentElement
+  if (el?.closest('[data-testid=nf-body], .top')) selected.value = sel.toString().trim().replace(/\s+/g, ' ').slice(0, 200)
+}
+onMounted(() => document.addEventListener('selectionchange', onSelect))
+onUnmounted(() => document.removeEventListener('selectionchange', onSelect))
+// a note's quote: back to its words in the text
+async function toQuote(q: string) {
+  sideOpen.value = false; view.value = 'write'
+  for (let i = 0; i < f.body.length; i++) {
+    const b = f.body[i], texts = b.t === 'ul' ? b.items ?? [] : [b.x ?? '']
+    for (let j = 0; j < texts.length; j++) {
+      const at = sp(texts[j]).indexOf(q)
+      if (at < 0) continue
+      paper.value?.blockEl(i)?.scrollIntoView({ block: 'center' })
+      await nextTick()
+      void paper.value?.selectRange(i, b.t === 'ul' ? j : -1, at, at + q.length)
+      return
+    }
+  }
+  for (const el of [titleEl.value, dekEl.value]) {
+    const at = el ? sp(el.value).indexOf(q) : -1
+    if (el && at >= 0) { el.scrollIntoView({ block: 'center' }); el.focus(); el.setSelectionRange(at, at + q.length); return }
+  }
+  state.error = t('ad.nw.d.nt.gone')
+}
+const notesKey = ref(0)
+
+// ---- a preview link (§9): 24 hours, for someone not on the desk ----
+const pvLink = reactive({ url: '', until: '', busy: false, copied: false })
+async function makeLink() {
+  if (!a.value) return
+  pvLink.busy = true; state.error = ''
+  try {
+    const l = await previewLink(a.value.id)
+    Object.assign(pvLink, { url: location.origin + l.path, until: l.expires_at, copied: false })
+  } catch (e) { state.error = deskError(e) }
+  pvLink.busy = false
+}
+async function copyLink() {
+  try { await navigator.clipboard.writeText(pvLink.url); pvLink.copied = true } catch { /* the link is shown to copy by hand */ }
+}
+
+// ---- a phone (§12.2): a brief in six fields; the reviewer's bar at the bottom ----
+const phone = ref(false)
+let mq: MediaQueryList | null = null
+const onMq = () => { phone.value = !!mq?.matches }
+onMounted(() => { mq = window.matchMedia('(max-width: 760px)'); onMq(); mq.addEventListener('change', onMq) })
+onUnmounted(() => mq?.removeEventListener('change', onMq))
+const briefPhone = computed(() => phone.value && f.kind === 'brief')
+const activeSections = computed(() => (info.value?.sections ?? []).filter(x => x.active || x.id === f.section_id))
+const expiresLocal = computed({
+  get: () => {
+    if (!f.expires_at) return ''
+    const d = new Date(f.expires_at), p = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+  },
+  set: (v: string) => { f.expires_at = v ? new Date(v).toISOString() : null },
+})
+function openSide(x: Side) { side.value = x; sideOpen.value = true }
+
 // ---- the preview ----
 const pv = ref(false)
 function onKey(e: KeyboardEvent) { if (e.key === 'Escape') { pv.value = false; more.value = false } }
@@ -720,6 +913,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
     <div class="wbar">
       <router-link to="/admin/news" class="btn link sm back">{{ t('ad.nw.back') }}</router-link>
       <span v-if="a" class="st" :data-st="a.status" data-testid="news-edit-status">{{ t('ad.nw.st.' + a.status) }}</span>
+      <span v-if="a?.pending" class="st pend" data-testid="nf-pending-tag">{{ a.pending_review ? t('ad.nw.d.pd.tag_review') : t('ad.nw.d.pd.tag') }}</span>
       <small class="saved" :class="save.st" :data-st="save.st" data-testid="nf-saved">{{ savedLine }}</small>
       <span class="grow"></span>
       <button v-if="a && view === 'write'" type="button" class="btn sm" data-tab="comments" @click="view = 'comments'">{{ t('ad.nw.d.comments', { n: a.comments }) }}</button>
@@ -733,17 +927,18 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
           <button v-if="a.status === 'scheduled' && a.may_edit" type="button" :disabled="state.busy" @click="step('unschedule')">{{ t('ad.nw.unschedule') }}</button>
           <button v-if="(a.status === 'published' || a.status === 'scheduled') && a.may_remove" type="button" class="del" :disabled="state.busy" data-testid="nf-remove" @click="takeDown">{{ t('ad.nw.remove') }}</button>
           <button v-if="a.status === 'draft' && a.may_edit" type="button" class="del" :disabled="state.busy" @click="drop">{{ t('ad.nw.delete') }}</button>
+          <button v-if="a.pending && editable && !a.pending_review" type="button" class="del" :disabled="state.busy" @click="discard">{{ t('ad.nw.d.vs.discard') }}</button>
         </div>
       </span>
       <button type="button" class="btn sm side-tg" data-testid="nf-side-toggle" @click="sideOpen = !sideOpen">{{ left ? t('ad.nw.d.side', { n: left }) : t('ad.nw.d.side_ok') }}</button>
-      <template v-if="a?.status === 'review' && a.may_approve">
+      <template v-if="reviewing">
         <button type="button" class="btn" :disabled="state.busy" data-testid="nf-return" @click="sendBack">{{ t('ad.nw.d.return') }}</button>
         <button type="button" class="btn primary" :disabled="state.busy" data-testid="nf-approve" @click="openSheet('approve')">{{ t('ad.nw.d.approve') }}</button>
       </template>
-      <small v-else-if="a?.status === 'review'" class="wait">{{ t('ad.nw.d.waits_review') }}</small>
+      <small v-else-if="a?.status === 'review' || a?.pending_review" class="wait">{{ t('ad.nw.d.waits_review') }}</small>
       <button v-else-if="primary === 'publish' || primary === 'submit'" type="button" class="btn primary" :disabled="state.busy" data-testid="nf-publish" @click="openSheet(primary)">
         {{ primary === 'submit' ? t('ad.nw.d.submit') : t('ad.nw.d.publish') }}</button>
-      <button v-else-if="primary === 'update'" type="button" class="btn primary" :disabled="state.busy" data-testid="nf-update" @click="openSheet('update')">{{ t('ad.nw.d.update') }}</button>
+      <button v-else-if="primary === 'update'" type="button" class="btn primary" :disabled="state.busy || !a?.pending && !dirty" data-testid="nf-update" @click="openSheet('update')">{{ t('ad.nw.d.update') }}</button>
       <button v-else-if="primary === 'reschedule'" type="button" class="btn primary" :disabled="state.busy" data-testid="nf-reschedule" @click="openSheet('reschedule')">{{ t('ad.nw.d.reschedule') }}</button>
     </div>
 
@@ -760,7 +955,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
         <div v-if="kept" class="banner warn" data-testid="nf-kept">{{ t('ad.nw.d.restore', { time: fmtDateTime(kept.at) }) }}
           <button type="button" class="btn sm primary" data-testid="nf-kept-use" @click="useKept">{{ t('ad.nw.d.restore_use') }}</button>
           <button type="button" class="btn sm" @click="dropKept">{{ t('ad.nw.d.restore_drop') }}</button></div>
-        <div v-if="a?.review_note && a.status === 'draft'" class="banner warn">{{ t('ad.nw.returned', { note: a.review_note }) }}</div>
+        <div v-if="a && !lock.mine" class="banner warn lockb" data-testid="nf-locked">
+          {{ lock.lost ? t('ad.nw.d.lk.lost', { name: lock.by }) : t('ad.nw.d.lk.other', { name: lock.by, ago: lockAgo }) }}
+          <button type="button" class="btn sm primary" :disabled="state.busy" data-testid="nf-takeover" @click="takeOver">{{ t('ad.nw.d.lk.take') }}</button></div>
+        <div v-if="a?.pending && a.status === 'published'" class="banner info pendb" data-testid="nf-pending">
+          {{ a.pending_review ? t('ad.nw.d.pd.waits') : t('ad.nw.d.pd.line') }}
+          <button v-if="editable && !a.pending_review" type="button" class="btn sm" :disabled="state.busy" data-testid="nf-discard" @click="discard">{{ t('ad.nw.d.vs.discard') }}</button></div>
+        <div v-if="a?.review_note && (a.status === 'draft' || a.pending && !a.pending_review)" class="banner warn">{{ t('ad.nw.returned', { note: a.review_note }) }}</div>
         <div v-if="a?.status === 'removed'" class="banner bad">{{ t('ad.nw.removed_why', { why: a.removed_reason }) }}</div>
 
         <article class="paper" :class="{ ro: !editable }">
@@ -772,6 +973,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
             <span class="grow"></span>
             <small v-if="a" class="muted">{{ a.author.name }}<template v-if="a.reviewer"> · {{ t('ad.nw.reviewer', { name: a.reviewer }) }}</template></small>
           </div>
+          <fieldset v-if="briefPhone" class="brief6" :disabled="!editable" data-testid="nf-brief6">
+            <label>{{ t('ad.nw.f.section') }}<select v-model.number="f.section_id" data-testid="nf-brief-section"><option v-for="x in activeSections" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
+            <label>{{ t('ad.nw.d.p.where') }}<select v-model="f.country" data-testid="nf-brief-country"><option v-for="c in info?.countries ?? []" :key="c" :value="c">{{ countryName(c) }}</option></select></label>
+            <label class="wide">{{ t('ad.nw.d.s.expires') }}<input v-model="expiresLocal" type="datetime-local" data-testid="nf-brief-expires" /></label>
+          </fieldset>
           <fieldset class="top" :disabled="!editable">
             <textarea ref="titleEl" v-model="f.title" v-grow class="title" rows="1" :maxlength="TITLE_MAX + 20" :placeholder="t('ad.nw.d.ph.title')"
               data-testid="nf-title" @keydown="titleKey"></textarea>
@@ -786,7 +992,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
             <small class="muted">{{ t('ad.nw.f.link_hint') }}</small>
           </fieldset>
           <template v-else>
-            <fieldset class="cvbox" :disabled="!editable">
+            <fieldset v-if="!briefPhone" class="cvbox" :disabled="!editable">
               <template v-if="f.cover">
                 <div class="cv"><img :src="f.cover.url" alt="" data-testid="nf-cover" /></div>
                 <div class="cvs">
@@ -810,7 +1016,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
             <PaperEditor ref="paper" :body="f.body" :editable="editable" :upload="upload" :marks="bodyMarks" @error="e => state.error = e" @mark="openCard" @edit="onEdit" />
             <small class="cnt body-cnt" :class="{ over: runes < lim[0] || runes > lim[1] }" data-testid="nf-body-count">{{ t('ad.nw.body_count', { n: runes, min: lim[0], max: lim[1] }) }}</small>
 
-            <fieldset ref="impactBox" class="impact" :disabled="!editable">
+            <fieldset v-if="!briefPhone" ref="impactBox" class="impact" :disabled="!editable">
               <b>{{ t('ad.nw.f.impact') }}</b><small class="muted">{{ t('ad.nw.f.impact_hint') }}</small>
               <div v-for="(_, i) in f.impact" :key="i" class="iline"><span>•</span><input v-model="f.impact[i]" data-testid="nf-impact" @keydown="impactKey(i, $event)" />
                 <button type="button" class="btn link sm" :aria-label="t('ad.nw.b.del')" @click="f.impact.splice(i, 1)">✕</button></div>
@@ -837,7 +1043,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
       <div v-if="sideOpen" class="side-mask" @click="sideOpen = false"></div>
       <aside class="side" :class="{ open: sideOpen }">
         <div class="stabs">
-          <button v-for="x in (['check', 'settings', 'ai', 'versions'] as const).filter(x => x !== 'versions' || a)" :key="x" type="button" :class="{ on: side === x }" :data-side="x" @click="side = x">
+          <button v-for="x in tabs" :key="x" type="button" :class="{ on: side === x }" :data-side="x" @click="side = x">
             {{ t('ad.nw.d.tab.' + x) }}<i v-if="x === 'check' && left" class="n">{{ left }}</i></button>
           <button type="button" class="x" :aria-label="t('ad.nw.d.close')" @click="sideOpen = false">×</button>
         </div>
@@ -846,26 +1052,42 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
             :ai-busy="aiBusy" @jump="jump" @mark="openMark" @ai-style="askAiStyle" @drop-fact="i => f.facts.splice(i, 1)" />
           <SideSettings v-else-if="side === 'settings'" :f="f" :info="info" :a="a" :out="out" :editable="editable" :licenses="licenses" :section="section" :why="why" />
           <SideAi v-else-if="side === 'ai'" :f="f" :info="info" :editable="editable" :focus-p="lastP" @flash="flash" @error="e => state.error = e" />
-          <div v-else-if="a" class="vers">
-            <p v-if="!a.versions.length" class="muted">{{ t('ad.nw.v.none') }}</p>
-            <div v-for="v in a.versions" :key="v.id" class="ver"><small class="muted">{{ t('ad.nw.v.by', { by: v.by, at: fmtDateTime(v.at) }) }}</small>
-              <b>{{ v.title }}</b><span v-if="v.note">{{ v.note }}</span></div>
-            <template v-if="a.corrections.length"><b>{{ t('ad.nw.corrections') }}</b>
-              <div v-for="(c, i) in a.corrections" :key="i" class="ver"><small class="muted">{{ fmtDateTime(c.at) }}</small><span>{{ c.note }}</span></div></template>
-            <small class="muted">{{ t('ad.nw.times', { made: fmtDateTime(a.created_at), changed: fmtDateTime(a.updated_at) }) }}</small>
-            <small v-if="a.published_at" class="muted">{{ t('ad.nw.col.time') }} {{ fmtDateTime(a.published_at) }}</small>
-          </div>
+          <SideReview v-else-if="side === 'review' && a" :left="left" :why="why" :facts="f.facts" :submits="a.submits" :changes="sinceChanges"
+            :pending-review="a.pending_review" :correction="a.pending?.correction" :busy="state.busy" @diff="diffSince" @return="giveBack" @approve="openSheet('approve')" @jump="jump" />
+          <SideNotes v-else-if="side === 'notes' && a" :key="notesKey" :id="a.id" :people="info?.people ?? []" :me="me" :selected="selected"
+            @quote="toQuote" @read="loadDeskCounts().catch(() => {})" />
+          <SideVersions v-else-if="side === 'versions' && a" :a="a" :editable="editable" :dirty="dirty" :busy="state.busy" @diff="diffVersion" @restore="restore" @discard="discard" />
         </div>
       </aside>
     </div>
 
     <PublishSheet v-if="sheet.mode" :mode="sheet.mode" :f="f" :a="a" :section="section" :place="placeName" :bad="badRows" :left="left"
-      :busy="state.busy" :error="sheet.error" @close="sheet.mode = null" @go="sheetGo" @jump="jump" />
+      :busy="state.busy" :error="sheet.error" :upd="upd" :review="needsReview" @close="sheet.mode = null" @go="sheetGo" @jump="jump" />
+    <NewsDiff v-if="diff.from && diff.to" :title="diff.title" :from="diff.from" :to="diff.to" @close="diff.from = null" />
+    <div v-if="phone && (reviewing || primary === 'publish' || primary === 'submit')" class="phonebar" data-testid="nf-phonebar">
+      <template v-if="reviewing">
+        <button type="button" class="btn" @click="openSide('check')">{{ left ? t('ad.nw.d.side', { n: left }) : t('ad.nw.d.side_ok') }}</button>
+        <button type="button" class="btn" data-testid="nf-phone-notes" @click="openSide('notes')">{{ t('ad.nw.d.tab.notes') }}</button>
+        <button type="button" class="btn" @click="sendBack">{{ t('ad.nw.d.return') }}</button>
+        <button type="button" class="btn primary" data-testid="nf-phone-approve" @click="openSheet('approve')">{{ t('ad.nw.d.rv.ok') }}</button>
+      </template>
+      <button v-else type="button" class="btn primary wide" :disabled="state.busy" data-testid="nf-phone-go" @click="openSheet(primary as Mode)">
+        {{ primary === 'submit' ? t('ad.nw.d.submit') : t('ad.nw.d.publish') }}</button>
+    </div>
     <MarkCard v-if="cardMark" :key="card.k" :mark="cardMark" :fact="cardMark.fact >= 0 ? f.facts[cardMark.fact] : undefined"
       :state="cardMark.fact >= 0 ? chk?.facts[chkX.indexOf(f.facts[cardMark.fact]?.x)] : undefined" :x="card.x" :y="card.y" :top="card.top" :editable="editable" :url="firstSource"
       @do="cardDo" @close="card.k = -1" />
     <div v-if="pv" class="pv-mask" @click.self="pv = false">
       <div class="pv-box"><div class="pv-head"><b>{{ t('ad.nw.d.preview') }}</b><button type="button" class="btn link" @click="pv = false">×</button></div>
+        <div v-if="a" class="pv-link">
+          <button v-if="!pvLink.url" type="button" class="btn sm" :disabled="pvLink.busy" data-testid="nf-preview-link" @click="makeLink">{{ t('ad.nw.d.pl.make') }}</button>
+          <template v-else>
+            <input :value="pvLink.url" readonly data-testid="nf-preview-url" @focus="($event.target as HTMLInputElement).select()" />
+            <button type="button" class="btn sm" @click="copyLink">{{ pvLink.copied ? t('ad.nw.d.pl.copied') : t('ad.nw.d.pl.copy') }}</button>
+            <small class="muted">{{ t('ad.nw.d.pl.until', { at: fmtDateTime(pvLink.until) }) }}</small>
+          </template>
+          <small v-if="!pvLink.url" class="muted">{{ t('ad.nw.d.pl.hint') }}</small>
+        </div>
         <NewsPreviews :f="f" :section="section?.name ?? ''" :link="a?.link" /></div>
     </div>
   </div>
@@ -951,6 +1173,14 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pv-box { background: #f7f3ee; border-radius: 14px; padding: 14px 18px 20px; width: min(900px, 100%); max-height: 100%; overflow: auto; display: grid; gap: 10px; }
 .pv-head { display: flex; justify-content: space-between; align-items: center; }
 .ro .top textarea { cursor: default; }
+.st.pend { background: #fff0d6; color: #8a5300; }
+.pv-link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pv-link input { flex: 1; min-width: 240px; font-size: 13px; }
+.brief6 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #faf6f0; border-radius: 10px; padding: 10px 12px; }
+.brief6 label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.brief6 .wide { grid-column: 1 / -1; }
+.phonebar { position: fixed; inset-inline: 0; bottom: 0; z-index: 40; display: flex; gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: #fffdf9; border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0, 0, 0, .06); }
+.phonebar .btn { flex: 1; justify-content: center; }
 @media (max-width: 1099px) {
   .desk { grid-template-columns: minmax(0, 1fr); }
   .side-tg { display: inline-flex; }
@@ -961,11 +1191,22 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 }
 @media (max-width: 760px) {
   .wbar { padding: 0 8px; gap: 6px; overflow-x: auto; }
+  /* the reviewer's and the brief's step is in the bar at the bottom */
+  .nwe:has(.phonebar) .wbar .btn.primary, .nwe:has(.phonebar) .wbar [data-testid=nf-return] { display: none; }
+  .nwe:has(.phonebar) .paper-wrap { padding-bottom: 80px; }
+  /* the side and its tabs are a whole page */
+  .side { width: 100vw; max-width: 100vw; }
   .saved { display: none; }
   .paper-wrap { padding: 10px 8px 60px; }
   .paper { padding: 16px 16px 28px 16px; border-radius: 10px; }
   .top .title { font-size: 22px; }
+  /* a source on a phone: from the library and its name, ✕; the address; how it is used and the original's title */
   .src { grid-template-columns: 1fr 1fr 28px; }
-  .src .t2 { grid-column: 1 / -1; }
+  .src > :nth-child(1) { grid-area: 1 / 1; }
+  .src > :nth-child(2) { grid-area: 1 / 2; }
+  .src > :nth-child(4) { grid-area: 1 / 3; }
+  .src > :nth-child(3) { grid-area: 2 / 1 / 3 / 4; }
+  .src > :nth-child(5) { grid-area: 3 / 1; }
+  .src .t2 { grid-area: 3 / 2 / 4 / 4; }
 }
 </style>

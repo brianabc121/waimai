@@ -174,3 +174,100 @@ export function systemRows(c: CheckIn): CheckRow[] {
 export function stillMissing(rows: CheckRow[], factsOpen: number, boxesOpen: number): number {
   return rows.filter(r => !r.ok).length + (factsOpen > 0 ? 1 : 0) + boxesOpen
 }
+
+// ---- 和上次比, 和线上比 (§10.2, §11.2) ----
+
+// StoryWords are what a story says: the title, the lead, the text, 影响
+export interface StoryWords { title: string; dek: string; body: NewsBlock[]; impact: string[] }
+export interface DiffPart { k: 'same' | 'add' | 'del'; x: string }
+// a line of the story compared: what it is (title, dek, body, impact) and its parts
+export interface DiffLine { what: 'title' | 'dek' | 'body' | 'impact'; parts: DiffPart[] }
+
+// the story as lines: a list's items one each, a table its rows, a picture its caption
+export function storyLines(w: StoryWords): { what: DiffLine['what']; x: string }[] {
+  const out: { what: DiffLine['what']; x: string }[] = [{ what: 'title', x: w.title }]
+  if (w.dek) out.push({ what: 'dek', x: w.dek })
+  for (const b of w.body) {
+    switch (b.t) {
+      case 'ul': for (const it of b.items ?? []) out.push({ what: 'body', x: '• ' + it }); break
+      case 'table': case 'bars':
+        if (b.x) out.push({ what: 'body', x: b.x })
+        for (const r of [...(b.head ? [b.head] : []), ...(b.rows ?? [])]) out.push({ what: 'body', x: r.join(' | ') })
+        break
+      case 'img': out.push({ what: 'body', x: '▣ ' + (b.x || b.credit || b.url || '') }); break
+      case 'store': out.push({ what: 'body', x: '▣ #' + b.id }); break
+      case 'quote': out.push({ what: 'body', x: '“' + (b.x ?? '') + '”' + (b.by ? ' — ' + b.by : '') }); break
+      default: if (b.x) out.push({ what: 'body', x: b.x })
+    }
+  }
+  for (const x of w.impact) out.push({ what: 'impact', x: '• ' + x })
+  return out
+}
+
+// lcs pairs the equal items of two lists, in order: [i, j] of each pair
+function lcs<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean): [number, number][] {
+  const n = a.length, m = b.length
+  const dp = new Uint32Array((n + 1) * (m + 1))
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      dp[i * (m + 1) + j] = eq(a[i], b[j]) ? dp[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + j + 1])
+  const out: [number, number][] = []
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (eq(a[i], b[j])) { out.push([i, j]); i++; j++ } else if (dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1]) i++
+    else j++
+  }
+  return out
+}
+function push(parts: DiffPart[], k: DiffPart['k'], x: string) {
+  if (!x) return
+  const last = parts[parts.length - 1]
+  if (last?.k === k) last.x += x
+  else parts.push({ k, x })
+}
+
+// diffChars: what was taken out of a and put into b, character by character
+// (a long pair is taken out and put in whole)
+export function diffChars(a: string, b: string): DiffPart[] {
+  const x = [...a], y = [...b]
+  const parts: DiffPart[] = []
+  if (x.length * y.length > 400000) { push(parts, 'del', a); push(parts, 'add', b); return parts }
+  let i = 0, j = 0
+  for (const [pi, pj] of lcs(x, y, (p, q) => p === q)) {
+    push(parts, 'del', x.slice(i, pi).join('')); push(parts, 'add', y.slice(j, pj).join(''))
+    push(parts, 'same', x[pi]); i = pi + 1; j = pj + 1
+  }
+  push(parts, 'del', x.slice(i).join('')); push(parts, 'add', y.slice(j).join(''))
+  return parts
+}
+
+// diffStory compares two stories line by line, a changed line character by
+// character; changes counts the places changed ("改了 3 处")
+export function diffStory(a: StoryWords, b: StoryWords): { lines: DiffLine[]; changes: number } {
+  const la = storyLines(a), lb = storyLines(b)
+  const lines: DiffLine[] = []
+  let changes = 0
+  // the lines taken out and put in between two the same: paired in order,
+  // a title with a title, the text with the text
+  const order = { title: 0, dek: 1, body: 2, impact: 3 }
+  const gap = (dels: typeof la, adds: typeof lb) => {
+    let i = 0, j = 0
+    while (i < dels.length || j < adds.length) {
+      const d = dels[i], p = adds[j]
+      let parts: DiffPart[]
+      if (d && p && d.what === p.what) { parts = diffChars(d.x, p.x); i++; j++ }
+      else if (d && (!p || order[d.what] < order[p.what])) { parts = [{ k: 'del', x: d.x }]; i++ }
+      else { parts = [{ k: 'add', x: p.x }]; j++ }
+      lines.push({ what: (d && (parts[0].k !== 'add' || !p) ? d : p).what, parts })
+      // a run of changes with nothing the same between is one place
+      changes += parts.filter((q, k) => q.k !== 'same' && (k === 0 || parts[k - 1].k === 'same')).length
+    }
+  }
+  let i = 0, j = 0
+  for (const [pi, pj] of lcs(la, lb, (p, q) => p.what === q.what && p.x === q.x)) {
+    gap(la.slice(i, pi), lb.slice(j, pj))
+    lines.push({ what: la[pi].what, parts: [{ k: 'same', x: la[pi].x }] })
+    i = pi + 1; j = pj + 1
+  }
+  gap(la.slice(i), lb.slice(j))
+  return { lines, changes }
+}

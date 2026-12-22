@@ -715,6 +715,15 @@ type NewsDeskRow struct {
 	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 	Expired     bool       `json:"expired,omitempty"`
+	// the third batch (§10, §11): sent to a reviewer how many times, who is
+	// writing it now (another), a note @-ed me unread, a 修改稿 (waiting
+	// for a reviewer)
+	Submits       int    `json:"submits"`
+	Editing       string `json:"editing,omitempty"`
+	editingBy     int64
+	Mentioned     bool `json:"mentioned,omitempty"`
+	Pending       bool `json:"pending,omitempty"`
+	PendingReview bool `json:"pending_review,omitempty"`
 }
 
 // NewsDeskFilter picks the desk's news.
@@ -746,8 +755,8 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	limit, offset := f.Page.limitOffset()
 	// my drafts; the news waiting for another editor who may review, me
 	const mineSQL = `(n.status = 'draft' AND n.author_id = $6)`
-	const reviewSQL = `(n.status = 'review' AND n.author_id IS DISTINCT FROM $6 AND $8)`
-	where := `($1 = '' OR n.status = $1) AND ($2 = '' OR n.kind = $2) AND ($3::bigint = 0 OR n.section_id = $3)
+	const reviewSQL = `((n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $6 AND n.pending_by IS DISTINCT FROM $6 AND $8)`
+	where := `($1 = '' OR n.status = $1 OR $1 = 'review' AND n.pending_review) AND ($2 = '' OR n.kind = $2) AND ($3::bigint = 0 OR n.section_id = $3)
 		AND ($4 = '' OR n.country = $4) AND (NOT $5 OR n.author_id = $6)
 		AND ($7 = '' OR n.title ILIKE $7 OR n.dek ILIKE $7 OR n.body::text ILIKE $7)`
 	switch f.View {
@@ -768,9 +777,12 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 			n.weight, coalesce(n.pinned_until > now(), false), coalesce(n.author_id, 0), n.publish_at, n.published_at, n.removed_at, n.updated_at,
 			n.views, n.likes, n.comments, n.shares,
 			(SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'pending'), n.byline,
-			n.submitted_at, n.expires_at
+			n.submitted_at, n.expires_at, n.submits,
+			CASE WHEN n.editing_by <> $6 AND n.editing_at > now() - make_interval(secs => $11) THEN n.editing_by ELSE 0 END,
+			EXISTS (SELECT 1 FROM news_note_reads r JOIN news_notes o ON o.id = r.note_id WHERE o.article_id = n.id AND r.user_id = $6 AND r.read_at IS NULL),
+			n.pending IS NOT NULL, n.pending_review
 		FROM news_articles n JOIN news_sections s ON s.id = n.section_id LEFT JOIN plazas p ON p.id = n.plaza_id
-		WHERE `+where+` AND ($8 OR true) ORDER BY n.updated_at DESC, n.id DESC LIMIT $9 OFFSET $10`, append(args, limit, offset)...)
+		WHERE `+where+` AND ($8 OR true) ORDER BY n.updated_at DESC, n.id DESC LIMIT $9 OFFSET $10`, append(args, limit, offset, newsLockFor.Seconds())...)
 	if err != nil {
 		return nil, err
 	}
@@ -778,7 +790,8 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		var x NewsDeskRow
 		return x, r.Scan(&x.ID, &x.Kind, &x.Status, &x.Title, &x.SectionID, &x.Section, &x.Alert, &x.Scope, &x.Country, &x.Plaza,
 			&x.Weight, &x.Pinned, &x.AuthorID, &x.PublishAt, &x.PublishedAt, &x.RemovedAt, &x.UpdatedAt,
-			&x.Views, &x.Likes, &x.Comments, &x.Shares, &x.Waiting, &x.byline, &x.SubmittedAt, &x.ExpiresAt)
+			&x.Views, &x.Likes, &x.Comments, &x.Shares, &x.Waiting, &x.byline, &x.SubmittedAt, &x.ExpiresAt, &x.Submits, &x.editingBy,
+			&x.Mentioned, &x.Pending, &x.PendingReview)
 	})
 	if err != nil {
 		return nil, err
@@ -796,8 +809,11 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		x.Author = firstOf(x.byline, by[x.AuthorID].Name)
 		x.Mine = x.AuthorID == d.UserID
 		x.Expired = x.ExpiresAt != nil && x.ExpiresAt.Before(time.Now())
-		if x.Status != "review" {
+		if x.Status != "review" && !x.PendingReview {
 			x.SubmittedAt = nil
+		}
+		if x.editingBy != 0 {
+			x.Editing = a.newsPersonName(ctx, x.editingBy)
 		}
 		if x.Status == "draft" {
 			if x.Missing, err = a.newsMissingOf(ctx, x.ID); err != nil {
@@ -808,12 +824,13 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	out.Items = list
 	var mine, review int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE n.status = 'draft' AND n.author_id = $1),
-			count(*) FILTER (WHERE n.status = 'review' AND n.author_id IS DISTINCT FROM $1 AND $2)
+			count(*) FILTER (WHERE (n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $1 AND n.pending_by IS DISTINCT FROM $1 AND $2)
 		FROM news_articles n`, d.UserID, d.lead()).Scan(&mine, &review); err != nil {
 		return nil, err
 	}
 	out.Counts["mine"], out.Counts["review_me"] = mine, review
-	crows, err := a.DB.Query(ctx, `SELECT status, count(*) FROM news_articles GROUP BY status`)
+	// the review tab holds the published news whose change waits for a reviewer too
+	crows, err := a.DB.Query(ctx, `SELECT s, count(*) FROM (SELECT CASE WHEN pending_review THEN 'review' ELSE status END AS s FROM news_articles) x GROUP BY s`)
 	if err != nil {
 		return nil, err
 	}
@@ -921,6 +938,16 @@ type newsRow struct {
 	// ExpiresAt: a brief holds until then
 	ExpiresAt *time.Time `json:"expires_at"`
 	StyleSkip []string   `json:"style_skip"`
+	// the third batch (docs/NEWS_DESK_DESIGN.md §10, §11): who is writing
+	// it now, its 修改稿 and whether that waits for a reviewer, how many
+	// times it was sent to one
+	EditingBy     int64        `json:"-"`
+	EditingAt     *time.Time   `json:"-"`
+	Pending       *NewsPending `json:"pending,omitempty"`
+	PendingByID   int64        `json:"-"`
+	PendingAt     *time.Time   `json:"pending_at,omitempty"`
+	PendingReview bool         `json:"pending_review"`
+	Submits       int          `json:"submits"`
 }
 
 const newsCols = `n.id, n.kind, n.status, n.lang, n.title, n.dek, n.body, n.impact, n.cover, n.section_id, n.scope, n.country, coalesce(n.plaza_id, 0),
@@ -928,18 +955,24 @@ const newsCols = `n.id, n.kind, n.status, n.lang, n.title, n.dek, n.body, n.impa
 	coalesce(n.author_id, 0), coalesce(n.reviewer_id, 0), n.submitted_at, n.publish_at, n.published_at, n.modified_at, n.removed_at, n.removed_reason,
 	n.review_note, n.likes, n.comments, n.saves, n.shares, n.views, n.created_at, n.updated_at,
 	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts, n.byline, n.rev,
-	n.expires_at, n.style_skip`
+	n.expires_at, n.style_skip, coalesce(n.editing_by, 0), n.editing_at, n.pending, coalesce(n.pending_by, 0), n.pending_at, n.pending_review, n.submits`
 
 func scanNews(r pgx.Row) (*newsRow, error) {
 	n := &newsRow{}
-	var body, impact, cover, sources, checks, facts, skip []byte
+	var body, impact, cover, sources, checks, facts, skip, pending []byte
 	err := r.Scan(&n.ID, &n.Kind, &n.Status, &n.Lang, &n.Title, &n.Dek, &body, &impact, &cover, &n.SectionID, &n.Scope, &n.Country, &n.PlazaID,
 		&n.Weight, &n.PinnedUntil, &n.Sensitive, &n.Unconfirmed, &n.CommentMode, &n.CommentDays, &n.CommentsUntil, &n.Push, &n.UsedAI, &sources, &checks,
 		&n.AuthorID, &n.ReviewerID, &n.SubmittedAt, &n.PublishAt, &n.PublishedAt, &n.ModifiedAt, &n.RemovedAt, &n.RemovedReason,
 		&n.ReviewNote, &n.Likes, &n.Comments, &n.Saves, &n.Shares, &n.Views, &n.CreatedAt, &n.UpdatedAt,
-		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts, &n.Byline, &n.Rev, &n.ExpiresAt, &skip)
+		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts, &n.Byline, &n.Rev, &n.ExpiresAt, &skip,
+		&n.EditingBy, &n.EditingAt, &pending, &n.PendingByID, &n.PendingAt, &n.PendingReview, &n.Submits)
 	if err != nil {
 		return nil, err
+	}
+	if len(pending) > 0 && string(pending) != "null" {
+		n.Pending = &NewsPending{}
+		_ = json.Unmarshal(pending, n.Pending)
+		n.Pending.fill()
 	}
 	_ = json.Unmarshal(skip, &n.StyleSkip)
 	if n.StyleSkip == nil {
@@ -999,15 +1032,21 @@ func (n *newsRow) in() NewsIn {
 }
 
 // NewsVersion is a saved state of a published news.
+// NewsVersion is what a news said before an update (kind update), or what
+// was sent to a reviewer (submit).
 type NewsVersion struct {
-	ID     int64       `json:"id"`
-	By     string      `json:"by"`
-	Title  string      `json:"title"`
-	Dek    string      `json:"dek"`
-	Body   []NewsBlock `json:"body"`
-	Impact []string    `json:"impact"`
-	Note   string      `json:"note"`
-	At     time.Time   `json:"at"`
+	ID          int64           `json:"id"`
+	Kind        string          `json:"kind"`
+	By          string          `json:"by"`
+	Title       string          `json:"title"`
+	Dek         string          `json:"dek"`
+	Body        []NewsBlock     `json:"body"`
+	Impact      []string        `json:"impact"`
+	Cover       *NewsCover      `json:"cover,omitempty"`
+	Sources     []NewsSourceRef `json:"sources,omitempty"`
+	Note        string          `json:"note"`
+	FactChanged bool            `json:"fact_changed"`
+	At          time.Time       `json:"at"`
 }
 
 // NewsCorrection is a line of "更正记录".
@@ -1034,6 +1073,8 @@ type NewsDeskArticle struct {
 	MayRemove  bool `json:"may_remove"`
 	// Link is its page, once out
 	Link string `json:"link,omitempty"`
+	// Editing: another editor writing it now (§10.4)
+	Editing *NewsEditing `json:"editing,omitempty"`
 }
 
 // mayEdit: an editor changes their own news; one who may review, anyone's (§6.10).
@@ -1069,7 +1110,8 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 			out.Reviewer = name
 		}
 	}
-	rows, err := a.DB.Query(ctx, `SELECT v.id, coalesce(e.name, u.display_name, ''), v.title, v.dek, v.body, v.impact, v.note, v.created_at
+	rows, err := a.DB.Query(ctx, `SELECT v.id, v.kind, coalesce(e.name, u.display_name, ''), v.title, v.dek, v.body, v.impact, v.cover, v.sources,
+			v.note, v.fact_changed, v.created_at
 		FROM news_versions v LEFT JOIN news_editors e ON e.user_id = v.by_user LEFT JOIN users u ON u.id = v.by_user
 		WHERE v.article_id=$1 ORDER BY v.id DESC LIMIT 50`, id)
 	if err != nil {
@@ -1077,10 +1119,15 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 	}
 	out.Versions, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (NewsVersion, error) {
 		var v NewsVersion
-		var body, impact []byte
-		err := r.Scan(&v.ID, &v.By, &v.Title, &v.Dek, &body, &impact, &v.Note, &v.At)
+		var body, impact, cover, sources []byte
+		err := r.Scan(&v.ID, &v.Kind, &v.By, &v.Title, &v.Dek, &body, &impact, &cover, &sources, &v.Note, &v.FactChanged, &v.At)
 		_ = json.Unmarshal(body, &v.Body)
 		_ = json.Unmarshal(impact, &v.Impact)
+		if len(cover) > 0 && string(cover) != "null" {
+			v.Cover = &NewsCover{}
+			_ = json.Unmarshal(cover, v.Cover)
+		}
+		_ = json.Unmarshal(sources, &v.Sources)
 		return v, err
 	})
 	if err != nil {
@@ -1108,7 +1155,15 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 		out.Similar = []string{}
 	}
 	out.MayEdit = d.mayEdit(n) && n.Status != "removed"
-	out.MayApprove = d.lead() && n.AuthorID != d.UserID && n.Status == "review"
+	out.MayApprove = d.lead() && n.AuthorID != d.UserID && (n.Status == "review" || n.Status == "published" && n.PendingReview && n.PendingByID != d.UserID)
+	if h := n.lockedBy(d.UserID); h != 0 {
+		out.Editing = &NewsEditing{By: a.newsPersonName(ctx, h), ByID: h, At: &n.UpdatedAt}
+	}
+	if out.Pending != nil {
+		p := *out.Pending
+		p.By = a.newsPersonName(ctx, n.PendingByID)
+		out.Pending = &p
+	}
 	out.MayRemove = d.mayEdit(n) && (n.Status == "published" || n.Status == "scheduled")
 	if n.Status == "published" {
 		out.Link = fmt.Sprintf("/news/%d", n.ID)
@@ -1199,6 +1254,9 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				return errNewsRemoved
 			case !d.mayEdit(was):
 				return errNewsMine
+			case was.lockedBy(d.UserID) != 0:
+				// another editor is writing it (§10.4)
+				return a.errNewsLocked(ctx, was)
 			case in.Rev != 0 && in.Rev != was.Rev:
 				// another save came between: theirs stays, this page reads it again
 				return ErrD(http.StatusConflict, "NEWS_CHANGED", "this news was saved by someone else since you opened it",
@@ -1222,7 +1280,15 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				if err != nil {
 					return err
 				}
-				if miss := newsMissing(&in, sec, refs, lic); len(miss) > 0 {
+				if was.Status == "published" {
+					// what it says goes to its 修改稿 and is checked at 更新
+					// (§11.1); its settings take effect now
+					live := in
+					was.liveWords().put(&live)
+					if miss := newsSettingsMissing(newsMissing(&live, sec, refs, lic)); len(miss) > 0 {
+						return errNewsNotReady(miss)
+					}
+				} else if miss := newsMissing(&in, sec, refs, lic); len(miss) > 0 {
 					return errNewsNotReady(miss)
 				}
 				oldSec, err := newsSection(ctx, tx, was.SectionID)
@@ -1238,8 +1304,24 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 		var wasFacts []NewsFact
 		if was != nil {
 			wasFacts = was.Facts
+			if was.Pending != nil {
+				wasFacts = was.Pending.Facts
+			}
 		}
 		in.Facts = stampFacts(wasFacts, in.Facts, d.UserID, a.newsPersonName(ctx, d.UserID))
+		// a published news: its words wait in the 修改稿 (§11.1), what is
+		// out stays as it is until 更新
+		var pending *NewsPending
+		toPending := was != nil && was.Status == "published"
+		if toPending {
+			pending = pendingOf(&in, was.Pending)
+			live := in
+			was.liveWords().put(&live)
+			if pending.sameWords(pendingOf(&live, nil)) {
+				pending = nil
+			}
+			in = live
+		}
 		body, _ := json.Marshal(in.Body)
 		impact, _ := json.Marshal(in.Impact)
 		sources, _ := json.Marshal(in.Sources)
@@ -1266,20 +1348,6 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 		} else {
 			changed := was.Title != in.Title || was.Dek != in.Dek || !jsonSame(was.Body, in.Body) || !jsonSame(was.Impact, in.Impact) ||
 				was.LinkURL != in.LinkURL
-			if was.Status == "published" && changed {
-				// the state before the change is kept (§6.3)
-				ob, _ := json.Marshal(was.Body)
-				oi, _ := json.Marshal(was.Impact)
-				if _, err := tx.Exec(ctx, `INSERT INTO news_versions (article_id, by_user, title, dek, body, impact, note) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-					id, d.UserID, was.Title, was.Dek, ob, oi, cutText(firstNonEmpty(in.Note, in.Correction), 300)); err != nil {
-					return err
-				}
-			}
-			if was.Status == "published" && in.Correction != "" {
-				if _, err := tx.Exec(ctx, `INSERT INTO news_corrections (article_id, note, by_user) VALUES ($1,$2,$3)`, id, in.Correction, d.UserID); err != nil {
-					return err
-				}
-			}
 			publishAt := in.PublishAt
 			if was.Status == "published" {
 				publishAt = was.PublishAt
@@ -1331,8 +1399,21 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				return err
 			}
 		}
-		if was != nil && was.Status == "published" {
-			return adminAudit(ctx, tx, d.actor(), "news.edit", "news_article", id, map[string]any{"correction": in.Correction, "note": in.Note})
+		if toPending && !pending.same(was.Pending) {
+			var pj []byte
+			if pending != nil {
+				pj, _ = json.Marshal(pending)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE news_articles SET pending=$2,
+					pending_by = CASE WHEN $2::jsonb IS NULL THEN NULL ELSE $3::bigint END,
+					pending_at = CASE WHEN $2::jsonb IS NULL THEN NULL ELSE now() END,
+					pending_review = pending_review AND $2::jsonb IS NOT NULL
+				WHERE id=$1`, id, pj, d.UserID); err != nil {
+				return err
+			}
+		}
+		if toPending && !jsonSame(newsSettingsOf(was.in()), newsSettingsOf(in)) {
+			return adminAudit(ctx, tx, d.actor(), "news.settings", "news_article", id, newsSettingsOf(in))
 		}
 		return nil
 	}()
@@ -1459,7 +1540,17 @@ func (a *App) SubmitNews(ctx context.Context, d NewsDesk, id int64) error {
 		case n.Status != "draft":
 			return errNewsState
 		}
-		if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='review', submitted_at=now(), review_note='', updated_at=now() WHERE id=$1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='review', submitted_at=now(), submits=submits+1, review_note='', updated_at=now()
+			WHERE id=$1`, id); err != nil {
+			return err
+		}
+		// what was sent is kept: the next time it comes, the reviewer sees
+		// what changed since (§10.2 "和上次比"); the notes say it came
+		in := n.in()
+		if err := newsVersionTx(ctx, tx, id, d.UserID, "submit", &in, false, ""); err != nil {
+			return err
+		}
+		if err := newsNoteTx(ctx, tx, id, d.UserID, "submit", ""); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, d.actor(), "news.submit", "news_article", id, nil)
@@ -1478,6 +1569,25 @@ func (a *App) ApproveNews(ctx context.Context, d NewsDesk, id int64) (string, er
 		if err != nil {
 			return err
 		}
+		if n.Status == "published" && n.PendingReview {
+			// a fact changed in a published news (§11.1): its 修改稿 goes out
+			if n.AuthorID == d.UserID || n.PendingByID == d.UserID {
+				return Err(http.StatusForbidden, "OWN_NEWS", "another editor looks at the news you wrote")
+			}
+			w, _, err := a.newsPendingReady(ctx, tx, n)
+			if err != nil {
+				return err
+			}
+			p := n.Pending
+			if err := a.applyPendingTx(ctx, tx, d, n, w, p.FactChanged, p.Correction, p.Note); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE news_articles SET reviewer_id=$2, review_note='' WHERE id=$1`, id, d.UserID); err != nil {
+				return err
+			}
+			status = "published"
+			return newsNoteTx(ctx, tx, id, d.UserID, "approve", "")
+		}
 		switch {
 		case n.Status != "review":
 			return errNewsState
@@ -1485,6 +1595,9 @@ func (a *App) ApproveNews(ctx context.Context, d NewsDesk, id int64) (string, er
 			return Err(http.StatusForbidden, "OWN_NEWS", "another editor looks at the news you wrote")
 		}
 		if status, err = a.goOut(ctx, tx, n, d.UserID); err != nil {
+			return err
+		}
+		if err := newsNoteTx(ctx, tx, id, d.UserID, "approve", ""); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, d.actor(), "news.approve", "news_article", id, map[string]any{"status": status})
@@ -1504,16 +1617,27 @@ func (a *App) ReturnNews(ctx context.Context, d NewsDesk, id int64, note string)
 		if err != nil {
 			return err
 		}
+		// the writer: its author, or who changed a published one
+		writer := n.AuthorID == d.UserID || n.Status == "published" && n.PendingByID == d.UserID
 		switch {
-		case n.Status != "review":
+		case n.Status != "review" && !(n.Status == "published" && n.PendingReview):
 			return errNewsState
-		case n.AuthorID != d.UserID && !d.lead():
+		case !writer && !d.lead():
 			return errNewsLead
-		case n.AuthorID != d.UserID && note == "":
+		case !writer && note == "":
 			return ErrValidation("say why it goes back")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='draft', review_note=$2, reviewer_id=CASE WHEN $3 THEN $4 ELSE reviewer_id END,
-			updated_at=now() WHERE id=$1`, id, note, n.AuthorID != d.UserID, d.UserID); err != nil {
+		if n.Status == "published" {
+			// its 修改稿 is the writer's again; what is out stays
+			if _, err := tx.Exec(ctx, `UPDATE news_articles SET pending_review=false, review_note=$2, updated_at=now() WHERE id=$1`, id, note); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='draft', review_note=$2, reviewer_id=CASE WHEN $3 THEN $4 ELSE reviewer_id END,
+			updated_at=now() WHERE id=$1`, id, note, !writer, d.UserID); err != nil {
+			return err
+		}
+		// the reason stays in the notes: the next return does not write over it (§10.1)
+		if err := newsNoteTx(ctx, tx, id, d.UserID, "return", note); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, d.actor(), "news.return", "news_article", id, map[string]any{"note": note})

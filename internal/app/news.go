@@ -786,6 +786,10 @@ type NewsDeskInfo struct {
 	Topics    []NewsTopic `json:"topics"`
 	AIDraft   bool        `json:"ai_draft"`
 	Translate bool        `json:"translate"`
+	// the third batch (docs/NEWS_DESK_DESIGN.md §10.1): the news whose notes
+	// @-ed me unread, and who is on the desk to @
+	Mentions int          `json:"mentions"`
+	People   []NewsPerson `json:"people"`
 }
 
 // NewsDeskInfoOf answers the desk's frame.
@@ -807,8 +811,8 @@ func (a *App) NewsDeskInfoOf(ctx context.Context, d NewsDesk) (*NewsDeskInfo, er
 		return nil, err
 	}
 	if out.Review {
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_articles WHERE status='review' AND coalesce(author_id, 0) <> $1`, d.UserID).
-			Scan(&out.Waiting); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_articles WHERE (status='review' OR pending_review) AND coalesce(author_id, 0) <> $1
+			AND coalesce(pending_by, 0) <> $1`, d.UserID).Scan(&out.Waiting); err != nil {
 			return nil, err
 		}
 	}
@@ -830,6 +834,12 @@ func (a *App) NewsDeskInfoOf(ctx context.Context, d NewsDesk) (*NewsDeskInfo, er
 		return nil, err
 	}
 	out.AIDraft, out.Translate = m != "", a.translator() != nil
+	if out.Mentions, err = a.newsMentions(ctx, d.UserID); err != nil {
+		return nil, err
+	}
+	if out.People, err = a.newsPeople(ctx); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -841,9 +851,12 @@ func (a *App) NewsDeskInfoOf(ctx context.Context, d NewsDesk) (*NewsDeskInfo, er
 var newsCleanup = []string{
 	`DELETE FROM news_refs WHERE updated_at < now() - interval '30 days'`,
 	fmt.Sprintf(`DELETE FROM news_comments WHERE gone_at < now() - interval '%d days'`, postTrashDays),
+	// a preview link's day is long over
+	`DELETE FROM news_preview_links WHERE expires_at < now() - interval '7 days'`,
 	`DELETE FROM news_images i WHERE i.created_at < now() - interval '30 days'
-		AND NOT EXISTS (SELECT 1 FROM news_articles n WHERE n.cover::text LIKE '%' || i.token || '%' OR n.body::text LIKE '%' || i.token || '%')
-		AND NOT EXISTS (SELECT 1 FROM news_versions v WHERE v.body::text LIKE '%' || i.token || '%')
+		AND NOT EXISTS (SELECT 1 FROM news_articles n WHERE n.cover::text LIKE '%' || i.token || '%' OR n.body::text LIKE '%' || i.token || '%'
+			OR n.pending::text LIKE '%' || i.token || '%')
+		AND NOT EXISTS (SELECT 1 FROM news_versions v WHERE v.body::text LIKE '%' || i.token || '%' OR v.cover::text LIKE '%' || i.token || '%')
 		AND NOT EXISTS (SELECT 1 FROM news_editors e WHERE e.avatar LIKE '%' || i.token || '%')
 		AND NOT EXISTS (SELECT 1 FROM news_topics t WHERE t.cover::text LIKE '%' || i.token || '%')`,
 }

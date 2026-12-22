@@ -58,6 +58,7 @@ export const router = createRouter({
     // the news, one of the plaza's channels (docs/NEWS_DESIGN.md §5)
     { path: '/news', component: () => import('./views/news/NewsHome.vue') },
     { path: '/news/:id(\\d+)', component: () => import('./views/news/NewsArticle.vue'), props: true },
+    { path: '/news/preview/:token([A-Za-z0-9_-]{8,64})', component: () => import('./views/news/NewsArticle.vue'), props: true },
     { path: '/news/author/:slug', component: () => import('./views/news/NewsAuthor.vue'), props: true },
     { path: '/news/:which(about|policy)', component: () => import('./views/news/NewsAbout.vue'), props: true },
     { path: '/news/topic/:topic', component: () => import('./views/news/NewsList.vue'), props: true },

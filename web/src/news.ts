@@ -63,6 +63,8 @@ export const newsHome = (q: { section: string; kind?: string; q: string; offset:
     + `&kind=${q.kind ?? ''}&q=${encodeURIComponent(q.q)}&offset=${q.offset}&${lang()}`)
 export const newsOn = (cc: string) => get<{ on: boolean }>(`/news/on?cc=${encodeURIComponent(cc)}`).then(r => r.on)
 export const newsDetail = (id: number) => get<NewsView>(`/news/${id}?${newsWhere()}&${lang()}`)
+// a story not out yet, by the link its editor made for 24 hours (docs/NEWS_DESK_DESIGN.md §8.3)
+export const newsPreview = (token: string) => get<NewsView>(`/news/preview/${encodeURIComponent(token)}?${lang()}`)
 export const newsComments = (id: number, sort: 'hot' | 'new', offset = 0) => get<NewsComments>(`/news/${id}/comments?sort=${sort}&offset=${offset}&${lang()}`)
 export const newsReplies = (commentID: number) => get<{ replies: NewsComment[] }>(`/news-comments/${commentID}/replies?${lang()}`).then(r => r.replies)
 export const addNewsComment = (id: number, body: string, replyTo = 0, anyway = false) =>
@@ -162,6 +164,7 @@ export function setNewsSize(n: number) { try { localStorage.setItem('news-size',
 export function newsError(e: unknown): string {
   const code = (e as { code?: string })?.code ?? ''
   if (code === 'NEWS_GONE') return t('nw.gone')
+  if (code === 'PREVIEW_GONE') return t('nw.preview_gone')
   if (code === 'NEWS_NOT_FOUND' || code === 'NOT_FOUND') return t('nw.not_found')
   if (code === 'COMMENTS_CLOSED') return t('nw.c_closed')
   if (code === 'PHONE_NOT_VERIFIED') return t('nw.login')
@@ -184,6 +187,9 @@ extend({
   'nw.unconfirmed': ['（待证实）', ' (unconfirmed)'],
   // a brief past the time it holds until (docs/NEWS_DESK_DESIGN.md §12.3)
   'nw.expired': ['这是 {date} 的快讯，可能已经过时', 'This brief is from {date} and may be out of date'],
+  // a preview link (docs/NEWS_DESK_DESIGN.md §8.3)
+  'nw.preview': ['预览：这篇还没上线，只能看，不能评论和转发', 'Preview: not out yet. Read only, no comments or sharing'],
+  'nw.preview_gone': ['这个预览链接已过期，请向编辑要新的', 'This preview link has expired; ask the editor for a new one'],
   'nw.none': ['这里还没有新闻', 'No news here yet'],
   'nw.none_q': ['没有找到相关新闻', 'No news found'],
   'nw.off': ['这个国家还没开通新闻', 'News is not available in this country yet'],

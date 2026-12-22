@@ -749,6 +749,9 @@ var imageRefs = [][2]string{
 	{"deal_messages", "data"},
 	{"news_articles", "cover"},
 	{"news_articles", "body"},
+	{"news_articles", "pending"}, // a published news's 修改稿 (docs/NEWS_DESK_DESIGN.md §11.1)
+	{"news_versions", "cover"},   // a version to bring back (§11.2)
+	{"news_versions", "body"},
 	{"news_editors", "avatar"},
 	{"news_topics", "cover"},
 	{"service_staff", "photo"},
