@@ -201,7 +201,7 @@ func TestParcelStoreQuote(t *testing.T) {
 	for _, x := range q.Quotes {
 		by[x.LineID] = x
 	}
-	if q.Assumed || len(q.Quotes) != 3 {
+	if q.Assumed || !q.Sized || len(q.Quotes) != 3 {
 		t.Fatalf("3.6 kg: %+v", q)
 	}
 	if x := by[s.air]; x.ChargeG != 5000 || x.Freight != 126000 || x.Fixed != 0 || x.Total != 126000 || x.TooBig {
@@ -231,6 +231,12 @@ func TestParcelStoreQuote(t *testing.T) {
 	}
 	if x := by[s.sea]; x.Total != 232500 {
 		t.Fatalf("31 kg by sea %+v, hand-worked 2,325.00", x)
+	}
+	// only a weight: the quote says no size was given, so the page shows the
+	// line by volume its reference price and no estimate (review 21f1e0c
+	// F08+F09a+F09b-4)
+	if q.Sized || q.Assumed {
+		t.Fatalf("31 kg and no size: sized %v assumed %v", q.Sized, q.Assumed)
 	}
 
 	q, err = a.QuoteParcelStore(ctx, s.slug, "", 0, 0, 0, 0)

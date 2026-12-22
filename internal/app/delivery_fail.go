@@ -117,6 +117,10 @@ func (a *App) RiderWait(ctx context.Context, taskID, riderID int64, at *time.Tim
 		if err := a.notifyCustomerWith(ctx, tx, o.ID, "rider_waiting", &orderNews{Args: []string{"n", strconv.Itoa(minutes)}}); err != nil {
 			return err
 		}
+		// waiting at the door after a breakdown: nobody comes for it any more
+		if err := a.swapLeftTx(ctx, tx, o.ID, riderID, Actor{Type: "rider", ID: riderID}); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 	})
 }
@@ -219,6 +223,10 @@ func (a *App) failTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, rid
 		detail["rider_id"] = riderID
 	}
 	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.failed", detail); err != nil {
+		return err
+	}
+	// not on the road any more: a change of rider going for it is called off
+	if err := a.swapLeftTx(ctx, tx, o.ID, riderID, actor); err != nil {
 		return err
 	}
 	return a.notifyCustomerWith(ctx, tx, o.ID, "delivery_failed", &orderNews{Args: []string{"code", in.Code}})

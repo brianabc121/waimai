@@ -606,6 +606,21 @@ func FailKept(kept, prepaid, credit int64) (kp, kc int64, ok bool) {
 	return kp, kept - kp, true
 }
 
+// DeskCredit is what a customer's store balance pays of an order the staff
+// place for them, as it is placed (docs/BALANCE_FIRST_DESIGN.md §4.6, Q3,
+// Q8): as much as the balance holds, up to the total, and on the customer's
+// standing yes no more than its cap an order (cap 0: no cap). The rest is
+// collected at the door or the counter.
+// ₱415.50 with ₱270.00 held → 270.00 (145.50 to collect); a cap of ₱200.00 →
+// 200.00 (215.50); ₱500.00 held → 415.50 (nothing).
+func DeskCredit(total, balance, cap int64) int64 {
+	pays := max(0, min(total, balance))
+	if cap > 0 {
+		pays = min(pays, cap)
+	}
+	return pays
+}
+
 // CashRound is what cash of due is rounded by to the smallest unit of the
 // country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4): down, the part
 // below the unit taken off; nearest, below half of it taken off and from half

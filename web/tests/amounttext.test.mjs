@@ -1,7 +1,7 @@
 // Run with: node --test tests/amounttext.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { amountMinor, amountText, boxText } from '../src/amountText.ts'
+import { amountMinor, amountText, boxKeeps, boxText } from '../src/amountText.ts'
 
 test('a box of money says an amount or none', () => {
   assert.equal(amountMinor('500'), 50000)
@@ -54,4 +54,12 @@ test('a box that may be left open tells empty from 0', () => {
   assert.equal(boxText('0', null, true), '')
   assert.equal(boxText('500.0', 50000, true), '500.0')
   assert.equal(boxText('', 50000, true), '500')
+})
+
+test('a box of money keeps an amount or nothing', () => {
+  // review 21f1e0c F01-15: the number box took these, showed them, and said "no limit" (or 0)
+  for (const typed of ['1e3', '1e4', '-5', '-1', '+5', '1,000', '0x10', '5oo']) assert.equal(boxKeeps(typed), false, typed)
+  for (const typed of ['', ' ', '0', '10', '10.', '10.0', '10.05', '.5', '1000']) assert.equal(boxKeeps(typed), true, typed)
+  // what is kept says the amount it shows
+  assert.equal(amountMinor('1000'), 100000)
 })

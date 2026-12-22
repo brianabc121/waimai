@@ -4,6 +4,7 @@
 >
 > 后来改过：
 > - 骑手出发后整单改价、送达核对门口要收，见 [CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md)
+> - 代码审查 21f1e0c 第 1 批（2026-12-22，PR #608）：堂食结账选了折扣以后收银员自己退货、加单，收款面板等后端重新预览完才显示应收、才能结账（原来还显示退货前的应收和找零）；活动的名额被别桌用完以后，账单下一轮不再留着它（原来留着、结账一直失败；D7c，样例 S76）
 
 > 状态：2026-11-24 v0.1，brian 确认按这个方案全部落实，第 12 节全部按推荐。
 > 效果图：[docs/mockups/checkout-discount-screens/](mockups/checkout-discount-screens/)，原型 [docs/mockups/checkout-discount-prototype/index.html](mockups/checkout-discount-prototype/index.html)（地址后加 `#s1` 到 `#s8` 切换）。

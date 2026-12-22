@@ -203,7 +203,14 @@ func Freight(p LinePlan, boxes []Box) (FreightResult, error) {
 		// JY3
 		r.Freight = p.FirstPrice
 		if r.ChargeG > p.FirstG {
-			r.Freight += ceilDiv(r.ChargeG-p.FirstG, p.ExtraG) * p.ExtraPrice
+			// the units times their price, too large said so as the
+			// other two ways of charging do (review 21f1e0c B01-7: it
+			// wrapped around to some other amount)
+			extra, err := roundHalf(ceilDiv(r.ChargeG-p.FirstG, p.ExtraG), p.ExtraPrice, 1)
+			if err != nil {
+				return FreightResult{}, err
+			}
+			r.Freight += extra
 		}
 	case CalcTiers:
 		// JY4: the whole shipment at its tier's price, rounded once

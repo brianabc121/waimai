@@ -4,7 +4,7 @@ import { ApiError, get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
 import { currentRole, session } from '../session'
 import type { Cash, OverpaidOrder, RiderFloat } from '../types'
-import { stableKey } from '../retry'
+import { refused, stableKey } from '../retry'
 import '../riderFloat'
 import { seqText } from '../seq'
 import '../officeStrings'
@@ -55,17 +55,24 @@ async function returnFloat(f: RiderFloat) {
   const back = toMinor(typed)
   const all = outOf(f.rider_id).reduce((n, x) => n + x.amount, 0)
   if (back < all && !confirm(t('rf.c.short_ask', { s: money(all - back, cur), name: f.rider_name }))) return
-  const body = { rider: f.rider_id, returned: back }
+  // expect: the change this page showed was to come back. The server shares what came back over what is to come
+  // back at that moment; a delivery finished since this page was read made that more, and the amount typed as shown
+  // left the new order's change short in the rider's name without the question above (review 21f1e0c F03-7). Another
+  // amount now: nothing is written, the list is read again and the box shows the new amount.
+  const body = { rider: f.rider_id, returned: back, expect: all }
+  let changed = ''
   try {
-    await post(`/merchant/branches/${bid}/riders/${f.rider_id}/float/return`, { returned: back }, { 'Idempotency-Key': backKey.for(body) })
+    await post(`/merchant/branches/${bid}/riders/${f.rider_id}/float/return`, { returned: back, expect: all }, { 'Idempotency-Key': backKey.for(body) })
     backKey.done()
     delete floatBack[f.rider_id]
     floatNote.value = t('rf.c.back_done', { name: f.rider_name, s: money(back, cur) })
   } catch (e) {
-    if (e instanceof ApiError) backKey.done()
-    error.value = e instanceof ApiError && e.code === 'FLOAT_OVER' ? t('rf.c.over') : (e as Error).message
+    if (refused(e)) backKey.done()
+    if (e instanceof ApiError && e.code === 'FLOAT_CHANGED') { changed = f.rider_name; delete floatBack[f.rider_id] }
+    else error.value = e instanceof ApiError && e.code === 'FLOAT_OVER' ? t('rf.c.over') : (e as Error).message
   }
   await load()
+  if (changed) error.value = t('rf.c.changed', { name: changed, s: money(outOf(f.rider_id).reduce((n, x) => n + x.amount, 0), cur) })
 }
 async function settleFloat(f: RiderFloat, action: 'paid' | 'waived') {
   error.value = ''; floatNote.value = ''

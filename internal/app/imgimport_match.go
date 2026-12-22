@@ -136,14 +136,16 @@ const imagePriceMax = 10_000_000 * 100
 func parseMenuPrice(text string) (int64, bool) {
 	s := strings.TrimSpace(toHalfWidth(text))
 	s = strings.TrimPrefix(s, "+")
-	// "Rs. 95", "Rp. 25.000", "25.000,-": a dot or comma not between two
-	// digits is part of a currency's short name or the ",-" that says no
-	// cents, not of the number (review 5b80f72 B11-12)
+	// "Rs. 95", "Rp. 25.000", "25.000,-": a dot or comma with no digit after
+	// it is part of a currency's short name or the ",-" that says no cents,
+	// not of the number (review 5b80f72 B11-12). One with a digit after it
+	// and none before stays and is refused below: ".50" is half a peso, not
+	// 50.00 (review 21f1e0c B09+B10+B11+B12a-2)
 	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(s), ",-"), ".-"))
 	if rs := []rune(s); len(rs) > 0 {
 		var keep strings.Builder
 		for i, r := range rs {
-			if (r == '.' || r == ',') && !(i > 0 && unicode.IsDigit(rs[i-1]) && i+1 < len(rs) && unicode.IsDigit(rs[i+1])) {
+			if (r == '.' || r == ',') && !(i+1 < len(rs) && unicode.IsDigit(rs[i+1])) {
 				keep.WriteRune(' ')
 				continue
 			}

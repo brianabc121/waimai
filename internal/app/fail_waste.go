@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/stock"
 )
 
 // 送失败带回走报损 (docs/FAIL_WASTE_STATS_DESIGN.md §3, rule SB5): a failed
@@ -80,66 +82,180 @@ func failGoods(ctx context.Context, q Querier, orderID int64, costs bool) ([]Fai
 	return lines, extras, &extra, nil
 }
 
-// stockFailBack puts back what is to go back and writes the waste of the
-// rest (SB5); none when nothing is wasted (the store keeps no stock, or all
-// of it went back). It answers the waste, its number and its total.
-func stockFailBack(ctx context.Context, tx pgx.Tx, branchID, orderID int64, back []FailBackLine, photos []int64, actor Actor) (int64, string, int64, error) {
-	type line struct {
-		id    int64
-		name  string
-		qty   int
-		stock bool
-	}
-	var lines []line
-	if err := rowsEach(ctx, tx, `SELECT oi.id, oi.name, oi.qty, EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_item_id = oi.id
+// failLine is a line of a failed delivery that came back: stock says it took
+// from stock, so that it can be wasted or put back.
+type failLine struct {
+	id    int64
+	name  string
+	qty   int
+	stock bool
+}
+
+func failLines(ctx context.Context, q Querier, orderID int64) ([]failLine, error) {
+	var lines []failLine
+	err := rowsEach(ctx, q, `SELECT oi.id, oi.name, oi.qty, EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_item_id = oi.id
 			AND m.kind IN ('sale', 'sale_back'))
 		FROM order_items oi WHERE oi.order_id=$1 AND oi.prep_status <> 'cancelled' ORDER BY oi.id`, []any{orderID}, func(r pgx.Rows) error {
-		var l line
+		var l failLine
 		err := r.Scan(&l.id, &l.name, &l.qty, &l.stock)
 		lines = append(lines, l)
 		return err
-	}); err != nil {
-		return 0, "", 0, err
-	}
+	})
+	return lines, err
+}
+
+// failPut is how many portions of each line go back into stock, as the
+// staff said: only of lines that took from stock, each once, 0 to all of it.
+func failPut(lines []failLine, back []FailBackLine) (map[int64]int, error) {
 	put := map[int64]int{}
 	for _, b := range back {
 		if b.PutBack == 0 {
 			continue
 		}
-		i := slices.IndexFunc(lines, func(l line) bool { return l.id == b.ItemID })
+		i := slices.IndexFunc(lines, func(l failLine) bool { return l.id == b.ItemID })
 		if i < 0 {
-			return 0, "", 0, ErrValidation("no such line on the order")
+			return nil, ErrValidation("no such line on the order")
 		}
 		if _, twice := put[b.ItemID]; twice {
-			return 0, "", 0, ErrValidation("a line is given twice")
+			return nil, ErrValidation("a line is given twice")
 		}
 		if !lines[i].stock {
-			return 0, "", 0, ErrValidation("only what takes from stock goes back into it")
+			return nil, ErrValidation("only what takes from stock goes back into it")
 		}
 		if b.PutBack < 0 || b.PutBack > lines[i].qty {
-			return 0, "", 0, ErrValidation(fmt.Sprintf("put back 0 to %d of %s", lines[i].qty, lines[i].name))
+			return nil, ErrValidation(fmt.Sprintf("put back 0 to %d of %s", lines[i].qty, lines[i].name))
 		}
 		put[b.ItemID] = b.PutBack
 	}
-	// the order itself took (a bag): wasted with the rest
+	return put, nil
+}
+
+// failBag is whether the order itself still holds stock out (a bag).
+func failBag(ctx context.Context, q Querier, orderID int64) (bool, error) {
 	var extras bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_moves WHERE order_id=$1 AND order_item_id IS NULL
-		AND kind IN ('sale', 'sale_back') GROUP BY stock_item_id HAVING sum(qty) <> 0 OR sum(amount) <> 0)`, orderID).Scan(&extras); err != nil {
-		return 0, "", 0, err
-	}
-	// the bag goes with the goods: back when every line of stock came back
-	// whole (SB-S9), else wasted with the rest (none to put back: wasted)
-	some, wasted := false, false
-	goods := []FailGood{}
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_moves WHERE order_id=$1 AND order_item_id IS NULL
+		AND kind IN ('sale', 'sale_back') GROUP BY stock_item_id HAVING sum(qty) <> 0 OR sum(amount) <> 0)`, orderID).Scan(&extras)
+	return extras, err
+}
+
+// failWastes is the rule of what a close wastes (SB5, SB-S9), for the close
+// and for its plan alike: a line of stock is wasted but what of it is put
+// back; the bag goes with the goods, back only when every line of stock came
+// back whole (none to put back: wasted). wasted: a waste is written.
+func failWastes(lines []failLine, put map[int64]int, extras bool) (allBack, wasted bool) {
+	some := false
 	for _, l := range lines {
-		goods = append(goods, FailGood{Name: l.name, Qty: l.qty - put[l.id], Back: put[l.id]})
 		if l.stock {
 			some = true
 			wasted = wasted || l.qty > put[l.id]
 		}
 	}
-	allBack := some && !wasted
-	wasted = wasted || (extras && !allBack)
+	allBack = some && !wasted
+	return allBack, wasted || (extras && !allBack)
+}
+
+// FailPlanLine is one line of a close's plan: how many portions are wasted
+// and put back and, for who may see costs, what the waste of it takes.
+type FailPlanLine struct {
+	ItemID int64  `json:"order_item_id"`
+	Wasted int    `json:"wasted"`
+	Back   int    `json:"back"`
+	Cost   *int64 `json:"cost,omitempty"`
+}
+
+// failPlanGoods is what stockFailBack would do with back, nothing written:
+// each line's share of what it took goes back stock item by stock item
+// (stock.Share, KC4), as stockGiveBack does it, so the numbers are the ones
+// the waste will hold. cost and costBack are nil for who may not see costs.
+func failPlanGoods(ctx context.Context, q Querier, orderID int64, back []FailBackLine, costs bool) (plan []FailPlanLine, n, nBack int,
+	bagBack, wastes bool, cost, costBack *int64, err error) {
+	lines, err := failLines(ctx, q, orderID)
+	if err != nil {
+		return nil, 0, 0, false, false, nil, nil, err
+	}
+	put, err := failPut(lines, back)
+	if err != nil {
+		return nil, 0, 0, false, false, nil, nil, err
+	}
+	extras, err := failBag(ctx, q, orderID)
+	if err != nil {
+		return nil, 0, 0, false, false, nil, nil, err
+	}
+	// what each line holds of each stock item
+	type held struct{ qty, amt int64 }
+	holds := map[int64][]held{}
+	var bag int64
+	if err := rowsEach(ctx, q, `SELECT COALESCE(order_item_id, 0), -sum(qty), -sum(amount) FROM stock_moves
+		WHERE order_id=$1 AND kind IN ('sale', 'sale_back') GROUP BY order_item_id, stock_item_id`, []any{orderID}, func(r pgx.Rows) error {
+		var line int64
+		var h held
+		if err := r.Scan(&line, &h.qty, &h.amt); err != nil {
+			return err
+		}
+		if line == 0 {
+			bag += h.amt
+		} else if h.qty != 0 || h.amt != 0 {
+			holds[line] = append(holds[line], h)
+		}
+		return nil
+	}); err != nil {
+		return nil, 0, 0, false, false, nil, nil, err
+	}
+	allBack, wastes := failWastes(lines, put, extras)
+	var out, in int64
+	plan = []FailPlanLine{}
+	for _, l := range lines {
+		p := FailPlanLine{ItemID: l.id, Wasted: l.qty - put[l.id], Back: put[l.id]}
+		if l.stock {
+			n, nBack = n+p.Wasted, nBack+p.Back
+			var took, goes int64
+			for _, h := range holds[l.id] {
+				_, amt := stock.Share(h.qty, h.amt, put[l.id], l.qty)
+				took, goes = took+h.amt, goes+amt
+			}
+			out, in = out+took-goes, in+goes
+			if costs {
+				c := took - goes
+				p.Cost = &c
+			}
+		}
+		plan = append(plan, p)
+	}
+	if extras && allBack {
+		in += bag
+	} else if extras {
+		out += bag
+	}
+	if costs {
+		cost, costBack = &out, &in
+	}
+	return plan, n, nBack, extras && allBack, wastes, cost, costBack, nil
+}
+
+// stockFailBack puts back what is to go back and writes the waste of the
+// rest (SB5); none when nothing is wasted (the store keeps no stock, or all
+// of it went back). It answers the waste, its number and its total.
+func stockFailBack(ctx context.Context, tx pgx.Tx, branchID, orderID int64, back []FailBackLine, photos []int64, actor Actor) (int64, string, int64, error) {
+	lines, err := failLines(ctx, tx, orderID)
+	if err != nil {
+		return 0, "", 0, err
+	}
+	put, err := failPut(lines, back)
+	if err != nil {
+		return 0, "", 0, err
+	}
+	// the order itself took (a bag): wasted with the rest
+	extras, err := failBag(ctx, tx, orderID)
+	if err != nil {
+		return 0, "", 0, err
+	}
+	// the bag goes with the goods: back when every line of stock came back
+	// whole (SB-S9), else wasted with the rest (none to put back: wasted)
+	goods := []FailGood{}
+	for _, l := range lines {
+		goods = append(goods, FailGood{Name: l.name, Qty: l.qty - put[l.id], Back: put[l.id]})
+	}
+	_, wasted := failWastes(lines, put, extras)
 	// what goes back, first
 	for _, l := range lines {
 		if k := put[l.id]; k > 0 {

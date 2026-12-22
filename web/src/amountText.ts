@@ -11,6 +11,13 @@ export function amountMinor(text: string | number): number | null {
   return Number.isFinite(v) && v >= 0 ? v : null
 }
 
+// boxKeeps is whether a box of money keeps what was typed into it: nothing,
+// or an amount. "1e3" and "-5" are numbers to the browser's number box and
+// no amount here: the box went on showing them while it said nothing (a limit
+// nobody set) or 0 (review 21f1e0c F01-15). What it does not keep is not
+// shown: the box goes back to what it held.
+export const boxKeeps = (typed: string): boolean => typed.trim() === '' || amountMinor(typed) !== null
+
 // amountText is how a box of money starts out for an amount in hundredths:
 // "10.05", "10" for 10.00, and empty for nothing.
 export const amountText = (minor: number): string => minor ? String(minor / 100) : ''

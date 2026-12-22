@@ -409,6 +409,46 @@ func replanTimed(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) error
 			return err
 		}
 	}
+	// A guest who shared a table (only the line holding it has the
+	// stretch, B14-1) and was moved alone to another has that table
+	// to themselves now: it is theirs in the calendar, so it is timed and
+	// paid too (G6; review 21f1e0c B12b+B13+B14+B15a+B15b+B16-8: it had no
+	// stretch, was never opened and cost nothing). One stretch a table.
+	rows, err := tx.Query(ctx, `SELECT oi.id, oi.resource_id, oi.starts_at, oi.ends_at FROM order_items oi
+		WHERE oi.order_id=$1 AND oi.line_kind=$2 AND oi.prep_status <> 'cancelled' AND oi.svc_status=$3
+			AND oi.resource_id IS NOT NULL AND oi.starts_at IS NOT NULL AND oi.ends_at IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM timed_sessions ts WHERE ts.order_id = oi.order_id AND ts.resource_id = oi.resource_id
+				AND ts.state IN ('planned', 'running'))
+		ORDER BY oi.guest_no, oi.id`, orderID, ItemService, LineWaiting)
+	if err != nil {
+		return err
+	}
+	type bare struct {
+		line, res int64
+		from, to  time.Time
+	}
+	alone, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (bare, error) {
+		var x bare
+		return x, r.Scan(&x.line, &x.res, &x.from, &x.to)
+	})
+	if err != nil {
+		return err
+	}
+	planned := map[int64]bool{}
+	for _, x := range alone {
+		k, r := timedTable(kinds, x.res)
+		if k == nil || k.Timed == nil || planned[x.res] {
+			continue
+		}
+		planned[x.res] = true
+		batch, err := firstBatch(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
+		if err := planSeg(ctx, tx, b, orderID, x.line, batch, k, r, x.from, x.to); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

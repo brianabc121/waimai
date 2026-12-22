@@ -191,6 +191,11 @@ type SwapLine struct {
 	Kind string `json:"kind"`
 	// Timezone is the store's, for the times on the riders' phones
 	Timezone string `json:"timezone,omitempty"`
+	// Currency is the order's: the money Float is in. The riders' cards
+	// took it from another order the rider carried or held cash for, and a
+	// free rider sent to a store of another money read "₱20" of RM20
+	// (review 21f1e0c F03-5).
+	Currency string `json:"currency,omitempty"`
 	// RemakeOld: made again at the store (JJ6), what the rider does with
 	// the portion they carry (bring, toss); WasteNo: the waste it is on
 	RemakeOld string `json:"remake_old,omitempty"`
@@ -215,7 +220,7 @@ const swapCols = `s.id, s.trouble_id, s.branch_id, s.order_id, o.public_no, o.or
 		AND (f.status = 'out' OR f.moved_from = s.from_rider_id) ORDER BY f.id DESC LIMIT 1), 0),
 	s.from_store, b.handoff_check AND o.kind = 'goods', s.told_customer, COALESCE(au.display_name, ''), s.arranged_at,
 	s.taken_at, s.taken_m, s.ended_at, s.end_note, s.lost_at, tr.kind, b.timezone, s.remake_old,
-	(SELECT d.seq FROM stock_docs d WHERE d.swap_id = s.id)`
+	(SELECT d.seq FROM stock_docs d WHERE d.swap_id = s.id), o.currency`
 
 const swapFrom = `FROM rider_swaps s JOIN orders o ON o.id = s.order_id JOIN branches b ON b.id = s.branch_id
 	JOIN rider_troubles tr ON tr.id = s.trouble_id
@@ -234,7 +239,8 @@ func querySwaps(ctx context.Context, q Querier, where string, args ...any) ([]Sw
 		err := r.Scan(&s.ID, &s.TroubleID, &s.BranchID, &s.OrderID, &s.PublicNo, &no, &s.Bags, &s.Address, &s.FromRiderID, &s.FromName, &s.FromPhone,
 			&s.ToRiderID, &s.ToName, &s.ToPhone, &s.Mode, &s.Status, &s.MeetLat, &s.MeetLng, &s.MeetNote, &s.FromLat, &s.FromLng,
 			&s.FromAt, &s.EtaMeet, &s.EtaDrop, &s.LateMinutes, &s.FloatWith, &s.Float, &s.FromStore, &s.CheckOn, &s.ToldCustomer,
-			&s.ArrangedBy, &s.ArrangedAt, &s.TakenAt, &s.TakenM, &s.EndedAt, &s.EndNote, &s.LostAt, &s.Kind, &s.Timezone, &s.RemakeOld, &waste)
+			&s.ArrangedBy, &s.ArrangedAt, &s.TakenAt, &s.TakenM, &s.EndedAt, &s.EndNote, &s.LostAt, &s.Kind, &s.Timezone, &s.RemakeOld, &waste,
+			&s.Currency)
 		if waste != nil {
 			s.WasteNo = docNo("waste", *waste)
 		}
@@ -595,6 +601,47 @@ func troubleSettle(ctx context.Context, tx pgx.Tx, troubleID int64) error {
 		_, err = tx.Exec(ctx, `UPDATE rider_troubles SET status = 'arranged', arranged_at = COALESCE(arranged_at, now()) WHERE id = $1`, troubleID)
 	}
 	return err
+}
+
+// swapLeftTx is called when an order stops being on the road with its
+// rider another way than by a change of rider: they brought it to the door
+// after all, it could not be delivered, it was closed. A change of rider
+// still going for it is called off (the new rider is told not to come, the
+// change given them at the store is theirs to hand back, PS9), and the
+// breakdowns of the rider who had it are worked out again: nothing left
+// with them and nobody on the way, done. Before, both stayed as they were
+// until someone tapped "fixed": the rider out of the queue, the card on the
+// new rider's phone, their change not asked back (review 21f1e0c B37-2).
+func (a *App) swapLeftTx(ctx context.Context, tx pgx.Tx, orderID, riderID int64, actor Actor) error {
+	ss, err := querySwaps(ctx, tx, `s.order_id = $1 AND s.status = 'going'`, orderID)
+	if err != nil {
+		return err
+	}
+	var troubles []int64
+	for _, s := range ss {
+		if err := a.endSwapTx(ctx, tx, s, "cancelled", "left", actor); err != nil {
+			return err
+		}
+		troubles = append(troubles, s.TroubleID)
+	}
+	if riderID != 0 {
+		rows, err := tx.Query(ctx, `SELECT id FROM rider_troubles WHERE rider_id = $1 AND status IN ('open', 'arranged')`, riderID)
+		if err != nil {
+			return err
+		}
+		open, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		troubles = append(troubles, open...)
+	}
+	slices.Sort(troubles)
+	for _, id := range slices.Compact(troubles) {
+		if err := troubleSettle(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---- who can come, and when the orders get there (§4.3) ----
@@ -1122,7 +1169,7 @@ func (a *App) ArrangeSwap(ctx context.Context, branchID, riderID int64, idemKey 
 				// the change stays with the rider who broke down: a new rider
 				// setting off from the store is given the order's own (JJ3)
 				if !p.FloatWith && fromStore {
-					if err := giveChangeTx(ctx, tx, o, p.RiderID, nil, nil, actor); err != nil {
+					if _, err := giveChangeTx(ctx, tx, o, p.RiderID, nil, nil, actor); err != nil {
 						return aboutOrder(err, o.ID, no)
 					}
 				}

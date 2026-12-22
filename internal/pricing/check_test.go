@@ -868,6 +868,59 @@ func TestPricingCheckSamples(t *testing.T) {
 			Adjustments: []Adjustment{{Kind: "dish_percent", Stage: StageItem, PercentBP: 1000, Lines: []string{"chicken"}},
 				{Kind: "promotion", Stage: StageDelivery, Amount: 4900}}},
 			want{goods: 3380, ship: 4900, total: 31420, disc: []int64{3380}, svcs: []int64{0}, taxs: []int64{0}}},
+		// S75 (review 21f1e0c B01-1, brian 2026-12-22): a table, tax 12% in the prices, service 5%, 满300减30.
+		// Chicken × 2 338.00 and a tea 69.00 = 407.00: 30.00 shared 24.914 / 5.086 → 24.91 / 5.09 (the tea's
+		// fraction is larger); 313.09 + 63.91 = 377.00; service 15.6545 / 3.1955 → 15.65 / 3.20 = 18.85;
+		// payable 395.85; tax 395.85 × 12/112 = 42.4125 → 42.41 (35.22 + 7.19).
+		{"S75 堂食满300减30 下单", Input{Lines: []Line{{Key: "chicken", Amount: 33800}, {Key: "tea", Amount: 6900}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, svc: 1885, tax: 4241, total: 39585, disc: []int64{2491, 509}, svcs: []int64{1565, 320}, taxs: []int64{3522, 719}}},
+		// The kitchen is out of one chicken (the store's fault): 238.00 keeps 30.00 × 238 ÷ 407 = 17.5429… →
+		// 17.54, shared 12.4549 / 5.0851 → 12.45 / 5.09; 156.55 + 63.91 = 220.46; service 7.8275 / 3.1955 →
+		// 7.83 / 3.19 = 11.02 (11.023); payable 231.48; tax 231.48 × 12/112 = 24.8014 → 24.80: 17.6121 /
+		// 7.1893 → 17.61 / 7.19.
+		{"S75 店铺原因退一份鸡，活动按比例留", Input{Lines: []Line{{Key: "chicken", Amount: 16900}, {Key: "tea", Amount: 6900}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 1754}}},
+			want{goods: 1754, svc: 1102, tax: 2480, total: 23148, disc: []int64{1245, 509}, svcs: []int64{783, 319}, taxs: []int64{1761, 719}}},
+		// A water 30.00 added: 268.00 is under 300.00, and the 17.54 kept stays (the floor): shared 11.0606 /
+		// 4.5159 / 1.9634 → 11.06 / 4.52 / 1.96; 157.94 + 64.48 + 28.04 = 250.46; service 7.897 / 3.224 /
+		// 1.402 → 7.90 / 3.22 / 1.40 = 12.52 (12.523); payable 262.98; tax 262.98 × 12/112 = 28.1764 → 28.18:
+		// 17.7686 / 7.2536 / 3.1543 → 17.77 / 7.25 / 3.16.
+		{"S75 加一瓶水不到门槛，留下的不少", Input{
+			Lines:       []Line{{Key: "chicken", Amount: 16900}, {Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 1754}}},
+			want{goods: 1754, svc: 1252, tax: 2818, total: 26298,
+				disc: []int64{1106, 452, 196}, svcs: []int64{790, 322, 140}, taxs: []int64{1777, 725, 316}}},
+		// Another tea added: 337.00 reaches 300.00 again, 30.00 off: 15.0445 / 6.1424 / 2.6706 / 6.1424 →
+		// 15.05 / 6.14 / 2.67 / 6.14; 153.95 + 62.86 + 27.33 + 62.86 = 307.00; service 7.6975 / 3.143 /
+		// 1.3665 / 3.143 → 7.70 / 3.14 / 1.37 / 3.14 = 15.35; payable 322.35; tax 322.35 × 12/112 = 34.5375 →
+		// 34.54: 17.3196 / 7.0714 / 3.075 / 7.0714 → 17.32 / 7.07 / 3.08 / 7.07.
+		{"S75 再加一杯茶到门槛，重新满减30", Input{
+			Lines:       []Line{{Key: "chicken", Amount: 16900}, {Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}, {Key: "tea2", Amount: 6900}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, svc: 1535, tax: 3454, total: 32235,
+				disc: []int64{1505, 614, 267, 614}, svcs: []int64{770, 314, 137, 314}, taxs: []int64{1732, 707, 308, 707}}},
+		// The guests send that tea back: 268.00, priced on what is left, nothing off: service 8.45 / 3.45 /
+		// 1.50 = 13.40; payable 281.40; tax 281.40 × 12/112 = 30.15: 19.0125 / 7.7625 / 3.375 → 19.01 / 7.76 / 3.38.
+		{"S75 顾客退掉那杯茶，不到门槛", Input{
+			Lines: []Line{{Key: "chicken", Amount: 16900}, {Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}},
+			want{svc: 1340, tax: 3015, total: 28140, disc: []int64{0, 0, 0}, svcs: []int64{845, 345, 150}, taxs: []int64{1901, 776, 338}}},
+		// S76 (review 21f1e0c B01-8): the same table rules, 满100减10 with one use in all. Water × 4 120.00 −
+		// 10.00 = 110.00, service 5.50, payable 115.50, tax 115.50 × 12/112 = 12.375 → 12.38. The use is taken
+		// by another table; a water added: 150.00, no promotion: service 6.00 + 1.50 = 7.50, payable 157.50,
+		// tax 157.50 × 12/112 = 16.875 → 16.88: 13.50 / 3.375 → 13.50 / 3.38.
+		{"S76 堂食满100减10 下单", Input{Lines: []Line{{Key: "water", Amount: 12000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 1000}}},
+			want{goods: 1000, svc: 550, tax: 1238, total: 11550, disc: []int64{1000}, svcs: []int64{550}, taxs: []int64{1238}}},
+		{"S76 名额被别桌用完后加单，没有满减", Input{Lines: []Line{{Key: "water", Amount: 12000}, {Key: "water2", Amount: 3000}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}},
+			want{svc: 750, tax: 1688, total: 15750, disc: []int64{0, 0}, svcs: []int64{600, 150}, taxs: []int64{1350, 338}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

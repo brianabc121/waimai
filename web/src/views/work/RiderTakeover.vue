@@ -88,7 +88,7 @@ async function missed(s: SwapLine, why: 'bag' | 'nobody') {
       <template v-if="s.status === 'going'">
         <div v-if="s.no_head" class="small hc-no">{{ maskedNo(s.no_head) }}</div>
         <label v-if="s.float_with && s.float" class="small jj-float"><input v-model="of(s).float" type="checkbox" data-testid="rider-takeover-float">
-          {{ t('jj.t.float', { s: money(s.float, currency) }) }}</label>
+          {{ t('jj.t.float', { s: money(s.float, s.currency || currency) }) }}</label>
         <HandoffDigits v-if="s.check_on" :ref="el => keepBox(s.id, el)" :state="of(s).bad ? 'bad' : ''" :disabled="of(s).busy || waiting(s)" :label="s.public_no" @done="d => take(s, d)" />
         <button v-else class="btn primary block" :disabled="of(s).busy" data-testid="rider-takeover-got" @click="take(s)">{{ t('jj.t.got') }}</button>
         <div v-if="of(s).msg" class="banner small" :class="of(s).bad ? 'bad' : 'ok'" data-testid="rider-takeover-msg">{{ of(s).msg }}</div>

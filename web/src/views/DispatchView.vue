@@ -13,7 +13,7 @@ import { ApiError, api, get, newKey, post } from '../api'
 import { money, t, toMajor, toMinor, whenText } from '../i18n'
 import { useLive } from '../live'
 import { useNow } from '../now'
-import { stableKey } from '../retry'
+import { refused, stableKey } from '../retry'
 import { can, currentRole, session } from '../session'
 import { tones } from '../tones'
 import type { BoardChange, DispatchBoard, Order, QueuedRider } from '../types'
@@ -229,7 +229,18 @@ function editChange(o: Order) {
 watch(mid, l => { for (const k in typedChange) if (!l.some(o => o.id === Number(k) && changeEditable(o))) delete typedChange[k] })
 // before the orders go, the change out of the drawer said in one line (Q3); all paid: none
 // and the orders whose balance the customer has not confirmed: the rider collects all of it (docs/BALANCE_FIRST_DESIGN.md §4.6)
-const changeAsk = ref<{ handoff: boolean; name: string; sum: number; lines: { no: string; s: number }[]; pending: { no: string; s: number }[] } | null>(null)
+// What goes to the server is what the desk saw when it pressed the button:
+// the rider, the orders and each one's change are put down then (AssignPlan)
+// and sent as they are once the dialog is confirmed. Read again at that
+// moment they could be another rider (the pick follows the queue) and other
+// orders (the board refreshes under the dialog), while the dialog still said
+// "hand ₱300 to Juan" (review 21f1e0c F14-3).
+interface AssignPlan {
+  handoff: boolean
+  rider: { id: number; display_name: string }
+  list: { id: number; was: number; change?: number; due?: number }[]
+}
+const changeAsk = ref<{ plan: AssignPlan; name: string; sum: number; lines: { no: string; s: number }[]; pending: { no: string; s: number }[] } | null>(null)
 function assign(handoff: boolean) {
   const r = rider.value
   if (!r || !pickedOrders.value.length || busy.value) return
@@ -245,33 +256,45 @@ function assign(handoff: boolean) {
   const lines = pickedOrders.value.filter(o => changeOf(o) && !(changeOf(o)!.given && o.delivery?.rider_id === r.id))
     .map(o => ({ no: seqText(o) || o.public_no, s: shownChange(o) })).filter(x => x.s > 0)
   const sum = lines.reduce((n, x) => n + x.s, 0)
-  const pending = pickedOrders.value.filter(creditPending).map(o => ({ no: seqText(o) || o.public_no, s: o.totals.total }))
-  if (sum > 0 || pending.length) changeAsk.value = { handoff, name: r.display_name, sum, lines, pending }
-  else void doAssign(handoff)
+  // what the rider takes at the door, as the order's card says it (the cash rounded, LQ4): not the order's total
+  // (review 21f1e0c F14-8)
+  const pending = pickedOrders.value.filter(creditPending).map(o => ({ no: seqText(o) || o.public_no, s: o.cash_due ?? o.due ?? 0 }))
+  const plan: AssignPlan = {
+    handoff, rider: { id: r.id, display_name: r.display_name },
+    list: pickedOrders.value.map(o => {
+      const c = changeOf(o)
+      const p = { id: o.id, was: o.delivery?.rider_id ?? 0 }
+      return c ? { ...p, change: shownChange(o), due: doorOf(c) } : p
+    }),
+  }
+  if (sum > 0 || pending.length) changeAsk.value = { plan, name: r.display_name, sum, lines, pending }
+  else void doAssign(plan)
 }
 function changeGo() {
   const a = changeAsk.value
   changeAsk.value = null
-  if (a) void doAssign(a.handoff)
+  if (a) void doAssign(a.plan)
 }
-async function doAssign(handoff: boolean) {
-  const r = rider.value
-  if (!r || !pickedOrders.value.length || busy.value) return
-  const list = pickedOrders.value.map(o => {
-    const c = changeOf(o)
-    const p = { id: o.id, was: o.delivery?.rider_id ?? 0 }
-    return c ? { ...p, change: shownChange(o), due: doorOf(c) } : p
-  })
+async function doAssign(plan: AssignPlan) {
+  const { rider: r, handoff, list } = plan
+  if (!list.length || busy.value) return
   const send = async (d: Digits) => {
     const body = { rider_id: r.id, handoff, orders: list.map(x => d[x.id] ? { ...x, check_digits: d[x.id] } : x) }
-    try { await post(`/merchant/branches/${bid}/dispatch/assign`, body, { 'Idempotency-Key': assignKey.for(body) }) } finally { assignKey.done() }
+    // the key goes once the server answered, done or refused; an answer lost keeps it for the next try (F14-2)
+    try {
+      await post(`/merchant/branches/${bid}/dispatch/assign`, body, { 'Idempotency-Key': assignKey.for(body) })
+      assignKey.done()
+    } catch (e) {
+      if (refused(e)) assignKey.done()
+      throw e
+    }
   }
   busy.value = true; error.value = ''
   try {
     if (await hc.withCheck({ title: t('hc.sh.go_t', { name: r.display_name }), go: t('hc.sh.go_out'), note: t('hc.sh.only_assign') }, send)) {
       say(t(handoff ? 'dsp.done_go' : 'dsp.done', { name: r.display_name, n: list.length }))
       for (const x of list) delete typedChange[x.id]
-      picked.value = []
+      picked.value = picked.value.filter(id => !list.some(x => x.id === id))
     }
   } catch (e) {
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
@@ -954,7 +977,7 @@ const when = (iso: string) => whenText(iso, tz.value)
         </template>
         <div v-for="x in changeAsk.pending" :key="'p' + x.no" class="banner warn small" data-testid="dp-credit-pending">{{ x.no }} · {{ t('bf.pending_rider', { s: money(x.s, cur) }) }}</div>
         <div class="row"><span class="sp"></span><button type="button" class="btn" @click="changeAsk = null">{{ t('dsp.cancel') }}</button>
-          <button type="button" class="btn primary" data-testid="dp-change-go" @click="changeGo">{{ changeAsk.handoff ? t('dsp.assign_go') : t('dsp.assign', { n: picked.length }) }}</button></div>
+          <button type="button" class="btn primary" data-testid="dp-change-go" @click="changeGo">{{ changeAsk.plan.handoff ? t('dsp.assign_go') : t('dsp.assign', { n: changeAsk.plan.list.length }) }}</button></div>
       </div>
     </div>
 

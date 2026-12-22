@@ -18598,5 +18598,7 @@
  "ix.v_unheard":"La otra persona aún no lo escuchó",
  "nw.expired":"Esta breve es del {date} y puede estar desactualizada",
  "nw.preview":"Vista previa: aún no publicada. Solo lectura, sin comentarios ni compartir",
- "nw.preview_gone":"Este enlace de vista previa ha caducado; pide uno nuevo al editor"
+ "nw.preview_gone":"Este enlace de vista previa ha caducado; pide uno nuevo al editor",
+ "rf.c.changed":"El cambio que {name} debe devolver ha cambiado: ahora es {s}. Revísalo y confirma de nuevo",
+ "jj.l.why.left":"ya no hace falta cambiar de repartidor"
 }

@@ -6,6 +6,7 @@
 > - 店铺原因退货时活动金额按剩下商品的比例保留（PR #117）
 > - 退到最后一件商品时连包装费、它的税和配送费一起退（PR #154）
 > - 界面文案“退菜”统一改成“退货”（PR #165）
+> - 代码审查 21f1e0c 第 1 批（2026-12-22，PR #608）：堂食店铺原因退货后留下的活动，之后加单不到门槛时至少留着那么多（brian 2026-12-22 定，和外卖加单一致；PRICING_CHECK.md D7c，样例 S75）
 
 > 状态：2026-11-24 v0.1，brian 确认第 12 节全部按推荐（“按推荐来”），已实现（见文末“实现说明”）。
 > 效果图：[docs/mockups/void-item-screens/](mockups/void-item-screens/)，原型 [docs/mockups/void-item-prototype/index.html](mockups/void-item-prototype/index.html)（地址后加 `#s1` 到 `#s6` 切换）。

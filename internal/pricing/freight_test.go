@@ -287,3 +287,30 @@ func TestPricingCheckSamplesParcelLevel(t *testing.T) {
 		t.Fatal("S59 (c) a rate over 100% was taken")
 	}
 }
+
+// JY3 (review 21f1e0c B01-7): the extra weight times its price says so when
+// it is too large, as the tiers and the volume do; it wrapped around before.
+//
+//	divisor 1, to the gram, first 1 g at 0.00, each further gram 1,000,000.00:
+//	a box of 1000 × 1000 × 1000 cm is 10⁹ cm³ × 1000 ÷ 1 = 10¹² g;
+//	(10¹² − 1) × 10⁸ cents is about 10²⁰, more than an int64 holds (9.2 × 10¹⁸)
+//	an everyday line (÷ 6000, to 500 g, first 1 kg 180.00, each 500 g 45.00)
+//	with 200 such boxes: 10¹² ÷ 6000 = 166,666,666.67 → 166,666,667 g → 166,667,000 g
+//	a box, 33,333,400,000 g in all; (33,333,400,000 − 1,000) ÷ 500 = 66,666,798
+//	steps × 45.00 = 3,000,005,910.00, + 180.00 = 3,000,006,090.00
+func TestFreightFirstExtraTooLarge(t *testing.T) {
+	huge := Box{WeightG: 1000, L: 1000, W: 1000, H: 1000}
+	wild := LinePlan{Calc: CalcFirstExtra, Divisor: 1, StepG: 1, MinG: 1, FirstG: 1, FirstPrice: 0, ExtraG: 1, ExtraPrice: 100000000}
+	if r, err := Freight(wild, []Box{huge}); err != ErrTooLarge {
+		t.Fatalf("10¹² g at 1,000,000.00 a gram: %+v %v; hand-worked too large", r, err)
+	}
+	day := LinePlan{Calc: CalcFirstExtra, Divisor: 6000, StepG: 500, MinG: 1000, FirstG: 1000, FirstPrice: 18000, ExtraG: 500, ExtraPrice: 4500}
+	boxes := make([]Box, 200)
+	for i := range boxes {
+		boxes[i] = huge
+	}
+	r, err := Freight(day, boxes)
+	if err != nil || r.ChargeG != 33333400000 || r.Freight != 300000609000 {
+		t.Fatalf("200 of the largest boxes: %d g, %d, %v; hand-worked 33,333,400,000 g, 3,000,006,090.00", r.ChargeG, r.Freight, err)
+	}
+}
