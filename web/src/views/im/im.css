@@ -15,6 +15,12 @@
 .cp-msg.me .ix-meta, .me .ix-meta { color: rgba(255, 246, 227, .78); }
 .ix-meta.tk-read .tk { color: #f4cf73; }
 .ix-meta.tk-failed { color: #d92d20; }
+/* the back offices: "已读" gold, "未读" grey after the ticks (docs/READ_RECEIPT_DESIGN.md §5.1) */
+.ix-meta .tk-w { font-weight: 600; margin-inline-start: 2px; }
+.ix-meta.tk-read .tk-w { color: #c8962b; }
+.ix-meta.tk-sent .tk-w { color: #9a8a7b; }
+.cp-msg.me .ix-meta.tk-read .tk-w, .me .ix-meta.tk-read .tk-w, .ix-meta.over.tk-read .tk-w, .ix-meta.stk.tk-read .tk-w { color: #f4cf73; }
+.cp-msg.me .ix-meta.tk-sent .tk-w, .me .ix-meta.tk-sent .tk-w { color: rgba(255, 246, 227, .78); }
 .ix-meta.over { position: absolute; inset-inline-end: 6px; bottom: 6px; top: auto; float: none; margin: 0; padding: 3px 6px; border-radius: 9px; background: rgba(0, 0, 0, .42); color: #fff !important; }
 .ix-meta.over.tk-read .tk { color: #f4cf73; }
 .ix-meta.stk { float: none; align-self: flex-end; margin: 2px 4px 0; top: 0; padding: 3px 6px; border-radius: 9px; background: rgba(60, 35, 20, .28); color: #fff !important; }
@@ -252,6 +258,8 @@ button.ab-row, a.ab-row { cursor: pointer; }
 /* the menu: the screen darkens; reactions on top, then the actions */
 .ix-mm-back { position: fixed; inset: 0; z-index: 140; background: rgba(30, 15, 8, .32); }
 .ix-mm { position: fixed; background: #fffdf8; border-radius: 14px; box-shadow: 0 10px 34px rgba(40, 15, 5, .28); overflow: hidden; display: grid; padding-bottom: 4px; }
+/* what is known of the message's reading, on top of its menu (§5.2) */
+.ix-mm-note { padding: 9px 14px 7px; font-size: 12px; color: #8a7a6c; border-bottom: 1px solid #f0e4d2; line-height: 1.35; }
 .ix-mm-emo { display: flex; justify-content: space-between; align-items: center; gap: 0; padding: 8px 6px 6px; border-bottom: 1px solid #f0e4d2; }
 .ix-mm-emo button, .ix-mm-all button { flex: none; border: 0; background: none; font-size: 23px; line-height: 1; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; padding: 0; display: grid; place-items: center; transition: transform .1s; }
 .ix-mm-emo button:hover, .ix-mm-all button:hover { transform: scale(1.18); background: #f6ecdd; }
@@ -289,3 +297,10 @@ button.ab-row, a.ab-row { cursor: pointer; }
 
 /* a short word in the middle of the pane: copied, could not be sent */
 .ix-toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; background: rgba(40, 20, 10, .84); color: #fff; font-size: 13.5px; padding: 8px 14px; border-radius: 18px; pointer-events: none; max-width: 80%; text-align: center; }
+
+/* ✓ / ✓✓ before a list row's last line (docs/READ_RECEIPT_DESIGN.md §5.1) */
+.ix-rt { display: inline-flex; vertical-align: -3px; margin-inline-end: 3px; color: #a8998b; flex: none; }
+.ix-rt.read { color: #c8962b; }
+/* a row someone marked unread: a red dot without a number (§6.3) */
+.ms-row .num.dot, .ix-dot { min-width: 10px !important; width: 10px; height: 10px !important; padding: 0 !important; border-radius: 50%; background: #e5352b; display: inline-block; flex: none; }
+.dk-rowmenu { position: fixed !important; top: auto; inset-inline-end: auto; }

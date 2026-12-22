@@ -22,6 +22,7 @@ import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
 import { siteUnread } from '../../inboxBadge'
+import '../../im/receipt'
 import { CACHE_CONVS, cached, draftOf, keep, onTouched } from '../../im/local'
 import { typingIn, typingText } from '../../im/typing'
 import { inPane, openConv } from '../../im/pane'
@@ -29,7 +30,7 @@ import { FIND_TYPES, searchInbox, snippet, type ConvHit, type FindType } from '.
 import '../../im/msgs' // its words: 我, [草稿]
 import './im.css'
 import {
-  INBOX_FILTERS, canArchive, canDelete, convId, convKey, inFilter, loadInbox, markRead, merchantRow, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
+  INBOX_FILTERS, canArchive, canDelete, convId, convKey, inFilter, loadInbox, markRead, merchantRow, readAllInbox, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
 } from '../../inbox'
 
@@ -91,7 +92,8 @@ let hearing = false
 watch(() => !!box.value, on => {
   if (!on || hearing) return
   hearing = true
-  stop = listen(() => void load())
+  // a message, or a reading: the other side's (the ticks) or this customer's on another device (§9)
+  stop = listen(() => void load(), () => void load())
   void connect().catch(() => null)
 })
 onBeforeUnmount(() => stop())
@@ -127,6 +129,12 @@ const here = computed(() => all.value.filter(r => r.archived === archived.value)
 const archivedCount = computed(() => all.value.filter(r => r.archived).length)
 const count = (f: InboxFilter) => here.value.filter(r => inFilter(r, f)).length
 // groups and second-hand show only for whoever has some; the numbers are of the list on screen
+// 全部标为已读 in the "未读" filter (docs/READ_RECEIPT_DESIGN.md §9), after asking
+async function readAll() {
+  const n = shown.value.length
+  if (!n || !confirm(t('rcp.read_all_q', { n }))) return
+  try { show(await readAllInbox(archived.value)) } catch (e) { error.value = describe(e) }
+}
 const chips = computed(() => INBOX_FILTERS.filter(f => f === 'all' || f === 'unread' || f === 'order' || count(f) > 0))
 const chipNum = (f: InboxFilter) => f === 'unread' || (f === 'order' && filter.value === 'order') ? count(f) : 0
 watch(archived, () => { filter.value = 'all'; q.value = ''; opened.value = '' })
@@ -329,6 +337,8 @@ function back() { void router.replace('/messages') }
         </div>
       </div>
 
+      <button v-if="filter === 'unread' && !needle && !ftype && shown.length" type="button" class="ib-readall" data-testid="inbox-read-all" @click="readAll">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5l5 5L17 7M10 16l1.5 1.5L22 7" /></svg>{{ t('rcp.read_all') }}</button>
       <p v-if="needle && !ftype && shown.length" class="ib-sec" data-testid="find-chats">{{ t('ix.find_chats') }}</p>
       <div v-for="r in (ftype ? [] : shown)" :key="keyOf(r)" class="ib-sw" :class="{ live: drag?.key === keyOf(r) }">
         <div class="ib-acts left" :style="{ width: RIGHT_W + 'px' }">
@@ -452,6 +462,7 @@ function back() { void router.replace('/messages') }
 </template>
 
 <style scoped>
+.ib-readall { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 16px; border: 0; border-bottom: 1px solid #f0e4d2; background: #fffaf1; color: #8a5a12; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: start; }
 .ibx { font-size: 14px; min-height: 100vh; background: var(--bg); padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); }
 .ib-head { position: sticky; top: 0; z-index: 12; background: var(--red-bg); color: #fff6e3; }
 .ib-bar { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 12px 2px 16px; }

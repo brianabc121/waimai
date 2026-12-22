@@ -7,7 +7,8 @@ import { t } from '../../i18n'
 import '../../im/msgs'
 
 export interface MenuItem { key: string; label: string; danger?: boolean }
-const props = defineProps<{ anchor: DOMRect | null; react?: boolean; mineEmoji?: string; reply?: boolean; copy?: boolean; recall?: boolean; items?: MenuItem[] }>()
+// note: a grey line on top, what is known of its reading (docs/READ_RECEIPT_DESIGN.md §5.2)
+const props = defineProps<{ anchor: DOMRect | null; note?: string; react?: boolean; mineEmoji?: string; reply?: boolean; copy?: boolean; recall?: boolean; items?: MenuItem[] }>()
 const emit = defineEmits<{ react: [emoji: string]; reply: []; copy: []; recall: []; pick: [key: string]; close: [] }>()
 
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏']
@@ -37,6 +38,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', key))
 <template>
   <div class="ix-mm-back" data-testid="msg-menu-back" @click.self="emit('close')" @contextmenu.prevent="emit('close')">
     <div ref="box" class="ix-mm" :style="place" role="menu" :aria-label="t('ix.a_menu')" data-testid="msg-menu">
+      <div v-if="note" class="ix-mm-note" role="note" data-testid="msg-receipt">{{ note }}</div>
       <div v-if="react" class="ix-mm-emo">
         <button v-for="e in QUICK" :key="e" type="button" :class="{ on: e === mineEmoji }" :aria-pressed="e === mineEmoji" data-testid="msg-react" :data-e="e" @click="pickEmoji(e)">{{ e }}</button>
         <button type="button" class="plus" :class="{ on: more }" :aria-label="t('ix.a_more')" :title="t('ix.a_more')" data-testid="msg-react-more" @click="more = !more">＋</button>

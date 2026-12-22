@@ -74,7 +74,8 @@ function bring() {
   else if (q.paste) { const c = currentClip(); if (c) p.pend([c.card], [clipView(c)]) }
   if (q.item || q.paste) void router.replace({ query: {} })
 }
-async function seen() { await customerChatRead(props.slug).catch(() => null); void loadProfile(); touched() }
+// read up to the message the page saw (docs/READ_RECEIPT_DESIGN.md §4)
+async function seen(to: number) { await customerChatRead(props.slug, to).catch(() => null); void loadProfile(); touched() }
 // "no more" under one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.3)
 async function noMore(msg: string) {
   const store = info.value ? pick(info.value.store_name, info.value.store_name_en) : ''
@@ -159,7 +160,7 @@ const card = ref(false)
     <AssistBar v-if="info" :state="info.assist" :blocked="!!blocked" @staff="pane?.say(t('ast.to_staff_text'), { ast: 'staff' })" />
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked" :title="name" :unread="info.unread" :draft-key="info.thread_id ? `store:${info.thread_id}` : `store:s:${info.slug}`"
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-id="info.peer_read_id" :blocked="blocked" :title="name" :unread="info.unread" :draft-key="info.thread_id ? `store:${info.thread_id}` : `store:s:${info.slug}`"
       :typing-key="typingKey" :typing="typingAt(`/customer/chats/${slug}`)" :find="found || undefined"
       :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)" @optout="noMore">
       <template #top>

@@ -694,6 +694,7 @@ type SupportRow struct {
 	Unread     int        `json:"unread"`
 	Count      int        `json:"count"`
 	PeerReadID int64      `json:"peer_read_id"` // the customer or the store read up to this message
+	LastID     int64      `json:"last_id"`      // the last message's number: the list's ✓ or ✓✓
 	ResolvedAt *time.Time `json:"resolved_at"`
 	Resolver   string     `json:"resolved_by,omitempty"`
 	// Assist is the platform assistant's latest inquiry here
@@ -757,7 +758,7 @@ const supportName = `CASE WHEN t.customer_id IS NOT NULL THEN COALESCE(NULLIF(c.
 
 const supportCols = `t.id, t.party, COALESCE(t.customer_id,0), COALESCE(t.branch_id,0), ` + supportName + `,
 	COALESCE(c.phone, b.phone, ''), COALESCE(m.name, ''), t.last_kind, t.last_text, t.last_sender, t.last_at,
-	t.platform_unread, t.msg_count, t.party_read_id, t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
+	t.platform_unread, t.msg_count, t.party_read_id, COALESCE((SELECT max(lm.id) FROM support_messages lm WHERE lm.thread_id = t.id), 0), t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
 	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,''), t.last_sealed,
 	t.platform_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.platform_marked_by)`
 
@@ -770,7 +771,7 @@ func (a *App) scanSupport(ctx context.Context, row interface{ Scan(...any) error
 	var sealed []byte
 	var mark markRow
 	err := row.Scan(&r.ID, &r.Party, &r.CustomerID, &r.BranchID, &r.Name, &r.Phone, &r.Merchant, &r.LastKind, &r.LastText,
-		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadID, &r.ResolvedAt, &r.Resolver,
+		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadID, &r.LastID, &r.ResolvedAt, &r.Resolver,
 		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed, &mark.at, &mark.by)
 	r.Marked = mark.mark()
 	r.LastText = a.lastWords(ctx, "support_threads", r.ID, r.LastText, sealed)
@@ -960,8 +961,8 @@ func (a *App) SupportThreadOf(ctx context.Context, party string) (*ChatThread, e
 	t := &ChatThread{Peer: platformIM}
 	var sealed []byte
 	err := a.DB.QueryRow(ctx, `SELECT id, last_kind, last_text, CASE WHEN last_sender='platform' THEN 'store' ELSE 'customer' END,
-			last_at, party_unread, msg_count, platform_read_id, last_sealed FROM support_threads WHERE party=$1`, party).
-		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadID, &sealed)
+			last_at, party_unread, msg_count, platform_read_id, COALESCE((SELECT max(lm.id) FROM support_messages lm WHERE lm.thread_id = t.id), 0), last_sealed FROM support_threads t WHERE party=$1`, party).
+		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &sealed)
 	if isNoRows(err) {
 		return nil, nil
 	}
