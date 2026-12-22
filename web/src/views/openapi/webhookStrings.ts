@@ -134,6 +134,7 @@ extend({
   'oa.w.t.order.change_requested': ['顾客申请改订单资料（等店里同意）', 'A customer asked to change their order (waiting for the store)'],
   'oa.w.t.order.amount_changed': ['骑手出发后商家改了订单金额（结账优惠）', "The store changed an order's amount after the rider set off (checkout discount)"],
   'oa.w.t.order.delivery_failed': ['骑手送失败（联系不上、拒收、地址找不到等，带回店里）', 'A delivery failed (customer unreachable, refused, address not found…) and goes back to the store'],
+  'oa.w.t.order.rider_swapped': ['配送途中换了骑手（路上交接、带回店里或店里重做）', 'An order changed rider on the way (taken over on the road, brought back, or made again)'],
   'oa.w.t.order.cancelled': ['订单取消', 'Order cancelled'],
   'oa.w.t.order.refunded': ['订单退款（原路、余额、平台扣回）', 'Order refunded (back the way paid, to a balance, or taken back by a platform)'],
   'oa.w.t.order.amount_mismatch': ['外卖平台推来的单金额和我们算的不一样（照收，等你核对）', "A platform's pushed order came to a different sum than ours (taken as it is, for you to check)"],

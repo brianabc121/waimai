@@ -8903,6 +8903,20 @@
   "my": "{why}။ ဆိုင်က {name} ကို လွှဲယူဖို့ စေလွှတ်ထားပါတယ်။ တောင်းပန်ပါတယ်။",
   "km": "{why}។ ហាងបានបញ្ជូន {name} ទៅទទួលបន្ត។ សូមអភ័យទោស។"
  },
+ "sys.order.rider_swap_remake": {
+  "zh": "{why}，你的订单路上出了问题，门店正在重新做，预计 {time} 送到。抱歉。",
+  "en": "{why}, and your order was spoiled on the way. The store is making it again; it should arrive by {time}. Sorry.",
+  "zh-Hant": "{why}，你的訂單路上出了問題，門店正在重新做，預計 {time} 送到。抱歉。",
+  "th": "{why} และออเดอร์เสียหายระหว่างทาง ร้านกำลังทำให้ใหม่ คาดว่าจะถึงเวลา {time} ขออภัย",
+  "vi": "{why} và đơn hàng bị hỏng trên đường. Cửa hàng đang làm lại; dự kiến giao lúc {time}. Xin lỗi.",
+  "fr": "{why} et votre commande a été abîmée en route. Le magasin la prépare à nouveau ; elle devrait arriver vers {time}. Désolé.",
+  "ar": "{why}، وتلف طلبك في الطريق. يعيد المتجر تحضيره، ومن المتوقع أن يصل نحو {time}. نعتذر.",
+  "es": "{why} y tu pedido se estropeó en el camino. La tienda lo está preparando de nuevo; debería llegar hacia las {time}. Lo sentimos.",
+  "ru": "{why}, и заказ пострадал в пути. Магазин готовит его заново; он должен приехать к {time}. Извините.",
+  "ja": "{why}。ご注文の品が途中で傷んだため、店舗で作り直しています。{time} ごろお届けの予定です。申し訳ありません。",
+  "my": "{why}။ လမ်းမှာ အော်ဒါ ပျက်စီးသွားလို့ ဆိုင်က ပြန်လုပ်နေပါတယ်။ {time} လောက် ရောက်ပါမယ်။ တောင်းပန်ပါတယ်။",
+  "km": "{why} ហើយការកម្ម៉ង់ខូចតាមផ្លូវ។ ហាងកំពុងធ្វើឡើងវិញ ហើយគួរតែមកដល់ប្រហែល {time}។ សូមអភ័យទោស។"
+ },
  "sys.order.trouble.vehicle": {
   "zh": "你的骑手路上车坏了",
   "en": "Your rider's vehicle broke down on the way",
@@ -8972,6 +8986,34 @@
   "ja": "店舗が引き継ぎの人を向かわせました",
   "my": "ဆိုင်က လွှဲယူမယ့်သူကို စေလွှတ်ထားပါပြီ",
   "km": "ហាងបានបញ្ជូនអ្នកមកទទួលបន្តហើយ"
+ },
+ "sys.push.rider.swap_remake_bring": {
+  "zh": "店里重做这单：你手上那份带回店里",
+  "en": "The store makes it again: bring your portion back",
+  "zh-Hant": "店裡重做這單：你手上那份帶回店裡",
+  "th": "ร้านทำออเดอร์นี้ใหม่: นำของที่อยู่กับคุณกลับร้าน",
+  "vi": "Cửa hàng làm lại đơn này: mang phần bạn đang giữ về cửa hàng",
+  "fr": "Le magasin la prépare à nouveau : rapportez votre portion",
+  "ar": "يعيد المتجر تحضير الطلب: أعد ما معك إلى المتجر",
+  "es": "La tienda lo prepara de nuevo: trae de vuelta lo que llevas",
+  "ru": "Магазин готовит заказ заново: верните свою порцию в магазин",
+  "ja": "店舗で作り直します：手元の品は店に持ち帰ってください",
+  "my": "ဆိုင်က ဒီအော်ဒါကို ပြန်လုပ်မယ်။ သင့်လက်ထဲကဟာကို ဆိုင်ကို ပြန်ယူခဲ့ပါ",
+  "km": "ហាងធ្វើការកម្ម៉ង់នេះឡើងវិញ៖ យកចំណែកនៅដៃអ្នកត្រឡប់មកហាង"
+ },
+ "sys.push.rider.swap_remake_toss": {
+  "zh": "店里重做这单：你手上那份就地扔掉",
+  "en": "The store makes it again: throw your portion away there",
+  "zh-Hant": "店裡重做這單：你手上那份就地扔掉",
+  "th": "ร้านทำออเดอร์นี้ใหม่: ทิ้งของที่อยู่กับคุณได้เลย",
+  "vi": "Cửa hàng làm lại đơn này: bỏ phần bạn đang giữ tại chỗ",
+  "fr": "Le magasin la prépare à nouveau : jetez votre portion sur place",
+  "ar": "يعيد المتجر تحضير الطلب: تخلّص مما معك في مكانك",
+  "es": "La tienda lo prepara de nuevo: tira ahí lo que llevas",
+  "ru": "Магазин готовит заказ заново: выбросите свою порцию на месте",
+  "ja": "店舗で作り直します：手元の品はその場で処分してください",
+  "my": "ဆိုင်က ဒီအော်ဒါကို ပြန်လုပ်မယ်။ သင့်လက်ထဲကဟာကို အဲဒီမှာပဲ စွန့်ပစ်ပါ",
+  "km": "ហាងធ្វើការកម្ម៉ង់នេះឡើងវិញ៖ បោះចោលចំណែកនៅដៃអ្នកនៅទីនោះ"
  },
  "sys.push.rider.swap_cancel": {
   "zh": "不用去接手了",

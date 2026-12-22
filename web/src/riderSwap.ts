@@ -29,6 +29,17 @@ export interface SwapLine {
   float_with: boolean; float: number; from_store: boolean; check_on: boolean; told_customer: boolean
   arranged_by?: string; arranged_at: string; taken_at: string | null; taken_m?: number; ended_at: string | null
   end_note?: string; lost_at?: string | null; kind: string
+  // made again at the store (§4.9): what the rider does with the portion they carry, the waste it is on
+  remake_old?: 'bring' | 'toss'; waste_no?: string
+}
+// 今天已送达 (§4.8, Q12): a day's deliveries, late or not, which changed rider
+export interface DeliveredRow {
+  order_id: number; public_no: string; day_seq?: number; rider: string; courier?: string
+  accepted_at: string | null; left_at: string | null; done_at: string; promise: string
+  minutes: number; late: number; swaps: ('meet' | 'back' | 'remake')[]; swap_from?: string
+}
+export interface DeliveredList {
+  day: string; total: number; late: number; swapped: number; swapped_late: number; orders: DeliveredRow[]; timezone: string
 }
 export interface TroubleBrief { id: number; kind: string; status: string; reported_at?: string }
 
@@ -36,6 +47,8 @@ export interface TroubleBrief { id: number; kind: string; status: string; report
 export interface SwapOrder {
   order_id: number; public_no: string; address: string; lat: number | null; lng: number | null
   due: number; change: number; promise: string; bags: number; going?: SwapLine
+  // the store can make it again (goods, not a parcel; §4.9)
+  remake: boolean
 }
 export interface SwapRider {
   rider_id: number; name: string; phone: string; where: 'in' | 'road'; next: boolean
@@ -190,6 +203,46 @@ extend({
   'jj.s.err.SWAP_OPEN': ['这单已经在换人了', 'This order is already being handed over'],
   'jj.s.err.NOT_ON_THE_ROAD': ['这单已经不在配送中', 'This order is no longer on the road'],
   'jj.s.err.TROUBLE_GONE': ['这次车坏了已经处理完了', 'This breakdown is already dealt with'],
+  'jj.s.err.NOT_REMADE': ['这单不是店里做的商品，不能重做', 'Only goods the store makes can be made again'],
+  // made again at the store (§4.9)
+  'jj.s.mode.remake': ['店里重做', 'Make it again'],
+  'jj.s.remake_note': ['回到后厨重做，做好照常派骑手；原来那份记报损（换骑手重做），订单金额不变', 'Back to the kitchen; sent out again when made. The first one is wasted (made again after a breakdown); the order’s amount stays the same'],
+  'jj.s.old': ['{name} 手上那份：', '{name}’s portion:'],
+  'jj.s.old.bring': ['带回店里', 'bring it back'],
+  'jj.s.old.toss': ['就地扔掉', 'throw it away there'],
+  'jj.s.tell_remake': ['重做的单顾客会收到：“{why}，门店正在重新做，预计 … 送到。”', 'For an order made again: “{why}. The store is making it again; it should arrive by …”'],
+  'jj.s.done_remake': ['已退回后厨重做', 'Sent back to the kitchen to make again'],
+  'jj.r.remake.bring': ['店里重做这单，你手上那份带回店里', 'The store makes it again: bring your portion back'],
+  'jj.r.remake.toss': ['店里重做这单，你手上那份就地扔掉', 'The store makes it again: throw your portion away there'],
+  'jj.k.remake': ['重做', 'Remake'],
+  'jj.k.remake_hint': ['重做 · 原骑手车坏了', 'Remake · the rider broke down'],
+  'jj.w.line': ['原骑手 {name}', 'Rider {name}'],
+  'jj.w.old.bring': ['带回店里', 'brought back'],
+  'jj.w.old.toss': ['就地扔掉', 'thrown away there'],
+  'jj.l.waste': ['报损单 {no}', 'waste {no}'],
+  // the day's deliveries done (§4.8, Q12)
+  'jj.dl.open': ['今天已送达 {n}', 'Delivered today {n}'],
+  'jj.dl.title': ['已送达', 'Delivered'],
+  'jj.dl.sum': ['共 {n} 单 · 准时 {ok} · 晚了 {late}', '{n} orders · {ok} on time · {late} late'],
+  'jj.dl.rate': ['准时率 {p}%', '{p}% on time'],
+  'jj.dl.sum_swapped': ['换过骑手 {n} 单，其中晚了 {late} 单', '{n} changed rider on the way, {late} of them late'],
+  'jj.dl.all': ['全部', 'All'],
+  'jj.dl.late_only': ['只看晚了的', 'Late only'],
+  'jj.dl.swapped_only': ['只看换过骑手', 'Changed rider only'],
+  'jj.dl.c.no': ['单号', 'Order'],
+  'jj.dl.c.rider': ['送的人', 'Delivered by'],
+  'jj.dl.c.left': ['出发', 'Left'],
+  'jj.dl.c.done': ['送达', 'Delivered'],
+  'jj.dl.c.took': ['用时', 'Took'],
+  'jj.dl.c.ontime': ['准时没有', 'On time?'],
+  'jj.dl.swapped': ['换过骑手', 'Changed rider'],
+  'jj.dl.mode.meet': ['路上从 {name} 接手', 'taken over from {name}'],
+  'jj.dl.mode.back': ['{name} 带回店里', 'brought back by {name}'],
+  'jj.dl.mode.remake': ['店里重做', 'made again'],
+  'jj.dl.late': ['晚 {n} 分钟', '{n} min late'],
+  'jj.dl.ontime': ['准时', 'On time'],
+  'jj.dl.promise': ['承诺 {time}', 'promised {time}'],
+  'jj.dl.none': ['这天没有这样的单', 'No such orders that day'],
   // the customer (§4.6, mockup 05)
   'jj.c.swapping': ['正在换骑手', 'Changing your rider'],
   'jj.c.kind.vehicle': ['你的骑手路上车坏了', 'Your rider’s vehicle broke down on the way'],
@@ -199,6 +252,7 @@ extend({
   'jj.c.eta': ['预计 {time} 送到，比原来晚 {n} 分钟', 'Now expected {time}, {n} min later'],
   'jj.c.eta_ontime': ['预计 {time} 送到', 'Expected {time}'],
   'jj.c.taken': ['{name} 已拿到你的订单，正在送', '{name} has your order and is on the way'],
+  'jj.c.remaking': ['门店正在重新做你的订单', 'The store is making your order again'],
   // the order log (§4.8)
   'jj.l.back': ['带回店里', 'Brought back to the store'],
   'jj.l.float_with': ['零钱跟袋子', 'change goes with the bag'],

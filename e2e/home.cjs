@@ -139,6 +139,10 @@ try {
   // ---- the owner's home visits page ----
   const desk = await open({ width: 1440, height: 900 })
   await login(desk, 'owner13')
+  // a store that only sells services opens on its service orders, which then
+  // puts the day in the address (router.replace): a menu click before that
+  // is undone by it (failed on CI on 2026-12-22, still on service-orders)
+  await desk.waitForURL(/\/merchant\/service-orders\?.*day=/)
   if (!(await desk.locator(tid('nav-home-visits')).isVisible())) await desk.click(tid('nav-svc-fold'))
   await desk.click(tid('nav-home-visits'))
   await desk.waitForURL(/\/merchant\/home-visits/)

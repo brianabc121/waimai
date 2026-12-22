@@ -511,7 +511,7 @@ type orderPushJob struct {
 // only the message box: the rider is at the door, it could not be
 // delivered, the store closed it and what happens to what was paid.
 var orderPushEvents = []string{"rider_waiting", "delivery_failed", "delivery_closed", "delivery_closed_back", "delivery_closed_kept",
-	"delivery_closed_all", "rider_swap", "rider_swap_ontime", "rider_swap_plain"}
+	"delivery_closed_all", "rider_swap", "rider_swap_ontime", "rider_swap_plain", "rider_swap_remake"}
 
 func (a *App) runOrderPush(ctx context.Context, p orderPushJob) error {
 	m := PushMessage{TitleKey: "sys.order." + p.Event, Args: p.Args, Body: p.Body, URL: p.URL, Tag: "order"}

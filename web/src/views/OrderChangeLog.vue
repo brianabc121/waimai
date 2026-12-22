@@ -57,6 +57,8 @@ function swapLine(e: OrderLogEntry): string {
   switch (e.action) {
     case 'rider.trouble': return [kindText(String(d.kind ?? '')), foodText(String(d.food ?? '')), d.place_note, d.note].filter(Boolean).join(' · ')
     case 'delivery.swap_arranged': return d.mode === 'back' ? t('jj.l.back')
+      : d.mode === 'remake' ? [t('jj.s.mode.remake'), t('jj.w.old.' + (d.old === 'toss' ? 'toss' : 'bring')), d.waste ? t('jj.l.waste', { no: String(d.waste) }) : '',
+        d.told ? t('jj.l.told') : ''].filter(Boolean).join(' · ')
       : [t('jj.s.mode.meet'), d.float_with ? t('jj.l.float_with') : d.from_store ? t('jj.l.float_store') : '', d.told ? t('jj.l.told') : ''].filter(Boolean).join(' · ')
     case 'delivery.swapped': return d.meters != null ? t('jj.l.meters', { n: Number(d.meters) }) : ''
     case 'delivery.swap_cancelled': case 'delivery.swap_missed': return d.why ? t('jj.l.why.' + d.why) : ''

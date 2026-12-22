@@ -8,7 +8,10 @@
 // 去接手 with the bag: wrong digits refused and emptied, the right ones make
 // it his; the desk marks it taken over, rider1's card says handed over and
 // 车修好了 puts him back; rider2 delivers, the cash in his name; the work
-// summary counts 接手 and 交接出去.
+// summary counts 接手 and 交接出去. Second batch: the food of another order
+// spilled, the store makes it again (rider1 throws his portion away), the
+// kitchen packs it again marked, rider2 takes it from the store; today's
+// deliveries, 换过骑手, list both.
 // Usage: BASE_URL=http://localhost:8080 node e2e/rider_swap.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -210,6 +213,78 @@ expect(l1?.handed_out >= 1 && l2?.took_over >= 1, `work summary: ${JSON.stringif
 const held = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders?.find(x => x.id === r2.id)
 expect(held && held.cash_taken >= due, `the cash in rider2's name: ${JSON.stringify(held)}`)
 step(`${r2.display_name} delivers and holds the ₱${due / 100}; the work summary counts 接手 and 交接出去`)
+
+// ---- second batch: the food spilled, the store makes it again (§4.9, JJ6) ----
+await cust.goto(BASE + '/s/makati')
+await cust.waitForSelector('.item')
+await cust.click('.item:has-text("瓶装水") .stepper button.fill')
+await cust.click('.bottombar .btn.primary')
+await cust.waitForSelector('.totals')
+await cust.click('.bottombar .btn.primary')
+await cust.waitForURL('**/o/**')
+await cust.waitForSelector(tid('order-no'))
+const no2 = (await cust.locator(tid('order-no')).innerText()).trim()
+expect(no2 && no2 !== orderNo, `a second order: ${no2}`)
+let o2 = await find(no2)
+await api(desk, 'POST', `/merchant/orders/${o2.id}/accept`, {})
+o2 = await find(no2)
+await api(desk, 'POST', `/kitchen/orders/${o2.id}/pack`, { bags: 1, manifest_version: o2.manifest_version })
+expect(!(await api(desk, 'POST', `/merchant/orders/${o2.id}/assign-rider`, { rider_id: r1.id })).error, 'D assigned to rider1')
+const d1 = await taskOf(rider1, no2)
+expect((await api(rider1, 'POST', `/rider/tasks/${d1.delivery.id}/check`, { digits: o2.order_no.slice(-3) })).ok, 'D checks')
+expect(!(await api(rider1, 'POST', `/rider/tasks/${d1.delivery.id}/pickup`, {})).error, 'D picked up')
+const tr2 = await api(rider1, 'POST', '/rider/trouble', { kind: 'vehicle', food: 'damaged', place_note: 'EDSA 天桥下' })
+expect(tr2.id && tr2.status === 'open', `rider1 breaks down again: ${JSON.stringify(tr2)}`)
+await desk.goto(BASE + '/merchant/dispatch')
+await alarm.waitFor()
+await alarm.locator(tid('trouble-alarm-go')).click()
+await sw.waitFor()
+const so = sw.locator(`${tid('swap-order')}[data-order="${no2}"]`)
+await so.waitFor()
+// the food spilled: made again is what the sheet offers first
+expect(await so.locator('button[data-mode=remake]').evaluate(b => b.classList.contains('on')), 'made again by default when the food spilled')
+await so.locator(`${tid('swap-old')} input[data-old=toss]`).check()
+await sw.locator(tid('swap-tell-remake')).waitFor()
+await desk.screenshot({ path: `${SHOTS}/jj-08-remake-sheet.png` })
+await sw.locator(tid('swap-go')).click()
+await sw.waitFor({ state: 'detached' })
+await alarm.waitFor({ state: 'detached' })
+await desk.locator(`[data-order="${no2}"]`).filter({ has: desk.locator(tid('dp-remake')) }).first().waitFor()
+step(`${no2} made again: no rider, back to the kitchen, the red bar gone`)
+// the kitchen packs it again, marked; the customer is told; rider1's card says what he did with it
+await desk.goto(BASE + '/kitchen')
+await desk.click('[data-test=tab-pack]')
+await desk.locator(`[data-k-order="${no2}"]`).locator(tid('k-remake')).waitFor()
+await desk.screenshot({ path: `${SHOTS}/jj-09-kitchen-remake.png` })
+await cust.locator(tid('swap-remake')).waitFor()
+await cust.screenshot({ path: `${SHOTS}/jj-10-customer-remake.png` })
+await rider1.reload()
+await card1.locator(`${tid('rider-trouble-remake')}[data-old=toss]`).filter({ hasText: no2 }).waitFor()
+await card1.locator(tid('rider-trouble-fixed')).click()
+await card1.waitFor({ state: 'detached' })
+step('the kitchen packs it again, the customer is told, rider1 threw his portion away')
+// made, packed, out with rider2 from the store and delivered
+o2 = await find(no2)
+expect(o2.fulfillment_status === 'none' && !o2.delivery, `made again: ${JSON.stringify([o2.fulfillment_status, o2.delivery])}`)
+await api(desk, 'POST', `/kitchen/orders/${o2.id}/pack`, { bags: 1, manifest_version: o2.manifest_version })
+expect(!(await api(desk, 'POST', `/merchant/orders/${o2.id}/assign-rider`, { rider_id: r2.id })).error, 'D assigned to rider2')
+const d2 = await taskOf(rider2, no2)
+expect((await api(rider2, 'POST', `/rider/tasks/${d2.delivery.id}/check`, { digits: o2.order_no.slice(-3) })).ok, 'D checks again')
+expect(!(await api(rider2, 'POST', `/rider/tasks/${d2.delivery.id}/pickup`, {})).error, 'D picked up again')
+const due2 = (await find(no2)).due
+expect(!(await api(rider2, 'POST', `/rider/tasks/${d2.delivery.id}/deliver`, { collected_amount: due2, expect_due: due2 })).error, 'D delivered')
+await status('已送达')
+// today's deliveries: 换过骑手 lists both, each how
+await desk.goto(BASE + '/merchant/dispatch')
+await desk.click(tid('dp-delivered'))
+const dl = desk.locator(tid('delivered-sheet'))
+await dl.waitFor()
+await dl.locator(tid('dl-swapped')).click()
+await dl.locator(`${tid('dl-row')}[data-order="${no2}"]`).locator(tid('dl-swap')).waitFor()
+await dl.locator(`${tid('dl-row')}[data-order="${orderNo}"]`).locator(tid('dl-swap')).waitFor()
+await dl.locator(`${tid('dl-row')}[data-swapped=false]`).first().waitFor({ state: 'detached' }) // only orders that changed rider
+await desk.screenshot({ path: `${SHOTS}/jj-11-delivered.png` })
+step(`${no2} delivered by ${r2.display_name}; 今天已送达 · 换过骑手 lists both`)
 
 await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: checkWas })
 expect(!errors.length, 'page errors:\n' + errors.join('\n'))

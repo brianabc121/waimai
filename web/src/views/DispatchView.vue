@@ -42,6 +42,7 @@ import { FAIL_CODES } from '../deliveryFail'
 import TroubleAlarm from './TroubleAlarm.vue'
 import SwapSheet from './SwapSheet.vue'
 import TroubleDesk from './TroubleDesk.vue'
+import DeliveredSheet from './DeliveredSheet.vue'
 import { foodText, kindText, mapsAt, minsSince, troubleOpen, type RiderTrouble, type TroubleItem } from '../riderSwap'
 
 const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
@@ -67,7 +68,7 @@ async function load() {
 const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
 
 const orders = computed(() => board.value?.orders ?? [])
-const tz = computed(() => orders.value[0]?.timezone)
+const tz = computed(() => board.value?.timezone || orders.value[0]?.timezone)
 const promise = (o: Order) => board.value?.promise[String(o.id)]
 const at = (o: Order) => new Date(promise(o) ?? o.created_at).getTime()
 const late = (o: Order) => { void now.value; return lateness(promise(o), Date.now()) }
@@ -537,6 +538,8 @@ const troublePos = (x: RiderTrouble) => {
 // who is on the way to take the bags over, if anyone
 const comingTo = (x: RiderTrouble) => (x.swaps ?? []).find(s => s.status === 'going' && s.mode === 'meet')?.to_name ?? ''
 const swapFor = ref(0)
+// the day's deliveries done, late or not (§4.8, Q12)
+const deliveredOpen = ref(false)
 function swapDone(msg: string) { swapFor.value = 0; say(msg); void refreshNow() }
 const reportFor = ref<{ id: number; name: string } | null>(null)
 function reported(msg: string) { reportFor.value = null; say(msg); void refreshNow() }
@@ -550,6 +553,8 @@ async function troubleFixed(x: RiderTrouble) {
   await refreshNow()
 }
 // an order's change of rider: on the way to it, or taken over
+// made again at the store after its rider broke down (§4.9), not out again yet
+const remade = (o: Order) => o.swap?.mode === 'remake' && !o.delivery?.picked_up_at
 const swapGoing = (o: Order) => o.swap?.status === 'going' && o.swap.mode === 'meet' ? o.swap : null
 const swapTaken = (o: Order) => o.swap?.status === 'done' && o.swap.mode === 'meet' && o.delivery?.rider_id === o.swap.to_rider_id ? o.swap : null
 // past the time the new rider was to be there, by 5 minutes or more
@@ -641,6 +646,7 @@ const when = (iso: string) => whenText(iso, tz.value)
               </div>
             </div>
           </details>
+          <button type="button" class="btn small" data-testid="dp-delivered" @click="deliveredOpen = true">{{ t('jj.dl.open', { n: board?.delivered_today ?? 0 }) }}</button>
           <router-link class="btn small" to="/merchant/orders">{{ t('dsp.to_orders') }} ›</router-link>
         </div>
       </div>
@@ -686,6 +692,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <small v-else class="muted">{{ late(o) === 'late' ? t('dsp.min', { n: since(o, 'left') }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small>
                 <span v-if="rushed(o)" class="d-tg warn">{{ t('dsp.rushed1') }}</span>
                 <span v-if="pendingAddon(o)" class="d-tg pur">{{ t('dsp.addon') }}</span>
+                <span v-if="remade(o)" class="d-tg bad" data-testid="dp-remake" :title="t('jj.k.remake_hint')">{{ t('jj.k.remake') }}</span>
                 <span v-if="o.note" class="d-tg">{{ t('dsp.has_note') }}</span>
                 <span v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</span>
                 <span v-if="isPlatform(o)" class="d-tg dk">{{ o.platform?.name }}</span>
@@ -735,6 +742,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
                   <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
                   <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}</span>
+                  <span v-if="remade(o)" class="d-tg bad" data-testid="dp-remake" :title="t('jj.k.remake_hint')">{{ t('jj.k.remake') }}</span>
                   <span v-if="creditPending(o)" class="d-tg warn" data-testid="dp-credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                   <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
                 </template>
@@ -926,6 +934,7 @@ const when = (iso: string) => whenText(iso, tz.value)
     <CourierFailSheet v-if="courierBack && courierOf(courierBack)" :key="'cf' + courierBack.id" :order="courierBack" :job="courierOf(courierBack)!"
       @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+    <DeliveredSheet v-if="deliveredOpen" :branch-id="bid" :timezone="tz" @close="deliveredOpen = false" />
     <SwapSheet v-if="swapFor" :key="'sw' + swapFor" :branch-id="bid" :rider-id="swapFor" :currency="cur" :timezone="tz" :now="now" @close="swapFor = 0" @done="swapDone" />
     <TroubleDesk v-if="reportFor" :key="'td' + reportFor.id" :branch-id="bid" :rider-id="reportFor.id" :name="reportFor.name" @close="reportFor = null" @done="reported" />
     <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />

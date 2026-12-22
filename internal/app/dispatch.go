@@ -735,6 +735,9 @@ type DispatchBoard struct {
 	Pending        int       `json:"pending"`
 	DeliveredToday int       `json:"delivered_today"`
 	Now            time.Time `json:"now"`
+	// Timezone is the store's, for the riders' times when no order is on
+	// the board to carry it.
+	Timezone string `json:"timezone"`
 }
 
 // dispatchWhere picks the orders on the desk: the store's own deliveries from
@@ -877,9 +880,10 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in')::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.fulfillment_status = 'delivered'
-				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int
+				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int,
+			br.timezone
 		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.FailWait, &b.FailRemind, &b.SwapRemind,
-		&b.Pending, &b.DeliveredToday)
+		&b.Pending, &b.DeliveredToday, &b.Timezone)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}

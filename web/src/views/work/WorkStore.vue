@@ -163,6 +163,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <template v-if="showPacking">
         <div v-for="o in packing" :key="o.id" class="card task" :data-pack="o.public_no">
           <div><span class="q"><template v-if="o.day_seq">{{ seqText(o) }} · </template>{{ o.public_no }}</span> <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
+            <span v-if="o.swap?.mode === 'remake'" class="tag bad" data-testid="k-remake">{{ t('jj.k.remake') }}</span>
             <span v-if="o.scheduled_for" class="tag info" style="margin-inline-start:4px">{{ whenText(o.scheduled_for, o.timezone) }}</span>
             <div class="src">{{ t(o.service_type) }} ·
               <template v-if="o.packing_status === 'packed'">{{ t('bags') }} {{ o.bags }}<template v-if="o.service_type === 'pickup'"> · {{ t('sq.seq') }} <b>{{ seqText(o) || '—' }}</b></template><template v-else> · {{ t('rider') }} {{ o.delivery?.rider_name ?? '—' }}</template></template>

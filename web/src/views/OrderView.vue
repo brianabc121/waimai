@@ -111,6 +111,11 @@ const failWaited = computed(() => failed.value ? waitedMinutes(order.value?.deli
 // the rider's vehicle broke down and another takes the order over (docs/RIDER_SWAP_DESIGN.md §4.6): who, and the new time
 const swapping = computed(() => { const s = order.value?.swap; return s?.status === 'going' && s.mode === 'meet' && onTheWay.value ? s : null })
 const swapTaken = computed(() => { const s = order.value?.swap; return s?.status === 'done' && s.mode === 'meet' && onTheWay.value ? s : null })
+// its food was spoiled on the way and the store makes it again (§4.9), till it is out again
+const remaking = computed(() => {
+  const s = order.value?.swap, f = order.value?.fulfillment_status
+  return s?.mode === 'remake' && (f === 'none' || f === 'awaiting_handoff') ? s : null
+})
 const clockOf = (at: string) => new Date(at).toLocaleTimeString('en-GB', { timeZone: order.value?.timezone, hour: '2-digit', minute: '2-digit' })
 // "I'm in": once every 10 minutes (§4.2, Q5)
 const ASK_EVERY = 10 * 60000
@@ -343,6 +348,7 @@ async function copyNo() {
                 <p v-if="swapping" class="od-sched" data-testid="swap-line">{{ t('jj.c.kind.' + (swapping.kind || 'other')) }} · {{ t('jj.c.sent', { name: swapping.to_name }) }}<template v-if="swapping.eta_drop">
                   · {{ swapping.late_minutes > 0 ? t('jj.c.eta', { time: clockOf(swapping.eta_drop), n: swapping.late_minutes }) : t('jj.c.eta_ontime', { time: clockOf(swapping.eta_drop) }) }}</template></p>
                 <p v-else-if="swapTaken" class="od-sched" data-testid="swap-taken">{{ t('jj.c.taken', { name: swapTaken.to_name }) }}</p>
+                <p v-else-if="remaking" class="od-sched" data-testid="swap-remake">{{ t('jj.c.kind.' + (remaking.kind || 'other')) }} · {{ t('jj.c.remaking') }}</p>
                 <p v-if="failWaited" class="od-sched" data-testid="fail-waited">{{ t('sb.c.waited', { n: failWaited }) }}</p>
                 <p v-if="order.scheduled_for" class="od-sched" data-testid="scheduled">{{ t(order.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} {{ whenText(order.scheduled_for, order.timezone) }}</p>
                 <p v-if="order.relay_id" class="od-sched" data-testid="relay">{{ t('od.relay_from', { title: order.relay_title ?? '' }) }}</p>

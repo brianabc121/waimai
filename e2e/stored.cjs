@@ -36,6 +36,8 @@ await owner.waitForURL(u => !/\/login/.test(u.pathname))
 // ---- the owner accepts the terms and sets up a campaign ----
 await owner.goto(BASE + '/merchant/marketing')
 await owner.waitForSelector(tid('marketing-page'))
+// the page's data comes after the page: the terms (new demo data) or 新建 once it is there
+await owner.waitForSelector(`${tid('mk-terms-ok')}, ${tid('mk-new')}`)
 if (await owner.locator(tid('mk-terms-ok')).count()) {
   await shot(owner, 'sv01-marketing-terms')
   await owner.click(tid('mk-terms-ok'))

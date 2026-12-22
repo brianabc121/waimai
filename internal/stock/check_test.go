@@ -199,6 +199,36 @@ func TestStockCheckSamples(t *testing.T) {
 		}
 	})
 
+	t.Run("JJ-S4 店里重做：原来那份报损，按现在的平均成本", func(t *testing.T) {
+		// docs/RIDER_SWAP_DESIGN.md §4.9, rule JJ6: two teas took milk 400 ml
+		// 40.00, pearl 100 g 12.00, cup 2 6.00, the bag 1 2.00: 60.00. The
+		// sale stays (KC6); the portion the rider carried is wasted again at
+		// the average cost of now: the same 60.00, the book 120.00 down.
+		milk := Level{Qty: g(10000), Amount: 100000} // ₱0.10 / ml
+		milk, sold := Out(milk, g(400))
+		milk, wasted := Out(milk, g(400))
+		if sold != 4000 || wasted != 4000 || milk.Qty != g(9200) || milk.Amount != 92000 {
+			t.Fatalf("milk sold %d wasted %d, the book %+v; hand-worked 40.00, 40.00, 9,200 ml 920.00", sold, wasted, milk)
+		}
+		pearl, cup, bag := Level{Qty: g(1000), Amount: 12000}, Level{Qty: g(100), Amount: 30000}, Level{Qty: g(100), Amount: 20000}
+		_, p := Out(pearl, g(100))
+		_, c := Out(cup, g(2))
+		_, b := Out(bag, g(1))
+		if waste := wasted + p + c + b; waste != 6000 || sold+p+c+b+waste != 12000 {
+			t.Fatalf("the waste %d; hand-worked 40.00 + 12.00 + 6.00 + 2.00 = 60.00, 120.00 down in all", waste)
+		}
+		// milk came in at another price before it was made again: 1,000 ml
+		// at 100.00 less 400 sold leaves 600 ml 60.00; 1,000 ml at 120.00 in:
+		// 1,600 ml 180.00; the waste 400 × 180.00 ÷ 1,600 = 45.00, not the
+		// 40.00 of the sale
+		m := Level{Qty: g(1000), Amount: 10000}
+		m, _ = Out(m, g(400))
+		m, _ = In(m, g(1000), 12000, true)
+		if _, w := Out(m, g(400)); w != 4500 {
+			t.Fatalf("the waste at the new average %d; hand-worked 45.00", w)
+		}
+	})
+
 	t.Run("KC-S7 半成品管库存：做一批、卖、倒掉", func(t *testing.T) {
 		// 生珍珠 1,000 g for 120.00 (0.12 / g), 黑糖 1,000 g for 100.00 (0.10 / g)
 		raw := Level{Qty: g(1000), Amount: 12000, LastAmt: 12000, LastQty: g(1000)}

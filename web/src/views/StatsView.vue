@@ -139,7 +139,7 @@ const chartFormat = (v: number) => (costs.value ? money(Math.round(v), cur.value
 const top = computed(() => Math.max(1, ...(waste.value?.reasons ?? []).map(x => Math.abs(costs.value ? x.amount ?? 0 : x.n))))
 const width = (x: StatsReasonRow) => Math.max(2, Math.round((Math.abs(costs.value ? x.amount ?? 0 : x.n) * 100) / top.value)) + '%'
 const barClass = (x: StatsReasonRow) => (x.reason.code === 'failed_delivery' ? 'fail' : x.reason.code === 'void' ? 'void' : x.reason.code === 'transit' ? 'transit' : '')
-const countText = (x: StatsReasonRow) => t(x.reason.code === 'void' ? 'tj.w.n_portions' : x.reason.code === 'failed_delivery' ? 'tj.w.n_orders' : 'tj.w.n_docs', { n: x.n })
+const countText = (x: StatsReasonRow) => t(x.reason.code === 'void' ? 'tj.w.n_portions' : x.reason.code === 'failed_delivery' || x.reason.code === 'swap_remake' ? 'tj.w.n_orders' : 'tj.w.n_docs', { n: x.n })
 const othersText = computed(() => (waste.value?.others ?? []).map(x => `${reasonName(x.reason)} ${costs.value ? amt(x.amount) : t('tj.w.n_docs', { n: x.n })}`).join(' · '))
 // a reason's row opened: its wastes of these days
 const opened = ref(0)

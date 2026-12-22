@@ -47,7 +47,14 @@ var wasteBuiltIn = []struct {
 	// 送失败带回 (docs/FAIL_WASTE_STATS_DESIGN.md §3.3): only a failed
 	// delivery closed writes it, never the waste form
 	{"failed_delivery", false, true},
+	// 换骑手重做 (docs/RIDER_SWAP_DESIGN.md §4.9, JJ6): only an order made
+	// again writes it, never the waste form
+	{"swap_remake", false, true},
 }
+
+// wasteFormReasons leaves out of waste_reasons the reasons only the
+// system writes (送失败带回, 换骑手重做)
+const wasteFormReasons = `(code IS NULL OR code NOT IN ('failed_delivery', 'swap_remake'))`
 
 // WasteReason is a reason of the merchant: built in (Code, shown in the
 // reader's language unless Name renames it) or its own (Name only).
@@ -86,7 +93,7 @@ func (a *App) WasteReasons(ctx context.Context, branchID int64, all bool) ([]Was
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id, COALESCE(code, ''), name, photo, wasted, archived FROM waste_reasons
-		WHERE merchant_id=$1 AND (NOT archived OR $2) AND code IS DISTINCT FROM 'failed_delivery' ORDER BY archived, sort, id`, mid, all)
+		WHERE merchant_id=$1 AND (NOT archived OR $2) AND `+wasteFormReasons+` ORDER BY archived, sort, id`, mid, all)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +124,7 @@ func (a *App) SaveWasteReason(ctx context.Context, branchID, id int64, in WasteR
 		return id, err
 	}
 	tag, err := a.DB.Exec(ctx, `UPDATE waste_reasons SET name=$3, photo=$4, wasted=$5, archived=false
-		WHERE id=$1 AND merchant_id=$2 AND (code IS NOT NULL OR $3 <> '') AND code IS DISTINCT FROM 'failed_delivery'`,
+		WHERE id=$1 AND merchant_id=$2 AND (code IS NOT NULL OR $3 <> '') AND `+wasteFormReasons,
 		id, mid, in.Name, in.Photo, in.Wasted)
 	if err != nil {
 		return 0, err
@@ -135,7 +142,7 @@ func (a *App) ArchiveWasteReason(ctx context.Context, branchID, id int64) error 
 		return err
 	}
 	tag, err := a.DB.Exec(ctx, `UPDATE waste_reasons SET archived=true WHERE id=$1 AND merchant_id=$2
-		AND code IS DISTINCT FROM 'failed_delivery'`, id, mid)
+		AND `+wasteFormReasons, id, mid)
 	if err == nil && tag.RowsAffected() == 0 {
 		err = ErrNotFound
 	}
@@ -551,7 +558,7 @@ func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in Waste
 	var code string
 	var photo bool
 	err = a.DB.QueryRow(ctx, `SELECT COALESCE(code, ''), photo FROM waste_reasons WHERE id=$1 AND merchant_id=$2 AND NOT archived
-		AND code IS DISTINCT FROM 'failed_delivery'`, in.ReasonID, mid).Scan(&code, &photo)
+		AND `+wasteFormReasons, in.ReasonID, mid).Scan(&code, &photo)
 	if isNoRows(err) {
 		return nil, ErrValidation("choose a reason")
 	} else if err != nil {
@@ -931,6 +938,17 @@ type Waste struct {
 	// §3.3): the order, and its goods wasted and put back
 	Order *WasteOrder `json:"order,omitempty"`
 	Goods []FailGood  `json:"goods,omitempty"`
+	// an order made again's (换骑手重做, docs/RIDER_SWAP_DESIGN.md §4.9):
+	// the order, the rider who carried the portion and what they did with it
+	Swap *WasteSwap `json:"swap,omitempty"`
+}
+
+// WasteSwap is the order made again a waste of 换骑手重做 was written for.
+type WasteSwap struct {
+	OrderID int64  `json:"order_id"`
+	No      string `json:"no"`
+	Rider   string `json:"rider"`
+	Old     string `json:"old"`
 }
 
 // WasteOrder is the failed delivery a waste came back with: why it was
@@ -971,8 +989,10 @@ func wasteDocs(ctx context.Context, q Querier, u *User, branchID int64, where st
 	rows, err := q.Query(ctx, `SELECT d.id, d.seq, d.status, d.note, d.reject_note, d.total, d.item_name, d.portions, d.created_by,
 		`+fmt.Sprintf(personName, "u")+`, d.created_at, d.posted_at, `+fmt.Sprintf(personName, "pu")+`, d.voided_at, `+fmt.Sprintf(personName, "vu")+`,
 		r.id, COALESCE(r.code, ''), r.name, r.photo, r.wasted, r.archived,
-		d.fail_order_id, COALESCE(o.public_no, ''), COALESCE(o.close_reason, ''), COALESCE(o.fail_fault, ''), COALESCE(fr.who, ''), d.goods
+		d.fail_order_id, COALESCE(o.public_no, ''), COALESCE(o.close_reason, ''), COALESCE(o.fail_fault, ''), COALESCE(fr.who, ''), d.goods,
+		sw.order_id, COALESCE(so.public_no, ''), `+fmt.Sprintf(personName, "su")+`, COALESCE(sw.remake_old, '')
 		FROM stock_docs d JOIN waste_reasons r ON r.id = d.reason_id LEFT JOIN users u ON u.id = d.created_by
+		LEFT JOIN rider_swaps sw ON sw.id = d.swap_id LEFT JOIN orders so ON so.id = sw.order_id LEFT JOIN users su ON su.id = sw.from_rider_id
 		LEFT JOIN users pu ON pu.id = d.posted_by LEFT JOIN users vu ON vu.id = d.voided_by
 		LEFT JOIN orders o ON o.id = d.fail_order_id
 		LEFT JOIN LATERAL (SELECT CASE WHEN f.rider_id IS NULL THEN j.service ELSE `+fmt.Sprintf(personName, "ru")+` END AS who FROM delivery_fails f
@@ -990,9 +1010,12 @@ func wasteDocs(ctx context.Context, q Querier, u *User, branchID int64, where st
 		var orderID *int64
 		var orderNo, closeReason, fault, rider string
 		var goods []byte
+		var swapOrder *int64
+		var sw WasteSwap
 		err := r.Scan(&w.ID, &seq, &w.Status, &w.Note, &w.RejectNote, &total, &w.ItemName, &w.Portions, &by, &w.By, &w.CreatedAt,
 			&w.PostedAt, &w.PostedBy, &w.VoidedAt, &w.VoidedBy, &w.Reason.ID, &w.Reason.Code, &w.Reason.Name, &w.Reason.Photo,
-			&w.Reason.Wasted, &w.Reason.Archived, &orderID, &orderNo, &closeReason, &fault, &rider, &goods)
+			&w.Reason.Wasted, &w.Reason.Archived, &orderID, &orderNo, &closeReason, &fault, &rider, &goods,
+			&swapOrder, &sw.No, &sw.Rider, &sw.Old)
 		if err != nil {
 			return w, err
 		}
@@ -1001,10 +1024,14 @@ func wasteDocs(ctx context.Context, q Querier, u *User, branchID int64, where st
 			if !strings.HasPrefix(closeReason, "fail_") {
 				w.Order.Code, w.Order.Reason = "other", closeReason
 			}
-			if len(goods) > 0 {
-				if err := json.Unmarshal(goods, &w.Goods); err != nil {
-					return w, err
-				}
+		}
+		if swapOrder != nil {
+			sw.OrderID = *swapOrder
+			w.Swap = &sw
+		}
+		if len(goods) > 0 && (w.Order != nil || w.Swap != nil) {
+			if err := json.Unmarshal(goods, &w.Goods); err != nil {
+				return w, err
 			}
 		}
 		w.No = docNo("waste", seq)
@@ -1080,7 +1107,7 @@ func (a *App) StockWastes(ctx context.Context, u *User, branchID int64, mine boo
 		if u != nil {
 			me = u.ID
 		}
-		out.Wastes, err = wasteDocs(ctx, a.DB, u, branchID, "d.created_by=$2 AND d.fail_order_id IS NULL", 10, me)
+		out.Wastes, err = wasteDocs(ctx, a.DB, u, branchID, "d.created_by=$2 AND d.fail_order_id IS NULL AND d.swap_id IS NULL", 10, me)
 		return out, err
 	}
 	if out.Wastes, err = wasteDocs(ctx, a.DB, u, branchID, "true", 100); err != nil {
