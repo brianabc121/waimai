@@ -168,6 +168,8 @@ var PermCatalog = []PermDef{
 	{Code: PermCash, Group: "money", Cashier: false, Manager: true},
 	{Code: PermBills, Group: "money", Cashier: false, Manager: true},
 	{Code: PermReconcile, Group: "money", Cashier: false, Manager: true},
+	// 店铺统计 (docs/FAIL_WASTE_STATS_DESIGN.md §4.1)
+	{Code: PermReportView, Group: "money", Cashier: false, Manager: true},
 	{Code: PermCashCount, Group: "money", Cashier: false, Manager: true},
 	{Code: PermWalletRefund, Group: "money", Cashier: false, Manager: true, Requires: []string{PermOrderAftersale}},
 	{Code: PermWalletView, Group: "money", Cashier: false, Manager: true},

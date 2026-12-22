@@ -55,6 +55,7 @@ const pages: [string, string[]][] = [
   ['/merchant/bills', ['bills']],
   ['/merchant/commission', ['bills']],
   ['/merchant/reconcile', ['reconcile']],
+  ['/merchant/stats', ['report.view']],
   ['/merchant/shifts', ['reconcile']],
   ['/merchant/credit', ['wallet.view']],
   ['/merchant/delivery-map', ['delivery.map']],
@@ -205,6 +206,9 @@ extend({
   'rp.d.rider.view': ['骑手页、骑手位置', 'Riders page and their locations'],
   'rp.p.delivery.dispatch': ['配送调度', 'Dispatch'],
   'rp.d.delivery.dispatch': ['打开配送调度页，三栏看外卖单和骑手；派单、出发、撤回还要“接单处理”', 'Open the dispatch desk: deliveries and riders in three columns; assigning, handing over and taking back also need “handle orders”'],
+  // 店铺统计 (docs/FAIL_WASTE_STATS_DESIGN.md §4.1)
+  'rp.p.report.view': ['看店铺统计', 'Store statistics'],
+  'rp.d.report.view': ['打开“店铺统计”，看报损、送失败的统计；成本金额还要“看成本”，扣下和退给顾客的钱还要“对账”', 'Open Store statistics: waste and failed deliveries. Costs also need “see costs”, the money kept and given back “reconciliation”'],
   'rp.p.delivery.map': ['配送地图和配送费', 'Delivery map and fees'],
   'rp.d.delivery.map': ['配送区、配送费、起送金额、店铺位置', 'Zones, delivery fees, minimums, store location'],
   'rp.p.staff.view': ['看员工', 'See staff'],

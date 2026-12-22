@@ -4,7 +4,8 @@
 // the write-offs waiting for a manager, the latest write-offs and 退货损耗,
 // by stock item and by person, and the merchant's reasons. Amounts only to
 // who may see costs.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { blob, del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { dayText } from '../../requests'
@@ -24,7 +25,20 @@ async function load() {
     const [l, r, rs] = await Promise.all([get<WasteList>(`${props.base}/stock/wastes`), get<WasteReport>(`${props.base}/stock/waste-report`),
       get<{ reasons: WasteReason[] }>(`${props.base}/stock/waste-reasons?all=1`)])
     list.value = l; report.value = r; reasons.value = rs.reasons; error.value = ''
+    void openAsked()
   } catch (e) { error.value = stockError(e) }
+}
+// a waste asked for by the link it came from (店铺统计 → 报损单号), opened once
+const route = useRoute()
+let asked = 0
+async function openAsked() {
+  const id = Number(route.query.doc) || 0
+  const w = id && id !== asked ? list.value?.wastes.find(x => x.id === id) : undefined
+  if (!w) return
+  asked = id
+  if (open.value !== id) await show(w)
+  await nextTick()
+  document.querySelector(`[data-doc="${w.no}"]`)?.scrollIntoView({ block: 'center' })
 }
 // a new message from the page above takes this one's place
 function quiet() { notice.value = ''; error.value = '' }
