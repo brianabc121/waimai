@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>后台写稿页改版效果图</title>
+<link rel="stylesheet" href="desk.css" />
+<style>
+.navc { width:58px; flex:none; background:var(--nav); color:#cbd5e1; padding:14px 8px; display:grid; gap:6px; align-content:start; justify-items:center; }
+.navc .lg { width:34px; height:34px; border-radius:9px; background:var(--brand); color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; margin-bottom:10px; }
+.navc span { width:40px; height:38px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#cbd5e1; position:relative; }
+.navc span.on { background:#2e333a; color:#fff; box-shadow:inset 3px 0 0 var(--brand); }
+.navc span b { position:absolute; top:2px; right:0; background:#e5352b; color:#fff; border-radius:8px; font-size:10px; padding:0 4px; line-height:14px; }
+.rows { display:grid; gap:10px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 后台写稿页改版 · 效果图原型。?s=1..9 每一张图（docs/NEWS_DESK_DESIGN.md）。稿件、人名、数字都是示意。
+const S = Number(new URLSearchParams(location.search).get('s') || 1)
+const mk = (n, css) => `<i class="mk" style="${css}">${n}</i>`
+const av = (who, ring) => `<span class="av ${who}${ring ? ' ring' : ''}">${{ lin: '林', zhou: '周', adm: '管' }[who]}</span>`
+const win = (url, inner) => `<div class="win"><div class="bar"><i></i><i></i><i></i><span class="url">${url}</span></div>${inner}</div>`
+const nav = (on) => `<nav class="nav"><div class="logo">外卖点餐系统<small>平台管理后台 · 新闻</small></div>
+  <div class="grp">新闻</div>
+  ${[['稿件', ''], ['采集箱', '<span class="n">3</span>'], ['来源', '<span class="n soft">1</span>'], ['栏目', ''], ['专题', ''], ['数据', ''], ['投诉', '']].map(([t, b]) => `<a class="${t === on ? 'on' : ''}">${t}${b}</a>`).join('')}
+  <div class="grp">系统</div><a>新闻编辑</a></nav>`
+const navc = () => `<nav class="navc"><div class="lg">河</div><span class="on">稿件</span><span>采集<b>3</b></span><span>来源</span><span>栏目</span><span>专题</span><span>数据</span><span>投诉</span></nav>`
+const topbar = (t) => `<div class="top"><h1>${t}</h1><span class="sp"></span><span class="me"><span class="lang">EN</span>${av('lin')}林晓</span><a>两步验证</a><a>退出</a></div>`
+const notes = (arr) => `<div class="notes">${arr.map(([n, b, p]) => `<div class="it"><i class="mk">${n}</i><div><b>${b}</b><p>${p}</p></div></div>`).join('')}</div>`
+const board = (h, lead, inner) => `<div class="board"><h2>${h}</h2><p class="lead">${lead}</p>${inner}</div>`
+
+// ---------------------------------------------------------------- 01 稿件列表
+function s1() {
+  const rows = [
+    { t: '菲律宾电费 1 月起每度涨 0.3 比索', k: '报道', s: '生活', w: '菲律宾', a: 'lin', an: '林晓', st: ['draft', '草稿'], tm: '今天 17:38', v: '—', c: '—', f: '—', sub: '<span class="badc">还差：封面、对你有什么影响 1 条、核对 2 条</span>' },
+    { t: '春运加班机：马尼拉至厦门、广州 1 月新增 11 班', tags: '<span class="chip gold">要复核</span>', k: '报道', s: '中国', w: '全球', a: 'lin', an: '林晓', st: ['review', '待复核'], tm: '今天 17:20', v: '—', c: '—', f: '—', hl: true, sub: `<span class="warnc">等了 25 分钟 · 第 2 次提交</span>` },
+    { t: '菲华商联总会举办年度慈善义卖', k: '转载', s: '华社活动', w: '马尼拉圈', a: 'zhou', an: '周文', st: ['draft', '草稿'], tm: '今天 17:31', v: '—', c: '—', f: '—', sub: `${av('zhou', true)}<span class="okc">周文 正在编辑</span>` },
+    { t: '外国人工作证（AEP）续办要带什么：一张表看懂', k: '报道', s: '签证移民', w: '菲律宾', a: 'lin', an: '林晓', st: ['sched', '定时 12-25 09:00'], tm: '今天 16:02', v: '—', c: '—', f: '—' },
+    { t: '移民局：外国人年度报告 1 月 2 日开始办理', tags: '<span class="chip top">头条</span><span class="chip line">置顶到 12-24</span>', k: '报道', s: '签证移民', w: '菲律宾', a: 'lin', an: '林晓', st: ['pub', '已发布'], tm: '今天 09:20', v: '9,842', c: '36', f: '316', sub: '<span class="muted">改过 2 次 · 1 条更正</span>' },
+    { t: '台风“百合”预警：周三起大马尼拉部分学校停课', tags: '<span class="chip info">已推送</span>', k: '快讯', s: '安全提醒', w: '马尼拉圈', a: 'zhou', an: '周文', st: ['pub', '已发布'], tm: '今天 08:05', v: '14,210', c: '12', f: '502' },
+    { t: '马卡蒂今晚 8 点起 Ayala 大道部分封路', tags: '<span class="chip">已过期</span>', k: '快讯', s: '本地', w: '马卡蒂', a: 'zhou', an: '周文', st: ['pub', '已发布'], tm: '昨天 19:10', v: '3,118', c: '4', f: '41', sub: '<span class="muted">有效到 今天 05:00，过期后不进推荐，页面还在</span>' },
+  ]
+  const inner = `<div class="app">${nav('稿件')}<div class="main">${topbar('稿件')}<div class="content">
+    <div class="rel" style="display:flex;align-items:center;gap:10px">
+      <p class="muted small" style="max-width:760px">普通稿子编辑自己发；安全提醒、涉及案件伤亡、政治宗教民族、未成年人、要推送的和“中国”栏目，提交给另一位可以复核的编辑。</p>
+      <span class="sp"></span><span class="btn">⚡ 写快讯</span><span class="btn pri">＋ 写稿</span>${mk(1, 'right:-10px;top:-12px')}
+    </div>
+    <div class="qf rel">
+      <span class="q">我的草稿 <b>2</b></span><span class="q">待我复核 <b class="hot">1</b></span><span class="q">定时 <b>1</b></span><span class="q">已发布</span><span class="q">已下架</span><span class="q on">全部</span>
+      <span class="div"></span><span class="sel" style="height:32px">全部栏目</span><span class="sel" style="height:32px">全部国家</span><span class="sel" style="height:32px">全部种类</span><span class="sel" style="height:32px">全部编辑</span>
+      <span class="search">🔍 搜标题、正文</span>${mk(2, 'left:-12px;top:-12px')}
+    </div>
+    <div class="card rel" style="overflow:hidden">
+      <table class="list"><thead><tr><th style="width:38%">标题</th><th>种类</th><th>栏目</th><th>范围</th><th>编辑</th><th>状态</th><th>时间</th><th class="n">阅读</th><th class="n">评论</th><th class="n">转发</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="${r.hl ? 'hl' : ''}"><td><div class="tt">${r.tags || ''}${r.t}</div>${r.sub ? `<div class="sub">${r.sub}</div>` : ''}</td><td>${r.k}</td><td>${r.s}</td><td>${r.w}</td>
+        <td><span class="who">${av(r.a)}${r.an}</span></td><td><span class="chip ${r.st[0]}">${r.st[1]}</span></td><td class="small muted" style="white-space:nowrap">${r.tm}</td><td class="n">${r.v}</td><td class="n">${r.c}</td><td class="n">${r.f}</td><td><span class="more">···</span></td></tr>`).join('')}
+      </tbody></table>${mk(3, 'left:30%;top:58px')}${mk(4, 'left:30%;top:150px')}${mk(5, 'left:4px;top:196px')}
+    </div>
+  </div></div></div>`
+  return board('01 · 稿件列表：先看“我的草稿”和“待我复核”，每篇写清还差什么、谁在改',
+    '照卫报 Workflow 和 WordPress 编辑流程插件的做法：列表是编辑每天的“待办”。默认打开“我的草稿”；能复核的人多一个“待我复核”，红点是数量。草稿下面一行写还差什么，待复核写等了多久，有人正在改就显示头像。整行点开写稿页，复制、下架、看数据收进“···”。',
+    win('order.hippo.ph/admin/news', inner) + notes([
+      [1, '写快讯 / 写稿', '“写快讯”直接打开简化的快讯写法（栏目、标题、正文、来源），报道还是“写稿”。'],
+      [2, '快捷筛选在前', '我的草稿、待我复核、定时放最前面，带数字；栏目、国家、种类、编辑是下拉，搜索也搜正文。'],
+      [3, '草稿写还差什么', '和写稿页右边“检查”一样的结果，一眼看出哪篇快能发。'],
+      [4, '待复核写等了多久', '超过 30 分钟变黄，复核人一打开就能看到第几次提交。'],
+      [5, '有人在改', '周文正在改的稿子显示绿圈头像，别人点进去是只读（见图 07）。快讯过期了标“已过期”。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 写稿页公用
+const STORY = { kind: '报道', sec: '中国', where: '全球', title: '春运加班机：马尼拉至厦门、广州 1 月新增 12 班', dek: '1 月 10 日到 2 月 10 日，两家航空公司加开马尼拉往返厦门、广州的航班。' }
+function wbar(o = {}) {
+  return `<div class="wbar rel">
+    <span class="back">‹ 稿件</span><b style="font-size:15px">${o.head || '编辑稿件'}</b>${o.chip || '<span class="chip draft">草稿</span>'}
+    ${o.saved || '<span class="saved"><i></i>已自动保存 · 17:42</span>'}
+    ${o.peers || ''}<span class="sp"></span>${o.right || `<span class="btn">👁 预览</span><span class="btn">···</span><span class="btn pri">提交复核…</span>`}${o.mk || ''}
+  </div>`
+}
+// 正文：marks = 是否显示标记；diff = 复核时和上次比
+function paper(o = {}) {
+  const m = o.marks
+  const F = (cls, t) => m ? `<span class="${cls}">${t}</span>` : t
+  let p1, p2, p3, title = STORY.title
+  if (o.diff) {
+    title = `春运加班机：马尼拉至厦门、广州 1 月新增 <span class="f-del">12</span><span class="f-add">11</span> 班`
+    p1 = `厦门航空和南方航空宣布，春运期间（1 月 10 日到 2 月 10 日）加开马尼拉往返厦门、广州的航班，共 <span class="f-del">12 班</span><span class="f-add">11 班（厦门航空 8 班、南方航空 3 班）。南方航空的加班机 2 月 8 日结束</span>。`
+    p2 = `加班机已经可以在两家航空公司的官网和 App 订票。<span class="f-del">去年同期，马尼拉往返厦门的经济舱往返票价约 ₱18,000。</span>`
+    p3 = `厦门航空 12 月 22 日表示，加班机主要安排在周五和周日，方便在菲律宾工作的华人周末出发。南方航空的加班机都在马尼拉第一航站楼办理登机。`
+  } else {
+    p1 = `${F('f-ok', '厦门航空')}和${F('f-ok', '南方航空')}宣布，春运期间（${F('f-ok', '1 月 10 日')}到 ${F('f-ask', '2 月 10 日')}）加开马尼拉往返厦门、广州的航班，共 ${F('f-ask', '12 班')}。`
+    p2 = `加班机已经可以在两家航空公司的${F('f-style', '官网和App')}订票。去年同期，马尼拉往返厦门的经济舱往返票价约 ${F('f-miss', '₱18,000')}。`
+    p3 = `厦门航空${F('f-style', '今天')}表示，加班机主要安排在${F('f-ask', '周五和周日')}，方便在菲律宾工作的华人周末出发。${m ? '<span class="f-sim">南方航空的加班机全部从马尼拉第一航站楼出发。</span>' : '南方航空的加班机全部从马尼拉第一航站楼出发。'}`
+  }
+  const ins = o.ins ? `<div class="blk focus rel"><div class="hdl"><span class="plus">＋</span></div><span>/</span><span class="caret"></span><span class="ph" style="margin-left:8px">输入文字，或按 / 插入</span>
+      <div class="ins"><div class="h">插入（按 / 或点左边 ＋）</div>
+        ${[['段', '段落', '回车'], ['H', '小标题', '/小标题'], ['•', '列表', '- 空格'], ['“', '引用', '/引用'], ['图', '图片', '拖进来也行'], ['店', '店铺卡', '/店铺'], ['表', '表格', '贴 Excel'], ['%', '占比图', '/占比']].map(([i, t, k], j) => `<div class="r${j === 1 ? ' on' : ''}"><span class="ic">${i}</span>${t}<em>${k}</em></div>`).join('')}
+      </div>${mk(o.insMk || 4, 'left:384px;top:30px')}</div>` : ''
+  return `<div class="paper">
+    <div class="meta rel"><span class="mchip">${o.kind || STORY.kind}</span><span class="mchip sec">${o.sec || STORY.sec}</span><span class="mchip">${o.where || STORY.where}</span><span class="chip gold">要复核</span>${o.ai === false ? '' : '<span class="chip" style="background:#f3e8ff;color:#6d28d9">用了 AI 初稿</span>'}${o.metaMk ? mk(o.metaMk, 'right:-14px;top:-4px') : ''}</div>
+    <div class="fld rel"><h1 class="tt">${title}</h1><span class="cnt">26/40</span>${o.titleMk ? mk(o.titleMk, 'left:-44px;top:4px') : ''}</div>
+    <div class="fld"><p class="dek">${STORY.dek}</p><span class="cnt">41/80</span></div>
+    <div class="coverrow rel"><div class="cover"><div class="k">中国 · 河马新闻</div><div class="t">春运加班机：马尼拉至厦门、<br>广州 1 月新增${o.diff ? ' 11 ' : ' 12 '}班</div><div class="b">河马新闻 · HIPPO NEWS</div></div>
+      <div class="cinfo"><b>封面</b><span class="small muted">16:9，自动裁成 1200×675</span><span class="credit">图片来源：标题图（自动生成）</span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn sm">换图</span><span class="btn sm">裁剪</span><span class="btn sm">重新生成标题图</span></span></div>${o.coverMk ? mk(o.coverMk, 'left:-12px;top:-12px') : ''}</div>
+    <div class="body rel">
+      <div class="blk${o.focusP1 ? ' focus' : ''}"><div class="hdl">${o.handles ? '<span>⋮⋮</span><span class="plus">＋</span>' : ''}</div>${p1}</div>
+      <h3 class="blk">怎么买票</h3>
+      <div class="blk">${p2}</div>
+      ${ins}
+      <div class="blk">${p3}</div>
+      ${o.bodyMk ? mk(o.bodyMk, 'left:-46px;top:2px') : ''}
+    </div>
+    <div class="impact rel"><h4>对你有什么影响</h4><ul><li>春节回国多了${o.diff ? ' 11 ' : ' 12 '}个加班航班可以选</li><li>已经可以在两家航空公司官网和 App 订票</li></ul><div class="add">＋ 加一条（2–5 条）</div>${o.impMk ? mk(o.impMk, 'right:-12px;top:-12px') : ''}</div>
+    <div class="srcs rel"><h4>来源 <span class="muted small" style="font-weight:400">读者能看到；“参考资料”只给编辑看，在右边“AI 助手”里</span></h4>
+      <div class="s">① <b>厦门航空公告</b><span class="chip">参考</span><span class="u">xiamenair.com/news/2026-1219 ↗</span><span class="okc small">✓ 打得开</span></div>
+      <div class="s">② <b>南方航空公告</b><span class="chip">引用原话</span><span class="u">csair.com/ph/notice/8841 ↗</span><span class="okc small">✓ 打得开</span></div>
+      <div class="s">③ <b>菲律宾商报</b><span class="chip">参考</span><span class="u">shangbao.com.ph/2026/12/21 ↗</span><span class="okc small">✓ 打得开</span></div>
+      <div class="add">＋ 加来源：从来源库选，或贴原文链接自动认出</div>${o.srcMk ? mk(o.srcMk, 'right:-12px;top:6px') : ''}
+    </div>
+  </div>`
+}
+const stabs = (on, o = {}) => `<div class="stabs">${[['检查', o.chk ?? '<b>3</b>'], ['设置', ''], ['AI 助手', ''], ['备注', '<b class="g">2</b>'], ['版本', '']].map(([t, b]) => `<span class="${t === on ? 'on' : ''}">${t}${b}</span>`).join('')}</div>`
+const ck = (ic, tx, go = '', sub = '') => `<div class="chk"><span class="ic ${ic}">${{ ok: '✓', no: '✕', w: '!', i: 'i' }[ic]}</span><span class="tx">${tx}${sub ? `<small>${sub}</small>` : ''}</span>${go ? `<span class="go">${go}</span>` : ''}</div>`
+const bx = (on, tx, sub = '') => `<div class="chk"><span class="box${on ? ' on' : ''}" style="margin-top:2px"></span><span class="tx">${tx}${sub ? `<small>${sub}</small>` : ''}</span></div>`
+function checkTab() {
+  return `<div class="sbody">
+    <div class="sum bad rel"><div class="h">还差 3 项才能提交复核</div><div class="prog"><i style="width:75%"></i></div><p class="small" style="color:#7f1d1d">红的挡住发布，点一下跳到那个地方；黄的、蓝的是提醒，看过就行。</p>${mk(5, 'right:-8px;top:-10px')}</div>
+    <div class="sec"><h5>系统检查 <em>不用勾，改好了自动变绿</em></h5>
+      ${ck('ok', '标题 26 字', '', '40 字以内；搜索结果里显示得全')}${ck('ok', '导语 41 字')}${ck('ok', '正文 236 字', '', '报道 150–5000 字')}${ck('ok', '对你有什么影响 2 条')}${ck('ok', '来源 3 个，链接都打得开')}${ck('ok', '封面和图片来源都写了')}
+      ${ck('no', '1 句和南方航空公告太像', '看')}</div>
+    <div class="sec rel"><h5>事实核对 <em>正文里标黄的，一条条点</em></h5>
+      ${ck('no', '还有 4 条没核对', '看正文', '3 条已核对 · 1 条来源里没有（₱18,000）')}${mk(6, 'right:-8px;top:-6px')}</div>
+    <div class="sec"><h5>你来确认 <em>系统看不出来，要人勾</em></h5>
+      ${bx(true, '来源里至少一个是第一手的', '官方公告、本人说的，不是转了几手的')}${bx(false, '没有点名普通人', '嫌疑人、受害者、未成年人')}${bx(true, 'AI 写的部分逐句看过', '用了 AI 初稿才有这一条')}</div>
+    <div class="sec"><h5>提醒 <em>不挡发布</em></h5>
+      ${ck('i', '“中国”栏目要复核', '', '提交后，另一位可以复核的编辑通过才发出')}${ck('i', '用了 AI 初稿', '', '读者页面会注明“AI 辅助整理，编辑已核对”')}${ck('w', '文字检查 2 处', '看', '“官网和App”少空格；“今天”改成具体日期')}</div>
+  </div>`
+}
+function writeShell(o) {
+  return `<div class="app">${navc()}<div class="main">${wbar(o.bar || {})}<div class="wsplit"><div class="canvasw rel">${o.canvas}</div><aside class="side rel">${o.side}</aside></div></div></div>`
+}
+
+// ---------------------------------------------------------------- 02 写稿页
+function s2() {
+  const inner = writeShell({
+    bar: { peers: `<span class="peers rel">${av('lin', true)}只有你在编辑</span>`, mk: mk(1, 'left:560px;top:12px') },
+    canvas: paper({ ins: true, insMk: 4, handles: true, metaMk: 2, titleMk: 3, srcMk: 7 }),
+    side: stabs('检查') + checkTab(),
+  })
+  return board('02 · 写稿页（电脑）：中间像读者看到的文章一样写，右边一栏“检查 · 设置 · AI 助手 · 备注 · 版本”',
+    '照 Ghost、WordPress、Arc XP（华盛顿邮报的系统）的做法：写的地方占中间，长得就像发出去的文章；种类、栏目、范围这些设置收进右栏，不再压在标题上面。左边菜单收成一列图标。顶上一条：返回、状态、自动保存、谁在编辑、预览、发布。',
+    win('order.hippo.ph/admin/news/42', inner) + notes([
+      [1, '顶上一条', '状态、“已自动保存”、谁也在这篇里、预览、“···”（复制成新稿、删除草稿）和发布按钮。要复核的稿子按钮叫“提交复核…”。'],
+      [2, '文章上面的小标签', '种类 · 栏目 · 范围，点一下打开右栏“设置”。要复核、用了 AI 也挂在这里。'],
+      [3, '标题、导语、封面', '大字直接写，字数在右边淡淡显示；封面放在导语下面，旁边写图片来源，能换图、裁剪、重新生成标题图。'],
+      [4, '正文是连着的', '回车就是新段落；按 / 或点左边 ＋ 插小标题、列表、引用、图片、店铺卡、表格、占比图；左边 ⋮⋮ 拖动换位置。'],
+      [5, '右栏“检查”', '分成系统检查（自动变绿）、事实核对、你来确认（人勾）、提醒四块；最上面一句话说还差几项。'],
+      [6, '事实核对', '数一下还剩几条，点“看正文”跳到第一条标黄的地方（图 03）。'],
+      [7, '“对你有什么影响”和来源', '也长得像读者页面；来源贴链接自动认出是来源库里哪个，打不开会标红。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 03 正文标记
+function s3() {
+  const canvas = paper({ marks: true, ai: true, bodyMk: 1 }) + `
+    <div class="pop" style="left:530px;top:402px"><div class="k"><i style="background:var(--fact-line)"></i>要核对的事实 · 2 月 10 日</div>
+      <div class="q">南方航空公告：“加班航班执行至 2 月 8 日”</div><p>两家公告写的不一样：厦门航空到 2 月 10 日，南方航空到 2 月 8 日。</p>
+      <div class="acts" style="margin-top:8px"><span class="btn sm okb">✓ 已核对，没问题</span><span class="btn sm">改成“2 月 8 日”</span><span class="btn sm ghost">打开原文</span></div>${mk(2, 'right:-12px;top:-12px')}</div>
+    <div class="pop" style="left:205px;top:626px"><div class="k"><i style="background:var(--style)"></i>写法 · “今天”</div>
+      <p>读者可能明天才看到，写具体日期。</p><div class="q">今天 → 12 月 22 日</div>
+      <div class="acts"><span class="btn sm pri">改</span><span class="btn sm">这处不改</span><span class="btn sm ghost">这条规则不对？</span></div>${mk(3, 'right:-12px;top:-12px')}</div>`
+  const side = stabs('检查') + `<div class="sbody">
+    <div class="sum bad"><div class="h">正文标记 8 处，挡发布的 5 处</div><p class="small" style="color:#7f1d1d">点一行跳到正文那里；改了或点“已核对”就从这里消失。</p></div>
+    <div class="sec rel"><h5>颜色</h5>
+      <div class="chk"><span class="sw" style="background:#bbf7d0"></span><span class="tx">绿底线：事实已核对（3）</span></div>
+      <div class="chk"><span class="sw" style="background:#fde68a;border:1px solid var(--fact-line)"></span><span class="tx">黄：要核对的事实（3）<small>数字、日期、人名、机构名，AI 初稿里来的和你写的都标</small></span></div>
+      <div class="chk"><span class="sw" style="background:#fecaca;border:1px solid #dc2626"></span><span class="tx">红：来源里没有（1）、和来源太像（1 句）<small>挡发布：删掉、找到来源，或改成自己的话</small></span></div>
+      <div class="chk"><span class="sw" style="background:#dbeafe;border:1px solid var(--style)"></span><span class="tx">蓝波浪线：写法（2）<small>不挡发布，一条条点，不能一键全改</small></span></div>${mk(4, 'right:-8px;top:-6px')}
+    </div>
+    <div class="sec"><h5>要处理的</h5>
+      ${ck('w', '2 月 10 日', '跳到', '两家公告写的不一样')}${ck('w', '12 班', '跳到', '只有菲律宾商报写 12 班，航空公司公告是 8 + 3')}${ck('w', '周五和周日', '跳到', '厦门航空公告第 2 段')}
+      ${ck('no', '₱18,000（去年票价）', '跳到', '三个来源里都没有：可能是 AI 加的')}${ck('no', '“南方航空的加班机全部从马尼拉第一航站楼出发。”', '跳到', '和南方航空公告第 3 段几乎一样，改成自己的话或标成引用')}
+      ${ck('i', '官网和App → 官网和 App', '跳到')}${ck('i', '今天 → 12 月 22 日', '跳到')}</div>
+    <div class="sec rel"><h5>文字检查的规则 <em>平台管理员在“栏目”页旁边维护</em></h5>
+      <p class="small muted">日期写成“1 月 2 日”；中文和数字、英文之间空一格；钱写 ₱ 和千分位；不写“今天、昨天”；标题不用“震惊、速看、必看”；常见错别字。代码规则先做，模型只是可选的补充。</p>${mk(5, 'right:-8px;top:-6px')}</div>
+  </div>`
+  return board('03 · 正文里直接标出：要核对的事实、来源里没有的、和来源太像的、写法问题',
+    '照卫报 Typerighter（风格检查装在写稿系统里）和发文助手的做法：问题标在正文原地，按严重程度分颜色；点开小卡片一处一处处理，不一键全改；右栏同一份清单，点一行跳过去。这样核对清单不再是右边孤零零的三个勾。',
+    win('order.hippo.ph/admin/news/42', writeShell({ canvas, side, bar: { peers: `<span class="peers">${av('lin', true)}只有你在编辑</span>` } })) + notes([
+      [1, '四种标记', '绿底线已核对；黄的要核对；红的挡发布（来源里没有、和来源太像）；蓝波浪线是写法提醒。'],
+      [2, '事实卡片', '显示来源里对应的那句原话，按钮：已核对、照来源改、打开原文。核对人和时间记下来，复核人看得到。'],
+      [3, '写法卡片', '一处一处改；“这处不改”就不再提醒；觉得规则不对可以反馈给管理员。'],
+      [4, '右栏清单', '和正文同一份，点一行跳过去；处理完的自动消失，计数和发布按钮跟着变。'],
+      [5, '规则谁来管', '写法规则先用代码写死一批（和地址识别一样），平台管理员可以加词表；模型检查默认关。'],
+      [6, '什么时候检查', '停止打字 2 秒后在服务器上查一次（事实、查重、写法），不用点按钮。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 04 设置
+function s4() {
+  const side = stabs('设置') + `<div class="sbody">
+    <div class="fgrp rel"><h5>放在哪里</h5>
+      <div class="frow"><label>种类</label><span class="seg"><span class="on">报道</span><span>快讯</span><span>转载</span><span>外链</span></span></div>
+      <div class="frow"><label>栏目</label><span class="sel">中国 <span class="chip gold" style="margin-left:auto;margin-right:4px">要复核</span></span></div>
+      <div class="frow"><label>范围</label><span class="seg"><span class="on">全球</span><span>国家</span><span>城市</span></span></div>
+      <div class="frow"><label></label><span class="small muted">全球：所有开了新闻的国家都看得到</span></div>
+      <div class="frow"><label>专题</label><span class="sel">春节回国 2027</span></div>${mk(1, 'right:-8px;top:-8px')}
+    </div>
+    <div class="fgrp rel"><h5>怎么显示</h5>
+      <div class="frow"><label>重要程度</label><span class="seg"><span>普通</span><span class="on">重要</span><span>头条</span></span></div>
+      <div class="frow"><label>置顶到</label><span class="sel" style="color:#9ca3af">不置顶</span></div>
+      <div class="frow"><label>语言</label><span class="seg"><span class="on">中文</span><span>English</span></span></div>
+      <div class="frow"><label>作者</label><span class="sel"><span style="display:flex;gap:6px;align-items:center">${av('lin')}林晓</span></span></div>
+    </div>
+    <div class="fgrp rel"><h5>读者互动</h5>
+      <div class="frow"><label>评论</label><span class="seg"><span>开放</span><span class="on">先审后显示</span><span>关闭</span></span></div>
+      <div class="frow"><label></label><span class="small muted">“中国”栏目默认先审 · 发出 <b>7</b> 天后关闭评论</span></div>
+    </div>
+    <div class="fgrp rel"><h5>要不要复核</h5>
+      <div class="frow" style="align-items:start"><label>涉及</label><span class="chips"><span>案件</span><span>伤亡</span><span>政治宗教民族</span><span>未成年人</span></span></div>
+      <div class="frow"><label>推送</label><span style="display:flex;gap:8px;align-items:center"><span class="tog"></span><span class="small muted">只有“安全提醒”栏目能推送</span></span></div>
+      <div class="banner gray small">这篇要复核，因为：栏目“中国”设了要复核。</div>${mk(2, 'right:-8px;top:-8px')}
+    </div>
+    <div class="fgrp rel"><h5>AI 和有效期</h5>
+      <div class="frow"><label>用了 AI</label><span style="display:flex;gap:8px;align-items:center"><span class="tog on"></span><span class="small muted">用了 AI 初稿自动打开，不能自己关</span></span></div>
+      <div class="frow"><label>有效到</label><span class="small muted">只有快讯有：封路、停水这种，过期后标“已过期”</span></div>${mk(3, 'right:-8px;top:-8px')}
+    </div>
+  </div>`
+  const canvas = paper({ metaMk: 4 })
+  return board('04 · 右栏“设置”：放在哪里、怎么显示、读者互动、要不要复核，分四组',
+    '照 WordPress“文章设置”侧栏和 Arc XP 的分组：写的时候不用管的设置都放这里，按“这篇给谁看”的顺序排；每组只放几项，单选用分段按钮，不再一排下拉框。要复核时直接写原因。',
+    win('order.hippo.ph/admin/news/42', writeShell({ canvas, side })) + notes([
+      [1, '放在哪里', '种类、栏目、范围（全球 / 国家 / 城市）、国家或城市、专题。栏目要复核的直接在下拉里标出来。'],
+      [2, '要不要复核', '勾了“涉及”或开推送就要复核；下面一句话说为什么，作者心里有数。推送只有能推送的人看得到。'],
+      [3, 'AI 和有效期', '用了 AI 初稿就自动打开“用了 AI”，作者关不掉（读者页面会注明）。快讯多一个“有效到”。'],
+      [4, '文章上面的标签', '和右栏同步，点标签直接跳到这一组。'],
+      [5, '发布时间不在这里', '马上还是定时，在点“发布…”之后的面板里选（图 06），免得忘了改。'],
+      [6, '手机上', '同样四组，变成从底部拉起的一页（图 09）。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 05 AI 助手
+function s5() {
+  const side = stabs('AI 助手') + `<div class="sbody">
+    <div class="sec rel"><h5>参考资料 <em>只给编辑看，不公开，30 天后清空</em></h5>
+      <div class="card" style="padding:10px 12px;display:grid;gap:4px;font-size:13px">
+        <div>📄 厦门航空公告（英文）<span class="muted">· 1,240 字</span></div><div>📄 南方航空公告 <span class="muted">· 860 字</span></div><div>📄 菲律宾商报 12 月 21 日 <span class="muted">· 1 篇</span></div>
+        <div style="color:var(--brand);font-weight:600;font-size:12.5px">＋ 贴原文 / 从采集箱带过来</div></div>${mk(1, 'right:-8px;top:-8px')}
+    </div>
+    <div class="sec rel"><h5>让 AI 写哪一块</h5>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn sm">✦ 标题</span><span class="btn sm">✦ 导语</span><span class="btn sm">✦ 对你有什么影响</span><span class="btn sm">✦ 整篇初稿</span><span class="btn sm">✦ 改短一点</span></div>${mk(2, 'right:-8px;top:-8px')}
+    </div>
+    <div class="ai rel"><h6>✦ 标题 3 个 <span class="muted" style="font-weight:400">· 按参考资料写，30 字以内</span></h6>
+      <div class="opt on"><span>春运加班机：马尼拉至厦门、广州 1 月新增 12 班</span><span class="u">已用</span></div>
+      <div class="opt"><span>回国过年多了选择：两家航空公司加开马尼拉航班</span><span class="u">用这个</span></div>
+      <div class="opt"><span>厦航南航春运加班，马尼拉往返 1 月 10 日起</span><span class="u">用这个</span></div>${mk(3, 'right:-8px;top:-8px')}
+    </div>
+    <div class="ai rel"><h6>✦ 对你有什么影响 2 条</h6>
+      <div class="opt"><span>春节回国多了 12 个加班航班可以选<br>已经可以在两家航空公司官网和 App 订票</span><span class="u">替换</span></div>
+      <h6 style="margin-top:4px">✦ 要核对的事实 7 条</h6>
+      <p class="small" style="color:#5b21b6">采用后在正文里标黄（图 03）；来源里找不到的直接标红，比如“₱18,000”。</p>${mk(4, 'right:-8px;top:-8px')}
+    </div>
+    <div class="banner warn small rel">AI 写的每个数字、日期、人名都要你核对。用了就自动打开“用了 AI”，读者页面注明“AI 辅助整理，编辑已核对”。不能用 AI 编造引语。${mk(5, 'right:-8px;top:-8px')}</div>
+  </div>`
+  const canvas = paper({ titleMk: 6 }).replace('<h1 class="tt">', '<h1 class="tt" style="background:#f5f3ff;border-radius:6px;box-shadow:0 0 0 6px #f5f3ff">')
+  return board('05 · 右栏“AI 助手”：参考资料放这里，要哪一块就让 AI 写哪一块，一样一样采用',
+    '照美联社 AI 规则和 Arc XP 标题建议的做法：AI 只给备选，编辑挑、编辑改、编辑核对。不再一次塞一整篇进来；标题、导语、影响、整篇可以分开要，每个结果单独“用这个”。采用的地方短暂发紫，AI 列出的事实自动变成正文里的黄色标记。',
+    win('order.hippo.ph/admin/news/42', writeShell({ canvas, side })) + notes([
+      [1, '参考资料', '从左边“来源”下面挪到这里；从采集箱“写成新闻”时自动带过来，可以放几份。'],
+      [2, '分块要', '标题、导语、影响、整篇、改短一点；没配模型时这一栏只剩参考资料。'],
+      [3, '标题 3 个', '点“用这个”替换；用过的标“已用”，随时换回来。'],
+      [4, '事实清单', '和正文标记连在一起，不再是只能看的列表。'],
+      [5, '规矩写在眼前', '核对、注明、不编引语，写在每次都能看到的地方（美联社和多家报社的 AI 规则都这样要求）。'],
+      [6, '采用的地方发紫', '刚换上的标题或段落淡紫色 3 秒，知道改了哪里；按 Ctrl+Z 能撤回。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 06 发布面板
+function s6() {
+  const canvas = paperImm(false)
+  const sheet = `<div class="dim"></div><div class="sheet">
+    <div class="sh"><h3>发布</h3><span class="chip">签证移民 · 菲律宾</span><span class="sp"></span><span class="muted" style="font-size:20px">✕</span></div>
+    <div class="sb">
+      <div class="prow rel"><label>发到哪里</label><div><b>菲律宾</b> · 签证移民栏目<div class="small muted">新闻频道、“签证移民”栏目、商城“今日要闻”候选 · 搜索引擎 1 小时内收到通知</div></div>${mk(1, 'right:-6px;top:-6px')}</div>
+      <div class="prow rel"><label>什么时候</label><div><span class="radio"><i class="on"></i>马上</span><span class="radio"><i></i>定时</span><span class="sel" style="display:inline-flex;width:200px;color:#9ca3af">12-23 09:00</span><div class="small muted" style="margin-top:4px">文章上显示的时间就是发出的时间</div></div>${mk(2, 'right:-6px;top:-6px')}</div>
+      <div class="prow"><label>重要程度</label><div><span class="seg"><span>普通</span><span>重要</span><span class="on">头条</span></span> <span class="small muted">&nbsp;置顶到 12-24 18:00</span></div></div>
+      <div class="prow"><label>推送</label><div style="display:flex;gap:8px;align-items:center"><span class="tog"></span><span class="small muted">不推送（只有安全提醒能推送）</span></div></div>
+      <div class="prow"><label>评论</label><div>开放（栏目默认）· 7 天后关闭</div></div>
+      <div class="prow rel"><label>检查</label><div><span class="okc" style="font-weight:700">✓ 12 项都过了</span><span class="small muted"> · 文字检查 1 处你选了“不改”</span></div>${mk(3, 'right:-6px;top:-6px')}</div>
+      <div class="rel"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><b style="font-size:13px;color:var(--muted)">预览</b><span class="seg"><span class="on">手机</span><span>电脑</span><span>搜索结果</span><span>分享卡片</span></span></div>
+        <div class="pv"><div class="phone-s"><div class="in"><div class="sect">签证移民</div><h4>移民局：外国人年度报告 1 月 2 日开始办理</h4><p class="d">在菲律宾的外国人每年头 60 天内要做年度报告，今年 3 月 1 日截止，逾期要罚款。</p>
+            <div class="cv">移民局：外国人年度报告<br>1 月 2 日开始办理</div><p class="p">移民局今天发布公告，2027 年外国人年度报告从 1 月 2 日开始办理，到 3 月 1 日截止。持有移民签证和非移民签证的外国人，都要本人到移民局…</p></div></div>
+          <div style="display:grid;gap:10px;align-content:start">
+            <div class="serp"><cite>hippo.ph › news › 1</cite><h4>移民局：外国人年度报告 1 月 2 日开始办理 - 河马新闻</h4><p>在菲律宾的外国人每年头 60 天内要做年度报告，今年 3 月 1 日截止，逾期要罚款。</p></div>
+            <div class="wa"><div class="im"></div><div><small>hippo.ph</small><b>移民局：外国人年度报告 1 月 2 日开始办理</b><em>在菲律宾的外国人每年头 60 天内要做年度报告…</em></div></div>
+            <p class="small muted">四种预览在顶上“预览”按钮里也能看；可以生成一个 24 小时有效的预览链接发给同事。</p>
+          </div></div>${mk(4, 'right:-6px;top:-6px')}</div>
+    </div>
+    <div class="sf rel"><span class="btn">返回修改</span><span class="sp"></span><span class="small muted">发出后还能改，改动记版本</span><span class="btn pri" style="height:40px;font-size:15px">发布到菲律宾</span>${mk(5, 'right:6px;top:-12px')}</div>
+  </div>`
+  const inner = `<div class="app">${navc()}<div class="main">${wbar({ right: '<span class="btn">👁 预览</span><span class="btn">···</span><span class="btn pri">发布…</span>' })}<div class="wsplit"><div class="canvasw">${canvas}</div><aside class="side">${stabs('检查', { chk: '<b class="ok">✓</b>' })}${checkTab()}</aside></div></div></div>`
+  return board('06 · 点“发布…”先出发布面板：发到哪里、什么时候、推送、评论、检查结果和四种预览，确认了才发',
+    '照 WordPress“发布前再看一眼”、Ghost 和 Substack 的发布流程：真正发出去之前把“给谁看、什么时候、会不会推送”摆在一页上，同时看手机、电脑、搜索结果、分享卡片四种样子。按钮写清楚发到哪里，复核稿写“提交给可以复核的编辑”。',
+    `<div class="rel">${win('order.hippo.ph/admin/news/7', `<div class="rel">${inner}${sheet}</div>`)}</div>` + notes([
+      [1, '发到哪里', '一句话说清读者在哪些地方看到，范围要改回“设置”。'],
+      [2, '什么时候', '马上 / 定时只在这里选；定时的稿子按钮变“定时发布到菲律宾”。'],
+      [3, '检查结果', '全过才能点发布；没过就列出来，点一行回到正文那里。'],
+      [4, '四种预览', '手机、电脑、搜索结果（标题会不会被截断）、分享卡片（WhatsApp、微信里的样子）。'],
+      [5, '按钮写清楚', '“发布到菲律宾”“定时发布”“提交复核”；推送稿多一步“确认推送给约 2.3 万人”。'],
+      [6, '面板从右边滑出', '正文还在左边看得到；按 Esc 回去改。手机上是一整页。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 07 复核
+function s7() {
+  const side = `<div class="stabs">${[['复核', ''], ['检查', '<b class="ok">✓</b>'], ['设置', ''], ['备注', '<b class="g">3</b>'], ['版本', '']].map(([t, b], i) => `<span class="${i === 0 ? 'on' : ''}">${t}${b}</span>`).join('')}</div><div class="sbody">
+    <div class="sum ok rel"><div class="h">✓ 检查全部通过</div><p class="small" style="color:#14532d">事实 7 条都核对了（林晓）· 查重没有问题 · 写法 2 处改了</p>${mk(2, 'right:-8px;top:-10px')}</div>
+    <div class="sec"><h5>为什么要你复核</h5><p style="font-size:13.5px">“中国”栏目设了要复核。你不能复核自己写的稿子。</p></div>
+    <div class="sec rel"><h5>林晓核对的事实 <em>点一条跳到正文</em></h5>
+      ${ck('ok', '11 班（厦门航空 8、南方航空 3）', '', '两家公司公告 · 17:16')}${ck('ok', '南方航空 2 月 8 日结束', '', '南方航空公告；打电话问过 · 17:18')}${ck('ok', '周五和周日', '', '厦门航空公告第 2 段 · 17:12')}
+      <div class="small" style="color:var(--brand);font-weight:600">看全部 7 条 ›</div>${mk(3, 'right:-8px;top:-8px')}</div>
+    <div class="sec rel"><h5>备注 <em>只有编辑看得到</em></h5>
+      <div style="display:grid;gap:8px">
+        <div class="note">${av('zhou')}<div class="bub sys"><small>周文 · 17:05 · 退回</small>结束日期两家公司写的不一样，班次也对不上，查一下。</div></div>
+        <div class="note">${av('lin')}<div class="bub"><small>林晓 · 17:20 · 重新提交</small>打电话问了南航，2 月 8 日结束没错；班次照公告改成 11 班；票价那句来源里没有，删了。</div></div>
+        <div class="inputl">写备注，@ 提醒林晓…</div></div>${mk(4, 'right:-8px;top:-8px')}</div>
+    <div style="display:flex;gap:8px" class="rel"><span class="btn" style="flex:1;justify-content:center">退回（写原因）</span><span class="btn pri" style="flex:1.4;justify-content:center">通过并发布</span>${mk(5, 'right:-8px;top:-12px')}</div>
+  </div>`
+  const canvas = `<div class="banner info rel" style="max-width:780px;margin:0 auto 12px"><b>第 2 次提交</b> · 和你上次退回时比，改了 3 处：<span class="f-add">绿色是加的</span> <span class="f-del">红色是删的</span><span class="sp"></span><span style="font-weight:700;color:var(--info)">只看改动 ›</span>${mk(1, 'right:-12px;top:-12px')}</div>` + paper({ diff: true, ai: true })
+  const bar = { chip: '<span class="chip review">待复核</span>', saved: '<span class="saved">林晓 17:20 提交 · <b class="warnc">等了 25 分钟</b></span>',
+    peers: `<span class="peers">${av('lin', true)}林晓也在看</span>`, right: `<span class="btn">👁 预览</span><span class="btn">···</span><span class="btn">退回…</span><span class="btn pri">通过并发布…</span>` }
+  const inner = writeShell({ canvas, side, bar }).replace('<div class="app">', '<div class="app">')
+  const lock = `<div class="inset" style="width:1000px;padding:14px 16px;display:grid;gap:10px">
+      <b style="font-size:14px">另一种情况：别人正在改这篇</b>
+      <div class="wbar" style="border:1px solid var(--line);border-radius:10px;height:46px"><span class="back">‹ 稿件</span><span class="chip draft">草稿</span><span class="banner warn small" style="padding:5px 10px">${av('zhou', true)}&nbsp;周文正在编辑（10 秒前还在打字）· 你现在只能看</span><span class="sp"></span><span class="btn sm">请他保存后通知我</span><span class="btn sm pri">接手编辑</span></div>
+      <p class="small muted">点“接手编辑”：周文那边先自动保存，再变成只读并提示“林晓接手了”。同一时间只有一个人能改，不做像在线文档那样的多人同时打字。</p></div>`
+  return board('07 · 复核：看得到“和上次比改了什么”、作者怎么核对的、来回的备注，然后通过或退回',
+    '照 Arc XP 的内部备注和修订记录、WordPress 编辑流程插件的“待复核”状态：复核人不用从头读一遍找问题。顶上告诉你第几次提交、改了几处；右栏“复核”放检查结果、作者核对事实的依据和备注来回。两个人同时打开时，第二个人只读，可以“接手编辑”。',
+    win('order.hippo.ph/admin/news/42', inner) + `<div class="frames" style="margin-top:16px">${lock}</div>` + notes([
+      [1, '和上次比', '被退回后重新提交，正文里用绿、红标出改动；第一次提交就不显示。'],
+      [2, '检查结果', '作者看到的同一份；没过的稿子提交不了，所以复核人看到的总是全绿。'],
+      [3, '核对依据', '每条事实写了依据和时间，复核人抽查几条就行。'],
+      [4, '备注', '编辑之间说话，可以 @人；退回原因也写进来，不会只剩一行。读者看不到。'],
+      [5, '通过或退回', '“通过并发布…”同样先出发布面板（图 06）；“退回”必须写原因。'],
+      [6, '谁在改', '同一篇同一时间只有一个人能改；另一个人只读，能“接手编辑”。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 08 已发布稿件修改和版本
+function paperImm(diff) {
+  const D = (a, b) => diff ? `<span class="f-del">${a}</span><span class="f-add">${b}</span>` : a
+  return `<div class="paper"><div class="meta"><span class="mchip">报道</span><span class="mchip sec">签证移民</span><span class="mchip">菲律宾</span><span class="chip top">头条</span></div>
+      <h1 class="tt">移民局：外国人年度报告 1 月 2 日开始办理</h1><p class="dek">在菲律宾的外国人每年头 60 天内要做年度报告，今年 ${D('3 月 1 日', '3 月 2 日')}截止，逾期要罚款。</p>
+      <div class="coverrow"><div class="cover"><div class="k">签证移民 · 河马新闻</div><div class="t">移民局：外国人年度报告<br>1 月 2 日开始办理</div><div class="b">河马新闻 · HIPPO NEWS</div></div><div class="cinfo"><b>封面</b><span class="credit">图片来源：标题图（自动生成）</span></div></div>
+      <div class="body"><div>移民局 12 月 22 日发布公告，2027 年外国人年度报告从 1 月 2 日开始办理，到 ${D('3 月 1 日', '3 月 2 日（3 月 1 日是周日）')}截止。持有移民签证和非移民签证的外国人，都要本人到移民局总部或各地办事处办理，带护照原件、外国人登记卡和缴费收据。</div>
+        <div>逾期办理要交罚款。移民局提醒，1 月下旬和 2 月下旬人最多，最好提前在官网预约。</div></div>
+    </div>`
+}
+function s8() {
+  const canvas = `<div class="banner warn rel" style="max-width:780px;margin:0 auto 12px">你的修改还没上线，读者看到的还是线上的样子 · 和线上比改了 1 处<span class="sp"></span><b style="color:var(--brand)">放弃修改</b>${mk(1, 'right:-12px;top:-12px')}</div>
+    ${paperImm(true)}`
+  const side = `<div class="stabs">${[['检查', '<b class="ok">✓</b>'], ['设置', ''], ['评论', '<b class="g">36</b>'], ['备注', ''], ['版本', '']].map(([t, b]) => `<span class="${t === '版本' ? 'on' : ''}">${t}${b}</span>`).join('')}</div><div class="sbody">
+    <div class="vlist rel">
+      <div class="v on"><span class="dot" style="background:var(--warn)"></span><div><b>修改稿（没上线）</b> · 林晓 18:26<br><small>改了 1 处：截止日期</small></div><div class="a"><span>和线上比 ✓</span></div></div>
+      <div class="v"><span class="dot live"></span><div><b>v3 · 线上</b> · 周文 11:02<br><small>补了图片说明</small></div><div class="a"><span>和上一版比</span><span>恢复成修改稿</span></div></div>
+      <div class="v"><span class="dot"></span><div><b>v2</b> · 林晓 09:40<br><small>写法：“1月2日”改成“1 月 2 日”</small></div><div class="a"><span>和上一版比</span><span>恢复成修改稿</span></div></div>
+      <div class="v"><span class="dot"></span><div><b>v1 · 发布</b> · 林晓 09:20</div><div class="a"><span>看这一版</span></div></div>${mk(4, 'right:-8px;top:-8px')}
+    </div>
+    <div class="sec rel"><h5>文章末尾的更正</h5><p class="small">12 月 22 日 18:30 更正：原文写 3 月 1 日截止。移民局 12 月 22 日补充公告改为 3 月 2 日，已更正。</p>${mk(5, 'right:-8px;top:-8px')}</div>
+    <div class="banner gray small">读者页面写“12 月 22 日 18:30 更新”，搜索引擎的更新时间也跟着变；只改写法的不变。</div>
+  </div>`
+  const bar = { chip: '<span class="chip pub">已发布</span><span class="chip" style="background:var(--warn-soft);color:var(--warn)">有没上线的修改</span>', saved: '<span class="saved"><i style="background:var(--warn)"></i>修改稿已自动保存 · 18:26</span>',
+    right: `<span class="btn">👁 预览</span><span class="btn">看页面 ↗</span><span class="btn">···</span><span class="btn pri rel">更新…${mk(2, 'right:-14px;top:-14px')}</span>` }
+  return board('08 · 已发布的稿子：改动先存成“修改稿”，点“更新”才上线；改了事实要写更正；版本能对比、能恢复',
+    '照 WordPress（已发布文章改完点“更新”）和 Arc XP 修订记录的做法：现在“保存修改”一点就上线，改到一半也会被读者看到。改成先自动存一份修改稿，读者看不到；点“更新”时问一句改的是不是事实，是就写更正说明。版本标签里两版对比，能把旧版恢复成修改稿再更新。',
+    win('order.hippo.ph/admin/news/1', writeShell({ canvas, side, bar })) + `<div class="frames" style="margin-top:16px"><div class="inset" style="width:640px;padding:16px 18px;position:relative;display:grid;gap:6px"><b style="font-size:15px">点“更新…”弹出的小窗</b><p>这次改的是事实吗？</p>
+          <div style="display:grid;gap:6px;margin:8px 0"><span class="radio"><i class="on"></i><b>改了事实</b>：写更正说明，显示在文章末尾</span>
+          <div class="inputl" style="color:var(--ink)">原文写 3 月 1 日截止。移民局 12 月 22 日补充公告改为 3 月 2 日，已更正。</div>
+          <span class="radio"><i></i>只改了错别字、写法：不显示更正，只记版本</span></div>
+          <div class="acts"><span class="btn sm">取消</span><span class="btn sm pri">更新</span></div>${mk(3, 'right:-12px;top:-12px')}</div></div>` + notes([
+      [1, '修改稿', '已发布的稿子一改就进修改稿，顶上一直提醒“还没上线”，可以放弃。'],
+      [2, '更新…', '点了先问是不是改了事实；复核过的稿子改了事实要再复核一次。'],
+      [3, '更正说明', '改了事实必须写，显示在文章末尾；只改写法的不显示，只记版本。'],
+      [4, '版本', '每次更新一版，写谁、什么时候、改了什么；两版对比用绿、红标出来；恢复也是先变成修改稿。'],
+      [5, '读者看到的', '更正和“更新时间”都照现在的规则（第 4.6 节），只是不会再出现改到一半的样子。'],
+      [6, '撤稿', '下架还在“···”里，要写原因；下架不删版本。'],
+    ]))
+}
+
+// ---------------------------------------------------------------- 09 手机
+function s9() {
+  const sbar = '<div class="sbar"><span>17:42</span><span>●●● 5G ▮</span></div>'
+  const p1 = `<div class="phone">${sbar}<div class="ph"><h3>稿件</h3><span class="sp"></span><span class="btn sm">⚡ 快讯</span><span class="btn sm pri">＋</span></div>
+    <div class="pb"><div class="chips"><span class="on">全部</span><span>我的草稿 2</span><span>待我复核 1</span><span>定时 1</span></div>
+      <div class="mcard"><div class="t">菲律宾电费 1 月起每度涨 0.3 比索</div><div class="m"><span class="chip draft">草稿</span>报道 · 生活 · 17:38</div><div class="small badc">还差：封面、影响 1 条、核对 2 条</div></div>
+      <div class="mcard" style="border-color:#f3d19a;background:#fffaf0"><div class="t">春运加班机：马尼拉至厦门、广州 1 月新增 11 班</div><div class="m"><span class="chip review">待复核</span>${av('lin')}林晓 · 等了 25 分钟</div></div>
+      <div class="mcard"><div class="t">菲华商联总会举办年度慈善义卖</div><div class="m"><span class="chip draft">草稿</span>${av('zhou', true)}<span class="okc">周文 正在编辑</span></div></div>
+      <div class="mcard"><div class="t">移民局：外国人年度报告 1 月 2 日开始办理</div><div class="m"><span class="chip pub">已发布</span><span class="chip top">头条</span>阅读 9,842 · 评论 36</div></div>
+    </div></div>`
+  const p2 = `<div class="phone">${sbar}<div class="ph"><span class="back" style="color:var(--brand);font-weight:700">‹</span><h3>写快讯</h3><span class="sp"></span><span class="saved small muted">已自动保存</span></div>
+    <div class="pb">
+      <div class="mfield"><label>栏目</label><div class="chips"><span class="on">本地</span><span>安全提醒</span><span>签证移民</span><span>生活</span><span>华社活动</span></div></div>
+      <div class="mfield"><label>发到 <span style="color:var(--brand)">改</span></label><div class="v">马卡蒂 <span class="muted small">（按你上次）</span></div></div>
+      <div class="mfield"><label>标题 <span>18/40</span></label><div class="v" style="font-weight:700;font-size:16px">马卡蒂今晚 8 点起 Ayala 大道部分封路</div></div>
+      <div class="mfield"><label>正文 <span>76 字（30–300）</span></label><div class="v">马卡蒂市政府通知：今晚 8 点到明早 5 点，Ayala 大道 Paseo de Roxas 到 Makati Ave 一段封闭施工，请绕行 Paseo de Roxas。<span class="caret"></span></div></div>
+      <div class="mfield"><label>来源</label><div class="v">马卡蒂市政府 <span class="muted small">· makati.gov.ph ✓</span></div></div>
+      <div class="mfield"><label>有效到</label><div class="v">明天 05:00 <span class="muted small">过期后标“已过期”</span></div></div>
+      <div class="banner ok small">✓ 可以发布 · 涉及案件伤亡、要推送的会改成提交复核</div>
+    </div>
+    <div class="pf"><span class="btn" style="flex:1;justify-content:center">存草稿</span><span class="btn pri" style="flex:2;justify-content:center">发布…</span></div></div>`
+  const p3 = `<div class="phone">${sbar}<div class="ph"><span class="back" style="color:var(--brand);font-weight:700">‹</span><span class="chip review">待复核</span><span class="sp"></span><span class="small muted">等了 25 分钟</span></div>
+    <div class="pb" style="background:#fff">
+      <div class="banner info small">第 2 次提交 · 改了 3 处</div>
+      <div style="font-size:12px;color:var(--brand-dark);font-weight:700">中国 · 全球</div>
+      <h3 style="font-size:20px;line-height:1.4">春运加班机：马尼拉至厦门、广州 1 月新增 <span class="f-del">12</span><span class="f-add">11</span> 班</h3>
+      <p class="muted" style="font-size:14px">1 月 10 日到 2 月 10 日，两家航空公司加开马尼拉往返厦门、广州的航班。</p>
+      <div class="cover" style="padding:0 16px"><div class="t" style="font-size:16px">春运加班机：马尼拉至厦门、广州 1 月新增 11 班</div></div>
+      <p style="font-size:15px;line-height:1.8">厦门航空和南方航空宣布，春运期间加开马尼拉往返厦门、广州的航班，共 <span class="f-del">12 班</span><span class="f-add">11 班（厦门航空 8 班、南方航空 3 班）</span>…</p>
+    </div>
+    <div class="mtabbar"><span>✓<br>检查</span><span>💬<br>备注 <b>3</b></span><span>↩<br>退回</span><span class="pri">✔<br>通过并发布</span></div></div>`
+  return board('09 · 手机：快讯能在手机上写完发出，报道在手机上能看、能小改、能复核',
+    '照 Roxen Roamer、Wolftech Go、RFE/RL Pangea GO 这些记者用的手机端：手机上最常做的是发快讯、看谁在等复核、在路上点通过。所以手机版不照搬电脑的长表单：快讯只有栏目、发到哪里、标题、正文、来源、有效到六项；报道打开是读者样子，底部一条检查、备注、退回、通过。表格、占比图、封面裁剪留在电脑上。',
+    `<div class="frames"><div><div class="rel">${p1}${mk(1, 'right:-10px;top:60px')}</div><p class="cap"><b>稿件</b>：卡片，草稿写还差什么，待复核写等了多久</p></div>
+      <div><div class="rel">${p2}${mk(2, 'right:-10px;top:60px')}</div><p class="cap"><b>写快讯</b>：六项，发到哪里记住上次；能发就绿</p></div>
+      <div><div class="rel">${p3}${mk(3, 'right:-10px;top:60px')}</div><p class="cap"><b>复核</b>：读者的样子 + 改动标记，底部一条操作</p></div></div>` + notes([
+      [1, '稿件列表', '表格换成卡片，同样的快捷筛选；顶上“快讯”和“＋写稿”。'],
+      [2, '写快讯', '其他设置照栏目默认；正文 30–300 字；涉及案件伤亡或推送照样走复核。'],
+      [3, '手机复核', '检查、备注、退回、通过并发布四个按钮；通过同样先出发布面板（一整页）。'],
+      [4, '手机写报道', '能改字、加段落、看检查；表格、占比图、封面裁剪提示“到电脑上做”。'],
+      [5, '设置和 AI 助手', '手机上从底部拉起一整页，内容和电脑右栏一样。'],
+      [6, '自动保存', '手机网络差时先存在手机上，联网再传，不会丢字。'],
+    ]))
+}
+
+document.getElementById('app').innerHTML = [s1, s2, s3, s4, s5, s6, s7, s8, s9][S - 1]()
+</script>
+</body>
+</html>
