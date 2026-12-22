@@ -869,22 +869,28 @@ async function loadHints() {
   // only while the address is still being typed in
   hintsOpen.value = document.activeElement?.getAttribute('data-testid') === 'mo-address'
   clearTimeout(autoTimer)
-  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, lineFree.value)) {
+  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, f.line)) {
     autoTimer = window.setTimeout(() => { if (n === hintSeq && hintsOpen.value) void loadGoogle() }, AUTO_WAIT)
   }
 }
-// "More" was reached: ask Google once for what is typed now.
+// "More" was reached: ask Google once for what is typed now, all of it as typed, the unit
+// too (brian 2026-12-22: "6789 tower" is a building's name, "tower" alone finds nothing).
+// Our own addresses are still looked up without the unit, as they are kept.
 async function loadGoogle() {
-  const q = lineFree.value.trim()
+  const q = f.line.trim(), free = lineFree.value.trim()
   if (!mapKey.value || !q || gq.asked === q) return
   gq.asked = q; gq.loading = true
   const b = store.value?.branch
   const near = b?.lat != null && b?.lng != null ? [b.lat, b.lng] as [number, number] : undefined
   const ask = (x: string) => suggestPlaces(mapKey.value, x, { country: b?.country_code || undefined, near }).catch(() => ({ places: [] as Place[], weak: false }))
   let r = await ask(q)
-  // Google seldom knows the buildings of a compound: nothing with it, the compound without it (§20, Q8)
-  const bare = withoutBuilding(q)
-  if (!r.places.length && bare !== q && gq.asked === q) r = await ask(bare)
+  // Only when Google finds nothing for all of it: Google seldom knows the buildings of a
+  // compound, the compound without it (§20, Q8); then the address without the unit
+  const tried = new Set([q])
+  for (const again of [withoutBuilding(q), free]) {
+    if (r.places.length || gq.asked !== q) break
+    if (again && !tried.has(again)) { tried.add(again); r = await ask(again) }
+  }
   if (gq.asked !== q) return
   gq.list = r.places; gq.weak = r.weak; gq.loading = false
 }

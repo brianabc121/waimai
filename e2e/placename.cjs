@@ -161,7 +161,8 @@ async function ask(page, words) {
   expect(await page.locator(tid('mo-view')).getAttribute('href'), null, 'no view link once the address is retyped')
 
   // A building named by its number (brian 2026-12-22): in "6789 tower" nothing is the unit, and
-  // Google is asked for all of it, not for "tower". In "4001 trump tower" 4001 still is the unit.
+  // Google is asked for all of it, not for "tower". In "4001 trump tower" 4001 still is the unit,
+  // and Google is asked for all of it too, as typed.
   const suggested = () => page.evaluate(() => window.__fakeAsked.suggest.at(-1)?.input)
   await ask(page, '6789 tower')
   await page.waitForFunction(() => window.__fakeAsked.suggest.at(-1)?.input === '6789 tower', null, { timeout: 5000 }).catch(() => {})
@@ -171,11 +172,11 @@ async function ask(page, words) {
   expect(await page.locator(`${tid('mo-google')} b`).first().innerText(), '6789 tower', 'the building by its whole name')
   await page.screenshot({ path: `${SHOTS}/pn8-number-name.png` })
   await ask(page, '4001 trump tower')
-  await page.waitForFunction(() => window.__fakeAsked.suggest.at(-1)?.input === 'trump tower', null, { timeout: 5000 }).catch(() => {})
-  expect(await suggested(), 'trump tower', 'the unit left out of the lookup')
+  await page.waitForFunction(() => window.__fakeAsked.suggest.at(-1)?.input === '4001 trump tower', null, { timeout: 5000 }).catch(() => {})
+  expect(await suggested(), '4001 trump tower', 'Google is asked for all that was typed')
   expect((await page.locator(tid('unit-mark')).innerText()).trim(), '4001', 'the unit marked')
   expect(await page.locator(tid('mo-unit')).inputValue(), '4001', 'and in the unit box')
-  step('"6789 tower" is looked up whole, with no unit; in "4001 trump tower" 4001 is the unit, left out of the lookup')
+  step('Google is asked for all that was typed: "6789 tower" with no unit; "4001 trump tower" with its unit 4001 marked')
   await ctx.close()
 }
 
