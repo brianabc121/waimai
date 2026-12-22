@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, receipt, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side, type DeskSeen } from '../../chat'
+import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, heardIt, history, listen, react, reactsNew, reactsSeen, reactsSeenOf, recall, receipt, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side, type DeskSeen } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -43,6 +43,7 @@ import { ding, sendKey } from '../../im/prefs'
 import { drop, flush, keeps, newCid, offline, onOutbox, outbox, queue, retryLater, waitingIn, type Waiting } from '../../im/outbox'
 import { afterSend } from '../../homeApp'
 import { useSeen } from '../../im/seen'
+import { later, useReactsNew } from '../../im/reactsNew'
 import { receiptLine, seenText } from '../../im/receipt'
 
 const props = defineProps<{
@@ -115,6 +116,19 @@ function toBottom() { scroll.toBottom() }
 // what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
 const seenCtl = useSeen(box, to => emit('seen', to))
 function seen() { seenCtl.check() }
+// the other side's reactions to my messages not seen yet: the "❤" button (docs/READ_RECEIPT_DESIGN.md §9)
+const newReacts = computed(() => list.value.filter(m => m.mine && m.seq && reactsNew(m.reacts)).length)
+const tellSeen = later(keys => reactsSeen(props.branchId, props.peer, keys.map(Number)))
+const rx = useReactsNew(box, keys => {
+  for (const m of list.value) if (m.seq && keys.includes(String(m.seq))) m.reacts = reactsSeenOf(m.reacts)
+  if (acts.value) tellSeen(keys)
+})
+// the other side's voice message (video) played once: every device of mine, and the sender, hear it (§8)
+function doHeard(m: ChatMsg) {
+  if (m.mine || m.heard !== false || !m.seq || !acts.value) return
+  m.heard = true
+  void heardIt(props.branchId, props.peer, m.id).catch(() => { m.heard = false })
+}
 // the first new message when the conversation opened: "N new messages" over it
 const newId = ref(''), newCount = ref(0)
 
@@ -833,6 +847,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
         </div>
         <div v-else class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id, cont: !lay.head[i], tail: lay.tail[i] }" data-testid="chat-msg"
           :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id" :data-recalled="m.recalled || null" :data-seq="seqOf(i)"
+          :data-react-new="m.mine && m.seq && reactsNew(m.reacts) ? m.seq : null"
           @contextmenu="hasMenu(m) && press.menu($event, m)" @touchstart.passive="hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
           @touchend="press.end($event)" @touchcancel="press.end()">
           <div v-if="m.kind === 'cards' && m.refs" class="cp-cardcol">
@@ -863,8 +878,9 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
               <b v-else>{{ t('ch.order_gone') }}</b>
             </button>
             <span v-else-if="(m.kind === 'voice' || m.kind === 'video') && (m.gone || !m.media)" class="cp-gone" data-testid="chat-media-gone">{{ t('ch.kind_' + m.kind) }} {{ t('rc.gone') }}</span>
-            <VoiceBubble v-else-if="m.kind === 'voice'" :src="m.media!" :sec="m.sec ?? 0" :mine="m.mine" @gone="m.gone = true" />
-            <video v-else-if="m.kind === 'video'" class="cp-video" :src="m.media" :poster="m.poster" controls playsinline preload="none" data-testid="chat-video" @click.stop @error="m.gone = true"></video>
+            <VoiceBubble v-else-if="m.kind === 'voice'" :src="m.media!" :sec="m.sec ?? 0" :mine="m.mine" :heard="m.heard" @gone="m.gone = true" @heard="doHeard(m)" />
+            <video v-else-if="m.kind === 'video'" class="cp-video" :src="m.media" :poster="m.poster" controls playsinline preload="none" data-testid="chat-video"
+              :data-heard="m.heard ? '' : null" @click.stop @play="doHeard(m)" @error="m.gone = true"></video>
             <span v-else class="muted">{{ m.text || t('ch.other') }}</span>
             <!-- the other side's words in the reader's language (§6.13), after the chain above -->
             <small v-if="m.kind === 'text' && m.tr && !m.mine && trShown(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
@@ -905,7 +921,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
       </template>
     </div>
     <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
-    <JumpDown :show="!scroll.atBottom.value && !loading" :count="scroll.unseen.value" @down="scroll.toBottom(true)" />
+    <JumpDown :show="!scroll.atBottom.value && !loading" :count="scroll.unseen.value" :reacts="newReacts" @down="scroll.toBottom(true)" @react="rx.go()" />
     </div>
     <slot name="above" />
     <div v-if="blocked" class="cp-blocked" data-testid="chat-blocked">{{ blocked }}</div>

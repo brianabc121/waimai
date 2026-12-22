@@ -4,15 +4,21 @@
 // point, 1× / 1.5× / 2×, and a red dot until the reader first plays one of
 // the other side's. One plays at a time on the page; when one of theirs ends,
 // the next of theirs not played yet goes on by itself.
+//
+// Where the server keeps whether it was played (heard given: a store's chat,
+// support, a rider's; docs/READ_RECEIPT_DESIGN.md §8) that is what counts,
+// on every device: the first play of theirs says so (heard), and one's own
+// has a grey dot until the other side played it.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { extend, t } from '../../i18n'
 
-const props = defineProps<{ src: string; sec: number; mine: boolean }>()
-const emit = defineEmits<{ gone: [] }>()
+const props = defineProps<{ src: string; sec: number; mine: boolean; heard?: boolean }>()
+const emit = defineEmits<{ gone: []; heard: [] }>()
 
 extend({
   'ix.v_play': ['播放语音', 'Play voice message'], 'ix.v_pause': ['暂停', 'Pause'],
   'ix.v_speed': ['播放速度', 'Playback speed'], 'ix.v_new': ['没听过', 'Not played yet'],
+  'ix.v_unheard': ['对方还没听', 'Not played by them yet'],
 })
 
 // ---- what this device remembers: the speed, and which were played ----
@@ -24,7 +30,9 @@ function markPlayed(src: string) {
 
 const root = ref<HTMLElement | null>(null)
 const playing = ref(false), at = ref(0)
-const played = ref(props.mine || readList().includes(props.src))
+const played = ref(props.mine || props.heard === true || (props.heard === undefined && readList().includes(props.src)))
+// played on another device (or by a colleague): the red dot goes here too
+watch(() => props.heard, h => { if (h) played.value = true })
 const total = computed(() => Math.max(1, props.sec))
 let audio: HTMLAudioElement | null = null
 
@@ -60,6 +68,7 @@ function play() {
   a.playbackRate = speed.value
   void a.play().catch(() => { playing.value = false })
   if (!played.value) { played.value = true; markPlayed(props.src) }
+  if (!props.mine && props.heard === false) emit('heard')
 }
 function toggle() { if (playing.value) audio?.pause(); else play() }
 function faster() {
@@ -119,7 +128,7 @@ const speed = shared(readSpeed())
 </script>
 
 <template>
-  <span ref="root" class="ixv" :class="{ me: mine, on: playing }" :style="{ width: Math.min(150 + total * 3, 280) + 'px' }" data-voice data-testid="voice" :data-unplayed="played ? null : ''" :data-playing="playing || null">
+  <span ref="root" class="ixv" :class="{ me: mine, on: playing }" :style="{ width: Math.min(150 + total * 3, 280) + 'px' }" data-voice data-testid="voice" :data-unplayed="played ? null : ''" :data-heard="heard === undefined ? null : String(heard)" :data-playing="playing || null">
     <button type="button" class="ixv-play" :aria-label="t(playing ? 'ix.v_pause' : 'ix.v_play')" data-testid="voice-play" @click.stop="toggle">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path v-if="playing" d="M7 5h4v14H7zM13 5h4v14h-4z" /><path v-else d="M8 5v14l11-7z" /></svg>
     </button>
@@ -129,7 +138,8 @@ const speed = shared(readSpeed())
         <i v-for="(h, n) in bars" :key="n" :class="{ lit: (n + .5) / bars.length <= done }" :style="{ height: h + '%' }"></i>
       </span>
       <span class="ixv-meta"><span data-testid="voice-time">{{ playing || at ? clock(at) : clock(total) }}</span>
-        <i v-if="!played" class="ixv-dot" :title="t('ix.v_new')" data-testid="voice-new"></i></span>
+        <i v-if="!played" class="ixv-dot" :title="t('ix.v_new')" data-testid="voice-new"></i>
+        <i v-else-if="mine && heard === false" class="ixv-dot grey" :title="t('ix.v_unheard')" data-testid="voice-unheard"></i></span>
     </span>
     <button type="button" class="ixv-speed" :aria-label="t('ix.v_speed')" :title="t('ix.v_speed')" data-testid="voice-speed" @click.stop="faster">{{ speed }}×</button>
   </span>
@@ -148,6 +158,7 @@ const speed = shared(readSpeed())
 .ixv.me .ixv-wave i.lit { background: currentColor; }
 .ixv-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; }
 .ixv-dot { width: 7px; height: 7px; border-radius: 50%; background: #d92d20; }
+.ixv-dot.grey { background: currentColor; opacity: .55; }
 .ixv-speed { flex: none; min-width: 34px; height: 22px; padding: 0 6px; border-radius: 11px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   background: none; color: inherit; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .ixv.on .ixv-play svg { animation: ixv-pulse 1s infinite; }

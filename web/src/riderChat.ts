@@ -20,8 +20,10 @@ export interface RiderMsg {
   tr?: string // the text in the reader's language, when it was written in another
   loc?: ChatLoc // a location's point; missing once it was cleared (docs/CARD_MESSAGE_DESIGN.md §9.6)
   // the message it quotes, whether its sender took it back, the reactions, w being the side (docs/IM_UX_DESIGN.md §6.7–§6.9)
-  reply?: RiderQuote; recalled?: boolean; reacts?: { e: string; w: string }[]
+  // (n: new to the message's writer, docs/READ_RECEIPT_DESIGN.md §9)
+  reply?: RiderQuote; recalled?: boolean; reacts?: { e: string; w: string; n?: boolean }[]
   read?: { at: string } // when the other side read it, for the platform (docs/READ_RECEIPT_DESIGN.md §10)
+  heard?: boolean // a voice message or a video: the side it went to played it (§8)
 }
 export interface RiderQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
 export interface RiderPeer { name: string; phone: string; id?: number } // id: the customer, on the store's page (opens their card)
@@ -63,6 +65,9 @@ export const riderChats = (side: RiderSide) => get<{ chats: RiderChatCard[] }>(s
 export const riderChatRead = (base: string, to?: number) => post(`${base}/read`, to ? { to } : {})
 // when the other side read a message (§5.2)
 export const riderReceipt = (base: string, id: number) => get<MsgReceipt>(`${base}/messages/${id}/receipt`)
+// the other side's voice message (video) played once (§8); the reactions to my messages ids seen (§9)
+export const riderHeard = (base: string, id: number) => post(`${base}/messages/${id}/heard`)
+export const riderReactsSeen = (base: string, ids: number[]) => post(`${base}/reacts-seen`, { ids })
 
 export const clientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 

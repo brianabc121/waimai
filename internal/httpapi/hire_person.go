@@ -29,6 +29,7 @@ func (s *Server) hirePersonRoutes(api, admin *gin.RouterGroup) {
 	api.PUT(h+"/applications/:id/messages/:mid/reaction", w, s.dealReactBy(s.hiringThread))
 	api.POST(h+"/applications/:id/read", s.hiringDealRead)
 	api.GET(h+"/applications/:id/messages/:mid/receipt", s.dealReceipt(s.hiringThread))
+	api.POST(h+"/applications/:id/reacts-seen", s.dealReactsSeen(s.hiringThread))
 	api.POST(h+"/applications/:id/typing", w, s.hiringDealTyping)
 	api.POST(h+"/applications/:id/block", w, s.hiringDealBlock)
 	api.POST(h+"/applications/:id/report", s.limit(s.reportLimit), s.hiringDealReport)

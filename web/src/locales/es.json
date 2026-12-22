@@ -18585,5 +18585,15 @@
  "rcp.views_hint":"De los {of} miembros que había en el grupo al enviarlo, {n} lo han leído. No cuentan quienes entraron después ni quienes salieron. Los clientes no ven este número.",
  "rcp.waiting_hint_g":"Alguien aquí vio una mención @tienda o una respuesta al personal y nadie contestó en 3 minutos (solo en horario de apertura)",
  "rcp.read_all_q_group":"¿Marcar todos los grupos no leídos como leídos? Los clientes verán sus mensajes como vistos por la tienda.",
- "rcp.read_all_n_group":"{n} grupos marcados como leídos"
+ "rcp.read_all_n_group":"{n} grupos marcados como leídos",
+ "rcp.heard":"Escuchado",
+ "rcp.heard_at":"Escuchado {t}",
+ "rcp.heard_by":"Escuchado por {who} {t}",
+ "rcp.not_heard":"Aún no escuchado",
+ "rcp.watched":"Video visto",
+ "rcp.watched_at":"Video visto {t}",
+ "rcp.watched_by":"Video visto por {who} {t}",
+ "rcp.not_watched":"Video aún no visto",
+ "rcp.to_reacts":"Ver reacciones nuevas",
+ "ix.v_unheard":"La otra persona aún no lo escuchó"
 }

@@ -165,6 +165,8 @@ if (await page.locator(tid('chat-mic')).count()) {
     await sent.nth(n).waitFor({ timeout: 30000 })
   }
   expect(await page.locator(tid('voice-new')).count() === 0, 'one\'s own voice messages carry no red dot')
+  // 听过没 (docs/READ_RECEIPT_DESIGN.md §8): a grey dot after one's own until the store played it
+  expect(await page.locator(tid('voice-unheard')).count() === 2, 'the store has not played them: a grey dot after each')
   await page.screenshot({ path: `${SHOTS}/msgactions-voice-phone.png` })
   const voices = desk.locator(`${tid('chat-msg')}[data-mine=false] ${tid('voice')}`)
   await voices.nth(1).waitFor({ timeout: 15000 })
@@ -179,6 +181,21 @@ if (await page.locator(tid('chat-mic')).count()) {
   await voices.nth(1).and(desk.locator('[data-playing]')).waitFor({ timeout: 15000 })
   expect(await voices.locator(tid('voice-new')).count() === 0, 'played ones lose the red dot')
   step('the customer sends two voice messages; the desk plays the first at 1.5× and the second goes on by itself')
+  // the customer's grey dots go, and a long press says when the store played it; the store's says who
+  await page.waitForFunction(sel => !document.querySelector(sel), tid('voice-unheard'), { timeout: 15000 })
+  const heardLine = async (p, bubble) => {
+    await bubble.click({ button: 'right' })
+    await p.waitForFunction(sel => { const e = document.querySelector(sel); return e && /听过/.test(e.textContent) }, tid('msg-receipt'), { timeout: 10000 })
+    const text = (await p.locator(tid('msg-receipt')).innerText()).trim()
+    await p.keyboard.press('Escape')
+    return text
+  }
+  const custHeard = await heardLine(page, page.locator(`${tid('chat-msg')}[data-mine=true]`, { has: page.locator(tid('voice')) }).first())
+  expect(/对方 今天 \d{2}:\d{2} 听过/.test(custHeard), `the customer's menu says when the store played it: ${custHeard}`)
+  const deskHeard = await heardLine(desk, desk.locator(`${tid('chat-msg')}[data-mine=false]`, { has: desk.locator(tid('voice')) }).first())
+  expect(/\S+ 今天 \d{2}:\d{2} 听过/.test(deskHeard) && !deskHeard.startsWith('对方'), `the store's menu says who of them played it: ${deskHeard}`)
+  await page.screenshot({ path: `${SHOTS}/msgactions-voice-heard.png` })
+  step('听过没: the customer\'s grey dots go once the store played them, a long press says when; the store\'s says who')
 } else console.log('- this server has no ffmpeg: voice messages are not offered')
 
 // ---- translation (§6.13): the platform turns a translation service on; the desk reads English and asks ----

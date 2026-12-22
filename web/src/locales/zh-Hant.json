@@ -18587,5 +18587,15 @@
 "rcp.views_hint":"發這條時在群裡的 {of} 位群友，{n} 位看過；後來進群、已經退群的不算。顧客那邊不顯示人數。",
 "rcp.waiting_hint_g":"顧客 @店鋪 或回覆店員的話店裡看過、3 分鐘沒人回（營業時間裡計時）",
 "rcp.read_all_q_group":"把所有未讀的群都標為已讀？顧客自己的訊息會顯示店員看過。",
-"rcp.read_all_n_group":"{n} 個群已標為已讀"
+"rcp.read_all_n_group":"{n} 個群已標為已讀",
+"rcp.heard":"對方聽過",
+"rcp.heard_at":"對方 {t} 聽過",
+"rcp.heard_by":"{who} {t} 聽過",
+"rcp.not_heard":"對方還沒聽",
+"rcp.watched":"對方看過影片",
+"rcp.watched_at":"對方 {t} 看過影片",
+"rcp.watched_by":"{who} {t} 看過影片",
+"rcp.not_watched":"對方還沒看影片",
+"rcp.to_reacts":"看新回應",
+"ix.v_unheard":"對方還沒聽"
 }

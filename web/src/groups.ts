@@ -117,6 +117,8 @@ export const recallGroupMsg = (id: number, seq: number) => post(`${C}/${id}/mess
 export const reactGroupMsg = (id: number, seq: number, emoji: string) => put(`${C}/${id}/messages/${seq}/reaction`, { emoji })
 export const groupLive = (id: number) => `${C}/${id}/events`
 export const groupRead = (id: number, seq: number) => post(`${C}/${id}/read`, { seq })
+// the reactions to my messages seqs were seen (docs/READ_RECEIPT_DESIGN.md §9)
+export const groupReactsSeen = (id: number, seqs: number[]) => post(`${C}/${id}/reacts-seen`, { seqs })
 export const leaveGroup = (id: number) => post(`${C}/${id}/leave`)
 export const groupNotify = (id: number, on: boolean) => post(`${C}/${id}/notify`, { on })
 export const hideInGroup = (id: number, seq: number) => post(`${C}/${id}/hide`, { seq })

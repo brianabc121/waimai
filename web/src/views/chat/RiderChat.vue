@@ -9,7 +9,7 @@ import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
-  canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine, riderReceipt, translateRider,
+  canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderHeard, riderLine, riderReactsSeen, riderReceipt, translateRider,
   riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderSticker, sendRiderText, sendRiderVideo, sendRiderVoice,
   type Recording, type RiderChat, type RiderMsg, type RiderQuote,
 } from '../../riderChat'
@@ -46,6 +46,7 @@ import { RECALL_MS } from '../../im/press'
 import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
 import { useSeen } from '../../im/seen'
+import { later, useReactsNew } from '../../im/reactsNew'
 import { receiptLine } from '../../im/receipt'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
@@ -287,8 +288,23 @@ player.onended = player.onpause = () => { playing.value = 0 }
 function play(m: RiderMsg) {
   if (playing.value === m.id) { player.pause(); return }
   player.src = m.url ?? ''
-  player.play().then(() => { playing.value = m.id }, () => { playing.value = 0; if (player.error) gone.add(m.id) })
+  player.play().then(() => { playing.value = m.id; heardIt(m) }, () => { playing.value = 0; if (player.error) gone.add(m.id) })
 }
+// the other side's voice message (video) played once: the red dot goes on
+// every device, the grey one after the sender's (docs/READ_RECEIPT_DESIGN.md §8)
+function heardIt(m: RiderMsg) {
+  if (mine(m) || m.heard || m.sender === 'system' || !info.value) return
+  m.heard = true
+  void riderHeard(base.value, m.id).catch(() => { m.heard = false })
+}
+// the other side's reactions to my messages not seen yet: the "❤" button (§9)
+const newIn = (m: RiderMsg) => mine(m) && !!m.reacts?.some(r => r.n && r.w !== props.side)
+const newReacts = computed(() => list.value.filter(newIn).length)
+const tellSeen = later(keys => riderReactsSeen(base.value, keys.map(Number)))
+const rx = useReactsNew(box, keys => {
+  for (const m of list.value) if (keys.includes(String(m.id))) m.reacts = m.reacts?.map(r => ({ ...r, n: false }))
+  if (info.value) tellSeen(keys)
+})
 
 // ---- voice call: the call itself is shown by the layer over all pages ----
 async function call() {
@@ -481,6 +497,7 @@ function goBack() {
           </div>
           <template v-else>
             <div class="cp-msg" :class="{ me: mine(m), cont: !lay.head[i], tail: lay.tail[i], lit: lit === m.id }" data-testid="rc-msg" :data-mine="mine(m)" :data-kind="m.kind" :data-mid="m.id" :data-seq="seqOf(i)"
+              :data-react-new="newIn(m) ? m.id : null"
               @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
               @touchend="press.end($event)" @touchcancel="press.end()">
               <div v-if="m.kind === 'sticker'" class="cp-stk" data-testid="rc-sticker">
@@ -499,11 +516,13 @@ function goBack() {
                 <button v-else-if="m.kind === 'voice'" type="button" class="rc-voice" :class="{ on: playing === m.id }" :style="{ width: 76 + Math.min(m.sec ?? 0, 60) * 2 + 'px' }"
                   :aria-label="t(playing === m.id ? 'rc.stop' : 'rc.play')" data-testid="rc-voice" @click="play(m)">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path v-if="playing === m.id" d="M7 6h4v12H7zM13 6h4v12h-4z" /><path v-else d="M8 5.500v13l10.500-6.500z" /></svg>
-                  <span>{{ m.sec }}″</span></button>
+                  <span>{{ m.sec }}″</span>
+                  <i v-if="!mine(m) && !m.heard" class="rc-vdot" aria-hidden="true" data-testid="rc-voice-new"></i>
+                  <i v-else-if="mine(m) && !m.heard" class="rc-vdot grey" :title="t('rcp.not_heard')" data-testid="rc-voice-unheard"></i></button>
                 <button v-else-if="m.kind === 'call'" type="button" class="rc-callrec" :title="info.calls && info.can_send ? t('rc.call_again') : undefined" data-testid="rc-callrec" :data-result="m.body" @click="call">
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg>
                   <span>{{ callResult(m.body, mine(m), m.sec ?? 0) }}</span></button>
-                <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" data-testid="rc-video" @error="gone.add(m.id)"></video>
+                <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" data-testid="rc-video" @play="heardIt(m)" @error="gone.add(m.id)"></video>
                 <LocationCard v-else-if="m.kind === 'location'" :loc="m.loc" :who="whoAt(m)" :when="clock(m.sent_at)" @open="viewing = m" />
                 <template v-else>
                   <QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="mine(m)" @go="m.reply && locate(String(m.reply.id))" />
@@ -543,7 +562,7 @@ function goBack() {
         <div v-if="info.open && !info.delivering && info.closes_at" class="ch-tip warn" data-testid="rc-closes">{{ t('rc.closes', { t: clock(info.closes_at) }) }}</div>
       </div>
       <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
-      <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" @down="scroll.toBottom(true)" />
+      <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" :reacts="newReacts" @down="scroll.toBottom(true)" @react="rx.go()" />
       </div>
       <div v-if="blocked" class="cp-blocked" data-testid="rc-blocked">{{ blocked }}</div>
       <template v-else>
@@ -611,6 +630,9 @@ function goBack() {
 .rc-quick + .cp-box { border-top: 0; padding-top: 2px; }
 .rc-voice { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0; cursor: pointer; min-width: 76px; max-width: 100%; }
 .rc-voice.on svg { animation: rc-pulse 1s infinite; }
+/* not played yet: red on theirs, grey on mine until they played it (docs/READ_RECEIPT_DESIGN.md §8) */
+.rc-vdot { width: 7px; height: 7px; border-radius: 50%; background: #d92d20; flex: none; }
+.rc-vdot.grey { background: currentColor; opacity: .55; }
 .rc-video { display: block; max-width: min(240px, 62vw); max-height: 320px; border-radius: 10px; background: #000; }
 .cp-bub:has(.rc-video) { padding: 4px; background: #fff !important; }
 .rc-callrec { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: start; }

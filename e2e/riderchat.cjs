@@ -237,9 +237,15 @@ if (await rider.locator(tid('rc-mic')).count()) {
   const voice = cust.locator(`${tid('rc-msg')}[data-mine=false] ${tid('rc-voice')}`)
   await voice.waitFor({ timeout: 30000 })
   expect(/^[1-4]″$/.test((await voice.innerText()).trim()), `the voice message says how long it is: ${await voice.innerText()}`)
+  // 听过没 (docs/READ_RECEIPT_DESIGN.md §8): red on the customer's side, grey after the rider's own
+  expect(await voice.locator(tid('rc-voice-new')).count() === 1, 'the customer has not played it: a red dot')
+  const own = rider.locator(`${tid('rc-msg')}[data-mine=true] ${tid('rc-voice')}`)
+  await own.locator(tid('rc-voice-unheard')).waitFor()
   await voice.click()
   await cust.locator(`${tid('rc-voice')}.on`).waitFor()
-  step('the rider recorded a voice message and the customer played it')
+  await voice.locator(tid('rc-voice-new')).waitFor({ state: 'detached' })
+  await own.locator(tid('rc-voice-unheard')).waitFor({ state: 'detached', timeout: 15000 })
+  step('the rider recorded a voice message and the customer played it; the grey dot after the rider\'s goes too')
 
   const dir = mkdtempSync(join(tmpdir(), 'riderchat-'))
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440',

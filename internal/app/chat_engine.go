@@ -168,6 +168,9 @@ type ChatWire struct {
 	Reacts   []Reaction `json:"reacts,omitempty"`
 	// Tr is the text in the reader's language, when they asked for it (chat_translate.go)
 	Tr string `json:"tr,omitempty"`
+	// Heard: the voice message (video) was played by the side it went to
+	// (docs/READ_RECEIPT_DESIGN.md §8)
+	Heard bool `json:"heard,omitempty"`
 }
 
 // WireReply is the message a message quotes, as the quote shows it.
@@ -183,6 +186,8 @@ type WireReply struct {
 type Reaction struct {
 	Emoji string `json:"e"`
 	Who   string `json:"w"`
+	// New: the message's writer has not seen it yet (docs/READ_RECEIPT_DESIGN.md §9)
+	New bool `json:"n,omitempty"`
 }
 type wireText struct {
 	Content string `json:"content"`
@@ -270,10 +275,10 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		COALESCE(m.ex::text, ''), m.recalled_at IS NOT NULL,
 		COALESCE(NULLIF(r.client_msg_id, ''), r.im_msg_id, ''), COALESCE(r.sender, ''), COALESCE(r.kind, ''), COALESCE(r.body, ''),
 		r.recalled_at IS NOT NULL, m.sealed, COALESCE(r.id, 0), r.sealed,
-		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who) ORDER BY x.at) FROM msg_reactions x
+		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who, 'n', x.seen_at IS NULL) ORDER BY x.at) FROM msg_reactions x
 			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]'),
 		CASE WHEN m.kind IN ('voice','video') THEN COALESCE((SELECT f.sec FROM chat_media f WHERE f.token=m.body), -1) ELSE 0 END,
-		COALESCE(m.ex->>'lang', ''), m.tr::text, COALESCE((SELECT o.order_no FROM orders o WHERE o.id = m.order_id), '')`
+		COALESCE(m.ex->>'lang', ''), m.tr::text, COALESCE((SELECT o.order_no FROM orders o WHERE o.id = m.order_id), ''), m.heard_at IS NOT NULL`
 	table += " LEFT JOIN " + msgs + " r ON r.id = m.reply_to"
 	limit := chatPage
 	order := "DESC"
@@ -321,7 +326,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			reRow                          int64
 		)
 		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex, &recalled,
-			&reID, &reSender, &reKind, &reBody, &reGone, &sealed, &reRow, &reSealed, &reacts, &sec, &lang, &tr, &orderNo); err != nil {
+			&reID, &reSender, &reKind, &reBody, &reGone, &sealed, &reRow, &reSealed, &reacts, &sec, &lang, &tr, &orderNo, &w.Heard); err != nil {
 			return nil, false, err
 		}
 		body = a.words(ctx, msgs, w.Seq, body, sealed)
@@ -359,6 +364,9 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		}
 		if !hide {
 			_ = json.Unmarshal(reacts, &w.Reacts)
+			if c.account(sender) != self {
+				notNew(w.Reacts)
+			}
 		}
 		out = append(out, w)
 	}

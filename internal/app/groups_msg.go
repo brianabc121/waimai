@@ -267,6 +267,12 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 		m.Who = who(m)
 		m.Reacts = reacts[m.ID]
 		m.Mine = r.CustomerID != 0 && m.customerID == r.CustomerID
+		if !m.Mine {
+			// new only to the message's writer (docs/READ_RECEIPT_DESIGN.md §9)
+			for i := range m.Reacts {
+				m.Reacts[i].New = 0
+			}
+		}
 		if !m.Mine && !r.staffSide() {
 			m.ClientID = ""
 		}

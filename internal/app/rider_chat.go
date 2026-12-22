@@ -211,6 +211,8 @@ type RiderMessage struct {
 	Reacts []Reaction `json:"reacts,omitempty"`
 	// Read: when the other side read it, for the platform (docs/READ_RECEIPT_DESIGN.md §10)
 	Read *LineRead `json:"read,omitempty"`
+	// Heard: the voice message (video) was played by the side it went to (§8)
+	Heard bool `json:"heard,omitempty"`
 
 	lang string
 	tr   map[string]string
@@ -358,14 +360,14 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 var riderMessageCols = `m.id, m.sender, CASE WHEN m.sender='rider' AND m.rider_id IS DISTINCT FROM $2
 		THEN (SELECT COALESCE(NULLIF(x.display_name, ''), x.username) FROM users x WHERE x.id = m.rider_id) ELSE '' END,
 	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at, m.lang, m.tr, m.recalled_at IS NOT NULL,
-	` + msgQuoteCol("rider_messages") + `, ` + msgReactsCol("rider") + `, m.sealed`
+	` + msgQuoteCol("rider_messages") + `, ` + msgReactsCol("rider") + `, m.sealed, m.heard_at IS NOT NULL`
 
 func (a *App) scanRiderMessage(ctx context.Context, row pgx.Row) (RiderMessage, error) {
 	var m RiderMessage
 	var token string
 	var quote, reacts, sealed []byte
 	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt, &m.lang, &m.tr,
-		&m.Recalled, &quote, &reacts, &sealed); err != nil {
+		&m.Recalled, &quote, &reacts, &sealed, &m.Heard); err != nil {
 		return m, err
 	}
 	m.Body = a.words(ctx, "rider_messages", m.ID, m.Body, sealed)
@@ -449,6 +451,9 @@ func (a *App) RiderChatSince(ctx context.Context, v RiderChatViewer, orderID, af
 	for _, ms := range [][]RiderMessage{out.Messages, out.Changed} {
 		for i := range ms {
 			ms[i].seenBy(v.Admin)
+			if ms[i].Sender != v.side() {
+				notNew(ms[i].Reacts)
+			}
 		}
 	}
 	if err := a.riderChatTranslate(ctx, t, v, out, after, until); err != nil {

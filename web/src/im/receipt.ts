@@ -5,13 +5,35 @@
 import { extend, t } from '../i18n'
 import { dayLabel, hm } from './msgs'
 
-export interface Receipt { mine: boolean; sent_at: string; read: boolean; at?: string; by?: string }
+export interface Receipt {
+  mine: boolean; sent_at: string; read: boolean; at?: string; by?: string
+  // a voice message or a video (§8): played by the side it went to, when, by whom at a store
+  media?: string; heard?: boolean; heard_at?: string; heard_by?: string
+}
 
 // when: "今天 18:32", "昨天 18:32", the weekday or the date, then the time
 export const when = (at: string | number) => `${dayLabel(at)} ${hm(at)}`
 
-// receiptLine is the grey line on top of the menu; '' says nothing.
+// receiptLine is the grey line on top of the menu; '' says nothing. A voice
+// message or a video says whether it was played too: "已读 18:32 · 对方 18:40 听过".
 export function receiptLine(r: Receipt): string {
+  const read = readLine(r), heard = heardLine(r)
+  return read && heard ? `${read} · ${heard}` : read || heard
+}
+
+function heardLine(r: Receipt): string {
+  if (r.media !== 'voice' && r.media !== 'video') return ''
+  const v = r.media === 'voice' ? 'heard' : 'watched'
+  if (r.mine) {
+    if (!r.heard) return t(`rcp.not_${v}`)
+    if (!r.heard_at) return t(`rcp.${v}`)
+    return r.heard_by ? t(`rcp.${v}_by`, { who: r.heard_by, t: when(r.heard_at) }) : t(`rcp.${v}_at`, { t: when(r.heard_at) })
+  }
+  if (!r.heard || !r.heard_at || !r.heard_by) return ''
+  return t(`rcp.${v}_by`, { who: r.heard_by, t: when(r.heard_at) })
+}
+
+function readLine(r: Receipt): string {
   if (r.mine) {
     if (!r.read) return t('rcp.not_yet', { t: hm(r.sent_at) })
     if (!r.at) return t('rcp.read')
@@ -46,6 +68,16 @@ export const stepWhen = (at?: string) => (at ? near(at) : '')
 
 extend({
   'rcp.read': ['已读', 'Read'],
+  // 听过没 (§8) and the ❤ button (§9)
+  'rcp.heard': ['对方听过', 'Played'],
+  'rcp.heard_at': ['对方 {t} 听过', 'Played {t}'],
+  'rcp.heard_by': ['{who} {t} 听过', 'Played by {who} {t}'],
+  'rcp.not_heard': ['对方还没听', 'Not played yet'],
+  'rcp.watched': ['对方看过视频', 'Video watched'],
+  'rcp.watched_at': ['对方 {t} 看过视频', 'Video watched {t}'],
+  'rcp.watched_by': ['{who} {t} 看过视频', 'Video watched by {who} {t}'],
+  'rcp.not_watched': ['对方还没看视频', 'Video not watched yet'],
+  'rcp.to_reacts': ['看新回应', 'See new reactions'],
   'rcp.unread': ['未读', 'Unread'],
   'rcp.read_at': ['已读 {t}', 'Read {t}'],
   'rcp.read_by': ['{who} 已读 {t}', 'Read by {who} {t}'],

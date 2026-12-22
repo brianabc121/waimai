@@ -41,6 +41,7 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	api.PUT("/customer/job-applications/:id/messages/:mid/reaction", w, s.dealReactBy(s.myThread))
 	api.POST("/customer/job-applications/:id/read", s.myDealRead)
 	api.GET("/customer/job-applications/:id/messages/:mid/receipt", s.dealReceipt(s.myThread))
+	api.POST("/customer/job-applications/:id/reacts-seen", s.dealReactsSeen(s.myThread))
 	api.POST("/customer/job-applications/:id/block", w, s.myDealBlock)
 	api.POST("/customer/job-applications/:id/report", s.limit(s.reportLimit), s.myDealReport)
 	api.GET("/customer/deals/unread", s.myDealUnread)
@@ -63,6 +64,7 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.PUT(b+"/applications/:id/messages/:mid/reaction", s.dealReactBy(s.storeThread))
 	auth.POST(b+"/applications/:id/read", s.storeDealRead)
 	auth.GET(b+"/applications/:id/messages/:mid/receipt", s.dealReceipt(s.storeThread))
+	auth.POST(b+"/applications/:id/reacts-seen", s.dealReactsSeen(s.storeThread))
 	auth.PUT(b+"/applications/:id/mark", s.storeDealMark)
 	auth.POST(b+"/applications/read-all", s.storeDealReadAll)
 	auth.POST(b+"/applications/:id/block", s.storeDealBlock)
@@ -772,6 +774,19 @@ func (s *Server) dealReactBy(find func(*gin.Context) (app.DealParty, int64, bool
 		}
 		if ok && bind(c, &in) {
 			reply(c, gin.H{"ok": true}, s.App.DealReact(c, p, t, mid, in.Emoji))
+		}
+	}
+}
+
+// dealReactsSeen: the reactions to the side's own messages seen (docs/READ_RECEIPT_DESIGN.md §9).
+func (s *Server) dealReactsSeen(thread func(*gin.Context) (app.DealParty, int64, bool)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, t, ok := thread(c)
+		if !ok {
+			return
+		}
+		if ids, ok := reactsSeenIDs(c); ok {
+			reply(c, gin.H{"ok": true}, s.App.DealReactsSeen(c, p, t, ids))
 		}
 	}
 }

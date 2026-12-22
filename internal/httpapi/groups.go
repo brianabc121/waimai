@@ -37,6 +37,7 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	api.PUT("/customer/groups/:id/messages/:seq/reaction", w, s.groupReact)
 	api.POST("/customer/groups/:id/images", w, s.groupImageUp)
 	api.POST("/customer/groups/:id/read", s.groupRead)
+	api.POST("/customer/groups/:id/reacts-seen", s.groupReactsSeen)
 	api.POST("/customer/groups/:id/leave", w, s.groupLeave)
 	api.POST("/customer/groups/:id/notify", w, s.groupNotify)
 	api.POST("/customer/groups/:id/hide", w, s.groupHide)
@@ -295,6 +296,19 @@ func (s *Server) groupRead(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.ReadGroup(c, cu.ID, id, in.Seq))
+}
+
+// groupReactsSeen takes {"seqs": [...]}: the member saw the reactions to
+// those of their own messages (docs/READ_RECEIPT_DESIGN.md §9).
+func (s *Server) groupReactsSeen(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Seqs []int64 `json:"seqs"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.GroupReactsSeen(c, cu.ID, id, in.Seqs))
 }
 
 func (s *Server) groupLeave(c *gin.Context) {

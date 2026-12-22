@@ -66,7 +66,7 @@ export interface DealMessage {
   id: number; sender: 'customer' | 'other' | 'system'; mine: boolean; kind: string; body: string
   data: Record<string, any>; risk?: string[]; lang?: string; at: string; removed?: boolean; by?: string
   // the message it quotes, whether its sender took it back, the reactions, w being the side (docs/IM_UX_DESIGN.md §6.7–§6.9)
-  reply?: DealQuote; recalled?: boolean; reacts?: { e: string; w: string }[]
+  reply?: DealQuote; recalled?: boolean; reacts?: { e: string; w: string; n?: boolean }[] // n: new to the message's writer (docs/READ_RECEIPT_DESIGN.md §9)
 }
 export interface DealQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
 export interface DealView {
@@ -170,6 +170,8 @@ export const reactDeal = (s: DealSide, id: number, emoji: string) => put(`${s.ba
 export const readDeal = (s: DealSide, to?: number) => post(s.base + '/read', to ? { to } : {})
 // when the other side read a message, at a store who of them read (§5.2)
 export const dealReceipt = (s: DealSide, id: number) => get<{ mine: boolean; sent_at: string; read: boolean; at?: string; by?: string }>(s.base + `/messages/${id}/receipt`)
+// the reactions to my messages ids were seen (docs/READ_RECEIPT_DESIGN.md §9)
+export const dealReactsSeen = (s: DealSide, ids: number[]) => post(s.base + '/reacts-seen', { ids })
 export const blockDeal = (s: DealSide, on: boolean) => post(s.base + '/block', { on })
 export const reportDeal = (s: DealSide, messageId: number, reason: string, note: string) => post(s.base + '/report', { message_id: messageId, reason, note })
 

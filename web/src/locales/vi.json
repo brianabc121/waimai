@@ -18585,5 +18585,15 @@
  "rcp.views_hint":"Trong {of} thành viên có mặt trong nhóm khi gửi tin này, {n} người đã xem. Người vào nhóm sau hoặc đã rời nhóm không được tính. Khách hàng không thấy con số này.",
  "rcp.waiting_hint_g":"Cửa hàng đã xem tin khách @cửa hàng hoặc trả lời nhân viên nhưng 3 phút chưa ai trả lời (chỉ tính giờ mở cửa)",
  "rcp.read_all_q_group":"Đánh dấu tất cả nhóm chưa đọc là đã đọc? Khách hàng sẽ thấy tin của mình đã được cửa hàng xem.",
- "rcp.read_all_n_group":"Đã đánh dấu {n} nhóm là đã đọc"
+ "rcp.read_all_n_group":"Đã đánh dấu {n} nhóm là đã đọc",
+ "rcp.heard":"Đối phương đã nghe",
+ "rcp.heard_at":"Đối phương đã nghe {t}",
+ "rcp.heard_by":"{who} đã nghe {t}",
+ "rcp.not_heard":"Đối phương chưa nghe",
+ "rcp.watched":"Đối phương đã xem video",
+ "rcp.watched_at":"Đối phương đã xem video {t}",
+ "rcp.watched_by":"{who} đã xem video {t}",
+ "rcp.not_watched":"Đối phương chưa xem video",
+ "rcp.to_reacts":"Xem bày tỏ cảm xúc mới",
+ "ix.v_unheard":"Đối phương chưa nghe"
 }

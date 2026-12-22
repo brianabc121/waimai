@@ -44,6 +44,16 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/im/:peer/messages/:mid/receipt", s.imReceipt(s.storeIMSides))
 	auth.GET("/merchant/branches/:bid/support/messages/:mid/receipt", s.imReceipt(s.deskIMSides))
 	admin.GET("/support/:party/messages/:mid/receipt", s.imReceipt(platformIMSides))
+	// the other side's voice message (video) played once (§8), and the
+	// reactions to one's own messages seen (§9)
+	api.POST("/customer/im/:peer/messages/:mid/heard", w, s.imAct(s.customerIMSides, heardAct))
+	auth.POST("/merchant/branches/:bid/im/:peer/messages/:mid/heard", s.imAct(s.storeIMSides, heardAct))
+	auth.POST("/merchant/branches/:bid/support/messages/:mid/heard", s.imAct(s.deskIMSides, heardAct))
+	admin.POST("/support/:party/messages/:mid/heard", s.imAct(platformIMSides, heardAct))
+	api.POST("/customer/im/:peer/reacts-seen", w, s.imReactsSeen(s.customerIMSides))
+	auth.POST("/merchant/branches/:bid/im/:peer/reacts-seen", s.imReactsSeen(s.storeIMSides))
+	auth.POST("/merchant/branches/:bid/support/reacts-seen", s.imReactsSeen(s.deskIMSides))
+	admin.POST("/support/:party/reacts-seen", s.imReactsSeen(platformIMSides))
 
 	// voice messages and videos (§6.11): recorded first, then sent as a message with the token
 	for _, kind := range []string{"voice", "video"} {
@@ -139,6 +149,37 @@ func reactAct(s *Server, c *gin.Context, self, peer, mid string) error {
 		return errAnswered
 	}
 	return s.App.ChatReact(c, self, peer, mid, in.Emoji)
+}
+
+// heardAct: a voice message (video) of the other side played once; who at a
+// store or the platform (docs/READ_RECEIPT_DESIGN.md §8).
+func heardAct(s *Server, c *gin.Context, self, peer, mid string) error {
+	var by int64
+	if u := currentUser(c); u != nil {
+		by = u.ID
+	}
+	return s.App.ChatHeard(c, self, peer, mid, by)
+}
+
+// reactsSeen takes {"ids": [...]}, the server numbers of one's own messages
+// whose reactions were seen (docs/READ_RECEIPT_DESIGN.md §9).
+func reactsSeenIDs(c *gin.Context) ([]int64, bool) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	return in.IDs, bind(c, &in)
+}
+
+func (s *Server) imReactsSeen(sides imSides) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		self, peer, ok := sides(c)
+		if !ok {
+			return
+		}
+		if ids, ok := reactsSeenIDs(c); ok {
+			reply(c, gin.H{"ok": true}, s.App.ChatReactsSeen(c, self, peer, ids))
+		}
+	}
 }
 
 func (s *Server) imAct(sides imSides, act imActFn) gin.HandlerFunc {
