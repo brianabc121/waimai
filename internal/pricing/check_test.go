@@ -436,6 +436,22 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"SB-S7 E 交跑腿送失败带回，再派 Jun", Input{
 			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// JJ-S1–JJ-S3 (docs/RIDER_SWAP_DESIGN.md §8, rules JJ1–JJ5): Jun's motorbike breaks down with B and C
+		// on board, after A. A 331.00 + 49.00 = 380.00 cash; B 207.00 + 49.00 = 256.00 by GCash; C 199.00 +
+		// 49.00 = 248.00, 100.00 of it balance, 148.00 at the door. Whoever brings them (Rommel on the road,
+		// JJ-S1, JJ-S2) or brought back and sent again (JJ-S3, no second delivery fee, SB2): the same amounts.
+		{"JJ-S1 A Jun 送到，门口收 380", Input{
+			Lines: []Line{{Key: "a", Amount: 33100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 38000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"JJ-S1 B GCash 付 256，路上换 Rommel", Input{
+			Lines: []Line{{Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"JJ-S1 C 余额付 100、门口收 148，路上换 Rommel", Input{
+			Lines: []Line{{Key: "c", Amount: 19900}}, Fees: Fees{Delivery: 4900}},
+			want{total: 24800, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"JJ-S3 C 带回店里再派 Rommel，配送费不另收", Input{
+			Lines: []Line{{Key: "c", Amount: 19900}}, Fees: Fees{Delivery: 4900}},
+			want{total: 24800, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S8 (rule PS5, docs/DISPATCH_DESIGN.md §23): the platform, the rider and the link are typed, the fee
 		// left out: H 207.00 + 49.00 = 256.00 paid online costs the same with any courier, no fee or 60.00.
 		{"PS-S8 H 在线付清，交自己写的平台", Input{
@@ -1546,6 +1562,8 @@ func TestPricingCheckChangeFor(t *testing.T) {
 		{"PS-S9 H 门口收 380 顾客用 500 付", 38000, p(50000), php, 12000, false},
 		{"PS-S9 J 门口收 255 顾客用 300 付", 25500, p(30000), php, 4500, false},
 		{"PS-S9 K 已付", 0, nil, php, 0, false},
+		{"JJ-S1 A 门口收 380 顾客用 500 付", 38000, p(50000), php, 12000, false},
+		{"JJ-S1 C 门口收 148 顾客没说：凑到 500", 14800, nil, php, 35200, true},
 		{"没说：380 凑到 500", 38000, nil, php, 12000, true},
 		{"没说：620 凑到 1,000", 62000, nil, php, 38000, true},
 		{"没说：1,240 凑到 1,500", 124000, nil, php, 26000, true},

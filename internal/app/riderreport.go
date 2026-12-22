@@ -23,10 +23,13 @@ type TripOrder struct {
 	OrderID    int64      `json:"order_id"`
 	PublicNo   string     `json:"public_no"`
 	PickedUpAt time.Time  `json:"picked_up_at"`
-	Outcome    string     `json:"outcome"` // "", delivered, failed, removed
+	Outcome    string     `json:"outcome"` // "", delivered, failed, removed, handed
 	DoneAt     *time.Time `json:"done_at"`
 	DropSeq    *int       `json:"drop_seq"`
 	FailReason string     `json:"fail_reason,omitempty"`
+	// FromSwap: the rider took this order over from another rider on the
+	// road (docs/RIDER_SWAP_DESIGN.md §4.8).
+	FromSwap bool `json:"from_swap,omitempty"`
 	// only in the detail of a trip
 	CustomerName string   `json:"customer_name,omitempty"`
 	Address      string   `json:"address,omitempty"`
@@ -128,6 +131,10 @@ type RiderLine struct {
 	Orders       int    `json:"orders"`
 	Delivered    int    `json:"delivered"`
 	Failed       int    `json:"failed"`
+	// HandedOut counts the orders handed to another rider on the road,
+	// TookOver those taken over from one (docs/RIDER_SWAP_DESIGN.md Q12).
+	HandedOut int `json:"handed_out"`
+	TookOver  int `json:"took_over"`
 	// ActualM sums the trips that have a distance; NoTrack counts those that have none.
 	ActualM int `json:"actual_m"`
 	NoTrack int `json:"no_track"`
@@ -221,6 +228,32 @@ func (a *App) RiderReport(ctx context.Context, branchID int64, from, to, shift s
 			l.OnTrip = true
 		}
 	}
+	if len(trips) > 0 {
+		ids := make([]int64, len(trips))
+		for i, t := range trips {
+			ids[i] = t.ID
+		}
+		rows, err := a.DB.Query(ctx, `SELECT t.rider_id, count(*) FILTER (WHERE x.outcome = 'handed'),
+				count(*) FILTER (WHERE x.from_swap_id IS NOT NULL AND x.outcome <> 'removed')
+			FROM rider_trip_orders x JOIN rider_trips t ON t.id = x.trip_id WHERE x.trip_id = ANY($1) GROUP BY 1`, ids)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var handed, took int
+			if err := rows.Scan(&id, &handed, &took); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			l := line(id)
+			l.HandedOut, l.TookOver = handed, took
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
 	rows, err := a.DB.Query(ctx, `SELECT rider_id, sum(amount_collected) FROM cash_collections
 		WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3`+inShift("created_at")+` GROUP BY 1`, branchID, start, end)
 	if err != nil {
@@ -300,7 +333,8 @@ func (a *App) tripOrders(ctx context.Context, trips []Trip, full bool) error {
 		at[t.ID], ids[i] = i, t.ID
 	}
 	rows, err := a.DB.Query(ctx, `SELECT x.trip_id, o.id, o.public_no, x.picked_up_at, x.outcome, x.done_at, x.drop_seq,
-			CASE WHEN x.outcome = 'failed' THEN x.fail_reason ELSE '' END, o.customer_name, o.address_line, o.dest_lat, o.dest_lng
+			CASE WHEN x.outcome = 'failed' THEN x.fail_reason ELSE '' END, x.from_swap_id IS NOT NULL,
+			o.customer_name, o.address_line, o.dest_lat, o.dest_lng
 		FROM rider_trip_orders x JOIN orders o ON o.id = x.order_id
 		WHERE x.trip_id = ANY($1) ORDER BY x.drop_seq NULLS LAST, x.id`, ids)
 	if err != nil {
@@ -310,7 +344,7 @@ func (a *App) tripOrders(ctx context.Context, trips []Trip, full bool) error {
 	for rows.Next() {
 		var tripID int64
 		var o TripOrder
-		if err := rows.Scan(&tripID, &o.OrderID, &o.PublicNo, &o.PickedUpAt, &o.Outcome, &o.DoneAt, &o.DropSeq, &o.FailReason,
+		if err := rows.Scan(&tripID, &o.OrderID, &o.PublicNo, &o.PickedUpAt, &o.Outcome, &o.DoneAt, &o.DropSeq, &o.FailReason, &o.FromSwap,
 			&o.CustomerName, &o.Address, &o.Lat, &o.Lng); err != nil {
 			return err
 		}

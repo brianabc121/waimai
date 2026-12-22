@@ -307,6 +307,10 @@ func tripDrop(ctx context.Context, tx pgx.Tx, orderID int64, outcome, reason str
 // tripOffDuty ends the trip of a rider who clocks off with nothing left to
 // deliver before they are back at the store.
 func tripOffDuty(ctx context.Context, tx pgx.Tx, riderID int64, at time.Time) error {
+	// a breakdown dealt with is over when the rider goes home (§4.5)
+	if err := clearTroubles(ctx, tx, riderID); err != nil {
+		return err
+	}
 	var id int64
 	var started time.Time
 	err := tx.QueryRow(ctx, `SELECT t.id, t.started_at FROM rider_trips t WHERE t.rider_id=$1 AND t.status <> 'done'
@@ -326,9 +330,20 @@ func tripOffDuty(ctx context.Context, tx pgx.Tx, riderID int64, at time.Time) er
 // endTrip closes a trip. The track is left to the worker, which is told to
 // work it out on its next turn.
 func endTrip(ctx context.Context, tx pgx.Tx, id int64, reason string, at time.Time, returned *time.Time) error {
-	_, err := tx.Exec(ctx, `UPDATE rider_trips SET status='done', end_reason=$2, ended_at=$3, returned_at=$4,
-		refine_at=now() WHERE id=$1`, id, reason, at, returned)
-	return err
+	var riderID int64
+	if err := tx.QueryRow(ctx, `UPDATE rider_trips SET status='done', end_reason=$2, ended_at=$3, returned_at=$4,
+		refine_at=now() WHERE id=$1 RETURNING rider_id`, id, reason, at, returned).Scan(&riderID); err != nil {
+		if isNoRows(err) {
+			return nil
+		}
+		return err
+	}
+	// back at the store after a breakdown dealt with: in the queue again
+	// (docs/RIDER_SWAP_DESIGN.md §4.5)
+	if returned != nil {
+		return clearTroubles(ctx, tx, riderID)
+	}
+	return nil
 }
 
 // ---- the worker ----

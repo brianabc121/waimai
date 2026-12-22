@@ -37,6 +37,9 @@ import '../../handoffWords'
 import { useNow } from '../../now'
 import { FAIL_CODES, clock as mmss, needsPhoto, needsWait, photoTaken, waitEnd } from '../../deliveryFail'
 import { keepPhoto, later, sendLater } from './laterPhoto'
+import RiderTrouble from './RiderTrouble.vue'
+import RiderTakeover from './RiderTakeover.vue'
+import type { RiderTrouble as Trouble, SwapLine } from '../../riderSwap'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -55,6 +58,9 @@ const CASH = `work-cash-${session.user?.id}`
 const mycash = ref<MyCash[]>((() => { try { return JSON.parse(localStorage.getItem(CASH) || '[]') } catch { return [] } })())
 // Steps taken offline are shown as done while they wait to be sent.
 const tasks = computed(() => overlay(fetched.value))
+// a breakdown told to the store, and bags this rider is sent to take over (docs/RIDER_SWAP_DESIGN.md §4.1, §4.4)
+const trouble = ref<Trouble | null>(null)
+const takeovers = ref<SwapLine[]>([])
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
@@ -66,9 +72,11 @@ const { online, refreshNow } = useLive(() => '/rider/events', async () => {
       : t(r.code === 'NOT_ASSIGNED' ? 'wk.op_reassigned' : 'wk.op_refused', { no: r.no, why: r.message })
   }
   await reloadUser() // posts may have been changed by a manager
-  const res = await get<{ tasks: Order[]; cash?: MyCash[] }>('/rider/tasks')
+  const res = await get<{ tasks: Order[]; cash?: MyCash[]; trouble?: Trouble | null; takeovers?: SwapLine[] | null }>('/rider/tasks')
   fetched.value = res.tasks
   mycash.value = res.cash ?? []
+  trouble.value = res.trouble ?? null
+  takeovers.value = res.takeovers ?? []
   localStorage.setItem(CACHE, JSON.stringify(fetched.value))
   localStorage.setItem(CASH, JSON.stringify(mycash.value))
   void loadDuty(); void flush()
@@ -316,6 +324,14 @@ const photoKept = (o: Order) => !photoTaken(o.delivery) && later.ids.includes(o.
 // whose fault it is.
 const prob = reactive({ open: false, code: '', note: '' })
 function openProblem(code = '') { prob.open = true; prob.code = code; prob.note = '' }
+// on the way, a vehicle that broke down is told to the store, which sends someone to take the bags over
+// (docs/RIDER_SWAP_DESIGN.md §4.1); at the door it is a failed delivery as before (§4.10)
+const onRoad = computed(() => current.value.filter(o => st(o) === 'picked_up').length)
+const troubleBox = ref<InstanceType<typeof RiderTrouble> | null>(null)
+function pickCode(c: string) {
+  if (c === 'vehicle' && cur.value && st(cur.value) === 'picked_up') { prob.open = false; troubleBox.value?.open(); return }
+  prob.code = c
+}
 const now = useNow(1000)
 const waitFor = (o: Order) => o.delivery?.wait_for || 10
 const waitEndAt = computed(() => waitEnd(cur.value?.delivery))
@@ -408,6 +424,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
         <div v-if="queue.ops.length" class="banner warn" data-testid="ops-waiting">{{ t('wk.ops_waiting', { n: queue.ops.length }) }}</div>
         <div v-if="error" class="banner bad" data-testid="task-error">{{ error }}</div>
+        <RiderTrouble ref="troubleBox" :trouble="trouble" :on-road="onRoad" :currency="cur.currency" :timezone="cur.timezone" :now="now"
+          :card="!!cur.trouble" :button="false" @changed="refreshNow" @error="m => error = m" />
         <OrderNoLine :no="cur.order_no" />
         <!-- at the counter: the last 3 digits are on the ticket only (docs/HANDOFF_CHECK_DESIGN.md Q7) -->
         <div v-if="!cur.order_no && cur.check" class="small" data-testid="order-id-masked"><span class="muted">{{ t('on.id') }}</span> <b class="hc-no">{{ maskedNo(cur.check.no_head) }}</b></div>
@@ -549,7 +567,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div class="sheet-body stack">
             <h2>{{ t('wk.problem') }}</h2><p class="muted small">{{ t('wk.problem_hint') }}</p>
             <b class="small">{{ t('sb.r.why') }}</b>
-            <div class="quick"><button v-for="c in FAIL_CODES" :key="c" :class="{ on: prob.code === c }" :data-code="c" @click="prob.code = c">{{ t('sb.code.' + c) }}</button></div>
+            <div class="quick"><button v-for="c in FAIL_CODES" :key="c" :class="{ on: prob.code === c }" :data-code="c" @click="pickCode(c)">{{ t('sb.code.' + c) }}</button></div>
+            <div v-if="st(cur) === 'picked_up'" class="small muted" data-testid="problem-vehicle-hint">{{ t('jj.r.vehicle_hint') }}</div>
             <!-- cannot reach them: wait at the door first (Q1) -->
             <template v-if="needsWait(prob.code) && waitLeftMs == null">
               <p class="small" data-testid="wait-hint">{{ t('sb.r.start_hint', { n: waitFor(cur) }) }}</p>
@@ -595,6 +614,10 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
       </div>
 
       <template v-if="tab === 'tasks'">
+        <RiderTakeover v-if="takeovers.length" :swaps="takeovers" :currency="current[0]?.currency ?? mycash[0]?.currency ?? 'PHP'"
+          :timezone="takeovers[0]?.timezone ?? current[0]?.timezone" :now="now" @changed="refreshNow" />
+        <RiderTrouble :trouble="trouble" :on-road="onRoad" :currency="current[0]?.currency ?? mycash[0]?.currency ?? 'PHP'" :timezone="trouble?.timezone ?? current[0]?.timezone"
+          :now="now" @changed="refreshNow" @error="m => error = m" />
         <div v-for="c in mycash" :key="c.branch_id" class="card stack wk-mycash" data-testid="rider-mycash" :data-branch="c.branch_id">
           <div v-if="c.held" class="row between"><b>{{ t('rf.my.title') }}<span v-if="mycash.length > 1" class="small muted"> · {{ c.branch }}</span></b>
             <b class="amt" data-testid="rider-mycash-held">{{ money(c.held, c.currency) }}</b></div>

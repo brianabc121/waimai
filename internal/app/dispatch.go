@@ -401,7 +401,8 @@ type QueuedRider struct {
 	// State: in (at the store, free), away (no trip but far from the
 	// store), out (on a trip), elsewhere (on a trip for another store they
 	// ride for, Elsewhere names it; docs/ORDERS_RIDER_BAR_DESIGN.md Q9), lost
-	// (no position for a while), off (off duty).
+	// (no position for a while), trouble (broke down, not back in the queue
+	// yet, docs/RIDER_SWAP_DESIGN.md Q8), off (off duty).
 	State     string `json:"state"`
 	Elsewhere string `json:"elsewhere,omitempty"`
 	// Since: at the store since (back from the last trip, or on duty).
@@ -416,7 +417,10 @@ type QueuedRider struct {
 	// Next marks the first in turn.
 	Next            bool                  `json:"next"`
 	QueueAdjustment *RiderQueueAdjustment `json:"queue_adjustment,omitempty"`
-	queueSince      time.Time
+	// Trouble: the rider broke down and is not back in the queue yet
+	// (State trouble, docs/RIDER_SWAP_DESIGN.md §4.5, Q8).
+	Trouble    *TroubleBrief `json:"trouble,omitempty"`
+	queueSince time.Time
 	// CashHeld: the store's cash the rider holds (LQ10): taken at the door
 	// and not handed back yet (CashTaken, PS1, the same as the cash page's)
 	// and the change of the orders out (Float, LQ8, PS8), of it FloatBack
@@ -465,6 +469,8 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 		cash            int64
 		float, short    int64
 		floatBack       int64
+		trouble         *TroubleBrief
+		cleared         *time.Time
 	}
 	info := map[int64]*tripInfo{}
 	rows, err := db.Query(ctx, `SELECT u.id,
@@ -484,8 +490,11 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 			(SELECT COALESCE(sum(f.amount - f.returned), 0) FROM rider_floats f WHERE f.rider_id = u.id AND f.branch_id = $1
 				AND f.status = 'short' AND f.settle = '')::bigint,
 			(SELECT COALESCE(sum(f.amount), 0) FROM rider_floats f WHERE f.rider_id = u.id AND f.branch_id = $1
-				AND `+floatsBackSQL+`)::bigint
+				AND `+floatsBackSQL+`)::bigint,
+			tr.id, tr.kind, tr.status,
+			(SELECT max(x.cleared_at) FROM rider_troubles x WHERE x.rider_id = u.id AND x.cleared_at > now() - interval '24 hours')
 		FROM unnest($2::bigint[]) AS u(id)
+		LEFT JOIN rider_troubles tr ON tr.rider_id = u.id AND tr.cleared_at IS NULL
 		LEFT JOIN rider_trips t ON t.rider_id = u.id AND t.status <> 'done' AND t.branch_id = $1`, branchID, ids)
 	if err != nil {
 		return nil, nil, err
@@ -493,11 +502,16 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 	for rows.Next() {
 		var id int64
 		var status *string
+		var trID *int64
+		var trKind, trStatus *string
 		ti := &tripInfo{}
 		if err := rows.Scan(&id, &status, &ti.started, &ti.left, &ti.durationS, &ti.dist, &ti.pending, &ti.lastEnd, &ti.duty, &ti.waiting, &ti.cash,
-			&ti.float, &ti.short, &ti.floatBack); err != nil {
+			&ti.float, &ti.short, &ti.floatBack, &trID, &trKind, &trStatus, &ti.cleared); err != nil {
 			rows.Close()
 			return nil, nil, err
+		}
+		if trID != nil {
+			ti.trouble = &TroubleBrief{ID: *trID, Kind: *trKind, Status: *trStatus}
 		}
 		if status != nil {
 			ti.status = *status
@@ -534,9 +548,13 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 		}
 		q.Carrying, q.Waiting = ti.pending, ti.waiting
 		q.CashTaken, q.Float, q.FloatBack, q.FloatShort, q.CashHeld = ti.cash, ti.float, ti.floatBack, ti.short, ti.cash+ti.float
+		q.Trouble = ti.trouble
 		switch {
 		case !r.OnDuty:
 			q.State = "off"
+		case ti.trouble != nil:
+			// broken down: not given new orders until fixed or back (Q8)
+			q.State = "trouble"
 		case ti.status == "" && elsewhere[r.ID] != "":
 			q.State, q.Elsewhere = "elsewhere", elsewhere[r.ID]
 		case r.Contact == "lost":
@@ -556,7 +574,7 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 			}
 			q.BackAt = expectBack(q.LeftAt, ti.durationS, ti.dist, ti.pending)
 		}
-		if r.OnDuty && ti.status != "out" && q.State != "elsewhere" {
+		if r.OnDuty && ti.status != "out" && q.State != "elsewhere" && q.State != "trouble" {
 			// in the queue (brian 2026-12-17: by this alone): on duty
 			// since or back from the last trip, whichever is later;
 			// collecting now counts from when that began. The desk can move
@@ -564,6 +582,10 @@ func readRiderQueue(ctx context.Context, db Querier, branchID int64) ([]QueuedRi
 			since := ti.duty
 			if ti.lastEnd != nil && (since == nil || ti.lastEnd.After(*since)) {
 				since = ti.lastEnd
+			}
+			// back in the queue after a breakdown: last (§4.5)
+			if ti.cleared != nil && (since == nil || ti.cleared.After(*since)) {
+				since = ti.cleared
 			}
 			if since != nil {
 				q.queueSince = *since
@@ -667,6 +689,12 @@ type DispatchBoard struct {
 	// is reminded (docs/DELIVERY_FAIL_DESIGN.md §6, Q2, Q6).
 	FailWait   int `json:"fail_wait"`
 	FailRemind int `json:"fail_remind"`
+	// Troubles: the breakdowns of the store's riders not dealt with (the
+	// rider not back in the queue), each with its orders' changes of rider;
+	// SwapRemind: how often the desk is reminded of one nobody was sent to
+	// (docs/RIDER_SWAP_DESIGN.md §4.2, Q9).
+	Troubles   []*RiderTrouble `json:"troubles"`
+	SwapRemind int             `json:"swap_remind"`
 	// HandoffCheck: the ticket is checked before a delivery leaves
 	// (docs/HANDOFF_CHECK_DESIGN.md Q2). CheckStuck: orders at the counter
 	// whose rider typed wrong digits 5 times in a row and not the right ones
@@ -842,12 +870,15 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if err := failRecords(ctx, a.DB, orders); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check, br.fail_wait_minutes, br.fail_remind_minutes,
+	if b.Troubles, err = branchTroubles(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check, br.fail_wait_minutes, br.fail_remind_minutes, br.swap_remind_minutes,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in')::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.fulfillment_status = 'delivered'
 				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int
-		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.FailWait, &b.FailRemind,
+		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.HandoffCheck, &b.FailWait, &b.FailRemind, &b.SwapRemind,
 		&b.Pending, &b.DeliveredToday)
 	if isNoRows(err) {
 		return nil, ErrNotFound
@@ -894,14 +925,20 @@ type DispatchSettingsInput struct {
 	// reminder of a failed delivery, 5–60 (docs/DELIVERY_FAIL_DESIGN.md §6).
 	FailWait   *int `json:"fail_wait"`
 	FailRemind *int `json:"fail_remind"`
+	// SwapRemind: how often a breakdown nobody was sent to is reminded of,
+	// 3–30 minutes (docs/RIDER_SWAP_DESIGN.md Q9).
+	SwapRemind *int `json:"swap_remind"`
 }
 
 // SetDispatchSettings sets what was said of them all at once: each is
 // checked before any is written, so a refusal leaves every one as it was
 // (review 4985cb9 C-2).
 func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in DispatchSettingsInput, actor Actor) error {
-	if in.TripMax == nil && in.BusyMinutes == nil && in.HandoffCheck == nil && in.FailWait == nil && in.FailRemind == nil {
-		return ErrValidation("say trip_max, busy_minutes, handoff_check, fail_wait or fail_remind")
+	if in.TripMax == nil && in.BusyMinutes == nil && in.HandoffCheck == nil && in.FailWait == nil && in.FailRemind == nil && in.SwapRemind == nil {
+		return ErrValidation("say trip_max, busy_minutes, handoff_check, fail_wait, fail_remind or swap_remind")
+	}
+	if n := in.SwapRemind; n != nil && (*n < SwapRemindMin || *n > SwapRemindMax) {
+		return ErrValidation(fmt.Sprintf("remind every %d to %d minutes", SwapRemindMin, SwapRemindMax))
 	}
 	if err := checkFailMinutes(in.FailWait, in.FailRemind); err != nil {
 		return err
@@ -929,6 +966,11 @@ func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in Dispat
 		}
 		if in.FailWait != nil || in.FailRemind != nil {
 			if err := setFailMinutesTx(ctx, tx, branchID, in.FailWait, in.FailRemind, actor); err != nil {
+				return err
+			}
+		}
+		if in.SwapRemind != nil {
+			if err := setSwapRemindTx(ctx, tx, branchID, *in.SwapRemind, actor); err != nil {
 				return err
 			}
 		}

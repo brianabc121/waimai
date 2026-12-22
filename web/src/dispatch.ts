@@ -2,6 +2,7 @@
 // order is in, when it was promised, how late it is.
 import { extend, t } from './i18n'
 import type { Order, QueuedRider } from './types'
+import './riderSwap' // the trouble warning's text
 
 extend({
   'dsp.nav': ['配送调度', 'Dispatch'],
@@ -272,5 +273,7 @@ export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMa
   if (r.state === 'lost') out.push(t('dsp.w.lost', { name: r.display_name }))
   if (r.state === 'off') out.push(t('dsp.w.off', { name: r.display_name }))
   if (r.state === 'elsewhere') out.push(t('dsp.w.elsewhere', { name: r.display_name, store: r.elsewhere ?? '' }))
+  // a breakdown not cleared (docs/RIDER_SWAP_DESIGN.md §4.5): out of the queue till fixed or back
+  if (r.state === 'trouble') out.push(t('jj.d.w_trouble', { name: r.display_name }))
   return out
 }

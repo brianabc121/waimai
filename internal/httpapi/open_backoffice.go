@@ -136,6 +136,12 @@ var keyNeverRoutes = map[string]bool{
 	"DELETE /api/v1/merchant/branches/:bid/staff/:id":        true,
 	"POST /api/v1/merchant/branches/:bid/staff/:id/password": true,
 	"PUT /api/v1/merchant/branches/:bid/staff/:id/brands":    true,
+	// a change of rider on the road is the desk's (docs/RIDER_SWAP_DESIGN.md Q14)
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/trouble":       true,
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/trouble/fixed": true,
+	"POST /api/v1/merchant/branches/:bid/riders/:rid/swap":          true,
+	"POST /api/v1/merchant/swaps/:id/take":                          true,
+	"POST /api/v1/merchant/swaps/:id/cancel":                        true,
 }
 
 // keyMoneyParts and keyMoneyRoutes are the back office's writes that move
