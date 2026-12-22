@@ -103,6 +103,30 @@ await desk.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length =
 await desk.waitForSelector(`${rowSel} ${tid('row-tick')}[data-tick=read]`)
 step('scrolled to the bottom, all 18 are 已读 and the row ✓✓')
 
+// ---- the ❤ button (§9): the customer reacts to the store's first message, out of the desk's sight ----
+await desk.setViewportSize({ width: 1280, height: 560 })
+await desk.locator(tid('chat-list')).evaluate(el => { el.scrollTop = el.scrollHeight })
+const firstOut = desk.locator(mine, { hasText: '第 1 条：' })
+expect(!(await firstOut.evaluate(el => { const r = el.getBoundingClientRect(), b = el.closest('[data-testid=chat-list]').getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom })),
+  'the store\'s first message is out of sight at the bottom')
+await page.locator(theirs, { hasText: '第 1 条：' }).click({ button: 'right' })
+await page.click(`${tid('msg-react')}[data-e="👍"]`)
+const heart = desk.locator(tid('jump-reacts'))
+await heart.waitFor({ timeout: 15000 })
+expect(await heart.getAttribute('data-n') === '1', 'one message with a reaction not seen')
+expect(!(await desk.locator(`${rowSel} ${tid('chat-row-unread')}`).count()), 'a reaction is not unread')
+await desk.screenshot({ path: `${SHOTS}/readreceipt-heart.png` })
+await heart.click()
+await heart.waitFor({ state: 'detached', timeout: 10000 })
+await desk.waitForTimeout(1500) // told the server a moment later
+await desk.reload()
+await desk.waitForSelector(`${mine}[data-state=sent]`)
+await desk.locator(tid('chat-list')).evaluate(el => { el.scrollTop = el.scrollHeight })
+await desk.waitForTimeout(1500)
+expect(await desk.locator(tid('jump-reacts')).count() === 0, 'seen once, it stays seen after a reload')
+await desk.setViewportSize({ width: 1280, height: 800 })
+step('the customer reacts to the store\'s first message out of the desk\'s sight: a ❤ 1 button over ↓ goes to it, seen, gone, also after a reload')
+
 // ---- when: a long press ----
 const deskLine = await receiptOf(desk, desk.locator(mine).last())
 expect(/^已读 今天 \d{2}:\d{2}$/.test(deskLine), `the store's menu says when the customer read it: ${deskLine}`)

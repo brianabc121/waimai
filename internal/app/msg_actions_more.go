@@ -33,7 +33,7 @@ func msgQuoteCol(table string) string {
 
 // msgReactsCol reads the reactions to m, oldest first, as JSON.
 func msgReactsCol(kind string) string {
-	return `COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who) ORDER BY x.at) FROM msg_reactions x
+	return `COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who, 'n', x.seen_at IS NULL) ORDER BY x.at) FROM msg_reactions x
 		WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]')`
 }
 
@@ -73,7 +73,7 @@ func reactTo(ctx context.Context, q Querier, kind string, msgID int64, who, emoj
 		return err
 	}
 	_, err := q.Exec(ctx, `INSERT INTO msg_reactions (kind, msg_id, who, emoji) VALUES ($1,$2,$3,$4)
-		ON CONFLICT (kind, msg_id, who) DO UPDATE SET emoji=EXCLUDED.emoji, at=now()`, kind, msgID, who, emoji)
+		ON CONFLICT (kind, msg_id, who) DO UPDATE SET emoji=EXCLUDED.emoji, at=now(), seen_at=NULL`, kind, msgID, who, emoji)
 	return err
 }
 
@@ -260,6 +260,9 @@ type GroupReact struct {
 	Emoji string `json:"e"`
 	N     int    `json:"n"`
 	Mine  bool   `json:"mine,omitempty"`
+	// New: of them, how many others' the message's writer has not seen yet
+	// (docs/READ_RECEIPT_DESIGN.md §9)
+	New int `json:"new,omitempty"`
 }
 
 func groupWho(customerID int64) string { return "c_" + idStr(customerID) }
@@ -274,8 +277,8 @@ func groupReacts(ctx context.Context, q Querier, r groupReader, ms []*GroupMsg) 
 	if r.CustomerID != 0 {
 		me = groupWho(r.CustomerID)
 	}
-	rows, err := q.Query(ctx, `SELECT msg_id, emoji, count(*)::int, bool_or(who = $2) FROM msg_reactions
-		WHERE kind='group' AND msg_id = ANY($1) GROUP BY msg_id, emoji ORDER BY msg_id, min(at)`, ids, me)
+	rows, err := q.Query(ctx, `SELECT msg_id, emoji, count(*)::int, bool_or(who = $2), (count(*) FILTER (WHERE seen_at IS NULL AND who <> $2))::int
+		FROM msg_reactions WHERE kind='group' AND msg_id = ANY($1) GROUP BY msg_id, emoji ORDER BY msg_id, min(at)`, ids, me)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +287,7 @@ func groupReacts(ctx context.Context, q Querier, r groupReader, ms []*GroupMsg) 
 	for rows.Next() {
 		var id int64
 		var x GroupReact
-		if err := rows.Scan(&id, &x.Emoji, &x.N, &x.Mine); err != nil {
+		if err := rows.Scan(&id, &x.Emoji, &x.N, &x.Mine, &x.New); err != nil {
 			return nil, err
 		}
 		out[id] = append(out[id], x)

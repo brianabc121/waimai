@@ -18,7 +18,7 @@ import { startRelay } from '../../relay'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import { couponTitle } from '../../coupons'
 import {
-  claimGroupPerk, clientId, groupError, groupImageUrl, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup,
+  claimGroupPerk, clientId, groupError, groupImageUrl, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, groupReactsSeen, GROUP_TEXT_MAX, hideInGroup,
   leaveGroup, quoteLine, quoteOf, reactGroupMsg, recallGroupMsg, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
   type GroupView, type PerkView,
 } from '../../groups'
@@ -39,6 +39,8 @@ import '../chat/chatpane.css'
 import '../im/im.css'
 import { hm, layout, PHOTO_MAX } from '../../im/msgs'
 import { useSeen } from '../../im/seen'
+import { later, useReactsNew } from '../../im/reactsNew'
+import { reactsNew, reactsSeenOf } from '../../chat'
 import '../../im/receipt' // the words of reading (rcp.*)
 import { useChatScroll } from '../../im/scroll'
 import '../../im/find' // its words: a message found too far back
@@ -127,6 +129,18 @@ function takeAway(gone: number[] | undefined) {
 // goes to the server at most every 10 seconds: in a busy group 500 members
 // read every message (§17.6), and the store counts who read its own (§7).
 let readSeen = 0
+// the reactions of others to my messages not seen yet: the "❤" button (docs/READ_RECEIPT_DESIGN.md §9)
+const newReacts = computed(() => list.value.filter(m => m.mine && reactsNew(m.reacts)).length)
+// told a moment later, a group's together ("group:seq")
+const tellSeen = later(keys => {
+  const by = new Map<number, number[]>()
+  for (const k of keys) { const [g, seq] = k.split(':').map(Number); by.set(g, [...(by.get(g) ?? []), seq]) }
+  return Promise.all([...by].map(([g, seqs]) => groupReactsSeen(g, seqs)))
+})
+const rx = useReactsNew(box, keys => {
+  for (const m of list.value) if (keys.includes(String(m.seq))) m.reacts = reactsSeenOf(m.reacts)
+  if (gid.value) tellSeen(keys.map(k => `${gid.value}:${k}`))
+})
 const seenCtl = useSeen(box, to => {
   if (!gid.value || to <= readSeen) return
   readSeen = to
@@ -676,7 +690,7 @@ async function refuse(m: GroupMsg) {
           <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
           <div v-if="m.seq === newSeq" class="ix-new" data-new data-testid="gc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]"
-            :seen="!!m.mine && m.seq <= storeRead"
+            :seen="!!m.mine && m.seq <= storeRead" :data-react-new="m.mine && reactsNew(m.reacts) ? m.seq : null"
             :perk-busy="!!m.perk && perkBusy === m.perk.id" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
             @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
             @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
@@ -704,7 +718,7 @@ async function refuse(m: GroupMsg) {
         <div v-if="canSend && view.me.slow_secs > 0" class="gm-tip gc-slow">{{ t('grp.slow_tip', { n: view.me.slow_secs }) }}</div>
       </div>
       <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
-      <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" :at="ats.length" @down="scroll.toBottom(true)" @at="nextAt" />
+      <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" :at="ats.length" :reacts="newReacts" @down="scroll.toBottom(true)" @at="nextAt" @react="rx.go()" />
       </div>
 
       <div v-if="closed" class="cp-blocked gc-closed" data-testid="gc-closed" :data-why="view.me.member ? view.me.why : 'left'">

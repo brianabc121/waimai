@@ -71,8 +71,9 @@ export interface ChatEx {
 }
 // A quoted message as the quote shows it; mine: I wrote it.
 export interface MsgQuote { id: string; mine: boolean; kind: string; text: string; recalled: boolean }
-// The reactions to a message, by emoji (§6.8).
-export interface MsgReact { e: string; n: number; mine: boolean }
+// The reactions to a message, by emoji (§6.8); new: how many of the other
+// side's to my message I have not seen yet (docs/READ_RECEIPT_DESIGN.md §9).
+export interface MsgReact { e: string; n: number; mine: boolean; new?: number }
 // A button under the assistant's message: tapping it sends t.
 export interface AssistChoice { t: string; a?: string }
 // A card under the assistant's message (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.4):
@@ -110,6 +111,7 @@ export interface ChatMsg {
   recalled?: boolean // its sender took it back (§6.9)
   reply?: MsgQuote   // the message it quotes
   reacts?: MsgReact[]
+  heard?: boolean // a voice message or a video: the side it went to played it (docs/READ_RECEIPT_DESIGN.md §8)
 }
 export interface QuickReply { id: number; body: string }
 export interface ChatSetup { quick_replies: QuickReply[]; auto_reply_on: boolean; auto_reply: string; reply_time: boolean }
@@ -229,7 +231,7 @@ function toMsg(m: any, self: string): ChatMsg {
       // a quick sentence: words, in the reader's language (§6.5)
       else if (card.t === 'quick' && chatQuick.includes(card.code)) { out.kind = 'text'; out.text = t('ch.q.' + card.code) }
       else if ((card.t === 'voice' || card.t === 'video') && (card.gone || /^[0-9a-f]+$/.test(card.token ?? ''))) {
-        out.kind = card.t; out.sec = Math.max(0, Number(card.sec) || 0)
+        out.kind = card.t; out.sec = Math.max(0, Number(card.sec) || 0); out.heard = !!m.heard
         if (card.gone) out.gone = true
         else { out.media = chatMediaUrl(card.token); if (card.t === 'video') out.poster = chatMediaUrl(card.token) + '/poster' }
       }
@@ -251,15 +253,21 @@ function toMsg(m: any, self: string): ChatMsg {
   return out
 }
 
-// reactsOf counts the reactions by emoji, in the order they first came.
-export function reactsOf(list: { e: string; w: string }[], self: string): MsgReact[] {
+// reactsOf counts the reactions by emoji, in the order they first came; n
+// on one says it is new to the message's writer (only they are told).
+export function reactsOf(list: { e: string; w: string; n?: boolean }[], self: string): MsgReact[] {
   const out: MsgReact[] = []
   for (const r of list) {
+    const nw = r.n && r.w !== self ? 1 : 0
     const x = out.find(o => o.e === r.e)
-    if (x) { x.n++; x.mine ||= r.w === self } else out.push({ e: r.e, n: 1, mine: r.w === self })
+    if (x) { x.n++; x.mine ||= r.w === self; x.new = (x.new ?? 0) + nw } else out.push({ e: r.e, n: 1, mine: r.w === self, new: nw })
   }
   return out
 }
+// reactsNew: how many reactions to a message are new to me
+export const reactsNew = (rs?: { new?: number }[]) => (rs ?? []).reduce((n, r) => n + (r.new ?? 0), 0)
+// reactsSeen: the same reactions, seen
+export const reactsSeenOf = <R extends { new?: number }>(rs?: R[]) => rs?.map(r => ({ ...r, new: 0 }))
 
 async function open(side: Side, loginPath: string): Promise<void> {
   chat.state = 'connecting'
@@ -306,12 +314,23 @@ export function listen(message: Incoming, read: OnRead = () => {}, update: Incom
 export async function recall(side: Side, peer: string, id: string): Promise<void> {
   await post(msgsPath(side, peer) + `/${encodeURIComponent(id)}/recall`).catch(e => { throw ownError(e) })
 }
+// heardIt: the other side's voice message (video) played once here (§8)
+export async function heardIt(side: Side, peer: string, id: string): Promise<void> {
+  await post(msgsPath(side, peer) + `/${encodeURIComponent(id)}/heard`).catch(e => { throw ownError(e) })
+}
+// reactsSeen: the reactions to these of my messages (the server's numbers) were seen (§9)
+export async function reactsSeen(side: Side, peer: string, ids: number[]): Promise<void> {
+  await post(msgsPath(side, peer).replace(/\/messages$/, '') + '/reacts-seen', { ids }).catch(e => { throw ownError(e) })
+}
 export async function react(side: Side, peer: string, id: string, emoji: string): Promise<void> {
   await put(msgsPath(side, peer) + `/${encodeURIComponent(id)}/reaction`, { emoji }).catch(e => { throw ownError(e) })
 }
 // MsgReceipt: when a message was read, and at a store or the platform by
 // whom (docs/READ_RECEIPT_DESIGN.md §5.2); no at when the reader hides it (§11)
-export interface MsgReceipt { mine: boolean; sent_at: string; read: boolean; at?: string; by?: string }
+export interface MsgReceipt {
+  mine: boolean; sent_at: string; read: boolean; at?: string; by?: string
+  media?: string; heard?: boolean; heard_at?: string; heard_by?: string // a voice message or a video (§8)
+}
 export const receipt = (side: Side, peer: string, id: string) =>
   get<MsgReceipt>(msgsPath(side, peer) + `/${encodeURIComponent(id)}/receipt`).catch(e => { throw ownError(e) })
 

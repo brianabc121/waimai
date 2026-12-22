@@ -44,6 +44,9 @@
 .ix-jbtn { position: relative; width: 42px; height: 42px; border-radius: 50%; border: 0; background: #fff; color: var(--red, #a02c20); box-shadow: 0 2px 8px rgba(60, 30, 10, .22); display: grid; place-items: center; cursor: pointer; font: inherit; font-weight: 700; font-size: 18px; }
 .ix-jbtn i { position: absolute; top: -6px; inset-inline-end: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #e03131; color: #fff; font-size: 11px; font-style: normal; display: grid; place-items: center; }
 .ix-jbtn.at { background: var(--red, #a02c20); color: #fff; }
+/* new reactions: not unread, so not red (docs/READ_RECEIPT_DESIGN.md §9) */
+.ix-jbtn.rx { color: #e0457b; font-size: 17px; }
+.ix-jbtn.rx i { background: #8a7f76; }
 
 /* links: ours open here; another site's asks first */
 .ix-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }

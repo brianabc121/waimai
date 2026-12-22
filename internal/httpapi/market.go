@@ -45,6 +45,7 @@ func (s *Server) marketRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/customer/deals/:id/meet/:mid", w, s.dealMeetReply)
 	api.POST("/customer/deals/:id/read", s.dealRead)
 	api.GET("/customer/deals/:id/messages/:mid/receipt", s.dealReceipt(s.listingThread))
+	api.POST("/customer/deals/:id/reacts-seen", s.dealReactsSeen(s.listingThread))
 	api.POST("/customer/deals/:id/block", w, s.dealBlock)
 	api.POST("/customer/deals/:id/report", s.limit(s.reportLimit), s.dealReport)
 	api.GET("/customer/deals/:id/meet-spots", s.dealMeetSpots)

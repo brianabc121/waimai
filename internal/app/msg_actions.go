@@ -176,7 +176,7 @@ func (a *App) ChatReact(ctx context.Context, self, peer, id, emoji string) error
 		_, err = a.DB.Exec(ctx, `DELETE FROM msg_reactions WHERE kind=$1 AND msg_id=$2 AND who=$3`, kind, m.id, self)
 	} else {
 		_, err = a.DB.Exec(ctx, `INSERT INTO msg_reactions (kind, msg_id, who, emoji) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (kind, msg_id, who) DO UPDATE SET emoji=EXCLUDED.emoji, at=now()`, kind, m.id, self, emoji)
+			ON CONFLICT (kind, msg_id, who) DO UPDATE SET emoji=EXCLUDED.emoji, at=now(), seen_at=NULL`, kind, m.id, self, emoji)
 	}
 	if err != nil {
 		return err

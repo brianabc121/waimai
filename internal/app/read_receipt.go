@@ -206,6 +206,13 @@ type MsgReceipt struct {
 	Read   bool       `json:"read"`
 	At     *time.Time `json:"at,omitempty"` // none when the reader keeps it to themselves (§11)
 	By     string     `json:"by,omitempty"` // who on a store's or the platform's side
+	// a voice message or a video (§8): Media its kind; Heard, the side it
+	// went to played it, at HeardAt (none when hidden), HeardBy who at a
+	// store or the platform, for them
+	Media   string     `json:"media,omitempty"`
+	Heard   bool       `json:"heard,omitempty"`
+	HeardAt *time.Time `json:"heard_at,omitempty"`
+	HeardBy string     `json:"heard_by,omitempty"`
 }
 
 // ChatReceipt is a message's receipt in a store's chat or in platform
@@ -234,35 +241,45 @@ func (a *App) ChatReceipt(ctx context.Context, self, peer, id string) (*MsgRecei
 	case m.sender == "store":
 		side = "customer"
 	}
+	selfKind, _ := imParty(self)
+	// who read: for their own side's colleagues, and for the platform
+	named := self == platformIM || !out.Mine && selfKind != "customer"
+	// the reader keeps when they read (and heard) to themselves, but not from the platform
+	hidden := false
+	if out.Mine && self != platformIM {
+		switch side {
+		case "customer":
+			err = a.DB.QueryRow(ctx, `SELECT online_hidden FROM customers WHERE id=$1`, c.customerID).Scan(&hidden)
+		case "store":
+			err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_blocks WHERE branch_id=$1 AND customer_id=$2)`, c.branchID, c.customerID).Scan(&hidden)
+		case "party":
+			if k, cid := imParty(c.party); k == "customer" {
+				err = a.DB.QueryRow(ctx, `SELECT online_hidden FROM customers WHERE id=$1`, cid).Scan(&hidden)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	table := "chat_messages"
+	if c.support {
+		table = "support_messages"
+	}
+	if err := heardOf(ctx, a.DB, table, m.id, out, named, hidden); err != nil {
+		return nil, err
+	}
 	r, err := readOne(ctx, a.DB, kind, m.thread, side, m.id)
 	if err != nil || r == nil {
 		return out, err
 	}
 	out.Read, out.At = true, &r.at
-	selfKind, _ := imParty(self)
-	// who read: for their own side's colleagues, and for the platform
-	if self == platformIM || !out.Mine && selfKind != "customer" {
+	if named {
 		out.By = r.by
-	}
-	if self == platformIM || !out.Mine {
-		return out, nil
-	}
-	// the reader keeps when they read to themselves
-	hidden := false
-	switch side {
-	case "customer":
-		err = a.DB.QueryRow(ctx, `SELECT online_hidden FROM customers WHERE id=$1`, c.customerID).Scan(&hidden)
-	case "store":
-		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_blocks WHERE branch_id=$1 AND customer_id=$2)`, c.branchID, c.customerID).Scan(&hidden)
-	case "party":
-		if k, cid := imParty(c.party); k == "customer" {
-			err = a.DB.QueryRow(ctx, `SELECT online_hidden FROM customers WHERE id=$1`, cid).Scan(&hidden)
-		}
 	}
 	if hidden {
 		out.At = nil
 	}
-	return out, err
+	return out, nil
 }
 
 // hidesReading: a customer who hides when they were online hides when they
@@ -307,21 +324,24 @@ func (a *App) RiderReceipt(ctx context.Context, v RiderChatViewer, orderID, msgI
 	if sender == "customer" {
 		reader = "rider"
 	}
+	hidden := false
+	if out.Mine {
+		hidden = t.RiderBlocked
+		if reader == "customer" {
+			if hidden, err = hidesReading(ctx, a.DB, t.CustomerID); err != nil {
+				return nil, err
+			}
+			hidden = hidden || t.CustomerBlocked
+		}
+	}
+	if err := heardOf(ctx, a.DB, "rider_messages", msgID, out, false, hidden); err != nil {
+		return nil, err
+	}
 	r, err := readOne(ctx, a.DB, "rider", orderID, reader, msgID)
 	if err != nil || r == nil {
 		return out, err
 	}
 	out.Read, out.At = true, &r.at
-	if !out.Mine {
-		return out, nil
-	}
-	hidden := t.RiderBlocked
-	if reader == "customer" {
-		if hidden, err = hidesReading(ctx, a.DB, t.CustomerID); err != nil {
-			return nil, err
-		}
-		hidden = hidden || t.CustomerBlocked
-	}
 	if hidden {
 		out.At = nil
 	}

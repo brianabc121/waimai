@@ -195,4 +195,27 @@ func TestReadGroup(t *testing.T) {
 		t.Fatal("carl's message is ✓✓ too")
 	}
 	noErr(t, a.StoreGroupRead(ctx, s.branchID, owner, gid, math.MaxInt64))
+
+	// the ❤ button (§9): ann's ❤ to carl's message is new to carl only, until carl saw it
+	noErr(t, a.GroupReactTo(ctx, ann, gid, q3.Seq, "❤"))
+	newTo := func(who int64) int {
+		t.Helper()
+		m := seesMsg(groupPage(t, who, gid), q3.ID)
+		n := 0
+		for _, r := range m.Reacts {
+			n += r.New
+		}
+		return n
+	}
+	if newTo(carl) != 1 || newTo(ann) != 0 {
+		t.Fatalf("new to carl %d, to ann %d", newTo(carl), newTo(ann))
+	}
+	noErr(t, a.GroupReactsSeen(ctx, ann, gid, []int64{q3.Seq}))
+	if newTo(carl) != 1 {
+		t.Fatal("ann can't see it for carl")
+	}
+	noErr(t, a.GroupReactsSeen(ctx, carl, gid, []int64{q3.Seq}))
+	if newTo(carl) != 0 {
+		t.Fatal("carl saw it")
+	}
 }

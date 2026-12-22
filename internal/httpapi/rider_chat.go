@@ -27,6 +27,8 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/rider-chat/:order/messages/:mid/translate", w, s.riderChatTranslate)
 	api.POST("/customer/rider-chat/:order/read", w, s.riderChatRead)
 	api.GET("/customer/rider-chat/:order/messages/:mid/receipt", s.riderChatReceipt)
+	api.POST("/customer/rider-chat/:order/messages/:mid/heard", w, s.riderChatHeard)
+	api.POST("/customer/rider-chat/:order/reacts-seen", w, s.riderReactsSeen)
 	api.POST("/customer/rider-chat/:order/images", w, s.riderChatImage)
 	api.POST("/customer/rider-chat/:order/voice", w, s.riderChatVoice)
 	api.POST("/customer/rider-chat/:order/video", w, s.riderChatVideo)
@@ -47,6 +49,8 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.POST("/rider/chat/:order/messages/:mid/translate", s.riderChatTranslate)
 	auth.POST("/rider/chat/:order/read", s.riderChatRead)
 	auth.GET("/rider/chat/:order/messages/:mid/receipt", s.riderChatReceipt)
+	auth.POST("/rider/chat/:order/messages/:mid/heard", s.riderChatHeard)
+	auth.POST("/rider/chat/:order/reacts-seen", s.riderReactsSeen)
 	auth.POST("/rider/chat/:order/images", s.riderChatImage)
 	auth.POST("/rider/chat/:order/voice", s.riderChatVoice)
 	auth.POST("/rider/chat/:order/video", s.riderChatVideo)
@@ -395,6 +399,28 @@ func (s *Server) adminRiderChatOff(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.AdminRiderChatOff(c, adminActor(c), id, in.Off))
+}
+
+// riderChatHeard: the other's voice message (video) played once (§8).
+func (s *Server) riderChatHeard(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	if mid, ok := idParam(c, "mid"); ok {
+		reply(c, gin.H{"ok": true}, s.App.RiderChatHeard(c, v, id, mid))
+	}
+}
+
+// riderReactsSeen: the reactions to one's own messages seen (§9).
+func (s *Server) riderReactsSeen(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	if ids, ok := reactsSeenIDs(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.RiderReactsSeen(c, v, id, ids))
+	}
 }
 
 // riderChatReceipt is a message's receipt, for the customer or the rider

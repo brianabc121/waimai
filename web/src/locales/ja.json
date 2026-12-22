@@ -18585,5 +18585,15 @@
  "rcp.views_hint":"送信時にグループにいた {of} 人のうち {n} 人が読みました。後から参加した人、退出した人は数えません。お客様にはこの数は表示されません。",
  "rcp.waiting_hint_g":"お客様の @店舗 やスタッフへの返信を店側が見たまま、3 分間誰も返信していません（営業時間内のみ計測）",
  "rcp.read_all_q_group":"未読のグループをすべて既読にしますか？お客様には自分のメッセージが店舗に確認済みと表示されます。",
- "rcp.read_all_n_group":"{n} 件のグループを既読にしました"
+ "rcp.read_all_n_group":"{n} 件のグループを既読にしました",
+ "rcp.heard":"相手が再生済み",
+ "rcp.heard_at":"相手が {t} に再生",
+ "rcp.heard_by":"{who} が {t} に再生",
+ "rcp.not_heard":"相手はまだ聞いていません",
+ "rcp.watched":"相手が動画を視聴済み",
+ "rcp.watched_at":"相手が {t} に動画を視聴",
+ "rcp.watched_by":"{who} が {t} に動画を視聴",
+ "rcp.not_watched":"相手はまだ動画を見ていません",
+ "rcp.to_reacts":"新しいリアクションを見る",
+ "ix.v_unheard":"相手はまだ聞いていません"
 }

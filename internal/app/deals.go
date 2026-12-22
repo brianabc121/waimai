@@ -253,6 +253,9 @@ func (a *App) dealMessages(ctx context.Context, q Querier, threadID int64, side 
 		m.Data = data
 		m.Mine = m.Sender == side
 		m.Reply, m.Reacts = a.readQuote(ctx, "deal_messages", quote), readReacts(reacts)
+		if !m.Mine {
+			notNew(m.Reacts)
+		}
 		if m.Removed && side != "platform" {
 			m.Body, m.Data = "", json.RawMessage(`{}`)
 		}

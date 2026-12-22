@@ -8,7 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { has, intlTag, locale, t } from '../../i18n'
 import {
-  DEAL_REPORT_REASONS, blockDeal, dealReceipt, jobError, reactDeal, readDeal, recallDeal, reportDeal, riskText, sendDeal, timeText,
+  DEAL_REPORT_REASONS, blockDeal, dealReactsSeen, dealReceipt, jobError, reactDeal, readDeal, recallDeal, reportDeal, riskText, sendDeal, timeText,
   type DealMessage, type DealQuote, type DealSide, type DealView, type Interview,
 } from '../../jobs'
 import { googleMapsLink } from '../../maps'
@@ -29,6 +29,7 @@ import { RECALL_MS, quoteText } from '../../im/press'
 import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu from '../im/MsgMenu.vue'
 import { useSeen } from '../../im/seen'
+import { later, useReactsNew } from '../../im/reactsNew'
 import { receiptLine } from '../../im/receipt'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
@@ -103,6 +104,14 @@ const scroll = useChatScroll(list)
 // what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
 const seenCtl = useSeen(list, to => { void readDeal(props.at, to).catch(() => null).then(touched) })
 function markRead() { seenCtl.check() }
+// the other side's reactions to my messages not seen yet: the "❤" button (docs/READ_RECEIPT_DESIGN.md §9)
+const newIn = (m: DealMessage) => m.mine && !!m.reacts?.some(r => r.n && r.w !== me.value)
+const newReacts = computed(() => props.deal.messages.filter(newIn).length)
+const tellSeen = later(keys => dealReactsSeen(props.at, keys.map(Number)))
+const rx = useReactsNew(list, keys => {
+  for (const m of props.deal.messages) if (keys.includes(String(m.id))) m.reacts = m.reacts?.map(r => ({ ...r, n: false }))
+  tellSeen(keys)
+})
 // "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
 const theyType = typingOf(() => props.typingKey)
 const ping = pinger(() => typingAt(props.at.base)())
@@ -274,6 +283,7 @@ function key(e: KeyboardEvent) {
         <!-- words, and the phone number -->
         <template v-else>
         <div class="row" :class="{ mine: m.mine, cont: !lay.head[i] }" data-testid="deal-msg" :data-mine="m.mine" :data-mid="m.id" :data-seq="m.id"
+          :data-react-new="newIn(m) ? m.id : null"
           @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
           @touchend="press.end($event)" @touchcancel="press.end()">
           <div class="bub" :class="{ gone: m.removed, tail: lay.tail[i] }">
@@ -300,7 +310,7 @@ function key(e: KeyboardEvent) {
       </template>
     </div>
     <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
-    <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" @down="scroll.toBottom(true)" />
+    <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" :reacts="newReacts" @down="scroll.toBottom(true)" @react="rx.go()" />
     </div>
     <div v-if="deal.blocked" class="banner info small">{{ t('dl.blocked') }}</div>
     <div v-else-if="deal.blocked_me" class="banner info small">{{ t('dl.blocked_me') }}</div>
