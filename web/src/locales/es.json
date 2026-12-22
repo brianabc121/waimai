@@ -1796,6 +1796,7 @@
  "sf.saved": "{amt} de descuento",
  "sf.basket_empty": "Esta cesta está vacía",
  "sf.rating_title": "Valoración",
+ "sf.rating_recent": "De {n} reseñas, últimos {m} meses",
  "sf.taste": "Sabor",
  "sf.packaging": "Empaquetado",
  "sf.delivery_score": "Entrega",

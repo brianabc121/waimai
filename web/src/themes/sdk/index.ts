@@ -20,7 +20,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.1.2'
+export const SDK_VERSION = '1.1.3'
 
 // ---- reading the store ----
 
@@ -44,7 +44,8 @@ export function storeInfo(sh: ShellApi): StoreInfo {
     services: { delivery: b.delivery_enabled, pickup: b.pickup_enabled, dineIn: modes.includes('dine_in') },
     canSchedule: s.slots.length > 0,
     minOrder: b.min_order_amount,
-    rating: s.rating.count ? { average: s.rating.average, count: s.rating.count } : null,
+    // the score under the platform's rules, a new store's default too (docs/RATING_DESIGN.md)
+    rating: s.rating.average ? { average: s.rating.average, count: s.rating.count } : null,
     sales: s.sales,
     businessType: b.business_type ?? '',
     sells: { goods, services, parcels, parcelsOnly: parcels && !goods && !services, servicesFirst: SERVICE_TYPES.includes(b.business_type ?? '') },

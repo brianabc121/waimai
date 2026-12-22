@@ -268,8 +268,8 @@ func (p *page) factsOf(sf *Storefront, row factsRow, pay *PayOptions, kinds []st
 	}
 
 	// what customers say, and when the page last changed
-	if sf.Rating.Count >= 5 {
-		parts = append(parts, p.t("sys.geo.gl.rating", "score", fmt.Sprintf("%.1f", sf.Rating.Average), "n", fmt.Sprint(sf.Rating.Count)))
+	if sf.Rating.forSEO() {
+		parts = append(parts, p.t("sys.geo.gl.rating", "score", fmt.Sprintf("%.1f", sf.Rating.Average), "n", fmt.Sprint(sf.Rating.Recent)))
 	}
 	f.updatedAt = row.changed
 	if f.updatedAt == nil {

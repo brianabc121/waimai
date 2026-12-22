@@ -1796,6 +1796,7 @@
  "sf.saved": "ลด {amt}",
  "sf.basket_empty": "ตะกร้านี้ว่างเปล่า",
  "sf.rating_title": "คะแนน",
+ "sf.rating_recent": "จาก {n} รีวิวใน {m} เดือนล่าสุด",
  "sf.taste": "รสชาติ",
  "sf.packaging": "บรรจุภัณฑ์",
  "sf.delivery_score": "การจัดส่ง",

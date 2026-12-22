@@ -22,7 +22,7 @@ func TestGlancePieces(t *testing.T) {
 			SchedulingEnabled: true},
 		Categories: []Category{{Name: "面", Items: []Item{item("红烧牛肉面", 28000, 40), item("卤肉饭", 18000, 30),
 			item("珍珠奶茶", 12000, 25), item("餐具", 0, 99), item("小菜", 15000, 0), item("烤鸭", 48000, 2)}}},
-		Rating: ReviewSummary{Average: 4.66, Count: 132},
+		Rating: ReviewSummary{Average: 4.66, Count: 200, Recent: 132},
 	}
 	row := factsRow{staffLangs: []string{"zh", "en"}, features: []string{"halal", "private_room", "parking", "wifi"},
 		chat: true, queue: true, changed: &at}

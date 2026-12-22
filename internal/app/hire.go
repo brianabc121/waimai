@@ -1119,13 +1119,15 @@ func (a *App) deleteJob(ctx context.Context, p Poster, jobID int64) error {
 // JobStore is the store of a job as an applicant sees it (§7.3): the
 // certified store card.
 type JobStore struct {
-	Brand   PostFace `json:"brand"`
-	Name    string   `json:"name"`
-	Rating  float64  `json:"rating,omitempty"`
-	Reviews int      `json:"reviews"`
-	Days    int      `json:"days"`   // on the platform
-	Orders  int      `json:"orders"` // finished
-	New     bool     `json:"new"`
+	Brand PostFace `json:"brand"`
+	Name  string   `json:"name"`
+	// Rating is the store's score (rating.go), none for one that only
+	// hires; Reviews are the recent ones it is of
+	Rating  float64 `json:"rating,omitempty"`
+	Reviews int     `json:"reviews"`
+	Days    int     `json:"days"`   // on the platform
+	Orders  int     `json:"orders"` // finished
+	New     bool    `json:"new"`
 	// HireOnly: a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §5.3):
 	// "商家 · 只招人 · 开店 2 个月 · 招过 4 次人", never "认证门店"; Days
 	// are since it signed up, Hires the people it hired here, Industry its own
@@ -1268,12 +1270,19 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 	if err != nil {
 		return err
 	}
+	// the store's score under the platform's rules (rating.go): the
+	// reviews of the last months
+	rules, err := readRatingRules(ctx, a.DB)
+	if err != nil {
+		return err
+	}
 	type rating struct {
 		n int
 		r float64
 	}
 	ratings := map[int64]rating{}
-	rows, err := a.DB.Query(ctx, `SELECT brand_id, count(*), coalesce(round(avg(rating), 1), 0)::float8 FROM reviews WHERE brand_id = ANY($1) GROUP BY brand_id`, brandIDs)
+	rows, err := a.DB.Query(ctx, `SELECT brand_id, count(*), coalesce(round(avg(rating), 1), 0)::float8 FROM reviews
+		WHERE brand_id = ANY($1) AND created_at >= $2 GROUP BY brand_id`, brandIDs, rules.since(time.Now()))
 	if err != nil {
 		return err
 	}
@@ -1332,10 +1341,13 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 			continue
 		}
 		c.Store.Brand = faces[c.brandID]
-		if r := ratings[c.brandID]; r.n >= mallMinReviews {
-			c.Store.Rating, c.Store.Reviews = r.r, r.n
-		}
 		s := stores[c.branchID]
+		// one that only hires sells nothing and has no score (§5.3)
+		if !s.hireOnly {
+			r := ratings[c.brandID]
+			c.Store.Rating, _ = rules.score(r.r, r.n)
+			c.Store.Reviews = r.n
+		}
 		c.Store.Days = int(time.Since(s.since).Hours() / 24)
 		c.Store.Orders = s.orders
 		c.Store.Hires, c.Store.Slug = s.hires, s.slug

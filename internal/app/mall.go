@@ -23,10 +23,8 @@ const (
 	mallNearM = 50000
 	// mallReachDeg is a first cut around the customer, a little more than
 	// mallNearM (which is more than maxZoneReachM).
-	mallReachDeg = 0.46
-	// mallMinReviews is how many reviews a store needs before its rating is shown.
-	mallMinReviews = 5
-	mallMaxStores  = 200
+	mallReachDeg  = 0.46
+	mallMaxStores = 200
 )
 
 // MallCategory is a kind of store customers browse by.
@@ -96,9 +94,11 @@ type MallStore struct {
 	Currency   string   `json:"currency"`
 	City       string   `json:"city"`
 	District   string   `json:"district"`
-	// Rating is nil until the store has a handful of reviews.
-	Rating       *float64 `json:"rating"`
-	MonthlySales int      `json:"monthly_sales"`
+	// Rating is the store's score under the platform's rules (rating.go):
+	// RatingDefault says it is the default one, too few recent reviews.
+	Rating        *float64 `json:"rating"`
+	RatingDefault bool     `json:"rating_default"`
+	MonthlySales  int      `json:"monthly_sales"`
 	// Status is open, closed (outside opening hours) or paused.
 	Status string `json:"status"`
 	// OpensAt is when a closed store opens next ("10:00"), tomorrow or today.
@@ -132,7 +132,8 @@ type MallStore struct {
 	branch   *Branch
 	brand    *Brand
 	lastUsed *time.Time
-	// reviews is how many the card's rating is of (the city lists, citylists.go)
+	// reviews is how many recent reviews the card's rating is of, 0 for the
+	// default score (the city lists, citylists.go; the sort by rating)
 	reviews int
 }
 
@@ -247,14 +248,19 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 		reviews, sales int
 		rating         float64
 	}
+	rules, err := readRatingRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
 	cards := map[int64][]brandCard{}
+	// the reviews of the last months, as the rules count them
 	crows, err := a.DB.Query(ctx, `SELECT `+brandCols+`,
-			(SELECT count(*) FROM reviews r WHERE r.brand_id = brands.id),
-			coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = brands.id), 0)::float8,
+			(SELECT count(*) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2),
+			coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2), 0)::float8,
 			(SELECT count(*) FROM orders o WHERE o.brand_id = brands.id AND o.acceptance_status = 'accepted'
 				AND o.created_at > now() - interval '30 days')
 		FROM brands WHERE branch_id = ANY($1) AND status = 'active' AND delivery AND mall_visible
-		ORDER BY branch_id, is_main DESC, sort, id`, ids)
+		ORDER BY branch_id, is_main DESC, sort, id`, ids, rules.since(time.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -302,16 +308,17 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 			s := &MallStore{id: b.ID, branch: b, brand: c.brand, Slug: b.Slug, Name: b.Name, NameEn: b.NameEn, LogoURL: logo, CoverURL: cover,
 				Tagline: tagline, Categories: e.cats, Currency: b.Currency, City: b.City, District: b.District,
 				MonthlySales: c.sales, Scheduling: b.SchedulingEnabled, Pickup: b.PickupEnabled, New: e.isNew,
-				Promos: []MallPromo{}, Dishes: []MallDish{}, MinOrderFrom: b.MinOrderAmount, reviews: c.reviews}
+				Promos: []MallPromo{}, Dishes: []MallDish{}, MinOrderFrom: b.MinOrderAmount}
 			if s.Categories == nil {
 				s.Categories = []string{}
 			}
 			if c.brand.ChainBrandID != nil {
 				s.Store = store.Name
 			}
-			if c.reviews >= mallMinReviews {
-				r := c.rating
-				s.Rating = &r
+			r, def := rules.score(c.rating, c.reviews)
+			s.Rating, s.RatingDefault = &r, def
+			if !def {
+				s.reviews = c.reviews
 			}
 			switch {
 			case !b.takesOrders():
@@ -647,6 +654,11 @@ func mallSorted(list []*MallStore, by string) []*MallStore {
 			}
 			if rx != ry {
 				return rx > ry
+			}
+			// the same score: the one more customers gave first, a
+			// default score last (rating.go)
+			if x.reviews != y.reviews {
+				return x.reviews > y.reviews
 			}
 		case "fee":
 			if x.Delivery != nil && y.Delivery != nil && x.Delivery.Fee != y.Delivery.Fee {

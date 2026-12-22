@@ -3,6 +3,7 @@ import './strings'
 import './pasteAdmin'
 import './i18nStrings'
 import './newStoreStrings'
+import './ratingStrings'
 import './cardSendStrings'
 import './stickerAdminStrings'
 import './trainingAdminStrings'
@@ -83,6 +84,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/addresses" data-testid="nav-addresses">{{ t('ad.addresses') }}</router-link>
       <router-link to="/admin/delivery-addresses" data-testid="nav-delivery-addresses">{{ t('ad.delivery') }}</router-link>
       <router-link to="/admin/mall">{{ t('ad.mall') }}</router-link>
+      <router-link to="/admin/ratings" data-testid="nav-ratings">{{ t('ad.rt.nav') }}</router-link>
       <router-link to="/admin/coupons" data-testid="nav-coupons">{{ t('ad.coupons') }}</router-link>
       <router-link to="/admin/bills" data-testid="nav-bills">{{ t('bl.nav') }}</router-link>
       <router-link to="/admin/domains" data-testid="nav-domains">{{ t('ad.dom.nav') }}</router-link>

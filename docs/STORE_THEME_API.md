@@ -201,7 +201,7 @@ interface StoreInfo {
   services: { delivery: boolean; pickup: boolean; dineIn: boolean }
   canSchedule: boolean         // 能预订以后的时间
   minOrder: number             // 起送价（某个配送区可能更高，购物车会说）
-  rating: { average: number; count: number } | null    // null：还没有评价
+  rating: { average: number; count: number } | null    // 店铺分（平台的评分规则，新店和评价不够的店是默认分 5.0）和全部评价条数（可能是 0）；null：没有分
   sales: number                // 卖出过多少单
   businessType: string         // quick 快餐、full 正餐、tea 茶饮、bakery 烘焙、mart 超市、hair 理发……
   sells: { goods: boolean; services: boolean; parcels: boolean; parcelsOnly: boolean; servicesFirst: boolean }
@@ -259,7 +259,7 @@ interface Tokens { bg?: string; surface?: string; ink?: string; muted?: string; 
 }
 ```
 
-`hours` 两个一样是全天营业；`rating` 是 `null` 表示还没有评价。
+`hours` 两个一样是全天营业；`rating.average` 是平台评分规则算出的店铺分（[RATING_DESIGN.md](RATING_DESIGN.md)：最近几个月的评价够了按平均分，不够——包括新店——是平台设的默认分），`rating.count` 是全部评价条数，0 的时候不要写“0 条评价”。
 
 ## 6. 主题包
 
@@ -507,6 +507,7 @@ web/src/themes/<key>/
 - SDK 1.1（第四批下）：`Deal` 加了 `daily`（活动每天的时段，夜宵模板的“今晚特价”倒计时用）；桌台的 `<HmCartBar place="side">` 是一直开着的“本次下单”卡片（平板点单模板用；1.0 时桌台不认 `place`）。
 - SDK 1.1.1（修问题，代码审查 21f1e0c 第 1 批）：`useDeals().limit(item)` 在桌边（扫码、平板）给的是堂食的限购（原来总是外卖和自取的，桌台账单真正用的那条从不显示）；`ThemeItem.price` 的说明改对了：是商品自己的价，选项的加价另算（原来写“有规格时是最低价”）。夜宵模板跟着出 1.0.1：“今晚特价”的倒计时只在活动正在进行时走，最多数到活动结束。
 - SDK 1.1.2（修问题，代码审查 21f1e0c 第 2 批）：`useStoredOffer().best` 只在有送钱的档位时才给（原来档位只送券，或者送钱的档位这位顾客已经充过时，给的是送 0 的那一档，储值条写成“充 ₱500 送 ₱0”）；这时是 `null`，模板照旧写活动名。
+- SDK 1.1.3（商家评分规则，[RATING_DESIGN.md](RATING_DESIGN.md)）：`store.rating.average` 改成平台评分规则算出的店铺分——最近几个月（平台设，默认 2 个月）的评价够了是它们的平均分，不够（包括还没有评价的新店）是平台设的默认分（默认 5.0），所以新店也有分，`rating` 不再因为没有评价而是 `null`；`count` 还是全部评价条数，可能是 0。经典、大图橱窗、品牌故事三套模板跟着出 1.0.1：没有评价时不写“(0)”“0 条评价”。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块（店主可能存过）是主版本。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

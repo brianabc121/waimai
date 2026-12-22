@@ -1796,6 +1796,7 @@
  "sf.saved": "{amt} de remise",
  "sf.basket_empty": "Ce panier est vide",
  "sf.rating_title": "Note",
+ "sf.rating_recent": "Sur {n} avis, {m} derniers mois",
  "sf.taste": "Goût",
  "sf.packaging": "Emballage",
  "sf.delivery_score": "Livraison",

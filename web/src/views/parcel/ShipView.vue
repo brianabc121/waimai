@@ -119,7 +119,7 @@ const filterCount = computed(() => FILTERS.filter(f => on.value[f]).length)
         <img v-if="o.logo" :src="o.logo" alt="" class="logo" loading="lazy" />
         <span v-else class="logo letter">{{ letter(o.store) }}</span>
         <div class="grow">
-          <div class="nm"><b>{{ o.store }}</b><span v-if="o.reviews" class="gold">★{{ o.rating.toFixed(1) }}</span>
+          <div class="nm"><b>{{ o.store }}</b><span v-if="o.rating" class="gold">★{{ o.rating.toFixed(1) }}</span>
             <span v-if="o.checked" class="tg ok">✓ {{ t('jy.h.checked_short') }}</span><span v-if="o.new" class="tg">{{ t('jy.sh.new_store') }}</span></div>
           <div class="small muted"><template v-if="o.point">{{ t('jy.sh.pickup_at', { name: o.point.name }) }}<template v-if="o.point.distance_m != null"> {{ distText(o.point.distance_m) }}</template> · </template>{{ t('jy.h.shipped', { n: o.shipped_90 }) }}</div>
         </div>

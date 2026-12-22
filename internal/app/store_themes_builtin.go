@@ -9,7 +9,7 @@ package app
 // galleryTheme: the cover across the top, categories that stay in reach
 // and the goods as big pictures (web/src/themes/gallery).
 var galleryTheme = ThemeDef{
-	Key: "gallery", Version: "1.0.0", Name: "大图橱窗", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Key: "gallery", Version: "1.0.1", Name: "大图橱窗", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"tea", "bakery"}, Needs: ThemeNeeds{ItemPhotos: 6}, Fonts: []string{"system", "rounded"},
 	Presets: []ThemePreset{
 		{Key: "milk", Tokens: themeTokens("#fbf7f1", "#ffffff", "#2a211c", "#6b5e54", "#eee4d8", "#b4532a", "#9c4a12", 16, "rounded")},
@@ -52,7 +52,7 @@ var quickTheme = ThemeDef{
 // storyTheme: the brand before the order, a restaurant's own website on a
 // computer (web/src/themes/story).
 var storyTheme = ThemeDef{
-	Key: "story", Version: "1.0.0", Name: "品牌故事", Channels: []string{"delivery"}, Kinds: []string{"goods"},
+	Key: "story", Version: "1.0.1", Name: "品牌故事", Channels: []string{"delivery"}, Kinds: []string{"goods"},
 	Fit: []string{"full", "tea"}, Needs: ThemeNeeds{Media: 1, Intro: true}, Fonts: []string{"serif", "system"},
 	Presets: []ThemePreset{
 		{Key: "forest", Tokens: storyTokens("#f5efe4", "#fffaf2", "#1f2a24", "#5b6359", "#e6dccb", "#1f4d3a", "#fff8ea", "#86561a", 6)},
