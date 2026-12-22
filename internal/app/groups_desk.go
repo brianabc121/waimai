@@ -53,6 +53,11 @@ type GroupDeskItem struct {
 	// Posts: the store's own posts it may still get today
 	// (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 	Posts GroupPostRoom `json:"posts"`
+	// Marked: someone at the store marked it unread; Waiting: its last
+	// question to the store was seen and not answered (已读未回,
+	// docs/READ_RECEIPT_DESIGN.md §6.2, §6.3, §7)
+	Marked  *ReadMark `json:"marked,omitempty"`
+	Waiting *DeskSeen `json:"waiting,omitempty"`
 }
 
 // GroupDesk is the store's group page.
@@ -99,7 +104,8 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 				AND m.status IN ('published', 'folded')),
 			(SELECT count(*) FROM moderation_cases c WHERE c.status = 'open' AND 'report' = ANY(c.sources) AND (c.target_kind = 'group' AND c.target_id = g.id
 				OR c.target_kind = 'gmsg' AND c.target_id IN (SELECT id FROM chat_group_messages WHERE group_id = g.id))),
-			coalesce((SELECT code FROM group_codes WHERE group_id = g.id), ''), g.news_on
+			coalesce((SELECT code FROM group_codes WHERE group_id = g.id), ''), g.news_on,
+			g.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = g.store_marked_by)
 		`+groupFrom+` WHERE g.branch_id=$1 ORDER BY g.status = 'dissolved', g.brand_id, g.is_default DESC, g.id`, branchID)
 	if err != nil {
 		return nil, err
@@ -111,10 +117,11 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		var g chatGroup
 		var nc, wc []byte
 		var it GroupDeskItem
+		var mark markRow
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
 			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.StoreReadSeq, &g.CreatedAt,
-			&g.Country, &g.Timezone, &it.Unread, &it.Ats, &it.Reports, &it.Code, &it.NewsOn); err != nil {
+			&g.Country, &g.Timezone, &it.Unread, &it.Ats, &it.Reports, &it.Code, &it.NewsOn, &mark.at, &mark.by); err != nil {
 			return nil, err
 		}
 		if !u.MayUseBrand(branchID, g.BrandID) {
@@ -128,6 +135,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		it.LastKind, it.LastText, it.LastAt = g.LastKind, a.lastWords(ctx, "chat_groups", g.ID, g.LastText, g.lastSealed), g.LastAt
 		it.PlatformStaffOnly, it.PausedNote, it.DissolvedNote, it.CreatedAt = g.PlatformStaffOnly, g.PausedNote, g.DissolvedNote, g.CreatedAt
 		it.StaffOnlyNote = g.StaffOnlyNote
+		it.Marked = mark.mark()
 		if g.offersPaused() {
 			it.OffersPaused = g.OffersPausedUntil
 		}
@@ -144,8 +152,23 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		return nil, err
 	}
 	rows.Close()
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	var actives []int64
+	for _, g := range live {
+		if g.active() {
+			actives = append(actives, g.ID)
+		}
+	}
+	waiting, err := a.groupWaiting(ctx, b, actives)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	for i, g := range live {
+		out.Groups[i].Waiting = waiting[g.ID]
 		if g.active() {
 			if out.Groups[i].Offers, err = a.offerRoom(ctx, a.DB, g, rules, now); err != nil {
 				return nil, err
@@ -594,26 +617,14 @@ func (a *App) StoreGroupMessages(ctx context.Context, branchID int64, u *User, i
 	if err := a.dressGroupMsgs(ctx, g, groupReader{BranchID: branchID, Lang: lang}, ms); err != nil {
 		return nil, false, err
 	}
+	if err := a.dressStoreReads(ctx, id, ms); err != nil {
+		return nil, false, err
+	}
 	out := make([]GroupMsg, len(ms))
 	for i, m := range ms {
 		out[i] = *m
 	}
 	return out, more, nil
-}
-
-// StoreGroupRead notes what the store's desk has seen. One kept to some
-// brands marks only their groups (review 58fcf7d L3).
-func (a *App) StoreGroupRead(ctx context.Context, branchID int64, u *User, id, seq int64) error {
-	g, err := storeGroup(ctx, a.DB, branchID, id, false)
-	if err != nil {
-		return err
-	}
-	if err := groupMayUse(u, branchID, g.BrandID); err != nil {
-		return err
-	}
-	_, err = a.DB.Exec(ctx, `UPDATE chat_groups SET store_read_seq = greatest(store_read_seq, least($3, last_seq)) WHERE id=$1 AND branch_id=$2`,
-		id, branchID, seq)
-	return err
 }
 
 // StoreGroupDelete takes a message away for everyone (§9.4).
@@ -987,9 +998,10 @@ type GroupBadge struct {
 func (a *App) StoreGroupBadge(ctx context.Context, branchID int64, u *User) (*GroupBadge, error) {
 	var b GroupBadge
 	brands := u.BrandsOf(branchID)
+	// a group marked unread counts one, when nothing in it is (§6.3)
 	err := a.DB.QueryRow(ctx, `SELECT
-			coalesce(sum((SELECT count(*) FROM chat_group_messages m WHERE m.group_id = g.id AND m.seq > g.store_read_seq AND m.author = 'customer'
-				AND m.status IN ('published', 'folded'))), 0),
+			coalesce(sum(greatest((SELECT count(*) FROM chat_group_messages m WHERE m.group_id = g.id AND m.seq > g.store_read_seq AND m.author = 'customer'
+				AND m.status IN ('published', 'folded')), CASE WHEN g.store_marked_at IS NOT NULL THEN 1 ELSE 0 END)), 0),
 			coalesce(sum((SELECT count(*) FROM chat_group_messages m WHERE m.group_id = g.id AND m.seq > g.store_read_seq AND m.at_store
 				AND m.status IN ('published', 'folded'))), 0)
 		FROM chat_groups g WHERE g.branch_id=$1 AND g.status='active' AND ($2::bigint[] IS NULL OR g.brand_id = ANY($2))`, branchID, brands).

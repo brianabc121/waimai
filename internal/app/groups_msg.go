@@ -82,6 +82,12 @@ type GroupMsg struct {
 	Post int64 `json:"post,omitempty"`
 	// Picked: the store keeps it on the group's home (精华, docs/PROFILE_MOMENTS_DESIGN.md §7.5)
 	Picked bool `json:"picked,omitempty"`
+	// the store's desk alone (docs/READ_RECEIPT_DESIGN.md §7): Views, of the
+	// store's message, how many members read it; ReadAt and ReadBy, of a
+	// customer's, when it was first seen at the store and by whom (§6.1)
+	Views  *GroupViews `json:"views,omitempty"`
+	ReadAt *time.Time  `json:"read_at,omitempty"`
+	ReadBy string      `json:"read_by,omitempty"`
 
 	customerID, userID, replyID, perkID int64
 	mentionIDs                          []int64
@@ -481,6 +487,9 @@ type GroupView struct {
 	// HomeNew: the group's home has 动态 the member has not seen, a dot on
 	// the group's picture (docs/PROFILE_MOMENTS_DESIGN.md §7.9)
 	HomeNew bool `json:"home_new,omitempty"`
+	// StoreRead: the store's desk saw up to this message: the member's own
+	// up to it are ✓✓ "店员看过" (docs/READ_RECEIPT_DESIGN.md §7)
+	StoreRead int64 `json:"store_read"`
 }
 
 // GroupNews is what a member's page fetches on each hint (§17.6): the new
@@ -493,6 +502,8 @@ type GroupNews struct {
 	State    string     `json:"state"`
 	Changed  []GroupMsg `json:"changed,omitempty"`
 	Now      int64      `json:"now"`
+	// StoreRead: as GroupView's
+	StoreRead int64 `json:"store_read"`
 }
 
 // groupState is the stamp of a group's settings and a member's place in it;
@@ -546,6 +557,7 @@ func (a *App) GroupNews(ctx context.Context, customerID, groupID, after int64, l
 	if err != nil {
 		return nil, err
 	}
+	out.StoreRead = g.StoreReadSeq
 	rules, err := a.groupRules(ctx)
 	if err != nil {
 		return nil, err
@@ -624,7 +636,7 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 		return nil, err
 	}
 	out := &GroupView{Group: faces[0], Messages: []GroupMsg{}, Gone: []int64{}, Hidden: []GroupWho{}, HistoryDays: rules.HistoryDays,
-		Slug: faces[0].Brand.Slug}
+		Slug: faces[0].Brand.Slug, StoreRead: g.StoreReadSeq}
 	if out.State, err = groupState(ctx, a.DB, groupID, customerID); err != nil {
 		return nil, err
 	}
@@ -1328,7 +1340,12 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET store_read_seq = greatest(store_read_seq, $2) WHERE id=$1`, groupID, seq); err != nil {
+		// who writes read what came before (READ_RECEIPT_DESIGN §12.1): the
+		// message's hint tells the members' pages, their ✓✓ with it
+		if _, _, _, err := groupStoreRead(ctx, tx, groupID, seq, u.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET store_marked_at=NULL, store_marked_by=NULL WHERE id=$1 AND store_marked_at IS NOT NULL`, groupID); err != nil {
 			return err
 		}
 		if in.Kind == "image" {

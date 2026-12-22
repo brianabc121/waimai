@@ -3,7 +3,7 @@
 // through this system's own API and stream, not OpenIM (§17.1).
 import { ApiError, del, get, patch, post, put, upload } from './api'
 import type { CardRef, CardView } from './cards'
-import type { MsgReact } from './chat'
+import type { DeskSeen, MsgReact, ReadMark } from './chat'
 import './groupHome' // its words: a group's own posts (gh.*)
 import { extend, intlTag, t } from './i18n'
 import './im/msgs' // "已撤回"
@@ -32,7 +32,12 @@ export interface GroupMsg {
   recalled?: boolean; reacts?: MsgReact[]
   // the store keeps it on the group's home (精华, docs/PROFILE_MOMENTS_DESIGN.md §7.5)
   picked?: boolean
+  // the store's desk alone (docs/READ_RECEIPT_DESIGN.md §7): of the store's message how many members read it;
+  // of a customer's, when someone at the store first saw it and who (§6.1)
+  views?: GroupViews; read_at?: string; read_by?: string
 }
+// of the members in the group when the store's message went out who are still in it, how many read it
+export interface GroupViews { read: number; of: number }
 export interface GroupMe {
   member: boolean; can_send: boolean; why?: string; until?: string; slow_secs: number; wait_secs: number
   gate?: string[]; nickname: string; notify: boolean; joined_at?: string; left_how?: string; read_seq: number
@@ -48,9 +53,10 @@ export interface GroupView {
   // the messages the page has that were recalled or reacted to since it last read, and when this was read
   changed?: GroupMsg[]; now?: number
   home_new?: boolean // the group's home has 动态 the member has not seen: a dot on its picture (PROFILE_MOMENTS_DESIGN §7.9)
+  store_read: number // the store's desk saw up to this message: the member's own are ✓✓ "店员看过" (READ_RECEIPT_DESIGN §7)
 }
 // what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
-export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string; changed?: GroupMsg[]; now?: number }
+export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string; changed?: GroupMsg[]; now?: number; store_read: number }
 export interface GroupJoinInfo {
   code: string; group?: GroupFace; full: boolean; signed_in: boolean; mine?: GroupFace; banned: boolean; closed: boolean; store: string; slug: string
   gift?: GiftOffer // the joining gift this customer would get
@@ -144,6 +150,8 @@ export interface GroupDeskItem {
   news_on?: boolean // members may pass the news on to it (docs/NEWS_DESIGN.md §5.5)
   offers?: OfferRoom // the offers it may still get today (§11.1)
   posts?: { left: number; pings: number } // the store's own posts it may still get today (PROFILE_MOMENTS_DESIGN §7.4)
+  marked?: ReadMark // someone at the store marked it unread (READ_RECEIPT_DESIGN §6.3)
+  waiting?: DeskSeen // its last question to the store was seen and not answered: 已读未回 (§6.2, §7)
 }
 // OfferRoom: why none now: paused (by the platform), auto_paused (the brake), quiet (night hours) or day_limit
 export interface OfferRoom { day: number; sent: number; left: number; why?: string; until?: string; note?: string }
@@ -180,6 +188,12 @@ export const deskMessages = (bid: number, id: number, q: { after?: number; befor
 export const deskSend = (bid: number, id: number, s: GroupSend) => post<GroupMsg>(`${S(bid)}/groups/${id}/messages`, s)
 export const deskImagePath = (bid: number, id: number) => `${S(bid)}/groups/${id}/images`
 export const deskRead = (bid: number, id: number, seq: number) => post(`${S(bid)}/groups/${id}/read`, { seq })
+// 已读未读 (docs/READ_RECEIPT_DESIGN.md §7): the counts under the store's messages again, 不用回, 标为未读, 全部标为已读
+export const deskViews = (bid: number, id: number, seqs: number[]) =>
+  get<{ views: Record<string, GroupViews> }>(`${S(bid)}/groups/${id}/views?seqs=${seqs.join(',')}`)
+export const deskSkip = (bid: number, id: number) => put(`${S(bid)}/groups/${id}/skip`, {})
+export const deskMark = (bid: number, id: number, unread: boolean) => put(`${S(bid)}/groups/${id}/mark`, { unread })
+export const deskReadAll = (bid: number) => post<{ read: number }>(`${S(bid)}/groups/read-all`)
 export const deskDelete = (bid: number, id: number, msg: number) => post(`${S(bid)}/groups/${id}/messages/${msg}/delete`)
 export const deskReport = (bid: number, id: number, msg: number, reason: string, note: string) =>
   post(`${S(bid)}/groups/${id}/messages/${msg}/report`, { reason, note })

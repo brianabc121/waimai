@@ -18577,5 +18577,13 @@
  "rcp.peer_unseen":"Aún sin leer: lo que envió {who} a las {t}",
  "rcp.peer_unseen_anon":"Aún sin leer: lo enviado a las {t}",
  "rcp.peer_none":"Aún no ha leído sus mensajes",
- "rcp.kind_other":"[Mensaje]"
+ "rcp.kind_other":"[Mensaje]",
+ "rcp.g_seen":"Visto por la tienda",
+ "rcp.g_unseen":"Enviado {t} · la tienda aún no lo ha visto",
+ "rcp.g_private":"No se muestra quién del grupo lo leyó",
+ "rcp.views":"{n}/{of} leído",
+ "rcp.views_hint":"De los {of} miembros que había en el grupo al enviarlo, {n} lo han leído. No cuentan quienes entraron después ni quienes salieron. Los clientes no ven este número.",
+ "rcp.waiting_hint_g":"Alguien aquí vio una mención @tienda o una respuesta al personal y nadie contestó en 3 minutos (solo en horario de apertura)",
+ "rcp.read_all_q_group":"¿Marcar todos los grupos no leídos como leídos? Los clientes verán sus mensajes como vistos por la tienda.",
+ "rcp.read_all_n_group":"{n} grupos marcados como leídos"
 }

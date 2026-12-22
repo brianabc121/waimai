@@ -162,7 +162,7 @@ func (a *App) pingPostGroups(ctx context.Context, tx pgx.Tx, postID int64) error
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET store_read_seq = greatest(store_read_seq, $2) WHERE id=$1`, gid, seq); err != nil {
+		if err := groupStaffPut(ctx, tx, gid, seq); err != nil {
 			return err
 		}
 		if err := queueNotify(ctx, tx, gid, seq, 0, rules.NotifyGapMinutes); err != nil {

@@ -17,6 +17,7 @@ import PerkCard from './PerkCard.vue'
 import MsgMeta from '../im/MsgMeta.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
+import '../../im/receipt' // the words of reading (rcp.*)
 
 const props = defineProps<{
   m: GroupMsg
@@ -30,6 +31,7 @@ const props = defineProps<{
   perkBusy?: boolean // its perk is being claimed or voted
   cont?: boolean // goes on from the sender's message before: no name, no picture (docs/IM_UX_DESIGN.md §6.3)
   reedit?: boolean // recalled here: its words can come back to the box (§6.9)
+  seen?: boolean // the reader's own, seen at the store: ✓✓ (docs/READ_RECEIPT_DESIGN.md §7)
 }>()
 // perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
@@ -90,7 +92,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
         <button v-if="m.kind === 'image' && m.image" type="button" class="gm-img" data-testid="gm-image" :aria-label="t('grp.kind_image')" @click.stop="m.image.startsWith('blob:') ? emit('pick') : emit('view')">
           <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button>
         <span v-else class="gm-text"><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b>{{ m.body }}</span>
-        <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image'" :at="m.sent_at" :tick="state === 'failed' ? 'failed' : state === 'sending' ? 'sending' : ''" />
+        <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image'" :at="m.sent_at"
+          :tick="state === 'failed' ? 'failed' : state === 'sending' ? 'sending' : m.mine && m.status === 'published' ? (seen ? 'read' : 'sent') : ''" />
       </div>
       <small v-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
       <small v-else-if="m.status === 'folded'" class="gm-note" data-testid="gm-folded">{{ t('grp.folded') }}</small>
@@ -101,6 +104,11 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       <!-- how many reacted with each emoji (§6.8): a customer taps one to react the same -->
       <MsgReacts v-if="m.reacts?.length" class="gm-reacts" :class="{ ro: viewer !== 'customer' }" :reacts="m.reacts" :mine="right"
         @toggle="e => viewer === 'customer' && emit('react', e)" />
+      <!-- at the desk, how many of the members read the store's message; never who (§7, Q9) -->
+      <small v-if="viewer === 'store' && m.views?.of" class="gm-views" data-testid="gm-views" :data-read="m.views.read" :data-of="m.views.of"
+        :title="t('rcp.views_hint', { n: m.views.read, of: m.views.of })">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+        {{ t('rcp.views', { n: m.views.read, of: m.views.of }) }}</small>
       <slot />
     </div>
   </div>
@@ -151,6 +159,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-note { font-size: 11.5px; color: #9a6700; } .gm-note.bad { color: #b42318; }
 .gm-reacts { margin: -8px 6px 0; max-width: 100%; }
 .gm-reacts.ro button { cursor: default; }
+.gm-views { display: inline-flex; align-items: center; gap: 4px; margin: 2px 6px 0; padding: 1px 8px; border-radius: 999px;
+  background: rgba(0, 0, 0, .05); color: #7a6a5c; font-size: 11.5px; cursor: help; font-variant-numeric: tabular-nums; }
 .gm-post { align-self: center; display: flex; align-items: center; gap: 10px; width: min(360px, 92%); border: 1px solid #f1d58a; background: #fffaf0; border-radius: 12px; padding: 8px 12px;
   font: inherit; text-align: start; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
 .gm-post:disabled { cursor: default; }

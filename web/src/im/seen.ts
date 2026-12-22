@@ -14,10 +14,22 @@ export interface SeenOpts {
   every?: number // the least time between two reports, in milliseconds
 }
 
+// a message still on its way carries a stand-in number near
+// Number.MAX_SAFE_INTEGER (it sorts last): it is nobody's to read
+const real = (n: number) => n > 0 && n < 2 ** 50
+
+// leaveUnread: the open conversation was just marked unread and is left.
+// What its page saw and has not told yet is not told, now nor as it closes,
+// or reading it would take the mark away at once (docs/READ_RECEIPT_DESIGN.md §6.3).
+// Pages opened after it (the same conversation opened again) report as usual.
+let quietFrom = 0
+export function leaveUnread() { quietFrom = Date.now() }
+const quiet = (born: number) => born <= quietFrom && Date.now() < quietFrom + 1500
+
 export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => void, opts: SeenOpts = {}) {
   const every = opts.every ?? 1000
   const shown = new Map<Element, number>() // the bubbles on screen enough, with their numbers
-  let reported = 0, last = 0, timer = 0, hover = false
+  let reported = 0, last = 0, timer = 0, hover = false, born = Date.now()
   let io: IntersectionObserver | null = null, mo: MutationObserver | null = null, cur: HTMLElement | null = null
 
   // in front, and on a computer the window in front or the mouse over it.
@@ -29,7 +41,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   function best(): number {
     if (!io) {
       let n = 0
-      cur?.querySelectorAll<HTMLElement>('[data-seq]').forEach(e => { n = Math.max(n, Number(e.dataset.seq) || 0) })
+      cur?.querySelectorAll<HTMLElement>('[data-seq]').forEach(e => { const v = Number(e.dataset.seq) || 0; if (real(v)) n = Math.max(n, v) })
       return n
     }
     let n = 0
@@ -38,7 +50,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   }
   function flush() {
     timer = 0
-    if (!attentive()) return
+    if (!attentive() || quiet(born)) return
     const n = best()
     if (n <= reported) return
     reported = n; last = Date.now()
@@ -66,7 +78,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
         const seq = Number((x.target as HTMLElement).dataset.seq) || 0
         const root = x.rootBounds?.height ?? 0
         const enough = x.isIntersecting && (x.intersectionRatio >= 0.5 || (root > 0 && x.intersectionRect.height >= root / 2))
-        if (enough && seq) shown.set(x.target, seq); else shown.delete(x.target)
+        if (enough && real(seq)) shown.set(x.target, seq); else shown.delete(x.target)
       }
       poke()
     }, { root: el, threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1] })
@@ -99,6 +111,8 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   })
   watch(box, () => start())
   onBeforeUnmount(() => {
+    // what was seen and waits for its turn goes now: the page is closing
+    if (timer) { clearTimeout(timer); flush() }
     stop(); clearTimeout(timer)
     document.removeEventListener('visibilitychange', back)
     window.removeEventListener('focus', back)
@@ -106,7 +120,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => vo
   })
   return {
     // reset: another conversation, nothing reported in it yet
-    reset() { reported = 0; clearTimeout(timer); timer = 0; start() },
+    reset() { reported = 0; born = Date.now(); clearTimeout(timer); timer = 0; start() },
     // check: look again now (a message came, the list was read)
     check: poke,
   }

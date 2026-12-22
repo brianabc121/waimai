@@ -123,6 +123,9 @@ await cust.waitForSelector(tid('gc-welcome'))
 expect((await cust.locator(tid('gc-notice')).innerText()).includes(`e2e${stamp}`), 'the notice under the bar')
 step(`the store page leads to the code's page; one tap and the customer is in group #${gid}, with the welcome and the notice`)
 
+// the desk leaves the group: what comes is not on its screen, so not read (docs/READ_RECEIPT_DESIGN.md §4)
+await owner.goto(BASE + '/merchant/groups')
+await owner.waitForSelector(tid('gd-empty'))
 // ---- speaking: the community gate the first time, then an @ of the store ----
 const said = `今天还有卤肉饭吗 e2e${stamp}`
 await cust.click(tid('gc-plus'))
@@ -147,6 +150,8 @@ step('the first words go through the community gate; the message @-ing the store
 // ---- the desk: "@me", a quote with an @, then a mute and back ----
 await owner.waitForSelector(`${tid('gd-row')}[data-id="${gid}"] ${tid('gd-row-ats')}`, { timeout: 40000 })
 await owner.waitForSelector(`${tid('nav-group-ats')}`, { timeout: 70000 })
+expect(await mineMsg.locator(`${tid('msg-meta')}[data-tick=sent]`).count() === 1, 'one ✓: the store has not seen it yet')
+await owner.click(`${tid('gd-row')}[data-id="${gid}"]`)
 const theirs = owner.locator(`${tid('gm')}:not([data-staff=true]):has-text("${said}")`)
 await theirs.waitFor({ timeout: 40000 })
 await theirs.locator('.gm-bub').click()
@@ -167,6 +172,34 @@ expect((await back.locator('.gm-at').innerText()).includes('群友小林'), 'the
 expect(await cust.locator(`${tid('gm')}[data-staff=true] ${tid('merchant-badge')}`).count() > 0, 'the staff speak with the merchant badge')
 expect(await cust.locator(`${tid('gm')}:not([data-staff=true]) ${tid('merchant-badge')}`).count() === 0, 'no customer has the merchant badge')
 step('the desk shows "@me", answers with a quote and an @; the customer sees it')
+
+// ---- read receipts (docs/READ_RECEIPT_DESIGN.md §7): the store saw the
+// question, ✓✓ and "店员已看过", never who; the desk sees who saw it, and how
+// many of the members read its answer (the customer is the only one) ----
+await mineMsg.locator(`${tid('msg-meta')}[data-tick=read]`).waitFor({ timeout: 40000 })
+await mineMsg.locator('.gm-bub').click({ button: 'right' })
+const receipt = await cust.locator(tid('msg-receipt')).innerText()
+expect(receipt.includes('店员已看过') && receipt.includes('群里谁看过不显示') && !/owner|看过 \d/.test(receipt), `the customer sees only that the store saw it: ${receipt}`)
+await cust.keyboard.press('Escape')
+await cust.waitForSelector(tid('msg-receipt'), { state: 'detached' })
+const seenLine = owner.locator(tid('gd-seen'))
+await seenLine.waitFor({ timeout: 40000 })
+expect(/看过/.test(await seenLine.innerText()), 'under the question: who at the store saw it, and when')
+// the customer looks at the answer: read once it is on screen and they are looking (§4)
+await cust.bringToFront()
+await cust.hover(tid('gc-list'))
+await ours.locator(`${tid('gm-views')}[data-of="1"][data-read="1"]`).waitFor({ timeout: 60000 })
+expect((await ours.locator(tid('gm-views')).innerText()).includes('1/1 已读'), 'the answer: 1/1 read')
+expect(await cust.locator(tid('gm-views')).count() === 0, 'the customer never sees the count')
+await shot(owner, 'grp-05c-desk-read')
+// 标为未读: the whole store sees a dot on the group; opening it takes it away
+await owner.click(tid('gd-more'))
+await owner.click(tid('gd-mark'))
+const markedRow = `${tid('gd-row')}[data-id="${gid}"]`
+await owner.waitForSelector(`${markedRow} ${tid('gd-row-marked')}`, { timeout: 20000 })
+await owner.click(markedRow)
+await owner.waitForSelector(`${markedRow}[data-marked]`, { state: 'detached', timeout: 20000 })
+step('read receipts: the customer\'s question is ✓✓ "店员已看过" (never who); the desk sees who saw it and "1/1 已读" under its answer; 标为未读 puts a dot on the group until it is opened')
 
 // ---- a reaction, counted, and a recall (docs/IM_UX_DESIGN.md §6.8, §6.9) ----
 await back.click({ button: 'right' })
