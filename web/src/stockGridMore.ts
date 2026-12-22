@@ -3,7 +3,8 @@
 // (F7), rows pasted from Excel, a new stock item from the grid (Alt+N), the
 // grid copied out as a table, a document not sent kept on this computer,
 // and what the row's stock item has on the way and its last prices.
-import { extend } from './i18n'
+import { ApiError } from './api'
+import { extend, t } from './i18n'
 import type { InvoiceLine } from './stockTools'
 
 // ---- a document not sent, kept on this computer (Q30) ----
@@ -31,6 +32,20 @@ export function clearDraft(kind: string, branch: number | string, ref: number | 
   try { localStorage.removeItem(draftKey(kind, branch, ref)) } catch { /* off */ }
 }
 
+// sentBefore: the server has another document under this form's key (409
+// STOCK_DOC_SENT): it went in once, its answer was lost, and what is on the
+// page now is not what was sent then. The words to say so, naming that
+// document; '' for any other error. The form then takes a new key, so the
+// next press sends what is on the page as a new document. The server used
+// to answer with the old document and the page said "已入库" of goods that
+// were in no book (review 21f1e0c F05a+F05b-3).
+export function sentBefore(e: unknown): string {
+  if (!(e instanceof ApiError) || e.code !== 'STOCK_DOC_SENT') return ''
+  const at = new Date(String(e.details?.at ?? ''))
+  const when = Number.isNaN(at.getTime()) ? '' : at.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return t('kc.gm.sent_before', { no: String(e.details?.no ?? ''), at: when })
+}
+
 // ---- what the server says of the row's stock item (GET …/stock/items/:id/buying) ----
 export interface BuyingPrice { doc_no: string; at: string; supplier: string; unit_name: string; unit_qty: number; price: number }
 export interface ItemBuying { on_way: number; prices: BuyingPrice[]; costs: boolean }
@@ -40,6 +55,8 @@ export type PasteMatch = InvoiceLine['match'] | 'hand'
 
 extend({
   'kc.gm.code': ['编号', 'Code'],
+  'kc.gm.sent_before': ['这张单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。现在页面上的内容和那张不一样，这次没有交。请先到单据里看一下 {no}；现在的内容确实是另一张的话，再点一次，就按新的一张交',
+    'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. What is on the page now is not what was sent then, so nothing was sent this time. Look at {no} among the documents first; if this really is another one, press again and it goes as a new document'],
   'kc.gm.code_ph': ['可不填，如 R001', 'Optional, like R001'],
   'kc.err.STOCK_CODE_TAKEN': ['编号 {code} 已经是“{name}”的', 'The code {code} is already on “{name}”'],
   'kc.op.e.item_code': ['编号最多 20 个字母或数字，不能有空格', 'A code is up to 20 letters or digits, without spaces'],

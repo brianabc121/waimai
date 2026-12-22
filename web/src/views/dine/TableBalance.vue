@@ -6,25 +6,35 @@
 // the first button; the customer agrees on their phone (a guest), with the
 // pay code on their phone, their standing OK (a number looked up that has
 // one) or a texted code (第三批 §4.7). known is the customer the panel asks about once before
-// checking out without the balance (Q9).
+// checking out without the balance (Q9). Whose balance has paid of the bill
+// comes from the server (payer), a guest or not: only theirs pays more (Q5).
+// The button's amount goes with the payment (expect): that is taken or
+// nothing (review 21f1e0c F02-3, F02-4, F02-5).
 import { computed, ref, watch } from 'vue'
 import { money, t } from '../../i18n'
 import { isPhoneCheck } from '../../phoneMsg'
 import { ApiError } from '../../api'
 import { storeCountry } from '../../session'
-import { balanceLine, deskBalance, tableGuests, type DeskBalance, type DeskGuest } from '../../deskCredit'
+import { balanceLine, balancePays, deskBalance, mayPay, tableGuests, type DeskBalance, type DeskGuest, type DeskPayer } from '../../deskCredit'
 import type { Order } from '../../types'
 import PhoneInput from '../PhoneInput.vue'
 
-export interface BalanceAsk { guest?: DeskGuest; phone?: string; masked: string; balance: number; autoCap?: number; how?: 'code' | 'pay' | 'auto' }
+// expect: what the button said the balance pays
+export interface BalanceAsk { guest?: DeskGuest; phone?: string; masked: string; balance: number; autoCap?: number; how?: 'code' | 'pay' | 'auto'; expect?: number }
 
 const props = defineProps<{ order: Order; sessionId: number; currency: string; due: number }>()
 const emit = defineEmits<{ spend: [who: BalanceAsk] }>()
 const m = (v: number) => money(v, props.currency)
 
 const guests = ref<DeskGuest[]>([])
+const payer = ref<DeskPayer | null>(null)
+let loads = 0
 async function load() {
-  try { guests.value = await tableGuests(props.sessionId) } catch { guests.value = [] }
+  const n = ++loads
+  try {
+    const r = await tableGuests(props.sessionId)
+    if (n === loads) { guests.value = r.guests; payer.value = r.payer ?? null }
+  } catch { if (n === loads) { guests.value = []; payer.value = null } }
 }
 // again as the bill changes: a round sent, the balance paid on a phone
 watch(() => [props.sessionId, props.order.credit_paid, props.order.manifest_version], load, { immediate: true })
@@ -48,18 +58,35 @@ async function look() {
   }
 }
 
-// whose balance has paid the bill: only theirs pays more (Q5)
-const payer = computed(() => guests.value.find(g => g.paid > 0)?.customer_id ?? 0)
-const payable = (b: DeskBalance) => props.due > 0 && b.balance > 0
-const payText = (b: DeskBalance) => t(props.order.credit_paid ? 'bf.d.more' : 'bf.d.pay', { s: m(Math.min(b.balance, props.due)) })
+// The number looked up is read again once a balance has paid of the bill:
+// the row went on showing what it held before, with its button (F02-4).
+watch(() => props.order.credit_paid, async () => {
+  const l = looked.value
+  if (!l) return
+  try {
+    const b = await deskBalance(props.order.branch_id, l.typed, true)
+    if (looked.value === l) looked.value = { ...b, typed: l.typed }
+  } catch { /* as it was */ }
+})
+
+// whose balance has paid of the bill: only theirs pays more (Q5), a guest
+// or the number looked up alike
+const payable = (b: DeskBalance) => props.due > 0 && b.balance > 0 && mayPay(payer.value, b.customer_id)
+const pays = (b: DeskBalance) => balancePays(b.balance, props.due)
+const payText = (b: DeskBalance) => t(props.order.credit_paid ? 'bf.d.more' : 'bf.d.pay', { s: m(pays(b)) })
+// the one who paid is on no row of the panel: said in a line of its own
+const payerApart = computed(() => {
+  const p = payer.value
+  return p && !guests.value.some(g => g.customer_id === p.customer_id) && looked.value?.customer_id !== p.customer_id ? p : null
+})
 
 // the customer asked about before checking out without the balance (Q9)
 const known = computed<BalanceAsk | null>(() => {
   if (props.due <= 0) return null
-  const g = guests.value.find(x => x.balance > 0 && (!payer.value || payer.value === x.customer_id))
+  const g = guests.value.find(x => payable(x))
   if (g) return { guest: g, masked: g.phone, balance: g.balance }
   const l = looked.value
-  return l && l.balance > 0 ? { phone: l.typed, masked: l.phone, balance: l.balance, autoCap: l.auto_cap } : null
+  return l && payable(l) ? { phone: l.typed, masked: l.phone, balance: l.balance, autoCap: l.auto_cap } : null
 })
 
 // how the customer agrees: on their phone (a guest signed in at the table),
@@ -73,7 +100,8 @@ function start(who: BalanceAsk) {
 function go(how: 'code' | 'pay' | 'auto') {
   const who = asking.value
   asking.value = null
-  if (who) emit('spend', { ...who, how })
+  // what the button says now is what is asked for
+  if (who) emit('spend', { ...who, how, expect: balancePays(who.balance, props.due) })
 }
 watch(() => props.due, d => { if (d <= 0) asking.value = null })
 defineExpose({ known, start })
@@ -87,7 +115,7 @@ defineExpose({ known, start })
       <div class="tb-who"><span>{{ t('bf.d.guest', { phone: g.phone }) }}</span>
         <small>{{ balanceLine(g, currency) }}</small>
         <small v-if="g.paid" class="ok">{{ t('bf.d.paid', { s: m(g.paid) }) }}</small></div>
-      <button v-if="payable(g) && (!payer || payer === g.customer_id)" type="button" class="tb-go" data-testid="dd-balance-pay"
+      <button v-if="payable(g)" type="button" class="tb-go" data-testid="dd-balance-pay"
         @click="start({ guest: g, masked: g.phone, balance: g.balance })">{{ payText(g) }}</button>
     </div>
     <div v-if="typing" class="tb-look">
@@ -96,10 +124,12 @@ defineExpose({ known, start })
       <button type="button" class="tb-ghost" data-testid="dd-balance-lookup" @click="look">{{ t('bf.d.look') }}</button>
     </div>
     <div v-if="looked && looked.balance > 0" class="tb-row" data-testid="dd-balance-looked">
-      <div class="tb-who"><span>{{ t('bf.d.looked', { phone: looked.phone }) }}</span><small>{{ balanceLine(looked, currency) }}</small></div>
+      <div class="tb-who"><span>{{ t('bf.d.looked', { phone: looked.phone }) }}</span><small>{{ balanceLine(looked, currency) }}</small>
+        <small v-if="payer && payer.customer_id === looked.customer_id" class="ok" data-testid="dd-balance-looked-paid">{{ t('bf.d.paid', { s: m(payer.paid) }) }}</small></div>
       <button v-if="payable(looked)" type="button" class="tb-go" data-testid="dd-balance-pay-looked"
         @click="start({ phone: looked.typed, masked: looked.phone, balance: looked.balance, autoCap: looked.auto_cap })">{{ payText(looked) }}</button>
     </div>
+    <div v-if="payerApart" class="small" data-testid="dd-balance-payer">{{ t('bf.d.payer', { phone: payerApart.phone, s: m(payerApart.paid) }) }}</div>
     <div v-if="lookErr" class="small muted" role="status">{{ lookErr }}</div>
     <div v-if="asking" class="tb-how" data-testid="dd-balance-how">
       <small>{{ t('bf.d.how') }}</small>

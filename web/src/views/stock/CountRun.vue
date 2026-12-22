@@ -383,6 +383,9 @@ function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid) }
 const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
 // the rows in the order of the sheet (only those asked again when recounting)
 const rows = computed(() => allRows.value.filter(l => !c.value?.recounting || l.recount))
+// the rows are made anew each time one is saved: a row is known by its key,
+// so a cell left with a sum that makes no number keeps its mark (review 21f1e0c F05a+F05b-2)
+const rowKey = (l: Row) => l.key
 // a line's k-th pack (the largest first)
 const packOf = (l: Row, k: number) => k < l.units.length ? countUnits(l)[k] : null
 const twoPacks = computed(() => rows.value.some(l => l.units.length > 1))
@@ -473,7 +476,7 @@ const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.q
       <div v-for="h in c.cutoff" :key="h.kind + h.no" data-testid="count-cut" :data-kind="h.kind">· {{ hintText(h) }}</div>
       <div class="muted">{{ t('kc.lv.tip') }}</div>
     </div>
-    <StockGrid v-if="c" ref="sheetRef" kind="count" :cols="cols" :rows="rows" :foot="foot" test="count-grid" @submit="submit" />
+    <StockGrid v-if="c" ref="sheetRef" kind="count" :cols="cols" :rows="rows" :row-key="rowKey" :foot="foot" test="count-grid" @submit="submit" />
   </StockPage>
   <div v-else class="sheet-mask" @click.self="close">
     <div ref="root" class="sheet countrun" data-testid="count-run" :data-status="c?.status">

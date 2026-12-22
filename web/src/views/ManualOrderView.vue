@@ -59,7 +59,7 @@ import { deliveryBrands, useBrandPick } from '../brands'
 import { brandMemberNo } from '../brandNo'
 import { keepGet, keepSet } from '../keep'
 import BrandSeg from './brands/BrandSeg.vue'
-import { balanceLine, creditPending, deskBalance, deskCreditCode, type DeskBalance } from '../deskCredit'
+import { balanceLine, creditPending, deskBalance, deskCreditCode, forgetBalances, type DeskBalance } from '../deskCredit'
 import { creditErr } from '../credit'
 
 const PlaceDesk = defineAsyncComponent(() => import('./PlaceDesk.vue'))
@@ -1714,6 +1714,8 @@ async function placeNew(): Promise<void> {
     const r = await post<{ order: Order; member: StoreMember; access_token: string; credit_note?: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
+    // the balance paid of it: the number's balance as looked up is old (review 21f1e0c F01-7)
+    if (r.order.credit_paid) forgetBalances()
     tellPasted()
     void loadStaffMemory() // what was written just now is a tap away next time
     if (adjust.value) approval.value = ''
@@ -1728,8 +1730,9 @@ async function placeNew(): Promise<void> {
     else if (await copy(text)) flash(t('vo.copied'))
   } catch (e) {
     if (forceAgain(e)) return placeNew()
-    if (e instanceof ApiError && e.code === 'CREDIT_CHANGED') {
-      error.value = t('bf.mo.changed', { s: m(Number(e.details?.credit ?? 0)) })
+    if (e instanceof ApiError && (e.code === 'CREDIT_CHANGED' || e.code === 'CREDIT_NONE')) {
+      // the balance is not what the page had: read again, not after a minute
+      error.value = e.code === 'CREDIT_NONE' ? creditErr(e) : t('bf.mo.changed', { s: m(Number(e.details?.credit ?? 0)) })
       try { bal.value = await deskBalance(bid, balFor, true) } catch { /* as it was */ }
     } else if (e instanceof ApiError && /^(CREDIT_|OTP_)/.test(e.code)) error.value = creditErr(e)
     else error.value = errText(e)

@@ -9,6 +9,15 @@ interface Look {
   texts_tr?: Record<string, string>
 }
 
+// bestTier is the tier of a top-up offer a store's page names ("充 ₱500 送
+// ₱100"): of those still open to this customer that give money, the one
+// that gives the most for what is paid. None gives money (coupons only, or
+// the ones that did are used up): null, and the page names the offer
+// instead; it said "充 ₱500 送 ₱0" (review 21f1e0c F15-22).
+export function bestTier<T extends { pay: number; bonus: number; closed?: string }>(tiers: T[] | null | undefined): T | null {
+  return [...(tiers ?? [])].filter(x => !x.closed && x.bonus > 0).sort((a, b) => b.bonus * a.pay - a.bonus * b.pay)[0] ?? null
+}
+
 // withWords is a page's or a block's settings with the owner's words in the
 // customer's language (texts_tr, by "<setting>" or "<block>.<setting>") in
 // place of the words as written; original: the customer asked for those.

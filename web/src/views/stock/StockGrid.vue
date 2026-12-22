@@ -15,11 +15,12 @@
 // each person keeps which columns show, in what order and how wide (Q29: on
 // this computer, by the person signed in); the stock item and the cells on
 // the Enter route always show.
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, toRaw, watch } from 'vue'
 import { t } from '../../i18n'
 import { session } from '../../session'
 import { calcQty } from '../../gridCalc'
 import { manyCells } from '../../gridPaste'
+import { firstMark, markKey, rowNamer, staleMarks, type Left } from '../../gridMarks'
 import { type Cell, type GridCol } from '../../grid'
 import { scanned, type StockItem, unitLabel } from '../../stock'
 import '../../stockReceipts'
@@ -35,6 +36,9 @@ const props = defineProps<{
   kind?: string
   // a row may be moved up and down (Alt+↑ / Alt+↓): a template's shelf order
   canMove?: boolean
+  // what a row is, for a page whose rows are made anew from what the server
+  // sends (a count): the marks of its cells stay with it (gridMarks.ts)
+  rowKey?: (row: any) => string | number
 }>()
 const emit = defineEmits<{
   add: []; remove: [number]; submit: []; focus: [number]
@@ -111,21 +115,31 @@ const draft = ref<{ r: number; c: number; text: string } | null>(null)
 const at = ref({ r: -1, c: -1 })
 let orig: Cell = null
 const bad = ref('')
-const key = (r: number, c: number) => `${r}:${c}`
+// a cell by its row and its column, not by where they stand (gridMarks.ts)
+const nameOf = rowNamer()
+const rowId = (row: any): string => row == null ? '' : props.rowKey ? `k${props.rowKey(row)}` : nameOf(toRaw(row))
+const key = (r: number, c: number) => markKey(rowId(props.rows[r]), shown.value[c]?.key ?? '')
 // sums that make no number, left when the cell was left: the cell keeps
 // what was typed and its mark until it is put right or Esc takes it back,
 // and the page does not send meanwhile (review 5b80f72 F05b-20: the text
 // went, the cell showed the number before it and that was sent)
-const stuck = reactive(new Map<string, string>())
+const stuck = reactive(new Map<string, Left>())
 const isBad = (r: number, c: number) => bad.value === key(r, c) || stuck.has(key(r, c))
-// rows taken out or moved: the marks are of the cells as they were
-watch([() => props.rows, () => props.rows.length], () => stuck.clear())
+// A row taken out takes its marks with it, a column put away its own. A row
+// added, rows moved or the list taken anew leave the rest: they were all
+// wiped, the cell showed the number before it unmarked, and that was sent
+// (review 21f1e0c F05a+F05b-2).
+const rowIds = () => props.rows.map(rowId)
+const colKeys = () => shown.value.map(c => c.key)
+watch([() => props.rows, () => props.rows.length, shown], () => {
+  for (const k of staleMarks(stuck, rowIds(), colKeys())) stuck.delete(k)
+})
 const itemName = (id: Cell) => props.items?.find(x => x.id === id)?.name ?? ''
 function cellText(c: GridCol, row: any, i: number, j: number): string {
   const d = draft.value
   if (d && d.r === i && d.c === j) return d.text
   const left = stuck.get(key(i, j))
-  if (left != null) return left
+  if (left != null) return left.text
   const v = c.get(row, i)
   if (c.kind === 'item') return itemName(v)
   return v == null || v === false ? '' : String(v)
@@ -249,8 +263,8 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     // held down it repeats: sent once (F05b-3)
     if (e.repeat || !settle()) return
-    const first = [...stuck.keys()][0]
-    if (first) { const [sr, sc] = first.split(':').map(Number); focusCell(sr, sc); return }
+    const first = firstMark(stuck, rowIds(), colKeys())
+    if (first) { focusCell(first.r, first.c); return }
     emit('submit')
     return
   }
@@ -258,7 +272,9 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     draft.value = null
     bad.value = ''
-    stuck.clear()
+    // the marks of this row go with it (a last row is emptied, not taken out)
+    const gone = rowId(props.rows[r])
+    for (const [k, l] of [...stuck]) if (l.row === gone) stuck.delete(k)
     emit('remove', r)
     void nextTick(() => {
       const i = Math.min(r, props.rows.length - 1)
@@ -322,7 +338,6 @@ function onKey(e: KeyboardEvent) {
     if (e.altKey && props.canMove && !listAt.value) {
       const to = r + dir
       if (to < 0 || to >= props.rows.length || !settle()) return
-      stuck.clear()
       emit('move', r, dir)
       void nextTick(() => focusCell(to, c))
       return
@@ -370,7 +385,7 @@ function focusOut(e: FocusEvent) {
   // the row keeps what it had before the cell was written in (not the last
   // part of the sum that made a number), which is what Esc shows again
   if (!settle()) {
-    stuck.set(key(d.r, d.c), d.text)
+    stuck.set(key(d.r, d.c), { row: rowId(props.rows[d.r]), col: shown.value[d.c]?.key ?? '', text: d.text })
     const c = shown.value[d.c]
     if (c && editable(c, d.r) && c.get(props.rows[d.r], d.r) !== orig) c.set?.(props.rows[d.r], orig, d.r)
   }

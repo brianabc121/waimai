@@ -27,7 +27,7 @@ import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import StockItemForm from './StockItemForm.vue'
 import StockPhotos from './StockPhotos.vue'
-import '../../stockGridMore'
+import { sentBefore } from '../../stockGridMore'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ base: string; cur: string; overview: StockOverview; suppliers: Supplier[]; canNew?: boolean; ask?: ReturnAsk | null }>()
@@ -81,7 +81,11 @@ async function save() {
     }, { 'Idempotency-Key': key })
     tools.clearKept()
     emit('done', d)
-  } catch (e) { error.value = stockError(e) } finally { busy.value = false }
+  } catch (e) {
+    error.value = stockError(e)
+    const was = sentBefore(e)
+    if (was) { error.value = was; key = newKey(); tools.rekey() }
+  } finally { busy.value = false }
 }
 
 async function saveAsk() {

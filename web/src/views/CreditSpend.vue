@@ -5,6 +5,11 @@
 // cash and bonus, and where it is good (docs/BALANCE_FIRST_DESIGN.md §4.8).
 // Or the customer shows their balance pay code, or let the store use it
 // without a code up to a cap an order (第三批 §4.7, Q7, Q8).
+// From a table's checkout panel the amount goes with it: what the panel's
+// button said the balance pays (expect: that or nothing), or, where the
+// balance is not known yet, no more than the panel shows is to pay (due).
+// The panel showed 900.00 with a discount not saved yet and 1,000.00 was
+// taken (review 21f1e0c F02-3).
 import { computed, reactive, ref } from 'vue'
 import { ApiError } from '../api'
 import { creditErr, requestCreditCode, spendCredit } from '../credit'
@@ -14,7 +19,7 @@ import { stableKey } from '../retry'
 import { storeCountry } from '../session'
 import '../voids'
 import '../balanceFirst'
-import { creditPending, type DeskGuest } from '../deskCredit'
+import { balancePays, creditPending, forgetBalances, type DeskGuest } from '../deskCredit'
 import type { Order } from '../types'
 import PhoneInput from './PhoneInput.vue'
 
@@ -23,13 +28,16 @@ import PhoneInput from './PhoneInput.vue'
 // panel looked up (docs/BALANCE_FIRST_DESIGN.md §4.5)
 // how: the way to agree to start with; autoCap: the customer's standing OK
 // a lookup found (0: none known; the server says when there is none)
-const props = defineProps<{ order: Order; guest?: DeskGuest | null; phone?: string; how?: 'code' | 'pay' | 'auto'; autoCap?: number }>()
+// expect: what the panel's button said the balance pays; due: what the
+// panel shows is still to pay (neither: the order's page, as much as the
+// balance holds of what is to pay)
+const props = defineProps<{ order: Order; guest?: DeskGuest | null; phone?: string; how?: 'code' | 'pay' | 'auto'; autoCap?: number; expect?: number; due?: number }>()
 const emit = defineEmits<{ (e: 'done', o: Order): void; (e: 'close'): void }>()
 // 余额待确认: the code sent before the order was placed is taken as it is (§4.6)
 const before = creditPending(props.order) && !!props.order.credit_verify_id
 const s = reactive({ phone: props.phone ?? '', needPhone: !props.guest && (!!props.phone || !props.order.customer_phone), id: before ? props.order.credit_verify_id! : 0,
   sentTo: '', balance: props.guest?.balance ?? 0, bonus: props.guest?.bonus ?? 0, chain: props.guest?.chain?.name ?? '', code: '', error: '', busy: false,
-  how: before ? 'code' : props.how ?? (props.autoCap ? 'auto' : 'code'), pay: '' })
+  how: before ? 'code' : props.how ?? (props.autoCap ? 'auto' : 'code'), pay: '', expect: props.expect ?? 0 })
 // whose balance a pay code or the standing OK is: the guest, the number typed, or the order's customer
 const who = () => props.guest ? { guest_id: props.guest.customer_id } : s.phone ? { phone: s.phone } : {}
 
@@ -41,6 +49,8 @@ async function send() {
   try {
     const r = await requestCreditCode(props.order.id, 'spend', props.guest ? '' : s.phone, props.guest?.customer_id)
     s.id = r.id; s.sentTo = r.phone; s.balance = r.balance; s.bonus = r.bonus ?? 0; s.chain = r.chain?.name ?? ''; s.code = r.dev_code ?? ''
+    // the balance is known now: what it pays of what the panel shows
+    if (props.due != null) s.expect = balancePays(r.balance, props.due)
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CREDIT_PHONE') s.needPhone = true
     if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) { phoneBox.value.showError(e.code, e.details); return }
@@ -53,11 +63,20 @@ const ready = computed(() => s.how === 'auto' ? true : s.how === 'pay' ? /^\d{6}
 async function go() {
   if (s.how !== 'code' && s.needPhone && !props.guest && phoneBox.value && !phoneBox.value.check()) return
   s.busy = true; s.error = ''
-  const body = s.how === 'auto' ? { auto: true, ...who() } : s.how === 'pay' ? { pay_code: s.pay, ...who() } : { id: s.id, code: s.code }
+  const amount = s.expect > 0 ? { expect: s.expect } : props.due ? { due: props.due } : {}
+  const body = { ...(s.how === 'auto' ? { auto: true, ...who() } : s.how === 'pay' ? { pay_code: s.pay, ...who() } : { id: s.id, code: s.code }), ...amount }
   try {
     const o = await spendCredit<Order>(props.order.id, body, keys.for({ order: props.order.id, ...body }))
-    keys.done(); emit('done', o)
-  } catch (e) { s.error = creditErr(e) }
+    keys.done(); forgetBalances(); emit('done', o)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'CREDIT_CHANGED' && s.expect > 0) {
+      // nothing was taken: the amount as it is now, confirmed again
+      const now = Number(e.details?.credit ?? 0)
+      forgetBalances()
+      s.expect = now
+      s.error = now > 0 ? t('bf.cs.changed', { s: money(now, props.order.currency) }) : t('sc.err.CREDIT_NONE')
+    } else s.error = creditErr(e)
+  }
   s.busy = false
 }
 </script>
@@ -74,6 +93,7 @@ async function go() {
     </div>
     <div v-if="before" class="banner warn small" data-testid="credit-spend-before">{{ t('bf.cs.sent_before') }}</div>
     <div v-if="guest" class="small" data-testid="credit-spend-guest">{{ t('bf.d.guest', { phone: guest.phone }) }}</div>
+    <div v-if="s.expect > 0" class="cs-amt" data-testid="credit-spend-amount">{{ t('bf.cs.amount', { s: money(s.expect, order.currency) }) }}</div>
     <div v-if="s.needPhone" class="pfield"><span>{{ t('sc.r.phone') }}</span>
       <PhoneInput ref="phoneBox" v-model="s.phone" use="sms" required :country="storeCountry()" :label="t('sc.r.phone')" testid="credit-spend-phone" @enter="send" /></div>
     <template v-if="s.how === 'pay'">
@@ -102,6 +122,7 @@ async function go() {
 .x { background: none; border: 0; font-size: 18px; cursor: pointer; color: var(--muted); }
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cs-f { display: flex; gap: 10px; } .grow { flex: 1; }
+.cs-amt { font-weight: 700; font-size: 16px; }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg button { flex: 1 1 auto; padding: 7px 10px; border: 1px solid var(--line, #ddd); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
 .seg button.on { border-color: var(--brand, #b3261e); color: var(--brand, #b3261e); font-weight: 600; }

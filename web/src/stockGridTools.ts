@@ -217,10 +217,18 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
       }, 600)
     }, { deep: true })
   }
+  // The page took a new key (what went under the old one is another
+  // document, in the books already): the draft kept goes with the new one.
+  function rekey() {
+    if (!d || !d.on()) return
+    clearTimeout(timer)
+    if (!o.lines().some(l => l.stock_item_id)) { clearDraft(d.kind, branch, d.ref()); return }
+    saveDraft<D>(d.kind, branch, d.ref(), d.snap(), d.idem?.())
+  }
   const draftTime = (at: number) => new Date(at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
   return {
     picking, onPick, pickedIn, pasting, onPaste, pasteIn, creating, onCreate, created, copied, copyOut,
-    rowLine, rowBuying, kept, takeDraft, dropDraft, clearKept, draftTime, freeLine,
+    rowLine, rowBuying, kept, takeDraft, dropDraft, clearKept, rekey, draftTime, freeLine,
   }
 }

@@ -10,44 +10,57 @@ import { ApiError } from '../../api'
 import { amountMinor } from '../../amountText'
 import { has, money, t, toMajor } from '../../i18n'
 import { myAutoSpend, myPayCode, setMyAutoSpend, type AutoSpend, type PayCode } from '../../balanceConsent'
+import { latest } from '../../retry'
 import { dateTime, describe } from './me'
 
 const props = defineProps<{ bid: number; currency: string }>()
 const errText = (e: unknown) => e instanceof ApiError && has('bf.me.err.' + e.code) ? t('bf.me.err.' + e.code) : describe(e)
 
+// An answer is for the store that was asked: one that comes after the page
+// moved to another store is dropped. Store A's standing OK was shown on
+// store B's page, and 改上限 there turned it on at B with A's cap (review
+// 21f1e0c F01-8).
+const codeTurn = latest(), autoTurn = latest()
 const pc = ref<PayCode | null>(null), qr = ref(''), left = ref(0), pcErr = ref('')
 let tick = 0
 async function showCode() {
   clearInterval(tick); pcErr.value = ''
+  const mine = codeTurn.next()
   try {
     const c = await myPayCode(props.bid)
-    qr.value = await QRCode.toDataURL(c.code, { margin: 1, width: 180 })
-    pc.value = c; left.value = c.seconds
+    const img = await QRCode.toDataURL(c.code, { margin: 1, width: 180 })
+    if (!mine()) return
+    qr.value = img; pc.value = c; left.value = c.seconds
     // a new one when it runs out, as long as it is shown
     tick = window.setInterval(() => { if (--left.value <= 0) void showCode() }, 1000)
-  } catch (e) { pcErr.value = errText(e); pc.value = null }
+  } catch (e) { if (mine()) { pcErr.value = errText(e); pc.value = null } }
 }
-function hideCode() { clearInterval(tick); pc.value = null }
+function hideCode() { codeTurn.next(); clearInterval(tick); pc.value = null }
 onBeforeUnmount(() => clearInterval(tick))
 
 const auto = ref<AutoSpend | null>(null), capText = ref(''), autoErr = ref(''), saved = ref(''), busy = ref(false)
 watch(() => props.bid, async bid => {
-  hideCode(); auto.value = null; autoErr.value = ''; saved.value = ''
+  hideCode(); auto.value = null; autoErr.value = ''; saved.value = ''; busy.value = false
+  const mine = autoTurn.next()
   try {
     const a = await myAutoSpend(bid)
+    if (!mine()) return
     auto.value = a; capText.value = String(toMajor(a.on ? a.cap : a.plain))
-  } catch (e) { autoErr.value = errText(e) }
+  } catch (e) { if (mine()) autoErr.value = errText(e) }
 }, { immediate: true })
 async function setAuto(on: boolean) {
   autoErr.value = ''; saved.value = ''
   const cap = amountMinor(capText.value)
   if (on && (cap === null || cap <= 0)) { autoErr.value = t('bf.me.cap_bad'); return }
   busy.value = true
+  const mine = autoTurn.next()
   try {
-    auto.value = await setMyAutoSpend(props.bid, on, on ? cap! : 0)
+    const a = await setMyAutoSpend(props.bid, on, on ? cap! : 0)
+    if (!mine()) return
+    auto.value = a
     saved.value = t(on ? 'bf.me.auto_saved' : 'bf.me.auto_off_ok')
-  } catch (e) { autoErr.value = errText(e) }
-  busy.value = false
+  } catch (e) { if (mine()) autoErr.value = errText(e) }
+  if (mine()) busy.value = false
 }
 </script>
 
