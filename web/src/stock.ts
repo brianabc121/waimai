@@ -331,6 +331,9 @@ export interface Waste {
   // came back with, and what of its goods was wasted and put back
   order?: { id: number; no: string; code: string; reason?: string; fault: string; rider?: string }
   goods?: { name: string; qty: number; back?: number }[]
+  // 换骑手重做 (docs/RIDER_SWAP_DESIGN.md §4.9): the order made again, the
+  // rider who carried the portion and what they did with it
+  swap?: { order_id: number; no: string; rider: string; old: 'bring' | 'toss' | '' }
 }
 export interface VoidWaste { void_id: number; order_no: string; name: string; qty: number; at: string; amount: number | null; by: string }
 export interface WasteList { wastes: Waste[]; voids: VoidWaste[]; waiting: number }
@@ -759,6 +762,7 @@ extend({
   'kc.ws.r.void': ['退货损耗', 'Returned after made'],
   'kc.ws.r.transit': ['途中损耗', 'Lost on the way'],
   'kc.ws.r.failed_delivery': ['送失败带回', 'Failed delivery, brought back'],
+  'kc.ws.r.swap_remake': ['换骑手重做', 'Made again after a rider broke down'],
   'kc.ws.fail_order': ['订单 {no}', 'Order {no}'],
   'kc.ws.fail_put': ['放回库存：{s}', 'Put back into stock: {s}'],
   'kc.ws.fail_rider': ['送的人 {name}', 'Delivered by {name}'],

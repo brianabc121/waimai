@@ -209,6 +209,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.14': ['新事件 order.rider_swapped：骑手配送途中车坏了或出事故，订单换了骑手。previous 带 mode（meet 路上交接、back 带回店里、remake 店里重做）、from_rider_id 和 from_rider_name（原骑手）、to_rider_id 和 to_rider_name（接手的骑手，带回和重做时为空，之后再派走 order.status_changed）、at（接手或安排的时间）。订单金额不变。',
+    'The event order.rider_swapped: a rider broke down or had an accident on the way and the order changed hands. previous carries mode (meet taken over on the road, back brought back to the store, remake made again), from_rider_id and from_rider_name (the rider who had it), to_rider_id and to_rider_name (the one who took it; empty when brought back or made again, the next rider comes with order.status_changed) and at (when). The order’s amount does not change.'],
   'dv.c.13': ['新事件 order.delivery_failed：骑手或店员报送失败（联系不上、拒收、地址找不到、车坏了、其他），previous 带 fulfillment_status、fail_code（unreachable、refused、address、vehicle、other）和 fail_fault（customer、store 或空）。订单回到等待配送，由店里重新配送或关闭。',
     'The event order.delivery_failed: a rider or the store reported a delivery failed (no answer, refused, address not found, vehicle trouble, other); previous carries fulfillment_status, fail_code (unreachable, refused, address, vehicle, other) and fail_fault (customer, store or empty). The order waits for the store to send it again or close it.'],
   'dv.c.12': ['出发前核对订单号：门店开着这项时（默认开），POST /orders/{order}/handoff 交出外卖单要带 check_digits（袋子上小票的订单编号后 3 位）。没带回 422 CHECK_REQUIRED，不对回 422 CHECK_WRONG（不说是哪一单），连错 5 次回 429 CHECK_WAIT 等 1 分钟。自取单不变。',

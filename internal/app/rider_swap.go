@@ -191,6 +191,10 @@ type SwapLine struct {
 	Kind string `json:"kind"`
 	// Timezone is the store's, for the times on the riders' phones
 	Timezone string `json:"timezone,omitempty"`
+	// RemakeOld: made again at the store (JJ6), what the rider does with
+	// the portion they carry (bring, toss); WasteNo: the waste it is on
+	RemakeOld string `json:"remake_old,omitempty"`
+	WasteNo   string `json:"waste_no,omitempty"`
 }
 
 // ForCustomer leaves of a change of rider what the customer is told (§4.6):
@@ -210,7 +214,8 @@ const swapCols = `s.id, s.trouble_id, s.branch_id, s.order_id, o.public_no, o.or
 		AND f.rider_id = CASE WHEN s.status = 'done' AND s.mode = 'meet' AND f.moved_from = s.from_rider_id THEN s.to_rider_id ELSE s.from_rider_id END
 		AND (f.status = 'out' OR f.moved_from = s.from_rider_id) ORDER BY f.id DESC LIMIT 1), 0),
 	s.from_store, b.handoff_check AND o.kind = 'goods', s.told_customer, COALESCE(au.display_name, ''), s.arranged_at,
-	s.taken_at, s.taken_m, s.ended_at, s.end_note, s.lost_at, tr.kind, b.timezone`
+	s.taken_at, s.taken_m, s.ended_at, s.end_note, s.lost_at, tr.kind, b.timezone, s.remake_old,
+	(SELECT d.seq FROM stock_docs d WHERE d.swap_id = s.id)`
 
 const swapFrom = `FROM rider_swaps s JOIN orders o ON o.id = s.order_id JOIN branches b ON b.id = s.branch_id
 	JOIN rider_troubles tr ON tr.id = s.trouble_id
@@ -225,10 +230,14 @@ func querySwaps(ctx context.Context, q Querier, where string, args ...any) ([]Sw
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (SwapLine, error) {
 		var s SwapLine
 		var no string
+		var waste *int
 		err := r.Scan(&s.ID, &s.TroubleID, &s.BranchID, &s.OrderID, &s.PublicNo, &no, &s.Bags, &s.Address, &s.FromRiderID, &s.FromName, &s.FromPhone,
 			&s.ToRiderID, &s.ToName, &s.ToPhone, &s.Mode, &s.Status, &s.MeetLat, &s.MeetLng, &s.MeetNote, &s.FromLat, &s.FromLng,
 			&s.FromAt, &s.EtaMeet, &s.EtaDrop, &s.LateMinutes, &s.FloatWith, &s.Float, &s.FromStore, &s.CheckOn, &s.ToldCustomer,
-			&s.ArrangedBy, &s.ArrangedAt, &s.TakenAt, &s.TakenM, &s.EndedAt, &s.EndNote, &s.LostAt, &s.Kind, &s.Timezone)
+			&s.ArrangedBy, &s.ArrangedAt, &s.TakenAt, &s.TakenM, &s.EndedAt, &s.EndNote, &s.LostAt, &s.Kind, &s.Timezone, &s.RemakeOld, &waste)
+		if waste != nil {
+			s.WasteNo = docNo("waste", *waste)
+		}
 		s.Tail = noTail(no)
 		if len(no) > 3 {
 			s.NoHead = no[:len(no)-3]
@@ -615,6 +624,8 @@ type SwapOrder struct {
 	Change   int64     `json:"change"`
 	Promise  time.Time `json:"promise"`
 	Bags     int       `json:"bags"`
+	// Remake: the store can make it again (goods; not a parcel, JJ6)
+	Remake bool `json:"remake"`
 	// Going: a new rider is on the way for it already
 	Going *SwapLine `json:"going,omitempty"`
 }
@@ -736,7 +747,7 @@ func swapOrders(ctx context.Context, q Querier, branchID, riderID int64, out *Sw
 			out.Waiting = append(out.Waiting, SwapWaiting{OrderID: o.ID, PublicNo: o.PublicNo, Address: addr})
 		case o.FulfillmentStatus == "out_for_delivery":
 			so := SwapOrder{OrderID: o.ID, PublicNo: o.PublicNo, Address: addr, Lat: o.DestLat, Lng: o.DestLng,
-				Due: boardDue(o), Change: d.Change, Promise: promise[o.ID]}
+				Due: boardDue(o), Change: d.Change, Promise: promise[o.ID], Remake: o.Kind == "goods"}
 			if o.Bags != nil {
 				so.Bags = *o.Bags
 			}
@@ -855,6 +866,10 @@ type SwapPlan struct {
 	Mode      string `json:"mode"`
 	RiderID   int64  `json:"rider_id"`
 	FloatWith bool   `json:"float_with"`
+	// Old: an order made again (remake), what the rider does with the
+	// portion they carry: bring it back (bring, the default) or throw it
+	// away there (toss); wasted either way (JJ6)
+	Old string `json:"old,omitempty"`
 }
 
 // SwapWaitPlan gives an order the rider had not collected yet to RiderID
@@ -894,7 +909,11 @@ func (in *SwapArrange) clean(riderID int64) error {
 	}
 	seen := map[int64]bool{}
 	meet := false
-	for _, p := range in.Orders {
+	for i := range in.Orders {
+		p := &in.Orders[i]
+		if p.Mode != "remake" && p.Old != "" {
+			return ErrValidation("only an order made again says what happens to the portion the rider carries")
+		}
 		switch p.Mode {
 		case "meet":
 			if p.RiderID == 0 || p.RiderID == riderID {
@@ -905,8 +924,19 @@ func (in *SwapArrange) clean(riderID int64) error {
 			if p.RiderID != 0 {
 				return ErrValidation("an order brought back goes to no rider")
 			}
+		case "remake":
+			// made again at the store (JJ6): sent out again from there
+			if p.RiderID != 0 {
+				return ErrValidation("an order made again goes to no rider yet")
+			}
+			if p.Old == "" {
+				p.Old = "bring"
+			}
+			if !slices.Contains(remakeOlds, p.Old) {
+				return ErrValidation("the portion the rider carries is brought back or thrown away")
+			}
 		default:
-			return ErrValidation("mode is meet or back")
+			return ErrValidation("mode is meet, back or remake")
 		}
 		if seen[p.OrderID] {
 			return ErrValidation("an order is picked twice")
@@ -932,8 +962,9 @@ func (in *SwapArrange) clean(riderID int64) error {
 // down, in one transaction (§4.3): an order taken over on the road stays
 // the rider's until the new rider takes its bag (TakeSwap); one brought
 // back is a failed delivery at once (JJ5); one not collected yet is given
-// to another rider (Q11). The new riders and the rider are told, and the
-// customers when the desk says so. No order's money changes (JJ1); a new
+// to another rider (Q11); one made again goes back to the kitchen and its
+// portion is wasted (JJ6, remakeTx). The new riders and the rider are told,
+// and the customers when the desk says so. No order's money changes (JJ1); a new
 // rider setting off from the store without the change going with the bag
 // is given the order's change there (JJ3).
 func (a *App) ArrangeSwap(ctx context.Context, branchID, riderID int64, idemKey string, in SwapArrange, actor Actor) (*RiderTrouble, error) {
@@ -994,6 +1025,9 @@ func (a *App) ArrangeSwap(ctx context.Context, branchID, riderID int64, idemKey 
 			}
 			pushTo := map[int64][]string{}
 			comingTo := map[int64]bool{}
+			// the orders made again, and what the rider does with each one's portion
+			remade := []string{}
+			oldOf := map[string][]string{}
 			for _, s := range steps {
 				o, err := lockOrder(ctx, tx, s.id)
 				if err != nil {
@@ -1032,6 +1066,15 @@ func (a *App) ArrangeSwap(ctx context.Context, branchID, riderID int64, idemKey 
 					return aboutOrder(Err(http.StatusConflict, "SWAP_OPEN", "a rider is on the way for this order already"), o.ID, no)
 				}
 				p := s.plan
+				if p.Mode == "remake" {
+					// made again at the store (JJ6)
+					if _, err := a.remakeTx(ctx, tx, o, riderID, &in, p, kind, loc, actor); err != nil {
+						return aboutOrder(err, o.ID, no)
+					}
+					remade = append(remade, no)
+					oldOf[p.Old] = append(oldOf[p.Old], no)
+					continue
+				}
 				if p.Mode == "back" {
 					// brought back to the store: the failed delivery there is (JJ5)
 					if err := a.failTx(ctx, tx, o, taskID, riderID, FailInput{Code: "vehicle"}, actor); err != nil {
@@ -1135,7 +1178,19 @@ func (a *App) ArrangeSwap(ctx context.Context, branchID, riderID int64, idemKey 
 				names = append(names, byRider[id].Name)
 			}
 			if len(comingTo) > 0 {
-				return pushRiderText(ctx, tx, riderID, "swap_coming", strings.Join(names, " · "), "swap")
+				if err := pushRiderText(ctx, tx, riderID, "swap_coming", strings.Join(names, " · "), "swap"); err != nil {
+					return err
+				}
+			}
+			if len(remade) > 0 {
+				// the rider hears what to do with what they carry of each
+				for _, old := range remakeOlds {
+					if len(oldOf[old]) > 0 {
+						if err := pushRiderText(ctx, tx, riderID, "swap_remake_"+old, strings.Join(oldOf[old], " · "), "swap"); err != nil {
+							return err
+						}
+					}
+				}
 			}
 			return nil
 		})

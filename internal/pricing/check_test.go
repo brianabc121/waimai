@@ -452,6 +452,12 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"JJ-S3 C 带回店里再派 Rommel，配送费不另收", Input{
 			Lines: []Line{{Key: "c", Amount: 19900}}, Fees: Fees{Delivery: 4900}},
 			want{total: 24800, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// JJ-S4 (rule JJ6): D, two pearl milk teas paid by GCash, 165.50 × 2 = 331.00 + 49.00 = 380.00; the
+		// tea spilled, the store makes it again and Rommel takes it from the store: still 380.00, no second
+		// delivery fee, nothing more to pay. The spilled portion's 60.00 of stock is a waste, not money.
+		{"JJ-S4 D 店里重做，Rommel 从店里送", Input{
+			Lines: []Line{{Key: "tea", Amount: 33100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 38000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S8 (rule PS5, docs/DISPATCH_DESIGN.md §23): the platform, the rider and the link are typed, the fee
 		// left out: H 207.00 + 49.00 = 256.00 paid online costs the same with any courier, no fee or 60.00.
 		{"PS-S8 H 在线付清，交自己写的平台", Input{

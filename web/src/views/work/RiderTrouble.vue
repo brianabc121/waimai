@@ -61,6 +61,8 @@ const coming = computed(() => {
 })
 const handed = computed(() => swaps.value.filter(s => s.status === 'done' && s.mode === 'meet'))
 const back = computed(() => swaps.value.filter(s => s.mode === 'back'))
+// made again at the store (§4.9): what to do with the portion they carry
+const remade = computed(() => swaps.value.filter(s => s.mode === 'remake'))
 const hm = (at: string | null | undefined) => at ? whenText(at, props.timezone).split(' ').pop() ?? '' : ''
 
 const busy = ref(false)
@@ -98,6 +100,7 @@ async function fixed(ask: boolean) {
     </template>
     <div v-for="s in handed" :key="'h' + s.id" class="small jj-handed" data-testid="rider-trouble-handed">{{ s.public_no }} · {{ t('jj.r.handed', { name: s.to_name }) }}</div>
     <div v-for="s in back" :key="'b' + s.id" class="small" data-testid="rider-trouble-back">{{ s.public_no }} · {{ t('jj.r.back') }}</div>
+    <div v-for="s in remade" :key="'m' + s.id" class="small" data-testid="rider-trouble-remake" :data-old="s.remake_old">{{ s.public_no }} · {{ t('jj.r.remake.' + (s.remake_old || 'bring')) }}</div>
     <div class="row">
       <a v-if="tr.store_phone" class="btn grow" :href="telHref(tr.store_phone)" data-testid="rider-trouble-call">{{ t('jj.r.call_store') }}</a>
       <button v-if="troubleOpen(tr) && onRoad" class="btn grow" :disabled="busy" data-testid="rider-trouble-go-on" @click="fixed(true)">{{ t('jj.r.go_on') }}</button>

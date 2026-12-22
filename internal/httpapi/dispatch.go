@@ -30,6 +30,21 @@ func (s *Server) dispatchBoard(c *gin.Context) {
 	c.JSON(200, b)
 }
 
+// dispatchDelivered is the day's deliveries done, late or not, and which
+// changed rider on the way (docs/RIDER_SWAP_DESIGN.md Q12).
+func (s *Server) dispatchDelivered(c *gin.Context) {
+	bid, ok := branchScope(c, pDispatch)
+	if !ok {
+		return
+	}
+	l, err := s.App.DispatchDelivered(c, bid, c.Query("day"), c.Query("only"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, l)
+}
+
 func (s *Server) dispatchAssign(c *gin.Context) {
 	bid, ok := branchScope(c, pDispatchAct)
 	if !ok {

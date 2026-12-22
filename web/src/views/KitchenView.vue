@@ -233,6 +233,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
             <h2><template v-if="dine(o)"><span v-if="o.day_seq" data-testid="k-seq">{{ seqText(o) }} · </span>{{ t('table') }} {{ o.table_name }}<span v-for="g in o.table_tags ?? []" :key="g" class="tag warn" style="margin-inline-start:4px">{{ g }}</span></template><template v-else><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag" style="color:#fff;border:0" :style="{ background: colorOf(o) }">{{ typeLabel(o) }}</span></template>
               <span class="tag brand" style="margin-inline-start:4px">{{ t(o.service_type) }}</span>
               <span v-if="addedTo(o)" class="tag kaddtag" style="margin-inline-start:4px" data-testid="k-addon">{{ t('ao.tag') }}</span>
+              <span v-if="o.swap?.mode === 'remake'" class="tag bad" style="margin-inline-start:4px" data-testid="k-remake">{{ t('jj.k.remake_hint') }}</span>
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
             <span v-if="!dine(o)" class="tag" :class="timerClass(waited(o), target)">{{ waited(o) }} {{ t('min') }}</span>
             <span v-else class="small muted">{{ o.public_no }}</span>
@@ -290,6 +291,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
         <div v-for="o in packing" :key="o.id" class="card stack" :data-k-order="o.public_no">
           <div class="row between">
             <h2><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag brand">{{ t(o.service_type) }}</span>
+              <span v-if="o.swap?.mode === 'remake'" class="tag bad" style="margin-inline-start:4px" data-testid="k-remake">{{ t('jj.k.remake') }}</span>
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
             <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
           </div>

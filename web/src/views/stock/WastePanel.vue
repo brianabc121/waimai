@@ -166,9 +166,11 @@ onMounted(async () => { await load(); await loadPics(waiting.value) })
                     <td><span class="ox-code">{{ r.w.no }}</span></td>
                     <td :data-label="t('kc.col.time')" class="nowrap">{{ whenText(r.w.created_at) }}</td>
                     <td :data-label="t('kc.ws.col.what')">{{ wasteWhat(r.w) }}</td>
-                    <td :data-label="t('kc.ws.col.reason')"><span :class="{ 'ox-pill warn': r.w.order }">{{ reasonName(r.w.reason) }}</span><span v-if="r.w.photos.length"> 📷</span>
+                    <td :data-label="t('kc.ws.col.reason')"><span :class="{ 'ox-pill warn': r.w.order || r.w.swap }">{{ reasonName(r.w.reason) }}</span><span v-if="r.w.photos.length"> 📷</span>
                       <router-link v-if="r.w.order" class="ordlink small" :to="`/merchant/orders?order=${r.w.order.id}`" data-testid="waste-order"
-                        @click.stop>{{ t('kc.ws.fail_order', { no: r.w.order.no }) }} ↗</router-link></td>
+                        @click.stop>{{ t('kc.ws.fail_order', { no: r.w.order.no }) }} ↗</router-link>
+                      <router-link v-if="r.w.swap" class="ordlink small" :to="`/merchant/orders?order=${r.w.swap.order_id}`" data-testid="waste-order"
+                        @click.stop>{{ t('kc.ws.fail_order', { no: r.w.swap.no }) }} ↗</router-link></td>
                     <td v-if="costs" class="right ox-money" :data-label="t('kc.ws.col.cost')">{{ amt(r.w.total) }}</td>
                     <td :data-label="t('kc.col.by')"><span v-if="r.w.status !== 'posted'" class="ox-pill" :class="pill(r.w.status)">{{ t('kc.ws.st.' + r.w.status) }}</span>
                       <span v-else class="who" :title="r.w.by">{{ initial(r.w.by) }}</span></td>
@@ -181,6 +183,7 @@ onMounted(async () => { await load(); await loadPics(waiting.value) })
                     <div v-if="r.w.note" class="small">“{{ r.w.note }}”</div>
                     <div v-if="r.w.order" class="small" data-testid="waste-fail">{{ failWhy(r.w.order) }}<span v-if="r.w.order.rider" class="muted"> · {{ t('kc.ws.fail_rider', { name: r.w.order.rider }) }}</span>
                       <span v-if="putBack(r.w)" class="muted"> · {{ t('kc.ws.fail_put', { s: putBack(r.w) }) }}</span></div>
+                    <div v-if="r.w.swap" class="small" data-testid="waste-swap">{{ t('jj.w.line', { name: r.w.swap.rider }) }} · {{ t('jj.w.old.' + (r.w.swap.old || 'bring')) }}</div>
                     <div class="small muted">{{ r.w.by }}<span v-if="r.w.posted_by && r.w.posted_by !== r.w.by"> · {{ t('kc.ws.decided', { name: r.w.posted_by }) }}</span>
                       <span v-if="r.w.status === 'rejected'"> · {{ t('kc.ws.back_by', { name: r.w.voided_by, note: r.w.reject_note }) }}</span></div>
                     <div class="row acts">

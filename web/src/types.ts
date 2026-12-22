@@ -754,7 +754,7 @@ export interface RiderFloat { id: number; rider_id: number; rider_name: string; 
 // over whose rider is still at the store, the most a trip holds before it warns, and the counts on top.
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
-  trip_max: number; pending: number; delivered_today: number; now: string
+  trip_max: number; pending: number; delivered_today: number; now: string; timezone?: string
   // the wait at the door and the reminder of a failed delivery, in minutes (docs/DELIVERY_FAIL_DESIGN.md §6)
   fail_wait?: number; fail_remind?: number
   // the ticket is checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md Q2); orders whose rider typed

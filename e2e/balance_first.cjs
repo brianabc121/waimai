@@ -19,12 +19,16 @@ const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
+// every open page's screen when it fails (CI keeps e2e/shots of a failed group)
+let shotAll = async () => {}
+
 ;(async () => {
 
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
 const browser = await chromium.launch()
+shotAll = () => Promise.all(browser.contexts().flatMap(c => c.pages()).map((p, i) => p.screenshot({ path: `${SHOTS}/bf-fail-${i}.png` }).catch(() => {})))
 const errors = []
 async function open(viewport) {
   const ctx = await browser.newContext({ viewport, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
@@ -56,6 +60,8 @@ const owner = await open({ width: 1366, height: 860 })
 await login(owner, 'owner1')
 await owner.goto(BASE + '/merchant/marketing')
 await owner.waitForSelector(tid('marketing-page'))
+// the page's data comes after the page: the terms (new demo data) or 新建 once it is there
+await owner.waitForSelector(`${tid('mk-terms-ok')}, ${tid('mk-new')}`)
 if (await owner.locator(tid('mk-terms-ok')).count()) await owner.click(tid('mk-terms-ok'))
 await owner.waitForSelector(tid('mk-new'))
 if (!(await owner.locator(tid('mk-campaign')).count())) {
@@ -205,8 +211,16 @@ step(`the cashier sees ₱138 paid from the balance and closed table ${table.nam
 async function pickSource() {
   await owner.waitForSelector(tid('mo-balance'))
   await owner.waitForSelector(tid('mo-phone-account'))
-  await owner.click(tid('mo-src-wechat'))
-  await owner.waitForSelector(`${tid('mo-src-wechat')}[aria-pressed=true]`)
+  // a line still coming in can move the row as it is pressed and the press
+  // lands elsewhere, 微信 staying off (failed on CI again on 2026-12-22):
+  // pressed again while it is off, three times at most (a press can only
+  // turn it on while it is off)
+  const on = `${tid('mo-src-wechat')}[aria-pressed=true]`
+  for (let i = 0; i < 3 && !(await owner.locator(on).count()); i++) {
+    await owner.click(tid('mo-src-wechat'))
+    await owner.waitForSelector(on, { timeout: 3000 }).catch(() => {})
+  }
+  await owner.waitForSelector(on, { timeout: 1000 })
 }
 
 // ---- 第二批: the delivery desk (§4.6) ----
@@ -348,4 +362,4 @@ step(`the customer's pay code paid order ${byCode.public_no}; their page lists t
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()
 console.log('balance first e2e passed')
-})().catch(e => { console.error(e); process.exit(1) })
+})().catch(async e => { console.error(e); await shotAll(); process.exit(1) })
