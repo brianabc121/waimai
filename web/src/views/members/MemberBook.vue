@@ -9,7 +9,7 @@ import { ApiError, del, get, put } from '../../api'
 import { latest } from '../../retry'
 import { has, money, t } from '../../i18n'
 import { shopPhone } from '../../phoneText'
-import { can, session, sellsServices } from '../../session'
+import { can, session, sellsServices, storeCountry } from '../../session'
 import { balanceLine, closeAuto, deskBalance, type DeskBalance } from '../../deskCredit'
 import MemberServiceBox from './MemberServiceBox.vue'
 import OxPager from '../OxPager.vue'
@@ -193,7 +193,8 @@ function edit(m: Member) {
 }
 // the number box: a number kept whole; one typed without its code is of the member's number's country
 const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)
-const phoneCountry = computed(() => splitE164(ed.m?.phone ?? '')?.country || 'PH')
+// a member without a number yet starts in the store's country (review R11 F02-14)
+const phoneCountry = computed(() => splitE164(ed.m?.phone ?? '')?.country || storeCountry())
 const addrChanged = computed(() => !!ed.m && ed.m.lat != null && ed.address_line.trim() !== ed.m.address_line)
 async function save() {
   const m = ed.m

@@ -39,10 +39,12 @@ function reset(id: number) { const r = { ...right.value }; delete r[id]; right.v
 // the hand-over found a bag wrong after all
 watch(() => props.sheet.wrong, id => { if (id) { rows.value[id]?.wrong(props.sheet.err); reset(id) } })
 function go() { if (all.value && !props.sheet.busy) emit('go', { ...right.value }) }
+// not while the hand-over is on its way (review R11 F17-5)
+function shut() { if (!props.sheet.busy) emit('close') }
 </script>
 
 <template>
-  <div class="hcs-mask" @click.self="emit('close')">
+  <div class="hcs-mask" @click.self="shut">
     <div class="hcs" role="dialog" :aria-label="sheet.title" data-testid="hc-sheet">
       <h3>{{ sheet.title }}</h3>
       <p class="hcs-sub">🧾 {{ t('hc.sh.sub') }}</p>
@@ -53,7 +55,7 @@ function go() { if (all.value && !props.sheet.busy) emit('go', { ...right.value 
       <div class="hcs-foot">
         <span class="muted small">{{ sheet.note }}</span>
         <span class="sp"></span>
-        <button type="button" class="btn" @click="emit('close')">{{ t('cancel') }}</button>
+        <button type="button" class="btn" :disabled="sheet.busy" data-testid="hc-sheet-cancel" @click="shut">{{ t('cancel') }}</button>
         <button type="button" class="btn primary" :disabled="!all || sheet.busy || waiting" data-testid="hc-sheet-go" @click="go">{{ goText }}</button>
       </div>
     </div>

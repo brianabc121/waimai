@@ -596,23 +596,29 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 		branchID, p.from, p.to, brands).Scan(&r.Out); err != nil {
 		return nil, err
 	}
-	// what became of the orders that failed
+	// what became of the orders that failed. Whose side a close was on is
+	// counted of these same orders: it was counted of the closes written in
+	// the period, so an order that failed yesterday and was closed today
+	// showed "closed 0 (customer's side 1)" today and "closed 1 (0, 0)"
+	// for yesterday (review 21f1e0c B37-11).
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE o.fulfillment_status = 'delivered'),
 			count(*) FILTER (WHERE `+failClosedSQL+`),
+			count(*) FILTER (WHERE `+failClosedSQL+` AND o.fail_fault = 'customer'),
+			count(*) FILTER (WHERE `+failClosedSQL+` AND o.fail_fault = 'store'),
 			count(*) FILTER (WHERE o.acceptance_status <> 'cancelled' AND o.fulfillment_status = 'delivery_failed'),
 			count(*) FILTER (WHERE o.acceptance_status <> 'cancelled' AND o.fulfillment_status NOT IN ('delivered', 'delivery_failed'))
 		FROM orders o WHERE o.id IN (SELECT order_id FROM delivery_fails WHERE branch_id=$1 AND at >= $2 AND at < $3)
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
-		branchID, p.from, p.to, brands).Scan(&r.Delivered, &r.Closed, &r.Open, &r.Again); err != nil {
+		branchID, p.from, p.to, brands).Scan(&r.Delivered, &r.Closed, &r.ClosedCustomer, &r.ClosedStore, &r.Open, &r.Again); err != nil {
 		return nil, err
 	}
-	// the closes of the period, as they were recorded
+	// the money of the closes made in the period, as they were recorded
+	// (kept is turnover of the day of the close)
 	var kept, gave int64
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE detail->>'fault' = 'customer'), count(*) FILTER (WHERE detail->>'fault' = 'store'),
-			COALESCE(sum((detail->>'kept')::bigint), 0),
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum((detail->>'kept')::bigint), 0),
 			COALESCE(sum(COALESCE((detail->>'to_give_back')::bigint, 0) + COALESCE((detail->>'credit_back')::bigint, 0)), 0)
 		FROM audit_logs WHERE branch_id=$1 AND action = 'order.closed_after_failed_delivery' AND created_at >= $2 AND created_at < $3`+
-		brandOrders(4, "order_id"), branchID, p.from, p.to, brands).Scan(&r.ClosedCustomer, &r.ClosedStore, &kept, &gave); err != nil {
+		brandOrders(4, "order_id"), branchID, p.from, p.to, brands).Scan(&kept, &gave); err != nil {
 		return nil, err
 	}
 	var wasted int64

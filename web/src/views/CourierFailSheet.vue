@@ -31,7 +31,8 @@ async function send() {
     await post(`/merchant/orders/${props.order.id}/courier/fail`, { code: code.value, reason: words.value.trim(), fee: feeMinor.value })
     emit('done', t('sb.cf.done', { no: props.order.public_no, s: props.job.service }))
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'VALIDATION' && !feeOk.value ? t('dsp.cr.bad_fee') : (e as Error).message
+    // the reason is complete before anything is sent, so what the server finds wrong is the fee (review R11 F17-13)
+    error.value = e instanceof ApiError && e.code === 'VALIDATION' ? t('dsp.cr.bad_fee') : (e as Error).message
   } finally { busy.value = false }
 }
 </script>

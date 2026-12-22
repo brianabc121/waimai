@@ -7,6 +7,7 @@
 // rider made them late. Worked out by the server; nothing here counts.
 import { computed, ref, watch } from 'vue'
 import { get } from '../api'
+import { latest } from '../retry'
 import { t } from '../i18n'
 import { seqText } from '../seq'
 import { hm } from '../dispatch'
@@ -21,22 +22,35 @@ const list = ref<DeliveredList | null>(null)
 const error = ref('')
 const busy = ref(false)
 
+// the list is the answer to the day and the filter chosen last: an earlier one coming back late is dropped, and
+// only the last one ends "busy" (review R11 F17-4)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   busy.value = true; error.value = ''
   try {
     const q = new URLSearchParams()
     if (day.value) q.set('day', day.value)
     if (only.value) q.set('only', only.value)
-    list.value = await get<DeliveredList>(`/merchant/branches/${props.branchId}/dispatch/delivered?${q}`)
-    if (!day.value) day.value = list.value.day
-  } catch (e) { error.value = (e as Error).message }
+    const l = await get<DeliveredList>(`/merchant/branches/${props.branchId}/dispatch/delivered?${q}`)
+    if (!mine()) return
+    list.value = l
+    if (!day.value) day.value = l.day
+  } catch (e) {
+    if (!mine()) return
+    error.value = (e as Error).message
+  }
   busy.value = false
 }
 void load()
 watch(only, () => void load())
 
 function shift(n: number) {
-  const d = new Date(`${day.value || list.value?.day}T00:00:00Z`)
+  // no day known yet (the first read failed): read today's again (review R11 F17-8)
+  const from = day.value || list.value?.day
+  if (!from) { void load(); return }
+  const d = new Date(`${from}T00:00:00Z`)
+  if (Number.isNaN(d.getTime())) { day.value = ''; void load(); return }
   d.setUTCDate(d.getUTCDate() + n)
   day.value = d.toISOString().slice(0, 10)
   void load()

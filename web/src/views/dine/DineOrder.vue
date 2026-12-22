@@ -11,6 +11,7 @@ export interface DeskLine { item_id: number; option_ids: number[]; note_tags: nu
 // the round opens it again, to change it or write its item note. A phone shows the
 // dishes as a list and the round in a bar at the bottom.
 import { useNow } from '../../now'
+import { imeKey } from '../../ime'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../../api'
 import { isZh, mn, money, t } from '../../i18n'
@@ -192,7 +193,10 @@ const typing = computed(() => typingPart(sheet.text))
 const typedDone = computed(() => noteFocus.value && !!typing.value && !/[，,]\s*$/.test(sheet.text) && ![...mine.value, ...usual.value].includes(typing.value))
 // a store tag the typed words find: Enter picks it, as on the delivery desk
 const tagHit = computed(() => typedDone.value ? findTag(sheetNote.value?.tags ?? [], x => mn(x), typing.value) : null)
-function noteEnter() {
+function noteEnter(e: KeyboardEvent) {
+  // the Enter that picks a word in an input method is not ours (review R11 F02-11)
+  if (imeKey(e)) return
+  e.preventDefault()
   const g = sheetNote.value, x = tagHit.value
   if (!g || !x) return
   if (!sheet.tags.includes(x.id)) sheet.tags = toggleTag(sheet.tags, g, x.id)
@@ -441,7 +445,7 @@ const cartOpen = ref(false)
               <NoteMemoryChips v-model="sheet.text" class="dd-usual" size="lg" manage :mine="mine" :store="usual" :max="noteMax" :filter="typedDone ? typing : ''"
                 @manage="memOpen = true" />
               <label class="dd-notebox" :class="{ has: sheet.text }">
-                <input v-model="sheet.text" :maxlength="noteMax" :placeholder="b.notes.placeholder || t('dd.note_ph')" data-testid="dd-note-in" @keydown.enter.prevent="noteEnter" @focus="noteFocus = true" @blur="noteFocus = false" />
+                <input v-model="sheet.text" :maxlength="noteMax" :placeholder="b.notes.placeholder || t('dd.note_ph')" data-testid="dd-note-in" @keydown.enter="noteEnter" @focus="noteFocus = true" @blur="noteFocus = false" />
                 <button v-if="sheet.text" type="button" class="clr" :aria-label="t('dd.clear')" @click.prevent="sheet.text = ''">✕</button>
                 <span class="cnt">{{ sheet.text.length }}/{{ noteMax }}</span></label>
               <div v-if="tagHit" class="dd-notehint">{{ t('dd.note_enter', { s: mn(tagHit) }) }}</div>

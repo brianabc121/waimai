@@ -27,6 +27,8 @@ defineExpose({ open })
 const fix = computed(() => { void props.now; const p = lastFix(); return p && props.now - Date.parse(p.at) < 10 * 60000 ? p : null })
 const ready = computed(() => !!sheet.kind && (sheet.kind !== 'other' || !!sheet.note.trim()) && (!!fix.value || !!sheet.place.trim()))
 const reportKey = stableKey()
+// no signal says so in the rider's language, not "network error" (review R11 F03-11)
+const errWords = (e: unknown) => e instanceof ApiError && e.code === 'NETWORK' ? t('offline') : (e as Error).message
 async function report() {
   if (!ready.value || sheet.busy) return
   const p = fix.value
@@ -41,7 +43,7 @@ async function report() {
   } catch (e) {
     const d = e instanceof ApiError ? e.details as { field?: string } | undefined : undefined
     sheet.error = e instanceof ApiError && e.code === 'NOT_ON_THE_ROAD' ? t('jj.s.err.NOT_ON_THE_ROAD')
-      : d?.field === 'place_note' ? t('jj.r.no_pos') : (e as Error).message
+      : d?.field === 'place_note' ? t('jj.r.no_pos') : errWords(e)
   }
   sheet.busy = false
 }
@@ -75,7 +77,7 @@ async function fixed(ask: boolean) {
     await post('/rider/trouble/fixed', {}, { 'Idempotency-Key': fixKey.for({ id: tr.value?.id }) })
     fixKey.done()
     emit('changed')
-  } catch (e) { emit('error', (e as Error).message) }
+  } catch (e) { emit('error', errWords(e)) }
   busy.value = false
 }
 </script>

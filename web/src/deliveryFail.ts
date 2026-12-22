@@ -67,6 +67,7 @@ extend({
   'sb.d.record': ['30 天 {n} 次送失败', '{n} failed in 30 days'],
   'sb.d.record_title': ['这位顾客 30 天里送失败（顾客原因）', "This customer's failed deliveries in 30 days (their side)"],
   'sb.d.record_hint': ['只是提醒，要不要先收款由你定', 'Only a hint: you decide whether to take payment first'],
+  'sb.d.record_more': ['只列最近 {n} 张', 'The latest {n} are listed'],
   'sb.d.record_closed': ['已关闭', 'Closed'],
   'sb.d.record_open': ['还在处理', 'Being handled'],
   'sb.d.wait_set': ['门口等候 {n} 分钟', 'Wait at the door {n} min'],

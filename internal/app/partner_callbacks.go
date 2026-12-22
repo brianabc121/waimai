@@ -217,11 +217,28 @@ func (a *App) PartnerCallbackDone(ctx context.Context, d DueCallback, r Delivery
 	return err
 }
 
-// PartnerCallbackNotMade writes a try that never reached the partner (its
-// secret could not be opened, the message could not be made): a failed
-// try, not one taken again every second (review a8647ba D-4).
+// PartnerCallbackNotMade writes a try that never reached the partner
+// because its secret never opens: a failed try, not one taken again every
+// second (review a8647ba D-4). What failed on our own side for now is
+// PartnerCallbackHeld's.
 func (a *App) PartnerCallbackNotMade(ctx context.Context, d DueCallback, why string) error {
 	return a.PartnerCallbackDone(ctx, d, DeliveryResult{Error: why})
+}
+
+// PartnerCallbackHeld puts off a callback our own side could not send for
+// now (the database did not answer): it comes back after WebhookHoldWait,
+// is not a try, and is given up PartnerCallbackHours after it was made
+// (review 21f1e0c B34+B35-3, as DeliveryHeld).
+func (a *App) PartnerCallbackHeld(ctx context.Context, d DueCallback, why string) error {
+	next := time.Now().Add(WebhookHoldWait)
+	status := "pending"
+	if next.After(d.CreatedAt.Add(PartnerCallbackHours * time.Hour)) {
+		status = "failed"
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE partner_callbacks SET status=$2, next_at=$3, last_error=$4,
+		done_at=CASE WHEN $2 = 'failed' THEN now() END, locked_until=NULL WHERE id=$1 AND status='pending'`,
+		d.ID, status, next, truncateRunes(why, 300))
+	return err
 }
 
 // ReleasePartnerCallbacks hands back callbacks taken and not sent this turn.

@@ -42,7 +42,9 @@ const open = (f: string) => !!win.value?.mode && why(f) === ''
 // the numbers are kept whole (+639171234567); a new one without its code is
 // of the country of the number it replaces
 const phoneNow = o.contact_phone || o.customer_phone
-const phoneCountry = splitE164(phoneNow)?.country || 'PH'
+// (of the store's country when the order has no number that says: it was the Philippines for every store, review
+// 21f1e0c F14-19)
+const phoneCountry = computed(() => splitE164(phoneNow)?.country || win.value?.country || 'PH')
 const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null), waBox = ref<InstanceType<typeof PhoneInput>[]>([])
 const IM = ['wechat', 'telegram', 'line', 'whatsapp'] as const
 type Im = typeof IM[number]
@@ -72,10 +74,12 @@ function picked(a: Address) {
   if (a.id === win.value?.address_id && !chosen.value) return
   if (!chosen.value) before = { customer_name: f.customer_name, phone: f.phone, address_unit: f.address_unit, address_note: f.address_note }
   chosen.value = a.id === win.value?.address_id ? null : a
-  // the address brings its own unit and way, and who to reach there
+  // the address brings its own unit and way, and who to reach there: over what the panel had before any address was
+  // picked, not over the address picked a moment ago. Picked B (Maria, her number) and then C (nobody written): the
+  // order went to C with Maria's name and number (review 21f1e0c F14-6)
+  Object.assign(f, before ?? { customer_name: was.customer_name, phone: was.phone, address_unit: was.address_unit, address_note: was.address_note })
   const c = chosen.value
   if (!c) {
-    Object.assign(f, before ?? { customer_name: was.customer_name, phone: was.phone, address_unit: was.address_unit, address_note: was.address_note })
     before = null
     return
   }

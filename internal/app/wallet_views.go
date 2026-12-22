@@ -604,10 +604,15 @@ func (a *App) AdminFreezeCredit(ctx context.Context, actor AdminActor, accountID
 		// store go together. Frozen here they are frozen on their own
 		// (frozen_own), which a store's balances being freed does not undo;
 		// freed here they stay frozen while the store's balances are (review
-		// 5b80f72 B04-4).
+		// 5b80f72 B04-4). Freed here while the store's are frozen, they say
+		// the store's reason again: the note was emptied, and the platform's
+		// page showed a frozen balance with no reason (review 21f1e0c
+		// B02+B03+B04-8).
 		tag, err := tx.Exec(ctx, `UPDATE wallet_accounts w SET frozen_own=$2, updated_at=now(),
 				frozen = $2 OR `+bookFrozen("w")+`,
-				frozen_note = CASE WHEN $2 THEN $3 ELSE '' END
+				frozen_note = CASE WHEN $2 THEN $3 ELSE COALESCE((SELECT fb.credit_frozen_note FROM branches fb
+					WHERE fb.credit_frozen AND (fb.id = w.branch_id OR (fb.merchant_id = w.merchant_id AND fb.currency = w.currency))
+					ORDER BY fb.id LIMIT 1), '') END
 			FROM wallet_accounts a WHERE a.id=$1 AND a.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
 			AND w.customer_id = a.customer_id AND w.scope_id = a.scope_id AND w.currency = a.currency
 			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')`, accountID, frozen, note)
@@ -641,7 +646,8 @@ func (a *App) AdminFreezeBranchCredits(ctx context.Context, actor AdminActor, br
 	}
 	var n int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE branches SET credit_frozen=$2 WHERE id=$1`, branchID, frozen)
+		tag, err := tx.Exec(ctx, `UPDATE branches SET credit_frozen=$2, credit_frozen_note = CASE WHEN $2 THEN $3 ELSE '' END WHERE id=$1`,
+			branchID, frozen, note)
 		if err != nil {
 			return err
 		}

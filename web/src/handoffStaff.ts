@@ -89,8 +89,11 @@ export function useHandoffCheck() {
       const orders = checkAsked(e)
       if (!orders) throw e
       return new Promise<boolean>((resolve, reject) => {
+        // a sheet still open for an earlier hand-over gives way: closed, unless it is on its way (then go settles it)
+        const old = pending, sending = !!sheet.value?.busy
         pending = { send, resolve, reject }
         sheet.value = { ...what, orders, err: '', wrong: 0, wait: '', busy: false }
+        if (!sending) old?.resolve(false)
       })
     }
   }
@@ -98,11 +101,14 @@ export function useHandoffCheck() {
     const p = pending, s = sheet.value
     if (!p || !s || s.busy) return
     s.busy = true; s.err = ''; s.wrong = 0
+    // the sheet is this hand-over's only while it is still the one waiting: an answer that comes after another
+    // hand-over opened its sheet settles its own caller and leaves that sheet alone (review R11 F17-5)
+    const shut = () => { if (pending === p) { pending = null; sheet.value = null } }
     try {
       await p.send(d)
     } catch (e) {
       s.busy = false
-      if (isCheckError(e)) {
+      if (isCheckError(e) && pending === p) {
         const more = checkAsked(e)
         if (more) s.orders = more
         s.err = checkText(e)
@@ -110,14 +116,17 @@ export function useHandoffCheck() {
         s.wait = waitUntil(e) || s.wait
         return
       }
-      pending = null; sheet.value = null
+      shut()
       p.reject(e)
       return
     }
-    pending = null; sheet.value = null
+    shut()
     p.resolve(true)
   }
   function close() {
+    // a hand-over on its way is not called off by closing the sheet: it may well go through, and saying "cancelled"
+    // would leave the order selected as if it had not left
+    if (sheet.value?.busy) return
     const p = pending
     pending = null; sheet.value = null
     p?.resolve(false)

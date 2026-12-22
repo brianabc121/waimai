@@ -29,6 +29,7 @@ import CourierFailSheet from './CourierFailSheet.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import ZoneTag from './ZoneTag.vue'
 import '../riderFloat'
+import { changeToHand, changeToSend, doorOf } from '../deskChange'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import FailCloseSheet from './FailCloseSheet.vue'
 import { useHandoffCheck, type Digits } from '../handoffStaff'
@@ -65,7 +66,8 @@ async function load() {
   const snapshot = await get<DispatchBoard>(`/merchant/branches/${bid}/dispatch`)
   if (seq === loadSeq) board.value = snapshot
 }
-const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
+// a board that could not be read is said: three empty columns read as "no orders" (review 21f1e0c F14-10)
+const { online, error: loadError, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
 
 const orders = computed(() => board.value?.orders ?? [])
 const tz = computed(() => board.value?.timezone || orders.value[0]?.timezone)
@@ -219,8 +221,6 @@ const shownChange = (o: Order) => {
   const s = typedChange[o.id]
   return s !== undefined && !c.given && !badTyped(s, c) ? toMinor(s) : c.change
 }
-// to take at the door, as the server has it: what comes back less the change
-const doorOf = (c: BoardChange) => c.back - c.change
 const changeEditable = (o: Order) => pickable(o) && !!changeOf(o) && !changeOf(o)!.given
 function editChange(o: Order) {
   if (typedChange[o.id] === undefined) typedChange[o.id] = String(toMajor(changeOf(o)?.change ?? 0))
@@ -252,9 +252,11 @@ function assign(handoff: boolean) {
       return
     }
   }
-  // the change the rider is given now: not of orders they hold already
-  const lines = pickedOrders.value.filter(o => changeOf(o) && !(changeOf(o)!.given && o.delivery?.rider_id === r.id))
-    .map(o => ({ no: seqText(o) || o.public_no, s: shownChange(o) })).filter(x => x.s > 0)
+  // the change the rider is given now: not of orders they hold already, nor of orders with nothing to take at the
+  // door any more (changeToHand, F14-4)
+  const lines = pickedOrders.value
+    .map(o => ({ no: seqText(o) || o.public_no, s: changeToHand(changeOf(o), shownChange(o), o.delivery?.rider_id ?? 0, r.id) }))
+    .filter(x => x.s > 0)
   const sum = lines.reduce((n, x) => n + x.s, 0)
   // what the rider takes at the door, as the order's card says it (the cash rounded, LQ4): not the order's total
   // (review 21f1e0c F14-8)
@@ -262,9 +264,8 @@ function assign(handoff: boolean) {
   const plan: AssignPlan = {
     handoff, rider: { id: r.id, display_name: r.display_name },
     list: pickedOrders.value.map(o => {
-      const c = changeOf(o)
       const p = { id: o.id, was: o.delivery?.rider_id ?? 0 }
-      return c ? { ...p, change: shownChange(o), due: doorOf(c) } : p
+      return { ...p, ...changeToSend(changeOf(o), shownChange(o)) }
     }),
   }
   if (sum > 0 || pending.length) changeAsk.value = { plan, name: r.display_name, sum, lines, pending }
@@ -300,6 +301,9 @@ async function doAssign(plan: AssignPlan) {
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
     if (e instanceof ApiError && e.code === 'TAKEN') {
       say(d?.rider_name ? t('dsp.taken', { no: String(d.public_no), name: String(d.rider_name) }) : t('dsp.taken_off', { no: String(d?.public_no ?? '') }))
+    } else if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED' && d?.public_no) {
+      // as the finish panel says it; the board is read again below (F14-17)
+      error.value = t('dsp.bk.changed', { no: String(d.public_no) })
     } else if (e instanceof ApiError && e.code === 'CHANGE_OVER' && d?.public_no) {
       error.value = t('rf.d.bad', { no: String(d.public_no), s: money(Number((d.detail as Record<string, unknown> | undefined)?.max ?? 0), cur.value) })
     } else if (d?.public_no) {
@@ -393,8 +397,11 @@ function backDone(msg: string) { backFor.value = 0; if (msg) say(msg); void refr
 // ---- an outside courier (§20, §26, Q13, PS5, PS6) ----
 const couriering = ref(false)
 // a failed delivery handed to a courier from its yellow card (docs/DELIVERY_FAIL_DESIGN.md §4.3, SB2): no ticket to check
-const courierFor = ref<Order | null>(null)
-function courierSent(msg: string) { couriering.value = false; courierFor.value = null; picked.value = []; say(msg); void refreshNow() }
+// the failed delivery sent with a courier, as the board has it now: kept as it was when the sheet opened, its amount
+// to collect stayed the old one after "it changed, look again" and every tap was refused (review 21f1e0c F14-5)
+const courierForId = ref(0)
+const courierFor = computed(() => orders.value.find(o => o.id === courierForId.value) ?? null)
+function courierSent(msg: string) { couriering.value = false; courierForId.value = 0; picked.value = []; say(msg); void refreshNow() }
 // a courier that brought it back undelivered ("送失败带回", §4.5, SB1): the money back to it, a failed delivery
 const courierBack = ref<Order | null>(null)
 function courierBackDone(msg: string) { courierBack.value = null; say(msg); void refreshNow() }
@@ -453,6 +460,7 @@ async function editBusy() {
   if (mins.length !== 4 || mins.some((m, i) => !Number.isInteger(m) || m < -60 || m > 120 || (i > 0 && m < mins[i - 1]))) {
     error.value = t('dsp.busy.bad'); return
   }
+  error.value = ''
   try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { busy_minutes: mins }) } catch (e) { error.value = (e as Error).message }
   await refreshNow()
 }
@@ -468,6 +476,7 @@ async function setTripMax() {
   if (s === null) return
   const n = Number(s)
   if (!Number.isInteger(n) || n < 1 || n > 20) { error.value = t('dsp.trip_max_bad'); return }
+  error.value = ''
   try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { trip_max: n }) } catch (e) { error.value = (e as Error).message }
   await refreshNow()
 }
@@ -478,6 +487,7 @@ async function setFailMinutes(key: 'fail_wait' | 'fail_remind') {
   if (s === null) return
   const n = Number(s)
   if (!Number.isInteger(n) || n < lo || n > hi) { error.value = t(wait ? 'sb.d.wait_bad' : 'sb.d.remind_bad'); return }
+  error.value = ''
   try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { [key]: n }) } catch (e) { error.value = (e as Error).message }
   await refreshNow()
 }
@@ -490,6 +500,7 @@ async function toggleCheck() {
   if (hqLock.value) return
   const on = !board.value?.handoff_check
   if (!on && !confirm(t('hc.set.off_q'))) return
+  error.value = ''
   try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: on }) } catch (e) { error.value = (e as Error).message }
   await refreshNow()
 }
@@ -542,7 +553,8 @@ let rang: Set<string> | null = null
 watch(alerts, a => {
   if (!board.value) return
   if (rang && a.some(k => !rang!.has(k))) chime()
-  rang = new Set([...(rang ?? []), ...a])
+  // only what is on now: an order unassigned again, a rider stuck again, rings again (F14-14)
+  rang = new Set(a)
 })
 
 // ---- a rider whose vehicle broke down (docs/RIDER_SWAP_DESIGN.md §4.2, §4.3, §4.7) ----
@@ -620,6 +632,7 @@ async function setSwapRemind() {
   if (s === null) return
   const n = Number(s)
   if (!Number.isInteger(n) || n < 3 || n > 30) { error.value = t('jj.d.remind_bad'); return }
+  error.value = ''
   try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { swap_remind: n }) } catch (e) { error.value = (e as Error).message }
   await refreshNow()
 }
@@ -674,6 +687,9 @@ const when = (iso: string) => whenText(iso, tz.value)
         </div>
       </div>
 
+      <div v-if="loadError" class="banner bad" data-testid="dp-load-error"><b>{{ t(board ? 'dsp.load_stale' : 'dsp.load_never') }}</b>
+        <span class="muted small">{{ loadError }}</span>
+        <button class="ghost small" type="button" data-testid="dp-load-again" @click="refreshNow()">{{ t('dsp.load_again') }}</button></div>
       <div v-if="error" class="banner bad" data-testid="dp-error">{{ error }}</div>
       <FailAlarm :orders="orders" :now="now" :sound="sound" @go="goFailed" />
       <TroubleAlarm :items="alarmItems" :now="now" :sound="sound" :remind="board?.swap_remind" @go="x => (swapFor = x.riderId)" />
@@ -725,7 +741,7 @@ const when = (iso: string) => whenText(iso, tz.value)
               <span class="d-prog-t">{{ t('dsp.ready', { r: readyN(o), n: live(o).length }) }}</span>
               <progress v-if="live(o).length" class="d-progress" :value="readyN(o)" :max="live(o).length" :aria-label="t('dsp.ready', { r: readyN(o), n: live(o).length })"></progress>
             </div>
-            <div v-if="!left.length" class="d-none">{{ t('dsp.empty') }}</div>
+            <div v-if="board && !left.length" class="d-none">{{ t('dsp.empty') }}</div>
             <details v-if="later.length" class="d-later" data-testid="dp-later">
               <summary>{{ t('dsp.later', { n: later.length }) }}</summary>
               <div v-for="o in later" :key="o.id" class="small">{{ hm(o.scheduled_for, tz) }} · {{ o.public_no }}</div>
@@ -794,8 +810,9 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <!-- a failed delivery: sent again (the rider it had, or the one picked), with a courier (SB2), or closed -->
                 <span v-if="failed(o) && handles" class="d-fa">
                   <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
-                  <button type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierFor = o">{{ t('dsp.cr.btn') }}</button>
-                  <button type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
+                  <button type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierForId = o.id">{{ t('dsp.cr.btn') }}</button>
+                  <!-- a parcel shipment is sent again, not closed here (review 21f1e0c B37-4) -->
+                  <button v-if="o.kind !== 'parcel'" type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
                 </span>
                 <span v-if="checking(o)" class="d-hc">
                   <em v-if="stuck.has(o.id)" class="d-tg bad" data-testid="dp-hc-stuck">{{ t('hc.dp.stuck') }}</em>
@@ -808,7 +825,7 @@ const when = (iso: string) => whenText(iso, tz.value)
               <button v-if="o.delivery?.status === 'assigned' && handles && !isPlatform(o)" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
               </div>
             </div>
-            <div v-if="!mid.length" class="d-none">{{ t('dsp.empty') }}</div>
+            <div v-if="board && !mid.length" class="d-none">{{ t('dsp.empty') }}</div>
           </div>
           <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
             <div class="d-tool-row">
@@ -922,7 +939,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 </div>
               </div>
             </template>
-            <div v-if="!right.length" class="d-none">{{ t('dsp.empty') }}</div>
+            <div v-if="board && !right.length" class="d-none">{{ t('dsp.empty') }}</div>
           </div>
           <div class="d-foot">{{ t('dsp.total', { n: right.length }) }}<span v-if="board?.due_right" data-testid="dp-due-right">{{ t('dsp.due_sum', { s: money(board.due_right, cur) }) }}</span><span v-if="rightLate" class="bad">{{ t('dsp.late_n', { n: rightLate }) }}</span></div>
         </section>
@@ -953,7 +970,8 @@ const when = (iso: string) => whenText(iso, tz.value)
     </div>
 
     <DispatchCourier v-if="couriering || courierFor" :orders="courierFor ? [courierFor] : pickedOrders" :currency="cur"
-      :check="!!board?.handoff_check && !courierFor" :names="board?.courier_names ?? []" @close="couriering = false; courierFor = null" @done="courierSent" />
+      :check="!!board?.handoff_check && !courierFor" :names="board?.courier_names ?? []" @close="couriering = false; courierForId = 0" @done="courierSent"
+      @refresh="refreshNow()" />
     <CourierFailSheet v-if="courierBack && courierOf(courierBack)" :key="'cf' + courierBack.id" :order="courierBack" :job="courierOf(courierBack)!"
       @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />

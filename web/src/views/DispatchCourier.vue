@@ -19,7 +19,7 @@ import { checkText, isCheckError } from '../handoffStaff'
 // check: the store checks the ticket before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §6.1, 图 05): the staff
 // types the 3 digits from the bag they hand the courier. names: the platforms this store typed before, the last first.
 const props = defineProps<{ orders: Order[]; currency: string; check?: boolean; names?: string[] }>()
-const emit = defineEmits<{ close: []; done: [msg: string] }>()
+const emit = defineEmits<{ close: []; done: [msg: string]; refresh: [] }>()
 
 // a rider of the store has it: take it back first (HAS_RIDER); any other goes, whatever is to collect (PS5), a
 // failed delivery back at the store too (its rider is taken off it, docs/DELIVERY_FAIL_DESIGN.md SB2)
@@ -46,7 +46,10 @@ const feeMinor = computed(() => fee.value.trim() === '' ? 0 : toMinor(fee.value)
 const feeOk = computed(() => Number.isFinite(feeMinor.value) && feeMinor.value >= 0)
 const digits = ref('')
 const row = ref<InstanceType<typeof HandoffCheckRow> | null>(null)
-const ready = computed(() => !!order.value && !!name.value && (!props.check || digits.value.length === 3))
+// the digits are asked of the orders the server checks: a store's goods order. A parcel's has no ticket number, and
+// any 3 digits passed for it (review 21f1e0c F14-13)
+const needCheck = computed(() => !!props.check && !!order.value && (order.value.kind ?? 'goods') === 'goods')
+const ready = computed(() => !!order.value && !!name.value && (!needCheck.value || digits.value.length === 3))
 
 // what the courier's app asks for: where, which door, who and their number, and the cash to take at the door
 const forCourier = (o: Order) => [addrText(o), o.address_unit ? `${t('of.address_unit')} ${o.address_unit}` : '', o.address_note,
@@ -71,10 +74,12 @@ async function send() {
   try {
     // due: what the card showed the courier hands over; another amount now is said, not recorded (LQ3)
     await post(`/merchant/orders/${o.id}/courier`, { service: name.value, rider: rider.value.trim(), track_url: url, fee: feeMinor.value,
-      due: doorDue(o), ...(digits.value ? { check_digits: digits.value } : {}) })
+      due: doorDue(o), ...(needCheck.value && digits.value ? { check_digits: digits.value } : {}) })
     emit('done', t('dsp.cr.sent', { no: o.public_no, s: name.value }))
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CHECK_WRONG') { row.value?.wrong(checkText(e)); return }
+    // the board is read again, and the sheet shows the order as it is now (F14-5)
+    if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') emit('refresh')
     error.value = e instanceof ApiError && e.code === 'AMOUNT_CHANGED' ? t('dsp.bk.changed', { no: o.public_no })
       : isCheckError(e) ? checkText(e) : (e as Error).message
   } finally { busy.value = false }
@@ -107,7 +112,7 @@ async function send() {
           <div v-if="!paidUp(order)" class="cr-pay muted small">{{ t('dsp.cr.pay_hint') }}</div>
           <button type="button" class="lnk" data-testid="dp-courier-copy" @click="copy">{{ copied ? t('dsp.cr.copied') : t('dsp.cr.copy') }}</button>
         </div>
-        <HandoffCheckRow v-if="check" ref="row" :order="{ order_id: order.id, public_no: order.public_no }" :head="t('hc.sh.cr')" :sub="t('hc.sh.cr_sub')"
+        <HandoffCheckRow v-if="needCheck" ref="row" :order="{ order_id: order.id, public_no: order.public_no }" :head="t('hc.sh.cr')" :sub="t('hc.sh.cr_sub')"
           @ok="d => digits = d" @reset="digits = ''" />
       </template>
       <p v-else-if="ok.length > 1" class="d-alert warn" data-testid="dp-courier-one">{{ t('dsp.cr.one') }}</p>

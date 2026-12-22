@@ -83,6 +83,9 @@ type CustomerEdit struct {
 	// AddressID is the customer's saved address the order goes to, if it
 	// still is one.
 	AddressID *int64 `json:"address_id"`
+	// Country is the store's (ISO 3166-1 alpha-2): a number typed without
+	// its code is taken as one of there (review 21f1e0c F14-19).
+	Country string `json:"country,omitempty"`
 	// PointID is a parcel's pickup point; Points the store's points it can
 	// move to (GZ11).
 	PointID *int64         `json:"point_id,omitempty"`
@@ -123,7 +126,7 @@ func (a *App) customerEdit(ctx context.Context, q Querier, n *orderNow) (*Custom
 	win := n.window(mapZone)
 	o := n.o
 	e := &CustomerEdit{Fields: win.Fields, ConfirmMinutes: max(1, b.AddonConfirmMinutes), ContactFields: []string{},
-		Slots: []time.Time{}}
+		Slots: []time.Time{}, Country: strings.ToUpper(b.CountryCode)}
 	var used int
 	var pending bool
 	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM order_changes WHERE order_id=$1 AND actor_type='customer'),
