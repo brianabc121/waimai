@@ -116,7 +116,9 @@ func TestChainBrandPage(t *testing.T) {
 	noErr(t, err)
 	if len(p.Outlets) != 2 || p.Outlets[0].Slug != sSlug || p.Outlets[1].Slug != tSlug || p.Far != 1 || p.Pick != sSlug ||
 		p.Outlets[0].Delivery == nil || p.Outlets[0].Delivery.Fee != 4900 || p.Outlets[0].Delivery.MinOrder != 30000 ||
-		!p.Outlets[1].NoDelivery || *p.Outlets[1].DistanceM < 490 || *p.Outlets[1].DistanceM > 510 || p.Outlets[0].Store == "" || p.Rating != nil {
+		!p.Outlets[1].NoDelivery || *p.Outlets[1].DistanceM < 490 || *p.Outlets[1].DistanceM > 510 || p.Outlets[0].Store == "" ||
+		// no review yet: the platform's default score (docs/RATING_DESIGN.md)
+		p.Rating == nil || *p.Rating != 5 || !p.RatingDefault {
 		t.Fatalf("the brand page: %+v", p)
 	}
 	// without a spot: every outlet

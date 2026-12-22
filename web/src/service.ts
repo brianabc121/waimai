@@ -289,7 +289,7 @@ export interface LicenceNeed { rule: LicenceRule; licence: BranchLicence | null 
 // ---- the marketplace's 到店服务 ----
 export interface MallService {
   slug: string; name: string; name_en: string; name_tr?: string; logo_url: string; cover_url: string; tagline: string; industry: string
-  city: string; district: string; currency: string; distance_m: number | null; rating: number | null; reviews: number
+  city: string; district: string; currency: string; distance_m: number | null; rating: number | null; rating_default?: boolean; reviews: number
   from_price: number; staff: number; next_free: string; next_day: string; today: boolean; licensed: string[]
   home: boolean; visit: boolean
 }

@@ -90,7 +90,7 @@ func TestMallOverHTTP(t *testing.T) {
 	if d["fee"] != float64(4900) || d["min_order"] != float64(20000) || d["eta_minutes"] != float64(25) || len(d) != 3 {
 		t.Fatalf("delivery terms: %v", d)
 	}
-	if s["status"] != "open" || s["rating"] != nil || s["distance_m"].(float64) < 200 || s["distance_m"].(float64) > 400 || s["currency"] != "PHP" {
+	if s["status"] != "open" || s["rating"] != 5.0 || s["rating_default"] != true || s["distance_m"].(float64) < 200 || s["distance_m"].(float64) > 400 || s["currency"] != "PHP" {
 		t.Fatalf("card: %v", s)
 	}
 	if r := out["region"].(map[string]any); r["city"] != city || r["country_code"] != "PH" {

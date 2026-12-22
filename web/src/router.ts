@@ -309,6 +309,7 @@ export const router = createRouter({
         { path: 'addresses', component: () => import('./views/admin/AdminAddresses.vue'), meta: { title: 'ad.addresses' } },
         { path: 'delivery-addresses', component: () => import('./views/admin/AdminDeliveryAddresses.vue'), meta: { title: 'ad.delivery' } },
         { path: 'mall', component: () => import('./views/admin/AdminMall.vue'), meta: { title: 'ad.mall' } },
+        { path: 'ratings', component: () => import('./views/admin/AdminRatings.vue'), meta: { title: 'ad.rt.nav' } },
         { path: 'coupons', component: () => import('./views/admin/AdminCoupons.vue'), meta: { title: 'ad.coupons' } },
         { path: 'bills', component: () => import('./views/admin/AdminBills.vue'), meta: { title: 'bl.nav' } },
         { path: 'domains', component: () => import('./views/admin/AdminDomains.vue'), meta: { title: 'ad.dom.nav' } },

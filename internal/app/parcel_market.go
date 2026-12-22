@@ -662,10 +662,12 @@ type ShipQuery struct {
 
 // ShipOffer is one line of one forwarder, priced for the parcel.
 type ShipOffer struct {
-	Slug      string  `json:"slug"`
-	Store     string  `json:"store"`
-	Logo      string  `json:"logo"`
-	Currency  string  `json:"currency"`
+	Slug     string `json:"slug"`
+	Store    string `json:"store"`
+	Logo     string `json:"logo"`
+	Currency string `json:"currency"`
+	// Rating is the forwarder's score under the platform's rules
+	// (rating.go); Reviews is every review.
 	Rating    float64 `json:"rating"`
 	Reviews   int     `json:"reviews"`
 	Checked   bool    `json:"checked"`
@@ -690,6 +692,9 @@ type ShipOffer struct {
 	score float64
 	days  float64
 	id    int64
+	// recent is how many reviews of the last months the score is of, 0
+	// for the default score
+	recent int
 }
 
 // ShipPoint is a pickup point and how far it is (metres; nil without a place).
@@ -830,6 +835,9 @@ func (a *App) ShipCompare(ctx context.Context, in ShipQuery) (*ShipList, error) 
 		for _, o := range offers {
 			o.Slug, o.Store, o.Logo, o.Currency, o.New = b.Slug, b.Name, c.logo, b.Currency, c.new
 			o.Rating, o.Reviews, o.Checked, o.Shipped90, o.id = sum.Average, sum.Count, checked, sent[b.ID], b.ID
+			if !sum.Default {
+				o.recent = sum.Recent
+			}
 		}
 		out.Offers = append(out.Offers, offers...)
 	}
@@ -1045,6 +1053,11 @@ func rankOffers(offs []*ShipOffer, by string) {
 			if offs[i].Rating != offs[j].Rating {
 				return offs[i].Rating > offs[j].Rating
 			}
+			// the same score: the one more customers gave first, a
+			// default score last
+			if offs[i].recent != offs[j].recent {
+				return offs[i].recent > offs[j].recent
+			}
 			if offs[i].Reviews != offs[j].Reviews {
 				return offs[i].Reviews > offs[j].Reviews
 			}
@@ -1074,7 +1087,8 @@ func rankOffers(offs []*ShipOffer, by string) {
 		if o.Line.Stats != nil && o.Line.Stats.OnTime != nil {
 			onTime = float64(*o.Line.Stats.OnTime) / 100
 		}
-		if o.Reviews >= 3 {
+		// a default score counts as no score: the neutral 0.8
+		if o.recent >= 3 {
 			stars = o.Rating / 5
 		}
 		if most > 0 {

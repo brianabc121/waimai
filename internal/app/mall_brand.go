@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -100,10 +101,14 @@ type MallBrandPage struct {
 	LogoURL  string `json:"logo_url"`
 	CoverURL string `json:"cover_url"`
 	Intro    string `json:"intro"`
-	// Rating and Reviews are of every outlet together; Rating is nil below
-	// the mall's minimum of reviews, as on a card.
-	Rating  *float64 `json:"rating"`
-	Reviews int      `json:"reviews"`
+	// Rating and Reviews are of every outlet together: Rating is the score
+	// under the platform's rules (rating.go), RatingDefault the default one;
+	// Reviews is every review.
+	Rating        *float64 `json:"rating"`
+	RatingDefault bool     `json:"rating_default"`
+	Reviews       int      `json:"reviews"`
+	// recent is how many reviews of the last months the score is of
+	recent int
 	// Outlets are the ones the mall lists near the customer, in the mall's
 	// order: delivering to them first, then open, then nearest. Without a
 	// spot, every listed outlet.
@@ -133,14 +138,19 @@ func (a *App) MallBrand(ctx context.Context, slug string, at *LatLng, lang strin
 	if err != nil {
 		return nil, err
 	}
-	var avg float64
-	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(round(avg(r.rating), 1), 0)::float8
-		FROM reviews r JOIN brands br ON br.id = r.brand_id WHERE br.chain_brand_id = $1`, p.ID).Scan(&p.Reviews, &avg); err != nil {
+	rules, err := readRatingRules(ctx, a.DB)
+	if err != nil {
 		return nil, err
 	}
-	if p.Reviews >= mallMinReviews {
-		p.Rating = &avg
+	var avg float64
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE r.created_at >= $2),
+		coalesce(round(avg(r.rating) FILTER (WHERE r.created_at >= $2), 1), 0)::float8
+		FROM reviews r JOIN brands br ON br.id = r.brand_id WHERE br.chain_brand_id = $1`, p.ID, rules.since(time.Now())).
+		Scan(&p.Reviews, &p.recent, &avg); err != nil {
+		return nil, err
 	}
+	score, def := rules.score(avg, p.recent)
+	p.Rating, p.RatingDefault = &score, def
 	cands, err := a.mallCandidates(ctx, `EXISTS (SELECT 1 FROM brands x WHERE x.branch_id = b.id AND x.chain_brand_id = $1 AND x.status = 'active')`,
 		``, p.ID)
 	if err != nil {

@@ -1796,6 +1796,7 @@
  "sf.saved": "خصم {amt}",
  "sf.basket_empty": "هذه السلة فارغة",
  "sf.rating_title": "التقييم",
+ "sf.rating_recent": "من {n} تقييمات خلال آخر {m} أشهر",
  "sf.taste": "المذاق",
  "sf.packaging": "التغليف",
  "sf.delivery_score": "التوصيل",

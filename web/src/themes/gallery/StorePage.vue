@@ -59,7 +59,7 @@ function search() {
         <HmImg v-if="store.logo" class="gl-logo" :src="store.logo" alt="" ratio="1" eager />
         <h1>{{ store.name }}</h1>
         <p class="gl-facts">
-          <span v-if="rating">★ {{ rating.average.toFixed(1) }} ({{ rating.count }})</span>
+          <span v-if="rating">★ {{ rating.average.toFixed(1) }}<template v-if="rating.count"> ({{ rating.count }})</template></span>
           <span v-else>{{ t('sf.no_rating') }}</span>
           <span v-if="store.sales">{{ t('sf.sales', { n: store.sales }) }}</span>
           <span v-if="store.minOrder">{{ t('gallery.min', { amt: money(store.minOrder) }) }}</span>

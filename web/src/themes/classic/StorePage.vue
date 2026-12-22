@@ -176,7 +176,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 
     <nav class="shoptabs">
       <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ parcel.only ? t('jy.nav') : sells.services && !sells.goods ? t('bk.c.tab_services') : t('sf.tab_menu') }}</button>
-      <button :class="{ on: tab === 'reviews' }" data-tab="reviews" @click="tab = 'reviews'">{{ t('sf.tab_reviews') }}<small v-if="store.rating">{{ store.rating.count }}</small></button>
+      <button :class="{ on: tab === 'reviews' }" data-tab="reviews" @click="tab = 'reviews'">{{ t('sf.tab_reviews') }}<small v-if="store.rating?.count">{{ store.rating.count }}</small></button>
       <button v-if="feed.count" :class="{ on: tab === 'feed' }" data-tab="feed" data-testid="tab-feed" @click="tab = 'feed'">{{ t('fd.tab') }}<i v-if="feedDot" class="dot" data-testid="feed-dot"></i></button>
       <button :class="{ on: tab === 'info' }" data-tab="info" @click="tab = 'info'">{{ t('sf.tab_store') }}</button>
     </nav>

@@ -19,10 +19,17 @@ import (
 
 const reviewWindow = 30 * 24 * time.Hour
 
-// ReviewSummary is the store's score. The averages are 0 while Count is 0.
+// ReviewSummary is the store's score under the platform's rules (rating.go,
+// docs/RATING_DESIGN.md). Count is every review (the list); Average and the
+// parts are of the reviews of the last Months months, Recent of them, or
+// the platform's default score while there are too few (Default). A part
+// with no recent review (no delivery among them) is 0.
 type ReviewSummary struct {
 	Count     int     `json:"count"`
 	Average   float64 `json:"average"`
+	Recent    int     `json:"recent"`
+	Default   bool    `json:"default"`
+	Months    int     `json:"months"`
 	Taste     float64 `json:"taste"`
 	Packaging float64 `json:"packaging"`
 	Delivery  float64 `json:"delivery"`
@@ -142,16 +149,33 @@ func salesCounts(ctx context.Context, q Querier, branchID, brandID int64) (map[i
 	return sold, orders, err
 }
 
-// reviewSummary sums up the reviews of one of the store's brands (0 = all of them).
+// reviewSummary sums up the reviews of one of the store's brands (0 = all
+// of them) under the platform's rules of a score.
 func reviewSummary(ctx context.Context, q Querier, branchID, brandID int64) (*ReviewSummary, error) {
-	var s ReviewSummary
-	err := q.QueryRow(ctx, `SELECT count(*), coalesce(round(avg(rating), 1), 0)::float8,
-		coalesce(round(avg(taste), 1), 0)::float8, coalesce(round(avg(packaging), 1), 0)::float8,
-		coalesce(round(avg(delivery), 1), 0)::float8, count(taste),
-		coalesce(round(avg(speed), 1), 0)::float8, coalesce(round(avg(service), 1), 0)::float8, count(speed)
-		FROM reviews WHERE branch_id=$1 AND ($2 = 0 OR brand_id = $2)`, branchID, brandID).
-		Scan(&s.Count, &s.Average, &s.Taste, &s.Packaging, &s.Delivery, &s.Goods, &s.Speed, &s.Service, &s.Parcel)
-	return &s, err
+	rules, err := readRatingRules(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	s := ReviewSummary{Months: rules.Months}
+	err = q.QueryRow(ctx, `SELECT count(*), count(taste), count(speed), count(*) FILTER (WHERE created_at >= $3),
+		coalesce(round(avg(rating) FILTER (WHERE created_at >= $3), 1), 0)::float8,
+		coalesce(round(avg(taste) FILTER (WHERE created_at >= $3), 1), 0)::float8,
+		coalesce(round(avg(packaging) FILTER (WHERE created_at >= $3), 1), 0)::float8,
+		coalesce(round(avg(delivery) FILTER (WHERE created_at >= $3), 1), 0)::float8,
+		coalesce(round(avg(speed) FILTER (WHERE created_at >= $3), 1), 0)::float8,
+		coalesce(round(avg(service) FILTER (WHERE created_at >= $3), 1), 0)::float8
+		FROM reviews WHERE branch_id=$1 AND ($2 = 0 OR brand_id = $2)`, branchID, brandID, rules.since(time.Now())).
+		Scan(&s.Count, &s.Goods, &s.Parcel, &s.Recent, &s.Average, &s.Taste, &s.Packaging, &s.Delivery, &s.Speed, &s.Service)
+	if err != nil {
+		return nil, err
+	}
+	s.Average, s.Default = rules.score(s.Average, s.Recent)
+	if s.Default {
+		// every part starts at the default too
+		d := rules.DefaultScore
+		s.Taste, s.Packaging, s.Delivery, s.Speed, s.Service = d, d, d, d, d
+	}
+	return &s, nil
 }
 
 // ReviewPage is one page of a store's reviews.

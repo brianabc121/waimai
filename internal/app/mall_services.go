@@ -28,20 +28,23 @@ type MallServiceQuery struct {
 
 // MallService is one store card of the list.
 type MallService struct {
-	Slug      string   `json:"slug"`
-	Name      string   `json:"name"`
-	NameEn    string   `json:"name_en"`
-	NameTr    string   `json:"name_tr,omitempty"`
-	LogoURL   string   `json:"logo_url"`
-	CoverURL  string   `json:"cover_url"`
-	Tagline   string   `json:"tagline"`
-	Industry  string   `json:"industry"`
-	City      string   `json:"city"`
-	District  string   `json:"district"`
-	Currency  string   `json:"currency"`
-	DistanceM *int     `json:"distance_m"`
-	Rating    *float64 `json:"rating"`
-	Reviews   int      `json:"reviews"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	NameEn    string `json:"name_en"`
+	NameTr    string `json:"name_tr,omitempty"`
+	LogoURL   string `json:"logo_url"`
+	CoverURL  string `json:"cover_url"`
+	Tagline   string `json:"tagline"`
+	Industry  string `json:"industry"`
+	City      string `json:"city"`
+	District  string `json:"district"`
+	Currency  string `json:"currency"`
+	DistanceM *int   `json:"distance_m"`
+	// Rating is the store's score under the platform's rules (rating.go);
+	// RatingDefault: the default one. Reviews is every review.
+	Rating        *float64 `json:"rating"`
+	RatingDefault bool     `json:"rating_default"`
+	Reviews       int      `json:"reviews"`
 	// FromPrice is the lowest price of the services guests book themselves ("₱300 起").
 	FromPrice int64 `json:"from_price"`
 	Staff     int   `json:"staff"`
@@ -104,6 +107,13 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		// the most reviewed first, as the list shows them (B28b-3)
 		order = `(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id) DESC, b.id`
 	}
+	// the store's score, under the platform's rules (rating.go)
+	rules, err := readRatingRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, rules.since(time.Now()))
+	sinceP := "$" + strconv.Itoa(len(args))
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.logo_url, b.cover_url, b.tagline,
 		(SELECT min(i.price) FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived
 			AND i.online_bookable),
@@ -111,7 +121,9 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 			AND i.online_bookable ORDER BY i.price, i.id LIMIT 1),
 		(SELECT count(*) FROM service_staff s WHERE s.branch_id = b.id AND s.active AND s.online),
 		(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id),
-		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.branch_id = b.id), 0)::float8
+		(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id AND r.created_at >= `+sinceP+`),
+		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.branch_id = b.id
+			AND r.created_at >= `+sinceP+`), 0)::float8
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.mall_listed AND NOT b.mall_hidden
 			AND b.opened_at IS NOT NULL AND b.service_modes && ARRAY['visit', 'home'] AND `+licensedSQL+`
@@ -129,6 +141,7 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		logo, cover, tag string
 		from, item       *int64
 		staff, reviews   int
+		recent           int
 		rating           float64
 	}
 	byID := map[int64]found{}
@@ -136,7 +149,7 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 	for rows.Next() {
 		var id int64
 		var f found
-		if err := rows.Scan(&id, &f.logo, &f.cover, &f.tag, &f.from, &f.item, &f.staff, &f.reviews, &f.rating); err != nil {
+		if err := rows.Scan(&id, &f.logo, &f.cover, &f.tag, &f.from, &f.item, &f.staff, &f.reviews, &f.recent, &f.rating); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -171,10 +184,8 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		if f.from != nil {
 			s.FromPrice = *f.from
 		}
-		if f.reviews >= mallMinReviews {
-			r := f.rating
-			s.Rating = &r
-		}
+		r, def := rules.score(f.rating, f.recent)
+		s.Rating, s.RatingDefault = &r, def
 		if q.At != nil && b.latLng() != nil {
 			d := int(math.Round(metresBetween(*q.At, *b.latLng())))
 			if d > mallNearM {

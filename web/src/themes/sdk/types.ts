@@ -31,7 +31,9 @@ export interface StoreInfo {
   canSchedule: boolean
   // the store's minimum for delivery (an area may ask for more: the cart says)
   minOrder: number
-  // null: no reviews yet
+  // the store's score under the platform's rules (a store without enough
+  // recent reviews, a new one too, has the platform's default, 5.0 unless
+  // changed) and how many reviews it has in all, maybe 0; null: no score
   rating: { average: number; count: number } | null
   // orders sold
   sales: number
