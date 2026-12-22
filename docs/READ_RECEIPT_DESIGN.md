@@ -1,6 +1,6 @@
 # 聊天已读 / 未读（参考 Telegram）· 设计方案 v0.1
 
-> **状态（2026-12-22）：只有方案** · 方案 PR #594（只有文档）；等 brian 选第 16 节 Q1–Q14；不涉及金额和余额 · 全部文档见[总目录](README.md)
+> **状态（2026-12-22）：落实中** · brian 2026-12-22 回“给我全部落实”＝第 16 节 Q1–Q14 全按推荐；方案 PR #594 · 第一批上（店铺聊天、平台客服、顾客收件箱）PR #599 · 还没做：第一批下（骑手会话、闲置和招聘会话）、第二批（第 6.1 节会话里那行“小林 看过”、第 6.2 节已读未回、第 7 节粉丝群、第 8 节听过没、第 9 节新回应按钮）· 实现和方案不一样的地方见第 18 节 · 不涉及金额和余额 · 全部文档见[总目录](README.md)
 
 brian 的要求（2026-12-22）：
 
@@ -376,3 +376,30 @@ brian 的顾客和商家里有很多用 WhatsApp、钉钉的，顺带对照一�
 - 第三方资料：群已读名单 100 人和 7 天 <https://codeberg.org/slidge/slidgram/issues/7>；文件夹“全部标为已读” <https://bugs.telegram.org/c/821>；角标设置 <https://bugs.telegram.org/c/203>；勾在群里的说法 <https://www.guidingtech.com/telegram-read-receipts/>
 - WhatsApp（第三方教程，官方帮助页没搜到）：<https://www.tomsguide.com/how-to/how-to-turn-off-read-receipts-on-whatsapp>、<https://www.guidingtech.com/what-is-read-receipts-whatsapp/>
 - 钉钉已读状态接口：<https://help.dingtalk.io/zh/open/development/chatbot-batch-query-the-read-status-of-messages>；DING：<https://www.dingtalk.com/static/support>
+
+## 18. 落实记录
+
+brian 2026-12-22 回“给我全部落实”：Q1–Q14 全按推荐。第 14 节的第一批太大，拆成上下两个 PR；每批一个 PR、CI 过了合并。
+
+### 18.1 第一批上：店铺聊天、平台客服、顾客收件箱（PR #599）
+
+做了：
+
+- 迁移 `00334_read_receipt`（`00333` 被换骑手第二批 #598 占了）：`chat_threads.customer_read_id`、`store_read_id`、`store_marked_at`、`store_marked_by`；`support_threads.party_read_id`、`platform_read_id`、`platform_marked_at`、`platform_marked_by`；`*_read_at` 直接删掉（没上线，不搬数据）；新表 `im_reads`（第 12.2 节，`kind` 先放好 rider / deal / group）。
+- 后端 `internal/app/read_receipt.go`：读到哪一条（只增不减、不超过最后一条、重算未读）、记 `im_reads`、长按回执 `ChatReceipt`（第 11 节的隐私：顾客藏了在线状态、店铺拉黑了顾客时，非平台的人只看到“已读”，不给时间；顾客永远看不到哪位店员）、跟着消息清理。店铺 `ReadChat`、`MarkStoreChat`、`ReadAllStoreChats`；平台客服 `ReadSupport`、`MarkSupport`、`ReadAllSupport`；顾客收件箱 `ReadAllInbox`（八种会话都读，并清掉“标为未读”）。
+- 接口：所有店铺聊天、客服的 `…/read` 加可选 `{"to"}`，回 `{read_id, unread}`；`GET …/messages/:mid/receipt`（顾客、门店、门店客服、平台客服四处）；`PUT /merchant/branches/:bid/chats/:cid/mark`、`POST /merchant/branches/:bid/chats/read-all`（要“聊天设置”权限，即店主经理）；平台 `PUT /admin/support/:party/mark`、`POST /admin/support/read-all`；`POST /customer/inbox/read-all`。
+- 实时：读了的提示带读到哪的编号 `r`，也发给自己这一边（`s`），带推送的 tag（`g`）；页面收到自己这边读了就更新角标、收起这个会话的推送。
+- 页面：`web/src/im/seen.ts`（真看到才算），`ChatPane`（顾客、门店都用）、`SupportChat`、平台 `SupportDesk` 换掉“打开就读”；后台勾后面写“已读 / 未读”；长按菜单最上面一行回执；列表行 ✓ / ✓✓（`RowTick.vue`）；商家客户消息、平台客服的行菜单“标为未读”、红点、“全部标为已读”；顾客收件箱“未读”筛选下“全部标为已读”；平台“所有会话”每条下面一行“顾客 已读 12-22 14:05”“门店 小林 看过 12-22 14:05”；“消息设置”开关改名“显示我的在线状态和已读时间”。
+- 测试：Go `TestReadUpTo`、`TestReadTimePrivacy`、`TestMarkUnreadDesk`、`TestReadSupport`、`TestReadAllInbox`；浏览器 `e2e/readreceipt.cjs`（CI 第 1 组最后）。
+
+和方案不一样的地方（我定的，brian 没逐条表态）：
+
+1. **文案前缀用 `rcp.`**，不是第 12.6 节写的 `rr.`：`rr.` 早被骑手工作汇总占了。
+2. **怎么算“看到”**：页面在前台，并且鼠标在消息区上或窗口在最前面（电脑版消息小窗在框里，看外面那一层窗口）；气泡露出一半，或者一条长消息占了半个消息区；每秒最多报一次。
+3. **发消息顺带读**只在对方确实有没读的消息时才记一行、发一次提示；同样，“读到哪”往前走了但没经过对方的消息（比如只是自己发的），不记 `im_reads`、不发提示，免得对方那边勾乱跳。
+4. **列表行带 `last_id`**（最后一条消息的编号），列表的 ✓✓ 按“对方读到哪 ≥ 最后一条”算，和气泡上一样。
+5. **长按回执已经给店里看“小林 看过 今天 14:05”**（第 6.1 节的一部分，数据第一批就有）；会话里最后一条下面那行和列表里的名字还在第二批。
+6. **在打开的会话上点“标为未读”会退出这个会话**（像 Telegram），不然页面开着马上又读掉了。
+7. **门店“全部标为已读”的确认框不写个数**：列表分页、按品牌筛，前端数不准；平台客服和顾客收件箱写个数。
+8. 店员一分钟最多发 20 条（原有规则），浏览器测试用 18 条新消息演示“只读了屏幕上那几条”，不是第 13 节写的 30 条。
+

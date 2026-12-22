@@ -125,7 +125,7 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 		// one the assistant took never counted (review 5b80f72 B19-7)
 		if !m.quiet {
 			if _, err := tx.Exec(ctx, `UPDATE `+threads+` SET `+reader+`_unread = GREATEST(`+reader+`_unread - 1, 0)
-				WHERE id=$1 AND COALESCE(`+reader+`_read_at, '-infinity') < $2`, m.thread, m.at); err != nil {
+				WHERE id=$1 AND `+reader+`_read_id < $2`, m.thread, m.id); err != nil {
 				return err
 			}
 		}

@@ -159,11 +159,13 @@ func TestChatOverHTTP(t *testing.T) {
 	if len(list(owner.want(200, "", "GET", "/merchant/branches/"+bid+"/chats?active=1&q=ann", nil), "chats")) != 1 {
 		t.Fatal("search by name with an open order")
 	}
-	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%s/chats/%d/read", bid, custID), nil)
+	if r := owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%s/chats/%d/read", bid, custID), nil); r["read_id"].(float64) == 0 || r["unread"].(float64) != 0 {
+		t.Fatalf("read to the last: %v", r)
+	}
 	if sl := owner.want(200, "", "GET", "/merchant/branches/"+bid+"/chats?unread=1", nil); len(list(sl, "chats")) != 0 || sl["unread"].(float64) != 0 {
 		t.Fatalf("read: %v", sl)
 	}
-	if chat := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil); chat["peer_read_at"] == nil {
+	if chat := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil); chat["peer_read_id"].(float64) == 0 {
 		t.Fatalf("the customer sees it was read: %v", chat)
 	}
 	if why := say(t, bIM, cIM, "sure, done", ownerID); why != "" {

@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
+import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, receipt, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -42,13 +42,15 @@ import '../im/im.css'
 import { ding, sendKey } from '../../im/prefs'
 import { drop, flush, keeps, newCid, offline, onOutbox, outbox, queue, retryLater, waitingIn, type Waiting } from '../../im/outbox'
 import { afterSend } from '../../homeApp'
+import { useSeen } from '../../im/seen'
+import { receiptLine } from '../../im/receipt'
 
 const props = defineProps<{
   peer: string
   self: 'customer' | 'store' | 'platform'
   branchId?: Side // the account this page writes as: the store's branch, or 'platform'
   staff?: { uid: number; name: string }
-  peerReadAt: string | null
+  peerReadId: number // the other side read up to this message (docs/READ_RECEIPT_DESIGN.md §12.1)
   blocked?: string // why nothing can be sent, when it cannot
   desk?: boolean // the store desk (wording of the box)
   uploadPath: string // where this conversation's pictures are uploaded
@@ -80,7 +82,7 @@ function brandAt(i: number): BrandRef | null {
   }
   return props.brands.find(b => b.id === m.brand) ?? null
 }
-const emit = defineEmits<{ seen: []; activity: []; order: [order: ChatOrder]; drafting: [on: boolean]; optout: [msg: string] }>()
+const emit = defineEmits<{ seen: [to: number]; activity: []; order: [order: ChatOrder]; drafting: [on: boolean]; optout: [msg: string] }>()
 
 const list = ref<ChatMsg[]>([])
 // the store's desk: where the learnt pieces an assistant's message used came
@@ -102,13 +104,16 @@ function learnt(m: ChatMsg): string {
 const end = ref(true), loading = ref(true), error = ref('')
 const draft = ref(''), box = ref<HTMLElement | null>(null)
 watch(() => !!draft.value.trim(), on => emit('drafting', on))
-const readAt = ref(0)
-watch(() => props.peerReadAt, v => { readAt.value = Math.max(readAt.value, v ? Date.parse(v) : 0) }, { immediate: true })
+// how far the other side read, as a message number: only forward (§4)
+const readTo = ref(0)
+watch(() => props.peerReadId, v => { readTo.value = Math.max(readTo.value, v || 0) }, { immediate: true })
 
 // how the list scrolls (docs/IM_UX_DESIGN.md §6.4): reaching the top reads earlier ones
 const scroll = useChatScroll(box, { older: () => earlier(), hasOlder: () => !end.value && !loading.value })
 function toBottom() { scroll.toBottom() }
-function seen() { if (document.visibilityState === 'visible') emit('seen') }
+// what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
+const seenCtl = useSeen(box, to => emit('seen', to))
+function seen() { seenCtl.check() }
 // the first new message when the conversation opened: "N new messages" over it
 const newId = ref(''), newCount = ref(0)
 
@@ -120,7 +125,8 @@ function keepList() { if (cacheKey.value && !loading.value && list.value.length)
 onBeforeUnmount(keepList)
 
 async function load() {
-  loading.value = true; error.value = ''; list.value = []; readAt.value = props.peerReadAt ? Date.parse(props.peerReadAt) : 0
+  loading.value = true; error.value = ''; list.value = []; readTo.value = props.peerReadId || 0
+  seenCtl.reset()
   const peer = props.peer
   try {
     const key = cacheKey.value
@@ -588,7 +594,7 @@ onMounted(() => {
     scroll.arrived(m.mine)
     if (!m.mine) { seen(); heard(props.typingKey); if (props.self === 'customer') ding() }
     emit('activity'); touched()
-  }, peer => { if (peer === props.peer) readAt.value = Date.now() }, (peer, m) => {
+  }, (peer, to, self) => { if (peer === props.peer && !self) readTo.value = Math.max(readTo.value, to) }, (peer, m) => {
     // recalled or reacted to: the server's copy replaces ours
     const i = peer === props.peer ? list.value.findIndex(x => x.id === m.id) : -1
     if (i >= 0) list.value[i] = { ...m, state: 'sent' }
@@ -631,7 +637,7 @@ watch(() => chat.state, now => {
 const lastRead = computed(() => {
   for (let i = list.value.length - 1; i >= 0; i--) {
     const m = list.value[i]
-    if (m.mine && m.state === 'sent') return m.at <= readAt.value ? m.id : ''
+    if (m.mine && m.state === 'sent') return read(m) ? m.id : ''
   }
   return ''
 })
@@ -643,7 +649,13 @@ function tick(m: ChatMsg): Tick {
   if (m.state === 'failed') return 'failed'
   if (m.state === 'sending') return 'sending'
   if (m.state === 'waiting') return 'wait'
-  return m.at <= readAt.value ? 'read' : 'sent'
+  return read(m) ? 'read' : 'sent'
+}
+const read = (m: ChatMsg) => !!m.seq && m.seq <= readTo.value
+// the number a bubble is read by: an album's, its last picture's
+function seqOf(i: number): number | null {
+  const a = lay.value.album[i]
+  return (a?.length ? Math.max(...a.map(j => list.value[j].seq ?? 0)) : list.value[i].seq) || null
 }
 // the pictures of an album, as the block shows them
 function album(i: number) {
@@ -678,7 +690,20 @@ function albumOf(m: ChatMsg): ChatMsg[] {
   const i = list.value.indexOf(m)
   return i >= 0 && lay.value.album[i]?.length ? lay.value.album[i].map(j => list.value[j]) : [m]
 }
-function openMenu(m: ChatMsg, at: DOMRect) { if (hasMenu(m)) { closePanel(); menu.value = { m, all: albumOf(m), at } } }
+function openMenu(m: ChatMsg, at: DOMRect) { if (hasMenu(m)) { closePanel(); menu.value = { m, all: albumOf(m), at }; void loadReceipt(m) } }
+// the grey line on top of the menu: when it was read, and at a store or the
+// platform by whom (docs/READ_RECEIPT_DESIGN.md §5.2); one's own messages,
+// and at a store or the platform the other side's too
+const menuNote = ref('')
+async function loadReceipt(m: ChatMsg) {
+  menuNote.value = ''
+  if (!acts.value || !m.seq || m.state !== 'sent' || (!m.mine && props.self === 'customer')) return
+  menuNote.value = t('rcp.loading')
+  try {
+    const r = await receipt(props.branchId, props.peer, m.id)
+    if (menu.value?.m === m) menuNote.value = receiptLine(r)
+  } catch { if (menu.value?.m === m) menuNote.value = '' }
+}
 function menuAt(e: Event, m: ChatMsg) {
   const el = (e.currentTarget as HTMLElement).closest('.cp-msg') as HTMLElement | null
   if (el) openMenu(m, el.getBoundingClientRect())
@@ -801,28 +826,28 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
         <div v-if="tookOver(i)" class="cp-sys" data-testid="chat-took-over">{{ tookOver(i) }}</div>
         <div v-if="m.bot && lay.head[i]" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
         <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
-        <div v-if="gone(m)" class="cp-sys ix-recalled" data-testid="chat-recalled" :data-mid="m.id" :data-mine="m.mine">
+        <div v-if="gone(m)" class="cp-sys ix-recalled" data-testid="chat-recalled" :data-mid="m.id" :data-mine="m.mine" :data-seq="m.seq || null">
           {{ t(m.mine ? 'ix.recalled_me' : self === 'store' && peer.startsWith('c_') ? 'ix.recalled_cust' : 'ix.recalled_them') }}
           <button v-if="unsent[m.id]" type="button" class="ix-reedit" data-testid="chat-reedit" @click="reedit(m)">{{ t('ix.reedit') }}</button>
         </div>
         <div v-else class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id, cont: !lay.head[i], tail: lay.tail[i] }" data-testid="chat-msg"
-          :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id" :data-recalled="m.recalled || null"
+          :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id" :data-recalled="m.recalled || null" :data-seq="seqOf(i)"
           @contextmenu="hasMenu(m) && press.menu($event, m)" @touchstart.passive="hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
           @touchend="press.end($event)" @touchcancel="press.end()">
           <div v-if="m.kind === 'cards' && m.refs" class="cp-cardcol">
             <CardMessage :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
               @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" @optout="emit('optout', m.id)" />
-            <MsgMeta class="stk" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
+            <MsgMeta class="stk" :at="m.at" :tick="tick(m)" :label="self !== 'customer'" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
           </div>
           <div v-else-if="m.kind === 'sticker' && m.stickerId" class="cp-stk">
             <StickerMsg :id="m.stickerId" :side="stickerSide" :mine="m.mine" @open="v => (bigMsg = v)" />
             <em v-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
-            <MsgMeta class="stk" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
+            <MsgMeta class="stk" :at="m.at" :tick="tick(m)" :label="self !== 'customer'" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
           </div>
           <div v-else-if="lay.album[i].length" class="cp-bub">
             <ImageGrid :pics="album(i)" testid="chat-image" @open="n => albumOpen(i, n)" @retry="n => albumRetry(i, n)" @gone="() => null" />
-            <MsgMeta over :at="list[lay.album[i][lay.album[i].length - 1]].at" :tick="albumTick(i)" />
+            <MsgMeta over :at="list[lay.album[i][lay.album[i].length - 1]].at" :tick="albumTick(i)" :label="self !== 'customer'" />
           </div>
           <div v-else class="cp-bub" @click="(m.state === 'failed' || m.state === 'waiting') && deliver(m)">
             <QuoteBlock v-if="m.reply && m.kind === 'text'" :name="quoteName(m.reply)" :text="quoteText(m.reply.kind, m.reply.text, m.reply.recalled)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
@@ -844,7 +869,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <small v-if="m.kind === 'text' && m.tr && !m.mine && trShown(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
             <em v-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
-            <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
+            <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.at" :tick="tick(m)" :label="self !== 'customer'" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
           </div>
           <!-- on a computer: reply and the menu beside the bubble, on hover -->
           <span v-if="hasMenu(m)" class="ix-hov">
@@ -979,7 +1004,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <LocationPick v-if="placing" privacy="lc.privacy_store" :busy="placeBusy" :error="placeErr" @send="sendPlace" @close="placing = false" />
     <PhotoSend v-if="photos" :files="photos" :to="title" @close="photos = null" @send="sendPhotos" />
     <MediaViewer v-if="viewing >= 0 && pics.length" :pics="pics" :start="viewing" :title="title" @close="viewing = -1" @locate="locate" />
-    <MsgMenu v-if="menu" :anchor="menu.at" :react="acts && !menu.m.recalled" :mine-emoji="myEmoji(menu.m)" :reply="canQuote(menu.m)" :copy="canCopy(menu.m)"
+    <MsgMenu v-if="menu" :anchor="menu.at" :note="menuNote" :react="acts && !menu.m.recalled" :mine-emoji="myEmoji(menu.m)" :reply="canQuote(menu.m)" :copy="canCopy(menu.m)"
       :recall="menu.all.some(recallable)" :items="menuItems(menu.m)"
       @react="e => menu && doReact(menu.m, e)" @reply="menu && startQuote(menu.m)" @copy="menu && doCopy(menu.m)" @recall="menu && doRecall(menu.all)"
       @pick="menuPick" @close="menu = null" />
