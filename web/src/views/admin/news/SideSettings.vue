@@ -23,6 +23,8 @@ function local(iso: string | null): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 const pinnedUntil = computed({ get: () => local(props.f.pinned_until), set: v => { props.f.pinned_until = v ? new Date(v).toISOString() : null } })
+// a brief may hold until a time (docs/NEWS_DESK_DESIGN.md §12.3)
+const expiresAt = computed({ get: () => local(props.f.expires_at ?? null), set: v => { props.f.expires_at = v ? new Date(v).toISOString() : null } })
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
 // once saved with AI's help it stays said (readers were told)
 const aiFixed = computed(() => !!props.a?.used_ai)
@@ -62,6 +64,8 @@ const aiFixed = computed(() => !!props.a?.used_ai)
         <label>{{ t('ad.nw.f.weight') }}<select v-model="f.weight" data-testid="nf-weight"><option v-for="w in WEIGHTS" :key="w" :value="w">{{ t('ad.nw.w.' + w) }}</option></select></label>
         <label>{{ t('ad.nw.f.pin') }}<input v-model="pinnedUntil" type="datetime-local" data-testid="nf-pin" /></label>
       </div>
+      <label v-if="f.kind === 'brief'" class="one">{{ t('ad.nw.d.s.expires') }}<input v-model="expiresAt" type="datetime-local" data-testid="nf-expires" />
+        <small class="muted">{{ t('ad.nw.d.s.expires_hint') }}</small></label>
       <small class="muted">{{ t('ad.nw.d.s.time_hint') }}</small>
     </section>
 

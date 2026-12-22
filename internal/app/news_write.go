@@ -96,6 +96,14 @@ type NewsSourceRef struct {
 type NewsFact struct {
 	X  string `json:"x"`
 	OK bool   `json:"ok"`
+	// How it was checked (docs/NEWS_DESK_DESIGN.md §6.2): ok (as the source
+	// says), fixed (written again as the source says), other (on another
+	// ground, Basis); By and At are stamped by the server when it is ticked
+	How   string     `json:"how,omitempty"`
+	Basis string     `json:"basis,omitempty"`
+	By    string     `json:"by,omitempty"`
+	ByID  int64      `json:"by_id,omitempty"`
+	At    *time.Time `json:"at,omitempty"`
 }
 
 // NewsIn is a news as the editor writes it.
@@ -137,6 +145,10 @@ type NewsIn struct {
 	// Rev is the save the page read (docs/NEWS_DESK_DESIGN.md §13.1): an
 	// older one is refused, not written over another's; 0 does not ask
 	Rev int `json:"rev"`
+	// ExpiresAt: a brief holds until then (docs/NEWS_DESK_DESIGN.md §12.3)
+	ExpiresAt *time.Time `json:"expires_at"`
+	// StyleSkip are the style marks the editor let be (§6.3)
+	StyleSkip []string `json:"style_skip"`
 }
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
@@ -207,6 +219,10 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 		return ErrValidation("a news is a report, a brief, a licensed copy or a link")
 	case len(in.Facts) > newsFactsMax:
 		return ErrValidation(fmt.Sprintf("at most %d facts to check", newsFactsMax))
+	case len(in.StyleSkip) > 200:
+		return ErrValidation("at most 200 places let be")
+	case in.ExpiresAt != nil && in.Kind != "brief":
+		return ErrValidation("only a brief holds until a time")
 	case !IsLang(in.Lang):
 		return ErrValidation("unknown language")
 	case runes(in.Title) > 60 || runes(in.Dek) > 120:
@@ -240,6 +256,36 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 		}
 	}
 	in.Sensitive = sens
+	// the facts to check (§6.2)
+	facts := []NewsFact{}
+	for _, f := range in.Facts {
+		if f.X = firstRunes(oneLine(f.X), 80); f.X == "" || slices.ContainsFunc(facts, func(x NewsFact) bool { return x.X == f.X }) {
+			continue
+		}
+		f.Basis = oneLine(f.Basis)
+		switch {
+		case !slices.Contains([]string{"", "ok", "fixed", "other"}, f.How):
+			return ErrValidation("a fact is checked as the source says, written again, or on another ground")
+		case runes(f.Basis) > 200:
+			return ErrValidation("the ground of a fact is at most 200 characters")
+		case f.OK && f.How == "other" && f.Basis == "":
+			return ErrValidation("say on what ground the fact holds")
+		}
+		if !f.OK {
+			f.How, f.Basis = "", ""
+		} else if f.How == "" {
+			f.How = "ok"
+		}
+		facts = append(facts, f)
+	}
+	in.Facts = facts
+	skip := []string{}
+	for _, k := range in.StyleSkip {
+		if k = strings.TrimSpace(k); k != "" && runes(k) <= 200 && !slices.Contains(skip, k) {
+			skip = append(skip, k)
+		}
+	}
+	in.StyleSkip = skip
 	// what it means for you
 	impact := []string{}
 	for _, s := range in.Impact {
@@ -576,8 +622,13 @@ func newsMissing(in *NewsIn, sec *NewsSection, refs string, lic *newsLic) []stri
 	if in.UsedAI && !in.Checks["ai"] {
 		add("checks")
 	}
-	for _, f := range in.Facts {
-		if !f.OK {
+	// the facts (§6.2): each one in the text checked; one the material does
+	// not say has another ground written down
+	for _, st := range newsFactStates(in, refs) {
+		switch {
+		case st.Bad:
+			add("nosrc")
+		case st.Open:
 			add("facts")
 		}
 	}
@@ -595,43 +646,26 @@ func newsMissing(in *NewsIn, sec *NewsSection, refs string, lic *newsLic) []stri
 	return miss
 }
 
-// newsSimilar finds the sentences of the text (quotes aside) that are the
-// same as what the editor pasted for 20 characters or more (§4.5): they
-// are to be put in the editor's own words, or quoted.
+// newsSimilar finds the words of the text (quotes aside) that are the same
+// as what the editor pasted for 20 characters or more (§4.5): they are to be
+// put in the editor's own words, or quoted.
 func newsSimilar(refs string, body []NewsBlock) []string {
-	src := []rune(normText(refs))
-	if len(src) < newsSameRun {
+	seen := newsSameSeen(refs)
+	if seen == nil {
 		return nil
-	}
-	seen := make(map[string]struct{}, len(src))
-	for i := 0; i+newsSameRun <= len(src); i++ {
-		seen[string(src[i:i+newsSameRun])] = struct{}{}
 	}
 	var out []string
 	for _, b := range body {
 		if b.T == "quote" {
 			continue
 		}
-		texts := append([]string{b.X}, b.Items...)
-		for _, t := range texts {
-			n := []rune(normText(t))
-			start, end := -1, -1
-			flush := func() {
-				if start >= 0 && len(out) < 20 {
-					out = append(out, string(n[start:end]))
-				}
-				start, end = -1, -1
-			}
-			for i := 0; i+newsSameRun <= len(n); i++ {
-				if _, ok := seen[string(n[i:i+newsSameRun])]; ok {
-					if start < 0 || i > end {
-						flush()
-						start = i
-					}
-					end = i + newsSameRun
+		for _, t := range append([]string{b.X}, b.Items...) {
+			rs := []rune(t)
+			for _, sp := range newsSameAt(seen, rs) {
+				if len(out) < 20 {
+					out = append(out, string(rs[sp[0]:sp[1]]))
 				}
 			}
-			flush()
 		}
 	}
 	return out
@@ -674,6 +708,13 @@ type NewsDeskRow struct {
 	Shares      int        `json:"shares"`
 	// Waiting: comments waiting for an editor
 	Waiting int `json:"waiting"`
+	// Missing: what a draft lacks to go out, as newsMissing says
+	// (docs/NEWS_DESK_DESIGN.md §12.1)
+	Missing []string `json:"missing,omitempty"`
+	// SubmittedAt: since when it waits for review
+	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	Expired     bool       `json:"expired,omitempty"`
 }
 
 // NewsDeskFilter picks the desk's news.
@@ -683,8 +724,11 @@ type NewsDeskFilter struct {
 	SectionID int64
 	Country   string
 	Mine      bool
-	Q         string
-	Page      Page
+	// View is a quick pick (§12.1): mine (my drafts), review_me (waiting for
+	// me to review)
+	View string
+	Q    string
+	Page Page
 }
 
 // NewsDeskPage is a page of the desk's list, with the counts on its tabs.
@@ -700,19 +744,33 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		return nil, ErrValidation("unknown status")
 	}
 	limit, offset := f.Page.limitOffset()
+	// my drafts; the news waiting for another editor who may review, me
+	const mineSQL = `(n.status = 'draft' AND n.author_id = $6)`
+	const reviewSQL = `(n.status = 'review' AND n.author_id IS DISTINCT FROM $6 AND $8)`
 	where := `($1 = '' OR n.status = $1) AND ($2 = '' OR n.kind = $2) AND ($3::bigint = 0 OR n.section_id = $3)
-		AND ($4 = '' OR n.country = $4) AND (NOT $5 OR n.author_id = $6) AND ($7 = '' OR n.title ILIKE $7 OR n.dek ILIKE $7)`
-	args := []any{f.Status, f.Kind, f.SectionID, strings.ToUpper(f.Country), f.Mine, d.UserID, likeOrEmpty(f.Q)}
+		AND ($4 = '' OR n.country = $4) AND (NOT $5 OR n.author_id = $6)
+		AND ($7 = '' OR n.title ILIKE $7 OR n.dek ILIKE $7 OR n.body::text ILIKE $7)`
+	switch f.View {
+	case "":
+	case "mine":
+		where += ` AND ` + mineSQL
+	case "review_me":
+		where += ` AND ` + reviewSQL
+	default:
+		return nil, ErrValidation("unknown view")
+	}
+	args := []any{f.Status, f.Kind, f.SectionID, strings.ToUpper(f.Country), f.Mine, d.UserID, likeOrEmpty(f.Q), d.lead()}
 	out := &NewsDeskPage{Items: []NewsDeskRow{}, Counts: map[string]int{}}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_articles n WHERE `+where, args...).Scan(&out.Total); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_articles n WHERE `+where+` AND ($8 OR true)`, args...).Scan(&out.Total); err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT n.id, n.kind, n.status, n.title, n.section_id, s.name, s.alert, n.scope, n.country, coalesce(p.name, ''),
 			n.weight, coalesce(n.pinned_until > now(), false), coalesce(n.author_id, 0), n.publish_at, n.published_at, n.removed_at, n.updated_at,
 			n.views, n.likes, n.comments, n.shares,
-			(SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'pending'), n.byline
+			(SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'pending'), n.byline,
+			n.submitted_at, n.expires_at
 		FROM news_articles n JOIN news_sections s ON s.id = n.section_id LEFT JOIN plazas p ON p.id = n.plaza_id
-		WHERE `+where+` ORDER BY n.updated_at DESC, n.id DESC LIMIT $8 OFFSET $9`, append(args, limit, offset)...)
+		WHERE `+where+` AND ($8 OR true) ORDER BY n.updated_at DESC, n.id DESC LIMIT $9 OFFSET $10`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, err
 	}
@@ -720,7 +778,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		var x NewsDeskRow
 		return x, r.Scan(&x.ID, &x.Kind, &x.Status, &x.Title, &x.SectionID, &x.Section, &x.Alert, &x.Scope, &x.Country, &x.Plaza,
 			&x.Weight, &x.Pinned, &x.AuthorID, &x.PublishAt, &x.PublishedAt, &x.RemovedAt, &x.UpdatedAt,
-			&x.Views, &x.Likes, &x.Comments, &x.Shares, &x.Waiting, &x.byline)
+			&x.Views, &x.Likes, &x.Comments, &x.Shares, &x.Waiting, &x.byline, &x.SubmittedAt, &x.ExpiresAt)
 	})
 	if err != nil {
 		return nil, err
@@ -734,10 +792,27 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		return nil, err
 	}
 	for i := range list {
-		list[i].Author = firstOf(list[i].byline, by[list[i].AuthorID].Name)
-		list[i].Mine = list[i].AuthorID == d.UserID
+		x := &list[i]
+		x.Author = firstOf(x.byline, by[x.AuthorID].Name)
+		x.Mine = x.AuthorID == d.UserID
+		x.Expired = x.ExpiresAt != nil && x.ExpiresAt.Before(time.Now())
+		if x.Status != "review" {
+			x.SubmittedAt = nil
+		}
+		if x.Status == "draft" {
+			if x.Missing, err = a.newsMissingOf(ctx, x.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	out.Items = list
+	var mine, review int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE n.status = 'draft' AND n.author_id = $1),
+			count(*) FILTER (WHERE n.status = 'review' AND n.author_id IS DISTINCT FROM $1 AND $2)
+		FROM news_articles n`, d.UserID, d.lead()).Scan(&mine, &review); err != nil {
+		return nil, err
+	}
+	out.Counts["mine"], out.Counts["review_me"] = mine, review
 	crows, err := a.DB.Query(ctx, `SELECT status, count(*) FROM news_articles GROUP BY status`)
 	if err != nil {
 		return nil, err
@@ -843,24 +918,32 @@ type newsRow struct {
 	Byline string `json:"byline,omitempty"`
 	// Rev counts the saves (docs/NEWS_DESK_DESIGN.md §13.1)
 	Rev int `json:"rev"`
+	// ExpiresAt: a brief holds until then
+	ExpiresAt *time.Time `json:"expires_at"`
+	StyleSkip []string   `json:"style_skip"`
 }
 
 const newsCols = `n.id, n.kind, n.status, n.lang, n.title, n.dek, n.body, n.impact, n.cover, n.section_id, n.scope, n.country, coalesce(n.plaza_id, 0),
 	n.weight, n.pinned_until, n.sensitive, n.unconfirmed, n.comment_mode, n.comment_days, n.comments_until, n.push, n.used_ai, n.sources, n.checks,
 	coalesce(n.author_id, 0), coalesce(n.reviewer_id, 0), n.submitted_at, n.publish_at, n.published_at, n.modified_at, n.removed_at, n.removed_reason,
 	n.review_note, n.likes, n.comments, n.saves, n.shares, n.views, n.created_at, n.updated_at,
-	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts, n.byline, n.rev`
+	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts, n.byline, n.rev,
+	n.expires_at, n.style_skip`
 
 func scanNews(r pgx.Row) (*newsRow, error) {
 	n := &newsRow{}
-	var body, impact, cover, sources, checks, facts []byte
+	var body, impact, cover, sources, checks, facts, skip []byte
 	err := r.Scan(&n.ID, &n.Kind, &n.Status, &n.Lang, &n.Title, &n.Dek, &body, &impact, &cover, &n.SectionID, &n.Scope, &n.Country, &n.PlazaID,
 		&n.Weight, &n.PinnedUntil, &n.Sensitive, &n.Unconfirmed, &n.CommentMode, &n.CommentDays, &n.CommentsUntil, &n.Push, &n.UsedAI, &sources, &checks,
 		&n.AuthorID, &n.ReviewerID, &n.SubmittedAt, &n.PublishAt, &n.PublishedAt, &n.ModifiedAt, &n.RemovedAt, &n.RemovedReason,
 		&n.ReviewNote, &n.Likes, &n.Comments, &n.Saves, &n.Shares, &n.Views, &n.CreatedAt, &n.UpdatedAt,
-		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts, &n.Byline, &n.Rev)
+		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts, &n.Byline, &n.Rev, &n.ExpiresAt, &skip)
 	if err != nil {
 		return nil, err
+	}
+	_ = json.Unmarshal(skip, &n.StyleSkip)
+	if n.StyleSkip == nil {
+		n.StyleSkip = []string{}
 	}
 	_ = json.Unmarshal(body, &n.Body)
 	_ = json.Unmarshal(impact, &n.Impact)
@@ -912,7 +995,7 @@ func (n *newsRow) in() NewsIn {
 	return NewsIn{Kind: n.Kind, Lang: n.Lang, Title: n.Title, Dek: n.Dek, Body: n.Body, Impact: n.Impact, Cover: n.Cover, SectionID: n.SectionID,
 		Scope: n.Scope, Country: n.Country, PlazaID: n.PlazaID, Weight: n.Weight, PinnedUntil: n.PinnedUntil, Sensitive: n.Sensitive,
 		CommentMode: n.CommentMode, CommentDays: &days, Push: n.Push, UsedAI: n.UsedAI, Sources: n.Sources, Checks: n.Checks, PublishAt: n.PublishAt,
-		TopicID: n.TopicID, LicenseID: n.LicenseID, LinkURL: n.LinkURL, Facts: n.Facts}
+		TopicID: n.TopicID, LicenseID: n.LicenseID, LinkURL: n.LinkURL, Facts: n.Facts, ExpiresAt: n.ExpiresAt, StyleSkip: n.StyleSkip}
 }
 
 // NewsVersion is a saved state of a published news.
@@ -1152,11 +1235,17 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				}
 			}
 		}
+		var wasFacts []NewsFact
+		if was != nil {
+			wasFacts = was.Facts
+		}
+		in.Facts = stampFacts(wasFacts, in.Facts, d.UserID, a.newsPersonName(ctx, d.UserID))
 		body, _ := json.Marshal(in.Body)
 		impact, _ := json.Marshal(in.Impact)
 		sources, _ := json.Marshal(in.Sources)
 		checks, _ := json.Marshal(in.Checks)
 		facts, _ := json.Marshal(in.Facts)
+		skip, _ := json.Marshal(in.StyleSkip)
 		var cover []byte
 		if in.Cover != nil {
 			cover, _ = json.Marshal(in.Cover)
@@ -1165,12 +1254,12 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO news_articles (kind, lang, title, dek, body, impact, cover, section_id, scope, country, plaza_id, weight,
 					pinned_until, sensitive, comment_mode, comment_days, push, used_ai, sources, checks, author_id, publish_at, search,
-					topic_id, license_id, link_url, facts)
+					topic_id, license_id, link_url, facts, expires_at, style_skip)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,0),$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
-					nullif($24,0),nullif($25,0),$26,$27) RETURNING id`,
+					nullif($24,0),nullif($25,0),$26,$27,$28,$29) RETURNING id`,
 				in.Kind, in.Lang, in.Title, in.Dek, body, impact, cover, in.SectionID, in.Scope, in.Country, in.PlazaID, in.Weight,
 				in.PinnedUntil, in.Sensitive, in.CommentMode, days, in.Push, in.UsedAI, sources, checks, d.UserID, in.PublishAt, search,
-				in.TopicID, in.LicenseID, in.LinkURL, facts).Scan(&id)
+				in.TopicID, in.LicenseID, in.LinkURL, facts, in.ExpiresAt, skip).Scan(&id)
 			if err != nil {
 				return err
 			}
@@ -1210,13 +1299,13 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 					used_ai=$19, sources=$20, checks=$21, publish_at=$22, search=$23, comments_until=$24, updated_at=now(), rev=rev+1,
 					modified_at = CASE WHEN status = 'published' AND $25 THEN now() ELSE modified_at END,
 					unconfirmed = CASE WHEN status = 'published' THEN $26 ELSE unconfirmed END,
-					topic_id=nullif($27,0), license_id=nullif($28,0), link_url=$29, facts=$30,
+					topic_id=nullif($27,0), license_id=nullif($28,0), link_url=$29, facts=$30, expires_at=$31, style_skip=$32,
 					-- the translations readers asked for are of the old words
 					tr = CASE WHEN $25 THEN '{}' ELSE tr END
 				WHERE id=$1`,
 				id, in.Kind, in.Lang, in.Title, in.Dek, body, impact, cover, in.SectionID, in.Scope, in.Country, in.PlazaID, in.Weight,
 				in.PinnedUntil, in.Sensitive, in.CommentMode, days, in.Push, in.UsedAI, sources, checks, publishAt, search, until, changed,
-				newsUnconfirmed(ctx, tx, in.Sources), in.TopicID, in.LicenseID, in.LinkURL, facts)
+				newsUnconfirmed(ctx, tx, in.Sources), in.TopicID, in.LicenseID, in.LinkURL, facts, in.ExpiresAt, skip)
 			if err != nil {
 				return err
 			}

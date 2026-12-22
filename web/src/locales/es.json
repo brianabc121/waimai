@@ -18596,6 +18596,7 @@
  "rcp.not_watched":"Video aún no visto",
  "rcp.to_reacts":"Ver reacciones nuevas",
  "ix.v_unheard":"La otra persona aún no lo escuchó",
+ "nw.expired":"Esta breve es del {date} y puede estar desactualizada",
  "rf.c.changed":"El cambio que {name} debe devolver ha cambiado: ahora es {s}. Revísalo y confirma de nuevo",
  "jj.l.why.left":"ya no hace falta cambiar de repartidor"
 }

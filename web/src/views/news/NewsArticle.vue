@@ -216,6 +216,7 @@ async function send(anyway = false) {
           <template v-if="news.repost.url"> · <a :href="news.repost.url" target="_blank" rel="noopener">{{ t('nw.open_original') }}</a></template></p>
         <p class="sec"><i :class="{ alert: news.section.alert }">{{ news.section.name }}</i><span v-if="placeWord"> · {{ placeWord }}</span>
           <router-link v-if="news.topic" :to="`/news/topic/${news.topic.slug}`" class="topic" data-testid="news-topic-link">{{ t('nw.in_topic', { name: news.topic.name }) }}</router-link></p>
+        <p v-if="news.expired" class="expired" data-testid="news-expired">{{ t('nw.expired', { date: new Date(news.published_at).toLocaleDateString(intlTag(), { month: 'long', day: 'numeric' }) }) }}</p>
         <h1 data-testid="news-title">{{ title }}</h1>
         <p v-if="text?.dek" class="dek">{{ text.dek }}</p>
         <a v-if="isLink && news.link_url" :href="news.link_url" target="_blank" rel="noopener nofollow" class="btn primary go" data-testid="news-open-link"
@@ -371,6 +372,7 @@ async function send(anyway = false) {
 .nwa .sec { margin: 0; font-size: 13px; color: var(--muted); }
 .nwa .sec i { font-style: normal; color: var(--red); font-weight: 600; }
 .nwa .sec i.alert { color: #7a5200; background: #fbe7a6; border-radius: 4px; padding: 1px 6px; }
+.nwa .expired { margin: 0; padding: 8px 12px; border-radius: 8px; background: #fff6e0; color: #7a5600; font-size: 14px; }
 .nwa h1 { margin: 0; font-size: 22px; line-height: 1.4; font-weight: 700; }
 .nwa .dek { margin: 0; color: #6f5a4b; font-size: 15px; line-height: 1.6; }
 .nwa .by { margin: 0; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; }

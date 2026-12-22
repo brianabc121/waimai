@@ -1,19 +1,23 @@
 <script setup lang="ts">
 // 稿件 (docs/NEWS_DESIGN.md §6.2, 效果图 08 左): every story by its state,
 // with the filters of the section, the country, the kind and "mine"; each
-// row opens the writing page, and a published one its page.
+// row opens the writing page, and a published one its page. In front, the
+// quick picks with their counts (docs/NEWS_DESK_DESIGN.md §12.1): my drafts,
+// each saying what it lacks, and the stories waiting for me to review, each
+// saying for how long; a brief past its time says so.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { fmtDateTime } from '../util'
 import { countryName } from '../../../coupons'
-import { copyArticle, deskError, deskInfo, deskList, KINDS, STATUSES, type NewsDeskInfo, type NewsDeskPage, type NewsDeskRow } from './newsAdmin'
+import { copyArticle, deskError, deskInfo, deskList, KINDS, missingWord, STATUSES, type NewsDeskInfo, type NewsDeskPage, type NewsDeskRow } from './newsAdmin'
+import './newsWriteStrings'
 import { latest } from '../../../retry'
 
 const route = useRoute(), router = useRouter()
 const info = ref<NewsDeskInfo | null>(null)
 const page = ref<NewsDeskPage | null>(null)
-const f = reactive({ status: String(route.query.status ?? ''), kind: '', section: 0, country: '', mine: false, q: '', page: 1 })
+const f = reactive({ status: String(route.query.status ?? ''), view: String(route.query.view ?? ''), kind: '', section: 0, country: '', mine: false, q: '', page: 1 })
 const typed = ref('')
 const error = ref(''), busy = ref(false)
 
@@ -35,8 +39,8 @@ onMounted(async () => {
 })
 // a filter changed: back to the first page, read once (the page's own watch
 // reads it when the page number moves)
-watch(() => [f.status, f.kind, f.section, f.country, f.mine, f.q].join('|'), () => {
-  void router.replace({ query: { status: f.status || undefined } })
+watch(() => [f.status, f.view, f.kind, f.section, f.country, f.mine, f.q].join('|'), () => {
+  void router.replace({ query: { status: f.status || undefined, view: f.view || undefined } })
   if (f.page !== 1) f.page = 1
   else void load()
 })
@@ -49,18 +53,32 @@ async function copy(r: NewsDeskRow) {
   try { const { id } = await copyArticle(r.id); await router.push(`/admin/news/${id}`) } catch (e) { error.value = deskError(e) }
 }
 const noByline = computed(() => info.value && info.value.admin && !info.value.editor)
+// a quick pick and a state are one choice
+function pick(view: string, status: string) { f.view = view; f.status = status }
+const lack = (r: NewsDeskRow) => (r.missing ?? []).map(missingWord).join('、')
+const waitedMin = (r: NewsDeskRow) => r.submitted_at ? Math.max(0, Math.round((Date.now() - new Date(r.submitted_at).getTime()) / 60000)) : 0
+function waited(r: NewsDeskRow) {
+  const m = waitedMin(r)
+  return m < 60 ? t('ad.nw.min', { n: m }) : m < 1440 ? t('ad.nw.hours', { n: Math.floor(m / 60) }) : t('ad.nw.days', { n: Math.floor(m / 1440) })
+}
 </script>
 
 <template>
   <div class="page nwd" data-testid="news-desk">
     <div class="row between">
       <p class="muted small intro">{{ t('ad.nw.intro') }}</p>
-      <router-link to="/admin/news/new" class="btn primary" data-testid="news-new">{{ t('ad.nw.write') }}</router-link>
+      <span class="row">
+        <router-link :to="{ path: '/admin/news/new', query: { kind: 'brief' } }" class="btn" data-testid="news-new-brief">⚡ {{ t('ad.nw.write_brief') }}</router-link>
+        <router-link to="/admin/news/new" class="btn primary" data-testid="news-new">{{ t('ad.nw.write') }}</router-link>
+      </span>
     </div>
     <div v-if="noByline" class="banner info small" data-testid="news-no-byline">{{ t('ad.nw.no_byline') }} <router-link to="/admin/news/editors">{{ t('ad.nw.editors') }} ›</router-link></div>
     <div class="seg light tabs">
-      <button type="button" :class="{ on: !f.status }" data-status="" @click="f.status = ''">{{ t('ad.nw.st.all') }}</button>
-      <button v-for="s in STATUSES" :key="s" type="button" :class="{ on: f.status === s }" :data-status="s" @click="f.status = s">
+      <button v-for="v in ['mine', 'review_me']" :key="v" type="button" class="quick" :class="{ on: f.view === v }" :data-view="v" @click="pick(v, '')">
+        {{ t('ad.nw.v.' + v) }}<b v-if="page?.counts[v]" class="n" :class="{ hot: v === 'review_me' }">{{ page.counts[v] }}</b></button>
+      <span class="sep"></span>
+      <button type="button" :class="{ on: !f.status && !f.view }" data-status="" @click="pick('', '')">{{ t('ad.nw.st.all') }}</button>
+      <button v-for="s in STATUSES" :key="s" type="button" :class="{ on: f.status === s && !f.view }" :data-status="s" @click="pick('', s)">
         {{ t('ad.nw.st.' + s) }}<b v-if="page?.counts[s]" class="n" :class="{ hot: s === 'review' }">{{ page.counts[s] }}</b></button>
     </div>
     <div class="bar">
@@ -83,6 +101,10 @@ const noByline = computed(() => info.value && info.value.admin && !info.value.ed
           <tr v-for="r in page?.items ?? []" :key="r.id" data-testid="news-desk-row" :data-id="r.id" :data-status="r.status">
             <td class="ttl"><router-link :to="`/admin/news/${r.id}`"><i v-if="r.pinned" class="tag gold">{{ t('ad.nw.pinned') }}</i>
               <i v-if="r.weight !== 'normal'" class="tag" :class="r.weight === 'top' ? 'bad' : 'warn'">{{ t('ad.nw.w.' + r.weight) }}</i>{{ r.title || '—' }}</router-link>
+              <i v-if="r.expired" class="tag" data-testid="news-row-expired">{{ t('ad.nw.expired') }}</i>
+              <small v-if="r.status === 'draft' && r.missing" class="lack" :class="{ ok: !r.missing.length }" data-testid="news-row-lack">
+                {{ r.missing.length ? t('ad.nw.lack', { what: lack(r) }) : '✓ ' + t('ad.nw.lack_none') }}</small>
+              <small v-if="r.status === 'review' && r.submitted_at" class="lack" :class="{ late: waitedMin(r) > 30 }" data-testid="news-row-waited">{{ t('ad.nw.waited', { t: waited(r) }) }}</small>
               <small v-if="r.waiting" class="wait">{{ t('ad.nw.waiting', { n: r.waiting }) }}</small></td>
             <td>{{ t('ad.nw.k.' + r.kind) }}</td>
             <td><span :class="{ alert: r.alert }">{{ r.section }}</span></td>
@@ -115,6 +137,11 @@ const noByline = computed(() => info.value && info.value.admin && !info.value.ed
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .tabs .n { margin-inline-start: 4px; font-size: 11px; background: #eee; border-radius: 8px; padding: 0 6px; }
 .tabs .n.hot { background: var(--bad, #c0392b); color: #fff; }
+.tabs .sep { width: 1px; align-self: stretch; background: #e3d9cc; margin: 2px 6px; }
+.ttl .lack { display: block; color: #9b1c1c; font-size: 12px; }
+.ttl .lack.ok { color: #2f6b2f; }
+.ttl .lack:not(.ok):not(.late)[data-testid=news-row-waited] { color: #7a6a5c; }
+.ttl .lack.late { color: #a06a00; font-weight: 600; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bar select { width: auto; max-width: 100%; }
 .chk { display: inline-flex; gap: 4px; align-items: center; }

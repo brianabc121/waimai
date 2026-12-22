@@ -253,6 +253,9 @@ func cityDraft(city string, from time.Time, d *CityData, cityURL string) NewsIn 
 	peak := fmt.Sprintf("%02d:00–%02d:00", d.PeakFrom, (d.PeakFrom+2)%24)
 	var lead strings.Builder
 	fmt.Fprintf(&lead, "%d 月，%s在河马点餐上完成的外卖和自取订单里，", m, city)
+	// the numbers the editor checks one by one before it goes out: each a
+	// phrase of the text, marked there (docs/NEWS_DESK_DESIGN.md §6.2)
+	var facts []string
 	var named []string
 	for _, k := range d.Kinds {
 		if k.Name != cityDataOther && len(named) < 2 {
@@ -262,7 +265,10 @@ func cityDraft(city string, from time.Time, d *CityData, cityURL string) NewsIn 
 	if len(named) > 0 {
 		lead.WriteString(strings.Join(named, "，") + "。")
 	}
-	fmt.Fprintf(&lead, "%s 是下单最多的两个小时，占全天的 %d%%。", peak, d.PeakShare)
+	peakSays := fmt.Sprintf("%s 是下单最多的两个小时，占全天的 %d%%", peak, d.PeakShare)
+	lead.WriteString(peakSays + "。")
+	facts = append(facts, named...)
+	facts = append(facts, peakSays)
 	in.Body = append(in.Body, NewsBlock{T: "p", X: lead.String()})
 	if len(d.TopItems) > 0 {
 		t := NewsBlock{T: "table", Head: []string{"#", "商品", "店铺"}}
@@ -285,9 +291,24 @@ func cityDraft(city string, from time.Time, d *CityData, cityURL string) NewsIn 
 		}
 		in.Body = append(in.Body, NewsBlock{T: "h", X: "各类店铺的订单占比"}, b)
 	}
-	tail := fmt.Sprintf("外卖占 %d%%，到店自取占 %d%%。", d.Delivery, 100-d.Delivery)
+	var tops []string
+	if len(d.TopItems) > 0 {
+		tops = append(tops, fmt.Sprintf("卖得最多的是%s的%s", d.TopItems[0][1], d.TopItems[0][0]))
+	}
+	if len(d.TopStores) > 0 {
+		tops = append(tops, "下单最多的店是"+d.TopStores[0])
+	}
+	tail := ""
+	if len(tops) > 0 {
+		tail = strings.Join(tops, "，") + "。"
+	}
+	split := fmt.Sprintf("外卖占 %d%%，到店自取占 %d%%", d.Delivery, 100-d.Delivery)
+	tail += split + "。"
+	facts = append(append(tops, facts...), split)
 	if d.NewStores > 0 {
-		tail += fmt.Sprintf("这个月%s新开了 %d 家店。", city, d.NewStores)
+		opened := fmt.Sprintf("新开了 %d 家店", d.NewStores)
+		tail += fmt.Sprintf("这个月%s%s。", city, opened)
+		facts = append(facts, opened)
 	}
 	in.Body = append(in.Body, NewsBlock{T: "p", X: tail},
 		NewsBlock{T: "p", X: fmt.Sprintf("数据来自河马点餐平台 %d 年 %d 月 1–%d 日在%s完成的外卖和自取订单，不含取消的订单、退掉的商品和外卖平台转来的订单；"+
@@ -297,19 +318,9 @@ func cityDraft(city string, from time.Time, d *CityData, cityURL string) NewsIn 
 	if cityURL != "" {
 		in.Sources = []NewsSourceRef{{Name: "河马点餐订单数据", URL: cityURL, Use: "ref"}}
 	}
-	// the numbers the editor checks one by one before it goes out
-	if len(d.TopItems) > 0 {
-		in.Facts = append(in.Facts, NewsFact{X: fmt.Sprintf("卖得最多：%s（%s）", d.TopItems[0][0], d.TopItems[0][1])})
+	for _, x := range facts {
+		in.Facts = append(in.Facts, NewsFact{X: x})
 	}
-	if len(d.TopStores) > 0 {
-		in.Facts = append(in.Facts, NewsFact{X: "下单最多的店：" + d.TopStores[0]})
-	}
-	for _, k := range d.Kinds {
-		in.Facts = append(in.Facts, NewsFact{X: fmt.Sprintf("%s %d%%", k.Name, k.Share)})
-	}
-	in.Facts = append(in.Facts, NewsFact{X: fmt.Sprintf("下单高峰 %s，占 %d%%", peak, d.PeakShare)},
-		NewsFact{X: fmt.Sprintf("外卖 %d%%，自取 %d%%", d.Delivery, 100-d.Delivery)},
-		NewsFact{X: fmt.Sprintf("新开 %d 家店", d.NewStores)})
 	return in
 }
 

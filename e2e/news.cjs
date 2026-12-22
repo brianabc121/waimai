@@ -109,7 +109,7 @@ await ed.fill(tid('nf-src-url'), 'https://dotr.gov.ph/')
 await ed.click(tid('nf-title-cover'))
 await ed.waitForSelector(tid('nf-cover'))
 await ed.click('[data-side=check]')
-for (const k of ['facts', 'sources', 'no_names']) await ed.check(`[data-check=${k}]`)
+for (const k of ['sources', 'no_names']) await ed.check(`[data-check=${k}]`)
 await ed.waitForSelector(tid('nf-ready'))
 await shot(ed, 'nw-02-write')
 // the draft saved itself; "发布…" opens the panel, its button says where it goes

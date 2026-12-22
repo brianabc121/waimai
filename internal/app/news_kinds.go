@@ -20,7 +20,9 @@ func newsChecksOf(kind string) []string {
 	case "link":
 		return []string{"sources"}
 	}
-	return []string{"facts", "sources", "no_names"}
+	// the facts are checked one by one in the text (docs/NEWS_DESK_DESIGN.md
+	// §6.2), not with one box
+	return []string{"sources", "no_names"}
 }
 
 // newsLic is a licence as a licensed copy needs it.

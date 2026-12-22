@@ -527,6 +527,17 @@ type NewsDraft struct {
 	Body   []NewsBlock `json:"body"`
 	Impact []string    `json:"impact"`
 	Facts  []NewsFact  `json:"facts"`
+	// Style: the model's style check (docs/NEWS_DESK_DESIGN.md §6.3), when
+	// the platform turned it on
+	Style []NewsAIStyle `json:"style,omitempty"`
+}
+
+// NewsAIStyle is a place the model says reads wrong: Text as written in
+// the editor's text, Fix what to write instead, Why in a few words.
+type NewsAIStyle struct {
+	Text string `json:"text"`
+	Fix  string `json:"fix"`
+	Why  string `json:"why"`
 }
 
 const newsDraftPrompt = `You draft news for 河马新闻, a Chinese-language local news service for overseas Chinese, from the material the editor gives you.
@@ -668,7 +679,13 @@ var newsDraftParts = map[string]struct {
 		map[string]any{"impact": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}},
 	"shorter": {"Say the paragraph given as \"text\" in about half as many characters, keeping every number, date, name and place in it. Add nothing.",
 		map[string]any{"text": map[string]any{"type": "string"}}},
+	"style": {"Find in \"text\" the wrong characters, the missing or extra words and the sentences that do not read well, at most 20. For each give the words exactly as written in the text (text, at most 30 characters), what to write instead (fix) and why in a few Chinese words (why). Give none when the text is right. Do not change facts.",
+		map[string]any{"style": map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": false,
+			"required":   []string{"text", "fix", "why"},
+			"properties": map[string]any{"text": map[string]any{"type": "string"}, "fix": map[string]any{"type": "string"}, "why": map[string]any{"type": "string"}}}}}},
 }
+
+var errNewsStyleAIOff = Err(http.StatusServiceUnavailable, "STYLE_AI_OFF", "the model's style check is off")
 
 const newsPartPrompt = `You help an editor of 河马新闻, a Chinese-language local news service for overseas Chinese, with one piece of a news at a time.
 Rules:
@@ -682,7 +699,14 @@ Answer as JSON only.`
 func (a *App) draftNewsPart(ctx context.Context, d NewsDesk, in NewsDraftIn) (*NewsDraft, error) {
 	p, ok := newsDraftParts[in.Part]
 	if !ok {
-		return nil, ErrValidation("ask for titles, dek, impact or shorter")
+		return nil, ErrValidation("ask for titles, dek, impact, shorter or style")
+	}
+	if in.Part == "style" {
+		if _, on, err := a.newsStyleRules(ctx, a.DB); err != nil {
+			return nil, err
+		} else if !on {
+			return nil, errNewsStyleAIOff
+		}
 	}
 	in.Refs, in.Text = strings.TrimSpace(in.Refs), strings.TrimSpace(in.Text)
 	if runes(in.Refs) > newsRefsMax || runes(in.Text) > 20000 {
@@ -695,7 +719,7 @@ func (a *App) draftNewsPart(ctx context.Context, d NewsDesk, in NewsDraftIn) (*N
 		}
 	}
 	material.WriteString(in.Refs)
-	if in.Part == "shorter" {
+	if in.Part == "shorter" || in.Part == "style" {
 		if runes(in.Text) < 20 {
 			return nil, ErrValidation("pick a paragraph of 20 characters or more")
 		}
@@ -711,10 +735,11 @@ func (a *App) draftNewsPart(ctx context.Context, d NewsDesk, in NewsDraftIn) (*N
 	}
 	ctx = withAIUse(ctx, AIUse{Feature: "news_draft", ActorKind: "admin", ActorID: d.UserID, ActorName: a.adminName(ctx, d.UserID)})
 	var raw struct {
-		Titles []string `json:"titles"`
-		Dek    string   `json:"dek"`
-		Impact []string `json:"impact"`
-		Text   string   `json:"text"`
+		Titles []string      `json:"titles"`
+		Dek    string        `json:"dek"`
+		Impact []string      `json:"impact"`
+		Text   string        `json:"text"`
+		Style  []NewsAIStyle `json:"style"`
 	}
 	if isStubModel(model) {
 		// the tests' stand-in: the same every time
@@ -729,6 +754,10 @@ func (a *App) draftNewsPart(ctx context.Context, d NewsDesk, in NewsDraftIn) (*N
 		case "shorter":
 			r := []rune(in.Text)
 			raw.Text = strings.TrimRight(string(r[:(len(r)+1)/2]), "，、；： ") + "。"
+		case "style":
+			if strings.Contains(in.Text, "以经") {
+				raw.Style = []NewsAIStyle{{Text: "以经", Fix: "已经", Why: "错别字"}}
+			}
 		}
 	} else {
 		ask, _ := json.Marshal(map[string]any{"kind": in.Kind, "task": p.ask, "material": material.String(), "text": in.Text})
@@ -760,8 +789,19 @@ func (a *App) draftNewsPart(ctx context.Context, d NewsDesk, in NewsDraftIn) (*N
 			out.Impact = append(out.Impact, s)
 		}
 	}
-	if t := firstRunes(strings.Join(strings.Fields(raw.Text), " "), 2000); t != "" {
+	if t := firstRunes(strings.Join(strings.Fields(raw.Text), " "), 2000); t != "" && in.Part != "style" {
 		out.Body = append(out.Body, NewsBlock{T: "p", X: t})
+	}
+	if in.Part == "style" {
+		// only the words that are in the text, as written
+		out.Style = []NewsAIStyle{}
+		for _, x := range raw.Style {
+			x.Fix, x.Why = firstRunes(oneLine(x.Fix), 60), firstRunes(oneLine(x.Why), 30)
+			if x.Text != "" && runes(x.Text) <= 30 && x.Text != x.Fix && strings.Contains(in.Text, x.Text) && len(out.Style) < 20 {
+				out.Style = append(out.Style, x)
+			}
+		}
+		return out, nil
 	}
 	if len(out.Titles)+len(out.Impact)+len(out.Body) == 0 && out.Dek == "" {
 		return nil, errNewsDraftFailed
