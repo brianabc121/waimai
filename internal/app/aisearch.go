@@ -199,6 +199,10 @@ var geoBotLists = map[string]string{
 // 5b80f72 B23-10); a variable for the tests
 var geoListsRetry = 5 * time.Minute
 
+// geoListsRetryMax: the longest a list still missing waits to be tried
+// again.
+var geoListsRetryMax = time.Hour
+
 const (
 	// geoListsEvery: how often the lists are read again
 	geoListsEvery = 24 * time.Hour
@@ -274,10 +278,19 @@ func (g *GeoTally) forBrand(day, what string, brand int64, once string) bool {
 // readLists reads the addresses the AIs publish; a list that cannot be read
 // keeps the one read before. It says whether each AI has a list now.
 func (g *GeoTally) readLists(ctx context.Context) bool {
+	return len(g.readListsOf(ctx, nil)) == 0
+}
+
+// readListsOf reads the lists of these AIs, of all of them when none is
+// named, and says which AIs still have no list.
+func (g *GeoTally) readListsOf(ctx context.Context, only []string) []string {
 	// the addresses are ours, not anyone's to give: the ordinary client
 	c := &http.Client{Timeout: 20 * time.Second}
 	defer c.CloseIdleConnections()
 	for bot, u := range geoBotLists {
+		if len(only) > 0 && !slices.Contains(only, bot) {
+			continue
+		}
 		list, err := readGeoList(ctx, c, u)
 		if err == nil && len(list) == 0 {
 			err = errors.New("no addresses")
@@ -293,24 +306,31 @@ func (g *GeoTally) readLists(ctx context.Context) bool {
 	// each has a list, this time's or one read before
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	var none []string
 	for bot := range geoBotLists {
 		if len(g.trusted[bot]) == 0 {
-			return false
+			none = append(none, bot)
 		}
 	}
-	return true
+	slices.Sort(none)
+	return none
 }
 
-// readListsTillHad reads the lists, and again every few minutes until each
-// was read once: a start while one service is down does not leave the
-// stores without their AI readers for a day.
+// readListsTillHad reads the lists, and again until each was read once: a
+// start while one service is down does not leave the stores without their
+// AI readers for a day. Only the lists still missing are asked for again,
+// and each time after twice as long, up to geoListsRetryMax: one publisher
+// that moved its list away is not every publisher asked every five
+// minutes for as long as the server runs (review 21f1e0c B22b…B27-8).
 func (g *GeoTally) readListsTillHad(ctx context.Context) {
-	for !g.readLists(ctx) {
+	none := g.readListsOf(ctx, nil)
+	for wait := geoListsRetry; len(none) > 0; wait = min(wait*2, max(geoListsRetryMax, geoListsRetry)) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(geoListsRetry):
+		case <-time.After(wait):
 		}
+		none = g.readListsOf(ctx, none)
 	}
 }
 

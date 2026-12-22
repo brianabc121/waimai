@@ -21,6 +21,7 @@ import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import ConvFindBar from '../im/ConvFindBar.vue'
 import { dayLabel, layout } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
+import { leftAfter } from '../../im/afterSend'
 import { draftOf, setDraft, touched } from '../../im/local'
 import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
 import '../im/im.css'
@@ -83,11 +84,13 @@ async function send() {
   try {
     ping.reset()
     // the message it answers (§6.7)
-    const sent = body.value
-    const r = await sendDeal(props.at, text, clientId(), locale.value, quoting.value?.id ?? 0)
-    // only what was sent goes: words typed while it went stay in the box (F11b-14)
-    if (body.value === sent) body.value = ''
-    quoting.value = null
+    const sent = body.value, quoted = quoting.value
+    const r = await sendDeal(props.at, text, clientId(), locale.value, quoted?.id ?? 0)
+    // only what was sent goes: words typed while it went stay in the box
+    // (F11b-14), without the sent ones in front of them, and so does a
+    // message picked to answer meanwhile (im/afterSend.ts)
+    body.value = leftAfter(body.value, sent)
+    if (quoting.value === quoted) quoting.value = null
     if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
     emit('changed'); touched()
   } catch (e) { error.value = jobError(e) }
@@ -102,7 +105,7 @@ function changeTime() { emit('interview', 'change', changeNote.value.trim()); as
 // how the list scrolls: new messages count on the "↓" button while reading above
 const scroll = useChatScroll(list)
 // what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
-const seenCtl = useSeen(list, to => { void readDeal(props.at, to).catch(() => null).then(touched) })
+const seenCtl = useSeen(list, to => readDeal(props.at, to).then(touched))
 function markRead() { seenCtl.check() }
 // the other side's reactions to my messages not seen yet: the "❤" button (docs/READ_RECEIPT_DESIGN.md §9)
 const newIn = (m: DealMessage) => m.mine && !!m.reacts?.some(r => r.n && r.w !== me.value)
@@ -190,7 +193,7 @@ function reedit(m: DealMessage) {
   if (text) { body.value = body.value.trim() ? body.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
 }
 function key(e: KeyboardEvent) {
-  if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
+  if (e.key === 'Escape' && quoting.value) { e.preventDefault(); quoting.value = null; return } // taken: not also the messages window's (imPop.ts)
   if (sendKey(e)) { e.preventDefault(); send() }
 }
 </script>

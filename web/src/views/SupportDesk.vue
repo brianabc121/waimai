@@ -38,7 +38,7 @@ onMounted(async () => {
   }
 })
 // the platform looking at the store's page reads nothing (docs/READ_RECEIPT_DESIGN.md §4)
-async function seen(to: number) { if (!readOnly.value) await storeSupportRead(bid, to).catch(() => null) }
+async function seen(to: number) { if (!readOnly.value) await storeSupportRead(bid, to) }
 const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
 // a sentence another page wrote for the owner ("I would like the store
 // membership", docs/STICKER_DESIGN.md §7.4): in the box, sent only when they tap send

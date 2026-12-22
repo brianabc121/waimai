@@ -18633,5 +18633,7 @@
  "tm.chg.v_own_words":"le texte du modèle",
  "tm.ed.no_channel":"Il n’y a pas ici de page « {channel} » à personnaliser.",
  "tm.ed.nothing":"C’est déjà ce que voient les clients : il n’y a rien à publier.",
- "tm.ed.no_preview":"L’aperçu ne s’est pas ouvert."
+ "tm.ed.no_preview":"L’aperçu ne s’est pas ouvert.",
+ "kb.w.gaps_lost":"Les questions de cette semaine ne peuvent pas être lues pour le moment. Cela ne veut pas dire que personne n'a posé de question. Veuillez contacter la plateforme.",
+ "pf.e_changed":"Votre page vient d'être modifiée ailleurs : cet enregistrement n'a pas été pris en compte. Veuillez enregistrer à nouveau."
 }

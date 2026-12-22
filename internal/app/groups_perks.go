@@ -293,18 +293,46 @@ type GiftGot struct {
 	Status    string    `json:"status"` // unused, used, expired
 }
 
+// giftRunning says a brand's joining gift (coupon_batches b) is given to
+// whoever joins now: it is on and there are still some to give. One wording
+// for everything that promises it: the group's page before joining, the QR
+// cards of a member and of the store, the store's posters.
+const giftRunning = `b.join_gift AND b.status='active' AND (b.total_quota IS NULL OR b.issued_count < b.total_quota)`
+
 // giftOffer is the brand's running gift for a customer (0: not signed in)
 // who never got one, when there are still some to give.
 func giftOffer(ctx context.Context, q Querier, brandID, customerID int64) (*GiftOffer, error) {
 	var g GiftOffer
 	err := q.QueryRow(ctx, `SELECT kind, value, threshold, valid_days, currency FROM coupon_batches b
-		WHERE brand_id=$1 AND join_gift AND status='active' AND (total_quota IS NULL OR issued_count < total_quota)
+		WHERE brand_id=$1 AND `+giftRunning+`
 		  AND NOT EXISTS (SELECT 1 FROM chat_group_gifts x WHERE x.brand_id = b.brand_id AND x.customer_id = $2)`, brandID, customerID).
 		Scan(&g.Kind, &g.Value, &g.Threshold, &g.ValidDays, &g.Currency)
 	if isNoRows(err) {
 		return nil, nil
 	}
 	return &g, err
+}
+
+// giftOffers is giftOffer for someone new, of each of the brands that has
+// one running: what the store's QR cards and posters may promise. For
+// whoever may open the store's groups, also those who only chat there: the
+// gift's settings (GroupGiftOf) are the managers', and the card of someone
+// who could not read them left the gift out, while the manager's promised it
+// from "on" alone, also once the last one was given (review 21f1e0c
+// F10b-10, F10b-17).
+func giftOffers(ctx context.Context, q Querier, brands []int64) (map[int64]*GiftOffer, error) {
+	out := map[int64]*GiftOffer{}
+	err := rowsEach(ctx, q, `SELECT b.brand_id, b.kind, b.value, b.threshold, b.valid_days, b.currency FROM coupon_batches b
+		WHERE b.brand_id = ANY($1) AND `+giftRunning, []any{brands}, func(r pgx.Rows) error {
+		var id int64
+		var g GiftOffer
+		if err := r.Scan(&id, &g.Kind, &g.Value, &g.Threshold, &g.ValidDays, &g.Currency); err != nil {
+			return err
+		}
+		out[id] = &g
+		return nil
+	})
+	return out, err
 }
 
 // giftGot is the joining gift the customer got from the brand, if any.

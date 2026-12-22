@@ -10,6 +10,7 @@
 // and its words on the right, the topics three to a row, the list; the
 // briefs and Google's button in a column on the right that stays in view.
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { chooseCity, plaza, plazaCities, type PlazaCity, type PlazaCityList } from '../../plaza'
@@ -34,17 +35,23 @@ const countryName = (cc?: string) => { if (!cc) return ''; try { return regions?
 const where = computed(() => home.value?.city || countryName(home.value?.country) || t('pz.choose_city'))
 const rec = computed(() => !ask.section && !ask.kind && !ask.q)
 
-let seq = 0
+// given: how many the server gave so far, which is where the next page
+// starts (not how many are shown: a page of stories all shown already was
+// asked for again and again, review 21f1e0c F11a+F11b-3); a page that
+// brings nothing ends the list
+let seq = 0, given = 0
 async function load(reset: boolean) {
   const n = ++seq
   state.busy = true; state.error = ''
   try {
-    const h = await newsHome({ ...ask, offset: reset ? 0 : state.items.length })
+    const h = await newsHome({ ...ask, offset: reset ? 0 : given })
     if (n !== seq) return
+    given = (reset ? 0 : given) + h.items.length
+    const more = h.more && h.items.length > 0
     if (reset) home.value = h
-    else if (home.value) home.value.more = h.more
-    state.items = reset ? h.items : [...state.items, ...h.items.filter(x => !state.items.some(y => y.id === x.id))]
-    state.more = h.more; state.done = true
+    else if (home.value) home.value.more = more
+    state.items = reset ? h.items : addPage(state.items, h.items, x => x.id)
+    state.more = more; state.done = true
   } catch (e) { if (n === seq) state.error = newsError(e) }
   if (n !== seq) return
   state.busy = false

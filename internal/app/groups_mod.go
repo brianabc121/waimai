@@ -57,6 +57,37 @@ func groupLastGone(ctx context.Context, q Querier, msgID int64) error {
 	return err
 }
 
+// groupLastBack writes a group's last line again from a message that is out
+// again, when it is still the group's last one: folding it or taking it down
+// had made the lists say "deleted" (review 21f1e0c B17a…B22a-3).
+func (a *App) groupLastBack(ctx context.Context, tx pgx.Tx, msgID int64) error {
+	var gid, seq int64
+	var kind, body string
+	var sealed []byte
+	err := tx.QueryRow(ctx, `SELECT m.group_id, m.seq, m.kind, m.body, m.sealed FROM chat_group_messages m
+		JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1 AND m.status='published' AND g.last_seq = m.seq FOR UPDATE OF g`, msgID).
+		Scan(&gid, &seq, &kind, &body, &sealed)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// as putGroupMsg wrote it; a perk's own line (its question or title) is
+	// not kept with the message, its note stands in
+	lastKind, lastText := kind, cutText(a.words(ctx, "chat_group_messages", msgID, body, sealed), 80)
+	if kind == "sticker" {
+		lastKind, lastText = a.stickerStored(ctx, body)
+	}
+	lastText, lastSealed, err := a.keptLast(ctx, "chat_groups", gid, lastKind, lastText)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE chat_groups SET last_kind=$2, last_text=$3, last_sealed=$4 WHERE id=$1 AND last_seq=$5`,
+		gid, lastKind, lastText, lastSealed, seq)
+	return err
+}
+
 // setGroupMsgStatus moves a group's message: out, folded, taken down.
 func setGroupMsgStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
 	extra := ""
@@ -91,7 +122,7 @@ func setGroupStatus(ctx context.Context, q Querier, t *modTarget, status string)
 			return err
 		}
 	case "published":
-		if err := restoreGroup(ctx, q, t.PostID, 0, true); err != nil {
+		if err := restoreGroup(ctx, q, t.PostID, 0, true, true); err != nil {
 			return err
 		}
 	default:
@@ -148,7 +179,7 @@ func nextDefault(ctx context.Context, q Querier, brandID int64) error {
 
 // restoreGroup opens a dissolved group again (§12.5): those who were in it
 // when it closed are back, unless they joined another group of the brand since.
-func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform bool) error {
+func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, pastLimit bool) error {
 	var branchID, brandID int64
 	var at time.Time
 	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, coalesce(dissolved_at, now()) FROM chat_groups WHERE id=$1 AND status='dissolved' FOR UPDATE`,
@@ -176,7 +207,11 @@ func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform bo
 	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE brand_id=$1 AND status='active'`, brandID).Scan(&n); err != nil {
 		return err
 	}
-	if n >= limits.MaxGroups {
+	// pastLimit: a review's decision gives back a group that should not have
+	// been closed, also when the brand has opened another in its place since;
+	// the brand then opens no new one until it is under its number again
+	// (review 21f1e0c B17a…B22a-4: the decision itself failed with GROUP_LIMIT)
+	if n >= limits.MaxGroups && !pastLimit {
 		e := Err(http.StatusConflict, "GROUP_LIMIT", "this brand has as many groups as it may have")
 		e.Details = map[string]any{"limit": limits.MaxGroups}
 		return e

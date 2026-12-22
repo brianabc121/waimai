@@ -28,7 +28,9 @@ const note = ref('')
 
 // what the list offers: my position, the pin itself, the places around it
 interface Row { kind: 'me' | 'pin' | 'place'; label: string; detail?: string; at: LatLng; distance_m?: number }
-const rows = ref<Row[]>([]), chosen = ref<Row | null>(null), looking = ref(false)
+// looking: for what is around the pin; finding: for what was typed. One flag
+// each: an answer to the one must not leave the other "looking" (below)
+const rows = ref<Row[]>([]), chosen = ref<Row | null>(null), looking = ref(false), finding = ref(false)
 const q = ref(''), typing = ref(false), found = ref<Place[]>([])
 // seq for the places around the pin, typeSeq for the search: one does not
 // throw away the other's answer (review 5b80f72 F10a-14)
@@ -92,19 +94,22 @@ function onType() {
   clearTimeout(typeTimer)
   const text = q.value.trim()
   typing.value = text.length >= 2
-  if (!typing.value) { typeSeq++; found.value = []; return }
+  // (the search on its way is dropped, and with it its "looking": that line
+  // stayed under the map until the map was moved; review 21f1e0c F10a-6)
+  if (!typing.value) { typeSeq++; finding.value = false; found.value = []; return }
   typeTimer = window.setTimeout(async () => {
     const n = ++typeSeq
-    looking.value = true
+    finding.value = true
     const list = await (map.value?.suggest(text) ?? Promise.resolve([] as Place[])).catch(() => [] as Place[])
     if (n !== typeSeq) return
-    looking.value = false; found.value = list
+    finding.value = false; found.value = list
   }, 300)
 }
 async function choose(p: Place) {
   const at = p.at ?? await p.locate?.() ?? null
   if (!at) return
-  typing.value = false; q.value = ''; found.value = []
+  clearTimeout(typeTimer); typeSeq++
+  typing.value = false; finding.value = false; q.value = ''; found.value = []
   chosen.value = { kind: 'place', label: p.label, detail: p.detail, at }
   map.value?.setView({ center: at, zoom: Math.max(17, map.value.view.zoom) })
 }
@@ -156,7 +161,7 @@ function send() {
       <div v-else-if="denied" class="banner warn small" data-testid="loc-denied">{{ t('lc.denied') }}</div>
       <div class="lc-list" data-testid="loc-list">
         <template v-if="typing">
-          <div v-if="looking && !found.length" class="muted lc-empty">{{ t('lc.looking') }}</div>
+          <div v-if="finding && !found.length" class="muted lc-empty">{{ t('lc.looking') }}</div>
           <div v-else-if="!found.length" class="muted lc-empty">{{ t('lc.none') }}</div>
           <button v-for="(p, i) in found" :key="'f' + i" type="button" class="lc-row" data-testid="loc-found" @click="choose(p)">
             <span class="grow"><span class="n">{{ p.label }}</span><span v-if="p.detail" class="d">{{ p.detail }}</span></span>

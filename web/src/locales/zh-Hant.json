@@ -18635,5 +18635,7 @@
 "tm.chg.v_own_words":"用範本自帶的文字",
 "tm.ed.no_channel":"這裡沒有「{channel}」這個頁面可以裝修。",
 "tm.ed.nothing":"現在的樣子和顧客看到的一樣，沒有要發佈的。",
-"tm.ed.no_preview":"預覽沒有打開。"
+"tm.ed.no_preview":"預覽沒有打開。",
+"kb.w.gaps_lost":"這一週的問題現在讀不出來，不是沒有人問。請聯絡平台。",
+"pf.e_changed":"主頁剛剛在別處改過，這次沒有存上，請再儲存一次"
 }

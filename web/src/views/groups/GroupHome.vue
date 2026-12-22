@@ -12,6 +12,8 @@ import { cardLink, type CardView } from '../../cards'
 import { couponTitle } from '../../coupons'
 import { byMonth, groupHome, groupMoments, type GroupHome, type GroupPhoto, type HomeItem, type HomePerk, type HomeTab } from '../../groupHome'
 import { groupError, speakLine, whenShort } from '../../groups'
+import { loadCustomer, loginRoute } from '../../customer'
+import { addPage } from '../../im/pageMerge'
 import { intlTag, t } from '../../i18n'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
@@ -28,11 +30,11 @@ const home = ref<GroupHome | null>(null)
 const error = ref(''), longIntro = ref(false), introOpen = ref(false), sharing = ref(false)
 const introEl = ref<HTMLElement | null>(null)
 const tab = ref<HomeTab>('posts')
-const lists = reactive<Record<HomeTab, { items: HomeItem[]; posts: FeedPost[]; photos: GroupPhoto[]; more: boolean; busy: boolean; read: boolean }>>({
-  posts: { items: [], posts: [], photos: [], more: false, busy: false, read: false },
-  photos: { items: [], posts: [], photos: [], more: false, busy: false, read: false },
-  shaidan: { items: [], posts: [], photos: [], more: false, busy: false, read: false },
-})
+// given: how many the server gave so far, which is where the next page
+// starts; error: why 更多 did not bring any, said by the button
+interface HomeList { items: HomeItem[]; posts: FeedPost[]; photos: GroupPhoto[]; more: boolean; busy: boolean; read: boolean; given: number; error: string }
+const emptyList = (): HomeList => ({ items: [], posts: [], photos: [], more: false, busy: false, read: false, given: 0, error: '' })
+const lists = reactive<Record<HomeTab, HomeList>>({ posts: emptyList(), photos: emptyList(), shaidan: emptyList() })
 const side: StickerSide = { kind: 'customer' }
 const cur = computed(() => lists[tab.value])
 
@@ -46,17 +48,25 @@ async function load() {
     longIntro.value = !!el && el.scrollHeight > el.clientHeight + 2
   } catch (e) { error.value = groupError(e) }
 }
+const itemKey = (it: HomeItem) => it.kind + (it.post?.id ?? it.pick?.msg.id ?? 0)
 async function read(which: HomeTab, more = false) {
   const l = lists[which]
   if (l.busy) return
-  l.busy = true
+  l.busy = true; l.error = ''
   try {
-    const r = await groupMoments(gid.value, which, more ? (which === 'photos' ? l.photos.length : which === 'posts' ? l.items.length : l.posts.length) : 0)
-    l.items = more ? [...l.items, ...(r.items ?? [])] : r.items ?? []
-    l.posts = more ? [...l.posts, ...r.posts] : r.posts
-    l.photos = more ? [...l.photos, ...r.photos] : r.photos
+    const r = await groupMoments(gid.value, which, more ? l.given : 0)
+    const items = r.items ?? []
+    // a further page without what is shown already (im/pageMerge.ts)
+    l.items = more ? addPage(l.items, items, itemKey) : items
+    l.posts = more ? addPage(l.posts, r.posts, p => p.id) : r.posts
+    l.photos = more ? addPage(l.photos, r.photos, ph => ph.url + ph.at) : r.photos
+    l.given = (more ? l.given : 0) + (which === 'photos' ? r.photos.length : which === 'posts' ? items.length : r.posts.length)
     l.more = r.more; l.read = true
-  } catch (e) { error.value = groupError(e) } finally { l.busy = false }
+  } catch (e) {
+    // 更多 that failed says so where it was pressed, at the foot of a long
+    // list; the bar under the cover is a screen away (review 21f1e0c F10b-18)
+    if (more) l.error = groupError(e); else error.value = groupError(e)
+  } finally { l.busy = false }
 }
 // a post asked for by the line in the chat: into view, read further back if need be
 async function toPost(id: number) {
@@ -69,6 +79,10 @@ async function toPost(id: number) {
   }
 }
 onMounted(async () => {
+  // not signed in (or no longer): to signing in, and back to this address,
+  // the post asked for with it; the page showed the server's refusal over
+  // an empty cover (review 21f1e0c F10b-7)
+  if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
   await load()
   if (!home.value) return
   await read('posts')
@@ -171,7 +185,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void toC
         </template>
       </div>
       <div v-else-if="tab === 'photos'" class="gh-photos" data-testid="gh-photos">
-        <p class="muted small gh-note">{{ t('gh.photos_note', { n: 3 }) }}</p>
+        <p class="muted small gh-note">{{ t('gh.photos_note', { n: home.history_days ?? 3 }) }}</p>
         <p v-if="cur.read && !cur.photos.length" class="muted gh-none">{{ t('gh.none_photos') }}</p>
         <template v-for="m in months" :key="m.month">
           <h4>{{ m.month }}</h4>
@@ -192,11 +206,15 @@ function goBack() { if (window.history.state?.back) router.back(); else void toC
           </button>
         </div>
       </div>
-      <div v-if="cur.more" class="gh-moreb"><button class="btn block" :disabled="cur.busy" data-testid="gh-more" @click="read(tab, true)">{{ t('fd.more') }}</button></div>
+      <div v-if="cur.more" class="gh-moreb">
+        <p v-if="cur.error" class="bad small gh-more-err" role="alert" data-testid="gh-more-error">{{ cur.error }}</p>
+        <button class="btn block" :disabled="cur.busy" data-testid="gh-more" @click="read(tab, true)">{{ t('fd.more') }}</button>
+      </div>
       <FeedDialogs />
     </div>
 
     <GroupShare v-if="sharing && home && g && brand" :brand="brand.name" :logo="logo" :group="g.name" :line="t('grp.entry_members', { n: g.members })"
+      :gift="home.join_gift ? couponTitle(home.join_gift, home.join_gift.currency) : ''"
       :codes="[{ code: home.code, label: '', hint: '' }]" from="share" @close="sharing = false" />
   </div>
 </template>
@@ -233,6 +251,9 @@ function goBack() { if (window.history.state?.back) router.back(); else void toC
 .gh-perk.poll i { color: #2f6ea3; } .gh-perk.relay i { color: #8a5a00; }
 .gh-perk b { font-size: 13.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-perk small { font-size: 12px; color: var(--muted); }
+/* a post brought into view (from its line in the chat) stops under the tabs, which stay at the top */
+.gh-posts [data-testid=post], .gh-posts .gpi { scroll-margin-top: 52px; }
+.gh-more-err { margin: 0 0 8px; text-align: center; }
 .gh-tabs { display: flex; gap: 22px; padding: 0 16px; margin-top: 12px; border-bottom: 1px solid var(--line); background: #fffaf2; position: sticky; top: 0; z-index: 2; }
 .gh-tabs button { border: 0; background: none; font: inherit; font-size: 15px; padding: 10px 0; color: #6b5a4c; cursor: pointer; border-bottom: 2px solid transparent; }
 .gh-tabs button small { font-size: 12px; margin-inline-start: 3px; color: var(--muted); }

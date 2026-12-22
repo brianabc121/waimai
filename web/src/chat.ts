@@ -6,6 +6,7 @@
 import { reactive } from 'vue'
 import { toUnicode } from './zawgyi'
 import { ApiError, del, get, post, put, upload } from './api'
+import { turnedDown } from './im/reconnect'
 import { shrink } from './photo'
 import { extend, locale, t } from './i18n'
 import type { BrandRef } from './types'
@@ -179,7 +180,9 @@ export const adminSupportResolve = (party: string, resolved: boolean) => post(`/
 // state is what the pages show about signing in to chat.
 // voice, video: what the pages may record (§6.11)
 // translate: the other side's words can be put into the reader's language (§6.13)
-export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down'; user: string; voice: boolean; video: boolean; translate: boolean }>({ state: 'off', user: '', voice: false, video: false, translate: false })
+// refused: the sign-in that left the state 'down' was turned down by the
+// server, so it is not tried again by itself (im/reconnect.ts)
+export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down'; user: string; voice: boolean; video: boolean; translate: boolean; refused: boolean }>({ state: 'off', user: '', voice: false, video: false, translate: false, refused: false })
 
 let wanted = '' // the login url the current sign-in was made with
 let pending: Promise<void> | null = null
@@ -274,10 +277,13 @@ async function open(side: Side, loginPath: string): Promise<void> {
   let login: ChatLogin
   // a sign-in another one (or a sign-out) took the place of while it was on
   // its way changes nothing (review 5b80f72 F10a-9)
-  try { login = await post<ChatLogin>(loginPath) } catch (e) { if (wanted === loginPath) chat.state = 'down'; throw ownError(e) }
+  try { login = await post<ChatLogin>(loginPath) } catch (e) {
+    if (wanted === loginPath) { chat.refused = e instanceof ApiError && turnedDown(e.status); chat.state = 'down' }
+    throw ownError(e)
+  }
   if (wanted !== loginPath) return
   own = { side }
-  chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video; chat.translate = !!login.translate
+  chat.user = login.user_id; chat.refused = false; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video; chat.translate = !!login.translate
   ownHints()
 }
 
@@ -301,7 +307,7 @@ export function connect(side?: Side): Promise<void> {
 export function disconnect() {
   pending = null; wanted = ''
   own = null; seqs.clear(); watched.length = 0
-  chat.state = 'off'; chat.user = ''
+  chat.state = 'off'; chat.user = ''; chat.refused = false
 }
 
 // listen hears new messages, "read", and messages that changed (recalled,

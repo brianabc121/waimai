@@ -6,7 +6,7 @@
 // closes the panel. The panel opens towards the page's end, or back from it
 // when it would run past the window.
 import { nextTick, ref, watch } from 'vue'
-import { usePop } from './pop'
+import { settle, usePop } from './pop'
 
 const props = withDefaults(defineProps<{ label: string; on?: boolean; tid?: string; width?: number }>(), { width: 280 })
 const root = ref<HTMLElement | null>(null)
@@ -18,7 +18,7 @@ watch(open, async o => {
   const r = root.value.getBoundingClientRect()
   back.value = document.dir === 'rtl' ? r.right - props.width < 12 : r.left + props.width > window.innerWidth - 12
 })
-const close = () => { open.value = false }
+const close = () => { settle(root.value); open.value = false }
 </script>
 
 <template>

@@ -21,6 +21,8 @@ import (
 const (
 	// an item done by mistake can be taken back this long after (§7.2)
 	ckUndoWindow = 2 * time.Minute
+	// and its time stays open at least this long after, to do it again
+	ckUndoRedo = 5 * time.Minute
 	// "快到点": this long before an item or a time is due
 	ckSoon = 10 * time.Minute
 	// a store that has not used attendance this long reminds everyone, not
@@ -1445,11 +1447,14 @@ func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now 
 			return err
 		}
 		// the closing the retest put off comes back: the time's own, or
-		// what the follow-ups still there need (B18-11)
+		// what the follow-ups still there need (B18-11). Never before the
+		// item can be done again: taken back just past the time's own
+		// closing it would be swept as missed within the minute (review
+		// 21f1e0c B17a…B22a-5)
 		if _, err := tx.Exec(ctx, `UPDATE checklist_runs r SET closes_at = GREATEST(COALESCE(r.closes_planned, r.closes_at), r.due_at,
 				(SELECT max(f.due_at) FROM checklist_marks f WHERE f.run_id = r.id AND (f.retest_of IS NOT NULL OR f.redo_of IS NOT NULL))
-				+ (COALESCE(r.closes_planned, r.closes_at) - r.due_at))
-			WHERE r.id=$1`, m.runID); err != nil {
+				+ (COALESCE(r.closes_planned, r.closes_at) - r.due_at), $2::timestamptz)
+			WHERE r.id=$1`, m.runID, now.Add(ckUndoRedo)); err != nil {
 			return err
 		}
 		status := "todo"

@@ -310,6 +310,12 @@ type batchRead struct {
 // is still at work. Each answer is billed once and read once: a read that
 // stopped halfway goes on where it stopped (review 58fcf7d H6).
 func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool, error) {
+	// no model service loaded now (its settings could not be read, the pool
+	// is not up yet) says nothing of the batch's line: asked again later,
+	// not given up with its answers paid for (review 21f1e0c B22b…B27-3)
+	if g == nil {
+		return false, errBatchNoService
+	}
 	// a batch is read on the line it went to
 	var l *relayLine
 	if id, err := strconv.ParseInt(o.line, 10, 64); err == nil && id != 0 {
@@ -422,6 +428,9 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool
 // errBatchLineGone: the key a batch went with is no longer in the pool.
 var errBatchLineGone = errors.New("the line of the batch is gone")
 
+// errBatchNoService: there is no model service to ask now.
+var errBatchNoService = errors.New("no model service is loaded")
+
 // aiBatchLease is how long a worker keeps a batch it reads.
 const aiBatchLease = 25 * time.Minute
 
@@ -430,6 +439,12 @@ func (a *App) batchGiveUp(ctx context.Context, o batchRead, why string) error {
 	read := aiBatchReaders[o.kind]
 	if read == nil {
 		return nil
+	}
+	// as read by now: the read that just stopped halfway gave some of the
+	// answers to their readers and wrote so, and o is from before it (review
+	// 21f1e0c B22b…B27-4: those were told again, as failed)
+	if err := a.DB.QueryRow(ctx, `SELECT read_ids FROM ai_batches WHERE id=$1`, o.id).Scan(&o.read); err != nil {
+		return err
 	}
 	for _, it := range o.items {
 		if slices.Contains(o.read, it.ID) {

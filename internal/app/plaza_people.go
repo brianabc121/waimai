@@ -483,7 +483,11 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 				WHERE p.id IN (SELECT DISTINCT post_id FROM post_comments WHERE customer_id=$1)`,
 			// the news' comments too (review 5b80f72 B24-5)
 			`UPDATE news_comments SET status='deleted', gone_at=now() WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')`,
-			`UPDATE news_articles n SET comments = (SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'published')
+			// counted as recountNewsComments counts: an answer under a
+			// comment that just went shows nowhere (review 21f1e0c
+			// B22b…B27-11: the count stayed too high)
+			`UPDATE news_articles n SET comments = (SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'published'
+					AND (c.parent_id IS NULL OR EXISTS (SELECT 1 FROM news_comments p WHERE p.id = c.parent_id AND p.status = 'published')))
 				WHERE n.id IN (SELECT DISTINCT article_id FROM news_comments WHERE customer_id=$1)`,
 			// and what they said in the stores' groups, which they leave (below)
 			`UPDATE chat_group_messages SET status='deleted', deleted_by='self', gone_at=now() WHERE customer_id=$1

@@ -60,6 +60,7 @@ extend({
   'pf.look_note': ['封面和签名所有人都能看到，会经过审核；违规会被恢复默认', 'Everyone can see the cover and the line. They are checked, and reset if they break the rules'],
   'pf.see_mine': ['看看别人眼中的我', 'See my page as others do'],
   'pf.e_bio_soon': ['签名 7 天内只能改 3 次，{day} 以后再改', 'The line changes at most 3 times in 7 days; try again after {day}'],
+  'pf.e_changed': ['主页刚刚在别处改过，这次没有存上，请再保存一次', 'Your page was just changed somewhere else, so this was not saved. Please save again.'],
   'pf.e_cover': ['封面没传上，请换一张图片', 'The cover did not upload; try another picture'],
   // privacy: the stores they deal with (§6.3)
   'pf.shops_see': ['让店铺看我的动态', 'Let stores see my posts'],

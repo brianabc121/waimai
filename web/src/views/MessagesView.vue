@@ -49,7 +49,9 @@ async function load() {
   const r = await storeChats(bid, { ...filter, brand: brandPick.value })
   chats.value = r.chats; unread.value = r.unread; needs.value = r.needs ?? null; waiting.value = r.waiting ?? 0
   // how many the assistant is talking to, for the tile when nobody is picked
-  if (!filter.unread && !filter.active && !filter.need && !filter.q.trim()) bots.value = r.chats.filter(c => c.assist?.status === 'active' || c.assist?.status === 'confirming').length
+  // (counted from the whole list only: under any filter the list is a part
+  // of it, also under 已读未回 and 助手接待中; review 21f1e0c F10a-9)
+  if (!anyOn.value && !filter.q.trim()) bots.value = r.chats.filter(c => c.assist?.status === 'active' || c.assist?.status === 'confirming').length
   void loadCases()
 }
 const live = useLive(() => `/merchant/branches/${bid}/events`, load)
@@ -126,6 +128,7 @@ async function openChat(id: number) {
   try {
     const c = await storeChat(bid, id)
     if (selectedId.value !== id) return
+    paneOf.set(c.peer, id)
     current.value = c
   } catch (e) {
     if (selectedId.value !== id) return
@@ -138,9 +141,15 @@ watch(() => route.query.f, f => { if (f === 'need') filter.need = true })
 function pick(c: ChatThread) { void router.push({ query: { c: c.customer_id } }) }
 // read up to the message on screen (docs/READ_RECEIPT_DESIGN.md §4); the
 // platform looking at the store's page reads nothing
-async function seen(to: number) {
-  if (!current.value || readOnly.value) return
-  await storeChatRead(bid, current.value.customer_id!, to).catch(() => null)
+// (of the conversation the pane was of: its last report comes as the pane
+// closes for the next customer, when `current` is already empty or the
+// next one's, and was dropped; review 21f1e0c F10a-10. A failure goes back
+// to the pane, which reports again: im/seen.ts)
+const paneOf = new Map<string, number>() // a pane's peer → its customer
+async function seen(to: number, peer: string) {
+  const id = paneOf.get(peer)
+  if (!id || readOnly.value) return
+  await storeChatRead(bid, id, to)
   void live.refreshNow()
 }
 
@@ -176,18 +185,31 @@ function openRowMenu(e: MouseEvent, c: ChatThread) {
   rowMenu.value = { c, x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 60) }
 }
 const isUnread = (c: { unread: number; marked?: ReadMark }) => c.unread > 0 || !!c.marked
+// the open conversation as the list has it now: whether it is unread or
+// marked is read from its row, which every reading of the store's brings up
+// to date. `current` is the answer from when it was opened: once its
+// messages were read here it still said "2 unread", so the ⋯ menu offered
+// 标为已读 and the conversation could not be marked unread from inside
+// (review 21f1e0c F10a-3)
+const openRow = computed(() => {
+  const c = current.value
+  if (!c) return null
+  return chats.value?.find(x => x.customer_id === c.customer_id) ?? c
+})
 async function mark(c: { customer_id?: number; unread: number; marked?: ReadMark }) {
   rowMenu.value = null; moreOpen.value = false
   const id = c.customer_id!
+  let stay = () => {}
   try {
     if (isUnread(c)) await storeChatRead(bid, id)
     else {
-      // marked from inside: the conversation is left, else reading it again takes the mark away
-      if (selectedId.value === id) leaveUnread()
+      // marked from inside: the conversation is left, else reading it again
+      // takes the mark away. Its page tells nothing more until it closes
+      if (selectedId.value === id) stay = leaveUnread()
       await storeChatMark(bid, id, true)
       if (selectedId.value === id) await router.push({ query: {} })
     }
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { stay(); error.value = (e as Error).message }
   void live.refreshNow()
 }
 const seenWho = (s: DeskSeen) => s.by ? t('rcp.seen_who', { who: s.by }) : ''
@@ -395,7 +417,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
             <template v-if="moreOpen">
               <div class="dk-menu-mask" @click="moreOpen = false"></div>
               <div class="dk-menu" role="menu">
-                <button v-if="current.id" type="button" role="menuitem" data-testid="chat-mark" @click="mark(current)"><DeskIcon name="chat" :size="15" /> {{ t(isUnread(current) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+                <button v-if="current.id" type="button" role="menuitem" data-testid="chat-mark" @click="mark(openRow ?? current)"><DeskIcon name="chat" :size="15" /> {{ t(isUnread(openRow ?? current) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
                 <button type="button" role="menuitem" data-testid="chat-block" :data-on="current.blocked || null" @click="moreOpen = false; block()"><DeskIcon name="ban" :size="15" /> {{ t(current.blocked ? 'ch.unblock' : 'ch.block') }}</button>
                 <button v-if="current.id" type="button" role="menuitem" class="bad" data-testid="chat-report-open" @click="moreOpen = false; reporting = true"><DeskIcon name="flag" :size="15" /> {{ t('ch.report_customer') }}</button>
               </div>

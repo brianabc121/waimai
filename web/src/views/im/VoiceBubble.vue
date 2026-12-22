@@ -66,9 +66,13 @@ function play() {
   if (window.__ixVoice && window.__ixVoice !== self) window.__ixVoice.stop()
   window.__ixVoice = self
   a.playbackRate = speed.value
-  void a.play().catch(() => { playing.value = false })
-  if (!played.value) { played.value = true; markPlayed(props.src) }
-  if (!props.mine && props.heard === false) emit('heard')
+  // "heard" is said once it plays: a recording that cannot be had any more
+  // (the bubble turns to 已失效) was reported as heard all the same, and its
+  // sender read "听过" of a message nobody heard (review 21f1e0c F10a-17)
+  void a.play().then(() => {
+    if (!played.value) { played.value = true; markPlayed(props.src) }
+    if (!props.mine && props.heard === false) emit('heard')
+  }, () => { playing.value = false })
 }
 function toggle() { if (playing.value) audio?.pause(); else play() }
 function faster() {

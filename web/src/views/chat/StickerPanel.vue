@@ -23,7 +23,7 @@ onMounted(() => {
   void loadPanel(props.side).catch(e => { if (!panel.value) error.value = stickerError(e) })
   document.addEventListener('keydown', onKey)
 })
-const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !big.value) emit('close') }
+const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !big.value) { e.preventDefault(); emit('close') } } // taken: not also the messages window's (imPop.ts)
 const view = (id: number) => stickerOf(props.side, id)
 const views = (ids: number[] | undefined) => (ids ?? []).map(view).filter((v): v is StickerView => !!v && !v.gone)
 

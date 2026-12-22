@@ -1117,7 +1117,20 @@ func (a *App) syncStickerTrTerms(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// the words as they are kept: the panels are told to read again only
+	// when they changed, not at every run of the platform's translations
+	// (review 21f1e0c B17a…B22a-9)
+	const kept = `SELECT coalesce(md5(string_agg(sticker_id || '|' || term || '|' || coalesce(lang, ''), ',' ORDER BY sticker_id, term, lang)), '')
+		FROM sticker_terms WHERE source = 'tr'`
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// one at a time: two runs would each see the other's half
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM sticker_settings WHERE id=1 FOR UPDATE`); err != nil {
+			return err
+		}
+		var before, after string
+		if err := tx.QueryRow(ctx, kept).Scan(&before); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM sticker_terms WHERE source = 'tr'`); err != nil {
 			return err
 		}
@@ -1126,6 +1139,12 @@ func (a *App) syncStickerTrTerms(ctx context.Context) error {
 			WHERE NOT EXISTS (SELECT 1 FROM sticker_terms o WHERE o.sticker_id = x.i AND o.term = x.t)
 			ON CONFLICT DO NOTHING`, ids, terms, langs); err != nil {
 			return err
+		}
+		if err := tx.QueryRow(ctx, kept).Scan(&after); err != nil {
+			return err
+		}
+		if after == before {
+			return nil
 		}
 		return stickersChanged(ctx, tx)
 	})

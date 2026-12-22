@@ -25,6 +25,7 @@ const picking = ref(false)
 const sent = ref<{ id: number; status: string } | null>(null)
 // the form is drawn again when the place of work moves to another country
 const formKey = ref(0)
+const formEl = ref<{ draft: () => PersonJobIn } | null>(null)
 
 async function loadForm(lat?: number, lng?: number) {
   form.value = await personHireForm(lat, lng)
@@ -88,8 +89,12 @@ async function placeMoved(lat: number, lng: number, draft: PersonJobIn) {
     await loadForm(lat, lng)
     // another country: its money, perks and minimum wage
     if (form.value?.country !== was) {
+      // what is filled in now, not when the place was picked: the title
+      // typed while the country's form was read was lost with the form
+      // drawn again from the earlier draft (review 21f1e0c F11a+F11b-7)
+      const now = formEl.value?.draft() ?? draft
       const perks = form.value?.perks ?? []
-      job.value = { ...draft, perks: draft.perks.filter(p => perks.includes(p)) }
+      job.value = { ...now, perks: now.perks.filter(p => perks.includes(p)) }
       formKey.value++
     }
   } catch (e) { error.value = personHireError(e) }
@@ -156,7 +161,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
 
     <template v-else>
       <p v-if="form.foreign" class="banner info small" data-testid="pj-foreign">{{ t('hr.flag.foreign_phone') }}</p>
-      <PersonJobForm :key="formKey" :form="form" :job="job" :id="id ? Number(id) : undefined" @done="done" @place="placeMoved" @kind="changeKind" />
+      <PersonJobForm ref="formEl" :key="formKey" :form="form" :job="job" :id="id ? Number(id) : undefined" @done="done" @place="placeMoved" @kind="changeKind" />
     </template>
   </PlazaPage>
 </template>

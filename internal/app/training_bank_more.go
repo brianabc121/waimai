@@ -274,15 +274,20 @@ func (a *App) ImportBankSheet(ctx context.Context, u *User, branchID int64, cont
 			}
 			for i := range out.Rows {
 				r := &out.Rows[i]
-				if r.Result == "same" && !now[strconv.FormatInt(r.Manual, 10)+"|"+sameText(r.Text)] {
+				k := strconv.FormatInt(r.Manual, 10) + "|" + sameText(r.Text)
+				if r.Result == "same" && !now[k] {
 					r.Result = "new" // gone meanwhile: back in
 				}
-				if r.Result == "new" && now[strconv.FormatInt(r.Manual, 10)+"|"+sameText(r.Text)] {
+				if r.Result == "new" && now[k] {
 					r.Result = "same"
 				}
 				if r.Result != "new" {
 					continue
 				}
+				// once: a second row with the same words stays "same"
+				// (review 21f1e0c B17a…B22a-11: two rows both "same" whose
+				// question went meanwhile both came in)
+				now[k] = true
 				x, err := a.cleanBankInput(ctx, tx, s, BankQuestionInput{Chapter: r.Manual, Kind: r.Kind, Text: r.Text, Options: r.Options,
 					Answer: r.Answer, Explain: r.Explain})
 				if err != nil {
