@@ -134,8 +134,11 @@ func TestReview5b80f72B8TwoTables(t *testing.T) {
 			item = it.ItemID
 		}
 	}
+	// 照样排, as the first table was opened: a table's first stretch that
+	// runs past midnight is not put in without it, and from 22:00 by the
+	// store's clock this test failed every evening
 	noErr(t, a.AddToService(ctx, o.ID, app.ServiceAddInput{Services: []app.ServiceLineInput{{Guest: 1, ItemID: item,
-		ResourceID: s.rooms["台球2"]}}, ExpectedVersion: o.Version}, s.staff0()))
+		ResourceID: s.rooms["台球2"]}}, Force: true, ExpectedVersion: o.Version}, s.staff0()))
 	state := func() map[string]string {
 		t.Helper()
 		board, err := a.VenueBoardOf(ctx, s.branchID)
@@ -196,8 +199,9 @@ func TestPricingSampleS70_TwoTables(t *testing.T) {
 			item = it.ItemID
 		}
 	}
+	// (照样排, as the first table was opened: see TestReview5b80f72B8TwoTables)
 	noErr(t, a.AddToService(ctx, o.ID, app.ServiceAddInput{Services: []app.ServiceLineInput{{Guest: 1, ItemID: item,
-		ResourceID: s.rooms["台球2"]}}, ExpectedVersion: s.order(t, o.ID).Version}, s.staff0()))
+		ResourceID: s.rooms["台球2"]}}, Force: true, ExpectedVersion: s.order(t, o.ID).Version}, s.staff0()))
 	checked(t, "S70 two tables", o.ID)
 	for table, ago := range map[string]time.Duration{"台球1": 70 * time.Minute, "台球2": 40 * time.Minute} {
 		_, err := a.DB.Exec(ctx, `UPDATE timed_sessions SET starts_at=$3 WHERE order_id=$1 AND resource_id=$2 AND state='running'`,
