@@ -67,17 +67,18 @@ func TestRiderBar(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, fee, currency) VALUES ($1, $2, 'Lalamove', 0, 'PHP')`,
 		s.branchID, oc.ID)
 	noErr(t, err)
-	// today's rota: Late came on 26 minutes ago by it; Leave is on leave;
-	// None has no shift today
+	// today's rota: Late came on 26 minutes ago by it; Leave is on leave
+	// and has a shift later today; None has no shift today
 	var tz string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, s.branchID).Scan(&tz))
+	leaveAt := laterToday(t, tz)
 	_, err = a.DB.Exec(ctx, `INSERT INTO rota_weeks (branch_id, monday) VALUES ($1, date_trunc('week', now() AT TIME ZONE $2)::date)`, s.branchID, tz)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `INSERT INTO rota_shifts (branch_id, monday, day, user_id, start_min, end_min, starts_at, ends_at, label)
 		SELECT $1, date_trunc('week', now() AT TIME ZONE $2)::date, (now() AT TIME ZONE $2)::date, u, 600, 840, s, e, '午班'
 		FROM (VALUES ($3::bigint, now() - interval '26 minutes', now() + interval '4 hours'),
-		             ($4::bigint, now() + interval '2 hours', now() + interval '6 hours')) AS v(u, s, e)`,
-		s.branchID, tz, late, leave)
+		             ($4::bigint, $5::timestamptz, $5::timestamptz + interval '4 hours')) AS v(u, s, e)`,
+		s.branchID, tz, late, leave, leaveAt)
 	noErr(t, err)
 	var merchant, ltype, req int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, s.branchID).Scan(&merchant))
@@ -152,4 +153,24 @@ func TestRiderBar(t *testing.T) {
 	if r := by["None"]; r.Shift != nil || r.Leave != nil || len(r.Orders) != 0 {
 		t.Errorf("None: %+v %+v %+v", r.Shift, r.Leave, r.Orders)
 	}
+}
+
+// laterToday is a time later today on the store's clock (tz): 2 hours on,
+// or halfway to midnight when that is nearer. In the last 5 minutes of the
+// day it first waits for the next: a shift "later today" must not start
+// tomorrow, nor before the test reads it (it failed every night from 22:00
+// in Manila when it was simply 2 hours on).
+func laterToday(t *testing.T, tz string) time.Time {
+	t.Helper()
+	loc, err := time.LoadLocation(tz)
+	noErr(t, err)
+	left := func() time.Duration {
+		now := time.Now().In(loc)
+		y, m, d := now.Date()
+		return time.Date(y, m, d+1, 0, 0, 0, 0, loc).Sub(now)
+	}
+	if l := left(); l < 5*time.Minute {
+		time.Sleep(l + time.Second)
+	}
+	return time.Now().Add(min(2*time.Hour, left()/2)).Truncate(time.Second)
 }
