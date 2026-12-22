@@ -671,3 +671,28 @@ func ForgetPresence() {
 // process does not know send it to the database at once (the tests do not
 // wait out themePresetsAskEvery).
 func ForgetThemePresetAsk() { themePresetsAsked.Store(0) }
+
+// ExpandPDFStep puts a PDF's pages where its step is in a manual's draft.
+func (a *App) ExpandPDFStep(ctx context.Context, manualID, fileID int64, pages []int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error { return expandPDFStep(ctx, tx, manualID, fileID, pages) })
+}
+
+// TagNewsLeads is one turn of the model reading the inbox's leads.
+func (a *App) TagNewsLeads(ctx context.Context) (int, error) { return a.tagNewsLeads(ctx) }
+
+// PresenceMarks is how many seats this process remembers having written;
+// AgePresenceMarks makes them, and the last sweep, that much older.
+func PresenceMarks() (n int) {
+	presenceWrote.Range(func(_, _ any) bool { n++; return true })
+	return
+}
+
+func AgePresenceMarks(d time.Duration) {
+	presenceWrote.Range(func(k, v any) bool {
+		m := v.(presenceMark)
+		m.at = m.at.Add(-d)
+		presenceWrote.Store(k, m)
+		return true
+	})
+	presenceSwept.Store(presenceSwept.Load() - int64(d))
+}

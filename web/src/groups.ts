@@ -163,6 +163,9 @@ export interface GroupDesk {
   country: GroupCountry; history_days: number; slow_steps: number[]; quiet_from: number; quiet_to: number; max_polls: number
   timezone?: string
   receipt_qr?: Record<string, boolean> // the brands whose receipts print their group code (§16)
+  // the joining gift each brand gives someone new now, by brand id; none when
+  // it is off or the last one was given: what the QR cards and posters say
+  join_gifts?: Record<string, GiftOffer>
 }
 export interface GroupIn {
   brand_id?: number; name?: string; intro?: string; speak?: Speak; slow_secs?: number

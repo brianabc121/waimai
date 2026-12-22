@@ -3,7 +3,7 @@
 // status on the left, the applications in the middle, one on the right with
 // its card, the conversation and what to do. A store only ever sees cards
 // sent to it, and cannot write to anyone who did not apply.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
@@ -50,7 +50,7 @@ async function loadOne() {
   } catch (e) { if (n === oneSeq) { error.value = hireError(e); open.value = null } }
 }
 async function load() { await Promise.all([loadList(), loadOne()]) }
-watch([tab, job], () => { void router.replace({ query: { ...route.query, status: tab.value, job: job.value || undefined } }); void loadList() })
+watch([tab, job], () => { note.value = ''; void router.replace({ query: { ...route.query, status: tab.value, job: job.value || undefined } }); void loadList() })
 watch(openId, id => {
   // no sheet left open from the applicant before
   iv.open = false; rj.open = false; hiring.value = false
@@ -86,7 +86,13 @@ async function readAll() {
   try { const r = await readAllApps(props.bid); note.value = t('rcp.read_all_n', { n: r.read }); await loadList() }
   catch (e) { error.value = hireError(e) }
 }
+// "N 个已读": said for a few seconds, and gone with the tab, the job or the
+// search it was said under (it stayed over the list for as long as the desk
+// was open; review 21f1e0c F11a+F11b-8)
 const note = ref('')
+let noteTimer = 0
+watch(note, s => { clearTimeout(noteTimer); if (s) noteTimer = window.setTimeout(() => { note.value = '' }, 6000) })
+onBeforeUnmount(() => clearTimeout(noteTimer))
 const card = computed(() => open.value?.card ?? null)
 const ended = computed(() => ['hired', 'rejected', 'withdrawn', 'closed'].includes(open.value?.status ?? ''))
 

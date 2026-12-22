@@ -1,6 +1,7 @@
 // Tapping a picture (docs/PROFILE_MOMENTS_DESIGN.md §5, §6): a card of who
 // it is first, with their last posts as small squares, then their page.
 import { ApiError, get, put } from './api'
+import { albumDayKind } from './albumDay'
 import { intlTag, locale, t } from './i18n'
 import { mallSpot } from './mall'
 import { communityError, type CommunityMe, type FeedPost, type PostFace } from './posts'
@@ -38,6 +39,8 @@ export function lookError(e: unknown): string {
     const next = e.details?.next ? new Date(String(e.details.next)).toLocaleDateString(intlTag()) : ''
     return t('pf.e_bio_soon', { day: next })
   }
+  // saved from two places at the same moment, several times over (review 21f1e0c B38-9)
+  if (e instanceof ApiError && e.code === 'LOOK_CHANGED') return t('pf.e_changed')
   return communityError(e)
 }
 
@@ -49,17 +52,15 @@ function dayKey(d: Date) { return `${d.getFullYear()}-${d.getMonth() + 1}-${d.ge
 // albumDays groups posts by the day they went out: "今天", "昨天", else the
 // day's number big and the month small, as WeChat's album shows them.
 export function albumDays(posts: FeedPost[], now = new Date()): AlbumDay[] {
-  const today = dayKey(now)
-  const y = new Date(now); y.setDate(y.getDate() - 1)
-  const yesterday = dayKey(y)
   const out: AlbumDay[] = []
   for (const p of posts) {
     const d = new Date(p.at), k = dayKey(d)
     let day = out[out.length - 1]
     if (!day || day.key !== k) {
-      let big = String(d.getDate()), small = d.toLocaleDateString(intlTag(), { month: 'short' })
-      if (k === today) { big = t('pf.today'); small = '' } else if (k === yesterday) { big = t('pf.yesterday'); small = '' }
-      if (d.getFullYear() !== now.getFullYear()) small = d.toLocaleDateString(intlTag(), { year: 'numeric', month: 'short' })
+      const kind = albumDayKind(d, now)
+      const big = kind === 'today' ? t('pf.today') : kind === 'yesterday' ? t('pf.yesterday') : String(d.getDate())
+      const small = kind === 'date' ? d.toLocaleDateString(intlTag(), { month: 'short' })
+        : kind === 'date-year' ? d.toLocaleDateString(intlTag(), { year: 'numeric', month: 'short' }) : ''
       day = { key: k, big, small, posts: [] }
       out.push(day)
     }

@@ -10,6 +10,7 @@
 // 100 km around its middle; once that is all, what is farther in its country
 // follows under a line (docs/PLAZA_RADIUS_DESIGN.md §6.2, §6.4).
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicName, type PlazaCity, type PlazaCityList } from '../../plaza'
@@ -44,18 +45,26 @@ const banner = computed(() => {
   return ''
 })
 
-let seq = 0
+// given, farGiven: how many the server gave of each list so far, which is
+// where its next page starts. The pages were asked for by how many are
+// shown: a page of posts all shown already (a page's worth came in at the
+// top meanwhile) added none, so the next one was the same page again, and
+// with the list's end still in reach it was asked for round after round,
+// without a pause (review 21f1e0c F11a+F11b-3). A page that brings nothing
+// at all ends the list.
+let seq = 0, given = 0, farGiven = 0
 async function load(reset: boolean) {
   const c = city.value
   if (!c) return
   const n = ++seq
   state.busy = true; state.error = ''
-  if (reset) Object.assign(far, { posts: [], more: false, busy: false, on: false })
+  if (reset) { Object.assign(far, { posts: [], more: false, busy: false, on: false }); farGiven = 0 }
   try {
-    const p = await plazaFeed(c.id, { ...ask, offset: reset ? 0 : state.posts.length })
+    const p = await plazaFeed(c.id, { ...ask, offset: reset ? 0 : given })
     if (n !== seq) return
-    state.posts = reset ? p.posts : [...state.posts, ...p.posts.filter(x => !state.posts.some(y => y.id === x.id))]
-    state.more = p.more; state.needLogin = !!p.need_login; state.paused = !!p.paused; state.done = true
+    given = (reset ? 0 : given) + p.posts.length
+    state.posts = reset ? p.posts : addPage(state.posts, p.posts, x => x.id)
+    state.more = p.more && p.posts.length > 0; state.needLogin = !!p.need_login; state.paused = !!p.paused; state.done = true
     city.value = { ...c, ...p.city }
   } catch (e) { if (n === seq) state.error = plazaError(e) }
   if (n !== seq) return
@@ -69,10 +78,11 @@ async function loadFar() {
   const n = seq
   far.busy = true
   try {
-    const p = await plazaFeed(c.id, { ...ask, offset: far.posts.length, far: true })
+    const p = await plazaFeed(c.id, { ...ask, offset: farGiven, far: true })
     if (n !== seq) return
-    far.posts = [...far.posts, ...p.posts.filter(x => !far.posts.some(y => y.id === x.id) && !state.posts.some(y => y.id === x.id))]
-    far.more = p.more; far.on = true
+    farGiven += p.posts.length
+    far.posts = addPage(far.posts, p.posts.filter(x => !state.posts.some(y => y.id === x.id)), x => x.id)
+    far.more = p.more && p.posts.length > 0; far.on = true
     far.busy = false
     void stillNear()
   } catch { /* the city's own list stands */ }

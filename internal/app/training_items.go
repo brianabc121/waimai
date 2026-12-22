@@ -409,7 +409,9 @@ func (a *App) SetItemTrainingManuals(ctx context.Context, u *User, branchID, ite
 				return ErrValidation("the manual does not apply to this store")
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM training_item_links WHERE item_id=$1 AND NOT (manual_id = ANY($2))`, itemID, ids); err != nil {
+		// those of manuals in the trash stay, for when they come back
+		if _, err := tx.Exec(ctx, `DELETE FROM training_item_links WHERE item_id=$1 AND NOT (manual_id = ANY($2))
+			AND manual_id NOT IN (SELECT id FROM training_manuals WHERE deleted_at IS NOT NULL)`, itemID, ids); err != nil {
 			return err
 		}
 		for i, id := range ids {
@@ -426,11 +428,18 @@ func (a *App) SetItemTrainingManuals(ctx context.Context, u *User, branchID, ite
 	return a.ItemTrainingManuals(ctx, u, branchID, itemID, false)
 }
 
+// liveItemLinks counts the manuals on the good of the link l that are not in
+// the trash: those are the good's three. A manual in the trash keeps its
+// links, to come back to its goods (review 21f1e0c B17a…B22a-6).
+const liveItemLinks = `(SELECT count(*) FROM training_item_links o JOIN training_manuals om ON om.id = o.manual_id
+	WHERE o.item_id = l.item_id AND o.manual_id <> l.manual_id AND om.deleted_at IS NULL)`
+
 // lockTrainingItem locks the good while its manuals change, so that two
-// links at once cannot make four.
+// links at once cannot make four, and counts the manuals on it.
 func (a *App) lockTrainingItem(ctx context.Context, tx pgx.Tx, branchID, itemID int64) (int, error) {
 	var n int
-	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM training_item_links WHERE item_id = i.id) FROM menu_items i
+	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM training_item_links l JOIN training_manuals m ON m.id = l.manual_id
+			WHERE l.item_id = i.id AND m.deleted_at IS NULL) FROM menu_items i
 		WHERE i.id=$1 AND i.branch_id=$2 AND NOT i.archived AND i.kind <> 'fee' FOR UPDATE`, itemID, branchID).Scan(&n)
 	if isNoRows(err) {
 		return 0, ErrNotFound
@@ -469,7 +478,8 @@ func (a *App) newItemManual(ctx context.Context, u *User, s *trainingScope, item
 		return 0, ErrValidation("unknown template")
 	}
 	var n int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM training_item_links WHERE item_id=$1`, itemID).Scan(&n); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM training_item_links l JOIN training_manuals m ON m.id = l.manual_id
+		WHERE l.item_id=$1 AND m.deleted_at IS NULL`, itemID).Scan(&n); err != nil {
 		return 0, err
 	}
 	if n >= trainingItemMax {
@@ -557,8 +567,10 @@ func (a *App) CreateItemTrainingManuals(ctx context.Context, u *User, branchID i
 		}
 		if err != nil {
 			// gone meanwhile: the cards made so far are said, this one is
-			// passed over like a full one
-			if _, ok := err.(*Error); ok {
+			// passed over like a full one. Anything else is said as it is
+			// (review 21f1e0c B17a…B22a-8: no category for goods' manuals,
+			// the storage refusing the picture, all read as "full")
+			if errors.Is(err, ErrNotFound) {
 				out.Full = append(out.Full, item)
 				continue
 			}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -69,32 +70,94 @@ type Presence struct {
 type presenceMark struct {
 	at   time.Time
 	away bool
+	page string
 }
 
 var presenceWrote sync.Map // seat -> presenceMark: what this server last wrote
 
+// presenceSwept is when presenceWrote last had its old marks taken out (in
+// nanoseconds): a mark older than presenceGap holds nothing back any more,
+// and one was kept for every seat ever seen for as long as the server ran
+// (review 21f1e0c B38-11).
+var presenceSwept atomic.Int64
+
+// presenceSweepEvery: how often the old marks are taken out.
+const presenceSweepEvery = 10 * time.Minute
+
+func sweepPresenceMarks(now time.Time) {
+	last := presenceSwept.Load()
+	if now.UnixNano()-last < int64(presenceSweepEvery) || !presenceSwept.CompareAndSwap(last, now.UnixNano()) {
+		return
+	}
+	presenceWrote.Range(func(k, v any) bool {
+		if now.Sub(v.(presenceMark).at) > PresenceOnline {
+			presenceWrote.Delete(k)
+		}
+		return true
+	})
+}
+
 // Here notes that the person behind these seats has a page in view (away
 // false), or just put it away. Only a person's own seats go away.
 func (a *App) Here(ctx context.Context, seats []string, away bool) error {
+	return a.HereOn(ctx, seats, "", away)
+}
+
+// presencePageMax: the longest name a page gives itself.
+const presencePageMax = 40
+
+// HereOn is Here by a page that names itself (any word of its own, the
+// same at each call). A person with two pages in view, on two devices say,
+// is not away when one of them goes: the "away" of a page counts only when
+// no other page of theirs said "here" within PresenceOnline (review 21f1e0c
+// B38-7: the customer typing on the phone showed as gone for up to 45
+// seconds when the laptop's tab was put away). A page with no name is told
+// from no other, as before.
+func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool) error {
+	if len(page) > presencePageMax {
+		page = ""
+	}
 	now := time.Now()
-	var write []string
+	sweepPresenceMarks(now)
+	var write, own []string
 	for _, s := range seats {
 		if s == "" || (away && !personalSeat(s)) {
 			continue
 		}
 		if v, ok := presenceWrote.Load(s); ok {
-			if m := v.(presenceMark); m.away == away && now.Sub(m.at) < presenceGap {
+			if m := v.(presenceMark); m.away == away && m.page == page && now.Sub(m.at) < presenceGap {
 				continue
 			}
 		}
-		presenceWrote.Store(s, presenceMark{at: now, away: away})
+		presenceWrote.Store(s, presenceMark{at: now, away: away, page: page})
 		write = append(write, s)
+		if personalSeat(s) {
+			own = append(own, s)
+		}
 	}
 	if len(write) == 0 {
 		return nil
 	}
-	_, err := a.DB.Exec(ctx, `INSERT INTO presence (seat, seen_at, away) SELECT unnest($1::text[]), now(), $2
-		ON CONFLICT (seat) DO UPDATE SET seen_at = now(), away = EXCLUDED.away`, write, away)
+	err := func() error {
+		if page != "" && len(own) > 0 {
+			// the person's pages in view; those that went without a word are
+			// forgotten after PresenceOnline
+			q := `WITH gone AS (DELETE FROM presence_pages WHERE seat = ANY($1) AND seen_at < now() - make_interval(secs => $3))
+				INSERT INTO presence_pages (seat, page, seen_at) SELECT unnest($1::text[]), $2, now()
+				ON CONFLICT (seat, page) DO UPDATE SET seen_at = now()`
+			if away {
+				q = `DELETE FROM presence_pages WHERE seat = ANY($1) AND (page = $2 OR seen_at < now() - make_interval(secs => $3))`
+			}
+			if _, err := a.DB.Exec(ctx, q, own, page, PresenceOnline.Seconds()); err != nil {
+				return err
+			}
+		}
+		_, err := a.DB.Exec(ctx, `INSERT INTO presence (seat, seen_at, away)
+			SELECT s, now(), $2 AND NOT EXISTS (SELECT 1 FROM presence_pages g WHERE g.seat = s AND g.seen_at > now() - make_interval(secs => $3))
+			FROM unnest($1::text[]) s
+			ON CONFLICT (seat) DO UPDATE SET seen_at = now(), away = EXCLUDED.away`, write, away, PresenceOnline.Seconds())
+		return err
+	}()
 	if err != nil {
 		for _, s := range write {
 			presenceWrote.Delete(s)

@@ -26,7 +26,8 @@ const place = computed(() => {
     : { left, bottom: Math.max(8, window.innerHeight - a.top + 6) + 'px', width: w + 'px' }
 })
 const pickEmoji = (e: string) => emit('react', e === props.mineEmoji ? '' : e)
-const key = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
+// (marked taken: in the messages window this Esc closes the menu, not the window; imPop.ts)
+const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); emit('close') } }
 onMounted(() => {
   document.addEventListener('keydown', key)
   void nextTick(() => box.value?.querySelector<HTMLElement>('button')?.focus())

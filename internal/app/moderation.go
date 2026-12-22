@@ -481,6 +481,8 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 		return a.commentNotices(ctx, tx, t.ID)
 	case "news_comment":
 		return a.newsCommentNotices(ctx, tx, t.ID)
+	case "gmsg":
+		return a.groupLastBack(ctx, tx, t.ID)
 	}
 	return nil
 }

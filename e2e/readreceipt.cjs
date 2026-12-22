@@ -118,6 +118,17 @@ expect(!(await desk.locator(`${rowSel} ${tid('chat-row-unread')}`).count()), 'a 
 await desk.screenshot({ path: `${SHOTS}/readreceipt-heart.png` })
 await heart.click()
 await heart.waitFor({ state: 'detached', timeout: 10000 })
+// another reaction to the bubble the desk is still looking at is seen as it
+// comes: the button showed 1 until the pointer left and came back (review
+// 21f1e0c F10a-8)
+await desk.waitForSelector(`${tid('msg-react-pill')}[data-e="👍"]`) // the pills sit under the bubble, not in it
+await firstOut.hover() // the desk's pointer on the bubble: looked at, whichever window the test last used
+await desk.waitForTimeout(1200) // past the moment the pointer coming in is itself a look at what is on screen
+await page.locator(theirs, { hasText: '第 1 条：' }).click({ button: 'right' })
+await page.click(`${tid('msg-react')}[data-e="❤️"]`)
+await desk.waitForSelector(`${tid('msg-react-pill')}[data-e="❤️"]`, { timeout: 15000 })
+await desk.waitForTimeout(2500)
+expect(await desk.locator(tid('jump-reacts')).count() === 0, 'a second reaction to the bubble on screen is seen too')
 await desk.waitForTimeout(1500) // told the server a moment later
 await desk.reload()
 await desk.waitForSelector(`${mine}[data-state=sent]`)

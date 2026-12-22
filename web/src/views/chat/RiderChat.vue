@@ -124,7 +124,7 @@ async function load() {
   seenCtl.check()
 }
 // what was read: the last message on screen, while the page is in front (docs/READ_RECEIPT_DESIGN.md §4)
-const seenCtl = useSeen(box, to => { if (info.value) void riderChatRead(base.value, to).catch(() => null).then(touched) })
+const seenCtl = useSeen(box, to => info.value ? riderChatRead(base.value, to).then(touched) : undefined)
 // the number a bubble is read by: an album's, its last picture's
 const seqOf = (i: number) => lay.value.album[i]?.length ? Math.max(...lay.value.album[i].map(j => list.value[j].id)) : list.value[i].id
 // the conversation as this device kept it shows at once, and the server's
@@ -325,7 +325,7 @@ async function block(on: boolean) {
 }
 
 function key(e: KeyboardEvent) {
-  if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
+  if (e.key === 'Escape' && quoting.value) { e.preventDefault(); quoting.value = null; return } // taken: not also the messages window's (imPop.ts)
   if (!sendKey(e)) return
   e.preventDefault(); send()
 }
@@ -437,6 +437,12 @@ function menuPick(key: string) {
 
 // the rider's picture opens their card, on the customer's side (docs/PROFILE_MOMENTS_DESIGN.md §5.4)
 const card = ref(false)
+// by a tap, and by Enter or the space bar with the picture focused: it says
+// it is a button (review 21f1e0c F10a-21)
+function avaTap(e: Event) {
+  if (props.side !== 'customer') return
+  e.stopPropagation(); e.preventDefault(); card.value = true
+}
 function goBack() {
   if (window.history.state?.back) router.back()
   else void router.replace(props.side === 'rider' ? '/work' : info.value?.token ? `/o/${info.value.token}` : '/messages')
@@ -452,7 +458,7 @@ function goBack() {
         data-testid="chat-who" @click="(e: MouseEvent) => { if (side === 'customer' && info) { e.preventDefault(); showAbout(router, 'rider', info.order_no) } }">
         <span class="ch-ava" :class="{ rider: side === 'customer', 'ch-tap': side === 'customer' }" :role="side === 'customer' ? 'button' : undefined" :tabindex="side === 'customer' ? 0 : undefined"
           :aria-label="side === 'customer' ? t('pf.rider_ava') : undefined" :aria-hidden="side === 'customer' ? undefined : 'true'" data-testid="chat-ava"
-          @click="(e: MouseEvent) => { if (side === 'customer') { e.stopPropagation(); e.preventDefault(); card = true } }">
+          @click="avaTap" @keydown.enter="avaTap" @keydown.space="avaTap">
           <svg v-if="side === 'customer'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3" /><circle cx="18.5" cy="17" r="3" /><path d="M8.5 17h5l3-6h-4l-2-3H8M16.5 11l2 6" /></svg>
           <template v-else>{{ [...peerName][0] || '' }}</template></span>
         <span class="ch-ttl"><b data-testid="rc-peer">{{ peerName }}</b>

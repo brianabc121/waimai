@@ -107,6 +107,13 @@ func TestReviewSitemapCountryLastmod(t *testing.T) {
 	})
 	p1, p2 := newPlace(t), newPlace(t)
 	p1.cc, p2.cc = "YQ", "YQ"
+	// well apart: two spots drawn within the country's 30 km of each other
+	// are one city (docs/PLAZA_RADIUS_DESIGN.md §5.3), and this is about two.
+	// It failed so once in CI (PR #613).
+	p2.lat, p2.lng = p1.lat+10, p1.lng
+	if p2.lat > -25 {
+		p2.lat = p1.lat - 10
+	}
 	var first, second *store
 	var old []int64
 	for i := 0; i < 4; i++ {

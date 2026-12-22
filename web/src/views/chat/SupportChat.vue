@@ -60,7 +60,8 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const phone = computed(() => platform.value?.support_phone?.replace(/[^+\d]/g, '') ?? '')
-async function seen(to: number) { await customerSupportRead(to).catch(() => null); void loadProfile(); touched() }
+// (a failure goes back to the pane, which reports again: im/seen.ts)
+async function seen(to: number) { await customerSupportRead(to); void loadProfile(); touched() }
 // "正在输入…" (§6.14): the platform, or its assistant thinking
 const pane2 = inPane()
 useLive(() => pane2.value ? null : '/customer/events', () => {})

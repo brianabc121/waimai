@@ -5,7 +5,7 @@
 // Its likes are the chat's reactions to it; to answer, one replies in the chat.
 import { computed } from 'vue'
 import { cardKey, type CardView } from '../../cards'
-import { groupImageUrl, whenShort } from '../../groups'
+import { groupImageUrl, quoteLine, whenShort } from '../../groups'
 import type { HomePick } from '../../groupHome'
 import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
@@ -38,7 +38,7 @@ const perkLine = computed(() => {
         <i class="gpi-tag" data-testid="gh-pick-tag">{{ t('gh.pick') }}</i>
         <i v-if="pinned" class="gpi-pin">{{ t('gh.pinned') }}</i>
       </div>
-      <p v-if="m.reply" class="gpi-quote">{{ m.reply.name }}：{{ m.reply.text }}</p>
+      <p v-if="m.reply" class="gpi-quote" data-testid="gh-pick-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</p>
       <div v-if="m.kind === 'image' && m.image" class="gpi-img"><button type="button" @click="emit('chat')"><img :src="groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button></div>
       <div v-else-if="m.kind === 'sticker'" class="gpi-stk"><StickerMsg :id="Number(m.body)" :side="side" :mine="false" /></div>
       <CardMessage v-else-if="m.kind === 'cards' && refs.length" class="gpi-cards" :refs="refs" :views="views" viewer="customer" :mine="false" @go="v => emit('card', v)" @claim="emit('chat')" />

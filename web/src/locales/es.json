@@ -18633,5 +18633,7 @@
  "tm.chg.v_own_words":"el texto propio de la plantilla",
  "tm.ed.no_channel":"Aquí no hay una página «{channel}» que diseñar.",
  "tm.ed.nothing":"Esto es lo que ya ven los clientes: no hay nada que publicar.",
- "tm.ed.no_preview":"La vista previa no se abrió."
+ "tm.ed.no_preview":"La vista previa no se abrió.",
+ "kb.w.gaps_lost":"Ahora no se pueden leer las preguntas de esta semana. Eso no significa que nadie haya preguntado. Contacta con la plataforma.",
+ "pf.e_changed":"Tu página se acaba de cambiar desde otro lugar y esta vez no se guardó. Guarda de nuevo."
 }

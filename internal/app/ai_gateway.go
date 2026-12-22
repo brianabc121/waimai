@@ -673,7 +673,10 @@ func (l *relayLine) first(req aiRequest) reqOpts {
 		return o
 	}
 	o.streamUsage = !l.dropped["stream_usage"]
-	o.completionTokens = l.dropped["max_completion_tokens"]
+	// by model: one model of the service asking for the new name says
+	// nothing of its other models, which may not know it (review 21f1e0c
+	// B22b…B27-9)
+	o.completionTokens = l.dropped["max_completion_tokens:"+l.sentName(req.Model)]
 	if req.Schema != nil {
 		switch {
 		case !l.dropped["schema:json_schema"]:
@@ -745,7 +748,7 @@ func (l *relayLine) degrade(o reqOpts, msg string) (next reqOpts, keys []string,
 	case !o.completionTokens && strings.Contains(m, "max_completion_tokens") && strings.Contains(m, "max_tokens"):
 		// "max_tokens is not supported with this model, use
 		// max_completion_tokens": the same limit under the other name,
-		// remembered for this service (review 5b80f72 B23-16)
+		// remembered for this model of the service (review 5b80f72 B23-16)
 		o.completionTokens = true
 		return o, []string{"max_completion_tokens"}, true
 	case (strings.Contains(m, "max_tokens") || strings.Contains(m, "max_completion_tokens")) && o.maxTokens > 4096:
@@ -811,6 +814,12 @@ func (l *relayLine) send(ctx context.Context, req aiRequest, attempt *int, tr ca
 		r := l.record(ctx, tr, o.dropped(first), *attempt, start, res, meta, err)
 		if err == nil {
 			if len(learned) > 0 {
+				// the name of the limit is the model's, not the service's
+				for i, k := range learned {
+					if k == "max_completion_tokens" {
+						learned[i] = k + ":" + sent.Model
+					}
+				}
 				l.learn(learned)
 			}
 			return res, meta, r, nil

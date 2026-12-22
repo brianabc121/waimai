@@ -2,6 +2,7 @@
 // The block list (docs/FEED_PLAZA_DESIGN.md §8.5, §9.2): people blocked, who
 // and the customer do not see each other, and stores hidden from the plaza.
 import { onMounted, ref } from 'vue'
+import { unblocked, unhidBrand } from '../feed/feed'
 import { pick, t } from '../../i18n'
 import { blockPerson, hideBrand, myBlocks, personPath, plazaError, type BlockList } from '../../plaza'
 import { avatarOf } from '../../posts'
@@ -14,10 +15,10 @@ async function load() {
 }
 onMounted(load)
 async function unblock(handle: string) {
-  try { await blockPerson(handle, false); await load() } catch (e) { error.value = plazaError(e) }
+  try { await blockPerson(handle, false); unblocked(handle); await load() } catch (e) { error.value = plazaError(e) }
 }
 async function unhide(id: number) {
-  try { await hideBrand(id, false); await load() } catch (e) { error.value = plazaError(e) }
+  try { await hideBrand(id, false); unhidBrand(id); await load() } catch (e) { error.value = plazaError(e) }
 }
 </script>
 

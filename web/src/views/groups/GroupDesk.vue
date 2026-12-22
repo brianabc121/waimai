@@ -12,6 +12,9 @@ import '../../chat'
 import type { DeskSeen, ReadMark } from '../../chat'
 import { seenText, waitingText, when } from '../../im/receipt'
 import { leaveUnread, useSeen } from '../../im/seen'
+import { groupLines } from '../../im/groupLine'
+import { latest } from '../../retry'
+import { addPage } from '../../im/pageMerge'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { can, session } from '../../session'
@@ -19,7 +22,7 @@ import { noteSent, seedStickers, type StickerSide, type StickerView } from '../.
 import {
   banMember, clientId, groupImageUrl, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMark, deskMessages, deskPerks, deskRead, deskReadAll, deskReport, deskSend, deskSkip, deskViews,
   dissolveGroup, endGroupPerk, forever, groupBans, groupError, groupLastLine, groupLink, groupLog, groupMembers, groupPicture, muteAll, muteMember,
-  MUTE_ALL_STEPS, MUTE_STEPS, groupGift, postPollResult, quoteLine, quoteOf, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
+  MUTE_ALL_STEPS, MUTE_STEPS, postPollResult, quoteLine, quoteOf, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
   type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type PerkView, type Speak,
 } from '../../groups'
 import { offerLine, perkLine } from './perkWords'
@@ -97,7 +100,7 @@ let msgsOf = 0
 // customers whose messages it reaches see ✓✓ "店员看过", and who here saw them is kept (§6.1, §7)
 const seenCtl = useSeen(box, to => {
   const g = cur.value
-  if (g && msgsOf === g.id && talk.value) void deskRead(bid, g.id, to).catch(() => null)
+  return g && msgsOf === g.id && talk.value ? deskRead(bid, g.id, to) : undefined
 }, { every: 5000 })
 function nearBottom() { const el = box.value; return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 140 }
 function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
@@ -149,15 +152,17 @@ function openRowMenu(e: MouseEvent, g: GroupDeskItem) {
 }
 async function mark(g: GroupDeskItem) {
   rowMenu.value = null; moreMenu.value = false
+  let stay = () => {}
   try {
     if (isUnread(g)) await deskRead(bid, g.id, Number.MAX_SAFE_INTEGER)
     else {
-      // marked from inside: the group is left, else reading it again takes the mark away
-      if (selId.value === g.id) leaveUnread()
+      // marked from inside: the group is left, else reading it again takes
+      // the mark away; its page tells nothing more until it closes
+      if (selId.value === g.id) stay = leaveUnread()
       await deskMark(bid, g.id, true)
       if (selId.value === g.id) await router.replace({ query: {} })
     }
-  } catch (e) { error.value = groupError(e) }
+  } catch (e) { stay(); error.value = groupError(e) }
   void live.refreshNow()
 }
 async function skip(g: GroupDeskItem) {
@@ -186,8 +191,11 @@ async function older() {
 }
 watch(selId, () => {
   picked.value = 0; answering.value = null; mentions.value = []; draft.value = ''; tab.value = 'info'; infoOpen.value = false; moments.value = null
-  msgsOf = 0; msgs.value = []; pending.splice(0)
-  sharing.value = false; shareGift.value = ''; filledFor.value = 0; members.value = []; log.value = []
+  // (what is still being sent to the group before stays in its line and
+  // goes out: it was dropped here, four of five pictures with it; review
+  // 21f1e0c F10b-1. Shown again, sent or failed, when its group is)
+  msgsOf = 0; msgs.value = []
+  sharing.value = false; filledFor.value = 0; members.value = []; log.value = []
   void loadMsgs().catch(e => { note.value = groupError(e) })
   fillEdit(); void loadMembers(); void loadLog()
 })
@@ -195,6 +203,8 @@ watch(selId, () => {
 // ---- sending ----
 interface Pending { m: GroupMsg; g: number; state: 'sending' | 'failed'; again: () => Promise<GroupMsg> }
 const pending = reactive<Pending[]>([])
+const pendingHere = computed(() => pending.filter(p => p.g === cur.value?.id))
+const lines = groupLines({ now: () => Date.now(), sleep: ms => new Promise(r => window.setTimeout(r, ms)) })
 const draft = ref(''), answering = ref<GroupMsg | null>(null), mentions = ref<{ id: number; name: string }[]>([])
 const me = computed(() => session.user?.display_name || session.user?.username || '')
 const canWrite = computed(() => !!cur.value && cur.value.status === 'active' && talk.value && desk.value?.country.mode !== 'closed')
@@ -209,7 +219,9 @@ async function deliver(p: Pending) {
     if (cur.value?.id === p.g) { merge([m]); toBottom() }
   } catch (e) {
     if (!pending.includes(p)) return
-    p.state = 'failed'; note.value = groupError(e)
+    p.state = 'failed'
+    // said where it is seen: in its group it stays as failed, to be sent again
+    if (cur.value?.id === p.g) note.value = groupError(e)
   }
 }
 function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}, again?: (id: string) => Promise<GroupMsg>) {
@@ -223,9 +235,9 @@ function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}, a
   post(pending[pending.length - 1])
 }
 // one after the other, in the order written: the words after the cards and
-// the pictures they go with (review 5b80f72 F10b-9)
-let line: Promise<unknown> = Promise.resolve()
-function post(p: Pending) { p.state = 'sending'; line = line.then(() => { if (pending.includes(p)) return deliver(p) }).catch(() => null) }
+// the pictures they go with (review 5b80f72 F10b-9); a line per group, so
+// that one group's pictures going up do not hold another's words
+function post(p: Pending) { p.state = 'sending'; lines.post(p.g, async () => { if (pending.includes(p)) await deliver(p) }) }
 function send() {
   const text = draft.value.trim()
   if (!text) return
@@ -336,16 +348,24 @@ function perkAct(p: PerkView, what: string) {
 const tab = ref<'info' | 'moments' | 'members' | 'perks' | 'log'>('info'), infoOpen = ref(false)
 watch(tab, v => { if (v === 'perks') void loadPerks(); if (v === 'moments') void loadMoments() })
 // 群动态 (§9): what members see on the group's home, with the numbers; the group's picture opens it
+// (each group's reading is its own: the flag of the group before, whose
+// answer is dropped, kept the next group's from being asked, and its tab
+// stayed blank; review 21f1e0c F10b-14. A further page comes without what
+// is shown already, asked for by how many the server gave; F10b-9)
 const moments = ref<DeskMoments | null>(null), momentsBusy = ref(false)
+const momentsTurn = latest()
+let momentsGiven = 0
 async function loadMoments(more = false) {
   const g = cur.value
-  if (!g || !talk.value || momentsBusy.value) return
+  if (!g || !talk.value || (more && momentsBusy.value)) return
+  const mine = momentsTurn.next()
   momentsBusy.value = true
   try {
-    const r = await deskMoments(bid, g.id, more ? moments.value?.items.length ?? 0 : 0)
-    if (cur.value?.id !== g.id) return
-    moments.value = more && moments.value ? { ...r, items: [...moments.value.items, ...r.items] } : r
-  } catch (e) { note.value = groupError(e) } finally { momentsBusy.value = false }
+    const r = await deskMoments(bid, g.id, more ? momentsGiven : 0)
+    if (!mine() || cur.value?.id !== g.id) return
+    momentsGiven = (more ? momentsGiven : 0) + r.items.length
+    moments.value = more && moments.value ? { ...r, items: addPage(moments.value.items, r.items, moKey) } : r
+  } catch (e) { if (mine()) note.value = groupError(e) } finally { if (mine()) momentsBusy.value = false }
 }
 function openMoments() { tab.value = 'moments'; infoOpen.value = true; void loadMoments() }
 const moKey = (it: HomeItem) => it.kind + ':' + (it.post?.id ?? it.pick?.msg.id ?? 0)
@@ -397,15 +417,27 @@ async function save() {
 // 分享二维码 (2026-12-20): the group's QR card, of its own code or the
 // brand's; it closes when another group opens (the QR of one group never
 // stands under another, review 5b80f72 F10b-12)
-const sharing = ref(false), shareStart = ref(0), shareGift = ref('')
-async function openShare(brand = false) {
+const sharing = ref(false), shareStart = ref(0)
+// the joining gift the card and the posters promise: what the brand gives
+// someone new now, as the server says with the groups (join_gifts). It was
+// read from the gift's settings, which only who manages the groups may
+// read (the card of someone who only chats had no gift on it) and which
+// say "on" also once the last one was given (review 21f1e0c F10b-10, F10b-17)
+const shareGift = computed(() => {
+  const o = cur.value ? desk.value?.join_gifts?.[String(cur.value.brand_id)] : undefined
+  return o ? couponTitle(o, o.currency) : ''
+})
+function openShare(brand = false) {
   const g = cur.value
   if (!g) return
   moreMenu.value = false
   shareStart.value = brand && brandCode.value ? 1 : 0
   sharing.value = true
-  const gift = await groupGift(bid, g.brand_id).catch(() => null)
-  if (cur.value?.id === g.id) shareGift.value = gift?.on ? couponTitle(gift, gift.currency) : ''
+  void freshGifts() // the card is drawn again if the gift changed
+}
+// the joining gifts as they are now: the last one may just have been given
+async function freshGifts() {
+  try { const d = await deskGroups(bid); if (desk.value) desk.value.join_gifts = d.join_gifts } catch { /* as read with the groups */ }
 }
 const shareCodes = computed<ShareCode[]>(() => {
   const g = cur.value
@@ -425,15 +457,18 @@ const brandCode = computed(() => cur.value ? desk.value?.brand_codes[String(cur.
 
 // the brand code's posters, drawn here (§7.1), and the code under receipts (§16)
 const posting = ref('')
-async function poster(size: PosterSize) {
+// poster: of the code given (the one on the share panel's card: with the
+// brand's code printed under "这个群", the poster led into another group;
+// review 21f1e0c F10b-5); else of the brand's code, or the group's own
+async function poster(size: PosterSize, of = '') {
   const g = cur.value
   if (!g || posting.value) return
   posting.value = size
   try {
-    const code = brandCode.value || g.code
-    const gift = await groupGift(bid, g.brand_id).catch(() => null)
+    const code = of || brandCode.value || g.code
+    await freshGifts()
     const url = await drawPoster({ size, brand: brandById(g.brand_id)?.name ?? g.name, group: g.name, code, link: groupLink(code),
-      gift: gift?.on ? couponTitle(gift, gift.currency) : '' })
+      gift: shareGift.value })
     const a = document.createElement('a')
     a.href = url; a.download = `group-${code}-${size}.png`; a.click()
   } catch (e) { note.value = groupError(e) } finally { posting.value = '' }
@@ -649,7 +684,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <template v-for="(m, i) in msgs" :key="m.seq">
             <div v-if="stamp(i)" class="cp-day">{{ whenShort(m.sent_at) }}</div>
             <GroupBubble :m="m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :on="picked === m.seq"
-              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="e => cardOf(m.who.customer_id, m.who.name, e)" @sticker="v => (bigMsg = v)" @perk="w => m.perk && (w === 'end' || w === 'result') && perkAct(m.perk, w)">
+              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="e => cardOf(m.who.customer_id, m.who.name, e)" @sticker="v => (bigMsg = v)" @perk="w => m.perk && (w === 'end' || w === 'result') && perkAct(m.perk, w)" @post="openMoments()">
               <div v-if="picked === m.seq && m.read_at" class="gd-readby" data-testid="gd-read-by">{{ seenOf(m) }}</div>
               <div v-if="picked === m.seq" class="gc-acts gd-msg-acts" data-testid="gd-acts">
                 <button v-if="canWrite" type="button" data-testid="gd-quote" @click="quote(m)">{{ t('grpd.quote') }}</button>
@@ -674,7 +709,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <div v-if="m.seq === seenSeq && picked !== m.seq" class="cp-seen gd-seen" data-testid="gd-seen" :data-by="m.read_by || null">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>{{ seenOf(m) }}</div>
           </template>
-          <GroupBubble v-for="p in pending" :key="p.m.client_id" :m="p.m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :state="p.state"
+          <GroupBubble v-for="p in pendingHere" :key="p.m.client_id" :m="p.m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :state="p.state"
             @pick="p.state === 'failed' && post(p)" />
         </div>
         <template v-if="canWrite">
@@ -916,11 +951,11 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
   <StickerLock v-if="lockOpen" :bid="bid" :owner="owner" @close="lockOpen = false" />
   <GroupReport v-if="reporting" :title="t('grpd.report_title')" :send="sendReport" @close="reporting = null" @done="reporting = null; note = t('grpd.reported')" />
   <GroupShare v-if="sharing && cur" :key="cur.id" :brand="brandName || cur.name" :logo="brandLogo" :group="cur.name" :line="shareLine" :gift="shareGift"
-    :codes="shareCodes" :start="shareStart" @close="sharing = false">
+    :codes="shareCodes" :start="shareStart" @close="sharing = false" v-slot="{ code }">
     <div class="gsh-print">
       <span>{{ t('grpd.ps.print') }}</span>
-      <button type="button" class="btn small" :disabled="!!posting" data-testid="gsh-poster-a5" @click="poster('a5')">⬇ {{ t('grpd.ps.a5') }}</button>
-      <button type="button" class="btn small" :disabled="!!posting" data-testid="gsh-poster-bag" @click="poster('bag')">⬇ {{ t('grpd.ps.bag') }}</button>
+      <button type="button" class="btn small" :disabled="!!posting" data-testid="gsh-poster-a5" @click="poster('a5', code)">⬇ {{ t('grpd.ps.a5') }}</button>
+      <button type="button" class="btn small" :disabled="!!posting" data-testid="gsh-poster-bag" @click="poster('bag', code)">⬇ {{ t('grpd.ps.bag') }}</button>
     </div>
   </GroupShare>
   <CustomerCard v-if="cc && cur" :bid="bid" :cid="cc.cid" from="group" :ref-id="cur.id" :name="cc.name" :at="cc"

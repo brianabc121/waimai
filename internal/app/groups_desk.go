@@ -77,6 +77,10 @@ type GroupDesk struct {
 	Timezone string `json:"timezone"`
 	// ReceiptQR: the brands whose receipts print their group code (§16)
 	ReceiptQR map[int64]bool `json:"receipt_qr"`
+	// JoinGifts: the joining gift each brand gives someone new now, by brand
+	// id; none for a brand without one, or with none left to give. What the
+	// QR cards and the posters say (giftOffers)
+	JoinGifts map[int64]*GiftOffer `json:"join_gifts"`
 }
 
 // StoreGroups lists the store's groups of the brands the person works on.
@@ -85,7 +89,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 	if err != nil {
 		return nil, err
 	}
-	out := &GroupDesk{Groups: []GroupDeskItem{}, BrandCodes: map[int64]string{}, ReceiptQR: map[int64]bool{}, HistoryDays: rules.HistoryDays, SlowSteps: groupSlowSteps,
+	out := &GroupDesk{Groups: []GroupDeskItem{}, BrandCodes: map[int64]string{}, ReceiptQR: map[int64]bool{}, JoinGifts: map[int64]*GiftOffer{}, HistoryDays: rules.HistoryDays, SlowSteps: groupSlowSteps,
 		QuietFrom: rules.QuietFrom, QuietTo: rules.QuietTo, MaxPolls: rules.MaxPolls}
 	if out.Limits, err = storeGroupLimits(ctx, a.DB, rules, branchID); err != nil {
 		return nil, err
@@ -204,6 +208,9 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 	}
 	for _, id := range on {
 		out.ReceiptQR[id] = true
+	}
+	if out.JoinGifts, err = giftOffers(ctx, a.DB, brands); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -470,7 +477,14 @@ func (a *App) UpdateGroup(ctx context.Context, branchID int64, u *User, id int64
 		if in.Notice != nil && (*in.Notice != g.Notice || noticeCards) {
 			set("notice", *in.Notice)
 			notice = true
-			if *in.Notice == "" && (in.NoticeCards == nil || len(*in.NoticeCards) == 0) {
+			// the cards the notice keeps: the ones sent when they changed,
+			// else the kept ones (review 21f1e0c B17a…B22a-2: the words
+			// taken away and the cards left is still a notice)
+			left := g.NoticeCards
+			if in.NoticeCards != nil {
+				left = *in.NoticeCards
+			}
+			if *in.Notice == "" && len(left) == 0 {
 				sets = append(sets, "notice_at=NULL")
 			} else {
 				sets = append(sets, "notice_at=now()")

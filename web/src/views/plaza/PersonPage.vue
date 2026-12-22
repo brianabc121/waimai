@@ -17,7 +17,7 @@ import { wide } from '../../wide'
 import { avatarOf } from '../../posts'
 import { storePath } from '../../site'
 import FeedDialogs from '../feed/FeedDialogs.vue'
-import { fx, gonePost, note, reportIt, signedIn } from '../feed/feed'
+import { blocked, fx, gonePost, note, reportIt, signedIn, unblocked } from '../feed/feed'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import { personListings, type ListingCard } from '../../market'
@@ -85,6 +85,7 @@ async function block(on: boolean) {
   if (on && !confirm(t('pz.block_confirm'))) return
   try {
     await blockPerson(props.handle, on)
+    if (on) blocked(props.handle); else unblocked(props.handle) // the lists kept underneath
     note(t(on ? 'pz.blocked' : 'pz.unblocked'))
     await load()
   } catch (e) { note(plazaError(e)) }

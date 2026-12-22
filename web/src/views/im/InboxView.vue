@@ -5,6 +5,7 @@
 // box and filters on top; a swipe, a long press or "⋯" to pin, mute, archive
 // or mark a conversation; the archived ones behind a row of their own.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { openTurns } from '../../retry'
 import { useRoute, useRouter } from 'vue-router'
 import { connect, listen } from '../../chat'
 import { t } from '../../i18n'
@@ -40,14 +41,20 @@ const archived = computed(() => route.query.view === 'archived')
 const filter = ref<InboxFilter>('all'), q = ref('')
 
 // ---- the list ----
-let seq = 0
+// What the person did to the list (a row's ⋯, 全部标为已读) answers with the
+// list as it is after it: that answer is shown whatever reading of the list
+// is on its way, and a reading that started before it is dropped. A reading
+// drops only earlier readings. With one number for both, 全部标为已读 was
+// undone on screen by a reading begun before it, and a reading begun after
+// a row's change threw that change's answer away (review 21f1e0c F10a-12)
+const turns = openTurns()
 async function load() {
   if (!ready.value) return
-  const mine = ++seq
+  const mine = turns.refresh()
   try {
     const r = await loadInbox()
-    if (mine === seq) show(r)
-  } catch (e) { if (mine === seq) error.value = describe(e) }
+    if (mine()) show(r)
+  } catch (e) { if (mine()) error.value = describe(e) }
 }
 // The list kept on this device shows at once, before the server answers
 // (§8): only the rows, not the numbers, which wait for the fresh list.
@@ -133,7 +140,8 @@ const count = (f: InboxFilter) => here.value.filter(r => inFilter(r, f)).length
 async function readAll() {
   const n = shown.value.length
   if (!n || !confirm(t('rcp.read_all_q', { n }))) return
-  try { show(await readAllInbox(archived.value)) } catch (e) { error.value = describe(e) }
+  const mine = turns.open()
+  try { const got = await readAllInbox(archived.value); if (mine()) show(got) } catch (e) { if (mine()) error.value = describe(e) }
 }
 const chips = computed(() => INBOX_FILTERS.filter(f => f === 'all' || f === 'unread' || f === 'order' || count(f) > 0))
 const chipNum = (f: InboxFilter) => f === 'unread' || (f === 'order' && filter.value === 'order') ? count(f) : 0
@@ -236,8 +244,8 @@ function say(s: string) { tip.value = s; window.clearTimeout(tipTimer); tipTimer
 async function act(r: InboxRow, body: InboxPrefIn) {
   sheet.value = null; opened.value = ''
   // a reading of the list started before this is older than its answer
-  const mine = ++seq
-  try { const got = await setInboxPref(r, body); if (mine === seq) show(got) }
+  const mine = turns.open()
+  try { const got = await setInboxPref(r, body); if (mine()) show(got) }
   catch (e) { say((e as { code?: string }).code === 'INBOX_PIN_LIMIT' ? t('ix.pin_limit') : describe(e)) }
 }
 const isUnread = (r: InboxRow) => r.unread > 0 || r.marked
