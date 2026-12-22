@@ -395,6 +395,20 @@ func (s *Server) customerRedeliver(c *gin.Context) {
 	s.customerPage(c, o, err)
 }
 
+// customerChangeTo is the customer choosing another way for the change of
+// the note they said they pay with, until the order is given to a rider
+// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.3).
+func (s *Server) customerChangeTo(c *gin.Context) {
+	var in struct {
+		ChangeTo string `json:"change_to"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	o, err := s.App.CustomerSetChangeTo(c, c.Param("token"), in.ChangeTo)
+	s.customerPage(c, o, err)
+}
+
 // customerOrders lists the logged-in customer's orders.
 func (s *Server) customerOrders(c *gin.Context) {
 	cu, err := s.customer(c)

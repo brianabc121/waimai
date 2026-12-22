@@ -364,8 +364,12 @@ type Order struct {
 	// the door (docs/CHANGE_TO_BALANCE_DESIGN.md §4.2; change_balance.go).
 	ChangeTo     string        `json:"change_to,omitempty"`
 	TenderChange *TenderChange `json:"tender_change,omitempty"`
-	PaymentNote  string        `json:"payment_note"`
-	PayMethod    string        `json:"pay_method"`
+	// ChangeOpen, on the customer's own page: they may still choose another
+	// way for the change of the note they said (the order is not with a
+	// rider yet), under this rule.
+	ChangeOpen  *ChangeRule `json:"change_open,omitempty"`
+	PaymentNote string      `json:"payment_note"`
+	PayMethod   string      `json:"pay_method"`
 	// PayType is how the order was paid: cash, card or online (PayChannelID
 	// says which method, PayMethod its name then); "" when not recorded.
 	PayType      string `json:"pay_type"`

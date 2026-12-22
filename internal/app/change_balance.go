@@ -47,6 +47,11 @@ type ChangeRule struct {
 	// Last is how the customer had their change the last time (the
 	// checkout page starts from it, Q2).
 	Last string `json:"last,omitempty"`
+	// CashUnit and CashMode are how cash is rounded at the store's door
+	// now (LQ4; a unit of 0: not rounded): the change of a note is what is
+	// over what is taken at the door, rounded so.
+	CashUnit int64  `json:"cash_unit"`
+	CashMode string `json:"cash_mode,omitempty"`
 }
 
 // changeRuleOf reads the rule for a store and a customer (0: nobody yet,
@@ -81,6 +86,9 @@ func changeRuleOf(ctx context.Context, q Querier, branchID, customerID int64, ch
 	r := &ChangeRule{Max: pricing.ChangeMax(setMax, notes, unit), Notes: []int64{}}
 	if notesOn {
 		r.Notes = notes
+	}
+	if r.CashUnit, r.CashMode, err = branchCashRule(ctx, q, branchID); err != nil {
+		return nil, err
 	}
 	if cap > 0 {
 		room := max(0, cap-held)
@@ -654,4 +662,112 @@ func checkChangeBooks(ctx context.Context, q Querier) ([]string, error) {
 		return nil, err
 	}
 	return bad, nil
+}
+
+// errChangeWayClosed: the order is with a rider (or on the road), the change
+// to carry was worked out for the way chosen then (LQ15): another way is
+// said at the door.
+var errChangeWayClosed = Err(http.StatusConflict, "CHANGE_WAY_CLOSED",
+	"the order is with the rider: tell them at the door how you want your change")
+
+// CustomerSetChangeTo is the customer choosing another way for the change
+// of the note they said they pay with, after ordering (§4.3): until the
+// order is given to a rider. The rule is held as for a new choice.
+func (a *App) CustomerSetChangeTo(ctx context.Context, token, to string) (*Order, error) {
+	if _, ok := changeWays[to]; !ok {
+		return nil, ErrValidation("change_to is cash, credit or notes")
+	}
+	var id int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM orders WHERE access_token_hash=$1`, hashToken(token)).Scan(&id); err != nil {
+			if isNoRows(err) {
+				return ErrNotFound
+			}
+			return err
+		}
+		o, err := lockOrder(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		var tender *int64
+		var was *string
+		var busy bool
+		if err := tx.QueryRow(ctx, `SELECT o.cash_tender, o.change_to,
+				EXISTS (SELECT 1 FROM delivery_tasks d WHERE d.order_id = o.id AND d.status IN ('assigned', 'picked_up', 'arrived', 'delivered'))
+				OR EXISTS (SELECT 1 FROM rider_floats f WHERE f.order_id = o.id AND f.status = 'out')
+				OR EXISTS (SELECT 1 FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'active')
+			FROM orders o WHERE o.id=$1`, id).Scan(&tender, &was, &busy); err != nil {
+			return err
+		}
+		switch {
+		case o.ServiceType != "delivery" || o.Payment != "unpaid" || o.Acceptance == "rejected" || o.Acceptance == "cancelled":
+			return ErrInvalidState("only a delivery still to be paid at the door")
+		case busy || (o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff"):
+			return errChangeWayClosed
+		case tender == nil:
+			return ErrInvalidState("say what you pay with first")
+		}
+		due, err := cashDoorDue(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if *tender <= due {
+			return ErrInvalidState("the note you said leaves no change")
+		}
+		if was != nil && *was == to {
+			return nil
+		}
+		if err := setChangeTo(ctx, tx, id, to); err != nil {
+			return err
+		}
+		if err := bump(ctx, tx, id); err != nil {
+			return err
+		}
+		before := pricing.ChangeCash
+		if was != nil {
+			before = *was
+		}
+		if err := audit(ctx, tx, o.BranchID, id, Actor{Type: "customer"}, "order.change_to",
+			map[string]any{"from": before, "to": to, "tender": *tender, "due": due}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: id})
+	})
+	if err != nil {
+		return nil, wrap("change to", err)
+	}
+	return loadOrder(ctx, a.DB, id)
+}
+
+// changeOpenOf gives the customer's page of an order the rule under which
+// they may still choose another way for the change of the note they said
+// (Order.ChangeOpen): a delivery still to be paid at the door with a note
+// said that leaves change, not with a rider yet. None when storing is off
+// and nothing was chosen to be stored: there is nothing to choose.
+func changeOpenOf(ctx context.Context, q Querier, o *Order) error {
+	if o.ServiceType != "delivery" || o.PaymentStatus != "unpaid" || o.AcceptanceStatus == "rejected" ||
+		o.AcceptanceStatus == "cancelled" || (o.FulfillmentStatus != "none" && o.FulfillmentStatus != "awaiting_handoff") ||
+		o.CashTender == nil || *o.CashTender <= boardDue(o) {
+		return nil
+	}
+	var cust *int64
+	var busy bool
+	if err := q.QueryRow(ctx, `SELECT o.customer_id,
+			EXISTS (SELECT 1 FROM delivery_tasks d WHERE d.order_id = o.id AND d.status IN ('assigned', 'picked_up', 'arrived', 'delivered'))
+			OR EXISTS (SELECT 1 FROM rider_floats f WHERE f.order_id = o.id AND f.status = 'out')
+			OR EXISTS (SELECT 1 FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'active')
+		FROM orders o WHERE o.id=$1`, o.ID).Scan(&cust, &busy); err != nil {
+		return err
+	}
+	if busy || cust == nil {
+		return nil
+	}
+	r, err := changeRuleOf(ctx, q, o.BranchID, *cust, false)
+	if err != nil {
+		return err
+	}
+	if r.Allowed || changeWays[o.ChangeTo] > 0 {
+		o.ChangeOpen = r
+	}
+	return nil
 }

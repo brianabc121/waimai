@@ -553,6 +553,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/customer/orders/:token/aftersale", s.limit(s.publicWrites), s.customerAftersale)
 	api.POST("/customer/orders/:token/cancel", s.limit(s.publicWrites), s.customerCancel)
 	api.POST("/customer/orders/:token/redeliver", s.limit(s.publicWrites), s.customerRedeliver)
+	api.POST("/customer/orders/:token/change-to", s.limit(s.publicWrites), s.customerChangeTo)
 	api.POST("/customer/orders/:token/append/quote", s.limit(s.publicWrites), s.customerAddonQuote)
 	api.POST("/customer/orders/:token/append", s.limit(s.publicWrites), s.customerAddon)
 	api.DELETE("/customer/orders/:token/append/:seq", s.limit(s.publicWrites), s.customerAddonCancel)

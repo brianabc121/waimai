@@ -294,6 +294,9 @@ func (a *App) CustomerOrderView(ctx context.Context, o *Order) error {
 		return err
 	}
 	o.Store = &st
+	if err := changeOpenOf(ctx, a.DB, o); err != nil {
+		return err
+	}
 	ids := make([]int64, len(o.Items))
 	for i, it := range o.Items {
 		ids[i] = it.ItemID
