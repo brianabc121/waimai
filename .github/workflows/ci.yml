@@ -177,7 +177,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 60, not 40: a pull request that changes the templates' SDK has
+    # e2e/theme_check.cjs draw every template and score it (12 minutes more),
+    # which with one slow package download took group 3 past 40 (2026-12-22)
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
