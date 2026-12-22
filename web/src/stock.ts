@@ -82,6 +82,8 @@ export interface StockOverview {
 export interface StockBatch {
   id: number; stock_item_id: number; name: string; unit: string; expires_on: string; left: number; days: number
   status?: 'near' | 'expired'; doc_no?: string
+  // how much of what is left a write-off waiting for a manager names already
+  waiting?: number
 }
 export interface StockMove {
   id: number; at: string; kind: string; stock_item_id: number; name: string; unit: string; qty: number; amount: number | null
@@ -92,7 +94,7 @@ export interface StockDocLine {
   // buying (§9.3): the order line a receipt line is against, what it came in
   // place of, what was refused at the door, the price per unit taken in
   // (cents) and how far above the last price (%); a return's bill and why
-  order_line?: number; sub_for?: number; sub_for_name?: string; rejected?: number; price?: number; price_up?: number
+  order_line?: number; order_unit_id?: number | null; sub_for?: number; sub_for_name?: string; rejected?: number; price?: number; price_up?: number
   bill?: number; reason?: string
   // a receipt line: its name on the delivery note
   invoice_name?: string

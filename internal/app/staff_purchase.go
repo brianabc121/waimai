@@ -395,47 +395,53 @@ func (a *App) CheckPurchase(ctx context.Context, u *User, branchID, id int64, in
 	if in.Action == "return" && note == "" {
 		return nil, ErrValidation("say what is missing")
 	}
+	// The button's Idempotency-Key (in.IdemKey): settled once, and pressed
+	// again because the answer was lost it is answered with the purchase as
+	// it is, not "its state changed" (review 21f1e0c F08+F09a+F09b-13; the
+	// journal itself was written once either way, by its own key).
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		r, err := lockRequestRow(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if r.branchID != branchID || r.kind != "purchase" {
-			return ErrNotFound
-		}
-		role, err := roleOf(ctx, tx, r.branchID, r.userID)
-		if err != nil {
-			return err
-		}
-		if r.userID == u.ID || !mayDecide(u, r, role) {
-			return errRqDecide
-		}
-		if r.status != "approved" || r.settle != "check" {
-			return ErrInvalidState("this purchase does not wait for a look")
-		}
-		if in.Action == "return" {
-			if _, err := tx.Exec(ctx, `UPDATE staff_requests SET settle=NULL, spent=NULL, updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
+		return idemOnce(ctx, tx, fmt.Sprintf("rq_settle:%d", id), in.IdemKey, in, func() error {
+			r, err := lockRequestRow(ctx, tx, id)
+			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE staff_receipts SET ok=NULL, note='' WHERE request_id=$1`, r.id); err != nil {
+			if r.branchID != branchID || r.kind != "purchase" {
+				return ErrNotFound
+			}
+			role, err := roleOf(ctx, tx, r.branchID, r.userID)
+			if err != nil {
 				return err
 			}
-			if err := addStep(ctx, tx, r.id, &u.ID, "return", note); err != nil {
+			if r.userID == u.ID || !mayDecide(u, r, role) {
+				return errRqDecide
+			}
+			if r.status != "approved" || r.settle != "check" {
+				return ErrInvalidState("this purchase does not wait for a look")
+			}
+			if in.Action == "return" {
+				if _, err := tx.Exec(ctx, `UPDATE staff_requests SET settle=NULL, spent=NULL, updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE staff_receipts SET ok=NULL, note='' WHERE request_id=$1`, r.id); err != nil {
+					return err
+				}
+				if err := addStep(ctx, tx, r.id, &u.ID, "return", note); err != nil {
+					return err
+				}
+				return pushRequest(ctx, tx, []int64{r.userID}, r, "sys.push.rq.returned", u.DisplayName, note, false)
+			}
+			sum, err := decideReceiptsAllowNone(ctx, tx, r, in.Receipts, true)
+			if err != nil {
 				return err
 			}
-			return pushRequest(ctx, tx, []int64{r.userID}, r, "sys.push.rq.returned", u.DisplayName, note, false)
-		}
-		sum, err := decideReceiptsAllowNone(ctx, tx, r, in.Receipts, true)
-		if err != nil {
-			return err
-		}
-		if err := finishPurchase(ctx, tx, r, sum, Actor{Type: "staff", ID: u.ID}, now); err != nil {
-			return err
-		}
-		if err := addStep(ctx, tx, r.id, &u.ID, "approve", note); err != nil {
-			return err
-		}
-		return pushRequest(ctx, tx, []int64{r.userID}, r, "sys.push.rq.settled", u.DisplayName, fmtMoney(sum, r.currency), false)
+			if err := finishPurchase(ctx, tx, r, sum, Actor{Type: "staff", ID: u.ID}, now); err != nil {
+				return err
+			}
+			if err := addStep(ctx, tx, r.id, &u.ID, "approve", note); err != nil {
+				return err
+			}
+			return pushRequest(ctx, tx, []int64{r.userID}, r, "sys.push.rq.settled", u.DisplayName, fmtMoney(sum, r.currency), false)
+		})
 	})
 	if err != nil {
 		return nil, err

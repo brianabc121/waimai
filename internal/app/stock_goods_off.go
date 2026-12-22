@@ -181,14 +181,17 @@ func (a *App) GoodsUsing(ctx context.Context, branchID int64, stockIDs []int64) 
 					}
 				}
 			}
-			for _, c := range choices[g.ID] {
-				for _, l := range m.choiceLines(g.ID, c.id) {
-					if !l.Add {
-						continue // 少糖 −50% changes a row the recipe has; that row says it
-					}
-					for _, sid := range takes(l.Stock, map[int64]bool{}) {
-						add(sid, "choice", c.name)
-					}
+		}
+		// What a choice adds comes off for a good sold by the piece too
+		// (need): a canned drink with 加珍珠 was not listed for the pearls
+		// (review 21f1e0c B05+B06+B07+B08-5).
+		for _, c := range choices[g.ID] {
+			for _, l := range m.choiceLines(g.ID, c.id) {
+				if !l.Add {
+					continue // 少糖 −50% changes a row the recipe has; that row says it
+				}
+				for _, sid := range takes(l.Stock, map[int64]bool{}) {
+					add(sid, "choice", c.name)
 				}
 			}
 		}

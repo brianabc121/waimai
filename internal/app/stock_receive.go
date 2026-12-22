@@ -181,6 +181,12 @@ type StockDocLine struct {
 	SubFor     *int64 `json:"sub_for,omitempty"`
 	SubForName string `json:"sub_for_name,omitempty"`
 	Rejected   int64  `json:"rejected,omitempty"`
+	// OrderUnitID is the unit the order line it fills was ordered in: what
+	// a line that came as something else goes back to when the correction
+	// unticks it (the page has no order open then, and fell back on the
+	// item's buying unit: 24 瓶 ordered became 24 箱, review 21f1e0c
+	// F05a+F05b-6)
+	OrderUnitID *int64 `json:"order_unit_id,omitempty"`
 	// the price of one of the unit; more than the last price by so many
 	// percent; what a supplier took a returned line back at (costs only)
 	Price   *int64 `json:"price,omitempty"`
@@ -306,6 +312,8 @@ type docHead struct {
 	corrects                 *int64
 	fee                      int64
 	key                      *string
+	// what was sent under the key (stockDocSent)
+	sent []byte
 	// the lines' photos were taken by this person (nil: anyone's)
 	photoBy *int64
 	// the supplier note it was read off
@@ -329,9 +337,10 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 	}
 	var docID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, note, total, idem, created_by, supplier_id,
-		order_id, corrects, fee, note_id, note_no, note_key, dup_by, adjust) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+		order_id, corrects, fee, note_id, note_no, note_key, dup_by, adjust, idem_hash)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		RETURNING id`, branchID, h.kind, seq, h.supplierName, h.note, total, h.key, nullID(actor.ID), h.supplierID, h.orderID, h.corrects, h.fee,
-		h.paper.id, h.paper.no, h.paper.key, h.paper.dupBy, h.paper.adjust).Scan(&docID); err != nil {
+		h.paper.id, h.paper.no, h.paper.key, h.paper.dupBy, h.paper.adjust, h.sent).Scan(&docID); err != nil {
 		return 0, "", err
 	}
 	levels, err := lockLevels(ctx, tx, branchID, ids)
@@ -402,6 +411,8 @@ type orderLine struct {
 }
 
 func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, in ReceiptInput, idemKey string, actor Actor) (*StockDoc, error) {
+	// what was sent, and of which receipt it is the correction (stockDocSent)
+	sent := hashJSON([]any{in, fix})
 	in.SupplierName = strings.TrimSpace(in.SupplierName)
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.SupplierName) > 60 || utf8.RuneCountInString(in.Note) > 300 {
@@ -461,13 +472,9 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 	}
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if key != nil {
-			err := tx.QueryRow(ctx, `SELECT id FROM stock_docs WHERE idem=$1`, *key).Scan(&docID)
-			if err == nil {
-				return nil
-			} else if !isNoRows(err) {
-				return err
-			}
+		var err error
+		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+			return err
 		}
 		// the receipt corrected: still standing, within 7 days
 		var old struct {
@@ -731,7 +738,7 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			photoBy = &u.ID
 		}
 		if docID, no, err = postDoc(ctx, tx, branchID, docHead{kind: "receive", supplierName: in.SupplierName, note: in.Note,
-			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, photoBy: photoBy, paper: nt}, dl, actor); err != nil {
+			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, sent: sent, photoBy: photoBy, paper: nt}, dl, actor); err != nil {
 			return err
 		}
 		if nt.id != nil && fix == nil {
@@ -1194,7 +1201,8 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 			WHERE r.order_line = l.id AND x.status = 'posted' AND r.sub_for IS NOT NULL),
 		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), ''), COALESCE(l.invoice_name, ''), l.short, COALESCE(l.reject_reason, ''), l.gift,
 		d.kind = 'order' AND COALESCE(l.price, 0) = 0,
-		ARRAY(SELECT p.id FROM stock_photos p WHERE p.doc_line_id = l.id ORDER BY p.id), l.alloc
+		ARRAY(SELECT p.id FROM stock_photos p WHERE p.doc_line_id = l.id ORDER BY p.id), l.alloc,
+		(SELECT ol.unit_id FROM stock_doc_lines ol WHERE ol.id = l.order_line)
 		FROM stock_doc_lines l JOIN stock_items s ON s.id = l.stock_item_id JOIN stock_docs d ON d.id = l.doc_id
 		LEFT JOIN stock_items sf ON sf.id = l.sub_for
 		WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, ids)
@@ -1209,7 +1217,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		var l StockDocLine
 		if err := lrows.Scan(&did, &l.ID, &l.StockItemID, &l.Name, &l.Unit, &l.UnitID, &l.UnitName, &l.UnitQty, &l.Qty, &amt,
 			&l.OrderLine, &l.SubFor, &l.SubForName, &l.Rejected, &price, &up, &bill, &l.Reason, &l.Received, &l.Subbed,
-			&l.ExpiresOn, &l.InvoiceName, &l.Short, &l.RejectReason, &l.Gift, &l.NoPrice, &l.Photos, &alloc); err != nil {
+			&l.ExpiresOn, &l.InvoiceName, &l.Short, &l.RejectReason, &l.Gift, &l.NoPrice, &l.Photos, &alloc, &l.OrderUnitID); err != nil {
 			return nil, err
 		}
 		if costs {

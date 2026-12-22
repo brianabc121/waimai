@@ -14,7 +14,7 @@ import { latest } from '../../retry'
 import { get, newKey, post, put } from '../../api'
 import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
-import { WASTE_LINES, writeOff, type WastePrefill } from '../../stockExpiry'
+import { batchFree, WASTE_LINES, writeOff, type WastePrefill } from '../../stockExpiry'
 import { sendFile } from '../../directUpload'
 import { haveOf, MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, wasteWhat, type StockBatch, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason, unitLabel } from '../../stock'
 import { CELLS, leftText, type QuickAmount, type QuickCell, type WasteQuick } from '../../stockWaste'
@@ -28,7 +28,7 @@ import StockItemForm from './StockItemForm.vue'
 import TplBar from './TplBar.vue'
 import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
-import '../../stockGridMore'
+import { sentBefore } from '../../stockGridMore'
 
 // prefill: lines to write off as they are, a batch each (临期和过期, §13);
 // overview (the back office): its categories for F7, a new stock item from
@@ -209,7 +209,7 @@ async function togglePin(x: { stock_item_id?: number; item_id?: number }, name: 
 const used = ref<TplUsed | null>(null)
 const bar = ref(!props.prefill)
 // batches that did not fit on this write-off are said (F05a-16)
-const moreText = (p?: WastePrefill | null) => p?.more ? t('kc.ex.more', { max: WASTE_LINES, n: p.more }) : ''
+const moreText = (p?: WastePrefill | null) => [p?.more ? t('kc.ex.more', { max: WASTE_LINES, n: p.more }) : '', p?.held ? t('kc.ex.held', { n: p.held }) : ''].filter(Boolean).join(' ')
 const notice = ref(moreText(props.prefill))
 const tplKeeper = computed(() => !props.work && can('inventory.manage'))
 function useFill(x: TemplateFill, tpl: StockTemplate | null) {
@@ -273,7 +273,13 @@ async function save() {
     gone.value.push(...f.lines.map(l => l.batch_id ?? 0).filter(Boolean))
     doneW.value = w
     await loadQuick()
-  } catch (e) { error.value = stockError(e) } finally { busy.value = false }
+  } catch (e) {
+    error.value = stockError(e)
+    // in the books already under this key, with other lines: said, and what
+    // is on the page goes as a new document when pressed again
+    const was = sentBefore(e)
+    if (was) { error.value = was; key = newKey(); tools.rekey() }
+  } finally { busy.value = false }
 }
 
 // ---- written, on the workbench (§8, Q8): undone by the person for 10
@@ -515,8 +521,9 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
         <template v-if="expiringLeft.length">
           <b class="small muted">{{ t('kc.wq.expiring') }}</b>
           <div v-for="b in expiringLeft" :key="b.id" class="mine row between" data-testid="waste-expiring" :data-stock="b.name" :data-batch="b.id">
-            <span>{{ b.name }} {{ qtyText(b.left, b.unit) }} · {{ b.expires_on }}</span>
-            <button type="button" class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="again(writeOff([b]))">{{ t('kc.ex.write_off') }}</button>
+            <span>{{ b.name }} {{ qtyText(b.left, b.unit) }} · {{ b.expires_on }}
+              <span v-if="b.waiting" class="small muted" data-testid="waste-batch-waiting"> · {{ batchFree(b) > 0 ? t('kc.ex.waiting', { qty: qtyText(b.waiting, b.unit) }) : t('kc.ex.waiting_all') }}</span></span>
+            <button v-if="batchFree(b) > 0" type="button" class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="again(writeOff([b]))">{{ t('kc.ex.write_off') }}</button>
           </div>
         </template>
       </div>

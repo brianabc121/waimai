@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -277,10 +278,41 @@ func stockKey(branchID int64, kind, idemKey string) *string {
 	return &k
 }
 
+// stockDocSent answers a key a stock document of the store was written
+// under: the document, when what is sent now is what was sent then (the
+// answer was lost); STOCK_DOC_SENT when it is not. A form kept its key with
+// its draft for 7 days and through every try, so a receipt that had gone in
+// with its answer lost, written over with the next delivery and sent, was
+// answered with the old receipt, "已入库", and the new goods were in no book
+// (review 21f1e0c F05a+F05b-3). 0: no document under the key yet. A document
+// from before this was kept has no hash, and is answered as it was.
+func stockDocSent(ctx context.Context, tx pgx.Tx, key *string, hash []byte) (int64, error) {
+	if key == nil {
+		return 0, nil
+	}
+	var id int64
+	var kind string
+	var seq int
+	var was []byte
+	var at time.Time
+	err := tx.QueryRow(ctx, `SELECT id, kind, seq, idem_hash, created_at FROM stock_docs WHERE idem=$1`, *key).Scan(&id, &kind, &seq, &was, &at)
+	if isNoRows(err) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	if was != nil && !bytes.Equal(was, hash) {
+		return 0, ErrD(http.StatusConflict, "STOCK_DOC_SENT", "this was sent before, with other lines: it is in the books as it was sent then",
+			map[string]any{"doc_id": id, "no": docNo(kind, seq), "at": at})
+	}
+	return id, nil
+}
+
 // SendTransfer sends goods to another store of the merchant: every line
 // held at this store (待扣减), its book as it was, on the way until taken
 // in. The same idempotency key gives back the same transfer.
 func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in TransferInput, idemKey string, actor Actor) (*TransferDoc, error) {
+	sent := hashJSON(in)
 	note, err := transferNote(in.Note)
 	if err != nil {
 		return nil, err
@@ -295,12 +327,9 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 	key := stockKey(branchID, "transfer", idemKey)
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if key != nil {
-			if err := tx.QueryRow(ctx, `SELECT id FROM stock_docs WHERE idem=$1`, *key).Scan(&docID); err == nil {
-				return nil
-			} else if !isNoRows(err) {
-				return err
-			}
+		var err error
+		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+			return err
 		}
 		if err := sameMerchantStore(ctx, tx, branchID, in.ToBranch); err != nil {
 			return err
@@ -350,8 +379,8 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		no := docNo("transfer", seq)
 		user := moveUser(actor)
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, total, idem, created_by, posted_at,
-			posted_by, other_branch) VALUES ($1, 'transfer', $2, 'sent', $3, 0, $4, $5, now(), $6, $7) RETURNING id`,
-			branchID, seq, note, key, nullID(actor.ID), user, in.ToBranch).Scan(&docID); err != nil {
+			posted_by, other_branch, idem_hash) VALUES ($1, 'transfer', $2, 'sent', $3, 0, $4, $5, now(), $6, $7, $8) RETURNING id`,
+			branchID, seq, note, key, nullID(actor.ID), user, in.ToBranch, sent).Scan(&docID); err != nil {
 			return err
 		}
 		if err := useTemplate(ctx, tx, branchID, docID, "transfer", in.TemplateID, actor); err != nil {

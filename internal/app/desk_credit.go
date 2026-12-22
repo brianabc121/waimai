@@ -31,6 +31,9 @@ type DeskBalance struct {
 	// AutoCap is what the customer lets the store take an order without a
 	// code (their standing yes, 第三批 Q8), 0 when they did not.
 	AutoCap int64 `json:"auto_cap,omitempty"`
+	// CustomerID is the customer the number is, 0 when it is none yet: the
+	// checkout panel tells them from whoever's balance paid the bill (W58)
+	CustomerID int64 `json:"customer_id,omitempty"`
 }
 
 // DeskBalance is the store balance of the number the staff typed or the
@@ -53,6 +56,9 @@ func (a *App) DeskBalance(ctx context.Context, branchID int64, raw string, actor
 			return err
 		}
 		if out.AutoCap, err = deskAuto(ctx, tx, branchID, phone); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&out.CustomerID); err != nil && !isNoRows(err) {
 			return err
 		}
 		out.Phone = maskPhone(phone)
@@ -203,14 +209,34 @@ type DeskGuest struct {
 	Paid       int64        `json:"paid"`
 }
 
+// DeskPayer is the customer whose balance has paid of a bill: only theirs
+// pays more of it (W58). Phone is masked.
+type DeskPayer struct {
+	CustomerID int64  `json:"customer_id"`
+	Phone      string `json:"phone"`
+	Paid       int64  `json:"paid"`
+}
+
+// TableGuests are the sitting's guests with a balance, and whose balance
+// has paid of the bill. The payer is named whoever they are: one whose
+// number the cashier looked up is no guest, and the panel, seeing no guest
+// who had paid, offered every balance at the table a payment the server
+// then refused (review 21f1e0c F02-5).
+type TableGuests struct {
+	Guests []DeskGuest `json:"guests"`
+	Payer  *DeskPayer  `json:"payer,omitempty"`
+}
+
 // TableCreditGuests lists the sitting's guests with their store balance:
 // the store knows them by the phone they ordered from (§4.5).
-func (a *App) TableCreditGuests(ctx context.Context, sessionID int64) ([]DeskGuest, error) {
+func (a *App) TableCreditGuests(ctx context.Context, sessionID int64) (*TableGuests, error) {
 	var branchID, paid int64
 	var payer *int64
+	var payerPhone *string
 	var currency string
-	err := a.DB.QueryRow(ctx, `SELECT o.branch_id, o.currency, o.credit_paid, o.credit_customer_id
-		FROM dining_sessions s JOIN orders o ON o.id = s.order_id WHERE s.id=$1`, sessionID).Scan(&branchID, &currency, &paid, &payer)
+	err := a.DB.QueryRow(ctx, `SELECT o.branch_id, o.currency, o.credit_paid, o.credit_customer_id, pc.phone
+		FROM dining_sessions s JOIN orders o ON o.id = s.order_id LEFT JOIN customers pc ON pc.id = o.credit_customer_id
+		WHERE s.id=$1`, sessionID).Scan(&branchID, &currency, &paid, &payer, &payerPhone)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -249,7 +275,14 @@ func (a *App) TableCreditGuests(ctx context.Context, sessionID int64) ([]DeskGue
 			out = append(out, d)
 		}
 	}
-	return out, nil
+	res := &TableGuests{Guests: out}
+	if payer != nil && paid > 0 {
+		res.Payer = &DeskPayer{CustomerID: *payer, Paid: paid}
+		if payerPhone != nil {
+			res.Payer.Phone = maskPhone(*payerPhone)
+		}
+	}
+	return res, nil
 }
 
 // RequestGuestCreditCode texts a code to pay a table's bill to a guest who

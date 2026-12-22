@@ -70,7 +70,8 @@ jobs:
           go-version-file: go.mod
       # voice messages and videos of the rider chat are converted with ffmpeg;
       # the pages of a training PDF are drawn with poppler (docs/TRAINING_DESIGN.md §12)
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils
+      # (e2e/ci-apt.sh: a slow mirror is given up on and tried again, not waited for)
+      - run: bash e2e/ci-apt.sh ffmpeg poppler-utils
       # MinIO publishes no ready-made server any more; it is built once and kept.
       - uses: actions/cache@v4
         id: minio
@@ -177,7 +178,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 60, not 40: a pull request that changes the templates' SDK has
+    # e2e/theme_check.cjs draw every template and score it (12 minutes more),
+    # which with one slow package download took group 3 past 40 (2026-12-22)
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -208,7 +212,9 @@ jobs:
         working-directory: web
         run: npm ci --no-audit --no-fund && npm run build
       - name: ffmpeg and poppler (voice messages, videos, the pages of training PDFs)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils
+        # not plain apt-get: on 2026-12-22 it sat on a mirror for 58 minutes and the
+        # group was cancelled at its time limit; ci-apt.sh gives up and tries again
+        run: bash e2e/ci-apt.sh ffmpeg poppler-utils
       - name: Build, migrate, demo data
         run: |
           go build -o bin/ ./cmd/...

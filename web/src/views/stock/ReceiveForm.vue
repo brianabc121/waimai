@@ -40,6 +40,7 @@ import { spread } from '../../noteSpread'
 import NoteBox from './NoteBox.vue'
 import NotePic from './NotePic.vue'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
+import { sentBefore } from '../../stockGridMore'
 import { useGridTools } from '../../stockGridTools'
 import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
@@ -131,15 +132,19 @@ function fill() {
     }
     // a line that came as something else goes back, when unticked, to the
     // ordered item in the order line's unit, else its buying unit: never the
-    // unit of what came instead (review 5b80f72 F05a-15)
-    const subUnit = (item: number, line?: number) => {
+    // unit of what came instead (review 5b80f72 F05a-15). The order line's
+    // unit comes with the receipt line (order_unit_id): a correction has no
+    // order open, so looking in it always fell through to the buying unit,
+    // and 24 瓶 ordered went back as 24 箱 (review 21f1e0c F05a+F05b-6).
+    const subUnit = (item: number, line?: number, unit?: number | null) => {
+      if (unit && itemOf(item)?.units.some(u => u.id === unit)) return unit
       const ol = line ? ord.value?.lines.find(z => z.id === line) : undefined
       if (ol && ol.stock_item_id === item) return ol.unit_id ?? 0
       return itemOf(item)?.units.find(u => u.buy_default)?.id ?? 0
     }
     f.lines = x.lines.map(l => ({
       ...blank(), stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: qtyNum(l.unit_qty), order_line: l.order_line,
-      orig: l.sub_for ?? l.stock_item_id, origUnit: l.sub_for ? subUnit(l.sub_for, l.order_line) : l.unit_id ?? 0, sub: !!l.sub_for, rejected: inUnit(l.rejected, l), short: inUnit(l.short, l),
+      orig: l.sub_for ?? l.stock_item_id, origUnit: l.sub_for ? subUnit(l.sub_for, l.order_line, l.order_unit_id) : l.unit_id ?? 0, sub: !!l.sub_for, rejected: inUnit(l.rejected, l), short: inUnit(l.short, l),
       reason: l.reject_reason ?? '', rphotos: l.photos ?? [], gift: !!l.gift,
       price: l.gift ? '' : l.price != null ? priceText(l.price) : '', amount: !l.gift && l.price == null && l.amount != null ? String(l.amount / 100) : '',
       byAmount: !l.gift && l.price == null && l.amount != null, expires: l.expires_on ?? '', invoice: l.invoice_name || undefined,
@@ -656,6 +661,10 @@ async function save() {
     if (order && offLines.value.length) { posted.value = d; step.value = 'done' } else emit('done', d)
   } catch (e) {
     error.value = stockError(e)
+    // in the books already under this key, with other lines: said, and what
+    // is on the page goes as a new receipt when pressed again
+    const was = sentBefore(e)
+    if (was) { error.value = was; key = newKey(); tools.rekey() }
     // the number typed is of a note taken in already: said as the note's own (§7.4)
     if (e instanceof ApiError && e.code === 'NOTE_DUPLICATE' && note.value) {
       dupAt.value = { d: e.details as unknown as NoteDup, no: noteNo.value }

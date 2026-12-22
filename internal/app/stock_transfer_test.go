@@ -101,7 +101,8 @@ func TestStockSampleKCS6_Transfer(t *testing.T) {
 	d, err := a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc, Note: "周末要多",
 		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, key, sys)
 	noErr(t, err)
-	again, err := a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc,
+	// (sent again as it was sent: under the same key anything else is refused, review 21f1e0c F05a+F05b-3)
+	again, err := a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc, Note: "周末要多",
 		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, key, sys)
 	noErr(t, err)
 	if again.ID != d.ID {

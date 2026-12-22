@@ -72,6 +72,23 @@ func TestStoreCreditRoutes(t *testing.T) {
 	owner.want(422, "VALIDATION", "PUT", limits, map[string]any{"approve_over": nil, "daily_limit": 100000})
 	owner.want(422, "VALIDATION", "PUT", limits, map[string]any{"approve_over": 50000})
 	owner.want(200, "", "PUT", limits, map[string]any{"approve_over": 50000, "daily_limit": 100000})
+	// review 21f1e0c B02+B03+B04-1: the third number on the page is saved
+	// too (it was dropped: the page said saved and the old cap stayed), and
+	// left out it stays as it was
+	if got := owner.want(200, "", "GET", page, nil)["auto_max"].(float64); got != 200000 {
+		t.Fatalf("the cap before the owner sets one: %v, ₱2,000.00", got)
+	}
+	owner.want(422, "VALIDATION", "PUT", limits, map[string]any{"approve_over": 50000, "daily_limit": 100000, "auto_max": -1})
+	for _, cap := range []float64{0, 50000} {
+		owner.want(200, "", "PUT", limits, map[string]any{"approve_over": 50000, "daily_limit": 100000, "auto_max": cap})
+		if got := owner.want(200, "", "GET", page, nil)["auto_max"].(float64); got != cap {
+			t.Fatalf("the cap saved as %v: reads %v", cap, got)
+		}
+	}
+	owner.want(200, "", "PUT", limits, map[string]any{"approve_over": 50000, "daily_limit": 100000})
+	if got := owner.want(200, "", "GET", page, nil); got["auto_max"].(float64) != 50000 || got["approve_over"].(float64) != 50000 {
+		t.Fatalf("the cap left out: %v", got["auto_max"])
+	}
 
 	// the platform freezes it; the store cannot be deleted while it owes it
 	admin := adminClient(t)

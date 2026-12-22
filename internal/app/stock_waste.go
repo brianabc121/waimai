@@ -450,6 +450,38 @@ func wasteBuild(ctx context.Context, q Querier, branchID int64, in *WasteInput) 
 
 type wasteLines []wasteLine
 
+// batchesFree refuses a line that names a batch for more than the batch has
+// left once the write-offs waiting for a manager are taken off it (the books
+// locked). A write-off that waits moves nothing, so the batch was listed as
+// expired with all of it left, "全部过期的一起报损" took the same batches again
+// and the second write-off, approved too, came off the item's other batches:
+// 1,000 ml expired, written off twice, emptied a book of 2,000 (review
+// 21f1e0c F05a+F05b-14). A batch nobody waits on is as before: more than is
+// left of it comes off the item's next batches.
+func batchesFree(ctx context.Context, tx pgx.Tx, lines wasteLines) error {
+	for _, l := range lines {
+		if l.batch == nil {
+			continue
+		}
+		var left, held int64
+		var seq *int
+		if err := tx.QueryRow(ctx, `SELECT b.left_qty, `+batchHeldSQL+`,
+			(SELECT min(w.seq) FROM stock_doc_lines x JOIN stock_docs w ON w.id = x.doc_id
+				WHERE x.batch_id = b.id AND w.kind = 'waste' AND w.status = 'waiting')
+			FROM stock_batches b WHERE b.id=$1`, *l.batch).Scan(&left, &held, &seq); err != nil {
+			return err
+		}
+		if held > 0 && l.qty > left-held {
+			d := map[string]any{"name": l.name, "left": qtyWords(max(left-held, 0), l.unit)}
+			if seq != nil {
+				d["no"] = docNo("waste", *seq)
+			}
+			return ErrD(http.StatusConflict, "BATCH_HELD", "this batch is on a write-off that waits for a manager", d)
+		}
+	}
+	return nil
+}
+
 // estimate prices the lines at the books given (the average cost, the last
 // price past the book, KC4).
 func (ls wasteLines) estimate(levels map[int64]levelInfo) int64 {
@@ -533,6 +565,7 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 // whose photos it takes: askPhotos).
 func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in WasteInput, idemKey string, actor Actor, hook docHook,
 	askPhotos bool) (*Waste, error) {
+	sent := hashJSON(in)
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.Note) > wasteNoteMax {
 		return nil, ErrValidation("the note is up to 200 characters")
@@ -580,13 +613,9 @@ func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in Waste
 	var what string
 	onWork := u != nil && u.Entry == EntryWork
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if key != nil {
-			err := tx.QueryRow(ctx, `SELECT id FROM stock_docs WHERE idem=$1`, *key).Scan(&docID)
-			if err == nil {
-				return nil
-			} else if !isNoRows(err) {
-				return err
-			}
+		var err error
+		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+			return err
 		}
 		lines, label, err := wasteBuild(ctx, tx, branchID, &in)
 		if err != nil {
@@ -599,6 +628,9 @@ func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in Waste
 		}
 		levels, err := lockLevels(ctx, tx, branchID, ids)
 		if err != nil {
+			return err
+		}
+		if err := batchesFree(ctx, tx, lines); err != nil {
 			return err
 		}
 		total := lines.estimate(levels)
@@ -618,9 +650,9 @@ func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in Waste
 			item, portions = &in.ItemID, &in.Portions
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, total, idem, created_by, reason_id,
-				item_id, item_name, portions, on_work)
-			VALUES ($1, 'waste', $2, 'waiting', $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-			branchID, seq, in.Note, total, key, nullID(actor.ID), in.ReasonID, item, label, portions, onWork).Scan(&docID); err != nil {
+				item_id, item_name, portions, on_work, idem_hash)
+			VALUES ($1, 'waste', $2, 'waiting', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+			branchID, seq, in.Note, total, key, nullID(actor.ID), in.ReasonID, item, label, portions, onWork, sent).Scan(&docID); err != nil {
 			return err
 		}
 		if err := useTemplate(ctx, tx, branchID, docID, "waste", in.TemplateID, actor); err != nil {

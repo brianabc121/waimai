@@ -136,9 +136,14 @@ func (s *Server) saveCreditLimits(c *gin.Context) {
 	// Both limits are sent, as numbers: a limit left out, or null (what a
 	// page made of "5oo"), was read as 0, every refund then needing a
 	// manager and the owner (review 5b80f72 F01-10).
+	// AutoMax (the most a customer lets the store take an order without a
+	// code) was not read here at all: the page sent it, this answered 200 and
+	// the store kept 2,000.00, with no way to lower it or turn it off (review
+	// 21f1e0c B02+B03+B04-1). Left out, it stays as it is.
 	var in struct {
 		ApproveOver *int64 `json:"approve_over"`
 		DailyLimit  *int64 `json:"daily_limit"`
+		AutoMax     *int64 `json:"auto_max"`
 	}
 	if !ok || !bind(c, &in) {
 		return
@@ -147,7 +152,8 @@ func (s *Server) saveCreditLimits(c *gin.Context) {
 		fail(c, app.ErrValidation("approve_over and daily_limit are both required, as numbers"))
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.SaveCreditLimits(c, bid, app.CreditLimits{ApproveOver: *in.ApproveOver, DailyLimit: *in.DailyLimit}, staffActor(c)))
+	reply(c, gin.H{"ok": true}, s.App.SaveCreditLimits(c, bid, app.CreditLimits{ApproveOver: *in.ApproveOver, DailyLimit: *in.DailyLimit,
+		AutoMax: in.AutoMax}, staffActor(c)))
 }
 
 func (s *Server) revokeCreditRefund(c *gin.Context) {
@@ -256,11 +262,7 @@ func (s *Server) tableCreditGuests(c *gin.Context) {
 		return
 	}
 	out, err := s.App.TableCreditGuests(c, id)
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(200, gin.H{"guests": out})
+	reply(c, out, err)
 }
 
 func (s *Server) adminStoreCredits(c *gin.Context) {

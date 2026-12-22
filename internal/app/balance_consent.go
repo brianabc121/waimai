@@ -347,10 +347,13 @@ func autoSpendOf(ctx context.Context, tx pgx.Tx, customerID, branchID int64, out
 		return err
 	}
 	out.Currency = h.Currency
-	if err := tx.QueryRow(ctx, `SELECT auto_spend_max FROM branches WHERE id=$1`, branchID).Scan(&out.StoreMax); err != nil {
+	lim, err := readBalanceLimits(ctx, tx, branchID)
+	if err != nil {
 		return err
 	}
-	out.Plain = min(autoCapPlain, out.StoreMax)
+	out.StoreMax = lim.AutoMax
+	// offered first: ₱1,000.00, or about as much in the store's money (M3-12)
+	out.Plain = min(aboutPesos(autoCapPlain, lim.Currency), out.StoreMax)
 	if out.Chain, err = chainWalletOf(ctx, tx, branchID); err != nil {
 		return err
 	}
@@ -392,10 +395,11 @@ func (a *App) SetMyAutoSpend(ctx context.Context, customerID, branchID int64, on
 		if err != nil {
 			return err
 		}
-		var storeMax int64
-		if err := tx.QueryRow(ctx, `SELECT auto_spend_max FROM branches WHERE id=$1`, branchID).Scan(&storeMax); err != nil {
+		lim, err := readBalanceLimits(ctx, tx, branchID)
+		if err != nil {
 			return err
 		}
+		storeMax := lim.AutoMax
 		id, was, _, err := openAuto(ctx, tx, h, customerID)
 		if err != nil {
 			return err
@@ -483,11 +487,15 @@ var errNoAutoSpend = Err(http.StatusConflict, "CREDIT_NO_CONSENT",
 // id), the cap the order is under (theirs, no more than the store's
 // highest) and what of it the order has left.
 func autoFor(ctx context.Context, tx pgx.Tx, orderID, customerID int64) (id, cap, left int64, err error) {
-	var branchID, storeMax int64
-	if err := tx.QueryRow(ctx, `SELECT o.branch_id, b.auto_spend_max FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.id=$1`, orderID).Scan(&branchID, &storeMax); err != nil {
+	var branchID int64
+	if err := tx.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1`, orderID).Scan(&branchID); err != nil {
 		return 0, 0, 0, wrap("order", err)
 	}
+	lim, err := readBalanceLimits(ctx, tx, branchID)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	storeMax := lim.AutoMax
 	h, err := walletHomeOf(ctx, tx, branchID)
 	if err != nil {
 		return 0, 0, 0, err
@@ -536,9 +544,9 @@ func deskAuto(ctx context.Context, tx pgx.Tx, branchID int64, phone string) (int
 	if err != nil || id == 0 {
 		return 0, err
 	}
-	var storeMax int64
-	if err := tx.QueryRow(ctx, `SELECT auto_spend_max FROM branches WHERE id=$1`, branchID).Scan(&storeMax); err != nil {
+	lim, err := readBalanceLimits(ctx, tx, branchID)
+	if err != nil {
 		return 0, err
 	}
-	return min(cap, storeMax), nil
+	return min(cap, lim.AutoMax), nil
 }
