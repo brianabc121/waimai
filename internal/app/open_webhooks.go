@@ -984,9 +984,11 @@ func (a *App) DeliveryDone(ctx context.Context, d DueDelivery, r DeliveryResult)
 // D-6). since is the last event read; one no longer kept counts as the
 // last one published before it.
 func (a *App) OpenEventsSince(ctx context.Context, merchantID int64, stores []int64, types []string, since int64, limit int) ([]OpenEvent, error) {
-	rows, err := a.DB.Query(ctx, `WITH cur AS (SELECT CASE WHEN $2 = 0 THEN 0 ELSE COALESCE(
-			(SELECT seq FROM open_events WHERE id = $2 AND seq IS NOT NULL),
-			(SELECT seq FROM open_events WHERE id < $2 AND seq IS NOT NULL ORDER BY id DESC LIMIT 1), 0) END AS s)
+	// $2::bigint: "$2 = 0" alone made the cursor an int4, and a cursor past
+	// 2^31 an INTERNAL (review 21f1e0c B34+B35-8)
+	rows, err := a.DB.Query(ctx, `WITH cur AS (SELECT CASE WHEN $2::bigint = 0 THEN 0 ELSE COALESCE(
+			(SELECT seq FROM open_events WHERE id = $2::bigint AND seq IS NOT NULL),
+			(SELECT seq FROM open_events WHERE id < $2::bigint AND seq IS NOT NULL ORDER BY id DESC LIMIT 1), 0) END AS s)
 		SELECT e.id, e.merchant_id, e.branch_id, e.type, e.object_kind, e.object_id, e.previous, e.created_at FROM open_events e, cur
 		WHERE e.merchant_id=$1 AND e.seq > cur.s AND ($3::bigint[] IS NULL OR e.branch_id = ANY($3)) AND ($4::text[] IS NULL OR e.type = ANY($4))
 			AND e.created_at > now() - make_interval(days => $5)
@@ -1014,13 +1016,39 @@ func (a *App) OpenObjectVersion(ctx context.Context, kind string, id int64) (int
 	return v, err
 }
 
-// DeliveryNotMade writes a try that never reached the address: its secret
-// could not be opened, or the message could not be made. It counts as a
+// DeliveryNotMade writes a try that never reached the address because its
+// secret never opens (another DATA_KEY, bytes changed). It counts as a
 // failed try (waits longer each time, given up after WebhookTryDays), so
 // that it does not come back every second and hold back the address's
-// other deliveries (review a8647ba D-4).
+// other deliveries (review a8647ba D-4). What failed on our own side for
+// now is DeliveryHeld's.
 func (a *App) DeliveryNotMade(ctx context.Context, d DueDelivery, why string) error {
 	_, err := a.DeliveryDone(ctx, d, DeliveryResult{Error: why})
+	return err
+}
+
+// WebhookHoldWait is how long a delivery waits that our own side could not
+// send for now.
+const WebhookHoldWait = time.Minute
+
+// DeliveryHeld puts off a delivery our own side could not send for now:
+// the database did not answer while the address, its key or the event was
+// read. It comes back after WebhookHoldWait (not every second, ahead of
+// the address's other deliveries) and is given up, as any, WebhookTryDays
+// after its event. It is not a try: nothing goes into the address's record
+// of tries, the wait does not grow, and the address's days of failing do
+// not start, so a database that blinked or a server that stopped does not
+// turn a working address off (review 21f1e0c B34+B35-3; it was written as
+// a failed try).
+func (a *App) DeliveryHeld(ctx context.Context, d DueDelivery, why string) error {
+	next := time.Now().Add(WebhookHoldWait)
+	status := "pending"
+	if next.After(d.Event.CreatedAt.Add(WebhookTryDays * 24 * time.Hour)) {
+		status = "failed"
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE webhook_deliveries SET status=$2, next_at=$3, last_error=$4,
+		done_at=CASE WHEN $2 = 'failed' THEN now() END, locked_until=NULL WHERE id=$1 AND status='pending'`,
+		d.ID, status, next, truncateRunes(why, 300))
 	return err
 }
 

@@ -45,6 +45,9 @@ export const metres = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` :
 // today: it then stops at today and keeps its length (review 5b80f72 F03-20)
 export function stepPeriod(from: string, to: string, n: number, today: string): [string, string] {
   const len = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
+  // one of the two days empty or broken: the arrows do nothing, rather than
+  // throw on a length that is no number (review R11 F03-13)
+  if (!Number.isFinite(len)) return [from, to]
   let f = addDays(from, len * n), e = addDays(to, len * n)
   if (e > today) { e = today; f = addDays(e, 1 - len) }
   return [f, e]

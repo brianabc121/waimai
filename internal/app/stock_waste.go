@@ -52,6 +52,16 @@ var wasteBuiltIn = []struct {
 	{"swap_remake", false, true},
 }
 
+// WasteBuiltInCodes are the codes of the built-in reasons, in their order:
+// whoever names them (the Excel of 店铺统计) names every one.
+func WasteBuiltInCodes() []string {
+	out := make([]string, 0, len(wasteBuiltIn))
+	for _, r := range wasteBuiltIn {
+		out = append(out, r.code)
+	}
+	return out
+}
+
 // wasteFormReasons leaves out of waste_reasons the reasons only the
 // system writes (送失败带回, 换骑手重做)
 const wasteFormReasons = `(code IS NULL OR code NOT IN ('failed_delivery', 'swap_remake'))`

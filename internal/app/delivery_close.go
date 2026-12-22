@@ -119,6 +119,15 @@ func (a *App) FailCloseQuote(ctx context.Context, u *User, orderID int64) (*Fail
 	return a.FailCloseQuoteFor(ctx, u, orderID, CloseFailInput{})
 }
 
+// errParcelNotClosed: a parcel shipment brought to the door is not closed as
+// a failed delivery of goods (docs/DELIVERY_FAIL_DESIGN.md §5: not changed).
+// Closed so, the order was cancelled and its money settled while the
+// customer's parcels stayed on it, shipped, in no shipment they could ask
+// for again (review 21f1e0c B37-4); as StaffCancel refuses a shipment. It is
+// sent again, or handed over at the store.
+var errParcelNotClosed = Err(http.StatusConflict, "PARCEL_NOT_CLOSED",
+	"a parcel shipment is not closed as a failed delivery: send it again")
+
 // FailCloseQuoteFor is the quote with the plan of the close the staff are
 // about to make: pick's fault (none: the rider's reason's), kept and back.
 func (a *App) FailCloseQuoteFor(ctx context.Context, u *User, orderID int64, pick CloseFailInput) (*FailCloseQuote, error) {
@@ -128,15 +137,15 @@ func (a *App) FailCloseQuoteFor(ctx context.Context, u *User, orderID int64, pic
 	}
 	var q FailCloseQuote
 	var branchID int64
-	var acceptance, fulfillment string
+	var acceptance, fulfillment, kind string
 	var waste int64
 	err := a.DB.QueryRow(ctx, `SELECT `+failPaidSQL+`, `+payTypeSQL+`, COALESCE(NULLIF(o.pay_method, ''), ''), o.delivery_fee,
 			`+failCodeSQL+`, o.fail_fault, o.branch_id,
-			o.acceptance_status, o.fulfillment_status,
+			o.acceptance_status, o.fulfillment_status, o.kind,
 			EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_id = o.id),
 			COALESCE((SELECT -sum(m.amount) FROM stock_moves m WHERE m.order_id = o.id AND m.kind IN ('sale', 'sale_back')), 0)
 		FROM orders o WHERE o.id = $1`, orderID).Scan(&q.Prepaid, &q.Credit, &q.PayType, &q.Method, &q.Fee, &q.Code, &q.Fault,
-		&branchID, &acceptance, &fulfillment, &q.Stock, &waste)
+		&branchID, &acceptance, &fulfillment, &kind, &q.Stock, &waste)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -144,6 +153,9 @@ func (a *App) FailCloseQuoteFor(ctx context.Context, u *User, orderID int64, pic
 	}
 	if acceptance != "accepted" || fulfillment != "delivery_failed" {
 		return nil, ErrInvalidState("only a failed delivery can be closed this way")
+	}
+	if kind == KindParcel {
+		return nil, errParcelNotClosed
 	}
 	q.Paid = q.Prepaid + q.Credit
 	// the rider's "address" and "other" leave it open (§13.1 point 2): the
@@ -213,6 +225,9 @@ func (a *App) CloseFailed(ctx context.Context, orderID int64, in CloseFailInput,
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if o.Acceptance != "accepted" || o.Fulfillment != "delivery_failed" {
 			return ErrInvalidState("only a failed delivery can be closed this way")
+		}
+		if o.Kind == KindParcel {
+			return errParcelNotClosed
 		}
 		var prepaid, credit int64
 		var currency string

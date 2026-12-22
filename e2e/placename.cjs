@@ -128,6 +128,7 @@ async function ask(page, words) {
   await page.waitForSelector(tid('mo-done'))
   const text = await page.locator(tid('mo-done-text')).innerText()
   if (!text.includes('trump tower · 32F Unit 3205，1 Kalayaan Ave, Poblacion, Makati (en)')) throw new Error('the text for the customer: ' + text)
+  await page.waitForSelector(tid('mo-done') + '[data-enter=on]')
   await page.keyboard.press('Enter')
   await page.goto(BASE + '/merchant/orders')
   await page.locator('.ord', { hasText: who }).first().click()

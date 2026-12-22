@@ -25,6 +25,20 @@ interface DropHint { key: number; after: boolean }
 export interface ReorderParts { slot: string; row: string; handle?: string; holdMs: number }
 const orderLines: ReorderParts = { slot: '.order-line[data-line-key]', row: '.line-row', holdMs: 320 }
 
+/**
+ * What scrolls the list up and down while a line is dragged to its edge: the list itself when it scrolls, else the
+ * nearest thing around it that does (a dialog, a sheet), else the page. A list in a dialog that scrolls took the
+ * page, so the page behind the dialog moved and the lines out of sight could not be reached (review 21f1e0c F14-9).
+ */
+export function scrollerOf(list: HTMLElement): Element | null {
+  if (getComputedStyle(list).overflowY !== 'visible') return list
+  for (let el = list.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    const o = getComputedStyle(el).overflowY
+    if (o === 'auto' || o === 'scroll' || o === 'overlay') return el
+  }
+  return document.scrollingElement
+}
+
 export function useLineReorder(move: (key: number, target: number, after: boolean) => void, parts: ReorderParts = orderLines) {
   const lineSelector = parts.slot
   const liftedKey = ref(0)
@@ -69,8 +83,11 @@ export function useLineReorder(move: (key: number, target: number, after: boolea
     if (!p || !p.list.contains(p.slot)) { cancel(); return }
     const bounds = p.list.getBoundingClientRect()
     if (p.moved && p.x >= bounds.left && p.x <= bounds.right) {
-      const top = Math.max(0, bounds.top)
-      const bottom = Math.min(window.innerHeight, bounds.bottom)
+      // what of the list shows: inside the window, and inside the dialog or sheet that scrolls it
+      const view = p.scrollContainer && p.scrollContainer !== p.list && p.scrollContainer !== document.scrollingElement
+        ? p.scrollContainer.getBoundingClientRect() : null
+      const top = Math.max(0, bounds.top, view?.top ?? 0)
+      const bottom = Math.min(window.innerHeight, bounds.bottom, view?.bottom ?? Infinity)
       const dy = p.y < top + scrollEdge ? -12 : p.y > bottom - scrollEdge ? 12 : 0
       if (dy) p.scrollContainer?.scrollBy(0, dy)
     }
@@ -90,7 +107,7 @@ export function useLineReorder(move: (key: number, target: number, after: boolea
     const slot = row?.closest<HTMLElement>(lineSelector)
     if (!row || !slot) return
     const p: Press = {
-      list, scrollContainer: getComputedStyle(list).overflowY === 'visible' ? document.scrollingElement : list,
+      list, scrollContainer: scrollerOf(list),
       row, slot, key: Number(slot.dataset.lineKey), pointerId: event.pointerId,
       startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, grabY: 0, moved: false,
     }

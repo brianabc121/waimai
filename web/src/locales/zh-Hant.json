@@ -18616,5 +18616,13 @@
 "oa.w.stranded":"這個位址現在碰不到任何門店（設它的人已經不是任何一家店的店主），收不到通知，但還佔著一個名額。你可以把它刪除",
 "pz.close_6":"帳號如果被平台永久禁言或永久停用，註銷後這個手機號再註冊，限制仍然有效",
 "pz.privacy_unread":"隱私設定沒有讀出來，先不顯示開關，免得把你原來的設定改掉。",
-"jj.s.err.TROUBLE_ELSEWHERE":"這位騎手已經在另一家店報了車壞了，由那家店安排"
+"jj.s.err.TROUBLE_ELSEWHERE":"這位騎手已經在另一家店報了車壞了，由那家店安排",
+"jj.q.trouble_at":"車壞了 · {store} 在處理",
+"dsp.load_never":"訂單沒讀出來，不是沒有訂單。",
+"dsp.load_stale":"沒能更新，下面是上一次讀到的。",
+"dsp.load_again":"再讀一次",
+"dsp.queue.save_first":"先儲存或復原剛改的順序",
+"oe.l.by.guest":"客人掃碼",
+"orb.l.went_off":"{time} 下班了 · 班到 {b}",
+"sb.d.record_more":"只列最近 {n} 張"
 }

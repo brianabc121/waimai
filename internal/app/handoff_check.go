@@ -666,6 +666,9 @@ type staffNeed struct {
 	typed    string
 	taskID   int64
 	checked  bool
+	// own: the bag goes to the rider whose task it is (or to whoever has
+	// it: no rider named), not to another rider
+	own bool
 }
 
 // errCheckWait: the person typed wrong digits checkTries times in a row
@@ -756,6 +759,7 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 			return nil // the rider it goes to checked it already
 		}
 		n.tail, n.typed = noTail(no), typed[n.OrderID]
+		n.own = rider == 0 || rider == taskRider
 		needs = append(needs, n)
 		return nil
 	})
@@ -844,7 +848,13 @@ func (a *App) staffChecked(ctx context.Context, n staffNeed, tail string, handin
 				return err
 			}
 		}
-		if handing && n.taskID != 0 {
+		// only the task of the rider the bag goes to. Handed to another
+		// rider, the task is still the first rider's: marked, and the
+		// hand-over then refused (TAKEN, not this store's rider), it let the
+		// first rider leave with a bag without typing its digits (review
+		// 21f1e0c B37-9). The task of the rider it goes to starts unchecked
+		// and the hand-over, checked here, does not ask it.
+		if handing && n.taskID != 0 && n.own {
 			if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET checked_at=now(), checked_by=$2
 				WHERE id=$1 AND status='assigned' AND checked_at IS NULL`, n.taskID, actor.ID); err != nil {
 				return err

@@ -83,7 +83,7 @@ async function save() {
         <div v-if="sheet?.failed?.length" class="wc wc-failed" data-testid="wc-failed">
           <b>{{ t('sb.d.shift_failed', { n: sheet.failed.length }) }}</b>
           <span class="muted small">{{ t('sb.d.shift_hint') }}</span>
-          <router-link v-for="x in sheet.failed" :key="x.order_id" class="small wc-fl" :to="{ path: '/merchant/orders', query: { order: x.order_id } }" :data-failed="x.public_no">
+          <router-link v-for="x in sheet.failed" :key="x.order_id" class="small wc-fl" :to="{ path: '/merchant/orders', query: { order: x.order_id } }" :data-failed="x.public_no" @click="emit('close')">
             <b>{{ x.public_no }}</b> · {{ codeText(x.code) || '—' }}<template v-if="x.failed_at"> · {{ stamp(x.failed_at) }}</template><template v-if="x.rider"> · {{ x.rider }}</template></router-link>
         </div>
       </div>

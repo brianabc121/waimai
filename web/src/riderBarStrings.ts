@@ -48,6 +48,7 @@ extend({
   'orb.l.shift_at': ['今天 {time} 上班', 'Starts {time} today'],
   'orb.l.shift_at_l': ['{label} {time} 上班', '{label} starts {time}'],
   'orb.l.late': ['应 {time} 上班 · 晚了 {n} 分', 'Due {time} · {n} min late'],
+  'orb.l.went_off': ['{time} 下班了 · 班到 {b}', 'Off since {time} · shift until {b}'],
   'orb.l.shift_done': ['今天的班 {a}–{b} 已下班', 'Today\'s shift {a}–{b} is over'],
   'orb.l.no_shift': ['今天没排班', 'Not on the rota today'],
   'orb.c.door': ['到门口 {n} 分', 'At the door {n} min'],

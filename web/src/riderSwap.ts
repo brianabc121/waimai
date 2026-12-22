@@ -76,7 +76,8 @@ export const minsSince = (at: string | null | undefined, now: number) => at ? Ma
 export const minsTo = (at: string | null | undefined, now: number) => at ? Math.max(0, Math.ceil((new Date(at).getTime() - now) / 60000)) : 0
 export const mapsTo = (lat: number, lng: number) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
 export const mapsAt = (lat: number, lng: number) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
-export const km = (m: number | null | undefined) => m == null ? '' : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
+// the same words for a distance as the riders bar's
+export { km } from './riderBar'
 
 extend({
   // what happened (§4.1)
@@ -164,6 +165,7 @@ extend({
   'jj.d.taken_done': ['{no} 已换到 {name} 名下', '{no} is now with {name}'],
   'jj.d.reported': ['已记下 {name} 车坏了', 'Breakdown recorded for {name}'],
   'jj.q.trouble': ['车坏了', 'Vehicle trouble'],
+  'jj.q.trouble_at': ['车坏了 · {store} 在处理', 'Vehicle trouble · {store} is on it'],
   'jj.d.w_trouble': ['{name} 车坏了还没修好，不在排队里', '{name} broke down and is not back in the queue yet'],
   // the "换骑手" sheet (§4.3, mockup 03)
   'jj.s.title': ['换骑手 · {name} 手上 {n} 单', 'Change rider · {name}’s {n} orders'],

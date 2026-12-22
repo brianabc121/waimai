@@ -121,6 +121,8 @@ extend({
   // the change log
   'oe.l.empty': ['还没有记录', 'Nothing yet'],
   'oe.l.by.customer': ['顾客', 'Customer'],
+  // a guest at a table adding to its bill by the table's code (review 21f1e0c F14-18: the line showed "oe.l.by.guest")
+  'oe.l.by.guest': ['客人扫码', 'Guest (table code)'],
   'oe.l.by.key': ['开放接口', 'Open API'],
   'oe.l.by.rider': ['骑手', 'Rider'],
   'oe.l.by.system': ['系统', 'System'],

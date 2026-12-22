@@ -15,7 +15,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
 import { money, t } from '../i18n'
 import { amountMinor } from '../amountText'
-import { currentRole } from '../session'
+import { currentRole, storeCountry } from '../session'
 import { stableKey } from '../retry'
 import { splitE164 } from '../phone'
 import type { PhoneResult } from '../phone'
@@ -63,8 +63,13 @@ const open = (f: string) => !!win.value && !win.value.why && why(f) === ''
 // the numbers are kept whole (+639171234567); a new one without its code is
 // of the country of the number it replaces, else of the store's
 const phoneNow = o.contact_phone || o.customer_phone
-const phoneCountry = computed(() => splitE164(phoneNow)?.country || shop.value?.branch.country_code || 'PH')
-const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null), waBox = ref<InstanceType<typeof PhoneInput>[]>([])
+// a number without its code is one of the store's country: the store's page is only read for the map, so without it
+// every store's was the Philippines' (review 21f1e0c F14-19)
+const homeCountry = computed(() => shop.value?.branch.country_code || storeCountry())
+const phoneCountry = computed(() => splitE164(phoneNow)?.country || homeCountry.value)
+// both boxes sit in a v-for of the panel's parts: Vue keeps their refs as lists. The phone's was read as one box, so a
+// number the server refused threw here, the panel stayed busy and nothing closed it (review 21f1e0c F14-1)
+const phoneBox = ref<InstanceType<typeof PhoneInput>[]>([]), waBox = ref<InstanceType<typeof PhoneInput>[]>([])
 const phoneRes = ref<PhoneResult | null>(null), waRes = ref<PhoneResult | null>(null)
 const IM = ['wechat', 'telegram', 'line', 'whatsapp'] as const
 type Im = typeof IM[number]
@@ -236,13 +241,15 @@ async function save() {
     emit('saved', r)
   } catch (e) {
     error.value = problem(e)
+  } finally {
+    // whatever came of it, the panel can be closed and saved again
+    busy.value = false
   }
-  busy.value = false
 }
 function problem(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message
   const d = (e.details ?? {}) as Record<string, string>
-  if (isPhoneCheck(e.code)) { (d.field === 'contact_whatsapp' ? waBox.value[0] : phoneBox.value)?.showError(e.code, e.details); return '' }
+  if (isPhoneCheck(e.code)) { (d.field === 'contact_whatsapp' ? waBox.value[0] : phoneBox.value[0])?.showError(e.code, e.details); return '' }
   switch (e.code) {
     case 'VERSION_CONFLICT': return t('conflict')
     case 'OUT_OF_ZONE': return t('oe.out_of_zone')
@@ -351,13 +358,14 @@ const close = () => { if (!busy.value) emit('close') }
                   <label class="field" :class="{ chg: changed('customer_name') }"><span>{{ fieldName('customer_name') }}<i v-if="changed('customer_name')">{{ t('oe.was', { s: valueText('customer_name', was.customer_name) }) }}</i></span>
                     <input v-model="f.customer_name" maxlength="80" :disabled="!open('customer_name')" data-testid="oe-name" />
                     <small v-if="why('customer_name')" class="muted">{{ whyText(o, 'customer_name', why('customer_name')) }}</small></label>
-                  <label class="field" :class="{ chg: changed('contact_phone') }"><span>{{ fieldName('contact_phone') }}<i v-if="changed('contact_phone')">{{ t('oe.was', { s: phoneNow }) }}</i></span>
-                    <PhoneInput ref="phoneBox" v-model="f.phone" class="oe-phone" required :country="phoneCountry" :first="shop?.branch.country_code" :label="fieldName('contact_phone')"
+                  <!-- a div, as WhatsApp's: in a label a tap on the field's name opened the list of countries (F14-12) -->
+                  <div class="field" :class="{ chg: changed('contact_phone') }"><span>{{ fieldName('contact_phone') }}<i v-if="changed('contact_phone')">{{ t('oe.was', { s: phoneNow }) }}</i></span>
+                    <PhoneInput ref="phoneBox" v-model="f.phone" class="oe-phone" required :country="phoneCountry" :first="homeCountry" :label="fieldName('contact_phone')"
                       :disabled="!open('contact_phone')" testid="oe-phone" @result="r => phoneRes = r" />
-                    <small v-if="why('contact_phone')" class="muted">{{ whyText(o, 'contact_phone', why('contact_phone')) }}</small></label>
+                    <small v-if="why('contact_phone')" class="muted">{{ whyText(o, 'contact_phone', why('contact_phone')) }}</small></div>
                   <component :is="k === 'whatsapp' ? 'div' : 'label'" v-for="k in IM.filter(k => win!.contact_fields.includes(k))" :key="k" class="field" :class="{ chg: changed('contact_' + k) }">
                     <span>{{ fieldName('contact_' + k) }}<i v-if="changed('contact_' + k)">{{ t('oe.was', { s: valueText('x', was[k]) }) }}</i></span>
-                    <PhoneInput v-if="k === 'whatsapp'" ref="waBox" v-model="f.whatsapp" class="oe-phone" use="whatsapp" :country="phoneCountry" :first="shop?.branch.country_code"
+                    <PhoneInput v-if="k === 'whatsapp'" ref="waBox" v-model="f.whatsapp" class="oe-phone" use="whatsapp" :country="phoneCountry" :first="homeCountry"
                       :label="fieldName('contact_whatsapp')" :disabled="!open('contact_whatsapp')" testid="oe-whatsapp" @result="r => waRes = r" />
                     <input v-else v-model="f[k]" maxlength="100" :disabled="!open('contact_' + k)" :data-testid="'oe-' + k" /></component>
                   <div class="small muted" data-testid="oe-account">{{ t('oe.account', { s: [o.customer_phone || contactName(o), memberNo ? t('oe.member', { n: memberNo }) : ''].filter(Boolean).join(' · ') }) }}</div>

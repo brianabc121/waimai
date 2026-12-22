@@ -164,7 +164,13 @@ const takers = computed(() => {
     .map(p => ({ p, busy: shiftsAt(p.who, s.day).length > 0, off: !!leaveAt(p.who, s.day), fits: !s.post || p.posts.some(x => postKey(x) === s.post) }))
     .sort((a, b) => Number(b.fits) - Number(a.fits) || Number(a.busy) - Number(b.busy))
 })
-function openGive(s: RotaShift) { giving.value = s; giveTo.value = s.from_who ?? '' }
+// opens on whoever the shift came from, unless they cannot take it (on leave, a shift already that day): then on
+// nobody, so 给他 is not offered for a person the server will refuse (review R11 F03-17)
+function openGive(s: RotaShift) {
+  giving.value = s
+  const from = takers.value.find(x => x.p.who === s.from_who)
+  giveTo.value = from && !from.off && !from.busy ? from.p.who : ''
+}
 
 // ---- the week's buttons ----
 async function weekAct(action: 'copy' | 'template' | 'save_template') {

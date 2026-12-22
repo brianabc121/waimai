@@ -57,6 +57,22 @@ export function latest() {
   return { next(): () => boolean { const n = ++seq; return () => n === seq } }
 }
 
+// openTurns is latest for a page where the person opens things and the page
+// also reads the open one again by itself: the person's open (or close)
+// drops every answer still on its way, their own earlier ones and the
+// page's; a quiet read drops only earlier quiet reads, never the person's
+// open. With one latest() for both, a quiet read that started after the
+// person opened something else threw that open away (review R11 F03-9).
+export function openTurns() {
+  let opens = 0
+  const person = latest(), quiet = latest()
+  return {
+    open(): () => boolean { opens++; return person.next() },
+    close(): void { opens++; person.next() },
+    refresh(): () => boolean { const at = opens, mine = quiet.next(); return () => mine() && at === opens },
+  }
+}
+
 // parts runs several reads on their own: one that fails does not hold back
 // what the others brought. The caller shows what arrived and reports what
 // did not (docs/CODE_REVIEW_FIX_PLAN.md M12).

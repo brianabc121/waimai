@@ -167,8 +167,10 @@ const cur = computed(() => media.value.length ? media.value[mi.value % media.val
 function nextMedia() { if (media.value.length) mi.value = (mi.value + 1) % media.value.length }
 // a live update brings the same picture as a new object: the timer goes on,
 // it starts again only when the picture or the number of them changes
-// (review 5b80f72 F02-18)
-watch(() => [cur.value?.id, cur.value?.kind, media.value.length], () => {
+// (review 5b80f72 F02-18). Watched as one string: a getter that returns a
+// new array is "changed" every time the view is replaced, which started the
+// 8 seconds again at every live update (review R11 F02-6)
+watch(() => `${cur.value?.id}|${cur.value?.kind}|${media.value.length}`, () => {
   const m = cur.value
   window.clearTimeout(mediaTimer)
   if (m && m.kind !== 'video' && media.value.length > 1) mediaTimer = window.setTimeout(nextMedia, 8000)

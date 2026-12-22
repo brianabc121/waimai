@@ -7,6 +7,7 @@ import { computed, onScopeDispose, watch } from 'vue'
 import { t } from '../i18n'
 import { tones } from '../tones'
 import { failNow, minutesSince, overdue } from '../deliveryFail'
+import { newlyLate } from '../failAlarm'
 import type { Order } from '../types'
 
 const props = defineProps<{ orders: Order[]; now: number; sound: boolean }>()
@@ -21,8 +22,7 @@ const chime = () => { if (props.sound) tones([[880, 0, 0.3, 0.25], [660, 0.3, 0.
 const rung = new Set<number>()
 let last = 0
 watch(late, list => {
-  const fresh = list.filter(o => !rung.has(o.id))
-  list.forEach(o => rung.add(o.id))
+  const fresh = newlyLate(rung, list.map(o => o.id))
   if (!list.length) { last = 0; return }
   if (fresh.length || Date.now() - last >= AGAIN) { last = Date.now(); chime() }
 }, { immediate: true })

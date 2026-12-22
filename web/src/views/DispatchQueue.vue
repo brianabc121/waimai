@@ -34,7 +34,9 @@ const initial = (name: string) => [...(name.trim().split(/\s+/).pop() ?? '')][0]
 function roadStatus(r: QueuedRider) {
   const count = Math.max(r.carrying, p.deliveryCounts.get(r.id) ?? 0)
   // a breakdown not cleared: out of the queue till fixed or back (docs/RIDER_SWAP_DESIGN.md §4.5)
-  if (r.state === 'trouble') return [t('jj.q.trouble'), count ? t('dsp.queue.delivering', { n: count }) : ''].filter(Boolean).join(' · ')
+  // told to another store they ride for: that store sees to it (review 21f1e0c B34+B35-10)
+  if (r.state === 'trouble') return [r.elsewhere ? t('jj.q.trouble_at', { store: r.elsewhere }) : t('jj.q.trouble'),
+    count ? t('dsp.queue.delivering', { n: count }) : ''].filter(Boolean).join(' · ')
   if (count) return t('dsp.queue.delivering', { n: count })
   if (r.state === 'elsewhere') return t('dsp.r.elsewhere', { store: r.elsewhere ?? '' })
   return t('dsp.queue.returning')
@@ -113,6 +115,8 @@ async function save() {
   try {
     await api('PUT', `/merchant/branches/${p.branchId}/dispatch/rider-queue`, {
       before: before.value, order: order.value, reason: reason.value.trim(),
+      // only the riders moved by hand are marked 调过; the rest take the numbers left (review 21f1e0c B34+B35-9)
+      moved: [...touched.value].filter(id => order.value.indexOf(id) !== before.value.indexOf(id)),
     })
     emit('saved')
   } catch (e) {
@@ -149,7 +153,9 @@ async function save() {
         <div class="dq-line" :class="{ lifted: liftedKey === r.id }">
           <b class="dq-rank">{{ rank }}</b>
           <div class="dq-who">
-            <button type="button" class="dq-pick" :disabled="!editable || saving" @click="emit('pick', r)">{{ r.display_name }}</button>
+            <!-- picking a rider closes the dialog: not while an order moved by hand is unsaved (review 21f1e0c F14-15) -->
+            <button type="button" class="dq-pick" :disabled="!editable || saving || dirty" :title="dirty ? t('dsp.queue.save_first') : undefined"
+              @click="emit('pick', r)">{{ r.display_name }}</button>
             <span v-if="rank === 1" class="dq-tag next" data-testid="dp-queue-first">{{ t('dsp.queue.first') }}</span>
             <span v-if="was" class="dq-tag was" data-testid="dp-queue-was">{{ t('dsp.queue.was', { n: was }) }}</span>
             <span v-else-if="r.queue_adjustment" class="dq-tag changed" data-testid="dp-queue-adjusted"
@@ -169,7 +175,8 @@ async function save() {
           <li v-for="r in group.riders" :key="r.id" class="dq-status-row" :data-rider="r.username" :data-state="r.state">
             <span class="dq-avatar" aria-hidden="true">{{ initial(r.display_name) }}</span>
             <div class="dq-status-who">
-              <button v-if="group.kind === 'road' && r.state !== 'off' && editable" type="button" class="dq-pick" :disabled="saving" @click="emit('pick', r)">{{ r.display_name }}</button>
+              <button v-if="group.kind === 'road' && r.state !== 'off' && editable" type="button" class="dq-pick" :disabled="saving || dirty"
+                :title="dirty ? t('dsp.queue.save_first') : undefined" @click="emit('pick', r)">{{ r.display_name }}</button>
               <b v-else>{{ r.display_name }}</b>
               <small v-if="group.kind === 'road' && r.back_at" class="dq-meta">{{ t('dsp.r.back_at', { time: hm(r.back_at, timezone) }) }}</small>
             </div>
@@ -190,6 +197,8 @@ async function save() {
       <div v-if="stale || error" class="dq-error" role="alert">
         <span>{{ stale ? t('dsp.queue.stale') : error }}</span>
         <button v-if="stale" type="button" class="btn small" :disabled="saving" @click="reload">{{ t('dsp.queue.reload') }}</button>
+        <!-- reading the newest order failed: said, not hidden behind "the order changed" (F14-15) -->
+        <span v-if="stale && error" class="dq-reload-error" data-testid="dp-queue-reload-error">{{ error }}</span>
       </div>
       <footer v-if="dirty && !stale" class="dq-foot">
         <button type="button" class="btn small" :disabled="saving" data-testid="dp-queue-undo" @click="undo">{{ t('dsp.queue.undo') }}</button>
