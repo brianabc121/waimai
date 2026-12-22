@@ -14,6 +14,9 @@
 // use it without a code up to ₱100 an order; the delivery desk sees it and
 // the order takes ₱100 with no code; then the customer shows a pay code and
 // the desk types it in to pay the next order; the page lists the use.
+// Review 21f1e0c (F02-3, F02-5): with a discount chosen at a table the
+// balance button says the discounted amount, exactly that is taken, the
+// discount stays and nothing is left to take.
 // Usage: BASE_URL=http://localhost:8080 node e2e/balance_first.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -358,6 +361,64 @@ await cust.reload()
 await cust.waitForSelector(tid('credit-auto-use'))
 await expectText(cust.locator(tid('credit-auto-use')).first(), new RegExp(autoPaid.public_no + '.*−₱100'), 'the use listed')
 step(`the customer's pay code paid order ${byCode.public_no}; their page lists the ₱100 taken without a code`)
+
+// ---- review 21f1e0c F02-3, F02-5: with a discount chosen (saved at checkout only) the
+// button says what the balance pays and that is what is taken; the discount stays ----
+const free3 = (await api(pad, 'GET', '/merchant/branches/1/tables')).tables.filter(x => x.active && !x.session)
+expect(free3.length, 'needs a free table; reseed the database')
+const t3 = free3[0]
+const opened3 = await api(pad, 'POST', `/merchant/tables/${t3.id}/open`, { guests: 2, tags: [] })
+const round3 = await api(pad, 'POST', `/merchant/table-sessions/${opened3.session_id}/batches`, { items: [{ item_id: 4, qty: 2 }] })   // seed: 卤肉饭
+for (const it of round3.order.items) if (it.needs_prep) await api(kitchen, 'POST', `/kitchen/items/${it.id}/ready`, {})
+const whole = round3.order.totals.total
+await owner.goto(BASE + '/merchant/order/dine')
+await owner.waitForSelector(tid('dine-desk'))
+await owner.click(tid(`dd-table-${t3.name}`))
+await owner.click(tid('dd-bill'))
+await owner.waitForSelector(tid('dd-pay-panel'))
+await owner.click(tid('dd-adj'))
+await owner.waitForSelector(tid('adj-sheet'))
+await owner.locator(tid('adj-pct')).nth(1).click() // 9 折
+if (await owner.locator(tid('adj-reason')).count()) await owner.locator(tid('adj-reason')).first().click()
+await owner.waitForSelector(tid('adj-apply') + ':not([disabled])')
+await owner.click(tid('adj-apply'))
+await owner.waitForSelector(tid('adj-sheet'), { state: 'detached' })
+const minor = async (loc) => Math.round(Number((await loc.innerText()).replace(/^.*₱/s, '').replace(/[^\d.]/g, '')) * 100)
+const cut = await minor(owner.locator(tid('dd-due')))
+expect(cut > 0 && cut < whole, `9 折 of ₱${whole / 100} to take: ₱${cut / 100}`)
+await owner.click(tid('dd-balance-look'))
+await owner.fill(tid('dd-balance-phone'), local9)
+await owner.click(tid('dd-balance-lookup'))
+await owner.waitForSelector(tid('dd-balance-pay-looked'))
+expect(await minor(owner.locator(tid('dd-balance-pay-looked'))) === cut, 'the button says the discounted amount')
+await owner.click(tid('dd-balance-pay-looked'))
+await owner.waitForSelector(tid('dd-balance-how'))
+await owner.click(tid('dd-balance-paycode'))
+await owner.waitForSelector(tid('credit-spend'))
+expect(await minor(owner.locator(tid('credit-spend-amount'))) === cut, 'the dialog says the same amount')
+await cust.goto(BASE + '/me/store-credit/1')
+await cust.click(tid('credit-paycode-show'))
+await cust.waitForSelector(tid('credit-paycode-digits'))
+await owner.fill(tid('credit-spend-paycode'), (await cust.locator(tid('credit-paycode-digits')).innerText()).replace(/\D/g, ''))
+await shot(owner, 'bf09-table-discount-balance')
+await owner.click(tid('credit-spend-ok'))
+await owner.waitForSelector(tid('credit-spend'), { state: 'detached' })
+// exactly that was taken, the discount is still chosen, nothing is left to take
+await owner.waitForSelector(tid('dd-credit'))
+expect(await minor(owner.locator(tid('dd-credit'))) === cut, 'the bill says what the balance paid')
+await owner.waitForSelector(tid('dd-due'))
+await expectText(owner.locator(tid('dd-due')), /₱0(\.00)?\s*$/, 'nothing left to take with the discount kept')
+expect((await owner.locator(tid('dd-adj')).getAttribute('class')).includes('set'), 'the discount is still chosen')
+expect(!(await owner.locator(tid('dd-balance-pay-looked')).count()), 'no button to pay from the balance again')
+const mid = (await api(owner, 'GET', `/merchant/table-sessions/${opened3.session_id}`)).order
+expect(mid.credit_paid === cut && mid.totals.total === whole, `the balance paid ₱${mid.credit_paid / 100} of a bill saved as ₱${mid.totals.total / 100}`)
+await owner.click(tid('dd-close'))
+await owner.waitForSelector(tid('dd-closed'))
+const closed3 = (await api(owner, 'GET', `/merchant/table-sessions/${opened3.session_id}`)).order
+expect(closed3.totals.total === cut && closed3.credit_paid === cut && closed3.payment_status === 'paid',
+  `closed at ₱${closed3.totals.total / 100}, ₱${closed3.credit_paid / 100} from the balance`)
+await owner.click(tid('dd-done'))
+step(`table ${t3.name}: 9 折 chosen, the balance paid the ₱${cut / 100} the button said, the discount stayed and the table closed with nothing more to take`)
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()
