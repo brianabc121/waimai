@@ -407,7 +407,7 @@ brian 2026-12-22 回“给我全部落实”：Q1–Q14 全按推荐。第 14 �
 
 做了：
 
-- 迁移 `00334_read_receipt_deal`：`deal_threads.other_marked_at`、`other_marked_by`（商家招聘的“标为未读”，全店一个）。骑手会话、闲置招聘原来就有 `*_read_id`，不用加列。
+- 迁移 `00335_read_receipt_deal`：`deal_threads.other_marked_at`、`other_marked_by`（商家招聘的“标为未读”，全店一个）。骑手会话、闲置招聘原来就有 `*_read_id`，不用加列。
 - 后端：`read_receipt.go` 加两种会话（`rider`、`deal`）和各自两边，读到哪、记 `im_reads`、发消息顺带读都走第一批上那一套。骑手 `RiderChatRead`（可带 `to`）、`RiderReceipt`；闲置和招聘 `ReadDeal`（可带 `to`）、`DealReceipt`、商家招聘 `MarkStoreDeal`、`ReadAllStoreDeals`；顾客收件箱“全部标为已读”也走这两个。
 - 接口：`…/read` 加可选 `{"to"}`，回 `{read_id, unread}`（骑手会话两边、闲置、我的求职、商家招聘、个人招聘）；`GET …/messages/:mid/receipt`（顾客骑手会话、骑手、闲置、我的求职、商家招聘、个人招聘六处）；商家招聘 `PUT /merchant/branches/:bid/applications/:id/mark`、`POST /merchant/branches/:bid/applications/read-all`（要“招聘”权限）。
 - 页面：骑手会话（顾客、骑手工作台）、闲置和应聘聊天（`DealChat`，顾客、商家、个人招聘共用）换成“真看到才算读”；骑手工作台、商家招聘的勾后面写“已读 / 未读”；长按自己的消息最上面一行回执，商家招聘长按顾客的消息看“小林 看过 今天 14:05”；商家“招聘 → 应聘”列表右键“标为未读 / 标为已读”、红点（鼠标停上去看谁标的）、“全部标为已读”；平台“骑手会话”每条下面一行“顾客 已读 12-22 14:05”“骑手 已读 12-22 14:05”。
