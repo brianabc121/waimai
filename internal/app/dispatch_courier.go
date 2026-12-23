@@ -207,6 +207,16 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 				detail["failed_rider_id"] = failedRider
 			}
 		}
+		// the customer chose to have their change stored: an outside
+		// courier gives it back in cash, nothing is stored; they are told
+		// (docs/CHANGE_TO_BALANCE_DESIGN.md §14.1 point 9, §14.2)
+		dropped, err := a.tellChangeCourier(ctx, tx, o.ID, cash)
+		if err != nil {
+			return err
+		}
+		if dropped != "" {
+			detail["change_dropped"] = dropped
+		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.handed", detail); err != nil {
 			return err
 		}

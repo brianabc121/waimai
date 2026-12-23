@@ -18,11 +18,33 @@ func (s *Server) payChannelRoutes(admin *gin.RouterGroup) {
 	// the cash tables of the countries (docs/CASH_CHANGE_DESIGN.md §5.1)
 	admin.GET("/cash-rules", s.adminCashRules)
 	admin.PUT("/cash-rules/:country", s.adminSaveCashRule)
+	admin.GET("/cash-rules/:country/change-riders", s.adminChangeRiders)
 }
 
 func (s *Server) adminCashRules(c *gin.Context) {
 	rs, err := s.App.CashRules(c)
 	reply(c, gin.H{"rules": rs}, err)
+}
+
+// adminChangeRiders lists the riders who gave change into balances in the
+// country over the last days (30 unless said), those who did so at the door
+// most first (docs/CHANGE_TO_BALANCE_DESIGN.md §4.5, Q6).
+func (s *Server) adminChangeRiders(c *gin.Context) {
+	days := 30
+	if v := c.Query("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			fail(c, app.ErrValidation("days is a number"))
+			return
+		}
+		days = n
+	}
+	out, err := s.App.ChangeRiders(c, c.Param("country"), days)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": out, "days": days})
 }
 
 func (s *Server) adminSaveCashRule(c *gin.Context) {

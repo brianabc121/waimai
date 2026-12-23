@@ -110,6 +110,25 @@ extend({
     'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. Your balance is now {balance}: it pays your next order first, and the store pays it back in cash whenever you ask. It can only be spent at this store. Not right? Contact the store.'],
   'msg.store_change_in.body_chain': ['订单 {no}：骑手记的是你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}。现在余额 {balance}，下次下单会自动先用，也可以随时到店退现金。{chain} 全部 {stores} 家门店都能用。不对的话请联系店铺。',
     'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. Your balance is now {balance}: it pays your next order first, and a store pays it back in cash whenever you ask. Good at all {stores} {chain} stores. Not right? Contact the store.'],
+  // stored at the door on the customer's yes there, more than they chose when ordering (§4.4): said so, with the rider's name
+  'msg.store_change_in.body_door': ['订单 {no}：骑手记的是你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}。骑手 {rider} 在门口改成了存余额（你当面同意的）；不是你同意的，请打开订单点“不是我同意的”。现在余额 {balance}，下次下单会自动先用，也可以随时到店退现金。只能在本店使用。',
+    'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. The rider {rider} changed it to your balance at the door (you said yes there); if you did not, open the order and tap "I did not agree". Your balance is now {balance}: it pays your next order first, and the store pays it back in cash whenever you ask. It can only be spent at this store.'],
+  'msg.store_change_in.body_door_chain': ['订单 {no}：骑手记的是你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}。骑手 {rider} 在门口改成了存余额（你当面同意的）；不是你同意的，请打开订单点“不是我同意的”。现在余额 {balance}，下次下单会自动先用，也可以随时到店退现金。{chain} 全部 {stores} 家门店都能用。',
+    'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. The rider {rider} changed it to your balance at the door (you said yes there); if you did not, open the order and tap "I did not agree". Your balance is now {balance}: it pays your next order first, and a store pays it back in cash whenever you ask. Good at all {stores} {chain} stores.'],
+  // the store wrote down for the customer that the change is stored (an order the store entered, or changed for them)
+  'msg.store_change_asked': ['{store} 替你记下了：这单的找零存进余额', '{store} wrote down: the change of this order goes into your balance'],
+  'msg.store_change_asked.body': ['订单 {no}：店员记的是你用 {tender} 付，应付 {due}，找回现金 {back}，存进你在本店的余额 {amount}。不是你要的？在订单里改，或者当面和骑手说。',
+    'Order {no}: the staff wrote down that you pay with {tender} for {due} due, {back} back in cash and {amount} into your balance at the store. Not what you asked for? Change it in the order, or tell the rider at the door.'],
+  // the order leaves with an outside courier, who cannot store change
+  'msg.store_change_courier': ['订单 {no} 的找零这次不存余额，改成找现金', 'The change of order {no} comes back in cash this time'],
+  'msg.store_change_courier.body': ['{store} 把这单交给了外部跑腿配送，跑腿不能替你把找零存进余额：你用 {tender} 付，应付 {due}，跑腿找回现金 {back}。',
+    '{store} sent this order with an outside courier, who cannot put change into your balance: you pay with {tender} for {due} due, and the courier gives {back} back in cash.'],
+  // the store corrected what the rider wrote down, or looked into what the customer said (§4.9, §4.10)
+  'msg.store_change_fixed': ['更正：订单 {no} 的找零存入改为 {amount}', 'Corrected: {amount} of the change of order {no} is in your balance'],
+  'msg.store_change_fixed.body': ['{store} 更正了订单 {no} 门口收的钱：你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}（原来记的是 {was}）。现在余额 {balance}。不对的话请联系店铺。',
+    '{store} corrected what was taken at the door for order {no}: you handed over {given} for {due} due, {back} came back in cash and {amount} is in your balance (it was written down as {was}). Your balance is now {balance}. Not right? Contact the store.'],
+  'msg.store_change_checked': ['{store} 核实了订单 {no} 的找零', '{store} looked into the change of order {no}'],
+  'msg.store_change_checked.body': ['店铺的答复：{note}。还有问题请联系店铺。', 'The store\'s answer: {note}. Contact the store if this is still not right.'],
   'msg.store_change_none': ['这单的找零没有存进 {store} 的余额', 'No change went into your balance at {store}'],
   'msg.store_change_none.body': ['订单 {no}：骑手记的是你给了 {given}，应付 {due}，找回现金 {back}，存进余额 {amount}。不对的话请联系店铺。',
     'Order {no}: the rider wrote down {given} handed over for {due} due, {back} given back in cash, {amount} put into your balance. Not right? Contact the store.'],

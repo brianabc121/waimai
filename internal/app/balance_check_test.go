@@ -1540,6 +1540,15 @@ func TestBalanceChangeCheckCatchesTampering(t *testing.T) {
 	want("W60")
 	tamper(t, `UPDATE orders SET service_type = 'delivery' WHERE id=$1`, o.ID)
 	checked(t, "put back", o.ID)
+	// LQ14: more stored than the way the customer chose, and no yes at the door written down
+	tamper(t, `UPDATE orders SET change_to = 'cash' WHERE id=$1`, o.ID)
+	want("LQ14")
+	tamper(t, `UPDATE orders SET change_to = 'notes' WHERE id=$1`, o.ID)
+	// LQ14: a yes at the door written down for the way the customer chose themselves
+	tamper(t, `UPDATE cash_collections SET change_agreed = true WHERE order_id=$1`, o.ID)
+	want("LQ14")
+	tamper(t, `UPDATE cash_collections SET change_agreed = false WHERE order_id=$1`, o.ID)
+	checked(t, "put back", o.ID)
 	// W62: the store's side is not what was stored for its customers
 	tamper(t, `UPDATE wallet_accounts SET balance = balance + 100 WHERE branch_id=$1 AND kind='store_change'`, z.branchID)
 	wantWallet("W62")
@@ -1556,13 +1565,57 @@ func TestBalanceChangeCheckCatchesTampering(t *testing.T) {
 	refused("a top-up booked against store_change", `SELECT wallet_post_journal('topup', $1, $2, 'PHP', NULL, NULL, NULL, NULL, 'system', 0,
 		NULL, '', NULL, ARRAY[$3, $4]::bigint[], ARRAY[100, -100]::bigint[])`, uniq("zl"), z.branchID, prin, side)
 	// ... while the same between the same accounts is a journal of change (taken back out at once)
-	var jid int64
+	var jid, jid2 int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT o_id FROM wallet_post_journal('change_in', $1, $2, 'PHP', $5, NULL, NULL, NULL, 'system', 0,
 		NULL, '', NULL, ARRAY[$3, $4]::bigint[], ARRAY[100, -100]::bigint[])`, uniq("zl"), z.branchID, prin, side, o.ID).Scan(&jid))
 	// W59: the books now hold 21.00 for an order whose collection says 20.00
 	want("W59")
 	noErr(t, a.DB.QueryRow(ctx, `SELECT o_id FROM wallet_post_journal('change_revoke', $1, $2, 'PHP', $5, NULL, NULL, NULL, 'system', 0,
-		NULL, '', $6, ARRAY[$3, $4]::bigint[], ARRAY[-100, 100]::bigint[])`, uniq("zl"), z.branchID, prin, side, o.ID, jid).Scan(&jid))
+		NULL, '', $6, ARRAY[$3, $4]::bigint[], ARRAY[-100, 100]::bigint[])`, uniq("zl"), z.branchID, prin, side, o.ID, jid).Scan(&jid2))
+	// W61: the books hold 20.00 again, but a second storing and a taking back that no correction names
+	want("W61")
+	wantWallet("W61")
+	// written down as two corrections (1: 21.00 stored and 49.00 back, 2: as it was), they are accounted for
+	_, err = a.DB.Exec(ctx, `INSERT INTO cash_change_fixes (collection_id, order_id, branch_id, seq, reason, note, given_from, given_to,
+			in_from, in_to, cash_from, cash_to, lost_from, lost_to, way_from, way_to, journal_id)
+		SELECT c.id, c.order_id, c.branch_id, v.seq, 'other', 'test', 50000, 50000, v.in_from, v.in_to, v.cash_from, v.cash_to, 0, 0,
+			'notes', 'notes', v.jid
+		FROM cash_collections c, (VALUES (1, 2000, 2100, 5000, 4900, $2::bigint), (2, 2100, 2000, 4900, 5000, $3::bigint))
+			v(seq, in_from, in_to, cash_from, cash_to, jid) WHERE c.order_id=$1`, o.ID, jid, jid2)
+	noErr(t, err)
 	checked(t, "all put back", o.ID)
+	walletClean(t)
+
+	// W61: a correction that says it moved more than its journal did
+	tamper(t, `UPDATE cash_change_fixes SET in_to = in_to + 100, cash_to = cash_to - 100 WHERE order_id=$1 AND seq=1`, o.ID)
+	want("W61")
+	tamper(t, `UPDATE cash_change_fixes SET in_to = in_to - 100, cash_to = cash_to + 100 WHERE order_id=$1 AND seq=1`, o.ID)
+	checked(t, "put back", o.ID)
+	// W61: the last correction is not what the collection says
+	tamper(t, `UPDATE cash_change_fixes SET given_to = given_to + 100, cash_to = cash_to + 100 WHERE order_id=$1 AND seq=2`, o.ID)
+	want("W61")
+	tamper(t, `UPDATE cash_change_fixes SET given_to = given_to - 100, cash_to = cash_to - 100 WHERE order_id=$1 AND seq=2`, o.ID)
+	checked(t, "put back", o.ID)
+	// W61: a correction that does not add up (500.00 handed over is not 430.00 + 21.00 + 50.00)
+	tamper(t, `UPDATE cash_change_fixes SET cash_to = cash_to + 100 WHERE order_id=$1 AND seq=1`, o.ID)
+	want("W61")
+	tamper(t, `UPDATE cash_change_fixes SET cash_to = cash_to - 100 WHERE order_id=$1 AND seq=1`, o.ID)
+	checked(t, "put back", o.ID)
+	// W61: something "not taken back" that no correction left behind
+	_, err = a.DB.Exec(ctx, `UPDATE cash_collections SET change_lost = 100, change_cash = change_cash + 100 WHERE order_id=$1`, o.ID)
+	noErr(t, err)
+	want("W61")
+	_, err = a.DB.Exec(ctx, `UPDATE cash_collections SET change_lost = 0, change_cash = change_cash - 100 WHERE order_id=$1`, o.ID)
+	noErr(t, err)
+	checked(t, "put back", o.ID)
+	// W61: a correction made after the cash was counted
+	tamper(t, `UPDATE cash_collections SET reconciled_at = now() - interval '1 hour' WHERE order_id=$1`, o.ID)
+	want("W61")
+	tamper(t, `UPDATE cash_collections SET reconciled_at = NULL WHERE order_id=$1`, o.ID)
+	checked(t, "put back", o.ID)
+	// the database: no more "not taken back" than is stored; a correction that moved the books names its journal
+	refused("more lost than stored", `UPDATE cash_collections SET change_lost = change_in + 1 WHERE order_id=$1`, o.ID)
+	refused("a correction that moved the books with no journal", `UPDATE cash_change_fixes SET journal_id = NULL WHERE order_id=$1 AND seq=1`, o.ID)
+	refused("an unknown reason", `UPDATE cash_change_fixes SET reason = 'because' WHERE order_id=$1 AND seq=1`, o.ID)
 	walletClean(t)
 }

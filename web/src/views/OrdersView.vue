@@ -51,6 +51,7 @@ import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, 
 import VoidSheet from './VoidSheet.vue'
 import RefundSheet from './RefundSheet.vue'
 import CreditSpend from './CreditSpend.vue'
+import ChangeWaySheet from './ChangeWaySheet.vue'
 import { creditPending } from '../deskCredit'
 import OverpaidSheet from './OverpaidSheet.vue'
 import { methodText } from '../overpaid'
@@ -547,6 +548,19 @@ const canSpendCredit = (o: Order) => (o.order_type === 'staff' || o.order_type =
   (o.credit_paid ?? 0) < o.totals.total &&
   o.acceptance_status !== 'rejected' && o.acceptance_status !== 'cancelled' && o.fulfillment_status !== 'delivered' &&
   can('order.handle', 'table.use', 'order.manual')
+// what the customer pays the rider with and how they want the change, written down for them after the order is
+// placed (docs/CHANGE_TO_BALANCE_DESIGN.md §4.4): a delivery of the store's own still to be paid at the door, until
+// it is given to a rider (the sheet says so when it is too late: the server's word)
+const changeWay = ref(false)
+const changeNote = ref('')
+const canChangeWay = (o: Order) => o.service_type === 'delivery' && o.order_type !== 'platform' && o.payment_status !== 'paid' &&
+  o.acceptance_status !== 'rejected' && o.acceptance_status !== 'cancelled' &&
+  (o.fulfillment_status === 'none' || o.fulfillment_status === 'awaiting_handoff') && can('order.handle', 'order.manual')
+async function changeWaySaved(o: Order) {
+  changeWay.value = false
+  changeNote.value = (o.tender_change?.store ?? 0) > 0 ? t('zl.s.saved_told') : t('zl.s.saved')
+  await refreshNow()
+}
 async function spent(o: Order) {
   spending.value = false
   spentNote.value = t('sc.s.done', { s: money(o.credit_paid ?? 0, o.currency) })
@@ -581,7 +595,7 @@ const closedOrder = (o: Order) => o.acceptance_status === 'cancelled' || o.accep
 const prepaidCost = (o: Order) => closedOrder(o) ? 0 : o.totals.total
 // what was done on one order is not shown on the next one opened (review
 // 5b80f72 F02-6: "paid from the balance" stayed on an unpaid order)
-watch(() => selected.value?.id, () => { overpaidDone.value = ''; overpaying.value = false; spentNote.value = ''; refundDone.value = '' })
+watch(() => selected.value?.id, () => { overpaidDone.value = ''; overpaying.value = false; spentNote.value = ''; refundDone.value = ''; changeNote.value = ''; changeWay.value = false })
 async function overpaidBack(o: Order, amount: number) {
   overpaying.value = false
   overpaidDone.value = t('op.done', { s: money(amount, o.currency) })
@@ -658,7 +672,7 @@ function stepsOf(o: Order): Step[] | null {
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
-  (selected.value && (voiding.value || spending.value || refunding.value || overpaying.value || cardAt.value || cardMoments.value))))
+  (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || cardAt.value || cardMoments.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
 
@@ -1140,7 +1154,14 @@ const guideCard = computed(() => {
                 <div v-if="cashTakeLine(selected)" class="small detail-cash" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
                 <div v-if="riderChangeLine(selected)" class="small detail-cash" data-testid="order-change-way">{{ riderChangeLine(selected) }}</div>
                 <div v-else-if="tenderOf(selected).text" class="small detail-cash" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
-                <div v-if="doneChangeLine(selected)" class="small detail-cash" data-testid="order-change-done">{{ doneChangeLine(selected) }}</div>
+                <div v-if="doneChangeLine(selected)" class="small detail-cash" data-testid="order-change-done">{{ doneChangeLine(selected) }}
+                  <span v-if="selected.tender_change?.agreed" class="tag" data-testid="order-change-agreed">{{ t('zl.r.agreed') }}</span>
+                  <span v-if="selected.tender_change?.fixed" class="tag" data-testid="order-change-fixed">{{ t('zl.f.fixed') }}</span></div>
+                <div v-if="selected.tender_change?.disputed_at" class="small detail-cash" :style="{ color: selected.tender_change.dispute_done ? '' : 'var(--bad)' }" data-testid="order-change-dispute">
+                  {{ selected.tender_change.dispute_done ? t('zl.f.dispute_done') : t('zl.f.dispute_open') }}
+                  <router-link v-if="!selected.tender_change.dispute_done && can('cash')" to="/merchant/cash">{{ t('zl.f.go_cash') }}</router-link></div>
+                <div v-if="changeNote" class="small detail-cash" data-testid="order-change-note">{{ changeNote }}</div>
+                <button v-if="canChangeWay(selected)" type="button" class="btn small credit-spend" data-testid="order-change-edit" @click="changeNote = ''; changeWay = true">{{ t('zl.s.btn') }}</button>
                 <div v-if="creditPending(selected)" class="small credit-pending" data-testid="detail-credit-pending">{{ t('bf.pending', { s: money(selected.credit_wanted ?? 0, selected.currency) }) }}</div>
                 <!-- on the amounts while something is left to pay (docs/BALANCE_FIRST_DESIGN.md §4.6) -->
                 <button v-if="canSpendCredit(selected)" type="button" class="btn small credit-spend" data-testid="credit-spend-btn" @click="spending = true">
@@ -1244,6 +1265,7 @@ const guideCard = computed(() => {
       </div>
       <VoidSheet v-if="voiding && selected" :item="voiding" :branch-id="bid" :currency="selected.currency" @done="voided" @close="voiding = null" />
       <CreditSpend v-if="spending && selected" :order="selected" @done="spent" @close="spending = false" />
+      <ChangeWaySheet v-if="changeWay && selected" :order="selected" @done="changeWaySaved" @close="changeWay = false" />
       <RefundSheet v-if="refunding && selected" :order="selected" :branch-id="bid" @done="refunded" @close="refunding = false" />
       <OverpaidSheet v-if="overpaying && selected" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.overpaid_owed ?? 0" :currency="selected.currency"
         :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />

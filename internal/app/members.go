@@ -448,6 +448,12 @@ type StaffOrderInput struct {
 	// CashTender is what the customer says they will pay the rider with
 	// (docs/CASH_CHANGE_DESIGN.md §5.3, Q13): a delivery paid at the door only.
 	CashTender *int64 `json:"cash_tender"`
+	// ChangeTo is how the customer wants the change of that note, as they
+	// told the staff (cash, credit: into their balance at the store, notes:
+	// the notes back and the rest into the balance; "" is cash): no code is
+	// asked, the money goes to them, and they are told
+	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.4, Q8).
+	ChangeTo string `json:"change_to"`
 	// Credit pays the order from the store balance of the customer whose
 	// texted code it carries, as it is placed (付款时优先用余额 Q3,
 	// docs/BALANCE_FIRST_DESIGN.md §4.6): as much as the balance holds, up to
@@ -624,6 +630,23 @@ func (a *App) StaffQuote(ctx context.Context, branchID int64, in StaffOrderInput
 	q.DeliveryDiscount = q.pr.Result.Totals.DeliveryDiscount
 	if q.Desk, err = deskMoney(ctx, a.DB, branchID, q, in); err != nil {
 		return nil, err
+	}
+	// whether the change of the note the customer pays the rider with may
+	// go into their balance, for the desk's three buttons: the rule as the
+	// rider gets it, without what the customer holds
+	if q.ServiceType == "delivery" && in.Pay == nil {
+		// a number an account can be kept under (changeCustomer)
+		phone := lookupPhone(in.Member.Phone, b.CountryCode)
+		if !strings.HasPrefix(phone, "+") {
+			phone = ""
+		}
+		r, err := quoteChange(ctx, a.DB, branchID, phone)
+		if err != nil {
+			return nil, err
+		}
+		tc := &TenderChange{Rule: r}
+		tc.ForRider()
+		q.Change = tc.Rule
 	}
 	return q, nil
 }
@@ -885,6 +908,9 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			}
 		}
 		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
+			return err
+		}
+		if err := a.staffChangeTo(ctx, tx, orderID, in.ChangeTo); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, b.ID, orderID, actor, "order.placed_by_staff",

@@ -593,6 +593,27 @@ type openOrderView struct {
 	// it, which a table's checkout compares.
 	Version         int `json:"version"`
 	ManifestVersion int `json:"manifest_version"`
+	// CashTender is what the customer said they pay the rider with (a
+	// delivery paid at the door), ChangeTo how they want the change of it:
+	// cash, credit (all of it into their balance at the store) or notes
+	// (the notes back, the rest into the balance). Change, once the cash
+	// was taken at the door: what they handed over and where the change
+	// went (docs/CHANGE_TO_BALANCE_DESIGN.md §9). The change is no money
+	// of the order: amounts does not count it.
+	CashTender *int64                `json:"cash_tender,omitempty"`
+	ChangeTo   string                `json:"change_to,omitempty"`
+	Change     *openTenderChangeView `json:"change,omitempty"`
+}
+
+// openTenderChangeView is the change of a delivery paid at the door as it was
+// given: To is the way it was given there (the customer's own choice is the
+// order's change_to).
+type openTenderChangeView struct {
+	Currency string `json:"currency"`
+	To       string `json:"to"`
+	Given    int64  `json:"given"`
+	Stored   int64  `json:"stored"`
+	CashBack int64  `json:"cash_back"`
 }
 
 // openChangeRequestView is a customer's request to change their order:
@@ -646,6 +667,12 @@ func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 		Version: o.Version, ManifestVersion: o.ManifestVersion}
 	if o.BrandID != 0 {
 		v.Brand = &openBrandRef{ID: sid(o.BrandID), Name: o.BrandName}
+	}
+	if o.ServiceType == "delivery" {
+		v.CashTender, v.ChangeTo = o.CashTender, o.ChangeTo
+	}
+	if tc := o.TenderChange; tc != nil && tc.Done && tc.Given != nil {
+		v.Change = &openTenderChangeView{Currency: cur, To: tc.To, Given: *tc.Given, Stored: tc.Store, CashBack: tc.Back}
 	}
 	if r := o.ChangeRequest; r != nil {
 		v.ChangeRequest = &openChangeRequestView{ID: sid(r.ID), Status: r.Status, Fields: maskChanges(r.Fields, pii),

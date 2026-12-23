@@ -3,10 +3,11 @@
 // country's cash table. A country's table counts once the platform checked it
 // (Q9): until then its stores get quick amounts from the currency and no
 // rounding.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, put } from '../../api'
 import { extend, money, t, whenText } from '../../i18n'
 import { cashKeys, type CashRule } from '../../cash'
+import type { ChangeRider } from '../../types'
 
 extend({
   'ad.cash.hint': ['每个国家一张现金表：店里和骑手收现金时的整钞快捷键、顾客“用多少钱付”的几档、现金凑整（下一批）、建议骑手零钱都从这里取。表里是第一版数据，平台逐国核对后勾“已核对”才生效；没核对的国家快捷键按币种推算、不凑整。',
@@ -43,6 +44,18 @@ extend({
   'ad.cash.zl_state_off': ['未生效', 'Off'],
   'ad.cash.e.CHANGE_NEEDS_STORED': ['找零是存进储值的：请先对这个国家开储值', 'Change is kept as stored value: turn stored value on for the country first'],
   'ad.cash.e.CHANGE_MAX_OVER': ['每单最多存不能超过储值上限 {s}', 'One order keeps no more than a customer may hold: {s}'],
+  'ad.cash.zr': ['把找零存进余额的骑手', 'Riders who kept change as balance'],
+  'ad.cash.zr_hint': ['“门口同意”是顾客下单时没选、骑手在门口说顾客当面同意才存的单：只有骑手和顾客两个人知道，排在前面的骑手值得多看一眼（比如总说“没带零钱”）。顾客点了“不是我同意的”算异议，店铺核款前改过算更正。',
+    '"Agreed at the door" are orders whose customer had not chosen it: the rider says they agreed there, and nobody else heard. Riders at the top deserve a look (one who never "has change", say). Disputed: the customer said they did not agree. Corrected: the store changed it before counting the cash.'],
+  'ad.cash.zr_days': ['近 {n} 天', 'Last {n} days'],
+  'ad.cash.zr_none': ['这段时间没有骑手把找零存进余额', 'No rider kept change as balance in this period'],
+  'ad.cash.zr_rider': ['骑手', 'Rider'],
+  'ad.cash.zr_store': ['店铺', 'Store'],
+  'ad.cash.zr_orders': ['存余额的单', 'Orders'],
+  'ad.cash.zr_stored': ['存入', 'Kept'],
+  'ad.cash.zr_agreed': ['门口同意', 'Agreed at the door'],
+  'ad.cash.zr_disputed': ['顾客异议', 'Disputed'],
+  'ad.cash.zr_fixed': ['店铺更正', 'Corrected'],
   'ad.cash.none': ['这个国家还没有现金表，填好保存就有了', 'No cash table for this country yet: fill it in and save'],
 })
 
@@ -71,6 +84,20 @@ function choose(c: string) {
     verified: !!r?.verified, change: !!r?.change_credit, changeMax: r?.change_max ? String(r.change_max / 100) : '', changeNotes: r?.change_notes ?? true })
 }
 onMounted(() => load().catch(e => { error.value = (e as Error).message }))
+
+// The riders of the country who put change into balances (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11, Q6): those who
+// did so on a yes at the door most first, with what customers disputed and stores corrected.
+const riders = ref<ChangeRider[] | null>(null)
+const riderDays = ref(30)
+async function loadRiders() {
+  const c = cc.value, d = riderDays.value
+  riders.value = null
+  if (!c) return
+  let items: ChangeRider[] = []
+  try { items = (await get<{ items: ChangeRider[] | null }>(`/admin/cash-rules/${c}/change-riders?days=${d}`)).items ?? [] } catch { /* shown as none */ }
+  if (cc.value === c && riderDays.value === d) riders.value = items
+}
+watch([cc, riderDays], loadRiders)
 
 const notes = computed(() => minor(f.notes))
 const changeMax = computed(() => f.changeMax.trim() === '' ? 0 : Math.round(Number(f.changeMax) * 100))
@@ -148,6 +175,27 @@ async function save() {
           <button class="btn primary" :disabled="!ok" data-testid="cash-save">{{ t('ad.cash.save') }}</button>
         </div>
       </form>
+    </div>
+    <div v-if="rule" class="card stack" data-testid="change-riders">
+      <div class="row between" style="flex-wrap:wrap;gap:8px"><b>{{ t('ad.cash.zr') }} · {{ rule.country }}</b>
+        <select v-model.number="riderDays" style="width:auto" data-testid="change-riders-days">
+          <option v-for="n in [7, 30, 90]" :key="n" :value="n">{{ t('ad.cash.zr_days', { n }) }}</option>
+        </select></div>
+      <p class="muted small" style="margin:0">{{ t('ad.cash.zr_hint') }}</p>
+      <div v-if="riders && !riders.length" class="muted small" data-testid="change-riders-none">{{ t('ad.cash.zr_none') }}</div>
+      <div v-else-if="riders" style="overflow-x:auto">
+        <table class="data">
+          <thead><tr><th>{{ t('ad.cash.zr_rider') }}</th><th>{{ t('ad.cash.zr_store') }}</th><th class="num">{{ t('ad.cash.zr_orders') }}</th><th class="num">{{ t('ad.cash.zr_stored') }}</th>
+            <th class="num">{{ t('ad.cash.zr_agreed') }}</th><th class="num">{{ t('ad.cash.zr_disputed') }}</th><th class="num">{{ t('ad.cash.zr_fixed') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="x in riders" :key="x.rider_id + ':' + x.branch_id" data-testid="change-rider-row" :data-rider="x.rider" :data-agreed="x.agreed" :data-disputed="x.disputed" :data-fixed="x.fixed">
+              <td><b>{{ x.rider }}</b></td><td>{{ x.store }}</td><td class="num">{{ x.orders }}</td><td class="num">{{ money(x.stored, x.currency) }}</td>
+              <td class="num"><b v-if="x.agreed">{{ x.agreed }}</b><template v-else>0</template></td>
+              <td class="num" :style="{ color: x.disputed ? 'var(--bad)' : '' }">{{ x.disputed }}</td><td class="num">{{ x.fixed }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>
