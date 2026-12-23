@@ -18,6 +18,8 @@ import CardMessage from '../chat/CardMessage.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
 import InstallBar from './InstallBar.vue'
+import GroupAva from '../groups/GroupAva.vue'
+import '../../ownGroups' // its words (ug.*)
 import { flush, outbox } from '../../im/outbox'
 import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
@@ -38,6 +40,8 @@ import {
 const route = useRoute(), router = useRouter()
 const box = ref<Inbox | null>(null), error = ref(''), ready = ref(false)
 const archived = computed(() => route.query.view === 'archived')
+// the "+" of the bar: a group of one's own, the platform's support
+const plusOpen = ref(false)
 const filter = ref<InboxFilter>('all'), q = ref('')
 
 // ---- the list ----
@@ -302,9 +306,18 @@ function back() { void router.replace('/messages') }
         <button v-if="archived" class="ib-back" :aria-label="t('back')" data-testid="inbox-back" @click="back">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
         <h1>{{ t(archived ? 'ix.archived' : 'ix.title') }}</h1>
+        <!-- "+": a group of one's own, or the platform's support (docs/USER_GROUP_DESIGN.md §5, mockup 01) -->
+        <button v-if="me.profile && !archived" type="button" class="ib-ic ib-plus" :aria-label="t('ug.plus')" :title="t('ug.plus')" :aria-expanded="plusOpen" data-testid="inbox-plus" @click="plusOpen = !plusOpen">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg></button>
         <router-link v-if="me.profile" to="/me/message-settings" class="ib-ic" :aria-label="t('mst.title')" :title="t('mst.title')" data-testid="msg-settings">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
         </router-link>
+      </div>
+      <div v-if="plusOpen" class="ib-plus-mask" @click="plusOpen = false">
+        <div class="ib-plus-menu" role="menu" data-testid="inbox-plus-menu">
+          <router-link to="/groups/new" role="menuitem" data-testid="inbox-new-group"><b>{{ t('ug.new_title') }}</b><small>{{ t('ug.new_sub') }}</small></router-link>
+          <router-link to="/me/support/chat" role="menuitem" data-testid="inbox-plus-support"><b>{{ t('ix.go_support') }}</b></router-link>
+        </div>
       </div>
       <label class="ib-search">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
@@ -371,10 +384,11 @@ function back() { void router.replace('/messages') }
         <a :href="rowLink(r)" class="ib-row" :class="['k-' + r.kind, { pin: r.pinned, muted: r.muted, red: r.red, on: !!openPath && openPath === rowLink(r) }]" :style="{ transform: x(r) ? `translateX(${x(r)}px)` : '' }"
           :data-testid="TID[r.kind]" :data-kind="r.kind" :data-id="convId(r)" :data-slug="r.store?.slug" :data-side="r.deal?.side" :data-pinned="r.pinned" :data-muted="r.muted" :data-archived="r.archived"
           @click="open($event, r)" @contextmenu.prevent="openSheet(r)" @pointerdown="down($event, r)" @pointermove="move" @pointerup="up" @pointercancel="up">
-          <span class="ava" :class="'a-' + r.kind" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
+          <span class="ava" :class="['a-' + r.kind, { 'a-own': r.group?.kind === 'own' }]" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
             <template v-if="r.kind === 'store'"><img v-if="pic(r.face?.logo)" :src="r.face!.logo" alt="" @error="noPic(r.face!.logo)" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'support'">{{ t('sp.ava') }}<i class="sh" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" /></svg></i></template>
             <svg v-else-if="r.kind === 'rider'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18" /></svg>
+            <GroupAva v-else-if="r.kind === 'group' && r.group?.kind === 'own'" :name="r.group.name" :avatar="r.group.avatar" :faces="r.group.faces" :size="48" />
             <template v-else-if="r.kind === 'group'"><img v-if="pic(r.group?.brand.logo)" :src="r.group!.brand.logo" alt="" @error="noPic(r.group!.brand.logo)" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
             <template v-else-if="r.kind === 'deal'"><img v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
@@ -387,7 +401,7 @@ function back() { void router.replace('/messages') }
             <span v-else-if="draftOf(convKey(r))" class="last" data-testid="inbox-draft"><em class="at">{{ t('ix.draft') }}</em> {{ draftOf(convKey(r)) }}</span>
             <span v-else class="last"><span v-if="rowMine(r)" class="tick" :class="rowMine(r)" :aria-label="rowMine(r)">
                 <svg v-if="rowMine(r) === 'read'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5l5 5L17 7M10 16l1.5 1.5L22 7" /></svg>
-                <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5 5L20 7" /></svg></span><em v-if="r.group?.alert" class="at" data-testid="group-row-alert">{{ t('grp.alert.' + r.group.alert) }}</em><em v-else-if="r.group?.new_notice" class="at">{{ t('grp.notice_new') }}</em>{{ rowLast(r) }}</span>
+                <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5 5L20 7" /></svg></span><em v-if="r.group?.alert" class="at" data-testid="group-row-alert">{{ t('grp.alert.' + r.group.alert) }}</em><em v-else-if="r.group?.requests" class="at" data-testid="group-row-requests">{{ t('ug.row_requests', { n: r.group.requests }) }}</em><em v-else-if="r.group?.new_notice" class="at">{{ t('grp.notice_new') }}</em>{{ rowLast(r) }}</span>
             <span v-if="rowTag(r)" class="tg"><em v-if="tagLabel(r)" :class="'t-' + r.kind">{{ tagLabel(r) }}</em><em v-else-if="rowTag(r)!.tone === 'promo'" class="t-promo" data-testid="chat-row-promo">{{ rowTag(r)!.text }}</em><em v-else :class="'t-' + rowTag(r)!.tone">{{ rowTag(r)!.text }}</em><template v-if="tagLabel(r)">{{ rowTag(r)!.text }}</template></span>
           </span>
           <span class="side">
@@ -398,7 +412,7 @@ function back() { void router.replace('/messages') }
               <svg v-if="r.muted" class="ic-mute" :aria-label="t('ix.muted')" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8" /><path d="M10 20a2 2 0 0 0 4 0M3 3l18 18" /></svg>
               <svg v-if="r.pinned" class="ic-pin" :aria-label="t('ix.pinned')" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z" /></svg>
               <!-- a group's messages are counted in grey; what is for the customer is the red mark beside -->
-              <span v-if="r.unread" class="badge" :class="{ grey: !r.red || r.kind === 'group' }" :data-testid="UNREAD_TID[r.kind]">{{ num(r.unread) }}</span>
+              <span v-if="r.unread" class="badge" :class="{ grey: !r.red || (r.kind === 'group' && r.group?.kind !== 'own') }" :data-testid="UNREAD_TID[r.kind]">{{ num(r.unread) }}</span>
               <span v-else-if="r.marked" class="badge mark" data-testid="row-marked"></span>
             </span>
           </span>
@@ -525,6 +539,13 @@ function back() { void router.replace('/messages') }
 .ava.a-store { background: var(--gold); color: var(--red); }
 .ava.a-support { background: radial-gradient(circle at 35% 30%, #b83a2b, #8f251b); color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold); }
 .ava .sh { position: absolute; inset-inline-end: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; background: var(--gold); color: var(--red-deep); display: grid; place-items: center; border: 2px solid var(--paper); font-style: normal; }
+.ava.a-own { background: none; border-radius: 12px; }
+.ib-plus { border: 0; cursor: pointer; }
+.ib-plus-mask { position: fixed; inset: 0; z-index: 40; }
+.ib-plus-menu { position: absolute; top: 50px; inset-inline-end: 12px; min-width: 200px; background: #2f1d16; color: #fff6e3; border-radius: 12px; padding: 6px; display: grid; box-shadow: 0 10px 28px rgba(40, 20, 10, .35); }
+.ib-plus-menu a { display: grid; gap: 1px; padding: 10px 12px; border-radius: 8px; color: inherit; text-decoration: none; font-size: 15px; }
+.ib-plus-menu a:hover { background: rgba(255, 255, 255, .1); }
+.ib-plus-menu b { font-weight: 500; } .ib-plus-menu small { font-size: 12px; opacity: .7; }
 .ava.a-rider { background: #2f7d4f; color: #fff; }
 .ava.a-notices { background: var(--gold-soft); color: var(--red); }
 .ava.a-deal { background: linear-gradient(135deg, #d7c6b0, #9f8a72); }

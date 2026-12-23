@@ -751,8 +751,8 @@ func ownFaces(ctx context.Context, q Querier, ids []int64) (map[int64][]PostFace
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `SELECT x.group_id, x.customer_id FROM (
-			SELECT m.group_id, m.customer_id, row_number() OVER (PARTITION BY m.group_id
+	rows, err := q.Query(ctx, `SELECT x.group_id, x.customer_id, x.nick FROM (
+			SELECT m.group_id, m.customer_id, m.nick, row_number() OVER (PARTITION BY m.group_id
 				ORDER BY (m.role = 'owner') DESC, (m.role = 'admin') DESC, m.joined_at, m.customer_id) n
 			FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id
 			WHERE m.group_id = ANY($1) AND m.left_at IS NULL AND (NOT g.members_hidden OR m.role <> 'member')) x
@@ -760,10 +760,13 @@ func ownFaces(ctx context.Context, q Querier, ids []int64) (map[int64][]PostFace
 	if err != nil {
 		return nil, err
 	}
-	type gm struct{ g, c int64 }
+	type gm struct {
+		g, c int64
+		nick string
+	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (gm, error) {
 		var x gm
-		return x, r.Scan(&x.g, &x.c)
+		return x, r.Scan(&x.g, &x.c, &x.nick)
 	})
 	if err != nil {
 		return nil, err
@@ -777,7 +780,12 @@ func ownFaces(ctx context.Context, q Querier, ids []int64) (map[int64][]PostFace
 		return nil, err
 	}
 	for _, x := range list {
-		out[x.g] = append(out[x.g], faces[x.c])
+		f := faces[x.c]
+		// what they go by in this group, as its member list says
+		if x.nick != "" {
+			f.Name = x.nick
+		}
+		out[x.g] = append(out[x.g], f)
 	}
 	return out, nil
 }
@@ -899,6 +907,9 @@ type OwnGroupInfo struct {
 	InviteByMembers bool      `json:"invite_by_members"`
 	LinkDays        int       `json:"link_days"`
 	LinkMax         int       `json:"link_max"`
+	// SlowSecs is the group's pause between a plain member's messages (the
+	// member's own, none for its owner and admins, is the page's me.slow_secs)
+	SlowSecs int `json:"slow_secs"`
 	// CanInvite: the member has a link of their own; CanHide: the group is
 	// large enough to hide its members
 	CanInvite bool `json:"can_invite"`
@@ -1082,7 +1093,7 @@ func (a *App) ownInfo(ctx context.Context, rules OwnRules, g *chatGroup, m *grou
 		return nil, err
 	}
 	o := &OwnGroupInfo{Role: m.Role, CreatedAt: g.CreatedAt, MaxMembers: most, JoinApproval: g.JoinApproval, MembersHidden: g.MembersHidden,
-		NewSeeDays: g.NewSeeDays, InviteByMembers: g.InviteByMembers, LinkDays: g.LinkDays, LinkMax: g.LinkMax,
+		NewSeeDays: g.NewSeeDays, InviteByMembers: g.InviteByMembers, LinkDays: g.LinkDays, LinkMax: g.LinkMax, SlowSecs: g.SlowSecs,
 		CanInvite: m.in() && g.active() && (m.admin() || g.InviteByMembers), CanHide: g.Members >= rules.HideFrom || g.MembersHidden,
 		NotifyMode: m.NotifyMode, NotifyDefault: ownNotifyMode(rules, g, ""), Nick: m.Nick, MaxAdmins: rules.Admins}
 	if g.allMuted() {
