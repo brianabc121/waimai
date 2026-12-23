@@ -557,6 +557,26 @@ func (m *orderMoney) input(lines []moneyLine, dish []*Promotion, promo *Promotio
 	return in
 }
 
+// storedInput is the order as it is stored, as the engine takes it: its
+// live lines, the promotion and coupons with what they took off, the
+// percentage off at checkout, the round-off or typed amount as the amount it
+// took off, and what the cash was rounded by. Priced, it gives the stored
+// amounts again (R2): the money check replays it, and the platform's fee is
+// worked out on it (FW4).
+func (m *orderMoney) storedInput() moneyIn {
+	var promo *Promotion
+	var off Discount
+	if m.Promo != nil && m.PromoAmount > 0 {
+		promo, off = m.Promo, promoOn(m.Promo.Kind, m.PromoAmount)
+	}
+	in := m.input(nil, m.Dish, promo, off)
+	if m.AdjMode != "" {
+		in.Round = &Adjust{Mode: "round", Amount: m.RoundOff}
+	}
+	in.Cash = m.CashRound
+	return in
+}
+
 // reprice prices the order on lines (nil for its live lines) with its
 // promotion decided by pol. The percentage off at checkout carries over; a
 // round-off or typed amount does not (docs/CHECKOUT_DISCOUNT_DESIGN.md §5.4).

@@ -827,6 +827,7 @@ func (s *Server) Router() *gin.Engine {
 	s.platformRoutes(auth, admin)
 	s.riderChatDeskRoutes(auth, admin)
 	s.billRoutes(auth, admin)
+	s.platformFeeRoutes(auth, admin)
 	s.translationRoutes(auth, admin)
 	s.optionTemplateRoutes(auth, admin)
 	s.serviceRoutes(api, auth)

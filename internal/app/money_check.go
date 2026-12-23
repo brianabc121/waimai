@@ -340,6 +340,13 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	for _, b := range checkOrderChange(ctx, a.DB, orderID) {
 		fail("%s", b)
 	}
+	// FW3–FW7, W64 the platform's fee on the order and its lines in the
+	// merchant's fee book (docs/PLATFORM_FEE_DESIGN.md §9)
+	fees, err := checkOrderFee(ctx, a.DB, orderID)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, fees...)
 	// D12 platform coupons are for the mall: an order on the store's own page
 	// has no platform-funded discount (docs/ORDER_TYPES_DESIGN.md §9.4)
 	if o.otype == "web" && (o.platf != 0 || o.platfRows != 0) {
@@ -693,16 +700,7 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	var promo *Promotion
-	var off Discount
-	if m.Promo != nil && m.PromoAmount > 0 {
-		promo, off = m.Promo, promoOn(m.Promo.Kind, m.PromoAmount)
-	}
-	in := m.input(nil, m.Dish, promo, off)
-	if m.AdjMode != "" {
-		in.Round = &Adjust{Mode: "round", Amount: m.RoundOff}
-	}
-	in.Cash = m.CashRound
+	in := m.storedInput()
 	p, err := priceMoney(in)
 	if err != nil {
 		fail("R1 the order does not price again: %v", err)

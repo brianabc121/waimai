@@ -3,6 +3,8 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,6 +179,12 @@ func TestOrderNoLedgerSearch(t *testing.T) {
 	for _, q := range []string{o.OrderNo, orderno.Format(o.OrderNo), " " + o.OrderNo[:8] + "-" + o.OrderNo[8:] + " ", fmt.Sprint(o.ID)} {
 		for _, branch := range []int64{s.branchID, 0} { // the store's page and the platform's
 			got := rows(branch, q)
+			if branch == 0 {
+				// the platform's page lists the platform's fee of the order too
+				// (docs/PLATFORM_FEE_DESIGN.md §13.1); a store reads its fees
+				// on a page of their own
+				got = slices.DeleteFunc(got, func(r app.LedgerRow) bool { return strings.HasPrefix(r.Kind, "fee_") })
+			}
 			if len(got) != len(whole) {
 				t.Fatalf("by %q at %d: %d rows, want %d", q, branch, len(got), len(whole))
 			}

@@ -267,6 +267,10 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 		if err := a.giftRepurchase(ctx, tx, o.ID); err != nil {
 			return err
 		}
+		// completed: the platform's fee is booked (FW6), last
+		if err := chargeOrderFee(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	}
 	switch o.Fulfillment {
@@ -958,6 +962,10 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 	var riders []int64
 	if riderID != 0 {
 		riders = []int64{riderID}
+	}
+	// completed: the platform's fee is booked (FW6), last
+	if err := chargeOrderFee(ctx, tx, o.ID); err != nil {
+		return err
 	}
 	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 }

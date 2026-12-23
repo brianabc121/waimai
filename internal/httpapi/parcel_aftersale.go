@@ -115,6 +115,11 @@ func (s *Server) parcelReturn(c *gin.Context) {
 	}
 	if slug, phone, ok := s.parcelSignedIn(c); ok {
 		in.Lang = reqLang(c)
+		site, ok := s.site(c)
+		if !ok {
+			return
+		}
+		in.OwnSite = site.OwnSite() // the platform's fee goes by where it is asked for (FW1)
 		out, err := s.App.RequestReturn(c, slug, c.Query("try"), phone, c.GetHeader("Idempotency-Key"), in)
 		reply(c, out.ForCustomer(), err) // its order number, not our running number (docs/ORDER_NO_DESIGN.md §5.2)
 	}

@@ -229,6 +229,14 @@ func Check(in Input, r Result) []string {
 		}
 		pay -= r.Applied[i].Off
 	}
+	// C12 what the platform's fee is worked out on is one amount whichever
+	// end it is taken from (FW3, FW4): the dishes, packaging and service
+	// charge less what the store took off them; or what is paid less the
+	// delivery fee still charged and a tax added on top, with the platform's
+	// part
+	if a, b := FeeBase(t), FeeBasePaid(t); a != b {
+		fail("C12 the platform fee's base is %d from what was sold, %d from what is paid", a, b)
+	}
 	return bad
 }
 

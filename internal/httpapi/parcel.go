@@ -633,6 +633,12 @@ func (s *Server) parcelRequest(c *gin.Context) {
 		// customer, the note read to the staff as one of their own
 		// (review 5b80f72 B31-3)
 		in.StaffNote, in.Source = "", ""
+		// where it is asked for, as the server sees it (the platform's fee, FW1)
+		site, ok := s.site(c)
+		if !ok {
+			return
+		}
+		in.OwnSite = site.OwnSite()
 		out, err := s.App.RequestPacking(c, slug, c.Query("try"), phone, c.GetHeader("Idempotency-Key"), in)
 		reply(c, out.ForCustomer(), err) // its order number, not our running number (docs/ORDER_NO_DESIGN.md §5.2)
 	}

@@ -71,6 +71,10 @@ func TestPhoneSearch(t *testing.T) {
 		"๐๘๑ ๒๓๔ ๕๖๗๘":     "812345678",    // Thai digits, at home in Thailand
 		"+63 917":          "63917",        // part of one with its code
 		"4567":             "4567",         // its end
+		"0031":             "0031",         // its end, which starts with zeros: as typed
+		"0542":             "542",          // one 0 in front may be the 0 dialled at home
+		"007":              "007",          // three digits are enough
+		"00":               "",             // too few
 		"081 234 5678":     "812345678",    // a Thai number at home: not read as one of the Philippines
 		"12":               "",             // too few
 		"Lisa":             "",             // a name

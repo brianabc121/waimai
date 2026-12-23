@@ -15,6 +15,7 @@
 - 次卡和课包（服务第三批）：卖卡、结账用卡、退款退回卡上、退卡、冷静期、国家开关和上限；课程迟取消和缺课扣课包、撤销缺课退回（服务第四批）
 - 平台余额、平台奖励金、平台后台“调整钱包”
 - 集运单（快递集运，docs/PARCEL_DESIGN.md 第 10.4 节）：用余额、储值付运费，发出前取消退回；以后的赔付进余额（第三批）
+- 平台服务费（docs/PLATFORM_FEE_DESIGN.md）：商户的服务费账（`fee_due`、`fee_charged`）、订单完成时记、退款退回、费率表 `fee_rates`、`order_fees`、`order_fee_returns`；文件 `internal/app/platform_fee.go`、`platform_fee_views.go`、`web/src/fees.ts`。同时要走 PRICING_CHECK.md 第 2.3a 节（FW 规则）
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -49,6 +50,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 审查 21f1e0c 第 2 批 | `internal/app/review_r11_b2_test.go`、`balance_limits_internal_test.go` | 第 4 节 B-S71、B-S72 逐分相等（桌台面板按钮上写多少就扣多少、付过的那位顾客由服务器说；借款以后的罚款不再从借款里重复扣）；顾客注销以后 W55 不误报；凭小票结清采购同一个键只记一次；限额默认值按币种（₱2,000.00 约等于 S$47、₫860,000、US$34、¥5,200） |
 | 免找零：找零存进余额 | `internal/app/change_balance_test.go`、`balance_check_test.go`（`TestBalanceSampleChange*`、`TestBalanceChangeCheckCatchesTampering`）、`internal/httpapi/change_balance_test.go` | 第 4 节 ZL-S1–ZL-S7、ZL-S9 逐分相等（全存、找纸币、门口给的不一样、出发后改价、余额先付、存不了、全连锁钱包）；改坏核款记录的存入、给自取单记存入、改坏门店那边、凭证挂不到收过现金的单，能被 LQ13、LQ14、W59、W60、W62 抓到；规则表只让 `change_in` 动顾客储值本金和 `store_change` |
 | 免找零第二批：核款前更正、门口顾客同意、商家替顾客选 | `internal/app/change_fix_test.go`（`TestBalanceSampleZLS8_*`、`TestChangeFixMoreAndWay`、`TestPricingSampleZLS10_StaffOrder`、`…ZLS11_AgreedAtTheDoor`、`TestChangeAgreedForANumberAlone`、`TestChangeWithAnOutsideCourier`）、`balance_check_test.go`（`TestBalanceChangeCheckCatchesTampering` 的 W61 部分）、`internal/httpapi/change_balance_test.go`（`TestChangeBalanceOverHTTPDesk`） | 第 4 节 ZL-S8 逐分相等（收回 500.00；顾客花掉 415.50 以后只收回 154.50、345.50 记骑手名下；连改四次）；没有更正记录的 `change_revoke`、更正记录和凭证金额对不上、最后一条更正和核款记录对不上、核款以后的更正、没有更正却有“收不回”，能被 W61 抓到；没同意就存得比顾客选的多能被 LQ14 抓到 |
+| 平台服务费第一批：计费和记账 | `internal/app/platform_fee_test.go`、`balance_check_test.go`（`TestBalanceSamplePlatformFee`）、`internal/pricing/fee_test.go`、`internal/httpapi/platform_fee_test.go` | 第 4 节 B-S73 逐分相等（两张记、两张退回，每张凭证、每个账户、记完后欠多少）；PRICING_CHECK.md 的 FW-S1–FW-S6、FW-S10–FW-S14；改坏 `order_fees`、凭证挂错订单、账户余额对不上能被 FW3、FW5、FW6、FW7、W63、W64 抓到（`TestPlatformFeeChecksAndBoard`）；数据库拒绝改删服务费明细和凭证、别的凭证记到服务费账户、不平的凭证、别的商户的门店、改账本时区、改删费率（W68）；接口的权限、幂等键和各页的数（`TestPlatformFeeOverHTTP`） |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -99,6 +101,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `store_pack_forfeit` | 门店 × 币种 | ≥ 0 | 课包违约收入：课程迟取消、缺课扣掉的那次课的本金（服务第四批，W25）；撤销缺课时退回 |
 | `store_claim` | 门店 × 币种 | ≤ 0 | 集运理赔赔进顾客退款余额的累计，减去之后改成现金给的（快递集运第三批，W26、W27） |
 | `store_change` | 门店 × 币种，或商户 × 币种 | ≤ 0 | 货到付款的找零存进顾客储值本金时收到的现金（免找零，docs/CHANGE_TO_BALANCE_DESIGN.md 第 4.6 节），减去核款前更正收回的（`change_revoke`，W61）。钱先在骑手手里，核款那天进钱箱（PRICING_CHECK.md LQ16）；不是营业额 |
+| `fee_due` | 商户 × 币种 | 任意 | 商户欠平台的**平台服务费**（docs/PLATFORM_FEE_DESIGN.md 第 4.5 节）：正数 = 欠着，负数 = 预存（第二批有了付款才会出现负数） |
+| `fee_charged` | 商户 × 币种 | ≤ 0 | 记的平台服务费累计，减去退款退回的（W63） |
 | `staff_due` | 员工 × 门店 × 币种 | 任意 | 员工往来（docs/STAFF_REQUEST_DESIGN.md 第 7.5 节）：正 = 店里欠员工（报销还没付），负 = 员工欠店里（借钱没还）。账户带 `staff_user_id`，没有 `customer_id`；不算顾客账户，所以可以是负数（W28） |
 | `store_staff_cash` | 门店 × 币种 | 任意 | 钱箱现金和员工之间：从钱箱付给员工 +，员工交回钱箱 −（W29；对账和交班点钞的“付给员工”“员工交回”，PRICING_CHECK.md 规则 P7） |
 | `store_staff_bank` | 门店 × 币种 | 任意 | 钱箱以外（转账、店主自己掏钱付的）：付给员工 +，员工转账交回 −（W29） |
@@ -125,6 +129,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 **冻结整家门店**（平台后台“余额账本”，门店关了的时候用；迁移 00148 的 `branches.credit_frozen`，2026-12-01 审查 J5）：平台冻结一家门店的余额时，同时给门店打上这个标记。门店的顾客账户全部冻结，余额是 0 的也冻结；标记在的期间新开的顾客账户一开始就是冻结的；储值充值不能开始、柜台等着确认的也不能确认（`CREDIT_FROZEN`）。这只是开关，不加凭证种类、不改记账；解冻时标记和这家店的账户一起解开（样例 B-S15）。
 
 **单独冻结一位顾客**（平台后台顾客页，账号被盗、有纠纷时用，`AdminFreezeCredit`）和整店冻结**分开记**（审查 5b80f72 B04-4，brian 2026-12-14 定“分开记”；迁移 00264 的 `wallet_accounts.frozen_own`）：单独冻结记在 `frozen_own` 上，原因写在 `frozen_note`；`frozen` 还是所有地方读的那一个标记，= 单独冻结 **或** 整店冻结（库约束 `wallet_accounts_frozen_own`：`frozen_own` 的账户一定 `frozen`）。所以：整店解冻只解开没有单独冻结的账户，单独冻结的照旧冻着、原因也不被整店的备注盖掉；整店冻结期间单独解冻，账户还冻着，等门店解冻才能用；这位顾客在这家店的退款余额、储值本金、赠送、次卡本金一起冻、一起解，单独冻结期间新开的那几种账户一开始就是冻结的，也不能开始充值（`CREDIT_FROZEN`）。以前两种冻结是同一个标记，门店一解冻，因为盗号冻结的余额也能花了（样例 B-S49）。次卡本金账户一起冻结：冻结期间不能卖卡（`CREDIT_FROZEN`），卡也不能付款（样例 B-S19）。**整店冻结的原因存在店铺上**（`branches.credit_frozen_note`，迁移 00345；审查 21f1e0c B02+B03+B04-8）：账户上的 `frozen_note` 写的是现在冻着它的那个原因，单独冻结时是单独的原因，单独解冻而门店还冻着时写回门店的原因（原来被清成空的，平台页面上一笔冻着的余额没有原因）；门店解冻时清掉。只是备注，不动任何余额。
+
+**平台服务费账**（平台服务费第一批，docs/PLATFORM_FEE_DESIGN.md 第 4.5、9.2 节）：每个商户每种币种一本，记商户欠平台多少服务费，和顾客的钱没有关系。账户是商户的（`merchant_id`，账本号 `scope_id` = −商户号，和全连锁钱包同一个账本号），所以没有全连锁钱包的商户也会有商户账本；它只有自己的两个账户（第一批 `fee_due`、`fee_charged`，付款、抵扣、减免的三个账户在后面的批次），只有 `fee_` 开头的凭证能动它们，钱包的凭证动不了（规则表），两边各自加起来 = 0（钱包 W48，服务费 W63），互不相干。凭证写订单所在的门店和订单的币种（W47 对服务费凭证只要求是这个商户的门店，见 W47）。**日结的时区**：商户账本以前只有全连锁钱包、用它的时区；现在第一次开服务费账户时把时区写进 `wallet_books`（有全连锁钱包用它的，没有用办理门店的），之后不变（数据库拦改），`wallet_book_tz`、`wallet_close_day`、日终试算都读它。商家后台“余额账本”页是顾客的钱，不列服务费账户；服务费在“财务 → 平台服务费”页。
 
 ### 2.3 凭证（每种业务记哪几行）
 
@@ -170,6 +176,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `change_revoke` | 核款前更正（免找零第二批，`FixChange`，W61）：骑手把顾客给的钱或给法填错了、或者顾客说不是他同意的，店里在核款页改成实际的，**存多了的收回**。固定幂等键 `change_revoke:订单号:第几次更正`，按钮带 `Idempotency-Key`。y = min(多存的, 顾客这时还拿着的储值本金)：顾客已经花掉的收不回，那部分留在 `change_in` 里，核款记录记 `change_lost`，骑手照旧欠店里这笔现金。**存少了的补存**是第二张 `change_in`（键 `change_in:订单号:第几次更正`），照 W60 的规则和上限。每次更正在 `cash_change_fixes` 留一行（更正前后的给的、存的、找的、收不回的、给法，原因，谁改的，挂哪张凭证）；核过款的单不能再更正（钱已经进钱箱，要退给顾客走退储值） | 顾客储值本金 −y，`store_change` +y |
 | `reclass` | 只在迁移 00085 用过：把老账按新科目重分类 | 只动门店自己的账户，顾客余额不变 |
 | `platform_adjust` | 平台后台调整平台余额/奖励金 | 平台余额或奖励金 ±x，`platform_issued` ∓x |
+| `fee_charge` | 订单完成时记这张单的平台服务费（平台服务费第一批，`chargeOrderFee`，PRICING_CHECK.md FW5、FW6；固定幂等键 `fee_charge:订单id`，一张单最多一张）。x = 计费金额 × 下单时存下的费率，四舍五入、封顶；x = 0 不记。凭证的门店是订单的门店，币种是订单的币种，操作人是系统 | `fee_due` +x，`fee_charged` −x |
+| `fee_return` | 订单完成后按商品退款，服务费跟着少了（`refundOrderFee`，FW7；固定幂等键 `fee_return:订单id:退款id`，一次退款最多一张，挂在这次退款上）。x = 退款前的服务费 − 退款后的服务费；x = 0 不记。操作人是办退款的人 | `fee_due` −x，`fee_charged` +x |
 
 每次合并另记一行 `wallet_merges`（搬了多少退款余额、本金、赠送，这家店上次退储值以后送过多少赠送 `bonus_given`、充过多少本金 `topped_up`，两张凭证号），只追加不能改。改回“各店分开”不搬钱：要全连锁钱包里顾客的钱都是 0 才能改（`WALLET_HELD`），所以没有反方向的凭证。
 
@@ -183,6 +191,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 - 集运理赔：赔进余额、还没改成现金的 `store_claim`。线下赔的（现金、转账、其他）不进账本，只记在赔付单上，现金那份从钱箱出（对账 `claims_out`）。
 - 找零存入：货到付款找零存进储值本金的累计 `store_change`（负数；减去更正的）。它的现金跟着骑手交回进钱箱（对账钱箱一节“找零存入”），不进营业额。
 - 员工往来：员工那边 `staff_due`；门店那边钱箱付出收进 `store_staff_cash`、转账 `store_staff_bank`、报销和采购费用 `store_staff_cost`、工资里结的 `store_staff_payroll`、奖金 `store_staff_reward`、罚款 `store_staff_fine`。罚款、奖金只是“谁欠谁”：现金交的罚款、现金发的奖金另走 `staff_receive` / `staff_pay`（付款记录挂这张单 `action_id`，进钱箱，PRICING_CHECK.md P7），工资里扣的、发的走月结单的 `staff_payroll`。
+- 平台服务费：商户现在欠平台多少 `fee_due`（商户账本）；记的减退回的 `fee_charged`。
 - 进货：从供应商进了多少（含杂费、减退回和折让）`store_purchase`，现在欠每个供应商多少 `supplier_due`（后台“库存 → 进货 → 欠供应商”和每个供应商的账本、对账单），付给供应商的钱从钱箱出了多少 `store_supplier_cash`、从别处出了多少 `store_supplier_bank`。一家店一种币种：`store_purchase` + `store_supplier_cash` + `store_supplier_bank` + 各供应商 `supplier_due` = 0。员工采购“一并入库”的入库单不记欠供应商（钱在员工往来）。
 
 ### 2.4 唯一入口
@@ -201,7 +210,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05），店员收货时从钱箱付货款的 W53（出入库填表优化第一批），一张供应商票据只入一次的 W54（供应商票据识别第一批），全连锁钱包的 W47–W49、W51（连锁店第五批上），总部储值方案的 W52（连锁店第五批中①），店间往来的 W50（连锁店第五批中②），扫码买单和一张单一位顾客的 W57、W58（付款时优先用余额第一批，docs/BALANCE_FIRST_DESIGN.md 第 8.1 节），店员用余额要有顾客点头的 W55（第二批验证码，第三批加上付款码和授权）、按授权扣不超过上限的 W56（第三批），货到付款找零存进余额的 W59、W60、W62（免找零第一批，docs/CHANGE_TO_BALANCE_DESIGN.md 第 10.2 节；W61 留给第二批的核款前更正）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05），店员收货时从钱箱付货款的 W53（出入库填表优化第一批），一张供应商票据只入一次的 W54（供应商票据识别第一批），全连锁钱包的 W47–W49、W51（连锁店第五批上），总部储值方案的 W52（连锁店第五批中①），店间往来的 W50（连锁店第五批中②），扫码买单和一张单一位顾客的 W57、W58（付款时优先用余额第一批，docs/BALANCE_FIRST_DESIGN.md 第 8.1 节），店员用余额要有顾客点头的 W55（第二批验证码，第三批加上付款码和授权）、按授权扣不超过上限的 W56（第三批），货到付款找零存进余额的 W59、W60、W62（免找零第一批，docs/CHANGE_TO_BALANCE_DESIGN.md 第 10.2 节；W61 留给第二批的核款前更正）。平台服务费账的 W63、W64、W68（平台服务费第一批，docs/PLATFORM_FEE_DESIGN.md 第 9.2 节；W65–W67、W69 留给付款和欠费停用的两批），W47 跟着补了服务费凭证的门店怎么查。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -252,7 +261,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W44 | 员工往来的币种：按申请付的钱（`staff_money_moves` 挂着申请单的）币种 = 申请单的币种，挂着罚款、奖金的（`action_id`）币种 = 那张罚款、奖金的币种，都不跟着门店现在的币种走；同一家店同一个员工的往来不会在两种币种上都不是 0。门店有没结清的员工往来（任一员工 `staff_due` 不是 0、借钱/报销/采购还在等批或打回、批准了还有没付完的；带钱的罚款、奖金发出了还没生效或撤销（说明期、等复核、等店主确认），或者生效了的现金罚款、奖金还没交完、付完的，第四批下补；草稿不算，草稿发出时按门店当时的币种写）时，改店铺位置换了国家（`SaveLocation`）或平台后台改门店币种（`UpdateBranch`）会换币种的，一律拒（`STAFF_MONEY_OPEN`），先结清再改（2026-12-11 codex 审查 H05，样例 B-S35；罚款和奖金 B-S36） | 全账本（`checkStaffMoney`）+ 运行时拦 |
 | W45 | 关店不留顾客的钱（连锁店第一批下①，docs/CHAIN_DESIGN.md 第 6.4 节）：总部“关店”（`HQCloseStore`）前这家店顾客的余额（`store_credit`、`stored_principal`、`stored_bonus`、`pack_principal`）合计是 0、员工往来结清（`staffMoneyOpen`）、欠供应商（`supplier_due`）**每个账户**都是 0、没有没做完的订单，任一不满足一律拒（`CLOSE_BLOCKED`，列出各项）；平台删门店照旧按顾客余额拦（`CREDIT_OWED`）。供应商往来分开数：欠供应商的（正数账户之和，`supplier`）和供应商那里多付、预付的（负数账户之和，`supplier_over`）各算各的，不互相抵，欠甲 500.00、乙那里多付 500.00 不是“结清了”（审查 5b80f72 B10-13）。平台**删商户**（`DeleteMerchant`）也按这四种账户数顾客的钱，门店账本和全连锁钱包都算（以前只数退款余额，顾客还有储值的商户能被删掉，B12b-1）；平台集运监控页“顾客持有金额”也是这四种、只算门店现在的币种（B15b-11）。样例 B-S51。关店、拒绝关店都不记凭证、不改任何账户（样例 B-S37） | 运行时拦 |
 | W46 | 调店照离职的规矩（连锁店第一批下②，docs/CHAIN_DESIGN.md 第 11.1 节）：总部“加到别的店”勾了“从哪家店移走”（`HQAddToStore` 的 `move_from`）时，从老店拿掉这个人走和门店删人同一段代码（`removeStaffTx`）：这个人和老店的员工往来（`staff_due`）不是 0 一律拒（`STAFF_UNSETTLED`），整笔不生效，新店也不加；结清了才调。往来按门店记，调店不搬账、不记凭证，新店从 0 开始；只加到别的店（不移走）也不记凭证（样例 B-S38） | 运行时拦 + 全账本（`checkStaffMoney`） |
-| W47 | 全连锁钱包的凭证（`merchant_id` 不为空）写的门店（`branch_id`）是这个商户的、币种和凭证一样的门店；明细全部是这个商户这个币种的账户（W1）。门店不是这个商户的、币种不对的，`wallet_post_journal` 直接拒；合并的 `merge_out` 在门店账本、`merge_in` 在商户账本 | 数据库拦 + 全账本（`checkWalletBooks`） |
+| W47 | 全连锁钱包的凭证（`merchant_id` 不为空）写的门店（`branch_id`）是这个商户的、币种和凭证一样的门店；明细全部是这个商户这个币种的账户（W1）。门店不是这个商户的、币种不对的，`wallet_post_journal` 直接拒；合并的 `merge_out` 在门店账本、`merge_in` 在商户账本。**平台服务费的凭证（`fee_` 开头）只要求门店是这个商户的**：服务费跟订单的币种走，门店后来搬了国家、换了币种，旧币种的订单照样记在商户旧币种的服务费账上、写订单所在的门店（PRICING_CHECK.md FW6、样例 FW-S12）；别的凭证照旧两样都查 | 数据库拦 + 全账本（`checkWalletBooks`） |
 | W48 | 每个全连锁钱包（商户 × 币种）全部账户余额相加 = 0，和 W15 一样按账本 `scope_id` 分组查：顾客手里的 = 另一边（`store_topup`、`store_bonus`、`store_refund`、`store_sales`、`store_stored_sales`、`store_cashout`、`store_clawback`、`store_bonus_void`、`store_merge`）的负数 | 全账本 |
 | W49 | 每张动到退款余额或储值的凭证（合并的两种除外）记在写它那一刻门店的余额所在的账本：这个商户这个币种最近一次改模式（`merchant_wallet_moves.after_journal` 小于凭证号的最后一条）是“全连锁通用”就在全连锁钱包，没有改过或是“各店分开”就在门店自己的账本 | 全账本（`checkWalletBooks`） |
 | W50 | 店间往来（连锁店第五批中②）：全连锁钱包里动到顾客本金或退款余额的凭证只有报表认得的那几种（`topup`、`topup_revoke`、`refund`、`revoke`、`spend`、`return`、`stored_spend`、`stored_return`、`stored_refund`、`stored_cashout`、`merge_in`），多出一种报表就漏算；每次退储值扣下的本金（`store_clawback`）分到各店的合计 = 扣下的；全部日子各店的往来加起来 + 顾客现在手里的本金和退款余额 = 0（样例 B-S44） | 全账本（`checkInterstore`，24 小时那次） |
@@ -268,6 +277,9 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W60 | 能存才存（运行时拦 + 逐单查）：记凭证那一刻按规则算（`changeRuleOf`、`ChangeRule.plan`）：国家开了储值和免找零、现金表核对过、门店币种是这个国家的、不在新店期、门店和顾客的账户都没冻结（店铺开关只管新的选择），每单存的 ≤ 每单最多存、存完不超过储值上限，否则整个送达回错、什么都不记（`CHANGE_OFF`、`CHANGE_TOO_BIG`、`STORED_CAP`）。逐单查：只有**外卖、不是外卖平台的、有顾客账号**的单存找零；存的（去掉更正时收不回的 `change_lost`）≤ 核款记录上记下的那一刻的每单上限（`change_cap`）；门口的给法是找现金的存 0、全存的找 0（PRICING_CHECK.md LQ14）；存得比顾客下单时选的多，只能是顾客在门口同意过（`change_agreed`）或店里更正过（第二批） |
 | W61 | 核款前更正对得上（免找零第二批，docs/CHANGE_TO_BALANCE_DESIGN.md 第 4.10 节；`checkOrderFixes` 逐单、`checkChangeBooks` 全账本，数据库约束也拦）：每条更正记录（`cash_change_fixes`）存的变了就挂一张凭证、没变就不挂；凭证是这张单的，存多了收回是 `change_revoke`、存少了补存是 `change_in`，金额 = 更正后存的 − 更正前存的；每条都满足 **给的 + 收不回的 = 门口要收 + 存的 + 找的**；一张单的更正一条接一条（后一条的“更正前”= 前一条的“更正后”），最后一条 = 核款记录现在的给的、存的、找的、给法；更正都在核款之前；核款记录上有“收不回”（`change_lost`）的一定更正过，收不回的 ≤ 存的；每张 `change_revoke`、每张不是送达那一刻记的 `change_in`（键不是 `change_in:订单号`）都挂在一条更正记录上 |
 | W62 | 每个账本（门店、全连锁钱包）每种币种：`store_change` 的余额 = −（`change_in`、`change_revoke` 凭证记给顾客储值本金的合计）。W15、W48 照旧加起来 = 0；店间往来（W50）把这两种凭证和充值一样算“收进”（办理门店是送单的门店） |
+| W63 | **平台服务费账加起来 = 0，并且和订单对得上**（平台服务费第一批）：每个商户每种币种，`fee_due` + `fee_charged` = 0（后面的批次加上收到的、抵掉的、减免的三个账户以后是五个相加 = 0）；第一批还没有付款，所以 `fee_due` 的余额 = 这个商户这种币种所有订单现在的服务费之和（`order_fees.fee`）。W65–W67、W69（付款、抵扣、减免、停用状态）在第二、三批 | 全账本（`checkFeeBooks`） |
+| W64 | **每张单的服务费和凭证一一对上**：订单记了服务费且不是 0（`order_fees.charged` > 0）⇔ 恰好一张 `fee_charge`，金额 = `charged`；每次退回恰好一张 `fee_return`，挂在那次退款上（`order_fee_returns` 有同一个退款的一行），金额之和 = `returned`；现在的服务费 `fee` = `charged` − `returned`（数据库约束）；没完成、没记服务费的订单没有服务费凭证；服务费凭证都挂在有 `order_fees` 的订单上 | 逐单（`checkOrderFee`，每个 `checked`）+ 全账本（`checkFeeBooks`）+ 数据库约束 |
+| W68 | **平台服务费账只追加**：凭证和明细不能改、不能删（和钱包一样的触发器、哈希链 W18）；`fee_charge`、`fee_return` 只能动 `fee_due`、`fee_charged`，别的凭证动不了这两个账户（规则表）；`order_fees` 的金额自己要对得上（`fee = charged − returned`，没记的各项是 0，没有费率的不能有金额）；费率表 `fee_rates` 只追加（只许在开始前标取消）；账本的时区 `wallet_books` 写下就不能改。记错了只能加新凭证更正 | 数据库拦（`TestBalanceSamplePlatformFee`） |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -1417,6 +1429,23 @@ ZL-S4 找纸币那张（430.00 给 500.00，找 50.00、存 20.00）：
 - 顾客选的是找现金、门口却存了 20.00，没有“门口同意”的记号：LQ14；记了“同意”可给法并不比顾客选的存得多：LQ14
 - 更正记录写的金额比它的凭证多、最后一条更正和核款记录对不上、更正记录自己加不起来、核款记录有“收不回”却没有更正、更正记在核款之后：都是 W61
 - 数据库约束直接拒绝：收不回的多于存的、存的变了却不挂凭证的更正记录、不认识的更正原因
+
+### B-S73 平台服务费账：两张记、两张退回（`TestBalanceSamplePlatformFee`，凭证 `fee_charge`、`fee_return`，规则 W47、W63、W64、W68；PRICING_CHECK.md FW5–FW8、样例 FW-S1、FW-S2、FW-S6）
+
+样例门店“马卡蒂小馆”（包装费 10.00、配送费 49.00，没有税）：饭 120.00 + 面 130.00 × 2 = 380.00，应付 439.00，计费金额 390.00。默认费率商城单 5%、店铺链接单 0.5%。
+
+| 步骤 | 凭证 | `fee_due` | `fee_charged` | 相加 | 记完后欠 |
+|---|---|---|---|---|---|
+| 商城单送达：390.00 × 5% | `fee_charge` | +19.50 | −19.50 | 0 | **19.50** |
+| 店铺链接单送达：390.00 × 0.5% | `fee_charge` | +1.95 | −1.95 | 0 | **21.45** |
+| 商城单退饭 120.00：270.00 × 5% = 13.50，退回 19.50 − 13.50 | `fee_return` | −6.00 | +6.00 | 0 | **15.45** |
+| 商城单剩下的全退：服务费 0，再退回 | `fee_return` | −13.50 | +13.50 | 0 | **1.95** |
+
+- 最后 `fee_due` = **+1.95**，`fee_charged` = **−1.95**，相加 0（W63）；商城单现在的服务费 0 = 19.50 − 6.00 − 13.50，店铺链接单 1.95，两张单之和 1.95 = 欠的（W63、W64）
+- 幂等键：`fee_charge:订单id`、`fee_return:订单id:退款id`；四张凭证都写这家门店、记在商户账本（`merchant_id`，账本号 −商户号）、币种 PHP；两张 `fee_return` 各挂自己的那次退款
+- 账本的时区 = 门店的时区（这个商户没有全连锁钱包，第一次开服务费账户时写下）
+- 顾客的钱、门店的钱包账户一分没动：两张订单的应付还是 439.00，退款照旧按 PRICING_CHECK.md 的规则退给顾客
+- 数据库直接拒绝（W68）：改、删服务费的明细，删凭证，不记凭证直接改 `fee_due` 的余额；拿充值凭证（`topup`）往服务费账户记；两行加起来不是 0 的 `fee_charge`；写别的商户的门店；改账本的时区；把 `order_fees.fee` 改得和 `charged − returned` 对不上；改、删已有的费率
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

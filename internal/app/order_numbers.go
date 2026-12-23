@@ -213,11 +213,16 @@ func moveDaySeq(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) error 
 	return takeDaySeq(ctx, tx, orderID)
 }
 
-// stampOrder writes the type, the business day and, for dine-in, who opened it.
+// stampOrder writes the type, the business day and, for dine-in, who opened
+// it; and with the type, where the platform's fee takes the order to have
+// been placed and the rate that counts for it (FW1, FW2). Every new order
+// goes through here.
 func stampOrder(ctx context.Context, tx pgx.Tx, orderID int64, no orderNo, dineSource string) error {
-	_, err := tx.Exec(ctx, `UPDATE orders SET order_type=$2, biz_date=$3::date, dine_source=$4 WHERE id=$1`,
-		orderID, no.Type, no.BizDate, dineSource)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE orders SET order_type=$2, biz_date=$3::date, dine_source=$4 WHERE id=$1`,
+		orderID, no.Type, no.BizDate, dineSource); err != nil {
+		return err
+	}
+	return snapOrderFee(ctx, tx, orderID, "")
 }
 
 var storeCodeRe = regexp.MustCompile(`^[A-Z0-9]{2,8}$`)

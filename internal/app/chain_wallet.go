@@ -533,12 +533,10 @@ func curBook(w, branch string) string {
 const journalBook = `(CASE WHEN j.merchant_id IS NOT NULL THEN -j.merchant_id ELSE COALESCE(j.branch_id, 0) END)`
 
 // scopeTZ is the time zone a book's days close in: a store's, UTC for the
-// platform's, a merchant's shared wallet's (its first currency's).
-func scopeTZ(scope string) string {
-	return `(CASE WHEN ` + scope + ` = 0 THEN 'UTC' WHEN ` + scope + ` < 0 THEN (SELECT mw.timezone FROM merchant_wallets mw
-		WHERE mw.merchant_id = -` + scope + ` ORDER BY mw.created_at, mw.currency LIMIT 1)
-		ELSE (SELECT sb.timezone FROM branches sb WHERE sb.id = ` + scope + `) END)`
-}
+// platform's, a merchant's as written down with its first platform fee
+// (wallet_books), else its shared wallet's (its first currency's). The
+// database's wallet_close_day reads the same function.
+func scopeTZ(scope string) string { return `wallet_book_tz(` + scope + `)` }
 
 // bookKindsSQL lists bookKinds for SQL.
 func bookKindsSQL() string {
@@ -552,7 +550,8 @@ func bookKindsSQL() string {
 
 // checkWalletBooks checks which book each journal written after sinceJ is
 // in: a journal of a merchant's shared wallet is done at one of the
-// merchant's stores of its currency (W47), and a journal that moves a
+// merchant's stores of its currency (W47; a platform fee's journal follows
+// its order's money and is only asked whose store it is, FW6), and a journal that moves a
 // refund balance or stored value is in the book its store's balances were
 // kept in when it was written (W49): the merchant's after the wallets were
 // put together, the store's own before and after they went apart.
@@ -561,7 +560,7 @@ func checkWalletBooks(ctx context.Context, q Querier, sinceJ int64) ([]string, e
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	if err := rowsEach(ctx, q, `SELECT j.id, j.merchant_id, COALESCE(j.branch_id, 0), j.currency FROM wallet_journals j
 		WHERE j.id > $1 AND j.merchant_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.id = j.branch_id
-			AND b.merchant_id = j.merchant_id AND b.currency = j.currency)`, []any{sinceJ}, func(r pgx.Rows) error {
+			AND b.merchant_id = j.merchant_id AND (b.currency = j.currency OR starts_with(j.kind, 'fee_')))`, []any{sinceJ}, func(r pgx.Rows) error {
 		var id, m, b int64
 		var cur string
 		if err := r.Scan(&id, &m, &b, &cur); err != nil {

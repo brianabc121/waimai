@@ -3,7 +3,9 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -998,7 +1000,10 @@ func TestBalanceSampleParcelTransferRefused(t *testing.T) {
 // store's id, or minus a merchant's for its shared wallet.
 func bookAccounts(t *testing.T, scope int64) map[string]int64 {
 	t.Helper()
-	return kv(t, `SELECT kind, sum(balance)::bigint FROM wallet_accounts WHERE scope_id=$1 AND customer_id IS NULL GROUP BY kind`, scope)
+	// the wallet: a merchant's platform fees are a book of their own beside
+	// it (fee_due, fee_charged), with samples of their own (B-S73)
+	return kv(t, `SELECT kind, sum(balance)::bigint FROM wallet_accounts WHERE scope_id=$1 AND customer_id IS NULL
+		AND NOT starts_with(kind, 'fee_') GROUP BY kind`, scope)
 }
 
 // B-S39 (W47–W49): one wallet for the chain; Makati tops up, BGC spends,
@@ -1617,5 +1622,108 @@ func TestBalanceChangeCheckCatchesTampering(t *testing.T) {
 	refused("more lost than stored", `UPDATE cash_collections SET change_lost = change_in + 1 WHERE order_id=$1`, o.ID)
 	refused("a correction that moved the books with no journal", `UPDATE cash_change_fixes SET journal_id = NULL WHERE order_id=$1 AND seq=1`, o.ID)
 	refused("an unknown reason", `UPDATE cash_change_fixes SET reason = 'because' WHERE order_id=$1 AND seq=1`, o.ID)
+	walletClean(t)
+}
+
+// B-S73 (docs/BALANCE_CHECK.md §4; docs/PLATFORM_FEE_DESIGN.md §9.2): a
+// merchant's platform fee book. A mall order of 390.00 sold is delivered
+// (5%: 19.50), one of the same on the store's own page (0.5%: 1.95); the mall
+// order is then refunded in two goes (6.00 and 13.50 back).
+//
+//	journal      fee_due   fee_charged   owes after
+//	fee_charge   +19.50    −19.50        19.50
+//	fee_charge   +1.95     −1.95         21.45
+//	fee_return   −6.00     +6.00         15.45
+//	fee_return   −13.50    +13.50        1.95
+//
+// Every journal adds up to 0, so the two accounts do (W63): 1.95 − 1.95.
+func TestBalanceSamplePlatformFee(t *testing.T) {
+	s := newFeeStore(t)
+	ctx, a := context.Background(), testApp
+	mall := s.deliver(t, s.order(t, false, s.basket()))
+	own := s.deliver(t, s.order(t, true, s.basket()))
+	var rice, noodle int64
+	for _, it := range mall.Items {
+		if it.ItemID == s.rice {
+			rice = it.ID
+		} else {
+			noodle = it.ID
+		}
+	}
+	q1, _, err := a.Refund(ctx, mall.ID, app.RefundInput{Lines: refundLines(rice, 1), ReasonKind: "customer", Method: "现金", Reason: "x"}, s.staff)
+	noErr(t, err)
+	q2, _, err := a.Refund(ctx, mall.ID, app.RefundInput{Lines: refundLines(noodle, 2), ReasonKind: "customer", Method: "现金", Reason: "x"}, s.staff)
+	noErr(t, err)
+	checked(t, "B-S73 the mall order", mall.ID)
+	checked(t, "B-S73 the own page's order", own.ID)
+
+	type line struct {
+		Kind, Key                    string
+		Due, Charged, DueAfter, Left int64
+		Branch, Order                int64
+		Scope                        int64
+		Others                       int
+	}
+	want := []line{
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", mall.ID), 1950, -1950, 1950, -1950, s.branchID, mall.ID, -s.merchantID, 0},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", own.ID), 195, -195, 2145, -2145, s.branchID, own.ID, -s.merchantID, 0},
+		{"fee_return", fmt.Sprintf("fee_return:%d:%d", mall.ID, q1.RefundID), -600, 600, 1545, -1545, s.branchID, mall.ID, -s.merchantID, 0},
+		{"fee_return", fmt.Sprintf("fee_return:%d:%d", mall.ID, q2.RefundID), -1350, 1350, 195, -195, s.branchID, mall.ID, -s.merchantID, 0},
+	}
+	var got []line
+	rows, err := a.DB.Query(ctx, `SELECT j.kind, j.idem_key, COALESCE(sum(p.amount) FILTER (WHERE w.kind = 'fee_due'), 0),
+			COALESCE(sum(p.amount) FILTER (WHERE w.kind = 'fee_charged'), 0), COALESCE(max(p.balance_after) FILTER (WHERE w.kind = 'fee_due'), 0),
+			COALESCE(max(p.balance_after) FILTER (WHERE w.kind = 'fee_charged'), 0), j.branch_id, j.order_id, min(w.scope_id),
+			count(*) FILTER (WHERE w.kind NOT IN ('fee_due', 'fee_charged'))
+		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+		WHERE j.merchant_id = $1 AND j.kind IN ('fee_charge', 'fee_return') GROUP BY j.id ORDER BY j.id`, s.merchantID)
+	noErr(t, err)
+	for rows.Next() {
+		var l line
+		noErr(t, rows.Scan(&l.Kind, &l.Key, &l.Due, &l.Charged, &l.DueAfter, &l.Left, &l.Branch, &l.Order, &l.Scope, &l.Others))
+		got = append(got, l)
+	}
+	rows.Close()
+	noErr(t, rows.Err())
+	if !slices.Equal(got, want) {
+		t.Fatalf("B-S73 the book:\n got %+v\nwant %+v", got, want)
+	}
+	// W63: what the merchant owes is what was charged less what went back
+	s.owes(t, "B-S73", 195)
+	// the book closes its days in the store's time zone, written down with its first account
+	var tz, storeTZ string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT wallet_book_tz(-$1::bigint), (SELECT timezone FROM branches WHERE id=$2)`, s.merchantID, s.branchID).
+		Scan(&tz, &storeTZ))
+	if tz != storeTZ || tz == "" {
+		t.Fatalf("the fee book's days close in %q, the store's are %q", tz, storeTZ)
+	}
+
+	// the database (W68): a fee line is never rewritten or removed, a fee
+	// account takes only fee journals, and a book keeps its time zone
+	refused := func(what, sql string, args ...any) {
+		t.Helper()
+		if _, err := a.DB.Exec(ctx, sql, args...); err == nil {
+			t.Fatalf("the database took %s", what)
+		}
+	}
+	var due, charged int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT (SELECT id FROM wallet_accounts WHERE merchant_id=$1 AND kind='fee_due'),
+		(SELECT id FROM wallet_accounts WHERE merchant_id=$1 AND kind='fee_charged')`, s.merchantID).Scan(&due, &charged))
+	refused("a fee line rewritten", `UPDATE wallet_postings SET amount = amount - 100 WHERE account_id=$1`, due)
+	refused("a fee line removed", `DELETE FROM wallet_postings WHERE account_id=$1`, due)
+	refused("a fee journal removed", `DELETE FROM wallet_journals WHERE merchant_id=$1 AND kind='fee_charge'`, s.merchantID)
+	refused("what is owed changed without a line", `UPDATE wallet_accounts SET balance = 0 WHERE id=$1`, due)
+	refused("a top-up booked on the fee accounts", `SELECT wallet_post_journal('topup', $1, $2, 'PHP', NULL, NULL, NULL, NULL, 'system', 0,
+		NULL, '', NULL, ARRAY[$3, $4]::bigint[], ARRAY[100, -100]::bigint[])`, uniq("fw"), s.branchID, due, charged)
+	refused("a fee journal that does not add up", `SELECT wallet_post_journal('fee_charge', $1, $2, 'PHP', $5, NULL, NULL, NULL, 'system', 0,
+		NULL, '', NULL, ARRAY[$3, $4]::bigint[], ARRAY[100, -90]::bigint[])`, uniq("fw"), s.branchID, due, charged, own.ID)
+	other := newFeeStore(t)
+	refused("a fee journal written at another merchant's store", `SELECT wallet_post_journal('fee_charge', $1, $2, 'PHP', NULL, NULL, NULL,
+		NULL, 'system', 0, NULL, '', NULL, ARRAY[$3, $4]::bigint[], ARRAY[100, -100]::bigint[])`, uniq("fw"), other.branchID, due, charged)
+	refused("the book's time zone moved", `UPDATE wallet_books SET timezone = 'UTC' WHERE scope_id = -$1::bigint`, s.merchantID)
+	refused("an order's fee that does not add up", `UPDATE order_fees SET fee = fee + 1 WHERE order_id=$1`, own.ID)
+	refused("a rate rewritten", `UPDATE fee_rates SET rate_bp = 1 WHERE scope = 'default' AND source = 'mall'`)
+	refused("a rate removed", `DELETE FROM fee_rates WHERE scope = 'default' AND source = 'mall'`)
+	s.owes(t, "B-S73 after everything refused", 195)
 	walletClean(t)
 }

@@ -937,6 +937,7 @@ export interface BillOrder {
   at?: string; kind?: 'goods' | 'service' | 'parcel' // at: when it counts (a service order: the time booked for)
   food: number; delivery_fee: number; promotion: number; dish_promotion?: number; store_free: number; store_threshold: number; store_delivery: number
   platform_free: number; delivery_platform?: number; paid: number; takings: number; discounts: BillDiscount[]
+  platform_fee?: number // what the order owes the platform now (docs/PLATFORM_FEE_DESIGN.md §4.6)
 }
 export interface BillList { timezone: string; from: string; to: string; currency: string; orders: BillOrder[]; sum: BillOrder; count: number; shown: number }
 export interface Settlement {

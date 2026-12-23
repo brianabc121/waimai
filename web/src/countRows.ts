@@ -105,3 +105,25 @@ export function inTime<T>(p: Promise<T>, ms: number): Promise<T | typeof LATE> {
     p.then(v => { clearTimeout(timer); resolve(v) }, e => { clearTimeout(timer); reject(e) })
   })
 }
+
+// inTurn: what is asked for a key waits for what was asked for it before,
+// whether that worked or not; other keys go beside it. A row's writes go
+// through it: the grid writes at each key typed, and three writes of one row
+// on their way at once reached the server in any order. An older number came
+// last, the answer to a newer write was read after it and put the older
+// number back in the box, and the count was handed in with it (4 kg 30 g for
+// 4 kg 300 g). With nothing before it, fn begins at once, as it did.
+export function inTurn(): <T>(key: string, fn: () => Promise<T>) => Promise<T> {
+  const last = new Map<string, Promise<unknown>>()
+  return <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = last.get(key)
+    const run = (async () => {
+      if (prev) await prev.then(() => undefined, () => undefined)
+      return fn()
+    })()
+    last.set(key, run)
+    const done = () => { if (last.get(key) === run) last.delete(key) }
+    run.then(done, done)
+    return run
+  }
+}
