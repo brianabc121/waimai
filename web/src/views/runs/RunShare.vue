@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Sharing a group order (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ14): its
 // poster, drawn here (runPoster.ts), saved to print for a lobby or sent
-// through the phone's own share sheet, and its link to copy.
+// through the phone's own share sheet, its link to copy, and its card for the
+// brand's fan groups (SJ10, SJ13: sent from the groups' perks page).
 import { computed, onMounted, ref } from 'vue'
 import { money, t } from '../../i18n'
 import { runLink, runTitle, runWhen, type GroupRun } from '../../groupRuns'
@@ -63,6 +64,8 @@ async function copy() {
           <button type="button" class="btn primary" :disabled="!img" data-testid="gr-share-save" @click="save">{{ t('gr.sh.save') }}</button>
           <button v-if="canShare" type="button" class="btn" data-testid="gr-share-share" @click="share">{{ t('gr.sh.share') }}</button>
           <button type="button" class="btn" data-testid="gr-share-copy" @click="copy">{{ t('gr.sh.copy') }}</button>
+          <router-link v-if="run.status === 'open'" class="btn" :to="{ path: '/merchant/groups/perks', query: { tab: 'run', run: String(run.id), brand: String(run.brand_id) } }"
+            data-testid="gr-share-groups">{{ t('gr.sh.groups') }}</router-link>
         </div>
         <div class="rsh-link" dir="ltr" data-testid="gr-share-link">{{ link }}</div>
         <div v-if="note" class="rsh-note" role="status" data-testid="gr-share-note">{{ note }}</div>

@@ -2,18 +2,21 @@
 // The fields of a perk (docs/CUSTOMER_GROUP_DESIGN.md §10.2–10.4, mockup
 // 08): a group coupon like the store page's coupons, a rush that opens some
 // minutes after it is sent, a poll of 2 to 6 answers (words, or the brand's
-// products), a pre-order relay of 1 to 6 goods (§10.5). The perks page sends
-// it now; the calendar sends it later (a relay only now).
-import { ref } from 'vue'
-import { t } from '../../i18n'
-import { GIFT_KINDS, type PerkKind } from '../../groups'
+// products), or one of the brand's 商家拼单 still taking orders
+// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ10). The perks page sends it now; the
+// calendar sends it later (a group order only now).
+import { computed, ref, watch } from 'vue'
+import { money, t } from '../../i18n'
+import { GIFT_KINDS, type PerkKind, type PerkRun } from '../../groups'
+import { listRuns, runTitle, runWhen, type GroupRun } from '../../groupRuns'
 import type { CardRef, CardView } from '../../cards'
 import CardPicker from '../chat/CardPicker.vue'
 import type { PerkDraft } from './perkDraft'
 import './perkWords'
 
 // tz: the store's time zone; the times here are on its clock (review 5b80f72 F10b-13)
-const props = defineProps<{ kind: PerkKind; bid: number; brand: number; maxPolls?: number; tz?: string }>()
+// wantRun: the group order to pick to start with (a run's share sheet sent here)
+const props = defineProps<{ kind: PerkKind; bid: number; brand: number; maxPolls?: number; tz?: string; wantRun?: number }>()
 const f = defineModel<PerkDraft>({ required: true })
 
 const STARTS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
@@ -24,22 +27,35 @@ function opensAt() {
   try { return at.toLocaleString(undefined, { ...o, timeZone: props.tz || undefined }) } catch { return at.toLocaleString(undefined, o) }
 }
 
-// a product as an answer, or the relay's goods (picking is then -2)
+// a product as an answer
 const picking = ref(-1)
 function picked(refs: CardRef[], _note: string, views: CardView[]) {
   const i = picking.value
   picking.value = -1
-  if (i === -2) {
-    for (const r of refs.filter(x => x.k === 'item')) {
-      const v = views.find(x => x.k === 'item' && x.id === r.id)
-      if (f.value.goods.length < 6 && !f.value.goods.some(g => g.item_id === r.id)) f.value.goods.push({ item_id: r.id, text: v?.name ?? '#' + r.id, pic: v?.pic, price: v?.price })
-    }
-    return
-  }
   const r = refs.find(x => x.k === 'item'), v = views.find(x => x.k === 'item')
   if (i < 0 || !r || !f.value.options[i]) return
   f.value.options[i] = { text: v?.name ?? f.value.options[i].text, item_id: r.id }
 }
+// ---- a 商家拼单: one of the brand's still taking orders (wanted: ?run= of the page that sent here) ----
+const runs = ref<GroupRun[] | null>(null)
+const openRuns = computed(() => (runs.value ?? []).filter(r => r.status === 'open' && r.brand_id === props.brand && Date.parse(r.closes_at) > Date.now()))
+// what its card shows: the pictures and what is left come with the sent card
+const asCard = (r: GroupRun): PerkRun => ({ id: r.id, code: r.code, mode: r.mode, place_name: r.place_name, serve_at: r.serve_at, closes_at: r.closes_at, fee: r.fee,
+  min_order: r.min_order, currency: r.currency, timezone: r.timezone, orders: r.orders, max_orders: r.max_orders ?? undefined,
+  need_orders: r.need_orders ?? undefined, pay: r.pay, status: r.status, note: r.note, pic: r.logo, goods: r.items.map(i => i.name) })
+function pickRun(r: GroupRun) { f.value.run = asCard(r) }
+async function loadRuns() {
+  if (props.kind !== 'run' || runs.value) return
+  try { runs.value = await listRuns(props.bid) } catch { runs.value = [] }
+  const want = props.wantRun ? openRuns.value.find(r => r.id === props.wantRun) : null
+  if (want) pickRun(want)
+}
+watch(() => props.kind, () => void loadRuns(), { immediate: true })
+// another brand: its own group orders
+watch(() => props.brand, () => { if (f.value.run && !openRuns.value.some(r => r.id === f.value.run?.id)) f.value.run = null })
+const runLine = (r: GroupRun) => `${t('gr.closes', { t: runWhen(r.closes_at, r.timezone) })} · ${t('grpd.run.orders', { n: r.orders })}`
+    + (r.mode === 'drop' ? ` · ${t('gr.fee_each', { s: money(r.fee, r.currency) })}` : '')
+
 function addOption() { if (f.value.options.length < 6) f.value.options.push({ text: '' }) }
 function dropOption(i: number) { if (f.value.options.length > 2) f.value.options.splice(i, 1) }
 </script>
@@ -76,28 +92,16 @@ function dropOption(i: number) { if (f.value.options.length > 2) f.value.options
       <div><input v-model="f.name" maxlength="30" data-testid="pkf-name" /></div>
     </template>
 
-    <template v-else-if="kind === 'relay'">
-      <span class="l">{{ t('grpd.rl.title') }}</span>
-      <div><input v-model="f.title" maxlength="40" required :placeholder="t('grpd.rl.title_ph')" data-testid="pkf-title" /></div>
-      <span class="l">{{ t('grpd.rl.goods') }}</span>
-      <div class="pkf-opts">
-        <div v-for="(g, i) in f.goods" :key="g.item_id" class="pkf-opt pkf-good" data-testid="pkf-good">
-          <img v-if="g.pic" :src="g.pic" alt="" /><span>{{ g.text }}</span>
-          <button type="button" class="btn link small" :aria-label="t('close')" @click="f.goods.splice(i, 1)">×</button>
-        </div>
-        <div><button v-if="f.goods.length < 6" type="button" class="btn small" data-testid="pkf-add-good" @click="picking = -2">＋ {{ t('grpd.rl.add_goods') }}</button>
-          <span class="h">{{ t('grpd.rl.goods_h') }}</span></div>
+    <template v-else-if="kind === 'run'">
+      <span class="l">{{ t('grpd.run.pick') }}</span>
+      <div class="pkf-runs" data-testid="pkf-runs">
+        <span v-if="runs && !openRuns.length" class="h" data-testid="pkf-runs-none">{{ t('grpd.run.none') }}</span>
+        <label v-for="r in openRuns" :key="r.id" class="pkf-run" :class="{ on: f.run?.id === r.id }" data-testid="pkf-run" :data-id="r.id">
+          <input type="radio" name="pkf-run" :checked="f.run?.id === r.id" @change="pickRun(r)" />
+          <span><b>{{ runTitle(r) }}</b><small>{{ runLine(r) }}</small></span>
+        </label>
+        <div><router-link class="btn small" to="/merchant/group-runs/new" data-testid="pkf-run-new">＋ {{ t('grpd.run.new') }}</router-link></div>
       </div>
-      <span class="l">{{ t('grpd.rl.service') }}</span>
-      <div class="pkf-kinds">
-        <button v-for="sv in (['delivery', 'pickup'] as const)" :key="sv" type="button" :class="{ on: f.service === sv }" :data-testid="'pkf-service-' + sv" @click="f.service = sv">{{ t('grp.rl.' + sv) }}</button>
-      </div>
-      <span class="l">{{ t(f.service === 'pickup' ? 'grpd.rl.serve_pickup' : 'grpd.rl.serve_delivery') }}</span>
-      <div><input v-model="f.serve" type="datetime-local" required data-testid="pkf-serve" /> <span class="h">{{ t('grpd.rl.serve_h') }}</span></div>
-      <span class="l">{{ t('grpd.rl.ends') }}</span>
-      <div><input v-model="f.ends" type="datetime-local" required data-testid="pkf-ends" /> <span class="h">{{ t('grpd.rl.ends_h') }}</span></div>
-      <span class="l">{{ t('grpd.rl.cap') }}</span>
-      <div><input v-model="f.cap" type="number" min="1" max="999" :placeholder="t('grpd.rl.cap_ph')" data-testid="pkf-cap" /> <span class="h">{{ t('grpd.rl.cap_h') }}</span></div>
     </template>
 
     <template v-else>
@@ -137,6 +141,13 @@ function dropOption(i: number) { if (f.value.options.length > 2) f.value.options
 .pkf-kinds button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
 .pkf-kinds button.on { border-color: var(--brand); color: var(--brand); background: var(--pink, #fde8e4); }
 .pkf-opts { display: grid; gap: 6px; }
+.pkf-runs { display: grid; gap: 6px; }
+.pkf-run { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; max-width: 460px; }
+.pkf-run.on { border-color: var(--brand); background: var(--pink, #fde8e4); }
+.pkf .pkf-run input[type=radio] { width: auto; max-width: none; flex: none; margin: 3px 0 0; }
+.pkf-run > span { display: grid; gap: 2px; min-width: 0; }
+.pkf-run b { overflow-wrap: anywhere; }
+.pkf-run small { color: var(--muted); }
 .pkf-opt { display: flex; gap: 6px; align-items: center; }
 .pkf-opt .on { color: var(--brand); }
 .pkf-good img { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; }

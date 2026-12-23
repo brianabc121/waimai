@@ -92,12 +92,14 @@ export const GIFT_KINDS: CouponKindG[] = ['store_free', 'store_threshold', 'stor
 export interface GiftOffer { kind: CouponKindG; value: number; threshold: number; valid_days: number; currency: string }
 export interface GiftGot { coupon_id: number; kind: CouponKindG; value: number; threshold: number; currency: string; expires_at: string; status: 'unused' | 'used' | 'expired' }
 export interface PollOptionView { text: string; item_id?: number; pic?: string; count?: number; price?: number; currency?: string }
-// RelayLine is one order on a relay's list (§10.5): the first character of the
-// name and the goods; gone when cancelled or all taken back. The store also
-// sees the order itself.
-export interface RelayLine { who: string; goods: string; gone?: boolean; mine?: boolean; order_id?: number; public_no?: string; name?: string; status?: string; qty?: number }
+// PerkRun is a 商家拼单 as its card in a group shows it (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ13)
+export interface PerkRun {
+  id: number; code: string; mode: 'drop' | 'pickup' | 'own'; place_name?: string; serve_at: string; closes_at: string; fee: number; min_order: number
+  currency: string; timezone: string; orders: number; max_orders?: number; need_orders?: number; pay: 'any' | 'first'
+  status: 'open' | 'closed' | 'failed' | 'cancelled' | 'done'; note?: string; pic?: string; goods?: string[]; my_run_no?: number
+}
 // PerkView is a perk as whoever opens it sees it now. state: ok, early (a rush not started), gone (all claimed), ended
-export type PerkKind = 'coupon' | 'rush' | 'poll' | 'relay'
+export type PerkKind = 'coupon' | 'rush' | 'poll' | 'run'
 export interface PerkView {
   id: number; kind: PerkKind; state: 'ok' | 'early' | 'gone' | 'ended'; slug: string
   coupon_kind?: CouponKindG; name?: string; value?: number; threshold?: number; valid_days?: number; currency?: string
@@ -105,8 +107,8 @@ export interface PerkView {
   question?: string; options?: PollOptionView[]; multi?: boolean; ends_at?: string; voted?: number[]; changes_left?: number; voters?: number
   // the store's: how it went
   claims?: number; used?: number; spent?: number; gone_secs?: number; groups?: number[]; sent_at?: string; batch_id?: number; result_sent?: boolean
-  // a relay (§10.5): its title is the question, its goods the options; ends_at is the deadline
-  service?: 'delivery' | 'pickup'; serve_at?: string; cap?: number; taken?: number; lines?: RelayLine[]; more?: number; joined?: boolean
+  // a 商家拼单 (SJ13): the run as it is now
+  run?: PerkRun
 }
 export const groupPerks = (ids: number[]) => get<{ perks: PerkView[] }>(`/customer/group-perks?ids=${ids.join(',')}`)
 export const claimGroupPerk = (id: number) => post<{ id: number }>(`/customer/group-perks/${id}/claim`)
@@ -245,10 +247,9 @@ export interface GroupGift {
 }
 export interface PerkCoupon { name: string; kind: CouponKindG; value: number; threshold: number; valid_days: number; total: number | null; per_customer: number | null }
 export interface PerkPoll { question: string; options: { text: string; item_id?: number }[]; multi: boolean; hours: number }
-// PerkRelay: a pre-order relay (§10.5): 1 to 6 goods without choices, the deadline, the time it is served, how many at most
-export interface PerkRelay { title: string; items: number[]; service: 'delivery' | 'pickup'; ends_at: string; serve_at: string; cap: number | null }
 export interface GroupPerkIn {
-  kind: PerkKind; brand_id: number; group_ids: number[]; coupon?: PerkCoupon; starts_in?: number; poll?: PerkPoll; relay?: PerkRelay; note: string; dry_run?: boolean
+  // run_id: a 商家拼单 of the brand still taking orders (SJ10)
+  kind: PerkKind; brand_id: number; group_ids: number[]; coupon?: PerkCoupon; starts_in?: number; poll?: PerkPoll; run_id?: number; note: string; dry_run?: boolean
 }
 // PerkCheck: why: dissolved, closed, paused, auto_paused, quiet, day_limit, polls
 export interface PerkCheck { group_id: number; name: string; ok: boolean; why?: string; until?: string; left: number }
@@ -276,7 +277,6 @@ export const deskPerks = (bid: number, brand: number) => get<{ perks: PerkView[]
 export const sendGroupPerk = (bid: number, p: GroupPerkIn, key = '') =>
   post<GroupPerkOut>(`${S(bid)}/group-perks`, p, key ? { 'Idempotency-Key': key } : undefined)
 export const endGroupPerk = (bid: number, id: number) => post(`${S(bid)}/group-perks/${id}/end`)
-export const relayOrders = (bid: number, id: number) => get<{ orders: RelayLine[] }>(`${S(bid)}/group-perks/${id}/orders`)
 // the group code under the receipt (§16)
 export interface GroupReceiptCode { code?: string; brand?: string; gift?: GiftOffer }
 export const groupReceipt = (bid: number, brand: number) => get<GroupReceiptCode>(`${S(bid)}/group-receipt?brand=${brand}`)
@@ -555,23 +555,6 @@ extend({
   'grp.pk.end_poll': ['提前截止', 'Close now'],
   'grp.pk.post_result': ['发投票结果', 'Post the results'],
   'grp.pk.gone_msg': ['这条福利已下架', 'This perk was taken down'],
-  // a pre-order relay (§10.5)
-  'grp.rl.tag': ['预订接龙', 'Pre-order relay'],
-  'grp.rl.delivery': ['外卖', 'Delivery'],
-  'grp.rl.pickup': ['自取', 'Pickup'],
-  'grp.rl.serve_delivery': ['{t} 送达', 'Delivered {t}'],
-  'grp.rl.serve_pickup': ['{t} 取餐', 'Pick up {t}'],
-  'grp.rl.taken': ['已接 {n} 份', '{n} taken'],
-  'grp.rl.left': ['还剩 {n} 份', '{n} left'],
-  'grp.rl.full': ['已接满', 'Full'],
-  'grp.rl.more': ['还有 {n} 人接龙', '{n} more joined'],
-  'grp.rl.join': ['选好份数再接龙', 'Choose how many, then join'],
-  'grp.rl.join_n': ['接龙 {n} 份', 'Join with {n}'],
-  'grp.rl.joined': ['我已接龙', 'You joined'],
-  'grp.rl.joined_again': ['你已经接过了，还可以再下一单', 'You joined already; you may order again'],
-  'grp.rl.note': ['接龙就是下一张预约单：地址、付款、用券和平时一样', 'Joining places your own scheduled order: address, payment and coupons as usual'],
-  'grp.rl.less': ['少一份', 'One less'],
-  'grp.rl.more_one': ['多一份', 'One more'],
   // refusals
   'grp.e.RATE_LIMITED': ['操作太频繁，请过一会儿再试', 'Too many requests. Try again in a moment.'],
   'grp.e.REPEATED': ['同样的话今天发太多次了', 'You sent the same words too many times today'],
@@ -594,10 +577,9 @@ extend({
   'grp.e.POLL_ENDED': ['投票已截止', 'The poll has closed'],
   'grp.e.POLL_CHANGED': ['已经改过一次了', 'You already changed your vote once'],
   'grp.e.GROUP_PERK_MEMBERS': ['在群里才能参加', 'Only members of the group can take part'],
-  'grp.e.RELAY_CHOICES': ['要选规格或必选加料的商品不能接龙', 'Goods with choices to make cannot be in a relay'],
-  'grp.e.RELAY_TIME': ['截止时间要在送达时间之前，而且还没到', 'The closing time must be ahead, and before the time it is served'],
   'grp.e.SCHEDULE_INVALID': ['店铺那个时间不接预约单，换一个时间', 'The store takes no scheduled orders for that time. Choose another'],
-  'grp.e.SCHEDULE_RELAY': ['接龙不能定时发', 'A relay cannot be scheduled'],
-  'grp.e.RELAY_FULL': ['接龙已接满', 'The relay is full'],
-  'grp.e.RELAY_ENDED': ['接龙已截止', 'The relay has closed'],
+  'grp.e.SCHEDULE_RUN': ['拼单不能定时发', 'A group order cannot be scheduled'],
+  'grp.e.RUN_PERK_ENDS': ['拼单要在拼单页截单或取消，群里的卡会跟着变', 'Close or call off a group order on its page; its card follows'],
+  'grp.e.RUN_CLOSED': ['这个拼单已经截单了', 'This group order has closed'],
+  'grp.e.RUN_NOT_FOUND': ['找不到这个拼单', 'This group order cannot be found'],
 })

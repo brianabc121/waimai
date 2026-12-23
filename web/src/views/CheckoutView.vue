@@ -13,7 +13,6 @@ import { customerMemory, customerMemoryStale, loadCustomerMemory } from '../cust
 import { memShown } from '../noteMemory'
 import { computed, defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { endRelay, relayOf } from '../relay'
 import { listAddresses, sorted, usable, whoLine, type Address } from '../addresses'
 import { api, ApiError, get, post } from '../api'
 import { latest, stableKey } from '../retry'
@@ -89,9 +88,6 @@ async function loadRun(): Promise<boolean> {
     return true
   } catch { void router.replace(runPath); return false }
 }
-// a relay joined from a group (docs/CUSTOMER_GROUP_DESIGN.md §10.5): its time and service, kept
-const relay = ref(runCode ? null : relayOf(props.slug, Number(route.query.relay) || 0))
-function leaveRelay() { endRelay(props.slug); relay.value = null; scheduled.value = ''; void router.replace({ query: {} }); void requote() }
 
 const quote = ref<Quote | null>(null)
 const error = ref('')
@@ -109,7 +105,6 @@ const mapMode = computed(() => store.value?.branch.zone_mode === 'map')
 const mustSchedule = computed(() => !!store.value && !store.value.branch.open_now && !runCode)
 async function loadStore() {
   store.value = await get<Storefront>(`/stores/${props.slug}?lang=${locale.value}`).catch(() => null)
-  if (relay.value) { scheduled.value = relay.value.serve_at; cart.service = relay.value.service; return }
   if (runCode) { scheduled.value = ''; if (run.value) cart.service = run.value.mode === 'pickup' ? 'pickup' : 'delivery'; return }
   if (scheduled.value && !slots.value.includes(scheduled.value)) scheduled.value = ''
   // Fall back to a service the store actually offers.
@@ -167,7 +162,7 @@ function bookChanged(list: Address[]) {
 // finds the first try instead of making a second order.
 const keys = stableKey(keeper('session'), 'order-key:' + props.slug + mode)
 const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: toAddress.value ? cart.addressId : null, items: gorderId ? [] : quoteItems(), gorder: gorderId,
-  when: scheduled.value || null, coupons: couponIds.value, name: toAddress.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value, relay: relay.value?.id ?? 0,
+  when: scheduled.value || null, coupons: couponIds.value, name: toAddress.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value,
   run: run.value?.id ?? 0, find: runDrop.value ? find.value.trim() : '' })
 // An order request that was never answered may have gone through. Its key
 // is kept until that is known.
@@ -175,7 +170,6 @@ const pendingName = 'order-pending:' + props.slug + mode
 function placed(token: string) {
   clearLines()
   customerMemoryStale()
-  endRelay(props.slug)
   keys.done()
   // the order is placed: storage that is off must not stop the page going to it (F01-6)
   keepDrop(pendingName, 'session')
@@ -257,7 +251,6 @@ async function requote() {
       // a group order: its lines are read from it
       group_cart: gorderId || undefined,
       scheduled_for: scheduled.value || null,
-      relay_id: relay.value?.id || undefined,
       // a store's 拼单: the server puts in its way, time, place and fee
       group_run: run.value?.id || undefined,
       // null lets the server choose the coupons that save most
@@ -337,7 +330,7 @@ const image = (id: number) => items.value.get(id)?.image_url ?? ''
 const eta = computed(() => !toAddress.value || !address.value ? null
   : mapMode.value ? address.value.delivery?.eta_minutes ?? null : store.value?.zones.find(z => z.id === cart.zoneId)?.eta_minutes ?? null)
 const showSlots = ref(false)
-function now() { if (mustSchedule.value || relay.value || runCode) return; scheduled.value = ''; void requote() }
+function now() { if (mustSchedule.value || runCode) return; scheduled.value = ''; void requote() }
 function later(s: string) { scheduled.value = s; showSlots.value = false; void requote() }
 // The button answers even when the order cannot go yet: it leads to what is missing.
 function press() {
@@ -456,7 +449,7 @@ async function submit() {
     </header>
     <div class="section two-cols co-body">
       <div class="stack co-main">
-      <div v-if="bothServices && !relay && !gorderId && !runCode" class="co-seg" role="tablist" data-testid="service-toggle">
+      <div v-if="bothServices && !gorderId && !runCode" class="co-seg" role="tablist" data-testid="service-toggle">
         <button type="button" role="tab" :aria-selected="delivery" :class="{ on: delivery }" data-testid="service-delivery" @click="setService('delivery')">{{ t('co.svc_delivery') }}</button>
         <button type="button" role="tab" :aria-selected="!delivery" :class="{ on: !delivery }" data-testid="service-pickup" @click="setService('pickup')">{{ t('co.svc_pickup') }}</button>
       </div>
@@ -501,15 +494,10 @@ async function submit() {
           <label class="field" style="margin:10px 0 0"><span>{{ t('co.pickup_name') }}</span><input v-model="cart.name" maxlength="80" autocomplete="name" /></label>
         </div>
         <!-- the run's time, which nobody here changes -->
-        <div v-if="run" class="co-relay" data-testid="checkout-run">
+        <div v-if="run" class="co-run" data-testid="checkout-run">
           <b>{{ t('rn.co.head', { title: runMod?.runTitle(run, tz) ?? '' }) }}</b>
           <small>{{ t('rn.closes', { time: whenText(run.closes_at, tz) }) }} · {{ t('rn.co.locked') }}</small>
           <router-link :to="runPath" class="btn link small" data-testid="checkout-run-page">{{ t('rn.co.back') }}</router-link>
-        </div>
-        <div v-else-if="relay" class="co-relay" data-testid="checkout-relay">
-          <b>{{ t('co.relay', { title: relay.title }) }}</b>
-          <small>{{ t(delivery ? 'co.relay_delivery' : 'co.relay_pickup', { t: whenText(relay.serve_at, tz) }) }}</small>
-          <button type="button" class="btn link small" data-testid="checkout-relay-leave" @click="leaveRelay">{{ t('co.relay_leave') }}</button>
         </div>
         <div v-else class="co-whens">
           <button type="button" class="co-when" :class="{ on: !scheduled && !mustSchedule, off: mustSchedule }" :disabled="mustSchedule" data-testid="when-now" @click="now">
@@ -826,9 +814,9 @@ async function submit() {
 .co-bar .go.off { background: #d9cfc3; border-color: #d9cfc3; color: #fff; opacity: 1; }
 
 .co-slots { display: grid; gap: 8px; }
-.co-relay { margin-top: 12px; display: grid; gap: 2px; justify-items: start; border: 1.5px solid var(--red); background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; }
-.co-relay b { color: var(--red); }
-.co-relay small { color: var(--muted); }
+.co-run { margin-top: 12px; display: grid; gap: 2px; justify-items: start; border: 1.5px solid var(--red); background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; }
+.co-run b { color: var(--red); }
+.co-run small { color: var(--muted); }
 .co-runpay { margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; background: var(--gold-soft); color: #6b4a00; font-size: 13px; line-height: 1.5; }
 .co-slots button { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; text-align: start; cursor: pointer; }
 .co-slots button.on { border: 1.5px solid var(--red); background: var(--gold-soft); color: var(--red); font-weight: 600; }

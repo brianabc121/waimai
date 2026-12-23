@@ -60,9 +60,6 @@ type QuoteInput struct {
 	// Try is the store's link to try ordering while it gets ready
 	// (docs/MERCHANT_SIGNUP_DESIGN.md §7.5); nothing else changes with it.
 	Try string `json:"try,omitempty"`
-	// RelayID: the order joins this relay of the brand's groups
-	// (docs/CUSTOMER_GROUP_DESIGN.md §10.5); nothing else changes with it.
-	RelayID int64 `json:"relay_id,omitempty"`
 	// GroupCart: the order is this group order of a group customers made
 	// (docs/USER_GROUP_DESIGN.md §11.2, group_orders.go), placed by the one
 	// who started it. Its lines are the cart's, read again each time it is
@@ -372,12 +369,6 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 	// an order of a run: one each, of its goods, while there are some (SJ20, SJ40); it only says no
 	if run != nil {
 		if err := checkRun(ctx, q, run, phone, 0, lines); err != nil {
-			return nil, err
-		}
-	}
-	// an order joining a relay of the brand's groups (docs/CUSTOMER_GROUP_DESIGN.md §10.5): it only says no
-	if in.RelayID != 0 {
-		if err := checkRelay(ctx, q, b, brand.ID, in.RelayID, in.ServiceType, in.ScheduledFor, phone, 0, lines); err != nil {
 			return nil, err
 		}
 	}

@@ -1,29 +1,25 @@
 // A perk being written on the perks page or the calendar, in the units the
 // form shows (amounts in the major unit), and what the server takes.
 import { toMajor, toMinor } from '../../i18n'
-import type { CouponKindG, GroupPerkIn, PerkKind, PerkView } from '../../groups'
-import { tomorrowAt, wallToIso } from '../../zoneTime'
+import type { CouponKindG, GroupPerkIn, PerkKind, PerkRun, PerkView } from '../../groups'
 
 export interface PerkDraft {
   kind: CouponKindG; value: number; threshold: number; total: number | ''; per: number | ''; days: number; starts_in: number; name: string
   question: string; options: { text: string; item_id?: number }[]; multi: boolean; hours: number; note: string
-  // a relay (§10.5): the goods, delivery or pickup, the deadline and the time it is served (datetime-local on the store's clock), at most how many
-  title: string; goods: { text: string; item_id: number; pic?: string; price?: number }[]; service: 'delivery' | 'pickup'; ends: string; serve: string; cap: number | ''
+  // a 商家拼单 still taking orders (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ10): the one picked, as its card shows it
+  run: PerkRun | null
 }
 
-// the relay's two times are the store's (tz, its time zone), whatever this
-// computer's clock is (review 5b80f72 F10b-13)
-export const newDraft = (tz?: string): PerkDraft => ({
+export const newDraft = (): PerkDraft => ({
   kind: 'store_threshold', value: 30, threshold: 250, total: '', per: '', days: 7, starts_in: 60, name: '',
-  question: '', options: [{ text: '' }, { text: '' }], multi: false, hours: 24, note: '',
-  title: '', goods: [], service: 'delivery', ends: tomorrowAt(10, tz), serve: tomorrowAt(12, tz), cap: '',
+  question: '', options: [{ text: '' }, { text: '' }], multi: false, hours: 24, note: '', run: null,
 })
 
 // perkIn is the draft as the server takes it
-export function perkIn(kind: PerkKind, f: PerkDraft, brand: number, groups: number[], tz?: string): GroupPerkIn {
+export function perkIn(kind: PerkKind, f: PerkDraft, brand: number, groups: number[]): GroupPerkIn {
   const p: GroupPerkIn = { kind, brand_id: brand, group_ids: groups, note: f.note.trim() }
-  if (kind === 'relay') {
-    p.relay = { title: f.title.trim(), items: f.goods.map(g => g.item_id), service: f.service, ends_at: wallToIso(f.ends, tz), serve_at: wallToIso(f.serve, tz), cap: f.cap === '' ? null : Number(f.cap) }
+  if (kind === 'run') {
+    p.run_id = f.run?.id ?? 0
     return p
   }
   if (kind === 'poll') {
@@ -52,12 +48,8 @@ export function fromPerkIn(p: GroupPerkIn): PerkDraft {
 }
 
 // preview is the perk as a member would see it once sent
-export function preview(kind: PerkKind, f: PerkDraft, currency: string, tz?: string): PerkView {
-  if (kind === 'relay') {
-    const cap = f.cap === '' ? undefined : Number(f.cap)
-    return { id: 0, kind, state: 'ok', slug: '', question: f.title || '…', options: f.goods.map(g => ({ text: g.text, item_id: g.item_id, pic: g.pic, price: g.price, currency })),
-      service: f.service, ends_at: wallToIso(f.ends, tz) || undefined, serve_at: wallToIso(f.serve, tz) || undefined, cap, left: cap, taken: 0, lines: [], currency }
-  }
+export function preview(kind: PerkKind, f: PerkDraft, currency: string): PerkView {
+  if (kind === 'run') return { id: 0, kind, state: f.run ? 'ok' : 'ended', slug: '', run: f.run ?? undefined, currency }
   if (kind === 'poll') {
     return { id: 0, kind, state: 'ok', slug: '', question: f.question || '…', options: f.options.map(o => ({ text: o.text || '…' })), multi: f.multi,
       ends_at: new Date(Date.now() + f.hours * 3600_000).toISOString() }

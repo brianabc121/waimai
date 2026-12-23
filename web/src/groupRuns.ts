@@ -167,6 +167,7 @@ extend({
   'gr.sh.title': ['分享拼单', 'Share the group order'],
   'gr.sh.tip': ['保存海报打印贴在大堂，或者复制链接发到 WhatsApp、微信群、Facebook。拿到链接的人登录就能下单，不用进粉丝群。', 'Save the poster to print, or copy the link to WhatsApp, WeChat or Facebook. Anyone with it can order after signing in.'],
   'gr.sh.save': ['保存海报', 'Save poster'], 'gr.sh.share': ['分享', 'Share'], 'gr.sh.copy': ['复制链接', 'Copy link'],
+  'gr.sh.groups': ['发到客户群', 'Send to the groups'],
   'gr.sh.copied': ['已复制链接', 'Link copied'], 'gr.sh.saved': ['海报已保存', 'Poster saved'], 'gr.sh.drawing': ['正在画海报…', 'Drawing the poster…'],
   'gr.sh.failed': ['海报没画出来，可以先复制链接', 'The poster failed; copy the link instead'],
   'gr.sh.text': ['{brand} 拼单：{title}，{closes}', '{brand} group order: {title}, {closes}'],
