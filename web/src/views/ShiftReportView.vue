@@ -24,6 +24,7 @@ import './staff/strings'
 import './request/moneyStrings'
 import '../stockPay'
 import '../riderFloat'
+import '../change'
 import { addDays, addMonths, clock, dayOf, hm, monthEnd, monthStart, weekday } from './staff/time'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -243,6 +244,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
               <table class="data"><tbody>
                 <tr><td>{{ t('wr.counter') }}</td><td class="r">{{ m(picked.takings.cash.counter) }}</td></tr>
                 <tr><td>{{ t('wr.rider') }}</td><td class="r">{{ m(picked.takings.cash.rider_returned) }}</td></tr>
+                <tr v-if="picked.takings.cash.change_in" data-testid="wr-change-in"><td>{{ t('zl.rc.change_in') }}</td><td class="r">{{ m(picked.takings.cash.change_in) }}</td></tr>
                 <tr><td>{{ t('wr.cash_refund') }}</td><td class="r neg">{{ neg(picked.takings.cash.refunded) }}</td></tr>
                 <tr v-if="drawerExtra(picked)"><td>{{ t('wr.stored_cash') }}</td><td class="r">{{ m(drawerExtra(picked)) }}</td></tr>
                 <tr v-if="packCash(picked)"><td>{{ t('pk.rc.cash') }}</td><td class="r">{{ m(packCash(picked)) }}</td></tr>

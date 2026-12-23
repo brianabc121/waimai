@@ -25,7 +25,7 @@ type HQFinRecon struct {
 	// HQDiscounts is the part of Discounts the head office pays for (LS4);
 	// the rest is the store's.
 	HQDiscounts int64 `json:"hq_discounts"`
-	StoredIn    int64 `json:"stored_in"`    // stored value taken in, less top-ups undone
+	StoredIn    int64 `json:"stored_in"`    // stored value taken in, less top-ups undone, with change put into balances
 	StoredSpent int64 `json:"stored_spent"` // stored value spent: principal and bonus
 	Commission  int64 `json:"commission"`   // the delivery platforms' commission
 	Problems    int   `json:"problems"`     // online payments marked wrong
@@ -173,7 +173,7 @@ func (a *App) pickedStores(ctx context.Context, s *HQScope, groupID int64, picke
 // finRecon is a store's reconciliation in short, word for word.
 func finRecon(r *Reconcile) HQFinRecon {
 	x := HQFinRecon{Count: r.Count, Total: r.Total, Refunds: r.Refunds.Total, Net: r.Net, Discounts: r.Discounts.Total, HQDiscounts: r.Discounts.HQ,
-		StoredIn: r.Stored.Paid - r.Stored.Revoked, StoredSpent: r.Stored.SpentPrincipal + r.Stored.SpentBonus, Problems: r.Problems}
+		StoredIn: r.Stored.Paid - r.Stored.Revoked + r.Stored.ChangeIn, StoredSpent: r.Stored.SpentPrincipal + r.Stored.SpentBonus, Problems: r.Problems}
 	for _, p := range r.Platforms {
 		x.Commission += p.Commission
 	}

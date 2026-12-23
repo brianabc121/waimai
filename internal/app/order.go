@@ -224,6 +224,14 @@ type CashCollection struct {
 	// LateCash and Waived are how a short order was settled.
 	LateCash int64 `json:"late_cash"`
 	Waived   int64 `json:"waived"`
+	// AmountGiven is what the customer handed over (nil: not written down);
+	// ChangeIn of the change went into their balance at the store, ChangeCash
+	// back to them in cash, the way ChangeTo. The rider hands in
+	// AmountCollected + ChangeIn (docs/CHANGE_TO_BALANCE_DESIGN.md §4.6, LQ16).
+	AmountGiven *int64 `json:"amount_given,omitempty"`
+	ChangeIn    int64  `json:"change_in"`
+	ChangeCash  int64  `json:"change_cash"`
+	ChangeTo    string `json:"change_to,omitempty"`
 }
 
 // Order is the full staff-facing view. Customer and rider views are trimmed
@@ -349,9 +357,19 @@ type Order struct {
 	AmountReceived *int64 `json:"amount_received"`
 	// CashTender is what the customer said they will pay the rider with
 	// (docs/CASH_CHANGE_DESIGN.md §5.3): their word only, in no amount.
-	CashTender  *int64 `json:"cash_tender,omitempty"`
-	PaymentNote string `json:"payment_note"`
-	PayMethod   string `json:"pay_method"`
+	CashTender *int64 `json:"cash_tender,omitempty"`
+	// ChangeTo is how the customer wants the change of that note: cash,
+	// credit (into their balance at the store) or notes (the notes back, the
+	// rest stored); TenderChange what that comes to, and what was done at
+	// the door (docs/CHANGE_TO_BALANCE_DESIGN.md §4.2; change_balance.go).
+	ChangeTo     string        `json:"change_to,omitempty"`
+	TenderChange *TenderChange `json:"tender_change,omitempty"`
+	// ChangeOpen, on the customer's own page: they may still choose another
+	// way for the change of the note they said (the order is not with a
+	// rider yet), under this rule.
+	ChangeOpen  *ChangeRule `json:"change_open,omitempty"`
+	PaymentNote string      `json:"payment_note"`
+	PayMethod   string      `json:"pay_method"`
 	// PayType is how the order was paid: cash, card or online (PayChannelID
 	// says which method, PayMethod its name then); "" when not recorded.
 	PayType      string `json:"pay_type"`
@@ -759,6 +777,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 	if err := loadCashDue(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
+	if err := loadTenderChange(ctx, q, byID, ids); err != nil {
+		return nil, err
+	}
 	if err := loadChangeRequests(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
@@ -867,6 +888,11 @@ type PlaceOrderInput struct {
 	// CashTender is what the customer says they will pay the rider with
 	// (docs/CASH_CHANGE_DESIGN.md §5.3, Q12): only their word, in no amount.
 	CashTender *int64 `json:"cash_tender"`
+	// ChangeTo is how they want the change of that note: cash (the rider
+	// gives it back), credit (into their balance at the store) or notes (the
+	// notes back, the rest into the balance); "" says nothing
+	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.3).
+	ChangeTo string `json:"change_to"`
 	// OwnSite: ordered on the store's own page, set by the server.
 	OwnSite bool `json:"-"`
 	// CameFrom is where the customer came from this visit (search, gbp,
@@ -1121,6 +1147,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			}
 		}
 		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
+			return err
+		}
+		if err := setChangeTo(ctx, tx, orderID, in.ChangeTo); err != nil {
 			return err
 		}
 		if addressID != nil {

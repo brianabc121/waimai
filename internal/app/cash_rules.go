@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/pricing"
 )
 
 // The cash tables of the countries (docs/CASH_CHANGE_DESIGN.md §5.1, §6, batch
@@ -41,30 +43,59 @@ type CashRule struct {
 	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
 	// Stores: how many stores stand in the country (the platform's list).
 	Stores int `json:"stores,omitempty"`
+	// Change kept as a balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11):
+	// ChangeCredit, the country's switch; ChangeMax the most one order
+	// stores as the platform set it (0: the biggest note less what cash is
+	// taken to) and ChangeCap what that comes to; ChangeNotes whether "the
+	// notes back, the rest stored" is offered. Stored and StoredCap are the
+	// country's stored value (on, the most one customer holds at a store):
+	// change is stored only where that is on and the table checked
+	// (ChangeOn says all three hold).
+	ChangeCredit bool  `json:"change_credit"`
+	ChangeMax    int64 `json:"change_max"`
+	ChangeNotes  bool  `json:"change_notes"`
+	ChangeCap    int64 `json:"change_cap"`
+	Stored       bool  `json:"stored"`
+	StoredCap    int64 `json:"stored_cap"`
+	ChangeOn     bool  `json:"change_on"`
 }
 
 const cashRuleCols = `r.country, r.notes, r.coins, r.min_unit, r.rounding, r.big_notes, r.habit,
-	r.verified_at, COALESCE(v.display_name, v.username, ''), r.updated_at`
+	r.verified_at, COALESCE(v.display_name, v.username, ''), r.updated_at, r.change_credit, r.change_max, r.change_notes,
+	COALESCE((SELECT sc.enabled FROM stored_countries sc WHERE sc.country_code = r.country), false),
+	COALESCE((SELECT sc.cap FROM stored_countries sc WHERE sc.country_code = r.country), 0)`
 
 func scanCashRule(row pgx.Row, extra ...any) (*CashRule, error) {
 	r := &CashRule{}
 	err := row.Scan(append([]any{&r.Country, &r.Notes, &r.Coins, &r.MinUnit, &r.Rounding, &r.BigNotes,
-		&r.Habit, &r.VerifiedAt, &r.VerifiedBy, &r.UpdatedAt}, extra...)...)
+		&r.Habit, &r.VerifiedAt, &r.VerifiedBy, &r.UpdatedAt, &r.ChangeCredit, &r.ChangeMax, &r.ChangeNotes,
+		&r.Stored, &r.StoredCap}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
 	r.Currency = CurrencyOf(r.Country)
 	r.Verified = r.VerifiedAt != nil
+	r.changeSet()
 	return r, nil
+}
+
+// changeSet works out what the change switches come to.
+func (r *CashRule) changeSet() {
+	r.ChangeCap = pricing.ChangeMax(r.ChangeMax, r.Notes, r.MinUnit)
+	r.ChangeOn = r.Verified && r.ChangeCredit && r.Stored && r.ChangeCap > 0
 }
 
 // CashRules is the platform's list: every country with a table or a store.
 func (a *App) CashRules(ctx context.Context) ([]*CashRule, error) {
-	rows, err := a.DB.Query(ctx, `SELECT c.c, `+cashRuleCols+`,
-			(SELECT count(*) FROM branches b WHERE upper(b.country_code) = c.c)
+	rows, err := a.DB.Query(ctx, `SELECT c.c, r.country, r.notes, r.coins, r.min_unit, r.rounding, r.big_notes, r.habit,
+			r.verified_at, COALESCE(v.display_name, v.username, ''), r.updated_at,
+			(SELECT count(*) FROM branches b WHERE upper(b.country_code) = c.c) AS stores,
+			r.change_credit, r.change_max, r.change_notes,
+			COALESCE((SELECT sc.enabled FROM stored_countries sc WHERE sc.country_code = c.c), false),
+			COALESCE((SELECT sc.cap FROM stored_countries sc WHERE sc.country_code = c.c), 0)
 		FROM (SELECT country FROM cash_rules UNION SELECT upper(country_code) FROM branches WHERE country_code <> '') c(c)
 		LEFT JOIN cash_rules r ON r.country = c.c LEFT JOIN users v ON v.id = r.verified_by
-		ORDER BY 12 DESC, 1`)
+		ORDER BY stores DESC, 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -73,24 +104,27 @@ func (a *App) CashRules(ctx context.Context) ([]*CashRule, error) {
 	for rows.Next() {
 		var cc string
 		var notes, coins, big []int64
-		var minUnit *int64
+		var minUnit, changeMax *int64
 		var rounding, habit, by *string
+		var credit, changeNotes *bool
 		r := &CashRule{}
 		if err := rows.Scan(&cc, new(*string), &notes, &coins, &minUnit, &rounding, &big, &habit, &r.VerifiedAt, &by,
-			&r.UpdatedAt, &r.Stores); err != nil {
+			&r.UpdatedAt, &r.Stores, &credit, &changeMax, &changeNotes, &r.Stored, &r.StoredCap); err != nil {
 			return nil, err
 		}
 		r.Country, r.Currency, r.Notes, r.Coins, r.BigNotes = cc, CurrencyOf(cc), orEmpty(notes), orEmpty(coins), orEmpty(big)
 		if minUnit == nil {
 			// a country with stores and no table yet: an empty one, not checked
-			r.MinUnit, r.Rounding = 1, "down"
+			r.MinUnit, r.Rounding, r.ChangeNotes = 1, "down", true
 		} else {
 			r.MinUnit, r.Rounding, r.Habit = *minUnit, *rounding, *habit
+			r.ChangeCredit, r.ChangeMax, r.ChangeNotes = *credit, *changeMax, *changeNotes
 		}
 		if by != nil {
 			r.VerifiedBy = *by
 		}
 		r.Verified = r.VerifiedAt != nil
+		r.changeSet()
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -144,6 +178,10 @@ type CashRuleInput struct {
 	Habit    string  `json:"habit"`
 	// Verified: checked by the platform; saving without it takes the check away.
 	Verified bool `json:"verified"`
+	// The change switches (CashRule); left out, they stay as they are.
+	ChangeCredit *bool  `json:"change_credit"`
+	ChangeMax    *int64 `json:"change_max"`
+	ChangeNotes  *bool  `json:"change_notes"`
 }
 
 // cleanAmounts sorts a list of notes or coins and drops the ones repeated.
@@ -200,16 +238,36 @@ func (a *App) SaveCashRule(ctx context.Context, actor AdminActor, country string
 	if in.Habit = strings.TrimSpace(in.Habit); len([]rune(in.Habit)) > 200 {
 		return nil, ErrValidation("the habit is at most 200 characters")
 	}
+	if in.ChangeMax != nil && (*in.ChangeMax < 0 || *in.ChangeMax > 100_000_000_00) {
+		return nil, ErrValidation("the most one order stores of its change must not be negative")
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// change goes into stored value: only where the country has that,
+		// and one order stores no more than one customer may hold
+		var stored bool
+		var cap int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM stored_countries WHERE country_code = $1), false),
+			COALESCE((SELECT cap FROM stored_countries WHERE country_code = $1), 0)`, country).Scan(&stored, &cap); err != nil {
+			return err
+		}
+		if in.ChangeCredit != nil && *in.ChangeCredit && !stored {
+			return Err(http.StatusConflict, "CHANGE_NEEDS_STORED", "change is kept as stored value: turn stored value on for the country first")
+		}
+		if in.ChangeMax != nil && cap > 0 && *in.ChangeMax > cap {
+			return ErrD(http.StatusUnprocessableEntity, "CHANGE_MAX_OVER", "one order stores no more than one customer may hold at a store",
+				map[string]any{"cap": cap})
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO cash_rules (country, notes, coins, min_unit, rounding, big_notes, habit,
-				verified_by, verified_at, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN $9::bigint END, CASE WHEN $8 THEN now() END, $9, now())
+				verified_by, verified_at, updated_by, updated_at, change_credit, change_max, change_notes)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN $9::bigint END, CASE WHEN $8 THEN now() END, $9, now(),
+				COALESCE($10, false), COALESCE($11, 0), COALESCE($12, true))
 			ON CONFLICT (country) DO UPDATE SET notes=EXCLUDED.notes, coins=EXCLUDED.coins, min_unit=EXCLUDED.min_unit,
 				rounding=EXCLUDED.rounding, big_notes=EXCLUDED.big_notes, habit=EXCLUDED.habit,
 				verified_by=EXCLUDED.verified_by, verified_at=EXCLUDED.verified_at, updated_by=EXCLUDED.updated_by,
-				updated_at=EXCLUDED.updated_at`,
+				updated_at=EXCLUDED.updated_at, change_credit=COALESCE($10, cash_rules.change_credit),
+				change_max=COALESCE($11, cash_rules.change_max), change_notes=COALESCE($12, cash_rules.change_notes)`,
 			country, in.Notes, in.Coins, in.MinUnit, in.Rounding, in.BigNotes, in.Habit, in.Verified,
-			actor.ID); err != nil {
+			actor.ID, in.ChangeCredit, in.ChangeMax, in.ChangeNotes); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "cash_rule.saved", "cash_rule", 0, map[string]any{"country": country, "rule": in})

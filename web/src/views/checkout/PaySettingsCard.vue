@@ -4,6 +4,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ApiError, get, put } from '../../api'
 import { money, t } from '../../i18n'
 import '../../cash'
+import '../../change'
 import { channelName } from '../../checkout'
 import type { PayOptions } from '../../types'
 import type { StoreHQSettings } from '../../hqSettings'
@@ -11,12 +12,12 @@ import '../../hqSettings'
 
 const props = defineProps<{ branchId: number }>()
 const opts = ref<PayOptions | null>(null)
-const f = reactive({ cash: true, card: true, off: [] as number[], reasons: '', round: true })
+const f = reactive({ cash: true, card: true, off: [] as number[], reasons: '', round: true, change: true })
 const error = ref('')
 const saved = ref(false)
 function load(o: PayOptions) {
   opts.value = o
-  Object.assign(f, { cash: o.cash, card: o.card, off: [...o.off], reasons: (o.reasons ?? []).join('\n'), round: o.cash_rounding ?? true })
+  Object.assign(f, { cash: o.cash, card: o.card, off: [...o.off], reasons: (o.reasons ?? []).join('\n'), round: o.cash_rounding ?? true, change: o.change_credit ?? true })
 }
 onMounted(async () => { try { load(await get<PayOptions>(`/merchant/branches/${props.branchId}/pay-options`)) } catch (e) { error.value = (e as Error).message } })
 // the head office may lock the payment methods (docs/CHAIN_DESIGN.md §13); the reasons stay the store's
@@ -27,7 +28,7 @@ async function save() {
   error.value = ''; saved.value = false
   const reasons = f.reasons.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 12)
   try {
-    load(await put<PayOptions>(`/merchant/branches/${props.branchId}/pay-settings`, { cash: f.cash, card: f.card, off: f.off, reasons, cash_rounding: f.round }))
+    load(await put<PayOptions>(`/merchant/branches/${props.branchId}/pay-settings`, { cash: f.cash, card: f.card, off: f.off, reasons, cash_rounding: f.round, change_credit: f.change }))
     saved.value = true
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING')
@@ -52,6 +53,14 @@ async function save() {
           <div class="muted small">{{ t('cc.set_round_hint', { unit: money(opts.cash_unit, opts.currency ?? ''), mode: t('cc.mode.' + opts.cash_mode) }) }}</div>
         </template>
         <div v-else class="muted small" data-testid="pay-set-round-none">{{ t('cc.set_round_none') }}</div>
+      </div>
+      <!-- change of a delivery kept as the customer's balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11) -->
+      <div v-if="f.cash" class="stack" style="gap:4px" data-testid="pay-set-change-box">
+        <template v-if="opts.change_on">
+          <label class="check"><input v-model="f.change" type="checkbox" data-testid="pay-set-change" />{{ t('zl.set') }}</label>
+          <div class="muted small">{{ t('zl.set_hint', { s: money(opts.change_cap ?? 0, opts.currency ?? '') }) }}</div>
+        </template>
+        <div v-else class="muted small" data-testid="pay-set-change-none">{{ t('zl.set_none') }}</div>
       </div>
       <div class="muted small">{{ t('ck.set_online', { country: opts.country }) }}</div>
       <div class="row wrap" style="gap:8px 16px" data-guide="pay-online">

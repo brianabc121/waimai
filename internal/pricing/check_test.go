@@ -1709,3 +1709,123 @@ func TestCashRoundSamples(t *testing.T) {
 		}
 	}
 }
+
+// TestPricingCheckChange checks how the change of a note is given (rule LQ14,
+// docs/CHANGE_TO_BALANCE_DESIGN.md §4.2, samples ZL-S1–ZL-S7 of
+// docs/PRICING_CHECK.md §4). Every figure is worked out by hand from the
+// countries' notes, none read off the program.
+func TestPricingCheckChange(t *testing.T) {
+	// the notes of the countries' cash tables, in cents
+	ph := []int64{5000, 10000, 20000, 50000, 100000}                                               // ₱50 ₱100 ₱200 ₱500 ₱1,000
+	us := []int64{100, 500, 1000, 2000, 5000, 10000}                                               // $1 $5 $10 $20 $50 $100
+	sg := []int64{200, 500, 1000, 5000, 10000}                                                     // S$2 S$5 S$10 S$50 S$100
+	my := []int64{100, 500, 1000, 2000, 5000, 10000}                                               // RM1 RM5 RM10 RM20 RM50 RM100
+	jp := []int64{100000, 500000, 1000000}                                                         // ¥1,000 ¥5,000 ¥10,000
+	vn := []int64{100000, 200000, 500000, 1000000, 2000000, 5000000, 10000000, 20000000, 50000000} // ₫1,000 … ₫500,000
+	cases := []struct {
+		name        string
+		change      int64
+		to          string
+		notes       []int64
+		back, store int64
+	}{
+		// ZL-S1: ₱430 paid with ₱1,000 → change 1,000 − 430 = 570
+		{"ZL-S1 全部存余额", 57000, ChangeCredit, ph, 0, 57000},
+		{"ZL-S1 找现金", 57000, ChangeCash, ph, 57000, 0},
+		// 570 = 500 + 50 + 20: notes 550, the 20 is coins
+		{"ZL-S1 找纸币", 57000, ChangeNotes, ph, 55000, 2000},
+		// ZL-S3: ₱363.10 taken as ₱363, paid with ₱500 → 137 = 100 + 37
+		{"ZL-S3 找纸币 137", 13700, ChangeNotes, ph, 10000, 3700},
+		// ZL-S4: said ₱1,000, handed over ₱500 → 500 − 430 = 70, all stored
+		{"ZL-S4 给 500 全存", 7000, ChangeCredit, ph, 0, 7000},
+		// the same 70 the notes way: one ₱50, 20 stored
+		{"ZL-S4 给 500 找纸币", 7000, ChangeNotes, ph, 5000, 2000},
+		// ZL-S5: 430 − 38.10 = 391.90, taken as 391; 1,000 − 391 = 609 = 500 + 100 + 9
+		{"ZL-S5 改价后全存", 60900, ChangeCredit, ph, 0, 60900},
+		{"ZL-S5 改价后找纸币", 60900, ChangeNotes, ph, 60000, 900},
+		// ZL-S6: 430 − 120 from the balance = 310 at the door, ₱500 → 190 = 100 + 50 + 40
+		{"ZL-S6 余额先扣后全存", 19000, ChangeCredit, ph, 0, 19000},
+		{"ZL-S6 余额先扣后找纸币", 19000, ChangeNotes, ph, 15000, 4000},
+		// ZL-S7: ₱80 with ₱2,000 → 1,920 = 1,000 + 500 + 200 + 200 + 20
+		{"ZL-S7 找纸币 1,920", 192000, ChangeNotes, ph, 190000, 2000},
+		// less than the smallest note: no notes at all
+		{"菲律宾 49 没有纸币", 4900, ChangeNotes, ph, 0, 4900},
+		// $12.65 with $20 → 7.35: $5 + $1 + $1, 35¢ stored
+		{"美国 7.35", 735, ChangeNotes, us, 700, 35},
+		// S$6.70 with S$10 → 3.30: one S$2 (2 + 2 = 4 is too much), 1.30 stored
+		{"新加坡 3.30", 330, ChangeNotes, sg, 200, 130},
+		// S$3 exactly: S$2 and S$5 cannot make 3, so 2 back and 1 stored
+		{"新加坡 3.00", 300, ChangeNotes, sg, 200, 100},
+		// S$7.30: 5 + 2, 30¢ stored; S$1.30: no note that small
+		{"新加坡 7.30", 730, ChangeNotes, sg, 700, 30},
+		{"新加坡 1.30", 130, ChangeNotes, sg, 0, 130},
+		// RM3.45: three RM1, 45 sen stored
+		{"马来西亚 3.45", 345, ChangeNotes, my, 300, 45},
+		// ¥2,380 with ¥3,000 → 620: the smallest note is ¥1,000
+		{"日本 620", 62000, ChangeNotes, jp, 0, 62000},
+		// ₫185,000 with ₫200,000 → 15,000 = 10,000 + 5,000: all notes, nothing to store
+		{"越南 15,000", 1500000, ChangeNotes, vn, 1500000, 0},
+		// nothing over, an unknown way, no notes known
+		{"刚好", 0, ChangeCredit, ph, 0, 0},
+		{"不认识的给法当找现金", 57000, "wallet", ph, 57000, 0},
+		{"没有现金表找纸币", 57000, ChangeNotes, nil, 0, 57000},
+	}
+	for _, c := range cases {
+		back, store := ChangeSplit(c.change, c.to, c.notes)
+		if back != c.back || store != c.store {
+			t.Errorf("%s: %d as %s → back %d store %d, want %d / %d", c.name, c.change, c.to, back, store, c.back, c.store)
+		}
+		// LQ13: nothing is made or lost, and neither part is negative
+		if back+store != max(0, c.change) || back < 0 || store < 0 {
+			t.Errorf("%s: back %d + store %d is not the change %d", c.name, back, store, c.change)
+		}
+	}
+	// the most notes make: any way of giving them, never over the amount
+	notes := []struct {
+		amount int64
+		ns     []int64
+		want   int64
+	}{
+		{13700, ph, 10000}, {4999, ph, 0}, {5000, ph, 5000}, {99900, ph, 95000},
+		{330, sg, 200}, {600, sg, 600}, {100, sg, 0}, {900, sg, 900}, // 6 = 2+2+2; 9 = 5+2+2
+		{62000, jp, 0}, {1234500, jp, 1200000}, // ¥12,345 → ¥12,000 = 10,000 + 1,000 + 1,000
+		{735, us, 700}, {0, us, 0}, {-100, us, 0},
+		// notes of 3 and 7 units: 11 is not made (3+3+3 = 9, 7+3 = 10), 12 = 3 × 4 is
+		{1100, []int64{300, 700}, 1000}, {1200, []int64{300, 700}, 1200}, {500, []int64{300, 700}, 300},
+		// a great amount in notes of 3 and 7: everything from (3−1)(7−1) = 12 units up is made
+		{100_000_000_00, []int64{300, 700}, 100_000_000_00},
+	}
+	for _, n := range notes {
+		if got := NotesUpTo(n.amount, n.ns); got != n.want {
+			t.Errorf("NotesUpTo(%d, %v) = %d, want %d", n.amount, n.ns, got, n.want)
+		}
+	}
+	// the most one order stores: the biggest note less the smallest unit of cash
+	// ₱1,000 − ₱1 = ₱999; $100 − 1¢ = $99.99; ¥10,000 − ¥1 = ¥9,999; S$100 − 5¢ = S$99.95
+	maxes := []struct {
+		set   int64
+		ns    []int64
+		unit  int64
+		want  int64
+		label string
+	}{
+		{0, ph, 100, 99900, "菲律宾"}, {0, us, 1, 9999, "美国"}, {0, jp, 100, 999900, "日本"}, {0, sg, 5, 9995, "新加坡"},
+		{50000, ph, 100, 50000, "平台改小到 500"}, {0, nil, 100, 0, "没有纸币"}, {0, ph, 0, 99999, "单位 0 当 1 分"},
+	}
+	for _, m := range maxes {
+		if got := ChangeMax(m.set, m.ns, m.unit); got != m.want {
+			t.Errorf("ChangeMax %s = %d, want %d", m.label, got, m.want)
+		}
+	}
+	// ZL-S7: ₱1,920 is more than ₱999, the notes way stores ₱20
+	if _, store := ChangeSplit(192000, ChangeCredit, ph); store <= ChangeMax(0, ph, 100) {
+		t.Errorf("ZL-S7: all of 1,920 stored is within the most one order stores")
+	}
+	if _, store := ChangeSplit(192000, ChangeNotes, ph); store != 2000 || store > ChangeMax(0, ph, 100) {
+		t.Errorf("ZL-S7: the notes way stores %d", store)
+	}
+	// ZL-S3 and ZL-S5 at the door: cash is taken to the peso, down
+	if CashRound(36310, 100, "down") != 10 || CashRound(39190, 100, "down") != 90 {
+		t.Errorf("cash rounding: %d, %d", CashRound(36310, 100, "down"), CashRound(39190, 100, "down"))
+	}
+}

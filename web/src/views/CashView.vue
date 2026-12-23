@@ -10,6 +10,7 @@ import { seqText } from '../seq'
 import '../officeStrings'
 import '../checkout'
 import '../dispatch'
+import '../change'
 import { methodText } from '../overpaid'
 import OverpaidSheet from './OverpaidSheet.vue'
 
@@ -32,8 +33,12 @@ async function load() {
   floats.value = r.floats ?? []
   for (const f of openFloats.value) if (firstOut(f) && floatBack[f.rider_id] === undefined)
     floatBack[f.rider_id] = String(toMajor(outOf(f.rider_id).reduce((n, x) => n + x.amount, 0)))
-  for (const r of rows.value) if (input[r.id] === undefined) input[r.id] = String(toMajor(r.amount_collected))
+  for (const r of rows.value) if (input[r.id] === undefined) input[r.id] = String(toMajor(owed(r)))
 }
+// What the rider is to hand in for one order: the cash taken for it and, of the customer's change, what went into
+// their balance at the store instead of back to them (docs/CHANGE_TO_BALANCE_DESIGN.md §4.6, LQ16). The server
+// compares what came back with this; the page shows and asks by the same amount.
+const owed = (r: Cash) => r.amount_collected + (r.change_in ?? 0)
 onMounted(load)
 
 // The change the store gives riders, one order at a time (docs/RIDER_FINISH_DESIGN.md §4.5, LQ8, LQ9, PS8): given on
@@ -108,8 +113,8 @@ async function reconcile(r: Cash) {
   const typed = String(input[r.id] ?? '').trim()
   if (typed === '' || !isFinite(Number(typed)) || Number(typed) < 0) { error.value = t('cs.back_need'); return }
   const back = toMinor(typed)
-  if (back !== r.amount_collected && !confirm(t('cs.back_ask', { got: money(r.amount_collected, cur), back: money(back, cur),
-    diff: money(Math.abs(r.amount_collected - back), cur) }))) return
+  if (back !== owed(r) && !confirm(t('cs.back_ask', { got: money(owed(r), cur), back: money(back, cur),
+    diff: money(Math.abs(owed(r) - back), cur) }))) return
   try { await post(`/merchant/cash-collections/${r.id}/reconcile`, { amount_returned: back }) }
   catch (e) { error.value = (e as Error).message }
   await load()
@@ -144,7 +149,7 @@ async function settle() {
 
     <div class="ox-stats">
       <div class="ox-stat"><span class="l">{{ t('c.pending') }}</span><b class="v" :class="{ red: pending.length > 0 }">{{ pending.length }}</b>
-        <span class="s">{{ t('ox.cs.pending_due', { m: money(sum(pending, r => r.amount_collected), cur) }) }}</span></div>
+        <span class="s">{{ t('ox.cs.pending_due', { m: money(sum(pending, owed), cur) }) }}</span></div>
       <div class="ox-stat"><span class="l">{{ t('due') }}</span><b class="v">{{ money(sum(rows, r => r.amount_due), cur) }}</b><span class="s">{{ t('ox.cs.listed', { n: rows.length }) }}</span></div>
       <div class="ox-stat"><span class="l">{{ t('collected') }}</span><b class="v">{{ money(sum(rows, r => r.amount_collected), cur) }}</b></div>
       <div class="ox-stat"><span class="l">{{ t('returned') }}</span><b class="v">{{ money(sum(rows, r => r.amount_returned ?? 0), cur) }}</b></div>
@@ -238,7 +243,10 @@ async function settle() {
                     <button class="btn small" data-testid="cash-short-waived" @click="ask(r, 'waived')">{{ t('cs.short_waived') }}</button>
                   </div>
                   <div v-else-if="r.late_cash" class="small muted">{{ t('cs.late_done', { m: money(r.late_cash, cur) }) }}</div>
-                  <div v-else-if="r.waived" class="small muted">{{ t('cs.waived_done', { m: money(r.waived, cur) }) }}</div></td>
+                  <div v-else-if="r.waived" class="small muted">{{ t('cs.waived_done', { m: money(r.waived, cur) }) }}</div>
+                  <div v-if="r.change_in" class="small cs-kept" data-testid="cash-change" :data-owed="owed(r)">
+                    {{ t('zl.d.done', { g: money(r.amount_given ?? 0, cur), b: money(r.change_cash ?? 0, cur), s: money(r.change_in, cur) }) }}
+                    · {{ t('dsp.fin.owed') }} <b class="ox-money">{{ money(owed(r), cur) }}</b></div></td>
                 <td style="width:170px">
                   <input v-if="r.reconcile_status === 'pending'" type="number" min="0" step="0.01" v-model="input[r.id]" data-testid="cash-back" />
                   <span v-else class="ox-money">{{ money(r.amount_returned ?? 0, cur) }}</span>
@@ -278,5 +286,6 @@ async function settle() {
 .op-panel { margin-bottom: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .op-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .op-h .grow { flex: 1 1 240px; min-width: 0; }
+.cs-kept { margin-top: 4px; color: var(--brand-dark); }
 .cs-short { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; margin-top: 4px; color: var(--bad); }
 </style>

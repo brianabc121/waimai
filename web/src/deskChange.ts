@@ -2,11 +2,15 @@
 // (docs/RIDER_FINISH_DESIGN.md §4.1; PRICING_CHECK.md PS8, PS9). The amounts are the server's (the board's `change`):
 // this only picks which of them goes with which order.
 
-/** An order's change as the board has it: `back` is what the rider brings back, the cash at the door and the change. */
-export interface DeskChange { change: number; given: boolean; back: number }
+/**
+ * An order's change as the board has it: `back` is what the rider brings back, the cash at the door and the change.
+ * `store` is what of the customer's change goes into their balance at the store instead (docs/CHANGE_TO_BALANCE_DESIGN.md
+ * §4.7): its cash comes back with the order's (LQ16) and is no change for the rider to carry (LQ15).
+ */
+export interface DeskChange { change: number; given: boolean; back: number; store?: number }
 
-/** To take at the door, as the server has it: what comes back less the change. */
-export const doorOf = (c: DeskChange) => c.back - c.change
+/** To take at the door, as the server has it: what comes back less the change and less what goes into the balance. */
+export const doorOf = (c: DeskChange) => c.back - c.change - (c.store ?? 0)
 
 /**
  * The change the rider is handed for the order now, out of the drawer. `shown` is the change the desk shows for it (the

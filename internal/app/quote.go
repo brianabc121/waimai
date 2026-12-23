@@ -179,8 +179,13 @@ type Quote struct {
 	// CreditChain: the balance is the chain's shared wallet, good at all its
 	// stores (CHAIN_DESIGN §9.2)
 	CreditChain *ChainWallet `json:"credit_chain,omitempty"`
-	ExpiresAt   time.Time    `json:"expires_at"`
-	Input       QuoteInput   `json:"input"`
+	// Change, on a delivery's quote: whether the change of a note the
+	// customer pays the rider with may go into their balance at the store,
+	// and the country's notes and the most one order stores, by which the
+	// page works out each way (docs/CHANGE_TO_BALANCE_DESIGN.md §4.1, LQ14).
+	Change    *ChangeRule `json:"change,omitempty"`
+	ExpiresAt time.Time   `json:"expires_at"`
+	Input     QuoteInput  `json:"input"`
 	// address is the saved address named by Input.AddressID, as it is now.
 	address *Address
 	// promo is the promotion applied, nil when none; pr the engine's pricing.
@@ -621,6 +626,11 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 	if quote.CreditChain, err = chainWalletOf(ctx, a.DB, b.ID); err != nil {
 		return nil, err
 	}
+	if quote.ServiceType == "delivery" {
+		if quote.Change, err = quoteChange(ctx, a.DB, b.ID, phone); err != nil {
+			return nil, err
+		}
+	}
 	quote.ExpiresAt = time.Now().Add(quoteTTL).UTC().Truncate(time.Second)
 	payload, _ := json.Marshal(quote)
 	err = a.DB.QueryRow(ctx, `INSERT INTO quotes (id, branch_id, payload, total, expires_at)
@@ -630,6 +640,25 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 		return nil, wrap("insert quote", err)
 	}
 	return quote, nil
+}
+
+// quoteChange is the rule of change kept as a balance for the customer with
+// this phone at the store: nobody logged in stores none.
+func quoteChange(ctx context.Context, q Querier, branchID int64, phone string) (*ChangeRule, error) {
+	var cust int64
+	if phone != "" {
+		if err := q.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM customers WHERE phone=$1), 0)`, phone).Scan(&cust); err != nil {
+			return nil, err
+		}
+	}
+	r, err := changeRuleOf(ctx, q, branchID, cust, false)
+	if err != nil {
+		return nil, err
+	}
+	if phone == "" && r.Allowed {
+		r.Allowed, r.Why = false, "customer"
+	}
+	return r, nil
 }
 
 // quoteDishLines is a quote's lines as the dish rules see them, keyed by index.

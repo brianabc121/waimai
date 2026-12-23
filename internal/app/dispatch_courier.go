@@ -271,7 +271,7 @@ func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Ord
 		if o.Fulfillment != "out_for_delivery" && o.Fulfillment != "arrived" {
 			return ErrInvalidState("the order is not on the road")
 		}
-		if err := a.deliverTx(ctx, tx, o, 0, 0, 0, nil, actor); err != nil {
+		if err := a.deliverTx(ctx, tx, o, 0, 0, 0, nil, nil, actor); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='done', ended_at=now(), ended_by=$2 WHERE id=$1`,

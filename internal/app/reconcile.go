@@ -132,6 +132,17 @@ type ReconCash struct {
 	RiderReturned  int64 `json:"rider_returned"`
 	RiderEarlier   int64 `json:"rider_earlier"`
 	RiderPending   int64 `json:"rider_pending"`
+	// Change customers had put into their balances instead of getting it
+	// back at the door (docs/CHANGE_TO_BALANCE_DESIGN.md §4.8, LQ16): cash
+	// the riders hold besides the orders' and hand in with it, no takings.
+	// ChangeTaken is what riders took of it in the period (ChangeCount
+	// orders), ChangePending of it what was not handed in by its end,
+	// ChangeIn what they handed in in the period, on the day the store
+	// checked it. None of it is in the four figures above.
+	ChangeTaken   int64 `json:"change_taken"`
+	ChangeCount   int   `json:"change_count"`
+	ChangePending int64 `json:"change_pending"`
+	ChangeIn      int64 `json:"change_in"`
 	// Refunded is cash given back for dishes in the period: on the day the
 	// cash left the drawer, which for a refund first put into a balance and
 	// then paid in cash after all is the day it was changed.
@@ -213,6 +224,13 @@ type ReconStored struct {
 	PaidOut     int64 `json:"paid_out"`
 	CashoutCash int64 `json:"cashout_cash"`
 	Clawback    int64 `json:"clawback"`
+	// ChangeIn is change of orders paid at the door that customers had put
+	// into their stored value in the period (ChangeCount orders), less what
+	// of it was taken out again: no top-up, no bonus on it, counted the day
+	// it was stored (docs/CHANGE_TO_BALANCE_DESIGN.md §4.8). Its cash comes
+	// into the drawer with the riders' (ReconCash.ChangeIn).
+	ChangeIn    int64 `json:"change_in"`
+	ChangeCount int   `json:"change_count"`
 }
 
 // ReconRefunds is money given back by dish in the period, whenever the
@@ -524,16 +542,27 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	// figures are worked out the same way, so the shifts of a day still add
 	// up to the day.
 	took, handed := w.in("cc.created_at"), w.in("COALESCE(cc.reconciled_at, cc.created_at)")
-	const back = `COALESCE(cc.amount_returned, cc.amount_collected)`
+	// What a rider hands in for an order is its cash and the change of it
+	// that went into the customer's balance (LQ16): the order's cash first,
+	// the change stored with what is handed in beyond it. The two are kept
+	// apart: the change is the customers' money, not takings.
+	const all = `COALESCE(cc.amount_returned, cc.amount_collected + cc.change_in)`
+	const chg = `LEAST(cc.change_in, GREATEST(0, ` + all + ` - cc.amount_collected))`
+	const back = `(` + all + ` - ` + chg + `)`
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cc.amount_collected) FILTER (WHERE `+took+`), 0),
 			COALESCE(sum(`+back+`) FILTER (WHERE cc.reconcile_status <> 'pending' AND `+handed+`), 0),
 			COALESCE(sum(`+back+`) FILTER (WHERE cc.reconcile_status <> 'pending' AND `+handed+` AND (`+took+`) IS NOT TRUE), 0),
 			COALESCE(sum(cc.amount_collected) FILTER (WHERE `+took+` AND (cc.reconcile_status = 'pending' OR (`+handed+`) IS NOT TRUE)), 0),
-			COALESCE(sum(GREATEST(0, cc.amount_due - cc.amount_collected)) FILTER (WHERE o.payment_status = 'unpaid' AND `+took+`), 0)
+			COALESCE(sum(GREATEST(0, cc.amount_due - cc.amount_collected)) FILTER (WHERE o.payment_status = 'unpaid' AND `+took+`), 0),
+			COALESCE(sum(cc.change_in) FILTER (WHERE `+took+`), 0),
+			count(*) FILTER (WHERE cc.change_in > 0 AND `+took+`),
+			COALESCE(sum(cc.change_in) FILTER (WHERE `+took+` AND (cc.reconcile_status = 'pending' OR (`+handed+`) IS NOT TRUE)), 0),
+			COALESCE(sum(`+chg+`) FILTER (WHERE cc.reconcile_status <> 'pending' AND `+handed+`), 0)
 		FROM cash_collections cc JOIN orders o ON o.id = cc.order_id JOIN branches b ON b.id = cc.branch_id
 		WHERE cc.branch_id = $1 AND (`+took+` OR (cc.reconcile_status <> 'pending' AND `+handed+`))
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, from, to, brands).Scan(&out.Cash.RiderCollected,
-		&out.Cash.RiderReturned, &out.Cash.RiderEarlier, &out.Cash.RiderPending, &out.Cash.RiderShort); err != nil {
+		&out.Cash.RiderReturned, &out.Cash.RiderEarlier, &out.Cash.RiderPending, &out.Cash.RiderShort,
+		&out.Cash.ChangeTaken, &out.Cash.ChangeCount, &out.Cash.ChangePending, &out.Cash.ChangeIn); err != nil {
 		return nil, err
 	}
 	// The cash of a refund left the drawer on the day of the refund; of one
@@ -598,7 +627,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.StaffOut, out.Cash.StaffIn = out.Staff.CashOut-out.Staff.CashBack, out.Staff.CashIn
 	out.Cash.SupplierOut = out.Staff.SupplierCash - out.Staff.SupplierBack + out.Suppliers.PayCash - out.Suppliers.PayBack
 	out.Cash.SupplierIn = out.Suppliers.RefundCash - out.Suppliers.RefundBack
-	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
+	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned + out.Cash.ChangeIn - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
 		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
 		out.Cash.SupplierOut + out.Cash.SupplierIn - out.Cash.FloatOut + out.Cash.FloatIn
 	// coupons the store paid for; and of what the store gave, what the head
@@ -717,6 +746,15 @@ func storedRecon(ctx context.Context, q Querier, branchID int64, brands []int64,
 		WHERE t.branch_id = $1 AND t.status IN ('paid', 'revoked') AND ($4::bigint[] IS NULL OR t.brand_id = ANY($4))`,
 		branchID, w.from, w.to, brands).Scan(&out.Count, &out.Paid, &out.Bonus, &out.Cash, &out.Card, &out.Online, &out.Revoked,
 		&out.RevokedCash, &out.RevokedBonus); err != nil {
+		return err
+	}
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(p.amount), 0), count(DISTINCT j.order_id) FILTER (WHERE j.kind = 'change_in')
+		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
+			JOIN wallet_accounts wa ON wa.id = p.account_id AND wa.kind = 'stored_principal'
+			JOIN orders o ON o.id = j.order_id JOIN branches b ON b.id = j.branch_id
+		WHERE j.branch_id = $1 AND j.kind IN ('change_in', 'change_revoke') AND `+w.in("j.created_at")+`
+			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, w.from, w.to, brands).
+		Scan(&out.ChangeIn, &out.ChangeCount); err != nil {
 		return err
 	}
 	if brands != nil {

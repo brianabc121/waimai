@@ -18,6 +18,7 @@ import { seqText } from '../seq'
 import type { BoardChange, FinishResult, Order, PayChannel, PayOptions } from '../types'
 import '../dispatch'
 import '../riderFloat'
+import { planAtDoor } from '../change'
 import { FAIL_CODES, type FailCode } from '../deliveryFail'
 
 const props = defineProps<{ branchId: number; riderId: number; name: string; orders: Order[]
@@ -32,11 +33,16 @@ type Reason = FailCode
 const doorDue = (o: Order, online = false): number => (o.due ?? 0) <= 0 || o.payment_status === 'paid' ? 0
   : online ? o.due ?? 0 : o.cash_due ?? o.due ?? 0
 const changeOf = (o: Order) => props.changes[String(o.id)]?.change ?? 0
+// The change the customer chose to have put into their balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.7, LQ16): worked
+// out from what they handed over, as the server does; its cash comes back with the order's. Such an order's row
+// starts at the note they said, and what was handed over goes to the server with it.
+const stores = (o: Order) => !!o.tender_change && !o.tender_change.done && (o.change_to ?? 'cash') !== 'cash'
+const startGot = (o: Order) => stores(o) && !o.tender_change!.why && o.cash_tender && o.cash_tender >= doorDue(o) ? o.cash_tender : doorDue(o)
 // why: nothing picked at first, as in the desk's own dialog. "Could not reach the customer" was picked beforehand, and
 // a tap on 没送到 alone wrote the failure down as the customer's side (review 21f1e0c F14-11)
 interface Row { o: Order; outcome: 'delivered' | 'failed'; pay: 'cash' | 'online'; got: string; channel: number; why: Reason | ''
   note: string; edit: boolean }
-const rowOf = (o: Order): Row => ({ o, outcome: 'delivered', pay: 'cash', got: String(toMajor(doorDue(o))), channel: 0,
+const rowOf = (o: Order): Row => ({ o, outcome: 'delivered', pay: 'cash', got: String(toMajor(startGot(o))), channel: 0,
   why: '', note: '', edit: false })
 const rows = reactive<Row[]>(props.orders.map(rowOf))
 // the board was read again: an order the rider finished on the phone leaves, one whose amount changed is
@@ -45,7 +51,7 @@ watch(() => props.orders, os => {
   for (let i = rows.length - 1; i >= 0; i--) {
     const o = os.find(x => x.id === rows[i].o.id)
     if (!o) { rows.splice(i, 1); continue }
-    if (doorDue(o) !== doorDue(rows[i].o)) rows[i].got = String(toMajor(doorDue(o)))
+    if (doorDue(o) !== doorDue(rows[i].o)) rows[i].got = String(toMajor(startGot(o)))
     rows[i].o = o
   }
 })
@@ -70,8 +76,15 @@ const rowDue = (r: Row) => doorDue(r.o, r.pay === 'online')
 // what the rider took at the door in cash: at most what was due (P13), more was change given back
 const takenOf = (r: Row) => r.outcome !== 'delivered' || r.pay !== 'cash' || badGot(r) ? 0 : Math.min(gotOf(r), doorDue(r.o))
 const shortOf = (r: Row) => r.outcome === 'delivered' && r.pay === 'cash' && doorDue(r.o) > 0 && !badGot(r) ? Math.max(0, doorDue(r.o) - gotOf(r)) : 0
-// what the order brings back: the cash taken and the change (PS10); not delivered, the change alone
-const backOf = (r: Row) => takenOf(r) + changeOf(r.o)
+// what of the customer's change went into their balance: the way they chose, for what they handed over. A way that
+// cannot be done now (the store's or the country's switch, over the most of an order) stores nothing: the rider
+// gave it back in cash.
+const planOf = (r: Row) => planAtDoor(badGot(r) ? 0 : gotOf(r), doorDue(r.o), r.o.change_to, '', r.o.tender_change?.rule)
+const storeOf = (r: Row) => r.outcome !== 'delivered' || r.pay !== 'cash' || !stores(r.o) || doorDue(r.o) <= 0 || planOf(r).err ? 0 : planOf(r).store
+const anyStore = computed(() => rows.some(r => stores(r.o)))
+// what the order brings back: the cash taken, what went into the balance and the change (PS10, LQ16); not
+// delivered, the change alone
+const backOf = (r: Row) => takenOf(r) + storeOf(r) + changeOf(r.o)
 const owed = computed(() => props.before + rows.reduce((s, r) => s + backOf(r), 0))
 // the change of orders the rider still carries that are not on this sheet (given, not picked up yet)
 const still = computed(() => Math.max(0, props.float - props.floatBack - rows.reduce((s, r) => s + changeOf(r.o), 0)))
@@ -111,6 +124,9 @@ async function go() {
       const due = rowDue(r)
       if (r.outcome === 'failed') return { order_id: r.o.id, outcome: 'failed', code: r.why, reason: r.note.trim() }
       if (due > 0 && r.pay === 'online') return { order_id: r.o.id, outcome: 'delivered', due, collected: 0, pay: { type: 'online', channel_id: r.channel } }
+      // given: what the customer handed over, by which the change that goes into their balance is worked out; a way
+      // that cannot be done now is given back in cash
+      if (due > 0 && stores(r.o)) return { order_id: r.o.id, outcome: 'delivered', due, collected: takenOf(r), given: gotOf(r), change_to: planOf(r).err ? 'cash' : undefined }
       return { order_id: r.o.id, outcome: 'delivered', due, collected: due > 0 ? takenOf(r) : 0 }
     }),
   }
@@ -155,15 +171,17 @@ async function go() {
           <span>{{ t('dsp.fin.owed') }}</span><b class="d-money" data-testid="dp-back-owed">{{ money(owed, currency) }}</b>
         </div>
         <p class="muted small">{{ t('dsp.fin.hint') }}</p>
+        <p v-if="anyStore" class="muted small" data-testid="dp-back-store-hint">{{ t('zl.d.owed') }}</p>
         <div class="fin-t">
-          <div class="fin-h"><span>{{ t('dsp.fin.h_no') }}</span><span>{{ t('dsp.fin.h_door') }}</span><span>{{ t('dsp.fin.h_change') }}</span><span>{{ t('dsp.fin.h_back') }}</span></div>
+          <div class="fin-h" :class="{ s5: anyStore }"><span>{{ t('dsp.fin.h_no') }}</span><span>{{ t('dsp.fin.h_door') }}</span><span v-if="anyStore">{{ t('zl.d.h_store') }}</span><span>{{ t('dsp.fin.h_change') }}</span><span>{{ t('dsp.fin.h_back') }}</span></div>
           <div v-for="r in rows" :key="r.o.id" class="fin-r" :class="{ off: r.outcome === 'failed' }" :data-back="r.o.public_no">
-            <div class="fin-l">
+            <div class="fin-l" :class="{ s5: anyStore }">
               <span class="fin-no"><b>{{ seqText(r.o) }}</b> {{ r.o.public_no }}</span>
               <span v-if="r.outcome === 'failed'" class="d-chg" data-testid="dp-back-failed">{{ t('dsp.fin.failed') }}</span>
               <span v-else-if="doorDue(r.o) === 0" class="d-paid">{{ t('dsp.paid') }}</span>
               <span v-else-if="r.pay === 'online'" class="d-money">{{ t('dsp.bk.online') }}</span>
               <span v-else class="d-money" data-testid="dp-back-door">{{ money(takenOf(r), r.o.currency) }}</span>
+              <span v-if="anyStore" class="d-money" :class="{ keep: storeOf(r) > 0 }" data-testid="dp-back-store">{{ storeOf(r) ? money(storeOf(r), r.o.currency) : '—' }}</span>
               <span class="d-money" data-testid="dp-back-change">{{ changeOf(r.o) ? money(changeOf(r.o), r.o.currency) : '—' }}</span>
               <b class="d-money" data-testid="dp-back-back">{{ money(backOf(r), r.o.currency) }}</b>
             </div>
@@ -178,7 +196,7 @@ async function go() {
                 <button type="button" :class="{ on: r.pay === 'cash' }" data-act="cash" @click="r.pay = 'cash'">{{ t('dsp.bk.cash') }}</button>
                 <button type="button" :class="{ on: r.pay === 'online' }" data-act="online" @click="online(r)">{{ t('dsp.bk.online') }}</button>
               </div>
-              <label v-if="r.pay === 'cash'" class="bk-got">{{ t('dsp.bk.got') }}
+              <label v-if="r.pay === 'cash'" class="bk-got">{{ stores(r.o) ? t('zl.d.given') : t('dsp.bk.got') }}
                 <input v-model="r.got" class="input" inputmode="decimal" :class="{ bad: badGot(r) }" data-testid="dp-back-got"></label>
               <div v-else class="seg wrap">
                 <button v-for="c in channels ?? []" :key="c.id" type="button" :class="{ on: r.channel === c.id }" data-act="channel" @click="r.channel = c.id">{{ channelName(c) }}</button>
@@ -194,7 +212,7 @@ async function go() {
             </template>
           </div>
           <div v-if="before > 0" class="fin-r before" data-testid="dp-back-before">
-            <div class="fin-l"><span class="fin-no">{{ t('dsp.fin.before') }}</span><span></span><span></span><b class="d-money">{{ money(before, currency) }}</b></div>
+            <div class="fin-l" :class="{ s5: anyStore }"><span class="fin-no">{{ t('dsp.fin.before') }}</span><span></span><span v-if="anyStore"></span><span></span><b class="d-money">{{ money(before, currency) }}</b></div>
           </div>
         </div>
         <p v-if="still > 0" class="muted small" data-testid="dp-back-still">{{ t('rf.b.still', { s: money(still, currency) }) }}</p>
@@ -229,6 +247,8 @@ async function go() {
 .fin-owed b { font-size: 22px; color: var(--brand); }
 .fin-t { border: 1px solid var(--line); border-radius: 11px; overflow: hidden; }
 .fin-h, .fin-l { display: grid; grid-template-columns: minmax(0, 1.6fr) 1fr 1fr 1fr; gap: 6px; align-items: center; }
+.fin-h.s5, .fin-l.s5 { grid-template-columns: minmax(0, 1.5fr) 1fr 1fr 1fr 1fr; }
+.d-money.keep { color: #1d7a46; }
 .fin-h { font-size: 12px; color: var(--muted); padding: 6px 10px; background: #faf6ef; }
 .fin-h span:not(:first-child), .fin-l > :not(:first-child) { text-align: right; }
 .fin-r { border-top: 1px solid var(--line); padding: 7px 10px; display: grid; gap: 5px; font-size: 13.5px; }

@@ -82,6 +82,7 @@ import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 import type { EditPart } from '../orderEdit'
 import { amountLine } from '../cashChange'
 import { cashTakeLine, tenderLine } from '../cash'
+import { doneChangeLine, riderChangeLine } from '../change'
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
 
@@ -1137,7 +1138,9 @@ const guideCard = computed(() => {
                 <div v-if="selected.changed?.amount" class="small" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
                   · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
                 <div v-if="cashTakeLine(selected)" class="small detail-cash" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
-                <div v-if="tenderOf(selected).text" class="small detail-cash" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
+                <div v-if="riderChangeLine(selected)" class="small detail-cash" data-testid="order-change-way">{{ riderChangeLine(selected) }}</div>
+                <div v-else-if="tenderOf(selected).text" class="small detail-cash" :style="{ color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
+                <div v-if="doneChangeLine(selected)" class="small detail-cash" data-testid="order-change-done">{{ doneChangeLine(selected) }}</div>
                 <div v-if="creditPending(selected)" class="small credit-pending" data-testid="detail-credit-pending">{{ t('bf.pending', { s: money(selected.credit_wanted ?? 0, selected.currency) }) }}</div>
                 <!-- on the amounts while something is left to pay (docs/BALANCE_FIRST_DESIGN.md §4.6) -->
                 <button v-if="canSpendCredit(selected)" type="button" class="btn small credit-spend" data-testid="credit-spend-btn" @click="spending = true">

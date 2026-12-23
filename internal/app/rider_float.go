@@ -126,6 +126,13 @@ func giveChangeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64,
 		return false, err
 	}
 	amount, guess := pricing.ChangeFor(now, tender, big)
+	// change that goes into the customer's balance is not carried: only
+	// the part the rider gives back in cash (LQ15)
+	if back, ok, err := changeToCarry(ctx, tx, o.ID, o.BranchID, now, tender); err != nil {
+		return false, err
+	} else if ok {
+		amount, guess = back, false
+	}
 	if typed != nil {
 		if max := changeCap(tender, big); *typed > max {
 			return false, errChangeOver(max)
@@ -175,8 +182,10 @@ type BoardChange struct {
 	Guess  bool  `json:"guess"`
 	Max    int64 `json:"max"`
 	// Back is what the rider brings back for it: the cash to take at the
-	// door and the change (PS10).
-	Back int64 `json:"back"`
+	// door, the change, and what of the customer's change is to go into
+	// their balance (Store, LQ16): the rider keeps that cash too (PS10).
+	Back  int64 `json:"back"`
+	Store int64 `json:"store,omitempty"`
 }
 
 // boardChange is the change of the orders on the desk that have cash to
@@ -191,6 +200,13 @@ func boardChange(ctx context.Context, q Querier, branchID int64, orders []*Order
 		due := boardDue(o)
 		c := BoardChange{Max: changeCap(o.CashTender, big)}
 		d := o.Delivery
+		// the customer's change that is to go into their balance: none is
+		// carried for it, and the rider brings its cash back (LQ15, LQ16)
+		tc := o.TenderChange
+		stores := tc != nil && !tc.Done && tc.Why == "" && o.CashTender != nil && *o.CashTender > due && due > 0
+		if stores {
+			c.Store = tc.Store
+		}
 		switch {
 		case d != nil && d.Change > 0 && slices.Contains([]string{"assigned", "picked_up", "arrived"}, d.Status):
 			c.Change, c.Given = d.Change, true
@@ -201,12 +217,14 @@ func boardChange(ctx context.Context, q Querier, branchID int64, orders []*Order
 			if due == 0 {
 				continue
 			}
+		case due > 0 && stores:
+			c.Change = tc.Back
 		case due > 0:
 			c.Change, c.Guess = pricing.ChangeFor(due, o.CashTender, big)
 		default:
 			continue
 		}
-		c.Back = due + c.Change
+		c.Back = due + c.Change + c.Store
 		out[o.ID] = c
 	}
 	return out, nil
@@ -506,7 +524,7 @@ func (a *App) RiderMyCash(ctx context.Context, riderID int64) ([]MyCash, error) 
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.currency, x.taken, x.pending, x.float, x.short FROM (
 			SELECT branch_id, sum(taken)::bigint AS taken, sum(pending)::int AS pending, sum(float)::bigint AS float,
 				sum(short)::bigint AS short FROM (
-				SELECT branch_id, amount_collected AS taken, 1 AS pending, 0 AS float, 0 AS short FROM cash_collections
+				SELECT branch_id, amount_collected + change_in AS taken, 1 AS pending, 0 AS float, 0 AS short FROM cash_collections
 					WHERE rider_id = $1 AND reconcile_status = 'pending'
 				UNION ALL
 				SELECT branch_id, 0, 0, amount, 0 FROM rider_floats WHERE rider_id = $1 AND status = 'out'

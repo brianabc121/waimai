@@ -255,7 +255,7 @@ func (a *App) ShiftDay(ctx context.Context, branchID int64, brands []int64, day 
 	if span := int(out.Total.To.Sub(out.Total.From) / time.Minute); covered < span || outside.Sales.Orders+outside.Sales.Cancelled > 0 ||
 		t.Count > 0 || t.Total != 0 || t.Refunds.Count > 0 || t.Stored.Count > 0 || t.Stored.Cashouts > 0 || t.Stored.Revoked != 0 ||
 		t.Cash.Expected != 0 || t.Cash.RiderCollected != 0 || t.Staff.Count > 0 || t.Staff.SupplierCount > 0 ||
-		t.Cash.FloatOut != 0 || t.Cash.FloatIn != 0 {
+		t.Cash.FloatOut != 0 || t.Cash.FloatIn != 0 || t.Cash.ChangeTaken != 0 || t.Cash.ChangeIn != 0 || t.Stored.ChangeIn != 0 {
 		out.Shifts = append(out.Shifts, outside)
 	}
 	return out, nil

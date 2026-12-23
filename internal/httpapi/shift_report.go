@@ -160,12 +160,14 @@ func (s *Server) shiftReportDay(c *gin.Context, bid int64) {
 		line(w("退款", "Refunds"), func(x app.ShiftColumn) any { return m(x.Takings.Refunds.Total) }),
 		line(w("净收款", "Net takings"), func(x app.ShiftColumn) any { return m(x.Takings.Net) }),
 		line(w("储值充值（不算收款）", "Stored value sold (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Stored.Paid) }),
+		line(w("找零存进余额（不算收款）", "Change put into balances (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Stored.ChangeIn) }),
 		line(w("卖次卡（不算收款）", "Session cards sold (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Packs.SoldPaid) }),
 		line(w("代收小费（不算收款）", "Tips held for staff (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Tips.Total) }))
 	if r.Whole {
 		rows = append(rows, []any{}, []any{w("钱箱", "Cash drawer")},
 			line(w("店里收的现金", "Cash taken at the store"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Counter) }),
 			line(w("骑手已交回", "Handed in by riders"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.RiderReturned) }),
+			line(w("骑手交回的找零存入", "Change stored for customers, handed in"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.ChangeIn) }),
 			line(w("现金退款", "Cash refunds"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Refunded) }),
 			line(w("储值收的现金", "Cash for stored value"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Stored()) }),
 			line(w("次卡收的现金", "Cash for session cards"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Packs()) }),
