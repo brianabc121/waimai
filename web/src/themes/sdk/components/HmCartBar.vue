@@ -27,6 +27,9 @@ const nextPromo = computed(() => s.value.next)
 const minimum = computed(() => sh.minimum.value)
 const missing = computed(() => sh.missing.value)
 const appendTok = sh.append.tok
+// adding to a group order: the button puts the goods into it (with nothing
+// chosen it takes the customer's own out again)
+const goLabel = computed(() => sh.gorder.id ? t(count.value || !sh.gorder.mine.value ? 'ug.go.bar' : 'ug.go.bar_none') : appendTok ? t('ao.c.go') : t('checkout'))
 const soon = computed(() => sh.soon.value)
 const canOrder = computed(() => sh.canOrder.value)
 </script>
@@ -56,7 +59,7 @@ const canOrder = computed(() => sh.canOrder.value)
       <div v-if="count && minimum > subtotal" class="small muted">{{ t('below_min', { amt: money(minimum - subtotal, cur) }) }}</div>
       <div v-else-if="nextPromo" class="small" style="color:var(--brand-dark)">{{ t('more_for_promo', { amt: money(nextPromo.threshold - goods, cur), name: promoLabel(nextPromo, cur) }) }}</div>
       <button v-if="count && missing.length" class="btn block big must" data-testid="required-missing" @click="sh.toRequired()">{{ t('sf.required_pick') }} · {{ mn(missing[0]) }}</button>
-      <button v-else class="btn primary block big" data-testid="go-checkout" :disabled="sh.blocked.value" @click="sh.checkout()">{{ appendTok ? t('ao.c.go') : t('checkout') }}<template v-if="count"> · {{ money(deal.now, cur) }}</template></button>
+      <button v-else class="btn primary block big" data-testid="go-checkout" :disabled="sh.blocked.value" @click="sh.checkout()">{{ goLabel }}<template v-if="count"> · {{ money(deal.now, cur) }}</template></button>
     </div>
   </div>
 
@@ -82,7 +85,7 @@ const canOrder = computed(() => sh.canOrder.value)
         </div>
       </div>
       <button v-if="count && missing.length" class="go must" data-testid="required-missing" @click="sh.toRequired()">{{ t('sf.required_pick') }}</button>
-      <button v-else class="btn primary go" :disabled="sh.blocked.value" data-testid="go-checkout-bar" @click="sh.checkout()">{{ !canOrder ? (soon ? t('sf.soon') : store.branch.paused ? t('paused') : t('closed')) : appendTok ? t('ao.c.go') : t('checkout') }}</button>
+      <button v-else class="btn primary go" :disabled="sh.blocked.value" data-testid="go-checkout-bar" @click="sh.checkout()">{{ !canOrder ? (soon ? t('sf.soon') : store.branch.paused ? t('paused') : t('closed')) : goLabel }}</button>
     </div>
   </div>
 </template>

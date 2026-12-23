@@ -16,6 +16,7 @@ import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import PerkCard from './PerkCard.vue'
 import OwnPollCard from './OwnPollCard.vue'
+import GroupOrderCard from './GroupOrderCard.vue'
 import MsgMeta from '../im/MsgMeta.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
@@ -42,7 +43,7 @@ const props = defineProps<{
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
 // post: the line telling of the store's post to the group was tapped (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 // refuse: its writer's "不同意" to the store picking it (精华, §7.5)
-const emit = defineEmits<{ link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; poll: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
+const emit = defineEmits<{ link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; poll: [what: string, arg?: unknown]; gorder: [what: 'open' | 'due']; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -101,6 +102,12 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       </div>
       <div v-else-if="m.kind === 'poll'" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
         <span class="gm-text">{{ t('grp.kind_poll') }} {{ m.poll?.question }}</span></div>
+      <!-- a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2); the platform reads a reported one as words -->
+      <div v-else-if="m.kind === 'gorder' && m.gorder && viewer === 'customer'" class="gm-poll" @click="emit('pick')">
+        <GroupOrderCard :c="m.gorder" @open="emit('gorder', 'open')" @due="emit('gorder', 'due')" />
+      </div>
+      <div v-else-if="m.kind === 'gorder'" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
+        <span class="gm-text">{{ t('grp.kind_gorder') }} {{ m.gorder?.store }} {{ m.body }}</span></div>
       <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
         <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
         <!-- a voice message of a group customers made (docs/USER_GROUP_DESIGN.md §7.4): its file is kept 90 days -->

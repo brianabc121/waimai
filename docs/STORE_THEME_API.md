@@ -120,7 +120,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
 | `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
-| `SDK_VERSION` | `'1.2.1'` |
+| `SDK_VERSION` | `'1.2.2'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -511,6 +511,7 @@ web/src/themes/<key>/
 - SDK 1.1.3（商家评分规则，[RATING_DESIGN.md](RATING_DESIGN.md)）：`store.rating.average` 改成平台评分规则算出的店铺分——最近几个月（平台设，默认 2 个月）的评价够了是它们的平均分，不够（包括还没有评价的新店）是平台设的默认分（默认 5.0），所以新店也有分，`rating` 不再因为没有评价而是 `null`；`count` 还是全部评价条数，可能是 0。经典、大图橱窗、品牌故事三套模板跟着出 1.0.1：没有评价时不写“(0)”“0 条评价”。
 - SDK 1.2（代码审查 21f1e0c 第 5 批，8 套模板都跟着出了修订版）。**新加的**：`oftenRead` / `oftenBump` / `oftenOrder` / `oftenText`（“常买”“常点”的计数，第 4.4 节）；CSS 变量 `--hm-top`（加单提示条的高度，吸顶的栏让开它）。**修的**：`<HmPage look="brand">` 下购物篮栏、结算按钮和优惠弹层的字用 `--hm-on-brand`（原来写死白色，浅色主色上看不清），`--tabs` 在每种外观下都有值；`useCatalog().categories` 不再带这个渠道没有商品的分类，`byId` 只认这一页的商品；`useCart().canCheckout` 在购物篮空的时候是 `false`；`when(…, 'ago')` 先取整再选单位（原来会写“60 分钟前”“24 小时前”）；`remember` 按店分开记；平台自己的组件（购物篮、选项、商品详情这些）出错不再算成模板坏了、也不把模板换成经典（`HmPlatformParts`）；桌边点商品能打开商品详情（`openItem` 原来在桌台外壳里什么都不做）。
 - SDK 1.2.1（顾客评价页改版，[STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md)）：`<HmReviews>` 换了样子（汇总卡带分项横条、每条评价一张卡片带分项和完整的五颗星、自己的评价带“我的评价”和“删除”），**颜色改用配色方案的变量**、不再是白底，四周不带边距；顾客删了自己的评价，`store.rating` 跟着更新。模板要做的：以前给它垫了浅色底的去掉（夜宵 1.0.3 去掉了 `nt-paper`）；页面不是照配色方案画的（经典用商城的深红米金），在外面包一层把上面几个 `--hm-*` 变量设成自己的颜色（经典 1.0.3 的 `.shop-reviews`）。大图橱窗、品牌故事不用改。
+- SDK 1.2.2（自建群拼单，[USER_GROUP_DESIGN.md](USER_GROUP_DESIGN.md) 第 11.2 节）：顾客从拼单页点“加我的”进店铺页（网址带 `?gorder=`）时，`<HmPage>` 顶上多一条“正在给「群名」的拼单加商品”的提示条（和加单提示条同一个位置，高度同样算进 `--hm-top`），`<HmCartBar>` 的结算按钮写“加进拼单”，点了把选好的商品放进拼单、回拼单页；这时不算起送价、必选分类和优惠（那些是整张单的，发起人结算时算）。模板不用改，也没有新的导出。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块（店主可能存过）是主版本。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

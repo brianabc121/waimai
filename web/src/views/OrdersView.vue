@@ -35,6 +35,7 @@ import { telHref } from '../dial'
 import { shopPhone } from '../phoneText'
 import './work/strings'
 import { shortStamp, stamp } from '../orders'
+import { whoLetter } from '../groupOrderStrings'
 import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
@@ -849,6 +850,7 @@ const guideCard = computed(() => {
                     <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
                     <span v-if="o.shift_day" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
                     <span v-if="o.relay_id" class="tag info" data-testid="relay-tag">{{ t('od.relay_tag') }}</span>
+                    <span v-if="o.group_cart_id" class="tag info" data-testid="gorder-tag">{{ t('ug.go.m_tag', { n: o.group_people ?? 1 }) }}</span>
                     <span v-if="addrMarked(o)" class="tag bad" data-testid="addr-changed-tag">{{ t('oe.tag.addr') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
                     <span v-else-if="otherMarked(o)" class="tag warn" :data-testid="o.changed?.amount ? 'amount-changed-tag' : 'details-changed-tag'">{{ markText(o) }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
                   </span>
@@ -985,6 +987,8 @@ const guideCard = computed(() => {
               </template>
             </div>
             <div v-if="selected.relay_id" class="banner info" data-testid="relay-banner">{{ t('od.relay_from', { title: selected.relay_title ?? '' }) }}</div>
+            <!-- a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): the letters say whose each line is -->
+            <div v-if="selected.group_cart_id" class="banner info" data-testid="gorder-banner">{{ t('ug.go.m_banner', { n: selected.group_people ?? 1 }) }}</div>
             <div v-if="selected.scheduled_for" class="banner info">{{ t(selected.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} <b>{{ whenText(selected.scheduled_for, selected.timezone) }}</b>
               <span v-if="selected.release_at"> · {{ t('kitchen_from') }} {{ whenText(selected.release_at, selected.timezone) }}</span></div>
             <template v-if="failed(selected)">
@@ -1120,6 +1124,7 @@ const guideCard = computed(() => {
                     <div class="detail-line-main">
                       <div class="detail-line-name">
                         <span v-if="baskets(selected)" class="tag info">{{ t('basket_short', { n: it.basket }) }}</span>
+                        <span v-if="selected.group_cart_id && it.who" class="tag info" data-testid="line-who">{{ whoLetter(it.who) }}</span>
                         <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
                         <span v-if="it.code" class="detail-line-code" data-testid="line-code">{{ it.code }}</span>
                         <!-- one name, in the language the back office is set to (brian 2026-12-20) -->

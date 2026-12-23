@@ -281,6 +281,7 @@ const api: ShellApi = {
   get slug() { return access.value?.slug ?? '' },
   channel, store: store as Ref<Storefront>,
   append: { tok: '', order: ref(null) },
+  gorder: { id: 0, group: ref(''), open: ref(false), mine: ref(false) },
   cart: deliveryCart, items: allItems, currency: computed(() => store.value?.branch.currency ?? 'PHP'),
   orderable: it => !it.sold_out, qtyOf, add,
   // the round's lines are not one per item: "−" takes from the first of them
