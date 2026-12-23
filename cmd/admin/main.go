@@ -9,6 +9,11 @@
 // account whose phone and backup codes were both lost; it sets it up again at
 // its next sign-in (docs/SECURITY_DESIGN.md SEC-6).
 //
+// A site where no limit of the platform's fee was ever set gets the limits
+// the design suggests with it (docs/PLATFORM_FEE_DESIGN.md §13.5): a merchant
+// that owes that much can only look, from the first day. A limit the
+// platform has set is never changed here.
+//
 // On the open API's sandbox (OPEN_SANDBOX=true), which deploy/sandbox-rebuild.sh
 // wipes and makes again every week, ADMIN_TWO_STEP_KEY gives the new
 // administrator the authenticator key it had: the entry on the phone goes on
@@ -150,4 +155,31 @@ func main() {
 		}
 	}
 	log.Printf("platform administrator %q is ready", username)
+	if !feeLimitsBegin(cfg) {
+		return
+	}
+	limits, err := a.BeginFeeLimits(ctx, username)
+	if err != nil {
+		log.Fatalf("fee limits: %v (the administrator is ready; run the command again for the limits)", err)
+	}
+	if len(limits) > 0 {
+		log.Printf("what a merchant may owe of the platform's fee before it can only look, to begin with: %s (平台后台 → 平台服务费 → 费率和上限)",
+			feeLimitsText(limits))
+	}
+}
+
+// feeLimitsBegin: does this site get the fee limits the design suggests when
+// its administrator is made (docs/PLATFORM_FEE_DESIGN.md §13.5). Every site
+// but the open API's sandbox: the stores there are the demo's, nobody pays
+// their fees, and with a limit the developers trying the API would find
+// them stopped (402 FEE_LOCKED) within the week.
+func feeLimitsBegin(cfg config.Config) bool { return !cfg.OpenSandbox }
+
+// feeLimitsText writes the limits for the log: "MYR 150.00, PHP 2000.00".
+func feeLimitsText(limits []app.FeeLimit) string {
+	out := make([]string, len(limits))
+	for i, l := range limits {
+		out[i] = fmt.Sprintf("%s %d.%02d", l.Currency, l.Limit/100, l.Limit%100)
+	}
+	return strings.Join(out, ", ")
 }
