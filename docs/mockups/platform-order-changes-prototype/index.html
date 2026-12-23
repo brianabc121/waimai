@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>平台推单补齐效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="../checklist-prototype/checklist.css" />
+<link rel="stylesheet" href="../open-api-prototype/oa.css" />
+<style>
+.p-kv { display:grid; grid-template-columns:86px 1fr; gap:3px 10px; font-size:13px; }
+.p-kv span:nth-child(odd) { color:#8a7b6f; }
+.p-old { color:#9a8f85; text-decoration:line-through; }
+.p-toast { background:#2b211c; color:#fff; border-radius:10px; padding:9px 14px; font-size:13.5px; display:flex; gap:10px; align-items:center; box-shadow:0 6px 18px rgba(0,0,0,.18); }
+.p-toast b { color:#f4cf73; }
+.p-log { display:grid; gap:4px; font-size:12.8px; }
+.p-log div { display:flex; gap:8px; } .p-log time { color:#8a7b6f; width:42px; flex:none; font-variant-numeric:tabular-nums; }
+.p-win { display:grid; grid-template-columns:210px repeat(5,1fr); font-size:12.8px; border:1px solid #ddd3c4; border-radius:10px; overflow:hidden; background:#fff; }
+.p-win div { padding:7px 9px; border-bottom:1px solid #f1e8da; border-right:1px solid #f1e8da; }
+.p-win .h { background:#f6eedf; font-weight:800; } .p-win .y { color:#1f7a35; font-weight:700; } .p-win .n { color:#a02c20; } .p-win .m { color:#6b3c00; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 平台推单补齐 · 效果图原型。?s=1..4 每一张图（docs/PLATFORM_ORDER_CHANGES_DESIGN.md）。商户、门店、平台、人名、数字都是示意数据。
+// 示意：商户“一品湘餐饮”马卡蒂店，菲律宾，比索 ₱；本地小平台 KainNow（虚构）；门店骑手 Rommel；平台骑手 Pedro、Juan。数字是方案第 10.3 节的手算样例 KF-S9–KF-S12。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  key: (s = 15) => sv('<circle cx="7.5" cy="15.5" r="4"/><path d="m10.5 12.5 9-9M16 7l3 3M14 9l2 2"/>', s, 2),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  copy: (s = 14) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 2),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  check: (s = 12) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  lock: (s = 13) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2),
+  send: (s = 14) => sv('<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>', s, 2),
+  link: (s = 14) => sv('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', s, 2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  pause: (s = 14) => sv('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', s, 2),
+  retry: (s = 14) => sv('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>', s, 2),
+  dl: (s = 14) => sv('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>', s, 2),
+  book: (s = 14) => sv('<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>', s, 2),
+  shield: (s = 14) => sv('<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/>', s, 2),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 13, 2.6),
+}
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const tg = (c, t) => `<span class="a-tag ${c}">${t}</span>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const head = (t, sub, acts = '') => `<div class="ohd"><div><h1>${t}</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (list, on) => `<div class="ox-tabs2">${list.map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? (String(n).startsWith('!') ? `<span class="rd">${n.slice(1)}</span>` : `<span class="n">${n}</span>`) : ''}</span>`).join('')}</div>`
+const pc = (sideHtml, inner, st2 = '') => `<div class="pc" style="${st2}">${sideHtml}<div class="main">${inner}</div></div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const plat = (k) => ({ grab: ['#00b14f', 'G'], fp: ['#d70f64', 'fp'], kn: ['#2f5f8a', 'K'] })[k]
+const pIc = (k, s = 28) => { const [c, t] = plat(k); return `<span class="a-plat" style="background:${c};width:${s}px;height:${s}px">${t}</span>` }
+
+// 门店后台侧栏（照 StaffLayout.vue 的顺序，节选）
+function side(on, o = {}) {
+  const nav = [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品'], ['库存'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['品牌'], ['设置', ['店铺设置', '外卖平台', '开放接口']]]
+  let h = `<aside class="side"><div class="shop">${o.shop || '一品湘 马卡蒂店'}<small>${o.sub || '餐饮 · Makati · 店主 林老板'}</small></div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}${o.badge && o.badge[g] ? `<span class="navn">${o.badge[g]}</span>` : ''}</div>`
+    if (subs && subs.includes(on)) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${s === '开放接口' ? '<span class="nw">新</span>' : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+// 平台后台侧栏（照 AdminLayout.vue 的分组，节选），新加“开放平台”分组
+const oaTabs = (on) => tabs([['密钥', '3'], ['Webhook', '2'], ['外卖平台接入', '!1'], ['调用记录'], ['开发文档']], on)
+const oaHead = (acts = '') => head('开放接口', '让你自己的程序、外卖平台连上这家店 · 只有店主看得到这一页', acts)
+const S = {}
+
+// ===================== 01 流程 =====================
+S[1] = () => {
+  const X = [195, 585, 975, 1365]
+  const msg = (from, to, text, back = false) => {
+    const l = Math.min(X[from], X[to]), r = Math.max(X[from], X[to]), dir = X[to] > X[from] ? 'r' : 'l'
+    return `<div class="a-msg"><div class="ln ${dir} ${back ? 'back' : ''}" style="left:${l - 22}px;width:${r - l}px"></div><div class="tx" style="left:${l - 22 + 10}px">${text}</div></div>`
+  }
+  const self = (at, text) => `<div class="a-msg" style="height:auto;padding:2px 0 6px"><div class="self" style="position:relative;top:0;margin-left:${X[at] - 22 - 190}px;width:380px;white-space:normal;z-index:1">${text}</div></div>`
+  const sep = (t) => `<div style="text-align:center"><span class="a-sep">${t}</span></div>`
+  const body = [
+    sep('一、推单：这张单商家自己送'),
+    msg(0, 1, '<b>① POST /platform/v1/orders</b>　KN-88213 · delivery.by = store · 地址、收货电话 · 配送费 49.00 · 顾客实付 329.00'),
+    self(1, '这个绑定开了“接本店配送的单”吗（没开回 422）→ 建平台单，配送方式“外卖”→ 引擎算钱：330.00 − 30.00 − 20.00 + 49.00 = 329.00，和平台说的一致'),
+    msg(1, 2, '新订单：标“KainNow · 商家配送”，带地址和电话，后厨照常打印'),
+    msg(1, 0, '201：order_id、status、amount_check = ok、delivery.by = store', true),
+    sep('二、还没交给骑手：平台改单'),
+    msg(0, 1, '<b>② PUT …/KN-88213</b>　revision 2 · 改后的整张单：奶茶 ×3，没有蛋糕了 · 顾客实付 359.00'),
+    self(1, '和现在的单比：奶茶多 1 杯 → 加单小票；蛋糕没了、还没做 → 直接撤。整张按新内容重算：360.00 − 30.00 − 20.00 + 49.00 = 359.00，佣金 66.00'),
+    msg(1, 2, '订单台标红“平台改了订单”，响一声，店员点“知道了”'),
+    sep('三、门店的骑手去送，路上平台改地址'),
+    msg(2, 3, '打包好，配送调度派给 Rommel（平台已收款，不收钱）'),
+    msg(1, 0, '回调 delivery.assigned：骑手名字、打码手机号、预计送达', true),
+    msg(3, 1, 'Rommel 确认取餐'),
+    msg(1, 0, '回调 delivery.picked_up　｜　从这里起：改单、取消回 409，地址还能改', true),
+    msg(0, 1, '<b>③ PATCH …/KN-88213/delivery</b>　新地址 · 配送费 69.00 · 顾客实付 379.00'),
+    self(1, '记一条改动（原地址留着）→ 配送费换成平台给的 69.00 → 订单金额 379.00，应收平台 399.00，预计到账 333.00'),
+    msg(1, 3, '订单台和 Rommel 手机标红“地址已改”，推送，Rommel 要点“知道了”'),
+    msg(3, 1, 'Rommel 点送达（送不到就点送失败）'),
+    msg(1, 0, '回调 delivery.delivered（或 delivery.failed 带原因，平台改地址后可以再送）', true),
+    sep('四、送完以后只有补款和扣款'),
+    msg(0, 1, '<b>④ POST …/KN-88213/adjustments</b>　kind = credit 25.00（补款）；kind = deduction 10.00（扣款）→ 应收平台 399.00 + 25.00 − 10.00 = 414.00'),
+  ].join('')
+  const win = [['', '接单前', '做的过程中', '打包好等取', '骑手取走后', '送达后'],
+    ['取消', 'y能', 'y能', 'y能', 'n不能，走扣款', 'n不能，走扣款'],
+    ['改单（商品、价钱、优惠）', 'y能', 'y能', 'y能', 'n不能，走扣款或补款', 'n同左'],
+    ['改地址、电话（商家配送）', 'y能', 'y能', 'y能', 'm能，骑手手机标红提醒', 'n不能'],
+    ['平台换骑手（平台配送）', 'y能', 'y能', 'm能，提醒柜台', 'm只记一笔', '—']]
+  const cell = (t, h) => { const k = 'ynm'.includes(t[0]) && t.length > 1 ? t[0] : ''; return `<div class="${h ? 'h' : k}">${k ? t.slice(1) : t}</div>` }
+  return board('图 01 一张“商家配送”的平台单：平台调什么、我们回什么、哪一段还能改', '平台骑手来取的单流程不变（开放接口方案图 07），只是骑手那一步多了电话、车牌和换人记录（图 03）。数字是方案第 10.3 节的手算样例。', `
+  <div class="frames" style="flex-direction:column;align-items:center;gap:18px"><div class="a-seq"><div class="hd"><div style="background:#e4eef8">${pIc('kn', 18)} 外卖平台（KainNow）</div><div style="background:#2b211c;color:#f4cf73">河马：/platform/v1</div><div style="background:#fff7e6">门店（订单台、后厨、调度）</div><div style="background:#e9f5ec">门店的骑手 Rommel</div></div>
+  <div class="body">${X.map(x => `<div class="lifel" style="left:${x - 22}px"></div>`).join('')}${body}</div></div>
+  <div style="width:1560px"><div class="a-sec" style="margin-bottom:6px">一张单什么时候还能改</div><div class="p-win">${win.map((r, i) => r.map((t, j) => cell(t, i === 0 || j === 0)).join('')).join('')}</div></div></div>`)
+}
+
+// ===================== 02 订单详情 =====================
+S[2] = () => {
+  const det = `<div class="a-card" style="flex:1.25"><h3>${pIc('kn', 24)} <span class="a-mono" style="font-size:18px">KN-88213</span> ${tg('info', '配送中')} <span class="otag off">来源：KainNow 接口</span><span class="otag warn">商家配送</span><span class="otag off">第 2 版</span><span class="sp"></span><span class="ob">打印</span></h3>
+    <div class="a-alert bad">${I.warn()} <span><b>地址已改（18:41 平台改的）：</b>骑手 Rommel 已出发，已推送到他手机，<b>还没点“知道了”</b>。配送费 ₱49.00 → ₱69.00（平台给的），金额 ₱359.00 → ₱379.00。<u>打电话给 Rommel</u></span></div>
+    <div class="a-alert warn">${I.info()} <span><b>平台改了订单（18:20，第 2 版）：</b>加 珍珠奶茶 ×1（已出加单小票）；减 芒果蛋糕 ×1（还没做，已撤）。金额 ₱329.00 → ₱359.00。</span><span class="a-muted" style="margin-left:auto;white-space:nowrap">阿梅 18:21 知道了</span></div>
+    <table class="ot tight"><tr><th>商品</th><th>数量</th><th>平台单价</th><th class="r">小计</th></tr>
+    <tr><td><b>珍珠奶茶</b> <span class="a-muted">T01 · 少糖</span></td><td>3 <span class="a-muted">原来 2</span></td><td class="a-num">₱120.00</td><td class="r a-num">₱360.00</td></tr>
+    <tr><td class="p-old">芒果蛋糕 <span class="a-muted">C07</span> ${tg('warn', '平台改单撤掉')}</td><td class="p-old">1</td><td class="a-num p-old">₱90.00</td><td class="r a-num p-old">₱90.00</td></tr></table>
+    <div class="calc"><div class="r"><span>商品小计</span><b>₱360.00</b></div><div class="r"><span>商家出资 / 平台出资</span><span>−₱30.00 / −₱20.00</span></div><div class="r"><span>配送费（平台给的，归本店）</span><span>₱69.00</span></div><div class="r tot"><span>顾客实付（我们算的）</span><span>₱379.00</span></div><div class="r"><span>平台说的顾客实付</span><span class="a-green">₱379.00 ${tg('ok', '一致')}</span></div><div class="r"><span>应收平台（实付 + 平台出资）</span><span>₱399.00</span></div><div class="r"><span>佣金（20%，不算配送费）</span><span>−₱66.00</span></div><div class="r"><span>预计到账</span><b>₱333.00</b></div></div></div>`
+  const right = `<div style="flex:1;display:grid;gap:10px;align-content:start">
+    <div class="a-card"><h3>配送地址 ${tg('bad', '地址已改')}<span class="sp"></span><span class="a-muted" style="font-weight:400;font-size:12px">平台单的地址只能由平台改</span></h3>
+      <div class="p-kv"><span>现在</span><b>Paseo de Roxas 8747，3F</b><span>原地址</span><span class="p-old">Ayala Ave 6789，12F-B</span><span>收货人</span><span>Juan Dela Cruz</span><span>电话</span><span class="a-mono">+63 2 8888 0142 转 5521 <span class="a-muted">（平台的虚拟号码）</span></span><span>怎么走</span><span>保安处登记后上楼</span><span>要求送达</span><span>19:10 前</span></div></div>
+    <div class="a-card"><h3>本店骑手</h3>
+      <div class="p-kv"><span>骑手</span><b>Rommel</b><span>状态</span><span>18:38 确认取餐，配送中</span><span>收款</span><span>平台已收款，<b>不收钱</b></span><span>已告诉平台</span><span>delivery.assigned 18:35 · delivery.picked_up 18:38 ${tg('ok', '都送到了')}</span></div></div>
+    <div class="a-card"><h3>改动记录</h3><div class="p-log">
+      <div><time>18:12</time><span>KainNow 推单（自动接单），商家配送，₱329.00</span></div>
+      <div><time>18:20</time><span><b>平台改单</b>（第 2 版）：+ 珍珠奶茶 ×1，− 芒果蛋糕 ×1，金额 ₱359.00</span></div>
+      <div><time>18:35</time><span>派给 Rommel</span></div><div><time>18:38</time><span>Rommel 确认取餐</span></div>
+      <div><time>18:41</time><span><b>平台改地址</b>：配送费 ₱49.00 → ₱69.00，金额 ₱379.00；已推送 Rommel</span></div></div></div></div>`
+  return board('图 02 订单详情：商家配送的平台单，和平台中途改了以后的样子', '和自营外卖单长得一样，多了“来源、商家配送、第几版”三个标签；地址和商品店员改不了，只能平台改。平台改了订单，提示要店员点“知道了”；骑手出发后改地址，标红到骑手点“知道了”为止。', `<div class="frames">${pc(side('商品订单'), `${head('商品订单', '今天 18:46 · 进行中 14 张')}${tabs([['进行中', '14'], ['待接单'], ['已完成', '96'], ['售后']], '进行中')}<div style="display:flex;gap:12px">${det}${right}</div>`)}</div>`)
+}
+
+// ===================== 03 平台换骑手 =====================
+S[3] = () => {
+  const toast = `<div class="p-toast" style="margin-bottom:10px">${I.warn(16)} <span><b>KN-88190 换骑手了</b>：现在是 Juan D.（NAB 1234），原来是 Pedro S.。这张单已打包好在等取，别交错人。</span><span class="sp" style="flex:1"></span><span class="ob sm">知道了</span></div>`
+  const det = `<div class="a-card" style="flex:1"><h3>${pIc('kn', 24)} <span class="a-mono" style="font-size:18px">KN-88190</span> ${tg('info', '已打包，等骑手')} <span class="otag off">来源：KainNow 接口</span><span class="otag off">平台配送</span></h3>
+    <div class="a-sec">平台骑手</div>
+    <div class="p-kv"><span>骑手</span><span><b>Juan D.</b> <span class="a-muted">R-20944</span> ${tg('warn', '换过人')}</span><span>电话</span><span class="a-mono">+63 917 *** 8821</span><span>车牌</span><span class="a-mono">NAB 1234</span><span>状态</span><span>已派，<b>预计 18:52 到店</b></span><span>原来</span><span class="p-old">Pedro S. · R-20931 · TRK 5567</span></div>
+    <div class="a-sec" style="margin-top:6px">骑手记录</div>
+    <div class="p-log"><div><time>18:40</time><span>Pedro S. 接单，预计 18:50 到店</span></div><div><time>18:47</time><span>取消指派 <span class="a-muted">平台正在重新派骑手</span></span></div><div><time>18:49</time><span><b>Juan D. 接单</b>，预计 18:52 到店</span></div></div></div>`
+  const hand = `<div class="a-card" style="flex:.8"><h3>交接核对</h3>
+    <div class="a-muted">骑手到店取这张单时，柜台看到的：</div>
+    <div class="a-card" style="background:#fffaf0;gap:6px"><div class="a-row"><b class="a-mono" style="font-size:16px">KN-88190</b><span class="sp" style="flex:1"></span>${tg('ok', '2 袋 · 已打包')}</div>
+      <div>交给：<b>Juan D.</b>　车牌 <b class="a-mono">NAB 1234</b></div>
+      <div class="a-alert warn">${I.info()} <span>这张单换过骑手：原来是 <b>Pedro S.</b>。Pedro 来取的话不要给。</span></div>
+      <div class="a-row"><span class="ob pri">交给 Juan</span><span class="ob">不是这个人</span></div></div>
+    <div class="a-muted" style="margin-top:4px">还在做的单换骑手：只更新这里的显示，不弹提示。骑手取走以后平台说路上换了人：只记进骑手记录。</div></div>`
+  return board('图 03 平台骑手来取的单：骑手是谁、换人了怎么提醒', '平台报骑手时多带编号、电话、车牌、预计到店；编号变了就是换人。只有“已打包等取”的单换人才提醒柜台一次。', `<div class="frames">${pc(side('商品订单'), `${head('商品订单', '今天 18:49 · 进行中 14 张')}${toast}<div style="display:flex;gap:12px">${det}${hand}</div>`)}</div>`)
+}
+
+// ===================== 04 绑定开关 =====================
+S[4] = () => {
+  const row = (p, name, ref, mode, on, note) => `<tr><td><span class="a-row">${pIc(p, 22)} <b>${name}</b></span></td><td class="a-mono">${ref}</td><td>${tg('ok', '已连接')}</td><td>${mode}</td><td>${sw(on)} <span class="a-muted">${note}</span></td><td class="r"><span class="ob sm">断开</span></td></tr>`
+  const card = `<div class="a-card"><h3>已经连上的平台店铺<span class="sp"></span><span class="ob">生成绑定码</span></h3>
+    <table class="ot"><tr><th>平台</th><th>平台店号</th><th>状态</th><th>接单方式</th><th>接这个平台由本店配送的单 ${tg('info', '新')}</th><th></th></tr>
+    ${row('kn', 'KainNow', 'KN-4412', '自动接单', true, '开着：推来“商家配送”的单进配送调度，派本店骑手')}
+    ${row('kn', 'KainNow（一品湘轻食）', 'KN-4413', '在河马接单', false, '关着：这种单会被拒绝（422），平台那边就不会让顾客选')}
+    </table>
+    <div class="a-alert warn">${I.info()} <span>打开前先确认：本店有骑手，而且你在平台后台设的配送范围是本店送得到的。地址超出本店配送区的单照样会收，订单台会标出来。顾客在平台已经付款，骑手不收钱。</span></div></div>`
+  const log = `<div class="a-card"><h3>平台最近改了什么<span class="sp"></span><span class="a-muted" style="font-weight:400;font-size:12px">今天 · 3 条</span></h3>
+    <table class="ot tight"><tr><th>时间</th><th>单号</th><th>改了什么</th><th class="r">金额</th><th>店员</th></tr>
+    <tr><td>18:20</td><td class="a-mono">KN-88213</td><td>${tg('warn', '改单')} 第 2 版：+ 珍珠奶茶 ×1，− 芒果蛋糕 ×1</td><td class="r a-num">₱329.00 → ₱359.00</td><td>阿梅 18:21 知道了</td></tr>
+    <tr><td>18:41</td><td class="a-mono">KN-88213</td><td>${tg('info', '改地址')} Ayala Ave 6789 → Paseo de Roxas 8747，配送费 ₱49.00 → ₱69.00</td><td class="r a-num">₱359.00 → ₱379.00</td><td>骑手还没点“知道了”</td></tr>
+    <tr><td>19:20</td><td class="a-mono">KN-88213</td><td>${tg('ok', '补款')} A1：改单撤掉的蛋糕</td><td class="r a-num">应收平台 +₱25.00</td><td>—</td></tr></table></div>`
+  return board('图 04 开放接口 › 外卖平台接入：门店自己决定接不接“商家配送”的平台单', '每个绑定一个开关，默认关。下面列出平台对本店订单做过的改动，方便店主对账和追问平台。', `<div class="frames">${pc(side('开放接口'), `${oaHead()}${oaTabs('外卖平台接入')}<div style="display:grid;gap:12px">${card}${log}</div>`)}</div>`)
+}
+
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = (S[n] || S[1])()
+</script>
+</body>
+</html>
