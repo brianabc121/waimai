@@ -69,6 +69,11 @@ type PushDelivery struct {
 	Fee       *int64        `json:"fee"`
 	// DeliverBy is when the platform promised the customer the order.
 	DeliverBy *time.Time `json:"deliver_by"`
+	// Payment is how the customer pays an order the store delivers: prepaid
+	// (the platform has the money; the default and the only one taken) or
+	// cod, which is refused: the store's rider collects nothing for a
+	// platform (Q3).
+	Payment string `json:"payment"`
 }
 
 // PushAddress is where a store-delivered order goes: the street address,
@@ -339,6 +344,14 @@ func (in *PushInput) checkDelivery(pickupSaid bool) error {
 		return nil
 	}
 	d.By = "store"
+	switch d.Payment = strings.TrimSpace(d.Payment); d.Payment {
+	case "", "prepaid":
+		d.Payment = "prepaid"
+	case "cod":
+		return OpenFieldError("delivery.payment", "prepaid only: an order the customer pays for at the door is not taken")
+	default:
+		return OpenFieldError("delivery.payment", "prepaid (cod is not taken)")
+	}
 	var err error
 	if d.Address.Line, err = pushText(d.Address.Line, 200, "delivery.address.line"); err != nil {
 		return err

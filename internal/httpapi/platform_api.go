@@ -133,6 +133,7 @@ func (s *Server) platformBodies() {
 					"phone_pin": str("what to type after a relay number, when there is one")}, "phone"),
 				"fee":        cents("the delivery fee your customer paid, which is the store's (0 when there is none); needed when by = store, part of the order's total"),
 				"deliver_by": when("when you promised it to your customer: shown to the store and its rider"),
+				"payment":    str("prepaid (default): you have the customer's money. cod is refused with 422: the store's rider collects nothing for you"),
 			}, "by"),
 		}, "platform_order_no", "shop_ref", "items")},
 		{"POST", "/orders/:no/cancel", obj(map[string]any{"reason": str("why"), "occurred_at": when("when")}, "reason")},

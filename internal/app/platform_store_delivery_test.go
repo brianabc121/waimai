@@ -91,6 +91,8 @@ func TestPlatformStoreDelivery(t *testing.T) {
 		"delivery.fee":             func(in *app.PushInput) { in.Delivery.Fee = nil },
 		"delivery.address.lat":     func(in *app.PushInput) { in.Delivery.Address.Lng = nil },
 		"delivery.by":              func(in *app.PushInput) { in.Pickup = "customer" },
+		// paid at the door: not taken (Q3)
+		"delivery.payment": func(in *app.PushInput) { in.Delivery.Payment = "cod" },
 	} {
 		in := f.kfs9(uniq("KN-"))
 		spoil(&in)
@@ -332,6 +334,16 @@ func TestPlatformStoreDeliveryFails(t *testing.T) {
 	if zone != nil {
 		t.Fatalf("an address in Singapore is in the store's area %d", *zone)
 	}
+	// KF8 catches a fee that is not the one the platform gave
+	_, err = a.DB.Exec(ctx, `UPDATE platform_pushes SET delivery_fee = delivery_fee + 100 WHERE order_id=$1`, id)
+	noErr(t, err)
+	problems, err := a.CheckOrderMoney(ctx, id)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE platform_pushes SET delivery_fee = delivery_fee - 100 WHERE order_id=$1`, id)
+	noErr(t, err)
+	if !hasProblem(problems, "KF8 ") {
+		t.Fatalf("a fee the platform did not give gave %v, want KF8", problems)
+	}
 
 	o, err := a.ReadyAll(ctx, id, 1, f.s.staff)
 	noErr(t, err)
@@ -363,20 +375,35 @@ func TestPlatformStoreDeliveryFails(t *testing.T) {
 		t.Fatalf("cancelled: %+v", r)
 	}
 
-	// for the platform's rider: the address that came with it is not kept
+	// for the platform's rider: the address that came with it is not kept,
+	// and the fee that came with it (49.00) is the platform's own, not the
+	// store's (KF8): 330.00 − 30.00 − 20.00 = 280.00, the platform owes
+	// 300.00, payout 240.00
 	no2 := uniq("KN-")
 	in = f.kfs9(no2)
-	in.Delivery.By, in.Delivery.Fee, in.CustomerPaid = "platform", nil, i64p(28000)
+	in.Delivery.By, in.CustomerPaid = "platform", i64p(28000)
 	r, err = a.PushOrder(ctx, p, in, nil)
 	noErr(t, err)
 	id2 := pushedOrder(t, r.OrderID)
-	checked(t, "平台配送的推单带了地址", id2)
+	checked(t, "平台配送的推单带了地址和配送费", id2)
 	var line, service string
 	var fee int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT address_line, service_type, delivery_fee FROM orders WHERE id=$1`, id2).Scan(&line, &service, &fee))
-	if line != "" || service != "pickup" || fee != 0 || r.Delivery.By != "platform" || r.Delivery.Status != "" || r.Total != 28000 {
-		t.Fatalf("for the platform's rider: address %q %s fee %d %+v", line, service, fee, r.Delivery)
+	if line != "" || service != "pickup" || fee != 0 || r.Delivery.By != "platform" || r.Delivery.Status != "" || r.Delivery.Fee != 0 ||
+		r.Total != 28000 || r.AmountCheck != "ok" || r.Commission != 6000 || r.Payout != 24000 {
+		t.Fatalf("for the platform's rider: address %q %s fee %d %+v", line, service, fee, r)
 	}
+	// D10 catches a delivery fee on an order the store does not deliver
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET delivery_fee = 4900 WHERE id=$1`, id2)
+	noErr(t, err)
+	problems, err = a.CheckOrderMoney(ctx, id2)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET delivery_fee = 0 WHERE id=$1`, id2)
+	noErr(t, err)
+	if !hasProblem(problems, "D10 ") || !hasProblem(problems, "KF8 ") {
+		t.Fatalf("a delivery fee on an order for the platform's rider gave %v, want D10 and KF8", problems)
+	}
+	checked(t, "平台配送的推单 改回", id2)
 	// and the old field still says it, as before
 	in = f.kfs9(uniq("KN-"))
 	in.Delivery, in.Pickup, in.CustomerPaid = nil, "customer", i64p(28000)
