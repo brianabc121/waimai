@@ -294,6 +294,11 @@ type Order struct {
 	// much and whose line is whose (OrderItem.Who), never the group.
 	GroupCartID int64 `json:"group_cart_id,omitempty"`
 	GroupPeople int   `json:"group_people,omitempty"`
+	// GroupRunID: the order is one of this 商家拼单, RunNo its number in it,
+	// the 取餐号 its pages, receipt and bag show
+	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21); no amount reads them (SJ39)
+	GroupRunID int64 `json:"group_run_id,omitempty"`
+	RunNo      int   `json:"run_no,omitempty"`
 	// The brand the order was placed under (docs/MULTI_BRAND_DESIGN.md §6):
 	// its name then, and the tag colour back-office pages show.
 	BrandID       int64  `json:"brand_id"`
@@ -614,7 +619,8 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw,
 	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0),
 	COALESCE(o.group_cart_id, 0), CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE GREATEST(1, (SELECT count(DISTINCT COALESCE(gi.added_by, gc.customer_id))
-		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END`
+		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END,
+	COALESCE(o.group_run_id, 0), COALESCE(o.run_no, 0)`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -642,7 +648,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
 		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw,
 		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
-		&o.GroupCartID, &o.GroupPeople)
+		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo)
 	if err != nil {
 		return nil, err
 	}
@@ -1056,9 +1062,21 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := json.Unmarshal(payload, &quoted); err != nil {
 			return err
 		}
-		// a quote from the mall is not used on the store's own page, nor the other way round
-		if quoted.Input.OwnSite != in.OwnSite {
+		// a quote from the mall is not used on the store's own page, nor the
+		// other way round; an order of a 商家拼单 is one of the store's own
+		// link wherever it was opened (SJ41)
+		if quoted.Input.OwnSite != in.OwnSite && quoted.Input.GroupRun == 0 {
 			return Err(http.StatusConflict, "QUOTE_EXPIRED", "the quote expired, please review the amount again")
+		}
+		// an order to a run's place goes to the place (SJ19)
+		var run *runRow
+		if id := quoted.Input.GroupRun; id != 0 {
+			if run, err = loadRun(ctx, tx, id, false); err != nil {
+				return err
+			}
+			if err := runPlaceInput(run, &in); err != nil {
+				return err
+			}
 		}
 		// A saved address brings the name and the address with it.
 		if quoted.Input.AddressID == nil || quoted.ServiceType != "delivery" {
@@ -1106,7 +1124,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		}
 
 		typ := TypeMall
-		if in.OwnSite {
+		if in.OwnSite || run != nil {
 			typ = TypeWeb
 		}
 		no, err := nextOrderNo(ctx, tx, b, br, typ)
@@ -1137,6 +1155,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			in.CustomerName, in.AddressLine, in.AddressUnit, in.AddressNote = ad.ContactName, ad.line(), ad.Unit, ad.Note
 			destLat, destLng = ad.Lat, ad.Lng
 		}
+		if run != nil && run.mode == "drop" {
+			placeName = run.placeName
+		}
 		if err := moneyEvent(ctx, tx, "placed", 0, Actor{Type: "customer"}); err != nil {
 			return err
 		}
@@ -1165,6 +1186,12 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		}
 		if err := stampOrder(ctx, tx, orderID, no, ""); err != nil {
 			return err
+		}
+		// its number in the run, and it waits for the deadline (SJ21, SJ23)
+		if run != nil {
+			if err := placeRun(ctx, tx, b, run, orderID); err != nil {
+				return err
+			}
 		}
 		if err := addOrderNoteTags(ctx, tx, orderID, orderTags); err != nil {
 			return err

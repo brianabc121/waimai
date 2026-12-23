@@ -19531,6 +19531,7 @@
  "fw.sl.fee_plain":"Tarifa de servicio de la plataforma: {web} en los pedidos por este enlace, {mall} en los que llegan del Mall.",
  "su.fee":"Tarifa de servicio de la plataforma: {mall} del importe en los pedidos que los clientes hacen en el Mall, {web} en los hechos por el enlace de tu tienda y nada en los que registra tu personal. Se anota cuando el pedido se completa y queda pendiente hasta que pagues a la plataforma.",
  "su.fee_all":"Tarifa de servicio de la plataforma: {mall} del importe en los pedidos que los clientes hacen en el Mall, {web} en los hechos por el enlace de tu tienda y hasta {own} en los que registra tu personal. Se anota cuando el pedido se completa y queda pendiente hasta que pagues a la plataforma.",
+ "oe.why.group_run":"El pedido grupal fija el lugar y la hora: cámbialos en su página",
  "ug.go.dead":"El pedido se canceló; nadie debe nada.",
  "ug.go.pay_self":"La plataforma no gestiona este dinero: págale tú a quien lo inició.",
  "grp.kind_gorder":"[Pedido en grupo]"

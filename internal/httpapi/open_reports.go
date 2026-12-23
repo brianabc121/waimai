@@ -28,7 +28,7 @@ import (
 // app.ShiftDay, app.ShiftRange) for the whole store. No sum is worked out
 // here: the figures are those functions', written with ids as strings and
 // times on the store's clock, so a key and the page cannot read two
-// different amounts (docs/PRICING_CHECK.md §3 第 138 格, BALANCE_CHECK.md
+// different amounts (docs/PRICING_CHECK.md §3 第 144 格, BALANCE_CHECK.md
 // KF-B5). Nothing here moves money or posts to the ledger.
 
 // pExport: who may read the bills or the reconciliation may ask for an

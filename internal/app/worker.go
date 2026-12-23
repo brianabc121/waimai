@@ -34,6 +34,7 @@ var workerTasks = []struct {
 	{"expire_addons", workerTick},
 	{"expire_change_requests", workerTick},
 	{"release_scheduled", workerTick},
+	{"group_runs", workerTick},
 	{"rider_calls", workerTick},
 	{"rider_trips", tripInterval},
 	{"jobs", workerTick},
@@ -275,6 +276,8 @@ func (w *Worker) tickOrders(ctx context.Context) {
 	w.runTask(ctx, "expire_addons", a.ExpireAddons)
 	w.runTask(ctx, "expire_change_requests", a.ExpireChangeRequests)
 	w.runTask(ctx, "release_scheduled", a.ReleaseScheduled)
+	// 商家拼单 deadlines: their orders accepted or refused together (group_runs_clock.go)
+	w.runTask(ctx, "group_runs", a.RunGroupRunClock)
 	w.runTask(ctx, "rider_calls", a.SweepRiderCalls)
 	if time.Since(w.lastTrips) > tripInterval {
 		w.runTask(ctx, "rider_trips", a.AdvanceTrips)

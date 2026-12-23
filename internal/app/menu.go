@@ -980,8 +980,10 @@ func (a *App) ExpirePendingOrders(ctx context.Context) (int, error) {
 		closed := false
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			done, closed = false, false
-			err := tx.QueryRow(ctx, `SELECT id FROM orders WHERE acceptance_status='pending' AND accept_deadline < now()
-				AND NOT (id = ANY($1)) ORDER BY accept_deadline LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).Scan(&id)
+			// a 商家拼单's orders wait for its deadline (SJ23), then the clock
+			// accepts or refuses them together (group_runs_clock.go)
+			err := tx.QueryRow(ctx, `SELECT id FROM orders o WHERE acceptance_status='pending' AND accept_deadline < now()
+				AND NOT (id = ANY($1)) AND NOT `+runWaitingSQL+` ORDER BY accept_deadline LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).Scan(&id)
 			if isNoRows(err) {
 				done = true
 				return nil

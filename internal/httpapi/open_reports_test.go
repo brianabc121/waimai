@@ -17,7 +17,7 @@ import (
 
 // 评估 96a6f25 第 7 批: the reconciliation page, the bill, the shift report
 // and exports of them in the stable API. Sample KF-S8 of
-// docs/PRICING_CHECK.md (§3 第 138 格) and KF-B5 of docs/BALANCE_CHECK.md:
+// docs/PRICING_CHECK.md (§3 第 144 格) and KF-B5 of docs/BALANCE_CHECK.md:
 // every figure below was worked out by hand from the rules, not read off
 // the program.
 //

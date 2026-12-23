@@ -806,7 +806,7 @@ Retry-After: 2
 | 第四批 动钱的写 | 退款、退货、结账优惠、储值、退到余额：现有函数，但多了“每天上限”和“接口幂等键” | PRICING_CHECK 场景测试 + BALANCE_CHECK：凭证幂等键 `open:<密钥号>:<键>`，手算样例 KF-B1、KF-B2，场景每步 `checked`，最后 `walletClean`；`make balance-check` 全过；PR 写“金额验算”“余额验算” |
 | 第五批 平台推单 | **新输入：平台单价**；新规则 KF1–KF6 | PRICING_CHECK 第 2 节加“2.2i 开放接口（编号 KF）”、`pricing.Check` / `CheckOrderMoney` 加检查、第 3 节加场景、第 4 节加样例 KF-S1–KF-S3（下面已手算）；前端不算钱，不用改 `dishPromo.ts` |
 | 第六批 沙箱、告警、文档站 | 不动 | — |
-| 评估 96a6f25 第 7 批 对账、账单、班次报表和导出 | 不动（只读金额和余额，调后台同一页的函数，不另算、不记账） | PRICING_CHECK 规则 KF7、第 3 节第 138 格、样例 KF-S8（手算的三张单，对账、账单、汇总、班次报表每个数都对，再和后台同一页逐项比）；BALANCE_CHECK 样例 KF-B5（读报表和导出前后凭证数不变，`CheckWallet` 干净）；`make balance-check` 全过，PR 写“金额验算”“余额验算” |
+| 评估 96a6f25 第 7 批 对账、账单、班次报表和导出 | 不动（只读金额和余额，调后台同一页的函数，不另算、不记账） | PRICING_CHECK 规则 KF7、第 3 节第 144 格、样例 KF-S8（手算的三张单，对账、账单、汇总、班次报表每个数都对，再和后台同一页逐项比）；BALANCE_CHECK 样例 KF-B5（读报表和导出前后凭证数不变，`CheckWallet` 干净）；`make balance-check` 全过，PR 写“金额验算”“余额验算” |
 
 落实时如果发现**现有**算法有错，先停下告诉 brian（哪张单、哪条规则、差多少），不改断言凑数。
 
@@ -1313,7 +1313,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 - 没做的：字段的值不合规矩（数量是 0、手机号不对）的 `details.field` 各接口早就各自在给，这次没有统一成带下标的路径；一次只报第一个错。
 - 测试：httpapi `TestEvalReadOnlyKey`（和“动钱”同开被拒；只读密钥读照常，稳定接口的下单、报价和后台同款的改商品都回 `read_only`、一张单都没多；店主关掉只读后能写；列表和 `/me` 标出来）、`TestEvalBodyErrorsNameTheField`、`TestBindErrorNamesTheField`（位置、应该是什么、实际是什么逐条手写）、`TestEvalRateLimitNames`；`TestEvalOpenDocsInChinese`（98 个接口每个的说明、参数、请求字段都有中文；`open_zh.go` 里没有多余的句子）、`TestEvalOpenErrorsInChinese`（带头给中文加括号里的原文，英文在前或不带头照旧，只读按 `why` 说，密钥调后台同款也给，后台登录的人不变，业务码不翻）；`e2e/open_api.cjs` 多一步（勾只读、动钱点不了、列表标“只读”、拿这把密钥写回 403），`e2e/open_developers.cjs` 多一步（中文看接口说明、参数、请求字段是中文，切英文是英文）。
 
-**评估 96a6f25 第 7 批（2026-12-24，PR #651）**：对账、账单、班次报表进稳定接口，加导出和 `export.ready`。**只读金额和余额：不改计价、不另算钱、不记账**，照两条铁规则验算（[PRICING_CHECK.md](PRICING_CHECK.md) 规则 KF7、第 3 节第 138 格、样例 KF-S8；[BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 KF-B5）。迁移 00365（`open_exports`）。稳定接口从 98 个变成 106 个，事件多一种。
+**评估 96a6f25 第 7 批（2026-12-24，PR #651）**：对账、账单、班次报表进稳定接口，加导出和 `export.ready`。**只读金额和余额：不改计价、不另算钱、不记账**，照两条铁规则验算（[PRICING_CHECK.md](PRICING_CHECK.md) 规则 KF7、第 3 节第 144 格、样例 KF-S8；[BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 KF-B5）。迁移 00365（`open_exports`）。稳定接口从 98 个变成 106 个，事件多一种。
 
 | 问题 | 怎么改的 |
 |---|---|
