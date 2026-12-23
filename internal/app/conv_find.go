@@ -109,7 +109,8 @@ var convSources = []convSource{
 	{kind: InboxGroup,
 		sel: `'group', m.group_id, m.seq::text, CASE WHEN coalesce(m.image, '') <> '' THEN 'image' ELSE m.kind END,
 				CASE WHEN m.kind = 'cards' THEN m.cards::text ELSE m.body END,
-			CASE WHEN coalesce(m.image, '') <> '' THEN '/api/v1/group-images/' || m.image ELSE '' END, m.customer_id IS NOT DISTINCT FROM $1, m.created_at,
+			CASE WHEN coalesce(m.image, '') <> '' THEN '/api/v1/group-images/' || m.image
+				WHEN m.kind = 'voice' AND m.voice <> '' THEN '/api/v1/chat-media/' || m.voice ELSE '' END, m.customer_id IS NOT DISTINCT FROM $1, m.created_at,
 			'chat_group_messages', m.id, m.sealed`,
 		// what the group's page shows the member: from a few days before they
 		// joined a store's group, from their joining (or 3 days before, as its
@@ -120,7 +121,8 @@ var convSources = []convSource{
 			AND m.created_at >= g.joined_at - make_interval(days => CASE WHEN cg.kind = 'own' THEN cg.new_see_days
 				ELSE coalesce((SELECT (rules->>'history_days')::int FROM group_settings), 3) END)
 			AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = m.group_id AND h.customer_id = $1 AND h.hidden_id = m.customer_id)`,
-		one: `m.group_id = $2`, kindCol: "m.kind", textCol: "m.body", photo: `coalesce(m.image, '') <> ''`, card: `m.kind = 'cards'`, voice: `false`,
+		// voice: in the groups customers made (owngroups_voice.go)
+		one: `m.group_id = $2`, kindCol: "m.kind", textCol: "m.body", photo: `coalesce(m.image, '') <> ''`, card: `m.kind = 'cards'`, voice: `m.kind = 'voice'`,
 		at: "m.created_at", order: "m.id"},
 }
 

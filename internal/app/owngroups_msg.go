@@ -178,6 +178,11 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 				return err
 			}
 		}
+		if in.Kind == "voice" {
+			if err := ownVoiceSent(ctx, tx, customerID, groupID, in.Voice); err != nil {
+				return err
+			}
+		}
 		var cards []CardRef
 		if in.Kind == "cards" {
 			if cards, err = a.ownCardsOK(ctx, tx, in.Cards); err != nil {

@@ -19145,5 +19145,6 @@
  "msg.own.country_closed.body":"「{name}」が作られた国・地域ではグループチャットが利用できなくなったため、解散しました。",
  "msg.own.owner_now":"あなたがオーナーになりました",
  "msg.own.owner_now.body":"「{name}」の前のオーナーが管理できなくなったため、オーナーは自動的にあなたになりました。",
- "ug.send.see":"グループを開く"
+ "ug.send.see":"グループを開く",
+ "grp.kind_voice":"[ボイスメッセージ]"
 }

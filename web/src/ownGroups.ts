@@ -27,6 +27,8 @@ export interface OwnInfo {
   muted_all?: string; transfer?: OwnTransfer
   // no_join: the group takes nobody in for now, after reports or by the platform; link_stopped: the member's own link was stopped
   no_join?: 'reports' | 'platform'; link_stopped?: boolean
+  // voice: the page may record voice messages
+  voice?: boolean
 }
 // a grey line: create (who made the group), join (who came, by by's link), owner (who owns it now), name (by named it text)
 export interface GroupSys { type: 'create' | 'join' | 'owner' | 'name'; by?: string; who?: string; text?: string }
@@ -70,6 +72,15 @@ export async function setOwnAvatar(id: number, file: File): Promise<string> {
   let small: Blob
   try { small = await shrink(file) } catch { throw new ApiError(0, 'BAD_IMAGE', t('grp.e.BAD_IMAGE')) }
   return (await upload<{ avatar: string }>(`${O}/${id}/avatar`, small)).avatar
+}
+// ownVoice keeps what was recorded for the group (a minute at most) and gives
+// its token, for the message that carries it; a recording the server cannot
+// read is refused in the recorder's words (rc.err_*, riderChat.ts)
+export async function ownVoice(id: number, rec: Blob): Promise<{ token: string; sec: number }> {
+  try { return await upload<{ token: string; sec: number }>(`${O}/${id}/voice`, rec) } catch (e) {
+    const code = e instanceof ApiError ? e.code : ''
+    throw code === 'VALIDATION' || code === 'FILE_TOO_LARGE' ? new ApiError(0, 'BAD_FILE', t('rc.err_BAD_FILE')) : e
+  }
 }
 export const ownJoinInfo = (code: string) => get<OwnJoinInfo>(`/own-groups/join-info?code=${encodeURIComponent(code)}`)
 export const joinOwnGroup = (code: string, note = '') => post<{ group_id?: number; already?: boolean; pending?: boolean }>(`${O}/join`, { code, note })

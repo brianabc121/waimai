@@ -88,6 +88,8 @@ type GroupMsg struct {
 	// Sys, what a grey line (kind sys) says
 	AtAll bool      `json:"at_all,omitempty"`
 	Sys   *GroupSys `json:"sys,omitempty"`
+	// Voice: a voice message (kind voice) of a group customers made (owngroups_voice.go)
+	Voice *GroupVoice `json:"voice,omitempty"`
 	// the store's desk alone (docs/READ_RECEIPT_DESIGN.md §7): Views, of the
 	// store's message, how many members read it; ReadAt and ReadBy, of a
 	// customer's, when it was first seen at the store and by whom (§6.1)
@@ -96,6 +98,8 @@ type GroupMsg struct {
 	ReadBy string      `json:"read_by,omitempty"`
 
 	customerID, userID, replyID, perkID int64
+	voice                               string
+	voiceSec                            int
 	mentionIDs                          []int64
 	cardRefs                            []CardRef
 	sealed                              []byte
@@ -104,14 +108,15 @@ type GroupMsg struct {
 const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesce(m.user_id, 0), m.staff_name, m.staff_owner,
 	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
 	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer,
-	m.recalled_at IS NOT NULL, m.sealed, coalesce(m.post_id, 0), m.at_all`
+	m.recalled_at IS NOT NULL, m.sealed, coalesce(m.post_id, 0), m.at_all, m.voice,
+	CASE WHEN m.kind = 'voice' THEN coalesce((SELECT f.sec FROM chat_media f WHERE f.token = m.voice), -1) ELSE 0 END`
 
 func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	var m GroupMsg
 	var cards []byte
 	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
 		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer, &m.Recalled,
-		&m.sealed, &m.Post, &m.AtAll)
+		&m.sealed, &m.Post, &m.AtAll, &m.voice, &m.voiceSec)
 	if err != nil {
 		return nil, err
 	}
@@ -342,6 +347,9 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 		m.Picked = picked[m.ID] && !m.Recalled
 		if m.Image != "" {
 			m.Image = groupImagePath + m.Image
+		}
+		if m.Kind == "voice" {
+			m.Voice = groupVoiceOf(m.voice, m.voiceSec)
 		}
 		if !r.staffSide() {
 			m.Offer = false
@@ -867,9 +875,11 @@ func (a *App) ReadGroup(ctx context.Context, customerID, groupID, seq int64) err
 
 // GroupSendIn is a message to a group.
 type GroupSendIn struct {
-	Kind  string    `json:"kind"` // text, image, cards
-	Body  string    `json:"body"`
-	Image string    `json:"image"` // the token of a picture uploaded for this group
+	Kind  string `json:"kind"` // text, image, cards
+	Body  string `json:"body"`
+	Image string `json:"image"` // the token of a picture uploaded for this group
+	// Voice: the token of a voice message recorded for this group (one customers made)
+	Voice string    `json:"voice"`
 	Cards []CardRef `json:"cards"`
 	// ReplyTo is the seq of the message answered
 	ReplyTo int64 `json:"reply_to"`
@@ -908,6 +918,11 @@ func (in *GroupSendIn) clean() error {
 			return ErrValidation("no picture")
 		}
 		in.Cards = nil
+	case "voice":
+		if in.Voice == "" {
+			return ErrValidation("no recording")
+		}
+		in.Body, in.Image, in.Cards = "", "", nil
 	case "cards":
 		refs, err := readCards(in.Cards)
 		if err != nil {
@@ -919,6 +934,9 @@ func (in *GroupSendIn) clean() error {
 		}
 	default:
 		return ErrValidation("unknown kind")
+	}
+	if in.Kind != "voice" {
+		in.Voice = ""
 	}
 	if len(in.Lang) > 12 {
 		in.Lang = ""
@@ -1058,10 +1076,10 @@ func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, se
 		mentions = []int64{}
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO chat_group_messages (id, group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
-			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id, at_all)
-		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0),$25)`,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id, at_all, voice)
+		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0),$25,$26)`,
 		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, body, r.In.Image, cb, r.ReplyID,
-		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID, r.AtAll)
+		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID, r.AtAll, r.In.Voice)
 	return id, seq, err
 }
 
@@ -1104,8 +1122,11 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 	} else if own {
 		return a.ownGroupSend(ctx, customerID, groupID, in)
 	}
-	// a store's group: no member @s another, nor everyone
+	// a store's group: no member @s another, nor everyone, and no voice messages
 	in.At, in.AtAll = nil, false
+	if in.Kind == "voice" {
+		return nil, ErrValidation("unknown kind")
+	}
 	rules, err := a.groupRules(ctx)
 	if err != nil {
 		return nil, err
@@ -1334,6 +1355,9 @@ func staffName(ctx context.Context, q Querier, branchID int64, u *User) (string,
 func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, groupID int64, in GroupSendIn) (*GroupMsg, error) {
 	if err := in.clean(); err != nil {
 		return nil, err
+	}
+	if in.Kind == "voice" {
+		return nil, ErrValidation("unknown kind")
 	}
 	in.AtStore = false
 	rules, err := a.groupRules(ctx)

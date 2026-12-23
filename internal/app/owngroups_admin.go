@@ -150,6 +150,7 @@ type AdminOwnReport struct {
 	MsgKind   string `json:"msg_kind,omitempty"`
 	Body      string `json:"body,omitempty"`
 	Image     string `json:"image,omitempty"`
+	Voice     string `json:"voice,omitempty"`
 	Status    string `json:"status,omitempty"`
 }
 
@@ -217,7 +218,8 @@ func (a *App) AdminOwnGroupOf(ctx context.Context, id int64) (*AdminOwnView, err
 			coalesce(r.case_id, 0), coalesce(mc.status, ''), r.outcome,
 			coalesce(m.id, 0), coalesce(m.seq, 0), coalesce(nullif(mm.nick, ''), nullif(mcu.nickname, ''), CASE WHEN m.id IS NULL THEN '' ELSE '食客' END),
 			coalesce(m.kind, ''), coalesce(m.body, ''), coalesce(m.image, ''), coalesce(m.status, ''), m.sealed,
-			CASE WHEN mm.left_at IS NULL AND mm.customer_id IS NOT NULL THEN coalesce(mp.handle, '') ELSE '' END
+			CASE WHEN mm.left_at IS NULL AND mm.customer_id IS NOT NULL THEN coalesce(mp.handle, '') ELSE '' END,
+			coalesce((SELECT f.token FROM chat_media f WHERE f.token = m.voice), '')
 		FROM content_reports r LEFT JOIN customers rc ON rc.id = r.customer_id LEFT JOIN moderation_cases mc ON mc.id = r.case_id
 			LEFT JOIN chat_group_messages m ON r.target_kind = 'gmsg' AND m.id = r.target_id
 			LEFT JOIN customers mcu ON mcu.id = m.customer_id
@@ -234,7 +236,7 @@ func (a *App) AdminOwnGroupOf(ctx context.Context, id int64) (*AdminOwnView, err
 		var msgID int64
 		var sealed []byte
 		if err := rrows.Scan(&x.ID, &x.Kind, &x.Reason, &x.Note, &x.By, &x.At, &x.CaseID, &x.CaseStatus, &x.Outcome,
-			&msgID, &x.Seq, &x.Who, &x.MsgKind, &x.Body, &x.Image, &x.Status, &sealed, &x.WhoHandle); err != nil {
+			&msgID, &x.Seq, &x.Who, &x.MsgKind, &x.Body, &x.Image, &x.Status, &sealed, &x.WhoHandle, &x.Voice); err != nil {
 			return nil, err
 		}
 		if msgID != 0 {
@@ -245,6 +247,10 @@ func (a *App) AdminOwnGroupOf(ctx context.Context, id int64) (*AdminOwnView, err
 			}
 			if x.Image != "" {
 				x.Image = groupImagePath + x.Image
+			}
+			// a voice message someone reported is the platform's to play (owngroups_voice.go)
+			if x.Voice != "" {
+				x.Voice = chatMediaPath + x.Voice
 			}
 		}
 		out.Reports = append(out.Reports, x)

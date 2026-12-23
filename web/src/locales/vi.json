@@ -19145,5 +19145,6 @@
  "msg.own.country_closed.body":"Quốc gia hoặc khu vực của nhóm “{name}” không còn mở nhóm chat nên nhóm đã giải tán.",
  "msg.own.owner_now":"Bạn đã trở thành trưởng nhóm",
  "msg.own.owner_now.body":"Trưởng nhóm cũ của “{name}” không thể quản lý nhóm nữa, nên nhóm tự động chuyển cho bạn.",
- "ug.send.see":"Xem trong nhóm"
+ "ug.send.see":"Xem trong nhóm",
+ "grp.kind_voice":"[Tin nhắn thoại]"
 }

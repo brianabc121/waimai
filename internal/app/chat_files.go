@@ -104,6 +104,10 @@ func (a *App) mayOpenChatMedia(ctx context.Context, token string, v FileViewer) 
 	} else if err != nil {
 		return err
 	}
+	// recorded for a group customers made: its members' (owngroups_voice.go)
+	if g := groupOfPeer(peer); g != 0 {
+		return a.mayOpenGroupVoice(ctx, token, owner, g, v)
+	}
 	if v.Platform {
 		return nil
 	}

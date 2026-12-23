@@ -23,9 +23,11 @@ export interface GroupWho { kind: 'customer' | 'staff'; handle?: string; name: s
 export interface GroupQuote { seq: number; name: string; kind: string; text: string }
 export interface GroupMsg {
   id: number; seq: number; who: GroupWho; mine?: boolean
-  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'post' | 'deleted' | 'sys'
+  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'post' | 'deleted' | 'sys' | 'voice'
   // in a group customers made: its owner or an admin @-ed everyone; a grey line (kind sys)
   at_all?: boolean; sys?: GroupSys
+  // a voice message (kind voice) of a group customers made; gone: its file was kept as long as files are
+  voice?: { src?: string; sec: number; gone?: boolean }
   // kind post: the store's post to the group it tells of (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
   post?: number
   body?: string; sticker?: StickerView; image?: string; cards?: CardView[]
@@ -137,7 +139,9 @@ export const reportInGroup = (id: number, seq: number, reason: string, note: str
 
 // What a customer or the store sends: words (with an answer, an @), a sticker, a picture or cards.
 export interface GroupSend {
-  kind: 'text' | 'sticker' | 'image' | 'cards'; body?: string; image?: string; cards?: CardRef[]
+  kind: 'text' | 'sticker' | 'image' | 'cards' | 'voice'; body?: string; image?: string; cards?: CardRef[]
+  // kind voice (a group customers made): the token of what was recorded for the group
+  voice?: string
   reply_to?: number; at_store?: boolean; mentions?: number[]; client_id: string
   // in a group customers made: the members @-ed, by their pages' numbers; everyone (its owner and admins)
   at?: string[]; at_all?: boolean
@@ -336,6 +340,7 @@ export function groupLastLine(kind: string, text: string): string {
   if (kind === 'deleted') return t('grp.deleted')
   if (kind.startsWith('sticker')) return stickerLine(kind, text)
   if (kind === 'image') return t('grp.kind_image')
+  if (kind === 'voice') return t('grp.kind_voice')
   if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
   if (kind === 'perk') return t('grp.kind_perk') + (text ? ' ' + text : '')
   if (kind === 'post') return t('gh.kind_post') + (text ? ' ' + text : '')
@@ -350,6 +355,7 @@ export function quoteOf(m: GroupMsg): GroupQuote {
 export function quoteLine(q: GroupQuote): string {
   if (q.kind === 'sticker') return t('stk.kind_static')
   if (q.kind === 'image') return t('grp.kind_image')
+  if (q.kind === 'voice') return t('grp.kind_voice')
   if (q.kind === 'cards') return t('grp.kind_cards')
   if (q.kind === 'perk') return t('grp.kind_perk')
   if (q.kind === 'post') return t('gh.kind_post')
@@ -489,7 +495,7 @@ extend({
   'grp.alert.at': ['[有人@我]', '[You were mentioned]'],
   'grp.alert.reply': ['[店员回复了你]', '[Staff replied to you]'],
   'grp.none_yet': ['还没有消息', 'No messages yet'],
-  'grp.kind_image': ['[图片]', '[Picture]'],
+  'grp.kind_image': ['[图片]', '[Picture]'], 'grp.kind_voice': ['[语音]', '[Voice message]'],
   'grp.kind_cards': ['[卡片]', '[Card]'],
   'grp.kind_perk': ['[福利]', '[Perk]'],
   'grp.alert.rush': ['[抢券开始了]', '[Flash coupons are on]'],

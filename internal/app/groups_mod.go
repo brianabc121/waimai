@@ -58,6 +58,12 @@ var groupCleanup = []string{
 			WHERE m.image = i.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
 		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'group' AND c.target_id = g.id AND c.status = 'open')`,
 		ownGoneDays, chatReportKeepDays),
+	fmt.Sprintf(`DELETE FROM chat_media f USING chat_groups g WHERE f.peer = 'g_' || g.id::text AND g.kind = 'own' AND g.status = 'dissolved'
+		AND g.dissolved_at < now() - interval '%d days'
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
+			WHERE m.voice = f.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
+		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'group' AND c.target_id = g.id AND c.status = 'open')`,
+		ownGoneDays, chatReportKeepDays),
 	fmt.Sprintf(`DELETE FROM chat_group_messages m USING chat_groups g WHERE g.id = m.group_id AND g.kind = 'own' AND g.status = 'dissolved'
 		AND g.dissolved_at < now() - interval '%d days'
 		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'gmsg' AND c.target_id = m.id
@@ -379,11 +385,12 @@ func (a *App) ownModContent(ctx context.Context, kind string, id int64, out *gro
 	c.Own = true
 	switch kind {
 	case "gmsg":
-		var image, msgKind string
+		var image, msgKind, voice string
 		var cards, sealed []byte
-		err := a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.image, m.cards, m.created_at, coalesce(m.customer_id, 0), g.id, g.name, m.kind, m.sealed, m.seq
+		err := a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.image, m.cards, m.created_at, coalesce(m.customer_id, 0), g.id, g.name, m.kind, m.sealed, m.seq,
+				CASE WHEN EXISTS (SELECT 1 FROM chat_media f WHERE f.token = m.voice) THEN m.voice ELSE '' END
 			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'own' WHERE m.id=$1`, id).
-			Scan(&c.Status, &c.Body, &c.Lang, &image, &cards, &c.At, &out.customerID, &c.GroupID, &c.GroupName, &msgKind, &sealed, &c.Seq)
+			Scan(&c.Status, &c.Body, &c.Lang, &image, &cards, &c.At, &out.customerID, &c.GroupID, &c.GroupName, &msgKind, &sealed, &c.Seq, &voice)
 		if isNoRows(err) {
 			c.Own = false
 			return false, nil
@@ -398,6 +405,13 @@ func (a *App) ownModContent(ctx context.Context, kind string, id int64, out *gro
 		}
 		if image != "" {
 			c.Media = append(c.Media, PostMedia{T: "image", URL: groupImagePath + image})
+		}
+		if msgKind == "voice" {
+			// the one reported is the platform's to play (owngroups_voice.go)
+			c.Body = "[语音]"
+			if voice != "" {
+				c.Media = append(c.Media, PostMedia{T: "voice", URL: chatMediaPath + voice})
+			}
 		}
 		var refs []CardRef
 		_ = json.Unmarshal(cards, &refs)

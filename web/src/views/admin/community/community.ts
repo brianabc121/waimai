@@ -7,8 +7,10 @@ import type { CardView } from '../../../cards'
 import type { DealMessage } from '../../../jobs'
 import type { ModAction, PostFace, PostMedia } from '../../../posts'
 
+// what a case shows: pictures and videos, and the voice message of a group customers made that was reported
+export type ModMedia = PostMedia | { t: 'voice'; url: string; poster?: undefined }
 export interface ModContent {
-  status: string; body: string; lang: string; media: PostMedia[]; cards: CardView[]; at: string; author: PostFace
+  status: string; body: string; lang: string; media: ModMedia[]; cards: CardView[]; at: string; author: PostFace
   store?: string; post_id?: number; post_body?: string; phone?: string; gone?: boolean
   // a group's message or a group (docs/CUSTOMER_GROUP_DESIGN.md §12.3): the group and the messages around it
   // own: a group customers made; seq: the message's number in it, to open what is around it on the group's page
