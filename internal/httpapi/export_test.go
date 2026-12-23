@@ -1,6 +1,10 @@
 package httpapi
 
-import "github.com/gin-gonic/gin"
+import (
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
 
 // Test hooks: the pieces a test needs to build a small router of its own
 // around the metrics middleware.
@@ -58,4 +62,20 @@ func (s *Server) OpenRouteList() []string {
 		out = append(out, r.Method+" "+r.Path)
 	}
 	return out
+}
+
+// OpenRetiring marks an endpoint of the stable API as on its way out
+// until the test ends ("GET /stores/:store/staff"; open_retire.go), as a
+// line of openRetired would. It answers why it cannot.
+func (s *Server) OpenRetiring(t interface{ Cleanup(func()) }, route, since, sunset, instead string) error {
+	method, path, _ := strings.Cut(route, " ")
+	key := method + " /open/v1" + path
+	was, known := s.open.routes[key]
+	if err := s.openMarkRetiring(route, since, sunset, instead); err != nil {
+		return err
+	}
+	if known {
+		t.Cleanup(func() { s.openSetRoute(key, was) })
+	}
+	return nil
 }

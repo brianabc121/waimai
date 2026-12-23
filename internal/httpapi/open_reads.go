@@ -43,6 +43,8 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openMoneyRoutes(g)
 	s.openStoredRoutes(g)
 	s.openWebhookRoutes(g)
+	// the endpoints on their way out (§6.4)
+	s.openRetire()
 }
 
 // ---- scope ----
@@ -1035,6 +1037,13 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 		if r.Money {
 			op["x-hippo-money"] = true
 		}
+		if x := r.Retiring; x != nil {
+			// on its way out (§6.4): its answers carry Deprecation and Sunset
+			op["deprecated"] = true
+			op["x-hippo-deprecated-since"] = x.Since.Format(time.DateOnly)
+			op["x-hippo-sunset"] = x.Sunset.Format(time.DateOnly)
+			op["x-hippo-instead"] = x.Instead
+		}
 		if r.Method != "GET" {
 			// a write: its Idempotency-Key and its body (§6.5)
 			op["parameters"] = append(params, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true,
@@ -1095,7 +1104,12 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 			"description": "Merchants' API. Ids are strings, money is whole cents with its currency, times are RFC 3339. " +
 				"An order's id is its 20-digit order number (订单编号), the number customers and our support name it by; " +
 				"its number is the store's own (Hippo-5). " +
-				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers.",
+				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers. " +
+				"v1 is frozen since " + OpenFrozenSince + ": it only gains fields and endpoints, so ignore fields you do not know. " +
+				"An endpoint on its way out is marked deprecated here and answers Deprecation and Sunset headers " +
+				"for at least 12 months before it stops.",
+			// the day from which v1 only gains (§6.4)
+			"x-hippo-frozen-since": OpenFrozenSince,
 			// this site is the sandbox: keys are hm_test_ and get half (§10)
 			"x-hippo-sandbox": s.App.OpenSandbox,
 			// where the sandbox is, on the live site (OPEN_SANDBOX_URL)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -516,5 +517,79 @@ func TestEvalOpenAPISaysFields(t *testing.T) {
 	event := m(schemas["Event"])
 	if d := fmt.Sprint(prop(event, "data", "object")["description"]); !strings.Contains(d, "when the message is sent") {
 		t.Fatalf("an event's object: %s", d)
+	}
+}
+
+// 第 5 批. /open/v1 is frozen and says since when; an endpoint on its way
+// out says so on every answer (Deprecation, RFC 9745; Sunset, RFC 8594; a
+// link to the developers' page) and in openapi.json, and cannot be given
+// less than 12 months (§6.4).
+func TestEvalOpenRetiringSaysSo(t *testing.T) {
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermStaffView, app.PermOrderView}})
+	call := newOpenCall(t, token)
+	m := func(v any) map[string]any {
+		x, _ := v.(map[string]any)
+		return x
+	}
+	staffOp := func() map[string]any {
+		_, doc := call.want(200, "", "GET", "/openapi.json")
+		if got := m(doc["info"])["x-hippo-frozen-since"]; got != "2026-12-23" {
+			t.Fatalf("frozen since %v", got)
+		}
+		return m(m(m(doc["paths"])["/stores/{store}/staff"])["get"])
+	}
+	// nothing is on its way out: no header, nothing marked
+	h, _ := call.want(200, "", "GET", "/stores/"+b+"/staff")
+	if h.Get("Deprecation") != "" || h.Get("Sunset") != "" || h.Get("Link") != "" {
+		t.Fatalf("an endpoint that stays: %v", h)
+	}
+	if op := staffOp(); op["deprecated"] != nil {
+		t.Fatalf("marked deprecated: %v", op)
+	}
+
+	// what cannot be marked: less than 12 months, no such endpoint, no day, nothing instead
+	const route = "GET /stores/:store/staff"
+	for _, bad := range [][4]string{
+		{route, "2027-01-01", "2027-12-31", "GET /stores/{store}/people"},
+		{"GET /stores/:store/nothing", "2027-01-01", "2028-01-01", "GET /stores/{store}/people"},
+		{route, "2027-01-01", "next year", "GET /stores/{store}/people"},
+		{route, "2027-13-01", "2028-01-01", "GET /stores/{store}/people"},
+		{route, "2027-01-01", "2028-01-01", " "},
+	} {
+		if err := httpSrv.OpenRetiring(t, bad[0], bad[1], bad[2], bad[3]); err == nil {
+			t.Fatalf("marked: %v", bad)
+		}
+	}
+	if h, _ := call.want(200, "", "GET", "/stores/"+b+"/staff"); h.Get("Deprecation") != "" {
+		t.Fatal("a refused mark left its header")
+	}
+
+	// since 2027-01-01, gone 2028-01-01: every answer says so, a refusal too
+	noErr(t, httpSrv.OpenRetiring(t, route, "2027-01-01", "2028-01-01", "GET /stores/{store}/people"))
+	check := func(h http.Header, what string) {
+		t.Helper()
+		// 2027-01-01T00:00:00Z is 1798761600; 2028-01-01 is a Saturday
+		if h.Get("Deprecation") != "@1798761600" || h.Get("Sunset") != "Sat, 01 Jan 2028 00:00:00 GMT" ||
+			h.Get("Link") != `</developers#op-get-stores-store-staff>; rel="deprecation"; type="text/html"` {
+			t.Fatalf("%s: Deprecation %q, Sunset %q, Link %q", what, h.Get("Deprecation"), h.Get("Sunset"), h.Get("Link"))
+		}
+	}
+	h, out := call.want(200, "", "GET", "/stores/"+b+"/staff")
+	check(h, "the answer")
+	if _, ok := out["data"].([]any); !ok {
+		t.Fatalf("it answers as before: %v", out)
+	}
+	h, _ = newOpenCall(t, "").want(401, "UNAUTHENTICATED", "GET", "/stores/"+b+"/staff")
+	check(h, "without a key")
+	if h, _ := call.want(200, "", "GET", "/stores/"+b+"/orders"); h.Get("Deprecation") != "" || h.Get("Sunset") != "" {
+		t.Fatalf("another endpoint: %v", h)
+	}
+	op := staffOp()
+	if op["deprecated"] != true || op["x-hippo-deprecated-since"] != "2027-01-01" || op["x-hippo-sunset"] != "2028-01-01" ||
+		op["x-hippo-instead"] != "GET /stores/{store}/people" {
+		t.Fatalf("openapi.json: %v", op)
 	}
 }

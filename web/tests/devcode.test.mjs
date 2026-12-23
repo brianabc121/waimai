@@ -180,3 +180,12 @@ test('the fields of a body and of an answer, a line each', () => {
   const loop = { type: 'object', properties: { kids: { type: 'array', items: { $ref: '#/components/schemas/loop' } } } }
   assert.ok(fieldsOf(loop, { components: { schemas: { loop } } }).length < 20)
 })
+
+test('an endpoint on its way out: since when, until when, what instead', () => {
+  const s = { paths: { '/stores/{store}/staff': {
+    get: { summary: 'Staff', deprecated: true, 'x-hippo-deprecated-since': '2027-01-01', 'x-hippo-sunset': '2028-01-01', 'x-hippo-instead': 'GET /stores/{store}/people' },
+    post: { summary: 'Add' } } } }
+  const [get, post] = opsOf(s)
+  assert.deepEqual(get.retiring, { since: '2027-01-01', sunset: '2028-01-01', instead: 'GET /stores/{store}/people' })
+  assert.equal(post.retiring, undefined)
+})
