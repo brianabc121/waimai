@@ -46,6 +46,7 @@ test('the endpoints: by tag, path and method; a route that signs in with nothing
   assert.equal(opID(a), 'op-post-orders-order-accept')
   assert.equal(urlOf('https://x.test/open/v1/', '/stores/{store}/orders/{order}'), 'https://x.test/open/v1/stores/1001/orders/20261215123541482912')
   assert.equal(urlOf('https://x.test/platform/v1', '/bindings/{shop}'), 'https://x.test/platform/v1/bindings/SHOP-1')
+  assert.equal(urlOf('https://x.test/open/v1', '/stores/{store}/reports/shifts/{day}'), 'https://x.test/open/v1/stores/1001/reports/shifts/2026-12-15')
   assert.deepEqual(opsOf({}), [])
 })
 

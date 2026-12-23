@@ -116,7 +116,11 @@ extend({
   'dv.e.API_MONEY_CAP': ['超过这把密钥今天动钱的上限（details 有 cap、used、amount）', "Over the key's money cap for today (details: cap, used, amount)"],
   'dv.e.NOT_FOUND': ['没有这个对象，或者不在密钥能碰的门店里', "No such thing, or not in the key's stores"],
   'dv.e.VALIDATION': ['参数不对，details.field 说是哪个；请求正文里类型不对的值会写出它的位置（items[2].qty）、应该是什么（details.expected）和实际是什么（details.got）；写请求没带 Idempotency-Key 也是它', 'A field is wrong, details.field says which; a value of the wrong type in a body is named by its place (items[2].qty), with what it should be (details.expected) and what it was (details.got); a write without Idempotency-Key too'],
-  'dv.e.RANGE_TOO_LONG': ['时间段太长：报表最多 31 天', 'The range is too long: reports cover at most 31 days'],
+  'dv.e.RANGE_TOO_LONG': ['时间段太长：读一次最多 31 天，更长的用导出（POST /stores/{store}/exports，最多 366 天）；details.max_days 说上限', 'The range is too long: a read covers at most 31 days; ask for an export for longer (POST /stores/{store}/exports, up to 366 days); details.max_days says the most'],
+  'dv.e.EXPORT_NOT_READY': ['这份导出还在做：等 export.ready 事件，或过一会儿再读它', 'The export is still being made: wait for export.ready, or read it again a little later'],
+  'dv.e.EXPORT_FAILED': ['这份导出没做成（试了 3 次）：重新要一份', 'The export could not be made (3 tries): ask for it again'],
+  'dv.e.EXPORTS_WAITING': ['这家店排着队的导出已经有 5 份：等它们做完再要', 'The store has 5 exports waiting already: ask again when they are made'],
+  'dv.e.EXPORT_EXPIRED': ['导出的文件只留 24 小时，这份已经删了：重新要一份', "An export's file is kept 24 hours and this one is gone: ask for it again"],
   'dv.e.IDEMPOTENCY_CONFLICT': ['同一个 Idempotency-Key（外卖平台：同一个扣款编号 ref）换了内容：换一个新键', 'The same Idempotency-Key (delivery platforms: the same adjustment ref) with another body: use a new key'],
   'dv.e.IDEMPOTENCY_IN_PROGRESS': ['同一个键的上一次还在办：等一下再发', 'The call with this key is still at work: send again a little later'],
   'dv.e.INVALID_STATE': ['对象现在的状态不能这么做（比如订单已经送达）', 'Not in its present state (an order already delivered, say)'],
@@ -221,6 +225,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.22': ['财务报表进了 /open/v1：对账（GET /stores/{store}/reports/reconciliation）、账单和账单汇总（…/reports/bills、…/reports/bills/summary）、班次报表（…/reports/shifts、…/reports/shifts/{day}），数字和商家后台同一页的一样，一次最多读 31 天。更长的用导出：POST /stores/{store}/exports 要一份（最多 366 天），做好了发新事件 export.ready，再从 GET /stores/{store}/exports/{export}/file 下载 JSON 文件（保留 24 小时）。只读密钥也能要导出。对账和班次报表要 reconcile 权限，账单要 bills 权限。',
+    'Financial reports in /open/v1: the reconciliation (GET /stores/{store}/reports/reconciliation), the bill and its summary (…/reports/bills, …/reports/bills/summary) and the shift reports (…/reports/shifts, …/reports/shifts/{day}), with the figures of the same pages of the back office, at most 31 days a read. For longer, an export: ask with POST /stores/{store}/exports (up to 366 days); the new event export.ready says when it is made, and GET /stores/{store}/exports/{export}/file gives the JSON file (kept 24 hours). A read-only key may ask for exports too. The reconciliation and the shift reports need the reconcile permission, the bill needs bills.'],
   'dv.c.21': ['接口说明有中文了：openapi.json 里每个接口的说明、每个参数和每个请求字段的说明旁边多了中文（x-hippo-summary-zh、x-hippo-description-zh），这一页用中文看时显示中文。请求带 Accept-Language: zh 时，“错误码”表里商家接口这些码的 message 是中文说明加括号里的英文原文；不带这个头和以前一样。',
     'The reference in Chinese: in openapi.json every endpoint\'s summary and every parameter\'s and request field\'s note has its Chinese beside it (x-hippo-summary-zh, x-hippo-description-zh), which this page shows to a reader of Chinese. With Accept-Language: zh the message of the Merchants\' API codes in the table of error codes is in Chinese with the English after it in brackets; without the header nothing changes.'],
   'dv.c.20': ['只读密钥：店主建密钥时可以勾“只读”，这把密钥只能调 GET，所有写的接口回 403 KEY_NOT_ALLOWED（details.why = "read_only"）；GET /me 的 key 多了 read_only。请求正文里类型不对的值，422 VALIDATION 的 details 写出它的位置（field，如 items[2].qty）、应该是什么（expected）和实际是什么（got）。RateLimit 头每一层多了 a、w（IETF 草案现在的参数名：接下来 w 秒里最多再发 a 次），数值和原来的 r、t 一样，r、t 照旧。',

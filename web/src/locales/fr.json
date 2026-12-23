@@ -19465,6 +19465,8 @@
  "oa.w.t.merchant.fee_locked":"Le commerçant a atteint son plafond de frais de service impayés : consultation seule (les écritures répondent 402 FEE_LOCKED)",
  "oa.w.t.merchant.fee_unlocked":"Le commerçant a réglé ses frais de service, ou la plateforme l’a autorisé, et fonctionne à nouveau",
  "oa.w.g.merchant":"Commerçant",
+ "oa.w.g.export":"Exports",
+ "oa.w.t.export.ready":"Un rapport exporté est prêt à être téléchargé (fichier conservé 24 heures)",
  "ug.go.co_alone":"Votre commande groupée · {n} personnes",
  "ug.go.co_treat":"C’est vous qui offrez · ce que chacun a commandé",
  "ug.go.co_treat_hint":"C’est vous qui offrez : personne ne vous doit rien. Voici la part de chacun ; vous seul la voyez.",

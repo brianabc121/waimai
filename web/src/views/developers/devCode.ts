@@ -130,11 +130,13 @@ export const opID = (op: Pick<Op, 'method' | 'path'>) =>
   'op-' + (op.method + op.path).toLowerCase().replace(/[{}]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 // a sample value for a path's place: an order by its order number
-// (docs/ORDER_NO_DESIGN.md §5.2), a platform's order by its own number
+// (docs/ORDER_NO_DESIGN.md §5.2), a platform's order by its own number, a
+// business day as a date
 function pathValue(name: string): string {
   if (name === 'shop') return 'SHOP-1'
   if (name === 'no') return 'GF-1001'
   if (name === 'order') return '20261215123541482912'
+  if (name === 'day') return '2026-12-15'
   return '1001'
 }
 

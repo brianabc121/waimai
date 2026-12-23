@@ -52,6 +52,14 @@ func TestPricingCheckSamplesPlatformFee(t *testing.T) {
 			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 1000},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, PercentBP: 2000},
 				{Kind: "round_off", Stage: StageRound, Amount: 84}}}, 32300, 32300, 1615, 162},
+		// KF-S8 (评估 96a6f25 第 7 批, the bill read from the stable API): tea 69.00 × 2 and delivery
+		// 50.00 = 188.00; base 188.00 − 50.00 = 138.00; × 5% = 6.90, × 0.5% = 0.69
+		{"KF-S8 报表样例的外卖单", Input{Lines: []Line{{Key: "tea", Amount: 13800}}, Fees: Fees{Delivery: 5000}},
+			18800, 13800, 690, 69},
+		// KF-S8 after one tea is refunded (FW7): 69.00 + 50.00 = 119.00; base 69.00; × 5% = 3.45,
+		// × 0.5% = 0.345 → 0.35
+		{"KF-S8 退掉一杯茶以后", Input{Lines: []Line{{Key: "tea", Amount: 6900}}, Fees: Fees{Delivery: 5000}},
+			11900, 6900, 345, 35},
 	}
 	for _, c := range cases {
 		tot := price(c.name, c.in)
