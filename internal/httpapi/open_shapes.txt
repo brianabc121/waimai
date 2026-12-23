@@ -1,0 +1,1191 @@
+# The fields the stable API (/open/v1) answers with, by route: where each
+# field is in the answer and its type. openapi.json and the developers'
+# page show them; the tests of internal/httpapi fail when an answer loses a
+# field or one changes its type (/v1 only gains fields), and when a field
+# or a route is new until this list says so. Written by "make open-shapes"
+# from every answer those tests get; a line the tests name as new can be
+# added by hand as they print it.
+# $ is the answer, [] each of a list, {} each value of a table by a key
+# that is data (a currency, an id, a day). @name is a thing several routes
+# answer with (an order, an item), listed once at the top with everything
+# any of them showed of it.
+@amounts
+  $ object
+  $.balance_paid integer
+  $.currency string
+  $.delivery_fee integer
+  $.discount integer
+  $.due integer
+  $.merchant_discount integer
+  $.packaging_fee integer
+  $.platform_subsidy integer
+  $.refunded integer
+  $.round_off integer
+  $.service_charge integer
+  $.staff_discount integer
+  $.subtotal integer
+  $.tax integer
+  $.tax_inclusive boolean
+  $.tax_rate_bp integer
+  $.total integer
+@count
+  $ object
+  $.blind boolean
+  $.by string
+  $.can_check boolean
+  $.counted integer
+  $.created_at string
+  $.cutoff array
+  $.gain integer
+  $.id string
+  $.limits object
+  $.limits.amount integer
+  $.limits.pct integer
+  $.lines array
+  $.lines[] object
+  $.lines[].amount integer
+  $.lines[].barcodes array
+  $.lines[].book integer
+  $.lines[].counted_at string
+  $.lines[].counted_by string
+  $.lines[].diff integer
+  $.lines[].making integer
+  $.lines[].name string
+  $.lines[].over boolean
+  $.lines[].pct integer
+  $.lines[].pending integer
+  $.lines[].place string
+  $.lines[].place_id string
+  $.lines[].qty integer|null
+  $.lines[].recount boolean
+  $.lines[].stock_item_id string
+  $.lines[].typed string
+  $.lines[].unit string
+  $.lines[].units array
+  $.lines[].waiting integer
+  $.loss integer
+  $.name string
+  $.no string
+  $.over integer
+  $.overtaken integer
+  $.places array
+  $.places[] object
+  $.places[].by string
+  $.places[].by_id string|null
+  $.places[].counted integer
+  $.places[].items array
+  $.places[].items[] string
+  $.places[].lines integer
+  $.places[].mine boolean
+  $.places[].name string
+  $.places[].names array
+  $.places[].names[] string
+  $.places[].place_id string
+  $.places[].user string
+  $.places[].user_id string|null
+  $.posted_at string
+  $.recounting boolean
+  $.see_book boolean
+  $.sheet_id string
+  $.split boolean
+  $.status string
+  $.submitted_at string
+@coupon_batch
+  $ object
+  $.brand_id string
+  $.currency string
+  $.discount_given integer
+  $.id string
+  $.issued integer
+  $.kind string
+  $.name string
+  $.name_en string
+  $.open integer
+  $.order_kinds array
+  $.order_kinds[] string
+  $.per_customer integer
+  $.source string
+  $.status string
+  $.threshold integer
+  $.total_quota integer|null
+  $.used integer
+  $.valid_days integer
+  $.value integer
+@delivery
+  $ object
+  $.attempts integer
+  $.can_resend boolean
+  $.created_at string
+  $.done_at string|null
+  $.event_id string
+  $.id string
+  $.last_at string|null
+  $.last_code integer
+  $.last_error string
+  $.last_ms integer
+  $.next_at string|null
+  $.object_id string
+  $.object_type string
+  $.status string
+  $.store_id string
+  $.type string
+@item
+  $ object
+  $.category_id string
+  $.code string
+  $.currency string
+  $.delivery boolean
+  $.description string
+  $.dine_in boolean
+  $.id string
+  $.image_url string
+  $.kind string
+  $.name string
+  $.name_en string
+  $.option_groups array
+  $.pickup boolean
+  $.platform_prices array
+  $.price integer
+  $.published boolean
+  $.sold_out boolean
+  $.sort integer
+  $.stock_left integer|null
+@member
+  $ object
+  $.addresses array
+  $.addresses[] object
+  $.addresses[].area string
+  $.addresses[].lat number|null
+  $.addresses[].line string
+  $.addresses[].lng number|null
+  $.addresses[].place_name string
+  $.addresses[].unit string
+  $.brand_id string
+  $.contact object
+  $.contact.preferred string
+  $.created_at string
+  $.currency string
+  $.id string
+  $.last_order_at string|null
+  $.masked boolean
+  $.name string
+  $.no integer
+  $.note string
+  $.orders integer
+  $.phone string
+  $.source string
+  $.spent integer
+  $.status string
+@order
+  $ object
+  $.acceptance_status string
+  $.accepted_at string|null
+  $.address object|null
+  $.address.area string
+  $.address.lat number|null
+  $.address.line string
+  $.address.lng number|null
+  $.address.note string
+  $.address.place_name string
+  $.address.unit string
+  $.amounts @amounts
+  $.brand object|null
+  $.brand.id string
+  $.brand.name string
+  $.business_date string
+  $.cash_tender integer
+  $.change object
+  $.change.cash_back integer
+  $.change.currency string
+  $.change.given integer
+  $.change.stored integer
+  $.change.to string
+  $.change_request object
+  $.change_request.at string
+  $.change_request.decided_at string|null
+  $.change_request.expires_at string
+  $.change_request.fields array
+  $.change_request.fields[] object
+  $.change_request.fields[].field string
+  $.change_request.fields[].from string
+  $.change_request.fields[].masked boolean
+  $.change_request.fields[].to string
+  $.change_request.id string
+  $.change_request.reject_reason string
+  $.change_request.status string
+  $.change_to string
+  $.channel string
+  $.close_reason string
+  $.closed_at string|null
+  $.completed_at string|null
+  $.created_at string
+  $.customer object
+  $.customer.contact object
+  $.customer.contact.phone string
+  $.customer.masked boolean
+  $.customer.member_no integer|null
+  $.customer.name string
+  $.customer.phone string
+  $.day_seq integer
+  $.details_changed_at string|null
+  $.discounts array
+  $.fulfillment_status string
+  $.id string
+  $.kind string
+  $.lines array
+  $.lines[] object
+  $.lines[].batch integer
+  $.lines[].currency string
+  $.lines[].discount_share integer
+  $.lines[].gift boolean
+  $.lines[].id string
+  $.lines[].item_id string
+  $.lines[].kind string
+  $.lines[].line_total integer
+  $.lines[].name string
+  $.lines[].name_en string
+  $.lines[].note string
+  $.lines[].options array
+  $.lines[].prep_status string
+  $.lines[].qty integer
+  $.lines[].service_charge_share integer
+  $.lines[].tax_share integer
+  $.lines[].unit_price integer
+  $.manifest_version integer
+  $.note string
+  $.number string
+  $.packing_status string
+  $.pay_type string
+  $.payment_method string
+  $.payment_status string
+  $.platform object|null
+  $.platform.commission integer
+  $.platform.currency string
+  $.platform.name string
+  $.platform.order_no string
+  $.platform.other_fees integer
+  $.platform.payout integer
+  $.platform.platform_id string
+  $.platform.receivable integer
+  $.platform_service_fee object|null
+  $.platform_service_fee.base integer
+  $.platform_service_fee.cap integer
+  $.platform_service_fee.charged integer
+  $.platform_service_fee.charged_at string|null
+  $.platform_service_fee.currency string
+  $.platform_service_fee.fee integer
+  $.platform_service_fee.rate_bp integer
+  $.platform_service_fee.returned integer
+  $.platform_service_fee.source string
+  $.platform_service_fee.state string
+  $.refunds array
+  $.refunds[] object
+  $.refunds[].amount integer
+  $.refunds[].at string
+  $.refunds[].currency string
+  $.refunds[].id string
+  $.refunds[].method string
+  $.refunds[].reason string
+  $.refunds[].to_balance integer
+  $.scheduled_for string|null
+  $.seq_day string
+  $.service_type string
+  $.status string
+  $.store_id string
+  $.table string
+  $.type string
+  $.updated_at string
+  $.version integer
+@promotion
+  $ object
+  $.brand_ids array
+  $.brand_ids[] string
+  $.currency string
+  $.daily_end string
+  $.daily_start string
+  $.delivery boolean
+  $.ends_at string|null
+  $.head_office boolean
+  $.id string
+  $.item_ids array
+  $.kind string
+  $.live_now boolean
+  $.max_discount integer|null
+  $.name string
+  $.name_en string
+  $.per_phone_limit integer|null
+  $.pickup boolean
+  $.scope string
+  $.starts_at string|null
+  $.status string
+  $.threshold integer
+  $.total_quota integer|null
+  $.used integer
+  $.value integer
+@refund
+  $ object
+  $.balance_part integer
+  $.can_credit boolean
+  $.cash_part integer
+  $.currency string
+  $.goods integer
+  $.id string
+  $.left integer
+  $.lines array
+  $.lines[] object
+  $.lines[].amount integer
+  $.lines[].line_id string
+  $.lines[].name string
+  $.lines[].qty integer
+  $.received integer
+  $.stored_part integer
+  $.suggested integer
+@store
+  $ object
+  $.address string
+  $.brands array
+  $.brands[] object
+  $.brands[].close_time string
+  $.brands[].code string
+  $.brands[].delivery boolean
+  $.brands[].dine_in boolean
+  $.brands[].id string
+  $.brands[].main boolean
+  $.brands[].name string
+  $.brands[].name_en string
+  $.brands[].open_time string
+  $.brands[].paused boolean
+  $.brands[].status string
+  $.business_type string
+  $.city string
+  $.close_time string
+  $.country_code string
+  $.currency string
+  $.day_reset_time string
+  $.delivery_enabled boolean
+  $.id string
+  $.lat number|null
+  $.lng number|null
+  $.min_order_amount integer
+  $.name string
+  $.name_en string
+  $.open_now boolean
+  $.open_time string
+  $.packaging_fee integer
+  $.paused boolean
+  $.phone string
+  $.pickup_enabled boolean
+  $.preparing boolean
+  $.service_charge_bp integer
+  $.service_modes array
+  $.slug string
+  $.store_code string
+  $.suspended boolean
+  $.tax_inclusive boolean
+  $.tax_rate_bp integer
+  $.timezone string
+@stored_cashout
+  $ object
+  $.bonus integer
+  $.bonus_given integer
+  $.bonus_used integer
+  $.clawback integer
+  $.currency string
+  $.customer_id string
+  $.id string
+  $.paid_out integer
+  $.principal integer
+  $.reason string
+  $.topped_up integer
+@table_session
+  $ object
+  $.area string
+  $.closed_at string|null
+  $.guests integer
+  $.id string
+  $.moved_from string
+  $.opened_at string
+  $.order @order|null
+  $.seats integer
+  $.status string
+  $.table string
+  $.table_id string
+  $.tags array
+  $.tags[] string
+@topup
+  $ object
+  $.bonus integer
+  $.code_sent_to string
+  $.coupon_qty integer
+  $.created_at string
+  $.currency string
+  $.customer_id string
+  $.dev_code string
+  $.expires_at string
+  $.id string
+  $.paid_at string|null
+  $.pay integer
+  $.pay_type string
+  $.phone string
+  $.revocable boolean
+  $.revoked_at string|null
+  $.source string
+  $.status string
+  $.store_id string
+  $.verify_id string
+@void
+  $ object
+  $.after @amounts
+  $.amount integer
+  $.before @amounts
+  $.currency string
+  $.less integer
+  $.name string
+  $.needs_void_permission boolean
+  $.promotion_down boolean
+  $.qty integer
+  $.was_status string
+  $.wasted boolean
+@waste
+  $ object
+  $.by string
+  $.created_at string
+  $.id string
+  $.item_name string
+  $.lines array
+  $.lines[] object
+  $.lines[].amount integer|null
+  $.lines[].name string
+  $.lines[].qty integer
+  $.lines[].stock_item_id string
+  $.lines[].unit string
+  $.lines[].unit_name string
+  $.lines[].unit_qty integer
+  $.mine boolean
+  $.no string
+  $.note string
+  $.photos array
+  $.portions integer|null
+  $.posted_at string|null
+  $.posted_by string
+  $.reason object
+  $.reason.archived boolean
+  $.reason.code string
+  $.reason.id string
+  $.reason.name string
+  $.reason.photo boolean
+  $.reason.wasted boolean
+  $.reject_note string
+  $.status string
+  $.total integer|null
+  $.undo_until string
+  $.voided_at string|null
+  $.voided_by string
+@webhook
+  $ object
+  $.all_stores boolean
+  $.created_at string
+  $.customer_contacts boolean
+  $.disabled_at string|null
+  $.disabled_reason string
+  $.failed_24h integer
+  $.failing_since string|null
+  $.id string
+  $.last_fail_at string|null
+  $.last_ok_at string|null
+  $.note string
+  $.old_secret_until string|null
+  $.secret string
+  $.secret_hint string
+  $.sent_24h integer
+  $.status string
+  $.store_ids array
+  $.store_ids[] string
+  $.types array
+  $.types[] string
+  $.url string
+  $.waiting integer
+GET /events
+  $ object
+  $.data array
+  $.data[] object
+  $.data[].api_version string
+  $.data[].brand_id string|null
+  $.data[].created_at string
+  $.data[].data object
+  $.data[].data.object object
+  $.data[].data.object_id string
+  $.data[].data.object_type string
+  $.data[].data.previous object
+  $.data[].data.version integer
+  $.data[].id string
+  $.data[].store_id string
+  $.data[].type string
+  $.has_more boolean
+  $.next_since string
+GET /me
+  $ object
+  $.data object
+  $.data.key object
+  $.data.key.all_stores boolean
+  $.data.key.allowed_ips array
+  $.data.key.allowed_ips[] string
+  $.data.key.customer_contacts boolean
+  $.data.key.expires_at string|null
+  $.data.key.hint string
+  $.data.key.id string
+  $.data.key.mode string
+  $.data.key.money boolean
+  $.data.key.money_caps object
+  $.data.key.name string
+  $.data.key.permissions array
+  $.data.key.permissions[] string
+  $.data.key.store_ids array
+  $.data.key.store_ids[] string
+  $.data.limits object
+  $.data.limits.concurrent integer
+  $.data.limits.heavy string
+  $.data.limits.merchant string
+  $.data.limits.merchant_daily integer
+  $.data.limits.merchant_daily_used integer
+  $.data.limits.per_15_minutes integer
+  $.data.limits.per_15_minutes_used integer
+  $.data.limits.read string
+  $.data.limits.write string
+  $.data.merchant object
+  $.data.merchant.id string
+  $.data.merchant.name string
+  $.data.merchant.timezone string
+GET /orders/:order
+  $ object
+  $.data @order
+POST /orders/:order/accept
+  $ object
+  $.data @order
+POST /orders/:order/add-on
+  $ object
+  $.data @order
+POST /orders/:order/add-on/quote
+  $ object
+  $.data object
+  $.data.after @amounts
+  $.data.before @amounts
+  $.data.currency string
+  $.data.extra integer
+  $.data.lines array
+  $.data.lines[] object
+  $.data.lines[].currency string
+  $.data.lines[].gift boolean
+  $.data.lines[].item_id string
+  $.data.lines[].line_total integer
+  $.data.lines[].name string
+  $.data.lines[].name_en string
+  $.data.lines[].note string
+  $.data.lines[].options array
+  $.data.lines[].qty integer
+  $.data.lines[].unit_price integer
+  $.data.promotion_up boolean
+  $.data.subtotal integer
+POST /orders/:order/add-ons/:seq/accept
+  $ object
+  $.data @order
+POST /orders/:order/add-ons/:seq/reject
+  $ object
+  $.data @order
+POST /orders/:order/cancel
+  $ object
+  $.data @order
+POST /orders/:order/change-requests/:request/accept
+  $ object
+  $.data @order
+POST /orders/:order/change-requests/:request/reject
+  $ object
+  $.data @order
+GET /orders/:order/changes
+  $ object
+  $.data array
+  $.data[] object
+  $.data[].action string
+  $.data[].at string
+  $.data[].by string
+  $.data[].by_name string
+  $.data[].fields array
+  $.data[].fields[] object
+  $.data[].fields[].field string
+  $.data[].fields[].from string
+  $.data[].fields[].masked boolean
+  $.data[].fields[].to string
+  $.data[].reason string
+  $.data[].reason_note string
+PUT /orders/:order/checkout-discount
+  $ object
+  $.data @order
+POST /orders/:order/checkout-discount/quote
+  $ object
+  $.data @amounts
+POST /orders/:order/details
+  $ object
+  $.data @order
+POST /orders/:order/details/quote
+  $ object
+  $.data object
+  $.data.changes array
+  $.data.changes[] object
+  $.data.changes[].field string
+  $.data.changes[].from string
+  $.data.changes[].to string
+  $.data.money object
+  $.data.money.collect_from integer
+  $.data.money.collect_to integer
+  $.data.money.courier_over_from integer
+  $.data.money.courier_over_to integer
+  $.data.money.credit_back integer
+  $.data.money.currency string
+  $.data.money.fee_from integer
+  $.data.money.fee_off_from integer
+  $.data.money.fee_off_to integer
+  $.data.money.fee_to integer
+  $.data.money.fee_typed boolean
+  $.data.money.min_order integer
+  $.data.money.overpaid_from integer
+  $.data.money.overpaid_to integer
+  $.data.money.short integer
+  $.data.money.total_from integer
+  $.data.money.total_to integer
+  $.data.money.zone_from string
+  $.data.money.zone_to string
+POST /orders/:order/handoff
+  $ object
+  $.data @order
+POST /orders/:order/lines/:line/void = 201
+  $ object
+  $.data object
+  $.data.order @order
+  $.data.void @void
+POST /orders/:order/lines/:line/void/quote
+  $ object
+  $.data @void
+GET /orders/:order/money-events
+  $ object
+  $.data array
+  $.data[] object
+  $.data[].at string
+  $.data[].by string
+  $.data[].currency string
+  $.data[].discount integer
+  $.data[].id string
+  $.data[].kind string
+  $.data[].merchant_discount integer
+  $.data[].platform_subsidy integer
+  $.data[].refunded integer
+  $.data[].round_off integer
+  $.data[].service_charge integer
+  $.data[].staff_discount integer
+  $.data[].subtotal integer
+  $.data[].tax integer
+  $.data[].total integer
+  $.data[].total_change integer
+POST /orders/:order/platform-deductions = 201
+  $ object
+  $.data @order
+POST /orders/:order/platform-fees = 201
+  $ object
+  $.data @order
+POST /orders/:order/ready
+  $ object
+  $.data @order
+POST /orders/:order/refunds = 201
+  $ object
+  $.data object
+  $.data.order @order
+  $.data.refund @refund
+POST /orders/:order/refunds/quote
+  $ object
+  $.data @refund
+POST /orders/:order/reject
+  $ object
+  $.data @order
+GET /stores
+  $ object
+  $.data array
+  $.data[] @store
+GET /stores/:store
+  $ object
+  $.data @store
+PATCH /stores/:store
+  $ object
+  $.data @store
+GET /stores/:store/attendance
+  $ object
+  $.data object
+  $.data.clock_ins array
+  $.data.from string
+  $.data.leaves array
+  $.data.staff array
+  $.data.staff[] object
+  $.data.staff[].active boolean
+  $.data.staff[].id string
+  $.data.staff[].left boolean
+  $.data.staff[].name string
+  $.data.staff[].role string
+  $.data.timezone string
+  $.data.to string
+GET /stores/:store/balances
+  $ object
+  $.data object
+  $.data.balance_owed integer
+  $.data.currency string
+  $.data.customers array
+  $.data.customers[] object
+  $.data.customers[].balance integer
+  $.data.customers[].customer_id string
+  $.data.customers[].frozen boolean
+  $.data.customers[].last_topup_at string|null
+  $.data.customers[].phone string
+  $.data.customers[].stored_bonus integer
+  $.data.customers[].stored_principal integer
+  $.data.stored_bonus integer
+  $.data.stored_principal integer
+GET /stores/:store/catalog
+  $ object
+  $.data object
+  $.data.brand_id string|null
+  $.data.categories array
+  $.data.categories[] object
+  $.data.categories[].id string
+  $.data.categories[].items array
+  $.data.categories[].items[] @item
+  $.data.categories[].name string
+  $.data.categories[].name_en string
+  $.data.categories[].required boolean
+  $.data.categories[].sort integer
+  $.data.currency string
+  $.data.store_id string
+PUT /stores/:store/catalog-order
+  $ object
+  $.data object
+  $.data.categories integer
+  $.data.store_id string
+POST /stores/:store/categories = 201
+  $ object
+  $.data object
+  $.data.id string
+  $.data.name string
+  $.data.name_en string
+  $.data.sort integer
+PUT /stores/:store/categories/:category
+  $ object
+  $.data object
+  $.data.id string
+  $.data.name string
+  $.data.name_en string
+  $.data.sort integer
+GET /stores/:store/coupon-batches
+  $ object
+  $.data array
+POST /stores/:store/coupon-batches = 201
+  $ object
+  $.data @coupon_batch
+PUT /stores/:store/coupon-batches/:batch
+  $ object
+  $.data @coupon_batch
+POST /stores/:store/coupon-batches/:batch/status
+  $ object
+  $.data @coupon_batch
+GET /stores/:store/customers/:customer/stored-cashout
+  $ object
+  $.data @stored_cashout
+POST /stores/:store/customers/:customer/stored-cashout = 201
+  $ object
+  $.data @stored_cashout
+POST /stores/:store/items = 201
+  $ object
+  $.data @item
+GET /stores/:store/items/:item
+  $ object
+  $.data @item
+PATCH /stores/:store/items/:item
+  $ object
+  $.data @item
+PUT /stores/:store/items/:item
+  $ object
+  $.data @item
+PUT /stores/:store/items/:item/local-price
+  $ object
+  $.data @item
+POST /stores/:store/manual-orders = 201
+  $ object
+  $.data @order
+POST /stores/:store/manual-orders/quote
+  $ object
+  $.data object
+  $.data.amounts @amounts
+  $.data.currency string
+  $.data.lines array
+  $.data.lines[] object
+  $.data.lines[].currency string
+  $.data.lines[].gift boolean
+  $.data.lines[].item_id string
+  $.data.lines[].line_total integer
+  $.data.lines[].name string
+  $.data.lines[].name_en string
+  $.data.lines[].note string
+  $.data.lines[].options array
+  $.data.lines[].qty integer
+  $.data.lines[].unit_price integer
+  $.data.scheduled_for string|null
+  $.data.service_type string
+  $.data.zone_id string|null
+  $.data.zone_name string
+GET /stores/:store/members
+  $ object
+  $.data array
+  $.data[] @member
+  $.next_cursor string|null
+  $.total integer
+POST /stores/:store/members = 201
+  $ object
+  $.data @member
+GET /stores/:store/members/:no
+  $ object
+  $.data @member
+PATCH /stores/:store/members/:no
+  $ object
+  $.data @member
+GET /stores/:store/members/:no/orders
+  $ object
+  $.data array
+  $.next_cursor string|null
+  $.total integer
+GET /stores/:store/orders
+  $ object
+  $.data array
+  $.data[] @order
+  $.has_more boolean
+  $.next_cursor string|null
+GET /stores/:store/promotions
+  $ object
+  $.data array
+POST /stores/:store/promotions = 201
+  $ object
+  $.data @promotion
+PUT /stores/:store/promotions/:promotion
+  $ object
+  $.data @promotion
+POST /stores/:store/promotions/:promotion/status
+  $ object
+  $.data @promotion
+GET /stores/:store/reports/daily
+  $ object
+  $.data object
+  $.data.currency string
+  $.data.days array
+  $.data.days[] object
+  $.data.days[].business_date string
+  $.data.days[].orders integer
+  $.data.days[].takings integer
+  $.data.discounts object
+  $.data.discounts.checkout integer
+  $.data.discounts.coupon integer
+  $.data.discounts.platform_merchant integer
+  $.data.discounts.platform_subsidy integer
+  $.data.discounts.promotion integer
+  $.data.discounts.round_off integer
+  $.data.discounts.total integer
+  $.data.from string
+  $.data.net integer
+  $.data.order_types array
+  $.data.order_types[] object
+  $.data.order_types[].amount integer
+  $.data.order_types[].kind string
+  $.data.order_types[].name string
+  $.data.order_types[].orders integer
+  $.data.order_types[].source string
+  $.data.order_types[].type string
+  $.data.orders integer
+  $.data.payments array
+  $.data.payments[] object
+  $.data.payments[].amount integer
+  $.data.payments[].name string
+  $.data.payments[].orders integer
+  $.data.payments[].pay_type string
+  $.data.payments[].platform_id string|null
+  $.data.refunds integer
+  $.data.refunds_to_balance integer
+  $.data.takings integer
+  $.data.timezone string
+  $.data.to string
+GET /stores/:store/reports/items
+  $ object
+  $.data object
+  $.data.currency string
+  $.data.from string
+  $.data.items array
+  $.data.items[] object
+  $.data.items[].amount integer
+  $.data.items[].code string
+  $.data.items[].item_id string
+  $.data.items[].name string
+  $.data.items[].qty integer
+  $.data.to string
+GET /stores/:store/staff
+  $ object
+  $.data array
+  $.data[] object
+  $.data[].active boolean
+  $.data[].brand_ids array
+  $.data[].hired_on string
+  $.data[].id string
+  $.data[].name string
+  $.data[].on_duty boolean
+  $.data[].posts array
+  $.data[].posts[] string
+  $.data[].role string
+GET /stores/:store/stock
+  $ object
+  $.data object
+  $.data.categories array
+  $.data.costs_shown boolean
+  $.data.items array
+  $.data.quantities_shown boolean
+POST /stores/:store/stock/counts = 201
+  $ object
+  $.data @count
+PUT /stores/:store/stock/counts/:count/lines/:stock_item
+  $ object
+  $.data @count
+POST /stores/:store/stock/counts/:count/post
+  $ object
+  $.data @count
+POST /stores/:store/stock/counts/:count/submit
+  $ object
+  $.data @count
+GET /stores/:store/stock/moves
+  $ object
+  $.data array
+  $.data[] object
+  $.data[].amount integer|null
+  $.data[].at string
+  $.data[].by string
+  $.data[].doc_no string
+  $.data[].id string
+  $.data[].kind string
+  $.data[].name string
+  $.data[].note string
+  $.data[].order_id string
+  $.data[].order_number string
+  $.data[].qty integer
+  $.data[].stock_item_id string
+  $.data[].unit string
+  $.next_cursor string|null
+GET /stores/:store/stock/receipts
+  $ object
+  $.data array
+POST /stores/:store/stock/receipts = 201
+  $ object
+  $.data object
+  $.data.by string
+  $.data.created_at string
+  $.data.fee integer
+  $.data.fix_until string
+  $.data.id string
+  $.data.kind string
+  $.data.lines array
+  $.data.lines[] object
+  $.data.lines[].amount integer
+  $.data.lines[].id string
+  $.data.lines[].name string
+  $.data.lines[].price integer
+  $.data.lines[].qty integer
+  $.data.lines[].stock_item_id string
+  $.data.lines[].unit string
+  $.data.lines[].unit_name string
+  $.data.lines[].unit_qty integer
+  $.data.no string
+  $.data.note string
+  $.data.paid integer
+  $.data.status string
+  $.data.supplier_name string
+  $.data.total integer
+POST /stores/:store/stock/transfers = 201
+  $ object
+  $.data object
+  $.data.by string
+  $.data.created_at string
+  $.data.days integer
+  $.data.estimated boolean
+  $.data.from_id string
+  $.data.from_name string
+  $.data.id string
+  $.data.lines array
+  $.data.lines[] object
+  $.data.lines[].amount integer
+  $.data.lines[].id string
+  $.data.lines[].name string
+  $.data.lines[].qty integer
+  $.data.lines[].stock_item_id string
+  $.data.lines[].unit string
+  $.data.lines[].unit_name string
+  $.data.lines[].unit_qty integer
+  $.data.mine boolean
+  $.data.no string
+  $.data.note string
+  $.data.status string
+  $.data.to_id string
+  $.data.to_name string
+  $.data.total integer
+POST /stores/:store/stock/transfers/:transfer/receive
+  $ object
+  $.data object
+  $.data.by string
+  $.data.created_at string
+  $.data.days integer
+  $.data.from_id string
+  $.data.from_name string
+  $.data.got_total integer
+  $.data.id string
+  $.data.lines array
+  $.data.lines[] object
+  $.data.lines[].amount integer
+  $.data.lines[].got integer
+  $.data.lines[].got_amount integer
+  $.data.lines[].id string
+  $.data.lines[].name string
+  $.data.lines[].qty integer
+  $.data.lines[].stock_item_id string
+  $.data.lines[].unit string
+  $.data.lines[].unit_name string
+  $.data.lines[].unit_qty integer
+  $.data.loss_by string
+  $.data.loss_total integer
+  $.data.mine boolean
+  $.data.no string
+  $.data.note string
+  $.data.received_at string
+  $.data.received_by string
+  $.data.status string
+  $.data.to_id string
+  $.data.to_name string
+  $.data.total integer
+POST /stores/:store/stock/wastes = 201
+  $ object
+  $.data @waste
+POST /stores/:store/stock/wastes/:waste/approve
+  $ object
+  $.data @waste
+POST /stores/:store/stock/wastes/:waste/reject
+  $ object
+  $.data @waste
+GET /stores/:store/tables
+  $ object
+  $.data array
+  $.data[] object
+  $.data[].active boolean
+  $.data[].area string
+  $.data[].id string
+  $.data[].name string
+  $.data[].seats integer
+  $.data[].sitting object|null
+  $.data[].sitting.currency string
+  $.data[].sitting.guests integer
+  $.data[].sitting.id string
+  $.data[].sitting.lines integer
+  $.data[].sitting.number string
+  $.data[].sitting.opened_at string
+  $.data[].sitting.order_id string
+  $.data[].sitting.rounds integer
+  $.data[].sitting.tags array
+  $.data[].sitting.tags[] string
+  $.data[].sitting.total integer
+  $.data[].sitting.unserved integer
+  $.data[].sitting.unserved_qty integer
+POST /stores/:store/tables/:table/open = 201
+  $ object
+  $.data @table_session
+GET /stores/:store/topups
+  $ object
+  $.data array
+  $.data[] @topup
+POST /stores/:store/topups = 201
+  $ object
+  $.data @topup
+POST /stores/:store/topups/:topup/confirm
+  $ object
+  $.data @topup
+POST /stores/:store/topups/:topup/revoke
+  $ object
+  $.data @topup
+GET /table-sessions/:session
+  $ object
+  $.data @table_session
+PATCH /table-sessions/:session
+  $ object
+  $.data @table_session
+POST /table-sessions/:session/checkout
+  $ object
+  $.data @table_session
+POST /table-sessions/:session/move
+  $ object
+  $.data @table_session
+POST /table-sessions/:session/release
+  $ object
+  $.data @table_session
+POST /table-sessions/:session/rounds
+  $ object
+  $.data @table_session
+GET /webhooks
+  $ object
+  $.data array
+  $.data[] @webhook
+POST /webhooks = 201
+  $ object
+  $.data @webhook
+DELETE /webhooks/:webhook
+  $ object
+  $.data object
+  $.data.deleted boolean
+  $.data.id string
+GET /webhooks/:webhook
+  $ object
+  $.data @webhook
+PUT /webhooks/:webhook
+  $ object
+  $.data @webhook
+GET /webhooks/:webhook/deliveries
+  $ object
+  $.data array
+  $.data[] @delivery
+  $.has_more boolean
+GET /webhooks/:webhook/deliveries/:delivery
+  $ object
+  $.data object
+  $.data.attempts array
+  $.data.attempts[] object
+  $.data.attempts[].at string
+  $.data.attempts[].error string
+  $.data.attempts[].ms integer
+  $.data.attempts[].n integer
+  $.data.attempts[].ok boolean
+  $.data.attempts[].status_code integer
+  $.data.delivery @delivery
+POST /webhooks/:webhook/deliveries/:delivery/resend
+  $ object
+  $.data object
+  $.data.id string
+  $.data.status string
+POST /webhooks/:webhook/disable
+  $ object
+  $.data @webhook
+POST /webhooks/:webhook/enable
+  $ object
+  $.data @webhook
+POST /webhooks/:webhook/rotate-secret
+  $ object
+  $.data @webhook
+POST /webhooks/:webhook/test
+  $ object
+  $.data object
+  $.data.error string
+  $.data.ms integer
+  $.data.ok boolean
+  $.data.status_code integer

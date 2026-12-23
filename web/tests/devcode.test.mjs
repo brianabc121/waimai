@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { exampleOf, opID, opsOf, postman, pyLiteral, sample, urlOf, verifySample, LANGS } from '../src/views/developers/devCode.ts'
+import { exampleOf, fieldsOf, opID, opsOf, postman, pyLiteral, sample, urlOf, verifySample, LANGS } from '../src/views/developers/devCode.ts'
 
 const accept = {
   summary: 'Accept a pending order', tags: ['orders'], 'x-hippo-limit': 'write', 'x-hippo-permissions': ['order.handle'],
@@ -143,4 +143,40 @@ test('the Postman collection: a folder a tag, the key, new keys for writes, the 
   assert.deepEqual(tok.request.auth, { type: 'noauth' })
   assert.match(tok.event[0].script.exec[0], /collectionVariables\.set\('token'/)
   assert.equal(p.item.find(i => i.name === 'DELETE /bindings/{shop}').request.body, undefined)
+})
+
+test('the fields of a body and of an answer, a line each', () => {
+  const order = { type: 'object', properties: {
+    id: { type: 'string' }, total: { type: 'integer', description: 'cents' }, tags: { type: 'array', items: { type: 'string' } },
+    lines: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: ['integer', 'null'] } } } },
+    by_day: { type: 'object', additionalProperties: { type: 'integer' } },
+    stores: { type: 'object', additionalProperties: { type: 'object', properties: { n: { type: 'integer' } } } },
+    address: { anyOf: [{ $ref: '#/components/schemas/address' }, { type: 'null' }] } } }
+  const s = { components: { schemas: { order, address: { type: 'object', properties: { line: { type: 'string' } } } } },
+    paths: { '/orders/{order}': {
+      get: { summary: 'One', responses: { 200: { description: 'OK', content: { 'application/json': { schema: { type: 'object', properties: {
+        data: { $ref: '#/components/schemas/order' }, next_cursor: { type: ['string', 'null'] } } } } } }, 404: { $ref: '#/x' } } },
+      post: { summary: 'Made', responses: { 201: { description: 'OK', content: { 'application/json': { schema: { type: 'object', properties: {
+        data: { type: 'array', items: { $ref: '#/components/schemas/order' } } } } } } } },
+        requestBody: { content: { 'application/json': { schema: { type: 'object', required: ['items'], properties: {
+          items: { type: 'array', description: 'what is ordered', items: { type: 'object', properties: { item_id: { type: 'string' } } } }, note: { type: 'string' } } } } } } },
+    } } }
+  const [get, post] = opsOf(s)
+  assert.equal(get.status, '200')
+  assert.deepEqual(get.returns.map(f => f.name + ' ' + f.type), [
+    'data object', 'data.id string', 'data.total integer', 'data.tags string[]', 'data.lines array', 'data.lines[].name string',
+    'data.lines[].qty integer | null', 'data.by_day object', 'data.by_day{} integer', 'data.stores object', 'data.stores{}.n integer',
+    'data.address object | null', 'data.address.line string', 'next_cursor string | null'])
+  assert.equal(get.returns.find(f => f.name === 'data.total').note, 'cents')
+  assert.deepEqual(get.bodyFields, [])
+  assert.equal(post.status, '201')
+  assert.equal(post.returns[1].name, 'data[].id')
+  assert.deepEqual(post.bodyFields, [
+    { name: 'items', type: 'array', note: 'what is ordered', required: true },
+    { name: 'items[].item_id', type: 'string', note: '', required: false },
+    { name: 'note', type: 'string', note: '', required: false }])
+  // a spec that says nothing of its answers, and one that points at itself
+  assert.deepEqual(opsOf(spec)[0].returns, [])
+  const loop = { type: 'object', properties: { kids: { type: 'array', items: { $ref: '#/components/schemas/loop' } } } }
+  assert.ok(fieldsOf(loop, { components: { schemas: { loop } } }).length < 20)
 })

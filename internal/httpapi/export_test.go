@@ -46,3 +46,16 @@ func KeyWriteOff(t interface{ Cleanup(func()) }, mr string) {
 	delete(keyWrites, mr)
 	t.Cleanup(func() { keyWrites[mr] = was })
 }
+
+// OpenShapesText is the list of the fields the stable API answers with
+// (open_shapes.txt), and OpenRouteList its routes ("METHOD /open/v1/…"):
+// the tests compare the list with the answers they get.
+func OpenShapesText() string { return openShapesText }
+
+func (s *Server) OpenRouteList() []string {
+	out := make([]string, 0, len(s.open.list))
+	for _, r := range s.open.list {
+		out = append(out, r.Method+" "+r.Path)
+	}
+	return out
+}
