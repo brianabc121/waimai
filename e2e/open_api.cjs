@@ -280,6 +280,45 @@ await part('the platform sees the key, pauses it and limits it', async () => {
 
 await part('a key replaced works on a day; revoked it is refused', async () => {
   await desk.goto(BASE + '/merchant/open-api')
+  // a key about to expire is marked (评估 96a6f25 第 4 批): none while its
+  // end is a year off; set to a week from now, "还有 N 天到期"
+  await desk.locator(`tr[data-key="${keyId}"]`).waitFor()
+  if (await desk.locator(`tr[data-key="${keyId}"] ${tid('oa-expiring')}`).count()) throw new Error('a key a year from its end is marked')
+  await desk.click(`tr[data-key="${keyId}"] ${tid('oa-edit')}`)
+  const editing = desk.locator(tid('oa-form'))
+  await editing.waitFor()
+  await desk.selectOption(tid('oa-f-expiry'), 'date')
+  const week = new Date(Date.now() + 7 * 86400000)
+  await desk.fill(tid('oa-f-date'), `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, '0')}-${String(week.getDate()).padStart(2, '0')}`)
+  await desk.fill(tid('oa-f-password'), 'demo1234')
+  await editing.locator(tid('oa-f-save')).click()
+  const mark = desk.locator(`tr[data-key="${keyId}"] ${tid('oa-expiring')}`)
+  await mark.waitFor()
+  if (!/还有 [78] 天到期/.test(await mark.textContent())) throw new Error(`the mark of a key a week from its end: ${await mark.textContent()}`)
+  if (await desk.locator(`tr[data-key="${keyId}"] ${tid('oa-unused')}`).count()) throw new Error('a key used today is marked unused')
+  await shot(desk, 'oap08b-expiring')
+  step('a key a week from its end is marked 还有 N 天到期')
+
+  // a read-only key (评估 96a6f25 第 6 批): ticked, 动钱 cannot be; the list
+  // marks it 只读; it reads as before and every write answers 403 read_only
+  await desk.click(`tr[data-key="${keyId}"] ${tid('oa-edit')}`)
+  await editing.waitFor()
+  expect(await desk.locator(tid('oa-f-readonly')).isChecked(), false, 'read-only off by default')
+  await desk.check(tid('oa-f-readonly'))
+  expect(await desk.locator(tid('oa-f-money')).isDisabled(), true, '动钱 cannot be ticked on a read-only key')
+  await shot(desk, 'oap08c-read-only')
+  await desk.fill(tid('oa-f-password'), 'demo1234')
+  await editing.locator(tid('oa-f-save')).click()
+  await desk.locator(`tr[data-key="${keyId}"] ${tid('oa-readonly')}`).waitFor()
+  expect((await call(token, `/stores/${bid}/orders`)).status, 200, 'a read-only key reads')
+  const write = await fetch(`${BASE}/open/v1/orders/1/accept`, { method: 'POST', body: '{}',
+    headers: { Authorization: 'Bearer ' + token, 'Idempotency-Key': `e2e-read-only-${tag}`, 'Content-Type': 'application/json' } })
+  const refused = await write.json().catch(() => null)
+  if (write.status !== 403 || refused?.error?.code !== 'KEY_NOT_ALLOWED' || refused?.error?.details?.why !== 'read_only') {
+    throw new Error(`a write with a read-only key: ${write.status} ${JSON.stringify(refused)}`)
+  }
+  step('只读: the list marks the key, it reads as before and a write answers 403 KEY_NOT_ALLOWED (read_only)')
+
   await desk.click(`tr[data-key="${keyId}"] ${tid('oa-rotate')}`)
   await desk.fill(tid('oa-ask-password'), 'demo1234')
   await desk.click(tid('oa-ask-go'))

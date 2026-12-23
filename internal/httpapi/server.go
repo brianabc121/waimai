@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
@@ -137,22 +139,28 @@ func fail(c *gin.Context, err error) {
 				c.Set(errorFieldKey, f)
 			}
 		}
+		// in Chinese for a caller of the open API that asks for it (open_errors_zh.go)
 		c.AbortWithStatusJSON(ae.Status, gin.H{"error": gin.H{
-			"code": ae.Code, "message": ae.Message, "details": ae.Details, "request_id": rid}})
+			"code": ae.Code, "message": openMessage(c, ae.Code, ae.Details, ae.Message), "details": ae.Details, "request_id": rid}})
 		return
 	}
 	log.Printf("request %s %s %s failed: %v", rid, c.Request.Method, c.FullPath(), err)
 	c.Set(errorCodeKey, "INTERNAL")
 	c.Set(errorMessageKey, err.Error())
 	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{
-		"code": "INTERNAL", "message": "internal error", "request_id": rid}})
+		"code": "INTERNAL", "message": openMessage(c, "INTERNAL", nil, "internal error"), "request_id": rid}})
 }
 
 func bind(c *gin.Context, v any) bool {
 	// No JSON command needs more than this; larger bodies are refused unread.
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-	if err := c.ShouldBindJSON(v); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
+	if err != nil {
 		fail(c, app.Err(http.StatusUnprocessableEntity, "VALIDATION", "invalid JSON body"))
+		return false
+	}
+	if err := binding.JSON.BindBody(raw, v); err != nil {
+		// where it does not fit (bind_field.go)
+		fail(c, bindError(raw, err))
 		return false
 	}
 	return true
@@ -862,6 +870,7 @@ func (s *Server) Router() *gin.Engine {
 	s.stickerRoutes(api, auth, admin)
 	s.postRoutes(api, auth, admin)
 	s.groupRoutes(api, auth, admin)
+	s.groupRunRoutes(auth)
 	s.ownGroupRoutes(api, admin)
 	s.hireRoutes(api, auth, admin)
 	s.hirePersonRoutes(api, admin)

@@ -1,4 +1,4 @@
-.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check review-status review-plan review-record review-prs theme-check theme-new theme-lab
+.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab
 
 # Tests need a real PostgreSQL: TEST_DATABASE_URL=postgres://.../waimai_test
 test:
@@ -16,7 +16,14 @@ pricing-check:
 # 余额验算（docs/BALANCE_CHECK.md）：凡是改动店铺余额、储值、平台余额、账本都必须跑通。
 # 包含整套金额验算（app 包整包跑，含余额手算样例 B-S1–B-S4 和全账本检查 W1–W20），再加余额的接口测试。
 balance-check: pricing-check
-	go test -count=1 -p 1 -run 'TestStoreCreditRoutes|TestCustomerCenterOverHTTP|TestStaffMoney.*OverHTTP|TestDisciplineMoneyOverHTTP|TestStockPurchaseOverHTTP|TestSupplierPayOverHTTP|TestStockReceiveCheckOverHTTP|TestStockReturnAskOverHTTP|TestRiderBackOverHTTP|TestCourierOverHTTP|TestTableCreditOverHTTP|TestDeskCreditOverHTTP|TestConsentOverHTTP|TestChangeBalanceOverHTTP|TestPlatformFee.*OverHTTP' ./internal/httpapi/
+	go test -count=1 -p 1 -run 'TestStoreCreditRoutes|TestCustomerCenterOverHTTP|TestStaffMoney.*OverHTTP|TestDisciplineMoneyOverHTTP|TestStockPurchaseOverHTTP|TestSupplierPayOverHTTP|TestStockReceiveCheckOverHTTP|TestStockReturnAskOverHTTP|TestRiderBackOverHTTP|TestCourierOverHTTP|TestTableCreditOverHTTP|TestDeskCreditOverHTTP|TestConsentOverHTTP|TestChangeBalanceOverHTTP|TestPlatformFee.*OverHTTP|TestEvalKeyManualOrderBalanceNeedsMoney' ./internal/httpapi/
+
+# 开放接口返回字段清单（internal/httpapi/open_shapes.txt，docs/OPEN_API_DESIGN.md 第 14.1 节“评估 96a6f25 第 3 批”）：
+# 从 httpapi 整包测试里 /open/v1 的真实回答重新写一遍，写完看一眼 git diff 再提交。需要 TEST_DATABASE_URL。
+# 在新库上单独跑 httpapi，有几个和开放接口无关的测试会挂（它们靠 app 包先建的数据），不影响清单；清单对不对由 CI 整轮核对。
+open-shapes:
+	-UPDATE_OPEN_SHAPES=1 go test -count=1 -p 1 ./internal/httpapi/
+	git diff --stat -- internal/httpapi/open_shapes.txt
 
 # 对一个真实数据库（DATABASE_URL）做只读的逐单重放验算，默认最近 30 天，DAYS=0 为全部。
 pricing-check-db:

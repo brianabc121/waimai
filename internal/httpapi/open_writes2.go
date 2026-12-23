@@ -22,7 +22,6 @@ func (s *Server) openWriteRoutes2(g *gin.RouterGroup) {
 	integer := map[string]any{"type": "integer"}
 	boolean := map[string]any{"type": "boolean"}
 	hhmm := map[string]any{"type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$"}
-	free := map[string]any{"type": "object", "description": "as the back office's form sends it; see the read for the fields"}
 
 	s.openWrite(g, "PATCH", "/stores/:store", "stores", "Pause or resume taking orders, change the opening hours",
 		pSettings, obj(map[string]any{"paused": boolean, "open_time": hhmm, "close_time": hhmm}), s.openPatchStore)
@@ -30,8 +29,8 @@ func (s *Server) openWriteRoutes2(g *gin.RouterGroup) {
 	cat := obj(map[string]any{"name": str, "name_en": str, "sort": integer, "required": boolean}, "name")
 	s.openWrite(g, "POST", "/stores/:store/categories", "catalog", "Add a category", pMenuEdit, cat, s.openSaveCategory)
 	s.openWrite(g, "PUT", "/stores/:store/categories/:category", "catalog", "Change a category", pMenuEdit, cat, s.openSaveCategory)
-	s.openWrite(g, "POST", "/stores/:store/items", "catalog", "Add an item, with its options and prices", pMenuEdit, free, s.openSaveItem)
-	s.openWrite(g, "PUT", "/stores/:store/items/:item", "catalog", "Replace an item: everything the form holds, the price too", pMenuEdit, free, s.openSaveItem)
+	s.openWrite(g, "POST", "/stores/:store/items", "catalog", "Add an item, with its options and prices", pMenuEdit, openItemBody(), s.openSaveItem)
+	s.openWrite(g, "PUT", "/stores/:store/items/:item", "catalog", "Replace an item: everything the form holds, the price too", pMenuEdit, openItemBody(), s.openSaveItem)
 	s.openWrite(g, "PATCH", "/stores/:store/items/:item", "catalog", "Sold out or back, on sale or off",
 		pSoldOut, obj(map[string]any{"sold_out": boolean, "published": boolean}), s.openPatchItem)
 	s.openWrite(g, "PUT", "/stores/:store/items/:item/local-price", "catalog",
@@ -52,13 +51,13 @@ func (s *Server) openWriteRoutes2(g *gin.RouterGroup) {
 	s.openWrite(g, "PATCH", "/stores/:store/members/:no", "members", "Change a member's details: what is sent replaces, the rest stays",
 		pMemberWrite, member, s.openSaveMember)
 
-	s.openWrite(g, "POST", "/stores/:store/promotions", "promotions", "Add a promotion", pPromo, free, s.openSavePromotion)
-	s.openWrite(g, "PUT", "/stores/:store/promotions/:promotion", "promotions", "Replace a promotion", pPromo, free, s.openSavePromotion)
+	s.openWrite(g, "POST", "/stores/:store/promotions", "promotions", "Add a promotion", pPromo, openPromotionBody(), s.openSavePromotion)
+	s.openWrite(g, "PUT", "/stores/:store/promotions/:promotion", "promotions", "Replace a promotion", pPromo, openPromotionBody(), s.openSavePromotion)
 	status := obj(map[string]any{"status": str}, "status")
 	s.openWrite(g, "POST", "/stores/:store/promotions/:promotion/status", "promotions", "Start, pause or end a promotion",
 		pPromo, status, s.openPromotionStatus)
-	s.openWrite(g, "POST", "/stores/:store/coupon-batches", "promotions", "Add a coupon batch", pPromo, free, s.openSaveBatch)
-	s.openWrite(g, "PUT", "/stores/:store/coupon-batches/:batch", "promotions", "Replace a coupon batch", pPromo, free, s.openSaveBatch)
+	s.openWrite(g, "POST", "/stores/:store/coupon-batches", "promotions", "Add a coupon batch", pPromo, openBatchBody(), s.openSaveBatch)
+	s.openWrite(g, "PUT", "/stores/:store/coupon-batches/:batch", "promotions", "Replace a coupon batch", pPromo, openBatchBody(), s.openSaveBatch)
 	s.openWrite(g, "POST", "/stores/:store/coupon-batches/:batch/status", "promotions", "Start, pause or end a coupon batch",
 		pPromo, status, s.openBatchStatus)
 }

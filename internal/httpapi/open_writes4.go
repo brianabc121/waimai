@@ -23,14 +23,11 @@ func (s *Server) openStockRoutes(g *gin.RouterGroup) {
 		return specObj(props, required...)
 	}
 	str := map[string]any{"type": "string"}
-	form := func(what string) map[string]any {
-		return map[string]any{"type": "object", "description": "as the stock page sends it: " + what}
-	}
 	s.openWrite(g, "POST", "/stores/:store/stock/receipts", "stock", "Goods received into stock (收货入库)", pInvDaily,
-		form("supplier_id or supplier_name, order_id, fee, note, photo_ids, lines, close_order, template_id; pay and staff_request_id move money and are refused"),
+		openReceiptBody(),
 		s.openReceive)
 	s.openWrite(g, "POST", "/stores/:store/stock/wastes", "stock", "Write stock off (报损); over the store's line it waits for a manager",
-		pInvDaily, form("reason_id, lines or item_id with choice_ids and portions, note, photo_ids, template_id"), s.openWaste)
+		pInvDaily, openWasteBody(), s.openWaste)
 	s.openWrite(g, "POST", "/stores/:store/stock/wastes/:waste/approve", "stock", "A manager agrees to a write-off", pInvManage,
 		obj(map[string]any{}), s.openWasteAct("approve"))
 	s.openWrite(g, "POST", "/stores/:store/stock/wastes/:waste/reject", "stock", "A manager turns a write-off down", pInvManage,
@@ -45,9 +42,9 @@ func (s *Server) openStockRoutes(g *gin.RouterGroup) {
 	s.openWrite(g, "POST", "/stores/:store/stock/counts/:count/post", "stock", "A manager posts the count: stock becomes what was counted",
 		pInvManage, obj(map[string]any{}), s.openCountAct("post"))
 	s.openWrite(g, "POST", "/stores/:store/stock/transfers", "stock", "Send stock to another store of the merchant (调拨)", pInvManage,
-		form("to_branch, lines, note, template_id"), s.openSendTransfer)
+		openTransferBody(), s.openSendTransfer)
 	s.openWrite(g, "POST", "/stores/:store/stock/transfers/:transfer/receive", "stock", "Take a transfer in: what came of each line",
-		pInvDaily, form("lines [{line_id, got}], loss_by, photo_ids"), s.openReceiveTransfer)
+		pInvDaily, openTransferReceiveBody(), s.openReceiveTransfer)
 }
 
 // openIDsAsStrings writes what the back office answers with the ids as the

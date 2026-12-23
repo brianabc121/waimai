@@ -69,7 +69,8 @@ const gorders = () => import('../groupOrders')
 if (gorderId) void gorders().then(async m => {
   try {
     const v = await m.groupOrder(gorderId)
-    gorder.group.value = v.group_name
+    // in no group (or one the reader is not of): the one who started it (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX5)
+    gorder.group.value = v.group_name || v.starter_name
     // (a group order of another store takes nothing from this one)
     gorder.open.value = v.state === 'open' && !!v.can_add && v.slug === props.slug
     gorder.mine.value = v.my_items.length > 0
@@ -256,7 +257,7 @@ async function putGOrder() {
     await m.setMyGroupLines(gorderId, cart.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })))
     cart.lines = []
     router.push(`/group-orders/${gorderId}`)
-  } catch (e) { toast(m.gorderError(e)) } finally { putting = false }
+  } catch (e) { toast(m.gorderError(e, cur.value)) } finally { putting = false }
 }
 
 // The account button: log in, or see who is logged in and log out.
@@ -303,6 +304,33 @@ const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_
 const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
 const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || !!gorderId || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
+
+// 拼单 on the store's page (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX1): the
+// shell's own button over whatever template, while the store takes goods
+// now; it starts a group order in no group and opens its invitation
+const GroupOrderForm = defineAsyncComponent(() => import('./groups/GroupOrderForm.vue'))
+const goStart = reactive({ open: false, busy: false, error: '' })
+const canGroup = computed(() => {
+  const s = store.value
+  return !!s && !gorderId && !appendTok && !s.preview && !s.try_mode && !hireOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
+    !soon.value && !s.branch.paused && s.branch.open_now && (s.branch.delivery_enabled || s.branch.pickup_enabled)
+})
+const goFixed = computed(() => store.value?.brand ? { id: store.value.brand.id, name: pick(store.value.branch.name, store.value.branch.name_en),
+  pic: store.value.logo || undefined, delivery: store.value.branch.delivery_enabled, pickup: store.value.branch.pickup_enabled } : null)
+async function openGroupStart() {
+  if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
+  goStart.error = ''; goStart.open = true
+}
+async function startGroup(p: import('../groupOrders').GOrderIn) {
+  if (goStart.busy) return
+  goStart.busy = true; goStart.error = ''
+  const m = await gorders()
+  try {
+    const v = await m.startGroupOrder(p)
+    goStart.open = false
+    void router.push({ path: `/group-orders/${v.id}/invite`, query: { new: '1' } })
+  } catch (e) { goStart.error = m.gorderError(e, cur.value) } finally { goStart.busy = false }
+}
 
 function orderable(it: Item) {
   return !it.sold_out && (cart.service === 'delivery' ? it.delivery_available : it.pickup_available)
@@ -401,6 +429,8 @@ onUnmounted(() => { if (active.value === api) active.value = null })
   </HmPage>
   <component :is="theme.home" v-else :key="theme.key" @vue:mounted="themeDrawn" />
   <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
+  <button v-if="canGroup && theme && !ui.cart && !ui.dish && !goStart.open" type="button" class="go-pill" data-testid="go-start" @click="openGroupStart">🛒 {{ t('ug.go.start_here') }}</button>
+  <GroupOrderForm v-if="goStart.open" class="go-sheet" :fixed="goFixed" :currency="cur" :busy="goStart.busy" :error="goStart.error" @send="startGroup" @close="goStart.open = false" />
 </template>
 
 <style scoped>
@@ -412,6 +442,14 @@ onUnmounted(() => { if (active.value === api) active.value = null })
 .pv-badge { position: fixed; bottom: calc(132px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 200; padding: 4px 12px; border-radius: 999px;
   background: rgba(31, 35, 40, .88); color: #fff; font-size: 12px; line-height: 18px; pointer-events: none; max-width: calc(100% - 24px); text-align: center; }
 .pv-badge.expired { background: #8a5a00; }
+/* 拼单: the shell's, over the template and its cart bar (30), under every sheet (60) and the opened cart (70) */
+.go-pill { position: fixed; right: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 40; display: inline-flex; align-items: center; gap: 4px;
+  padding: 8px 14px; border-radius: 999px; border: 1px solid #a02c20; background: #fff; color: #a02c20; font: 600 14px/18px inherit; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(59, 29, 20, .18); max-width: calc(100% - 24px); }
+.go-sheet { z-index: 160; }
+@media (max-width: 767.98px) {
+  .go-pill { bottom: calc(var(--tabbar-h, 56px) + 84px + env(safe-area-inset-bottom)); }
+}
 @media (max-width: 767.98px) {
   .shell { --tabs: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: 0; --menu-pad: calc(96px + var(--tabs)); }
 }

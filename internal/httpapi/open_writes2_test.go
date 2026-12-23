@@ -210,6 +210,11 @@ func TestOpenStableWrites2(t *testing.T) {
 	if cb = w(o, 200, "", "POST", store+"/coupon-batches/"+cb["id"].(string)+"/status", map[string]any{"status": "paused"}); cb["status"] != "paused" {
 		t.Fatalf("batch paused: %v", cb)
 	}
+	// replaced whole, as the page saves it
+	if cb = w(o, 200, "", "PUT", store+"/coupon-batches/"+cb["id"].(string), map[string]any{"name": "新客 8 元", "kind": "store_free", "value": 800,
+		"valid_days": 7, "per_customer": 1}); cb["value"].(float64) != 800 || cb["name"] != "新客 8 元" {
+		t.Fatalf("batch changed: %v", cb)
+	}
 	w(o, 404, "NOT_FOUND", "POST", "/stores/"+fmt.Sprint(other.branchID)+"/coupon-batches", map[string]any{"name": "x"})
 
 	// the description has them, each with its key and body

@@ -15,8 +15,10 @@ const emit = defineEmits<{ open: []; due: [] }>()
 const live = computed(() => props.c.state === 'open' || props.c.state === 'closed')
 const action = computed(() => props.c.state !== 'open' ? t(props.c.starter && props.c.state === 'closed' ? 'ug.go.to_checkout' : 'ug.go.open')
   : t(props.c.mine ? 'ug.go.change_mine' : 'ug.go.add_mine'))
-const owes = computed(() => props.c.state !== 'ordered' || props.c.due == null ? ''
-  : t(props.c.starter ? 'ug.go.owed_you' : 'ug.go.you_owe', { amt: money(props.c.due, props.c.currency) }))
+const owes = computed(() => props.c.state !== 'ordered' ? ''
+  // a treat says nobody owes (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX10)
+  : props.c.treat ? (props.c.starter ? t('ug.go.treat_you') : t('ug.go.treat_card'))
+  : props.c.due == null ? '' : t(props.c.starter ? 'ug.go.owed_you' : 'ug.go.you_owe', { amt: money(props.c.due, props.c.currency) }))
 
 // when it stops taking goods the card is read again
 let timer = 0
@@ -34,7 +36,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     @click.stop="emit('open')" @keydown.enter="emit('open')">
     <div class="goc-head">
       <img v-if="c.logo" :src="c.logo" alt="" loading="lazy" /><span v-else class="goc-ph">{{ [...c.store][0] }}</span>
-      <span class="goc-two"><small>🛒 {{ t('ug.go.title') }} · {{ t('ug.go.way_' + c.service_type) }}</small><b>{{ c.store }}</b></span>
+      <span class="goc-two"><small>🛒 {{ t('ug.go.title') }} · {{ t('ug.go.way_' + c.service_type) }}<template v-if="c.treat"> · 🎁 {{ t('ug.go.pay_treat') }}</template></small><b>{{ c.store }}</b></span>
     </div>
     <p v-if="c.note" class="goc-note">{{ c.note }}</p>
     <div class="goc-line" data-testid="gorder-card-state">{{ gorderLine(c, whenShort) }}</div>

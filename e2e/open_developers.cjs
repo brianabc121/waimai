@@ -110,6 +110,76 @@ await part('an endpoint opens with the call in five languages; copy', async () =
   step('an endpoint: permission, parameters, curl/Python/Go; copied; the language kept; #op-… opens it')
 })
 
+// 评估 96a6f25 第 3 批: an endpoint says what it answers with, a write that
+// takes a whole form what goes in it, and the webhooks what object is
+await part('an endpoint lists the fields it answers with and the fields of its body', async () => {
+  await desk.goto('about:blank')
+  await desk.goto(BASE + '/developers#op-get-orders-order')
+  const one = desk.locator('#ref .op[data-op="GET /orders/{order}"]')
+  const back = one.locator(tid('dv-returns'))
+  await back.waitFor()
+  const rows = await back.locator('tbody tr').evaluateAll(l => l.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim())))
+  const row = n => rows.find(r => r[0] === n)
+  for (const [name, type] of [['data.id', 'string'], ['data.status', 'string'], ['data.amounts.total', 'integer'], ['data.lines[].name', 'string']]) {
+    if (!row(name) || row(name)[1] !== type) throw new Error(`the answer's fields lack ${name} ${type}: ${JSON.stringify(row(name))} of ${rows.length}`)
+  }
+  if (rows.length < 60) throw new Error('an order answers with ' + rows.length + ' fields only')
+  if (!(await one.textContent()).includes('200')) throw new Error('the answer does not say its status')
+  // the list is in a box that scrolls: a long one does not push the page down
+  const box = await one.locator('.fields-box').evaluate(e => ({ h: e.clientHeight, all: e.scrollHeight }))
+  if (box.h > 460 || box.all <= box.h) throw new Error('the fields are not in a box that scrolls: ' + JSON.stringify(box))
+  await shot(desk, 'dv06-returns')
+
+  await desk.goto('about:blank')
+  await desk.goto(BASE + '/developers#op-post-stores-store-manual-orders')
+  const manual = desk.locator('#ref .op[data-op="POST /stores/{store}/manual-orders"]')
+  const takes = manual.locator(tid('dv-body-fields'))
+  await takes.waitFor()
+  const fields = await takes.locator('tbody tr').evaluateAll(l => l.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim())))
+  const field = n => fields.find(r => r[0] === n)
+  for (const [name, type] of [['items', 'array · 必填'], ['items[].item_id', 'string'], ['items[].qty', 'integer'], ['member.phone', 'string'], ['expected_total', 'integer']]) {
+    if (!field(name) || field(name)[1] !== type) throw new Error(`the body's fields lack ${name} ${type}: ${JSON.stringify(field(name))} of ${fields.length}`)
+  }
+  if (!field('credit')[2].includes('动钱')) throw new Error('paying from the balance does not say it moves money: ' + field('credit')[2])
+  // the code to copy sends a body the API takes, not an empty one
+  const call = await manual.locator(tid('dv-sample')).textContent()
+  if (!call.includes('"service_type"') || !call.includes('"item_id"')) throw new Error('the sample sends no order: ' + call)
+  if (!(await manual.textContent()).includes('201')) throw new Error('a manual order does not say it answers 201')
+  await shot(desk, 'dv07-body')
+
+  const what = await desk.textContent(tid('dv-w-object'))
+  if (!what.includes('发出那一刻') || !what.includes('previous')) throw new Error('the webhooks do not say what object is: ' + what)
+  step('GET /orders/{order}: the fields of the answer; a manual order: the fields of its body, a body to copy; what a webhook\'s object is')
+})
+
+await part('/v1 is frozen since a day; an endpoint on its way out says since when and what instead', async () => {
+  // 评估 96a6f25 第 5 批: nothing is on its way out now
+  const version = await desk.textContent(tid('dv-version'))
+  const since = spec.info['x-hippo-frozen-since']
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !version.includes(`/v1 从 ${since} 起冻结`)) throw new Error(`the freeze: ${since} / ${version}`)
+  if (!version.includes('目前没有要停用的接口') || await desk.locator(tid('dv-retiring-tag')).count()) throw new Error('an endpoint is marked as on its way out')
+  expect(await desk.locator(tid('dv-broke')).count(), 2, 'the two changes before the freeze that were not compatible')
+  // the same page with one endpoint marked in openapi.json, as the server would
+  const page = await open({ width: 1366, height: 900 })
+  await page.route('**/open/v1/openapi.json', async route => {
+    const marked = JSON.parse(JSON.stringify(spec))
+    Object.assign(marked.paths['/stores/{store}/staff'].get, { deprecated: true, 'x-hippo-deprecated-since': '2027-01-01',
+      'x-hippo-sunset': '2028-01-01', 'x-hippo-instead': 'GET /stores/{store}/people' })
+    await route.fulfill({ json: marked })
+  })
+  await page.goto(BASE + '/developers#op-get-stores-store-staff')
+  const op = page.locator('[data-op="GET /stores/{store}/staff"]')
+  await op.locator(tid('dv-retiring-tag')).waitFor()
+  expect((await op.locator(tid('dv-retiring')).textContent()).trim(), '2027-01-01 起标为停用，2028-01-01 之后不再可用。请改用 GET /stores/{store}/people。', 'what the endpoint says')
+  expect(await page.locator(tid('dv-retiring-tag')).count(), 1, 'one endpoint marked')
+  const list = await page.textContent(tid('dv-retiring-list'))
+  if (!list.includes('GET /stores/{store}/staff') || !list.includes('2028-01-01')) throw new Error(`the list of what is on its way out: ${list}`)
+  await op.scrollIntoViewIfNeeded()
+  await shot(page, 'dv08-retiring')
+  await page.close()
+  step('/v1 frozen since a day; an endpoint on its way out: the mark, the dates, what to call instead')
+})
+
 await part('the delivery platforms: endpoints, callbacks, the token without a key', async () => {
   const ops = desk.locator(`${tid('dv-platform-ops')} .op`)
   expect(await ops.count(), count(plat), 'the platform endpoints')
@@ -138,12 +208,30 @@ await part('the Postman collections download', async () => {
 })
 
 await part('English at a click; a phone keeps to its width', async () => {
+  // the reference reads in Chinese to a reader of Chinese (评估 96a6f25 第 6
+  // 批): what an endpoint does, its parameters and the fields of its body,
+  // from the Chinese openapi.json carries beside the English
+  const accept = desk.locator('#ref .op[data-op="POST /orders/{order}/accept"]')
+  const said = () => accept.locator(tid('dv-op-summary')).textContent()
+  if ((await said()) !== '接单：待接的订单进后厨') throw new Error(`the summary in Chinese: ${await said()}`)
+  if ((await accept.getAttribute('class')).split(' ').includes('open') === false) await accept.locator('.op-head').click()
+  await accept.locator(tid('dv-body-fields')).waitFor()
+  const zh = await accept.textContent()
+  for (const want of ['订单的 id：20 位订单编号', '最长 100 个字符', '你看到的订单版本；这之后订单又变过就回 409 VERSION_CONFLICT']) {
+    if (!zh.includes(want)) throw new Error(`the endpoint in Chinese lacks "${want}"`)
+  }
+  await accept.scrollIntoViewIfNeeded()
+  await shot(desk, 'dv09-chinese')
   await desk.click(tid('dv-lang'))
   await desk.locator('h1', { hasText: 'Developer docs' }).waitFor()
   if (!(await desk.textContent(tid('dv-errors'))).includes('The key was revoked')) throw new Error('the errors are not in English')
+  if ((await said()) !== 'Accept a pending order: it goes to the kitchen') throw new Error(`the summary in English: ${await said()}`)
+  if (!(await accept.textContent()).includes("the order's version you saw")) throw new Error('the fields are not in English')
   await shot(desk, 'dv03-english')
   await desk.click(tid('dv-lang'))
   await desk.locator('h1', { hasText: '开发者文档' }).waitFor()
+  if ((await said()) !== '接单：待接的订单进后厨') throw new Error('back in Chinese, the summary is not')
+  step('the reference in Chinese to a reader of Chinese (summary, parameters, body fields), in English at a click')
 
   const phone = await open({ width: 390, height: 844 })
   await phone.goto(BASE + '/developers')

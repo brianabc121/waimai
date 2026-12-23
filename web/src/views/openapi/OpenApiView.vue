@@ -6,7 +6,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../../api'
-import { currencySymbol, money, t, toMinor, whenText } from '../../i18n'
+import { currencySymbol, money, shown as readerLang, t, toMinor, whenText } from '../../i18n'
 import { hqOfStore, reloadUser, session } from '../../session'
 import { togglePerm } from '../../permToggle'
 import TwoStepDialog from '../TwoStepDialog.vue'
@@ -29,6 +29,10 @@ interface Key {
   all_branches: boolean; branch_ids: number[]; perms: string[]; hq_perms: string[]; money: boolean; money_caps: Record<string, number>; money_today?: Record<string, number>; pii: boolean
   allowed_ips: string[]; expires_at: string | null; created_by: string; created_at: string; revoked_at?: string; revoke_reason?: string
   paused_at?: string; pause_reason?: string; last_used_at: string | null; last_used_ip: string; state: string; can_manage: boolean; stranded?: boolean
+  // it expires within 14 days; nobody used it for 90 days (the owner is told of each once)
+  expires_soon?: boolean; unused?: boolean
+  // it only reads (GET), whatever its permissions
+  read_only?: boolean
 }
 interface PermDef { code: string; group: string; requires?: string[] }
 interface Limit { rate: number; burst: number }
@@ -40,7 +44,8 @@ interface Req {
   id: number; at: string; request_id: string; key_id: number; key_name: string; branch_id: number; store: string; method: string; route: string
   status: number; code: string; field: string; duration_ms: number; ip: string; idem_key: string; replayed: boolean; limit_layer: string; remaining: number | null
 }
-interface DocRoute { method: string; path: string; summary: string; limit: string; perms: string[] }
+// summaryZh: the summary in Chinese, which the description carries beside the English
+interface DocRoute { method: string; path: string; summary: string; summaryZh: string; limit: string; perms: string[] }
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -107,20 +112,22 @@ const capsText = (k: Key) => Object.entries(k.money_caps).map(([cur, v]) => mone
 const usedText = (k: Key) => Object.keys(k.money_caps).map(cur => money(k.money_today?.[cur] ?? 0, cur)).join(' + ')
 const stateTone: Record<string, string> = { active: 'ok', paused: 'warn', expired: 'plain', revoked: 'bad' }
 const dateOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA')
+// the days a key has left, the last one counted whole
+const daysLeft = (iso: string) => Math.max(1, Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000))
 
 // ---- the form ----
-interface Form { id: number; name: string; all: boolean; branches: number[]; perms: string[]; hq: string[]; money: boolean; caps: Record<string, string>; pii: boolean
+interface Form { id: number; name: string; all: boolean; branches: number[]; perms: string[]; hq: string[]; money: boolean; caps: Record<string, string>; pii: boolean; readOnly: boolean
   ips: string; expiry: 'year' | 'keep' | 'date' | 'none'; date: string; keptExpiry: string; password: string }
 const form = reactive<{ open: boolean; f: Form; busy: boolean; error: string }>({ open: false, busy: false, error: '', f: blank() })
 function blank(): Form {
-  return { id: 0, name: '', all: false, branches: [bid], perms: [], hq: [], money: false, caps: {}, pii: false, ips: '', expiry: 'year', date: '', keptExpiry: '', password: '' }
+  return { id: 0, name: '', all: false, branches: [bid], perms: [], hq: [], money: false, caps: {}, pii: false, readOnly: false, ips: '', expiry: 'year', date: '', keptExpiry: '', password: '' }
 }
 const yearOn = computed(() => dateOf(new Date(Date.now() + 365 * 86400000).toISOString()))
 function edit(k: Key | null) {
   form.error = ''
   if (!k) { form.f = blank() } else {
     form.f = { id: k.id, name: k.name, all: k.all_branches, branches: [...k.branch_ids], perms: [...k.perms], hq: [...(k.hq_perms ?? [])], money: k.money,
-      caps: Object.fromEntries(Object.entries(k.money_caps).map(([c, v]) => [c, String(v / 100)])), pii: k.pii,
+      caps: Object.fromEntries(Object.entries(k.money_caps).map(([c, v]) => [c, String(v / 100)])), pii: k.pii, readOnly: !!k.read_only,
       ips: k.allowed_ips.join('\n'), expiry: k.expires_at ? 'keep' : 'none', date: '', keptExpiry: k.expires_at ?? '', password: '' }
   }
   form.open = true
@@ -147,9 +154,9 @@ async function save() {
   form.busy = true; form.error = ''
   const f = form.f
   const body: Record<string, unknown> = {
-    name: f.name.trim(), all_branches: f.all, branch_ids: f.all ? [] : f.branches, perms: f.perms, hq_perms: f.hq, money: f.money,
-    money_caps: f.money ? Object.fromEntries(capCurrencies.value.map(c => [c, toMinor(f.caps[c] ?? 0)])) : {},
-    pii: f.pii, allowed_ips: f.ips.split(/[\s,]+/).map(s => s.trim()).filter(Boolean), password: f.password,
+    name: f.name.trim(), all_branches: f.all, branch_ids: f.all ? [] : f.branches, perms: f.perms, hq_perms: f.hq, money: f.money && !f.readOnly,
+    money_caps: f.money && !f.readOnly ? Object.fromEntries(capCurrencies.value.map(c => [c, toMinor(f.caps[c] ?? 0)])) : {},
+    pii: f.pii, read_only: f.readOnly, allowed_ips: f.ips.split(/[\s,]+/).map(s => s.trim()).filter(Boolean), password: f.password,
     no_expiry: f.expiry === 'none',
     expires_at: f.expiry === 'date' && f.date ? new Date(f.date + 'T23:59:59').toISOString() : f.expiry === 'keep' ? f.keptExpiry : null,
   }
@@ -240,7 +247,7 @@ async function loadDocs() {
     const out: DocRoute[] = []
     for (const [path, ops] of Object.entries<Record<string, any>>(d.paths ?? {})) {
       for (const [method, op] of Object.entries<any>(ops)) {
-        out.push({ method: method.toUpperCase(), path, summary: op.summary ?? '', limit: op['x-hippo-limit'] ?? '', perms: op['x-hippo-permissions'] ?? [] })
+        out.push({ method: method.toUpperCase(), path, summary: op.summary ?? '', summaryZh: op['x-hippo-summary-zh'] ?? '', limit: op['x-hippo-limit'] ?? '', perms: op['x-hippo-permissions'] ?? [] })
       }
     }
     out.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method))
@@ -287,20 +294,23 @@ watch(tab, (v, was) => {
             <tbody>
               <tr v-for="k in keys" :key="k.id" :data-key="k.id" :data-state="k.state">
                 <td><b class="ox-strong">{{ k.name }}</b>
-                  <div class="muted small">{{ k.expires_at ? t('oa.expires', { at: dateOf(k.expires_at) }) : t('oa.no_expiry') }}</div></td>
+                  <div class="muted small">{{ k.expires_at ? t('oa.expires', { at: dateOf(k.expires_at) }) : t('oa.no_expiry') }}</div>
+                  <span v-if="k.expires_soon && k.expires_at" class="ox-tag gold" data-testid="oa-expiring" :title="t('oa.expiring_tip')">{{ t('oa.expiring', { n: daysLeft(k.expires_at) }) }}</span></td>
                 <td><code class="oa-hint" data-testid="oa-hint">{{ k.hint }}</code> <span class="ox-tag" :class="k.mode === 'test' ? 'blue' : 'brand'">{{ t('oa.mode.' + k.mode) }}</span>
                   <div v-if="k.old_hint" class="muted small" data-testid="oa-old">{{ t('oa.old_until', { hint: k.old_hint, at: whenText(k.old_until!) }) }}</div></td>
                 <td class="small">{{ storesText(k) }}</td>
                 <td class="small" :title="k.perms.map(permText).join('、')">{{ permsShort(k) }}</td>
                 <td><span v-if="k.money" class="ox-tag gold" data-testid="oa-money">{{ t('oa.money_tag', { cap: capsText(k) }) }}</span>
                   <div v-if="k.money" class="muted small" data-testid="oa-money-used">{{ t('oa.money_used', { used: usedText(k) }) }}</div>
+                  <span v-if="k.read_only" class="ox-tag blue" data-testid="oa-readonly" :title="t('oa.f.readonly_hint')">{{ t('oa.readonly_tag') }}</span>
                   <span v-if="k.pii" class="ox-tag brand" data-testid="oa-pii">{{ t('oa.pii_tag') }}</span>
                   <span v-if="k.hq_perms?.length" class="ox-tag blue" data-testid="oa-hq" :title="hqText(k)">{{ t('ls.hq') }}</span>
-                  <span v-if="!k.money && !k.pii && !k.hq_perms?.length" class="muted">—</span></td>
+                  <span v-if="!k.money && !k.pii && !k.hq_perms?.length && !k.read_only" class="muted">—</span></td>
                 <td><span class="tag ox-pill" :class="stateTone[k.state]" data-testid="oa-state">{{ t('oa.st.' + k.state) }}</span>
                   <div v-if="k.state === 'paused' && k.pause_reason" class="muted small" data-testid="oa-pause-why">{{ t('oa.paused_why', { why: k.pause_reason }) }}</div>
                   <div v-if="k.state === 'revoked' && k.revoke_reason" class="muted small">{{ t('oa.revoked_why', { why: k.revoke_reason }) }}</div></td>
-                <td class="small">{{ k.last_used_at ? whenText(k.last_used_at) : t('oa.never') }}<div v-if="k.last_used_ip" class="muted">{{ k.last_used_ip }}</div></td>
+                <td class="small">{{ k.last_used_at ? whenText(k.last_used_at) : t('oa.never') }}<div v-if="k.last_used_ip" class="muted">{{ k.last_used_ip }}</div>
+                  <span v-if="k.unused" class="ox-tag gold" data-testid="oa-unused" :title="t('oa.unused_tip')">{{ t('oa.unused') }}</span></td>
                 <td class="right">
                   <span class="ox-ops">
                     <button class="op" data-testid="oa-calls" @click="seeCalls(k)">{{ t('oa.tab.records') }}</button>
@@ -403,7 +413,7 @@ watch(tab, (v, was) => {
           <tbody>
             <tr v-for="d in docs ?? []" :key="d.method + d.path">
               <td><code class="small">{{ d.method }} {{ d.path }}</code></td>
-              <td class="small">{{ d.summary }}</td>
+              <td class="small">{{ ((readerLang === 'zh' || readerLang === 'zh-Hant') && d.summaryZh) || d.summary }}</td>
               <td class="small">{{ d.perms.length ? d.perms.map(permText).join(' / ') : t('oa.d.any') }}</td>
               <td class="small">{{ limitText(d.limit) }}</td>
             </tr>
@@ -446,10 +456,14 @@ watch(tab, (v, was) => {
           </div>
           <span class="muted small">{{ t('oa.f.hq_hint') }}</span>
         </div>
-        <div class="oa-switch" :class="{ on: form.f.money }">
-          <label class="row"><input v-model="form.f.money" type="checkbox" data-testid="oa-f-money" /> <b>{{ t('oa.f.money') }}</b></label>
-          <p class="muted small">{{ t('oa.f.money_hint') }}</p>
-          <div v-if="form.f.money" class="row wrap">
+        <div class="oa-switch" :class="{ on: form.f.readOnly }">
+          <label class="row"><input v-model="form.f.readOnly" type="checkbox" data-testid="oa-f-readonly" /> <b>{{ t('oa.f.readonly') }}</b></label>
+          <p class="muted small">{{ t('oa.f.readonly_hint') }}</p>
+        </div>
+        <div class="oa-switch" :class="{ on: form.f.money && !form.f.readOnly }">
+          <label class="row"><input v-model="form.f.money" type="checkbox" data-testid="oa-f-money" :disabled="form.f.readOnly" /> <b>{{ t('oa.f.money') }}</b></label>
+          <p class="muted small">{{ form.f.readOnly ? t('oa.f.money_readonly') : t('oa.f.money_hint') }}</p>
+          <div v-if="form.f.money && !form.f.readOnly" class="row wrap">
             <label v-for="c in capCurrencies" :key="c" class="row">{{ t('oa.f.cap', { cur: currencySymbol(c) }) }}
               <input v-model="form.f.caps[c]" type="number" min="1" step="0.01" required :data-testid="'oa-f-cap-' + c" class="oa-cap" /></label>
           </div>
@@ -496,7 +510,8 @@ watch(tab, (v, was) => {
           <dt>{{ t('oa.col.stores') }}</dt><dd>{{ storesText(shown.key) }}</dd>
           <dt>{{ t('oa.col.perms') }}</dt><dd>{{ shown.key.perms.map(permText).join('、') }}</dd>
           <dt>{{ t('oa.col.switches') }}</dt><dd><span v-if="shown.key.money" class="ox-tag gold">{{ t('oa.money_tag', { cap: capsText(shown.key) }) }}</span>
-            <span v-if="shown.key.pii" class="ox-tag brand">{{ t('oa.pii_tag') }}</span><span v-if="!shown.key.money && !shown.key.pii">—</span></dd>
+            <span v-if="shown.key.read_only" class="ox-tag blue">{{ t('oa.readonly_tag') }}</span>
+            <span v-if="shown.key.pii" class="ox-tag brand">{{ t('oa.pii_tag') }}</span><span v-if="!shown.key.money && !shown.key.pii && !shown.key.read_only">—</span></dd>
           <template v-if="shown.key.allowed_ips.length"><dt>{{ t('oa.f.ips') }}</dt><dd>{{ shown.key.allowed_ips.join(', ') }}</dd></template>
           <dt>{{ t('oa.f.expiry') }}</dt><dd>{{ shown.key.expires_at ? dateOf(shown.key.expires_at) : t('oa.no_expiry') }}</dd>
         </dl>

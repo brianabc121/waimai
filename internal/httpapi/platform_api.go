@@ -327,7 +327,7 @@ func (s *Server) pushBusy() bool {
 	if max := st.MaxConns(); max > 0 && st.AcquiredConns() >= max {
 		return true
 	}
-	return s.open.latency.p95(time.Now()) > pushShedP95
+	return s.open.latency.slowOver(time.Now(), pushShedP95)
 }
 
 // SetPushBusy makes the door act as if the server were very busy (tests).
@@ -369,10 +369,10 @@ func (s *Server) partnerLimit(c *gin.Context, oc *openContext, p *app.OpenPartne
 		window = max(1, int(math.Ceil(burst/rate)))
 	}
 	policy := fmt.Sprintf(`"%s";q=%d;w=%d`, class, int(burst), window)
-	state := fmt.Sprintf(`"%s";r=%d;t=%d`, class, left, full)
+	state := rateLimitItem(class, left, full)
 	if class != classPush && lim.Quarter.Rate > 0 {
 		policy += fmt.Sprintf(`, "15m";q=%d;w=900`, lim.Quarter.Rate)
-		state += fmt.Sprintf(`, "15m";r=%d;t=%d`, max(0, quarterLeft-1), untilQuarter)
+		state += ", " + rateLimitItem("15m", max(0, quarterLeft-1), untilQuarter)
 	}
 	c.Header("RateLimit-Policy", policy)
 	c.Header("RateLimit", state)

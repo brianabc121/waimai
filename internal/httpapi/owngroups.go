@@ -71,6 +71,16 @@ func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/group-orders/:id/cancel", w, s.groupOrderCancel)
 	api.DELETE("/customer/group-orders/:id/lines/:line", w, s.groupOrderRemove)
 	api.POST("/customer/group-orders/:id/paid", w, s.groupOrderPaid)
+	// a group order out of a group (docs/MERCHANT_GROUP_ORDER_DESIGN.md §10):
+	// started on a store's page, and opened by its link (/go/<code>) by
+	// whoever has it, signed in or not
+	api.POST("/customer/group-orders", w, s.groupOrderStart)
+	api.GET("/go-links/:code", s.limit(s.mallLimit), s.goLink)
+	api.POST("/customer/go-links/:code/join", w, s.goJoin)
+	api.POST("/customer/group-orders/:id/nick", w, s.groupOrderNick)
+	api.POST("/customer/group-orders/:id/link", w, s.groupOrderLink)
+	api.POST("/customer/group-orders/:id/link/reset", w, s.groupOrderNewLink)
+	api.POST("/customer/group-orders/:id/out", w, s.groupOrderOut)
 	api.POST("/customer/own-groups/:id/messages/:seq/delete", w, s.ownMsgDelete)
 	api.GET("/customer/own-groups/:id/requests", s.ownRequests)
 	api.POST("/customer/own-groups/:id/requests/:rid", w, s.ownRequestDecide)
@@ -394,13 +404,88 @@ func (s *Server) groupOrderRemove(c *gin.Context) {
 func (s *Server) groupOrderPaid(c *gin.Context) {
 	cu, id, ok := s.myGroup(c)
 	var in struct {
-		Handle string `json:"handle"`
-		Paid   bool   `json:"paid"`
+		// Pos: where the one it is about stands in the group order
+		Pos  int  `json:"pos"`
+		Paid bool `json:"paid"`
 	}
 	if !ok || !bind(c, &in) {
 		return
 	}
-	out, err := s.App.GroupOrderPaid(c, cu.ID, id, in.Handle, in.Paid, reqLang(c))
+	out, err := s.App.GroupOrderPaid(c, cu.ID, id, in.Pos, in.Paid, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) groupOrderStart(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.GOrderIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.GroupOrderStart(c, cu.ID, in, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) goLink(c *gin.Context) {
+	var cid int64
+	if cu, err := s.customer(c); err == nil {
+		cid = cu.ID
+	}
+	out, err := s.App.GoLink(c, c.Param("code"), cid, reqLang(c))
+	reply(c, out, err)
+}
+
+type goNickIn struct {
+	Nick string `json:"nick"`
+}
+
+func (s *Server) goJoin(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in goNickIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.GoJoin(c, cu.ID, c.Param("code"), in.Nick, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) groupOrderNick(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in goNickIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.GroupOrderNick(c, cu.ID, id, in.Nick, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) groupOrderLink(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.GroupOrderLink(c, cu.ID, id, in.On, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) groupOrderNewLink(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.GroupOrderNewLink(c, cu.ID, id, reqLang(c))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) groupOrderOut(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Pos int `json:"pos"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.GroupOrderOut(c, cu.ID, id, in.Pos, reqLang(c))
 	reply(c, out, err)
 }
 

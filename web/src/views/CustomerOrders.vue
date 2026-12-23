@@ -139,7 +139,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
           <span v-else class="ol-status" :class="tone(o)" data-testid="card-status" :title="cardStatus(o)">{{ cardStatus(o) }}<ReviewStars
             v-if="o.reviewed && o.review_rating && !o.aftersale" class="ol-stars" :value="o.review_rating" :size="10" :gap="1" /></span>
         </div>
-        <div v-if="o.group_order" class="ol-gorder" data-testid="card-gorder">🛒 {{ t('ug.go.tag', { group: o.group_name ?? '' }) }}</div>
+        <div v-if="o.group_order" class="ol-gorder" data-testid="card-gorder">🛒 {{ o.group_name ? t('ug.go.tag', { group: o.group_name }) : t('ug.go.title') }}</div>
         <div v-if="o.service" class="ol-when" data-testid="card-when"><b>{{ svcWhen(o) }}</b><template v-if="o.service.staff.length"> · {{ o.service.staff.join(' / ') }}</template>
           <template v-if="o.service.guests > 1"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</template></div>
         <div v-if="o.parcel" class="ol-when" data-testid="card-parcel">

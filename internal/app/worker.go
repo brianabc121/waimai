@@ -34,6 +34,7 @@ var workerTasks = []struct {
 	{"expire_addons", workerTick},
 	{"expire_change_requests", workerTick},
 	{"release_scheduled", workerTick},
+	{"group_runs", workerTick},
 	{"rider_calls", workerTick},
 	{"rider_trips", tripInterval},
 	{"jobs", workerTick},
@@ -114,6 +115,8 @@ var workerTasks = []struct {
 	{"open_api_roll", cleanupInterval},
 	// the open API's alerts looked at each minute (§9.5)
 	{"open_alerts", openAlertsInterval},
+	// keys about to expire and keys nobody uses told to the owner (§5.2)
+	{"open_key_remind", cleanupInterval},
 	// the store templates stores show, watched (docs/STORE_THEME_DESIGN.md §9)
 	{"theme_watch", themeWatchInterval},
 }
@@ -273,6 +276,8 @@ func (w *Worker) tickOrders(ctx context.Context) {
 	w.runTask(ctx, "expire_addons", a.ExpireAddons)
 	w.runTask(ctx, "expire_change_requests", a.ExpireChangeRequests)
 	w.runTask(ctx, "release_scheduled", a.ReleaseScheduled)
+	// 商家拼单 deadlines: their orders accepted or refused together (group_runs_clock.go)
+	w.runTask(ctx, "group_runs", a.RunGroupRunClock)
 	w.runTask(ctx, "rider_calls", a.SweepRiderCalls)
 	if time.Since(w.lastTrips) > tripInterval {
 		w.runTask(ctx, "rider_trips", a.AdvanceTrips)
@@ -419,6 +424,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
 		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) })
+		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

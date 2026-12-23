@@ -56,6 +56,8 @@ type openRoute struct {
 	Body                              map[string]any // a write's JSON body, for the description
 	// Money: a write that moves money, for a key with 动钱 on (§6.6)
 	Money bool
+	// Retiring: on its way out; its answers say so (open_retire.go)
+	Retiring *openRetiring
 }
 
 // openGate is the state of the door: the buckets, the counts of calls at
@@ -167,7 +169,10 @@ type openContext struct {
 	replayed  bool
 	// refused is the key of ours that may not be used now (revoked, …)
 	refused *app.KeyRefusal
-	done    func()
+	// heavy: a report or an export, slow by what it is; it says nothing of
+	// how busy the server is (openBusy)
+	heavy bool
+	done  func()
 }
 
 func openCtx(c *gin.Context) *openContext {
@@ -190,6 +195,7 @@ func (s *Server) openDoor(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	route := c.FullPath()
 	r, known := s.open.routes[c.Request.Method+" "+route]
+	retiringHeaders(c, r)
 	oc := s.openRecord(c, start, route)
 	defer oc.done()
 	if !known || r.Class == classNone {
@@ -224,7 +230,9 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 	c.Set("open", oc)
 	oc.done = func() {
 		d := time.Since(start)
-		s.open.latency.observe(start, d)
+		if !oc.heavy {
+			s.open.latency.observe(start, d)
+		}
 		rec := app.OpenRequest{At: start, RequestID: c.GetString("request_id"), Method: c.Request.Method, Route: route,
 			Status: c.Writer.Status(), Code: c.GetString(errorCodeKey), Field: c.GetString(errorFieldKey),
 			DurationMS: int(d.Milliseconds()), IP: c.ClientIP(), IdemKey: truncateRunes(c.GetHeader("Idempotency-Key"), 100),
@@ -289,6 +297,7 @@ func bearer(c *gin.Context) string {
 // the order of §8.1; it answers and returns false when the call may not go
 // on. release ends the call's place among those at work.
 func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string, start time.Time) (release func(), ok bool) {
+	oc.heavy = class == classHeavy
 	// 1. who: the key, unless this address guessed too often
 	ip := c.ClientIP()
 	if wait := s.open.fails.locked(ip, start); wait > 0 {
@@ -326,6 +335,14 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 	oc.caller = caller
 	c.Set("user", caller.User)
 	s.touchKey(c, caller.Key.ID, ip, start)
+	// a key that only reads: a write is refused here, whatever its
+	// permissions, at the stable API and at the back office's routes alike
+	// (评估 96a6f25 第 6 批)
+	if caller.Key.ReadOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this key is read-only: it reads (GET) and changes nothing",
+			map[string]any{"why": keyReadOnly}))
+		return nil, false
+	}
 
 	// 5. the server first: when it is busy the open API waits (§8.5)
 	if s.openBusy() {
@@ -405,7 +422,8 @@ func (s *Server) touchKey(ctx context.Context, keyID int64, ip string, now time.
 }
 
 // openBusy says the server is busy: the database's connections nearly all
-// in use, or the last minute's calls slow (§8.5).
+// in use, or the last minute's calls slow (§8.5): their 95th percentile
+// over a second, and openBusySlow of them at least that slow.
 func (s *Server) openBusy() bool {
 	if s.open.forceBusy.Load() {
 		return true
@@ -414,8 +432,16 @@ func (s *Server) openBusy() bool {
 	if max := st.MaxConns(); max > 0 && float64(st.AcquiredConns()) >= 0.9*float64(max) {
 		return true
 	}
-	return s.open.latency.p95(time.Now()) > time.Second
+	return s.open.latency.slowOver(time.Now(), time.Second)
 }
+
+// openBusySlow is how many of the last minute's calls must have been slow
+// before the open API, or a platform's pushes, wait for it. The 95th
+// percentile alone made everybody wait for one caller's two slow calls
+// among twenty: that is a caller's work, not a busy server (评估 96a6f25
+// 第 4 批). Reports and exports, slow by what they are, are not counted
+// at all (openContext.heavy).
+const openBusySlow = 10
 
 // openLimit takes the call from the key's quotas and buckets; it answers 429
 // and returns false when one is used up. It also writes the RateLimit headers.
@@ -483,14 +509,26 @@ func (s *Server) openLimit(c *gin.Context, oc *openContext, caller *app.OpenCall
 		window = max(1, int(math.Ceil(burst/rate)))
 	}
 	policy := fmt.Sprintf(`"%s";q=%d;w=%d`, class, int(burst), window)
-	state := fmt.Sprintf(`"%s";r=%d;t=%d`, class, left, full)
+	state := rateLimitItem(class, left, full)
 	if lim.Quarter.Rate > 0 {
 		policy += fmt.Sprintf(`, "15m";q=%d;w=900`, lim.Quarter.Rate)
-		state += fmt.Sprintf(`, "15m";r=%d;t=%d`, max(0, quarterLeft-1), untilQuarter)
+		state += ", " + rateLimitItem("15m", max(0, quarterLeft-1), untilQuarter)
 	}
 	c.Header("RateLimit-Policy", policy)
 	c.Header("RateLimit", state)
 	return true
+}
+
+// rateLimitItem is one policy's state in the RateLimit header: what is
+// left of it and in how many seconds it is whole again. a and w are the
+// names of draft-ietf-httpapi-ratelimit-headers-12 (the available quota and
+// the effective window: no more than a in the next w seconds). The seconds
+// until a policy is whole serve as its window: a caller that keeps to it is
+// never limited, and a bucket that fills again meanwhile only gives more. r
+// and t are what the drafts before it called the two and what this API sent
+// from its first day, kept beside them: /v1 only gains (评估 96a6f25 第 6 批).
+func rateLimitItem(policy string, left, seconds int) string {
+	return fmt.Sprintf(`"%s";r=%d;t=%d;a=%d;w=%d`, policy, left, seconds, left, seconds)
 }
 
 func (s *Server) openQuarterEnds() time.Time {
@@ -704,13 +742,11 @@ func (w *latencyWindow) observe(at time.Time, d time.Duration) {
 	s.counts[i]++
 }
 
-// p95 is the 95th percentile of the last minute, at the upper bound of its
-// bucket; 0 with fewer than 20 calls (too few to say).
-func (w *latencyWindow) p95(now time.Time) time.Duration {
+// lastMinute is the last minute's calls by bucket, and how many.
+func (w *latencyWindow) lastMinute(now time.Time) (counts [len(app.LatencyBuckets) + 1]int, total int) {
 	cur := now.Unix() / 10
-	var counts [len(app.LatencyBuckets) + 1]int
-	total := 0
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	for _, s := range w.slots {
 		if cur-s.at < 6 {
 			for i, n := range s.counts {
@@ -719,7 +755,30 @@ func (w *latencyWindow) p95(now time.Time) time.Duration {
 			}
 		}
 	}
-	w.mu.Unlock()
+	return counts, total
+}
+
+// slowOver says the last minute's calls were slow: their 95th percentile
+// over d, and at least openBusySlow of them in the buckets over d (as p95
+// reads a bucket, at its upper bound).
+func (w *latencyWindow) slowOver(now time.Time, d time.Duration) bool {
+	if w.p95(now) <= d {
+		return false
+	}
+	counts, _ := w.lastMinute(now)
+	slow := 0
+	for i, n := range counts {
+		if i >= len(app.LatencyBuckets) || time.Duration(app.LatencyBuckets[i])*time.Millisecond > d {
+			slow += n
+		}
+	}
+	return slow >= openBusySlow
+}
+
+// p95 is the 95th percentile of the last minute, at the upper bound of its
+// bucket; 0 with fewer than 20 calls (too few to say).
+func (w *latencyWindow) p95(now time.Time) time.Duration {
+	counts, total := w.lastMinute(now)
 	if total < 20 {
 		return 0
 	}

@@ -59,7 +59,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	want := []struct {
 		task string
 		secs int
-	}{{"expire_pending", 5}, {"expire_addons", 5}, {"expire_change_requests", 5}, {"release_scheduled", 5}, {"rider_calls", 5}, {"rider_trips", 60}, {"jobs", 5},
+	}{{"expire_pending", 5}, {"expire_addons", 5}, {"expire_change_requests", 5}, {"release_scheduled", 5}, {"group_runs", 5}, {"rider_calls", 5}, {"rider_trips", 60}, {"jobs", 5},
 		{"assist_sweep", 5}, {"assist_learn_resume", 5}, {"ai_batch_poll", 300}, {"move_files", 5}, {"check_domains", 60}, {"cleanup", 600}, {"settlements", 600}, {"fee_notes", 600}, {"fee_watch", 600}, {"wallet_check", 3600},
 		{"opening_reminders", 600}, {"new_stores", 600}, {"ai_relay_check", 60}, {"assist_nightly", 600}, {"membership_reminders", 600}, {"comeback_reminders", 600},
 		{"class_waits", 600},
@@ -67,7 +67,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		{"group_brake", 600}, {"seo_notify", 300}, {"news_fetch", 60}, {"news_sweep", 600}, {"news_push", 60},
 		{"geo_city", 600}, {"geo_check", 600}, {"parcel_clock", 600}, {"parcel_receivers", 600}, {"parcel_watch", 3600}, {"parcel_track", 3600},
 		{"training_clean", 600}, {"checklist_clock", 60}, {"checklist_purge", 600}, {"vision_spent", 600}, {"request_remind", 600}, {"leave_grant", 600}, {"training_due", 600},
-		{"rota_open_notice", 600}, {"stock_alerts", 600}, {"stock_daily", 600}, {"open_api_roll", 600}, {"open_alerts", 60}, {"theme_watch", 300}}
+		{"rota_open_notice", 600}, {"stock_alerts", 600}, {"stock_daily", 600}, {"open_api_roll", 600}, {"open_alerts", 60}, {"open_key_remind", 600}, {"theme_watch", 300}}
 	ok := len(st.Tasks) == len(want)
 	for i := 0; ok && i < len(want); i++ {
 		ok = st.Tasks[i].Task == want[i].task && st.Tasks[i].IntervalSeconds == want[i].secs

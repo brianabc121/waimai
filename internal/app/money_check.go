@@ -34,11 +34,80 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	}
 	bad = append(bad, more...)
 	more, err = a.checkGroupOrder(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	more, err = a.checkGroupRun(ctx, orderID)
 	return append(bad, more...), err
 }
 
+// checkGroupRun checks an order of a 商家拼单 against SJ34–SJ41 of
+// docs/PRICING_CHECK.md §2: it is the run's store's and brand's, served
+// the run's way at the run's time, one of the store's own link; an order to
+// the run's place has the run's delivery fee, at the counter none; it has a
+// number in the run, and its customer no other live order there. The
+// amounts themselves are checked as any order's (checkOrderAmounts).
+func (a *App) checkGroupRun(ctx context.Context, orderID int64) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	var run *int64
+	var no *int
+	var branch, brand, ship int64
+	var service, typ, status, phone string
+	var at *time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT group_run_id, run_no, branch_id, brand_id, delivery_fee, service_type, order_type,
+			acceptance_status, customer_phone, scheduled_for FROM orders WHERE id=$1`, orderID).
+		Scan(&run, &no, &branch, &brand, &ship, &service, &typ, &status, &phone, &at); err != nil {
+		return nil, err
+	}
+	if run == nil {
+		return nil, nil
+	}
+	r, err := loadRun(ctx, a.DB, *run, false)
+	if err != nil {
+		return nil, err
+	}
+	if r.branchID != branch || r.brandID != brand {
+		fail("SJ34: the order is of store %d brand %d, its run of store %d brand %d", branch, brand, r.branchID, r.brandID)
+	}
+	if service != r.service() {
+		fail("SJ19: the order is a %s, its run's way is %s", service, r.mode)
+	}
+	if at == nil || !at.Equal(r.serveAt) {
+		fail("SJ38: the order is for %v, its run for %v", at, r.serveAt)
+	}
+	switch r.mode {
+	case "drop":
+		if ship != r.fee {
+			fail("SJ35: the order's delivery fee is %d, the run's %d", ship, r.fee)
+		}
+	case "pickup":
+		if ship != 0 {
+			fail("SJ35: an order at the counter has a delivery fee of %d", ship)
+		}
+	}
+	if typ != TypeWeb {
+		fail("SJ41: an order of a run is of the store's own link, this one is %q", typ)
+	}
+	if no == nil || *no < 1 {
+		fail("SJ21: the order has no number in its run")
+	}
+	if status == "pending" || status == "accepted" {
+		var mine int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE o.group_run_id=$1 AND o.customer_phone=$2 AND `+runLive,
+			*run, phone).Scan(&mine); err != nil {
+			return nil, err
+		}
+		if mine != 1 {
+			fail("SJ39: its customer has %d live orders on the run", mine)
+		}
+	}
+	return bad, nil
+}
+
 // checkGroupOrder checks the order of a group order (拼单,
-// docs/USER_GROUP_DESIGN.md §12) against HD1–HD7 of docs/PRICING_CHECK.md
+// docs/USER_GROUP_DESIGN.md §12) against HD1–HD8 of docs/PRICING_CHECK.md
 // §2: who added each line is one of its people, and what each of them owes
 // the one who paid — as the pages read it (gorderSplitOf) — is their own
 // lines plus their part of the rest, adding up to what the order comes to,
@@ -212,6 +281,10 @@ func (a *App) checkGroupOrder(ctx context.Context, orderID int64) ([]string, err
 			}
 		}
 		bad = append(bad, pricing.CheckGroupSplit(total, people, s.due)...)
+		// HD8 on a treat the starter owes the whole order and nobody else anything
+		if s.treat {
+			bad = append(bad, pricing.CheckGroupTreat(total, s.owes())...)
+		}
 	}
 	// HD5 what was written down when the order was placed: everyone has an
 	// amount, and they add up to what the order was then
@@ -228,6 +301,11 @@ func (a *App) checkGroupOrder(ctx context.Context, orderID int64) ([]string, err
 	}
 	if sum != placed {
 		fail("HD5 when it was placed the people owed %d together, the order was %d", sum, placed)
+	}
+	if s.treat && placed >= 0 {
+		for _, m := range pricing.CheckGroupTreat(placed, owed) {
+			fail("%s (when it was placed)", m)
+		}
 	}
 	return bad, nil
 }

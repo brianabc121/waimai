@@ -1,6 +1,10 @@
 package httpapi
 
-import "github.com/gin-gonic/gin"
+import (
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
 
 // Test hooks: the pieces a test needs to build a small router of its own
 // around the metrics middleware.
@@ -37,3 +41,51 @@ var (
 	FeeGatedRoute = feeGatedRoute
 	FeeOpenRoute  = feeOpenRoute
 )
+
+// KeyWriteOff takes a write of the back office out of the ones a key may
+// make until the test ends: what a route nobody sorted for keys is
+// (keyWrites; 评估 96a6f25 第 2 批).
+func KeyWriteOff(t interface{ Cleanup(func()) }, mr string) {
+	was := keyWrites[mr]
+	delete(keyWrites, mr)
+	t.Cleanup(func() { keyWrites[mr] = was })
+}
+
+// OpenShapesText is the list of the fields the stable API answers with
+// (open_shapes.txt), and OpenRouteList its routes ("METHOD /open/v1/…"):
+// the tests compare the list with the answers they get.
+func OpenShapesText() string { return openShapesText }
+
+// OpenZh is the Chinese of the stable API's description, by the English
+// sentence (open_zh.go).
+func OpenZh() map[string]string { return openZh() }
+
+// OpenErrorZhOf is an error's message in Chinese, "" for a code without one
+// (open_errors_zh.go).
+func OpenErrorZhOf(code string, details any, en string) string {
+	return openErrorZhOf(code, details, en)
+}
+
+func (s *Server) OpenRouteList() []string {
+	out := make([]string, 0, len(s.open.list))
+	for _, r := range s.open.list {
+		out = append(out, r.Method+" "+r.Path)
+	}
+	return out
+}
+
+// OpenRetiring marks an endpoint of the stable API as on its way out
+// until the test ends ("GET /stores/:store/staff"; open_retire.go), as a
+// line of openRetired would. It answers why it cannot.
+func (s *Server) OpenRetiring(t interface{ Cleanup(func()) }, route, since, sunset, instead string) error {
+	method, path, _ := strings.Cut(route, " ")
+	key := method + " /open/v1" + path
+	was, known := s.open.routes[key]
+	if err := s.openMarkRetiring(route, since, sunset, instead); err != nil {
+		return err
+	}
+	if known {
+		t.Cleanup(func() { s.openSetRoute(key, was) })
+	}
+	return nil
+}

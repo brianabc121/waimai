@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -872,6 +873,22 @@ func objectRef(kind string, id int64, orderNo string) string {
 	return sid(id)
 }
 
+// orderPrevious adds, to what an order's event says was before it, the
+// order's status as the stable API names it (an order's status) when the
+// event says both things it is made of: object is the order as it is when
+// the message is sent, so this is the one place a receiver reads what the
+// status was (评估 96a6f25 第 3 批).
+func orderPrevious(prev map[string]any) map[string]any {
+	acceptance, ok := prev["acceptance_status"].(string)
+	fulfillment, ok2 := prev["fulfillment_status"].(string)
+	if !ok || !ok2 {
+		return prev
+	}
+	out := maps.Clone(prev)
+	out["status"] = app.DisplayStatus(acceptance, fulfillment)
+	return out
+}
+
 func (sh *eventShaper) message(ctx context.Context, e app.OpenEvent, pii bool) (*webhookMessage, error) {
 	a := sh.s.App
 	b, err := sh.store(ctx, e.BranchID)
@@ -883,6 +900,9 @@ func (sh *eventShaper) message(ctx context.Context, e app.OpenEvent, pii bool) (
 		Data: webhookData{ObjectType: e.ObjectKind, ObjectID: objectRef(e.ObjectKind, e.ObjectID, ""), Previous: e.Previous}}
 	if m.Data.Previous == nil {
 		m.Data.Previous = map[string]any{}
+	}
+	if e.ObjectKind == "order" {
+		m.Data.Previous = orderPrevious(m.Data.Previous)
 	}
 	if m.Data.Version, err = a.OpenObjectVersion(ctx, e.ObjectKind, e.ObjectID); err != nil {
 		return nil, err

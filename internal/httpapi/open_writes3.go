@@ -29,7 +29,6 @@ func (s *Server) openWriteRoutes3(g *gin.RouterGroup) {
 	line := obj(map[string]any{"item_id": str, "qty": integer, "option_ids": map[string]any{"type": "array", "items": str},
 		"note": str, "note_tag_ids": map[string]any{"type": "array", "items": str}}, "item_id", "qty")
 	lines := map[string]any{"type": "array", "items": line}
-	free := map[string]any{"type": "object", "description": "as the order desk sends it: brand_id, member, service_type, zone_id, items, scheduled_for, delivery_fee, note, note_tag_ids, staff_note, accept, force_stock, pay, expected_total; adjust (a discount at checkout) moves money: it needs checkout.discount and 动钱 on the key, and counts against its daily cap"}
 
 	s.openHandle(g, "GET", "/stores/:store/tables", classRead, "dine_in", "The tables and who sits at each", pTable, s.openTables)
 	s.openHandle(g, "GET", "/table-sessions/:session", classRead, "dine_in", "A table's bill", pTable, s.openBill)
@@ -46,9 +45,9 @@ func (s *Server) openWriteRoutes3(g *gin.RouterGroup) {
 		pTable, obj(map[string]any{}), s.openReleaseSitting)
 
 	s.openWrite(g, "POST", "/stores/:store/manual-orders/quote", "orders", "Price an order the store takes for a customer, without placing it",
-		pManual, free, s.openManualQuote)
+		pManual, openManualBody(), s.openManualQuote)
 	s.openWrite(g, "POST", "/stores/:store/manual-orders", "orders", "Place an order the store takes for a customer (代客下单)",
-		pManual, free, s.openManualOrder)
+		pManual, openManualBody(), s.openManualOrder)
 	addon := obj(map[string]any{"items": lines, "round_tags": tags, "expected_total": integer, "force_stock": map[string]any{"type": "boolean"}}, "items")
 	s.openWrite(g, "POST", "/orders/:order/add-on/quote", "orders", "Price goods added to an order, without adding them", pManual, addon, s.openAddonQuote)
 	s.openWrite(g, "POST", "/orders/:order/add-on", "orders", "Add goods to an order (加单): no second delivery fee", pManual, addon, s.openAddon)
@@ -382,6 +381,13 @@ func (s *Server) openOrderBack(c *gin.Context, id int64, status int) {
 func (s *Server) openManualOrder(c *gin.Context) {
 	bid, in, ok := s.openManualIn(c)
 	if !ok {
+		return
+	}
+	// paid from the customer's balance at the store (credit) it moves
+	// money, as the same field does at the back office's route
+	// (keyMoneyFields): 动钱 on the key (§6.6; 评估 96a6f25 第 2 批).
+	// credit_later moves none: the customer says yes themselves.
+	if in.Credit != nil && !openMoneyOK(c) {
 		return
 	}
 	out, err := s.App.PlaceStaffOrder(c, bid, staffActor(c), openAppIdem(c), in)

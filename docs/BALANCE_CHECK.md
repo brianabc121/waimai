@@ -19,7 +19,7 @@
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
-- 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）
+- 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）；代客下单用顾客的店铺余额付款（稳定接口 `openManualOrder`、后台同款 `keyMoneyFields` 的 `credit`）也要密钥开着“动钱”（样例 KF-B4）
 - 任何碰 `wallet_*` 表、`order_refunds`、`topups`、`stored_cashouts`、`customer_packs`、`pack_uses`、`pack_forfeits`、`orders.credit_paid / stored_*_paid / pack_*_paid` 的迁移或 SQL
 
 拿不准算不算，就当算。余额的改动几乎都同时碰订单金额，所以 **PRICING_CHECK.md 的流程也要一起走**。
@@ -54,6 +54,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 平台服务费第二批：付款 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeePay`、`…FeePayTakenBack`、`…FeeChanges`、`…FeeOffset`）、`platform_fee_pay_test.go`、`internal/httpapi/platform_fee_pay_test.go` | 第 4 节 B-S74–B-S77 逐分相等（每张凭证、五个账户、记完后欠多少）；提交、退回、撤回不记账；确认的金额可以和提交的不一样；同一个键再按一次不重记；减免、更正、退预存、撤销各自的上限（多一分就拒绝）；月结款只抵一次、全抵自动结清、预存的不抵；明细和月账单读的就是账本（`TestPlatformFeePayLinesAndStatement`）；涨价通知每个商户只发一次（`TestPlatformFeeRateNote`）；接口的权限（只有店主能提交和撤回）、幂等键（`TestPlatformFeePayOverHTTP`） |
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78 逐分相等（8 张凭证、每一步欠多少、哪一步提醒、停用、恢复）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
+| 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -147,7 +148,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `refund` | 退款退到退款余额 | 退款余额 +x；退款里原本用退款余额付的那份 s：`store_sales` −s；现金那份 x−s：`store_refund` −(x−s) |
 | `revoke` | 撤回存进余额的现金那份（顾客还没用掉） | 退款余额 −y，`store_refund` +y |
 | `spend` | 用退款余额付款 | 退款余额 −x，`store_sales` +x |
-| `return` | 订单变小，退款余额那份退回（外卖单下单后换到便宜的配送区也是，B-S54；开放接口的密钥换的一样，B-S57）；预付单多扣的余额在取餐或送达时退回（`returnOverpaid`，B-S11 的 F）；集运单店员点“没收到”转账，用的余额全部退回（`unpayParcel`，B-S23）；服务订单取消、顾客自己取消、爽约、店里拒绝预约、课程取消和缺课（都走 `cancelService`），用的余额全部退回（审查 5b80f72 B13-1，样例 B-S47）；送失败关闭的外卖单退回余额付的 − 扣下里余额那份（`CloseFailed`，扣 0 全退，B-S13、B-S63） | 退款余额 +x，`store_sales` −x |
+| `return` | 订单变小，退款余额那份退回（外卖单下单后换到便宜的配送区也是，B-S54；开放接口的密钥换的一样，B-S57）；预付单多扣的余额在取餐或送达时退回（`returnOverpaid`，B-S11 的 F）；集运单店员点“没收到”转账，用的余额全部退回（`unpayParcel`，B-S23）；服务订单取消、顾客自己取消、爽约、店里拒绝预约、课程取消和缺课（都走 `cancelService`），用的余额全部退回（审查 5b80f72 B13-1，样例 B-S47）；送失败关闭的外卖单退回余额付的 − 扣下里余额那份（`CloseFailed`，扣 0 全退，B-S13、B-S63）；商家拼单不成团、整个拼单取消，每张单照拒单处理，余额付的全部退回（`closeOrder`，B-S80） | 退款余额 +x，`store_sales` −x |
 | `topup` | 储值充值到账 | 本金 +P、赠送 +B；`store_topup` −P、`store_bonus` −B |
 | `topup_revoke` | 撤销充值（没用过）。“用过”只看消费和退储值：同一位顾客另一笔充值被撤销不算用过（审查 5b80f72 B04-6）；充值记在哪个账本就只能在哪个账本撤销，充值之后钱包合并或分开过的拒 `TOPUP_MOVED`（合并前在门店账本里花掉的，全连锁钱包里看不到，B04-7）；按钮带 `Idempotency-Key`，同一个键再点一次不重复、也不报错（B04-8，样例 B-S50） | 上面反过来 |
 | `stored_spend` | 用储值付款 | 本金 −p、赠送 −b；`store_stored_sales` +(p+b) |
@@ -1047,6 +1048,20 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - 甲的 `wallet.changed` 事件（读的时候现算）：余额 **69.00**。改之前一样排不进前 500，报 **0**
 - 只读接口，没有凭证、余额不动，最后 `CheckWallet` 干净
 
+### KF-B4 密钥代客下单用顾客的店铺余额付款，要开“动钱”（httpapi `TestEvalKeyManualOrderBalanceNeedsMoney`，凭证 `refund`、`spend`，规则 W4、W20；评估 96a6f25 第 2 批，docs/OPEN_API_DESIGN.md 第 14.1 节）
+
+不加新凭证种类、不改记账，只改谁能做：稳定接口 `POST /open/v1/stores/{store}/manual-orders` 带 `credit`（用顾客的店铺余额付）以前不查密钥的“动钱”开关，后台同款那条路（`keyMoneyFields`）一直查；现在两条路一样。门店不含税、没有服务费和包装费，茶 **69.00**。顾客甲有退款余额 **50.00**（店主把甲一张送达的现金单退了 50.00 到余额：`refund`，`store_refund` −50.00、甲 +50.00），甲打开了“店员代我下单时自动用余额”，每单上限 1,000.00。密钥 A 没开“动钱”，密钥 B 开了（每天上限 10,000.00），两个都有代客下单权限。
+
+| 步骤 | 凭证 | 甲的余额 | 订单 |
+|---|---|---|---|
+| A 代甲下自取单 1 杯茶，带 `credit: {auto: true}` | 不记（403 `KEY_NOT_ALLOWED`，`why: "money_off"`） | **50.00** | 没有下单 |
+| A 下同一张单，不带 `credit`（柜台付） | 不记 | **50.00** | 应付 69.00，余额付 0 |
+| B 下同一张单，带 `credit: {auto: true}`：min(69.00, 50.00, 1,000.00) = 50.00 | `spend` 50.00：甲 −50.00，`store_sales` +50.00 | **0** | 应付 **69.00**，余额付 **50.00**，柜台还要收 69.00 − 50.00 = **19.00** |
+
+- 改之前第一步就下了单、记了 `spend` 50.00：没开“动钱”的密钥花掉了顾客的余额
+- 余额付款不算进密钥每天的上限（PRICING_CHECK.md 规则 KF6 管的是退款、退货、结账优惠、储值），和后台同款那条路一样
+- 最后 `CheckWallet` 干净，两张单 `CheckOrderMoney` 干净
+
 ### B-S54 外卖单换到便宜的配送区，余额退回（`TestBalanceSampleGZS4_CheaperAreaGivesBack`，凭证 `refund`、`spend`、`return`，规则 W4、W6、W20；PRICING_CHECK.md 规则 GZ7、P4、样例 GZ-S4；改资料第二批上，docs/ORDER_EDIT_DESIGN.md 第 12.3 节）
 
 不加新凭证种类：换区后订单变小，余额那份照现有“订单变小退回余额”记 `return`（固定幂等键，和退货、加单后退掉一样）。门店不含税、没有包装费，满 300 减 30；配送费 马卡蒂 CBD 49.00、萨尔塞多村 69.00。
@@ -1563,6 +1578,18 @@ ZL-S4 找纸币那张（430.00 给 500.00，找 50.00、存 20.00）：
 - 总部管全部门店的人读到 3 行（新的在前）：付款 −11.50（之后欠 0）、二店的 1.50（之后欠 11.50）、总店的 10.00（之后欠 10.00）；选“二店”只有二店的 1.50 和付款
 - 只管得到二店的人：读到二店的 1.50 和付款两行，读不到总店的 10.00；指名要总店的明细回 404；“记完后欠”是商户那一刻的欠费（11.50），不是二店自己的
 - 两张订单 `checked`，最后全账本检查通过（`walletClean`）
+### B-S80 商家拼单不成团，余额付的单拒单退回（`TestBalanceSampleGroupRun`，凭证 `spend`、`return`，规则 W1、W4；PRICING_CHECK.md 的 SJ37、样例 SJ-S3；docs/MERCHANT_GROUP_ORDER_DESIGN.md 第 12 节）
+
+一家菲律宾的店，不含税，没有包装费和服务费。顾客 C 先在这家店有退款余额 **300.00**（另一张自取单 360.00 退了 300.00 进余额）。商家发起拼单“送到 Ayala Tower One”，每人配送费 10.00，要 5 单成团。C 在拼单里点牛肉面 180.00，应付 180.00 + 10.00 = **190.00**，全部用余额付。
+
+| 步骤 | 凭证 | C 的退款余额 | `store_sales` | 记完后 C 的余额 |
+|---|---|---|---|---|
+| C 下单，余额付 190.00 | `spend` | −190.00 | +190.00 | 300.00 − 190.00 = **110.00** |
+| 截单只有 3 单（A 100.00、B 270.00 货到付款，C 190.00），不成团，三张单都拒单；C 的单退回余额付的 190.00 | `return` | +190.00 | −190.00 | 110.00 + 190.00 = **300.00** |
+
+- C 的这张单一共 2 张凭证，余额净变化 −190.00 + 190.00 = **0**；A、B 没用余额，不记凭证。拒单以后这张单用余额付的 = 0（W4）
+- 拼单本身不记任何凭证：每张单是普通订单，余额照现有的 `spend`、`return` 记，不加新凭证种类
+- 每一步订单 `checked`，下单后和拒单后各跑一次全账本检查（`walletClean`）
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

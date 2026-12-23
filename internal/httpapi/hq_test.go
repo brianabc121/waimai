@@ -265,6 +265,14 @@ func TestHQRoutes(t *testing.T) {
 		t.Fatalf("own price: %v", h)
 	}
 	owner.want(409, "HQ_ITEM", "PUT", fmt.Sprintf("/merchant/branches/%d/items/%d", b2, copyID), map[string]any{"name": "x", "price": 1})
+	// and through the stable API, as a key of the store sets it
+	_, lpKey := newOpenKey(t, twoStepOwner(t, f), b2, map[string]any{"perms": []string{"menu.edit"}})
+	_, lpOut, _ := newOpenCall(t, lpKey).write(200, "", "PUT", fmt.Sprintf("/stores/%d/items/%d/local-price", b2, copyID),
+		map[string]any{"price": 11500}, "Idempotency-Key", uniq("lp"))
+	if d, _ := lpOut["data"].(map[string]any); d == nil || d["id"] != fmt.Sprint(copyID) {
+		t.Fatalf("own price by a key: %v", lpOut)
+	}
+	owner.want(200, "", "PUT", lp, map[string]any{"price": 12000})
 
 	// the head office's option templates (§7.6): written at the head office, put on
 	// the good, handed down; the store's copy is locked; the platform looks

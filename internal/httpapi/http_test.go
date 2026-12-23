@@ -54,8 +54,16 @@ func TestMain(m *testing.M) {
 	httpSrv = srv
 	metrics = a.NewMetrics(log.Printf)
 	srv.Metrics = metrics
-	server = httptest.NewServer(srv.Router())
+	// every answer of the stable API is taken apart into its fields on the
+	// way out (open_shapes_test.go)
+	router := srv.Router()
+	shapes.routes = srv.OpenRouteList()
+	server = httptest.NewServer(shapes.recording(router))
 	code := m.Run()
+	if bad := shapes.check(); code == 0 && len(bad) > 0 {
+		fmt.Printf("FAIL: the stable API's answers and %s part ways (docs/OPEN_API_DESIGN.md §6.4):\n  %s\n", shapesFile, strings.Join(bad, "\n  "))
+		code = 1
+	}
 	server.CloseClientConnections()
 	server.Close()
 	cancel()

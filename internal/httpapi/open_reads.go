@@ -43,6 +43,8 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openMoneyRoutes(g)
 	s.openStoredRoutes(g)
 	s.openWebhookRoutes(g)
+	// the endpoints on their way out (§6.4)
+	s.openRetire()
 }
 
 // ---- scope ----
@@ -145,6 +147,7 @@ type openKeyView struct {
 	Money       bool             `json:"money"`
 	MoneyCaps   map[string]int64 `json:"money_caps"`
 	PII         bool             `json:"customer_contacts"`
+	ReadOnly    bool             `json:"read_only"`
 	AllowedIPs  []string         `json:"allowed_ips"`
 }
 
@@ -177,7 +180,7 @@ func (s *Server) openMe(c *gin.Context) {
 	c.JSON(200, gin.H{"data": gin.H{
 		"key": openKeyView{ID: sid(k.ID), Name: k.Name, Mode: k.Mode, Hint: k.Hint, ExpiresAt: tfmtp(loc, k.ExpiresAt),
 			AllStores: k.AllBranches, StoreIDs: stores, Permissions: k.Perms, Money: k.Money, MoneyCaps: k.MoneyCaps,
-			PII: k.PII, AllowedIPs: k.AllowedIPs},
+			PII: k.PII, ReadOnly: k.ReadOnly, AllowedIPs: k.AllowedIPs},
 		"merchant": gin.H{"id": sid(k.MerchantID), "name": caller.MerchantName, "timezone": caller.Timezone},
 		"limits": openLimitView{Read: perSec(lim.Read), Write: perSec(lim.Write),
 			Heavy:   strconv.Itoa(lim.Heavy.Rate) + "/min, burst " + strconv.Itoa(lim.Heavy.Burst),
@@ -994,8 +997,10 @@ const orderParamDoc = "the order's id: its 20-digit order number (订单编号),
 func (s *Server) openAPIDoc(c *gin.Context) {
 	paths := map[string]map[string]any{}
 	queries := openQueryDocs()
+	shapes := openShapes()
 	for _, r := range s.open.list {
 		p := strings.TrimPrefix(r.Path, "/open/v1")
+		shape := shapes.Routes[r.Method+" "+p]
 		params := []map[string]any{}
 		segs := strings.Split(p, "/")
 		for i, seg := range segs {
@@ -1033,6 +1038,13 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 		if r.Money {
 			op["x-hippo-money"] = true
 		}
+		if x := r.Retiring; x != nil {
+			// on its way out (§6.4): its answers carry Deprecation and Sunset
+			op["deprecated"] = true
+			op["x-hippo-deprecated-since"] = x.Since.Format(time.DateOnly)
+			op["x-hippo-sunset"] = x.Sunset.Format(time.DateOnly)
+			op["x-hippo-instead"] = x.Instead
+		}
 		if r.Method != "GET" {
 			// a write: its Idempotency-Key and its body (§6.5)
 			op["parameters"] = append(params, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true,
@@ -1048,6 +1060,16 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 			resp["409"] = map[string]any{"$ref": "#/components/responses/Error"}
 			resp["422"] = map[string]any{"$ref": "#/components/responses/Error"}
 		}
+		// what it answers with, as open_shapes.txt lists it from the answers
+		// the tests got (评估 96a6f25 第 3 批)
+		if shape.Schema != nil {
+			resp := op["responses"].(map[string]any)
+			delete(resp, "200")
+			for _, code := range shape.Status {
+				resp[code] = map[string]any{"description": "OK",
+					"content": map[string]any{"application/json": map[string]any{"schema": shape.Schema}}}
+			}
+		}
 		if paths[p] == nil {
 			paths[p] = map[string]any{}
 		}
@@ -1059,14 +1081,37 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 		hooks[t] = gin.H{"post": gin.H{"summary": t, "requestBody": gin.H{"content": gin.H{"application/json": gin.H{"schema": gin.H{
 			"$ref": "#/components/schemas/Event"}}}}, "responses": gin.H{"2XX": gin.H{"description": "received; anything else is tried again for 3 days"}}}}
 	}
+	// the things several routes answer with (an order, an item), and a
+	// webhook message
+	schemas := gin.H{}
+	for name, schema := range shapes.Named {
+		schemas[name] = schema
+	}
+	schemas["Event"] = gin.H{"type": "object", "description": "Signed as Standard Webhooks: webhook-id, webhook-timestamp, " +
+		"webhook-signature (v1,base64 HMAC-SHA256 of id.timestamp.body with the address's whsec_ secret)",
+		"properties": gin.H{"id": gin.H{"type": "string"}, "type": gin.H{"type": "string"}, "created_at": gin.H{"type": "string", "format": "date-time"},
+			"store_id": gin.H{"type": "string"}, "brand_id": gin.H{"type": []string{"string", "null"}}, "api_version": gin.H{"type": "string"},
+			"data": gin.H{"type": "object", "properties": gin.H{"object_type": gin.H{"type": "string"},
+				"object_id": gin.H{"type": "string", "description": "the object's id; an order's is its order number"},
+				"version":   gin.H{"type": "integer", "description": "drop a message older than the one you have: the order of arrival is not promised"},
+				"object": gin.H{"type": []string{"object", "null"}, "description": "the object as the reads show it when the message is sent, not as it was when the event happened: " +
+					"messages of several changes to one order may carry the same object and version; null once it is gone"},
+				"previous": gin.H{"type": "object", "description": "what the event changed, as it was before it; " +
+					"an order status event carries status, the order's status before the change"}}}}}
 	tbl := s.limitTable(c)
-	c.JSON(200, gin.H{
+	// with the Chinese of what it says beside the English (open_zh.go)
+	doc, err := openZhInto(gin.H{
 		"openapi": "3.1.0",
 		"info": gin.H{"title": "Hippo Order open API", "version": "v1",
 			"description": "Merchants' API. Ids are strings, money is whole cents with its currency, times are RFC 3339. " +
 				"An order's id is its 20-digit order number (订单编号), the number customers and our support name it by; " +
 				"its number is the store's own (Hippo-5). " +
-				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers.",
+				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers. " +
+				"v1 is frozen since " + OpenFrozenSince + ": it only gains fields and endpoints, so ignore fields you do not know. " +
+				"An endpoint on its way out is marked deprecated here and answers Deprecation and Sunset headers " +
+				"for at least 12 months before it stops.",
+			// the day from which v1 only gains (§6.4)
+			"x-hippo-frozen-since": OpenFrozenSince,
 			// this site is the sandbox: keys are hm_test_ and get half (§10)
 			"x-hippo-sandbox": s.App.OpenSandbox,
 			// where the sandbox is, on the live site (OPEN_SANDBOX_URL)
@@ -1078,15 +1123,7 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 		// the default limits of a key, as the platform set them now (§8.2)
 		"x-hippo-limits": gin.H{"key": tbl.Defaults, "partner": tbl.PartnerDefaultsOr(), "test_keys_halved": true},
 		"components": gin.H{
-			"schemas": gin.H{"Event": gin.H{"type": "object", "description": "Signed as Standard Webhooks: webhook-id, webhook-timestamp, " +
-				"webhook-signature (v1,base64 HMAC-SHA256 of id.timestamp.body with the address's whsec_ secret)",
-				"properties": gin.H{"id": gin.H{"type": "string"}, "type": gin.H{"type": "string"}, "created_at": gin.H{"type": "string", "format": "date-time"},
-					"store_id": gin.H{"type": "string"}, "brand_id": gin.H{"type": []string{"string", "null"}}, "api_version": gin.H{"type": "string"},
-					"data": gin.H{"type": "object", "properties": gin.H{"object_type": gin.H{"type": "string"},
-						"object_id": gin.H{"type": "string", "description": "the object's id; an order's is its order number"},
-						"version":   gin.H{"type": "integer", "description": "drop a message older than the one you have: the order of arrival is not promised"},
-						"object":    gin.H{"type": "object", "description": "the object as the reads show it now"},
-						"previous":  gin.H{"type": "object", "description": "what changed, as it was"}}}}}},
+			"schemas":         schemas,
 			"securitySchemes": gin.H{"key": gin.H{"type": "http", "scheme": "bearer", "description": "hm_live_… (hm_test_… on the sandbox)"}},
 			"responses": gin.H{"Error": gin.H{"description": "An error", "content": gin.H{"application/json": gin.H{"schema": gin.H{
 				"type": "object", "properties": gin.H{"error": gin.H{"type": "object", "properties": gin.H{
@@ -1094,4 +1131,9 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 					"details": gin.H{"type": "object"}, "request_id": gin.H{"type": "string"}}}}}}}}},
 		},
 	})
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, doc)
 }

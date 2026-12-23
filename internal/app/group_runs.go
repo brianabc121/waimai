@@ -1,0 +1,782 @@
+package app
+
+// 商家拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md §4–8, §12): a store names a
+// place (or its counter, or each one's own address) and a time; each
+// customer places an ordinary scheduled order of their own and pays for it
+// themselves. The orders wait, unseen by the order desk, until the deadline:
+// then they are accepted together, or all refused when too few came
+// (group_runs_clock.go). Only the delivery fee and the minimum come from the
+// run (SJ35, SJ36, group_runs_order.go); the engine prices everything else.
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	runPlaceNameMax = 30
+	runPlaceLineMax = 300
+	runShelfMax     = 50
+	runNoteMax      = 100
+	runReasonMax    = 200
+	// runOpenMax: a store has so many runs not yet closed at once (SJ11)
+	runOpenMax = 10
+	// runDays: a run is for today or one of the next days (SJ4)
+	runDays = 7
+	// the deadline: by default an hour before, at the latest 20 minutes
+	// before, at the soonest 10 minutes from now (SJ4)
+	runCloseDefault = 60 * time.Minute
+	runCloseLead    = 20 * time.Minute
+	runCloseSoonest = 10 * time.Minute
+	runItemsMax     = 30
+	// runRosterMax: the list everyone reads shows so many (SJ15)
+	runRosterMax = 30
+	// runAcceptGrace: a run's orders wait this long after its deadline before
+	// the pending timer would refuse them; the clock accepts them long before
+	runAcceptGrace = 30 * time.Minute
+)
+
+var (
+	errRunNotFound = Err(http.StatusNotFound, "RUN_NOT_FOUND", "the group order is not there")
+	errRunClosed   = Err(http.StatusConflict, "RUN_CLOSED", "the group order no longer takes orders")
+	errRunLocked   = Err(http.StatusConflict, "RUN_LOCKED", "people have ordered: the place, the fee, the minimum and what it needs stay as they are")
+)
+
+// GroupRunItemIn is one of the goods a run sells, at most Cap of it.
+type GroupRunItemIn struct {
+	ItemID int64 `json:"item_id"`
+	Cap    *int  `json:"cap"`
+}
+
+// GroupRunIn is a run as the store writes it (SJ1–SJ12).
+type GroupRunIn struct {
+	BrandID int64 `json:"brand_id"`
+	// Mode: drop (to one place), pickup (at the store), own (to each one's address)
+	Mode       string   `json:"mode"`
+	PlaceName  string   `json:"place_name"`
+	PlaceLine  string   `json:"place_line"`
+	PlaceLat   *float64 `json:"place_lat"`
+	PlaceLng   *float64 `json:"place_lng"`
+	PlaceShelf string   `json:"place_shelf"`
+	// ServeAt is the time the orders are for; ClosesAt the deadline (nil: an
+	// hour before)
+	ServeAt  time.Time  `json:"serve_at"`
+	ClosesAt *time.Time `json:"closes_at"`
+	// Fee: each order's delivery fee, of a drop; MinOrder: each order's
+	// minimum, of a drop or a pickup
+	Fee      int64 `json:"fee"`
+	MinOrder int64 `json:"min_order"`
+	// 成团: at least so many orders, or goods worth so much in all (SJ7)
+	NeedOrders *int   `json:"need_orders"`
+	NeedAmount *int64 `json:"need_amount"`
+	MaxOrders  *int   `json:"max_orders"`
+	// Items: only these, when any (SJ8)
+	Items       []GroupRunItemIn `json:"items"`
+	Note        string           `json:"note"`
+	OnPage      bool             `json:"on_page"`
+	WaitMinutes int              `json:"wait_minutes"`
+	// Key is the request's Idempotency-Key: the same start twice is one run
+	Key string `json:"-"`
+}
+
+// GroupRunItem is one of a run's goods and how many its live orders hold.
+type GroupRunItem struct {
+	ItemID int64  `json:"item_id"`
+	Name   string `json:"name"`
+	Cap    *int   `json:"cap"`
+	Taken  int    `json:"taken"`
+}
+
+// GroupRun is a run as the store reads it.
+type GroupRun struct {
+	ID          int64          `json:"id"`
+	Code        string         `json:"code"`
+	BrandID     int64          `json:"brand_id"`
+	Mode        string         `json:"mode"`
+	PlaceName   string         `json:"place_name"`
+	PlaceLine   string         `json:"place_line"`
+	PlaceLat    *float64       `json:"place_lat"`
+	PlaceLng    *float64       `json:"place_lng"`
+	PlaceShelf  string         `json:"place_shelf"`
+	ServeAt     time.Time      `json:"serve_at"`
+	ClosesAt    time.Time      `json:"closes_at"`
+	Fee         int64          `json:"fee"`
+	MinOrder    int64          `json:"min_order"`
+	NeedOrders  *int           `json:"need_orders"`
+	NeedAmount  *int64         `json:"need_amount"`
+	MaxOrders   *int           `json:"max_orders"`
+	Items       []GroupRunItem `json:"items"`
+	Note        string         `json:"note"`
+	OnPage      bool           `json:"on_page"`
+	WaitMinutes int            `json:"wait_minutes"`
+	Status      string         `json:"status"`
+	EndReason   string         `json:"end_reason,omitempty"`
+	EndedAt     *time.Time     `json:"ended_at,omitempty"`
+	Currency    string         `json:"currency"`
+	// Orders: its live orders; Goods: their goods before discounts (成团)
+	Orders    int       `json:"orders"`
+	Goods     int64     `json:"goods"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// runRow is a run as the code reads it.
+type runRow struct {
+	id, branchID, brandID int64
+	code, mode            string
+	placeName, placeLine  string
+	lat, lng              *float64
+	shelf                 string
+	serveAt, closesAt     time.Time
+	fee, minOrder         int64
+	needOrders            *int
+	needAmount            *int64
+	maxOrders             *int
+	note                  string
+	onPage                bool
+	wait                  int
+	status, endReason     string
+	endedAt               *time.Time
+	createdAt             time.Time
+	items                 []runItem
+}
+
+type runItem struct {
+	itemID int64
+	cap    *int
+}
+
+const runCols = `id, branch_id, brand_id, code, mode, place_name, place_line, place_lat, place_lng, place_shelf, serve_at, closes_at,
+	fee, min_order, need_orders, need_amount, max_orders, note, on_page, wait_minutes, status, end_reason, ended_at, created_at`
+
+func scanRun(row pgx.Row) (*runRow, error) {
+	var r runRow
+	err := row.Scan(&r.id, &r.branchID, &r.brandID, &r.code, &r.mode, &r.placeName, &r.placeLine, &r.lat, &r.lng, &r.shelf,
+		&r.serveAt, &r.closesAt, &r.fee, &r.minOrder, &r.needOrders, &r.needAmount, &r.maxOrders, &r.note, &r.onPage, &r.wait,
+		&r.status, &r.endReason, &r.endedAt, &r.createdAt)
+	if isNoRows(err) {
+		return nil, errRunNotFound
+	}
+	return &r, err
+}
+
+// loadRun reads a run and its goods; lock takes it for the transaction.
+func loadRun(ctx context.Context, q Querier, id int64, lock bool) (*runRow, error) {
+	sql := `SELECT ` + runCols + ` FROM group_runs WHERE id=$1`
+	if lock {
+		// not FOR UPDATE: an order naming the run takes a key share of it
+		sql += ` FOR NO KEY UPDATE`
+	}
+	r, err := scanRun(q.QueryRow(ctx, sql, id))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT item_id, cap FROM group_run_items WHERE run_id=$1 ORDER BY sort, item_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var it runItem
+		if err := rows.Scan(&it.itemID, &it.cap); err != nil {
+			return nil, err
+		}
+		r.items = append(r.items, it)
+	}
+	return r, rows.Err()
+}
+
+func (r *runRow) open(now time.Time) bool { return r.status == "open" && r.closesAt.After(now) }
+
+// service is how its orders are served.
+func (r *runRow) service() string {
+	if r.mode == "pickup" {
+		return "pickup"
+	}
+	return "delivery"
+}
+
+func (r *runRow) sells(itemID int64) (bool, *int) {
+	if len(r.items) == 0 {
+		return true, nil
+	}
+	for _, it := range r.items {
+		if it.itemID == itemID {
+			return true, it.cap
+		}
+	}
+	return false, nil
+}
+
+// runLive is the SQL of an order of a run that still counts: neither
+// refused nor cancelled.
+const runLive = `o.acceptance_status IN ('pending', 'accepted')`
+
+// runCounts is how many live orders a run has and their goods before
+// discounts (SJ7).
+func runCounts(ctx context.Context, q Querier, id int64) (n int, goods int64, err error) {
+	err = q.QueryRow(ctx, `SELECT count(*)::int, coalesce(sum(o.subtotal), 0)::bigint FROM orders o
+		WHERE o.group_run_id=$1 AND `+runLive, id).Scan(&n, &goods)
+	return
+}
+
+// checkRunTime checks the time a run is for when the store sets it (SJ4):
+// the store's preparation time from now, within 7 days, while it is open.
+// It does not need the store to take scheduled orders from customers: the
+// store picks this time itself.
+func (b *Branch) checkRunTime(now, at time.Time) error {
+	bad := func(msg string) error { return Err(http.StatusUnprocessableEntity, "SCHEDULE_INVALID", msg) }
+	switch {
+	case at.Before(now.Add(time.Duration(b.PrepMinutes)*time.Minute - quoteTTL)):
+		return bad("that time is too soon, please pick a later one")
+	case at.After(now.Add(runDays * 24 * time.Hour)):
+		return bad("a group order is for the next 7 days")
+	case !b.isOpen(at):
+		return bad("the store is closed at that time")
+	}
+	return nil
+}
+
+// cleanRun checks a run as the store wrote it (SJ1–SJ11). was is the run
+// being changed, nil for a new one: a time it keeps is not checked again.
+func (a *App) cleanRun(ctx context.Context, q Querier, b *Branch, in *GroupRunIn, was *runRow, now time.Time) error {
+	in.PlaceName, in.PlaceLine, in.PlaceShelf = strings.TrimSpace(in.PlaceName), strings.TrimSpace(in.PlaceLine), strings.TrimSpace(in.PlaceShelf)
+	in.Note = strings.TrimSpace(in.Note)
+	switch in.Mode {
+	case "drop", "own":
+		if !b.DeliveryEnabled {
+			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the store does not deliver")
+		}
+	case "pickup":
+		if !b.PickupEnabled {
+			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the store does not take pickup orders")
+		}
+	default:
+		return ErrValidation("mode must be drop, pickup or own")
+	}
+	n := utf8.RuneCountInString
+	if in.Mode == "drop" {
+		if in.PlaceName == "" || n(in.PlaceName) > runPlaceNameMax {
+			return ErrValidation("the place's name is 1 to 30 characters")
+		}
+		if in.PlaceLat == nil || in.PlaceLng == nil || *in.PlaceLat < -90 || *in.PlaceLat > 90 || *in.PlaceLng < -180 || *in.PlaceLng > 180 {
+			return ErrValidation("put the place on the map")
+		}
+		if n(in.PlaceLine) > runPlaceLineMax || n(in.PlaceShelf) > runShelfMax {
+			return ErrValidation("the address is at most 300 characters, where food is left at most 50")
+		}
+		for _, s := range []string{in.PlaceName, in.PlaceShelf} {
+			if err := a.groupTextOK(ctx, s, runPlaceLineMax); err != nil {
+				return err
+			}
+		}
+	} else {
+		in.PlaceName, in.PlaceLine, in.PlaceShelf, in.PlaceLat, in.PlaceLng = "", "", "", nil, nil
+	}
+	if in.Mode != "drop" {
+		in.Fee = 0
+	}
+	if in.Mode == "own" {
+		in.MinOrder = 0
+	}
+	if in.Fee < 0 || in.Fee > 1_000_000_00 || in.MinOrder < 0 || in.MinOrder > 1_000_000_00 {
+		return ErrValidation("the fee and the minimum are 0 or more")
+	}
+	if in.NeedOrders != nil && in.NeedAmount != nil {
+		return ErrValidation("it needs so many orders or so much in all, not both")
+	}
+	if in.NeedOrders != nil && (*in.NeedOrders < 2 || *in.NeedOrders > 200) {
+		return ErrValidation("it needs 2 to 200 orders")
+	}
+	if in.NeedAmount != nil && *in.NeedAmount <= 0 {
+		return ErrValidation("it needs more than 0 in all")
+	}
+	if in.MaxOrders != nil && (*in.MaxOrders < 1 || *in.MaxOrders > 999) {
+		return ErrValidation("it takes 1 to 999 orders")
+	}
+	if in.MaxOrders != nil && in.NeedOrders != nil && *in.MaxOrders < *in.NeedOrders {
+		return ErrValidation("it cannot need more orders than it takes")
+	}
+	if n(in.Note) > runNoteMax {
+		return ErrValidation("the note is at most 100 characters")
+	}
+	if err := a.groupTextOK(ctx, in.Note, runNoteMax); err != nil {
+		return err
+	}
+	if in.WaitMinutes == 0 {
+		in.WaitMinutes = 15
+	}
+	if in.WaitMinutes < 5 || in.WaitMinutes > 30 {
+		return ErrValidation("one waits 5 to 30 minutes")
+	}
+	// the time: one the store takes orders for, and a deadline before it
+	in.ServeAt = in.ServeAt.UTC().Truncate(time.Minute)
+	if in.ClosesAt == nil {
+		at := in.ServeAt.Add(-runCloseDefault)
+		in.ClosesAt = &at
+	}
+	at := in.ClosesAt.UTC().Truncate(time.Minute)
+	in.ClosesAt = &at
+	if was == nil || !in.ServeAt.Equal(was.serveAt) {
+		if err := b.checkRunTime(now, in.ServeAt); err != nil {
+			return err
+		}
+	}
+	if (was == nil || !in.ClosesAt.Equal(was.closesAt)) && in.ClosesAt.Before(now.Add(runCloseSoonest)) {
+		return Err(http.StatusUnprocessableEntity, "RUN_TIME", "the deadline is at least 10 minutes from now")
+	}
+	if in.ClosesAt.After(in.ServeAt.Add(-runCloseLead)) {
+		return Err(http.StatusUnprocessableEntity, "RUN_TIME", "the deadline is at least 20 minutes before the time")
+	}
+	// the goods: the brand's, each once
+	seen := map[int64]bool{}
+	items := in.Items[:0]
+	for _, it := range in.Items {
+		if it.ItemID == 0 || seen[it.ItemID] {
+			continue
+		}
+		seen[it.ItemID] = true
+		if it.Cap != nil && (*it.Cap < 1 || *it.Cap > 9999) {
+			return ErrValidation("each of the goods is 1 to 9999 at most")
+		}
+		var ok bool
+		err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM menu_items i LEFT JOIN brands br ON br.id=$3
+				LEFT JOIN brand_items bi ON bi.item_id=i.id AND bi.brand_id=br.id
+			WHERE i.id=$1 AND i.branch_id=$2 AND NOT i.archived
+			  AND (br.id IS NULL OR NOT br.own_menu OR bi.item_id IS NOT NULL))`, it.ItemID, b.ID, in.BrandID).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrValidation("the group order names goods the store does not sell")
+		}
+		items = append(items, it)
+	}
+	if len(items) > runItemsMax {
+		return ErrValidation("a group order sells 30 goods at most")
+	}
+	in.Items = items
+	return nil
+}
+
+// newRunCode is a run's link code: one that no group order has either.
+func newRunCode(ctx context.Context, q Querier) (string, error) {
+	for range 5 {
+		c := newGoCode()
+		var taken bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM group_runs WHERE code=$1)
+			OR EXISTS (SELECT 1 FROM group_carts WHERE code=$1)`, c).Scan(&taken); err != nil {
+			return "", err
+		}
+		if !taken {
+			return c, nil
+		}
+	}
+	return "", Err(http.StatusServiceUnavailable, "TRY_AGAIN", "try again")
+}
+
+// StartGroupRun is the store starting a run (SJ1–SJ11): of a brand that
+// takes the orders it asks for, at most 10 not yet closed, one to a place and
+// a time.
+func (a *App) StartGroupRun(ctx context.Context, branchID int64, u *User, in GroupRunIn) (*GroupRun, error) {
+	var id int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1 FOR UPDATE`, branchID))
+		if err != nil {
+			return err
+		}
+		br, err := loadBrand(ctx, tx, branchID, in.BrandID)
+		if err != nil {
+			return err
+		}
+		in.BrandID = br.ID
+		if err := groupMayUse(u, branchID, br.ID); err != nil {
+			return err
+		}
+		if in.Key != "" {
+			var rec struct {
+				ID int64 `json:"id"`
+			}
+			same := in
+			same.Key = ""
+			replayed, err := idemBegin(ctx, tx, fmt.Sprintf("group-run:%d", branchID), in.Key, hashJSON(same), &rec)
+			if err != nil {
+				return err
+			}
+			if replayed {
+				id = rec.ID
+				return nil
+			}
+		}
+		if in.Mode != "pickup" && !br.Delivery {
+			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the brand does not deliver")
+		}
+		if err := a.cleanRun(ctx, tx, b, &in, nil, time.Now()); err != nil {
+			return err
+		}
+		var open int
+		var same bool
+		if err := tx.QueryRow(ctx, `SELECT count(*)::int,
+				coalesce(bool_or(mode = $2 AND serve_at = $3 AND place_name = $4), false)
+			FROM group_runs WHERE branch_id=$1 AND status='open'`, branchID, in.Mode, in.ServeAt, in.PlaceName).Scan(&open, &same); err != nil {
+			return err
+		}
+		if open >= runOpenMax {
+			return ErrD(http.StatusConflict, "RUN_MANY", "a store has 10 group orders open at most", map[string]any{"limit": runOpenMax})
+		}
+		if same {
+			return Err(http.StatusConflict, "RUN_SAME", "there is a group order for that place and time already")
+		}
+		code, err := newRunCode(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var by *int64
+		if u != nil {
+			by = &u.ID
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO group_runs (branch_id, brand_id, code, mode, place_name, place_line, place_lat, place_lng,
+				place_shelf, serve_at, closes_at, fee, min_order, need_orders, need_amount, max_orders, note, on_page, wait_minutes, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+			branchID, in.BrandID, code, in.Mode, in.PlaceName, in.PlaceLine, in.PlaceLat, in.PlaceLng, in.PlaceShelf, in.ServeAt,
+			*in.ClosesAt, in.Fee, in.MinOrder, in.NeedOrders, in.NeedAmount, in.MaxOrders, in.Note, in.OnPage, in.WaitMinutes, by).Scan(&id); err != nil {
+			return err
+		}
+		if err := putRunItems(ctx, tx, id, in.Items); err != nil {
+			return err
+		}
+		if in.Key != "" {
+			return idemSave(ctx, tx, fmt.Sprintf("group-run:%d", branchID), in.Key, map[string]int64{"id": id})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.GroupRunOf(ctx, branchID, id)
+}
+
+func putRunItems(ctx context.Context, tx pgx.Tx, id int64, items []GroupRunItemIn) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM group_run_items WHERE run_id=$1`, id); err != nil {
+		return err
+	}
+	for i, it := range items {
+		if _, err := tx.Exec(ctx, `INSERT INTO group_run_items (run_id, item_id, cap, sort) VALUES ($1,$2,$3,$4)`,
+			id, it.ItemID, it.Cap, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// storeRun is a run of the store that this one of its staff may work on
+// (the brands they work on, groupMayUse), locked for the transaction.
+func storeRun(ctx context.Context, tx pgx.Tx, branchID, id int64, u *User) (*runRow, error) {
+	r, err := loadRun(ctx, tx, id, true)
+	if err != nil {
+		return nil, err
+	}
+	if r.branchID != branchID || groupMayUse(u, branchID, r.brandID) != nil {
+		return nil, errRunNotFound
+	}
+	return r, nil
+}
+
+// EditGroupRun changes a run (SJ12). Before anyone ordered anything may
+// change; after, only its note, more goods, more of them, more orders and a
+// later deadline: the place, the fee, the minimum, what it needs and the
+// way it is served stay (they are what people ordered on). The time it is
+// for moves only by PostponeGroupRun.
+func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in GroupRunIn) (*GroupRun, error) {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		r, err := storeRun(ctx, tx, branchID, id, u)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		if !r.open(now) {
+			return errRunClosed
+		}
+		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
+		if err != nil {
+			return err
+		}
+		in.BrandID = r.brandID
+		var ordered bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id=$1)`, id).Scan(&ordered); err != nil {
+			return err
+		}
+		if ordered {
+			if !in.ServeAt.UTC().Truncate(time.Minute).Equal(r.serveAt) {
+				return Err(http.StatusConflict, "RUN_LOCKED", "move the time with 推迟送达")
+			}
+		}
+		if err := a.cleanRun(ctx, tx, b, &in, r, now); err != nil {
+			return err
+		}
+		if ordered {
+			eqF := func(x, y *float64) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+			eqI := func(x, y *int) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+			eqA := func(x, y *int64) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+			if in.Mode != r.mode || in.PlaceName != r.placeName || in.PlaceLine != r.placeLine || !eqF(in.PlaceLat, r.lat) ||
+				!eqF(in.PlaceLng, r.lng) || in.PlaceShelf != r.shelf || in.Fee != r.fee || in.MinOrder != r.minOrder ||
+				!eqI(in.NeedOrders, r.needOrders) || !eqA(in.NeedAmount, r.needAmount) {
+				return errRunLocked
+			}
+			if in.ClosesAt.Before(r.closesAt) {
+				return Err(http.StatusConflict, "RUN_LOCKED", "close it now instead of moving its deadline sooner")
+			}
+			if in.MaxOrders != nil && (r.maxOrders == nil || *in.MaxOrders < *r.maxOrders) {
+				return Err(http.StatusConflict, "RUN_LOCKED", "it may take more orders, not fewer")
+			}
+			// goods may be added and given more, never taken out or given less
+			had := map[int64]*int{}
+			for _, it := range r.items {
+				had[it.itemID] = it.cap
+			}
+			if len(r.items) == 0 && len(in.Items) > 0 {
+				return Err(http.StatusConflict, "RUN_LOCKED", "it sold everything: it cannot sell only some now")
+			}
+			kept := 0
+			for _, it := range in.Items {
+				old, ok := had[it.ItemID]
+				if !ok {
+					continue
+				}
+				kept++
+				if old != nil && it.Cap != nil && *it.Cap < *old || old == nil && it.Cap != nil {
+					return Err(http.StatusConflict, "RUN_LOCKED", "goods may be given more, not less")
+				}
+			}
+			if kept < len(r.items) {
+				return Err(http.StatusConflict, "RUN_LOCKED", "goods people may have ordered stay")
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE group_runs SET mode=$2, place_name=$3, place_line=$4, place_lat=$5, place_lng=$6, place_shelf=$7,
+				serve_at=$8, closes_at=$9, fee=$10, min_order=$11, need_orders=$12, need_amount=$13, max_orders=$14, note=$15, on_page=$16,
+				wait_minutes=$17, updated_at=now() WHERE id=$1`,
+			id, in.Mode, in.PlaceName, in.PlaceLine, in.PlaceLat, in.PlaceLng, in.PlaceShelf, in.ServeAt, *in.ClosesAt, in.Fee,
+			in.MinOrder, in.NeedOrders, in.NeedAmount, in.MaxOrders, in.Note, in.OnPage, in.WaitMinutes); err != nil {
+			return err
+		}
+		return putRunItems(ctx, tx, id, in.Items)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.GroupRunOf(ctx, branchID, id)
+}
+
+// PostponeGroupRun moves the time a run is for later (SJ12, SJ38): its
+// orders are for the new time, no amount changes.
+func (a *App) PostponeGroupRun(ctx context.Context, branchID, id int64, u *User, serveAt time.Time) (*GroupRun, error) {
+	serveAt = serveAt.UTC().Truncate(time.Minute)
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		r, err := storeRun(ctx, tx, branchID, id, u)
+		if err != nil {
+			return err
+		}
+		if r.status != "open" && r.status != "closed" {
+			return errRunClosed
+		}
+		if !serveAt.After(r.serveAt) {
+			return Err(http.StatusUnprocessableEntity, "RUN_TIME", "the new time is later than the one it was for")
+		}
+		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
+		if err != nil {
+			return err
+		}
+		if err := b.checkRunTime(time.Now(), serveAt); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE group_runs SET serve_at=$2, updated_at=now() WHERE id=$1`, id, serveAt); err != nil {
+			return err
+		}
+		// what is not in the kitchen yet goes there as much later
+		_, err = tx.Exec(ctx, `UPDATE orders o SET scheduled_for=$2,
+				release_at = CASE WHEN o.release_notified THEN o.release_at ELSE $2::timestamptz - make_interval(mins => $3) END,
+				version = version + 1, updated_at = now()
+			WHERE o.group_run_id=$1 AND `+runLive, id, serveAt, b.PrepMinutes)
+		if err != nil {
+			return err
+		}
+		return notifyRun(ctx, tx, r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.GroupRunOf(ctx, branchID, id)
+}
+
+// CloseGroupRunNow ends taking orders now (SJ12): the orders are accepted,
+// or refused when it needs more (SJ23), as at its deadline.
+func (a *App) CloseGroupRunNow(ctx context.Context, branchID, id int64, u *User) (*GroupRun, error) {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		r, err := storeRun(ctx, tx, branchID, id, u)
+		if err != nil {
+			return err
+		}
+		if !r.open(time.Now()) {
+			return errRunClosed
+		}
+		_, err = tx.Exec(ctx, `UPDATE group_runs SET closes_at=now(), updated_at=now() WHERE id=$1`, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := a.closeRun(ctx, id); err != nil {
+		return nil, err
+	}
+	return a.GroupRunOf(ctx, branchID, id)
+}
+
+// CancelGroupRun calls a run off (SJ12, SJ37): each of its orders is refused,
+// or cancelled once accepted, as the store refuses an order, with the reason.
+// Once one of them left the store it cannot be called off.
+func (a *App) CancelGroupRun(ctx context.Context, branchID, id int64, u *User, reason string) (*GroupRun, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || utf8.RuneCountInString(reason) > runReasonMax {
+		return nil, ErrValidation("say why, in 200 characters at most")
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		r, err := storeRun(ctx, tx, branchID, id, u)
+		if err != nil {
+			return err
+		}
+		if r.status != "open" && r.status != "closed" {
+			return errRunClosed
+		}
+		var gone bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+`
+			AND o.fulfillment_status NOT IN ('none', 'awaiting_handoff', 'awaiting_pickup'))`, id).Scan(&gone); err != nil {
+			return err
+		}
+		if gone {
+			return Err(http.StatusConflict, "RUN_GONE", "some of its orders left the store")
+		}
+		_, err = tx.Exec(ctx, `UPDATE group_runs SET status='cancelled', end_reason=$2, ended_at=now(), updated_at=now() WHERE id=$1`,
+			id, reason)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := a.closeRun(ctx, id); err != nil {
+		return nil, err
+	}
+	return a.GroupRunOf(ctx, branchID, id)
+}
+
+// GroupRuns lists a store's runs of the brands u works on: those not
+// done, and those of the last 7 days, the latest time first.
+func (a *App) GroupRuns(ctx context.Context, branchID int64, u *User) ([]*GroupRun, error) {
+	rows, err := a.DB.Query(ctx, `SELECT id FROM group_runs WHERE branch_id=$1
+		AND (status IN ('open', 'closed') OR serve_at > now() - interval '7 days') ORDER BY serve_at DESC, id DESC LIMIT 100`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	out := []*GroupRun{}
+	for _, id := range ids {
+		r, err := a.GroupRunOf(ctx, branchID, id)
+		if err != nil {
+			return nil, err
+		}
+		if groupMayUse(u, branchID, r.BrandID) == nil {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// StoreGroupRun is one run as the staff who may work on it read it.
+func (a *App) StoreGroupRun(ctx context.Context, branchID, id int64, u *User) (*GroupRun, error) {
+	r, err := a.GroupRunOf(ctx, branchID, id)
+	if err != nil {
+		return nil, err
+	}
+	if groupMayUse(u, branchID, r.BrandID) != nil {
+		return nil, errRunNotFound
+	}
+	return r, nil
+}
+
+// GroupRunOf is one run of the store as it reads it.
+func (a *App) GroupRunOf(ctx context.Context, branchID, id int64) (*GroupRun, error) {
+	r, err := loadRun(ctx, a.DB, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if r.branchID != branchID {
+		return nil, errRunNotFound
+	}
+	v := &GroupRun{ID: r.id, Code: r.code, BrandID: r.brandID, Mode: r.mode, PlaceName: r.placeName, PlaceLine: r.placeLine,
+		PlaceLat: r.lat, PlaceLng: r.lng, PlaceShelf: r.shelf, ServeAt: r.serveAt, ClosesAt: r.closesAt, Fee: r.fee,
+		MinOrder: r.minOrder, NeedOrders: r.needOrders, NeedAmount: r.needAmount, MaxOrders: r.maxOrders, Note: r.note,
+		OnPage: r.onPage, WaitMinutes: r.wait, Status: r.status, EndReason: r.endReason, EndedAt: r.endedAt, CreatedAt: r.createdAt,
+		Items: []GroupRunItem{}}
+	if err := a.DB.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&v.Currency); err != nil {
+		return nil, err
+	}
+	if v.Orders, v.Goods, err = runCounts(ctx, a.DB, id); err != nil {
+		return nil, err
+	}
+	for _, it := range r.items {
+		gi := GroupRunItem{ItemID: it.itemID, Cap: it.cap}
+		if err := a.DB.QueryRow(ctx, `SELECT i.name,
+				(SELECT coalesce(sum(oi.qty), 0)::int FROM order_items oi JOIN orders o ON o.id = oi.order_id
+				 WHERE o.group_run_id=$2 AND oi.item_id = i.id AND NOT oi.is_gift AND `+liveLineSQL+`)
+			FROM menu_items i WHERE i.id=$1`, it.itemID, id).Scan(&gi.Name, &gi.Taken); err != nil {
+			return nil, err
+		}
+		v.Items = append(v.Items, gi)
+	}
+	return v, nil
+}
+
+// GroupRunOrder is one order of a run as the store reads it.
+type GroupRunOrder struct {
+	OrderID  int64  `json:"order_id"`
+	PublicNo string `json:"public_no"`
+	RunNo    int    `json:"run_no"`
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	Total    int64  `json:"total"`
+	Unit     string `json:"unit"`
+}
+
+// GroupRunOrders lists a run's orders by their number (SJ21): the store's
+// own, so with the names and where to find each one.
+func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) ([]GroupRunOrder, error) {
+	if _, err := a.StoreGroupRun(ctx, branchID, id, u); err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.run_no, o.customer_name, o.acceptance_status, o.total, o.address_unit
+		FROM orders o JOIN group_runs r ON r.id = o.group_run_id WHERE o.group_run_id=$1 AND r.branch_id=$2 ORDER BY o.run_no`, id, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (GroupRunOrder, error) {
+		var x GroupRunOrder
+		err := row.Scan(&x.OrderID, &x.PublicNo, &x.RunNo, &x.Name, &x.Status, &x.Total, &x.Unit)
+		return x, err
+	})
+	if out == nil {
+		out = []GroupRunOrder{}
+	}
+	return out, err
+}
+
+// notifyRun tells the store's pages that a run changed.
+func notifyRun(ctx context.Context, tx pgx.Tx, r *runRow) error {
+	return notify(ctx, tx, Event{BranchID: r.branchID})
+}

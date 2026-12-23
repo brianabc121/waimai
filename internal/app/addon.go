@@ -41,7 +41,8 @@ type OrderBatch struct {
 // AddonState says whether the order can still take dishes and why not.
 type AddonState struct {
 	Open bool `json:"open"`
-	// Why is the reason it is closed: handed_off, closed, dine_in.
+	// Why is the reason it is closed: handed_off, closed, dine_in,
+	// run_closed (the 商家拼单 it is of took its last order).
 	Why string `json:"why,omitempty"`
 	// Repack is true when the order is packed: adding means packing again.
 	Repack bool `json:"repack"`
@@ -80,6 +81,14 @@ func addonOpen(o *lockedOrder) (bool, string) {
 
 func addonState(ctx context.Context, q Querier, o *lockedOrder) (*AddonState, error) {
 	open, why := addonOpen(o)
+	// an order of a 商家拼单 takes more only before its deadline (SJ22, SJ24)
+	if open {
+		if run, runOpen, err := runOfOrder(ctx, q, o.ID); err != nil {
+			return nil, err
+		} else if run != 0 && !runOpen {
+			open, why = false, "run_closed"
+		}
+	}
 	st := &AddonState{Open: open, Why: why, Repack: o.Packing == "packed"}
 	var used int
 	if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('pending','accepted')),

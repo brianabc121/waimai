@@ -1,0 +1,159 @@
+package app
+
+// The 商家拼单 clock (docs/MERCHANT_GROUP_ORDER_DESIGN.md §8): at a run's
+// deadline, or when the store closes it now, its orders are accepted
+// together when it has what it needs, or each refused as the store refuses
+// an order when it does not (SJ23, SJ37). A run called off has each of its
+// orders refused, or cancelled once accepted.
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// runsPerTick: so many runs are closed in one tick at most
+const runsPerTick = 20
+
+// RunGroupRunClock closes the runs whose deadline came and finishes those
+// whose orders were not all answered yet (one the store's accept refused
+// is left to the order desk: it is answered by hand there).
+func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT r.id FROM group_runs r
+		WHERE (r.status = 'open' AND r.closes_at <= now())
+		   OR (r.status IN ('closed', 'failed', 'cancelled') AND r.ended_at > now() - interval '1 day' AND EXISTS (
+		        SELECT 1 FROM orders o WHERE o.group_run_id = r.id AND o.acceptance_status = 'pending' AND o.accept_deadline > now()
+		          AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.order_id = o.id AND l.action = 'group_run.stuck')))
+		ORDER BY r.closes_at LIMIT $1`, runsPerTick)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		m, err := a.closeRun(ctx, id)
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+// closeRun ends taking orders on a run whose deadline came (or that was
+// called off) and answers each of its orders, one transaction each. It
+// returns how many it answered.
+func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
+	var r *runRow
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// behind every order being placed on it (checkRun)
+		if err := runLock(ctx, tx, id); err != nil {
+			return err
+		}
+		var err error
+		if r, err = loadRun(ctx, tx, id, true); err != nil {
+			return err
+		}
+		if r.status != "open" {
+			return nil
+		}
+		if r.closesAt.After(time.Now()) {
+			return nil
+		}
+		n, goods, err := runCounts(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		met := (r.needOrders == nil || n >= *r.needOrders) && (r.needAmount == nil || goods >= *r.needAmount)
+		r.status, r.endReason = "closed", ""
+		if !met {
+			r.status = "failed"
+			if r.needOrders != nil {
+				r.endReason = fmt.Sprintf("没凑够 %d 单", *r.needOrders)
+			} else {
+				r.endReason = "没凑够成团金额"
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE group_runs SET status=$2, end_reason=$3, ended_at=now(), updated_at=now() WHERE id=$1`,
+			id, r.status, r.endReason); err != nil {
+			return err
+		}
+		// an order the clock cannot answer is the order desk's from now
+		if _, err := tx.Exec(ctx, `UPDATE orders SET accept_deadline = now() + make_interval(mins => b.accept_timeout_minutes)
+			FROM branches b WHERE b.id = orders.branch_id AND orders.group_run_id=$1 AND orders.acceptance_status='pending'`, id); err != nil {
+			return err
+		}
+		return notifyRun(ctx, tx, r)
+	})
+	if err != nil || r == nil {
+		return 0, err
+	}
+	var orders []int64
+	switch r.status {
+	case "closed":
+		orders, err = runOrders(ctx, a.DB, id, `o.acceptance_status = 'pending'`)
+	case "failed", "cancelled":
+		orders, err = runOrders(ctx, a.DB, id, runLive)
+	default:
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	sys := Actor{Type: "system"}
+	done := 0
+	for _, oid := range orders {
+		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			o, err := lockOrder(ctx, tx, oid)
+			if err != nil {
+				return err
+			}
+			switch {
+			case r.status == "closed" && o.Acceptance == "pending":
+				return a.acceptTx(ctx, tx, o, sys)
+			case o.Acceptance == "pending":
+				return a.closeOrder(ctx, tx, o, "rejected", runWhy(r), sys)
+			case o.Acceptance == "accepted":
+				switch o.Fulfillment {
+				case "none", "awaiting_handoff", "awaiting_pickup":
+					return a.closeOrder(ctx, tx, o, "cancelled", runWhy(r), sys)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			// left to the order desk, once (RunGroupRunClock)
+			why := err.Error()
+			if err := a.inTx(ctx, func(tx pgx.Tx) error {
+				return audit(ctx, tx, r.branchID, oid, sys, "group_run.stuck", map[string]any{"error": why})
+			}); err != nil {
+				return done, err
+			}
+			continue
+		}
+		done++
+	}
+	return done, nil
+}
+
+// runWhy is the reason an order of a run is refused with.
+func runWhy(r *runRow) string {
+	if r.status == "cancelled" {
+		return "拼单取消：" + r.endReason
+	}
+	return "拼单不成团：" + r.endReason
+}
+
+// runOrders lists a run's orders that match where, by their number.
+func runOrders(ctx context.Context, q Querier, id int64, where string) ([]int64, error) {
+	rows, err := q.Query(ctx, `SELECT o.id FROM orders o WHERE o.group_run_id=$1 AND `+where+` ORDER BY o.run_no`, id)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
