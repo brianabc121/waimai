@@ -123,6 +123,9 @@ func setGroupMsgStatus(ctx context.Context, q Querier, t *modTarget, status stri
 
 // setGroupStatus is what a decision on a group does: taking it down closes it.
 func setGroupStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
+	if t.Own {
+		return fmt.Errorf("an own group is closed and given back by setOwnGroupStatus")
+	}
 	switch status {
 	case "removed":
 		if err := dissolveGroup(ctx, q, t.PostID, 0, true, "平台处理举报"); err != nil {
@@ -257,6 +260,12 @@ type groupModOut struct {
 func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*groupModOut, error) {
 	out := &groupModOut{content: &ModContent{Media: []PostMedia{}, Cards: []CardView{}}}
 	c := out.content
+	// a group customers made, or a message in one: the message reported and
+	// nothing around it (docs/USER_GROUP_DESIGN.md ZQ26: what is around opens
+	// with a reason, on the group's page of the platform)
+	if own, err := a.ownModContent(ctx, kind, id, out); err != nil || own {
+		return out, err
+	}
 	var groupID, seq int64
 	var cards []byte
 	switch kind {
@@ -340,4 +349,60 @@ func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*grou
 	}
 	c.Around = around
 	return out, nil
+}
+
+// ownModContent fills in out for an own group's message or the group
+// itself, and says whether it was one: its writer, or its owner, is the
+// customer the case is about.
+func (a *App) ownModContent(ctx context.Context, kind string, id int64, out *groupModOut) (bool, error) {
+	c := out.content
+	c.Own = true
+	switch kind {
+	case "gmsg":
+		var image, msgKind string
+		var cards, sealed []byte
+		err := a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.image, m.cards, m.created_at, coalesce(m.customer_id, 0), g.id, g.name, m.kind, m.sealed, m.seq
+			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'own' WHERE m.id=$1`, id).
+			Scan(&c.Status, &c.Body, &c.Lang, &image, &cards, &c.At, &out.customerID, &c.GroupID, &c.GroupName, &msgKind, &sealed, &c.Seq)
+		if isNoRows(err) {
+			c.Own = false
+			return false, nil
+		}
+		if err != nil {
+			return true, err
+		}
+		c.Body = a.words(ctx, "chat_group_messages", id, c.Body, sealed)
+		if msgKind == "sticker" {
+			_, meaning := a.stickerStored(ctx, c.Body)
+			c.Body = "[表情] " + meaning
+		}
+		if image != "" {
+			c.Media = append(c.Media, PostMedia{T: "image", URL: groupImagePath + image})
+		}
+		var refs []CardRef
+		_ = json.Unmarshal(cards, &refs)
+		if len(refs) > 0 {
+			views, err := a.cardViewsAll(ctx, CardViewer{Kind: "platform"}, refs, "zh")
+			if err != nil {
+				return true, err
+			}
+			c.Cards = views
+		}
+	case "group":
+		var status string
+		err := a.DB.QueryRow(ctx, `SELECT g.status, concat_ws(E'\n', g.intro, nullif(g.notice, '')), g.created_at, coalesce(g.owner_id, 0), g.id, g.name
+			FROM chat_groups g WHERE g.id=$1 AND g.kind = 'own'`, id).Scan(&status, &c.Body, &c.At, &out.customerID, &c.GroupID, &c.GroupName)
+		if isNoRows(err) {
+			c.Own = false
+			return false, nil
+		}
+		if err != nil {
+			return true, err
+		}
+		c.Status = map[string]string{"active": "published", "dissolved": "removed"}[status]
+	default:
+		c.Own = false
+		return false, nil
+	}
+	return true, nil
 }

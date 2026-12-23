@@ -10,8 +10,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
-import { joinOwnGroup, OWN_NOTE_MAX, ownError, ownJoinInfo, type OwnJoinInfo } from '../../ownGroups'
+import { joinOwnGroup, OWN_NOTE_MAX, ownError, ownJoinInfo, reportOwnByLink, type OwnJoinInfo } from '../../ownGroups'
 import GroupAva from './GroupAva.vue'
+import GroupReport from './GroupReport.vue'
 import './own.css'
 
 const props = defineProps<{ code: string }>()
@@ -57,6 +58,7 @@ const blocked = computed(() => {
     case 'full': return t('ug.e.GROUP_FULL')
     case 'closed': return t('ug.e.GROUPS_CLOSED')
     case 'paused': return t('ug.e.GROUP_PAUSED')
+    case 'nojoin': return t('ug.e.GROUP_NO_JOIN')
     case 'banned': return t('ug.e.GROUP_BANNED')
     case 'wait': return t('ug.e.JOIN_WAIT', { n: i.wait_days ?? 1 })
   }
@@ -81,6 +83,13 @@ async function join() {
   } finally { busy.value = false }
 }
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/') }
+// "举报这个群" from its link's page, by one not in it (ZQ22): signed in first
+const reporting = ref(false), reported = ref(false)
+async function report() {
+  if (!info.value?.signed_in) { await router.push(loginRoute(route.fullPath)); return }
+  reporting.value = true
+}
+const sendReport = (reason: string, text: string) => reportOwnByLink(props.code, reason, text)
 </script>
 
 <template>
@@ -100,6 +109,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         </dl>
         <!-- a customers' group, said before coming in; in red while it is a day old (ZQ7) -->
         <p class="ugj-warn" :class="{ red: g.fresh }" data-testid="ugj-warn">{{ g.fresh ? t('ug.join_warn_fresh') + ' ' : '' }}{{ t('ug.join_warn') }}</p>
+        <!-- someone reported it this week (ZQ7) -->
+        <p v-if="g.reported" class="ugj-warn red" data-testid="ugj-reported">{{ t('ug.join_reported') }}</p>
       </template>
       <div v-if="error" class="banner bad" data-testid="ugj-error">{{ error }}</div>
       <div v-if="blocked" class="banner warn" data-testid="ugj-blocked">{{ blocked }}</div>
@@ -115,7 +126,10 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <p class="small muted">{{ t('ug.join_note') }}</p>
       </template>
       <router-link v-if="blocked" to="/" class="btn block">{{ t('ug.go_home') }}</router-link>
+      <div v-if="reported" class="banner ok" data-testid="ugj-report-done">{{ t('grp.report_done') }}</div>
+      <button v-else-if="g && info.state !== 'member'" type="button" class="btn link small bad" :title="info.signed_in ? undefined : t('ug.report_login')" data-testid="ugj-report" @click="report">{{ t('grp.report_group_title') }}</button>
     </div>
+    <GroupReport v-if="reporting" :title="t('grp.report_group_title')" :send="sendReport" @close="reporting = false" @done="reporting = false; reported = true" />
     <div v-else-if="error" class="banner bad" style="margin:16px">{{ error }}</div>
   </div>
 </template>

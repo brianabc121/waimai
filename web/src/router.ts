@@ -338,6 +338,8 @@ export const router = createRouter({
         { path: 'community', component: () => import('./views/admin/community/CommunityQueue.vue'), meta: { title: 'cy.queue' } },
         { path: 'community/people', component: () => import('./views/admin/community/CommunityPeople.vue'), meta: { title: 'cy.people' } },
         { path: 'community/groups', component: () => import('./views/admin/community/CommunityGroups.vue'), meta: { title: 'ad.grp.nav' } },
+        // the groups customers made (docs/USER_GROUP_DESIGN.md §10)
+        { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },

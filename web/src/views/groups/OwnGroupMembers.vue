@@ -11,7 +11,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { forever, whenShort } from '../../groups'
 import { t } from '../../i18n'
 import {
-  dayOf, muteName, muteOwnMember, offerOwnGroup, OWN_MUTE, ownBans, ownError, ownMembers, removeOwnMember, revokeOwnLink, roleName, setOwnRole, unbanOwnMember,
+  dayOf, muteName, muteOwnMember, offerOwnGroup, OWN_MUTE, ownBans, ownError, ownMembers, removeOwnMember, reopenOwnLink, revokeOwnLink, roleName, setOwnRole, unbanOwnMember,
   type OwnBan, type OwnMember, type OwnMembers,
 } from '../../ownGroups'
 import MePage from '../me/MePage.vue'
@@ -60,6 +60,7 @@ async function act(what: () => Promise<unknown>, done: string) {
 const role = (m: OwnMember) => act(() => setOwnRole(gid.value, m.handle, m.role === 'admin' ? 'member' : 'admin'), t('saved'))
 const mute = (m: OwnMember, minutes: number) => act(() => muteOwnMember(gid.value, m.handle, minutes), t(minutes ? 'ug.mute_done' : 'ug.unmute_done'))
 const revoke = (m: OwnMember) => act(() => revokeOwnLink(gid.value, m.handle), t('ug.revoke_done'))
+const reopen = (m: OwnMember) => act(() => reopenOwnLink(gid.value, m.handle), t('ug.link_reopen_done'))
 function remove(m: OwnMember, ban: boolean) {
   if (!window.confirm(t(ban ? 'ug.ban_confirm' : 'ug.remove_confirm', { name: m.name }))) return
   void act(() => removeOwnMember(gid.value, m.handle, ban), t(ban ? 'ug.ban_done' : 'ug.remove_done'))
@@ -87,7 +88,7 @@ function tap(m: OwnMember) {
         <div v-for="m in shown" :key="m.handle" class="ugm-row" :class="{ can: manageable(m) || (transfer && !m.me) }" data-testid="ugm-row" :data-handle="m.handle" :data-role="m.role" :data-muted="muted(m) || null" @click="tap(m)">
           <span class="ug-face">{{ [...m.name][0] }}</span>
           <span class="ugs-two"><b>{{ m.name }}<i v-if="m.role !== 'member'" class="ug-role" :class="m.role">{{ roleName(m.role) }}</i><i v-if="m.me" class="ug-tag">{{ t('ix.me') }}</i>
-            <i v-if="m.new" class="ug-tag new" data-testid="ugm-new">{{ t('ug.newbie') }}</i><i v-if="muted(m)" class="ug-tag bad" data-testid="ugm-muted">{{ mutedLine(m) }}</i></b>
+            <i v-if="m.new" class="ug-tag new" data-testid="ugm-new">{{ t('ug.newbie') }}</i><i v-if="muted(m)" class="ug-tag bad" data-testid="ugm-muted">{{ mutedLine(m) }}</i><i v-if="m.link_stopped" class="ug-tag bad" data-testid="ugm-link-stopped">{{ t('ug.link_stopped_tag') }}</i></b>
             <small>{{ m.role === 'owner' ? t('ug.made_on', { d: dayOf(m.joined_at) }) : m.invited_by ? t('ug.invited_by', { name: m.invited_by, d: dayOf(m.joined_at) }) : t('ug.joined_on', { d: dayOf(m.joined_at) }) }}</small></span>
           <button v-if="manageable(m) && !transfer" type="button" class="v ugm-more" :aria-label="t('ug.manage_member')" data-testid="ugm-more" @click.stop="open(m)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button>
@@ -113,7 +114,8 @@ function tap(m: OwnMember) {
           <button v-if="owner" type="button" :disabled="busy" data-testid="ugm-role" @click="role(sheet!)">{{ t(sheet.role === 'admin' ? 'ug.admin_off' : 'ug.admin_on') }}</button>
           <button v-if="muted(sheet)" type="button" :disabled="busy" data-testid="ugm-unmute" @click="mute(sheet!, 0)">{{ t('ug.unmute') }}</button>
           <button v-else type="button" data-testid="ugm-mute" @click="muting = true">{{ t('ug.mute') }}…</button>
-          <button type="button" :disabled="busy" data-testid="ugm-revoke" @click="revoke(sheet!)">{{ t('ug.revoke') }}</button>
+          <button v-if="sheet.link_stopped" type="button" :disabled="busy" data-testid="ugm-reopen" @click="reopen(sheet!)">{{ t('ug.link_reopen') }}</button>
+          <button v-else type="button" :disabled="busy" data-testid="ugm-revoke" @click="revoke(sheet!)">{{ t('ug.revoke') }}</button>
           <button type="button" :disabled="busy" data-testid="ugm-remove" @click="remove(sheet!, false)">{{ t('ug.remove') }}<small>{{ t('ug.remove_h') }}</small></button>
           <button type="button" class="bad" :disabled="busy" data-testid="ugm-ban-btn" @click="remove(sheet!, true)">{{ t('ug.ban') }}<small>{{ t('ug.ban_h') }}</small></button>
           <button v-if="owner" type="button" :disabled="busy" data-testid="ugm-offer" @click="offer(sheet!)">{{ t('ug.transfer_to') }}</button>

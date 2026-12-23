@@ -65,11 +65,29 @@ type OwnRules struct {
 	HideFrom int `json:"hide_from"`
 	// NotifyAllMax: a smaller group pushes every message unless a member says otherwise
 	NotifyAllMax int `json:"notify_all_max"`
+	// the brakes (ZQ17): LinkNewHour new accounts by one link in an hour stop
+	// the link; one who came into JoinsHour groups in an hour asks at the next
+	LinkNewHour int `json:"link_new_hour"`
+	JoinsHour   int `json:"joins_hour"`
+	// FloodGroups (ZQ20): the same words or picture sent to this many groups
+	// in an hour are stopped at this one
+	FloodGroups int `json:"flood_groups"`
+	// FoldReports people reporting a message fold it (ZQ23); StopReports
+	// reporting a group in a week, or more than StopPct of its members if
+	// that is fewer, stop it taking people in (ZQ24)
+	FoldReports int `json:"fold_reports"`
+	StopReports int `json:"stop_reports"`
+	StopPct     int `json:"stop_pct"`
+	// BlockAfter groups of one owner closed by the platform keep them from
+	// making another for BlockDays; one more, for good (ZQ25)
+	BlockAfter int `json:"block_after"`
+	BlockDays  int `json:"block_days"`
 }
 
 func defaultOwnRules() OwnRules {
 	return OwnRules{MaxMembers: 200, NewbieDays: 7, NewbieGroups: 1, NewbieMembers: 20, MaxOwned: 10, MaxIn: 50, JoinsPerDay: 10,
-		Admins: 5, AtAllDay: 3, PerMinute: 10, ImagesHour: 20, RequestHours: 48, RejectDays: 7, HideFrom: 50, NotifyAllMax: 50}
+		Admins: 5, AtAllDay: 3, PerMinute: 10, ImagesHour: 20, RequestHours: 48, RejectDays: 7, HideFrom: 50, NotifyAllMax: 50,
+		LinkNewHour: 10, JoinsHour: 5, FloodGroups: 3, FoldReports: 3, StopReports: 5, StopPct: 10, BlockAfter: 2, BlockDays: 30}
 }
 
 func (r OwnRules) check() error {
@@ -78,7 +96,9 @@ func (r OwnRules) check() error {
 	case !in(r.MaxMembers, 3, 500), !in(r.NewbieDays, 0, 90), !in(r.NewbieGroups, 0, 50), !in(r.NewbieMembers, 3, 500),
 		!in(r.MaxOwned, 1, 100), !in(r.MaxIn, 1, 500), !in(r.JoinsPerDay, 1, 100), !in(r.Admins, 0, 20), !in(r.AtAllDay, 0, 50),
 		!in(r.PerMinute, 1, 120), !in(r.ImagesHour, 0, 200), !in(r.RequestHours, 1, 720), !in(r.RejectDays, 0, 90),
-		!in(r.HideFrom, 2, 500), !in(r.NotifyAllMax, 0, 500):
+		!in(r.HideFrom, 2, 500), !in(r.NotifyAllMax, 0, 500),
+		!in(r.LinkNewHour, 2, 500), !in(r.JoinsHour, 1, 100), !in(r.FloodGroups, 2, 50), !in(r.FoldReports, 1, 50),
+		!in(r.StopReports, 2, 100), !in(r.StopPct, 1, 100), !in(r.BlockAfter, 1, 20), !in(r.BlockDays, 1, 365):
 		return ErrValidation("a number of the own groups' rules is out of range")
 	}
 	return nil
@@ -211,14 +231,14 @@ func phoneCountry(phone string) string {
 const ownGroupCols = `g.id, g.name, g.intro, g.notice, g.notice_at, g.speak, g.slow_secs, g.muted_until, g.status, g.dissolved_at, g.dissolved_note,
 	g.platform_staff_only, g.members, g.last_seq, g.last_at, g.last_kind, g.last_text, g.last_sealed, g.created_at,
 	coalesce(g.owner_id, 0), g.country_code, g.avatar, g.join_approval, g.members_hidden, g.new_see_days, g.invite_by_members,
-	g.link_days, g.link_max, coalesce(g.transfer_to, 0), g.transfer_at`
+	g.link_days, g.link_max, coalesce(g.transfer_to, 0), g.transfer_at, g.joins_paused_at, g.joins_paused_how`
 
 // ownGroupDest is where a row of ownGroupCols goes.
 func ownGroupDest(g *chatGroup) []any {
 	return []any{&g.ID, &g.Name, &g.Intro, &g.Notice, &g.NoticeAt, &g.Speak, &g.SlowSecs, &g.MutedUntil, &g.Status, &g.DissolvedAt, &g.DissolvedNote,
 		&g.PlatformStaffOnly, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.CreatedAt,
 		&g.OwnerID, &g.Country, &g.Avatar, &g.JoinApproval, &g.MembersHidden, &g.NewSeeDays, &g.InviteByMembers,
-		&g.LinkDays, &g.LinkMax, &g.TransferTo, &g.TransferAt}
+		&g.LinkDays, &g.LinkMax, &g.TransferTo, &g.TransferAt, &g.JoinsPausedAt, &g.JoinsPausedHow}
 }
 
 func ownGroupTidy(g *chatGroup) {
@@ -299,7 +319,9 @@ var (
 	errOwnBanned      = Err(http.StatusForbidden, "GROUP_BANNED", "you cannot join this group")
 	errOwnPaused      = Err(http.StatusConflict, "GROUP_PAUSED", "the platform paused this group")
 	// reporting an own group and what is said in it comes with the platform's pages of own groups
-	errOwnNoReports = Err(http.StatusConflict, "OWN_REPORT_LATER", "reports of these groups are not open yet")
+	errJoinsPaused = Err(http.StatusConflict, "GROUP_NO_JOIN", "this group takes nobody in for now")
+	errLinkStopped = Err(http.StatusConflict, "LINK_STOPPED", "too many new accounts came by your link; the owner or an admin can open it again")
+	errOwnFlood    = Err(http.StatusTooManyRequests, "GROUP_FLOOD", "you sent the same to other groups just now")
 	// ownReservedNames are in no group's name or member's name in a group
 	// (ZQ6): they would pass for the platform's or a store's people.
 	ownReservedNames = []string{"官方", "客服", "平台", "河马", "河馬", "管理员", "管理員", "official", "support"}
@@ -376,7 +398,7 @@ type OwnGroupIn struct {
 
 // OwnQuota is what the "new group" page shows before anything is typed.
 type OwnQuota struct {
-	// Why it cannot be made now: "", gate, muted, off, closed, limit
+	// Why it cannot be made now: "", gate, muted, off, closed, blocked, limit
 	Why   string   `json:"why,omitempty"`
 	Gate  []string `json:"gate,omitempty"`
 	Owned int      `json:"owned"`
@@ -386,6 +408,8 @@ type OwnQuota struct {
 	MaxMembers int  `json:"max_members"`
 	// NeedNotes: the owner's notes were not read yet
 	NeedNotes bool `json:"need_notes"`
+	// BlockedUntil: why is "blocked" until then; without it, for good (ZQ25)
+	BlockedUntil *time.Time `json:"blocked_until,omitempty"`
 }
 
 // ownQuota answers what the customer may make; the transaction of a
@@ -421,6 +445,10 @@ func (a *App) ownQuota(ctx context.Context, q Querier, customerID int64, country
 		return nil, nil, "", err
 	}
 	out.NeedNotes = !notes
+	blocked, until, err := ownBlock(ctx, q, rules, customerID)
+	if err != nil {
+		return nil, nil, "", err
+	}
 	out.Newbie = ownNewbie(rules, w.joined, w.hasOrder)
 	out.Max, out.MaxMembers = rules.MaxOwned, rules.MaxMembers
 	if out.Newbie {
@@ -435,6 +463,8 @@ func (a *App) ownQuota(ctx context.Context, q Querier, customerID int64, country
 		out.Why = "muted"
 	case mode != "open":
 		out.Why = "closed"
+	case blocked:
+		out.Why, out.BlockedUntil = "blocked", until
 	case out.Owned >= out.Max:
 		out.Why = "limit"
 	}
@@ -482,6 +512,8 @@ func (a *App) CreateOwnGroup(ctx context.Context, customerID int64, in OwnGroupI
 			return errMuted(*w.muted)
 		case "closed":
 			return errGroupsOff
+		case "blocked":
+			return errOwnBlocked(q.BlockedUntil)
 		case "limit":
 			return errOwnLimit("owned", q.Max, q.Newbie)
 		}
@@ -927,6 +959,10 @@ type OwnGroupInfo struct {
 	MutedAll *time.Time `json:"muted_all,omitempty"`
 	// Transfer: the owner offered the group, as the owner and the one offered see it
 	Transfer *OwnTransfer `json:"transfer,omitempty"`
+	// NoJoin: the group takes nobody in for now (ZQ24): reports, platform.
+	// LinkStopped: the brake stopped the member's own link (ZQ17)
+	NoJoin      string `json:"no_join,omitempty"`
+	LinkStopped bool   `json:"link_stopped,omitempty"`
 }
 
 // OwnTransfer is the owner's offer of the group to a member.
@@ -1028,7 +1064,7 @@ func (a *App) ownGroupOf(ctx context.Context, g *chatGroup, customerID, after, b
 	if out.Own, err = a.ownInfo(ctx, rules, g, m, customerID); err != nil {
 		return nil, err
 	}
-	sees := customerSees(g.NewSeeDays)
+	sees := ownSees(g.NewSeeDays)
 	var ms []*GroupMsg
 	switch {
 	case after > 0:
@@ -1037,6 +1073,9 @@ func (a *App) ownGroupOf(ctx context.Context, g *chatGroup, customerID, after, b
 			return nil, err
 		}
 		if out.Gone, err = goneSince(ctx, a.DB, g.ID, after, customerID); err != nil {
+			return nil, err
+		}
+		if out.Folded, err = foldedSince(ctx, a.DB, g.ID, after, customerID); err != nil {
 			return nil, err
 		}
 	default:
@@ -1098,6 +1137,15 @@ func (a *App) ownInfo(ctx context.Context, rules OwnRules, g *chatGroup, m *grou
 		NotifyMode: m.NotifyMode, NotifyDefault: ownNotifyMode(rules, g, ""), Nick: m.Nick, MaxAdmins: rules.Admins}
 	if g.allMuted() {
 		o.MutedAll = g.MutedUntil
+	}
+	// what stops inviting: the group takes nobody in, or the brake stopped this member's link
+	if g.active() && g.JoinsPausedAt != nil {
+		o.NoJoin = g.JoinsPausedHow
+	}
+	if o.CanInvite {
+		if o.LinkStopped, err = ownLinkStopped(ctx, a.DB, g.ID, customerID); err != nil {
+			return nil, err
+		}
 	}
 	people := []int64{g.OwnerID}
 	if g.TransferTo != 0 {

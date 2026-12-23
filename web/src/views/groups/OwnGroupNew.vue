@@ -8,7 +8,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '../../api'
 import { t } from '../../i18n'
-import { createOwnGroup, OWN_INTRO_MAX, OWN_NAME_MAX, ownError, ownQuota, type OwnQuota } from '../../ownGroups'
+import { blockedLine, createOwnGroup, OWN_INTRO_MAX, OWN_NAME_MAX, ownError, ownQuota, type OwnQuota } from '../../ownGroups'
 import { communityError, joinCommunity, myCommunity } from '../../posts'
 import MePage from '../me/MePage.vue'
 import './own.css'
@@ -29,6 +29,7 @@ function whyNot(q: OwnQuota): string {
     case 'off': return t('ug.new_off')
     case 'closed': return t('ug.e.GROUPS_CLOSED')
     case 'limit': return t(q.newbie ? 'ug.e.limit_new' : 'ug.e.limit', { n: q.max })
+    case 'blocked': return blockedLine(q.blocked_until)
   }
   return ''
 }
@@ -74,6 +75,7 @@ async function make(notesOK = false, anyway = false) {
   <MePage class="ug-page" :title="t('ug.new_title')" back="/messages" active="messages" layout="narrow">
     <div v-if="quota" class="ugp" data-testid="ug-new" :data-why="quota.why || null">
       <div v-if="whyNot(quota)" class="banner warn" data-testid="ug-new-why">{{ whyNot(quota) }}</div>
+      <router-link v-if="quota.why === 'blocked'" to="/me/community" class="btn block" data-testid="ug-new-appeal">{{ t('me.community') }}</router-link>
       <template v-else>
         <form class="card ug-form ugp-card" @submit.prevent="make()">
           <label class="field"><span>{{ t('ug.name') }} <small class="muted">{{ [...name].length }}/{{ OWN_NAME_MAX }}</small></span>

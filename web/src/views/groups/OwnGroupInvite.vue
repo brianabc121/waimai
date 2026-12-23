@@ -73,6 +73,7 @@ async function reset() {
   <MePage class="ug-page" :title="t('ug.invite')" :back="`/groups/${id}`" active="messages" layout="narrow">
     <div v-if="route.query.new" class="banner ok" data-testid="ug-inv-new">{{ t('ug.inv_new') }}</div>
     <div v-if="error" class="banner bad" data-testid="ug-inv-error">{{ error }}</div>
+    <div v-if="own?.no_join" class="banner warn" data-testid="ug-inv-nojoin" :data-how="own.no_join">{{ t('ug.nojoin_' + own.no_join) }}</div>
     <template v-if="view && link">
       <div class="card ugi-card" data-testid="ug-invite" :data-code="link.code" :data-link="url">
         <GroupAva :name="view.group.name" :avatar="view.group.avatar" :faces="view.group.faces" :size="64" />

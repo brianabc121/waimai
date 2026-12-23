@@ -319,6 +319,13 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			m.AtAll = false
 			continue
 		}
+		// reported by enough of an own group: the others read that it waits
+		// for the platform, in its place (USER_GROUP_DESIGN ZQ23)
+		if m.Status == "folded" && g.own() && !m.Mine && !r.staffSide() {
+			m.Kind, m.Body, m.Image, m.Cards, m.Reply, m.Mentions, m.Reacts = "deleted", "", "", nil, nil, nil, nil
+			m.DeletedBy, m.AtAll, m.Sticker = "reported", false, nil
+			continue
+		}
 		if l := sys[m.ID]; l != nil {
 			m.Sys, m.Body, m.Reacts = &GroupSys{Type: l.Type, Text: l.Text}, "", nil
 			if l.By != 0 {
@@ -530,8 +537,10 @@ type GroupView struct {
 	Me       GroupMe    `json:"me"`
 	Messages []GroupMsg `json:"messages"`
 	// More: older messages can still be read; Gone: messages taken away lately
-	More        bool       `json:"more"`
-	Gone        []int64    `json:"gone"`
+	More bool    `json:"more"`
+	Gone []int64 `json:"gone"`
+	// Folded: of an own group, those of Gone that wait for the platform (ZQ23)
+	Folded      []int64    `json:"folded,omitempty"`
 	Hidden      []GroupWho `json:"hidden"`
 	HistoryDays int        `json:"history_days"`
 	Slug        string     `json:"slug"`
@@ -564,6 +573,7 @@ type GroupView struct {
 type GroupNews struct {
 	Messages []GroupMsg `json:"messages"`
 	Gone     []int64    `json:"gone"`
+	Folded   []int64    `json:"folded,omitempty"`
 	State    string     `json:"state"`
 	Changed  []GroupMsg `json:"changed,omitempty"`
 	Now      int64      `json:"now"`
@@ -633,13 +643,22 @@ func (a *App) GroupNews(ctx context.Context, customerID, groupID, after int64, l
 	if err != nil {
 		return nil, err
 	}
-	ms, err := a.queryGroupMsgs(ctx, a.DB, customerSees(days)+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax),
+	sees := customerSees(days)
+	if g.own() {
+		sees = ownSees(days)
+	}
+	ms, err := a.queryGroupMsgs(ctx, a.DB, sees+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax),
 		groupID, customerID, after)
 	if err != nil {
 		return nil, err
 	}
 	if out.Gone, err = goneSince(ctx, a.DB, groupID, after, customerID); err != nil {
 		return nil, err
+	}
+	if g.own() {
+		if out.Folded, err = foldedSince(ctx, a.DB, groupID, after, customerID); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.dressGroupMsgs(ctx, g, groupReader{CustomerID: customerID, Lang: lang}, ms); err != nil {
 		return nil, err
@@ -682,6 +701,23 @@ func customerSees(days int) string {
 	return fmt.Sprintf(`m.group_id = $1 AND m.created_at >= (SELECT joined_at FROM chat_group_members WHERE group_id=$1 AND customer_id=$2) - interval '%d days'
 		AND (m.status IN ('published', 'removed', 'deleted') OR m.customer_id = $2)
 		AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = $1 AND h.customer_id = $2 AND h.hidden_id = m.customer_id)`, days)
+}
+
+// ownSees is customerSees for a group customers made: what was reported by
+// enough people stays in its place, as a line that says so (ZQ23).
+func ownSees(days int) string {
+	return strings.Replace(customerSees(days), `('published', 'removed', 'deleted')`, `('published', 'removed', 'deleted', 'folded')`, 1)
+}
+
+// foldedSince lists the messages of others up to a seq that were folded in
+// the last two hours: an own group's page puts the line in their place.
+func foldedSince(ctx context.Context, q Querier, groupID, after, customerID int64) ([]int64, error) {
+	rows, err := q.Query(ctx, `SELECT seq FROM chat_group_messages WHERE group_id=$1 AND seq <= $2
+		AND gone_at > now() - interval '2 hours' AND status = 'folded' AND customer_id IS DISTINCT FROM $3`, groupID, after, customerID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
 // GroupOf is a customer's page of a group: after gives the messages after a
@@ -1811,11 +1847,6 @@ func (a *App) ReportInGroup(ctx context.Context, customerID, groupID int64, in G
 	}
 	if m == nil {
 		return errNotMember
-	}
-	if own, err := isOwnGroup(ctx, a.DB, groupID); err != nil {
-		return err
-	} else if own {
-		return errOwnNoReports
 	}
 	if in.Seq == 0 {
 		return a.Report(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "group", ID: groupID, Reason: in.Reason, Note: in.Note})

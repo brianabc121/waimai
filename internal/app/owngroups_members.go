@@ -27,6 +27,8 @@ type OwnMember struct {
 	MutedUntil *time.Time `json:"muted_until,omitempty"`
 	InvitedBy  string     `json:"invited_by,omitempty"`
 	New        bool       `json:"new,omitempty"`
+	// LinkStopped: the brake stopped their link (ZQ17) and nobody opened it again
+	LinkStopped bool `json:"link_stopped,omitempty"`
 }
 
 // OwnMembers is the list of a group's members (ZQ14).
@@ -60,7 +62,8 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 	out := &OwnMembers{Members: []OwnMember{}, Total: g.Members, Hidden: g.MembersHidden && !me.admin(), Role: me.Role}
 	rows, err := a.DB.Query(ctx, `SELECT m.customer_id, m.role, m.nick, m.joined_at, m.muted_until, coalesce(m.invited_by, 0),
 			c.created_at > now() - make_interval(days => $3) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id
-				AND o.fulfillment_status IN ('delivered', 'picked_up'))
+				AND o.fulfillment_status IN ('delivered', 'picked_up')),
+			EXISTS (SELECT 1 FROM group_links l WHERE l.group_id = m.group_id AND l.customer_id = m.customer_id AND l.revoked_how = 'auto' AND l.reopened_at IS NULL)
 		FROM chat_group_members m JOIN customers c ON c.id = m.customer_id
 		WHERE m.group_id=$1 AND m.left_at IS NULL AND ($2 OR m.role <> 'member')
 		ORDER BY (m.role = 'owner') DESC, (m.role = 'admin') DESC, m.joined_at, m.customer_id LIMIT 600`, groupID, !out.Hidden, rules.NewbieDays)
@@ -74,7 +77,7 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
-		return x, r.Scan(&x.id, &x.Role, &x.nick, &x.JoinedAt, &x.MutedUntil, &x.inviter, &x.New)
+		return x, r.Scan(&x.id, &x.Role, &x.nick, &x.JoinedAt, &x.MutedUntil, &x.inviter, &x.New, &x.LinkStopped)
 	})
 	if err != nil {
 		return nil, err
@@ -101,7 +104,7 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 			x.MutedUntil = nil
 		}
 		if !me.admin() {
-			x.MutedUntil, x.New = nil, false
+			x.MutedUntil, x.New, x.LinkStopped = nil, false, false
 		} else if x.inviter != 0 {
 			x.InvitedBy = faces[x.inviter].Name
 			if n := nicks[x.inviter]; n != "" {
@@ -416,6 +419,11 @@ func (a *App) DeleteOwnMsg(ctx context.Context, customerID, groupID, seq int64) 
 // ownLeave takes a member out of an own group: how is self, removed or
 // banned, by the owner or admin who did it. Their link dies with it.
 func ownLeave(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID int64, how string, by int64) error {
+	return ownLeaveAs(ctx, tx, g, customerID, how, by, false)
+}
+
+// ownLeaveAs is ownLeave, in the platform's name when it took them out (ZQ27).
+func ownLeaveAs(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID int64, how string, by int64, platform bool) error {
 	tag, err := tx.Exec(ctx, `UPDATE chat_group_members SET left_at=now(), left_how=$3, notify=false, role='member'
 		WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL`, g.ID, customerID, how)
 	if err != nil {
@@ -435,7 +443,7 @@ func ownLeave(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID int64, ho
 		return err
 	}
 	action := map[string]string{"self": "leave", "removed": "remove", "banned": "ban"}[how]
-	return groupLog(ctx, tx, groupLogIn{GroupID: g.ID, CustomerID: customerID, Action: action, ByCustomer: by})
+	return groupLog(ctx, tx, groupLogIn{GroupID: g.ID, CustomerID: customerID, Action: action, ByCustomer: by, Platform: platform})
 }
 
 // leaveOwnGroup is a member leaving: nobody in the group is told. Its owner
@@ -463,9 +471,25 @@ func (a *App) leaveOwnGroup(ctx context.Context, tx pgx.Tx, g *chatGroup, custom
 // ownDissolve closes an own group: everyone is out, its links are dead, and
 // those who were in it can read it for a while (§7.6).
 func ownDissolve(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, platform bool, note string) error {
+	how := "owner"
+	if platform {
+		how = "platform"
+	}
+	return ownClose(ctx, tx, g, by, how, note)
+}
+
+// ownDissolveAs closes a group in nobody's name: how is auto (left empty,
+// its country closed).
+func ownDissolveAs(ctx context.Context, tx pgx.Tx, g *chatGroup, how, note string) error {
+	return ownClose(ctx, tx, g, 0, how, note)
+}
+
+// ownClose: how is owner, platform (counted against its owner, ZQ25) or auto.
+func ownClose(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, how, note string) error {
 	if !g.active() {
 		return nil
 	}
+	platform := how != "owner"
 	rows, err := tx.Query(ctx, `UPDATE chat_group_members SET left_at=now(), left_how='dissolved', notify=false
 		WHERE group_id=$1 AND left_at IS NULL RETURNING customer_id`, g.ID)
 	if err != nil {
@@ -475,8 +499,8 @@ func ownDissolve(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, platfor
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET status='dissolved', dissolved_at=now(), dissolved_note=$2, members=0, muted_until=NULL,
-		transfer_to=NULL, transfer_at=NULL WHERE id=$1`, g.ID, cutText(note, 300)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET status='dissolved', dissolved_at=now(), dissolved_note=$2, dissolved_how=$3, members=0, muted_until=NULL,
+		transfer_to=NULL, transfer_at=NULL, joins_paused_at=NULL, joins_paused_how='' WHERE id=$1`, g.ID, cutText(note, 300), how); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE group_links SET revoked_at=now(), revoked_how='admin' WHERE group_id=$1 AND revoked_at IS NULL`, g.ID); err != nil {
@@ -486,10 +510,11 @@ func ownDissolve(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, platfor
 		return err
 	}
 	if err := groupLog(ctx, tx, groupLogIn{GroupID: g.ID, Action: "dissolve", ByCustomer: by, Platform: platform,
-		Detail: map[string]any{"note": note, "members": len(people)}}); err != nil {
+		Detail: map[string]any{"note": note, "members": len(people), "how": how}}); err != nil {
 		return err
 	}
-	g.Status, g.Members = "dissolved", 0
+	now := time.Now()
+	g.Status, g.Members, g.DissolvedAt, g.JoinsPausedAt, g.JoinsPausedHow = "dissolved", 0, &now, nil, ""
 	for _, c := range people {
 		if err := notify(ctx, tx, Event{CustomerID: c}); err != nil {
 			return err

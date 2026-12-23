@@ -7,7 +7,7 @@
 // hiding the members, handing the group over, closing it.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { groupPage, leaveGroup, unhideInGroup, whenShort, type GroupView } from '../../groups'
+import { groupPage, leaveGroup, reportInGroup, unhideInGroup, whenShort, type GroupView } from '../../groups'
 import { t } from '../../i18n'
 import {
   daysName, dissolveOwnGroup, maxName, OWN_INTRO_MAX, OWN_MUTE_ALL, OWN_NAME_MAX, OWN_NICK_MAX, OWN_NOTICE_MAX, OWN_SEE_DAYS, OWN_SLOW, ownError, ownMembers, ownMuteAll, muteName,
@@ -15,6 +15,7 @@ import {
 } from '../../ownGroups'
 import MePage from '../me/MePage.vue'
 import GroupAva from './GroupAva.vue'
+import GroupReport from './GroupReport.vue'
 import './own.css'
 
 const props = defineProps<{ id: string }>()
@@ -77,6 +78,9 @@ function muteAll(e: Event) {
   el.value = ''
   void act(() => ownMuteAll(gid.value, m))
 }
+// ---- reporting the group to the platform (ZQ22): anyone in it but its owner ----
+const reporting = ref(false)
+const sendReport = (reason: string, text: string) => reportInGroup(gid.value, 0, reason, text)
 // ---- leaving, closing ----
 async function leave() {
   if (!window.confirm(t('ug.leave_confirm'))) return
@@ -108,6 +112,7 @@ async function dissolve() {
         </div>
         <router-link v-if="live" :to="`/groups/${id}/members`" class="ugs-all" data-testid="ugs-members">{{ t('ug.see_all', { n: view.group.members }) }} ›</router-link>
       </div>
+      <div v-if="live && own?.no_join" class="banner warn" data-testid="ugs-nojoin" :data-how="own.no_join">{{ t('ug.nojoin_' + own.no_join) }}</div>
       <div v-if="!live" class="banner warn" data-testid="ugs-closed">{{ view.me.why === 'dissolved' || view.group.status !== 'active' ? t('grp.why.dissolved') : t('grp.left_note') }}</div>
 
       <template v-if="live && own">
@@ -158,6 +163,7 @@ async function dissolve() {
             <small class="muted">{{ t(own.notify_default === 'all' ? 'ug.notify_h_small' : 'ug.notify_h_big') }}</small></div>
           <div v-for="h in view.hidden" :key="h.handle" data-testid="ugs-hidden"><span>{{ t('ug.hidden_one', { name: h.name }) }}</span>
             <button type="button" class="btn link small v" :disabled="busy" data-testid="ugs-unhide" @click="unhide(h.handle)">{{ t('grp.unhide') }}</button></div>
+          <button v-if="!owner" type="button" :disabled="busy" data-testid="ugs-report" @click="reporting = true"><span>{{ t('grp.report_group_title') }}</span><span class="v">›</span></button>
           <button v-if="!owner" type="button" class="ugs-red" :disabled="busy" data-testid="ugs-leave" @click="leave">{{ t('ug.leave') }}</button>
           <button v-else type="button" class="ugs-red" :disabled="busy" data-testid="ugs-dissolve" @click="dissolve">{{ t('ug.dissolve') }}</button>
         </div>
@@ -165,6 +171,7 @@ async function dissolve() {
       </template>
     </template>
 
+    <GroupReport v-if="reporting" :title="t('grp.report_group_title')" :send="sendReport" @close="reporting = false" @done="reporting = false; say(t('grp.report_done'))" />
     <!-- the name, the line about the group, its picture -->
     <div v-if="editing && view" class="sheet-mask" @click.self="editing = false">
       <form class="sheet" data-testid="ugs-face-sheet" @submit.prevent="saveFace">

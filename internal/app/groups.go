@@ -222,6 +222,9 @@ type chatGroup struct {
 	LinkMax         int
 	TransferTo      int64
 	TransferAt      *time.Time
+	// JoinsPausedAt: nobody comes in for now (ZQ24); how: reports, platform
+	JoinsPausedAt  *time.Time
+	JoinsPausedHow string
 }
 
 func (g *chatGroup) own() bool { return g.Kind == "own" }

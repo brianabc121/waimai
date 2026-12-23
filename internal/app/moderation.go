@@ -72,9 +72,12 @@ type modTarget struct {
 	PostID     int64 // a comment's post
 	// Market: a message of a listing's conversation (its PostID is the conversation)
 	Market bool
-	Body   string
-	Media  []PostMedia
-	At     time.Time
+	// Own: a group customers made, or a message in one (owngroups_guard.go);
+	// a group's CustomerID is then its owner
+	Own   bool
+	Body  string
+	Media []PostMedia
+	At    time.Time
 	// sealed: a message's words, kept sealed in its table (chat_seal.go)
 	sealed      []byte
 	sealedTable string
@@ -122,20 +125,23 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 	case "gmsg":
 		// a message of a customer group (docs/CUSTOMER_GROUP_DESIGN.md §12.3); PostID is its group
 		var image string
+		// (a grey line of an own group is nobody's words)
 		err = q.QueryRow(ctx, `SELECT m.status, m.status = 'pending', CASE WHEN m.author = 'staff' THEN 'brand' ELSE 'customer' END,
-				coalesce(m.customer_id, 0), g.branch_id, g.brand_id, m.group_id, m.body, m.image, m.created_at, m.sealed
-			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'fan' WHERE m.id=$1`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
-			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At, &t.sealed)
+				coalesce(m.customer_id, 0), coalesce(g.branch_id, 0), coalesce(g.brand_id, 0), m.group_id, m.body, m.image, m.created_at, m.sealed, g.kind = 'own'
+			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1 AND m.kind <> 'sys'`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At, &t.sealed, &t.Own)
 		t.sealedTable = "chat_group_messages"
 		if err == nil && image != "" {
 			t.Media = []PostMedia{{T: "image", URL: groupImagePath + image}}
 		}
 	case "group":
-		// a customer group itself: its name, introduction and notice
-		err = q.QueryRow(ctx, `SELECT CASE WHEN status = 'active' THEN 'published' ELSE 'removed' END, false, 'brand', 0, branch_id, brand_id, id,
-				concat_ws(E'\n', name, nullif(intro, ''), nullif(notice, '')), created_at
-			FROM chat_groups WHERE id=$1 AND kind = 'fan'`+forUpdate, id).
-			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
+		// a customer group itself: its name, introduction and notice; one
+		// customers made is its owner's
+		err = q.QueryRow(ctx, `SELECT CASE WHEN status = 'active' THEN 'published' ELSE 'removed' END, false,
+				CASE WHEN kind = 'own' THEN 'customer' ELSE 'brand' END, coalesce(owner_id, 0), coalesce(branch_id, 0), coalesce(brand_id, 0), id,
+				concat_ws(E'\n', name, nullif(intro, ''), nullif(notice, '')), created_at, kind = 'own'
+			FROM chat_groups WHERE id=$1`+forUpdate, id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At, &t.Own)
 	case "job": // hire_mod.go
 		err = loadJobTarget(ctx, q, t, forUpdate)
 	case "deal":
@@ -473,6 +479,9 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 	if t.Kind == "listing" {
 		return a.listingOut(ctx, tx, t)
 	}
+	if t.Kind == "group" && t.Own {
+		return a.setOwnGroupStatus(ctx, tx, t, "published")
+	}
 	if err := setTargetStatus(ctx, tx, t, "published"); err != nil {
 		return err
 	}
@@ -511,6 +520,9 @@ type ReportIn struct {
 	Handle string `json:"handle"`
 	Reason string `json:"reason"`
 	Note   string `json:"note"`
+	// byLink: a group customers made, reported from the page of one of its
+	// links by someone who is not in it (ReportOwnByLink)
+	byLink bool
 }
 
 // reportsPerDay a customer may make: more is not a person reading.
@@ -550,6 +562,11 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.Kind == "gmsg" || in.Kind == "group" {
+			if err := lockOwnGroupOf(ctx, tx, in.Kind, in.ID); err != nil {
+				return err
+			}
+		}
 		t, err := a.loadTarget(ctx, tx, in.Kind, in.ID, true)
 		if err == ErrNotFound || err == nil && t.Status != "published" && t.Status != "folded" {
 			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
@@ -565,7 +582,7 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 			// a group and its messages: only by its members, and one who left
 			// what was said while they were in it (review 5b80f72 B24-2: a
 			// severe reason folds at once)
-			if in.Kind == "gmsg" || in.Kind == "group" {
+			if (in.Kind == "gmsg" || in.Kind == "group") && !(in.byLink && t.Own && in.Kind == "group") {
 				if err := groupReportable(ctx, tx, who.CustomerID, in.Kind, in.ID); err != nil {
 					return err
 				}
@@ -590,7 +607,7 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 			}
 		} else if in.Kind == "gmsg" {
 			// a store reports a customer's message in its own group
-			if t.BranchID != who.BranchID || t.Author != "customer" {
+			if t.Own || t.BranchID != who.BranchID || t.Author != "customer" {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
 		} else {
@@ -631,13 +648,31 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
 			return err
 		}
+		fold := severe || score >= rules.FoldScore
+		if t.Own {
+			// in a group customers made, people are counted, not weighed (ZQ23)
+			own, err := a.ownRules(ctx)
+			if err != nil {
+				return err
+			}
+			var people int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM content_reports WHERE target_kind=$1 AND target_id=$2 AND customer_id IS NOT NULL`,
+				in.Kind, in.ID).Scan(&people); err != nil {
+				return err
+			}
+			fold = severe || people >= own.FoldReports
+		}
 		// a group and a person are not hidden by reports: the platform decides
-		if t.Kind != "group" && t.Kind != "person" && t.Status == "published" && (severe || score >= rules.FoldScore) {
+		if t.Kind != "group" && t.Kind != "person" && t.Status == "published" && fold {
 			if err := setTargetStatus(ctx, tx, t, "folded"); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `UPDATE moderation_cases SET priority=1 WHERE id=$1`, caseID)
-			return err
+			if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET priority=1 WHERE id=$1`, caseID); err != nil {
+				return err
+			}
+		}
+		if t.Own {
+			return a.ownReported(ctx, tx, t)
 		}
 		return nil
 	})
@@ -691,6 +726,10 @@ type ModContent struct {
 	GroupID   int64         `json:"group_id,omitempty"`
 	GroupName string        `json:"group_name,omitempty"`
 	Around    []GroupAround `json:"around,omitempty"`
+	// Own: a group customers made; Seq: the message's number in it, to open
+	// what is around it on the group's page with a reason (ZQ26)
+	Own bool  `json:"own,omitempty"`
+	Seq int64 `json:"seq,omitempty"`
 	// Gone: deleted for good after 90 days
 	Gone bool `json:"gone,omitempty"`
 	// a job: its page, and why it waits (low_pay, high_pay, new_store, struck, words)
@@ -1102,6 +1141,12 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 					}
 				}
 			}
+			// an own group many reported takes people in again (ZQ24)
+			if t.Kind == "group" && t.Own {
+				if err := a.ownKept(ctx, tx, t.ID); err != nil {
+					return err
+				}
+			}
 			// a store's post held before the plaza goes there (Q7)
 			if t.Kind == "post" {
 				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='in' WHERE id=$1 AND plaza='held'`, t.ID); err != nil {
@@ -1167,7 +1212,15 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 			}
 		default:
 			outcome = "removed"
-			if err := setTargetStatus(ctx, tx, t, "removed"); err != nil {
+			if t.Kind == "group" && t.Own {
+				// closed in the platform's name; those who were in it are told why
+				if err := a.setOwnGroupStatus(ctx, tx, t, "removed"); err != nil {
+					return err
+				}
+				if err := a.ownDissolvedTell(ctx, tx, t.ID, t.CustomerID, strings.SplitN(t.Body, "\n", 2)[0], in.Rule); err != nil {
+					return err
+				}
+			} else if err := setTargetStatus(ctx, tx, t, "removed"); err != nil {
 				return err
 			}
 			kindOf := "remove"
@@ -1254,6 +1307,9 @@ func (a *App) recordAction(ctx context.Context, tx pgx.Tx, in actionIn) (int64, 
 	customerID := in.CustomerID
 	if in.Target != nil {
 		tk, tid, excerpt = in.Target.Kind, in.Target.ID, cutText(strings.Join(strings.Fields(in.Target.Body), " "), 60)
+		if in.Target.Kind == "group" && in.Target.Own {
+			excerpt = cutText(strings.SplitN(in.Target.Body, "\n", 2)[0], 60) // its name
+		}
 		if in.Target.CustomerID != 0 {
 			customerID = in.Target.CustomerID
 		} else {
@@ -1513,6 +1569,12 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		m.Key = "community.removed.person"
 		m.Title, m.TitleEn = "你的昵称、头像、封面和签名已被重置", "Your name, picture, cover and line were reset"
 		m.Body = fmt.Sprintf("“%s” 违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
+	case (kind == "remove" || kind == "severe") && target == "group":
+		// a group customers made, closed (ZQ27); its owner can appeal
+		m.Key = "community.removed.group"
+		m.Title, m.TitleEn = "你的群已被平台解散", "The platform closed your group"
+		m.Body = fmt.Sprintf("群“%s”违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
 		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
 	case kind == "remove" || kind == "severe":
 		m.Key = "community.removed." + target

@@ -17,17 +17,18 @@ import (
 
 func ownDefaults() app.OwnRules {
 	return app.OwnRules{MaxMembers: 200, NewbieDays: 7, NewbieGroups: 1, NewbieMembers: 20, MaxOwned: 10, MaxIn: 50, JoinsPerDay: 10,
-		Admins: 5, AtAllDay: 3, PerMinute: 10, ImagesHour: 20, RequestHours: 48, RejectDays: 7, HideFrom: 50, NotifyAllMax: 50}
+		Admins: 5, AtAllDay: 3, PerMinute: 10, ImagesHour: 20, RequestHours: 48, RejectDays: 7, HideFrom: 50, NotifyAllMax: 50,
+		LinkNewHour: 10, JoinsHour: 5, FloodGroups: 3, FoldReports: 3, StopReports: 5, StopPct: 10, BlockAfter: 2, BlockDays: 30}
 }
 
 // ownRules sets the platform's numbers of own groups for a test and puts
-// the defaults back after it. Joining is not counted by the day unless the
-// test asks: the customers of one test come into many groups.
+// the defaults back after it. Joining is not counted by the day or the hour
+// unless the test asks: the customers of one test come into many groups.
 func ownRules(t *testing.T, mod func(*app.OwnRules)) {
 	t.Helper()
 	admin := adminActor(t)
 	r := ownDefaults()
-	r.JoinsPerDay, r.PerMinute = 100, 120
+	r.JoinsPerDay, r.PerMinute, r.JoinsHour = 100, 120, 100
 	if mod != nil {
 		mod(&r)
 	}
@@ -1233,14 +1234,14 @@ func TestOwnGroupBorder(t *testing.T) {
 		t.Fatalf("the own group after the platform's fan actions: %s", status)
 	}
 
-	// reports of own groups come with the platform's pages of them: none goes into the fan groups' queue
-	wantCode(t, a.ReportInGroup(ctx, ann, gid, app.GroupReportIn{Seq: m.Seq, Reason: "spam"}), "OWN_REPORT_LATER")
-	wantCode(t, a.ReportInGroup(ctx, ann, gid, app.GroupReportIn{Reason: "spam"}), "OWN_REPORT_LATER")
+	// an own group and what is said in it are reported by its members (owngroups_guard_test.go):
+	// no store reports them, and nobody who is not in it
+	stranger := old(t)
 	for _, in := range []app.ReportIn{{Kind: "gmsg", ID: m.ID, Reason: "spam"}, {Kind: "group", ID: gid, Reason: "spam"}} {
-		if err := a.Report(ctx, app.Reporter{CustomerID: ann}, in); err == nil {
-			t.Fatalf("a report of an own group's %s went into the stores' queue", in.Kind)
-		}
+		wantCode(t, a.Report(ctx, app.Reporter{BranchID: s.branchID}, in), "NOT_FOUND")
+		wantCode(t, a.Report(ctx, app.Reporter{CustomerID: stranger}, in), "NOT_MEMBER")
 	}
+	wantCode(t, a.ReportInGroup(ctx, stranger, gid, app.GroupReportIn{Seq: m.Seq, Reason: "spam"}), "NOT_MEMBER")
 	var cases int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM moderation_cases WHERE (target_kind='gmsg' AND target_id=$1) OR (target_kind='group' AND target_id=$2)`,
 		m.ID, gid).Scan(&cases))

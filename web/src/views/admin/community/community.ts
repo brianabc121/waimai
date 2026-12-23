@@ -11,6 +11,8 @@ export interface ModContent {
   status: string; body: string; lang: string; media: PostMedia[]; cards: CardView[]; at: string; author: PostFace
   store?: string; post_id?: number; post_body?: string; phone?: string; gone?: boolean
   // a group's message or a group (docs/CUSTOMER_GROUP_DESIGN.md §12.3): the group and the messages around it
+  // own: a group customers made; seq: the message's number in it, to open what is around it on the group's page
+  own?: boolean; seq?: number
   group_id?: number; group_name?: string; around?: { seq: number; who: string; staff: boolean; kind: string; body: string; status: string; this: boolean; at: string }[]
   // a job: its page and why it was held; a message: its conversation (docs/SECONDHAND_JOBS_DESIGN.md §12)
   link?: string; flags?: string[]; thread?: DealMessage[]

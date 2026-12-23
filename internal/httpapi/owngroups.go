@@ -26,6 +26,8 @@ func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/customer/own-groups/:id/link", s.ownLink)
 	api.POST("/customer/own-groups/:id/links/reset", w, s.ownLinksReset)
 	api.POST("/customer/own-groups/:id/links/revoke", w, s.ownLinkRevoke)
+	api.POST("/customer/own-groups/:id/links/reopen", w, s.ownLinkReopen)
+	api.POST("/customer/own-groups/report", s.limit(s.reportLimit), s.ownReportByLink)
 	api.GET("/customer/own-groups/:id/members", s.ownMembers)
 	api.POST("/customer/own-groups/:id/members/:handle/role", w, s.ownMemberRole)
 	api.POST("/customer/own-groups/:id/members/:handle/mute", w, s.ownMemberMute)
@@ -41,7 +43,13 @@ func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
 
 	admin.GET("/community/own-group-rules", s.ownGroupRules)
 	admin.PUT("/community/own-group-rules", s.saveOwnGroupRules)
+	admin.GET("/community/own-group-countries", s.ownGroupCountries)
 	admin.PUT("/community/own-group-countries", s.setOwnGroupCountry)
+	admin.GET("/community/own-groups", s.adminOwnGroups)
+	admin.GET("/community/own-groups/:id", s.adminOwnGroup)
+	// what was said around a reported message: with a reason, which is kept (ZQ26)
+	admin.GET("/community/own-groups/:id/context", s.looks(app.ViewGroup), s.adminOwnContext)
+	admin.POST("/community/own-groups/:id/action", s.adminOwnAction)
 }
 
 func (s *Server) ownJoinInfo(c *gin.Context) {
@@ -133,6 +141,34 @@ func (s *Server) ownLinksReset(c *gin.Context) {
 	if cu, id, ok := s.myGroup(c); ok {
 		reply(c, gin.H{"ok": true}, s.App.ResetOwnLinks(c, cu.ID, id))
 	}
+}
+
+// ownLinkReopen: the owner or an admin lets a member whose link the brake
+// stopped have a link again (ZQ17).
+func (s *Server) ownLinkReopen(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Handle string `json:"handle"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ReopenOwnLink(c, cu.ID, id, in.Handle))
+}
+
+// ownReportByLink: one who looks at a group's page by a link reports the
+// group without coming in (ZQ22).
+func (s *Server) ownReportByLink(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		Code   string `json:"code"`
+		Reason string `json:"reason"`
+		Note   string `json:"note"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ReportOwnByLink(c, cu.ID, in.Code, in.Reason, in.Note))
 }
 
 func (s *Server) ownLinkRevoke(c *gin.Context) {
@@ -282,4 +318,42 @@ func (s *Server) setOwnGroupCountry(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SetOwnGroupCountry(c, adminActor(c), in.CountryCode, in.OwnMode))
+}
+
+func (s *Server) ownGroupCountries(c *gin.Context) {
+	list, err := s.App.OwnGroupCountries(c)
+	reply(c, gin.H{"countries": list}, err)
+}
+
+func (s *Server) adminOwnGroups(c *gin.Context) {
+	list, err := s.App.AdminOwnGroups(c, app.AdminOwnFilter{Q: c.Query("q"), State: c.Query("state"), Pick: c.Query("pick")})
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	stats, err := s.App.AdminOwnStatsOf(c)
+	reply(c, gin.H{"groups": list, "stats": stats}, err)
+}
+
+func (s *Server) adminOwnGroup(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		out, err := s.App.AdminOwnGroupOf(c, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) adminOwnContext(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		list, err := s.App.AdminOwnContext(c, id, queryInt(c, "seq"))
+		reply(c, gin.H{"messages": list}, err)
+	}
+}
+
+func (s *Server) adminOwnAction(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.AdminOwnAction
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ActOnOwnGroup(c, adminActor(c), id, in))
 }

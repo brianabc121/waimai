@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -164,11 +165,12 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 		if lastMinute >= rules.PerMinute {
 			return errOwnTooFast
 		}
+		picture := ""
 		if in.Kind == "image" {
 			var used bool
 			var review string
-			err := tx.QueryRow(ctx, `SELECT review, used FROM chat_group_images WHERE token=$1 AND group_id=$2 AND customer_id=$3 FOR UPDATE`,
-				in.Image, groupID, customerID).Scan(&review, &used)
+			err := tx.QueryRow(ctx, `SELECT review, used, print FROM chat_group_images WHERE token=$1 AND group_id=$2 AND customer_id=$3 FOR UPDATE`,
+				in.Image, groupID, customerID).Scan(&review, &used, &picture)
 			if isNoRows(err) || err == nil && (used || review == "violation") {
 				return ErrValidation("send the picture again")
 			}
@@ -221,9 +223,21 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 				return errDailyLimit("at_all", rules.AtAllDay)
 			}
 		}
+		// the same words, or the same picture, to group after group (ZQ20)
 		hash := ""
-		if in.Body != "" && in.Kind == "text" {
+		switch {
+		case in.Body != "" && in.Kind == "text":
 			hash = a.normHash(in.Body)
+			if utf8.RuneCountInString(normText(in.Body)) >= ownFloodMin {
+				if err := ownFlood(ctx, tx, rules, customerID, groupID, hash); err != nil {
+					return err
+				}
+			}
+		case in.Kind == "image" && picture != "":
+			hash = "p:" + picture
+			if err := ownFlood(ctx, tx, rules, customerID, groupID, hash); err != nil {
+				return err
+			}
 		}
 		id, seq, err := a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in,
 			Cards: cards, ReplyID: replyID, Mentions: mentions, Status: "published", Hash: hash, LastKind: stickerKind, LastText: stickerText,
@@ -475,8 +489,10 @@ func (a *App) ownGroupImage(ctx context.Context, g *chatGroup, customerID int64,
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key, used)
-		VALUES ($1,$2,$3,$4,$5,'pass',$6,$7,$8)`, out.Token, g.ID, customerID, f.Data, f.Object, cutText(note, 300), k.id, avatar); err != nil {
+	// what the picture is, to know it again in another group (ZQ20)
+	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key, used, print)
+		VALUES ($1,$2,$3,$4,$5,'pass',$6,$7,$8,$9)`, out.Token, g.ID, customerID, f.Data, f.Object, cutText(note, 300), k.id, avatar,
+		a.derive("group-picture:", up.Data)); err != nil {
 		return nil, err
 	}
 	return out, nil

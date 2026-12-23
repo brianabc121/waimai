@@ -88,7 +88,56 @@ func TestOwnGroupsOverHTTP(t *testing.T) {
 	if len(mine) != 1 || mine[0].(map[string]any)["kind"] != "own" || mine[0].(map[string]any)["alert"] != "at" {
 		t.Fatalf("the member's list: %v", mine)
 	}
-	bob.want(409, "OWN_REPORT_LATER", "POST", msgs+"/report", map[string]any{"seq": all["seq"], "reason": "spam"})
+
+	// reported by a member, and by one who only looks at the link's page; the
+	// platform's pages of own groups, and what is around the message with a reason that is kept
+	bob.want(200, "", "POST", msgs+"/report", map[string]any{"seq": all["seq"], "reason": "spam"})
+	ann.want(422, "VALIDATION", "POST", msgs+"/report", map[string]any{"seq": all["seq"], "reason": "spam"})
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/own-groups/report", map[string]any{"code": code, "reason": "scam"})
+	cat.want(200, "", "POST", "/customer/own-groups/report", map[string]any{"code": code, "reason": "scam", "note": "群名像骗子"})
+	cat.want(404, "NOT_FOUND", "POST", "/customer/own-groups/report", map[string]any{"code": "nosuchcode12", "reason": "scam"})
+	if info := anon.want(200, "", "GET", "/own-groups/join-info?code="+code, nil); info["group"].(map[string]any)["reported"] != true {
+		t.Fatalf("the link's page of a reported group: %v", info)
+	}
+	ag := fmt.Sprintf("/admin/community/own-groups/%d", gid)
+	ann.want(401, "UNAUTHENTICATED", "GET", "/admin/community/own-groups", nil)
+	ann.want(401, "UNAUTHENTICATED", "POST", ag+"/action", map[string]any{"action": "resume"})
+	listed := admin.want(200, "", "GET", "/admin/community/own-groups?pick=reported", nil)
+	found := false
+	for _, x := range list(listed, "groups") {
+		if row := x.(map[string]any); int64(row["id"].(float64)) == gid {
+			found = row["reports"].(float64) == 2 && row["name"] == name
+		}
+	}
+	if !found || listed["stats"].(map[string]any)["reports"].(float64) < 2 {
+		t.Fatalf("the platform's list: %v", listed)
+	}
+	// two people reported a group of two: it takes nobody in until the platform has looked
+	view := admin.want(200, "", "GET", ag, nil)
+	if len(list(view, "report_list")) != 2 || len(list(view, "keepers")) != 1 || view["state"] != "nojoin" || view["how"] != "reports" {
+		t.Fatalf("the platform's page of the group: %v", view)
+	}
+	cat.want(409, "GROUP_NO_JOIN", "POST", "/customer/own-groups/join", map[string]any{"code": code})
+	admin.want(200, "", "POST", ag+"/action", map[string]any{"action": "joins_on"})
+	if info := anon.want(200, "", "GET", "/own-groups/join-info?code="+code, nil); info["state"] != "ok" {
+		t.Fatalf("open again: %v", info)
+	}
+	around := fmt.Sprintf("%s/context?seq=%v", ag, all["seq"])
+	admin.want(400, "VIEW_REASON", "GET", around, nil)
+	if got := list(admin.want(200, "", "GET", around+"&reason=report", nil), "messages"); len(got) != 2 {
+		t.Fatalf("around the reported message: %v", got)
+	}
+	var looks int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM admin_view_logs WHERE kind='group' AND target_id=$1 AND reason='report'`, gid).Scan(&looks); err != nil || looks != 1 {
+		t.Fatalf("the look is kept: %d %v", looks, err)
+	}
+	admin.want(403, "NOT_REPORTED", "GET", fmt.Sprintf("%s/context?seq=%v&reason=report", ag, sent["seq"]), nil)
+	admin.want(422, "VALIDATION", "POST", ag+"/action", map[string]any{"action": "pause"})
+	admin.want(422, "VALIDATION", "POST", ag+"/action", map[string]any{"action": "explode", "note": "x"})
+	admin.want(200, "", "POST", ag+"/action", map[string]any{"action": "pause", "note": "核实举报"})
+	bob.want(403, "GROUP_CANT_SPEAK", "POST", msgs+"/messages", map[string]any{"kind": "text", "body": "还能说吗"})
+	admin.want(200, "", "POST", ag+"/action", map[string]any{"action": "resume"})
+	bob.want(200, "", "POST", msgs+"/messages", map[string]any{"kind": "text", "body": "又能说了"})
 
 	// what one hears of it, and one's name in it
 	bob.want(200, "", "POST", msgs+"/notify", map[string]any{"mode": "mention"})
@@ -184,4 +233,10 @@ func TestOwnGroupsOverHTTP(t *testing.T) {
 	admin.want(422, "VALIDATION", "PUT", "/admin/community/own-group-rules", rules)
 	admin.want(422, "VALIDATION", "PUT", "/admin/community/own-group-countries", map[string]any{"country_code": "PH", "own_mode": "half"})
 	admin.want(200, "", "PUT", "/admin/community/own-group-countries", map[string]any{"country_code": "PH", "own_mode": "open"})
+	if rows := list(admin.want(200, "", "GET", "/admin/community/own-group-countries", nil), "countries"); len(rows) == 0 {
+		t.Fatalf("the countries: %v", rows)
+	}
+
+	// closed by its owner, the platform gives nothing back; a group it closed itself it does
+	admin.want(409, "GROUP_STATE", "POST", ag+"/action", map[string]any{"action": "restore"})
 }
