@@ -20,7 +20,9 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*
 		OR EXISTS (SELECT 1 FROM order_aftersales s WHERE s.order_id = o.id AND s.status = 'open')`
 	// Dine-in bills live on the tables screen, not in the delivery/pickup
 	// desk; service orders on their own page (docs/ORDER_KIND_DESIGN.md §8).
-	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in'`
+	// the orders of a 商家拼单 wait on its page until its deadline, in
+	// neither list (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23)
+	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + runWaitingSQL
 	where := `o.branch_id=$1` + notDineIn + ` AND (` + active + `) ORDER BY o.created_at`
 	if scope == "history" {
 		where = `o.branch_id=$1` + notDineIn + ` AND NOT (` + active + `) ORDER BY o.created_at DESC LIMIT 100`
@@ -111,6 +113,12 @@ func (a *App) Accept(ctx context.Context, orderID int64, expectedVersion int, ac
 		}
 		if err := checkVersion(o, expectedVersion); err != nil {
 			return err
+		}
+		// a 商家拼单's orders are accepted together, at its deadline (SJ23)
+		if _, open, err := runOfOrder(ctx, tx, o.ID); err != nil {
+			return err
+		} else if open {
+			return errRunWaits
 		}
 		return a.acceptTx(ctx, tx, o, actor)
 	})

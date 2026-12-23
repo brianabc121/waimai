@@ -2394,3 +2394,100 @@ func TestBalanceSampleFeeHeadOffice(t *testing.T) {
 	checked(t, "B-S79 二店's order", o2.ID)
 	walletClean(t)
 }
+
+// B-S80 (and SJ-S1, SJ-S2, SJ-S3 of docs/PRICING_CHECK.md §4): three
+// orders of a 商家拼单 to one place, too few: all three refused, the coupon
+// and the balance back (group_runs_test.go has the run's helpers).
+func TestBalanceSampleGroupRun(t *testing.T) {
+	r := newRunShop(t)
+	ctx, a := context.Background(), testApp
+	_, aPhone := customer(t)
+	bID, bPhone := customer(t)
+	cID, cPhone := customer(t)
+
+	// C has 300.00 of balance at the store: 300.00 of an order of 360.00 given back into it
+	pre, err := r.placeAs(t, cPhone, "pickup", []app.QuoteLineInput{runLine(r.noodles, 2)}, false, nil)
+	noErr(t, err)
+	pre = finishPickup(t, pre, r.staff)
+	_, _, err = a.Refund(ctx, pre.ID, app.RefundInput{Lines: refundLines(itemByName(pre, "牛肉面").ID, 2), Reason: "凉了", ToCredit: true,
+		Amount: i64(30000), Consent: "in_person", IdemKey: uniq("i")}, r.staff)
+	noErr(t, err)
+	if c := creditAt(t, cID, r.branchID); c != 30000 {
+		t.Fatalf("C's balance before: %d", c)
+	}
+	r.promo(t, app.PromotionInput{Name: "满300减30", Kind: "amount_off", Threshold: 30000, Value: 3000})
+	five := 5
+	run := r.drop(t, func(in *app.GroupRunIn) { in.NeedOrders = &five })
+
+	// SJ-S1: tea 90.00, below the area's 150.00 minimum but not the run's 0; 90.00 + 10.00 = 100.00
+	_, err = a.CreateQuote(ctx, r.slug, app.QuoteInput{ServiceType: "delivery", ZoneID: &r.zoneID, Items: []app.QuoteLineInput{runLine(r.tea, 1)}}, aPhone)
+	wantCode(t, err, "BELOW_MINIMUM")
+	q, err := r.runQuote(t, run, aPhone, nil, runLine(r.tea, 1))
+	noErr(t, err)
+	if q.Totals.Subtotal != 9000 || q.Totals.Discount != 0 || q.Totals.DeliveryFee != 1000 || q.Totals.Total != 10000 {
+		t.Fatalf("SJ-S1: %+v", q.Totals)
+	}
+	oa, err := r.order(t, q, aPhone, false, nil)
+	noErr(t, err)
+
+	// SJ-S2: rice 150.00 × 2 = 300.00, 30.00 off; a 20.00 delivery coupon takes the 10.00 fee to 0:
+	// 300.00 − 30.00 + 10.00 − 10.00 = 270.00. Not on the run, the place's fee 49.00, the coupon 20.00:
+	// 300.00 − 30.00 + 49.00 − 20.00 = 299.00
+	coupon := r.give(t, bID, app.CouponStoreDelivery, 2000, 0, 7)
+	plain, err := a.CreateQuote(ctx, r.slug, app.QuoteInput{ServiceType: "delivery", ZoneID: &r.zoneID, Items: []app.QuoteLineInput{runLine(r.rice, 2)},
+		CouponIDs: &[]int64{coupon}}, bPhone)
+	noErr(t, err)
+	if plain.Totals.Total != 29900 || plain.Totals.DeliveryFee != 4900 {
+		t.Fatalf("SJ-S2, not on the run: %+v", plain.Totals)
+	}
+	q, err = r.runQuote(t, run, bPhone, []int64{coupon}, runLine(r.rice, 2))
+	noErr(t, err)
+	if q.Totals.Subtotal != 30000 || q.Totals.PromotionDiscount != 3000 || q.Totals.DeliveryFee != 1000 || q.Totals.Total != 27000 {
+		t.Fatalf("SJ-S2: %+v", q.Totals)
+	}
+	ob, err := r.order(t, q, bPhone, false, nil)
+	noErr(t, err)
+	if st, _ := couponStatus(t, coupon); st != "used" {
+		t.Fatalf("SJ-S2: the coupon is %s", st)
+	}
+
+	// SJ-S3: noodles 180.00 + 10.00 = 190.00, all of it from C's balance: 300.00 − 190.00 = 110.00
+	q, err = r.runQuote(t, run, cPhone, nil, runLine(r.noodles, 1))
+	noErr(t, err)
+	if q.Totals.Total != 19000 || q.Credit != 19000 {
+		t.Fatalf("SJ-S3 quote: %+v, credit %d", q.Totals, q.Credit)
+	}
+	oc, err := r.order(t, q, cPhone, true, i64(19000))
+	noErr(t, err)
+	if oc.CreditPaid != 19000 || oc.Due != 0 || creditAt(t, cID, r.branchID) != 11000 {
+		t.Fatalf("SJ-S3 placed: paid %d, due %d, balance %d", oc.CreditPaid, oc.Due, creditAt(t, cID, r.branchID))
+	}
+	walletClean(t)
+
+	// the deadline with 3 of the 5 it needs: each refused as the store refuses an order (SJ37)
+	got, err := a.CloseGroupRunNow(ctx, r.branchID, run.ID, r.owner)
+	noErr(t, err)
+	if got.Status != "failed" || got.EndReason != "没凑够 5 单" {
+		t.Fatalf("SJ-S3 the run: %s", toJSON(t, got))
+	}
+	for _, o := range []*app.Order{oa, ob, oc} {
+		if st, why := orderState(t, o.ID); st != "rejected" || why != "拼单不成团：没凑够 5 单" {
+			t.Fatalf("SJ-S3 order %d: %s %q", o.ID, st, why)
+		}
+		checked(t, "refused, too few", o.ID)
+	}
+	if st, _ := couponStatus(t, coupon); st != "unused" {
+		t.Fatalf("SJ-S3: B's coupon is %s", st)
+	}
+	if c := creditAt(t, cID, r.branchID); c != 30000 {
+		t.Fatalf("SJ-S3: C's balance after: %d", c)
+	}
+	var paid, back int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT -coalesce(sum(p.amount) FILTER (WHERE j.kind = 'spend'), 0), coalesce(sum(p.amount) FILTER (WHERE j.kind = 'return'), 0)
+		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+		WHERE j.order_id = $1 AND w.kind = 'store_credit'`, oc.ID).Scan(&paid, &back))
+	if paid != 19000 || back != 19000 {
+		t.Fatalf("B-S80 the journals of C's order: paid %d, back %d", paid, back)
+	}
+	walletClean(t)
+}

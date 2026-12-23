@@ -19525,6 +19525,7 @@
  "fw.sl.fee_plain":"Frais de service de la plateforme : {web} sur les commandes passées via ce lien, {mall} sur celles venues du Mall.",
  "su.fee":"Frais de service de la plateforme : {mall} du montant sur les commandes passées dans le Mall, {web} sur celles passées via le lien de votre boutique, rien sur celles saisies par votre équipe. Ils sont inscrits quand la commande est terminée et restent dus jusqu’à votre règlement à la plateforme.",
  "su.fee_all":"Frais de service de la plateforme : {mall} du montant sur les commandes passées dans le Mall, {web} sur celles passées via le lien de votre boutique, jusqu’à {own} sur celles saisies par votre équipe. Ils sont inscrits quand la commande est terminée et restent dus jusqu’à votre règlement à la plateforme.",
+ "oe.why.group_run":"La commande groupée fixe le lieu et l'heure : modifiez-les sur sa page",
  "ug.go.dead":"La commande a été annulée ; personne ne doit rien.",
  "ug.go.pay_self":"La plateforme ne gère pas cet argent : remboursez vous-même l'initiateur.",
  "grp.kind_gorder":"[Commande groupée]"

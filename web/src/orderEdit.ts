@@ -105,6 +105,7 @@ extend({
   'oe.why.dine_in': ['堂食单请用换桌', 'Dine-in: move the table instead'],
   'oe.why.parcel': ['集运单不改这一项', 'A parcel order keeps this'],
   'oe.why.closed': ['订单已结束，不能改了', 'The order is over: too late'],
+  'oe.why.group_run': ['拼单的单跟着拼单走：地点和时间在拼单页改', 'A group order sets the place and the time: change them on its page'],
   // on the order
   'oe.tag.addr': ['地址已改', 'Address changed'],
   'oe.tag.details': ['资料已改', 'Details changed'],
