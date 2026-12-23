@@ -3,7 +3,8 @@
 // short description and the longer details, and the same buttons as on the
 // menu. On a phone it rises from the bottom and fills the screen; from tablet
 // width up it is a dialog with the pictures beside the text.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import '../sendGroupStrings'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, t, mn, mt } from '../i18n'
 import type { Item } from '../types'
 import { copyCard } from '../cardClip'
@@ -25,6 +26,10 @@ function copy() {
   void copyCard({ card: { k: 'item', id: props.item.id, b }, name: name.value, pic: props.item.image_url || undefined, store: props.store, slug: props.slug },
     [props.store, name.value].filter(Boolean).join(' · '))
 }
+// "发到群聊" (docs/USER_GROUP_DESIGN.md §15): the same card, to a group the
+// customer made or joined by a link; its sheet is fetched when asked for
+const SendToGroup = defineAsyncComponent(() => import('./groups/SendToGroup.vue'))
+const toGroup = ref(false)
 // "contact the store": the product waits above the box until sent (§6.4)
 const chatTo = computed(() => props.chat ? `${props.chat}?item=${props.item.id}${props.brand ? '&b=' + props.brand : ''}` : '')
 
@@ -67,6 +72,8 @@ onBeforeUnmount(() => {
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
       <button v-if="slug" class="x cc" :aria-label="t('cc.copy')" :title="t('cc.copy')" data-testid="dish-copy-card" @click="copy">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg></button>
+      <button v-if="slug" class="x cc sg" :aria-label="t('ug.send.title')" :title="t('ug.send.title')" data-testid="dish-send-group" @click="toGroup = true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="3.2" /><circle cx="16.500" cy="10" r="2.600" /><path d="M3.500 19c.6-3 2.800-4.600 5.500-4.600s4.900 1.600 5.500 4.600M14.500 14.800c2.600-.4 5 .9 5.800 4.200" /></svg></button>
       <div class="gallery">
         <div v-if="pictures.length" ref="track" class="track" @scroll.passive="onScroll">
           <img v-for="(p, i) in pictures" :key="i + p" :src="p" alt="" :loading="i ? 'lazy' : 'eager'" draggable="false" />
@@ -124,6 +131,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    <SendToGroup v-if="toGroup" :card="{ k: 'item', id: item.id, b: brand || undefined }" @close="toGroup = false" />
   </div>
 </template>
 
@@ -136,6 +144,7 @@ onBeforeUnmount(() => {
 .x { position: absolute; top: 12px; inset-inline-end: 12px; z-index: 3; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--ink); display: grid; place-items: center; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
 .x:hover { background: #fff; }
 .x.cc { inset-inline-end: 54px; color: var(--red, #a02c20); }
+.x.sg { inset-inline-end: 96px; }
 .ask { margin-top: 10px; background: #fff; color: var(--red, #a02c20); border: 1px solid var(--red, #a02c20); border-radius: 999px; padding: 4px 14px; font-size: 13px; display: inline-flex; }
 .gallery { position: relative; flex: none; aspect-ratio: 1; max-height: 52vh; background: #efe4d3; }
 .track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }

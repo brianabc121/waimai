@@ -9,7 +9,8 @@
 // seller, the price, the rest, and want, share and "聊一聊" at the bottom.
 // The window over the market's list and the listing's page from an iPad up
 // show it so; a phone shows it in one column (ListingView).
-import { computed, ref, watch } from 'vue'
+import '../../sendGroupStrings'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { copyCard } from '../../cardClip'
 import { intlTag, t } from '../../i18n'
@@ -29,6 +30,9 @@ const router = useRouter()
 const it = ref<ListingDetail | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
 const menu = ref(false), reporting = ref(false), selling = ref(false), asking = ref(false)
+// "发到群聊" (docs/USER_GROUP_DESIGN.md §15): the listing's card, to a group the reader is in
+const SendToGroup = defineAsyncComponent(() => import('../groups/SendToGroup.vue'))
+const toGroup = ref(false)
 const slide = ref(0)
 const first = ref(''), firstError = ref('')
 
@@ -177,6 +181,7 @@ async function remove() {
             <button type="button" @click="share(); menu = false">{{ t('xz.share') }}</button>
             <button type="button" @click="copy">{{ t('xz.copy') }}</button>
             <button v-if="!it.status || it.status === 'published'" type="button" data-testid="listing-copy-card" @click="copyListing">{{ t('cc.copy') }}</button>
+            <button v-if="!it.status || it.status === 'published'" type="button" data-testid="listing-send-group" @click="toGroup = true; menu = false">{{ t('ug.send.title') }}</button>
             <template v-if="!it.mine">
               <button type="button" data-testid="listing-report" @click="report">{{ t('xz.report') }}</button>
               <button v-if="it.seller.handle" type="button" data-testid="listing-block" @click="block">{{ t('xz.block') }}</button>
@@ -271,6 +276,7 @@ async function remove() {
       </form>
     </div>
     <SoldSheet v-if="selling && it" :id="it.id" :title="it.title" @close="selling = false" @done="selling = false; load()" />
+    <SendToGroup v-if="toGroup && it" :card="{ k: 'listing', id: it.id }" @close="toGroup = false" />
     <JobReport v-if="reporting && it" :reasons="LISTING_REPORT_REASONS" prefix="xz.r." :title="t('xz.report')" :after="t('xz.r.after')"
       :send="(r, n) => reportListing(it!.id, r, n)" @close="reporting = false" @done="reporting = false; say(t('jb.r.done'))" />
     <div v-if="note" class="lnote" role="status" data-testid="listing-note">{{ note }}</div>

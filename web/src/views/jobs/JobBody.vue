@@ -7,7 +7,8 @@
 // §10, 效果图 08), it stays in view as the list goes down, scrolls on its
 // own, and "投递" is at its bottom right; another job picked on the left
 // comes into the same pane.
-import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import '../../sendGroupStrings'
+import { computed, defineAsyncComponent, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
@@ -25,6 +26,9 @@ const route = useRoute(), router = useRouter()
 const job = ref<JobDetail | null>(null)
 const error = ref(''), note = ref('')
 const applying = ref(false), reporting = ref(false)
+// "发到群" (docs/USER_GROUP_DESIGN.md §15): the job's card, to a group the reader is in
+const SendToGroup = defineAsyncComponent(() => import('../groups/SendToGroup.vue'))
+const toGroup = ref(false)
 const scroller = ref<HTMLElement | null>(null)
 
 let seq = 0
@@ -159,12 +163,14 @@ function applied(appID: number) {
       <div class="jbar">
         <button type="button" class="ic" data-testid="job-report" @click="report">{{ t('jb.report') }}</button>
         <button type="button" class="ic" data-testid="job-share" @click="share">{{ t('jb.share') }}</button>
+        <button v-if="open" type="button" class="ic" data-testid="job-send-group" @click="toGroup = true">{{ t('ug.send.short') }}</button>
         <small v-if="pane" class="exp-in muted">{{ t('jb.expires', { day: expires }) }}</small>
         <button v-if="job.applied" type="button" class="btn primary grow" data-testid="job-applied" @click="apply">{{ t('jb.applied_go') }} · {{ statusName(job.applied.status) }}</button>
         <button v-else type="button" class="btn primary grow" :disabled="!open" data-testid="job-apply" @click="apply">{{ t('jb.apply') }}</button>
       </div>
     </template>
     <ApplySheet v-if="applying && job" :job="job" @close="applying = false" @done="applied" />
+    <SendToGroup v-if="toGroup && job" :card="{ k: 'job', id: job.id }" @close="toGroup = false" />
     <JobReport v-if="reporting && job" :reasons="JOB_REPORT_REASONS" :send="(r, n) => reportJob(job!.id, r, n)" @close="reporting = false" @done="reporting = false; say(t('jb.r.done'))" />
     <div v-if="note" class="jnote" role="status" data-testid="job-note">{{ note }}</div>
   </div>

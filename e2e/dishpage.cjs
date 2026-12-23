@@ -85,6 +85,7 @@ await phone.waitForSelector(tid('dish-detail'))
 expect(await phone.textContent(tid('dish-count')), `1/${had + 2}`, 'the main picture and the more pictures')
 expect(await phone.textContent(tid('dish-details')), '主料：鸡腿肉\n份量：约 300 克', 'details on the dish page')
 await shot(phone, 'dp3-phone-dish')
+await phone.hover('.gallery')   // the arrows show only over the pictures
 await phone.click(tid('dish-next'))
 await phone.waitForFunction(sel => document.querySelector(sel).textContent.startsWith('2/'), tid('dish-count'))
 await phone.click(tid('dish-choose'))

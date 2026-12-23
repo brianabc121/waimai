@@ -1354,6 +1354,12 @@ func (a *App) mute(ctx context.Context, tx pgx.Tx, actor AdminActor, customerID 
 	if err != nil {
 		return 0, err
 	}
+	// muted for good: the groups they made go to the next one (docs/USER_GROUP_DESIGN.md ZQ16)
+	if days < 0 {
+		if err := a.ownOwnerMuted(ctx, tx, customerID); err != nil {
+			return 0, err
+		}
+	}
 	rules, err := a.communityRules(ctx)
 	if err != nil {
 		return 0, err

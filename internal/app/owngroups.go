@@ -191,8 +191,12 @@ func (a *App) SetOwnGroupCountry(ctx context.Context, actor AdminActor, cc, mode
 		return ErrValidation("a country code and open, join_only or closed")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO group_countries (country_code, own_mode, updated_at, updated_by) VALUES ($1,$2,now(),$3)
-			ON CONFLICT (country_code) DO UPDATE SET own_mode=$2, updated_at=now(), updated_by=$3`, cc, mode, actor.ID); err != nil {
+		// own_closed_at: from when the country's groups are only read; 30 days on they close (ZQ28, OwnGroupSweep)
+		if _, err := tx.Exec(ctx, `INSERT INTO group_countries (country_code, own_mode, own_closed_at, updated_at, updated_by)
+			VALUES ($1, $2, CASE WHEN $2 = 'closed' THEN now() END, now(), $3)
+			ON CONFLICT (country_code) DO UPDATE SET own_mode=$2, updated_at=now(), updated_by=$3,
+				own_closed_at = CASE WHEN $2 <> 'closed' THEN NULL WHEN group_countries.own_mode = 'closed' THEN coalesce(group_countries.own_closed_at, now()) ELSE now() END`,
+			cc, mode, actor.ID); err != nil {
 			return err
 		}
 		// the open pages of the country's groups read again
@@ -993,7 +997,9 @@ func ownSpeakState(ctx context.Context, q Querier, g *chatGroup, m *groupMember,
 	}
 	switch {
 	case mode == "closed":
-		return "country_closed", nil, nil
+		// read until the day the country's groups close (ZQ28)
+		until, err := ownCountryCloses(ctx, q, g.Country)
+		return "country_closed", until, err
 	case g.PlatformStaffOnly:
 		return "platform", nil, nil
 	case w.off:

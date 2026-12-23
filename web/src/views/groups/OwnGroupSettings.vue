@@ -125,6 +125,8 @@ async function dissolve() {
             <span class="v"><b v-if="own.requests" class="ugs-num" data-testid="ugs-req-num">{{ own.requests }}</b><template v-else-if="!own.join_approval">{{ t('ug.approval_off') }}</template><i class="chev rtl-flip">›</i></span></router-link>
           <router-link v-if="owner" :to="`/groups/${id}/members`" data-testid="ugs-admins"><span>{{ t('ug.admins') }}</span>
             <span class="v">{{ own.admins }} / {{ own.max_admins }}<i class="chev rtl-flip">›</i></span></router-link>
+          <router-link v-if="admin" :to="`/groups/${id}/log`" data-testid="ugs-log"><span>{{ t('ug.log.title') }}</span>
+            <span class="v"><i class="chev rtl-flip">›</i></span></router-link>
         </div>
 
         <template v-if="admin">

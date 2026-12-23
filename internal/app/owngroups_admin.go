@@ -252,7 +252,7 @@ func (a *App) AdminOwnGroupOf(ctx context.Context, id int64) (*AdminOwnView, err
 	if err := rrows.Err(); err != nil {
 		return nil, err
 	}
-	if out.Log, err = a.ownGroupLog(ctx, id, 200); err != nil {
+	if out.Log, err = a.ownGroupLog(ctx, id, 0, 200); err != nil {
 		return nil, err
 	}
 	if out.Actions, err = a.modActions(ctx, `m.target_kind = 'group' AND m.target_id = $1`, id); err != nil {
@@ -280,14 +280,14 @@ func (a *App) AdminOwnGroupOf(ctx context.Context, id int64) (*AdminOwnView, err
 // ownGroupLog is an own group's record: who came and went, and what its
 // owner, its admins and the platform did (§8: the last 30 days are the
 // group's own to read, the platform reads what is kept).
-func (a *App) ownGroupLog(ctx context.Context, groupID int64, limit int) ([]GroupLogLine, error) {
+func (a *App) ownGroupLog(ctx context.Context, groupID int64, days, limit int) ([]GroupLogLine, error) {
 	rows, err := a.DB.Query(ctx, `SELECT l.action, coalesce(nullif(m.nick, ''), nullif(c.nickname, ''), CASE WHEN l.customer_id IS NULL THEN '' ELSE '食客' END), l.source,
 			coalesce(nullif(bm.nick, ''), nullif(bc.nickname, ''), CASE WHEN l.by_customer IS NULL THEN '' ELSE '食客' END), l.by_platform, l.detail, l.at
 		FROM chat_group_log l LEFT JOIN customers c ON c.id = l.customer_id
 			LEFT JOIN chat_group_members m ON m.group_id = l.group_id AND m.customer_id = l.customer_id
 			LEFT JOIN customers bc ON bc.id = l.by_customer
 			LEFT JOIN chat_group_members bm ON bm.group_id = l.group_id AND bm.customer_id = l.by_customer
-		WHERE l.group_id=$1 ORDER BY l.at DESC, l.id DESC LIMIT $2`, groupID, limit)
+		WHERE l.group_id=$1 AND ($3 = 0 OR l.at > now() - make_interval(days => $3)) ORDER BY l.at DESC, l.id DESC LIMIT $2`, groupID, limit, days)
 	if err != nil {
 		return nil, err
 	}

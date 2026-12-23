@@ -99,7 +99,8 @@ function regionName(cc?: string) {
   try { return new Intl.DisplayNames([intlTag()], { type: 'region' }).of(cc) ?? cc } catch { return cc }
 }
 
-// 发到粉丝群: the groups they are in, one picked, a line of their own
+// 发到群聊: the groups they are in (a store's fans' and those customers made,
+// docs/USER_GROUP_DESIGN.md §15), one picked, a line of their own
 const groups = ref<MyGroup[] | null>(null), group = ref<MyGroup | null>(null)
 const words = ref(''), sending = ref(false), groupErr = ref('')
 async function toGroups() {
@@ -112,7 +113,11 @@ async function sendGroup() {
   if (!g || sending.value) return
   sending.value = true; groupErr.value = ''
   try {
-    await sendToGroup(g.id, { kind: 'cards', body: words.value.trim() || undefined, cards: [{ k: 'news', id: props.news.id }], client_id: clientId() })
+    await sendToGroup(g.id, { kind: 'cards', cards: [{ k: 'news', id: props.news.id }], client_id: clientId() })
+    // their line goes after the card, a message of its own as in the chat
+    // (sent with the card it was checked and then kept nowhere)
+    const line = words.value.trim()
+    if (line) await sendToGroup(g.id, { kind: 'text', body: line, client_id: clientId() }).catch(() => null)
     note(t('nw.s_group_sent', { name: g.name }))
     emit('close')
   } catch (e) {
@@ -170,7 +175,7 @@ async function sendGroup() {
         <p v-else-if="!groups.length" class="muted small" data-testid="share-no-groups">{{ t('nw.s_no_groups') }}</p>
         <template v-else>
           <button v-for="g in groups" :key="g.id" type="button" class="grp" :class="{ on: group?.id === g.id }" data-testid="share-group-item" @click="group = g">
-            <b>{{ g.name }}</b><small>{{ g.brand.name }} · {{ t('nw.s_members', { n: g.members }) }}</small></button>
+            <b>{{ g.name }}</b><small>{{ g.kind === 'own' ? t('nw.s_own') : g.brand.name }} · {{ t('nw.s_members', { n: g.members }) }}</small></button>
           <textarea v-model="words" rows="2" maxlength="200" :placeholder="t('nw.s_group_ph')" data-testid="share-group-words"></textarea>
         </template>
         <div v-if="groupErr" class="banner bad small" data-testid="share-group-error">{{ groupErr }}</div>
