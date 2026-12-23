@@ -112,3 +112,101 @@ func TestMeetupsOverHTTP(t *testing.T) {
 		t.Fatalf("its page: %v", p)
 	}
 }
+
+// The day and after over HTTP (docs/MEETUP_DESIGN.md §20.3): the host's
+// code of the minute, scanning it, the host taking one's four digits,
+// marking who did not come, them saying why, the platform answering.
+func TestMeetupDayOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	cc := fmt.Sprintf("Y%c", 'A'+rand.IntN(26))
+	lat, lng := -60+rand.Float64()*30, -170+rand.Float64()*40
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code=$2, province='P', city=$3, lat=$4, lng=$5, opened_at=now(),
+		mall_listed=true, mall_hidden=false WHERE id=$1`, f.branchID, cc, uniq("City"), lat, lng); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0) ON CONFLICT (country_code) DO NOTHING`, cc); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
+	})
+	host, bob, carl, dave, admin := verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
+	id := func(c *client) int64 { return int64(c.want(200, "", "GET", "/customer/me", nil)["id"].(float64)) }
+	for _, c := range []*client{host, bob, carl, dave} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+		if _, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '30 days' WHERE id=$1`, id(c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := host.want(200, "", "POST", "/customer/meetups", map[string]any{"title": "周日公园羽毛球", "category": "sport",
+		"starts_at": time.Now().Add(30 * time.Hour).Format(time.RFC3339), "place_kind": "public", "place_name": "公园球场",
+		"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true}, "Idempotency-Key", uniq("k"))
+	code, mid := m["code"].(string), int64(m["id"].(float64))
+	u := fmt.Sprintf("/customer/meetups/%d", mid)
+	for _, c := range []*client{bob, carl, dave} {
+		c.want(200, "", "POST", u+"/join", map[string]any{})
+	}
+	at := func(starts time.Duration) {
+		t.Helper()
+		if _, err := a.DB.Exec(ctx, `UPDATE meetups SET starts_at = now() + $2::interval, ends_at = now() + $2::interval + interval '2 hours',
+			closes_at = now() + $2::interval - interval '1 hour', told = array_append(told, 'closed'),
+			status = CASE WHEN status = 'open' THEN 'on' ELSE status END WHERE id=$1`, mid, starts.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// a day ahead the code is not out yet; an hour ahead it is
+	host.want(409, "MEETUP_CHECKIN_SHUT", "GET", u+"/checkin-code", nil)
+	at(30 * time.Minute)
+	bob.want(403, "MEETUP_NOT_HOST", "GET", u+"/checkin-code", nil)
+	ci := host.want(200, "", "GET", u+"/checkin-code", nil)
+	token := ci["token"].(string)
+	if ci["path"] != "/events/"+code+"?ci="+token || ci["going"].(float64) != 3 || ci["arrived"].(float64) != 0 {
+		t.Fatalf("the host's code: %v", ci)
+	}
+	bob.want(422, "MEETUP_CHECKIN_CODE", "POST", u+"/checkin", map[string]any{"token": "0000000000000000"})
+	bob.want(200, "", "POST", u+"/checkin", map[string]any{"token": token})
+	if p := bob.want(200, "", "GET", "/meetups/"+code, nil); p["arrived_at"] == nil || p["checkin_open"] != true {
+		t.Fatalf("bob is in: %v", p)
+	}
+	// carl shows his four digits
+	pass, _ := carl.want(200, "", "GET", "/meetups/"+code, nil)["pass"].(string)
+	if len(pass) != 4 {
+		t.Fatalf("carl's digits: %q", pass)
+	}
+	host.want(404, "MEETUP_PASS", "POST", u+"/pass", map[string]any{"pass": "12345"})
+	if who := host.want(200, "", "POST", u+"/pass", map[string]any{"pass": pass}); who["handle"] == "" {
+		t.Fatalf("whose digits: %v", who)
+	}
+
+	// it ended: dave did not come
+	at(-3 * time.Hour)
+	if _, err := a.RunMeetupClock(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var daveHandle string
+	if err := a.DB.QueryRow(ctx, `SELECT handle FROM community_profiles WHERE customer_id=$1`, id(dave)).Scan(&daveHandle); err != nil {
+		t.Fatal(err)
+	}
+	host.want(200, "", "POST", u+"/people/"+daveHandle+"/noshow", map[string]any{})
+	if p := dave.want(200, "", "GET", "/meetups/"+code, nil); p["noshow"] == nil {
+		t.Fatalf("dave sees it: %v", p)
+	}
+	dave.want(200, "", "POST", u+"/noshow-note", map[string]any{"note": "那天发烧了，早上发过消息"})
+	said := admin.want(200, "", "GET", "/admin/community/meetup-noshows?tab=said", nil)["noshows"].([]any)
+	var mine map[string]any
+	for _, x := range said {
+		if x.(map[string]any)["code"] == code {
+			mine = x.(map[string]any)
+		}
+	}
+	if mine == nil || mine["note"] != "那天发烧了，早上发过消息" || mine["count"].(float64) != 1 {
+		t.Fatalf("the platform's list: %v", said)
+	}
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/community/meetup-noshows/%d/%d", mid, id(dave)), map[string]any{"lift": true, "note": "病了"})
+	if p := dave.want(200, "", "GET", "/meetups/"+code, nil); p["noshow"].(map[string]any)["state"] != "lifted" {
+		t.Fatalf("lifted: %v", p["noshow"])
+	}
+	dave.want(409, "MEETUP_NOSHOW_SAID", "POST", u+"/noshow-note", map[string]any{"note": "再说一次"})
+}

@@ -43,6 +43,7 @@ const f = reactive({
   max: 10, min_on: false, min: 3, plus_max: 0, close_minutes: 120,
   fee_kind: 'free' as MeetupIn['fee_kind'], fee_text: '', approve: false, questions: [] as string[],
   audience: 'public' as MeetupIn['audience'], groups: [] as number[], to_feed: true, words: '', list_shown: true, lang: '',
+  checkin: true,
 })
 let key = newKey()
 
@@ -80,6 +81,7 @@ onMounted(async () => {
       max: x.max_people, min_on: !!x.min_people, min: x.min_people ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
       fee_kind: x.fee_kind === 'class' ? 'pay' : x.fee_kind, fee_text: x.fee_text ?? '', approve: x.approve, questions: [...x.questions],
       audience: x.audience, groups: (x.groups ?? []).map(g => g.id), to_feed: !!x.in_feed, words: x.post?.body ?? '', list_shown: x.list_shown, lang: x.lang ?? '',
+      checkin: x.checkin,
     })
     storeName.value = x.store?.name ?? ''
   } catch (e) { error.value = meetupError(e) }
@@ -128,6 +130,7 @@ function body(notesOK = false, anyway = false): MeetupIn {
     questions: f.questions.map(q => q.trim()).filter(Boolean), fee_kind: f.fee_kind, fee_text: f.fee_kind === 'free' ? '' : f.fee_text.trim(),
     audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: f.list_shown,
     to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: f.lang || locale.value, notes_ok: notesOK, anyway,
+    checkin: f.checkin,
   }
 }
 async function publish(anyway = false) {
@@ -262,6 +265,7 @@ const look = computed(() => catLook(f.category || 'other'))
             <label v-if="f.audience === 'public'" class="ck sw"><span>{{ t('hz.f.to_feed') }}<small>{{ t('hz.f.to_feed_sub') }}</small></span><input v-model="f.to_feed" type="checkbox" data-testid="meetup-f-feed" /></label>
             <input v-if="f.audience === 'public' && f.to_feed" v-model="f.words" maxlength="300" :placeholder="t('hz.f.words')" data-testid="meetup-f-words" />
             <label class="ck sw"><span>{{ t('hz.f.list_shown') }}<small>{{ t('hz.f.list_shown_sub') }}</small></span><input v-model="f.list_shown" type="checkbox" /></label>
+            <label class="ck sw"><span>{{ t('hz.f.checkin') }}<small>{{ t('hz.f.checkin_sub') }}</small></span><input v-model="f.checkin" type="checkbox" data-testid="meetup-f-checkin" /></label>
             <small class="muted">{{ t('hz.f.au_note') }}</small></div>
           <p v-if="!editing" class="small muted">{{ t('hz.f.quota', { open: quota.open, max: quota.max }) }}</p>
         </template>

@@ -5,12 +5,12 @@
 // its cover; the one looking's place in it is a tag.
 import { computed } from 'vue'
 import { t } from '../../i18n'
-import { catLook, countText, feeText, meetupPath, mineText, phaseText, placeText, progressText, whenText, type MeetupCard } from '../../meetups'
+import { catLook, countText, doneText, feeText, meetupPath, mineText, phaseText, placeText, progressText, whenText, type MeetupCard } from '../../meetups'
 
 const props = defineProps<{ m: MeetupCard; to?: string }>()
 const look = computed(() => catLook(props.m.category))
 const stopped = computed(() => ['done', 'cancelled', 'removed', 'folded'].includes(props.m.phase))
-const note = computed(() => phaseText(props.m) || progressText(props.m))
+const note = computed(() => doneText(props.m) || phaseText(props.m) || progressText(props.m))
 </script>
 
 <template>
