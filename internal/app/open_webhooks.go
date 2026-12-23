@@ -46,6 +46,9 @@ var WebhookTypes = []string{
 	"stock.doc_posted", "stock.low",
 	"review.created", "review.deleted",
 	"wallet.changed",
+	// the merchant can only look for what it owes the platform, and works
+	// again (docs/PLATFORM_FEE_DESIGN.md §4.14)
+	"merchant.fee_locked", "merchant.fee_unlocked",
 }
 
 const (
@@ -1123,6 +1126,16 @@ func (a *App) OpenBrief(ctx context.Context, kind string, id, branchID int64) (m
 		err = a.DB.QueryRow(ctx, `SELECT s.code, s.class, s.name, s.unit, s.archived FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id
 			WHERE s.id=$1 AND b.id=$2`, id, branchID).Scan(&code, &class, &name, &unit, &archived)
 		out = map[string]any{"id": id, "code": code, "class": class, "name": name, "unit": unit, "archived": archived}
+	case "merchant":
+		// stopped for what it owes the platform, or working again
+		// (merchant.fee_locked, merchant.fee_unlocked): as it is now
+		var l *FeeLock
+		if l, err = feeLockOf(ctx, a.DB, id); err == nil {
+			out = map[string]any{"id": id, "fee_locked": l != nil}
+			if l != nil {
+				out["currency"], out["due"], out["limit"], out["why"], out["since"] = l.Currency, l.Due, l.Limit, l.Why, l.Since
+			}
+		}
 	default:
 		return nil, tz, fmt.Errorf("no brief for %s", kind)
 	}

@@ -910,6 +910,18 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 			u.HQ = []HQRole{h}
 		}
 	}
+	// a key is the merchant's: while that can only look for what it owes
+	// the platform, so can the key (docs/PLATFORM_FEE_DESIGN.md §4.14)
+	lock, err := feeLockOf(ctx, a.DB, k.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range u.Roles {
+		u.Roles[i].FeeLock = lock
+	}
+	for i := range u.HQ {
+		u.HQ[i].FeeLock = lock
+	}
 	c.User = u
 	return c, nil
 }

@@ -397,6 +397,37 @@ type FeeBook struct {
 	// LastPaid is the last payment the platform confirmed.
 	LastPaid   int64      `json:"last_paid,omitempty"`
 	LastPaidAt *time.Time `json:"last_paid_at,omitempty"`
+	FeeBookLimit
+}
+
+// FeeBookLimit is where a book stands against its limit (FW12–FW14).
+type FeeBookLimit struct {
+	// Limit: what the merchant may owe in this currency before it can only
+	// look; nil when the platform set none. Own: it is a limit of this
+	// merchant's own, until OwnUntil when that is set.
+	Limit    *int64     `json:"limit,omitempty"`
+	Own      bool       `json:"own,omitempty"`
+	OwnUntil *time.Time `json:"own_until,omitempty"`
+	OwnNote  string     `json:"own_note,omitempty"` // the platform's page only
+	// Warn1 and Warn2: the two reminders, in percent of the limit; Level is
+	// which of them what is owed has reached (0, 1, 2).
+	Warn1 int `json:"warn1,omitempty"`
+	Warn2 int `json:"warn2,omitempty"`
+	Level int `json:"level"`
+	// OverdueDays: how long the oldest unpaid fee may stand (0: no such
+	// rule), Small: what is too little to be stopped for that. OldestAt is
+	// when the oldest part of what is owed was booked.
+	OverdueDays int        `json:"overdue_days,omitempty"`
+	Small       int64      `json:"small,omitempty"`
+	OldestAt    *time.Time `json:"oldest_at,omitempty"`
+	// Locked: this book stopped the merchant, for LockWhy (limit, overdue),
+	// at LockedAt. It ends when the book is paid off.
+	Locked   bool       `json:"locked"`
+	LockWhy  string     `json:"lock_why,omitempty"`
+	LockedAt *time.Time `json:"locked_at,omitempty"`
+	// GraceUntil: the limit went down below what is owed; the book is not
+	// stopped for it before then.
+	GraceUntil *time.Time `json:"grace_until,omitempty"`
 }
 
 // FeeRateNow is what a store's orders of a kind from a source are charged now.
@@ -422,6 +453,17 @@ type FeeSummary struct {
 	Timezone     string       `json:"timezone"`
 	Books        []FeeBook    `json:"books"`
 	Rates        []FeeRateNow `json:"rates"`
+	// Stopped: one of the books stopped the merchant. Locked: it can only
+	// look now, which is Stopped unless the platform lets it through until
+	// PassUntil (PassNote and PassBy: why and who, the platform's page only).
+	Stopped   bool       `json:"stopped"`
+	Locked    bool       `json:"locked"`
+	PassUntil *time.Time `json:"pass_until,omitempty"`
+	PassNote  string     `json:"pass_note,omitempty"`
+	PassBy    string     `json:"pass_by,omitempty"`
+	// Events: what happened for what it owes, the newest first (the
+	// reminders, stopped, working again, let through).
+	Events []FeeEventRow `json:"events"`
 }
 
 // FeeSummary is what a store sees of its merchant's platform fees.
@@ -437,6 +479,9 @@ func (a *App) FeeSummary(ctx context.Context, branchID int64) (*FeeSummary, erro
 	out.Currency, out.Timezone = b.Currency, b.Timezone
 	if !slices.ContainsFunc(out.Books, func(k FeeBook) bool { return k.Currency == b.Currency }) {
 		out.Books = append([]FeeBook{{Currency: b.Currency, Month: []FeeBySource{}}}, out.Books...)
+	}
+	if err := a.feeLockView(ctx, out, false); err != nil {
+		return nil, err
 	}
 	// the rates for this store's orders, the kinds it takes
 	err = rowsEach(ctx, a.DB, `SELECT k.kind, s.source, COALESCE(r.rate_bp, 0),
@@ -475,7 +520,11 @@ func (a *App) FeeSummary(ctx context.Context, branchID int64) (*FeeSummary, erro
 
 // AdminFeeMerchant is a merchant's platform fees as the platform sees them.
 func (a *App) AdminFeeMerchant(ctx context.Context, merchantID int64) (*FeeSummary, error) {
-	return a.feeSummary(ctx, merchantID)
+	out, err := a.feeSummary(ctx, merchantID)
+	if err != nil {
+		return nil, err
+	}
+	return out, a.feeLockView(ctx, out, true)
 }
 
 // feeMonthStart is the first moment of this month in a merchant's book's
@@ -737,6 +786,17 @@ type AdminFeeRow struct {
 	OtherFee     int64  `json:"other_fee"`
 	// OwnRate: the platform set this merchant a rate of its own that counts now.
 	OwnRate bool `json:"own_rate"`
+	// Limit: what it may owe in this currency (nil: none set), OwnLimit: a
+	// limit of its own; Level: the first or second reminder was reached.
+	// Locked: this book stopped the merchant; PassUntil: the platform lets
+	// the merchant through until then. OldestAt: when the oldest part of
+	// what it owes was booked.
+	Limit     *int64     `json:"limit,omitempty"`
+	OwnLimit  bool       `json:"own_limit,omitempty"`
+	Level     int        `json:"level"`
+	Locked    bool       `json:"locked"`
+	PassUntil *time.Time `json:"pass_until,omitempty"`
+	OldestAt  *time.Time `json:"oldest_at,omitempty"`
 }
 
 // AdminFeeTotal adds the rows of one currency up.
@@ -752,6 +812,11 @@ type AdminFeeTotal struct {
 type AdminFeeBoard struct {
 	Rows   []AdminFeeRow   `json:"rows"`
 	Totals []AdminFeeTotal `json:"totals"`
+	// Stopped: how many merchants a book has stopped (those let through
+	// included); Near: how many others reached a reminder. Of all the
+	// merchants, whatever was searched for.
+	Stopped int `json:"stopped"`
+	Near    int `json:"near"`
 }
 
 // AdminFees lists every merchant that has a fee book, those owing most
@@ -770,8 +835,14 @@ func (a *App) AdminFees(ctx context.Context, q string) (*AdminFeeBoard, error) {
 				AND r.starts_at <= now() AND r.rate_bp IS NOT NULL AND (r.ends_at IS NULL OR r.ends_at > now())
 				AND NOT EXISTS (SELECT 1 FROM fee_rates x WHERE x.scope = 'merchant' AND x.merchant_id = m.id AND x.kind = r.kind
 					AND x.source = r.source AND x.cancelled_at IS NULL AND x.starts_at <= now()
-					AND (x.starts_at, x.id) > (r.starts_at, r.id)))
+					AND (x.starts_at, x.id) > (r.starts_at, r.id))),
+			fee_limit_of(m.id, w.currency), EXISTS (SELECT 1 FROM fee_merchant_limits ml WHERE ml.merchant_id = m.id
+				AND ml.currency = w.currency AND (ml.until IS NULL OR ml.until > now())),
+			COALESCE(fl.warn1_pct, 70), COALESCE(fl.warn2_pct, 90), fs.locked_at IS NOT NULL,
+			CASE WHEN m.fee_pass_until > now() THEN m.fee_pass_until END, CASE WHEN w.balance > 0 THEN fee_oldest_unpaid(w.id) END
 		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
+		LEFT JOIN fee_limits fl ON fl.currency = w.currency
+		LEFT JOIN fee_book_states fs ON fs.merchant_id = m.id AND fs.currency = w.currency
 		LEFT JOIN LATERAL (SELECT sum(p.amount)::bigint AS fee,
 				count(*) FILTER (WHERE j.kind = 'fee_charge' AND f.source = 'mall')::int AS mall_n,
 				COALESCE(sum(p.amount) FILTER (WHERE f.source = 'mall'), 0)::bigint AS mall_fee,
@@ -783,9 +854,15 @@ func (a *App) AdminFees(ctx context.Context, q string) (*AdminFeeBoard, error) {
 		WHERE w.kind = 'fee_due' AND ($1 = '' OR m.name ILIKE '%' || $1 || '%')
 		ORDER BY w.balance DESC, m.id, w.currency`, []any{q}, func(r pgx.Rows) error {
 		var x AdminFeeRow
+		var l feeLimit
 		if err := r.Scan(&x.MerchantID, &x.MerchantName, &x.Deleted, &x.Stores, &x.Country, &x.Currency, &x.Due, &x.MonthFee,
-			&x.MallOrders, &x.MallFee, &x.WebOrders, &x.WebFee, &x.OtherFee, &x.OwnRate); err != nil {
+			&x.MallOrders, &x.MallFee, &x.WebOrders, &x.WebFee, &x.OtherFee, &x.OwnRate, &x.Limit, &x.OwnLimit, &l.Warn1, &l.Warn2,
+			&x.Locked, &x.PassUntil, &x.OldestAt); err != nil {
 			return err
+		}
+		if x.Limit != nil {
+			l.Limit = *x.Limit
+			x.Level = l.warnLevel(x.Due)
 		}
 		out.Rows = append(out.Rows, x)
 		i, ok := byCur[x.Currency]
@@ -805,6 +882,14 @@ func (a *App) AdminFees(ctx context.Context, q string) (*AdminFeeBoard, error) {
 		return nil
 	})
 	slices.SortFunc(out.Totals, func(x, y AdminFeeTotal) int { return strings.Compare(x.Currency, y.Currency) })
+	if err != nil {
+		return nil, err
+	}
+	err = a.DB.QueryRow(ctx, `SELECT (SELECT count(DISTINCT s.merchant_id) FROM fee_book_states s WHERE s.locked_at IS NOT NULL)::int,
+		(SELECT count(DISTINCT w.merchant_id) FROM wallet_accounts w LEFT JOIN fee_limits l ON l.currency = w.currency
+			WHERE w.kind = 'fee_due' AND w.balance > 0 AND w.balance * 100 >= fee_limit_of(w.merchant_id, w.currency) * COALESCE(l.warn1_pct, 70)
+				AND NOT EXISTS (SELECT 1 FROM fee_book_states s WHERE s.merchant_id = w.merchant_id AND s.locked_at IS NOT NULL))::int`).
+		Scan(&out.Stopped, &out.Near)
 	return out, err
 }
 

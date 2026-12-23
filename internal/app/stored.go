@@ -908,6 +908,11 @@ func (a *App) CreateTopup(ctx context.Context, slug string, customerID int64, in
 	if err := checkNewStoreStored(ctx, a.DB, b.ID); err != nil {
 		return nil, err
 	}
+	// a store that can only look for its fees cannot confirm a top-up, so
+	// none is asked for; the customer is not told why (FW13)
+	if b.FeeLocked {
+		return nil, errStoreClosed
+	}
 	var out *Topup
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, customerID); err != nil {

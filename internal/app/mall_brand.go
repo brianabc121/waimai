@@ -130,7 +130,8 @@ func (a *App) MallBrand(ctx context.Context, slug string, at *LatLng, lang strin
 	p := &MallBrandPage{Outlets: []MallStore{}}
 	err := a.DB.QueryRow(ctx, `SELECT c.id, c.slug, c.name, c.name_en, c.code, c.color, c.logo_url, c.cover_url, c.intro
 		FROM chain_brands c JOIN merchants m ON m.id = c.merchant_id
-		WHERE c.slug = $1 AND c.status = 'active' AND m.deleted_at IS NULL AND m.status = 'active'`, strings.ToLower(strings.TrimSpace(slug))).
+		WHERE c.slug = $1 AND c.status = 'active' AND m.deleted_at IS NULL AND m.status = 'active' AND fee_locked(m.id) IS NULL`,
+		strings.ToLower(strings.TrimSpace(slug))).
 		Scan(&p.ID, &p.Slug, &p.Name, &p.NameEn, &p.Code, &p.Color, &p.LogoURL, &p.CoverURL, &p.Intro)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, Err(http.StatusNotFound, "BRAND_UNKNOWN", "no such brand")

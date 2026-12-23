@@ -3,8 +3,9 @@
 // what every merchant owes, the payments merchants sent in and the
 // accounts they pay into, the rates, and every line of the fee books, with
 // the platform's own changes to a merchant's (a receipt, taking off,
-// correcting, paying back). Limits and locking come next. Every amount is
-// the server's (FW10).
+// correcting, paying back), the limits on what may be owed, and who is
+// stopped or let through (§4.4, §4.8–§4.11). Every amount is the server's
+// (FW10).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
@@ -15,14 +16,18 @@ import FeeStatements from '../FeeStatements.vue'
 import { clock, dayOf, fromInput } from '../staff/time'
 import AdminFeeAccounts from './AdminFeeAccounts.vue'
 import AdminFeeHand, { type FeeHandKind } from './AdminFeeHand.vue'
+import AdminFeeLimits from './AdminFeeLimits.vue'
+import AdminFeeLock from './AdminFeeLock.vue'
+import { feeTime } from '../../feeLock'
+import './feeLockStrings'
 import AdminFeePayments from './AdminFeePayments.vue'
 import './feePayStrings'
 import { monitor } from './monitor'
 
 extend({
-  'ad.fee.hint': ['商城单和店铺链接单完成后按费率记平台服务费，商家先欠着，线下转账后在系统里提交、平台确认到账。这一页看每个商户欠多少、确认付款、设收款账户和费率、查每一笔。欠费上限和停用在后面的批次。',
-    'Completed mall and store-link orders owe the platform a fee at the rate set here; the merchant owes it until it transfers the money and the platform confirms it arrived. This page shows what each merchant owes, the payments to confirm, the accounts to pay into, the rates and every line. Limits and locking come in a later batch.'],
-  'ad.fee.t.merchants': ['商户欠费', 'Merchants'], 'ad.fee.t.rates': ['费率', 'Rates'], 'ad.fee.t.lines': ['流水', 'Lines'],
+  'ad.fee.hint': ['商城单和店铺链接单完成后按费率记平台服务费，商家先欠着，线下转账后在系统里提交、平台确认到账。欠到上限的商户只能查看，付清才恢复。这一页看每个商户欠多少、谁停用了，确认付款，设收款账户、费率和欠费上限，临时放行，查每一笔。',
+    'Completed mall and store-link orders owe the platform a fee at the rate set here; the merchant owes it until it transfers the money and the platform confirms it arrived. A merchant that owes its limit can only look until it pays off. This page shows what each merchant owes and who is stopped, the payments to confirm, the accounts to pay into, the rates and the limits, letting a merchant through, and every line.'],
+  'ad.fee.t.merchants': ['商户欠费', 'Merchants'], 'ad.fee.t.rates': ['费率和上限', 'Rates and limits'], 'ad.fee.t.lines': ['流水', 'Lines'],
   'ad.fee.sum.month': ['本月平台服务费', 'Fees this month'], 'ad.fee.sum.owed': ['欠费合计', 'Owed in all'], 'ad.fee.sum.prepaid': ['预存合计', 'Paid ahead in all'],
   'ad.fee.sum.merchants': ['{n} 个商户', '{n} merchants'],
   'ad.fee.search': ['按商户名找', 'Find a merchant by name'], 'ad.fee.go': ['查找', 'Find'],
@@ -58,6 +63,8 @@ extend({
 interface AdminFeeRow {
   merchant_id: number; merchant_name: string; deleted: boolean; stores: number; country: string; currency: string; due: number; month_fee: number
   mall_orders: number; mall_fee: number; web_orders: number; web_fee: number; other_fee: number; own_rate: boolean
+  // the limit (none: no limit set), whether it is the merchant's own, the reminder reached, stopped, let through
+  limit?: number; own_limit?: boolean; level: number; locked: boolean; pass_until?: string; oldest_at?: string
 }
 interface AdminFeeTotal { currency: string; merchants: number; month_fee: number; owed: number; prepaid: number }
 interface FeeRate {
@@ -79,10 +86,12 @@ const signed = (v: number, cur: string) => (v < 0 ? '−' : '') + money(Math.abs
 
 // ---- merchants ----
 const rows = ref<AdminFeeRow[]>([]), totals = ref<AdminFeeTotal[]>([])
+// of all merchants, whatever was searched for: how many are stopped, how many others reached a reminder
+const stopped = ref(0), near = ref(0)
 const q = ref('')
 async function loadMerchants() {
-  const r = await get<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[] }>('/admin/fees/merchants' + (q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''))
-  rows.value = r.rows; totals.value = r.totals
+  const r = await get<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }>('/admin/fees/merchants' + (q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''))
+  rows.value = r.rows; totals.value = r.totals; stopped.value = r.stopped; near.value = r.near
 }
 const book = ref<FeeSummary | null>(null)
 function openLines(r: AdminFeeRow) { setTab('lines', { merchant: String(r.merchant_id), currency: r.currency }) }
@@ -197,24 +206,30 @@ watch(tab, load)
           </div>
         </div>
       </div>
-      <form class="row" style="gap:6px" @submit.prevent="load">
+      <form class="row wrap" style="gap:6px;align-items:center" @submit.prevent="load">
         <input v-model="q" :placeholder="t('ad.fee.search')" style="max-width:260px" data-testid="afee-q" />
         <button class="btn small">{{ t('ad.fee.go') }}</button>
+        <span v-if="stopped" class="tag bad" data-testid="afee-stopped">{{ t('ad.fee.k.stopped', { n: stopped }) }}</span>
+        <span v-if="near" class="tag warn" data-testid="afee-near">{{ t('ad.fee.k.near', { n: near }) }}</span>
       </form>
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="afee-merchants">
           <thead><tr><th>{{ t('ad.fee.c.merchant') }}</th><th class="r">{{ t('ad.fee.c.mall') }}</th><th class="r">{{ t('ad.fee.c.web') }}</th>
             <th class="r">{{ t('ad.fee.c.month') }}</th><th class="r">{{ t('ad.fee.c.due') }}</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="r in rows" :key="r.merchant_id + r.currency" data-testid="afee-merchant" :data-merchant="r.merchant_id">
+            <tr v-for="r in rows" :key="r.merchant_id + r.currency" data-testid="afee-merchant" :data-merchant="r.merchant_id" :data-locked="r.locked || null">
               <td><b>{{ r.merchant_name }}</b> <span class="muted small">#{{ r.merchant_id }}</span>
+                <span v-if="r.locked" class="tag bad" data-testid="afee-row-locked">{{ t('ad.fee.k.tag.locked') }}</span>
+                <span v-else-if="r.pass_until" class="tag warn" data-testid="afee-row-pass">{{ t('ad.fee.k.tag.pass', { time: feeTime(r.pass_until) }) }}</span>
+                <span v-else-if="r.level" class="tag warn" data-testid="afee-row-near">{{ t('ad.fee.k.tag.l' + r.level) }}</span>
                 <span v-if="r.own_rate" class="tag" data-testid="afee-own">{{ t('ad.fee.own') }}</span><span v-if="r.deleted" class="tag">{{ t('ad.fee.deleted') }}</span>
                 <div class="small muted">{{ r.country }} · {{ r.currency }} · {{ t('ad.fee.c.stores', { n: r.stores }) }}</div></td>
               <td class="r">{{ t('ad.fee.c.n', { n: r.mall_orders, v: money(r.mall_fee, r.currency) }) }}</td>
               <td class="r">{{ t('ad.fee.c.n', { n: r.web_orders, v: money(r.web_fee, r.currency) }) }}</td>
               <td class="r">{{ money(r.month_fee, r.currency) }}<div v-if="r.other_fee" class="small muted">{{ t('ad.fee.other', { v: signed(r.other_fee, r.currency) }) }}</div></td>
               <td class="r" data-testid="afee-due"><b v-if="r.due >= 0" :class="{ owe: r.due > 0 }">{{ money(r.due, r.currency) }}</b>
-                <span v-else>{{ t('ad.fee.prepaid', { v: money(-r.due, r.currency) }) }}</span></td>
+                <span v-else>{{ t('ad.fee.prepaid', { v: money(-r.due, r.currency) }) }}</span>
+                <div class="small muted" data-testid="afee-row-limit">{{ r.limit != null ? t('ad.fee.k.limit_of', { v: money(r.limit, r.currency) }) : t('ad.fee.k.no_limit') }}<template v-if="r.own_limit"> · {{ t('ad.fee.k.tag.own') }}</template></div></td>
               <td class="r"><button class="btn small" data-testid="afee-open" @click="openLines(r)">{{ t('ad.fee.book') }}</button></td>
             </tr>
             <tr v-if="!rows.length"><td colspan="6" class="muted" style="text-align:center;padding:24px">{{ t('ad.fee.none') }}</td></tr>
@@ -227,6 +242,7 @@ watch(tab, load)
     <AdminFeeAccounts v-if="tab === 'accounts'" />
 
     <template v-if="tab === 'rates'">
+      <AdminFeeLimits />
       <p class="muted small" style="margin:0">{{ t('ad.fee.r.hint', { n: raiseDays }) }}</p>
       <div class="card stack">
         <h2>{{ t('ad.fee.r.add') }}</h2>
@@ -295,6 +311,7 @@ watch(tab, load)
           </span>
         </div>
         <FeeStatements v-if="months" :key="months + ':' + book.merchant_id + ':' + lines.length" :currency="months" :path="`/admin/fees/merchants/${book.merchant_id}/statements`" style="margin-top:10px" />
+        <AdminFeeLock :summary="book" @changed="book = $event; notice = t('ad.fee.k.done')" />
       </div>
       <AdminFeeHand v-if="hand && book" :what="hand.what" :summary="book" :book="hand.book" @close="hand = null" @done="handDone" />
       <div class="card" style="padding:0;overflow:auto">
@@ -324,6 +341,7 @@ watch(tab, load)
 <style scoped>
 .r { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .owe { color: var(--bad); }
+.tag.bad { background: #b3261e; color: #fff; }
 .hands .btn { margin-inline-start: 6px; }
 .subtabs .badge { margin-inline-start: 6px; }
 .sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }

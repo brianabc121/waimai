@@ -189,9 +189,14 @@ func chargeOrderFee(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	if err != nil {
 		return err
 	}
-	return postNew(ctx, tx, journal{Kind: "fee_charge", Idem: fmt.Sprintf("fee_charge:%d", orderID), BranchID: f.BranchID,
+	if err := postNew(ctx, tx, journal{Kind: "fee_charge", Idem: fmt.Sprintf("fee_charge:%d", orderID), BranchID: f.BranchID,
 		Currency: f.Currency, OrderID: orderID, Actor: Actor{Type: "system"}},
-		posting{due.ID, fee}, posting{charged.ID, -fee})
+		posting{due.ID, fee}, posting{charged.ID, -fee}); err != nil {
+		return err
+	}
+	// what is owed went up: at the limit the merchant can only look from
+	// this moment (FW12)
+	return feeBookSync(ctx, tx, f.MerchantID, f.Currency, feeSync{})
 }
 
 // refundFeeBase is what the platform's fee is worked out on once dishes
@@ -240,9 +245,12 @@ func refundOrderFee(ctx context.Context, tx pgx.Tx, orderID, refundID, base int6
 	if err != nil {
 		return err
 	}
-	return postNew(ctx, tx, journal{Kind: "fee_return", Idem: fmt.Sprintf("fee_return:%d:%d", orderID, refundID), BranchID: f.BranchID,
+	if err := postNew(ctx, tx, journal{Kind: "fee_return", Idem: fmt.Sprintf("fee_return:%d:%d", orderID, refundID), BranchID: f.BranchID,
 		Currency: f.Currency, OrderID: orderID, RefundID: refundID, Actor: actor},
-		posting{due.ID, -back}, posting{charged.ID, back})
+		posting{due.ID, -back}, posting{charged.ID, back}); err != nil {
+		return err
+	}
+	return feeBookSync(ctx, tx, f.MerchantID, f.Currency, feeSync{})
 }
 
 // checkOrderFee checks one order's platform fee against the order and the
@@ -367,6 +375,11 @@ func checkFeeBooks(ctx context.Context, q Querier) ([]string, error) {
 	}
 	more, err := checkFeePayBooks(ctx, q)
 	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	// W69 who is stopped for what it owes follows the books (FW12–FW14)
+	if more, err = checkFeeLocks(ctx, q); err != nil {
 		return nil, err
 	}
 	bad = append(bad, more...)

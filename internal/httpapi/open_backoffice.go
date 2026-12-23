@@ -425,5 +425,9 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 			map[string]any{"why": "approval"}))
 		return
 	}
+	// the merchant can only look for what it owes the platform: so can its key
+	if !s.feeGate(c) {
+		return
+	}
 	c.Next()
 }

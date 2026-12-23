@@ -161,7 +161,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 ### 2.3a 平台服务费（编号 FW，“服务”的拼音；`checkOrderFee` 逐单 + `checkFeeBooks` 全账本；docs/PLATFORM_FEE_DESIGN.md 第 9 节）
 
-> 平台服务费怎么记账（账户 `fee_due`、`fee_charged`、`fee_received`、`fee_offset`、`fee_waived`，凭证 `fee_charge`、`fee_return`、`fee_pay`、`fee_pay_revoke`、`fee_offset`、`fee_waive`、`fee_adjust`、`fee_refund`，规则 W63–W68，记账样例 B-S73–B-S77）在 [BALANCE_CHECK.md](BALANCE_CHECK.md)。下表是它和订单金额的关系。第一批（计费和记账）落实 FW1–FW11；第二批（付款）不加 FW 规则：付款、减免、更正、抵扣只动服务费账，订单金额和每张单的服务费照旧，FW10、FW11 补了付款和月账单那几个数；FW12–FW14（欠费停用）在第三批。
+> 平台服务费怎么记账（账户 `fee_due`、`fee_charged`、`fee_received`、`fee_offset`、`fee_waived`，凭证 `fee_charge`、`fee_return`、`fee_pay`、`fee_pay_revoke`、`fee_offset`、`fee_waive`、`fee_adjust`、`fee_refund`，规则 W63–W69，记账样例 B-S73–B-S78）在 [BALANCE_CHECK.md](BALANCE_CHECK.md)。下表是它和订单金额的关系。第一批（计费和记账）落实 FW1–FW11；第二批（付款）不加 FW 规则：付款、减免、更正、抵扣只动服务费账，订单金额和每张单的服务费照旧，FW10、FW11 补了付款和月账单那几个数；第三批（欠费停用）落实 FW12–FW14：不加账户和凭证、不动订单金额，只按服务费账上欠的数决定商户还能不能开始新的生意（状态表 `fee_book_states`，余额规则 W69，样例 FW-S7 = B-S78）。
 
 平台服务费是**商家欠平台的钱**，按订单金额算、记在商户的服务费账上，**不是订单金额的一部分**：计价引擎的阶段和结果不变，订单的应付、优惠、税、分摊、金额流水、对账营业额一个数都不变（FW9）。它和堂食服务费（`orders.service_charge`）、外卖平台的佣金（`order_platform_fees`）不是一回事。每张订单一行 `order_fees`（下单时写），每次完成后的退款一行 `order_fee_returns`。
 
@@ -178,8 +178,11 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | FW9 | **服务费不进订单金额**：记、退回服务费前后，订单的应付、优惠、税、每行分摊、金额流水、对账营业额都不变，D、R、P 各条照旧全过（记和退回都在每一步 `checked` 里一起验） |
 | FW10 | **页面不算服务费**：订单详情的“平台服务费”一行（`GET /merchant/orders/:id/fee`：完成前是按现在的订单估的 `estimate`，完成后是记的）、账单页的一列、对账页的一节、“平台服务费”页的欠费、本月合计、费率和明细，都是服务器给的数；`web/src/fees.ts` 只有 `rateText`（500 → 5%）一个换写法的函数。顾客看到的订单里没有服务费。第二批：“去付款”里默认填的金额是服务器给的欠费（可以改，多付算预存）；等平台确认的笔数和金额、上次付款、付款记录、明细里付款和平台改动的每一行、月账单的每一列，都是服务器给的；平台券月结单上“抵服务费多少、实付多少”也是服务器给的（`Settlement.fee_offset`、`transfer`），页面不拿金额去减 |
 | FW11 | **各处的数对得上明细**：账单页每张单的“平台服务费” = 这张单现在的服务费（`order_fees.fee` = 它的 `fee_charge` − 它的 `fee_return` 之和，W64）；对账页“平台服务费”一节按本店、所选日期（门店时区）里记账的凭证算：本期记的 − 本期退回的 = 这段时间本店明细之和；“现在欠平台”是整个商户这种货币的欠费（`fee_due` 的余额），多家门店时写明是全商户的。第二批：月账单是从账本现算的，不另存一份：每个月 月底欠 = 月初欠 + 本月记的 − 退款退回 − 付款（确认的 − 撤销的 − 退回的预存）− 月结款抵扣 − 减免 ± 更正，下个月的月初欠 = 这个月的月底欠，最新一个月的月底欠 = 现在欠的；“本月记的”按来源分开的几行之和 = 本月记的（`TestPlatformFeePayLinesAndStatement`） |
+| FW12 | **欠到上限就停用，看的是服务费账上的数**（第三批，`feeBookSync`：记服务费、退回、付款、减免、更正、抵扣的同一个事务里最后做，锁着这本账的 `fee_due`）：商户某种货币欠的（`fee_due` 的余额）≥ 这种货币的上限，当场停用（`fee_book_states.locked_at`，原因 `limit`，存下那一刻欠的和上限）。上限 = 商户单独设的、没到期的那个，没有就用平台给这种货币设的（数据库函数 `fee_limit_of`）；**没设上限的货币不停用**，服务费照记。欠的 × 100 ≥ 上限 × 第一条线 / 第二条线（默认 70、90）各提醒一次；回到线以下再上来会再提醒。另一个条件：最早一笔没付清的服务费（付款先还最早记的，`fee_oldest_unpaid`）拖满 `overdue_days` 整天（默认 60，0 = 不看），并且欠的 > `small_amount`，也停用（原因 `overdue`；到期前 15 天、5 天各提醒一次）；这一条只跟时间走，由后台任务 `fee_watch`（每 10 分钟）和改上限时看。平台把上限调到比现在欠的还低，不当场停，告诉商户、给 3 天（`grace_until`）。**一本账停用 = 整个商户停用**（数据库函数 `fee_locked(商户)`，所有地方只问它）；平台临时放行期间（`merchants.fee_pass_until`，最长 7 天，到点自己失效）不算停用。上限和欠的都是服务器里整数分直接比，页面只显示 |
+| FW13 | **停用期间不开始新的生意；已经开始的照常做完、照常算钱**（第三批）。顾客这边：新报价、下单、扫码开桌、预约、取号、充值、集运新申请都回 `STORE_CLOSED`（`Branch.takesOrders`，不说原因），商城不列这家店，店铺页写“暂停接单”；已有的订单和已开的桌还能加单（`takesMore`）。商户这边（门店后台、总部、员工工作台、骑手、后厨屏、开放接口的密钥）：写接口**默认拦**，回 `402 FEE_LOCKED`（带欠的、上限、货币、原因），只有登记表里的放行（`internal/httpapi/platform_fee_gate.go` 的 `feeOpen`、`feeOpenUnder`）：付服务费和联系平台、把停用前的订单 / 桌台 / 预约 / 集运单做完（接单、出餐、配送、结账、核款、取消）、给顾客退钱、文字回复顾客、标已读这类不改生意的。外卖平台往这家店推单也拒绝。**钱照原来的规则算**：停用前下的单在停用期间完成，照 FW3–FW6 记服务费（欠的继续涨）；退款照 FW7 退回；订单的应付、分摊、流水不变（FW9）。验：`TestFeeGateRoutes` 把服务器的每一条写路由过一遍（要么在放行表里、要么被拦，新路由不登记就是被拦；放行表里不存在的路由报错；一批“必须被拦”的路由点名检查），`TestPlatformFeeLockOverHTTP` 逐个调用，`TestPlatformFeeLockOnlyLooks`；每小时的 `checkFeeLocks` 查停用 1 分钟以后有没有新订单（放行的时段除外） |
+| FW14 | **付清才恢复，付一部分不恢复**（第三批，和 FW12 同一个地方、同一个事务）：停用的账在下面两种情况当场恢复（事件 `unlocked`，原因 `paid`）：欠的 ≤ 0（付清、全部减免、全部退回）；或者平台确认的这笔付款 ≥ 商家提交那一刻欠的（`fee_payments.due_then`：等平台确认的工夫，手上的单做完又记了服务费，不算没付清），并且剩下的 < 上限。部分付款、减免一部分、退款退回一部分，**哪怕回到上限以下也不恢复**。平台调高上限（或给商户单独设上限）以后，因为上限停用的、欠的 < 新上限、也没拖过天数的恢复（原因 `limit_up`）。恢复不记任何凭证，只改状态；`checkFeeLocks`：停用着的账欠的一定 > 0 |
 
-每一步怎么验：app 包的 `checked(t, "步骤", orderID)` 现在也跑 `checkOrderFee`（FW3、FW5、FW6、FW7、W64），`walletClean` 的全账本检查跑 `checkFeeBooks`（W63、W64）；`TestPlatformFeeChecksAndBoard` 故意改账，确认每一条都能查出来。
+每一步怎么验：app 包的 `checked(t, "步骤", orderID)` 现在也跑 `checkOrderFee`（FW3、FW5、FW6、FW7、W64），`walletClean` 的全账本检查跑 `checkFeeBooks`（W63–W67）和 `checkFeeLocks`（W69：FW12、FW14 的状态对得上账，FW13 停用期间没有新订单）；`TestPlatformFeeChecksAndBoard`、`TestPlatformFeeLockChecks` 故意改账、改状态，确认每一条都能查出来。FW13 的“哪些写接口放行”由 httpapi 的 `TestFeeGateRoutes` 逐条路由验（见 FW13）。
 
 ### 2.2b 班次报表（编号 SH；`App.ShiftDay`、`App.ShiftRange`，docs/SHIFT_DESIGN.md 第 5、6 节）
 
@@ -623,6 +626,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 132 | 平台服务费第一批：计费和记账（规则 FW1–FW11、C12，BALANCE_CHECK.md W63、W64、W68；样例 FW-S1–FW-S6、FW-S10–FW-S14、B-S73；130、131 两个号留给同时在做的自建群拼单）。同一篮（饭 120.00 + 面 130.00 × 2 = 380.00，包装费 10.00，配送费 49.00，应付 439.00）：商城单送达记 **19.50**、店铺链接单记 **1.95**，送达前只有预计、不记；订单自己的钱不变；退饭退回 6.00、再全退退回 13.50，一次全退也是 19.50；明细、欠费、本月合计、对账那一节对得上（3 单记 40.95、退回 39.00、净 1.95）。满减 + 店铺配送费券 + 平台券 26.50；外加税 25.00；0.5% 的 187.00 → 0.94、45.00 → 0.23、0.90 → 不记，封顶 150.00；先下单后改费率仍按 5%，商户单独 3% 记 11.70，涨价不到 7 天 `FEE_RAISE_NOTICE`、开始了取消不了 `FEE_RATE_BEGUN`；店员下的单没有费率、取消的单不记；服务单（平台券 50.00）22.50 / 2.25，退款退回；集运单 64.00 / 6.40；门店搬到泰国以后比索的单照旧记在比索账上。改账后 FW3、FW5、FW6、FW7、W63、W64 都能查出来。每步 `checked`，最后 `walletClean` | `TestPricingCheckSamplesPlatformFee`（引擎）；`TestPlatformFeeMallAndOwnPage`、`TestPlatformFeeSampleS3_Discounts`、`TestPlatformFeeSampleS4_TaxOnTop`、`TestPlatformFeeSampleS5_Rounding`、`TestPlatformFeeSampleS10_Rates`、`TestPlatformFeeSampleS12_StoreMovedCountry`、`TestPlatformFeeNotCharged`、`TestPlatformFeeServiceOrder`、`TestPlatformFeeParcelOrder`、`TestPlatformFeeChecksAndBoard`、`TestBalanceSamplePlatformFee`；接口 `TestPlatformFeeOverHTTP` |
 | 133 | 自建群拼单的页面：金额都是后端给的，页面不加减（第 5 节第 6 条；规则 HD3–HD5、HD7）。演示店（价内税 12%、包装费 10.00、满 200 减 20）、配送费 49.00：A 卤肉饭 159.00、B 冰柠檬茶 69.00 + 无盐地瓜条 99.00、C 卤肉饭 159.00（发起人先删掉 C 的瓶装水）→ 应付 525.00；手算：优惠 20.00 按 159 / 168 / 159 分是 6.54 / 6.92 / 6.54，商品份 152.46 / 161.08 / 152.46，整单份 59.00 按人头 19.67 / 19.67 / 19.66，应给 172.13 / 180.75 / 172.12。结算页“每人应给你多少”三行之和 = 应付；下单后拼单页、群里的拼单卡写的 = 接口给的 = 结算页写的；三份之和 = 订单应付、整单份每人差不超过 1 分；发起人读到“大家一共应给你”= 另两份之和。商家接单后顾客原因退 C 的卤肉饭 → 应付 366.00：优惠 9.72 / 10.28，商品份 149.28 / 157.72 / 0，整单份 29.50 / 29.50 / 0，应给 178.78 / 187.22 / 0，三个人都带“原来” | `e2e/group-order.cjs`（查的是上面这些等式和页面 = 接口，不写死配送费） |
 | 134 | 平台服务费第二批：付款（BALANCE_CHECK.md 规则 W63、W65–W67，样例 B-S74–B-S77，也就是方案的 FW-S8、FW-S9；订单金额和每张单的服务费不变，规则 FW9–FW11）。商城自取单 390.00 记 19.50：两单欠 39.00，提交 30.00 不记账、确认后欠 9.00，再付 1,009.00 预存 1,000.00，第三单后预存 980.50；提交 39.00 到账 35.00 欠 4.00，撤销回到 39.00，退回、撤回不记；减免 9.00、更正 +5.00 和 −10.00、记收款 125.00、退预存 60.00 之后预存 40.00，上限 30.00 / 34.00 / 40.00 多一分拒绝；平台券月结款 50.00：欠 19.50 的抵 19.50 实付 30.50，欠 58.50 的全抵剩 8.50、月结单自动结清，有预存的不抵。每一步五个账户相加 = 0；记、付、退前后订单的应付不变（每单 `checked`）；页面上欠费、待确认、明细、月账单、月结单的“实付”都是接口给的 | `TestBalanceSampleFeePay`、`TestBalanceSampleFeePayTakenBack`、`TestBalanceSampleFeeChanges`、`TestBalanceSampleFeeOffset`、`TestPlatformFeePaySubmit`、`TestPlatformFeePayLinesAndStatement`、`TestPlatformFeeRateNote`、httpapi `TestPlatformFeePayOverHTTP`、`e2e/platform_fee_pay.cjs` |
+| 136 | 平台服务费第三批：欠费停用（规则 FW12–FW14，BALANCE_CHECK.md 规则 W69、样例 B-S78，也就是方案的 FW-S7；135 留给同时在做的商家拼单第一批；不加账户和凭证，订单金额和每张单的服务费不变，FW9）。商户单独上限 50.00，商城自取单 390.00 记 19.50：欠 19.50 不提醒，39.00（78%）第一次提醒，再一单 130.00 记 6.50 欠 45.50（91%）第二次提醒，再一单欠 65.00 ≥ 50.00 停用；停用后新报价 `STORE_CLOSED`，停用前下的单照常交付、照常记 19.50（欠 84.50）；付 60.00 欠 24.50 在上限以下**仍停用**；提交 24.50（那一刻欠的）等确认时又交付一单欠 44.00，确认 24.50 ≥ 提交时欠的 → 恢复，留 19.50。另：上限 30.00 时停用、临时放行最长 7 天（多了拒绝）、放行到点和提前结束都回到停用、减免一部分不恢复、全部减免恢复；没设上限的货币不停用；调低上限给 3 天、调高上限自动恢复；最早一笔拖满 60 天停用、欠的不超过小额线不停；有欠费的商户不能删。每一步五个账户相加 = 0（`s.book`）、订单 `checked`，最后 `walletClean`；页面上的欠费、上限、百分比、条的颜色都是接口给的 | `TestBalanceSampleFeeLock`、`TestPlatformFeeLockOnlyLooks`、`TestPlatformFeeLimitAndStanding`、`TestPlatformFeeLockChecks`、`TestPlatformFeeTellsThePlatform`、httpapi `TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`、`web/tests/feebar.test.mjs`、`e2e/platform_fee_lock.cjs` |
 
 ---
 
@@ -2966,9 +2970,9 @@ LQ-S1 的店。A 套餐 380.00 − 30.00 + 49.00 = **399.00**，顾客说用 ₱
 - 修之前：服务器按 851.00 分，601.00 先抵 A 的，B 的 **250.00** 记成少交、挂在 Rommel 名下，页面没问过“少了”那一句
 - 页面重新读到 851.00，交 **851.00**：两笔都收回，没有少交
 
-### FW-S1 到 FW-S14 平台服务费（规则 FW1–FW11、C12；引擎样例 `TestPricingCheckSamplesPlatformFee`，真库测试见各条；docs/PLATFORM_FEE_DESIGN.md 第 9.3 节；记账在 BALANCE_CHECK.md 的 B-S73）
+### FW-S1 到 FW-S14 平台服务费（规则 FW1–FW14、C12；引擎样例 `TestPricingCheckSamplesPlatformFee`，真库测试见各条；docs/PLATFORM_FEE_DESIGN.md 第 9.3 节；记账在 BALANCE_CHECK.md 的 B-S73）
 
-样例门店“马卡蒂小馆”：菲律宾，没有税、没有服务费，包装费 10.00，配送费 49.00；饭 120.00，面 130.00。默认费率：商城单 5%，店铺链接单 0.5%，别的来源不收。FW-S8（预存）和 FW-S9（月结款抵服务费）是第二批的，只动服务费账、不动订单金额，手算过程写在 BALANCE_CHECK.md 第 4 节的 B-S74 和 B-S77（同一批还有 B-S75、B-S76）；FW-S7（欠费上限、停用）是第三批的事，到时候再写进来。
+样例门店“马卡蒂小馆”：菲律宾，没有税、没有服务费，包装费 10.00，配送费 49.00；饭 120.00，面 130.00。默认费率：商城单 5%，店铺链接单 0.5%，别的来源不收。FW-S8（预存）和 FW-S9（月结款抵服务费）是第二批的，只动服务费账、不动订单金额，手算过程写在 BALANCE_CHECK.md 第 4 节的 B-S74 和 B-S77（同一批还有 B-S75、B-S76）；FW-S7（欠费上限、停用、付清恢复）是第三批的，订单金额一个数不变，手算过程写在 BALANCE_CHECK.md 第 4 节的 B-S78，下面只列结果。
 
 **FW-S1 商城单，没有优惠**（`TestPlatformFeeMallAndOwnPage`）
 
@@ -3011,6 +3015,14 @@ FW-S1 那张单（计费金额 390.00，记了 19.50）送达以后：
 2. 再退两份面（最后一件连包装费、配送费一起退）：计费金额 0，服务费 0；再退回 **13.50**；商户欠 **1.95**
 3. 两次合计 6.00 + 13.50 = 19.50 = 当初记的。另一张同样的单一次全退：退回 **19.50**，一张凭证（FW8）
 4. 本店明细从新到旧：−19.50、+19.50、−13.50、−6.00、+1.95、+19.50，相加 **1.95** = 现在欠的；对账页这一天：3 单记 19.50 + 1.95 + 19.50 = **40.95**，退回 3 笔 6.00 + 13.50 + 19.50 = **39.00**，净 **1.95**（FW11）
+
+**FW-S7 欠费上限、停用、付清恢复**（`TestBalanceSampleFeeLock`；手算过程是 BALANCE_CHECK.md 的 B-S78）
+
+- 这家店的商户单独上限 50.00（提醒线 70%、90%）；商城自取单，商品 390.00 的服务费 19.50，130.00 的 6.50
+- 欠 19.50（39%）不提醒 → 39.00（78%）第一次提醒 → 45.50（91%）第二次提醒 → 65.00 ≥ 50.00 **停用**（FW12）
+- 停用中：新报价 `STORE_CLOSED`；停用前下的单照常交付，照常记 19.50，欠 84.50；订单的应付不变（FW13、FW9）
+- 平台确认 60.00：欠 24.50，在上限以下，**仍停用**（FW14）
+- 店主提交 24.50（那一刻欠的）；确认前又交付一单，欠 44.00；平台确认 24.50 ≥ 提交时欠的 → **恢复**，留 19.50 不提醒
 
 **FW-S10 改费率、商户单独的费率**（`TestPlatformFeeSampleS10_Rates`）
 

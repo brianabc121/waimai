@@ -2447,7 +2447,11 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			var body, plaza string
 			var pinned bool
 			err := tx.QueryRow(ctx, `SELECT id, branch_id, brand_id, body, pinned_at IS NOT NULL, plaza FROM posts
-				WHERE status='scheduled' AND publish_at <= now() AND NOT (id = ANY($1)) ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).
+				WHERE status='scheduled' AND publish_at <= now() AND NOT (id = ANY($1))
+					-- a merchant that can only look for what it owes the platform
+					-- publishes when it works again (docs/PLATFORM_FEE_DESIGN.md §4.9)
+					AND fee_locked((SELECT b.merchant_id FROM branches b WHERE b.id = posts.branch_id)) IS NULL
+				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).
 				Scan(&id, &branchID, &brandID, &body, &pinned, &plaza)
 			if isNoRows(err) {
 				done = true
