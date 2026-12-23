@@ -34,7 +34,7 @@ var guideAckSteps = []string{"profile", "payments", "translate", "kitchen", "rul
 // parcel guide's, the daily checklists and the hiring guide's first job are
 // steps too (review 5b80f72 B12b-15).
 var guideSkippable = []string{"profile", "place", "goods", "tables", "images", "payments", "try",
-	"staff", "rider", "app", "platforms", "promo", "post", "group", "translate", "kitchen",
+	"theme", "staff", "rider", "app", "platforms", "promo", "post", "group", "translate", "kitchen",
 	"rooms", "services", "people", "rules", "warehouse", "lines", "handover", "check", "checklist", "job"}
 
 // GuideStep is one line of the guide.
@@ -122,6 +122,9 @@ type guideData struct {
 	jobs                                  bool
 	// the store has a daily checklist (docs/CHECKLIST_DESIGN.md §5.5)
 	checklists bool
+	// the store published a look of its page, its own choice of template
+	// (docs/STORE_THEME_DESIGN.md): until then guests see the default one
+	themed bool
 	// a store that sells services: services on sale, people with hours,
 	// rooms, a service order (the try) and one waiting to be confirmed
 	services                             int
@@ -170,13 +173,14 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		`+parcelCheckedSQL+`,
 		EXISTS (SELECT 1 FROM licence_rules lr JOIN branch_licences bl ON bl.rule_id = lr.id AND bl.branch_id = b.id
 			WHERE lr.industry = 'parcel' AND bl.status = 'pending' AND `+ruleForSQL+`),
-		EXISTS (SELECT 1 FROM checklist_branches cb WHERE cb.branch_id = b.id)
+		EXISTS (SELECT 1 FROM checklist_branches cb WHERE cb.branch_id = b.id),
+		EXISTS (SELECT 1 FROM store_themes t WHERE t.branch_id = b.id AND t.published IS NOT NULL)
 		FROM branches b
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
 			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs,
 			&d.services, &d.people, &d.rooms, &d.booked, &d.bookedWaiting,
-			&d.warehouse, &d.lines, &d.handover, &d.shipped, &d.checkAsked, &d.checked, &d.checkWaiting, &d.checklists)
+			&d.warehouse, &d.lines, &d.handover, &d.shipped, &d.checkAsked, &d.checked, &d.checkWaiting, &d.checklists, &d.themed)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -233,6 +237,9 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 	if modes.DineIn && !dineInOnly {
 		more = append(more, step("tables", d.tables > 0, false))
 	}
+	// the look of the store's page: a template of its own choice, published
+	// (docs/STORE_THEME_DESIGN.md); a store that never chose shows the default
+	more = append(more, step("theme", d.themed, false))
 	more = append(more, step("staff", d.staff, false))
 	if modes.Delivery {
 		more = append(more, step("rider", d.rider, false))
@@ -312,6 +319,7 @@ func serviceGuide(b *Branch, d guideData, step func(string, bool, bool) GuideSte
 
 func serviceGuideMore(d guideData, step func(string, bool, bool) GuideStep, acked func(string) bool) []GuideStep {
 	return []GuideStep{step("profile", acked("profile"), false), step("payments", acked("payments"), false),
+		step("theme", d.themed, false),
 		step("staff", d.staff, false), step("promo", d.promoOn, false), step("group", d.grouped, false),
 		step("translate", acked("translate"), false), step("checklist", d.checklists, false)}
 }

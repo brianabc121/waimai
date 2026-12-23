@@ -95,9 +95,19 @@ func TestOpeningGuide(t *testing.T) {
 	if g := stepOf(o, "goods"); g.Count != 1 || g.Need != 5 || g.Done {
 		t.Fatalf("goods %+v", g)
 	}
-	// a delivery store's next things: staff, riders, platforms, an offer, languages, the kitchen
-	if want := []string{"staff", "rider", "platforms", "promo", "post", "group", "translate", "kitchen", "checklist"}; !slices.Equal(keysOf(o.More), want) {
+	// a delivery store's next things: the look of its page, staff, riders,
+	// platforms, an offer, languages, the kitchen
+	if want := []string{"theme", "staff", "rider", "platforms", "promo", "post", "group", "translate", "kitchen", "checklist"}; !slices.Equal(keysOf(o.More), want) {
 		t.Fatalf("more %v", keysOf(o.More))
+	}
+	// the look: a draft is not a choice yet, publishing it is
+	noErr(t, a.SaveThemeDraft(ctx, out.BranchID, 0, "delivery", app.ThemeLook{Theme: "classic", Preset: "teal"}))
+	if stepOf(guideOf(t, out), "theme").Done {
+		t.Fatal("theme done with a draft only")
+	}
+	noErr(t, a.PublishTheme(ctx, out.BranchID, 0, "delivery", owner))
+	if !stepOf(guideOf(t, out), "theme").Done {
+		t.Fatal("theme not done after publishing a look")
 	}
 
 	// it cannot open yet, and says what is left
@@ -311,7 +321,7 @@ func TestOpeningGuideServiceStore(t *testing.T) {
 	if want := []string{"images", "rooms", "services", "people", "rules"}; !slices.Equal(o.Missing, want) {
 		t.Fatalf("missing %v", o.Missing)
 	}
-	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") {
+	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") || !slices.Contains(keysOf(o.More), "theme") {
 		t.Fatalf("more %v", keysOf(o.More))
 	}
 	actor := app.Actor{Type: "staff", ID: out.User.ID}
@@ -447,7 +457,7 @@ func TestOpeningGuideParcelStore(t *testing.T) {
 	if want := []string{"images", "warehouse", "lines", "handover"}; !slices.Equal(o.Missing, want) {
 		t.Fatalf("missing %v", o.Missing)
 	}
-	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") {
+	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") || !slices.Contains(keysOf(o.More), "theme") {
 		t.Fatalf("more %v", keysOf(o.More))
 	}
 	owner := app.Actor{Type: "staff", ID: out.User.ID}
