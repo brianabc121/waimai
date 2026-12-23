@@ -130,6 +130,19 @@
   $.status string
   $.store_id string
   $.type string
+@export
+  $ object
+  $.created_at string
+  $.expires_at string|null
+  $.from string
+  $.id string
+  $.kind string
+  $.ready_at string|null
+  $.rows integer
+  $.size integer
+  $.status string
+  $.store_id string
+  $.to string
 @item
   $ object
   $.category_id string
@@ -323,6 +336,195 @@
   $.total_quota integer|null
   $.used integer
   $.value integer
+@reconciliation
+  $ object
+  $.brands array
+  $.brands[] object
+  $.brands[].amount integer
+  $.brands[].brand_id string
+  $.brands[].code string
+  $.brands[].commission integer
+  $.brands[].count integer
+  $.brands[].name string
+  $.brands[].platform integer
+  $.brands[].refunds integer
+  $.cash object
+  $.cash.change_count integer
+  $.cash.change_in integer
+  $.cash.change_pending integer
+  $.cash.change_taken integer
+  $.cash.claims_out integer
+  $.cash.counter integer
+  $.cash.courier_over integer
+  $.cash.expected integer
+  $.cash.float_in integer
+  $.cash.float_out integer
+  $.cash.float_owed integer
+  $.cash.late_cash integer
+  $.cash.overpaid integer
+  $.cash.packs_in integer
+  $.cash.packs_out integer
+  $.cash.refunded integer
+  $.cash.rider_collected integer
+  $.cash.rider_earlier integer
+  $.cash.rider_pending integer
+  $.cash.rider_returned integer
+  $.cash.rider_short integer
+  $.cash.staff_in integer
+  $.cash.staff_out integer
+  $.cash.stored_in integer
+  $.cash.stored_out integer
+  $.cash.supplier_in integer
+  $.cash.supplier_out integer
+  $.cash.tips integer
+  $.cash.top_up integer
+  $.cash.waived integer
+  $.cash_count null
+  $.claims object
+  $.claims.count integer
+  $.claims.offline integer
+  $.claims.offline_cash integer
+  $.claims.revoked integer
+  $.claims.revoked_cash integer
+  $.claims.to_balance integer
+  $.claims.total integer
+  $.count integer
+  $.couriers object
+  $.couriers.count integer
+  $.couriers.fee integer
+  $.currency string
+  $.discounts object
+  $.discounts.cash_round integer
+  $.discounts.coupon integer
+  $.discounts.hq integer
+  $.discounts.platform_merchant integer
+  $.discounts.platform_subsidy integer
+  $.discounts.promotion integer
+  $.discounts.round_off integer
+  $.discounts.staff integer
+  $.discounts.total integer
+  $.fail_kept integer
+  $.floats array
+  $.from string
+  $.net integer
+  $.overpaid object
+  $.overpaid.cash_in integer
+  $.overpaid.cash_out integer
+  $.overpaid.courier_in integer
+  $.overpaid.courier_out integer
+  $.overpaid.courier_owed integer
+  $.overpaid.courier_owed_orders integer
+  $.overpaid.in integer
+  $.overpaid.out integer
+  $.overpaid.owed integer
+  $.overpaid.owed_orders integer
+  $.packs object
+  $.packs.card integer
+  $.packs.cash integer
+  $.packs.discount integer
+  $.packs.forfeit_amount integer
+  $.packs.forfeits integer
+  $.packs.kept integer
+  $.packs.online integer
+  $.packs.orders integer
+  $.packs.paid integer
+  $.packs.paid_cash integer
+  $.packs.paid_out integer
+  $.packs.principal integer
+  $.packs.refunds integer
+  $.packs.returned integer
+  $.packs.sold integer
+  $.packs.sold_paid integer
+  $.packs.unforfeit_amount integer
+  $.packs.unforfeits integer
+  $.platforms array|null
+  $.problems integer
+  $.refunds object
+  $.refunds.cash integer
+  $.refunds.count integer
+  $.refunds.to_credit integer
+  $.refunds.to_stored integer
+  $.refunds.total integer
+  $.rows array
+  $.rows[] object
+  $.rows[].amount integer
+  $.rows[].channel_id null
+  $.rows[].count integer
+  $.rows[].dine integer
+  $.rows[].name string
+  $.rows[].names object
+  $.rows[].ok integer
+  $.rows[].pay_type string
+  $.rows[].platform_id null
+  $.rows[].problem integer
+  $.rows[].takeaway integer
+  $.rows[].unchecked integer
+  $.staff object
+  $.staff.bank_in integer
+  $.staff.bank_out integer
+  $.staff.cash_back integer
+  $.staff.cash_in integer
+  $.staff.cash_out integer
+  $.staff.count integer
+  $.staff.owner_in integer
+  $.staff.owner_out integer
+  $.staff.supplier_back integer
+  $.staff.supplier_bank integer
+  $.staff.supplier_cash integer
+  $.staff.supplier_count integer
+  $.staff.supplier_owner integer
+  $.stored object
+  $.stored.bonus integer
+  $.stored.card integer
+  $.stored.cash integer
+  $.stored.cashout_cash integer
+  $.stored.cashouts integer
+  $.stored.change_count integer
+  $.stored.change_in integer
+  $.stored.clawback integer
+  $.stored.count integer
+  $.stored.online integer
+  $.stored.paid integer
+  $.stored.paid_out integer
+  $.stored.revoked integer
+  $.stored.revoked_bonus integer
+  $.stored.revoked_cash integer
+  $.stored.spent_bonus integer
+  $.stored.spent_principal integer
+  $.suppliers object
+  $.suppliers.count integer
+  $.suppliers.discount integer
+  $.suppliers.pay_back integer
+  $.suppliers.pay_bank integer
+  $.suppliers.pay_cash integer
+  $.suppliers.pay_owner integer
+  $.suppliers.refund_back integer
+  $.suppliers.refund_bank integer
+  $.suppliers.refund_cash integer
+  $.timezone string
+  $.tips object
+  $.tips.by_staff array
+  $.tips.card integer
+  $.tips.cash integer
+  $.tips.count integer
+  $.tips.online integer
+  $.tips.refunded integer
+  $.tips.refunded_cash integer
+  $.tips.total integer
+  $.to string
+  $.total integer
+  $.types array|null
+  $.types[] object
+  $.types[].amount integer
+  $.types[].color string
+  $.types[].count integer
+  $.types[].kind string
+  $.types[].name string
+  $.types[].names object
+  $.types[].platform_id null
+  $.types[].source string
+  $.types[].type string
+  $.whole boolean
 @refund
   $ object
   $.balance_part integer
@@ -800,6 +1002,22 @@ GET /stores/:store/customers/:customer/stored-cashout
 POST /stores/:store/customers/:customer/stored-cashout = 201
   $ object
   $.data @stored_cashout
+POST /stores/:store/exports = 202
+  $ object
+  $.data @export
+GET /stores/:store/exports/:export
+  $ object
+  $.data @export
+GET /stores/:store/exports/:export/file
+  $ object
+  $.data object
+  $.export object
+  $.export.created_at string
+  $.export.from string
+  $.export.id string
+  $.export.kind string
+  $.export.store_id string
+  $.export.to string
 POST /stores/:store/items = 201
   $ object
   $.data @item
@@ -877,6 +1095,101 @@ PUT /stores/:store/promotions/:promotion
 POST /stores/:store/promotions/:promotion/status
   $ object
   $.data @promotion
+GET /stores/:store/reports/bills
+  $ object
+  $.data object
+  $.data.count integer
+  $.data.currency string
+  $.data.from string
+  $.data.orders array
+  $.data.orders[] object
+  $.data.orders[].at string
+  $.data.orders[].brand_id string
+  $.data.orders[].created_at string
+  $.data.orders[].delivery_fee integer
+  $.data.orders[].delivery_platform integer
+  $.data.orders[].discounts array
+  $.data.orders[].dish_promotion integer
+  $.data.orders[].food integer
+  $.data.orders[].id string
+  $.data.orders[].kind string
+  $.data.orders[].number string
+  $.data.orders[].paid integer
+  $.data.orders[].platform_fee integer
+  $.data.orders[].platform_free integer
+  $.data.orders[].promotion integer
+  $.data.orders[].service_type string
+  $.data.orders[].state string
+  $.data.orders[].store_delivery integer
+  $.data.orders[].store_free integer
+  $.data.orders[].store_threshold integer
+  $.data.orders[].takings integer
+  $.data.shown integer
+  $.data.timezone string
+  $.data.to string
+  $.data.total object
+  $.data.total.delivery_fee integer
+  $.data.total.delivery_platform integer
+  $.data.total.dish_promotion integer
+  $.data.total.food integer
+  $.data.total.paid integer
+  $.data.total.platform_fee integer
+  $.data.total.platform_free integer
+  $.data.total.promotion integer
+  $.data.total.store_delivery integer
+  $.data.total.store_free integer
+  $.data.total.store_threshold integer
+  $.data.total.takings integer
+GET /stores/:store/reports/bills/summary
+  $ object
+  $.data object
+  $.data.by_kind array
+  $.data.by_kind[] object
+  $.data.by_kind[].discount integer
+  $.data.by_kind[].food integer
+  $.data.by_kind[].kind string
+  $.data.by_kind[].orders integer
+  $.data.by_kind[].paid integer
+  $.data.by_kind[].takings integer
+  $.data.cancelled integer
+  $.data.currency string
+  $.data.days array
+  $.data.days[] object
+  $.data.days[].day string
+  $.data.days[].discount integer
+  $.data.days[].food integer
+  $.data.days[].orders integer
+  $.data.days[].paid integer
+  $.data.days[].takings integer
+  $.data.delivery_platform integer
+  $.data.food integer
+  $.data.from string
+  $.data.kinds array
+  $.data.kinds[] object
+  $.data.kinds[].amount integer
+  $.data.kinds[].funded_by string
+  $.data.kinds[].kind string
+  $.data.kinds[].orders integer
+  $.data.merchant_discount integer
+  $.data.orders integer
+  $.data.paid integer
+  $.data.paid_by_credit integer
+  $.data.platform_discount integer
+  $.data.refunded integer
+  $.data.refunded_to_credit integer
+  $.data.refunded_to_stored integer
+  $.data.repurchase object
+  $.data.repurchase.issued integer
+  $.data.repurchase.sales integer
+  $.data.repurchase.used integer
+  $.data.settlements array
+  $.data.stored_bonus integer
+  $.data.stored_given integer
+  $.data.stored_principal integer
+  $.data.stored_topups integer
+  $.data.takings integer
+  $.data.timezone string
+  $.data.to string
 GET /stores/:store/reports/daily
   $ object
   $.data object
@@ -930,6 +1243,112 @@ GET /stores/:store/reports/items
   $.data.items[].name string
   $.data.items[].qty integer
   $.data.to string
+GET /stores/:store/reports/reconciliation
+  $ object
+  $.data @reconciliation
+GET /stores/:store/reports/shifts
+  $ object
+  $.data object
+  $.data.currency string
+  $.data.days array
+  $.data.days[] object
+  $.data.days[].day string
+  $.data.days[].enabled boolean
+  $.data.days[].orders integer
+  $.data.days[].shifts array
+  $.data.days[].shifts[] object
+  $.data.days[].shifts[].color string
+  $.data.days[].shifts[].name string
+  $.data.days[].shifts[].orders integer
+  $.data.days[].shifts[].outside boolean
+  $.data.days[].shifts[].total integer
+  $.data.days[].total integer
+  $.data.days_on integer
+  $.data.first_day string
+  $.data.from string
+  $.data.orders integer
+  $.data.shifts array
+  $.data.shifts[] object
+  $.data.shifts[].color string
+  $.data.shifts[].name string
+  $.data.shifts[].orders integer
+  $.data.shifts[].outside boolean
+  $.data.shifts[].total integer
+  $.data.timezone string
+  $.data.to string
+  $.data.total integer
+GET /stores/:store/reports/shifts/:day
+  $ object
+  $.data object
+  $.data.currency string
+  $.data.day string
+  $.data.enabled boolean
+  $.data.first_day string
+  $.data.shifts array
+  $.data.shifts[] object
+  $.data.shifts[].color string
+  $.data.shifts[].count null
+  $.data.shifts[].end string
+  $.data.shifts[].from string
+  $.data.shifts[].id string
+  $.data.shifts[].name string
+  $.data.shifts[].sales object
+  $.data.shifts[].sales.cancelled integer
+  $.data.shifts[].sales.discount integer
+  $.data.shifts[].sales.orders integer
+  $.data.shifts[].sales.subtotal integer
+  $.data.shifts[].sales.total integer
+  $.data.shifts[].sales.types array
+  $.data.shifts[].sales.types[] object
+  $.data.shifts[].sales.types[].orders integer
+  $.data.shifts[].sales.types[].total integer
+  $.data.shifts[].sales.types[].type string
+  $.data.shifts[].staff array
+  $.data.shifts[].staff[] object
+  $.data.shifts[].staff[].delivered integer
+  $.data.shifts[].staff[].from null
+  $.data.shifts[].staff[].minutes integer
+  $.data.shifts[].staff[].name string
+  $.data.shifts[].staff[].orders integer
+  $.data.shifts[].staff[].ready integer
+  $.data.shifts[].staff[].to null
+  $.data.shifts[].staff[].user_id string
+  $.data.shifts[].start string
+  $.data.shifts[].takings @reconciliation
+  $.data.shifts[].to string
+  $.data.timezone string
+  $.data.total object
+  $.data.total.color string
+  $.data.total.count null
+  $.data.total.end string
+  $.data.total.from string
+  $.data.total.id null
+  $.data.total.name string
+  $.data.total.sales object
+  $.data.total.sales.cancelled integer
+  $.data.total.sales.discount integer
+  $.data.total.sales.orders integer
+  $.data.total.sales.subtotal integer
+  $.data.total.sales.total integer
+  $.data.total.sales.types array
+  $.data.total.sales.types[] object
+  $.data.total.sales.types[].orders integer
+  $.data.total.sales.types[].total integer
+  $.data.total.sales.types[].type string
+  $.data.total.staff array
+  $.data.total.staff[] object
+  $.data.total.staff[].delivered integer
+  $.data.total.staff[].from null
+  $.data.total.staff[].minutes integer
+  $.data.total.staff[].name string
+  $.data.total.staff[].orders integer
+  $.data.total.staff[].ready integer
+  $.data.total.staff[].to null
+  $.data.total.staff[].user_id string
+  $.data.total.start string
+  $.data.total.takings @reconciliation
+  $.data.total.to string
+  $.data.whole boolean
 GET /stores/:store/staff
   $ object
   $.data array

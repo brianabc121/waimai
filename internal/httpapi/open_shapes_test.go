@@ -223,9 +223,12 @@ const shapeThingFields = 6
 
 // shapeOpaque are places that hold whatever the case calls for, which no
 // list of fields describes: an event's object is the order, the item or
-// the member it is about, its previous what that event changed.
+// the member it is about, its previous what that event changed; an
+// export's file holds the report of its kind, as that report's own route
+// lists it (GET /stores/:store/reports/bills, …/reconciliation, …/shifts).
 var shapeOpaque = map[string][]string{
 	"GET /events": {".data[].data.object", ".data[].data.previous"},
+	"GET /stores/:store/exports/:export/file": {".data"},
 }
 
 // shapeSteps takes a place apart: ".data[].name" is ".data", "[]", ".name".

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -40,9 +41,14 @@ func openQueryDocs() map[string][]openQueryDoc {
 			{"kind", "string", "only moves of this kind (receive, sale, …)"},
 			{"stock_item_id", "string", "only this stock item's"},
 			limit, cursor},
-		"GET /open/v1/stores/:store/attendance":    days,
-		"GET /open/v1/stores/:store/reports/daily": days,
-		"GET /open/v1/stores/:store/reports/items": days,
+		"GET /open/v1/stores/:store/attendance":             days,
+		"GET /open/v1/stores/:store/reports/daily":          days,
+		"GET /open/v1/stores/:store/reports/items":          days,
+		"GET /open/v1/stores/:store/reports/reconciliation": days,
+		"GET /open/v1/stores/:store/reports/bills": append(slices.Clone(days),
+			openQueryDoc{"filter", "string", "only the orders with: coupon (any coupon), none (no discount), or one kind of discount (promotion, dish_promotion, store_free, store_threshold, store_delivery, platform_free)"}),
+		"GET /open/v1/stores/:store/reports/bills/summary": days,
+		"GET /open/v1/stores/:store/reports/shifts":        days,
 		"GET /open/v1/stores/:store/topups": {
 			{"status", "string", "pending: the top-ups waiting to be paid; left out, those paid lately"},
 			{"code", "string", "the customer's own code: their waiting top-up"}},

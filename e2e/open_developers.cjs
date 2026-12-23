@@ -63,6 +63,13 @@ await part('the page: quick start, limits, errors, events, every endpoint', asyn
   if (!(await desk.textContent(`${tid('dv-errors')} tr[data-code="KEY_PAUSED"]`)).includes('403')) throw new Error('KEY_PAUSED is not 403')
   expect(await desk.locator(`${tid('dv-events')} tbody tr`).count(), Object.keys(spec.webhooks).length, 'the events')
   if (!(await desk.textContent(`${tid('dv-events')} tr[data-type="order.created"]`)).includes('新订单')) throw new Error('order.created has no words')
+  // 评估 96a6f25 第 7 批: the reports and their exports
+  if (!(await desk.textContent(`${tid('dv-events')} tr[data-type="export.ready"]`)).includes('导出的报表做好了')) throw new Error('export.ready has no words')
+  if (!(await desk.textContent(`${tid('dv-errors')} tr[data-code="EXPORT_EXPIRED"]`)).includes('410')) throw new Error('EXPORT_EXPIRED is not 410')
+  for (const op of ['GET /stores/{store}/reports/reconciliation', 'GET /stores/{store}/reports/bills', 'GET /stores/{store}/reports/shifts/{day}',
+    'POST /stores/{store}/exports', 'GET /stores/{store}/exports/{export}/file']) {
+    expect(await desk.locator(`#ref .op[data-op="${op}"]`).count(), 1, op)
+  }
   // every endpoint of the description, in its group
   expect(await desk.locator('#ref .op').count(), count(spec), 'the endpoints')
   if (!(await desk.textContent('#ref')).includes(`${count(spec)} 个接口`)) throw new Error('no count')

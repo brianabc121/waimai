@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -412,6 +413,7 @@ var webhookTypePerms = map[string][]string{
 	"table.":  pTable,
 	"stock.":  pOpenStock,
 	"wallet.": pWalletView,
+	"export.": pExport,
 }
 
 // keyWebhookTypes are the events a key may have: a key's permissions are
@@ -1069,6 +1071,8 @@ type WebhookSender struct {
 	inFlight       map[int64]int
 	all            int
 	rate           *rateBuckets
+	// exporting: an export is being made on this server (turnExports)
+	exporting atomic.Bool
 }
 
 func newWebhookClient(guard bool) *http.Client {
@@ -1188,6 +1192,24 @@ func keyStops(t *webhookTarget, e app.OpenEvent) string {
 func (w *WebhookSender) turn(ctx context.Context, wg *sync.WaitGroup) {
 	w.turnWebhooks(ctx, wg)
 	w.turnPartners(ctx, wg)
+	w.turnExports(ctx, wg)
+}
+
+// turnExports makes the exports keys asked for (open_reports.go), beside
+// the sending: one at a time on this server, so a long one holds up
+// neither the webhooks nor the next turn.
+func (w *WebhookSender) turnExports(ctx context.Context, wg *sync.WaitGroup) {
+	if !w.exporting.CompareAndSwap(false, true) {
+		return
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer w.exporting.Store(false)
+		if _, err := w.s.BuildExports(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("exports: %v", err)
+		}
+	}()
 }
 
 func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {

@@ -49,7 +49,7 @@ async function load() {
 onMounted(load)
 
 // ---- how a row reads ----
-const GROUPS = ['order', 'item', 'member', 'store', 'table', 'stock', 'review', 'wallet', 'merchant']
+const GROUPS = ['order', 'item', 'member', 'store', 'table', 'stock', 'review', 'wallet', 'export', 'merchant']
 const groupOf = (typ: string) => typ.slice(0, typ.indexOf('.'))
 const typesOfGroup = (g: string) => types.value.filter(x => groupOf(x) === g)
 // a whole group reads as order.*

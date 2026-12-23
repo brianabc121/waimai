@@ -161,6 +161,8 @@ var feeOpen = map[string]bool{
 	"POST " + bo + "parcel/boxes/:id/photos":          true,
 	"POST " + bo + "parcel/claims/:id/photos":         true,
 	"POST " + bo + "parcel/claims/:id/revoke":         true,
+	// asking for an export of a report reads (评估 96a6f25 第 7 批)
+	"POST /open/v1/stores/:store/exports": true,
 	// refund: money on its way back to a customer
 	"POST " + bo + "parcel/claims/:id/decide":                        true,
 	"POST " + bo + "tips/:tid/refund":                                true,

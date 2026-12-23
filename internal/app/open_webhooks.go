@@ -49,6 +49,9 @@ var WebhookTypes = []string{
 	// the merchant can only look for what it owes the platform, and works
 	// again (docs/PLATFORM_FEE_DESIGN.md §4.14)
 	"merchant.fee_locked", "merchant.fee_unlocked",
+	// an export a key asked for is ready to be read (open_exports.go;
+	// 评估 96a6f25 第 7 批)
+	"export.ready",
 }
 
 const (
@@ -1135,6 +1138,15 @@ func (a *App) OpenBrief(ctx context.Context, kind string, id, branchID int64) (m
 			if l != nil {
 				out["currency"], out["due"], out["limit"], out["why"], out["since"] = l.Currency, l.Due, l.Limit, l.Why, l.Since
 			}
+		}
+	case "export":
+		// an export as GET /open/v1/stores/{store}/exports/{export} shows
+		// it: which report, the days, whether its file can be read
+		var e *OpenExport
+		if e, err = a.OpenExportByID(ctx, branchID, id); err == nil {
+			out = OpenExportBrief(e)
+		} else if err == ErrNotFound {
+			return nil, tz, nil // its record is kept a month
 		}
 	default:
 		return nil, tz, fmt.Errorf("no brief for %s", kind)

@@ -58,6 +58,9 @@ type openRoute struct {
 	Money bool
 	// Retiring: on its way out; its answers say so (open_retire.go)
 	Retiring *openRetiring
+	// Reads: no GET, and yet it changes nothing of the store (asking for an
+	// export): a read-only key may call it
+	Reads bool
 }
 
 // openGate is the state of the door: the buckets, the counts of calls at
@@ -337,8 +340,10 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 	s.touchKey(c, caller.Key.ID, ip, start)
 	// a key that only reads: a write is refused here, whatever its
 	// permissions, at the stable API and at the back office's routes alike
-	// (评估 96a6f25 第 6 批)
-	if caller.Key.ReadOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+	// (评估 96a6f25 第 6 批). Asking for an export is no write of the
+	// store's (openRoute.Reads, 第 7 批).
+	if caller.Key.ReadOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead &&
+		!s.open.routes[c.Request.Method+" "+c.FullPath()].Reads {
 		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this key is read-only: it reads (GET) and changes nothing",
 			map[string]any{"why": keyReadOnly}))
 		return nil, false

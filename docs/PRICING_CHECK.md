@@ -20,6 +20,7 @@
 - `internal/pricing/`、`internal/app/money.go`、`rules.go`、`promos.go`、`coupons.go`、`checkout.go`、`addon.go`、`voids.go`、`dinein.go`、`quote.go`、`order.go`、`members.go`（代客下单）、`reconcile.go`、`bills.go`、`gifts.go`（买赠）、`hq_items.go` 和 `hq_store_items.go`（总部商品下发、门店价）、`internal/pricing/chain.go`，以及 `web/src/dishPromo.ts`、`web/src/hqPrice.ts`
 - 自建群拼单里“每人应给发起人多少”的分账（`internal/pricing/group.go`、`internal/app/group_orders.go`；第 2.2p 节；拼单走出群、“我请客”是 HD8）
 - 平台服务费（docs/PLATFORM_FEE_DESIGN.md）：下单来源和费率快照、计费金额、订单完成时记、退款退回；`internal/pricing/fee.go`、`internal/app/platform_fee.go`、`platform_fee_views.go`；第二批的付款、减免、更正、月结款抵扣不改订单金额和服务费的算法，只动服务费账（BALANCE_CHECK.md W65–W67），但月结单多了“抵服务费、实付”两个数（`internal/app/bills.go` 的 `Settlement`），页面只显示不计算；第四批（总部页、导出、店铺链接页和开店页写费率、开放接口订单上的服务费、来源占比）只读不算：`platform_fee_hq.go`、`platform_fee_sources.go`、`internal/httpapi/platform_fee_export.go`
+- 稳定接口（`/open/v1`）读出来的对账、账单、账单汇总、班次报表和它们的导出（`internal/httpapi/open_reports.go`、`internal/app/open_exports.go`；规则 KF7）：只读，但每个数都要和商家后台同一页一样
 - 商家拼单（`internal/app/group_runs.go`、`group_runs_order.go`、`group_runs_clock.go`；第 2.2q 节）：每人一张普通预约单，只换配送费和起送，到点一起接单或一起拒单
 - 任何直接改 `orders` 金额列、`order_items` 分摊列、`order_discounts`、`order_refunds`、`order_money_events` 的迁移或 SQL
 
@@ -348,6 +349,8 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 开放接口第五批上（外卖平台推单 `/platform/v1`，OPEN_API_DESIGN 第 7 节）**不改计价引擎**：推来的单照手录平台单（S9、D10、D11）建，`platformQuote` 和推单共用 `platformMoney`（行 → `priceMoney` → 佣金 `pricing.Commission` → 预计到账），建单共用 `insertPlatformOrder`；不同的只有一样——**每行的单价是平台推来的 `unit_price`，不是我们的平台价**（引擎的输入行换了，后面全部照旧）。下面 KF1–KF5 管推单。
 
+评估 96a6f25 第 7 批（对账、账单、账单汇总、班次报表进稳定接口，加导出；OPEN_API_DESIGN 第 14.1 节）**不改计价引擎、不另算钱、不记账**：只读，读的是后台同一页的同一个函数。规则 KF7 管这一批；样例 KF-S8。
+
 | 编号 | 规则 |
 |---|---|
 | KF1 | **推单的单价以平台为准，之后只用快照**（`PushOrder`、`matchPushLines`，表 `platform_push_lines`、`order_items.price_source = 'platform_push'`，检查 `money_check.go` 的 `checkPushedOrder`）：推单建的平台单每一行的单价 = 推单原文那一行的 `unit_price`（一份的价钱，已经含选项加价；选项只写进备注，不另加），行金额 = 单价 × 份数；推来的原样存一份在 `platform_push_lines`（按我们的订单行）。之后退货、取消、重放（R1–R3）都只用订单快照，不读我们的平台价。推单的单不能加单（`addon.go` 回 `INVALID_STATE`，平台那边取消重推）。检查：每一行价钱来源是平台推送、行金额 = 单价 × 份数、（商品，单价）是推来的某一行的；所有行份数和金额合计 = 推来的合计（退货拆出来的行也算）。店员先手录、推单后挂上来的单（`typed_first`，见 KF2）行是店员按我们的平台价录的（S9），不查 KF1、KF4 和 KF5 的佣金，只查 KF2、KF3。品牌有自己的商品目录时，按编号只在这个品牌卖的商品里找，行名用品牌的叫法、店里的名字记在 `base_name`（和代客单一样），不在目录里的挂未对应商品（审查 a8647ba E2-8）；单价照样是推来的 |
@@ -356,6 +359,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | KF4 | **对不上的行挂“未对应商品”**（`placeholderItem`：每家店一个 `menu_items.placeholder`，下架、在隐藏的“未对应商品”分类里，不进任何商品列表、已删除列表、批量和恢复；平台商品号以前对上过的看 `platform_item_maps`）：名字“椰子冻（Grab）”，单价 = 平台单价，照常分摊优惠和税、照常算佣金，不扣库存（没有配方）；事后对上只改对应表，**不改这张单的金额**。检查：`matched = 'none'` 的行在这家店的占位商品上、对上的行不在；没对上的行数 = 单上记的 `unmatched_lines` |
 | KF5 | **平台取消、平台扣款、平台给的佣金走现有平台单的路**（`PushCancel` → `closeOrder`；`PushAdjust` → `recordPlatformDeduction`，和后台“记平台扣款”同一个函数；佣金 → 手改佣金）：D7（退款合计 ≤ 应付）、D10、D11 照常；**平台的扣款编号永远只扣一次**（表 `platform_adjust_refs` 按订单 + 编号记下扣的金额和那笔退款，不像幂等键 48 小时就过期；同一个编号同样金额再发回第一次的结果，金额不同回 409 `IDEMPOTENCY_CONFLICT`，审查 a8647ba E2-5）；平台给了佣金就记成手改的佣金（原因“平台推送”），比商家应收还多 → 422 不建单（D11 预计到账 ≥ 0）；取消已交给骑手的单 → 409 `ALREADY_DELIVERED`，平台改走扣款；**平台说骑手已经取走或已送达（`platform_pushes.rider_status` 是 `picked_up` / `delivered`）也算交出去了**，店里还没点交接也一样不能取消，店员之后点出餐就直接交接（审查 a8647ba E-5）。检查：平台给了佣金、店员也没改过（没有 `order.platform_commission` 审计）时，订单的佣金 = 给的、手改、原因“平台推送” |
 | KF6 | **接口动钱算进密钥当天的上限，超了整笔不做**（`keyMoneyMove`、`keyDiscountMove`，表 `api_money_moves`，检查 `money_check.go` 的 KF6，开放接口第四批上）：开了“动钱”的密钥每做一笔，在**同一个事务的最后**记一行：退款记这次退的金额，外卖平台扣款记扣的金额，平台费用记费用金额，退货记顾客少付的（`total_before − total_after`，变多记 0，跟着退掉的赠品不另记），**改订单资料换配送区也记顾客少付的**（改动记录的 `total_from − total_to`，变多记 0；店员手填配送费的一样，同意顾客申请的一样，GZ13），结账优惠只记**比这个事务之前多给的**（打折 + 抹零或改实收，和订单上一条不是本事务写的金额流水比；同样的优惠再给一次记 0，拿掉优惠不还额度）；**密钥加单时百分比折扣跟着放大的那一块也记**（`keyDiscountGrowth`，同样和加单前比；超了上限整笔加单不做；人在后台加单不记，审查 a8647ba C2-2，样例 KF-S5）；确认充值记收进来的本金（赠送不算，是店里送的），撤销充值记退出去的本金，退储值记退出去的钱（`paid_out`）；报价、开始充值（还没收钱）、售后单、删平台费用不记。动订单上的钱按**订单的币种**（门店改过币种，旧单还是下单时的币种，审查 a8647ba C-2），储值按门店的币种，按门店的营业日（门店时区的今天）加起来，加上这一笔超过密钥给这个币种设的上限（没设 = 0；0 元的动作不超，审查 a8647ba C2-3）就回 403 `API_MONEY_CAP`（带 currency、cap、used、amount），整个事务回滚：没有退款、没有凭证、不记数。没开“动钱”回 403 `KEY_NOT_ALLOWED`（why `money_off`）；后台同款接口里能动钱的只有清单 `keyMoneyOpen` 上的那些，别的动钱接口回 `KEY_NOT_ALLOWED`（why `money`）。人在后台点按钮不记、不受上限。密钥拿不到经理授权（`X-Approval` 不收），所以退到店铺余额的两条门店限制（一笔超过金额线要经理批、一个人一天超过上限要店主批）对密钥换成它自己的每天上限：退到余额本来就要勾“退到余额”权限，上限是店主设的（OPEN_API_DESIGN 6.6“只看有没有勾那项权限”）；人照旧按那两条。储值同理：充值超过门店的批准线，人要经理批，密钥要勾“退储值”（经理批的就是这项权限）；退储值超过 ₱2,000（老板线），密钥按它自己的上限。检查：订单上每一行 `api_money_moves` 是这张单自己的退款或平台扣款（`order_refunds` 同一个 id、同样的金额）或退货（`order_voids` 同样的少付金额）或改资料（`order_changes` 同一个 id、同样的少付金额，GZ13），门店和币种是订单的；储值的每一行（`CheckWallet` 里的 `checkKeyStoredMoves`）是这家店这个币种的一笔充值（确认的记本金 = `topups.pay`，撤销的还要已撤销）或一笔退储值（`stored_cashouts.paid_out`）（样例 KF-B1、KF-B2，`TestOpenMoneyMoves`、`TestOpenStoredMoves` 每步 `checked` / `walletClean`） |
+| KF7 | **稳定接口的对账、账单、班次报表就是后台同一页的数，导出就是读接口的那一份**（`internal/httpapi/open_reports.go` 的 `openReport`、`openBillSummary`、`openShiftDay`、`buildExport`；评估 96a6f25 第 7 批）：`GET /open/v1/stores/{store}/reports/reconciliation`、`…/bills`、`…/bills/summary`、`…/shifts`、`…/shifts/{day}` 调的是后台那一页的同一个函数（`Reconciliation`、`Bills`、`BillSummary`、`ShiftRange`、`ShiftDay`，整店），**这一层不加、不减、不重新汇总任何金额**，只把编号写成字符串、时间写成门店时间（`openBackView`），账单的每一行照抄 `BillOrder` 的金额列（`openBillOf`）。所以 R（对账按品牌加起来等于整店）、P（收款）、SH（班次）、FW（平台服务费）这些规则对后台那一页成立，对稳定接口就成立。导出（`POST …/exports`）在后台用同一个函数再算一遍（账单用 `BillsFile`，给全部订单），文件里的 `data` 和读接口回的是同一个形状；**要导出、做导出、下载都不改任何订单、不写金额流水、不记账**。检查：`TestEvalOpenMoneyReports` 把读出来的每个数和手算的比、和后台同一页的回答逐项比，把导出的文件和读接口的回答整份比 |
 
 ### 2.2j 订单下单后改地址（编号 GZ，“改址”的拼音；docs/ORDER_EDIT_DESIGN.md 第 12 节）
 
@@ -647,6 +651,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 136 | 平台服务费第三批：欠费停用（规则 FW12–FW14，BALANCE_CHECK.md 规则 W69、样例 B-S78，也就是方案的 FW-S7；135 留给同时在做的商家拼单第一批；不加账户和凭证，订单金额和每张单的服务费不变，FW9）。商户单独上限 50.00，商城自取单 390.00 记 19.50：欠 19.50 不提醒，39.00（78%）第一次提醒，再一单 130.00 记 6.50 欠 45.50（91%）第二次提醒，再一单欠 65.00 ≥ 50.00 停用；停用后新报价 `STORE_CLOSED`，停用前下的单照常交付、照常记 19.50（欠 84.50）；付 60.00 欠 24.50 在上限以下**仍停用**；提交 24.50（那一刻欠的）等确认时又交付一单欠 44.00，确认 24.50 ≥ 提交时欠的 → 恢复，留 19.50。另：上限 30.00 时停用、临时放行最长 7 天（多了拒绝）、放行到点和提前结束都回到停用、减免一部分不恢复、全部减免恢复；没设上限的货币不停用；调低上限给 3 天、调高上限自动恢复；最早一笔拖满 60 天停用、欠的不超过小额线不停；有欠费的商户不能删。每一步五个账户相加 = 0（`s.book`）、订单 `checked`，最后 `walletClean`；页面上的欠费、上限、百分比、条的颜色都是接口给的 | `TestBalanceSampleFeeLock`、`TestPlatformFeeLockOnlyLooks`、`TestPlatformFeeLimitAndStanding`、`TestPlatformFeeLockChecks`、`TestPlatformFeeTellsThePlatform`、httpapi `TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`、`web/tests/feebar.test.mjs`、`e2e/platform_fee_lock.cjs` |
 | 137 | 平台服务费第四批：收尾（不加规则；订单金额、每张单的服务费、服务费账的记法都不变，FW9–FW11；BALANCE_CHECK.md 样例 B-S79）。两家门店的商户：总店商城自取单 200.00 记 10.00，二店店铺链接自取单 300.00 记 1.50，欠 11.50；总部老板提交 11.50、平台确认后欠 0；总部读到每一行带门店，只管二店的人读不到总店那一行。商城自取单 240.00 没取走时开放接口的订单上 `platform_service_fee` 是 `estimate` 12.00（240.00 × 5%），取走后 `charged` 12.00，和订单详情那一行同一个数。店铺链接页、开店最后一步读到的费率是 5% / 0.5% / 0，商户单独的商城费率 3% 生效后读到 3%。来源占比：40 天前 2 张商城单（100.00、200.00），今天 1 张商城单（300.00）、2 张链接单（50.00、70.00）：近 30 天商城 1 / 3 = 33%，再往前 30 天 100%，掉 67 个点，前一段商城单不到 10 张所以不标；近 90 天 3 / 5 = 60%。导出的明细里是 69.00 × 5% = 3.45 和付款 −3.45。每张订单 `checked`，最后 `walletClean` | `TestBalanceSampleFeeHeadOffice`、`TestPlatformFeeOnOpenOrder`、`TestPlatformFeeRatesSaid`、`TestPlatformFeeSources`、`TestFeeSourceMark`、httpapi `TestPlatformFeeHQOverHTTP`、`e2e/platform_fee_hq.cjs`、`e2e/signup.cjs` |
 | 138 | 商家拼单（规则 SJ34–SJ41，样例 SJ-S1–SJ-S4，BALANCE_CHECK.md B-S80；docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ1–SJ24）。商家发起“送到一个地点”（每人配送费 10.00、起送 0）：区域配送费 49.00、起送 150.00 的店，奶茶 90.00 平时 `BELOW_MINIMUM`、拼单里 100.00；卤肉饭 ×2 满 300 减 30、配送费券 20.00 只减 10.00 → 270.00（不在拼单里 299.00）；牛肉面 190.00 全用店铺余额付（300.00 → 110.00）；要 5 单成团只有 3 单，现在截单 → 三张单都拒单，券退回、余额回到 300.00。另一个拼单：卤肉饭 + 奶茶 250.00，到点自动接单，送达后退奶茶 90.00、再退卤肉饭连配送费 160.00。只卖这几样 `RUN_ONLY`、限份数 `RUN_ITEM_FULL`（两个人同时抢最后一份只成一个）、一人一单 `RUN_ORDERED`、最多 2 单 `RUN_FULL`、截单前不进订单列表、不能手动接单 `RUN_OPEN`、接单超时不取消、截单后不能下单和加单 `RUN_CLOSED`、推迟送达只改时间、取消拼单每张单拒单、到店自取没有配送费有自己的起送。每步 `checked`，最后 `walletClean` | `TestGroupRunStart`、`TestGroupRunOrders`、`TestBalanceSampleGroupRun`、`TestGroupRunSampleSJS4`、`TestGroupRunCancel` |
+| 144 | 对账、账单、班次报表从稳定接口读和导出（评估 96a6f25 第 7 批，规则 KF7，样例 KF-S8；BALANCE_CHECK.md 样例 KF-B5；不加算法，只读）。店：不含税、没有服务费和包装费，茶 69.00，配送费 50.00，开了班次。O1 商城外卖单 2 杯茶 **188.00**，骑手收现金、交回核对，再退 1 杯 **69.00** 到顾客余额（平台服务费 6.90 → **3.45**）；O2 商城外卖单 119.00 被拒单；O3 密钥代客下自取单 **138.00**，余额付 **69.00**、柜台收 **69.00**。对账：2 张、**326.00**，现金 **257.00**、店铺余额 **69.00**，退款 69.00 全部进余额，净额 **257.00**，钱箱柜台 69.00 + 骑手交回 188.00 = 应有 **257.00**，商城 188.00、代客 138.00。账单：3 行（拒单的列出来、不进合计），合计商品 **276.00**、配送费 **50.00**、实付和实收 **326.00**、平台服务费 **3.45**。汇总：完成 2、取消 1、退款 69.00（进余额 69.00）、余额付款 69.00。班次：当天 2 张、取消 1、商品 276.00、销售 326.00，钱箱应有 257.00。每个数再和后台同一页逐项比；账单行的 `id` 是订单编号、编号都是字符串、时间是门店时间。只有 `bills` 的密钥读不了对账和班次；读超过 31 天回 `RANGE_TOO_LONG`。导出：只读密钥能要（别的写照样 403 `read_only`），没做好 409 `EXPORT_NOT_READY`，做好发 `export.ready`，文件里的 `data` 和读接口回的整份一样，一年的对账导出还是 326.00 / 257.00；超过 366 天、只有 `bills` 要对账的导出、别的门店、排满 5 份都被拒，过期 410，做不成 3 次后 `failed`，同一个幂等键只要一份。读和导出前后三张单 `CheckOrderMoney` 干净 | httpapi `TestEvalOpenMoneyReports`；引擎 `TestPricingCheckSamples`、`TestPricingCheckSamplesPlatformFee` 的 KF-S8 |
 
 ---
 
@@ -2357,6 +2362,31 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻” × 1 单价 45.00（平�
 ### KF-S7 通知之后才提交的目录改动（`TestPlatformPrice`、真库测试 `TestReviewA8647bLateCatalogChangeTold`，规则 KF1；审查 a8647ba F-2）
 
 鸡 174.00，店自己设 Grab 加价 20%、取整到 1：174.00 × 1.2 = 208.80 → **209.00**。改动的时间早于上一次通知，但事务在通知之后才提交：按序号（`catalog_seq` 比 `catalog_told_seq` 大）照样发一次，发完不重复。改之前：按时间比，这次改动永远不发，平台还是旧价，每份少收 6.00（审查报的数）。
+
+### KF-S8 对账、账单、班次报表从稳定接口读和导出（`TestPricingCheckSamples`、`TestPricingCheckSamplesPlatformFee`、真库测试 httpapi `TestEvalOpenMoneyReports`，规则 KF7、R、P4、SH1、FW2、FW7；评估 96a6f25 第 7 批，docs/OPEN_API_DESIGN.md 第 14.1 节；余额那一半是 BALANCE_CHECK.md 的 KF-B5）
+
+门店不含税、没有服务费和包装费，茶 **69.00**，配送费 **50.00**，比索；商城单的平台服务费 5%（FW2），店员和密钥代客下的单不收。开了班次（早班 09:00–21:00、晚班 21:00–09:00）。三张单在同一个营业日：
+
+| 单 | 怎么来的 | 手算 |
+|---|---|---|
+| O1 | 甲在商城下外卖单，茶 × 2，货到付款；送达，骑手收 188.00，交回、核对没有差额；然后店主退 1 杯茶到甲的店铺余额 | 69.00 × 2 + 50.00 = **188.00**；退 **69.00**（进余额，钱箱不出现金）；平台服务费 138.00 × 5% = 6.90，退 1 杯后按剩下的 69.00 算：69.00 × 5% = **3.45**（FW7） |
+| O2 | 乙在商城下外卖单，茶 × 1，店里拒单 | 69.00 + 50.00 = 119.00；拒了：不算营业额，不收服务费 |
+| O3 | 开了“动钱”的密钥代甲下自取单，茶 × 2，用甲的余额；取走时柜台收现金 | 69.00 × 2 = **138.00**；余额付 min(138.00, 69.00) = **69.00**，柜台收 138.00 − 69.00 = **69.00**；代客单不收服务费 |
+
+稳定接口读出来（时间段包含这一天），每个数都是手算的：
+
+| 报表 | 应该读到 |
+|---|---|
+| 对账 `GET …/reports/reconciliation` | 2 张单，合计 188.00 + 138.00 = **326.00**。按付款方式：现金 2 张，188.00 + 138.00 − 69.00（O3 用余额付的那份）= **257.00**；店铺余额 1 张 **69.00**。退款 1 笔 **69.00**：退现金 0、退到余额 **69.00**、退到储值 0。净额 326.00 − 69.00 = **257.00**。钱箱：柜台收 **69.00**；骑手代收 **188.00**、已交回 **188.00**、没交回 0；现金退款 0；应有 69.00 + 188.00 = **257.00**。优惠 0，储值 0。按订单类型：商城 **188.00**、代客 **138.00**。按品牌：1 个品牌，2 张 **326.00**，退款 69.00 |
+| 账单 `GET …/reports/bills` | 3 行。O1：商品 138.00、配送费 50.00、实付 188.00、实收 188.00、平台服务费 **3.45**，已完成；O2：商品 69.00、配送费 50.00、实付 0、实收 0，已取消；O3：商品 138.00、配送费 0、实付 138.00、实收 138.00、平台服务费 0，已完成。合计（取消的不算）：商品 138.00 + 138.00 = **276.00**，配送费 **50.00**，实付 188.00 + 138.00 = **326.00**，实收 **326.00**，平台服务费 **3.45**，各种优惠都是 0。带 `filter=coupon`：0 行 |
+| 账单汇总 `GET …/reports/bills/summary` | 完成 **2** 张、取消 **1** 张；商品 **276.00**，商家优惠 0，平台优惠 0，实付 **326.00**，实收 **326.00**；退款 **69.00**，其中退到余额 **69.00**；用余额付的 **69.00**；储值各项 0。按天：1 天，2 张、276.00、326.00。按订单种类：商品订单 2 张、实收 326.00 |
+| 班次 `GET …/reports/shifts/{day}`、`…/reports/shifts` | 这一天合计：2 张、取消 1 张、商品 **276.00**、优惠 0、销售 **326.00**；实收 326.00，钱箱应有 **257.00**。按班次汇总：有班次的 1 天，2 张，**326.00** |
+
+- 每个报表再和店主在后台同一页读到的逐项比（对账的笔数、合计、净额、钱箱、优惠、退款、储值；账单的行数和合计；汇总的每一项；班次的销售和实收），一项不差
+- 账单行的 `id` 是订单编号，品牌、班次、骑手的编号都是字符串，班次的起止时间是门店时间
+- 只有 `bills` 权限的密钥读不了对账和班次（403，要 `reconcile`）；一次读超过 31 天回 `RANGE_TOO_LONG`（`max_days` 31）
+- 导出：账单的导出文件里 `data` 和上面读到的整份一样；班次的也一样；对账导一整年（366 天，这一年只有这三张单）还是合计 **326.00**、净额 **257.00**、退到余额 **69.00**、钱箱应有 **257.00**。超过 366 天回 `RANGE_TOO_LONG`（`max_days` 366）
+- 读报表、要导出、做导出、下载之后，三张单 `CheckOrderMoney` 都干净，账本一张凭证没多（KF-B5）
 
 ### GZ-S1 换到贵的配送区，含税单（`TestPricingCheckSamples`、真库测试 `TestPricingSampleGZS1_AnotherArea`，规则 GZ1、GZ2、GZ6，docs/ORDER_EDIT_DESIGN.md 第 12.2 节）
 
