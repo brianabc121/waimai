@@ -4,7 +4,8 @@
 // a device standing in for someone not signed in.
 import type { Directive } from 'vue'
 
-export type PostEventKind = 'view' | 'open' | 'enter'
+// share: passed on, for the post's heat (docs/PLAZA_HEAT_DESIGN.md §5.1)
+export type PostEventKind = 'view' | 'open' | 'enter' | 'share'
 // where it happened: the store's page, the plaza, a person's page, a post opened by itself
 export type PostSrc = '' | 'store' | 'plaza' | 'person' | 'detail' | 'group'
 interface Mark { id: number; k: PostEventKind; src: PostSrc }

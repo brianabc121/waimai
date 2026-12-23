@@ -119,6 +119,8 @@ var workerTasks = []struct {
 	{"open_key_remind", cleanupInterval},
 	// the store templates stores show, watched (docs/STORE_THEME_DESIGN.md §9)
 	{"theme_watch", themeWatchInterval},
+	// the heat of the posts in the plaza worked out again (docs/PLAZA_HEAT_DESIGN.md §5.4)
+	{"post_heat", heatInterval},
 }
 
 // themeWatchInterval is how often the store templates' numbers are looked
@@ -163,6 +165,7 @@ type Worker struct {
 	lastChecklists  time.Time
 	lastOpenAlerts  time.Time
 	lastThemeWatch  time.Time
+	lastHeat        time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -349,6 +352,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastThemeWatch) > themeWatchInterval {
 		w.runTask(ctx, "theme_watch", a.ThemeWatch)
 		w.lastThemeWatch = time.Now()
+	}
+	if time.Since(w.lastHeat) > heatInterval {
+		w.runTask(ctx, "post_heat", a.RunPostHeat)
+		w.lastHeat = time.Now()
 	}
 	if time.Since(w.lastSEO) > seoNotifyInterval {
 		w.runTask(ctx, "seo_notify", a.SEONotify)
