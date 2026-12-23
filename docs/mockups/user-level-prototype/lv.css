@@ -1,6 +1,6 @@
 /* 用户等级（docs/USER_LEVEL_DESIGN.md）效果图原型的样式。顾客端：深红、米色、金色；平台后台：深色左栏 + 米色内容区。 */
 :root { --red:#a02c20; --red-deep:#8f251b; --gold:#f4cf73; --gold-soft:#fbe7b3; --gold-ink:#9a6a12; --paper:#fffaf2; --ink:#3b1f14; --muted:#7b6657; --faint:#a8968a; --line:#eadfce; --bg:#f8efe1; --green:#2f7d4f; --orange:#c76a12; --blue:#3b6fb6;
-  --l1:#8a8f98; --l2:#3f8f5a; --l3:#2a8584; --l4:#3b6fb6; --l5:#c98a1b; --l6:#b0700e; --l7:#c0392b; --l8:#2b2118;
+  --l1:#8a8f98; --l2:#3f8f5a; --l3:#2a8584; --l4:#3b6fb6; --l5:#c98a1b; --l6:#b0700e; --l7:#c0392b; --l8:#6d3a8c; --l9:#2b2118;
   --motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cg fill='none' stroke='%23f4cf73' stroke-opacity='.17'%3E%3Ccircle cx='0' cy='0' r='28'/%3E%3Ccircle cx='56' cy='0' r='28'/%3E%3Ccircle cx='0' cy='56' r='28'/%3E%3Ccircle cx='56' cy='56' r='28'/%3E%3Ccircle cx='28' cy='28' r='28'/%3E%3C/g%3E%3Cg fill='%23f4cf73' fill-opacity='.3'%3E%3Cpath d='M28 25l3 3-3 3-3-3zM0 -3l3 3-3 3-3-3zM56 -3l3 3-3 3-3-3zM0 53l3 3-3 3-3-3zM56 53l3 3-3 3-3-3z'/%3E%3C/g%3E%3C/svg%3E");
   --red-bg: linear-gradient(90deg, rgba(143,37,27,.8) 0, rgba(143,37,27,.25) 45%, rgba(143,37,27,0) 75%), var(--motif) 0 0 / 56px 56px, var(--red); }
 * { box-sizing:border-box; }
@@ -28,8 +28,9 @@ b { font-weight:700; }
 .lv::before { content:""; width:7px; height:7px; transform:rotate(45deg); background:rgba(255,255,255,.85); border-radius:1px; margin-right:3px; }
 .lv.l1 { background:var(--l1); } .lv.l2 { background:var(--l2); } .lv.l3 { background:var(--l3); } .lv.l4 { background:var(--l4); }
 .lv.l5 { background:linear-gradient(135deg,#e0a73a,#c4811a); } .lv.l6 { background:linear-gradient(135deg,#d0901f,#9a5f0a); }
-.lv.l7 { background:linear-gradient(135deg,#d6473a,#a82a1f); } .lv.l8 { background:linear-gradient(135deg,#3a2c20,#17110c); color:var(--gold); }
-.lv.l8::before { background:var(--gold); }
+.lv.l7 { background:linear-gradient(135deg,#d6473a,#a82a1f); } .lv.l8 { background:linear-gradient(135deg,#8a4fae,#5a2c78); }
+.lv.l9 { background:linear-gradient(135deg,#3a2c20,#17110c); color:var(--gold); }
+.lv.l9::before { background:var(--gold); }
 .lv.big { height:24px; font-size:14px; padding:0 9px 0 7px; border-radius:7px; }
 .lv.big::before { width:9px; height:9px; }
 .lvname { font-size:12px; color:var(--muted); font-weight:600; }
@@ -125,7 +126,7 @@ b { font-weight:700; }
 .k-xf { background:#fdeadf; color:#b0461c; } .k-pj { background:#fff2cf; color:#8a5a07; } .k-hd { background:#e5f1ea; color:#2f6b4f; } .k-pd { background:#e7eefa; color:#335b9c; } .k-gc { background:#f3e7f5; color:#7a4a8c; } .k-kf { background:#f3e3e1; color:#a02c20; }
 
 /* 权益页 */
-.lvtabs { display:grid; grid-template-columns:repeat(8,1fr); gap:4px; padding:2px 0; }
+.lvtabs { display:grid; grid-template-columns:repeat(9,1fr); gap:3px; padding:2px 0; }
 .lvtabs .t { display:grid; justify-items:center; gap:2px; padding:6px 0 5px; border-radius:10px; font-size:11px; color:var(--muted); background:#fffaf2; }
 .lvtabs .t b { font-size:13px; font-weight:800; color:var(--c); }
 .lvtabs .t.sel b { color:#fff; }
@@ -299,3 +300,6 @@ b { font-weight:700; }
 .tnode.down .dotc { border-color:var(--red); color:var(--red); }
 .tnode b { font-size:14px; }
 .tnode small { color:var(--muted); font-size:12px; line-height:1.45; max-width:250px; }
+.thgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+.thgrid div { display:flex; align-items:center; justify-content:space-between; background:#fff; border:1px solid var(--line); border-radius:8px; padding:5px 7px; font-size:12px; }
+.atable td > b:first-child { white-space:nowrap; }
