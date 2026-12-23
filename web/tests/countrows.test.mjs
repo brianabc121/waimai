@@ -4,7 +4,7 @@
 // place in hand; what was written with no network is sent with how long ago.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agoOf, countRows, keyOf, lostNet, otherPlaces, parseKey, scanRow, walkRows } from '../src/countRows.ts'
+import { agoOf, countRows, inTurn, keyOf, lostNet, otherPlaces, parseKey, scanRow, walkRows } from '../src/countRows.ts'
 
 const milk = {
   stock_item_id: 7, place: '吧台冰箱', place_id: 1, qty: null, typed: '', parts: [
@@ -70,4 +70,48 @@ test('a request that got no answer is no network', () => {
   assert.equal(lostNet(new ApiError(422, 'VALIDATION', 'no')), false)
   assert.equal(lostNet(new ApiError(409, 'COUNT_CLOSED', 'handed in')), false)
   assert.equal(lostNet(new ApiError(500, 'INTERNAL', 'oops')), false)
+})
+
+// A row's writes go one after another. The grid writes at each key typed
+// ("3", "30", "300" beside 4 kg): side by side they reached the server in
+// any order, 4 kg 30 g last, and the count was handed in with it.
+test('what is asked for a row waits for what was asked before', async () => {
+  const turn = inTurn()
+  const log = []
+  let flying = 0, most = 0
+  const write = (name, ms) => async () => {
+    flying++; most = Math.max(most, flying)
+    log.push('begin ' + name)
+    await new Promise(r => setTimeout(r, ms))
+    log.push('end ' + name)
+    flying--
+    return name
+  }
+  // the first begins at once; the slowest first, so that side by side the last would end first
+  const a = turn('7', write('3', 30))
+  assert.deepEqual(log, ['begin 3'])
+  const b = turn('7', write('30', 15))
+  const c = turn('7', write('300', 1))
+  assert.deepEqual(await Promise.all([a, b, c]), ['3', '30', '300'])
+  assert.deepEqual(log, ['begin 3', 'end 3', 'begin 30', 'end 30', 'begin 300', 'end 300'])
+  assert.equal(most, 1)
+})
+
+test('another row goes beside it, and one that failed does not hold the next', async () => {
+  const turn = inTurn()
+  const log = []
+  const slow = turn('7', async () => { await new Promise(r => setTimeout(r, 20)); log.push('7 done'); return 1 })
+  const other = turn('8', async () => { log.push('8 done'); return 2 })
+  assert.equal(await other, 2)
+  assert.deepEqual(log, ['8 done'])
+  assert.equal(await slow, 1)
+  const bad = turn('7', async () => { throw new Error('refused') })
+  const next = turn('7', async () => 'taken')
+  await assert.rejects(bad, /refused/)
+  assert.equal(await next, 'taken')
+  // nothing waits behind: the next begins at once again
+  let began = false
+  const again = turn('7', async () => { began = true })
+  assert.equal(began, true)
+  await again
 })

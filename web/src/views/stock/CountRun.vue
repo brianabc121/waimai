@@ -24,7 +24,7 @@ import StockPage, { type Watch } from './StockPage.vue'
 import '../../stockGridMore'
 import { calcQty } from '../../gridCalc'
 import { PAD, hasOp, press, type PadKey } from '../../stockCount'
-import { agoOf, countRows, hintText, inTime, LATE, lostNet, otherPlaces, parseKey, rowRefused, scanRow, walkRows, type CountRow } from '../../stockCountLive'
+import { agoOf, countRows, hintText, inTime, inTurn, LATE, lostNet, otherPlaces, parseKey, rowRefused, scanRow, walkRows, type CountRow } from '../../stockCountLive'
 
 // a row: a line, or one place of a line kept in several (keyed "item:place")
 type Row = CountRow<StockCountLine>
@@ -242,9 +242,19 @@ function track<T>(p: Promise<T>): Promise<T> {
   p.then(() => sending.delete(p), () => sending.delete(p))
   return p
 }
+// A row's writes go one after another, each with what is in its boxes when
+// its turn comes: the grid writes at each key typed, and writes of one row
+// side by side reached the server in any order, so that an older number
+// could be the last one taken (countRows.ts inTurn). A write waiting for
+// its turn is on its way too: handing in waits for it.
+const turn = inTurn()
+function save(l: Row): Promise<boolean> {
+  const key = l.key
+  return track(turn(key, () => saveNow(lineOf(key) ?? l)))
+}
 // false: the row was not taken (a sum that does not work out, or the server
 // would not have it); kept on the phone with no network counts as taken
-async function save(l: Row): Promise<boolean> {
+async function saveNow(l: Row): Promise<boolean> {
   if (!editable(l)) return true
   if (!workOut(l)) return false
   const w: Write = { ...joinCount(l, boxes[l.key] ?? {}), at: Date.now() }

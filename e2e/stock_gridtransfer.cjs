@@ -166,6 +166,22 @@ const rowOf = async (name) => (await cc(0, 'grid-item').innerText()).startsWith(
 const ri = await rowOf(RAW)
 const ci = 1 - ri
 ok(await cc(ci, 'grid-pack0').getAttribute('data-r') === null, 'cups have no pack to write')
+// A row's writes go one after another. The grid writes at each key typed
+// ("3", "30", "300"): three on their way at once reached the server in any
+// order, 4 kg 30 g could be the last taken, and the count went in with it.
+// Each write is held a moment here, so that the next key is typed meanwhile.
+// (Another row's write goes beside it: counted by the row.)
+const flying = {}
+let most = 0, writes = 0
+const lineWrite = /\/stock\/counts\/\d+\/lines\/\d+$/
+await hq.route(lineWrite, async route => {
+  const row = route.request().url().split('/').pop()
+  flying[row] = (flying[row] || 0) + 1; writes++; most = Math.max(most, flying[row])
+  await new Promise(r => setTimeout(r, 150))
+  const res = await route.fetch()
+  flying[row]--
+  await route.fulfill({ response: res })
+})
 await cc(0, ri === 0 ? 'grid-pack0' : 'grid-loose').click()
 if (ri === 0) {
   await hq.keyboard.type('4'); await key(hq, 'Enter')
@@ -181,6 +197,12 @@ if (ri === 0) {
   await hq.keyboard.type('300'); await key(hq, 'Enter')
 }
 await run.locator(`${tid('count-progress')}:has-text("2 / 2")`).waitFor()
+await hq.locator(`${tid('count-grid')} tr[data-row="${ri}"] ${tid('grid-diff')}:has-text("−700 克")`).waitFor()
+while (Object.values(flying).some(n => n > 0)) await hq.waitForTimeout(50)
+await hq.unroute(lineWrite)
+ok(writes >= 3, `the rows were written: ${writes} writes`)
+expect(most, 1, 'writes of one row on their way at once')
+expect(await cc(ri, 'grid-loose').inputValue(), '300', 'the box keeps what was typed')
 expect(await cc(ri, 'grid-sum').innerText(), '4300 克', '4 kg and 300 g')
 expect(await cc(ci, 'grid-sum').innerText(), '12 个', '12 cups')
 await hq.locator(`${tid('count-grid')} tr[data-row="${ri}"] ${tid('grid-diff')}:has-text("−700 克")`).waitFor()
