@@ -99,6 +99,11 @@ var uploadKinds = map[string]uploadKind{
 	// (docs/PLATFORM_FEE_DESIGN.md §4.7)
 	"fee_proof": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, false},
 	"fee_qr":    {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"admin"}, false},
+	// the code a store is paid by transfer with, of one of its online ways,
+	// and a customer's screenshot of a transfer to it (a 商家拼单 paid first,
+	// docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ43, SJ45)
+	"pay_code":  {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
+	"pay_proof": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	// the pictures of the news: covers, pictures of the text, editors' own
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
@@ -725,6 +730,7 @@ var objectRefs = [][2]string{
 	{"staff_receipts", "object"},
 	{"staff_action_files", "object"},
 	{"fee_files", "object"},
+	{"store_pay_files", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

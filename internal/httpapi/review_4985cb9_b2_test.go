@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,8 +143,11 @@ func TestReview4985CursorNamesTheOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the cursor's last part is the order's number, and no part is our id. Not a
+	// search of the text: the number starts with the date (2026…), which our id
+	// 2026 or 202 is the start of too.
 	parts := strings.Split(string(raw), ":")
-	if len(parts) != 3 || parts[2] != orderNo(t, ids[1]) || strings.Contains(string(raw), ":"+fmt.Sprint(ids[1])) {
+	if len(parts) != 3 || parts[2] != orderNo(t, ids[1]) || slices.Contains(parts, fmt.Sprint(ids[1])) {
 		t.Fatalf("the cursor reads %q; the page ended at %s (our id %d)", raw, orderNo(t, ids[1]), ids[1])
 	}
 	_, p2 := erp.want(200, "", "GET", base+"?limit=2&cursor="+cur)

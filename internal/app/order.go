@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -299,6 +300,9 @@ type Order struct {
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21); no amount reads them (SJ39)
 	GroupRunID int64 `json:"group_run_id,omitempty"`
 	RunNo      int   `json:"run_no,omitempty"`
+	// RunPay: of a 商家拼单 paid first, what is left to pay and how, to its
+	// customer (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ45)
+	RunPay *RunPay `json:"run_pay,omitempty"`
 	// The brand the order was placed under (docs/MULTI_BRAND_DESIGN.md §6):
 	// its name then, and the tag colour back-office pages show.
 	BrandID       int64  `json:"brand_id"`
@@ -1216,12 +1220,33 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := touchCustomerSessions(ctx, tx, phone); err != nil {
 			return wrap("extend session", err)
 		}
+		// a run paid first: a balance that covers the order pays it now,
+		// without asking; nothing is paid at the door (SJ44)
+		autoCredit := false
+		if run != nil && run.pay == "first" {
+			in.CashTender, in.ChangeTo = nil, ""
+			if !in.UseCredit {
+				have, _, err := storeCreditParts(ctx, tx, b.ID, phone, b.Currency)
+				if err != nil {
+					return err
+				}
+				if have >= t.Total {
+					in.UseCredit, in.CreditExpected, autoCredit = true, nil, true
+				}
+			}
+		}
 		if in.UseCredit {
 			var used int64
 			var cust int64
 			err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust)
 			if err == nil {
 				used, err = useCredit(ctx, tx, orderID, cust, t.Total, Actor{Type: "customer", ID: cust})
+				// a balance frozen in part pays nothing by itself: the
+				// order is paid by transfer instead
+				var e *Error
+				if autoCredit && errors.As(err, &e) && e.Code == "CREDIT_FROZEN" {
+					err = nil
+				}
 			} else if isNoRows(err) {
 				err = nil
 			}
