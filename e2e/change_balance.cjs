@@ -84,13 +84,18 @@ await cust.waitForSelector('.totals')
 await cust.waitForSelector(tid('co-tender-key'))
 expect(!(await cust.locator(tid('co-change')).count()), 'nothing to choose before a note is said')
 const due = amounts(await cust.locator(tid('co-tender-exact')).innerText())[0]
+// what is taken at the door in cash: with the table checked, the Philippines'
+// rounds a cash due down to its smallest coin, ₱1 (LQ4), so a total with
+// centavos (夜宵九折 from 22:00 to 02:00 store time makes ₱183.2) is taken as
+// ₱183, and the change of a note is what is over that (LQ14)
+const door = Math.floor(due)
 const keys = (await cust.locator(tid('co-tender-key')).allInnerTexts()).map(s => amounts(s)[0])
 expect(keys.length >= 2, `two round notes above ₱${due}: ${keys}`)
 const tender = keys[keys.length - 1], given = keys[keys.length - 2]
-const change = cents(tender - due), changeNotes = notesUpTo(change)
+const change = cents(tender - door), changeNotes = notesUpTo(change)
 await cust.click(`${tid('co-tender-key')}:has-text("${tender.toLocaleString('en-US')}")`)
 await cust.waitForSelector(tid('co-change'))
-expect(await attr(cust.locator(tid('co-change')), 'data-change') === change, `₱${tender} − ₱${due} change`)
+expect(await attr(cust.locator(tid('co-change')), 'data-change') === change, `₱${tender} − ₱${door} change`)
 expect(await cust.locator(`${tid('co-change-cash')} input`).isChecked(), 'change in cash unless the customer chooses')
 expect(!(await cust.locator(tid('co-change-sum')).count()), 'nothing kept yet')
 expect(await cust.locator(tid('co-change-notes')).count() === (changeNotes > 0 && changeNotes < change ? 1 : 0), 'notes back and the rest kept, where there are both')
@@ -139,7 +144,7 @@ expect(amounts(await desk.locator(tid('order-change-way')).innerText()).includes
 await desk.click('.detail button:has-text("接单")')
 await desk.locator(tid('adj-edit')).waitFor({ state: 'attached' })
 const order = await (await desk.request.get(`${BASE}/api/v1/merchant/orders/${placed.id}`, { headers: H })).json()
-expect((order.cash_due ?? order.totals.total) === cents(due), `₱${due} to take at the door: ${order.cash_due} ${order.totals.total}`)
+expect((order.cash_due ?? order.totals.total) === cents(door), `₱${door} to take at the door: ${order.cash_due} ${order.totals.total}`)
 for (const it of order.items) {
   const r = await desk.request.post(`${BASE}/api/v1/kitchen/items/${it.id}/ready`, { headers: H, data: {} })
   expect(r.ok(), `item ready: ${r.status()} ${await r.text()}`)
@@ -174,7 +179,7 @@ expect(Number(await rider.inputValue('input[name=collected]')) === tender, 'the 
 const plan = rider.locator(tid('rider-way-plan'))
 expect(await attr(plan, 'data-store') === change && await attr(plan, 'data-back') === 0, `as said: ₱${change / 100} kept, nothing back`)
 // the customer hands over a smaller note: what is kept is counted from it
-const kept = cents(given - due)
+const kept = cents(given - door)
 await rider.fill('input[name=collected]', String(given))
 await rider.waitForFunction((c) => document.querySelector('[data-testid=rider-way-plan]')?.getAttribute('data-store') === String(c), kept)
 expect(await attr(plan, 'data-back') === 0, 'nothing back')
@@ -194,10 +199,10 @@ for (let i = 0; i < 20; i++) {
   if (done.fulfillment_status === 'delivered') break
   await rider.waitForTimeout(500)
 }
-expect(done.fulfillment_status === 'delivered' && done.payment_status === 'paid' && done.cash?.amount_collected === cents(due)
+expect(done.fulfillment_status === 'delivered' && done.payment_status === 'paid' && done.cash?.amount_collected === cents(door)
   && done.cash?.amount_given === cents(given) && done.cash?.change_in === kept && done.cash?.change_cash === 0 && done.cash?.change_to === 'credit',
-  `delivered, ₱${due} taken of ₱${given}, ₱${kept / 100} kept: ${done.fulfillment_status} ${JSON.stringify(done.cash)}`)
-step(`delivered: ₱${due} for the order, ₱${kept / 100} into the customer's balance, no change given`)
+  `delivered, ₱${door} taken of ₱${given}, ₱${kept / 100} kept: ${done.fulfillment_status} ${JSON.stringify(done.cash)}`)
+step(`delivered: ₱${door} for the order, ₱${kept / 100} into the customer's balance, no change given`)
 
 // ---- the customer's order and balance ----
 await cust.reload()
@@ -224,7 +229,7 @@ step('对账 says the change kept is still with the rider')
 await desk.goto(BASE + '/merchant/cash')
 const cashRow = desk.locator('table.data tbody tr', { has: desk.locator(tid('cash-change')) }).filter({ hasText: done.public_no })
 await cashRow.waitFor()
-const owed = cents(due) + kept
+const owed = cents(door) + kept
 expect(await attr(cashRow.locator(tid('cash-change')), 'data-owed') === owed, `核款: ₱${owed / 100} to hand in: ${await cashRow.locator(tid('cash-change')).innerText()}`)
 expect(cents(Number(await cashRow.locator(tid('cash-back')).inputValue())) === owed, `the box starts at ₱${owed / 100}: ${await cashRow.locator(tid('cash-back')).inputValue()}`)
 // the amount as shown is no difference: nothing is asked, and the record is checked
@@ -234,7 +239,7 @@ await shot(desk, 'change-balance-07-cash', true)
 await cashRow.locator(tid('cash-reconcile')).click()
 await desk.waitForFunction((no) => [...document.querySelectorAll('table.data tbody tr')].some(tr => tr.textContent.includes(no) && tr.querySelector('.ox-pill.ok')), done.public_no)
 expect(asked === '', `handing in ₱${owed / 100} is not a difference: ${asked}`)
-step(`核款: the rider hands in ₱${owed / 100} (₱${due} of the order and ₱${kept / 100} kept), checked with no difference`)
+step(`核款: the rider hands in ₱${owed / 100} (₱${door} of the order and ₱${kept / 100} kept), checked with no difference`)
 
 // ---- the table goes back as it came ----
 if (!wasChecked) {
