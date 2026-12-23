@@ -423,7 +423,14 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
-		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) })
+		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) {
+			if err := a.RollOpenStats(ctx); err != nil {
+				return 0, err
+			}
+			// and the platforms' customers' numbers and doors, kept to
+			// deliver their orders, hidden once those are 30 days over
+			return a.MaskPushContacts(ctx)
+		})
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.lastCleanup = time.Now()
 	}

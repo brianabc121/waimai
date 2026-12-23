@@ -782,6 +782,31 @@ func pushDelivery(ctx context.Context, q Querier, b *Branch, d *PushDelivery) (*
 	return out, nil
 }
 
+// MaskPushContacts hides who received the pushed orders the store delivered
+// itself once they are pushBodyDays over (delivered, or called off): the
+// number to call, its extension, the unit and the way in are blanked and the
+// name cut to its first letter (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.5,
+// Q5). They were the platform's customers, kept to deliver one order, like
+// what was pushed (sealed, the same 30 days). The street address, the point
+// and the amounts stay for the store's accounts with the platform. The
+// worker's daily part; it returns how many orders it hid.
+func (a *App) MaskPushContacts(ctx context.Context) (int, error) {
+	tag, err := a.DB.Exec(ctx, `WITH due AS (
+			SELECT pp.order_id FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
+			WHERE pp.contact_masked_at IS NULL AND o.platform_pickup = 'store'
+				AND (o.fulfillment_status = 'delivered' OR o.acceptance_status IN ('cancelled', 'rejected'))
+				AND COALESCE(o.closed_at, o.completed_at, o.updated_at) < now() - make_interval(days => $1)
+			ORDER BY pp.order_id LIMIT 2000 FOR UPDATE OF pp SKIP LOCKED),
+		hid AS (UPDATE orders o SET contact_phone = '', customer_phone_raw = '', contact_pin = '', address_unit = '',
+				address_note = '', customer_name = CASE WHEN o.customer_name = '' THEN '' ELSE left(o.customer_name, 1) || '**' END
+			FROM due WHERE o.id = due.order_id)
+		UPDATE platform_pushes pp SET contact_masked_at = now() FROM due WHERE pp.order_id = due.order_id`, pushBodyDays)
+	if err != nil {
+		return 0, wrap("mask pushed contacts", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // hangPushOn records a push of an order staff typed in already: the order
 // stays as staff made it (its lines, amounts and commission are theirs), the
 // push only says which partner's number it is, so that the platform's

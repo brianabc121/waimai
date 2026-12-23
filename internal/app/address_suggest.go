@@ -185,7 +185,7 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 					($3 <> '' AND customer_phone = $3) AS mine, created_at AS at, place_name AS pname, place_id AS pid,
 					pin_source AS pin
 				FROM orders WHERE brand_id = ANY($6) AND (branch_id=$1 OR ($3 <> '' AND customer_phone = $3))
-					AND service_type='delivery' AND address_line <> ''
+					AND service_type='delivery' AND address_line <> '' AND order_type <> 'platform'
 					AND ($2 = '' OR address_line ILIKE $5 OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
 				UNION ALL
 				SELECT address_line, address_unit, address_note, lat, lng, ($3 <> '' AND phone = $3), updated_at, place_name, place_id,

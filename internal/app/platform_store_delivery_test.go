@@ -239,6 +239,37 @@ func TestPlatformStoreDelivery(t *testing.T) {
 	if held != 0 {
 		t.Fatalf("the rider holds %d of a platform's order", held)
 	}
+
+	// the store's own counts of where it delivers leave the platform's
+	// customer out (Q5)
+	top, err := a.TopAddresses(ctx, app.DeliveryScope{BranchID: f.s.branchID}, app.DeliveryRange{
+		From: time.Now().AddDate(0, 0, -2).Format("2006-01-02"), To: time.Now().AddDate(0, 0, 2).Format("2006-01-02")})
+	noErr(t, err)
+	if len(top.Items) != 0 {
+		t.Fatalf("the platform's customer is in the store's addresses: %+v", top.Items)
+	}
+
+	// 30 days after it was delivered who received it is hidden: the number,
+	// its extension, the unit and the way in; the street and the money stay
+	n, err := a.MaskPushContacts(ctx)
+	noErr(t, err)
+	noErr(t, a.DB.QueryRow(ctx, `SELECT contact_phone FROM orders WHERE id=$1`, id).Scan(&contact))
+	if contact == "" {
+		t.Fatalf("hidden at once (%d orders)", n)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = now() - interval '31 days', closed_at = now() - interval '31 days' WHERE id=$1`, id)
+	noErr(t, err)
+	n, err = a.MaskPushContacts(ctx)
+	noErr(t, err)
+	noErr(t, a.DB.QueryRow(ctx, `SELECT address_line, address_unit, address_note, customer_phone_raw, contact_phone, contact_pin,
+		customer_name FROM orders WHERE id=$1`, id).Scan(&line, &unit, &note, &raw, &contact, &pin, &name))
+	if n < 1 || line != "Ayala Ave 6789, Makati" || unit != "" || note != "" || raw != "" || contact != "" || pin != "" || name != "J**" {
+		t.Fatalf("after 30 days (%d hidden): %q %q %q raw %q contact %q pin %q name %q", n, line, unit, note, raw, contact, pin, name)
+	}
+	checked(t, "KF-S9 30 天后隐去收货人", id)
+	if again, err := a.MaskPushContacts(ctx); err != nil || again >= n && n == 1 {
+		t.Fatalf("hidden twice: %d %v", again, err)
+	}
 }
 
 // A store-delivered order that cannot be delivered is brought back: the

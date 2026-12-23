@@ -74,10 +74,10 @@ func dropPin(ctx context.Context, tx pgx.Tx, orderID, riderID int64) error {
 	var branchID int64
 	var memberID *int64
 	var dest LatLng
-	var line, unit, placeID string
-	err := tx.QueryRow(ctx, `SELECT branch_id, member_id, dest_lat, dest_lng, address_line, address_unit, place_id FROM orders
+	var line, unit, placeID, orderType string
+	err := tx.QueryRow(ctx, `SELECT branch_id, member_id, dest_lat, dest_lng, address_line, address_unit, place_id, order_type FROM orders
 		WHERE id=$1 AND service_type='delivery' AND dest_lat IS NOT NULL AND drop_lat IS NULL`, orderID).
-		Scan(&branchID, &memberID, &dest[0], &dest[1], &line, &unit, &placeID)
+		Scan(&branchID, &memberID, &dest[0], &dest[1], &line, &unit, &placeID, &orderType)
 	if isNoRows(err) {
 		return nil
 	}
@@ -98,6 +98,13 @@ func dropPin(ctx context.Context, tx pgx.Tx, orderID, riderID int64) error {
 	if _, err := tx.Exec(ctx, `UPDATE orders SET drop_lat=$2, drop_lng=$3, drop_acc_m=$4 WHERE id=$1`,
 		orderID, at[0], at[1], int(math.Round(acc))); err != nil {
 		return wrap("keep drop", err)
+	}
+	// a delivery platform's order the store delivers itself: where it was
+	// handed over is kept on the order; its address is the platform's and
+	// teaches the address book nothing (docs/PLATFORM_ORDER_CHANGES_DESIGN.md
+	// §5.5, Q5)
+	if orderType == TypePlatform {
+		return nil
 	}
 	entry, err := bookEntryOf(ctx, tx, branchID, line, unit, placeID)
 	if err != nil {
