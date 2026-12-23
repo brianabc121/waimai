@@ -145,16 +145,20 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 		if err != nil {
 			return err
 		}
+		// a parcel in already moves only to a warehouse given: taken in
+		// again to correct its weight it stays where it is (review 5b80f72
+		// B15b-4). Given is what the caller named, or the one warehouse of
+		// their post: the first of several of a post, filled in below for a
+		// new parcel, is not one given, and it moved a parcel weighed again
+		// by someone of two warehouses to the first of them (review 21f1e0c
+		// B12b…B16-1)
+		given := in.WarehouseID != 0 || len(in.Keep) == 1
 		switch {
 		case len(in.Keep) == 1 || len(in.Keep) > 1 && in.WarehouseID == 0:
 			in.WarehouseID = in.Keep[0]
 		case len(in.Keep) > 1 && !slices.Contains(in.Keep, in.WarehouseID):
 			return ErrValidation("choose one of your warehouses")
 		}
-		// a parcel in already moves only to a warehouse given: taken in
-		// again to correct its weight it stays where it is (review 5b80f72
-		// B15b-4)
-		given := in.WarehouseID != 0 || len(in.Keep) > 0
 		if in.WarehouseID == 0 {
 			ws, err := warehousesOf(ctx, tx, branchID, true)
 			if err != nil {
@@ -431,11 +435,16 @@ func (a *App) DeskParcels(ctx context.Context, branchID int64, f DeskFilter) ([]
 		if len(q) > 40 {
 			return nil, ErrValidation("search too long")
 		}
-		args = append(args, strings.ToUpper(q), phoneSearch(q))
-		n := len(args) - 1
-		phone := ` OR ` + phoneHas("m.phone", "$"+strconv.Itoa(len(args)))
-		if f.Scope.Partner {
-			phone = ""
+		args = append(args, strings.ToUpper(q))
+		n := len(args)
+		// a partner does not search by phone: the number goes with the
+		// words that use it. Given without them, the query had a value no
+		// part of it read, the database could not tell its type and every
+		// search of a partner's was a 500 (review 21f1e0c B12b…B16-2)
+		phone := ""
+		if !f.Scope.Partner {
+			args = append(args, phoneSearch(q))
+			phone = ` OR ` + phoneHas("m.phone", "$"+strconv.Itoa(len(args)))
 		}
 		where += ` AND (upper(p.tracking) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'` + phone + `
 			OR EXISTS (SELECT 1 FROM brands br JOIN branches bb ON bb.id = br.branch_id WHERE br.id = m.brand_id

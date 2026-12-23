@@ -53,7 +53,13 @@ func (s *Server) voidScope(c *gin.Context, spend bool) (itemID int64, canMade bo
 	}
 	if tok := c.GetHeader("X-Approval"); tok != "" {
 		if !spend {
-			return itemID, true, true
+			// looked at, not used: an estimate is as the void would be
+			good, err := s.App.ApprovalGood(c, tok, bid, currentUser(c).ID, pVoid)
+			if err != nil {
+				fail(c, err)
+				return 0, false, false
+			}
+			return itemID, good, true
 		}
 		if err := s.useApproval(c, bid, pVoid); err != nil {
 			fail(c, err)

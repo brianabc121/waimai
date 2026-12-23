@@ -17,6 +17,19 @@ type FileState struct {
 	Commits    []string       // commits whose change to this file nobody saw, oldest first (deletions too)
 	Since      string         // the newest commit the whole file was reviewed at; "" if never
 	OldPaths   []string       // what the file was called at those reviews, when it was renamed since
+	// PathAt is what the file was called in a commit of Commits, when not Path
+	PathAt map[string]string
+}
+
+// NameIn is the file's name in one of its commits: what git show is asked
+// for, and what the ledger keeps. Asked for under today's name, a commit
+// from before a renaming showed nothing, and its change was written down as
+// reviewed (review 21f1e0c B33-1).
+func (f *FileState) NameIn(commit string) string {
+	if p := f.PathAt[commit]; p != "" {
+		return p
+	}
+	return f.Path
 }
 
 // Seen says whether a review ever looked at the whole file.
@@ -191,33 +204,56 @@ func scanFile(repo *Repo, cov *coverage, fs *FileState) error {
 		return err
 	}
 	fs.Lines = total
+	fs.PathAt = map[string]string{}
 	for _, bl := range blame {
 		if reviewed(repo, cov, bases, bl.Commit, bl.Path, fs.Path) {
 			continue
 		}
 		fs.Unreviewed += bl.Lines
 		fs.ByCommit[bl.Commit] += bl.Lines
+		if bl.Path != fs.Path {
+			fs.PathAt[bl.Commit] = bl.Path
+		}
 	}
-	// every change since the last whole review, deletions included, that nobody saw
-	paths := append([]string{fs.Path}, fs.OldPaths...)
+	// every change since the last whole review, deletions included, that
+	// nobody saw: under every name the file had on the way
+	lin, err := repo.Lineage(fs.Path)
+	if err != nil {
+		return err
+	}
+	paths := []string{fs.Path}
+	moved := map[string]bool{}
+	for _, mv := range lin {
+		paths = appendNew(paths, mv.Old)
+		moved[mv.Commit] = mv.Pure
+	}
+	for _, p := range fs.OldPaths {
+		paths = appendNew(paths, p)
+	}
 	touching, err := repo.Touching(fs.Since, paths...)
 	if err != nil {
 		return err
 	}
 	seen := map[string]bool{}
 	for _, c := range touching {
+		// a commit to another file that had one of the names is not this file's
+		at := repo.NameAt(fs.Path, lin, c)
+		if ok, err := repo.Touches(c, at); err != nil {
+			return err
+		} else if !ok {
+			continue
+		}
 		if pairCovered(cov, c, paths) {
 			continue
 		}
-		if fs.ByCommit[c] == 0 {
-			if only, err := repo.PureRename(c, paths...); err != nil {
-				return err
-			} else if only {
-				continue // moved, not changed
-			}
+		if fs.ByCommit[c] == 0 && moved[c] {
+			continue // moved, not changed
 		}
 		fs.Commits = append(fs.Commits, c)
 		seen[c] = true
+		if at != fs.Path {
+			fs.PathAt[c] = at
+		}
 	}
 	// lines blame gives to commits off the first-parent line (old merges)
 	var extra []string

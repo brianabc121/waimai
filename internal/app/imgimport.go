@@ -184,6 +184,15 @@ const visionUsedSQL = `SELECT count(*) + COALESCE(sum(GREATEST(attempts - 1, 0))
 		+ (SELECT COALESCE(sum(readings), 0) FROM menu_vision_spent WHERE branch_id=$1 AND spent_at > now() - interval '24 hours')
 	FROM menu_import_images WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`
 
+// PurgeVisionSpent drops the readings counted for pictures taken out of
+// their import that no day counts any more (the last 24 hours do, two days
+// are kept). Nothing dropped them: a row for each picture ever taken out
+// stayed for good (review 21f1e0c B09…B12a-12).
+func (a *App) PurgeVisionSpent(ctx context.Context) (int, error) {
+	tag, err := a.DB.Exec(ctx, `DELETE FROM menu_vision_spent WHERE spent_at < now() - interval '2 days'`)
+	return int(tag.RowsAffected()), err
+}
+
 // lockVision queues a store's new pictures and tries again, so that two at
 // once do not both find the last reading of the day.
 func lockVision(ctx context.Context, tx pgx.Tx, branchID int64) error {

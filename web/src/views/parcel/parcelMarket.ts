@@ -170,6 +170,7 @@ extend({
   'jy.sh.pickup_at': ['{name} 自提', 'Pickup at {name}'],
   'jy.sh.too_big': ['超限不收', 'Too big'],
   'jy.sh.about_for': ['约，{what}', 'about, {what}'],
+  'jy.sh.from_for': ['{what} 起，填了尺寸才能估', 'from {what}; give the size for an estimate'],
   'jy.sh.real': ['真实时效', 'Real times'],
   'jy.sh.door_out': ['送不到你这', 'No delivery to you'],
   'jy.sh.est_note': ['估价由平台按每家的价目算，未含增值服务、仓储费和上门费；实际运费按打包后的箱子算。', 'The platform estimates from each store\'s price list, without extra services, storage or delivery; the freight is set from the boxes once packed.'],

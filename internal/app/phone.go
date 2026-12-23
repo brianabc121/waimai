@@ -115,8 +115,16 @@ func phoneSearch(raw string) string {
 		return "" // a name, an order number, an address
 	}
 	if strings.HasPrefix(s, "+") || strings.HasPrefix(s, "＋") || strings.HasPrefix(phone.Digits(s), "00") {
-		if e := phone.Normalize(s, homeCountry); e != "" {
-			return e[1:]
+		// a whole number of a range that is known: as it is kept
+		if r := phone.Check(s, homeCountry, phone.Contact); r.Error == "" && r.Warn != phone.UnknownRange && r.E164 != "" {
+			return r.E164[1:]
+		}
+		// half a number has no reading as a whole one (or reads as one of
+		// a range nobody knows, its 0 kept): the 0 after its code ("+63
+		// 0917 12") or the code a second time ("+63 63 917 1") stayed in
+		// what was looked for, and nothing was found (review 21f1e0c B40-2)
+		if h := phone.Half(s); len(h) >= 3 {
+			return h
 		}
 	}
 	d := strings.TrimLeft(phone.Digits(s), "0")
@@ -164,7 +172,15 @@ func bizPhone(raw, ext, country string) (string, string, error) {
 	if r.Error != "" {
 		return "", "", phoneErr(r)
 	}
-	if ext = strings.TrimSpace(ext); ext == "" {
+	// digits in any script, as the number itself takes them: "１２" in the
+	// box of its own was refused (review 21f1e0c B40-9)
+	ext = strings.Map(func(c rune) rune {
+		if d := phone.Digits(string(c)); d != "" {
+			return rune(d[0])
+		}
+		return c
+	}, strings.TrimSpace(ext))
+	if ext == "" {
 		ext = r.Ext
 	}
 	if !extRe.MatchString(ext) {

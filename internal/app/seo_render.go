@@ -9,6 +9,8 @@ import (
 	"html/template"
 	"log"
 	"strings"
+
+	"github.com/brianabc121/waimai/internal/phone"
 )
 
 type fsLink struct{ Text, Href string }
@@ -137,6 +139,31 @@ type fsListing struct {
 func bookHref(storeURL string) template.URL { return template.URL(bookURLOf(storeURL)) }
 
 // telHref is a tel: link to a phone number: its digits and a leading +.
+// phoneShown is a store's number as a page shows it: with its code, and
+// its extension after it when it has one ("+63 2 8123 4567 ext. 12",
+// "… 转 12" in Chinese). The pages search engines read, and the line the
+// owner copies to a map's listing, gave the switchboard alone (review
+// 21f1e0c B28…B30-12; docs/PHONE_CHECK_DESIGN.md §9).
+func phoneShown(e164, ext, lang string) string {
+	s := phone.International(e164)
+	if s == "" || ext == "" {
+		return s
+	}
+	if strings.HasPrefix(lang, "zh") {
+		return s + " 转 " + ext
+	}
+	return s + " ext. " + ext
+}
+
+// telExt is a number with its extension as a machine reads it (RFC 3966:
+// "+63281234567;ext=12").
+func telExt(e164, ext string) string {
+	if ext == "" {
+		return e164
+	}
+	return e164 + ";ext=" + ext
+}
+
 func telHref(phone string) template.URL {
 	var b strings.Builder
 	for i, r := range strings.TrimSpace(phone) {

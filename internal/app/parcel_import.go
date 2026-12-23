@@ -261,12 +261,19 @@ func validPhotoLink(s string) bool {
 
 // ImportInbound reads (apply false) or applies a warehouse's sheet of
 // parcels taken in, into warehouseID (0: the store's first; someone kept to
-// a warehouse: theirs). Each row is taken in as at the desk (TakeIn):
+// a warehouse: theirs; kept to several: the one of them named). Each row is taken in as at the desk (TakeIn):
 // forecast, the mark, or without a name; a partner sees the marks only.
 func (a *App) ImportInbound(ctx context.Context, branchID int64, sc ParcelScope, warehouseID int64, content []byte, apply bool,
 	actor Actor) (*ParcelImport, error) {
-	if len(sc.WarehouseIDs) > 0 && !slices.Contains(sc.WarehouseIDs, warehouseID) {
+	// someone kept to one warehouse: theirs. Kept to several, the one named
+	// has to be one of them: a sheet with none named (or another's) went
+	// into the first of their post without a word, and the parcels were not
+	// on the list of the warehouse they came to (review 21f1e0c B12b…B16-11)
+	switch {
+	case len(sc.WarehouseIDs) == 1:
 		warehouseID = sc.WarehouseIDs[0]
+	case len(sc.WarehouseIDs) > 1 && !slices.Contains(sc.WarehouseIDs, warehouseID):
+		return nil, ErrValidation("choose one of your warehouses")
 	}
 	cells, lines, col, err := a.readSheet(ctx, content, parcelInboundCols, "tracking", "kg")
 	if err != nil {

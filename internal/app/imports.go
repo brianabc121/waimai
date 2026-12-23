@@ -737,16 +737,45 @@ func (ic *importContext) templateIDs(r *ImportRow) []int64 {
 
 // parseMenuImport is the background job: parse the stored file and save the
 // row-level result for review. Nothing in the menu changes yet.
+//
+// The file is read and the pictures it links to are fetched before the
+// transaction, not in it: a sheet of some hundred links on a slow site held
+// a connection and the lock on the import's row for minutes (the owner's
+// page waited on it), and fetched them all again when the transaction was
+// run again (review 21f1e0c B09…B12a-4).
 func (a *App) parseMenuImport(ctx context.Context, id int64) error {
+	var branchID int64
+	var hq *int64 // the head office's import (hq_import.go)
+	var status string
+	var content []byte
+	err := a.DB.QueryRow(ctx, `SELECT branch_id, hq_merchant_id, status, content FROM menu_imports WHERE id=$1`, id).
+		Scan(&branchID, &hq, &status, &content)
+	if isNoRows(err) || (err == nil && status != "pending") {
+		return nil // gone or already handled: nothing to retry
+	} else if err != nil {
+		return err
+	}
+	var rows []ImportRow
+	sheet, perr := a.media.Sheet(ctx, content, true)
+	switch e := media.AsError(perr); {
+	case perr == nil:
+		rows, perr = parseMenuSheet(sheet, hq != nil)
+	case e != nil:
+		perr = errors.New(e.Msg)
+	default:
+		return perr // the media worker is away: the job tries again
+	}
+	if perr == nil {
+		if err := a.importImageLinks(ctx, branchID, hq, rows); err != nil {
+			return err
+		}
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var branchID int64
-		var hq *int64 // the head office's import (hq_import.go)
-		var status string
-		var content []byte
-		err := tx.QueryRow(ctx, `SELECT branch_id, hq_merchant_id, status, content FROM menu_imports WHERE id=$1 FOR UPDATE`, id).
-			Scan(&branchID, &hq, &status, &content)
+		// handled meanwhile (another worker, or dropped): this one's result
+		// is not written over it
+		err := tx.QueryRow(ctx, `SELECT status FROM menu_imports WHERE id=$1 FOR UPDATE`, id).Scan(&status)
 		if isNoRows(err) || (err == nil && status != "pending") {
-			return nil // gone or already handled: nothing to retry
+			return nil
 		} else if err != nil {
 			return err
 		}
@@ -756,16 +785,6 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 			}
 			return branchChanged(ctx, tx, branchID)
 		}
-		var rows []ImportRow
-		sheet, perr := a.media.Sheet(ctx, content, true)
-		switch e := media.AsError(perr); {
-		case perr == nil:
-			rows, perr = parseMenuSheet(sheet, hq != nil)
-		case e != nil:
-			perr = errors.New(e.Msg)
-		default:
-			return perr // the media worker is away: the job tries again
-		}
 		if perr != nil {
 			_, err := tx.Exec(ctx, `UPDATE menu_imports SET status='failed', error=$2, content=NULL WHERE id=$1`, id, perr.Error())
 			if err != nil {
@@ -773,8 +792,11 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 			}
 			return changed()
 		}
-		if err := a.importImageLinks(ctx, branchID, hq, rows); err != nil {
-			return err
+		// the rows as read, for a transaction run again: resolve writes on them
+		work := make([]ImportRow, len(rows))
+		for i := range rows {
+			work[i] = rows[i]
+			work[i].Errors = slices.Clone(rows[i].Errors)
 		}
 		var resolve func(*ImportRow)
 		if hq != nil {
@@ -791,15 +813,15 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 			resolve = func(r *ImportRow) { ic.resolve(r) }
 		}
 		valid := 0
-		for i := range rows {
-			resolve(&rows[i])
-			if len(rows[i].Errors) == 0 {
+		for i := range work {
+			resolve(&work[i])
+			if len(work[i].Errors) == 0 {
 				valid++
 			}
 		}
-		b, _ := json.Marshal(rows)
+		b, _ := json.Marshal(work)
 		if _, err := tx.Exec(ctx, `UPDATE menu_imports SET status='parsed', rows=$2, total_rows=$3, valid_rows=$4,
-			error_rows=$5, content=NULL WHERE id=$1`, id, b, len(rows), valid, len(rows)-valid); err != nil {
+			error_rows=$5, content=NULL WHERE id=$1`, id, b, len(work), valid, len(work)-valid); err != nil {
 			return err
 		}
 		return changed()

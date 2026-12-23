@@ -134,6 +134,22 @@ func (s BookingSettings) minutesSet() BookingSettings {
 	return s
 }
 
+// countsSet fills in the step and the three counts a request left out (0):
+// none of them can be 0, so a 0 is "the default" as it was, and a request
+// with the minutes only is not refused for them (review 21f1e0c
+// B12b…B16-10). What is out of range is still refused (validate).
+func (s BookingSettings) countsSet() BookingSettings {
+	for _, x := range []struct {
+		v   *int
+		def int
+	}{{&s.SlotMin, 15}, {&s.AheadDays, 30}, {&s.MaxFuture, 3}, {&s.NoShows, 2}} {
+		if *x.v == 0 {
+			*x.v = x.def
+		}
+	}
+	return s
+}
+
 // normalized fills in the defaults.
 func (s BookingSettings) normalized() BookingSettings {
 	s = s.minutesSet()
@@ -226,7 +242,7 @@ func (a *App) SaveBookingSetup(ctx context.Context, branchID int64, in BookingSe
 	in.Settings.StaffWord = strings.TrimSpace(in.Settings.StaffWord)
 	in.Settings.StaffWordEn = strings.TrimSpace(in.Settings.StaffWordEn)
 	in.Settings.Notice = strings.TrimSpace(in.Settings.Notice)
-	in.Settings = in.Settings.minutesSet()
+	in.Settings = in.Settings.minutesSet().countsSet()
 	if err := in.Settings.validate(); err != nil {
 		return err
 	}

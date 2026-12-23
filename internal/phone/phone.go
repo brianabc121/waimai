@@ -158,11 +158,16 @@ func invisible(r rune) bool {
 	return false
 }
 
-// extRe finds an extension at the end: "转 12", "ext. 12", "x12", "#12".
-var extRe = regexp.MustCompile(`(?i)\s*(?:ext\.?|extension|x|#|转|轉|分机|分機|内线|內線|内線|ต่อ)\s*[:：.]?\s*([0-9]{1,7})\s*$`)
+// extRe finds an extension at the end: "转 12", "ext. 12", "x12", "#12". Up to
+// ExtMax digits, as a box of its own takes (review 21f1e0c B40-9).
+var extRe = regexp.MustCompile(`(?i)\s*(?:ext\.?|extension|x|#|转|轉|分机|分機|内线|內線|内線|ต่อ)\s*[:：.]?\s*([0-9]{1,8})\s*$`)
+
+// ExtMax is how many digits an extension has at most.
+const ExtMax = 8
 
 // clean turns what was typed into "+digits" or "digits". ok is false when
-// something in it is not part of a number.
+// something in it is not part of a number. A 00 at the start is left: what
+// it means is the country's to say (dialOut).
 func clean(raw string) (out, ext string, fixes []string, ok bool) {
 	var b strings.Builder
 	other := false
@@ -187,14 +192,17 @@ func clean(raw string) (out, ext string, fixes []string, ok bool) {
 		ext, s = s[m[2]:m[3]], s[:m[0]]
 	}
 	var d strings.Builder
-	for i, r := range s {
+	for _, r := range s {
 		switch {
 		case r >= '0' && r <= '9':
 			d.WriteRune(r)
 		case r == '+':
-			// the first one is the start of a calling code; another one (pasted
-			// twice) is dropped and the digits tell
-			if i == 0 {
+			// before any digit it is the start of a calling code, also in
+			// brackets ("(+86) 138…": kept only as the first character, the
+			// code went and the number was read as one at home, review
+			// 21f1e0c B40-1); another one (pasted twice) is dropped and the
+			// digits tell
+			if d.Len() == 0 {
 				d.WriteRune(r)
 			}
 		case unicode.IsSpace(r), strings.ContainsRune(separators, r):
@@ -206,11 +214,96 @@ func clean(raw string) (out, ext string, fixes []string, ok bool) {
 	if other {
 		fixes = append(fixes, FixDigits)
 	}
-	if strings.HasPrefix(out, "00") {
-		out = "+" + out[2:]
-		fixes = append(fixes, FixIntl)
-	}
 	return out, ext, fixes, strings.Trim(out, "+") != ""
+}
+
+// How dialOut read the start of a number written without +.
+const (
+	atHome      = iota // no way of dialling out: a number of the country asked for
+	dialledOut         // 00, or the country's own prefix, written for +
+	zeroTooMany        // "0 0917 123 4567": a number at home with a 0 too many
+)
+
+// dialOut reads the prefix a number is dialled out of the country with as
+// the + it stands for: the 00 everyone knows, and the country's own (0011
+// in Australia, 011 in the United States, 010 in Japan, 001 in Thailand).
+// Every 00 was turned into +, so "0011 63 917 123 4567" in Australia was a
+// number of +1 (review 21f1e0c B40-6).
+//
+// Where both readings can be (Thailand's 008 is a way out and the start of
+// 0086), the one that is a real number is taken, else the one whose length
+// can be, else the 00. And a 00 that makes no number while the digits less
+// their first 0 are a number at home is a 0 too many: "0 0917 123 4567"
+// was kept as a number of India (B40-7).
+func dialOut(s, region string) (string, int) {
+	if strings.HasPrefix(s, "+") {
+		return s, atHome
+	}
+	zz := ""
+	if strings.HasPrefix(s, "00") && len(s) > 2 {
+		zz = "+" + s[2:]
+	}
+	own := ""
+	if re := dialsOut[region]; re != nil {
+		// no calling code starts with 0: digits after the prefix that do
+		// are not a number abroad (as libphonenumber reads it)
+		if l := len(re.FindString(s)); l > 0 && l < len(s) && s[l] != '0' && !(l == 2 && zz != "") {
+			own = "+" + s[l:]
+		}
+	}
+	switch {
+	case own == "" && zz == "":
+		return s, atHome
+	case zz == "":
+		return own, dialledOut
+	}
+	real, can := abroad(zz)
+	if own != "" {
+		if r, c := abroad(own); (r && !real) || (!r && !real && c && !can) {
+			return own, dialledOut
+		}
+	}
+	if !real && known(region) {
+		if _, ok := valid(s[1:], region); ok {
+			return s, zeroTooMany
+		}
+	}
+	return zz, dialledOut
+}
+
+// abroad says of a number written with +: whether it is a real number, and
+// whether its length is one its code's numbers have.
+func abroad(s string) (realOne, can bool) {
+	n, err := parse(s, "ZZ")
+	if err != nil {
+		return false, false
+	}
+	if phonenumbers.IsValidNumber(n) {
+		return true, true
+	}
+	return false, lengthOf(n.GetCountryCode(), phonenumbers.GetNationalSignificantNumber(n)) == ""
+}
+
+// codeCountry is the country of the calling code a number written with +
+// starts with ("+86 1" → CN; the country asked for when the code is its
+// own); "" when the digits start with no country's code.
+func codeCountry(s, region string) string {
+	d := strings.TrimPrefix(s, "+")
+	for k := 1; k <= 3 && k <= len(d); k++ {
+		cc, _ := strconv.Atoi(d[:k])
+		main := phonenumbers.GetRegionCodeForCountryCode(cc)
+		if main == "" || main == "ZZ" {
+			continue
+		}
+		if known(region) && phonenumbers.GetCountryCodeForRegion(region) == cc {
+			return region
+		}
+		if main == "001" {
+			return ""
+		}
+		return main
+	}
+	return ""
 }
 
 func kindOf(t phonenumbers.PhoneNumberType) string {
@@ -305,14 +398,20 @@ func regionOf(n *phonenumbers.PhoneNumber, region string) string {
 }
 
 // lengths are the lengths a number of each calling code can have after the
-// code (of the code's main country), shortest first.
-var lengths = func() map[int32][]int32 {
-	m := map[int32][]int32{}
+// code (of the code's main country), shortest first; dialsOut is how each
+// country dials out of it (00 in most, 0011 in Australia).
+var lengths, dialsOut = func() (map[int32][]int32, map[string]*regexp.Regexp) {
+	m, out := map[int32][]int32{}, map[string]*regexp.Regexp{}
 	coll, err := phonenumbers.MetadataCollection()
 	if err != nil {
-		return m
+		return m, out
 	}
 	for _, md := range coll.GetMetadata() {
+		if p := md.GetInternationalPrefix(); p != "" && md.GetId() != "001" {
+			if re, err := regexp.Compile(`^(?:` + p + `)`); err == nil {
+				out[md.GetId()] = re
+			}
+		}
 		cc := md.GetCountryCode()
 		if md.GetId() != "001" && phonenumbers.GetRegionCodeForCountryCode(int(cc)) != md.GetId() {
 			continue
@@ -321,7 +420,7 @@ var lengths = func() map[int32][]int32 {
 			m[cc] = l
 		}
 	}
-	return m
+	return m, out
 }()
 
 // lengthOf says what is wrong with the length of a number that is not a real
@@ -371,16 +470,36 @@ func Check(raw, region string, use Use) Result {
 		}
 		r.Ext = ext
 	}
+	s, how := dialOut(s, region)
+	switch how {
+	case dialledOut:
+		r.Fixes = append(r.Fixes, FixIntl)
+	case zeroTooMany:
+		r.Error, r.Need = TooLong, 1
+		r.Country = region
+		return r
+	}
 	intl := strings.HasPrefix(s, "+")
 	if strings.HasPrefix(s, "+0") {
 		r.Error = NoCountry
 		return r
 	}
+	// the country of a number that is refused is its code's when it was
+	// written with one: "+86 1" was answered as a number of the store's
+	// country, and the page worded its hint for that country (review
+	// 21f1e0c B40-3)
+	home := func() string {
+		if intl {
+			return codeCountry(s, region)
+		}
+		if known(region) {
+			return region
+		}
+		return ""
+	}
 	if len(strings.TrimPrefix(s, "+")) < 4 {
 		r.Error = TooShort
-		if known(region) {
-			r.Country = region
-		}
+		r.Country = home()
 		return r
 	}
 	n, err := parse(s, region)
@@ -399,8 +518,8 @@ func Check(raw, region string, use Use) Result {
 				}
 			}
 		}
-		if r.Error != NoCountry && r.Error != NotNumber && known(region) {
-			r.Country = region
+		if r.Error != NoCountry && r.Error != NotNumber {
+			r.Country = home()
 		}
 		if !intl && r.Error != NotNumber {
 			r.suggest(s, region)
@@ -431,7 +550,10 @@ func Check(raw, region string, use Use) Result {
 	if phonenumbers.IsValidNumber(n) {
 		r.Kind = kindOf(phonenumbers.GetNumberType(n))
 		switch {
-		case use == SMS && (r.Kind == KindLandline || r.Kind == KindService):
+		// a code is sent to a mobile number only: a pager, an internet or a
+		// personal number is a real number that no text reaches (review
+		// 21f1e0c B40-5)
+		case use == SMS && r.Kind != KindMobile:
 			r.Error = NotMobile
 		case (use == Contact || use == WhatsApp) && r.Kind == KindLandline:
 			r.Warn = Landline
@@ -461,7 +583,10 @@ func (r *Result) suggest(s, region string) {
 	if r.Need > 0 {
 		return
 	}
-	if p := phonenumbers.GetNddPrefixForRegion(region, true); p != "" && strings.HasPrefix(s, p) {
+	// the trunk 0 only: North America's is 1, and every Chinese mobile
+	// number starts with 1, so a store there was never told "this looks
+	// like a Chinese number" (review 21f1e0c B40-4)
+	if p := phonenumbers.GetNddPrefixForRegion(region, true); strings.HasPrefix(p, "0") && strings.HasPrefix(s, p) {
 		return
 	}
 	home := 0
@@ -492,6 +617,33 @@ func Normalize(raw, region string) string {
 		return ""
 	}
 	return r.E164
+}
+
+// Half is the digits of half a number written with its calling code ("+63
+// 0917 12", "0063 63 917 1"), as they stand in a number kept: the code, then
+// the rest without the 0 dialled at home after it, or without the code
+// written a second time. For search boxes, where Normalize has nothing to
+// say of a number not whole. "" when the digits start with no country's
+// code.
+func Half(raw string) string {
+	d := Digits(raw)
+	d = strings.TrimPrefix(d, "00")
+	for k := 1; k <= 3 && k < len(d); k++ {
+		n, _ := strconv.Atoi(d[:k])
+		main := phonenumbers.GetRegionCodeForCountryCode(n)
+		if d[0] == '0' || main == "" || main == "ZZ" {
+			continue
+		}
+		cc, rest := d[:k], d[k:]
+		// the 0 of a country whose numbers keep theirs (Italy's 06…) stays
+		if p := phonenumbers.GetNddPrefixForRegion(main, true); strings.HasPrefix(p, "0") && strings.HasPrefix(rest, p) {
+			rest = rest[len(p):]
+		} else if strings.HasPrefix(rest, cc) && twice(raw, cc) {
+			rest = rest[len(cc):]
+		}
+		return cc + rest
+	}
+	return ""
 }
 
 // International is a number kept whole (+6621234567) written with its code

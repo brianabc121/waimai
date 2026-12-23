@@ -841,11 +841,14 @@ func (a *App) ParcelOrdersAs(ctx context.Context, branchID int64, sc ParcelScope
 		if len(q) > 40 {
 			return nil, ErrValidation("search too long")
 		}
-		args = append(args, strings.ToUpper(q), phoneSearch(q))
-		n := strconv.Itoa(len(args) - 1)
-		phone := ` OR ` + phoneHas("o.customer_phone", "$"+strconv.Itoa(len(args)))
-		if sc.Partner {
-			phone = ""
+		args = append(args, strings.ToUpper(q))
+		n := strconv.Itoa(len(args))
+		// the number only with the words that use it (DeskParcels; review
+		// 21f1e0c B12b…B16-2)
+		phone := ""
+		if !sc.Partner {
+			args = append(args, phoneSearch(q))
+			phone = ` OR ` + phoneHas("o.customer_phone", "$"+strconv.Itoa(len(args)))
 		}
 		where += ` AND (upper(o.public_no) LIKE '%' || $` + n + ` || '%'` + phone + `
 			OR EXISTS (SELECT 1 FROM store_members m JOIN brands br ON br.id = m.brand_id JOIN branches bb ON bb.id = m.branch_id

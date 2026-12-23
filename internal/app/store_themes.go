@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -215,7 +217,15 @@ func (l *ThemeLook) normalize(channel string) error {
 		return ErrValidation("this template is not made for this channel")
 	}
 	if l.Version != "" && l.Version != d.Version {
-		return ErrValidation("there is no such version of the template")
+		// minor versions come by themselves (§8.6): a look kept with the
+		// version of its day is drawn with today's of the same major one.
+		// Asked to be the very same, a look saved with "1.2.0" was thrown
+		// away for the default one, on the guests' page, the day the
+		// template became 1.3.0 (review 21f1e0c B09…B12a-7)
+		if !themeVersionFollows(l.Version, d.Version) {
+			return ErrValidation("there is no such version of the template")
+		}
+		l.Version = d.Version
 	}
 	if l.Preset == "" {
 		l.Preset = d.Presets[0].Key
@@ -239,6 +249,40 @@ func (l *ThemeLook) normalize(channel string) error {
 		return err
 	}
 	return l.normalizeTokens(d)
+}
+
+// themeVersionFollows tells whether a look kept with version v is drawn
+// with the template as it is now: the same major version, and not one
+// after it (a version the platform does not have).
+func themeVersionFollows(v, now string) bool {
+	a, ok := themeVersionParts(v)
+	b, ok2 := themeVersionParts(now)
+	if !ok || !ok2 || a[0] != b[0] {
+		return false
+	}
+	for i := 1; i < 3; i++ {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return true
+}
+
+// themeVersionParts reads "1.2.3".
+func themeVersionParts(v string) ([3]int, bool) {
+	var out [3]int
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || len(p) > 6 {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 // StoreTheme is what a guest's page is drawn with: the template, the
@@ -298,9 +342,29 @@ func themeBrand(ctx context.Context, q Querier, branchID, brandID int64) (int64,
 	return b.ID, nil
 }
 
+// themeBrandOn is themeBrand for a look of one channel to be written: a
+// brand of its own has the takeout page only, the dine-in ways in are the
+// store's (docs/STORE_THEME_DESIGN.md §17.5). Kept through the API, a
+// brand's look of the QR page was drawn over the one the owner set for the
+// store's (review 21f1e0c B09…B12a-9).
+func themeBrandOn(ctx context.Context, q Querier, branchID, brandID int64, channel string) (int64, error) {
+	id, err := themeBrand(ctx, q, branchID, brandID)
+	if err != nil {
+		return 0, err
+	}
+	if id != 0 && channel != "delivery" {
+		return 0, ErrValidation("a brand has the takeout page only: the dine-in pages are the store's")
+	}
+	return id, nil
+}
+
 // storeLook is the published look of one channel: the brand's own, else
-// the store's, else the default; and whose it is (0: the store's).
+// the store's, else the default; and whose it is (0: the store's). The
+// dine-in pages are the store's whichever brand the guest came by.
 func storeLook(ctx context.Context, q Querier, branchID, brandID int64, channel string) (ThemeLook, int64, error) {
+	if channel != "delivery" {
+		brandID = 0
+	}
 	var raw []byte
 	var whose int64
 	err := q.QueryRow(ctx, `SELECT published, brand_id FROM store_themes
@@ -447,7 +511,7 @@ func (a *App) SaveThemeDraft(ctx context.Context, branchID, brandID int64, chann
 	if err := validThemeChannel(channel); err != nil {
 		return err
 	}
-	brandID, err := themeBrand(ctx, a.DB, branchID, brandID)
+	brandID, err := themeBrandOn(ctx, a.DB, branchID, brandID, channel)
 	if err != nil {
 		return err
 	}
@@ -499,7 +563,7 @@ func (a *App) PublishTheme(ctx context.Context, branchID, brandID int64, channel
 		return err
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		brandID, err := themeBrand(ctx, tx, branchID, brandID)
+		brandID, err := themeBrandOn(ctx, tx, branchID, brandID, channel)
 		if err != nil {
 			return err
 		}

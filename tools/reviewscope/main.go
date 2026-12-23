@@ -153,8 +153,12 @@ func cmdRecord(args []string) error {
 	date := fs.String("date", "", "the review's date (default: the plan's)")
 	finish := fs.Bool("finish", false, "every chunk has run: mark the review done")
 	_ = fs.Parse(args)
-	if *dir == "" || *done == "" {
-		return fmt.Errorf("record needs -plan and -done")
+	// -finish alone marks done a review whose chunks were all written down
+	// in earlier steps, -incomplete alone writes down a chunk that did not
+	// list every finding: neither needs a chunk made up for -done (review
+	// 21f1e0c B33-12)
+	if *dir == "" || *done == "" && *incomplete == "" && !*finish {
+		return fmt.Errorf("record needs -plan and at least one of -done, -incomplete, -finish")
 	}
 	repo, _, _, err := c.open()
 	if err != nil {

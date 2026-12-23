@@ -1,6 +1,9 @@
 # 项目代码审查方案：审查台账、只审新增、全局重审 · 设计方案 v0.1
 
 > **状态（2026-12-18）：已落实**（brian 选“全部按推荐落实”，Q1–Q12 全 A）：台账在 [docs/reviews/](reviews/README.md)，工具 `tools/reviewscope`，R1–R11 已登记 · 方案 PR #507、实现 PR #508 · 和方案不一样的地方见第 15 节，R11 以后改的见第 16 节 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
+>
+> 后来改过：
+> - 代码审查 21f1e0c 第 7 批（2026-12-23，PR #622）：工具 `tools/reviewscope` 修了 13 处：改过名的文件按当时的名字取 diff、顺着改名链认“审过”；不匹配分块规则的文件会警告；空计划、空 diff 报错；`record` 的 `-done`、`-incomplete`、`-finish` 带一个就行，`-done all` 不能和块编号混写；读登记文件出错不再当成“还没有”；切块每份不超过上限；往同一个目录再排一次计划先清掉旧文件
 
 - v0.1（2026-12-18）：现状、业内做法、台账格式、“审过”怎么算、三种发起方式、分块和档位、工具、用 main `4985cb9` 试算的结果、第一次怎么跑，12 个问题。只有文档，不改代码。
 - 2026-12-18 brian 在决定卡上选“全部按推荐落实”：Q1–Q12 都选 A，按第 14 节一个 PR 建台账、工具和以前的审查记录；第一次“只审新增”等 brian 发起。
@@ -215,7 +218,7 @@ Go 写的小工具，放 `tools/` 不放 `cmd/`（`cmd/` 下的命令会打进�
 |---|---|
 | `make review-status` | 按台账算还没审的：按块、按 PR 列行数和文件数；全局重审的大小；预计用量；离上次全局重审多少天；兜底块里有哪些文件 |
 | `make review-plan MODE=new\|full\|pick [CHUNKS=B01,F02] [PRS=483-493] [ID=R11] [PLAN=目录]` | 出计划：每块的整份文件清单、按 PR 分段的改动文件、档位和调用参数，写到 `PLAN=` 指定的目录（不写就是临时目录下 `review/R11`）；`ID` 不写就用台账的下一个编号 |
-| `make review-record PLAN=... DONE=all\|B01,B02 [INCOMPLETE=B05] [FINISH=1]` | 把跑完的块写进 `docs/reviews/coverage/R11.json`，可以分几次登记；参数里没有 `--max-findings all` 的块标没审全；`FINISH=1` 时检查每块都登记了，标“已完成” |
+| `make review-record PLAN=... [DONE=all\|B01,B02] [INCOMPLETE=B05] [FINISH=1]` | `DONE`、`INCOMPLETE`、`FINISH` 至少带一个（可以单独 `FINISH=1` 收尾）；`DONE=all` 不能和块编号混写。把跑完的块写进 `docs/reviews/coverage/R11.json`，可以分几次登记；参数里没有 `--max-findings all` 的块标没审全；`FINISH=1` 时检查每块都登记了，标“已完成” |
 | `make review-prs [SINCE=R7]` | 每个 PR 的审查情况：审过 / 部分 / 没审，几行 |
 
 算一次大约 1 分多钟（试算时 blame 了约 1000 个文件，用了 72 秒）。工具自己的测试用临时 git 仓库造场景：改名、整份 + 改动混合、同一文件被不同次审查各看一部分、只登记跑完的块。

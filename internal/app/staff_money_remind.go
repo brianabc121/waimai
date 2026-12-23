@@ -95,7 +95,7 @@ func (a *App) remindMoney(ctx context.Context, now time.Time) (int, error) {
 					AND w.staff_user_id = r.user_id AND w.currency = r.currency), 0) < 0)
 			OR (r.kind = 'expense' AND r.decided_at < $2)
 			OR (r.kind = 'purchase' AND r.settle = 'done' AND r.done_at < $2))
-		ORDER BY r.id LIMIT 500`, now, now.Add(-moneyRemindAge))
+		ORDER BY r.money_looked_at NULLS FIRST, r.id LIMIT 500`, now, now.Add(-moneyRemindAge))
 	if err != nil {
 		return n, err
 	}
@@ -143,6 +143,14 @@ func (a *App) remindMoney(ctx context.Context, now time.Time) (int, error) {
 			return pushRequest(ctx, tx, payers, r, "sys.push.jc.unpaid", name, "", true)
 		})
 		if errors.Is(err, errRemindLater) {
+			// looked at, and behind the ones not looked at yet next time: a
+			// claim taken by what the person owed has no payment to come and
+			// stays "later" for good; 500 of those, the oldest by number,
+			// were all a turn read, and nobody after them was ever reminded
+			// (review 21f1e0c B05…B08-2)
+			if _, err := a.DB.Exec(ctx, `UPDATE staff_requests SET money_looked_at=$2 WHERE id=$1`, r.id, now); err != nil {
+				return n, err
+			}
 			continue
 		}
 		if err != nil {

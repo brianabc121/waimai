@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -116,12 +117,19 @@ func planWhole(cfg *Config, files []*FileState, only map[string]bool) *Plan {
 	}
 	for _, f := range files {
 		if f.Chunk == nil && only == nil {
-			// ChunkOf found nothing: chunks.json needs a fallback rule
-			fmt.Fprintf(os.Stderr, "reviewscope: %s is in no chunk\n", f.Path)
+			noChunk(f.Path)
 		}
 	}
 	setWindows(cfg, p)
 	return p
+}
+
+// warn is where the plan says what it left out.
+var warn io.Writer = os.Stderr
+
+// noChunk: ChunkOf found nothing, chunks.json needs a fallback rule.
+func noChunk(path string) {
+	fmt.Fprintf(warn, "reviewscope: %s is in no chunk: it is in no plan until docs/reviews/chunks.json has a rule for it\n", path)
 }
 
 // splitFiles cuts a chunk into parts of about limit lines, keeping path order.
@@ -139,7 +147,12 @@ func splitFiles(files []*FileState, limit int) [][]*FileState {
 	var cur []*FileState
 	acc := 0
 	for _, f := range files {
-		if len(cur) > 0 && acc+f.Lines > per && len(parts) < n-1 {
+		// a part closes when it is nearer its even share without the next
+		// file than with it, and always when the file takes it past the
+		// limit: closed at the share whatever came, the last part took all
+		// that was left, more than a run may be (review 21f1e0c B33-9)
+		over := acc + f.Lines
+		if len(cur) > 0 && (over > limit || over > per && len(parts) < n-1 && per-acc < over-per) {
 			parts = append(parts, cur)
 			cur, acc = nil, 0
 		}
@@ -177,7 +190,13 @@ func planNew(repo *Repo, cfg *Config, scan *ScanResult) *Plan {
 	}
 	byChunk := map[*ChunkRule]*acc{}
 	for _, f := range scan.Files {
-		if !f.Open() || f.Chunk == nil {
+		if !f.Open() {
+			continue
+		}
+		if f.Chunk == nil {
+			// counted by status as not reviewed, and planned by nobody: said
+			// here as a full review says it (review 21f1e0c B33-5)
+			noChunk(f.Path)
 			continue
 		}
 		a := byChunk[f.Chunk]
@@ -191,7 +210,7 @@ func planNew(repo *Repo, cfg *Config, scan *ScanResult) *Plan {
 			continue
 		}
 		for _, c := range f.Commits {
-			a.diffs[c] = append(a.diffs[c], f.Path)
+			a.diffs[c] = append(a.diffs[c], f.NameIn(c))
 		}
 		a.lines += f.Unreviewed
 		if f.Unreviewed == 0 {
@@ -293,13 +312,15 @@ func planPick(repo *Repo, cfg *Config, o PlanOptions) (*Plan, error) {
 		for _, f := range files {
 			byPath[f.Path] = f
 		}
+		// then is the file's name in the commit, now its name today
+		type change struct{ then, now string }
 		type acc struct {
 			whole map[string]bool
-			diffs map[string][]string
+			diffs map[string][]change
 			lines int
 		}
 		byChunk := map[*ChunkRule]*acc{}
-		found := map[int]bool{}
+		found, gave := map[int]bool{}, map[int]bool{}
 		for i := len(repo.Commits) - 1; i >= 0; i-- { // oldest first
 			c := repo.Commits[i]
 			if !want[c.PR] {
@@ -315,29 +336,49 @@ func planPick(repo *Repo, cfg *Config, o PlanOptions) (*Plan, error) {
 				return nil, err
 			}
 			for _, path := range touched {
-				f := byPath[path]
-				if f == nil || f.Chunk == nil {
+				// the file under the name it has today: looked for under the
+				// commit's name, one renamed since was "gone", and the plan
+				// for its pull request was empty (review 21f1e0c B33-3)
+				now, err := repo.NameNow(path, c)
+				if err != nil {
+					return nil, err
+				}
+				f := byPath[now]
+				if f == nil {
 					continue // not product code, or gone since
 				}
+				if f.Chunk == nil {
+					noChunk(f.Path)
+					continue
+				}
+				gave[c.PR] = true
 				a := byChunk[f.Chunk]
 				if a == nil {
-					a = &acc{whole: map[string]bool{}, diffs: map[string][]string{}}
+					a = &acc{whole: map[string]bool{}, diffs: map[string][]change{}}
 					byChunk[f.Chunk] = a
 				}
 				if added[path] {
-					if !a.whole[path] {
-						a.whole[path] = true
+					if !a.whole[now] {
+						a.whole[now] = true
 						a.lines += f.Lines
 					}
 					continue
 				}
-				a.diffs[c.SHA] = append(a.diffs[c.SHA], path)
+				a.diffs[c.SHA] = append(a.diffs[c.SHA], change{path, now})
 				a.lines += 50 // rough: a pull request's change to one file
 			}
 		}
+		var prs []int
 		for pr := range want {
+			prs = append(prs, pr)
+		}
+		sort.Ints(prs)
+		for _, pr := range prs {
 			if !found[pr] {
 				return nil, fmt.Errorf("pull request #%d is not on this branch", pr)
+			}
+			if !gave[pr] {
+				fmt.Fprintf(warn, "reviewscope: nothing of pull request #%d is in the plan: what it changed is gone or is not product code\n", pr)
 			}
 		}
 		var picked []*PlanChunk
@@ -351,20 +392,15 @@ func planPick(repo *Repo, cfg *Config, o PlanOptions) (*Plan, error) {
 				pc.Whole = append(pc.Whole, path)
 			}
 			sort.Strings(pc.Whole)
+			diffs := map[string][]string{}
 			for c, fs := range a.diffs {
-				var keep []string
 				for _, f := range fs {
-					if !a.whole[f] {
-						keep = append(keep, f)
+					if !a.whole[f.now] {
+						diffs[c] = append(diffs[c], f.then)
 					}
 				}
-				if len(keep) > 0 {
-					a.diffs[c] = keep
-				} else {
-					delete(a.diffs, c)
-				}
 			}
-			pc.Diffs = diffList(repo, a.diffs)
+			pc.Diffs = diffList(repo, diffs)
 			if dup := findCode(p.Chunks, ch.Code); dup != nil {
 				pc.Code += "-pr" // the chunk is also reviewed whole in this plan
 			}
@@ -372,6 +408,9 @@ func planPick(repo *Repo, cfg *Config, o PlanOptions) (*Plan, error) {
 		}
 		// a few pull requests touch many chunks a little: one call per tiny chunk wastes usage
 		p.Chunks = append(p.Chunks, mergeSmall(picked, cfg.MergeUpTo)...)
+	}
+	if len(p.Chunks) == 0 {
+		return nil, fmt.Errorf("nothing to review: what was picked is gone or is not product code")
 	}
 	setWindows(cfg, p)
 	return p, nil
@@ -385,6 +424,9 @@ func findCode(list []*PlanChunk, code string) *PlanChunk {
 	}
 	return nil
 }
+
+// maxPRRange is how many pull requests one range of -prs may name.
+const maxPRRange = 5000
 
 // parsePRs reads "483-493,497".
 func parsePRs(s string) (map[int]bool, error) {
@@ -404,6 +446,11 @@ func parsePRs(s string) (map[int]bool, error) {
 		}
 		if b < a {
 			a, b = b, a
+		}
+		// a slip of the hand (483-4930000000) filled memory until the tool
+		// was killed (review 21f1e0c B33-14)
+		if a < 1 || b-a >= maxPRRange {
+			return nil, fmt.Errorf("-prs %q: %d-%d is not a range of pull requests (at most %d at once)", s, a, b, maxPRRange)
 		}
 		for n := a; n <= b; n++ {
 			out[n] = true
@@ -445,13 +492,25 @@ func WritePlan(repo *Repo, p *Plan, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	// the files of a plan written here before go: a chunk no longer in the
+	// plan was run from its old .txt, and a chunk now reviewed whole was
+	// handed its old .diff (review 21f1e0c B33-10)
+	if old, err := ReadPlan(dir); err == nil {
+		for _, pc := range old.Chunks {
+			for _, ext := range []string{".txt", ".diff"} {
+				if err := os.Remove(filepath.Join(dir, pc.Code+ext)); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+		}
+	}
 	if err := writeJSON(filepath.Join(dir, "plan.json"), p); err != nil {
 		return err
 	}
 	for _, pc := range p.Chunks {
 		var paths []string
 		for _, f := range pc.Whole {
-			paths = append(paths, "{ROOT}/"+f)
+			paths = append(paths, argPath("{ROOT}/"+f))
 		}
 		if len(pc.Diffs) > 0 {
 			diff, err := chunkDiff(repo, pc)
@@ -472,6 +531,15 @@ func WritePlan(repo *Repo, p *Plan, dir string) error {
 	return nil
 }
 
+// argPath is a path as one word of /code-review's arguments: in quotes when
+// it has a space in it.
+func argPath(p string) string {
+	if strings.ContainsAny(p, " \t") {
+		return `"` + p + `"`
+	}
+	return p
+}
+
 func chunkDiff(repo *Repo, pc *PlanChunk) (string, error) {
 	var b strings.Builder
 	b.WriteString("# 说明：这份文件是下面这些 pull request 对已有文件的改动（git show 原样输出），以前的审查没看过。\n")
@@ -480,9 +548,19 @@ func chunkDiff(repo *Repo, pc *PlanChunk) (string, error) {
 	b.WriteString("# read the full files in the same repository for context.\n\n")
 	for _, d := range pc.Diffs {
 		c := repo.CommitInfo(d.Commit)
-		patch, err := repo.Show(d.Commit, d.Files...)
+		// with the name before, a renaming with changes reads as that and
+		// not as a new file
+		if err := repo.readMoves(); err != nil {
+			return "", err
+		}
+		patch, err := repo.Show(d.Commit, append(append([]string{}, d.Files...), repo.OldNames(d.Commit, d.Files)...)...)
 		if err != nil {
 			return "", err
+		}
+		// a change the plan lists and cannot show would be written down as
+		// reviewed with nobody having read it
+		if strings.TrimSpace(patch) == "" {
+			return "", fmt.Errorf("chunk %s: commit %s has no change to %s to show", pc.Code, d.Commit[:12], strings.Join(d.Files, ", "))
 		}
 		fmt.Fprintf(&b, "======== %s %s（commit %s）\n%s\n", c.Label(), c.Subject, d.Commit[:12], patch)
 	}

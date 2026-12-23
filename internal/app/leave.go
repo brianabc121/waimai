@@ -910,7 +910,7 @@ func (a *App) grantMerchant(ctx context.Context, merchantID int64, tz string, no
 			if key == "" {
 				continue
 			}
-			n, err := a.grantOne(ctx, merchantID, uid, t, key)
+			n, err := a.grantOne(ctx, merchantID, uid, t, key, "H"+addMonths(hired, t.AfterMonths).Format("2006-01-02"))
 			if err != nil {
 				return made, err
 			}
@@ -920,9 +920,32 @@ func (a *App) grantMerchant(ctx context.Context, merchantID int64, tz string, no
 	return made, nil
 }
 
+// grantTooSoon says whether the grant of an anniversary (key) comes less
+// than a year of service after the last one made (last): the hire date put
+// right makes another anniversary, not a second grant that year (review
+// 5b80f72 B16-14). The days are those the grants are for (their keys), not
+// when they were written; and the first grant, made the day the months were
+// served (first) and not on an anniversary, does not put the next
+// anniversary off. Told by when the last was written, a kind given after 6
+// months gave the second year's leave 6 months late, every year after too,
+// and so did a kind set up between two anniversaries (review 21f1e0c
+// B12b…B16-7).
+func grantTooSoon(last, key, first string) bool {
+	was, err1 := time.Parse("H2006-01-02", last)
+	now, err2 := time.Parse("H2006-01-02", key)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	if last == first && now.After(was) {
+		return false
+	}
+	return was.AddDate(1, 0, -2).After(now)
+}
+
 // grantOne makes one grant (and the expiry of what is not carried) unless
-// it was made before.
-func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveType, key string) (int, error) {
+// it was made before. first is the key of the grant of the day the person
+// had served the kind's months (grantTooSoon).
+func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveType, key, first string) (int, error) {
 	made := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// one person's leave at a time
@@ -936,13 +959,15 @@ func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveTy
 		}
 		// a year of service between grants on the anniversary: the hire date
 		// put right (or the account's day taken for it until then) makes
-		// another anniversary, not a second grant that year (review 5b80f72
-		// B16-14)
+		// another anniversary, not a second grant that year (grantTooSoon)
 		if strings.HasPrefix(key, "H") {
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_ledger WHERE merchant_id=$1 AND user_id=$2 AND type_id=$3
-				AND kind='grant' AND grant_key LIKE 'H%' AND at > now() - interval '1 year' + interval '2 days')`,
-				merchantID, userID, t.ID).Scan(&done); err != nil || done {
+			var last string
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(max(grant_key), '') FROM leave_ledger WHERE merchant_id=$1 AND user_id=$2
+				AND type_id=$3 AND kind='grant' AND grant_key LIKE 'H%'`, merchantID, userID, t.ID).Scan(&last); err != nil {
 				return err
+			}
+			if grantTooSoon(last, key, first) {
+				return nil
 			}
 		}
 		var left float64

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/media"
 )
 
 // ReadImportImage lets the tests run the reading of one picture without the
@@ -696,3 +697,22 @@ func AgePresenceMarks(d time.Duration) {
 	})
 	presenceSwept.Store(presenceSwept.Load() - int64(d))
 }
+
+// ---- 代码审查 R11 第 7 批 ----
+
+// SetImageLinkWaits 改图片链接的两个时限：等对方网站多久、等媒体服务画多久。
+func SetImageLinkWaits(link, draw time.Duration) func() {
+	l, d := imageLinkWait, imageDrawWait
+	imageLinkWait, imageDrawWait = link, draw
+	return func() { imageLinkWait, imageDrawWait = l, d }
+}
+
+// SetMedia 换掉媒体服务（测试里放一个慢的、或者挂掉的）。
+func (a *App) SetMedia(w media.Worker) func() {
+	old := a.media
+	a.media = w
+	return func() { a.media = old }
+}
+
+// MediaWorker 现在用的媒体服务。
+func (a *App) MediaWorker() media.Worker { return a.media }

@@ -18663,5 +18663,8 @@
  "rv.about":"Đánh giá đến từ khách đã đặt hàng tại cửa hàng này, mỗi đơn chỉ đánh giá một lần và hiển thị dưới tên ẩn danh.",
  "ol.review_removed":"Đã xóa đánh giá",
  "mr.gone_note":"Đánh giá đã xóa không còn hiển thị; chi tiết đơn hàng đó ghi “Đã xóa đánh giá”",
- "oa.w.t.review.deleted":"Khách hàng đã xóa đánh giá"
+ "oa.w.t.review.deleted":"Khách hàng đã xóa đánh giá",
+ "ie.image_no_room":"Cửa hàng đã hết dung lượng lưu ảnh (hạn mức tải lên của cửa hàng mới), ảnh chưa được lưu",
+ "pn.notmobile2":"Số này không nhận được tin nhắn mã xác minh. Hãy dùng số di động",
+ "jy.sh.from_for":"từ {what}; nhập kích thước để ước tính"
 }
