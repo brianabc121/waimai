@@ -220,6 +220,22 @@ expect(amounts(await desk.locator(tid('rc-change-pending')).innerText())[0] >= k
 await shot(desk, 'change-balance-06-reconcile', true)
 step('对账 says the change kept is still with the rider')
 
+// ---- 核款: what the rider hands in is the order's cash and the change kept, and the page starts at that ----
+await desk.goto(BASE + '/merchant/cash')
+const cashRow = desk.locator('table.data tbody tr', { has: desk.locator(tid('cash-change')) }).filter({ hasText: done.public_no })
+await cashRow.waitFor()
+const owed = cents(due) + kept
+expect(await attr(cashRow.locator(tid('cash-change')), 'data-owed') === owed, `核款: ₱${owed / 100} to hand in: ${await cashRow.locator(tid('cash-change')).innerText()}`)
+expect(cents(Number(await cashRow.locator(tid('cash-back')).inputValue())) === owed, `the box starts at ₱${owed / 100}: ${await cashRow.locator(tid('cash-back')).inputValue()}`)
+// the amount as shown is no difference: nothing is asked, and the record is checked
+let asked = ''
+desk.once('dialog', d => { asked = d.message(); d.dismiss() })
+await shot(desk, 'change-balance-07-cash', true)
+await cashRow.locator(tid('cash-reconcile')).click()
+await desk.waitForFunction((no) => [...document.querySelectorAll('table.data tbody tr')].some(tr => tr.textContent.includes(no) && tr.querySelector('.ox-pill.ok')), done.public_no)
+expect(asked === '', `handing in ₱${owed / 100} is not a difference: ${asked}`)
+step(`核款: the rider hands in ₱${owed / 100} (₱${due} of the order and ₱${kept / 100} kept), checked with no difference`)
+
 // ---- the table goes back as it came ----
 if (!wasChecked) {
   await admin.uncheck(tid('cash-verified'))
