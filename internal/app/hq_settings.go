@@ -240,8 +240,13 @@ func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key, mode
 	default:
 		return fmt.Errorf("no such setting %q", key)
 	}
-	_, err := tx.Exec(ctx, `UPDATE branches SET `+sql+` WHERE id=$1`, append([]any{branchID}, args...)...)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE branches SET `+sql+` WHERE id=$1`, append([]any{branchID}, args...)...); err != nil {
+		return err
+	}
+	if key == "handoff_check" {
+		return tellHandoffRiders(ctx, tx, branchID)
+	}
+	return nil
 }
 
 // hqTmpl is one setting of the template, or of a hand-down's snapshot.

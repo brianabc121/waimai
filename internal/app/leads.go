@@ -121,7 +121,8 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 	}
 	// the number as kept, of the country chosen when written without its code
 	// (docs/PHONE_CHECK_DESIGN.md §5): a business's, which may have an extension
-	ph, err := phoneOf(in.Phone, in.CountryCode, forBusiness)
+	// its extension typed with it is kept too (review 21f1e0c B28…B30-6)
+	ph, ext, err := bizPhone(in.Phone, "", in.CountryCode)
 	if err != nil {
 		return 0, err
 	}
@@ -138,8 +139,8 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 		err := tx.QueryRow(ctx, `SELECT id FROM merchant_applications WHERE source='website' AND phone=$1 AND status='pending'
 			AND created_at > now() - interval '1 day' AND store_name=$2 AND contact_name=$3 AND country_code=$4 AND country=$5
 			AND city=$6 AND store_type=$7 AND store_count=$8 AND wants=$9 AND im_kind=$10 AND im_handle=$11 AND email=$12
-			AND note=$13 ORDER BY id DESC LIMIT 1`, in.Phone, in.StoreName, in.ContactName, in.CountryCode, in.Country, in.City,
-			in.StoreType, in.StoreCount, wants, in.IMKind, in.IMHandle, in.Email, in.Note).Scan(&id)
+			AND note=$13 AND phone_ext=$14 ORDER BY id DESC LIMIT 1`, in.Phone, in.StoreName, in.ContactName, in.CountryCode, in.Country,
+			in.City, in.StoreType, in.StoreCount, wants, in.IMKind, in.IMHandle, in.Email, in.Note, ext).Scan(&id)
 		if !isNoRows(err) {
 			return err
 		}
@@ -152,10 +153,10 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 			return Err(http.StatusTooManyRequests, "BUSY", "we are receiving many requests; please try again later or message us")
 		}
 		return tx.QueryRow(ctx, `INSERT INTO merchant_applications (source, store_name, contact_name, phone, country_code, country,
-			city, store_type, store_count, wants, im_kind, im_handle, email, note, lang, page, referrer)
-			VALUES ('website',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+			city, store_type, store_count, wants, im_kind, im_handle, email, note, lang, page, referrer, phone_ext)
+			VALUES ('website',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
 			in.StoreName, in.ContactName, in.Phone, in.CountryCode, in.Country, in.City, in.StoreType, in.StoreCount, wants,
-			in.IMKind, in.IMHandle, in.Email, in.Note, in.Lang, in.Page, in.Referrer).Scan(&id)
+			in.IMKind, in.IMHandle, in.Email, in.Note, in.Lang, in.Page, in.Referrer, ext).Scan(&id)
 	})
 	return id, err
 }

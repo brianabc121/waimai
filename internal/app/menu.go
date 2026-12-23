@@ -973,7 +973,13 @@ func (a *App) ExpirePendingOrders(ctx context.Context) (int, error) {
 	for {
 		done := false
 		var id int64
+		// counted once the closing is kept: counted in the transaction, an
+		// order whose transaction was run again was counted twice, and one
+		// that could not be kept was among the closed and the failed both
+		// (review 21f1e0c B09…B12a-13)
+		closed := false
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			done, closed = false, false
 			err := tx.QueryRow(ctx, `SELECT id FROM orders WHERE acceptance_status='pending' AND accept_deadline < now()
 				AND NOT (id = ANY($1)) ORDER BY accept_deadline LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).Scan(&id)
 			if isNoRows(err) {
@@ -992,7 +998,7 @@ func (a *App) ExpirePendingOrders(ctx context.Context) (int, error) {
 			if err := a.closeOrder(ctx, tx, o, "cancelled", "accept_timeout", Actor{Type: "system"}); err != nil {
 				return err
 			}
-			n++
+			closed = true
 			return nil
 		})
 		if err != nil {
@@ -1002,6 +1008,9 @@ func (a *App) ExpirePendingOrders(ctx context.Context) (int, error) {
 			failed = append(failed, id)
 			errs = append(errs, fmt.Errorf("order %d: %w", id, err))
 			continue
+		}
+		if closed {
+			n++
 		}
 		if done {
 			return n, errors.Join(errs...)

@@ -1001,6 +1001,17 @@ func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, 
 		if !line.Active {
 			return Err(http.StatusConflict, "LINE_CLOSED", "the line is closed: ask the store to choose another")
 		}
+		// nor from a warehouse closed since, as a line chosen is (lineFor):
+		// a new price was worked out and the member asked to pay for boxes
+		// a warehouse that sends nothing any more holds (review 21f1e0c
+		// B12b…B16-14)
+		w, err := warehouseOf(ctx, tx, s.BranchID, line.WarehouseID)
+		if err != nil {
+			return err
+		}
+		if !w.Active {
+			return Err(http.StatusConflict, "LINE_CLOSED", "the line's warehouse is closed: ask the store to choose another")
+		}
 		return a.requote(ctx, tx, s, line, actor)
 	})
 }

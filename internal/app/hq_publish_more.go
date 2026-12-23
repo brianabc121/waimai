@@ -201,7 +201,7 @@ func (b *hqBook) useVersion(id int64, v hqVersion) bool {
 	if it == nil {
 		return false
 	}
-	cat := it.CategoryID
+	cat, scope := it.CategoryID, it.Scope
 	pp := map[int64]int64{}
 	if v.PlanPrices != nil {
 		pp = *v.PlanPrices
@@ -209,6 +209,21 @@ func (b *hqBook) useVersion(id int64, v hqVersion) bool {
 	it.HQItemInput = v.HQItemInput
 	if b.category(it.CategoryID) == nil {
 		it.CategoryID = cat // its category of then is gone: the one it has now
+	}
+	// and its store groups and stores of then that are gone are left out,
+	// as when a version is written back (keepWhatIsLeft): with a group
+	// deleted since, a good that went down with another's hand-down was
+	// for no store any more and was taken off sale at every store that
+	// sold it (review 21f1e0c B09…B12a-15)
+	it.Scope.Groups = slices.DeleteFunc(slices.Clone(it.Scope.Groups), func(g int64) bool {
+		return !slices.ContainsFunc(b.groups, func(x StoreGroupRef) bool { return x.ID == g })
+	})
+	it.Scope.Stores = slices.DeleteFunc(slices.Clone(it.Scope.Stores), func(s int64) bool {
+		return !slices.ContainsFunc(b.stores, func(x HQItemsStore) bool { return x.ID == s })
+	})
+	if !it.Scope.All && len(it.Scope.Groups) == 0 && len(it.Scope.Stores) == 0 &&
+		(len(v.Scope.Groups) > 0 || len(v.Scope.Stores) > 0) {
+		it.Scope = scope // the stores it was for are all gone: those it is for now
 	}
 	if it.Groups == nil {
 		it.Groups = []OptionGroupInput{}

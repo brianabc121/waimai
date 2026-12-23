@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -117,7 +118,10 @@ func (in *CouponBatchInput) validate(platform bool) error {
 	if err := in.cleanKinds(); err != nil {
 		return err
 	}
-	if len(in.Name) > 60 || len(in.NameEn) > 60 {
+	// 60 letters, as the page allows: counted in bytes, a name of 21
+	// Chinese characters the page took was refused here (review 21f1e0c
+	// B01-2)
+	if utf8.RuneCountInString(in.Name) > 60 || utf8.RuneCountInString(in.NameEn) > 60 {
 		return ErrValidation("the name is too long")
 	}
 	if in.ValidDays < 1 || in.ValidDays > 365 {
@@ -331,20 +335,22 @@ func giftNewCustomer(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	if err := tx.QueryRow(ctx, `SELECT phone FROM customers WHERE id=$1`, customerID).Scan(&phone); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, value, currency, country_code FROM coupon_batches
+	rows, err := tx.Query(ctx, `SELECT id, value, currency, country_code, country, province, cardinality(scope_branch_ids) FROM coupon_batches
 		WHERE issuer='platform' AND source='new_customer' AND status='active' ORDER BY id`)
 	if err != nil {
 		return err
 	}
 	type b struct {
-		id, value int64
-		cur       string
+		id, value         int64
+		cur               string
+		country, province string
+		stores            int
 	}
 	var list []b
 	for rows.Next() {
 		var x b
 		var cc string
-		if err := rows.Scan(&x.id, &x.value, &x.cur, &cc); err != nil {
+		if err := rows.Scan(&x.id, &x.value, &x.cur, &cc, &x.country, &x.province, &x.stores); err != nil {
 			rows.Close()
 			return err
 		}
@@ -362,9 +368,11 @@ func giftNewCustomer(ctx context.Context, tx pgx.Tx, customerID int64) error {
 			return err
 		}
 		if id != 0 {
+			// where it works, not "any store" (review 21f1e0c B01-9)
+			zh, en := platformWhere(x.country, x.province, x.stores)
 			if err := tell(ctx, tx, customerID, Message{Kind: "wallet", Title: "新人礼：" + fmtMoney(x.value, x.cur) + "无门槛券已放入你的账户",
 				TitleEn: "Welcome gift: " + fmtMoney(x.value, x.cur) + " off your first orders",
-				Body:    "全平台通用，下单时自动使用", BodyEn: "Any store; it applies by itself at checkout", Link: "/me/coupons",
+				Body:    zh + "，下单时自动使用", BodyEn: en + "; it applies by itself at checkout", Link: "/me/coupons",
 				Key: "welcome_gift", Args: map[string]string{"value": strconv.FormatInt(x.value, 10), "currency": x.cur}}); err != nil {
 				return err
 			}
@@ -625,8 +633,29 @@ func (a *App) ListPlatformBatches(ctx context.Context) ([]BatchRow, error) {
 			list[i].StoreNames = append(list[i].StoreNames, n)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	return list, nil
+}
+
+// platformWhere says where a platform coupon works, for a message's second
+// line: the country, the province when it has one, and that it is some
+// stores only when it names them. A platform coupon is one country's at
+// most: "any store on the platform" was said of one that works at two
+// stores of one province (review 21f1e0c B01-9).
+func platformWhere(country, province string, stores int) (zh, en string) {
+	where := strings.TrimSpace(country + " " + province)
+	switch {
+	case stores > 0 && where != "":
+		return "限" + where + "的指定店铺使用", "Some stores in " + where + " only"
+	case stores > 0:
+		return "限指定店铺使用", "Some stores only"
+	case where != "":
+		return "限" + where + "店铺使用", "Stores in " + where
+	}
+	return "全平台通用", "Any store on the platform"
 }
 
 func (a *App) SavePlatformBatch(ctx context.Context, actor AdminActor, id int64, in CouponBatchInput) (int64, error) {
@@ -769,6 +798,12 @@ func (a *App) IssuePlatform(ctx context.Context, actor AdminActor, id int64, in 
 				ids = append(ids, x)
 			}
 			rows.Close()
+			// a read cut short is not "everyone": given to those read so far
+			// and called done, the rest never had theirs and nobody knew
+			// (review 21f1e0c B01-5)
+			if err := rows.Err(); err != nil {
+				return err
+			}
 		} else if len(in.customers) > 0 {
 			for _, cid := range in.customers {
 				var ok bool

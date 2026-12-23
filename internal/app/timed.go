@@ -380,8 +380,14 @@ func replanTimed(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) error
 		}
 		var resID *int64
 		var from, to time.Time
-		if err := tx.QueryRow(ctx, `SELECT resource_id, starts_at, ends_at FROM order_items WHERE id=$1`, *s.LineID).
-			Scan(&resID, &from, &to); err != nil {
+		// for as long as the last of those at the table stays, as when it
+		// was booked (insertSvcLines): by the holding line alone, a table
+		// two booked to 15:00 and 16:00 was planned to 15:00 once moved,
+		// and its last hour shown free (review 21f1e0c B12b…B16-12)
+		if err := tx.QueryRow(ctx, `SELECT oi.resource_id, oi.starts_at, GREATEST(oi.ends_at, (SELECT max(o.ends_at) FROM order_items o
+				WHERE o.order_id = oi.order_id AND o.id <> oi.id AND o.line_kind = $2 AND o.prep_status <> 'cancelled'
+					AND o.resource_id = oi.resource_id AND o.ends_at IS NOT NULL))
+			FROM order_items oi WHERE oi.id=$1`, *s.LineID, ItemService).Scan(&resID, &from, &to); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM order_items WHERE timed_id=$1`, s.ID); err != nil {

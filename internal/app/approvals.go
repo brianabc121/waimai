@@ -204,6 +204,19 @@ func (a *App) UseApproval(ctx context.Context, token string, branchID, requester
 	return &u, nil
 }
 
+// ApprovalGood says whether an approval could be used now, without using
+// it: the code of this store, asked by this person, for one of perms, not
+// used and not run out. For a look at what an action would do before it is
+// done (the estimate of a void): with any words in the header taken for an
+// approval, the estimate said "the made goods can go back" and the void
+// that followed was refused (review 21f1e0c B31+B32-11).
+func (a *App) ApprovalGood(ctx context.Context, token string, branchID, requesterID int64, perms []string) (bool, error) {
+	var ok bool
+	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM approvals WHERE token_hash=$1 AND branch_id=$2 AND requester_id=$3
+		AND perm = ANY($4) AND used_at IS NULL AND expires_at > now())`, hashToken(token), branchID, requesterID, perms).Scan(&ok)
+	return ok, err
+}
+
 // RestoreApproval gives back an approval whose action was refused: nothing
 // was done with it, so it is still good for the time it has left.
 func (a *App) RestoreApproval(ctx context.Context, token string, u *ApprovalUse) error {

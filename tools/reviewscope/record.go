@@ -15,13 +15,23 @@ type RecordOptions struct {
 	Finish     bool
 }
 
+// readFile reads the review written down so far (a variable for the tests).
+var readFile = os.ReadFile
+
 // Record writes the finished chunks of a plan into docs/reviews/coverage/<id>.json.
 // It can run several times for one review (one usage window at a time): each
 // run adds or replaces chunks, and -finish marks the review done.
 func Record(root string, p *Plan, o RecordOptions) (string, *Review, error) {
 	path := filepath.Join(root, coverageDir, p.ID+".json")
 	r := &Review{ID: p.ID, Date: p.Date, Tool: p.Tool, Mode: p.Mode, Status: "running", Base: p.Base}
-	if b, err := os.ReadFile(path); err == nil {
+	// a review begins only where there is no file: any other trouble reading
+	// it (a fault of the disk, no permission) was taken for that, and the
+	// chunks written down before were written over (review 21f1e0c B33-13)
+	b, err := readFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return "", nil, err
+	}
+	if err == nil {
 		var old Review
 		if err := json.Unmarshal(b, &old); err != nil {
 			return "", nil, fmt.Errorf("%s: %w", path, err)
@@ -37,6 +47,11 @@ func Record(root string, p *Plan, o RecordOptions) (string, *Review, error) {
 	all := len(o.Done) == 1 && o.Done[0] == "all"
 	done := map[string]bool{}
 	for _, c := range o.Done {
+		// "all,B05" wrote B05 down and said nothing of the rest (review
+		// 21f1e0c B33-11)
+		if c == "all" && !all {
+			return "", nil, fmt.Errorf("-done all stands alone: give all, or the chunks' codes")
+		}
 		done[c] = true
 	}
 	inc := map[string]bool{}

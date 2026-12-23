@@ -313,9 +313,11 @@ func tripOffDuty(ctx context.Context, tx pgx.Tx, riderID int64, at time.Time) er
 	}
 	var id int64
 	var started time.Time
-	err := tx.QueryRow(ctx, `SELECT t.id, t.started_at FROM rider_trips t WHERE t.rider_id=$1 AND t.status <> 'done'
+	var last *time.Time
+	err := tx.QueryRow(ctx, `SELECT t.id, t.started_at, (SELECT max(o.done_at) FROM rider_trip_orders o WHERE o.trip_id = t.id)
+		FROM rider_trips t WHERE t.rider_id=$1 AND t.status <> 'done'
 		AND NOT EXISTS (SELECT 1 FROM rider_trip_orders o WHERE o.trip_id = t.id AND o.outcome = '')
-		FOR UPDATE OF t`, riderID).Scan(&id, &started)
+		FOR UPDATE OF t`, riderID).Scan(&id, &started, &last)
 	if isNoRows(err) {
 		return nil
 	} else if err != nil {
@@ -323,6 +325,13 @@ func tripOffDuty(ctx context.Context, tx pgx.Tx, riderID int64, at time.Time) er
 	}
 	if at.Before(started) {
 		at = started
+	}
+	// nor before its last drop: a manager who ends a shift left running
+	// since yesterday gives yesterday's time, and the trip of this morning
+	// was cut at its start, before its own deliveries (review 21f1e0c
+	// B05…B08-4)
+	if last != nil && at.Before(*last) {
+		at = *last
 	}
 	return endTrip(ctx, tx, id, "off_duty", at, nil)
 }

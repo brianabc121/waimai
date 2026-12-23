@@ -26,7 +26,7 @@ pricing-check-db:
 # 在最新 main 上跑；REV= 可以换成别的提交。
 #   make review-status                                    还有多少没审：只审新增、全局重审各多大，按块、按 PR
 #   make review-plan MODE=new|full|pick [ID=R11] [PLAN=目录] [CHUNKS=B01,F02] [PRS=483-493]
-#   make review-record PLAN=目录 DONE=all|B01,B02 [INCOMPLETE=B05] [FINISH=1]   写 docs/reviews/coverage/R11.json
+#   make review-record PLAN=目录 [DONE=all|B01,B02] [INCOMPLETE=B05] [FINISH=1]   写 docs/reviews/coverage/R11.json（三个至少带一个）
 #   make review-prs [SINCE=R7]                            上次全局重审之后每个 PR 还有多少没审
 REVIEW = go run ./tools/reviewscope
 review-status:

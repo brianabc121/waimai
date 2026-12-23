@@ -144,7 +144,20 @@ func (a *App) notifyIndexNow(ctx context.Context, rules SEORules) (int, error) {
 
 // notifyAgain says a search engine's answer is one to ask again later (it
 // was not reached, too many asked, it failed), not a refusal for good.
-func notifyAgain(status int) bool {
+//
+// ours: the answer is about the platform's own account or site (Google's
+// API, IndexNow for the mall's host). There an answer about who asks is one
+// to ask again too (401, 403: the account is not an owner of the site yet,
+// the key's file is not up): it is not about the address, and taken for a
+// refusal of the address it moved the cursor past every change waiting,
+// none of which was told once the account was put right (review 21f1e0c
+// B28…B30-3). For a store's own domain it stays that host's refusal: the
+// mall's addresses do not wait for a store to put its domain right (review
+// 5b80f72 B28a-2).
+func notifyAgain(status int, ours bool) bool {
+	if ours && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
+		return true
+	}
 	return status == 0 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500
 }
 
@@ -287,6 +300,11 @@ func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) (agai
 		hosts = append(hosts, h)
 	}
 	sort.Strings(hosts)
+	// the mall's own host: what it is refused for is the platform's to put right
+	mall := ""
+	if u, err := url.Parse(a.mallOrigin("")); err == nil {
+		mall = u.Host
+	}
 	var errs, nos []error
 	for _, h := range hosts {
 		all := byHost[h]
@@ -303,7 +321,7 @@ func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) (agai
 			}
 			a.notifyLog(ctx, "indexnow", h, fmt.Sprintf("%d", len(list)), status, err)
 			if err != nil {
-				if notifyAgain(status) {
+				if notifyAgain(status, h == mall) {
 					errs = append(errs, err)
 				} else {
 					nos = append(nos, err)
@@ -417,8 +435,8 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 		body, _ := json.Marshal(map[string]string{"url": u, "type": action})
 		status, err := postJSON(ctx, IndexingURL, token, body)
 		a.notifyLog(context.WithoutCancel(ctx), "google_jobs", u, action, status, err)
-		if err != nil && notifyAgain(status) {
-			// this one and the ones after it, next time (out of quota, most likely)
+		if err != nil && notifyAgain(status, true) {
+			// this one and the ones after it, next time (out of quota, most likely; or the account is not let in yet)
 			a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent, err)
 			return sent, err
 		}

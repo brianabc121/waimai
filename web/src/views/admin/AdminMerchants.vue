@@ -57,7 +57,7 @@ onMounted(() => {
   if (!s('new')) return
   openCreate()
   Object.assign(create.f, { merchant_name: s('store'), branch_name: s('store'), contact_name: s('contact'), contact_phone: s('phone'),
-    note: s('note') })
+    contact_phone_ext: s('ext'), note: s('note') })
   create.f.owner.display_name = s('contact')
   void router.replace({ query: {} })
 })

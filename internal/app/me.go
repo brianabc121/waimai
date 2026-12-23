@@ -578,9 +578,11 @@ type Application struct {
 	StoreName   string `json:"store_name"`
 	ContactName string `json:"contact_name"`
 	Phone       string `json:"phone"`
-	City        string `json:"city"`
-	Cuisine     string `json:"cuisine"`
-	Note        string `json:"note"`
+	// PhoneExt is the extension typed with the number, "" when none
+	PhoneExt string `json:"phone_ext,omitempty"`
+	City     string `json:"city"`
+	Cuisine  string `json:"cuisine"`
+	Note     string `json:"note"`
 	ApplicationPlace
 	Status    string     `json:"status"`
 	Reply     string     `json:"reply"`
@@ -629,14 +631,14 @@ type ApplicationInput struct {
 	ApplicationPlace
 }
 
-const applicationCols = `p.id, p.store_name, p.contact_name, p.phone, p.city, p.cuisine, p.note,
+const applicationCols = `p.id, p.store_name, p.contact_name, p.phone, p.phone_ext, p.city, p.cuisine, p.note,
 	p.country_code, p.country, p.province, p.district, p.postal_code, p.place_name, p.place_address, p.unit, p.lat, p.lng,
 	p.status, p.reply, p.decided_at, p.created_at`
 
 func scanApplication(r pgx.Row, extra ...any) (Application, error) {
 	var p Application
 	l := &p.ApplicationPlace
-	dest := append([]any{&p.ID, &p.StoreName, &p.ContactName, &p.Phone, &p.City, &p.Cuisine, &p.Note,
+	dest := append([]any{&p.ID, &p.StoreName, &p.ContactName, &p.Phone, &p.PhoneExt, &p.City, &p.Cuisine, &p.Note,
 		&l.CountryCode, &l.Country, &l.Province, &l.District, &l.PostalCode, &l.PlaceName, &l.PlaceAddress, &l.Unit, &l.Lat, &l.Lng,
 		&p.Status, &p.Reply, &p.DecidedAt, &p.CreatedAt}, extra...)
 	return p, r.Scan(dest...)
@@ -675,18 +677,21 @@ func (a *App) SubmitApplication(ctx context.Context, customerID int64, in Applic
 	if err := tooMany(ctx, a.DB, "merchant_applications", customerID, 3); err != nil {
 		return nil, err
 	}
-	// the number as kept, of the store's country when written without its code (docs/PHONE_CHECK_DESIGN.md §5)
-	ph, err := phoneOf(in.Phone, l.CountryCode, forBusiness)
+	// the number as kept, of the store's country when written without its
+	// code (docs/PHONE_CHECK_DESIGN.md §5), and its extension when one was
+	// typed with it: read and then dropped, whoever rang the applicant
+	// reached a switchboard (review 21f1e0c B28…B30-6)
+	ph, ext, err := bizPhone(in.Phone, "", l.CountryCode)
 	if err != nil {
 		return nil, err
 	}
 	in.Phone = ph
 	p, err := scanApplication(a.DB.QueryRow(ctx, `INSERT INTO merchant_applications AS p
 		(customer_id, store_name, contact_name, phone, city, cuisine, note,
-		 country_code, country, province, district, postal_code, place_name, place_address, unit, lat, lng)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+		 country_code, country, province, district, postal_code, place_name, place_address, unit, lat, lng, phone_ext)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		RETURNING `+applicationCols, customerID, in.StoreName, in.ContactName, in.Phone, in.City, in.Cuisine, in.Note,
-		l.CountryCode, l.Country, l.Province, l.District, l.PostalCode, l.PlaceName, l.PlaceAddress, l.Unit, l.Lat, l.Lng))
+		l.CountryCode, l.Country, l.Province, l.District, l.PostalCode, l.PlaceName, l.PlaceAddress, l.Unit, l.Lat, l.Lng, ext))
 	return &p, err
 }
 

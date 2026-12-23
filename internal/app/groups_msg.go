@@ -1428,9 +1428,13 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 		if g.StoreReadSeq >= j.Seq {
 			return nil
 		}
+		// whoever works on the group's brand, as the back office has it
+		// (ownBrandIDs): an owner whose row still carried the limit of the
+		// role they had saw the other brands' groups and was not told of
+		// them (review 21f1e0c B09…B12a-11)
 		rows, err := a.DB.Query(ctx, `SELECT DISTINCT r.user_id FROM user_branch_roles r JOIN users u ON u.id=r.user_id
 			WHERE r.branch_id=$1 AND u.active AND r.role IN ('owner','manager','cashier')
-			  AND (r.brand_ids IS NULL OR $2 = ANY(r.brand_ids))
+			  AND ((`+ownBrandIDs+`) IS NULL OR $2 = ANY(`+ownBrandIDs+`))
 			  AND EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id=r.user_id)`, g.BranchID, g.BrandID)
 		if err != nil {
 			return err

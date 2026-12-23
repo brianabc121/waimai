@@ -23,12 +23,23 @@ import (
 // site, which can take it down, change it, or see who looks at it.
 
 const (
-	// imageLinkWait: one link is given this long, all of it
-	imageLinkWait = 20 * time.Second
 	// imageLinksAtOnce: the links of a sheet are fetched a few at a time
 	imageLinksAtOnce = 6
 	// imageLinkRedirects: at most this many redirects
 	imageLinkRedirects = 3
+)
+
+var (
+	// imageLinkWait: the other site is given this long for one link
+	imageLinkWait = 20 * time.Second
+	// imageDrawWait: and the media worker this long to make the copy of
+	// it, its turn waited for included (it draws two at a time, the links
+	// come six at a time). A time of its own: taken from what the other
+	// site left of the link's, a file that took 19 seconds to come left a
+	// second to draw it, and running out of it was this server's fault,
+	// which failed the whole save or the whole sheet with a 500 (review
+	// 21f1e0c B28…B30-2).
+	imageDrawWait = 60 * time.Second
 )
 
 // ErrImageLink: a link that does not give a picture. Details name it.
@@ -87,35 +98,49 @@ func (a *App) imageLinkClient() *http.Client {
 }
 
 // fetchImageLink reads the picture at link and makes it a JPEG in the
-// media worker. errImageLink when it is not one; any other error is this
-// server's (the media worker away).
-func (a *App) fetchImageLink(ctx context.Context, link string) ([]byte, error) {
+// media worker. errImageLink when it is not one, or one that takes longer
+// to draw than a picture is given; any other error is this server's (the
+// media worker away, the caller gone).
+func (a *App) fetchImageLink(ctx context.Context, client *http.Client, link string) ([]byte, error) {
 	if err := safeurl.HTTPS(link); err != nil && !a.ImageLinkLocal {
 		return nil, errImageLink(link)
 	}
-	ctx, cancel := context.WithTimeout(ctx, imageLinkWait)
+	body, err := func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, imageLinkWait)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+		if err != nil {
+			return nil, errImageLink(link)
+		}
+		req.Header.Set("Accept", "image/jpeg,image/png,image/webp,image/gif,image/*;q=0.8")
+		req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; HippoOrder-ImageCopy/1.0)")
+		res, err := client.Do(req) // #nosec G704 -- an https link on the internet only (DialGuard)
+		if err != nil {
+			return nil, errImageLink(link)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK || res.ContentLength > media.PictureInMax {
+			return nil, errImageLink(link)
+		}
+		body, err := io.ReadAll(io.LimitReader(res.Body, media.PictureInMax+1))
+		if err != nil || len(body) == 0 || len(body) > media.PictureInMax {
+			return nil, errImageLink(link)
+		}
+		return body, nil
+	}()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // the caller is gone, not the link
+		}
+		return nil, err
+	}
+	draw, cancel := context.WithTimeout(ctx, imageDrawWait)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	pic, err := a.media.Picture(draw, body)
 	if err != nil {
-		return nil, errImageLink(link)
-	}
-	req.Header.Set("Accept", "image/jpeg,image/png,image/webp,image/gif,image/*;q=0.8")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; HippoOrder-ImageCopy/1.0)")
-	res, err := a.imageLinkClient().Do(req) // #nosec G704 -- an https link on the internet only (DialGuard)
-	if err != nil {
-		return nil, errImageLink(link)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK || res.ContentLength > media.PictureInMax {
-		return nil, errImageLink(link)
-	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, media.PictureInMax+1))
-	if err != nil || len(body) == 0 || len(body) > media.PictureInMax {
-		return nil, errImageLink(link)
-	}
-	pic, err := a.media.Picture(ctx, body)
-	if err != nil {
-		if media.AsError(err) != nil {
+		// not a picture, or one not drawn in the time a picture has, with
+		// the caller still there: this link's, the others go on
+		if media.AsError(err) != nil || draw.Err() != nil && ctx.Err() == nil {
 			return nil, errImageLink(link)
 		}
 		return nil, wrap("picture from a link", err)
@@ -126,7 +151,8 @@ func (a *App) fetchImageLink(ctx context.Context, link string) ([]byte, error) {
 // ownImageLinks keeps here a copy of every picture of links that is on
 // another site, for the store branchID, and answers each link's address
 // here (links already here as they are). A link that gives no picture is
-// in failed; err is a failure of this server.
+// in failed (IMAGE_LINK), and so is one whose copy the store has no room
+// for (NEW_STORE_LIMIT); err is a failure of this server.
 func (a *App) ownImageLinks(ctx context.Context, branchID int64, links []string) (own map[string]string, failed map[string]error, err error) {
 	own, failed = map[string]string{}, map[string]error{}
 	var todo []string
@@ -145,17 +171,40 @@ func (a *App) ownImageLinks(ctx context.Context, branchID int64, links []string)
 		own[l] = ""
 		todo = append(todo, l)
 	}
+	if len(todo) == 0 {
+		return own, failed, nil
+	}
+	// one client for them all, so that pictures of one site come over one
+	// connection, and none left open after (a client a link left some
+	// hundred idle connections for a minute; review 21f1e0c B28…B30-10)
+	client := a.imageLinkClient()
+	defer client.CloseIdleConnections()
+	// a failure of this server stops the rest: the links not begun are not
+	// fetched and those on their way are let go (all some hundred of a
+	// sheet were fetched before the failure was told, and again on every
+	// try; B28…B30-9)
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, imageLinksAtOnce)
 	var hard error
+	failedHard := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return hard != nil
+	}
 	for _, l := range todo {
-		wg.Add(1)
 		slots <- struct{}{}
+		if failedHard() {
+			<-slots
+			break
+		}
+		wg.Add(1)
 		go func(l string) {
 			defer wg.Done()
 			defer func() { <-slots }()
-			pic, err := a.fetchImageLink(ctx, l)
+			pic, err := a.fetchImageLink(ctx, client, l)
 			var at string
 			if err == nil {
 				at, err = a.AddImage(ctx, UploadActor{Type: "system"}, branchID, pic)
@@ -166,10 +215,13 @@ func (a *App) ownImageLinks(ctx context.Context, branchID int64, links []string)
 			switch {
 			case err == nil:
 				own[l] = at
-			case errors.As(err, &e):
+			case errors.As(err, &e) && (e.Code == "IMAGE_LINK" || e.Code == "NEW_STORE_LIMIT"):
+				// the link's, or the store's room for pictures; anything
+				// else (the store gone) is not said of the link (B28…B30-7)
 				failed[l] = err
 			case hard == nil:
 				hard = err
+				stop()
 			}
 		}(l)
 	}
@@ -278,24 +330,37 @@ func (a *App) importImageLinks(ctx context.Context, branchID int64, hq *int64, r
 	if err != nil {
 		return err
 	}
+	// why a row's picture was not kept: the link gives none, or the store
+	// has no room for more (a new store's allowance). The second was told
+	// as the first, of links that open (review 21f1e0c B28…B30-7).
+	why := func(l string) string {
+		var e *Error
+		switch err := failed[l]; {
+		case err == nil:
+			return ""
+		case errors.As(err, &e) && e.Code == "NEW_STORE_LIMIT":
+			return "image_no_room"
+		}
+		return "image_unreachable"
+	}
 	for i := range rows {
 		r := &rows[i]
 		if len(r.Errors) > 0 {
 			continue
 		}
-		bad := false
+		bad := ""
 		if r.ImageURL != "" {
-			_, bad = failed[r.ImageURL]
+			bad = why(r.ImageURL)
 			r.ImageURL = own[r.ImageURL]
 		}
 		for j, p := range r.Photos {
-			if _, no := failed[p]; no {
-				bad = true
+			if w := why(p); w != "" && bad != "image_unreachable" {
+				bad = w
 			}
 			r.Photos[j] = own[p]
 		}
-		if bad {
-			r.Errors = append(r.Errors, "image_unreachable")
+		if bad != "" {
+			r.Errors = append(r.Errors, bad)
 		}
 	}
 	return nil

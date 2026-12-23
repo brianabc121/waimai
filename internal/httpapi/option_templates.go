@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"context"
+	"log"
+
 	"github.com/brianabc121/waimai/internal/app"
 
 	"github.com/gin-gonic/gin"
@@ -65,7 +68,15 @@ func (h tplHandlers) scope(c *gin.Context, write bool) (int64, bool) {
 // was made.
 func (h tplHandlers) done(c *gin.Context, bid, tid int64, action string, out any, err error) {
 	if err == nil && h.admin {
-		err = h.s.App.AdminOptionTemplateChange(c, adminActor(c), bid, tid, action)
+		// the change is made: it is answered as made whatever becomes of
+		// writing it down. Answered with the fault of the writing, the
+		// administrator was told "failed" of a template already gone, and
+		// trying again was a 404 (review 21f1e0c B31+B32-13). The fault is
+		// in the log, with what was not written down.
+		if aerr := h.s.App.AdminOptionTemplateChange(context.WithoutCancel(c), adminActor(c), bid, tid, action); aerr != nil {
+			log.Printf("option templates: %s of template %d of store %d by administrator %d was not written to the audit log: %v",
+				action, tid, bid, adminActor(c).ID, aerr)
+		}
 	}
 	if out == nil {
 		ok2(c, err)

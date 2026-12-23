@@ -28,6 +28,7 @@ extend({
   'ad.pay.down': ['下移', 'Down'],
   'ad.pay.none': ['这个国家还没有在线方式', 'No online methods for this country yet'],
   'ad.pay.dup': ['这个国家已经有同名的方式', 'This country already has a method with that name'],
+  'ad.pay.only': ['有 {n} 家门店只收这一种方式（{names}），停用以后它们一张单都收不了款。先请这些门店在收款设置里打开现金、刷卡或别的方式。', '{n} stores take only this method ({names}): stopped, they could take no payment. Ask them to turn on cash, cards or another method first.'],
   'ad.pay.tab.online': ['在线方式', 'Online methods'],
   'ad.pay.tab.cash': ['现金和零钱', 'Cash and change'],
 })
@@ -52,7 +53,12 @@ async function load() {
 }
 async function run(f: () => Promise<unknown>) {
   error.value = ''
-  try { await f() } catch (e) { error.value = (e as Error & { code?: string }).code === 'DUPLICATE' ? t('ad.pay.dup') : (e as Error).message }
+  try { await f() } catch (e) {
+    const x = e as Error & { code?: string; details?: { stores?: number; names?: string[] } }
+    error.value = x.code === 'DUPLICATE' ? t('ad.pay.dup')
+      : x.code === 'PAY_ONLY' ? t('ad.pay.only', { n: x.details?.stores ?? 0, names: (x.details?.names ?? []).join('、') + ((x.details?.stores ?? 0) > (x.details?.names?.length ?? 0) ? ' …' : '') })
+      : x.message
+  }
 }
 onMounted(() => run(async () => { await loadCountries(); await load() }))
 function choose(c: string) { cc.value = c; editing.value = null; void run(load) }

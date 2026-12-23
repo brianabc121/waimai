@@ -529,8 +529,15 @@ func clearTroubles(ctx context.Context, q Querier, riderID int64) error {
 // taken over stay with whoever took them); once every bag is handed over,
 // they are back in the queue, last (§4.1, §4.5, Q8).
 func (a *App) TroubleFixed(ctx context.Context, riderID int64, idemKey string) (*RiderTrouble, error) {
+	// the breakdown not cleared yet, else the one cleared last: said again
+	// with the key of the first time (the answer was lost on the way) it is
+	// answered as the first time was, which troubleFixed looks up before
+	// anything. Looked for among those not cleared only, the second send
+	// was a 409 NO_TROUBLE on the rider's phone for a thing done (review
+	// 21f1e0c B31+B32-8).
 	var id, branchID int64
-	err := a.DB.QueryRow(ctx, `SELECT id, branch_id FROM rider_troubles WHERE rider_id = $1 AND cleared_at IS NULL`, riderID).Scan(&id, &branchID)
+	err := a.DB.QueryRow(ctx, `SELECT id, branch_id FROM rider_troubles WHERE rider_id = $1
+		ORDER BY (cleared_at IS NULL) DESC, cleared_at DESC, id DESC LIMIT 1`, riderID).Scan(&id, &branchID)
 	if isNoRows(err) {
 		return nil, Err(http.StatusConflict, "NO_TROUBLE", "nothing told to be fixed")
 	} else if err != nil {
@@ -1605,6 +1612,11 @@ func (a *App) MissedSwap(ctx context.Context, swapID, riderID int64, why string)
 		var status string
 		if err := tx.QueryRow(ctx, `SELECT status FROM rider_swaps WHERE id = $1 FOR UPDATE`, swapID).Scan(&status); err != nil {
 			return err
+		}
+		// "I did not get the bag" said again (the answer to the first was
+		// lost): it is so already, not a change of rider "called off"
+		if status == "missed" && why == "bag" {
+			return nil
 		}
 		if status != "going" {
 			return errRiderSwapGone

@@ -18,6 +18,8 @@ extend({
   'pn.notnum': ['号码里只能有数字（空格、横线、括号可以留着）', 'Use digits only (spaces, dashes and brackets are fine)'],
   'pn.nocountry': ['没有这个国家或地区的区号，请点左边重新选', 'No country has this code. Pick one on the left'],
   'pn.notmobile': ['这是座机号码，收不到验证码短信，请换一个手机号', 'This is a landline and cannot receive a text. Use a mobile number'],
+  // not a landline (an internet number, a pager, a free number)
+  'pn.notmobile2': ['这个号码收不到验证码短信，请换一个手机号', 'This number cannot receive a text. Use a mobile number'],
   'pn.range': ['{country}好像没有 {prefix} 开头的号码，请再看一眼。没错的话可以直接保存', 'No {country} numbers seem to start with {prefix}. Please check it; if it is right, you can save it'],
   'pn.other': ['这像是{country}的手机号', 'This looks like a {country} mobile number'],
   'pn.other_btn': ['改成 +{dial}', 'Change to +{dial}'],
@@ -66,7 +68,7 @@ export function phoneLines(r: PhoneResult | null, use: PhoneUse, region = ''): P
     case 'BAD_LENGTH': out.push({ tone: 'bad', text: t('pn.badlen', vars) }); break
     case 'NOT_NUMBER': out.push({ tone: 'bad', text: t('pn.notnum') }); break
     case 'NO_COUNTRY': out.push({ tone: 'bad', text: t('pn.nocountry') }); break
-    case 'NOT_MOBILE': out.push({ tone: 'bad', text: t('pn.notmobile') }); break
+    case 'NOT_MOBILE': out.push({ tone: 'bad', text: t(!r.kind || r.kind === 'landline' ? 'pn.notmobile' : 'pn.notmobile2') }); break
   }
   if (r.suggest && r.suggest_country) {
     const sp = splitE164(r.suggest)

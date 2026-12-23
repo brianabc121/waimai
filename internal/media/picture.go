@@ -107,13 +107,103 @@ func (Local) Picture(ctx context.Context, in []byte) (*Picture, error) {
 	if err != nil {
 		return nil, fail(CodeBad, "the picture cannot be read")
 	}
-	return drawPicture(ctx, img)
+	turn := 1
+	if kind == "jpeg" {
+		turn = jpegOrientation(in)
+	}
+	return drawPicture(ctx, img, turn)
+}
+
+// jpegOrientation reads which way up a JPEG is to be shown (the EXIF
+// Orientation of its first image, 1 to 8; 1 when it says nothing): a phone
+// held upright keeps the pixels as the sensor has them, lying down, and
+// says "turn me" here. The decoder does not look at it, and the copy kept
+// of such a photo lay on its side (review 21f1e0c B28…B30-1).
+func jpegOrientation(in []byte) int {
+	// the segments before the picture's data: APP1 "Exif" holds a TIFF
+	for i := 2; i+4 <= len(in) && in[i] == 0xFF; {
+		marker, size := in[i+1], int(in[i+2])<<8|int(in[i+3])
+		if marker == 0xDA || size < 2 || i+2+size > len(in) {
+			return 1
+		}
+		seg := in[i+4 : i+2+size]
+		i += 2 + size
+		if marker != 0xE1 || len(seg) < 14 || string(seg[:6]) != "Exif\x00\x00" {
+			continue
+		}
+		tiff := seg[6:]
+		var u16 func([]byte) int
+		var u32 func([]byte) int
+		switch string(tiff[:2]) {
+		case "II":
+			u16 = func(b []byte) int { return int(b[0]) | int(b[1])<<8 }
+			u32 = func(b []byte) int { return int(b[0]) | int(b[1])<<8 | int(b[2])<<16 | int(b[3])<<24 }
+		case "MM":
+			u16 = func(b []byte) int { return int(b[0])<<8 | int(b[1]) }
+			u32 = func(b []byte) int { return int(b[0])<<24 | int(b[1])<<16 | int(b[2])<<8 | int(b[3]) }
+		default:
+			return 1
+		}
+		at := u32(tiff[4:8])
+		if at < 8 || at+2 > len(tiff) {
+			return 1
+		}
+		n := u16(tiff[at:])
+		for e := at + 2; n > 0 && e+12 <= len(tiff); e, n = e+12, n-1 {
+			if u16(tiff[e:]) == 0x0112 {
+				if v := u16(tiff[e+8:]); u16(tiff[e+2:]) == 3 && v >= 1 && v <= 8 {
+					return v
+				}
+				return 1
+			}
+		}
+		return 1
+	}
+	return 1
+}
+
+// turned is a picture drawn the way up it is to be shown (turn: an EXIF
+// Orientation).
+func turned(src *image.RGBA, turn int) *image.RGBA {
+	if turn < 2 || turn > 8 {
+		return src
+	}
+	w, h := src.Rect.Dx(), src.Rect.Dy()
+	dw, dh := w, h
+	if turn >= 5 {
+		dw, dh = h, w
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			var dx, dy int
+			switch turn {
+			case 2: // mirrored
+				dx, dy = w-1-x, y
+			case 3: // upside down
+				dx, dy = w-1-x, h-1-y
+			case 4:
+				dx, dy = x, h-1-y
+			case 5:
+				dx, dy = y, x
+			case 6: // a quarter turn to the right
+				dx, dy = h-1-y, x
+			case 7:
+				dx, dy = h-1-y, w-1-x
+			case 8: // a quarter turn to the left
+				dx, dy = y, w-1-x
+			}
+			copy(dst.Pix[dy*dst.Stride+dx*4:dy*dst.Stride+dx*4+4], src.Pix[y*src.Stride+x*4:y*src.Stride+x*4+4])
+		}
+	}
+	return dst
 }
 
 // drawPicture draws img on white (a transparent background stays light),
-// no larger than PictureMaxSide, and makes a JPEG of at most
-// PictureMaxBytes of it, smaller and smaller until it fits.
-func drawPicture(ctx context.Context, img image.Image) (*Picture, error) {
+// no larger than PictureMaxSide and the way up it is shown (turn, an EXIF
+// Orientation), and makes a JPEG of at most PictureMaxBytes of it, smaller
+// and smaller until it fits.
+func drawPicture(ctx context.Context, img image.Image, turn int) (*Picture, error) {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if m := max(w, h); m > PictureMaxSide {
@@ -130,13 +220,15 @@ func drawPicture(ctx context.Context, img image.Image) (*Picture, error) {
 		} else {
 			xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Over, nil)
 		}
+		// the way up it is shown, once it is small
+		dst = turned(dst, turn)
 		for _, q := range []int{85, 75, 65} {
 			var out bytes.Buffer
 			if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: q}); err != nil {
 				return nil, err
 			}
 			if out.Len() <= PictureMaxBytes {
-				return &Picture{Data: out.Bytes(), W: w, H: h}, nil
+				return &Picture{Data: out.Bytes(), W: dst.Rect.Dx(), H: dst.Rect.Dy()}, nil
 			}
 		}
 		// still too large: three quarters of the size, and again

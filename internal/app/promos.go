@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -304,8 +305,12 @@ func (in *PromotionInput) validate() error {
 		in.ParcelLines = []int64{}
 	}
 	switch {
-	case in.Name == "" || len(in.Name) > 80 || len(in.NameEn) > 80:
+	case in.Name == "":
 		return ErrValidation("name is required")
+	// 80 letters, not bytes; and a name too long is said to be too long,
+	// not missing (review 21f1e0c B01-2)
+	case utf8.RuneCountInString(in.Name) > 80 || utf8.RuneCountInString(in.NameEn) > 80:
+		return ErrValidation("the name is too long")
 	case in.Threshold < 0:
 		return ErrValidation("threshold cannot be negative")
 	case in.Scope == "delivery" && !in.AppliesDelivery && !in.AppliesPickup:

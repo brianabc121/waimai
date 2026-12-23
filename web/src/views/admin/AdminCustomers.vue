@@ -8,6 +8,7 @@ import { extend, money, t } from '../../i18n'
 import Pager from './Pager.vue'
 import { fmtDateTime, qs } from './util'
 import { monitor } from './monitor'
+import '../../phoneText'
 
 extend({
   'ac.feedback': ['意见反馈', 'Feedback'], 'ac.applications': ['开店线索', 'Store leads'], 'ac.customers': ['顾客和钱包', 'Customers & wallets'], 'ac.info': ['平台信息', 'Platform info'],
@@ -47,7 +48,7 @@ extend({
 })
 
 interface Fb { id: number; kind: string; content: string; contact: string; reply: string; replied_at: string | null; created_at: string; phone: string; member_no: string }
-interface App { id: number; store_name: string; contact_name: string; phone: string; city: string; cuisine: string; note: string; status: string; reply: string; created_at: string; account_phone: string
+interface App { id: number; store_name: string; contact_name: string; phone: string; phone_ext?: string; city: string; cuisine: string; note: string; status: string; reply: string; created_at: string; account_phone: string
   country_code: string; country: string; province: string; district: string; postal_code: string; place_name: string; place_address: string; unit: string; lat: number | null; lng: number | null
   lead: Lead
   // the store this lead's number opened by itself (docs/MERCHANT_SIGNUP_DESIGN.md §9.1)
@@ -117,7 +118,7 @@ function placeRows(x: App): [string, string][] {
 const mapLink = (x: App) => `https://www.google.com/maps/search/?api=1&query=${x.lat},${x.lng}`
 
 // "Open it for them": the new-merchant drawer with the lead's store, contact and phone.
-const openFor = (x: App) => ({ path: '/admin/merchants', query: { new: '1', store: x.store_name, contact: x.contact_name, phone: x.phone,
+const openFor = (x: App) => ({ path: '/admin/merchants', query: { new: '1', store: x.store_name, contact: x.contact_name, phone: x.phone, ext: x.phone_ext || undefined,
   note: [x.place_name || x.city, x.cuisine].filter(Boolean).join(' · ') } })
 async function decide(x: App, status: string) {
   try { await post(`/admin/applications/${x.id}/decide`, { status, reply: replies[-x.id] ?? '' }); delete replies[-x.id]; await loadAp() } catch (e) { fail(e) }
@@ -212,7 +213,7 @@ onMounted(() => { void loadFb(); void loadAp() })
           <span v-if="x.status === 'pending'" class="tag" :class="{ warn: x.lead.follow_up === 'new' }">{{ t('ac.fu.' + x.lead.follow_up) }}</span>
           <router-link v-if="x.opened" :to="`/admin/merchants/${x.opened.merchant_id}`" class="tag ok" data-testid="ac-opened">{{ t('ac.opened', { name: x.opened.name }) }}<template v-if="x.opened.preparing"> · {{ t('ac.opened_prep') }}</template></router-link>
           <span class="grow"></span><span class="small muted">{{ fmtDateTime(x.created_at) }}</span></div>
-        <div class="small">{{ t('ac.who') }}: {{ x.contact_name }} · {{ x.phone }}<template v-if="x.cuisine"> · {{ x.cuisine }}</template>
+        <div class="small">{{ t('ac.who') }}: {{ x.contact_name }} · {{ x.phone }}<span v-if="x.phone_ext" data-testid="ac-ext"> {{ t('ph.ext', { ext: x.phone_ext }) }}</span><template v-if="x.cuisine"> · {{ x.cuisine }}</template>
           <span v-if="x.account_phone" class="muted"> · {{ t('ac.customer') }} {{ x.account_phone }}</span></div>
         <div v-if="x.lead.source === 'website'" class="ac-lead small" data-testid="ac-lead">
           <span v-if="x.lead.store_type" class="tag">{{ t('ac.st.' + x.lead.store_type) }}</span>
