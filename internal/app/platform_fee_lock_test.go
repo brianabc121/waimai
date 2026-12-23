@@ -371,6 +371,128 @@ func TestPlatformFeeLimitAndStanding(t *testing.T) {
 	walletClean(t)
 }
 
+// §13.5: a site on which no limit was ever set begins with the limits the
+// design suggests (cmd/admin calls this when it makes the administrator);
+// where the platform has set a limit, nothing is added or changed. A store
+// that owes its new limit already is told and given three days: it is
+// never stopped by the limits arriving.
+//
+//	a mall order of 40,400.00: fee 40,400.00 × 5% = 2,020.00, over 2,000.00
+//	a mall order of 10,000.00: fee 10,000.00 × 5% = 500.00, a quarter of it
+//
+// The limits are the whole test database's, so everything is done in one
+// transaction that is rolled back: pesos stay without a limit for the
+// other tests.
+func TestPlatformFeeLimitsBegin(t *testing.T) {
+	over, under := plainFeeStore(t, nil), plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	over.pickup(t, false, 4040000)
+	under.pickup(t, false, 1000000)
+	if o, u := feeBookOf(t, over.merchantID, "PHP").Due, feeBookOf(t, under.merchantID, "PHP").Due; o != 202000 || u != 50000 {
+		t.Fatalf("owed before: %d and %d", o, u)
+	}
+	admin := adminActor(t)
+	tx, err := a.DB.Begin(ctx)
+	noErr(t, err)
+	defer tx.Rollback(ctx)
+	// as on a site that was just made: no limit at all
+	_, err = tx.Exec(ctx, `DELETE FROM fee_limits`)
+	noErr(t, err)
+	limits := func() (out []app.FeeLimit, by []int64) {
+		t.Helper()
+		rows, err := tx.Query(ctx, `SELECT currency, limit_amount, warn1_pct, warn2_pct, overdue_days, small_amount, COALESCE(updated_by, 0)
+			FROM fee_limits ORDER BY currency`)
+		noErr(t, err)
+		defer rows.Close()
+		for rows.Next() {
+			var l app.FeeLimit
+			var b int64
+			noErr(t, rows.Scan(&l.Currency, &l.Limit, &l.Warn1, &l.Warn2, &l.OverdueDays, &l.Small, &b))
+			out, by = append(out, l), append(by, b)
+		}
+		noErr(t, rows.Err())
+		return out, by
+	}
+	events := func(merchantID int64) []string {
+		t.Helper()
+		var out []string
+		rows, err := tx.Query(ctx, `SELECT kind FROM fee_events WHERE merchant_id = $1 ORDER BY id`, merchantID)
+		noErr(t, err)
+		defer rows.Close()
+		for rows.Next() {
+			var k string
+			noErr(t, rows.Scan(&k))
+			out = append(out, k)
+		}
+		noErr(t, rows.Err())
+		return out
+	}
+
+	// in the name of an administrator of the platform, not of anyone
+	_, err = app.BeginFeeLimitsTx(ctx, tx, uniq("nobody"))
+	wantCode(t, err, "NOT_FOUND")
+	if l, _ := limits(); len(l) != 0 {
+		t.Fatalf("limits without an administrator: %+v", l)
+	}
+	got, err := app.BeginFeeLimitsTx(ctx, tx, " Admin-AppTest ")
+	noErr(t, err)
+	want := []app.FeeLimit{
+		{Currency: "MYR", Limit: 15000, Warn1: 70, Warn2: 90, OverdueDays: 60, Small: 1000},
+		{Currency: "PHP", Limit: 200000, Warn1: 70, Warn2: 90, OverdueDays: 60, Small: 10000},
+		{Currency: "SGD", Limit: 5000, Warn1: 70, Warn2: 90, OverdueDays: 60, Small: 300},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the limits a site begins with: %+v", got)
+	}
+	if l, by := limits(); !slices.Equal(l, want) || !slices.Equal(by, []int64{admin.ID, admin.ID, admin.ID}) {
+		t.Fatalf("as written: %+v by %v", l, by)
+	}
+
+	// 2,020.00 owed under a limit of 2,000.00 that was not there a moment ago: told, three days, not stopped
+	var grace, locked *time.Time
+	var warned int
+	var now time.Time
+	noErr(t, tx.QueryRow(ctx, `SELECT grace_until, locked_at, warned, now() FROM fee_book_states WHERE merchant_id = $1 AND currency = 'PHP'`,
+		over.merchantID).Scan(&grace, &locked, &warned, &now))
+	if locked != nil || grace == nil || grace.Sub(now) != 3*24*time.Hour || warned != 2 {
+		t.Fatalf("2,020.00 owed as the limits arrive: stopped %v, until %v (now %v), reminded %d", locked, grace, now, warned)
+	}
+	if got := events(over.merchantID); !slices.Equal(got, []string{"limit_down"}) {
+		t.Fatalf("what the store that owes 2,020.00 was told: %v", got)
+	}
+	// 500.00 owed: nothing to say
+	if got := events(under.merchantID); len(got) != 0 {
+		t.Fatalf("what the store that owes 500.00 was told: %v", got)
+	}
+
+	// once more: the limits are there, nothing is written or said again
+	got, err = app.BeginFeeLimitsTx(ctx, tx, "admin-apptest")
+	noErr(t, err)
+	if l, _ := limits(); len(got) != 0 || !slices.Equal(l, want) || len(events(over.merchantID)) != 1 {
+		t.Fatalf("the second time: %+v, %+v", got, l)
+	}
+	// the platform changed one limit and has none for the other currencies: all of it stays
+	_, err = tx.Exec(ctx, `DELETE FROM fee_limits WHERE currency <> 'SGD'`)
+	noErr(t, err)
+	_, err = tx.Exec(ctx, `UPDATE fee_limits SET limit_amount = 8000 WHERE currency = 'SGD'`)
+	noErr(t, err)
+	got, err = app.BeginFeeLimitsTx(ctx, tx, "admin-apptest")
+	noErr(t, err)
+	if l, _ := limits(); len(got) != 0 || len(l) != 1 || l[0].Currency != "SGD" || l[0].Limit != 8000 {
+		t.Fatalf("where the platform set a limit: %+v, %+v", got, l)
+	}
+
+	noErr(t, tx.Rollback(ctx))
+	// nothing of it stayed: pesos have no limit, and the store that owes 2,020.00 was never told
+	board, err := a.FeeLimits(ctx)
+	noErr(t, err)
+	if slices.ContainsFunc(board.Limits, func(l app.FeeLimit) bool { return l.Currency == "PHP" }) ||
+		len(feeEvents(t, over.merchantID)) != 0 {
+		t.Fatalf("after the test: %+v, %v", board.Limits, feeEvents(t, over.merchantID))
+	}
+	walletClean(t)
+}
+
 // W69 and FW13: the hourly check finds a state that does not follow its
 // book, and an order placed while the merchant was stopped.
 func TestPlatformFeeLockChecks(t *testing.T) {

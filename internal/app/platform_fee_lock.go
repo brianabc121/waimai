@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -605,8 +607,18 @@ type FeeLimitBoard struct {
 }
 
 // feeLimitStart are the limits the design suggests to begin with (§4.4):
-// the limit and what is too little to stop for standing long.
+// the limit and what is too little to stop for standing long. A site has
+// them from the day its administrator is made (BeginFeeLimits); a currency
+// that is left without a limit is listed with them on the platform's page.
 var feeLimitStart = map[string][2]int64{"PHP": {200000, 10000}, "SGD": {5000, 300}, "MYR": {15000, 1000}}
+
+// feeLimitSuggested is the limit the design suggests for a currency to
+// begin with: the two reminders and the days are the same everywhere, the
+// amounts are those of feeLimitStart (none for a currency it does not name).
+func feeLimitSuggested(currency string) (FeeLimitInput, bool) {
+	s, ok := feeLimitStart[currency]
+	return FeeLimitInput{Limit: s[0], Warn1: 70, Warn2: 90, OverdueDays: 60, Small: s[1]}, ok
+}
 
 // FeeLimits lists the limits.
 func (a *App) FeeLimits(ctx context.Context) (*FeeLimitBoard, error) {
@@ -628,10 +640,8 @@ func (a *App) FeeLimits(ctx context.Context) (*FeeLimitBoard, error) {
 			return err
 		}
 		if lim == nil {
-			x.Warn1, x.Warn2, x.OverdueDays = 70, 90, 60
-			if s, ok := feeLimitStart[x.Currency]; ok {
-				x.Limit, x.Small = s[0], s[1]
-			}
+			in, _ := feeLimitSuggested(x.Currency)
+			x.Limit, x.Warn1, x.Warn2, x.OverdueDays, x.Small = in.Limit, in.Warn1, in.Warn2, in.OverdueDays, in.Small
 			out.Missing = append(out.Missing, x)
 			return nil
 		}
@@ -668,46 +678,97 @@ func (a *App) SaveFeeLimit(ctx context.Context, actor AdminActor, currency strin
 	case in.Small < 0 || in.Small >= in.Limit:
 		return nil, ErrValidation("what is too little to stop for is below the limit")
 	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var was *FeeLimitInput
-		var w FeeLimitInput
-		err := tx.QueryRow(ctx, `SELECT limit_amount, warn1_pct, warn2_pct, overdue_days, small_amount FROM fee_limits WHERE currency = $1
-			FOR UPDATE`, currency).Scan(&w.Limit, &w.Warn1, &w.Warn2, &w.OverdueDays, &w.Small)
-		if err == nil {
-			was = &w
-		} else if !isNoRows(err) {
-			return err
-		}
-		if was != nil && *was == in {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO fee_limits (currency, limit_amount, warn1_pct, warn2_pct, overdue_days, small_amount, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (currency) DO UPDATE SET limit_amount = EXCLUDED.limit_amount, warn1_pct = EXCLUDED.warn1_pct,
-				warn2_pct = EXCLUDED.warn2_pct, overdue_days = EXCLUDED.overdue_days, small_amount = EXCLUDED.small_amount,
-				updated_by = EXCLUDED.updated_by, updated_at = now()`, currency, in.Limit, in.Warn1, in.Warn2, in.OverdueDays, in.Small,
-			actor.ID); err != nil {
-			return wrap("fee limit", err)
-		}
-		if err := adminAudit(ctx, tx, actor, "fee.limit", "fee_limit", 0, map[string]any{"currency": currency, "from": was, "to": in}); err != nil {
-			return err
-		}
-		var merchants []int64
-		if err := pgxCollectInt64(ctx, tx, &merchants, `SELECT merchant_id FROM wallet_accounts WHERE kind = 'fee_due' AND currency = $1
-			ORDER BY merchant_id`, currency); err != nil {
-			return err
-		}
-		for _, m := range merchants {
-			if err := feeBookSync(ctx, tx, m, currency, feeSync{Late: true, Relimit: true, By: actor}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	err := a.inTx(ctx, func(tx pgx.Tx) error { return saveFeeLimit(ctx, tx, actor, currency, in) })
 	if err != nil {
 		return nil, err
 	}
 	return a.FeeLimits(ctx)
+}
+
+// saveFeeLimit writes a currency's limit, which the caller has looked over,
+// and looks at every book of the currency again.
+func saveFeeLimit(ctx context.Context, tx pgx.Tx, actor AdminActor, currency string, in FeeLimitInput) error {
+	var was *FeeLimitInput
+	var w FeeLimitInput
+	err := tx.QueryRow(ctx, `SELECT limit_amount, warn1_pct, warn2_pct, overdue_days, small_amount FROM fee_limits WHERE currency = $1
+		FOR UPDATE`, currency).Scan(&w.Limit, &w.Warn1, &w.Warn2, &w.OverdueDays, &w.Small)
+	if err == nil {
+		was = &w
+	} else if !isNoRows(err) {
+		return err
+	}
+	if was != nil && *was == in {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO fee_limits (currency, limit_amount, warn1_pct, warn2_pct, overdue_days, small_amount, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (currency) DO UPDATE SET limit_amount = EXCLUDED.limit_amount, warn1_pct = EXCLUDED.warn1_pct,
+			warn2_pct = EXCLUDED.warn2_pct, overdue_days = EXCLUDED.overdue_days, small_amount = EXCLUDED.small_amount,
+			updated_by = EXCLUDED.updated_by, updated_at = now()`, currency, in.Limit, in.Warn1, in.Warn2, in.OverdueDays, in.Small,
+		actor.ID); err != nil {
+		return wrap("fee limit", err)
+	}
+	if err := adminAudit(ctx, tx, actor, "fee.limit", "fee_limit", 0, map[string]any{"currency": currency, "from": was, "to": in}); err != nil {
+		return err
+	}
+	var merchants []int64
+	if err := pgxCollectInt64(ctx, tx, &merchants, `SELECT merchant_id FROM wallet_accounts WHERE kind = 'fee_due' AND currency = $1
+		ORDER BY merchant_id`, currency); err != nil {
+		return err
+	}
+	for _, m := range merchants {
+		if err := feeBookSync(ctx, tx, m, currency, feeSync{Late: true, Relimit: true, By: actor}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// BeginFeeLimits gives a site on which no limit was ever set the limits the
+// design suggests to begin with (§4.4, §13.5), in the name of the platform
+// administrator username, and returns them. Where a limit is there already
+// it does nothing and returns none: what the platform set stays as it is,
+// and so does a currency it left without a limit. cmd/admin calls it when
+// it makes the administrator, which is how a new site stops a merchant at
+// the limit from its first day without anyone opening the page. A book
+// that already owes its new limit is told and given three days, as when
+// the platform sets a limit by hand (feeBookSync).
+func (a *App) BeginFeeLimits(ctx context.Context, username string) ([]FeeLimit, error) {
+	var out []FeeLimit
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		out, err = beginFeeLimits(ctx, tx, username)
+		return err
+	})
+	return out, err
+}
+
+func beginFeeLimits(ctx context.Context, tx pgx.Tx, username string) ([]FeeLimit, error) {
+	var actor AdminActor
+	err := tx.QueryRow(ctx, `SELECT id FROM users WHERE username = $1 AND is_platform_admin`,
+		strings.ToLower(strings.TrimSpace(username))).Scan(&actor.ID)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, wrap("fee limits", err)
+	}
+	var set bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fee_limits)`).Scan(&set); err != nil {
+		return nil, wrap("fee limits", err)
+	}
+	if set {
+		return nil, nil
+	}
+	var out []FeeLimit
+	for _, currency := range slices.Sorted(maps.Keys(feeLimitStart)) {
+		in, _ := feeLimitSuggested(currency)
+		if err := saveFeeLimit(ctx, tx, actor, currency, in); err != nil {
+			return nil, err
+		}
+		out = append(out, FeeLimit{Currency: currency, Limit: in.Limit, Warn1: in.Warn1, Warn2: in.Warn2, OverdueDays: in.OverdueDays,
+			Small: in.Small})
+	}
+	return out, nil
 }
 
 // FeeOwnLimitInput is a limit of one merchant's own; Limit 0 takes it away.
