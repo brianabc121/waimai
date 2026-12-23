@@ -209,7 +209,22 @@ type chatGroup struct {
 	// of the store
 	Country  string
 	Timezone string
+	// Kind is fan (a store's) or own (one customers made, owngroups.go); the
+	// rest is an own group's
+	Kind            string
+	OwnerID         int64
+	Avatar          string
+	JoinApproval    bool
+	MembersHidden   bool
+	NewSeeDays      int
+	InviteByMembers bool
+	LinkDays        int
+	LinkMax         int
+	TransferTo      int64
+	TransferAt      *time.Time
 }
+
+func (g *chatGroup) own() bool { return g.Kind == "own" }
 
 const groupCols = `g.id, g.branch_id, g.brand_id, g.name, g.intro, g.notice, g.notice_cards, g.notice_at, g.welcome, g.welcome_cards,
 	g.speak, g.slow_secs, g.muted_until, g.is_default, g.status, g.dissolved_at, g.dissolved_note, g.platform_staff_only,
@@ -231,6 +246,7 @@ func scanGroup(row pgx.Row) (*chatGroup, error) {
 	if err != nil {
 		return nil, err
 	}
+	g.Kind = "fan"
 	_ = json.Unmarshal(nc, &g.NoticeCards)
 	_ = json.Unmarshal(wc, &g.WelcomeCards)
 	if g.NoticeCards == nil {
@@ -242,6 +258,9 @@ func scanGroup(row pgx.Row) (*chatGroup, error) {
 	return &g, nil
 }
 
+// loadGroup is a store's group. A group customers made is none of them: it
+// has no store, and every page of the stores and of the platform's fan
+// groups finds nothing under its id (anyGroup reads both).
 func loadGroup(ctx context.Context, q Querier, id int64, lock bool) (*chatGroup, error) {
 	sql := `SELECT ` + groupCols + groupFrom + `WHERE g.id=$1 AND b.deleted_at IS NULL`
 	if lock {
@@ -352,6 +371,11 @@ type GroupFace struct {
 	Brand   PostFace `json:"brand"`
 	BrandID int64    `json:"brand_id"`
 	Status  string   `json:"status"`
+	// Kind is "own" for a group customers made (owngroups.go): no brand, its
+	// picture is Avatar or, without one, its first members' Faces
+	Kind   string     `json:"kind,omitempty"`
+	Avatar string     `json:"avatar,omitempty"`
+	Faces  []PostFace `json:"faces,omitempty"`
 }
 
 func (a *App) groupFaces(ctx context.Context, q Querier, gs []*chatGroup) ([]GroupFace, error) {
@@ -613,8 +637,10 @@ func (a *App) JoinGroup(ctx context.Context, customerID int64, in GroupJoinIn) (
 		}
 		var joinsToday, groupsNow int
 		if err := tx.QueryRow(ctx, `SELECT
-				(SELECT count(*) FROM chat_group_log WHERE customer_id=$1 AND action='join' AND at > now() - interval '1 day'),
-				(SELECT count(*) FROM chat_group_members WHERE customer_id=$1 AND left_at IS NULL)`, customerID).
+				(SELECT count(*) FROM chat_group_log l JOIN chat_groups g ON g.id = l.group_id AND g.kind = 'fan'
+					WHERE l.customer_id=$1 AND l.action='join' AND l.at > now() - interval '1 day'),
+				(SELECT count(*) FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'fan'
+					WHERE m.customer_id=$1 AND m.left_at IS NULL)`, customerID).
 			Scan(&joinsToday, &groupsNow); err != nil {
 			return err
 		}
@@ -753,9 +779,12 @@ func leaveGroup(ctx context.Context, tx pgx.Tx, groupID, customerID int64, how s
 // LeaveGroup is a customer leaving (§7.5). Nobody in the group is told.
 func (a *App) LeaveGroup(ctx context.Context, customerID, groupID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		g, err := loadGroup(ctx, tx, groupID, false)
+		g, err := anyGroup(ctx, tx, groupID, true)
 		if err != nil {
 			return err
+		}
+		if g.own() {
+			return a.leaveOwnGroup(ctx, tx, g, customerID)
 		}
 		if err := leaveGroup(ctx, tx, groupID, customerID, "self", 0); err != nil {
 			return err
@@ -773,6 +802,8 @@ type groupLogIn struct {
 	Detail     map[string]any
 	By         int64
 	Platform   bool
+	// ByCustomer: the owner or admin of an own group who did it
+	ByCustomer int64
 }
 
 func groupLog(ctx context.Context, q Querier, in groupLogIn) error {
@@ -780,8 +811,8 @@ func groupLog(ctx context.Context, q Querier, in groupLogIn) error {
 		in.Detail = map[string]any{}
 	}
 	d, _ := json.Marshal(in.Detail)
-	_, err := q.Exec(ctx, `INSERT INTO chat_group_log (group_id, customer_id, action, source, detail, by_user, by_platform)
-		VALUES ($1,nullif($2,0),$3,$4,$5,nullif($6,0),$7)`, in.GroupID, in.CustomerID, in.Action, in.Source, d, in.By, in.Platform)
+	_, err := q.Exec(ctx, `INSERT INTO chat_group_log (group_id, customer_id, action, source, detail, by_user, by_platform, by_customer)
+		VALUES ($1,nullif($2,0),$3,$4,$5,nullif($6,0),$7,nullif($8,0))`, in.GroupID, in.CustomerID, in.Action, in.Source, d, in.By, in.Platform, in.ByCustomer)
 	return err
 }
 
@@ -799,6 +830,11 @@ type MyGroup struct {
 	Alert     string `json:"alert,omitempty"`
 	NewNotice bool   `json:"new_notice"`
 	Notify    bool   `json:"notify"`
+	// Requests: people waiting to be let into an own group, for its owner and admins
+	Requests int `json:"requests,omitempty"`
+	// NotifyMode, of an own group: what the member hears of it now (all,
+	// mention, off), their choice or what the group's size says
+	NotifyMode string `json:"notify_mode,omitempty"`
 }
 
 // MyGroups lists the groups a customer is in, the newest message first.
@@ -854,6 +890,25 @@ func (a *App) MyGroups(ctx context.Context, customerID int64) ([]MyGroup, error)
 	for i := range gs {
 		out[i] = extra[i]
 		out[i].GroupFace = faces[i]
+	}
+	// and the groups customers made
+	own, err := a.myOwnGroups(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	if len(own) > 0 {
+		out = append(out, own...)
+		slices.SortStableFunc(out, func(x, y MyGroup) int {
+			switch {
+			case x.LastAt == nil && y.LastAt == nil:
+				return 0
+			case x.LastAt == nil:
+				return 1
+			case y.LastAt == nil:
+				return -1
+			}
+			return y.LastAt.Compare(*x.LastAt)
+		})
 	}
 	return out, nil
 }

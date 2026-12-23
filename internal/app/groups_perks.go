@@ -1487,7 +1487,7 @@ func (a *App) GroupBrake(ctx context.Context) (int, error) {
 	rows, err := a.DB.Query(ctx, `WITH g AS (
 			SELECT g.id, g.branch_id, g.members, greatest(now() - make_interval(days => $1),
 				coalesce((SELECT max(l.at) FROM chat_group_log l WHERE l.group_id = g.id AND l.action IN ('brake', 'pause', 'unpause')), '-infinity')) AS since
-			FROM chat_groups g WHERE g.status = 'active' AND (g.offers_paused_until IS NULL OR g.offers_paused_until < now()))
+			FROM chat_groups g WHERE g.kind = 'fan' AND g.status = 'active' AND (g.offers_paused_until IS NULL OR g.offers_paused_until < now()))
 		SELECT g.id, g.branch_id, g.members,
 			(SELECT count(DISTINCT l.customer_id) FROM chat_group_log l WHERE l.group_id = g.id AND l.action = 'leave' AND l.at > g.since),
 			(SELECT count(DISTINCT x.who) FROM (

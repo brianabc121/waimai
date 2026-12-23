@@ -110,8 +110,14 @@ var convSources = []convSource{
 				CASE WHEN m.kind = 'cards' THEN m.cards::text ELSE m.body END,
 			CASE WHEN coalesce(m.image, '') <> '' THEN '/api/v1/group-images/' || m.image ELSE '' END, m.customer_id IS NOT DISTINCT FROM $1, m.created_at,
 			'chat_group_messages', m.id, m.sealed`,
+		// what the group's page shows the member: from a few days before they
+		// joined a store's group, from their joining (or 3 days before, as its
+		// owner set) a group customers made; none of its grey lines
 		from: `chat_group_messages m JOIN chat_group_members g ON g.group_id = m.group_id AND g.customer_id = $1 AND g.left_at IS NULL
-			WHERE m.status = 'published' AND m.gone_at IS NULL AND m.recalled_at IS NULL
+			JOIN chat_groups cg ON cg.id = m.group_id
+			WHERE m.status = 'published' AND m.gone_at IS NULL AND m.recalled_at IS NULL AND m.kind <> 'sys'
+			AND m.created_at >= g.joined_at - make_interval(days => CASE WHEN cg.kind = 'own' THEN cg.new_see_days
+				ELSE coalesce((SELECT (rules->>'history_days')::int FROM group_settings), 3) END)
 			AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = m.group_id AND h.customer_id = $1 AND h.hidden_id = m.customer_id)`,
 		one: `m.group_id = $2`, kindCol: "m.kind", textCol: "m.body", photo: `coalesce(m.image, '') <> ''`, card: `m.kind = 'cards'`, voice: `false`,
 		at: "m.created_at", order: "m.id"},

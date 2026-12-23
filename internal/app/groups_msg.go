@@ -37,6 +37,8 @@ type GroupWho struct {
 	Name   string `json:"name"`
 	Avatar bool   `json:"avatar,omitempty"`
 	Owner  bool   `json:"owner,omitempty"`
+	// Role, in a group customers made: owner or admin ("" a member)
+	Role string `json:"role,omitempty"`
 	// CustomerID is given to the store's desk and the platform, never to customers
 	CustomerID int64 `json:"customer_id,omitempty"`
 }
@@ -82,6 +84,10 @@ type GroupMsg struct {
 	Post int64 `json:"post,omitempty"`
 	// Picked: the store keeps it on the group's home (精华, docs/PROFILE_MOMENTS_DESIGN.md §7.5)
 	Picked bool `json:"picked,omitempty"`
+	// in a group customers made: AtAll, the owner or an admin @-ed everyone;
+	// Sys, what a grey line (kind sys) says
+	AtAll bool      `json:"at_all,omitempty"`
+	Sys   *GroupSys `json:"sys,omitempty"`
 	// the store's desk alone (docs/READ_RECEIPT_DESIGN.md §7): Views, of the
 	// store's message, how many members read it; ReadAt and ReadBy, of a
 	// customer's, when it was first seen at the store and by whom (§6.1)
@@ -98,14 +104,14 @@ type GroupMsg struct {
 const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesce(m.user_id, 0), m.staff_name, m.staff_owner,
 	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
 	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer,
-	m.recalled_at IS NOT NULL, m.sealed, coalesce(m.post_id, 0)`
+	m.recalled_at IS NOT NULL, m.sealed, coalesce(m.post_id, 0), m.at_all`
 
 func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	var m GroupMsg
 	var cards []byte
 	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
 		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer, &m.Recalled,
-		&m.sealed, &m.Post)
+		&m.sealed, &m.Post, &m.AtAll)
 	if err != nil {
 		return nil, err
 	}
@@ -200,15 +206,41 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			}
 		}
 	}
+	// a grey line of an own group names people too
+	sys := map[int64]*ownSysLine{}
+	if g.own() {
+		for _, m := range ms {
+			if m.Kind == "sys" {
+				l := readOwnSys(m.Body)
+				sys[m.ID] = l
+				people = append(people, l.By, l.Who)
+			}
+		}
+	}
 	faces, err := customerFaces(ctx, a.DB, people)
 	if err != nil {
 		return err
 	}
-	brand, err := brandFaces(ctx, a.DB, []int64{g.BrandID})
-	if err != nil {
+	brand := map[int64]PostFace{}
+	roles := map[int64]ownName{}
+	if g.own() {
+		if roles, err = ownNames(ctx, a.DB, g.ID, people); err != nil {
+			return err
+		}
+	} else if brand, err = brandFaces(ctx, a.DB, []int64{g.BrandID}); err != nil {
 		return err
 	}
+	nameOf := func(id int64) string {
+		if n := roles[id].Nick; n != "" {
+			return n
+		}
+		return faces[id].Name
+	}
 	who := func(m *GroupMsg) GroupWho {
+		if g.own() {
+			f := faces[m.customerID]
+			return GroupWho{Kind: "customer", Handle: f.Handle, Name: nameOf(m.customerID), Avatar: f.Avatar, Role: roles[m.customerID].Role}
+		}
 		if m.Who.Kind == "staff" {
 			name := brand[g.BrandID].Name
 			if m.Who.Name != "" {
@@ -284,7 +316,21 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 				m.DeletedBy = "platform"
 			}
 			m.Kind, m.Body, m.Image, m.Cards, m.Reply, m.Mentions, m.Reacts = "deleted", "", "", nil, nil, nil, nil
+			m.AtAll = false
 			continue
+		}
+		if l := sys[m.ID]; l != nil {
+			m.Sys, m.Body, m.Reacts = &GroupSys{Type: l.Type, Text: l.Text}, "", nil
+			if l.By != 0 {
+				m.Sys.By = nameOf(l.By)
+			}
+			if l.Who != 0 {
+				m.Sys.Who = nameOf(l.Who)
+			}
+			continue
+		}
+		if m.AtAll && !m.Mine {
+			m.AtMe = true
 		}
 		m.Picked = picked[m.ID] && !m.Recalled
 		if m.Image != "" {
@@ -310,7 +356,7 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			}
 		}
 		for _, id := range m.mentionIDs {
-			m.Mentions = append(m.Mentions, faces[id].Name)
+			m.Mentions = append(m.Mentions, nameOf(id))
 			if id == r.CustomerID {
 				m.AtMe = true
 			}
@@ -327,7 +373,8 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 				qt.Name, qt.Kind, qt.Text = "", "deleted", ""
 			}
 			m.Reply = qt
-			if q.customerID == r.CustomerID && r.CustomerID != 0 && m.Who.Kind == "staff" {
+			// an answer to the reader's words: the store's in its group, anyone's in an own group
+			if q.customerID == r.CustomerID && r.CustomerID != 0 && (m.Who.Kind == "staff" || g.own() && !m.Mine) {
 				m.AtMe = true
 			}
 		}
@@ -347,14 +394,24 @@ type groupMember struct {
 	Notify       bool
 	LastSpokeAt  *time.Time
 	NoticeSeenAt *time.Time
+	// in a group customers made
+	Role       string // member, admin, owner
+	NotifyMode string // "", all, mention, off
+	Nick       string
+	InvitedBy  int64
 }
+
+// admin: the owner or an admin of an own group.
+func (m *groupMember) admin() bool { return m.in() && (m.Role == "owner" || m.Role == "admin") }
 
 // loadMember is the customer's row in the group; nil when they never joined.
 func loadMember(ctx context.Context, q Querier, groupID, customerID int64) (*groupMember, error) {
 	var m groupMember
-	err := q.QueryRow(ctx, `SELECT joined_at, left_at, left_how, muted_until, read_seq, alert_seq, notify, last_spoke_at, notice_seen_at
+	err := q.QueryRow(ctx, `SELECT joined_at, left_at, left_how, muted_until, read_seq, alert_seq, notify, last_spoke_at, notice_seen_at,
+			role, notify_mode, nick, coalesce(invited_by, 0)
 		FROM chat_group_members WHERE group_id=$1 AND customer_id=$2`, groupID, customerID).
-		Scan(&m.JoinedAt, &m.LeftAt, &m.LeftHow, &m.MutedUntil, &m.ReadSeq, &m.AlertSeq, &m.Notify, &m.LastSpokeAt, &m.NoticeSeenAt)
+		Scan(&m.JoinedAt, &m.LeftAt, &m.LeftHow, &m.MutedUntil, &m.ReadSeq, &m.AlertSeq, &m.Notify, &m.LastSpokeAt, &m.NoticeSeenAt,
+			&m.Role, &m.NotifyMode, &m.Nick, &m.InvitedBy)
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -496,6 +553,8 @@ type GroupView struct {
 	// StoreRead: the store's desk saw up to this message: the member's own
 	// up to it are ✓✓ "店员看过" (docs/READ_RECEIPT_DESIGN.md §7)
 	StoreRead int64 `json:"store_read"`
+	// Own: the rest of a group customers made (owngroups.go)
+	Own *OwnGroupInfo `json:"own,omitempty"`
 }
 
 // GroupNews is what a member's page fetches on each hint (§17.6): the new
@@ -519,11 +578,17 @@ func groupState(ctx context.Context, q Querier, groupID, customerID int64) (stri
 	var st string
 	// the platform's rules of the store's country too: a page open when they
 	// change reads itself again (review 5b80f72 B21-5)
+	// and of a group customers made: its settings, who owns it, the member's
+	// role, and for its owner and admins how many wait to come in
 	err := q.QueryRow(ctx, `SELECT md5(concat_ws('|', g.name, g.intro, g.notice, g.notice_cards::text, g.notice_at, g.speak, g.slow_secs,
 			g.muted_until, g.status, g.platform_staff_only, g.offers_paused_until, m.left_at, m.left_how, m.muted_until, m.notify,
-			gc.mode, gc.local_only))
+			gc.mode, gc.local_only, gc.own_mode, g.avatar, g.join_approval, g.members_hidden, g.new_see_days, g.invite_by_members,
+			g.link_days, g.link_max, g.owner_id, g.transfer_to, m.role, m.notify_mode, m.nick,
+			CASE WHEN m.role <> 'member' THEN (SELECT count(*) FROM group_join_requests r WHERE r.group_id = g.id AND r.status = 'pending') END,
+			CASE WHEN g.kind = 'own' THEN (SELECT string_agg(x.customer_id::text, ',' ORDER BY x.customer_id) FROM chat_group_members x
+				WHERE x.group_id = g.id AND x.left_at IS NULL AND x.role = 'admin') END))
 		FROM chat_groups g JOIN chat_group_members m ON m.group_id = g.id AND m.customer_id = $2
-			JOIN branches b ON b.id = g.branch_id LEFT JOIN group_countries gc ON gc.country_code = b.country_code
+			LEFT JOIN branches b ON b.id = g.branch_id LEFT JOIN group_countries gc ON gc.country_code = coalesce(b.country_code, g.country_code)
 		WHERE g.id = $1`, groupID, customerID).Scan(&st)
 	if isNoRows(err) {
 		return "", errNotMember
@@ -559,16 +624,16 @@ func (a *App) GroupNews(ctx context.Context, customerID, groupID, after int64, l
 	} else if !m.in() {
 		return out, nil
 	}
-	g, err := loadGroup(ctx, a.DB, groupID, false)
+	g, err := anyGroup(ctx, a.DB, groupID, false)
 	if err != nil {
 		return nil, err
 	}
 	out.StoreRead = g.StoreReadSeq
-	rules, err := a.groupRules(ctx)
+	days, err := a.historyDays(ctx, g)
 	if err != nil {
 		return nil, err
 	}
-	ms, err := a.queryGroupMsgs(ctx, a.DB, customerSees(rules.HistoryDays)+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax),
+	ms, err := a.queryGroupMsgs(ctx, a.DB, customerSees(days)+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax),
 		groupID, customerID, after)
 	if err != nil {
 		return nil, err
@@ -622,9 +687,12 @@ func customerSees(days int) string {
 // GroupOf is a customer's page of a group: after gives the messages after a
 // seq, before older ones, neither the newest page.
 func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before int64, lang string) (*GroupView, error) {
-	g, err := loadGroup(ctx, a.DB, groupID, false)
+	g, err := anyGroup(ctx, a.DB, groupID, false)
 	if err != nil {
 		return nil, err
+	}
+	if g.own() {
+		return a.ownGroupOf(ctx, g, customerID, after, before, lang)
 	}
 	m, err := loadMember(ctx, a.DB, groupID, customerID)
 	if err != nil {
@@ -774,6 +842,10 @@ type GroupSendIn struct {
 	Mentions []int64 `json:"mentions"`
 	ClientID string  `json:"client_id"`
 	Lang     string  `json:"lang"`
+	// in a group customers made: At, the members @-ed, by their pages'
+	// numbers; AtAll, everyone (its owner and admins only)
+	At    []string `json:"at"`
+	AtAll bool     `json:"at_all"`
 }
 
 func (in *GroupSendIn) clean() error {
@@ -907,6 +979,8 @@ type groupMsgRow struct {
 	Offer  bool
 	// PostID: the store's post a line of kind post says came out
 	PostID int64
+	// AtAll: everyone is @-ed; Quiet: a grey line, which the lists do not show as the last message
+	AtAll, Quiet bool
 }
 
 func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, err error) {
@@ -927,7 +1001,7 @@ func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, se
 		return 0, 0, err
 	}
 	setLast := `, last_at=now(), last_kind=$2, last_text=$3, last_sealed=$4`
-	if r.Status != "published" {
+	if r.Status != "published" || r.Quiet {
 		setLast = ``
 	}
 	q := `UPDATE chat_groups SET last_seq = last_seq + 1` + setLast + ` WHERE id=$1 RETURNING last_seq`
@@ -948,10 +1022,10 @@ func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, se
 		mentions = []int64{}
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO chat_group_messages (id, group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
-			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id)
-		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0))`,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id, at_all)
+		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0),$25)`,
 		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, body, r.In.Image, cb, r.ReplyID,
-		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID)
+		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID, r.AtAll)
 	return id, seq, err
 }
 
@@ -989,6 +1063,13 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
+	if own, err := isOwnGroup(ctx, a.DB, groupID); err != nil {
+		return nil, err
+	} else if own {
+		return a.ownGroupSend(ctx, customerID, groupID, in)
+	}
+	// a store's group: no member @s another, nor everyone
+	in.At, in.AtAll = nil, false
 	rules, err := a.groupRules(ctx)
 	if err != nil {
 		return nil, err
@@ -1179,7 +1260,7 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 
 // groupMsgFor reads back one message for its reader.
 func (a *App) groupMsgFor(ctx context.Context, r groupReader, groupID, id int64) (*GroupMsg, error) {
-	g, err := loadGroup(ctx, a.DB, groupID, false)
+	g, err := anyGroup(ctx, a.DB, groupID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1400,7 +1481,7 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 // runGroupAlert sends the push of a message that is still unread. A push
 // never carries what was written.
 func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
-	g, err := loadGroup(ctx, a.DB, j.GroupID, false)
+	g, err := anyGroup(ctx, a.DB, j.GroupID, false)
 	if err == ErrNotFound {
 		return nil
 	}
@@ -1409,6 +1490,10 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 	}
 	if !g.active() {
 		return nil
+	}
+	if g.own() && j.Seq == 0 {
+		// not about a message: someone asks to come in, or is offered the group
+		return a.runOwnAlert(ctx, g, j, fmt.Sprintf("grp-%d", g.ID), fmt.Sprintf("/groups/%d", g.ID))
 	}
 	// a message deleted, taken back or taken down in the wait tells no one (B21-19)
 	var status string
@@ -1423,6 +1508,9 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 	}
 	tag := fmt.Sprintf("grp-%d", g.ID)
 	url := fmt.Sprintf("/groups/%d", g.ID)
+	if g.own() {
+		return a.runOwnAlert(ctx, g, j, tag, url)
+	}
 	switch j.To {
 	case "store":
 		if g.StoreReadSeq >= j.Seq {
@@ -1504,9 +1592,12 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 	if err != nil {
 		return nil, err
 	}
-	g, err := loadGroup(ctx, a.DB, groupID, false)
+	g, err := anyGroup(ctx, a.DB, groupID, false)
 	if err != nil {
 		return nil, err
+	}
+	if g.own() {
+		return a.ownGroupImage(ctx, g, customerID, up, false)
 	}
 	m, err := loadMember(ctx, a.DB, groupID, customerID)
 	if err != nil {
@@ -1623,6 +1714,12 @@ Answer "pass" when it breaks no rule, "suspect" when a person should look at it,
 
 // reviewGroupImage asks the model about a picture (§12.1 step 5).
 func (a *App) reviewGroupImage(ctx context.Context, r CommunityRules, g *chatGroup, customerID int64, data []byte) aiVerdict {
+	return a.reviewGroupImageBy(ctx, r, g, customerID, data, groupImagePrompt)
+}
+
+// reviewGroupImageBy asks with the rules of the kind of group: a store's, or
+// one customers made (ownImagePrompt).
+func (a *App) reviewGroupImageBy(ctx context.Context, r CommunityRules, g *chatGroup, customerID int64, data []byte, prompt string) aiVerdict {
 	ctx = withAIUse(ctx, AIUse{Feature: "community_review", BranchID: g.BranchID, BrandID: g.BrandID, ActorKind: "system",
 		RefKind: "group", RefID: g.ID, Detail: fmt.Sprintf("group %d picture of customer %d", g.ID, customerID)})
 	if isStubModel(r.AIModel) {
@@ -1642,7 +1739,7 @@ func (a *App) reviewGroupImage(ctx context.Context, r CommunityRules, g *chatGro
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: groupImagePrompt,
+	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: prompt,
 		Parts: []aiPart{{Data: data, MediaType: "image/jpeg"}}, MaxTokens: 200, Schema: reviewSchema, SchemaName: "review", Retries: 1, CacheSystem: true})
 	if err != nil {
 		return aiVerdict{Verdict: "error", Reason: cutText(err.Error(), 200)}
@@ -1714,6 +1811,11 @@ func (a *App) ReportInGroup(ctx context.Context, customerID, groupID int64, in G
 	}
 	if m == nil {
 		return errNotMember
+	}
+	if own, err := isOwnGroup(ctx, a.DB, groupID); err != nil {
+		return err
+	} else if own {
+		return errOwnNoReports
 	}
 	if in.Seq == 0 {
 		return a.Report(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "group", ID: groupID, Reason: in.Reason, Note: in.Note})

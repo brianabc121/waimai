@@ -124,7 +124,7 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		var image string
 		err = q.QueryRow(ctx, `SELECT m.status, m.status = 'pending', CASE WHEN m.author = 'staff' THEN 'brand' ELSE 'customer' END,
 				coalesce(m.customer_id, 0), g.branch_id, g.brand_id, m.group_id, m.body, m.image, m.created_at, m.sealed
-			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
+			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'fan' WHERE m.id=$1`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At, &t.sealed)
 		t.sealedTable = "chat_group_messages"
 		if err == nil && image != "" {
@@ -134,7 +134,7 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		// a customer group itself: its name, introduction and notice
 		err = q.QueryRow(ctx, `SELECT CASE WHEN status = 'active' THEN 'published' ELSE 'removed' END, false, 'brand', 0, branch_id, brand_id, id,
 				concat_ws(E'\n', name, nullif(intro, ''), nullif(notice, '')), created_at
-			FROM chat_groups WHERE id=$1`+forUpdate, id).
+			FROM chat_groups WHERE id=$1 AND kind = 'fan'`+forUpdate, id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
 	case "job": // hire_mod.go
 		err = loadJobTarget(ctx, q, t, forUpdate)
