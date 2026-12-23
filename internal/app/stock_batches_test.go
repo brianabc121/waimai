@@ -23,8 +23,15 @@ func TestStockExpiryBatches(t *testing.T) {
 	var tz string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, s.branchID).Scan(&tz))
 	loc, _ := time.LoadLocation(tz)
-	today := time.Now().In(loc)
+	// one moment for the whole test: the days below and the telling are of the same day
+	now := time.Now()
+	today := now.In(loc)
 	day := func(n int) string { return today.AddDate(0, 0, n).Format(time.DateOnly) }
+	// ExpiryAlertsAt counts what every store is told, each batch once a store's day (§13). The batches other
+	// tests left in their stores are told of here, before this store has one with a date: what is counted
+	// below is this store's alone, also when the tests before this one ran before midnight
+	_, err = a.ExpiryAlertsAt(ctx, now)
+	noErr(t, err)
 	receive := func(qty int64, expires, made string) {
 		t.Helper()
 		amt := qty * 10
@@ -79,12 +86,12 @@ func TestStockExpiryBatches(t *testing.T) {
 	// an expired batch, written off by itself
 	receive(50, day(-1), "")
 	bs := batches("expired", day(-1), 50, day(2), 700, day(2), 100, day(7), 100, day(10), 1000)
-	n, err := a.ExpiryAlertsAt(ctx, time.Now())
+	n, err := a.ExpiryAlertsAt(ctx, now)
 	noErr(t, err)
 	if n != 2 { // 1 expired (one name), 1 near name (two batches of it)
 		t.Fatalf("told %d", n)
 	}
-	if n, err = a.ExpiryAlertsAt(ctx, time.Now()); err != nil || n != 0 {
+	if n, err = a.ExpiryAlertsAt(ctx, now); err != nil || n != 0 {
 		t.Fatalf("told again %d %v", n, err)
 	}
 	ten := bs[4].ID
