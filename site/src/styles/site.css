@@ -160,6 +160,14 @@ footer .base { border-top: 1px solid #45322a; margin-top: 40px; padding-top: 22p
 .all { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 30px; }
 .all div { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px; font-weight: 600; font-size: 15.5px; }
 .all div span { display: block; font-weight: 400; color: var(--muted); font-size: 14px; }
+/* the platform's fee on the pricing page: the rate, whose orders, which ones */
+.fees { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 30px; }
+.fees div { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
+.fees b { display: block; font-size: 34px; font-weight: 800; color: var(--red); line-height: 1.15; }
+.fees strong { display: block; margin-top: 6px; font-size: 16.5px; }
+.fees span { display: block; color: var(--muted); font-size: 14.5px; }
+.feenotes { margin: 22px auto 0; padding-left: 20px; max-width: 860px; color: var(--muted); font-size: 15px; }
+.feenotes li { padding: 3px 0; }
 table.cmp { width: 100%; border-collapse: collapse; margin-top: 30px; background: #fff; border-radius: 16px; overflow: hidden; font-size: 15.5px; }
 .cmp th, .cmp td { padding: 13px 18px; border-bottom: 1px solid var(--line); text-align: center; }
 .cmp th:first-child, .cmp td:first-child { text-align: left; }
@@ -232,7 +240,7 @@ table.cmp { width: 100%; border-collapse: collapse; margin-top: 30px; background
   .fact b { font-size: 28px; }
   .cards4 { grid-template-columns: 1fr 1fr; gap: 12px; } .card { padding: 18px; } .card h3 { font-size: 18px; } .card p { font-size: 14px; }
   .types { grid-template-columns: 1fr 1fr; gap: 12px; } .type .pic { height: 96px; font-size: 40px; } .type div:last-child { padding: 12px 14px 16px; } .type h3 { font-size: 17px; }
-  .steps, .trio, .all { grid-template-columns: 1fr; }
+  .steps, .trio, .all, .fees { grid-template-columns: 1fr; }
   .pair .phone { width: 120px; right: -6px; }
   .quick { grid-template-columns: 1fr; }
   footer .cols { grid-template-columns: 1fr 1fr; }

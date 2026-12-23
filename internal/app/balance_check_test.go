@@ -2277,3 +2277,120 @@ func TestBalanceSampleFeeLock(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S79: a chain's fees are one book, read and paid at the head office
+// (docs/BALANCE_CHECK.md §4, docs/PLATFORM_FEE_DESIGN.md §13.4). Nothing new
+// is booked: the head office is served through a store in its reach, and the
+// payment is the merchant's whichever store that is.
+//
+//	总店, a mall pickup of 200.00: 200.00 × 5% = 10.00 owed
+//	二店, a pickup on its own link of 300.00: 300.00 × 0.5% = 1.50; 10.00 + 1.50 = 11.50 owed
+//	the boss says 11.50 was sent, at the head office: nothing booked, one payment waits
+//	the platform confirms 11.50: 11.50 − 11.50 = 0 owed, received 11.50
+//	the book: owed 0, charged −11.50, received +11.50, together 0
+//	one who reaches 二店 only reads its 1.50 and the payment, not 总店's 10.00
+func TestBalanceSampleFeeHeadOffice(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	slug := uniq("two")
+	second, err := a.CreateBranch(ctx, adminActor(t), s.merchantID, app.BranchInput{Name: uniq("二店"), Slug: slug})
+	noErr(t, err)
+	_, err = a.SaveSettings(ctx, second, app.SettingsInput{Name: "二店", AcceptTimeoutMinutes: 10, DeliveryEnabled: true, PickupEnabled: true,
+		OpenTime: "00:00", CloseTime: "00:00"})
+	noErr(t, err)
+	two := &feeStore{store: &store{slug: slug, branchID: second, staff: s.staff}, merchantID: s.merchantID}
+
+	o1 := s.pickup(t, false, 20000)
+	s.book(t, "B-S79 总店's mall order", feeAccts{Due: 1000, Charged: -1000})
+	o2 := two.pickup(t, true, 30000)
+	s.book(t, "B-S79 二店's order on its link", feeAccts{Due: 1150, Charged: -1150})
+
+	all := &app.HQScope{MerchantID: s.merchantID, Branches: []int64{s.branchID, second}, All: true}
+	far := &app.HQScope{MerchantID: s.merchantID, Branches: []int64{second}}
+	office, err := a.HQFeeStore(ctx, all)
+	noErr(t, err)
+	if office != s.branchID {
+		t.Fatalf("B-S79 the store the head office is served through: %d, want its first, %d", office, s.branchID)
+	}
+	if id, err := a.HQFeeStore(ctx, far); err != nil || id != second {
+		t.Fatalf("B-S79 one that reaches 二店 only: %d %v", id, err)
+	}
+	if _, err := a.HQFeeStore(ctx, &app.HQScope{MerchantID: s.merchantID}); err == nil {
+		t.Fatal("B-S79 a head office role that reaches no store read the fees")
+	}
+	// the one book, whichever store it is read through
+	for what, bid := range map[string]int64{"总店": office, "二店": second} {
+		sum, err := a.FeeSummary(ctx, bid)
+		noErr(t, err)
+		if sum.Stores != 2 || len(sum.Books) != 1 || sum.Books[0].Due != 1150 || sum.Books[0].Currency != "PHP" {
+			t.Fatalf("B-S79 the merchant's book read through %s: %+v", what, sum)
+		}
+	}
+	lines := func(sc *app.HQScope, through, store int64, kind string) []app.FeeLine {
+		t.Helper()
+		l, err := a.HQFeeLines(ctx, sc, through, app.FeeLineFilter{BranchID: store, Kind: kind})
+		noErr(t, err)
+		return l.Lines
+	}
+	is := func(step string, got []app.FeeLine, want ...[4]int64) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("B-S79 %s: %d lines, want %d: %+v", step, len(got), len(want), got)
+		}
+		for i, w := range want {
+			if l := got[i]; l.OrderID != w[0] || l.BranchID != w[1] || l.Amount != w[2] || l.DueAfter != w[3] || l.MerchantName != "" {
+				t.Fatalf("B-S79 %s, line %d: %+v, want order %d at store %d, %d, owed after %d", step, i, l, w[0], w[1], w[2], w[3])
+			}
+		}
+	}
+	// newest first: each fee with its store, and what the merchant owed after it
+	is("every store", lines(all, office, 0, ""), [4]int64{o2.ID, second, 150, 1150}, [4]int64{o1.ID, s.branchID, 1000, 1000})
+	is("总店 picked", lines(all, office, s.branchID, ""), [4]int64{o1.ID, s.branchID, 1000, 1000})
+	is("二店 picked", lines(all, office, second, ""), [4]int64{o2.ID, second, 150, 1150})
+	is("one who reaches 二店 only", lines(far, second, 0, ""), [4]int64{o2.ID, second, 150, 1150})
+	if l := lines(all, office, 0, "")[0]; l.Kind != "fee_charge" || l.Source != "web" || l.RateBP != 50 || l.Base != 30000 || l.BranchName == "" {
+		t.Fatalf("B-S79 二店's line: %+v", l)
+	}
+	_, err = a.HQFeeLines(ctx, far, second, app.FeeLineFilter{BranchID: s.branchID})
+	wantCode(t, err, "NOT_FOUND")
+	_, err = a.HQFeeLines(ctx, all, office, app.FeeLineFilter{BranchID: plainFeeStore(t, nil).branchID})
+	wantCode(t, err, "NOT_FOUND")
+
+	// paid at the head office: sent in through the store it is served by
+	owner := hireOwner(t, s.store)
+	p := s.say(t, owner, feePayAccount(t).ID, 1150)
+	if p.DueThen != 1150 {
+		t.Fatalf("B-S79 owed when the payment was sent in: %+v", p)
+	}
+	s.book(t, "B-S79 said, not booked", feeAccts{Due: 1150, Charged: -1150})
+	// it is the merchant's: 二店's page lists it too
+	for what, bid := range map[string]int64{"总店": office, "二店": second} {
+		l, err := a.FeePayments(ctx, bid, 0)
+		noErr(t, err)
+		if len(l.Payments) != 1 || l.Payments[0].ID != p.ID {
+			t.Fatalf("B-S79 the payment as %s lists it: %+v", what, l.Payments)
+		}
+	}
+	_, err = a.ConfirmFeePayment(ctx, adminActor(t), p.ID, 0, "", uniq("ok"))
+	noErr(t, err)
+	s.book(t, "B-S79 11.50 confirmed", feeAccts{Due: 0, Charged: -1150, Received: 1150})
+	is("the book, paid", lines(all, office, 0, ""), [4]int64{0, office, -1150, 0}, [4]int64{o2.ID, second, 150, 1150}, [4]int64{o1.ID, s.branchID, 1000, 1000})
+	// the payment is no store's: one who reaches 二店 only reads it, and still not 总店's order
+	is("one who reaches 二店 only, paid", lines(far, second, 0, ""), [4]int64{0, office, -1150, 0}, [4]int64{o2.ID, second, 150, 1150})
+	is("the payments alone", lines(far, second, 0, "fee_pay"), [4]int64{0, office, -1150, 0})
+	is("二店 picked, paid", lines(all, office, second, ""), [4]int64{0, office, -1150, 0}, [4]int64{o2.ID, second, 150, 1150})
+	if z := a.FeeBookZone(ctx, s.merchantID); z == "" || z == "UTC" {
+		t.Fatalf("B-S79 the zone the merchant's book counts its days in: %q", z)
+	}
+	want := []feeBookLine{
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o1.ID), 1000, "fee_charged", -1000, 1000},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o2.ID), 150, "fee_charged", -150, 1150},
+		{"fee_pay", fmt.Sprintf("fee_pay:%d", p.ID), -1150, "fee_received", 1150, 0},
+	}
+	if got := feeJournals(t, s.merchantID); !slices.Equal(got, want) {
+		t.Fatalf("B-S79 the book:\n got %+v\nwant %+v", got, want)
+	}
+	checked(t, "B-S79 总店's order", o1.ID)
+	checked(t, "B-S79 二店's order", o2.ID)
+	walletClean(t)
+}

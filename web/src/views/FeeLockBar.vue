@@ -11,7 +11,7 @@ import { type FeeLock, type FeeState, feeBarOf, hideKey } from '../feeBar'
 import { feeBarText } from '../feeLock'
 import { feeRefused } from '../feeRefused'
 import { t } from '../i18n'
-import { can, currentHQ, currentRole, reloadUser, session } from '../session'
+import { can, currentHQ, currentRole, hqCan, reloadUser, session } from '../session'
 
 // store: a store's back office; hq: the head office; work: the workbench
 const props = defineProps<{ mode: 'store' | 'hq' | 'work' }>()
@@ -73,7 +73,7 @@ watch(key, k => { try { hidden.value = k && localStorage.getItem(k) ? k : '' } c
 function hide() { hidden.value = key.value; try { localStorage.setItem(key.value, '1') } catch { /* this page only */ } }
 const shown = computed(() => !!bar.value && !(bar.value.tone === 'yellow' && hidden.value === key.value))
 // the fee page is where it is paid; on it the bar does not point at itself
-const onFees = computed(() => route.path === '/merchant/fees')
+const onFees = computed(() => route.path === '/merchant/fees' || route.path === '/hq/fees')
 </script>
 
 <template>
@@ -83,7 +83,10 @@ const onFees = computed(() => route.path === '/merchant/fees')
       <router-link v-if="can('bills') && !onFees" class="btn small" to="/merchant/fees" data-testid="fee-bar-go">{{ t('fw.bar.go') }} ›</router-link>
       <span v-else-if="!can('bills')" class="small">{{ t('fw.bar.ask') }}</span>
     </template>
-    <span v-else-if="mode === 'hq'" class="small">{{ t('fw.bar.hq') }}</span>
+    <template v-else-if="mode === 'hq'">
+      <router-link v-if="hqCan('hq.finance') && !onFees" class="btn small" to="/hq/fees" data-testid="fee-bar-go">{{ t('fw.bar.go') }} ›</router-link>
+      <span v-else-if="!hqCan('hq.finance')" class="small">{{ t('fw.bar.hq') }}</span>
+    </template>
     <button v-if="bar.tone === 'yellow'" type="button" class="btn link small" data-testid="fee-bar-hide" @click="hide">{{ t('fw.bar.hide') }}</button>
   </div>
 </template>

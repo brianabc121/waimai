@@ -97,6 +97,9 @@ await page.waitForSelector(tid('picker'), { state: 'detached' })
 await page.locator(tid('su-region'), { hasText: 'Philippines' }).waitFor()
 await page.locator(tid('su-currency'), { hasText: 'PHP' }).waitFor()
 await page.locator(tid('su-where'), { hasText: 'Asia/Manila' }).waitFor()
+// what the platform charges, said before the store is made: the server's rates for a store there
+const fee = (await page.locator(tid('su-fee')).innerText()).trim()
+expect(/平台服务费/.test(fee) && /0\.5%/.test(fee) && /5%/.test(fee.replace('0.5%', '')) && /不收/.test(fee), 'the last step says the rates: ' + fee)
 await page.fill(tid('su-unit'), 'Unit 3, G/F')
 await shot('su3-place', page)
 // a sign-up sent within 3 seconds of opening the page is a robot's

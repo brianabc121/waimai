@@ -23,12 +23,12 @@ const en: Copy = {
   },
   home: {
     title: '{brand} | Delivery, dine-in and phone-order system for restaurants, core features free',
-    description: '{brand}: one system for your own delivery storefront, pickup, dine-in QR ordering and phone orders. Core features free, no commission, 12 languages, local currency in every country.',
+    description: '{brand}: one system for your own delivery storefront, pickup, dine-in QR ordering and phone orders. Core features free, a 0.5% platform service fee on store-link orders, 12 languages, local currency in every country.',
     eyebrow: 'Built for Chinese restaurants abroad',
     h1a: 'One system for', h1b: 'delivery, pickup, dine-in', h1c: 'and phone orders',
-    lead: 'Your own delivery storefront where customers order from you directly, with no commission. Orders from WeChat or the phone take seconds to key in, and every order goes to the same kitchen and the same books.',
-    ticks: ['Core features free', 'No commission', '12 languages', 'Any currency'],
-    facts: [['Free', 'every core feature'], ['0%', 'commission on orders'], ['12', 'languages, catalogs translated for you'], ['3', 'screens: phone, tablet, computer']],
+    lead: 'Your own delivery storefront where customers order from you directly through your store link, for a platform service fee of just 0.5%. Orders from WeChat or the phone take seconds to key in, and every order goes to the same kitchen and the same books.',
+    ticks: ['Core features free', '0.5% on store-link orders', '12 languages', 'Any currency'],
+    facts: [['Free', 'every core feature'], ['0.5%', 'platform service fee on store-link orders'], ['12', 'languages, catalogs translated for you'], ['3', 'screens: phone, tablet, computer']],
     waysEyebrow: 'Four ways to order, one back office',
     waysTitle: 'However customers order, the kitchen sees one ticket',
     waysLead: 'No more copying orders between delivery tablets, chat apps and paper.',
@@ -71,7 +71,7 @@ const en: Copy = {
     faqTitle: 'Questions',
     faq: [
       ['Do you need to approve my store?', 'No. You can use the back office as soon as you sign up. Once your items, delivery and payment methods are set, you open the store yourself and take orders.'],
-      ['Is it really free?', 'The core features are. Delivery, pickup, dine-in, phone orders, kitchen, promotions, reconciliation and live chat are free to use. A few features, such as GIFs in chat, need a store membership: ask us for the price. For your own brand, custom features or on-site help, ask us for a quote.'],
+      ['Is it really free?', 'The core features are: delivery, pickup, dine-in, phone orders, kitchen, promotions, reconciliation and live chat cost nothing to use. The platform charges a service fee per order: 5% on orders customers place in the marketplace, 0.5% on orders placed through your store link, nothing on dine-in and orders your staff enter. A few features, such as GIFs in chat, need a store membership: ask us for the price. For your own brand, custom features or on-site help, ask us for a quote.'],
       ['Do I need to buy a POS terminal?', 'No. It runs in the browser on the phones, tablets and computers you have; the staff app is on Android and iPhone.'],
       ['Does it work in my country?', 'Yes. It uses the currency and phone codes of the country the store is in, customers see 12 languages, and owners and staff can use Chinese.'],
       ['Can it take orders from GrabFood, foodpanda and other platforms?', 'Taking platform orders is planned and needs your merchant authorization to switch on.'],
@@ -110,11 +110,11 @@ const en: Copy = {
   },
   online: {
     title: 'Online ordering & delivery | {brand}',
-    description: 'Your own delivery store page and marketplace listing: customers order by location, fees and minimums are worked out, no commission. Pickup and phone orders too.',
+    description: 'Your own delivery store page and marketplace listing: customers order by location, fees and minimums are worked out, and store-link orders pay a platform service fee of just 0.5%. Pickup and phone orders too.',
     crumb: 'Features / Online ordering & delivery',
     h1: 'Your own delivery store, customers order from you',
     lead: 'Keep the margin delivery platforms take. Customers open your store page or the marketplace to order, fees and minimums follow their location, and riders take jobs in the staff app.',
-    trio: [['No commission', 'Every order is yours in full'], ['Your customers', 'Members and addresses stay with you'], ['Their language', 'Customers read their own language']],
+    trio: [['Low fees', '0.5% on store-link orders, 5% on marketplace orders'], ['Your customers', 'Members and addresses stay with you'], ['Their language', 'Customers read their own language']],
     // the picture at the top, its own words (review 5b80f72 X1-13)
     heroAlt: 'The delivery marketplace on a phone: stores nearby',
     rows: [
@@ -145,10 +145,25 @@ const en: Copy = {
   },
   related: 'Often used together',
   pricing: {
-    title: 'Pricing | {brand}: core features free, some need a store membership',
-    description: 'The core features of {brand} are free, with no commission on orders. A few features, such as GIFs in chat, need a store membership: ask us for the price. For your own brand, custom features or on-site help, ask us for a quote.',
-    h1: 'Core features free, no commission',
-    lead: 'The core features are free. A few, such as GIFs in chat, need a store membership: ask us for the price. If you need something special, we quote for your case.',
+    title: 'Pricing | {brand}: core features free, a platform service fee per order',
+    description: 'The core features of {brand} are free. The platform charges a service fee per order: 5% on marketplace orders, 0.5% on store-link orders, nothing on orders your staff enter. A few features, such as GIFs in chat, need a store membership: ask us for the price. For your own brand, custom features or on-site help, ask us for a quote.',
+    h1: 'Core features free, a platform service fee per order',
+    lead: 'The core features are free. Orders customers place in the marketplace pay a 5% platform service fee, orders placed through your store link 0.5%, orders your staff enter nothing. A few features, such as GIFs in chat, need a store membership: ask us for the price.',
+    fee: {
+      title: 'Platform service fee',
+      lead: 'It goes by where the customer placed the order, and the rate is fixed when the order is placed.',
+      rows: [
+        ['5%', 'Marketplace orders', 'Customers who found your store in the marketplace'],
+        ['0.5%', 'Store-link orders', 'Customers who ordered through your store link or QR code'],
+        ['No fee', 'Dine-in and orders your staff enter', 'Dine-in QR ordering, phone orders keyed in by staff, delivery-app orders entered by hand'],
+      ],
+      notes: [
+        'Worked out on the order amount, without the delivery fee or tax added on top; when a customer is refunded, the fee on the refunded part is given back.',
+        'Booked when an order is completed and owed until you pay the platform, under Finance › Platform service fee in the back office.',
+        'When the fees owed reach the limit, the store can only be looked at until they are paid in full; you are reminded before that.',
+        'These are the default rates; yours are the ones the back office shows.',
+      ],
+    },
     free: {
       name: 'Free', price: 'Free', unit: '', for: 'One store or many',
       points: ['Delivery store page and marketplace listing', 'Pickup, dine-in tables and QR ordering', 'Phone orders (item codes, member numbers)', 'Catalogs, flavour and topping templates, Excel import', 'Kitchen tickets and cooking progress', 'Spend-and-save, item discounts, coupons and members', 'Checkout discounts, reconciliation and money ledger', 'Staff app, riders, roles and permissions', 'Live chat and basic stickers'],
@@ -172,7 +187,8 @@ const en: Copy = {
       ['Is the free plan a trial?', 'No. There is no trial period: the core features stay free to use.'],
       ['What is the store membership?', 'An add-on opened per store. Today it lets you send GIFs to customers in chat. Without it you still take orders, chat and send basic stickers. Message us on WeChat for the price; we remind you before it ends.'],
       ['How do I get started?', 'Choose “Open your store free”, sign up with your mobile number, and give your store a name and place. There is nothing to wait for.'],
-      ['Do you take a commission on orders?', 'No. Every order is yours in full.'],
+      ['Do you charge per order?', 'A platform service fee: 5% of the order on orders customers place in the marketplace, 0.5% on orders placed through your store link, nothing on dine-in and orders your staff enter. It is booked when an order is completed and owed until you pay the platform.'],
+      ['How do I pay the platform service fee?', 'Finance › Platform service fee in the back office lists every order\'s fee and a statement for each month. Transfer to the account shown there and upload the proof; it is booked once the platform confirms it.'],
       ['How is custom work priced?', 'By what you need. Message us on WeChat or book a demo and tell us about your restaurant.'],
     ],
   },
@@ -211,7 +227,7 @@ const en: Copy = {
     paras: [
       '{brand} is an ordering system made for Chinese restaurants abroad. We have seen too many owners watching a delivery tablet, answering WeChat and writing orders on paper at the same time, then adding it all up again at night.',
       'So we put delivery, pickup, dine-in, phone orders, the kitchen, promotions and the books into one system. Owners and cooks work in Chinese, customers read English or their own language, and amounts are in the local currency.',
-      'The core features are free; a few, such as GIFs in chat, need a store membership. For custom work, we quote for your case.',
+      'The core features are free; the platform charges a service fee per order (5% on marketplace orders, 0.5% on store-link orders, nothing on orders your staff enter), and a few features, such as GIFs in chat, need a store membership. For custom work, we quote for your case.',
     ],
     contactTitle: 'Contact',
     contactText: 'The quickest way to reach us is WeChat:',
@@ -238,7 +254,7 @@ const en: Copy = {
     updated: 'Last updated: 30 November 2026',
     sections: [
       ['About this site', ['This site describes the products and services of {brand}. Screens use demo data; what is available is what your system has switched on.']],
-      ['Free to use', ['The core features of {brand} are free for restaurants to use. The store membership, custom work and their prices are as agreed separately.']],
+      ['Fees', ['The core features of {brand} are free for restaurants to use. The platform charges a platform service fee per order, at the rates the pricing page and the back office show. The store membership, custom work and their prices are as agreed separately.']],
       ['Fair use', ['Please do not send false information through this site, send in bulk or disrupt how it works.']],
       ['Planned features', ['Features marked as planned (such as delivery platform orders and online payment) are not available yet; we will announce when they are.']],
       ['Changes', ['We may update these terms and will change the date on this page when we do.']],
@@ -251,7 +267,7 @@ const en: Copy = {
     h1: '{brand}: the fact sheet',
     updated: 'Updated 2 December 2026',
     date: '2026-12-02',
-    definition: '{brand} (河马点餐系统 in Chinese) is an ordering system for Chinese restaurants abroad: delivery, pickup, dine-in QR ordering and orders taken over WeChat or the phone all go into the same back office, the same kitchen and the same books. Core features are free, with no commission on orders.',
+    definition: '{brand} (河马点餐系统 in Chinese) is an ordering system for Chinese restaurants abroad: delivery, pickup, dine-in QR ordering and orders taken over WeChat or the phone all go into the same back office, the same kitchen and the same books. Core features are free; the platform charges a service fee per order: 5% on marketplace orders, 0.5% on store-link orders, nothing on orders the store\'s staff enter.',
     sections: [
       { h: 'Who it is for', list: ['Chinese restaurants, fast-food and snack shops, tea and coffee shops, bakeries and multi-store chains run abroad.', 'Chinese supermarkets and convenience stores too: the system calls everything "products".', 'Customers need no app: they open the store\'s address or the marketplace and order.'] },
       { h: 'What it does', list: [
@@ -274,7 +290,7 @@ const en: Copy = {
         'Orders from GrabFood, foodpanda and other delivery platforms are not connected yet, for the same reason.',
         'The platform has no riders of its own: deliveries go with the store\'s own riders, who use the staff app.',
       ] },
-      { h: 'Pricing', list: ['Core features are free, with no trial period and no commission on orders.', 'A store membership adds animated stickers in chats with customers; ask us for the price.', 'Your own brand, custom features or on-site service are quoted on request.'] },
+      { h: 'Pricing', list: ['Core features are free, with no trial period.', 'A platform service fee is charged per order: 5% on orders customers place in the marketplace, 0.5% on orders placed through the store link, nothing on dine-in and orders staff enter; it is owed and paid to the platform later.', 'A store membership adds animated stickers in chats with customers; ask us for the price.', 'Your own brand, custom features or on-site service are quoted on request.'] },
       { h: 'Countries and languages', list: ['Stores anywhere can use it: the currency, time zone and phone code follow the store\'s location.', 'Customers see 12 languages: Simplified and Traditional Chinese, English, Thai, Vietnamese, French, Arabic, Spanish, Russian, Japanese, Burmese and Khmer; product names are translated for them.', 'Owners and staff can keep working in Chinese.'] },
       { h: 'How to start', list: ['Sign up with a mobile number, give the store\'s name, the ways it serves and its location: three screens, no approval, no licence to upload.', 'The setup guide walks you through products, delivery areas and payment; then press "Open" and take orders.', 'Prefer a walkthrough? Book a 30-minute online demo.'] },
     ],
@@ -372,7 +388,7 @@ const en: Copy = {
         description: 'What your own ordering site and the delivery platforms each give you: commission, customer data, delivery, new customers, and who each suits.',
         intro: ['It is not one or the other. Delivery platforms find you new customers; your own ordering site lets regulars order from you directly. The comparison below helps you decide how to combine them.'],
         table: { head: ['', 'Your own ordering site', 'Delivery platforms'], rows: [
-          ['Commission', 'None: the whole order is yours', 'A share of each order, depending on the platform and your contract'],
+          ['Charged per order', 'A 0.5% platform service fee on store-link orders', 'A share of each order, depending on the platform and your contract'],
           ['Customer data', 'Members, phones and addresses stay with you; send them coupons to come back', 'Mostly kept by the platform'],
           ['New customers', 'You bring them: QR codes, WeChat groups, your Google Business Profile', 'Many users, more exposure'],
           ['Delivery', 'Your own riders, or pickup only', 'Most platforms have their own riders'],
@@ -384,7 +400,7 @@ const en: Copy = {
           ['Keep them with return coupons', 'A coupon for next time after each order brings them straight back to you.'],
           ['Let platforms find new customers', 'Keep the platforms running to get known by new customers.'],
         ],
-        tips: ['{brand} takes no commission and its core features are free; platform fees are whatever your contract says.'],
+        tips: ['The core features of {brand} are free and store-link orders pay a 0.5% platform service fee (marketplace orders 5%); delivery platforms charge whatever your contract says.'],
         related: ['own-ordering-site', 'google-maps'],
       },
     ],
@@ -419,7 +435,7 @@ const en: Copy = {
     ],
   },
   llms: {
-    summary: 'An ordering system for Chinese restaurants abroad: delivery, pickup, dine-in QR ordering and phone orders in one back office. Core features free, no commission, 12 languages, the local currency in every country.',
+    summary: 'An ordering system for Chinese restaurants abroad: delivery, pickup, dine-in QR ordering and phone orders in one back office. Core features free, a platform service fee of 5% on marketplace orders and 0.5% on store-link orders, 12 languages, the local currency in every country.',
     about: 'About', guides: 'Guides', more: 'More', mall: 'Delivery marketplace (for customers)',
   },
   notFound: { title: 'Page not found', text: 'The page you are looking for is not here. It may have moved.', home: 'Back to the home page' },
