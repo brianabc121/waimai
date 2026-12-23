@@ -22,13 +22,13 @@ import { loadProfile } from '../me/me'
 import PlazaTop from './PlazaTop.vue'
 
 const props = withDefaults(defineProps<{
-  channel: 'feed' | 'news' | 'market' | 'jobs'
+  channel: 'feed' | 'events' | 'news' | 'market' | 'jobs'
   title: string; back: string; open?: boolean; narrow?: boolean
   // the bottom tab lit on a phone: one's own pages stay under "我的" there
   tab?: 'plaza' | 'me'
 }>(), { open: true, tab: 'plaza' })
 const route = useRoute(), router = useRouter()
-const HOME = { feed: '/plaza', news: '/news', market: '/market', jobs: '/jobs' } as const
+const HOME = { feed: '/plaza', events: '/events', news: '/news', market: '/market', jobs: '/jobs' } as const
 const city = ref('')
 const ready = ref(props.open)
 // Run when the iPad or computer layout shows, also after a window turned or

@@ -62,3 +62,11 @@ test('a booking card keeps its day, or its day and time, and nothing else does',
   assert.notEqual(cardKey(got[0]), cardKey(got[1]))
   assert.equal(cardKey({ k: 'svc', id: 3, b: 2 }), 'svc:3:2')
 })
+
+test('a meetup card keeps the code of its link, and links to its page (docs/MEETUP_DESIGN.md HZ33)', () => {
+  const got = readRefs([{ k: 'meetup', id: 9, n: 'AB12CD34', b: 3 }, { k: 'meetup', id: 10, n: 'ab12cd34' }, { k: 'meetup', id: 11, n: 'AB12CD3' }])
+  assert.deepEqual(got, [{ k: 'meetup', id: 9, n: 'AB12CD34' }, { k: 'meetup', id: 10 }, { k: 'meetup', id: 11 }])
+  const at = { store: '/mall/s/yipinxiang', offers: '/mall/s/yipinxiang/offers' }
+  assert.equal(clipLinkFor('https://order.example.com', got[0], at), 'https://order.example.com/events/AB12CD34')
+  assert.equal(clipLinkFor('https://order.example.com', got[1], at), 'https://order.example.com/events')
+})

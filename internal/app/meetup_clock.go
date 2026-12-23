@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -215,9 +216,11 @@ func (a *App) meetupTakenDown(ctx context.Context, id int64) error {
 // tellMeetupRule is "活动被平台取消了" with the rule it broke.
 func tellMeetupRule(ctx context.Context, tx pgx.Tx, id int64, states []string, rule int) error {
 	zh, en := "活动被平台取消了：%s", "The platform called the meetup off: %s"
+	var more map[string]string
 	if rule > 0 {
 		zh += fmt.Sprintf("（社区规范第 %d 条）", rule)
 		en += fmt.Sprintf(" (community rule %d)", rule)
+		more = map[string]string{"rule": strconv.Itoa(rule)}
 	}
-	return tellMeetup(ctx, tx, id, states, "meetup.removed", zh, en)
+	return tellMeetupWith(ctx, tx, id, states, "meetup.removed", zh, en, more)
 }

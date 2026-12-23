@@ -541,3 +541,100 @@ func TestMeetupPlatform(t *testing.T) {
 	_, err = testApp.SaveMeetupRules(ctx, admin, r)
 	wantCode(t, err, "VALIDATION")
 }
+
+// What the pages need of the first part's second half (docs/MEETUP_DESIGN.md
+// §20.2): a store picked by its address, a country's switch with no city,
+// who signs up after a move is not asked about it, the host's own page,
+// the messages' time and rule, a host kept from meetups for good.
+func TestMeetupPageBits(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := newMeetupCity(t)
+	admin := adminActor(t)
+	host := meetupHost(t)
+
+	// at a store, picked by its address in the mall's search
+	m, err := c.start(t, host, func(in *app.MeetupIn) {
+		in.PlaceKind, in.PlaceName, in.StoreSlug, in.Lang = "store", "", c.s.slug, "zh"
+	})
+	noErr(t, err)
+	p := meetupPage(t, host, m.Code)
+	if p.PlaceKind != "store" || p.Store == nil || p.PlaceName == "" {
+		t.Fatalf("at the store: %+v", p.MeetupCard)
+	}
+	_, err = c.start(t, host, func(in *app.MeetupIn) { in.PlaceKind, in.StoreSlug = "store", "no-such-store-"+wordOf("x", 4) })
+	wantCode(t, err, "MEETUP_STORE")
+	// the host's own page says its language and that its post is in the feed
+	if p.Lang == "" || !p.InFeed {
+		t.Fatalf("the host's page: lang %q in feed %v", p.Lang, p.InFeed)
+	}
+	if q := meetupPage(t, old(t), m.Code); q.Lang != "" || q.InFeed {
+		t.Fatal("only its host reads those")
+	}
+
+	// the channel's switch with no city: what the plaza's menu asks
+	out, err := testApp.Meetups(ctx, app.MeetupQuery{Country: c.p.cc})
+	noErr(t, err)
+	if out.Mode != "open" {
+		t.Fatalf("open here: %s", out.Mode)
+	}
+	noErr(t, testApp.SetMeetupCountry(ctx, admin, c.p.cc, "stores"))
+	out, err = testApp.Meetups(ctx, app.MeetupQuery{Country: c.p.cc})
+	noErr(t, err)
+	noErr(t, testApp.SetMeetupCountry(ctx, admin, c.p.cc, "open"))
+	if out.Mode != "stores" {
+		t.Fatalf("stores only here: %s", out.Mode)
+	}
+
+	// moved once: who goes is asked, who signs up after knows the new time
+	ann, bob := old(t), old(t)
+	_, err = testApp.JoinMeetup(ctx, ann, m.ID, app.MeetupJoinIn{})
+	noErr(t, err)
+	at := c.at
+	moved := p.StartsAt.Add(2 * time.Hour)
+	noErr(t, testApp.EditMeetup(ctx, host, m.ID, app.MeetupIn{Title: p.Title, Intro: p.Intro, Category: p.Category, StartsAt: moved,
+		Minutes: int(p.EndsAt.Sub(p.StartsAt).Minutes()), PlaceKind: "store", StoreSlug: c.s.slug, At: &at,
+		MaxPeople: p.MaxPeople, CloseMinutes: int(p.StartsAt.Sub(p.ClosesAt).Minutes()), FeeKind: p.FeeKind, FeeText: p.FeeText,
+		Audience: "public", ToFeed: true, Words: "周六来打球", Lang: "zh"}))
+	if a := meetupPage(t, ann, m.Code); a.MovedOK != nil {
+		t.Fatalf("ann is asked: %v", *a.MovedOK)
+	}
+	_, err = testApp.JoinMeetup(ctx, bob, m.ID, app.MeetupJoinIn{})
+	noErr(t, err)
+	if b := meetupPage(t, bob, m.Code); b.MovedOK == nil || !*b.MovedOK {
+		t.Fatal("bob signed up after it moved: not asked")
+	}
+	// the message of the move has the time for the reader's own clock
+	var args map[string]string
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT msg_args FROM customer_messages WHERE customer_id=$1 AND msg_key='meetup.moved'`, ann).Scan(&args))
+	when, err := time.Parse(time.RFC3339, args["at"])
+	noErr(t, err)
+	if !when.Equal(moved.Truncate(time.Second)) || args["tz"] == "" || args["title"] != p.Title || args["when"] == "" {
+		t.Fatalf("its words: %+v", args)
+	}
+
+	// kept from meetups for good, the tab reads it; lifted, they may again
+	noErr(t, testApp.BlockMeetupHost(ctx, admin, m.ID, -1, "多次骗报名费"))
+	_, err = c.start(t, host, nil)
+	wantCode(t, err, "MEETUP_BLOCKED")
+	list, err := testApp.AdminMeetups(ctx, "all", m.Code, "", 0)
+	noErr(t, err)
+	if len(list.Meetups) != 1 || list.Meetups[0].BlockedUntil == nil || list.Meetups[0].BlockedUntil.Year() != 9999 {
+		t.Fatalf("for good: %+v", list.Meetups)
+	}
+	noErr(t, testApp.BlockMeetupHost(ctx, admin, m.ID, 0, ""))
+	_, err = c.start(t, host, nil)
+	noErr(t, err)
+
+	// taken down for a rule: its number goes with the message
+	var caseID int64
+	noErr(t, testApp.Report(ctx, app.Reporter{CustomerID: ann}, app.ReportIn{Kind: "post", ID: m.PostID, Reason: "scam"}))
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT id FROM moderation_cases WHERE target_kind='post' AND target_id=$1 AND status='open'`, m.PostID).Scan(&caseID))
+	noErr(t, testApp.DecideCase(ctx, admin, caseID, app.DecideIn{Decision: "remove", Rule: 3}))
+	_, err = testApp.RunMeetupClock(ctx)
+	noErr(t, err)
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT msg_args FROM customer_messages WHERE customer_id=$1 AND msg_key='meetup.removed'`, bob).Scan(&args))
+	if args["rule"] != "3" {
+		t.Fatalf("the rule: %+v", args)
+	}
+}

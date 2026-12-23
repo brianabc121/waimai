@@ -6,14 +6,16 @@
 // listing, job: a second-hand listing and a store's job (docs/SECONDHAND_JOBS_DESIGN.md §13)
 // news: a news of 河马新闻 (docs/NEWS_DESIGN.md §5.5)
 // svc: a booking card, a service with its next free times (docs/BOOKING_DESIGN.md §13)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc']
+// meetup: a meetup, n the code of its link (docs/MEETUP_DESIGN.md HZ33)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one), or for a booking card the person (0: anyone);
 // p, kept by the server, the price it was sent with; d the day a booking
 // card's free times start from, with a time or not (the assistant's free times).
 // An order card goes by its order number n, never by our running number: its
-// id is 0 (docs/ORDER_NO_DESIGN.md §5.2).
+// id is 0 (docs/ORDER_NO_DESIGN.md §5.2). A meetup's card keeps the code of
+// its link in n: a meetup for those with its link shows to whoever has it.
 export interface CardRef { k: CardKind; id: number; n?: string; b?: number; p?: number; d?: string }
 export const CARD_MAX = 6
 
@@ -21,6 +23,8 @@ export const cardKey = (r: { k: string; id: number; n?: string; b?: number; d?: 
   r.k === 'order' ? `order:${r.n ?? ''}` : `${r.k}:${r.id}:${r.b || 0}${r.d ? ':' + r.d : ''}`
 // an order number: 20 digits (orderNo.ts checks the digits themselves)
 const isOrderNo = (s: unknown): s is string => typeof s === 'string' && /^[0-9]{20}$/.test(s)
+// a meetup's code: 8 letters and digits (internal/app meetupCodeOK)
+const isMeetupCode = (s: unknown): s is string => typeof s === 'string' && /^[A-Z0-9]{8}$/.test(s)
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(s)
 
 // readRefs keeps what has the shape of a card: known kinds, numbers, six at
@@ -40,6 +44,7 @@ export function readRefs(raw: unknown, max = CARD_MAX): CardRef[] {
     const r: CardRef = { k: c.k, id: Number(c.id) }
     if ((c.k === 'item' || c.k === 'store' || c.k === 'svc') && Number(c.b) > 0) r.b = Number(c.b)
     if (c.k === 'svc' && isDay(c.d)) r.d = c.d
+    if (c.k === 'meetup' && isMeetupCode(c.n)) r.n = c.n
     if (!out.some(x => cardKey(x) === cardKey(r))) out.push(r)
   }
   return out.slice(0, max)
@@ -58,6 +63,7 @@ export function clipLinkFor(origin: string, card: CardRef, at: { store: string; 
     case 'listing': return `${origin}/market/${card.id}`
     case 'job': return `${origin}/jobs/${card.id}`
     case 'news': return `${origin}/news/${card.id}`
+    case 'meetup': return card.n ? `${origin}/events/${card.n}` : `${origin}/events`
     case 'svc': return `${origin}${at.store}?book=${card.id}${card.b ? '&staff=' + card.b : ''}`
     default: return `${origin}${at.store}`
   }
