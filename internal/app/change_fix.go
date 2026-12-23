@@ -518,6 +518,11 @@ func (a *App) fixChange(ctx context.Context, cashID int64, idemKey string, in Ch
 			return err
 		}
 		if dry {
+			// the collection as it would stand, read before it is undone
+			var err error
+			if out.Cash, err = cashByID(ctx, tx, cashID); err != nil {
+				return err
+			}
 			return errDryRun
 		}
 		return idemSave(ctx, tx, scope, idemKey, out)
