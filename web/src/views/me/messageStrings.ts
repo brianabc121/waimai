@@ -12,6 +12,8 @@ extend({
   // the rider at the door, a delivery that failed (docs/DELIVERY_FAIL_DESIGN.md §4.2): why is said in the reader's words
   'msg.order.rider_waiting': ['骑手在门口等你：联系不上你，会等 {n} 分钟', "Your rider is at the door and can't reach you; they'll wait {n} minutes"],
   'msg.order.rider_waiting.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.run.place': ['{place} 有拼单了：{day} {time} 送到', 'Group order to {place}: delivered {day} {time}'],
+  'msg.run.place.body': ['{brand} · {closes} 截单，点开去点单', '{brand} · orders close {closes}: tap to order'],
   'msg.order.run_arrived': ['拼单已送到 {place}，凭取餐号 {num} 来拿', 'Your group order is at {place}: come with number {num}'],
   'msg.order.run_arrived.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.run_left': ['拼单的袋子已放在 {shelf}，取餐号 {num}，记得去拿', 'Your group order bag is at {shelf}, number {num}: remember to collect it'],

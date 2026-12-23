@@ -1165,6 +1165,15 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"HZ-S2 活动报名约到的课程名额 800", Input{
 			Lines: []Line{{Key: "class", Amount: 80000}}},
 			want{total: 80000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// SJ-S7 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ33): a run the weekly plan started is priced
+		// as one started by hand: 卤肉饭 150.00 + 珍珠奶茶 90.00 = 240.00, the plan's fee each 15.00:
+		// 255.00; the same cart outside the run, the area's 49.00: 289.00.
+		{"SJ-S7 每周自动发的拼单，每人配送费 15", Input{
+			Lines: []Line{{Key: "rice", Amount: 15000}, {Key: "tea", Amount: 9000}}, Fees: Fees{Delivery: 1500}},
+			want{total: 25500, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		{"SJ-S7 同一购物车不在拼单里，区域配送费 49", Input{
+			Lines: []Line{{Key: "rice", Amount: 15000}, {Key: "tea", Amount: 9000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 28900, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

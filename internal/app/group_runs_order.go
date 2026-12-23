@@ -324,6 +324,8 @@ type GroupRunPublic struct {
 	BrandID     int64  `json:"brand_id"`
 	WaitMinutes int    `json:"wait_minutes"`
 	Pay         string `json:"pay"`
+	// PlaceCode: the code of its saved place (SJ32), whose page tells of the next ones
+	PlaceCode string `json:"place_code,omitempty"`
 }
 
 // GroupRunByCode is a run's page (SJ15): anyone may read it; a signed-in
@@ -363,6 +365,11 @@ func (a *App) GroupRunByCode(ctx context.Context, code string, customerID int64)
 	}
 	if v.Lines, err = runList(ctx, a.DB, id, customerID); err != nil {
 		return nil, err
+	}
+	if r.placeID != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT code FROM group_run_places WHERE id=$1`, *r.placeID).Scan(&v.PlaceCode); err != nil && !isNoRows(err) {
+			return nil, err
+		}
 	}
 	if customerID != 0 {
 		var nonce []byte

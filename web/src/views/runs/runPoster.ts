@@ -9,7 +9,11 @@ import '../../groupRuns'
 const RED = '#a02c20', CREAM = '#fbf3e6', GOLD = '#f4cf73', INK = '#3b1d14', MUTED = '#8a6a55'
 const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, "Noto Sans Myanmar", "Noto Sans Khmer", sans-serif'
 
-export interface RunPosterIn { brand: string; logo?: string; title: string; line: string; note: string; link: string; code: string }
+export interface RunPosterIn {
+  brand: string; logo?: string; title: string; line: string; note: string; link: string; code: string
+  // a place's poster (SJ32) says what its QR is for in its own words
+  scan?: string; codeLine?: string
+}
 
 // lines: the text broken where it no longer fits, at most max lines (the
 // last one cut with …); words stay whole where there are spaces
@@ -99,8 +103,8 @@ function draw(p: RunPosterIn, qr: HTMLImageElement, logo: HTMLImageElement | nul
   // the link's QR on white
   c.fillStyle = '#fff'; c.beginPath(); c.roundRect((W - QR) / 2 - 22, qrTop - 22, QR + 44, QR + 44, 24); c.fill()
   c.drawImage(qr, (W - QR) / 2, qrTop, QR, QR)
-  c.fillStyle = INK; fit(c, t('gr.ps.scan'), W / 2, qrTop + QR + 72, W - 80, 30, 600)
-  c.fillStyle = MUTED; fit(c, t('gr.ps.code', { code: p.code }), W / 2, qrTop + QR + 120, W - 80, 22, 400)
+  c.fillStyle = INK; fit(c, p.scan ?? t('gr.ps.scan'), W / 2, qrTop + QR + 72, W - 80, 30, 600)
+  c.fillStyle = MUTED; fit(c, p.codeLine ?? t('gr.ps.code', { code: p.code }), W / 2, qrTop + QR + 120, W - 80, 22, 400)
   return cv.toDataURL('image/png')
 }
 

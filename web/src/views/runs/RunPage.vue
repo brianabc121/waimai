@@ -95,6 +95,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <p v-if="!customer.verified" class="small muted rnp-hint">{{ t('rn.login_h') }}</p>
       </template>
       <router-link :to="storePath(r.slug)" class="btn block rnp-store-link" data-testid="rnp-store">{{ t('rn.store') }}</router-link>
+      <router-link v-if="r.place_code" :to="{ path: `/go/p/${r.place_code}`, query: { stay: '1' } }" class="small rnp-place" data-testid="rnp-place">🔔 {{ t('rn.pl.place_link', { place: r.place_name ?? '' }) }}</router-link>
     </div>
     <div class="card rnp-list" data-testid="rnp-list">
       <div class="co-label">{{ t('rn.list') }}</div>
@@ -132,6 +133,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 .rnp-item small { color: var(--muted); margin-inline-start: 4px; } .rnp-item small.out { color: var(--bad); }
 .rnp-go { margin-top: 4px; }
 .rnp-hint { margin: -4px 0 0; text-align: center; }
+.rnp-place { justify-self: center; color: var(--red); }
 .rnp-row { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
 .rnp-row:last-child { border-bottom: 0; }
 .rnp-row.mine { background: #fdf3ea; margin: 0 -8px; padding-inline: 8px; border-radius: 8px; }

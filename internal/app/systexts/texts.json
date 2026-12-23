@@ -8987,6 +8987,20 @@
   "my": "သင့်အုပ်စုအော်ဒါအိတ်ကို {shelf} တွင် ထားပါပြီ၊ နံပါတ် {num}၊ လာယူရန် မမေ့ပါနှင့်",
   "km": "កាបូបការបញ្ជាទិញជាក្រុមរបស់អ្នកដាក់នៅ {shelf} លេខ {num} កុំភ្លេចមកយក"
  },
+ "sys.push.run.place": {
+  "zh": "{place} 有拼单了：{time} 送到",
+  "en": "Group order to {place}: delivered at {time}",
+  "zh-Hant": "{place} 有拼單了：{time} 送到",
+  "th": "มีสั่งรวมส่งที่ {place}: ส่งถึงเวลา {time}",
+  "vi": "Có đơn nhóm giao đến {place}: giao lúc {time}",
+  "fr": "Commande groupée pour {place} : livrée à {time}",
+  "ar": "طلب جماعي إلى {place}: يصل الساعة {time}",
+  "es": "Pedido grupal a {place}: se entrega a las {time}",
+  "ru": "Общий заказ в {place}: доставка в {time}",
+  "ja": "{place} 行きのまとめ注文：{time} にお届け",
+  "my": "{place} သို့ အုပ်စုအော်ဒါ ရှိပါပြီ၊ {time} တွင် ပို့ပါမည်",
+  "km": "មានការបញ្ជាទិញជាក្រុមទៅ {place}៖ ដឹកដល់ម៉ោង {time}"
+ },
  "sys.order.run_paid": {
   "zh": "商家收到你的转账了，拼单的订单已付清",
   "en": "The store received your transfer; your group order is paid",

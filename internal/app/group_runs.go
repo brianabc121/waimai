@@ -84,8 +84,14 @@ type GroupRunIn struct {
 	// Pay: any (paid as any order: at the door, or from a balance), or first
 	// (paid before the deadline: from a balance or by transfer, SJ42)
 	Pay string `json:"pay"`
+	// PlaceID: one of the brand's saved places (SJ32), whose name, map point
+	// and shelf the run takes; Tell: its watchers are told (group_run_places.go)
+	PlaceID int64 `json:"place_id"`
+	Tell    bool  `json:"tell"`
 	// Key is the request's Idempotency-Key: the same start twice is one run
 	Key string `json:"-"`
+	// planDay: the day of the place's weekly plan the run is started for (SJ33)
+	planDay string
 }
 
 // GroupRunItem is one of a run's goods and how many its live orders hold.
@@ -119,6 +125,8 @@ type GroupRun struct {
 	OnPage      bool           `json:"on_page"`
 	WaitMinutes int            `json:"wait_minutes"`
 	Pay         string         `json:"pay"`
+	PlaceID     *int64         `json:"place_id,omitempty"`
+	PlanDay     string         `json:"plan_day,omitempty"`
 	Status      string         `json:"status"`
 	EndReason   string         `json:"end_reason,omitempty"`
 	EndedAt     *time.Time     `json:"ended_at,omitempty"`
@@ -152,6 +160,8 @@ type runRow struct {
 	onPage                bool
 	wait                  int
 	pay                   string
+	placeID               *int64
+	planDay               *time.Time
 	status, endReason     string
 	endedAt               *time.Time
 	createdAt             time.Time
@@ -164,13 +174,13 @@ type runItem struct {
 }
 
 const runCols = `id, branch_id, brand_id, code, mode, place_name, place_line, place_lat, place_lng, place_shelf, serve_at, closes_at,
-	fee, min_order, need_orders, need_amount, max_orders, note, on_page, wait_minutes, pay, status, end_reason, ended_at, created_at`
+	fee, min_order, need_orders, need_amount, max_orders, note, on_page, wait_minutes, pay, place_id, plan_day, status, end_reason, ended_at, created_at`
 
 func scanRun(row pgx.Row) (*runRow, error) {
 	var r runRow
 	err := row.Scan(&r.id, &r.branchID, &r.brandID, &r.code, &r.mode, &r.placeName, &r.placeLine, &r.lat, &r.lng, &r.shelf,
 		&r.serveAt, &r.closesAt, &r.fee, &r.minOrder, &r.needOrders, &r.needAmount, &r.maxOrders, &r.note, &r.onPage, &r.wait,
-		&r.pay, &r.status, &r.endReason, &r.endedAt, &r.createdAt)
+		&r.pay, &r.placeID, &r.planDay, &r.status, &r.endReason, &r.endedAt, &r.createdAt)
 	if isNoRows(err) {
 		return nil, errRunNotFound
 	}
@@ -421,6 +431,11 @@ func (a *App) StartGroupRun(ctx context.Context, branchID int64, u *User, in Gro
 		if err != nil {
 			return err
 		}
+		if in.PlaceID != 0 {
+			if err := placeForRun(ctx, tx, branchID, u, &in); err != nil {
+				return err
+			}
+		}
 		br, err := loadBrand(ctx, tx, branchID, in.BrandID)
 		if err != nil {
 			return err
@@ -472,15 +487,22 @@ func (a *App) StartGroupRun(ctx context.Context, branchID int64, u *User, in Gro
 			by = &u.ID
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO group_runs (branch_id, brand_id, code, mode, place_name, place_line, place_lat, place_lng,
-				place_shelf, serve_at, closes_at, fee, min_order, need_orders, need_amount, max_orders, note, on_page, wait_minutes, created_by, pay)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
+				place_shelf, serve_at, closes_at, fee, min_order, need_orders, need_amount, max_orders, note, on_page, wait_minutes, created_by, pay,
+				place_id, plan_day)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,nullif($22,0),nullif($23,'')::date) RETURNING id`,
 			branchID, in.BrandID, code, in.Mode, in.PlaceName, in.PlaceLine, in.PlaceLat, in.PlaceLng, in.PlaceShelf, in.ServeAt,
 			*in.ClosesAt, in.Fee, in.MinOrder, in.NeedOrders, in.NeedAmount, in.MaxOrders, in.Note, in.OnPage, in.WaitMinutes, by,
-			in.Pay).Scan(&id); err != nil {
+			in.Pay, in.PlaceID, in.planDay).Scan(&id); err != nil {
 			return err
 		}
 		if err := putRunItems(ctx, tx, id, in.Items); err != nil {
 			return err
+		}
+		// who asked to be told of the place's runs are (SJ32)
+		if in.PlaceID != 0 && in.Tell {
+			if err := tellPlaceWatchers(ctx, tx, id, in.PlaceID); err != nil {
+				return err
+			}
 		}
 		if in.Key != "" {
 			return idemSave(ctx, tx, fmt.Sprintf("group-run:%d", branchID), in.Key, map[string]int64{"id": id})
@@ -548,6 +570,14 @@ func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in 
 				return Err(http.StatusConflict, "RUN_LOCKED", "move the time with 推迟送达")
 			}
 		}
+		if in.PlaceID != 0 {
+			if err := placeForRun(ctx, tx, branchID, u, &in); err != nil {
+				return err
+			}
+			if in.BrandID != r.brandID {
+				return ErrValidation("the place is another brand's")
+			}
+		}
 		if err := a.cleanRun(ctx, tx, b, &in, r, now); err != nil {
 			return err
 		}
@@ -591,9 +621,9 @@ func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in 
 		}
 		if _, err := tx.Exec(ctx, `UPDATE group_runs SET mode=$2, place_name=$3, place_line=$4, place_lat=$5, place_lng=$6, place_shelf=$7,
 				serve_at=$8, closes_at=$9, fee=$10, min_order=$11, need_orders=$12, need_amount=$13, max_orders=$14, note=$15, on_page=$16,
-				wait_minutes=$17, pay=$18, updated_at=now() WHERE id=$1`,
+				wait_minutes=$17, pay=$18, place_id=nullif($19,0), updated_at=now() WHERE id=$1`,
 			id, in.Mode, in.PlaceName, in.PlaceLine, in.PlaceLat, in.PlaceLng, in.PlaceShelf, in.ServeAt, *in.ClosesAt, in.Fee,
-			in.MinOrder, in.NeedOrders, in.NeedAmount, in.MaxOrders, in.Note, in.OnPage, in.WaitMinutes, in.Pay); err != nil {
+			in.MinOrder, in.NeedOrders, in.NeedAmount, in.MaxOrders, in.Note, in.OnPage, in.WaitMinutes, in.Pay, in.PlaceID); err != nil {
 			return err
 		}
 		// its orders are answered after the deadline as it moves (placeRun)
@@ -767,8 +797,11 @@ func (a *App) GroupRunOf(ctx context.Context, branchID, id int64) (*GroupRun, er
 	v := &GroupRun{ID: r.id, Code: r.code, BrandID: r.brandID, Mode: r.mode, PlaceName: r.placeName, PlaceLine: r.placeLine,
 		PlaceLat: r.lat, PlaceLng: r.lng, PlaceShelf: r.shelf, ServeAt: r.serveAt, ClosesAt: r.closesAt, Fee: r.fee,
 		MinOrder: r.minOrder, NeedOrders: r.needOrders, NeedAmount: r.needAmount, MaxOrders: r.maxOrders, Note: r.note,
-		OnPage: r.onPage, WaitMinutes: r.wait, Pay: r.pay, Status: r.status, EndReason: r.endReason, EndedAt: r.endedAt, CreatedAt: r.createdAt,
-		Items: []GroupRunItem{}}
+		OnPage: r.onPage, WaitMinutes: r.wait, Pay: r.pay, PlaceID: r.placeID, Status: r.status, EndReason: r.endReason, EndedAt: r.endedAt,
+		CreatedAt: r.createdAt, Items: []GroupRunItem{}}
+	if r.planDay != nil {
+		v.PlanDay = r.planDay.Format("2006-01-02")
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT b.currency, b.timezone, br.name, br.store_no, br.slug, COALESCE(NULLIF(br.logo_url, ''), b.logo_url)
 		FROM branches b JOIN brands br ON br.id=$2 AND br.branch_id=b.id WHERE b.id=$1`, branchID, r.brandID).Scan(
 		&v.Currency, &v.Timezone, &v.BrandName, &v.StoreNo, &v.Slug, &v.Logo); err != nil {
