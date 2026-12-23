@@ -16949,7 +16949,6 @@
 "msg.order.amount_changed":"商家調整了訂單金額",
 "msg.order.amount_changed.body":"{store} · {no} · 應付 {from} → {to}",
 "oa.w.t.order.amount_changed":"騎手出發後商家改了訂單金額（結賬優惠）",
-"rp.d.order.edit":"下單後改聯絡人、電話、門牌、同一配送區裡的地址、備註和預約時間（金額不變）",
 "oa.w.t.order.details_changed":"訂單資料改了（聯絡人、電話、地址、備註、時間）",
 "dsp.nav":"配送排程",
 "dsp.title":"配送排程",
