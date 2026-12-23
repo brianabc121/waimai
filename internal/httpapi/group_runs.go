@@ -20,6 +20,9 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/group-runs/:id/close", s.closeGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/cancel", s.cancelGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/postpone", s.postponeGroupRun)
+	// posted to the plaza as one of the brand's posts (GC1): the
+	// permission to post
+	auth.POST("/merchant/branches/:bid/group-runs/:id/plaza", s.groupRunToPlaza)
 	// saved places, their codes and their weekly plans (SJ32, SJ33)
 	auth.GET("/merchant/branches/:bid/run-places", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
 		out, err := s.App.RunPlaces(c, bid, currentUser(c))
@@ -286,6 +289,19 @@ func (s *Server) closeGroupRun(c *gin.Context) {
 		out, err := s.App.CloseGroupRunNow(c, bid, id, currentUser(c))
 		reply(c, out, err)
 	}
+}
+
+func (s *Server) groupRunToPlaza(c *gin.Context) {
+	bid, id, ok := storeGroupScope(c, pPost)
+	var in app.RunPlazaIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	out, err := s.App.RunToPlaza(c, bid, currentUser(c), id, in, c.GetHeader("Idempotency-Key"))
+	reply(c, out, err)
 }
 
 func (s *Server) cancelGroupRun(c *gin.Context) {

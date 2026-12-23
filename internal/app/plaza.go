@@ -48,7 +48,9 @@ const (
 // posts are the topic "store", and "deal" too when they carry offers.
 var customerTopics = []string{"show", "ask", "new", "deal"}
 
-var plazaTopics = []string{"", "video", "show", "ask", "new", "deal", "store"}
+// "run" (拼单) is the posts of group orders that still take people
+// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC9).
+var plazaTopics = []string{"", "video", "show", "ask", "new", "deal", "store", "run"}
 
 // plazaStoreSQL is a store (b) shown in a city of the plaza and counted in it.
 const plazaStoreSQL = `b.deleted_at IS NULL AND b.opened_at IS NOT NULL AND b.mall_listed AND NOT b.mall_hidden
@@ -753,11 +755,13 @@ func (hr HeatRules) mark(r *postRow, hotTab bool) {
 const plazaFreshSQL = `100 * power(0.5, greatest(extract(epoch FROM now() - p.publish_at), 0) / 43200.0)`
 
 // plazaTopicSQL picks a topic ($5): a store's post is "store", and "deal"
-// with offers on it, and "new" from a store open less than 30 days.
+// with offers on it, and "new" from a store open less than 30 days; "run"
+// a post, a store's or a customer's, of a group order one may still join.
 const plazaTopicSQL = `$5 = ''
 	OR ($5 = 'store' AND p.author = 'brand')
 	OR ($5 = 'video' AND p.media->0->>'t' = 'video')
-	OR (p.author = 'customer' AND p.topic = $5)
+	OR (p.author = 'customer' AND p.topic = $5 AND $5 <> 'run')
+	OR ($5 = 'run' AND ` + plazaRunLiveSQL + `)
 	OR ($5 = 'deal' AND p.author = 'brand' AND (p.cards @> '[{"k":"coupon"}]' OR p.cards @> '[{"k":"promo"}]' OR p.template = 'special'))
 	OR ($5 = 'new' AND p.author = 'brand' AND EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND b.opened_at > now() - interval '30 days'))`
 
@@ -1084,9 +1088,15 @@ const plazaDaySQL = `(now() AT TIME ZONE coalesce(nullif(b.timezone, ''), 'UTC')
 // post is read where the store is (PLAZA_RADIUS_DESIGN §7, Q7).
 func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules, postID, branchID int64) error {
 	// a group's own post never goes to the plaza (PROFILE_MOMENTS_DESIGN §11.2)
-	var public bool
-	if err := tx.QueryRow(ctx, `SELECT audience = 'public' FROM posts WHERE id=$1`, postID).Scan(&public); err != nil || !public {
+	var public, run bool
+	if err := tx.QueryRow(ctx, `SELECT audience = 'public', run_id IS NOT NULL FROM posts WHERE id=$1`, postID).Scan(&public, &run); err != nil || !public {
 		return err
+	}
+	// a store's one post of the day; its posts of runs have a room of their
+	// own (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC2)
+	room := 1
+	if run {
+		room = runPlazaDay
 	}
 	plazaID, err := branchPlaza(ctx, tx, branchID)
 	if err != nil {
@@ -1097,13 +1107,13 @@ func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	var lat, lng *float64
 	var city string
 	if err := tx.QueryRow(ctx, `SELECT b.lat, b.lng, b.city, `+plazaDaySQL+`,
-			EXISTS (SELECT 1 FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
-				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+`),
+			(SELECT count(*) FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
+				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+` AND (x.run_id IS NOT NULL) = $5) >= $6,
 			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = b.id AND ma.until > now()
 				AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'),
 			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.branch_id = b.id AND ma.kind IN ('remove', 'severe', 'plaza_out', 'plaza_pause')
 				AND ma.appeal <> 'overturned' AND ma.created_at > now() - make_interval(days => $4))
-		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, rules.StoreHeldDays).Scan(&lat, &lng, &city, &day, &taken, &paused, &decided); err != nil {
+		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, rules.StoreHeldDays, run, room).Scan(&lat, &lng, &city, &day, &taken, &paused, &decided); err != nil {
 		return err
 	}
 	state := "in"

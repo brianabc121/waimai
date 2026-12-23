@@ -96,6 +96,9 @@ var cardKinds = map[string]bool{
 	"svc": true,
 	// a meetup (docs/MEETUP_DESIGN.md HZ31), read as it is now
 	"meetup": true,
+	// a 商家拼单 and a 顾客拼单 on a post in the plaza
+	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): never sent in a chat
+	"run": true, "gorder": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -271,6 +274,8 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, svcSendableSQL, r.ID, scope, r.B).Scan(&ok)
 	case "meetup": // meetups.go
 		err = q.QueryRow(ctx, meetupSendableSQL, r.ID, r.N).Scan(&ok)
+	case "run": // a store's run still taking orders, on its post (plaza_runs.go)
+		err = q.QueryRow(ctx, runSendableSQL, r.ID, scope).Scan(&ok)
 	case "pcoupon":
 		// the platform tells a customer about a coupon of a manual batch it
 		// gave them (GivePlatformCoupon): the card never gives one itself
@@ -395,6 +400,12 @@ type CardView struct {
 	Class bool `json:"class,omitempty"`
 	// a meetup (meetup_card.go)
 	Meetup *MeetupCard `json:"meetup,omitempty"`
+	// a group order in the plaza (plaza_runs.go): a 商家拼单 as the fan
+	// groups' card shows it, a 顾客拼单 with nothing of who owes what;
+	// StoreNo builds the store's own address its link is on
+	Run     *PerkRun    `json:"run,omitempty"`
+	GOrder  *GOrderCard `json:"gorder,omitempty"`
+	StoreNo int         `json:"store_no,omitempty"`
 }
 
 // cardViewMax is how many cards one look-up reads (a page of messages).
@@ -441,7 +452,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
-		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups},
+		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {
