@@ -13,6 +13,7 @@ export interface ModContent {
   // a group's message or a group (docs/CUSTOMER_GROUP_DESIGN.md §12.3): the group and the messages around it
   // own: a group customers made; seq: the message's number in it, to open what is around it on the group's page
   own?: boolean; seq?: number
+  dm?: boolean // a message of two group mates' private chat: thread holds what was reported of it only
   group_id?: number; group_name?: string; around?: { seq: number; who: string; staff: boolean; kind: string; body: string; status: string; this: boolean; at: string }[]
   // a job: its page and why it was held; a message: its conversation (docs/SECONDHAND_JOBS_DESIGN.md §12)
   link?: string; flags?: string[]; thread?: DealMessage[]
@@ -357,6 +358,9 @@ extend({
   'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
   'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
   'cy.side_m.customer': ['买家', 'Buyer'], 'cy.side_m.other': ['卖家', 'Seller'], 'cy.side_m.system': ['系统', 'System'],
+  'cy.side_dm.it': ['被举报的人', 'The one reported'], 'cy.side_dm.them': ['对方', 'The other'],
+  'cy.dm_thread': ['这段私聊里被举报的消息', 'The reported messages of this chat'],
+  'cy.dm_tag': ['群友私聊', 'Private chat'], 'cy.dm_note': ['两位群友的私聊，平台只看得到被举报的消息', 'Two group mates in private: only the reported messages are shown'],
   'cy.mute_market': ['停用二手', 'Stop in the market'],
   'cy.do_market_off': ['停用二手', 'Stop in the market'], 'cy.do_market_on': ['恢复二手', 'Let them back'],
   'cy.market_on_confirm': ['让这个人重新发闲置、发起买卖会话？', 'Let them list and start chats again?'],

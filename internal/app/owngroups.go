@@ -82,12 +82,17 @@ type OwnRules struct {
 	// making another for BlockDays; one more, for good (ZQ25)
 	BlockAfter int `json:"block_after"`
 	BlockDays  int `json:"block_days"`
+	// 群友私聊 (dm.go): DMFirst messages before the other answers; a new
+	// account writes to DMNewDay new people a day
+	DMFirst  int `json:"dm_first"`
+	DMNewDay int `json:"dm_new_day"`
 }
 
 func defaultOwnRules() OwnRules {
 	return OwnRules{MaxMembers: 200, NewbieDays: 7, NewbieGroups: 1, NewbieMembers: 20, MaxOwned: 10, MaxIn: 50, JoinsPerDay: 10,
 		Admins: 5, AtAllDay: 3, PerMinute: 10, ImagesHour: 20, RequestHours: 48, RejectDays: 7, HideFrom: 50, NotifyAllMax: 50,
-		LinkNewHour: 10, JoinsHour: 5, FloodGroups: 3, FoldReports: 3, StopReports: 5, StopPct: 10, BlockAfter: 2, BlockDays: 30}
+		LinkNewHour: 10, JoinsHour: 5, FloodGroups: 3, FoldReports: 3, StopReports: 5, StopPct: 10, BlockAfter: 2, BlockDays: 30,
+		DMFirst: 3, DMNewDay: 5}
 }
 
 func (r OwnRules) check() error {
@@ -98,7 +103,8 @@ func (r OwnRules) check() error {
 		!in(r.PerMinute, 1, 120), !in(r.ImagesHour, 0, 200), !in(r.RequestHours, 1, 720), !in(r.RejectDays, 0, 90),
 		!in(r.HideFrom, 2, 500), !in(r.NotifyAllMax, 0, 500),
 		!in(r.LinkNewHour, 2, 500), !in(r.JoinsHour, 1, 100), !in(r.FloodGroups, 2, 50), !in(r.FoldReports, 1, 50),
-		!in(r.StopReports, 2, 100), !in(r.StopPct, 1, 100), !in(r.BlockAfter, 1, 20), !in(r.BlockDays, 1, 365):
+		!in(r.StopReports, 2, 100), !in(r.StopPct, 1, 100), !in(r.BlockAfter, 1, 20), !in(r.BlockDays, 1, 365),
+		!in(r.DMFirst, 1, 50), !in(r.DMNewDay, 0, 200):
 		return ErrValidation("a number of the own groups' rules is out of range")
 	}
 	return nil

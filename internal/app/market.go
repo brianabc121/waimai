@@ -1496,7 +1496,7 @@ func (a *App) sellerCard(ctx context.Context, d *ListingDetail) error {
 			(SELECT max(to_char(l.leaving_on, 'YYYY-MM-DD')) FROM market_listings l WHERE l.customer_id = c.id AND `+listingLiveSQL+` AND l.leaving_on >= current_date),
 			(SELECT avg(extract(epoch FROM r.at - f.at) / 60) FROM (
 				SELECT t.id, (SELECT min(m.sent_at) FROM deal_messages m WHERE m.thread_id = t.id AND m.sender = 'customer') AS at
-				FROM deal_threads t WHERE t.seller_id = c.id ORDER BY t.id DESC LIMIT 20) f
+				FROM deal_threads t WHERE t.seller_id = c.id AND t.kind <> 'member' ORDER BY t.id DESC LIMIT 20) f
 				CROSS JOIN LATERAL (SELECT min(m.sent_at) AS at FROM deal_messages m WHERE m.thread_id = f.id AND m.sender = 'other' AND m.sent_at >= f.at) r
 				WHERE f.at IS NOT NULL AND r.at IS NOT NULL)
 		FROM customers c WHERE c.id=$1`, d.sellerID).Scan(&s.Joined, &s.Real, &s.Selling, &s.Sold, &s.Leaving, &reply)

@@ -76,6 +76,10 @@ func loadDealThread(ctx context.Context, q Querier, id int64, lock bool) (*dealT
 	if isNoRows(err) {
 		return nil, errDealNotFound
 	}
+	if err == nil && t.Kind == "member" {
+		// a private chat of two group mates: blocked is the people's own block (dm.go)
+		err = dmBlocks(ctx, q, t)
+	}
 	return t, err
 }
 
@@ -396,6 +400,13 @@ func (a *App) mayDeal(ctx context.Context, tx pgx.Tx, rules ChannelRules, p Deal
 		if err != nil {
 			return err
 		}
+		if t.Kind == "member" {
+			// group mates in private: in a group together, the few first
+			// messages, the community's mute (dm.go)
+			if err := a.mayDM(ctx, tx, t, p.CustomerID, w); err != nil {
+				return err
+			}
+		}
 		// a mute of the community does not reach a conversation about a job
 		// or a listing; a decision against the customer slows them down (§9)
 		if w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour {
@@ -440,6 +451,12 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 	}
 	if _, err := tx.Exec(ctx, `UPDATE deal_threads SET `+rs.col+`_read_id = greatest(`+rs.col+`_read_id, $2), `+rs.col+`_unread = 0 WHERE id=$1`, t.ID, id); err != nil {
 		return err
+	}
+	if t.Kind == "member" {
+		// a private chat is kept half a year after its last message
+		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET delete_at = now() + interval '180 days' WHERE id=$1`, t.ID); err != nil {
+			return err
+		}
 	}
 	if t.Kind == "application" && side == "other" {
 		// the store answered: the application is being talked about
@@ -502,6 +519,9 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 	}
 	if t.Kind == "listing" {
 		return a.runListingAlert(ctx, t, j) // market_deal.go
+	}
+	if t.Kind == "member" {
+		return a.runMemberAlert(ctx, t, j) // dm.go
 	}
 	var custUnread, otherUnread int
 	var store string
@@ -767,12 +787,14 @@ func (a *App) DealOf(ctx context.Context, p DealParty, threadID, before int64) (
 	return a.dealView(ctx, p, t, before)
 }
 
-// DealUnread is what a customer has not read in their conversations, for the
-// dot on the messages button (§5.3).
+// DealUnread is what a customer has not read in their conversations of
+// listings and jobs, for the dot on the messages button (§5.3). A private
+// chat with a group mate is not one of them (dm.go): the inbox counts it.
 func (a *App) DealUnread(ctx context.Context, customerID int64) (int, error) {
 	var n int
 	err := a.DB.QueryRow(ctx, `SELECT coalesce(sum(CASE WHEN customer_id=$1 THEN customer_unread ELSE other_unread END), 0)
-		FROM deal_threads WHERE (customer_id=$1 OR seller_id=$1) AND (closes_at IS NULL OR closes_at > now() - interval '30 days')`, customerID).Scan(&n)
+		FROM deal_threads WHERE (customer_id=$1 OR seller_id=$1) AND kind <> 'member'
+			AND (closes_at IS NULL OR closes_at > now() - interval '30 days')`, customerID).Scan(&n)
 	return n, err
 }
 

@@ -5,6 +5,7 @@ import { albumDayKind } from './albumDay'
 import { intlTag, locale, t } from './i18n'
 import { mallSpot } from './mall'
 import { communityError, type CommunityMe, type FeedPost, type PostFace } from './posts'
+import type { PersonDM } from './dm'
 import './views/profile/pfStrings'
 
 // a post as a small square: its first picture, a video's still (▶), or the start of its words
@@ -16,6 +17,7 @@ export interface PersonCard {
   handle: string; name: string; avatar: boolean; city?: string; bio?: string; cover?: string
   posts: number; thumbs: MomentThumb[]; hidden: boolean; visibility?: 'month'
   blocked?: boolean; mine?: boolean; member?: boolean; hidden_here?: boolean
+  dm?: PersonDM // writing to them in private, as a group mate (dm.ts)
 }
 export interface StoreGroupEntry { code: string; name: string; members: number; mine?: number }
 // A store's card: the brand, open or not, rating, how far, its last posts, its fans' group.

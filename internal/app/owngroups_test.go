@@ -18,7 +18,8 @@ import (
 func ownDefaults() app.OwnRules {
 	return app.OwnRules{MaxMembers: 200, NewbieDays: 7, NewbieGroups: 1, NewbieMembers: 20, MaxOwned: 10, MaxIn: 50, JoinsPerDay: 10,
 		Admins: 5, AtAllDay: 3, PerMinute: 10, ImagesHour: 20, RequestHours: 48, RejectDays: 7, HideFrom: 50, NotifyAllMax: 50,
-		LinkNewHour: 10, JoinsHour: 5, FloodGroups: 3, FoldReports: 3, StopReports: 5, StopPct: 10, BlockAfter: 2, BlockDays: 30}
+		LinkNewHour: 10, JoinsHour: 5, FloodGroups: 3, FoldReports: 3, StopReports: 5, StopPct: 10, BlockAfter: 2, BlockDays: 30,
+		DMFirst: 3, DMNewDay: 5}
 }
 
 // ownRules sets the platform's numbers of own groups for a test and puts

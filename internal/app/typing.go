@@ -121,6 +121,11 @@ func (a *App) CustomerTyping(ctx context.Context, customerID int64, kind string,
 			return err
 		}
 		return a.DealTyping(ctx, DealParty{CustomerID: customerID}, id)
+	case InboxDM:
+		if _, err := a.MyMemberThread(ctx, customerID, id); err != nil {
+			return err
+		}
+		return a.DealTyping(ctx, DealParty{CustomerID: customerID}, id)
 	case InboxJob:
 		t, err := a.MyApplicationThread(ctx, customerID, id)
 		if err != nil {
@@ -235,6 +240,9 @@ func (a *App) DealTyping(ctx context.Context, p DealParty, threadID int64) error
 	kind, id := InboxDeal, t.ID
 	if t.ApplicationID != 0 {
 		kind, id = InboxJob, t.ApplicationID
+	}
+	if t.Kind == "member" {
+		kind = InboxDM
 	}
 	ty := &Typing{Kind: kind, ID: id, Who: "customer"}
 	var ev Event

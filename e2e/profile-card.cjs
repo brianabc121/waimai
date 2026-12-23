@@ -3,7 +3,8 @@
 // …类似微信朋友圈"): a customer sets a cover and a line about themselves on
 // 我的资料 and writes two posts; in the fans' group another customer taps
 // their picture: a card with the name, the line, the last posts as squares,
-// "不看 TA 的消息", 举报, 拉黑 and no way to write to them; "看 TA 的主页"
+// "不看 TA 的消息", 举报, 拉黑 and 私聊 (group mates write to each other,
+// docs/USER_GROUP_DESIGN.md §21; e2e/member-chat.cjs); "看 TA 的主页"
 // opens the page as an album with the cover; the store's picture in the
 // group opens the store's card (open, rating, its posts, "你在群里",
 // 进店点单); in the chat with the store the title's picture opens the same
@@ -146,9 +147,9 @@ expect((await card.locator(tid('pf-bio')).innerText()).includes(line), 'the card
 expect(await card.locator(tid('pf-thumb')).count() === 2, 'two posts as squares')
 expect((await card.locator(tid('pf-sub')).innerText()).includes('粉丝群群友'), 'a member of the group')
 for (const id of ['pf-page', 'pf-hide', 'pf-report', 'pf-block']) expect(await card.locator(tid(id)).count() === 1, `${id} on the card`)
-expect((await card.innerText()).includes('不能私聊'), 'no way to write to them, and it says so')
+expect(await card.locator(tid('pf-chat')).count() === 1 && (await card.innerText()).includes('同一个群的群友才能私聊'), '私聊 for a group mate, and it says who may write')
 await shot(bob, 'pf-02-person-card')
-step('in the group, Ann\'s picture opens her card: the name, the line, two posts as squares, 不看 TA 的消息 · 举报 · 拉黑, no messaging')
+step('in the group, Ann\'s picture opens her card: the name, the line, two posts as squares, 不看 TA 的消息 · 举报 · 拉黑, 私聊 for a group mate')
 
 // the name opens it too; "看 TA 的主页" opens the album
 await bob.click(tid('pf-close'))

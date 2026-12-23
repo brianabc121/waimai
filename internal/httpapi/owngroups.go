@@ -28,6 +28,22 @@ func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/own-groups/:id/links/revoke", w, s.ownLinkRevoke)
 	api.POST("/customer/own-groups/:id/links/reopen", w, s.ownLinkReopen)
 	api.POST("/customer/own-groups/report", s.limit(s.reportLimit), s.ownReportByLink)
+
+	// 群友私聊 (app/dm.go): two members of one group, a store's or one
+	// customers made, in private; the messages go by the conversations' own
+	// handlers (hire.go)
+	api.POST("/customer/dms", w, s.dmStart)
+	api.GET("/customer/dms/:id", s.dmView)
+	api.POST("/customer/dms/:id/messages", w, s.dmSend)
+	api.POST("/customer/dms/:id/messages/:mid/recall", w, s.dealRecallBy(s.dmThread))
+	api.PUT("/customer/dms/:id/messages/:mid/reaction", w, s.dealReactBy(s.dmThread))
+	api.GET("/customer/dms/:id/messages/:mid/receipt", s.dealReceipt(s.dmThread))
+	api.POST("/customer/dms/:id/reacts-seen", s.dealReactsSeen(s.dmThread))
+	api.POST("/customer/dms/:id/photo", w, s.dmPhoto)
+	api.POST("/customer/dms/:id/read", s.dmRead)
+	api.POST("/customer/dms/:id/block", w, s.dmBlock)
+	api.POST("/customer/dms/:id/report", s.limit(s.reportLimit), s.dmReport)
+	api.POST("/customer/dms/:id/typing", w, s.dmTyping)
 	api.GET("/customer/own-groups/:id/members", s.ownMembers)
 	api.POST("/customer/own-groups/:id/members/:handle/role", w, s.ownMemberRole)
 	api.POST("/customer/own-groups/:id/members/:handle/mute", w, s.ownMemberMute)
@@ -301,7 +317,12 @@ func (s *Server) ownGroupRules(c *gin.Context) {
 }
 
 func (s *Server) saveOwnGroupRules(c *gin.Context) {
-	var in app.OwnRules
+	// a number the page does not send stays as it is
+	in, err := s.App.OwnGroupRulesOf(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	if !bind(c, &in) {
 		return
 	}
@@ -356,4 +377,99 @@ func (s *Server) adminOwnAction(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.ActOnOwnGroup(c, adminActor(c), id, in))
+}
+
+// ---- 群友私聊 ----
+
+func (s *Server) dmStart(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		Handle string `json:"handle"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.StartDM(c, cu.ID, in.Handle)
+	reply(c, out, err)
+}
+
+// dmThread is the customer and the private chat of the path, theirs.
+func (s *Server) dmThread(c *gin.Context) (app.DealParty, int64, bool) {
+	cu, id, ok := s.myDealID(c)
+	if !ok {
+		return app.DealParty{}, 0, false
+	}
+	if _, err := s.App.MyMemberThread(c, cu, id); err != nil {
+		fail(c, err)
+		return app.DealParty{}, 0, false
+	}
+	return app.DealParty{CustomerID: cu}, id, true
+}
+
+func (s *Server) dmView(c *gin.Context) {
+	if cu, id, ok := s.myDealID(c); ok {
+		out, err := s.App.DMOf(c, cu, id, queryInt(c, "before"))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) dmSend(c *gin.Context) {
+	cu, id, ok := s.myDealID(c)
+	var in app.DealIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	out, err := s.App.SendDM(c, cu, id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) dmPhoto(c *gin.Context) {
+	cu, id, ok := s.myDealID(c)
+	var in app.DealPhotoIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SendDMPhoto(c, cu, id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) dmRead(c *gin.Context) {
+	p, id, ok := s.dmThread(c)
+	if !ok {
+		return
+	}
+	if to, ok := readUpTo(c); ok {
+		r, err := s.App.ReadDeal(c, p, id, to)
+		reply(c, r, err)
+	}
+}
+
+func (s *Server) dmBlock(c *gin.Context) {
+	cu, id, ok := s.myDealID(c)
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.BlockDM(c, cu, id, in.On))
+}
+
+func (s *Server) dmReport(c *gin.Context) {
+	p, _, ok := s.dmThread(c)
+	var in dealReport
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ReportHire(c, app.Reporter{CustomerID: p.CustomerID},
+		app.ReportIn{Kind: "deal", ID: in.MessageID, Reason: in.Reason, Note: in.Note}))
+}
+
+func (s *Server) dmTyping(c *gin.Context) {
+	if cu, id, ok := s.myDealID(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.CustomerTyping(c, cu, app.InboxDM, id))
+	}
 }

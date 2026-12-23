@@ -183,6 +183,9 @@ type PersonCard struct {
 	// reader chose not to see their messages there
 	Member     bool `json:"member,omitempty"`
 	HiddenHere bool `json:"hidden_here,omitempty"`
+	// DM: whether the reader may write to them in private, as a group mate
+	// (dm.go); nil when the two are not in a group together
+	DM *PersonDM `json:"dm,omitempty"`
 }
 
 // PersonCardOf is a customer's card as the reader may see it. groupID is
@@ -204,6 +207,11 @@ func (a *App) PersonCardOf(ctx context.Context, v PostViewer, handle string, gro
 		}
 		if !reader {
 			out.Member, out.HiddenHere = false, false
+		}
+	}
+	if v.CustomerID != 0 && !s.mine && !s.plain {
+		if out.DM, err = a.personDM(ctx, v.CustomerID, s.id); err != nil {
+			return nil, err
 		}
 	}
 	if s.hidden {

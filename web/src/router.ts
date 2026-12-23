@@ -124,6 +124,8 @@ export const router = createRouter({
         // a group's home and its own posts (docs/PROFILE_MOMENTS_DESIGN.md §7)
         { path: '/groups/:id(\\d+)/home', component: () => import('./views/groups/GroupHome.vue'), props: true },
         { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
+        // a private chat with a group mate (docs/USER_GROUP_DESIGN.md §21)
+        { path: '/me/chats/:id(\\d+)', component: () => import('./views/groups/MemberChatPage.vue'), props: true },
         { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
         // one applicant to a person's job (docs/OPEN_HIRING_DESIGN.md §9)
         { path: '/me/hiring/a/:id(\\d+)', component: () => import('./views/jobs/HiringApplicant.vue'), props: true },

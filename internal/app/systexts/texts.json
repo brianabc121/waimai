@@ -825,6 +825,20 @@
   "my": "အုပ်စုပိုင်ရှင်က အုပ်စုကို သင့်ထံ လွှဲပေးလိုသည်",
   "km": "ម្ចាស់ក្រុមចង់ផ្ទេរក្រុមឱ្យអ្នក"
  },
+ "sys.push.dm.wrote": {
+  "zh": "群友给你发了私聊消息",
+  "en": "A group mate sent you a private message",
+  "zh-Hant": "群友給你發了私聊訊息",
+  "th": "เพื่อนร่วมกลุ่มส่งข้อความส่วนตัวถึงคุณ",
+  "vi": "Một thành viên cùng nhóm đã nhắn riêng cho bạn",
+  "fr": "Un membre de votre groupe vous a écrit en privé",
+  "ar": "أرسل لك أحد أعضاء مجموعتك رسالة خاصة",
+  "es": "Un miembro de tu grupo te envió un mensaje privado",
+  "ru": "Участник вашей группы написал вам лично",
+  "ja": "グループのメンバーから個別メッセージが届きました",
+  "my": "အဖွဲ့ဝင်တစ်ဦးက သီးသန့်မက်ဆေ့ချ် ပို့ထားသည်",
+  "km": "សមាជិកក្រុមម្នាក់បានផ្ញើសារឯកជនមកអ្នក"
+ },
  "sys.push.own.joined": {
   "zh": "你的进群申请通过了",
   "en": "You were let into the group",
