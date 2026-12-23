@@ -131,7 +131,7 @@ async function showSettlement(id: number) {
             <th class="r">{{ t('bl.platform') }}</th><th v-if="hasDP" class="r" data-testid="bill-dp-col">{{ t('bl.dp') }}</th><th class="r">{{ t('bl.paid') }}</th><th class="r">{{ t('bl.takings') }}</th><th v-if="hasFee" class="r" data-testid="bill-fee-col">{{ t('fw.bl.col') }}</th><th>{{ t('bl.state') }}</th></tr></thead>
           <tbody>
             <template v-for="o in list.orders" :key="o.id">
-              <tr :class="{ off: o.state !== 'completed', has: o.discounts.length, opened: open === o.id }" data-testid="bill-row"
+              <tr :class="{ off: o.state !== 'completed', has: o.discounts.length, opened: open === o.id }" data-testid="bill-row" :data-order="o.id"
                 @click="o.discounts.length && (open = open === o.id ? null : o.id)">
                 <td><BrandTag v-if="!brandPick" :name="brandById(o.brand_id)?.name" :color="brandById(o.brand_id)?.color" /> <b class="ox-code">{{ o.public_no }}</b><div class="small muted">{{ dayOf(o.at ?? o.created_at, tz).slice(5) }} {{ clock(o.at ?? o.created_at, tz) }}</div></td>
                 <td>{{ t('bl.' + o.service_type) }}</td>

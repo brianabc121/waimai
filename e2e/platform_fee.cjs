@@ -112,9 +112,11 @@ try {
   // ---- the bill and the takings ----
   await owner.goto(BASE + '/merchant/bills')
   await owner.waitForSelector(tid('bill-table'))
-  // by the number's own cell: "Hippo-1" over its day "12-23" reads "Hippo-112-23" too
-  const row = owner.locator(tid('bill-row')).filter({ has: owner.locator('.ox-code', { hasText: new RegExp(`^${no}$`) }) })
+  // by the order itself: the month's bill has a "Hippo-1" for every day (the numbers begin again each day),
+  // and "Hippo-1" over its day "12-23" reads "Hippo-112-23" too
+  const row = owner.locator(`${tid('bill-row')}[data-order="${o.id}"]`)
   await row.waitFor()
+  expect((await row.locator('.ox-code').innerText()).trim(), no, 'the bill\'s row of the order')
   await owner.waitForSelector(tid('bill-fee-col'))
   expect(cents(await row.locator(tid('bill-fee')).innerText()), fee.fee, 'the bill\'s column')
   await owner.goto(BASE + '/merchant/reconcile')
