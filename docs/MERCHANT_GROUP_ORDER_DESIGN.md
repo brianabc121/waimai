@@ -1,6 +1,6 @@
 # 商家发起拼单、拼单链接和二维码 · 设计方案 v0.1
 
-> **状态（2026-12-23）：只有方案**，等 brian 定第 18 节的问题 · 方案 PR #PRNUM · 全部文档见[总目录](README.md)。
+> **状态（2026-12-23）：只有方案**，等 brian 定第 18 节的问题 · 方案 PR #637 · 全部文档见[总目录](README.md)。
 
 - v0.1（2026-12-23）：现状、业内做法、商家拼单规则 SJ1–SJ33、分享和顾客拼单规则 FX1–FX10、金额规则 SJ34–SJ41 和 HD8、手算样例 SJ-S1–SJ-S4、HD-S11、9 张效果图、15 个问题。只有文档，不改代码。
 
@@ -32,7 +32,7 @@ brian 2026-12-23 的原话：“再给我优化一下这个拼单功能，除了
 | [02-desk-run.png](mockups/merchant-group-order-screens/02-desk-run.png) | 商家后台：拼单列表和一个拼单的详情（实时名单、取餐号、备餐汇总、现在截单、推迟、取消） |
 | [03-share.png](mockups/merchant-group-order-screens/03-share.png) | 粉丝群里的拼单卡、打开链接或扫码看到的拼单页、可以打印的海报 |
 | [04-order.png](mockups/merchant-group-order-screens/04-order.png) | 顾客：店铺页拼单模式、结算页（地点锁住、每人配送费）、下单后拿到取餐号 |
-| [05-deliver.png](mockups/merchant-group-order-screens/05-deliver.png) | 截单和送到：顾客收到“到了，凭 07 来拿”、骑手出发前逐个点取餐号、到了按号交 |
+| [05-deliver.png](mockups/merchant-group-order-screens/05-deliver.png) | 截单和送到：顾客收到“到了，凭 15 来拿”、骑手出发前逐个点取餐号、到了按号交 |
 | [06-desk-kitchen.png](mockups/merchant-group-order-screens/06-desk-kitchen.png) | 商家后台：配送调度里的拼单批次卡、备餐汇总和袋子标签 |
 | [07-customer-share.png](mockups/merchant-group-order-screens/07-customer-share.png) | 顾客拼单走出群：店铺页发起（我先付 / 我请客）、邀请页（链接、二维码、发到群聊）、拿链接的人加入 |
 | [08-desk-codes.png](mockups/merchant-group-order-screens/08-desk-codes.png) | 商家后台：店铺拼单码（扫码发起）、常用地点、地点码、每周自动发 |
