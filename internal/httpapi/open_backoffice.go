@@ -23,7 +23,10 @@ import (
 // does (KEY_NOT_ALLOWED). Writes that move money need the key's 动钱
 // switch, and only those in keyMoneyOpen are a key's (§6.6, batch 4); what
 // they move counts against the key's daily cap in the functions themselves
-// (app.keyMoneyMove).
+// (app.keyMoneyMove). Every other write is a key's only when it is named in
+// keyWrites (open_backoffice_writes.go): a write nobody looked at is
+// refused, so the back office's new routes are closed to keys until they
+// are sorted (评估 96a6f25 第 2 批).
 
 // keyBackOffice are the parts of the API a key may call.
 var keyBackOffice = []string{"/api/v1/merchant/", "/api/v1/kitchen/"}
@@ -154,6 +157,54 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/fees/payments":              true,
 	"POST /api/v1/merchant/branches/:bid/fees/payments/:id/withdraw": true,
 	"POST /api/v1/merchant/branches/:bid/fees/proofs":                true,
+	// the owner's own, which the back office gives to no one else: what a
+	// key was refused as not the owner (OWNER_ONLY) it is told plainly
+	// (评估 96a6f25 第 2 批). Opening and restoring the store, its ways of
+	// selling and the opening guide; the platform's shops bound to it; the
+	// terms of stored value and the merchant's membership asked for; the
+	// staff's rules, leave, requests and shifts; what staff earn on sales
+	// and what balances may owe; a parcel store's warehouses
+	"POST /api/v1/merchant/branches/:bid/open":                                 true,
+	"POST /api/v1/merchant/branches/:bid/open-ordering":                        true,
+	"POST /api/v1/merchant/branches/:bid/restore":                              true,
+	"PUT /api/v1/merchant/branches/:bid/modes":                                 true,
+	"POST /api/v1/merchant/branches/:bid/onboarding/ack":                       true,
+	"POST /api/v1/merchant/branches/:bid/onboarding/skip":                      true,
+	"POST /api/v1/merchant/branches/:bid/onboarding/dismiss":                   true,
+	"POST /api/v1/merchant/branches/:bid/prep/try-link":                        true,
+	"POST /api/v1/merchant/branches/:bid/platform-bindings/code":               true,
+	"DELETE /api/v1/merchant/branches/:bid/platform-bindings/:brand/:platform": true,
+	"POST /api/v1/merchant/branches/:bid/marketing/terms":                      true,
+	"POST /api/v1/merchant/branches/:bid/membership/ask":                       true,
+	"POST /api/v1/merchant/branches/:bid/store-rules":                          true,
+	"PUT /api/v1/merchant/branches/:bid/store-rules/:id":                       true,
+	"PUT /api/v1/merchant/branches/:bid/discipline-settings":                   true,
+	"POST /api/v1/merchant/branches/:bid/leave-adjust":                         true,
+	"POST /api/v1/merchant/branches/:bid/leave-types":                          true,
+	"PUT /api/v1/merchant/branches/:bid/leave-types/:id":                       true,
+	"PUT /api/v1/merchant/branches/:bid/request-settings":                      true,
+	"PUT /api/v1/merchant/branches/:bid/work-shifts":                           true,
+	"PUT /api/v1/merchant/branches/:bid/commission/settings":                   true,
+	"PUT /api/v1/merchant/branches/:bid/credit-limits":                         true,
+	"POST /api/v1/merchant/branches/:bid/parcel/warehouses":                    true,
+	"PUT /api/v1/merchant/branches/:bid/parcel/warehouses/:id":                 true,
+	// a code that signs a device in (a table's tablet, a queue screen): the
+	// device stays signed in after the key is gone, so a person standing at
+	// it pairs it. Taking a device off stays a key's.
+	"POST /api/v1/merchant/tables/:id/devices":          true,
+	"POST /api/v1/merchant/branches/:bid/queue/screens": true,
+	// a person's word: the trainer who watched someone do the task, and
+	// what is said to the platform's reviewers (a report, an appeal)
+	"POST /api/v1/merchant/branches/:bid/training/signoffs/:id/:user":  true,
+	"POST /api/v1/merchant/branches/:bid/hire/applications/:id/report": true,
+	"POST /api/v1/merchant/branches/:bid/hire/actions/:id/appeal":      true,
+	"POST /api/v1/merchant/branches/:bid/post-comments/:id/report":     true,
+	"POST /api/v1/merchant/branches/:bid/post-actions/:id/appeal":      true,
+	// a person's own stickers (the ones they keep and used last), like the
+	// notes they write often
+	"POST /api/v1/merchant/branches/:bid/stickers/picked":    true,
+	"POST /api/v1/merchant/branches/:bid/stickers/:id/fav":   true,
+	"DELETE /api/v1/merchant/branches/:bid/stickers/:id/fav": true,
 }
 
 // keyNeverFields are writes a key may make, but never with these fields
@@ -314,6 +365,8 @@ const (
 	keyMoney         = "money"
 	// keyMoneyOff: a money write a key may make, with 动钱 on
 	keyMoneyOff = "money_off"
+	// keyUnlisted: a write nobody has sorted for keys yet (keyWrites)
+	keyUnlisted = "unlisted"
 )
 
 // keyRouteRule says whether a key may call the route, and if not why; hq
@@ -334,7 +387,7 @@ func keyRouteRule(method, route string, hq bool) string {
 				return keyNever
 			}
 		}
-		return ""
+		return keyWriteRule(method, mr)
 	}
 	in := false
 	for _, p := range keyBackOffice {
@@ -368,7 +421,16 @@ func keyRouteRule(method, route string, hq bool) string {
 			return keyMoney
 		}
 	}
-	return ""
+	return keyWriteRule(method, mr)
+}
+
+// keyWriteRule is the last word on a route that is neither never nor
+// money: a read is a key's, a write only when keyWrites names it.
+func keyWriteRule(method, mr string) string {
+	if method == http.MethodGet || method == http.MethodHead || keyWrites[mr] {
+		return ""
+	}
+	return keyUnlisted
 }
 
 // keyMayMove says whether a key may make this money write (§6.6): one of
@@ -438,6 +500,10 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 		if !s.keyMayMove(c, oc, route, nil) {
 			return
 		}
+	case keyUnlisted:
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key may not make this write of the back office yet: nobody has sorted it for keys; use /open/v1, or do it in the back office",
+			map[string]any{"route": c.Request.Method + " " + route, "why": keyUnlisted}))
+		return
 	}
 	if f := keyNeverFields[c.Request.Method+" "+route]; f != nil && keyBodySets(c, f) {
 		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key may not do this: it is a person's, the owner's, or customers' words",

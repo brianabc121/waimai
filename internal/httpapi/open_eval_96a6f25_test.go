@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/httpapi"
 )
 
 // What the evaluation of the merchants' open API at main 96a6f25
@@ -100,5 +102,213 @@ func TestEvalKeyHireMakesNoStaffAccount(t *testing.T) {
 		map[string]any{"add_staff": true, "staff": staff})
 	if out["user_id"] == nil || users() != before+1 {
 		t.Fatalf("hired by the owner: %v, staff %d (were %d)", out, users(), before)
+	}
+}
+
+// A write of the back office is a key's only when it was sorted as one
+// (keyWrites): the rest are refused, where every write that was not on a
+// list of refusals used to go through. The owner's own, a device paired at
+// a table or a queue screen, a person's word to the platform's reviewers
+// and a person's own stickers are never a key's. The back office itself
+// goes on as before.
+func TestEvalKeyWritesClosedUnlessSorted(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{
+		"perms": []string{app.PermMenuEdit, app.PermQueueManage, app.PermStaffView}, "pii": true})
+	as := []string{"Authorization", "Bearer " + token, "X-Requested-With", ""}
+	c := keyed(t, token)
+	refused := func(method, path string, body any, why string) {
+		t.Helper()
+		out := c.want(403, "KEY_NOT_ALLOWED", method, path, body, as...)
+		if d := out["error"].(map[string]any)["details"].(map[string]any); d["why"] != why {
+			t.Fatalf("%s %s: why %v, want %s", method, path, d["why"], why)
+		}
+	}
+	soldOut := func() (v bool) {
+		noErr(t, a.DB.QueryRow(ctx, `SELECT sold_out FROM menu_items WHERE id=$1`, f.itemID).Scan(&v))
+		return
+	}
+	item := fmt.Sprintf("/merchant/branches/%s/items/%d", b, f.itemID)
+
+	// a write that was sorted as a key's
+	c.want(200, "", "PATCH", item, map[string]any{"sold_out": true}, as...)
+	if !soldOut() {
+		t.Fatal("a sorted write did nothing")
+	}
+
+	// the same write when nobody has sorted it: refused, nothing done; a
+	// read beside it and the back office's own page go on
+	httpapi.KeyWriteOff(t, "PATCH /api/v1/merchant/branches/:bid/items/:id")
+	refused("PATCH", item, map[string]any{"sold_out": false}, "unlisted")
+	if !soldOut() {
+		t.Fatal("a refused write was made")
+	}
+	c.want(200, "", "GET", "/merchant/branches/"+b+"/menu", nil, as...)
+	owner.want(200, "", "PATCH", item, map[string]any{"sold_out": false})
+	if soldOut() {
+		t.Fatal("the back office's own write")
+	}
+
+	// never a key's: the owner's own, a device paired, a person's word and
+	// a person's own
+	var screens int
+	countScreens := func() (n int) {
+		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM queue_screens WHERE branch_id=$1`, f.branchID).Scan(&n))
+		return
+	}
+	screens = countScreens()
+	refused("POST", "/merchant/branches/"+b+"/open", map[string]any{}, "never")
+	refused("PUT", "/merchant/branches/"+b+"/modes", map[string]any{}, "never")
+	refused("POST", "/merchant/branches/"+b+"/platform-bindings/code", map[string]any{}, "never")
+	refused("POST", "/merchant/branches/"+b+"/queue/screens", map[string]any{"name": "门口", "mode": "restaurant"}, "never")
+	refused("POST", "/merchant/tables/1/devices", map[string]any{"name": "平板"}, "never")
+	refused("POST", "/merchant/branches/"+b+"/training/signoffs/1/1", map[string]any{"ok": true}, "never")
+	refused("POST", "/merchant/branches/"+b+"/post-comments/1/report", map[string]any{"reason": "spam"}, "never")
+	refused("POST", "/merchant/branches/"+b+"/stickers/picked", map[string]any{"id": 1}, "never")
+	if n := countScreens(); n != screens {
+		t.Fatalf("a key paired a screen: %d, were %d", n, screens)
+	}
+	// a person with the queue's page still pairs one
+	out := owner.want(200, "", "POST", "/merchant/branches/"+b+"/queue/screens", map[string]any{"name": "门口", "mode": "restaurant"})
+	if out["code"] == nil || countScreens() != screens+1 {
+		t.Fatalf("the owner's screen: %v", out)
+	}
+}
+
+// A key reads who works in the store without their phones and the names
+// they sign in with, at the back office's staff list as at /open/v1; a
+// person reads them as before.
+func TestEvalKeyReadsNoStaffContacts(t *testing.T) {
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := twoStepOwner(t, f)
+	name := uniq("cashier")
+	owner.want(200, "", "POST", "/merchant/branches/"+b+"/staff", map[string]any{"username": name, "password": "password1",
+		"display_name": "阿梅", "role": "cashier", "phone": "+639171234567"})
+	list := func(l map[string]any) (names, users, phones []string) {
+		for _, m := range l["staff"].([]any) {
+			m := m.(map[string]any)
+			names = append(names, fmt.Sprint(m["display_name"]))
+			users = append(users, fmt.Sprint(m["username"]))
+			phones = append(phones, fmt.Sprint(m["phone"]))
+		}
+		return
+	}
+	// with 顾客联系方式 and without: the staff's are not the customers'
+	for _, pii := range []bool{false, true} {
+		_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermStaffView}, "pii": pii})
+		l := keyed(t, token).want(200, "", "GET", "/merchant/branches/"+b+"/staff", nil,
+			"Authorization", "Bearer "+token, "X-Requested-With", "")
+		names, users, phones := list(l)
+		if !slices.Contains(names, "阿梅") {
+			t.Fatalf("pii %v: the staff a key reads: %v", pii, names)
+		}
+		for i := range users {
+			if users[i] != "" || phones[i] != "" {
+				t.Fatalf("pii %v: a key read a sign-in name or a phone: %v %v", pii, users, phones)
+			}
+		}
+	}
+	_, users, phones := list(owner.want(200, "", "GET", "/merchant/branches/"+b+"/staff", nil))
+	if !slices.Contains(users, name) || !slices.Contains(phones, "+639171234567") {
+		t.Fatalf("the owner's staff list: %v %v", users, phones)
+	}
+}
+
+// A manual order over the stable API paid from the customer's balance at
+// the store moves money: without 动钱 on the key it is refused and the
+// balance stays, as the back office's route has it (评估 96a6f25 第 2 批:
+// a key with 动钱 off and the right to take orders spent the ₱50.00 of a
+// customer who had said yes to paying from their balance).
+func TestEvalKeyManualOrderBalanceNeedsMoney(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	owner := twoStepOwner(t, f)
+	b := fmt.Sprint(f.branchID)
+	// a customer with ₱50.00 at the store (a refund to their balance), who
+	// said yes to orders the store takes for them being paid from it
+	cust := verifiedCustomer(t)
+	id, _ := f.order(t, cust)
+	staff := app.Actor{Type: "staff", ID: 1}
+	o, err := a.Accept(ctx, id, 0, staff)
+	noErr(t, err)
+	for _, it := range o.Items {
+		o, err = a.SetItemStatus(ctx, id, it.ID, "ready", app.Actor{Type: "system"})
+		noErr(t, err)
+	}
+	o, err = a.Pack(ctx, id, 1, o.ManifestVersion, staff)
+	noErr(t, err)
+	o, err = a.AssignRider(ctx, id, f.riderID, staff)
+	noErr(t, err)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, f.riderID)
+	noErr(t, err)
+	_, err = checkedHandoff(a, ctx, id, staff)
+	noErr(t, err)
+	o, err = a.RiderDeliver(ctx, o.Delivery.ID, f.riderID, o.Totals.Total)
+	noErr(t, err)
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/refunds", id), map[string]any{
+		"lines": []map[string]any{{"item_id": o.Items[0].ID, "qty": 1}}, "reason": "凉了",
+		"to_credit": true, "consent": "in_person", "amount": 5000}, "Idempotency-Key", uniq("idem"))
+	cust.want(200, "", "PUT", "/customer/store-credits/"+b+"/auto", map[string]any{"on": true, "cap": 100000})
+	balance := func() float64 {
+		t.Helper()
+		items := cust.want(200, "", "GET", "/customer/store-credits", nil)["items"].([]any)
+		if len(items) == 0 {
+			return 0
+		}
+		return items[0].(map[string]any)["balance"].(float64)
+	}
+	if got := balance(); got != 5000 {
+		t.Fatalf("the customer starts with %v, not 5000", got)
+	}
+	var phone string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT customer_phone FROM orders WHERE id=$1`, id).Scan(&phone))
+	orders := func() (n int) {
+		t.Helper()
+		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM orders WHERE branch_id=$1`, f.branchID).Scan(&n))
+		return n
+	}
+	before := orders()
+
+	var cur string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, f.branchID).Scan(&cur))
+	perms := []string{app.PermOrderView, app.PermOrderManual}
+	_, plainKey := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms, "pii": true})
+	_, moneyKey := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms, "pii": true, "money": true,
+		"money_caps": map[string]any{cur: 1000000}})
+	plain, money := newOpenCall(t, plainKey), newOpenCall(t, moneyKey)
+	order := func(credit any) map[string]any {
+		return map[string]any{"member": map[string]any{"phone": phone, "source": "wechat"}, "service_type": "pickup",
+			"items": []map[string]any{{"item_id": fmt.Sprint(f.itemID), "qty": 1}}, "credit": credit}
+	}
+	place := "/stores/" + b + "/manual-orders"
+
+	// 动钱 off: refused before anything is placed, the balance as it was
+	_, out, _ := plain.write(403, "KEY_NOT_ALLOWED", "POST", place, order(map[string]any{"auto": true}), "Idempotency-Key", uniq("k"))
+	if why := out["error"].(map[string]any)["details"].(map[string]any)["why"]; why != "money_off" {
+		t.Fatalf("why %v, want money_off", why)
+	}
+	if got := balance(); got != 5000 || orders() != before {
+		t.Fatalf("a key with 动钱 off spent the customer's balance: %v left of 5000, %d orders more", got, orders()-before)
+	}
+	// the same order paid at the counter is no money of the key's
+	_, out, _ = plain.write(201, "", "POST", place, order(nil), "Idempotency-Key", uniq("k"))
+	if got := balance(); got != 5000 {
+		t.Fatalf("an order paid at the counter took the balance: %v left of 5000", got)
+	}
+	moneyOK(t, "paid at the counter", openOrderID(t, out["data"].(map[string]any)["id"]))
+
+	// 动钱 on: the balance pays what it holds, ₱50.00 of the ₱69.00
+	_, out, _ = money.write(201, "", "POST", place, order(map[string]any{"auto": true}), "Idempotency-Key", uniq("k"))
+	paid := out["data"].(map[string]any)["amounts"].(map[string]any)
+	if got := balance(); got != 0 || paid["total"].(float64) != 6900 || paid["balance_paid"].(float64) != 5000 || paid["due"].(float64) != 1900 {
+		t.Fatalf("with 动钱 on: %v left of 5000, the order %v", got, paid)
+	}
+	moneyOK(t, "paid from the balance", openOrderID(t, out["data"].(map[string]any)["id"]))
+	if bad, err := a.CheckWallet(ctx); err != nil || len(bad) > 0 {
+		t.Fatalf("the wallet after: %v %v", bad, err)
 	}
 }

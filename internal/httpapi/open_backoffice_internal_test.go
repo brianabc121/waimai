@@ -10,9 +10,10 @@ import (
 )
 
 // The back office with a key (docs/OPEN_API_DESIGN.md §6.1, §6.3, §6.6):
-// every write whose name sounds like money is either refused to keys or
-// named here as looked at, so that a new route that moves money cannot slip
-// through unseen.
+// every write of the back office is sorted, as never a key's, as money, or
+// as a key's (keyWrites), so that a new route is closed to keys until
+// someone looked at it (评估 96a6f25 第 2 批). And every write a key may make
+// whose name sounds like money is named here with what it does.
 
 // moneyish are words in a route that may mean money moves.
 var moneyish = regexp.MustCompile(`refund|topup|stored|/pay|payment|credit|cash|payroll|money|adjust|void|aftersale|close|settle|commission|tip|deduction|fee|charge|wallet|quote|sell|packs|overpaid|claim|correct|undo|bill|checkout|discount|price|cancel|reject|no-show`)
@@ -47,7 +48,6 @@ var keyLookedAt = map[string]string{
 	"POST /api/v1/merchant/branches/:bid/group-schedules/:id/cancel":       "a group post not sent",
 	"POST /api/v1/merchant/branches/:bid/hire/applications/:id/reject":     "a job application",
 	"POST /api/v1/merchant/branches/:bid/assistant/kb-runs/:id/undo":       "the assistant's notes",
-	"POST /api/v1/merchant/branches/:bid/leave-adjust":                     "days of leave",
 	"POST /api/v1/merchant/orders/:id/cancel":                              "a stable write too (§6.2): what the balance paid goes back",
 	"POST /api/v1/merchant/orders/:id/reject":                              "a stable write too (§6.2): what the balance paid goes back",
 	"POST /api/v1/merchant/orders/:id/batches/:seq/reject":                 "a customer's add-on refused before it was taken",
@@ -57,8 +57,6 @@ var keyLookedAt = map[string]string{
 	"POST /api/v1/kitchen/voids/:id/ack":                                   "the kitchen saw a dish taken off",
 	"POST /api/v1/merchant/orders/:id/undo-handoff":                        "a delivery taken back to the counter before the rider left, no money (DISPATCH_DESIGN §18)",
 	"PUT /api/v1/merchant/branches/:bid/pay-settings":                      "which ways of paying the store takes",
-	"PUT /api/v1/merchant/branches/:bid/commission/settings":               "the owner's only: a key never is",
-	"PUT /api/v1/merchant/branches/:bid/credit-limits":                     "the owner's only: a key never is",
 	"PUT /api/v1/merchant/branches/:bid/items/:id/local-price":             "a price changed, like the menu page (§6.2 改价)",
 	// the head office (§5.2)
 	"POST /api/v1/hq/:mid/stored-campaigns":            "a top-up plan set up for the chain, no money taken",
@@ -94,6 +92,34 @@ func TestKeyRouteRules(t *testing.T) {
 	if len(unseen) > 0 {
 		t.Fatalf("writes a key may call whose names sound like money: add them to keyMoneyRoutes, or to keyLookedAt with what they do\n  %s",
 			strings.Join(unseen, "\n  "))
+	}
+	// every write of the back office is sorted: a new one fails here until
+	// it is named as never, as money, or as a key's
+	var unsorted []string
+	for _, r := range s.Router().Routes() {
+		if r.Method == "GET" || r.Method == "HEAD" {
+			continue
+		}
+		if keyRouteRule(r.Method, r.Path, true) == keyUnlisted {
+			unsorted = append(unsorted, r.Method+" "+r.Path)
+		}
+	}
+	if len(unsorted) > 0 {
+		t.Fatalf(`writes of the back office nobody sorted for keys. Read what each does, then name it in open_backoffice.go as never a key's (keyNeverRoutes, keyHQNeverRoutes: a person's, the owner's, customers' words, the platform's AI) or as money (keyMoneyRoutes, keyHQMoneyRoutes), or in open_backoffice_writes.go as a key's (keyWrites); docs/OPEN_API_DESIGN.md §6.3, §6.6
+  %s`, strings.Join(unsorted, "\n  "))
+	}
+	// what keyWrites names is a write there is, and one a key may make: a
+	// name that never or money already answers is a mistake
+	for mr := range keyWrites {
+		method, route, _ := strings.Cut(mr, " ")
+		switch {
+		case !routes[mr]:
+			t.Errorf("keyWrites: no such route: %s", mr)
+		case method == "GET" || method == "HEAD":
+			t.Errorf("keyWrites names a read: %s", mr)
+		case keyRouteRule(method, route, true) != "":
+			t.Errorf("keyWrites names %s, which is %s", mr, keyRouteRule(method, route, true))
+		}
 	}
 	// every route named is one there is
 	named := []string{}
@@ -147,6 +173,24 @@ func TestKeyRouteRules(t *testing.T) {
 		{"POST", "/api/v1/merchant/branches/:bid/image-imports", keyNever},
 		{"POST", "/api/v1/merchant/branches/:bid/hire/write", keyNever},
 		{"GET", "/api/v1/merchant/branches/:bid/role-perms", keyNever},
+		// 评估 96a6f25 第 2 批: the owner's own, a device paired, a person's word
+		{"POST", "/api/v1/merchant/branches/:bid/open", keyNever},
+		{"PUT", "/api/v1/merchant/branches/:bid/modes", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/platform-bindings/code", keyNever},
+		{"PUT", "/api/v1/merchant/branches/:bid/commission/settings", keyNever},
+		{"PUT", "/api/v1/merchant/branches/:bid/credit-limits", keyNever},
+		{"POST", "/api/v1/merchant/tables/:id/devices", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/table-devices/:id/revoke", ""},
+		{"POST", "/api/v1/merchant/branches/:bid/queue/screens", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/queue/screens/:id/revoke", ""},
+		{"POST", "/api/v1/merchant/branches/:bid/training/signoffs/:id/:user", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/post-comments/:id/report", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/stickers/picked", keyNever},
+		// a write nobody sorted is not a key's; a read is
+		{"POST", "/api/v1/merchant/branches/:bid/not-sorted-yet", keyUnlisted},
+		{"DELETE", "/api/v1/merchant/orders/:id/not-sorted-yet", keyUnlisted},
+		{"PUT", "/api/v1/kitchen/not-sorted-yet", keyUnlisted},
+		{"GET", "/api/v1/merchant/branches/:bid/not-sorted-yet", ""},
 		{"GET", "/api/v1/me", keyNotBackOffice},
 		{"POST", "/api/v1/auth/logout", keyNotBackOffice},
 		{"GET", "/api/v1/hq/:mid/items", keyNotBackOffice},
@@ -174,6 +218,8 @@ func TestKeyRouteRules(t *testing.T) {
 		{"POST", "/api/v1/hq/:mid/stored/terms", keyNever},
 		{"POST", "/api/v1/hq/:mid/wallet", keyMoney},
 		{"POST", "/api/v1/hq/:mid/interstore/settled", keyMoney},
+		{"POST", "/api/v1/hq/:mid/not-sorted-yet", keyUnlisted},
+		{"GET", "/api/v1/hq/:mid/not-sorted-yet", ""},
 		{"GET", "/api/v1/me", keyNotBackOffice},
 	} {
 		if got := keyRouteRule(c.method, c.route, true); got != c.want {

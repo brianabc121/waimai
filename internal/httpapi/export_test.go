@@ -37,3 +37,12 @@ var (
 	FeeGatedRoute = feeGatedRoute
 	FeeOpenRoute  = feeOpenRoute
 )
+
+// KeyWriteOff takes a write of the back office out of the ones a key may
+// make until the test ends: what a route nobody sorted for keys is
+// (keyWrites; 评估 96a6f25 第 2 批).
+func KeyWriteOff(t interface{ Cleanup(func()) }, mr string) {
+	was := keyWrites[mr]
+	delete(keyWrites, mr)
+	t.Cleanup(func() { keyWrites[mr] = was })
+}

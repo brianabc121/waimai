@@ -14,6 +14,7 @@
 > - 平台服务费第三批：欠费停用（2026-12-23，PR #640，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.3 节）：商户欠平台服务费到上限被停用期间，密钥的写接口回 `402 FEE_LOCKED`（`details` 带欠的、上限、货币），读接口照常；和商家后台一样，停用前的订单和已开的桌还能做完、能给顾客退款。Webhook 多两个事件 `merchant.fee_locked`、`merchant.fee_unlocked`，任何密钥都能订，商户的每家门店各发一条。密钥最多晚 10 秒跟上
 > - 开放 API 评估（2026-12-23，main 96a6f25）第 1 批（PR #641）：密钥调招聘的“录用”接口（`POST …/hire/applications/{id}/hire`）不能带 `add_staff` 顺带建员工账号，回 403 `KEY_NOT_ALLOWED`（`why: "never"`）；只标记“已录用”照旧可以。见第 14.1 节“评估 96a6f25 第 1 批”
 > - 平台服务费第四批：收尾（2026-12-23，PR #642，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.4 节）：订单读出来多 `platform_service_fee`（这张订单的平台服务费：`source`、`rate_bp`、`cap`、`state`、`currency`、`base`、`fee`、`charged`、`returned`、`charged_at`；`state` 是 `estimate` 还没完成按现在的金额估的、`charged` 已记账、`none` 取消了或没收；费率是 0 的订单是 `null`）。字段不叫方案里写的 `platform_fee`，因为开放接口里 `platform` 已经指外卖平台（`platform-fees` 是外卖平台的其他费用）。总部的平台服务费页密钥能读（要 `hq.finance`），付款、传截图、撤回永远不行
+> - 开放 API 评估 96a6f25 第 2 批（PR #643）：后台同款接口的**写接口改成默认不放行**，只开放逐个看过、登记了的（`keyWrites`，461 条），没登记的回 403 `KEY_NOT_ALLOWED`（`why: "unlisted"`），以后后台新加的写接口不归类测试就挂；店主专属的设置、设备配对码、向平台举报和申诉、带教确认、个人表情收藏 34 条明确不开放；后台同款的员工列表对密钥不给登录名和手机号；稳定接口代客下单带 `credit`（用顾客的店铺余额付款）要密钥开“动钱”，和后台同款一样（余额验算见 [BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 KF-B4）。见第 14.1 节“评估 96a6f25 第 2 批”
 
 - v0.1（2026-12-15）：调研、现状、方案、12 张效果图、24 个问题（第 15 节）。**只有文档，不改代码**，等 brian 确认。
 - brian 2026-12-15 选“全部按推荐落实”（Q1–Q24 全 A），六批按顺序写。第一批拆三个 PR：上（底座和门店/商品/订单的读）、中（其余的读）、下（两边后台的页面）。落实时定下的细节记在第 14.1 节。
@@ -295,7 +296,7 @@ Stripe：所有写请求可带 `Idempotency-Key`（最长 255 字），**保留 
 | | 稳定接口 `/open/v1` | 后台同款接口 `/api/v1/merchant/…` 等 |
 |---|---|---|
 | 是什么 | 按业内规矩新设计的一层“外壳”，里面调同一套业务函数 | 后台页面自己用的接口，密钥也能调 |
-| 覆盖 | 最常对接的 12 类（6.2），分批补 | **后台能做的几乎全部**（6.3 的例外除外） |
+| 覆盖 | 最常对接的 12 类（6.2），分批补 | **后台能做的几乎全部**（6.3 的例外除外）。读的接口照权限都能调；写的接口要逐个看过、登记了才开放，后台新加的写接口登记之前密钥调不了（14.1“评估 96a6f25 第 2 批”） |
 | 承诺 | 字段只加不改，改要出 v2、旧版留 12 个月；文档、示例、错误码都写全 | **不承诺**：跟着后台改，改之前在开发者页公告（能从监控看到谁在用哪条，影响到的商家单独通知） |
 | 适合 | 给别人写的程序、要长期跑的对接、外包公司 | 商家自己的程序、临时脚本、稳定接口还没覆盖的功能 |
 
@@ -330,9 +331,12 @@ Stripe：所有写请求可带 `Idempotency-Key`（最长 255 字），**保留 
 |---|---|
 | 登录、退出、改密码、两步验证、切换身份、授权码 | 这些代表一个真人；密钥本身就是凭证 |
 | 开放接口自己的管理（建密钥、改密钥权限、绑定码） | 防止一把密钥给自己加权限、再造一把 |
-| 店主专属（角色权限、店主转让、关店删店、付平台服务费：提交付款、传转账截图、撤回） | 密钥永远不是店主；平台服务费的页面照样能读 |
+| 店主专属（角色权限、店主转让、关店删店、付平台服务费：提交付款、传转账截图、撤回；开始营业和恢复门店、经营方式、开店引导、外卖平台绑店和解绑、储值条款和商家会员申请、店规和奖惩设置、假期种类和假期调整、申请设置、班次、提成设置、余额欠款上限、集运仓库） | 密钥永远不是店主；平台服务费的页面照样能读 |
 | 员工账号的建、删、改密码 | 能接管员工账号；考勤、排班照样能读 |
 | 个人动作：上下班打卡、骑手接单送达 | 代表一个真人在现场 |
+| 给设备配对：桌台平板、叫号屏的配对码 | 配上的设备在密钥作废后还登录着，要人站在设备旁边配；把设备踢下线照样能调 |
+| 一个人说的话：带教人的实操确认，向平台举报（求职者、评论）和申诉（动态、招聘被处理） | 代表一个真人看过、对平台审核的人说话 |
+| 个人收藏和最近用的表情 | 是一个人自己的，和常用备注一样 |
 | 平台后台 `/admin` 的一切 | 平台的事 |
 | 实时推送（`…/events` 的 SSE 长连接） | 改用 Webhook；长连接占服务器 |
 | 花平台钱的 AI：图片识别导入、自动翻译、消息助手调试 | 一个循环能刷掉很多 token；以后按商家会员给额度再开 |
@@ -949,7 +953,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 会员 | `POST /stores/{store}/members`（新号，手机号必填，来源不填当 `other`）、`PATCH /stores/{store}/members/{no}`（只改发了的字段；`lat`、`lng` 一起发，记成店员点的位置）；品牌用 `?brand_id=`；要 `member.edit` 或 `order.manual`。没开“顾客联系方式”的密钥也能写，但回来的手机号打码；开了的照读详情一样记查看记录。 |
 | 活动和券 | `POST/PUT /stores/{store}/promotions[/{promotion}]`、`POST …/promotions/{promotion}/status`（`active`、`paused`、`ended`）；`POST/PUT /stores/{store}/coupon-batches[/{batch}]`（和页面一样建好就开始领）、`POST …/coupon-batches/{batch}/status`。要 `promo`；品牌、总部活动的限制和后台一样。 |
 | 堂食 | 读：`GET /stores/{store}/tables`（桌台和谁坐着，**不给桌台二维码**，拿到二维码就能在那桌点单）、`GET /table-sessions/{session}`（一桌的账单，里面的订单和订单详情一样）。写：`POST /stores/{store}/tables/{table}/open`（开台，`guests`、`tags`）、`POST /table-sessions/{session}/rounds`（加一轮，和店员在点单页下的一样，`expected_total` 对不上回 409 `QUOTE_CHANGED`）、`PATCH /table-sessions/{session}`（人数、备注）、`POST …/move`（换到本店另一张空桌）、`POST …/release`（退桌，点过单的不能退，回 409 `TABLE_HAS_ORDER`）。都要 `table.use`。结账动钱，第四批。 |
-| 代客下单 | `POST /stores/{store}/manual-orders/quote`（只算价不下单）、`POST /stores/{store}/manual-orders`（下单），正文就是后台“外卖下单/点单”页那份（会员、自取或外卖、配送区、商品、预约时间、改配送费、备注、`accept` 下单即接单、`pay` 顾客已在线付款）；要 `order.manual`。带结账优惠（`adjust`）回 403 `KEY_NOT_ALLOWED`（`why: "money"`），第四批开。订单记“接口：名字”下的单。 |
+| 代客下单 | `POST /stores/{store}/manual-orders/quote`（只算价不下单）、`POST /stores/{store}/manual-orders`（下单），正文就是后台“外卖下单/点单”页那份（会员、自取或外卖、配送区、商品、预约时间、改配送费、备注、`accept` 下单即接单、`pay` 顾客已在线付款）；要 `order.manual`。带结账优惠（`adjust`）回 403 `KEY_NOT_ALLOWED`（`why: "money"`），第四批开。订单记“接口：名字”下的单。后来改过：带 `credit`（用顾客的店铺余额付款）也要密钥开“动钱”（评估 96a6f25 第 2 批）。 |
 | 加单 | `POST /orders/{order}/add-on/quote`（试算：这次加的、加之前和加之后的金额、顾客多付多少）、`POST /orders/{order}/add-on`（加单，配送费不另收，满减只升不降，和后台一样）要 `order.manual`；顾客自己加的，`POST /orders/{order}/add-ons/{seq}/accept`、`/reject` 要 `order.handle`。 |
 | 库存单据 | `POST /stores/{store}/stock/receipts`（收货入库）、`POST …/stock/wastes`（报损，超过门店的线等经理批）、`POST …/stock/wastes/{waste}/approve`、`/reject`、`POST …/stock/counts`（按盘点表开始盘点）、`PUT …/stock/counts/{count}/lines/{stock_item}`（填数，千分之一基本单位，`null` 清掉）、`POST …/counts/{count}/submit`、`/post`（过账）、`POST …/stock/transfers`（调拨到本商户另一家店）、`POST …/stock/transfers/{transfer}/receive`（收调拨）。权限和库存页一样：日常 `inventory.daily` 或 `inventory.manage`，批报损、过账、发调拨要 `inventory.manage`；看不看得到金额、盲盘看不看得到账面也照库存页（按密钥勾没勾 `inventory.cost`、`inventory.manage`）。正文就是库存页那份，回的也是库存页拿到的单据，只是编号都变成字符串（`id`、`…_id`、`…_ids`、`photos`、`corrects`），时间是 UTC。收货当场付钱（`pay`）和员工采购报销（`staff_request_id`）动钱，回 403 `KEY_NOT_ALLOWED`。收货记“欠供应商”和收货页一样（同一个函数，不加凭证）。 |
 | 函数自带的幂等键 | 加一轮、代客下单、加单这三个函数自己也认幂等键（防店员连点），门把调用方的 `Idempotency-Key` 换成“`open:密钥号:`+ 键的哈希前 32 位”再交给它们，不同密钥同一个键不会撞，也不会超过 100 字。 |
@@ -1230,6 +1234,20 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 第 6.3 节写了员工账号的建、删、改密码不对密钥开放，建员工的接口也拦了，但招聘“录用”接口带 `add_staff` 时照样建出一个员工账号：有招聘管理、员工管理两项权限的密钥能给自己建一个收银员账号，这个账号不受密钥的地址白名单、限流、动钱开关管，密钥作废后还在 | 门口多一张“这些字段密钥不能带”的清单（`keyNeverFields`）：录用接口带了 `add_staff`（不是 `null`、不是 `false`，字段名不分大小写）回 403 `KEY_NOT_ALLOWED`、`why: "never"`、`fields: ["add_staff"]`；`app.Hire` 自己也拦密钥（`ErrKeyNoStaff`），以后别的接口调到它也建不了。密钥只标记“已录用”（不带或 `add_staff: false`）照旧可以，店里的人在招聘页录用并建账号不变 |
 
 测试：httpapi `open_eval_96a6f25_test.go` 的 `TestEvalKeyHireMakesNoStaffAccount`（三种大小写写法、`false` 和 `true` 一起带、函数直接拦、不带账号照常录用、店主照常建账号），修之前在 96a6f25 上跑挂在第一步（回 200 和新账号编号）。
+
+**评估 96a6f25 第 2 批（2026-12-23，PR #643）**：后台同款接口的写接口从“没拦的都放行”改成“登记了才放行”；稳定接口的代客下单用顾客余额付款补上“动钱”开关。不改记账、不改金额算法（动钱的清单 `keyMoneyRoutes`、`keyMoneyFields`、`keyMoneyOpen` 一条没改；余额验算见 [BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 KF-B4）。
+
+| 问题 | 怎么改的 |
+|---|---|
+| 后台同款接口的写是默认放行的：密钥能调的 495 条写接口（门店和后厨 441、总部 54）里，逐个看过的只有名字像动钱的那几十条，别的靠“不开放”“动钱”两张清单漏不漏；后台每加一条写接口，密钥当天就能调 | 新清单 `keyWrites`（`internal/httpapi/open_backoffice_writes.go`）：把这 495 条逐个看了一遍（看它要什么权限、做什么），461 条登记成“密钥能调”，34 条归到“不开放”（下一行）。`keyRouteRule` 最后一步：不是读、又不在 `keyWrites` 里的写，回 403 `KEY_NOT_ALLOWED`（`why: "unlisted"`）。读的接口照旧（除了“不开放”的都能调）。登记了的写接口照样受密钥的权限、门店、“顾客联系方式”、动钱字段（`keyMoneyFields`）、不能带的字段（`keyNeverFields`）管 |
+| 以后新加的写接口没人看就开放了 | 测试 `TestKeyRouteRules` 多一道：`/api/v1/merchant`、`/api/v1/kitchen`、`/api/v1/hq` 下每一条写接口必须归到“不开放”“动钱”“密钥能调”三样里的一样，没归类就挂，挂的时候写明去哪登记；`keyWrites` 里写了不存在的接口、读接口、或者已经被“不开放”“动钱”管着的接口也挂。原来“名字像动钱的要写明看过”那道照旧留着 |
+| 这次归到“不开放”（`why: "never"`）的 34 条 | **店主专属 24 条**（本来就按“不是店主”回 `OWNER_ONLY`，现在明说）：开始营业、开放下单、恢复门店、经营方式、开店引导 3 条、试单链接、外卖平台绑定码和解绑、储值条款、商家会员申请、店规 2 条、奖惩设置、假期调整、假期种类 2 条、申请设置、班次、提成设置、余额欠款上限、集运仓库 2 条。**设备配对 2 条**：桌台平板配对码 `POST /merchant/tables/{id}/devices`、叫号屏 `POST …/queue/screens`（配上的设备在密钥作废后还登录着；踢设备下线照样能调）。**一个人说的话 5 条**：带教人的实操确认、举报求职者、举报评论、动态和招聘被处理后的申诉。**个人的 3 条**：收藏表情、取消收藏、最近用的表情 |
+| 稳定接口的代客下单 `POST /open/v1/stores/{store}/manual-orders` 带 `credit`（用顾客的店铺余额付款）时不查密钥的“动钱”开关：没开“动钱”、只有代客下单权限的密钥，能把打开了“店员代我下单时自动用余额”的顾客的余额花掉（修之前的测试：顾客 50.00 的余额被一张 69.00 的单扣光）。后台同款那条路（`keyMoneyFields` 的 `credit`）一直是拦的；`credit` 是开放接口做完以后“付款时优先用余额”才加的字段，稳定接口这边漏了 | `openManualOrder`：`credit` 不是空就要密钥开着“动钱”，否则 403 `KEY_NOT_ALLOWED`（`why: "money_off"`），不下单、余额不动。`credit_later`（先下单、等顾客自己确认了再扣）不算动钱，报价（`/manual-orders/quote`）不受影响。余额付款不算进密钥每天的上限，和后台同款那条路一样（上限管的是退款、退货、结账优惠、储值）。不改记账：凭证还是 `spend` / `stored_spend`。测试 `TestEvalKeyManualOrderBalanceNeedsMoney`（修之前挂），手算样例 KF-B4 |
+| 后台同款的员工列表 `GET …/staff` 不用开“顾客联系方式”就把员工的登录名和手机号给密钥（稳定接口 `/open/v1/stores/{store}/staff` 是不给的） | `listStaff` 对密钥把 `username`、`phone` 置空，开没开“顾客联系方式”都一样（那个开关管的是顾客的）；人登录后台看到的不变 |
+
+开发者页“后台同款接口”一段写明了写接口要登记才开放，改动记录加了 2026-12-23 这一条（连第 1 批一起）。
+
+测试：httpapi `open_eval_96a6f25_test.go` 的 `TestEvalKeyWritesClosedUnlessSorted`（登记了的写照常；同一条写从清单里拿掉后回 `unlisted`、没改动数据、旁边的读和店主自己的页面照常；店主专属、配对、举报、表情回 `never`，叫号屏没被配上，店主照常能配）和 `TestEvalKeyReadsNoStaffContacts`（开没开“顾客联系方式”都读不到登录名和手机号，名字照给；店主照常看到），把新规则关掉后两个都挂（写接口回 200、读到 5 个登录名和 1 个手机号）；`TestKeyRouteRules` 从清单里删一行就挂并指出是哪条。
 
 
 ## 15. 要 brian 定的问题
