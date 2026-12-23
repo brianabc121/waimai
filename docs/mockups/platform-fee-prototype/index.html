@@ -1,0 +1,819 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>平台服务费和欠费停用 · 效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e;--goldbg:#fbeec8}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#f7f1e7;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.ttl{font-size:21px;-webkit-text-stroke:.5px var(--ink);margin:0 0 4px}
+.sub{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.6}
+.pair{display:flex;gap:26px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.num{font-variant-numeric:tabular-nums}
+.cap{background:#fff;border-radius:10px;padding:9px 13px;margin-top:14px;font-size:13px;line-height:1.65;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.o{border:1.5px solid var(--brand);color:var(--brand);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.btn.big{padding:11px 14px;font-size:15px;border-radius:10px;width:100%}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}
+.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.tag.gold{background:var(--goldbg);color:#7a5a12}
+.tag.red{background:var(--badbg);color:var(--bad)}
+.new{display:inline-block;background:var(--brand);color:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;margin-left:4px;vertical-align:2px}
+.red{color:var(--brand)}.green{color:var(--ok)}
+/* customer phones, warm look */
+.phone{width:340px;height:720px;background:#f6efe2;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column;flex:none}
+.ph-top{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#fff;background:var(--brand)}
+.c-top{background:var(--brand);color:#fff;padding:6px 14px 12px;display:flex;align-items:center;gap:10px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.c-top h3{margin:0;font-size:16px;-webkit-text-stroke:.4px #fff;flex:1;text-align:center}
+.c-b{flex:1;padding:10px 12px 12px;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+.c-card{background:#fffaf2;border-radius:14px;padding:11px 12px;border:1px solid #eadfce;box-shadow:0 4px 14px #3b1f1410}
+.c-card h4{margin:0 0 7px;font-size:15px;-webkit-text-stroke:.4px var(--ink)}
+.c-row{display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:13px}
+.c-row.sum{font-size:15px;border-top:1px solid #eadfce;margin-top:4px;padding-top:7px}
+.c-row.hl{background:#f8e4b3;border-radius:8px;padding:5px 8px;color:#7a3416}
+.payrow{display:flex;align-items:center;gap:10px;padding:2px 2px 0}
+.payrow .ic{width:32px;height:32px;border-radius:10px;background:#f4ebde;display:grid;place-items:center;font-size:16px;flex:none}
+.payrow small{display:block;color:var(--muted);font-size:11.5px}
+.radio{width:16px;height:16px;border-radius:50%;border:1.5px solid #c9b8a2;flex:none;background:#fff}
+.radio.on{border:5px solid var(--brand)}
+.chips{display:flex;flex-wrap:nowrap;gap:5px;margin-top:6px}
+.chip{border:1px solid var(--line);border-radius:16px;padding:4px 9px;font-size:12px;background:#fff;white-space:nowrap}
+.chip.on{border-color:var(--brand);background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.chg{margin-top:9px;border:1.5px solid var(--gold);background:#fff8e6;border-radius:12px;padding:9px 10px;display:flex;flex-direction:column;gap:6px}
+.chg .hd{display:flex;align-items:center;gap:6px;font-size:13.5px}
+.opt{display:flex;align-items:flex-start;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 9px}
+.opt.on{border:1.5px solid var(--brand);background:#fff4f0}
+.opt .t{flex:1;line-height:1.4}
+.opt .t small{display:block;color:var(--muted);font-size:11px}
+.opt.off{opacity:.5}
+.opt .radio{margin-top:2px}
+.bar{background:#fff;border-top:1px solid #eadfce;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.bar .tot{font-size:20px;color:var(--brand);-webkit-text-stroke:.6px var(--brand)}
+.note{border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.55}
+.note.gray{background:#efe7da;color:#5e4b3c}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+.note.ok{background:#e9f6ec;color:#185a37;border:1px solid #bfe1c9}
+.bal{border:1.5px solid var(--gold);background:#fff6df;border-radius:12px;padding:10px 11px;display:flex;align-items:center;gap:10px}
+.bal .ic{width:34px;height:34px;border-radius:10px;background:var(--gold);color:#fff;display:grid;place-items:center;font-size:17px;flex:none}
+.bal .t{flex:1;min-width:0}
+.bal .t small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
+.bal2{border:1.5px solid var(--gold);background:#fff6df;border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:5px}
+.bal2 .r1,.bal2 .r2{display:flex;align-items:center;gap:7px}
+.bal2 .r2{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.bal2 .ic{width:26px;height:26px;border-radius:8px;background:var(--gold);color:#fff;display:grid;place-items:center;font-size:14px;flex:none}
+.sw{width:38px;height:22px;border-radius:12px;background:var(--brand);position:relative;flex:none}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.sw.off{background:#d8cbb8}.sw.off::after{left:3px;right:auto}
+.msg{background:#fff;border-radius:12px;border:1px solid #eadfce;padding:10px 11px;display:flex;flex-direction:column;gap:7px;line-height:1.55}
+.led{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #f0e6d6;font-size:12.5px}
+.led:last-child{border-bottom:0}
+.led .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:13px;flex:none}
+.stat{background:#fff;border-radius:12px;border:1px solid #eadfce;padding:10px 12px}
+.big{font-size:22px;-webkit-text-stroke:.6px currentColor}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px 18px;box-shadow:0 -10px 30px #0003}
+.mask{position:absolute;inset:0;background:#0006}
+/* rider app (staff workbench, plain look) */
+.rphone{width:340px;height:720px;background:#f3f3f3;border-radius:34px;border:9px solid #1f2427;overflow:hidden;position:relative;display:flex;flex-direction:column;flex:none}
+.r-st{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#333;background:#fff}
+.r-top{background:#fff;padding:8px 14px 12px;border-bottom:1px solid #e3e3e3;font-size:15px;display:flex;gap:8px;align-items:center}
+.r-b{flex:1;padding:10px;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+.r-card{background:#fff;border-radius:12px;padding:12px}
+.r-due{display:flex;align-items:baseline;justify-content:space-between}
+.r-due .v{font-size:30px;-webkit-text-stroke:.8px #222}
+.r-info{background:#e9f1fb;border:1px solid #c7dbf1;color:#244e75;border-radius:9px;padding:8px 10px;font-size:12.5px;line-height:1.55}
+.r-inp{border:1.5px solid var(--bad);border-radius:9px;padding:9px 11px;font-size:20px;background:#fff;margin-top:4px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.keys span{border:1px solid #d6d6d6;border-radius:8px;padding:8px 2px;text-align:center;font-size:13px;background:#fff}
+.keys .on{border-color:var(--bad);background:#fdeceb;color:var(--bad);-webkit-text-stroke:.3px currentColor}
+.r-btn{background:#9f2a1f;color:#fff;border-radius:10px;padding:12px;text-align:center;font-size:15px;margin:10px;-webkit-text-stroke:.3px #fff}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #d6d6d6;border-radius:9px;overflow:hidden;margin-top:6px}
+.seg span{padding:7px 2px;text-align:center;font-size:12px;background:#fff;border-right:1px solid #d6d6d6;line-height:1.3}
+.seg span:last-child{border-right:0}
+.seg .on{background:#9f2a1f;color:#fff;-webkit-text-stroke:.3px #fff}
+.task{background:#fff;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+/* desk */
+.mo{width:600px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.fr{display:grid;grid-template-columns:78px 1fr;gap:10px;align-items:center}
+.fr .k{font-size:13px;-webkit-text-stroke:.3px currentColor}
+.inp{border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 10px;font-size:13.5px;display:flex;align-items:center;gap:8px}
+.inp.ro{background:#faf6ef}
+.sel{border:1.5px solid var(--brand);border-radius:8px;background:#fff;padding:7px 10px;font-size:13.5px;display:flex;align-items:center;gap:8px}
+.pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pl{border:1px solid var(--line);border-radius:16px;padding:5px 12px;font-size:13px;background:#fff;white-space:nowrap}
+.pl.on{border:1.5px solid var(--brand);background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.sumbar{display:grid;grid-template-columns:repeat(6,auto);gap:20px;align-items:end;background:#fffaf2;border:1px solid var(--line);border-radius:12px;padding:10px 16px;width:max-content}
+.sumbar small{display:block;color:var(--muted);font-size:11.5px}
+.sumbar b{font-size:17px}
+.ordrow{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:12.5px}
+.ticket{width:260px;background:#fff;border:1px dashed #bba78f;border-radius:4px;padding:12px 14px;font-family:"WenQuanYi Zen Hei Mono",monospace;font-size:12px;line-height:1.7}
+/* modal */
+.modal{width:900px;background:#fffdf9;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 50px #3021172a;overflow:hidden}
+.mh{padding:14px 20px;display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.mh h3{margin:0;font-size:19px}
+.owed{background:#fff6e2;padding:12px 20px;display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--line)}
+.owed .v{font-size:32px;color:var(--brand);-webkit-text-stroke:.8px var(--brand)}
+table{border-collapse:collapse;width:100%}
+th{font-weight:400;color:var(--muted);text-align:left;font-size:12.5px;padding:8px 12px;background:#fbf4e8;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid #f1e8da;font-size:13px;vertical-align:top}
+td.r,th.r{text-align:right}
+tr.tot td{background:#fbf4e8;font-size:14px}
+.mf{padding:12px 20px;display:flex;align-items:center;gap:12px}
+.pop{position:absolute;width:380px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px #3021174d;padding:14px 16px;z-index:3}
+.pop h4{margin:0 0 8px;font-size:15.5px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.panel .ph{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.panel .ph b{font-size:15px}
+.kv{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:13px;border-bottom:1px solid #f4ecdf}
+.kv.ind{padding-left:30px;color:#5a4637}
+.kv.hl{background:#fff6dd}
+.kv.tot{font-size:14.5px;background:#fbf4e8}
+/* admin */
+.adm{width:1240px;background:#fff;border:1px solid #dcdfe4;border-radius:12px;overflow:hidden;font-size:13px;color:#24292f}
+.adm .top{background:#24323f;color:#fff;padding:10px 16px;display:flex;gap:14px;align-items:center}
+.adm .tabs{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid #dcdfe4}
+.adm .tabs span{padding:7px 14px;border-radius:8px 8px 0 0;color:#57606a}
+.adm .tabs .on{background:#fff;border:1px solid #dcdfe4;border-bottom-color:#fff;margin-bottom:-1px;color:#24292f;-webkit-text-stroke:.3px currentColor}
+.adm th{background:#f6f8fa;color:#57606a;border-bottom:1px solid #dcdfe4}
+.adm td{border-bottom:1px solid #eef0f2}
+.adm.fwled td.num{white-space:nowrap}
+.adm .newcol{background:#fff8e1}
+.asw{display:inline-block;width:34px;height:20px;border-radius:11px;background:#1f7a4d;position:relative;vertical-align:-5px}
+.asw::after{content:'';position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+.asw.off{background:#c8ccd1}.asw.off::after{left:3px;right:auto}
+.asw.dis{background:#e4e6e9}.asw.dis::after{left:3px;right:auto;background:#f6f7f8}
+/* flow */
+.flow{width:1240px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.fl{display:flex;align-items:stretch;gap:8px}
+.fb{border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:#fff;flex:1;line-height:1.55;font-size:12.5px}
+.fb h4{margin:0 0 4px;font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}
+.fb.r{background:#fdf1ef;border-color:#efc1b9}
+.fb.g{background:#eef7f0;border-color:#b9dcc3}
+.fb.b{background:#eef4fb;border-color:#bcd3ea}
+.ar{align-self:center;font-size:22px;color:#b9a58e}
+.down{text-align:center;color:#b9a58e;font-size:20px;line-height:1;margin:6px 0}
+.ledger{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.ledger div{padding:7px 10px;border-bottom:1px solid #f1e8da;font-size:12.5px}
+.ledger .h{background:#fbf4e8;color:var(--muted)}
+.ledger .r{text-align:right}
+/* ---- platform fee mockups ---- */
+.adm .body{padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.adm h4{margin:0 0 6px;font-size:14.5px;-webkit-text-stroke:.4px #24292f}
+.adm .blk{border:1px solid #dcdfe4;border-radius:10px;overflow:hidden}
+.adm .blk>.hd{padding:9px 12px;background:#f6f8fa;border-bottom:1px solid #dcdfe4;display:flex;align-items:center;gap:8px}
+.adm .blk>.hd b{font-size:14px}
+.adm .cnt{display:inline-block;min-width:18px;text-align:center;background:#cf222e;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;margin-left:4px}
+.alink{color:#0969da}
+.abtn{display:inline-block;border:1px solid #d0d7de;border-radius:6px;padding:2px 9px;font-size:12px;background:#f6f8fa;white-space:nowrap}
+.abtn.p{background:#1f7a4d;border-color:#1f7a4d;color:#fff}
+.abtn.r{color:#cf222e}
+.rate{font-size:14.5px;-webkit-text-stroke:.35px currentColor}
+.rate.z{color:#8c959f;-webkit-text-stroke:0}
+.atiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.atile{border:1px solid #dcdfe4;border-radius:10px;padding:10px 12px;background:#fff}
+.atile small{display:block;color:#57606a;font-size:12px}
+.atile b{font-size:20px}
+.atile.red{border-color:#f3b4b0;background:#fff5f4}.atile.red b{color:#cf222e}
+.atile.or{border-color:#f0c58a;background:#fff9ef}.atile.or b{color:#9a5b06}
+.prog{height:10px;border-radius:6px;background:#eceff2;position:relative;overflow:hidden;min-width:120px}
+.prog i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:#2da44e}
+.prog i.y{background:#d4a72c}.prog i.o{background:#e8862b}.prog i.r{background:#cf222e}
+.warm .prog{background:#efe6d8}
+.st{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11.5px;white-space:nowrap}
+.st.ok{background:#dafbe1;color:#1a7f37}.st.y{background:#fff8c5;color:#7d4e00}.st.o{background:#ffe3c2;color:#8a4a04}
+.st.r{background:#cf222e;color:#fff}.st.b{background:#ddf4ff;color:#0969da}.st.g{background:#eaeef2;color:#57606a}
+.dlg{background:#fff;border:1px solid #d0d7de;border-radius:14px;box-shadow:0 16px 44px #1f23283d;overflow:hidden;font-size:13px;color:#24292f}
+.dlg .dh{padding:12px 16px;border-bottom:1px solid #e6e9ec;display:flex;align-items:center;gap:8px}
+.dlg .dh b{font-size:16px}
+.dlg .db{padding:14px 16px;display:flex;flex-direction:column;gap:10px;line-height:1.6}
+.dlg .df{padding:11px 16px;border-top:1px solid #e6e9ec;display:flex;gap:8px;justify-content:flex-end;background:#fafbfc}
+.field{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:center}
+.field .k{color:#57606a}
+.box{border:1px solid #d0d7de;border-radius:7px;padding:6px 10px;background:#fff;display:inline-flex;align-items:center;gap:6px;min-height:32px}
+.box.f{border:1.5px solid #0969da}
+.hint{background:#f6f8fa;border-radius:8px;padding:8px 10px;color:#57606a;font-size:12.5px;line-height:1.6}
+.hint.y{background:#fff8e1;color:#6b4407}
+.hint.g{background:#e9f6ec;color:#185a37}
+.hint.r{background:#fdeceb;color:#8f1d18}
+/* merchant back office */
+.bo{width:1280px;display:flex;background:#f7f1e7;border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative;font-size:13px}
+.bo .side{width:172px;flex:none;background:#fffaf2;border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:1px}
+.bo .side .brand{font-size:15px;-webkit-text-stroke:.45px var(--ink);padding:2px 10px 10px;line-height:1.35}
+.bo .side .brand small{display:block;font-size:11.5px;color:var(--muted);-webkit-text-stroke:0}
+.bo .side a{padding:7px 10px;border-radius:8px;color:#4a3427;display:flex;align-items:center;gap:6px}
+.bo .side a.sub{padding-left:24px;font-size:12.5px;color:#6a5444;margin:0;line-height:1.5}
+.bo .side a.on{background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.bo .side a .caret{margin-left:auto;color:#b9a58e;font-size:10px}
+.bo .main{flex:1;min-width:0;display:flex;flex-direction:column}
+.bo .bar{height:44px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 16px;gap:12px;flex:none}
+.bo .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px;position:relative;flex:1}
+.h1{font-size:22px;-webkit-text-stroke:.55px var(--ink);margin:0}
+.banner{padding:9px 16px;display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.5;flex:none}
+.banner.y{background:#fff4d6;color:#6b4407;border-bottom:1px solid #f0d394}
+.banner.o{background:#ffe0bd;color:#7a3a05;border-bottom:1px solid #f0b676}
+.banner.r{background:#a62721;color:#fff}
+.banner .btn{padding:4px 11px;font-size:12.5px}
+.banner.r .btn{border-color:#fff;background:#fff;color:#a62721}
+.banner.r .btn.g{background:transparent;color:#fff}
+.tiles{display:grid;gap:10px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 13px;line-height:1.5}
+.tile small{color:var(--muted);display:block;font-size:12px}
+.tile b{font-size:18px}
+.tabs2{display:flex;gap:22px;border-bottom:1px solid var(--line);font-size:14px}
+.tabs2 span{padding:8px 2px;color:var(--muted)}
+.tabs2 .on{color:var(--brand);border-bottom:2.5px solid var(--brand);-webkit-text-stroke:.35px currentColor}
+.src{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.src.mall{background:#fbe1dc;color:#a02c20}.src.link{background:#dcecfb;color:#285b82}.src.back{background:#e5f4e9;color:#166345}.src.none{background:#f1e9dd;color:#6d5a4a}
+.owe{background:#fff;border:1.5px solid #f0b676;border-radius:14px;padding:14px 16px;display:flex;gap:18px;align-items:center}
+.owe .v{font-size:34px;color:var(--brand);-webkit-text-stroke:.9px var(--brand);line-height:1.1}
+.lockb{opacity:.42;filter:grayscale(1)}
+.wdlg{background:#fffdf9;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 50px #3021174d;overflow:hidden;font-size:13px}
+.wdlg .dh{padding:13px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.wdlg .dh b{font-size:17px}
+.wdlg .db{padding:14px 18px;display:flex;flex-direction:column;gap:11px;line-height:1.6}
+.wdlg .df{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.step{display:flex;gap:10px}
+.step .n{width:22px;height:22px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:12px;flex:none;margin-top:1px}
+.step .c{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.wbox{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff;display:inline-flex;align-items:center;gap:6px;min-height:32px}
+.qr{width:92px;height:92px;border-radius:8px;border:1px solid var(--line);background:
+ conic-gradient(#222 25%,#fff 0 50%,#222 0 75%,#fff 0) 0 0/14px 14px;position:relative;flex:none}
+.qr::after{content:'';position:absolute;inset:30px;background:#fff;border-radius:4px;border:3px solid #1c64d1}
+.shot{width:150px;border:1px solid #d0d7de;border-radius:10px;background:#f4f8ff;padding:10px;font-size:11px;line-height:1.6;color:#234;flex:none}
+.shot .a{font-size:17px;color:#0b4fb3;-webkit-text-stroke:.5px #0b4fb3}
+.yes{color:#166345}.no{color:#a62721}
+.chk{display:flex;gap:7px;align-items:flex-start;line-height:1.5;padding:3px 0}
+.bub{background:#fff;border:1px solid #eadfce;border-radius:4px 14px 14px 14px;padding:9px 11px;line-height:1.6;font-size:12.5px;max-width:330px}
+.off{display:inline-block;background:#285b82;color:#fff;border-radius:5px;font-size:10.5px;padding:0 5px;vertical-align:1px}
+.prod{display:flex;gap:9px;align-items:center;background:#fffaf2;border:1px solid #eadfce;border-radius:12px;padding:8px}
+.prod .im{width:54px;height:54px;border-radius:9px;flex:none}
+.prod .plus{margin-left:auto;width:24px;height:24px;border-radius:50%;background:#d9cdbd;color:#fff;display:grid;place-items:center;font-size:16px;flex:none}
+.sms{background:#e9e9eb;border-radius:16px 16px 16px 4px;padding:9px 12px;font-size:12.5px;line-height:1.6;max-width:300px;color:#111}
+</style></head><body>
+
+<!-- 01 admin: rates and limits -->
+<div class="frame" id="f1">
+<div class="ttl">图 01 · 平台后台“平台服务费 → 费率和上限”：费率、欠费上限都在这里设</div>
+<div class="sub">三块：每种下单来源的费率；每个国家的欠费上限和提醒线；单独给某个商户设的。改费率只对之后新下的单生效。</div>
+<div class="adm">
+  <div class="top"><b>河马点餐 · 平台后台</b><span class="sp"></span><span>平台服务费</span></div>
+  <div class="tabs"><span>商户欠费</span><span>待确认付款<i class="cnt" style="font-style:normal">2</i></span><span class="on">费率和上限</span><span>收款账户</span><span>流水</span></div>
+  <div class="body">
+    <div class="blk">
+      <div class="hd"><b>一、默认费率（按下单来源）</b><span class="small" style="color:#57606a">来源是服务器按下单的网址认的，页面改不了</span><span class="sp"></span><span class="abtn">按国家单独设（1 条）</span></div>
+      <table>
+        <tr><th style="width:130px">下单来源</th><th>怎么认</th><th class="r">商品订单</th><th class="r">服务订单</th><th class="r">集运单</th><th class="r">每单封顶</th><th style="width:60px"></th></tr>
+        <tr><td><span class="src mall">商城单</span></td><td>顾客在平台主站（商城）里下的单 · 单号 Hippo-</td><td class="r num rate">5.00%</td><td class="r num rate">5.00%</td><td class="r num rate">5.00%</td><td class="r" style="color:#8c959f">不封顶</td><td><span class="abtn">改</span></td></tr>
+        <tr><td><span class="src link">店铺链接单</span></td><td>顾客在店铺专属页面下的单：商家分享的链接、店铺二维码、自己的域名 · 单号 Online-</td><td class="r num rate">0.50%</td><td class="r num rate">0.50%</td><td class="r num rate">0.50%</td><td class="r" style="color:#8c959f">不封顶</td><td><span class="abtn">改</span></td></tr>
+        <tr><td><span class="src none">扫码点单</span></td><td>堂食桌上的二维码，顾客自己点</td><td class="r num rate z">0%</td><td class="r num rate z">0%</td><td class="r rate z">—</td><td class="r" style="color:#8c959f">—</td><td><span class="abtn">改</span></td></tr>
+        <tr><td><span class="src none">店员下的单</span></td><td>堂食下单、外卖下单（店员替顾客下）</td><td class="r num rate z">0%</td><td class="r num rate z">0%</td><td class="r num rate z">0%</td><td class="r" style="color:#8c959f">—</td><td><span class="abtn">改</span></td></tr>
+        <tr><td><span class="src none">外卖平台单</span></td><td>Grab、foodpanda 的单（店员录的、接口推的）</td><td class="r num rate z">0%</td><td class="r rate z">—</td><td class="r rate z">—</td><td class="r" style="color:#8c959f">—</td><td><span class="abtn">改</span></td></tr>
+        <tr><td><span class="src none">开放接口</span></td><td>商家自己的系统通过接口下的单</td><td class="r num rate z">0%</td><td class="r num rate z">0%</td><td class="r num rate z">0%</td><td class="r" style="color:#8c959f">—</td><td><span class="abtn">改</span></td></tr>
+      </table>
+    </div>
+    <div class="blk">
+      <div class="hd"><b>二、欠费上限和提醒（按国家，上限按货币算）</b><span class="sp"></span><span class="st r">泰国还没设欠费上限</span></div>
+      <table>
+        <tr><th>国家</th><th>货币</th><th class="r">欠费上限</th><th>第一次提醒</th><th>第二次提醒</th><th>拖欠最久</th><th>小额不催</th><th>现在的商户</th><th style="width:60px"></th></tr>
+        <tr><td>菲律宾</td><td>PHP</td><td class="r num rate">₱2,000.00</td><td class="num">70% · ₱1,400</td><td class="num">90% · ₱1,800</td><td>60 天</td><td class="num">₱100 以下</td><td>213 家 · <span style="color:#cf222e">已停用 1</span></td><td><span class="abtn">改</span></td></tr>
+        <tr><td>新加坡</td><td>SGD</td><td class="r num rate">S$50.00</td><td class="num">70% · S$35</td><td class="num">90% · S$45</td><td>60 天</td><td class="num">S$3 以下</td><td>41 家</td><td><span class="abtn">改</span></td></tr>
+        <tr><td>马来西亚</td><td>MYR</td><td class="r num rate">RM150.00</td><td class="num">70% · RM105</td><td class="num">90% · RM135</td><td>60 天</td><td class="num">RM10 以下</td><td>58 家</td><td><span class="abtn">改</span></td></tr>
+        <tr style="background:#fff5f4"><td>泰国</td><td>THB</td><td class="r" style="color:#cf222e">还没设</td><td colspan="4" style="color:#57606a">服务费照记，先不停用。设了上限才会提醒和停用</td><td>2 家</td><td><span class="abtn p">去设</span></td></tr>
+      </table>
+    </div>
+    <div class="blk">
+      <div class="hd"><b>三、单独给商户设</b><span class="small" style="color:#57606a">到期自动回到默认</span><span class="sp"></span><span class="abtn p">＋ 加一条</span></div>
+      <table>
+        <tr><th>商户</th><th>设了什么</th><th>有效期</th><th>备注</th><th>谁设的</th><th style="width:60px"></th></tr>
+        <tr><td>阿里山茶饮 <span class="small" style="color:#57606a">M-0098 · 连锁 3 店</span></td><td><span class="src mall">商城单 3.00%</span> · 上限 <b class="num">₱10,000</b></td><td>到 2027-03-31</td><td>签了一年合作</td><td>管理员 Ana · 12-01</td><td><span class="abtn">改</span></td></tr>
+        <tr><td>湘味轩 <span class="small" style="color:#57606a">M-0412</span></td><td>上限 <b class="num">₱5,000</b></td><td>长期</td><td>单量大的老商户</td><td>管理员 Ana · 11-18</td><td><span class="abtn">改</span></td></tr>
+        <tr><td>河粉王 <span class="small" style="color:#57606a">M-1311 · 新店</span></td><td><span class="st ok">免平台服务费</span></td><td>到 2027-01-15</td><td>新店扶持</td><td>管理员 Leo · 12-16</td><td><span class="abtn">改</span></td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+<div class="pair" style="margin-top:16px">
+  <div class="dlg" style="width:470px">
+    <div class="dh"><b>改费率：商城单 · 商品订单</b><span class="sp"></span><span style="color:#8c959f">✕</span></div>
+    <div class="db">
+      <div class="field"><span class="k">现在</span><span class="num rate">5.00%</span></div>
+      <div class="field"><span class="k">改成</span><span><span class="box f num" style="width:90px">6.00</span> %</span></div>
+      <div class="field"><span class="k">生效日期</span><span><span class="box num">2026-12-31</span> <span class="small" style="color:#57606a">涨价最早 7 天后</span></span></div>
+      <div class="hint y">这是<b>涨价</b>。保存后马上给 312 家有商城单的商户发通知：“12 月 31 日起，商城单的平台服务费从 5% 调到 6%”。</div>
+      <div class="hint">12 月 31 日之前下的单，哪怕之后才送达，仍按 5% 算。</div>
+    </div>
+    <div class="df"><span class="abtn">取消</span><span class="abtn p">保存并通知商户</span></div>
+  </div>
+  <div class="dlg" style="width:470px">
+    <div class="dh"><b>改上限：菲律宾（PHP）</b><span class="sp"></span><span style="color:#8c959f">✕</span></div>
+    <div class="db">
+      <div class="field"><span class="k">欠费上限</span><span><span class="box f num" style="width:110px">₱2,000.00</span></span></div>
+      <div class="field"><span class="k">提醒</span><span>到 <span class="box num">70</span> % 和 <span class="box num">90</span> % 各提醒一次</span></div>
+      <div class="field"><span class="k">拖欠最久</span><span><span class="box num">60</span> 天，欠 <span class="box num">₱100</span> 以下不算</span></div>
+      <div class="hint">调低上限时，已经超过新上限的商户不会马上停用：先提醒，3 天后还没降下来才停。</div>
+    </div>
+    <div class="df"><span class="abtn">取消</span><span class="abtn p">保存</span></div>
+  </div>
+</div>
+<div class="cap">① <b>费率和上限都由平台管理员定：</b>商城单 5%、店铺链接单 0.5% 是默认值，其他来源默认不收、留着格子以后能改。欠费上限按国家设（菲律宾先 ₱2,000），到 70%、90% 各提醒一次。还能单独给某个商户设优惠费率、放宽上限、免一段时间。每次改动都进操作日志。</div>
+</div>
+
+<!-- 02 admin: merchants -->
+<div class="frame" id="f2">
+<div class="ttl">图 02 · 平台后台“平台服务费 → 商户欠费”：谁欠多少、离上限多远、谁被停用了</div>
+<div class="sub">每家商户一行，要处理的排在前面（已停用、临时放行、快到上限、快拖满 60 天）。能直接记收款、减免、临时放行，点“看账”进这家商户的服务费账。</div>
+<div class="adm">
+  <div class="top"><b>河马点餐 · 平台后台</b><span class="sp"></span><span>平台服务费</span></div>
+  <div class="tabs"><span class="on">商户欠费</span><span>待确认付款<i class="cnt" style="font-style:normal">2</i></span><span>费率和上限</span><span>收款账户</span><span>流水</span></div>
+  <div class="body">
+    <div class="atiles">
+      <div class="atile"><small>本月记的服务费</small><b class="num">₱186,420.50</b><small class="num">S$1,204.10 · RM3,310.00</small></div>
+      <div class="atile"><small>现在欠着的（菲律宾）</small><b class="num">₱92,310.75</b><small>213 家里 171 家有欠费</small></div>
+      <div class="atile red"><small>已停用</small><b>1 家</b><small>今天新停用 1 家 · 另有 1 家临时放行中</small></div>
+      <div class="atile or"><small>快到上限（90% 以上）</small><b>1 家</b><small>快拖满 60 天 1 家</small></div>
+      <div class="atile red"><small>待确认付款</small><b>2 笔</b><small class="num">₱2,010.20 · ₱1,500.00</small></div>
+    </div>
+    <div class="row" style="gap:8px">
+      <span class="box" style="width:230px;color:#8c959f">搜商户名、商户号</span>
+      <span class="abtn">国家：全部 ▾</span><span class="abtn">状态：全部 ▾</span><span class="abtn">排序：要处理的在前 ▾</span>
+      <span class="sp"></span><span class="abtn">导出 Excel</span>
+    </div>
+    <div class="blk">
+      <table>
+        <tr><th>商户</th><th>国家</th><th class="r">本月商城单 / 链接单</th><th class="r">本月服务费</th><th style="width:250px">欠费 / 上限</th><th>最早欠费</th><th>状态</th><th style="width:210px">操作</th></tr>
+        <tr style="background:#fff5f4"><td><b>马卡蒂小馆</b><div class="small" style="color:#57606a">M-1024</div></td><td>菲律宾</td><td class="r num">412 / 96</td><td class="r num">₱8,214.30</td><td><div class="num"><b style="color:#cf222e">₱2,010.20</b> / ₱2,000 · 100%</div><div class="prog" style="margin-top:4px"><i class="r" style="width:100%"></i></div></td><td>23 天</td><td><span class="st r">已停用</span><div class="small" style="color:#57606a;margin-top:3px">12-23 19:31</div></td><td><span class="abtn p">看付款 ₱2,010.20</span> <span class="abtn">临时放行</span> <span class="alink">看账</span></td></tr>
+        <tr><td><b>老街肠粉</b><div class="small" style="color:#57606a">M-0876</div></td><td>菲律宾</td><td class="r num">96 / 14</td><td class="r num">₱1,932.80</td><td><div class="num"><b style="color:#cf222e">₱2,145.00</b> / ₱2,000 · 107%</div><div class="prog" style="margin-top:4px"><i class="r" style="width:100%"></i></div></td><td>41 天</td><td><span class="st b">临时放行</span><div class="small" style="color:#57606a;margin-top:3px">到 12-24 12:00</div></td><td><span class="abtn">记收款</span> <span class="abtn">减免</span> <span class="alink">看账</span></td></tr>
+        <tr><td><b>湘味轩</b><div class="small" style="color:#57606a">M-0412 · 单独上限</div></td><td>菲律宾</td><td class="r num">520 / 301</td><td class="r num">₱11,032.75</td><td><div class="num"><b>₱4,611.40</b> / ₱5,000 · 92%</div><div class="prog" style="margin-top:4px"><i class="o" style="width:92%"></i></div></td><td>9 天</td><td><span class="st o">快到上限</span></td><td><span class="abtn">记收款</span> <span class="abtn">减免</span> <span class="alink">看账</span></td></tr>
+        <tr><td><b>老陈牛肉面</b><div class="small" style="color:#57606a">M-0733</div></td><td>菲律宾</td><td class="r num">9 / 31</td><td class="r num">₱96.20</td><td><div class="num"><b>₱312.50</b> / ₱2,000 · 16%</div><div class="prog" style="margin-top:4px"><i style="width:16%"></i></div></td><td style="color:#9a5b06"><b>56 天</b><div class="small">还有 4 天拖满</div></td><td><span class="st y">快拖满 60 天</span></td><td><span class="abtn">记收款</span> <span class="abtn">减免</span> <span class="alink">看账</span></td></tr>
+        <tr><td><b>金记茶餐厅</b><div class="small" style="color:#57606a">M-0561</div></td><td>马来西亚</td><td class="r num">205 / 77</td><td class="r num">RM412.30</td><td><div class="num"><b>RM98.60</b> / RM150 · 66%</div><div class="prog" style="margin-top:4px"><i style="width:66%"></i></div></td><td>14 天</td><td><span class="st ok">正常</span></td><td><span class="abtn">记收款</span> <span class="abtn">减免</span> <span class="alink">看账</span></td></tr>
+        <tr><td><b>阿里山茶饮</b><div class="small" style="color:#57606a">M-0098 · 连锁 3 店 · 商城单 3%</div></td><td>菲律宾</td><td class="r num">1,240 / 655</td><td class="r num">₱12,480.60</td><td><div class="num"><b>₱6,120.00</b> / ₱10,000 · 61%</div><div class="prog" style="margin-top:4px"><i style="width:61%"></i></div></td><td>12 天</td><td><span class="st ok">正常</span></td><td><span class="abtn">记收款</span> <span class="abtn">减免</span> <span class="alink">看账</span></td></tr>
+        <tr><td><b>阿嬷卤味</b><div class="small" style="color:#57606a">M-0915</div></td><td>新加坡</td><td class="r num">64 / 40</td><td class="r num">S$41.85</td><td><div class="num"><b>S$12.40</b> / S$50 · 25%</div><div class="prog" style="margin-top:4px"><i style="width:25%"></i></div></td><td>6 天</td><td><span class="st ok">正常</span></td><td><span class="abtn">记收款</span> <span class="abtn">减免</span> <span class="alink">看账</span></td></tr>
+        <tr><td><b>椰林小厨</b><div class="small" style="color:#57606a">M-1102</div></td><td>菲律宾</td><td class="r num">133 / 20</td><td class="r num">₱2,410.00</td><td><div class="num" style="color:#1a7f37"><b>预存 ₱1,200.00</b></div><div class="small" style="color:#57606a">服务费先从预存里扣</div></td><td>—</td><td><span class="st ok">有预存</span></td><td><span class="abtn">记收款</span> <span class="abtn">退预存</span> <span class="alink">看账</span></td></tr>
+        <tr><td colspan="8" style="color:#57606a;text-align:center;background:#fafbfc">后面的商户欠费都在上限的 60% 以下 · 下一页 ›</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+<div class="pair" style="margin-top:16px">
+  <div class="dlg" style="width:440px">
+    <div class="dh"><b>临时放行：马卡蒂小馆</b><span class="sp"></span><span style="color:#8c959f">✕</span></div>
+    <div class="db">
+      <div class="field"><span class="k">放行到</span><span><span class="box f num">12-24 12:00</span> <span class="small" style="color:#57606a">最长 7 天</span></span></div>
+      <div class="field"><span class="k">原因（必填）</span><span class="box" style="width:100%">店主说银行转账明早到账</span></div>
+      <div class="hint">放行期间店铺照常用。到时间还没付清，自动再停用。这次操作进操作日志。</div>
+    </div>
+    <div class="df"><span class="abtn">取消</span><span class="abtn p">放行</span></div>
+  </div>
+  <div class="dlg" style="width:440px">
+    <div class="dh"><b>减免：老街肠粉</b><span class="sp"></span><span style="color:#8c959f">✕</span></div>
+    <div class="db">
+      <div class="field"><span class="k">现在欠</span><span class="num rate">₱2,145.00</span></div>
+      <div class="field"><span class="k">减免</span><span><span class="box f num" style="width:110px">₱145.00</span> <span class="small" style="color:#57606a">减完还欠 ₱2,000.00</span></span></div>
+      <div class="field"><span class="k">原因（必填）</span><span class="box" style="width:100%">12-10 系统故障那天的商城单不收</span></div>
+      <div class="hint">减免记一笔新的凭证，不改以前的账。欠费清零才会恢复。</div>
+    </div>
+    <div class="df"><span class="abtn">取消</span><span class="abtn p">减免 ₱145.00</span></div>
+  </div>
+  <div class="dlg" style="width:330px">
+    <div class="dh"><b>状态是什么意思</b></div>
+    <div class="db" style="gap:7px">
+      <div><span class="st ok">正常</span> 欠费在上限的 70% 以下</div>
+      <div><span class="st y">已提醒</span> 到 70%，或快拖满 60 天</div>
+      <div><span class="st o">快到上限</span> 到 90%</div>
+      <div><span class="st r">已停用</span> 到上限，商户只能查看</div>
+      <div><span class="st b">临时放行</span> 平台手动放行到某个时间</div>
+    </div>
+  </div>
+</div>
+<div class="cap">② <b>平台一眼看到谁该催：</b>欠费和上限一条进度条，红的是已经停用的。马卡蒂小馆今天 19:31 到上限被停用，20:05 提交了一笔 ₱2,010.20 的付款等确认。平台能记收款（当面收的现金）、减免、临时放行，每样都要写原因。“停用”和原来平台手动停掉商户是两回事，分开显示。</div>
+</div>
+
+<!-- 03 admin: confirm a payment -->
+<div class="frame" id="f3">
+<div class="ttl">图 03 · 平台确认一笔付款：看截图、点“确认到账”，欠费清零的那一刻自动恢复</div>
+<div class="sub">左边是商家提交的付款单，右边是这家商户的服务费账。样例 FW-S7。</div>
+<div class="pair">
+  <div class="dlg" style="width:560px">
+    <div class="dh"><b>付款单 FK-20261223-0007</b><span class="st y">等确认</span><span class="sp"></span><span style="color:#8c959f">✕</span></div>
+    <div class="db">
+      <div style="display:flex;gap:14px">
+        <div style="flex:1;display:flex;flex-direction:column;gap:7px">
+          <div class="field"><span class="k">商户</span><span><b>马卡蒂小馆</b> M-1024 <span class="st r">已停用</span></span></div>
+          <div class="field"><span class="k">提交时欠费</span><span class="num">₱2,010.20</span></div>
+          <div class="field"><span class="k">商家填的金额</span><span class="num rate">₱2,010.20</span></div>
+          <div class="field"><span class="k">付到</span><span>平台 GCash · 0917 ••• 0210</span></div>
+          <div class="field"><span class="k">转账时间</span><span class="num">12-23 19:58</span></div>
+          <div class="field"><span class="k">流水号后 4 位</span><span class="num">8841</span></div>
+          <div class="field"><span class="k">提交人</span><span>店主 林老板 · 12-23 20:05</span></div>
+        </div>
+        <div class="shot">
+          <div style="color:#0b4fb3"><b>GCash</b></div>
+          <div>Sent to HIPPO O.</div>
+          <div class="a num">₱2,010.20</div>
+          <div>Ref No. •••• 8841</div>
+          <div>Dec 23, 2026 7:58 PM</div>
+          <div style="margin-top:6px;color:#57606a">商家传的截图<br>点开看大图</div>
+        </div>
+      </div>
+      <div class="field" style="border-top:1px solid #e6e9ec;padding-top:10px"><span class="k">实际到账</span><span><span class="box f num" style="width:120px">₱2,010.20</span> <span class="small" style="color:#57606a">和商家填的不一样时改成实际的</span></span></div>
+      <div class="hint g">确认后：欠费 ₱2,010.20 − ₱2,010.20 = <b>₱0.00</b>，付清了，<b>马卡蒂小馆自动恢复</b>，店主和经理收到通知。</div>
+    </div>
+    <div class="df"><span class="abtn r">退回（写原因）</span><span class="sp"></span><span class="abtn p" style="padding:5px 16px;font-size:13.5px">确认到账 ₱2,010.20</span></div>
+  </div>
+  <div class="adm fwled" style="width:740px">
+    <div class="top"><b>马卡蒂小馆的服务费账 · PHP</b><span class="sp"></span><span class="small">上限 ₱2,000</span></div>
+    <table>
+      <tr><th style="width:96px">时间</th><th>说明</th><th class="r">金额</th><th class="r">欠费</th></tr>
+      <tr><td class="num">12-23 18:52</td><td><span class="src mall">商城单</span> Hippo-39 送达 · ₱530.00 × 5%</td><td class="r num">+26.50</td><td class="r num">1,822.40 <span class="st o">第二次提醒</span></td></tr>
+      <tr><td colspan="4" style="color:#57606a;text-align:center;background:#fafbfc">…… 中间 9 笔，合计 +166.35 ……</td></tr>
+      <tr style="background:#fff5f4"><td class="num">12-23 19:31</td><td><span class="src mall">商城单</span> Hippo-47 送达 · ₱390.00 × 5%</td><td class="r num">+19.50</td><td class="r num"><b>2,008.25</b> <span class="st r">到上限，停用</span></td></tr>
+      <tr><td class="num">12-23 19:47</td><td><span class="src link">链接单</span> Online-17 送达（停用前的单）· ₱390.00 × 0.5%</td><td class="r num">+1.95</td><td class="r num">2,010.20</td></tr>
+      <tr style="background:#f1faf3;outline:1.5px dashed #2da44e;outline-offset:-2px"><td class="num" style="color:#57606a">点确认后</td><td><span class="st ok">付款</span> FK-20261223-0007 · GCash（确认后记这一行）</td><td class="r num" style="color:#1a7f37">−2,010.20</td><td class="r num"><b>0.00</b> <span class="st ok">付清，恢复</span></td></tr>
+    </table>
+    <div style="padding:10px 14px;border-top:1px solid #dcdfe4">
+      <b>提醒和停用记录</b>
+      <div class="small" style="color:#57606a;line-height:1.9;margin-top:4px">
+        12-21 13:15 第一次提醒（到 70%）· 后台黄条、平台消息<br>
+        12-23 18:52 第二次提醒（到 90%）· 后台橙条、平台消息、店主手机推送<br>
+        12-23 19:31 <b style="color:#cf222e">停用</b>（到上限）· 红条、平台消息、推送、短信已发店主<br>
+        12-23 20:05 店主提交付款 ₱2,010.20，等平台确认<br>
+        点“确认到账”以后：<b style="color:#1a7f37">自动恢复</b>，店主和经理收到通知
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap">③ <b>确认到账那一刻自动恢复，不用再点别的。</b>只付一部分不恢复：这笔如果只到了 ₱1,500，还欠 ₱510.20，虽然在上限以下，仍然停用（规则是付清才恢复）。截图不对就退回并写原因，商家重新提交。账只能一笔一笔往下加，改不了以前的。</div>
+</div>
+
+<!-- 04 merchant: fee page -->
+<div class="frame" id="f4">
+<div class="ttl">图 04 · 商家后台“财务 → 平台服务费”：欠多少、离上限多远、每一单收了多少</div>
+<div class="sub">店主和经理能看，只有店主能付。每一行都能点开看订单；所有数字是服务器算好的。</div>
+<div class="bo">
+  <div class="side">
+    <div class="brand">马卡蒂小馆<small>店主 · 林老板</small></div>
+    <a>点单<span class="caret">▸</span></a>
+    <a>订单<span class="caret">▸</span></a>
+    <a>商品管理</a>
+    <a>客户管理<span class="caret">▸</span></a>
+    <a>消息<span class="caret">▸</span></a>
+    <a>库存<span class="caret">▸</span></a>
+    <a>店铺装修<span class="caret">▸</span></a>
+    <a>市场营销<span class="caret">▸</span></a>
+    <a>财务<span class="caret">▾</span></a>
+    <a class="sub">核款</a>
+    <a class="sub">账单</a>
+    <a class="sub">对账</a>
+    <a class="sub">店铺余额</a>
+    <a class="sub on">平台服务费 <span class="new" style="margin-left:2px">新</span></a>
+    <a>配送管理<span class="caret">▸</span></a>
+    <a>员工<span class="caret">▸</span></a>
+    <a>设置<span class="caret">▸</span></a>
+  </div>
+  <div class="main">
+    <div class="banner o">⚠️ <span><b>平台服务费欠 ₱1,822.40，已经到上限 ₱2,000 的 91%。</b>到上限以后店铺只能查看，不能接单、下单。</span><span class="sp"></span><span class="btn p">去付款</span></div>
+    <div class="body">
+      <div class="row"><h1 class="h1">平台服务费</h1><span class="sp"></span><span class="btn">导出 Excel</span><span class="btn">联系平台</span></div>
+      <div class="owe">
+        <div style="flex:none"><div class="muted small">现在欠</div><div class="v num">₱1,822.40</div></div>
+        <div style="flex:1;min-width:0">
+          <div class="row small"><span class="muted">上限 ₱2,000.00</span><span class="sp"></span><span style="color:#9a5b06"><b>还差 ₱177.60 到上限</b></span></div>
+          <div class="prog" style="height:14px;margin:6px 0;background:#efe6d8"><i class="o" style="width:91%"></i></div>
+          <div class="small muted">到 70%、90% 各提醒一次；到 100% 店铺只能查看，付清后自动恢复。可以多付一些做预存，之后的服务费先从预存里扣。</div>
+        </div>
+        <div style="flex:none"><span class="btn p" style="padding:10px 22px;font-size:15px">去付款</span></div>
+      </div>
+      <div class="tiles" style="grid-template-columns:1.2fr 1.2fr 1fr 1fr">
+        <div class="tile"><small>本月服务费（12 月）</small><b class="num">₱1,436.90</b><small style="line-height:1.9"><span class="src mall">商城单</span> 71 笔 ₱1,389.00<br><span class="src link">链接单</span> 53 笔 ₱47.90</small></div>
+        <div class="tile"><small>现在的费率</small><b><span class="red">5%</span> <span class="small" style="-webkit-text-stroke:0">商城单</span>　<span style="color:var(--blue)">0.5%</span> <span class="small" style="-webkit-text-stroke:0">店铺链接单</span></b><small>店员下的单、堂食、外卖平台的单不收</small></div>
+        <div class="tile"><small>上月结转</small><b class="num">₱385.50</b><small>11 月月账单 ›</small></div>
+        <div class="tile"><small>上次付款</small><b class="num">₱1,800.00</b><small>11-03 · BDO 银行转账 · 已确认</small></div>
+      </div>
+      <div class="tabs2"><span class="on">明细</span><span>月账单</span><span>付款记录</span><span class="sp"></span><span class="small" style="padding:10px 0">来源：全部 ▾　　12-01 – 12-23 ▾</span></div>
+      <div class="panel">
+        <table>
+          <tr><th style="width:104px">时间</th><th>订单</th><th>来源</th><th class="r">计费金额</th><th class="r">费率</th><th class="r">平台服务费</th><th class="r">记完欠</th></tr>
+          <tr><td class="num">12-23 18:52</td><td>Hippo-39 <span class="muted small">#27 · 送达</span></td><td><span class="src mall">商城单</span></td><td class="r num">₱530.00</td><td class="r num">5%</td><td class="r num"><b>+₱26.50</b></td><td class="r num">₱1,822.40</td></tr>
+          <tr><td class="num">12-23 18:40</td><td>Online-15 <span class="muted small">#26 · 送达</span></td><td><span class="src link">链接单</span></td><td class="r num">₱187.00</td><td class="r num">0.5%</td><td class="r num"><b>+₱0.94</b></td><td class="r num">₱1,795.90</td></tr>
+          <tr><td class="num">12-23 18:21</td><td>Hippo-38 <span class="muted small">#24 · 送达</span></td><td><span class="src mall">商城单</span></td><td class="r num">₱390.00</td><td class="r num">5%</td><td class="r num"><b>+₱19.50</b></td><td class="r num">₱1,794.96</td></tr>
+          <tr><td class="num">12-23 17:58</td><td>Hippo-36 <span class="muted small">#21 · 退了 1 件 ₱120.00</span></td><td><span class="src back">退款退回</span></td><td class="r num">−₱120.00</td><td class="r num">5%</td><td class="r num green"><b>−₱6.00</b></td><td class="r num">₱1,775.46</td></tr>
+          <tr><td class="num">12-23 17:33</td><td>Online-14 <span class="muted small">#19 · 自取取走</span></td><td><span class="src link">链接单</span></td><td class="r num">₱390.00</td><td class="r num">0.5%</td><td class="r num"><b>+₱1.95</b></td><td class="r num">₱1,781.46</td></tr>
+          <tr><td class="num">12-23 17:05</td><td>Hippo-37 <span class="muted small">#18 · 送达</span></td><td><span class="src mall">商城单</span></td><td class="r num">₱640.00</td><td class="r num">5%</td><td class="r num"><b>+₱32.00</b></td><td class="r num">₱1,779.51</td></tr>
+          <tr><td colspan="7" class="muted small" style="text-align:center">还有 118 笔 · 下一页 ›　　觉得哪一笔不对，点开那一行里的“这笔有问题”找平台</td></tr>
+        </table>
+      </div>
+      <div class="note gray">计费金额 = 商品 + 包装费 − 你自己出的优惠；<b>配送费、另加的税不算</b>，平台券补给你的那部分算。订单送达（取走、做完）时才记；没完成的不收，完成后退款按比例退回。</div>
+    </div>
+  </div>
+</div>
+<div class="cap">④ <b>商家自己看得清清楚楚：</b>现在欠 ₱1,822.40，上限 ₱2,000，还差 ₱177.60。每一单一行：从哪来的（商城单 5% / 链接单 0.5%）、按多少钱算的、收了多少、记完欠多少。Hippo-36 送达后退了一件 ₱120 的商品，服务费退回 ₱6.00。商家多付的变成预存。</div>
+</div>
+
+<!-- 05 merchant: pay -->
+<div class="frame" id="f5">
+<div class="ttl">图 05 · 商家付平台服务费：转账给平台、传凭证，等平台确认</div>
+<div class="sub">系统还没有线上支付，第一版是转账。平台的收款账户在平台后台“收款账户”里按国家填。</div>
+<div class="pair">
+  <div class="wdlg" style="width:600px">
+    <div class="dh"><b>付平台服务费</b><span class="sp"></span><span class="muted">✕</span></div>
+    <div class="db">
+      <div class="step"><span class="n">1</span><div class="c">
+        <b>付多少</b>
+        <div class="opt on"><span class="radio on"></span><div class="t"><b>全部欠费 <span class="num">₱2,010.20</span></b><small>付清后店铺自动恢复</small></div></div>
+        <div class="opt"><span class="radio"></span><div class="t">多付一些 <span class="wbox num" style="width:110px;color:#b9a58e">₱</span><small>多的变成预存，之后的服务费先从预存里扣</small></div></div>
+        <div class="note warn">要<b>付清</b>才恢复：只付一部分，店铺仍然只能查看。</div>
+      </div></div>
+      <div class="step"><span class="n">2</span><div class="c">
+        <b>转到平台的账户（菲律宾）</b>
+        <div class="pills"><span class="pl on">GCash</span><span class="pl">BDO 银行转账</span><span class="pl">支付宝</span></div>
+        <div style="display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+          <div class="qr"></div>
+          <div style="line-height:1.9">
+            <div><span class="muted">户名</span>　<b>HIPPO ORDER</b> <span class="muted small">（示意）</span></div>
+            <div><span class="muted">账号</span>　<b class="num">0917 555 0210</b> <span class="btn sm">复制</span></div>
+            <div><span class="muted">金额</span>　<b class="num red">₱2,010.20</b> <span class="btn sm">复制</span></div>
+            <div><span class="muted">备注写</span>　<b>M-1024</b> <span class="btn sm">复制</span></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="step"><span class="n">3</span><div class="c">
+        <b>转完填这里</b>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+          <div><div class="small muted">金额</div><span class="wbox num" style="width:100%">₱2,010.20</span></div>
+          <div><div class="small muted">转账时间</div><span class="wbox num" style="width:100%">12-23 19:58</span></div>
+          <div><div class="small muted">流水号后 4 位</div><span class="wbox num" style="width:100%">8841</span></div>
+        </div>
+        <div class="row"><span class="wbox" style="flex:1">🖼 gcash-1958.jpg <span class="muted small">已上传</span></span><span class="btn sm">换一张</span></div>
+      </div></div>
+    </div>
+    <div class="df"><span class="btn">取消</span><span class="btn p" style="padding:8px 22px">提交</span></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:14px;width:560px">
+    <div class="wdlg">
+      <div class="dh"><b>已提交，等平台确认</b><span class="sp"></span><span class="tag warn">等确认</span></div>
+      <div class="db">
+        <div class="row"><span>付款单 <b>FK-20261223-0007</b></span><span class="sp"></span><b class="num" style="font-size:18px">₱2,010.20</b></div>
+        <div class="muted small">GCash · 12-23 19:58 · 流水号后 4 位 8841 · 林老板 20:05 提交</div>
+        <div class="note ok">平台一般在 <b>2 小时内</b>确认（每天 09:00–22:00）。确认到账、欠费清零以后，<b>店铺自动恢复</b>，你会收到通知。</div>
+        <div class="note gray">这段时间店铺还是只能查看。停用前的单可以照常做完。</div>
+      </div>
+      <div class="df"><span class="btn">撤回重填</span><span class="btn o">联系平台</span></div>
+    </div>
+    <div class="panel">
+      <div class="ph"><b>付款记录</b></div>
+      <table>
+        <tr><th>提交时间</th><th>方式</th><th class="r">金额</th><th>状态</th></tr>
+        <tr><td class="num">12-23 20:05</td><td>GCash · 8841</td><td class="r num">₱2,010.20</td><td><span class="tag warn">等平台确认</span></td></tr>
+        <tr><td class="num">11-03 09:30</td><td>BDO · 5513</td><td class="r num">₱1,800.00</td><td><span class="tag ok">已确认</span> <span class="muted small">11-03 11:05</span></td></tr>
+        <tr><td class="num">11-01 00:10</td><td>平台券 10 月月结款</td><td class="r num">₱450.00</td><td><span class="tag blue">自动抵服务费</span></td></tr>
+        <tr><td class="num">10-05 10:12</td><td>GCash · 2207</td><td class="r num">₱1,650.00</td><td><span class="tag ok">已确认</span> <span class="muted small">10-05 10:40</span></td></tr>
+        <tr><td class="num">09-28 21:44</td><td>GCash · 0096</td><td class="r num">₱900.00</td><td><span class="tag red">已退回</span> <span class="muted small">金额和截图对不上</span></td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+<div class="cap">⑤ <b>三步付款：</b>选金额（默认全部欠费，可以多付做预存）、照着平台的账户转账（备注写商户号）、回来填金额和流水号后 4 位并传截图。提交后等平台确认，没确认前可以撤回重填。平台欠商家的平台券月结款会自动先抵服务费。以后接了线上支付，这一步变成直接付、马上恢复。</div>
+</div>
+
+<!-- 06 merchant: locked -->
+<div class="frame" id="f6">
+<div class="ttl">图 06 · 欠费停用后的商家后台：所有页面还能看，但不能接新单、下单、改东西</div>
+<div class="sub">19:31 到上限。停用前顾客已经下的单、已经开的桌可以做完；其他按钮变灰，点了弹框。</div>
+<div class="bo">
+  <div class="side">
+    <div class="brand">马卡蒂小馆<small>店主 · 林老板</small></div>
+    <a>点单<span class="caret">▸</span></a>
+    <a>订单<span class="caret">▸</span></a>
+    <a>商品管理</a>
+    <a>客户管理<span class="caret">▸</span></a>
+    <a>消息<span class="caret">▸</span></a>
+    <a>库存<span class="caret">▸</span></a>
+    <a>店铺装修<span class="caret">▸</span></a>
+    <a>市场营销<span class="caret">▸</span></a>
+    <a>财务<span class="caret">▾</span></a>
+    <a class="sub">核款</a>
+    <a class="sub">账单</a>
+    <a class="sub">对账</a>
+    <a class="sub">店铺余额</a>
+    <a class="sub">平台服务费 <span class="new" style="margin-left:2px">新</span></a>
+    <a>配送管理<span class="caret">▸</span></a>
+    <a>员工<span class="caret">▸</span></a>
+    <a>设置<span class="caret">▸</span></a>
+  </div>
+  <div class="main">
+    <div class="banner r">🔒 <span><b>店铺已停用：平台服务费欠 ₱2,010.20，达到上限 ₱2,000。</b>现在只能查看，付清后自动恢复。</span><span class="sp"></span><span class="btn">去付款</span><span class="btn g">联系平台</span></div>
+    <div class="body">
+      <div class="row"><h1 class="h1">全部订单</h1><span class="tag gray">进行中 4</span><span class="tag gray">历史</span><span class="sp"></span>
+        <span class="btn lockb">🔒 外卖下单</span><span class="btn lockb">🔒 堂食下单</span><span class="btn">导出</span><span class="btn">重打小票</span></div>
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <div class="panel" style="flex:1;min-width:0">
+          <table>
+            <tr><th>下单时间</th><th>订单号</th><th>顾客</th><th class="r">总计</th><th>状态</th><th style="width:210px">操作</th></tr>
+            <tr><td class="num">19:29:41<div class="muted small">12-23</div></td><td><b>#33</b> Hippo-48<div><span class="src mall">商城单</span></div></td><td>陈小姐<div class="muted small">Salcedo Village</div></td><td class="r num">₱462.00<div class="muted small">货到付款</div></td><td><span class="tag warn">待接单</span><div class="muted small">停用前下的单</div></td><td><span class="btn p sm">接单</span> <span class="btn sm">拒单</span> <span class="btn sm">详情</span></td></tr>
+            <tr><td class="num">19:12:07<div class="muted small">12-23</div></td><td><b>#32</b> Online-17<div><span class="src link">链接单</span></div></td><td>王先生<div class="muted small">6750 Ayala Ave</div></td><td class="r num">₱439.00<div class="muted small">货到付款</div></td><td><span class="tag blue">配送中</span><div class="muted small">骑手 Rommel</div></td><td><span class="btn p sm">送达</span> <span class="btn sm">退货</span> <span class="btn sm">详情</span></td></tr>
+            <tr><td class="num">19:05:30<div class="muted small">12-23</div></td><td><b>#30</b> DineIn-12<div><span class="src none">堂食 · 5 号桌</span></div></td><td>4 位</td><td class="r num">₱1,280.00<div class="muted small">未结账</div></td><td><span class="tag blue">用餐中</span><div class="muted small">停用前开的桌</div></td><td><span class="btn sm">加单</span> <span class="btn p sm">结账</span> <span class="btn sm">详情</span></td></tr>
+            <tr><td class="num">18:58:12<div class="muted small">12-23</div></td><td><b>#29</b> MAK000118<div><span class="src none">店员外卖下单</span></div></td><td>李太太<div class="muted small">Legazpi Village</div></td><td class="r num">₱655.00<div class="muted small">已付</div></td><td><span class="tag ok">已打包</span><div class="muted small">等骑手</div></td><td><span class="btn p sm">派骑手</span> <span class="btn sm">退款</span> <span class="btn sm">详情</span></td></tr>
+            <tr><td colspan="6" class="muted small" style="text-align:center">这 4 张做完以后，这里不会再有新单，直到恢复</td></tr>
+          </table>
+        </div>
+        <div style="width:300px;flex:none;display:flex;flex-direction:column;gap:10px">
+          <div class="panel">
+            <div class="ph"><b>现在还能做的</b></div>
+            <div style="padding:8px 14px 10px">
+              <div class="chk"><span class="yes">✓</span><span>看所有页面，搜索、导出、重打小票</span></div>
+              <div class="chk"><span class="yes">✓</span><span><b>把停用前的单做完</b>：接单、出餐、派送、送达、收款、核款；已开的桌加单、结账</span></div>
+              <div class="chk"><span class="yes">✓</span><span>给顾客退款、退储值</span></div>
+              <div class="chk"><span class="yes">✓</span><span>文字回复顾客的消息</span></div>
+              <div class="chk"><span class="yes">✓</span><span>付平台服务费、联系平台</span></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="ph"><b>不能做的</b></div>
+            <div style="padding:8px 14px 10px">
+              <div class="chk"><span class="no">✕</span><span>开新桌、店员下新单；顾客也下不了新单</span></div>
+              <div class="chk"><span class="no">✕</span><span>改商品、价格、上下架、活动和券</span></div>
+              <div class="chk"><span class="no">✕</span><span>充值、库存单据、排班打卡、员工、设置、装修、群发</span></div>
+              <div class="chk"><span class="no">✕</span><span>开放接口的写操作</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="wdlg" style="position:absolute;left:330px;top:150px;width:400px">
+        <div class="dh"><span style="font-size:18px">🔒</span><b>店铺已停用，只能查看</b></div>
+        <div class="db">
+          <div>“外卖下单”现在用不了。</div>
+          <div>平台服务费欠 <b class="num red">₱2,010.20</b>，达到上限 ₱2,000。<b>付清后自动恢复</b>，数据都还在。</div>
+        </div>
+        <div class="df"><span class="btn">知道了</span><span class="btn p">去付款</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑥ <b>只能看，但不为难已经下了单的顾客：</b>顶上红条关不掉。左边菜单每一页都能进去看。停用前的 4 张单（待接的商城单、配送中的链接单、用餐中的 5 号桌、等骑手的代客单）照常做完、照常收钱、照常能退款；“外卖下单”“堂食下单”这些变灰，点了弹框让去付款。整个商户的所有门店、员工工作台、开放接口同时变成这样。</div>
+</div>
+
+<!-- 07 warnings and where the fee shows -->
+<div class="frame" id="f7">
+<div class="ttl">图 07 · 到上限之前先提醒两次；订单详情和店铺链接页也写清服务费</div>
+<div class="sub">70% 黄条能关一天，90% 橙条关不掉，到上限红条 + 短信。提醒发给店主和经理。</div>
+<div class="pair">
+  <div style="display:flex;flex-direction:column;gap:14px;width:640px">
+    <div class="panel">
+      <div class="ph"><b>后台顶上的提醒条</b><span class="sp"></span><span class="muted small">每一页都有</span></div>
+      <div style="display:flex;flex-direction:column;gap:8px;padding:10px 12px">
+        <div class="small muted">到 70%（样例 FW-S7 第 1 步）</div>
+        <div class="banner y" style="border:1px solid #f0d394;border-radius:9px">⚠️ <span>平台服务费欠 <b>₱1,404.90</b>，到上限 ₱2,000 的 70% 了。</span><span class="sp"></span><span class="btn o">去付款</span><span class="btn">今天不再提醒</span></div>
+        <div class="small muted">到 90%（第 3 步）</div>
+        <div class="banner o" style="border:1px solid #f0b676;border-radius:9px">⚠️ <span><b>平台服务费欠 ₱1,822.40，已经到上限的 91%。</b>到上限以后店铺只能查看。</span><span class="sp"></span><span class="btn p">去付款</span></div>
+        <div class="small muted">到 100%（第 5 步）</div>
+        <div class="banner r" style="border-radius:9px">🔒 <span><b>店铺已停用：平台服务费欠 ₱2,008.25，达到上限 ₱2,000。</b>只能查看，付清后自动恢复。</span><span class="sp"></span><span class="btn">去付款</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="ph"><b>订单详情 → 金额</b><span class="sp"></span><span class="muted small">Hippo-38 · 有财务权限的人才看得到最后一行</span></div>
+      <div class="kv"><span>商品 3 件</span><span class="num">₱380.00</span></div>
+      <div class="kv"><span>包装费</span><span class="num">₱10.00</span></div>
+      <div class="kv"><span>配送费</span><span class="num">₱49.00</span></div>
+      <div class="kv tot"><span><b>顾客应付</b></span><b class="num">₱439.00</b></div>
+      <div class="kv hl"><span>平台服务费 <span class="src mall">商城单 5%</span> <span class="new">新</span><div class="muted small">按 ₱390.00 算（不含配送费）· 付给平台的，不影响顾客付的钱</div></span><b class="num">₱19.50</b></div>
+    </div>
+    <div class="panel">
+      <div class="ph"><b>店铺装修 → 店铺链接</b></div>
+      <div style="padding:10px 14px;display:flex;flex-direction:column;gap:8px">
+        <div class="row"><span class="wbox" style="flex:1">https://10001.example.com</span><span class="btn sm">复制</span><span class="btn sm">二维码</span></div>
+        <div class="note ok">顾客用这个链接下单，平台服务费只收 <b>0.5%</b>；从商城进来下的单收 <b>5%</b>。把链接发给老顾客、贴在店里、印在小票上。<span class="new">新</span></div>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:14px;width:420px">
+    <div class="panel">
+      <div class="ph"><b>平台消息</b><span class="off">官方</span><span class="sp"></span><span class="muted small">商家后台“消息 → 平台消息”</span></div>
+      <div style="padding:12px;display:flex;flex-direction:column;gap:10px;background:#f6efe2">
+        <div class="muted small" style="text-align:center">12-21 13:15</div>
+        <div class="bub"><b>平台服务费提醒</b><br>现在欠 ₱1,404.90，到上限 ₱2,000 的 70% 了。到上限以后店铺只能查看。<br><span class="red">去付款 ›</span></div>
+        <div class="muted small" style="text-align:center">12-23 18:52</div>
+        <div class="bub"><b>平台服务费快到上限</b><br>现在欠 ₱1,822.40，还差 ₱177.60 到上限。<br><span class="red">去付款 ›</span></div>
+        <div class="muted small" style="text-align:center">12-23 19:31</div>
+        <div class="bub" style="border-color:#efc1b9;background:#fdf1ef"><b class="red">店铺已停用</b><br>平台服务费欠 ₱2,008.25，达到上限 ₱2,000。现在只能查看；停用前的单可以照常做完。付清后自动恢复。<br><span class="red">去付款 ›</span></div>
+        <div class="muted small" style="text-align:center">12-23 20:11</div>
+        <div class="bub" style="border-color:#b9dcc3;background:#eef7f0"><b class="green">已收到 ₱2,010.20，店铺已恢复</b><br>付款单 FK-20261223-0007 已确认。现在欠 ₱0.00。</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="ph"><b>发给店主手机的短信</b><span class="sp"></span><span class="muted small">只有停用那一刻发</span></div>
+      <div style="padding:12px 14px;background:#fff"><div class="sms">【河马点餐】马卡蒂小馆的平台服务费欠 ₱2,008.25，已到上限，店铺暂时只能查看。登录后台付清后自动恢复。</div></div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑦ <b>不搞突然袭击：</b>到上限的 70%、90% 各提醒一次，停用那一刻再发一条短信。平时商家在订单详情里就能看到每一单要付多少平台服务费、按多少钱算的；店铺链接页告诉商家“用自己的链接只收 0.5%”，鼓励他自己拉客。</div>
+</div>
+
+<!-- 08 customer -->
+<div class="frame" id="f8">
+<div class="ttl">图 08 · 顾客看到的：暂停接单，不写原因；已经下的单照常送，余额还在</div>
+<div class="sub">商城里不出现这家店。店铺链接还能打开、能看商品，但不能下单。</div>
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span>19:40</span><span>● ● ●</span></div>
+    <div class="c-top"><span style="width:12px"></span><h3>马卡蒂小馆</h3><span style="width:12px"></span></div>
+    <div style="background:#5b4a3f;color:#fff;padding:9px 14px;font-size:13px;line-height:1.5"><b>本店暂停接单</b><div style="font-size:11.5px;opacity:.85">可以先看看商品，恢复接单后再来下单</div></div>
+    <div class="c-b">
+      <div class="c-card" style="padding:9px 12px"><div class="row"><b>马卡蒂小馆</b><span class="tag gray">暂停接单</span></div><div class="small muted" style="margin-top:2px">★ 4.9 · Makati · 10001.example.com</div></div>
+      <div class="prod"><div class="im" style="background:linear-gradient(135deg,#e9b872,#c9793a)"></div><div><b>招牌牛肉面</b><div class="small muted">月售 312</div><div class="red num"><b>₱180.00</b></div></div><span class="plus">+</span></div>
+      <div class="prod"><div class="im" style="background:linear-gradient(135deg,#d7e3a1,#8fae4c)"></div><div><b>蒜蓉青菜</b><div class="small muted">月售 140</div><div class="red num"><b>₱80.00</b></div></div><span class="plus">+</span></div>
+      <div class="prod"><div class="im" style="background:linear-gradient(135deg,#f2d9b6,#d9a15f)"></div><div><b>珍珠奶茶</b><div class="small muted">月售 268</div><div class="red num"><b>₱120.00</b></div></div><span class="plus">+</span></div>
+      <div class="prod"><div class="im" style="background:linear-gradient(135deg,#f0c2b4,#c9614a)"></div><div><b>红油抄手</b><div class="small muted">月售 96</div><div class="red num"><b>₱150.00</b></div></div><span class="plus">+</span></div>
+    </div>
+    <div class="bar"><span class="muted">购物篮是空的</span><span class="sp"></span><span class="btn" style="background:#d9cdbd;border-color:#d9cdbd;color:#fff;padding:9px 18px">暂停接单</span></div>
+  </div>
+  <div class="phone">
+    <div class="ph-top"><span>19:40</span><span>● ● ●</span></div>
+    <div class="c-top"><span>‹</span><h3>订单详情</h3><span style="width:12px"></span></div>
+    <div class="c-b">
+      <div class="c-card"><h4>骑手正在配送</h4><div class="small muted">Online-17 · 19:12 下单 · 预计 19:55 送到</div><div class="row" style="margin-top:8px"><span class="btn o sm">联系骑手</span><span class="btn sm">联系商家</span></div></div>
+      <div class="c-card">
+        <div class="c-row"><span>招牌牛肉面 ×1</span><span class="num">₱180.00</span></div>
+        <div class="c-row"><span>珍珠奶茶 ×1</span><span class="num">₱120.00</span></div>
+        <div class="c-row"><span>蒜蓉青菜 ×1</span><span class="num">₱80.00</span></div>
+        <div class="c-row"><span class="muted">包装费</span><span class="num">₱10.00</span></div>
+        <div class="c-row"><span class="muted">配送费</span><span class="num">₱49.00</span></div>
+        <div class="c-row sum"><b>应付（货到付款）</b><b class="num red">₱439.00</b></div>
+      </div>
+      <div class="c-card" style="padding:9px 12px;border-style:dashed"><div class="small muted" style="line-height:1.6"><b style="color:var(--ink)">说明</b>：店铺停用前下的单照常做、照常送。顾客这边和平时一样，看不到“欠费”的字样，也看不到平台服务费。</div></div>
+      <div class="c-card" style="padding:9px 12px"><div class="row"><b>王先生</b><span class="muted small">0917 555 0188</span></div><div class="small muted" style="margin-top:2px">Tower 12, 6750 Ayala Ave · 门牌 9F</div></div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ph-top"><span>19:41</span><span>● ● ●</span></div>
+    <div class="c-top"><span>‹</span><h3>店铺余额</h3><span style="width:12px"></span></div>
+    <div class="c-b">
+      <div class="bal"><div class="ic">₱</div><div class="t"><b>马卡蒂小馆</b><small>现金余额</small></div><b class="num" style="font-size:18px">₱570.00</b></div>
+      <div class="note gray"><b>本店暂停接单。</b>余额、优惠券、次卡都还在，恢复接单后照常用。想退成现金可以联系店里，店里照常能退。</div>
+      <div class="c-card">
+        <h4>最近的记录</h4>
+        <div class="led"><div class="ic" style="background:#fbeec8">存</div><div style="flex:1">找零存入<div class="small muted">12-20 · MAK0061</div></div><b class="num green">+₱570.00</b></div>
+      </div>
+      <div class="c-card" style="padding:9px 12px"><div class="row"><span>给店里发消息</span><span class="sp"></span><span class="muted">›</span></div></div>
+      <div class="c-card" style="padding:9px 12px;border-style:dashed"><div class="small muted" style="line-height:1.6"><b style="color:var(--ink)">商城首页</b>：这家店暂时不出现在列表和搜索里；收藏里的它标“暂停接单”。恢复以后自动回来。</div></div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑧ <b>顾客那边只看到“本店暂停接单”：</b>欠费是商家和平台之间的事，不写给顾客看。停用前下的单照常送到；余额、券、次卡都在，要退钱店里照常能退。恢复以后商城里自动回来。</div>
+</div>
+
+<!-- 09 flow -->
+<div class="frame" id="f9">
+<div class="ttl">图 09 · 一张图看完：从哪进来、收多少、欠到多少停、怎么恢复（样例 FW-S7）</div>
+<div class="sub">马卡蒂小馆，上限 ₱2,000。服务费不找顾客要，记在商户的服务费账上。</div>
+<div class="flow">
+  <div class="fl">
+    <div class="fb"><h4>① 顾客从哪进来</h4><span class="src mall">商城单</span> 平台主站里下的<br><span class="src link">链接单</span> 店铺专属页面下的<br><span class="src none">其他</span> 店员下的、堂食、外卖平台<br><span class="muted small">服务器按网址认，页面改不了</span></div><span class="ar">→</span>
+    <div class="fb"><h4>② 下单：定费率</h4>商城单 <b>5%</b><br>链接单 <b>0.5%</b><br>其他 <b>不收</b><br><span class="muted small">费率存在订单上，之后平台改费率不影响它</span></div><span class="ar">→</span>
+    <div class="fb y"><h4>③ 订单完成：记服务费</h4>计费金额 = 商品 + 包装费 − 商家出的优惠<br>（不含配送费、另加的税）<br>₱390.00 × 5% = <b>₱19.50</b><br><span class="muted small">取消的不记；完成后退款按比例退回</span></div><span class="ar">→</span>
+    <div class="fb b"><h4>④ 服务费账</h4>每个商户一本账，先欠着<br>欠费 = 记的 − 退回的 − 付的 − 抵的 − 免的<br><span class="muted small">负数就是预存</span></div><span class="ar">→</span>
+    <div class="fb"><h4>⑤ 提醒</h4>到 <b>70%</b>（₱1,400）黄条<br>到 <b>90%</b>（₱1,800）橙条 + 推送<br><span class="muted small">拖欠快满 60 天也提醒</span></div>
+  </div>
+  <div class="down">↓</div>
+  <div class="fl">
+    <div class="fb r"><h4>⑥ 到上限：停用</h4>欠费 ≥ ₱2,000，当场停用<br>整个商户<b>只能查看</b><br>顾客看到“本店暂停接单”<br><span class="muted small">停用前的单照常做完、能给顾客退钱</span></div><span class="ar">→</span>
+    <div class="fb"><h4>⑦ 商家付款</h4>转账给平台<br>填金额、流水号，传截图<br><span class="muted small">平台券月结款自动先抵</span></div><span class="ar">→</span>
+    <div class="fb"><h4>⑧ 平台确认</h4>核对到账，点“确认到账”<br>或者退回、减免、临时放行<br><span class="muted small">每样都写原因、进操作日志</span></div><span class="ar">→</span>
+    <div class="fb g"><h4>⑨ 付清：自动恢复</h4>欠费清零的那一刻恢复<br>只付一部分<b>不恢复</b><br><span class="muted small">数据一样不少</span></div>
+  </div>
+  <div style="height:14px"></div>
+  <div style="display:flex;gap:16px;align-items:flex-start">
+    <div style="flex:1.15">
+      <div class="b" style="margin-bottom:6px">欠费怎么一路走到停用、再恢复</div>
+      <div class="ledger" style="grid-template-columns:2.2fr 1fr 1fr 1.5fr">
+        <div class="h">发生了什么</div><div class="h r">服务费</div><div class="h r">欠费</div><div class="h">结果</div>
+        <div>之前累计</div><div class="r"></div><div class="r num">₱1,385.40</div><div>正常</div>
+        <div><span class="src mall">商城单</span> 送达，₱390.00 × 5%</div><div class="r num">+19.50</div><div class="r num">₱1,404.90</div><div><span class="tag warn">第一次提醒</span></div>
+        <div class="muted">…… 又完成一些单 ……</div><div class="r"></div><div class="r num">₱1,795.90</div><div></div>
+        <div><span class="src mall">商城单</span> 送达，₱530.00 × 5%</div><div class="r num">+26.50</div><div class="r num">₱1,822.40</div><div><span class="tag gold">第二次提醒</span></div>
+        <div class="muted">…… 又完成一些单 ……</div><div class="r"></div><div class="r num">₱1,988.75</div><div></div>
+        <div style="background:#fdf1ef"><span class="src mall">商城单</span> 送达，₱390.00 × 5%</div><div class="r num" style="background:#fdf1ef">+19.50</div><div class="r num" style="background:#fdf1ef"><b>₱2,008.25</b></div><div style="background:#fdf1ef"><span class="tag red">到上限，停用</span></div>
+        <div><span class="src link">链接单</span> 送达（停用前的单），₱390.00 × 0.5%</div><div class="r num">+1.95</div><div class="r num">₱2,010.20</div><div class="muted small">仍停用</div>
+        <div style="background:#eef7f0">商家转 ₱2,010.20，平台确认</div><div class="r num green" style="background:#eef7f0">−2,010.20</div><div class="r num" style="background:#eef7f0"><b>₱0.00</b></div><div style="background:#eef7f0"><span class="tag ok">付清，恢复</span></div>
+      </div>
+    </div>
+    <div style="flex:1">
+      <div class="b" style="margin-bottom:6px">账本怎么记（每张凭证加起来 = 0）</div>
+      <div class="ledger" style="grid-template-columns:1.5fr 1fr 1fr 1fr">
+        <div class="h">凭证</div><div class="h r">商户欠的</div><div class="h r">记的服务费</div><div class="h r">收到的</div>
+        <div>订单完成 <code>fee_charge</code></div><div class="r num">+19.50</div><div class="r num">−19.50</div><div class="r"></div>
+        <div>退款退回 <code>fee_return</code></div><div class="r num">−6.00</div><div class="r num">+6.00</div><div class="r"></div>
+        <div>确认付款 <code>fee_pay</code></div><div class="r num">−2,010.20</div><div class="r"></div><div class="r num">+2,010.20</div>
+      </div>
+      <div class="note gray" style="margin-top:8px">用现有的复式账本记，只能一笔一笔往下加，不能改、不能删；每小时自动对一遍，停用状态和账对不上就报警。服务费不进订单金额：顾客应付、营业额、对账一个数都不变。</div>
+      <div class="note warn" style="margin-top:8px">只付 ₱1,500.00：欠 ₱510.20，在上限以下，但没付清，<b>仍然停用</b>。</div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑨ <b>全流程：</b>来源定费率 → 完成才记 → 先欠着 → 70%、90% 提醒 → 到上限只能查看 → 转账付清 → 平台确认的那一刻自动恢复。费率、上限、提醒线、单独的优惠都由平台管理员在后台定。</div>
+</div>
+</body></html>
