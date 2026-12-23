@@ -53,6 +53,32 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 			reply(c, out, err)
 		}
 	}))
+	// 店铺拼单码 (SJ31): one a brand, a new one, printed under receipts; the
+	// receipt reads it as the fan group's code, with the orders' permission
+	auth.GET("/merchant/branches/:bid/run-codes", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		out, err := s.App.RunCodes(c, bid, currentUser(c))
+		reply(c, gin.H{"codes": out}, err)
+	}))
+	auth.POST("/merchant/branches/:bid/run-codes/:brand/reset", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		if brand, ok := idParam(c, "brand"); ok {
+			out, err := s.App.ResetRunCode(c, bid, currentUser(c), brand)
+			reply(c, out, err)
+		}
+	}))
+	auth.PUT("/merchant/branches/:bid/run-codes/:brand", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		brand, ok := idParam(c, "brand")
+		var in struct {
+			Receipt bool `json:"receipt"`
+		}
+		if ok && bind(c, &in) {
+			out, err := s.App.SetRunCodeReceipt(c, bid, currentUser(c), brand, in.Receipt)
+			reply(c, out, err)
+		}
+	}))
+	auth.GET("/merchant/branches/:bid/run-code-receipt", s.withBranch(pOrderRead, func(c *gin.Context, bid int64) {
+		out, err := s.App.RunCodeReceipt(c, bid, queryInt(c, "brand"))
+		reply(c, out, err)
+	}))
 	// paid first (SJ42–SJ47): the store's codes, the screenshots, saying a
 	// transfer came
 	auth.POST("/merchant/branches/:bid/group-runs/:id/orders/:oid/pay", s.decideRunPay)
@@ -106,6 +132,16 @@ func (s *Server) runPlaceRoutes(api *gin.RouterGroup) {
 		}
 		out, err := s.App.RunPlaceByCode(c, c.Param("code"), cid)
 		reply(c, out, err)
+	})
+	// a store's 拼单码 scanned (SJ31): counted, and whose it is
+	api.POST("/run-codes/:code/scan", s.limit(s.publicWrites), func(c *gin.Context) {
+		var in struct {
+			Again bool `json:"again"`
+		}
+		if bind(c, &in) {
+			out, err := s.App.ScanRunCode(c, c.Param("code"), in.Again)
+			reply(c, out, err)
+		}
 	})
 	api.POST("/customer/run-places/:code/watch", s.limit(s.publicWrites), func(c *gin.Context) {
 		var in struct {

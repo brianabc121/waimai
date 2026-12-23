@@ -27,6 +27,7 @@ import '../seqWords'
 import { orderNoText } from '../orderNo'
 import '../orderNoWords'
 import { ticketCheckNo } from '../handoffCheck'
+import { storeStartURL } from '../site'
 import '../handoffWords'
 import { runTag } from '../runTag'
 
@@ -37,10 +38,13 @@ const o = ref<Order | null>(null)
 onMounted(async () => {
   o.value = await get<Order>(`/merchant/orders/${props.id}`)
   void groupCode()
+  void runCodeQr()
 })
 extend({
   'tk.group_join': ['扫码加入粉丝群', 'Scan to join our customer group'],
   'tk.group_gift': ['进群送 {what}', 'Join and get {what}'],
+  'tk.run_code': ['扫码一起点', 'Scan to order together'],
+  'tk.run_code_h': ['叫上朋友：一个人发起，大家往一张单里加', 'One starts, everyone adds to one order'],
 })
 // the brand's group code under the receipt, when the store turned it on (docs/CUSTOMER_GROUP_DESIGN.md §16)
 const group = ref<{ qr: string; code: string; gift: string } | null>(null)
@@ -51,6 +55,15 @@ async function groupCode() {
   if (!r?.code) return
   const qr = await QRCode.toDataURL(`${location.origin}/g/${r.code}`, { width: 240, margin: 1 }).catch(() => '')
   if (qr) group.value = { qr, code: r.code, gift: r.gift ? couponTitle(r.gift, r.gift.currency) : '' }
+}
+// the brand's 拼单码 under the receipt, when the store turned it on (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ31)
+const runCode = ref('')
+async function runCodeQr() {
+  const bid = o.value?.branch_id
+  if (!o.value || !bid || batch || voidId) return
+  const r = await get<{ code?: string; slug?: string; store_no?: number }>(`/merchant/branches/${bid}/run-code-receipt?brand=${o.value.brand_id ?? 0}`).catch(() => null)
+  if (!r?.code || !r.slug) return
+  runCode.value = await QRCode.toDataURL(storeStartURL({ store_no: r.store_no, slug: r.slug }, r.code), { width: 240, margin: 1 }).catch(() => '')
 }
 // A ticket printed is recorded (docs/HANDOFF_CHECK_DESIGN.md Q12): the
 // rider checks the order number on it before leaving. The button, or the
@@ -147,6 +160,12 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
       <img :src="group.qr" alt="" />
       <p><b>{{ t('tk.group_join') }}</b></p>
       <p v-if="group.gift">{{ t('tk.group_gift', { what: group.gift }) }}</p>
+    </div>
+    <div v-if="runCode" class="gqr" data-testid="ticket-run-code">
+      <hr />
+      <img :src="runCode" alt="" />
+      <p><b>{{ t('tk.run_code') }}</b></p>
+      <p>{{ t('tk.run_code_h') }}</p>
     </div>
     <!-- the customer's receipt ends with the order number in small print (docs/ORDER_NO_DESIGN.md Q8):
          what to read out to the store or the platform's support; a batch or a void slip is for the kitchen -->

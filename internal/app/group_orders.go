@@ -76,6 +76,8 @@ type GOrderIn struct {
 	// Cart: sending a group order started on a store's page to a group
 	// (FX3 发到我的群聊): its message is its card there; nothing else is given
 	Cart int64 `json:"cart"`
+	// Code: started from the store's 拼单码 (SJ31), counted for its desk
+	Code string `json:"code"`
 	// the store's, found as it starts
 	branchID int64
 }
@@ -488,8 +490,10 @@ func (a *App) GroupOrderStart(ctx context.Context, customerID int64, in GOrderIn
 		if err != nil {
 			return err
 		}
-		id, err = gorderInsert(ctx, tx, customerID, 0, 0, &in, name, in.Note)
-		return err
+		if id, err = gorderInsert(ctx, tx, customerID, 0, 0, &in, name, in.Note); err != nil {
+			return err
+		}
+		return fromRunCode(ctx, tx, id, in.Code)
 	})
 	if err != nil {
 		return nil, err
