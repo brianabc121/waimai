@@ -383,13 +383,14 @@ func TestHeatRules(t *testing.T) {
 		} else {
 			wantCode(t, err, "VALIDATION")
 		}
-		if _, err := testApp.TryHeatRules(ctx, r); name != "reading further away" && err == nil {
+		if _, err := testApp.TryHeatRules(ctx, r); err == nil {
 			t.Fatalf("%s was tried", name)
 		}
 	}
-	// reading further away comes with the second part
-	bad("reading further away", func(r *app.HeatRules) { r.Mode = "on" })
 	bad("an unknown switch", func(r *app.HeatRules) { r.Mode = "maybe" })
+	bad("four of six from afar", func(r *app.HeatRules) { r.FarMax = 4 })
+	bad("more new customers than people", func(r *app.HeatRules) { r.NewShare = 101 })
+	bad("no day in the city", func(r *app.HeatRules) { r.GamedDays = 0 })
 	bad("points below 0", func(r *app.HeatRules) { r.Points["like"] = -1 })
 	bad("a report that adds", func(r *app.HeatRules) { r.Points["report"] = 5 })
 	bad("an unknown kind", func(r *app.HeatRules) { r.Points["poke"] = 1 })
@@ -435,7 +436,7 @@ func TestHeatRules(t *testing.T) {
 		t.Fatalf("what changed: %+v", page.Log[0].Changes)
 	}
 	heatRules(t, func(r *app.HeatRules) { r.Tiers = nil })
-	if try, err := testApp.TryHeatRules(ctx, app.HeatRules{Mode: "on", Points: rules.Points, WindowDays: 7, NewFactor: 0.5}); err != nil || try.Far != 0 || len(try.Alts) != 0 {
+	if try, err := testApp.TryHeatRules(ctx, app.HeatRules{Mode: "on", Points: rules.Points, WindowDays: 7, NewFactor: 0.5, GamedDays: 30}); err != nil || try.Far != 0 || len(try.Alts) != 0 {
 		t.Fatalf("试算 with no tiers: %+v %v", try, err)
 	}
 }
@@ -470,7 +471,8 @@ func TestHeatTryCities(t *testing.T) {
 
 	// a comment 20 points: 120 for the two; the first tier at 100 reaches 100 km further
 	rules := app.HeatRules{Mode: "watch", Points: map[string]float64{"like": 1, "comment": 20, "share": 2, "open": 0.2, "report": -10},
-		WindowDays: 7, NewFactor: 0.5, Tiers: []app.HeatTier{{Heat: 100, Km: 100, Gate: "auto"}}, Topics: []string{"show", "new", "deal", "store"}}
+		WindowDays: 7, NewFactor: 0.5, Tiers: []app.HeatTier{{Heat: 100, Km: 100, Gate: "auto"}}, Topics: []string{"show", "new", "deal", "store"},
+		FarMax: 2, GamedDays: 30}
 	city := func(out *app.HeatTry, id int64) app.HeatTryCity {
 		t.Helper()
 		for _, c := range out.Cities {

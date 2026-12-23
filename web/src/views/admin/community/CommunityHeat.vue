@@ -1,15 +1,19 @@
 <script setup lang="ts">
 // "热度和跨地区" (docs/PLAZA_HEAT_DESIGN.md §9): the heat's rules, their
 // "试算" on the last 30 days by the numbers on the page, saved or not, and
-// the posts with a heat taken apart. Reading posts further away is the next
-// part: until then the switch stops at "只算热度，先不扩".
-import { computed, onMounted, ref, watch } from 'vue'
+// the posts with a heat taken apart. With the switch on "打开" hot posts are
+// read in cities further away (§6): "热门动态" then also says how far each is
+// read, lists those waiting for the platform first, and the drawer has the
+// platform's hand on a post: let through, hold, keep local, push further
+// for a time, give back to its heat, or find its heat made up (§9.3).
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { ApiError } from '../../../api'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { ago, fmtDateTime } from '../util'
 import {
-  HEAT_KINDS, HEAT_TIERS_MAX, HEAT_TOPICS, cleanRules, heatPost, heatPosts, heatRules, runHeat, saveHeatRules, tryHeatRules,
-  type HeatChange, type HeatDiff, type HeatPostDetail, type HeatPostList, type HeatPostRow, type HeatRules, type HeatRulesPage, type HeatTry,
+  HEAT_ALL_KM, HEAT_KINDS, HEAT_TIERS_MAX, HEAT_TOPICS, cleanRules, heatPost, heatPosts, heatRules, runHeat, saveHeatRules, setReach, tryHeatRules,
+  type HeatChange, type HeatDiff, type HeatPostDetail, type HeatPostList, type HeatPostRow, type HeatRules, type HeatRulesPage, type HeatState, type HeatTry, type ReachIn,
 } from './heat'
 
 const tab = ref<'rules' | 'try' | 'posts'>('rules')
@@ -30,6 +34,8 @@ onMounted(load)
 
 async function save() {
   if (!r.value) return
+  // switching it on shows posts in other cities at once: asked first
+  if (r.value.mode === 'on' && page.value?.rules.mode !== 'on' && !confirm(t('cy.ht.on_confirm'))) return
   busy.value = true; error.value = ''; saved.value = false
   try {
     await saveHeatRules(cleanRules(r.value))
@@ -67,7 +73,7 @@ function diffText(d: HeatDiff): string {
   const [head, kind] = d.k.split('.')
   const k = head === 'points' ? t('cy.ht.d.points', { k: t('cy.ht.k.' + kind) }) : t('cy.ht.d.' + head)
   if (head === 'tiers' || head === 'topics') return t('cy.ht.d.changed', { k })
-  const v = (x: unknown) => head === 'mode' ? t('cy.ht.mode_' + x) : String(x)
+  const v = (x: unknown) => head === 'mode' ? t('cy.ht.mode_' + x) : typeof x === 'boolean' ? t(x ? 'cy.ht.d.yes' : 'cy.ht.d.no') : String(x)
   return t('cy.ht.d.fromto', { k, from: v(d.from), to: v(d.to) })
 }
 const logLine = (c: HeatChange) => c.changes.map(diffText).join('；')
@@ -98,17 +104,22 @@ const triedTiers = computed(() => triedJSON.value ? (JSON.parse(triedJSON.value)
 const cities = computed(() => allCities.value ? out.value?.cities ?? [] : (out.value?.cities ?? []).slice(0, 12))
 
 // ---- 热门动态 ----
-const list = ref<HeatPostList | null>(null), tier = ref(0), country = ref(''), pageNo = ref(1)
+const list = ref<HeatPostList | null>(null), tier = ref(0), country = ref(''), pageNo = ref(1), state = ref<HeatState>('')
 async function loadPosts() {
-  try { list.value = await heatPosts(tier.value, country.value, pageNo.value) } catch (e) { error.value = communityError(e) }
+  try { list.value = await heatPosts(tier.value, country.value, pageNo.value, state.value) } catch (e) { error.value = communityError(e) }
 }
+// the chips: all, past the first tier, and (once posts are read further away) by state
+const pickAll = () => { tier.value = 0; state.value = '' }
+const pickTier = () => { tier.value = 1; state.value = '' }
+const pickState = (x: HeatState) => { tier.value = 0; state.value = x }
+const on = computed(() => list.value?.rules.mode === 'on')
 // the heat worked out now instead of at the worker's next turn
 const running = ref(false), ran = ref(-1)
 async function runNow() {
   running.value = true; error.value = ''; ran.value = -1
   try { ran.value = (await runHeat()).changed; await loadPosts() } catch (e) { error.value = communityError(e) } finally { running.value = false }
 }
-watch([tier, country], () => { pageNo.value = 1; void loadPosts() })
+watch([tier, country, state], () => { pageNo.value = 1; void loadPosts() })
 watch(pageNo, loadPosts)
 const lastPage = computed(() => Math.max(1, Math.ceil((list.value?.total ?? 0) / 20)))
 function tierText(p: { tier: number }, rules: HeatRules): string {
@@ -117,11 +128,77 @@ function tierText(p: { tier: number }, rules: HeatRules): string {
   return x.all ? t('cy.ht.would_all') : t('cy.ht.would_km', { km: x.km })
 }
 const signed = (n: number) => (n > 0 ? '+' : '') + n
+// how far a post is read now, in words
+function reachText(p: { reach_km: number; reach_all?: boolean }): string {
+  return p.reach_all || p.reach_km >= HEAT_ALL_KM ? t('cy.ht.r_all') : p.reach_km > 0 ? t('cy.ht.r_km', { km: p.reach_km }) : t('cy.ht.r_home')
+}
+const waiting = (p: { wait?: string }) => p.wait === 'review' || p.wait === 'new'
+function heatError(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.code === 'HEAT_NOT_WAITING') return t('cy.ht.e_not_waiting')
+    if (e.code === 'HEAT_NOT_LIVE') return t('cy.ht.e_not_live')
+    if (e.code === 'HEAT_GAMED') return t('cy.ht.e_gamed')
+    if (e.code === 'HEAT_FAR_OFF') return t('cy.ht.e_far_off')
+    if (e.code === 'HEAT_STAYS') return t('cy.ht.e_stays')
+  }
+  return communityError(e)
+}
 
 const cur = ref<HeatPostDetail | null>(null)
 async function open(id: number) {
-  error.value = ''
+  error.value = ''; closeAct()
   try { cur.value = await heatPost(id) } catch (e) { error.value = communityError(e) }
+}
+// a post that is not in the list (no heat yet): by its number, to push it by hand
+const findID = ref('')
+function find() {
+  const id = Number(findID.value)
+  if (Number.isInteger(id) && id > 0) void open(id)
+}
+
+// ---- the platform's hand on a post (§9.3) ----
+// act: the form open in the drawer, or over a row of the list for "不放"
+const act = reactive({ id: 0, what: '' as '' | ReachIn['do'], km: 0, all: false, days: 7, date: '', note: '', busy: false, error: '', done: false })
+function closeAct() { Object.assign(act, { id: 0, what: '', note: '', error: '', busy: false }) }
+function openAct(id: number, what: ReachIn['do'], rules: HeatRules) {
+  const first = rules.tiers[0]
+  Object.assign(act, { id, what, km: first && !first.all ? first.km : 100, all: false, days: what === 'local' ? 0 : 7, date: '', note: '', error: '', done: false })
+}
+// the km offered for a push: the tiers' own, and the whole country
+const pushKm = (rules: HeatRules) => [...new Set(rules.tiers.filter(x => !x.all).map(x => x.km))].sort((a, b) => a - b)
+const maxDate = computed(() => new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10))
+const minDate = computed(() => new Date(Date.now() + 86400e3).toISOString().slice(0, 10))
+const needsNote = computed(() => act.what === 'hold' || act.what === 'local' || act.what === 'gamed')
+const actReady = computed(() => (!needsNote.value || act.note.trim().length >= 2) && (act.what !== 'manual' || act.days !== -1 || !!act.date))
+async function doReach(id: number, r: ReachIn) {
+  act.busy = true; act.error = ''; error.value = ''
+  try {
+    const d = await setReach(id, r)
+    if (cur.value?.id === id) cur.value = d
+    closeAct(); act.done = true
+    if (tab.value === 'posts') await loadPosts()
+  } catch (e) { const m = heatError(e); act.error = m; if (!cur.value) error.value = m } finally { act.busy = false }
+}
+function sendAct() {
+  if (!act.id || !act.what || !actReady.value) return
+  const r: ReachIn = { do: act.what, note: act.note.trim() }
+  if (act.what === 'manual') { r.all = act.all; r.km = act.all ? 0 : act.km }
+  if (act.what === 'manual' || act.what === 'local') {
+    // a date lasts to the end of that day here
+    if (act.days === -1) r.until = new Date(act.date + 'T23:59:59').toISOString(); else r.days = act.days
+  }
+  void doReach(act.id, r)
+}
+// a line of the post's record in words
+function logText(l: HeatPostDetail['log'][number]): string {
+  const by = l.by ?? ''
+  switch (l.what) {
+    case 'up': return t('cy.ht.d_up', { heat: l.heat, tier: l.tier })
+    case 'down': return t(l.tier ? 'cy.ht.d_down' : 'cy.ht.d_down0', { heat: l.heat, tier: l.tier })
+    case 'out': return l.reach_km >= HEAT_ALL_KM ? t('cy.ht.l.out_all') : t('cy.ht.l.out', { km: l.reach_km })
+    case 'in': return l.reach_km > 0 ? t('cy.ht.l.in', { km: l.reach_km }) : t('cy.ht.l.in0')
+    default: return t('cy.ht.l.' + l.what, { by, note: l.note ?? '' })
+  }
 }
 // the last days as a line, 0 at the bottom
 const curve = computed(() => {
@@ -160,11 +237,12 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
         <div class="seg light">
           <button type="button" :class="{ on: r.mode === 'off' }" data-testid="cyh-mode-off" @click="r.mode = 'off'">{{ t('cy.ht.mode_off') }}</button>
           <button type="button" :class="{ on: r.mode === 'watch' }" data-testid="cyh-mode-watch" @click="r.mode = 'watch'">{{ t('cy.ht.mode_watch') }}</button>
-          <button type="button" disabled :title="t('cy.ht.mode_on_soon')" data-testid="cyh-mode-on">{{ t('cy.ht.mode_on') }}</button>
+          <button type="button" :class="{ on: r.mode === 'on' }" data-testid="cyh-mode-on" @click="r.mode = 'on'">{{ t('cy.ht.mode_on') }}</button>
         </div>
         <span class="grow"></span>
         <span class="small muted" data-testid="cyh-now">{{ t('cy.ht.now', { n: page.hot }) }} · {{ page.ran_at ? t('cy.ht.ran', { t: ago(page.ran_at) }) : t('cy.ht.never') }}</span>
-        <p class="small muted wide">{{ r.mode === 'off' ? t('cy.ht.mode_off_hint') : t('cy.ht.mode_watch_hint') }} {{ t('cy.ht.mode_on_soon') }}</p>
+        <p class="small muted wide" data-testid="cyh-mode-hint">{{ r.mode === 'off' ? t('cy.ht.mode_off_hint') : r.mode === 'on' ? t('cy.ht.mode_on_hint') : t('cy.ht.mode_watch_hint') }}
+          <template v-if="page.rules.mode !== 'on'"> {{ t('cy.ht.mode_try_first') }}</template></p>
       </div>
 
       <div class="cols">
@@ -188,6 +266,33 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
               <input v-model.number="r.new_factor" type="number" min="0" max="1" step="0.1" data-testid="cyh-new" /><em>{{ t('cy.ht.people') }}</em>
             </label>
             <p class="note small">{{ t('cy.ht.fixed') }}</p>
+          </div>
+          <div class="card" data-testid="cyh-show">
+            <h3>{{ t('cy.ht.show') }}</h3>
+            <label class="fld">
+              <span>{{ t('cy.ht.far_max') }}<small class="muted">{{ t('cy.ht.far_max_hint') }}</small></span>
+              <input v-model.number="r.far_max" type="number" min="0" max="3" data-testid="cyh-far-max" /><em>{{ t('cy.ht.per_six') }}</em>
+            </label>
+            <label class="fld sw"><span>{{ t('cy.ht.hot_tab') }}<small class="muted">{{ t('cy.ht.hot_tab_hint') }}</small></span>
+              <input v-model="r.hot_tab" type="checkbox" data-testid="cyh-hot-tab" /></label>
+            <label class="fld sw"><span>{{ t('cy.ht.show_heat') }}<small class="muted">{{ t('cy.ht.show_heat_hint') }}</small></span>
+              <input v-model="r.show_heat" type="checkbox" data-testid="cyh-show-heat" /></label>
+          </div>
+          <div class="card" data-testid="cyh-safe">
+            <h3>{{ t('cy.ht.safe') }}</h3>
+            <label class="fld sw"><span>{{ t('cy.ht.hold_reports') }}<small class="muted">{{ t('cy.ht.hold_reports_hint') }}</small></span>
+              <input v-model="r.hold_reports" type="checkbox" data-testid="cyh-hold-reports" /></label>
+            <label class="fld">
+              <span>{{ t('cy.ht.new_share') }}<small class="muted">{{ t('cy.ht.new_share_hint') }}</small></span>
+              <input v-model.number="r.new_share" type="number" min="0" max="100" data-testid="cyh-new-share" /><em>%</em>
+            </label>
+            <label class="fld sw"><span>{{ t('cy.ht.edit_back') }}<small class="muted">{{ t('cy.ht.edit_back_hint') }}</small></span>
+              <input v-model="r.edit_back" type="checkbox" data-testid="cyh-edit-back" /></label>
+            <label class="fld">
+              <span>{{ t('cy.ht.gamed_days') }}<small class="muted">{{ t('cy.ht.gamed_days_hint') }}</small></span>
+              <input v-model.number="r.gamed_days" type="number" min="1" max="365" data-testid="cyh-gamed-days" /><em>{{ t('cy.ht.days') }}</em>
+            </label>
+            <p class="note small">{{ t('cy.ht.fixed2') }}</p>
           </div>
           <div class="card">
             <h3>{{ t('cy.ht.log') }}</h3>
@@ -313,36 +418,57 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
 
     <!-- 热门动态 -->
     <template v-if="tab === 'posts' && list">
-      <p class="muted small intro">{{ t('cy.ht.p_intro') }} {{ list.ran_at ? t('cy.ht.ran', { t: ago(list.ran_at) }) : t('cy.ht.never') }}</p>
+      <p class="muted small intro" data-testid="cyh-posts-intro" :data-mode="list.rules.mode">{{ on ? t('cy.ht.p_intro_on') : t('cy.ht.p_intro') }} {{ list.ran_at ? t('cy.ht.ran', { t: ago(list.ran_at) }) : t('cy.ht.never') }}</p>
       <div class="card">
         <div class="row wrap filters">
           <div class="seg light">
-            <button type="button" :class="{ on: tier === 0 }" data-testid="cyh-f-all" @click="tier = 0">{{ t('cy.ht.f_all', { n: list.all }) }}</button>
-            <button type="button" :class="{ on: tier === 1 }" data-testid="cyh-f-tier" @click="tier = 1">{{ t('cy.ht.f_tier', { n: list.tiered }) }}</button>
+            <button type="button" :class="{ on: tier === 0 && !state }" data-testid="cyh-f-all" @click="pickAll">{{ t('cy.ht.f_all', { n: list.all }) }}</button>
+            <button type="button" :class="{ on: tier === 1 }" data-testid="cyh-f-tier" @click="pickTier">{{ t('cy.ht.f_tier', { n: list.tiered }) }}</button>
+            <template v-if="on">
+              <button type="button" :class="{ on: state === 'wait', hot: list.waiting > 0 }" data-testid="cyh-f-wait" :data-n="list.waiting" @click="pickState('wait')">{{ t('cy.ht.f_wait', { n: list.waiting }) }}</button>
+              <button type="button" :class="{ on: state === 'far' }" data-testid="cyh-f-far" :data-n="list.far" @click="pickState('far')">{{ t('cy.ht.f_far', { n: list.far }) }}</button>
+              <button type="button" :class="{ on: state === 'manual' }" data-testid="cyh-f-manual" :data-n="list.hand" @click="pickState('manual')">{{ t('cy.ht.f_manual', { n: list.hand }) }}</button>
+              <button type="button" :class="{ on: state === 'local' }" data-testid="cyh-f-local" :data-n="list.local" @click="pickState('local')">{{ t('cy.ht.f_local', { n: list.local }) }}</button>
+              <button type="button" :class="{ on: state === 'held' }" data-testid="cyh-f-held" :data-n="list.held" @click="pickState('held')">{{ t('cy.ht.f_held', { n: list.held }) }}</button>
+            </template>
           </div>
           <label class="small">{{ t('cy.ht.f_country') }}
             <select v-model="country" data-testid="cyh-f-country"><option value="">{{ t('cy.ht.f_any') }}</option><option v-for="c in list.countries" :key="c" :value="c">{{ c }}</option></select></label>
+          <form v-if="on" class="find" @submit.prevent="find"><input v-model="findID" type="text" inputmode="numeric" :placeholder="t('cy.ht.find')" data-testid="cyh-find" />
+            <button type="submit" class="btn small" :disabled="!(Number(findID) > 0)" data-testid="cyh-find-go">{{ t('cy.ht.find_go') }}</button></form>
           <span class="grow"></span>
           <span v-if="ran >= 0" class="small ok" data-testid="cyh-ran" :data-n="ran">✓ {{ t('cy.ht.run_done', { n: ran }) }}</span>
           <button type="button" class="btn small" :disabled="running" data-testid="cyh-run" @click="runNow">{{ running ? t('cy.ht.try_running') : t('cy.ht.run') }}</button>
         </div>
         <div class="scroll">
           <table class="tbl posts" data-testid="cyh-posts">
-            <thead><tr><th>{{ t('cy.ht.h_post') }}</th><th>{{ t('cy.ht.h_from') }}</th><th>{{ t('cy.ht.h_heat') }}</th><th>{{ t('cy.ht.h_tier') }}</th><th>{{ t('cy.ht.h_note') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ t('cy.ht.h_post') }}</th><th>{{ t('cy.ht.h_from') }}</th><th>{{ t('cy.ht.h_heat') }}</th><th>{{ on ? t('cy.ht.h_reach') : t('cy.ht.h_tier') }}</th><th>{{ t('cy.ht.h_note') }}</th><th></th></tr></thead>
             <tbody>
-              <tr v-if="!list.posts.length"><td colspan="6" class="muted">{{ t('cy.ht.p_none') }}</td></tr>
-              <tr v-for="p in list.posts" :key="p.id" data-testid="cyh-post" :data-id="p.id" :data-heat="p.heat">
+              <tr v-if="!list.posts.length"><td colspan="6" class="muted" data-testid="cyh-posts-none">{{ t(state || tier || country ? 'cy.ht.p_none_f' : 'cy.ht.p_none') }}</td></tr>
+              <tr v-for="p in list.posts" :key="p.id" data-testid="cyh-post" :data-id="p.id" :data-heat="p.heat" :data-reach="p.reach_km" :data-mode="p.mode" :data-wait="p.wait || undefined">
                 <td class="pcell"><img v-if="p.thumb" :src="p.thumb" alt="" /><div><div class="body">{{ p.body }}</div><small class="muted">{{ p.author }} · {{ who(p) }}</small></div></td>
                 <td>{{ p.city }} <small class="muted">{{ p.country }}</small></td>
                 <td><b class="heat">🔥 {{ p.heat }}</b><small v-if="p.today" :class="p.today > 0 ? 'ok' : 'muted'">{{ t('cy.ht.today', { n: signed(p.today) }) }}</small></td>
-                <td><template v-if="p.tier">{{ t('cy.ht.tier', { n: p.tier }) }}<small class="muted">{{ tierText(p, list.rules) }}</small></template><span v-else class="muted">{{ t('cy.ht.below') }}</span></td>
+                <td v-if="on" data-testid="cyh-post-reach"><template v-if="p.tier">{{ t('cy.ht.tier', { n: p.tier }) }} · </template><b v-if="p.reach_km > 0" class="far">{{ reachText(p) }}</b><span v-else class="muted">{{ reachText(p) }}</span>
+                  <small class="muted"><template v-if="p.reach_km > 0">{{ t('cy.ht.r_cities', { n: p.cities }) }}</template><template v-if="p.until"> · {{ t('cy.ht.r_until', { t: fmtDateTime(p.until) }) }}</template></small></td>
+                <td v-else><template v-if="p.tier">{{ t('cy.ht.tier', { n: p.tier }) }}<small class="muted">{{ tierText(p, list.rules) }}</small></template><span v-else class="muted">{{ t('cy.ht.below') }}</span></td>
                 <td class="notes">
+                  <template v-if="on">
+                    <span v-if="p.gamed" class="tag bad">{{ t('cy.ht.s_gamed') }}</span>
+                    <span v-if="p.mode !== 'auto'" class="tag" :class="p.mode === 'manual' ? 'brand' : 'warn'">{{ t('cy.ht.s_' + p.mode) }}</span>
+                    <span v-if="p.wait" class="tag" :class="p.wait === 'reports' ? 'bad' : 'warn'" data-testid="cyh-post-wait">{{ t('cy.ht.s_wait_' + p.wait) }}</span>
+                  </template>
                   <span v-if="!p.takes" class="tag">{{ t('cy.ht.n_stays') }}</span>
-                  <span v-else-if="p.tier" class="tag" :class="list.rules.tiers[p.tier - 1]?.gate === 'review' ? 'warn' : 'info'">{{ list.rules.tiers[p.tier - 1]?.gate === 'review' ? t('cy.ht.n_review') : t('cy.ht.n_auto') }}</span>
-                  <span v-if="p.reports" class="tag bad">{{ t('cy.ht.n_reports') }}</span>
-                  <span v-if="p.new_pct >= 60" class="tag warn">{{ t('cy.ht.n_new', { pct: p.new_pct }) }}</span>
+                  <span v-else-if="p.tier && !on" class="tag" :class="list.rules.tiers[p.tier - 1]?.gate === 'review' ? 'warn' : 'info'">{{ list.rules.tiers[p.tier - 1]?.gate === 'review' ? t('cy.ht.n_review') : t('cy.ht.n_auto') }}</span>
+                  <span v-if="p.reports && p.wait !== 'reports'" class="tag bad">{{ t('cy.ht.n_reports') }}</span>
+                  <span v-if="p.new_pct >= 60 && p.wait !== 'new'" class="tag warn">{{ t('cy.ht.n_new', { pct: p.new_pct }) }}</span>
                 </td>
-                <td><button type="button" class="btn small" data-testid="cyh-post-open" @click="open(p.id)">{{ t('cy.ht.detail') }}</button></td>
+                <td class="ops">
+                  <template v-if="on && waiting(p)">
+                    <button type="button" class="btn small primary" :disabled="act.busy" data-testid="cyh-post-pass" @click="doReach(p.id, { do: 'pass' })">{{ t('cy.ht.pass') }}</button>
+                    <button type="button" class="btn small" data-testid="cyh-post-hold" @click="open(p.id).then(() => openAct(p.id, 'hold', list!.rules))">{{ t('cy.ht.hold') }}</button>
+                  </template>
+                  <button type="button" class="btn small" data-testid="cyh-post-open" @click="open(p.id)">{{ t('cy.ht.detail') }}</button></td>
               </tr>
             </tbody>
           </table>
@@ -363,6 +489,50 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
           <small class="muted">{{ cur.author }} · {{ who(cur) }} · {{ cur.city }} · {{ t('cy.ht.d_sent', { t: fmtDateTime(cur.at) }) }}</small>
           <div><a class="small" :href="'/p/' + cur.id" target="_blank" rel="noopener">{{ t('cy.ht.open_post') }}</a></div></div></div>
         <p v-if="!cur.live" class="note small">{{ t('cy.ht.d_gone') }}</p>
+        <!-- how far it is read, and the platform's hand on it -->
+        <div v-if="cur.rules.mode === 'on'" class="reach" data-testid="cyh-reach" :data-km="cur.reach_km" :data-mode="cur.mode" :data-wait="cur.wait || undefined">
+          <div class="row between"><b>{{ t('cy.ht.x_title') }}</b>
+            <span class="small">{{ t('cy.ht.x_now', { what: reachText(cur) }) }}<template v-if="cur.reach_km > 0"> · {{ t('cy.ht.r_cities', { n: cur.cities }) }}</template></span></div>
+          <div class="notes">
+            <span v-if="cur.gamed" class="tag bad">{{ t('cy.ht.s_gamed') }}</span>
+            <span v-if="cur.mode !== 'auto'" class="tag" :class="cur.mode === 'manual' ? 'brand' : 'warn'">{{ t('cy.ht.s_' + cur.mode) }}<template v-if="cur.until"> · {{ t('cy.ht.r_until', { t: fmtDateTime(cur.until) }) }}</template></span>
+            <span v-if="cur.wait" class="tag" :class="cur.wait === 'reports' ? 'bad' : 'warn'">{{ t('cy.ht.s_wait_' + cur.wait) }}</span>
+            <span v-if="!cur.takes" class="tag">{{ t('cy.ht.n_stays') }}</span>
+            <span v-if="!cur.far_ok" class="tag">{{ t('cy.ht.s_far_off') }}</span>
+            <span v-if="cur.ok_km > 0" class="tag info">{{ cur.ok_km >= HEAT_ALL_KM ? t('cy.ht.x_ok_all') : t('cy.ht.x_ok', { km: cur.ok_km }) }}</span>
+          </div>
+          <div v-if="act.done && !act.what" class="small ok" data-testid="cyh-act-done">✓ {{ t('cy.ht.x_done') }}</div>
+          <div v-if="!act.what" class="row wrap acts">
+            <button v-if="waiting(cur) || cur.mode === 'held'" type="button" class="btn small primary" :disabled="act.busy" data-testid="cyh-x-pass" @click="doReach(cur.id, { do: 'pass' })">{{ t('cy.ht.pass') }}</button>
+            <button v-if="cur.mode !== 'held' && (waiting(cur) || cur.reach_km > 0 || cur.tier > 0)" type="button" class="btn small" data-testid="cyh-x-hold" @click="openAct(cur.id, 'hold', cur.rules)">{{ t('cy.ht.hold') }}</button>
+            <button v-if="cur.mode !== 'auto'" type="button" class="btn small" :disabled="act.busy" data-testid="cyh-x-auto" @click="doReach(cur.id, { do: 'auto' })">{{ t('cy.ht.x_auto') }}</button>
+            <button v-if="cur.mode !== 'local'" type="button" class="btn small" data-testid="cyh-x-local" @click="openAct(cur.id, 'local', cur.rules)">{{ t('cy.ht.x_local') }}</button>
+            <button v-if="cur.live && !cur.gamed" type="button" class="btn small" data-testid="cyh-x-push" @click="openAct(cur.id, 'manual', cur.rules)">{{ t('cy.ht.x_push') }}</button>
+            <button v-if="!cur.gamed" type="button" class="btn small danger" data-testid="cyh-x-gamed" @click="openAct(cur.id, 'gamed', cur.rules)">{{ t('cy.ht.x_gamed') }}</button>
+          </div>
+          <form v-else-if="act.id === cur.id" class="actform" data-testid="cyh-act" :data-what="act.what" @submit.prevent="sendAct">
+            <b class="small">{{ act.what === 'hold' ? t('cy.ht.hold') : act.what === 'local' ? t('cy.ht.x_local') : act.what === 'manual' ? t('cy.ht.x_push') : t('cy.ht.x_gamed') }}</b>
+            <p class="small muted">{{ act.what === 'hold' ? t('cy.ht.x_hold_hint') : act.what === 'local' ? t('cy.ht.x_local_hint') : act.what === 'manual' ? t('cy.ht.x_push_hint') : t('cy.ht.x_gamed_hint', { n: cur.rules.gamed_days }) }}</p>
+            <label v-if="act.what === 'manual'" class="small">{{ t('cy.ht.x_km') }}
+              <select :value="act.all ? 'all' : String(act.km)" data-testid="cyh-act-km" @change="e => { const v = (e.target as HTMLSelectElement).value; act.all = v === 'all'; if (!act.all) act.km = Number(v) }">
+                <option v-for="k in pushKm(cur.rules)" :key="k" :value="String(k)">{{ t('cy.ht.r_km', { km: k }) }}</option>
+                <option value="all">{{ t('cy.ht.r_all') }}</option>
+              </select></label>
+            <label v-if="act.what === 'manual' || act.what === 'local'" class="small">{{ t('cy.ht.x_days') }}
+              <select v-model.number="act.days" data-testid="cyh-act-days">
+                <option v-if="act.what === 'local'" :value="0">{{ t('cy.ht.x_always') }}</option>
+                <option v-for="d in [1, 3, 7, 30]" :key="d" :value="d">{{ t('cy.ht.x_day_n', { n: d }) }}</option>
+                <option :value="-1">{{ t('cy.ht.x_date') }}</option>
+              </select>
+              <input v-if="act.days === -1" v-model="act.date" type="date" :min="minDate" :max="maxDate" data-testid="cyh-act-date" /></label>
+            <label v-if="needsNote" class="small">{{ t('cy.ht.x_note') }}
+              <textarea v-model="act.note" rows="2" maxlength="300" :placeholder="t('cy.ht.x_note_ph')" data-testid="cyh-act-note"></textarea></label>
+            <div v-if="act.error" class="banner bad small" data-testid="cyh-act-error">{{ act.error }}</div>
+            <div class="row"><button type="submit" class="btn small primary" :disabled="act.busy || !actReady" data-testid="cyh-act-send">{{ t('cy.ht.x_do') }}</button>
+              <button type="button" class="btn small" @click="closeAct">{{ t('cy.ht.x_cancel') }}</button></div>
+          </form>
+          <div v-if="act.error && !act.what" class="banner bad small" data-testid="cyh-act-error">{{ act.error }}</div>
+        </div>
         <template v-if="curve">
           <div class="small muted">{{ t('cy.ht.d_curve') }}</div>
           <svg class="curve" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"><polyline :points="curve" /></svg>
@@ -373,9 +543,21 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
         </div>
         <div class="line"><span>{{ t('cy.ht.k.report') }}</span><span class="muted">{{ t('cy.ht.d_reports', { n: num(cur.reports), p: cur.rules.points.report }) }}</span><b>{{ num(cur.report_heat) }}</b></div>
         <div class="line total"><span>{{ t('cy.ht.d_total') }} <small class="muted">{{ t('cy.ht.d_round') }}</small></span><span></span><b class="heat" data-testid="cyh-detail-heat">🔥 {{ cur.heat }}</b></div>
+        <template v-if="cur.rules.mode === 'on' && cur.city_list.length">
+          <div class="small muted">{{ t('cy.ht.c_title') }}<template v-if="cur.far_pct"> · {{ t('cy.ht.c_far_pct', { pct: cur.far_pct }) }}</template></div>
+          <table class="tbl cities" data-testid="cyh-city-list">
+            <thead><tr><th>{{ t('cy.ht.c_city') }}</th><th>{{ t('cy.ht.c_views') }}</th><th>{{ t('cy.ht.c_opens') }}</th><th>{{ t('cy.ht.c_enters') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="c in cur.city_list" :key="c.id" :class="{ past: !c.home && !c.now }" :data-city="c.id" :data-now="c.now ? '1' : undefined">
+                <td>{{ c.name }} <small class="muted inline">{{ c.home ? t('cy.ht.c_home') : c.now ? t('cy.ht.c_km', { km: c.km ?? 0 }) : t('cy.ht.c_past') }}</small></td>
+                <td>{{ c.views }}</td><td>{{ c.opens }}</td><td>{{ c.enters }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
         <div class="small muted">{{ t('cy.ht.d_log') }}</div>
-        <div v-for="(l, i) in cur.log" :key="i" class="logline small"><span class="muted">{{ fmtDateTime(l.at) }}</span>
-          <span>{{ t(l.what === 'up' ? 'cy.ht.d_up' : l.tier ? 'cy.ht.d_down' : 'cy.ht.d_down0', { heat: l.heat, tier: l.tier }) }}</span></div>
+        <div v-for="(l, i) in cur.log" :key="i" class="logline small" data-testid="cyh-logline" :data-what="l.what"><span class="muted">{{ fmtDateTime(l.at) }}</span>
+          <span>{{ logText(l) }}</span></div>
         <div class="logline small"><span class="muted">{{ fmtDateTime(cur.at) }}</span><span>{{ t('cy.ht.d_out') }}</span></div>
       </aside>
     </div>
@@ -437,6 +619,24 @@ select { width: auto; }
 .pcell { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .pcell img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex: none; }
 .notes .tag { margin-inline-end: 4px; }
+.fld.sw { grid-template-columns: minmax(0, 1fr) auto; }
+.fld.sw input { width: 18px; height: 18px; accent-color: var(--brand, #a02c20); }
+.seg.light button.hot:not(.on) { color: #b3401f; font-weight: 600; }
+.find { display: inline-flex; gap: 6px; align-items: center; }
+.find input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; width: 150px; }
+.far { color: #b3401f; }
+.ops { display: flex; gap: 6px; justify-content: flex-end; }
+.reach { display: grid; gap: 8px; border: 1px solid #f0d9c2; background: #fff8f0; border-radius: 10px; padding: 10px 12px; }
+.reach .acts { gap: 6px; }
+.btn.danger { color: var(--bad, #b42318); border-color: #f0c4be; }
+.actform { display: grid; gap: 8px; }
+.actform p { margin: 0; }
+.actform label { display: grid; gap: 4px; }
+.actform select, .actform input[type='date'] { width: 100%; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; background: #fff; }
+.actform textarea { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; resize: vertical; }
+.cities td:not(:first-child), .cities th:not(:first-child) { text-align: end; width: 52px; }
+.cities tr.past td { color: var(--muted); }
+.tbl td small.inline { display: inline; }
 .pager { justify-content: center; margin-top: 10px; }
 .shade { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 60; display: flex; justify-content: flex-end; }
 .drawer { width: min(420px, 100vw); height: 100%; overflow-y: auto; background: var(--card, #fff); padding: 16px; display: grid; gap: 10px; align-content: start; box-shadow: -8px 0 24px rgba(0, 0, 0, .15); }

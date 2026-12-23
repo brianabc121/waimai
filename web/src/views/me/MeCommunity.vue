@@ -1,11 +1,14 @@
 <script setup lang="ts">
 // "社区记录" (docs/FEED_PLAZA_DESIGN.md §11.4, §11.5): what the platform did
 // about what this customer wrote, and one appeal for each, in time. On top,
-// the heat of their posts in the plaza (docs/PLAZA_HEAT_DESIGN.md §8).
+// the heat of their posts in the plaza, and with hot posts read in cities
+// further away, the tier of each, which cities read it and why one stays at
+// home; what the platform decided about a post's reach is in the record with
+// its reason, to appeal (docs/PLAZA_HEAT_DESIGN.md §8).
 import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, t } from '../../i18n'
-import { appealMine, communityError, myActions, myHeat, type ModAction, type MyHeat } from '../../posts'
+import { appealMine, communityError, HEAT_ACTIONS, myActions, myHeat, reachWords, type ModAction, type MyHeat } from '../../posts'
 import MeIntro from './MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 
@@ -48,11 +51,16 @@ async function send(a: ModAction) {
     <div v-if="error" class="banner bad" data-testid="community-error">{{ error }}</div>
     <div v-if="heat?.on" class="card heat" data-testid="my-heat">
       <b>🔥 {{ t('fd.ht.title') }}</b>
-      <p class="small muted">{{ t('fd.ht.sub', { days: heat.days }) }}</p>
+      <p class="small muted">{{ t('fd.ht.sub', { days: heat.days }) }}<template v-if="heat.far"> {{ t('fd.ht.far_sub') }}</template></p>
+      <p v-if="heat.far && !heat.far_ok" class="small off" data-testid="my-heat-off">{{ t('fd.ht.off_hint') }} <router-link to="/me/privacy">{{ t('fd.ht.off_go') }}</router-link></p>
       <p v-if="!heat.posts.length" class="small muted" data-testid="my-heat-none">{{ t('fd.ht.none') }}</p>
       <router-link v-for="p in heat.posts" :key="p.id" :to="'/p/' + p.id" class="hp" data-testid="my-heat-post" :data-id="p.id" :data-heat="p.heat">
         <img v-if="p.thumb" :src="p.thumb" alt="" />
-        <span class="tx"><span class="bd">{{ p.body }}</span><small class="muted">{{ day(p.at) }} · {{ t('fd.ht.nums', { likes: p.likes, comments: p.comments }) }}</small></span>
+        <span class="tx"><span class="bd">{{ p.body }}</span><small class="muted">{{ day(p.at) }} · {{ t('fd.ht.nums', { likes: p.likes, comments: p.comments }) }}</small>
+          <template v-if="heat.far">
+            <small class="rc" :class="{ far: (p.city_n ?? 0) > 0 || p.all }" data-testid="my-heat-reach" :data-tier="p.tier ?? 0" :data-cities="p.city_n ?? 0">{{ reachWords(p).where }}</small>
+            <small v-if="reachWords(p).note" class="rn" :class="{ stay: !!p.stay }" data-testid="my-heat-note" :data-stay="p.stay || undefined">{{ reachWords(p).note }}</small>
+          </template></span>
         <b class="n">{{ t('fd.ht.heat', { n: p.heat }) }}</b>
       </router-link>
     </div>
@@ -64,7 +72,9 @@ async function send(a: ModAction) {
         <time class="small muted">{{ day(a.at) }}</time>
       </div>
       <p v-if="a.excerpt" class="ex">“{{ a.excerpt }}”</p>
-      <div class="small muted">{{ t('fd.a_rule', { rule: a.rule }) }}<template v-if="a.auto"> · {{ t('fd.a_auto') }}</template><template v-if="a.lifted"> · {{ t('fd.lifted') }}</template></div>
+      <!-- what the platform decided about a post's reach breaks no rule: it says why in its own words -->
+      <div v-if="HEAT_ACTIONS.includes(a.kind)" class="small muted" data-testid="action-why">{{ t('fd.a_why', { why: a.note ?? '' }) }}<template v-if="a.lifted"> · {{ t('fd.lifted') }}</template></div>
+      <div v-else class="small muted">{{ t('fd.a_rule', { rule: a.rule }) }}<template v-if="a.auto"> · {{ t('fd.a_auto') }}</template><template v-if="a.lifted"> · {{ t('fd.lifted') }}</template></div>
       <div v-if="a.appeal" class="ap" :data-appeal="a.appeal">
         <span class="tag" :class="a.appeal === 'overturned' ? 'ok' : a.appeal === 'open' ? 'info' : ''">{{ t('fd.ap.' + a.appeal) }}</span>
         <span v-if="a.appeal_note" class="small">{{ a.appeal_note }}</span>
@@ -91,6 +101,12 @@ async function send(a: ModAction) {
 .hp img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex: none; }
 .hp .tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .hp .bd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.hp .rc { color: #6f5a4b; }
+.hp .rc.far { color: #b3401f; font-weight: 600; }
+.hp .rn { color: var(--muted); }
+.hp .rn.stay { color: #b7791f; }
+.heat .off { color: #b7791f; }
+.heat .off a { color: var(--red); font-weight: 600; }
 .hp .n { color: #c0561b; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 14px; }
 .act { display: grid; gap: 6px; }
 .act.lit { outline: 2px solid var(--gold, #d4a24c); }

@@ -1,6 +1,6 @@
 // The platform's side of the posts' heat (docs/PLAZA_HEAT_DESIGN.md §9): the
-// rules, their "试算" on the last 30 days, and the posts with a heat. Texts
-// are [zh, en].
+// rules, their "试算" on the last 30 days, and the posts with a heat: how far
+// each is read, and the platform's hand on it. Texts are [zh, en].
 import { get, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import { qs } from '../util'
@@ -11,6 +11,13 @@ export interface HeatRules {
   points: Record<string, number>
   window_days: number; new_factor: number
   tiers: HeatTier[]; topics: string[]
+  // in the cities that read hot posts from afar: of six posts in a row at most
+  // far_max, the tab "热门", the number on a hot card
+  far_max: number; hot_tab: boolean; show_heat: boolean
+  // reports not decided hold a post where it is; more new customers behind it
+  // than new_share in a hundred: the platform looks first (0: never); changed
+  // while hot it goes back to its city; a writer whose heat was made up stays local gamed_days
+  hold_reports: boolean; new_share: number; edit_back: boolean; gamed_days: number
 }
 export interface HeatDiff { k: string; from: unknown; to: unknown }
 export interface HeatChange { at: string; by: string; changes: HeatDiff[] }
@@ -19,12 +26,27 @@ export interface HeatRulesPage { rules: HeatRules; defaults: HeatRules; log: Hea
 export interface HeatPostRow {
   id: number; body: string; thumb?: string; author: string; store: boolean; city: string; country: string; topic: string; at: string
   heat: number; tier: number; today: number; new_pct: number; reports: number; takes: boolean
+  // how far it is read now: km past a city's circle (reach_all: its whole
+  // country), the tier that is, in how many cities from afar; mode: by its
+  // heat, held, pushed by hand, kept local; wait: why it is not as far as its tier
+  reach_km: number; reach_all?: boolean; reach_tier: number; cities: number
+  mode: HeatMode; until?: string; wait?: '' | 'review' | 'new' | 'reports'; gamed?: boolean
 }
-export interface HeatPostList { posts: HeatPostRow[]; total: number; all: number; tiered: number; rules: HeatRules; countries: string[]; ran_at?: string }
+export type HeatMode = 'auto' | 'held' | 'manual' | 'local'
+export type HeatState = '' | 'wait' | 'far' | 'manual' | 'local' | 'held'
+export interface HeatPostList { posts: HeatPostRow[]; total: number; all: number; tiered: number; waiting: number; far: number; hand: number; local: number; held: number
+  rules: HeatRules; countries: string[]; ran_at?: string }
+export interface HeatCity { id: number; name: string; home?: boolean; now?: boolean; km?: number; views: number; opens: number; enters: number }
+export type HeatLogWhat = 'up' | 'down' | 'out' | 'in' | 'pass' | 'hold' | 'manual' | 'local' | 'auto' | 'gamed' | 'expire' | 'edit' | 'far_off'
+export interface ReachIn { do: 'pass' | 'hold' | 'auto' | 'local' | 'manual' | 'gamed'; km?: number; all?: boolean; days?: number; until?: string; note?: string }
 export interface HeatLine { kind: string; people: number; new: number; counted: number; points: number; heat: number }
 export interface HeatPostDetail extends HeatPostRow {
   lines: HeatLine[]; report_heat: number; curve: { at: string; heat: number }[]
-  log: { at: string; heat: number; tier: number; what: 'up' | 'down' }[]; rules: HeatRules; live: boolean
+  log: { at: string; heat: number; tier: number; what: HeatLogWhat; reach_km: number; by?: string; note?: string }[]; rules: HeatRules; live: boolean
+  // its own city and those that read it from afar; the part of those who
+  // opened it that did from another city; how far the platform let it
+  // through, where it holds or pushed it, and whether its writer lets it go
+  city_list: HeatCity[]; far_pct: number; ok_km: number; set_km: number; far_ok: boolean
 }
 
 export interface HeatTryBand { from: number; to: number; tier: number; posts: number }
@@ -43,8 +65,11 @@ const A = '/admin/community/heat'
 export const heatRules = () => get<HeatRulesPage>(`${A}/rules`)
 export const saveHeatRules = (r: HeatRules) => put<HeatRules>(`${A}/rules`, r)
 export const tryHeatRules = (r: HeatRules) => post<HeatTry>(`${A}/try`, r)
-export const heatPosts = (tier: number, country: string, page: number) => get<HeatPostList>(`${A}/posts${qs({ tier, country, page, page_size: 20 })}`)
+export const heatPosts = (tier: number, country: string, page: number, state: HeatState = '') => get<HeatPostList>(`${A}/posts${qs({ tier, country, state, page, page_size: 20 })}`)
 export const heatPost = (id: number) => get<HeatPostDetail>(`${A}/posts/${id}`)
+// the platform's hand on a post's reach; answers the post as it is after
+export const setReach = (id: number, r: ReachIn) => post<HeatPostDetail>(`${A}/posts/${id}/reach`, r)
+export const HEAT_ALL_KM = 20000
 export const runHeat = () => post<{ changed: number }>(`${A}/run`)
 
 // cleanRules is the rules as the server takes them: numbers where a box was emptied.
@@ -56,6 +81,8 @@ export function cleanRules(r: HeatRules): HeatRules {
     mode: r.mode, points, window_days: Math.round(n(r.window_days)), new_factor: n(r.new_factor),
     tiers: r.tiers.map(x => ({ heat: Math.round(n(x.heat)), km: x.all ? 0 : Math.round(n(x.km)), all: !!x.all, gate: x.gate })),
     topics: HEAT_TOPICS.filter(x => r.topics.includes(x)),
+    far_max: Math.round(n(r.far_max)), hot_tab: !!r.hot_tab, show_heat: !!r.show_heat,
+    hold_reports: !!r.hold_reports, new_share: Math.round(n(r.new_share)), edit_back: !!r.edit_back, gamed_days: Math.round(n(r.gamed_days)),
   }
 }
 
@@ -69,8 +96,24 @@ extend({
   'cy.ht.mode_off_hint': ['不算热度，顾客和商家也看不到热度。', 'No heat is worked out; customers and stores see none.'],
   'cy.ht.mode_watch_hint': ['现在是观察阶段：热度照常算，平台、作者和商家看得到；动态还只在自己的城市圈里显示。',
     'Watching for now: the heat is worked out and shown to the platform, the writer and the store; posts still show in their own city only.'],
-  'cy.ht.mode_on_soon': ['“打开”要等跨地区展示上线（下一批）。现在先用“试算”看看档位定多少合适。',
-    '"On" comes with reading further away (the next part). Use "Try" for now to find the right tiers.'],
+  'cy.ht.mode_on_hint': ['已打开：热度到了档位的动态，离它够近的城市的广场也能看到。关掉或回到观察，5 分钟内全部收回。',
+    'On: a post whose heat reaches a tier shows in the plazas of the cities near enough. Switched off or back to watching, all of it comes back within 5 minutes.'],
+  'cy.ht.mode_try_first': ['打开之前，建议先用“试算”看看档位定多少合适。', 'Before switching on, use "Try" to find the right tiers.'],
+  'cy.ht.on_confirm': ['打开以后，过了档位的动态会出现在别的城市的广场里（最高档按档位表先等放行）。确定打开吗？',
+    'Once on, posts past a tier show in the plazas of other cities (those of a tier that waits, after the platform lets them). Switch on?'],
+  // in the cities that read them
+  'cy.ht.show': ['在别的城市怎么出现', 'In the cities that read them'],
+  'cy.ht.far_max': ['外地热门最多占多少', 'How many from afar'], 'cy.ht.far_max_hint': ['每 6 条里最多几条外地的；平台手动推的也算在里面。0 = 只接在本地的后面', 'Of six posts in a row; those pushed by hand count too. 0: only after the city\'s own'],
+  'cy.ht.per_six': ['条 / 每 6 条', 'of six'],
+  'cy.ht.hot_tab': ['“热门”标签页', 'The tab "Hot"'], 'cy.ht.hot_tab_hint': ['推荐 · 最新 · 热门 · 关注；列这个城市能看到的热度最高的 50 条', 'For you · Latest · Hot · Following: the 50 hottest the city reads'],
+  'cy.ht.show_heat': ['卡片上显示热度数字', 'The number on a hot card'], 'cy.ht.show_heat_hint': ['关掉就只显示“热门”两个字', 'Off: the card only says "Hot"'],
+  // safety
+  'cy.ht.safe': ['安全', 'Safety'],
+  'cy.ht.hold_reports': ['有没处理完的举报时，先不往外扩', 'With reports not decided, go no further'], 'cy.ht.hold_reports_hint': ['已经扩出去的保持不动，处理完再继续', 'What is out stays; it goes on once they are decided'],
+  'cy.ht.new_share': ['新顾客的互动超过这个比例，先放行再扩', 'More new customers than this: the platform first'], 'cy.ht.new_share_hint': ['防小号刷热度；0 = 不看这一条', 'Against made-up accounts; 0: not looked at'],
+  'cy.ht.edit_back': ['上热门以后改了正文或图片，回到本城', 'Changed while hot, back to its city'], 'cy.ht.edit_back_hint': ['自动的档位下一轮恢复，要放行的档位重新等放行', 'Tiers that go by themselves return at the next count; those that wait, wait again'],
+  'cy.ht.gamed_days': ['刷热度被认定以后，只在本城', 'After heat is found made up, local for'], 'cy.ht.gamed_days_hint': ['这条热度清零；这个账号（商家按品牌）的动态这段时间只在本城显示', 'That post\'s heat is zero; the account\'s posts (a store\'s by brand) stay in their city this long'],
+  'cy.ht.fixed2': ['先固定的三个数：降档等 6 小时、发出满 30 天不再跨地区、进“热门”标签页最低热度 20。', 'Fixed for now: a tier lost after 6 hours below it, nothing further after 30 days, at least a heat of 20 for the tab "Hot".'],
   'cy.ht.now': ['现在有 {n} 条动态过了第 1 档', '{n} posts are past the first tier now'],
   'cy.ht.ran': ['上次计算 {t}', 'Last worked out {t}'], 'cy.ht.never': ['还没算过', 'Not worked out yet'],
   // how the heat is made
@@ -111,6 +154,9 @@ extend({
   'cy.ht.log': ['改动记录', 'Changes'], 'cy.ht.log_none': ['还没改过', 'None yet'],
   'cy.ht.d.mode': ['跨地区展示', 'Reading further away'], 'cy.ht.d.window_days': ['只算最近几天', 'Days counted'], 'cy.ht.d.new_factor': ['新顾客算几个人', 'A new customer'],
   'cy.ht.d.tiers': ['档位表', 'The tiers'], 'cy.ht.d.topics': ['可以跨地区的内容', 'What may be read further away'], 'cy.ht.d.points': ['{k}的分数', 'Points of {k}'],
+  'cy.ht.d.far_max': ['外地热门最多占多少', 'How many from afar'], 'cy.ht.d.hot_tab': ['“热门”标签页', 'The tab "Hot"'], 'cy.ht.d.show_heat': ['卡片上显示热度数字', 'The number on a hot card'],
+  'cy.ht.d.hold_reports': ['有举报先不往外扩', 'Reports hold it'], 'cy.ht.d.new_share': ['新顾客比例', 'Share of new customers'], 'cy.ht.d.edit_back': ['改了正文回本城', 'Changed, back home'],
+  'cy.ht.d.gamed_days': ['刷热度后限本城天数', 'Days local after made-up heat'], 'cy.ht.d.yes': ['开', 'on'], 'cy.ht.d.no': ['关', 'off'],
   'cy.ht.d.fromto': ['{k}：{from} → {to}', '{k}: {from} → {to}'], 'cy.ht.d.changed': ['改了{k}', '{k} changed'],
   'cy.ht.try_btn': ['先试算', 'Try first'], 'cy.ht.save': ['保存', 'Save'], 'cy.ht.saved': ['已保存，5 分钟内生效', 'Saved: in force within 5 minutes'],
   'cy.ht.reset': ['恢复默认', 'Defaults'], 'cy.ht.dirty': ['有没保存的改动', 'Changes not saved'],
@@ -138,6 +184,45 @@ extend({
   // the posts
   'cy.ht.p_intro': ['所有有热度的动态，按热度从高到低，每 5 分钟更新。现在是观察阶段，这里只看不扩。',
     'Every post with a heat, the hottest first, every 5 minutes. Watching for now: nothing here is read further away yet.'],
+  'cy.ht.p_intro_on': ['所有有热度的动态和平台手动处理过的动态，等放行的排最前，其余按热度从高到低，每 5 分钟更新。',
+    'Every post with a heat or in the platform\'s hand: those waiting first, then the hottest, every 5 minutes.'],
+  'cy.ht.f_wait': ['等放行 {n}', 'Waiting {n}'], 'cy.ht.f_far': ['已在外地 {n}', 'Read further {n}'], 'cy.ht.f_manual': ['平台推荐 {n}', 'Pushed {n}'],
+  'cy.ht.f_local': ['限本城 {n}', 'Kept local {n}'], 'cy.ht.f_held': ['不放 {n}', 'Held {n}'],
+  'cy.ht.find': ['按编号找动态', 'Find a post by number'], 'cy.ht.find_go': ['打开', 'Open'],
+  'cy.ht.h_reach': ['展示范围', 'Read'],
+  'cy.ht.r_home': ['只在本城', 'In its city only'], 'cy.ht.r_km': ['多 {km} 公里', '{km} km further'], 'cy.ht.r_all': ['全国', 'The whole country'],
+  'cy.ht.r_cities': ['{n} 个外地城市', '{n} cities from afar'], 'cy.ht.r_until': ['到 {t}', 'until {t}'],
+  'cy.ht.s_wait_review': ['等放行', 'Waiting'], 'cy.ht.s_wait_new': ['等放行：新顾客多', 'Waiting: mostly new'], 'cy.ht.s_wait_reports': ['有举报，先不扩', 'Reports: no further'],
+  'cy.ht.s_manual': ['平台推荐', 'Pushed'], 'cy.ht.s_local': ['限本城', 'Kept local'], 'cy.ht.s_held': ['不放', 'Held'], 'cy.ht.s_gamed': ['认定刷热度', 'Heat made up'],
+  'cy.ht.s_far_off': ['作者关了跨地区', 'Writer says no'],
+  'cy.ht.pass': ['放行', 'Let through'], 'cy.ht.hold': ['不放', 'Hold'],
+  // the platform's hand, in the drawer
+  'cy.ht.x_title': ['展示范围', 'How far it is read'],
+  'cy.ht.x_now': ['现在：{what}', 'Now: {what}'], 'cy.ht.x_ok': ['已放行到多 {km} 公里', 'Let through to {km} km further'], 'cy.ht.x_ok_all': ['已放行到全国', 'Let through to the whole country'],
+  'cy.ht.x_auto': ['跟着热度走', 'By its heat'], 'cy.ht.x_local': ['只在本城', 'In its city only'], 'cy.ht.x_push': ['手动推远', 'Push further'], 'cy.ht.x_gamed': ['认定刷热度', 'Heat made up'],
+  'cy.ht.x_km': ['推到多远', 'How far'], 'cy.ht.x_days': ['保持多久', 'For how long'], 'cy.ht.x_day_n': ['{n} 天', '{n} days'], 'cy.ht.x_date': ['到指定日期', 'Until a date'],
+  'cy.ht.x_always': ['一直，到平台改回来', 'Until the platform changes it'],
+  'cy.ht.x_note': ['原因（会告诉作者，作者可以申诉）', 'Why (the writer is told and may appeal)'], 'cy.ht.x_note_ph': ['比如：评论里大多是今天注册的账号', 'For example: most who commented signed up today'],
+  'cy.ht.x_do': ['确定', 'Do it'], 'cy.ht.x_cancel': ['取消', 'Cancel'],
+  'cy.ht.x_push_hint': ['手动推远的在顾客端标“平台推荐”，不标“热门”；到期回到“跟着热度走”。', 'A post pushed by hand says "Featured", not "Hot", to readers; when the time is over it goes by its heat again.'],
+  'cy.ht.x_gamed_hint': ['这条动态的热度清零；{n} 天内这个账号的动态只在本城显示。会通知作者，可以申诉。', 'This post\'s heat is set to zero; for {n} days the account\'s posts stay in their city. The writer is told and may appeal.'],
+  'cy.ht.x_hold_hint': ['留在现在的范围，热度再涨也不再往外扩。会通知作者，可以申诉。', 'It stays as far as it is, whatever its heat. The writer is told and may appeal.'],
+  'cy.ht.x_local_hint': ['马上从别的城市收回。会通知作者，可以申诉。', 'It comes back from the other cities at once. The writer is told and may appeal.'],
+  'cy.ht.x_done': ['已处理', 'Done'],
+  'cy.ht.e_not_waiting': ['这条动态现在不在等放行', 'This post is not waiting now'], 'cy.ht.e_not_live': ['这条动态不在广场里，或者发出已经超过 30 天', 'This post is not in the plaza, or went out more than 30 days ago'],
+  'cy.ht.e_gamed': ['这条动态已经认定过刷热度', 'The heat of this post was found made up already'],
+  'cy.ht.e_far_off': ['作者关了“热门时让更远的城市看到”，不能推远', 'Its writer does not let cities further away read their posts'],
+  'cy.ht.e_stays': ['这位作者有动态被认定刷热度，这段时间他的动态只在本城，不能推远', 'A heat of this writer was found made up: their posts stay in their city for now'],
+  'cy.ht.c_title': ['哪些城市能看到', 'The cities that read it'], 'cy.ht.c_home': ['本城', 'own city'], 'cy.ht.c_km': ['{km} 公里', '{km} km'], 'cy.ht.c_past': ['已收回', 'no longer'],
+  'cy.ht.c_views': ['看过', 'Seen'], 'cy.ht.c_opens': ['点开', 'Opened'], 'cy.ht.c_enters': ['进店', 'To the store'],
+  'cy.ht.c_far_pct': ['点开的人里，外地城市占 {pct}%', '{pct}% of those who opened it did from another city'],
+  'cy.ht.l.out': ['展示范围扩到多 {km} 公里', 'Read {km} km further'], 'cy.ht.l.out_all': ['展示范围扩到全国', 'Read in the whole country'],
+  'cy.ht.l.in': ['展示范围收到多 {km} 公里', 'Back to {km} km further'], 'cy.ht.l.in0': ['收回到本城', 'Back in its city'],
+  'cy.ht.l.pass': ['{by} 放行', '{by} let it through'], 'cy.ht.l.hold': ['{by} 不放：{note}', '{by} held it: {note}'],
+  'cy.ht.l.manual': ['{by} 手动推远', '{by} pushed it further'], 'cy.ht.l.local': ['{by} 限本城：{note}', '{by} kept it local: {note}'],
+  'cy.ht.l.auto': ['{by} 改回跟着热度走', '{by} gave it back to its heat'], 'cy.ht.l.gamed': ['{by} 认定刷热度：{note}', '{by} found its heat made up: {note}'],
+  'cy.ht.l.expire': ['平台设的期限到了，回到跟着热度走', 'The platform\'s time is over: by its heat again'], 'cy.ht.l.edit': ['作者改了内容，回到本城', 'Changed by its writer: back in its city'],
+  'cy.ht.l.far_off': ['作者关了“热门时让更远的城市看到”，回到本城', 'Its writer switched "let cities further away read it" off: back in its city'],
   'cy.ht.f_all': ['全部 {n}', 'All {n}'], 'cy.ht.f_tier': ['过了第 1 档 {n}', 'Past the first tier {n}'], 'cy.ht.f_country': ['国家', 'Country'], 'cy.ht.f_any': ['所有国家', 'Every country'],
   'cy.ht.h_post': ['动态', 'Post'], 'cy.ht.h_from': ['来自', 'From'], 'cy.ht.h_heat': ['热度', 'Heat'], 'cy.ht.h_tier': ['档位', 'Tier'], 'cy.ht.h_note': ['情况', 'Notes'],
   'cy.ht.today': ['今天 {n}', 'today {n}'], 'cy.ht.below': ['没到第 1 档', 'Below the first tier'],
@@ -145,7 +230,7 @@ extend({
   'cy.ht.n_auto': ['自动', 'By itself'], 'cy.ht.n_review': ['要先放行', 'The platform first'], 'cy.ht.n_stays': ['话题不参加', 'Stays at home'],
   'cy.ht.n_new': ['新顾客占 {pct}%', '{pct}% new customers'], 'cy.ht.n_reports': ['有举报没处理', 'Reports open'],
   'cy.ht.store': ['商家', 'Store'], 'cy.ht.customer': ['顾客', 'Customer'],
-  'cy.ht.detail': ['明细', 'Details'], 'cy.ht.p_none': ['还没有动态有热度', 'No post has a heat yet'], 'cy.ht.open_post': ['打开动态', 'Open the post'],
+  'cy.ht.detail': ['明细', 'Details'], 'cy.ht.p_none': ['还没有动态有热度', 'No post has a heat yet'], 'cy.ht.p_none_f': ['这一类现在没有动态', 'None of this kind now'], 'cy.ht.open_post': ['打开动态', 'Open the post'],
   'cy.ht.d_title': ['热度明细', 'The heat, taken apart'], 'cy.ht.d_curve': ['最近 7 天的热度', 'The last 7 days'],
   'cy.ht.d_people': ['{n} 人', '{n} people'], 'cy.ht.d_new': ['新顾客 {n} 人', '{n} new'], 'cy.ht.d_calc': ['{n} 人 × {p}', '{n} × {p}'],
   'cy.ht.d_reports': ['{n} 分 × {p}', '{n} × {p}'], 'cy.ht.d_total': ['热度', 'Heat'], 'cy.ht.d_round': ['四舍五入，最低 0', 'Rounded, never below 0'],

@@ -9,6 +9,9 @@
 // this is 动态; 二手闲置 and 求职招聘 are /market and /jobs. A city is read
 // 100 km around its middle; once that is all, what is farther in its country
 // follows under a line (docs/PLAZA_RADIUS_DESIGN.md §6.2, §6.4).
+// Hot posts of cities further away are among the city's own, marked "热门";
+// those left over follow under a line "外地热门", before what is farther; a
+// tab "热门" lists the hottest the city reads (docs/PLAZA_HEAT_DESIGN.md §7).
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
@@ -34,7 +37,13 @@ const state = reactive({ posts: [] as FeedPost[], more: false, busy: false, erro
 // "更远的动态": past the city's circle, once what is in it is all shown
 const far = reactive({ posts: [] as FeedPost[], more: false, busy: false, on: false })
 
-const tabs = ['rec', 'new', 'follow'] as const
+// "热门" when the platform has hot posts read further away and keeps the tab
+const hotTab = ref(false)
+const tabs = computed(() => hotTab.value ? ['rec', 'new', 'hot', 'follow'] : ['rec', 'new', 'follow'])
+// the city's list ends with the hot posts from afar that found no place among its own
+const headAt = computed(() => state.posts.findIndex(p => p.far_head))
+const own = computed(() => headAt.value < 0 ? state.posts : state.posts.slice(0, headAt.value))
+const hotFar = computed(() => headAt.value < 0 ? [] : state.posts.slice(headAt.value))
 const banner = computed(() => {
   const c = city.value
   if (!c) return ''
@@ -62,6 +71,9 @@ async function load(reset: boolean) {
   try {
     const p = await plazaFeed(c.id, { ...ask, offset: reset ? 0 : given })
     if (n !== seq) return
+    hotTab.value = !!p.hot_tab
+    // the tab was taken away, or a link names it where there is none
+    if (ask.tab === 'hot' && !p.hot_tab) { state.busy = false; ask.tab = 'rec'; return }
     given = (reset ? 0 : given) + p.posts.length
     state.posts = reset ? p.posts : addPage(state.posts, p.posts, x => x.id)
     state.more = p.more && p.posts.length > 0; state.needLogin = !!p.need_login; state.paused = !!p.paused; state.done = true
@@ -69,7 +81,7 @@ async function load(reset: boolean) {
   } catch (e) { if (n === seq) state.error = plazaError(e) }
   if (n !== seq) return
   state.busy = false
-  if (!state.more && !state.error && ask.tab !== 'follow' && !far.on) void loadFar()
+  if (!state.more && !state.error && ask.tab !== 'follow' && ask.tab !== 'hot' && !far.on) void loadFar()
   else if (!state.error) void stillNear()
 }
 async function loadFar() {
@@ -224,7 +236,7 @@ const login = () => signedIn(router)
     <div v-else-if="state.needLogin" class="pz-empty">{{ t('pz.follow_login') }}
       <div class="acts"><button type="button" class="btn primary" @click="login">{{ t('me.login') }}</button></div></div>
     <div v-else-if="state.done && !state.busy && !state.posts.length" class="pz-empty" data-testid="plaza-empty">
-      <template v-if="ask.q || ask.tab === 'follow'"><p class="quiet">{{ ask.q ? t('pz.none_q') : t('pz.none_follow') }}</p></template>
+      <template v-if="ask.q || ask.tab === 'follow' || ask.tab === 'hot'"><p class="quiet">{{ ask.q ? t('pz.none_q') : ask.tab === 'hot' ? t('pz.none_hot') : t('pz.none_follow') }}</p></template>
       <template v-else>
         <svg class="ill" viewBox="0 0 120 104" width="120" height="104" aria-hidden="true"><ellipse cx="60" cy="94" rx="46" ry="7" fill="#efdcc0" /><path d="M18 52h84c0 22-18.8 36-42 36S18 74 18 52z" fill="#a02c20" /><path d="M18 52h84" stroke="#f4cf73" stroke-width="4" stroke-linecap="round" /><path d="M30 62c8 10 18 14 30 14s22-4 30-14" fill="none" stroke="#f4cf73" stroke-opacity=".55" stroke-width="2" /><path d="M44 40c-4-6 4-10 0-17M60 38c-4-6 4-10 0-17M76 40c-4-6 4-10 0-17" fill="none" stroke="#d9b98a" stroke-width="3" stroke-linecap="round" /></svg>
         <h3>{{ t('pz.empty_t') }}</h3>
@@ -232,7 +244,11 @@ const login = () => signedIn(router)
         <div class="acts"><router-link to="/" class="btn primary">{{ t('pz.go_mall') }}</router-link><button type="button" class="btn" @click="choosing = true">{{ t('pz.cities') }}</button></div>
       </template>
     </div>
-    <PlazaCards :posts="state.posts" />
+    <PlazaCards :posts="own" />
+    <template v-if="hotFar.length">
+      <div class="farline hot" data-testid="plaza-far-hot">{{ t('pz.far_hot') }}</div>
+      <PlazaCards :posts="hotFar" data-testid="plaza-far-hot-cards" />
+    </template>
     <template v-if="far.on && far.posts.length && city">
       <div class="farline" data-testid="plaza-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
       <PlazaCards :posts="far.posts" far data-testid="plaza-far-cards" />
@@ -256,6 +272,7 @@ const login = () => signedIn(router)
 <style scoped>
 .farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
 .farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
+.farline.hot { color: #b3401f; }
 .end { display: grid; place-items: center; padding: 18px 0 8px; min-height: 20px; }
 .quiet { padding: 34px 0; }
 .fresh { justify-self: center; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 13px; font-weight: 600; padding: 6px 16px; cursor: pointer; box-shadow: 0 3px 10px rgba(143, 37, 27, .25); }

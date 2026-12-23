@@ -1,15 +1,27 @@
-// The heat of posts in the plaza in a real browser (docs/PLAZA_HEAT_DESIGN.md,
-// first part: the heat is worked out and shown, nothing is read further away
-// yet). A customer writes in Makati's plaza; two new customers like it,
+// The heat of posts in the plaza in a real browser (docs/PLAZA_HEAT_DESIGN.md):
+// first the heat is worked out and shown, then hot posts are read in a city
+// further away. A customer writes in Makati's plaza; two new customers like it,
 // comment and pass it on, one of them with "复制链接" on the post's page.
 // By hand: a new customer counts for half a person, so each brings
 // 0.5 (like) + 1.5 (comment) + 1 (share) + 0.1 (open) = 3.1; two, 6.2: heat 6.
-// The platform's "热度和跨地区": "打开" is not there yet; the first tier
+// The platform's "热度和跨地区": only worked out to begin with; the first tier
 // lowered to 5 on the page says "有没保存的改动", "试算" lists the post among
 // those that would reach a tier, the numbers are saved and noted; "现在重算"
 // and "热门动态" lists the post at 6 in tier 1, its heat taken apart kind by
 // kind. The writer reads the 6 in "社区记录". The store's own post, liked by
 // both, shows 热度 1 in its list.
+// Then a second city 150 km north (Quezon City taken out of Makati, its
+// middle moved), and the platform switches "打开" with the first tier 200 km
+// further and a comment worth 20: the post is 1 + 20 + 2 + 0.2 = 23. Both
+// who stand behind it are new customers, so it waits ("等放行"); the platform
+// lets it through, and a reader in the other city sees it marked "热门 23",
+// "来自 … · … 公里", in the tab "热门" too, with a line on the post's page
+// saying why it is there; what that reader opened is counted for their city.
+// The writer reads the city in "社区记录" and gets a notice; their switch
+// "热门时让更远的城市看到" takes it back and gives it out again. The platform
+// pushes the store's post by hand: "平台推荐" to the reader, the city's
+// numbers in the store's list. "只在本城" with a reason takes the customer's
+// post back, and the writer reads the reason with an appeal to make.
 // Usage: BASE_URL=http://localhost:8080 node e2e/plaza-heat.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -105,13 +117,13 @@ await admin.click(tid('nav-community-heat'))
 await admin.waitForSelector(tid('community-heat'))
 await admin.waitForSelector(tid('cyh-tiers'))
 expect(await admin.locator(tid('cyh-mode-watch')).evaluate(e => e.classList.contains('on')), '"只算热度，先不扩" is the switch')
-expect(await admin.isDisabled(tid('cyh-mode-on')), '"打开" waits for reading further away')
+expect(!(await admin.isDisabled(tid('cyh-mode-on'))), '"打开" can be chosen')
 expect(await admin.inputValue(tid('cyh-pt-comment')) === '3' && await admin.inputValue(tid('cyh-tier-heat-0')) === '100', 'the defaults are on the page')
 expect(await admin.isDisabled(tid('cyh-save')), 'nothing to save yet')
 await admin.fill(tid('cyh-tier-heat-0'), '5')
 await admin.waitForSelector(tid('cyh-dirty'))
 await shot(admin, 'heat-01-rules')
-step('"热度和跨地区 → 规则": only worked out for now, "打开" not there yet; the first tier lowered to 5 is not saved')
+step('"热度和跨地区 → 规则": only worked out for now; the first tier lowered to 5 is not saved')
 
 await admin.click(tid('cyh-try'))
 await admin.waitForSelector(tid('cyh-try-out'))
@@ -186,19 +198,175 @@ if (inPlaza === 'in') {
   step(`the store's post #${storePost} is not in the plaza (${inPlaza}): no heat on it`)
 }
 
+// ---- read further away: a second city 150 km north of Makati ----
+const qc = (await api(admin, 'POST', `/admin/community/plazas/${makati.id}/split`, { country: 'PH', province: 'Metro Manila', city: 'Quezon City' })).id
+await api(admin, 'PUT', `/admin/community/plazas/${qc}/circle`, { center: [15.905, 121.02], radius_km: 30 })
+await api(admin, 'PUT', `/admin/community/plazas/${qc}`, { name: 'Quezon City', open: 'on', names: {} })
+const cityList = await api(admin, 'GET', '/plaza/cities')
+const far = cityList.countries.flatMap(c => c.cities).find(c => c.id === qc)
+expect(far && far.open && far.slug, `the second city is open: ${JSON.stringify(far)}`)
+const farPath = `/plaza/ph/${far.slug}`
+// while the platform only watches, the other city's plaza is as it was
+const reader = await customer({ width: 390, height: 844 })
+await reader.goto(BASE + farPath)
+await reader.waitForSelector(`${tid('plaza')}[data-city="${qc}"]`)
+await reader.waitForSelector(`${tid('plaza-empty')}, ${tid('plaza-cards')}`)
+// (past the city's circle it is under "更远的动态", as it always was: no mark on it)
+expect(await reader.locator('[data-tab=hot]').count() === 0 && await reader.locator(`${tid('plaza-card')}[data-far="1"]`).count() === 0 && await reader.locator(tid('card-hot')).count() === 0,
+  'only watched: no tab "热门" and no post marked hot')
+
+// "打开", the first tier 200 km further, a comment worth 20: 1 + 20 + 2 + 0.2 = 23
+await admin.click(tid('cyh-mode-on'))
+await admin.fill(tid('cyh-tier-km-0'), '200')
+await admin.fill(tid('cyh-pt-comment'), '20')
+expect(await admin.inputValue(tid('cyh-far-max')) === '2' && await admin.isChecked(tid('cyh-hot-tab')) && await admin.inputValue(tid('cyh-new-share')) === '60',
+  'at most 2 of 6 from afar, the tab "热门", 60% new customers: the defaults are on the page')
+await admin.click(tid('cyh-save'))
+await admin.waitForSelector(tid('cyh-saved'))
+expect((await admin.locator(tid('cyh-mode-hint')).innerText()).includes('已打开'), 'the switch says it is on')
+await admin.click(tid('cyh-tab-posts'))
+await admin.waitForSelector(tid('cyh-posts'))
+await admin.click(tid('cyh-run'))
+await admin.waitForSelector(tid('cyh-ran'))
+// both who stand behind it are new customers: the platform looks first
+await admin.click(tid('cyh-f-wait'))
+const waitRow = admin.locator(`${tid('cyh-post')}[data-id="${post.id}"][data-wait="new"]`)
+await waitRow.waitFor()
+expect(await waitRow.getAttribute('data-heat') === '23' && await waitRow.getAttribute('data-reach') === '0', `waiting at 23, in its city: ${await waitRow.innerText()}`)
+await shot(admin, 'heat-06-waiting')
+await waitRow.locator(tid('cyh-post-pass')).click()
+await waitRow.waitFor({ state: 'detached' })
+await admin.click(tid('cyh-f-far'))
+const farRow = admin.locator(`${tid('cyh-post')}[data-id="${post.id}"][data-reach="200"]`)
+await farRow.waitFor()
+expect((await farRow.locator(tid('cyh-post-reach')).innerText()).includes('1 个外地城市'), `one city from afar: ${await farRow.innerText()}`)
+step(`"打开" with the first tier 200 km further: the post is 23, waits because both behind it are new customers; "放行" and it is read 200 km further, in 1 city`)
+
+// ---- the reader in the other city ----
+await reader.reload()
+const card = reader.locator(`${tid('plaza-card')}[data-id="${post.id}"][data-far="1"]`)
+await card.waitFor()
+expect((await card.locator(tid('card-hot')).innerText()).includes('热门 23'), `the card says ${await card.locator(tid('card-hot')).innerText()}`)
+const where = await card.locator(tid('card-where')).innerText()
+expect(where.includes('来自') && where.includes('公里'), `where it is from: ${where}`)
+await shot(reader, 'heat-07-far-city')
+await reader.click('[data-tab=hot]')
+await reader.locator(`${tid('plaza-card')}[data-id="${post.id}"]`).waitFor()
+await shot(reader, 'heat-08-hot-tab')
+// opened from there: a line says why it is here, and the mark is counted for this city
+const counted = reader.waitForRequest(r => r.url().endsWith('/posts/events') && (r.postData() ?? '').includes(`"city":${qc}`) && (r.postData() ?? '').includes('"open"'), { timeout: 20000 })
+await reader.locator(`${tid('plaza-card')}[data-id="${post.id}"]`).click()
+await reader.waitForSelector(tid('post-far'))
+const farNote = await reader.locator(tid('post-far')).innerText()
+expect(farNote.includes('外地热门') && farNote.includes('公里') && farNote.includes('Quezon City'), `the line on the post: ${farNote}`)
+await shot(reader, 'heat-09-far-post')
+await counted
+let detail = await api(admin, 'GET', `/admin/community/heat/posts/${post.id}`)
+let there = detail.city_list.find(c => c.id === qc)
+expect(there && there.now && there.opens === 1 && detail.far_pct > 0, `the other city's numbers: ${JSON.stringify(detail.city_list)}`)
+step(`a reader in the other city sees it "热门 23 · ${where}", in the tab "热门" too; the post's page says "${farNote.split('\n')[0]}"; their opening it is counted for that city`)
+
+// ---- the writer: the city in "社区记录", a notice, and the switch ----
+await writer.goto(BASE + '/me/community')
+const reach = writer.locator(`${tid('my-heat-post')}[data-id="${post.id}"] ${tid('my-heat-reach')}`)
+await reach.waitFor()
+expect(await reach.getAttribute('data-cities') === '1' && (await reach.innerText()).includes('Quezon City') && (await reach.innerText()).includes('第 1 档'),
+  `社区记录 says: ${await reach.innerText()}`)
+await shot(writer, 'heat-10-mine-far')
+const notices = await api(writer, 'GET', '/customer/messages')
+expect(JSON.stringify(notices).includes('community.heat_up'), 'the writer was told it is hot')
+await writer.goto(BASE + '/me/privacy')
+await writer.waitForSelector(tid('privacy-far'))
+expect(await writer.isChecked(tid('privacy-far')), '"热门时让更远的城市看到" is on to begin with')
+await writer.click(tid('privacy-far'))
+await writer.waitForSelector(tid('privacy-saved'))
+detail = await api(admin, 'GET', `/admin/community/heat/posts/${post.id}`)
+expect(detail.reach_km === 0 && detail.far_ok === false, `switched off, it is back at once: ${detail.reach_km}`)
+await writer.waitForSelector(tid('privacy-saved'), { state: 'detached' })
+await writer.click(tid('privacy-far'))
+await writer.waitForSelector(tid('privacy-saved'))
+await api(admin, 'POST', '/admin/community/heat/run', {})
+detail = await api(admin, 'GET', `/admin/community/heat/posts/${post.id}`)
+expect(detail.reach_km === 200, `switched on again, it is out again: ${detail.reach_km}`)
+step('the writer reads "第 1 档 · Quezon City也能看到" in "社区记录" and got a notice; their switch in "隐私设置" takes the post back at once and gives it out again')
+
+// ---- the platform's hand: the store's post pushed, the customer's kept in its city ----
+if (inPlaza === 'in') {
+  await admin.fill(tid('cyh-find'), String(storePost))
+  await admin.click(tid('cyh-find-go'))
+  await admin.waitForSelector(`${tid('cyh-detail')}[data-id="${storePost}"]`)
+  await admin.click(tid('cyh-x-push'))
+  await admin.waitForSelector(`${tid('cyh-act')}[data-what=manual]`)
+  expect(await admin.inputValue(tid('cyh-act-km')) === '200' && await admin.inputValue(tid('cyh-act-days')) === '7', 'pushed 200 km further for 7 days, as offered')
+  await admin.click(tid('cyh-act-send'))
+  await admin.waitForSelector(`${tid('cyh-reach')}[data-mode=manual][data-km="200"]`)
+  await shot(admin, 'heat-11-pushed')
+  await admin.click(tid('cyh-detail-close'))
+  await reader.goto(BASE + farPath)
+  const picked = reader.locator(`${tid('plaza-card')}[data-id="${storePost}"][data-far="1"]`)
+  await picked.waitFor()
+  expect((await picked.locator(tid('card-hot')).innerText()).trim() === '平台推荐', `pushed by hand it says ${await picked.locator(tid('card-hot')).innerText()}`)
+  await api(reader, 'POST', '/posts/events', { city: qc, events: [{ id: storePost, k: 'view', src: 'plaza' }, { id: storePost, k: 'open', src: 'plaza' }] })
+  await owner.reload()
+  const sreach = owner.locator(`${tid('store-post')}[data-id="${storePost}"] ${tid('post-reach')}`)
+  await sreach.waitFor()
+  expect(await sreach.getAttribute('data-cities') === '1' && (await sreach.innerText()).includes('平台推荐'), `the store's list says: ${await sreach.innerText()}`)
+  await sreach.locator(tid('post-cities-open')).click()
+  const byCity = owner.locator(`${tid('store-post')}[data-id="${storePost}"] ${tid('post-cities')} tr[data-city="${qc}"]`)
+  await byCity.waitFor()
+  expect((await byCity.innerText()).includes('Quezon City') && (await byCity.locator('td').nth(2).innerText()).trim() === '1', `the city's numbers in the store's list: ${await byCity.innerText()}`)
+  await shot(owner, 'heat-12-store-cities')
+  step(`"手动推远" on the store's post: the reader sees it as "平台推荐"; the store's list says where it is read and what that city saw`)
+}
+await admin.fill(tid('cyh-find'), String(post.id))
+await admin.click(tid('cyh-find-go'))
+await admin.waitForSelector(`${tid('cyh-detail')}[data-id="${post.id}"]`)
+expect((await admin.locator(tid('cyh-city-list')).innerText()).includes('Quezon City') && await admin.locator(`${tid('cyh-logline')}[data-what=pass]`).count() === 1 &&
+  await admin.locator(`${tid('cyh-logline')}[data-what=far_off]`).count() === 1,
+  'the drawer lists the city, who let it through and that its writer took it back once')
+await admin.click(tid('cyh-x-local'))
+await admin.waitForSelector(`${tid('cyh-act')}[data-what=local]`)
+expect(await admin.isDisabled(tid('cyh-act-send')), 'a reason is asked for: the writer is told')
+const why = `和本城关系更大 ${stamp}`
+await admin.fill(tid('cyh-act-note'), why)
+await admin.click(tid('cyh-act-send'))
+await admin.waitForSelector(`${tid('cyh-reach')}[data-mode=local][data-km="0"]`)
+await shot(admin, 'heat-13-local')
+await admin.click(tid('cyh-detail-close'))
+await reader.goto(BASE + farPath)
+await reader.waitForSelector(`${tid('plaza')}[data-city="${qc}"]`)
+await reader.waitForSelector(`${tid('plaza-empty')}, ${tid('plaza-cards')}`)
+expect(await reader.locator(`${tid('plaza-card')}[data-id="${post.id}"][data-far="1"]`).count() === 0, 'kept in its city, the other city no longer has it as a hot post')
+await writer.goto(BASE + '/me/community')
+const decided = writer.locator(tid('community-action')).first()
+await decided.waitFor()
+expect((await decided.innerText()).includes('动态只在本城显示') && (await decided.locator(tid('action-why')).innerText()).includes(why) && await decided.locator(tid('appeal-open')).count() === 1,
+  `the writer reads why, and may appeal: ${await decided.innerText()}`)
+const stay = writer.locator(`${tid('my-heat-post')}[data-id="${post.id}"] ${tid('my-heat-note')}`)
+expect(await stay.getAttribute('data-stay') === 'local', 'the post says it is kept in its city')
+await shot(writer, 'heat-14-mine-local')
+step('"只在本城" with a reason: gone from the other city at once; the writer reads the reason in "社区记录" and may appeal')
+
 // ---- switched off: nobody is shown a heat ----
 await api(admin, 'PUT', '/admin/community/heat/rules', { ...heatBefore.defaults, mode: 'off' })
 await api(admin, 'POST', '/admin/community/heat/run', {})
 await writer.reload()
-await writer.waitForSelector(tid('community-none'))
+// (what the platform decided about the post is still in the record)
+await writer.waitForSelector(tid('community-action'))
 expect(await writer.locator(tid('my-heat')).count() === 0, 'switched off, "社区记录" has no heat')
-step('switched off, the heat is gone from "社区记录"')
+await reader.goto(BASE + farPath)
+await reader.waitForSelector(`${tid('plaza')}[data-city="${qc}"]`)
+await reader.waitForSelector(`${tid('plaza-empty')}, ${tid('plaza-cards')}`)
+expect(await reader.locator('[data-tab=hot]').count() === 0 && await reader.locator(`${tid('plaza-card')}[data-far="1"]`).count() === 0, 'switched off, the other city reads nothing from afar')
+step('switched off, the heat is gone from "社区记录", and the other city has no tab "热门" and nothing from afar')
 
 // clean up: the posts go; the rules, the country and the city as they were
 await api(writer, 'DELETE', `/customer/posts/${post.id}`)
 await api(owner, 'DELETE', `/merchant/branches/${bid}/posts/${storePost}`)
 await api(admin, 'PUT', '/admin/community/heat/rules', heatBefore.rules)
 await api(admin, 'POST', '/admin/community/heat/run', {})
+// the second city goes back into Makati
+await api(admin, 'POST', `/admin/community/plazas/${makati.id}/merge`, { from: [qc] })
 await api(admin, 'PUT', '/admin/community/countries/PH', { mode: phBefore.mode, age_min: phBefore.age_min, phone_prefix: phBefore.phone_prefix })
 await api(admin, 'PUT', `/admin/community/plazas/${makati.id}`, { name: makati.name, open: makati.open, names: makati.names ?? {} })
 await api(admin, 'PUT', '/admin/community/settings', { ...rulesBefore, paused: false })

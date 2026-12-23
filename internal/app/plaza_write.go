@@ -668,6 +668,10 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 			postID, in.Body, mediaJSON, in.Topic, next, src != "", key, in.Lang); err != nil {
 			return err
 		}
+		// changed while hot, it goes back to its city (docs/PLAZA_HEAT_DESIGN.md §10)
+		if err := heatEdited(ctx, tx, postID); err != nil {
+			return err
+		}
 		out.Status = next
 		if next == "folded" {
 			return nil

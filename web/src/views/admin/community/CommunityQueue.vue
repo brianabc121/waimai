@@ -247,7 +247,7 @@ function keys(e: KeyboardEvent) {
           <div v-if="cur.actions.length" class="card">
             <h3>{{ t('cy.history') }}</h3>
             <div v-for="a in cur.actions" :key="a.id" class="small rep">
-              <span>{{ fmtDateTime(a.at) }}</span><span class="tag">{{ t('cy.a.' + a.kind) }}</span><span>{{ t('cy.ai_rule', { rule: a.rule }) }}</span><span class="muted">{{ a.excerpt }}</span>
+              <span>{{ fmtDateTime(a.at) }}</span><span class="tag">{{ t('cy.a.' + a.kind) }}</span><span>{{ a.rule ? t('cy.ai_rule', { rule: a.rule }) : t('cy.ai_why', { why: a.note ?? '' }) }}</span><span class="muted">{{ a.excerpt }}</span>
             </div>
           </div>
         </div>

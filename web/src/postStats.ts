@@ -29,6 +29,16 @@ export function deviceID(): string {
   return device
 }
 
+// The city whose plaza the reader looks at, and where the reader is when
+// the plaza knows: a post's numbers are kept city by city too
+// (docs/PLAZA_HEAT_DESIGN.md §8), and a post opened from that plaza says
+// when it is there from afar (§7.3).
+export const reading: { city: number; at: [number, number] | null; name: string } = { city: 0, at: null, name: '' }
+export function readingCity(id: number, at: [number, number] | null = null, name = '') {
+  if (id !== reading.city || name) reading.name = name
+  reading.city = id; reading.at = at
+}
+
 const queue: Mark[] = []
 // once a page: what was already sent
 const sent = new Set<string>()
@@ -54,7 +64,7 @@ export function flush() {
   void fetch('/api/v1/posts/events', {
     method: 'POST', credentials: 'same-origin', keepalive: true,
     headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ device: deviceID(), events }),
+    body: JSON.stringify({ device: deviceID(), events, city: reading.city || undefined }),
   }).catch(() => { /* a lost mark is only a number */ })
   if (queue.length) timer = setTimeout(flush, 3000)
 }
