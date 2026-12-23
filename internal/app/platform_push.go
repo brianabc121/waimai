@@ -98,8 +98,9 @@ const (
 	PickupStore    = "store"
 )
 
-// pushDeliveryBy is orders.platform_pickup in the partner's words.
-func pushDeliveryBy(pickup string) string {
+// PushDeliveryBy is orders.platform_pickup in the partner's words (and the
+// merchants' API's: an order's platform.delivery_by).
+func PushDeliveryBy(pickup string) string {
 	switch pickup {
 	case PickupStore:
 		return "store"
@@ -334,7 +335,7 @@ func (in *PushInput) checkDelivery(pickupSaid bool) error {
 	}
 	in.Pickup = by
 	if by != PickupStore {
-		in.Delivery = &PushDelivery{By: pushDeliveryBy(by)}
+		in.Delivery = &PushDelivery{By: PushDeliveryBy(by)}
 		return nil
 	}
 	d.By = "store"
@@ -733,7 +734,7 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 			"partner": p.Name, "platform": bp.Name, "platform_no": in.PlatformOrderNo, "total": cur.Totals.Total,
 			"platform_paid": *in.CustomerPaid, "amount_check": check, "unmatched_lines": unmatched,
 			"commission": cur.Commission, "commission_given": in.Commission != nil,
-			"delivery_by": pushDeliveryBy(in.Pickup), "delivery_fee": cur.Totals.DeliveryFee}); err != nil {
+			"delivery_by": PushDeliveryBy(in.Pickup), "delivery_fee": cur.Totals.DeliveryFee}); err != nil {
 			return err
 		}
 		// auto: taken on the platform already, straight to the kitchen; store:
@@ -892,7 +893,7 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 	}
 	r.Difference = r.OurTotal - r.PlatformPaid
 	r.Status = pushStatus(acc, ful, pack)
-	d.By = pushDeliveryBy(pickup)
+	d.By = PushDeliveryBy(pickup)
 	if pickup != PickupStore {
 		*d = PushedDelivery{By: d.By}
 	} else if acc == "accepted" || acc == "pending" {

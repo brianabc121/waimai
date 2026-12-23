@@ -181,6 +181,57 @@ func TestPlatformPushAPI(t *testing.T) {
 	}
 	pc.want(422, "VALIDATION", "POST", "/orders/"+no+"/rider", map[string]any{"status": "lost"})
 
+	// an order the store delivers itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5): refused until the owner turns it
+	// on for this shop (the owner only); then it comes with the address, the number to call and the fee
+	shipNo := uniq("GF-")
+	ship := map[string]any{"platform_order_no": shipNo, "shop_ref": shop, "currency": "PHP",
+		"items": []map[string]any{{"ref": "g-1", "code": "T1", "name": "tea", "qty": 2, "unit_price": 8500}},
+		"delivery": map[string]any{"by": "store", "address": map[string]any{"line": "Ayala Ave 6789, Makati", "unit": "12F"},
+			"recipient": map[string]any{"name": "Ana", "phone": "+639171234567", "phone_pin": "8841"}, "fee": 4900},
+		"customer_paid": 21900}
+	_, refused := pc.want(422, "STORE_DELIVERY_OFF", "POST", "/orders", ship)
+	if d, _ := refused["error"].(map[string]any)["details"].(map[string]any); d["field"] != "delivery.by" {
+		t.Fatalf("refused: %v", refused)
+	}
+	if dataOf(status)["store_delivery"] != false {
+		t.Fatalf("status before: %v", status)
+	}
+	shipBrand := fmt.Sprint(out["bindings"].([]any)[0].(map[string]any)["brand_id"])
+	sw := "/merchant/branches/" + bid + "/platform-bindings/" + shipBrand + "/" + fmt.Sprint(grab) + "/store-delivery"
+	login(t, f.cashier).want(403, "OWNER_ONLY", "PUT", sw, map[string]any{"on": true})
+	out = owner.want(200, "", "PUT", sw, map[string]any{"on": true})
+	if b := out["bindings"].([]any)[0].(map[string]any); b["store_delivery"] != true {
+		t.Fatalf("turned on: %v", out)
+	}
+	_, status = pc.want(200, "", "GET", "/stores/"+shop+"/status", nil)
+	if dataOf(status)["store_delivery"] != true {
+		t.Fatalf("status after: %v", status)
+	}
+	// 2 × 85.00 + 49.00 the fee = 219.00, which the platform owes; its 30% is of the goods (KF9): 51.00; payout 168.00
+	_, shipped := pc.want(201, "", "POST", "/orders", ship)
+	sd := dataOf(shipped)
+	if dl, _ := sd["delivery"].(map[string]any); sd["total"].(float64) != 21900 || sd["amount_check"] != "ok" || sd["commission"].(float64) != 5100 ||
+		sd["payout"].(float64) != 16800 || dl["by"] != "store" || dl["fee"].(float64) != 4900 || dl["status"] != "waiting" {
+		t.Fatalf("the store delivers: %v", sd)
+	}
+	pc.want(409, "NOT_PLATFORM_DELIVERY", "POST", "/orders/"+shipNo+"/rider", map[string]any{"status": "assigned"})
+	// the older field may not say another thing; an address is needed
+	ship["platform_order_no"], ship["pickup"] = uniq("GF-"), "customer"
+	_, refused = pc.want(422, "VALIDATION", "POST", "/orders", ship)
+	if d, _ := refused["error"].(map[string]any)["details"].(map[string]any); d["field"] != "delivery.by" {
+		t.Fatalf("two ways said: %v", refused)
+	}
+	delete(ship, "pickup")
+	ship["delivery"].(map[string]any)["address"] = map[string]any{"unit": "12F"}
+	_, refused = pc.want(422, "VALIDATION", "POST", "/orders", ship)
+	if d, _ := refused["error"].(map[string]any)["details"].(map[string]any); d["field"] != "delivery.address.line" {
+		t.Fatalf("no address: %v", refused)
+	}
+	// the first order said nothing: the platform's rider collects it, as before
+	if dl, _ := d1["delivery"].(map[string]any); dl["by"] != "platform" || dl["fee"].(float64) != 0 {
+		t.Fatalf("the first order's delivery: %v", d1)
+	}
+
 	// another partner of Grab sees none of it
 	out = admin.want(201, "", "POST", "/admin/open-api/partners", map[string]any{"name": uniq("另一家"), "platform_ids": []int64{grab}})
 	other := newPlatformCall(t)
@@ -251,7 +302,8 @@ func TestPlatformPushAPI(t *testing.T) {
 		Scan(&pushes, &stored); err != nil {
 		t.Fatal(err)
 	}
-	if pushes != 5 || stored != 5 {
+	// (five as the platform's rider collects, one the store delivers)
+	if pushes != 6 || stored != 6 {
 		t.Fatalf("logged %d pushes, %d with the store", pushes, stored)
 	}
 

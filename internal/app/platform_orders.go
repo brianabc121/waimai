@@ -139,7 +139,7 @@ type PlatformInfo struct {
 	Color      string            `json:"color"`
 	LogoURL    string            `json:"logo_url"`
 	OrderNo    string            `json:"order_no"`
-	Pickup     string            `json:"pickup"` // rider, customer
+	Pickup     string            `json:"pickup"` // rider, customer, store (the store delivers it itself)
 	MarkupBP   int               `json:"markup_bp"`
 	Fees       []PlatformFee     `json:"fees"`
 	// Receivable is what the platform owes the store for the order: what the
@@ -174,6 +174,12 @@ type PlatformPushInfo struct {
 	// TypedFirst: staff had typed the order in before it was pushed; the
 	// push hangs on it (review a8647ba E-3)
 	TypedFirst bool `json:"typed_first"`
+	// Of an order the store delivers itself
+	// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5): DeliverBy is when the
+	// platform promised it to its customer; ContactMaskedAt is when who
+	// received it was hidden (30 days after it ended, §5.5).
+	DeliverBy       *time.Time `json:"deliver_by"`
+	ContactMaskedAt *time.Time `json:"contact_masked_at"`
 	// Unmatched are the lines on 未对应商品 (their order items, a void's
 	// split parts too), for the order desk to mark and match.
 	Unmatched []PushUnmatched `json:"unmatched"`
@@ -306,7 +312,7 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 	}
 	rows, err = q.Query(ctx, `SELECT pp.order_id, pp.partner_id, p.name, pp.amount_check, pp.platform_paid, pp.our_total,
 		pp.unmatched_lines, pp.commission_given IS NOT NULL, pp.rider_status, pp.rider_name, pp.rider_at, pp.cancel_reason,
-		pp.typed_first
+		pp.typed_first, pp.deliver_by, pp.contact_masked_at
 		FROM platform_pushes pp JOIN open_partners p ON p.id = pp.partner_id WHERE pp.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -316,7 +322,8 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		var oid int64
 		var x PlatformPushInfo
 		if err := rows.Scan(&oid, &x.PartnerID, &x.PartnerName, &x.AmountCheck, &x.PlatformPaid, &x.OurTotal, &x.UnmatchedLines,
-			&x.CommissionSet, &x.RiderStatus, &x.RiderName, &x.RiderAt, &x.CancelReason, &x.TypedFirst); err != nil {
+			&x.CommissionSet, &x.RiderStatus, &x.RiderName, &x.RiderAt, &x.CancelReason, &x.TypedFirst, &x.DeliverBy,
+			&x.ContactMaskedAt); err != nil {
 			return nil, err
 		}
 		x.Difference = x.OurTotal - x.PlatformPaid

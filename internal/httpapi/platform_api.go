@@ -51,13 +51,16 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 	s.platformHandle(g, "POST", "/oauth/token", classToken, "Your client id and secret for a token of an hour", s.platformToken)
 	s.platformHandle(g, "POST", "/bindings", classCalls, "Connect your shop to a store with the code its owner gave you", s.platformBind)
 	s.platformHandle(g, "DELETE", "/bindings/:shop", classCalls, "Take your shop off: its orders are no longer taken", s.platformUnbind)
-	s.platformHandle(g, "GET", "/stores/:shop/status", classCalls, "Open, paused or closed", s.platformStoreStatus)
+	s.platformHandle(g, "GET", "/stores/:shop/status", classCalls,
+		"Open, paused or closed; and whether the store takes orders it delivers itself (store_delivery)", s.platformStoreStatus)
 	s.platformHandle(g, "GET", "/stores/:shop/catalog", classCalls, "The shop's goods at their prices on your platform, with our codes",
 		s.platformCatalog)
 	s.platformHandle(g, "POST", "/orders", classPush, "Push an order your customer placed", s.platformPush)
 	s.platformHandle(g, "GET", "/orders/:no", classCalls, "One of your orders: its state and our amounts", s.pushedOrder)
-	s.platformHandle(g, "POST", "/orders/:no/cancel", classCalls, "The customer or the platform called the order off", s.platformCancel)
-	s.platformHandle(g, "POST", "/orders/:no/rider", classCalls, "Your rider: assigned, arrived, picked up, delivered or failed", s.platformRider)
+	s.platformHandle(g, "POST", "/orders/:no/cancel", classCalls,
+		"The customer or the platform called the order off (until your rider, or the store's, left with it)", s.platformCancel)
+	s.platformHandle(g, "POST", "/orders/:no/rider", classCalls,
+		"Your rider: assigned, arrived, picked up, delivered or failed (not of an order the store delivers: 409 NOT_PLATFORM_DELIVERY)", s.platformRider)
 	s.platformHandle(g, "POST", "/orders/:no/adjustments", classCalls, "Money you took back from the store after the order", s.platformAdjust)
 	// the sandbox only: the store's side played, for the callbacks (§10);
 	// 404 and out of the description on the live site
@@ -107,7 +110,7 @@ func (s *Server) platformBodies() {
 			"shop_ref":          str("the shop it is for, as you connected it"),
 			"platform":          str("which of your platforms, when you serve several"),
 			"placed_at":         when("when the customer ordered"),
-			"pickup":            str("platform_rider (default) or customer"),
+			"pickup":            str("platform_rider (default) or customer; the older way to say delivery.by (the two may not differ)"),
 			"scheduled_for":     when("for later: when it is wanted"),
 			"currency":          str("the shop's; another is refused"),
 			"customer":          obj(map[string]any{"name": str("as you show it"), "phone": str("masked as you show it")}),
@@ -118,12 +121,26 @@ func (s *Server) platformBodies() {
 			"customer_paid":     cents("what you say the customer paid: we check our total against it (金额不符)"),
 			"commission":        cents("what you take, when you say it"),
 			"note":              str("the customer's note"),
+			"delivery": obj(map[string]any{
+				"by": str("who brings it to the customer: platform (your rider collects it; default), store (the store delivers it itself) or customer (they collect it). " +
+					"store is refused with 422 STORE_DELIVERY_OFF until the owner turns it on for your shop (GET /stores/{shop}/status says store_delivery)"),
+				"address": obj(map[string]any{"line": str("the street address, as your customer wrote it; needed when by = store"),
+					"unit": str("the unit, floor or room"), "note": str("how to get in, where to leave it"),
+					"lat": map[string]any{"type": "number", "description": "the point, when you have it (lat and lng together); without it the rider goes by the address as written"},
+					"lng": map[string]any{"type": "number"}}, "line"),
+				"recipient": obj(map[string]any{"name": str("who receives it"),
+					"phone":     str("the number the rider calls: the customer's, or your relay number; needed when by = store"),
+					"phone_pin": str("what to type after a relay number, when there is one")}, "phone"),
+				"fee":        cents("the delivery fee your customer paid, which is the store's (0 when there is none); needed when by = store, part of the order's total"),
+				"deliver_by": when("when you promised it to your customer: shown to the store and its rider"),
+			}, "by"),
 		}, "platform_order_no", "shop_ref", "items")},
 		{"POST", "/orders/:no/cancel", obj(map[string]any{"reason": str("why"), "occurred_at": when("when")}, "reason")},
 		{"POST", "/orders/:no/rider", obj(map[string]any{"status": str("assigned, arrived, picked_up, delivered or failed"),
 			"rider_name": str("your rider's name"), "occurred_at": when("when; an older update than the latest is ignored")}, "status")},
 		{"POST", "/sandbox/orders/:no/reject", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
 		{"POST", "/sandbox/orders/:no/cancel", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
+		{"POST", "/sandbox/orders/:no/deliver-fail", obj(map[string]any{"reason": str("unreachable (default), refused, address or vehicle")})},
 		{"POST", "/orders/:no/adjustments", obj(map[string]any{"amount": cents("what you took back"), "reason": str("why"),
 			"ref": str("your number of it: the same number twice is the same adjustment")}, "amount", "reason", "ref")},
 	} {
@@ -609,6 +626,11 @@ var sandboxSummary = map[string]string{
 	"reject": "Sandbox only: the store rejects the order (order.rejected)",
 	"ready":  "Sandbox only: the store has the order ready (order.ready)",
 	"cancel": "Sandbox only: the store cancels the order (order.cancelled_by_store)",
+	// of an order pushed with delivery.by = store
+	"rider-assign": "Sandbox only: the store gives the packed order to its rider (delivery.assigned)",
+	"rider-pickup": "Sandbox only: the store's rider leaves with the order (delivery.picked_up)",
+	"deliver":      "Sandbox only: the store's rider delivered the order (delivery.delivered)",
+	"deliver-fail": "Sandbox only: the store's rider could not deliver the order and brings it back (delivery.failed)",
 }
 
 // platformSandbox has the sandbox's store do something to a pushed order.

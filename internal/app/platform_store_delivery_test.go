@@ -427,3 +427,90 @@ func TestPlatformStoreDeliveryCourier(t *testing.T) {
 		t.Fatalf("delivered by the courier: %+v", r)
 	}
 }
+
+// On the sandbox a platform walks an order the store delivers through its
+// four callbacks without a store's staff (the design's §11): rider-assign,
+// rider-pickup, deliver, deliver-fail. A store with no rider is lent one.
+func TestPlatformStoreDeliverySandbox(t *testing.T) {
+	f := newPushStore(t, "auto")
+	ctx, a := context.Background(), testApp
+	p := f.listen(t, "auto")
+	f.storeDelivers(t)
+	sandbox(t)
+	// the store has no rider of its own
+	_, err := a.DB.Exec(ctx, `DELETE FROM staff_posts WHERE branch_id=$1 AND kind='rider'`, f.s.branchID)
+	noErr(t, err)
+
+	no := uniq("KN-")
+	r, err := a.PushOrder(ctx, p, f.kfs9(no), nil)
+	noErr(t, err)
+	id := pushedOrder(t, r.OrderID)
+	ref := app.PushRef{No: no}
+	// not packed yet: no rider
+	_, err = a.SandboxStoreAction(ctx, p, ref, "rider-assign", "")
+	wantCode(t, err, "ITEMS_NOT_READY")
+	_, err = a.SandboxStoreAction(ctx, p, ref, "deliver", "")
+	wantCode(t, err, "NO_RIDER")
+	_, err = a.SandboxStoreAction(ctx, p, ref, "ready", "")
+	noErr(t, err)
+	seen := lastCallback(callbacksOf(t, p.ID, 0))
+
+	r, err = a.SandboxStoreAction(ctx, p, ref, "rider-assign", "")
+	noErr(t, err)
+	checked(t, "沙箱：派骑手", id)
+	if r.Delivery.Status != "assigned" || r.Delivery.RiderName != "Sandbox Rider" || r.Status != "ready" {
+		t.Fatalf("assigned: %+v", r)
+	}
+	r, err = a.SandboxStoreAction(ctx, p, ref, "rider-pickup", "")
+	noErr(t, err)
+	checked(t, "沙箱：骑手取走", id)
+	if r.Delivery.Status != "picked_up" || r.Status != "delivering" {
+		t.Fatalf("picked up: %+v", r)
+	}
+	r, err = a.SandboxStoreAction(ctx, p, ref, "deliver-fail", "refused")
+	noErr(t, err)
+	checked(t, "沙箱：送失败", id)
+	if r.Delivery.Status != "failed" || r.Delivery.FailReason != "refused" {
+		t.Fatalf("failed: %+v", r)
+	}
+	told := callbacksOf(t, p.ID, seen)
+	seen = lastCallback(told)
+	if cbTypes(told) != "delivery.assigned delivery.picked_up delivery.failed" || told[2].data["reason"] != "refused" {
+		t.Fatalf("told: %s %v", cbTypes(told), told)
+	}
+
+	// another, delivered: the same rider, not a second one made
+	no2 := uniq("KN-")
+	r, err = a.PushOrder(ctx, p, f.kfs9(no2), nil)
+	noErr(t, err)
+	id2 := pushedOrder(t, r.OrderID)
+	ref = app.PushRef{No: no2}
+	for _, act := range []string{"ready", "rider-assign", "rider-pickup", "deliver"} {
+		r, err = a.SandboxStoreAction(ctx, p, ref, act, "")
+		noErr(t, err)
+		checked(t, "沙箱："+act, id2)
+	}
+	// 329.00 with the fee, payout 289.00 (KF-S9)
+	if r.Status != "completed" || r.Delivery.Status != "delivered" || r.Delivery.DeliveredAt == nil || r.Total != 32900 || r.Payout != 28900 {
+		t.Fatalf("delivered: %+v", r)
+	}
+	if got := cbTypes(callbacksOf(t, p.ID, seen)); got != "order.ready delivery.assigned delivery.picked_up delivery.delivered" {
+		t.Fatalf("told of the second: %s", got)
+	}
+	var riders int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM staff_posts WHERE branch_id=$1 AND kind='rider'`, f.s.branchID).Scan(&riders))
+	if riders != 1 {
+		t.Fatalf("%d riders made for the sandbox's store", riders)
+	}
+
+	// an order the platform's own rider collects has no rider of the store
+	no3 := uniq("KN-")
+	in := f.kfs9(no3)
+	in.Delivery.By, in.Delivery.Fee, in.CustomerPaid = "platform", nil, i64p(28000)
+	_, err = a.PushOrder(ctx, p, in, nil)
+	noErr(t, err)
+	_, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: no3}, "ready", "")
+	noErr(t, err)
+	_, err = a.SandboxStoreAction(ctx, p, app.PushRef{No: no3}, "rider-assign", "")
+	wantCode(t, err, "NOT_STORE_DELIVERY")
+}

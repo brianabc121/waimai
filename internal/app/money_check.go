@@ -1103,7 +1103,7 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 		return append(bad, "KF8 "+err.Error())
 	}
 	if shipFee != shipGiven || (pickup != PickupStore && shipGiven != 0) {
-		fail("KF8 delivery fee %d, the platform gave %d (delivered by: %s)", shipFee, shipGiven, pushDeliveryBy(pickup))
+		fail("KF8 delivery fee %d, the platform gave %d (delivered by: %s)", shipFee, shipGiven, PushDeliveryBy(pickup))
 	}
 	// KF4 a line not matched hangs on the store's 未对应商品, a matched one
 	// on an item of ours; the count on the order is theirs
