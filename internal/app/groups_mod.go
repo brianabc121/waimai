@@ -108,7 +108,7 @@ func (a *App) groupLastBack(ctx context.Context, tx pgx.Tx, msgID int64) error {
 	}
 	// as putGroupMsg wrote it; a perk's own line (its question or title) is
 	// not kept with the message, its note stands in
-	lastKind, lastText := kind, cutText(a.words(ctx, "chat_group_messages", msgID, body, sealed), 80)
+	lastKind, lastText := kind, cutText(pollLast(kind, a.words(ctx, "chat_group_messages", msgID, body, sealed)), 80)
 	if kind == "sticker" {
 		lastKind, lastText = a.stickerStored(ctx, body)
 	}
@@ -405,6 +405,10 @@ func (a *App) ownModContent(ctx context.Context, kind string, id int64, out *gro
 		}
 		if image != "" {
 			c.Media = append(c.Media, PostMedia{T: "image", URL: groupImagePath + image})
+		}
+		if msgKind == "poll" {
+			// what it asks and its answers; who chose what is nobody's to read here
+			c.Body = "[投票] " + pollWords(msgKind, c.Body)
 		}
 		if msgKind == "voice" {
 			// the one reported is the platform's to play (owngroups_voice.go)
