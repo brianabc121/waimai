@@ -921,6 +921,44 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S76 名额被别桌用完后加单，没有满减", Input{Lines: []Line{{Key: "water", Amount: 12000}, {Key: "water2", Amount: 3000}},
 			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}},
 			want{svc: 750, tax: 1688, total: 15750, disc: []int64{0, 0}, svcs: []int64{600, 150}, taxs: []int64{1350, 338}}},
+		// HD-S1 to HD-S5 (docs/USER_GROUP_DESIGN.md §12): the orders of a group (拼单) are ordinary orders, priced
+		// as any other (HD1); who owes what of them is TestPricingCheckGroupSplit.
+		// HD-S1: A 150.00, B 180.00, C 90.00 = 420.00; 满300减30 shared 10.714 / 12.857 / 6.428 → 10.71 /
+		// 12.85 / 6.42 = 29.98, the two cents to the larger fractions C and B: 10.71 / 12.86 / 6.43.
+		// 420.00 − 30.00 + 49.00 = 439.00.
+		{"HD-S1 拼单三个人，满300减30，配送费49", Input{
+			Lines:       []Line{{Key: "a", Amount: 15000}, {Key: "b", Amount: 18000}, {Key: "c", Amount: 9000}},
+			Fees:        Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 43900, disc: []int64{1071, 1286, 643}, svcs: []int64{0, 0, 0}, taxs: []int64{0, 0, 0}}},
+		// HD-S2: A 90.00 × 2 = 180.00, B 200.00 = 380.00; A's coupon 25.00 shared 11.842 / 13.157 → 11.84 /
+		// 13.15, the cent to B's larger fraction: 11.84 / 13.16. 380.00 − 25.00 + 59.00 − 20.00 + 5.00 = 399.00.
+		{"HD-S2 拼单两个人，无门槛券25，配送费59减20，包装费5", Input{
+			Lines: []Line{{Key: "tea", Amount: 18000}, {Key: "chicken", Amount: 20000}},
+			Fees:  Fees{Packaging: 500, Delivery: 5900},
+			Adjustments: []Adjustment{{Kind: "store_free", Stage: StageOrder, Amount: 2500},
+				{Kind: "store_delivery", Stage: StageDelivery, Amount: 2000}}},
+			want{goods: 2500, ship: 2000, total: 39900, disc: []int64{1184, 1316}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// HD-S3: A 150.00, B 10.00, delivery 49.00, the platform's coupon 80.00, which is on no line:
+		// 160.00 + 49.00 − 80.00 = 129.00.
+		{"HD-S3 拼单两个人，平台券80比配送费49多", Input{
+			Lines:       []Line{{Key: "a", Amount: 15000}, {Key: "b", Amount: 1000}},
+			Fees:        Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 8000}}},
+			want{platform: 8000, total: 12900, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// HD-S3b: A 150.00, B 180.00, delivery 49.00, the platform's coupon 30.00: 330.00 + 49.00 − 30.00 = 349.00.
+		{"HD-S3b 拼单两个人，平台券30比配送费49少", Input{
+			Lines:       []Line{{Key: "a", Amount: 15000}, {Key: "b", Amount: 18000}},
+			Fees:        Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 3000}}},
+			want{platform: 3000, total: 34900, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// HD-S5: prices include 12% tax, A 100.00, B 60.00, packaging 5.00, delivery 69.00: 160.00 + 5.00 +
+		// 69.00 = 234.00. Tax 165.00 × 12/112 = 17.678 → 17.68, shared over 100.00 / 60.00 / 5.00: 10.715 /
+		// 6.429 / 0.535 → 10.71 / 6.42 / 0.53 = 17.66, the two cents to B (.909) and the packaging (.576).
+		{"HD-S5 拼单两个人，含税，包装费5，配送费69", Input{
+			Lines: []Line{{Key: "a", Amount: 10000}, {Key: "b", Amount: 6000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 500, Delivery: 6900}},
+			want{tax: 1768, total: 23400, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{1071, 643}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1827,5 +1865,279 @@ func TestPricingCheckChange(t *testing.T) {
 	// ZL-S3 and ZL-S5 at the door: cash is taken to the peso, down
 	if CashRound(36310, 100, "down") != 10 || CashRound(39190, 100, "down") != 90 {
 		t.Errorf("cash rounding: %d, %d", CashRound(36310, 100, "down"), CashRound(39190, 100, "down"))
+	}
+}
+
+// TestPricingCheckGroupSplit: what each person of a group order (拼单) owes the one who paid it
+// (docs/USER_GROUP_DESIGN.md §12, rules HD3 to HD7; docs/PRICING_CHECK.md §4 HD-S1 to HD-S7). The
+// orders are priced by the engine as any other; the amounts here are worked out by hand.
+func TestPricingCheckGroupSplit(t *testing.T) {
+	// goods is each person's lines as the engine priced them (HD3): amount − discount + service
+	// charge, + tax where it is on top; who[j] is the person of line j, left[j] the portions of
+	// qty[j] still there (nil: all of them).
+	goods := func(in Input, who []int, qty, left []int) []GroupPerson {
+		t.Helper()
+		r, err := Price(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bad := Check(in, r); bad != nil {
+			t.Fatal(strings.Join(bad, "\n"))
+		}
+		people := make([]GroupPerson, slices.Max(who)+1)
+		for j, l := range r.Lines {
+			share := l.Net + l.Service
+			if !in.Fees.TaxInclusive {
+				share += l.Tax
+			}
+			q, n := 1, 1
+			if qty != nil {
+				q, n = qty[j], left[j]
+			}
+			people[who[j]].Goods += GroupLineGoods(share, q, n)
+			people[who[j]].Head = people[who[j]].Head || n > 0
+		}
+		return people
+	}
+	s1 := Input{Lines: []Line{{Key: "a", Amount: 15000}, {Key: "b", Amount: 18000}, {Key: "c", Amount: 9000}},
+		Fees: Fees{Delivery: 4900}, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}}
+	s2 := Input{Lines: []Line{{Key: "tea", Amount: 18000}, {Key: "chicken", Amount: 20000}}, Fees: Fees{Packaging: 500, Delivery: 5900},
+		Adjustments: []Adjustment{{Kind: "store_free", Stage: StageOrder, Amount: 2500}, {Kind: "store_delivery", Stage: StageDelivery, Amount: 2000}}}
+	platform := func(b, off int64) Input {
+		return Input{Lines: []Line{{Key: "a", Amount: 15000}, {Key: "b", Amount: b}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: off}}}
+	}
+	cases := []struct {
+		name   string
+		total  int64
+		people []GroupPerson
+		goods  []int64 // each one's goods, by hand
+		whole  int64
+		due    []int64
+	}{
+		// HD-S1: goods 150.00 − 10.71 / 180.00 − 12.86 / 90.00 − 6.43 = 139.29 / 167.14 / 83.57 = 390.00;
+		// whole 439.00 − 390.00 = 49.00 = 16.33 × 3 + 0.01, the cent to A who started it.
+		{"HD-S1 三个人，满300减30，配送费49", 43900, goods(s1, []int{0, 1, 2}, nil, nil),
+			[]int64{13929, 16714, 8357}, 4900, []int64{15563, 18347, 9990}},
+		// HD-S2: goods 180.00 − 11.84 / 200.00 − 13.16 = 168.16 / 186.84 = 355.00; whole 399.00 − 355.00 =
+		// 44.00 (delivery 59.00 − 20.00 + packaging 5.00), 22.00 each.
+		{"HD-S2 两个人，无门槛券25，配送费59减20，包装费5", 39900, goods(s2, []int{0, 1}, nil, nil),
+			[]int64{16816, 18684}, 4400, []int64{19016, 20884}},
+		// HD-S3 (HD4a): goods 150.00 / 10.00; whole 129.00 − 160.00 = −31.00: 31.00 off the goods in
+		// proportion, 31 × 150/160 = 29.0625 / 31 × 10/160 = 1.9375 → 29.06 / 1.93 = 30.99, the cent to B
+		// (.75 over .25): 29.06 / 1.94. A 120.94, B 8.06.
+		{"HD-S3 平台券80比配送费49多：多出的31按商品金额比例减", 12900, goods(platform(1000, 8000), []int{0, 1}, nil, nil),
+			[]int64{15000, 1000}, -3100, []int64{12094, 806}},
+		// HD-S3b: the platform's 30.00 takes the delivery fee down first: whole 349.00 − 330.00 = 19.00, 9.50 each.
+		{"HD-S3b 平台券30比配送费49少：先抵配送费再平分", 34900, goods(platform(18000, 3000), []int{0, 1}, nil, nil),
+			[]int64{15000, 18000}, 1900, []int64{15950, 18950}},
+		// HD-S4 (S1's order, tax and service charge on top): A the chicken 338.00 + 16.90 + 42.59 = 397.49, B
+		// the water 30.00 + 1.50 + 3.78 = 35.28; whole 512.97 − 432.77 = 80.20 (delivery 69.00, packaging
+		// 10.00 and its tax 1.20), 40.10 each.
+		{"HD-S4 税和服务费另计：各人的税和服务费跟自己的商品", 51297, goods(Input{
+			Lines: []Line{{Key: "chicken", Amount: 33800}, {Key: "water", Amount: 3000}},
+			Fees:  Fees{TaxRateBP: 1200, ServiceChargeBP: 500, Packaging: 1000, Delivery: 6900}}, []int{0, 1}, nil, nil),
+			[]int64{39749, 3528}, 8020, []int64{43759, 7538}},
+		// HD-S5 (prices include tax): the tax is inside the prices, nothing added: goods 100.00 / 60.00; whole
+		// 234.00 − 160.00 = 74.00 (delivery 69.00, packaging 5.00), 37.00 each.
+		{"HD-S5 含税：税在价格里", 23400, goods(Input{Lines: []Line{{Key: "a", Amount: 10000}, {Key: "b", Amount: 6000}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 500, Delivery: 6900}}, []int{0, 1}, nil, nil),
+			[]int64{10000, 6000}, 7400, []int64{13700, 9700}},
+		// HD-S6 (HD6, HD7): HD-S1 delivered, C's tea refunded 90.00 (the other two still reach 300.00 and
+		// keep the 30.00). 439.00 − 90.00 = 349.00; C has nothing left and is no head; A and B as they were:
+		// whole 349.00 − 139.29 − 167.14 = 42.57 = 21.28 × 2 + 0.01. A 160.58 (was 155.63), B 188.42 (was
+		// 183.47), C 0 (was 99.90).
+		{"HD-S6 HD-S1 送达后退掉 C 的奶茶 90", 34900, goods(s1, []int{0, 1, 2}, []int{1, 1, 1}, []int{1, 1, 0}),
+			[]int64{13929, 16714, 0}, 4257, []int64{16058, 18842, 0}},
+		// HD-S7 (HD6): HD-S2 delivered, one of A's two teas refunded 90.00. 399.00 − 90.00 = 309.00; A's line
+		// 168.16 for one of two: 84.08; whole 309.00 − 84.08 − 186.84 = 38.08, 19.04 each. A 103.12, B 205.88.
+		{"HD-S7 HD-S2 送达后退掉 A 两杯里的一杯 90", 30900, goods(s2, []int{0, 1}, []int{2, 1}, []int{1, 1}),
+			[]int64{8408, 18684}, 3808, []int64{10312, 20588}},
+		// everything refunded but the 49.00 delivery fee the store kept: nobody is left to share it, it stays
+		// with A who paid
+		{"全部商品退完，配送费 49 没退：留给发起人", 4900, goods(s1, []int{0, 1, 2}, []int{1, 1, 1}, []int{0, 0, 0}),
+			[]int64{0, 0, 0}, 4900, []int64{4900, 0, 0}},
+		// one who started it and added nothing: no head, owes nothing; B and C share the 49.00 evenly, the
+		// cent to B who came first. 180.00 + 90.00 + 49.00 = 319.00: B 204.50, C 114.50.
+		{"发起人自己没加商品", 31900, []GroupPerson{{}, {Goods: 18000, Head: true}, {Goods: 9000, Head: true}},
+			[]int64{0, 18000, 9000}, 4900, []int64{0, 20450, 11450}},
+		// seven people at 10.00 each and a fee of 0.50: 0.07 each and one cent over, to the first
+		{"七个人分 0.50：每人 7 分，第一个人多 1 分", 7050, []GroupPerson{{Goods: 1000, Head: true}, {Goods: 1000, Head: true},
+			{Goods: 1000, Head: true}, {Goods: 1000, Head: true}, {Goods: 1000, Head: true}, {Goods: 1000, Head: true}, {Goods: 1000, Head: true}},
+			[]int64{1000, 1000, 1000, 1000, 1000, 1000, 1000}, 50, []int64{1008, 1007, 1007, 1007, 1007, 1007, 1007}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var gs []int64
+			for _, p := range c.people {
+				gs = append(gs, p.Goods)
+			}
+			if !slices.Equal(gs, c.goods) {
+				t.Fatalf("goods %v, by hand %v", gs, c.goods)
+			}
+			due, whole := GroupSplit(c.total, c.people)
+			if whole != c.whole || !slices.Equal(due, c.due) {
+				t.Fatalf("\n got %v whole %d\nwant %v whole %d", due, whole, c.due, c.whole)
+			}
+			if bad := CheckGroupSplit(c.total, c.people, due); bad != nil {
+				t.Fatal(strings.Join(bad, "\n"))
+			}
+		})
+	}
+	// a line of three at 100.00: two left 66.66, one left 33.33, none 0; of one, all or nothing
+	if GroupLineGoods(10000, 3, 2) != 6666 || GroupLineGoods(10000, 3, 1) != 3333 || GroupLineGoods(10000, 3, 0) != 0 ||
+		GroupLineGoods(10000, 3, 3) != 10000 || GroupLineGoods(0, 3, 2) != 0 {
+		t.Fatal("GroupLineGoods")
+	}
+
+	// the check catches a split that is wrong: a cent moved between two people, a cent lost, the odd
+	// cent given to the wrong head, someone below 0
+	people := goods(s1, []int{0, 1, 2}, nil, nil)
+	for name, due := range map[string][]int64{
+		"a cent moved":    {15564, 18346, 9990},
+		"a cent lost":     {15563, 18347, 9989},
+		"the cent to C":   {15562, 18347, 9991},
+		"someone below 0": {43901, 0, -1},
+	} {
+		if CheckGroupSplit(43900, people, due) == nil {
+			t.Fatalf("%s: the check let it through", name)
+		}
+	}
+	if CheckGroupSplit(12900, goods(platform(1000, 8000), []int{0, 1}, nil, nil), []int64{11900, 1000}) == nil {
+		t.Fatal("all of what is over taken off one person: the check let it through")
+	}
+
+	// any order, any people: the split holds its rules
+	rng := rand.New(rand.NewSource(20261223))
+	for range 20000 {
+		n := 1 + rng.Intn(20)
+		people := make([]GroupPerson, n)
+		var sum int64
+		for i := range people {
+			if rng.Intn(5) > 0 {
+				people[i] = GroupPerson{Goods: int64(rng.Intn(200000)), Head: true}
+				if rng.Intn(8) == 0 {
+					people[i].Head = false // the rest of a line given back for less than it came to
+				}
+			}
+			sum += people[i].Goods
+		}
+		// a whole-order part of fees, or less than nothing by as much as the goods
+		total := sum + int64(rng.Intn(20000))
+		if rng.Intn(3) == 0 {
+			total = sum - int64(rng.Int63n(sum+1))
+		}
+		due, _ := GroupSplit(total, people)
+		if bad := CheckGroupSplit(total, people, due); bad != nil {
+			t.Fatalf("total %d people %+v due %v:\n%s", total, people, due, strings.Join(bad, "\n"))
+		}
+	}
+}
+
+// HD6 (docs/USER_GROUP_DESIGN.md §12, docs/PRICING_CHECK.md §4 HD-S6 to HD-S10): how a refund
+// comes off the goods of those whose portions it gave back. The numbers were worked out by hand.
+func TestPricingCheckGroupRefund(t *testing.T) {
+	cases := []struct {
+		name     string
+		amount   int64
+		portions []int64
+		off      []int64
+		over     int64
+		// the split afterwards: the order's total less the refund, each one's portions still
+		// there (and whether they are a head), and what each owes
+		total int64
+		rest  []GroupPerson
+		whose []int // whose portions[i] were
+		due   []int64
+	}{
+		// HD-S6: C's tea came to 83.57 and 90.00 went back: all of it off, 6.43 over (the part of the
+		// 30.00 the other two keep), which comes off the 49.00: 42.57, 21.29 / 21.28.
+		{"HD-S6 退 C 的奶茶 90：商品份 83.57 减完，多的 6.43 从整单份里减", 9000, []int64{8357}, []int64{8357}, 643,
+			34900, []GroupPerson{{Goods: 13929, Head: true}, {Goods: 16714, Head: true}, {}}, []int{2}, []int64{16058, 18842, 0}},
+		// HD-S7: one of A's two teas: 168.16 − 84.08 = 84.08 for it, 90.00 back: 5.92 over; 44.00 − 5.92
+		// = 38.08, 19.04 each.
+		{"HD-S7 退 A 两杯里的一杯 90：这一杯 84.08 减完，多的 5.92 从整单份里减", 9000, []int64{8408}, []int64{8408}, 592,
+			30900, []GroupPerson{{Goods: 8408, Head: true}, {Goods: 18684, Head: true}}, []int{0}, []int64{10312, 20588}},
+		// HD-S8: the store gives back only 50.00 for C's tea: 83.57 − 50.00 = 33.57 stays C's, who has no
+		// portion left and is no head. 439.00 − 50.00 = 389.00; whole 389.00 − 139.29 − 167.14 − 33.57 =
+		// 49.00, 24.50 each to A and B. A 163.79, B 191.64, C 33.57.
+		{"HD-S8 C 的奶茶只退了 50：没退的 33.57 还是 C 的", 5000, []int64{8357}, []int64{5000}, 0,
+			38900, []GroupPerson{{Goods: 13929, Head: true}, {Goods: 16714, Head: true}, {}}, []int{2}, []int64{16379, 19164, 3357}},
+		// HD-S9: B's noodles go back for B's own reason; the other two no longer reach 300.00 and the order
+		// loses its 30.00: 240.00 + 49.00 = 289.00, so 150.00 goes back, not the 167.14 the noodles came
+		// to. The 17.14 stays B's: who broke the offer carries it. A and C as they were, 24.50 of the fee
+		// each: A 163.79, B 17.14, C 108.07.
+		{"HD-S9 退 B 的牛肉面后不够满减：少退的 17.14 算 B 的", 15000, []int64{16714}, []int64{15000}, 0,
+			28900, []GroupPerson{{Goods: 13929, Head: true}, {}, {Goods: 8357, Head: true}}, []int{1}, []int64{16379, 1714, 10807}},
+		// HD-S10: one refund of 200.00 for one of A's teas (84.08) and B's chicken (186.84), 270.92
+		// together: 200 × 84.08 / 270.92 = 62.0699… and 200 × 186.84 / 270.92 = 137.9300… → 62.06 + 137.93
+		// = 199.99, the cent to the tea (.9984 over .0016): 62.07 / 137.93. Left with them: A 22.01, B
+		// 48.91. 399.00 − 200.00 = 199.00; A's other tea 84.08 + 22.01 = 106.09, B 48.91 and no head;
+		// whole 199.00 − 155.00 = 44.00, all A's. A 150.09, B 48.91.
+		{"HD-S10 一笔退款退两个人的，少退的按比例留给各人", 20000, []int64{8408, 18684}, []int64{6207, 13793}, 0,
+			19900, []GroupPerson{{Goods: 8408, Head: true}, {}}, []int{0, 1}, []int64{15009, 4891}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			off, over := GroupRefund(c.amount, c.portions)
+			if !slices.Equal(off, c.off) || over != c.over {
+				t.Fatalf("\n got %v over %d\nwant %v over %d", off, over, c.off, c.over)
+			}
+			if bad := CheckGroupRefund(c.amount, c.portions, off); bad != nil {
+				t.Fatal(strings.Join(bad, "\n"))
+			}
+			people := slices.Clone(c.rest)
+			for i, k := range c.whose {
+				people[k].Goods += c.portions[i] - off[i]
+			}
+			due, _ := GroupSplit(c.total, people)
+			if !slices.Equal(due, c.due) {
+				t.Fatalf("after it: got %v, want %v", due, c.due)
+			}
+			if bad := CheckGroupSplit(c.total, people, due); bad != nil {
+				t.Fatal(strings.Join(bad, "\n"))
+			}
+		})
+	}
+
+	// the check catches what is wrong: more off a line than it came to, a cent lost, all of a short
+	// refund taken off one line
+	for name, c := range map[string]struct {
+		amount        int64
+		portions, off []int64
+	}{
+		"more than the line":  {9000, []int64{8357}, []int64{9000}},
+		"a cent lost":         {5000, []int64{8357}, []int64{4999}},
+		"all off one line":    {20000, []int64{8408, 18684}, []int64{1316, 18684}},
+		"a cent to the wrong": {20000, []int64{8408, 18684}, []int64{6205, 13795}},
+	} {
+		if CheckGroupRefund(c.amount, c.portions, c.off) == nil {
+			t.Fatalf("%s: the check let it through", name)
+		}
+	}
+
+	// any refund, any lines
+	rng := rand.New(rand.NewSource(20261224))
+	for range 20000 {
+		portions := make([]int64, 1+rng.Intn(6))
+		var sum int64
+		for i := range portions {
+			if rng.Intn(6) > 0 {
+				portions[i] = int64(rng.Intn(100000))
+			}
+			sum += portions[i]
+		}
+		amount := int64(rng.Int63n(sum + 20000))
+		off, over := GroupRefund(amount, portions)
+		if bad := CheckGroupRefund(amount, portions, off); bad != nil {
+			t.Fatalf("amount %d portions %v off %v:\n%s", amount, portions, off, strings.Join(bad, "\n"))
+		}
+		var took int64
+		for _, v := range off {
+			took += v
+		}
+		if took+over != amount {
+			t.Fatalf("amount %d: %d off the lines and %d over", amount, took, over)
+		}
 	}
 }

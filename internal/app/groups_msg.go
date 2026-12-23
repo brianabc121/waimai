@@ -92,6 +92,8 @@ type GroupMsg struct {
 	Voice *GroupVoice `json:"voice,omitempty"`
 	// Poll: a poll (kind poll) of a group customers made (owngroups_poll.go)
 	Poll *OwnPollView `json:"poll,omitempty"`
+	// GOrder: a group order (kind gorder) of a group customers made (group_orders.go)
+	GOrder *GOrderCard `json:"gorder,omitempty"`
 	// the store's desk alone (docs/READ_RECEIPT_DESIGN.md §7): Views, of the
 	// store's message, how many members read it; ReadAt and ReadBy, of a
 	// customer's, when it was first seen at the store and by whom (§6.1)
@@ -216,6 +218,7 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 	// a grey line of an own group names people too
 	sys := map[int64]*ownSysLine{}
 	polls := map[int64]*ownPoll{}
+	gorders := map[int64]*GOrderCard{}
 	if g.own() {
 		var pollMsgs []int64
 		for _, m := range ms {
@@ -232,6 +235,18 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 		// a poll names those who chose each answer, and its reader may keep the group
 		var err error
 		if polls, err = loadOwnPolls(ctx, a.DB, pollMsgs, r); err != nil {
+			return err
+		}
+		// a group order's card: its store, how far it is, what the reader owes
+		var gorderMsgs []int64
+		kept := map[int64]string{}
+		for _, m := range ms {
+			if m.Kind == "gorder" && m.Status != "removed" && m.Status != "deleted" {
+				gorderMsgs = append(gorderMsgs, m.ID)
+				kept[m.ID] = m.Body
+			}
+		}
+		if gorders, err = a.gorderCards(ctx, a.DB, gorderMsgs, r, func(id int64) string { return kept[id] }); err != nil {
 			return err
 		}
 		for _, p := range polls {
@@ -379,6 +394,9 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 				})
 			}
 			m.Body = ""
+		}
+		if m.Kind == "gorder" {
+			m.GOrder, m.Body = gorders[m.ID], ""
 		}
 		if !r.staffSide() {
 			m.Offer = false
@@ -912,6 +930,8 @@ type GroupSendIn struct {
 	Cards []CardRef `json:"cards"`
 	// Poll: the poll a member of a group customers made starts (kind poll)
 	Poll *OwnPollIn `json:"poll"`
+	// GOrder: the group order a member of a group customers made starts (kind gorder)
+	GOrder *GOrderIn `json:"gorder"`
 	// ReplyTo is the seq of the message answered
 	ReplyTo int64 `json:"reply_to"`
 	// AtStore: a customer @-ing the store; Mentions: the customers the staff @
@@ -970,6 +990,13 @@ func (in *GroupSendIn) clean() error {
 		// a poll answers nothing and @-s nobody; its words are made when it is kept
 		in.Body, in.Image, in.Cards = "", "", nil
 		in.ReplyTo, in.At, in.AtAll = 0, nil, false
+	case "gorder":
+		if err := in.GOrder.clean(); err != nil {
+			return err
+		}
+		// like a poll: it answers nothing, @-s nobody, and its words are made when it is kept
+		in.Body, in.Image, in.Cards = "", "", nil
+		in.ReplyTo, in.At, in.AtAll = 0, nil, false
 	default:
 		return ErrValidation("unknown kind")
 	}
@@ -978,6 +1005,9 @@ func (in *GroupSendIn) clean() error {
 	}
 	if in.Kind != "poll" {
 		in.Poll = nil
+	}
+	if in.Kind != "gorder" {
+		in.GOrder = nil
 	}
 	if len(in.Lang) > 12 {
 		in.Lang = ""
@@ -1166,7 +1196,7 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 	// a store's group: no member @s another, nor everyone, no voice messages,
 	// and its polls are the store's (groups_perks.go)
 	in.At, in.AtAll = nil, false
-	if in.Kind == "voice" || in.Kind == "poll" {
+	if in.Kind == "voice" || in.Kind == "poll" || in.Kind == "gorder" {
 		return nil, ErrValidation("unknown kind")
 	}
 	rules, err := a.groupRules(ctx)
@@ -1398,7 +1428,7 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
-	if in.Kind == "voice" || in.Kind == "poll" {
+	if in.Kind == "voice" || in.Kind == "poll" || in.Kind == "gorder" {
 		return nil, ErrValidation("unknown kind")
 	}
 	in.AtStore = false
