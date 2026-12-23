@@ -5,6 +5,7 @@
 // order (§7.3). Nothing here works out money: what is due at the door is the
 // order's own "due" from the server.
 import { seqText } from '../seq'
+import { dropRun, runTag } from '../runTag'
 import { creditPending } from '../deskCredit'
 import '../seqWords'
 import '../handoffWords'
@@ -85,7 +86,29 @@ const unassigned = (o: Order) => !o.delivery && !isPlatform(o) && o.fulfillment_
 const failed = (o: Order) => o.fulfillment_status === 'delivery_failed'
 const left = computed(() => col('left').sort((a, b) => at(a) - at(b)))
 const later = computed(() => col('later').sort((a, b) => new Date(a.release_at!).getTime() - new Date(b.release_at!).getTime()))
-const mid = computed(() => col('mid').sort((a, b) => Number(unassigned(b)) - Number(unassigned(a)) || at(a) - at(b)))
+// a 商家拼单 sent to one place keeps its orders together, by number, at the time of its first (SJ27)
+const runAt = (xs: Order[]) => {
+  const m = new Map<string, number>()
+  for (const o of xs) if (dropRun(o)) { const k = dropRun(o) + ':' + unassigned(o); m.set(k, Math.min(m.get(k) ?? Infinity, at(o))) }
+  return (o: Order) => dropRun(o) ? m.get(dropRun(o) + ':' + unassigned(o))! : at(o)
+}
+const mid = computed(() => {
+  const xs = col('mid'), when = runAt(xs)
+  return xs.sort((a, b) => Number(unassigned(b)) - Number(unassigned(a)) || when(a) - when(b) || dropRun(a) - dropRun(b) || (a.run_no ?? 0) - (b.run_no ?? 0) || at(a) - at(b))
+})
+// the head of a run's orders: where it goes, how many of its orders are packed, and picking all
+const runHead = (o: Order, i: number) => {
+  const id = dropRun(o)
+  if (!id || (i > 0 && dropRun(mid.value[i - 1]) === id && unassigned(mid.value[i - 1]) === unassigned(o))) return null
+  const all = orders.value.filter(x => x.group_run_id === id)
+  const block = mid.value.filter(x => dropRun(x) === id && unassigned(x) === unassigned(o))
+  return { id, place: o.place_name || o.address_line, ready: all.filter(x => x.fulfillment_status !== 'none').length, total: all.length, block }
+}
+const blockPicked = (xs: Order[]) => xs.some(pickable) && xs.filter(pickable).every(o => picked.value.includes(o.id))
+function toggleBlock(xs: Order[]) {
+  const ids = xs.filter(pickable).map(o => o.id)
+  picked.value = blockPicked(xs) ? picked.value.filter(id => !ids.includes(id)) : [...new Set([...picked.value, ...ids])]
+}
 const right = computed(() => col('right'))
 const tripStart = (o: Order) => new Date(o.handed_off_at ?? o.delivery?.picked_up_at ?? o.created_at).getTime()
 // on the road, by rider, or by outside courier (§20; ids below 0): the one who left first on top
@@ -307,6 +330,9 @@ async function doAssign(plan: AssignPlan) {
       error.value = t('dsp.bk.changed', { no: String(d.public_no) })
     } else if (e instanceof ApiError && e.code === 'CHANGE_OVER' && d?.public_no) {
       error.value = t('rf.d.bad', { no: String(d.public_no), s: money(Number((d.detail as Record<string, unknown> | undefined)?.max ?? 0), cur.value) })
+    } else if (e instanceof ApiError && e.code === 'RUN_NOT_READY') {
+      const x = (d?.detail ?? {}) as Record<string, number>
+      error.value = t('rk.wait', { n: (x.total ?? 0) - (x.ready ?? 0), ready: x.ready ?? 0, total: x.total ?? 0 })
     } else if (d?.public_no) {
       error.value = t('dsp.err_no', { no: String(d.public_no), s: (e as Error).message })
     } else error.value = (e as Error).message
@@ -771,71 +797,79 @@ const when = (iso: string) => whenText(iso, tz.value)
             <span>{{ t('dsp.unassigned_n', { n: unassignedCount }) }}</span>
           </div>
           <div class="d-body">
-            <div v-for="o in mid" :key="o.id" class="dr" :class="[late(o), { sel: picked.includes(o.id), fail: failed(o), chg: addrMarked(o) }]" :data-order="o.public_no" data-col="mid">
-              <span class="d-check"><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" :aria-label="o.public_no" @change="togglePick(o)"></span>
-              <div class="d-row-top">
-                <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
-                  <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
-                <span class="d-t" :class="late(o)">{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.min', { n: since(o, 'mid') }) }}</span>
-              </div>
-              <div class="d-row-details">
-              <span class="d-addr" :title="isPlatform(o) ? undefined : addrText(o)">
-                <template v-if="isPlatform(o)"><span class="d-tg dk">{{ o.platform?.name }}</span> {{ t('dsp.platform_no', { s: o.platform?.order_no || o.public_no }) }}
-                  <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-platform-took" @click="act(o, 'handoff')">{{ t('dsp.platform_took') }}</button></template>
-                <template v-else>
-                  <span class="a2">{{ o.address_line }}</span>
-                  <span v-if="o.zone_name || o.address_unit" class="a1"><ZoneTag v-if="o.zone_name" class="d-zone" :name="o.zone_name" :color="o.zone_color" /><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
-                  <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
-                  <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
-                  <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
-                  <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
-                  <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}</span>
-                  <span v-if="remade(o)" class="d-tg bad" data-testid="dp-remake" :title="t('jj.k.remake_hint')">{{ t('jj.k.remake') }}</span>
-                  <span v-if="creditPending(o)" class="d-tg warn" data-testid="dp-credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
-                  <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
-                </template>
-              </span>
-              <span class="d-due"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
-                <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
-              </div>
-              <FailInfo v-if="failed(o)" :o="o" :now="now" class="d-fail" />
-              <div v-if="changeOf(o) && !isPlatform(o)" class="d-cl" data-testid="dp-change" :data-change="shownChange(o)">
-                <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
-                <span class="d-cl-c">{{ t('rf.d.change_l') }}<input v-if="changeEdit === o.id && changeEditable(o)" v-model="typedChange[o.id]" class="d-cl-in"
-                    :class="{ bad: badTyped(typedChange[o.id] ?? '', changeOf(o)!) }" inputmode="decimal" :aria-label="t('rf.d.edit')" data-testid="dp-change-in"
-                    @keydown.enter="changeEdit = 0" @blur="changeEdit = 0"><b v-else class="d-money">{{ money(shownChange(o), o.currency) }}</b><button
-                    v-if="changeEditable(o) && changeEdit !== o.id" type="button" class="d-cl-e" :title="t('rf.d.edit')" :aria-label="t('rf.d.edit')"
-                    data-testid="dp-change-edit" @click="editChange(o)">✎</button><small v-if="changeOf(o)!.guess && typedChange[o.id] === undefined">（{{ t('rf.d.guess', { s: money(changeOf(o)!.back, o.currency) }) }}）</small></span>
-                <span v-if="changeOf(o)!.store" class="d-cl-s" data-testid="dp-change-store" :data-store="changeOf(o)!.store">{{ shownChange(o) ? t('zl.d.store', { s: money(changeOf(o)!.store!, o.currency) }) : t('zl.d.credit') }}</span>
-                <span v-else-if="o.tender_change?.why" class="d-cl-w" data-testid="dp-change-cannot">{{ t('zl.d.cannot') }}</span>
-                <span>{{ t('rf.d.back', { s: money(doorOf(changeOf(o)!) + shownChange(o) + (changeOf(o)!.store ?? 0), o.currency) }) }}</span>
-              </div>
-              <div class="d-row-actions">
-              <button v-if="canEdit(o)" type="button" class="d-inline" :class="{ red: addrMarked(o) }" :data-edit="o.public_no" @click="editing = o">{{ t('oe.btn') }}</button>
-              <span class="d-rd" :class="{ none: unassigned(o) }">
-                <template v-if="isPlatform(o)">{{ t('dsp.platform_rider') }}</template>
-                <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
-                  <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small></template>
-                <template v-else-if="failed(o)">{{ o.courier_fail?.service || t('dsp.failed') }}</template>
-                <template v-else>{{ t('dsp.no_rider') }}</template>
-                <!-- a failed delivery: sent again (the rider it had, or the one picked), with a courier (SB2), or closed -->
-                <span v-if="failed(o) && handles" class="d-fa">
-                  <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
-                  <button type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierForId = o.id">{{ t('dsp.cr.btn') }}</button>
-                  <!-- a parcel shipment is sent again, not closed here (review 21f1e0c B37-4) -->
-                  <button v-if="o.kind !== 'parcel'" type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
-                </span>
-                <span v-if="checking(o)" class="d-hc">
-                  <em v-if="stuck.has(o.id)" class="d-tg bad" data-testid="dp-hc-stuck">{{ t('hc.dp.stuck') }}</em>
-                  <em v-else-if="o.delivery?.status === 'assigned' && o.delivery.checked_at" class="d-tg ok" data-testid="dp-hc-checked">{{ t('hc.dp.checked') }}</em>
-                  <em v-else-if="o.delivery?.status === 'assigned'" class="d-tg" data-testid="dp-hc-todo">{{ t('hc.todo') }}</em>
-                  <em v-if="!o.ticket_printed_at" class="d-tg warn" data-testid="dp-hc-no-ticket">{{ t('hc.dp.no_ticket') }}</em>
-                  <small v-if="stopOf(o)" class="d-hc-took" data-testid="dp-hc-took">{{ t('hc.dp.took', { time: hm(stopOf(o)!.at, tz), who: whoTried(stopOf(o)!) }) }}</small>
-                </span>
-              </span>
-              <button v-if="o.delivery?.status === 'assigned' && handles && !isPlatform(o)" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
-              </div>
+            <template v-for="(o, i) in mid" :key="o.id">
+            <div v-if="runHead(o, i)" class="d-run" data-testid="dp-run" :data-run="runHead(o, i)!.id">
+              <label class="ck"><input v-if="handles && runHead(o, i)!.block.some(pickable)" type="checkbox" :checked="blockPicked(runHead(o, i)!.block)" data-testid="dp-run-pick" @change="toggleBlock(runHead(o, i)!.block)">{{ t('rk.pick') }}</label>
+              <b>{{ t('rk.desk', { place: runHead(o, i)!.place, ready: runHead(o, i)!.ready, total: runHead(o, i)!.total }) }}</b>
+              <small v-if="runHead(o, i)!.ready < runHead(o, i)!.total" class="d-run-w" data-testid="dp-run-wait">{{ t('rk.wait', { n: runHead(o, i)!.total - runHead(o, i)!.ready, ready: runHead(o, i)!.ready, total: runHead(o, i)!.total }) }}</small>
+              <small v-else-if="runHead(o, i)!.total > (board?.trip_max ?? 3)" class="muted">{{ t('rk.split') }}</small>
             </div>
+              <div class="dr" :class="[late(o), { sel: picked.includes(o.id), fail: failed(o), chg: addrMarked(o) }]" :data-order="o.public_no" data-col="mid">
+                <span class="d-check"><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" :aria-label="o.public_no" @change="togglePick(o)"></span>
+                <div class="d-row-top">
+                  <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ runTag(o) || seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
+                    <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
+                  <span class="d-t" :class="late(o)">{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.min', { n: since(o, 'mid') }) }}</span>
+                </div>
+                <div class="d-row-details">
+                <span class="d-addr" :title="isPlatform(o) ? undefined : addrText(o)">
+                  <template v-if="isPlatform(o)"><span class="d-tg dk">{{ o.platform?.name }}</span> {{ t('dsp.platform_no', { s: o.platform?.order_no || o.public_no }) }}
+                    <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-platform-took" @click="act(o, 'handoff')">{{ t('dsp.platform_took') }}</button></template>
+                  <template v-else>
+                    <span class="a2">{{ o.address_line }}</span>
+                    <span v-if="o.zone_name || o.address_unit" class="a1"><ZoneTag v-if="o.zone_name" class="d-zone" :name="o.zone_name" :color="o.zone_color" /><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
+                    <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
+                    <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
+                    <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
+                    <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
+                    <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}</span>
+                    <span v-if="remade(o)" class="d-tg bad" data-testid="dp-remake" :title="t('jj.k.remake_hint')">{{ t('jj.k.remake') }}</span>
+                    <span v-if="creditPending(o)" class="d-tg warn" data-testid="dp-credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
+                    <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
+                  </template>
+                </span>
+                <span class="d-due"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
+                  <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
+                </div>
+                <FailInfo v-if="failed(o)" :o="o" :now="now" class="d-fail" />
+                <div v-if="changeOf(o) && !isPlatform(o)" class="d-cl" data-testid="dp-change" :data-change="shownChange(o)">
+                  <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
+                  <span class="d-cl-c">{{ t('rf.d.change_l') }}<input v-if="changeEdit === o.id && changeEditable(o)" v-model="typedChange[o.id]" class="d-cl-in"
+                      :class="{ bad: badTyped(typedChange[o.id] ?? '', changeOf(o)!) }" inputmode="decimal" :aria-label="t('rf.d.edit')" data-testid="dp-change-in"
+                      @keydown.enter="changeEdit = 0" @blur="changeEdit = 0"><b v-else class="d-money">{{ money(shownChange(o), o.currency) }}</b><button
+                      v-if="changeEditable(o) && changeEdit !== o.id" type="button" class="d-cl-e" :title="t('rf.d.edit')" :aria-label="t('rf.d.edit')"
+                      data-testid="dp-change-edit" @click="editChange(o)">✎</button><small v-if="changeOf(o)!.guess && typedChange[o.id] === undefined">（{{ t('rf.d.guess', { s: money(changeOf(o)!.back, o.currency) }) }}）</small></span>
+                  <span v-if="changeOf(o)!.store" class="d-cl-s" data-testid="dp-change-store" :data-store="changeOf(o)!.store">{{ shownChange(o) ? t('zl.d.store', { s: money(changeOf(o)!.store!, o.currency) }) : t('zl.d.credit') }}</span>
+                  <span v-else-if="o.tender_change?.why" class="d-cl-w" data-testid="dp-change-cannot">{{ t('zl.d.cannot') }}</span>
+                  <span>{{ t('rf.d.back', { s: money(doorOf(changeOf(o)!) + shownChange(o) + (changeOf(o)!.store ?? 0), o.currency) }) }}</span>
+                </div>
+                <div class="d-row-actions">
+                <button v-if="canEdit(o)" type="button" class="d-inline" :class="{ red: addrMarked(o) }" :data-edit="o.public_no" @click="editing = o">{{ t('oe.btn') }}</button>
+                <span class="d-rd" :class="{ none: unassigned(o) }">
+                  <template v-if="isPlatform(o)">{{ t('dsp.platform_rider') }}</template>
+                  <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
+                    <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small></template>
+                  <template v-else-if="failed(o)">{{ o.courier_fail?.service || t('dsp.failed') }}</template>
+                  <template v-else>{{ t('dsp.no_rider') }}</template>
+                  <!-- a failed delivery: sent again (the rider it had, or the one picked), with a courier (SB2), or closed -->
+                  <span v-if="failed(o) && handles" class="d-fa">
+                    <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierForId = o.id">{{ t('dsp.cr.btn') }}</button>
+                    <!-- a parcel shipment is sent again, not closed here (review 21f1e0c B37-4) -->
+                    <button v-if="o.kind !== 'parcel'" type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
+                  </span>
+                  <span v-if="checking(o)" class="d-hc">
+                    <em v-if="stuck.has(o.id)" class="d-tg bad" data-testid="dp-hc-stuck">{{ t('hc.dp.stuck') }}</em>
+                    <em v-else-if="o.delivery?.status === 'assigned' && o.delivery.checked_at" class="d-tg ok" data-testid="dp-hc-checked">{{ t('hc.dp.checked') }}</em>
+                    <em v-else-if="o.delivery?.status === 'assigned'" class="d-tg" data-testid="dp-hc-todo">{{ t('hc.todo') }}</em>
+                    <em v-if="!o.ticket_printed_at" class="d-tg warn" data-testid="dp-hc-no-ticket">{{ t('hc.dp.no_ticket') }}</em>
+                    <small v-if="stopOf(o)" class="d-hc-took" data-testid="dp-hc-took">{{ t('hc.dp.took', { time: hm(stopOf(o)!.at, tz), who: whoTried(stopOf(o)!) }) }}</small>
+                  </span>
+                </span>
+                <button v-if="o.delivery?.status === 'assigned' && handles && !isPlatform(o)" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
+                </div>
+              </div>
+            </template>
             <div v-if="board && !mid.length" class="d-none">{{ t('dsp.empty') }}</div>
           </div>
           <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
@@ -1086,6 +1120,10 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-none { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
 
 .dr { display: grid; min-width: 0; gap: 5px; padding: 9px 11px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+/* a 商家拼单 to one place: its orders under one head (SJ27) */
+.d-run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 11px; background: #fff7e6; border-bottom: 1px solid var(--line); border-left: 3px solid #d48806; font-size: 12.5px; }
+.d-run .ck { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.d-run-w { color: #ad4e00; flex-basis: 100%; }
 .c-mid .dr { grid-template-columns: 15px minmax(0, 1fr); column-gap: 8px; }
 .c-mid .dr > :not(.d-check) { grid-column: 2; }
 .d-check { grid-row: 1 / span 3; padding-top: 3px; }

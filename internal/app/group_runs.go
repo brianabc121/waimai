@@ -704,6 +704,9 @@ func (a *App) CancelGroupRun(ctx context.Context, branchID, id int64, u *User, r
 			return err
 		}
 		r.status = "cancelled"
+		if err := a.runEndLine(ctx, tx, r, 0); err != nil {
+			return err
+		}
 		return notifyRun(ctx, tx, r)
 	})
 	if err != nil {
