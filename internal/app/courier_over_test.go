@@ -460,4 +460,8 @@ func TestCourierOverCheckReports(t *testing.T) {
 	// more than the 29.00 it handed over too much
 	put(2000)
 	has("PS12 gave back 3000 of 2900 a courier handed over beyond the amount")
+	// the rows made up here go again: the check over every order at the end
+	// of the package (TestPricingCheckOverAllOrders) reads this one too
+	tamper(t, `DELETE FROM order_overpaid_refunds WHERE order_id = $1 AND payee = 'courier'`, o.ID)
+	checked(t, "the made-up rows taken out", o.ID)
 }
