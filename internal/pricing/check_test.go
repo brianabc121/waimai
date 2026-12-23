@@ -2034,6 +2034,55 @@ func TestPricingCheckGroupSplit(t *testing.T) {
 	}
 }
 
+// TestPricingCheckGroupTreat: a group order whose starter treats everyone (我请客, HD8,
+// docs/MERCHANT_GROUP_ORDER_DESIGN.md FX9, docs/PRICING_CHECK.md §4 HD-S11). The order is
+// priced like any other; the others owe nothing and the starter all of it; what each one
+// ordered is still the split of HD3–HD7, shown to the starter alone. Worked out by hand.
+func TestPricingCheckGroupTreat(t *testing.T) {
+	// HD-S11: HD-S1's order (A 卤肉饭 150.00, B 牛肉面 180.00, C 奶茶 90.00, 满300减30,
+	// delivery 49.00) → 420.00 − 30.00 + 49.00 = 439.00.
+	in := Input{Lines: []Line{{Key: "a", Amount: 15000}, {Key: "b", Amount: 18000}, {Key: "c", Amount: 9000}},
+		Fees: Fees{Delivery: 4900}, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}}
+	r, err := Price(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bad := Check(in, r); bad != nil {
+		t.Fatal(strings.Join(bad, "\n"))
+	}
+	if r.Totals.Total != 43900 {
+		t.Fatalf("HD-S11: the order comes to %d, by hand 439.00", r.Totals.Total)
+	}
+	people := make([]GroupPerson, 3)
+	for i, l := range r.Lines {
+		people[i] = GroupPerson{Goods: l.Net, Head: true}
+	}
+	// what each one ordered (shown to A alone): HD-S1's split, 155.63 / 183.47 / 99.90
+	spent, _ := GroupSplit(r.Totals.Total, people)
+	if want := []int64{15563, 18347, 9990}; !slices.Equal(spent, want) {
+		t.Fatalf("HD-S11: each one ordered %v, by hand %v", spent, want)
+	}
+	if bad := CheckGroupSplit(r.Totals.Total, people, spent); bad != nil {
+		t.Fatal(strings.Join(bad, "\n"))
+	}
+	// what they owe A: B 0, C 0; A pays all of 439.00
+	owe := GroupTreat(r.Totals.Total, len(people))
+	if want := []int64{43900, 0, 0}; !slices.Equal(owe, want) {
+		t.Fatalf("HD-S11: they owe %v, by hand %v", owe, want)
+	}
+	if bad := CheckGroupTreat(r.Totals.Total, owe); bad != nil {
+		t.Fatal(strings.Join(bad, "\n"))
+	}
+	// the check finds a treated one who is said to owe something, and a starter who pays less than all
+	if bad := CheckGroupTreat(43900, []int64{43800, 100, 0}); len(bad) != 2 {
+		t.Fatalf("a broken treat: %v", bad)
+	}
+	// one alone treats themselves: they pay all of it
+	if owe := GroupTreat(12900, 1); !slices.Equal(owe, []int64{12900}) || CheckGroupTreat(12900, owe) != nil {
+		t.Fatalf("one alone: %v", owe)
+	}
+}
+
 // HD6 (docs/USER_GROUP_DESIGN.md §12, docs/PRICING_CHECK.md §4 HD-S6 to HD-S10): how a refund
 // comes off the goods of those whose portions it gave back. The numbers were worked out by hand.
 func TestPricingCheckGroupRefund(t *testing.T) {

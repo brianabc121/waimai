@@ -246,3 +246,35 @@ func CheckGroupSplit(total int64, people []GroupPerson, due []int64) []string {
 	}
 	return bad
 }
+
+// GroupTreat is what each person of a group order owes the one who paid it
+// when that one treats everyone (我请客, HD8, docs/MERCHANT_GROUP_ORDER_DESIGN.md
+// FX9): the others nothing, the one who started it all of total, so the
+// amounts still add up to the order to the cent (HD5). What each of them
+// ordered is still GroupSplit's due, only shown to the one who paid.
+// HD-S11: HD-S1 treated → 439.00 / 0 / 0.
+func GroupTreat(total int64, n int) []int64 {
+	owe := make([]int64, n)
+	if n > 0 {
+		owe[0] = total
+	}
+	return owe
+}
+
+// CheckGroupTreat verifies what the people of a group order its starter
+// treats owe (HD8) and returns one line per broken rule (nil when all hold).
+func CheckGroupTreat(total int64, owe []int64) []string {
+	var bad []string
+	if len(owe) == 0 {
+		return []string{"HD8 nobody owes the order"}
+	}
+	if owe[0] != total {
+		bad = append(bad, fmt.Sprintf("HD8 the one who treats owes %d, the order is %d", owe[0], total))
+	}
+	for i, v := range owe[1:] {
+		if v != 0 {
+			bad = append(bad, fmt.Sprintf("HD8 person %d owes %d of an order they were treated to", i+1, v))
+		}
+	}
+	return bad
+}

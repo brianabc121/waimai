@@ -317,13 +317,13 @@ func TestGroupOrderStartAndAdd(t *testing.T) {
 	}
 
 	// "received": the starter's note, seen by them and by the one it is about
-	_, err = a.GroupOrderPaid(ctx, g.ann, pick, handleOf(t, g.bob), true, "zh")
+	_, err = a.GroupOrderPaid(ctx, g.ann, pick, 0, true, "zh")
 	wantCode(t, err, "GORDER_STARTER")
-	_, err = a.GroupOrderPaid(ctx, g.bob, pick, "nobody-here", true, "zh")
+	_, err = a.GroupOrderPaid(ctx, g.bob, pick, 9, true, "zh")
 	wantCode(t, err, "NOT_FOUND")
-	_, err = a.GroupOrderPaid(ctx, g.bob, pick, handleOf(t, g.bob), true, "zh") // not their own part
+	_, err = a.GroupOrderPaid(ctx, g.bob, pick, 0, true, "zh") // not their own part
 	wantCode(t, err, "NOT_FOUND")
-	v, err = a.GroupOrderPaid(ctx, g.bob, pick, handleOf(t, g.ann), true, "zh")
+	v, err = a.GroupOrderPaid(ctx, g.bob, pick, 1, true, "zh")
 	noErr(t, err)
 	if p := v.People; p[0].Paid != nil || p[1].Paid == nil || !*p[1].Paid {
 		t.Fatalf("as the starter reads the note: %s", toJSON(t, p))
@@ -334,7 +334,7 @@ func TestGroupOrderStartAndAdd(t *testing.T) {
 	if p := g.page(t, eve, pick).People; p[0].Paid != nil || p[1].Paid != nil {
 		t.Fatalf("as another reads the note: %s", toJSON(t, p))
 	}
-	v, err = a.GroupOrderPaid(ctx, g.bob, pick, handleOf(t, g.ann), false, "zh")
+	v, err = a.GroupOrderPaid(ctx, g.bob, pick, 1, false, "zh")
 	noErr(t, err)
 	if p := v.People; p[1].Paid == nil || *p[1].Paid {
 		t.Fatalf("the note taken back: %s", toJSON(t, p))
@@ -343,7 +343,7 @@ func TestGroupOrderStartAndAdd(t *testing.T) {
 	m3, err := a.GroupSend(ctx, g.ann, g.gid, gorderIn(g, nil))
 	noErr(t, err)
 	g.add(t, g.bob, m3.GOrder.ID, one(noodles))
-	_, err = a.GroupOrderPaid(ctx, g.ann, m3.GOrder.ID, handleOf(t, g.bob), true, "zh")
+	_, err = a.GroupOrderPaid(ctx, g.ann, m3.GOrder.ID, 1, true, "zh")
 	wantCode(t, err, "INVALID_STATE")
 }
 

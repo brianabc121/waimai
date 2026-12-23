@@ -124,6 +124,8 @@ export const router = createRouter({
         { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
         // a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): who added what, and who owes what
         { path: '/group-orders/:id(\\d+)', component: () => import('./views/groups/GroupOrderPage.vue'), props: true },
+        // its link and QR, to send or to show (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX3, FX4)
+        { path: '/group-orders/:id(\\d+)/invite', component: () => import('./views/groups/GroupOrderInvite.vue'), props: true },
         // a group's home and its own posts (docs/PROFILE_MOMENTS_DESIGN.md §7)
         { path: '/groups/:id(\\d+)/home', component: () => import('./views/groups/GroupHome.vue'), props: true },
         { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
@@ -166,6 +168,8 @@ export const router = createRouter({
     { path: '/g/:code', component: () => import('./views/groups/GroupJoin.vue'), props: true },
     // the invitation to a group customers made: what it is, and one button in (docs/USER_GROUP_DESIGN.md §6.2)
     { path: '/j/:code', component: () => import('./views/groups/OwnGroupJoin.vue'), props: true },
+    // a group order's link, for anyone who has it (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX5, FX8)
+    { path: '/go/:code', component: () => import('./views/groups/GroupOrderLink.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },

@@ -3,15 +3,22 @@
 // §11.2 step 1): the store (one the starter keeps or ordered from, or the
 // one whose card was just copied), delivery to one of the starter's own
 // addresses or pickup, how long it takes goods, and a line for the group.
+// On a store's page (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX1) the store is
+// that one; there and in a group the starter says who pays (FX9): they pay
+// and the others give them their part, or they treat everyone, with the
+// most each may add.
 import { computed, onMounted, ref, watch } from 'vue'
 import { listAddresses, type Address } from '../../addresses'
 import { currentClip } from '../../cardClip'
 import type { CardView } from '../../cards'
+import { moneyShape } from '../../moneyFmt'
 import { t } from '../../i18n'
 import { GORDER_MINUTES, GORDER_NOTE_MAX, gorderError, type GOrderIn } from '../../groupOrders'
 import { ownPollStores } from '../../ownPolls'
+import './opf.css'
 
-defineProps<{ busy?: boolean; error?: string }>()
+interface Fixed { id: number; name: string; pic?: string; delivery: boolean; pickup: boolean }
+const props = defineProps<{ busy?: boolean; error?: string; fixed?: Fixed | null; currency?: string }>()
 const emit = defineEmits<{ send: [p: GOrderIn]; close: [] }>()
 
 interface Store { id: number; name: string; pic?: string; delivery: boolean; pickup: boolean }
@@ -20,8 +27,19 @@ const service = ref<'delivery' | 'pickup'>('delivery')
 const addressId = ref<number | null>(null)
 const minutes = ref(30)
 const note = ref('')
+const treat = ref(false)
+const capText = ref('')
 const wrong = ref('')
-watch([store, service, addressId, note], () => { wrong.value = '' })
+watch([store, service, addressId, note, treat, capText], () => { wrong.value = '' })
+// the cap as typed, in the store's money, into its smallest unit
+const digits = computed(() => moneyShape(props.currency || 'PHP').digits)
+function capOf(): number | null {
+  const v = capText.value.trim()
+  if (!v) return 0
+  const n = Number(v)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return Math.round(n * 10 ** digits.value)
+}
 
 const asStore = (v: { id: number; name?: string; pic?: string; logo?: string; delivery?: boolean; pickup?: boolean }): Store =>
   ({ id: v.id, name: v.name ?? '', pic: v.logo || v.pic, delivery: v.delivery !== false, pickup: v.pickup !== false })
@@ -46,6 +64,7 @@ const offered = computed(() => [...(copied.value ? [copied.value] : []), ...(sto
 const addresses = ref<Address[] | null>(null)
 const line = (a: Address) => [a.place_name, a.unit].filter(Boolean).join(' · ') || a.place_address
 onMounted(async () => {
+  if (props.fixed) take({ ...props.fixed })
   const c = currentClip()
   if (c && c.card.k === 'store') copied.value = { id: c.card.id, name: c.name, pic: c.pic, delivery: true, pickup: true }
   const r = await listAddresses().catch(() => null)
@@ -57,8 +76,10 @@ function submit() {
   wrong.value = ''
   if (!store.value) { wrong.value = t('ug.go.need_store'); return }
   if (service.value === 'delivery' && !addressId.value) { wrong.value = t(addresses.value?.length ? 'ug.go.need_address' : 'ug.go.no_address'); return }
+  const cap = treat.value ? capOf() : 0
+  if (cap == null) { wrong.value = t('ug.go.cap_bad'); return }
   emit('send', { store: store.value.id, service_type: service.value, address_id: service.value === 'delivery' ? addressId.value : null,
-    minutes: minutes.value, note: note.value.trim() })
+    minutes: minutes.value, note: note.value.trim(), treat: treat.value, cap })
 }
 </script>
 
@@ -83,7 +104,7 @@ function submit() {
         <span class="opf-l">{{ t('ug.go.store') }}</span>
         <div class="opf-row">
           <span v-if="store" class="opf-card" data-testid="gorder-picked"><img v-if="store.pic" :src="store.pic" alt="" /><span v-else class="opf-ph">{{ [...store.name][0] }}</span><span class="tx">{{ store.name }}</span></span>
-          <button type="button" class="btn small" data-testid="gorder-pick" @click="openStores">🏪 {{ t(store ? 'ug.go.store_change' : 'ug.go.store_pick') }}</button>
+          <button v-if="!fixed" type="button" class="btn small" data-testid="gorder-pick" @click="openStores">🏪 {{ t(store ? 'ug.go.store_change' : 'ug.go.store_pick') }}</button>
         </div>
         <span class="opf-l">{{ t('ug.go.how') }}</span>
         <div class="opf-hours" role="radiogroup" :aria-label="t('ug.go.how')">
@@ -102,11 +123,20 @@ function submit() {
         </div>
         <label class="opf-l" for="gof-note">{{ t('ug.go.note') }}</label>
         <input id="gof-note" v-model="note" type="text" :maxlength="GORDER_NOTE_MAX" :placeholder="t('ug.go.note_ph')" data-testid="gorder-note" />
-        <p class="small muted">{{ t('ug.go.pay_hint') }}</p>
+        <span class="opf-l">{{ t('ug.go.who_pays') }}</span>
+        <label class="opf-check" data-testid="gorder-pay" data-pay="split"><input v-model="treat" type="radio" name="gof-pay" :value="false" /><span>{{ t('ug.go.pay_split') }}</span></label>
+        <label class="opf-check" data-testid="gorder-pay" data-pay="treat"><input v-model="treat" type="radio" name="gof-pay" :value="true" /><span>{{ t('ug.go.pay_treat') }}</span></label>
+        <template v-if="treat">
+          <label class="opf-l" for="gof-cap">{{ t('ug.go.cap') }}</label>
+          <input id="gof-cap" v-model="capText" type="text" inputmode="decimal" maxlength="9" data-testid="gorder-cap" />
+          <p class="small muted">{{ t('ug.go.cap_hint') }}</p>
+          <p class="small muted">{{ t('ug.go.treat_hint') }}</p>
+        </template>
+        <p v-else class="small muted">{{ t('ug.go.pay_hint') }}</p>
         <p v-if="wrong || error" class="banner bad" data-testid="gorder-error">{{ wrong || error }}</p>
       </div>
       <div class="opf-foot">
-        <button class="btn primary" :disabled="busy" data-testid="gorder-send">{{ t('ug.go.send') }}</button>
+        <button class="btn primary" :disabled="busy" data-testid="gorder-send">{{ t(fixed ? 'ug.go.start_link' : 'ug.go.send') }}</button>
       </div>
     </form>
   </div>

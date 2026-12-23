@@ -133,24 +133,3 @@ const sendReport = (reason: string, text: string) => reportOwnByLink(props.code,
     <div v-else-if="error" class="banner bad" style="margin:16px">{{ error }}</div>
   </div>
 </template>
-
-<style>
-.ugj { min-height: 100dvh; }
-.ugj-top { height: 140px; background: var(--red-bg); display: flex; align-items: flex-start; padding: 10px; }
-.ugj-back { border: 0; background: rgba(255, 255, 255, .15); color: #fff; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
-.ugj-card { margin: -70px 16px 16px; display: grid; gap: 10px; justify-items: center; text-align: center; padding: 20px 18px; }
-.ugj-card > .btn, .ugj-card > .banner { justify-self: stretch; }
-.ugj-card h1 { margin: 4px 0 0; font-size: 20px; overflow-wrap: anywhere; }
-.ugj-card p { margin: 0; }
-.ugj-card .ug-ava { box-shadow: 0 6px 18px rgba(90, 40, 15, .2); }
-.ugj-go { font-size: 16px; padding: 12px; }
-.ugj-fresh { color: #b42318; font-weight: 600; }
-.ugj-facts { justify-self: stretch; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; text-align: start; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
-.ugj-facts dt { color: var(--muted); } .ugj-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.ugj-warn { justify-self: stretch; text-align: start; background: #fff6dc; border: 1px solid #f1dfaa; color: #6b4a00; border-radius: 12px; padding: 9px 12px; font-size: 13px; line-height: 1.55; }
-.ugj-warn.red { background: #fdecea; border-color: #f3c1bb; color: #9b1c12; }
-.ugj-note { justify-self: stretch; display: grid; gap: 4px; text-align: start; }
-.ugj-note > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-weight: 500; }
-.ugj-note small { font-weight: 400; font-size: 12px; }
-.ugj-note textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
-</style>

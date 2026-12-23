@@ -151,7 +151,7 @@ export interface GroupSend {
   // kind poll (a group customers made): the poll to start
   poll?: OwnPollIn
   // kind gorder (a group customers made): the group order to start
-  gorder?: GOrderIn
+  gorder?: GOrderIn | { cart: number }
   reply_to?: number; at_store?: boolean; mentions?: number[]; client_id: string
   // in a group customers made: the members @-ed, by their pages' numbers; everyone (its owner and admins)
   at?: string[]; at_all?: boolean

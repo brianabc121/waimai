@@ -4,7 +4,7 @@
 // page, its starter orders and pays, and everyone reads what they owe the
 // starter. Every amount here is the server's: the pages add nothing up.
 import { ApiError, del, get, post, put } from './api'
-import { extend, t } from './i18n'
+import { extend, money, t } from './i18n'
 import { ownError } from './ownGroups'
 import type { LineNoteTag, LineOption } from './types'
 import './groupOrderStrings'
@@ -19,6 +19,8 @@ export interface GOrderCard {
   currency?: string
   // once ordered: the order's number and what the reader owes the starter now (the starter: what the others owe them together)
   order_no?: string; due?: number
+  // its starter treats everyone: nobody owes them (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX9, FX10)
+  treat?: boolean
 }
 export interface GOrderLine {
   id?: number; item_id: number; name: string; name_en?: string; qty: number; unit_price: number; line_total: number
@@ -27,21 +29,46 @@ export interface GOrderLine {
   back?: number; gone?: boolean
 }
 export interface GOrderPerson {
-  handle?: string; name: string; avatar?: boolean; me?: boolean; starter?: boolean
+  // pos: where they stand in it (0 is its starter), for the starter's buttons; handle: their community page (to its group alone)
+  pos: number; handle?: string; name: string; avatar?: boolean; me?: boolean; starter?: boolean
   lines: GOrderLine[]; subtotal: number
   // once ordered: their goods after the offers shared onto them, their part of the fees, what they owe now, and what it was when placed (when it changed)
   goods: number; share: number; due: number; was?: number
   // the starter noted their part as received (the starter and they themselves see it)
   paid?: boolean
+  // on a treat: what their part came to, which nobody owes (the starter alone sees it)
+  spent?: number
 }
 export interface GOrderOrder { public_no: string; status: string; placed_at: string; total: number; refunded?: number; whole: number; token?: string }
 export interface GOrderItem { item_id: number; qty: number; option_ids?: number[] | null; note?: string; note_tag_ids?: number[] | null }
 // a group order's page
 export interface GOrderView extends GOrderCard {
+  // group_id 0 and group_name '': in no group, or the reader is not of it
   group_id: number; group_name: string; slug?: string; void_at?: string; can_add?: boolean
   people_list: GOrderPerson[]; my_items: GOrderItem[]; subtotal: number; address_id?: number; order?: GOrderOrder
+  // place: where it goes, the place's name alone; origin: started in a group or on a store's page
+  place?: string; origin: 'group' | 'store'
+  // the names its starter and the reader go by in it
+  starter_name: string; my_nick?: string
+  // on a treat, the most each other one may add (in the smallest unit)
+  cap?: number
+  // its link (the starter alone): /go/<code>, and whether it lets people in
+  code?: string; link_on?: boolean
 }
-export interface GOrderIn { store: number; service_type: 'delivery' | 'pickup'; address_id?: number | null; minutes: number; note: string }
+export interface GOrderIn {
+  store: number; service_type: 'delivery' | 'pickup'; address_id?: number | null; minutes: number; note: string
+  // 我请客 and the most each other one adds (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX9)
+  treat?: boolean; cap?: number
+}
+// a group order's link as the one who opens it reads it (FX5, FX8)
+export interface GoLinkView {
+  id: number
+  // in: of it already; join: may come in; sign_in: may come in once signed in; out: put out; no: why says why
+  seat: 'in' | 'join' | 'sign_in' | 'out' | 'no'
+  why?: 'closed' | 'full' | 'link_off' | 'over'
+  nick?: string
+  order?: GOrderView
+}
 
 // how long one may take goods for, in minutes
 export const GORDER_MINUTES = [15, 30, 60, 120]
@@ -54,11 +81,23 @@ export const setMyGroupLines = (id: number, items: GOrderItem[]) => put<GOrderVi
 export const closeGroupOrder = (id: number) => post<GOrderView>(`${G}/${id}/close`)
 export const cancelGroupOrder = (id: number) => post<GOrderView>(`${G}/${id}/cancel`)
 export const removeGroupLine = (id: number, line: number) => del<GOrderView>(`${G}/${id}/lines/${line}`)
-export const markGroupPaid = (id: number, handle: string, paid: boolean) => post<GOrderView>(`${G}/${id}/paid`, { handle, paid })
+export const markGroupPaid = (id: number, pos: number, paid: boolean) => post<GOrderView>(`${G}/${id}/paid`, { pos, paid })
+// out of a group (docs/MERCHANT_GROUP_ORDER_DESIGN.md §10)
+export const startGroupOrder = (p: GOrderIn) => post<GOrderView>(G, p)
+export const goLink = (code: string) => get<GoLinkView>(`/go-links/${encodeURIComponent(code)}`)
+export const goJoin = (code: string, nick: string) => post<GOrderView>(`/customer/go-links/${encodeURIComponent(code)}/join`, { nick })
+export const setGroupNick = (id: number, nick: string) => post<GOrderView>(`${G}/${id}/nick`, { nick })
+export const setGroupLink = (id: number, on: boolean) => post<GOrderView>(`${G}/${id}/link`, { on })
+export const resetGroupLink = (id: number) => post<GOrderView>(`${G}/${id}/link/reset`)
+export const putOutOfGroupOrder = (id: number, pos: number) => post<GOrderView>(`${G}/${id}/out`, { pos })
+// the link, on the address it was started on (FX3)
+export const goLinkUrl = (code: string) => `${location.origin}/go/${code}`
+export const GORDER_NICK_MAX = 12
 
-// what went wrong, in the reader's words
-export function gorderError(e: unknown): string {
+// what went wrong, in the reader's words; cur is the store's money, for a cap
+export function gorderError(e: unknown, cur?: string): string {
   if (e instanceof ApiError) {
+    if (e.code === 'GORDER_CAP') return t('ug.go.e.GORDER_CAP', { amt: money(Number(e.details?.cap) || 0, cur) })
     const key = 'ug.go.e.' + e.code, s = t(key)
     if (s !== key) return s
     if (e.code === 'ITEM_UNAVAILABLE') return t('unavailable')
@@ -144,4 +183,52 @@ extend({
   'ug.go.gift': ['赠送', 'Free'],
   'ug.go.dead': ['订单已取消，谁也不用给谁钱。', 'The order was cancelled; nobody owes anything.'],
   'ug.go.pay_self': ['平台不经手这笔钱，请自己转给发起人。', 'The platform does not handle this money: pay the starter yourself.'],
+  // who pays (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX9)
+  'ug.go.who_pays': ['谁付钱', 'Who pays'],
+  'ug.go.pay_split': ['我先付，大家把自己那份给我', 'I pay, everyone pays me back their part'],
+  'ug.go.pay_treat': ['我请客', 'It is my treat'],
+  'ug.go.cap': ['每人最多（可不填）', 'At most per person (optional)'],
+  'ug.go.cap_hint': ['按加进来的商品原价算，含规格加料，不含配送费和优惠。', 'Counted at the goods\' own prices with their options, without fees or offers.'],
+  'ug.go.cap_bad': ['每人最多要写一个大于 0 的金额', 'Write an amount above 0'],
+  'ug.go.treat_hint': ['你请客：下单后大家不用给你钱，只有你看得到每个人点了多少。发起后不能改。',
+    'Your treat: nobody pays you back, and only you see what each person ordered. It cannot be changed once started.'],
+  'ug.go.start_link': ['发起，拿链接', 'Start and get the link'],
+  // its page, out of a group (FX5–FX7, FX10)
+  'ug.go.page_alone': ['{name} 的拼单', '{name}\'s group order'],
+  'ug.go.treat_line': ['{name} 请客，不用给钱', '{name} is treating: nobody pays'],
+  'ug.go.treat_you': ['你请客，大家不用给你钱', 'Your treat: nobody owes you'],
+  'ug.go.treat_card': ['发起人请客，不用给钱', 'The starter is treating: nobody pays'],
+  'ug.go.cap_line': ['每人最多 {amt}', 'At most {amt} each'],
+  'ug.go.place': ['送到 {place}', 'To {place}'],
+  'ug.go.no_add': ['你现在不能往这张拼单加商品', 'You cannot add to this group order now'],
+  'ug.go.out': ['移出', 'Remove'],
+  'ug.go.out_ask': ['把 {name} 移出这张拼单？他加的商品会删掉，也不能再用链接进来。',
+    'Remove {name} from this group order? What they added is deleted and the link will not let them in again.'],
+  'ug.go.invite': ['拉人：链接和二维码', 'Invite: link and QR code'],
+  'ug.go.my_nick': ['我在拼单里叫 {name}', 'In this group order I am {name}'],
+  'ug.go.nick_change': ['改名字', 'Change name'],
+  'ug.go.nick_ask': ['你在这张拼单里叫什么（2–12 个字）', 'Your name in this group order (2–12 characters)'],
+  // its invitation
+  'ug.go.inv_title': ['邀请一起拼单', 'Invite to the group order'],
+  'ug.go.inv_new': ['拼单发起了。把链接发给要一起点的人，或者让他们扫二维码。', 'Your group order is started. Send the link to the people ordering with you, or let them scan the QR code.'],
+  'ug.go.inv_words': ['一起在 {store} 拼单，{time} 截止', 'Order together from {store}, closes at {time}'],
+  'ug.go.inv_scan': ['扫码加入拼单，不用进群', 'Scan to join the group order, no group needed'],
+  'ug.go.inv_to_group': ['发到我的群聊', 'Send to my group'],
+  'ug.go.inv_groups': ['发到哪个群', 'Which group'],
+  'ug.go.inv_groups_none': ['你还没有自己的群聊', 'You are not in a group of your own yet'],
+  'ug.go.inv_sent': ['已发到群里', 'Sent to the group'],
+  'ug.go.link_on': ['链接可以进人', 'The link lets people in'],
+  'ug.go.link_on_h': ['关掉以后，还没进来的人用这个链接进不来；已经进来的照常。', 'Turned off, people who have not come in cannot use the link; those in stay.'],
+  'ug.go.link_reset': ['换一个链接', 'New link'],
+  'ug.go.link_reset_ask': ['换一个链接？旧链接马上不能用。', 'Make a new link? The old one stops working at once.'],
+  'ug.go.link_reset_done': ['已换新链接', 'New link made'],
+  'ug.go.to_page': ['去拼单页', 'Open the group order'],
+  // its link opened (FX5, FX8)
+  'ug.go.ln_join': ['加入拼单', 'Join the group order'],
+  'ug.go.ln_sign_in': ['登录后加入', 'Sign in to join'],
+  'ug.go.ln_nick': ['起个拼单昵称', 'Pick a name for this group order'],
+  'ug.go.ln_nick_h': ['只在这张拼单里用，2–12 个字。不用进群，也看不到群聊。', 'Used in this group order only, 2–12 characters. You do not join any group.'],
+  'ug.go.ln_closed': ['已经截止，只能看看', 'Closed: you can only look'],
+  'ug.go.ln_full': ['这张拼单人满了', 'This group order is full'],
+  'ug.go.ln_over': ['这张拼单已经结束', 'This group order is over'],
 })

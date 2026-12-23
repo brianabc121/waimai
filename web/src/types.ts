@@ -699,7 +699,7 @@ export interface Quote { id: string; currency: string; service_type: string; zon
   delivery_discount?: number
   // of a group order (docs/USER_GROUP_DESIGN.md §11.2, §12): what each of its people would owe the one ordering, were it
   // placed as quoted, and on each line (who) which of them added it, 1 the one ordering (goods: their lines after the discounts on them; share: their part of what is on nobody's lines)
-  group?: { whole: number; people: { name: string; starter?: boolean; goods: number; share: number; due: number }[] }
+  group?: { whole: number; treat?: boolean; people: { name: string; starter?: boolean; goods: number; share: number; due: number; spent?: number }[] }
   // on staff quotes (app.DeskMoney): what the customer's balance pays as the order is placed (credit_pays) or once
   // their code comes (credit_wanted), what is left to collect and that in cash (rounded, what a rider takes), the
   // delivery fee less the promotion's part of it, and the rest of the discount. The desk shows these as they are.
