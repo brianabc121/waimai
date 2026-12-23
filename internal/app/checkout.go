@@ -217,6 +217,16 @@ type PayOptions struct {
 	CashMode     string `json:"cash_mode,omitempty"`
 	// Currency is the country's money, the unit's.
 	Currency string `json:"currency"`
+	// ChangeCredit is the store's switch for change kept as a balance: a
+	// customer paying a delivery at the door with a bigger note may have
+	// the change put into their balance here
+	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11, Q10). ChangeOn: the country
+	// has it (the platform's switch, stored value on, cash table checked;
+	// off, the store's switch does nothing); ChangeCap the most one order
+	// stores.
+	ChangeCredit bool  `json:"change_credit"`
+	ChangeOn     bool  `json:"change_on"`
+	ChangeCap    int64 `json:"change_cap"`
 }
 
 func loadPaySettings(ctx context.Context, q Querier, branchID int64) (PaySettings, []string, string, error) {
@@ -266,6 +276,14 @@ func payOptions(ctx context.Context, q Querier, branchID int64) (*PayOptions, er
 	if unit != nil && *unit > 1 && *mode != "none" {
 		out.CashUnit, out.CashMode = *unit, *mode
 	}
+	cr, err := changeRuleOf(ctx, q, branchID, 0, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.QueryRow(ctx, `SELECT change_credit FROM branches WHERE id=$1`, branchID).Scan(&out.ChangeCredit); err != nil {
+		return nil, err
+	}
+	out.ChangeOn, out.ChangeCap = cr.Why != "country", cr.Max
 	if out.Off == nil {
 		out.Off = []int64{}
 	}
@@ -286,6 +304,9 @@ type PaySettingsInput struct {
 	// CashRounding turns taking cash to the smallest unit on or off; nil
 	// leaves it as it is.
 	CashRounding *bool `json:"cash_rounding"`
+	// ChangeCredit turns change kept as a balance on or off at the store;
+	// nil leaves it as it is.
+	ChangeCredit *bool `json:"change_credit"`
 }
 
 func (a *App) SavePaySettings(ctx context.Context, branchID int64, in PaySettingsInput, actor Actor) error {
@@ -311,7 +332,8 @@ func (a *App) SavePaySettings(ctx context.Context, branchID int64, in PaySetting
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE branches SET pay_settings=$2, discount_reasons=$3,
-			cash_rounding=COALESCE($4, cash_rounding) WHERE id=$1`, branchID, raw, reasons, in.CashRounding)
+			cash_rounding=COALESCE($4, cash_rounding), change_credit=COALESCE($5, change_credit) WHERE id=$1`,
+			branchID, raw, reasons, in.CashRounding, in.ChangeCredit)
 		if err != nil {
 			return err
 		}

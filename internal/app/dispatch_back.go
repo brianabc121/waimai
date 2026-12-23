@@ -42,6 +42,12 @@ type BackOrder struct {
 	Due       int64     `json:"due"`
 	Collected int64     `json:"collected"`
 	Pay       *PayInput `json:"pay"`
+	// Given is what the customer handed over in cash, when the desk says
+	// so instead of Collected (what is taken is then that, at most what is
+	// due), and ChangeTo another way the change was given at the door
+	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.7; DoorCash).
+	Given    *int64 `json:"given"`
+	ChangeTo string `json:"change_to"`
 	// Code is why it failed (FailCodes), Reason the words with it
 	// (docs/DELIVERY_FAIL_DESIGN.md §4.1).
 	Code   string `json:"code"`
@@ -150,6 +156,11 @@ func backPicks(in []BackOrder) ([]BackOrder, []int64, error) {
 			if err := deliverInput(p.Collected, p.Pay); err != nil {
 				return nil, nil, err
 			}
+			if p.Given != nil {
+				if err := (&DoorCash{Given: *p.Given, ChangeTo: p.ChangeTo}).check(); err != nil {
+					return nil, nil, err
+				}
+			}
 		case "failed":
 			f := FailInput{Code: p.Code, Reason: p.Reason}
 			if err := f.clean(); err != nil {
@@ -245,7 +256,11 @@ func (a *App) backOne(ctx context.Context, tx pgx.Tx, branchID, riderID int64, p
 	if due != p.Due {
 		return aboutOrder(errAmountChanged(p.Due, due), o.ID, no)
 	}
-	if err := a.deliverTx(ctx, tx, o, taskID, riderID, p.Collected, p.Pay, actor); err != nil {
+	var door *DoorCash
+	if p.Given != nil && (p.Pay == nil || p.Pay.Type == "cash") {
+		door = &DoorCash{Given: *p.Given, ChangeTo: p.ChangeTo}
+	}
+	if err := a.deliverTx(ctx, tx, o, taskID, riderID, p.Collected, p.Pay, door, actor); err != nil {
 		return aboutOrder(err, o.ID, no)
 	}
 	return nil
@@ -257,7 +272,7 @@ func (a *App) backOne(ctx context.Context, tx pgx.Tx, branchID, riderID int64, p
 func (a *App) RiderCashHeld(ctx context.Context, branchID, riderID int64) (*RiderCash, error) {
 	c := &RiderCash{}
 	err := a.DB.QueryRow(ctx, `SELECT
-			(SELECT COALESCE(sum(amount_collected), 0) FROM cash_collections
+			(SELECT COALESCE(sum(amount_collected + change_in), 0) FROM cash_collections
 				WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending')::bigint,
 			(SELECT count(*) FROM cash_collections WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending')::int,
 			(SELECT COALESCE(sum(amount), 0) FROM rider_floats WHERE branch_id=$1 AND rider_id=$2 AND status='out')::bigint,
@@ -319,7 +334,9 @@ func (a *App) HandIn(ctx context.Context, branchID, riderID int64, idemKey strin
 // hand in, HAND_IN_DIFF (nothing written) when returned is not what they
 // are to hand in.
 func handInTx(ctx context.Context, tx pgx.Tx, branchID, riderID, returned int64, actor Actor) (*HandInResult, error) {
-	rows, err := tx.Query(ctx, `SELECT id, amount_collected FROM cash_collections
+	// the cash of each order: what was taken for it and the change of it
+	// stored into the customer's balance, which the rider holds too (LQ16)
+	rows, err := tx.Query(ctx, `SELECT id, amount_collected + change_in FROM cash_collections
 		WHERE branch_id=$1 AND rider_id=$2 AND reconcile_status='pending' ORDER BY id FOR UPDATE`, branchID, riderID)
 	if err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ import { myStoredEntries } from '../../stored'
 import { myPacks, usesText, type CustomerPack } from '../../packs'
 import { dayOf } from '../staff/time'
 import MeIntro from './MeIntro.vue'
+import '../../change'
 import MePage from './MePage.vue'
 import BalanceConsent from './BalanceConsent.vue'
 import '../../hqWallet'
@@ -137,7 +138,7 @@ function pick(k: 'cash' | 'bonus') {
             <dt>{{ t('sb.cash') }}</dt><dd>{{ t('sb.cash_tip') }}</dd>
             <dt>{{ t('sb.bonus') }}</dt><dd>{{ t('sb.bonus_tip') }}</dd>
           </dl>
-          <ol class="small muted"><li>{{ current?.chain ? t('ls.wl.me_rule', { chain: current.chain.name, n: current.chain.stores }) : t('sb.r1') }}</li><li>{{ t('sb.r2') }}</li><li>{{ t('sb.r3') }}</li><li>{{ t('sb.r4') }}</li></ol>
+          <ol class="small muted"><li>{{ current?.chain ? t('ls.wl.me_rule', { chain: current.chain.name, n: current.chain.stores }) : t('sb.r1') }}</li><li>{{ t('sb.r2') }}</li><li>{{ t('sb.r3') }}</li><li>{{ t('sb.r4') }}</li><li data-testid="credit-note-change">{{ t('zl.me.note') }}</li></ol>
         </div>
       </div>
       <div class="card main" data-testid="credit-entries">

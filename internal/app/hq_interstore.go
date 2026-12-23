@@ -115,7 +115,7 @@ type HQInterStore struct {
 // interKinds are the journals the report reads; any other in a shared
 // wallet that moves a customer's principal or refund balance breaks W50.
 var interKinds = []string{"topup", "topup_revoke", "refund", "revoke", "spend", "return", "stored_spend", "stored_return",
-	"stored_refund", "stored_cashout", "merge_in"}
+	"stored_refund", "stored_cashout", "merge_in", "change_in", "change_revoke"}
 
 // interSpan is the journals of a period: from (inclusive) to (exclusive),
 // nil an open end.
@@ -127,7 +127,8 @@ func interstore(ctx context.Context, q Querier, merchantID int64, currency strin
 	out := map[int64]*InterFlows{}
 	var raw int64
 	err := rowsEach(ctx, q, `SELECT j.branch_id,
-			COALESCE(sum(p.amount) FILTER (WHERE (j.kind IN ('topup', 'topup_revoke') AND w.kind = 'stored_principal')
+			COALESCE(sum(p.amount) FILTER (WHERE (j.kind IN ('topup', 'topup_revoke', 'change_in', 'change_revoke')
+					AND w.kind = 'stored_principal')
 				OR (j.kind = 'merge_in' AND w.kind IN ('stored_principal', 'store_credit'))), 0)
 				- COALESCE(sum(p.amount) FILTER (WHERE j.kind = 'refund' AND w.kind = 'store_refund'), 0),
 			COALESCE(sum(p.amount) FILTER (WHERE j.kind IN ('spend', 'return', 'refund') AND w.kind = 'store_sales'), 0)

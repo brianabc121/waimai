@@ -197,6 +197,8 @@ extend({
   'sv.p.month': ['本月退储值 {n} 笔，退出 {amt}', '{n} paid back this month, {amt} in all'],
   'sv.k.topup': ['充值', 'Top-up'], 'sv.k.topup_revoke': ['撤销充值', 'Top-up undone'], 'sv.k.stored_spend': ['下单使用', 'Spent'],
   'sv.k.stored_return': ['订单退回', 'Returned'], 'sv.k.stored_refund': ['退款退回', 'Refunded'], 'sv.k.stored_cashout': ['退储值', 'Paid back'],
+  // change of a delivery paid at the door, kept as a balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.8)
+  'sv.k.change_in': ['找零存入', 'Change kept'], 'sv.k.change_revoke': ['找零存入更正', 'Change kept: corrected'],
   'sv.o.reason': ['原因', 'Reason'],
   'sv.o.r.customer': ['顾客原因', 'The customer\'s'], 'sv.o.r.store': ['门店原因（停业、换老板等）', 'The store\'s (closing, new owner…)'],
   'sv.o.hint_customer': ['退剩余本金，扣回已经用掉的赠送，剩余赠送作废。', 'Pays back the principal left less the bonus already used; the bonus left is void.'],

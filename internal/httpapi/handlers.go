@@ -395,6 +395,20 @@ func (s *Server) customerRedeliver(c *gin.Context) {
 	s.customerPage(c, o, err)
 }
 
+// customerChangeTo is the customer choosing another way for the change of
+// the note they said they pay with, until the order is given to a rider
+// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.3).
+func (s *Server) customerChangeTo(c *gin.Context) {
+	var in struct {
+		ChangeTo string `json:"change_to"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	o, err := s.App.CustomerSetChangeTo(c, c.Param("token"), in.ChangeTo)
+	s.customerPage(c, o, err)
+}
+
 // customerOrders lists the logged-in customer's orders.
 func (s *Server) customerOrders(c *gin.Context) {
 	cu, err := s.customer(c)
@@ -1626,6 +1640,9 @@ func riderView(o *app.Order) *app.Order {
 	// what the customer asked for counts once the store said yes; the
 	// kitchen's 备注已改 is the kitchen's
 	o.ChangeRequest, o.NoteChange = nil, nil
+	// the change of the customer's note: what the door needs, not what
+	// the customer holds
+	o.TenderChange.ForRider()
 	if o.Delivery != nil && (o.Delivery.Status == "delivered" || o.Delivery.Status == "failed") {
 		o.CustomerPhone, o.AddressUnit, o.AddressNote = "", "", ""
 		o.ContactPhone, o.ContactWechat, o.ContactTelegram, o.AddressPhoto = "", "", "", false
@@ -1699,6 +1716,12 @@ func (s *Server) riderAction(c *gin.Context) {
 		// ExpectDue is what the rider's page showed to collect at the door
 		// (docs/CASH_CHANGE_DESIGN.md §4.4, LQ3)
 		ExpectDue *int64 `json:"expect_due"`
+		// Given is what the customer handed over in cash, and ChangeTo the
+		// way the change was given when it was changed at the door
+		// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.5): what is taken is worked
+		// out from it, and the change stored when the customer chose so
+		Given    *int64 `json:"given"`
+		ChangeTo string `json:"change_to"`
 		// CheckDigits: the last 3 digits of the ticket, typed and checked on
 		// a phone without signal (docs/HANDOFF_CHECK_DESIGN.md Q9); Digits:
 		// typed on the delivery's page (§5.3)
@@ -1737,6 +1760,10 @@ func (s *Server) riderAction(c *gin.Context) {
 		if in.ExpectDue == nil {
 			err = app.ErrD(http.StatusUnprocessableEntity, "UPDATE_APP",
 				"update the rider app: it does not say the amount it collects", map[string]any{"field": "expect_due"})
+			break
+		}
+		if in.Given != nil && (in.Pay == nil || in.Pay.Type == "cash") {
+			o, err = s.App.RiderDeliverGiven(c, taskID, riderID, app.DoorCash{Given: *in.Given, ChangeTo: in.ChangeTo}, *in.ExpectDue)
 			break
 		}
 		o, err = s.App.RiderDeliverChecked(c, taskID, riderID, in.CollectedAmount, in.Pay, *in.ExpectDue)

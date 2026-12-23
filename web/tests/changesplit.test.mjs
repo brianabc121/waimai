@@ -1,0 +1,107 @@
+// Run with: node --test tests/changesplit.test.mjs
+// Change kept as a balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.2, LQ14): the
+// page's split of the change of a note, with the examples of the design and
+// of TestPricingCheckChange worked out by hand (not copied from the program).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { changeChoices, changePlan, changeSplit, notesUpTo, planAtDoor, storesMore } from '../src/changeSplit.ts'
+
+// notes in cents: the Philippines ₱50–₱1,000 (₱20 is a coin now), the US $1–$100,
+// Singapore S$2–S$1,000 (no S$1 note), Malaysia RM1–RM100, Japan ¥1,000–¥10,000
+const PH = [5000, 10000, 20000, 50000, 100000]
+const US = [100, 200, 500, 1000, 2000, 5000, 10000]
+const SG = [200, 500, 1000, 5000, 10000, 100000]
+const MY = [100, 500, 1000, 2000, 5000, 10000]
+const JP = [100000, 500000, 1000000]
+const rule = (notes, over = {}) => ({ allowed: true, max: 99900, notes, cash_unit: 100, cash_mode: 'down', ...over })
+
+test('the most the notes make', () => {
+  assert.equal(notesUpTo(57000, PH), 55000) // ₱570 → 500 + 50
+  assert.equal(notesUpTo(13700, PH), 10000) // ₱137 → 100
+  assert.equal(notesUpTo(7000, PH), 5000) // ₱70 → 50
+  assert.equal(notesUpTo(60900, PH), 60000) // ₱609 → 500 + 100
+  assert.equal(notesUpTo(19000, PH), 15000) // ₱190 → 100 + 50
+  assert.equal(notesUpTo(192000, PH), 190000) // ₱1,920 → 1,000 + 500 + 200 + 200
+  assert.equal(notesUpTo(4900, PH), 0) // ₱49: under the smallest note
+  assert.equal(notesUpTo(735, US), 700) // $7.35 → 5 + 2
+  assert.equal(notesUpTo(330, SG), 200) // S$3.30 → 2
+  assert.equal(notesUpTo(300, SG), 200) // S$3.00: no S$1 note, S$2
+  assert.equal(notesUpTo(730, SG), 700) // S$7.30 → 5 + 2
+  assert.equal(notesUpTo(345, MY), 300) // RM3.45 → 1 + 1 + 1
+  assert.equal(notesUpTo(62000, JP), 0) // ¥620: all coins
+  assert.equal(notesUpTo(0, PH), 0)
+  assert.equal(notesUpTo(57000, []), 0)
+})
+
+test('the three ways', () => {
+  assert.deepEqual(changeSplit(57000, 'cash', PH), { back: 57000, store: 0 })
+  assert.deepEqual(changeSplit(57000, 'credit', PH), { back: 0, store: 57000 })
+  assert.deepEqual(changeSplit(57000, 'notes', PH), { back: 55000, store: 2000 })
+  assert.deepEqual(changeSplit(62000, 'notes', JP), { back: 0, store: 62000 })
+  assert.deepEqual(changeSplit(0, 'credit', PH), { back: 0, store: 0 })
+  assert.deepEqual(changeSplit(57000, 'gold', PH), { back: 57000, store: 0 }) // any other way is cash
+})
+
+test('the rule: the most of an order, the room left, off', () => {
+  // ₱430 paid with ₱1,000: ₱570, under ₱999
+  assert.deepEqual(changePlan(rule(PH), 'credit', 57000), { back: 0, store: 57000 })
+  // ₱430 paid with ₱2,000: ₱1,570 is more than one order stores; the notes back leaves ₱20
+  assert.deepEqual(changePlan(rule(PH), 'credit', 157000), { back: 157000, store: 0, err: 'CHANGE_TOO_BIG', max: 99900 })
+  assert.deepEqual(changePlan(rule(PH), 'notes', 157000), { back: 155000, store: 2000 })
+  // the customer may hold ₱300 more
+  assert.deepEqual(changePlan(rule(PH, { room: 30000 }), 'credit', 57000), { back: 57000, store: 0, err: 'STORED_CAP', room: 30000 })
+  assert.deepEqual(changePlan(rule(PH, { room: 30000 }), 'notes', 57000), { back: 55000, store: 2000 })
+  assert.deepEqual(changePlan(rule(PH, { room: 57000 }), 'credit', 57000), { back: 0, store: 57000 })
+  // not here
+  assert.deepEqual(changePlan({ ...rule(PH), allowed: false, why: 'store' }, 'credit', 57000), { back: 57000, store: 0, err: 'CHANGE_OFF', why: 'store' })
+  assert.deepEqual(changePlan(null, 'notes', 57000), { back: 57000, store: 0, err: 'CHANGE_OFF', why: 'country' })
+  // the country turned "the notes back" off
+  assert.deepEqual(changePlan(rule([]), 'notes', 57000), { back: 57000, store: 0, err: 'CHANGE_OFF', why: 'notes' })
+  // cash is never refused
+  assert.deepEqual(changePlan(null, 'cash', 57000), { back: 57000, store: 0 })
+})
+
+test('at the door: what was really handed over', () => {
+  const r = rule(PH)
+  // said ₱1,000, chose to store it all, and handed over ₱1,000: ₱570 stored
+  assert.deepEqual(planAtDoor(100000, 43000, 'credit', '', r), { kept: 43000, change: 57000, to: 'credit', back: 0, store: 57000 })
+  // said ₱1,000 and handed over ₱500: ₱70 stored
+  assert.deepEqual(planAtDoor(50000, 43000, 'credit', '', r), { kept: 43000, change: 7000, to: 'credit', back: 0, store: 7000 })
+  // exactly ₱430: nothing either way
+  assert.deepEqual(planAtDoor(43000, 43000, 'credit', '', r), { kept: 43000, change: 0, to: 'credit', back: 0, store: 0 })
+  // ₱400: ₱30 short, nothing stored
+  assert.deepEqual(planAtDoor(40000, 43000, 'credit', '', r), { kept: 40000, change: 0, to: 'credit', back: 0, store: 0 })
+  // ₱500 and wants the ₱70 in cash after all
+  assert.deepEqual(planAtDoor(50000, 43000, 'credit', 'cash', r), { kept: 43000, change: 7000, to: 'cash', back: 7000, store: 0 })
+  // ₱500, the notes back: ₱50 back, ₱20 stored
+  assert.deepEqual(planAtDoor(50000, 43000, 'credit', 'notes', r), { kept: 43000, change: 7000, to: 'notes', back: 5000, store: 2000 })
+  // chose the notes back with ₱1,000: ₱550 back, ₱20 stored
+  assert.deepEqual(planAtDoor(100000, 43000, 'notes', '', r), { kept: 43000, change: 57000, to: 'notes', back: 55000, store: 2000 })
+  // chose cash (or nothing): the door does not store without the customer's word
+  assert.deepEqual(planAtDoor(100000, 43000, 'cash', 'credit', r), { kept: 43000, change: 57000, to: 'credit', back: 57000, store: 0, err: 'CHANGE_NOT_ASKED' })
+  assert.deepEqual(planAtDoor(100000, 43000, undefined, 'notes', r), { kept: 43000, change: 57000, to: 'notes', back: 57000, store: 0, err: 'CHANGE_NOT_ASKED' })
+  assert.deepEqual(planAtDoor(100000, 43000, 'notes', 'credit', r), { kept: 43000, change: 57000, to: 'credit', back: 57000, store: 0, err: 'CHANGE_NOT_ASKED' })
+  // a ₱2,000 note at the door: ₱1,570 cannot all be stored
+  assert.deepEqual(planAtDoor(200000, 43000, 'credit', '', r), { kept: 43000, change: 157000, to: 'credit', back: 157000, store: 0, err: 'CHANGE_TOO_BIG', max: 99900 })
+  assert.equal(storesMore('credit', 'notes'), true)
+  assert.equal(storesMore('notes', 'credit'), false)
+  assert.equal(storesMore('cash', 'cash'), false)
+})
+
+test('what the checkout page offers', () => {
+  // ₱570: all three
+  assert.deepEqual(changeChoices(57000, rule(PH)), [
+    { to: 'cash', back: 57000, store: 0 }, { to: 'credit', back: 0, store: 57000 }, { to: 'notes', back: 55000, store: 2000 }])
+  // ₱500 of change is all notes: "the notes back" is the same as cash
+  assert.deepEqual(changeChoices(50000, rule(PH)).map(c => c.to), ['cash', 'credit'])
+  // ₱20 of change has no note in it: the same as storing it all
+  assert.deepEqual(changeChoices(2000, rule(PH)).map(c => c.to), ['cash', 'credit'])
+  // ¥620 in Japan: coins only
+  assert.deepEqual(changeChoices(62000, rule(JP, { max: 999900 })).map(c => c.to), ['cash', 'credit'])
+  // over the most of one order: storing it all is shown, greyed with why
+  assert.deepEqual(changeChoices(157000, rule(PH))[1], { to: 'credit', back: 157000, store: 0, err: 'CHANGE_TOO_BIG', max: 99900 })
+  // nothing to choose
+  assert.deepEqual(changeChoices(0, rule(PH)), [])
+  assert.deepEqual(changeChoices(57000, { ...rule(PH), allowed: false, why: 'store' }), [])
+  assert.deepEqual(changeChoices(57000, null), [])
+})

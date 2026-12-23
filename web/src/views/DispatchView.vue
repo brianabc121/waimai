@@ -29,6 +29,7 @@ import CourierFailSheet from './CourierFailSheet.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import ZoneTag from './ZoneTag.vue'
 import '../riderFloat'
+import '../change'
 import { changeToHand, changeToSend, doorOf } from '../deskChange'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import FailCloseSheet from './FailCloseSheet.vue'
@@ -797,7 +798,9 @@ const when = (iso: string) => whenText(iso, tz.value)
                     @keydown.enter="changeEdit = 0" @blur="changeEdit = 0"><b v-else class="d-money">{{ money(shownChange(o), o.currency) }}</b><button
                     v-if="changeEditable(o) && changeEdit !== o.id" type="button" class="d-cl-e" :title="t('rf.d.edit')" :aria-label="t('rf.d.edit')"
                     data-testid="dp-change-edit" @click="editChange(o)">✎</button><small v-if="changeOf(o)!.guess && typedChange[o.id] === undefined">（{{ t('rf.d.guess', { s: money(changeOf(o)!.back, o.currency) }) }}）</small></span>
-                <span>{{ t('rf.d.back', { s: money(doorOf(changeOf(o)!) + shownChange(o), o.currency) }) }}</span>
+                <span v-if="changeOf(o)!.store" class="d-cl-s" data-testid="dp-change-store" :data-store="changeOf(o)!.store">{{ shownChange(o) ? t('zl.d.store', { s: money(changeOf(o)!.store!, o.currency) }) : t('zl.d.credit') }}</span>
+                <span v-else-if="o.tender_change?.why" class="d-cl-w" data-testid="dp-change-cannot">{{ t('zl.d.cannot') }}</span>
+                <span>{{ t('rf.d.back', { s: money(doorOf(changeOf(o)!) + shownChange(o) + (changeOf(o)!.store ?? 0), o.currency) }) }}</span>
               </div>
               <div class="d-row-actions">
               <button v-if="canEdit(o)" type="button" class="d-inline" :class="{ red: addrMarked(o) }" :data-edit="o.public_no" @click="editing = o">{{ t('oe.btn') }}</button>
@@ -925,6 +928,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <div v-if="changeOf(o)" class="d-cl" data-testid="dp-change" :data-change="changeOf(o)!.change">
                   <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
                   <span>{{ t('rf.d.change', { s: money(changeOf(o)!.change, o.currency) }) }}</span>
+                  <span v-if="changeOf(o)!.store" class="d-cl-s" data-testid="dp-change-store" :data-store="changeOf(o)!.store">{{ t('zl.d.store', { s: money(changeOf(o)!.store!, o.currency) }) }}</span>
                   <span>{{ t('rf.d.back', { s: money(changeOf(o)!.back, o.currency) }) }}</span>
                 </div>
                 <div class="d-row-actions">
@@ -1144,6 +1148,8 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-cl { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; color: var(--muted); }
 .d-cl-c { display: inline-flex; align-items: center; gap: 3px; color: var(--ink, #2a1d14); }
 .d-cl-c small { color: var(--muted); font-size: 11px; }
+.d-cl-s { color: #1d7a46; font-weight: 700; }
+.d-cl-w { color: #8a5a00; }
 .d-cl-in { width: 76px; font: inherit; font-weight: 700; padding: 1px 4px; border: 1px solid var(--line); border-radius: 6px; }
 .d-cl-in.bad { border-color: var(--d-bad); }
 .d-cl-e { border: 0; background: none; color: var(--brand); cursor: pointer; font-size: 12px; padding: 0 2px; }

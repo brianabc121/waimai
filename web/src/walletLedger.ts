@@ -30,10 +30,11 @@ export const loadDays = (branchID: number | null, q: Record<string, string | num
 
 export const journalKinds = ['refund', 'revoke', 'spend', 'return', 'topup', 'topup_revoke', 'stored_spend', 'stored_return',
   'stored_refund', 'stored_cashout', 'pack_buy', 'pack_use', 'pack_return', 'pack_cashout', 'pack_forfeit', 'pack_unforfeit',
-  'claim_credit', 'claim_revoke', 'reclass', 'platform_adjust']
+  'claim_credit', 'claim_revoke', 'change_in', 'change_revoke', 'reclass', 'platform_adjust']
 export const accountKinds = ['store_credit', 'stored_principal', 'stored_bonus', 'store_refund', 'store_sales', 'store_topup',
   'store_bonus', 'store_stored_sales', 'store_cashout', 'store_clawback', 'store_bonus_void',
   'pack_principal', 'store_pack_in', 'store_pack_sales', 'store_pack_discount', 'store_pack_cashout', 'store_pack_clawback', 'store_pack_forfeit', 'store_claim',
+  'store_change',
   'platform_balance', 'platform_bonus', 'platform_issued']
 
 /** A ledger page as CSV, for a spreadsheet. */
@@ -91,6 +92,8 @@ extend({
   'wl.k.pack_unforfeit': ['撤销缺课，退回一次课包', 'Miss taken back: the use returned'],
   // parcel claims (docs/BALANCE_CHECK.md W26–W27)
   'wl.k.claim_credit': ['集运理赔赔到余额', 'Parcel claim paid into balance'], 'wl.k.claim_revoke': ['理赔余额改付现金', 'Claim balance given as cash'],
+  // change of a delivery kept as a balance (docs/BALANCE_CHECK.md W59, W62)
+  'wl.k.change_in': ['找零存入余额', 'Change kept as balance'], 'wl.k.change_revoke': ['找零存入更正', 'Change kept: corrected'],
   'wl.k.reclass': ['科目调整（金额不变）', 'Reclassified (no balance moved)'], 'wl.k.platform_adjust': ['平台调整', 'Platform adjustment'],
   // account kinds
   'wl.a.store_credit': ['顾客·退款余额', 'Customer · refund balance'], 'wl.a.stored_principal': ['顾客·储值本金', 'Customer · stored principal'],
@@ -99,6 +102,7 @@ extend({
   'wl.a.store_bonus': ['店铺·送出赠送', 'Store · bonus given'], 'wl.a.store_stored_sales': ['店铺·储值消费', 'Store · paid from stored value'],
   'wl.a.store_cashout': ['店铺·退储值付现', 'Store · paid back in money'], 'wl.a.store_clawback': ['店铺·扣回已用赠送', 'Store · used bonus kept back'],
   'wl.a.store_bonus_void': ['店铺·赠送作废', 'Store · bonus made void'],
+  'wl.a.store_change': ['店铺·找零存入收的现金', 'Store · cash taken for change kept'],
   'wl.a.pack_principal': ['顾客·次卡本金', 'Customer · card principal'], 'wl.a.store_pack_in': ['店铺·卖次卡收款', 'Store · cards sold'],
   'wl.a.store_pack_sales': ['店铺·次卡消费', 'Store · paid with cards'], 'wl.a.store_pack_discount': ['店铺·次卡优惠', 'Store · card discount'],
   'wl.a.store_pack_cashout': ['店铺·退次卡付现', 'Store · cards paid back'], 'wl.a.store_pack_clawback': ['店铺·退卡扣回', 'Store · kept back from cards'],

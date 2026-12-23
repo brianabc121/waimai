@@ -134,6 +134,11 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	for _, b := range checkOrderCredit(ctx, a.DB, orderID) {
 		fail("%s", b)
 	}
+	// LQ13, LQ14, W59, W60 the change of the order's cash kept as a balance
+	// (docs/CHANGE_TO_BALANCE_DESIGN.md §10)
+	for _, b := range checkOrderChange(ctx, a.DB, orderID) {
+		fail("%s", b)
+	}
 	// D12 platform coupons are for the mall: an order on the store's own page
 	// has no platform-funded discount (docs/ORDER_TYPES_DESIGN.md §9.4)
 	if o.otype == "web" && (o.platf != 0 || o.platfRows != 0) {
