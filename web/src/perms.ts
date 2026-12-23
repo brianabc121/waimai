@@ -47,6 +47,7 @@ const pages: [string, string[]][] = [
   ['/merchant/brand-menu', ['menu.edit']],
   ['/merchant/promos', ['promo']],
   ['/merchant/item-promos', ['promo']],
+  ['/merchant/group-runs', ['group.manage']],
   ['/merchant/card-sends', ['chat.reply']],
   ['/merchant/posts', ['post.write']],
   ['/merchant/marketing', ['promo', 'wallet.view']],
