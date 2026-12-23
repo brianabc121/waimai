@@ -457,7 +457,7 @@ func TestHeatTryCities(t *testing.T) {
 	openCity(t, far, q)
 	home, away := plazaOf(t, s), plazaOf(t, far)
 
-	hot, err := customerPost(t, writer, s, "排队两小时的拉面 "+word("t"))
+	hot, err := customerPost(t, writer, s, "排队两小时的拉面 "+word("m"))
 	noErr(t, err)
 	ask, err := testApp.CreateCustomerPost(ctx, eater(t, s), app.CustomerPostIn{Body: "哪里有好吃的火锅 " + word("q"), Topic: "ask", At: &app.LatLng{p.lat, p.lng}}, uniq("k"))
 	noErr(t, err)
