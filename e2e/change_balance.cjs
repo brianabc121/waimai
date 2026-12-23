@@ -74,6 +74,12 @@ step('the platform checked the Philippines\' cash table: change may be kept, at 
 
 // ---- the customer says they pay with a big note and keeps the change at the store ----
 const cust = await open({ width: 390, height: 844 })
+// how cash is rounded at this store's door, as each quote tells the page (LQ4)
+let cashRule = null
+cust.on('response', async (r) => {
+  if (r.request().method() !== 'POST' || !/\/stores\/[^/]+\/quotes$/.test(new URL(r.url()).pathname) || !r.ok()) return
+  try { cashRule = (await r.json()).change ?? cashRule } catch { /* the page moved on */ }
+})
 await cust.goto(BASE + '/s/makati')
 await cust.waitForSelector('.item')
 await cust.click('.item:has-text("冰柠檬茶") .stepper button.fill')
@@ -83,7 +89,17 @@ await customerLogin(cust, null, { name: '周先生', unit: '9C' })
 await cust.waitForSelector('.totals')
 await cust.waitForSelector(tid('co-tender-key'))
 expect(!(await cust.locator(tid('co-change')).count()), 'nothing to choose before a note is said')
-const due = amounts(await cust.locator(tid('co-tender-exact')).innerText())[0]
+// what is taken at the door: the total, less what the country's cash rule takes off it. The demo store has
+// 10% off from 22:00 to 02:00, and the total then has cents (₱183.20, taken as ₱183 where cash is rounded
+// down to the peso); at other hours the total is whole and is taken as it is.
+const total = amounts(await cust.locator(tid('co-tender-exact')).innerText())[0]
+for (let i = 0; i < 50 && !cashRule; i++) await cust.waitForTimeout(100)
+expect(cashRule, 'the quote says how cash is rounded and that change may be kept')
+const cashOff = (c) => {
+  const unit = cashRule.cash_unit, r = unit > 1 ? c % unit : 0
+  return cashRule.cash_mode === 'down' ? r : cashRule.cash_mode === 'nearest' ? (2 * r < unit ? r : r - unit) : 0
+}
+const due = (cents(total) - cashOff(cents(total))) / 100
 const keys = (await cust.locator(tid('co-tender-key')).allInnerTexts()).map(s => amounts(s)[0])
 expect(keys.length >= 2, `two round notes above ₱${due}: ${keys}`)
 const tender = keys[keys.length - 1], given = keys[keys.length - 2]
