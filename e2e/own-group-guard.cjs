@@ -171,6 +171,10 @@ expect(await reports.count() === 4, `four reports: ${await reports.count()}`)
 const reported = admin.locator(`${tid('cyo-report')}[data-seq="${badMsg.seq}"]`).first()
 expect((await reported.locator(tid('cyo-msg')).innerText()).includes(bad), 'the reported message itself')
 expect(!(await admin.innerText(tid('cyo-detail'))).includes('这是什么'), 'nothing else said in the group')
+{
+  const all = await admin.innerText(tid('cyo-reports'))
+  expect(all.includes('诈骗或导流') && all.includes('广告刷屏') && !all.includes('fd.r.'), `the reasons by their names: ${all}`)
+}
 // what is around it: asked why first, and the answer is kept
 await reported.locator(tid('cyo-around')).click()
 await admin.waitForSelector(tid('view-reason'))

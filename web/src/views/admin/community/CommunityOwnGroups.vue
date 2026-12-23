@@ -9,7 +9,9 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
-import { t } from '../../../i18n'
+import { has, intlTag, t } from '../../../i18n'
+// the reasons' names are the feed's (fd.r.*), in posts.ts
+import '../../../posts'
 import { latest } from '../../../retry'
 import { fmtDate, fmtDateTime } from '../util'
 import './community'
@@ -66,6 +68,10 @@ async function read() {
     if (first) void openAround(first)
   } catch (e) { if (openId.value === id) error.value = say(e) }
 }
+// a country no store is in has no name from the server: the browser's own
+const regions = (() => { try { return new Intl.DisplayNames([intlTag()], { type: 'region' }) } catch { return null } })()
+const countryName = (c: OwnCountryRow) => { try { return c.name || regions?.of(c.country_code) || c.country_code } catch { return c.name || c.country_code } }
+const reasonName = (r: string) => has('fd.r.' + r) ? t('fd.r.' + r) : has('cy.rr.' + r) ? t('cy.rr.' + r) : r
 const show = (id: number) => router.replace({ query: { ...route.query, id: String(id), seq: undefined } })
 const stateLine = (g: AdminOwnGroup) => [g.how ? t('ad.ug.how.' + g.how) : '', g.note ?? ''].filter(Boolean).join(' · ')
 const settings = computed(() => {
@@ -214,7 +220,7 @@ async function setCountry(c: OwnCountryRow) {
             <h3>{{ t('ad.ug.reports') }}</h3>
             <div v-if="!cur.report_list.length" class="muted small">{{ t('ad.ug.no_reports') }}</div>
             <div v-for="r in cur.report_list" :key="r.id" class="cyo-report" data-testid="cyo-report" :data-kind="r.kind" :data-seq="r.seq || null">
-              <div class="row between small"><b>{{ r.kind === 'group' ? t('ad.ug.r_group') : t('ad.ug.r_msg', { who: r.who || '—' }) }} · {{ t('fd.r.' + r.reason) }}</b>
+              <div class="row between small"><b>{{ r.kind === 'group' ? t('ad.ug.r_group') : t('ad.ug.r_msg', { who: r.who || '—' }) }} · {{ reasonName(r.reason) }}</b>
                 <span class="muted">{{ t('ad.ug.r_by', { by: r.by, t: fmtDateTime(r.at) }) }}</span></div>
               <p v-if="r.note" class="small cyo-note">{{ r.note }}</p>
               <template v-if="r.kind === 'gmsg'">
@@ -267,7 +273,7 @@ async function setCountry(c: OwnCountryRow) {
         <thead><tr><th>{{ t('ad.ug.k_country') }}</th><th>{{ t('ad.ug.k_groups') }}</th><th>{{ t('ad.ug.k_mode') }}</th></tr></thead>
         <tbody>
           <tr v-for="c in countries" :key="c.country_code" data-testid="cyo-country" :data-cc="c.country_code">
-            <td>{{ c.name || c.country_code }} <small>{{ c.country_code }}</small></td><td>{{ c.groups }}</td>
+            <td>{{ countryName(c) }} <small>{{ c.country_code }}</small></td><td>{{ c.groups }}</td>
             <td><select v-model="c.own_mode" data-testid="cyo-mode" @change="setCountry(c)"><option v-for="m in ['open', 'join_only', 'closed']" :key="m" :value="m">{{ t('ad.ug.m.' + m) }}</option></select></td>
           </tr>
         </tbody>
