@@ -52,12 +52,22 @@ func (s *Server) platformFeeRoutes(auth, admin *gin.RouterGroup) {
 	admin.POST("/fees/merchants/:mid/refund", s.adminFeeChange((*app.App).RefundFeePrepaid))
 
 	// the limits, who is stopped and who is let through (§4.4, §4.8–§4.11)
+	// what the store's link page says of the rates (§4.13): anyone of the store
+	auth.GET("/merchant/branches/:bid/fees/rates", func(c *gin.Context) {
+		if bid, ok := branchScope(c, pAny); ok {
+			out, err := s.App.FeeLinkRates(c, bid)
+			reply(c, out, err)
+		}
+	})
 	auth.GET("/merchant/branches/:bid/fees/state", s.feeState)
 	auth.GET("/merchant/branches/:bid/fees/lock", s.feeLockNow)
 	auth.GET("/hq/:mid/fees/state", s.withHQ("", func(c *gin.Context, sc *app.HQScope) {
 		out, err := s.App.HQFeeState(c, sc.MerchantID)
 		reply(c, out, err)
 	}))
+	s.hqFeeRoutes(auth)
+	// where each merchant's orders are placed, for a look (Q5, §13.4)
+	admin.GET("/fees/sources", s.adminFeeSources)
 	admin.GET("/fees/limits", s.adminFeeLimits)
 	admin.PUT("/fees/limits/:currency", s.adminSaveFeeLimit)
 	admin.PUT("/fees/merchants/:mid/limit", s.adminSaveFeeOwnLimit)
@@ -157,7 +167,22 @@ func (s *Server) feeLines(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.FeeLines(c, bid, feeLineFilter(c))
+	read := func(f app.FeeLineFilter) (*app.FeeLineList, error) { return s.App.FeeLines(c, bid, f) }
+	if wantsXLSX(c) {
+		b, err := s.App.BranchByID(c, bid)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		lines, err := allFeeLines(read, feeLineFilter(c))
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		sendFeeLines(c, lines, b.Timezone, false, false)
+		return
+	}
+	out, err := read(feeLineFilter(c))
 	reply(c, out, err)
 }
 
@@ -188,6 +213,10 @@ func (s *Server) orderFee(c *gin.Context) {
 
 func (s *Server) adminFees(c *gin.Context) {
 	out, err := s.App.AdminFees(c, c.Query("q"))
+	if err == nil && wantsXLSX(c) {
+		sendAdminFees(c, out)
+		return
+	}
 	reply(c, out, err)
 }
 
@@ -201,7 +230,21 @@ func (s *Server) adminFeeMerchant(c *gin.Context) {
 }
 
 func (s *Server) adminFeeLines(c *gin.Context) {
-	out, err := s.App.AdminFeeLines(c, feeLineFilter(c))
+	read := func(f app.FeeLineFilter) (*app.FeeLineList, error) { return s.App.AdminFeeLines(c, f) }
+	if wantsXLSX(c) {
+		lines, err := allFeeLines(read, feeLineFilter(c))
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		tz := "UTC"
+		if mid := queryInt(c, "merchant_id"); mid != 0 {
+			tz = s.App.FeeBookZone(c, mid)
+		}
+		sendFeeLines(c, lines, tz, true, true)
+		return
+	}
+	out, err := read(feeLineFilter(c))
 	reply(c, out, err)
 }
 
@@ -239,10 +282,12 @@ func (s *Server) feePayAccounts(c *gin.Context) {
 }
 
 func (s *Server) feePayAccountQR(c *gin.Context) {
-	bid, ok := branchScope(c, pBills)
-	if !ok {
-		return
+	if bid, ok := branchScope(c, pBills); ok {
+		s.feePayAccountQROf(c, bid)
 	}
+}
+
+func (s *Server) feePayAccountQROf(c *gin.Context, bid int64) {
 	id, ok := idParam(c, "id")
 	if !ok {
 		return
@@ -255,10 +300,12 @@ func (s *Server) feePayAccountQR(c *gin.Context) {
 // JPEG as the body, or ?upload= when it went straight to the object store.
 // Paying is the owner's (as the store's bank details are).
 func (s *Server) addFeeProof(c *gin.Context) {
-	bid, ok := branchScope(c, pOwner)
-	if !ok {
-		return
+	if bid, ok := branchScope(c, pOwner); ok {
+		s.addFeeProofOf(c, bid)
 	}
+}
+
+func (s *Server) addFeeProofOf(c *gin.Context, bid int64) {
 	up, ok := incoming(c, uploadActor(c, "staff"), app.ProofMaxBytes, "the photo is larger than 600 KB")
 	if !ok {
 		return
@@ -268,8 +315,24 @@ func (s *Server) addFeeProof(c *gin.Context) {
 }
 
 func (s *Server) feePayments(c *gin.Context) {
-	bid, ok := branchScope(c, pBills)
-	if !ok {
+	if bid, ok := branchScope(c, pBills); ok {
+		s.feePaymentsOf(c, bid)
+	}
+}
+
+func (s *Server) feePaymentsOf(c *gin.Context, bid int64) {
+	if wantsXLSX(c) {
+		b, err := s.App.BranchByID(c, bid)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		ps, err := allFeePayments(func(before int64) (*app.FeePaymentList, error) { return s.App.FeePayments(c, bid, before) })
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		sendFeePayments(c, ps, b.Timezone, false)
 		return
 	}
 	out, err := s.App.FeePayments(c, bid, queryInt(c, "before"))
@@ -277,10 +340,12 @@ func (s *Server) feePayments(c *gin.Context) {
 }
 
 func (s *Server) submitFeePayment(c *gin.Context) {
-	bid, ok := branchScope(c, pOwner)
-	if !ok {
-		return
+	if bid, ok := branchScope(c, pOwner); ok {
+		s.submitFeePaymentOf(c, bid)
 	}
+}
+
+func (s *Server) submitFeePaymentOf(c *gin.Context, bid int64) {
 	var in app.FeePayInput
 	if !bind(c, &in) {
 		return
@@ -290,10 +355,12 @@ func (s *Server) submitFeePayment(c *gin.Context) {
 }
 
 func (s *Server) withdrawFeePayment(c *gin.Context) {
-	bid, ok := branchScope(c, pOwner)
-	if !ok {
-		return
+	if bid, ok := branchScope(c, pOwner); ok {
+		s.withdrawFeePaymentOf(c, bid)
 	}
+}
+
+func (s *Server) withdrawFeePaymentOf(c *gin.Context, bid int64) {
 	id, ok := idParam(c, "id")
 	if !ok {
 		return
@@ -303,10 +370,12 @@ func (s *Server) withdrawFeePayment(c *gin.Context) {
 }
 
 func (s *Server) feePaymentProof(c *gin.Context) {
-	bid, ok := branchScope(c, pBills)
-	if !ok {
-		return
+	if bid, ok := branchScope(c, pBills); ok {
+		s.feePaymentProofOf(c, bid)
 	}
+}
+
+func (s *Server) feePaymentProofOf(c *gin.Context, bid int64) {
 	id, ok := idParam(c, "id")
 	if !ok {
 		return
@@ -316,11 +385,17 @@ func (s *Server) feePaymentProof(c *gin.Context) {
 }
 
 func (s *Server) feeStatements(c *gin.Context) {
-	bid, ok := branchScope(c, pBills)
-	if !ok {
+	if bid, ok := branchScope(c, pBills); ok {
+		s.feeStatementsOf(c, bid)
+	}
+}
+
+func (s *Server) feeStatementsOf(c *gin.Context, bid int64) {
+	out, err := s.App.FeeStatements(c, bid, c.Query("currency"))
+	if err == nil && wantsXLSX(c) {
+		sendFeeStatements(c, out)
 		return
 	}
-	out, err := s.App.FeeStatements(c, bid, c.Query("currency"))
 	reply(c, gin.H{"statements": out}, err)
 }
 
@@ -373,7 +448,21 @@ func (s *Server) adminFeeFile(c *gin.Context) {
 }
 
 func (s *Server) adminFeePayments(c *gin.Context) {
-	out, err := s.App.AdminFeePayments(c, c.Query("status"), queryInt(c, "merchant_id"), queryInt(c, "before"))
+	status, mid := c.Query("status"), queryInt(c, "merchant_id")
+	if wantsXLSX(c) {
+		ps, err := allFeePayments(func(before int64) (*app.FeePaymentList, error) { return s.App.AdminFeePayments(c, status, mid, before) })
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		tz := "UTC"
+		if mid != 0 {
+			tz = s.App.FeeBookZone(c, mid)
+		}
+		sendFeePayments(c, ps, tz, true)
+		return
+	}
+	out, err := s.App.AdminFeePayments(c, status, mid, queryInt(c, "before"))
 	reply(c, out, err)
 }
 
@@ -438,6 +527,10 @@ func (s *Server) adminFeeStatements(c *gin.Context) {
 		return
 	}
 	out, err := s.App.AdminFeeStatements(c, mid, c.Query("currency"))
+	if err == nil && wantsXLSX(c) {
+		sendFeeStatements(c, out)
+		return
+	}
 	reply(c, gin.H{"statements": out}, err)
 }
 
@@ -470,4 +563,13 @@ func (s *Server) adminFeeChange(do func(*app.App, context.Context, app.AdminActo
 		out, err := do(s.App, c, adminActor(c), mid, in, c.GetHeader("Idempotency-Key"))
 		reply(c, out, err)
 	}
+}
+
+func (s *Server) adminFeeSources(c *gin.Context) {
+	out, err := s.App.AdminFeeSources(c, int(queryInt(c, "days")), c.Query("q"))
+	if err == nil && wantsXLSX(c) {
+		sendFeeSources(c, out)
+		return
+	}
+	reply(c, out, err)
 }

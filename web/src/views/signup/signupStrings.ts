@@ -64,6 +64,11 @@ extend({
   'su.e.captcha': ['请先完成下面的人机验证，再点“获取验证码”。', 'Complete the check below, then ask for the code again.'],
   'su.e.captcha_bad': ['人机验证没有通过，请再试一次。', 'The check did not pass. Please try again.'],
   'su.e.captcha_load': ['人机验证加载不出来，请检查网络后刷新页面。', 'The check could not load. Check your connection and reload the page.'],
+  // the platform's fee, said before the store is made (docs/PLATFORM_FEE_DESIGN.md §4.6); the rates are the server's
+  'su.fee': ['平台服务费：顾客在商城下的单按订单金额的 {mall} 收，用你的店铺链接下的单按 {web} 收，店里自己下的单不收。订单完成后记账，先欠着，之后统一付给平台。',
+    'Platform service fee: {mall} of the order on orders customers place in the mall, {web} on orders placed through your store link, nothing on orders your own staff enter. It is booked when an order is completed and owed until you pay the platform.'],
+  'su.fee_all': ['平台服务费：顾客在商城下的单按订单金额的 {mall} 收，用你的店铺链接下的单按 {web} 收，店里自己下的单最高按 {own} 收。订单完成后记账，先欠着，之后统一付给平台。',
+    'Platform service fee: {mall} of the order on orders customers place in the mall, {web} on orders placed through your store link, up to {own} on orders your own staff enter. It is booked when an order is completed and owed until you pay the platform.'],
   'su.approval_note': ['现在开始营业要平台同意：做好开店引导后点“申请开始营业”，平台看过就替你打开。', 'Opening needs the platform\'s agreement for now: finish the opening guide, ask to open, and the platform opens the store once it has looked.'],
   'su.e.limit': ['这个网络今天开店太多次了，请明天再试或联系我们', 'Too many stores were opened from this network today. Try tomorrow or contact us.'],
   'su.e.try_again': ['请稍后再试', 'Please try again'],

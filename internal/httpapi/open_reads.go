@@ -603,6 +603,29 @@ type openOrderView struct {
 	CashTender *int64                `json:"cash_tender,omitempty"`
 	ChangeTo   string                `json:"change_to,omitempty"`
 	Change     *openTenderChangeView `json:"change,omitempty"`
+	// PlatformServiceFee is what our platform charges the merchant for the
+	// order (docs/PLATFORM_FEE_DESIGN.md §4.14): null when it has none. Not
+	// the delivery apps' commission, which is platform. The fee is the
+	// merchant's cost and no money of the order: amounts does not count it.
+	PlatformServiceFee *openServiceFeeView `json:"platform_service_fee"`
+}
+
+// openServiceFeeView is the platform's fee of an order. State: estimate
+// (not completed yet: base and fee are what it would be charged as it
+// stands), charged (completed: fee is what it owes for the order now,
+// charged at completion less returned on refunds), none (cancelled, or
+// completed and charged nothing).
+type openServiceFeeView struct {
+	Source    string  `json:"source"`
+	RateBP    int     `json:"rate_bp"`
+	Cap       int64   `json:"cap"`
+	State     string  `json:"state"`
+	Currency  string  `json:"currency"`
+	Base      int64   `json:"base"`
+	Fee       int64   `json:"fee"`
+	Charged   int64   `json:"charged"`
+	Returned  int64   `json:"returned"`
+	ChargedAt *string `json:"charged_at"`
 }
 
 // openTenderChangeView is the change of a delivery paid at the door as it was
@@ -673,6 +696,10 @@ func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 	}
 	if tc := o.TenderChange; tc != nil && tc.Done && tc.Given != nil {
 		v.Change = &openTenderChangeView{Currency: cur, To: tc.To, Given: *tc.Given, Stored: tc.Store, CashBack: tc.Back}
+	}
+	if f := m.Fee; f != nil {
+		v.PlatformServiceFee = &openServiceFeeView{Source: f.Source, RateBP: f.RateBP, Cap: f.Cap, State: f.State, Currency: f.Currency,
+			Base: f.Base, Fee: f.Fee, Charged: f.Charged, Returned: f.Returned, ChargedAt: tfmtp(loc, f.ChargedAt)}
 	}
 	if r := o.ChangeRequest; r != nil {
 		v.ChangeRequest = &openChangeRequestView{ID: sid(r.ID), Status: r.Status, Fields: maskChanges(r.Fields, pii),

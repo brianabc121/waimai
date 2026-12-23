@@ -6,12 +6,12 @@ import { onMounted, ref } from 'vue'
 import { blob, get, post } from '../api'
 import { type FeePayment, type FeePaymentList, feeError } from '../fees'
 import { money, t } from '../i18n'
-import { isOwner, session } from '../session'
 import { clock, dayOf } from './staff/time'
 
-const props = defineProps<{ tz: string }>()
+// base: the store's fees, or the head office's; mayPay: the person may withdraw one (who may pay)
+const props = defineProps<{ tz: string; base: string; mayPay: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
-const base = `/merchant/branches/${session.branchId!}/fees`
+const base = props.base
 const list = ref<FeePayment[]>([]), more = ref(false), busy = ref(false), error = ref('')
 const when = (iso: string) => `${dayOf(iso, props.tz)} ${clock(iso, props.tz)}`
 
@@ -70,7 +70,7 @@ onMounted(load)
               <div v-else-if="p.decide_note && p.source === 'merchant'" class="small muted">{{ t('fw.py.why', { s: p.decide_note }) }}</div></td>
             <td class="r">
               <button v-if="p.proof" class="btn small" data-testid="fee-payment-photo" @click="photo(p)">{{ t('fw.py.photo') }}</button>
-              <button v-if="p.status === 'submitted' && p.source === 'merchant' && isOwner()" class="btn small" :disabled="busy" data-testid="fee-payment-withdraw" @click="withdraw(p)">{{ t('fw.py.withdraw') }}</button>
+              <button v-if="p.status === 'submitted' && p.source === 'merchant' && mayPay" class="btn small" :disabled="busy" data-testid="fee-payment-withdraw" @click="withdraw(p)">{{ t('fw.py.withdraw') }}</button>
             </td>
           </tr>
           <tr v-if="!list.length"><td colspan="5" class="ox-empty">{{ t('fw.py.none') }}</td></tr>

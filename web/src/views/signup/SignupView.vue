@@ -12,6 +12,7 @@ import { countryName, dialOf, prettyPhone } from '../../dial'
 import { splitE164 } from '../../phone'
 import type { PhoneResult } from '../../phone'
 import { isPhoneCheck } from '../../phoneMsg'
+import { rateText } from '../../feeRate'
 import { intlTag, locale, t } from '../../i18n'
 import { mallSpot } from '../../mall'
 import { mapsKey, type Region } from '../../maps'
@@ -223,7 +224,11 @@ const hasMap = ref<boolean | null>(null), picking = ref(false)
 const place = reactive({ lat: null as number | null, lng: null as number | null, name: '', address: '', region: null as Region | null, unit: '' })
 const manual = reactive({ country: '', city: '', address: '' })
 const countries = ref<string[]>([])
-const where = reactive({ currency: '', timezone: '' })
+// fee: what the platform charges a store opened there, by where an order is placed (docs/PLATFORM_FEE_DESIGN.md §4.13)
+interface WhereFee { mall_bp: number; web_bp: number; own_bp: number }
+interface Where { currency: string; timezone: string; fee?: WhereFee }
+const where = reactive<{ currency: string; timezone: string; fee: WhereFee | null }>({ currency: '', timezone: '', fee: null })
+const setWhere = (r: Where) => Object.assign(where, { currency: r.currency, timezone: r.timezone, fee: r.fee ?? null })
 const countryCode = computed(() => hasMap.value ? place.region?.country_code ?? '' : manual.country)
 const countryList = computed(() => {
   const tag = intlTag()
@@ -236,20 +241,28 @@ function picked(p: Picked) {
   error.value = ''
 }
 let whereSeq = 0
-watch(countryCode, async cc => {
+async function readWhere(cc: string) {
   const seq = ++whereSeq
-  if (!cc) { Object.assign(where, { currency: '', timezone: '' }); return }
-  const q = new URLSearchParams({ cc, lat: String(place.lat ?? 0), lng: String(place.lng ?? 0) })
-  const r = await get<{ currency: string; timezone: string }>('/signup/where?' + q).catch(() => null)
-  if (seq === whereSeq && r) Object.assign(where, { currency: r.currency, timezone: r.timezone })
+  const q = new URLSearchParams({ cc, lat: String(place.lat ?? 0), lng: String(place.lng ?? 0), modes: modes.value.join(',') })
+  const r = await get<Where>('/signup/where?' + q).catch(() => null)
+  if (seq === whereSeq && r) setWhere(r)
+}
+watch(countryCode, cc => {
+  if (!cc) { whereSeq++; Object.assign(where, { currency: '', timezone: '', fee: null }); return }
+  void readWhere(cc)
 })
 // A pin moved inside the same country can change the time zone (the US, Russia …).
-watch(() => [place.lat, place.lng], async () => {
-  const cc = countryCode.value
-  if (!cc || place.lat == null) return
-  const seq = ++whereSeq
-  const r = await get<{ currency: string; timezone: string }>(`/signup/where?cc=${cc}&lat=${place.lat}&lng=${place.lng}`).catch(() => null)
-  if (seq === whereSeq && r) Object.assign(where, { currency: r.currency, timezone: r.timezone })
+watch(() => [place.lat, place.lng], () => {
+  if (countryCode.value && place.lat != null) void readWhere(countryCode.value)
+})
+// another way of selling can be charged another rate
+watch(() => modes.value.join(','), () => { if (countryCode.value) void readWhere(countryCode.value) })
+// what the platform charges, said before the store is made: the rates the
+// server has for a store there, never a number of the page's own
+const feeNote = computed(() => {
+  const f = where.fee
+  if (!f || hireOnly.value || (!f.mall_bp && !f.web_bp && !f.own_bp)) return ''
+  return t(f.own_bp ? 'su.fee_all' : 'su.fee', { mall: rateText(f.mall_bp), web: rateText(f.web_bp), own: rateText(f.own_bp) })
 })
 const regionLine = computed(() => {
   const r = place.region
@@ -478,6 +491,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
           </div>
           <div v-if="hireOnly" class="su-note" data-testid="su-ho-public">{{ t('su.ho_public') }}</div>
           <div class="su-note">{{ t('su.where_hint') }}</div>
+          <div v-if="feeNote" class="su-note" data-testid="su-fee">{{ feeNote }}</div>
           <div v-if="cfg?.approval" class="su-note" data-testid="su-approval">{{ t('su.approval_note') }}</div>
         </template>
 

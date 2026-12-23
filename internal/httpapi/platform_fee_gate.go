@@ -41,6 +41,7 @@ var feeGated = []string{"/api/v1/merchant/", "/api/v1/hq/", "/api/v1/work/", "/a
 var feeOpenUnder = []string{
 	// pay
 	"/api/v1/merchant/branches/:bid/fees/",
+	"/api/v1/hq/:mid/fees/",
 	"/api/v1/merchant/branches/:bid/support/",
 	// finish: the orders in hand, their lines and bills, the cash riders
 	// bring back, the tables that are open, the bookings made

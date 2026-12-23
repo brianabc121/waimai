@@ -7,9 +7,10 @@ import QRCode from 'qrcode'
 import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post } from '../api'
+import { rateText } from '../fees'
 import { extend, intlTag, t } from '../i18n'
 import '../officeStrings'
-import { currentRole, session } from '../session'
+import { can, currentRole, session } from '../session'
 import { site, storeURL } from '../site'
 
 const SiteSEO = defineAsyncComponent(() => import('./SiteSEO.vue'))
@@ -77,6 +78,17 @@ watch(url, async u => { qr.value = u ? await QRCode.toDataURL(u, { width: 480, m
 async function load() { links.value = await get<Links>(`${base}/site`) }
 onMounted(() => load().catch(e => { error.value = (e as Error).message }))
 
+// What the platform charges an order placed through this link and one
+// placed from the mall (docs/PLATFORM_FEE_DESIGN.md §4.6): the rates as the
+// server has them now, so the owner knows which link to hand out.
+const fee = ref<{ mall_bp: number; web_bp: number } | null>(null)
+onMounted(async () => { try { fee.value = await get(`${base}/fees/rates`) } catch { /* the page without the line */ } })
+const feeLine = computed(() => {
+  const f = fee.value
+  if (!f || (!f.mall_bp && !f.web_bp)) return ''
+  return t(f.web_bp < f.mall_bp ? 'fw.sl.fee' : 'fw.sl.fee_plain', { web: rateText(f.web_bp), mall: rateText(f.mall_bp) })
+})
+
 async function run(fn: () => Promise<unknown>) {
   error.value = ''
   try { await fn(); await load(); return true } catch (e) { error.value = (e as Error).message; return false }
@@ -110,6 +122,8 @@ const stClass = (s: string) => s === 'active' ? 'ok' : s === 'failed' || s === '
     <div class="ox-panel stack">
       <div class="ox-panel-h" style="margin:0"><h2>{{ t('sl.url') }}</h2></div>
       <p class="muted small" style="margin:0">{{ t('sl.intro') }}</p>
+      <p v-if="feeLine" class="banner" style="margin:0" data-testid="sl-fee">{{ feeLine }}
+        <router-link v-if="can('bills')" to="/merchant/fees" data-testid="sl-fee-more">{{ t('fw.nav') }} ›</router-link></p>
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div v-if="links && !live" class="banner warn" data-testid="sl-no-domain">{{ t('sl.no_domain') }}</div>
       <div v-if="links" class="slmain">

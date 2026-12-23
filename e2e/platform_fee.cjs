@@ -71,7 +71,9 @@ try {
 
   // before it is picked up: what to expect, nothing owed yet
   const est = (await ownerApi('GET', `/merchant/orders/${o.id}/fee`)).fee
-  expect(JSON.stringify([est.state, est.source, est.rate_bp, est.fee > 0]), JSON.stringify(['estimate', 'mall', 500, true]), 'the estimate')
+  // 5% of what the store is to take for the order (picked up: no delivery fee, the tax is in the prices)
+  const feeOf = (base) => Math.round(base * 500 / 10000)
+  expect(JSON.stringify([est.state, est.source, est.rate_bp, est.base, est.fee]), JSON.stringify(['estimate', 'mall', 500, o.totals.total, feeOf(o.totals.total)]), 'the estimate')
   expect((await owed()).due, before.due, 'owed before the order is picked up')
   await owner.goto(BASE + `/merchant/orders?order=${o.id}`)
   await owner.waitForSelector(`${tid('order-fee')}[data-state=estimate]`)
@@ -84,9 +86,15 @@ try {
   o = await ownerApi('POST', `/merchant/orders/${o.id}/accept`, { expected_version: o.version })
   for (const it of o.items.filter(i => i.needs_prep)) o = await ownerApi('POST', `/kitchen/items/${it.id}/ready`, {})
   o = await ownerApi('POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
-  await ownerApi('POST', `/merchant/orders/${o.id}/handoff`, { expected_version: 0 })
+  const done = await ownerApi('POST', `/merchant/orders/${o.id}/handoff`, { expected_version: 0 })
   const fee = (await ownerApi('GET', `/merchant/orders/${o.id}/fee`)).fee
-  expect(JSON.stringify([fee.state, fee.fee, fee.charged, fee.returned]), JSON.stringify(['charged', est.fee, est.fee, 0]), 'the fee charged')
+  // charged of what was taken at the counter. In cash an amount with cents is rounded where the country's cash
+  // is (the demo store's 10% off from 22:00 to 02:00 leaves ₱358.30, taken as ₱358: ₱17.90, where ₱17.92 was
+  // expected); an amount taken whole is charged what was expected.
+  const took = done.totals.total
+  expect(took <= o.totals.total && o.totals.total - took < 100, true, `taken at the counter: ${took} of ${o.totals.total}`)
+  expect(JSON.stringify([fee.state, fee.base, fee.fee, fee.charged, fee.returned]), JSON.stringify(['charged', took, feeOf(took), feeOf(took), 0]), 'the fee charged')
+  if (took === o.totals.total) expect(fee.fee, est.fee, 'charged what was expected')
   const after = await owed()
   expect(after.due, before.due + fee.fee, 'owed after the order is picked up')
 
@@ -120,7 +128,8 @@ try {
   await admin.goto(BASE + '/admin/fees')
   const mine = admin.locator(`${tid('afee-merchant')}[data-merchant="${after.sum.merchant_id}"]`)
   await mine.waitFor()
-  expect(cents(await mine.locator(tid('afee-due')).innerText()), after.due, 'the platform: what the merchant owes')
+  // the amount alone: the cell has the limit under it once the currency has one
+  expect(cents(await mine.locator(`${tid('afee-due')} > :first-child`).innerText()), after.due, 'the platform: what the merchant owes')
   await shot(admin, 'fee4-admin-merchants')
   await mine.locator(tid('afee-open')).click()
   await admin.waitForSelector(`${tid('afee-line')}:has-text("${no}")`)

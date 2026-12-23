@@ -81,6 +81,9 @@ var ErrOpenRange = ErrD(http.StatusUnprocessableEntity, "RANGE_TOO_LONG",
 type OpenOrderMeta struct {
 	UpdatedAt    time.Time
 	BusinessDate string
+	// Fee is the platform's fee of the order (docs/PLATFORM_FEE_DESIGN.md
+	// §4.14): nil when it has none.
+	Fee *OrderFee
 }
 
 // OpenOrders reads one page of the store's orders. It returns the orders,
@@ -163,6 +166,15 @@ func (a *App) OpenOrders(ctx context.Context, q OpenOrderQuery) ([]*Order, map[i
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	fees, err := a.orderFees(ctx, ids)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for id, f := range fees {
+		m := meta[id]
+		m.Fee = f
+		meta[id] = m
+	}
 	byID := map[int64]*Order{}
 	for _, o := range list {
 		byID[o.ID] = o
@@ -187,8 +199,12 @@ func (a *App) OpenOrder(ctx context.Context, orderID int64) (*Order, OpenOrderMe
 	if err != nil {
 		return nil, m, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT updated_at, COALESCE(biz_date::text, '') FROM orders WHERE id=$1`, orderID).
-		Scan(&m.UpdatedAt, &m.BusinessDate)
+	if err = a.DB.QueryRow(ctx, `SELECT updated_at, COALESCE(biz_date::text, '') FROM orders WHERE id=$1`, orderID).
+		Scan(&m.UpdatedAt, &m.BusinessDate); err != nil {
+		return o, m, err
+	}
+	fees, err := a.orderFees(ctx, []int64{orderID})
+	m.Fee = fees[orderID]
 	return o, m, err
 }
 

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -126,7 +127,19 @@ func (s *Server) signupWhere(c *gin.Context) {
 	lat, _ := strconv.ParseFloat(c.Query("lat"), 64)
 	lng, _ := strconv.ParseFloat(c.Query("lng"), 64)
 	w := app.SignupWhereOf(c.Query("cc"), lat, lng)
-	c.JSON(200, gin.H{"currency": w.Currency, "timezone": w.Timezone, "countries": app.SignupCountries()})
+	out := gin.H{"currency": w.Currency, "timezone": w.Timezone, "countries": app.SignupCountries()}
+	// what the platform charges a store opened there (docs/PLATFORM_FEE_DESIGN.md
+	// §4.6), for the last step to say before the store is made
+	if w.Currency != "" {
+		var modes []string
+		if m := c.Query("modes"); m != "" {
+			modes = strings.Split(m, ",")
+		}
+		if fee, err := s.App.FeeSignupRates(c, c.Query("cc"), modes); err == nil {
+			out["fee"] = fee
+		}
+	}
+	c.JSON(200, out)
 }
 
 func (s *Server) passwordOTP(c *gin.Context) {
