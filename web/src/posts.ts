@@ -19,8 +19,8 @@ export interface FeedPost {
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
   // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
   topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string
-  // the store's own list: what it brought (§5.3)
-  stats?: PostStats
+  // the store's own list: what it brought (§5.3), and its heat in the plaza (PLAZA_HEAT_DESIGN §8)
+  stats?: PostStats; heat?: number
   // in the plaza's list: the city of the address where it is, and how far in whole km, 0 within one (PLAZA_RADIUS_DESIGN §6.3)
   area?: string; km?: number
   // a store's post to some of its fans' groups only, and (the store's own list) which (PROFILE_MOMENTS_DESIGN §7.4)
@@ -32,7 +32,7 @@ export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace }
 export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
 // reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
 export interface PlazaReach { city: string; radius_km: number; located: boolean }
-export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null }
+export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null; heat?: boolean }
 // the line on the orders page (§5.1): no post yet, or none for some days
 export interface PostNudge { kind: '' | 'first' | 'quiet'; days?: number; new?: boolean }
 export interface PostIn {
@@ -73,6 +73,10 @@ export const report = (kind: 'post' | 'comment' | 'news_comment', id: number, re
 export const myCommunity = () => get<CommunityMe>('/customer/community')
 export const joinCommunity = (nickname: string, ageMin = 0) => post<CommunityMe>('/customer/community/join', { age_ok: true, rules_ok: true, nickname, age_min: ageMin })
 export const myActions = () => get<{ actions: ModAction[] }>('/customer/community/actions')
+// the heat of my posts in the plaza (docs/PLAZA_HEAT_DESIGN.md §8); on: the platform works it out
+export interface MyHeatPost { id: number; body: string; thumb?: string; at: string; heat: number; likes: number; comments: number }
+export interface MyHeat { on: boolean; posts: MyHeatPost[]; points: Record<string, number>; days: number }
+export const myHeat = () => get<MyHeat>('/customer/community/heat')
 export const appealMine = (id: number, text: string) => post(`/customer/community/actions/${id}/appeal`, { text })
 export const avatarOf = (f: PostFace) => f.kind === 'brand' ? f.logo ?? '' : f.avatar && f.handle ? `/api/v1/people/${f.handle}/avatar` : ''
 
@@ -225,6 +229,13 @@ extend({
   // my record in the community (§11.4, §11.5)
   'fd.me_title': ['社区记录', 'Community record'],
   'fd.me_none': ['没有处理记录', 'Nothing here'],
+  // the heat of my posts (docs/PLAZA_HEAT_DESIGN.md §8)
+  'fd.ht.title': ['我的动态热度', 'The heat of my posts'],
+  'fd.ht.sub': ['最近 30 天发到广场的动态。热度按最近 {days} 天点赞、评论、分享和点开的人数算，每人只算一次，大约每 5 分钟更新；热度不能花钱买。',
+    'Your posts in the plaza of the last 30 days. The heat counts the people who liked, commented on, shared and opened a post in the last {days} days, each of them once, and is worked out about every 5 minutes. It cannot be bought.'],
+  'fd.ht.heat': ['热度 {n}', 'Heat {n}'],
+  'fd.ht.nums': ['{likes} 赞 · {comments} 评论', '{likes} likes · {comments} comments'],
+  'fd.ht.none': ['最近 30 天没有发到广场的动态', 'No posts in the plaza in the last 30 days'],
   'fd.a.remove': ['删除内容', 'Taken down'], 'fd.a.severe': ['删除并永久禁言', 'Taken down and muted for good'],
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
   // a person stopped from posting jobs (docs/OPEN_HIRING_DESIGN.md §7.3); ordering goes on
@@ -309,6 +320,9 @@ extend({
   'ps.vs_last': ['比上周 {d}', '{d} on last week'],
   'ps.stats': ['看过 {views} · 点开 {opens} · 进店 {enters}', 'Seen {views} · opened {opens} · to the store {enters}'],
   'ps.stats_orders': ['带来 {n} 单 · {amount}', '{n} orders · {amount}'],
+  'ps.heat': ['热度 {n}', 'Heat {n}'],
+  'ps.heat_tip': ['广场里的热度：按最近几天点赞、评论、分享和点开的人数算，每人只算一次；不能花钱买。',
+    'Its heat in the plaza: the people who liked, commented on, shared and opened it in the last days, each of them once. It cannot be bought.'],
   'ps.stats_hint': ['按人数算，同一人一天算一次。带来订单：看过或点过之后 24 小时内在这家店完成的订单，一张单只算给最后接触的一条动态。', 'Counted in people, once a person a day. Orders: finished at this store within 24 hours of seeing or opening a post; each order goes to the last post the customer touched.'],
   // "帮我写" (Q20)
   'ps.ai': ['帮我写', 'Write it for me'],

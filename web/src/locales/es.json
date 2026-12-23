@@ -19539,5 +19539,12 @@
  "gt.imp.cat":"Nueva categoría: antes de añadir productos uno a uno, crea sus categorías, como «Platos» y «Bebidas».",
  "ug.go.dead":"El pedido se canceló; nadie debe nada.",
  "ug.go.pay_self":"La plataforma no gestiona este dinero: págale tú a quien lo inició.",
- "grp.kind_gorder":"[Pedido en grupo]"
+ "grp.kind_gorder":"[Pedido en grupo]",
+ "fd.ht.title":"La popularidad de mis publicaciones",
+ "fd.ht.sub":"Tus publicaciones en la plaza de los últimos 30 días. La popularidad cuenta a las personas que dieron me gusta, comentaron, compartieron o abrieron una publicación en los últimos {days} días, cada una una sola vez, y se actualiza cada 5 minutos aproximadamente. No se puede comprar.",
+ "fd.ht.heat":"Popularidad {n}",
+ "fd.ht.nums":"{likes} me gusta · {comments} comentarios",
+ "fd.ht.none":"No hay publicaciones en la plaza en los últimos 30 días",
+ "ps.heat":"Popularidad {n}",
+ "ps.heat_tip":"Su popularidad en la plaza: las personas que le dieron me gusta, la comentaron, la compartieron o la abrieron en los últimos días, cada una contada una sola vez. No se puede comprar."
 }

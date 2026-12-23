@@ -19539,5 +19539,12 @@
  "gt.imp.cat":"Nouvelle catégorie : avant d'ajouter des articles un par un, créez leurs catégories, par exemple « Plats » et « Boissons ».",
  "ug.go.dead":"La commande a été annulée ; personne ne doit rien.",
  "ug.go.pay_self":"La plateforme ne gère pas cet argent : remboursez vous-même l'initiateur.",
- "grp.kind_gorder":"[Commande groupée]"
+ "grp.kind_gorder":"[Commande groupée]",
+ "fd.ht.title":"La popularité de mes publications",
+ "fd.ht.sub":"Vos publications sur la place depuis 30 jours. La popularité compte les personnes qui ont aimé, commenté, partagé ou ouvert une publication au cours des {days} derniers jours, chacune une seule fois ; elle est recalculée environ toutes les 5 minutes. Elle ne s'achète pas.",
+ "fd.ht.heat":"Popularité {n}",
+ "fd.ht.nums":"{likes} j'aime · {comments} commentaires",
+ "fd.ht.none":"Aucune publication sur la place depuis 30 jours",
+ "ps.heat":"Popularité {n}",
+ "ps.heat_tip":"Sa popularité sur la place : les personnes qui l'ont aimée, commentée, partagée ou ouverte ces derniers jours, chacune comptée une seule fois. Elle ne s'achète pas."
 }

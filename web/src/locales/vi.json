@@ -19539,5 +19539,12 @@
  "gt.imp.cat":"Danh mục mới: trước khi thêm từng sản phẩm, hãy tạo danh mục, ví dụ “Món chính”, “Đồ uống”.",
  "ug.go.dead":"Đơn đã hủy; không ai phải trả ai.",
  "ug.go.pay_self":"Nền tảng không giữ khoản tiền này: hãy tự chuyển cho người khởi tạo.",
- "grp.kind_gorder":"[Đặt chung]"
+ "grp.kind_gorder":"[Đặt chung]",
+ "fd.ht.title":"Độ hot bài đăng của tôi",
+ "fd.ht.sub":"Các bài bạn đăng lên quảng trường trong 30 ngày qua. Độ hot tính theo số người đã thích, bình luận, chia sẻ và mở xem bài trong {days} ngày gần nhất, mỗi người chỉ tính một lần, cập nhật khoảng 5 phút một lần. Không thể dùng tiền để mua độ hot.",
+ "fd.ht.heat":"Độ hot {n}",
+ "fd.ht.nums":"{likes} lượt thích · {comments} bình luận",
+ "fd.ht.none":"Trong 30 ngày qua chưa có bài nào trên quảng trường",
+ "ps.heat":"Độ hot {n}",
+ "ps.heat_tip":"Độ hot trên quảng trường: tính theo số người đã thích, bình luận, chia sẻ và mở xem bài trong mấy ngày gần đây, mỗi người chỉ tính một lần. Không thể dùng tiền để mua."
 }

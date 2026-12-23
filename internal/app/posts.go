@@ -98,6 +98,8 @@ type FeedPost struct {
 	Action *PostAction `json:"action,omitempty"`
 	// Stats: what it brought, for its store's list (§5.3)
 	Stats *PostStats `json:"stats,omitempty"`
+	// Heat: its heat in the plaza, for its store's list (PLAZA_HEAT_DESIGN §8)
+	Heat int `json:"heat,omitempty"`
 	// Template it started from, for the store's own list
 	Template string    `json:"template,omitempty"`
 	BrandID  int64     `json:"brand_id,omitempty"`
@@ -1102,6 +1104,8 @@ type StorePostList struct {
 	AIWrite bool `json:"ai_write"`
 	// Reach: where its posts show in the plaza (PLAZA_RADIUS_DESIGN §12)
 	Reach *PlazaReach `json:"reach"`
+	// Heat: the platform works out the heat of posts in the plaza (PLAZA_HEAT_DESIGN §8)
+	Heat bool `json:"heat"`
 }
 
 // StorePostWeek is a week of a store's posts: written, liked, commented on;
@@ -1213,8 +1217,14 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if err != nil {
 		return nil, err
 	}
+	heats, on, err := a.postHeats(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out.Heat = on
 	for i := range out.Posts {
 		out.Posts[i].Stats = stats[out.Posts[i].ID]
+		out.Posts[i].Heat = heats[out.Posts[i].ID]
 	}
 	return out, nil
 }
