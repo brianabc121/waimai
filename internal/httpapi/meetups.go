@@ -34,6 +34,13 @@ func (s *Server) meetupRoutes(api, admin *gin.RouterGroup) {
 	api.PUT("/customer/meetups/:id/hidden", w, s.meetupHidden)
 	api.GET("/customer/meetups/:id/people", s.meetupPeople)
 	api.POST("/customer/meetups/:id/people/:handle/:what", w, s.meetupDecide)
+	// the day and after (第二批①)
+	api.GET("/customer/meetups/:id/checkin-code", s.meetupCheckinCode)
+	api.POST("/customer/meetups/:id/checkin", w, s.meetupCheckIn)
+	api.POST("/customer/meetups/:id/pass", w, s.meetupPass)
+	api.POST("/customer/meetups/:id/noshow-note", w, s.meetupNoShowNote)
+	api.POST("/customer/meetups/:id/shots", w, s.meetupShoot)
+	api.PUT("/customer/meetups/:id/shots/:post/fold", w, s.meetupFoldShot)
 
 	admin.GET("/community/meetups", s.adminMeetups)
 	admin.GET("/community/meetups/:id", s.adminMeetup)
@@ -42,6 +49,8 @@ func (s *Server) meetupRoutes(api, admin *gin.RouterGroup) {
 	admin.PUT("/community/meetup-rules", s.saveMeetupRules)
 	admin.GET("/community/meetup-countries", s.meetupCountries)
 	admin.PUT("/community/meetup-countries", s.setMeetupCountry)
+	admin.GET("/community/meetup-noshows", s.adminNoShows)
+	admin.POST("/community/meetup-noshows/:id/:customer", s.adminDecideNoShow)
 }
 
 func (s *Server) meetupList(c *gin.Context) {
@@ -202,8 +211,79 @@ func (s *Server) meetupPeople(c *gin.Context) {
 
 func (s *Server) meetupDecide(c *gin.Context) {
 	if cid, id, ok := s.myMeetup(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.MeetupDecide(c, cid, id, c.Param("handle"), c.Param("what")))
+		switch what := c.Param("what"); what {
+		case "arrived", "noshow", "clear":
+			reply(c, gin.H{"ok": true}, s.App.MeetupMark(c, cid, id, c.Param("handle"), what))
+		default:
+			reply(c, gin.H{"ok": true}, s.App.MeetupDecide(c, cid, id, c.Param("handle"), what))
+		}
 	}
+}
+
+func (s *Server) meetupCheckinCode(c *gin.Context) {
+	if cid, id, ok := s.myMeetup(c); ok {
+		out, err := s.App.CheckinCode(c, cid, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) meetupCheckIn(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in struct {
+		Token string `json:"token"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.CheckIn(c, cid, id, in.Token))
+}
+
+func (s *Server) meetupPass(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in struct {
+		Pass string `json:"pass"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.CheckInPass(c, cid, id, in.Pass)
+	reply(c, out, err)
+}
+
+func (s *Server) meetupNoShowNote(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in struct {
+		Note string `json:"note"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SayNoShow(c, cid, id, in.Note))
+}
+
+func (s *Server) meetupShoot(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in app.MeetupShotIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.ShootMeetup(c, cid, id, in, c.GetHeader("Idempotency-Key"))
+	reply(c, out, err)
+}
+
+func (s *Server) meetupFoldShot(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	if !ok {
+		return
+	}
+	post, ok := idParam(c, "post")
+	var in struct {
+		Folded bool `json:"folded"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.FoldShot(c, cid, id, post, in.Folded))
 }
 
 // ---- the platform ----
@@ -230,6 +310,27 @@ func (s *Server) adminMeetupBlock(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.BlockMeetupHost(c, adminActor(c), id, in.Days, in.Note))
+}
+
+func (s *Server) adminNoShows(c *gin.Context) {
+	list, more, err := s.App.AdminNoShows(c, c.Query("tab"), offsetOf(c))
+	reply(c, gin.H{"noshows": list, "more": more}, err)
+}
+
+func (s *Server) adminDecideNoShow(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	customer, ok := idParam(c, "customer")
+	var in struct {
+		Lift bool   `json:"lift"`
+		Note string `json:"note"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DecideNoShow(c, adminActor(c), id, customer, in.Lift, in.Note))
 }
 
 func (s *Server) meetupRules(c *gin.Context) {

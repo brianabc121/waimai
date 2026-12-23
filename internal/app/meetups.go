@@ -85,11 +85,16 @@ type MeetupRules struct {
 	// BlockWords stop a meetup; HeldWords have it looked at first (HZ55, HZ57)
 	BlockWords []string `json:"block_words"`
 	HeldWords  []string `json:"held_words"`
+	// one marked 没来 NoShowMax times in NoShowDays has their sign-ups wait
+	// for the hosts for AskDays (HZ36)
+	NoShowMax  int `json:"noshow_max"`
+	NoShowDays int `json:"noshow_days"`
+	AskDays    int `json:"ask_days"`
 }
 
 func defaultMeetupRules() MeetupRules {
 	return MeetupRules{MaxOpen: 3, PerDay: 2, NewbieDays: 7, NewbieOpen: 1, NewbiePeople: 10, MaxPeople: 200, StoreMaxPeople: 500,
-		AgeMin: 16, JoinsHour: 10, SameDay: 3, RemovedMax: 2, BlockDays: 30,
+		AgeMin: 16, JoinsHour: 10, SameDay: 3, RemovedMax: 2, BlockDays: 30, NoShowMax: 3, NoShowDays: 90, AskDays: 30,
 		// what may not be held (HZ55): money, gambling, selling people's time
 		BlockWords: []string{"投资理财", "理财课", "虚拟币", "加密货币", "比特币", "币圈", "炒币", "传销", "招商加盟", "代理加盟", "贷款", "网贷",
 			"赌博", "博彩", "带彩", "百家乐", "陪玩", "陪聊", "约会", "一对一", "色情", "援交", "包养"},
@@ -104,7 +109,8 @@ func (r MeetupRules) check() error {
 	switch {
 	case !in(r.MaxOpen, 1, 50), !in(r.PerDay, 1, 50), !in(r.NewbieDays, 0, 90), !in(r.NewbieOpen, 0, 50), !in(r.NewbiePeople, 3, 500),
 		!in(r.MaxPeople, 3, 500), !in(r.StoreMaxPeople, 3, 500), !in(r.AgeMin, 13, 21), !in(r.JoinsHour, 1, 200),
-		!in(r.SameDay, 2, 50), !in(r.RemovedMax, 1, 20), !in(r.BlockDays, 1, 365), len(r.BlockWords) > 500, len(r.HeldWords) > 500:
+		!in(r.SameDay, 2, 50), !in(r.RemovedMax, 1, 20), !in(r.BlockDays, 1, 365), len(r.BlockWords) > 500, len(r.HeldWords) > 500,
+		!in(r.NoShowMax, 1, 20), !in(r.NoShowDays, 7, 365), !in(r.AskDays, 1, 365):
 		return ErrValidation("a number of the meetups' rules is out of range")
 	}
 	for _, w := range slices.Concat(r.BlockWords, r.HeldWords) {
@@ -298,6 +304,8 @@ type MeetupIn struct {
 	Audience  string  `json:"audience"`
 	Groups    []int64 `json:"groups"`
 	ListShown *bool   `json:"list_shown"`
+	// Checkin: those going check in on the day (HZ34); on unless said
+	Checkin *bool `json:"checkin"`
 	// ToFeed: its post goes to the plaza's feed too (HZ13); Words the host's
 	// line on it
 	ToFeed bool   `json:"to_feed"`
@@ -802,12 +810,13 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 		tz := TimezoneOf(place.country, place.at[0], place.at[1])
 		if err := tx.QueryRow(ctx, `INSERT INTO meetups (code, host_kind, customer_id, title, intro, lang, category, photos, starts_at, ends_at, tz,
 				place_kind, place_name, place_line, lat, lng, area, plaza_id, country_code, at_branch_id, at_brand_id,
-				min_people, max_people, plus_max, closes_at, approve, questions, fee_kind, fee_text, audience, list_shown)
+				min_people, max_people, plus_max, closes_at, approve, questions, fee_kind, fee_text, audience, list_shown, checkin)
 			VALUES ($1,'customer',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,left($16, 80),nullif($17,0),$18,nullif($19,0),nullif($20,0),
-				$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING id`,
+				$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31) RETURNING id`,
 			code, customerID, in.Title, in.Intro, in.Lang, in.Category, photos, in.StartsAt, ends, tz,
 			in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country, place.branchID, place.brandID,
-			in.MinPeople, in.MaxPeople, in.PlusMax, closes, in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown).Scan(&out.ID); err != nil {
+			in.MinPeople, in.MaxPeople, in.PlusMax, closes, in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown,
+			in.Checkin == nil || *in.Checkin).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Code = code
@@ -904,6 +913,7 @@ type meetupRow struct {
 	Extended   bool
 	Told       []string
 	CreatedAt  time.Time
+	Checkin    bool
 	// its post's state: published, pending, checking, folded, removed…, and
 	// whether the platform kept it out of the plaza
 	PostStatus string
@@ -915,7 +925,7 @@ const meetupCols = `m.id, m.code, m.host_kind, coalesce(m.customer_id, 0), coale
 	m.lat, m.lng, m.area, coalesce(m.plaza_id, 0), m.country_code, coalesce(m.at_branch_id, 0), coalesce(m.at_brand_id, 0),
 	m.min_people, m.max_people, m.plus_max, m.closes_at, m.approve, m.questions, m.fee_kind, m.fee_text, m.audience, m.list_shown,
 	m.status, m.end_why, m.end_note, m.ended_at, m.late_cancel, coalesce(m.post_id, 0), m.going, m.interested, m.moves, m.extended,
-	m.told, m.created_at, coalesce(p.status, 'deleted'), coalesce(p.plaza = 'out', false)`
+	m.told, m.created_at, m.checkin, coalesce(p.status, 'deleted'), coalesce(p.plaza = 'out', false)`
 
 const meetupFrom = ` FROM meetups m LEFT JOIN posts p ON p.id = m.post_id`
 
@@ -926,7 +936,7 @@ func scanMeetup(r pgx.CollectableRow) (*meetupRow, error) {
 		&m.StartsAt, &m.EndsAt, &m.TZ, &m.PlaceKind, &m.PlaceName, &m.PlaceLine, &m.Lat, &m.Lng, &m.Area, &m.PlazaID, &m.Country,
 		&m.AtBranchID, &m.AtBrandID, &m.MinPeople, &m.MaxPeople, &m.PlusMax, &m.ClosesAt, &m.Approve, &questions, &m.FeeKind, &m.FeeText,
 		&m.Audience, &m.ListShown, &m.Status, &m.EndWhy, &m.EndNote, &m.EndedAt, &m.LateCancel, &m.PostID, &m.Going, &m.Interested,
-		&m.Moves, &m.Extended, &m.Told, &m.CreatedAt, &m.PostStatus, &m.PostOut); err != nil {
+		&m.Moves, &m.Extended, &m.Told, &m.CreatedAt, &m.Checkin, &m.PostStatus, &m.PostOut); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(photos, &m.Photos)
@@ -1110,11 +1120,12 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 				place_kind=$10, place_name=$11, place_line=$12, lat=$13, lng=$14, area=left($15, 80), plaza_id=nullif($16,0), country_code=$17,
 				at_branch_id=nullif($18,0), at_brand_id=nullif($19,0), min_people=$20, max_people=$21, plus_max=$22, closes_at=$23,
 				approve=$24, questions=$25, fee_kind=$26, fee_text=$27, audience=$28, list_shown=$29, moves=$30,
-				told = CASE WHEN $31 THEN array_remove(array_remove(told, 'eve'), 'soon') ELSE told END, updated_at=now()
+				told = CASE WHEN $31 THEN array_remove(array_remove(told, 'eve'), 'soon') ELSE told END,
+				checkin = coalesce($32, checkin), updated_at=now()
 			WHERE id=$1`, id, in.Title, in.Intro, in.Lang, in.Category, photos, in.StartsAt, ends, tz,
 			in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, closes,
-			in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown, moves, timeMoved); err != nil {
+			in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown, moves, timeMoved, in.Checkin); err != nil {
 			return err
 		}
 		// its post follows: the place, the feed (once there it stays), its words held when they need a look
@@ -1313,7 +1324,7 @@ func tellMeetupWith(ctx context.Context, tx pgx.Tx, id int64, states []string, k
 
 var (
 	// meetupHostKeys are told to its host too
-	meetupHostKeys = []string{"meetup.on", "meetup.few_off", "meetup.nobody", "meetup.removed", "meetup.eve", "meetup.soon"}
+	meetupHostKeys = []string{"meetup.on", "meetup.few_off", "meetup.nobody", "meetup.removed", "meetup.eve", "meetup.soon", "meetup.after"}
 	// meetupSoftKeys are the reminders, meetupSoftDay of them a day for one meetup (HZ23)
 	meetupSoftKeys = []string{"meetup.few", "meetup.eve", "meetup.soon", "meetup.on"}
 )
