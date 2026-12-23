@@ -45,7 +45,7 @@ const router = useRouter(), route = useRoute()
 const gorderId = Number(route.query.gorder) || 0
 const gorderPath = `/group-orders/${gorderId}`
 const cart = useCart(gorderId ? `${props.slug}#go:${gorderId}` : props.slug)
-const gorder = ref<{ group_name: string; people: number } | null>(null)
+const gorder = ref<{ group_name: string; people: number; treat: boolean } | null>(null)
 // false: it is not this customer's to order now, and the page goes back to it
 async function loadGOrder(): Promise<boolean> {
   if (!gorderId) return true
@@ -54,7 +54,7 @@ async function loadGOrder(): Promise<boolean> {
     const v = await m.groupOrder(gorderId)
     // only its starter orders it, at its store, and only once it stopped taking goods
     if (!v.starter || v.state !== 'closed' || v.slug !== props.slug) { void router.replace(gorderPath); return false }
-    gorder.value = { group_name: v.group_name, people: v.people }
+    gorder.value = { group_name: v.group_name, people: v.people, treat: !!v.treat }
     cart.service = v.service_type
     if (v.address_id && cart.addressId == null) cart.addressId = v.address_id
     return true
@@ -566,16 +566,30 @@ async function submit() {
 
       <!-- a group order: what each person would owe the one ordering -->
       <div v-if="gorderId && gorder" class="card co-card co-split" data-testid="co-split">
-        <div class="co-label" data-testid="co-split-from">{{ t('ug.go.co_from', { group: gorder.group_name, n: split?.people.length ?? gorder.people }) }}</div>
-        <h2>{{ t('ug.go.co_title') }}</h2>
-        <template v-if="split && !quoting">
-          <div v-for="(p, i) in split.people" :key="i" class="co-row co-who" data-testid="co-split-row">
-            <span><b>{{ p.starter ? t('ug.go.co_you') : p.name }}</b><small>{{ t('ug.go.split', { goods: money(p.goods, cur), share: money(p.share, cur) }) }}</small></span>
-            <b class="price" data-testid="co-split-due">{{ money(p.due, cur) }}</b>
-          </div>
-          <p class="sub">{{ t('ug.go.split_hint') }}</p>
+        <div class="co-label" data-testid="co-split-from">{{ gorder.group_name ? t('ug.go.co_from', { group: gorder.group_name, n: split?.people.length ?? gorder.people })
+          : t('ug.go.co_alone', { n: split?.people.length ?? gorder.people }) }}</div>
+        <!-- a treat (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX10, HD8): what each one's part comes to, which nobody owes -->
+        <template v-if="gorder.treat">
+          <h2>{{ t('ug.go.co_treat') }}</h2>
+          <template v-if="split && !quoting">
+            <div v-for="(p, i) in split.people" :key="i" class="co-row co-who" data-testid="co-split-row">
+              <span><b>{{ p.starter ? t('ug.go.co_you') : p.name }}</b></span>
+              <b class="price" data-testid="co-split-spent">{{ t('ug.go.spent', { amt: money(p.spent ?? 0, cur) }) }}</b>
+            </div>
+          </template>
+          <p class="sub">{{ t('ug.go.co_treat_hint') }}</p>
         </template>
-        <p class="sub">{{ t('ug.go.co_hint') }}</p>
+        <template v-else>
+          <h2>{{ t('ug.go.co_title') }}</h2>
+          <template v-if="split && !quoting">
+            <div v-for="(p, i) in split.people" :key="i" class="co-row co-who" data-testid="co-split-row">
+              <span><b>{{ p.starter ? t('ug.go.co_you') : p.name }}</b><small>{{ t('ug.go.split', { goods: money(p.goods, cur), share: money(p.share, cur) }) }}</small></span>
+              <b class="price" data-testid="co-split-due">{{ money(p.due, cur) }}</b>
+            </div>
+            <p class="sub">{{ t('ug.go.split_hint') }}</p>
+          </template>
+          <p class="sub">{{ t('ug.go.co_hint') }}</p>
+        </template>
       </div>
 
       <!-- the bar: the basket, what is due and saved, and the button -->

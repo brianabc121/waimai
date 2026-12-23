@@ -38,7 +38,7 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 }
 
 // checkGroupOrder checks the order of a group order (拼单,
-// docs/USER_GROUP_DESIGN.md §12) against HD1–HD7 of docs/PRICING_CHECK.md
+// docs/USER_GROUP_DESIGN.md §12) against HD1–HD8 of docs/PRICING_CHECK.md
 // §2: who added each line is one of its people, and what each of them owes
 // the one who paid — as the pages read it (gorderSplitOf) — is their own
 // lines plus their part of the rest, adding up to what the order comes to,
@@ -212,6 +212,10 @@ func (a *App) checkGroupOrder(ctx context.Context, orderID int64) ([]string, err
 			}
 		}
 		bad = append(bad, pricing.CheckGroupSplit(total, people, s.due)...)
+		// HD8 on a treat the starter owes the whole order and nobody else anything
+		if s.treat {
+			bad = append(bad, pricing.CheckGroupTreat(total, s.owes())...)
+		}
 	}
 	// HD5 what was written down when the order was placed: everyone has an
 	// amount, and they add up to what the order was then
@@ -228,6 +232,11 @@ func (a *App) checkGroupOrder(ctx context.Context, orderID int64) ([]string, err
 	}
 	if sum != placed {
 		fail("HD5 when it was placed the people owed %d together, the order was %d", sum, placed)
+	}
+	if s.treat && placed >= 0 {
+		for _, m := range pricing.CheckGroupTreat(placed, owed) {
+			fail("%s (when it was placed)", m)
+		}
 	}
 	return bad, nil
 }

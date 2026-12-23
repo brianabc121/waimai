@@ -104,7 +104,7 @@ func TestGroupOrderOverHTTP(t *testing.T) {
 	bob.want(409, "GORDER_CLOSED", "PUT", one+"/mine", map[string]any{"items": []any{}})
 	bob.want(403, "GORDER_STARTER", "POST", "/stores/"+f.slug+"/quotes", quote)
 	anon.want(403, "GORDER_STARTER", "POST", "/stores/"+f.slug+"/quotes", quote)
-	ann.want(409, "INVALID_STATE", "POST", one+"/paid", map[string]any{"handle": "x", "paid": true})
+	ann.want(409, "INVALID_STATE", "POST", one+"/paid", map[string]any{"pos": 1, "paid": true})
 
 	// ordered like any order: the quote says what each would owe, and the page never learns who the others are
 	q := ann.want(200, "", "POST", "/stores/"+f.slug+"/quotes", quote)
@@ -159,11 +159,14 @@ func TestGroupOrderOverHTTP(t *testing.T) {
 		t.Fatalf("the store's order: %v", so)
 	}
 
-	// "received"
-	handle := list(v, "people_list")[1].(map[string]any)["handle"].(string)
-	bob.want(403, "GORDER_STARTER", "POST", one+"/paid", map[string]any{"handle": handle, "paid": true})
-	ann.want(404, "NOT_FOUND", "POST", one+"/paid", map[string]any{"handle": "nobody-here", "paid": true})
-	if v = ann.want(200, "", "POST", one+"/paid", map[string]any{"handle": handle, "paid": true}); list(v, "people_list")[1].(map[string]any)["paid"] != true {
+	// "received": the one it is about, by where they stand in it
+	pos := list(v, "people_list")[1].(map[string]any)["pos"]
+	if pos != 1.0 || list(v, "people_list")[1].(map[string]any)["handle"] == nil {
+		t.Fatalf("Bob on Ann's page: %v", list(v, "people_list")[1])
+	}
+	bob.want(403, "GORDER_STARTER", "POST", one+"/paid", map[string]any{"pos": pos, "paid": true})
+	ann.want(404, "NOT_FOUND", "POST", one+"/paid", map[string]any{"pos": 9, "paid": true})
+	if v = ann.want(200, "", "POST", one+"/paid", map[string]any{"pos": pos, "paid": true}); list(v, "people_list")[1].(map[string]any)["paid"] != true {
 		t.Fatalf("noted as received: %v", v)
 	}
 	if v = bob.want(200, "", "GET", one, nil); list(v, "people_list")[1].(map[string]any)["paid"] != true {
@@ -177,4 +180,75 @@ func TestGroupOrderOverHTTP(t *testing.T) {
 		t.Fatalf("called off: %v", v)
 	}
 	ann.want(409, "GORDER_OVER", "PUT", next+"/mine", map[string]any{"items": []any{map[string]any{"item_id": f.itemID, "qty": 1}}})
+}
+
+// A group order out of a group over the routes (docs/MERCHANT_GROUP_ORDER_DESIGN.md
+// §10): started on the store's page, its link opened by one not signed in,
+// joined under a name, the link turned off and renewed, one put out.
+func TestGroupOrderLinkOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	anon, ann, dan := newClient(t), verifiedCustomer(t), verifiedCustomer(t)
+	for _, c := range []*client{ann, dan} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+	}
+	var brand int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, f.branchID).Scan(&brand); err != nil {
+		t.Fatal(err)
+	}
+	start := map[string]any{"store": brand, "service_type": "pickup", "minutes": 20, "treat": true, "cap": 20000}
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/group-orders", start)
+	v := ann.want(200, "", "POST", "/customer/group-orders", start)
+	cart, code := int64(v["id"].(float64)), v["code"].(string)
+	if v["origin"] != "store" || v["group_id"] != 0.0 || v["treat"] != true || v["cap"] != 20000.0 || v["link_on"] != true || len(code) != 8 {
+		t.Fatalf("started on the store's page: %v", v)
+	}
+	one := fmt.Sprintf("/customer/group-orders/%d", cart)
+
+	// the link, signed in or not
+	l := anon.want(200, "", "GET", "/go-links/"+code, nil)
+	if l["seat"] != "sign_in" || l["order"] == nil || l["order"].(map[string]any)["code"] != nil {
+		t.Fatalf("the link not signed in: %v", l)
+	}
+	anon.want(404, "NOT_FOUND", "GET", "/go-links/nothing1", nil)
+	if l = dan.want(200, "", "GET", "/go-links/"+code, nil); l["seat"] != "join" {
+		t.Fatalf("the link as Dan reads it: %v", l)
+	}
+	dan.want(404, "NOT_FOUND", "GET", one, nil)
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/go-links/"+code+"/join", map[string]any{"nick": "阿丹"})
+	dan.want(422, "GORDER_NICK", "POST", "/customer/go-links/"+code+"/join", map[string]any{"nick": "丹"})
+	if v = dan.want(200, "", "POST", "/customer/go-links/"+code+"/join", map[string]any{"nick": "阿丹"}); v["my_nick"] != "阿丹" || v["can_add"] != true {
+		t.Fatalf("Dan in: %v", v)
+	}
+	dan.want(409, "GORDER_CAP", "PUT", one+"/mine", map[string]any{"items": []any{map[string]any{"item_id": f.itemID, "qty": 3}}})
+	dan.want(200, "", "PUT", one+"/mine", map[string]any{"items": []any{map[string]any{"item_id": f.itemID, "qty": 1}}})
+	if v = dan.want(200, "", "POST", one+"/nick", map[string]any{"nick": "丹丹"}); v["my_nick"] != "丹丹" {
+		t.Fatalf("a new name: %v", v)
+	}
+
+	// only its starter turns the link off, renews it, or puts one out
+	dan.want(403, "GORDER_STARTER", "POST", one+"/link", map[string]any{"on": false})
+	if v = ann.want(200, "", "POST", one+"/link", map[string]any{"on": false}); v["link_on"] != nil {
+		t.Fatalf("the link off: %v", v)
+	}
+	if l = anon.want(200, "", "GET", "/go-links/"+code, nil); l["seat"] != "no" || l["why"] != "link_off" || l["order"] != nil {
+		t.Fatalf("the link off, not signed in: %v", l)
+	}
+	dan.want(403, "GORDER_STARTER", "POST", one+"/link/reset", nil)
+	v = ann.want(200, "", "POST", one+"/link/reset", nil)
+	if v["code"] == code || v["link_on"] != true {
+		t.Fatalf("a new link: %v", v)
+	}
+	anon.want(404, "NOT_FOUND", "GET", "/go-links/"+code, nil)
+	pos := list(v, "people_list")[1].(map[string]any)["pos"]
+	if list(v, "people_list")[1].(map[string]any)["name"] != "丹丹" || list(v, "people_list")[1].(map[string]any)["handle"] != nil {
+		t.Fatalf("Dan on Ann's page: %v", list(v, "people_list"))
+	}
+	dan.want(403, "GORDER_STARTER", "POST", one+"/out", map[string]any{"pos": pos})
+	ann.want(200, "", "POST", one+"/out", map[string]any{"pos": pos})
+	dan.want(403, "GORDER_OUT", "GET", one, nil)
+	if l = dan.want(200, "", "GET", "/go-links/"+v["code"].(string), nil); l["seat"] != "out" {
+		t.Fatalf("the link as Dan put out reads it: %v", l)
+	}
+	ann.want(200, "", "POST", one+"/cancel", nil)
 }

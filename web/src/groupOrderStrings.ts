@@ -37,4 +37,17 @@ extend({
   'ug.go.e.GORDER_CLOSED': ['拼单已经截止，不能再加了', 'The group order is closed; nothing more can be added'],
   'ug.go.e.GORDER_FULL': ['一张拼单最多 20 人', 'A group order takes 20 people at most'],
   'ug.go.e.GORDER_OPEN': ['群里有一张拼单还没结束，等它下单或取消后再发起', 'The group has a group order open; wait until it is ordered or cancelled'],
+  // out of a group (docs/MERCHANT_GROUP_ORDER_DESIGN.md §10)
+  'ug.go.co_alone': ['你发起的拼单 · {n} 人', 'Your group order · {n} people'],
+  'ug.go.co_treat': ['你请客 · 每个人点了多少', 'Your treat · what each person ordered'],
+  'ug.go.co_treat_hint': ['你请客，大家不用给你钱。下面是每个人那份算下来多少，只有你看得到。',
+    'It is your treat: nobody owes you anything. Below is what each person\'s part comes to; only you see it.'],
+  'ug.go.spent': ['点了 {amt}', 'Ordered {amt}'],
+  'ug.go.start_here': ['和朋友拼单', 'Order with friends'],
+  'ug.go.e.GORDER_CAP': ['发起人设的每人最多 {amt}', 'The starter set {amt} at most per person'],
+  'ug.go.e.GORDER_MANY': ['你已经有 2 张拼单还没结算，先结算或取消一张', 'You have 2 group orders open; order or cancel one first'],
+  'ug.go.e.GORDER_OUT': ['发起人把你移出了这张拼单', 'The starter took you out of this group order'],
+  'ug.go.e.GORDER_LINK_OFF': ['发起人关掉了这个拼单链接', 'The starter turned this link off'],
+  'ug.go.e.GORDER_SENT': ['这张拼单已经发到群里了', 'This group order is already in a group'],
+  'ug.go.e.GORDER_NICK': ['拼单昵称要 2–12 个字', 'A name for the group order is 2–12 characters'],
 })

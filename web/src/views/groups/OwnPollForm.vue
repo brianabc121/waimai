@@ -10,6 +10,7 @@ import type { CardRef } from '../../cardRefs'
 import { t } from '../../i18n'
 import { groupError } from '../../groups'
 import { ownPollStores, POLL_HOURS, POLL_MAX, POLL_MIN, POLL_OPT_MAX, POLL_Q_MAX, type OwnPollIn } from '../../ownPolls'
+import './opf.css'
 
 defineProps<{ busy?: boolean; error?: string }>()
 const emit = defineEmits<{ send: [p: OwnPollIn]; close: [] }>()
@@ -130,29 +131,3 @@ function submit() {
     </form>
   </div>
 </template>
-
-<style>
-.opf-body { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-.opf-body input[type=text] { width: 100%; }
-.opf-l { font-size: 13px; color: var(--muted, #7b6657); margin-top: 4px; }
-.opf-row { display: flex; align-items: center; gap: 8px; }
-.opf-row input { flex: 1; min-width: 0; }
-.opf-card { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #ead9cc; border-radius: 8px; background: #fffaf5; }
-.opf-card img, .opf-store img, .opf-ph { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; flex: none; }
-.opf-ph { display: grid; place-items: center; background: #ead9cc; color: #6b5a4c; font-weight: 700; }
-.opf-card .tx, .opf-store .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: start; }
-.opf-x { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line, #e5ded7); background: #fff; color: #7b6657; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
-.opf-adds { display: flex; flex-wrap: wrap; gap: 8px; }
-.opf-adds .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opf-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
-.opf-check input { margin-top: 3px; flex: none; }
-.opf-check small { display: block; color: var(--muted, #7b6657); font-size: 12px; }
-.opf-hours { display: flex; flex-wrap: wrap; gap: 6px; }
-.opf-hours button { border: 1px solid var(--line, #e5ded7); border-radius: 999px; background: #fff; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-.opf-hours button.on { border-color: var(--red, #a02c20); color: var(--red, #a02c20); background: #fdf1ee; }
-.opf-store { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--line, #e5ded7); border-radius: 10px; background: #fff; font: inherit; cursor: pointer; }
-.opf-store.on { border-color: var(--red, #a02c20); }
-.opf-store:disabled { opacity: .55; cursor: default; }
-.opf-store i { flex: none; width: 18px; font-style: normal; color: var(--red, #a02c20); }
-.opf-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line, #e5ded7); display: flex; justify-content: flex-end; }
-</style>

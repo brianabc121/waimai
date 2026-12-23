@@ -111,10 +111,3 @@ async function reset() {
     <div v-if="note" class="me-toast" role="status" data-testid="ug-toast">{{ note }}</div>
   </MePage>
 </template>
-
-<style>
-.ugi-card { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 18px 14px !important; }
-.ugi-name { font-size: 17px; margin-top: 6px; overflow-wrap: anywhere; }
-.ugi-qr { width: min(240px, 68vw); height: auto; border-radius: 10px; margin: 8px 0 4px; border: 1px solid var(--line); background: #fff; }
-.ugi-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-</style>
