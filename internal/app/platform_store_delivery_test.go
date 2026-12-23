@@ -242,6 +242,34 @@ func TestPlatformStoreDelivery(t *testing.T) {
 		t.Fatalf("the rider holds %d of a platform's order", held)
 	}
 
+	// the accounts with the platform (§5.6): the platform owes 329.00 +
+	// 20.00 = 349.00, of which 49.00 is the delivery fee; less the commission
+	// 60.00 the store gets 289.00. On the bill the order's delivery fee is in
+	// its own column: paid 329.00, brought 349.00
+	manila, err := time.LoadLocation("Asia/Manila")
+	noErr(t, err)
+	today := time.Now().In(manila).Format("2006-01-02")
+	rc, err := a.Reconciliation(ctx, f.s.branchID, nil, today, today)
+	noErr(t, err)
+	if len(rc.Platforms) != 1 {
+		t.Fatalf("platforms: %+v", rc.Platforms)
+	}
+	if x := rc.Platforms[0]; x.Count != 1 || x.Subtotal != 33000 || x.Merchant != 3000 || x.Subsidy != 2000 || x.Paid != 32900 ||
+		x.Receivable != 34900 || x.DeliveryFee != 4900 || x.Commission != 6000 || x.Payout != 28900 {
+		t.Fatalf("KF-S9 in the accounts with the platform: %+v", x)
+	}
+	under, err := a.PlatformReconOrders(ctx, f.s.branchID, nil, today, today, f.grab)
+	noErr(t, err)
+	if len(under) != 1 || under[0].OrderID != id || under[0].DeliveryFee != 4900 || under[0].Receivable != 34900 || under[0].Payout != 28900 {
+		t.Fatalf("KF-S9 under the platform: %+v", under)
+	}
+	bills, err := a.Bills(ctx, f.s.branchID, nil, today, today, "")
+	noErr(t, err)
+	if len(bills.Orders) != 1 || bills.Orders[0].ID != id || bills.Orders[0].Food != 33000 || bills.Orders[0].DeliveryFee != 4900 ||
+		bills.Orders[0].Paid != 32900 || bills.Orders[0].Takings != 34900 {
+		t.Fatalf("KF-S9 on the bill: %+v", bills.Orders)
+	}
+
 	// the store's own counts of where it delivers leave the platform's
 	// customer out (Q5)
 	top, err := a.TopAddresses(ctx, app.DeliveryScope{BranchID: f.s.branchID}, app.DeliveryRange{

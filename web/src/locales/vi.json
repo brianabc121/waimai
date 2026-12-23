@@ -19546,5 +19546,6 @@
  "oa.p.o.masked":"Đơn đã kết thúc hơn 30 ngày: số điện thoại và số phòng của người nhận đã được ẩn",
  "oa.p.o.no_point":"Nền tảng không gửi điểm trên bản đồ: giao theo địa chỉ đã ghi",
  "po.pk.store":"Quán tự giao",
- "wk.platform_paid":"Đã thanh toán trên nền tảng: không thu tiền"
+ "wk.platform_paid":"Đã thanh toán trên nền tảng: không thu tiền",
+ "rc.pf.of_delivery":"trong đó phí giao {a}"
 }

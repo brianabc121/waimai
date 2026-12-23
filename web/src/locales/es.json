@@ -19546,5 +19546,6 @@
  "oa.p.o.masked":"Han pasado más de 30 días desde que terminó el pedido: el número y la unidad del destinatario están ocultos",
  "oa.p.o.no_point":"La plataforma no envió un punto en el mapa: guíese por la dirección escrita",
  "po.pk.store":"Entrega la tienda",
- "wk.platform_paid":"Pagado en la plataforma: no cobre nada"
+ "wk.platform_paid":"Pagado en la plataforma: no cobre nada",
+ "rc.pf.of_delivery":"incl. envío {a}"
 }
