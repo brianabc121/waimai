@@ -98,6 +98,7 @@ b { font-weight:700; }
 .lvcard .bar { margin-top:12px; height:9px; }
 .lvcard .ends { display:flex; justify-content:space-between; font-size:11px; margin-top:4px; opacity:.85; font-weight:600; }
 .lvcard .gap { margin-top:6px; font-size:13px; font-weight:700; position:relative; z-index:1; }
+.lvcard .upd { margin-top:8px; padding-top:7px; border-top:1px solid rgba(90,51,4,.16); font-size:11px; opacity:.8; position:relative; z-index:1; display:flex; align-items:center; gap:4px; }
 .status { display:flex; align-items:flex-start; gap:6px; font-size:12px; line-height:1.45; padding:8px 10px; border-radius:10px; background:#eef6ef; color:#285a3b; }
 .status.warn { background:#fdf0de; color:#8a4b0b; }
 .dims .d { display:grid; grid-template-columns:44px 1fr 92px; align-items:center; gap:8px; font-size:12px; padding:4px 0; }
