@@ -124,14 +124,16 @@ const link = () => `${location.origin}/p/${p.value.id}`
 async function share() {
   menu.value = false
   const url = link()
+  // passed on: a part of the post's heat (docs/PLAZA_HEAT_DESIGN.md §5.1)
+  const shared = () => postEvent(p.value.id, 'share', props.src ?? '')
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try { await navigator.share({ url }); return } catch (e) {
+    try { await navigator.share({ url }); shared(); return } catch (e) {
       // the reader closed the sheet; anything else falls back to copying (F11a-20)
       if (e instanceof DOMException && e.name === 'AbortError') return
     }
   }
   // the clipboard, or the old way where there is none; a note either way
-  if (await toClipboard(url)) note(t('pz.copied'))
+  if (await toClipboard(url)) { shared(); note(t('pz.copied')) }
   else note(t('pz.copy_failed', { url }))
 }
 async function block() {

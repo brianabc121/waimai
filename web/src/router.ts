@@ -371,6 +371,8 @@ export const router = createRouter({
         { path: 'hire-stores', component: () => import('./views/admin/channels/AdminHireStores.vue'), meta: { title: 'ad.hs.nav' } },
         { path: 'community/plazas', component: () => import('./views/admin/community/CommunityPlazas.vue'), meta: { title: 'cy.plazas' } },
         { path: 'community/overview', component: () => import('./views/admin/community/CommunityOverview.vue'), meta: { title: 'cy.overview' } },
+        // the posts' heat (docs/PLAZA_HEAT_DESIGN.md §9)
+        { path: 'community/heat', component: () => import('./views/admin/community/CommunityHeat.vue'), meta: { title: 'cy.heat' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },

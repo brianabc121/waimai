@@ -51,8 +51,9 @@ const I = {
   plus: (s = 14) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.4),
   cog: (s = 16) => sv('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>', s, 1.8),
 }
-const LV = ['', '新朋友', '熟面孔', '常客', '老主顾', '达人', '资深达人', '大咖', '河马大使']
-const TH = [0, 0, 50, 200, 600, 1500, 3000, 6000, 12000]
+const NS = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+const TH = [0, 0, 50, 200, 600, 1500, 3000, 6000, 12000, 20000]
+const LC = ['', '#8a8f98', '#3f8f5a', '#2a8584', '#3b6fb6', '#d79a2c', '#b0700e', '#c0392b', '#6d3a8c', '#2b2118']
 const lv = (n, big = '') => `<i class="lv l${n} ${big}">Lv${n}</i>`
 const av = (l, c, cls = '') => `<span class="av ${cls}" style="background:${c}">${l}</span>`
 const sb = (cls = '', t = '09:41') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
@@ -66,11 +67,12 @@ const fmt = n => n.toLocaleString('en-US')
 const dims = (rows) => `<div class="dims">${rows.map(([k, v, cap, c]) => `<div class="d"><span>${k}</span><div class="bar"><i style="width:${Math.min(100, cap ? v / cap * 100 : v / 1600 * 100)}%;--c:${c}"></i></div><span class="v"><b>${fmt(v)}</b> / ${cap ? fmt(cap) : '不封顶'}</span></div>`).join('')}</div>`
 const myDims = dims([['消费', 1240, 0, '#d2691e'], ['评价', 260, 3000, '#c98a1b'], ['活动', 120, 2000, '#2f7d4f'], ['拼单', 150, 2000, '#3b6fb6'], ['广场', 90, 1500, '#7a4a8c']])
 const lvCard = () => `<div class="lvcard">
-  <div class="top">${lv(5, 'big')}<div><div class="ttl">达人</div><div class="small" style="opacity:.8">最近 12 个月</div></div>
+  <div class="top">${lv(5, 'big')}<div><div class="ttl">共 9 级</div><div class="small" style="opacity:.8">最近 12 个月</div></div>
     <div class="pts"><b class="num">1,860</b><span>成长值</span></div></div>
   <div class="bar"><i style="width:${(1860 - 1500) / (3000 - 1500) * 100}%"></i></div>
-  <div class="ends"><span>Lv5 · 1,500</span><span>Lv6 资深达人 · 3,000</span></div>
+  <div class="ends"><span>Lv5 · 1,500</span><span>Lv6 · 3,000</span></div>
   <div class="gap">还差 <span class="num">1,140</span> 成长值升 Lv6 ›</div>
+  <div class="upd">${I.clock(12)}每天更新一次 · 今天 04:00 更新</div>
 </div>`
 
 // ---------- 01 一张图看懂 ----------
@@ -84,33 +86,33 @@ function s1() {
   ]
   const perks = [['徽章', '所有等级'], ['发言额度', 'Lv4 起'], ['同时 5 个活动', 'Lv5 起'], ['每月等级券', 'Lv5 起'], ['头像框', 'Lv6 起'], ['平台客服优先', 'Lv6 起'], ['升级券', 'Lv3 起，第一次升到才给']]
   const inner = `<div class="flow">
-    <div class="fbox"><h4><span class="n">1</span>五类行为（每种有分值和每天上限）</h4>${beh.map(([c, i, t, d]) => `<div class="beh"><span class="bi" style="background:${c}">${i}</span><div><b>${t}</b><small>${d}</small></div></div>`).join('')}</div>
+    <div class="fbox"><h4><span class="n">1</span>五类行为（每种有分值和每天上限）</h4>${beh.map(([c, i, t, d]) => `<div class="beh"><span class="bi" style="background:${c}">${i}</span><div><b>${t}</b><small>${d}</small></div></div>`).join('')}<div class="hint warn" style="margin-top:8px">这些分值和上限<b>只有平台后台看得到</b>。顾客端只写“做这五类事会成长”，不公布数字（防止照着算法刷）。</div></div>
     <div class="arrow">${I.arrow()}</div>
     <div class="fbox"><h4><span class="n">2</span>最近 12 个月加起来</h4>
-      <div class="hint" style="margin-bottom:10px">每天凌晨把满 365 天的记录移出去。每类有 12 个月上限：评价 3,000、活动 2,000、拼单 2,000、广场 1,500，消费不封顶。扣分不受上限。</div>
+      <div class="hint" style="margin-bottom:10px"><b>每天 04:00 算一次，不实时</b>：只算当天有变化的人，同时把满 365 天的记录移出去。每类有 12 个月上限：评价 3,000、活动 2,000、拼单 2,000、广场 1,500，消费不封顶。扣分不受上限。</div>
       <div class="small muted" style="margin-bottom:4px">例：小周</div>${myDims}
       <div class="row" style="margin-top:10px;border-top:1px solid #eadfce;padding-top:10px"><span class="grow" style="font-weight:700">成长值</span><b style="font-size:26px" class="num">1,860</b></div>
     </div>
     <div class="arrow">${I.arrow()}</div>
-    <div class="fbox"><h4><span class="n">3</span>8 个等级（门槛 + 条件）</h4><div class="ladder">${[8, 7, 6, 5, 4, 3, 2, 1].map(n => `<div class="st ${n === 5 ? 'me' : ''}">${lv(n)}<span>${LV[n]}</span>${n === 5 ? '<span class="small gold" style="font-weight:700">← 小周</span>' : ''}<span class="th">${fmt(TH[n])}${n >= 6 ? ' · 10 单 5 评' : n >= 4 ? ' · 3 单' : ''}${n === 8 ? ' · 平台确认' : ''}</span></div>`).join('')}</div></div>
+    <div class="fbox"><h4><span class="n">3</span>9 个等级 Lv1–Lv9（门槛 + 条件）</h4><div class="ladder">${[...NS].reverse().map(n => `<div class="st ${n === 5 ? 'me' : ''}">${lv(n)}${n === 5 ? '<span class="small gold" style="font-weight:700">← 小周</span>' : ''}<span class="th">${fmt(TH[n])}${n >= 6 ? ' · 10 单 5 评' : n >= 4 ? ' · 3 单' : ''}${n === 9 ? ' · 平台确认' : ''}</span></div>`).join('')}</div></div>
     <div class="arrow">${I.arrow()}</div>
     <div class="fbox"><h4><span class="n">4</span>每级的权益</h4>${perks.map(([t, w]) => `<div class="kvrow" style="font-size:14px;padding:8px 0"><span class="k"><b>${t}</b></span><span class="pill ${w.startsWith('所有') ? 'n' : 'o'}">${w}</span></div>`).join('')}
       <div class="hint" style="margin-top:8px">等级券就是平台券，按国家设金额，<b>默认关</b>。成长值不能花、不能换钱。</div></div>
   </div>
-  <div class="timeline"><h4>升级马上，降级慢：每月 1 号复核，一次最多降一级，刚升 60 天内不降（例：阿美，方案样例 DJ-S4）</h4>
+  <div class="timeline"><h4>每天算一次，够了就升；降级慢：每月 1 号复核，一次最多降一级，刚升 60 天内不降（例：阿美，方案样例 DJ-S4）</h4>
     <div class="tline">
-      <div class="tnode up"><span class="dotc">${I.up(16)}</span><b>9 月 10 日 升到 Lv5</b><small>成长值 1,520，过了 1,500 马上升，弹窗 + 升级券</small></div>
+      <div class="tnode up"><span class="dotc">${I.up(16)}</span><b>9 月 10 日 升到 Lv5</b><small>9 日的订单让成长值到 1,520，过了 1,500；10 日 04:00 那次计算升级，弹窗 + 升级券</small></div>
       <div class="tnode skip"><span class="dotc">10/1</span><b>10 月 1 日复核：跳过</b><small>升级才 21 天，60 天内不降</small></div>
       <div class="tnode warn"><span class="dotc">11/1</span><b>11 月 1 日复核：跳过，发提醒</b><small>按现在的分 12 月 1 日会降：“还差 120 保级”，我的等级页顶上一直写着</small></div>
       <div class="tnode down"><span class="dotc">${I.down(16)}</span><b>12 月 1 日复核：降到 Lv4</b><small>1,380 &lt; 1,500。就算只剩 150 分，也只降一级到 Lv4。已发的券不收回</small></div>
-      <div class="tnode up"><span class="dotc">${I.up(16)}</span><b>之后再到 1,500：马上回 Lv5</b><small>Lv5 的升级券一辈子只给一次，不重发</small></div>
+      <div class="tnode up"><span class="dotc">${I.up(16)}</span><b>之后再到 1,500：下一次计算回 Lv5</b><small>Lv5 的升级券一辈子只给一次，不重发</small></div>
     </div></div>`
-  return board('01 · 一张图看懂：成长值从哪来，怎么变成等级，等级给什么', '五类行为各有分值和每天上限，最近 12 个月加起来（每类再有上限）就是成长值；成长值到了门槛、满足条件就升级。所有数字都在平台后台改（图 05、06）。', inner)
+  return board('01 · 一张图看懂：成长值从哪来，怎么变成等级，等级给什么', '五类行为各有分值和每天上限，最近 12 个月加起来（每类再有上限）就是成长值；<b>每天算一次</b>，到了门槛、满足条件就升级。所有数字都在平台后台改（图 05、06），顾客端只写大概。', inner)
 }
 
 // ---------- 02 我的等级 ----------
 function s2() {
-  const me = `${sb()}<div class="mehead">${av('周', '#3b5b8c', 'lg')}<div class="grow"><div class="nm">小周</div><div class="lvlink">${lv(5)} 达人 · 成长值 1,860 ${I.chev(12)}</div></div><span style="opacity:.85">${I.cog(20)}</span></div>
+  const me = `${sb()}<div class="mehead">${av('周', '#3b5b8c', 'lg')}<div class="grow"><div class="nm">小周</div><div class="lvlink">${lv(5)} 成长值 1,860 ${I.chev(12)}</div></div><span style="opacity:.85">${I.cog(20)}</span></div>
     <div class="pbody" style="padding-top:0">
       <div class="card mestats"><div><b>₱120</b><span>余额</span></div><div><b>5</b><span>优惠券</span></div><div><b>12</b><span>收藏</span></div><div><b>22</b><span>评价</span></div></div>
       <div class="card menu">
@@ -123,9 +125,8 @@ function s2() {
         <div class="mi"><span class="ic">${I.shield(16)}</span>隐私设置<span class="rt">${I.chev(12)}</span></div>
       </div>
     </div>${tabs('我的')}`
-  const top = `${sb()}${hdr('我的等级', '规则')}<div class="arc"></div><div class="pbody">${lvCard()}
-      <div class="status">${I.check(14)}<span>等级保到 <b>1 月 1 日</b>复核，按现在的分不会降。<span class="muted">下个月 1 号前会有 120 分过期 ⓘ</span></span></div>
-      <div class="card"><h4>五类分数<span class="more">怎么算 ${I.chev(12)}</span></h4>${myDims}</div>
+  const top = `${sb()}${hdr('我的等级', '说明')}<div class="arc"></div><div class="pbody">${lvCard()}
+      <div class="status">${I.check(14)}<span>等级保到 <b>1 月 1 日</b>复核，按现在的成长值不会降。<span class="muted">下个月 1 号前会有 120 成长值过期 ⓘ</span></span></div>
       <div class="card"><h4>我的权益<span class="more">全部权益 ${I.chev(12)}</span></h4><div class="perkgrid">
         <div class="perk"><span class="pi">${I.gem(20)}</span>Lv5 徽章</div>
         <div class="perk"><span class="pi">${I.chat(20)}</span>每天多发<br>2 条动态</div>
@@ -133,36 +134,29 @@ function s2() {
         <div class="perk"><span class="pi">${I.ticket(20)}</span>每月券<br>₱30</div>
       </div></div>
     </div>`
-  const log = [
-    ['12-23', 'k-xf', '消费', '订单完成 · 茶屿奶茶', '实付 ₱380', '+40'],
-    ['12-22', 'k-pj', '评价', '写评价 · 马卡蒂小馆', '126 字', '+10'],
-    ['12-21', 'k-pd', '拼单', '发起拼单成单 · “周五下午茶”', '4 人一起下单', '+15'],
-    ['12-20', 'k-hd', '活动', '到场签到 · BGC 羽毛球双打', '', '+8'],
-    ['12-19', 'k-xf', '消费', '部分退款 · 炸鸡研究所', '退 ₱120，这单重算', '−12'],
-    ['12-18', 'k-gc', '广场', '动态收到 23 个人点赞', '每 5 人 1 分', '+4'],
-    ['12-18', 'k-xf', '消费', '订单完成 · 河马超市', '今天消费类到上限了', '+0'],
+  const how = [
+    [I.bag(17), '下单消费', '完成的订单都算，退款的不算', '去逛逛'],
+    [I.pen(17), '写评价', '写得用心，成长更快 · 你有 2 单还没评价', '去评价'],
+    [I.people(17), '发起或参加拼单', '叫上朋友一起下单', '去发起'],
+    [I.cal(17), '发起或参加活动', '到场签到才算', '去看看'],
+    [I.plaza(17), '在广场发言、晒单', '内容受欢迎，成长更快', '去广场'],
   ]
   const more = `${sb('light')}<div class="hdr" style="background:var(--bg);color:var(--ink)"><span>${I.back()}</span><b>我的等级</b></div><div class="pbody">
-      <div class="card"><h4>怎么升得更快</h4>
-        <div class="task"><span class="ti">${I.pen(17)}</span><div class="grow"><div class="tt">2 单还没评价</div><div class="ts">写 100 字以上每单 +10</div></div><span class="plus">+20</span><span class="btn">去评价</span></div>
-        <div class="task"><span class="ti">${I.people(17)}</span><div class="grow"><div class="tt">在群里发起一次拼单</div><div class="ts">至少 2 个人一起下单</div></div><span class="plus">+15</span><span class="btn">去发起</span></div>
-        <div class="task"><span class="ti">${I.cal(17)}</span><div class="grow"><div class="tt">附近这周有 6 个活动</div><div class="ts">报名并到场签到</div></div><span class="plus">+8</span><span class="btn">去看看</span></div>
+      <div class="card"><h4>怎么升级<span class="more" style="color:var(--muted)">每天更新一次</span></h4>
+        ${how.map(([i, t, d, b]) => `<div class="task"><span class="ti">${i}</span><div class="grow"><div class="tt">${t}</div><div class="ts">${d}</div></div><span class="btn">${b}</span></div>`).join('')}
       </div>
-      <div class="card"><h4>成长记录<span class="more">按现在的规则</span></h4>
-        <div class="row" style="gap:6px;margin-bottom:4px"><span class="chip on">全部</span><span class="chip">消费</span><span class="chip">评价</span><span class="chip">活动</span><span class="chip">拼单</span><span class="chip">广场</span></div>
-        <div class="log">${log.map(([d, k, kn, t, s, p]) => `<div class="li"><span class="when">${d}</span><div class="what ell"><span class="kind ${k}">${kn}</span>${t}${s ? `<small>${s}</small>` : ''}</div><span class="pt ${p.startsWith('−') ? 'neg' : p === '+0' ? 'zero' : ''}">${p}</span></div>`).join('')}</div>
-      </div>
-      <div class="row" style="justify-content:center;color:var(--red);font-size:13px;font-weight:600">等级规则（分值、门槛、怎么降级）${I.chev(12)}</div>
+      <div class="hint" style="font-size:12px">做得越多、越用心，成长越快。成长值<b>每天早上更新一次</b>，今天做的事明天能看到。刷单、刷评价、互刷点赞不算，还会被扣成长值。</div>
+      <div class="row" style="justify-content:center;color:var(--red);font-size:13px;font-weight:600">等级说明${I.chev(12)}</div>
     </div>`
-  const inner = `<div class="phones">${phone(me, '“我的”页', '名字下面多一个等级徽章和成长值，点进“我的等级”。菜单里也有一行（新功能先带“新”字）。')}${phone(top, '我的等级（上半）', '红色弧形里放等级卡：进度条、<b>还差多少升级</b>；下面一行写保级情况和快过期的分；五类分数和现在的权益。')}${phone(more, '我的等级（往下滑）', '<b>怎么升得更快</b>：按这个人能做的给 3–4 条，点按钮直接去。成长记录每条写清楚为什么加减，到上限的也写出来。')}</div>`
-  return board('02 · 顾客端：“我的”页和“我的等级”', '学大众点评、美团的样子：大号等级、进度条、“还差多少”（离目标越近越有动力，Kivetz 等人 2006）。只有自己能看到成长值和分数。', inner)
+  const inner = `<div class="phones">${phone(me, '“我的”页', '名字下面多一个等级徽章和成长值，点进“我的等级”。菜单里也有一行（新功能先带“新”字）。')}${phone(top, '我的等级（上半）', '红色弧形里放等级卡：进度条、<b>还差多少升级</b>、“每天更新一次”和上次更新的时间；下面一行写保级情况和快过期的成长值；现在的权益。')}${phone(more, '我的等级（往下滑）', '<b>怎么升级只写大概</b>：五类事各一句话，点按钮直接去。<b>不写每件事几分、每天上限</b>，也没有五类分数和逐条的成长记录（那些只有平台后台有）。')}</div>`
+  return board('02 · 顾客端：“我的”页和“我的等级”', '学大众点评、美团的样子：大号等级、进度条、“还差多少”（离目标越近越有动力，Kivetz 等人 2006）。只有自己能看到成长值。<b>成长值每天早上更新一次、怎么升级只写大概、不公布分值</b>（brian 定：省服务器，也防止有人推出算法照着刷）。', inner)
 }
 
 // ---------- 03 权益、升级、提醒、规则 ----------
 function s3() {
   const perksPage = `${sb()}${hdr('等级权益')}<div class="arc"></div><div class="pbody">
-      <div class="card" style="padding:10px"><div class="lvtabs">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<div class="t ${n === 6 ? 'sel' : ''} ${n === 5 ? 'cur' : ''}" style="--c:${['', '#8a8f98', '#3f8f5a', '#2a8584', '#3b6fb6', '#c98a1b', '#b0700e', '#c0392b', '#2b2118'][n]}"><b>Lv${n}</b><span>${n === 5 ? '我' : n > 5 ? I.lock(11) : '✓'}</span></div>`).join('')}</div></div>
-      <div class="card"><h4>${lv(6, 'big')} 资深达人 <span class="more" style="color:var(--muted)">${I.lock(13)} 还没到</span></h4>
+      <div class="card" style="padding:10px"><div class="lvtabs">${NS.map(n => `<div class="t ${n === 6 ? 'sel' : ''} ${n === 5 ? 'cur' : ''}" style="--c:${LC[n]}"><b>Lv${n}</b><span>${n === 5 ? '我' : n > 5 ? I.lock(11) : '✓'}</span></div>`).join('')}</div></div>
+      <div class="card"><h4>${lv(6, 'big')} <span class="more" style="color:var(--muted)">${I.lock(13)} 还没到</span></h4>
         <div class="small muted" style="margin-bottom:4px">升到 Lv6 要同时满足（最近 12 个月）：</div>
         <div class="cond"><span class="no">${I.x(10)}</span><span class="grow">成长值 3,000</span><span class="muted">你 1,860</span></div>
         <div class="cond"><span class="ok">${I.check(10)}</span><span class="grow">完成的订单 10 张</span><span class="muted">你 28 张</span></div>
@@ -176,41 +170,38 @@ function s3() {
         <div class="pr"><span class="pi">${I.gift(16)}</span><div class="grow">升级券 ₱80（满 ₱500）<small>第一次升到 Lv6 时给，30 天内有效</small></div></div>
         <div class="pr"><span class="pi">${I.ticket(16)}</span><div class="grow">每月券 ₱50（满 ₱400）<small>每月 1 号发，当月有效</small></div></div>
       </div></div></div>`
-  const popup = `${sb()}<div class="mehead">${av('周', '#3b5b8c', 'lg')}<div class="grow"><div class="nm">小周</div><div class="lvlink">${lv(5)} 达人 · 成长值 1,512 ${I.chev(12)}</div></div></div>
+  const popup = `${sb()}<div class="mehead">${av('周', '#3b5b8c', 'lg')}<div class="grow"><div class="nm">小周</div><div class="lvlink">${lv(5)} 成长值 1,512 ${I.chev(12)}</div></div></div>
     <div class="pbody"><div class="card" style="height:300px"></div></div>
     <div class="dim"></div>
-    <div class="modal"><div class="mtop"><div class="crown">${I.crown(32)}</div><h3>恭喜升到 ${lv(5, 'big')} 达人</h3><p>成长值 1,512 · 下一级 Lv6 资深达人 3,000</p></div>
+    <div class="modal"><div class="mtop"><div class="crown">${I.crown(32)}</div><h3>恭喜升到 ${lv(5, 'big')}</h3><p>成长值 1,512 · 下一级 Lv6 要 3,000</p></div>
       <div class="mbody"><div class="small muted">新拿到的权益</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px"><span class="pill o">同时 5 个活动</span><span class="pill o">每月券 ₱30</span><span class="pill o">每天多发 2 条动态</span></div>
         <div class="coupon"><div class="amt"><b>₱50</b><span>平台券</span></div><div class="cd"><b>Lv5 升级券 · 满 ₱400 可用</b>商城和店铺链接下单都能用 · 30 天内有效<br><span class="green">已放进“我的优惠”</span></div></div>
         <div class="row" style="gap:10px"><span class="btn big grow">看看我的等级</span><span class="btn big solid grow">去用券</span></div>
       </div></div>`
   const msgs = `${sb()}${hdr('河马通知')}<div class="arc"></div><div class="pbody"><div class="card">
-      <div class="msg"><span class="mi" style="background:#8a7666">${I.down(18)}</span><div class="grow"><div class="mt">等级调整<small>12-01</small></div><div class="mx">按最近 12 个月的成长值（1,380），你从 Lv5 调整到 ${lv(4)} 老主顾。之前发的券照常能用；成长值再到 1,500 马上回 Lv5。</div></div></div>
-      <div class="msg"><span class="mi" style="background:var(--orange)">${I.clock(18)}</span><div class="grow"><div class="mt">等级保级提醒<small>11-01</small></div><div class="mx">12 月 1 日复核等级。你现在成长值 <b>1,380</b>，${lv(5)} 要 1,500，<b class="orange">还差 120</b>。写评价、发起拼单都能加分。<br><span class="red">看看怎么加分 ›</span></div></div></div>
+      <div class="msg"><span class="mi" style="background:#8a7666">${I.down(18)}</span><div class="grow"><div class="mt">等级调整<small>12-01</small></div><div class="mx">按最近 12 个月的成长值（1,380），你从 Lv5 调整到 ${lv(4)}。之前发的券照常能用；成长值再到 1,500 会回到 Lv5。</div></div></div>
+      <div class="msg"><span class="mi" style="background:var(--orange)">${I.clock(18)}</span><div class="grow"><div class="mt">等级保级提醒<small>11-01</small></div><div class="mx">12 月 1 日复核等级。你现在成长值 <b>1,380</b>，${lv(5)} 要 1,500，<b class="orange">还差 120</b>。多下单、写评价、发起拼单都能成长。<br><span class="red">看看怎么升级 ›</span></div></div></div>
       <div class="msg"><span class="mi" style="background:var(--green)">${I.ticket(18)}</span><div class="grow"><div class="mt">每月等级券到了<small>10-01</small></div><div class="mx">₱30 平台券（满 ₱300），10 月 31 日前有效。</div></div></div>
-      <div class="msg"><span class="mi" style="background:#c98a1b">${I.up(18)}</span><div class="grow"><div class="mt">升级啦<small>09-10</small></div><div class="mx">你升到 ${lv(5)} 达人，₱50 升级券已放进“我的优惠”，30 天内有效。</div></div></div>
-      <div class="msg"><span class="mi" style="background:var(--red)">${I.flag(18)}</span><div class="grow"><div class="mt">成长值扣回<small>08-26</small></div><div class="mx">你 8 月 25 日的动态因为违反社区规则（广告导流）被删除，扣回这条的 5 分，另扣 10 分。可以在 7 天内申诉。</div></div></div>
+      <div class="msg"><span class="mi" style="background:#c98a1b">${I.up(18)}</span><div class="grow"><div class="mt">升级啦<small>09-10</small></div><div class="mx">你升到 ${lv(5)}，₱50 升级券已放进“我的优惠”，30 天内有效。</div></div></div>
+      <div class="msg"><span class="mi" style="background:var(--red)">${I.flag(18)}</span><div class="grow"><div class="mt">成长值扣减<small>08-26</small></div><div class="mx">你 8 月 25 日的动态因为违反社区规则（广告导流）被删除，这条动态不再计入成长值，并扣减了一部分成长值。可以在 7 天内申诉。</div></div></div>
     </div><div class="small faint" style="text-align:center">只发站内消息，不推送、不发短信</div></div>`
-  const rules = `${sb()}${hdr('等级规则')}<div class="arc"></div><div class="pbody rules">
-      <div class="card"><h4>成长值怎么来（最近 12 个月）</h4><table>
-        <tr><th>行为</th><th style="text-align:right">分</th></tr>
-        <tr><td>完成一单（实付每 ₱10）</td><td class="r">1 + 每单 2</td></tr>
-        <tr><td>第一次完成订单</td><td class="r">+20</td></tr>
-        <tr><td>评价：只打星 / 15 字以上 / 100 字以上</td><td class="r">1 / 5 / 10</td></tr>
-        <tr><td>发起活动成行（至少 3 人签到）</td><td class="r">20 起</td></tr>
-        <tr><td>报名活动并到场签到</td><td class="r">8</td></tr>
-        <tr><td>发起拼单成单 / 参加拼单</td><td class="r">15 / 3</td></tr>
-        <tr><td>发动态 / 晒单 / 每 5 人点赞 / 评论</td><td class="r">2 / +3 / 1 / 1</td></tr>
-        <tr><td>动态上热门</td><td class="r">20</td></tr>
-        <tr><td>退款、删除、违规</td><td class="r red">扣回</td></tr>
-      </table><div class="small muted" style="margin-top:6px">每种行为每天有上限；评价、活动、拼单、广场每类 12 个月也有上限。</div></div>
-      <div class="card"><h4>升级和降级</h4><div class="small" style="line-height:1.6">够了马上升。每月 1 号复核一次，分不够才降，<b>一次最多降一级</b>，刚升上来 60 天内不降；会降的话提前一个月通知你。</div></div>
-      <div class="card"><h4>等级门槛</h4><table><tr><th>等级</th><th>成长值</th><th>另外</th></tr>
-        ${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<tr><td>${lv(n)} ${LV[n]}</td><td class="num">${fmt(TH[n])}</td><td class="small muted">${n >= 6 ? '10 单、5 条评价' : n >= 4 ? '3 张订单' : '—'}</td></tr>`).join('')}</table></div>
+  const five = [
+    [I.bag(16), '下单消费', '完成的订单都算，退款的不算'],
+    [I.pen(16), '写评价', '写得用心，成长更快'],
+    [I.people(16), '发起或参加拼单', '和朋友一起下单'],
+    [I.cal(16), '发起或参加活动', '到场签到才算'],
+    [I.plaza(16), '在广场发言、晒单', '内容受欢迎，成长更快'],
+  ]
+  const rules = `${sb()}${hdr('等级说明')}<div class="arc"></div><div class="pbody rules">
+      <div class="card"><h4>成长值怎么来</h4><div class="small" style="line-height:1.6;margin-bottom:2px">成长值看你<b>最近 12 个月</b>在河马上做的这五类事，综合计算：</div>
+        <div class="plist">${five.map(([i, t, d]) => `<div class="pr"><span class="pi">${i}</span><div class="grow">${t}<small>${d}</small></div></div>`).join('')}</div>
+        <div class="small muted" style="margin-top:6px;line-height:1.5">做得越多、越用心，成长越快。具体算法由平台决定，会不定期调整。</div></div>
+      <div class="card"><h4>什么时候更新、怎么升降</h4><div class="small" style="line-height:1.6">成长值和等级<b>每天早上更新一次</b>，今天做的事明天能看到。成长值够了、条件满足就升。每月 1 号复核一次，不够才降，<b>一次最多降一级</b>，刚升上来 60 天内不降；会降的话提前一个月通知你。</div></div>
+      <div class="card"><h4>哪些不算</h4><div class="small" style="line-height:1.6">退款的订单、删掉的评价和动态不算。刷单、刷评价、互刷点赞和违规被删除的内容，会被扣成长值，严重的冻结等级。</div></div>
     </div>`
-  const inner = `<div class="phones">${phone(perksPage, '每一级的权益', '上面横着选等级，下面写<b>升到这一级要什么、差多少</b>，再列这一级的权益（比上一级多的标“新”）。')}${phone(popup, '升级弹窗', '升级后下次打开 App 弹一次，升级券直接进券包。<b>降级不弹窗</b>，只发消息。')}${phone(msgs, '站内通知（阿美，样例 DJ-S4）', '升级、券到账、保级提醒（复核前一个月）、降级、扣分。降级写清楚“之前的券照常能用”。')}${phone(rules, '等级规则（全部公开）', '分值和门槛全部公开，不像京享值那样被说不透明；只有防刷的具体判断不写。')}</div>`
-  return board('03 · 顾客端：权益、升级、保级提醒、规则说明', '升级要让人看得到好处，降级要温和、提前说（降级的伤害比升级的好处大，Wagner 等人 2009）。', inner)
+  const inner = `<div class="phones">${phone(perksPage, '每一级的权益', '上面横着选等级，下面写<b>升到这一级要什么、差多少</b>，再列这一级的权益（比上一级多的标“新”）。')}${phone(popup, '升级弹窗', '每天算完升级的，下次打开 App 弹一次，升级券直接进券包。<b>降级不弹窗</b>，只发消息。')}${phone(msgs, '站内通知（阿美，样例 DJ-S4）', '升级、券到账、保级提醒（复核前一个月）、降级、扣成长值（写是哪一条，不写扣多少）。降级写清楚“之前的券照常能用”。')}${phone(rules, '等级说明（只写大概）', '<b>不公布分值表和上限</b>（brian 定：防止有人照着算法刷）。只说哪些事会成长、每天更新一次、怎么升降、哪些不算；每一级要多少成长值在“等级权益”里看。')}</div>`
+  return board('03 · 顾客端：权益、升级、保级提醒、等级说明', '升级要让人看得到好处，降级要温和、提前说（降级的伤害比升级的好处大，Wagner 等人 2009）。', inner)
 }
 
 // ---------- 04 别人看到的徽章、隐私、商家 ----------
@@ -231,7 +222,7 @@ function s4() {
     </div>
     <div class="dim"></div>
     <div class="sheet"><div class="grab"></div>
-      <div class="row" style="gap:12px">${av('M', '#7a4a8c', 'lg ring7')}<div class="grow"><div style="font-size:18px;font-weight:800">Maria</div><div class="row" style="gap:6px;margin-top:4px">${lv(7)}<span class="lvname">大咖</span></div></div><span class="btn">发消息</span></div>
+      <div class="row" style="gap:12px">${av('M', '#7a4a8c', 'lg ring7')}<div class="grow"><div style="font-size:18px;font-weight:800">Maria</div><div class="row" style="gap:6px;margin-top:4px">${lv(7)}</div></div><span class="btn">发消息</span></div>
       <div class="row" style="gap:22px;margin:14px 0 6px;font-size:13px" ><span><b>128</b> <span class="muted">动态</span></span><span><b>3</b> <span class="muted">共同的群</span></span><span class="muted">2025 年 3 月加入</span></div>
       <div class="row" style="gap:10px;margin-top:8px"><span class="btn big grow">看主页</span><span class="btn big grow" style="border-color:#d9cfc2;color:var(--muted)">⋯</span></div>
     </div>`
@@ -241,7 +232,7 @@ function s4() {
         <div class="kvrow"><span class="k">允许群友私聊我</span><span class="sw on"></span></div>
         <div class="kvrow"><span class="k">热门时让更远的城市看到</span><span class="sw on"></span></div></div>
       <div class="card"><h4>${I.eye(16)} 别人能看到 / 看不到</h4>
-        <div class="cond"><span class="ok">${I.check(10)}</span>等级徽章 Lv5 和名字“达人”</div>
+        <div class="cond"><span class="ok">${I.check(10)}</span>等级徽章 Lv5</div>
         <div class="cond"><span class="no">${I.x(10)}</span>成长值、五类分数</div>
         <div class="cond"><span class="no">${I.x(10)}</span>花了多少钱、在哪些店买过</div>
         <div class="cond"><span class="no">${I.x(10)}</span>成长记录</div>
@@ -269,38 +260,39 @@ const saveTools = (tried = false) => `<span>改了以后要先试算才能保存
 
 // ---------- 05 等级和权益 ----------
 function s5() {
-  const people = [0, 21400, 9800, 7100, 4900, 3100, 1250, 520, 130]
+  const people = [0, 21400, 9800, 7100, 4900, 3100, 1250, 520, 110, 20]
   const total = people.reduce((a, b) => a + b, 0)
-  const colors = ['', '#8a8f98', '#3f8f5a', '#2a8584', '#3b6fb6', '#d79a2c', '#b0700e', '#c0392b', '#2b2118']
+  const colors = LC
   const cond = n => n >= 6 ? '<span class="pill n">10 张订单</span> <span class="pill n">5 条写了字的评价</span>' : n >= 4 ? '<span class="pill n">3 张订单</span>' : '<span class="dash">—</span>'
-  const levels = `<div class="acard"><h3>等级 <small>最多 10 级，门槛一级比一级高；名字点“多语言”填各语言，没填的自动翻译</small><span class="rt">+ 加一级</span></h3>
-    <table class="atable"><tr><th>等级</th><th>名字</th><th>颜色</th><th class="r">成长值门槛</th><th>另外的条件（最近 12 个月）</th><th class="c">平台确认才亮</th><th style="width:280px">现在多少人（共 ${fmt(total)}）</th><th></th></tr>
-    ${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<tr><td>${lv(n)}</td><td><span class="inp l">${LV[n]}</span> <span class="abtn ghost sm">多语言</span></td><td><span class="swatch" style="background:${colors[n]}"></span></td><td class="r"><span class="inp w">${fmt(TH[n])}</span></td><td>${cond(n)} <span class="abtn ghost sm">改</span></td><td class="c">${n === 8 ? '<span class="sw on"></span>' : '<span class="sw"></span>'}</td><td><div class="pbar"><div class="bar"><i style="width:${people[n] / total * 100 * 2}%;background:${colors[n]}"></i></div><span class="num" style="width:110px;text-align:right">${fmt(people[n])} · ${(people[n] / total * 100).toFixed(1)}%</span></div></td><td>${n > 1 ? '<span class="dash">删除</span>' : ''}</td></tr>`).join('')}</table>
-    <div class="hint" style="margin-top:10px">Lv7 + Lv8 现在占 <b>1.3%</b>（建议不超过 3%：顶层人越多越不值钱，Drèze & Nunes 2009）。Lv8 算到以后进“用户 → 等平台确认”，现在有 2 个等确认。</div></div>`
+  const levels = `<div class="acard"><h3>等级 <small>名字就是 Lv 加数字，不另起名；门槛一级比一级高；最多 12 级，加一级自动叫 Lv10</small><span class="rt">+ 加一级</span></h3>
+    <table class="atable"><tr><th>等级</th><th>颜色</th><th class="r">成长值门槛</th><th>另外的条件（最近 12 个月）</th><th class="c">平台确认才亮</th><th style="width:280px">现在多少人（共 ${fmt(total)}）</th><th></th></tr>
+    ${NS.map(n => `<tr><td>${lv(n)}</td><td><span class="swatch" style="background:${colors[n]}"></span></td><td class="r"><span class="inp w">${fmt(TH[n])}</span></td><td>${cond(n)} <span class="abtn ghost sm">改</span></td><td class="c">${n === 9 ? '<span class="sw on"></span>' : '<span class="sw"></span>'}</td><td><div class="pbar"><div class="bar"><i style="width:${people[n] / total * 100 * 2}%;background:${colors[n]}"></i></div><span class="num" style="width:110px;text-align:right">${fmt(people[n])} · ${people[n] / total < 0.001 ? '&lt;0.1' : (people[n] / total * 100).toFixed(1)}%</span></div></td><td>${n > 1 ? '<span class="dash">删除</span>' : ''}</td></tr>`).join('')}</table>
+    <div class="hint" style="margin-top:10px">Lv7–Lv9 现在占 <b>1.3%</b>（建议不超过 3%：顶层人越多越不值钱，Drèze & Nunes 2009）。Lv9 算到以后进“用户 → 等平台确认”，现在有 2 个等确认。</div></div>`
   const ck = '<span class="tick">✓</span>', d = '<span class="dash">—</span>'
   const perkRows = [
-    ['等级徽章', '名字旁边的 Lv 小标签', [ck, ck, ck, ck, ck, ck, ck, ck]],
-    ['头像框', '广场、资料卡头像外一圈颜色', [d, d, d, d, d, ck, ck, ck]],
-    ['广场发言额度', '在“普通”之上每天再加（动态 / 评论）', [d, d, d, '+2 / +20', '+2 / +20', '+5 / +50', '+5 / +50', '+5 / +50']],
-    ['同时进行的活动', '活动召集默认最多 3 个', ['3', '3', '3', '3', '5', '5', '5', '5']],
-    ['平台客服优先', '平台客服收件箱排在前面', [d, d, d, d, d, ck, ck, ck]],
-    ['升级券（平台券）', '第一次升到才给，一辈子一次', [d, d, '₱20', '₱30', '₱50', '₱80', '₱120', '₱200']],
-    ['每月等级券（平台券）', '每月 1 号复核后发，当月有效', [d, d, d, d, '₱30', '₱50', '₱80', '₱120']],
+    ['等级徽章', '名字旁边的 Lv 小标签', [ck, ck, ck, ck, ck, ck, ck, ck, ck]],
+    ['头像框', '广场、资料卡头像外一圈颜色', [d, d, d, d, d, ck, ck, ck, ck]],
+    ['广场发言额度', '在“普通”之上每天再加（动态 / 评论）', [d, d, d, '+2 / +20', '+2 / +20', '+5 / +50', '+5 / +50', '+5 / +50', '+5 / +50']],
+    ['同时进行的活动', '活动召集默认最多 3 个', ['3', '3', '3', '3', '5', '5', '5', '5', '5']],
+    ['平台客服优先', '平台客服收件箱排在前面', [d, d, d, d, d, ck, ck, ck, ck]],
+    ['升级券（平台券）', '第一次升到才给，一辈子一次', [d, d, '₱20', '₱30', '₱50', '₱80', '₱120', '₱200', '₱300']],
+    ['每月等级券（平台券）', '每月 1 号复核后发，当月有效', [d, d, d, d, '₱30', '₱50', '₱80', '₱120', '₱200']],
   ]
   const perks = `<div class="acard"><h3>权益 <small>每一行一种权益（种类写在代码里），每一列一个等级；“受限”的人发言额度不加，冻结的人不发券</small></h3>
-    <table class="atable"><tr><th style="width:300px">权益</th>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<th class="c">${lv(n)}</th>`).join('')}<th class="c">开关</th></tr>
+    <table class="atable"><tr><th style="width:280px">权益</th>${NS.map(n => `<th class="c">${lv(n)}</th>`).join('')}<th class="c">开关</th></tr>
     ${perkRows.map(([t, s, v], i) => `<tr><td><b>${t}</b><div class="small" style="color:#9d8f82">${s}</div></td>${v.map(x => `<td class="c">${x}</td>`).join('')}<td class="c">${i >= 5 ? '<span class="pill o">默认关</span>' : '<span class="sw on"></span>'}</td></tr>`).join('')}</table>
     <div class="hint warn" style="margin-top:10px">券的金额按国家设（上面是菲律宾的参考值，下面“等级券按国家”）；<b>没填的国家不发</b>。就是现有的平台券：用券、退款退券、平台券月结单都照旧。</div></div>`
   const top = `<div class="acard" style="display:flex;align-items:center;gap:26px;flex-wrap:wrap">
     <div class="row" style="gap:12px"><b>总开关</b><span class="seg"><span>关闭</span><span>只算不显示</span><span class="on">打开</span></span></div>
     <div class="row" style="gap:12px"><b>算法</b><span class="seg"><span class="on">最近 12 个月滚动</span><span>累计、不降级</span></span></div>
-    <div class="row" style="gap:8px"><b>复核</b><span class="unit">每月 1 号 04:00 · 一次最多降</span><span class="inp" style="min-width:44px">1</span><span class="unit">级 · 升级后</span><span class="inp" style="min-width:52px">60</span><span class="unit">天内不降 · 提前一个月提醒</span><span class="sw on"></span></div></div>`
+    <div class="row" style="gap:8px"><b>每天算一次</b><span class="inp" style="min-width:64px">04:00</span><span class="unit">马尼拉时间</span><span class="abtn ghost sm">现在重算</span></div>
+    <div class="row" style="gap:8px"><b>复核</b><span class="unit">每月 1 号 · 一次最多降</span><span class="inp" style="min-width:44px">1</span><span class="unit">级 · 升级后</span><span class="inp" style="min-width:52px">60</span><span class="unit">天内不降 · 提前一个月提醒</span><span class="sw on"></span></div></div>`
   const log = `<div class="acard"><h3>改动记录<span class="rt">看全部 ›</span></h3><div class="tl">
     <div class="e"><span class="d">12-24 10:40</span>brian 把总开关从“只算不显示”改成“打开”</div>
-    <div class="e"><span class="d">12-20 16:02</span>brian 把 Lv5 门槛从 1,200 改成 1,500（试算：Lv7 + Lv8 1.3%）</div>
+    <div class="e"><span class="d">12-20 16:02</span>brian 把 Lv5 门槛从 1,200 改成 1,500（试算：Lv7–Lv9 1.3%）</div>
     <div class="e"><span class="d">12-18 09:30</span>brian 建了规则，先“只算不显示”</div></div></div>`
-    const ctry = `<div class="acard"><h3>等级券按国家 <small>没填的国家不发；金额单位跟着那个国家店铺的货币</small><span class="rt">+ 加国家</span></h3><table class="atable"><tr><th>国家</th><th>升级券（Lv3–Lv8）</th><th>每月券（Lv5–Lv8）</th><th class="c">状态</th></tr>
-    <tr><td><b>菲律宾</b></td><td class="small">₱20 / 30 / 50 / 80 / 120 / 200，满 ₱200 起，30 天</td><td class="small">₱30 / 50 / 80 / 120，满 ₱300 起，当月</td><td class="c"><span class="pill o">填好了，还没开</span></td></tr>
+    const ctry = `<div class="acard"><h3>等级券按国家 <small>没填的国家不发；金额单位跟着那个国家店铺的货币</small><span class="rt">+ 加国家</span></h3><table class="atable"><tr><th>国家</th><th>升级券（Lv3–Lv9）</th><th>每月券（Lv5–Lv9）</th><th class="c">状态</th></tr>
+    <tr><td><b>菲律宾</b></td><td class="small">₱20 / 30 / 50 / 80 / 120 / 200 / 300，满 ₱200 起，30 天</td><td class="small">₱30 / 50 / 80 / 120 / 200，满 ₱300 起，当月</td><td class="c"><span class="pill o">填好了，还没开</span></td></tr>
     <tr><td><b>马来西亚</b></td><td class="dash">没填</td><td class="dash">没填</td><td class="c"><span class="pill n">不发</span></td></tr>
     <tr><td><b>柬埔寨</b></td><td class="dash">没填</td><td class="dash">没填</td><td class="c"><span class="pill n">不发</span></td></tr></table></div>`
   return board('05 · 平台后台“用户等级 → 等级和权益”', '左侧“商家”组里“顾客服务”下面加“用户等级”。总开关、算法、复核方式、每一级的门槛和条件、每一级给什么，都在这一页。', adminWrap('等级和权益', saveTools(), top + levels + perks + `<div class="grid2">${ctry}${log}</div>`))
@@ -348,44 +340,44 @@ function s6() {
     <div class="kvrow"><span class="sw on"></span><span class="k">7 天涨了</span>${n('500')}<span class="unit">分以上，而且是过去 90 天平均每周的</span>${n('5')}<span class="unit">倍</span></div>
     <div class="kvrow"><span class="sw on"></span><span class="k">一半以上的消费分来自同一家开店不满</span>${n('30')}<span class="unit">天的店</span></div>
     <div class="kvrow"><span class="sw on"></span><span class="k">点赞、拼单、签到的人一半以上是新号或总是同一批人</span></div></div>`
-  return board('06 · 平台后台“成长规则”：每种行为几分、每天上限、每类上限、币种换算、扣分和防刷', '五类行为一块一块，每种都有开关。黄框是这次改了还没保存的（改完要先试算，图 07）。', adminWrap('成长规则', `<span>2 处改动没保存</span><span class="abtn">放弃</span><span class="abtn pri">先试算</span>`, `<div class="grid2"><div class="stack">${spend}${review}${minus}</div><div class="stack">${act}${go}${plaza}${guard}</div></div>`))
+  return board('06 · 平台后台“成长规则”：每种行为几分、每天上限、每类上限、币种换算、扣分和防刷', '五类行为一块一块，每种都有开关。黄框是这次改了还没保存的（改完要先试算，图 07）。<b>这一页的数字只有平台后台看得到，顾客端不公布</b>（防止有人照着算法刷）。', adminWrap('成长规则', `<span>2 处改动没保存</span><span class="abtn">放弃</span><span class="abtn pri">先试算</span>`, `<div class="grid2"><div class="stack">${spend}${review}${minus}</div><div class="stack">${act}${go}${plaza}${guard}</div></div>`))
 }
 
 // ---------- 07 试算 ----------
 function s7() {
-  const now = [0, 21400, 9800, 7100, 4900, 3100, 1250, 520, 130]
-  const aft = [0, 21400, 9700, 7050, 4850, 3010, 1490, 570, 130]
+  const now = [0, 21400, 9800, 7100, 4900, 3100, 1250, 520, 110, 20]
+  const aft = [0, 21400, 9700, 7050, 4850, 3010, 1490, 560, 120, 20]
   const tot = 48200
   const max = 21400
-  const bars = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<div class="dbar">${lv(n)}<div class="two"><i class="a" style="width:${now[n] / max * 100}%"></i><i class="b" style="width:${aft[n] / max * 100}%"></i></div><span class="v num">${fmt(now[n])} → <b>${fmt(aft[n])}</b> ${aft[n] > now[n] ? `<span class="green">+${aft[n] - now[n]}</span>` : aft[n] < now[n] ? `<span class="red">${aft[n] - now[n]}</span>` : ''}</span></div>`).join('')
+  const bars = NS.map(n => `<div class="dbar">${lv(n)}<div class="two"><i class="a" style="width:${now[n] / max * 100}%"></i><i class="b" style="width:${aft[n] / max * 100}%"></i></div><span class="v num">${fmt(now[n])} → <b>${fmt(aft[n])}</b> ${aft[n] > now[n] ? `<span class="green">+${aft[n] - now[n]}</span>` : aft[n] < now[n] ? `<span class="red">${aft[n] - now[n]}</span>` : ''}</span></div>`).join('')
   const sbar = (a) => `<div class="stackbar">${a.map(([w, c, t]) => `<span style="width:${w}%;background:${c}">${w >= 10 ? t + ' ' + w + '%' : ''}</span>`).join('')}</div>`
   const C = ['#d2691e', '#c98a1b', '#2f7d4f', '#3b6fb6', '#7a4a8c']
-  const left = `<div class="acard"><h3>各级人数：现在 vs 改后 <small>共 ${fmt(tot)} 个顾客 · 最近 12 个月的真实记录</small></h3><div class="legend" style="margin-bottom:8px"><span><i style="background:#cfc3b3"></i>现在</span><span><i style="background:var(--red)"></i>改后（马上升的算进去，会降的等复核）</span></div>${bars}
-    <div class="hint" style="margin-top:12px">改后 <b>Lv7 + Lv8 占 1.5%</b>（现在 1.3%），没超过 3%。</div></div>`
+  const left = `<div class="acard"><h3>各级人数：现在 vs 改后 <small>共 ${fmt(tot)} 个顾客 · 最近 12 个月的真实记录</small></h3><div class="legend" style="margin-bottom:8px"><span><i style="background:#cfc3b3"></i>现在</span><span><i style="background:var(--red)"></i>改后（下次计算会升的算进去，会降的等复核）</span></div>${bars}
+    <div class="hint" style="margin-top:12px">改后 <b>Lv7–Lv9 占 1.5%</b>（现在 1.3%），没超过 3%。</div></div>`
   const src = `<div class="acard"><h3>成长值从哪来（全部顾客加起来）</h3>
       <div class="small muted" style="margin-bottom:4px">现在</div>${sbar([[71, C[0], '消费'], [13, C[1], '评价'], [4, C[2], '活动'], [6, C[3], '拼单'], [6, C[4], '广场']])}
       <div class="small muted" style="margin:10px 0 4px">改后</div>${sbar([[70, C[0], '消费'], [16, C[1], '评价'], [4, C[2], '活动'], [6, C[3], '拼单'], [4, C[4], '广场']])}
       <div class="legend" style="margin-top:8px">${[['消费', '71% → 70%'], ['评价', '13% → 16%'], ['活动', '4% → 4%'], ['拼单', '6% → 6%'], ['广场', '6% → 4%']].map(([t, v], i) => `<span><i style="background:${C[i]}"></i>${t} ${v}</span>`).join('')}</div></div>`
-  const right = `<div class="stack"><div class="acard"><h3>改了以后</h3><div class="kpi"><div><b class="green">+790</b><span>马上升级的人（另有 10 人够 Lv8，等平台确认）</span></div><div><b class="orange">35</b><span>会降的人：先提醒，最早 2 月 1 日复核才降（一次最多一级）</span></div><div><b>1.5%</b><span>Lv7 + Lv8 占比</span></div></div></div>
+  const right = `<div class="stack"><div class="acard"><h3>改了以后</h3><div class="kpi"><div><b class="green">+800</b><span>下次每天计算时升级的人（另有 3 人够 Lv9，等平台确认）</span></div><div><b class="orange">35</b><span>会降的人：先提醒，最早 2 月 1 日复核才降（一次最多一级）</span></div><div><b>1.5%</b><span>Lv7–Lv9 占比</span></div></div></div>
     <div class="acard"><h3>等级券成本（按国家，每月） <small>按过去平台券约 35% 用掉估</small></h3><table class="atable"><tr><th>国家</th><th class="r">升级券</th><th class="r">每月券</th><th class="r">估计用掉</th></tr>
-      <tr><td>菲律宾</td><td class="r">约 410 张 · ₱19,600</td><td class="r">4,670 张 · ₱203,200</td><td class="r"><b>约 ₱78,000</b></td></tr>
+      <tr><td>菲律宾</td><td class="r">约 410 张 · ₱19,900</td><td class="r">4,670 张 · ₱203,900</td><td class="r"><b>约 ₱78,000</b></td></tr>
       <tr><td>马来西亚</td><td colspan="3" class="r"><span class="pill n">没填金额，不发</span></td></tr>
       <tr><td>柬埔寨</td><td colspan="3" class="r"><span class="pill n">没填金额，不发</span></td></tr></table></div>
     <div class="acard"><h3>点“保存”以后</h3><div class="tl">
-      <div class="e"><span class="d">马上</span><span>所有人按新规则重算，够了的 <b>790 人马上升级</b>（升级券照发，同一级一辈子一张）</span></div>
-      <div class="e"><span class="d">马上</span><span>分不够的 35 人收到保级提醒；降级前至少提前 30 天提醒，所以<b>最早 2 月 1 日复核才降</b>，一次最多一级，刚升 60 天内的不降</span></div>
-      <div class="e"><span class="d">一直</span><span>成长记录按新规则显示（页面写“按现在的规则”）；改动记录记下这一版</span></div></div></div></div>`
+      <div class="e"><span class="d">明早 04:00</span><span>每天计算时所有人按新规则重算，够了的 <b>800 人升级</b>（升级券照发，同一级一辈子一张）；不想等可以点“现在重算”</span></div>
+      <div class="e"><span class="d">明早 04:00</span><span>分不够的 35 人收到保级提醒；降级前至少提前 30 天提醒，所以<b>最早 2 月 1 日复核才降</b>，一次最多一级，刚升 60 天内的不降</span></div>
+      <div class="e"><span class="d">一直</span><span>后台的成长记录按新规则显示；改动记录记下这一版。顾客端只看到成长值总数变了</span></div></div></div></div>`
   const ppl = [['小周', 1860, 5, 1872, 5], ['Maria', 6540, 7, 6540, 7], ['陈先生', 2950, 5, 3010, 6], ['Lina', 980, 4, 932, 4], ['Ana', 140, 2, 140, 2]]
   const sample = `<div class="acard"><h3>典型的 5 个人 <small>随机挑的，可以换一批</small><span class="rt">换一批</span></h3><table class="atable"><tr><th>顾客</th><th class="r">现在</th><th class="r">改后</th><th>为什么变</th></tr>
-    ${ppl.map(([nm, a, la, b, lb]) => `<tr><td><b>${nm}</b></td><td class="r num">${fmt(a)} ${lv(la)}</td><td class="r num">${fmt(b)} ${lv(lb)}</td><td class="small" style="color:#6b5a4e">${nm === '陈先生' ? '写了 20 条 100 字以上的评价，每条多 3 分 → 过 3,000 马上升 Lv6' : nm === 'Lina' ? '广场分 1,048 超过新上限 1,000，多的不算' : nm === '小周' ? '4 条长评每条多 3 分' : '没有变化'}</td></tr>`).join('')}</table></div>`
+    ${ppl.map(([nm, a, la, b, lb]) => `<tr><td><b>${nm}</b></td><td class="r num">${fmt(a)} ${lv(la)}</td><td class="r num">${fmt(b)} ${lv(lb)}</td><td class="small" style="color:#6b5a4e">${nm === '陈先生' ? '写了 20 条 100 字以上的评价，每条多 3 分 → 过 3,000，下次计算升 Lv6' : nm === 'Lina' ? '广场分 1,048 超过新上限 1,000，多的不算' : nm === '小周' ? '4 条长评每条多 3 分' : '没有变化'}</td></tr>`).join('')}</table></div>`
   const chg = `<div class="acard" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><b>按没保存的 2 处改动试算</b><span class="pill o">评价 100 字以上 +5 → +8</span><span class="pill o">广场 12 个月上限 1,500 → 1,000</span><span class="unit" style="margin-left:auto">12-24 10:32 算完 · 用时 74 秒</span></div>`
-  return board('07 · 平台后台“试算”：按还没保存的参数，用最近 12 个月的真实数据重算', '保存前必须先试算。看各级人数怎么变、马上升多少人、复核会降多少人、哪一类分太多、每个国家每月等级券大概要花多少。', adminWrap('试算', saveTools(true), chg + `<div class="grid2"><div class="stack">${left}${src}</div>${right}</div>` + sample))
+  return board('07 · 平台后台“试算”：按还没保存的参数，用最近 12 个月的真实数据重算', '保存前必须先试算。看各级人数怎么变、下次每天计算会升多少人、复核会降多少人、哪一类分太多、每个国家每月等级券大概要花多少。', adminWrap('试算', saveTools(true), chg + `<div class="grid2"><div class="stack">${left}${src}</div>${right}</div>` + sample))
 }
 
 // ---------- 08 用户 ----------
 function s8() {
-  const list = [['K', '#4f6d7a', 'Ken', 4, '+63 905 ··· 8821', '可疑', 'r', true], ['B', '#5c7a3a', '波波', 3, '+63 917 ··· 1290', '可疑', 'r'], ['J', '#3f6f8f', 'Jay', 2, '+855 12 ··· 404', '可疑', 'r'], ['M', '#7a4a8c', 'Maria', 7, '+63 918 ··· 3311', '等确认 Lv8', 'o'], ['雨', '#a04a6a', '雨桐', 7, '+60 12 ··· 9001', '等确认 Lv8', 'o'], ['A', '#9a5b2e', 'Ana', 1, '+63 927 ··· 6670', '冻结到 01-20', 'n']]
-  const ul = `<div class="ulist"><div class="srch">${I.search()} 手机号、昵称、主页号</div><div class="f"><span class="chip">全部</span><span class="chip on">可疑 3</span><span class="chip">等确认 Lv8 2</span><span class="chip">冻结 1</span></div>
+  const list = [['K', '#4f6d7a', 'Ken', 4, '+63 905 ··· 8821', '可疑', 'r', true], ['B', '#5c7a3a', '波波', 3, '+63 917 ··· 1290', '可疑', 'r'], ['J', '#3f6f8f', 'Jay', 2, '+855 12 ··· 404', '可疑', 'r'], ['L', '#7a4a8c', 'Leo', 8, '+63 918 ··· 3311', '等确认 Lv9', 'o'], ['雨', '#a04a6a', '雨桐', 8, '+60 12 ··· 9001', '等确认 Lv9', 'o'], ['A', '#9a5b2e', 'Ana', 1, '+63 927 ··· 6670', '冻结到 01-20', 'n']]
+  const ul = `<div class="ulist"><div class="srch">${I.search()} 手机号、昵称、主页号</div><div class="f"><span class="chip">全部</span><span class="chip on">可疑 3</span><span class="chip">等确认 Lv9 2</span><span class="chip">冻结 1</span></div>
     ${list.map(([l, c, n, k, ph, f, pc, on]) => `<div class="u ${on ? 'on' : ''}">${av(l, c, 'sm')}<div class="grow"><div class="nm">${n} ${lv(k)}</div><small>${ph}</small></div><span class="pill ${pc}">${f}</span></div>`).join('')}</div>`
   const rec = [
     ['12-23 21:10', 'k-gc', '广场', '动态收到 54 个人点赞', '41 个是 7 天内注册的新号（不算），按 13 人算', '+2'],
@@ -403,10 +395,10 @@ function s8() {
     <div class="grid2"><div class="acard"><h3>五类分数 <small>最近 12 个月</small></h3>${dims([['消费', 1473, 0, '#d2691e'], ['评价', 42, 3000, '#c98a1b'], ['活动', 0, 2000, '#2f7d4f'], ['拼单', 30, 2000, '#3b6fb6'], ['广场', 35, 1500, '#7a4a8c']])}
         <div class="small" style="margin-top:8px;color:#6b5a4e">Lv5 条件：<span class="tick">✓</span> 3 张订单（17 张）</div></div>
       <div class="acard"><h3>等级变化</h3><div class="tl"><div class="e"><span class="d">12-22</span><span><b>停在 Lv4</b>：够 Lv5 了，但标了可疑，不升</span></div><div class="e"><span class="d">12-16</span><span>升到 ${lv(4)}（成长值 612）</span></div><div class="e"><span class="d">11-20</span><span>升到 ${lv(3)}</span></div><div class="e"><span class="d">11-05</span><span>升到 ${lv(2)}</span></div></div></div></div>
-    <div class="acard"><h3>成长记录 <small>每条能点到订单、评价、动态、拼单</small><span class="rt">导出 CSV</span></h3><table class="atable"><tr><th>时间</th><th>类别</th><th>事情</th><th>说明</th><th class="r">分</th></tr>
+    <div class="acard"><h3>成长记录 <small>每条能点到订单、评价、动态、拼单 · 只有后台有，顾客端没有</small><span class="rt">导出 CSV</span></h3><table class="atable"><tr><th>时间</th><th>类别</th><th>事情</th><th>说明</th><th class="r">分</th></tr>
       ${rec.map(([t, k, kn, w, s, p]) => `<tr><td class="num" style="white-space:nowrap">${t}</td><td><span class="kind ${k}">${kn}</span></td><td>${w}</td><td class="small" style="color:#8a7c70">${s}</td><td class="r"><b class="${p === '+0' ? 'dash' : 'green'}">${p}</b></td></tr>`).join('')}</table></div></div>`
   const adj = `<div class="acard" style="width:330px;flex:none;align-self:start;box-shadow:0 10px 30px rgba(60,30,10,.12)"><h3>确认刷分</h3>
-    <div class="small" style="color:#6b5a4e;margin-bottom:8px">勾选要扣掉的分（会写进他的成长记录，顾客看到的是“平台调整”）</div>
+    <div class="small" style="color:#6b5a4e;margin-bottom:8px">勾选要扣掉的分（会写进后台的成长记录；顾客只收到一条站内消息，不写扣了多少）</div>
     <div class="kvrow"><span class="sw on"></span><span class="k">河马炸鸡的消费分<small>12-16 起 9 单</small></span><b class="red">−1,046</b></div>
     <div class="kvrow"><span class="sw on"></span><span class="k">和同一批人的拼单<small>2 次</small></span><b class="red">−15</b></div>
     <div class="kvrow"><span class="k">之后</span><span class="seg"><span>不冻结</span><span class="on">冻结 30 天</span><span>一直冻结</span></span></div>
@@ -415,8 +407,8 @@ function s8() {
     <div class="small" style="font-weight:700;margin:10px 0 4px">给顾客看的一句话（选填）</div>
     <div class="inp l" style="width:100%;font-weight:400;color:#a8968a">不写就显示“违反等级规则，平台调整”</div>
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><span class="abtn">取消</span><span class="abtn pri">确认</span></div>
-    <div class="small" style="color:#9d8f82;margin-top:8px">扣完成长值 519 → 马上按分数定等级：Lv3（确认刷分不等每月复核，也不走“一次最多降一级”和 60 天保护）。冻结期间不升级、不发券，没用的等级券作废。</div></div>`
-  return board('08 · 平台后台“用户”：查一个人、可疑名单、手动处理', '左边切“可疑”“等确认 Lv8”“冻结中”。右边是一个人的等级、五类分数、等级变化和成长记录；处理都要写原因，进“操作记录”。', adminWrap('用户', '', `<div style="display:flex;gap:18px;align-items:flex-start">${ul}${detail}${adj}</div>`))
+    <div class="small" style="color:#9d8f82;margin-top:8px">扣完成长值 519 → 当场按分数定等级：Lv3（平台的操作不等每天计算；确认刷分也不等每月复核，也不走“一次最多降一级”和 60 天保护）。冻结期间不升级、不发券，没用的等级券作废。</div></div>`
+  return board('08 · 平台后台“用户”：查一个人、可疑名单、手动处理', '左边切“可疑”“等确认 Lv9”“冻结中”。右边是一个人的等级、五类分数、等级变化和成长记录；处理都要写原因，进“操作记录”。', adminWrap('用户', '', `<div style="display:flex;gap:18px;align-items:flex-start">${ul}${detail}${adj}</div>`))
 }
 
 const s = Number(new URLSearchParams(location.search).get('s') || 1)

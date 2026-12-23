@@ -185,6 +185,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
               <span class="muted small">♡ {{ p.likes }} · {{ t('fd.comment') }} {{ p.comment_count }}</span>
             </div>
             <div v-if="p.stats && p.status !== 'scheduled' && p.status !== 'removed'" class="nums" data-testid="post-stats" :data-views="p.stats.views" :data-orders="p.stats.orders">
+              <b v-if="data?.heat && p.plaza === 'in' && p.status === 'published'" class="heat" :title="t('ps.heat_tip')" data-testid="post-heat" :data-heat="p.heat ?? 0">🔥 {{ t('ps.heat', { n: p.heat ?? 0 }) }}</b>
               <span>{{ t('ps.stats', { views: p.stats.views, opens: p.stats.opens, enters: p.stats.enters }) }}</span>
               <b v-if="p.stats.orders" class="got">{{ t('ps.stats_orders', { n: p.stats.orders, amount: money(p.stats.amount, cur) }) }}</b>
             </div>
@@ -285,6 +286,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 .sub { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: #6f5a4b; }
 .nums .got { color: var(--brand); }
+.nums .heat { color: #c0561b; cursor: help; }
 .why { color: var(--bad); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .apl { flex-basis: 100%; display: flex; gap: 8px; align-items: flex-start; }
 .apl textarea { flex: 1; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
