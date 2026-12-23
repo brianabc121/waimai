@@ -82,6 +82,11 @@ func TestOpenStockWrites(t *testing.T) {
 	if small["status"] == "waiting" {
 		t.Fatalf("a small write-off waits: %v", small)
 	}
+	// a manager turns one down: nothing leaves the books
+	no := w(daily, 201, "", "POST", store+"/stock/wastes", waste(5500))
+	if no = w(o, 200, "", "POST", store+"/stock/wastes/"+no["id"].(string)+"/reject", map[string]any{"note": "量不对，重新报"}); no["status"] != "rejected" {
+		t.Fatalf("turned down: %v", no)
+	}
 	big := w(daily, 201, "", "POST", store+"/stock/wastes", waste(6000)) // ₱600.00, over the ₱500.00 line
 	if big["status"] != "waiting" {
 		t.Fatalf("a big write-off goes at once: %v", big)

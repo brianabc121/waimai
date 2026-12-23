@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -310,5 +311,210 @@ func TestEvalKeyManualOrderBalanceNeedsMoney(t *testing.T) {
 	moneyOK(t, "paid from the balance", openOrderID(t, out["data"].(map[string]any)["id"]))
 	if bad, err := a.CheckWallet(ctx); err != nil || len(bad) > 0 {
 		t.Fatalf("the wallet after: %v %v", bad, err)
+	}
+}
+
+// The routes of the stable API no other test got a yes from: one store, a
+// key's webhook address from made to removed, and what a customer added to
+// an order turned down and taken. Their answers' fields are in
+// open_shapes.txt with every other route's (open_shapes_test.go).
+func TestEvalOpenRoutesAnswer(t *testing.T) {
+	a.WebhookLocal = true
+	defer func() { a.WebhookLocal = false }()
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{
+		"perms": []string{app.PermOrderView, app.PermOrderHandle}, "pii": true})
+	oc := newOpenCall(t, token)
+	data := func(out map[string]any) map[string]any {
+		t.Helper()
+		d, _ := out["data"].(map[string]any)
+		if d == nil {
+			t.Fatalf("no data: %v", out)
+		}
+		return d
+	}
+	write := func(status int, method, path string, body any) map[string]any {
+		t.Helper()
+		_, out, _ := oc.write(status, "", method, path, body, "Idempotency-Key", uniq("k"))
+		return out
+	}
+
+	_, st := oc.want(200, "", "GET", "/stores/"+b)
+	if data(st)["id"] != b {
+		t.Fatalf("the store: %v", st)
+	}
+
+	// an address: made, read, changed, its secret changed, tried, a
+	// delivery sent again, off and on, removed
+	hook := newHookCatcher(t)
+	wh := data(write(201, "POST", "/webhooks", map[string]any{"url": hook.srv.URL + "/k", "types": []string{"order.created"}, "store_ids": []string{b}}))
+	wid := "/webhooks/" + fmt.Sprint(wh["id"])
+	_, one := oc.want(200, "", "GET", wid)
+	if data(one)["id"] != wh["id"] {
+		t.Fatalf("the address: %v", one)
+	}
+	changed := data(write(200, "PUT", wid, map[string]any{"url": hook.srv.URL + "/k2", "types": []string{"order.created", "order.cancelled"}, "store_ids": []string{b}}))
+	if len(changed["types"].([]any)) != 2 {
+		t.Fatalf("the address changed: %v", changed)
+	}
+	if rotated := data(write(200, "POST", wid+"/rotate-secret", nil)); rotated["secret"] == wh["secret"] || rotated["secret"] == nil {
+		t.Fatalf("a new secret: %v", rotated)
+	}
+	write(200, "POST", wid+"/test", nil)
+	// an order comes in: its event is delivered to the address
+	cust := verifiedCustomer(t)
+	id, tok := f.order(t, cust)
+	publishEvents(t)
+	httpSrv.Webhooks.Tick(context.Background())
+	_, dl := oc.want(200, "", "GET", wid+"/deliveries")
+	list, _ := dl["data"].([]any)
+	if len(list) == 0 {
+		t.Fatalf("the order's delivery: %v", dl)
+	}
+	write(200, "POST", wid+"/deliveries/"+fmt.Sprint(list[0].(map[string]any)["id"])+"/resend", nil)
+	if off := data(write(200, "POST", wid+"/disable", nil)); off["status"] == wh["status"] {
+		t.Fatalf("off: %v", off)
+	}
+	if on := data(write(200, "POST", wid+"/enable", map[string]any{})); on["status"] != wh["status"] {
+		t.Fatalf("on again: %v", on)
+	}
+	write(200, "DELETE", wid, nil)
+	oc.want(404, "NOT_FOUND", "GET", wid)
+
+	// what the customer adds after the store took the order waits for the
+	// store: turned down, then taken
+	no := orderNo(t, id)
+	write(200, "POST", "/orders/"+no+"/accept", map[string]any{})
+	more := app.AddonInput{Items: []app.QuoteLineInput{{ItemID: f.itemID, Qty: 1}}}
+	_, err := a.CustomerAddon(context.Background(), tok, uniq("k"), more)
+	noErr(t, err)
+	total := data(write(200, "POST", "/orders/"+no+"/add-ons/2/reject", map[string]any{"reason": "卖完了"}))["amounts"].(map[string]any)["total"]
+	_, err = a.CustomerAddon(context.Background(), tok, uniq("k"), more)
+	noErr(t, err)
+	after := data(write(200, "POST", "/orders/"+no+"/add-ons/3/accept", map[string]any{}))
+	if after["amounts"].(map[string]any)["total"].(float64) <= total.(float64) {
+		t.Fatalf("the add-on taken: %v, was %v", after["amounts"], total)
+	}
+	moneyOK(t, "a customer's add-on taken by a key", id)
+}
+
+// openapi.json says what every route answers with and what the writes that
+// take a whole form take: it said "OK" of the first and "as the back
+// office's form sends it" of the second (评估 96a6f25 第 3 批).
+func TestEvalOpenAPISaysFields(t *testing.T) {
+	f := newFixture(t)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView}})
+	_, doc := newOpenCall(t, token).want(200, "", "GET", "/openapi.json")
+	m := func(v any) map[string]any {
+		x, _ := v.(map[string]any)
+		return x
+	}
+	schemas := m(m(doc["components"])["schemas"])
+	ops := 0
+	for path, item := range m(doc["paths"]) {
+		for method, v := range m(item) {
+			ops++
+			op, at := m(v), strings.ToUpper(method)+" "+path
+			// the answer of a call that went through, with its fields
+			var yes map[string]any
+			for code, r := range m(op["responses"]) {
+				if strings.HasPrefix(code, "2") {
+					yes = m(m(m(m(r)["content"])["application/json"])["schema"])
+				}
+			}
+			if len(m(yes["properties"])) == 0 {
+				t.Errorf("%s: openapi.json does not say what it answers with", at)
+			}
+			// a write's body by its fields
+			if body := m(op["requestBody"]); body != nil {
+				if schema := m(m(m(body["content"])["application/json"])["schema"]); schema["properties"] == nil {
+					t.Errorf("%s: openapi.json does not say the fields of its body: %v", at, schema)
+				}
+			}
+		}
+	}
+	if ops < 98 {
+		t.Fatalf("openapi.json has %d operations", ops)
+	}
+	body := func(path, method string) map[string]any {
+		t.Helper()
+		schema := m(m(m(m(m(m(m(doc["paths"])[path])[method])["requestBody"])["content"])["application/json"])["schema"])
+		if schema == nil {
+			t.Fatalf("%s %s has no body", method, path)
+		}
+		return schema
+	}
+	// a field of a schema, through the things said once ($ref) on the way
+	prop := func(schema map[string]any, names ...string) map[string]any {
+		for _, n := range names {
+			for i := 0; i < 4; i++ {
+				if any, _ := schema["anyOf"].([]any); len(any) > 0 {
+					schema = m(any[0])
+				}
+				if ref, _ := schema["$ref"].(string); ref != "" {
+					schema = m(schemas[strings.TrimPrefix(ref, "#/components/schemas/")])
+				}
+			}
+			if n == "[]" {
+				schema = m(schema["items"])
+			} else {
+				schema = m(m(schema["properties"])[n])
+			}
+		}
+		return schema
+	}
+	// ids go in as strings, as they come out; a field the stable API
+	// refuses is not offered
+	manual := body("/stores/{store}/manual-orders", "post")
+	if prop(manual, "items", "[]", "item_id")["type"] != "string" || prop(manual, "items", "[]", "qty")["type"] != "integer" ||
+		prop(manual, "member", "phone")["type"] != "string" || prop(manual, "expected_total")["description"] == nil ||
+		fmt.Sprint(manual["required"]) != "[items]" {
+		t.Fatalf("the manual order's body: %v", manual)
+	}
+	if fmt.Sprint(body("/stores/{store}/manual-orders/quote", "post")) != fmt.Sprint(manual) {
+		t.Fatal("the quote takes another body than the order")
+	}
+	receipt := body("/stores/{store}/stock/receipts", "post")
+	if prop(receipt, "lines", "[]", "stock_item_id")["type"] != "string" || prop(receipt, "lines", "[]", "unit_qty")["type"] != "integer" ||
+		prop(receipt, "pay") != nil || prop(receipt, "staff_request_id") != nil {
+		t.Fatalf("the receipt's body: %v", receipt)
+	}
+	batch := body("/stores/{store}/coupon-batches", "post")
+	if prop(batch, "valid_days")["type"] != "integer" || prop(batch, "budget") != nil || prop(batch, "country_code") != nil {
+		t.Fatalf("the coupon batch's body: %v", batch)
+	}
+	for _, w := range [][2]string{{"/stores/{store}/items", "post"}, {"/stores/{store}/items/{item}", "put"},
+		{"/stores/{store}/promotions", "post"}, {"/stores/{store}/promotions/{promotion}", "put"},
+		{"/stores/{store}/coupon-batches/{batch}", "put"}, {"/stores/{store}/stock/wastes", "post"},
+		{"/stores/{store}/stock/transfers", "post"}, {"/stores/{store}/stock/transfers/{transfer}/receive", "post"}} {
+		if b := body(w[0], w[1]); len(m(b["properties"])) < 3 || b["description"] == nil {
+			t.Fatalf("%s %s: the body %v", w[1], w[0], b)
+		}
+	}
+	if body("/stores/{store}/items", "post")["required"] == nil || prop(body("/stores/{store}/items", "post"), "price")["type"] != "integer" {
+		t.Fatal("an item's body does not say its name is needed or its price a number")
+	}
+	// an order is said once and the reads point at it; a write that makes
+	// something says 201
+	order := m(schemas["order"])
+	if prop(order, "id")["type"] != "string" || prop(order, "amounts", "total")["type"] != "integer" || prop(order, "lines", "[]", "name")["type"] != "string" ||
+		m(m(order["properties"])["amounts"])["$ref"] != "#/components/schemas/amounts" {
+		t.Fatalf("the order: %v", order)
+	}
+	one := m(m(m(m(m(m(m(m(doc["paths"])["/orders/{order}"])["get"])["responses"])["200"])["content"])["application/json"])["schema"])
+	if prop(one, "data")["$ref"] != "#/components/schemas/order" {
+		t.Fatalf("GET /orders/{order} answers %v", one)
+	}
+	made := m(m(m(m(doc["paths"])["/stores/{store}/manual-orders"])["post"])["responses"])
+	if made["201"] == nil || made["200"] != nil {
+		t.Fatalf("a manual order answers %v", made)
+	}
+	// an event: object is the thing as it is when the message is sent
+	event := m(schemas["Event"])
+	if d := fmt.Sprint(prop(event, "data", "object")["description"]); !strings.Contains(d, "when the message is sent") {
+		t.Fatalf("an event's object: %s", d)
 	}
 }

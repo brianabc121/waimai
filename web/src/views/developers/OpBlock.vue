@@ -45,12 +45,39 @@ const limit = (c: string) => t('dv.r.limit.' + (c || 'none'))
       </template>
       <template v-if="body">
         <h4>{{ t('dv.r.body') }}</h4>
+        <p v-if="op.body?.description" class="muted">{{ op.body.description }}</p>
+        <div v-if="op.bodyFields.length" class="fields-box">
+          <table class="params fields" data-testid="dv-body-fields">
+            <tbody>
+              <tr v-for="f in op.bodyFields" :key="f.name">
+                <td><code>{{ f.name }}</code></td>
+                <td class="muted">{{ f.type }}<template v-if="f.required"> · {{ t('dv.r.required') }}</template></td>
+                <td>{{ f.note }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <pre class="code"><code>{{ body }}</code></pre>
       </template>
       <h4 class="row-h">{{ t('dv.r.example') }}
         <button type="button" class="copy" :data-testid="'dv-copy-' + id" @click="emit('copy', id, code)">{{ copied === id ? t('dv.r.copied') : t('dv.r.copy') }}</button>
       </h4>
       <pre class="code" data-testid="dv-sample"><code>{{ code }}</code></pre>
+      <template v-if="op.returns.length">
+        <h4>{{ t('dv.r.returns', { status: op.status }) }}</h4>
+        <p class="muted">{{ t('dv.r.returns_note') }}</p>
+        <div class="fields-box">
+          <table class="params fields" data-testid="dv-returns">
+            <tbody>
+              <tr v-for="f in op.returns" :key="f.name">
+                <td><code>{{ f.name }}</code></td>
+                <td class="muted">{{ f.type }}</td>
+                <td>{{ f.note }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
     </div>
   </div>
 </template>

@@ -105,7 +105,7 @@ const callbackTypes = computed(() => Object.keys(plat.value?.webhooks ?? {}))
 const sampleEvent = JSON.stringify({
   id: 'evt_1532', type: 'order.status_changed', created_at: '2026-12-15T09:30:00Z', store_id: '1001', brand_id: '12', api_version: 'v1',
   // an order's id is its 20 digit order number (the changelog of 2026-12-17; review 21f1e0c F13-9)
-  data: { object_type: 'order', object_id: '20261215123541482912', version: 4, object: { id: '20261215123541482912', status: 'preparing', '…': '…' }, previous: { status: 'pending_acceptance' } },
+  data: { object_type: 'order', object_id: '20261215123541482912', version: 4, object: { id: '20261215123541482912', status: 'preparing', '…': '…' }, previous: { status: 'pending_acceptance', acceptance_status: 'pending', '…': '…' } },
 }, null, 2)
 const verify = computed(() => verifySample(lang.value))
 const firstCall = computed(() => {
@@ -115,7 +115,7 @@ const firstCall = computed(() => {
 
 // ---- changelog, newest first ----
 const changes: [string, string][] = [
-  ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12'], ['2026-12-17', 'dv.c.11'], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12'], ['2026-12-17', 'dv.c.11'], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 
@@ -251,6 +251,7 @@ onMounted(async () => {
           <h2>{{ t('dv.nav.webhooks') }}</h2>
           <p>{{ t('dv.w.intro') }}</p>
           <p>{{ t('dv.w.order') }}</p>
+          <p data-testid="dv-w-object">{{ t('dv.w.object') }}</p>
           <p>{{ t('dv.w.poll') }}</p>
           <p>{{ t('dv.w.sign') }}</p>
           <h3>{{ t('dv.w.sample') }}</h3>
@@ -394,6 +395,8 @@ onMounted(async () => {
 .dv table.params { border-collapse: collapse; font-size: 14px; width: 100%; }
 .dv table.params td { border-bottom: 1px solid var(--dv-line); padding: 4px 8px 4px 0; vertical-align: top; }
 .dv table.params td:first-child { white-space: nowrap; }
+.dv table.fields td:nth-child(2) { white-space: nowrap; }
+.dv .fields-box { max-height: 360px; overflow: auto; border: 1px solid var(--dv-line); border-radius: 8px; padding: 0 10px; }
 .dv .row-h { display: flex; align-items: center; gap: 10px; }
 .dv .copy { font-size: 12px; border: 1px solid var(--dv-line); background: #fff; border-radius: 6px; padding: 0 8px; cursor: pointer; }
 .dv .steps li { margin-bottom: 6px; }

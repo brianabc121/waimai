@@ -191,6 +191,11 @@ func TestOpenWebhooks(t *testing.T) {
 		d["object"].(map[string]any)["acceptance_status"] != "accepted" {
 		t.Fatalf("status_changed %s", g.raw)
 	}
+	// and the status it had as the reads name one, which object (the
+	// order as it is when the message is sent) no longer says (评估 96a6f25 第 3 批)
+	if d["previous"].(map[string]any)["status"] != "pending_acceptance" || d["object"].(map[string]any)["status"] != "preparing" {
+		t.Fatalf("status_changed says no status before: %s", g.raw)
+	}
 
 	// the address fails: tried again in a minute, the answer kept
 	hook.status.Store(500)

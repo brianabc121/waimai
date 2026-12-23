@@ -9,6 +9,8 @@ export type Schema = Record<string, any>
 export type Spec = Record<string, any>
 
 export interface Param { name: string; in: string; required: boolean; description?: string }
+// a field of a body or of an answer, by where it is: lines[].name
+export interface Field { name: string; type: string; note: string; required: boolean }
 export interface Op {
   method: string
   path: string
@@ -19,8 +21,73 @@ export interface Op {
   money: boolean
   params: Param[]
   body: Schema | null
+  // the body's fields, and the answer's when the call went through, with
+  // the status it answers then (200, 201)
+  bodyFields: Field[]
+  status: string
+  returns: Field[]
   // signs in with nothing (the platform's token route)
   open: boolean
+}
+
+// refOf is what a schema is once what it points at is looked up
+// ({"$ref": "#/components/schemas/order"}), with whether it may be null too
+// (anyOf with null, or null among its types).
+function refOf(s: Schema | null | undefined, spec: Spec): { s: Schema; nullable: boolean } {
+  let nullable = false
+  for (let i = 0; s && i < 8; i++) {
+    if (Array.isArray(s.anyOf)) {
+      nullable = nullable || s.anyOf.some((x: Schema) => x?.type === 'null')
+      s = s.anyOf.find((x: Schema) => x?.type !== 'null')
+    } else if (typeof s.$ref === 'string') {
+      s = spec?.components?.schemas?.[s.$ref.split('/').pop() ?? '']
+    } else break
+  }
+  return { s: s ?? {}, nullable }
+}
+
+// typeOf says a field's type in a word or two: string, integer | null,
+// string[] for a list of words; a list of things is array, its fields follow.
+function typeOf(schema: Schema, spec: Spec): string {
+  const { s, nullable } = refOf(schema, spec)
+  const types: string[] = (Array.isArray(s.type) ? s.type : s.type ? [s.type] : []).slice()
+  if (nullable && !types.includes('null')) types.push('null')
+  const i = types.indexOf('array')
+  if (i >= 0 && s.items) {
+    const item = refOf(s.items, spec).s
+    if (typeof item.type === 'string' && item.type !== 'object' && item.type !== 'array') types[i] = item.type + '[]'
+  }
+  return types.join(' | ')
+}
+
+// fieldsOf lists a schema's fields a line each, by where they are (lines[]
+// each of a list, by_day{} each value of a table by a key that is data).
+export function fieldsOf(schema: Schema | null | undefined, spec: Spec = {}, at = '', depth = 0, out: Field[] = []): Field[] {
+  if (!schema || depth > 8) return out
+  const { s } = refOf(schema, spec)
+  for (const [k, v] of Object.entries<Schema>(s.properties ?? {})) {
+    const name = at ? at + '.' + k : k
+    out.push({ name, type: typeOf(v, spec), note: v?.description ?? refOf(v, spec).s.description ?? '', required: Array.isArray(s.required) && s.required.includes(k) })
+    fieldsOf(v, spec, name, depth + 1, out)
+  }
+  if (s.items) fieldsOf(s.items, spec, at + '[]', depth + 1, out)
+  if (s.additionalProperties && typeof s.additionalProperties === 'object') {
+    const v = s.additionalProperties as Schema
+    const inner = refOf(v, spec).s
+    if (!inner.properties && !inner.items) out.push({ name: at + '{}', type: typeOf(v, spec), note: v.description ?? '', required: false })
+    fieldsOf(v, spec, at + '{}', depth + 1, out)
+  }
+  return out
+}
+
+// answerOf is the status an operation answers with when the call went
+// through and that answer's schema, when the spec says.
+function answerOf(op: Record<string, any>): { status: string; schema: Schema | null } {
+  for (const [code, r] of Object.entries<any>(op.responses ?? {})) {
+    const schema = r?.content?.['application/json']?.schema
+    if (code.startsWith('2') && schema) return { status: code, schema }
+  }
+  return { status: '', schema: null }
 }
 
 // opsOf lists a spec's operations, by tag then path then method.
@@ -28,11 +95,13 @@ export function opsOf(spec: Spec): Op[] {
   const out: Op[] = []
   for (const [path, ops] of Object.entries<Record<string, any>>(spec?.paths ?? {})) {
     for (const [method, op] of Object.entries<any>(ops)) {
+      const body = op.requestBody?.content?.['application/json']?.schema ?? null
+      const answer = answerOf(op)
       out.push({
         method: method.toUpperCase(), path, summary: op.summary ?? '', tag: (op.tags ?? [])[0] ?? '',
         perms: op['x-hippo-permissions'] ?? [], limit: op['x-hippo-limit'] ?? '', money: !!op['x-hippo-money'],
         params: (op.parameters ?? []).map((p: any) => ({ name: p.name, in: p.in, required: !!p.required, description: p.description })),
-        body: op.requestBody?.content?.['application/json']?.schema ?? null,
+        body, bodyFields: fieldsOf(body, spec), status: answer.status, returns: fieldsOf(answer.schema, spec),
         open: Array.isArray(op.security) && op.security.length === 0,
       })
     }

@@ -110,6 +110,48 @@ await part('an endpoint opens with the call in five languages; copy', async () =
   step('an endpoint: permission, parameters, curl/Python/Go; copied; the language kept; #op-… opens it')
 })
 
+// 评估 96a6f25 第 3 批: an endpoint says what it answers with, a write that
+// takes a whole form what goes in it, and the webhooks what object is
+await part('an endpoint lists the fields it answers with and the fields of its body', async () => {
+  await desk.goto('about:blank')
+  await desk.goto(BASE + '/developers#op-get-orders-order')
+  const one = desk.locator('#ref .op[data-op="GET /orders/{order}"]')
+  const back = one.locator(tid('dv-returns'))
+  await back.waitFor()
+  const rows = await back.locator('tbody tr').evaluateAll(l => l.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim())))
+  const row = n => rows.find(r => r[0] === n)
+  for (const [name, type] of [['data.id', 'string'], ['data.status', 'string'], ['data.amounts.total', 'integer'], ['data.lines[].name', 'string']]) {
+    if (!row(name) || row(name)[1] !== type) throw new Error(`the answer's fields lack ${name} ${type}: ${JSON.stringify(row(name))} of ${rows.length}`)
+  }
+  if (rows.length < 60) throw new Error('an order answers with ' + rows.length + ' fields only')
+  if (!(await one.textContent()).includes('200')) throw new Error('the answer does not say its status')
+  // the list is in a box that scrolls: a long one does not push the page down
+  const box = await one.locator('.fields-box').evaluate(e => ({ h: e.clientHeight, all: e.scrollHeight }))
+  if (box.h > 460 || box.all <= box.h) throw new Error('the fields are not in a box that scrolls: ' + JSON.stringify(box))
+  await shot(desk, 'dv06-returns')
+
+  await desk.goto('about:blank')
+  await desk.goto(BASE + '/developers#op-post-stores-store-manual-orders')
+  const manual = desk.locator('#ref .op[data-op="POST /stores/{store}/manual-orders"]')
+  const takes = manual.locator(tid('dv-body-fields'))
+  await takes.waitFor()
+  const fields = await takes.locator('tbody tr').evaluateAll(l => l.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim())))
+  const field = n => fields.find(r => r[0] === n)
+  for (const [name, type] of [['items', 'array · 必填'], ['items[].item_id', 'string'], ['items[].qty', 'integer'], ['member.phone', 'string'], ['expected_total', 'integer']]) {
+    if (!field(name) || field(name)[1] !== type) throw new Error(`the body's fields lack ${name} ${type}: ${JSON.stringify(field(name))} of ${fields.length}`)
+  }
+  if (!field('credit')[2].includes('动钱')) throw new Error('paying from the balance does not say it moves money: ' + field('credit')[2])
+  // the code to copy sends a body the API takes, not an empty one
+  const call = await manual.locator(tid('dv-sample')).textContent()
+  if (!call.includes('"service_type"') || !call.includes('"item_id"')) throw new Error('the sample sends no order: ' + call)
+  if (!(await manual.textContent()).includes('201')) throw new Error('a manual order does not say it answers 201')
+  await shot(desk, 'dv07-body')
+
+  const what = await desk.textContent(tid('dv-w-object'))
+  if (!what.includes('发出那一刻') || !what.includes('previous')) throw new Error('the webhooks do not say what object is: ' + what)
+  step('GET /orders/{order}: the fields of the answer; a manual order: the fields of its body, a body to copy; what a webhook\'s object is')
+})
+
 await part('the delivery platforms: endpoints, callbacks, the token without a key', async () => {
   const ops = desk.locator(`${tid('dv-platform-ops')} .op`)
   expect(await ops.count(), count(plat), 'the platform endpoints')

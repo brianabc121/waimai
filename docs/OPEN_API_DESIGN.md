@@ -15,6 +15,7 @@
 > - 开放 API 评估（2026-12-23，main 96a6f25）第 1 批（PR #641）：密钥调招聘的“录用”接口（`POST …/hire/applications/{id}/hire`）不能带 `add_staff` 顺带建员工账号，回 403 `KEY_NOT_ALLOWED`（`why: "never"`）；只标记“已录用”照旧可以。见第 14.1 节“评估 96a6f25 第 1 批”
 > - 平台服务费第四批：收尾（2026-12-23，PR #642，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.4 节）：订单读出来多 `platform_service_fee`（这张订单的平台服务费：`source`、`rate_bp`、`cap`、`state`、`currency`、`base`、`fee`、`charged`、`returned`、`charged_at`；`state` 是 `estimate` 还没完成按现在的金额估的、`charged` 已记账、`none` 取消了或没收；费率是 0 的订单是 `null`）。字段不叫方案里写的 `platform_fee`，因为开放接口里 `platform` 已经指外卖平台（`platform-fees` 是外卖平台的其他费用）。总部的平台服务费页密钥能读（要 `hq.finance`），付款、传截图、撤回永远不行
 > - 开放 API 评估 96a6f25 第 2 批（PR #643）：后台同款接口的**写接口改成默认不放行**，只开放逐个看过、登记了的（`keyWrites`，461 条），没登记的回 403 `KEY_NOT_ALLOWED`（`why: "unlisted"`），以后后台新加的写接口不归类测试就挂；店主专属的设置、设备配对码、向平台举报和申诉、带教确认、个人表情收藏 34 条明确不开放；后台同款的员工列表对密钥不给登录名和手机号；稳定接口代客下单带 `credit`（用顾客的店铺余额付款）要密钥开“动钱”，和后台同款一样（余额验算见 [BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 KF-B4）。见第 14.1 节“评估 96a6f25 第 2 批”
+> - 开放 API 评估 96a6f25 第 3 批（PR #646）：接口文档（`openapi.json` 和开发者页）写明每个接口**返回哪些字段**（98 个接口，从自动测试里的真实回答记下来，清单 `internal/httpapi/open_shapes.txt`；回答少了字段、改了类型、多了没登记的字段测试就挂）和 12 个整份表单写接口（商品、活动、券批次的建改，代客下单和报价，收货、报损、调拨、调拨签收）的**请求字段**（从处理函数的类型读出来，带说明和能照抄的示例）；Webhook 写明 `object` 是**发出那一刻**的对象，订单状态事件的 `previous` 多一个 `status`（变化前对外的状态）。见第 14.1 节“评估 96a6f25 第 3 批”
 
 - v0.1（2026-12-15）：调研、现状、方案、12 张效果图、24 个问题（第 15 节）。**只有文档，不改代码**，等 brian 确认。
 - brian 2026-12-15 选“全部按推荐落实”（Q1–Q24 全 A），六批按顺序写。第一批拆三个 PR：上（底座和门店/商品/订单的读）、中（其余的读）、下（两边后台的页面）。落实时定下的细节记在第 14.1 节。
@@ -404,14 +405,15 @@ Content-Type: application/json
   "store_id": "1203", "brand_id": "88",
   "api_version": "v1",
   "data": {
-    "object": { "order_id": "102938", "public_no": "Hippo-1532", "status": "ready", "version": 7, "...": "..." },
-    "previous": { "status": "preparing" }
+    "object_type": "order", "object_id": "20261215123541482912", "version": 7,
+    "object": { "id": "20261215123541482912", "number": "Hippo-1532", "status": "ready", "...": "..." },
+    "previous": { "status": "preparing", "packing_status": "none", "...": "..." }
   }
 }
 ```
 
 - 签名 = `base64(HMAC-SHA256(签名密钥, "编号.时间戳.原文"))`；对方只认 5 分钟内的时间戳。换密钥时新旧两个签名用空格隔开一起发，最多 7 天。
-- 带**当时的完整对象**（和稳定接口读出来的一样），对方一般不用再来查；每个对象有 `version`（每改一次加 1），对方收到比手上旧的就丢掉（因为不保证顺序）。
+- 带**发出那一刻的完整对象**（和稳定接口读出来的一样），对方一般不用再来查；每个对象有 `version`，对方收到比手上旧的就丢掉（因为不保证顺序）。注意 `object` 不是事件发生那一刻的样子：同一张单接连几件事，几条消息里的 `object`、`version` 可能一模一样，重发的消息带重发时的样子；事件发生前是什么样看 `previous`（订单状态事件带 `status`，变化前对外的状态）。v0.1 这里写的是“当时的完整对象”，落实时（第三批下）做成发的时候现读，评估 96a6f25 第 3 批把这句和上面的示例改对。
 - **事件种类（第一版）**：
 
 | 事件 | 什么时候 |
@@ -446,7 +448,7 @@ Content-Type: application/json
 
 ### 6.9 文档和示例（Q16）
 
-- 稳定接口的说明写在代码旁边，自动生成 OpenAPI 3.1 文件（`/open/v1/openapi.json`），开发者页 `https://order.<域名>/developers` 用它渲染（中文、英文），每个接口有 curl、JavaScript、Python、Go、PHP 示例，附 Postman 集合。
+- 稳定接口的说明写在代码旁边，自动生成 OpenAPI 3.1 文件（`/open/v1/openapi.json`），开发者页 `https://order.<域名>/developers` 用它渲染（中文、英文），每个接口有 curl、JavaScript、Python、Go、PHP 示例，附 Postman 集合。每个接口返回的字段、整份表单那 12 个写接口的请求字段也在里面（评估 96a6f25 第 3 批，见 14.1）：返回字段从自动测试里的真实回答记下来（`internal/httpapi/open_shapes.txt`，`make open-shapes` 重写），请求字段从处理函数绑定的类型读出来。
 - 开发者页还有：快速开始（建密钥 → 第一次调用 → 收第一条 Webhook）、错误码表、限流说明、Webhook 验签示例、改动记录（Changelog）。
 - 官方 SDK 先不做（各语言通用的 OpenAPI 生成器能直接生成）。
 
@@ -1145,7 +1147,6 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 页面 | 每个页面顶上一个小标签“沙箱站：测试数据，每周日清空重建”（`/config` 回 `sandbox: true` 时才有，点击穿透，12 种语言）；开发者页在沙箱上说“在这里注册验证码直接显示……”，认证样例写 `hm_test_`；外卖平台一节写替门店操作的四个接口；改动记录加一行 |
 | 测试 | config `TestProductionProblems` 加沙箱几种；seed、admin 命令的单元测试；app `TestSandboxStarter`（正式站空、沙箱 3 分类 7 商品 4 个选项组 2 桌 1 配送区、只招人不加）、`TestSandboxStoreActions`（正式站 NOT_FOUND；接单、出餐、拒单、取消各自的状态和回调，取消记操作日志；不认识的动作、不认识的单号、超长原因）、`TestSandboxAdminTwoStep`；httpapi `TestSandboxOverHTTP`（两边的说明、`/config`、404、422、401）。重建脚本用假的 `docker` 试过每种拒绝和正常顺序；本机按 `env.sandbox.example` 起过一遍（https 地址、启动检查通过、注册的店带商品、顶上标签、平台登录没有演示码）。没有 e2e：CI 的 api 是正式站模式 |
 
-
 ---
 
 **审查 a8647ba 第 1 批（迁移 00284）**：2026-12-16 用 /code-review 审查开放接口（报告见项目文件 `code-review/open-api-a8647ba/`），brian 选“全部按建议分 3 批修”。第 1 批是金额和余额的 13 个，按两条铁规则验算（PRICING_CHECK.md KF2、KF5、KF6 改了，第 3 节第 68–77 格，样例 KF-S4–KF-S7；BALANCE_CHECK.md 样例 KF-B3）。
@@ -1249,6 +1250,20 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 
 测试：httpapi `open_eval_96a6f25_test.go` 的 `TestEvalKeyWritesClosedUnlessSorted`（登记了的写照常；同一条写从清单里拿掉后回 `unlisted`、没改动数据、旁边的读和店主自己的页面照常；店主专属、配对、举报、表情回 `never`，叫号屏没被配上，店主照常能配）和 `TestEvalKeyReadsNoStaffContacts`（开没开“顾客联系方式”都读不到登录名和手机号，名字照给；店主照常看到），把新规则关掉后两个都挂（写接口回 200、读到 5 个登录名和 1 个手机号）；`TestKeyRouteRules` 从清单里删一行就挂并指出是哪条。
 
+**评估 96a6f25 第 3 批（2026-12-23，PR #646）**：接口文档补全，Webhook 说明改对。不动钱、不动余额、不改任何接口原有的回答（只多一个 `previous.status`）。
+
+| 问题 | 怎么改的 |
+|---|---|
+| `openapi.json` 里 98 个接口的回答只有一句 “OK”，对接的人要自己调一遍才知道有哪些字段 | 回答的字段**从自动测试里的真实回答记下来**：httpapi 的测试服务器外面套一层记录（`open_shapes_test.go`），`/open/v1` 每个 2xx 的 JSON 回答按路由拆成“字段在哪、什么类型”，一整轮测试合起来写成清单 `internal/httpapi/open_shapes.txt`（`$` 是整个回答，`[]` 是列表里的每一项，`{}` 是按币种、编号、日期分的每一格）。`openapi.json` 把它做成每个接口 200 / 201 回答的 schema，开发者页每个接口多一张“调通时回”的字段表。清单是手写不出来也不该手写的：1,180 行，`make open-shapes` 从一整轮测试重写 |
+| 同一个对象（订单、商品、会员……）在几十个接口里各列一遍 | 几个接口都回、字段八成以上相同的对象只列一次（`@order`、`@item`、`@member`、`@store`、`@amounts`、`@table_session`、`@webhook` 等 16 种，内容是各个接口见过的字段合起来），接口那里写一个指向；`openapi.json` 里是 `components.schemas` 加 `$ref`。嵌在别的回答里的同一种对象（退款回答里的订单、订单里的金额）也指过去。名字跟读它的接口走（`GET /orders/{order}` → `order`），没有读接口的跟它所在的字段走（`amounts`） |
+| 没有“返回字段快照测试”：改代码不小心少回一个字段、改了类型，没人知道（原定第 5 批做，并到这里） | 整包测试跑完时（`TestMain`）拿这一轮记到的和清单比：**少了字段、换了类型、换了状态码**挂（v1 只加不减）；**多了字段**也挂，直到清单里登记（挂的时候把要加的那一行印出来，手加或 `make open-shapes`）；**哪个接口没有任何测试调通过**也挂（这次为此补了 14 个接口的测试，`TestEvalOpenRoutesAnswer` 等）。清单里有、这一轮没见到的类型不算错（可空的字段这次没空）；测试里只见过 `null` 的 24 个字段，真实类型是照代码手写进清单的；反过来测试里从没空过、照代码却可以为空的 7 个字段（密钥的到期日、订单的品牌、桌台上的订单、会员地址的经纬度、一次投递的最后一次和完成时间）手标了 `null`；重写清单时这些都保留。只跑一部分测试（`-run`）时不比。事件的 `object`、`previous` 因事件而异，清单里只写“一个对象” |
+| 12 个最常用的写接口（商品、活动、券批次的建和改；代客下单和报价；收货、报损、调拨、调拨签收）请求正文只有一句“照后台表单发”，开发者页的示例是 `{}` | 请求字段**从处理函数绑定的类型用反射读出来**（`open_body.go` 的 `openBodyOf`：json 名、类型、嵌套；编号字段写成字符串，和接口实际收的一样；稳定接口不收的字段不列：收货的 `pay`、`staff_request_id`，券批次里平台专用的 7 个），所以文档不会落在代码后面；每个字段一句说明（钱是分、库存数量是单位的千分之一、哪些留空表示不变），哪些必填，外加一份**测试里真发过、能调通的示例**，开发者页的代码示例用它，不再是空的 `{}`。代客下单的 `adjust`、`credit` 写明要“动钱” |
+| Webhook 的 `object` 是发送时的最新状态，方案 6.8 却写“当时的对象”；`previous` 里没有 `status`，开发者页的示例却写 `previous.status` | 不改行为（发的时候现读是第三批下定的，重试和补发都靠它），把说法改对：方案 6.8、`openapi.json` 的 Event、开发者页 Webhook 一节都写明 `object` 是**消息发出那一刻**的对象，同一张单接连几件事时几条消息的 `object`、`version` 可能一样，事件前的样子看 `previous`。订单的 `order.status_changed`、`order.cancelled` 的 `previous` 多一个 `status`：变化前对外的状态，和订单的 `status` 同一套取值（`eventShaper` 发的时候由 `previous` 里的接单、履约状态算出来，和 `DisplayStatus` 同一个函数；不动数据库触发器，老事件补发时也带）。开发者页的示例跟着改成真实的样子 |
+| 更新记录漏了 2026-12-23 订单多出来的 `cash_tender`、`change_to`、`change` | 开发者页更新记录补一条（连同这一批的变化） |
+
+- 清单和 CI 的关系：CI 整轮 `go test ./...` 先跑 app 包再跑 httpapi 包，清单就是这个顺序下记的；单独跑 httpapi 整包（`make open-shapes`）记到的一样，只是有几个和开放接口无关的测试要靠 app 包先建的数据，会挂，不影响清单。
+- 开发者页：字段表放在限高、能滚动的框里（订单有一百多个字段）；接口没展开时不渲染。e2e `open_developers.cjs` 多一段：`GET /orders/{order}` 的回答字段、代客下单的请求字段和示例、Webhook 那句说明。
+- 没做的：字段的中文说明（第 6 批和错误信息的中文一起做）；回答字段目前只有名字和类型，没有逐个字段的说明。
 
 ## 15. 要 brian 定的问题
 
@@ -1354,7 +1369,6 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 - **Q24 第三方软件授权（一个软件服务很多家商家）现在做吗？**
   - A 先不做，这六批把位置留好（**推荐**）
   - B 第一版就做
-
 
 ---
 
