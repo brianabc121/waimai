@@ -103,6 +103,67 @@ func (a *App) checkGroupRun(ctx context.Context, orderID int64) ([]string, error
 			fail("SJ39: its customer has %d live orders on the run", mine)
 		}
 	}
+	more, err := a.checkRunPay(ctx, orderID, r, status)
+	return append(bad, more...), err
+}
+
+// checkRunPay checks the payment of an order of a run against SJ44–SJ47 of
+// docs/PRICING_CHECK.md §2: only a run paid first has transfers said of it;
+// nothing of it is paid at the door; one accepted with nothing added to it
+// was paid before (a transfer the store saw, or balances paid it all); a
+// transfer the store saw is what the order took in that way, of its way.
+func (a *App) checkRunPay(ctx context.Context, orderID int64, r *runRow, status string) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	var claims, confirmed int
+	var amount, channel int64
+	if err := a.DB.QueryRow(ctx, `SELECT count(*)::int, count(*) FILTER (WHERE status = 'confirmed')::int,
+			coalesce(max(amount) FILTER (WHERE status = 'confirmed'), 0), coalesce(max(channel_id) FILTER (WHERE status = 'confirmed'), 0)
+		FROM order_pay_claims WHERE order_id=$1`, orderID).Scan(&claims, &confirmed, &amount, &channel); err != nil {
+		return nil, err
+	}
+	if r.pay != "first" {
+		if claims > 0 {
+			fail("SJ45: a run paid at the door has %d transfers said of its order", claims)
+		}
+		return bad, nil
+	}
+	var total, credit int64
+	var received *int64
+	var method string
+	var payChannel *int64
+	var tender *int64
+	var changeTo *string
+	var added int
+	if err := a.DB.QueryRow(ctx, `SELECT o.total, o.credit_paid, o.amount_received, o.payment_method, o.pay_channel_id, o.cash_tender,
+			o.change_to, (SELECT count(*)::int FROM order_batches b WHERE b.order_id = o.id AND b.seq > 1)
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&total, &credit, &received, &method, &payChannel, &tender, &changeTo, &added); err != nil {
+		return nil, err
+	}
+	if tender != nil || (changeTo != nil && *changeTo != "") {
+		fail("SJ44: an order of a run paid first says how it pays at the door")
+	}
+	if confirmed > 1 {
+		fail("SJ45: %d transfers of the order were seen", confirmed)
+	}
+	if confirmed == 1 {
+		if method != "prepaid" || received == nil || *received != amount || payChannel == nil || *payChannel != channel {
+			fail("SJ45: the transfer seen was %d by way %d, the order took in %v by way %v (%s)", amount, channel, received, payChannel, method)
+		}
+	}
+	if status == "accepted" && added == 0 && method != "prepaid" && credit < total {
+		// what balances paid as it was placed, before anything was given
+		// back of it (a refund after it was delivered)
+		var spent int64
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce(-sum(p.amount) FILTER (WHERE p.amount < 0), 0)::bigint
+			FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
+			WHERE j.order_id=$1 AND j.kind IN ('spend', 'stored_spend')`, orderID).Scan(&spent); err != nil {
+			return nil, err
+		}
+		if spent < total {
+			fail("SJ47: accepted unpaid: it came to %d, balances paid %d and no transfer was seen", total, spent)
+		}
+	}
 	return bad, nil
 }
 

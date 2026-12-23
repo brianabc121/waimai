@@ -25,6 +25,7 @@ func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
 		WHERE (r.status = 'open' AND r.closes_at <= now())
 		   OR (r.status IN ('closed', 'failed', 'cancelled') AND r.ended_at > now() - interval '1 day' AND EXISTS (
 		        SELECT 1 FROM orders o WHERE o.group_run_id = r.id AND o.acceptance_status = 'pending' AND o.accept_deadline > now()
+		          AND NOT `+runPayWaitsSQL+`
 		          AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.order_id = o.id AND l.action = 'group_run.stuck')))
 		ORDER BY r.closes_at LIMIT $1`, runsPerTick)
 	if err != nil {
@@ -65,8 +66,16 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 		if r.closesAt.After(time.Now()) {
 			return nil
 		}
-		n, goods, err := runCounts(ctx, tx, id)
-		if err != nil {
+		// of a run paid first, the orders that count are those paid or
+		// whose transfer the store is to look at: the rest go (SJ47)
+		count := runLive
+		if r.pay == "first" {
+			count += ` AND (` + runPaidSQL + ` OR ` + runPayWaitsSQL + `)`
+		}
+		var n int
+		var goods int64
+		if err := tx.QueryRow(ctx, `SELECT count(*)::int, coalesce(sum(o.subtotal), 0)::bigint FROM orders o
+			WHERE o.group_run_id=$1 AND `+count, id).Scan(&n, &goods); err != nil {
 			return err
 		}
 		met := (r.needOrders == nil || n >= *r.needOrders) && (r.needAmount == nil || goods >= *r.needAmount)
@@ -83,9 +92,13 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 			id, r.status, r.endReason); err != nil {
 			return err
 		}
-		// an order the clock cannot answer is the order desk's from now
+		// an order the clock cannot answer is the order desk's from now. One
+		// locked (lines being added, a transfer being looked at) keeps its
+		// time, after the deadline: this waits for no order behind the
+		// run's lock, as those take the lock after the order's
 		if _, err := tx.Exec(ctx, `UPDATE orders SET accept_deadline = now() + make_interval(mins => b.accept_timeout_minutes)
-			FROM branches b WHERE b.id = orders.branch_id AND orders.group_run_id=$1 AND orders.acceptance_status='pending'`, id); err != nil {
+			FROM branches b WHERE b.id = orders.branch_id AND orders.id IN (SELECT x.id FROM orders x
+				WHERE x.group_run_id=$1 AND x.acceptance_status='pending' FOR UPDATE SKIP LOCKED)`, id); err != nil {
 			return err
 		}
 		return notifyRun(ctx, tx, r)
@@ -114,6 +127,20 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 				return err
 			}
 			switch {
+			case r.status == "closed" && o.Acceptance == "pending" && r.pay == "first":
+				// paid: with the others; a transfer to look at: the
+				// store's (DecideRunPay); nothing: cancelled (SJ47)
+				paid, waits, err := runPaidAtLock(ctx, tx, oid)
+				if err != nil {
+					return err
+				}
+				switch {
+				case paid:
+					return a.acceptTx(ctx, tx, o, sys)
+				case waits:
+					return nil
+				}
+				return a.closeOrder(ctx, tx, o, "cancelled", runUnpaidWhy, sys)
 			case r.status == "closed" && o.Acceptance == "pending":
 				return a.acceptTx(ctx, tx, o, sys)
 			case o.Acceptance == "pending":

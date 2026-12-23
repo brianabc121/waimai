@@ -187,7 +187,7 @@ extend({
   'ad.sf.kind.checklist_ref': ['清单示范照片', 'Checklist reference photos'], 'ad.sf.kind.checklist_photo': ['清单打卡照片', 'Checklist photos'],
   'ad.sf.kind.staff_proof': ['员工申请附图', 'Staff request photos'], 'ad.sf.kind.staff_receipt': ['报销票据', 'Expense receipts'],
   'ad.sf.kind.staff_action': ['奖惩附图', 'Warning and reward photos'], 'ad.sf.kind.stock_photo': ['库存照片和供应商票据', 'Stock photos and supplier notes'],
-  'ad.sf.kind.fee_proof': ['平台服务费付款凭证', 'Platform fee payment proofs'], 'ad.sf.kind.fee_qr': ['平台服务费收款码', 'Platform fee pay codes'],
+  'ad.sf.kind.fee_proof': ['平台服务费付款凭证', 'Platform fee payment proofs'], 'ad.sf.kind.fee_qr': ['平台服务费收款码', 'Platform fee pay codes'], 'ad.sf.kind.pay_code': ['店铺收款码', 'Stores\' pay codes'], 'ad.sf.kind.pay_proof': ['顾客付款截图', 'Customers\' transfer screenshots'],
   'ad.sf.cleaned': ['最近 7 天自动清理', 'Cleaned up in the last 7 days'], 'ad.sf.c_expired': ['作废的上传（没传完或没确认）', 'Uploads that expired'],
   'ad.sf.c_trashed': ['没人用了，移进回收站', 'Moved to the trash, no longer used'], 'ad.sf.c_deleted': ['回收站到期，彻底删除', 'Deleted for good from the trash'],
   'ad.sf.rules': ['规则：上传后没确认的 1 天后删除；确认了但一直没被用上的 7 天后进回收站；换下来的 1 天后进回收站；回收站保留 {pub} 天，聊天图片和照片这类私有文件保留 {priv} 天。', 'Rules: uploads never confirmed are deleted after a day; confirmed but never used go to the trash after 7 days; replaced files after a day; the trash is kept {pub} days, private files (chat pictures, photos) {priv} days.'],

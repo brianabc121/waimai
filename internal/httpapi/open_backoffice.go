@@ -157,6 +157,11 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/fees/payments":              true,
 	"POST /api/v1/merchant/branches/:bid/fees/payments/:id/withdraw": true,
 	"POST /api/v1/merchant/branches/:bid/fees/proofs":                true,
+	// where customers transfer to for a 商家拼单 paid first: a key changing
+	// it would send their money elsewhere (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ43)
+	"POST /api/v1/merchant/branches/:bid/pay-codes/files":  true,
+	"PUT /api/v1/merchant/branches/:bid/pay-codes/:cid":    true,
+	"DELETE /api/v1/merchant/branches/:bid/pay-codes/:cid": true,
 	// the owner's own, which the back office gives to no one else: what a
 	// key was refused as not the owner (OWNER_ONLY) it is told plainly
 	// (评估 96a6f25 第 2 批). Opening and restoring the store, its ways of
@@ -231,10 +236,12 @@ var keyMoneyRoutes = map[string]bool{
 	"POST /api/v1/merchant/orders/:id/adjust-preview":              true,
 	"PUT /api/v1/merchant/orders/:id/adjust":                       true,
 	"PUT /api/v1/merchant/orders/:id/payment":                      true,
-	"POST /api/v1/merchant/orders/:id/aftersale":                   true,
-	"POST /api/v1/merchant/orders/:id/close-failed":                true,
-	"POST /api/v1/merchant/orders/:id/credit":                      true,
-	"POST /api/v1/merchant/orders/:id/credit-code":                 true,
+	// a customer's transfer for a 商家拼单 said to have come: the order paid (SJ45)
+	"POST /api/v1/merchant/branches/:bid/group-runs/:id/orders/:oid/pay": true,
+	"POST /api/v1/merchant/orders/:id/aftersale":                         true,
+	"POST /api/v1/merchant/orders/:id/close-failed":                      true,
+	"POST /api/v1/merchant/orders/:id/credit":                            true,
+	"POST /api/v1/merchant/orders/:id/credit-code":                       true,
 	// a customer's store balance at the desk and the table: looked up, a
 	// code texted to spend it (docs/BALANCE_FIRST_DESIGN.md Q2, Q3)
 	"POST /api/v1/merchant/branches/:bid/customer-balance":                 true,

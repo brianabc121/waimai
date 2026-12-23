@@ -55,6 +55,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78 逐分相等（8 张凭证、每一步欠多少、哪一步提醒、停用、恢复）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
+| 商家拼单必须先付款（余额够自动扣、截单没付取消、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRunPayFirst`）、`group_runs_pay_test.go`（`TestGroupRunPayFirst`） | 第 4 节 B-S81 逐分相等：余额够付整张单的下单自动记 `spend`（E 300.00 → 110.00），不够的一分不扣（F 50.00 不动），取消后 `return`（E 回到 300.00）；转账付的不进账本，取消后照 P6 提示退给顾客；不加新凭证种类；每步 `checked`、`walletClean` |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -147,8 +148,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 |---|---|---|
 | `refund` | 退款退到退款余额 | 退款余额 +x；退款里原本用退款余额付的那份 s：`store_sales` −s；现金那份 x−s：`store_refund` −(x−s) |
 | `revoke` | 撤回存进余额的现金那份（顾客还没用掉） | 退款余额 −y，`store_refund` +y |
-| `spend` | 用退款余额付款 | 退款余额 −x，`store_sales` +x |
-| `return` | 订单变小，退款余额那份退回（外卖单下单后换到便宜的配送区也是，B-S54；开放接口的密钥换的一样，B-S57）；预付单多扣的余额在取餐或送达时退回（`returnOverpaid`，B-S11 的 F）；集运单店员点“没收到”转账，用的余额全部退回（`unpayParcel`，B-S23）；服务订单取消、顾客自己取消、爽约、店里拒绝预约、课程取消和缺课（都走 `cancelService`），用的余额全部退回（审查 5b80f72 B13-1，样例 B-S47）；送失败关闭的外卖单退回余额付的 − 扣下里余额那份（`CloseFailed`，扣 0 全退，B-S13、B-S63）；商家拼单不成团、整个拼单取消，每张单照拒单处理，余额付的全部退回（`closeOrder`，B-S80） | 退款余额 +x，`store_sales` −x |
+| `spend` | 用退款余额付款（必须先付款的商家拼单，余额够付整张单时下单自动付，B-S81） | 退款余额 −x，`store_sales` +x |
+| `return` | 订单变小，退款余额那份退回（外卖单下单后换到便宜的配送区也是，B-S54；开放接口的密钥换的一样，B-S57）；预付单多扣的余额在取餐或送达时退回（`returnOverpaid`，B-S11 的 F）；集运单店员点“没收到”转账，用的余额全部退回（`unpayParcel`，B-S23）；服务订单取消、顾客自己取消、爽约、店里拒绝预约、课程取消和缺课（都走 `cancelService`），用的余额全部退回（审查 5b80f72 B13-1，样例 B-S47）；送失败关闭的外卖单退回余额付的 − 扣下里余额那份（`CloseFailed`，扣 0 全退，B-S13、B-S63）；商家拼单不成团、整个拼单取消，每张单照拒单处理，余额付的全部退回（`closeOrder`，B-S80）；必须先付款的拼单截单时没付的单取消、店员没收到转账的单取消、取消整个拼单，余额付的也这样退回（B-S81） | 退款余额 +x，`store_sales` −x |
 | `topup` | 储值充值到账 | 本金 +P、赠送 +B；`store_topup` −P、`store_bonus` −B |
 | `topup_revoke` | 撤销充值（没用过）。“用过”只看消费和退储值：同一位顾客另一笔充值被撤销不算用过（审查 5b80f72 B04-6）；充值记在哪个账本就只能在哪个账本撤销，充值之后钱包合并或分开过的拒 `TOPUP_MOVED`（合并前在门店账本里花掉的，全连锁钱包里看不到，B04-7）；按钮带 `Idempotency-Key`，同一个键再点一次不重复、也不报错（B04-8，样例 B-S50） | 上面反过来 |
 | `stored_spend` | 用储值付款 | 本金 −p、赠送 −b；`store_stored_sales` +(p+b) |
@@ -1590,6 +1591,22 @@ ZL-S4 找纸币那张（430.00 给 500.00，找 50.00、存 20.00）：
 - C 的这张单一共 2 张凭证，余额净变化 −190.00 + 190.00 = **0**；A、B 没用余额，不记凭证。拒单以后这张单用余额付的 = 0（W4）
 - 拼单本身不记任何凭证：每张单是普通订单，余额照现有的 `spend`、`return` 记，不加新凭证种类
 - 每一步订单 `checked`，下单后和拒单后各跑一次全账本检查（`walletClean`）
+
+### B-S81 必须先付款的商家拼单：余额够的自动扣，取消后退回（`TestBalanceSampleGroupRunPayFirst`，凭证 `spend`、`return`，规则 W1、W4；PRICING_CHECK.md 的 SJ44–SJ47、样例 SJ-S5；docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ42–SJ47）
+
+同一家店（不含税，没有包装费和服务费）。顾客 E 先有退款余额 **300.00**（自取单 360.00 退了 300.00 进余额），F 有 **50.00**（自取单 90.00 退了 50.00 进余额）。商家发起拼单“送到 Ayala Tower One”，每人配送费 10.00，**必须先付款**，店铺传了 GCash 收款码。
+
+| 步骤 | 凭证 | E 的退款余额 | F 的退款余额 | `store_sales` | 记完后 |
+|---|---|---|---|---|---|
+| E 牛肉面 180.00 + 10.00 = 190.00；余额 300.00 够付整张单，没勾也自动付 | `spend` | −190.00 | | +190.00 | E 300.00 − 190.00 = **110.00** |
+| F 奶茶 90.00 + 10.00 = 100.00；余额 50.00 不够，不扣；F 没勾、也没转账 | 无 | | 0 | | F 还是 **50.00** |
+| D 卤肉饭 ×2 满 300 减 30，280.00，转 GCash、店员点已收款 | 无（转账不进账本，订单记预付 280.00） | | | | |
+| 截单：D、E 接单；F 没付，取消，没用过余额 | 无 | | 0 | | F **50.00** |
+| 商家取消整个拼单（“厨房停电”），E 的单退回余额付的 190.00 | `return` | +190.00 | | −190.00 | E 110.00 + 190.00 = **300.00** |
+
+- E 的单一共 2 张凭证，余额净变化 −190.00 + 190.00 = **0**；D、F、G（截图店员没收到、取消）的单没有凭证。
+- D 的 280.00 是转账，不在余额账本里：取消后订单显示“要退给顾客 280.00”，店员退了照 P6 记（不是余额，不记凭证）。
+- 拼单不加新凭证种类；每一步订单 `checked`，自动扣以后、截单以后、取消以后都跑全账本检查（`walletClean`）。
 
 ## 5. 运行时的保护（不靠测试也成立的）
 
