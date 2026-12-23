@@ -719,3 +719,16 @@ func (a *App) MediaWorker() media.Worker { return a.media }
 
 // OrderToken is the customer's link to an order, minted anew from its nonce.
 func (a *App) OrderToken(nonce []byte) string { return a.orderToken(nonce) }
+
+// FeeStatementNotesAt sends one merchant the note of last month's fee
+// statement as it would be sent at a moment (docs/PLATFORM_FEE_DESIGN.md §4.5).
+func (a *App) FeeStatementNotesAt(ctx context.Context, now time.Time, merchantID int64) (int, error) {
+	return a.feeStatementNotesAt(ctx, now, merchantID)
+}
+
+// FeeTexts are the notes of a month's fee statement and of a higher rate to come.
+func FeeStatementText(s *FeeStatement) string { return feeStatementText(s) }
+
+func FeeRateText(source string, kinds []string, bp *int, cap int64, capCur string, starts time.Time, tz string) string {
+	return feeRateText(source, kinds, bp, cap, capCur, starts, tz)
+}

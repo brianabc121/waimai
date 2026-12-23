@@ -1,19 +1,27 @@
 <script setup lang="ts">
 // The platform's 平台服务费 page (docs/PLATFORM_FEE_DESIGN.md §4.4, §4.12):
-// what every merchant owes, the rates, and every line of the fee books.
-// This batch keeps the books only: paying, limits and locking come next.
-// Every amount is the server's (FW10).
+// what every merchant owes, the payments merchants sent in and the
+// accounts they pay into, the rates, and every line of the fee books, with
+// the platform's own changes to a merchant's (a receipt, taking off,
+// correcting, paying back). Limits and locking come next. Every amount is
+// the server's (FW10).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { extend, money, t, toMinor } from '../../i18n'
 import { stableKey } from '../../retry'
-import { type FeeLine, type FeeLineList, type FeeSummary, feeSourceName, rateText } from '../../fees'
+import { FEE_LINE_KINDS, type FeeBook, type FeeLine, type FeeLineList, type FeeSummary, feeSourceName, ofOrder, rateText } from '../../fees'
+import FeeStatements from '../FeeStatements.vue'
 import { clock, dayOf, fromInput } from '../staff/time'
+import AdminFeeAccounts from './AdminFeeAccounts.vue'
+import AdminFeeHand, { type FeeHandKind } from './AdminFeeHand.vue'
+import AdminFeePayments from './AdminFeePayments.vue'
+import './feePayStrings'
+import { monitor } from './monitor'
 
 extend({
-  'ad.fee.hint': ['商城单和店铺链接单完成后按费率记平台服务费，商家先欠着。这一页看每个商户欠多少、设费率、查每一笔。收款、欠费上限和停用在后面的批次。',
-    'Completed mall and store-link orders owe the platform a fee at the rate set here; the merchant owes it until it pays. This page shows what each merchant owes, the rates and every line. Taking payments, limits and locking come in later batches.'],
+  'ad.fee.hint': ['商城单和店铺链接单完成后按费率记平台服务费，商家先欠着，线下转账后在系统里提交、平台确认到账。这一页看每个商户欠多少、确认付款、设收款账户和费率、查每一笔。欠费上限和停用在后面的批次。',
+    'Completed mall and store-link orders owe the platform a fee at the rate set here; the merchant owes it until it transfers the money and the platform confirms it arrived. This page shows what each merchant owes, the payments to confirm, the accounts to pay into, the rates and every line. Limits and locking come in a later batch.'],
   'ad.fee.t.merchants': ['商户欠费', 'Merchants'], 'ad.fee.t.rates': ['费率', 'Rates'], 'ad.fee.t.lines': ['流水', 'Lines'],
   'ad.fee.sum.month': ['本月平台服务费', 'Fees this month'], 'ad.fee.sum.owed': ['欠费合计', 'Owed in all'], 'ad.fee.sum.prepaid': ['预存合计', 'Paid ahead in all'],
   'ad.fee.sum.merchants': ['{n} 个商户', '{n} merchants'],
@@ -59,8 +67,9 @@ interface FeeRate {
 }
 
 const route = useRoute(), router = useRouter()
-type Tab = 'merchants' | 'rates' | 'lines'
-const tab = computed<Tab>(() => route.query.tab === 'rates' || route.query.tab === 'lines' ? route.query.tab : 'merchants')
+const TABS = ['merchants', 'payments', 'accounts', 'rates', 'lines'] as const
+type Tab = typeof TABS[number]
+const tab = computed<Tab>(() => TABS.find(k => k === route.query.tab) ?? 'merchants')
 const setTab = (k: Tab, more: Record<string, string> = {}) => router.replace({ query: k === 'merchants' ? {} : { tab: k, ...more } })
 const error = ref(''), notice = ref('')
 // the platform's own clock for days and for "begins": Manila, where it works
@@ -77,6 +86,14 @@ async function loadMerchants() {
 }
 const book = ref<FeeSummary | null>(null)
 function openLines(r: AdminFeeRow) { setTab('lines', { merchant: String(r.merchant_id), currency: r.currency }) }
+// the platform's own change to the merchant whose book is open, and its months
+const hand = ref<{ what: FeeHandKind; book: FeeBook } | null>(null)
+const months = ref('')
+const lineKind = (k: string) => t('ad.fee.l.' + (k === 'fee_charge' ? 'charge' : k === 'fee_return' ? 'return' : k))
+async function handDone() {
+  hand.value = null; notice.value = t('ad.fee.h.done')
+  try { await loadLines() } catch (e) { error.value = (e as Error).message }
+}
 
 // ---- rates ----
 const rates = ref<FeeRate[]>([]), past = ref<FeeRate[]>([]), raiseDays = ref(7)
@@ -148,7 +165,7 @@ async function load() {
   try {
     if (tab.value === 'merchants') await loadMerchants()
     else if (tab.value === 'rates') await loadRates()
-    else {
+    else if (tab.value === 'lines') {
       if (typeof route.query.merchant === 'string') lf.merchant = route.query.merchant
       if (typeof route.query.currency === 'string') lf.currency = route.query.currency
       await loadLines()
@@ -163,8 +180,8 @@ watch(tab, load)
   <div class="adm-page" data-testid="admin-fees">
     <p class="muted small" style="margin:0">{{ t('ad.fee.hint') }}</p>
     <div class="subtabs" role="tablist">
-      <button v-for="k in (['merchants', 'rates', 'lines'] as Tab[])" :key="k" type="button" role="tab" :class="{ on: tab === k }" :data-testid="'afee-tab-' + k"
-        @click="setTab(k)">{{ t('ad.fee.t.' + k) }}</button>
+      <button v-for="k in TABS" :key="k" type="button" role="tab" :class="{ on: tab === k }" :data-testid="'afee-tab-' + k"
+        @click="setTab(k)">{{ t('ad.fee.t.' + k) }}<span v-if="k === 'payments' && monitor.feePayWaiting" class="badge" data-testid="afee-waiting">{{ monitor.feePayWaiting }}</span></button>
     </div>
     <div v-if="error" class="banner bad" data-testid="afee-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" @click="notice = ''">{{ notice }}</div>
@@ -205,6 +222,9 @@ watch(tab, load)
         </table>
       </div>
     </template>
+
+    <AdminFeePayments v-if="tab === 'payments'" />
+    <AdminFeeAccounts v-if="tab === 'accounts'" />
 
     <template v-if="tab === 'rates'">
       <p class="muted small" style="margin:0">{{ t('ad.fee.r.hint', { n: raiseDays }) }}</p>
@@ -254,8 +274,8 @@ watch(tab, load)
       <form class="row wrap" style="gap:8px;align-items:flex-end" @submit.prevent="load">
         <label>{{ t('ad.fee.l.merchant') }}<input v-model="lf.merchant" inputmode="numeric" style="width:150px" data-testid="afee-l-merchant" /></label>
         <label>{{ t('ad.fee.l.kind') }}
-          <select v-model="lf.kind" data-testid="afee-l-kind"><option value="">{{ t('ad.fee.l.all') }}</option><option value="fee_charge">{{ t('ad.fee.l.charge') }}</option>
-            <option value="fee_return">{{ t('ad.fee.l.return') }}</option></select></label>
+          <select v-model="lf.kind" data-testid="afee-l-kind"><option value="">{{ t('ad.fee.l.all') }}</option>
+            <option v-for="k in FEE_LINE_KINDS" :key="k" :value="k">{{ lineKind(k) }}</option></select></label>
         <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.from') }}<input v-model="lf.from" type="date" :disabled="!(Number(lf.merchant) > 0)" /></label>
         <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.to') }}<input v-model="lf.to" type="date" :disabled="!(Number(lf.merchant) > 0)" /></label>
         <button class="btn small primary" data-testid="afee-l-go">{{ t('ad.fee.go') }}</button>
@@ -266,8 +286,17 @@ watch(tab, load)
           <span>{{ t('ad.fee.c.due') }} <b :class="{ owe: b.due > 0 }">{{ signed(b.due, b.currency) }}</b></span>
           <span>{{ t('ad.fee.c.month') }} <b>{{ money(b.month_fee, b.currency) }}</b></span>
           <span v-for="m in b.month" :key="m.source" class="muted small">{{ feeSourceName(m.source) }} {{ t('ad.fee.c.n', { n: m.orders, v: money(m.fee, b.currency) }) }}</span>
+          <span v-if="b.waiting" class="tag warn" data-testid="afee-book-waiting">{{ t('ad.fee.p.st.submitted') }} {{ b.waiting }} · {{ money(b.waiting_amount, b.currency) }}</span>
+          <span class="grow"></span>
+          <span class="hands">
+            <button v-for="w in (['receipt', 'waive', 'adjust', 'refund'] as FeeHandKind[])" :key="w" type="button" class="btn small" :data-testid="'afee-hand-' + w"
+              @click="hand = { what: w, book: b }; notice = ''">{{ t('ad.fee.h.' + w) }}</button>
+            <button type="button" class="btn small" :class="{ primary: months === b.currency }" data-testid="afee-months" @click="months = months === b.currency ? '' : b.currency">{{ t('ad.fee.h.statements') }}</button>
+          </span>
         </div>
+        <FeeStatements v-if="months" :key="months + ':' + book.merchant_id + ':' + lines.length" :currency="months" :path="`/admin/fees/merchants/${book.merchant_id}/statements`" style="margin-top:10px" />
       </div>
+      <AdminFeeHand v-if="hand && book" :what="hand.what" :summary="book" :book="hand.book" @close="hand = null" @done="handDone" />
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="afee-lines">
           <thead><tr><th>{{ t('ad.fee.l.time') }}</th><th>{{ t('ad.fee.c.merchant') }}</th><th>{{ t('ad.fee.l.store') }}</th><th>{{ t('ad.fee.l.order') }}</th>
@@ -276,9 +305,11 @@ watch(tab, load)
           <tbody>
             <tr v-for="l in lines" :key="l.id" data-testid="afee-line" :data-kind="l.kind">
               <td>{{ when(l.at) }}</td><td>{{ l.merchant_name }} <span class="muted small">#{{ l.merchant_id }}</span></td><td>{{ l.branch_name }}</td>
-              <td>{{ l.public_no }}<div class="small muted">{{ l.order_no }}</div></td>
-              <td>{{ l.kind === 'fee_return' ? t('ad.fee.l.return') : t('ad.fee.l.charge') }}</td><td>{{ feeSourceName(l.source) }}</td>
-              <td class="r">{{ money(l.base, l.currency) }}</td><td class="r">{{ rateText(l.rate_bp) }}</td>
+              <td><template v-if="ofOrder(l)">{{ l.public_no }}<div class="small muted">{{ l.order_no }}</div></template></td>
+              <td>{{ lineKind(l.kind) }}<div v-if="l.note" class="small muted">{{ l.note }}</div></td>
+              <template v-if="ofOrder(l)"><td>{{ feeSourceName(l.source) }}</td>
+                <td class="r">{{ money(l.base, l.currency) }}</td><td class="r">{{ rateText(l.rate_bp) }}</td></template>
+              <td v-else colspan="3"></td>
               <td class="r"><b>{{ signed(l.amount, l.currency) }}</b></td><td class="r">{{ signed(l.due_after, l.currency) }}</td>
             </tr>
             <tr v-if="!lines.length"><td colspan="10" class="muted" style="text-align:center;padding:24px">{{ t('ad.fee.l.none') }}</td></tr>
@@ -293,6 +324,8 @@ watch(tab, load)
 <style scoped>
 .r { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .owe { color: var(--bad); }
+.hands .btn { margin-inline-start: 6px; }
+.subtabs .badge { margin-inline-start: 6px; }
 .sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
 .sum b { font-size: 19px; font-variant-numeric: tabular-nums; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; align-items: end; }

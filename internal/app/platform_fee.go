@@ -41,8 +41,11 @@ var (
 )
 
 const (
-	acctFeeDue     = "fee_due"     // what the merchant owes the platform; below 0: paid ahead
-	acctFeeCharged = "fee_charged" // what was charged less what was given back (≤ 0)
+	acctFeeDue      = "fee_due"      // what the merchant owes the platform; below 0: paid ahead
+	acctFeeCharged  = "fee_charged"  // what was charged less what was given back (≤ 0)
+	acctFeeReceived = "fee_received" // what the platform confirmed it got, less what it paid back (≥ 0)
+	acctFeeOffset   = "fee_offset"   // what coupon statements were set against (≥ 0)
+	acctFeeWaived   = "fee_waived"   // what the platform took off (≥ 0)
 )
 
 // feeSource is the fee's source of a shipment the customer asked for: the
@@ -73,10 +76,16 @@ func snapOrderFee(ctx context.Context, tx pgx.Tx, orderID int64, source string) 
 }
 
 // feeAccounts opens (and locks) a merchant's two fee accounts of a
-// currency, at one of its stores. They are locked last in a transaction,
-// fee_due first, so that two orders of one merchant completed at once wait
-// for each other and never both ways.
+// currency that an order's fee moves, at one of its stores.
 func feeAccounts(ctx context.Context, tx pgx.Tx, merchantID, branchID int64, currency string) (due, charged *walletAcct, err error) {
+	return feePair(ctx, tx, acctFeeCharged, merchantID, branchID, currency)
+}
+
+// feePair opens (and locks) fee_due and one more account of a merchant's
+// fee book of a currency, at one of its stores. They are locked last in a
+// transaction, fee_due first, so that two changes to one merchant's fees at
+// once wait for each other and never both ways.
+func feePair(ctx context.Context, tx pgx.Tx, other string, merchantID, branchID int64, currency string) (due, acct *walletAcct, err error) {
 	// the zone the merchant's book closes its days in, written down with
 	// its first fee account: its shared wallet's when it has one, else
 	// this store's
@@ -89,8 +98,8 @@ func feeAccounts(ctx context.Context, tx pgx.Tx, merchantID, branchID int64, cur
 	if due, err = bookAccount(ctx, tx, acctFeeDue, branchID, merchantID, 0, currency); err != nil {
 		return nil, nil, err
 	}
-	charged, err = bookAccount(ctx, tx, acctFeeCharged, branchID, merchantID, 0, currency)
-	return due, charged, err
+	acct, err = bookAccount(ctx, tx, other, branchID, merchantID, 0, currency)
+	return due, acct, err
 }
 
 // orderFeeRow is an order's fee as kept, read under the order's lock.
@@ -313,36 +322,54 @@ func checkOrderFee(ctx context.Context, q Querier, orderID int64) ([]string, err
 	return bad, nil
 }
 
-// checkFeeBooks checks the merchants' fee books whole (W63, W64): each
-// merchant's accounts of a currency add up to 0 and hold what its orders
-// owe now; every order a fee journal names agrees with it; no fee journal
-// is without its order.
+// checkFeeBooks checks the merchants' fee books whole (W63–W67): each
+// merchant's accounts of a currency add up to 0, are on their side of 0 and
+// hold what its orders owe now and what was corrected; every order a fee
+// journal names agrees with it; no fee journal is without its order; the
+// payments, the coupon statements set against the fees and the platform's
+// own changes are each booked once and as they say (checkFeePayBooks).
 func checkFeeBooks(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	// W63 fee_due + fee_charged = 0; fee_charged is never above 0 and is
-	// what the merchant's orders of the currency owe now
+	// W63 the five accounts add up to 0; fee_charged is never above 0, the
+	// other three never below; fee_charged is what the merchant's orders of
+	// the currency owe now and what the platform corrected (fee_adjust)
 	err := rowsEach(ctx, q, `SELECT COALESCE(a.merchant_id, o.merchant_id), COALESCE(a.currency, o.currency),
-			COALESCE(a.due, 0), COALESCE(a.charged, 0), COALESCE(o.fee, 0)
+			COALESCE(a.due, 0), COALESCE(a.charged, 0), COALESCE(a.received, 0), COALESCE(a.set_off, 0), COALESCE(a.waived, 0),
+			COALESCE(o.fee, 0), COALESCE(a.adjusted, 0)
 		FROM (SELECT w.merchant_id, w.currency, COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'fee_due'), 0) AS due,
-				COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'fee_charged'), 0) AS charged
-			FROM wallet_accounts w WHERE w.kind IN ('fee_due', 'fee_charged') GROUP BY 1, 2) a
+				COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'fee_charged'), 0) AS charged,
+				COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'fee_received'), 0) AS received,
+				COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'fee_offset'), 0) AS set_off,
+				COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'fee_waived'), 0) AS waived,
+				COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_journals j ON j.id = p.journal_id
+						JOIN wallet_accounts d ON d.id = p.account_id
+					WHERE j.kind = 'fee_adjust' AND d.kind = 'fee_due' AND d.merchant_id = w.merchant_id AND d.currency = w.currency), 0)
+					AS adjusted
+			FROM wallet_accounts w WHERE w.kind IN ('fee_due', 'fee_charged', 'fee_received', 'fee_offset', 'fee_waived') GROUP BY 1, 2) a
 		FULL JOIN (SELECT f.merchant_id, f.currency, sum(f.fee) AS fee FROM order_fees f WHERE f.charged_at IS NOT NULL
 			GROUP BY 1, 2 HAVING sum(f.charged) <> 0) o ON o.merchant_id = a.merchant_id AND o.currency = a.currency
-		WHERE COALESCE(a.due, 0) + COALESCE(a.charged, 0) <> 0 OR COALESCE(a.charged, 0) > 0
-			OR -COALESCE(a.charged, 0) <> COALESCE(o.fee, 0)
+		WHERE COALESCE(a.due, 0) + COALESCE(a.charged, 0) + COALESCE(a.received, 0) + COALESCE(a.set_off, 0) + COALESCE(a.waived, 0) <> 0
+			OR COALESCE(a.charged, 0) > 0 OR COALESCE(a.received, 0) < 0 OR COALESCE(a.set_off, 0) < 0 OR COALESCE(a.waived, 0) < 0
+			OR -COALESCE(a.charged, 0) <> COALESCE(o.fee, 0) + COALESCE(a.adjusted, 0)
 		ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
-		var m, due, charged, fee int64
+		var m, due, charged, received, off, waived, fee, adjusted int64
 		var cur string
-		if err := r.Scan(&m, &cur, &due, &charged, &fee); err != nil {
+		if err := r.Scan(&m, &cur, &due, &charged, &received, &off, &waived, &fee, &adjusted); err != nil {
 			return err
 		}
-		fail("W63 merchant %d's platform fees (%s): owes %d, charged %d, its orders owe %d", m, cur, due, -charged, fee)
+		fail("W63 merchant %d's platform fees (%s): owes %d, charged %d, received %d, set off %d, waived %d; its orders owe %d, corrected by %d",
+			m, cur, due, -charged, received, off, waived, fee, adjusted)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	more, err := checkFeePayBooks(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
 	// W64 a fee journal is an order's, and the order's row agrees with it
 	var orders []int64
 	err = rowsEach(ctx, q, `SELECT j.id, j.kind, COALESCE(j.order_id, 0), f.order_id IS NOT NULL

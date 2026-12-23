@@ -1,23 +1,32 @@
 <script setup lang="ts">
 // The store's 平台服务费 page (docs/PLATFORM_FEE_DESIGN.md §4.6): what its
 // merchant owes the platform, this month's fees by where the orders were
-// placed, the rates that count now, and the lines booked at this store.
-// Every amount is the server's (FW10).
+// placed, the rates that count now, paying it (§4.7), and under three tabs
+// the lines of the book, its months, and the payments. Every amount is the
+// server's (FW10).
 import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../api'
 import { latest } from '../retry'
-import { type FeeLine, type FeeLineList, type FeeRateNow, type FeeSummary, feeSourceName, rateText } from '../fees'
+import { type FeeLine, type FeeLineList, type FeeRateNow, type FeeSummary, feeSourceName, ofOrder, rateText, signedMoney } from '../fees'
 import { money, t } from '../i18n'
-import { session } from '../session'
+import { isOwner, session } from '../session'
 import '../officeStrings'
+import FeePay from './FeePay.vue'
+import FeePayments from './FeePayments.vue'
+import FeeStatements from './FeeStatements.vue'
 import { clock, dayOf } from './staff/time'
 
 const bid = session.branchId!
 const sum = ref<FeeSummary | null>(null)
 const lines = ref<FeeLine[]>([])
 const more = ref(false), busy = ref(false)
-const kind = ref<'' | 'fee_charge' | 'fee_return'>('')
-const error = ref('')
+const kind = ref<'' | 'fee_charge' | 'fee_return' | 'fee_pay'>('')
+const error = ref(''), notice = ref('')
+const tab = ref<'lines' | 'statements' | 'payments'>('lines')
+const paying = ref(false)
+// the payments tab reads its list again after one was sent in while it is open
+const payments = ref<InstanceType<typeof FeePayments> | null>(null)
+const signed = (v: number, cur: string) => signedMoney(v, cur, money)
 const tz = computed(() => sum.value?.timezone || 'UTC')
 // the store's own currency first: the book the lines below belong to
 const book = computed(() => sum.value?.books.find(b => b.currency === sum.value!.currency) ?? null)
@@ -65,6 +74,16 @@ async function loadMore() {
 }
 onMounted(load)
 watch(kind, load)
+
+// a payment went in (or one was withdrawn): nothing is booked yet, but the
+// card says what waits, and the payments tab lists it
+function sent() {
+  paying.value = false
+  notice.value = t('fw.p.sent')
+  tab.value = 'payments'
+  payments.value?.load()
+  load()
+}
 </script>
 
 <template>
@@ -72,9 +91,13 @@ watch(kind, load)
   <div class="page ox-page fees" data-testid="fees-page">
     <div class="ox-head">
       <div><h1>{{ t('fw.nav') }}</h1><p class="ox-sub">{{ t('fw.hint') }}</p></div>
-      <div class="ox-acts"><router-link class="btn" to="/merchant/support" data-testid="fees-ask">{{ t('fw.ask') }}</router-link></div>
+      <div class="ox-acts">
+        <router-link class="btn" to="/merchant/support" data-testid="fees-ask">{{ t('fw.ask') }}</router-link>
+        <button v-if="sum && book" class="btn primary" :disabled="!isOwner()" :title="isOwner() ? '' : t('fw.pay_owner')" data-testid="fees-pay" @click="paying = true; notice = ''">{{ t('fw.pay') }}</button>
+      </div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="notice" class="banner ok" data-testid="fees-notice">{{ notice }}</div>
 
     <template v-if="sum && book">
       <div class="ox-stats" data-testid="fees-cards">
@@ -83,6 +106,7 @@ watch(kind, load)
           <b class="v" :class="{ owe: book.due > 0, ok: book.due < 0 }">{{ money(Math.abs(book.due), book.currency) }}</b>
           <small class="s">{{ sum.stores > 1 ? t('fw.chain', { n: sum.stores }) : t('fw.due_sub') }}</small>
           <small v-for="o in others" :key="o.currency" class="s" data-testid="fees-due-other">{{ o.due < 0 ? t('fw.prepaid') : t('fw.due') }} {{ money(Math.abs(o.due), o.currency) }}</small>
+          <small v-if="book.last_paid && book.last_paid_at" class="s" data-testid="fees-last-paid">{{ t('fw.last_paid', { v: money(book.last_paid, book.currency), d: dayOf(book.last_paid_at, tz) }) }}</small>
         </div>
         <div class="ox-stat" data-testid="fees-month">
           <span class="l">{{ t('fw.month') }}</span>
@@ -104,11 +128,21 @@ watch(kind, load)
         </div>
       </div>
 
-      <div class="ox-panel">
+      <div v-if="book.waiting" class="banner warn" data-testid="fees-waiting">{{ t('fw.waiting', { n: book.waiting, v: money(book.waiting_amount, book.currency) }) }}</div>
+
+      <div class="ox-tabs" role="tablist">
+        <button role="tab" :class="{ on: tab === 'lines' }" data-testid="fees-tab-lines" @click="tab = 'lines'">{{ t('fw.tab.lines') }}</button>
+        <button role="tab" :class="{ on: tab === 'statements' }" data-testid="fees-tab-statements" @click="tab = 'statements'">{{ t('fw.tab.statements') }}</button>
+        <button role="tab" :class="{ on: tab === 'payments' }" data-testid="fees-tab-payments" @click="tab = 'payments'">{{ t('fw.tab.payments') }}<span v-if="book.waiting" class="n"> {{ book.waiting }}</span></button>
+      </div>
+      <div v-if="tab === 'statements'" class="ox-panel"><FeeStatements :currency="book.currency" /></div>
+      <div v-else-if="tab === 'payments'" class="ox-panel"><FeePayments ref="payments" :tz="tz" @changed="load" /></div>
+      <div v-else class="ox-panel">
         <div class="ox-panel-h">
           <h2>{{ t('fw.lines') }}</h2><span class="grow"></span>
           <select v-model="kind" data-testid="fees-kind" class="filter">
             <option value="">{{ t('fw.f.all') }}</option><option value="fee_charge">{{ t('fw.f.fee_charge') }}</option><option value="fee_return">{{ t('fw.f.fee_return') }}</option>
+            <option value="fee_pay">{{ t('fw.f.fee_pay') }}</option>
           </select>
         </div>
         <div class="ox-scroll">
@@ -118,13 +152,17 @@ watch(kind, load)
             <tbody>
               <tr v-for="l in lines" :key="l.id" :data-kind="l.kind" data-testid="fees-line">
                 <td>{{ dayOf(l.at, tz) }} <span class="muted">{{ clock(l.at, tz) }}</span></td>
-                <td><router-link class="ox-code" :to="`/merchant/orders?order=${l.order_id}`">{{ l.public_no || l.order_no }}</router-link>
-                  <div v-if="l.kind === 'fee_return'" class="small muted">{{ t('fw.k.fee_return') }}</div></td>
-                <td>{{ feeSourceName(l.source) }}</td>
-                <td class="r">{{ l.kind === 'fee_return' ? t('fw.base_left', { v: money(l.base, l.currency) }) : money(l.base, l.currency) }}</td>
-                <td class="r">{{ rateText(l.rate_bp) }}</td>
-                <td class="r" :class="{ neg: l.amount < 0 }"><b>{{ l.amount < 0 ? '−' + money(-l.amount, l.currency) : money(l.amount, l.currency) }}</b></td>
-                <td class="r">{{ l.due_after < 0 ? '−' + money(-l.due_after, l.currency) : money(l.due_after, l.currency) }}</td>
+                <template v-if="ofOrder(l)">
+                  <td><router-link class="ox-code" :to="`/merchant/orders?order=${l.order_id}`">{{ l.public_no || l.order_no }}</router-link>
+                    <div v-if="l.kind === 'fee_return'" class="small muted">{{ t('fw.k.fee_return') }}</div></td>
+                  <td>{{ feeSourceName(l.source) }}</td>
+                  <td class="r">{{ l.kind === 'fee_return' ? t('fw.base_left', { v: money(l.base, l.currency) }) : money(l.base, l.currency) }}</td>
+                  <td class="r">{{ rateText(l.rate_bp) }}</td>
+                </template>
+                <!-- a payment or one of the platform's own changes: no order, no rate, the reason when one was written -->
+                <td v-else colspan="4" class="hand"><b>{{ t('fw.k.' + l.kind) }}</b><span v-if="l.note" class="small muted"> · {{ l.note }}</span></td>
+                <td class="r" :class="{ neg: l.amount < 0 }"><b>{{ signed(l.amount, l.currency) }}</b></td>
+                <td class="r">{{ signed(l.due_after, l.currency) }}</td>
               </tr>
               <tr v-if="!lines.length"><td colspan="7" class="ox-empty">{{ t('fw.none') }}</td></tr>
             </tbody>
@@ -135,6 +173,7 @@ watch(kind, load)
         </div>
       </div>
     </template>
+    <FeePay v-if="paying && sum && book" :summary="sum" :book="book" @close="paying = false" @sent="sent" />
   </div>
   </div>
 </template>
@@ -150,5 +189,7 @@ watch(kind, load)
 .filter { width: auto; }
 .r { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fee-lines td, .fee-lines th { white-space: nowrap; }
+.fee-lines td.hand { white-space: normal; }
+.ox-tabs { margin-top: 14px; }
 .neg { color: #2f7a2a; }
 </style>

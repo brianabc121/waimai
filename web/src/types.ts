@@ -945,6 +945,11 @@ export interface Settlement {
   status: 'pending' | 'paid'; paid_on: string | null; transfer_ref: string; paid_at: string | null
   // part: orders and amount are the picked brands' part of the store's statement
   part?: boolean
+  // fee_offset: how much of the statement went against the platform service
+  // fees the merchant owed (docs/PLATFORM_FEE_DESIGN.md §4.7); transfer is what
+  // the platform transfers, as the server worked it out (amount − fee_offset)
+  fee_offset?: number
+  transfer?: number
 }
 export interface BillSummary {
   from: string; to: string; currency: string; timezone?: string; orders: number; cancelled: number; food: number; merchant_discount: number

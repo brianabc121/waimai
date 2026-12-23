@@ -84,6 +84,8 @@ var moveSources = []moveSource{
 	{"staff_receipt", "staff_receipts", "id", "image", "object", "staff_receipt", "'image/jpeg'", "branch_id", ""},
 	{"staff_action", "staff_action_files", "id", "image", "object", "staff_action", "'image/jpeg'", "branch_id", ""},
 	{"stock_photo", "stock_photos", "id", "image", "object", "stock_photo", "'image/jpeg'", "branch_id", ""},
+	{"fee_proof", "fee_files", "id", "image", "object", "fee_proof", "'image/jpeg'", "COALESCE(branch_id, 0)", "t.kind = 'proof'"},
+	{"fee_qr", "fee_files", "id", "image", "object", "fee_qr", "'image/jpeg'", "0", "t.kind = 'qr'"},
 }
 
 const (

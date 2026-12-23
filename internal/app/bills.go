@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -487,6 +488,8 @@ func settlementsOf(ctx context.Context, q Querier, branchID int64, brands []int6
 			continue
 		}
 		st.Orders, st.Amount, st.TransferRef, st.Part = p.orders, p.amount, "", true
+		// what went against the platform fees is of the whole statement, not of a part of it
+		st.FeeOffset, st.Transfer = 0, 0
 		out = append(out, st)
 	}
 	return out, nil
@@ -512,6 +515,12 @@ type Settlement struct {
 	PaidOn      *string    `json:"paid_on"`
 	TransferRef string     `json:"transfer_ref"`
 	PaidAt      *time.Time `json:"paid_at"`
+	// FeeOffset is how much of the statement was set against the platform
+	// fees the merchant owed when it was written (docs/PLATFORM_FEE_DESIGN.md
+	// §4.7). Transfer is what the platform transfers: Amount − FeeOffset,
+	// worked out here and only shown by the pages.
+	FeeOffset int64 `json:"fee_offset"`
+	Transfer  int64 `json:"transfer"`
 	// Part: Orders and Amount are some brands' part of the store's
 	// statement (settlementsOf)
 	Part bool `json:"part,omitempty"`
@@ -519,7 +528,7 @@ type Settlement struct {
 
 func listSettlements(ctx context.Context, q Querier, where string, args ...any) ([]Settlement, error) {
 	rows, err := q.Query(ctx, `SELECT s.id, s.branch_id, b.name, b.slug, to_char(s.month, 'YYYY-MM'), s.currency, s.orders,
-			s.amount, s.status, to_char(s.paid_on, 'YYYY-MM-DD'), s.transfer_ref, s.paid_at
+			s.amount, s.status, to_char(s.paid_on, 'YYYY-MM-DD'), s.transfer_ref, s.paid_at, s.fee_offset
 		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
 		WHERE `+where+` ORDER BY s.month DESC, s.status, b.name LIMIT 500`, args...)
 	if err != nil {
@@ -530,9 +539,10 @@ func listSettlements(ctx context.Context, q Querier, where string, args ...any) 
 	for rows.Next() {
 		var s Settlement
 		if err := rows.Scan(&s.ID, &s.BranchID, &s.StoreName, &s.StoreSlug, &s.Month, &s.Currency, &s.Orders, &s.Amount,
-			&s.Status, &s.PaidOn, &s.TransferRef, &s.PaidAt); err != nil {
+			&s.Status, &s.PaidOn, &s.TransferRef, &s.PaidAt, &s.FeeOffset); err != nil {
 			return nil, err
 		}
+		s.Transfer = s.Amount - s.FeeOffset
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -564,7 +574,8 @@ func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return int(tag.RowsAffected()), nil
+	// a merchant that owes platform fees is paid the rest only (W66)
+	return int(tag.RowsAffected()), a.offsetSettlements(ctx)
 }
 
 // SettlementOrders lists the orders behind a statement. branchID 0 is the
@@ -625,9 +636,18 @@ func (a *App) MarkSettlementPaid(ctx context.Context, actor AdminActor, id int64
 	if ref == "" || len(ref) > 100 {
 		return ErrValidation("give the transfer reference")
 	}
+	// what is transferred is what the fees did not take (W66): looked at
+	// before it is paid, when the round that writes the statements did not
+	// get to it. On its own, so that it stays when all of the statement
+	// went against the fees and there is nothing left to mark paid.
+	if err := a.inTx(ctx, func(tx pgx.Tx) error { return offsetSettlement(ctx, tx, id) }); err != nil {
+		return err
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
-		err := tx.QueryRow(ctx, `SELECT status FROM platform_settlements WHERE id=$1 FOR UPDATE`, id).Scan(&status)
+		var amount, offset int64
+		err := tx.QueryRow(ctx, `SELECT status, amount, fee_offset FROM platform_settlements WHERE id=$1 FOR UPDATE`, id).
+			Scan(&status, &amount, &offset)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -637,6 +657,10 @@ func (a *App) MarkSettlementPaid(ctx context.Context, actor AdminActor, id int64
 		var done bool
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]string{paidOn, ref}), &done); err != nil || replayed {
 			return err
+		}
+		if status == "paid" && offset > 0 && offset == amount {
+			return Err(http.StatusConflict, "SETTLEMENT_OFFSET",
+				"all of this statement went against the platform fees the merchant owed: nothing is left to transfer")
 		}
 		if status == "paid" {
 			return ErrInvalidState("this statement is already paid")
