@@ -222,6 +222,8 @@ func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string,
 				return err
 			}
 			late := start
+			// a higher rate from its first day: the stores it is for are told (FeeRateNotes)
+			raise := from != to
 			if from == to && in.EndsAt != nil {
 				if from, to, err = feeRateRaise(ctx, tx, in, kind, true); err != nil {
 					return err
@@ -239,9 +241,9 @@ func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string,
 			}
 			var id int64
 			if err := tx.QueryRow(ctx, `INSERT INTO fee_rates (scope, country, merchant_id, kind, source, rate_bp, cap, cap_currency,
-				starts_at, ends_at, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-				in.Scope, in.Country, merchant, kind, in.Source, in.RateBP, in.Cap, in.CapCurrency, start, in.EndsAt, in.Note, actor.ID).
-				Scan(&id); err != nil {
+				starts_at, ends_at, note, created_by, raise) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+				in.Scope, in.Country, merchant, kind, in.Source, in.RateBP, in.Cap, in.CapCurrency, start, in.EndsAt, in.Note, actor.ID,
+				raise).Scan(&id); err != nil {
 				return wrap("save fee rate", err)
 			}
 			ids = append(ids, id)
@@ -387,6 +389,14 @@ type FeeBook struct {
 	// together and by where the orders were placed.
 	MonthFee int64         `json:"month_fee"`
 	Month    []FeeBySource `json:"month"`
+	// Waiting: the payments the merchant sent that the platform has not
+	// decided yet, and what they come to. They are not booked: Due does
+	// not count them.
+	Waiting       int   `json:"waiting"`
+	WaitingAmount int64 `json:"waiting_amount"`
+	// LastPaid is the last payment the platform confirmed.
+	LastPaid   int64      `json:"last_paid,omitempty"`
+	LastPaidAt *time.Time `json:"last_paid_at,omitempty"`
 }
 
 // FeeRateNow is what a store's orders of a kind from a source are charged now.
@@ -499,6 +509,31 @@ func (a *App) feeSummary(ctx context.Context, merchantID int64) (*FeeSummary, er
 	}); err != nil {
 		return nil, err
 	}
+	// the payments: those that wait for the platform, and the last one booked
+	if err := rowsEach(ctx, a.DB, `SELECT p.currency, count(*) FILTER (WHERE p.status = 'submitted')::int,
+			COALESCE(sum(p.amount) FILTER (WHERE p.status = 'submitted'), 0)::bigint,
+			(array_agg(p.confirmed ORDER BY p.decided_at DESC) FILTER (WHERE p.status = 'confirmed'))[1],
+			max(p.decided_at) FILTER (WHERE p.status = 'confirmed')
+		FROM fee_payments p WHERE p.merchant_id = $1 GROUP BY 1`, []any{merchantID}, func(r pgx.Rows) error {
+		var cur string
+		var n int
+		var sum int64
+		var last *int64
+		var at *time.Time
+		if err := r.Scan(&cur, &n, &sum, &last, &at); err != nil {
+			return err
+		}
+		if i, ok := byCur[cur]; ok {
+			k := &out.Books[i]
+			k.Waiting, k.WaitingAmount, k.LastPaidAt = n, sum, at
+			if last != nil {
+				k.LastPaid = *last
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	// this month, from the books: what was charged less what went back
 	err = rowsEach(ctx, a.DB, `SELECT j.currency, f.source, count(*) FILTER (WHERE j.kind = 'fee_charge')::int, sum(p.amount)::bigint
 		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
@@ -525,31 +560,40 @@ func (a *App) feeSummary(ctx context.Context, merchantID int64) (*FeeSummary, er
 
 // ---- the lines ----
 
-// FeeLine is one line of a merchant's fee book: a completed order's fee, or
-// what a refund took off one.
+// FeeLine is one line of a merchant's fee book: a completed order's fee,
+// what a refund took off one, a payment, or one of the platform's own
+// changes (docs/PLATFORM_FEE_DESIGN.md §6).
 type FeeLine struct {
-	ID           int64     `json:"id"`
-	JournalID    int64     `json:"journal_id"`
-	Kind         string    `json:"kind"` // fee_charge, fee_return
-	At           time.Time `json:"at"`
-	Amount       int64     `json:"amount"`    // above 0: charged; below: given back
-	DueAfter     int64     `json:"due_after"` // what the merchant owed after it
-	Currency     string    `json:"currency"`
-	MerchantID   int64     `json:"merchant_id"`
-	MerchantName string    `json:"merchant_name,omitempty"`
-	BranchID     int64     `json:"branch_id"`
-	BranchName   string    `json:"branch_name"`
-	OrderID      int64     `json:"order_id"`
-	OrderNo      string    `json:"order_no"`
-	PublicNo     string    `json:"public_no"`
-	OrderKind    string    `json:"order_kind"`
-	Source       string    `json:"source"`
-	RateBP       int       `json:"rate_bp"`
+	ID        int64     `json:"id"`
+	JournalID int64     `json:"journal_id"`
+	Kind      string    `json:"kind"` // one of feeLineKinds
+	At        time.Time `json:"at"`
+	// Amount is what the line did to what the merchant owes: above 0 it
+	// owes more (a fee, a payment taken back, a correction up, paid ahead
+	// paid back), below 0 less.
+	Amount       int64  `json:"amount"`
+	DueAfter     int64  `json:"due_after"` // what the merchant owed after it
+	Currency     string `json:"currency"`
+	MerchantID   int64  `json:"merchant_id"`
+	MerchantName string `json:"merchant_name,omitempty"`
+	BranchID     int64  `json:"branch_id"`
+	BranchName   string `json:"branch_name"`
+	OrderID      int64  `json:"order_id"`
+	OrderNo      string `json:"order_no"`
+	PublicNo     string `json:"public_no"`
+	OrderKind    string `json:"order_kind"`
+	Source       string `json:"source"`
+	RateBP       int    `json:"rate_bp"`
 	// Base is what the fee was worked out on: at the charge, the order as
 	// completed; at a return, what was left of it after the refund.
 	Base     int64 `json:"base"`
 	RefundID int64 `json:"refund_id,omitempty"`
+	// Note is what was written with a payment or a change of the platform's.
+	Note string `json:"note,omitempty"`
 }
+
+// feeLineKinds are the kinds of journal that move what a merchant owes.
+var feeLineKinds = []string{"fee_charge", "fee_return", "fee_pay", "fee_pay_revoke", "fee_offset", "fee_waive", "fee_adjust", "fee_refund"}
 
 // FeeLineFilter says which lines: a merchant's (0: every merchant's, for the
 // platform), those booked at one store, one currency, one kind, between two
@@ -573,7 +617,7 @@ const feeLinePage = 100
 
 func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, error) {
 	args := []any{}
-	conds := []string{`w.kind = 'fee_due'`, `j.kind IN ('fee_charge', 'fee_return')`}
+	conds := []string{`w.kind = 'fee_due'`, `starts_with(j.kind, 'fee_')`}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		conds = append(conds, strings.ReplaceAll(cond, "?", fmt.Sprintf("$%d", len(args))))
@@ -582,17 +626,19 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 		add(`w.merchant_id = ?`, f.MerchantID)
 	}
 	if f.BranchID != 0 {
-		add(`j.branch_id = ?`, f.BranchID)
+		// a store reads the fees of its own orders, and everything else of
+		// the book (payments, what the platform changed): that is the
+		// merchant's, whichever store is named on it
+		add(`(j.branch_id = ? OR j.kind NOT IN ('fee_charge', 'fee_return'))`, f.BranchID)
 	}
 	if f.Currency != "" {
 		add(`w.currency = ?`, f.Currency)
 	}
-	switch f.Kind {
-	case "":
-	case "fee_charge", "fee_return":
+	if f.Kind != "" {
+		if !slices.Contains(feeLineKinds, f.Kind) {
+			return nil, ErrValidation("kind is one of " + strings.Join(feeLineKinds, ", "))
+		}
 		add(`j.kind = ?`, f.Kind)
-	default:
-		return nil, ErrValidation("kind is fee_charge or fee_return")
 	}
 	if f.From != "" || f.To != "" {
 		if err := billDays(f.From, f.To); err != nil {
@@ -618,7 +664,8 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 	err := rowsEach(ctx, a.DB, `SELECT p.id, j.id, j.kind, j.created_at, p.amount, p.balance_after, w.currency, w.merchant_id, m.name,
 			COALESCE(j.branch_id, 0), COALESCE(b.name, ''), COALESCE(j.order_id, 0), COALESCE(o.order_no, ''), COALESCE(o.public_no, ''),
 			COALESCE(f.kind, ''), COALESCE(f.source, ''), COALESCE(f.rate_bp, 0),
-			CASE WHEN j.kind = 'fee_return' THEN COALESCE(r.base, 0) ELSE COALESCE(f.base, 0) END, COALESCE(j.refund_id, 0)
+			CASE WHEN j.kind = 'fee_return' THEN COALESCE(r.base, 0) ELSE COALESCE(f.base, 0) END, COALESCE(j.refund_id, 0),
+			CASE WHEN j.kind IN ('fee_charge', 'fee_return') THEN '' ELSE COALESCE(j.note, '') END
 		FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id JOIN wallet_journals j ON j.id = p.journal_id
 			JOIN merchants m ON m.id = w.merchant_id LEFT JOIN branches b ON b.id = j.branch_id
 			LEFT JOIN orders o ON o.id = j.order_id LEFT JOIN order_fees f ON f.order_id = j.order_id
@@ -627,7 +674,7 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 		var l FeeLine
 		if err := r.Scan(&l.ID, &l.JournalID, &l.Kind, &l.At, &l.Amount, &l.DueAfter, &l.Currency, &l.MerchantID, &l.MerchantName,
 			&l.BranchID, &l.BranchName, &l.OrderID, &l.OrderNo, &l.PublicNo, &l.OrderKind, &l.Source, &l.RateBP, &l.Base,
-			&l.RefundID); err != nil {
+			&l.RefundID, &l.Note); err != nil {
 			return err
 		}
 		out.Lines = append(out.Lines, l)

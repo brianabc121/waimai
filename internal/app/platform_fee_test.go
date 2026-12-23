@@ -898,7 +898,9 @@ func TestPlatformFeeChecksAndBoard(t *testing.T) {
 	if len(lines.Lines) != 1 || lines.More || lines.Lines[0].OrderID != o.ID {
 		t.Fatalf("the second page: %+v", lines)
 	}
-	_, err = a.AdminFeeLines(ctx, app.FeeLineFilter{Kind: "fee_pay"})
+	// only the fee's own vouchers are asked for here: another kind of the
+	// ledger is refused (a payment is one of the fee's from the second batch on)
+	_, err = a.AdminFeeLines(ctx, app.FeeLineFilter{Kind: "change_in"})
 	wantCode(t, err, "VALIDATION")
 	walletClean(t)
 }

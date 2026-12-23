@@ -192,7 +192,9 @@ func TestFilesInObjectStore(t *testing.T) {
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/storage/move", nil)
 	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/storage/move/start", nil)
 	mv := admin.want(200, "", "GET", "/admin/storage/move", nil)
-	if mv["step"] == nil || len(mv["sources"].([]any)) != 29 || mv["observe_days"] != float64(14) {
+	// 31 kinds of old file: the 29 of PR #468 and the fee's two (the photo
+	// of a transfer, the code to pay into)
+	if mv["step"] == nil || len(mv["sources"].([]any)) != 31 || mv["observe_days"] != float64(14) {
 		t.Fatalf("move: %v", mv)
 	}
 	admin.want(422, "VALIDATION", "POST", "/admin/storage/move/sideways", nil)

@@ -1727,3 +1727,439 @@ func TestBalanceSamplePlatformFee(t *testing.T) {
 	s.owes(t, "B-S73 after everything refused", 195)
 	walletClean(t)
 }
+
+// B-S74 (FW-S8): the fees are paid, in part, and ahead
+// (docs/BALANCE_CHECK.md §4; a mall order of 390.00 is charged 5%: 19.50).
+//
+//	two mall orders: 19.50 + 19.50 = 39.00 owed
+//	the owner says 30.00 was sent: nothing is booked, 39.00 owed, one payment waits
+//	the platform confirms 30.00: 39.00 − 30.00 = 9.00 owed, received 30.00
+//	1,009.00 sent and confirmed: 9.00 − 1,009.00 = −1,000.00, that is 1,000.00 paid ahead; received 1,039.00
+//	a third mall order: −1,000.00 + 19.50 = −980.50, 980.50 still paid ahead
+//	the book: owed −980.50, charged −58.50, received +1,039.00, together 0
+func TestBalanceSampleFeePay(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	owner, admin := hireOwner(t, s.store), adminActor(t)
+	acc := feePayAccount(t)
+	o1 := s.pickup(t, false, 39000)
+	o2 := s.pickup(t, false, 39000)
+	s.book(t, "B-S74 two orders", feeAccts{Due: 3900, Charged: -3900})
+
+	p1 := s.say(t, owner, acc.ID, 3000)
+	if p1.DueThen != 3900 {
+		t.Fatalf("B-S74 owed when the payment was sent in: %+v", p1)
+	}
+	s.book(t, "B-S74 said, not booked", feeAccts{Due: 3900, Charged: -3900})
+	key := uniq("ok")
+	c1, err := a.ConfirmFeePayment(ctx, admin, p1.ID, 0, "", key)
+	noErr(t, err)
+	if c1.Status != "confirmed" || c1.Confirmed == nil || *c1.Confirmed != 3000 {
+		t.Fatalf("B-S74 confirmed: %+v", c1)
+	}
+	s.book(t, "B-S74 30.00 confirmed", feeAccts{Due: 900, Charged: -3900, Received: 3000})
+	// the same press again books nothing more; another press finds it decided
+	_, err = a.ConfirmFeePayment(ctx, admin, p1.ID, 0, "", key)
+	noErr(t, err)
+	_, err = a.ConfirmFeePayment(ctx, admin, p1.ID, 0, "", uniq("ok"))
+	wantCode(t, err, "FEE_PAY_DECIDED")
+	_, err = a.ConfirmFeePayment(ctx, admin, p1.ID, 0, "", "")
+	wantCode(t, err, "VALIDATION")
+	s.book(t, "B-S74 confirmed once", feeAccts{Due: 900, Charged: -3900, Received: 3000})
+
+	// more than is owed: the rest is paid ahead
+	p2 := s.say(t, owner, acc.ID, 100900)
+	if p2.DueThen != 900 {
+		t.Fatalf("B-S74 owed when the second payment was sent in: %+v", p2)
+	}
+	_, err = a.ConfirmFeePayment(ctx, admin, p2.ID, 0, "", uniq("ok"))
+	noErr(t, err)
+	s.book(t, "B-S74 paid ahead", feeAccts{Due: -100000, Charged: -3900, Received: 103900})
+	o3 := s.pickup(t, false, 39000)
+	s.book(t, "B-S74 a fee out of what was paid ahead", feeAccts{Due: -98050, Charged: -5850, Received: 103900})
+
+	want := []feeBookLine{
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o1.ID), 1950, "fee_charged", -1950, 1950},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o2.ID), 1950, "fee_charged", -1950, 3900},
+		{"fee_pay", fmt.Sprintf("fee_pay:%d", p1.ID), -3000, "fee_received", 3000, 900},
+		{"fee_pay", fmt.Sprintf("fee_pay:%d", p2.ID), -100900, "fee_received", 100900, -100000},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o3.ID), 1950, "fee_charged", -1950, -98050},
+	}
+	if got := feeJournals(t, s.merchantID); !slices.Equal(got, want) {
+		t.Fatalf("B-S74 the book:\n got %+v\nwant %+v", got, want)
+	}
+	sum, err := a.FeeSummary(ctx, s.branchID)
+	noErr(t, err)
+	if k := sum.Books[0]; k.Due != -98050 || k.Waiting != 0 || k.WaitingAmount != 0 || k.LastPaid != 100900 {
+		t.Fatalf("B-S74 the page: %+v", k)
+	}
+	for _, o := range []*app.Order{o1, o2, o3} {
+		checked(t, "B-S74 an order after the payments", o.ID)
+	}
+	walletClean(t)
+}
+
+// B-S75: what arrived is another amount, a payment confirmed by mistake is
+// taken back, one is sent back, one is withdrawn (W65).
+//
+//	two mall orders: 39.00 owed
+//	the owner says 39.00, 35.00 arrived: confirmed at 35.00, with why: 39.00 − 35.00 = 4.00 owed, received 35.00
+//	it was another merchant's transfer: taken back, 4.00 + 35.00 = 39.00 owed, received 0
+//	sent in again, no such transfer is found: sent back, nothing booked
+//	sent in again and withdrawn by the owner: nothing booked
+//	the book: owed 39.00, charged −39.00, received 0
+func TestBalanceSampleFeePayTakenBack(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	owner, admin := hireOwner(t, s.store), adminActor(t)
+	acc := feePayAccount(t)
+	o1 := s.pickup(t, false, 39000)
+	o2 := s.pickup(t, false, 39000)
+
+	p1 := s.say(t, owner, acc.ID, 3900)
+	// another amount than was said needs its reason
+	_, err := a.ConfirmFeePayment(ctx, admin, p1.ID, 3500, "", uniq("ok"))
+	wantCode(t, err, "VALIDATION")
+	c1, err := a.ConfirmFeePayment(ctx, admin, p1.ID, 3500, "到账 35.00，少了手续费", uniq("ok"))
+	noErr(t, err)
+	if c1.Status != "confirmed" || *c1.Confirmed != 3500 || c1.Amount != 3900 || c1.DecideNote == "" {
+		t.Fatalf("B-S75 confirmed at what arrived: %+v", c1)
+	}
+	s.book(t, "B-S75 35.00 of 39.00 arrived", feeAccts{Due: 400, Charged: -3900, Received: 3500})
+
+	// taken back: with why, once
+	_, err = a.RevokeFeePayment(ctx, admin, p1.ID, " ", uniq("rv"))
+	wantCode(t, err, "VALIDATION")
+	rv := uniq("rv")
+	r1, err := a.RevokeFeePayment(ctx, admin, p1.ID, "是另一个商户的转账", rv)
+	noErr(t, err)
+	if r1.Status != "revoked" || r1.RevokedAt == nil || r1.RevokeNote == "" || *r1.Confirmed != 3500 {
+		t.Fatalf("B-S75 taken back: %+v", r1)
+	}
+	_, err = a.RevokeFeePayment(ctx, admin, p1.ID, "是另一个商户的转账", rv)
+	noErr(t, err)
+	_, err = a.RevokeFeePayment(ctx, admin, p1.ID, "是另一个商户的转账", uniq("rv"))
+	wantCode(t, err, "FEE_PAY_DECIDED")
+	s.book(t, "B-S75 taken back", feeAccts{Due: 3900, Charged: -3900})
+	// the journal that takes it back names the one it undoes
+	var named bool
+	noErr(t, a.DB.QueryRow(ctx, `SELECT r.reverses = j.id FROM wallet_journals r, wallet_journals j
+		WHERE r.idem_key = $1 AND j.idem_key = $2`, fmt.Sprintf("fee_pay_revoke:%d", p1.ID), fmt.Sprintf("fee_pay:%d", p1.ID)).Scan(&named))
+	if !named {
+		t.Fatal("B-S75 the journal that takes the payment back does not name it")
+	}
+
+	// sent back: with why; nothing is booked
+	p2 := s.say(t, owner, acc.ID, 3900)
+	_, err = a.RejectFeePayment(ctx, admin, p2.ID, "")
+	wantCode(t, err, "VALIDATION")
+	j2, err := a.RejectFeePayment(ctx, admin, p2.ID, "账户里没有这笔转账")
+	noErr(t, err)
+	if j2.Status != "rejected" || j2.Confirmed != nil || j2.DecideNote != "账户里没有这笔转账" {
+		t.Fatalf("B-S75 sent back: %+v", j2)
+	}
+	_, err = a.RejectFeePayment(ctx, admin, p2.ID, "账户里没有这笔转账") // pressed twice
+	noErr(t, err)
+	_, err = a.ConfirmFeePayment(ctx, admin, p2.ID, 0, "", uniq("ok"))
+	wantCode(t, err, "FEE_PAY_DECIDED")
+	// withdrawn by the owner
+	p3 := s.say(t, owner, acc.ID, 3900)
+	w3, err := a.WithdrawFeePayment(ctx, owner, s.branchID, p3.ID)
+	noErr(t, err)
+	if w3.Status != "withdrawn" {
+		t.Fatalf("B-S75 withdrawn: %+v", w3)
+	}
+	_, err = a.WithdrawFeePayment(ctx, owner, s.branchID, p2.ID) // one the platform decided
+	wantCode(t, err, "FEE_PAY_DECIDED")
+	s.book(t, "B-S75 sent back and withdrawn", feeAccts{Due: 3900, Charged: -3900})
+
+	want := []feeBookLine{
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o1.ID), 1950, "fee_charged", -1950, 1950},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o2.ID), 1950, "fee_charged", -1950, 3900},
+		{"fee_pay", fmt.Sprintf("fee_pay:%d", p1.ID), -3500, "fee_received", 3500, 400},
+		{"fee_pay_revoke", fmt.Sprintf("fee_pay_revoke:%d", p1.ID), 3500, "fee_received", -3500, 3900},
+	}
+	if got := feeJournals(t, s.merchantID); !slices.Equal(got, want) {
+		t.Fatalf("B-S75 the book:\n got %+v\nwant %+v", got, want)
+	}
+	// the list keeps all three, newest first, each as it ended
+	l, err := a.FeePayments(ctx, s.branchID, 0)
+	noErr(t, err)
+	var ends []string
+	for _, p := range l.Payments {
+		ends = append(ends, p.Status)
+		if p.DecidedBy != "" {
+			t.Fatalf("B-S75 the store is told which administrator decided: %+v", p)
+		}
+	}
+	if !slices.Equal(ends, []string{"withdrawn", "rejected", "revoked"}) {
+		t.Fatalf("B-S75 the payments ended %v", ends)
+	}
+	checked(t, "B-S75 the first order", o1.ID)
+	checked(t, "B-S75 the second order", o2.ID)
+	walletClean(t)
+}
+
+// B-S76: the platform's own changes (W67): taking off, correcting, writing
+// a payment it got itself, paying back what was paid ahead. Each has its
+// reason; none takes an account of the book across 0.
+//
+//	two mall orders: 39.00 owed, charged 39.00
+//	9.00 taken off: 39.00 − 9.00 = 30.00 owed, waived 9.00; 31.00 more cannot be (30.00 at most)
+//	5.00 was not charged, corrected: 30.00 + 5.00 = 35.00 owed, charged 44.00
+//	10.00 too much was charged, corrected: 35.00 − 10.00 = 25.00 owed, charged 34.00; 34.01 cannot be (34.00 at most)
+//	125.00 in cash, written by the platform: 25.00 − 125.00 = −100.00, 100.00 paid ahead; received 125.00
+//	60.00 of it paid back: −100.00 + 60.00 = −40.00, 40.00 paid ahead; received 65.00; 40.01 cannot be (40.00 at most)
+//	the book: owed −40.00, charged −34.00, received +65.00, waived +9.00, together 0
+func TestBalanceSampleFeeChanges(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	o1 := s.pickup(t, false, 39000)
+	o2 := s.pickup(t, false, 39000)
+	in := func(amount int64, note string) app.FeeChangeInput {
+		return app.FeeChangeInput{Currency: "PHP", Amount: amount, Note: note}
+	}
+
+	// taken off
+	_, err := a.WaiveFee(ctx, admin, s.merchantID, in(900, ""), uniq("w"))
+	wantCode(t, err, "VALIDATION") // no reason
+	_, err = a.WaiveFee(ctx, admin, s.merchantID, in(900, "开业第一个月的优惠"), "")
+	wantCode(t, err, "VALIDATION") // no key
+	_, err = a.WaiveFee(ctx, admin, s.merchantID, in(0, "开业第一个月的优惠"), uniq("w"))
+	wantCode(t, err, "VALIDATION")
+	wk := uniq("w")
+	sum, err := a.WaiveFee(ctx, admin, s.merchantID, in(900, "开业第一个月的优惠"), wk)
+	noErr(t, err)
+	if sum.Books[0].Due != 3000 {
+		t.Fatalf("B-S76 after 9.00 was taken off: %+v", sum.Books[0])
+	}
+	_, err = a.WaiveFee(ctx, admin, s.merchantID, in(900, "开业第一个月的优惠"), wk) // the same press
+	noErr(t, err)
+	s.book(t, "B-S76 9.00 taken off, once", feeAccts{Due: 3000, Charged: -3900, Waived: 900})
+	if most := mostOf(t, func() error {
+		_, err := a.WaiveFee(ctx, admin, s.merchantID, in(3100, "x再减"), uniq("w"))
+		return err
+	}(),
+		"FEE_WAIVE_OVER"); most != 3000 {
+		t.Fatalf("B-S76 at most %d can be taken off, want 3000", most)
+	}
+
+	// corrected, up and down
+	ak1, ak2 := uniq("a"), uniq("a")
+	_, err = a.AdjustFee(ctx, admin, s.merchantID, in(500, "一张单漏记了"), ak1)
+	noErr(t, err)
+	s.book(t, "B-S76 5.00 more", feeAccts{Due: 3500, Charged: -4400, Waived: 900})
+	_, err = a.AdjustFee(ctx, admin, s.merchantID, in(-1000, "一张测试单多记了"), ak2)
+	noErr(t, err)
+	s.book(t, "B-S76 10.00 less", feeAccts{Due: 2500, Charged: -3400, Waived: 900})
+	if most := mostOf(t, func() error {
+		_, err := a.AdjustFee(ctx, admin, s.merchantID, in(-3401, "全部冲掉再多一分"), uniq("a"))
+		return err
+	}(),
+		"FEE_ADJUST_OVER"); most != 3400 {
+		t.Fatalf("B-S76 at most %d can be corrected away, want 3400", most)
+	}
+	_, err = a.AdjustFee(ctx, admin, s.merchantID, in(0, "x没有数"), uniq("a"))
+	wantCode(t, err, "VALIDATION")
+
+	// a payment the platform got itself: booked at once
+	_, err = a.RecordFeeReceipt(ctx, admin, s.merchantID, app.FeeReceiptInput{Currency: "PHP", Amount: 12500, Method: "现金"}, uniq("r"))
+	wantCode(t, err, "VALIDATION") // no reason
+	_, err = a.RecordFeeReceipt(ctx, admin, s.merchantID, app.FeeReceiptInput{Currency: "PHP", Amount: 12500, Note: "业务员上门收的"}, uniq("r"))
+	wantCode(t, err, "VALIDATION") // not said how
+	rk := uniq("r")
+	rc, err := a.RecordFeeReceipt(ctx, admin, s.merchantID, app.FeeReceiptInput{Currency: "PHP", Amount: 12500, Method: "现金",
+		Note: "业务员上门收的"}, rk)
+	noErr(t, err)
+	if rc.Source != "platform" || rc.Status != "confirmed" || *rc.Confirmed != 12500 || rc.DueThen != 2500 || rc.Proof {
+		t.Fatalf("B-S76 the platform's receipt: %+v", rc)
+	}
+	again, err := a.RecordFeeReceipt(ctx, admin, s.merchantID, app.FeeReceiptInput{Currency: "PHP", Amount: 12500, Method: "现金",
+		Note: "业务员上门收的"}, rk)
+	noErr(t, err)
+	if again.ID != rc.ID {
+		t.Fatalf("B-S76 the receipt was written twice: %d, %d", rc.ID, again.ID)
+	}
+	s.book(t, "B-S76 125.00 in cash", feeAccts{Due: -10000, Charged: -3400, Received: 12500, Waived: 900})
+	// nothing is owed: nothing can be taken off
+	if most := mostOf(t, func() error { _, err := a.WaiveFee(ctx, admin, s.merchantID, in(1, "x再减"), uniq("w")); return err }(),
+		"FEE_WAIVE_OVER"); most != 0 {
+		t.Fatalf("B-S76 at most %d can be taken off a merchant that is paid ahead, want 0", most)
+	}
+
+	// what was paid ahead, paid back
+	fk := uniq("f")
+	_, err = a.RefundFeePrepaid(ctx, admin, s.merchantID, in(6000, "商户要退一部分预存"), fk)
+	noErr(t, err)
+	s.book(t, "B-S76 60.00 paid back", feeAccts{Due: -4000, Charged: -3400, Received: 6500, Waived: 900})
+	if most := mostOf(t, func() error {
+		_, err := a.RefundFeePrepaid(ctx, admin, s.merchantID, in(4001, "x多退"), uniq("f"))
+		return err
+	}(),
+		"FEE_REFUND_OVER"); most != 4000 {
+		t.Fatalf("B-S76 at most %d can be paid back, want 4000", most)
+	}
+	// a payment that was partly paid back cannot be taken back whole
+	if most := mostOf(t, func() error { _, err := a.RevokeFeePayment(ctx, admin, rc.ID, "记错了", uniq("rv")); return err }(),
+		"FEE_REVOKE_SHORT"); most != 6500 {
+		t.Fatalf("B-S76 %d of the receipt is left, want 6500", most)
+	}
+	// another merchant, a currency the merchant has no fees in
+	_, err = a.WaiveFee(ctx, admin, 1<<40, in(100, "没有这个商户"), uniq("w"))
+	wantCode(t, err, "NOT_FOUND")
+	_, err = a.WaiveFee(ctx, admin, s.merchantID, app.FeeChangeInput{Currency: "SGD", Amount: 100, Note: "没有这本账"}, uniq("w"))
+	wantCode(t, err, "VALIDATION")
+
+	m := s.merchantID
+	want := []feeBookLine{
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o1.ID), 1950, "fee_charged", -1950, 1950},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o2.ID), 1950, "fee_charged", -1950, 3900},
+		{"fee_waive", fmt.Sprintf("fee_waive:%d:%s", m, wk), -900, "fee_waived", 900, 3000},
+		{"fee_adjust", fmt.Sprintf("fee_adjust:%d:%s", m, ak1), 500, "fee_charged", -500, 3500},
+		{"fee_adjust", fmt.Sprintf("fee_adjust:%d:%s", m, ak2), -1000, "fee_charged", 1000, 2500},
+		{"fee_pay", fmt.Sprintf("fee_pay:%d", rc.ID), -12500, "fee_received", 12500, -10000},
+		{"fee_refund", fmt.Sprintf("fee_refund:%d:%s", m, fk), 6000, "fee_received", -6000, -4000},
+	}
+	if got := feeJournals(t, m); !slices.Equal(got, want) {
+		t.Fatalf("B-S76 the book:\n got %+v\nwant %+v", got, want)
+	}
+	// W67: each change is in the platform's log, with the journal it wrote
+	var logged int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM admin_audit_logs l JOIN wallet_journals j ON j.id = l.target_id
+		WHERE l.target_type = 'wallet_journal' AND j.merchant_id = $1 AND l.action IN ('fee.waive', 'fee.adjust', 'fee.refund')
+			AND l.admin_id = $2`, m, admin.ID).Scan(&logged))
+	if logged != 4 {
+		t.Fatalf("B-S76 %d of the 4 changes are in the platform's log", logged)
+	}
+	checked(t, "B-S76 the first order", o1.ID)
+	checked(t, "B-S76 the second order", o2.ID)
+	walletClean(t)
+}
+
+// couponPickup is a mall order of 390.00 with the platform's coupon of
+// 50.00, picked up, and completed last month by the store's calendar: the
+// customer pays 340.00, the platform owes the store the 50.00 in last
+// month's coupon statement, and the fee counts all of it (FW3):
+// 390.00 × 5% = 19.50.
+func (s *feeStore) couponPickup(t *testing.T) *app.Order {
+	t.Helper()
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	coupons := []int64{s.give(t, cust, app.CouponPlatformFree, 5000, 0, 7)}
+	item := s.goods(t, uniq("g"), 39000)
+	q, err := a.CreateQuote(ctx, s.slug, app.QuoteInput{ServiceType: "pickup", Items: []app.QuoteLineInput{{ItemID: item, Qty: 1}},
+		CouponIDs: &coupons}, phone)
+	noErr(t, err)
+	p, err := a.PlaceOrder(ctx, s.slug, phone, uniq("k"), app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Ann"})
+	noErr(t, err)
+	o, err := a.OrderByToken(ctx, p.AccessToken)
+	noErr(t, err)
+	o = finishPickup(t, o, s.staff)
+	if o.Totals.Total != 34000 || o.Totals.PlatformSubsidy != 5000 {
+		t.Fatalf("the order with the platform's coupon: %+v", o.Totals)
+	}
+	if f := feeOf(t, o.ID); f.Base != 39000 || f.Fee != 1950 || !f.IsCharged {
+		t.Fatalf("its fee: %+v", f)
+	}
+	checked(t, "picked up with the platform's coupon", o.ID)
+	const lastMonth = `(date_trunc('month', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila' - interval '5 days')`
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = `+lastMonth+`, created_at = LEAST(created_at, `+lastMonth+`) WHERE id = $1`, o.ID)
+	noErr(t, err)
+	return o
+}
+
+// settlementOf is the store's coupon statement.
+func (s *feeStore) settlementOf(t *testing.T) (id, amount, offset int64, status string) {
+	t.Helper()
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT id, amount, fee_offset, status FROM platform_settlements
+		WHERE branch_id = $1 AND fee_offset_at IS NOT NULL`, s.branchID).Scan(&id, &amount, &offset, &status))
+	return
+}
+
+// B-S77 (FW-S9): what the platform owes a store for its coupons goes
+// against the fees the merchant owes when the statement is written (W66).
+//
+//	store A: a mall order of 390.00 with the platform's coupon of 50.00: 19.50 owed
+//	  last month's statement is 50.00; 19.50 of it goes against the fees: 19.50 − 19.50 = 0 owed;
+//	  the platform transfers 50.00 − 19.50 = 30.50, and the statement waits for that
+//	store B: the same order and two more mall orders: 19.50 × 3 = 58.50 owed
+//	  all 50.00 of its statement go against the fees: 58.50 − 50.00 = 8.50 owed;
+//	  nothing is left to transfer, the statement is settled
+//	store C: the same order, then 100.00 paid: 19.50 − 100.00 = −80.50, paid ahead;
+//	  nothing of its statement of 50.00 goes against the fees, the platform transfers 50.00
+func TestBalanceSampleFeeOffset(t *testing.T) {
+	sa, sb, sc := plainFeeStore(t, nil), plainFeeStore(t, nil), plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	oa := sa.couponPickup(t)
+	ob := sb.couponPickup(t)
+	sb.pickup(t, false, 39000)
+	sb.pickup(t, false, 39000)
+	oc := sc.couponPickup(t)
+	_, err := a.RecordFeeReceipt(ctx, admin, sc.merchantID, app.FeeReceiptInput{Currency: "PHP", Amount: 10000, Method: "现金",
+		Note: "先预存一百"}, uniq("r"))
+	noErr(t, err)
+	sa.book(t, "B-S77 A before the statement", feeAccts{Due: 1950, Charged: -1950})
+	sb.book(t, "B-S77 B before the statement", feeAccts{Due: 5850, Charged: -5850})
+	sc.book(t, "B-S77 C before the statement", feeAccts{Due: -8050, Charged: -1950, Received: 10000})
+
+	_, err = a.MakeSettlements(ctx)
+	noErr(t, err)
+	ida, amount, off, status := sa.settlementOf(t)
+	if amount != 5000 || off != 1950 || status != "pending" {
+		t.Fatalf("B-S77 A's statement: %d, %d against the fees, %s", amount, off, status)
+	}
+	sa.book(t, "B-S77 A: 19.50 of 50.00 against the fees", feeAccts{Charged: -1950, Offset: 1950})
+	idb, amount, off, status := sb.settlementOf(t)
+	if amount != 5000 || off != 5000 || status != "paid" {
+		t.Fatalf("B-S77 B's statement: %d, %d against the fees, %s", amount, off, status)
+	}
+	sb.book(t, "B-S77 B: all 50.00 against the fees", feeAccts{Due: 850, Charged: -5850, Offset: 5000})
+	_, amount, off, status = sc.settlementOf(t)
+	if amount != 5000 || off != 0 || status != "pending" {
+		t.Fatalf("B-S77 C's statement: %d, %d against the fees, %s", amount, off, status)
+	}
+	sc.book(t, "B-S77 C: paid ahead, nothing against the fees", feeAccts{Due: -8050, Charged: -1950, Received: 10000})
+
+	// a statement is looked at once: writing the statements again changes nothing
+	_, err = a.MakeSettlements(ctx)
+	noErr(t, err)
+	sa.book(t, "B-S77 A, the statements written again", feeAccts{Charged: -1950, Offset: 1950})
+	sb.book(t, "B-S77 B, the statements written again", feeAccts{Due: 850, Charged: -5850, Offset: 5000})
+	want := []feeBookLine{
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", oa.ID), 1950, "fee_charged", -1950, 1950},
+		{"fee_offset", fmt.Sprintf("fee_offset:%d", ida), -1950, "fee_offset", 1950, 0},
+	}
+	if got := feeJournals(t, sa.merchantID); !slices.Equal(got, want) {
+		t.Fatalf("B-S77 A's book:\n got %+v\nwant %+v", got, want)
+	}
+	if got := feeJournals(t, sb.merchantID); len(got) != 4 || got[3] != (feeBookLine{"fee_offset", fmt.Sprintf("fee_offset:%d", idb), -5000, "fee_offset", 5000, 850}) {
+		t.Fatalf("B-S77 B's book: %+v", got)
+	}
+
+	// the store reads how much went against the fees; A's rest is transferred and marked paid
+	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	bills, err := a.BillSummary(ctx, sa.branchID, nil, day, day)
+	noErr(t, err)
+	if len(bills.Settlements) != 1 || bills.Settlements[0].Amount != 5000 || bills.Settlements[0].FeeOffset != 1950 ||
+		bills.Settlements[0].Transfer != 3050 {
+		t.Fatalf("B-S77 A reads its statement: %+v", bills.Settlements)
+	}
+	noErr(t, a.MarkSettlementPaid(ctx, admin, ida, day, "BDO-3050", uniq("paid")))
+	if _, _, off, status := sa.settlementOf(t); off != 1950 || status != "paid" {
+		t.Fatalf("B-S77 A's statement after the transfer: %d against the fees, %s", off, status)
+	}
+	// B's is settled already: there is nothing to mark paid
+	wantCode(t, a.MarkSettlementPaid(ctx, admin, idb, day, "BDO-0", uniq("paid")), "SETTLEMENT_OFFSET")
+	// the month's statement of the fees says what was set against them
+	sts, err := a.FeeStatements(ctx, sb.branchID, "")
+	noErr(t, err)
+	if len(sts) != 1 || sts[0].Charged != 5850 || sts[0].Offset != 5000 || sts[0].Closing != 850 {
+		t.Fatalf("B-S77 B's fees of the month: %+v", sts)
+	}
+	for _, o := range []*app.Order{oa, ob, oc} {
+		checked(t, "B-S77 an order after the statements", o.ID)
+	}
+	walletClean(t)
+}

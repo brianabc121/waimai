@@ -1,0 +1,67 @@
+// What the platform's fee page says about payments, the accounts merchants
+// pay into, and its own changes to what a merchant owes
+// (docs/PLATFORM_FEE_DESIGN.md §4.7, §4.12). The back office is Chinese and
+// English only.
+import { extend } from '../../i18n'
+
+extend({
+  'ad.fee.t.payments': ['付款', 'Payments'], 'ad.fee.t.accounts': ['收款账户', 'Accounts'],
+  // ---- payments ----
+  'ad.fee.p.hint': ['商家线下转账后在这里提交，核对到账再确认：确认了才从欠费里减掉。金额和提交的不一样时写上实际到账的数和原因。确认错了用“撤销”，不改原来那一笔。',
+    'Merchants transfer the money and say so here. Check that it arrived, then confirm: only then it comes off what is owed. When what arrived is not what was said, write the amount that arrived and why. A wrong confirmation is taken back, never edited.'],
+  'ad.fee.p.status': ['状态', 'Status'], 'ad.fee.p.all': ['全部', 'All'],
+  'ad.fee.p.st.submitted': ['待确认', 'Waiting'], 'ad.fee.p.st.confirmed': ['已确认', 'Confirmed'], 'ad.fee.p.st.rejected': ['已退回', 'Sent back'],
+  'ad.fee.p.st.withdrawn': ['商家撤回', 'Withdrawn'], 'ad.fee.p.st.revoked': ['已撤销', 'Taken back'],
+  'ad.fee.p.c.sent': ['提交时间', 'Sent in'], 'ad.fee.p.c.amount': ['金额', 'Amount'], 'ad.fee.p.c.how': ['怎么付的', 'Paid by'],
+  'ad.fee.p.c.due_then': ['提交时欠', 'Owed then'], 'ad.fee.p.c.status': ['状态', 'Status'],
+  'ad.fee.p.paid_at': ['转账时间 {d}', 'Sent {d}'], 'ad.fee.p.ref': ['流水号尾号 {s}', 'Reference ending {s}'],
+  'ad.fee.p.by_platform': ['平台记的收款', 'A receipt written here'],
+  'ad.fee.p.arrived': ['到账 {v}', 'Arrived: {v}'], 'ad.fee.p.by': ['{who} · {d}', '{who} · {d}'],
+  'ad.fee.p.none': ['没有付款', 'No payments'],
+  'ad.fee.p.photo': ['看截图', 'Screenshot'], 'ad.fee.p.confirm': ['确认到账', 'Confirm'], 'ad.fee.p.reject': ['退回', 'Send back'], 'ad.fee.p.revoke': ['撤销', 'Take back'],
+  'ad.fee.p.confirm_h': ['确认到账：{m}', 'Confirm the payment of {m}'], 'ad.fee.p.reject_h': ['退回这笔付款：{m}', 'Send back the payment of {m}'],
+  'ad.fee.p.revoke_h': ['撤销已确认的付款：{m}', 'Take back the confirmed payment of {m}'],
+  'ad.fee.p.said': ['商家说转了 {v}', 'The merchant says {v} was sent'],
+  'ad.fee.p.amount': ['实际到账', 'What arrived'],
+  'ad.fee.p.note_diff': ['原因（金额和提交的不一样时必填）', 'Why (needed when the amount is not the one sent in)'],
+  'ad.fee.p.note': ['原因（必填，商家看得到）', 'Why (needed; the merchant reads it)'],
+  'ad.fee.p.revoke_warn': ['撤销后这笔钱重新算进欠费，原来的记录留着。', 'The amount counts as owed again; the first record stays as it was.'],
+  'ad.fee.p.bad_amount': ['请填实际到账的金额', 'Write the amount that arrived'],
+  'ad.fee.p.need_note': ['请写原因（2 到 200 个字）', 'Write why, in 2 to 200 characters'],
+  'ad.fee.p.done': ['已处理', 'Done'],
+  // ---- accounts ----
+  'ad.fee.a.hint': ['商家付平台服务费时，按门店所在国家看到这里启用的收款方式。至少填账号或传一张收款码。',
+    'A merchant paying its fees sees the accounts switched on here for its store\'s country. Give the number, a picture of the code, or both.'],
+  'ad.fee.a.add': ['加一个收款方式', 'Add a way to pay'], 'ad.fee.a.edit': ['改', 'Edit'], 'ad.fee.a.editing': ['改收款方式 #{n}', 'Edit way to pay #{n}'],
+  'ad.fee.a.country': ['国家代码（两位字母，如 PH）', 'Country code (two letters, like PH)'], 'ad.fee.a.title': ['名称（如 GCash、BDO 银行转账）', 'Name (like GCash, BDO bank transfer)'],
+  'ad.fee.a.holder': ['户名', 'Account name'], 'ad.fee.a.account_no': ['账号', 'Account number'], 'ad.fee.a.note': ['给商家的说明', 'Note to merchants'],
+  'ad.fee.a.sort': ['排序（小的在前）', 'Order (lowest first)'], 'ad.fee.a.active': ['启用', 'On'], 'ad.fee.a.off': ['已停用', 'Off'],
+  'ad.fee.a.qr': ['收款码', 'Code picture'], 'ad.fee.a.qr_add': ['上传收款码', 'Upload the code'], 'ad.fee.a.qr_drop': ['去掉收款码', 'Remove the code'],
+  'ad.fee.a.qr_has': ['有收款码', 'Has a code'], 'ad.fee.a.qr_new': ['已选新的收款码，保存后生效', 'New picture chosen: it counts once saved'],
+  'ad.fee.a.save': ['保存', 'Save'], 'ad.fee.a.cancel': ['取消', 'Cancel'], 'ad.fee.a.saved': ['已保存', 'Saved'],
+  'ad.fee.a.c.way': ['收款方式', 'Way to pay'], 'ad.fee.a.c.account': ['户名和账号', 'Account'], 'ad.fee.a.none': ['还没有收款方式，商家现在没法付款', 'No way to pay yet: merchants cannot pay'],
+  // ---- the platform's own changes ----
+  'ad.fee.h.receipt': ['记收款', 'Write a receipt'], 'ad.fee.h.waive': ['减免', 'Take off'], 'ad.fee.h.adjust': ['更正', 'Correct'], 'ad.fee.h.refund': ['退预存', 'Pay back'],
+  'ad.fee.h.statements': ['月账单', 'Statements'],
+  'ad.fee.h.receipt_hint': ['商家已经付了但没在系统里提交（比如当面给的现金）：直接记一笔收款，马上从欠费里减掉。多的算预存。',
+    'The merchant paid without sending it in here (cash in hand, say): write the receipt and it comes off what is owed at once. What is over is kept as paid ahead.'],
+  'ad.fee.h.waive_hint': ['不收了的那部分：最多减到欠费为 0。', 'What is not asked for any more: at most what is owed.'],
+  'ad.fee.h.adjust_hint': ['记错了的服务费：多记了就减，少记了就加。减最多减到“记过的服务费合计”为 0。',
+    'Fees that were charged wrongly: less when too much was charged, more when too little. At most down to nothing charged in all.'],
+  'ad.fee.h.refund_hint': ['把商家预存的钱退给商家（线下转回去以后在这里记）：最多退预存的数。', 'Money paid ahead that was sent back to the merchant (write it here once sent): at most what is paid ahead.'],
+  'ad.fee.h.owes': ['现在欠 {v}', 'Owes {v} now'], 'ad.fee.h.prepaid': ['现在预存 {v}', '{v} paid ahead now'],
+  'ad.fee.h.amount': ['金额', 'Amount'], 'ad.fee.h.method': ['怎么付的（如 现金、GCash）', 'Paid by (like cash, GCash)'], 'ad.fee.h.paid_at': ['收款时间（不填 = 现在；马尼拉时间）', 'When (empty: now; Manila time)'],
+  'ad.fee.h.dir': ['方向', 'Which way'], 'ad.fee.h.less': ['少收（减欠费）', 'Less (owed goes down)'], 'ad.fee.h.more': ['补收（加欠费）', 'More (owed goes up)'],
+  'ad.fee.h.note': ['原因（必填，商家在明细里看得到）', 'Why (needed; the merchant reads it on its lines)'],
+  'ad.fee.h.save': ['确定', 'Do it'], 'ad.fee.h.done': ['已记账', 'Booked'],
+  'ad.fee.h.bad_amount': ['请填大于 0 的金额', 'Write an amount above 0'], 'ad.fee.h.bad_method': ['请填怎么付的', 'Say how it was paid'],
+  'ad.fee.h.most': ['最多 {v}', 'At most {v}'],
+  'ad.fee.e.FEE_WAIVE_OVER': ['减免不能超过现在欠的：最多 {v}', 'No more than what is owed can be taken off: at most {v}'],
+  'ad.fee.e.FEE_ADJUST_OVER': ['少收不能超过记过的服务费合计：最多 {v}', 'No more than what was charged in all can be taken back: at most {v}'],
+  'ad.fee.e.FEE_REFUND_OVER': ['退的不能超过预存的：最多 {v}', 'No more than what is paid ahead can be paid back: at most {v}'],
+  'ad.fee.e.FEE_REVOKE_SHORT': ['这笔付款的一部分后来已经退给商家了，先更正那一笔：现在最多能撤销 {v}', 'Part of this payment was paid back to the merchant since; correct that first: at most {v} can be taken back'],
+  'ad.fee.e.FEE_PAY_DECIDED': ['这笔付款已经处理过了，刷新看看。', 'This payment is not waiting any more: look again.'],
+  // the kinds of line, for the filter and the table
+  'ad.fee.l.fee_pay': ['付款', 'Payment'], 'ad.fee.l.fee_pay_revoke': ['撤销付款', 'Payment taken back'], 'ad.fee.l.fee_offset': ['平台券月结款抵扣', 'Set against a coupon statement'],
+  'ad.fee.l.fee_waive': ['减免', 'Taken off'], 'ad.fee.l.fee_adjust': ['更正', 'Corrected'], 'ad.fee.l.fee_refund': ['退预存', 'Paid back'],
+})

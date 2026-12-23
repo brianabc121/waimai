@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -21,6 +23,33 @@ func (s *Server) platformFeeRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/fees/rates", s.adminFeeRates)
 	admin.POST("/fees/rates", s.adminSaveFeeRate)
 	admin.POST("/fees/rates/:id/cancel", s.adminCancelFeeRate)
+
+	// paying the fees (§4.7): the merchant says what it sent, the platform
+	// confirms what arrived
+	auth.GET("/merchant/branches/:bid/fees/pay-accounts", s.feePayAccounts)
+	auth.GET("/merchant/branches/:bid/fees/pay-accounts/:id/qr", s.feePayAccountQR)
+	auth.POST("/merchant/branches/:bid/fees/proofs", s.addFeeProof)
+	auth.GET("/merchant/branches/:bid/fees/payments", s.feePayments)
+	auth.POST("/merchant/branches/:bid/fees/payments", s.submitFeePayment)
+	auth.POST("/merchant/branches/:bid/fees/payments/:id/withdraw", s.withdrawFeePayment)
+	auth.GET("/merchant/branches/:bid/fees/payments/:id/proof", s.feePaymentProof)
+	auth.GET("/merchant/branches/:bid/fees/statements", s.feeStatements)
+	admin.GET("/fees/pay-accounts", s.adminFeePayAccounts)
+	admin.POST("/fees/pay-accounts", s.adminSaveFeePayAccount)
+	admin.POST("/fees/pay-accounts/:id", s.adminSaveFeePayAccount)
+	admin.GET("/fees/pay-accounts/:id/qr", s.adminFeePayAccountQR)
+	admin.POST("/fees/files", s.adminAddFeeFile)
+	admin.GET("/fees/files/:id", s.adminFeeFile)
+	admin.GET("/fees/payments", s.adminFeePayments)
+	admin.POST("/fees/payments/:id/confirm", s.adminConfirmFeePayment)
+	admin.POST("/fees/payments/:id/reject", s.adminRejectFeePayment)
+	admin.POST("/fees/payments/:id/revoke", s.adminRevokeFeePayment)
+	admin.GET("/fees/payments/:id/proof", s.adminFeePaymentProof)
+	admin.GET("/fees/merchants/:mid/statements", s.adminFeeStatements)
+	admin.POST("/fees/merchants/:mid/receipt", s.adminFeeReceipt)
+	admin.POST("/fees/merchants/:mid/waive", s.adminFeeChange((*app.App).WaiveFee))
+	admin.POST("/fees/merchants/:mid/adjust", s.adminFeeChange((*app.App).AdjustFee))
+	admin.POST("/fees/merchants/:mid/refund", s.adminFeeChange((*app.App).RefundFeePrepaid))
 }
 
 func feeLineFilter(c *gin.Context) app.FeeLineFilter {
@@ -110,4 +139,249 @@ func (s *Server) adminCancelFeeRate(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.CancelFeeRate(c, adminActor(c), id))
+}
+
+// ---- paying the fees ----
+
+func (s *Server) feePayAccounts(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.FeePayAccounts(c, bid, c.Query("currency"))
+	reply(c, gin.H{"accounts": out}, err)
+}
+
+func (s *Server) feePayAccountQR(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.FeePayAccountQR(c, bid, id)
+	sendPhoto(c, f, err)
+}
+
+// addFeeProof keeps the photo of a transfer before the payment is sent: the
+// JPEG as the body, or ?upload= when it went straight to the object store.
+// Paying is the owner's (as the store's bank details are).
+func (s *Server) addFeeProof(c *gin.Context) {
+	bid, ok := branchScope(c, pOwner)
+	if !ok {
+		return
+	}
+	up, ok := incoming(c, uploadActor(c, "staff"), app.ProofMaxBytes, "the photo is larger than 600 KB")
+	if !ok {
+		return
+	}
+	id, err := s.App.AddFeeFile(c, "proof", bid, currentUser(c).ID, up)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) feePayments(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.FeePayments(c, bid, queryInt(c, "before"))
+	reply(c, out, err)
+}
+
+func (s *Server) submitFeePayment(c *gin.Context) {
+	bid, ok := branchScope(c, pOwner)
+	if !ok {
+		return
+	}
+	var in app.FeePayInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SubmitFeePayment(c, currentUser(c), bid, c.GetHeader("Idempotency-Key"), in)
+	reply(c, gin.H{"payment": out}, err)
+}
+
+func (s *Server) withdrawFeePayment(c *gin.Context) {
+	bid, ok := branchScope(c, pOwner)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.WithdrawFeePayment(c, currentUser(c), bid, id)
+	reply(c, gin.H{"payment": out}, err)
+}
+
+func (s *Server) feePaymentProof(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.FeePaymentProof(c, bid, id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) feeStatements(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.FeeStatements(c, bid, c.Query("currency"))
+	reply(c, gin.H{"statements": out}, err)
+}
+
+func (s *Server) adminFeePayAccounts(c *gin.Context) {
+	out, err := s.App.AdminFeePayAccounts(c)
+	reply(c, gin.H{"accounts": out}, err)
+}
+
+func (s *Server) adminSaveFeePayAccount(c *gin.Context) {
+	var id int64
+	if c.Param("id") != "" {
+		var ok bool
+		if id, ok = idParam(c, "id"); !ok {
+			return
+		}
+	}
+	var in app.FeePayAccountInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveFeePayAccount(c, adminActor(c), id, in)
+	reply(c, gin.H{"account": out}, err)
+}
+
+func (s *Server) adminFeePayAccountQR(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.FeePayAccountQR(c, 0, id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) adminAddFeeFile(c *gin.Context) {
+	up, ok := incoming(c, uploadActor(c, "admin"), app.ProofMaxBytes, "the picture is larger than 600 KB")
+	if !ok {
+		return
+	}
+	id, err := s.App.AddFeeFile(c, "qr", 0, currentUser(c).ID, up)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) adminFeeFile(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.FeeFile(c, id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) adminFeePayments(c *gin.Context) {
+	out, err := s.App.AdminFeePayments(c, c.Query("status"), queryInt(c, "merchant_id"), queryInt(c, "before"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminConfirmFeePayment(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Amount int64  `json:"amount"` // 0: what the merchant said
+		Note   string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.ConfirmFeePayment(c, adminActor(c), id, in.Amount, in.Note, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"payment": out}, err)
+}
+
+func (s *Server) adminRejectFeePayment(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Note string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.RejectFeePayment(c, adminActor(c), id, in.Note)
+	reply(c, gin.H{"payment": out}, err)
+}
+
+func (s *Server) adminRevokeFeePayment(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Note string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.RevokeFeePayment(c, adminActor(c), id, in.Note, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"payment": out}, err)
+}
+
+func (s *Server) adminFeePaymentProof(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.FeePaymentProof(c, 0, id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) adminFeeStatements(c *gin.Context) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	out, err := s.App.AdminFeeStatements(c, mid, c.Query("currency"))
+	reply(c, gin.H{"statements": out}, err)
+}
+
+func (s *Server) adminFeeReceipt(c *gin.Context) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	var in app.FeeReceiptInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.RecordFeeReceipt(c, adminActor(c), mid, in, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"payment": out}, err)
+}
+
+// adminFeeChange is one of the platform's own changes to what a merchant
+// owes: taking some off, correcting what was charged, paying back what was
+// paid ahead. Each needs its reason and is done once per key.
+func (s *Server) adminFeeChange(do func(*app.App, context.Context, app.AdminActor, int64, app.FeeChangeInput, string) (*app.FeeSummary, error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		mid, ok := idParam(c, "mid")
+		if !ok {
+			return
+		}
+		var in app.FeeChangeInput
+		if !bind(c, &in) {
+			return
+		}
+		out, err := do(s.App, c, adminActor(c), mid, in, c.GetHeader("Idempotency-Key"))
+		reply(c, out, err)
+	}
 }

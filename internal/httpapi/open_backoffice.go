@@ -142,6 +142,13 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/riders/:rid/swap":          true,
 	"POST /api/v1/merchant/swaps/:id/take":                          true,
 	"POST /api/v1/merchant/swaps/:id/cancel":                        true,
+	// paying the platform's fee is the owner's own act: saying that a
+	// transfer was made, its photo, taking that back
+	// (docs/PLATFORM_FEE_DESIGN.md §4.7). A key is never the owner, and
+	// reads the fee pages as before.
+	"POST /api/v1/merchant/branches/:bid/fees/payments":              true,
+	"POST /api/v1/merchant/branches/:bid/fees/payments/:id/withdraw": true,
+	"POST /api/v1/merchant/branches/:bid/fees/proofs":                true,
 }
 
 // keyMoneyParts and keyMoneyRoutes are the back office's writes that move
