@@ -367,6 +367,8 @@ const (
 	keyMoneyOff = "money_off"
 	// keyUnlisted: a write nobody has sorted for keys yet (keyWrites)
 	keyUnlisted = "unlisted"
+	// keyReadOnly: any write, for a key the owner made read-only
+	keyReadOnly = "read_only"
 )
 
 // keyRouteRule says whether a key may call the route, and if not why; hq

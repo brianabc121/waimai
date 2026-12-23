@@ -541,6 +541,7 @@ GET /me
   $.data.key.name string
   $.data.key.permissions array
   $.data.key.permissions[] string
+  $.data.key.read_only boolean
   $.data.key.store_ids array
   $.data.key.store_ids[] string
   $.data.limits object

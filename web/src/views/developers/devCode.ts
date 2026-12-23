@@ -8,13 +8,16 @@
 export type Schema = Record<string, any>
 export type Spec = Record<string, any>
 
-export interface Param { name: string; in: string; required: boolean; description?: string }
+// descriptionZh, noteZh, summaryZh: the Chinese of the same sentence, when the
+// description gives one (x-hippo-description-zh, x-hippo-summary-zh)
+export interface Param { name: string; in: string; required: boolean; description?: string; descriptionZh?: string }
 // a field of a body or of an answer, by where it is: lines[].name
-export interface Field { name: string; type: string; note: string; required: boolean }
+export interface Field { name: string; type: string; note: string; noteZh?: string; required: boolean }
 export interface Op {
   method: string
   path: string
   summary: string
+  summaryZh?: string
   tag: string
   perms: string[]
   limit: string
@@ -63,6 +66,14 @@ function typeOf(schema: Schema, spec: Spec): string {
   return types.join(' | ')
 }
 
+// zhOf is the Chinese of a thing's description, '' when the spec gives none.
+export const zhOf = (thing: Record<string, any> | null | undefined): string => thing?.['x-hippo-description-zh'] ?? ''
+
+// said picks what a reader is shown of a sentence the spec says in English
+// and, for most, in Chinese too: the Chinese for a reader of Chinese when
+// there is one.
+export const said = (chinese: boolean, en: string | undefined, zh: string | undefined): string => (chinese && zh) || en || ''
+
 // fieldsOf lists a schema's fields a line each, by where they are (lines[]
 // each of a list, by_day{} each value of a table by a key that is data).
 export function fieldsOf(schema: Schema | null | undefined, spec: Spec = {}, at = '', depth = 0, out: Field[] = []): Field[] {
@@ -70,14 +81,14 @@ export function fieldsOf(schema: Schema | null | undefined, spec: Spec = {}, at 
   const { s } = refOf(schema, spec)
   for (const [k, v] of Object.entries<Schema>(s.properties ?? {})) {
     const name = at ? at + '.' + k : k
-    out.push({ name, type: typeOf(v, spec), note: v?.description ?? refOf(v, spec).s.description ?? '', required: Array.isArray(s.required) && s.required.includes(k) })
+    out.push({ name, type: typeOf(v, spec), note: v?.description ?? refOf(v, spec).s.description ?? '', noteZh: zhOf(v) || zhOf(refOf(v, spec).s), required: Array.isArray(s.required) && s.required.includes(k) })
     fieldsOf(v, spec, name, depth + 1, out)
   }
   if (s.items) fieldsOf(s.items, spec, at + '[]', depth + 1, out)
   if (s.additionalProperties && typeof s.additionalProperties === 'object') {
     const v = s.additionalProperties as Schema
     const inner = refOf(v, spec).s
-    if (!inner.properties && !inner.items) out.push({ name: at + '{}', type: typeOf(v, spec), note: v.description ?? '', required: false })
+    if (!inner.properties && !inner.items) out.push({ name: at + '{}', type: typeOf(v, spec), note: v.description ?? '', noteZh: zhOf(v), required: false })
     fieldsOf(v, spec, at + '{}', depth + 1, out)
   }
   return out
@@ -101,9 +112,9 @@ export function opsOf(spec: Spec): Op[] {
       const body = op.requestBody?.content?.['application/json']?.schema ?? null
       const answer = answerOf(op)
       out.push({
-        method: method.toUpperCase(), path, summary: op.summary ?? '', tag: (op.tags ?? [])[0] ?? '',
+        method: method.toUpperCase(), path, summary: op.summary ?? '', summaryZh: op['x-hippo-summary-zh'] ?? '', tag: (op.tags ?? [])[0] ?? '',
         perms: op['x-hippo-permissions'] ?? [], limit: op['x-hippo-limit'] ?? '', money: !!op['x-hippo-money'],
-        params: (op.parameters ?? []).map((p: any) => ({ name: p.name, in: p.in, required: !!p.required, description: p.description })),
+        params: (op.parameters ?? []).map((p: any) => ({ name: p.name, in: p.in, required: !!p.required, description: p.description, descriptionZh: zhOf(p) })),
         body, bodyFields: fieldsOf(body, spec), status: answer.status, returns: fieldsOf(answer.schema, spec),
         open: Array.isArray(op.security) && op.security.length === 0,
         ...(op.deprecated ? { retiring: { since: op['x-hippo-deprecated-since'] ?? '', sunset: op['x-hippo-sunset'] ?? '', instead: op['x-hippo-instead'] ?? '' } } : {}),

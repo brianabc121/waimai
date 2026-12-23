@@ -335,6 +335,14 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 	oc.caller = caller
 	c.Set("user", caller.User)
 	s.touchKey(c, caller.Key.ID, ip, start)
+	// a key that only reads: a write is refused here, whatever its
+	// permissions, at the stable API and at the back office's routes alike
+	// (评估 96a6f25 第 6 批)
+	if caller.Key.ReadOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this key is read-only: it reads (GET) and changes nothing",
+			map[string]any{"why": keyReadOnly}))
+		return nil, false
+	}
 
 	// 5. the server first: when it is busy the open API waits (§8.5)
 	if s.openBusy() {
@@ -501,14 +509,26 @@ func (s *Server) openLimit(c *gin.Context, oc *openContext, caller *app.OpenCall
 		window = max(1, int(math.Ceil(burst/rate)))
 	}
 	policy := fmt.Sprintf(`"%s";q=%d;w=%d`, class, int(burst), window)
-	state := fmt.Sprintf(`"%s";r=%d;t=%d`, class, left, full)
+	state := rateLimitItem(class, left, full)
 	if lim.Quarter.Rate > 0 {
 		policy += fmt.Sprintf(`, "15m";q=%d;w=900`, lim.Quarter.Rate)
-		state += fmt.Sprintf(`, "15m";r=%d;t=%d`, max(0, quarterLeft-1), untilQuarter)
+		state += ", " + rateLimitItem("15m", max(0, quarterLeft-1), untilQuarter)
 	}
 	c.Header("RateLimit-Policy", policy)
 	c.Header("RateLimit", state)
 	return true
+}
+
+// rateLimitItem is one policy's state in the RateLimit header: what is
+// left of it and in how many seconds it is whole again. a and w are the
+// names of draft-ietf-httpapi-ratelimit-headers-12 (the available quota and
+// the effective window: no more than a in the next w seconds). The seconds
+// until a policy is whole serve as its window: a caller that keeps to it is
+// never limited, and a bucket that fills again meanwhile only gives more. r
+// and t are what the drafts before it called the two and what this API sent
+// from its first day, kept beside them: /v1 only gains (评估 96a6f25 第 6 批).
+func rateLimitItem(policy string, left, seconds int) string {
+	return fmt.Sprintf(`"%s";r=%d;t=%d;a=%d;w=%d`, policy, left, seconds, left, seconds)
 }
 
 func (s *Server) openQuarterEnds() time.Time {

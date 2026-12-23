@@ -42,7 +42,7 @@ const tagName = (tag: string) => t('dv.tag.' + tag) === 'dv.tag.' + tag ? tag : 
 const groups = computed(() => {
   const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const hit = (o: Op) => !words.length || words.every(w =>
-    (o.method + ' ' + o.path + ' ' + o.summary + ' ' + o.perms.join(' ') + ' ' + tagName(o.tag)).toLowerCase().includes(w))
+    (o.method + ' ' + o.path + ' ' + o.summary + ' ' + (o.summaryZh ?? '') + ' ' + o.perms.join(' ') + ' ' + tagName(o.tag)).toLowerCase().includes(w))
   const out: { tag: string; ops: Op[] }[] = []
   for (const o of ops.value) {
     if (!hit(o)) continue
@@ -119,7 +119,7 @@ const firstCall = computed(() => {
 // ---- changelog, newest first ----
 // a third value marks a change that was not compatible (before the freeze)
 const changes: [string, string, boolean?][] = [
-  ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-23', 'dv.c.21'], ['2026-12-23', 'dv.c.20'], ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -591,5 +593,305 @@ func TestEvalOpenRetiringSaysSo(t *testing.T) {
 	if op["deprecated"] != true || op["x-hippo-deprecated-since"] != "2027-01-01" || op["x-hippo-sunset"] != "2028-01-01" ||
 		op["x-hippo-instead"] != "GET /stores/{store}/people" {
 		t.Fatalf("openapi.json: %v", op)
+	}
+}
+
+// 第 6 批. A read-only key reads and changes nothing, whatever its
+// permissions, at the stable API and at the back office's routes; it
+// cannot have 动钱 on; made to write again, it writes.
+func TestEvalReadOnlyKey(t *testing.T) {
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := twoStepOwner(t, f)
+	var cur string
+	noErr(t, a.DB.QueryRow(context.Background(), `SELECT currency FROM branches WHERE id=$1`, f.branchID).Scan(&cur))
+	perms := []string{app.PermOrderView, app.PermOrderManual, app.PermMenuSoldOut, app.PermMenuEdit}
+	// 动钱 and read-only together: refused, the field named
+	st, out := owner.do("POST", "/merchant/branches/"+b+"/open-keys", map[string]any{"name": uniq("ro"), "all_branches": true, "perms": perms,
+		"read_only": true, "money": true, "money_caps": map[string]any{cur: 100000}, "password": "password1"})
+	if d, _ := out["error"].(map[string]any); st != 422 || errCode(out) != "VALIDATION" || fmt.Sprint(d["details"]) != "map[field:read_only]" {
+		t.Fatalf("a read-only key that moves money: %d %v", st, out)
+	}
+	id, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms, "read_only": true})
+	call := newOpenCall(t, token)
+	why := func(out map[string]any) any {
+		d, _ := out["error"].(map[string]any)["details"].(map[string]any)
+		return d["why"]
+	}
+	// it says so of itself, and reads
+	_, me := call.want(200, "", "GET", "/me")
+	if got := me["data"].(map[string]any)["key"].(map[string]any)["read_only"]; got != true {
+		t.Fatalf("/me read_only: %v", got)
+	}
+	call.want(200, "", "GET", "/stores/"+b+"/orders")
+	back := keyed(t, token)
+	back.want(200, "", "GET", "/merchant/branches/"+b+"/menu", nil, "Authorization", "Bearer "+token, "X-Requested-With", "")
+
+	// a write of the stable API, one it has the permission for: refused at the door
+	order := map[string]any{"service_type": "pickup", "member": map[string]any{"phone": "+639171230066", "source": "wechat"},
+		"items": []map[string]any{{"item_id": fmt.Sprint(f.itemID), "qty": 1}}}
+	orders := func() (n int) {
+		noErr(t, a.DB.QueryRow(context.Background(), `SELECT count(*) FROM orders WHERE branch_id=$1`, f.branchID).Scan(&n))
+		return n
+	}
+	before := orders()
+	_, out, _ = call.write(403, "KEY_NOT_ALLOWED", "POST", "/stores/"+b+"/manual-orders", order, "Idempotency-Key", uniq("k"))
+	if why(out) != "read_only" || orders() != before {
+		t.Fatalf("a read-only key's order: why %v, %d orders more", why(out), orders()-before)
+	}
+	// a quote changes nothing and is refused all the same: the key sends GET only
+	_, out, _ = call.write(403, "KEY_NOT_ALLOWED", "POST", "/stores/"+b+"/manual-orders/quote", order, "Idempotency-Key", uniq("k"))
+	if why(out) != "read_only" {
+		t.Fatalf("a read-only key's quote: why %v", why(out))
+	}
+	// and a write of the back office's
+	item := fmt.Sprintf("/merchant/branches/%s/items/%d", b, f.itemID)
+	out = back.want(403, "KEY_NOT_ALLOWED", "PATCH", item, map[string]any{"sold_out": true}, "Authorization", "Bearer "+token, "X-Requested-With", "")
+	if why(out) != "read_only" {
+		t.Fatalf("a read-only key at the back office: why %v", why(out))
+	}
+
+	// the owner lets it write: it does; the list says which it is
+	keys := owner.want(200, "", "GET", "/merchant/branches/"+b+"/open-keys", nil)
+	found := false
+	for _, k := range keys["keys"].([]any) {
+		if k := k.(map[string]any); int64(k["id"].(float64)) == id {
+			found = k["read_only"] == true
+		}
+	}
+	if !found {
+		t.Fatalf("the list does not mark the read-only key: %v", keys)
+	}
+	owner.want(200, "", "PUT", fmt.Sprintf("/merchant/branches/%s/open-keys/%d", b, id), map[string]any{"name": uniq("rw"), "all_branches": true,
+		"perms": perms, "read_only": false, "password": "password1"})
+	call.write(201, "", "POST", "/stores/"+b+"/manual-orders", order, "Idempotency-Key", uniq("k"))
+	if orders() != before+1 {
+		t.Fatalf("made to write again: %d orders more", orders()-before)
+	}
+}
+
+// 第 6 批. A body that does not fit says which field, with its place in a
+// list, and what it should have been (§6.4).
+func TestEvalBodyErrorsNameTheField(t *testing.T) {
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := twoStepOwner(t, f)
+	kid, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView, app.PermOrderManual}})
+	call := newOpenCall(t, token)
+	place := "/stores/" + b + "/manual-orders"
+	item := fmt.Sprint(f.itemID)
+	details := func(body any) (map[string]any, string) {
+		t.Helper()
+		_, out, _ := call.write(422, "VALIDATION", "POST", place, body, "Idempotency-Key", uniq("k"))
+		e := out["error"].(map[string]any)
+		d, _ := e["details"].(map[string]any)
+		return d, fmt.Sprint(e["message"])
+	}
+	order := func(items ...map[string]any) map[string]any {
+		return map[string]any{"service_type": "pickup", "member": map[string]any{"phone": "+639171230067", "source": "wechat"}, "items": items}
+	}
+	// the second line's quantity is a word
+	d, msg := details(order(map[string]any{"item_id": item, "qty": 1}, map[string]any{"item_id": item, "qty": "two"}))
+	if d["field"] != "items[1].qty" || d["expected"] != "integer" || d["got"] != "string" ||
+		msg != "invalid JSON body: items[1].qty must be an integer, not a string" {
+		t.Fatalf("a quantity that is a word: %v %q", d, msg)
+	}
+	// an id that is no string of digits: ids are strings here
+	d, msg = details(order(map[string]any{"item_id": "abc", "qty": 1}))
+	if d["field"] != "items[0].item_id" || d["expected"] != "id" || !strings.Contains(msg, "must be an id (a string of digits)") {
+		t.Fatalf("an id that is a word: %v %q", d, msg)
+	}
+	// a list where an object goes, deeper
+	d, _ = details(map[string]any{"service_type": "pickup", "member": []string{"x"}, "items": []map[string]any{{"item_id": item, "qty": 1}}})
+	if d["field"] != "member" || d["expected"] != "object" || d["got"] != "array" {
+		t.Fatalf("a list for the member: %v", d)
+	}
+	// the log of calls names the field too (调用记录)
+	noErr(t, httpSrv.OpenStats.Flush(context.Background()))
+	var field string
+	noErr(t, a.DB.QueryRow(context.Background(), `SELECT field FROM open_api_requests WHERE key_id=$1 AND code='VALIDATION'
+		ORDER BY id DESC LIMIT 1`, kid).Scan(&field))
+	if field != "member" {
+		t.Fatalf("the log's field: %q", field)
+	}
+}
+
+// 第 6 批. The RateLimit header names what is left as the IETF draft now
+// does (a, w), beside the names it had from the first day (r, t).
+func TestEvalRateLimitNames(t *testing.T) {
+	f := newFixture(t)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView}})
+	h, _ := newOpenCall(t, token).want(200, "", "GET", "/me")
+	// "read";r=19;t=1;a=19;w=1, "15m";r=4999;t=…;a=4999;w=…
+	re := regexp.MustCompile(`^"read";r=(\d+);t=(\d+);a=(\d+);w=(\d+), "15m";r=(\d+);t=(\d+);a=(\d+);w=(\d+)$`)
+	m := re.FindStringSubmatch(h.Get("RateLimit"))
+	if m == nil || m[1] != m[3] || m[2] != m[4] || m[5] != m[7] || m[6] != m[8] {
+		t.Fatalf("RateLimit: %q", h.Get("RateLimit"))
+	}
+	if !strings.HasPrefix(h.Get("RateLimit-Policy"), `"read";q=`) {
+		t.Fatalf("RateLimit-Policy: %q", h.Get("RateLimit-Policy"))
+	}
+}
+
+// 第 6 批. What the stable API's description says in English it says in
+// Chinese too: every endpoint's summary, every parameter's note and every
+// field's note of a write's body carries its Chinese beside it, and the table
+// of them (open_zh.go) holds no sentence the description no longer says.
+func TestEvalOpenDocsInChinese(t *testing.T) {
+	_, doc := newOpenCall(t, "").want(200, "", "GET", "/openapi.json")
+	m := func(v any) map[string]any {
+		x, _ := v.(map[string]any)
+		return x
+	}
+	chinese := regexp.MustCompile(`\p{Han}`)
+	said := map[string]bool{}
+	missing := []string{}
+	// has checks one thing that carries a sentence under key
+	has := func(where string, thing map[string]any, key string) {
+		en, _ := thing[key].(string)
+		if en == "" {
+			return
+		}
+		said[en] = true
+		if zh, _ := thing["x-hippo-"+key+"-zh"].(string); !chinese.MatchString(zh) {
+			missing = append(missing, fmt.Sprintf("%s: %q", where, en))
+		}
+	}
+	var fields func(where string, schema map[string]any)
+	fields = func(where string, schema map[string]any) {
+		has(where, schema, "description")
+		for name, p := range m(schema["properties"]) {
+			fields(where+"."+name, m(p))
+		}
+		if items := m(schema["items"]); items != nil {
+			fields(where+"[]", items)
+		}
+	}
+	ops := 0
+	for path, item := range m(doc["paths"]) {
+		for method, v := range m(item) {
+			op := m(v)
+			where := strings.ToUpper(method) + " " + path
+			ops++
+			if s, _ := op["summary"].(string); s == "" {
+				t.Fatalf("%s has no summary", where)
+			}
+			has(where, op, "summary")
+			params, _ := op["parameters"].([]any)
+			for _, p := range params {
+				has(where+" "+fmt.Sprint(m(p)["name"]), m(p), "description")
+			}
+			body := m(op["requestBody"])
+			has(where+" body", body, "description")
+			fields(where+" body", m(m(m(body["content"])["application/json"])["schema"]))
+		}
+	}
+	if ops != len(httpSrv.OpenRouteList()) || ops < 98 {
+		t.Fatalf("%d endpoints described, %d routes", ops, len(httpSrv.OpenRouteList()))
+	}
+	// an event, which the webhooks send
+	fields("Event", m(m(m(doc["components"])["schemas"])["Event"]))
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		t.Fatalf("%d sentences of the description have no Chinese in open_zh.go:\n%s", len(missing), strings.Join(missing, "\n"))
+	}
+	stale := []string{}
+	for en := range httpapi.OpenZh() {
+		if !said[en] {
+			stale = append(stale, en)
+		}
+	}
+	if len(stale) > 0 {
+		sort.Strings(stale)
+		t.Fatalf("%d sentences in open_zh.go that the description no longer says:\n%s", len(stale), strings.Join(stale, "\n"))
+	}
+	// two of them, as written
+	me := m(m(m(doc["paths"])["/me"])["get"])
+	if me["summary"] != "The key: its stores, permissions and limits" || me["x-hippo-summary-zh"] != "这把密钥：能碰的门店、权限和额度" {
+		t.Fatalf("GET /me: %v / %v", me["summary"], me["x-hippo-summary-zh"])
+	}
+	accept := m(m(m(m(m(m(m(m(doc["paths"])["/orders/{order}/accept"])["post"])["requestBody"])["content"])["application/json"])["schema"])["properties"])
+	if v := m(accept["expected_version"]); v["x-hippo-description-zh"] != "你看到的订单版本；这之后订单又变过就回 409 VERSION_CONFLICT。0 或不填不检查" {
+		t.Fatalf("expected_version: %v", v)
+	}
+}
+
+// 第 6 批. A caller that asks for Chinese (Accept-Language) reads the open
+// API's own errors in Chinese, the English after it in brackets; without the
+// header, and for a code that is a call's own business, the message is as it
+// was (§6.4).
+func TestEvalOpenErrorsInChinese(t *testing.T) {
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := twoStepOwner(t, f)
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView, app.PermOrderManual}, "read_only": true})
+	call := newOpenCall(t, token)
+	msg := func(out map[string]any) string {
+		e, _ := out["error"].(map[string]any)
+		return fmt.Sprint(e["message"])
+	}
+	han := regexp.MustCompile(`\p{Han}`)
+
+	// a permission the key lacks: in English as ever, in Chinese when asked
+	_, out := call.want(403, "FORBIDDEN", "GET", "/stores/"+b+"/members")
+	en := msg(out)
+	if en == "" || han.MatchString(en) {
+		t.Fatalf("without Accept-Language: %q", en)
+	}
+	for _, lang := range []string{"zh-CN,zh;q=0.9,en;q=0.8", "zh-TW", "zh"} {
+		_, out = call.want(403, "FORBIDDEN", "GET", "/stores/"+b+"/members", "Accept-Language", lang)
+		if got := msg(out); got != "密钥没勾这项权限，或者碰不到这家店（"+en+"）" {
+			t.Fatalf("Accept-Language %s: %q", lang, got)
+		}
+	}
+	// English first: English
+	_, out = call.want(403, "FORBIDDEN", "GET", "/stores/"+b+"/members", "Accept-Language", "en-US,zh;q=0.5")
+	if msg(out) != en {
+		t.Fatalf("English asked first: %q", msg(out))
+	}
+	// a code answered for several reasons says which (details.why)
+	st, _, out := call.do("POST", "/stores/"+b+"/manual-orders/quote", "Accept-Language", "zh-CN", "Idempotency-Key", uniq("k"))
+	if st != 403 || errCode(out) != "KEY_NOT_ALLOWED" ||
+		msg(out) != "这把密钥是只读的：只能读（GET），不能改任何东西（this key is read-only: it reads (GET) and changes nothing）" {
+		t.Fatalf("a read-only key's write in Chinese: %d %q", st, msg(out))
+	}
+	// no key at all
+	_, out = newOpenCall(t, "").want(401, "UNAUTHENTICATED", "GET", "/me", "Accept-Language", "zh")
+	if !strings.HasPrefix(msg(out), "没带 Authorization 头（") {
+		t.Fatalf("no key, in Chinese: %q", msg(out))
+	}
+	// the back office reached with a key speaks Chinese too; a person signed in there reads what they always did
+	back := keyed(t, token)
+	out = back.want(403, "KEY_NOT_ALLOWED", "PATCH", fmt.Sprintf("/merchant/branches/%s/items/%d", b, f.itemID), map[string]any{"sold_out": true},
+		"Authorization", "Bearer "+token, "X-Requested-With", "", "Accept-Language", "zh-CN")
+	if !strings.HasPrefix(msg(out), "这把密钥是只读的：") {
+		t.Fatalf("a key at the back office, in Chinese: %q", msg(out))
+	}
+	st, out = owner.do("GET", "/merchant/branches/999999999/menu", nil, "Accept-Language", "zh-CN")
+	if st < 400 || han.MatchString(msg(out)) {
+		t.Fatalf("a person at the back office: %d %q", st, msg(out))
+	}
+
+	// by code, by reason, and none for a call's own business
+	for _, c := range []struct {
+		code    string
+		details any
+		en, zh  string
+	}{
+		{"VALIDATION", map[string]any{"field": "items[1].qty"}, "invalid JSON body: items[1].qty must be an integer, not a string",
+			"参数不对（invalid JSON body: items[1].qty must be an integer, not a string）"},
+		{"KEY_NOT_ALLOWED", map[string]any{"why": "money_off"}, "this moves money: the owner turns on 动钱 on the key",
+			"这个接口动钱：要店主先在密钥上打开“动钱”（this moves money: the owner turns on 动钱 on the key）"},
+		{"KEY_NOT_ALLOWED", map[string]any{"why": "something new"}, "x", "密钥现在不能调这个接口（x）"},
+		{"KEY_NOT_ALLOWED", nil, "", "密钥现在不能调这个接口"},
+		{"PHONE_TOO_SHORT", map[string]any{"field": "member.phone"}, "the number is too short", "号码写得不对（the number is too short）"},
+		{"RATE_LIMITED", map[string]any{"limit": "read"}, "too many calls", "超过额度：按 Retry-After 等（too many calls）"},
+		{"SOLD_OUT", nil, "an item is sold out", ""},
+		{"STORED_CHANGED", map[string]any{"why": "read_only"}, "the amount changed", ""},
+	} {
+		if got := httpapi.OpenErrorZhOf(c.code, c.details, c.en); got != c.zh {
+			t.Fatalf("%s %v: %q, want %q", c.code, c.details, got, c.zh)
+		}
 	}
 }

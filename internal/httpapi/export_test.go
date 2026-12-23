@@ -56,6 +56,16 @@ func KeyWriteOff(t interface{ Cleanup(func()) }, mr string) {
 // the tests compare the list with the answers they get.
 func OpenShapesText() string { return openShapesText }
 
+// OpenZh is the Chinese of the stable API's description, by the English
+// sentence (open_zh.go).
+func OpenZh() map[string]string { return openZh() }
+
+// OpenErrorZhOf is an error's message in Chinese, "" for a code without one
+// (open_errors_zh.go).
+func OpenErrorZhOf(code string, details any, en string) string {
+	return openErrorZhOf(code, details, en)
+}
+
 func (s *Server) OpenRouteList() []string {
 	out := make([]string, 0, len(s.open.list))
 	for _, r := range s.open.list {

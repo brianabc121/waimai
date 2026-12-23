@@ -139,18 +139,21 @@ type OpenKey struct {
 	// only the keys' list fills it.
 	MoneyToday map[string]int64 `json:"money_today,omitempty"`
 	PII        bool             `json:"pii"`
-	AllowedIPs []string         `json:"allowed_ips"`
-	ExpiresAt  *time.Time       `json:"expires_at"`
-	CreatedBy  string           `json:"created_by"`
-	CreatedAt  time.Time        `json:"created_at"`
-	UpdatedAt  time.Time        `json:"updated_at"`
-	RevokedAt  *time.Time       `json:"revoked_at,omitempty"`
-	RevokeWhy  string           `json:"revoke_reason,omitempty"`
-	PausedAt   *time.Time       `json:"paused_at,omitempty"`
-	PauseWhy   string           `json:"pause_reason,omitempty"`
-	LastUsedAt *time.Time       `json:"last_used_at"`
-	LastUsedIP string           `json:"last_used_ip"`
-	State      string           `json:"state"`
+	// ReadOnly: whatever its permissions, it only reads (GET); every write
+	// is refused at the door (评估 96a6f25 第 6 批).
+	ReadOnly   bool       `json:"read_only"`
+	AllowedIPs []string   `json:"allowed_ips"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	CreatedBy  string     `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	RevokeWhy  string     `json:"revoke_reason,omitempty"`
+	PausedAt   *time.Time `json:"paused_at,omitempty"`
+	PauseWhy   string     `json:"pause_reason,omitempty"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	LastUsedIP string     `json:"last_used_ip"`
+	State      string     `json:"state"`
 	// ExpiresSoon: it expires within 14 days; Unused: nobody used it for
 	// 90 days (§5.2). The owner is told of each once (RemindOpenKeys).
 	ExpiresSoon bool `json:"expires_soon,omitempty"`
@@ -187,7 +190,7 @@ const openKeyCols = `k.id, k.merchant_id, k.name, k.mode, k.last4, k.old_last4, 
 	k.perms, k.money, k.money_caps, k.pii, k.allowed_ips, k.expires_at, k.created_by,
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = k.created_by), ''), k.created_at, k.updated_at,
 	k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.user_id, k.hq_perms,
-	CASE WHEN k.all_branches THEN open_owned_stores(k.scope_by, k.merchant_id) ELSE k.branch_ids END`
+	CASE WHEN k.all_branches THEN open_owned_stores(k.scope_by, k.merchant_id) ELSE k.branch_ids END, k.read_only`
 
 func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 	k := &OpenKey{}
@@ -196,7 +199,7 @@ func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 	if err := row.Scan(&k.ID, &k.MerchantID, &k.Name, &k.Mode, &last4, &oldLast4, &k.OldUntil, &k.AllBranches, &k.BranchIDs,
 		&k.Perms, &k.Money, &caps, &k.PII, &k.AllowedIPs, &k.ExpiresAt, &k.createdByID, &k.CreatedBy, &k.CreatedAt,
 		&k.UpdatedAt, &k.RevokedAt, &k.RevokeWhy, &k.PausedAt, &k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.UserID, &k.HQPerms,
-		&k.Reach); err != nil {
+		&k.Reach, &k.ReadOnly); err != nil {
 		return nil, err
 	}
 	k.Hint = OpenKeyHint(k.Mode, last4)
@@ -232,11 +235,13 @@ type OpenKeyInput struct {
 	BranchIDs   []int64  `json:"branch_ids"`
 	Perms       []string `json:"perms"`
 	// HQPerms: of OpenKeyHQPerms, for the boss of a chain only.
-	HQPerms    []string         `json:"hq_perms"`
-	Money      bool             `json:"money"`
-	MoneyCaps  map[string]int64 `json:"money_caps"`
-	PII        bool             `json:"pii"`
-	AllowedIPs []string         `json:"allowed_ips"`
+	HQPerms   []string         `json:"hq_perms"`
+	Money     bool             `json:"money"`
+	MoneyCaps map[string]int64 `json:"money_caps"`
+	PII       bool             `json:"pii"`
+	// ReadOnly: the key only reads; it cannot have 动钱 on with it.
+	ReadOnly   bool     `json:"read_only"`
+	AllowedIPs []string `json:"allowed_ips"`
 	// ExpiresAt nil is a year from now; NoExpiry keeps the key until it is revoked.
 	ExpiresAt *time.Time `json:"expires_at"`
 	NoExpiry  bool       `json:"no_expiry"`
@@ -449,6 +454,11 @@ func checkKeyInput(u *User, mid int64, all []int64, in *OpenKeyInput, currencies
 	}
 	slices.Sort(hq)
 	in.HQPerms = hq
+	// a key that only reads moves no money
+	if in.ReadOnly && in.Money {
+		return ErrD(http.StatusUnprocessableEntity, "VALIDATION", "a read-only key cannot move money: turn one of the two off",
+			map[string]any{"field": "read_only"})
+	}
 	caps := map[string]int64{}
 	if in.Money {
 		for _, b := range reach {
@@ -561,15 +571,15 @@ func (a *App) CreateOpenKey(ctx context.Context, u *User, branchID int64, in Ope
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO api_keys (merchant_id, user_id, name, mode, hash, last4, all_branches, branch_ids,
-			perms, money, money_caps, pii, allowed_ips, expires_at, created_by, updated_by, scope_by, hq_perms)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$15,$16) RETURNING id`,
+			perms, money, money_caps, pii, allowed_ips, expires_at, created_by, updated_by, scope_by, hq_perms, read_only)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$15,$16,$17) RETURNING id`,
 			mid, userID, in.Name, mode, a.openKeyHash(token), token[len(token)-4:], in.AllBranches, in.BranchIDs, in.Perms,
-			in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID, in.HQPerms).Scan(&id); err != nil {
+			in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID, in.HQPerms, in.ReadOnly).Scan(&id); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "open_key.created",
 			map[string]any{"key_id": id, "name": in.Name, "perms": in.Perms, "hq_perms": in.HQPerms, "all_branches": in.AllBranches,
-				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII})
+				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII, "read_only": in.ReadOnly})
 	})
 	if err != nil {
 		return nil, "", err
@@ -666,9 +676,10 @@ func (a *App) UpdateOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE api_keys SET name=$2, all_branches=$3, branch_ids=$4, perms=$5, money=$6, money_caps=$7,
-			pii=$8, allowed_ips=$9, expires_at=$10, updated_by=$11, scope_by=$11, updated_at=now(), hq_perms=$12 WHERE id=$1`,
+			pii=$8, allowed_ips=$9, expires_at=$10, updated_by=$11, scope_by=$11, updated_at=now(), hq_perms=$12, read_only=$13
+			WHERE id=$1`,
 			k.ID, in.Name, in.AllBranches, in.BranchIDs, in.Perms, in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID,
-			in.HQPerms); err != nil {
+			in.HQPerms, in.ReadOnly); err != nil {
 			return err
 		}
 		// the addresses it made narrow with it: its stores, the customers'
@@ -688,9 +699,10 @@ func (a *App) UpdateOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "open_key.updated",
 			map[string]any{"key_id": k.ID, "name": in.Name, "perms": in.Perms, "hq_perms": in.HQPerms, "all_branches": in.AllBranches,
-				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII, "webhooks_narrowed": narrowed, "before": map[string]any{
+				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII, "read_only": in.ReadOnly, "webhooks_narrowed": narrowed,
+				"before": map[string]any{
 					"perms": k.Perms, "hq_perms": k.HQPerms, "all_branches": k.AllBranches, "branch_ids": k.BranchIDs, "money": k.Money,
-					"pii": k.PII, "expires_at": k.ExpiresAt}})
+					"pii": k.PII, "read_only": k.ReadOnly, "expires_at": k.ExpiresAt}})
 	})
 	if err != nil {
 		return nil, err

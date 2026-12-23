@@ -18,6 +18,7 @@
 > - 开放 API 评估 96a6f25 第 3 批（PR #646）：接口文档（`openapi.json` 和开发者页）写明每个接口**返回哪些字段**（98 个接口，从自动测试里的真实回答记下来，清单 `internal/httpapi/open_shapes.txt`；回答少了字段、改了类型、多了没登记的字段测试就挂）和 12 个整份表单写接口（商品、活动、券批次的建改，代客下单和报价，收货、报损、调拨、调拨签收）的**请求字段**（从处理函数的类型读出来，带说明和能照抄的示例）；Webhook 写明 `object` 是**发出那一刻**的对象，订单状态事件的 `previous` 多一个 `status`（变化前对外的状态）。见第 14.1 节“评估 96a6f25 第 3 批”
 > - 开放 API 评估 96a6f25 第 4 批（PR #647）：5.2 答应的两条提醒做了：密钥**到期前 14 天**、**90 天没用过**，各在平台消息里告诉店主一次，后台密钥页上一直标着；忙时让路（8.5）不再因为一两次慢请求就让所有密钥等：最近 1 分钟要有 **10 次以上慢请求**才算忙，报表和导出不算在内。见第 14.1 节“评估 96a6f25 第 4 批”
 > - 开放 API 评估 96a6f25 第 5 批（PR #649）：**`/open/v1` 从 2026-12-23 起冻结**（只加字段、只加接口，由返回字段清单的测试守着）；要停用的接口登记在 `openRetired`，至少提前 12 个月，这期间每个回答带 `Deprecation`（RFC 9745）、`Sunset`（RFC 8594）和指向开发者页的 `Link`，`openapi.json` 标 `deprecated`，开发者页列出来；目前没有要停用的接口。冻结前两处不兼容的改动在开发者页更新记录里标了“不兼容”。见第 14.1 节“评估 96a6f25 第 5 批”
+> - 开放 API 评估 96a6f25 第 6 批（PR #650）：**只读密钥**（建密钥时勾“只读”，这把密钥只能调 GET，稳定接口和后台同款的写都回 403 `KEY_NOT_ALLOWED`、`why: "read_only"`，不能和“动钱”同时开）；请求正文里**类型不对的值**，422 的 `details` 写出它的位置、应该是什么、实际是什么（`items[2].qty`，所有接口都一样）；`RateLimit` 响应头每层加 IETF 草案现在的参数 `a`、`w`，原来的 `r`、`t` 照旧；**接口说明有中文**（`openapi.json` 里每个接口、参数、请求字段的说明旁边带中文，开发者页用中文看时显示中文），请求带 `Accept-Language: zh` 时开放接口自己的错误码的 `message` 给中文。见 14.1“评估 96a6f25 第 6 批”。
 
 - v0.1（2026-12-15）：调研、现状、方案、12 张效果图、24 个问题（第 15 节）。**只有文档，不改代码**，等 brian 确认。
 - brian 2026-12-15 选“全部按推荐落实”（Q1–Q24 全 A），六批按顺序写。第一批拆三个 PR：上（底座和门店/商品/订单的读）、中（其余的读）、下（两边后台的页面）。落实时定下的细节记在第 14.1 节。
@@ -253,7 +254,8 @@ Stripe：所有写请求可带 `Idempotency-Key`（最长 255 字），**保留 
 
 - 勾选门店（可多选，或“全部门店，以后新开的也算”；“全部门店”只算最后设范围的那个人现在是店主的店，见 14.1“审查 a8647ba 第 2 批”）。
 - 勾选权限：**就是员工角色权限那 56 项**，分组和角色权限页一样（订单、商品、库存、会员、财务……）。页面右边实时显示“这把密钥能调哪些接口”。
-- 两个额外开关，默认关：
+- 三个额外开关，默认关：
+  - **“只读”**（评估 96a6f25 第 6 批加的）：开了以后这把密钥只能读（GET），不管勾了什么权限，稳定接口和后台同款接口的写都回 403 `KEY_NOT_ALLOWED`（`details.why = "read_only"`）。给只拉数据的报表、对账程序用。不能和“动钱”同时开。
   - **“动钱”**：退款、退到余额、结账打折/抹零/改实收、储值充值和退储值、记平台扣款。打开时要设每天的金额上限（按币种，默认 ₱20,000 / 天），超了拒（Q4）。
   - **“顾客联系方式”**：不开时手机号、地址打码（`+63 9** *** 1234`、只给到街道），开了才给全，而且每次读都留痕（Q5）。
 - 可选：只允许这些 IP 调用；到期日（默认 1 年，到期前 14 天在后台和消息里提醒店主；提醒是评估 96a6f25 第 4 批做的，见 14.1）。
@@ -360,10 +362,10 @@ Stripe：所有写请求可带 `Idempotency-Key`（最长 255 字），**保留 
 | 分页 | 游标：`?limit=50&cursor=…`，回 `next_cursor`；`limit` 最多 100。游标不透明，订单列表的游标里是排序时间和订单编号，没有内部 id（代码审查 4985cb9 D-4） |
 | 增量拉 | 列表都支持 `updated_since`，按“改过的时间”拉，配合事件补拉 |
 | 时间范围 | 一次最多 31 天；要更长的用导出 |
-| 语言 | `Accept-Language` 决定商品名等显示哪种语言（12 种），错误信息中英两种 |
+| 语言 | `Accept-Language` 决定商品名等显示哪种语言（12 种）。错误信息中英两种：默认英文；第一个语言是中文（`zh`、`zh-CN`、`zh-TW`……）时，开放接口自己的错误码（开发者页“错误码”表里商家接口那些）的 `message` 是中文说明，后面括号里带英文原文；各接口自己业务上的码仍是英文（评估 96a6f25 第 6 批，见 14.1） |
 | 请求号 | 每个响应带 `X-Request-Id`，和平台后台、商家后台的请求记录一致，报问题时给这个号 |
 | 版本 | 每个响应带 `Hippo-Api-Version: v1`；要退役的接口另带 `Deprecation`、`Sunset`。**v1 从 2026-12-23 起冻结**：只加不减，怎么守、怎么停用一个接口见 14.1“评估 96a6f25 第 5 批” |
-| 错误 | 和现在一样：`{"error":{"code":"…","message":"…","details":…,"request_id":"…"}}`；字段错了 `details` 写字段路径（`items[2].qty`） |
+| 错误 | 和现在一样：`{"error":{"code":"…","message":"…","details":…,"request_id":"…"}}`；字段错了 `details.field` 写字段路径（`items[2].qty`）。请求正文里类型不对的值另带 `details.expected`（应该是什么：`integer`、`string`、`id`……）和 `details.got`（实际是什么），评估 96a6f25 第 6 批做的，见 14.1 |
 
 ### 6.5 写操作和幂等
 
@@ -451,6 +453,7 @@ Content-Type: application/json
 ### 6.9 文档和示例（Q16）
 
 - 稳定接口的说明写在代码旁边，自动生成 OpenAPI 3.1 文件（`/open/v1/openapi.json`），开发者页 `https://order.<域名>/developers` 用它渲染（中文、英文），每个接口有 curl、JavaScript、Python、Go、PHP 示例，附 Postman 集合。每个接口返回的字段、整份表单那 12 个写接口的请求字段也在里面（评估 96a6f25 第 3 批，见 14.1）：返回字段从自动测试里的真实回答记下来（`internal/httpapi/open_shapes.txt`，`make open-shapes` 重写），请求字段从处理函数绑定的类型读出来。
+- 说明是英文写的（和代码在一起），中文在 `internal/httpapi/open_zh.go` 里按英文原句一句对一句；`openapi.json` 里每个接口的 `summary`、每个参数和请求字段的 `description` 旁边带 `x-hippo-summary-zh`、`x-hippo-description-zh`，开发者页和后台“开发文档”用中文看时显示中文。测试守着：哪句英文没有中文、哪句中文对应的英文已经不在了，都会挂（评估 96a6f25 第 6 批）。
 - 开发者页还有：快速开始（建密钥 → 第一次调用 → 收第一条 Webhook）、错误码表、限流说明、Webhook 验签示例、改动记录（Changelog）。
 - 官方 SDK 先不做（各语言通用的 OpenAPI 生成器能直接生成）。
 
@@ -622,10 +625,10 @@ Content-Type: application/json
 
 ```
 RateLimit-Policy: "read";q=20;w=2, "15m";q=5000;w=900
-RateLimit: "read";r=17;t=1
+RateLimit: "read";r=17;t=1;a=17;w=1, "15m";r=4983;t=412;a=4983;w=412
 ```
 
-`"read";q=20;w=2` 是“每 2 秒 20 次”，也就是读每秒 10 次、突发 20；`r` 是还剩几次，`t` 是几秒后恢复。
+`"read";q=20;w=2` 是“每 2 秒 20 次”，也就是读每秒 10 次、突发 20；`r` 是还剩几次，`t` 是几秒后恢复。`a`、`w` 是同样两个数在草案第 12 版里的名字（`a` 还剩多少，`w` 是一个秒数：接下来 `w` 秒里最多再发 `a` 次，照着发不会被限），评估 96a6f25 第 6 批加的；`r`、`t` 是更早的草案的名字，第一天起就在发，留着不动。
 
 被限了回：
 
@@ -1292,6 +1295,22 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 - 没做的：字段级的停用（一个字段要拿掉时怎么预告，现在的规矩是不拿）；“谁还在调要停用的接口”的统计（等真有接口要停用时，平台后台“开放平台”按接口筛调用方就能看，调用记录里本来就有路由）；外卖平台接口 `/platform/v1` 没接这套（它的对接方是签了约的平台，改动走对接群）。
 - 测试：httpapi `TestEvalOpenRetiringSaysSo`（没登记时没有这些头；不到 12 个月、接口不存在、日期不对、没写改用什么都登记不上；登记后回答和 401 都带三个头，数值是手算的：2027-01-01T00:00:00Z = 1798761600，2028-01-01 是星期六；别的接口不带；`openapi.json` 标出来；`x-hippo-frozen-since`）；页面 `devcode.test.mjs` 多一个；e2e `open_developers.cjs` 多一段（冻结日期、“目前没有要停用的接口”、更新记录里两个“不兼容”；把 `openapi.json` 里一个接口改成要停用再打开页面，标记、日期、改用什么都显示）。
 
+**评估 96a6f25 第 6 批（2026-12-23，PR #650）**：只读密钥、错误里的字段路径、限流响应头、接口说明和错误信息的中文。不动钱、不动余额。迁移 00364（`api_keys.read_only`）。
+
+| 问题 | 怎么改的 |
+|---|---|
+| 没有只读密钥：只拉数据的程序（报表、对账、BI）也得拿一把勾了权限就能写的密钥，权限勾错一项就多一分风险 | 密钥多一个开关“只读”（`api_keys.read_only`，默认关；建和改都能设，和别的改动一样要密码、记操作记录）。开了以后这把密钥**只能调 GET**（和 HEAD）：进门检查（`openAdmit`）在认出密钥之后、查权限之前就拒，稳定接口和后台同款接口一样，回 403 `KEY_NOT_ALLOWED`、`details.why = "read_only"`。**不能和“动钱”同时开**（422 `VALIDATION`，`details.field = "read_only"`）。`GET /me` 的 `key` 多 `read_only`；密钥页表单多“只读”开关（勾了以后“动钱”点不了），列表和“只显示一次”的窗口标“只读” |
+| 6.4 答应“字段错了 `details` 写字段路径（`items[2].qty`）”，实际上请求正文里类型不对的值只回一句 `invalid JSON body`，不说是哪个字段、哪里不对 | 所有接口读请求正文都走的 `bind` 改了（`bind_field.go`）：类型不对时回 422 `VALIDATION`，`details.field` 是这个值的位置（对象里的键用点连、列表里第几项用方括号：`items[2].qty`、`member.lat`），`details.expected` 是应该是什么（`integer`、`number`、`string`、`boolean`、`object`、`array`，编号是 `id`），`details.got` 是实际是什么；`message` 也写成人话（`invalid JSON body: items[2].qty must be an integer, not a string`）。正文不是 JSON、是空的、没写完各有一句话，不是 JSON 的带出错的位置 `details.offset`。位置是照着原文一个记号一个记号走到出错的地方数出来的。开放接口的调用记录里“字段”一栏跟着有了 |
+| `RateLimit` 响应头用的是旧草案的参数名（`r`、`t`）；IETF 草案第 12 版（2026-11-20）改成 `a`（还剩多少）、`w`（接下来多少秒里最多再发 `a` 次）[S18] | 每一层两套名字都发：`"read";r=17;t=1;a=17;w=1`。数值一样。旧名字不拿掉（v1 冻结，只加不减）；`RateLimit-Policy` 的 `q`、`w` 新旧草案一样，没动。外卖平台接口（`/platform/v1`）一样 |
+| 接口说明只有英文：98 个接口各一句说明、参数和请求字段的说明，开发者页切到中文看到的还是英文 | 中文放在 `open_zh.go`，按英文原句一句对一句（294 句：98 个接口的说明、25 句参数说明、166 句请求字段说明、5 句事件的说明）。`openapi.json` 出来之前过一遍，认得的 `summary`、`description` 旁边加 `x-hippo-summary-zh`、`x-hippo-description-zh`（英文原样不动，只多字段）。开发者页的接口参考（接口说明、参数、请求正文字段）和后台“开放接口 → 开发文档”的接口列表，用中文看时显示中文，没有中文的那句显示英文；搜索中英文都能搜 |
+| 6.4 写“错误信息中英两种”，实际只有英文 | 请求的 `Accept-Language` 第一个语言是中文时（`zh`、`zh-CN`、`zh-TW`……），开放接口自己的错误码的 `message` 换成中文说明，后面括号里带英文原文（原文常常更具体：哪个字段、差多少）：`密钥没勾这项权限，或者碰不到这家店（…）`。`KEY_NOT_ALLOWED` 按 `details.why` 分别说（不开放、要开动钱、没登记、只读）。中文在 `open_errors_zh.go`，33 条，和开发者页“错误码”表一致。稳定接口和拿密钥调后台同款都一样；后台登录的人、不带这个头的调用方看到的和以前一样 |
+
+- 我定的：只读密钥连“报价”这种不改数据的 POST 也拒（规矩只有一句话：这把密钥只发 GET），用这把密钥建、改 Webhook 地址也拒（地址由店主在后台“开放接口 → Webhook”页建，照样能收事件）；只读密钥照样受权限、门店范围、“顾客联系方式”开关管，只读只是再加一道。
+- `bind` 的改动对所有接口生效（后台、顾客端也一样），`code` 没变（一直是 422 `VALIDATION`），变的是 `message` 和多出来的 `details`。请求正文最大 1 MB 没变。
+- 中文我定的：返回字段没有逐个加中文说明（返回字段清单里只有名字和类型，本来就没有英文说明）；事件的种类说明、限流和认证这些段落开发者页早就有中英两种；业务错误码（订单、库存、余额各自的几百个码）的 `message` 没有翻，`Accept-Language: zh` 时照旧是英文；中文是简体，`zh-TW` 也给简体。
+- 没做的：字段的值不合规矩（数量是 0、手机号不对）的 `details.field` 各接口早就各自在给，这次没有统一成带下标的路径；一次只报第一个错。
+- 测试：httpapi `TestEvalReadOnlyKey`（和“动钱”同开被拒；只读密钥读照常，稳定接口的下单、报价和后台同款的改商品都回 `read_only`、一张单都没多；店主关掉只读后能写；列表和 `/me` 标出来）、`TestEvalBodyErrorsNameTheField`、`TestBindErrorNamesTheField`（位置、应该是什么、实际是什么逐条手写）、`TestEvalRateLimitNames`；`TestEvalOpenDocsInChinese`（98 个接口每个的说明、参数、请求字段都有中文；`open_zh.go` 里没有多余的句子）、`TestEvalOpenErrorsInChinese`（带头给中文加括号里的原文，英文在前或不带头照旧，只读按 `why` 说，密钥调后台同款也给，后台登录的人不变，业务码不翻）；`e2e/open_api.cjs` 多一步（勾只读、动钱点不了、列表标“只读”、拿这把密钥写回 403），`e2e/open_developers.cjs` 多一步（中文看接口说明、参数、请求字段是中文，切英文是英文）。
+
 ## 15. 要 brian 定的问题
 
 每题推荐的是 A。
@@ -1431,7 +1450,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 - [S15] Stripe，Rate limits：https://docs.stripe.com/rate-limits
 - [S16] Shopify，REST Admin API rate limits：https://shopify.dev/docs/api/admin-rest/usage/rate-limits
 - [S17] GitHub，Rate limits for the REST API：https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
-- [S18] IETF，RateLimit header fields for HTTP（草案 11）：https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-ratelimit-headers
+- [S18] IETF，RateLimit header fields for HTTP（草案 11；2026-11-20 出了第 12 版，`RateLimit` 的参数名从 `r`、`t` 换成 `a`、`w`）：https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-ratelimit-headers
 - [S19] Deliveroo，Order integration：https://api-docs.deliveroo.com/docs/order-integration
 - [S20] Deliverect，Solve invalid PLU order issues：https://help.deliverect.com/en/articles/7979018-solve-invalid-plu-order-issues
 

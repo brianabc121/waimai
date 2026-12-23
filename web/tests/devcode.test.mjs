@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { exampleOf, fieldsOf, opID, opsOf, postman, pyLiteral, sample, urlOf, verifySample, LANGS } from '../src/views/developers/devCode.ts'
+import { exampleOf, fieldsOf, opID, opsOf, postman, pyLiteral, said, sample, urlOf, verifySample, LANGS } from '../src/views/developers/devCode.ts'
 
 const accept = {
   summary: 'Accept a pending order', tags: ['orders'], 'x-hippo-limit': 'write', 'x-hippo-permissions': ['order.handle'],
@@ -172,9 +172,9 @@ test('the fields of a body and of an answer, a line each', () => {
   assert.equal(post.status, '201')
   assert.equal(post.returns[1].name, 'data[].id')
   assert.deepEqual(post.bodyFields, [
-    { name: 'items', type: 'array', note: 'what is ordered', required: true },
-    { name: 'items[].item_id', type: 'string', note: '', required: false },
-    { name: 'note', type: 'string', note: '', required: false }])
+    { name: 'items', type: 'array', note: 'what is ordered', noteZh: '', required: true },
+    { name: 'items[].item_id', type: 'string', note: '', noteZh: '', required: false },
+    { name: 'note', type: 'string', note: '', noteZh: '', required: false }])
   // a spec that says nothing of its answers, and one that points at itself
   assert.deepEqual(opsOf(spec)[0].returns, [])
   const loop = { type: 'object', properties: { kids: { type: 'array', items: { $ref: '#/components/schemas/loop' } } } }
@@ -188,4 +188,26 @@ test('an endpoint on its way out: since when, until when, what instead', () => {
   const [get, post] = opsOf(s)
   assert.deepEqual(get.retiring, { since: '2027-01-01', sunset: '2028-01-01', instead: 'GET /stores/{store}/people' })
   assert.equal(post.retiring, undefined)
+})
+
+test('a description that says a sentence in Chinese too: kept beside the English, shown to a reader of Chinese', () => {
+  const s = { paths: { '/orders/{order}/accept': { post: {
+    summary: 'Accept a pending order', 'x-hippo-summary-zh': '接单',
+    parameters: [{ name: 'order', in: 'path', required: true, description: "the order's id", 'x-hippo-description-zh': '订单的 id' },
+      { name: 'limit', in: 'query', description: 'how many' }],
+    requestBody: { content: { 'application/json': { schema: { type: 'object', description: 'A body', 'x-hippo-description-zh': '正文', properties: {
+      expected_version: { type: 'integer', description: 'the version you saw', 'x-hippo-description-zh': '你看到的版本' },
+      lines: { type: 'array', items: { type: 'object', properties: { qty: { type: 'integer', description: 'how many' } } } } } } } } },
+  } } } }
+  const [op] = opsOf(s)
+  assert.equal(op.summaryZh, '接单')
+  assert.deepEqual(op.params.map(p => p.descriptionZh), ['订单的 id', ''])
+  assert.deepEqual(op.bodyFields.map(f => [f.name, f.noteZh]), [['expected_version', '你看到的版本'], ['lines', ''], ['lines[].qty', '']])
+  // the Chinese for a reader of Chinese, where there is one; the English otherwise
+  assert.equal(said(true, op.summary, op.summaryZh), '接单')
+  assert.equal(said(false, op.summary, op.summaryZh), 'Accept a pending order')
+  assert.equal(said(true, op.params[1].description, op.params[1].descriptionZh), 'how many')
+  assert.equal(said(true, undefined, undefined), '')
+  // a spec without any is as before
+  assert.equal(opsOf({ paths: { '/x': { get: { summary: 'X' } } } })[0].summaryZh, '')
 })

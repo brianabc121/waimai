@@ -208,12 +208,30 @@ await part('the Postman collections download', async () => {
 })
 
 await part('English at a click; a phone keeps to its width', async () => {
+  // the reference reads in Chinese to a reader of Chinese (评估 96a6f25 第 6
+  // 批): what an endpoint does, its parameters and the fields of its body,
+  // from the Chinese openapi.json carries beside the English
+  const accept = desk.locator('#ref .op[data-op="POST /orders/{order}/accept"]')
+  const said = () => accept.locator(tid('dv-op-summary')).textContent()
+  if ((await said()) !== '接单：待接的订单进后厨') throw new Error(`the summary in Chinese: ${await said()}`)
+  if ((await accept.getAttribute('class')).split(' ').includes('open') === false) await accept.locator('.op-head').click()
+  await accept.locator(tid('dv-body-fields')).waitFor()
+  const zh = await accept.textContent()
+  for (const want of ['订单的 id：20 位订单编号', '最长 100 个字符', '你看到的订单版本；这之后订单又变过就回 409 VERSION_CONFLICT']) {
+    if (!zh.includes(want)) throw new Error(`the endpoint in Chinese lacks "${want}"`)
+  }
+  await accept.scrollIntoViewIfNeeded()
+  await shot(desk, 'dv09-chinese')
   await desk.click(tid('dv-lang'))
   await desk.locator('h1', { hasText: 'Developer docs' }).waitFor()
   if (!(await desk.textContent(tid('dv-errors'))).includes('The key was revoked')) throw new Error('the errors are not in English')
+  if ((await said()) !== 'Accept a pending order: it goes to the kitchen') throw new Error(`the summary in English: ${await said()}`)
+  if (!(await accept.textContent()).includes("the order's version you saw")) throw new Error('the fields are not in English')
   await shot(desk, 'dv03-english')
   await desk.click(tid('dv-lang'))
   await desk.locator('h1', { hasText: '开发者文档' }).waitFor()
+  if ((await said()) !== '接单：待接的订单进后厨') throw new Error('back in Chinese, the summary is not')
+  step('the reference in Chinese to a reader of Chinese (summary, parameters, body fields), in English at a click')
 
   const phone = await open({ width: 390, height: 844 })
   await phone.goto(BASE + '/developers')
