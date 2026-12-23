@@ -14,7 +14,8 @@ import '../dispatch'
 import '../deliveryFail'
 import { channelName, pctText } from '../checkout'
 import { locale, money, pick, t, toMinor } from '../i18n'
-import { session } from '../session'
+import { can, session } from '../session'
+import ReconFees from './ReconFees.vue'
 import type { PayChannel } from '../types'
 import '../orderKind'
 import { addDays, addMonths, clock, dayOf, monthEnd, monthStart } from './staff/time'
@@ -391,6 +392,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
         </table>
       </div>
       <ReconPlatforms :several="multiBrand()" :bid="bid" :from="from" :to="to" :tz="tz" :currency="cur" :total="sum.total" :platforms="sum.platforms ?? []" :types="sum.types ?? []" @changed="load" />
+      <ReconFees v-if="can('bills')" :bid="bid" :from="from" :to="to" />
     </template>
 
     <!-- online payments -->

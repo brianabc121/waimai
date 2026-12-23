@@ -1107,6 +1107,10 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 				return err
 			}
 		}
+		// the platform's fee follows what is left of the order (FW7), last
+		if err := refundOrderFee(ctx, tx, o.ID, refundID, m.refundFeeBase(p.Result.Totals, last), actor); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	})
 	if err != nil {

@@ -179,9 +179,10 @@ func TestPricingSamplePSS1_RiderBack(t *testing.T) {
 	if c := cashOf(t, p.branchID, oc.ID); c == nil || c.RiderID != p.rider1 || c.AmountDue != 14850 || c.AmountCollected != 14850 {
 		t.Fatalf("C's cash: %+v; hand-worked Jun's, 148.50", c)
 	}
-	// C's balance was taken when it was ordered: nothing moves now
+	// C's balance was taken when it was ordered: nothing moves now (the
+	// platform's fee on the completed order is no voucher of the balance)
 	var vouchers int
-	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM wallet_journals WHERE order_id=$1`, oc.ID).Scan(&vouchers))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM wallet_journals WHERE order_id=$1 AND NOT starts_with(kind, 'fee_')`, oc.ID).Scan(&vouchers))
 	if creditAt(t, cust, p.branchID) != 0 || vouchers != 1 {
 		t.Fatalf("C: the customer holds %d, %d vouchers; hand-worked 0 and the one spend", creditAt(t, cust, p.branchID), vouchers)
 	}

@@ -58,6 +58,7 @@ import { methodText } from '../overpaid'
 import '../credit'
 import '../addresses'
 import MoneyLog from './MoneyLog.vue'
+import OrderFee from './OrderFee.vue'
 import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
@@ -1218,6 +1219,7 @@ const guideCard = computed(() => {
             <div v-if="selected.bags" class="row between"><span class="muted">{{ t('bags') }}</span><b>{{ selected.bags }}</b></div>
             <div v-if="selected.cash" class="row between"><span class="muted">{{ t('collected') }}</span>
               <span>{{ money(selected.cash.amount_collected, selected.currency) }} · <span class="tag">{{ t('c.' + selected.cash.reconcile_status) }}</span></span></div>
+            <OrderFee v-if="can('bills')" :order-id="selected.id" :version="selected.version" />
             <section v-if="moneyLogOpen && can('order.view')" ref="moneyLogBox" class="detail-history stack" id="detail-money-history" aria-labelledby="detail-history-title">
               <div class="detail-section-head">
                 <h3 id="detail-history-title">{{ t('ml.btn') }}</h3>

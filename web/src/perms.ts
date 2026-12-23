@@ -53,6 +53,7 @@ const pages: [string, string[]][] = [
   ['/merchant/packs', ['promo', 'stored.topup', 'wallet.view']],
   ['/merchant/cash', ['cash']],
   ['/merchant/bills', ['bills']],
+  ['/merchant/fees', ['bills']],
   ['/merchant/commission', ['bills']],
   ['/merchant/reconcile', ['reconcile']],
   ['/merchant/stats', ['report.view']],

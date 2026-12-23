@@ -62,6 +62,9 @@ type ReturnRequest struct {
 	To       ReturnTo `json:"to"`
 	Note     string   `json:"note"`
 	Lang     string   `json:"lang"`
+	// OwnSite: asked for on the store's own page, set by the server (the
+	// platform's fee goes by it, FW1).
+	OwnSite bool `json:"-"`
 }
 
 // ---- the customer decides ----
@@ -233,6 +236,10 @@ func (a *App) requestReturn(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand
 	if err := stampOrder(ctx, tx, orderID, orderNo{Type: TypeWeb, BizDate: time.Now().In(b.location()).Format("2006-01-02")}, ""); err != nil {
 		return 0, err
 	}
+	// asked for in the mall or on the store's page (FW1)
+	if err := snapOrderFee(ctx, tx, orderID, feeSource(in.OwnSite)); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE orders o SET customer_id = c.id FROM customers c WHERE o.id=$1 AND c.phone=$2`, orderID, phone); err != nil {
 		return 0, err
 	}
@@ -349,6 +356,10 @@ func (a *App) MarkReturned(ctx context.Context, branchID, orderID int64, in Retu
 			return err
 		}
 		if err := a.notifyCustomer(ctx, tx, orderID, "parcel_returned"); err != nil {
+			return err
+		}
+		// completed: the platform's fee is booked (FW6), last
+		if err := chargeOrderFee(ctx, tx, orderID); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})

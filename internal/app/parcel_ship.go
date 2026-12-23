@@ -140,6 +140,10 @@ type PackRequest struct {
 	// Receiver is the receiver's name and ID number, for a line that needs
 	// them (Q18): kept sealed.
 	Receiver *ReceiverID `json:"receiver"`
+	// OwnSite: asked for on the store's own page, set by the server. The
+	// order's type says so either way (§21.2); the platform's fee goes by
+	// where it really was (FW1).
+	OwnSite bool `json:"-"`
 }
 
 // DeclaredInput is what one parcel is declared as.
@@ -440,6 +444,12 @@ func (a *App) requestPacking(ctx context.Context, tx pgx.Tx, b *Branch, br *Bran
 	}
 	if err := stampOrder(ctx, tx, orderID, orderNo{Type: typ, BizDate: time.Now().In(b.location()).Format("2006-01-02")}, ""); err != nil {
 		return 0, err
+	}
+	if customer {
+		// the customer's own shipment: in the mall or on the store's page (FW1)
+		if err := snapOrderFee(ctx, tx, orderID, feeSource(in.OwnSite)); err != nil {
+			return 0, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE orders o SET customer_id = c.id FROM customers c WHERE o.id=$1 AND c.phone=$2`, orderID, phone); err != nil {
 		return 0, err

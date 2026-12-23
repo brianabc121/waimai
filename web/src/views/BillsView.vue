@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
 import { latest } from '../retry'
 import { sourceName } from '../bills'
+import '../fees'
 import { discountLabel, kindName } from '../coupons'
 import { locale, money, t } from '../i18n'
 import { session } from '../session'
@@ -83,6 +84,10 @@ const exportHref = computed(() => `/api/v1/merchant/branches/${bid}/bills?from=$
 const storeCoupons = (o: BillOrder) => o.store_free + o.store_threshold
 // a delivery platform's own discount has a column only when some order of the period has one
 const hasDP = computed(() => !!list.value?.orders.some(o => o.delivery_platform))
+// the platform's fee has a column once an order of the period owes one
+// (docs/PLATFORM_FEE_DESIGN.md §4.6); the amounts are the server's (FW10)
+const hasFee = computed(() => !!list.value?.sum.platform_fee || !!list.value?.orders.some(o => o.platform_fee))
+const cols = computed(() => 11 + (hasDP.value ? 1 : 0) + (hasFee.value ? 1 : 0))
 const totalOff = computed(() => sum.value ? sum.value.kinds.reduce((s, k) => s + k.amount, 0) : 0)
 const rate = computed(() => sum.value?.repurchase.issued ? Math.round(sum.value.repurchase.used * 100 / sum.value.repurchase.issued) : 0)
 const FILTERS = ['', 'coupon', 'none', 'promotion', 'dish_promotion', 'store_free', 'store_threshold', 'store_delivery', 'platform_free']
@@ -123,7 +128,7 @@ async function showSettlement(id: number) {
         <table class="data bill" data-testid="bill-table">
           <thead><tr><th>{{ t('bl.no') }}</th><th>{{ t('bl.type') }}</th><th class="r">{{ t('bl.food') }}</th><th class="r">{{ t('bl.fee') }}</th>
             <th class="r">{{ t('bl.promo') }}</th><th class="r">{{ t('bl.store_coupon') }}</th><th class="r">{{ t('bl.fee_coupon') }}</th>
-            <th class="r">{{ t('bl.platform') }}</th><th v-if="hasDP" class="r" data-testid="bill-dp-col">{{ t('bl.dp') }}</th><th class="r">{{ t('bl.paid') }}</th><th class="r">{{ t('bl.takings') }}</th><th>{{ t('bl.state') }}</th></tr></thead>
+            <th class="r">{{ t('bl.platform') }}</th><th v-if="hasDP" class="r" data-testid="bill-dp-col">{{ t('bl.dp') }}</th><th class="r">{{ t('bl.paid') }}</th><th class="r">{{ t('bl.takings') }}</th><th v-if="hasFee" class="r" data-testid="bill-fee-col">{{ t('fw.bl.col') }}</th><th>{{ t('bl.state') }}</th></tr></thead>
           <tbody>
             <template v-for="o in list.orders" :key="o.id">
               <tr :class="{ off: o.state !== 'completed', has: o.discounts.length, opened: open === o.id }" data-testid="bill-row"
@@ -136,10 +141,11 @@ async function showSettlement(id: number) {
                 <td v-if="hasDP" class="r plat">{{ o.delivery_platform ? '+' + money(o.delivery_platform, cur) : '—' }}</td>
                 <td class="r">{{ o.state === 'completed' ? money(o.paid, cur) : money(0, cur) }}</td>
                 <td class="r"><b>{{ o.state === 'completed' ? money(o.takings, cur) : money(0, cur) }}</b></td>
+                <td v-if="hasFee" class="r" data-testid="bill-fee">{{ o.platform_fee ? money(o.platform_fee, cur) : '—' }}</td>
                 <td><span class="tag ox-pill" :class="{ ok: o.state === 'completed' }">{{ t('bl.st.' + o.state) }}</span>
                   <span v-if="o.discounts.length" class="chev">{{ open === o.id ? '▾' : '▸' }}</span></td>
               </tr>
-              <tr v-if="open === o.id" class="detail" data-testid="bill-detail"><td :colspan="hasDP ? 12 : 11">
+              <tr v-if="open === o.id" class="detail" data-testid="bill-detail"><td :colspan="cols">
                 <div v-for="(d, i) in o.discounts" :key="i" class="dline">
                   <span class="badge" :class="d.kind">{{ kindName(d.kind) }}</span>
                   <span>{{ discountLabel(d) }}</span>
@@ -150,7 +156,7 @@ async function showSettlement(id: number) {
                 </div>
               </td></tr>
             </template>
-            <tr v-if="!list.orders.length"><td :colspan="hasDP ? 12 : 11" class="ox-empty">{{ t('bl.none') }}</td></tr>
+            <tr v-if="!list.orders.length"><td :colspan="cols" class="ox-empty">{{ t('bl.none') }}</td></tr>
           </tbody>
           <tfoot v-if="list.orders.length"><tr data-testid="bill-sum">
             <td colspan="2"><b>{{ t('bl.sum', { n: list.orders.filter(o => o.state === 'completed').length }) }}</b></td>
@@ -158,7 +164,8 @@ async function showSettlement(id: number) {
             <td class="r neg">{{ off(list.sum.promotion + (list.sum.dish_promotion ?? 0)) }}</td><td class="r neg">{{ off(storeCoupons(list.sum)) }}</td><td class="r neg">{{ off(list.sum.store_delivery) }}</td>
             <td class="r plat">{{ list.sum.platform_free ? '+' + money(list.sum.platform_free, cur) : '—' }}</td>
             <td v-if="hasDP" class="r plat">{{ list.sum.delivery_platform ? '+' + money(list.sum.delivery_platform, cur) : '—' }}</td>
-            <td class="r">{{ money(list.sum.paid, cur) }}</td><td class="r"><b>{{ money(list.sum.takings, cur) }}</b></td><td></td>
+            <td class="r">{{ money(list.sum.paid, cur) }}</td><td class="r"><b>{{ money(list.sum.takings, cur) }}</b></td>
+            <td v-if="hasFee" class="r" data-testid="bill-fee-sum">{{ money(list.sum.platform_fee ?? 0, cur) }}</td><td></td>
           </tr></tfoot>
         </table>
       </div>

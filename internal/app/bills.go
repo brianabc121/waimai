@@ -52,6 +52,10 @@ type BillOrder struct {
 	Paid             int64          `json:"paid"`    // what the customer paid
 	Takings          int64          `json:"takings"` // paid + the platform's coupon + a delivery platform's own discount
 	Discounts        []BillDiscount `json:"discounts"`
+	// PlatformFee is what the order owes the platform now: charged when it
+	// was completed, less what refunds took off it (docs/PLATFORM_FEE_DESIGN.md
+	// §4.6, FW11). The store owes it; it is no part of Paid or Takings.
+	PlatformFee int64 `json:"platform_fee"`
 }
 
 func (o *BillOrder) add(x *BillOrder) {
@@ -66,6 +70,7 @@ func (o *BillOrder) add(x *BillOrder) {
 	o.DeliveryPlatform += x.DeliveryPlatform
 	o.Paid += x.Paid
 	o.Takings += x.Takings
+	o.PlatformFee += x.PlatformFee
 }
 
 type BillList struct {
@@ -153,7 +158,8 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 		return nil, ErrValidation("unknown filter")
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.order_no, o.public_no, o.created_at, `+billAtSQL+`, o.kind, o.service_type, `+billState+`,
-			o.subtotal, o.delivery_fee, o.total, o.platform_subsidy, o.order_type = 'platform'
+			o.subtotal, o.delivery_fee, o.total, o.platform_subsidy, o.order_type = 'platform',
+			COALESCE((SELECT f.fee FROM order_fees f WHERE f.order_id = o.id), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE o.branch_id = $1 AND `+billKindsSQL+`
 			AND (`+billAtSQL+` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
@@ -170,7 +176,7 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 		var total, subsidy int64
 		var onPlatform bool
 		if err := rows.Scan(&o.ID, &o.BrandID, &o.OrderNo, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.State, &o.Food, &o.DeliveryFee,
-			&total, &subsidy, &onPlatform); err != nil {
+			&total, &subsidy, &onPlatform, &o.PlatformFee); err != nil {
 			rows.Close()
 			return nil, err
 		}

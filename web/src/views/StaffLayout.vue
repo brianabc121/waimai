@@ -4,6 +4,7 @@ import '../orderKind'
 import '../checkout'
 import LangButton from './LangButton.vue'
 import '../bills'
+import '../fees'
 import '../credit'
 import './members/memberStrings'
 import './addresses/deliveryStrings'
@@ -148,7 +149,7 @@ const groupPages: Record<string, string[]> = {
   set: ['/merchant/open-api', '/merchant/membership'],
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/orders', '/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
-  deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit'],
+  deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit', '/merchant/fees'],
   dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
 }
 const openGrps = ref<Record<string, boolean>>({})
@@ -494,7 +495,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
           </template>
         </template>
         <router-link v-if="show('/merchant/stats')" to="/merchant/stats" data-testid="nav-stats">{{ t('tj.nav') }}</router-link>
-        <template v-if="show('/merchant/cash') || show('/merchant/bills') || show('/merchant/reconcile') || show('/merchant/commission') || show('/merchant/credit')">
+        <template v-if="show('/merchant/cash') || show('/merchant/bills') || show('/merchant/reconcile') || show('/merchant/commission') || show('/merchant/credit') || show('/merchant/fees')">
           <button class="navgrp" :class="{ open: isOpen('fin') }" :aria-expanded="isOpen('fin')" data-testid="nav-fin" @click="toggleGrp('fin')"><span class="grow">{{ t('fin.nav') }}</span><i class="caret"></i></button>
           <template v-if="isOpen('fin')">
             <router-link v-if="show('/merchant/cash')" to="/merchant/cash" class="navsub" data-testid="nav-cash">{{ t('cash') }}</router-link>
@@ -503,6 +504,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/reconcile') && workShifts?.ever" to="/merchant/shifts" class="navsub" data-testid="nav-shifts">{{ t('wr.nav') }}</router-link>
             <router-link v-if="show('/merchant/commission')" to="/merchant/commission" class="navsub" data-testid="nav-commission">{{ t('pc.title') }}</router-link>
             <router-link v-if="show('/merchant/credit')" to="/merchant/credit" class="navsub" data-testid="nav-credit">{{ t('sc.p.title') }}</router-link>
+            <router-link v-if="show('/merchant/fees')" to="/merchant/fees" class="navsub" data-testid="nav-fees">{{ t('fw.nav') }}</router-link>
           </template>
         </template>
         <template v-if="show('/merchant/dispatch') || show('/merchant/riders') || show('/merchant/delivery-map')">

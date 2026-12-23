@@ -606,6 +606,7 @@ extend({
   'ad.jw.f.slow': ['线路慢', 'Slow lines'],
   'ad.hv.nav': ['上门服务', 'Home visits'],
   'ad.sv.nav': ['储值', 'Stored value'],
+  'ad.fee.nav': ['平台服务费', 'Platform fees'],
   'ad.pf.nav': ['外卖平台', 'Delivery platforms'],
   'ad.dom.nav': ['域名申请', 'Store domains'],
   'ad.set.g.site': ['店铺专属页面', 'Store pages'], 'ad.set.g.site_hint': ['每家店的专属网址是“店铺号.主域名”，例如 67891.abcfood.com。服务器要配通配 DNS 和 Caddy 自动证书，见部署教程。', 'Each store\'s own page is <store number>.<domain>, e.g. 67891.abcfood.com. The server needs a wildcard DNS record and Caddy on-demand certificates (see the deployment guide).'],

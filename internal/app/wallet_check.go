@@ -400,6 +400,15 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 		for _, p := range checkOrderCredit(ctx, a.DB, id) {
 			fail("order %d: %s", id, p)
 		}
+		// the platform's fee of the order and its lines in the merchant's
+		// fee book (FW5–FW7, W64)
+		fees, err := checkOrderFee(ctx, a.DB, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range fees {
+			fail("order %d: %s", id, p)
+		}
 	}
 	if !full {
 		return bad, nil
@@ -430,6 +439,11 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	bad = append(bad, more...)
 	// change of cash orders kept as balances (W59, W62)
 	if more, err = checkChangeBooks(ctx, a.DB); err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	// the merchants' platform fees (W63, W64)
+	if more, err = checkFeeBooks(ctx, a.DB); err != nil {
 		return nil, err
 	}
 	bad = append(bad, more...)

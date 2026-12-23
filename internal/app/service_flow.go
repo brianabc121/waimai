@@ -1853,6 +1853,10 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 		if err := a.notifyCustomer(ctx, tx, s.ID, "svc_done"); err != nil {
 			return err
 		}
+		// completed: the platform's fee is booked (FW6), last
+		if err := chargeOrderFee(ctx, tx, s.ID); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: s.BranchID, OrderID: s.ID})
 	})
 	if promoGone {
