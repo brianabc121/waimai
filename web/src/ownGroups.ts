@@ -335,7 +335,7 @@ extend({
   'ug.join_ask': ['申请加入', 'Ask to join'],
   'ug.join_ask_h': ['群主同意后才能进', 'The owner must agree'],
   'ug.join_note_ph': ['写一句话，让群主知道你是谁（{n} 字内）', 'Say who you are in a line ({n} characters at most)'],
-  'ug.join_note': ['进群后能看到群公告。顾客之间不能私聊，也看不到对方手机号', 'Inside you see the group’s notice. Customers cannot message each other privately or see each other’s number'],
+  'ug.join_note': ['进群后能看到群公告。群友可以私聊你（在“隐私设置”里能关掉），但看不到你的手机号', 'Inside you see the group’s notice. Group mates can message you privately (you can turn that off in Privacy) but never see your number'],
   'ug.join_days': ['建群 {n} 天', 'Made {n, plural, one {# day} other {# days}} ago'],
   'ug.join_fresh': ['建群不到 1 天', 'Made less than a day ago'],
   'ug.join_inviter': ['邀请你的人', 'Invited by'],
