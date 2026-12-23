@@ -752,6 +752,7 @@ var imageRefs = [][2]string{
 	{"posts", "media"},
 	{"hire_posts", "photos"},
 	{"market_listings", "photos"},
+	{"meetups", "photos"}, // a meetup's cover and pictures (docs/MEETUP_DESIGN.md)
 	{"deal_messages", "data"},
 	{"news_articles", "cover"},
 	{"news_articles", "body"},
