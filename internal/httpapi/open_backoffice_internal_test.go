@@ -46,6 +46,8 @@ var keyLookedAt = map[string]string{
 	"POST /api/v1/merchant/branches/:bid/classes/:cid/cancel":              "a class cancelled: what the balance paid goes back, as on the desk",
 	"POST /api/v1/merchant/branches/:bid/classes/:cid/no-shows":            "missed seats marked",
 	"POST /api/v1/merchant/branches/:bid/group-schedules/:id/cancel":       "a group post not sent",
+	"POST /api/v1/merchant/branches/:bid/group-runs/:id/close":             "a 商家拼单 closed now: its orders accepted together, or all refused when too few (what the balance paid goes back, as on the desk)",
+	"POST /api/v1/merchant/branches/:bid/group-runs/:id/cancel":            "a 商家拼单 called off: each order refused, what the balance paid goes back, as on the desk",
 	"POST /api/v1/merchant/branches/:bid/hire/applications/:id/reject":     "a job application",
 	"POST /api/v1/merchant/branches/:bid/assistant/kb-runs/:id/undo":       "the assistant's notes",
 	"POST /api/v1/merchant/orders/:id/cancel":                              "a stable write too (§6.2): what the balance paid goes back",

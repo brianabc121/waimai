@@ -210,6 +210,8 @@ type orderNow struct {
 	scheduledFor                                  *time.Time
 	memberID, customerID                          *int64
 	kitchenStarted, departed                      bool
+	// runMode: the way of serving of the 商家拼单 the order is of, "" none
+	runMode string
 	// the money: the fee now, the order's currency and its discount at
 	// checkout (a typed amount to pay keeps the area, GZ5); paidAtDoor: the
 	// rider took cash at the door (GZ7)
@@ -247,13 +249,14 @@ func loadOrderNow(ctx context.Context, q Querier, o *lockedOrder) (*orderNow, er
 			EXISTS (SELECT 1 FROM service_trips t WHERE t.order_id = o.id AND t.departed_at IS NOT NULL),
 			o.delivery_fee, o.subtotal, o.currency, o.adj_mode,
 			EXISTS (SELECT 1 FROM cash_collections c WHERE c.order_id = o.id),
-			COALESCE(s.kind, ''), COALESCE(s.status, ''), s.point_id, COALESCE(p.name, ''), o.starts_at
+			COALESCE(s.kind, ''), COALESCE(s.status, ''), s.point_id, COALESCE(p.name, ''), o.starts_at,
+			COALESCE((SELECT r.mode FROM group_runs r WHERE r.id = o.group_run_id), '')
 		FROM orders o LEFT JOIN parcel_shipments s ON s.order_id = o.id LEFT JOIN parcel_points p ON p.id = s.point_id
 		WHERE o.id=$1`, o.ID).Scan(&n.orderType, &n.serviceStatus, &n.closed, &n.name, &n.phone, &n.wechat,
 		&n.telegram, &n.line, &n.whatsapp, &n.address, &n.placeName, &n.placeID, &n.unit, &n.wayIn, &n.note, &n.lat, &n.lng,
 		&n.zoneID, &n.zoneName, &n.scheduledFor, &n.memberID, &n.customerID, &n.kitchenStarted, &n.departed,
 		&n.deliveryFee, &n.subtotal, &n.currency, &n.adjMode, &n.paidAtDoor, &n.shipKind, &n.shipStatus, &n.pointID,
-		&n.pointName, &n.startsAt)
+		&n.pointName, &n.startsAt, &n.runMode)
 	return n, err
 }
 
@@ -400,6 +403,17 @@ func (n *orderNow) window(mapZone bool) *OrderEdit {
 		set("scheduling_off", FieldTime)
 	default:
 		set("", FieldTime)
+	}
+	// an order of a 商家拼单 goes with the others: to its place, at its time
+	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ12, SJ19, SJ35); the time moves
+	// with the run (PostponeGroupRun)
+	if n.runMode != "" {
+		if e.Fields[FieldTime] == "" {
+			set("group_run", FieldTime)
+		}
+		if n.runMode == "drop" && e.Fields[FieldAddress] == "" {
+			set("group_run", FieldAddress, FieldUnit)
+		}
 	}
 	return e
 }

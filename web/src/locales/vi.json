@@ -19529,6 +19529,7 @@
  "fw.sl.fee_plain":"Phí dịch vụ nền tảng: đơn qua liên kết này {web}, đơn vào từ Mall {mall}.",
  "su.fee":"Phí dịch vụ nền tảng: đơn khách đặt trong Mall tính {mall} giá trị đơn, đơn qua liên kết cửa hàng của bạn tính {web}, đơn do cửa hàng tự nhập không tính. Phí được ghi khi đơn hoàn tất, cứ nợ trước rồi thanh toán gộp cho nền tảng sau.",
  "su.fee_all":"Phí dịch vụ nền tảng: đơn khách đặt trong Mall tính {mall} giá trị đơn, đơn qua liên kết cửa hàng của bạn tính {web}, đơn do cửa hàng tự nhập tính tối đa {own}. Phí được ghi khi đơn hoàn tất, cứ nợ trước rồi thanh toán gộp cho nền tảng sau.",
+ "oe.why.group_run":"Đơn nhóm quyết định địa điểm và giờ: hãy sửa trên trang đơn nhóm",
  "ug.go.dead":"Đơn đã hủy; không ai phải trả ai.",
  "ug.go.pay_self":"Nền tảng không giữ khoản tiền này: hãy tự chuyển cho người khởi tạo.",
  "grp.kind_gorder":"[Đặt chung]"

@@ -31,7 +31,8 @@ type GoLinkView struct {
 	ID int64 `json:"id"`
 	// Seat: where the reader stands: in (of it: its own page), join (may
 	// come in now), sign_in (may come in once signed in), out (its starter
-	// put them out), no (may not come in: Why says why)
+	// put them out), no (may not come in: Why says why); run: the link is a
+	// store's run (Run)
 	Seat string `json:"seat"`
 	// Why: closed (it takes no more goods), full, link_off, over (ordered,
 	// cancelled or void)
@@ -41,6 +42,9 @@ type GoLinkView struct {
 	// Order: the group order as anyone with its link reads it (FX5), while
 	// it is open or closed and its link is on
 	Order *GOrderView `json:"order,omitempty"`
+	// Run: the link is a 商家拼单's (group_runs_order.go): its page (SJ14,
+	// SJ15), and nothing else is set
+	Run *GroupRunPublic `json:"run,omitempty"`
 }
 
 func gorderByCode(ctx context.Context, q Querier, code string, lock bool) (*groupCart, error) {
@@ -64,6 +68,16 @@ func gorderByCode(ctx context.Context, q Querier, code string, lock bool) (*grou
 // nothing of it.
 func (a *App) GoLink(ctx context.Context, code string, customerID int64, lang string) (*GoLinkView, error) {
 	c, err := gorderByCode(ctx, a.DB, code, false)
+	if err == ErrNotFound {
+		// a store's run has a link of the same kind, and no group order its code
+		run, err := a.GroupRunByCode(ctx, code, customerID)
+		if err == errRunNotFound {
+			return nil, ErrNotFound
+		} else if err != nil {
+			return nil, err
+		}
+		return &GoLinkView{Seat: "run", Run: run}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

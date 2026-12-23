@@ -69,7 +69,13 @@ type QuoteInput struct {
 	// priced, whatever Items says; the amounts are worked out as for any
 	// other order (HD1).
 	GroupCart int64 `json:"group_cart,omitempty"`
-	// feeOverride replaces the zone's delivery fee (an order placed by staff).
+	// GroupRun: the order is one of this 商家拼单 (group_runs_order.go): its
+	// way of serving, time, and for a drop its place and fee are the run's,
+	// whatever the browser sent (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ19,
+	// SJ35); the amounts are worked out as for any other order (SJ34).
+	GroupRun int64 `json:"group_run,omitempty"`
+	// feeOverride replaces the zone's delivery fee (an order placed by
+	// staff, an order of a run to its place).
 	feeOverride *int64
 }
 
@@ -201,6 +207,8 @@ type Quote struct {
 	// Group: of a group order, what each of its people would owe the one who
 	// orders it, were it placed as quoted (group_orders.go)
 	Group *QuoteGroup `json:"group,omitempty"`
+	// Run: of an order of a 商家拼单, the run it is for (group_runs_order.go)
+	Run *GroupRunBrief `json:"run,omitempty"`
 	// address is the saved address named by Input.AddressID, as it is now.
 	address *Address
 	// promo is the promotion applied, nil when none; pr the engine's pricing.
@@ -217,7 +225,16 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 	if !b.takesOrders() {
 		return nil, errStoreClosed
 	}
-	if in.ScheduledFor != nil {
+	var run *runRow
+	if in.GroupRun != 0 {
+		var err error
+		if run, err = runQuote(ctx, q, b, &in); err != nil {
+			return nil, err
+		}
+	}
+	if run != nil {
+		// the run's time was checked with it (runQuote)
+	} else if in.ScheduledFor != nil {
 		at := in.ScheduledFor.UTC().Truncate(time.Minute)
 		in.ScheduledFor = &at
 		// A scheduled order may be placed while the store is closed, as long
@@ -276,6 +293,8 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 			if loc.DistanceM > 0 {
 				quote.ZoneDistanceM = &loc.DistanceM
 			}
+		} else if in.ZoneID == nil && run != nil {
+			// a run's place has the run's fee, in an area or in none (SJ35)
 		} else {
 			if in.ZoneID == nil {
 				return nil, Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "choose a delivery area")
@@ -296,6 +315,13 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 			deliveryFee = *in.feeOverride
 		}
 		minOrder = max(b.MinOrderAmount, z.MinOrder)
+	}
+	// a run to one place or at the counter has its own minimum (SJ36)
+	if run != nil {
+		quote.Run = run.brief()
+		if run.mode != "own" {
+			minOrder = run.minOrder
+		}
 	}
 
 	brand, err := orderBrand(ctx, q, b.ID, in.BrandID)
@@ -342,6 +368,12 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 	}
 	if err := checkItemLimits(ctx, q, b, brand.ID, in.ServiceType, phone, 0, lines); err != nil {
 		return nil, err
+	}
+	// an order of a run: one each, of its goods, while there are some (SJ20, SJ40); it only says no
+	if run != nil {
+		if err := checkRun(ctx, q, run, phone, 0, lines); err != nil {
+			return nil, err
+		}
 	}
 	// an order joining a relay of the brand's groups (docs/CUSTOMER_GROUP_DESIGN.md §10.5): it only says no
 	if in.RelayID != 0 {
