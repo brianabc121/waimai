@@ -384,6 +384,9 @@ func (a *App) RollOpenStats(ctx context.Context) error {
 		`DELETE FROM open_partner_tokens WHERE expires_at < now() - interval '1 day'`,
 		`DELETE FROM open_binding_codes WHERE expires_at < now() - interval '30 days'`,
 		`DELETE FROM partner_callbacks WHERE created_at < now() - interval '30 days' AND status <> 'pending'`,
+		// an export's file is kept a day, its record a month (open_exports.go)
+		`UPDATE open_exports SET body = NULL WHERE body IS NOT NULL AND expires_at < now()`,
+		`DELETE FROM open_exports WHERE created_at < now() - interval '30 days'`,
 	} {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			return err

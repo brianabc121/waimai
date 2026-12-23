@@ -43,6 +43,7 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openMoneyRoutes(g)
 	s.openStoredRoutes(g)
 	s.openWebhookRoutes(g)
+	s.openReportRoutes(g)
 	// the endpoints on their way out (§6.4)
 	s.openRetire()
 }
@@ -994,6 +995,9 @@ func specObj(props map[string]any, required ...string) map[string]any {
 // (docs/ORDER_NO_DESIGN.md §5.2), as the order's id.
 const orderParamDoc = "the order's id: its 20-digit order number (订单编号), as 20261215123541482912; spaces are let through"
 
+// dayParamDoc says what names a day in a path.
+const dayParamDoc = "a business day of the store, as 2026-12-15"
+
 func (s *Server) openAPIDoc(c *gin.Context) {
 	paths := map[string]map[string]any{}
 	queries := openQueryDocs()
@@ -1009,6 +1013,9 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 					"schema": map[string]any{"type": "string"}}
 				if seg == ":order" {
 					param["description"] = orderParamDoc
+				}
+				if seg == ":day" {
+					param["description"] = dayParamDoc
 				}
 				params = append(params, param)
 				segs[i] = "{" + seg[1:] + "}"
@@ -1037,6 +1044,10 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 			}}
 		if r.Money {
 			op["x-hippo-money"] = true
+		}
+		if r.Reads {
+			// no GET, yet a read-only key may call it (asking for an export)
+			op["x-hippo-reads"] = true
 		}
 		if x := r.Retiring; x != nil {
 			// on its way out (§6.4): its answers carry Deprecation and Sunset
