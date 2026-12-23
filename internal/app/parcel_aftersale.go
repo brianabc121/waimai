@@ -192,6 +192,11 @@ func (a *App) RequestReturn(ctx context.Context, slug, try, phone, idemKey strin
 
 func (a *App) requestReturn(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, m *Member, phone string, in ReturnRequest,
 	actor Actor) (int64, error) {
+	// no new order while the merchant can only look for its fees (FW13);
+	// the customer is not told why
+	if b.FeeLocked {
+		return 0, errStoreClosed
+	}
 	set, err := parcelSettings(ctx, tx, b.ID)
 	if err != nil {
 		return 0, err

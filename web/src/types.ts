@@ -757,7 +757,9 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   parcel?: boolean
   // stock_daily: the workbench shows 库存 (docs/INVENTORY_DESIGN.md §15); stock_acts: what may be done there
   // (docs/INVENTORY_FORM_DESIGN.md §12, Q15); paying cash suppliers from the drawer up to so much
-  stock_daily?: boolean; stock_acts?: string[]; stock_pay_limit?: number }
+  stock_daily?: boolean; stock_acts?: string[]; stock_pay_limit?: number
+  // fee_lock: the store's merchant can only look for what it owes the platform (docs/PLATFORM_FEE_DESIGN.md §4.9)
+  fee_lock?: import('./feeBar').FeeLock }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number }
@@ -889,7 +891,9 @@ export interface User { id: number; username: string; display_name: string; is_p
   // head office roles, of merchants with two or more stores (docs/CHAIN_DESIGN.md §5)
   hq?: HQRole[] }
 export type HQRoleName = 'boss' | 'admin' | 'area' | 'finance'
-export interface HQRole { merchant_id: number; merchant_name: string; role: HQRoleName; perms: string[]; group_ids: number[]; branches: number[]; stores: number; groups: string[] }
+export interface HQRole { merchant_id: number; merchant_name: string; role: HQRoleName; perms: string[]; group_ids: number[]; branches: number[]; stores: number; groups: string[]
+  // fee_lock: the merchant can only look for what it owes the platform (docs/PLATFORM_FEE_DESIGN.md §4.9)
+  fee_lock?: import('./feeBar').FeeLock }
 // Where a sign-in leads (docs/STAFF_ACCESS_DESIGN.md §5).
 export type Entry = 'office' | 'work' | 'admin'
 

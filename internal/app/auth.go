@@ -64,6 +64,10 @@ type BranchRole struct {
 	// Preparing: the store is getting ready and not open to customers yet
 	// (docs/MERCHANT_SIGNUP_DESIGN.md §6); its owner lands on the opening guide.
 	Preparing bool `json:"preparing"`
+	// FeeLock: the store's merchant can only look for what it owes the
+	// platform (docs/PLATFORM_FEE_DESIGN.md §4.9): which book, how much and
+	// since when. nil while it works.
+	FeeLock *FeeLock `json:"fee_lock,omitempty"`
 	// HireOnly: the merchant only hires (docs/OPEN_HIRING_DESIGN.md §4.3):
 	// the back office shows its few pages
 	HireOnly bool `json:"hire_only"`
@@ -151,6 +155,56 @@ func (u *User) InOffice() bool {
 	return false
 }
 
+// FeeLockIn: the store's merchant can only look for what it owes the
+// platform (nil when it works, or the user has no role there).
+func (u *User) FeeLockIn(branchID int64) *FeeLock {
+	for _, r := range u.Roles {
+		if r.BranchID == branchID {
+			return r.FeeLock
+		}
+	}
+	return nil
+}
+
+// FeeLockOf is FeeLockIn for a merchant the user works for, at its head
+// office or in one of its stores.
+func (u *User) FeeLockOf(merchantID int64) *FeeLock {
+	for _, h := range u.HQ {
+		if h.MerchantID == merchantID {
+			return h.FeeLock
+		}
+	}
+	for _, r := range u.Roles {
+		if r.MerchantID == merchantID {
+			return r.FeeLock
+		}
+	}
+	return nil
+}
+
+// FeeLockAll: every merchant the user works for can only look (the first
+// of them); nil when one works, or the user works for none.
+func (u *User) FeeLockAll() *FeeLock {
+	var first *FeeLock
+	for _, r := range u.Roles {
+		if r.FeeLock == nil {
+			return nil
+		}
+		if first == nil {
+			first = r.FeeLock
+		}
+	}
+	for _, h := range u.HQ {
+		if h.FeeLock == nil {
+			return nil
+		}
+		if first == nil {
+			first = h.FeeLock
+		}
+	}
+	return first
+}
+
 // RoleIn returns the user's role in a branch, or "".
 func (u *User) RoleIn(branchID int64) string {
 	for _, r := range u.Roles {
@@ -196,7 +250,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 			WHERE bp.branch_id = b.id AND bp.enabled), `+ownBrandIDs+`, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
 		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_acts,
-		r.stock_pay_limit
+		r.stock_pay_limit, fee_locked(b.merchant_id) IS NOT NULL
 		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id)
@@ -204,12 +258,18 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	// the merchants that can only look for what they owe the platform
+	feeLocked := map[int64]*FeeLock{}
 	for rows.Next() {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes []string
+		var locked bool
 		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Country, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
-			&modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit); err != nil {
+			&modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked); err != nil {
 			return nil, err
+		}
+		if locked {
+			feeLocked[r.MerchantID] = nil
 		}
 		mb := Branch{ServiceModes: modes}
 		r.Goods, r.Services, r.Home, r.Visit = mb.SellsGoods() && !r.HireOnly, mb.SellsServices(), mb.SellsHome(), mb.SellsVisit()
@@ -225,6 +285,23 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	}
 	if u.HQ, err = loadHQRoles(ctx, a.DB, id); err != nil {
 		return nil, err
+	}
+	for _, h := range u.HQ {
+		if h.feeLocked {
+			feeLocked[h.MerchantID] = nil
+		}
+	}
+	for m := range feeLocked {
+		// the pass may have ended it between the two reads: then it works
+		if feeLocked[m], err = feeLockOf(ctx, a.DB, m); err != nil {
+			return nil, err
+		}
+	}
+	for i := range u.Roles {
+		u.Roles[i].FeeLock = feeLocked[u.Roles[i].MerchantID]
+	}
+	for i := range u.HQ {
+		u.HQ[i].FeeLock = feeLocked[u.HQ[i].MerchantID]
 	}
 	posts, err := loadPosts(ctx, a.DB, `p.user_id=$1`, id)
 	if err != nil {

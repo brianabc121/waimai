@@ -107,6 +107,8 @@ extend({
   'dv.e.FORBIDDEN': ['密钥没勾这项权限，或者碰不到这家店', 'The key lacks the permission or cannot reach the store'],
   'dv.e.KEY_NOT_ALLOWED': ['这个接口不开放给密钥，或者要先开“动钱”（details.why）', 'Keys may not call this, or the key needs Money on (details.why)'],
   'dv.e.CUSTOMER_CONTACTS_OFF': ['要看或按手机号找顾客，密钥要开“顾客联系方式”', "Seeing customers' phones, or finding them by one, needs Customer contacts on"],
+  'dv.e.FEE_LOCKED': ['商户欠平台服务费到了上限，只能查看：读照常，写接口除了把手上的订单和已开的桌做完、给顾客退款，都回这个码（details 有 currency、due、limit、why）。店主付清后自动恢复，密钥最多晚 10 秒跟上；事件 merchant.fee_locked、merchant.fee_unlocked',
+    'The merchant owes platform service fees up to its limit and is look-only: reads go on, writes answer this except finishing orders in hand and open tables and refunding customers (details carry currency, due, limit, why). It works again by itself once the owner pays off, a key at most 10 seconds later; the events merchant.fee_locked and merchant.fee_unlocked'],
   'dv.e.API_MONEY_CAP': ['超过这把密钥今天动钱的上限（details 有 cap、used、amount）', "Over the key's money cap for today (details: cap, used, amount)"],
   'dv.e.NOT_FOUND': ['没有这个对象，或者不在密钥能碰的门店里', "No such thing, or not in the key's stores"],
   'dv.e.VALIDATION': ['参数不对，details.field 说是哪个；写请求没带 Idempotency-Key 也是它', 'A field is wrong, details.field says which; a write without Idempotency-Key too'],
@@ -210,6 +212,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.15': ['平台服务费欠费停用：商户欠平台服务费到上限（或最早一笔拖欠太久）后只能查看，写接口回 402 FEE_LOCKED（details 带 currency、due、limit、why：limit 或 overdue）；把停用前的订单和已开的桌做完、给顾客退款照常。新事件 merchant.fee_locked、merchant.fee_unlocked（对象带 fee_locked：现在是不是只能查看），所有密钥都能订。付清后自动恢复，密钥最多晚 10 秒跟上。',
+    'Look-only for unpaid platform service fees: a merchant that owes its limit (or whose oldest fee stood too long) can only be read; writes answer 402 FEE_LOCKED (details: currency, due, limit, why: limit or overdue), except finishing the orders and open tables it had and refunding customers. The events merchant.fee_locked and merchant.fee_unlocked (the object carries fee_locked, as it is now), which any key may have. It works again by itself once paid off, a key at most 10 seconds later.'],
   'dv.c.14': ['新事件 order.rider_swapped：骑手配送途中车坏了或出事故，订单换了骑手。previous 带 mode（meet 路上交接、back 带回店里、remake 店里重做）、from_rider_id 和 from_rider_name（原骑手）、to_rider_id 和 to_rider_name（接手的骑手，带回和重做时为空，之后再派走 order.status_changed）、at（接手或安排的时间）。订单金额不变。',
     'The event order.rider_swapped: a rider broke down or had an accident on the way and the order changed hands. previous carries mode (meet taken over on the road, back brought back to the store, remake made again), from_rider_id and from_rider_name (the rider who had it), to_rider_id and to_rider_name (the one who took it; empty when brought back or made again, the next rider comes with order.status_changed) and at (when). The order’s amount does not change.'],
   'dv.c.13': ['新事件 order.delivery_failed：骑手或店员报送失败（联系不上、拒收、地址找不到、车坏了、其他），previous 带 fulfillment_status、fail_code（unreachable、refused、address、vehicle、other）和 fail_fault（customer、store 或空）。订单回到等待配送，由店里重新配送或关闭。',

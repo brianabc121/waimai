@@ -552,7 +552,9 @@ func (a *App) placeAddon(ctx context.Context, orderID int64, source, idemKey str
 		if err != nil {
 			return err
 		}
-		if !b.takesOrders() {
+		// an order placed before the merchant could only look for its fees
+		// is finished as usual, an add-on included (FW13)
+		if !b.takesMore() {
 			return errStoreClosed
 		}
 		customer := source == "customer"

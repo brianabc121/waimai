@@ -8,6 +8,15 @@ export interface FeeBook {
   currency: string; due: number; month_fee: number; month: FeeBySource[]
   // the payments sent in that the platform has not decided yet (not booked), and the last one it confirmed
   waiting: number; waiting_amount: number; last_paid?: number; last_paid_at?: string
+  // the limit (none set: no limit), whose it is, the two reminders in percent and which was reached, how long the
+  // oldest unpaid fee may stand, and whether this book stopped the merchant (the third batch, §4.4, §4.8)
+  limit?: number; own?: boolean; own_until?: string; own_note?: string; warn1?: number; warn2?: number; level: number
+  overdue_days?: number; small?: number; oldest_at?: string; locked: boolean; lock_why?: string; locked_at?: string; grace_until?: string
+}
+// what happened to a merchant for what it owes: the reminders, stopped, working again, let through
+export interface FeeEvent {
+  id: number; currency?: string; kind: 'warn1' | 'warn2' | 'late1' | 'late2' | 'locked' | 'unlocked' | 'pass' | 'pass_off' | 'pass_end' | 'limit_down'
+  why?: string; due: number; limit: number; until?: string; note?: string; by?: string; at: string
 }
 export interface FeeRateNow {
   kind: 'goods' | 'service' | 'parcel'; source: string; rate_bp: number; cap: number; scope: 'default' | 'country' | 'merchant'
@@ -15,6 +24,8 @@ export interface FeeRateNow {
 }
 export interface FeeSummary {
   merchant_id: number; merchant_name: string; stores: number; currency: string; timezone: string; books: FeeBook[]; rates: FeeRateNow[]
+  // stopped: a book stopped the merchant; locked: it can only look now (stopped, unless the platform lets it through until pass_until)
+  stopped: boolean; locked: boolean; pass_until?: string; pass_note?: string; pass_by?: string; events: FeeEvent[]
 }
 export interface FeeLine {
   id: number; journal_id: number; kind: FeeLineKind; at: string; amount: number; due_after: number; currency: string
@@ -136,6 +147,31 @@ extend({
   'fw.st.open': ['本月还没结束', 'Month not over yet'],
   'fw.e.FEE_PAY_ACCOUNT': ['这个收款方式平台已经停用了，请换一个。', 'The platform does not offer that way to pay any more: pick another.'],
   'fw.e.FEE_PAY_DECIDED': ['这笔付款平台已经处理了，请刷新看看。', 'The platform has already dealt with this payment: look again.'],
+  // ---- the limit and being stopped (the third batch, §4.4, §4.8–§4.11) ----
+  'fw.lm.title': ['欠费上限', 'Limit on unpaid fees'],
+  'fw.lm.of': ['现在欠 {due}，上限 {limit}', '{due} owed of a limit of {limit}'],
+  'fw.lm.none': ['平台还没有设欠费上限。', 'The platform has set no limit yet.'],
+  'fw.lm.rule': ['欠到上限后只能查看，付清后自动恢复；到上限的 {a}% 和 {b}% 各提醒一次。',
+    'At the limit the store can only be looked at until the fees are paid off; you are reminded at {a}% and at {b}% of it.'],
+  'fw.lm.days': ['最早一笔欠费满 {n} 天没付清，也会只能查看（欠 {v} 以下不算）。',
+    'The store also turns look-only when the oldest unpaid fee has stood {n} days (not for {v} or less).'],
+  'fw.lm.oldest': ['最早一笔没付清的是 {d} 记的。', 'The oldest unpaid fee was charged on {d}.'],
+  'fw.lm.locked': ['已停用，只能查看', 'Look-only now'],
+  'fw.lm.pass': ['平台临时放行到 {time}', 'Let through by the platform until {time}'],
+  'fw.lm.grace': ['{time} 前要付到上限以下', 'To be under the limit before {time}'],
+  'fw.ev.title': ['提醒和停用记录', 'Reminders and stops'],
+  'fw.ev.warn1': ['第一次提醒：欠 {due}，上限 {limit}', 'First reminder: {due} owed of a limit of {limit}'],
+  'fw.ev.warn2': ['第二次提醒：欠 {due}，快到上限 {limit}', 'Second reminder: {due} owed, close to the limit of {limit}'],
+  'fw.ev.late1': ['最早一笔欠费快拖满期限了（第一次提醒）', 'The oldest unpaid fee is close to having stood too long (first reminder)'],
+  'fw.ev.late2': ['最早一笔欠费就要拖满期限了（第二次提醒）', 'The oldest unpaid fee has almost stood too long (second reminder)'],
+  'fw.ev.locked_limit': ['欠 {due}，到了上限 {limit}：只能查看', 'Look-only: the {due} owed reached the limit of {limit}'],
+  'fw.ev.locked_overdue': ['有欠费拖欠太久（欠 {due}）：只能查看', 'Look-only: a fee stood unpaid too long ({due} owed)'],
+  'fw.ev.unlocked_paid': ['已付清，恢复使用', 'Paid off: working again'],
+  'fw.ev.unlocked_limit_up': ['平台调高了上限，恢复使用', 'The platform raised the limit: working again'],
+  'fw.ev.pass': ['平台临时放行到 {time}', 'Let through by the platform until {time}'],
+  'fw.ev.pass_off': ['平台结束了临时放行', 'The platform stopped letting the store through'],
+  'fw.ev.pass_end': ['临时放行到期', 'The time the store was let through ran out'],
+  'fw.ev.limit_down': ['上限调为 {limit}，低于欠的 {due}：{time} 前要付到上限以下', 'The limit became {limit}, below the {due} owed: to be under it before {time}'],
   'fw.bl.offset': ['其中 {v} 抵了平台服务费，实付 {p}', '{v} of it set against the platform service fee, {p} transferred'],
 })
 
@@ -155,4 +191,13 @@ export const signedMoney = (v: number, cur: string, money: (v: number, c?: strin
 export function feeError(e: unknown): string {
   const code = (e as { code?: string })?.code
   return code && has('fw.e.' + code) ? t('fw.e.' + code) : (e as Error).message
+}
+
+// feeEventText says one thing that happened for what a merchant owes; time
+// writes when a pass or a grace ends.
+export function feeEventText(e: FeeEvent, money: (v: number, c?: string) => string, time: (iso?: string) => string): string {
+  const p = { due: money(e.due, e.currency), limit: money(e.limit, e.currency), time: time(e.until) }
+  const k = e.kind === 'locked' ? (e.why === 'overdue' ? 'locked_overdue' : 'locked_limit')
+    : e.kind === 'unlocked' ? (e.why === 'limit_up' ? 'unlocked_limit_up' : 'unlocked_paid') : e.kind
+  return t('fw.ev.' + k, p)
 }

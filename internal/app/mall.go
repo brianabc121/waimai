@@ -191,8 +191,10 @@ const mallStoreSQL = `SELECT b.id,
 	JOIN merchants m ON m.id = b.merchant_id
 	WHERE ` + mallListedSQL + ` AND `
 
-// mallListedSQL is a store (b, of the merchant m) the mall lists.
-const mallListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
+// mallListedSQL is a store (b, of the merchant m) the mall lists. A merchant
+// that can only look for what it owes the platform is not in the mall, like
+// a suspended one (docs/PLATFORM_FEE_DESIGN.md §4.10).
+const mallListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND fee_locked(m.id) IS NULL
 		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled)
 		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND ` + licensedSQL
 

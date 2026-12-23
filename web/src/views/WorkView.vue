@@ -38,6 +38,7 @@ import '../parcel'
 import '../checklist'
 import './checklist/strings'
 import { loadWorkShifts, workShifts } from '../workShifts'
+import FeeLockBar from './FeeLockBar.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -190,6 +191,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <button v-if="ids.length > 1" class="idsw" data-testid="identity" @click="sheet = true">{{ t('wk.id.' + identity) }}</button>
       <span v-else-if="ids.length" class="idsw solo" data-testid="identity">{{ t('wk.id.' + identity) }}</span>
     </div>
+    <FeeLockBar mode="work" />
 
     <!-- mounted whatever the tab, so that its number and its reminders stay current -->
     <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" :open-mark="ckMark" :scan="ckScan" @count="onCk" @any="ck.any = $event; ck.ready = true" />

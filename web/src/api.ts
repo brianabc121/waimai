@@ -4,6 +4,7 @@ import { fixZawgyi, notice } from './zawgyi'
 import { askViewReason, viewParams, withParams } from './viewReason'
 import './gifts'
 import { heard } from './serverClock'
+import { feeRefused } from './feeRefused'
 
 extend({
   // refusals added in review 5b80f72 batch 8, said in the page's language
@@ -21,6 +22,8 @@ extend({
   'ns.e.staff': ['新店期（到 {day}）最多 {n} 个员工账号。平台看过没问题后就不限了。', 'A new store (until {day}) has up to {n} staff accounts. The limit ends once the platform has looked at it.'],
   'ns.e.upload': ['新店期（到 {day}）上传的图片和视频共 {n} MB，已经用完。可以先删掉不用的。', 'A new store (until {day}) keeps {n} MB of pictures and videos, which are used up. Delete ones you no longer use.'],
   'ns.e.stored': ['新店期（到 {day}）不能开“充值送”，也不能给会员充值。', 'A new store (until {day}) cannot offer top-ups or top up members.'],
+  // a write refused while the merchant can only look for what it owes the platform (docs/PLATFORM_FEE_DESIGN.md §4.9)
+  'e.FEE_LOCKED': ['欠平台服务费到了上限，现在只能查看；付清后自动恢复', 'Look-only for unpaid platform service fees: it works again once they are paid off'],
   zawgyi_converted: ['检测到旧的 Zawgyi 编码缅甸文，已自动转换成 Unicode 再保存：“{text}”', 'Burmese in the old Zawgyi encoding was converted to Unicode before saving: "{text}"'],
 })
 
@@ -69,6 +72,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     const e = data?.error ?? {}
     // the platform opening a conversation says why (SEC-8), then it opens
     if (e.code === 'VIEW_REASON' && method === 'GET' && why && await askViewReason(path)) return api<T>(method, path.replace(/[?&]reason=[^&]*&note=[^&]*/, ''), body, headers, false)
+    // the merchant can only look for what it owes the platform: one dialog says so, on whichever page (feeRefused.ts)
+    if (e.code === 'FEE_LOCKED') feeRefused.lock = e.details ?? {}
     throw new ApiError(res.status, e.code ?? 'UNKNOWN', limitText(e) ?? e.message ?? res.statusText, e.details)
   }
   return data as T
@@ -76,7 +81,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 
 // limitText is what a purchase limit that refused the order says (ITEM_LIMIT),
 // so that every page shows it without a case of its own.
-const SAID = new Set(['KIND_IN_USE', 'INSURED_WAITING', 'RIDER_HAS_IT', 'NOT_GOODS', 'IMAGE_LINK', 'MONEY_CHECK'])
+const SAID = new Set(['KIND_IN_USE', 'INSURED_WAITING', 'RIDER_HAS_IT', 'NOT_GOODS', 'IMAGE_LINK', 'MONEY_CHECK', 'FEE_LOCKED'])
 function limitText(e: { code?: string; details?: any }): string | undefined {
   if (e.code && SAID.has(e.code)) return t('e.' + e.code)
   if (e.code === 'GIFT_HAS_OPTIONS') return t('gf.has_options')
@@ -126,6 +131,7 @@ export async function upload<T = any>(path: string, file: Blob, headers: Record<
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const e = data?.error ?? {}
+    if (e.code === 'FEE_LOCKED') feeRefused.lock = e.details ?? {}
     // in the customer's words, as api() says it (a new store's upload limit) (F12-11)
     throw new ApiError(res.status, e.code ?? 'UNKNOWN', limitText(e) ?? e.message ?? res.statusText, e.details)
   }
