@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'
+import { listenGo } from './swGo'
 import './styles.css'
 import './office.css'
 import { labelTables } from './tables'
@@ -16,6 +17,9 @@ watchStaleBuild(router)
 noteCameFrom()
 // the messages in the window over a page on a computer keep to the messages (imPop.ts)
 keepToMessages(router)
+// a reminder pressed while this page is open: the page goes there itself
+// (swGo.ts); the messages' window over a page leaves that to the page under it
+if (!popped) listenGo(router)
 // the customers' home screen app (its file, the offer to install, the number
 // on the icon) loads beside the page, not in the entry script (docs/SEO_DESIGN.md §12);
 // in the messages' window the page under it has them

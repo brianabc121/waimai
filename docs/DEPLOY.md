@@ -709,7 +709,7 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 1. 两个域名的 A 记录都指向这台服务器，例如 `example.com`、`www.example.com` 和 `order.example.com`。
 2. `.env` 里填好：
    - `PUBLIC_BASE_URL=https://order.example.com`（点餐系统，官网的“登录”和“我是顾客，去点餐”链接到这里）
-   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
+   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图。**一定要填**：没填或还是 example.com 时官网照样能构建出来给人试，但每一页都带 `noindex`、不写规范链接，`robots.txt` 不让收录，构建结束有一段提醒（审查 21f1e0c X1-6，PR #624）；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
    - `SITE_PORT=127.0.0.1:8001`
    - 可选 `SAME_AS=https://www.youtube.com/@...,https://www.facebook.com/...`：平台自己在其他网站的主页，逗号隔开，只收 https。官网构建时写进结构化数据；平台后台“搜索引擎 → 平台的其他主页”填一样的（商城首页用后台的）。
 3. `/etc/caddy/Caddyfile` 再加两段，然后 `sudo systemctl reload caddy`：

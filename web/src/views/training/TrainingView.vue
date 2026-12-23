@@ -92,7 +92,14 @@ const make = reactive({ open: false, title: '', cat: null as number | null, star
 // what a "开始做" that failed half way made: the manual and the files sent,
 // so that trying again goes on with them instead of a second draft (review
 // 5b80f72 F09a-14)
-let made: { id: number; title: string; sent: Map<File, TStep | null> } | null = null
+// made: the draft a 开始做 that failed half-way left, and what it was made
+// of (the title as typed, how it starts, its template and category). The
+// next press goes on with it only when all of that is the same: told by the
+// title alone, a manual started again another way opened the first draft,
+// without its template; and a title the server tidied never matched, so a
+// second draft was made each time (review 21f1e0c F08+F09a+F09b-10).
+let made: { id: number; key: string; sent: Map<File, TStep | null> } | null = null
+const makeKey = () => JSON.stringify([make.title.trim(), make.start, make.cat, make.start === 'steps' ? make.template : 'none'])
 function startNew() { made = null; Object.assign(make, { open: true, title: '', cat: cat.value || null, start: 'steps', template: 'none', files: [], error: '', busy: false, sending: '', tpl: 0 }) }
 const starts: Start[] = ['doc', 'video', 'steps', 'platform']
 const startIcon: Record<Start, string> = { doc: '📄', video: '🎬', steps: '📝', platform: '📚' }
@@ -129,12 +136,13 @@ async function create() {
   make.error = ''; make.busy = true
   try {
     let m: TManual
-    if (made && made.title === make.title.trim()) {
+    const key = makeKey()
+    if (made && made.key === key) {
       m = await get<TManual>(`${base}/manuals/${made.id}`)
     } else {
       m = await post<TManual>(`${base}/manuals`, { title: make.title.trim(), start: make.start, category_id: make.cat,
         template: make.start === 'steps' ? make.template : 'none' })
-      made = { id: m.id, title: m.title, sent: new Map() }
+      made = { id: m.id, key, sent: new Map() }
     }
     if (make.files.length) {
       const steps: TStep[] = []

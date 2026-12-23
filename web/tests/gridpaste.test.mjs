@@ -37,14 +37,15 @@ test('3箱 under a head row with the unit cell blank keeps 箱', () => {
 
 // review 5b80f72 F05b-6: nothing is cut without a word
 test('more rows than are read at a time: the first so many, and how many were left', () => {
-  const text = Array.from({ length: 130 }, (_, i) => `货${i + 1}\t1`).join('\n')
+  const text = Array.from({ length: 230 }, (_, i) => `货${i + 1}\t1`).join('\n')
   const all = parsePaste(text)
-  assert.equal(all.length, 130)
+  assert.equal(all.length, 230)
   const { rows: first, cut } = cutPaste(all)
-  assert.equal(PASTE_MAX, 100)
-  assert.equal(first.length, 100)
+  // the server's pasteRowsMax (review 21f1e0c F05a+F05b-9: the page cut at 100 and the server took 200)
+  assert.equal(PASTE_MAX, 200)
+  assert.equal(first.length, 200)
   assert.equal(cut, 30)
-  assert.equal(first[99].name, '货100')
+  assert.equal(first[199].name, '货200')
   assert.deepEqual(cutPaste(all.slice(0, 20)), { rows: all.slice(0, 20), cut: 0 })
 })
 

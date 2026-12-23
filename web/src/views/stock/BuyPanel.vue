@@ -14,6 +14,7 @@ import { del, get, newKey, post } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
 import { shopPhone } from '../../phoneText'
 import { qtyNum, qtyText, stockError, type StockDoc, type StockOverview, unitLabel } from '../../stock'
+import { afterOrder, nextTicks, type Tick } from '../../suggestTicks'
 import { dayText, daysText, docSupplier, orderPill, supplierName, termsText, type BuyPerson, type SuggestGroup, type Supplier } from '../../stockBuy'
 import OrderSheet from './OrderSheet.vue'
 import SupplierBook from './SupplierBook.vue'
@@ -76,19 +77,13 @@ const dueTotal = computed(() => suppliers.value.reduce((s, x) => s + (x.due ?? 0
 const owed = computed(() => suppliers.value.filter(x => x.due))
 
 // ---- suggestions: ticked lines and their quantities, per group ----
-const ticks = ref<Record<string, { on: boolean; qty: string }>>({})
+const ticks = ref<Record<string, Tick>>({})
 const tk = (g: SuggestGroup, id: number) => `${g.supplier?.id ?? 0}:${id}`
-// a line keeps its tick and quantity across reloads (one group made into an
-// order, an order changed, a supplier saved): only new lines come ticked,
-// and lines gone go (review 5b80f72 F05a-9)
+// a line keeps its tick across reloads (one group made into an order, an
+// order changed, a supplier saved), and its quantity when the person changed
+// it; see suggestTicks.ts
 function pickAll() {
-  const was = ticks.value
-  const now: Record<string, { on: boolean; qty: string }> = {}
-  for (const g of groups.value) for (const l of g.lines) {
-    const k = tk(g, l.stock_item_id)
-    now[k] = was[k] ?? { on: true, qty: qtyNum(l.unit_qty) }
-  }
-  ticks.value = now
+  ticks.value = nextTicks(ticks.value, groups.value.flatMap(g => g.lines.map(l => ({ key: tk(g, l.stock_item_id), qty: qtyNum(l.unit_qty), unit: l.unit_id }))))
 }
 const groupAmount = (g: SuggestGroup) => g.lines.reduce((s, l) => {
   const x = ticks.value[tk(g, l.stock_item_id)]
@@ -110,8 +105,8 @@ async function make(g: SuggestGroup) {
     const d = await post<StockDoc>(`${props.base}/stock/orders`, { supplier_id: g.supplier.id, deliver_on: g.next_delivery ?? '', note: '', lines })
     notice.value = t('kc.b.sg.made', { no: d.no })
     editing.value = d
-    // the group made is done with: its lines go from the ticks with it
-    for (const l of g.lines) delete ticks.value[tk(g, l.stock_item_id)]
+    // the lines ordered go from the ticks; one left out on purpose stays unticked
+    ticks.value = afterOrder(ticks.value, lines.map(l => tk(g, l.stock_item_id)))
     await load()
   } catch (e) { error.value = stockError(e) } finally { making.value = false }
 }
@@ -290,7 +285,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
         <div v-for="s in suppliers" :key="s.id" class="row between srow" data-testid="supplier-row" :data-supplier="supplierName(s)">
           <div class="grow"><b>{{ supplierName(s) }}</b>
             <div class="small muted">{{ termsText(s) }} · {{ daysText(s.deliver_days) }}<span v-if="s.next_delivery"> · {{ t('kc.b.next', { day: dayText(s.next_delivery) }) }}</span>
-              · {{ t('kc.b.s.items_n', { n: s.items.length }) }}<span v-if="s.phone"> · {{ shopPhone(s.phone) }}</span><span v-if="s.chat"> · {{ t('kc.b.s.chat.' + s.chat) }}</span></div></div>
+              · {{ t('kc.b.s.items_n', { n: s.items.length }) }}<span v-if="s.phone"> · {{ shopPhone(s.phone) }}<template v-if="s.phone_ext"> {{ t('ph.ext', { ext: s.phone_ext }) }}</template></span><span v-if="s.chat"> · {{ t('kc.b.s.chat.' + s.chat) }}</span></div></div>
           <span class="row acts">
             <span v-if="s.due_late" class="ox-pill bad">{{ t('kc.b.p.late') }}</span><span v-else-if="s.due_soon" class="ox-pill warn">{{ t('kc.b.p.soon') }}</span>
             <span v-if="s.due" class="ox-money" data-testid="supplier-due">{{ t('kc.b.d.due', { amount: money(s.due, cur) }) }}</span>

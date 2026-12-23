@@ -24,7 +24,7 @@ import StockPage, { type Watch } from './StockPage.vue'
 import '../../stockGridMore'
 import { calcQty } from '../../gridCalc'
 import { PAD, hasOp, press, type PadKey } from '../../stockCount'
-import { agoOf, countRows, hintText, lostNet, otherPlaces, parseKey, scanRow, walkRows, type CountRow } from '../../stockCountLive'
+import { agoOf, countRows, hintText, inTime, LATE, lostNet, otherPlaces, parseKey, rowRefused, scanRow, walkRows, type CountRow } from '../../stockCountLive'
 
 // a row: a line, or one place of a line kept in several (keyed "item:place")
 type Row = CountRow<StockCountLine>
@@ -73,7 +73,7 @@ async function load() {
   void flush()
 }
 onMounted(() => { void load(); window.addEventListener('online', flush) })
-onBeforeUnmount(() => window.removeEventListener('online', flush))
+onBeforeUnmount(() => { window.removeEventListener('online', flush); clearTimeout(again) })
 
 const counting = computed(() => c.value?.status === 'counting')
 // ---- 按位置分人 (docs/INVENTORY_FORM_DESIGN.md §9, Q10): a sheet giving
@@ -266,11 +266,31 @@ async function save(l: Row): Promise<boolean> {
 // or closing: the pad writes the boxes by the program, so no `change` of the
 // input sends it, and only another box, 下一个 or 没有了 did (review 5b80f72
 // F05a-2: a row changed by the pad and handed in went as it was before)
+// It waits so long and no longer: on a line that neither answers nor fails
+// (one bar of signal in the storeroom) 返回, the mask, 回到位置 and 交 did
+// nothing for as long as the request hung, with nothing said (review 21f1e0c
+// F05a+F05b-10). After that the box in hand is kept on the phone as with no
+// network, and goes when the line is back.
+const HAND_WAIT = 3000
 async function inHand(): Promise<boolean> {
   if (!act.value) return true
-  while (sending.size) await Promise.allSettled([...sending])
-  const l = act.value ? lineOf(act.value.key) : null
-  return l ? save(l) : true
+  const key = act.value.key
+  const sent = (async () => {
+    while (sending.size) await Promise.allSettled([...sending])
+    const l = act.value?.key === key ? lineOf(key) : null
+    return l ? save(l) : true
+  })()
+  const got = await inTime(sent, HAND_WAIT)
+  if (got !== LATE) return got
+  const l = lineOf(key)
+  if (l && editable(l)) {
+    if (!workOut(l)) return false
+    const w: Write = { ...joinCount(l, boxes[key] ?? {}), at: Date.now() }
+    const was = queue.value[key] ?? { qty: l.qty, typed: l.typed }
+    if (w.qty !== was.qty || w.typed !== was.typed) { queue.value[key] = w; keepQueue() }
+  }
+  note.value = t('kc.ct.r.offline')
+  return true
 }
 async function toPlaces() {
   if (!(await inHand())) return
@@ -280,14 +300,25 @@ async function close() {
   if (!(await inHand()) && !confirm(t('kc.cr.close_unsaved'))) return
   emit('close')
 }
-let flushing = false
+let flushing = false, again = 0
 async function flush() {
   if (flushing || !c.value || !counting.value) return
   flushing = true
+  clearTimeout(again)
   try {
     for (const [key, w] of Object.entries(queue.value)) {
       try { await send(key, w) } catch (e) {
         if (offline(e)) { note.value = t('kc.ct.r.offline'); return }
+        // Only a row the server refused is dropped. A sign-in that ran out or
+        // a server that is down says nothing about the rows: they stay on
+        // the phone, the reason is shown and they are tried again (review
+        // 21f1e0c F05a+F05b-4).
+        if (!rowRefused(e)) {
+          error.value = stockError(e)
+          note.value = t('kc.ct.r.kept', { n: Object.keys(queue.value).length })
+          again = window.setTimeout(() => void flush(), 30_000)
+          return
+        }
         delete queue.value[key]; keepQueue(); error.value = stockError(e)
       }
     }
@@ -353,9 +384,10 @@ async function scan() {
 async function submit() {
   if (!c.value || busy.value) return
   if (!(await inHand())) return
-  while (sending.size) await Promise.allSettled([...sending])
-  await flush()
-  if (Object.keys(queue.value).length) { error.value = t('kc.ct.r.offline'); return }
+  // what is still on its way, or kept on the phone, is not on the server
+  // yet: said after a short wait, not waited for without end
+  const drained = await inTime((async () => { while (sending.size) await Promise.allSettled([...sending]); await flush() })(), HAND_WAIT)
+  if (drained === LATE || sending.size || Object.keys(queue.value).length) { error.value ||= t('kc.ct.r.offline'); return }
   const left = mine.value.length - done.value
   if (split.value && placesLeft.value > 0) {
     if (!confirm(t('kc.cr.submit_places', { n: placesLeft.value }))) return

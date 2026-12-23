@@ -18,8 +18,10 @@ import (
 // grid is on says what the stock item has on the way and its last prices.
 
 // pasteRowsMax is how many rows are pasted at a time: 200, as the page
-// cuts them and docs/INVENTORY_FORM_DESIGN.md §14 says (review 5b80f72
-// B07-5: it was a receipt's 100 lines, and 150 rows were refused whole).
+// cuts them (PASTE_MAX in web/src/gridPaste.ts) and
+// docs/INVENTORY_FORM_DESIGN.md §14.5 says (review 5b80f72 B07-5: it was a
+// receipt's 100 lines, and 150 rows were refused whole; review 21f1e0c
+// F05a+F05b-9: the page and the design said 100 all the same).
 const pasteRowsMax = 200
 
 // PasteRows puts the rows pasted into a grid to stock items (nothing is

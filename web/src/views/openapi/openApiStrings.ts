@@ -55,6 +55,7 @@ extend({
   'oa.use.heavy': ['报表 每分钟 {n} 次', 'Reports {n}/min'],
   'oa.use.quarter': ['每 15 分钟 {n} 次', '{n} per 15 minutes'],
   'oa.use.day': ['商户今天 {n} 次', 'Merchant today {n}'],
+  'oa.use.quarter_none': ['每 15 分钟不限次数', 'No limit per 15 minutes'], 'oa.use.day_none': ['商户今天不限次数', 'Merchant today: no limit'],
   'oa.use.calls24': ['24 小时 {n} 次 · 出错 {e} · 被限流 {l}', '24 hours: {n} calls · {e} errors · {l} limited'],
   'oa.use.hint': ['超了会收到 429 和 Retry-After，等一会儿再调就好。要更多额度请联系平台。', 'Past a limit a call gets 429 with Retry-After; wait and call again. Ask the platform for more.'],
 

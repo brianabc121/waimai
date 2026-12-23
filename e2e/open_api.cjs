@@ -243,6 +243,16 @@ await part('the platform sees the key, pauses it and limits it', async () => {
   await form.locator('.banner.bad').waitFor()
   step('额度规则: 0 = 不限 said for the 15 minutes; at a time 0 refused (at least 1)')
 
+  // a rate that is no whole number is said by the page and not sent: read
+  // with Number() it went as null and was kept as 0, "no limit" on the 15
+  // minutes (review 21f1e0c F13-1)
+  await form.locator(tid('ol-layer')).selectOption('quarter')
+  await form.locator(tid('ol-rate')).fill('5,000')
+  await form.locator(tid('ol-save')).click()
+  await until('"5,000" refused by the page', async () => (await form.locator('.banner.bad').textContent()).includes('整数'))
+  if (await admin.locator(tid(`ol-remove-key-${keyId}-quarter`)).count()) throw new Error('a rule was made of "5,000"')
+  step('额度规则: a rate written "5,000" is refused by the page, no rule made')
+
   // the request log of one caller starts afresh: page 1, the other filters
   // cleared (review a8647ba G-3)
   await admin.goto(BASE + '/admin/open-api?tab=requests')

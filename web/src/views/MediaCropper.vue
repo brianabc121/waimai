@@ -3,7 +3,8 @@
 // picture behind a 16:9 frame; for a video they also choose the part to play
 // and the frame used as its cover. The file itself is not cut: the frame is
 // saved with it and applied wherever it is shown.
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { imeKey } from '../ime'
 import { t } from '../i18n'
 import { MEDIA_RATIO, clock, cropStyle, largestCrop } from '../media'
 import type { Crop, PromoMedia } from '../types'
@@ -159,12 +160,26 @@ async function save() {
     trim_start: props.kind === 'video' ? Math.round(video.start * 10) / 10 : 0,
     trim_end: props.kind === 'video' ? Math.round(video.end * 10) / 10 : 0 })
 }
-onBeforeUnmount(() => { if (props.kind === 'video') (el.value as HTMLVideoElement | null)?.pause() })
+// The cropper is drawn over whatever opened it (it is moved to the page's
+// body), so it takes the focus: Esc then cancels the cropping here and is not
+// heard by the form under it, which would close and drop its changes (review
+// 21f1e0c F04-1). The focus goes back where it was when the cropper closes.
+const opener = typeof document === 'undefined' ? null : document.activeElement
+onMounted(() => stage.value?.focus({ preventScroll: true }))
+function esc(e: KeyboardEvent) {
+  if (imeKey(e)) return
+  e.preventDefault(); e.stopPropagation()
+  if (!props.busy) emit('cancel')
+}
+onBeforeUnmount(() => {
+  if (props.kind === 'video') (el.value as HTMLVideoElement | null)?.pause()
+  if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+})
 </script>
 
 <template>
   <div class="sheet-mask" @click.self="emit('cancel')">
-    <form class="sheet center cropper" data-testid="cropper" @submit.prevent="save">
+    <form class="sheet center cropper" data-testid="cropper" @submit.prevent="save" @keydown.esc="esc">
       <div class="sheet-head"><h2>{{ t(plain ? 'im.crop_title' : 'pm.crop_title') }}</h2><div class="muted small">{{ t('pm.crop_hint') }}</div></div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad">{{ error }}</div>

@@ -132,6 +132,8 @@ extend({
   'jc.s.owner_over': ['报销超过多少要店主再批', 'Claims above this also need the owner'],
   'jc.s.advance_cap': ['每人最多同时欠多少', 'Most one person may owe'],
   'jc.s.no_limit': ['不限', 'No limit'],
+  // the empty box of 报销超过多少要店主再批: the line that holds then, the number alone (the symbol stands before the box)
+  'jc.s.owner_default': ['默认 {n}', 'Default {n}'],
   'jc.s.hint': ['借钱只有店主能批。谁能付款、看往来账，在“角色权限”里设。', 'Only the owner approves borrowing. Who may pay and see the accounts is set in the roles\' permissions.'],
   // deciding
   'rq.o.after_advance': ['批准后在“待付款”里付给他；他点“收到了”才算拿到。还没付的可以撤销。', 'Once approved, pay it under "To pay"; it counts when they tap "Got it". Not paid yet, it can be revoked.'],

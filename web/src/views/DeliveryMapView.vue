@@ -429,6 +429,9 @@ async function setColor(z: Zone, c: string) {
     return true
   })
   if (!ok) return
+  // the step back after a cut holds every zone's colour as it was then: going
+  // back would paint this one the old colour again (review 21f1e0c F12-3)
+  forgetUndo()
   z.color = c
   notice.value = t('mz.color_saved', { name: zname(z) })
 }

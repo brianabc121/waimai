@@ -13,6 +13,7 @@ import { supplierName, type Supplier } from '../../stockBuy'
 import type { StockStore } from '../../stockTransfer'
 import { fillUp, hasPar, howFor, parOf, TPL_KINDS, tplKindName, type StockTemplate, type TemplateHQ, type TplHow, type TplKind } from '../../stockTemplates'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
+import { kindLoss } from '../../tplKind'
 import { useGridTools } from '../../stockGridTools'
 import StockGrid from './StockGrid.vue'
 import StockPage, { type Watch } from './StockPage.vue'
@@ -64,9 +65,18 @@ const str = (v: Cell) => v == null ? '' : String(v)
 const ownLevel = computed(() => f.kind !== 'transfer')
 const hows = computed<TplHow[]>(() => f.kind === 'waste' ? ['fixed', 'blank'] : ['par', 'fixed', 'blank'])
 // the kind changed with lines in: each takes a way the new kind has, and
-// what the new kind cannot hold leaves (review 5b80f72 F05b-11)
-watch(() => f.kind, () => {
+// what the new kind cannot hold leaves (review 5b80f72 F05b-11). Asked
+// first, with how many rows leave and how many change: a slip to 报损 and
+// back left 20 of 60 rows, with nothing said (review 21f1e0c F05a+F05b-13).
+let kindBack = false
+watch(() => f.kind, (_now, was) => {
+  if (kindBack) { kindBack = false; return }
   const ok = new Set(items.value.map(i => i.id))
+  const loss = kindLoss(f.lines, id => ok.has(id), hows.value, MAX.value)
+  if (loss.gone || loss.how) {
+    const what = [loss.gone ? t('kc.tp.kind_gone', { n: loss.gone }) : '', loss.how ? t('kc.tp.kind_how', { n: loss.how }) : ''].filter(Boolean).join(t('kc.tp.kind_and'))
+    if (!confirm(t('kc.tp.kind_confirm', { what }))) { kindBack = true; f.kind = was; return }
+  }
   f.lines = f.lines.filter(l => !l.stock_item_id || ok.has(l.stock_item_id))
   for (const l of f.lines) if (l.stock_item_id && !hows.value.includes(l.how)) l.how = howFor(f.kind, itemOf(l.stock_item_id))
   if (f.lines.length > MAX.value) f.lines = f.lines.slice(0, MAX.value)

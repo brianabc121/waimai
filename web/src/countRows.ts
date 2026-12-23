@@ -80,3 +80,28 @@ export function lostNet(e: unknown): boolean {
   const x = e as { status?: unknown; code?: unknown } | null
   return !x || typeof x.status !== 'number' || x.status === 0 || x.code === 'NETWORK'
 }
+
+// rowRefused: the server answered and will not take this row as it is (the
+// count was handed in, the line is gone, the number is not one). Only then
+// is a row kept on the phone dropped when it is sent later. A sign-in that
+// ran out (401), a wait asked for (408, 425, 429) and a server that is down
+// (5xx) say nothing about the row: it stays kept and is tried again (review
+// 21f1e0c F05a+F05b-4: ten rows counted in the cold room were deleted by one
+// 502 when the phone came back online).
+export function rowRefused(e: unknown): boolean {
+  if (lostNet(e)) return false
+  const s = (e as { status: number }).status
+  return s >= 400 && s < 500 && ![401, 408, 425, 429].includes(s)
+}
+
+// inTime waits for p so long and no longer: its answer, or LATE when it did
+// not come in time (p goes on by itself; a failure after that is nobody's).
+// For a request on a line that neither answers nor fails, which a page must
+// not hang on (review 21f1e0c F05a+F05b-10).
+export const LATE = Symbol('late')
+export function inTime<T>(p: Promise<T>, ms: number): Promise<T | typeof LATE> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { p.catch(() => undefined); resolve(LATE) }, ms)
+    p.then(v => { clearTimeout(timer); resolve(v) }, e => { clearTimeout(timer); reject(e) })
+  })
+}

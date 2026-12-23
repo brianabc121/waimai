@@ -29,7 +29,7 @@ import { latest } from '../../retry'
 import { ApiError, get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
 import { finePrice, haveOf, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview, unitLabel } from '../../stock'
-import { leftOf, PAY_WAYS, supplierName, type PayWay, type StaffPurchase, type Supplier } from '../../stockBuy'
+import { amountBig, leftOf, PAY_WAYS, supplierName, type PayWay, type StaffPurchase, type Supplier } from '../../stockBuy'
 import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../../stockReceive'
 import { ownPrice, priceIn } from '../../receivePrice'
 import StockPhotos from './StockPhotos.vue'
@@ -660,7 +660,7 @@ async function save() {
     // something was off against the order: what came of it, the owner told
     if (order && offLines.value.length) { posted.value = d; step.value = 'done' } else emit('done', d)
   } catch (e) {
-    error.value = stockError(e)
+    error.value = amountBig(e, f.lines, lines) ?? stockError(e)
     // in the books already under this key, with other lines: said, and what
     // is on the page goes as a new receipt when pressed again
     const was = sentBefore(e)

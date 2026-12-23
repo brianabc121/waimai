@@ -114,7 +114,7 @@ export interface MyRequests {
 export interface RequestBox { items: StaffRequest[]; counts: Record<string, number>; todo: number; to_pay: number; people: RequestPerson[]; today: string; currency: string }
 export interface RequestSettings {
   kinds: Record<RqKind, { on: boolean; approver: 'any' | 'owner' | 'none' }>; notice_days: number; blackout: Blackout[]; punch_flag: number
-  proof_days: number; day_hours: number; owner_over: number | null; advance_cap: number | null; purchase_over: number; updated_by: string; updated_at: string | null
+  proof_days: number; day_hours: number; owner_over: number | null; owner_over_default?: number; advance_cap: number | null; purchase_over: number; updated_by: string; updated_at: string | null
 }
 export interface LeavePerson { user_id: number; name: string; role: string; hired_on: string; balances: LeaveBalance[] }
 export interface LeaveOff { request_id: number; no: string; user_id: number; name: string; type_id: number; first: string; last: string; starts_at: string; ends_at: string; unit: string }

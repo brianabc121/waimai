@@ -8,7 +8,7 @@ import { useRoute } from 'vue-router'
 import { blob, get } from '../../api'
 import { locale, t } from '../../i18n'
 import { session } from '../../session'
-import { answerText, ckError, hhmm, markName, retryPhoto, stateClass, type CkMark, type CkRecord, type CkRecords, type CkRun, type CkWallPhoto } from '../../checklist'
+import { answerText, awayOf, ckError, hhmm, markName, retryPhoto, stateClass, type CkMark, type CkRecord, type CkRecords, type CkRun, type CkWallPhoto } from '../../checklist'
 import { addDays } from '../staff/time'
 import CkFlags from './CkFlags.vue'
 import CkReview from './CkReview.vue'
@@ -94,9 +94,11 @@ const wallMore = ref(false)
 // each read numbered: a slow answer for an earlier filter is left (review
 // 5b80f72 F09b-12)
 let wallSeq = 0
+const wallBusy = ref(false)
 async function loadWall(fresh = false) {
   if (fresh) { wallPage.value = 1; wall.value = [] }
   const n = ++wallSeq
+  wallBusy.value = true
   try {
     const p = q(); p.set('page', String(wallPage.value))
     const w = await get<{ photos: CkWallPhoto[]; more: boolean }>(`${base}/checklists/wall?${p}`)
@@ -104,9 +106,19 @@ async function loadWall(fresh = false) {
     wall.value = fresh ? w.photos : [...wall.value, ...w.photos]
     wallMore.value = w.more
     for (const x of w.photos) void loadPhoto(x.id)
-  } catch (e) { if (n === wallSeq) error.value = ckError(e) }
+  } catch (e) {
+    if (n !== wallSeq) return
+    error.value = ckError(e)
+    // the page that did not come is asked for again by the next press, not the one after it
+    if (!fresh) wallPage.value--
+  }
+  if (n === wallSeq) wallBusy.value = false
 }
-const moreWall = () => { wallPage.value++; void loadWall() }
+// One page at a time. Pressed twice quickly, 更多 asked for pages 2 and 3 at
+// once, and page 2's answer was dropped as late (it is the numbering above
+// that tells a late answer): the wall showed pages 1 and 3 (review 21f1e0c
+// F08+F09a+F09b-7).
+const moreWall = () => { if (wallBusy.value) return; wallPage.value++; void loadWall() }
 watch(mode, m => { if (m === 'wall') void loadWall(true) })
 
 // the export: an item a row, in the reader's language
@@ -192,7 +204,7 @@ const runPill = (r: CkRun) => r.state === 'late' ? t('dk.overdue_n', { n: r.late
           </button>
         </div>
         <p v-if="!wall.length" class="ox-empty">{{ t('dk.rec.no_photos') }}</p>
-        <button v-if="wallMore" class="btn block" @click="moreWall">{{ t('dk.rec.more_photos') }}</button>
+        <button v-if="wallMore" class="btn block" :disabled="wallBusy" data-testid="ck-wall-more" @click="moreWall">{{ t('dk.rec.more_photos') }}</button>
       </div>
 
       <section v-if="sel && mode === 'list'" class="ox-panel ckdetail" data-testid="ck-rec-run">
@@ -208,7 +220,7 @@ const runPill = (r: CkRun) => r.state === 'late' ? t('dk.overdue_n', { n: r.late
             <div class="small muted">{{ m.done_at ? `${m.done_by_name} ${hhmm(m.done_at, tz)}` : t('dk.st.' + m.state) }}
               <template v-if="m.late_min && m.done_at"> · {{ t('dk.late_n', { n: m.late_min }) }}</template>
               <template v-if="m.via === 'desk'"> · {{ t('dk.rv.desk') }}</template>
-              <template v-else-if="m.distance_m !== null"> · {{ t('dk.away', { m: m.distance_m }) }}</template></div>
+              <template v-else-if="awayOf(m) !== null"> · {{ t('dk.away', { m: awayOf(m)! }) }}</template></div>
             <CkFlags :flags="m.flags" :offline="m.offline" />
             <div v-if="m.photos.length" class="ckthumbs"><img v-for="id in m.photos" :key="id" :src="urls[id] || undefined" alt="" @click="big = urls[id] || null" /></div>
             <div v-if="m.purged" class="small muted">{{ t('dk.purged', { n: m.purged }) }}</div>

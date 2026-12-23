@@ -30,10 +30,12 @@ async function pickCover(e: Event) {
 async function save() {
   const r = edit.row
   if (!r) return
-  // the address checked here, as the server does: the button is no form's,
-  // the box's pattern is never checked (review 5b80f72 F07b-20)
+  // the address checked here, as the server does (newsTopicSlugRe, at most
+  // 60): the button is no form's, the box's pattern is never checked (review
+  // 5b80f72 F07b-20). "-abc", "abc-" and "a--b" passed here and came back
+  // from the server in its own English (review 21f1e0c F06+F07a+F07b-20).
   const slug = r.slug.trim().toLowerCase()
-  if (!/^[a-z0-9-]+$/.test(slug)) { error.value = t('ad.nw.tp.slug_hint'); return }
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 60) { error.value = t('ad.nw.tp.slug_bad'); return }
   busy.value = true; error.value = ''
   try {
     const { id } = await saveTopic({ ...r, name: r.name.trim(), slug, intro: r.intro.trim() })
@@ -57,7 +59,7 @@ const running = (x: NewsTopic) => {
     <section v-if="edit.row" class="card form" data-testid="topic-form">
       <label>{{ t('ad.nw.tp.name') }}<input v-model="edit.row.name" maxlength="30" data-testid="topic-name" /></label>
       <label>English<input v-model="edit.row.names.en" maxlength="60" /></label>
-      <label>{{ t('ad.nw.tp.slug') }}<input v-model="edit.row.slug" maxlength="60" pattern="[a-z0-9-]+" :placeholder="t('ad.nw.tp.slug_hint')" data-testid="topic-slug" /></label>
+      <label>{{ t('ad.nw.tp.slug') }}<input v-model="edit.row.slug" maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" :placeholder="t('ad.nw.tp.slug_hint')" data-testid="topic-slug" /></label>
       <label>{{ t('ad.nw.tp.starts') }}<input v-model="edit.row.starts_on" type="date" /></label>
       <label>{{ t('ad.nw.tp.ends') }}<input v-model="edit.row.ends_on" type="date" /></label>
       <label class="chk"><input v-model="edit.row.active" type="checkbox" /> {{ t('ad.nw.tp.active') }}</label>

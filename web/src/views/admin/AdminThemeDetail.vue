@@ -6,14 +6,17 @@
 // changes from before, ③ the six things a person looks at, then pass or
 // return —; the stores trying it; listing and blocking; the colour schemes
 // the platform added (AdminThemePresets); the versions before.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { del, get, post, upload } from '../../api'
-import { intlTag, t } from '../../i18n'
+import { has, intlTag, t } from '../../i18n'
+import { latest } from '../../retry'
 import { themeName, themeShot, themeAuthor } from '../themes/catalog'
 import { industryOf } from '../themes/market'
-import { alertText, bad, badLine, failures, mix, notesBy, pct, problems, seconds, stateTag, trialChecks, wall, type AdminThemeDetail, type Quality, type ThemeAlert, type ThemeReport, type TrialCandidate } from './themeAdmin'
+import { monitor } from './monitor'
+import { alertText, bad, badLine, failures, mix, notesBy, pct, pctDown, problems, seconds, stateTag, trialChecks, waiting, wall, type AdminThemeDetail, type AdminThemeRow, type Quality, type ThemeAlert, type ThemeReport, type TrialCandidate } from './themeAdmin'
 import './themeAdminStrings'
+import './newStoreStrings'
 import '../themes/themeStrings'
 import AdminThemePresets from './AdminThemePresets.vue'
 
@@ -21,14 +24,28 @@ const route = useRoute()
 const key = computed(() => String(route.params.key))
 const d = ref<AdminThemeDetail | null>(null), checks = ref<string[]>([]), trialDays = ref(7)
 const error = ref(''), done = ref(''), busy = ref(false)
+// What the reviewer has marked and written in ③ is theirs until it is sent:
+// the server's fill it the first time, when the version or its review is
+// another, and after pass or return. Every other reading (a report uploaded
+// again, an alert read, a store added to the trial, a colour scheme) left
+// the six marks empty and the note gone (review 21f1e0c F06+F07a+F07b-1).
+let filled = ''
 async function load() {
   error.value = ''
   try {
-    const [one, all] = await Promise.all([get<AdminThemeDetail>(`/admin/themes/${key.value}`), get<{ checks: string[]; trial_days: number }>('/admin/themes')])
+    const [one, all] = await Promise.all([get<AdminThemeDetail>(`/admin/themes/${key.value}`),
+      get<{ checks: string[]; trial_days: number; themes: AdminThemeRow[]; alerts: ThemeAlert[] }>('/admin/themes')])
     d.value = one; checks.value = all.checks; trialDays.value = all.trial_days
+    // the number on the menu, as the list page keeps it (F06+F07a+F07b-11:
+    // it stayed for up to a minute after a pass, a return or an alert read)
+    monitor.themesWaiting = waiting(all.themes, all.alerts)
     const v = live.value
-    if (v) for (const c of checks.value) { const x = v.checks[c] ?? ''; review.mark[c] = x === '' ? '' : x === 'ok' ? 'ok' : 'problem'; review.what[c] = x === 'ok' ? '' : x }
-    if (v) review.note = v.note
+    const of = v ? `${key.value}|${v.version}|${v.review}` : ''
+    if (v && of !== filled) {
+      for (const c of checks.value) { const x = v.checks[c] ?? ''; review.mark[c] = x === '' ? '' : x === 'ok' ? 'ok' : 'problem'; review.what[c] = x === 'ok' ? '' : x }
+      review.note = v.note
+    }
+    filled = of
   } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
@@ -89,20 +106,45 @@ const sent = computed<Record<string, string>>(() => Object.fromEntries(checks.va
 const nProblems = computed(() => problems(sent.value))
 const canPass = computed(() => !!report.value?.pass && checks.value.every(c => review.mark[c] === 'ok'))
 const canReturn = computed(() => nProblems.value > 0 || !!review.note.trim())
-const decide = (pass: boolean) => run(() => post(`/admin/themes/${key.value}/versions/${encodeURIComponent(live.value!.version)}/review`,
-  { pass, checks: Object.fromEntries(Object.entries(sent.value).filter(([, v]) => v)), note: review.note }), t(pass ? 'ad.th.done.pass' : 'ad.th.done.return'))
+const decide = (pass: boolean) => run(async () => {
+  await post(`/admin/themes/${key.value}/versions/${encodeURIComponent(live.value!.version)}/review`,
+    { pass, checks: Object.fromEntries(Object.entries(sent.value).filter(([, v]) => v)), note: review.note })
+  filled = '' // sent: the page shows what the server kept
+}, t(pass ? 'ad.th.done.pass' : 'ad.th.done.return'))
 
 // ---- trial ----
-const q = ref(''), found = ref<TrialCandidate[]>([]), picked = ref<number[]>([])
+// The stores ticked are kept whole, not by id: one ticked under another
+// search is still shown (and can be taken off), and the count on the button
+// and the "N stores of T trades" beside it are of the same stores (review
+// 21f1e0c F06+F07a+F07b-4: the button said 3, the line said 1, and two of
+// the three could not be seen or unticked).
+const q = ref(''), found = ref<TrialCandidate[]>([]), picked = ref<TrialCandidate[]>([])
 let timer = 0
+// only the last search counts: a slower answer to an earlier word came
+// after and took the list (F06+F07a+F07b-5)
+const findTurn = latest()
 watch(q, () => { clearTimeout(timer); timer = window.setTimeout(find, 300) })
+onUnmounted(() => { clearTimeout(timer); findTurn.next() })
 async function find() {
-  try { found.value = (await get<{ stores: TrialCandidate[] }>(`/admin/themes/${key.value}/stores?q=${encodeURIComponent(q.value)}`)).stores } catch (e) { error.value = (e as Error).message }
+  const mine = findTurn.next()
+  try {
+    const r = await get<{ stores: TrialCandidate[] }>(`/admin/themes/${key.value}/stores?q=${encodeURIComponent(q.value)}`)
+    if (mine()) found.value = r.stores
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
+const isPicked = (id: number) => picked.value.some(c => c.branch_id === id)
+function pick(c: TrialCandidate) {
+  picked.value = isPicked(c.branch_id) ? picked.value.filter(x => x.branch_id !== c.branch_id) : [...picked.value, c]
+}
+// ticked, and not in the list the search shows now
+const pickedElsewhere = computed(() => picked.value.filter(c => !found.value.some(x => x.branch_id === c.branch_id)))
 const trade = (bt: string) => { const i = industryOf(bt); return i ? t('tm.mk.ind.' + i) : '' }
+// "适合 …": the kinds of business by name, not by their codes ("tea,
+// bakery" in a Chinese page; F06+F07a+F07b-17)
+const fitText = computed(() => [...new Set((d.value?.def.fit ?? []).map(f => (has('nsa.t.' + f) ? t('nsa.t.' + f) : trade(f) || f)))].join(t('ad.th.sep')))
 const pickedMix = computed(() => mix([...(d.value?.trials ?? []).map(x => industryOf(x.business_type)),
-  ...found.value.filter(c => picked.value.includes(c.branch_id)).map(c => industryOf(c.business_type))]))
-const addTrial = () => run(() => post(`/admin/themes/${key.value}/trial`, { branch_ids: picked.value }), t('ad.th.done.trial')).then(() => {
+  ...picked.value.map(c => industryOf(c.business_type))]))
+const addTrial = () => run(() => post(`/admin/themes/${key.value}/trial`, { branch_ids: picked.value.map(c => c.branch_id) }), t('ad.th.done.trial')).then(() => {
   if (!error.value) { picked.value = []; void find() }
 })
 function endTrial(id: number, name: string) {
@@ -129,7 +171,7 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
         <div class="stack grow" style="gap:6px;min-width:240px">
           <div class="row wrap" style="gap:8px"><h2 style="margin:0">{{ themeName(d.key) }}</h2><span class="muted">{{ d.key }} · {{ d.version }}</span>
             <span class="tag" :class="stateTag(d.state)" data-testid="theme-state">{{ t('ad.th.st.' + d.state, { n: d.trials.length }) }}</span></div>
-          <div class="small muted">{{ t('ad.th.by', { a: themeAuthor(d.key), f: d.def.fit.join(', ') || '—' }) }}
+          <div class="small muted"><span data-testid="theme-fit">{{ t('ad.th.by', { a: themeAuthor(d.key), f: fitText || '—' }) }}</span>
             · {{ t('ad.th.col.stores') }} {{ d.stores }}<template v-if="d.listed_version"> · {{ t('ad.th.listed_v', { v: d.listed_version }) }}</template></div>
           <div v-if="d.state === 'blocked'" class="banner bad" data-testid="theme-blocked"><span v-if="d.blocked_auto" class="tag bad" style="margin-right:6px">{{ t('ad.th.auto') }}</span>{{ t('ad.th.blocked', { r: d.blocked_reason ?? '' }) }}</div>
           <div class="row wrap" style="gap:8px">
@@ -271,7 +313,7 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
         <div v-if="d.state === 'trial' && tc" class="th-tc small" data-testid="trial-checks">
           <b>{{ t('ad.th.tc.title') }}</b>
           <template v-if="d.week.opens">
-            <div :class="{ 'bad-t': tc.bad === false }">{{ mark(tc.bad) }} {{ t('ad.th.tc.bad', { p: pct(bad(d.week), d.week.opens) }) }}</div>
+            <div :class="{ 'bad-t': tc.bad === false }">{{ mark(tc.bad) }} {{ t('ad.th.tc.bad', { p: (tc.bad ? pctDown : pct)(bad(d.week), d.week.opens) }) }}</div>
             <div :class="{ 'bad-t': tc.conv === false }">{{ mark(tc.conv) }} {{ t('ad.th.tc.conv', { p: pct(d.week.checkouts, d.week.adds) || '—', c: pct(d.classic_week.checkouts, d.classic_week.adds) || '—' }) }}</div>
             <div :class="{ 'bad-t': tc.p75 === false }">{{ mark(tc.p75) }} {{ t('ad.th.tc.p75', { s: seconds(d.week.p75_ms) || '—' }) }}</div>
           </template>
@@ -279,17 +321,23 @@ const canTrial = computed(() => passed.value && d.value?.state !== 'listed' && d
           <div class="muted">{{ t('ad.th.tc.hint') }}</div>
         </div>
         <div v-if="d.state === 'listed'" class="small muted">{{ t('ad.th.tr_listed') }}</div>
+        <div v-else-if="d.state === 'blocked'" class="small muted" data-testid="trial-blocked">{{ t('ad.th.tr_blocked') }}</div>
         <div v-else-if="!canTrial" class="small muted">{{ t('ad.th.tr_need') }}</div>
         <template v-else>
           <input v-model="q" :placeholder="t('ad.th.tr_find')" data-testid="trial-find" @focus="!found.length && find()" />
           <div v-if="found.length" class="th-found">
             <label v-for="c in found" :key="c.branch_id" class="row small" style="gap:6px" :class="{ muted: !c.fits || c.trial }" data-testid="trial-candidate">
-              <input v-model="picked" type="checkbox" :value="c.branch_id" :disabled="!c.fits || c.trial" />
+              <input type="checkbox" :checked="isPicked(c.branch_id)" :disabled="!c.fits || c.trial" @change="pick(c)" />
               <span class="grow">{{ c.name }} <span class="muted">· {{ c.merchant_name }}</span></span>
               <span class="muted">{{ trade(c.business_type) }}</span>
               <span v-if="c.volunteer" class="tag ok" data-testid="trial-volunteer">{{ t('ad.th.tr_vol') }}</span>
               <span v-if="c.trial" class="tag info">{{ t('ad.th.tr_on') }}</span>
               <span v-else-if="!c.fits" class="tag">{{ t('ad.th.tr_unfit') }}</span></label>
+          </div>
+          <div v-if="pickedElsewhere.length" class="row wrap small" style="gap:6px" data-testid="trial-picked">
+            <span class="muted">{{ t('ad.th.tr_picked') }}</span>
+            <span v-for="c in pickedElsewhere" :key="c.branch_id" class="tag">{{ c.name }}
+              <button type="button" class="btn link small" :title="t('ad.th.tr_unpick')" :aria-label="t('ad.th.tr_unpick')" data-testid="trial-unpick" @click="pick(c)">×</button></span>
           </div>
           <div class="row wrap" style="gap:8px">
             <button class="btn primary small" :disabled="busy || !picked.length" data-testid="trial-add" @click="addTrial">{{ t('ad.th.tr_add', { n: picked.length }) }}</button>

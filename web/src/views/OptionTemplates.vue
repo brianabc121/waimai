@@ -125,7 +125,7 @@ function moveTag(from: number, to: number, focus = false) {
   if (!editable.value || from === to || !form.rows[from] || !form.rows[to]) return
   const [row] = form.rows.splice(from, 1)
   form.rows.splice(to, 0, row)
-  if (focus) void nextTick(() => tagList.value?.querySelectorAll<HTMLButtonElement>('.tp-tag-grip')[to]?.focus())
+  if (focus) void nextTick(() => tagList.value?.querySelectorAll<HTMLElement>('.tp-tag-grip')[to]?.focus())
 }
 function startTagDrag(event: DragEvent, index: number) {
   draggedTag.value = index
@@ -403,9 +403,11 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
           <div v-if="merchantLayout && isNote" ref="tagList" class="tp-tag-list">
             <div v-for="(r, i) in form.rows" :key="i" class="tp-tag-row" :class="{ paused: r.off, 'drop-target': tagTarget === i && draggedTag !== i }"
               data-testid="ot-row" @dragover.prevent="tagTarget = draggedTag !== null ? i : null" @drop.prevent="dropTag(i)">
-              <button v-if="editable" type="button" class="tp-tag-grip" :disabled="form.rows.length < 2" :title="t('mx.drag')" :aria-label="t('mx.drag')"
+              <!-- not a <button>: Firefox starts no drag from one (review 21f1e0c F04-9) -->
+              <span v-if="editable" class="tp-tag-grip" role="button" :tabindex="form.rows.length > 1 ? 0 : -1" :aria-disabled="form.rows.length < 2 || undefined"
+                :title="t('mx.drag')" :aria-label="t('mx.drag')"
                 aria-keyshortcuts="ArrowUp ArrowDown" :draggable="form.rows.length > 1" @dragstart="startTagDrag($event, i)" @dragend="endTagDrag"
-                @keydown.up.prevent="moveTag(i, i - 1, true)" @keydown.down.prevent="moveTag(i, i + 1, true)"><MxIcon name="grip" :size="17" /></button>
+                @keydown.up.prevent="moveTag(i, i - 1, true)" @keydown.down.prevent="moveTag(i, i + 1, true)"><MxIcon name="grip" :size="17" /></span>
               <div v-if="editable && form.rows.length > 1" class="tp-tag-steps">
                 <button type="button" class="btn small" :disabled="i === 0" :aria-label="t('mx.move_up')" @click="moveTag(i, i - 1)">↑</button>
                 <button type="button" class="btn small" :disabled="i === form.rows.length - 1" :aria-label="t('mx.move_down')" @click="moveTag(i, i + 1)">↓</button>
@@ -752,7 +754,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
   display: grid; place-items: center; width: 28px; height: 32px; flex: none; border: 0; border-radius: 5px;
   background: transparent; color: var(--muted); cursor: grab;
 }
-.tp-tag-grip:disabled { opacity: .4; cursor: default; }
+.tp-tag-grip[aria-disabled] { opacity: .4; cursor: default; }
 .tp-tag-off { display: inline-flex; align-items: center; flex: none; gap: 4px; padding-inline: 3px; color: var(--muted); font-size: 12px; }
 .tp-tag-off input { width: 15px; height: 15px; margin: 0; }
 .tp-tag-row .tp-rm { flex: none; min-width: 30px; min-height: 32px; border-radius: 5px; padding: 0; font-size: 19px; }

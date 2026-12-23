@@ -145,12 +145,16 @@ async function shoot(e: Event) {
 
 // a receipt's photo, taken there and then (§7.2)
 const stampOf = (r: StaffRequest) => [`${r.branch_name} · ${session.user?.display_name ?? ''}`, `${new Date().toLocaleString()} · ${r.no}`]
-function shootReceipt(rid: number, f: File) {
+// sent tells the receipt's block that the photo is up (or was refused): it
+// reads the picture again then, and not before (MoneyBlock.vue)
+function shootReceipt(rid: number, f: File, sent: () => void) {
   const r = one.value
   if (!r) return
   void act(async () => {
-    const { photo } = await watermark(f, stampOf(r))
-    await sendFile(`/work/requests/${r.id}/receipts/${rid}/photo`, 'staff_receipt', photo)
+    try {
+      const { photo } = await watermark(f, stampOf(r))
+      await sendFile(`/work/requests/${r.id}/receipts/${rid}/photo`, 'staff_receipt', photo)
+    } finally { sent() }
   })
 }
 // money paid to the person: "收到了" or "没收到" (§7.4)

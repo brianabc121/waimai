@@ -15,7 +15,9 @@ const { execFileSync } = require('node:child_process')
 
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
-const PKG = process.env.WORKBENCH_APP_ID || 'app.waimai.workbench'
+// the package is fixed (mobile/capacitor.config.js); WORKBENCH_APP_ID is no longer read there,
+// and one still set made every step look for a package that is not built (review 21f1e0c X1-9)
+const PKG = 'app.waimai.workbench'
 mkdirSync(SHOTS, { recursive: true })
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8' })
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))

@@ -92,9 +92,13 @@ export function parsePaste(text: string): PastedRow[] {
 }
 
 // PASTE_MAX is how many rows the server puts to stock items at a time
-// (pasteRowsMax); cutPaste takes the first so many and says how many were
-// left (review 5b80f72 F05b-6: the rest was cut without a word)
-export const PASTE_MAX = 100
+// (pasteRowsMax in internal/app/stock_paste.go, 200); cutPaste takes the
+// first so many and says how many were left (review 5b80f72 F05b-6: the rest
+// was cut without a word). It was 100 here while the server took 200 and
+// each said it followed the other (review 21f1e0c F05a+F05b-9): 200 it is,
+// here, there and in docs/INVENTORY_FORM_DESIGN.md §14.5. A document still
+// holds its own number of rows (100), and what does not fit is told apart.
+export const PASTE_MAX = 200
 export function cutPaste(rows: PastedRow[]): { rows: PastedRow[]; cut: number } {
   return { rows: rows.slice(0, PASTE_MAX), cut: Math.max(0, rows.length - PASTE_MAX) }
 }

@@ -9,7 +9,7 @@ import { blob, del, get, post } from '../../api'
 import { t } from '../../i18n'
 import { session } from '../../session'
 import { useLive } from '../../live'
-import { answerText, ckAttention, ckError, hhmm, retryPhoto, markName, stateClass, type CkBoard, type CkMark, type CkPerson, type CkRun } from '../../checklist'
+import { answerText, awayOf, ckAttention, ckError, hhmm, retryPhoto, markName, stateClass, type CkBoard, type CkMark, type CkPerson, type CkRun } from '../../checklist'
 import { addDays, hoursInto } from '../staff/time'
 import CkReview from './CkReview.vue'
 import CkFlags from './CkFlags.vue'
@@ -245,7 +245,7 @@ const bigPhoto = computed(() => board.value?.photos.find(p => p.id === big.value
             <span class="small" :class="m.state === 'late' ? 'bad' : 'muted'">{{ m.done_at ? `${m.done_by_name} ${hhmm(m.done_at, tz)}` : t('dk.st.' + m.state) }}
               <template v-if="m.late_min && m.done_at"> · {{ t('dk.late_n', { n: m.late_min }) }}</template>
               <template v-if="m.via === 'desk'"> · {{ t('dk.rv.desk') }}</template>
-              <template v-else-if="m.distance_m !== null"> · {{ t('dk.away', { m: m.distance_m }) }}</template>
+              <template v-else-if="awayOf(m) !== null"> · {{ t('dk.away', { m: awayOf(m)! }) }}</template>
               <button v-if="(m.status === 'done' && m.review !== 'redo') || (manage && m.status === 'missed')" class="btn small lookb" data-act="look" @click="look(sel, m)">{{ m.status === 'missed' ? t('dk.rv.note_btn') : t('dk.look') }}</button></span>
           </div>
           <div class="row acts">

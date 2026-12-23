@@ -137,7 +137,7 @@ func openSince(c *gin.Context) (time.Time, bool) {
 func openRequestFilter(c *gin.Context) (app.OpenRequestFilter, bool) {
 	since, ok := openSince(c)
 	return app.OpenRequestFilter{KeyID: queryInt(c, "key_id"), MerchantID: queryInt(c, "merchant_id"),
-		BranchID: queryInt(c, "branch_id"), RequestID: c.Query("request_id"), Route: c.Query("route"), Code: c.Query("code"),
+		BranchID: queryInt(c, "branch_id"), RequestID: c.Query("request_id"), Route: c.Query("route"), Method: c.Query("method"), Code: c.Query("code"),
 		Status: int(queryInt(c, "status")), Since: since, Page: queryPage(c)}, ok
 }
 
@@ -169,11 +169,21 @@ func (s *Server) adminOpenLimits(c *gin.Context) {
 }
 
 func (s *Server) adminSaveOpenLimit(c *gin.Context) {
-	var in app.OpenLimitRule
+	// A number the page could not read ("5,000") is sent as null: no rate is
+	// not 0, which is "no limit" on two of the layers (review 21f1e0c F13-1).
+	var in struct {
+		app.OpenLimitRule
+		Rate *int `json:"rate"`
+	}
 	if !bind(c, &in) {
 		return
 	}
-	if err := s.App.SaveOpenLimitRule(c, adminActor(c), in, false); err != nil {
+	if in.Rate == nil {
+		fail(c, app.ErrValidation("rate must be a number"))
+		return
+	}
+	in.OpenLimitRule.Rate = *in.Rate
+	if err := s.App.SaveOpenLimitRule(c, adminActor(c), in.OpenLimitRule, false); err != nil {
 		fail(c, err)
 		return
 	}

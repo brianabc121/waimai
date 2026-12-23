@@ -2,7 +2,8 @@
 # Installs the debug APK on the running emulator and runs e2e/android.cjs.
 # Called by .github/workflows/android-emulator.yml once the emulator is up.
 set -euo pipefail
-PKG=${WORKBENCH_APP_ID:-app.waimai.workbench}
+# the package is fixed (mobile/capacitor.config.js); WORKBENCH_APP_ID is no longer read
+PKG=app.waimai.workbench
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 # What a rider would allow on first use. The dialogs belong to Android, not to the app.
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do

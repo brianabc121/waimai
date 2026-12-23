@@ -448,6 +448,9 @@ func (a *App) openRoutes(ctx context.Context, r openRange, keyID int64) ([]OpenR
 type OpenRequestFilter struct {
 	MerchantID, KeyID, BranchID int64
 	RequestID, Route, Code      string
+	// Method with Route is one line of the routes table ("POST" and
+	// "/open/v1/orders"): "" is any (review 21f1e0c F13-7).
+	Method string
 	// Status is 0 for any, 2, 4 or 5 for a class, else the code itself.
 	Status int
 	Since  time.Time
@@ -495,16 +498,18 @@ type OpenRequestList struct {
 const openRequestsCounted = 10000
 
 func (a *App) OpenRequests(ctx context.Context, f OpenRequestFilter) (*OpenRequestList, error) {
-	if utf8.RuneCountInString(f.RequestID) > 100 || utf8.RuneCountInString(f.Route) > 200 || utf8.RuneCountInString(f.Code) > 60 {
+	if utf8.RuneCountInString(f.RequestID) > 100 || utf8.RuneCountInString(f.Route) > 200 || utf8.RuneCountInString(f.Code) > 60 ||
+		utf8.RuneCountInString(f.Method) > 10 {
 		return nil, ErrValidation("too long")
 	}
 	const where = ` FROM open_api_requests r WHERE r.at >= $1 AND ($2::bigint = 0 OR r.merchant_id = $2)
 		AND ($3::bigint = 0 OR r.key_id = $3) AND ($4::bigint = 0 OR r.branch_id = $4) AND ($5 = '' OR r.request_id = $5)
 		AND ($6 = '' OR r.route = $6) AND ($7 = '' OR r.code = $7)
 		AND ($8::int = 0 OR CASE WHEN $8::int < 10 THEN r.status / 100 = $8::int ELSE r.status = $8::int END)
-		AND ($9::bigint[] IS NULL OR r.key_id = ANY($9)) AND ($10::bigint[] IS NULL OR r.branch_id = 0 OR r.branch_id = ANY($10))`
+		AND ($9::bigint[] IS NULL OR r.key_id = ANY($9)) AND ($10::bigint[] IS NULL OR r.branch_id = 0 OR r.branch_id = ANY($10))
+		AND ($11 = '' OR r.method = $11)`
 	args := []any{f.Since, f.MerchantID, f.KeyID, f.BranchID, strings.TrimSpace(f.RequestID), strings.TrimSpace(f.Route),
-		strings.TrimSpace(f.Code), f.Status, f.Keys, f.Stores}
+		strings.TrimSpace(f.Code), f.Status, f.Keys, f.Stores, strings.ToUpper(strings.TrimSpace(f.Method))}
 	out := &OpenRequestList{Items: []OpenRequestRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1`+where+` LIMIT `+fmt.Sprint(openRequestsCounted+1)+`) x`,
 		args...).Scan(&out.Total); err != nil {
@@ -517,7 +522,7 @@ func (a *App) OpenRequests(ctx context.Context, f OpenRequestFilter) (*OpenReque
 	err := rowsEach(ctx, a.DB, `SELECT r.id, r.at, r.request_id, r.key_id, COALESCE(k.name, ''), r.merchant_id, COALESCE(m.name, ''),
 			r.branch_id, COALESCE(b.name, ''), r.method, r.route, r.status, r.code, r.field, r.duration_ms, r.ip, r.idem_key,
 			r.replayed, r.limit_layer, r.remaining, r.message, r.country
-		FROM (SELECT r.*`+where+` ORDER BY r.at DESC, r.id DESC LIMIT $11 OFFSET $12) r
+		FROM (SELECT r.*`+where+` ORDER BY r.at DESC, r.id DESC LIMIT $12 OFFSET $13) r
 		LEFT JOIN api_keys k ON k.id = r.key_id LEFT JOIN merchants m ON m.id = r.merchant_id
 		LEFT JOIN branches b ON b.id = r.branch_id ORDER BY r.at DESC, r.id DESC`, append(args, limit, offset),
 		func(rows pgx.Rows) error {

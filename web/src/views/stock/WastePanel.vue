@@ -30,12 +30,21 @@ async function load() {
 }
 // a waste asked for by the link it came from (店铺统计 → 报损单号), opened once
 const route = useRoute()
+// One older than the list shows (the statistics page lists up to 200 of a
+// reason over 90 days, this table the latest 60) is read by itself and shown
+// first; one that is no more says so. Before, nothing opened and nothing was
+// said (review 21f1e0c F05a+F05b-7).
 let asked = 0
+const askedFor = ref<Waste | null>(null)
 async function openAsked() {
   const id = Number(route.query.doc) || 0
-  const w = id && id !== asked ? list.value?.wastes.find(x => x.id === id) : undefined
-  if (!w) return
+  if (!id || id === asked) return
   asked = id
+  let w = rows.value.find(r => r.w?.id === id)?.w
+  if (!w) {
+    try { w = await get<Waste>(`${props.base}/stock/wastes/${id}`) } catch { notice.value = t('kc.ws.asked_gone'); return }
+    askedFor.value = w
+  }
   if (open.value !== id) await show(w)
   await nextTick()
   document.querySelector(`[data-doc="${w.no}"]`)?.scrollIntoView({ block: 'center' })
@@ -63,8 +72,14 @@ const share = (v: number | null) => report.value?.total ? ((v ?? 0) * 100 / repo
 
 // the write-offs and the 退货损耗, newest first
 type Row = { at: string; w?: Waste; v?: VoidWaste }
-const rows = computed<Row[]>(() => [...(list.value?.wastes ?? []).map(w => ({ at: w.created_at, w })),
-  ...(list.value?.voids ?? []).map(v => ({ at: v.at, v }))].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 60))
+const rows = computed<Row[]>(() => {
+  const l: Row[] = [...(list.value?.wastes ?? []).map(w => ({ at: w.created_at, w })),
+    ...(list.value?.voids ?? []).map(v => ({ at: v.at, v }))].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 60)
+  // the one asked for by a link, when it is older than these: first, as the list has it now if it has it
+  const a = askedFor.value
+  if (a && !l.some(r => r.w?.id === a.id)) l.unshift({ at: a.created_at, w: list.value?.wastes.find(x => x.id === a.id) ?? a })
+  return l
+})
 const waiting = computed(() => (list.value?.wastes ?? []).filter(w => w.status === 'waiting'))
 const open = ref(0)
 const pics = reactive<Record<number, string>>({})

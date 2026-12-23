@@ -82,6 +82,11 @@ type RequestSettings struct {
 	// most one person may owe the store with what they ask (nil: no limit)
 	OwnerOver  *int64 `json:"owner_over"`
 	AdvanceCap *int64 `json:"advance_cap"`
+	// OwnerOverDefault: the line that holds while OwnerOver is not set, for
+	// the page to say (read only). The settings page wrote "不限" in the
+	// empty box while claims above this still went on to the owner (review
+	// 21f1e0c, found while fixing batch 2 and left for the pages' batch).
+	OwnerOverDefault int64 `json:"owner_over_default"`
 	// PurchaseOver: spending more than so many percent over a purchase's
 	// budget, the approver looks again before it is settled (§7.3)
 	PurchaseOver int        `json:"purchase_over"`
@@ -91,7 +96,7 @@ type RequestSettings struct {
 
 func requestSettings(ctx context.Context, q Querier, branchID int64) (*RequestSettings, error) {
 	s := &RequestSettings{Kinds: map[string]RequestKindSetting{}, NoticeDays: 3, Blackout: []Blackout{}, PunchFlag: 3, ProofDays: 90, DayHours: 8,
-		PurchaseOver: 10}
+		PurchaseOver: 10, OwnerOverDefault: defaultOwnerOver}
 	var kinds map[string]RequestKindSetting
 	var at time.Time
 	err := q.QueryRow(ctx, `SELECT r.kinds, r.notice_days, r.blackout, r.punch_flag, r.proof_days, r.day_hours::float8,

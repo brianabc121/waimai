@@ -17,7 +17,9 @@ public class CallPlugin extends Plugin {
      * stops before it got to startForeground: when Android refuses the
      * microphone kind, or when the call ends at once and stop() comes first
      * (review 5b80f72 X1-1, X1-2). From the background Android refuses the
-     * start: the page goes on without the notice.
+     * start (8 to 11 too, which let startForegroundService through): the
+     * call is rejected, and the page asks again when the app is in front
+     * (web/src/riderCall.ts hold, holdAgain; review 21f1e0c X1-4).
      */
     @PluginMethod
     public void start(PluginCall call) {

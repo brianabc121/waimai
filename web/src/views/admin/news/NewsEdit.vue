@@ -54,7 +54,7 @@ const view = ref<'write' | 'comments'>('write')
 type Side = 'review' | 'check' | 'settings' | 'ai' | 'notes' | 'versions'
 const side = ref<Side>('check')
 const sideOpen = ref(false) // a drawer under 1100 wide
-const state = reactive({ error: '', uploading: false, busy: false, loaded: false })
+const state = reactive({ error: '', uploading: false, busy: false, loaded: false, missed: 0 })
 const paper = ref<InstanceType<typeof PaperEditor> | null>(null)
 const titleEl = ref<HTMLTextAreaElement | null>(null), dekEl = ref<HTMLTextAreaElement | null>(null)
 
@@ -114,25 +114,41 @@ onMounted(async () => {
   try {
     const [i, lib, lics] = await Promise.all([deskInfo(), newsSources().catch(() => []), newsLicenses().catch(() => [])])
     info.value = i; library.value = lib.filter(s => s.status !== 'off'); licenses.value = lics
-    if (props.id) { fill(await deskArticle(Number(props.id))); hold() }
+    if (props.id) await read(Number(props.id))
     else startNew()
   } catch (e) { state.error = deskError(e) }
 })
+// read opens the story of this page. One that could not be read is not
+// written over by hand: the form is empty (forget), nothing is saved until
+// it is read (persist), and the banner has 重试. Before, the form kept the
+// story before it, and 保存 made a third story of that (review 21f1e0c
+// F06+F07a+F07b-9).
+async function read(id: number) {
+  state.missed = 0
+  try { fill(await deskArticle(id)); hold() } catch (e) { state.missed = id; state.error = deskError(e) }
+}
+async function readAgain() {
+  const id = state.missed
+  if (!id || state.busy) return
+  state.busy = true; state.error = ''
+  try { await read(id) } finally { state.busy = false }
+}
 onUnmounted(() => { window.removeEventListener('beforeunload', onUnload); clearTimeout(timer); clearTimeout(keepTimer); letGo() })
 
 // another story on this same page (写新稿, a copy): nothing of the one before stays (review 5b80f72 F07b-10)
 function forget() {
   letGo()
   a.value = null
+  Object.assign(f, blank())
   chk.value = null; aiStyle.value = []; card.k = -1; view.value = 'write'; side.value = 'check'; sheet.mode = null; kept.value = null
-  state.error = ''; state.loaded = false
+  state.error = ''; state.loaded = false; state.missed = 0
   clearTimeout(timer)
 }
 watch(() => props.id, async v => {
   if (v && a.value?.id === Number(v)) return
   forget()
   if (!v) { startNew(); return }
-  try { fill(await deskArticle(Number(v))); hold() } catch (e) { state.error = deskError(e) }
+  await read(Number(v))
 })
 
 // ---- one editor at a time (§10.4): held every 30 seconds, let go on leaving ----
@@ -198,8 +214,16 @@ watch(() => f.section_id, (_, was) => {
   if (s.scope === 'global') f.scope = 'global'
 })
 const places = computed(() => (info.value?.places ?? []).filter(p => !f.country || p.country === f.country))
-// another country: a city of the one before is not kept (review 5b80f72 F07b-8)
-watch(() => f.country, () => { if (info.value && f.plaza_id && !places.value.some(p => p.id === f.plaza_id)) f.plaza_id = 0 })
+// another country: a city of the one before is not kept (review 5b80f72
+// F07b-8). The story's own country and city are left as they are: a city
+// the platform has closed since is not among `places`, and opening such a
+// story emptied its city without a word; the next save then lost it (review
+// 21f1e0c F06+F07a+F07b-3).
+watch(() => f.country, () => {
+  if (!info.value || !f.plaza_id || places.value.some(p => p.id === f.plaza_id)) return
+  if (a.value && f.country === a.value.country && f.plaza_id === a.value.plaza_id) return
+  f.plaza_id = 0
+})
 const placeName = computed(() => {
   if (f.scope === 'global') return t('ad.nw.d.place.global')
   const c = f.country ? countryName(f.country) : '—'
@@ -265,6 +289,8 @@ let moving = false
 // persist saves what is on the page now; it answers why not, or '' when saved
 async function persist(): Promise<string> {
   clearTimeout(timer)
+  // nothing of a page whose story was not read is saved (as a new story, it would be)
+  if (!state.loaded) return t('ad.nw.d.not_read')
   while (inflight) await inflight
   if (!dirty.value && a.value) return ''
   if (save.st === 'conflict') return t('ad.nw.d.conflict', { time: save.theirs })
@@ -949,7 +975,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
 
     <div v-show="view === 'write'" class="desk">
       <div class="paper-wrap">
-        <div v-if="state.error" class="banner bad" data-testid="news-edit-error">{{ state.error }}</div>
+        <div v-if="state.error" class="banner bad" data-testid="news-edit-error">{{ state.error }}
+          <button v-if="state.missed" type="button" class="btn sm" :disabled="state.busy" data-testid="nf-read-again" @click="readAgain">{{ t('ad.nw.d.read_again') }}</button></div>
         <div v-if="save.st === 'conflict'" class="banner warn" data-testid="nf-conflict">{{ t('ad.nw.d.conflict', { time: save.theirs }) }}
           <button type="button" class="btn sm" @click="reload">{{ t('ad.nw.d.reload') }}</button></div>
         <div v-if="kept" class="banner warn" data-testid="nf-kept">{{ t('ad.nw.d.restore', { time: fmtDateTime(kept.at) }) }}

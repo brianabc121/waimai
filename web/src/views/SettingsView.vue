@@ -78,6 +78,13 @@ interface Listing { listed: boolean; hidden: boolean; tagline: string; category_
 const listing = ref<Listing | null>(null)
 const ml = reactive({ listed: true, tagline: '', category_ids: [] as number[] })
 const mallSaved = ref(false), mallError = ref('')
+// The pictures card saved: the marketplace card's "no logo / no cover" goes
+// by what is kept now, not by what was read when the page opened (review
+// 21f1e0c F04-10).
+function picturesSaved(p: { logo_url: string; cover_url: string }) {
+  if (branch.value) Object.assign(branch.value, p)
+  if (listing.value) Object.assign(listing.value, { has_logo: !!p.logo_url, has_cover: !!p.cover_url })
+}
 function setListing(l: Listing) { listing.value = l; Object.assign(ml, { listed: l.listed, tagline: l.tagline, category_ids: [...l.category_ids] }) }
 function toggleCat(id: number) {
   if (ml.category_ids.includes(id)) ml.category_ids = ml.category_ids.filter(x => x !== id)
@@ -298,7 +305,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     </form>
 
     <div v-if="branch && (can('settings') || can('store.design'))" id="set-pictures"><StorePicturesCard :branch-id="bid" :logo="branch.logo_url ?? ''"
-      :cover="branch.cover_url ?? ''" @saved="p => branch && Object.assign(branch, p)" /></div>
+      :cover="branch.cover_url ?? ''" @saved="picturesSaved" /></div>
     <div v-if="can('settings')" id="set-pay"><PaySettingsCard :branch-id="bid" /></div>
     <div v-if="can('settings')" id="set-facts"><StoreFactsCard :branch-id="bid" /></div>
 

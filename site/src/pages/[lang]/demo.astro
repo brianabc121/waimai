@@ -74,14 +74,12 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
 </Base>
 
 <script>
-  import { CODES } from '../../../../web/src/dial'
-  // the digits after the calling code; the server checks the number whole (docs/PHONE_CHECK_DESIGN.md)
-  function localDigits(dial: string, typed: string): string {
-    let d = typed.replace(/\D/g, '')
-    if (typed.trim().startsWith('+') && d.startsWith(dial)) d = d.slice(dial.length)
-    else if (typed.trim().startsWith('00') && d.startsWith('00' + dial)) d = d.slice(2 + dial.length)
-    return dial === '39' ? d : d.replace(/^0+/, '')
-  }
+  // The number goes to the server as it was typed, with the country picked:
+  // the server reads it whole (docs/PHONE_CHECK_DESIGN.md), its 0 and its
+  // country code if it has one (web/src/dial.ts typedNumber; review 21f1e0c
+  // X1-3, X1-10)
+  import { CODES, tagRegion, typedNumber } from '../../../../web/src/dial'
+  import { pageWithSource } from '../../../../web/src/leadPage'
 
   const form = document.getElementById('lead') as HTMLFormElement
   // First of all: the browser never submits this form by itself. Whatever
@@ -107,9 +105,9 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
   // A guess from the browser's language region (zh-SG, en-MY…); the visitor can change it.
   // en-US and zh-CN are many devices' default rather than where the restaurant is, so they suggest nothing.
   // Only a tag with a region says where: my (Burmese) is not Malaysia, km
-  // (Khmer) not the Comoros (review 5b80f72 X1-7).
-  const guess = (navigator.languages ?? []).filter(l => !/^(en-US|zh-CN)$/i.test(l))
-    .map(l => l.split('-').slice(1).find(p => /^[a-z]{2}$/i.test(p))?.toUpperCase()).find(r => r && CODES[r])
+  // (Khmer) not the Comoros (review 5b80f72 X1-7), and th-u-nu-thai not Niue
+  // (review 21f1e0c X1-7).
+  const guess = (navigator.languages ?? []).filter(l => !/^(en-US|zh-CN)$/i.test(l)).map(tagRegion).find(r => r && CODES[r])
   if (guess) country.value = guess
   const showDial = () => { dial.textContent = country.value ? '+' + CODES[country.value] : '+' }
   country.addEventListener('change', showDial); showDial()
@@ -124,11 +122,14 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
     e.preventDefault()
     const d = new FormData(form)
     const v = (k: string) => String(d.get(k) ?? '').trim()
+    // a number written with its country code says the country itself: the
+    // box follows it (one country's code only; +1 and the like say nothing)
+    const num = typedNumber(v('phone'))
+    if (num.country && num.country !== country.value) { country.value = num.country; showDial(); d.set('country_code', num.country) }
     const cc = v('country_code'), code = CODES[cc] ?? ''
-    const local = code ? localDigits(code, v('phone')) : ''
     const checks: [string, boolean, string][] = [
       ['store_name', !!v('store_name'), err.store], ['contact_name', !!v('contact_name'), err.contact],
-      ['country_code', !!code, err.country], ['phone', local.length >= 5 && code.length + local.length <= 15, err.phone],
+      ['country_code', !!code, err.country], ['phone', num.digits.length >= 5 && num.digits.length <= (num.intl ? 15 : 14), err.phone],
       ['email', !v('email') || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email')), err.email], ['agree', d.get('agree') === 'on', err.agree],
     ]
     let first = ''
@@ -140,15 +141,16 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
     const box = document.getElementById('formerr')!
     btn.disabled = true; btn.textContent = btn.dataset.sending!; box.hidden = true
     const params = new URLSearchParams(location.search)
-    // this page's ?utm_source=, else the one the visit came in with (Base.astro; review 5b80f72 X1-11)
+    // this page's ?utm_source=, else the one the visit came in with (Base.astro; review 5b80f72 X1-11);
+    // cut to what the server keeps, at a whole character (leadPage.ts; review 21f1e0c X1-8)
     let source = params.get('utm_source')
     if (!source) try { source = sessionStorage.getItem('utm_source') } catch { source = null }
     const body = {
       store_name: v('store_name'), contact_name: v('contact_name'), country_code: cc, country: name(cc),
-      phone: `+${code} ${local}`, city: v('city'), email: v('email'), note: v('note'),
+      phone: num.text, city: v('city'), email: v('email'), note: v('note'),
       store_type: v('store_type'), store_count: v('store_count'), wants: d.getAll('wants').map(String),
       im_kind: v('im_kind'), im_handle: v('im_handle'), agree: true,
-      lang: form.dataset.lang, page: location.pathname + (source ? `?utm_source=${encodeURIComponent(source)}` : ''),
+      lang: form.dataset.lang, page: pageWithSource(location.pathname, source),
       referrer: document.referrer, website: v('website'), elapsed_ms: Date.now() - opened,
     }
     try {

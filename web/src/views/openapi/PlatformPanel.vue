@@ -42,9 +42,11 @@ const shopName = (b: { platform_name: string; brand_name: string }) => several.v
 
 // ---- the orders pushed ----
 const what = ref<'' | 'mismatch' | 'unmatched'>('')
-const pushes = reactive<{ items: Push[]; from: string; to: string; busy: boolean }>({ items: [], from: '', to: '', busy: false })
-// today's (the store's day), for the shops' list, whatever the filter
-const todays = ref<Push[]>([])
+// total: how many there are; the list is the latest of them (review 21f1e0c F13-12)
+const pushes = reactive<{ items: Push[]; total: number; from: string; to: string; busy: boolean }>({ items: [], total: 0, from: '', to: '', busy: false })
+// today's (the store's day), for the shops' list, whatever the filter;
+// todaysCut: there are more today than the list holds, so a shop's count is "or more"
+const todays = ref<Push[]>([]), todaysCut = ref(false)
 // a quick change of filter can be answered out of order: only the last
 // request's answer is shown (review a8647ba G-2)
 let askedPushes = 0
@@ -52,11 +54,11 @@ async function loadPushes() {
   const n = ++askedPushes
   pushes.busy = true
   try {
-    const r = await get<{ pushes: Push[]; from: string; to: string }>(`/merchant/branches/${props.bid}/platform-pushes${what.value ? '?what=' + what.value : ''}`)
+    const r = await get<{ pushes: Push[]; total?: number; from: string; to: string }>(`/merchant/branches/${props.bid}/platform-pushes${what.value ? '?what=' + what.value : ''}`)
     if (n !== askedPushes) return
-    Object.assign(pushes, { items: r.pushes, from: r.from, to: r.to })
-    const t = (await get<{ pushes: Push[] }>(`/merchant/branches/${props.bid}/platform-pushes?from=${r.to}&to=${r.to}`)).pushes
-    if (n === askedPushes) todays.value = t
+    Object.assign(pushes, { items: r.pushes, total: r.total ?? r.pushes.length, from: r.from, to: r.to })
+    const t = await get<{ pushes: Push[]; total?: number }>(`/merchant/branches/${props.bid}/platform-pushes?from=${r.to}&to=${r.to}`)
+    if (n === askedPushes) { todays.value = t.pushes; todaysCut.value = (t.total ?? 0) > t.pushes.length }
   } catch (e) { if (n === askedPushes) error.value = errText(e) } finally { if (n === askedPushes) pushes.busy = false }
 }
 watch(what, () => loadPushes())
@@ -167,7 +169,7 @@ onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); voi
                 <template v-else><span class="muted" data-testid="pp-not-bound">{{ t('oa.p.not_bound') }}</span>
                   <div v-if="b.code_until" class="muted small">{{ t('oa.p.code_waiting', { at: whenText(b.code_until) }) }}</div></template></td>
               <td>{{ b.accept_mode ? t('oa.p.accept.' + b.accept_mode) : '—' }}</td>
-              <td><template v-if="b.partner_id"><b data-testid="pp-today">{{ t('oa.p.today', { n: today(b).n }) }}</b>
+              <td><template v-if="b.partner_id"><b data-testid="pp-today">{{ t('oa.p.today', { n: today(b).n + (todaysCut ? '+' : '') }) }}</b>
                 <span v-if="today(b).mis || today(b).unm" class="muted small pp-bad">{{ t('oa.p.today_bad', { m: today(b).mis, u: today(b).unm }) }}</span></template>
                 <span v-else class="muted">—</span></td>
               <td class="right"><span class="ox-ops">
@@ -183,7 +185,8 @@ onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); voi
     <div class="pp-two">
       <section class="ox-panel">
         <div class="ox-panel-h row between wrap"><h2>{{ t('oa.p.pushes') }}</h2>
-          <span v-if="pushes.from" class="muted small">{{ t('oa.p.pushes_n', { from: pushes.from, to: pushes.to, n: pushes.items.length }) }}</span></div>
+          <span v-if="pushes.from" class="muted small" data-testid="pp-pushes-n">{{ t('oa.p.pushes_n', { from: pushes.from, to: pushes.to, n: pushes.total }) }}<template
+            v-if="pushes.total > pushes.items.length"> · {{ t('oa.p.pushes_cut', { n: pushes.items.length }) }}</template></span></div>
         <div class="ox-chips" data-testid="pp-what">
           <button v-for="w in (['', 'mismatch', 'unmatched'] as const)" :key="w" type="button" :class="{ on: what === w }" :data-what="w || 'all'" @click="what = w">
             {{ t('oa.p.w.' + (w || 'all')) }}</button>

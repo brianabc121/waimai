@@ -8,7 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import { stableKey } from '../../retry'
-import { currencySymbol, locale, money, t, whenText } from '../../i18n'
+import { currencySymbol, locale, money, t, toMajor, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, rqError, rqKinds, rqTitle, statusClass, statusText,
   type AdvanceAsk, type LeaveAsk, type LeaveBalance, type LeaveEntry, type LeavePeople, type LeavePerson, type LeaveType, type OvertimeAsk, type PunchAsk,
@@ -87,8 +87,13 @@ async function open(id: number) {
     for (const r of x.receipts ?? []) calls[r.id] = { id: r.id, ok: r.ok ?? true, note: r.note }
     one.value = x; shiftChoices.value = shifts; receiptCalls.value = calls
   } catch (e) { if (n === openSeq) error.value = rqError(e) }
-  if (n === openSeq && Number(route.query.id) !== id) void router.replace({ query: { ...route.query, id } })
+  // the address names the request, and no longer the tab it was opened
+  // from: `tab=ledger` left there sent the page back to the account at
+  // once, and the request never showed (review 21f1e0c F08+F09a+F09b-2)
+  if (n === openSeq && Number(route.query.id) !== id) void router.replace({ query: { ...route.query, id, ...leftTab(tab.value) } })
 }
+// the parts of the address that name a tab the page is no longer on
+const leftTab = (now: Tab) => route.query.tab && route.query.tab !== now ? { tab: undefined, user: undefined } : {}
 const note = ref('')
 // One key for one press of a button that changes a balance or a state
 // (AGENTS.md, the balance rule): pressed again after a lost answer it is the
@@ -284,7 +289,9 @@ function go(which: Tab) {
   if (which === 'leave') void loadPeople()
   if (which === 'settings') void loadSettings()
   if (which === 'payroll' && !box.value) void loadBox()
-  if (Number(route.query.action) && which !== 'discipline') void router.replace({ query: { ...route.query, action: undefined, tab: undefined } })
+  const leftAction = !!Number(route.query.action) && which !== 'discipline'
+  const left = leftTab(which)
+  if (leftAction || 'tab' in left) void router.replace({ query: { ...route.query, ...left, ...(leftAction ? { action: undefined, tab: undefined } : {}) } })
 }
 onMounted(async () => {
   // a push about money opens the person's account (§7.4: "没收到")
@@ -302,9 +309,14 @@ onMounted(async () => {
 })
 // a link from a person's file to a request, a letter or an account on this
 // same page: the address moves and the page follows it (review 5b80f72 F09b-4)
-watch(() => [route.query.id, route.query.tab, route.query.action, route.query.user] as const, ([id, tb, action]) => {
-  if (tb === 'ledger' && mayLedger.value) { if (tab.value !== 'ledger') { tab.value = 'ledger'; void loadBox() }; return }
-  if ((tb === 'discipline' || Number(action)) && mayDiscipline.value) { tab.value = 'discipline'; return }
+// A tab named in the address is followed when the address comes to name it
+// (the tab, the person or the letter is another), not at every change: the
+// request opened from an account adds its `id`, and that is no reason to go
+// back to the account (F08+F09a+F09b-2).
+watch(() => [route.query.id, route.query.tab, route.query.action, route.query.user] as const, ([id, tb, action, user], [, wasTb, wasAction, wasUser]) => {
+  const named = tb !== wasTb || action !== wasAction || user !== wasUser
+  if (named && tb === 'ledger' && mayLedger.value) { if (tab.value !== 'ledger') { tab.value = 'ledger'; void loadBox() }; return }
+  if (named && (tb === 'discipline' || Number(action)) && mayDiscipline.value) { tab.value = 'discipline'; return }
   const n = Number(id)
   if (!n || n === one.value?.id) return
   if (tab.value !== 'todo' && tab.value !== 'all') tab.value = 'all'
@@ -484,7 +496,7 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
           <label class="rq-setrow">{{ t('rq.o.s.day_hours') }}<input v-model.number="set.day_hours" type="number" min="1" max="24" step="0.5" :disabled="!owner" /></label>
           <label class="rq-setrow">{{ t('rq.o.s.punch_flag') }}<input v-model.number="set.punch_flag" type="number" min="0" max="31" :disabled="!owner" /></label>
           <label class="rq-setrow">{{ t('jc.s.owner_over') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.owner_over" open
-            :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-owner-over" /></span></label>
+            :placeholder="set.owner_over_default != null ? t('jc.s.owner_default', { n: toMajor(set.owner_over_default) }) : ''" :disabled="!owner" data-testid="rq-s-owner-over" /></span></label>
           <label class="rq-setrow">{{ t('jc.s.advance_cap') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.advance_cap" open
             :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-advance-cap" /></span></label>
           <label class="rq-setrow">{{ t('jc.s.purchase_over') }}<span class="rq-money"><input v-model.number="set.purchase_over" type="number" min="0" max="100" :disabled="!owner" data-testid="rq-s-purchase-over" />%</span></label>

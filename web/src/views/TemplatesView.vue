@@ -13,6 +13,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../api'
+import { latest } from '../retry'
 import { t, whenText } from '../i18n'
 import { session } from '../session'
 import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeHistoryEntry, ThemeLook, ThemeVolunteering } from '../types'
@@ -46,12 +47,19 @@ async function load() {
   learnPresets(main.themes)
   volunteer.value = main.volunteer
   const list: Card[] = main.channels.map(ct => ({ key: `0-${ct.channel}`, brand: null, ct }))
+  // The store's own cards are shown at once; a brand whose page could not be
+  // read is left out and said, it does not empty the page (review 21f1e0c F04-8).
+  cards.value = [...list]
+  let failed: unknown = null
   for (const b of brands.value.filter(b => !b.is_main && b.status === 'active' && b.delivery)) {
-    const r = await get<{ channels: ChannelTheme[] }>(`/merchant/branches/${bid}/themes${brandQ(b)}`)
-    const ct = r.channels.find(c => c.channel === 'delivery')
-    if (ct) list.push({ key: `${b.id}-delivery`, brand: b, ct })
+    try {
+      const r = await get<{ channels: ChannelTheme[] }>(`/merchant/branches/${bid}/themes${brandQ(b)}`)
+      const ct = r.channels.find(c => c.channel === 'delivery')
+      if (ct) list.push({ key: `${b.id}-delivery`, brand: b, ct })
+    } catch (e) { failed = e }
   }
   cards.value = list
+  if (failed) error.value = themeErr(failed)
   if (open.value) {
     open.value = list.find(c => c.key === open.value?.key) ?? null
     if (open.value) await loadHistory(open.value)
@@ -62,6 +70,8 @@ onMounted(() => load().catch(e => { error.value = themeErr(e) }))
 // ---- the two tabs ----
 const tab = computed(() => route.query.tab === 'market' ? 'market' : 'mine')
 function goTab(to: 'mine' | 'market', query: Record<string, string> = {}) {
+  // what one tab said is not left over the other (review 21f1e0c F04-11)
+  error.value = ''; notice.value = ''
   void router.replace({ query: to === 'market' ? { tab: 'market', ...query } : {} })
 }
 const changeTo = (c: Card) => goTab('market', { channel: c.ct.channel, ...(c.brand ? { brand: String(c.brand.id) } : {}) })
@@ -79,12 +89,22 @@ const industry = ref<Industry | 'all' | 'mine'>('all')
 const search = ref('')
 const sort = ref<MarketSort>('rec')
 let picked = false
+// The fit is asked for the store first and again once the brand of the link
+// is known: only the answer to the last question is used, or the store's
+// could be shown under "picking for the brand" (review 21f1e0c F04-4).
+const fitTurn = latest()
+let fitFailed = false
 watch([tab, () => mBrand.value?.id ?? 0], async ([tb, brand]) => {
   if (tb !== 'market') return
+  const asked = fitTurn.next()
   try {
-    fit.value = await get<ThemeFit>(`/merchant/branches/${bid}/theme-fit${brand ? `?brand=${brand}` : ''}`)
+    const got = await get<ThemeFit>(`/merchant/branches/${bid}/theme-fit${brand ? `?brand=${brand}` : ''}`)
+    if (!asked()) return
+    fit.value = got
     if (!picked) industry.value = mine.value ? 'mine' : 'all'
-  } catch (e) { error.value = themeErr(e) }
+    // the fit's own error goes once it is read (F04-11)
+    if (fitFailed) { fitFailed = false; error.value = '' }
+  } catch (e) { if (asked()) { fitFailed = true; error.value = themeErr(e) } }
 }, { immediate: true })
 function pickIndustry(i: Industry | 'all' | 'mine') { picked = true; industry.value = i }
 const store = computed(() => ({ businessType: fit.value?.business_type ?? '', kinds: fit.value?.kinds ?? ['goods'] }))
@@ -100,13 +120,17 @@ const detailTo = (d: ThemeDef) => ({ path: `/merchant/templates/market/${d.key}`
 const dots = (d: ThemeDef) => offeredPresets(d.presets).slice(0, 4).map(p => String(p.tokens.brand ?? ''))
 // 抢先用新模板 (§8.6, §17.14): the owner asks to be picked for the trials
 const volunteer = ref<ThemeVolunteering | null>(null)
-async function setVolunteer(on: boolean) {
+// A save that failed puts the switch back: the box the owner flipped stays
+// flipped by itself, as the value it is drawn from did not change (review
+// 21f1e0c F04-5).
+async function setVolunteer(box: HTMLInputElement) {
+  const on = box.checked
   error.value = ''; notice.value = ''
   try {
     await put(`/merchant/branches/${bid}/theme-volunteer`, { on })
     volunteer.value = { coming: volunteer.value?.coming ?? [], on }
     if (on) notice.value = t('tm.vol.done_on')
-  } catch (e) { error.value = themeErr(e) }
+  } catch (e) { box.checked = !!volunteer.value?.on; error.value = themeErr(e) }
 }
 
 const title = (c: Card) => c.brand ? t('tm.card.brand', { name: c.brand.name, channel: t('ch.' + c.ct.channel) }) : t('ch.' + c.ct.channel)
@@ -261,7 +285,7 @@ async function restore(h: ThemeHistoryEntry) {
             <p class="small muted">{{ t('tm.vol.body') }}</p></div>
           <div class="mk-body">
             <label class="row small" style="gap:8px"><input class="tm-switch" type="checkbox" role="switch" :checked="volunteer.on" data-test="volunteer-on"
-              @change="setVolunteer(($event.target as HTMLInputElement).checked)" />{{ t('tm.vol.on') }}</label>
+              @change="setVolunteer($event.target as HTMLInputElement)" />{{ t('tm.vol.on') }}</label>
             <p v-if="volunteer.coming.length" class="small muted" data-test="volunteer-next">{{ t('tm.vol.next', { n: volunteer.coming.map(themeName).join('、') }) }}</p>
           </div>
         </div>

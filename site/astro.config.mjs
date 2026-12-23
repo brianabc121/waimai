@@ -1,6 +1,7 @@
 // The company website (docs/WEBSITE_DESIGN.md): plain static pages, one folder
 // per language. SITE_URL is the website's own address (the main domain), used
-// for canonical links, hreflang and the sitemap.
+// for canonical links, hreflang and the sitemap. Without it the build stands
+// on https://example.com and every page says noindex (src/siteAddress.ts).
 import { defineConfig } from 'astro/config'
 
 export default defineConfig({

@@ -18666,5 +18666,17 @@
  "oa.w.t.review.deleted":"Avis supprimé par le client",
  "ie.image_no_room":"La boutique n'a plus de place pour les images (quota d'envoi d'une nouvelle boutique) : l'image n'a pas été enregistrée",
  "pn.notmobile2":"Ce numéro ne peut pas recevoir de SMS. Utilisez un numéro de mobile",
- "jy.sh.from_for":"dès {what} ; indiquez les dimensions pour une estimation"
+ "jy.sh.from_for":"dès {what} ; indiquez les dimensions pour une estimation",
+ "ls.st.theme_pick": "« {row} » est réglé sur suggérer ou verrouiller : choisissez l'apparence à transmettre",
+ "jc.s.owner_default": "Par défaut {n}",
+ "kc.ws.asked_gone": "La perte demandée n’existe plus",
+ "kc.ct.r.kept": "{n} lignes restent gardées sur ce téléphone, pas encore envoyées (raison ci-dessus). Elles ne sont pas perdues et seront renvoyées sous peu",
+ "kc.b.o.copy_again": "La commande est enregistrée : appuyez encore une fois sur « Copier »",
+ "kc.tp.kind_gone": "{n} lignes ne tiennent pas dans ce type et sont retirées",
+ "kc.tp.kind_how": "{n} lignes sont remplies d’une façon que ce type n’a pas et passent à une autre",
+ "kc.tp.kind_and": " ; ",
+ "kc.tp.kind_confirm": "Après ce changement : {what}. Revenir à l’ancien type ne les rétablit pas. Continuer ?",
+ "oa.use.quarter_none": "Sans limite par 15 minutes",
+ "oa.use.day_none": "Marchand aujourd’hui : sans limite",
+ "oa.p.pushes_cut": "seuls les {n} derniers sont listés"
 }

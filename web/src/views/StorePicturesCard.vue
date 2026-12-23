@@ -31,8 +31,13 @@ const error = ref(''), saved = ref(false), busy = ref(false)
 async function save() {
   busy.value = true; error.value = ''; saved.value = false
   try {
-    const p = await put<Pictures>(`/merchant/branches/${props.branchId}/pictures`, { ...f })
-    Object.assign(f, p); Object.assign(was, p)
+    const sent = { ...f }
+    const p = await put<Pictures>(`/merchant/branches/${props.branchId}/pictures`, sent)
+    // a picture chosen while the save was on its way stays chosen and still
+    // waits to be saved: the answer is what is kept, not what the form now
+    // holds (review 21f1e0c F12-19)
+    for (const k of ['logo_url', 'cover_url'] as const) if (f[k] === sent[k]) f[k] = p[k]
+    Object.assign(was, p)
     saved.value = true
     emit('saved', p)
   } catch (e) { error.value = (e as Error).message }

@@ -6,6 +6,7 @@
 > - “申请入驻”改成自助开店，官网“免费开店”直接到 `/signup`（[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)）
 > - 价格页改成“基础功能免费，部分功能需开通商家会员”（[STICKER_DESIGN.md](STICKER_DESIGN.md) Q24）
 > - 文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）
+> - 代码审查 21f1e0c 第 8 批（2026-12-23，PR #624）：没设 `SITE_URL`（或还是 example.com）时官网整站带 `noindex`、`robots.txt` 不让抓、构建时警告，不再把 example.com 写进规范链接；演示申请表的号码照访客写的原样交给服务器（开头的 0 是号码一部分的国家也能提交），写了别国区号时国家框跟着走；来源参数最多 100 个字、按整个字符截
 >
 > 还没做：第 10 节第 2、3 批（其余功能详情页、业态解决方案页、FAQ、App 下载页、更多语言、演示站）
 

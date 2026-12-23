@@ -18666,5 +18666,17 @@
  "oa.w.t.review.deleted":"Reseña eliminada por el cliente",
  "ie.image_no_room":"La tienda se quedó sin espacio para imágenes (cupo de subida de una tienda nueva): la imagen no se guardó",
  "pn.notmobile2":"Este número no puede recibir SMS. Usa un número de móvil",
- "jy.sh.from_for":"desde {what}; indica las medidas para estimar"
+ "jy.sh.from_for":"desde {what}; indica las medidas para estimar",
+ "ls.st.theme_pick": "«{row}» está en sugerir o bloquear: elija el diseño que se enviará",
+ "jc.s.owner_default": "Por defecto {n}",
+ "kc.ws.asked_gone": "La merma que se quería ver ya no está",
+ "kc.ct.r.kept": "{n} filas siguen guardadas en este teléfono, aún sin enviar (el motivo está arriba). No se pierden y se reintentan en un momento",
+ "kc.b.o.copy_again": "El pedido está guardado: pulse «Copiar» otra vez",
+ "kc.tp.kind_gone": "{n} filas no caben en este tipo y se quitan",
+ "kc.tp.kind_how": "{n} filas se rellenan de una forma que este tipo no tiene y pasan a otra",
+ "kc.tp.kind_and": "; ",
+ "kc.tp.kind_confirm": "Tras este cambio: {what}. Volver al tipo anterior no las recupera. ¿Continuar?",
+ "oa.use.quarter_none": "Sin límite cada 15 minutos",
+ "oa.use.day_none": "Comercio hoy: sin límite",
+ "oa.p.pushes_cut": "solo se listan los últimos {n}"
 }

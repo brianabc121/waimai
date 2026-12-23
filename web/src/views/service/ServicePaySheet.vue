@@ -120,8 +120,13 @@ async function pay() {
     }, adjust.value && approval.value ? { 'X-Approval': approval.value } : undefined)
     emit('paid')
   } catch (e) {
-    // the order changed under the sheet: it is read again, and the bill with it (review 5b80f72 F08-25)
-    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { stale.value = true; emit('stale') }
+    // the order changed under the sheet: it is read again, and the bill with
+    // it (review 5b80f72 F08-25). The bill is asked for again here too, not
+    // only when the order's version moves: a coupon used up elsewhere or run
+    // out answers VERSION_CONFLICT with the order as it was, and the sheet
+    // then kept the old bill and failed the same way at every press (review
+    // 21f1e0c F08+F09a+F09b-3). The numbers are the server's, as before.
+    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { stale.value = true; emit('stale'); void price() }
     else error.value = packErr(e)
   }
   busy.value = false
