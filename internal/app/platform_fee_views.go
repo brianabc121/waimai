@@ -649,11 +649,14 @@ var feeLineKinds = []string{"fee_charge", "fee_return", "fee_pay", "fee_pay_revo
 // days (in tz), before a line (to page).
 type FeeLineFilter struct {
 	MerchantID, BranchID int64
-	Currency, Kind       string
-	From, To             string
-	Before               int64
-	Limit                int
-	tz                   string
+	// Branches: the fees of the orders of these stores only (a head office
+	// that does not reach every store), and everything else of the book.
+	Branches       []int64
+	Currency, Kind string
+	From, To       string
+	Before         int64
+	Limit          int
+	tz             string
 }
 
 // FeeLineList is a page of lines, newest first.
@@ -679,6 +682,8 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 		// the book (payments, what the platform changed): that is the
 		// merchant's, whichever store is named on it
 		add(`(j.branch_id = ? OR j.kind NOT IN ('fee_charge', 'fee_return'))`, f.BranchID)
+	} else if f.Branches != nil {
+		add(`(j.branch_id = ANY(?) OR j.kind NOT IN ('fee_charge', 'fee_return'))`, f.Branches)
 	}
 	if f.Currency != "" {
 		add(`w.currency = ?`, f.Currency)
@@ -916,37 +921,63 @@ type OrderFee struct {
 // OrderFeeOf is the platform's fee of the store's order; nil when the
 // order has none (no rate when it was placed, or placed before fees).
 func (a *App) OrderFeeOf(ctx context.Context, branchID, orderID int64) (*OrderFee, error) {
-	var f OrderFee
-	var refundBase *int64
-	var closed bool
-	err := a.DB.QueryRow(ctx, `SELECT f.source, f.rate_bp, f.cap, COALESCE(f.refund_base, f.base), f.fee, f.charged, f.returned, f.charged_at,
-			f.currency, f.refund_base, o.acceptance_status IN ('rejected', 'cancelled')
-		FROM order_fees f JOIN orders o ON o.id = f.order_id WHERE f.order_id = $1 AND o.branch_id = $2`, orderID, branchID).
-		Scan(&f.Source, &f.RateBP, &f.Cap, &f.Base, &f.Fee, &f.Charged, &f.Returned, &f.ChargedAt, &f.Currency, &refundBase, &closed)
-	if isNoRows(err) {
-		return nil, nil
-	} else if err != nil {
+	var mine bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id = $1 AND branch_id = $2)`, orderID, branchID).Scan(&mine); err != nil {
 		return nil, err
 	}
-	switch {
-	case f.RateBP == 0:
+	if !mine {
 		return nil, nil
-	case f.ChargedAt != nil && f.Charged > 0:
-		f.State = "charged"
-	case f.ChargedAt != nil || closed:
-		f.State = "none"
-	default:
-		f.State = "estimate"
-		base, _, err := storedFeeBase(ctx, a.DB, orderID)
+	}
+	m, err := a.orderFees(ctx, []int64{orderID})
+	return m[orderID], err
+}
+
+// orderFees reads the platform's fee of each of these orders that has one
+// (a rate when it was placed). One still to be charged is worked out as
+// the order stands now, the way it will be when it is completed (FW6).
+func (a *App) orderFees(ctx context.Context, ids []int64) (map[int64]*OrderFee, error) {
+	out := map[int64]*OrderFee{}
+	refundBase := map[int64]*int64{}
+	var estimates []int64
+	err := rowsEach(ctx, a.DB, `SELECT f.order_id, f.source, f.rate_bp, f.cap, COALESCE(f.refund_base, f.base), f.fee, f.charged, f.returned, f.charged_at,
+			f.currency, f.refund_base, o.acceptance_status IN ('rejected', 'cancelled')
+		FROM order_fees f JOIN orders o ON o.id = f.order_id WHERE f.order_id = ANY($1) AND f.rate_bp <> 0 ORDER BY f.order_id`,
+		[]any{ids}, func(r pgx.Rows) error {
+			var f OrderFee
+			var id int64
+			var rb *int64
+			var closed bool
+			if err := r.Scan(&id, &f.Source, &f.RateBP, &f.Cap, &f.Base, &f.Fee, &f.Charged, &f.Returned, &f.ChargedAt, &f.Currency, &rb, &closed); err != nil {
+				return err
+			}
+			switch {
+			case f.ChargedAt != nil && f.Charged > 0:
+				f.State = "charged"
+			case f.ChargedAt != nil || closed:
+				f.State = "none"
+			default:
+				f.State = "estimate"
+				estimates = append(estimates, id)
+				refundBase[id] = rb
+			}
+			out[id] = &f
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range estimates {
+		base, _, err := storedFeeBase(ctx, a.DB, id)
 		if err != nil {
 			return nil, err
 		}
-		if refundBase != nil {
-			base = *refundBase
+		if rb := refundBase[id]; rb != nil {
+			base = *rb
 		}
+		f := out[id]
 		f.Base, f.Fee = base, pricing.PlatformFee(base, f.RateBP, f.Cap)
 	}
-	return &f, nil
+	return out, nil
 }
 
 // FeePeriod is the store's part of its merchant's platform fees between two

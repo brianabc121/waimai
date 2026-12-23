@@ -126,6 +126,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <router-link to="/hq/interstore" data-testid="hq-nav-interstore">{{ t('ls.nav.interstore') }}</router-link>
           <div class="hq-nav-h">{{ t('ls.nav.finance') }}</div>
           <router-link to="/hq/finance" data-testid="hq-nav-finance">{{ t('ls.nav.recon') }}</router-link>
+          <router-link to="/hq/fees" data-testid="hq-nav-fees">{{ t('fw.nav') }}</router-link>
         </template>
         <template v-if="hqCan('hq.settings') || hqCan('hq.wallet')">
           <div class="hq-nav-h">{{ t('ls.nav.settings') }}</div>

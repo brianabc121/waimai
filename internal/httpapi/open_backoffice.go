@@ -44,6 +44,11 @@ var keyHQNeverRoutes = map[string]bool{
 	"GET /api/v1/hq/:mid/stores/:bid/close":      true,
 	"POST /api/v1/hq/:mid/stores/:bid/close":     true,
 	"POST /api/v1/hq/:mid/stores/:bid/stock-out": true,
+	// the platform's fees are paid by the boss, as by the owner at a store
+	// (docs/PLATFORM_FEE_DESIGN.md §13.4)
+	"POST /api/v1/hq/:mid/fees/payments":              true,
+	"POST /api/v1/hq/:mid/fees/payments/:id/withdraw": true,
+	"POST /api/v1/hq/:mid/fees/proofs":                true,
 }
 
 // keyHQMoneyRoutes are the head office's writes that move money: the

@@ -106,6 +106,18 @@ extend({
   // ---- paying (the second batch, §4.7) ----
   'fw.pay': ['去付款', 'Pay'],
   'fw.pay_owner': ['只有店主能付款', 'Only the owner can pay'],
+  // the head office's page, the files, and what the store's link page says (§13.4)
+  'fw.pay_boss': ['只有总部老板能付款', 'Only the head office boss can pay'],
+  'fw.export': ['导出 Excel', 'Export Excel'],
+  'fw.c.store': ['门店', 'Store'], 'fw.f.stores': ['全部门店', 'All stores'],
+  'fw.hq.hint': ['这是整个商户的账：每家门店的商城单、店铺链接单都记在这里，上限也是整个商户一个。只有总部老板能付款。',
+    'This is the whole merchant\'s book: the mall and store-link orders of every store are booked here, under one limit. Only the head office boss can pay.'],
+  'fw.hq.note': ['服务费是整个商户（{n} 家门店）一本账，由总部结算。下面的明细只有本店订单的服务费；全部门店的在总部后台“财务 › 平台服务费”。',
+    'Fees are one book for the whole merchant ({n} stores), settled by the head office. The lines below are the fees of this store\'s orders; every store\'s are under Finance › Platform service fee at the head office.'],
+  'fw.hq.open': ['去总部后台', 'Open the head office'],
+  'fw.sl.fee': ['顾客用这个链接下的单，平台服务费按 {web} 收；从商城进来下的单按 {mall} 收。把链接和二维码发给老顾客，服务费更低。',
+    'Orders placed through this link are charged a platform service fee of {web}; orders placed from the mall, {mall}. Hand the link and QR code to your regulars for the lower fee.'],
+  'fw.sl.fee_plain': ['平台服务费：用这个链接下的单 {web}，从商城进来下的单 {mall}。', 'Platform service fee: {web} on orders placed through this link, {mall} on orders placed from the mall.'],
   'fw.waiting': ['有 {n} 笔付款（共 {v}）在等平台确认，确认到账后才从欠费里减掉。', '{n} payment(s) ({v} in all) wait for the platform to confirm; they come off what is owed once it does.'],
   'fw.last_paid': ['上次付款 {v}（{d}）', 'Last payment {v} ({d})'],
   'fw.tab.lines': ['明细', 'Lines'], 'fw.tab.statements': ['月账单', 'Statements'], 'fw.tab.payments': ['付款记录', 'Payments'],
@@ -175,10 +187,7 @@ extend({
   'fw.bl.offset': ['其中 {v} 抵了平台服务费，实付 {p}', '{v} of it set against the platform service fee, {p} transferred'],
 })
 
-// rateText writes a rate in basis points as a percentage: 500 → 5%, 50 → 0.5%.
-export function rateText(bp: number): string {
-  return String(Math.round(bp) / 100) + '%'
-}
+export { rateText } from './feeRate'
 
 export const feeSourceName = (s: string) => t('fw.src.' + s)
 

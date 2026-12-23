@@ -12,6 +12,7 @@
 > - 代码审查 21f1e0c 第 8 批（2026-12-23，PR #624）：额度规则的“次数”只收整数，空的次数服务器拒（原来读成 0，15 分钟和商户每天这两层的 0 是“不限”）；各页把这两层的 0 写成“不限”；开发者页把按分钟算的层写成每分钟；平台请求记录多一个按方法筛选（`method`）；店主的推单列表回真实张数 `total`，超过 500 张时写明只列最近 500 张
 > - 免找零第二批（2026-12-23，PR #625）：订单读出来多 `cash_tender`（顾客说用多少钱付）、`change_to`（找零怎么给：`cash`、`credit`、`notes`）、`change`（送达后门口实际怎么办的：`to`、`given`、`stored`、`cash_back`、`currency`）；代客下单 `POST /stores/{store}/manual-orders` 可以带 `cash_tender` + `change_to`，不要验证码、不算动钱。见 [CHANGE_TO_BALANCE_DESIGN.md](CHANGE_TO_BALANCE_DESIGN.md) 第 14.2 节
 > - 平台服务费第三批：欠费停用（2026-12-23，PR #640，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.3 节）：商户欠平台服务费到上限被停用期间，密钥的写接口回 `402 FEE_LOCKED`（`details` 带欠的、上限、货币），读接口照常；和商家后台一样，停用前的订单和已开的桌还能做完、能给顾客退款。Webhook 多两个事件 `merchant.fee_locked`、`merchant.fee_unlocked`，任何密钥都能订，商户的每家门店各发一条。密钥最多晚 10 秒跟上
+> - 平台服务费第四批：收尾（2026-12-23，PR #PRNUM，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.4 节）：订单读出来多 `platform_service_fee`（这张订单的平台服务费：`source`、`rate_bp`、`cap`、`state`、`currency`、`base`、`fee`、`charged`、`returned`、`charged_at`；`state` 是 `estimate` 还没完成按现在的金额估的、`charged` 已记账、`none` 取消了或没收；费率是 0 的订单是 `null`）。字段不叫方案里写的 `platform_fee`，因为开放接口里 `platform` 已经指外卖平台（`platform-fees` 是外卖平台的其他费用）。总部的平台服务费页密钥能读（要 `hq.finance`），付款、传截图、撤回永远不行
 
 - v0.1（2026-12-15）：调研、现状、方案、12 张效果图、24 个问题（第 15 节）。**只有文档，不改代码**，等 brian 确认。
 - brian 2026-12-15 选“全部按推荐落实”（Q1–Q24 全 A），六批按顺序写。第一批拆三个 PR：上（底座和门店/商品/订单的读）、中（其余的读）、下（两边后台的页面）。落实时定下的细节记在第 14.1 节。

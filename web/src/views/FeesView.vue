@@ -3,21 +3,31 @@
 // merchant owes the platform, this month's fees by where the orders were
 // placed, the rates that count now, paying it (§4.7), and under three tabs
 // the lines of the book, its months, and the payments. Every amount is the
-// server's (FW10).
+// server's (FW10). The head office's page (hq: its merchant, §13.4) is the
+// same book read at /hq/:mid/fees: the lines of every store in reach, with
+// the store and a pick of one, and paying is the boss's.
 import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../api'
 import { latest } from '../retry'
 import { type FeeLine, type FeeLineList, type FeeRateNow, type FeeSummary, feeEventText, feeSourceName, ofOrder, rateText, signedMoney } from '../fees'
 import { feeTime } from '../feeLock'
-import { money, t } from '../i18n'
-import { isOwner, session } from '../session'
+import { locale, money, t } from '../i18n'
+import { currentHQ, hqCan, hqOfStore, isOwner, openHQ, session } from '../session'
 import '../officeStrings'
 import FeePay from './FeePay.vue'
 import FeePayments from './FeePayments.vue'
 import FeeStatements from './FeeStatements.vue'
 import { clock, dayOf } from './staff/time'
 
-const bid = session.branchId!
+const props = defineProps<{ hq?: number }>()
+const base = props.hq ? `/hq/${props.hq}/fees` : `/merchant/branches/${session.branchId!}/fees`
+// paying: the owner at a store, the boss at the head office (the platform, looking in, never)
+const mayPay = computed(() => props.hq ? currentHQ()?.role === 'boss' && !session.user?.is_platform_admin : isOwner())
+// a store of a chain: the book is the whole merchant's, the head office's page has every store's lines
+const office = computed(() => !props.hq && (sum.value?.stores ?? 0) > 1 ? hqOfStore() : null)
+// the head office picks one store's fees
+const stores = ref<{ id: number; name: string }[]>([])
+const store = ref(0)
 const sum = ref<FeeSummary | null>(null)
 const lines = ref<FeeLine[]>([])
 const more = ref(false), busy = ref(false)
@@ -55,13 +65,20 @@ const sameForAll = computed(() => rateRows.value.length === 1)
 const along = computed(() => book.value?.limit ? Math.max(0, Math.min(100, Math.round(book.value.due / book.value.limit * 100))) : 0)
 const showEvents = ref(false)
 
+// which lines: the kind and, at the head office, the store
+const pick = () => (kind.value ? `&kind=${kind.value}` : '') + (store.value ? `&branch_id=${store.value}` : '')
+const lang = () => `format=xlsx&lang=${locale.value}`
+const linesFile = computed(() => `/api/v1${base}/lines?${lang()}${pick()}`)
+const statementsFile = computed(() => `/api/v1${base}/statements?currency=${book.value?.currency ?? ''}&${lang()}`)
+const paymentsFile = computed(() => `/api/v1${base}/payments?${lang()}`)
+
 const reads = latest()
 async function load() {
   const fresh = reads.next()
   error.value = ''
   try {
-    const s = await get<FeeSummary>(`/merchant/branches/${bid}/fees`)
-    const l = await get<FeeLineList>(`/merchant/branches/${bid}/fees/lines` + (kind.value ? `?kind=${kind.value}` : ''))
+    const s = await get<FeeSummary>(base)
+    const l = await get<FeeLineList>(`${base}/lines?limit=100${pick()}`)
     if (!fresh()) return
     sum.value = s; lines.value = l.lines; more.value = l.more
   } catch (e) { if (fresh()) error.value = (e as Error).message }
@@ -72,13 +89,17 @@ async function loadMore() {
   const fresh = reads.next()
   try {
     const last = lines.value[lines.value.length - 1].id
-    const l = await get<FeeLineList>(`/merchant/branches/${bid}/fees/lines?before=${last}` + (kind.value ? `&kind=${kind.value}` : ''))
+    const l = await get<FeeLineList>(`${base}/lines?before=${last}${pick()}`)
     if (!fresh()) return
     lines.value = [...lines.value, ...l.lines]; more.value = l.more
   } catch (e) { if (fresh()) error.value = (e as Error).message } finally { busy.value = false }
 }
-onMounted(load)
-watch(kind, load)
+onMounted(async () => {
+  load()
+  if (!props.hq) return
+  try { stores.value = (await get<{ stores: { id: number; name: string }[] }>(`/hq/${props.hq}/stores`)).stores } catch { /* the lines of every store all the same */ }
+})
+watch([kind, store], load)
 
 // a payment went in (or one was withdrawn): nothing is booked yet, but the
 // card says what waits, and the payments tab lists it
@@ -93,14 +114,16 @@ function sent() {
 
 <template>
   <div class="ox warm">
-  <div class="page ox-page fees" data-testid="fees-page">
+  <div class="page ox-page fees" data-testid="fees-page" :data-hq="hq || null">
     <div class="ox-head">
-      <div><h1>{{ t('fw.nav') }}</h1><p class="ox-sub">{{ t('fw.hint') }}</p></div>
+      <div><h1>{{ t('fw.nav') }}</h1><p class="ox-sub">{{ t('fw.hint') }}<template v-if="hq"> {{ t('fw.hq.hint') }}</template></p></div>
       <div class="ox-acts">
-        <router-link class="btn" to="/merchant/support" data-testid="fees-ask">{{ t('fw.ask') }}</router-link>
-        <button v-if="sum && book" class="btn primary" :disabled="!isOwner()" :title="isOwner() ? '' : t('fw.pay_owner')" data-testid="fees-pay" @click="paying = true; notice = ''">{{ t('fw.pay') }}</button>
+        <router-link v-if="!hq" class="btn" to="/merchant/support" data-testid="fees-ask">{{ t('fw.ask') }}</router-link>
+        <button v-if="sum && book" class="btn primary" :disabled="!mayPay" :title="mayPay ? '' : t(hq ? 'fw.pay_boss' : 'fw.pay_owner')" data-testid="fees-pay" @click="paying = true; notice = ''">{{ t('fw.pay') }}</button>
       </div>
     </div>
+    <div v-if="sum && sum.stores > 1 && !hq" class="banner" data-testid="fees-chain">{{ t('fw.hq.note', { n: sum.stores }) }}
+      <a v-if="office && hqCan('hq.finance')" href="#" data-testid="fees-office" @click.prevent="openHQ(office.merchant_id)">{{ t('fw.hq.open') }}</a></div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="fees-notice">{{ notice }}</div>
 
@@ -168,25 +191,38 @@ function sent() {
         <button role="tab" :class="{ on: tab === 'statements' }" data-testid="fees-tab-statements" @click="tab = 'statements'">{{ t('fw.tab.statements') }}</button>
         <button role="tab" :class="{ on: tab === 'payments' }" data-testid="fees-tab-payments" @click="tab = 'payments'">{{ t('fw.tab.payments') }}<span v-if="book.waiting" class="n"> {{ book.waiting }}</span></button>
       </div>
-      <div v-if="tab === 'statements'" class="ox-panel"><FeeStatements :currency="book.currency" /></div>
-      <div v-else-if="tab === 'payments'" class="ox-panel"><FeePayments ref="payments" :tz="tz" @changed="load" /></div>
+      <div v-if="tab === 'statements'" class="ox-panel">
+        <div class="file"><a class="btn small" :href="statementsFile" download data-testid="fees-statements-file">{{ t('fw.export') }}</a></div>
+        <FeeStatements :currency="book.currency" :path="`${base}/statements`" />
+      </div>
+      <div v-else-if="tab === 'payments'" class="ox-panel">
+        <div class="file"><a class="btn small" :href="paymentsFile" download data-testid="fees-payments-file">{{ t('fw.export') }}</a></div>
+        <FeePayments ref="payments" :tz="tz" :base="base" :may-pay="!!mayPay" @changed="load" />
+      </div>
       <div v-else class="ox-panel">
         <div class="ox-panel-h">
-          <h2>{{ t('fw.lines') }}</h2><span class="grow"></span>
+          <h2>{{ t(hq ? 'fw.tab.lines' : 'fw.lines') }}</h2><span class="grow"></span>
+          <select v-if="hq && stores.length > 1" v-model.number="store" data-testid="fees-store" class="filter">
+            <option :value="0">{{ t('fw.f.stores') }}</option><option v-for="b in stores" :key="b.id" :value="b.id">{{ b.name }}</option>
+          </select>
           <select v-model="kind" data-testid="fees-kind" class="filter">
             <option value="">{{ t('fw.f.all') }}</option><option value="fee_charge">{{ t('fw.f.fee_charge') }}</option><option value="fee_return">{{ t('fw.f.fee_return') }}</option>
             <option value="fee_pay">{{ t('fw.f.fee_pay') }}</option>
           </select>
+          <a class="btn small" :href="linesFile" download data-testid="fees-lines-file">{{ t('fw.export') }}</a>
         </div>
         <div class="ox-scroll">
           <table class="data fee-lines" data-testid="fees-lines">
-            <thead><tr><th>{{ t('fw.c.time') }}</th><th>{{ t('fw.c.order') }}</th><th>{{ t('fw.c.source') }}</th><th class="r">{{ t('fw.c.base') }}</th>
+            <thead><tr><th>{{ t('fw.c.time') }}</th><th v-if="hq">{{ t('fw.c.store') }}</th><th>{{ t('fw.c.order') }}</th><th>{{ t('fw.c.source') }}</th><th class="r">{{ t('fw.c.base') }}</th>
               <th class="r">{{ t('fw.c.rate') }}</th><th class="r">{{ t('fw.c.fee') }}</th><th class="r">{{ t('fw.c.after') }}</th></tr></thead>
             <tbody>
               <tr v-for="l in lines" :key="l.id" :data-kind="l.kind" data-testid="fees-line">
                 <td>{{ dayOf(l.at, tz) }} <span class="muted">{{ clock(l.at, tz) }}</span></td>
+                <td v-if="hq" data-testid="fees-line-store">{{ ofOrder(l) ? l.branch_name : '' }}</td>
                 <template v-if="ofOrder(l)">
-                  <td><router-link class="ox-code" :to="`/merchant/orders?order=${l.order_id}`">{{ l.public_no || l.order_no }}</router-link>
+                  <!-- the head office has no page of one store's orders: the number as it is -->
+                  <td><span v-if="hq" class="ox-code">{{ l.public_no || l.order_no }}</span>
+                    <router-link v-else class="ox-code" :to="`/merchant/orders?order=${l.order_id}`">{{ l.public_no || l.order_no }}</router-link>
                     <div v-if="l.kind === 'fee_return'" class="small muted">{{ t('fw.k.fee_return') }}</div></td>
                   <td>{{ feeSourceName(l.source) }}</td>
                   <td class="r">{{ l.kind === 'fee_return' ? t('fw.base_left', { v: money(l.base, l.currency) }) : money(l.base, l.currency) }}</td>
@@ -197,7 +233,7 @@ function sent() {
                 <td class="r" :class="{ neg: l.amount < 0 }"><b>{{ signed(l.amount, l.currency) }}</b></td>
                 <td class="r">{{ signed(l.due_after, l.currency) }}</td>
               </tr>
-              <tr v-if="!lines.length"><td colspan="7" class="ox-empty">{{ t('fw.none') }}</td></tr>
+              <tr v-if="!lines.length"><td :colspan="hq ? 8 : 7" class="ox-empty">{{ t('fw.none') }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -206,7 +242,7 @@ function sent() {
         </div>
       </div>
     </template>
-    <FeePay v-if="paying && sum && book" :summary="sum" :book="book" @close="paying = false" @sent="sent" />
+    <FeePay v-if="paying && sum && book" :summary="sum" :book="book" :base="base" @close="paying = false" @sent="sent" />
   </div>
   </div>
 </template>
@@ -220,6 +256,8 @@ function sent() {
 .rates .rate b { font-size: 16px; color: #2f1810; }
 .rates .next { color: #a15c07; }
 .filter { width: auto; }
+.file { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.banner a { margin-inline-start: 8px; }
 .r { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fee-lines td, .fee-lines th { white-space: nowrap; }
 .fee-lines td.hand { white-space: normal; }

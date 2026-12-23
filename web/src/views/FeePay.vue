@@ -10,12 +10,12 @@ import { type FeeBook, type FeePayAccount, type FeePayment, type FeeSummary, fee
 import { money, t, toMinor } from '../i18n'
 import { shrink } from '../photo'
 import { stableKey } from '../retry'
-import { session } from '../session'
 import { fromInput, toInput } from './staff/time'
 
-const props = defineProps<{ summary: FeeSummary; book: FeeBook }>()
+// base: the store's fees, or the head office's (/hq/:mid/fees)
+const props = defineProps<{ summary: FeeSummary; book: FeeBook; base: string }>()
 const emit = defineEmits<{ close: []; sent: [FeePayment] }>()
-const base = `/merchant/branches/${session.branchId!}/fees`
+const base = props.base
 const accounts = ref<FeePayAccount[] | null>(null)
 const picked = ref(0)
 const qr = ref('')

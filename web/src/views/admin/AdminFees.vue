@@ -9,7 +9,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
-import { extend, money, t, toMinor } from '../../i18n'
+import { extend, locale, money, t, toMinor } from '../../i18n'
 import { stableKey } from '../../retry'
 import { FEE_LINE_KINDS, type FeeBook, type FeeLine, type FeeLineList, type FeeSummary, feeSourceName, ofOrder, rateText } from '../../fees'
 import FeeStatements from '../FeeStatements.vue'
@@ -21,6 +21,7 @@ import AdminFeeLock from './AdminFeeLock.vue'
 import { feeTime } from '../../feeLock'
 import './feeLockStrings'
 import AdminFeePayments from './AdminFeePayments.vue'
+import AdminFeeSources from './AdminFeeSources.vue'
 import './feePayStrings'
 import { monitor } from './monitor'
 
@@ -28,6 +29,7 @@ extend({
   'ad.fee.hint': ['商城单和店铺链接单完成后按费率记平台服务费，商家先欠着，线下转账后在系统里提交、平台确认到账。欠到上限的商户只能查看，付清才恢复。这一页看每个商户欠多少、谁停用了，确认付款，设收款账户、费率和欠费上限，临时放行，查每一笔。',
     'Completed mall and store-link orders owe the platform a fee at the rate set here; the merchant owes it until it transfers the money and the platform confirms it arrived. A merchant that owes its limit can only look until it pays off. This page shows what each merchant owes and who is stopped, the payments to confirm, the accounts to pay into, the rates and the limits, letting a merchant through, and every line.'],
   'ad.fee.t.merchants': ['商户欠费', 'Merchants'], 'ad.fee.t.rates': ['费率和上限', 'Rates and limits'], 'ad.fee.t.lines': ['流水', 'Lines'],
+  'ad.fee.t.sources': ['来源占比', 'Order sources'], 'ad.fee.export': ['导出 Excel', 'Export Excel'],
   'ad.fee.sum.month': ['本月平台服务费', 'Fees this month'], 'ad.fee.sum.owed': ['欠费合计', 'Owed in all'], 'ad.fee.sum.prepaid': ['预存合计', 'Paid ahead in all'],
   'ad.fee.sum.merchants': ['{n} 个商户', '{n} merchants'],
   'ad.fee.search': ['按商户名找', 'Find a merchant by name'], 'ad.fee.go': ['查找', 'Find'],
@@ -74,7 +76,7 @@ interface FeeRate {
 }
 
 const route = useRoute(), router = useRouter()
-const TABS = ['merchants', 'payments', 'accounts', 'rates', 'lines'] as const
+const TABS = ['merchants', 'payments', 'accounts', 'rates', 'lines', 'sources'] as const
 type Tab = typeof TABS[number]
 const tab = computed<Tab>(() => TABS.find(k => k === route.query.tab) ?? 'merchants')
 const setTab = (k: Tab, more: Record<string, string> = {}) => router.replace({ query: k === 'merchants' ? {} : { tab: k, ...more } })
@@ -93,6 +95,9 @@ async function loadMerchants() {
   const r = await get<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }>('/admin/fees/merchants' + (q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''))
   rows.value = r.rows; totals.value = r.totals; stopped.value = r.stopped; near.value = r.near
 }
+// the lists as files: what the page lists now, as it is filtered (§13.4)
+const xlsx = () => `format=xlsx&lang=${locale.value}`
+const merchantsFile = computed(() => `/api/v1/admin/fees/merchants?${xlsx()}` + (q.value.trim() ? `&q=${encodeURIComponent(q.value.trim())}` : ''))
 const book = ref<FeeSummary | null>(null)
 function openLines(r: AdminFeeRow) { setTab('lines', { merchant: String(r.merchant_id), currency: r.currency }) }
 // the platform's own change to the merchant whose book is open, and its months
@@ -155,6 +160,7 @@ const lineQuery = (before = 0) => {
   const s = p.toString()
   return '/admin/fees/lines' + (s ? '?' + s : '')
 }
+const linesFile = computed(() => { const u = lineQuery(); return `/api/v1${u}${u.includes('?') ? '&' : '?'}${xlsx()}` })
 async function loadLines() {
   const l = await get<FeeLineList>(lineQuery())
   lines.value = l.lines; more.value = l.more
@@ -211,6 +217,8 @@ watch(tab, load)
         <button class="btn small">{{ t('ad.fee.go') }}</button>
         <span v-if="stopped" class="tag bad" data-testid="afee-stopped">{{ t('ad.fee.k.stopped', { n: stopped }) }}</span>
         <span v-if="near" class="tag warn" data-testid="afee-near">{{ t('ad.fee.k.near', { n: near }) }}</span>
+        <span class="grow"></span>
+        <a class="btn small" :href="merchantsFile" download data-testid="afee-merchants-file">{{ t('ad.fee.export') }}</a>
       </form>
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="afee-merchants">
@@ -240,6 +248,7 @@ watch(tab, load)
 
     <AdminFeePayments v-if="tab === 'payments'" />
     <AdminFeeAccounts v-if="tab === 'accounts'" />
+    <AdminFeeSources v-if="tab === 'sources'" />
 
     <template v-if="tab === 'rates'">
       <AdminFeeLimits />
@@ -295,6 +304,7 @@ watch(tab, load)
         <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.from') }}<input v-model="lf.from" type="date" :disabled="!(Number(lf.merchant) > 0)" /></label>
         <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.to') }}<input v-model="lf.to" type="date" :disabled="!(Number(lf.merchant) > 0)" /></label>
         <button class="btn small primary" data-testid="afee-l-go">{{ t('ad.fee.go') }}</button>
+        <a class="btn small" :href="linesFile" download data-testid="afee-lines-file">{{ t('ad.fee.export') }}</a>
       </form>
       <div v-if="book" class="card" data-testid="afee-book">
         <b>{{ book.merchant_name }}</b> <span class="muted small">#{{ book.merchant_id }} · {{ t('ad.fee.c.stores', { n: book.stores }) }} · {{ book.timezone }}</span>
