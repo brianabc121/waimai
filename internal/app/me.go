@@ -363,15 +363,17 @@ func (a *App) MyOffers(ctx context.Context, customerID int64, slug string) ([]St
 
 // ---- the customer's reviews ----
 
+// MyReview is one of the customer's reviews: its Token is the order's link
+// (the order's page, and what deletes the review). One they deleted is not
+// among them (docs/STORE_REVIEW_DESIGN.md Q9).
 type MyReview struct {
 	Review
 	Store StoreRef `json:"store"`
-	Token string   `json:"token"`
 }
 
 func (a *App) MyReviews(ctx context.Context, customerID int64) ([]MyReview, error) {
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.order_id, r.display_name, r.rating, COALESCE(r.taste, 0), COALESCE(r.packaging, 0), r.delivery,
-		r.comment, r.created_at, o.token_nonce, `+brandRefCols+`
+		r.speed, r.service, r.comment, r.created_at, o.token_nonce, `+brandRefCols+`
 		FROM reviews r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id JOIN brands br ON br.id = r.brand_id
 		WHERE o.customer_id=$1 ORDER BY r.id DESC LIMIT 100`, customerID)
 	if err != nil {
@@ -384,8 +386,8 @@ func (a *App) MyReviews(ctx context.Context, customerID int64) ([]MyReview, erro
 		r := MyReview{Review: Review{Items: []ReviewItem{}}}
 		var orderID int64
 		var nonce []byte
-		if err := rows.Scan(&r.ID, &orderID, &r.DisplayName, &r.Rating, &r.Taste, &r.Packaging, &r.Delivery, &r.Comment,
-			&r.CreatedAt, &nonce, &r.Store.Slug, &r.Store.Name, &r.Store.NameEn, &r.Store.LogoURL); err != nil {
+		if err := rows.Scan(&r.ID, &orderID, &r.DisplayName, &r.Rating, &r.Taste, &r.Packaging, &r.Delivery, &r.Speed, &r.Service,
+			&r.Comment, &r.CreatedAt, &nonce, &r.Store.Slug, &r.Store.Name, &r.Store.NameEn, &r.Store.LogoURL); err != nil {
 			rows.Close()
 			return nil, err
 		}

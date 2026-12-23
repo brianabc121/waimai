@@ -33,6 +33,9 @@ export interface MyStore extends StoreRef { phone: string; address: string; curr
 export interface StoreOffers { store: StoreRef; currency: string; promotions: Promotion[] }
 export interface MyReview {
   id: number; rating: number; taste: number; packaging: number; delivery: number | null; comment: string
+  // a shipment's review: how fast and how it was served (packing is packaging)
+  speed?: number | null; service?: number | null
+  // token is the order's link: it opens the order, and deletes the review (docs/STORE_REVIEW_DESIGN.md §4.4)
   created_at: string; display_name: string; items: { name: string; name_en: string }[]; store: StoreRef; token: string
 }
 export interface Message { id: number; kind: 'order' | 'service' | 'wallet' | 'community'; title: string; title_en: string; body: string; body_en: string; link: string; created_at: string; read: boolean
@@ -232,7 +235,7 @@ extend({
   'mo.delivery_only': ['仅外卖', 'Delivery only'], 'mo.pickup_only': ['仅自取', 'Pickup only'],
   // favourites
   'mi.fav': ['常去的店，一键直达', 'Your stores, one tap away'], 'mi.fav_sub': ['在店铺页点星星就能收藏', 'Tap the star on a store page to keep it'],
-  'mi.reviews': ['你给订单的评价', 'What you said about your orders'], 'mi.reviews_sub': ['订单完成后可以在订单页评价', 'Review an order once it is finished'],
+  'mi.reviews': ['你给订单的评价', 'What you said about your orders'], 'mi.reviews_sub': ['一单只能评一次，提交后不能修改；删除后不能恢复，也不能再评', 'One review per order, not changed once sent; a deleted one cannot be brought back or written again'],
   'mi.msg': ['店铺聊天和订单通知', 'Chats with stores, and notices'], 'mi.msg_sub': ['有新消息会在“我的”里提醒你', 'New ones are flagged on the "Me" page'],
   'mi.addr': ['下单时选一个地址就能送到', 'Choose one when you order'], 'mi.addr_sub': ['最多保存 {n} 个地址', 'Up to {n} addresses'],
   'mi.about_sub': ['餐饮外卖点餐平台', 'A food ordering platform'],
@@ -254,7 +257,8 @@ extend({
   'ms.stores': ['订单问题联系门店', 'About an order: call the store'], 'ms.stores_hint': ['餐品、配送、退款都由门店处理', 'Food, delivery and refunds are handled by the store'],
   'ms.to_feedback': ['给平台留言', 'Leave the platform a note'],
   // reviews
-  'mr.title': ['我的评价', 'My reviews'], 'mr.none': ['还没有评价。订单完成后可以在订单页评价。', 'No reviews yet. You can review an order once it is finished.'],
+  'mr.title': ['我的评价', 'My reviews'], 'mr.none': ['还没有评价。订单完成后 30 天内可以在订单页评价。', 'No reviews yet. You can review an order within 30 days of its completion.'],
+  'mr.gone_note': ['删除的评价不再显示；那一单的订单详情里写着“评价已删除”', 'A deleted review is no longer shown; its order says “Review deleted”'],
   'mr.order': ['查看订单', 'See the order'],
   // messages
   'mm.title': ['我的消息', 'Messages'], 'mm.none': ['还没有消息', 'No messages yet'], 'mm.read_all': ['全部已读', 'Mark all read'],

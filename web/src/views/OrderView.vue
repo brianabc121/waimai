@@ -18,7 +18,7 @@ import { prettyPhone } from '../dial'
 import { loadCustomer } from '../customer'
 import { locale, money, pick, reasonText, setLocale, t, whenText, mn, sn } from '../i18n'
 import { useLive } from '../live'
-import { closedStatus, finished as isFinished, orderAgain, stamp } from '../orders'
+import { closedStatus, finished as isFinished, orderAgain, shortStamp, stamp } from '../orders'
 import type { Order, OrderReview } from '../types'
 import { tagOrders, type TagOrder } from '../plaza'
 import './storeStrings'
@@ -47,6 +47,9 @@ import '../seqWords'
 import { clock, failNow, waitEnd, waitedMinutes } from '../deliveryFail'
 import { useNow } from '../now'
 import { serverNow } from '../serverClock'
+import { newDraft, reviewParts, starWord } from '../review'
+import ReviewStars from './review/ReviewStars.vue'
+import './review/reviewStrings'
 
 // The "contact store" entry shows only where chat is set up.
 
@@ -54,6 +57,9 @@ import { serverNow } from '../serverClock'
 const TrackRider = defineAsyncComponent(() => import('./TrackRider.vue'))
 // Only those who change their order download the sheet.
 const CustomerEditSheet = defineAsyncComponent(() => import('./CustomerEditSheet.vue'))
+// Only those who review, or delete their review, download these.
+const ReviewSheet = defineAsyncComponent(() => import('./review/ReviewSheet.vue'))
+const ReviewRemoveSheet = defineAsyncComponent(() => import('./review/ReviewRemoveSheet.vue'))
 
 const props = defineProps<{ token: string }>()
 const router = useRouter()
@@ -160,17 +166,23 @@ async function back() {
   else router.replace('/')
 }
 
-// ---- the review of a finished order ----
+// ---- the review of a finished order (docs/STORE_REVIEW_DESIGN.md §4.1, §4.2) ----
+// One review an order, never changed once sent. Its writer may delete it:
+// it does not come back, and the order is not reviewed again.
 const review = ref<OrderReview | null>(null)
-const rv = reactive({ open: false, rating: 0, taste: 0, packaging: 0, delivery: 0, speed: 0, service: 0, comment: '', busy: false, error: '' })
-// a service order: stars for the store and, if they like, for each person who served (§10.3 of BOOKING_DESIGN)
-const staffStars = reactive<Record<number, number>>({})
+// what is being written; it outlives the sheet, so closing it loses nothing
+const draft = reactive(newDraft())
+const rvOpen = ref(false)
+const rmOpen = ref(false)
 const reviewCard = ref<HTMLElement>()
+// a word at the foot of the screen after sending or deleting
+const tip = ref('')
+function say(text: string) { tip.value = text; setTimeout(() => { if (tip.value === text) tip.value = '' }, 2600) }
 watch(finished, async on => {
   if (!on) return
   review.value = await get<OrderReview>(`/customer/orders/${props.token}/review`).catch(() => null)
-  // "review" on a card of the list opens the form straight away
-  if (route.query.review && review.value?.can_review) { rv.open = true; await nextTick(); reviewCard.value?.scrollIntoView({ block: 'center' }) }
+  // "review" on a card of the list opens the sheet straight away
+  if (route.query.review && review.value?.can_review) { rvOpen.value = true; await nextTick(); reviewCard.value?.scrollIntoView({ block: 'center' }) }
 }, { immediate: true })
 // "晒一晒" (docs/FEED_PLAZA_DESIGN.md §15): a finished order of a store
 // whose city's plaza is open goes into a post with its store and products
@@ -181,23 +193,26 @@ watch(finished, async on => {
   share.value = (await tagOrders().catch(() => [])).find(o => o.order_no === no && o.open) ?? null
 }, { immediate: true })
 const shareIt = () => { if (share.value) void router.push({ path: '/plaza/write', query: { order: share.value.order_no, city: String(share.value.plaza_id) } }) }
-// a shipment is reviewed for speed, packing and service (docs/PARCEL_DESIGN.md §4.8)
-type Score = 'rating' | 'taste' | 'packaging' | 'delivery' | 'speed' | 'service'
-const scores = computed((): Score[] => review.value?.parcel ? ['rating', 'speed', 'packaging', 'service'] : review.value?.service ? ['rating']
-  : ['rating', 'taste', 'packaging', ...(order.value?.service_type === 'delivery' ? ['delivery' as const] : [])])
-const scoreLabel = computed((): Record<Score, string> => ({ rating: 'rv.overall', taste: 'sf.taste', packaging: review.value?.parcel ? 'jy.rv.packing' : 'sf.packaging',
-  delivery: 'sf.delivery_score', speed: 'jy.rv.speed', service: 'jy.rv.service' }))
-function quickRate(n: number) { rv.rating = n; rv.open = true }
-async function submitReview() {
-  if (scores.value.some(k => !rv[k])) { rv.error = t('rv.pick_all'); return }
-  rv.busy = true; rv.error = ''
-  try {
-    review.value = await post<OrderReview>(`/customer/orders/${props.token}/review`,
-      { rating: rv.rating, taste: rv.taste, packaging: rv.packaging, delivery: rv.delivery, speed: rv.speed, service: rv.service, comment: rv.comment,
-        staff: Object.entries(staffStars).filter(([, n]) => n > 0).map(([id, n]) => ({ staff_id: Number(id), stars: n })) })
-  } catch (e) { rv.error = (e as Error).message }
-  rv.busy = false
+// a star on the order's page opens the sheet with that star chosen
+function quickRate(n: number) { draft.rating = n; rvOpen.value = true }
+function reviewSent(st: OrderReview) {
+  review.value = st; rvOpen.value = false
+  if (st.review) say(t('rv.sent'))
 }
+function reviewRemoved(st: OrderReview) {
+  review.value = st; rmOpen.value = false
+  say(t('rv.removed'))
+}
+const reviewParts_ = computed(() => review.value?.review ? reviewParts(review.value.review) : [])
+// what was bought and when it was finished, for the head of the sheet
+const reviewAbout = computed(() => {
+  const o = order.value
+  if (!o) return ''
+  const names = [...new Set(o.items.filter(i => i.prep_status !== 'cancelled').map(i => mn(i)))]
+  const what = names.slice(0, 2).join(' · ') + (names.length > 2 ? ' …' : '')
+  const when = o.completed_at ? t('rv.done_on', { d: shortStamp(o.completed_at, o.timezone) }) : ''
+  return [what, when].filter(Boolean).join(' · ')
+})
 
 // ---- cancel, refund request, order again ----
 async function cancel() {
@@ -448,30 +463,29 @@ async function copyNo() {
             <p v-if="order.aftersale.status === 'open'" class="muted small">{{ t('as.wait') }}</p>
           </section>
 
-          <section v-if="review?.can_review" ref="reviewCard" class="od-card od-rate" data-testid="review-card">
+          <!-- the one review of this order: asked for, written (never changed), or deleted (never written again) -->
+          <section v-if="review?.can_review" ref="reviewCard" class="od-card od-rate od-ask rvx" data-testid="review-card">
             <div class="od-line" data-testid="rate-quick">
               <span class="ask">{{ t('od.satisfied') }}</span>
-              <span class="starpick"><button v-for="n in 5" :key="n" type="button" :class="{ on: n <= rv.rating }" :aria-label="`${n}`" @click="quickRate(n)">★</button></span>
+              <ReviewStars pick :value="draft.rating" :size="26" :gap="6" :label="t('od.satisfied')" @pick="quickRate" />
             </div>
-            <form v-if="rv.open" class="od-form" data-testid="review-form" @submit.prevent="submitReview">
-              <div v-if="rv.error" class="banner bad">{{ rv.error }}</div>
-              <div v-for="k in scores" :key="k" class="od-line" :data-score="k">
-                <span>{{ t(scoreLabel[k]) }}</span>
-                <span class="starpick"><button v-for="n in 5" :key="n" type="button" :class="{ on: n <= rv[k] }" :aria-label="`${n}`" @click="rv[k] = n">★</button></span>
-              </div>
-              <div v-for="p in review?.staff ?? []" :key="p.id" class="od-line" data-testid="review-staff" :data-name="p.name">
-                <span>{{ p.name }} <small class="muted">{{ t('bk.rv.optional') }}</small></span>
-                <span class="starpick"><button v-for="n in 5" :key="n" type="button" :class="{ on: n <= (staffStars[p.id] ?? 0) }" :aria-label="`${n}`" @click="staffStars[p.id] = n">★</button></span>
-              </div>
-              <textarea v-model="rv.comment" rows="3" maxlength="500" :placeholder="t('rv.comment_ph')"></textarea>
-              <button class="btn primary block" :disabled="rv.busy">{{ t('rv.submit') }}</button>
-            </form>
+            <p class="muted small" data-testid="review-hint">{{ t('rv.tap') }}<template v-if="review.days_left"> · {{ t('rv.days_left', { n: review.days_left }) }}</template></p>
           </section>
-          <section v-else-if="review?.review" class="od-card od-rate" data-testid="review-done">
-            <div class="od-line"><h2>{{ t('rv.done') }}</h2><span class="starpick static"><i v-for="n in 5" :key="n" :class="{ on: n <= review.review.rating }">★</i></span></div>
-            <div v-for="p in (review.review.staff ?? []).filter(x => x.stars)" :key="p.id" class="od-line small"><span>{{ p.name }}</span><span class="starpick static"><i v-for="n in 5" :key="n" :class="{ on: n <= p.stars }">★</i></span></div>
-            <p v-if="review.review.comment" style="white-space:pre-wrap">{{ review.review.comment }}</p>
-            <p class="muted small">{{ t('rv.shown_as', { name: review.review.display_name }) }}</p>
+          <section v-else-if="review?.review" class="od-card od-rate rvx" data-testid="review-done">
+            <div class="od-line"><h2>{{ t('rv.mine') }}</h2><span class="muted small">{{ shortStamp(review.review.created_at, order.timezone) }}</span></div>
+            <div class="od-rvstars"><ReviewStars :value="review.review.rating" :size="18" :gap="4" /><b v-if="starWord(review.review.rating)">{{ t(starWord(review.review.rating)) }}</b></div>
+            <div v-if="reviewParts_.length" class="rv-parts" data-testid="review-parts"><span v-for="p in reviewParts_" :key="p.key">{{ t(p.key) }} <b>{{ p.n }}</b></span></div>
+            <div v-for="p in (review.review.staff ?? []).filter(x => x.stars)" :key="p.id" class="od-line small"><span>{{ p.name }}</span><ReviewStars :value="p.stars" :size="14" /></div>
+            <p v-if="review.review.comment" class="od-rvtext">{{ review.review.comment }}</p>
+            <div class="od-line od-rvfoot">
+              <span class="muted small">{{ t('rv.shown_as', { name: review.review.display_name }) }} · {{ t('rv.fixed') }}</span>
+              <button type="button" class="rv-del" data-testid="review-remove" @click="rmOpen = true">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></svg>{{ t('rv.remove') }}</button>
+            </div>
+          </section>
+          <section v-else-if="review?.removed_at" class="od-card od-rvgone" data-testid="review-removed">
+            <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></svg>{{ t('rv.removed') }}</h2>
+            <p class="small">{{ t('rv.removed_note', { d: shortStamp(review.removed_at, order.timezone) }) }}</p>
           </section>
           <section v-if="share" class="od-card od-share" data-testid="order-share">
             <span class="grow">{{ t('pz.share_order') }}</span>
@@ -551,6 +565,11 @@ async function copyNo() {
    </CustomerFrame>
 
     <CustomerEditSheet v-if="editing && order" :order="order" :token="token" @close="editing = false" @saved="selfSaved" />
+    <ReviewSheet v-if="rvOpen && order && review?.can_review" :token="token" :state="review" :delivery="order.service_type === 'delivery'"
+      :store="{ name: store ? sn(store) : '', logo: store?.logo_url }" :about="reviewAbout" :draft="draft" @close="rvOpen = false" @done="reviewSent" />
+    <ReviewRemoveSheet v-if="rmOpen && review?.review" :token="token" :store="store ? { name: sn(store), logo: store.logo_url } : undefined"
+      :rating="review.review.rating" :comment="review.review.comment" @close="rmOpen = false" @removed="reviewRemoved" />
+    <div v-if="tip" class="rv-toast" role="status" data-testid="review-toast">{{ tip }}</div>
     <div v-if="as.open" class="sheet-mask" data-testid="aftersale-sheet" @click.self="as.open = false">
       <form class="sheet" @submit.prevent="sendAftersale">
         <div class="sheet-head row between"><h2>{{ t('as.title') }}</h2><button type="button" class="btn link" @click="as.open = false">{{ t('close') }}</button></div>
@@ -664,11 +683,16 @@ async function copyNo() {
 .od-share { display: flex; align-items: center; gap: 10px; }
 .od-share .grow { flex: 1; min-width: 0; font-size: 14px; }
 .od-share .pill { flex: none; border: 1px solid var(--red); background: #fff; color: var(--red); font-weight: 600; border-radius: 999px; padding: 5px 16px; font-size: 13px; cursor: pointer; min-height: 30px; }
-.starpick button, .starpick i { border: 0; background: none; padding: 0 2px; font-size: 24px; line-height: 1; color: #e3d6c4; cursor: pointer; font-style: normal; }
-.starpick.static i { font-size: 16px; cursor: default; padding: 0 1px; }
-.starpick .on { color: var(--gold); text-shadow: 0 0 1px #c9962e; }
-.od-form { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
-.od-form textarea { background: #fff; }
+/* the review: asked for (a gold line around it), written, deleted (a dashed, quiet card) */
+.od-ask { border: 1.5px solid var(--gold); gap: 6px; }
+.od-rate .od-line { gap: 10px; }
+.od-rvstars { display: flex; align-items: center; gap: 10px; }
+.od-rvstars b { color: var(--red); font-size: 14px; font-weight: 600; }
+.od-rvtext { white-space: pre-wrap; overflow-wrap: anywhere; }
+.od-rvfoot { border-top: 1px solid var(--line); padding-top: 10px; align-items: center; }
+.od-rvfoot > span { min-width: 0; }
+.od-rvgone { border: 1.3px dashed #cdbda6; background: #f4ebdd; box-shadow: none; color: var(--muted); gap: 6px; }
+.od-rvgone h2 { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--muted); }
 
 /* the store, its dishes, then the sums */
 .od-receipt { gap: 0; padding: 0 14px; }

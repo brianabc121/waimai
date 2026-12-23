@@ -32,4 +32,11 @@ extend({
   'ad.rt.tag_default': ['默认分', 'Default'], 'ad.rt.tag_scored': ['按评价', 'By reviews'],
   'ad.rt.n_avg': ['{n} 条 · {avg}', '{n} · {avg}'],
   'ad.rt.empty': ['没有这样的店', 'No such stores'],
+  // what customers deleted (docs/STORE_REVIEW_DESIGN.md §4.6, PJ11)
+  'ad.rt.show.removed': ['删除多的', 'Many deleted'],
+  'ad.rt.col.removed': ['顾客删除（最近 {m} 个月）', 'Deleted by customers (last {m} months)'],
+  'ad.rt.removed_n': ['{n} 条，', '{n}, '], 'ad.rt.removed_bad': ['其中差评 {n} 条', 'bad ones: {n}'],
+  'ad.rt.many': ['偏多', 'Many'],
+  'ad.rt.removed_note': ['“偏多”：最近 {m} 个月被顾客删掉的差评（1、2 星）满 5 条，并且占这家店同期差评（删掉的 + 还在的）一半以上。只是提醒平台去看，不自动处罚。平台看不到被删评价的文字（已经不保留）。',
+    '“Many”: in the last {m} months customers deleted 5 or more of the store’s bad reviews (1 or 2 stars), and those are half or more of its bad reviews of the period (deleted and remaining). It only asks the platform to look; nothing is done by itself. The platform cannot read the words of a deleted review (they are not kept).'],
 })

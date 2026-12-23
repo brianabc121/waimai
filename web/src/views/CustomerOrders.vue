@@ -10,6 +10,8 @@ import { keepGet, keepSet } from '../keep'
 import { loadCustomer, loginRoute } from '../customer'
 import { locale, money, pick, setLocale, t, mn, sn } from '../i18n'
 import { cardStatus, closedStatus, finished, orderAgain, shortStamp } from '../orders'
+import ReviewStars from './review/ReviewStars.vue'
+import './review/reviewStrings'
 import type { OrderCard } from '../types'
 import CustomerFrame from './me/CustomerFrame.vue'
 import CustomerTabs from './me/CustomerTabs.vue'
@@ -133,7 +135,8 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg>
           </a>
           <span v-if="o.service" class="ol-status" :class="ahead(o) ? 'live' : closedSvc(o.service.status) ? 'bad' : ''" data-testid="card-status">{{ t('bk.st.' + o.service.status) }}</span>
-          <span v-else class="ol-status" :class="tone(o)" data-testid="card-status" :title="cardStatus(o)">{{ cardStatus(o) }}</span>
+          <span v-else class="ol-status" :class="tone(o)" data-testid="card-status" :title="cardStatus(o)">{{ cardStatus(o) }}<ReviewStars
+            v-if="o.reviewed && o.review_rating && !o.aftersale" class="ol-stars" :value="o.review_rating" :size="10" :gap="1" /></span>
         </div>
         <div v-if="o.service" class="ol-when" data-testid="card-when"><b>{{ svcWhen(o) }}</b><template v-if="o.service.staff.length"> · {{ o.service.staff.join(' / ') }}</template>
           <template v-if="o.service.guests > 1"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</template></div>
@@ -166,7 +169,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
               <button v-if="!o.service && !o.parcel && !o.aftersale && !closedStatus(o.display_status) && !['pending_acceptance', 'delivery_failed'].includes(o.display_status)" @click="open(o, { aftersale: '1' })">{{ t('as.apply') }}</button>
             </div>
           </div>
-          <span class="grow"></span>
+          <span class="grow ol-left" data-testid="card-review-left"><template v-if="o.can_review && o.review_days_left">{{ t('rv.days_left', { n: o.review_days_left }) }}</template></span>
           <button v-if="o.aftersale" class="pill" @click="open(o)">{{ t('as.' + o.aftersale) }}</button>
           <button v-if="o.can_review" class="pill" data-testid="card-review" @click="open(o, { review: '1' })">{{ t('ol.review') }}</button>
           <button v-if="o.service && ahead(o)" class="pill" data-testid="card-change" @click="open(o)">{{ t('bk.c.change') }}</button>
@@ -213,6 +216,8 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
 .ol-name .ph { background: #c2401c; color: #fff3da; display: grid; place-items: center; }
 .ol-status { flex: 0 1 auto; max-width: 55%; word-break: keep-all; text-align: center; line-height: 1.35; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #e7e2d9; color: #6d6259; }
 .ol-status.live { background: var(--gold-soft); color: var(--red); font-weight: 600; }
+.ol-stars { margin-inline-start: 5px; vertical-align: -1px; }
+.ol-left { font-size: 12px; color: #b4561c; text-align: end; min-width: 0; }
 .ol-body { display: flex; align-items: stretch; gap: 10px; }
 .ol-kinds { max-width: 760px; margin: 8px auto 0; display: flex; gap: 6px; padding: 0 12px; }
 .ol-kinds button { flex: 1; border: 1px solid #e3d3bb; background: #fff; border-radius: 999px; padding: 7px 0; font: inherit; cursor: pointer; color: var(--muted); }

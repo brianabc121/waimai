@@ -134,7 +134,8 @@ func (a *App) AdminSaveRatingRules(ctx context.Context, actor AdminActor, in Rat
 // ---- the stores' scores, on the same page ----
 
 // RatingStoreFilter: Q is a store, brand or merchant name or a store's
-// address; Show is "" (every store), scored (by its reviews) or default.
+// address; Show is "" (every store), scored (by its reviews), default, or
+// removed (those whose customers deleted many bad reviews, RemovedFlag).
 type RatingStoreFilter struct {
 	Q    string
 	Show string
@@ -162,12 +163,24 @@ type RatingStoreRow struct {
 	// Score is what customers see; Default: it is the default score.
 	Score   float64 `json:"score"`
 	Default bool    `json:"default"`
+	// Removed is how many of its reviews their writers deleted in the last
+	// months (docs/STORE_REVIEW_DESIGN.md PJ11), RemovedBad those of 1 or 2
+	// stars among them. RemovedFlag: removedBadMin of those or more, and at
+	// least half of the store's bad reviews of the same months (deleted and
+	// still there). It is only shown to the platform; nothing follows from it.
+	Removed     int  `json:"removed"`
+	RemovedBad  int  `json:"removed_bad"`
+	RemovedFlag bool `json:"removed_flag"`
 }
+
+// removedBadMin is how many deleted bad reviews a store needs in the months
+// of a score before RemovedFlag can be set (PJ11).
+const removedBadMin = 5
 
 type RatingStoreList struct {
 	Items []RatingStoreRow `json:"items"`
 	Total int              `json:"total"`
-	// Counts: all, scored, default
+	// Counts: all, scored, default, removed
 	Counts map[string]int `json:"counts"`
 	Rules  *RatingRules   `json:"rules"`
 	Since  time.Time      `json:"since"`
@@ -180,19 +193,26 @@ const ratingStoresSQL = `WITH s AS (
 		(SELECT count(*) FROM reviews r WHERE r.brand_id = br.id) AS n_all,
 		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = br.id), 0)::float8 AS avg_all,
 		(SELECT count(*) FROM reviews r WHERE r.brand_id = br.id AND r.created_at >= $2) AS n_recent,
-		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = br.id AND r.created_at >= $2), 0)::float8 AS avg_recent
+		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = br.id AND r.created_at >= $2), 0)::float8 AS avg_recent,
+		(SELECT count(*) FROM reviews r WHERE r.brand_id = br.id AND r.created_at >= $2 AND r.rating <= 2) AS n_bad_recent,
+		(SELECT count(*) FROM review_removals x WHERE x.brand_id = br.id AND x.removed_at >= $2) AS n_removed,
+		(SELECT count(*) FROM review_removals x WHERE x.brand_id = br.id AND x.removed_at >= $2 AND x.rating <= 2) AS n_removed_bad
 	FROM brands br JOIN branches b ON b.id = br.branch_id JOIN merchants m ON m.id = b.merchant_id
 	WHERE br.status = 'active' AND b.deleted_at IS NULL AND m.deleted_at IS NULL
 		AND ($1 = '' OR b.name ILIKE $1 OR br.name ILIKE $1 OR m.name ILIKE $1 OR b.slug ILIKE $1 OR b.address ILIKE $1))
 `
 
-// AdminRatingStores lists the stores with their scores under the rules,
-// those with the most recent reviews first.
+// ratingRemovedFlag is RatingStoreRow.RemovedFlag over ratingStoresSQL.
+var ratingRemovedFlag = fmt.Sprintf(`(n_removed_bad >= %d AND n_removed_bad * 2 >= n_removed_bad + n_bad_recent)`, removedBadMin)
+
+// AdminRatingStores lists the stores with their scores under the rules:
+// those whose customers deleted many bad reviews first (RemovedFlag), then
+// those with the most recent reviews.
 func (a *App) AdminRatingStores(ctx context.Context, f RatingStoreFilter) (*RatingStoreList, error) {
 	switch f.Show {
-	case "", "scored", "default":
+	case "", "scored", "default", "removed":
 	default:
-		return nil, ErrValidation("show must be scored or default")
+		return nil, ErrValidation("show must be scored, default or removed")
 	}
 	rules, err := readRatingRules(ctx, a.DB)
 	if err != nil {
@@ -201,26 +221,27 @@ func (a *App) AdminRatingStores(ctx context.Context, f RatingStoreFilter) (*Rati
 	since := rules.since(time.Now())
 	out := &RatingStoreList{Items: []RatingStoreRow{}, Rules: rules, Since: since}
 	pat := like(f.Q)
-	var all, scored int
+	var all, scored, removed int
 	// scored: as RatingRules.score has it ($3 is at least 1)
-	if err := a.DB.QueryRow(ctx, ratingStoresSQL+`SELECT count(*), count(*) FILTER (WHERE n_recent >= $3) FROM s`,
-		pat, since, rules.MinReviews).Scan(&all, &scored); err != nil {
+	if err := a.DB.QueryRow(ctx, ratingStoresSQL+`SELECT count(*), count(*) FILTER (WHERE n_recent >= $3),
+			count(*) FILTER (WHERE `+ratingRemovedFlag+`) FROM s`,
+		pat, since, rules.MinReviews).Scan(&all, &scored, &removed); err != nil {
 		return nil, err
 	}
-	out.Counts = map[string]int{"all": all, "scored": scored, "default": all - scored}
-	out.Total = out.Counts[map[string]string{"": "all", "scored": "scored", "default": "default"}[f.Show]]
+	out.Counts = map[string]int{"all": all, "scored": scored, "default": all - scored, "removed": removed}
+	out.Total = out.Counts[map[string]string{"": "all", "scored": "scored", "default": "default", "removed": "removed"}[f.Show]]
 	limit, offset := f.limitOffset()
 	rows, err := a.DB.Query(ctx, ratingStoresSQL+`SELECT brand_id, branch_id, store, brand, slug, merchant_id, merchant, city,
-			n_all, avg_all, n_recent, avg_recent
-		FROM s WHERE $4 = '' OR ($4 = 'scored') = (n_recent >= $3)
-		ORDER BY n_recent DESC, n_all DESC, brand_id DESC LIMIT $5 OFFSET $6`, pat, since, rules.MinReviews, f.Show, limit, offset)
+			n_all, avg_all, n_recent, avg_recent, n_removed, n_removed_bad, `+ratingRemovedFlag+`
+		FROM s WHERE CASE $4 WHEN '' THEN true WHEN 'removed' THEN `+ratingRemovedFlag+` ELSE ($4 = 'scored') = (n_recent >= $3) END
+		ORDER BY `+ratingRemovedFlag+` DESC, n_recent DESC, n_all DESC, brand_id DESC LIMIT $5 OFFSET $6`, pat, since, rules.MinReviews, f.Show, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	out.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (RatingStoreRow, error) {
 		var x RatingStoreRow
 		err := r.Scan(&x.BrandID, &x.BranchID, &x.Store, &x.Brand, &x.Slug, &x.MerchantID, &x.Merchant, &x.City,
-			&x.Reviews, &x.Average, &x.Recent, &x.RecentAvg)
+			&x.Reviews, &x.Average, &x.Recent, &x.RecentAvg, &x.Removed, &x.RemovedBad, &x.RemovedFlag)
 		x.Score, x.Default = rules.score(x.RecentAvg, x.Recent)
 		return x, err
 	})

@@ -163,6 +163,7 @@ e2e:
 	$(E2E_NODE) e2e/news2.cjs
 	$(E2E_NODE) e2e/news3.cjs
 	$(E2E_NODE) e2e/orders.cjs
+	$(E2E_NODE) e2e/review-remove.cjs
 	$(E2E_NODE) e2e/media.cjs
 	$(E2E_NODE) e2e/mall.cjs
 	$(E2E_NODE) e2e/dishpage.cjs

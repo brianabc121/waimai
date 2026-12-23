@@ -28,7 +28,7 @@ extend({
   'sf.basket_empty': ['这个购物篮是空的', 'This basket is empty'],
   'sf.rating_title': ['商家评价', 'Rating'], 'sf.rating_recent': ['按最近 {m} 个月 {n} 条评价', 'From {n} reviews, last {m} mo.'], 'sf.taste': ['味道', 'Taste'], 'sf.packaging': ['包装', 'Packaging'], 'sf.delivery_score': ['配送', 'Delivery'],
   'sf.f_all': ['全部', 'All'], 'sf.f_latest': ['最新', 'Recent'], 'sf.f_good': ['好评', 'Good'], 'sf.f_bad': ['差评', 'Bad'],
-  'sf.no_reviews': ['还没有评价', 'No reviews yet'], 'sf.no_comment': ['顾客没有填写文字评价', 'No written comment'],
+  'sf.no_reviews': ['还没有评价', 'No reviews yet'], 'sf.no_comment': ['这位顾客只打了分，没有写文字', 'Stars only, no written comment'],
   'sf.more': ['加载更多', 'Load more'],
   'sf.hours': ['营业时间', 'Opening hours'], 'sf.daily': ['星期一至星期日 {from} ~ {to}', 'Every day {from} – {to}'], 'sf.next_day': ['次日', 'next day '],
   'sf.all_day': ['星期一至星期日 全天营业', 'Every day, all day'],
@@ -40,6 +40,6 @@ extend({
   'sf.report_detail': ['具体情况', 'What happened'], 'sf.report_contact': ['联系方式（选填）', 'Contact (optional)'],
   'sf.report_send': ['提交举报', 'Send report'], 'sf.report_done': ['已收到你的举报，平台会核实处理。', 'Thank you. The platform will look into it.'],
   'rv.title': ['评价这一单', 'Rate this order'], 'rv.overall': ['总体', 'Overall'], 'rv.comment_ph': ['味道怎么样？写点什么帮助其他顾客（选填）', 'How was it? (optional)'],
-  'rv.submit': ['提交评价', 'Submit review'], 'rv.done': ['已评价，谢谢', 'Thanks for your review'], 'rv.pick_all': ['请给每一项打分', 'Please rate every line'],
+  'rv.submit': ['提交评价', 'Submit review'], 'rv.pick_all': ['请给每一项打分', 'Please rate every line'],
   'rv.shown_as': ['显示为 {name}', 'Shown as {name}'],
 })
