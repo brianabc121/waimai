@@ -593,7 +593,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		}
 	}
 	// the customer's own posts waiting to be checked show to them in their city
-	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('checking', 'pending', 'folded') AND NOT $7)`
+	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('checking', 'pending', 'folded') AND p.plaza <> '' AND NOT $7)`
 	if far {
 		mine = ""
 	}

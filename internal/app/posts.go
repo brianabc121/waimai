@@ -1054,6 +1054,13 @@ func (a *App) visiblePost(ctx context.Context, v PostViewer, id int64) (*postRow
 	case p.Status != "published":
 		return nil, errPostNotFound
 	}
+	// a meetup's post: whoever sees the meetup (docs/MEETUP_DESIGN.md §14.2)
+	if ok, err := meetupPostSees(ctx, a.DB, p.ID, v.CustomerID, v.BranchID); err != nil || !ok {
+		if err == nil {
+			err = errPostNotFound
+		}
+		return nil, err
+	}
 	// a group's own post: its groups' members alone (PROFILE_MOMENTS_DESIGN §7.8, §11.2)
 	if p.Audience == "groups" {
 		ok, err := groupPostSees(ctx, a.DB, p.ID, v.CustomerID)
