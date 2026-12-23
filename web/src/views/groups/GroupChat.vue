@@ -9,7 +9,7 @@
 // same page: its picture is its members' faces, grey lines say who came,
 // members @ each other, its owner and admins take a message down, and "…"
 // opens its settings instead of the store's group info.
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
 import '../../chat' // its words: send, sending, a picture
@@ -33,6 +33,7 @@ import StickerBig from '../chat/StickerBig.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
 import OwnPollForm from './OwnPollForm.vue'
 import { endOwnPoll, ownPolls, voteOwnPoll, type OwnPoll, type OwnPollIn } from '../../ownPolls'
+import { gorderError, groupOrderCards, type GOrderCard, type GOrderIn } from '../../groupOrders'
 import StickerSuggest from '../chat/StickerSuggest.vue'
 import { answerOwnOffer, deleteOwnMsg, offerOwnGroup, openOutside, ownError, ownMembers, ownVoice, ownWhy, type OwnMember } from '../../ownGroups'
 import { canRecord, mmss, recordVoice, riderVoiceMaxSec, type Recording } from '../../riderChat'
@@ -274,6 +275,7 @@ watch(gid, (now, was) => {
   gateThen = null; showWait(Math.ceil(lines.waitOf(now) / 1000))
   void endRec(false) // a voice message being recorded was for the group before
   pollForm.value = false // and a poll being written
+  gorderForm.value = false // and a group order
   ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSeen = 0; storeRead.value = 0; seenCtl.reset()
   live.reconnect()
   void load().catch(e => { error.value = groupError(e) }) })
@@ -760,6 +762,54 @@ watch(() => openPolls.value.join(','), ids => {
   if (ids) pollTimer = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshPolls(openPolls.value.slice(-20)) }, 20000)
 }, { immediate: true })
 onBeforeUnmount(() => clearInterval(pollTimer))
+// ---- group orders of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): started
+// from "+", opened from their cards (the page of each is /group-orders/:id) ----
+const GroupOrderForm = defineAsyncComponent(() => import('./GroupOrderForm.vue'))
+const gorderForm = ref(false), gorderSending = ref(false), gorderErr = ref('')
+let gorderClient = ''
+function openGOrder() {
+  plus.value = false
+  if (!canSend.value) return
+  if (me.value?.gate?.length) { gateThen = openGOrder; void openGate(); return }
+  gorderErr.value = ''; gorderClient = clientId(); gorderForm.value = true
+}
+// What stops it is said in its form; sent again, it is the same message. Its
+// starter goes on to its page, to add what they want themselves.
+async function startGOrder(o: GOrderIn) {
+  if (gorderSending.value) return
+  gorderSending.value = true; gorderErr.value = ''
+  const g = gid.value
+  try {
+    const m = await sendToGroup(g, { kind: 'gorder', gorder: o, client_id: gorderClient })
+    gorderForm.value = false
+    if (alive && g === gid.value) { add([m]); touched(); toBottom() }
+  } catch (e) {
+    gorderErr.value = e instanceof ApiError && e.code === 'TOO_SOON' ? t('grp.wait', { n: Number(e.details?.wait_secs ?? 1) }) : gorderError(e)
+  } finally { gorderSending.value = false }
+}
+function putGOrders(cs: GOrderCard[]) {
+  for (const c of cs) for (const m of list.value) if (m.gorder?.id === c.id) m.gorder = c
+}
+async function refreshGOrders(ids: number[]) {
+  const g = gid.value
+  if (!ids.length || !own.value) return
+  const r = await groupOrderCards(g, ids).catch(() => null)
+  if (r && g === gid.value) putGOrders(r.group_orders)
+}
+function gorderAct(m: GroupMsg, what: 'open' | 'due') {
+  if (!m.gorder) return
+  if (what === 'due') void refreshGOrders([m.gorder.id])
+  else void router.push(`/group-orders/${m.gorder.id}`)
+}
+// Those not ordered yet (taking goods, waiting for their starter) are read
+// again every 20 seconds while the page is seen: people add, the starter orders.
+const liveGOrders = computed(() => list.value.flatMap(m => m.gorder && (m.gorder.state === 'open' || m.gorder.state === 'closed') ? [m.gorder.id] : []))
+let gorderTimer = 0
+watch(() => liveGOrders.value.join(','), ids => {
+  clearInterval(gorderTimer)
+  if (ids) gorderTimer = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshGOrders(liveGOrders.value.slice(-20)) }, 20000)
+}, { immediate: true })
+onBeforeUnmount(() => clearInterval(gorderTimer))
 // While a rush runs, what is left is read again every 5 seconds (only while the page is seen).
 const running = computed(() => list.value.flatMap(m => m.perk?.kind === 'rush' && m.perk.state === 'ok' ? [m.perk.id] : []))
 let rushTimer = 0
@@ -925,7 +975,7 @@ async function refuse(m: GroupMsg) {
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]" :links="own" @link="openOutside"
             :seen="!!m.mine && m.seq <= storeRead" :data-react-new="m.mine && reactsNew(m.reacts) ? m.seq : null"
             :perk-busy="(!!m.perk && perkBusy === m.perk.id) || (!!m.poll && pollBusy === m.poll.id)" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
-            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @poll="(w, a) => pollAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
+            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @poll="(w, a) => pollAct(m, w, a)" @gorder="w => gorderAct(m, w)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
             @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
             @touchend="press.end($event)" @touchcancel="press.end()">
             <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
@@ -977,6 +1027,7 @@ async function refuse(m: GroupMsg) {
           <button v-if="view.slug" type="button" class="gc-plus-it" data-testid="gc-cards" @click="plus = false; picking = true">🛍 {{ t('cm.tab_item') }}</button>
           <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-at" @click="openAt()">@ {{ t('ug.at_member') }}</button>
           <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-poll" @click="openPoll">📊 {{ t('grp.pk.poll') }}</button>
+          <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-gorder" @click="openGOrder">🛒 {{ t('ug.go.title') }}</button>
           <button v-else type="button" class="gc-plus-it" :class="{ on: atStore }" data-testid="gc-at-store" @click="plus = false; atStore = !atStore">@ {{ t('grp.at_store') }}</button>
         </div>
         <!-- recording a voice message: cancel, how long, send -->
@@ -1043,6 +1094,8 @@ async function refuse(m: GroupMsg) {
 
     <!-- a poll to start in a group customers made (§11.1) -->
     <OwnPollForm v-if="pollForm" :busy="pollSending" :error="pollError" @close="pollForm = false" @send="startPoll" />
+    <!-- a group order to start there (§11.2) -->
+    <GroupOrderForm v-if="gorderForm" :busy="gorderSending" :error="gorderErr" @close="gorderForm = false" @send="startGOrder" />
 
     <!-- whom to @ in a group customers made (§7.3) -->
     <div v-if="atPick" class="sheet-mask" @click.self="atPick = null">

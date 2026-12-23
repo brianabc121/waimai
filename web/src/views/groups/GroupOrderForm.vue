@@ -1,0 +1,113 @@
+<script setup lang="ts">
+// Starting a group order in a group customers made (docs/USER_GROUP_DESIGN.md
+// §11.2 step 1): the store (one the starter keeps or ordered from, or the
+// one whose card was just copied), delivery to one of the starter's own
+// addresses or pickup, how long it takes goods, and a line for the group.
+import { computed, onMounted, ref, watch } from 'vue'
+import { listAddresses, type Address } from '../../addresses'
+import { currentClip } from '../../cardClip'
+import type { CardView } from '../../cards'
+import { t } from '../../i18n'
+import { GORDER_MINUTES, GORDER_NOTE_MAX, gorderError, type GOrderIn } from '../../groupOrders'
+import { ownPollStores } from '../../ownPolls'
+
+defineProps<{ busy?: boolean; error?: string }>()
+const emit = defineEmits<{ send: [p: GOrderIn]; close: [] }>()
+
+interface Store { id: number; name: string; pic?: string; delivery: boolean; pickup: boolean }
+const store = ref<Store | null>(null)
+const service = ref<'delivery' | 'pickup'>('delivery')
+const addressId = ref<number | null>(null)
+const minutes = ref(30)
+const note = ref('')
+const wrong = ref('')
+watch([store, service, addressId, note], () => { wrong.value = '' })
+
+const asStore = (v: { id: number; name?: string; pic?: string; logo?: string; delivery?: boolean; pickup?: boolean }): Store =>
+  ({ id: v.id, name: v.name ?? '', pic: v.logo || v.pic, delivery: v.delivery !== false, pickup: v.pickup !== false })
+function take(s: Store) {
+  store.value = s; picking.value = false
+  if (service.value === 'delivery' && !s.delivery) service.value = 'pickup'
+  if (service.value === 'pickup' && !s.pickup) service.value = 'delivery'
+}
+
+// the stores to pick from; the store whose card was copied in the last half hour comes first
+const picking = ref(false)
+const stores = ref<Store[] | null>(null)
+const copied = ref<Store | null>(null)
+async function openStores() {
+  picking.value = true
+  if (stores.value) return
+  try { stores.value = (await ownPollStores()).stores.map((v: CardView) => asStore(v)) } catch (e) { stores.value = []; wrong.value = gorderError(e) }
+}
+const offered = computed(() => [...(copied.value ? [copied.value] : []), ...(stores.value ?? []).filter(s => s.id !== copied.value?.id)])
+
+// the starter's own addresses
+const addresses = ref<Address[] | null>(null)
+const line = (a: Address) => [a.place_name, a.unit].filter(Boolean).join(' · ') || a.place_address
+onMounted(async () => {
+  const c = currentClip()
+  if (c && c.card.k === 'store') copied.value = { id: c.card.id, name: c.name, pic: c.pic, delivery: true, pickup: true }
+  const r = await listAddresses().catch(() => null)
+  addresses.value = r?.addresses ?? []
+  addressId.value = (addresses.value.find(a => a.is_default) ?? addresses.value[0])?.id ?? null
+})
+
+function submit() {
+  wrong.value = ''
+  if (!store.value) { wrong.value = t('ug.go.need_store'); return }
+  if (service.value === 'delivery' && !addressId.value) { wrong.value = t(addresses.value?.length ? 'ug.go.need_address' : 'ug.go.no_address'); return }
+  emit('send', { store: store.value.id, service_type: service.value, address_id: service.value === 'delivery' ? addressId.value : null,
+    minutes: minutes.value, note: note.value.trim() })
+}
+</script>
+
+<template>
+  <div class="sheet-mask" @click.self="emit('close')">
+    <!-- the stores to pick from -->
+    <div v-if="picking" class="sheet opf" role="dialog" :aria-label="t('ug.go.stores_title')" data-testid="gorder-stores">
+      <div class="sheet-head row between"><b>{{ t('ug.go.stores_title') }}</b><button type="button" class="btn link" @click="picking = false">{{ t('close') }}</button></div>
+      <div class="opf-body">
+        <p v-if="!stores" class="small muted">…</p>
+        <p v-else-if="!offered.length" class="small muted" data-testid="gorder-stores-none">{{ t('ug.go.stores_none') }}</p>
+        <button v-for="s in offered" :key="s.id" type="button" class="opf-store" :class="{ on: store?.id === s.id }" data-testid="gorder-store" @click="take(s)">
+          <img v-if="s.pic" :src="s.pic" alt="" loading="lazy" /><span v-else class="opf-ph">{{ [...s.name][0] }}</span>
+          <span class="tx">{{ s.name }}</span><i aria-hidden="true">{{ store?.id === s.id ? '✓' : '' }}</i>
+        </button>
+      </div>
+    </div>
+
+    <form v-else class="sheet opf" role="dialog" :aria-label="t('ug.go.new')" data-testid="gorder-form" @submit.prevent="submit">
+      <div class="sheet-head row between"><b>{{ t('ug.go.new') }}</b><button type="button" class="btn link" @click="emit('close')">{{ t('close') }}</button></div>
+      <div class="opf-body">
+        <span class="opf-l">{{ t('ug.go.store') }}</span>
+        <div class="opf-row">
+          <span v-if="store" class="opf-card" data-testid="gorder-picked"><img v-if="store.pic" :src="store.pic" alt="" /><span v-else class="opf-ph">{{ [...store.name][0] }}</span><span class="tx">{{ store.name }}</span></span>
+          <button type="button" class="btn small" data-testid="gorder-pick" @click="openStores">🏪 {{ t(store ? 'ug.go.store_change' : 'ug.go.store_pick') }}</button>
+        </div>
+        <span class="opf-l">{{ t('ug.go.how') }}</span>
+        <div class="opf-hours" role="radiogroup" :aria-label="t('ug.go.how')">
+          <button v-for="s in (['delivery', 'pickup'] as const)" :key="s" type="button" role="radio" :aria-checked="service === s" :class="{ on: service === s }"
+            :disabled="!!store && !store[s]" data-testid="gorder-way" :data-way="s" @click="service = s">{{ t('ug.go.way_' + s) }}</button>
+        </div>
+        <template v-if="service === 'delivery'">
+          <span class="opf-l">{{ t('ug.go.where') }}</span>
+          <p v-if="addresses && !addresses.length" class="small muted" data-testid="gorder-no-address">{{ t('ug.go.no_address') }}</p>
+          <label v-for="a in addresses ?? []" :key="a.id" class="opf-check" data-testid="gorder-address">
+            <input v-model="addressId" type="radio" name="gof-address" :value="a.id" /><span>{{ line(a) }}<small>{{ [a.contact_name, a.place_address].filter(Boolean).join(' · ') }}</small></span></label>
+        </template>
+        <span class="opf-l">{{ t('ug.go.minutes') }}</span>
+        <div class="opf-hours" role="radiogroup" :aria-label="t('ug.go.minutes')">
+          <button v-for="m in GORDER_MINUTES" :key="m" type="button" role="radio" :aria-checked="minutes === m" :class="{ on: minutes === m }" data-testid="gorder-minutes" :data-m="m" @click="minutes = m">{{ t('ug.go.m' + m) }}</button>
+        </div>
+        <label class="opf-l" for="gof-note">{{ t('ug.go.note') }}</label>
+        <input id="gof-note" v-model="note" type="text" :maxlength="GORDER_NOTE_MAX" :placeholder="t('ug.go.note_ph')" data-testid="gorder-note" />
+        <p class="small muted">{{ t('ug.go.pay_hint') }}</p>
+        <p v-if="wrong || error" class="banner bad" data-testid="gorder-error">{{ wrong || error }}</p>
+      </div>
+      <div class="opf-foot">
+        <button class="btn primary" :disabled="busy" data-testid="gorder-send">{{ t('ug.go.send') }}</button>
+      </div>
+    </form>
+  </div>
+</template>

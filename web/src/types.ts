@@ -314,6 +314,8 @@ export interface ServiceInfo {
 }
 export interface OrderItem {
   id: number; item_id: number; name: string; name_en: string; base_name?: string; name_tr?: string; unit_price: number; qty: number; line_total: number
+  // of a group order (docs/USER_GROUP_DESIGN.md §11.2): which of its people added the line (1 is the one who ordered)
+  who?: number
   // the item's code as the store has it now, shown before the name in the store's order details
   code?: string
   // a line given free with another (买赠): the line that earned it, and what one of it sells for
@@ -337,6 +339,8 @@ export interface OrderStore { slug: string; name: string; name_en: string; name_
 export interface OrderCard {
   // the platform-wide order number (docs/ORDER_NO_DESIGN.md)
   token: string; order_no: string; public_no: string; store: OrderStore; service_type: 'delivery' | 'pickup'; display_status: string
+  // the order is a group order the customer placed for a group of theirs (docs/USER_GROUP_DESIGN.md §11.2): its number, the group's name
+  group_order?: number; group_name?: string
   created_at: string; timezone: string; total: number; currency: string; item_count: number
   items: { name: string; name_en: string; name_tr?: string; qty: number; image_url: string }[]
   can_review: boolean; reviewed: boolean; aftersale: '' | 'open' | 'resolved' | 'declined'
@@ -450,6 +454,8 @@ export interface Order {
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
   relay_id?: number; relay_title?: string
+  // a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): its number, and how many people have goods on it
+  group_cart_id?: number; group_people?: number
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
   // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
   cash_tender?: number
@@ -691,6 +697,9 @@ export interface TableCredit { signed_in: boolean; balance: number; bonus: numbe
 export interface BatchLine { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[] }
 export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_color?: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
   delivery_discount?: number
+  // of a group order (docs/USER_GROUP_DESIGN.md §11.2, §12): what each of its people would owe the one ordering, were it
+  // placed as quoted, and on each line (who) which of them added it, 1 the one ordering (goods: their lines after the discounts on them; share: their part of what is on nobody's lines)
+  group?: { whole: number; people: { name: string; starter?: boolean; goods: number; share: number; due: number }[] }
   // on staff quotes (app.DeskMoney): what the customer's balance pays as the order is placed (credit_pays) or once
   // their code comes (credit_wanted), what is left to collect and that in cash (rounded, what a rider takes), the
   // delivery fee less the promotion's part of it, and the rest of the discount. The desk shows these as they are.
@@ -705,7 +714,7 @@ export interface Quote { id: string; currency: string; service_type: string; zon
   change?: ChangeRule | null
   coupons: AppliedCoupon[]; coupon_choices: CouponChoice[]
   dish_discounts?: { promotion_id: number; name: string; name_en: string; kind: string; amount: number }[]
-  lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number; gift?: boolean; gift_value?: number }[] }
+  lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number; gift?: boolean; gift_value?: number; who?: number }[] }
 export interface ImportSpecGroup { name: string; min_select: number; max_select: number; options: { name: string; price_delta: number }[] }
 export interface ImportRow {
   line: number; category: string; name: string; name_en: string; description: string; price: number; station: string

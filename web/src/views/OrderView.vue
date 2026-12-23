@@ -33,6 +33,7 @@ import ParcelOrderCard from './parcel/ParcelOrderCard.vue'
 import OrderCardsBox from './service/OrderCardsBox.vue'
 import './service/svcStrings2'
 import '../orderKind'
+import '../groupOrderStrings'
 import '../riderChat'
 import { addonErr, batchTitle, pendingAddon } from '../addon'
 import { SELF_EDITS, endText, selfEditState } from '../orderEditCustomer'
@@ -374,6 +375,8 @@ async function copyNo() {
                 <p v-if="failWaited" class="od-sched" data-testid="fail-waited">{{ t('sb.c.waited', { n: failWaited }) }}</p>
                 <p v-if="order.scheduled_for" class="od-sched" data-testid="scheduled">{{ t(order.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} {{ whenText(order.scheduled_for, order.timezone) }}</p>
                 <p v-if="order.relay_id" class="od-sched" data-testid="relay">{{ t('od.relay_from', { title: order.relay_title ?? '' }) }}</p>
+                <!-- a group order of a group customers made: the way back to who owes what (docs/USER_GROUP_DESIGN.md §11.2) -->
+                <router-link v-if="order.group_cart_id" class="od-sched" :to="`/group-orders/${order.group_cart_id}`" data-testid="od-gorder">🛒 {{ t('ug.go.title') }} · {{ t('ug.go.back_to') }} ›</router-link>
               </div>
               <!-- the store's number of the day is the pickup number; a delivery has none to show (docs/ORDER_SEQ_DESIGN.md §5.3) -->
               <div v-if="(order.service_type === 'pickup' || order.service_type === 'dine_in') && !closed && !finished" class="od-code" data-testid="pickup-seq">

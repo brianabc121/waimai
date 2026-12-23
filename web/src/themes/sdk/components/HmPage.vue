@@ -42,6 +42,7 @@ const cur = computed(() => sh.currency.value)
 const slug = sh.slug
 const appendTok = sh.append.tok
 const appendOrder = sh.append.order
+const gorder = sh.gorder
 const count = computed(() => sh.sums.value.count)
 const mapMode = computed(() => store.value.branch.zone_mode === 'map')
 const shopPin = computed(() => { const b = store.value.branch; return b.lat != null && b.lng != null ? { lat: b.lat, lng: b.lng, name: sn(b), country: b.country_code } : null })
@@ -89,6 +90,7 @@ watch(bar, el => {
 onBeforeUnmount(() => barSeen?.disconnect())
 
 function exitAppend() { router.replace(`/o/${appendTok}`) }
+function exitGOrder() { router.replace(`/group-orders/${gorder.id}`) }
 
 // Choosing options goes on in the options sheet, over the dish page's place.
 function addFromDish() {
@@ -123,6 +125,11 @@ async function sendReport() {
     <div v-if="appendTok" ref="bar" class="addbanner" data-testid="addon-banner">
       <span class="grow">{{ t(appendOrder?.service_type === 'pickup' ? 'ao.c.banner_p' : 'ao.c.banner', { no: appendOrder?.public_no ?? '' }) }}</span>
       <button class="btn small" data-testid="addon-exit" @click="exitAppend">{{ t('ao.c.exit') }}</button>
+    </div>
+    <!-- adding to a group order of a group customers made: the same bar, the way back to it -->
+    <div v-else-if="gorder.id" ref="bar" class="addbanner" data-testid="gorder-banner">
+      <span class="grow">{{ gorder.open.value ? t('ug.go.banner', { group: gorder.group.value }) : t('ug.go.banner_closed') }}</span>
+      <button class="btn small" data-testid="gorder-exit" @click="exitGOrder">{{ t('ug.go.exit') }}</button>
     </div>
     <slot />
 
