@@ -85,6 +85,9 @@ export const setOwnRole = (id: number, handle: string, role: 'admin' | 'member')
 export const muteOwnMember = (id: number, handle: string, minutes: number) => post(`${M(id, handle)}/mute`, { minutes })
 export const removeOwnMember = (id: number, handle: string, ban: boolean) => post(`${M(id, handle)}/remove`, { ban })
 export const ownBans = (id: number) => get<{ bans: OwnBan[] }>(`${O}/${id}/bans`)
+// the group's record of the last days, for its owner and admins (§8)
+export interface OwnLogLine { action: string; customer?: string; by?: string; platform: boolean; detail: Record<string, unknown> | null; at: string }
+export const ownLog = (id: number) => get<{ log: OwnLogLine[]; days: number }>(`${O}/${id}/log`)
 export const unbanOwnMember = (id: number, handle: string) => post(`${O}/${id}/bans/${encodeURIComponent(handle)}/unban`)
 export const deleteOwnMsg = (id: number, seq: number) => post(`${O}/${id}/messages/${seq}/delete`)
 export const ownRequests = (id: number) => get<{ requests: OwnRequest[] }>(`${O}/${id}/requests`)
@@ -138,12 +141,39 @@ export function sysLine(s?: GroupSys): string {
   }
   return ''
 }
+// the settings an "edit" line of the record names, by what the settings page calls them
+const LOG_FIELDS: Record<string, string> = {
+  name: 'ug.name', intro: 'ug.intro', notice: 'ug.notice', avatar: 'ug.log.f.avatar', speak: 'ug.speak', slow_secs: 'ug.slow', join_approval: 'ug.approval',
+  link_days: 'ug.log.f.link_days', link_max: 'ug.log.f.link_max', members_hidden: 'ug.hide_members', new_see_days: 'ug.log.f.see', invite_by_members: 'ug.members_invite',
+}
+// the language's own way to write a list, where the browser knows it
+type ListFormat = new (tag: string, o: { style: string; type: string }) => { format(list: string[]): string }
+const listOf = (names: string[]) => {
+  try { return new (Intl as unknown as { ListFormat: ListFormat }).ListFormat(intlTag(), { style: 'narrow', type: 'unit' }).format(names) } catch { return names.join(', ') }
+}
+const spanName = (m: number) => m > 0 && m < 60 ? t('ug.mins', { n: m }) : muteName(m)
+// ownLogLine is a line of a group's record in words
+export function ownLogLine(l: OwnLogLine): string {
+  const who = l.customer || t('ug.log.gone'), by = l.platform ? t('ug.log.platform') : l.by || t('ug.log.gone')
+  const d = l.detail ?? {}, mins = Number(d.minutes ?? 0)
+  switch (l.action) {
+    case 'join': return l.by ? t('ug.log.join_by', { who, by: l.by }) : t('ug.log.join', { who })
+    case 'mute': return t('ug.log.mute', { by, who, t: spanName(mins) })
+    case 'mute_all': return mins ? t('ug.log.mute_all_on', { by, t: spanName(mins) }) : t('ug.log.mute_all_off', { by })
+    case 'transfer': return d.why ? t('ug.log.transfer_auto', { who }) : t('ug.log.transfer', { by, who })
+    case 'edit': return t('ug.log.edit', { by, what: listOf((Array.isArray(d.fields) ? d.fields as string[] : []).map(f => t(LOG_FIELDS[f] ?? 'ug.settings'))) })
+    case 'joins_off': return t(d.how === 'platform' ? 'ug.log.joins_off_platform' : 'ug.log.joins_off')
+    case 'dissolve': return d.how === 'owner' || d.how === 'platform' ? t('ug.log.dissolve', { by }) : t('ug.log.dissolve_auto')
+  }
+  const key = 'ug.log.' + l.action, s = t(key, { who, by })
+  return s === key ? l.action : s
+}
 // ownWhy says why a member cannot speak now, in a group customers made
 export function ownWhy(me: GroupMe): string {
   const w = me.why ?? ''
   if (!w) return ''
   if (w === 'all_muted') return me.until && !forever(me.until) ? t('ug.why_all_muted', { t: whenShort(me.until) }) : t('ug.why_all_muted_forever')
-  if (w === 'country_closed') return t('ug.e.GROUPS_CLOSED')
+  if (w === 'country_closed') return me.until ? t('ug.why_country_until', { d: dayOf(me.until) }) : t('ug.e.GROUPS_CLOSED')
   if (w === 'admins' || w === 'platform') return t('ug.why_' + w)
   if ((w === 'muted' || w === 'community_muted') && me.until && !forever(me.until)) return t('grp.why.' + w, { t: whenShort(me.until) })
   if (w === 'muted' || w === 'community_muted') return t('grp.why.' + w + '_forever')
@@ -423,4 +453,50 @@ extend({
   'ug.req_no': ['已拒绝', 'Refused'],
   'ug.req_none': ['没有待处理的申请', 'No requests waiting'],
   'ug.req_note': ['拒绝不会通知对方，对方过几天才能再申请。', 'A refusal is not sent to them, and they can ask again only after some days.'],
+  'ug.log.title': ['管理日志', 'Group record'],
+  'ug.log.hint': ['最近 {n} 天：谁进谁出、谁被禁言或移出、删了哪些消息、改了哪些设置。只有群主和管理员看得到', 'The last {n} days: who came and went, who was muted or removed, which messages were deleted and which settings changed. Only the owner and admins see this'],
+  'ug.log.none': ['最近 {n} 天没有记录', 'Nothing in the last {n} days'],
+  'ug.log.platform': ['平台', 'The platform'],
+  'ug.log.gone': ['已不在的用户', 'Someone no longer here'],
+  'ug.log.own_create': ['{by} 建了群', '{by} made the group'],
+  'ug.log.join': ['{who} 进群', '{who} joined'],
+  'ug.log.join_by': ['{who} 通过 {by} 的邀请链接进群', '{who} joined by the invite link of {by}'],
+  'ug.log.leave': ['{who} 退出了群', '{who} left'],
+  'ug.log.remove': ['{by} 把 {who} 移出了群', '{by} removed {who}'],
+  'ug.log.ban': ['{by} 把 {who} 移出并拉黑', '{by} removed and banned {who}'],
+  'ug.log.unban': ['{by} 取消了对 {who} 的拉黑', '{by} unbanned {who}'],
+  'ug.log.mute': ['{by} 禁言了 {who}（{t}）', '{by} muted {who} ({t})'],
+  'ug.log.unmute': ['{by} 解除了 {who} 的禁言', '{by} unmuted {who}'],
+  'ug.log.mute_all_on': ['{by} 开了全员禁言（{t}）', '{by} muted everyone ({t})'],
+  'ug.log.mute_all_off': ['{by} 解除了全员禁言', '{by} lifted mute-everyone'],
+  'ug.log.promote': ['{by} 把 {who} 设为管理员', '{by} made {who} an admin'],
+  'ug.log.demote': ['{by} 取消了 {who} 的管理员', '{by} took admin from {who}'],
+  'ug.log.transfer': ['{by} 把群主转让给了 {who}', '{by} handed the group to {who}'],
+  'ug.log.transfer_auto': ['原群主不能再管理这个群，群主自动交给了 {who}', 'The owner could no longer look after the group, so it went to {who}'],
+  'ug.log.approve': ['{by} 同意 {who} 进群', '{by} let {who} in'],
+  'ug.log.reject': ['{by} 没同意 {who} 的进群申请', '{by} refused {who}'],
+  'ug.log.link_reset': ['{by} 重置了全部邀请链接', '{by} reset every invite link'],
+  'ug.log.link_revoke': ['{by} 停用了 {who} 的邀请链接', '{by} revoked the invite link of {who}'],
+  'ug.log.link_stop': ['{who} 的邀请链接短时间进来太多新账号，已自动暂停', 'The invite link of {who} let in too many new accounts in a short time and was paused'],
+  'ug.log.link_reopen': ['{by} 重新打开了 {who} 的邀请链接', '{by} reopened the invite link of {who}'],
+  'ug.log.edit': ['{by} 改了：{what}', '{by} changed: {what}'],
+  'ug.log.delete': ['{by} 删除了 {who} 的一条消息', '{by} deleted a message of {who}'],
+  'ug.log.dissolve': ['{by} 解散了群', '{by} closed the group'],
+  'ug.log.dissolve_auto': ['群自动解散了', 'The group was closed automatically'],
+  'ug.log.restore': ['平台恢复了群', 'The platform restored the group'],
+  'ug.log.joins_off': ['举报的人比较多，暂时不进新人', 'After several reports, the group stopped taking new members'],
+  'ug.log.joins_off_platform': ['平台暂停了进新人', 'The platform paused new members'],
+  'ug.log.joins_on': ['恢复进新人', 'The group takes new members again'],
+  'ug.log.staff_only': ['平台暂停了群', 'The platform paused the group'],
+  'ug.log.open_up': ['平台解除了暂停', 'The platform lifted the pause'],
+  'ug.log.f.avatar': ['群头像', 'Picture'],
+  'ug.log.f.link_days': ['链接有效期', 'Link validity'],
+  'ug.log.f.link_max': ['链接人数上限', 'Link member limit'],
+  'ug.log.f.see': ['新人看历史消息', 'History for new members'],
+  'ug.why_country_until': ['当地不再开放顾客自己建的群：这个群现在只能看，{d} 解散', 'Groups made by customers are no longer open here: this one can only be read now and closes on {d}'],
+  'ug.send.none': ['你还没有自己建的群，也没有通过邀请链接进过群', 'You are in no group made by customers yet'],
+  'ug.send.ph': ['说一句（可以不写）', 'Add a line (optional)'],
+  'ug.send.go': ['发送', 'Send'],
+  'ug.send.done': ['已发到“{name}”', 'Sent to “{name}”'],
+  'ug.send.see': ['去群里看看', 'Open the group'],
 })

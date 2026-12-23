@@ -120,6 +120,7 @@ export const router = createRouter({
         { path: '/groups/:id(\\d+)/settings', component: () => import('./views/groups/OwnGroupSettings.vue'), props: true },
         { path: '/groups/:id(\\d+)/members', component: () => import('./views/groups/OwnGroupMembers.vue'), props: true },
         { path: '/groups/:id(\\d+)/requests', component: () => import('./views/groups/OwnGroupRequests.vue'), props: true },
+        { path: '/groups/:id(\\d+)/log', component: () => import('./views/groups/OwnGroupLog.vue'), props: true },
         { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
         // a group's home and its own posts (docs/PROFILE_MOMENTS_DESIGN.md §7)
         { path: '/groups/:id(\\d+)/home', component: () => import('./views/groups/GroupHome.vue'), props: true },

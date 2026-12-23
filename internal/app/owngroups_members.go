@@ -478,18 +478,24 @@ func ownDissolve(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, platfor
 	return ownClose(ctx, tx, g, by, how, note)
 }
 
-// ownDissolveAs closes a group in nobody's name: how is auto (left empty,
-// its country closed).
+// ownDissolveAs closes a group in nobody's name: how is auto (left empty),
+// idle (its owner alone and silent, ZQ16) or country (closed to own groups,
+// ZQ28). The group keeps "auto" of all three; its record says which.
 func ownDissolveAs(ctx context.Context, tx pgx.Tx, g *chatGroup, how, note string) error {
 	return ownClose(ctx, tx, g, 0, how, note)
 }
 
-// ownClose: how is owner, platform (counted against its owner, ZQ25) or auto.
+// ownClose: how is owner, platform (counted against its owner, ZQ25) or one
+// of those nobody did (ownDissolveAs).
 func ownClose(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, how, note string) error {
 	if !g.active() {
 		return nil
 	}
 	platform := how != "owner"
+	kept := how
+	if how != "owner" && how != "platform" {
+		kept = "auto"
+	}
 	rows, err := tx.Query(ctx, `UPDATE chat_group_members SET left_at=now(), left_how='dissolved', notify=false
 		WHERE group_id=$1 AND left_at IS NULL RETURNING customer_id`, g.ID)
 	if err != nil {
@@ -500,7 +506,7 @@ func ownClose(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, how, note 
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET status='dissolved', dissolved_at=now(), dissolved_note=$2, dissolved_how=$3, members=0, muted_until=NULL,
-		transfer_to=NULL, transfer_at=NULL, joins_paused_at=NULL, joins_paused_how='' WHERE id=$1`, g.ID, cutText(note, 300), how); err != nil {
+		transfer_to=NULL, transfer_at=NULL, joins_paused_at=NULL, joins_paused_how='' WHERE id=$1`, g.ID, cutText(note, 300), kept); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE group_links SET revoked_at=now(), revoked_how='admin' WHERE group_id=$1 AND revoked_at IS NULL`, g.ID); err != nil {
@@ -536,6 +542,13 @@ func (a *App) DissolveOwnGroup(ctx context.Context, customerID, groupID int64) e
 
 // ownHandOver makes another member the owner; the one before stays, a member.
 func (a *App) ownHandOver(ctx context.Context, tx pgx.Tx, g *chatGroup, from, to int64) error {
+	return a.ownHandOverBy(ctx, tx, g, from, to, "")
+}
+
+// ownHandOverBy is ownHandOver; with a why the group went on by itself
+// (owner_muted: the platform muted its owner for good, ZQ16), which its
+// record keeps in the platform's name.
+func (a *App) ownHandOverBy(ctx context.Context, tx pgx.Tx, g *chatGroup, from, to int64, why string) error {
 	// the old owner first: a group has one owner at any moment
 	if _, err := tx.Exec(ctx, `UPDATE chat_group_members SET role='member' WHERE group_id=$1 AND customer_id=$2`, g.ID, from); err != nil {
 		return err
@@ -547,7 +560,11 @@ func (a *App) ownHandOver(ctx context.Context, tx pgx.Tx, g *chatGroup, from, to
 		return err
 	}
 	g.OwnerID, g.TransferTo, g.TransferAt = to, 0, nil
-	if err := groupLog(ctx, tx, groupLogIn{GroupID: g.ID, CustomerID: to, Action: "transfer", ByCustomer: from}); err != nil {
+	line := groupLogIn{GroupID: g.ID, CustomerID: to, Action: "transfer", ByCustomer: from}
+	if why != "" {
+		line.ByCustomer, line.Platform, line.Detail = 0, true, map[string]any{"why": why}
+	}
+	if err := groupLog(ctx, tx, line); err != nil {
 		return err
 	}
 	if err := a.ownSys(ctx, tx, g, to, ownSysLine{Type: "owner", Who: to}); err != nil {

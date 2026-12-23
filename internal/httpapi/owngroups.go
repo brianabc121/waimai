@@ -50,6 +50,8 @@ func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/own-groups/:id/members/:handle/remove", w, s.ownMemberRemove)
 	api.GET("/customer/own-groups/:id/bans", s.ownBans)
 	api.POST("/customer/own-groups/:id/bans/:handle/unban", w, s.ownUnban)
+	// the group's record of the last 30 days, for its owner and admins (§8)
+	api.GET("/customer/own-groups/:id/log", s.ownLog)
 	api.POST("/customer/own-groups/:id/messages/:seq/delete", w, s.ownMsgDelete)
 	api.GET("/customer/own-groups/:id/requests", s.ownRequests)
 	api.POST("/customer/own-groups/:id/requests/:rid", w, s.ownRequestDecide)
@@ -242,6 +244,13 @@ func (s *Server) ownBans(c *gin.Context) {
 	if cu, id, ok := s.myGroup(c); ok {
 		list, err := s.App.OwnGroupBans(c, cu.ID, id)
 		reply(c, gin.H{"bans": list}, err)
+	}
+}
+
+func (s *Server) ownLog(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		lines, err := s.App.OwnGroupLogOf(c, cu.ID, id)
+		reply(c, gin.H{"log": lines, "days": app.OwnLogDays}, err)
 	}
 }
 

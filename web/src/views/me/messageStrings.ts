@@ -244,6 +244,12 @@ extend({
   'msg.own.blocked.body': ['已有的群不受影响。原因：{note}', 'The groups you have stay as they are. Reason: {note}'],
   'msg.own.blocked_forever': ['你不能再建群', 'You can no longer make groups'],
   'msg.own.blocked_forever.body': ['已有的群不受影响。原因：{note}', 'The groups you have stay as they are. Reason: {note}'],
+  'msg.own.idle_closed': ['一个群已自动解散', 'A group of yours was closed'],
+  'msg.own.idle_closed.body': ['群“{name}”里只有你一个人，{days} 天没有动静，已自动解散。想再用可以新建一个。', 'You were alone in “{name}” and nothing happened in it for {days} days, so it was closed. You can make a new one any time.'],
+  'msg.own.country_closed': ['一个群已解散', 'A group you were in was closed'],
+  'msg.own.country_closed.body': ['群“{name}”所在的国家或地区不再开放群聊，已解散。', 'Group chats are no longer open where “{name}” was made, so it was closed.'],
+  'msg.own.owner_now': ['你成了群主', 'You are now a group’s owner'],
+  'msg.own.owner_now.body': ['群“{name}”原来的群主不能再管理这个群，群主自动交给了你。', 'The owner of “{name}” can no longer look after it, so the group is now yours.'],
   // the news (docs/NEWS_DESIGN.md §5.4, §5.7)
   'msg.nw.reply': ['{name} 回复了你的新闻评论', '{name} answered your comment on a news'],
   'msg.nw.picked': ['你的新闻评论被编辑精选了', 'The editors picked your comment'],

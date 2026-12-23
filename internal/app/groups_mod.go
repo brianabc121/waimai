@@ -50,7 +50,27 @@ var groupCleanup = []string{
 		AND created_at < now() - make_interval(hours => coalesce((SELECT (own_rules->>'request_hours')::int FROM group_settings), 48))`,
 	`DELETE FROM group_join_requests WHERE status <> 'pending' AND created_at < now() - interval '90 days'`,
 	`DELETE FROM group_links WHERE revoked_at < now() - interval '90 days'`,
+	// an own group closed 30 days ago (§7.6, §14.5): nobody reads it any
+	// more, so what was said in it goes, but for what was reported
+	fmt.Sprintf(`DELETE FROM chat_group_images i USING chat_groups g WHERE g.id = i.group_id AND g.kind = 'own' AND g.status = 'dissolved'
+		AND g.dissolved_at < now() - interval '%d days'
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
+			WHERE m.image = i.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
+		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'group' AND c.target_id = g.id AND c.status = 'open')`,
+		ownGoneDays, chatReportKeepDays),
+	fmt.Sprintf(`DELETE FROM chat_group_messages m USING chat_groups g WHERE g.id = m.group_id AND g.kind = 'own' AND g.status = 'dissolved'
+		AND g.dissolved_at < now() - interval '%d days'
+		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'gmsg' AND c.target_id = m.id
+			AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
+		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'group' AND c.target_id = g.id AND c.status = 'open')`,
+		ownGoneDays, chatReportKeepDays),
+	fmt.Sprintf(`UPDATE chat_groups SET last_kind='', last_text='', last_sealed=NULL WHERE kind = 'own' AND status = 'dissolved'
+		AND dissolved_at < now() - interval '%d days' AND (last_text <> '' OR last_sealed IS NOT NULL)`, ownGoneDays),
 }
+
+// ownGoneDays: what was said in an own group goes this long after it closed
+// (ownReadAfter: as long as those who were in it can read it).
+const ownGoneDays = 30
 
 // groupPickKept: the message m is a live group's pick, kept past its days.
 const groupPickKept = `EXISTS (SELECT 1 FROM group_picks k JOIN chat_groups g ON g.id = k.group_id AND g.status = 'active'

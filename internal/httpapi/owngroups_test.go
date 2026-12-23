@@ -154,7 +154,7 @@ func TestOwnGroupsOverHTTP(t *testing.T) {
 		t.Fatalf("the members: %v", members)
 	}
 	hb := handle(bob)
-	for _, x := range [][2]string{{"POST", g + "/links/reset"}, {"GET", g + "/requests"}, {"GET", g + "/bans"}, {"POST", g + "/mute-all"}} {
+	for _, x := range [][2]string{{"POST", g + "/links/reset"}, {"GET", g + "/requests"}, {"GET", g + "/bans"}, {"GET", g + "/log"}, {"POST", g + "/mute-all"}} {
 		var body any
 		if x[0] == "POST" {
 			body = map[string]any{"minutes": 60}
@@ -193,6 +193,16 @@ func TestOwnGroupsOverHTTP(t *testing.T) {
 		t.Fatalf("the banned: %v", bans)
 	}
 	ann.want(200, "", "POST", g+"/bans/"+hc+"/unban", map[string]any{})
+	// the record of the last 30 days, the newest first: for the owner and admins
+	rec := bob.want(200, "", "GET", g+"/log", nil)
+	lines := list(rec, "log")
+	if rec["days"] != float64(30) || len(lines) < 8 {
+		t.Fatalf("the record: %v", rec)
+	}
+	if first := lines[0].(map[string]any); first["action"] != "unban" || first["customer"] == "" || first["by"] == "" {
+		t.Fatalf("the record's newest line: %v", first)
+	}
+	cat.want(403, "NOT_MEMBER", "GET", g+"/log", nil)
 	ann.want(200, "", "POST", g+"/links/revoke", map[string]any{"handle": handle(ann)})
 	ann.want(200, "", "POST", g+"/links/reset", map[string]any{})
 	cat.want(410, "LINK_GONE", "POST", "/customer/own-groups/join", map[string]any{"code": code})

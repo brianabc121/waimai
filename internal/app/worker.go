@@ -375,7 +375,15 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
 		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)
 		w.runTask(ctx, "plaza_merge", a.AutoMergePlazas)
-		w.runTask(ctx, "group_brake", a.GroupBrake)
+		// and the groups customers made whose time has come (docs/USER_GROUP_DESIGN.md §14.5)
+		w.runTask(ctx, "group_brake", func(ctx context.Context) (int, error) {
+			n, err := a.GroupBrake(ctx)
+			if err != nil {
+				return n, err
+			}
+			m, err := a.OwnGroupSweep(ctx)
+			return n + m, err
+		})
 		w.runTask(ctx, "geo_city", func(ctx context.Context) (int, error) {
 			n, err := a.MakeCityLists(ctx)
 			if err != nil {
