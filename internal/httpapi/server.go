@@ -574,6 +574,8 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/stores/:slug/reports", s.limit(s.reportLimit), s.reportStore)
 	api.GET("/customer/orders/:token/review", s.orderReview)
 	api.POST("/customer/orders/:token/review", s.limit(s.publicWrites), s.submitReview)
+	// the writer deletes their review: for good, and the order is not reviewed again (docs/STORE_REVIEW_DESIGN.md)
+	api.DELETE("/customer/orders/:token/review", s.limit(s.publicWrites), s.removeReview)
 	s.meRoutes(api)
 	s.chatRoutes(api)
 	s.inboxRoutes(api)

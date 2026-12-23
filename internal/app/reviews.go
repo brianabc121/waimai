@@ -5,17 +5,26 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Reviews and reports on the customer's store page. A review belongs to one
 // finished delivery or pickup order and is written by whoever holds that
 // order's link, so it needs no customer account.
+//
+// The rules of a review (docs/STORE_REVIEW_DESIGN.md §3, PJ1–PJ11): one a
+// order, within 30 days of its end, never changed once sent. Who wrote it
+// may delete it at any time: it is gone for good, from every place that
+// reads reviews, and the order cannot be reviewed again (review_removals
+// keeps one row of it, without its words).
 
 const reviewWindow = 30 * 24 * time.Hour
 
@@ -58,6 +67,11 @@ type Review struct {
 	Items []ReviewItem `json:"items"`
 	// Staff are the stars a service order's people got (§10.3 of BOOKING_DESIGN).
 	Staff []ReviewStaff `json:"staff,omitempty"`
+	// Mine: of an order of the customer who is reading (the store's page,
+	// signed in); Token is that order's link, which deletes it. Token alone
+	// is set on the customer's own list.
+	Mine  bool   `json:"mine,omitempty"`
+	Token string `json:"token,omitempty"`
 }
 
 // ReviewStaff is a person of a service order and their stars (0 = none given).
@@ -190,6 +204,13 @@ const reviewPageSize = 20
 // StoreReviews lists reviews, newest first. filter is all, latest (the last
 // 30 days), good (4 or 5 stars) or bad (1 or 2 stars).
 func (a *App) StoreReviews(ctx context.Context, slug, filter string, offset int) (*ReviewPage, error) {
+	return a.StoreReviewsFor(ctx, slug, filter, offset, 0)
+}
+
+// StoreReviewsFor is StoreReviews as a signed-in customer reads it
+// (customerID, 0 for anyone): the reviews of their own orders are marked
+// Mine and carry the order's link, with which they delete them (PJ4).
+func (a *App) StoreReviewsFor(ctx context.Context, slug, filter string, offset int, customerID int64) (*ReviewPage, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
 		return nil, err
@@ -270,7 +291,28 @@ func (a *App) StoreReviews(ctx context.Context, slug, filter string, offset int)
 			r.Items = append(r.Items, it)
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if customerID == 0 {
+		return out, nil
+	}
+	own, err := a.DB.Query(ctx, `SELECT id, token_nonce FROM orders WHERE id = ANY($1) AND customer_id = $2`, ids, customerID)
+	if err != nil {
+		return nil, err
+	}
+	defer own.Close()
+	for own.Next() {
+		var orderID int64
+		var nonce []byte
+		if err := own.Scan(&orderID, &nonce); err != nil {
+			return nil, err
+		}
+		r := &out.Reviews[idx[orderID]]
+		r.Mine, r.Token = true, a.orderToken(nonce)
+	}
+	return out, own.Err()
 }
 
 // OrderReview is what the order page needs to offer or show a review.
@@ -283,6 +325,51 @@ type OrderReview struct {
 	Staff   []ReviewStaff `json:"staff"`
 	// Parcel: a shipment, reviewed for speed, packing and service.
 	Parcel bool `json:"parcel"`
+	// DaysLeft is how many days the order can still be reviewed (PJ2), while
+	// it can; Alias the name its review would be shown under.
+	DaysLeft int    `json:"days_left,omitempty"`
+	Alias    string `json:"alias,omitempty"`
+	// RemovedAt: the customer deleted this order's review then. It is not
+	// shown and the order is not reviewed again (PJ6, PJ7).
+	RemovedAt *time.Time `json:"removed_at,omitempty"`
+}
+
+// reviewDaysLeft is how many days are left to review an order completed
+// then: 30 on the day it ends, 1 on the last day, 0 once the window is over.
+func reviewDaysLeft(completed *time.Time) int {
+	if completed == nil {
+		return 0
+	}
+	left := reviewWindow - time.Since(*completed)
+	if left <= 0 {
+		return 0
+	}
+	return int(math.Ceil(left.Hours() / 24))
+}
+
+// reviewRemoved says when the order's review was deleted, nil if it was not.
+func reviewRemoved(ctx context.Context, q Querier, orderID int64) (*time.Time, error) {
+	var at time.Time
+	err := q.QueryRow(ctx, `SELECT removed_at FROM review_removals WHERE order_id=$1`, orderID).Scan(&at)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &at, nil
+}
+
+// errReviewDeleted: the order's review was deleted, so it has had its one review (PJ7).
+func errReviewDeleted() *Error {
+	return Err(http.StatusConflict, "REVIEW_DELETED", "this order's review was deleted: it cannot be reviewed again")
+}
+
+// reviewsNotRemoved says err is the database refusing a review of an order
+// whose review was deleted (the trigger reviews_not_removed).
+func reviewsNotRemoved(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23514" && pg.ConstraintName == "reviews_not_removed"
 }
 
 func reviewable(o *Order) bool {
@@ -325,7 +412,13 @@ func (a *App) OrderReview(ctx context.Context, token string) (*OrderReview, erro
 		&r.Delivery, &r.Speed, &r.Service, &r.Comment, &r.CreatedAt)
 	switch {
 	case isNoRows(err):
-		out.CanReview = reviewable(o)
+		// none: never written, or written and deleted (then never again)
+		if out.RemovedAt, err = reviewRemoved(ctx, a.DB, o.ID); err != nil {
+			return nil, err
+		}
+		if out.RemovedAt == nil && reviewable(o) {
+			out.CanReview, out.DaysLeft, out.Alias = true, reviewDaysLeft(o.CompletedAt), a.reviewerName(o.CustomerPhone)
+		}
 	case err != nil:
 		return nil, err
 	default:
@@ -354,6 +447,12 @@ func (a *App) SubmitReview(ctx context.Context, token string, in ReviewInput) (*
 	o, err := a.OrderByToken(ctx, token)
 	if err != nil {
 		return nil, err
+	}
+	// its review was deleted: the one review it had is used up (PJ7)
+	if at, err := reviewRemoved(ctx, a.DB, o.ID); err != nil {
+		return nil, err
+	} else if at != nil {
+		return nil, errReviewDeleted()
 	}
 	if !reviewable(o) {
 		return nil, Err(http.StatusConflict, "NOT_REVIEWABLE", "only a finished order of the last 30 days can be reviewed")
@@ -413,6 +512,10 @@ func (a *App) SubmitReview(ctx context.Context, token string, in ReviewInput) (*
 		if isNoRows(err) {
 			return Err(http.StatusConflict, "ALREADY_REVIEWED", "this order was already reviewed")
 		}
+		if reviewsNotRemoved(err) {
+			// deleted between the look above and here: the database says no
+			return errReviewDeleted()
+		}
 		if err != nil {
 			return wrap("insert review", err)
 		}
@@ -422,6 +525,62 @@ func (a *App) SubmitReview(ctx context.Context, token string, in ReviewInput) (*
 			}
 		}
 		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.OrderReview(ctx, token)
+}
+
+// RemoveReview deletes the review of an order for whoever holds the order's
+// link (PJ4), at any time (PJ5). It cannot be brought back (PJ6) and the
+// order cannot be reviewed again (PJ7). The review leaves the reviews
+// table, with the stars it gave the order's people (PJ9), so every score
+// and list is without it from now on (PJ8); review_removals keeps one row
+// of it, without its words (PJ10). Deleting again answers the same.
+// byCustomer is the customer signed in, 0 for none.
+func (a *App) RemoveReview(ctx context.Context, token string, byCustomer int64) (*OrderReview, error) {
+	o, err := a.OrderByToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		var id, branchID int64
+		var brandID *int64
+		var rating int
+		var words bool
+		var at time.Time
+		err := tx.QueryRow(ctx, `SELECT id, branch_id, brand_id, rating, comment <> '', created_at FROM reviews WHERE order_id=$1 FOR UPDATE`,
+			o.ID).Scan(&id, &branchID, &brandID, &rating, &words, &at)
+		if isNoRows(err) {
+			gone, err := reviewRemoved(ctx, tx, o.ID)
+			if err != nil {
+				return err
+			}
+			if gone == nil {
+				return Err(http.StatusNotFound, "NOT_REVIEWED", "this order has no review")
+			}
+			return nil // deleted already: the same answer
+		}
+		if err != nil {
+			return err
+		}
+		var by *int64
+		if byCustomer != 0 {
+			by = &byCustomer
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO review_removals (order_id, review_id, branch_id, brand_id, rating, had_comment, written_at, removed_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, o.ID, id, branchID, brandID, rating, words, at, by); err != nil {
+			return wrap("keep review removal", err)
+		}
+		// review_staff goes with it (ON DELETE CASCADE)
+		if _, err := tx.Exec(ctx, `DELETE FROM reviews WHERE id=$1`, id); err != nil {
+			return wrap("delete review", err)
+		}
+		// a merchant's program that was told of the review is told it is gone
+		// (docs/OPEN_API_DESIGN.md §6.8): its id, nothing of what it said
+		_, err = tx.Exec(ctx, `SELECT open_event($1, 'review.deleted', 'review', $2, '{}')`, branchID, id)
+		return err
 	})
 	if err != nil {
 		return nil, err

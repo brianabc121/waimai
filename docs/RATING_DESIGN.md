@@ -35,6 +35,7 @@ brian 2026-12-23 的要求：
 - `reviewSummary`（店铺页、评价区、聊天卡片、资料卡、集运）多返回 `recent`（最近条数）、`default`（是不是默认分）、`months`；`average` 就是店铺分。商城卡片、到店服务、品牌页多返回 `rating_default`。
 - 接口：`GET/PUT /api/v1/admin/rating-rules`、`GET /api/v1/admin/rating-stores?q=&show=scored|default&page=`（每个品牌一行：全部评价、最近评价、顾客看到的分）。
 - 页面：`web/src/views/admin/AdminRatings.vue`（左侧“商家”分组，“商城”下面）。
+- 后来加的（PR #619，[STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md) 第 4.6 节、PJ11）：顾客能删除自己的评价以后，这一页多一列“顾客删除（最近 N 个月）”（多少条、其中差评几条，N 跟统计时间走）和筛选“删除多的”（`show=removed`）；被删差评满 5 条、并且占同期差评一半以上的店标“偏多”、排在最前。删掉的评价从 `reviews` 里拿走了，所以店铺分自然按剩下的评价算，评分规则本身没改。
 - 店铺模板 SDK 1.1.3：`store.rating` 新店也有分（不再是 `null`），`count` 可能是 0；经典、大图橱窗、品牌故事三套模板 1.0.1 没评价时不写“(0)”。见 [STORE_THEME_API.md](STORE_THEME_API.md) 第 10 节。
 - 不碰金额和余额。
 

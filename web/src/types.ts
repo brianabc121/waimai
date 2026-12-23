@@ -243,10 +243,16 @@ export interface Review { id: number; display_name: string; rating: number; tast
   speed?: number | null; service?: number | null
   comment: string; created_at: string; items: { name: string; name_en: string }[]
   // a service order's people and their stars (0 = none given)
-  staff?: ReviewStaff[] }
+  staff?: ReviewStaff[]
+  // the viewer wrote it (logged in as the order's customer): token is the order's link, which deletes it (docs/STORE_REVIEW_DESIGN.md §4.3)
+  mine?: boolean; token?: string }
 export interface ReviewStaff { id: number; name: string; photo: string; stars: number }
 export interface ReviewPage { summary: ReviewSummary; reviews: Review[]; more: boolean }
-export interface OrderReview { can_review: boolean; review: Review | null; service?: boolean; staff?: ReviewStaff[]; parcel?: boolean }
+export interface OrderReview { can_review: boolean; review: Review | null; service?: boolean; staff?: ReviewStaff[]; parcel?: boolean
+  // while it can be reviewed: the days left to, and the name the review will be shown under
+  days_left?: number; alias?: string
+  // its review was deleted by its writer: it is not reviewed again (docs/STORE_REVIEW_DESIGN.md PJ3)
+  removed_at?: string }
 export interface StoreReport { id: number; branch_id: number; branch_name: string; reason: string; detail: string; contact: string; created_at: string }
 export interface Totals {
   subtotal: number; packaging_fee: number; delivery_fee: number; service_charge: number
@@ -334,6 +340,8 @@ export interface OrderCard {
   created_at: string; timezone: string; total: number; currency: string; item_count: number
   items: { name: string; name_en: string; name_tr?: string; qty: number; image_url: string }[]
   can_review: boolean; reviewed: boolean; aftersale: '' | 'open' | 'resolved' | 'declined'
+  // its review: the stars given; the days left to write one; deleted by its writer, so not reviewed again (docs/STORE_REVIEW_DESIGN.md §4.5)
+  review_rating?: number; review_days_left?: number; review_removed?: boolean
   // a service order's booking: when, who serves
   kind?: 'goods' | 'service' | 'parcel'; service?: { status: string; starts_at: string; ends_at: string; guests: number; staff: string[] }
   // a parcel order's line, parcels and boxes, and its pickup code once at the point

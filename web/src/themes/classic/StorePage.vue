@@ -112,7 +112,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 </script>
 
 <template>
-  <HmPage class="phone wide shop" :class="{ solo: tab !== 'menu' || onSvc, parcel: parcel.only }">
+  <HmPage class="phone wide shop" :class="{ solo: tab !== 'menu' || onSvc, parcel: parcel.only, rv: tab === 'reviews' }">
     <HmSkipLink to="hm-goods" @click="skipToGoods" />
     <div class="hero" :class="{ media: media.length || store.cover }">
     <div v-if="media.length" class="hero-media"><HmMedia /><i class="lip"></i></div>
@@ -200,7 +200,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 
     <div class="shop-cols"><div class="shop-main">
     <HmFeed v-if="tab === 'feed'" />
-    <HmReviews v-else-if="tab === 'reviews'" />
+    <div v-else-if="tab === 'reviews'" class="shop-reviews"><HmReviews /></div>
 
     <!-- the store (C02) -->
     <div v-else-if="tab === 'info'" class="about">
@@ -362,6 +362,8 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
    the screen: the page is a column at least a screen high and the menu takes
    the rest of it. */
 .shop { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+/* the reviews (HmReviews paints with the colour scheme): the marketplace's deep red and cream, as the rest of this page */
+.shop-reviews { padding: 12px 12px 18px; --hm-surface: var(--paper); --hm-ink: var(--ink); --hm-muted: var(--muted); --hm-line: var(--line); --hm-brand: var(--red); --hm-on-brand: #fff; --hm-radius: 14px; }
 .shop-cols { flex: 1 0 auto; display: flex; flex-direction: column; }
 .shop-main { flex: 1 0 auto; display: flex; flex-direction: column; }
 .shop-main > * { flex: none; }
@@ -424,6 +426,9 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   .shop.solo .shoptabs { margin-inline-end: var(--gut); }
   .shop-main { align-self: stretch; border-radius: 14px; }
   .shop.solo .shop-main { background: var(--paper); border: 1px solid #efe3d1; }
+  /* the reviews are cards of their own on the page */
+  .shop.solo.rv .shop-main { background: none; border: 0; overflow: visible; }
+  .shop-reviews { padding: 0 0 22px; }
 
   /* the menu: the categories in a card of their own, every dish a card, two
      to a row; both stay under the tabs while the page scrolls */

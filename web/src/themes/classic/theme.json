@@ -1,7 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "key": "classic",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "sdk": "^1.0",
   "name": {
     "zh": "经典",

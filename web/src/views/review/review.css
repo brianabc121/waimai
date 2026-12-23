@@ -1,0 +1,59 @@
+/* The review blocks (docs/STORE_REVIEW_DESIGN.md §4): the stars, the parts,
+   the sheets of writing and deleting one. On a store's page their colours
+   are the template's colour scheme (--hm-*, docs/STORE_THEME_API.md §6.3);
+   where there is none (the order's page, "my reviews") they are the
+   marketplace's deep red and cream, which the classic template also gives
+   its reviews. Stars are gold everywhere. */
+.rvx {
+  --rv-card: var(--hm-surface, #fffaf2); --rv-ink: var(--hm-ink, #3b1f14); --rv-muted: var(--hm-muted, #7b6657);
+  --rv-line: var(--hm-line, #e6d8c4); --rv-brand: var(--hm-brand, #a02c20); --rv-on-brand: var(--hm-on-brand, #fff);
+  --rv-radius: var(--hm-radius, 14px);
+  --rv-star: #f5a623; --rv-star-off: color-mix(in srgb, var(--rv-ink) 15%, var(--rv-card));
+  --rv-soft: color-mix(in srgb, var(--rv-ink) 6%, var(--rv-card));
+  /* a red that reads on a light card and on a dark one */
+  --rv-bad: color-mix(in srgb, #d6453d 72%, var(--rv-ink)); --rv-bad-soft: color-mix(in srgb, #d6453d 16%, var(--rv-card));
+  color: var(--rv-ink);
+}
+
+/* five stars: lit ones gold, the rest a quiet shade of the card */
+.rv-stars { display: inline-flex; gap: var(--g, 2px); vertical-align: middle; line-height: 0; flex: none; }
+.rv-stars svg { width: var(--z, 14px); height: var(--z, 14px); fill: var(--rv-star-off, #e3d6c2); stroke: var(--rv-star-off, #e3d6c2); stroke-width: 1.6; stroke-linejoin: round; display: block; }
+.rv-stars .on svg, .rv-stars svg.on { fill: var(--rv-star, #f5a623); stroke: var(--rv-star, #f5a623); }
+.rv-stars button { border: 0; background: none; padding: 3px; margin: -3px; cursor: pointer; line-height: 0; border-radius: 6px; }
+.rv-stars button:focus-visible { outline: 2px solid var(--rv-brand, #a02c20); outline-offset: 1px; }
+
+/* "味道 5 · 包装 4 · 配送 5" */
+.rv-parts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; color: var(--rv-muted); }
+.rv-parts b { color: var(--rv-ink); font-weight: 600; }
+/* the goods of the reviewed order */
+.rv-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.rv-chips span, .rv-chips button { border: 1px solid var(--rv-line); background: transparent; color: var(--rv-muted); border-radius: 6px; padding: 1px 7px; font-size: 12px; line-height: 20px;
+  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rv-chips button { border-style: dashed; cursor: pointer; font: inherit; font-size: 12px; }
+/* "删除" on a review: quiet, with a bin */
+.rv-del { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 4px 2px; color: var(--rv-muted); font-size: 13px; cursor: pointer; white-space: nowrap; flex: none; }
+.rv-del svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.rv-del.box { border: 1px solid var(--rv-line); border-radius: 999px; padding: 4px 13px; min-height: 30px; color: var(--rv-ink); }
+.rv-del:hover { color: var(--rv-bad); }
+.rv-mine-tag { display: inline-block; background: var(--rv-brand); color: var(--rv-on-brand); border-radius: 10px; padding: 0 8px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; }
+
+/* the sheets: from the foot of a phone, a dialog on a tablet or a computer (.sheet) */
+.rv-sheet.sheet { background: var(--rv-card); color: var(--rv-ink); border-radius: 20px 20px 0 0; overflow: hidden; }
+.rv-sheet .rv-body { padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; display: grid; gap: 10px; }
+.rv-sheet .rv-grab { width: 38px; height: 4px; border-radius: 2px; background: var(--rv-line); justify-self: center; }
+.rv-sheet .rv-head { display: flex; align-items: center; }
+.rv-sheet .rv-head h2 { flex: 1; text-align: center; font-size: 16px; font-weight: 700; padding-inline-start: 30px; }
+.rv-sheet .rv-x { width: 30px; height: 30px; border: 0; background: none; color: var(--rv-muted); cursor: pointer; display: grid; place-items: center; border-radius: 50%; flex: none; }
+.rv-btn { display: flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 14px; border-radius: 11px; border: 1.3px solid var(--rv-brand); background: var(--rv-brand); color: var(--rv-on-brand);
+  font-size: 15px; font-weight: 600; cursor: pointer; width: 100%; text-align: center; }
+.rv-btn.line { background: transparent; color: var(--rv-brand); }
+.rv-btn.off { background: color-mix(in srgb, var(--rv-ink) 22%, var(--rv-card)); border-color: transparent; }
+.rv-btn:disabled { opacity: .55; cursor: default; }
+@media (min-width: 768px) {
+  .rv-sheet.sheet { border-radius: 18px; max-width: 480px; }
+  .rv-sheet .rv-grab { display: none; }
+  .rv-sheet .rv-body { padding: 16px 20px 20px; }
+}
+/* a word at the foot of the screen after sending or deleting */
+.rv-toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; background: rgba(43, 33, 28, .93); color: #fff; border-radius: 999px;
+  padding: 8px 16px; font-size: 13.5px; max-width: calc(100vw - 32px); text-align: center; pointer-events: none; border: 1px solid rgba(255, 255, 255, .16); }
