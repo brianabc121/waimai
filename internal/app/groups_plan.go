@@ -487,6 +487,14 @@ func (a *App) runSchedule(ctx context.Context, id int64) (int, error) {
 		}
 		closed = paused || opened == nil
 	}
+	// a merchant that can only look for what it owes the platform sends
+	// nothing by itself either (docs/PLATFORM_FEE_DESIGN.md §4.9): this one
+	// is passed over, as for a closed store
+	if !closed {
+		if err := a.DB.QueryRow(ctx, `SELECT fee_locked(merchant_id) IS NOT NULL FROM branches WHERE id=$1`, s.branchID).Scan(&closed); err != nil {
+			return 0, err
+		}
+	}
 	sent := 0
 	key := fmt.Sprintf("sch-%d-%d", s.id, s.due.Unix())
 	switch {

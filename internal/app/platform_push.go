@@ -477,6 +477,14 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 			orderID = typed.OrderID
 			return a.hangPushOn(ctx, tx, p, b, bp, shop, in, raw, typed)
 		}
+		// a merchant that can only look for what it owes the platform takes
+		// no new order, a pushed one neither (docs/PLATFORM_FEE_DESIGN.md
+		// §4.14, FW13). The partner is told the store does not sell now,
+		// not why; its status read says paused (shopStatus).
+		if b.FeeLocked {
+			return ErrD(http.StatusUnprocessableEntity, "PLATFORM_OFF", "the store does not sell on "+bp.Name+" now",
+				map[string]any{"shop_ref": shop.ShopRef})
+		}
 		pp, err := loadPlatformPricer(ctx, tx, b.ID, bp.ID, bp.Markup, bp.RoundStep, brand.IsMain)
 		if err != nil {
 			return err

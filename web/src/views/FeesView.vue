@@ -7,7 +7,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../api'
 import { latest } from '../retry'
-import { type FeeLine, type FeeLineList, type FeeRateNow, type FeeSummary, feeSourceName, ofOrder, rateText, signedMoney } from '../fees'
+import { type FeeLine, type FeeLineList, type FeeRateNow, type FeeSummary, feeEventText, feeSourceName, ofOrder, rateText, signedMoney } from '../fees'
+import { feeTime } from '../feeLock'
 import { money, t } from '../i18n'
 import { isOwner, session } from '../session'
 import '../officeStrings'
@@ -49,6 +50,10 @@ const rateRows = computed<RateRow[]>(() => {
   return out
 })
 const sameForAll = computed(() => rateRows.value.length === 1)
+
+// how far along the limit the bar is drawn: a width, never an amount shown
+const along = computed(() => book.value?.limit ? Math.max(0, Math.min(100, Math.round(book.value.due / book.value.limit * 100))) : 0)
+const showEvents = ref(false)
 
 const reads = latest()
 async function load() {
@@ -128,6 +133,34 @@ function sent() {
         </div>
       </div>
 
+      <!-- the limit: where what is owed stands against it, and what happened for it (§4.8) -->
+      <div class="ox-panel limit" data-testid="fees-limit" :data-level="book.level" :data-locked="book.locked || null">
+        <div class="ox-panel-h">
+          <h2>{{ t('fw.lm.title') }}</h2>
+          <span v-if="sum.locked" class="chip bad" data-testid="fees-locked">{{ t('fw.lm.locked') }}</span>
+          <span v-else-if="sum.stopped && sum.pass_until" class="chip warn" data-testid="fees-pass">{{ t('fw.lm.pass', { time: feeTime(sum.pass_until) }) }}</span>
+          <span v-else-if="book.grace_until" class="chip warn" data-testid="fees-grace">{{ t('fw.lm.grace', { time: feeTime(book.grace_until) }) }}</span>
+        </div>
+        <template v-if="book.limit != null">
+          <div class="lm-line"><b data-testid="fees-limit-of">{{ t('fw.lm.of', { due: money(Math.max(book.due, 0), book.currency), limit: money(book.limit, book.currency) }) }}</b>
+            <small v-if="book.own" class="s">{{ t('fw.rate_own') }}<template v-if="book.own_until"> · {{ t('fw.rate_until', { d: dayOf(book.own_until, tz) }) }}</template></small></div>
+          <div class="lm-track" role="img" :aria-label="t('fw.lm.of', { due: money(Math.max(book.due, 0), book.currency), limit: money(book.limit, book.currency) })">
+            <i :class="{ l1: book.level === 1, l2: book.level === 2, full: book.locked }" :style="{ width: along + '%' }"></i>
+            <u v-if="book.warn1" :style="{ insetInlineStart: book.warn1 + '%' }"></u><u v-if="book.warn2" :style="{ insetInlineStart: book.warn2 + '%' }"></u>
+          </div>
+          <p class="s">{{ t('fw.lm.rule', { a: book.warn1 ?? 0, b: book.warn2 ?? 0 }) }}
+            <template v-if="book.overdue_days"> {{ t('fw.lm.days', { n: book.overdue_days, v: money(book.small ?? 0, book.currency) }) }}</template>
+            <template v-if="book.due > 0 && book.oldest_at"> {{ t('fw.lm.oldest', { d: dayOf(book.oldest_at, tz) }) }}</template></p>
+        </template>
+        <p v-else class="s" data-testid="fees-limit-none">{{ t('fw.lm.none') }}</p>
+        <template v-if="sum.events.length">
+          <button type="button" class="btn link small" data-testid="fees-events-open" @click="showEvents = !showEvents">{{ t('fw.ev.title') }} ({{ sum.events.length }}) {{ showEvents ? '▴' : '▾' }}</button>
+          <ul v-if="showEvents" class="events" data-testid="fees-events">
+            <li v-for="e in sum.events" :key="e.id" :data-kind="e.kind"><span class="muted">{{ dayOf(e.at, tz) }} {{ clock(e.at, tz) }}</span> {{ feeEventText(e, money, feeTime) }}</li>
+          </ul>
+        </template>
+      </div>
+
       <div v-if="book.waiting" class="banner warn" data-testid="fees-waiting">{{ t('fw.waiting', { n: book.waiting, v: money(book.waiting_amount, book.currency) }) }}</div>
 
       <div class="ox-tabs" role="tablist">
@@ -192,4 +225,15 @@ function sent() {
 .fee-lines td.hand { white-space: normal; }
 .ox-tabs { margin-top: 14px; }
 .neg { color: #2f7a2a; }
+.limit { margin-top: 14px; }
+.limit .s { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+.limit .ox-panel-h { gap: 10px; }
+.chip { font-size: 12.5px; padding: 2px 10px; border-radius: 999px; }
+.chip.bad { background: #b3261e; color: #fff; } .chip.warn { background: #fbe3c2; color: #6b3a00; }
+.lm-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.lm-track { position: relative; height: 10px; border-radius: 999px; background: #efe6dc; margin-top: 8px; overflow: hidden; }
+.lm-track i { display: block; height: 100%; border-radius: 999px; background: #7a9a5b; }
+.lm-track i.l1 { background: #d9a520; } .lm-track i.l2 { background: #d9731c; } .lm-track i.full { background: #b3261e; }
+.lm-track u { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(60, 30, 10, .35); }
+.events { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13.5px; }
 </style>

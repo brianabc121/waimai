@@ -50,6 +50,92 @@ func (s *Server) platformFeeRoutes(auth, admin *gin.RouterGroup) {
 	admin.POST("/fees/merchants/:mid/waive", s.adminFeeChange((*app.App).WaiveFee))
 	admin.POST("/fees/merchants/:mid/adjust", s.adminFeeChange((*app.App).AdjustFee))
 	admin.POST("/fees/merchants/:mid/refund", s.adminFeeChange((*app.App).RefundFeePrepaid))
+
+	// the limits, who is stopped and who is let through (§4.4, §4.8–§4.11)
+	auth.GET("/merchant/branches/:bid/fees/state", s.feeState)
+	auth.GET("/merchant/branches/:bid/fees/lock", s.feeLockNow)
+	auth.GET("/hq/:mid/fees/state", s.withHQ("", func(c *gin.Context, sc *app.HQScope) {
+		out, err := s.App.HQFeeState(c, sc.MerchantID)
+		reply(c, out, err)
+	}))
+	admin.GET("/fees/limits", s.adminFeeLimits)
+	admin.PUT("/fees/limits/:currency", s.adminSaveFeeLimit)
+	admin.PUT("/fees/merchants/:mid/limit", s.adminSaveFeeOwnLimit)
+	admin.POST("/fees/merchants/:mid/pass", s.adminFeePass)
+	admin.DELETE("/fees/merchants/:mid/pass", s.adminEndFeePass)
+}
+
+// feeState is what the top of a store's pages says of its merchant's fees:
+// stopped, let through, near a limit. For those who see the bills; that the
+// store is stopped everyone at it knows from their sign-in (fee_lock).
+func (s *Server) feeState(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.FeeStateOf(c, bid)
+	reply(c, out, err)
+}
+
+// feeLockNow is whether the store's merchant can only look now, for anyone
+// at the store. Their sign-in says so too (fee_lock); a page with no stream
+// of its own asks this now and then, so that the bar on top of it follows
+// without the page being loaded again (§4.9).
+func (s *Server) feeLockNow(c *gin.Context) {
+	bid, ok := branchScope(c, pAny)
+	if !ok {
+		return
+	}
+	c.JSON(200, gin.H{"fee_lock": currentUser(c).FeeLockIn(bid)})
+}
+
+func (s *Server) adminFeeLimits(c *gin.Context) {
+	out, err := s.App.FeeLimits(c)
+	reply(c, out, err)
+}
+
+func (s *Server) adminSaveFeeLimit(c *gin.Context) {
+	var in app.FeeLimitInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveFeeLimit(c, adminActor(c), c.Param("currency"), in)
+	reply(c, out, err)
+}
+
+func (s *Server) adminSaveFeeOwnLimit(c *gin.Context) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	var in app.FeeOwnLimitInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveFeeOwnLimit(c, adminActor(c), mid, in)
+	reply(c, out, err)
+}
+
+func (s *Server) adminFeePass(c *gin.Context) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	var in app.FeePassInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SetFeePass(c, adminActor(c), mid, in)
+	reply(c, out, err)
+}
+
+func (s *Server) adminEndFeePass(c *gin.Context) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	out, err := s.App.EndFeePass(c, adminActor(c), mid)
+	reply(c, out, err)
 }
 
 func feeLineFilter(c *gin.Context) app.FeeLineFilter {

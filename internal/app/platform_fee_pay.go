@@ -508,14 +508,21 @@ func feeReason(s string) (string, error) {
 }
 
 // bookFeePay books a confirmed payment, once (W65): fee_due −x,
-// fee_received +x, under the payment's own key.
-func bookFeePay(ctx context.Context, tx pgx.Tx, id, merchantID, branchID int64, currency string, x int64, actor AdminActor, note string) error {
+// fee_received +x, under the payment's own key. dueThen is what the
+// merchant owed when it sent the payment in: confirmed at no less, the book
+// counts as paid off and a stopped merchant works again, although orders
+// completed since added a little (FW14).
+func bookFeePay(ctx context.Context, tx pgx.Tx, id, merchantID, branchID int64, currency string, x, dueThen int64, actor AdminActor,
+	note string) error {
 	due, recv, err := feePair(ctx, tx, acctFeeReceived, merchantID, branchID, currency)
 	if err != nil {
 		return err
 	}
-	return postNew(ctx, tx, journal{Kind: "fee_pay", Idem: fmt.Sprintf("fee_pay:%d", id), BranchID: branchID, Currency: currency,
-		Actor: Actor{Type: "admin", ID: actor.ID}, Note: note}, posting{due.ID, -x}, posting{recv.ID, x})
+	if err := postNew(ctx, tx, journal{Kind: "fee_pay", Idem: fmt.Sprintf("fee_pay:%d", id), BranchID: branchID, Currency: currency,
+		Actor: Actor{Type: "admin", ID: actor.ID}, Note: note}, posting{due.ID, -x}, posting{recv.ID, x}); err != nil {
+		return err
+	}
+	return feeBookSync(ctx, tx, merchantID, currency, feeSync{PaidOff: dueThen > 0 && x >= dueThen, By: actor})
 }
 
 // ConfirmFeePayment books a payment the platform found in its account
@@ -534,8 +541,9 @@ func (a *App) ConfirmFeePayment(ctx context.Context, actor AdminActor, id, amoun
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var p FeePayment
-		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, amount, status FROM fee_payments WHERE id = $1 FOR UPDATE`, id).
-			Scan(&p.MerchantID, &p.BranchID, &p.Currency, &p.Amount, &p.Status)
+		var dueThen int64
+		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, amount, status, due_then FROM fee_payments WHERE id = $1
+			FOR UPDATE`, id).Scan(&p.MerchantID, &p.BranchID, &p.Currency, &p.Amount, &p.Status, &dueThen)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -556,7 +564,7 @@ func (a *App) ConfirmFeePayment(ctx context.Context, actor AdminActor, id, amoun
 		if x != p.Amount && note == "" {
 			return ErrValidation("write why it is another amount than the merchant said")
 		}
-		if err := bookFeePay(ctx, tx, id, p.MerchantID, p.BranchID, p.Currency, x, actor, note); err != nil {
+		if err := bookFeePay(ctx, tx, id, p.MerchantID, p.BranchID, p.Currency, x, dueThen, actor, note); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE fee_payments SET status = 'confirmed', confirmed = $2, decided_by = $3, decided_at = now(),
@@ -671,6 +679,10 @@ func (a *App) RevokeFeePayment(ctx context.Context, actor AdminActor, id int64, 
 			posting{due.ID, *x}, posting{recv.ID, -*x}); err != nil {
 			return err
 		}
+		// what is owed is back: at the limit the merchant can only look again
+		if err := feeBookSync(ctx, tx, p.MerchantID, p.Currency, feeSync{By: actor}); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE fee_payments SET status = 'revoked', revoked_by = $2, revoked_at = now(), revoke_note = $3
 			WHERE id = $1`, id, actor.ID, note); err != nil {
 			return err
@@ -771,7 +783,7 @@ func (a *App) RecordFeeReceipt(ctx context.Context, actor AdminActor, merchantID
 			in.Amount, in.Method, in.PaidAt, in.Note, due.Balance, actor.ID).Scan(&id); err != nil {
 			return wrap("fee receipt", err)
 		}
-		if err := bookFeePay(ctx, tx, id, merchantID, branchID, in.Currency, in.Amount, actor, in.Note); err != nil {
+		if err := bookFeePay(ctx, tx, id, merchantID, branchID, in.Currency, in.Amount, due.Balance, actor, in.Note); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "fee.receipt", "fee_payment", id, map[string]any{"merchant": merchantID, "currency": in.Currency,
@@ -825,6 +837,9 @@ func (a *App) feeChange(ctx context.Context, actor AdminActor, merchantID int64,
 		}
 		if !fresh {
 			return Err(http.StatusConflict, "WALLET_DUPLICATE", "this change was already booked: look again")
+		}
+		if err := feeBookSync(ctx, tx, merchantID, in.Currency, feeSync{By: actor}); err != nil {
+			return err
 		}
 		return adminAudit(ctx, tx, actor, strings.Replace(kind, "fee_", "fee.", 1), "wallet_journal", jid, map[string]any{
 			"merchant": merchantID, "currency": in.Currency, "amount": in.Amount, "note": in.Note, "due_before": due.Balance,
@@ -925,6 +940,9 @@ func offsetSettlement(ctx context.Context, tx pgx.Tx, id int64) error {
 			if err := postNew(ctx, tx, journal{Kind: "fee_offset", Idem: fmt.Sprintf("fee_offset:%d", id), BranchID: branchID,
 				Currency: currency, Actor: Actor{Type: "system"}, Note: "coupon statement " + month},
 				posting{due.ID, -x}, posting{off.ID, x}); err != nil {
+				return err
+			}
+			if err := feeBookSync(ctx, tx, merchantID, currency, feeSync{}); err != nil {
 				return err
 			}
 		} else {

@@ -81,6 +81,13 @@ type Branch struct {
 	// Suspended is set by the platform on the whole merchant. Customers cannot
 	// order; staff can still sign in and finish the orders already in progress.
 	Suspended bool `json:"suspended"`
+	// FeeLocked: the merchant owes the platform's fee up to its limit and
+	// can only look (docs/PLATFORM_FEE_DESIGN.md §4.9, §4.10). No new order,
+	// booking, number or table is begun, by customers or by staff; what was
+	// begun before goes on, and an order or a table already there may still
+	// add. Customers are told only that the store is not taking orders, so
+	// this never leaves the server.
+	FeeLocked bool `json:"-"`
 	// MenuLang is the language the merchant writes the menu in; customers
 	// reading one of MenuLangsOff get the English menu (docs/I18N_DESIGN.md §6).
 	MenuLang     string   `json:"menu_lang"`
@@ -133,8 +140,16 @@ var errOpeningSoon = Err(http.StatusConflict, "STORE_OPENING_SOON", "this store 
 
 var errStoreClosed = Err(http.StatusConflict, "STORE_CLOSED", "the store is not taking orders right now")
 
-// takesOrders is false while the store paused itself or the platform suspended the merchant.
-func (b *Branch) takesOrders() bool { return !b.Paused && !b.Suspended }
+// takesOrders is false while the store paused itself, the platform
+// suspended the merchant, or the merchant can only look for what it owes
+// the platform (FW13).
+func (b *Branch) takesOrders() bool { return !b.Paused && !b.Suspended && !b.FeeLocked }
+
+// takesMore: an order or a table that is there already may add to itself.
+// A store that paused itself or was suspended takes nothing more; one that
+// can only look for its fees finishes what it has in hand, an add-on
+// included (docs/PLATFORM_FEE_DESIGN.md §4.9).
+func (b *Branch) takesMore() bool { return !b.Paused && !b.Suspended }
 
 func (b *Branch) taxConfig() TaxConfig {
 	return TaxConfig{TaxRateBP: b.TaxRateBP, TaxInclusive: b.TaxInclusive,
@@ -214,7 +229,7 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, phone_
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
 	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot,
 	booking_settings, service_fee_on_service, home_review, busy_minutes[busy_level + 1], COALESCE(day_reset_next, ''),
-	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), ''), logo_url, cover_url`
+	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), ''), logo_url, cover_url, fee_locked(merchant_id) IS NOT NULL`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -225,7 +240,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
 		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview, &b.BusyAdd,
-		&b.DayResetNext, &b.DayResetFrom, &b.LogoURL, &b.CoverURL)
+		&b.DayResetNext, &b.DayResetFrom, &b.LogoURL, &b.CoverURL, &b.FeeLocked)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound

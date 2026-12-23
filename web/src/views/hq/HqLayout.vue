@@ -21,6 +21,7 @@ import '../../hqInterstore'
 import '../../hqSettings'
 import '../openapi/openApiStrings'
 import { useShell } from '../../shell'
+import FeeLockBar from '../FeeLockBar.vue'
 import { mark, markColor, type HQStore } from '../../hq'
 
 const router = useRouter()
@@ -153,6 +154,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       </div>
     </nav>
     <main class="shell-main">
+      <FeeLockBar v-if="hq" mode="hq" />
       <div v-if="viewing" class="banner info no-print" style="border-radius:0" data-testid="admin-viewing">
         {{ t('ls.admin_viewing') }} <button class="btn small" style="margin-inline-start:8px" @click="backToAdmin">{{ t('admin_back') }}</button></div>
       <router-view v-if="hq" :key="hq.merchant_id" />

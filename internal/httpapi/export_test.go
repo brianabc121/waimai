@@ -30,3 +30,10 @@ func (s *Server) OpenCachedCallers() int {
 	defer s.open.mu.Unlock()
 	return len(s.open.callers)
 }
+
+// FeeGatedRoute and FeeOpenRoute are the gate's two questions of a route
+// (TestPlatformFeeLockOverHTTP asks them of every route).
+var (
+	FeeGatedRoute = feeGatedRoute
+	FeeOpenRoute  = feeOpenRoute
+)

@@ -367,6 +367,10 @@ func (a *App) openTableTx(ctx context.Context, tx pgx.Tx, tableID int64, guests 
 		if b.Suspended {
 			return errStoreClosed
 		}
+		// no new table while the merchant can only look for its fees (FW13)
+		if err := feeLockedStore(ctx, tx, b); err != nil {
+			return err
+		}
 		no, err := nextOrderNo(ctx, tx, b, nil, TypeDineIn)
 		if err != nil {
 			return err
@@ -567,7 +571,9 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		if err != nil {
 			return err
 		}
-		if !b.takesOrders() {
+		// a table already open goes on while the merchant can only look for
+		// its fees: it may add and pay (FW13)
+		if !b.takesMore() {
 			return errStoreClosed
 		}
 		// Guests order at the table once the store is open (docs/MERCHANT_SIGNUP_DESIGN.md §6.1).

@@ -814,6 +814,18 @@ func (a *App) DeleteMerchant(ctx context.Context, actor AdminActor, id int64, co
 		if owed > 0 {
 			return errCreditOwed(owed)
 		}
+		// a merchant that owes the platform's fee is not deleted: paid, or
+		// waived by the platform, first (docs/PLATFORM_FEE_DESIGN.md §4.13)
+		var feeCur string
+		var feeDue int64
+		err = tx.QueryRow(ctx, `SELECT currency, balance FROM wallet_accounts WHERE merchant_id=$1 AND kind='fee_due' AND balance > 0
+			ORDER BY balance DESC, currency LIMIT 1`, id).Scan(&feeCur, &feeDue)
+		if err == nil {
+			return ErrD(http.StatusConflict, "FEE_OWED", "the merchant owes the platform's fee: it is paid or waived before the merchant is deleted",
+				map[string]any{"currency": feeCur, "due": feeDue})
+		} else if !isNoRows(err) {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE merchants SET deleted_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}

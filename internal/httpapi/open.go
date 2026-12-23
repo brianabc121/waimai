@@ -201,6 +201,11 @@ func (s *Server) openDoor(c *gin.Context) {
 		return
 	}
 	defer release()
+	// the merchant can only look for what it owes the platform: so can its
+	// key (402 FEE_LOCKED, docs/PLATFORM_FEE_DESIGN.md §4.14)
+	if !s.feeGate(c) {
+		return
+	}
 	// a write of the stable API needs its Idempotency-Key (§6.5)
 	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
 		finish, ok := s.openIdem(c, oc)

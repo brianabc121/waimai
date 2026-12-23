@@ -20,6 +20,7 @@ import { OVER_PATH, overFrom } from './plazaOverlay'
 import { viewAsk } from './viewReason'
 import { imPop, popped } from './imPop'
 import { get } from './api'
+import { feeRefused } from './feeRefused'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
@@ -30,6 +31,8 @@ const PlazaOverlay = defineAsyncComponent(() => import('./views/plaza/PlazaOverl
 const ViewReasonDialog = defineAsyncComponent(() => import('./views/admin/ViewReasonDialog.vue'))
 // the open API's sandbox says so on every page (docs/OPEN_API_DESIGN.md §10)
 const SandboxBar = defineAsyncComponent(() => import('./views/sandbox/SandboxBar.vue'))
+// a write refused while the merchant can only look for its platform fees (docs/PLATFORM_FEE_DESIGN.md §4.9)
+const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.vue'))
 const sandbox = ref(false)
 get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox }, () => {})
 
@@ -84,4 +87,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <MessagesPopup v-if="imPop.ever && !popped" />
   <CallLayer /><ClipToast /><HomeGuide />
   <SandboxBar v-if="sandbox" />
+  <FeeLockDialog v-if="feeRefused.lock" />
 </template>

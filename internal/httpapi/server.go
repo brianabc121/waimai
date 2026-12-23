@@ -321,6 +321,11 @@ func permError(c *gin.Context, branchID int64, perms []string) error {
 	if role == "" {
 		return app.ErrNotFound
 	}
+	// a merchant that owes the platform's fee up to its limit can only look
+	// (FW13): the write is about one of its stores and is not an open one
+	if err := feeHeld(c, u, branchID); err != nil {
+		return err
+	}
 	// A workbench sign-in reaches only what the workbench uses: the live
 	// updates, the menu and stations, and what a station or the packing
 	// counter does (docs/STAFF_ACCESS_DESIGN.md §5.4).
@@ -486,6 +491,9 @@ func (s *Server) requireUser(c *gin.Context) {
 		s.App.TouchSession(c, token)
 	}
 	c.Set("user", u)
+	if !s.feeGate(c) {
+		return
+	}
 	c.Next()
 }
 

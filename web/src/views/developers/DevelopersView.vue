@@ -85,7 +85,7 @@ const partnerLimits = computed<Record<string, Lim>>(() => spec.value?.['x-hippo-
 // ---- error codes: [code, HTTP status], as the server answers them ----
 const openErrors: [string, number][] = [
   ['UNAUTHENTICATED', 401], ['KEY_INVALID', 401], ['KEY_REVOKED', 401], ['KEY_EXPIRED', 401], ['KEY_WRONG_SITE', 401],
-  ['KEY_PAUSED', 403], ['IP_NOT_ALLOWED', 403], ['FORBIDDEN', 403], ['KEY_NOT_ALLOWED', 403], ['CUSTOMER_CONTACTS_OFF', 403],
+  ['FEE_LOCKED', 402], ['KEY_PAUSED', 403], ['IP_NOT_ALLOWED', 403], ['FORBIDDEN', 403], ['KEY_NOT_ALLOWED', 403], ['CUSTOMER_CONTACTS_OFF', 403],
   ['API_MONEY_CAP', 403], ['NOT_FOUND', 404], ['IDEMPOTENCY_CONFLICT', 409], ['IDEMPOTENCY_IN_PROGRESS', 409],
   ['INVALID_STATE', 409], ['VERSION_CONFLICT', 409], ['QUOTE_CHANGED', 409], ['VALIDATION', 422], ['RANGE_TOO_LONG', 422],
   ['CHECK_REQUIRED', 422], ['CHECK_DIGITS', 422], ['CHECK_WRONG', 422], ['PHONE_*', 422],
@@ -115,7 +115,7 @@ const firstCall = computed(() => {
 
 // ---- changelog, newest first ----
 const changes: [string, string][] = [
-  ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12'], ['2026-12-17', 'dv.c.11'], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12'], ['2026-12-17', 'dv.c.11'], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 
@@ -368,6 +368,10 @@ onMounted(async () => {
 .dv table.tbl caption { text-align: left; font-weight: 600; padding: 4px 0; }
 .dv table.tbl th, .dv table.tbl td { border-bottom: 1px solid var(--dv-line); padding: 6px 8px; text-align: left; vertical-align: top; }
 .dv table.tbl th { background: var(--dv-soft); font-weight: 600; }
+/* What a row means is prose with names of codes and events in it
+   (merchant.fee_unlocked): a long name breaks before it pushes the table off
+   a phone's side. */
+.dv table.tbl td:last-child { overflow-wrap: anywhere; }
 .dv .ref-bar { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
 .dv .ref-bar input { flex: 1; max-width: 420px; padding: 6px 10px; border: 1px solid var(--dv-line); border-radius: 6px; font-size: 14px; }
 .dv .group h3 { margin-top: 20px; }

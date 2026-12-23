@@ -45,7 +45,7 @@ func (a *App) takeServiceTicket(ctx context.Context, b *Branch, set QueueSetting
 	if !set.Service {
 		return nil, errQueueClosed
 	}
-	if in.Source == "qr" && (set.Paused || b.Suspended) {
+	if in.Source == "qr" && (set.Paused || b.Suspended || b.FeeLocked) {
 		return nil, errQueueClosed
 	}
 	if in.Source == "qr" && b.Preparing {

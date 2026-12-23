@@ -801,7 +801,7 @@ func (a *App) TakeTicket(ctx context.Context, branchID int64, in TakeTicketInput
 	if !set.Restaurant {
 		return nil, errQueueClosed
 	}
-	if in.Source == "qr" && (set.Paused || b.Suspended) {
+	if in.Source == "qr" && (set.Paused || b.Suspended || b.FeeLocked) {
 		return nil, errQueueClosed
 	}
 	if in.Source == "qr" && b.Preparing {
@@ -1422,7 +1422,7 @@ func (a *App) publicQueue(ctx context.Context, branchID int64, screen bool) (*Qu
 
 func (st *queueState) public(screen bool) *QueuePublic {
 	out := &QueuePublic{Slug: st.branch.Slug, Store: st.branch.Name, StoreEn: st.branch.NameEn, Country: strings.ToUpper(st.branch.CountryCode), Open: st.set.Restaurant || st.set.Service,
-		Paused: st.set.Paused || st.branch.Suspended, Preparing: st.branch.Preparing, Groups: []QueuePublicGroup{}, Calling: []QueueCall{}, Skipped: []string{}, Now: st.now}
+		Paused: st.set.Paused || st.branch.Suspended || st.branch.FeeLocked, Preparing: st.branch.Preparing, Groups: []QueuePublicGroup{}, Calling: []QueueCall{}, Skipped: []string{}, Now: st.now}
 	out.Settings.CallAlertMinutes, out.Settings.RequeueAfter = st.set.CallAlertMinutes, st.set.RequeueAfter
 	// Table groups only while the restaurant queue is on (or a table number
 	// of today is still out): a spa that queues for services alone shows no

@@ -89,11 +89,15 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # -p 1: the test packages share one database and one job queue.
-      # Under -race the app package takes 5–7 minutes and httpapi about one
-      # (2026-12-11, once the tests made their accounts with a light password
-      # hash, app.PasswordCost; before, they took 45–66 and 11–17). A test that
-      # hangs fails after 25 minutes rather than holding the run for 75.
-      - run: go test -count=1 -race -p 1 -timeout 25m ./...
+      # Under -race the app package took 5–7 minutes and httpapi about one on
+      # 2026-12-11 (once the tests made their accounts with a light password
+      # hash, app.PasswordCost; before, they took 45–66 and 11–17). With the
+      # tests added since, the app package takes 13–22 minutes, as fast as the
+      # machine the run gets (770–1330 s over eight runs of main, 2026-12-23),
+      # and on a slow one it was cut off at 25 minutes with nothing hanging
+      # (pull request 640). So a package has 40 minutes: a test that hangs
+      # still fails well before the job's own limit.
+      - run: go test -count=1 -race -p 1 -timeout 40m ./...
       # the address rules against brian's whole test sets (36400 addresses, the
       # pasted messages; docs/ADDRESS_PASTE_DESIGN.md section 10): minutes under
       # -race, which skips them, seconds without it
