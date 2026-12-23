@@ -104,7 +104,8 @@ try {
   // ---- the bill and the takings ----
   await owner.goto(BASE + '/merchant/bills')
   await owner.waitForSelector(tid('bill-table'))
-  const row = owner.locator(`${tid('bill-row')}:has-text("${no}")`)
+  // by the number's own cell: "Hippo-1" over its day "12-23" reads "Hippo-112-23" too
+  const row = owner.locator(tid('bill-row')).filter({ has: owner.locator('.ox-code', { hasText: new RegExp(`^${no}$`) }) })
   await row.waitFor()
   await owner.waitForSelector(tid('bill-fee-col'))
   expect(cents(await row.locator(tid('bill-fee')).innerText()), fee.fee, 'the bill\'s column')
