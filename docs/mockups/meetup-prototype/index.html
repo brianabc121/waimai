@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>活动召集（附近活动）· 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="../merchant-group-order-prototype/mgo.css" />
+<link rel="stylesheet" href="mt.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 活动召集（docs/MEETUP_DESIGN.md）· 效果图原型。?s=1..8 每一张图。
+// 示意：马尼拉，现在是 12 月 23 日（周三）晚上 20:30。人名、店名、地点、价钱都是示意。
+const P = n => `../../../web/public/demo/${n}.jpg`
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  smile: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8h.01M15 9.8h.01" stroke-width="2.4"/>', s, 1.8),
+  mic: (s = 22) => sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', s, 1.9),
+  plus: (s = 22) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', s, 1.8),
+  add: (s = 16) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.4),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  share: (s = 18) => sv('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/>', s, 1.9),
+  copy: (s = 18) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 1.9),
+  dl: (s = 18) => sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', s, 1.9),
+  people: (s = 18) => sv('<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.6"/><path d="M16 14.2A5 5 0 0 1 21 19"/>', s, 1.9),
+  chat: (s = 18) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 1.9),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  check: (s = 14) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.6),
+  chev: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  dn: (s = 14) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.4),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2.2),
+  pin: (s = 16) => sv('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 1.9),
+  cal: (s = 16) => sv('<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>', s, 1.9),
+  coin: (s = 16) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.5h4a1.8 1.8 0 0 1 0 3.6h-3.5a1.8 1.8 0 0 0 0 3.6h4M12 7.5v2M12 16.7v1.8"/>', s, 1.8),
+  star: (s = 16) => sv('<path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>', s, 1.9),
+  heart: (s = 15) => sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', s, 1.9),
+  bell: (s = 16) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 1.9),
+  shield: (s = 16) => sv('<path d="M12 3.5 5 6.5v5c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9v-5z"/><path d="m9 12 2.2 2.2L15.5 10"/>', s, 1.9),
+  flag: (s = 16) => sv('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', s, 1.9),
+  map: (s = 15) => sv('<path d="m3.5 6.5 5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>', s, 1.9),
+  list: (s = 15) => sv('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', s, 2.2),
+  pen: (s = 16) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2),
+  me: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  msg: (s = 18) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  home: (s = 20) => sv('<path d="M4 11 12 4l8 7v9h-5v-5h-6v5H4z"/>', s, 1.8),
+  plaza: (s = 20) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>', s, 1.7),
+  bag: (s = 20) => sv('<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s, 1.8),
+  ticket: (s = 16) => sv('<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="2 2"/>', s, 1.8),
+  gift: (s = 16) => sv('<rect x="4" y="9" width="16" height="11" rx="1"/><path d="M12 9v11M4 13h16M12 9c-2-4-6-4-6-1.5S10 9 12 9c2 0 6 0 6-1.5S14 5 12 9"/>', s, 1.8),
+  lock: (s = 13) => sv('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', s, 2),
+  repeat: (s = 14) => sv('<path d="M4 9a5 5 0 0 1 5-5h8l-3-2M20 15a5 5 0 0 1-5 5H7l3 2"/>', s, 2),
+  camera: (s = 16) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 1.9),
+  qrs: (s = 16) => sv('<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2"/>', s, 1.8),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+
+const U = {
+  jie: { name: '阿杰', c: '#2f6b4f', l: '杰' },
+  maria: { name: 'Maria', c: '#7a4a8c', l: 'M' },
+  lina: { name: 'Lina', c: '#b5532a', l: 'L' },
+  me: { name: '小周', c: '#3b5b8c', l: '周' },
+  ken: { name: 'Ken', c: '#4f6d7a', l: 'K' },
+  ana: { name: 'Ana', c: '#9a5b2e', l: 'A' },
+  bo: { name: '波波', c: '#5c7a3a', l: '波' },
+  yu: { name: '雨桐', c: '#a04a6a', l: '雨' },
+  jay: { name: 'Jay', c: '#3f6f8f', l: 'J' },
+}
+const av = (u, cls = '', st = '') => `<span class="av ${cls}" style="background:${u.c};${st}">${u.l}</span>`
+const bav = (t = '马', cls = '') => `<span class="bav ${cls}">${t}</span>`
+const sbar = (cls = 'qibao', t = '20:30') => `<div class="cbar-s ${cls}"><span>${t}</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const phone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const wbar = (t, r = '', cls = 'cream', time = '20:30') => `${sbar(cls, time)}<div class="wbar"><span class="ic">${I.back()}</span><b>${t}</b>${r}</div>`
+const faces = (us, more = '') => `<span class="z-faces">${us.map(u => av(u)).join('')}${more ? `<small>${more}</small>` : ''}</span>`
+
+// 示意二维码（不是真码）
+function qr(seed = 7) {
+  let s = seed, cells = ''
+  const N = 29, rnd = () => (s = (s * 16807) % 2147483647) / 2147483647
+  const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#2f1810"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#2f1810"/>`
+  const inF = (x, y) => (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!inF(x, y) && rnd() > 0.52) cells += `<rect x="${x}" y="${y}" width="1" height="1" fill="#2f1810"/>`
+  return `<svg viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${cells}${finder(0, 0)}${finder(N - 7, 0)}${finder(0, N - 7)}</svg>`
+}
+
+// ---------- 活动（示意数据） ----------
+const E = {
+  bad: { em: '🏸', bg: 'linear-gradient(135deg,#4c9c74,#1f5f47)', cat: '运动健身', t: '周六下午 BGC 羽毛球双打', when: '12月26日 周六 15:00', d: ['12月', '26', '周六'], place: 'BGC 羽毛球馆 3 号场', area: 'Taguig', km: '3.2 公里', fee: 'AA 约 ₱250', go: 4, max: 12, min: 6, st: 'need', stx: '还差 2 人成行', host: U.jie, hm: '办过 5 次', fans: [U.jie, U.maria, U.ken], more: '41 人感兴趣' },
+  hot: { photo: 'beef-noodle-soup', cat: '美食饭局', t: '圣诞夜川菜局，8 人一桌', when: '12月25日 周五 19:00', d: ['12月', '25', '周五'], place: '马卡蒂小馆', area: 'Makati', km: '0.8 公里', fee: 'AA 约 ₱450', go: 5, max: 8, min: 6, st: 'need', stx: '还差 1 人成行', host: U.lina, hm: '第一次发起', fans: [U.lina, U.ana, U.yu], more: '12 人感兴趣', store: true },
+  taste: { photo: 'bento', cat: '商家活动', biz: true, t: '新品试吃会：冬季川味 6 款', when: '12月27日 周日 14:00', d: ['12月', '27', '周日'], place: '马卡蒂小馆', area: 'Makati', km: '0.8 公里', fee: '免费 · 签到送 ₱50 券', go: 14, max: 20, st: 'open', stx: '还有 6 个名额', brand: '马卡蒂小馆', fans: [U.bo, U.jay, U.ana], more: '37 人感兴趣' },
+  fire: { em: '🎆', bg: 'linear-gradient(135deg,#2a2f6b,#6b2a5a)', cat: '节日聚会', t: '跨年夜 Ayala 草坪野餐看烟花', when: '12月31日 周四 21:00', d: ['12月', '31', '周四'], place: 'Ayala Triangle Gardens', area: 'Makati', km: '1.1 公里', fee: '免费 · 吃的一起拼单', go: 30, max: 30, st: 'full', stx: '已满 · 候补 3', host: U.maria, hm: '办过 2 次', fans: [U.maria, U.yu, U.bo], more: '86 人感兴趣' },
+  bake: { em: '🧁', bg: 'linear-gradient(135deg,#f2b8a2,#d77a8a)', cat: '亲子', biz: true, t: '亲子烘焙体验：圣诞姜饼屋', when: '12月27日 周日 10:00', d: ['12月', '27', '周日'], place: '甜心烘焙', area: 'Makati', km: '2.0 公里', fee: '₱800 / 组 · 报名就是约名额', go: 7, max: 10, st: 'open', stx: '剩 3 个名额', brand: '甜心烘焙', bt: '甜', fans: [U.ana, U.yu, U.me], more: '22 人感兴趣' },
+  book: { em: '📚', bg: 'linear-gradient(135deg,#c79a5b,#8a5a2b)', cat: '兴趣', t: '每周四中文读书会：《活着》', when: '12月24日 周四 19:30', d: ['12月', '24', '周四'], place: 'Salcedo 一楼咖啡馆', area: 'Makati', km: '0.6 公里', fee: '到场付 ₱150 含饮料', go: 6, max: 10, min: 4, st: 'ok', stx: '已够 4 人', host: U.ken, hm: '办过 11 次', fans: [U.ken, U.lina, U.me], more: '9 人感兴趣', weekly: true },
+  run: { em: '🏃', bg: 'linear-gradient(135deg,#f0a640,#d2622b)', cat: '运动健身', t: 'BGC 周日晨跑 6 公里', when: '12月27日 周日 06:00', d: ['12月', '27', '周日'], place: 'BGC High Street', area: 'Taguig', km: '3.5 公里', fee: '免费', go: 15, max: 40, min: 5, st: 'ok', stx: '已够 5 人', host: U.jay, hm: '办过 8 次', fans: [U.jay, U.bo, U.ken], more: '28 人感兴趣', weekly: true },
+  home: { em: '🧧', bg: 'linear-gradient(135deg,#c0392b,#8e1d12)', cat: '同乡老乡', t: '福建老乡年末聚餐，报名要审核', when: '12月30日 周三 18:30', d: ['12月', '30', '周三'], place: '帝王海鲜酒家', area: 'Pasay', km: '6.4 公里', fee: 'AA 约 ₱600', go: 32, max: 40, min: 20, st: 'ok', stx: '已够 20 人', host: U.yu, hm: '办过 3 次', fans: [U.yu, U.bo, U.ana], more: '15 人感兴趣', approve: true },
+  far: { em: '🎤', bg: 'linear-gradient(135deg,#7b4bb3,#3a2a7a)', cat: '节日聚会', t: '宿务华人跨年晚会', when: '12月31日 周四 19:00', d: ['12月', '31', '周四'], place: 'Cebu IT Park', area: 'Cebu', km: '外地 · 570 公里', fee: '到场付 ₱300', go: 186, max: 300, st: 'open', stx: '还有 114 个名额', host: U.ana, hm: '办过 4 次', fans: [U.ana, U.jay, U.lina], more: '1.2 千人感兴趣' },
+}
+const cover = (e, h = '', tags = '') => e.photo
+  ? `<div class="z-cover" style="${h}background-image:linear-gradient(180deg,rgba(0,0,0,0) 55%,rgba(0,0,0,.25)),url(${P(e.photo)})">${tags}</div>`
+  : `<div class="z-cover" style="${h}background:${e.bg}"><span class="dots"></span><span class="em">${e.em}</span>${tags}</div>`
+const ctag = e => `<span class="tg ${e.biz ? 'biz' : ''}">${e.biz ? '商家 · ' : ''}${e.cat}</span>${e.st === 'full' ? '<span class="tg2 am">已满</span>' : e.st === 'ok' ? '<span class="tg2">人够了</span>' : ''}`
+const pct = (a, b) => Math.min(100, Math.round(a / b * 100))
+const prog = (e) => `<div class="z-prog"><div class="bar"><i class="${e.st === 'ok' || e.st === 'full' ? 'ok' : ''}" style="width:${pct(e.go, e.max)}%"></i>${e.min ? `<em style="left:${pct(e.min, e.max)}%"></em>` : ''}</div>
+  <div class="tx"><span><b>${e.go}</b> / ${e.max} 人${e.min ? ` · 至少 ${e.min} 人成行` : ''}</span><span class="${e.st === 'need' ? 'need' : e.st === 'ok' ? 'ok' : ''}">${e.stx}</span></div></div>`
+const hostLine = e => e.biz
+  ? `${bav(e.bt || '马')}<b>${e.brand}</b><span class="m-tag gd" style="font-size:10.5px;line-height:16px;padding:0 5px">商家</span>`
+  : `${av(e.host)}<b>${e.host.name}</b><span>${e.hm}</span>`
+
+function ecard(e, cls = '') {
+  return `<div class="z-ecard ${cls}">${cover(e, '', ctag(e))}<div class="bd">
+    <span class="when">${e.when}${e.weekly ? ' · 每周' : ''}</span>
+    <span class="t">${e.t}</span>
+    <span class="where">${I.pin(13)}${e.place} · ${e.area} · ${e.km}</span>
+    <span class="fee">${I.coin(13).replace('<svg', '<svg style="display:inline;vertical-align:-2px"')} <b>${e.fee}</b>${e.approve ? ' · <span style="color:var(--amber)">报名要同意</span>' : ''}</span>
+    ${prog(e)}
+    <div class="host">${hostLine(e)}<span class="r">${faces(e.fans.slice(0, 3))}</span></div>
+  </div></div>`
+}
+function erow(e, st = '') {
+  return `<div class="z-erow">${cover(e, '', e.biz ? '<span class="tg biz">商家</span>' : '')}<div class="bd">
+    <span class="when">${e.when}${e.weekly ? ' · 每周' : ''}</span><span class="t">${e.t}</span>
+    <span class="where">${e.place} · ${e.km}</span>
+    <span class="st">${st || `<b>${e.go}/${e.max}</b> 人 · <span class="${e.st === 'need' ? 'need' : e.st === 'ok' ? 'ok' : ''}">${e.stx}</span>`}</span>
+    <span class="st" style="color:#5b4638">${e.fee}</span>
+  </div></div>`
+}
+function mcard(e, btn = '报名', cls = '', foot = '') {
+  return `<div class="z-mcard ${cls}">${cover(e, '', ctag(e))}<div class="bd">
+    <span class="kd"><b>活动</b>${e.biz ? `${e.brand} 发起` : `${e.host.name} 发起`}</span>
+    <span class="t">${e.t}</span>
+    <span class="ln">${I.cal(13)}${e.when}</span>
+    <span class="ln">${I.pin(13)}${e.place} · ${e.km}</span>
+    <span class="ln">${I.coin(13)}${e.fee}</span>
+    <div class="go"><small>${foot || `<b>${e.go}/${e.max}</b> 人 · ${e.stx}<br>周六 13:00 截止`}</small><span class="${btn === '已报名' ? 'out' : btn === '已满' ? 'dis' : ''}">${btn}</span></div>
+  </div></div>`
+}
+const tabbar = (on = 1) => `<div class="tabbar">${[[I.home(), '首页'], [I.plaza(), '广场'], [I.bag(), '订单'], [I.me(20), '我的']].map(([i, t], k) => `<span class="${k === on ? 'on' : ''}">${i}${t}</span>`).join('')}</div>`
+const ptop = (on = 'ev') => `${sbar()}<div class="z-ptop qibao"><div class="r1"><span class="ct">${I.pin(16)}Makati <small>100 公里内</small>${I.dn(13)}</span><span class="sr">${I.search(19)}</span><span class="sr" style="margin-left:0">${I.me(20)}</span></div>
+  <div class="chs">${[['fd', '动态'], ['ev', '活动'], ['nw', '新闻'], ['mk', '二手闲置'], ['jb', '求职招聘']].map(([k, t]) => `<span class="${k === on ? 'on' : ''}">${t}</span>`).join('')}</div></div>`
+const sec = (h, inner, r = '') => `<div class="z-sec"><h5>${h}${r ? `<span class="r">${r}</span>` : ''}</h5>${inner}</div>`
+const sw = (on = true) => `<span class="z-sw ${on ? 'on' : ''}"></span>`
+const stp = (n) => `<span class="stp"><i>−</i><b>${n}</b><i>+</i></span>`
+const mk = n => `<b class="z-mk" style="position:static;display:inline-block;vertical-align:middle;margin-right:6px">${n}</b>`
+
+// ================= 第 1 张：顾客发起活动 =================
+function s1() {
+  const f1 = `${wbar('发起活动', '<span style="font-size:13px;color:var(--muted)">存草稿</span>')}<div class="z-steps3"><span class="on"></span><span></span><span></span></div>
+  <div class="z-form">
+    ${sec('分类', `<div class="z-chips"><span>美食饭局</span><span class="on">运动健身</span><span>户外出游</span><span>兴趣</span><span>亲子</span><span>讲座学习</span><span>节日聚会</span><span>公益志愿</span><span>同乡老乡</span><span>其他</span></div>
+      <span class="z-lb">“商家活动”只有商家能选。投资理财、招商、陪玩约会这类活动不能办。</span>`)}
+    ${sec('封面', `<div style="display:grid;grid-template-columns:1fr 70px;gap:8px">${cover(E.bad, 'height:96px;border-radius:10px;')}<div style="display:grid;gap:6px"><span class="z-in" style="justify-content:center;font-size:12px;min-height:44px">${I.camera(16)}</span><span style="font-size:11px;color:var(--muted);line-height:1.4">不传就用分类插画</span></div></div>`)}
+    ${sec('标题', `<div class="z-in">周六下午 BGC 羽毛球双打<span class="r">13/40</span></div>`)}
+    ${sec('介绍', `<div class="z-in ta">两片场地打双打，新手也欢迎，会安排轮换。自己带拍，球我来买。打完附近一起吃个饭（自愿）。</div><span class="z-lb">还能加 9 张图</span>`)}
+  </div>
+  <div class="z-foot"><span class="cbtn pri">下一步</span></div>`
+
+  const f2 = `${wbar('发起活动', '<span style="font-size:13px;color:var(--muted)">存草稿</span>')}<div class="z-steps3"><span class="on"></span><span class="on"></span><span></span></div>
+  <div class="z-form">
+    ${sec('时间', `<div class="z-in">${I.cal(15)}12月26日 周六 15:00<span class="r">到 17:00 · 2 小时</span></div>`)}
+    ${sec('地点', `<div class="z-seg"><span class="on">公共地点</span><span>一家店</span><span>私人地点<small>通过才给地址</small></span></div>
+      <div class="z-mapmini"><span class="pin">${I.pin(26)}</span><span class="lb">BGC 羽毛球馆</span></div>
+      <div class="z-in">BGC 羽毛球馆 3 号场<span class="r">大家看到的地点名</span></div>`)}
+    ${sec('人数', `<div class="z-num" style="justify-content:space-between"><span>最多<small style="display:block">含你自己</small></span>${stp(12)}</div>
+      <div class="z-num" style="justify-content:space-between"><span>至少几人成行<small style="display:block">截止时不够就自动取消</small></span>${stp(6)}</div>
+      <div class="z-num" style="justify-content:space-between"><span>每人能带朋友<small style="display:block">朋友占名额</small></span>${stp(1)}</div>`)}
+    ${sec('报名截止', `<div class="z-chips"><span class="on">开始前 2 小时 · 周六 13:00</span><span>前 1 天</span><span>自己选</span></div>`)}
+  </div>
+  <div class="z-foot"><span class="cbtn">上一步</span><span class="cbtn pri">下一步</span></div>`
+
+  const f3 = `${wbar('发起活动', '<span style="font-size:13px;color:var(--muted)">存草稿</span>')}<div class="z-steps3"><span class="on"></span><span class="on"></span><span class="on"></span></div>
+  <div class="z-form">
+    ${sec('费用', `<div class="z-seg"><span>免费</span><span class="on">AA</span><span>到场付</span></div>
+      <div class="z-in">约 ₱250 / 人（场地费和球）</div>
+      <div class="z-tip">${I.info(14)}<span>只是说明，<b>平台不收钱、不经手</b>。活动上会写“别提前转账给不认识的人”。</span></div>`)}
+    ${sec('报名方式', `<div class="z-seg"><span class="on">直接报名</span><span>报名要我同意</span></div>
+      <div class="z-in" style="font-size:13px">你的水平？新手 / 会打 / 常打<span class="r">问题 1/3</span></div>`)}
+    ${sec('谁能看到', `<div class="z-seg"><span class="on">公开<small>广场能找到</small></span><span>只发到群里</span><span>拿到链接的人</span></div>
+      <div class="z-line"><span class="grow">同时发到动态<small>动态里大家能看到、评论，卡片上直接报名</small></span>${sw()}</div>
+      <div class="z-line"><span class="grow">活动群<small>报名的人自动进，结束 7 天后解散</small></span>${sw()}</div>
+      <span class="z-lb">发出后只能放宽（链接 → 公开），不能收窄。</span>`)}
+  </div>
+  <div class="z-foot"><span class="cbtn pri">发出活动</span></div>`
+
+  return board('顾客发起活动：三步填完，发出去就能报名',
+    '入口：广场“活动”频道的“发起活动”、我的活动、自建群“+ → 活动”。新号（注册 7 天内又没下过单）同时只能有 1 个、最多 10 人，先审核再出现。商家在后台“市场营销 → 活动召集”发，表单差不多（第 7 张）。',
+    `<div class="phones3">${phone(f1, '① 分类、封面、标题、介绍。标题和介绍过社区词库，图片过 AI 审核；写到转账、收款码、投资这类词先审（HZ3、HZ4、HZ55、HZ57）。')}
+      ${phone(f2, '② 时间、地点、人数、报名截止。地点三种：公共地点、平台上的一家店、私人地点（报名通过的人才看到详细地址）。至少 3 人，不做一对一约见；至少几人成行，截止时不够自动取消（HZ5–HZ8、HZ56）。')}
+      ${phone(f3, '③ 费用只是说明，平台不收钱；报名方式和报名问题；谁能看到；默认同时发到动态（一个活动只有一条帖子，评论都在它上面）；可以开活动群（HZ9–HZ13、HZ40）。')}</div>`)
+}
+
+// ================= 第 2 张：活动页和报名 =================
+function s2() {
+  const e = E.bad
+  const page = (dim = false) => `${sbar('onimg')}<div class="z-hero">${cover(e)}<div class="tb"><span>${I.back(20)}</span><span class="g"><span>${I.share(18)}</span><span>${I.dots(18)}</span></span></div></div>
+  <div class="z-page">
+    <div style="display:flex;gap:6px"><span class="m-tag gr">运动健身</span><span class="m-tag red">还差 2 人成行</span></div>
+    <h3>${e.t}</h3>
+    <div class="z-kvs">
+      <div class="z-kv">${I.cal(17)}<span>12月26日 周六 15:00–17:00<small>还有 2 天 · 周六 13:00 报名截止</small></span><span class="r">加到日历</span></div>
+      <div class="z-kv">${I.pin(17)}<span>BGC 羽毛球馆 3 号场<small>Taguig · 离你 3.2 公里</small></span><span class="r">导航</span></div>
+      <div class="z-kv">${I.coin(17)}<span>AA 约 ₱250 / 人<small>场地费和球 · 平台不经手钱</small></span><span></span></div>
+    </div>
+    ${prog(e)}
+    <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">${faces([U.jie, U.maria, U.ken, U.bo])}<span>4 人报名 · <b style="color:#2f1810">41</b> 人感兴趣</span></div>
+    <div class="z-host">${av(U.jie)}<div><b>阿杰</b><small>办过 5 次 · 去过的人 42 · 临时取消 0</small></div><span class="r">${I.chev()}</span></div>
+    <div class="z-box"><h6>讨论 <small>6</small><span class="r">全部 ${I.chev(12)}</span></h6>
+      <div class="z-cmt">${av(U.maria)}<div><b>Maria <time>2 小时前</time></b>新手可以吗？好久没打了</div></div>
+      <div class="z-cmt">${av(U.jie)}<div><b>阿杰 <span class="mbadge">发起人</span> <time>1 小时前</time></b>可以！会安排新手一起轮换</div></div></div>
+  </div>
+  <div class="z-bot"><span class="cbtn">${I.star(16)}感兴趣</span><span class="cbtn pri" style="flex:1">报名</span></div>`
+
+  const sheet = `${page()}<div class="mask"></div><div class="sheet" style="gap:11px">
+    <span class="grip"></span>
+    <b style="font-size:16px;color:#2f1810">报名 · 周六下午 BGC 羽毛球双打</b>
+    <div style="display:grid;gap:6px"><span class="z-lb">阿杰问：你的水平？</span><div class="z-chips"><span>新手</span><span class="on">会打</span><span>常打</span></div><div class="z-in" style="font-size:13px">打了两年，主要双打</div><span class="z-lb">回答只有阿杰看得到</span></div>
+    <div class="z-num" style="justify-content:space-between"><span>带几个朋友<small style="display:block">最多 1 个，占名额</small></span>${stp(1)}</div>
+    <div class="z-tip">${I.coin(14)}<span>费用：AA 约 ₱250 / 人，到了交给阿杰。<b>平台不经手钱，别提前转账给不认识的人。</b></span></div>
+    <div class="z-line"><span class="m-ck on" style="white-space:normal"><i>${I.check(12)}</i>我会准时到，来不了会提前退出</span></div>
+    <div class="z-line"><span class="grow">进活动群<small>和报名的人在一个群里，结束 7 天后解散</small></span>${sw()}</div>
+    <span class="cbtn pri">确认报名（我 + 1 个朋友）</span>
+  </div>`
+
+  const after = `${wbar('周六下午 BGC 羽毛球双打', '<span class="ic">' + I.share(18) + '</span>')}<div class="z-form" style="gap:10px">
+    <div class="z-done"><span class="ck">${I.check(24)}</span><b>已报名 · 你 + 1 个朋友</b><small>现在 6 / 12 人，已经够 6 人；周六 13:00 截止后成行，会通知你</small></div>
+    <div class="z-box"><div class="z-qr"><div class="q">${qr(23)}</div><div><b>我的签到码</b><span class="dg">4 8 2 7</span><small>到了扫阿杰的签到码，或者给阿杰扫这个。周六 14:00 起能签到</small></div></div></div>
+    <div class="z-acts"><span>${I.cal(20)}加到日历</span><span>${I.chat(20)}活动群 · 6 人</span><span>${I.share(20)}分享</span></div>
+    <div class="z-box"><h6>接下来</h6><div class="z-tl">
+      <div class="done"><i></i><span>报名成功</span><time>今天 20:31</time></div>
+      <div class="now"><i></i><span>报名截止，判断成行<small>不够 6 人会自动取消，也会通知你</small></span><time>周六 13:00</time></div>
+      <div><i></i><span>前一天提醒</span><time>周五 20:00</time></div>
+      <div><i></i><span>开始前 2 小时提醒，带导航</span><time>周六 13:00</time></div>
+      <div><i></i><span>结束后“晒一晒”</span><time>周六 17:00</time></div></div></div>
+    <span class="nonote">来不了就点“退出”，名额会给候补的人。周六 13:00 以后退出算“临时退出”。</span>
+  </div>
+  <div class="z-bot"><span class="cbtn">退出</span><span class="cbtn pri" style="flex:1">进活动群</span></div>`
+
+  return board('活动页、报名、报名以后',
+    '点广场卡片、动态里的活动卡、群里的卡、链接、二维码，都到这个活动页。没登录也能看；报名、感兴趣要登录。“感兴趣”不占名额，只收成行和快截止的提醒（Facebook、豆瓣同城的做法）。',
+    `<div class="phones3">${phone(page(), '① 活动页：时间、地点和距离、费用说明、报名进度（黑线是成行人数）、谁报名了、发起人资料（系统记的，改不了）、讨论（就是这条活动帖的评论）（HZ15、HZ17、HZ60）。', 'lt')}
+      ${phone(sheet, '② 报名：回答发起人的问题（只有发起人看得到）、带几个朋友、再看一眼费用说明；勾“会准时到”。满了这里变“候补”，要同意的活动是“申请报名”（HZ9、HZ10、HZ16、HZ19）。', 'lt')}
+      ${phone(after, '③ 报名以后：签到码、加到日历、活动群、接下来会收到哪些提醒；来不了点“退出”，第一位候补自动补上（HZ18、HZ23、HZ24、HZ34）。')}</div>`)
+}
+
+// ================= 第 3 张：电脑版广场“活动”频道 =================
+function s3() {
+  const row1 = `<div class="z-row1">${mk(1)}<span class="z-city">${I.pin(17).replace('<svg', '<svg class="p"')}Makati<small>100 公里内</small>${I.dn()}</span><span class="z-vsep"></span>
+    <nav class="z-chans"><a>动态</a><a class="on">活动<i class="nw">新</i></a><a>新闻<em>3</em></a><a>二手闲置</a><a>求职招聘</a></nav>
+    <span class="z-search">${I.search(16)}搜活动、地点、发起人</span><span class="z-wbtn">${I.add(16)}发起活动</span><span class="z-mbtn">${I.me(17)}我的${I.dn(13)}</span></div>`
+  const row2 = `<div class="z-row2">${mk(2)}<span class="z-sortseg"><span class="on">最近开始</span><span>推荐</span><span>离我近</span></span><span class="z-vsep"></span>
+    <span class="z-fchips"><span class="on">全部日子</span><span>今天</span><span>明天</span><span>本周末</span><span class="dd">${I.cal(13)}选日期</span></span><span class="z-vsep"></span>
+    <span class="z-fchips"><span class="dd">分类${I.dn(12)}</span><span class="dd">谁办的${I.dn(12)}</span></span>
+    <span class="z-tgl">${sw(false)}只看免费</span><span class="z-tgl">${sw(true)}还能报名</span>
+    <span style="margin-left:auto;font-size:12.5px;color:var(--muted)">圈里 23 个活动</span></div>`
+  const grid = `<div class="z-grid">
+    <div class="z-dayh">${mk(3)}这几天 <small>12月24日 – 27日</small></div>
+    ${ecard(E.book)}${ecard(E.hot)}${ecard(E.bad, 'hl')}
+    ${ecard(E.run)}${ecard(E.bake)}${ecard(E.taste)}
+    <div class="z-dayh">下周 <small>12月28日起</small></div>
+    ${ecard(E.home)}${ecard(E.fire)}${ecard(E.far)}
+  </div>`
+  const pinAt = (x, y, em, t, cls = '') => `<span class="z-mpin ${cls}" style="left:${x}%;top:${y}%"><b><em>${em}</em>${t}</b><i></i></span>`
+  const map = `<div class="z-mapcol">${mk(4)}<div class="z-bigmap">
+      <span class="wt" style="left:-20px;top:300px;width:200px;height:200px;border-radius:50%"></span>
+      <span class="pk" style="left:150px;top:150px;width:80px;height:56px"></span>
+      <span class="rd y" style="left:-20px;right:-20px;top:120px;height:9px;transform:rotate(-14deg)"></span>
+      <span class="rd" style="left:-20px;right:-20px;top:250px;height:7px;transform:rotate(8deg)"></span>
+      <span class="rd" style="left:200px;top:-20px;bottom:-20px;width:7px;transform:rotate(18deg)"></span>
+      <span class="rd y" style="left:90px;top:-20px;bottom:-20px;width:8px;transform:rotate(-6deg)"></span>
+      <div class="z-mapbar"><span>${I.map(13).replace('<svg', '<svg style="display:inline;vertical-align:-2px"')} 跟着列表</span><span>+ −</span></div>
+      ${pinAt(45, 30, '📚', '周四')}${pinAt(38, 40, '🍲', '周五')}${pinAt(52, 44, '🍱', '周日', 'biz')}${pinAt(60, 28, '🎆', '12/31')}${pinAt(30, 58, '🧁', '周日', 'biz')}
+      ${pinAt(74, 64, '🏸', '周六 15:00', 'on')}${pinAt(80, 54, '🏃', '周日')}
+      <span class="z-area" style="left:26%;top:86%;width:70px;height:70px"></span><span style="position:absolute;left:14%;top:93%;font-size:11px;color:#7f1d14;z-index:3">私人地点只画圈</span>
+    </div>
+    <div class="z-far">${mk(5)}<h6>外地热门 <small>按广场热度，圈外的也会混进来</small></h6>${erow(E.far, '<b>186</b> 人报名 · 1.2 千人感兴趣')}</div>
+    <div class="z-far" style="border-color:var(--line)"><h6>${mk(6)}我的活动 <small>要参加 3 · 感兴趣 5</small></h6><span style="font-size:12.5px;color:#5b4638">下一个：周六 15:00 羽毛球双打 · 已报名 · 你 + 1 个朋友</span></div>
+  </div>`
+  const win = `<div class="z-win"><div class="z-chrome"><i></i><i></i><i></i><div class="url">order.example.com/events</div></div>
+    <div class="z-cnav qibao"><span class="brand">外卖商城</span><a>首页</a><a class="on">广场</a><a>我的订单</a><a>个人中心</a><span class="grow"></span><span class="lang">中文</span><span>${I.msg()}</span><span class="avc">${I.me(20)}</span></div>
+    <div class="z-pcbody">${row1}${row2}<div class="z-pcmain">${grid}${map}</div></div></div>`
+  const notes = `<div class="z-notes">
+    <p><b class="n">1</b><span>广场第五个频道“活动”（网址 /events），排在“动态”后面；主按钮跟着变“发起活动”，“我的”菜单里多“我的活动”。范围和广场同一个城市圈（Makati 中心 100 公里）（HZ25、HZ26）。</span></p>
+    <p><b class="n">2</b><span>第二行先排序再筛：最近开始（默认）/ 推荐（广场热度，报名和感兴趣算互动）/ 离我近；日子、分类、谁办的（商家 / 大家）、只看免费、还能报名（HZ27）。</span></p>
+    <p><b class="n">3</b><span>每张卡：封面上写分类、“商家”、“人够了 / 已满”；日子时间、标题、地点和距离、费用、报名进度（黑线是成行人数）、发起人。商家的写品牌，顾客写昵称和“办过 5 次”（HZ28、HZ60）。</span></p>
+    <p><b class="n">4</b><span>右边地图跟着列表，点地图上的点，那张卡亮起来；私人地点只画一个圈，不标点（HZ29、HZ58）。</span></p>
+    <p><b class="n">5</b><span>圈外的热门活动按广场热度方案的档位混进来，写“外地 · 570 公里”；只有公开活动会出圈（HZ26）。</span></p>
+    <p><b class="n">6</b><span>“我的活动”：要参加、感兴趣、我发起的、去过的；个人主页默认不显示去过哪些活动（HZ30）。</span></p></div>`
+  return board('电脑版广场“活动”频道：附近活动按日子排，右边地图',
+    '电脑 1440 宽，顶部和其他四个频道一样（2026-12-16 定的“频道放顶上”）。默认按开始时间排，同一天的放一起；还能报名的在前，已满的写“候补 3”。',
+    `<div style="width:max-content;margin:0 auto">${win}${notes}</div>`)
+}
+
+// ================= 第 4 张：手机版频道、地图、我的活动 =================
+function s4() {
+  const list = `${ptop('ev')}<div class="z-pfil"><span class="on">全部</span><span>今天</span><span>明天</span><span>本周末</span><span>免费</span><span class="mp">${I.map(13)}地图</span></div>
+  <div class="z-plist">
+    <div class="z-day">明天 <small>12月24日 周四</small></div>${erow(E.book)}
+    <div class="z-day">周五 <small>12月25日 圣诞节</small></div>${erow(E.hot)}
+    <div class="z-day">周六 <small>12月26日</small></div>${erow(E.bad)}
+    <div class="z-day">周日 <small>12月27日</small></div>${erow(E.bake)}
+  </div><span class="z-fab">${I.add(16)}发起活动</span>${tabbar(1)}`
+
+  const pinAt = (x, y, em, t, cls = '') => `<span class="z-mpin ${cls}" style="left:${x}%;top:${y}%"><b><em>${em}</em>${t}</b><i></i></span>`
+  const map = `${ptop('ev')}<div class="z-pfil"><span class="on">本周</span><span>今天</span><span>明天</span><span>本周末</span><span class="mp">${I.list(13)}列表</span></div>
+  <div style="flex:1;min-height:0;position:relative">
+    <div class="z-bigmap" style="position:absolute;inset:0;height:auto;border-radius:0;border:0">
+      <span class="wt" style="left:-40px;top:420px;width:220px;height:220px;border-radius:50%"></span>
+      <span class="pk" style="left:150px;top:150px;width:80px;height:56px"></span>
+      <span class="rd y" style="left:-20px;right:-20px;top:140px;height:9px;transform:rotate(-14deg)"></span>
+      <span class="rd" style="left:-20px;right:-20px;top:300px;height:7px;transform:rotate(8deg)"></span>
+      <span class="rd" style="left:220px;top:-20px;bottom:-20px;width:7px;transform:rotate(18deg)"></span>
+      ${pinAt(40, 18, '📚', '周四')}${pinAt(28, 32, '🍲', '周五')}${pinAt(56, 30, '🍱', '周日', 'biz')}${pinAt(70, 20, '🎆', '12/31')}${pinAt(22, 48, '🧁', '周日', 'biz')}${pinAt(68, 46, '🏸', '周六 15:00', 'on')}${pinAt(82, 40, '🏃', '周日')}
+      <span class="z-area" style="left:40%;top:60%;width:60px;height:60px"></span>
+    </div>
+    <div style="position:absolute;left:12px;right:12px;bottom:12px;z-index:5">${erow(E.bad)}</div>
+  </div>${tabbar(1)}`
+
+  const mine = `${wbar('我的活动', `<span class="ic" style="color:var(--red)">${I.add(18)}</span>`)}
+  <div style="background:var(--sheet);padding:0 10px"><div class="z-ptabs"><span class="on">要参加 <b>3</b></span><span>感兴趣 <b>5</b></span><span>我发起的 <b>1</b></span><span>去过的 <b>12</b></span></div></div>
+  <div class="z-plist">
+    <div class="z-day">可参加</div>
+    ${erow(E.book, '<span class="m-tag ok">已报名</span><span>每周四 · 这是第 7 场</span>')}
+    ${erow(E.bad, '<span class="m-tag ok">已报名 · 你 + 1</span><span class="ok">已够 6 人 · 截止后成行</span>')}
+    ${erow(E.fire, '<span class="m-tag am">候补第 2 位</span><span>有人退出会自动补上</span>')}
+    <div class="z-day">已结束 <small>去过的人能晒一晒</small></div>
+    <div class="z-erow" style="opacity:.8">${cover({ em: '🎄', bg: 'linear-gradient(135deg,#2f7a4f,#a02c20)' })}<div class="bd"><span class="when">12月20日 周日 · 已结束</span><span class="t">Greenbelt 华人圣诞市集逛吃</span><span class="st"><span class="m-tag gr">去了 · 已签到</span></span><span class="st"><span class="z-mini">${I.camera(12).replace('<svg', '<svg style="display:inline;vertical-align:-2px"')} 晒一晒</span></span></div></div>
+  </div>${tabbar(3)}`
+
+  return board('手机版：活动频道、地图、我的活动',
+    '手机上五个频道一行放得下；城市、搜索、“我的”在红色顶栏上。按日子分组，右下角“发起活动”。列表和地图一键切换。',
+    `<div class="phones3">${phone(list, '① 活动频道：按日子分组，卡片写时间、地点和距离、几人报名、还差几人成行、费用。商家办的封面上有“商家”（HZ25–HZ28）。')}
+      ${phone(map, '② 地图：圈里的活动标在地图上，点一个下面出卡片；私人地点只画一个圈（HZ29、HZ58）。')}
+      ${phone(mine, '③ 我的活动：要参加（已报名、待同意、候补第几位）、感兴趣、我发起的、去过的；结束了的能“晒一晒”（HZ30、HZ37）。')}</div>`)
+}
+
+// ================= 第 5 张：动态里的活动帖、群里的活动卡、分享 =================
+function s5() {
+  const e = E.bad
+  const feed = `${ptop('fd')}<div class="z-pfil"><span class="on">推荐</span><span>最新</span><span>晒单</span><span>求推荐</span><span>新店</span><span>优惠</span></div>
+  <div class="z-plist" style="gap:10px">
+    <div class="z-post"><div class="hd">${av(U.jie)}<div><b>阿杰</b><small>Taguig · 3.2 公里 · 1 小时前</small></div><span style="margin-left:auto;color:var(--quiet)">${I.dots(18)}</span></div>
+      <div class="tx">周六下午打球，还差 2 个，新手也欢迎 🏸 打完一起去吃宵夜</div>
+      ${mcard(e, '报名', 'wide')}
+      <div class="acts"><span class="on">${I.heart(15)}12</span><span>${I.chat(15)}6</span><span>${I.share(15)}分享</span></div>
+      <div class="z-cmt">${av(U.maria)}<div><b>Maria</b>新手可以吗？好久没打了</div></div></div>
+    <div class="z-post"><div class="hd">${bav()}<div><b>马卡蒂小馆 <span class="mbadge">商家</span></b><small>Makati · 0.8 公里 · 3 小时前</small></div></div>
+      <div class="tx">周日下午来试吃冬季新品，签到就送 ₱50 券～</div></div>
+  </div>${tabbar(1)}`
+
+  const chat = `${sbar()}<div class="cbar qibao"><span class="ic">${I.back()}</span><span class="gav"><i style="background:#2f6b4f">杰</i><i style="background:#7a4a8c">M</i><i style="background:#4f6d7a">K</i><i style="background:#3b5b8c">周</i><i style="background:#5c7a3a">波</i><i style="background:#a04a6a">雨</i><i style="background:#b5532a">L</i><i style="background:#9a5b2e">A</i><i style="background:#3f6f8f">J</i></span><span class="t"><b>周末运动搭子</b><small>48 人</small></span><span class="ic">${I.dots(20)}</span></div>
+  <div class="gchat">
+    <div class="gsys">19:42</div>
+    <div class="gm">${av(U.jie)}<div><span class="nm">阿杰</span><span class="bb">周六下午打羽毛球，报名点下面 👇</span></div></div>
+    <div class="gm">${av(U.jie)}<div><span class="nm">阿杰</span>${mcard(e, '已报名', '', '<b>6/12</b> 人 · 已够 6 人<br>你已报名 · 你 + 1')}</div></div>
+    <div class="gm">${av(U.maria)}<div><span class="nm">Maria</span><span class="bb">报了！带个同事行吗</span></div></div>
+    <div class="gm">${av(U.jie)}<div><span class="nm">阿杰</span><span class="bb">报名时选“带 1 个朋友”就行</span></div></div>
+    <div class="gm me">${av(U.me)}<div><span class="bb">我也报了，带个朋友一起 🙌</span></div></div>
+  </div>
+  <div class="gbox"><span class="ic">${I.mic(22)}</span><span class="in">说点什么…</span><span class="ic">${I.smile(22)}</span><span class="ic">${I.plus(22)}</span></div>`
+
+  const share = `${wbar('分享活动', '', 'cream')}<div class="z-form" style="justify-items:center;gap:12px">
+    <div class="z-poster">${cover(e, '', ctag(e))}<div class="bd"><b class="t">${e.t}</b><span class="ln">${I.cal(12).replace('<svg', '<svg style="display:inline;vertical-align:-2px"')} 12月26日 周六 15:00–17:00</span><span class="ln">${I.pin(12).replace('<svg', '<svg style="display:inline;vertical-align:-2px"')} BGC 羽毛球馆 3 号场</span><span class="ln">AA 约 ₱250 · 至少 6 人成行 · 最多 12 人</span>
+      <div class="qrw"><span class="q">${qr(31)}</span><small>扫码看活动、报名<br>不用进群<br>阿杰 发起</small></div></div></div>
+    <div class="z-box" style="width:100%"><div class="z-share">
+      <span><i style="background:#8a7a6c">${I.copy(18)}</i>复制链接</span><span><i style="background:#25d366">W</i>WhatsApp</span><span><i style="background:#07c160">微</i>微信</span><span><i style="background:#06c755">L</i>LINE</span>
+      <span><i style="background:#7360f2">V</i>Viber</span><span><i style="background:#0084ff">M</i>Messenger</span><span><i style="background:var(--red)">${I.chat(18)}</i>发到群聊</span><span><i style="background:#c98a2b">${I.dl(18)}</i>保存海报</span></div></div>
+    <div class="z-tip bl" style="width:100%">${I.info(14)}<span>链接 order.example.com/events/K7Q2M9XA。拿到的人登录就能报名，不用进你的群。“只给拿到链接的人”的活动能换链接，旧的马上失效。</span></div>
+  </div>`
+
+  return board('发到广场动态、群聊和链接：一个活动，一张活动卡',
+    '发起时勾了“同时发到动态”，动态流里就是一条普通帖子带一张活动卡，大家点赞、评论；卡片每次打开从活动现读（还差几人、截止、已满、取消、已结束）。和“拼单发到广场”是同一套做法。',
+    `<div class="phones3">${phone(feed, '① 动态里的活动帖：发起人的一句话 + 活动卡，卡上直接报名；评论就是活动页的讨论。活动帖照广场热度算，报名和感兴趣也算互动（HZ13、HZ31）。')}
+      ${phone(chat, '② 群聊里的活动卡（自建群、粉丝群都能发）：卡片现读状态，报了名的人看到“已报名”。卡片不改变谁能看：只发到某个群的活动，别的群点开看不到（HZ33）。')}
+      ${phone(share, '③ 分享：海报（封面、时间地点、二维码）、复制链接、发到 WhatsApp / 微信 / LINE、发到我的群聊。拿到链接的人不用进群就能报名（HZ32）。')}</div>`)
+}
+
+// ================= 第 6 张：发起人管理 =================
+function s6() {
+  const manage = `${wbar('管理活动', '<span style="font-size:13px;color:var(--red)">改</span>')}<div class="z-form" style="gap:10px">
+    <div class="z-box"><h6>周六下午 BGC 羽毛球双打 <span class="r m-tag ok" style="margin-left:auto">报名中</span></h6>
+      <span style="font-size:12px;color:var(--muted)">${I.clock(12).replace('<svg', '<svg style="display:inline;vertical-align:-2px"')} 周六 13:00 截止 · 还剩 40 小时</span>
+      ${prog({ ...E.bad, go: 6, st: 'ok', stx: '已够 6 人 · 截止后成行' })}
+      <div class="z-btns2"><span>就这些人，去！</span><span class="gr">延长截止</span></div>
+      <div class="z-btns2"><span class="gr">改时间地点 <small style="font-weight:400">（还能 2 次）</small></span><span class="gr" style="color:var(--bad);border-color:#f0c2b9">取消活动</span></div></div>
+    <div class="z-box" style="padding-top:4px"><div class="z-ptabs"><span class="on">报名 <b>6</b></span><span>待同意 <b>0</b></span><span>候补 <b>0</b></span><span>感兴趣 <b>41</b></span></div>
+      <div class="z-pl">
+        <div>${av(U.jie)}<span><b>阿杰 <span class="mbadge">发起人</span></b><small>办过 5 次</small></span><span></span></div>
+        <div>${av(U.me)}<span><b>小周 <small style="display:inline">+ 1 个朋友</small></b><small>会打 · 打了两年，主要双打</small></span><span class="r"><span class="z-mini gr">移出</span></span></div>
+        <div>${av(U.maria)}<span><b>Maria</b><small>新手 · 好久没打了</small></span><span class="r"><span class="z-mini gr">移出</span></span></div>
+        <div>${av(U.ken)}<span><b>Ken</b><small>常打</small></span><span class="r"><span class="z-mini gr">移出</span></span></div>
+        <div><span class="av" style="background:#c9b8a5">?</span><span><b>不在名单上显示</b><small>只有你看得到：波波 · 会打</small></span><span class="r"><span class="z-mini gr">移出</span></span></div>
+      </div></div>
+    <span class="nonote">名单给大家看昵称和头像；手机号谁都看不到。</span>
+  </div>`
+
+  const change = `${wbar('改时间地点', '')}<div class="z-form" style="gap:10px">
+    ${sec('开始时间', `<div class="z-in">${I.cal(15)}12月26日 周六 <s style="color:var(--quiet)">15:00</s> <b style="color:var(--red)">16:00</b><span class="r">到 18:00</span></div>`)}
+    ${sec('地点', `<div class="z-in">BGC 羽毛球馆 3 号场<span class="r">不变</span></div>`)}
+    ${sec('跟大家说一句', `<div class="z-in ta" style="min-height:44px">场地 15 点被包了，往后推 1 小时，抱歉！</div>`)}
+    <div class="z-tip">${I.info(14)}<span>改了以后 6 个报名的人都会收到通知，要点“还去”或“退出”，不点就当还去；这次退出不算临时退出。这个活动<b>还能改 1 次</b>，开始前 2 小时内不能改。</span></div>
+    <div style="display:grid;gap:6px"><span class="z-lb">大家收到的：</span>
+      <div class="z-push"><span class="ic0">活</span><div><b>活动改时间了<time>现在</time></b>阿杰把“周六下午 BGC 羽毛球双打”改到 12月26日 16:00：场地 15 点被包了。还去吗？</div></div>
+      <div class="z-box"><h6>活动改时间了 <small>15:00 → 16:00</small></h6><div class="z-btns2"><span class="pri">还去</span><span class="gr">退出</span></div></div></div>
+  </div>
+  <div class="z-foot"><span class="cbtn pri">改好了，通知大家</span></div>`
+
+  const checkin = `${wbar('签到 · 已到 7 / 10', '', 'cream', '15:58')}<div class="z-form" style="gap:10px">
+    <div class="z-bigqr"><b>签到码</b><span class="q">${qr(41)}</span><span class="tick">${I.clock(13)} 0:42 后换一个码</span><small>到了的人用手机相机扫这个码，点“我到了”。<br>每 60 秒换一次，拍照转发没用。</small></div>
+    <div class="z-box"><h6>名单 <small>已到 7 · 没到 3</small><span class="r">扫大家的码 ${I.qrs(13)}</span></h6><div class="z-pl">
+      <div>${av(U.me)}<span><b>小周 + 1</b><small>15:52 扫码</small></span><span class="r"><span class="ok2">${I.check(13)}</span></span></div>
+      <div>${av(U.maria)}<span><b>Maria</b><small>15:55 扫码</small></span><span class="r"><span class="ok2">${I.check(13)}</span></span></div>
+      <div>${av(U.ken)}<span><b>Ken</b><small>还没到</small></span><span class="r"><span class="z-mini">到了</span></span></div>
+      <div>${av(U.bo)}<span><b>波波</b><small>还没到</small></span><span class="r"><span class="z-mini">到了</span></span></div></div></div>
+    <div class="z-tip">${I.info(14)}<span>结束后 24 小时内，可以把“报名了、没签到、也没退出”的人标<b>“没来”</b>。90 天里没来 3 次的人，接下来 30 天报名都要发起人同意。</span></div>
+  </div>`
+
+  return board('发起人管理：名单、成行、改时间、当天签到',
+    '发起人在活动页点“管理”。截止前能“就这些人，去！”（马上成行）或延长截止一次；有人报名以后，时间地点最多改 2 次，每次大家都要确认。当天开始前 1 小时到结束后 24 小时能签到。',
+    `<div class="phones3">${phone(manage, '① 管理：报名进度和成行线、四个名单（报名、待同意、候补、感兴趣）、报名问题的回答（只有发起人看得到）。选了“不在名单上显示”的人别人看不到（HZ14、HZ17、HZ21、HZ22）。')}
+      ${phone(change, '② 改时间地点：写一句原因，每个报名的人收到通知要点“还去”或“退出”，不算临时退出（HZ14、HZ20）。')}
+      ${phone(checkin, '③ 当天签到：发起人亮签到码，60 秒一换，大家用手机相机扫；也能扫大家的码或在名单里点“到了”。结束后能标“没来”（HZ34–HZ36）。')}</div>`)
+}
+
+// ================= 第 7 张：商家后台 =================
+function s7() {
+  const nav = `<div class="nav"><div class="store">马卡蒂小馆</div><div class="who"><i>店主</i> owner1 · Makati</div>
+    <a>订单</a><a>点单</a><a>消息</a><a>客户管理</a><a>商品</a><a>店铺装修</a>
+    <a class="on">市场营销</a><a class="sub">优惠活动</a><a class="sub">商品营销</a><a class="sub">优惠券</a><a class="sub">拼单</a><a class="sub" style="color:#fff;font-weight:700">活动召集<i class="new">新</i></a>
+    <a>财务</a><a>配送管理</a><a>员工</a><a>设置</a></div>`
+  const ck = (on, t) => `<span class="m-ck ${on ? 'on' : ''}"><i>${on ? I.check(12) : ''}</i>${t}</span>`
+  const th = n => `<span style="width:46px;height:46px;border-radius:8px;background:url(${P(n)}) center/cover;display:inline-block"></span>`
+  const form = `<div class="m-box" style="flex:1;gap:12px">
+    <div class="m-crumb">活动召集 / <b>发起活动</b></div>
+    <div class="m-form">
+      <label>品牌</label><div class="m-row"><span class="m-in w3">马卡蒂小馆（堂食）<span class="dd">▾</span></span></div>
+      <label>标题 <i>*</i></label><div class="m-row"><span class="m-in w4">新品试吃会：冬季川味 6 款</span><span class="m-hint">13/40</span></div>
+      <label>分类</label><div class="m-row"><div class="m-seg"><span class="on">商家活动<small>试吃、开业、品鉴、体验课</small></span><span>美食饭局</span><span>讲座学习</span><span>节日聚会</span><span>其他</span></div></div>
+      <label>时间 <i>*</i></label><div class="m-row"><span class="m-in" style="width:190px">12-27（周日）<span class="dd">▾</span></span><span class="m-in w1">14:00</span>–<span class="m-in w1">16:00</span><span class="m-hint ok">在营业时间里</span></div>
+      <label>地点</label><div class="m-row"><div class="m-seg"><span class="on">本店<small>马卡蒂小馆 · Salcedo Village</small></span><span>别的地点<small>商场快闪、公园</small></span></div></div>
+      <label>人数</label><div class="m-row"><span class="m-hint">最多</span><span class="m-in w1">20 人</span><span class="m-hint">至少</span><span class="m-in w1 ph">不设</span><span class="m-hint">每人带朋友</span><span class="m-in w1">1</span><span class="m-hint">报名截止</span><span class="m-in" style="width:150px">开始前 2 小时<span class="dd">▾</span></span></div>
+      <label>费用</label><div style="display:grid;gap:6px"><div class="m-row"><div class="m-seg"><span class="on">免费</span><span>AA</span><span>到场付</span><span>报名就是约名额<small>挂一节课程</small></span></div></div>
+        <span class="m-hint">平台不收钱。要收费又要管名额，选“报名就是约名额”，挂一节课程（右下角）。</span></div>
+      <label>签到送券</label><div style="display:grid;gap:6px"><div class="m-row">${ck(true, '签到时送一张')}<span class="m-in w4">满 ₱300 减 ₱50（外卖、自取 · 7 天）<span class="dd">▾</span></span></div>
+        <span class="m-hint">只能选本店已有的券；<b>到了才发</b>，每人每个活动一次。券怎么用照券自己的规则，活动不改券、不改订单算钱。</span></div>
+      <label>挂商品</label><div class="m-row">${th('bento')}${th('beef-noodle-soup')}${th('chicken-cutlet')}<span class="m-in" style="width:46px;height:46px;justify-content:center">${I.add(16)}</span><span class="m-hint">活动页“本店推荐”，最多 6 件</span></div>
+      <label>谁能看到</label><div style="display:grid;gap:7px"><div class="m-row"><div class="m-seg"><span class="on">公开</span><span>只发到粉丝群</span><span>拿到链接的人</span></div></div>
+        <div class="m-row">${ck(true, '同时发到动态 <small>不占店铺每天那一条，每品牌每天最多 2 条活动帖</small>')}</div>
+        <div class="m-row">${ck(true, '发到粉丝群：马卡蒂小馆粉丝福利群 <small>今天还能发 2 条</small>')}</div>
+        <div class="m-row">${ck(true, '报名成功页给“进店铺粉丝群”')}</div></div>
+      <label>介绍</label><div><span class="m-in ta" style="width:100%">主厨做了 6 款冬季新品（麻辣香锅、酸菜鱼、川味腊肠……），来尝尝给意见！免费，签到送 ₱50 券。</span></div>
+    </div>
+    <div class="m-foot"><span class="btn">存成草稿</span><span class="btn pri">发出活动</span></div>
+  </div>`
+
+  const right = `<div style="width:470px;flex:none;display:grid;gap:12px;align-content:start">
+    <div class="m-box" style="align-items:center"><h3 style="align-self:stretch">顾客看到的样子 <small>广场、动态、群里的活动卡</small></h3>${mcard(E.taste, '报名', '', '<b>14/20</b> 人 · 签到送 ₱50 券<br>周日 12:00 截止')}</div>
+    <div class="m-box"><h3>在本店办的 <small>顾客选了本店当地点</small></h3>
+      <table class="m-tb"><tbody><tr><td><b>12-25 19:00 · 圣诞夜川菜局</b><small>Lina 发起 · 5/8 人 · 还差 1 人成行</small></td><td class="num"><span class="btn" style="height:28px">以店铺身份留言</span></td></tr>
+      <tr><td><b>12-28 12:00 · 公司部门聚餐 15 人</b><small>Jay 发起 · 15/15 人 · 已满</small></td><td class="num"><span class="btn" style="height:28px">看活动</span></td></tr></tbody></table>
+      <span class="m-hint">能看、能留言（比如“已为大家留好 8 人桌”），不能改、不能取消别人的活动。</span></div>
+    <div class="m-box"><h3>收费活动：报名就是约名额 <small>例子：甜心烘焙</small></h3>
+      <div class="m-kv"><span>课程</span><b>亲子烘焙体验 · ₱800 · 90 分钟</b><span>场次</span><b>12-27 周日 10:00 · 老师 Amy · 教室 A</b><span>名额</span><b>网上 10 · 已约 7 · 候补 0</b></div>
+      <div class="m-amb">${I.ticket(15)}<span>顾客点“报名 ₱800”= 约这节课的名额，生成服务订单 S-2381，<b>到店签到后结账</b>。金额、候补、签到、取消照课程名额现有的规则，活动本身不算钱。</span></div></div>
+    <div class="m-box"><h3>上次活动的数据 <small>12-13 周日 试吃会</small></h3><div class="m-stat"><div><b>1,284</b><span>看过</span></div><div><b>18</b><span>报名</span></div><div class="ok"><b>15</b><span>签到 · 领券</span></div><div><b>9 人</b><span>7 天内下单 ₱3,460</span></div></div></div>
+  </div>`
+
+  return board('商家后台：市场营销 → 活动召集',
+    '商家用品牌的名义发，和写动态同一个权限。地点默认本店；签到送券（到了才发，走现有发券）；收费的挂一节课程名额（服务订单现成的金额、候补、签到）。不新做门票、不新增金额规则。“满 300 减 30”这种优惠不是活动召集，页面会提示去“优惠活动”。',
+    `<div class="screenwrap" style="width:max-content;margin:0 auto"><div class="desk" style="height:1080px">${nav}<div class="main"><div class="phead"><h1>活动召集</h1><span class="sub">大家到点一起来，人够了就办</span><span class="sp"></span><span class="hbtn">报名中 2</span><span class="hbtn">在本店办的 2</span><span class="btn pri" style="height:34px">+ 发起活动</span></div>
+      <div style="flex:1;min-height:0;display:flex;gap:14px">${form}${right}</div></div></div></div>`)
+}
+
+// ================= 第 8 张：从发起到结束、安全、平台后台 =================
+function s8() {
+  const flow = `<div class="z-flow">
+    <div class="st"><div class="h"><i>1</i>发起</div><p>第一次发起看<b>发起人须知</b>；新号、命中“先审”词的<b>先审核</b>；禁区词直接拦。</p><span class="who">顾客 · 商家</span></div>
+    <div class="st"><div class="h"><i>2</i>报名中</div><p>报名 · 感兴趣 · 满了<b>候补</b> · 要同意的进待同意；广场、动态、群、链接、二维码都能报。</p><span class="who">截止前随时退出</span></div>
+    <div class="st"><div class="h"><i>3</i>报名截止</div><div class="fork"><span class="ok">够“至少几人” → <b>已成行</b>，通知大家</span><span class="no">不够 → <b>自动取消</b>，通知大家</span></div></div>
+    <div class="st"><div class="h"><i>4</i>开始前</div><p>前一天 20:00、开始前 2 小时提醒（带导航）；改时间地点每个人要点“还去 / 退出”。</p></div>
+    <div class="st"><div class="h"><i>5</i>当天</div><p>开始前 1 小时起扫<b>签到码</b>（60 秒一换）；结束后 24 小时内发起人能标<b>没来</b>。</p></div>
+    <div class="st"><div class="h"><i>6</i>结束以后</div><p><b>晒一晒</b>到活动页和动态；活动群 7 天后解散或留下；<b>再办一次</b>、每周重复。</p></div>
+  </div>`
+
+  const rules = `${wbar('发起人须知', '')}<div class="z-form" style="gap:10px">
+    <div class="z-done"><span class="ck" style="background:#fbe9e4;color:var(--red)">${I.shield(24)}</span><b>第一次发起活动，先看一下</b><small>只看这一次</small></div>
+    <div class="z-box" style="gap:9px;font-size:13px;line-height:1.55;color:#2f1810">
+      <div>① 你对自己发起的活动负责。选<b>人多、亮堂的公共地点</b>；在家里办的，详细地址只给报名通过的人。</div>
+      <div>② <b>平台不经手钱</b>。不能在活动里收钱、写收款码、要定金押金；AA 和到场付只写说明。</div>
+      <div>③ 不能办：投资理财、虚拟币、招商加盟、传销、贷款、带彩赌博、色情、陪玩、一对一约会、卖东西（去二手）、招人（去招聘）、纯优惠（去优惠活动）。</div>
+      <div>④ 活动至少 3 人（含你）。</div>
+      <div>⑤ 被举报属实会被下架；下架 2 次，30 天内不能发活动。</div></div>
+  </div><div class="z-foot"><span class="cbtn pri">我知道了</span></div>`
+
+  const report = `${wbar('跨年夜 Ayala 草坪野餐看烟花', '')}<div class="z-form" style="gap:10px">
+    <div class="z-box"><h6>${I.shield(15)} 安全提示</h6><div style="font-size:12.5px;color:#5b4638;line-height:1.6">第一次见面选公共场所，告诉家人朋友你去哪；<b>不要提前转账给不认识的人</b>，平台不经手钱；遇到危险先报警，再在这里举报。</div></div>
+    <div class="z-host">${av(U.maria)}<div><b>Maria</b><small>办过 2 次 · 去过的人 37 · 临时取消 0</small></div></div>
+  </div>
+  <div class="mask"></div><div class="sheet" style="gap:10px"><span class="grip"></span><b style="font-size:16px;color:#2f1810">举报这个活动</b>
+    <div class="z-chips"><span>诈骗、要先转账</span><span>色情</span><span>违法</span><span>危险</span><span>虚假活动</span><span>骚扰</span><span>其他</span></div>
+    <div class="z-in ta ph" style="min-height:48px">补充说明（选填）</div>
+    <span class="z-lb">3 个人举报就先从广场、动态、搜索里拿掉，等平台处理；已报名的人仍能看到。</span>
+    <span class="cbtn pri">提交举报</span></div>`
+
+  const adm = `<div class="screenwrap z-adm"><div class="desk" style="width:1120px;height:600px"><div class="nav"><div class="store">平台后台</div><div class="who"><i>管理员</i> admin</div>
+      <a>首页</a><a>商户</a><a>订单</a><a class="on">社区管理</a><a class="sub">待审</a><a class="sub">举报</a><a class="sub">自建群</a><a class="sub" style="color:#fff;font-weight:700">活动<i class="new">新</i></a><a class="sub">广场城市</a><a>设置</a></div>
+    <div class="main"><div class="phead"><h1>活动</h1><span class="sub">待审 3 · 被举报 2</span></div>
+      <div class="tabs" style="padding:0"><span class="on">待审 <b class="qt">3</b></span><span>被举报 <b class="qt">2</b></span><span>全部</span><span>设置</span></div>
+      <table class="m-tb"><thead><tr><th>活动</th><th>为什么在这里</th><th>发起人</th><th></th></tr></thead><tbody>
+        <tr class="on"><td><b>免费马尼拉一日游，包吃包住</b><small>户外出游 · 12-28 · Pasay · 最多 10 人</small></td><td><span class="m-tag am">命中先审词：包吃包住</span><small>新号 · 注册 2 天</small></td><td>Kiko<small>第一次发起</small></td><td class="num"><span class="btn">通过</span> <span class="btn" style="color:var(--bad)">拒绝</span></td></tr>
+        <tr><td><b>周日一起爬 Taal 火山</b><small>户外出游 · 12-27 · Batangas · 最多 10 人</small></td><td><span class="m-tag gr">新号</span><small>注册 5 天，没下过单</small></td><td>Ron<small>第一次发起</small></td><td class="num"><span class="btn">通过</span> <span class="btn" style="color:var(--bad)">拒绝</span></td></tr>
+        <tr><td><b>年底投资分享会：稳赚 20%</b><small>讲座学习 · 12-29 · Makati · 最多 50 人</small></td><td><span class="m-tag red">命中禁区词：投资、稳赚</span><small>已拦下，进队列给平台看</small></td><td>Leo<small>办过 0 次</small></td><td class="num"><span class="btn" style="color:var(--bad)">拒绝并禁发 30 天</span></td></tr>
+      </tbody></table>
+      <div class="m-amb">${I.info(15)}<span>处理：通过、拒绝（写原因）、下架（所有报名的人收到原因）、只留链接（从广场拿掉）、不让这个人发活动（30 天 / 永久）、社区禁言。每一样都记留痕，发起人能申诉。报名问题的回答平台看不到。</span></div>
+      <div class="m-box"><h3>设置</h3><div class="m-kv"><span>按国家</span><b>菲律宾：开放 · 越南：只给商家发 · 柬埔寨：关闭</b><span>新号</span><b>同时 1 个 · 最多 10 人 · 先审</b><span>最多人数</span><b>顾客 200 · 商家 500</b><span>签到送券</span><b>每店每天最多 300 张</b></div></div>
+    </div></div></div>`
+
+  return board('从发起到结束，和安全：发起人须知、举报、平台后台“活动”',
+    '活动不经手钱，所以最大的风险是骗人见面、拉人投资、放鸽子。办法：禁区词和分类、新号先审和人数少、至少 3 人、私人地点只给通过的人、安全提示、举报折叠、平台下架、签到和爽约记录。',
+    `<div style="display:grid;gap:22px;justify-items:center">${flow}<div style="display:flex;gap:26px;align-items:flex-start">${phone(rules, '① 第一次发起弹一次“发起人须知”（HZ54、HZ55、HZ56）。')}${phone(report, '② 每个活动页都有安全提示；举报原因；3 个人举报先折叠（HZ57、HZ61）。')}<div class="colc">${adm}<div class="cap">③ 平台后台“社区管理 → 活动”：待审、被举报、全部、设置（按国家开关、新号上限、最多人数、签到送券上限）（第 11 节、HZ62）。</div></div></div></div>`)
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[n - 1]()
+</script>
+</body>
+</html>
