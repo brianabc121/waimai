@@ -40,7 +40,7 @@ interface Summary { timezone: string; from: string; to: string; currency: string
   // of total, what failed deliveries closed on the customer's side kept (SB4)
   fail_kept?: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_earlier?: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
-    stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number
+    stored_in?: number; stored_out?: number; overpaid?: number; courier_over?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number
     staff_out?: number; staff_in?: number; supplier_out?: number; supplier_in?: number
     // the riders' change float (LQ8): out of the drawer, back into it; what is out now and short, of any day
     float_out?: number; float_in?: number; float_owed?: number
@@ -54,7 +54,9 @@ interface Summary { timezone: string; from: string; to: string; currency: string
   // paid for the goods taken in (库存进货付款, KC15), the whole store only
   suppliers?: ReconSuppliers
   // paid in advance beyond what the orders came to, and what of it went back (docs/PRICING_CHECK.md P6): no takings
-  overpaid?: { in: number; cash_in: number; out: number; cash_out: number; owed: number; owed_orders: number }
+  // courier_*: what outside couriers handed over beyond what their orders came to, and what went back to them (PS12)
+  overpaid?: { in: number; cash_in: number; out: number; cash_out: number; owed: number; owed_orders: number
+    courier_in?: number; courier_out?: number; courier_owed?: number; courier_owed_orders?: number }
   refunds: { count: number; total: number; cash: number; to_credit?: number; to_stored?: number }; net: number
   stored?: { count: number; paid: number; bonus: number; cash: number; card: number; online: number; revoked: number; revoked_cash: number; revoked_bonus: number
     spent_principal: number; spent_bonus: number; cashouts: number; paid_out: number; cash_out?: number; cashout_cash: number; clawback: number
@@ -292,6 +294,10 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <span class="l">{{ t('op.rc.title') }}</span><b class="v">{{ m(sum.overpaid.in - sum.overpaid.out) }}</b>
           <small class="s">{{ t('op.rc.in') }} {{ m(sum.overpaid.in) }} · {{ t('op.rc.out') }} -{{ m(sum.overpaid.out) }}</small>
           <small v-if="sum.overpaid.owed" class="s neg">{{ t('op.rc.owed', { s: m(sum.overpaid.owed), n: sum.overpaid.owed_orders }) }}</small></div>
+        <div v-if="sum.overpaid && (sum.overpaid.courier_in || sum.overpaid.courier_out || sum.overpaid.courier_owed)" class="ox-stat" data-testid="rc-courier-over">
+          <span class="l">{{ t('op.c.rc.title') }}</span><b class="v">{{ m((sum.overpaid.courier_in ?? 0) - (sum.overpaid.courier_out ?? 0)) }}</b>
+          <small class="s">{{ t('op.c.rc.in') }} {{ m(sum.overpaid.courier_in ?? 0) }} · {{ t('op.c.rc.out') }} -{{ m(sum.overpaid.courier_out ?? 0) }}</small>
+          <small v-if="sum.overpaid.courier_owed" class="s neg">{{ t('op.c.rc.owed', { s: m(sum.overpaid.courier_owed), n: sum.overpaid.courier_owed_orders ?? 0 }) }}</small></div>
       </div>
       <div class="cols">
         <div class="ox-panel ox-scroll">
@@ -346,6 +352,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <div v-if="sum.floats?.length" class="kv sub" data-testid="rc-float-owed"><span>{{ t('rf.r.owed') }}</span>
             <span><template v-for="(f, i) in sum.floats" :key="f.rider_id">{{ i ? '，' : '' }}{{ f.name }}<template v-if="f.out"> {{ m(f.out) }}</template><template v-if="f.gap"> {{ t('rf.r.gap', { s: m(f.gap) }) }}</template></template></span></div>
           <div v-if="sum.cash.overpaid" class="kv"><span>{{ t('op.rc.cash') }}</span><b :class="{ neg: sum.cash.overpaid < 0 }" data-testid="rc-cash-overpaid">{{ m(sum.cash.overpaid) }}</b></div>
+          <div v-if="sum.cash.courier_over" class="kv"><span>{{ t('op.c.rc.cash') }}</span><b :class="{ neg: sum.cash.courier_over < 0 }" data-testid="rc-cash-courier-over">{{ m(sum.cash.courier_over) }}</b></div>
           <router-link class="small" to="/merchant/cash">{{ t('rc.to_cash') }} ›</router-link>
           <h2 style="margin-top:8px">{{ t('rc.count') }}</h2>
           <template v-if="from === to">

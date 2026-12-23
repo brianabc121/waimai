@@ -84,8 +84,9 @@ var paidInPeriod = reconWin{}.paid()
 // takenSQL is what an order's payment method took: what the order came to
 // less the parts paid from a balance, stored value, a pack or a top-up in
 // cash. The row of a method and the list of its payments both count it here
-// (review 5b80f72 B05-2).
-const takenSQL = `(` + receivableSQL + ` - o.credit_paid - o.topup_cash - o.pack_paid)`
+// (review 5b80f72 B05-2). The top-up is what of it is the order's: not what
+// an outside courier handed over too much and has back (topupSQL, PS12).
+var takenSQL = `(` + receivableSQL + ` - o.credit_paid - ` + topupSQL + ` - o.pack_paid)`
 
 // liveRefund leaves out what a platform took back on an order cancelled
 // afterwards: paid() no longer counts the order, so its deduction is not
@@ -164,6 +165,10 @@ type ReconCash struct {
 	// Overpaid is cash taken in advance beyond what the orders came to, less
 	// what of it went back from the drawer (ReconOverpaid).
 	Overpaid int64 `json:"overpaid"`
+	// CourierOver is cash outside couriers handed over beyond what their
+	// orders came to, less what of it went back to them from the drawer
+	// (ReconOverpaid.CourierIn, CourierOut; PS12).
+	CourierOver int64 `json:"courier_over"`
 	// PacksIn is cash taken for session cards, PacksOut cards given back in
 	// cash (BK6); Tips is cash tips less those given back in cash (G8).
 	PacksIn  int64 `json:"packs_in"`
@@ -285,6 +290,15 @@ type ReconOverpaid struct {
 	CashOut    int64 `json:"cash_out"`
 	Owed       int64 `json:"owed"`
 	OwedOrders int   `json:"owed_orders"`
+	// What outside couriers handed over as they left beyond what their
+	// orders came to afterwards (PS12), all of it cash: CourierIn on the day
+	// the order was paid, CourierOut on the day it went back to the courier,
+	// CourierOwed all that is still to go back. It is no part of the four
+	// figures above, which are the customers' money.
+	CourierIn         int64 `json:"courier_in"`
+	CourierOut        int64 `json:"courier_out"`
+	CourierOwed       int64 `json:"courier_owed"`
+	CourierOwedOrders int   `json:"courier_owed_orders"`
 }
 
 // CashCount is the cash counted in the drawer on one day.
@@ -422,7 +436,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 			COALESCE(sum(`+takenSQL+`) FILTER (WHERE o.service_type = 'dine_in'), 0),
 			COALESCE(sum(`+takenSQL+`) FILTER (WHERE o.service_type <> 'dine_in'), 0),
 			count(*) FILTER (WHERE pc.status = 'ok'), count(*) FILTER (WHERE pc.status = 'problem'),
-			count(*) FILTER (WHERE pc.status IS NULL), COALESCE(sum(o.topup_cash), 0)
+			count(*) FILTER (WHERE pc.status IS NULL), COALESCE(sum(`+topupSQL+`), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 			LEFT JOIN pay_channels c ON c.id = o.pay_channel_id
 			LEFT JOIN payment_checks pc ON pc.order_id = o.id
@@ -519,8 +533,8 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	// rider collected too little for (P2). The difference is counted once:
 	// an order corrected to cash afterwards has it in its own amount too.
 	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE(sum(`+cameToSQL+` - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
-				+ COALESCE(sum(o.topup_cash) FILTER (WHERE cc.id IS NULL), 0) + COALESCE(sum(o.late_cash), 0),
+			COALESCE(sum(`+cameToSQL+` - o.credit_paid - `+topupSQL+` - o.pack_paid) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
+				+ COALESCE(sum(`+topupSQL+`) FILTER (WHERE cc.id IS NULL), 0) + COALESCE(sum(o.late_cash), 0),
 			COALESCE(sum(o.late_cash), 0), COALESCE(sum(o.short_waived), 0),
 			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d
 				WHERE d.order_id = o.id AND d.kind NOT IN ('promotion','dish_promotion') AND d.funded_by = 'store'), 0)))
@@ -621,6 +635,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.StoredIn = out.Stored.Cash - out.Stored.RevokedCash
 	out.Cash.StoredOut = out.Stored.CashoutCash
 	out.Cash.Overpaid = out.Overpaid.CashIn - out.Overpaid.CashOut
+	out.Cash.CourierOver = out.Overpaid.CourierIn - out.Overpaid.CourierOut
 	out.Cash.PacksIn, out.Cash.PacksOut = out.Packs.Cash, out.Packs.PaidCash
 	out.Cash.Tips = out.Tips.Cash - out.Tips.RefundedCash
 	out.Cash.ClaimsOut = out.Claims.OfflineCash + out.Claims.RevokedCash
@@ -628,7 +643,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.SupplierOut = out.Staff.SupplierCash - out.Staff.SupplierBack + out.Suppliers.PayCash - out.Suppliers.PayBack
 	out.Cash.SupplierIn = out.Suppliers.RefundCash - out.Suppliers.RefundBack
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned + out.Cash.ChangeIn - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
-		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
+		out.Cash.Overpaid + out.Cash.CourierOver + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
 		out.Cash.SupplierOut + out.Cash.SupplierIn - out.Cash.FloatOut + out.Cash.FloatIn
 	// coupons the store paid for; and of what the store gave, what the head
 	// office pays for (LS4, docs/CHAIN_DESIGN.md §10.1)
@@ -720,13 +735,34 @@ func overpaidRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 	}
 	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(x.amount), 0), COALESCE(sum(x.amount) FILTER (WHERE x.pay_type = 'cash'), 0)
 		FROM order_overpaid_refunds x JOIN orders o ON o.id = x.order_id JOIN branches b ON b.id = x.branch_id
-		WHERE x.branch_id = $1 AND `+w.in("x.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		WHERE x.branch_id = $1 AND x.payee = 'customer' AND `+w.in("x.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
 		branchID, w.from, w.to, brands).Scan(&out.Out, &out.CashOut); err != nil {
 		return err
 	}
-	return q.QueryRow(ctx, `SELECT COALESCE(sum(`+overpaidSQL+` - `+overpaidBackSQL+`), 0), count(*)
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(`+overpaidSQL+` - `+overpaidBackSQL+`), 0), count(*)
 		FROM orders o WHERE o.branch_id = $1 AND `+prepaidSQL+` AND `+overpaidSQL+` > `+overpaidBackSQL+`
-			AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))`, branchID, brands).Scan(&out.Owed, &out.OwedOrders)
+			AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))`, branchID, brands).Scan(&out.Owed, &out.OwedOrders); err != nil {
+		return err
+	}
+	// what outside couriers handed over beyond what their orders came to
+	// (PS12): in on the day the order was paid (the courier left with it),
+	// out on the day it went back to the courier, all of it cash
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(`+courierOverSQL+`), 0)
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+w.paidAll()+` AND o.service_type = 'delivery'
+			AND o.amount_received IS NOT NULL`, branchID, w.from, w.to, brands).Scan(&out.CourierIn); err != nil {
+		return err
+	}
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(x.amount), 0)
+		FROM order_overpaid_refunds x JOIN orders o ON o.id = x.order_id JOIN branches b ON b.id = x.branch_id
+		WHERE x.branch_id = $1 AND x.payee = 'courier' AND `+w.in("x.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		branchID, w.from, w.to, brands).Scan(&out.CourierOut); err != nil {
+		return err
+	}
+	return q.QueryRow(ctx, `SELECT COALESCE(sum(`+courierOverSQL+` - `+courierBackSQL+`), 0), count(*)
+		FROM orders o WHERE o.branch_id = $1 AND o.id IN (SELECT j.order_id FROM courier_jobs j WHERE j.branch_id = $1 AND j.paid_in
+				AND j.status IN ('active', 'done'))
+			AND `+courierOverSQL+` > `+courierBackSQL+`
+			AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))`, branchID, brands).Scan(&out.CourierOwed, &out.CourierOwedOrders)
 }
 
 // storedRecon fills the period's top-ups, undoing and paying back. A

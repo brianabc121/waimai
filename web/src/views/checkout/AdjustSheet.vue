@@ -161,7 +161,7 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
           <button v-else class="ck-ch add" @click="s.writing = true">＋</button>
         </div>
         <!-- what is left to take, on its way or paid (mockup 01) -->
-        <div v-if="door && (departed || door.collect_from !== door.collect_to || door.credit_back || door.overpaid_to > door.overpaid_from)" class="ck-door" data-testid="adj-door">
+        <div v-if="door && (departed || door.collect_from !== door.collect_to || door.credit_back || door.overpaid_to > door.overpaid_from || (door.courier_over_to ?? 0) > (door.courier_over_from ?? 0))" class="ck-door" data-testid="adj-door">
           <div class="row between"><span>{{ t('lq.collect') }}</span>
             <b data-testid="adj-collect"><s v-if="door.collect_to !== door.collect_from" class="muted">{{ m(door.collect_from) }}</s> {{ m(door.collect_to) }}</b></div>
           <div v-if="departed && door.collect_to < door.collect_from" class="small" data-testid="adj-more-change">{{ t('lq.more_change', { s: m(door.collect_from - door.collect_to) }) }}</div>
@@ -170,6 +170,7 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
             · {{ t('lq.cash_hint') }}</div>
           <div v-if="door.credit_back" class="small" data-testid="adj-credit-back">{{ t('lq.credit_back', { s: m(door.credit_back) }) }}</div>
           <div v-if="door.overpaid_to > door.overpaid_from" class="small" data-testid="adj-overpaid">{{ t('lq.overpaid', { s: m(door.overpaid_to) }) }}</div>
+          <div v-if="(door.courier_over_to ?? 0) > (door.courier_over_from ?? 0)" class="small" data-testid="adj-courier-over">{{ t('lq.courier_over', { s: m(door.courier_over_to ?? 0) }) }}</div>
           <div v-if="departed" class="small muted">{{ t('lq.tell') }}</div>
         </div>
         <div v-if="up" class="banner bad small" data-testid="adj-only-down">{{ t('lq.only_down') }}</div>

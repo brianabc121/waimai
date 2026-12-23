@@ -25,6 +25,7 @@ import './request/moneyStrings'
 import '../stockPay'
 import '../riderFloat'
 import '../change'
+import '../overpaid'
 import { addDays, addMonths, clock, dayOf, hm, monthEnd, monthStart, weekday } from './staff/time'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -248,6 +249,8 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                 <tr><td>{{ t('wr.cash_refund') }}</td><td class="r neg">{{ neg(picked.takings.cash.refunded) }}</td></tr>
                 <tr v-if="drawerExtra(picked)"><td>{{ t('wr.stored_cash') }}</td><td class="r">{{ m(drawerExtra(picked)) }}</td></tr>
                 <tr v-if="packCash(picked)"><td>{{ t('pk.rc.cash') }}</td><td class="r">{{ m(packCash(picked)) }}</td></tr>
+                <tr v-if="picked.takings.cash.overpaid" data-testid="wr-overpaid"><td>{{ t('op.rc.cash') }}</td><td class="r" :class="{ neg: picked.takings.cash.overpaid < 0 }">{{ m(picked.takings.cash.overpaid) }}</td></tr>
+                <tr v-if="picked.takings.cash.courier_over" data-testid="wr-courier-over"><td>{{ t('op.c.rc.cash') }}</td><td class="r" :class="{ neg: picked.takings.cash.courier_over < 0 }">{{ m(picked.takings.cash.courier_over) }}</td></tr>
                 <tr v-if="picked.takings.cash.tips"><td>{{ t('pk.rc.cash_tips') }}</td><td class="r">{{ m(picked.takings.cash.tips) }}</td></tr>
                 <tr v-if="picked.takings.cash.claims_out"><td>{{ t('jy.r.claims_cash') }}</td><td class="r neg">{{ neg(picked.takings.cash.claims_out) }}</td></tr>
                 <tr v-if="picked.takings.cash.staff_out"><td>{{ t('jc.r.staff_out') }}</td><td class="r neg" data-testid="wr-staff-out">{{ neg(picked.takings.cash.staff_out) }}</td></tr>

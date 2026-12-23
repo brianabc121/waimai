@@ -107,6 +107,7 @@ e2e:
 	$(E2E_NODE) e2e/dinedesk.cjs
 	$(E2E_NODE) e2e/void.cjs
 	$(E2E_NODE) e2e/overpaid.cjs
+	$(E2E_NODE) e2e/courier_over.cjs
 	$(E2E_NODE) e2e/storecredit.cjs
 	$(E2E_NODE) e2e/stored.cjs
 	$(E2E_NODE) e2e/pospages.cjs

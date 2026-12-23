@@ -316,6 +316,10 @@ func customerView(o *app.Order) *app.Order {
 		o.OverpaidRefunds[i].By = ""
 	}
 	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
+	// what an outside courier handed over too much is between the store and
+	// the courier (docs/PRICING_CHECK.md PS12)
+	o.CourierOver, o.CourierOverBack, o.CourierOverOwed, o.CourierOverOpen, o.CourierOverRefunds = 0, 0, 0, false, nil
+	o.CourierOverCash, o.CourierOverBy = 0, ""
 	// a delivery that failed: why, not the rider's own words, who said so,
 	// whose fault the store takes it to be (docs/DELIVERY_FAIL_DESIGN.md §4.2)
 	o.FailFault, o.FailRecord = "", nil
@@ -836,6 +840,8 @@ func kitchenView(o *app.Order) *app.Order {
 	o.Discounts, o.Refunds, o.Refunded, o.RefundOpen = nil, nil, 0, false
 	// what was paid over and given back is money too (review 5b80f72 B30-5)
 	o.Overpaid, o.OverpaidBack, o.OverpaidOwed, o.OverpaidOpen, o.OverpaidRefunds = 0, 0, 0, false, nil
+	o.CourierOver, o.CourierOverBack, o.CourierOverOwed, o.CourierOverOpen, o.CourierOverRefunds = 0, 0, 0, false, nil
+	o.CourierOverCash, o.CourierOverBy = 0, ""
 	o.Platform = nil
 	o.OldAddress, o.ChangeRequest = nil, nil
 	// the balance waiting on the customer's word and what the courier was

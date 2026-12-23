@@ -409,7 +409,12 @@ function courierBackDone(msg: string) { courierBack.value = null; say(msg); void
 // the courier handed the store the money as it left (PS5, §26): delivered is all there is to say
 function courierDone(o: Order) {
   const c = courierOf(o)
-  if (c && confirm(t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }))) void courierAct(o, 'done', {})
+  if (!c) return
+  // what it handed over beyond what the order comes to now goes back to it (PS12): said before and after
+  const over = o.courier_over_owed ?? 0
+  const q = [t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }), over > 0 ? t('dsp.cr.over_q', { s: money(over, o.currency) }) : '']
+  if (!confirm(q.filter(Boolean).join('\n'))) return
+  void courierAct(o, 'done', {}).then(ok => { if (ok && over > 0) say(t('dsp.cr.over_done', { no: o.public_no, s: money(over, o.currency) })) })
 }
 function courierCancel(o: Order) {
   const c = courierOf(o)
@@ -427,14 +432,17 @@ function courierCancel(o: Order) {
   if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.bad_fee'); return }
   void courierAct(o, 'cancel', { fee })
 }
-async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string, unknown>) {
+async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string, unknown>): Promise<boolean> {
   error.value = ''
+  let ok = true
   try {
     await post(`/merchant/orders/${o.id}/courier/${what}`, body)
   } catch (e) {
+    ok = false
     error.value = `${o.public_no}: ${(e as Error).message}`
   }
   await refreshNow()
+  return ok
 }
 
 // ---- the orders on the same way (Q7): the desk adds them itself ----
@@ -907,7 +915,8 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
                   <span v-if="o.fulfillment_status === 'arrived'" class="d-tg blue">{{ t('dsp.arrived', { n: minsFrom(o.delivery?.arrived_at, now) }) }}</span>
                   <span v-if="atStore.has(o.id)" class="d-tg">{{ t('dsp.at_store') }}</span>
-                  <span v-if="courierOf(o)" class="d-cr" data-testid="dp-courier-rider">{{ courierOf(o)!.rider }}<a v-if="courierOf(o)!.track_url" :href="courierOf(o)!.track_url" target="_blank" rel="noopener noreferrer"><template v-if="courierOf(o)!.rider"> · </template>{{ t('dsp.cr.track_link') }} ↗</a></span></span>
+                  <span v-if="courierOf(o)" class="d-cr" data-testid="dp-courier-rider">{{ courierOf(o)!.rider }}<a v-if="courierOf(o)!.track_url" :href="courierOf(o)!.track_url" target="_blank" rel="noopener noreferrer"><template v-if="courierOf(o)!.rider"> · </template>{{ t('dsp.cr.track_link') }} ↗</a></span>
+                  <span v-if="courierOf(o) && o.courier_over_owed" class="d-tg warn" style="margin-inline-start:4px" data-testid="dp-courier-over">{{ t('dsp.cr.over', { s: money(o.courier_over_owed, o.currency) }) }}</span></span>
                 <span class="d-due"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span>
                   <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
                 </div>

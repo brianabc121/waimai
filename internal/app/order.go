@@ -493,6 +493,21 @@ type Order struct {
 	OverpaidOwed    int64            `json:"overpaid_owed"`
 	OverpaidOpen    bool             `json:"overpaid_open"`
 	OverpaidRefunds []OverpaidRefund `json:"overpaid_refunds"`
+	// CourierOver is what the outside courier with the order handed the
+	// store beyond what the order needs of it now (it came to less after the
+	// courier left with it), CourierOverBack what of it the staff gave back
+	// to the courier, CourierOverOwed the rest; CourierOverOpen says it can
+	// be given back now: the courier delivered (overpaid.go,
+	// docs/PRICING_CHECK.md PS12). It is no part of Overpaid.
+	CourierOver        int64            `json:"courier_over"`
+	CourierOverBack    int64            `json:"courier_over_back"`
+	CourierOverOwed    int64            `json:"courier_over_owed"`
+	CourierOverOpen    bool             `json:"courier_over_open"`
+	CourierOverRefunds []OverpaidRefund `json:"courier_over_refunds"`
+	// CourierOverCash is the cash that courier handed over, CourierOverBy
+	// its platform as typed: set while CourierOver is more than 0.
+	CourierOverCash int64  `json:"courier_over_cash,omitempty"`
+	CourierOverBy   string `json:"courier_over_by,omitempty"`
 	// Platform is a platform order's platform, its number there and what the
 	// store pays the platform for it (docs/ORDER_TYPES_DESIGN.md §7, §9).
 	Platform *PlatformInfo `json:"platform,omitempty"`

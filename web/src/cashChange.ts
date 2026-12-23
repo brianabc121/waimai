@@ -16,6 +16,7 @@ extend({
   'lq.cash_hint': ['找不开就先打电话问顾客有没有零钱，或者让顾客门口扫码付', 'Short of change? Call the customer first, or have them pay online at the door'],
   'lq.credit_back': ['退回顾客的店铺余额 {s}', "{s} back to the customer's store balance"],
   'lq.overpaid': ['已付的多了 {s}：送达后按原方式退给顾客，骑手门口不退', 'Paid {s} too much: give it back the way it was paid once delivered, not at the door'],
+  'lq.courier_over': ['跑腿出发时多交了 {s}：送达后用现金退给跑腿', 'The courier handed over {s} too much as it left: give it back to the courier in cash once delivered'],
   'lq.only_down': ['骑手已出发或已付款，金额只能改低', 'The rider set off or it is paid: the amount can only go down'],
   'lq.tell': ['保存后推送给骑手“金额已改”，骑手要点“知道了”；顾客收到新的应付', 'Once saved the rider gets “Amount changed” and taps “Got it”; the customer is told the new amount'],
   'lq.err.REASON_REQUIRED': ['骑手已出发，请选一个原因', 'The rider has set off: pick a reason'],

@@ -233,6 +233,10 @@ extend({
   'dsp.cr.delivered_q': ['{s} 已经把 {no} 送到了？', 'Has {s} delivered {no}?'],
   'dsp.cr.cancel_q': ['{s} 没来取 {no}？单子回到中栏没派，顾客会收到“正在换人配送”。跑腿费填多少（没收就填 0）：', "{s} didn't come for {no}? It goes back to the middle and the customer is told another rider is coming. What did they charge (0 if nothing)?"],
   'dsp.cr.cancel_q2': ['{s} 没来取 {no}？单子回到中栏没派，顾客会收到“正在换人配送”。', "{s} didn't come for {no}? It goes back to the middle and the customer is told another rider is coming."],
+  // the courier handed over more than the order comes to now (PS12): it goes back to the courier once it delivered
+  'dsp.cr.over': ['跑腿多交 {s}', 'Courier overpaid {s}'],
+  'dsp.cr.over_q': ['跑腿出发时多交了 {s}，送达后用现金退给跑腿。', 'The courier handed over {s} too much as it left: give it back in cash once it delivered.'],
+  'dsp.cr.over_done': ['{no} 已送达。把跑腿多交的 {s} 用现金退给跑腿，再到订单页或现金页点“已退给跑腿”', '{no} delivered. Give the courier back {s} in cash, then press “Given back to courier” on the order page or the cash page'],
   'dsp.cr.cancel_back': ['跑腿先交的 {m} 退还给跑腿，订单变回未付。', 'The {m} the courier paid goes back to them; the order is unpaid again.'],
   'dsp.cr.track_link': ['跟踪', 'Track'],
   // the reconciliation (PS5)

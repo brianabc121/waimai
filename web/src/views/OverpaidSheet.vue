@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // The staff say they gave back money paid in advance beyond what the order
-// came to (docs/PRICING_CHECK.md P6): the order page and the cash page.
+// came to (docs/PRICING_CHECK.md P6): the order page and the cash page. With
+// to "courier" it is what an outside courier handed over too much, back to
+// the courier in cash (PS12).
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../api'
 import { money, t, toMinor } from '../i18n'
@@ -11,23 +13,25 @@ import type { Order } from '../types'
 import { methodText, overpaidErr } from '../overpaid'
 import ApproveDialog from './ApproveDialog.vue'
 
-const props = defineProps<{ orderId: number; publicNo: string; owed: number; currency: string; payType: string; method: string; branchId: number }>()
+const props = defineProps<{ orderId: number; publicNo: string; owed: number; currency: string; payType: string; method: string; branchId: number
+  to?: 'customer' | 'courier' }>()
 const emit = defineEmits<{ (e: 'done', o: Order, amount: number): void; (e: 'close'): void }>()
 const m = (v: number) => money(v, props.currency)
 const how = computed(() => methodText(props.payType, props.method))
+const courier = computed(() => props.to === 'courier')
 
 const amountText = ref(''), note = ref(''), busy = ref(false), error = ref(''), approving = ref(false)
 const amount = computed(() => amountText.value.trim() ? toMinor(amountText.value) : props.owed)
 const ready = computed(() => amount.value > 0 && amount.value <= props.owed && note.value.trim().length <= 200)
 // pressing again, or again after a lost answer, records it once: the same
 // key for as long as what is sent stays the same, even after a reload
-const keys = stableKey(keeper('session'), 'overpaid-key:' + props.orderId)
+const keys = stableKey(keeper('session'), (props.to === 'courier' ? 'overpaid-key:c:' : 'overpaid-key:') + props.orderId)
 
 async function go(headers?: Record<string, string>) {
   if (!ready.value || busy.value) return
   if (!headers && !can('order.aftersale')) { approving.value = true; return }
   busy.value = true; error.value = ''
-  const body = { amount: amount.value, note: note.value.trim() }
+  const body = courier.value ? { amount: amount.value, note: note.value.trim(), to: 'courier' } : { amount: amount.value, note: note.value.trim() }
   try {
     const o = await post<Order>(`/merchant/orders/${props.orderId}/overpaid-refunds`, body, { ...headers, 'Idempotency-Key': keys.for(body) })
     keys.done()
@@ -35,7 +39,7 @@ async function go(headers?: Record<string, string>) {
   } catch (e) {
     // a refused request recorded nothing: a new try may send a new key
     if (e instanceof ApiError && e.status > 0 && e.status < 500) keys.done()
-    error.value = overpaidErr(e)
+    error.value = overpaidErr(e, courier.value)
   }
   busy.value = false
 }
@@ -44,9 +48,9 @@ async function go(headers?: Record<string, string>) {
 <template>
   <div class="vmask" @click.self="emit('close')">
     <form class="vsheet" data-testid="overpaid-sheet" @submit.prevent="go()">
-      <div class="vh"><h3>{{ t('op.title', { no: publicNo }) }}</h3><button type="button" class="x" @click="emit('close')">✕</button></div>
+      <div class="vh"><h3>{{ t(courier ? 'op.c.title' : 'op.title', { no: publicNo }) }}</h3><button type="button" class="x" @click="emit('close')">✕</button></div>
       <div class="vb">
-        <div class="small muted">{{ t('op.hint', { m: how }) }}</div>
+        <div class="small muted">{{ courier ? t('op.c.hint') : t('op.hint', { m: how }) }}</div>
         <label class="field" style="margin:0"><span>{{ t('op.amount') }} · {{ t('op.max', { s: m(owed) }) }}</span>
           <input v-model="amountText" inputmode="decimal" :placeholder="(owed / 100).toFixed(2)" data-testid="overpaid-amount" /></label>
         <label class="field" style="margin:0"><span>{{ t('op.note') }}</span>
@@ -59,7 +63,7 @@ async function go(headers?: Record<string, string>) {
           {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ t('op.ok', { s: m(amount) }) }}</button>
       </div>
     </form>
-    <ApproveDialog v-if="approving" :branch-id="branchId" perm="order.aftersale" :what="t('op.btn')"
+    <ApproveDialog v-if="approving" :branch-id="branchId" perm="order.aftersale" :what="t(courier ? 'op.c.btn' : 'op.btn')"
       @approved="tok => { approving = false; go({ 'X-Approval': tok }) }" @close="approving = false" />
   </div>
 </template>
