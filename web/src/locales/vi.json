@@ -19534,5 +19534,17 @@
  "oe.why.group_run":"Đơn nhóm quyết định địa điểm và giờ: hãy sửa trên trang đơn nhóm",
  "ug.go.dead":"Đơn đã hủy; không ai phải trả ai.",
  "ug.go.pay_self":"Nền tảng không giữ khoản tiền này: hãy tự chuyển cho người khởi tạo.",
- "grp.kind_gorder":"[Đặt chung]"
+ "grp.kind_gorder":"[Đặt chung]",
+ "oa.p.col.ship":"Đơn do quán tự giao",
+ "oa.p.ship.on":"Nhận",
+ "oa.p.ship.off":"Không nhận",
+ "oa.p.ship_hint":"Khi bật “Đơn do quán tự giao”, nền tảng này có thể đẩy các đơn mà quán tự giao: đơn đi kèm địa chỉ và số điện thoại của khách, đóng gói xong thì vào điều phối giao hàng, và phí giao hàng thuộc về quán. Khi tắt, các đơn như vậy sẽ bị từ chối. Chỉ chủ quán mới đổi được.",
+ "oa.p.ship_owner":"Chỉ chủ quán mới đổi được",
+ "oa.p.st.delivering":"Đang giao",
+ "oa.p.o.deliver_by":"Nền tảng hứa giao trước {at}",
+ "oa.p.o.pin":"rồi bấm {pin}",
+ "oa.p.o.masked":"Đơn đã kết thúc hơn 30 ngày: số điện thoại và số phòng của người nhận đã được ẩn",
+ "oa.p.o.no_point":"Nền tảng không gửi điểm trên bản đồ: giao theo địa chỉ đã ghi",
+ "po.pk.store":"Quán tự giao",
+ "wk.platform_paid":"Đã thanh toán trên nền tảng: không thu tiền"
 }

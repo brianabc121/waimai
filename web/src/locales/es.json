@@ -19534,5 +19534,17 @@
  "oe.why.group_run":"El pedido grupal fija el lugar y la hora: cámbialos en su página",
  "ug.go.dead":"El pedido se canceló; nadie debe nada.",
  "ug.go.pay_self":"La plataforma no gestiona este dinero: págale tú a quien lo inició.",
- "grp.kind_gorder":"[Pedido en grupo]"
+ "grp.kind_gorder":"[Pedido en grupo]",
+ "oa.p.col.ship":"Pedidos que entregamos",
+ "oa.p.ship.on":"Se aceptan",
+ "oa.p.ship.off":"No se aceptan",
+ "oa.p.ship_hint":"Con «Pedidos que entregamos» activado, esta plataforma puede enviar pedidos que la tienda entrega por sí misma: llegan con la dirección y el número del cliente, pasan a reparto una vez empaquetados y la tarifa de envío es de la tienda. Si está desactivado, esos pedidos se rechazan. Solo el propietario lo cambia.",
+ "oa.p.ship_owner":"Solo el propietario puede cambiarlo",
+ "oa.p.st.delivering":"En camino",
+ "oa.p.o.deliver_by":"La plataforma prometió entregarlo antes de {at}",
+ "oa.p.o.pin":"y luego marque {pin}",
+ "oa.p.o.masked":"Han pasado más de 30 días desde que terminó el pedido: el número y la unidad del destinatario están ocultos",
+ "oa.p.o.no_point":"La plataforma no envió un punto en el mapa: guíese por la dirección escrita",
+ "po.pk.store":"Entrega la tienda",
+ "wk.platform_paid":"Pagado en la plataforma: no cobre nada"
 }
