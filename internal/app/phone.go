@@ -127,8 +127,16 @@ func phoneSearch(raw string) string {
 			return h
 		}
 	}
-	d := strings.TrimLeft(phone.Digits(s), "0")
+	all := phone.Digits(s)
+	d := strings.TrimLeft(all, "0")
 	if len(d) < 3 {
+		// the end of a number can start with zeros ("0031" of +63 912 000
+		// 0031): without them too little is left to look for, so it is
+		// looked for as typed; before, such a number was never found by
+		// its last four digits
+		if len(all) >= 3 {
+			return all
+		}
 		return ""
 	}
 	return d
