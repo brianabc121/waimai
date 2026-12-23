@@ -181,7 +181,11 @@ function keys(e: KeyboardEvent) {
               <div v-if="cur.kind === 'comment' && cur.content.post_body" class="small muted under">{{ t('cy.under') }}{{ cur.content.post_body }}</div>
               <div v-else-if="cur.kind === 'news_comment' && cur.content.post_body" class="small muted under" data-testid="queue-news-title">{{ t('cy.under_news') }}{{ cur.content.post_body }}</div>
               <div v-if="cur.content.group_name" class="small muted under">{{ t('cy.in_group') }}<b>{{ cur.content.group_name }}</b>
-                <router-link v-if="cur.content.group_id" class="btn link small" :to="{ path: '/admin/community/groups', query: { id: cur.content.group_id } }" data-testid="cyq-group">{{ t('cy.see_group') }}</router-link></div>
+                <span v-if="cur.content.own" class="tag" data-testid="cyq-own">{{ t('ad.ug.own_tag') }}</span>
+                <!-- a group customers made opens on its own page: nothing said in it but what was reported (USER_GROUP_DESIGN ZQ26) -->
+                <router-link v-if="cur.content.group_id && cur.content.own" class="btn link small" data-testid="cyq-own-group"
+                  :to="{ path: '/admin/community/own-groups', query: { id: cur.content.group_id, seq: cur.content.seq || undefined } }">{{ t('cy.see_group') }}</router-link>
+                <router-link v-else-if="cur.content.group_id" class="btn link small" :to="{ path: '/admin/community/groups', query: { id: cur.content.group_id } }" data-testid="cyq-group">{{ t('cy.see_group') }}</router-link></div>
               <div class="body" data-testid="cyq-body">{{ cur.content.body }}</div>
               <div v-if="d.tr" class="tr"><b class="small">{{ t('cy.translated') }}</b><div>{{ d.tr }}</div></div>
               <div class="small muted meta">{{ t('cy.kind_' + cur.kind) }} · {{ has('cy.status.' + cur.content.status) ? t('cy.status.' + cur.content.status) : cur.content.status }} · {{ fmtDateTime(cur.content.at) }}

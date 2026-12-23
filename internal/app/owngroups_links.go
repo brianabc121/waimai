@@ -75,6 +75,18 @@ func (a *App) OwnGroupLink(ctx context.Context, customerID, groupID int64) (*Own
 		if g.PlatformStaffOnly {
 			return errOwnPaused
 		}
+		// stopped by the brake (ZQ17): no new one until the owner or an admin says so; their own they open by asking
+		if stopped, err := ownLinkStopped(ctx, tx, groupID, customerID); err != nil {
+			return err
+		} else if stopped {
+			if !m.admin() {
+				return errLinkStopped
+			}
+			if _, err := tx.Exec(ctx, `UPDATE group_links SET reopened_at=now() WHERE group_id=$1 AND customer_id=$2 AND revoked_how='auto' AND reopened_at IS NULL`,
+				groupID, customerID); err != nil {
+				return err
+			}
+		}
 		l, err := scanOwnLink(tx.QueryRow(ctx, `SELECT `+ownLinkCols+` FROM group_links l
 			WHERE l.group_id=$1 AND l.customer_id=$2 AND l.revoked_at IS NULL FOR UPDATE`, groupID, customerID))
 		if err != nil {
@@ -154,8 +166,8 @@ func (a *App) RevokeOwnLink(ctx context.Context, customerID, groupID int64, hand
 type OwnJoinInfo struct {
 	Code string `json:"code"`
 	// State: ok; gone (the link is dead or the group closed); full; closed
-	// (no groups in this country); paused; banned; member; pending (they
-	// asked and wait); wait (refused lately)
+	// (no groups in this country); paused; nojoin (it takes nobody in for
+	// now); banned; member; pending (they asked and wait); wait (refused lately)
 	State    string        `json:"state"`
 	SignedIn bool          `json:"signed_in"`
 	Group    *OwnJoinGroup `json:"group,omitempty"`
@@ -178,6 +190,8 @@ type OwnJoinGroup struct {
 	Owner    string `json:"owner"`
 	Inviter  string `json:"inviter"`
 	Approval bool   `json:"approval"`
+	// Reported: someone reported the group, or something said in it, this week (said in red)
+	Reported bool `json:"reported,omitempty"`
 }
 
 // ownLinkByCode finds a link by what /j/ carries.
@@ -212,6 +226,8 @@ func ownLinkOpen(ctx context.Context, q Querier, g *chatGroup, l *ownLinkRow) (s
 		return "closed", nil
 	case g.PlatformStaffOnly:
 		return "paused", nil
+	case g.JoinsPausedAt != nil:
+		return "nojoin", nil
 	}
 	return "", nil
 }
@@ -283,6 +299,11 @@ func (a *App) OwnJoinInfoOf(ctx context.Context, code string, customerID int64) 
 		if l.CustomerID != g.OwnerID {
 			out.Group.Faces = append(out.Group.Faces, faces[l.CustomerID])
 		}
+	}
+	if n, err := ownReporters(ctx, a.DB, g.ID); err != nil {
+		return nil, err
+	} else if n > 0 {
+		out.Group.Reported = true
 	}
 	if out.State != "" {
 		return out, nil
@@ -423,6 +444,8 @@ func (a *App) JoinOwnGroup(ctx context.Context, customerID int64, in OwnJoinIn) 
 			return errGroupsOff
 		case "paused":
 			return errOwnPaused
+		case "nojoin":
+			return errJoinsPaused
 		}
 		var banned bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM own_group_bans WHERE group_id=$1 AND customer_id=$2)`, g.ID, customerID).
@@ -449,9 +472,17 @@ func (a *App) JoinOwnGroup(ctx context.Context, customerID int64, in OwnJoinIn) 
 		if g.Members >= most {
 			return errGroupFull
 		}
-		if !g.JoinApproval {
+		// one who came into group after group within the hour asks at the next, whatever the group (ZQ17)
+		lately, err := ownJoinsLately(ctx, tx, customerID)
+		if err != nil {
+			return err
+		}
+		if !g.JoinApproval && lately < rules.JoinsHour {
 			out.GroupID = g.ID
-			return a.ownAdmit(ctx, tx, g, customerID, l.CustomerID, l.ID)
+			if err := a.ownAdmit(ctx, tx, g, customerID, l.CustomerID, l.ID); err != nil {
+				return err
+			}
+			return a.ownLinkBrake(ctx, tx, rules, g, l.ID)
 		}
 		// the group looks at who comes: they ask once a day, and not for a while after a no (ZQ12)
 		var pending bool

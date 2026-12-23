@@ -52,6 +52,7 @@ export interface GroupNote { text: string; cards: CardView[]; at?: string }
 export interface GroupView {
   group: GroupFace; code: string; notice?: GroupNote; welcome?: GroupNote; me: GroupMe; messages: GroupMsg[]
   more: boolean; gone: number[]; hidden: GroupWho[]; history_days: number; slug: string
+  folded?: number[] // of an own group: those of gone that were reported and wait for the platform
   gift?: GiftGot // the joining gift they got, shown with the welcome (§10.1)
   join_gift?: GiftOffer // the brand's joining gift a friend gets now: on the member's QR card (§7.6)
   // changes with everything on the page but its messages (GroupNews)
@@ -63,7 +64,7 @@ export interface GroupView {
   own?: OwnInfo // the rest of a group customers made
 }
 // what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
-export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string; changed?: GroupMsg[]; now?: number; store_read: number }
+export interface GroupNews { messages: GroupMsg[]; gone: number[]; folded?: number[]; state: string; changed?: GroupMsg[]; now?: number; store_read: number }
 export interface GroupJoinInfo {
   code: string; group?: GroupFace; full: boolean; signed_in: boolean; mine?: GroupFace; banned: boolean; closed: boolean; store: string; slug: string
   gift?: GiftOffer // the joining gift this customer would get
@@ -357,7 +358,8 @@ export function quoteLine(q: GroupQuote): string {
 }
 export function deletedLine(m: GroupMsg): string {
   if (m.recalled) return m.mine ? t('ix.recalled_me') : m.who.name ? t('grp.recalled_by', { name: m.who.name }) : t('ix.recalled_them')
-  // admin: the owner or an admin of a group customers made took it down
+  // admin: the owner or an admin of a group customers made took it down; reported: enough of the group reported it
+  if (m.deleted_by === 'reported') return t('ug.folded')
   return t(m.deleted_by === 'staff' ? 'grp.deleted_staff' : m.deleted_by === 'platform' ? 'grp.deleted_platform' : m.deleted_by === 'self' ? 'grp.deleted_self'
     : m.deleted_by === 'admin' ? 'grp.deleted_admin' : 'grp.deleted')
 }
@@ -551,6 +553,7 @@ extend({
   'grp.rl.less': ['少一份', 'One less'],
   'grp.rl.more_one': ['多一份', 'One more'],
   // refusals
+  'grp.e.RATE_LIMITED': ['操作太频繁，请过一会儿再试', 'Too many requests. Try again in a moment.'],
   'grp.e.REPEATED': ['同样的话今天发太多次了', 'You sent the same words too many times today'],
   'grp.e.IMAGE_REFUSED': ['这张图片不符合社区规范，不能发送', 'This picture breaks the community rules and cannot be sent'],
   'grp.e.BAD_IMAGE': ['这张图片打不开，换一张试试', 'This picture cannot be opened. Try another'],

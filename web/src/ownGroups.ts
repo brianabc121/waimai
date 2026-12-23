@@ -25,19 +25,22 @@ export interface OwnInfo {
   // for the owner and the admins: the requests waiting, the @everyone left today
   requests: number; at_all_left: number; admins: number; max_admins: number
   muted_all?: string; transfer?: OwnTransfer
+  // no_join: the group takes nobody in for now, after reports or by the platform; link_stopped: the member's own link was stopped
+  no_join?: 'reports' | 'platform'; link_stopped?: boolean
 }
 // a grey line: create (who made the group), join (who came, by by's link), owner (who owns it now), name (by named it text)
 export interface GroupSys { type: 'create' | 'join' | 'owner' | 'name'; by?: string; who?: string; text?: string }
-// what the "new group" page knows before anything is typed; why: gate, muted, off, closed, limit
-export interface OwnQuota { why?: string; gate?: string[]; owned: number; max: number; newbie: boolean; max_members: number; need_notes: boolean }
+// what the "new group" page knows before anything is typed; why: gate, muted, off, closed, limit, blocked (until blocked_until, for good without)
+export interface OwnQuota { why?: string; gate?: string[]; owned: number; max: number; newbie: boolean; max_members: number; need_notes: boolean; blocked_until?: string }
 export interface OwnLink { code: string; expires_at?: string; max_uses: number; uses: number }
 export interface OwnJoinGroup {
   name: string; intro: string; avatar?: string; faces?: PostFace[]; members: number; max: number
   days: number; fresh: boolean; owner: string; inviter: string; approval: boolean
+  reported?: boolean // someone reported it this week
 }
-// state: ok, gone, full, closed (not in this country), paused, banned, member, pending (asked, waiting), wait (refused lately)
+// state: ok, gone, full, closed (not in this country), paused, nojoin (takes nobody in for now), banned, member, pending (asked, waiting), wait (refused lately)
 export interface OwnJoinInfo { code: string; state: string; signed_in: boolean; group?: OwnJoinGroup; group_id?: number; wait_days?: number }
-export interface OwnMember { handle: string; name: string; avatar?: boolean; role: OwnRole; me?: boolean; joined_at: string; muted_until?: string; invited_by?: string; new?: boolean }
+export interface OwnMember { handle: string; name: string; avatar?: boolean; role: OwnRole; me?: boolean; joined_at: string; muted_until?: string; invited_by?: string; new?: boolean; link_stopped?: boolean }
 // hidden: the group hides its members, and a plain member gets its owner and admins only
 export interface OwnMembers { members: OwnMember[]; total: number; hidden: boolean; role: OwnRole }
 export interface OwnBan { handle: string; name: string; avatar?: boolean; at: string }
@@ -73,6 +76,9 @@ export const joinOwnGroup = (code: string, note = '') => post<{ group_id?: numbe
 export const ownLink = (id: number) => get<OwnLink>(`${O}/${id}/link`)
 export const resetOwnLinks = (id: number) => post(`${O}/${id}/links/reset`)
 export const revokeOwnLink = (id: number, handle: string) => post(`${O}/${id}/links/revoke`, { handle })
+export const reopenOwnLink = (id: number, handle: string) => post(`${O}/${id}/links/reopen`, { handle })
+// reported from the page of its link, by one not in it
+export const reportOwnByLink = (code: string, reason: string, note: string) => post(`${O}/report`, { code, reason, note })
 export const ownMembers = (id: number) => get<OwnMembers>(`${O}/${id}/members`)
 const M = (id: number, handle: string) => `${O}/${id}/members/${encodeURIComponent(handle)}`
 export const setOwnRole = (id: number, handle: string, role: 'admin' | 'member') => post(`${M(id, handle)}/role`, { role })
@@ -143,6 +149,9 @@ export function ownWhy(me: GroupMe): string {
   if (w === 'muted' || w === 'community_muted') return t('grp.why.' + w + '_forever')
   return t('grp.why.' + w)
 }
+// blockedLine: one whose groups the platform closed makes none until a day, or for good
+export const blockedLine = (until?: string) => until
+  ? t('ug.new_blocked', { d: new Date(until).toLocaleDateString(intlTag(), { year: 'numeric', month: 'short', day: 'numeric' }) }) : t('ug.new_blocked_forever')
 // ownError says plainly what stopped something in a group customers made
 export function ownError(e: unknown): string {
   if (e instanceof ApiError) {
@@ -155,6 +164,7 @@ export function ownError(e: unknown): string {
     if (e.code === 'JOIN_WAIT') return t('ug.e.JOIN_WAIT', { n: d.days ?? 1 })
     if (e.code === 'ADMIN_LIMIT') return t('ug.e.ADMIN_LIMIT', { n: d.limit ?? 5 })
     if (e.code === 'GROUP_TOO_SMALL') return t('ug.e.GROUP_TOO_SMALL', { n: d.from ?? 50 })
+    if (e.code === 'GROUP_BLOCKED') return blockedLine(d.until)
     const key = 'ug.e.' + e.code, s = t(key)
     if (s !== key) return s
   }
@@ -277,6 +287,20 @@ extend({
   'ug.history_none': ['进群前的消息看不到', 'Messages from before you joined are not shown'],
   'ug.slow_tip': ['本群慢速 {n} 秒：每人每 {n} 秒发一条，群主和管理员不受限', 'Slow mode {n}s: each member sends one message every {n} seconds; the owner and admins are not limited'],
   'ug.leave_site': ['要打开站外的网页吗？\n{host}', 'Open this page outside the site?\n{host}'],
+  // reports, the brakes and the platform's hand (§9, §10)
+  'ug.folded': ['这条消息被举报了，等平台处理', 'This message was reported and waits for the platform'],
+  'ug.join_reported': ['最近有人举报这个群，进群前请多留意。', 'This group was reported lately. Take care before you join.'],
+  'ug.e.GROUP_NO_JOIN': ['这个群暂时不进新人', 'This group is not taking new members for now'],
+  'ug.e.LINK_STOPPED': ['你的邀请链接被暂停了：一小时内从这个链接进来的新账号太多。请群主或管理员重新打开。', 'Your invite link was paused: too many new accounts joined by it within an hour. Ask the owner or an admin to reopen it.'],
+  'ug.e.GROUP_FLOOD': ['同样的内容你刚发到好几个群了，过一会儿再发', 'You just sent the same thing to several groups. Try again later.'],
+  'ug.new_blocked': ['你建的群被平台解散过，{d} 之前不能建群。觉得处理错了，可以在“社区记录”里申诉。', 'Groups you made were closed by the platform. You cannot make a group before {d}. If that was wrong, appeal in your community record.'],
+  'ug.new_blocked_forever': ['你现在不能建群。觉得处理错了，可以在“社区记录”里申诉。', 'You cannot make groups now. If that was wrong, appeal in your community record.'],
+  'ug.nojoin_reports': ['最近举报这个群的人比较多，平台看过之前先不进新人。群里照常聊。', 'Several people reported this group lately. It takes no new members until the platform has looked. The chat goes on as usual.'],
+  'ug.nojoin_platform': ['平台暂停了这个群进新人。群里照常聊。', 'The platform has paused new members for this group. The chat goes on as usual.'],
+  'ug.link_stopped_tag': ['链接已暂停', 'Link paused'],
+  'ug.link_reopen': ['重新打开 TA 的邀请链接', 'Reopen their invite link'],
+  'ug.link_reopen_done': ['已重新打开，TA 可以再邀请人了', 'Reopened. They can invite again.'],
+  'ug.report_login': ['登录后才能举报', 'Sign in to report'],
   'ug.own_tip': ['这是顾客自己建的群，不要转账，不要轻信“投资赚钱”“兼职刷单”', 'This group was made by customers. Do not send money, and beware of “easy money” offers'],
   'ug.req_bar': ['{n} 人申请进群，点这里处理', '{n} asking to join. Tap to answer'],
   'ug.offer_to_me': ['{name} 想把群主转让给你', '{name} offers you this group'],

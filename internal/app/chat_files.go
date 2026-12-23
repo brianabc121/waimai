@@ -215,7 +215,8 @@ func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (Fi
 	if kind == "own" {
 		// a group customers made (docs/USER_GROUP_DESIGN.md ZQ26): its
 		// picture is shown with its name on the page of a link; the pictures
-		// said in it are its members' alone, no store's and not the platform's
+		// said in it are its members' alone, no store's; the platform opens
+		// only the picture of a message someone reported to it
 		if token == avatar {
 			return a.GroupImageFile(ctx, token)
 		}
@@ -223,6 +224,12 @@ func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (Fi
 		if !ok && v.CustomerID != 0 {
 			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
 				group, v.CustomerID).Scan(&ok); err != nil {
+				return File{}, err
+			}
+		}
+		if !ok && v.Platform {
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_messages m
+				JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id WHERE m.group_id=$1 AND m.image=$2)`, group, token).Scan(&ok); err != nil {
 				return File{}, err
 			}
 		}

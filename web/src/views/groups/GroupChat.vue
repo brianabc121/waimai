@@ -144,6 +144,13 @@ function takeAway(gone: number[] | undefined) {
     if (m && m.kind !== 'deleted') Object.assign(m, { kind: 'deleted', body: '', image: '', cards: [], sticker: undefined, deleted_by: m.deleted_by || '' })
   }
 }
+// of a group customers made: those taken away because enough people reported them say so (ZQ23)
+function markFolded(folded: number[] | undefined) {
+  for (const seq of folded ?? []) {
+    const m = list.value.find(x => x.seq === seq)
+    if (m && !m.mine && m.kind === 'deleted' && !m.deleted_by) m.deleted_by = 'reported'
+  }
+}
 
 // What has been read, what was on screen (docs/READ_RECEIPT_DESIGN.md §4),
 // goes to the server at most every 10 seconds: in a busy group 500 members
@@ -196,7 +203,7 @@ async function load(hint = false) {
     if (g !== gid.value) return // another group opened meanwhile
     add(n.messages)
     if (n.messages.some(m => m.kind === 'post')) homeDot.value = true
-    takeAway(n.gone)
+    takeAway(n.gone); markFolded(n.folded)
     changed(n.changed, n.now)
     storeRead.value = Math.max(storeRead.value, n.store_read ?? 0)
     if (n.state === state) { markRead(); return }
@@ -223,7 +230,7 @@ async function load(hint = false) {
     else scroll.openAt(newSeq.value ? '[data-new]' : undefined)
     if (!draft.value) draft.value = draftOf(`group:${gid.value}`)
   } else add(v.messages)
-  takeAway(v.gone)
+  takeAway(v.gone); markFolded(v.folded)
   if (first || v.me.wait_secs !== wait.value) countDown(v.me.wait_secs)
   ready.value = true
   document.title = v.group.name
@@ -531,8 +538,8 @@ function reedit(m: GroupMsg) {
   const text = unsent.take(m.seq)
   if (text) { draft.value = draft.value.trim() ? draft.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
 }
-// reports of a group customers made come with the platform's page for them (第一批下)
-const canReport = (m: GroupMsg) => !m.mine && !own.value
+// in a group customers made, what is still shown can be reported (ZQ22)
+const canReport = (m: GroupMsg) => !m.mine && (!own.value || (shown(m) && view.value?.group.status === 'active'))
 // its owner and admins take down what another wrote (ZQ13)
 const canDelete = (m: GroupMsg) => isAdmin.value && !m.mine && shown(m) && m.who.role !== 'owner' && view.value?.group.status === 'active'
 const menuItems = (m: GroupMsg): MenuItem[] => [
