@@ -68,6 +68,8 @@ var workerTasks = []struct {
 	{"market_sweep", cleanupInterval},
 	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
+	// meetups' deadlines, reminders and ends (docs/MEETUP_DESIGN.md HZ21, HZ23)
+	{"meetup_clock", workerTick},
 	// the head office's hand-downs set for a time (docs/CHAIN_DESIGN.md §7.5)
 	{"hq_publish", workerTick},
 	{"group_brake", cleanupInterval},
@@ -327,6 +329,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		m, err := a.RunGroupSchedules(ctx)
 		return n + m, err
 	})
+	w.runTask(ctx, "meetup_clock", a.RunMeetupClock)
 	if time.Since(w.lastBatches) > aiBatchCheck {
 		w.runTask(ctx, "ai_batch_poll", a.AIBatchPoll)
 		w.lastBatches = time.Now()

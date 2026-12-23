@@ -50,7 +50,7 @@ var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.p
 // the store not gone nor only being got ready, the merchant not suspended;
 // review 5b80f72 B28a-5), a customer's with something in it, from someone
 // who allows it, in a city whose plaza the platform did not keep out (§13.2).
-var postSEOSQL = `p.status = 'published' AND p.audience = 'public' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL
+var postSEOSQL = `p.status = 'published' AND p.audience = 'public' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL AND ` + meetupOutSQL + `
 	AND ((p.author = 'brand' AND EXISTS (SELECT 1 FROM brands pbr JOIN branches pb ON pb.id = pbr.branch_id AND pb.deleted_at IS NULL
 			JOIN merchants pm ON pm.id = pb.merchant_id AND pm.deleted_at IS NULL
 		WHERE (pbr.id = p.brand_id OR (p.brand_id IS NULL AND pbr.branch_id = p.branch_id AND pbr.is_main))

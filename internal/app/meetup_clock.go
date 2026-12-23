@@ -1,0 +1,223 @@
+package app
+
+// The meetups' clock (docs/MEETUP_DESIGN.md HZ19–HZ23, HZ54, HZ57): at the
+// deadline it is on, or called off for too few; those still waiting are
+// told; the evening before and two hours before, those going are reminded;
+// once over it is done; one whose post the platform took down ends, its
+// people are told, and a host it happened to twice holds none for a while.
+// The hosts' answers are forgotten 90 days after (§13).
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// meetupsPerTick: so many meetups are looked at in one tick, for each step
+const meetupsPerTick = 50
+
+// meetupTZ is a meetup's (m) clock in SQL.
+const meetupTZ = `coalesce(nullif(m.tz, ''), 'UTC')`
+
+// RunMeetupClock is one tick of the clock; it returns how many it changed.
+func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
+	n := 0
+	steps := []struct {
+		sql string
+		do  func(context.Context, int64) error
+	}{
+		// the platform took its post down, or it is gone with its writer
+		{`SELECT m.id FROM meetups m LEFT JOIN posts p ON p.id = m.post_id
+			WHERE m.status IN ('open', 'on') AND (p.id IS NULL OR p.status IN ('removed', 'deleted')) ORDER BY m.id LIMIT $1`, a.meetupTakenDown},
+		// the deadline came
+		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.closes_at <= now() AND NOT ('closed' = ANY(m.told))
+			ORDER BY m.closes_at LIMIT $1`, a.closeMeetup},
+		// the evening before at eight (made before then), two hours before
+		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.starts_at > now() + interval '2 hours' AND NOT ('eve' = ANY(m.told))
+			AND ((m.starts_at AT TIME ZONE ` + meetupTZ + `)::date - 1 + time '20:00') AT TIME ZONE ` + meetupTZ + ` <= now()
+			AND m.created_at < ((m.starts_at AT TIME ZONE ` + meetupTZ + `)::date - 1 + time '20:00') AT TIME ZONE ` + meetupTZ + `
+			ORDER BY m.starts_at LIMIT $1`, a.meetupEve},
+		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.starts_at > now() AND m.starts_at <= now() + interval '2 hours'
+			AND NOT ('soon' = ANY(m.told)) AND m.created_at < m.starts_at - interval '2 hours' ORDER BY m.starts_at LIMIT $1`, a.meetupSoon},
+		// over
+		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.ends_at <= now() ORDER BY m.ends_at LIMIT $1`, a.meetupDone},
+	}
+	for _, s := range steps {
+		rows, err := a.DB.Query(ctx, s.sql, meetupsPerTick)
+		if err != nil {
+			return n, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return n, err
+		}
+		for _, id := range ids {
+			if err := s.do(ctx, id); err != nil {
+				return n, fmt.Errorf("meetup %d: %w", id, err)
+			}
+			n++
+		}
+	}
+	// the answers to hosts' questions, 90 days after
+	tag, err := a.DB.Exec(ctx, `UPDATE meetup_people x SET answers = NULL FROM meetups m
+		WHERE m.id = x.meetup_id AND x.answers IS NOT NULL AND coalesce(m.ended_at, m.ends_at) < now() - make_interval(days => $1)`, meetupAnswersDays)
+	if err != nil {
+		return n, err
+	}
+	return n + int(tag.RowsAffected()), nil
+}
+
+// closeMeetup is its deadline (HZ9, HZ19, HZ21): those waiting for the host
+// are not let in, those waiting for a place told there was none; then it is
+// on when enough came, else called off.
+func (a *App) closeMeetup(ctx context.Context, id int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := loadMeetup(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		if !m.live() || m.ClosesAt.After(time.Now()) || slices.Contains(m.Told, "closed") {
+			return nil
+		}
+		pending, err := setPeople(ctx, tx, id, "pending", "declined")
+		if err != nil {
+			return err
+		}
+		waiting, err := setPeople(ctx, tx, id, "wait", "missed")
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE meetups SET told = array_append(told, 'closed'), updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if err := tellMeetup(ctx, tx, id, nil, "meetup.declined", "报名没有通过：%s", "Your sign-up was not taken: %s", pending...); err != nil {
+			return err
+		}
+		if err := tellMeetup(ctx, tx, id, nil, "meetup.missed", "候补没有补上：%s", "No place came free: %s", waiting...); err != nil {
+			return err
+		}
+		if m.Status == "on" {
+			return nil
+		}
+		base := 0
+		if m.HostKind == "customer" {
+			base = 1
+		}
+		switch {
+		case m.Going <= base || m.review():
+			// none but its host, or never out of the platform's look
+			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='nobody', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+			return tellMeetup(ctx, tx, id, []string{"interested"}, "meetup.nobody", "没有人报名，活动取消了：%s", "Nobody signed up; it was called off: %s")
+		case m.MinPeople != nil && m.Going < *m.MinPeople:
+			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='few', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+			return tellMeetup(ctx, tx, id, []string{"going", "interested"}, "meetup.few_off",
+				"没凑够人，活动取消了：%s", "Not enough came; it was called off: %s")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='on', updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		return tellMeetup(ctx, tx, id, []string{"going", "interested"}, "meetup.on", "人凑齐了：%s", "It is on: %s")
+	})
+}
+
+// setPeople moves those of a meetup in one status to another, and says who.
+func setPeople(ctx context.Context, tx pgx.Tx, id int64, from, to string) ([]int64, error) {
+	rows, err := tx.Query(ctx, `UPDATE meetup_people SET status=$3, updated_at=now() WHERE meetup_id=$1 AND status=$2 RETURNING customer_id`, id, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+func (a *App) meetupEve(ctx context.Context, id int64) error {
+	return a.meetupRemind(ctx, id, "eve", []string{"going", "interested"}, "meetup.eve", "明天的活动：%s", "Tomorrow: %s")
+}
+
+func (a *App) meetupSoon(ctx context.Context, id int64) error {
+	return a.meetupRemind(ctx, id, "soon", []string{"going"}, "meetup.soon", "两小时后开始：%s", "Starts in two hours: %s")
+}
+
+func (a *App) meetupRemind(ctx context.Context, id int64, mark string, states []string, key, zh, en string) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE meetups SET told = array_append(told, $2) WHERE id=$1 AND status IN ('open', 'on') AND NOT ($2 = ANY(told))`, id, mark)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return tellMeetup(ctx, tx, id, states, key, zh, en)
+	})
+}
+
+// meetupDone: it is over (a meetup still open at its end had its deadline already).
+func (a *App) meetupDone(ctx context.Context, id int64) error {
+	_, err := a.DB.Exec(ctx, `UPDATE meetups SET status='done', ended_at=now(), updated_at=now() WHERE id=$1 AND status IN ('open', 'on') AND ends_at <= now()`, id)
+	return err
+}
+
+// meetupTakenDown ends a meetup whose post the platform took down (HZ57):
+// all in it are told, with the rule; a host whose meetups were taken down
+// so many times in 90 days holds none for a while (HZ54 ④). One whose post
+// went with its writer is called off.
+func (a *App) meetupTakenDown(ctx context.Context, id int64) error {
+	mr, err := a.meetupRules(ctx)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := loadMeetup(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		if m.Status != "open" && m.Status != "on" {
+			return nil
+		}
+		states := []string{"going", "pending", "wait", "interested"}
+		if m.PostStatus != "removed" {
+			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='host', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+			return tellMeetup(ctx, tx, id, states, "meetup.cancelled", "活动取消了：%s", "The meetup was called off: %s")
+		}
+		var rule int
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT rule FROM moderation_actions WHERE target_kind='post' AND target_id=$1 ORDER BY id DESC LIMIT 1), 0)`,
+			m.PostID).Scan(&rule); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='removed', end_why='platform', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if err := tellMeetupRule(ctx, tx, id, states, rule); err != nil {
+			return err
+		}
+		if m.HostKind != "customer" {
+			return nil
+		}
+		var removed int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM meetups WHERE customer_id=$1 AND status='removed' AND ended_at > now() - interval '90 days'`,
+			m.CustomerID).Scan(&removed); err != nil {
+			return err
+		}
+		if removed < mr.RemovedMax {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE community_profiles SET meetup_blocked_until = greatest(coalesce(meetup_blocked_until, now()), now() + make_interval(days => $2))
+			WHERE customer_id=$1`, m.CustomerID, mr.BlockDays)
+		return err
+	})
+}
+
+// tellMeetupRule is "活动被平台取消了" with the rule it broke.
+func tellMeetupRule(ctx context.Context, tx pgx.Tx, id int64, states []string, rule int) error {
+	zh, en := "活动被平台取消了：%s", "The platform called the meetup off: %s"
+	if rule > 0 {
+		zh += fmt.Sprintf("（社区规范第 %d 条）", rule)
+		en += fmt.Sprintf(" (community rule %d)", rule)
+	}
+	return tellMeetup(ctx, tx, id, states, "meetup.removed", zh, en)
+}
