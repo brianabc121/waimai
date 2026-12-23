@@ -1,6 +1,6 @@
 # 用户等级（成长值）· 设计方案 v0.1
 
-> **状态（2026-12-24）：只有方案** · 方案 PR（本 PR）。还没改代码，等 brian 定第 20 节的问题 · 全部文档见[总目录](README.md)。
+> **状态（2026-12-24）：只有方案** · 方案 PR #660。还没改代码，等 brian 定第 20 节的问题 · 全部文档见[总目录](README.md)。
 
 - v0.1（2026-12-24）：业内做法调研、成长值和等级规则 DJ1–DJ40、手算样例 DJ-S1–DJ-S4、8 张效果图、18 个问题。只有文档，不改代码。
 - 相关：[COUPON_DESIGN.md](COUPON_DESIGN.md)（平台券，等级券用它）、[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)（第 12.1 节社区“新顾客 / 普通 / 受限”）、[PLAZA_HEAT_DESIGN.md](PLAZA_HEAT_DESIGN.md)（热度和档位）、[MEETUP_DESIGN.md](MEETUP_DESIGN.md)（活动召集、签到）、[USER_GROUP_DESIGN.md](USER_GROUP_DESIGN.md) 和 [MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md)（拼单）、[STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md)（评价）、[RATING_DESIGN.md](RATING_DESIGN.md)（店铺评分）
