@@ -31,6 +31,8 @@ import CardMessage from '../chat/CardMessage.vue'
 import CardPicker from '../chat/CardPicker.vue'
 import StickerBig from '../chat/StickerBig.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
+import OwnPollForm from './OwnPollForm.vue'
+import { endOwnPoll, ownPolls, voteOwnPoll, type OwnPoll, type OwnPollIn } from '../../ownPolls'
 import StickerSuggest from '../chat/StickerSuggest.vue'
 import { answerOwnOffer, deleteOwnMsg, offerOwnGroup, openOutside, ownError, ownMembers, ownVoice, ownWhy, type OwnMember } from '../../ownGroups'
 import { canRecord, mmss, recordVoice, riderVoiceMaxSec, type Recording } from '../../riderChat'
@@ -271,6 +273,7 @@ watch(gid, (now, was) => {
   more.value = false; newSeq.value = 0; newCount.value = 0; ats.value = []; error.value = ''; notice.value = ''; picked.value = 0; tapped.clear()
   gateThen = null; showWait(Math.ceil(lines.waitOf(now) / 1000))
   void endRec(false) // a voice message being recorded was for the group before
+  pollForm.value = false // and a poll being written
   ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSeen = 0; storeRead.value = 0; seenCtl.reset()
   live.reconnect()
   void load().catch(e => { error.value = groupError(e) }) })
@@ -702,6 +705,61 @@ async function perkAct(m: GroupMsg, what: string, arg?: unknown) {
     await refreshPerks([p.id])
   } finally { perkBusy.value = 0 }
 }
+// ---- polls of a group customers made (docs/USER_GROUP_DESIGN.md §11.1): started
+// from "+", voted and ended on their cards ----
+const pollForm = ref(false), pollSending = ref(false), pollError = ref(''), pollBusy = ref(0)
+let pollClient = ''
+function openPoll() {
+  plus.value = false
+  if (!canSend.value) return
+  // the first words asked first, as before any message
+  if (me.value?.gate?.length) { gateThen = openPoll; void openGate(); return }
+  pollError.value = ''; pollClient = clientId(); pollForm.value = true
+}
+// What stops a poll is said in its form, where it can be put right; sent
+// again, it is the same message.
+async function startPoll(p: OwnPollIn) {
+  if (pollSending.value) return
+  pollSending.value = true; pollError.value = ''
+  const g = gid.value
+  try {
+    const m = await sendToGroup(g, { kind: 'poll', poll: p, client_id: pollClient })
+    pollForm.value = false
+    if (alive && g === gid.value) { add([m]); touched(); toBottom() }
+  } catch (e) {
+    pollError.value = e instanceof ApiError && e.code === 'TOO_SOON' ? t('grp.wait', { n: Number(e.details?.wait_secs ?? 1) }) : oops(e)
+  } finally { pollSending.value = false }
+}
+function putPolls(ps: OwnPoll[]) {
+  for (const p of ps) for (const m of list.value) if (m.poll?.id === p.id) m.poll = p
+}
+async function refreshPolls(ids: number[]) {
+  const g = gid.value
+  if (!ids.length || !own.value) return
+  const r = await ownPolls(g, ids).catch(() => null)
+  if (r && g === gid.value) putPolls(r.polls)
+}
+async function pollAct(m: GroupMsg, what: string, arg?: unknown) {
+  const p = m.poll
+  if (!p) return
+  if (what === 'due') { await refreshPolls([p.id]); return }
+  if (pollBusy.value) return
+  pollBusy.value = p.id
+  try {
+    m.poll = what === 'end' ? await endOwnPoll(p.id) : await voteOwnPoll(p.id, arg as number[])
+  } catch (e) {
+    notice.value = oops(e)
+    await refreshPolls([p.id])
+  } finally { pollBusy.value = 0 }
+}
+// The polls still open on the page are read again every 20 seconds while it is seen: the counts move.
+const openPolls = computed(() => list.value.flatMap(m => m.poll?.state === 'open' ? [m.poll.id] : []))
+let pollTimer = 0
+watch(() => openPolls.value.join(','), ids => {
+  clearInterval(pollTimer)
+  if (ids) pollTimer = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshPolls(openPolls.value.slice(-20)) }, 20000)
+}, { immediate: true })
+onBeforeUnmount(() => clearInterval(pollTimer))
 // While a rush runs, what is left is read again every 5 seconds (only while the page is seen).
 const running = computed(() => list.value.flatMap(m => m.perk?.kind === 'rush' && m.perk.state === 'ok' ? [m.perk.id] : []))
 let rushTimer = 0
@@ -866,8 +924,8 @@ async function refuse(m: GroupMsg) {
           <div v-if="m.seq === newSeq" class="ix-new" data-new data-testid="gc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]" :links="own" @link="openOutside"
             :seen="!!m.mine && m.seq <= storeRead" :data-react-new="m.mine && reactsNew(m.reacts) ? m.seq : null"
-            :perk-busy="!!m.perk && perkBusy === m.perk.id" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
-            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
+            :perk-busy="(!!m.perk && perkBusy === m.perk.id) || (!!m.poll && pollBusy === m.poll.id)" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
+            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @poll="(w, a) => pollAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
             @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
             @touchend="press.end($event)" @touchcancel="press.end()">
             <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
@@ -918,6 +976,7 @@ async function refuse(m: GroupMsg) {
           <label class="gc-plus-it"><input type="file" accept="image/*" multiple hidden data-testid="gc-file" @change="pickImage" />🖼 {{ t('ch.pic') }}</label>
           <button v-if="view.slug" type="button" class="gc-plus-it" data-testid="gc-cards" @click="plus = false; picking = true">🛍 {{ t('cm.tab_item') }}</button>
           <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-at" @click="openAt()">@ {{ t('ug.at_member') }}</button>
+          <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-poll" @click="openPoll">📊 {{ t('grp.pk.poll') }}</button>
           <button v-else type="button" class="gc-plus-it" :class="{ on: atStore }" data-testid="gc-at-store" @click="plus = false; atStore = !atStore">@ {{ t('grp.at_store') }}</button>
         </div>
         <!-- recording a voice message: cancel, how long, send -->
@@ -981,6 +1040,9 @@ async function refuse(m: GroupMsg) {
         </div>
       </div>
     </div>
+
+    <!-- a poll to start in a group customers made (§11.1) -->
+    <OwnPollForm v-if="pollForm" :busy="pollSending" :error="pollError" @close="pollForm = false" @send="startPoll" />
 
     <!-- whom to @ in a group customers made (§7.3) -->
     <div v-if="atPick" class="sheet-mask" @click.self="atPick = null">

@@ -245,6 +245,9 @@ func (a *App) AdminOwnGroupOf(ctx context.Context, id int64) (*AdminOwnView, err
 				_, meaning := a.stickerStored(ctx, x.Body)
 				x.Body = "[表情] " + meaning
 			}
+			if x.MsgKind == "poll" {
+				x.Body = "[投票] " + pollWords(x.MsgKind, x.Body)
+			}
 			if x.Image != "" {
 				x.Image = groupImagePath + x.Image
 			}
@@ -341,8 +344,10 @@ func (a *App) AdminOwnContext(ctx context.Context, groupID, seq int64) ([]GroupA
 		var sealed []byte
 		err := r.Scan(&x.Seq, &x.Who, &x.Kind, &x.Body, &x.Status, &x.At, &msgID, &sealed)
 		x.This = x.Seq == seq
-		x.Body = cutText(a.words(ctx, "chat_group_messages", msgID, x.Body, sealed), 500)
+		x.Body = cutText(pollWords(x.Kind, a.words(ctx, "chat_group_messages", msgID, x.Body, sealed)), 500)
 		switch x.Kind {
+		case "poll":
+			x.Body = "[投票] " + x.Body
 		case "sticker":
 			x.Body = "[表情]"
 		case "image":

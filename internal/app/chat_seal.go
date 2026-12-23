@@ -29,9 +29,11 @@ import (
 func sealsWords(kind string) bool { return kind == "text" }
 
 // sealsBody: the kinds of message (and of a list's last line) kept sealed:
-// words, and where someone was (a location message, the place a location
-// card names).
-func sealsBody(kind string) bool { return sealsWords(kind) || kind == "location" || kind == "card:loc" }
+// words, where someone was (a location message, the place a location card
+// names), and what a poll of a group customers made asks (owngroups_poll.go).
+func sealsBody(kind string) bool {
+	return sealsWords(kind) || kind == "location" || kind == "card:loc" || kind == "poll"
+}
 
 // hasLink: the words carry a link (the page of a conversation's links),
 // as the page itself finds them (§6.17).

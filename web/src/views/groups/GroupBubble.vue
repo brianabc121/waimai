@@ -15,6 +15,7 @@ import type { StickerSide, StickerView } from '../../stickers'
 import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import PerkCard from './PerkCard.vue'
+import OwnPollCard from './OwnPollCard.vue'
 import MsgMeta from '../im/MsgMeta.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
@@ -37,10 +38,11 @@ const props = defineProps<{
   links?: boolean // a group customers made: a web address in the words can be tapped (docs/USER_GROUP_DESIGN.md §7.3)
 }>()
 // perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
+// poll: what was done on the poll of a group customers made (vote, end, due)
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
 // post: the line telling of the store's post to the group was tapped (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 // refuse: its writer's "不同意" to the store picking it (精华, §7.5)
-const emit = defineEmits<{ link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
+const emit = defineEmits<{ link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; poll: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -93,6 +95,12 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
           @relay="g => emit('perk', 'relay', g)" />
         <div v-else class="gm-tip" data-testid="gm-perk-gone">{{ t('grp.pk.gone_msg') }}</div>
       </template>
+      <!-- a poll of a group customers made (docs/USER_GROUP_DESIGN.md §11.1); the platform reads a reported one as words -->
+      <div v-else-if="m.kind === 'poll' && m.poll && viewer === 'customer'" class="gm-poll" @click="emit('pick')">
+        <OwnPollCard :p="m.poll" :busy="perkBusy" @vote="c => emit('poll', 'vote', c)" @end="emit('poll', 'end')" @due="emit('poll', 'due')" @go="v => emit('go', v)" />
+      </div>
+      <div v-else-if="m.kind === 'poll'" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
+        <span class="gm-text">{{ t('grp.kind_poll') }} {{ m.poll?.question }}</span></div>
       <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
         <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
         <!-- a voice message of a group customers made (docs/USER_GROUP_DESIGN.md §7.4): its file is kept 90 days -->
@@ -152,7 +160,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm.right .gm-bub { background: var(--red, #a02c20); color: #fff; border-radius: 14px 4px 14px 14px; }
 .gm.right.staff .gm-bub { background: #eaf4ea; color: var(--ink); border: 1px solid #cfe5cf; }
 .gm.lit .gm-bub { box-shadow: 0 0 0 2px #f08a4b; }
-.gm.on .gm-bub, .gm.on .gm-cards { outline: 2px solid #f5a524; outline-offset: 2px; }
+.gm.on .gm-bub, .gm.on .gm-cards, .gm.on .gm-poll .pk { outline: 2px solid #f5a524; outline-offset: 2px; }
+.gm-poll { cursor: pointer; max-width: 100%; }
 .gm.failed .gm-bub { opacity: .6; }
 .gm-quote { display: block; font-size: 12.5px; color: #6b5a4c; background: rgba(0, 0, 0, .05); border-inline-start: 3px solid #d9b25f; border-radius: 4px; padding: 3px 8px; margin-bottom: 5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
