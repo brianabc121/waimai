@@ -120,7 +120,8 @@ try {
   await admin.goto(BASE + '/admin/fees')
   const mine = admin.locator(`${tid('afee-merchant')}[data-merchant="${after.sum.merchant_id}"]`)
   await mine.waitFor()
-  expect(cents(await mine.locator(tid('afee-due')).innerText()), after.due, 'the platform: what the merchant owes')
+  // the amount alone: the cell has the limit under it once the currency has one
+  expect(cents(await mine.locator(`${tid('afee-due')} > :first-child`).innerText()), after.due, 'the platform: what the merchant owes')
   await shot(admin, 'fee4-admin-merchants')
   await mine.locator(tid('afee-open')).click()
   await admin.waitForSelector(`${tid('afee-line')}:has-text("${no}")`)
