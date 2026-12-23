@@ -3,6 +3,8 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -354,5 +356,74 @@ func TestPlatformStoreDeliveryFails(t *testing.T) {
 	noErr(t, err)
 	if r.Delivery.By != "customer" {
 		t.Fatalf("pickup customer: %+v", r.Delivery)
+	}
+}
+
+// KF-S9 again, handed to an outside courier (the design's §5.2: "也能交给外部
+// 跑腿"): the platform hears which service has it and its tracking link, not
+// what staff typed about its rider; the order's money stays as it was (the
+// platform collected it: the courier hands the store nothing), the 95.00 the
+// store pays the courier is the store's own cost.
+func TestPlatformStoreDeliveryCourier(t *testing.T) {
+	f := newPushStore(t, "auto")
+	ctx, a := context.Background(), testApp
+	p := f.listen(t, "auto")
+	f.storeDelivers(t)
+
+	no := uniq("KN-")
+	r, err := a.PushOrder(ctx, p, f.kfs9(no), nil)
+	noErr(t, err)
+	id := pushedOrder(t, r.OrderID)
+	checked(t, "KF-S9 交外部跑腿前", id)
+	_, err = a.ReadyAll(ctx, id, 1, f.s.staff)
+	noErr(t, err)
+	seen := lastCallback(callbacksOf(t, p.ID, 0))
+
+	o, err := checkedCourier(a, ctx, id, lalamove("Rico 0917 555 0101", 9500), f.s.staff)
+	noErr(t, err)
+	checked(t, "KF-S9 交给外部跑腿", id)
+	if o.FulfillmentStatus != "out_for_delivery" || o.PaymentStatus != "paid" || o.Totals.Total != 32900 {
+		t.Fatalf("with the courier: %s %s %d", o.FulfillmentStatus, o.PaymentStatus, o.Totals.Total)
+	}
+	var paidIn bool
+	var cash int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT paid_in, cash FROM courier_jobs WHERE order_id=$1 AND status='active'`, id).Scan(&paidIn, &cash))
+	if paidIn || cash != 0 {
+		t.Fatalf("the courier handed over %d for an order the platform collected", cash)
+	}
+	told := callbacksOf(t, p.ID, seen)
+	seen = lastCallback(told)
+	if cbTypes(told) != "delivery.assigned delivery.picked_up" || told[0].data["rider_name"] != "Lalamove" ||
+		told[0].data["courier"] != true || told[0].data["track_url"] != "https://share.lalamove.com/x" || told[0].data["rider_phone"] != "" {
+		t.Fatalf("told of the courier: %s %v", cbTypes(told), told)
+	}
+	if s := fmt.Sprint(told[0].data); strings.Contains(s, "Rico") || strings.Contains(s, "0917") {
+		t.Fatalf("what staff typed about the courier's rider left the store: %s", s)
+	}
+	r, err = a.PushedOrder(ctx, p, app.PushRef{No: no})
+	noErr(t, err)
+	d := r.Delivery
+	if r.Status != "delivering" || d.Status != "picked_up" || !d.Courier || d.RiderName != "Lalamove" || d.RiderPhone != "" ||
+		d.TrackURL != "https://share.lalamove.com/x" || d.AssignedAt == nil || d.PickedUpAt == nil || d.DeliveredAt != nil {
+		t.Fatalf("with the courier, as the platform reads it: %+v", r)
+	}
+	// 329.00 with the fee, the platform owes 349.00, commission 60.00,
+	// payout 289.00: as before the courier
+	if r.Total != 32900 || r.Commission != 6000 || r.Payout != 28900 {
+		t.Fatalf("the money moved: %+v", r)
+	}
+
+	_, err = a.CourierDone(ctx, id, f.s.staff)
+	noErr(t, err)
+	checked(t, "KF-S9 外部跑腿送达", id)
+	told = callbacksOf(t, p.ID, seen)
+	if cbTypes(told) != "delivery.delivered" {
+		t.Fatalf("told when delivered: %s", cbTypes(told))
+	}
+	r, err = a.PushedOrder(ctx, p, app.PushRef{No: no})
+	noErr(t, err)
+	if r.Status != "completed" || r.Delivery.Status != "delivered" || !r.Delivery.Courier || r.Delivery.DeliveredAt == nil ||
+		r.Total != 32900 || r.Payout != 28900 {
+		t.Fatalf("delivered by the courier: %+v", r)
 	}
 }

@@ -152,7 +152,34 @@ $f$;
 CREATE TRIGGER partner_delivery_assigned AFTER INSERT OR UPDATE OF rider_id, status ON delivery_tasks
     FOR EACH ROW EXECUTE FUNCTION partner_delivery_assigned();
 
+-- +goose StatementBegin
+-- or handed it to an outside courier (docs/DISPATCH_DESIGN.md §20): the
+-- platform hears which service has it and its tracking link. What staff
+-- typed about the courier's rider (a name, a number, a plate) stays with the
+-- store.
+CREATE FUNCTION partner_delivery_courier() RETURNS trigger LANGUAGE plpgsql AS $f$
+DECLARE
+    pp platform_pushes%ROWTYPE;
+BEGIN
+    SELECT p.* INTO pp FROM platform_pushes p JOIN orders o ON o.id = p.order_id
+        WHERE p.order_id = NEW.order_id AND o.platform_pickup = 'store';
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    PERFORM partner_tell(pp.partner_id, pp.branch_id, pp.platform_id, pp.shop_ref, 'delivery.assigned', NEW.order_id,
+        jsonb_build_object('platform_order_no', pp.platform_order_no, 'at', now(), 'rider_name', NEW.service,
+            'rider_phone', '', 'courier', true, 'track_url', NEW.track_url));
+    RETURN NULL;
+END
+$f$;
+-- +goose StatementEnd
+
+CREATE TRIGGER partner_delivery_courier AFTER INSERT ON courier_jobs
+    FOR EACH ROW EXECUTE FUNCTION partner_delivery_courier();
+
 -- +goose Down
+DROP TRIGGER partner_delivery_courier ON courier_jobs;
+DROP FUNCTION partner_delivery_courier();
 DROP TRIGGER partner_delivery_assigned ON delivery_tasks;
 DROP FUNCTION partner_delivery_assigned();
 DELETE FROM partner_callbacks WHERE type LIKE 'delivery.%';

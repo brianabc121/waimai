@@ -184,7 +184,9 @@ type PushResult struct {
 // the fee the customer paid for it, when the platform promised it, and the
 // store's rider: Status is waiting (nobody has it yet), assigned,
 // picked_up (on the way), delivered or failed; the rider's name, and the
-// number with its middle hidden (Q13).
+// number with its middle hidden (Q13). Courier says the store handed it to
+// an outside courier: RiderName is then the service's name, TrackURL its
+// tracking link when the store has one.
 type PushedDelivery struct {
 	By          string     `json:"by"`
 	Fee         int64      `json:"fee"`
@@ -192,6 +194,8 @@ type PushedDelivery struct {
 	Status      string     `json:"status,omitempty"`
 	RiderName   string     `json:"rider_name,omitempty"`
 	RiderPhone  string     `json:"rider_phone,omitempty"`
+	Courier     bool       `json:"courier,omitempty"`
+	TrackURL    string     `json:"track_url,omitempty"`
 	AssignedAt  *time.Time `json:"assigned_at,omitempty"`
 	PickedUpAt  *time.Time `json:"picked_up_at,omitempty"`
 	DeliveredAt *time.Time `json:"delivered_at,omitempty"`
@@ -865,18 +869,22 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 	err := q.QueryRow(ctx, `SELECT pp.order_id, o.order_no, o.public_no, pp.platform_order_no, pp.shop_ref, pp.amount_check, pp.platform_paid,
 		pp.our_total, o.total, o.currency, pp.unmatched_lines, pp.rider_status, pp.cancel_reason, pp.created_at, o.packed_at,
 		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first, o.day_seq,
-		o.platform_pickup, o.delivery_fee, pp.deliver_by, COALESCE(k.status, ''), COALESCE(u.display_name, ''),
-		phone_masked(COALESCE(u.phone, '')), k.assigned_at, COALESCE(k.picked_up_at, o.handed_off_at), COALESCE(k.delivered_at, o.completed_at),
+		o.platform_pickup, o.delivery_fee, pp.deliver_by, COALESCE(k.status, ''), COALESCE(u.display_name, c.service, ''),
+		phone_masked(COALESCE(u.phone, '')), COALESCE(k.assigned_at, c.created_at), COALESCE(k.picked_up_at, o.handed_off_at),
+		COALESCE(k.delivered_at, o.completed_at),
 		COALESCE(NULLIF(k.fail_code, ''), (SELECT j.fail_code FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'failed'
-			ORDER BY j.id DESC LIMIT 1), '')
+			ORDER BY j.id DESC LIMIT 1), ''), c.service IS NOT NULL, COALESCE(c.track_url, '')
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
 		LEFT JOIN delivery_tasks k ON k.order_id = o.id AND k.status <> 'cancelled' AND o.platform_pickup = 'store'
 		LEFT JOIN users u ON u.id = k.rider_id
+		LEFT JOIN LATERAL (SELECT j.service, j.track_url, j.created_at FROM courier_jobs j
+			WHERE j.order_id = o.id AND j.status IN ('active', 'done') AND o.platform_pickup = 'store'
+			ORDER BY j.id DESC LIMIT 1) c ON k.id IS NULL
 		WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).
 		Scan(&r.orderID, &r.OrderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
 			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID,
 			&r.TypedFirst, &r.DaySeq, &pickup, &d.Fee, &d.DeliverBy, &task, &d.RiderName, &d.RiderPhone, &d.AssignedAt,
-			&d.PickedUpAt, &d.DeliveredAt, &failCode)
+			&d.PickedUpAt, &d.DeliveredAt, &failCode, &d.Courier, &d.TrackURL)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
