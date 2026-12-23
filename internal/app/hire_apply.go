@@ -1254,6 +1254,11 @@ type Hired struct {
 // the staff page, and remembers the application it came from. The applicant
 // is told; the account and its password are given in person.
 func (a *App) Hire(ctx context.Context, branchID int64, by *User, id int64, in HireIn) (*Hired, error) {
+	// a key marks an applicant hired; the account is a person's to make,
+	// here as on the staff page (docs/OPEN_API_DESIGN.md §6.3)
+	if in.AddStaff && by.RoleIn(branchID) == RoleAPI {
+		return nil, ErrKeyNoStaff
+	}
 	if in.AddStaff && senior(in.Staff.Role) && by.RoleIn(branchID) != "owner" {
 		return nil, errOwnerOnly
 	}

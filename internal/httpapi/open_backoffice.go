@@ -156,6 +156,14 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/fees/proofs":                true,
 }
 
+// keyNeverFields are writes a key may make, but never with these fields
+// set: a key marks an applicant hired, and the member of staff's account
+// that the hire page makes with it is a person's to make, like the staff
+// page's (§6.3). Set is present and neither null nor false.
+var keyNeverFields = map[string][]string{
+	"POST /api/v1/merchant/branches/:bid/hire/applications/:id/hire": {"add_staff"},
+}
+
 // keyMoneyParts and keyMoneyRoutes are the back office's writes that move
 // money (§6.6): refunds, checkout discounts, payments taken or given back,
 // stored value, cash, the staff's money, suppliers paid, platform charges.
@@ -256,21 +264,27 @@ var keyMoneyOpen = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/stored/:cid/cashout": true,
 }
 
-// keyBodyMoves reads the body of a route in keyMoneyFields and puts it back.
-// A field is matched as the handler's binding matches it, without regard to
-// case ("Pay" is pay: review a8647ba B-1).
-func keyBodyMoves(c *gin.Context, fields []string) bool {
+// keyBodyFields reads the body's fields and puts the body back. A body
+// that is not an object has none: the handler answers what it cannot read.
+func keyBodyFields(c *gin.Context) map[string]json.RawMessage {
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 	c.Request.Body = io.NopCloser(bytes.NewReader(body))
 	if err != nil {
-		return false // the handler answers what it cannot read
+		return nil
 	}
 	var m map[string]json.RawMessage
 	if json.Unmarshal(body, &m) != nil {
-		return false
+		return nil
 	}
-	for k, v := range m {
-		if strings.TrimSpace(string(v)) == "null" {
+	return m
+}
+
+// keyBodyHas says whether the body has one of the fields with a value that
+// counts. A field is matched as the handler's binding matches it, without
+// regard to case ("Pay" is pay: review a8647ba B-1).
+func keyBodyHas(c *gin.Context, fields []string, counts func(v string) bool) bool {
+	for k, v := range keyBodyFields(c) {
+		if !counts(strings.TrimSpace(string(v))) {
 			continue
 		}
 		for _, f := range fields {
@@ -280,6 +294,17 @@ func keyBodyMoves(c *gin.Context, fields []string) bool {
 		}
 	}
 	return false
+}
+
+// keyBodyMoves is for a route in keyMoneyFields: a field there and not null.
+func keyBodyMoves(c *gin.Context, fields []string) bool {
+	return keyBodyHas(c, fields, func(v string) bool { return v != "null" })
+}
+
+// keyBodySets is for a route in keyNeverFields: a field there and neither
+// null nor false, so a page's {"add_staff": false} stays a key's.
+func keyBodySets(c *gin.Context, fields []string) bool {
+	return keyBodyHas(c, fields, func(v string) bool { return v != "null" && v != "false" })
 }
 
 // Why a key may not call a route.
@@ -413,6 +438,11 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 		if !s.keyMayMove(c, oc, route, nil) {
 			return
 		}
+	}
+	if f := keyNeverFields[c.Request.Method+" "+route]; f != nil && keyBodySets(c, f) {
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key may not do this: it is a person's, the owner's, or customers' words",
+			map[string]any{"route": c.Request.Method + " " + route, "why": keyNever, "fields": f}))
+		return
 	}
 	if f := keyMoneyFields[c.Request.Method+" "+route]; f != nil && keyBodyMoves(c, f) && !s.keyMayMove(c, oc, route, f) {
 		return
