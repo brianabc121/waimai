@@ -32,6 +32,7 @@ type GroupAround struct {
 // long as it is one and its group lives (docs/PROFILE_MOMENTS_DESIGN.md §7.5).
 var groupCleanup = []string{
 	fmt.Sprintf(`DELETE FROM chat_group_images i WHERE i.created_at < now() - interval '%d days'
+		AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id = i.group_id AND g.avatar = i.token)
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
 			WHERE m.image = i.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.image = i.token AND `+groupPickKept+`)`, chatImageKeepDays, chatReportKeepDays),
@@ -43,6 +44,12 @@ var groupCleanup = []string{
 		chatKeepDays, chatReportKeepDays, chatKeepDays),
 	`DELETE FROM chat_group_images WHERE NOT used AND created_at < now() - interval '1 day'`,
 	`DELETE FROM chat_group_log WHERE at < now() - interval '400 days'`,
+	// a group customers made (docs/USER_GROUP_DESIGN.md ZQ12): a request to
+	// come in that nobody answered lapses; links long dead go
+	`UPDATE group_join_requests SET status='expired', decided_at=now() WHERE status='pending'
+		AND created_at < now() - make_interval(hours => coalesce((SELECT (own_rules->>'request_hours')::int FROM group_settings), 48))`,
+	`DELETE FROM group_join_requests WHERE status <> 'pending' AND created_at < now() - interval '90 days'`,
+	`DELETE FROM group_links WHERE revoked_at < now() - interval '90 days'`,
 }
 
 // groupPickKept: the message m is a live group's pick, kept past its days.
@@ -137,7 +144,7 @@ func setGroupStatus(ctx context.Context, q Querier, t *modTarget, status string)
 func dissolveGroup(ctx context.Context, q Querier, groupID, by int64, platform bool, note string) error {
 	var branchID, brandID int64
 	var wasDefault bool
-	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, is_default FROM chat_groups WHERE id=$1 AND status='active' FOR UPDATE`, groupID).
+	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, is_default FROM chat_groups WHERE id=$1 AND kind='fan' AND status='active' FOR UPDATE`, groupID).
 		Scan(&branchID, &brandID, &wasDefault)
 	if isNoRows(err) {
 		return nil
@@ -182,7 +189,7 @@ func nextDefault(ctx context.Context, q Querier, brandID int64) error {
 func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, pastLimit bool) error {
 	var branchID, brandID int64
 	var at time.Time
-	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, coalesce(dissolved_at, now()) FROM chat_groups WHERE id=$1 AND status='dissolved' FOR UPDATE`,
+	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, coalesce(dissolved_at, now()) FROM chat_groups WHERE id=$1 AND kind='fan' AND status='dissolved' FOR UPDATE`,
 		groupID).Scan(&branchID, &brandID, &at)
 	if isNoRows(err) {
 		return nil

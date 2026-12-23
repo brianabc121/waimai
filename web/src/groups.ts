@@ -9,17 +9,23 @@ import { extend, intlTag, t } from './i18n'
 import './im/msgs' // "已撤回"
 import { shrink } from './photo'
 import { communityError, type FeedPost, type PostFace } from './posts'
+import type { GroupSys, OwnInfo } from './ownGroups'
 import { deviceID } from './postStats'
 import { stickerLine, type StickerView } from './stickers'
 import { toUnicode } from './zawgyi'
 
-export type Speak = 'all' | 'ordered' | 'staff'
-export interface GroupFace { id: number; name: string; intro: string; members: number; speak: Speak; brand: PostFace; brand_id: number; status: string }
-export interface GroupWho { kind: 'customer' | 'staff'; handle?: string; name: string; avatar?: boolean; owner?: boolean; customer_id?: number }
+// admins: in a group customers made, only its owner and admins speak
+export type Speak = 'all' | 'ordered' | 'staff' | 'admins'
+// kind own: a group customers made (ownGroups.ts): no brand; its picture is avatar or, without one, its first members' faces
+export interface GroupFace { id: number; name: string; intro: string; members: number; speak: Speak; brand: PostFace; brand_id: number; status: string; kind?: 'own'; avatar?: string; faces?: PostFace[] }
+// role: in a group customers made, its owner or an admin
+export interface GroupWho { kind: 'customer' | 'staff'; handle?: string; name: string; avatar?: boolean; owner?: boolean; customer_id?: number; role?: 'owner' | 'admin' }
 export interface GroupQuote { seq: number; name: string; kind: string; text: string }
 export interface GroupMsg {
   id: number; seq: number; who: GroupWho; mine?: boolean
-  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'post' | 'deleted'
+  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'post' | 'deleted' | 'sys'
+  // in a group customers made: its owner or an admin @-ed everyone; a grey line (kind sys)
+  at_all?: boolean; sys?: GroupSys
   // kind post: the store's post to the group it tells of (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
   post?: number
   body?: string; sticker?: StickerView; image?: string; cards?: CardView[]
@@ -54,6 +60,7 @@ export interface GroupView {
   changed?: GroupMsg[]; now?: number
   home_new?: boolean // the group's home has 动态 the member has not seen: a dot on its picture (PROFILE_MOMENTS_DESIGN §7.9)
   store_read: number // the store's desk saw up to this message: the member's own are ✓✓ "店员看过" (READ_RECEIPT_DESIGN §7)
+  own?: OwnInfo // the rest of a group customers made
 }
 // what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
 export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string; changed?: GroupMsg[]; now?: number; store_read: number }
@@ -65,6 +72,8 @@ export interface GroupJoinInfo {
 }
 export interface MyGroup extends GroupFace {
   last_kind: string; last_text: string; last_at: string | null; unread: number; alert?: 'at' | 'reply' | 'rush'; new_notice: boolean; notify: boolean
+  // a group customers made: the requests waiting for its owner or admin, and what the member is told of (all, mention, off)
+  requests?: number; notify_mode?: string
 }
 export interface GroupEntry { code: string; name: string; members: number; mine?: number }
 
@@ -129,6 +138,8 @@ export const reportInGroup = (id: number, seq: number, reason: string, note: str
 export interface GroupSend {
   kind: 'text' | 'sticker' | 'image' | 'cards'; body?: string; image?: string; cards?: CardRef[]
   reply_to?: number; at_store?: boolean; mentions?: number[]; client_id: string
+  // in a group customers made: the members @-ed, by their pages' numbers; everyone (its owner and admins)
+  at?: string[]; at_all?: boolean
 }
 async function fixed(s: GroupSend): Promise<GroupSend> {
   // Zawgyi-encoded Burmese is stored as Unicode, like everything customers write
@@ -346,7 +357,9 @@ export function quoteLine(q: GroupQuote): string {
 }
 export function deletedLine(m: GroupMsg): string {
   if (m.recalled) return m.mine ? t('ix.recalled_me') : m.who.name ? t('grp.recalled_by', { name: m.who.name }) : t('ix.recalled_them')
-  return t(m.deleted_by === 'staff' ? 'grp.deleted_staff' : m.deleted_by === 'platform' ? 'grp.deleted_platform' : m.deleted_by === 'self' ? 'grp.deleted_self' : 'grp.deleted')
+  // admin: the owner or an admin of a group customers made took it down
+  return t(m.deleted_by === 'staff' ? 'grp.deleted_staff' : m.deleted_by === 'platform' ? 'grp.deleted_platform' : m.deleted_by === 'self' ? 'grp.deleted_self'
+    : m.deleted_by === 'admin' ? 'grp.deleted_admin' : 'grp.deleted')
 }
 // groupError says plainly what stopped a message or a join
 export function groupError(e: unknown): string {
@@ -364,6 +377,7 @@ export const clientId = () => Date.now().toString(36) + Math.random().toString(3
 extend({
   // ---- customers (§7, §8) ----
   'grp.title': ['粉丝群', 'Customer group'],
+  'grp.deleted_admin': ['消息已被群主或管理员删除', 'Removed by the group’s owner or an admin'],
   'grp.tag': ['粉丝群', 'Group'],
   'grp.mark': ['群', 'G'],
   'grp.members': ['{n} 人', '{n} members'],

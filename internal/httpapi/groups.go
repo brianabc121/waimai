@@ -321,8 +321,18 @@ func (s *Server) groupNotify(c *gin.Context) {
 	cu, id, ok := s.myGroup(c)
 	var in struct {
 		On bool `json:"on"`
+		// Mode, in a group customers made: all, mention, off, or "auto" for
+		// what the group's size says (docs/USER_GROUP_DESIGN.md ZQ15)
+		Mode string `json:"mode"`
 	}
 	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Mode != "" {
+		if in.Mode == "auto" {
+			in.Mode = ""
+		}
+		reply(c, gin.H{"ok": true}, s.App.SetOwnNotify(c, cu.ID, id, in.Mode))
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SetGroupNotify(c, cu.ID, id, in.On))
