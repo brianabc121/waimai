@@ -19,6 +19,7 @@
 > - 开放 API 评估 96a6f25 第 4 批（PR #647）：5.2 答应的两条提醒做了：密钥**到期前 14 天**、**90 天没用过**，各在平台消息里告诉店主一次，后台密钥页上一直标着；忙时让路（8.5）不再因为一两次慢请求就让所有密钥等：最近 1 分钟要有 **10 次以上慢请求**才算忙，报表和导出不算在内。见第 14.1 节“评估 96a6f25 第 4 批”
 > - 开放 API 评估 96a6f25 第 5 批（PR #649）：**`/open/v1` 从 2026-12-23 起冻结**（只加字段、只加接口，由返回字段清单的测试守着）；要停用的接口登记在 `openRetired`，至少提前 12 个月，这期间每个回答带 `Deprecation`（RFC 9745）、`Sunset`（RFC 8594）和指向开发者页的 `Link`，`openapi.json` 标 `deprecated`，开发者页列出来；目前没有要停用的接口。冻结前两处不兼容的改动在开发者页更新记录里标了“不兼容”。见第 14.1 节“评估 96a6f25 第 5 批”
 > - 开放 API 评估 96a6f25 第 6 批（PR #650）：**只读密钥**（建密钥时勾“只读”，这把密钥只能调 GET，稳定接口和后台同款的写都回 403 `KEY_NOT_ALLOWED`、`why: "read_only"`，不能和“动钱”同时开）；请求正文里**类型不对的值**，422 的 `details` 写出它的位置、应该是什么、实际是什么（`items[2].qty`，所有接口都一样）；`RateLimit` 响应头每层加 IETF 草案现在的参数 `a`、`w`，原来的 `r`、`t` 照旧；**接口说明有中文**（`openapi.json` 里每个接口、参数、请求字段的说明旁边带中文，开发者页用中文看时显示中文），请求带 `Accept-Language: zh` 时开放接口自己的错误码的 `message` 给中文。见 14.1“评估 96a6f25 第 6 批”。
+> - 开放 API 评估 96a6f25 第 7 批（PR #651）：6.2 答应的**对账、账单、班次报表**进了稳定接口（`GET /stores/{store}/reports/reconciliation`、`…/reports/bills`、`…/reports/bills/summary`、`…/reports/shifts`、`…/reports/shifts/{day}`，数字就是商家后台同一页的数字，一次最多 31 天）；更长的用**导出**（`POST /stores/{store}/exports`，最多 366 天，后台做，做好了发新事件 `export.ready`，JSON 文件留 24 小时），只读密钥也能要导出。只读金额和余额，不改计价、不记账；验算见 [PRICING_CHECK.md](PRICING_CHECK.md) 规则 KF7、样例 KF-S8 和 [BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 KF-B5。见第 14.1 节“评估 96a6f25 第 7 批”
 
 - v0.1（2026-12-15）：调研、现状、方案、12 张效果图、24 个问题（第 15 节）。**只有文档，不改代码**，等 brian 确认。
 - brian 2026-12-15 选“全部按推荐落实”（Q1–Q24 全 A），六批按顺序写。第一批拆三个 PR：上（底座和门店/商品/订单的读）、中（其余的读）、下（两边后台的页面）。落实时定下的细节记在第 14.1 节。
@@ -255,7 +256,7 @@ Stripe：所有写请求可带 `Idempotency-Key`（最长 255 字），**保留 
 - 勾选门店（可多选，或“全部门店，以后新开的也算”；“全部门店”只算最后设范围的那个人现在是店主的店，见 14.1“审查 a8647ba 第 2 批”）。
 - 勾选权限：**就是员工角色权限那 56 项**，分组和角色权限页一样（订单、商品、库存、会员、财务……）。页面右边实时显示“这把密钥能调哪些接口”。
 - 三个额外开关，默认关：
-  - **“只读”**（评估 96a6f25 第 6 批加的）：开了以后这把密钥只能读（GET），不管勾了什么权限，稳定接口和后台同款接口的写都回 403 `KEY_NOT_ALLOWED`（`details.why = "read_only"`）。给只拉数据的报表、对账程序用。不能和“动钱”同时开。
+  - **“只读”**（评估 96a6f25 第 6 批加的）：开了以后这把密钥只能读（GET），不管勾了什么权限，稳定接口和后台同款接口的写都回 403 `KEY_NOT_ALLOWED`（`details.why = "read_only"`）。给只拉数据的报表、对账程序用。不能和“动钱”同时开。唯一的例外是要一份报表导出（`POST /stores/{store}/exports`，评估 96a6f25 第 7 批）：它是 POST，但不改门店的任何东西，只读密钥能发。
   - **“动钱”**：退款、退到余额、结账打折/抹零/改实收、储值充值和退储值、记平台扣款。打开时要设每天的金额上限（按币种，默认 ₱20,000 / 天），超了拒（Q4）。
   - **“顾客联系方式”**：不开时手机号、地址打码（`+63 9** *** 1234`、只给到街道），开了才给全，而且每次读都留痕（Q5）。
 - 可选：只允许这些 IP 调用；到期日（默认 1 年，到期前 14 天在后台和消息里提醒店主；提醒是评估 96a6f25 第 4 批做的，见 14.1）。
@@ -324,7 +325,7 @@ Stripe：所有写请求可带 `Idempotency-Key`（最长 255 字），**保留 
 | 库存 | 库存品、库存数、出入库单、盘点单 | 收货入库、报损、盘点、调拨（都走现有单据） | 库存各项权限 | 1 / 2 |
 | 活动和券 | 活动、券批次、发放和使用情况 | 建活动、开停活动、发券 | `promo` | 1 / 2 |
 | 员工 | 员工列表（不含手机号）、排班、考勤 | —（员工账号不开放，见 6.3） | `staff.view`、`staff.attendance` | 1 |
-| 报表和对账 | 营业日报、商品销量、对账、账单、班次报表 | 导出（后台任务，做完 Webhook 通知 + 下载链接 24 小时） | `bills`、`reconcile`、`staff.reports` | 1 |
+| 报表和对账 | 营业日报、商品销量、对账、账单、班次报表 | 导出（后台任务，做完 Webhook 通知 + 下载链接 24 小时） | `bills`、`reconcile`、`staff.reports` | 1；对账、账单、班次报表和导出是评估 96a6f25 第 7 批补的（见 14.1） |
 | 事件 | 事件补拉（最近 30 天） | — | 跟着事件种类的读权限 | 3 |
 | Webhook 管理 | 列表 | 建/改/删/测试（只能管自己这把密钥建的） | — | 3 |
 
@@ -442,7 +443,7 @@ Content-Type: application/json
 | `review.deleted` | 顾客删了自己的评价（[STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md) Q8）：`data.object` 只有 `{id, order_id, brand_id, deleted_at}`，没有文字和星；收到后把自己那边存的这条评价删掉。评价不能修改，所以没有 `review.updated` |
 | `store.status_changed` | 营业、暂停、休息 |
 | `merchant.fee_locked` / `merchant.fee_unlocked` | 商户欠平台服务费到上限被停用（只能查看）、付清恢复（[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.3 节）。`data.object` 是 `{id, fee_locked}`（商户号、现在是不是停用），停用着的时候另带 `currency`、`due`、`limit`、`why`（`limit` / `overdue`）、`since`。商户的每家门店各发一条（事件上的门店号不同），订了哪几家店就收到哪几家店的。平台临时放行、放行结束也各发一次 |
-| `export.ready` | 导出做好了 |
+| `export.ready` | 导出做好了（评估 96a6f25 第 7 批加的）：`data.object` 是这份导出（`id`、`store_id`、`kind`、`from`、`to`、`status`、`rows`、`size`、`created_at`、`ready_at`、`expires_at`），文件另从 `GET /stores/{store}/exports/{export}/file` 下载；能读账单或对账的密钥才收得到 |
 
 - **怎么来的**：改订单、商品、库存的那个事务里，同时往事件表插一行（“发件箱”做法，改成功才有事件，改失败没有）。Worker 每秒取一批去发。
 - **重试**（Q14）：对方 10 秒内没回 2xx 就算失败。重试间隔：1 分钟、5 分钟、30 分钟、2 小时、5 小时、10 小时、之后每 12 小时，**一共 3 天**。3 天里一次都没成功，这个地址自动停用，站内消息 + 平台消息通知店主；店主改好后点“重新启用”，可以选“把停用期间的事件补发”。15 天内的事件能手动重发（图 04）。
@@ -805,6 +806,7 @@ Retry-After: 2
 | 第四批 动钱的写 | 退款、退货、结账优惠、储值、退到余额：现有函数，但多了“每天上限”和“接口幂等键” | PRICING_CHECK 场景测试 + BALANCE_CHECK：凭证幂等键 `open:<密钥号>:<键>`，手算样例 KF-B1、KF-B2，场景每步 `checked`，最后 `walletClean`；`make balance-check` 全过；PR 写“金额验算”“余额验算” |
 | 第五批 平台推单 | **新输入：平台单价**；新规则 KF1–KF6 | PRICING_CHECK 第 2 节加“2.2i 开放接口（编号 KF）”、`pricing.Check` / `CheckOrderMoney` 加检查、第 3 节加场景、第 4 节加样例 KF-S1–KF-S3（下面已手算）；前端不算钱，不用改 `dishPromo.ts` |
 | 第六批 沙箱、告警、文档站 | 不动 | — |
+| 评估 96a6f25 第 7 批 对账、账单、班次报表和导出 | 不动（只读金额和余额，调后台同一页的函数，不另算、不记账） | PRICING_CHECK 规则 KF7、第 3 节第 138 格、样例 KF-S8（手算的三张单，对账、账单、汇总、班次报表每个数都对，再和后台同一页逐项比）；BALANCE_CHECK 样例 KF-B5（读报表和导出前后凭证数不变，`CheckWallet` 干净）；`make balance-check` 全过，PR 写“金额验算”“余额验算” |
 
 落实时如果发现**现有**算法有错，先停下告诉 brian（哪张单、哪条规则、差多少），不改断言凑数。
 
@@ -996,7 +998,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 事 | 怎么做的 |
 |---|---|
 | 事件怎么来（发件箱） | 数据库触发器在改动的同一个事务里写 `open_events`（订单新建/状态/商品增减/取消、商品改了/售罄/恢复、会员新建/修改、门店营业状态和营业时间、开台/结账、出入库单生效、库存低于提醒线、新评价），改失败就没有事件。商户有没作废的密钥或者有 Webhook 地址才写，没人听的店一行都不写。每行只记是什么、哪家店、哪个对象、改之前的几个字段（`previous`），对象本身发的时候再读。 |
-| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed`（第四批下已加），`order.amount_mismatch`（第五批上已加），`export.ready` 跟第六批。 |
+| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed`（第四批下已加），`order.amount_mismatch`（第五批上已加），`export.ready` 在评估 96a6f25 第 7 批加了（见下面）。 |
 | 地址 | 商家后台 `/merchant/branches/{店}/webhooks`（只有店主，建、改、换密钥、停用、启用、删除都要再输密码，和密钥一样要两步验证）；稳定接口 `/open/v1/webhooks`（密钥只管自己建的）。每个商户最多 10 个；必须 `https://`、互联网上的地址（IP 不能是内网，`localhost`、`.local`、`.internal`、没点的主机名都不行，不能带用户名密码）；勾事件、勾门店或“全部门店”、备注。 |
 | 签名密钥 | `whsec_` + 24 字节随机数（base64），只在建好/换密钥那次的回答里出现；库里用 `DATA_KEY` 加密存（发的时候要用来算签名）。换密钥后旧的再签 7 天，两个签名空格隔开一起发。稳定接口带幂等键重发建地址/换密钥时，存下来的回答里密钥被换成 `whsec_hidden_when_sent_again`（不在幂等表里留明文），丢了就再换一个。 |
 | 密钥建的地址 | 只能勾密钥能碰的店；只能勾密钥读得到的事件（订单 `order.view`、会员 `member.view`、堂食 `table.use`、库存 `inventory.daily/manage`，商品、门店、评价谁都能读）；顾客联系方式跟密钥的开关走。密钥作废，它建的地址一起删。店主在后台也看得到这些地址（标着哪把密钥建的）。 |
@@ -1310,6 +1312,21 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 - 中文我定的：返回字段没有逐个加中文说明（返回字段清单里只有名字和类型，本来就没有英文说明）；事件的种类说明、限流和认证这些段落开发者页早就有中英两种；业务错误码（订单、库存、余额各自的几百个码）的 `message` 没有翻，`Accept-Language: zh` 时照旧是英文；中文是简体，`zh-TW` 也给简体。
 - 没做的：字段的值不合规矩（数量是 0、手机号不对）的 `details.field` 各接口早就各自在给，这次没有统一成带下标的路径；一次只报第一个错。
 - 测试：httpapi `TestEvalReadOnlyKey`（和“动钱”同开被拒；只读密钥读照常，稳定接口的下单、报价和后台同款的改商品都回 `read_only`、一张单都没多；店主关掉只读后能写；列表和 `/me` 标出来）、`TestEvalBodyErrorsNameTheField`、`TestBindErrorNamesTheField`（位置、应该是什么、实际是什么逐条手写）、`TestEvalRateLimitNames`；`TestEvalOpenDocsInChinese`（98 个接口每个的说明、参数、请求字段都有中文；`open_zh.go` 里没有多余的句子）、`TestEvalOpenErrorsInChinese`（带头给中文加括号里的原文，英文在前或不带头照旧，只读按 `why` 说，密钥调后台同款也给，后台登录的人不变，业务码不翻）；`e2e/open_api.cjs` 多一步（勾只读、动钱点不了、列表标“只读”、拿这把密钥写回 403），`e2e/open_developers.cjs` 多一步（中文看接口说明、参数、请求字段是中文，切英文是英文）。
+
+**评估 96a6f25 第 7 批（2026-12-24，PR #651）**：对账、账单、班次报表进稳定接口，加导出和 `export.ready`。**只读金额和余额：不改计价、不另算钱、不记账**，照两条铁规则验算（[PRICING_CHECK.md](PRICING_CHECK.md) 规则 KF7、第 3 节第 138 格、样例 KF-S8；[BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 KF-B5）。迁移 00365（`open_exports`）。稳定接口从 98 个变成 106 个，事件多一种。
+
+| 问题 | 怎么改的 |
+|---|---|
+| 6.2 答应的对账、账单、班次报表没进稳定接口，只能拿密钥调后台同款（那一层不保证不变，还要开“顾客联系方式”） | 五个读接口（`internal/httpapi/open_reports.go`），都按“重活”限流，`from`、`to` 是门店时间的日期，一次最多 31 天：`GET /stores/{store}/reports/reconciliation`（对账页：按付款方式的实收、钱箱、优惠、退款、余额和储值、按订单类型和品牌；要 `reconcile`）、`…/reports/bills`（账单：每张外卖、自取、服务订单和每种优惠各减了多少，`filter` 和后台一样；要 `bills`）、`…/reports/bills/summary`（账单汇总：按优惠种类、按天、余额和储值、平台月结单；要 `bills`）、`…/reports/shifts`（按班次的销售；要 `reconcile`）、`…/reports/shifts/{day}`（一天的各班并排，每班的销售、实收、员工、点钞；要 `reconcile`）。**每个接口调的就是后台那一页的同一个函数**（`Reconciliation`、`Bills`、`BillSummary`、`ShiftRange`、`ShiftDay`），这里不加不减任何一个数，只把编号写成字符串、时间写成门店时间；账单的每一行用订单编号当 `id`（和稳定接口别处一样）。回答里没有顾客的名字、手机号、地址，不用开“顾客联系方式” |
+| `RANGE_TOO_LONG` 提示“更长的用导出”，但没有导出；6.8 表里的 `export.ready` 没有 | `POST /stores/{store}/exports`（`kind`：`bills`、`reconciliation`、`shifts`；`from`、`to` 最多 366 天；账单可以带 `filter`）回 202 和这份导出（`status: "pending"`）。API 服务器在后台做（和 Webhook 发送器一起每秒看一次，每台同一时间只做一份，一份最多试 3 次），做好了 `status: "ready"`，同一个事务里发 `export.ready`。`GET /stores/{store}/exports/{export}` 看状态，`GET …/file` 下载：JSON，`{"export": {…}, "data": …}`，`data` 就是同名读接口回的那一份（账单导出给全部订单，读接口最多给前 2,000 张），支持 gzip。文件留 24 小时，过了状态是 `expired`、下载回 410 `EXPORT_EXPIRED`；记录留 30 天。还没做好回 409 `EXPORT_NOT_READY`，做不成回 409 `EXPORT_FAILED`，一家店同时最多排 5 份（409 `EXPORTS_WAITING`） |
+| 只读密钥（第 6 批）拉不了长时间段的报表：要导出是 POST | 要导出是只读密钥唯一能发的写（`openRoute.Reads`，`openapi.json` 里标 `x-hippo-reads`）：它不改门店的任何东西。照样要 `Idempotency-Key`、照样查权限：要哪种报表的导出就要能读哪种报表（账单要 `bills`，对账和班次要 `reconcile`），看状态和下载也一样 |
+
+- 我定的：导出的文件是 JSON，和读接口同一个形状（给程序对接用；Excel 在后台页面上本来就能下，没有另做一份）；文件存在数据库里（`open_exports.body`，gzip 过的），不进对象存储；最长 366 天（和后台账单导出一样）。
+- 我定的：对账、账单汇总、班次报表的回答沿用后台那一页的字段名（金额是“分”的整数，币种在最外层的 `currency`），没有重新起一套名字：一套名字才能保证密钥读到的和店主在页面上看到的是同一个数。账单的每一行是稳定接口自己的写法（`id` 是订单编号）。
+- 我定的：班次报表要 `reconcile` 权限（和后台一样），不是 6.2 表里写的 `staff.reports`；都是整店的数，没有按品牌筛；欠平台服务费被停用的商户照样能要导出（只读，和读一样）。
+- 这些回答的字段都登记在返回字段清单里（第 3 批的 `open_shapes.txt`）：以后后台那一页的结构加了字段，测试会挂，要有人看过才会出现在稳定接口里。
+- 没做的：导出没有 Excel 和 CSV；营业日报、商品销量（第一批就有读接口）没有导出；总部（连锁）的报表没有进稳定接口。
+- 测试：httpapi `TestEvalOpenMoneyReports`（样例 KF-S8、KF-B5：三张单的对账、账单、汇总、班次报表每个数和手算的一样，再和后台同一页逐项比；谁能读什么；只读密钥能要导出、别的写照样被拒；导出从排队到做好、`export.ready`、下载的文件和读接口回的一样、过期、做不成、排满 5 份、同一个幂等键只要一份；读报表和导出前后账本凭证数不变、`CheckWallet` 干净、三张单 `CheckOrderMoney` 干净）；引擎样例 `TestPricingCheckSamples` 的 KF-S8、`TestPricingCheckSamplesPlatformFee` 的 KF-S8。
 
 ## 15. 要 brian 定的问题
 

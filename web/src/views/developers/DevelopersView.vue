@@ -90,7 +90,8 @@ const openErrors: [string, number][] = [
   ['UNAUTHENTICATED', 401], ['KEY_INVALID', 401], ['KEY_REVOKED', 401], ['KEY_EXPIRED', 401], ['KEY_WRONG_SITE', 401],
   ['FEE_LOCKED', 402], ['KEY_PAUSED', 403], ['IP_NOT_ALLOWED', 403], ['FORBIDDEN', 403], ['KEY_NOT_ALLOWED', 403], ['CUSTOMER_CONTACTS_OFF', 403],
   ['API_MONEY_CAP', 403], ['NOT_FOUND', 404], ['IDEMPOTENCY_CONFLICT', 409], ['IDEMPOTENCY_IN_PROGRESS', 409],
-  ['INVALID_STATE', 409], ['VERSION_CONFLICT', 409], ['QUOTE_CHANGED', 409], ['VALIDATION', 422], ['RANGE_TOO_LONG', 422],
+  ['INVALID_STATE', 409], ['VERSION_CONFLICT', 409], ['QUOTE_CHANGED', 409], ['EXPORT_NOT_READY', 409], ['EXPORT_FAILED', 409],
+  ['EXPORTS_WAITING', 409], ['EXPORT_EXPIRED', 410], ['VALIDATION', 422], ['RANGE_TOO_LONG', 422],
   ['CHECK_REQUIRED', 422], ['CHECK_DIGITS', 422], ['CHECK_WRONG', 422], ['PHONE_*', 422],
   ['RATE_LIMITED', 429], ['CHECK_WAIT', 429], ['INTERNAL', 500], ['SERVER_BUSY', 503],
 ]
@@ -119,7 +120,7 @@ const firstCall = computed(() => {
 // ---- changelog, newest first ----
 // a third value marks a change that was not compatible (before the freeze)
 const changes: [string, string, boolean?][] = [
-  ['2026-12-23', 'dv.c.21'], ['2026-12-23', 'dv.c.20'], ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-24', 'dv.c.22'], ['2026-12-23', 'dv.c.21'], ['2026-12-23', 'dv.c.20'], ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 

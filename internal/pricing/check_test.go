@@ -959,6 +959,19 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines: []Line{{Key: "a", Amount: 10000}, {Key: "b", Amount: 6000}},
 			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 500, Delivery: 6900}},
 			want{tax: 1768, total: 23400, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{1071, 643}}},
+		// KF-S8 (评估 96a6f25 第 7 批, the reports read from the stable API): a store without tax, service
+		// charge or packaging, tea 69.00, delivery 50.00. O1, delivered: 69.00 × 2 + 50.00 = 188.00.
+		{"KF-S8 报表样例的外卖单：茶 69.00 × 2，配送费 50.00", Input{
+			Lines: []Line{{Key: "tea", Amount: 13800}}, Fees: Fees{Delivery: 5000}},
+			want{total: 18800, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// O2, turned down by the store: 69.00 + 50.00 = 119.00 (it counts in no total).
+		{"KF-S8 报表样例被拒的外卖单：茶 69.00，配送费 50.00", Input{
+			Lines: []Line{{Key: "tea", Amount: 6900}}, Fees: Fees{Delivery: 5000}},
+			want{total: 11900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// O3, picked up: 69.00 × 2 = 138.00, of which the customer's balance pays 69.00.
+		{"KF-S8 报表样例的自取单：茶 69.00 × 2", Input{
+			Lines: []Line{{Key: "tea", Amount: 13800}}},
+			want{total: 13800, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

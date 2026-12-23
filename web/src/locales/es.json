@@ -19465,6 +19465,8 @@
  "oa.w.t.merchant.fee_locked":"El comercio alcanzó su límite de tarifas de servicio sin pagar: solo consulta (las escrituras responden 402 FEE_LOCKED)",
  "oa.w.t.merchant.fee_unlocked":"El comercio pagó sus tarifas de servicio, o la plataforma le dio permiso, y vuelve a funcionar",
  "oa.w.g.merchant":"Comercio",
+ "oa.w.g.export":"Exportaciones",
+ "oa.w.t.export.ready":"Un informe exportado está listo para descargar (el archivo se guarda 24 horas)",
  "ug.go.co_alone":"Tu pedido en grupo · {n} personas",
  "ug.go.co_treat":"Invitas tú · lo que pidió cada uno",
  "ug.go.co_treat_hint":"Invitas tú: nadie te debe nada. Esto es lo que suma la parte de cada uno; solo tú lo ves.",

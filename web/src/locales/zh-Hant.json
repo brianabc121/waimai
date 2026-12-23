@@ -19466,6 +19466,8 @@
 "oa.w.t.merchant.fee_locked":"商戶欠平臺服務費到了上限，只能檢視（寫介面回 402 FEE_LOCKED）",
 "oa.w.t.merchant.fee_unlocked":"商戶付清了平臺服務費或被平臺放行，恢復使用",
 "oa.w.g.merchant":"商戶",
+"oa.w.g.export":"匯出",
+"oa.w.t.export.ready":"匯出的報表做好了，可以下載（檔案保留 24 小時）",
 "ug.go.co_alone":"你發起的拼單 · {n} 人",
 "ug.go.co_treat":"你請客 · 每個人點了多少",
 "ug.go.co_treat_hint":"你請客，大家不用給你錢。下面是每個人那份算下來多少，只有你看得到。",

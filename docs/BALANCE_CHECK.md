@@ -19,7 +19,7 @@
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
-- 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）；代客下单用顾客的店铺余额付款（稳定接口 `openManualOrder`、后台同款 `keyMoneyFields` 的 `credit`）也要密钥开着“动钱”（样例 KF-B4）
+- 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）；代客下单用顾客的店铺余额付款（稳定接口 `openManualOrder`、后台同款 `keyMoneyFields` 的 `credit`）也要密钥开着“动钱”（样例 KF-B4）；稳定接口的对账、账单汇总和它们的导出（`internal/httpapi/open_reports.go`、`internal/app/open_exports.go`，评估 96a6f25 第 7 批）读得到余额和储值的数（退到余额、用余额付的、储值），只读、不记凭证（样例 KF-B5）
 - 任何碰 `wallet_*` 表、`order_refunds`、`topups`、`stored_cashouts`、`customer_packs`、`pack_uses`、`pack_forfeits`、`orders.credit_paid / stored_*_paid / pack_*_paid` 的迁移或 SQL
 
 拿不准算不算，就当算。余额的改动几乎都同时碰订单金额，所以 **PRICING_CHECK.md 的流程也要一起走**。
@@ -1060,6 +1060,20 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - 改之前第一步就下了单、记了 `spend` 50.00：没开“动钱”的密钥花掉了顾客的余额
 - 余额付款不算进密钥每天的上限（PRICING_CHECK.md 规则 KF6 管的是退款、退货、结账优惠、储值），和后台同款那条路一样
 - 最后 `CheckWallet` 干净，两张单 `CheckOrderMoney` 干净
+
+### KF-B5 对账和账单从稳定接口读、导出，余额的数对得上，账本不动（httpapi `TestEvalOpenMoneyReports`，只读、不记凭证；凭证 `refund`、`spend` 是场景里现有的动作记的，规则 W4、W7、W20；评估 96a6f25 第 7 批，docs/OPEN_API_DESIGN.md 第 14.1 节；金额那一半是 PRICING_CHECK.md 的 KF-S8）
+
+不加新凭证种类、不加账户、不改记账：对账、账单汇总进了稳定接口，还能导出，里面有余额的数，都是读出来的。门店不含税、没有服务费和包装费，茶 **69.00**，配送费 50.00。
+
+| 步骤 | 凭证 | 甲的余额 | 报表里应该读到 |
+|---|---|---|---|
+| 甲的外卖单 O1（2 杯茶 188.00）送达、现金交回后，店主退 1 杯茶到甲的店铺余额 | `refund` 69.00：`store_refund` −69.00，甲 +69.00 | **69.00** | 对账：退款 69.00，其中退到余额 **69.00**、退现金 0；汇总：退到余额 **69.00** |
+| 密钥（开了“动钱”）代甲下自取单 O3（2 杯茶 138.00），用余额：min(138.00, 69.00) = 69.00 | `spend` 69.00：甲 −69.00，`store_sales` +69.00 | **0** | 对账：付款方式“店铺余额”1 张 **69.00**，现金那一行少这 69.00；汇总：用余额付的 **69.00** |
+| 读五个报表；要三份导出（账单、对账一整年、班次），做好，下载；一份导出过期、一份做不成 | 不记 | **0** | 门店欠顾客的余额合计（`GET …/balances`）**0**：进 69.00、出 69.00 |
+
+- 读报表和导出前数一遍这家店的凭证（`wallet_journals`），全部做完再数一遍，**一张没多**
+- 最后 `CheckWallet` 干净，三张单 `CheckOrderMoney` 干净
+- 导出的文件是那一刻读出来的数，存 24 小时；它不是账，过期删掉不影响账本
 
 ### B-S54 外卖单换到便宜的配送区，余额退回（`TestBalanceSampleGZS4_CheaperAreaGivesBack`，凭证 `refund`、`spend`、`return`，规则 W4、W6、W20；PRICING_CHECK.md 规则 GZ7、P4、样例 GZ-S4；改资料第二批上，docs/ORDER_EDIT_DESIGN.md 第 12.3 节）
 
