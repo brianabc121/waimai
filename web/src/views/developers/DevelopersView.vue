@@ -33,6 +33,9 @@ const langName: Record<Lang, string> = { curl: 'curl', js: 'JavaScript', python:
 
 // ---- the endpoints ----
 const ops = computed(() => spec.value ? opsOf(spec.value) : [])
+// the day from which /v1 only gains, and the endpoints on their way out
+const frozenSince = computed(() => String(spec.value?.info?.['x-hippo-frozen-since'] ?? ''))
+const retiring = computed(() => ops.value.filter(op => op.retiring))
 const platOps = computed<Op[]>(() => plat.value ? opsOf(plat.value).map(o => ({ ...o, tag: 'platform' })) : [])
 const q = ref('')
 const tagName = (tag: string) => t('dv.tag.' + tag) === 'dv.tag.' + tag ? tag : t('dv.tag.' + tag)
@@ -114,8 +117,9 @@ const firstCall = computed(() => {
 })
 
 // ---- changelog, newest first ----
-const changes: [string, string][] = [
-  ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12'], ['2026-12-17', 'dv.c.11'], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+// a third value marks a change that was not compatible (before the freeze)
+const changes: [string, string, boolean?][] = [
+  ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 
@@ -206,7 +210,13 @@ onMounted(async () => {
             <dt>{{ t('dv.b.pages') }}</dt><dd>{{ t('dv.b.pages_text') }}</dd>
             <dt>{{ t('dv.b.idem') }}</dt><dd>{{ t('dv.b.idem_text') }}</dd>
             <dt>{{ t('dv.b.errors') }}</dt><dd>{{ t('dv.b.errors_text') }}</dd>
-            <dt>{{ t('dv.b.version') }}</dt><dd>{{ t('dv.b.version_text') }}</dd>
+            <dt>{{ t('dv.b.version') }}</dt>
+            <dd data-testid="dv-version">{{ t('dv.b.version_text', { since: frozenSince }) }}
+              <div v-if="!retiring.length" class="muted">{{ t('dv.b.retiring_none') }}</div>
+              <ul v-else class="retiring-list" data-testid="dv-retiring-list">
+                <li v-for="op in retiring" :key="opID(op)"><a :href="'#' + opID(op)"><code>{{ op.method }} {{ op.path }}</code></a>
+                  {{ t('dv.r.retiring', { since: op.retiring!.since, sunset: op.retiring!.sunset, instead: op.retiring!.instead }) }}</li>
+              </ul></dd>
             <dt>{{ t('dv.b.two') }}</dt><dd>{{ t('dv.b.two_text') }}</dd>
           </dl>
         </section>
@@ -307,7 +317,8 @@ onMounted(async () => {
         <section id="changes">
           <h2>{{ t('dv.nav.changes') }}</h2>
           <ul class="changes" data-testid="dv-changes">
-            <li v-for="[d, k] in changes" :key="k"><time>{{ d }}</time><span>{{ t(k) }}</span></li>
+            <li v-for="[d, k, broke] in changes" :key="k"><time>{{ d }}</time>
+              <span><span v-if="broke" class="tag retiring-tag" data-testid="dv-broke">{{ t('dv.tag.broke') }}</span>{{ t(k) }}</span></li>
           </ul>
         </section>
 
@@ -387,6 +398,9 @@ onMounted(async () => {
 .dv .op-head .p { font-weight: 600; word-break: break-all; }
 .dv .op-head .s { color: var(--dv-mute); font-size: 14px; flex: 1 1 240px; }
 .dv .money-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: #fff4d6; color: #7a4b00; }
+.dv .retiring-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: #fde8e6; color: #9b1c1c; margin-right: 6px; white-space: nowrap; }
+.dv .retiring { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #fde8e6; color: #7a1616; }
+.dv .retiring-list { margin: 6px 0 0; padding-left: 18px; }
 .dv .op-body { padding: 4px 12px 8px; border-top: 1px solid var(--dv-line); }
 .dv .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0; font-size: 14px; }
 .dv .facts dt { color: var(--dv-mute); }

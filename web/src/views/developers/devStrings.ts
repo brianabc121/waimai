@@ -56,8 +56,12 @@ extend({
   'dv.b.idem_text': ['每个写请求都要带 Idempotency-Key（最多 100 个字符，用 UUID 就行）。网络断了就带同一个键再发：24 小时内同一个键、同样的内容，回第一次的结果，头里有 Idempotent-Replayed: true；同一个键换了内容回 409 IDEMPOTENCY_CONFLICT。',
     'Every write needs an Idempotency-Key (at most 100 characters; a UUID will do). When the network fails, send it again with the same key: for 24 hours the same key and body answer the first result, with Idempotent-Replayed: true; the same key with another body answers 409 IDEMPOTENCY_CONFLICT.'],
   'dv.b.version': ['版本', 'Versions'],
-  'dv.b.version_text': ['网址里的 /v1 只加字段、只加接口，不改不删；非改不可时出 /v2，旧版至少留 12 个月。要退役的接口回 Deprecation 和 Sunset 头。你的程序要能忽略不认识的字段。',
-    '/v1 only gains fields and endpoints, it never changes or loses one; a change that must break comes as /v2, and the old version stays at least 12 months. An endpoint on its way out answers Deprecation and Sunset headers. Ignore fields you do not know.'],
+  'dv.b.version_text': ['/v1 从 {since} 起冻结：只加字段、只加接口，不改不删，由我们的自动测试守着（哪个接口少回一个字段、改了类型，测试就不过）。你的程序要能忽略不认识的字段。非改不可时出 /v2，旧版至少留 12 个月；要停用的接口提前至少 12 个月标出来，这期间它的每个回答都带 Deprecation（从哪天起标为停用）和 Sunset（哪天之后不再可用）响应头，下面和接口参考里也会列出改用哪个。冻结之前有过两处不兼容的改动，在改动记录里标了“不兼容”。',
+    '/v1 is frozen since {since}: it only gains fields and endpoints, it never changes or loses one, and our tests hold it to that (an answer that loses a field or changes a type fails them). Ignore fields you do not know. A change that must break comes as /v2, and the old version stays at least 12 months; an endpoint on its way out is marked at least 12 months ahead, and meanwhile each of its answers carries Deprecation (since when) and Sunset (the day it stops answering) headers, with what to call instead listed below and in the reference. Two changes before the freeze were not compatible: the change log marks them.'],
+  'dv.b.retiring_none': ['目前没有要停用的接口。', 'No endpoint is on its way out.'],
+  'dv.tag.retiring': ['将停用', 'Deprecated'],
+  'dv.tag.broke': ['不兼容', 'Breaking'],
+  'dv.r.retiring': ['{since} 起标为停用，{sunset} 之后不再可用。请改用 {instead}。', 'Deprecated since {since}; it stops answering after {sunset}. Call {instead} instead.'],
   'dv.b.errors': ['出错', 'Errors'],
   'dv.b.errors_text': ['出错时回 {"error": {"code", "message", "details", "request_id"}}：按 code 判断，message 是给人看的，会改。', 'An error answers {"error": {"code", "message", "details", "request_id"}}: act on code; message is for people and may change.'],
   'dv.b.two': ['后台同款接口', "The back office's endpoints"],
@@ -217,6 +221,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.19': ['/v1 冻结：从 2026-12-23 起只加不减，自动测试守着每个接口的返回字段。要停用的接口会提前至少 12 个月带上 Deprecation、Sunset 响应头和指向本页的 Link（rel="deprecation"），openapi.json 里标 deprecated；目前没有要停用的接口。openapi.json 的 info 多了 x-hippo-frozen-since。',
+    '/v1 is frozen: from 2026-12-23 it only gains, and tests hold every endpoint to the fields it answers with. An endpoint on its way out will carry Deprecation and Sunset headers and a Link to this page (rel="deprecation") for at least 12 months, and is marked deprecated in openapi.json; none is so far. The info of openapi.json gains x-hippo-frozen-since.'],
   'dv.c.18': ['补记和补全：订单多了 cash_tender（顾客说会给多少现金）、change_to（找零怎么给：cash 找现金、credit 存进店铺余额、notes 找纸币零头存余额）和 change（实际给了多少、存了多少），2026-12-23 随“找零存余额”上线，当时没写进这里。Webhook 订单状态事件（order.status_changed、order.cancelled）的 previous 多了 status（变化前对外的状态）。接口文档现在列出每个接口返回的字段，和商品、活动、券、代客下单、收货、损耗、调拨这 12 个写接口的请求字段。',
     'Catching up: an order has cash_tender (the cash the customer says they will hand over), change_to (how the change is given: cash, credit into the store balance, notes with the coins into the balance) and change (what was handed over and what was kept), live since 2026-12-23 with “change into the balance” and missing here until now. The previous of an order status event (order.status_changed, order.cancelled) has status, the status before the change. The reference now lists the fields every operation answers with, and the request fields of the 12 writes of items, promotions, coupons, manual orders, receipts, wastes and transfers.'],
   'dv.c.17': ['后台同款接口收紧：写的接口只开放逐个看过、登记了的，没登记的回 403 KEY_NOT_ALLOWED（details.why = "unlisted"）；店主专属的设置、给桌台平板和叫号屏配对、向平台举报和申诉、带教人的实操确认不开放（why = "never"）；员工列表不再给登录名和手机号；录用求职者时不能顺带建员工账号（带 add_staff 回 KEY_NOT_ALLOWED）。稳定接口 /open/v1 只有一处变了：代客下单 POST /stores/{store}/manual-orders 带 credit（用顾客的店铺余额付款）要密钥开着“动钱”，没开回 403 KEY_NOT_ALLOWED（why = "money_off"），和后台同款一样。',

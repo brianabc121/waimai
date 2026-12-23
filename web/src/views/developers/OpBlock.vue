@@ -21,8 +21,10 @@ const limit = (c: string) => t('dv.r.limit.' + (c || 'none'))
       <code class="p">{{ op.path }}</code>
       <span class="s">{{ op.summary }}</span>
       <span v-if="op.money" class="tag money-tag" :title="t('dv.r.money')">{{ t('dv.tag.money') }}</span>
+      <span v-if="op.retiring" class="tag retiring-tag" data-testid="dv-retiring-tag">{{ t('dv.tag.retiring') }}</span>
     </button>
     <div v-if="open" class="op-body">
+      <p v-if="op.retiring" class="retiring" data-testid="dv-retiring">{{ t('dv.r.retiring', { since: op.retiring.since, sunset: op.retiring.sunset, instead: op.retiring.instead }) }}</p>
       <dl class="facts">
         <template v-if="op.perms.length || op.tag !== 'platform'">
           <dt>{{ t('dv.r.perm') }}</dt>

@@ -4,7 +4,8 @@
 # field or one changes its type (/v1 only gains fields), and when a field
 # or a route is new until this list says so. Written by "make open-shapes"
 # from every answer those tests get; a line the tests name as new can be
-# added by hand as they print it.
+# added by hand as they print it. /v1 is frozen (open_retire.go): to take a
+# line or a type out of this list is to break it for those who call it.
 # $ is the answer, [] each of a list, {} each value of a table by a key
 # that is data (a currency, an id, a day). @name is a thing several routes
 # answer with (an order, an item), listed once at the top with everything

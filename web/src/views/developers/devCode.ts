@@ -26,6 +26,9 @@ export interface Op {
   bodyFields: Field[]
   status: string
   returns: Field[]
+  // on its way out: since when its answers say so (Deprecation), the day it
+  // stops answering (Sunset), what to call instead
+  retiring?: { since: string; sunset: string; instead: string }
   // signs in with nothing (the platform's token route)
   open: boolean
 }
@@ -103,6 +106,7 @@ export function opsOf(spec: Spec): Op[] {
         params: (op.parameters ?? []).map((p: any) => ({ name: p.name, in: p.in, required: !!p.required, description: p.description })),
         body, bodyFields: fieldsOf(body, spec), status: answer.status, returns: fieldsOf(answer.schema, spec),
         open: Array.isArray(op.security) && op.security.length === 0,
+        ...(op.deprecated ? { retiring: { since: op['x-hippo-deprecated-since'] ?? '', sunset: op['x-hippo-sunset'] ?? '', instead: op['x-hippo-instead'] ?? '' } } : {}),
       })
     }
   }

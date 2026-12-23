@@ -56,6 +56,8 @@ type openRoute struct {
 	Body                              map[string]any // a write's JSON body, for the description
 	// Money: a write that moves money, for a key with 动钱 on (§6.6)
 	Money bool
+	// Retiring: on its way out; its answers say so (open_retire.go)
+	Retiring *openRetiring
 }
 
 // openGate is the state of the door: the buckets, the counts of calls at
@@ -193,6 +195,7 @@ func (s *Server) openDoor(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	route := c.FullPath()
 	r, known := s.open.routes[c.Request.Method+" "+route]
+	retiringHeaders(c, r)
 	oc := s.openRecord(c, start, route)
 	defer oc.done()
 	if !known || r.Class == classNone {

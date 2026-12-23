@@ -152,6 +152,34 @@ await part('an endpoint lists the fields it answers with and the fields of its b
   step('GET /orders/{order}: the fields of the answer; a manual order: the fields of its body, a body to copy; what a webhook\'s object is')
 })
 
+await part('/v1 is frozen since a day; an endpoint on its way out says since when and what instead', async () => {
+  // 评估 96a6f25 第 5 批: nothing is on its way out now
+  const version = await desk.textContent(tid('dv-version'))
+  const since = spec.info['x-hippo-frozen-since']
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !version.includes(`/v1 从 ${since} 起冻结`)) throw new Error(`the freeze: ${since} / ${version}`)
+  if (!version.includes('目前没有要停用的接口') || await desk.locator(tid('dv-retiring-tag')).count()) throw new Error('an endpoint is marked as on its way out')
+  expect(await desk.locator(tid('dv-broke')).count(), 2, 'the two changes before the freeze that were not compatible')
+  // the same page with one endpoint marked in openapi.json, as the server would
+  const page = await open({ width: 1366, height: 900 })
+  await page.route('**/open/v1/openapi.json', async route => {
+    const marked = JSON.parse(JSON.stringify(spec))
+    Object.assign(marked.paths['/stores/{store}/staff'].get, { deprecated: true, 'x-hippo-deprecated-since': '2027-01-01',
+      'x-hippo-sunset': '2028-01-01', 'x-hippo-instead': 'GET /stores/{store}/people' })
+    await route.fulfill({ json: marked })
+  })
+  await page.goto(BASE + '/developers#op-get-stores-store-staff')
+  const op = page.locator('[data-op="GET /stores/{store}/staff"]')
+  await op.locator(tid('dv-retiring-tag')).waitFor()
+  expect((await op.locator(tid('dv-retiring')).textContent()).trim(), '2027-01-01 起标为停用，2028-01-01 之后不再可用。请改用 GET /stores/{store}/people。', 'what the endpoint says')
+  expect(await page.locator(tid('dv-retiring-tag')).count(), 1, 'one endpoint marked')
+  const list = await page.textContent(tid('dv-retiring-list'))
+  if (!list.includes('GET /stores/{store}/staff') || !list.includes('2028-01-01')) throw new Error(`the list of what is on its way out: ${list}`)
+  await op.scrollIntoViewIfNeeded()
+  await shot(page, 'dv08-retiring')
+  await page.close()
+  step('/v1 frozen since a day; an endpoint on its way out: the mark, the dates, what to call instead')
+})
+
 await part('the delivery platforms: endpoints, callbacks, the token without a key', async () => {
   const ops = desk.locator(`${tid('dv-platform-ops')} .op`)
   expect(await ops.count(), count(plat), 'the platform endpoints')
