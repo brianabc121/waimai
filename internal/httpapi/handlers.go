@@ -1636,6 +1636,20 @@ func (s *Server) changeDisputeDone(c *gin.Context) {
 
 // staffChangeTo is the desk writing down what the customer pays the rider
 // with and how they want the change, until the rider leaves (§4.4).
+// staffChange is what the desk's "改给法" shows of an order (GET).
+func (s *Server) staffChange(c *gin.Context) {
+	id, ok := s.orderScope(c, pChangeTo)
+	if !ok {
+		return
+	}
+	v, err := s.App.StaffChange(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, v)
+}
+
 func (s *Server) staffChangeTo(c *gin.Context) {
 	id, ok := s.orderScope(c, pChangeTo)
 	var in app.StaffChangeInput

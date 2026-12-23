@@ -378,6 +378,10 @@ type Order struct {
 	// the door (docs/CHANGE_TO_BALANCE_DESIGN.md §4.2; change_balance.go).
 	ChangeTo     string        `json:"change_to,omitempty"`
 	TenderChange *TenderChange `json:"tender_change,omitempty"`
+	// DoorRule, for the order's rider while it is still to be paid for at
+	// the door: the rule for change stored on the customer's yes there,
+	// when they chose less (or nothing) and it can be done (doorRules).
+	DoorRule *ChangeRule `json:"door_rule,omitempty"`
 	// ChangeOpen, on the customer's own page: they may still choose another
 	// way for the change of the note they said (the order is not with a
 	// rider yet), under this rule.

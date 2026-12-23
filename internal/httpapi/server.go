@@ -777,6 +777,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/cash-collections/:id/change-fix/preview", s.changeFixPreview)
 	auth.GET("/merchant/cash-collections/:id/change-fixes", s.changeFixes)
 	auth.POST("/merchant/cash-collections/:id/change-dispute/done", s.changeDisputeDone)
+	auth.GET("/merchant/orders/:id/change-to", s.staffChange)
 	auth.POST("/merchant/orders/:id/change-to", s.staffChangeTo)
 
 	// kitchen and packing

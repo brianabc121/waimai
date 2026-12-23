@@ -16,9 +16,13 @@ export interface ChangeRule {
   cash_unit: number; cash_mode?: string
 }
 
-// How the change of an order paid at the door is given (app.TenderChange).
+// How the change of an order paid at the door is given (app.TenderChange). Once taken: agreed says the door stored
+// more than the customer chose, on their yes there; fixed that the store corrected what the rider wrote down;
+// dispute_open that the customer may still say it is not right, disputed_at when they did, dispute_done (with
+// dispute_note) what the store found (§4.9, §4.10).
 export interface TenderChange {
   to: ChangeTo; rule?: ChangeRule; why?: string; given?: number; back: number; store: number; done: boolean
+  agreed?: boolean; fixed?: boolean; dispute_open?: boolean; disputed_at?: string; dispute_done?: boolean; dispute_note?: string
 }
 
 // how far the notes are tried one amount at a time, as the server
@@ -93,15 +97,20 @@ export const storesMore = (to: string, chosen: string) => (RANK[to] ?? 0) > (RAN
 // The door (changeAtDoor): the customer handed over given for due. kept is
 // the cash that is the order's (no more than what is due), change what is
 // over; to the way it is given: the way the customer chose when they ordered,
-// or doorTo when the rider gives it a way that stores no more.
-export interface DoorPlan extends ChangePlan { kept: number; change: number; to: ChangeTo }
+// or doorTo when the rider gives it another way. A way that stores no more is
+// the rider's to give, under the rule the customer chose by (rule). One that
+// stores more needs the customer's yes at the door (yes): a new choice, under
+// the rule for new choices (doorRule, where the store's switch counts);
+// agreed says the plan rests on that yes (not when there is no change).
+export interface DoorPlan extends ChangePlan { kept: number; change: number; to: ChangeTo; agreed?: boolean }
 export function planAtDoor(given: number, due: number, chosen: string | null | undefined, doorTo: string | null | undefined,
-  rule: ChangeRule | null | undefined): DoorPlan {
+  rule: ChangeRule | null | undefined, yes = false, doorRule?: ChangeRule | null): DoorPlan {
   const was = (chosen && chosen in RANK ? chosen : 'cash') as ChangeTo
   const to = (doorTo && doorTo in RANK ? doorTo : was) as ChangeTo
   const kept = Math.max(0, Math.min(given, due)), change = Math.max(0, given - due)
-  if (storesMore(to, was)) return { kept, change, to, back: change, store: 0, err: 'CHANGE_NOT_ASKED' }
-  return { kept, change, to, ...changePlan(rule, to, change) }
+  if (!storesMore(to, was)) return { kept, change, to, ...changePlan(rule, to, change) }
+  if (!yes) return { kept, change, to, back: change, store: 0, err: 'CHANGE_NOT_ASKED' }
+  return { kept, change, to, agreed: change > 0, ...changePlan(doorRule, to, change) }
 }
 
 // changeChoices are the ways the checkout page offers for change of a note:

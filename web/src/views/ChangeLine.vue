@@ -27,7 +27,9 @@ const line = computed(() => {
   if (c?.done) {
     if (c.given == null) return ''
     const a = { g: m(c.given), b: m(c.back), s: m(c.store) }
-    return c.store > 0 ? t(c.back > 0 ? 'zl.o.done_back' : 'zl.o.done', a) : way.value !== 'cash' && c.back > 0 ? t('zl.o.done_none', a) : ''
+    if (c.store > 0) return t(c.back > 0 ? 'zl.o.done_back' : 'zl.o.done', a)
+    // nothing stored: said where they chose to have it stored, or the store took back what the door had stored
+    return (way.value !== 'cash' && c.back > 0) || c.fixed || c.disputed_at ? t('zl.o.done_none', a) : ''
   }
   if (!change.value || !o.cash_tender) return ''
   const g = m(o.cash_tender)
@@ -37,6 +39,19 @@ const line = computed(() => {
 })
 const cannot = computed(() => !tc.value?.done && !!tc.value?.why && change.value > 0 ? t('zl.o.cannot', { s: m(change.value) }) : '')
 const stored = computed(() => !!tc.value?.done && tc.value.store > 0)
+
+// "不是我同意的" (§4.9): the customer tells the store that what was stored of their change is not what they agreed
+// to; once an order, while the server says it is open. The store looks into it where it counts the cash, and what
+// it found comes back here and as a message. Nothing moves in the balance by saying so.
+const disputing = ref(false)
+const disputeError = ref('')
+async function dispute() {
+  if (disputing.value || !confirm(t('zl.o.dispute_ask'))) return
+  disputing.value = true; disputeError.value = ''
+  try { emit('update', await post<Order>(`/customer/orders/${props.token}/change-dispute`, {})) }
+  catch (e) { disputeError.value = e instanceof ApiError && e.code === 'CHANGE_DISPUTE_LATE' ? t('zl.o.dispute_late') : (e as Error).message }
+  finally { disputing.value = false }
+}
 
 // choosing another way: until the order is with a rider
 const choices = computed(() => changeChoices(change.value, props.order.change_open))
@@ -62,7 +77,13 @@ async function pick(to: ChangeTo) {
     <dd>
       <span data-testid="od-change-line" :data-store="tc?.store ?? 0">{{ line }}</span>
       <small v-if="cannot" class="zl-warn" data-testid="od-change-cannot">{{ cannot }}</small>
+      <small v-if="tc?.done && tc.agreed" data-testid="od-change-agreed">{{ t('zl.o.agreed') }}</small>
+      <small v-if="tc?.done && tc.fixed" data-testid="od-change-fixed">{{ t('zl.o.fixed') }}</small>
       <router-link v-if="stored" class="zl-link" :to="`/me/store-credit/${order.branch_id}`" data-testid="od-change-balance">{{ t('zl.o.see') }} ›</router-link>
+      <button v-if="tc?.dispute_open" type="button" class="zl-link" :disabled="disputing" data-testid="od-change-dispute" @click="dispute">{{ t('zl.o.dispute') }}</button>
+      <small v-else-if="tc?.disputed_at && !tc.dispute_done" class="zl-warn" data-testid="od-change-disputed">{{ t('zl.o.disputed') }}</small>
+      <small v-else-if="tc?.dispute_done" class="zl-ok" data-testid="od-change-dispute-done">{{ t('zl.o.dispute_done') }}<template v-if="tc.dispute_note"> · {{ tc.dispute_note }}</template></small>
+      <small v-if="disputeError" class="zl-warn" data-testid="od-change-dispute-error">{{ disputeError }}</small>
       <button v-if="choices.length > 1 && !open" type="button" class="zl-link" data-testid="od-change-edit" @click="open = true; saved = false">{{ t('zl.o.edit') }}</button>
       <small v-if="saved" class="zl-ok" data-testid="od-change-saved">{{ t('zl.o.saved') }}</small>
       <div v-if="open" class="zl-ways" data-testid="od-change-ways">

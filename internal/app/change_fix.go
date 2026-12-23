@@ -151,6 +151,73 @@ func (a *App) tellChangeCourier(ctx context.Context, tx pgx.Tx, orderID, due int
 			store, args["tender"], args["due"], args["back"])})
 }
 
+// withRiderSQL: the order o is given to a rider (or an outside courier), or
+// was: the change to carry went with it.
+const withRiderSQL = `(EXISTS (SELECT 1 FROM delivery_tasks d WHERE d.order_id = o.id AND d.status IN ('assigned', 'picked_up', 'arrived', 'delivered'))
+	OR EXISTS (SELECT 1 FROM rider_floats f WHERE f.order_id = o.id AND f.status = 'out')
+	OR EXISTS (SELECT 1 FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'active'))`
+
+// StaffChange is what the desk's "改给法" shows of an order: what the rider
+// takes in cash at the door, the note the customer said and the way kept,
+// whether the desk may still change them (StaffSetChange: not once the
+// order is given to a rider), and the rule for the order's customer, as a
+// rider gets it (the most this order stores, not what the customer holds).
+type StaffChange struct {
+	Open       bool        `json:"open"`
+	Due        int64       `json:"due"`
+	CashTender *int64      `json:"cash_tender,omitempty"`
+	ChangeTo   string      `json:"change_to"`
+	Rule       *ChangeRule `json:"rule"`
+}
+
+// StaffChange reads that for one order.
+func (a *App) StaffChange(ctx context.Context, orderID int64) (*StaffChange, error) {
+	v := &StaffChange{ChangeTo: pricing.ChangeCash}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var branchID int64
+		var cust *int64
+		var to *string
+		var phone, service, orderType, payment, acceptance, fulfillment string
+		var gone bool
+		err := tx.QueryRow(ctx, `SELECT o.branch_id, o.customer_id, o.customer_phone, o.service_type, o.order_type, o.payment_status,
+				o.acceptance_status, o.fulfillment_status, o.cash_tender, o.change_to, `+withRiderSQL+`
+			FROM orders o WHERE o.id=$1`, orderID).Scan(&branchID, &cust, &phone, &service, &orderType, &payment,
+			&acceptance, &fulfillment, &v.CashTender, &to, &gone)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if to != nil {
+			v.ChangeTo = *to
+		}
+		v.Open = service == "delivery" && orderType != TypePlatform && payment == "unpaid" && acceptance != "rejected" &&
+			acceptance != "cancelled" && !gone && (fulfillment == "none" || fulfillment == "awaiting_handoff")
+		if v.Due, err = cashDoorDue(ctx, tx, orderID); err != nil {
+			return err
+		}
+		var c int64
+		if cust != nil {
+			c = *cust
+		}
+		r, err := changeRuleOf(ctx, tx, branchID, c, false)
+		if err != nil {
+			return err
+		}
+		// nobody to keep a balance for: a number that is not a whole one
+		if c == 0 && !strings.HasPrefix(phone, "+") && r.Allowed {
+			r.Allowed, r.Why = false, "customer"
+		}
+		v.Rule = r.forDoor()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
 // StaffChangeInput is staff saying, after the order is placed, what the
 // customer pays the rider with (nil: as it is) and how they want the change.
 type StaffChangeInput struct {
@@ -173,10 +240,7 @@ func (a *App) StaffSetChange(ctx context.Context, orderID int64, in StaffChangeI
 		var was *string
 		var wasTender *int64
 		var gone bool
-		if err := tx.QueryRow(ctx, `SELECT o.order_type, o.change_to, o.cash_tender,
-				EXISTS (SELECT 1 FROM delivery_tasks d WHERE d.order_id = o.id AND d.status IN ('assigned', 'picked_up', 'arrived', 'delivered'))
-				OR EXISTS (SELECT 1 FROM rider_floats f WHERE f.order_id = o.id AND f.status = 'out')
-				OR EXISTS (SELECT 1 FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'active')
+		if err := tx.QueryRow(ctx, `SELECT o.order_type, o.change_to, o.cash_tender, `+withRiderSQL+`
 			FROM orders o WHERE o.id=$1`, o.ID).Scan(&orderType, &was, &wasTender, &gone); err != nil {
 			return err
 		}

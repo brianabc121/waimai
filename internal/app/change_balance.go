@@ -467,15 +467,75 @@ func (c *TenderChange) ForRider() {
 	}
 	// what the customer said afterwards is between them and the store
 	c.DisputeOpen, c.DisputedAt, c.DisputeDone, c.DisputeNote = false, nil, false, ""
-	if c.Rule == nil {
-		return
+	if c.Rule != nil {
+		c.Rule = c.Rule.forDoor()
 	}
-	r := *c.Rule
-	if r.Room != nil {
-		r.Max, r.Room = min(r.Max, *r.Room), nil
+}
+
+// forDoor is the rule as a rider's phone gets it: the most the order stores
+// is no more than the customer has room for, without saying what they hold;
+// nothing of what they chose before.
+func (r *ChangeRule) forDoor() *ChangeRule {
+	c := *r
+	if c.Room != nil {
+		c.Max, c.Room = min(c.Max, *c.Room), nil
 	}
-	r.Last = ""
-	c.Rule = &r
+	c.Last = ""
+	return &c
+}
+
+// doorRules gives a rider's orders still to be paid for at the door the
+// rule for change stored on the customer's yes there (Order.DoorRule, §4.4,
+// LQ14): a new choice, so the store's switch counts. None when it cannot be
+// done as things stand, nor for an order whose customer chose all of it
+// stored already (nothing stores more). An order with a whole number and no
+// account yet gets the store's side of the rule: the account is made when
+// the change is stored (changeCustomer).
+func (a *App) doorRules(ctx context.Context, orders []*Order) error {
+	byID := map[int64]*Order{}
+	var ids []int64
+	for _, o := range orders {
+		if o == nil || o.Delivery == nil || o.ServiceType != "delivery" || boardDue(o) <= 0 || o.ChangeTo == pricing.ChangeCredit {
+			continue
+		}
+		switch o.Delivery.Status {
+		case "assigned", "picked_up", "arrived":
+			byID[o.ID] = o
+			ids = append(ids, o.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	type row struct {
+		id, cust int64
+		phone    string
+	}
+	rows, err := a.DB.Query(ctx, `SELECT id, COALESCE(customer_id, 0), customer_phone FROM orders WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		return x, r.Scan(&x.id, &x.cust, &x.phone)
+	})
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if x.cust == 0 && !strings.HasPrefix(x.phone, "+") {
+			continue
+		}
+		o := byID[x.id]
+		r, err := changeRuleOf(ctx, a.DB, o.BranchID, x.cust, false)
+		if err != nil {
+			return err
+		}
+		if r.Allowed {
+			o.DoorRule = r.forDoor()
+		}
+	}
+	return nil
 }
 
 // loadTenderChange gives the orders the way their customers chose

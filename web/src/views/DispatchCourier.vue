@@ -12,6 +12,7 @@ import { shopPhone } from '../phoneText'
 import { addrText } from '../place'
 import type { Order } from '../types'
 import '../dispatch'
+import '../change'
 import HandoffCheckRow from './HandoffCheckRow.vue'
 import ZoneTag from './ZoneTag.vue'
 import { checkText, isCheckError } from '../handoffStaff'
@@ -110,6 +111,9 @@ async function send() {
             <span v-if="paidUp(order)" class="d-paid">{{ t('dsp.paid') }}</span>
             <span v-else class="d-due" data-testid="dp-courier-due">{{ t('dsp.cr.pay_first', { s: money(doorDue(order), order.currency) }) }}</span></div>
           <div v-if="!paidUp(order)" class="cr-pay muted small">{{ t('dsp.cr.pay_hint') }}</div>
+          <!-- the customer chose to have the change stored: a courier cannot, and they are told (docs/CHANGE_TO_BALANCE_DESIGN.md §4.8) -->
+          <p v-if="!paidUp(order) && order.tender_change && !order.tender_change.done && order.tender_change.store > 0" class="d-alert warn" data-testid="dp-courier-change">
+            {{ t('zl.cr.warn', { s: money(order.tender_change.store, order.currency) }) }}</p>
           <button type="button" class="lnk" data-testid="dp-courier-copy" @click="copy">{{ copied ? t('dsp.cr.copied') : t('dsp.cr.copy') }}</button>
         </div>
         <HandoffCheckRow v-if="needCheck" ref="row" :order="{ order_id: order.id, public_no: order.public_no }" :head="t('hc.sh.cr')" :sub="t('hc.sh.cr_sub')"
