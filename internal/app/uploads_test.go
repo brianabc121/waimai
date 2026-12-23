@@ -331,6 +331,10 @@ func TestImageRefsComplete(t *testing.T) {
 		"hire_posts.poster_name":   true, // what a person posting a job goes by
 		// the token of a group's picture, kept in chat_group_images (docs/CUSTOMER_GROUP_DESIGN.md §17.1)
 		"chat_group_messages.image": true,
+		// the same kind of token: the picture the owner gave a group customers
+		// made, which the groups' clean-up keeps while it is the group's
+		// (docs/USER_GROUP_DESIGN.md §4, groupCleanup)
+		"chat_groups.avatar": true,
 		// an http(s) link to a photo a partner warehouse keeps on its own
 		// site, never one of ours (docs/PARCEL_DESIGN.md §19)
 		"parcels.photo_link": true,
