@@ -790,6 +790,11 @@ type OpenCaller struct {
 	MerchantName string
 }
 
+// ErrKeyNoStaff: a key never makes a staff account, whichever page's
+// function it reaches (§6.3).
+var ErrKeyNoStaff = ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key may not make a staff account: a person does that in the back office",
+	map[string]any{"why": "never", "fields": []string{"add_staff"}})
+
 // Open API sign-in errors (§5.5).
 var (
 	ErrKeyInvalid = Err(http.StatusUnauthorized, "KEY_INVALID", "the key is not one of ours")
