@@ -404,6 +404,11 @@ func TestGroupSpeaking(t *testing.T) {
 	}
 	_, err = a.GroupSend(ctx, ann, gid, app.GroupSendIn{Kind: "sticker", Body: "1099511627776"})
 	wantCode(t, err, "STICKER_GONE")
+	// a store's group takes no voice message (owngroups_voice.go): a member's, the store's
+	_, err = a.GroupSend(ctx, ann, gid, app.GroupSendIn{Kind: "voice", Voice: "0123456789abcdef"})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.GroupStaffSend(ctx, s.branchID, owner, gid, app.GroupSendIn{Kind: "voice", Voice: "0123456789abcdef"})
+	wantCode(t, err, "VALIDATION")
 	staffSay(t, s, owner, gid, app.GroupSendIn{Kind: "sticker", Body: strconv.FormatInt(thanks, 10)})
 
 	// what leads off the platform: not for customers; the store's phone is fine

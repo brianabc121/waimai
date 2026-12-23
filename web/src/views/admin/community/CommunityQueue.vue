@@ -198,8 +198,12 @@ function keys(e: KeyboardEvent) {
               <div class="small muted meta">{{ t('cy.kind_' + cur.kind) }} · {{ has('cy.status.' + cur.content.status) ? t('cy.status.' + cur.content.status) : cur.content.status }} · {{ fmtDateTime(cur.content.at) }}
                 <button v-if="cur.content.lang && !cur.content.lang.startsWith('zh') && !d.tr" type="button" class="btn link small" @click="translate">{{ t('cy.translate') }}</button></div>
               <div v-if="cur.content.media.length" class="pics">
-                <a v-for="m in cur.content.media" :key="m.url" :href="m.url" target="_blank" rel="noopener">
-                  <img v-if="m.t === 'image'" :src="m.url" alt="" /><video v-else :src="m.url" :poster="m.poster" controls preload="none"></video></a>
+                <template v-for="m in cur.content.media" :key="m.url">
+                  <!-- a reported voice message of a group customers made (docs/USER_GROUP_DESIGN.md §7.4) -->
+                  <audio v-if="m.t === 'voice'" :src="m.url" controls preload="none" data-testid="cyq-voice"></audio>
+                  <a v-else :href="m.url" target="_blank" rel="noopener">
+                    <img v-if="m.t === 'image'" :src="m.url" alt="" /><video v-else :src="m.url" :poster="m.poster" controls preload="none"></video></a>
+                </template>
               </div>
             </template>
             <div v-if="cur.content?.around?.length" class="around" data-testid="cyq-around">

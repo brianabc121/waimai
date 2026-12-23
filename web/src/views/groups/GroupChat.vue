@@ -32,7 +32,8 @@ import CardPicker from '../chat/CardPicker.vue'
 import StickerBig from '../chat/StickerBig.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
 import StickerSuggest from '../chat/StickerSuggest.vue'
-import { answerOwnOffer, deleteOwnMsg, offerOwnGroup, openOutside, ownError, ownMembers, ownWhy, type OwnMember } from '../../ownGroups'
+import { answerOwnOffer, deleteOwnMsg, offerOwnGroup, openOutside, ownError, ownMembers, ownVoice, ownWhy, type OwnMember } from '../../ownGroups'
+import { canRecord, mmss, recordVoice, riderVoiceMaxSec, type Recording } from '../../riderChat'
 import GroupAva from './GroupAva.vue'
 import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
@@ -269,6 +270,7 @@ watch(gid, (now, was) => {
   // and are not shown here, its live hints stop (review 5b80f72 F10b-5)
   more.value = false; newSeq.value = 0; newCount.value = 0; ats.value = []; error.value = ''; notice.value = ''; picked.value = 0; tapped.clear()
   gateThen = null; showWait(Math.ceil(lines.waitOf(now) / 1000))
+  void endRec(false) // a voice message being recorded was for the group before
   ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSeen = 0; storeRead.value = 0; seenCtl.reset()
   live.reconnect()
   void load().catch(e => { error.value = groupError(e) }) })
@@ -464,6 +466,53 @@ function sendCards(refs: CardRef[], note: string, views: CardView[]) {
   if (note) queue({ kind: 'text', body: note })
 }
 
+// ---- a voice message, in a group customers made (docs/USER_GROUP_DESIGN.md §7.4) ----
+// the round button records when the box is empty: tap, speak, tap send; a minute at most
+const canVoice = computed(() => own.value && !!ownInfo.value?.voice && canRecord())
+// recStarting: the microphone is being asked for; a recording that starts
+// once the page went, or shows another group, is stopped, not left on
+let rec: Recording | null = null, recTick = 0, recStarting = false
+const recording = ref(false), recSec = ref(0)
+async function startRec() {
+  if (rec || recStarting || !canSend.value || wait.value > 0) return
+  if (me.value?.gate?.length) { gateThen = () => void startRec(); void openGate(); return }
+  stk.value = false; plus.value = false
+  recStarting = true
+  const g = gid.value
+  let r: Recording | null = null
+  try { r = await recordVoice() } catch (e) { if (alive) notice.value = (e as Error).message; return } finally { recStarting = false }
+  if (!alive || rec || g !== gid.value) { r.cancel(); return }
+  rec = r
+  recording.value = true; recSec.value = 0
+  const began = Date.now()
+  recTick = window.setInterval(() => {
+    recSec.value = Math.floor((Date.now() - began) / 1000)
+    if (recSec.value >= riderVoiceMaxSec) void endRec(true)
+  }, 250)
+}
+async function endRec(send: boolean) {
+  const r = rec
+  rec = null; clearInterval(recTick); recording.value = false
+  if (!r) return
+  if (!send) { r.cancel(); return }
+  const g = gid.value
+  const sound = await r.stop(), sec = Math.max(1, Math.min(recSec.value, riderVoiceMaxSec))
+  if (!sound) { notice.value = t('rc.err_REC_SHORT'); return }
+  if (!alive || g !== gid.value || !canSend.value) return
+  const client_id = clientId()
+  const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'customer', name: me.value?.nickname ?? '' }, mine: true, kind: 'voice',
+    voice: { src: URL.createObjectURL(sound), sec }, status: 'published', client_id, sent_at: new Date().toISOString() }
+  // kept once: sent again after a failure, the same recording goes
+  let token = ''
+  pending.push({ m, g, state: 'sending', again: async () => {
+    if (!token) token = (await ownVoice(g, sound)).token
+    return sendToGroup(g, { kind: 'voice', voice: token, client_id })
+  } })
+  toBottom()
+  post(pending[pending.length - 1])
+}
+onBeforeUnmount(() => { clearInterval(recTick); rec?.cancel(); rec = null })
+
 // ---- the first words: old enough, the rules, a nickname (as in the community) ----
 const gate = reactive({ open: false, age: false, rules: false, nickname: '', age_min: 16, error: '' })
 let gateThen: (() => void) | null = null
@@ -552,7 +601,7 @@ async function delMsg(m: GroupMsg) {
   if (!window.confirm(t('ug.del_msg_confirm'))) return
   try {
     await deleteOwnMsg(gid.value, m.seq)
-    Object.assign(m, { kind: 'deleted', body: '', image: '', cards: [], sticker: undefined, reacts: undefined, deleted_by: 'admin' })
+    Object.assign(m, { kind: 'deleted', body: '', image: '', cards: [], sticker: undefined, voice: undefined, reacts: undefined, deleted_by: 'admin' })
   } catch (e) { notice.value = ownError(e) }
 }
 function menuAnswer(m: GroupMsg) { msgMenu.value = null; answer(m) }
@@ -799,7 +848,7 @@ async function refuse(m: GroupMsg) {
 
     <div v-if="view" class="cpane">
       <div class="ix-wrap">
-      <div ref="box" class="cp-list gc-list" role="log" :aria-label="view.group.name" data-testid="gc-list" @click.self="picked = 0">
+      <div ref="box" class="cp-list gc-list" role="log" :aria-label="view.group.name" data-testid="gc-list" data-voices @click.self="picked = 0">
         <button v-if="more" type="button" class="btn link small gc-older" data-testid="gc-older" @click="scroll.older()">{{ t('grp.more') }}</button>
         <div v-else-if="own" class="gm-tip" data-testid="gc-own-tip">{{ view.history_days > 0 ? t('grp.history_note', { n: view.history_days }) : t('ug.history_none') }} · {{ t('ug.own_tip') }}</div>
         <div v-else class="gm-tip">{{ t('grp.history_note', { n: view.history_days }) }}</div>
@@ -871,7 +920,13 @@ async function refuse(m: GroupMsg) {
           <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-at" @click="openAt()">@ {{ t('ug.at_member') }}</button>
           <button v-else type="button" class="gc-plus-it" :class="{ on: atStore }" data-testid="gc-at-store" @click="plus = false; atStore = !atStore">@ {{ t('grp.at_store') }}</button>
         </div>
-        <form class="cp-box gc-box ix-box" @submit.prevent="send">
+        <!-- recording a voice message: cancel, how long, send -->
+        <div v-if="recording" class="cp-box gc-box cp-rec" data-testid="gc-recording">
+          <button type="button" class="btn" data-testid="gc-rec-cancel" @click="endRec(false)">{{ t('rc.cancel') }}</button>
+          <span class="cp-rec-time"><i></i>{{ t('rc.rec', { t: mmss(recSec) }) }}<small>{{ t('rc.rec_hint') }}</small></span>
+          <button type="button" class="btn primary" data-testid="gc-rec-send" @click="endRec(true)">{{ t('ch.send') }}</button>
+        </div>
+        <form v-else class="cp-box gc-box ix-box" @submit.prevent="send">
           <div class="ix-pill">
             <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="gc-stickers" @click="stk = !stk; plus = false">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
@@ -881,7 +936,10 @@ async function refuse(m: GroupMsg) {
             <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('ch.more')" :aria-label="t('ch.more')" :aria-expanded="plus" data-testid="gc-plus" @click="plus = !plus; stk = false">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg></button>
           </div>
-          <button class="ix-send" :disabled="!draft.trim() || wait > 0" :aria-label="t('ch.send')" :title="t('ch.send')" data-testid="gc-send">
+          <button v-if="!draft.trim() && canVoice && wait <= 0" type="button" class="ix-send" :title="t('rc.voice')" :aria-label="t('rc.voice')" data-testid="gc-mic" @click="startRec">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" /></svg>
+          </button>
+          <button v-else class="ix-send" :disabled="!draft.trim() || wait > 0" :aria-label="t('ch.send')" :title="t('ch.send')" data-testid="gc-send">
             <span v-if="wait > 0" class="ix-wait">{{ wait }}s</span>
             <svg v-else class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3.400 20.400 21 12 3.400 3.600 3.400 10l12.600 2-12.600 2z" /></svg></button>
         </form>

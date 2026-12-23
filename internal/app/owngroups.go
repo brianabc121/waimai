@@ -960,6 +960,8 @@ type OwnGroupInfo struct {
 	NotifyMode    string `json:"notify_mode"`
 	NotifyDefault string `json:"notify_default"`
 	Nick          string `json:"nick"`
+	// Voice: the page may record voice messages (owngroups_voice.go)
+	Voice bool `json:"voice,omitempty"`
 	// for the owner and the admins: Requests waiting; AtAllLeft @everyone left today
 	Requests  int `json:"requests"`
 	AtAllLeft int `json:"at_all_left"`
@@ -1146,7 +1148,8 @@ func (a *App) ownInfo(ctx context.Context, rules OwnRules, g *chatGroup, m *grou
 	o := &OwnGroupInfo{Role: m.Role, CreatedAt: g.CreatedAt, MaxMembers: most, JoinApproval: g.JoinApproval, MembersHidden: g.MembersHidden,
 		NewSeeDays: g.NewSeeDays, InviteByMembers: g.InviteByMembers, LinkDays: g.LinkDays, LinkMax: g.LinkMax, SlowSecs: g.SlowSecs,
 		CanInvite: m.in() && g.active() && (m.admin() || g.InviteByMembers), CanHide: g.Members >= rules.HideFrom || g.MembersHidden,
-		NotifyMode: m.NotifyMode, NotifyDefault: ownNotifyMode(rules, g, ""), Nick: m.Nick, MaxAdmins: rules.Admins}
+		NotifyMode: m.NotifyMode, NotifyDefault: ownNotifyMode(rules, g, ""), Nick: m.Nick, MaxAdmins: rules.Admins,
+		Voice: a.OwnVoiceOn()}
 	if g.allMuted() {
 		o.MutedAll = g.MutedUntil
 	}

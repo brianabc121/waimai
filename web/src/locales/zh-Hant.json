@@ -19174,5 +19174,6 @@
 "msg.own.country_closed.body":"群“{name}”所在的國家或地區不再開放群聊，已解散。",
 "msg.own.owner_now":"你成了群主",
 "msg.own.owner_now.body":"群“{name}”原來的群主不能再管理這個群，群主自動交給了你。",
-"ug.send.see":"去群裡看看"
+"ug.send.see":"去群裡看看",
+"grp.kind_voice":"[語音]"
 }

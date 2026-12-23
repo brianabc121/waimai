@@ -21,6 +21,8 @@ export interface AdminOwnPerson { customer_id: number; name: string; handle?: st
 export interface AdminOwnReport {
   id: number; kind: 'group' | 'gmsg'; reason: string; note: string; by: string; at: string; case_id?: number; case_status?: string; outcome?: string
   seq?: number; who?: string; who_handle?: string; msg_kind?: string; body?: string; image?: string; status?: string
+  // a reported voice message's address ("" once its file is gone)
+  voice?: string
 }
 export interface AdminOwnBlock { blocked: boolean; until?: string; manual: boolean; note?: string; closed: number }
 export interface OwnLogLine { action: string; customer?: string; source?: string; by?: string; platform: boolean; detail: Record<string, unknown> | null; at: string }
@@ -100,7 +102,7 @@ extend({
   'ad.ug.dissolve_confirm': ['解散“{name}”？群友都会被移出并收到通知，群主可以申诉。', 'Close “{name}”? Everyone is taken out and told; its owner can appeal.'],
   'ad.ug.remove_confirm': ['把 {name} 移出这个群？TA 不能再进来，会收到通知。', 'Take {name} out of this group? They cannot come back, and are told.'],
   'ad.ug.done': ['已处理', 'Done'],
-  'ad.ug.reports': ['举报记录（最近 90 天）', 'Reports (last 90 days)'], 'ad.ug.no_reports': ['没有举报', 'No reports'],
+  'ad.ug.reports': ['举报记录（最近 90 天）', 'Reports (last 90 days)'], 'ad.ug.voice_gone': ['[语音] 文件已过期', '[Voice message] The file has expired'], 'ad.ug.no_reports': ['没有举报', 'No reports'],
   'ad.ug.r_group': ['举报这个群', 'Reported the group'], 'ad.ug.r_msg': ['举报 {who} 的消息', 'Reported a message of {who}'],
   'ad.ug.r_by': ['{by} · {t}', '{by} · {t}'],
   'ad.ug.case.open': ['待处理', 'Open'], 'ad.ug.case.closed': ['已处理', 'Decided'], 'ad.ug.to_case': ['去处理这条', 'Decide it'],

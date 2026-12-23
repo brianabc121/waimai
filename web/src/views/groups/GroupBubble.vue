@@ -18,6 +18,7 @@ import PerkCard from './PerkCard.vue'
 import MsgMeta from '../im/MsgMeta.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
+import VoiceBubble from '../im/VoiceBubble.vue'
 import '../../im/receipt' // the words of reading (rcp.*)
 
 const props = defineProps<{
@@ -94,7 +95,12 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       </template>
       <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
         <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
-        <button v-if="m.kind === 'image' && m.image" type="button" class="gm-img" data-testid="gm-image" :aria-label="t('grp.kind_image')" @click.stop="m.image.startsWith('blob:') ? emit('pick') : emit('view')">
+        <!-- a voice message of a group customers made (docs/USER_GROUP_DESIGN.md §7.4): its file is kept 90 days -->
+        <template v-if="m.kind === 'voice'">
+          <span v-if="!m.voice?.src || m.voice.gone" class="cp-gone" data-testid="gm-voice-gone">{{ t('grp.kind_voice') }} {{ t('rc.gone') }}</span>
+          <VoiceBubble v-else :src="m.voice.src" :sec="m.voice.sec" :mine="right" @click.stop @gone="m.voice.gone = true" />
+        </template>
+        <button v-else-if="m.kind === 'image' && m.image" type="button" class="gm-img" data-testid="gm-image" :aria-label="t('grp.kind_image')" @click.stop="m.image.startsWith('blob:') ? emit('pick') : emit('view')">
           <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button>
         <span v-else class="gm-text"><b v-if="m.at_all" class="gm-at" data-testid="gm-at-all">@{{ t('ug.everyone') }}</b><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b><template v-if="links"><template v-for="(p, i) in textPieces(m.body ?? '')" :key="i"><a v-if="p.url" class="gm-link" :href="p.url" target="_blank" rel="noopener noreferrer nofollow" data-testid="gm-link" @click.stop.prevent="emit('link', p.url as string)">{{ p.t }}</a><template v-else>{{ p.t }}</template></template></template><template v-else>{{ m.body }}</template></span>
         <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image'" :at="m.sent_at"

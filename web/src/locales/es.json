@@ -19173,5 +19173,6 @@
  "msg.own.country_closed.body":"Los grupos ya no están abiertos donde se creó «{name}», así que se disolvió.",
  "msg.own.owner_now":"Ahora eres propietario de un grupo",
  "msg.own.owner_now.body":"El propietario anterior de «{name}» ya no puede llevarlo, así que el grupo ahora es tuyo.",
- "ug.send.see":"Abrir el grupo"
+ "ug.send.see":"Abrir el grupo",
+ "grp.kind_voice":"[Mensaje de voz]"
 }

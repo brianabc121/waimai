@@ -224,8 +224,11 @@ async function setCountry(c: OwnCountryRow) {
                 <span class="muted">{{ t('ad.ug.r_by', { by: r.by, t: fmtDateTime(r.at) }) }}</span></div>
               <p v-if="r.note" class="small cyo-note">{{ r.note }}</p>
               <template v-if="r.kind === 'gmsg'">
-                <div v-if="r.body || r.image" class="cyo-msg" data-testid="cyo-msg">
+                <div v-if="r.body || r.image || r.msg_kind === 'voice'" class="cyo-msg" data-testid="cyo-msg">
                   <a v-if="r.image" :href="r.image" target="_blank" rel="noopener"><img :src="r.image" alt="" loading="lazy" /></a>
+                  <!-- a voice message someone reported: this one the platform may play -->
+                  <audio v-if="r.voice" :src="r.voice" controls preload="none" data-testid="cyo-voice"></audio>
+                  <span v-else-if="r.msg_kind === 'voice'">{{ t('ad.ug.voice_gone') }}</span>
                   <span v-if="r.body">{{ r.body }}</span>
                   <i v-if="r.status && r.status !== 'published'" class="tag warn">{{ t('ad.ug.msg_status.' + r.status) }}</i>
                 </div>
