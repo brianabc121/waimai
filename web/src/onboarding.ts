@@ -37,7 +37,9 @@ export const dismissGuide = (branch: number, dismiss: boolean) => change(branch,
 
 // Where each step is done: the page, with ?guide= so that the page shows its
 // step-by-step tips (web/src/guide.ts).
-const PLACES: Record<string, { path: string; query?: Record<string, string> }> = {
+// A step done in one part of the settings page leads to that part (hash: the
+// page scrolls to it once it is drawn).
+const PLACES: Record<string, { path: string; query?: Record<string, string>; hash?: string }> = {
   profile: { path: '/merchant/settings' },
   place: { path: '/merchant/delivery-map' },
   goods: { path: '/merchant/menu', query: { tab: 'import' } },
@@ -45,15 +47,17 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
   images: { path: '/merchant/settings' },
   payments: { path: '/merchant/settings' },
   try: { path: '/merchant/orders' },
+  // the look of the store's page (docs/STORE_THEME_DESIGN.md)
+  theme: { path: '/merchant/templates' },
   staff: { path: '/merchant/staff' },
   rider: { path: '/merchant/staff' },
   app: { path: '/merchant/staff' },
-  platforms: { path: '/merchant/settings' },
+  platforms: { path: '/merchant/settings', hash: '#set-platforms' },
   promo: { path: '/merchant/promos' },
   post: { path: '/merchant/posts' },
   group: { path: '/merchant/groups' },
-  translate: { path: '/merchant/settings' },
-  kitchen: { path: '/merchant/settings' },
+  translate: { path: '/merchant/settings', hash: '#set-texts' },
+  kitchen: { path: '/merchant/settings', hash: '#set-stations' },
   job: { path: '/merchant/hiring' },
   // the opening and closing checklists, from a template (docs/CHECKLIST_DESIGN.md §5.5)
   checklist: { path: '/merchant/checklists', query: { tab: 'templates' } },
@@ -71,18 +75,27 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
 // steps whose page has tips of its own
 const TIPPED = ['profile', 'place', 'goods', 'tables', 'images', 'payments', 'try']
 
-export function stepLink(key: string, again = false, hireOnly = false, services = false, parcels = false) {
+// StepKind is what the store is, as far as the links go: a merchant who only
+// hires, a store that only sells services or only forwards parcels, and
+// pinOnly: on the map there is only the pin to place (a store that delivers
+// nothing, or a phone, where the map draws no areas).
+export interface StepKind { hireOnly?: boolean; services?: boolean; parcels?: boolean; pinOnly?: boolean }
+
+export function stepLink(key: string, again = false, kind: StepKind = {}) {
   // a store that only sells services tries a booking: it shows on the service orders
-  if (services && key === 'try') return { path: '/merchant/service-orders', query: {} }
+  if (kind.services && key === 'try') return { path: '/merchant/service-orders', query: {} }
   // a parcel forwarder tries asking to pack: it shows on the shipments
-  if (parcels && key === 'try') return { path: '/merchant/parcel/orders', query: {} }
+  if (kind.parcels && key === 'try') return { path: '/merchant/parcel/orders', query: {} }
   const p = PLACES[key]
   if (!p) return null
   const query: Record<string, string> = { ...p.query }
   // a merchant who only hires has no delivery area: the map's tips are about one
-  if (hireOnly && key === 'place') return { path: p.path, query }
-  if (TIPPED.includes(key)) { query.guide = key; if (again) query.again = '1' }
-  else if (p.path === '/merchant/settings') query.at = { platforms: 'set-platforms', translate: 'set-texts', kitchen: 'set-stations' }[key] ?? ''
-  return { path: p.path, query }
+  if (kind.hireOnly && key === 'place') return { path: p.path, query }
+  if (TIPPED.includes(key)) {
+    // pinOnly: the pin's tip, not how to draw an area
+    query.guide = key === 'place' && kind.pinOnly ? 'pin' : key
+    if (again) query.again = '1'
+  }
+  return p.hash ? { path: p.path, query, hash: p.hash } : { path: p.path, query }
 }
-export const hasTips = (key: string, hireOnly = false, services = false, parcels = false) => TIPPED.includes(key) && !(hireOnly && key === 'place') && !((services || parcels) && key === 'try')
+export const hasTips = (key: string, kind: StepKind = {}) => TIPPED.includes(key) && !(kind.hireOnly && key === 'place') && !((kind.services || kind.parcels) && key === 'try')
