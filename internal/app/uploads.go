@@ -94,6 +94,11 @@ var uploadKinds = map[string]uploadKind{
 	"staff_receipt": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	// a photo of what happened, with a warning (§8.2): put in the back office
 	"staff_action": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
+	// a merchant's photo of a transfer of platform fees, and the picture of
+	// the code of an account the platform is paid on
+	// (docs/PLATFORM_FEE_DESIGN.md §4.7)
+	"fee_proof": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, false},
+	"fee_qr":    {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"admin"}, false},
 	// the pictures of the news: covers, pictures of the text, editors' own
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
@@ -719,6 +724,7 @@ var objectRefs = [][2]string{
 	{"stock_photos", "object"},
 	{"staff_receipts", "object"},
 	{"staff_action_files", "object"},
+	{"fee_files", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

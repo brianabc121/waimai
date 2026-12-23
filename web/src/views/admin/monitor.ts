@@ -5,7 +5,7 @@ import { get } from '../../api'
 import type { WorkerStatus } from './types'
 import { waiting } from './themeAdmin'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0, feePayWaiting: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -75,4 +75,10 @@ export function poll(fn: () => unknown, seconds: number): () => void {
 export async function loadThemesWaiting() {
   const r = await get<{ themes: { review: string; dev?: boolean; state: string }[]; alerts: { read_at: string | null }[] }>('/admin/themes')
   monitor.themesWaiting = waiting(r.themes, r.alerts)
+}
+
+// loadFeePayWaiting counts the payments of platform fees that merchants
+// sent in and nobody has decided yet (docs/PLATFORM_FEE_DESIGN.md §4.7).
+export async function loadFeePayWaiting() {
+  monitor.feePayWaiting = (await get<{ waiting: number }>('/admin/fees/payments?status=submitted')).waiting
 }

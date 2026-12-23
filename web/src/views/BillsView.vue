@@ -216,6 +216,7 @@ async function showSettlement(id: number) {
               <span class="tag ox-pill" :class="{ ok: s.status === 'paid' }">{{ t('bl.s.' + s.status) }}</span>
             </div>
             <div v-if="s.part" class="small muted" data-testid="bill-settlement-part">{{ t('bl.settle_part') }}</div>
+            <div v-else-if="s.fee_offset" class="small" data-testid="bill-settlement-offset">{{ t('fw.bl.offset', { v: money(s.fee_offset, s.currency), p: money(s.transfer ?? 0, s.currency) }) }}</div>
             <div v-if="s.status === 'paid'" class="small muted">{{ s.transfer_ref ? t('bl.paid_on', { d: s.paid_on ?? '', ref: s.transfer_ref }) : t('bl.paid_day', { d: s.paid_on ?? '' }) }}</div>
             <div class="row" style="gap:6px">
               <button class="btn small" @click="showSettlement(s.id)">{{ t('bl.view_orders') }}</button>

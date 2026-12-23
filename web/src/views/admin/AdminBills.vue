@@ -4,13 +4,22 @@
 // platform owes stores for its coupons, which are marked paid here.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post } from '../../api'
-import { money, t } from '../../i18n'
+import { ApiError, get, post } from '../../api'
+import { extend, money, t } from '../../i18n'
 import { setAdminView } from '../../session'
 import type { BillOrder, Settlement } from '../../types'
 import { addDays, addMonths, dayOf, monthEnd, monthStart } from '../staff/time'
 import { stableKey } from '../../retry'
 import '../../bills'
+
+// The part of a statement that went against the platform service fees the
+// merchant owed (docs/PLATFORM_FEE_DESIGN.md §4.7): only the rest is
+// transferred. The back office is Chinese and English only.
+extend({
+  'ad.fee.bl.offset': ['抵平台服务费 {v}，要转 {p}', '{v} set against platform fees, {p} to transfer'],
+  'ad.fee.bl.offset_all': ['全部抵了平台服务费，不用转账', 'All of it set against platform fees: nothing to transfer'],
+  'ad.fee.bl.to_pay': ['这张要转 {p}（已抵平台服务费 {v}）', 'Transfer {p} for this one ({v} set against platform fees)'],
+})
 
 interface StoreBill { branch_id: number; name: string; slug: string; currency: string; orders: number; food: number
   merchant_discount: number; platform_discount: number; paid: number }
@@ -56,7 +65,8 @@ const totals = computed(() => {
 })
 const pending = computed(() => {
   const m: Record<string, number> = {}
-  for (const s of settlements.value) if (s.status === 'pending') m[s.currency] = (m[s.currency] ?? 0) + s.amount
+  // what is still to transfer (the server's number): the part set against the merchant's platform fees is not
+  for (const s of settlements.value) if (s.status === 'pending') m[s.currency] = (m[s.currency] ?? 0) + (s.transfer ?? s.amount)
   return Object.entries(m)
 })
 function viewStore(s: StoreBill) { setAdminView({ id: s.branch_id, name: s.name, slug: s.slug, currency: s.currency }); location.href = '/merchant/bills' }
@@ -75,7 +85,11 @@ async function markPaid() {
     const body = { paid_on: f.paid_on, transfer_ref: f.transfer_ref }
     await post(`/admin/settlements/${s.id}/paid`, body, { 'Idempotency-Key': payKeys.for({ id: s.id, ...body }) })
     payKeys.done(); paying.value = null; f.transfer_ref = ''; await load()
-  } catch (e) { error.value = (e as Error).message } finally { marking.value = false }
+  } catch (e) {
+    // the merchant's fees took all of it meanwhile: it is settled, the list says so
+    if (e instanceof ApiError && e.code === 'SETTLEMENT_OFFSET') { paying.value = null; await load(); note.value = t('ad.fee.bl.offset_all') }
+    else error.value = (e as Error).message
+  } finally { marking.value = false }
 }
 async function showOrders(s: Settlement) {
   if (orders.value[s.id]) { delete orders.value[s.id]; return }
@@ -90,6 +104,7 @@ async function showOrders(s: Settlement) {
       <button type="button" role="tab" :class="{ on: tab === 'settlements' }" data-testid="abl-tab-settle" @click="setTab('settlements')">{{ t('abl.settle') }}</button>
     </div>
     <div v-if="error" class="banner bad" data-testid="abl-error">{{ error }}</div>
+    <div v-if="note" class="banner ok" data-testid="abl-note" @click="note = ''">{{ note }}</div>
 
     <template v-if="tab === 'stores'">
       <div class="row wrap" style="gap:6px;margin:10px 0">
@@ -134,13 +149,16 @@ async function showOrders(s: Settlement) {
             <template v-for="s in settlements" :key="s.id">
               <tr data-testid="abl-settlement">
                 <td>{{ s.month }}</td><td><b>{{ s.store_name }}</b><div class="small muted">{{ s.store_slug }}</div></td>
-                <td class="r">{{ s.orders }}</td><td class="r"><b>{{ money(s.amount, s.currency) }}</b></td>
+                <td class="r">{{ s.orders }}</td><td class="r"><b>{{ money(s.amount, s.currency) }}</b>
+                  <div v-if="s.fee_offset" class="small muted" data-testid="abl-offset">{{ !s.transfer ? t('ad.fee.bl.offset_all')
+                    : t('ad.fee.bl.offset', { v: money(s.fee_offset, s.currency), p: money(s.transfer, s.currency) }) }}</div></td>
                 <td><span class="tag" :class="{ ok: s.status === 'paid' }">{{ t('bl.s.' + s.status) }}</span>
                   <div v-if="s.status === 'paid'" class="small muted">{{ t('bl.paid_on', { d: s.paid_on ?? '', ref: s.transfer_ref }) }}</div></td>
                 <td class="r nowrap"><button class="btn small" @click="showOrders(s)">{{ t('bl.view_orders') }}</button>
                   <button v-if="s.status === 'pending'" class="btn small primary" data-testid="abl-mark" @click="paying = s">{{ t('abl.mark') }}</button></td>
               </tr>
               <tr v-if="paying?.id === s.id"><td colspan="6">
+                <div v-if="s.fee_offset" class="small" style="margin-bottom:6px" data-testid="abl-to-pay">{{ t('ad.fee.bl.to_pay', { p: money(s.transfer ?? 0, s.currency), v: money(s.fee_offset, s.currency) }) }}</div>
                 <form class="row wrap pay" style="gap:8px" data-testid="abl-pay-form" @submit.prevent="markPaid">
                   <label class="field"><span>{{ t('abl.paid_on') }}</span><input v-model="f.paid_on" type="date" required data-testid="abl-paid-on" /></label>
                   <label class="field"><span>{{ t('abl.ref') }}</span><input v-model="f.transfer_ref" maxlength="100" required data-testid="abl-ref" /></label>
