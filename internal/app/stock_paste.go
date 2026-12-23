@@ -43,6 +43,12 @@ type PasteName struct {
 	Name        string `json:"name"`
 	StockItemID int64  `json:"stock_item_id"`
 	UnitID      *int64 `json:"unit_id"`
+	// UnitText is the unit word the row was written with ("ctn"), when it
+	// had one: the unit picked is kept for the name in that unit, which is
+	// how the next paste looks for it. Kept with no unit word, the unit
+	// picked for "Coke | ctn" was never used again (review 21f1e0c
+	// B05…B08-3)
+	UnitText string `json:"unit_text"`
 }
 
 // RememberPasteNames keeps the stock items the names pasted were put to,
@@ -82,11 +88,15 @@ func (a *App) RememberPasteNames(ctx context.Context, branchID int64, supplierID
 			if !ok {
 				return ErrValidation("no such stock item or unit")
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_vendor_names (merchant_id, supplier_key, name_key, name, stock_item_id, unit_id)
-				VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (merchant_id, supplier_key, name_key, unit_key) DO UPDATE
-				SET name=EXCLUDED.name, stock_item_id=EXCLUDED.stock_item_id, unit_id=EXCLUDED.unit_id, ratio=1000,
+			unit := strings.TrimSpace(n.UnitText)
+			if utf8.RuneCountInString(unit) > 20 {
+				unit = string([]rune(unit)[:20])
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_vendor_names (merchant_id, supplier_key, name_key, unit_key, name, unit_text, stock_item_id, unit_id)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (merchant_id, supplier_key, name_key, unit_key) DO UPDATE
+				SET name=EXCLUDED.name, unit_text=EXCLUDED.unit_text, stock_item_id=EXCLUDED.stock_item_id, unit_id=EXCLUDED.unit_id, ratio=1000,
 					uses=stock_vendor_names.uses + 1, used_at=now()`,
-				mid, sup, key, name, n.StockItemID, n.UnitID); err != nil {
+				mid, sup, key, unitKey(unit), name, unit, n.StockItemID, n.UnitID); err != nil {
 				return err
 			}
 		}

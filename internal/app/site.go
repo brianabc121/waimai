@@ -405,10 +405,14 @@ func (a *App) AdminUpdateDomain(ctx context.Context, actor AdminActor, id int64,
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// an own domain put to use here is the platform's word: the hourly
-		// look at its CNAME leaves it (review 5b80f72 B28a-4)
+		// look at its CNAME leaves it (review 5b80f72 B28a-4). Put to use:
+		// made active by this save. One in use already keeps what it was:
+		// a domain the look had found, saved again for its note, was the
+		// platform's word from then on and never looked at again, wherever
+		// the store pointed it later (review 21f1e0c B28…B30-5).
 		tag, err := tx.Exec(ctx, `UPDATE branch_domains SET status=$2, domain=$3, admin_note=$4,
 			verified_at = CASE WHEN $2='active' THEN COALESCE(verified_at, now()) ELSE NULL END,
-			by_hand = (kind = 'own' AND $2 = 'active') WHERE id=$1`,
+			by_hand = CASE WHEN kind = 'own' AND $2 = 'active' THEN (by_hand OR status <> 'active') ELSE false END WHERE id=$1`,
 			id, in.Status, in.Domain, in.AdminNote)
 		if isUnique(err, "branch_domains_domain") {
 			return Err(http.StatusConflict, "DOMAIN_TAKEN", "this domain is already used by a store")

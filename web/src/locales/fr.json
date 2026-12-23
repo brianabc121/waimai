@@ -18663,5 +18663,8 @@
  "rv.about":"Les avis viennent de clients qui ont commandé ici, un seul par commande, affichés sous un nom anonyme.",
  "ol.review_removed":"Avis supprimé",
  "mr.gone_note":"Un avis supprimé n’est plus affiché ; le détail de sa commande indique « Avis supprimé »",
- "oa.w.t.review.deleted":"Avis supprimé par le client"
+ "oa.w.t.review.deleted":"Avis supprimé par le client",
+ "ie.image_no_room":"La boutique n'a plus de place pour les images (quota d'envoi d'une nouvelle boutique) : l'image n'a pas été enregistrée",
+ "pn.notmobile2":"Ce numéro ne peut pas recevoir de SMS. Utilisez un numéro de mobile",
+ "jy.sh.from_for":"dès {what} ; indiquez les dimensions pour une estimation"
 }

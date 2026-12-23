@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -152,10 +153,18 @@ func (a *App) RememberNotes(ctx context.Context, ownerKind string, ownerID, bran
 	if ownerID == 0 || len(entries) == 0 {
 		return
 	}
+	// the order is saved: its notes are kept whether or not who sent it is
+	// still there. On the request's own time, a phone that lost its signal
+	// as the order went through left none of them (review 21f1e0c B40-12).
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), memKeepWait)
+	defer cancel()
 	if err := a.rememberNotes(ctx, ownerKind, ownerID, branchID, entries); err != nil {
 		log.Printf("note memory %s %d: not kept: %v", ownerKind, ownerID, err)
 	}
 }
+
+// memKeepWait is how long keeping an order's notes may take.
+const memKeepWait = 5 * time.Second
 
 func (a *App) rememberNotes(ctx context.Context, ownerKind string, ownerID, branchID int64, entries []NoteEntry) error {
 	type key struct {
@@ -181,6 +190,13 @@ func (a *App) rememberNotes(ctx context.Context, ownerKind string, ownerID, bran
 	if len(keys) == 0 {
 		return nil
 	}
+	// in one order whoever writes them: two orders of one person with the
+	// same phrases the other way round ("少辣，不要葱" and "不要葱，少辣")
+	// each held the row the other waited for, and one lost its phrases
+	// (review 21f1e0c B40-13)
+	slices.SortFunc(keys, func(x, y key) int {
+		return cmp.Or(cmp.Compare(x.field, y.field), cmp.Compare(x.item, y.item), cmp.Compare(x.text, y.text))
+	})
 	// the store's free tags, in either of its languages
 	rows, err := a.DB.Query(ctx, `SELECT i.name, i.name_en FROM option_template_items i
 		JOIN option_templates t ON t.id = i.template_id WHERE t.branch_id=$1 AND NOT t.priced`, branchID)

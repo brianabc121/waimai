@@ -18665,5 +18665,8 @@
 "rv.about":"評價來自在本店下過單的顧客，一單只能評一次，顯示的是匿名代號。",
 "ol.review_removed":"評價已刪除",
 "mr.gone_note":"刪除的評價不再顯示；那一單的訂單詳情裡寫著「評價已刪除」",
-"oa.w.t.review.deleted":"評價被顧客刪除"
+"oa.w.t.review.deleted":"評價被顧客刪除",
+"ie.image_no_room":"店鋪的圖片空間用完了（新店有上傳額度），圖片沒存下",
+"pn.notmobile2":"這個號碼收不到驗證碼簡訊，請換一個手機號",
+"jy.sh.from_for":"{what} 起，填了尺寸才能估"
 }

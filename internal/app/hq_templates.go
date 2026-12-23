@@ -466,6 +466,20 @@ type tplCopy struct {
 	stray    bool                 // a choice of the store's not of the head office's
 	// stock: what each choice takes (the template's rows, §7.7), by the head office's choice
 	stock map[int64][]OptionStockRow
+	// names: the store's templates by name, each with the head office's
+	// template it is a copy of (0: the store's own)
+	names map[string][]int64
+}
+
+// taken says whether the store has another template of this name: its own,
+// or a copy of another of the head office's.
+func (c *tplCopy) taken(name string) bool {
+	for _, hq := range c.names[name] {
+		if hq != c.HQID {
+			return true
+		}
+	}
+	return false
 }
 
 // loadTplCopies reads every store's copies of the head office's templates.
@@ -489,6 +503,27 @@ func loadTplCopies(ctx context.Context, q Querier, merchantID int64) (map[[2]int
 	}
 	if len(out) == 0 {
 		return out, byID, nil
+	}
+	// the names taken at each store (copyNamed)
+	names := map[int64]map[string][]int64{}
+	if err := rowsEach(ctx, q, `SELECT t.branch_id, t.name, coalesce(t.hq_template_id, 0)
+		FROM option_templates t JOIN branches b ON b.id = t.branch_id
+		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL`, []any{merchantID}, func(r pgx.Rows) error {
+		var bid, hq int64
+		var name string
+		if err := r.Scan(&bid, &name, &hq); err != nil {
+			return err
+		}
+		if names[bid] == nil {
+			names[bid] = map[string][]int64{}
+		}
+		names[bid][name] = append(names[bid][name], hq)
+		return nil
+	}); err != nil {
+		return nil, nil, err
+	}
+	for _, c := range out {
+		c.names = names[c.BranchID]
 	}
 	err := rowsEach(ctx, q, `SELECT x.template_id, x.id, x.hq_item_id, x.code, x.name, x.name_en, x.price, x.sold_out, x.active, x.extra_min, x.preset
 		FROM option_template_items x JOIN option_templates t ON t.id = x.template_id JOIN branches b ON b.id = t.branch_id
@@ -544,7 +579,7 @@ func sameCopy(c *tplCopy, t *OptionTemplate, rows map[int64][]OptionStockRow) bo
 		return false
 	}
 	h := c.t
-	if !copyNamed(c.Name, t.Name) {
+	if !copyNamed(c, t.Name) {
 		return false // renamed at the head office (review 5b80f72 B09-9)
 	}
 	if c.stray || h.Title != t.Title || h.TitleEn != t.TitleEn || h.Icon != t.Icon || h.MinSelect != t.MinSelect || h.MaxSelect != t.MaxSelect ||
@@ -562,13 +597,17 @@ func sameCopy(c *tplCopy, t *OptionTemplate, rows map[int64][]OptionStockRow) bo
 }
 
 // copyNamed says whether a store's copy is named as ensureCopy names it: the
-// head office's name, or that with a number after.
-func copyNamed(have, hq string) bool {
-	if have == hq {
+// head office's name, or that with a number after when the store has
+// another template of that name. A number after counted whatever the store
+// had: a template the head office renamed from "X 2" to "X" stayed "X 2" at
+// every store for good, "named as the head office's" (review 21f1e0c
+// B09…B12a-10).
+func copyNamed(c *tplCopy, hq string) bool {
+	if c.Name == hq {
 		return true
 	}
-	n, ok := strings.CutPrefix(have, hq+" ")
-	if !ok || n == "" {
+	n, ok := strings.CutPrefix(c.Name, hq+" ")
+	if !ok || n == "" || !c.taken(hq) {
 		return false
 	}
 	_, err := strconv.Atoi(n)

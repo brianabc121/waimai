@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -311,8 +312,16 @@ func (s *Server) adminTheme(c *gin.Context) {
 // artifact CI keeps (theme-report), or make theme-check's folder zipped.
 func (s *Server) adminThemeReport(c *gin.Context) {
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ThemeReportMaxBytes+1))
-	if err != nil || len(body) > app.ThemeReportMaxBytes {
+	// too large only when it is: an upload cut on the way (the line dropped,
+	// the page closed) was answered "larger than 80 MB" of a 2 MB report
+	// (review 21f1e0c B31+B32-14)
+	var big *http.MaxBytesError
+	if errors.As(err, &big) || (err == nil && len(body) > app.ThemeReportMaxBytes) {
 		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the report is larger than 80 MB"))
+		return
+	}
+	if err != nil {
+		fail(c, app.Err(http.StatusBadRequest, "UPLOAD_CUT", "the report did not arrive whole; send it again"))
 		return
 	}
 	saved, err := s.App.AdminThemeReport(c, adminActor(c), c.Param("key"), c.Param("version"), body)

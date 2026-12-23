@@ -26,10 +26,13 @@ type ParcelAddress struct {
 	WarehouseID int64  `json:"warehouse_id"`
 	Name        string `json:"name"`
 	Contact     string `json:"contact"`
-	Phone       string `json:"phone"`
-	Region      string `json:"region"`
-	Address     string `json:"address"`
-	Postcode    string `json:"postcode"`
+	// Phone is the number as written at the seller's, its extension after
+	// it ("075512345678 转 12"); PhoneExt the extension alone.
+	Phone    string `json:"phone"`
+	PhoneExt string `json:"phone_ext,omitempty"`
+	Region   string `json:"region"`
+	Address  string `json:"address"`
+	Postcode string `json:"postcode"`
 	// Full is all of it in one piece, as the sellers' address readers take it.
 	Full string `json:"full"`
 }
@@ -40,12 +43,19 @@ func addressFor(w *ParcelWarehouse, store, mark string) ParcelAddress {
 	// the number as it is dialled in the warehouse's country (13800000000):
 	// the sellers' address readers there take it so
 	ph := phone.Local(w.Phone)
+	// a switchboard's number with its extension: without it the courier
+	// who rang found nobody to take the parcel (review 21f1e0c
+	// B12b…B16-17). Written as the sellers there write it, and as the
+	// store's own form reads it back.
+	if w.PhoneExt != "" {
+		ph += " 转 " + w.PhoneExt
+	}
 	full := contact + "，" + ph + "，" + w.Region + " " + addr
 	if w.Postcode != "" {
 		full += "，" + w.Postcode
 	}
-	return ParcelAddress{WarehouseID: w.ID, Name: w.Name, Contact: contact, Phone: ph, Region: w.Region, Address: addr,
-		Postcode: w.Postcode, Full: full}
+	return ParcelAddress{WarehouseID: w.ID, Name: w.Name, Contact: contact, Phone: ph, PhoneExt: w.PhoneExt, Region: w.Region,
+		Address: addr, Postcode: w.Postcode, Full: full}
 }
 
 // ParcelMe is a customer as a member of a parcel store.

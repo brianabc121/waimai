@@ -55,13 +55,16 @@ export interface ShipPoint { name: string; address: string; hours: string; dista
 export interface ShipOffer {
   slug: string; store: string; logo: string; currency: string; rating: number; reviews: number; checked: boolean; new: boolean; shipped_90: number
   line: ParcelLine; charge_g: number; cc?: number; freight: number; fixed: number; total: number; too_big?: boolean
+  // from: a line by volume and no size given: total is the line's least, not an estimate of this parcel
+  from?: boolean
   door: { fee_from: number } | null; covers?: boolean; point: ShipPoint | null
 }
 export interface ShipList { country: string; offers: ShipOffer[]; rules: ParcelRuleSet; assumed: boolean; countries: { code: string; stores: number }[] }
 export interface ParcelExtra { id: number; name: string; name_en: string; price: number; per: 'order' | 'box' | 'parcel'; line_ids: number[]; active: boolean; sort: number }
 export interface ParcelPoint { id: number; name: string; address: string; lat: number | null; lng: number | null; hours: string; phone: string; phone_ext?: string; keep_days: number; active: boolean; sort: number }
 
-export interface ParcelAddress { warehouse_id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; full: string }
+// phone: the number with its extension after it, as written at the seller's
+export interface ParcelAddress { warehouse_id: number; name: string; contact: string; phone: string; phone_ext?: string; region: string; address: string; postcode: string; full: string }
 export interface ParcelMe { mark: string; no: number; cod: boolean; addresses: ParcelAddress[]; level: ParcelLevel | null }
 export interface ParcelStoreInfo {
   slug: string; name: string; currency: string; free_days: number; per_day: number; max_days: number; quote_days: number

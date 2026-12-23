@@ -63,9 +63,13 @@ type PayCountry struct {
 
 // PayCountries lists every country that has payment methods or stores.
 func (a *App) PayCountries(ctx context.Context) ([]PayCountry, error) {
+	// the stores still there: a country whose stores were all deleted was
+	// listed with them, and the coupon page's list had dropped it (review
+	// 21f1e0c B01-6)
 	rows, err := a.DB.Query(ctx, `SELECT c, (SELECT count(*) FROM pay_channels p WHERE p.country = c),
-		(SELECT count(*) FROM branches b WHERE upper(b.country_code) = c)
-		FROM (SELECT country FROM pay_channels UNION SELECT upper(country_code) FROM branches WHERE country_code <> '') x(c)
+		(SELECT count(*) FROM branches b WHERE upper(b.country_code) = c AND b.deleted_at IS NULL)
+		FROM (SELECT country FROM pay_channels UNION SELECT upper(country_code) FROM branches
+			WHERE country_code <> '' AND deleted_at IS NULL) x(c)
 		ORDER BY 3 DESC, 1`)
 	if err != nil {
 		return nil, err
@@ -77,7 +81,7 @@ func (a *App) PayCountries(ctx context.Context) ([]PayCountry, error) {
 func (a *App) ListPayChannels(ctx context.Context, country string) ([]PayChannel, error) {
 	country = strings.ToUpper(strings.TrimSpace(country))
 	rows, err := a.DB.Query(ctx, `SELECT `+payChannelCols+`,
-		(SELECT count(*) FROM branches b WHERE upper(b.country_code) = c.country
+		(SELECT count(*) FROM branches b WHERE upper(b.country_code) = c.country AND b.deleted_at IS NULL
 			AND NOT COALESCE(b.pay_settings->'off', '[]'::jsonb) @> to_jsonb(c.id)),
 		(SELECT count(*) FROM orders o WHERE o.pay_channel_id = c.id AND o.created_at > now() - interval '30 days')
 		FROM pay_channels c WHERE c.country=$1 ORDER BY c.sort, c.id`, country)
@@ -127,12 +131,38 @@ func (a *App) SavePayChannel(ctx context.Context, actor AdminActor, id int64, in
 			VALUES ($1,$2,$3,$4,$5,(SELECT COALESCE(max(sort), 0) + 1 FROM pay_channels WHERE country=$1 AND sort < 99))
 			RETURNING id`, in.Country, in.Name, raw, in.IconURL, in.Active).Scan(&id)
 	} else {
-		var tag interface{ RowsAffected() int64 }
-		tag, err = a.DB.Exec(ctx, `UPDATE pay_channels SET name=$2, names=$3, icon_url=$4, active=$5 WHERE id=$1 AND country=$6`,
-			id, in.Name, raw, in.IconURL, in.Active, in.Country)
-		if err == nil && tag.RowsAffected() == 0 {
-			return 0, ErrNotFound
-		}
+		err = a.inTx(ctx, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE pay_channels SET name=$2, names=$3, icon_url=$4, active=$5 WHERE id=$1 AND country=$6`,
+				id, in.Name, raw, in.IconURL, in.Active, in.Country)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return ErrNotFound
+			}
+			if in.Active {
+				return nil
+			}
+			// stopped: a store that takes neither cash nor cards and, of the
+			// online methods, had only this one left could take no payment
+			// at all. The store's own page keeps one way on (PAY_NONE); the
+			// platform's did not look (review 21f1e0c B01-10)
+			var n int
+			var names []string
+			if err := tx.QueryRow(ctx, `SELECT count(*), COALESCE((array_agg(b.name ORDER BY b.id))[1:5], '{}')
+				FROM branches b WHERE upper(b.country_code) = $1 AND b.deleted_at IS NULL
+					AND b.pay_settings->>'cash' = 'false' AND b.pay_settings->>'card' = 'false'
+					AND NOT COALESCE(b.pay_settings->'off', '[]'::jsonb) @> to_jsonb($2::bigint)
+					AND NOT EXISTS (SELECT 1 FROM pay_channels c WHERE c.country = $1 AND c.active
+						AND NOT COALESCE(b.pay_settings->'off', '[]'::jsonb) @> to_jsonb(c.id))`, in.Country, id).Scan(&n, &names); err != nil {
+				return err
+			}
+			if n > 0 {
+				return &Error{Status: http.StatusConflict, Code: "PAY_ONLY", Message: "stores that take only this method could take no payment: " +
+					strings.Join(names, ", "), Details: map[string]any{"stores": n, "names": names}}
+			}
+			return nil
+		})
 	}
 	if isUnique(err, "") {
 		return 0, Err(http.StatusConflict, "DUPLICATE", "this country already has a method with that name")

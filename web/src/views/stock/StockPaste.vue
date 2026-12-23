@@ -19,7 +19,7 @@ const emit = defineEmits<{ close: []; add: [PasteRow[]] }>()
 // no unit written and none remembered: the unit it is bought in
 const buyUnit = (id: number) => props.items.find(x => x.id === id)?.units.find(u => u.buy_default)?.id ?? 0
 const rows = reactive(props.lines.map((l, i) => ({
-  name: l.name, label: props.labels[i] ?? l.name, stock_item_id: l.stock_item_id,
+  name: l.name, unit_text: l.unit_text ?? '', label: props.labels[i] ?? l.name, stock_item_id: l.stock_item_id,
   unit_id: l.unit_id ?? (!l.unit_sure && !l.unit_text ? buyUnit(l.stock_item_id) : 0),
   qty: l.unit_qty ? qtyNum(l.unit_qty) : '', price: l.price != null ? String(l.price / 100) : '',
   match: l.match as string, hand: false, gone: false,
@@ -36,7 +36,7 @@ function chose(r: (typeof rows)[number]) {
   r.unit_id = it?.units.find(u => u.buy_default)?.id ?? 0
 }
 function put() {
-  emit('add', live.value.map(r => ({ stock_item_id: r.stock_item_id, unit_id: r.unit_id || null, qty: r.qty, price: r.price, invoice: r.name, hand: r.hand })))
+  emit('add', live.value.map(r => ({ stock_item_id: r.stock_item_id, unit_id: r.unit_id || null, qty: r.qty, price: r.price, invoice: r.name, unit_text: r.unit_text, hand: r.hand })))
 }
 </script>
 
@@ -58,7 +58,8 @@ function put() {
                   <option :value="0">{{ t('kc.gm.paste_pick') }}</option>
                   <option v-for="x in usable" :key="x.id" :value="x.id">{{ x.code ? x.code + ' ' : '' }}{{ x.name }}</option></select>
                   <span v-if="r.match" class="tag" data-testid="paste-match">{{ t('kc.gm.m.' + r.match) }}</span></td>
-                <td><select v-model.number="r.unit_id" :disabled="!r.stock_item_id" data-testid="paste-unit">
+                <!-- the unit picked by hand is kept too, for the name in the unit it was written in (review 21f1e0c B05…B08-3) -->
+                <td><select v-model.number="r.unit_id" :disabled="!r.stock_item_id" data-testid="paste-unit" @change="r.hand = true">
                   <option :value="0">{{ unitLabel(itemOf(r.stock_item_id)?.unit) }}</option>
                   <option v-for="u in itemOf(r.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select></td>
                 <td class="right"><input v-model="r.qty" class="n" inputmode="decimal" data-testid="paste-qty" /></td>

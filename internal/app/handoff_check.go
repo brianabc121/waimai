@@ -637,6 +637,15 @@ func setHandoffCheckTx(ctx context.Context, tx pgx.Tx, branchID int64, on bool, 
 	if err := audit(ctx, tx, branchID, 0, actor, "dispatch.handoff_check", map[string]any{"on": on}); err != nil {
 		return err
 	}
+	return tellHandoffRiders(ctx, tx, branchID)
+}
+
+// tellHandoffRiders tells the riders with orders at the store's counter
+// that its check was turned on or off: a rider's phone hears only of what
+// names the rider. The head office's hand-down of the setting did not tell
+// them, and a rider who set off was told 409 CHECK_REQUIRED on a page with
+// no box to type in (review 21f1e0c B09…B12a-16).
+func tellHandoffRiders(ctx context.Context, tx pgx.Tx, branchID int64) error {
 	rows, err := tx.Query(ctx, `SELECT DISTINCT rider_id FROM delivery_tasks WHERE branch_id = $1 AND status = 'assigned'`, branchID)
 	if err != nil {
 		return err

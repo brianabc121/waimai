@@ -38,7 +38,7 @@ const COMMON = ['CN', 'HK', 'MO', 'TW', 'SG', 'MY', 'PH', 'TH', 'ID', 'VN', 'MM'
 // Digit zeros of the scripts people here type in (each followed by 1–9).
 const ZEROS = [0xFF10, 0x0660, 0x06F0, 0x0966, 0x09E6, 0x0BE6, 0x0E50, 0x0ED0, 0x1040, 0x1090, 0x17E0]
 const SEPARATORS = "-‐‑‒–—―−﹣－()（）[]［］.．/／·・'"
-const EXT = /\s*(?:ext\.?|extension|x|#|转|轉|分机|分機|内线|內線|内線|ต่อ)\s*[:：.]?\s*([0-9]{1,7})\s*$/i
+const EXT = /\s*(?:ext\.?|extension|x|#|转|轉|分机|分機|内线|內線|内線|ต่อ)\s*[:：.]?\s*([0-9]{1,8})\s*$/i
 
 function digitOf(c: string): string | null {
   const r = c.codePointAt(0)!
@@ -50,7 +50,8 @@ function digitOf(c: string): string | null {
 const invisible = (r: number) => (r >= 0x200B && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2060 && r <= 0x2069) || r === 0xFEFF
 
 // clean: what was typed as "+digits" or "digits"; null when something in it
-// is not part of a number.
+// is not part of a number. A 00 at the start is left: what it means is the
+// country's to say (dialOut).
 function clean(raw: string): { s: string; ext: string; fixes: PhoneFix[] } | null {
   let b = '', other = false
   for (const c of raw) {
@@ -63,16 +64,15 @@ function clean(raw: string): { s: string; ext: string; fixes: PhoneFix[] } | nul
   const m = s.match(EXT)
   if (m && m.index! > 0) { ext = m[1]; s = s.slice(0, m.index) }
   let out = ''
-  let i = 0
   for (const c of s) {
     if (c >= '0' && c <= '9') out += c
-    else if (c === '+') { if (i === 0) out += c }
+    // before any digit it is the start of a calling code, also in brackets
+    // ("(+86) 138…"); another one is dropped (the same as internal/phone)
+    else if (c === '+') { if (out === '') out += c }
     else if (!/\s/u.test(c) && !SEPARATORS.includes(c)) return null
-    i += c.length
   }
   const fixes: PhoneFix[] = []
   if (other) fixes.push('DIGITS')
-  if (out.startsWith('00')) { out = '+' + out.slice(2); fixes.push('INTL_PREFIX') }
   return out.replace(/\+/g, '') ? { s: out, ext, fixes } : null
 }
 
@@ -129,6 +129,66 @@ function lengthOf(cc: string, nsn: string): PhoneError | undefined {
   return l.indexOf(n, 1) >= 0 ? undefined : 'BAD_LENGTH'
 }
 
+// How the country dials out of it (00 in most, 0011 in Australia, 011 in the
+// United States), from the metadata; null when it has none.
+function dialsOut(region: string): RegExp | null {
+  try {
+    const m = new Metadata(); m.selectNumberingPlan(region as CountryCode)
+    const p = (m.numberingPlan as unknown as { IDDPrefix(): string | undefined }).IDDPrefix()
+    return p ? new RegExp('^(?:' + p + ')') : null
+  } catch { return null }
+}
+
+// abroad: of a number written with +, whether it is a real number, and
+// whether its length is one its code's numbers have.
+function abroad(s: string): [boolean, boolean] {
+  let n: PhoneNumber
+  try { n = parse(s, '') } catch { return [false, false] }
+  if (n.isValid()) return [true, true]
+  return [false, lengthOf(n.countryCallingCode, n.nationalNumber) === undefined]
+}
+
+// dialOut reads the prefix a number is dialled out of the country with as
+// the + it stands for: the 00 everyone knows, and the country's own. Where
+// both can be, the one that is a real number, else the one whose length can
+// be, else the 00; a 00 that makes no number while the digits less their
+// first 0 are a number at home is a 0 too many. The same as internal/phone
+// dialOut.
+function dialOut(s: string, region: string): [string, 'home' | 'out' | 'zero'] {
+  if (s.startsWith('+')) return [s, 'home']
+  const zz = s.startsWith('00') && s.length > 2 ? '+' + s.slice(2) : ''
+  let own = ''
+  const re = known(region) ? dialsOut(region) : null
+  if (re) {
+    const l = s.match(re)?.[0].length ?? 0
+    if (l > 0 && l < s.length && s[l] !== '0' && !(l === 2 && zz)) own = '+' + s.slice(l)
+  }
+  if (!own && !zz) return [s, 'home']
+  if (!zz) return [own, 'out']
+  const [real, can] = abroad(zz)
+  if (own) {
+    const [r, c] = abroad(own)
+    if ((r && !real) || (!r && !real && c && !can)) return [own, 'out']
+  }
+  if (!real && known(region) && valid(s.slice(1), region)) return [s, 'zero']
+  return [zz, 'out']
+}
+
+// codeCountry: the country of the calling code a number written with +
+// starts with ("+86 1" → CN; the country asked for when the code is its
+// own); '' when the digits start with no country's code.
+function codeCountry(s: string, region: string): string {
+  const d = s.replace(/^\+/, '')
+  const m = new Metadata() as unknown as { getCountryCodesForCallingCode(c: string): string[] | undefined }
+  for (let k = 1; k <= 3 && k <= d.length; k++) {
+    const dial = d.slice(0, k)
+    if (!m.getCountryCodesForCallingCode(dial)?.length) continue
+    if (known(region) && dialOfRegion(region) === dial) return region
+    return mainCountry(dial)
+  }
+  return ''
+}
+
 // twice: the code is written a second time on its own ("+63 63 966…",
 // "+63+63 966…", "0063 (63) 966…"). The same as internal/phone twice.
 function twice(raw: string, cc: string): boolean {
@@ -160,8 +220,10 @@ export function trunkPrefix(region: string): string {
 
 function suggest(r: PhoneResult, s: string, region: string) {
   if ((r.need ?? 0) > 0) return
+  // the trunk 0 only: North America's is 1, as every Chinese mobile number
+  // starts
   const p = trunkPrefix(region)
-  if (p && s.startsWith(p)) return
+  if (p.startsWith('0') && s.startsWith(p)) return
   const home = known(region) ? dialOfRegion(region) : ''
   for (const c of COMMON) {
     if (c === region || (home && dialOfRegion(c) === home)) continue
@@ -194,17 +256,23 @@ export function checkPhone(raw: string, region: string, use: PhoneUse): PhoneRes
   if (!raw.trim()) return { error: 'EMPTY' }
   const c = clean(raw)
   if (!c) return plain({ error: 'NOT_NUMBER', fixes: [] })
-  const { s, ext } = c
+  const { ext } = c
   r.fixes = c.fixes
   if (ext) {
     if (use !== 'business') return plain({ error: 'NOT_NUMBER', fixes: r.fixes })
     r.ext = ext
   }
+  const [s, how] = dialOut(c.s, region)
+  if (how === 'out') r.fixes.push('INTL_PREFIX')
+  else if (how === 'zero') return plain({ ...r, error: 'TOO_LONG', need: 1, country: region })
   const intl = s.startsWith('+')
   if (s.startsWith('+0')) return plain({ error: 'NO_COUNTRY', fixes: r.fixes })
+  // the country of a number that is refused is its code's when it was
+  // written with one
+  const home = () => intl ? codeCountry(s, region) : known(region) ? region : ''
   if (s.replace(/^\+/, '').length < 4) {
     r.error = 'TOO_SHORT'
-    if (known(region)) r.country = region
+    r.country = home()
     return plain(r)
   }
   let n: PhoneNumber
@@ -218,7 +286,7 @@ export function checkPhone(raw: string, region: string, use: PhoneUse): PhoneRes
       ;[r.error, r.need] = missing(s, region, false)
       if (!r.error) r.error = m === 'TOO_LONG' ? 'TOO_LONG' : m === 'INVALID_LENGTH' ? 'BAD_LENGTH' : 'TOO_SHORT'
     }
-    if (r.error !== 'NO_COUNTRY' && r.error !== 'NOT_NUMBER' && known(region)) r.country = region
+    if (r.error !== 'NO_COUNTRY' && r.error !== 'NOT_NUMBER') r.country = home()
     if (!intl && r.error !== 'NOT_NUMBER') suggest(r, s, region)
     return plain(r)
   }
@@ -240,7 +308,9 @@ export function checkPhone(raw: string, region: string, use: PhoneUse): PhoneRes
   }
   if (n.isValid()) {
     r.kind = kindOf(n.getType())
-    if (use === 'sms' && (r.kind === 'landline' || r.kind === 'service')) r.error = 'NOT_MOBILE'
+    // a code is sent to a mobile number only (a pager, an internet or a
+    // personal number is a real number that no text reaches)
+    if (use === 'sms' && r.kind !== 'mobile') r.error = 'NOT_MOBILE'
     else if ((use === 'contact' || use === 'whatsapp') && r.kind === 'landline') r.warn = 'LANDLINE'
     return plain(r)
   }

@@ -114,7 +114,10 @@ func (s *Server) swapOptions(c *gin.Context) {
 	if la, lo := c.Query("meet_lat"), c.Query("meet_lng"); la != "" && lo != "" {
 		lat, err1 := strconv.ParseFloat(la, 64)
 		lng, err2 := strconv.ParseFloat(lo, 64)
-		if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		// latLngOK: "NaN" is a number to ParseFloat and passes every
+		// comparison, and the answer with it in could not be written (200
+		// and nothing; review 21f1e0c B31+B32-6)
+		if err1 != nil || err2 != nil || !latLngOK(lat, lng) {
 			fail(c, app.ErrValidation("invalid meeting point"))
 			return
 		}

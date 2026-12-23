@@ -18663,5 +18663,8 @@
  "rv.about":"Las valoraciones son de clientes que han pedido aquí, una por pedido, y se muestran con un nombre anónimo.",
  "ol.review_removed":"Valoración eliminada",
  "mr.gone_note":"Una valoración eliminada ya no se muestra; el detalle de ese pedido indica «Valoración eliminada»",
- "oa.w.t.review.deleted":"Reseña eliminada por el cliente"
+ "oa.w.t.review.deleted":"Reseña eliminada por el cliente",
+ "ie.image_no_room":"La tienda se quedó sin espacio para imágenes (cupo de subida de una tienda nueva): la imagen no se guardó",
+ "pn.notmobile2":"Este número no puede recibir SMS. Usa un número de móvil",
+ "jy.sh.from_for":"desde {what}; indica las medidas para estimar"
 }

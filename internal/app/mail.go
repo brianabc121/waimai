@@ -2,17 +2,21 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"mime"
 	"net"
+	netmail "net/mail"
 	"net/smtp"
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -101,7 +105,11 @@ func maskEmail(s string) string {
 	if at < 1 {
 		return "•••"
 	}
-	return s[:1] + "•••" + s[at:]
+	// the first letter, not its first byte: half a letter of an address
+	// that starts with one of several bytes was noise in the log (review
+	// 21f1e0c B12b…B16-16)
+	_, n := utf8.DecodeRuneInString(s)
+	return s[:n] + "•••" + s[at:]
 }
 
 func (a *App) sendMail(ctx context.Context, p mailJob) error {
@@ -180,15 +188,41 @@ func (a *App) sendMail(ctx context.Context, p mailJob) error {
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("mail: %w", err)
 	}
-	return c.Quit()
+	// the server has the email: it is sent, whatever becomes of the goodbye.
+	// A server that hung up after taking it made the job fail, and the job
+	// tried again sent the same email a second time (review 21f1e0c
+	// B12b…B16-5)
+	if err := c.Quit(); err != nil {
+		log.Printf("mail: email to %s sent; the server did not say goodbye: %v", maskEmail(p.To), err)
+	}
+	return nil
+}
+
+// mailID is an email's Message-ID: a number of its own at the sender's
+// domain. An email with none is spam to many servers, and some relays
+// refuse it (review 21f1e0c B12b…B16-15).
+func mailID(from string) string {
+	domain := "localhost"
+	if addr, err := netmail.ParseAddress(from); err == nil {
+		from = addr.Address
+	}
+	if at := strings.LastIndex(from, "@"); at >= 0 {
+		if d := strings.Trim(from[at+1:], " >"); d != "" && !strings.ContainsAny(d, " \r\n<>") {
+			domain = d
+		}
+	}
+	var n [16]byte
+	_, _ = rand.Read(n[:])
+	return "<" + hex.EncodeToString(n[:]) + "@" + domain + ">"
 }
 
 // mailMessage is the email as sent: UTF-8, the body in base64.
 func mailMessage(from string, p mailJob) []byte {
 	var b strings.Builder
 	oneLine := func(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
-	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\n",
-		oneLine(from), oneLine(p.To), mime.BEncoding.Encode("UTF-8", oneLine(p.Subject)), time.Now().Format(time.RFC1123Z))
+	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: %s\r\nMIME-Version: 1.0\r\n",
+		oneLine(from), oneLine(p.To), mime.BEncoding.Encode("UTF-8", oneLine(p.Subject)), time.Now().Format(time.RFC1123Z),
+		mailID(from))
 	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
 	enc := base64.StdEncoding.EncodeToString([]byte(p.Body))
 	for len(enc) > 76 {

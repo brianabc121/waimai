@@ -683,6 +683,13 @@ type ShipOffer struct {
 	Fixed   int64 `json:"fixed"`
 	Total   int64 `json:"total"`
 	TooBig  bool  `json:"too_big,omitempty"`
+	// From: a line by volume, and the customer gave no size. The box is
+	// then priced as 1 cm a side (shipBox), which is only the line's least
+	// and no estimate of this parcel: the page writes "from", and the line
+	// is not ranked by that price (as on a store's own page, StoreQuote
+	// Sized; review 21f1e0c, found with F08+F09a+F09b-4: 20 kg of no known
+	// size by sea was the cheapest of the whole comparison).
+	From bool `json:"from,omitempty"`
 	// Door: it delivers, from this fee; Covers says it reaches the place
 	// asked about (nil when no place was given).
 	Door   *ParcelDoor `json:"door"`
@@ -990,6 +997,7 @@ func (a *App) storeOffers(ctx context.Context, b *Branch, in ShipQuery, goods []
 		}
 		o := &ShipOffer{Line: l, ChargeG: q.ChargeG, CC: q.CC, Freight: q.Freight, Fixed: q.Fixed, Total: q.Total,
 			TooBig: q.TooBig, Door: door, Covers: covers, Point: point}
+		o.From = l.Plan.Calc == pricing.CalcVolume && !(in.L > 0 && in.W > 0 && in.H > 0)
 		o.days = float64(l.DaysMin+l.DaysMax) / 2
 		if l.Stats != nil && l.Stats.Median != nil {
 			o.days = *l.Stats.Median
@@ -1028,6 +1036,10 @@ func nearestPoint(points []*ParcelPoint, at *LatLng) *ShipPoint {
 // time 80% of the time, a store with few reviews as 4 stars.
 func rankOffers(offs []*ShipOffer, by string) {
 	tie := func(i, j int) bool {
+		// a price that is only a line's least comes after the estimates
+		if offs[i].From != offs[j].From {
+			return offs[j].From
+		}
 		if offs[i].Total != offs[j].Total {
 			return offs[i].Total < offs[j].Total
 		}
@@ -1068,11 +1080,14 @@ func rankOffers(offs []*ShipOffer, by string) {
 	if len(offs) == 0 {
 		return
 	}
-	lo, hi := float64(offs[0].Total), float64(offs[0].Total)
+	// the price is ranked among the estimates only
+	lo, hi := math.Inf(1), math.Inf(-1)
 	dlo, dhi := offs[0].days, offs[0].days
 	most := 0
 	for _, o := range offs {
-		lo, hi = math.Min(lo, float64(o.Total)), math.Max(hi, float64(o.Total))
+		if !o.From {
+			lo, hi = math.Min(lo, float64(o.Total)), math.Max(hi, float64(o.Total))
+		}
 		dlo, dhi = math.Min(dlo, o.days), math.Max(dhi, o.days)
 		most = max(most, o.Shipped90)
 	}
@@ -1094,7 +1109,12 @@ func rankOffers(offs []*ShipOffer, by string) {
 		if most > 0 {
 			volume = math.Log1p(float64(o.Shipped90)) / math.Log1p(float64(most))
 		}
-		o.score = 0.35*scale(float64(o.Total), lo, hi) + 0.2*scale(o.days, dlo, dhi) + 0.15*onTime + 0.2*stars + 0.1*volume
+		// a price not known is neither the best nor the worst
+		price := 0.5
+		if !o.From {
+			price = scale(float64(o.Total), lo, hi)
+		}
+		o.score = 0.35*price + 0.2*scale(o.days, dlo, dhi) + 0.15*onTime + 0.2*stars + 0.1*volume
 		if o.New {
 			o.score += 0.05
 		}

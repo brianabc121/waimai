@@ -50,6 +50,19 @@ type Repo struct {
 	ancestors map[string]map[string]bool // base -> every commit it contains
 	changed   map[string]map[string]bool // base -> paths at rev that differ from base
 	renames   map[string]map[string]string
+
+	movesRead bool
+	moves     []Rename            // every renaming on the first-parent line, newest first
+	movesIn   map[string][]Rename // the same, by commit
+	born      map[string][]int    // path -> the commits (Index) that made a file of that name, newest first
+	touched   map[string]map[string]bool
+}
+
+// Rename is one renaming of a file by a commit on the first-parent line.
+type Rename struct {
+	Commit   string
+	Old, New string
+	Pure     bool // nothing in the file changed
 }
 
 var prRe = regexp.MustCompile(`\(#(\d+)\)\s*$`)
@@ -92,7 +105,158 @@ func (r *Repo) Resolve(sha string) (string, error) {
 }
 
 // Commit returns the first-parent commit, or nil for one that is not on it.
-func (r *Repo) Commit(sha string) *Commit { return r.bySHA[sha] }
+// CommitInfo keeps those too (Index -1): handed back here, a review whose
+// base is off the line was "-1 commits ago" instead of an error (review
+// 21f1e0c B33-6).
+func (r *Repo) Commit(sha string) *Commit {
+	if c := r.bySHA[sha]; c != nil && c.Index >= 0 {
+		return c
+	}
+	return nil
+}
+
+// readMoves reads, once, every renaming and every new file of the
+// first-parent line.
+func (r *Repo) readMoves() error {
+	if r.movesRead {
+		return nil
+	}
+	out, err := runGit(r.Root, "log", "--first-parent", "--diff-merges=first-parent", "-M", "--diff-filter=AR",
+		"--name-status", "-z", "--format=%x01%H", r.Rev)
+	if err != nil {
+		return err
+	}
+	r.movesIn, r.born = map[string][]Rename{}, map[string][]int{}
+	for _, blob := range strings.Split(out, "\x01") {
+		if len(blob) < 40 {
+			continue
+		}
+		c := r.Commit(blob[:40])
+		if c == nil {
+			continue
+		}
+		f := strings.Split(blob[40:], "\x00")
+		for i := 0; i < len(f); i++ {
+			st := strings.TrimSpace(f[i])
+			switch {
+			case st == "A" && i+1 < len(f):
+				r.born[f[i+1]] = append(r.born[f[i+1]], c.Index)
+				i++
+			case strings.HasPrefix(st, "R") && i+2 < len(f):
+				mv := Rename{Commit: c.SHA, Old: f[i+1], New: f[i+2], Pure: st == "R100"}
+				r.moves = append(r.moves, mv)
+				r.movesIn[c.SHA] = append(r.movesIn[c.SHA], mv)
+				i += 2
+			}
+		}
+	}
+	r.movesRead = true
+	return nil
+}
+
+// Lineage is the renamings that gave the file at path its name, newest
+// first: every one of them, however often it was renamed (a file reviewed
+// whole and then only renamed twice was "not reviewed", the name in between
+// known to nobody: review 21f1e0c B33-8). A name is followed back only as
+// far as the commit that made the file: before it the name was another's.
+func (r *Repo) Lineage(path string) ([]Rename, error) {
+	if err := r.readMoves(); err != nil {
+		return nil, err
+	}
+	var out []Rename
+	cur, from := path, -1
+	for _, mv := range r.moves {
+		if mv.New != cur {
+			continue
+		}
+		at := r.bySHA[mv.Commit].Index
+		anew := false
+		for _, i := range r.born[cur] {
+			if i > from && i < at {
+				anew = true
+			}
+		}
+		if anew {
+			break
+		}
+		out = append(out, mv)
+		cur, from = mv.Old, at
+	}
+	return out, nil
+}
+
+// NameAt is what a file was called once commit sha was made: lin is its
+// Lineage, path its name at rev.
+func (r *Repo) NameAt(path string, lin []Rename, sha string) string {
+	c := r.Commit(sha)
+	if c == nil {
+		return path
+	}
+	name := path
+	for _, mv := range lin {
+		if r.bySHA[mv.Commit].Index >= c.Index {
+			break
+		}
+		name = mv.Old // renamed after sha
+	}
+	return name
+}
+
+// NameNow is what the file a commit knew as path is called at rev: "" when
+// it is no longer there under any name.
+func (r *Repo) NameNow(path string, c *Commit) (string, error) {
+	if err := r.readMoves(); err != nil {
+		return "", err
+	}
+	cur := path
+	for i := len(r.moves) - 1; i >= 0; i-- {
+		mv := r.moves[i]
+		if r.bySHA[mv.Commit].Index < c.Index && mv.Old == cur {
+			cur = mv.New
+		}
+	}
+	lin, err := r.Lineage(cur)
+	if err != nil {
+		return "", err
+	}
+	if r.NameAt(cur, lin, c.SHA) != path {
+		return "", nil // another file has the name now
+	}
+	return cur, nil
+}
+
+// OldNames are the names the paths had before commit sha renamed them.
+func (r *Repo) OldNames(sha string, paths []string) []string {
+	var out []string
+	for _, mv := range r.movesIn[sha] {
+		for _, p := range paths {
+			if mv.New == p {
+				out = append(out, mv.Old)
+			}
+		}
+	}
+	return out
+}
+
+// Touches says whether a commit changed the file then called path.
+func (r *Repo) Touches(sha, path string) (bool, error) {
+	set, ok := r.touched[sha]
+	if !ok {
+		list, err := r.TouchedBy(sha)
+		if err != nil {
+			return false, err
+		}
+		set = map[string]bool{}
+		for _, p := range list {
+			set[p] = true
+		}
+		if r.touched == nil {
+			r.touched = map[string]map[string]bool{}
+		}
+		r.touched[sha] = set
+	}
+	return set[path], nil
+}
 
 // CommitInfo describes any commit, on the first-parent line or not.
 func (r *Repo) CommitInfo(sha string) *Commit {
@@ -266,18 +430,18 @@ func (r *Repo) Touching(since string, paths ...string) ([]string, error) {
 
 // Show is the patch one commit made to some paths.
 func (r *Repo) Show(sha string, paths ...string) (string, error) {
-	return runGit(r.Root, append([]string{"show", "--format=", "--patch", "-M", sha, "--"}, paths...)...)
+	return runGit(r.Root, append([]string{"show", "--diff-merges=first-parent", "--format=", "--patch", "-M", sha, "--"}, paths...)...)
 }
 
 // Added lists the paths a commit created.
 func (r *Repo) Added(sha string) (map[string]bool, error) {
-	out, err := runGit(r.Root, "show", "--format=", "--name-only", "--diff-filter=A", "-z", sha)
+	out, err := runGit(r.Root, "show", "--diff-merges=first-parent", "--format=", "--name-only", "--diff-filter=A", "-z", sha)
 	if err != nil {
 		return nil, err
 	}
 	set := map[string]bool{}
 	for _, f := range strings.Split(out, "\x00") {
-		if f = strings.TrimSpace(f); f != "" {
+		if f = strings.Trim(f, "\n"); f != "" {
 			set[f] = true
 		}
 	}
@@ -286,13 +450,13 @@ func (r *Repo) Added(sha string) (map[string]bool, error) {
 
 // TouchedBy lists the paths a commit changed (new paths of renames).
 func (r *Repo) TouchedBy(sha string) ([]string, error) {
-	out, err := runGit(r.Root, "show", "--format=", "--name-only", "-M", "-z", sha)
+	out, err := runGit(r.Root, "show", "--diff-merges=first-parent", "--format=", "--name-only", "-M", "-z", sha)
 	if err != nil {
 		return nil, err
 	}
 	var fs []string
 	for _, f := range strings.Split(out, "\x00") {
-		if f = strings.TrimSpace(f); f != "" {
+		if f = strings.Trim(f, "\n"); f != "" {
 			fs = append(fs, f)
 		}
 	}
@@ -310,14 +474,4 @@ func (r *Repo) LineCount(path string) (int, error) {
 		n++
 	}
 	return n, nil
-}
-
-// PureRename says whether a commit only renamed the file, without changing it.
-func (r *Repo) PureRename(sha string, paths ...string) (bool, error) {
-	out, err := runGit(r.Root, append([]string{"show", "--format=", "--name-status", "-M", sha, "--"}, paths...)...)
-	if err != nil {
-		return false, err
-	}
-	lines := strings.Fields(strings.TrimSpace(out))
-	return len(lines) == 3 && lines[0] == "R100", nil
 }

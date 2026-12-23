@@ -127,7 +127,7 @@ const filterCount = computed(() => FILTERS.filter(f => on.value[f]).length)
       <div class="ln">
         <div class="grow"><b>{{ lineName(o.line) }}</b>
           <div class="small muted">{{ t('jy.h.promise', { days: days(o.line) }) }}<template v-if="o.line.next"> · {{ nextText(o.line.next) }}</template></div></div>
-        <div class="est"><b data-testid="ship-total">{{ o.too_big ? t('jy.sh.too_big') : m(o, o.total) }}</b><span class="small muted">{{ t('jy.sh.about_for', { what: forText(o) }) }}</span></div>
+        <div class="est"><b data-testid="ship-total">{{ o.too_big ? t('jy.sh.too_big') : o.from ? t('jy.h.from', { price: m(o, o.total) }) : m(o, o.total) }}</b><span class="small muted" :data-from="o.from ? 1 : undefined">{{ t(o.from ? 'jy.sh.from_for' : 'jy.sh.about_for', { what: forText(o) }) }}</span></div>
       </div>
       <div class="small">{{ t('jy.sh.real') }} <span :class="o.line.stats?.median != null ? ((o.line.stats.on_time ?? 0) >= 85 ? 'good' : 'meh') : 'muted'">{{ statsText(o.line.stats) }}</span></div>
       <div class="tags">

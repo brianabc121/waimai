@@ -558,7 +558,7 @@ func (a *App) RestoreTheme(ctx context.Context, branchID, brandID int64, channel
 		return err
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		brandID, err := themeBrand(ctx, tx, branchID, brandID)
+		brandID, err := themeBrandOn(ctx, tx, branchID, brandID, channel)
 		if err != nil {
 			return err
 		}

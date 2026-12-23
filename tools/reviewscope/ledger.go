@@ -92,10 +92,13 @@ func (l *Ledger) Find(id string) *Review {
 	return nil
 }
 
-// LastFull is the newest review that looked at the whole repository.
+// LastFull is the newest finished review that looked at the whole
+// repository. One still running (two chunks of sixty written down) is not
+// it: status said "the last full review" of it, and prs listed only what
+// came after its base (review 21f1e0c B33-7).
 func (l *Ledger) LastFull() *Review {
 	for i := len(l.Reviews) - 1; i >= 0; i-- {
-		if l.Reviews[i].Mode == "full" {
+		if l.Reviews[i].Mode == "full" && l.Reviews[i].Status == "done" {
 			return l.Reviews[i]
 		}
 	}

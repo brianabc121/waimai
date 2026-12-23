@@ -1124,6 +1124,14 @@ func punchLook(ctx context.Context, q Querier, b *rqBranch, r *requestRow, now t
 		// morning's (the shift began the day before; review 5b80f72 B16-6)
 		missing := func(x sh) bool { return x.end == nil || x.endReason == "auto" }
 		next := off.AddDate(0, 0, 1)
+		// one whose end would be still to come is passed over for the
+		// shift of the night before: someone on nights again tonight who
+		// asks for this morning's clocking off means last night's shift,
+		// not tonight's, whose end tomorrow morning was refused as not
+		// come yet (review 21f1e0c B12b…B16-18). It is taken, and refused
+		// so, only when no other fits.
+		var later *sh
+		var laterAt time.Time
 		for _, c := range []struct {
 			list []sh
 			at   time.Time
@@ -1131,15 +1139,23 @@ func punchLook(ctx context.Context, q Querier, b *rqBranch, r *requestRow, now t
 			for i := len(c.list) - 1; i >= 0; i-- {
 				x := c.list[i]
 				if missing(x) && x.start.Before(c.at) && c.at.Sub(x.start) <= 24*time.Hour {
+					if c.at.After(now) {
+						if later == nil {
+							later, laterAt = &x, c.at
+						}
+						continue
+					}
 					pick(x)
 					at := c.at
-					out.OffAt, off = &at, &at
-					if off.After(now) {
-						out.Problem = "future"
-					}
+					out.OffAt = &at
 					return out, nil
 				}
 			}
+		}
+		if later != nil {
+			pick(*later)
+			out.OffAt, out.Problem = &laterAt, "future"
+			return out, nil
 		}
 		out.Problem = "no_shift"
 	case "both":
