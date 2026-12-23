@@ -173,8 +173,9 @@ function s3() {
   const blocked = `${head()}<div class="gchat">
     <div class="gm">${av(U.ken)}<div><span class="nm">Ken</span><span class="bb">@小周 你那份记得加辣</span></div></div>
     <div class="gm me">${av(U.me)}<div><span class="bb">好～</span></div></div>
-    <div class="blocked"><span class="bb">这家店我有优惠群，加我微信 zhou8888 拉你</span><span class="why">没发出去：群里不能发外部链接和微信号、手机号这类联系方式</span></div>
-    <div class="blocked"><span class="bb">稳赚不赔，日收益 5%，要的私我</span><span class="why">没发出去：这类话在群里不能发，小心诈骗</span></div>
+    <div class="gm me">${av(U.me)}<div><span class="bb">店的位置 <u style="color:#fff">maps.app.goo.gl/k3Xq</u>，找不到打我 0917 555 0123</span></div></div>
+    <div class="gm">${av(U.lina)}<div><span class="nm">Lina</span><span class="bb">收到 👌</span></div></div>
+    <div class="blocked"><span class="bb">周五聚餐接龙，要来的群里说一声</span><span class="why">没发出去：这句话你 1 小时内已经发到 2 个群了，过一会儿再发</span></div>
   </div>
   <div class="plusmenu"><span>${'<i>' + I.pic() + '</i>'}图片</span><span>${'<i>' + I.card() + '</i>'}店铺 / 商品</span><span class="hl">${'<i>' + I.vote() + '</i>'}投票</span><span class="hl">${'<i>' + I.cart() + '</i>'}拼单</span></div>
   <div class="gbox"><span class="ic">${I.mic(22)}</span><span class="in">说点什么…</span><span class="ic">${I.smile(22)}</span><span class="ic">${I.plus(22)}</span></div>`
@@ -193,9 +194,9 @@ function s3() {
     <div class="admrow"><span>设为管理员</span><span>禁言</span><span>移出</span><span class="bad">拉黑出群</span></div>
     <div class="nonote">顾客之间不能私聊、加好友，也看不到对方手机号</div></div>`
 
-  return board('顾客：群聊（@、投票、拼单），发链接和诈骗话被拦，点群友头像',
-    '和粉丝群、店铺聊天是同一套聊天页（引用、回应、撤回、语音、翻译、已读都现成）。自建群里谁都能 @ 人、发投票和拼单；外部链接、联系方式、诈骗话术在发出前拦下，只有发的人看到原因。点群友头像出资料卡，没有“私聊”。',
-    `<div class="phones3">${phone(chat, '① 有人进群出一条灰字；@所有人只有群主和管理员能用。投票的选项可以是店铺卡（“中午吃哪家”），可以公开谁投的。拼单卡：店、截止、几个人、“加我的”')}${phone(blocked, '② 发微信号、链接、“稳赚不赔”这类话：没发出去，气泡变虚线，下面写原因，别人看不到。“+”里多了投票和拼单（第二批）')}${phone(card, '③ 点群友头像出资料卡（和粉丝群一样）：主页按 TA 的隐私设置。群主和管理员多一行“设为管理员 · 禁言 · 移出 · 拉黑出群”')}</div>`)
+  return board('顾客：群聊（@、投票、拼单），链接和电话照常能发，点群友头像',
+    '和粉丝群、店铺聊天是同一套聊天页（引用、回应、撤回、语音、翻译、已读都现成）。自建群里谁都能 @ 人、发投票和拼单；链接、电话、微信号照常能发（不做自动识别导流和诈骗话术，brian 2026-12-23 定）；只有同一句话短时间发到很多群才拦。点群友头像出资料卡，没有“私聊”。',
+    `<div class="phones3">${phone(chat, '① 有人进群出一条灰字；@所有人只有群主和管理员能用。投票的选项可以是店铺卡（“中午吃哪家”），可以公开谁投的。拼单卡：店、截止、几个人、“加我的”')}${phone(blocked, '② 链接和电话照常发得出去，链接能点（点了先问要不要打开站外网页）。同一句话 1 小时内发到第 3 个群才拦：气泡变虚线，下面写原因，别人看不到。“+”里多了投票和拼单（第二批）')}${phone(card, '③ 点群友头像出资料卡（和粉丝群一样）：主页按 TA 的隐私设置。群主和管理员多一行“设为管理员 · 禁言 · 移出 · 拉黑出群”')}</div>`)
 }
 
 // ================= 第 4 张：管群 =================
@@ -314,11 +315,10 @@ function s6() {
         ${st('stop', '停', '链接 1 小时进来 10 个新号', '这个链接自动停用，告诉群主；1 小时进 5 个群的人改成要审批（ZQ17）')}
       </div>
       <div class="lane"><h3><i>2</i>消息发出前</h3><div class="sub2">拦下只有发的人看到原因</div>
-        ${st('code', '已有', '导流识别', '外部链接、二维码图片、微信号 / WhatsApp / 手机号 / 邮箱（ZQ18）')}${a}
-        ${st('code', '已有', '社区词库', '和广场、粉丝群同一份')}${a}
-        ${st('new', '新', '诈骗话术', '投资回报、稳赚、刷单返利、USDT、代收款……24 小时命中 3 次自动社区禁言 24 小时（ZQ19）')}${a}
+        ${st('code', '已有', '社区词库', '和广场同一份，只拦“一定不能发”的词')}${a}
         ${st('new', '新', '跨群刷屏', '同一句话、同一张图 1 小时发到第 3 个群起拦下（ZQ20）')}${a}
-        ${st('code', '已有', '图片 AI 审核、频率、慢速', '每人每群每分钟 10 条；群主开的慢速（ZQ21）')}
+        ${st('code', '已有', '图片 AI 审核、频率、慢速', '图片只查色情、暴力；每人每群每分钟 10 条；群主开的慢速（ZQ21）')}
+        <div class="step" style="margin-top:14px;border-style:dashed;background:#fafafa;border-color:#d1d5db"><span class="tg" style="background:#e5e7eb;color:#4b5563">不做</span><b>自动识别导流和诈骗话术、自动禁言</b><small>brian 2026-12-23 定：链接、电话、微信号在自建群里照常能发（ZQ18、ZQ19 不做）；粉丝群和广场照旧拦</small></div>
       </div>
       <div class="lane"><h3><i>3</i>出事以后</h3><div class="sub2">群主先管，平台兜底</div>
         ${st('code', '已有', '群主和管理员', '删消息、禁言、移出、拉黑出群、全员禁言、审批')}${a}
@@ -341,20 +341,20 @@ function s7() {
       <div class="nav"><div class="store">河马平台后台</div><div class="who"><i>管理员</i> admin</div>
         <a>总览</a><a>商家</a><a>订单</a><a>顾客服务</a><a class="on">社区管理 <span class="n">7</span></a><a class="sub">审核队列</a><a class="sub">广场</a><a class="sub">粉丝群</a><a class="sub" style="color:#fff;font-weight:700">自建群</a><a class="sub">词库</a><a>新闻</a><a>密钥设置</a></div>
       <div class="amain">
-        <div class="ahead"><h1>自建群</h1><span class="sp"></span><span class="hbtn">默认上限：每群 200 人 · 新号 20 人 · 每人建 10 个</span><span class="hbtn">诈骗话术词库</span></div>
+        <div class="ahead"><h1>自建群</h1><span class="sp"></span><span class="hbtn">默认上限：每群 200 人 · 新号 20 人 · 每人建 10 个</span><span class="hbtn">按国家开关</span></div>
         <div class="kpis"><div><b>38</b><span>今天新建的群</span></div><div><b>1,204</b><span>7 天里有人说话的群</span></div><div class="al"><b>7</b><span>待处理的举报</span></div><div class="al"><b>2</b><span>自动停止进新人的群</span></div></div>
         <div class="agrid">
           <div class="atable"><div class="afil"><span class="on">被举报的 7</span><span>新建 1 天内</span><span>人数涨得快</span><span>平台暂停</span><span>全部</span><span class="s">${I.search(14)}&nbsp;群名、群主昵称</span></div>
             <table class="at"><thead><tr><th>群</th><th>群主</th><th class="num">人数</th><th>建群</th><th class="num">7 天举报</th><th>状态</th></tr></thead><tbody>
-            ${row(true, '马尼拉高收益交流群', 'Rex（新号）', 186, '昨天', 9, '自动停进新人', 'hold', 6)}
+            ${row(true, '马尼拉高收益交流群', 'Rex', 186, '昨天', 9, '自动停进新人', 'hold', 6)}
             ${row(false, 'BGC 二手母婴', '雨桐', 143, '11-30', 3, '正常', 'ok', 8)}
             ${row(false, 'Makati 打工人', '老王', 197, '12-02', 2, '正常', 'ok', 9)}
             ${row(false, '兼职日结群', 'Jay', 54, '12-21', 6, '平台暂停', 'stop', 4)}
             ${row(false, '帕赛小区团购', 'Ana', 88, '12-10', 1, '正常', 'ok', 7)}
-            ${row(false, '免费领手机', 'Rex（新号）', 0, '12-19', 4, '已解散', 'gone', 3)}
+            ${row(false, '免费领手机', 'Rex', 0, '12-19', 4, '已解散', 'gone', 3)}
             </tbody></table></div>
           <div class="adet"><h3>${gav('mid', 6, scam9)}马尼拉高收益交流群 <span class="st hold">自动停进新人</span></h3>
-            <div class="meta3"><span>群主 Rex · 注册 2 天 · 没下过单</span><span>186 人 · 昨天建</span><span>菲律宾</span><span>链接 3 个（已全部暂停）</span></div>
+            <div class="meta3"><span>群主 Rex · 注册 9 天 · 没下过单</span><span>186 人 · 昨天建</span><span>菲律宾</span><span>链接 3 个（已全部暂停）</span></div>
             <div class="sec3"><h5>举报 9 条 <small>9 个不同的人</small></h5>
               <div class="rep"><span class="why2">诈骗</span><span>“日收益 5%”类消息 × 6</span><span style="color:#6b7280">今天</span></div>
               <div class="rep"><span class="why2">广告</span><span>群名和介绍 × 2</span><span style="color:#6b7280">昨天</span></div>
