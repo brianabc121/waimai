@@ -19559,5 +19559,9 @@
  "oa.p.o.no_point":"La plataforma no envió un punto en el mapa: guíese por la dirección escrita",
  "po.pk.store":"Entrega la tienda",
  "wk.platform_paid":"Pagado en la plataforma: no cobre nada",
- "rc.pf.of_delivery":"incl. envío {a}"
+ "rc.pf.of_delivery":"incl. envío {a}",
+ "of.deliver_by":"Hora prometida por la plataforma",
+ "of.delivery_fee":"Gastos de envío",
+ "oe.r.platform":"Cambiado por la plataforma de reparto",
+ "oe.l.by.platform":"Plataforma de reparto"
 }

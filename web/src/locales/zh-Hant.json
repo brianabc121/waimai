@@ -19560,5 +19560,9 @@
 "oa.p.o.no_point":"平臺沒給座標，按地址文字送",
 "po.pk.store":"商家配送",
 "wk.platform_paid":"平臺已收款，不收錢",
-"rc.pf.of_delivery":"其中配送費 {a}"
+"rc.pf.of_delivery":"其中配送費 {a}",
+"of.deliver_by":"平臺答應的送達時間",
+"of.delivery_fee":"配送費",
+"oe.r.platform":"外賣平臺改的",
+"oe.l.by.platform":"外賣平臺"
 }

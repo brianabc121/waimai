@@ -19559,5 +19559,9 @@
  "oa.p.o.no_point":"La plateforme n'a pas donné de point sur la carte : suivez l'adresse écrite",
  "po.pk.store":"Livré par le magasin",
  "wk.platform_paid":"Payé sur la plateforme : n'encaissez rien",
- "rc.pf.of_delivery":"dont livraison {a}"
+ "rc.pf.of_delivery":"dont livraison {a}",
+ "of.deliver_by":"Heure promise par la plateforme",
+ "of.delivery_fee":"Frais de livraison",
+ "oe.r.platform":"Modifié par la plateforme de livraison",
+ "oe.l.by.platform":"Plateforme de livraison"
 }

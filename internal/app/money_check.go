@@ -1166,6 +1166,20 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 	if shipFee != shipGiven || (pickup != PickupStore && shipGiven != 0) {
 		fail("KF8 delivery fee %d, the platform gave %d (delivered by: %s)", shipFee, shipGiven, PushDeliveryBy(pickup))
 	}
+	// KF11 only the platform moves the delivery fee of its order, and a
+	// change of it moves the amount to pay by the fee and nothing else; the
+	// order's fee is the one its latest change left
+	var others, uneven int
+	var lastFee *int64
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE c.actor_type <> 'platform'),
+			count(*) FILTER (WHERE c.total_to - c.total_from <> c.fee_to - c.fee_from),
+			(SELECT x.fee_to FROM order_changes x WHERE x.order_id = $1 AND x.fee_to IS NOT NULL ORDER BY x.id DESC LIMIT 1)
+		FROM order_changes c WHERE c.order_id = $1 AND c.fee_to IS NOT NULL`, orderID).Scan(&others, &uneven, &lastFee); err != nil {
+		return append(bad, "KF11 "+err.Error())
+	}
+	if others > 0 || uneven > 0 || (lastFee != nil && *lastFee != shipFee) {
+		fail("KF11 %d changes of the fee are not the platform's, %d moved the amount by more than the fee; the fee is %d", others, uneven, shipFee)
+	}
 	// KF4 a line not matched hangs on the store's 未对应商品, a matched one
 	// on an item of ours; the count on the order is theirs
 	var wrongHang, none, counted int
@@ -1220,18 +1234,21 @@ func (a *App) checkPushKF23(ctx context.Context, orderID int64) []string {
 	if typedTwins > 0 {
 		fail("KF2 %d other live orders of the store have the platform's number the same day", typedTwins)
 	}
-	// KF3 our total is what the order came to when it was made; 金额不符
+	// KF3 our total is what the order came to when it was made, and since
+	// with the delivery fee as the platform changed it (KF11); 金额不符
 	// when and only when it is not what the platform said
-	var ours, paid, placed int64
+	var ours, paid, placed, feeMoved int64
 	var check string
 	if err := a.DB.QueryRow(ctx, `SELECT pp.our_total, pp.platform_paid, pp.amount_check,
 			(SELECT e.total FROM order_money_events e WHERE e.order_id = pp.order_id AND e.tx = (SELECT f.tx FROM order_money_events f
-				WHERE f.order_id = pp.order_id ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1)
-		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&ours, &paid, &check, &placed); err != nil {
+				WHERE f.order_id = pp.order_id ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1),
+			COALESCE((SELECT sum(c.fee_to - c.fee_from) FROM order_changes c WHERE c.order_id = pp.order_id
+				AND c.actor_type = 'platform' AND c.fee_to IS NOT NULL), 0)
+		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&ours, &paid, &check, &placed, &feeMoved); err != nil {
 		return append(bad, "KF3 "+err.Error())
 	}
-	if ours != placed {
-		fail("KF3 our total %d is not what the order came to when it was made, %d", ours, placed)
+	if ours != placed+feeMoved {
+		fail("KF3 our total %d is not what the order came to when it was made, %d, with the fee the platform moved by %d", ours, placed, feeMoved)
 	}
 	if (check == "mismatch") != (ours != paid) {
 		fail("KF3 marked %s with ours %d and the platform's %d", check, ours, paid)

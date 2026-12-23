@@ -214,6 +214,29 @@ func TestPricingCheckSamples(t *testing.T) {
 				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
 			want{goods: 3000, tax: 3214, platform: 2000, total: 28000,
 				disc: []int64{2182, 818}, svcs: []int64{0, 0}, taxs: []int64{2337, 877}}},
+		// KF-S11 (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6, rule KF11): the platform moves
+		// KF-S9's order to another address once the rider has left, the delivery fee 49.00 →
+		// 69.00. Only the fee is another number: the goods 330.00, the store's 30.00 and its
+		// split 21.82 / 8.18, the tax 32.14 and its split 23.37 / 8.77 are the order's own (the
+		// fee carries no tax, C7, and takes no share of an offer, C4). To pay 330.00 − 30.00 −
+		// 20.00 + 69.00 = 349.00, 20.00 more than before, the fee's 69.00 − 49.00.
+		{"KF-S11 平台改地址：KF-S9 的单配送费 49 → 69", Input{
+			Lines: []Line{{Key: "tea", Amount: 24000}, {Key: "cake", Amount: 9000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 6900},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 3214, platform: 2000, total: 34900,
+				disc: []int64{2182, 818}, svcs: []int64{0, 0}, taxs: []int64{2337, 877}}},
+		// KF-S11, then the fee alone 69.00 → 59.00: 330.00 − 30.00 − 20.00 + 59.00 = 339.00.
+		{"KF-S11 只改配送费 69 → 59", Input{
+			Lines: []Line{{Key: "tea", Amount: 24000}, {Key: "cake", Amount: 9000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 5900},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 3214, platform: 2000, total: 33900,
+				disc: []int64{2182, 818}, svcs: []int64{0, 0}, taxs: []int64{2337, 877}}},
 		// KF-S5 (审查 a8647ba C2-2): a pickup at a store with no tax, service or packaging, tea
 		// 120.00 + water 180.00 = 300.00, the key's half off: 150.00 off, 120 × 0.5 = 60.00 and
 		// 180 × 0.5 = 90.00 by line, 150.00 to pay.

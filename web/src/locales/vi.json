@@ -19559,5 +19559,9 @@
  "oa.p.o.no_point":"Nền tảng không gửi điểm trên bản đồ: giao theo địa chỉ đã ghi",
  "po.pk.store":"Quán tự giao",
  "wk.platform_paid":"Đã thanh toán trên nền tảng: không thu tiền",
- "rc.pf.of_delivery":"trong đó phí giao {a}"
+ "rc.pf.of_delivery":"trong đó phí giao {a}",
+ "of.deliver_by":"Giờ giao nền tảng đã hứa",
+ "of.delivery_fee":"Phí giao hàng",
+ "oe.r.platform":"Nền tảng giao hàng đã đổi",
+ "oe.l.by.platform":"Nền tảng giao hàng"
 }

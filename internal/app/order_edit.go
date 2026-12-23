@@ -1314,7 +1314,7 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 	parts := []string{strings.TrimSpace(brand + " " + no)}
 	for _, c := range changes {
 		v := c.To
-		if c.Field == FieldTime {
+		if c.Field == FieldTime || c.Field == FieldDeliverBy {
 			if t, err := time.Parse(time.RFC3339, v); err == nil {
 				v = t.In(b.location()).Format("01-02 15:04")
 			}
@@ -1590,7 +1590,10 @@ type OrderLogEntry struct {
 // OrderChangeLog lists everything done to the order, newest first.
 func (a *App) OrderChangeLog(ctx context.Context, orderID int64) ([]OrderLogEntry, error) {
 	out := []OrderLogEntry{}
-	rows, err := a.DB.Query(ctx, `SELECT c.id, c.created_at, c.actor_type, COALESCE(u.display_name, ''),
+	// a delivery platform's change of its own order (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6) is by the platform, by name
+	rows, err := a.DB.Query(ctx, `SELECT c.id, c.created_at, c.actor_type, CASE WHEN c.actor_type = 'platform' THEN COALESCE((SELECT d.name
+				FROM platform_pushes pp JOIN delivery_platforms d ON d.id = pp.platform_id WHERE pp.order_id = c.order_id), '')
+				ELSE COALESCE(u.display_name, '') END,
 			COALESCE((SELECT role FROM user_branch_roles r WHERE r.user_id = c.actor_id AND r.branch_id = c.branch_id), ''),
 			c.reason, c.reason_note, c.fields, COALESCE((SELECT x.display_name FROM users x WHERE x.id = c.rider_id), ''),
 			c.rider_seen_at, c.told_customer, c.zone_from, c.zone_to, c.fee_from, c.fee_to, c.total_from, c.total_to, c.fee_typed

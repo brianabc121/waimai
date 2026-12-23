@@ -19559,5 +19559,9 @@
  "oa.p.o.no_point":"プラットフォームから地図の位置がありません。書かれた住所で配達してください",
  "po.pk.store":"店舗が配達",
  "wk.platform_paid":"プラットフォームで支払い済み：集金なし",
- "rc.pf.of_delivery":"うち配達料 {a}"
+ "rc.pf.of_delivery":"うち配達料 {a}",
+ "of.deliver_by":"プラットフォームが約束したお届け時刻",
+ "of.delivery_fee":"配達料",
+ "oe.r.platform":"デリバリープラットフォームが変更",
+ "oe.l.by.platform":"デリバリープラットフォーム"
 }
