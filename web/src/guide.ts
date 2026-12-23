@@ -25,12 +25,17 @@ export const TIPS: Record<string, TipSet[]> = {
   payments: [{ page: 'pay', scroll: 'set-pay', tips: [
     tip('pay-basic', 'gt.pay.basic'), tip('pay-online', 'gt.pay.online'), tip('pay-save', 'gt.pay.save')] }],
   place: [
-    { page: 'map', tips: [tip('map-loc', 'gt.map.loc'), tip('map-draw', 'gt.map.draw')] },
+    { page: 'map', tips: [tip('map-loc', 'gt.map.loc'), tip('map-draw', 'gt.map.draw'), tip('map-circle', 'gt.map.circle')] },
     { page: 'map-zone', tips: [tip('map-fee', 'gt.map.fee'), tip('map-save', 'gt.map.save')] }],
+  // a store that delivers nothing (services, parcels, dine-in only) has only its pin to check
+  pin: [{ page: 'map-pin', tips: [tip('map-loc', 'gt.map.loc')] }],
+  // the tips follow the page: the two ways to import, then adding by hand (a
+  // category first: without one "new item" is greyed out); in the form, the
+  // fields in their order and the on-sale switch on the form's second tab
   goods: [
-    { page: 'import', tips: [tip('imp-photo', 'gt.imp.photo'), tip('imp-excel', 'gt.imp.excel'), tip('item-new', 'gt.imp.new')] },
-    { page: 'item-form', tips: [tip('item-name', 'gt.item.name'), tip('item-price', 'gt.item.price'), tip('item-image', 'gt.item.image'),
-      tip('item-cat', 'gt.item.cat'), tip('item-pub', 'gt.item.pub')] }],
+    { page: 'import', tips: [tip('imp-photo', 'gt.imp.photo'), tip('imp-excel', 'gt.imp.excel'), tip('cat-new', 'gt.imp.cat'), tip('item-new', 'gt.imp.new')] },
+    { page: 'item-form', tips: [tip('item-name', 'gt.item.name'), tip('item-cat', 'gt.item.cat'), tip('item-price', 'gt.item.price'),
+      tip('item-image', 'gt.item.image'), tip('item-pub', 'gt.item.pub')] }],
   tables: [{ page: 'tables', tips: [tip('tbl-new', 'gt.tbl.new')] }],
   images: [{ page: 'pictures', scroll: 'set-pictures', tips: [tip('pic-logo', 'gt.tpl.logo'), tip('pic-cover', 'gt.tpl.cover'), tip('pic-save', 'gt.pic.save')] }],
   try: [
