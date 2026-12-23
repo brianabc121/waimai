@@ -299,6 +299,26 @@ await part('a key replaced works on a day; revoked it is refused', async () => {
   await shot(desk, 'oap08b-expiring')
   step('a key a week from its end is marked 还有 N 天到期')
 
+  // a read-only key (评估 96a6f25 第 6 批): ticked, 动钱 cannot be; the list
+  // marks it 只读; it reads as before and every write answers 403 read_only
+  await desk.click(`tr[data-key="${keyId}"] ${tid('oa-edit')}`)
+  await editing.waitFor()
+  expect(await desk.locator(tid('oa-f-readonly')).isChecked(), false, 'read-only off by default')
+  await desk.check(tid('oa-f-readonly'))
+  expect(await desk.locator(tid('oa-f-money')).isDisabled(), true, '动钱 cannot be ticked on a read-only key')
+  await shot(desk, 'oap08c-read-only')
+  await desk.fill(tid('oa-f-password'), 'demo1234')
+  await editing.locator(tid('oa-f-save')).click()
+  await desk.locator(`tr[data-key="${keyId}"] ${tid('oa-readonly')}`).waitFor()
+  expect((await call(token, `/stores/${bid}/orders`)).status, 200, 'a read-only key reads')
+  const write = await fetch(`${BASE}/open/v1/orders/1/accept`, { method: 'POST', body: '{}',
+    headers: { Authorization: 'Bearer ' + token, 'Idempotency-Key': `e2e-read-only-${tag}`, 'Content-Type': 'application/json' } })
+  const refused = await write.json().catch(() => null)
+  if (write.status !== 403 || refused?.error?.code !== 'KEY_NOT_ALLOWED' || refused?.error?.details?.why !== 'read_only') {
+    throw new Error(`a write with a read-only key: ${write.status} ${JSON.stringify(refused)}`)
+  }
+  step('只读: the list marks the key, it reads as before and a write answers 403 KEY_NOT_ALLOWED (read_only)')
+
   await desk.click(`tr[data-key="${keyId}"] ${tid('oa-rotate')}`)
   await desk.fill(tid('oa-ask-password'), 'demo1234')
   await desk.click(tid('oa-ask-go'))

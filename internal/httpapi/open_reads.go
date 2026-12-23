@@ -147,6 +147,7 @@ type openKeyView struct {
 	Money       bool             `json:"money"`
 	MoneyCaps   map[string]int64 `json:"money_caps"`
 	PII         bool             `json:"customer_contacts"`
+	ReadOnly    bool             `json:"read_only"`
 	AllowedIPs  []string         `json:"allowed_ips"`
 }
 
@@ -179,7 +180,7 @@ func (s *Server) openMe(c *gin.Context) {
 	c.JSON(200, gin.H{"data": gin.H{
 		"key": openKeyView{ID: sid(k.ID), Name: k.Name, Mode: k.Mode, Hint: k.Hint, ExpiresAt: tfmtp(loc, k.ExpiresAt),
 			AllStores: k.AllBranches, StoreIDs: stores, Permissions: k.Perms, Money: k.Money, MoneyCaps: k.MoneyCaps,
-			PII: k.PII, AllowedIPs: k.AllowedIPs},
+			PII: k.PII, ReadOnly: k.ReadOnly, AllowedIPs: k.AllowedIPs},
 		"merchant": gin.H{"id": sid(k.MerchantID), "name": caller.MerchantName, "timezone": caller.Timezone},
 		"limits": openLimitView{Read: perSec(lim.Read), Write: perSec(lim.Write),
 			Heavy:   strconv.Itoa(lim.Heavy.Rate) + "/min, burst " + strconv.Itoa(lim.Heavy.Burst),
@@ -1098,7 +1099,8 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 				"previous": gin.H{"type": "object", "description": "what the event changed, as it was before it; " +
 					"an order status event carries status, the order's status before the change"}}}}}
 	tbl := s.limitTable(c)
-	c.JSON(200, gin.H{
+	// with the Chinese of what it says beside the English (open_zh.go)
+	doc, err := openZhInto(gin.H{
 		"openapi": "3.1.0",
 		"info": gin.H{"title": "Hippo Order open API", "version": "v1",
 			"description": "Merchants' API. Ids are strings, money is whole cents with its currency, times are RFC 3339. " +
@@ -1129,4 +1131,9 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 					"details": gin.H{"type": "object"}, "request_id": gin.H{"type": "string"}}}}}}}}},
 		},
 	})
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, doc)
 }
