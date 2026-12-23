@@ -1394,6 +1394,14 @@ func (s *Server) listStaff(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	// a key reads who works in the store, never their phones nor the names
+	// they sign in with, here as at /open/v1 (docs/OPEN_API_DESIGN.md §6.2;
+	// 评估 96a6f25 第 2 批): 顾客联系方式 is the customers', not the staff's
+	if openCaller(c) != nil {
+		for i := range staff {
+			staff[i].Username, staff[i].Phone = "", ""
+		}
+	}
 	c.JSON(200, gin.H{"staff": staff})
 }
 

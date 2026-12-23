@@ -19,7 +19,7 @@
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
-- 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）
+- 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）；代客下单用顾客的店铺余额付款（稳定接口 `openManualOrder`、后台同款 `keyMoneyFields` 的 `credit`）也要密钥开着“动钱”（样例 KF-B4）
 - 任何碰 `wallet_*` 表、`order_refunds`、`topups`、`stored_cashouts`、`customer_packs`、`pack_uses`、`pack_forfeits`、`orders.credit_paid / stored_*_paid / pack_*_paid` 的迁移或 SQL
 
 拿不准算不算，就当算。余额的改动几乎都同时碰订单金额，所以 **PRICING_CHECK.md 的流程也要一起走**。
@@ -1045,6 +1045,20 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - 没有余额的顾客：0 行
 - 甲的 `wallet.changed` 事件（读的时候现算）：余额 **69.00**。改之前一样排不进前 500，报 **0**
 - 只读接口，没有凭证、余额不动，最后 `CheckWallet` 干净
+
+### KF-B4 密钥代客下单用顾客的店铺余额付款，要开“动钱”（httpapi `TestEvalKeyManualOrderBalanceNeedsMoney`，凭证 `refund`、`spend`，规则 W4、W20；评估 96a6f25 第 2 批，docs/OPEN_API_DESIGN.md 第 14.1 节）
+
+不加新凭证种类、不改记账，只改谁能做：稳定接口 `POST /open/v1/stores/{store}/manual-orders` 带 `credit`（用顾客的店铺余额付）以前不查密钥的“动钱”开关，后台同款那条路（`keyMoneyFields`）一直查；现在两条路一样。门店不含税、没有服务费和包装费，茶 **69.00**。顾客甲有退款余额 **50.00**（店主把甲一张送达的现金单退了 50.00 到余额：`refund`，`store_refund` −50.00、甲 +50.00），甲打开了“店员代我下单时自动用余额”，每单上限 1,000.00。密钥 A 没开“动钱”，密钥 B 开了（每天上限 10,000.00），两个都有代客下单权限。
+
+| 步骤 | 凭证 | 甲的余额 | 订单 |
+|---|---|---|---|
+| A 代甲下自取单 1 杯茶，带 `credit: {auto: true}` | 不记（403 `KEY_NOT_ALLOWED`，`why: "money_off"`） | **50.00** | 没有下单 |
+| A 下同一张单，不带 `credit`（柜台付） | 不记 | **50.00** | 应付 69.00，余额付 0 |
+| B 下同一张单，带 `credit: {auto: true}`：min(69.00, 50.00, 1,000.00) = 50.00 | `spend` 50.00：甲 −50.00，`store_sales` +50.00 | **0** | 应付 **69.00**，余额付 **50.00**，柜台还要收 69.00 − 50.00 = **19.00** |
+
+- 改之前第一步就下了单、记了 `spend` 50.00：没开“动钱”的密钥花掉了顾客的余额
+- 余额付款不算进密钥每天的上限（PRICING_CHECK.md 规则 KF6 管的是退款、退货、结账优惠、储值），和后台同款那条路一样
+- 最后 `CheckWallet` 干净，两张单 `CheckOrderMoney` 干净
 
 ### B-S54 外卖单换到便宜的配送区，余额退回（`TestBalanceSampleGZS4_CheaperAreaGivesBack`，凭证 `refund`、`spend`、`return`，规则 W4、W6、W20；PRICING_CHECK.md 规则 GZ7、P4、样例 GZ-S4；改资料第二批上，docs/ORDER_EDIT_DESIGN.md 第 12.3 节）
 

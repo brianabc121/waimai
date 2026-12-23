@@ -61,8 +61,8 @@ extend({
   'dv.b.errors': ['出错', 'Errors'],
   'dv.b.errors_text': ['出错时回 {"error": {"code", "message", "details", "request_id"}}：按 code 判断，message 是给人看的，会改。', 'An error answers {"error": {"code", "message", "details", "request_id"}}: act on code; message is for people and may change.'],
   'dv.b.two': ['后台同款接口', "The back office's endpoints"],
-  'dv.b.two_text': ['上面的规矩说的是稳定接口 /open/v1。同一把密钥也能调后台同款接口 /api/v1/merchant/…（就是商家后台页面用的那一套），它跟着后台改、不承诺不变，改之前在改动记录里公告。',
-    "These rules are the stable API's, /open/v1. The same key also calls the back office's own endpoints, /api/v1/merchant/… (what the back office's pages use): they change with the back office and promise nothing, and changes are announced in the changelog first."],
+  'dv.b.two_text': ['上面的规矩说的是稳定接口 /open/v1。同一把密钥也能调后台同款接口 /api/v1/merchant/…（就是商家后台页面用的那一套），它跟着后台改、不承诺不变，改之前在改动记录里公告。读的接口照密钥的权限都能调；写的接口只开放逐个看过、登记了的，后台新加的写接口登记之前回 403 KEY_NOT_ALLOWED（details.why = "unlisted"）。',
+    "These rules are the stable API's, /open/v1. The same key also calls the back office's own endpoints, /api/v1/merchant/… (what the back office's pages use): they change with the back office and promise nothing, and changes are announced in the changelog first. A key reads what its permissions allow; it writes only what was looked at and listed for keys, and a write the back office gained since answers 403 KEY_NOT_ALLOWED (details.why = \"unlisted\") until it is listed."],
 
   // rate limits
   'dv.l.intro': ['每把密钥单独算，同一个商户的所有密钥再合起来算一层。超了回 429 RATE_LIMITED，details.limit 说是哪一层，带 Retry-After（秒）。每个回应都带 RateLimit-Policy 和 RateLimit 头，看着还剩多少再发。',
@@ -212,6 +212,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.16': ['后台同款接口收紧：写的接口只开放逐个看过、登记了的，没登记的回 403 KEY_NOT_ALLOWED（details.why = "unlisted"）；店主专属的设置、给桌台平板和叫号屏配对、向平台举报和申诉、带教人的实操确认不开放（why = "never"）；员工列表不再给登录名和手机号；录用求职者时不能顺带建员工账号（带 add_staff 回 KEY_NOT_ALLOWED）。稳定接口 /open/v1 只有一处变了：代客下单 POST /stores/{store}/manual-orders 带 credit（用顾客的店铺余额付款）要密钥开着“动钱”，没开回 403 KEY_NOT_ALLOWED（why = "money_off"），和后台同款一样。',
+    "The back office's endpoints are tighter: a key writes only what was looked at and listed for keys, the rest answers 403 KEY_NOT_ALLOWED (details.why = \"unlisted\"); what only the owner sets, pairing a table's tablet or a queue screen, reports and appeals to the platform and a trainer's sign-off are not a key's (why = \"never\"); the staff list no longer carries sign-in names or phones; hiring an applicant never makes a staff account with it (add_staff answers KEY_NOT_ALLOWED). One thing changed in the stable API /open/v1: a manual order (POST /stores/{store}/manual-orders) with credit, paid from the customer's balance at the store, needs 动钱 on the key and answers 403 KEY_NOT_ALLOWED (why = \"money_off\") without it, as the back office's endpoint does."],
   'dv.c.15': ['平台服务费欠费停用：商户欠平台服务费到上限（或最早一笔拖欠太久）后只能查看，写接口回 402 FEE_LOCKED（details 带 currency、due、limit、why：limit 或 overdue）；把停用前的订单和已开的桌做完、给顾客退款照常。新事件 merchant.fee_locked、merchant.fee_unlocked（对象带 fee_locked：现在是不是只能查看），所有密钥都能订。付清后自动恢复，密钥最多晚 10 秒跟上。',
     'Look-only for unpaid platform service fees: a merchant that owes its limit (or whose oldest fee stood too long) can only be read; writes answer 402 FEE_LOCKED (details: currency, due, limit, why: limit or overdue), except finishing the orders and open tables it had and refunding customers. The events merchant.fee_locked and merchant.fee_unlocked (the object carries fee_locked, as it is now), which any key may have. It works again by itself once paid off, a key at most 10 seconds later.'],
   'dv.c.14': ['新事件 order.rider_swapped：骑手配送途中车坏了或出事故，订单换了骑手。previous 带 mode（meet 路上交接、back 带回店里、remake 店里重做）、from_rider_id 和 from_rider_name（原骑手）、to_rider_id 和 to_rider_name（接手的骑手，带回和重做时为空，之后再派走 order.status_changed）、at（接手或安排的时间）。订单金额不变。',
