@@ -90,6 +90,8 @@ type GroupMsg struct {
 	Sys   *GroupSys `json:"sys,omitempty"`
 	// Voice: a voice message (kind voice) of a group customers made (owngroups_voice.go)
 	Voice *GroupVoice `json:"voice,omitempty"`
+	// Poll: a poll (kind poll) of a group customers made (owngroups_poll.go)
+	Poll *OwnPollView `json:"poll,omitempty"`
 	// the store's desk alone (docs/READ_RECEIPT_DESIGN.md §7): Views, of the
 	// store's message, how many members read it; ReadAt and ReadBy, of a
 	// customer's, when it was first seen at the store and by whom (§6.1)
@@ -213,13 +215,30 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 	}
 	// a grey line of an own group names people too
 	sys := map[int64]*ownSysLine{}
+	polls := map[int64]*ownPoll{}
 	if g.own() {
+		var pollMsgs []int64
 		for _, m := range ms {
 			if m.Kind == "sys" {
 				l := readOwnSys(m.Body)
 				sys[m.ID] = l
 				people = append(people, l.By, l.Who)
 			}
+			if m.Kind == "poll" && m.Status != "removed" && m.Status != "deleted" {
+				pollMsgs = append(pollMsgs, m.ID)
+				refs = append(refs, readOwnPoll(m.Body).cards()...)
+			}
+		}
+		// a poll names those who chose each answer, and its reader may keep the group
+		var err error
+		if polls, err = loadOwnPolls(ctx, a.DB, pollMsgs, r); err != nil {
+			return err
+		}
+		for _, p := range polls {
+			people = append(people, p.people()...)
+		}
+		if len(polls) > 0 && r.CustomerID != 0 {
+			people = append(people, r.CustomerID)
 		}
 	}
 	faces, err := customerFaces(ctx, a.DB, people)
@@ -351,6 +370,16 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 		if m.Kind == "voice" {
 			m.Voice = groupVoiceOf(m.voice, m.voiceSec)
 		}
+		if m.Kind == "poll" {
+			if p := polls[m.ID]; p != nil {
+				keeper := roles[r.CustomerID].Role == "owner" || roles[r.CustomerID].Role == "admin"
+				m.Poll = p.view(m.Body, r, keeper, views, func(id int64) OwnPollVoter {
+					f := faces[id]
+					return OwnPollVoter{Handle: f.Handle, Name: nameOf(id), Avatar: f.Avatar}
+				})
+			}
+			m.Body = ""
+		}
 		if !r.staffSide() {
 			m.Offer = false
 		}
@@ -377,7 +406,7 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			}
 		}
 		if q, ok := quoted[m.replyID]; ok {
-			qt := &GroupQuote{Seq: q.Seq, Name: who(q).Name, Kind: q.Kind, Text: cutText(q.Body, 60)}
+			qt := &GroupQuote{Seq: q.Seq, Name: who(q).Name, Kind: q.Kind, Text: cutText(pollLast(q.Kind, q.Body), 60)}
 			if q.Kind == "sticker" {
 				qt.Text = ""
 			}
@@ -881,6 +910,8 @@ type GroupSendIn struct {
 	// Voice: the token of a voice message recorded for this group (one customers made)
 	Voice string    `json:"voice"`
 	Cards []CardRef `json:"cards"`
+	// Poll: the poll a member of a group customers made starts (kind poll)
+	Poll *OwnPollIn `json:"poll"`
 	// ReplyTo is the seq of the message answered
 	ReplyTo int64 `json:"reply_to"`
 	// AtStore: a customer @-ing the store; Mentions: the customers the staff @
@@ -932,11 +963,21 @@ func (in *GroupSendIn) clean() error {
 		if utf8.RuneCountInString(in.Body) > cardNoteMax {
 			return ErrValidation("the words with the cards are too long")
 		}
+	case "poll":
+		if err := in.Poll.clean(); err != nil {
+			return err
+		}
+		// a poll answers nothing and @-s nobody; its words are made when it is kept
+		in.Body, in.Image, in.Cards = "", "", nil
+		in.ReplyTo, in.At, in.AtAll = 0, nil, false
 	default:
 		return ErrValidation("unknown kind")
 	}
 	if in.Kind != "voice" {
 		in.Voice = ""
+	}
+	if in.Kind != "poll" {
+		in.Poll = nil
 	}
 	if len(in.Lang) > 12 {
 		in.Lang = ""
@@ -1122,9 +1163,10 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 	} else if own {
 		return a.ownGroupSend(ctx, customerID, groupID, in)
 	}
-	// a store's group: no member @s another, nor everyone, and no voice messages
+	// a store's group: no member @s another, nor everyone, no voice messages,
+	// and its polls are the store's (groups_perks.go)
 	in.At, in.AtAll = nil, false
-	if in.Kind == "voice" {
+	if in.Kind == "voice" || in.Kind == "poll" {
 		return nil, ErrValidation("unknown kind")
 	}
 	rules, err := a.groupRules(ctx)
@@ -1356,7 +1398,7 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
-	if in.Kind == "voice" {
+	if in.Kind == "voice" || in.Kind == "poll" {
 		return nil, ErrValidation("unknown kind")
 	}
 	in.AtStore = false

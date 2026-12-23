@@ -90,15 +90,20 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 	if err != nil {
 		return nil, err
 	}
-	var stickerKind, stickerText string
+	// what the lists say of it, when that is not the words themselves
+	var lastKind, lastText string
+	said := in.Body
+	if in.Kind == "poll" {
+		said, lastKind, lastText = in.Poll.words(), "poll", cutText(in.Poll.Question, 80)
+	}
 	if in.Kind == "sticker" {
 		if err := a.checkStickerSend(ctx, "customer", 0, in.Body); err != nil {
 			return nil, err
 		}
-		stickerKind, stickerText = a.stickerStored(ctx, in.Body)
-	} else if in.Body != "" {
+		lastKind, lastText = a.stickerStored(ctx, in.Body)
+	} else if said != "" {
 		// the words that never go out, and nothing else: links, numbers and accounts are let be
-		chk, err := a.checkText(ctx, in.Body, true)
+		chk, err := a.checkText(ctx, said, true)
 		if err != nil {
 			return nil, err
 		}
@@ -189,6 +194,11 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 				return err
 			}
 		}
+		if in.Kind == "poll" {
+			if err := a.ownPollStart(ctx, tx, customerID, groupID, &in); err != nil {
+				return err
+			}
+		}
 		// the message answered: one of the group's that is still there, no grey line
 		var replyID, replyCustomer int64
 		if in.ReplyTo > 0 {
@@ -243,14 +253,25 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 			if err := ownFlood(ctx, tx, rules, customerID, groupID, hash); err != nil {
 				return err
 			}
+		case in.Kind == "poll":
+			// the same poll, to group after group
+			hash = a.normHash("poll\n" + said)
+			if err := ownFlood(ctx, tx, rules, customerID, groupID, hash); err != nil {
+				return err
+			}
 		}
 		id, seq, err := a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in,
-			Cards: cards, ReplyID: replyID, Mentions: mentions, Status: "published", Hash: hash, LastKind: stickerKind, LastText: stickerText,
+			Cards: cards, ReplyID: replyID, Mentions: mentions, Status: "published", Hash: hash, LastKind: lastKind, LastText: lastText,
 			AtAll: in.AtAll})
 		if err != nil {
 			return err
 		}
 		msgID = id
+		if in.Kind == "poll" {
+			if err := ownPollStarted(ctx, tx, customerID, groupID, id, in.Poll); err != nil {
+				return err
+			}
+		}
 		if len(cards) > 0 && cards[0].K == "news" {
 			if _, err := a.newsShared(ctx, tx, cards[0].ID, "group", ""); err != nil {
 				return err

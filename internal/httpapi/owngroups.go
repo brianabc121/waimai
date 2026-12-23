@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -54,6 +57,11 @@ func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/customer/own-groups/:id/log", s.ownLog)
 	// a voice message: recorded first, then sent as a message with the token
 	api.POST("/customer/own-groups/:id/voice", w, s.ownVoice)
+	// polls (§11.1): a poll is started as a message of kind poll
+	api.GET("/customer/own-groups/:id/polls", s.ownPolls)
+	api.POST("/customer/own-polls/:id/vote", w, s.ownPollVote)
+	api.POST("/customer/own-polls/:id/end", w, s.ownPollEnd)
+	api.GET("/customer/own-polls/stores", s.ownPollStores)
 	api.POST("/customer/own-groups/:id/messages/:seq/delete", w, s.ownMsgDelete)
 	api.GET("/customer/own-groups/:id/requests", s.ownRequests)
 	api.POST("/customer/own-groups/:id/requests/:rid", w, s.ownRequestDecide)
@@ -268,6 +276,47 @@ func (s *Server) ownVoice(c *gin.Context) {
 			return
 		}
 		reply(c, gin.H{"token": v.Src, "sec": v.Sec}, nil)
+	}
+}
+
+func (s *Server) ownPolls(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	var ids []int64
+	for _, x := range strings.Split(c.Query("ids"), ",") {
+		if n, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64); err == nil && n > 0 {
+			ids = append(ids, n)
+		}
+	}
+	list, err := s.App.OwnPolls(c, cu.ID, id, ids, reqLang(c))
+	reply(c, gin.H{"polls": list}, err)
+}
+
+func (s *Server) ownPollVote(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Choices []int `json:"choices"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.OwnPollVote(c, cu.ID, id, in.Choices, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) ownPollStores(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		list, err := s.App.OwnPollStores(c, cu.ID, reqLang(c))
+		reply(c, gin.H{"stores": list}, err)
+	}
+}
+
+func (s *Server) ownPollEnd(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.OwnPollEnd(c, cu.ID, id, reqLang(c))
+		reply(c, out, err)
 	}
 }
 
