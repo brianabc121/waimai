@@ -185,7 +185,7 @@
 | [SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md) | 二手闲置和求职招聘（发布、会话、见面点、互评、降价提醒） | **已落实** | #213、#218、#219、#221 | 后来改过：入口从商城首页移到广场（PR #244）；招聘开放给所有人和各行业，见 [OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md)；全城看改成按城市中心 100 公里，见 [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)；文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）；代码审查 21f1e0c 第 6 批（PR #618）：筛选面板的价格点外面也生效、会话最后一句不显示“[event]”、发送时接着打字不重复 |
 | [OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md) | 招聘对所有人和各行业开放（“只招人”的商家、个人发布、14 个行业，不要营业执照） | **已落实** | #248、#260、#264 | 后来改过：代码审查 21f1e0c 第 3 批（PR #613）：住家工作的用词补上分开写的（live in maid、stay in 等），照样先审；代码审查 21f1e0c 第 6 批（PR #618）：英文的法定最低年龄写法放行、换国家时打的字不丢 |
 | [SEEKER_CARD_DESIGN.md](SEEKER_CARD_DESIGN.md) | 求职名片改版（名片头、四组卡片点哪改哪、精简名片四处共用） | **已落实** | #246 |  |
-| [MEETUP_DESIGN.md](MEETUP_DESIGN.md) | 活动召集（附近活动）：顾客和商家都能发起、大家报名，人够了就办；广场加“活动”频道、发到动态和群聊、链接和二维码报名、候补和成行、签到和爽约、活动群、商家签到送券和收费挂课程名额、安全和平台审核 | **只有方案** |  | 2026-12-23 只有方案和效果图（docs/mockups/meetup-screens/），等 brian 回 Q1–Q18；落实时会改：广场从四个频道变五个（[PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md)、[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)）、活动帖的热度照广场热度方案（另一个线程在写）、帖子上挂卡片和“拼单发到广场”同一套（[MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) 第 21 节，拼单那边正在写） |
+| [MEETUP_DESIGN.md](MEETUP_DESIGN.md) | 活动召集（附近活动）：顾客和商家都能发起、大家报名，人够了就办；广场加“活动”频道、发到动态和群聊、链接和二维码报名、候补和成行、签到和爽约、活动群、商家签到送券和收费挂课程名额、安全和平台审核 | **只有方案** |  | 2026-12-23 只有方案和效果图（docs/mockups/meetup-screens/），等 brian 回 Q1–Q18；落实时会改：广场从四个频道变五个（[PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md)、[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)）、活动帖的热度照广场热度方案（PLAZA_HEAT_DESIGN.md 第 5.5 节，PR #656）、帖子上挂卡片和“拼单发到广场”同一套（[MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) 第 21 节，拼单那边正在写） |
 
 ## 九、服务行业和集运
 
