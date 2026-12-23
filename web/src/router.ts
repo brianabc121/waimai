@@ -114,6 +114,12 @@ export const router = createRouter({
         { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
         { path: '/chat/rider/:order', component: () => import('./views/chat/RiderChat.vue'), props: r => ({ order: String(r.params.order), side: 'customer' }) },
         { path: '/chat/:slug', component: () => import('./views/chat/ChatView.vue'), props: true },
+        // a group customers made (docs/USER_GROUP_DESIGN.md §14.4): making one, its invitation, settings, members and those who ask to come in
+        { path: '/groups/new', component: () => import('./views/groups/OwnGroupNew.vue') },
+        { path: '/groups/:id(\\d+)/invite', component: () => import('./views/groups/OwnGroupInvite.vue'), props: true },
+        { path: '/groups/:id(\\d+)/settings', component: () => import('./views/groups/OwnGroupSettings.vue'), props: true },
+        { path: '/groups/:id(\\d+)/members', component: () => import('./views/groups/OwnGroupMembers.vue'), props: true },
+        { path: '/groups/:id(\\d+)/requests', component: () => import('./views/groups/OwnGroupRequests.vue'), props: true },
         { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
         // a group's home and its own posts (docs/PROFILE_MOMENTS_DESIGN.md §7)
         { path: '/groups/:id(\\d+)/home', component: () => import('./views/groups/GroupHome.vue'), props: true },
@@ -153,6 +159,8 @@ export const router = createRouter({
     { path: '/me/feedback', component: () => import('./views/me/MeFeedback.vue') },
     // customer groups (docs/CUSTOMER_GROUP_DESIGN.md §17.4): a code's page, and a group
     { path: '/g/:code', component: () => import('./views/groups/GroupJoin.vue'), props: true },
+    // the invitation to a group customers made: what it is, and one button in (docs/USER_GROUP_DESIGN.md §6.2)
+    { path: '/j/:code', component: () => import('./views/groups/OwnGroupJoin.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },

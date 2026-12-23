@@ -4,6 +4,11 @@
 // notice under it, the messages, and a box that says why it is closed when
 // the member may not speak now. Words, stickers, pictures and the store's
 // products go in; tapping a message answers it, hides its writer or reports it.
+//
+// A group customers made (docs/USER_GROUP_DESIGN.md §7, mockup 03) is the
+// same page: its picture is its members' faces, grey lines say who came,
+// members @ each other, its owner and admins take a message down, and "…"
+// opens its settings instead of the store's group info.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
@@ -27,6 +32,8 @@ import CardPicker from '../chat/CardPicker.vue'
 import StickerBig from '../chat/StickerBig.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
 import StickerSuggest from '../chat/StickerSuggest.vue'
+import { answerOwnOffer, deleteOwnMsg, offerOwnGroup, openOutside, ownError, ownMembers, ownWhy, type OwnMember } from '../../ownGroups'
+import GroupAva from './GroupAva.vue'
 import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
 import PersonCard from '../profile/PersonCard.vue'
@@ -37,6 +44,7 @@ import { groupHomePath, refusePick } from '../../groupHome'
 import '../chat/chatpage.css'
 import '../chat/chatpane.css'
 import '../im/im.css'
+import './own.css'
 import { hm, layout, PHOTO_MAX } from '../../im/msgs'
 import { useSeen } from '../../im/seen'
 import { groupLines } from '../../im/groupLine'
@@ -66,6 +74,11 @@ const more = ref(false), error = ref(''), notice = ref(''), ready = ref(false)
 const homeDot = ref(false)
 const box = ref<HTMLElement | null>(null)
 const signedIn = ref(false)
+// a group customers made: what the member is in it
+const own = computed(() => view.value?.group.kind === 'own')
+const ownInfo = computed(() => view.value?.own)
+const isAdmin = computed(() => own.value && !!ownInfo.value && ownInfo.value.role !== 'member')
+const oops = (e: unknown) => own.value ? ownError(e) : groupError(e)
 
 // What this page is still sending, or could not send; g is the group it was
 // written in (the page may open another group meanwhile: review 5b80f72
@@ -91,7 +104,7 @@ function add(ms: GroupMsg[], opening = false) {
     if (i >= 0) list.value[i] = m
     else {
       list.value.push(m)
-      if (!m.mine && m.kind !== 'deleted') theirs++
+      if (!m.mine && m.kind !== 'deleted' && m.kind !== 'sys') theirs++
       if (m.mine) mine = true
       if (m.at_me && !opening && !scroll.atBottom.value) ats.value.push(m.seq)
     }
@@ -159,7 +172,7 @@ function markRead() { seenCtl.check() }
 // the store's desk saw up to this message: the member's own up to it are ✓✓ "店员看过" (§7)
 const storeRead = ref(0)
 function receiptNote(m: GroupMsg): string {
-  if (!m.mine || m.status !== 'published' || m.kind === 'deleted') return ''
+  if (!m.mine || m.status !== 'published' || m.kind === 'deleted' || own.value) return ''
   return m.seq <= storeRead.value ? `${t('rcp.g_seen')} · ${t('rcp.g_private')}` : t('rcp.g_unseen', { t: hm(m.sent_at) })
 }
 
@@ -202,7 +215,7 @@ async function load(hint = false) {
   if (first) {
     more.value = v.more; list.value = []; add(v.messages, true)
     // open at the first message not read yet, under "N new messages" (§6.4)
-    const fresh = list.value.filter(m => m.seq > v.me.read_seq && !m.mine && m.kind !== 'deleted')
+    const fresh = list.value.filter(m => m.seq > v.me.read_seq && !m.mine && m.kind !== 'deleted' && m.kind !== 'sys')
     newSeq.value = fresh[0]?.seq ?? 0; newCount.value = fresh.length
     ats.value = fresh.filter(m => m.at_me).map(m => m.seq)
     const f = Number(route.query.find)
@@ -214,6 +227,8 @@ async function load(hint = false) {
   if (first || v.me.wait_secs !== wait.value) countDown(v.me.wait_secs)
   ready.value = true
   document.title = v.group.name
+  // "群资料" asked for by the address (the inbox's "about"): an own group's is its settings page
+  if (first && v.group.kind === 'own' && route.query.info === '1') { info.value = false; void router.replace(`/groups/${g}/settings`) }
   void keep(cacheKey(), JSON.parse(JSON.stringify({ view: { ...v, messages: [] }, list: list.value.slice(-CACHE_MSGS) })))
   markNotice()
   markRead()
@@ -242,7 +257,7 @@ onBeforeUnmount(() => { alive = false; clearInterval(tick); clearInterval(rushTi
 watch(gid, (now, was) => {
   // the words being written, and the message answered, stay with the group they were for (review 58fcf7d L43)
   if (was) { clearTimeout(draftTimer); setDraft(`group:${was}`, draft.value) }
-  draft.value = now ? draftOf(`group:${now}`) : ''; answering.value = null; atStore.value = false
+  draft.value = now ? draftOf(`group:${now}`) : ''; answering.value = null; atStore.value = false; clearAts()
   // nothing of the group before stays: its messages on their way go to it
   // and are not shown here, its live hints stop (review 5b80f72 F10b-5)
   more.value = false; newSeq.value = 0; newCount.value = 0; ats.value = []; error.value = ''; notice.value = ''; picked.value = 0; tapped.clear()
@@ -312,7 +327,7 @@ async function deliver(p: Pending) {
     // other messages so stopped (review 5b80f72 F10b-8)
     if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { p.gated = true; if (!gate.open) await openGate(); return }
     if (e instanceof ApiError && e.code === 'TOO_SOON') showWait(Number(e.details?.wait_secs ?? 1))
-    notice.value = groupError(e)
+    notice.value = oops(e)
     void load().catch(() => null) // why it failed may show: muted, left, the group closed
   }
 }
@@ -345,10 +360,42 @@ function send() {
   // the first words asked first: the text stays in the box until they are passed
   if (canSend.value && me.value?.gate?.length) { gateThen = send; void openGate(); return }
   const reply = answering.value
-  if (!queue({ kind: 'text', body: text, reply_to: reply?.seq, at_store: atStore.value },
-    { reply: reply ? quoteOf(reply) : undefined })) return
-  draft.value = ''; answering.value = null; atStore.value = false
+  if (!queue({ kind: 'text', body: text, reply_to: reply?.seq, at_store: atStore.value, ...(own.value ? { at: ats2.value.map(a => a.handle), at_all: atAll.value } : {}) },
+    { reply: reply ? quoteOf(reply) : undefined, mentions: own.value && ats2.value.length ? ats2.value.map(a => a.name) : undefined, at_all: own.value && atAll.value })) return
+  draft.value = ''; answering.value = null; atStore.value = false; clearAts()
 }
+// ---- @ in a group customers made (§7.3): members picked from the list, by
+// the button or as "@" is typed; everyone, for its owner and admins ----
+const ats2 = ref<{ handle: string; name: string }[]>([]), atAll = ref(false)
+const atPick = ref<{ list: OwnMember[]; typed: boolean; q: string } | null>(null)
+function clearAts() { ats2.value = []; atAll.value = false; atPick.value = null }
+async function openAt(typed = false) {
+  plus.value = false
+  atPick.value = { list: [], typed, q: '' }
+  try {
+    const r = await ownMembers(gid.value)
+    if (atPick.value) atPick.value.list = r.members.filter(m => !m.me)
+  } catch (e) { atPick.value = null; notice.value = ownError(e) }
+}
+const atShown = computed(() => {
+  const p = atPick.value, q = p?.q.trim().toLowerCase() ?? ''
+  return (p?.list ?? []).filter(m => !q || m.name.toLowerCase().includes(q))
+})
+// the "@" typed to open the list goes: the name stands above the box instead
+function dropTyped() {
+  const p = atPick.value, el = input.value
+  if (!p?.typed) return
+  const at = el?.selectionStart ?? draft.value.length
+  if (draft.value[at - 1] === '@') draft.value = draft.value.slice(0, at - 1) + draft.value.slice(at)
+}
+function pickAt(m: OwnMember) {
+  dropTyped()
+  if (!ats2.value.some(a => a.handle === m.handle) && ats2.value.length < 20) ats2.value.push({ handle: m.handle, name: m.name })
+  atPick.value = null
+  void nextTick(() => input.value?.focus())
+}
+function pickAll() { dropTyped(); atAll.value = true; atPick.value = null; void nextTick(() => input.value?.focus()) }
+function typed(e: Event) { if (own.value && (e as InputEvent).data === '@' && canSend.value) void openAt(true) }
 function key(e: KeyboardEvent) {
   if (!sendKey(e)) return
   e.preventDefault(); send()
@@ -459,7 +506,7 @@ const sendReport = (reason: string, note: string) => reportInGroup(gid.value, re
 // ---- the menu of a message (docs/IM_UX_DESIGN.md §6.6–§6.9): held on a phone,
 // right-clicked or "更多操作" on a computer; reactions counted, never who ----
 // (nor the line of a post to the group: it shows no reactions, and one tapped onto it was never seen; review 21f1e0c F10b-11)
-const shown = (m: GroupMsg) => m.id > 0 && m.status === 'published' && m.kind !== 'deleted' && m.kind !== 'perk' && m.kind !== 'post'
+const shown = (m: GroupMsg) => m.id > 0 && m.status === 'published' && m.kind !== 'deleted' && m.kind !== 'perk' && m.kind !== 'post' && m.kind !== 'sys'
 const canReact = (m: GroupMsg) => !!me.value?.member && shown(m)
 const canAnswer = (m: GroupMsg) => canSend.value && shown(m)
 const recallable = (m: GroupMsg) => m.id > 0 && !!m.mine && m.kind !== 'deleted' && m.status !== 'removed' && Date.now() - Date.parse(m.sent_at) < RECALL_MS
@@ -484,15 +531,29 @@ function reedit(m: GroupMsg) {
   const text = unsent.take(m.seq)
   if (text) { draft.value = draft.value.trim() ? draft.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
 }
+// reports of a group customers made come with the platform's page for them (第一批下)
+const canReport = (m: GroupMsg) => !m.mine && !own.value
+// its owner and admins take down what another wrote (ZQ13)
+const canDelete = (m: GroupMsg) => isAdmin.value && !m.mine && shown(m) && m.who.role !== 'owner' && view.value?.group.status === 'active'
 const menuItems = (m: GroupMsg): MenuItem[] => [
   ...(!m.mine && m.who.kind === 'customer' ? [{ key: 'hide', label: t('grp.hide') }] : []),
-  ...(!m.mine ? [{ key: 'report', label: t('grp.report'), danger: true }] : []),
+  ...(canDelete(m) ? [{ key: 'del', label: t('ug.del_msg'), danger: true }] : []),
+  ...(canReport(m) ? [{ key: 'report', label: t('grp.report'), danger: true }] : []),
 ]
+async function delMsg(m: GroupMsg) {
+  picked.value = 0
+  if (!window.confirm(t('ug.del_msg_confirm'))) return
+  try {
+    await deleteOwnMsg(gid.value, m.seq)
+    Object.assign(m, { kind: 'deleted', body: '', image: '', cards: [], sticker: undefined, reacts: undefined, deleted_by: 'admin' })
+  } catch (e) { notice.value = ownError(e) }
+}
 function menuAnswer(m: GroupMsg) { msgMenu.value = null; answer(m) }
 function menuPick(key: string) {
   const m = msgMenu.value?.m
   msgMenu.value = null
   if (m && key === 'hide') void hide(m)
+  if (m && key === 'del') void delMsg(m)
   if (m && key === 'report') report(m)
 }
 // a picture or a name opens a card (docs/PROFILE_MOMENTS_DESIGN.md §5): the
@@ -624,7 +685,7 @@ function openShare() { info.value = false; sharing.value = true }
 // ---- showing ----
 // the days and the runs of one sender (§6.3)
 const lay = computed(() => layout(list.value, m => Date.parse(m.sent_at),
-  m => m.kind === 'deleted' || m.kind === 'perk' || m.kind === 'post' ? '' : m.mine ? 'me' : `${m.who.kind}:${m.who.handle ?? m.who.name}`))
+  m => m.kind === 'deleted' || m.kind === 'perk' || m.kind === 'post' || m.kind === 'sys' ? '' : m.mine ? 'me' : `${m.who.kind}:${m.who.handle ?? m.who.name}`))
 // pictures full screen: those every member can see
 const picAt = ref(-1)
 const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.image && !m.image.startsWith('blob:') && m.status !== 'pending')
@@ -650,9 +711,26 @@ const brand = computed(() => view.value?.group.brand.name ?? '')
 const closed = computed(() => {
   const v = view.value
   if (!v) return ''
-  if (!v.me.member) return t('grp.left_note')
-  return v.me.can_send ? '' : whyLine(v.me)
+  // a group customers made, closed over its members: they read it for a while yet
+  if (!v.me.member) return v.group.kind === 'own' && v.me.why === 'dissolved' ? t('grp.why.dissolved') : t('grp.left_note')
+  return v.me.can_send ? '' : v.group.kind === 'own' ? ownWhy(v.me) : whyLine(v.me)
 })
+// ---- a group customers made: its settings, and what waits for its owner ----
+function openInfo() {
+  if (own.value) void router.push(`/groups/${gid.value}/settings`)
+  else info.value = true
+}
+const offerBusy = ref(false)
+async function answerOffer(accept: boolean) {
+  if (offerBusy.value || (accept && !window.confirm(t('ug.offer_confirm')))) return
+  offerBusy.value = true
+  try { await answerOwnOffer(gid.value, accept); state = ''; await load() } catch (e) { notice.value = ownError(e) } finally { offerBusy.value = false }
+}
+async function takeBackOffer() {
+  if (offerBusy.value) return
+  offerBusy.value = true
+  try { await offerOwnGroup(gid.value, ''); state = ''; await load() } catch (e) { notice.value = ownError(e) } finally { offerBusy.value = false }
+}
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
 // the group's home, at a post the line in the chat told of (docs/PROFILE_MOMENTS_DESIGN.md §7.1, §7.4)
 // the group's home is its members', while the group runs: someone who left
@@ -661,6 +739,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 // home answered them "你不在这个群里" over an empty cover (review 21f1e0c F10b-6)
 const hasHome = computed(() => !!view.value?.me.member && view.value.group.status === 'active')
 function toHome(post = 0) {
+  if (own.value) { openInfo(); return }
   if (!hasHome.value) { info.value = true; return }
   homeDot.value = false; void router.push(groupHomePath(gid.value, post))
 }
@@ -677,18 +756,37 @@ async function refuse(m: GroupMsg) {
       <button :aria-label="t('back')" data-testid="gc-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
       <!-- the group's picture: the brand's with "群" (docs/PROFILE_MOMENTS_DESIGN.md §7.1); it and the name open the group's home -->
-      <button v-if="view" type="button" class="gc-ava" :aria-label="t('gh.title')" :title="t('gh.title')" data-testid="gc-ava" @click="toHome()">
+      <!-- a group customers made: its members' faces, and its settings behind them -->
+      <button v-if="view && own" type="button" class="gc-ava own" :aria-label="t('ug.settings')" :title="t('ug.settings')" data-testid="gc-ava" @click="openInfo">
+        <GroupAva :name="view.group.name" :avatar="view.group.avatar" :faces="view.group.faces" :size="36" /></button>
+      <button v-else-if="view" type="button" class="gc-ava" :aria-label="t('gh.title')" :title="t('gh.title')" data-testid="gc-ava" @click="toHome()">
         <img v-if="view.group.brand.logo" :src="view.group.brand.logo" alt="" /><i v-else>{{ [...view.group.brand.name][0] }}</i><b>{{ t('grp.mark') }}</b>
         <span v-if="homeDot" class="gc-dot" :aria-label="t('gh.home_new')" data-testid="gc-home-dot"></span></button>
       <b v-if="view" class="ch-ttl gc-ttl" role="button" tabindex="0" data-testid="gc-ttl" @click="toHome()" @keydown.enter="toHome()"><span data-testid="gc-name">{{ view.group.name }}</span>
-        <small>{{ t('grp.members', { n: view.group.members }) }} · {{ speakLine(view.group.speak) }}</small></b>
+        <small v-if="own">{{ t('grp.members', { n: view.group.members }) }}</small>
+        <small v-else>{{ t('grp.members', { n: view.group.members }) }} · {{ speakLine(view.group.speak) }}</small></b>
       <b v-else>{{ t('grp.title') }}</b>
-      <button v-if="view" class="gc-more" :aria-label="t('gh.settings')" data-testid="gc-info" @click="info = true">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button>
+      <button v-if="view" class="gc-more" :aria-label="t(own ? 'ug.settings' : 'gh.settings')" data-testid="gc-info" @click="openInfo">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+        <span v-if="isAdmin && ownInfo?.requests" class="gc-dot" data-testid="gc-req-dot"></span></button>
     </header>
     <button v-if="view?.notice" type="button" class="gc-notice" :class="{ lit: noticeNew }" data-testid="gc-notice" @click="noticeOpen = !noticeOpen; noticeNew = false">
       <b>📢 {{ t('grp.notice') }}</b><span :class="{ full: noticeOpen }">{{ view.notice.text }}</span></button>
     <div v-if="noticeOpen && noticeRefs.length" class="gc-notice-cards"><CardMessage :refs="noticeRefs" :views="noticeViews" viewer="customer" :mine="false" @go="go" /></div>
+    <!-- a group customers made: those who ask to come in, and the group offered to one of its members -->
+    <router-link v-if="isAdmin && ownInfo?.requests" :to="`/groups/${gid}/requests`" class="gc-own-bar" data-testid="gc-requests">
+      <span>{{ t('ug.req_bar', { n: ownInfo.requests }) }}</span><b class="rtl-flip" aria-hidden="true">›</b></router-link>
+    <div v-if="ownInfo?.transfer" class="gc-own-bar" data-testid="gc-offer" :data-to-me="ownInfo.transfer.to_me">
+      <template v-if="ownInfo.transfer.to_me">
+        <span>{{ t('ug.offer_to_me', { name: ownInfo.transfer.name }) }}</span>
+        <button type="button" class="btn small primary" :disabled="offerBusy" data-testid="gc-offer-yes" @click="answerOffer(true)">{{ t('ug.offer_yes') }}</button>
+        <button type="button" class="btn small" :disabled="offerBusy" data-testid="gc-offer-no" @click="answerOffer(false)">{{ t('ug.offer_no') }}</button>
+      </template>
+      <template v-else>
+        <span>{{ t('ug.offer_wait', { name: ownInfo.transfer.name }) }}</span>
+        <button type="button" class="btn small" :disabled="offerBusy" data-testid="gc-offer-back" @click="takeBackOffer">{{ t('ug.offer_back') }}</button>
+      </template>
+    </div>
     <div v-if="error || (!ready && live.error.value)" class="banner bad" style="margin:12px" data-testid="gc-error">{{ error || live.error.value }}</div>
     <div v-if="notice" class="banner" style="margin:8px 12px 0" data-testid="gc-notice-line" @click="notice = ''">{{ notice }}</div>
 
@@ -696,6 +794,7 @@ async function refuse(m: GroupMsg) {
       <div class="ix-wrap">
       <div ref="box" class="cp-list gc-list" role="log" :aria-label="view.group.name" data-testid="gc-list" @click.self="picked = 0">
         <button v-if="more" type="button" class="btn link small gc-older" data-testid="gc-older" @click="scroll.older()">{{ t('grp.more') }}</button>
+        <div v-else-if="own" class="gm-tip" data-testid="gc-own-tip">{{ view.history_days > 0 ? t('grp.history_note', { n: view.history_days }) : t('ug.history_none') }} · {{ t('ug.own_tip') }}</div>
         <div v-else class="gm-tip">{{ t('grp.history_note', { n: view.history_days }) }}</div>
         <template v-for="(m, i) in list" :key="m.seq">
           <div v-if="i === welcomeAt" class="gc-welcome" data-testid="gc-welcome">
@@ -709,7 +808,7 @@ async function refuse(m: GroupMsg) {
           </div>
           <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
           <div v-if="m.seq === newSeq" class="ix-new" data-new data-testid="gc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
-          <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]"
+          <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]" :links="own" @link="openOutside"
             :seen="!!m.mine && m.seq <= storeRead" :data-react-new="m.mine && reactsNew(m.reacts) ? m.seq : null"
             :perk-busy="!!m.perk && perkBusy === m.perk.id" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
             @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
@@ -719,7 +818,8 @@ async function refuse(m: GroupMsg) {
               <button v-if="canSend" type="button" data-testid="gc-answer" @click="answer(m)">{{ t('grp.reply') }}</button>
               <button v-if="recallable(m)" type="button" data-testid="gc-recall" @click="picked = 0; acts.recall([m])">{{ t('ix.a_recall') }}</button>
               <button v-if="!m.mine && m.who.kind === 'customer'" type="button" data-testid="gc-hide" @click="hide(m)">{{ t('grp.hide') }}</button>
-              <button v-if="!m.mine" type="button" class="bad" data-testid="gc-report" @click="report(m)">{{ t('grp.report') }}</button>
+              <button v-if="canDelete(m)" type="button" class="bad" data-testid="gc-del" @click="delMsg(m)">{{ t('ug.del_msg') }}</button>
+              <button v-if="canReport(m)" type="button" class="bad" data-testid="gc-report" @click="report(m)">{{ t('grp.report') }}</button>
               <button v-if="canReact(m) || copyOf(m)" type="button" data-testid="gc-more" :aria-label="t('ix.a_actions')" :title="t('ix.a_actions')" @click.stop="openMenu($event, m)">⋯</button>
             </div>
           </GroupBubble>
@@ -735,7 +835,7 @@ async function refuse(m: GroupMsg) {
         </div>
         <GroupBubble v-for="p in pendingHere" :key="p.m.client_id" :m="p.m" viewer="customer" :side="side" :brand="brand" :state="p.state"
           @pick="p.state === 'failed' && post(p)" />
-        <div v-if="canSend && view.me.slow_secs > 0" class="gm-tip gc-slow">{{ t('grp.slow_tip', { n: view.me.slow_secs }) }}</div>
+        <div v-if="canSend && view.me.slow_secs > 0" class="gm-tip gc-slow">{{ t(own ? 'ug.slow_tip' : 'grp.slow_tip', { n: view.me.slow_secs }) }}</div>
       </div>
       <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
       <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" :at="ats.length" :reacts="newReacts" @down="scroll.toBottom(true)" @at="nextAt" @react="rx.go()" />
@@ -752,12 +852,17 @@ async function refuse(m: GroupMsg) {
           <span v-else>{{ t('grp.at_store_on') }}</span>
           <button type="button" class="btn link small" :aria-label="t('close')" @click="answering = null; atStore = false">×</button>
         </div>
+        <div v-if="own && (ats2.length || atAll)" class="gc-ats" data-testid="gc-ats">
+          <button v-if="atAll" type="button" data-testid="gc-at-chip" data-all @click="atAll = false">@{{ t('ug.everyone') }} ×</button>
+          <button v-for="(a, i) in ats2" :key="a.handle" type="button" data-testid="gc-at-chip" @click="ats2.splice(i, 1)">@{{ a.name }} ×</button>
+        </div>
         <StickerSuggest v-if="!stk && wait <= 0" :side="side" :text="draft" @pick="suggested" />
         <div v-if="stk" class="cp-stkwrap"><StickerPanel :side="side" @send="sendStk" @emoji="putEmoji" @locked="stkLocked" @close="stk = false" /></div>
         <div v-if="plus" class="gc-plus" data-testid="gc-plus-menu">
           <label class="gc-plus-it"><input type="file" accept="image/*" multiple hidden data-testid="gc-file" @change="pickImage" />🖼 {{ t('ch.pic') }}</label>
           <button v-if="view.slug" type="button" class="gc-plus-it" data-testid="gc-cards" @click="plus = false; picking = true">🛍 {{ t('cm.tab_item') }}</button>
-          <button type="button" class="gc-plus-it" :class="{ on: atStore }" data-testid="gc-at-store" @click="plus = false; atStore = !atStore">@ {{ t('grp.at_store') }}</button>
+          <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-at" @click="openAt()">@ {{ t('ug.at_member') }}</button>
+          <button v-else type="button" class="gc-plus-it" :class="{ on: atStore }" data-testid="gc-at-store" @click="plus = false; atStore = !atStore">@ {{ t('grp.at_store') }}</button>
         </div>
         <form class="cp-box gc-box ix-box" @submit.prevent="send">
           <div class="ix-pill">
@@ -765,7 +870,7 @@ async function refuse(m: GroupMsg) {
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
             </button>
             <textarea ref="input" v-model="draft" rows="1" :maxlength="GROUP_TEXT_MAX" :placeholder="wait > 0 ? t('grp.wait', { n: wait }) : t('grp.input')" :class="{ waiting: wait > 0 }"
-              data-testid="gc-input" @keydown="key" @focus="stk = false; plus = false"></textarea>
+              data-testid="gc-input" @keydown="key" @input="typed" @focus="stk = false; plus = false"></textarea>
             <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('ch.more')" :aria-label="t('ch.more')" :aria-expanded="plus" data-testid="gc-plus" @click="plus = !plus; stk = false">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg></button>
           </div>
@@ -812,6 +917,21 @@ async function refuse(m: GroupMsg) {
       </div>
     </div>
 
+    <!-- whom to @ in a group customers made (§7.3) -->
+    <div v-if="atPick" class="sheet-mask" @click.self="atPick = null">
+      <div class="sheet gc-atpick" role="dialog" :aria-label="t('ug.at_title')" data-testid="gc-at-sheet">
+        <div class="sheet-head row between"><b>{{ t('ug.at_title') }}</b><button class="btn link" @click="atPick = null">{{ t('close') }}</button></div>
+        <div class="gc-info-body">
+          <input v-model="atPick.q" type="search" maxlength="20" :placeholder="t('ug.at_search')" data-testid="gc-at-q" />
+          <button v-if="isAdmin && !atPick.q" type="button" class="gc-at-row" :disabled="!ownInfo?.at_all_left" data-testid="gc-at-all" @click="pickAll">
+            <span class="ug-face all">@</span><span><b>{{ t('ug.everyone') }}</b><small>{{ t('ug.at_all_left', { n: ownInfo?.at_all_left ?? 0 }) }}</small></span></button>
+          <button v-for="m in atShown" :key="m.handle" type="button" class="gc-at-row" data-testid="gc-at-one" :data-handle="m.handle" @click="pickAt(m)">
+            <span class="ug-face">{{ [...m.name][0] }}</span><span><b>{{ m.name }}</b><small v-if="m.role !== 'member'">{{ t(m.role === 'owner' ? 'ug.owner' : 'ug.admin') }}</small></span></button>
+          <p v-if="view?.own?.members_hidden && !isAdmin" class="small muted">{{ t('ug.at_hidden') }}</p>
+        </div>
+      </div>
+    </div>
+
     <!-- the first words: as in the community (docs/FEED_PLAZA_DESIGN.md §8.1) -->
     <div v-if="gate.open" class="sheet-mask" @click.self="gate.open = false">
       <form class="sheet gc-gate" data-testid="community-gate" @submit.prevent="passGate">
@@ -836,8 +956,11 @@ async function refuse(m: GroupMsg) {
       :codes="[{ code: view.code, label: '', hint: '' }]" from="share" @close="sharing = false" />
     <GroupReport v-if="reporting" :title="reporting.title" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
     <StoreCard v-if="cardOf?.kind === 'store' && view" :slug="view.slug" :brand="view.group.brand_id" :name="brand" :logo="view.group.brand.logo" @close="cardOf = null" />
-    <PersonCard v-if="cardOf?.kind === 'person'" :handle="cardOf.m.who.handle!" :name="cardOf.m.who.name" :avatar="cardOf.m.who.avatar" :group="gid"
-      @close="cardOf = null" @hide="cardHide" @unhide="cardUnhide" @note="v => (notice = v)" />
+    <PersonCard v-if="cardOf?.kind === 'person'" :handle="cardOf.m.who.handle!" :name="cardOf.m.who.name" :avatar="cardOf.m.who.avatar" :group="gid" :own="own"
+      @close="cardOf = null" @hide="cardHide" @unhide="cardUnhide" @note="v => (notice = v)">
+      <!-- the owner and the admins: what they may do to this member is on the list of members (§8) -->
+      <router-link v-if="isAdmin && !cardOf.m.mine" class="pf-btn line" :to="{ path: `/groups/${gid}/members`, query: { who: cardOf.m.who.handle } }" data-testid="pf-manage">{{ t('ug.manage_member') }}</router-link>
+    </PersonCard>
     <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :note="receiptNote(msgMenu.m)" :react="canReact(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="canAnswer(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
       :recall="recallable(msgMenu.m)" :items="menuItems(msgMenu.m)"
       @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && menuAnswer(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall([msgMenu.m])"
@@ -856,6 +979,16 @@ async function refuse(m: GroupMsg) {
 .gc-ava i { font-style: normal; }
 .gc-dot { position: absolute; top: -3px; inset-inline-end: -3px; width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; border: 2px solid var(--red, #a02c20); }
 .gc-ava b { position: absolute; inset-inline-end: -5px; bottom: -4px; background: var(--gold); color: var(--red); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
+.gc-ava.own { background: none; border-radius: 9px; overflow: hidden; }
+.gc-more { position: relative; }
+.gc-own-bar { flex: none; display: flex; gap: 8px; align-items: center; padding: 8px 14px; background: #fff6dc; border-bottom: 1px solid #f1dfaa; color: #6b4a00; font-size: 13.5px; text-decoration: none; }
+.gc-own-bar > span { flex: 1; min-width: 0; } .gc-own-bar > b { font-size: 18px; line-height: 1; }
+.gc-ats { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; background: #fff8e8; border-top: 1px solid var(--line); }
+.gc-ats button { border: 1px solid #f0c9a0; background: #fff; color: #c2410c; border-radius: 999px; padding: 2px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.gc-atpick input { font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.gc-at-row { display: flex; gap: 10px; align-items: center; border: 0; background: none; padding: 6px 0; font: inherit; text-align: start; cursor: pointer; color: var(--ink); }
+.gc-at-row:disabled { opacity: .5; cursor: default; }
+.gc-at-row > span:last-child { display: grid; } .gc-at-row small { color: var(--muted); font-size: 12px; }
 .gc-ttl { cursor: pointer; min-width: 0; }
 .gc-more { margin-inline-start: auto; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .14); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
 .gc-notice { flex: none; display: flex; gap: 8px; align-items: flex-start; text-align: start; border: 0; border-bottom: 1px solid var(--line); background: var(--paper); padding: 8px 14px; font: inherit; font-size: 13.5px; color: var(--ink); cursor: pointer; width: 100%; }

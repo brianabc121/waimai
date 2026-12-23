@@ -10,6 +10,7 @@ import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
 import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from '../../groups'
 import '../../groupHome' // the line of a post (gh.*)
+import { roleName, sysLine, textPieces } from '../../ownGroups'
 import type { StickerSide, StickerView } from '../../stickers'
 import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
@@ -32,12 +33,13 @@ const props = defineProps<{
   cont?: boolean // goes on from the sender's message before: no name, no picture (docs/IM_UX_DESIGN.md §6.3)
   reedit?: boolean // recalled here: its words can come back to the box (§6.9)
   seen?: boolean // the reader's own, seen at the store: ✓✓ (docs/READ_RECEIPT_DESIGN.md §7)
+  links?: boolean // a group customers made: a web address in the words can be tapped (docs/USER_GROUP_DESIGN.md §7.3)
 }>()
 // perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
 // post: the line telling of the store's post to the group was tapped (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 // refuse: its writer's "不同意" to the store picking it (精华, §7.5)
-const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
+const emit = defineEmits<{ link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -55,6 +57,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 <template>
   <div v-if="m.kind === 'deleted'" class="gm-tip" :class="{ 'ix-recalled': m.recalled }" data-testid="gm-deleted" :data-by="m.deleted_by" :data-recalled="m.recalled || null" :data-seq="m.seq">
     {{ deletedLine(m) }}<button v-if="reedit" type="button" class="ix-reedit" data-testid="gm-reedit" @click="emit('reedit')">{{ t('ix.reedit') }}</button></div>
+  <!-- a grey line of a group customers made: who came, who owns it now, its new name (docs/USER_GROUP_DESIGN.md §6.4) -->
+  <div v-else-if="m.kind === 'sys'" class="gm-tip gm-sys" data-testid="gm-sys" :data-type="m.sys?.type" :data-seq="m.seq">{{ sysLine(m.sys) }}</div>
   <!-- the store posted to the group: a small card that opens it on the group's home (§7.4) -->
   <button v-else-if="m.kind === 'post'" type="button" class="gm-post" data-testid="gm-post" :data-seq="m.seq" :data-post="m.post" :disabled="!m.post" @click="m.post && emit('post', m.post)">
     <span class="gm-post-ic" aria-hidden="true">📌</span>
@@ -70,6 +74,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
     <div class="gm-col">
       <div v-if="!cont && (!right || viewer !== 'customer')" class="gm-name">
         <span class="gm-nm" data-testid="gm-who-name" @click="emit('who', $event)">{{ name }}</span><MerchantBadge v-if="staff" /><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
+        <i v-else-if="m.who.role" class="gm-role" :class="m.who.role" data-testid="gm-role">{{ roleName(m.who.role) }}</i>
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
         <small v-if="viewer !== 'customer' && m.offer" class="gm-offer" data-testid="gm-offer">{{ t('grp.offer_mark') }}</small>
@@ -91,7 +96,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
         <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
         <button v-if="m.kind === 'image' && m.image" type="button" class="gm-img" data-testid="gm-image" :aria-label="t('grp.kind_image')" @click.stop="m.image.startsWith('blob:') ? emit('pick') : emit('view')">
           <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button>
-        <span v-else class="gm-text"><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b>{{ m.body }}</span>
+        <span v-else class="gm-text"><b v-if="m.at_all" class="gm-at" data-testid="gm-at-all">@{{ t('ug.everyone') }}</b><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b><template v-if="links"><template v-for="(p, i) in textPieces(m.body ?? '')" :key="i"><a v-if="p.url" class="gm-link" :href="p.url" target="_blank" rel="noopener noreferrer nofollow" data-testid="gm-link" @click.stop.prevent="emit('link', p.url as string)">{{ p.t }}</a><template v-else>{{ p.t }}</template></template></template><template v-else>{{ m.body }}</template></span>
         <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image'" :at="m.sent_at"
           :tick="state === 'failed' ? 'failed' : state === 'sending' ? 'sending' : m.mine && m.status === 'published' ? (seen ? 'read' : 'sent') : ''" />
       </div>
@@ -129,6 +134,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-name { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; color: var(--muted, #7b6657); }
 .gm-nm { cursor: pointer; }
 .gm-staff { font-style: normal; font-size: 11px; background: var(--gold-soft, #fbe7b3); color: #8a5a00; border-radius: 4px; padding: 0 5px; }
+.gm-role { font-style: normal; font-size: 11px; background: #e3ecf7; color: #2c5a8f; border-radius: 4px; padding: 0 5px; }
+.gm-role.owner { background: var(--gold-soft, #fbe7b3); color: #8a5a00; }
 .gm-rep { color: #b42318; }
 .gm-offer { color: #9a3412; background: #ffedd5; border-radius: 4px; padding: 0 5px; }
 .gm-pickmark { color: #fff; background: var(--red, #a02c20); border-radius: 4px; padding: 0 5px; font-size: 11px; }
@@ -145,6 +152,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .gm.right:not(.staff) .gm-quote { color: #fbe7b3; background: rgba(255, 255, 255, .14); }
 .gm-at { font-weight: 600; color: #c2410c; margin-inline-end: 4px; }
+.gm-link { color: #1d4ed8; text-decoration: underline; overflow-wrap: anywhere; }
+.gm.right:not(.staff) .gm-link { color: #fff; }
 .gm.right:not(.staff) .gm-at { color: #ffd9a8; }
 .gm-bub:has(.gm-img) { padding: 4px; background: #fff !important; }
 .gm-img { display: block; border: 0; padding: 0; background: none; cursor: zoom-in; }

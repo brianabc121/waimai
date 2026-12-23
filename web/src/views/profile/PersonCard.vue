@@ -18,7 +18,8 @@ import ThumbStrip from './ThumbStrip.vue'
 
 // name and avatar: as the message showed them, until the card is read;
 // group: the group it was opened from (its members see "不看 TA 的消息")
-const props = defineProps<{ handle: string; name?: string; avatar?: boolean; group?: number }>()
+// own: that group is one customers made (ownGroups.ts): its member is a 群友, not a store's fan
+const props = defineProps<{ handle: string; name?: string; avatar?: boolean; group?: number; own?: boolean }>()
 const emit = defineEmits<{ close: []; hide: []; unhide: []; note: [text: string] }>()
 const router = useRouter()
 const card = ref<PersonCard | null>(null), error = ref(''), busy = ref(false), reporting = ref(false)
@@ -32,7 +33,7 @@ watch(() => [props.handle, props.group], () => { card.value = null; void load() 
 const name = computed(() => card.value?.name ?? props.name ?? '')
 const pic = computed(() => avatarOf({ kind: 'customer', name: name.value, handle: props.handle, avatar: card.value?.avatar ?? props.avatar }))
 const tone = computed(() => 't' + [...name.value].reduce((n, c) => n + c.charCodeAt(0), 0) % 6)
-const sub = computed(() => [card.value?.city ? `📍 ${card.value.city}` : '', card.value?.member && !card.value.mine ? t('pf.fan') : ''].filter(Boolean).join(' · '))
+const sub = computed(() => [card.value?.city ? `📍 ${card.value.city}` : '', card.value?.member && !card.value.mine ? t(props.own ? 'ug.mate' : 'pf.fan') : ''].filter(Boolean).join(' · '))
 
 function page() { emit('close'); void router.push(`/u/${encodeURIComponent(props.handle)}`) }
 function go(to: string) { emit('close'); void router.push(to) }
@@ -88,6 +89,8 @@ const sendReport = (reason: string, note: string) => reportPerson(props.handle, 
           <button type="button" data-testid="pf-report" @click="reporting = true">{{ t('pf.report') }}</button>
           <button type="button" class="bad" :disabled="busy" data-testid="pf-block" @click="block">{{ t(card.blocked ? 'pf.unblock' : 'pf.block') }}</button>
         </div>
+        <!-- what the place it was opened from adds: a group's owner managing its member -->
+        <slot />
         <p class="pf-foot">{{ t('pf.no_dm') }}</p>
       </template>
     </template>

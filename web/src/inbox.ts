@@ -125,7 +125,7 @@ export function rowTag(r: InboxRow): RowTag | null {
 }
 // the word before the tag
 export function tagLabel(r: InboxRow): string {
-  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t('grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : r.kind === 'hiring' ? t('ix.hiring') : ''
+  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t(r.group?.kind === 'own' ? 'ug.tag' : 'grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : r.kind === 'hiring' ? t('ix.hiring') : ''
 }
 
 // rowLink opens the conversation. Chat pages keep their addresses for now.
@@ -183,7 +183,7 @@ export const canArchive = (r: InboxRow) => r.kind !== 'notices'
 extend({
   'ix.search': ['搜索聊天', 'Search chats'],
   'ix.f_all': ['全部', 'All'], 'ix.f_unread': ['未读', 'Unread'], 'ix.f_order': ['订单', 'Orders'],
-  'ix.f_group': ['粉丝群', 'Groups'], 'ix.f_deal': ['闲置和招聘', 'Second-hand & jobs'],
+  'ix.f_group': ['群', 'Groups'], 'ix.f_deal': ['闲置和招聘', 'Second-hand & jobs'],
   'ix.hiring': ['我的招聘', 'My hiring'],
   'ix.archived': ['已归档', 'Archived'],
   'ix.archived_note': ['归档的聊天来了新消息也留在这里；和进行中订单有关的消息会让它回到列表。骑手会话结束 24 小时、闲置和应聘结束后会自动归档。',
