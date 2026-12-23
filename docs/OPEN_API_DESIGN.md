@@ -2,7 +2,7 @@
 
 > **状态（2026-12-17 整理）：已落实** · PR #436、#438–#441、#443、#446、#448、#450、#451、#453、#455、#467、#470–#472，审查修复 #474–#476 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
 >
-> 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭
+> 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭；平台推单（第 7 节）补齐“谁配送、平台改地址、平台改单改金额、换骑手”只有方案，见 [PLATFORM_ORDER_CHANGES_DESIGN.md](PLATFORM_ORDER_CHANGES_DESIGN.md)（PR #654），第 16 节“平台改单这一版不做”由它接着做
 >
 > 后来改过：
 > - 出发前核对订单号（2026-12-18）：门店开着这项时，`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（袋子上小票的订单编号后 3 位）；错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`（422）、`CHECK_WAIT`（429），不说是哪一单的袋子。见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514）
