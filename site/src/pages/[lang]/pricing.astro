@@ -36,6 +36,11 @@ const c = copy(lang), p = c.pricing
       </div>
     </div>
   </div>
+  <section style="padding-top:56px" data-testid="pricing-fee"><div class="wrap">
+    <div class="center"><h2>{p.fee.title}</h2><p class="lead">{p.fee.lead}</p></div>
+    <div class="fees">{p.fee.rows.map(([rate, who, what]) => <div data-testid="pricing-fee-row"><b>{rate}</b><strong>{who}</strong><span>{what}</span></div>)}</div>
+    <ul class="feenotes">{p.fee.notes.map(x => <li>{x}</li>)}</ul>
+  </div></section>
   <section style="padding-top:56px"><div class="wrap">
     <h2 class="center">{p.allTitle}</h2>
     <div class="all">{p.all.map(([b, s]) => <div>{b}<span>{s}</span></div>)}</div>

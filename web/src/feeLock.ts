@@ -24,7 +24,7 @@ extend({
     'You owe {due} in platform service fees; the limit is {limit}. At the limit the store can only be looked at.'],
   'fw.bar.go': ['去付款', 'Pay'],
   'fw.bar.ask': ['请联系店主付款', 'Ask the owner to pay'],
-  'fw.bar.hq': ['到门店后台“财务 → 平台服务费”付款', 'Pay under Finance → Platform service fee in a store\'s back office'],
+  'fw.bar.hq': ['请联系总部老板付款', 'Ask the head office boss to pay'],
   'fw.bar.hide': ['今天不再提醒', 'Hide for today'],
   'fw.bar.work': ['{store} 欠平台服务费，现在只能查看。手上的订单照常做完，新的单和打卡先停。',
     '{store} can only be looked at for unpaid platform service fees. Finish the orders in hand as usual; new orders and clocking in wait.'],

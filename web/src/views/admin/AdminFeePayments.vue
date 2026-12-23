@@ -3,10 +3,10 @@
 // them (docs/PLATFORM_FEE_DESIGN.md §4.7): confirm what arrived (W65 books
 // it then, not before), send one back with the reason, or take back a
 // confirmation made by mistake. Every amount is the server's.
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, blob, get, post } from '../../api'
 import { type FeePayment, type FeePaymentList } from '../../fees'
-import { has, money, t, toMinor } from '../../i18n'
+import { has, locale, money, t, toMinor } from '../../i18n'
 import { stableKey } from '../../retry'
 import { clock, dayOf } from '../staff/time'
 import './feePayStrings'
@@ -29,6 +29,8 @@ const query = (before = 0) => {
   const s = p.toString()
   return '/admin/fees/payments' + (s ? '?' + s : '')
 }
+// the payments listed, as a file
+const file = computed(() => { const u = query(); return `/api/v1${u}${u.includes('?') ? '&' : '?'}format=xlsx&lang=${locale.value}` })
 async function load() {
   error.value = ''
   try {
@@ -105,6 +107,7 @@ async function decide() {
           <option v-for="s in STATUSES" :key="s" :value="s">{{ t('ad.fee.p.st.' + s) }}{{ s === 'submitted' && waiting ? ` (${waiting})` : '' }}</option></select></label>
       <label>{{ t('ad.fee.l.merchant') }}<input v-model="merchant" inputmode="numeric" style="width:150px" data-testid="afee-p-merchant" /></label>
       <button class="btn small primary" data-testid="afee-p-go">{{ t('ad.fee.go') }}</button>
+      <a class="btn small" :href="file" download data-testid="afee-p-file">{{ t('ad.fee.export') }}</a>
     </form>
     <div v-if="error" class="banner bad" data-testid="afee-p-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="afee-p-notice" @click="notice = ''">{{ notice }}</div>

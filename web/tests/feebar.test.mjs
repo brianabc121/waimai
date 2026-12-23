@@ -65,3 +65,14 @@ test('a yellow bar put away comes back the next day, or when it turns', () => {
   assert.notEqual(hideKey(7, y, '2026-12-23'), hideKey(7, y, '2026-12-24'))
   assert.notEqual(hideKey(7, y, '2026-12-23'), hideKey(7, o, '2026-12-23'))
 })
+
+// the rate as the fee pages, the link page and the last step of opening a
+// store write it (the files write it the same way: feeRate in Go)
+test('a rate in basis points reads as a percentage', async () => {
+  const { rateText } = await import('../src/feeRate.ts')
+  assert.equal(rateText(500), '5%')
+  assert.equal(rateText(50), '0.5%')
+  assert.equal(rateText(300), '3%')
+  assert.equal(rateText(125), '1.25%')
+  assert.equal(rateText(0), '0%')
+})

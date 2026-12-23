@@ -15,7 +15,7 @@
 - 次卡和课包（服务第三批）：卖卡、结账用卡、退款退回卡上、退卡、冷静期、国家开关和上限；课程迟取消和缺课扣课包、撤销缺课退回（服务第四批）
 - 平台余额、平台奖励金、平台后台“调整钱包”
 - 集运单（快递集运，docs/PARCEL_DESIGN.md 第 10.4 节）：用余额、储值付运费，发出前取消退回；以后的赔付进余额（第三批）
-- 平台服务费（docs/PLATFORM_FEE_DESIGN.md）：商户的服务费账（`fee_due`、`fee_charged`）、订单完成时记、退款退回、费率表 `fee_rates`、`order_fees`、`order_fee_returns`；文件 `internal/app/platform_fee.go`、`platform_fee_views.go`、`web/src/fees.ts`。同时要走 PRICING_CHECK.md 第 2.3a 节（FW 规则）。**付服务费**（第二批）：商家提交的付款 `fee_payments`、平台确认和撤销、平台记收款、减免、更正、退预存、平台券月结款抵服务费（`platform_settlements.fee_offset`）、收款账户 `fee_pay_accounts`、月账单；文件 `internal/app/platform_fee_pay.go`、`platform_fee_pay_check.go`、`platform_fee_notes.go`、`bills.go` 里的月结款。**欠费停用**（第三批）不加账户、不加凭证，但它读 `fee_due` 决定商户能不能用，所以也算：上限 `fee_limits`、商户单独上限 `fee_merchant_limits`、每本账的状态 `fee_book_states`、临时放行、只读拦截；文件 `internal/app/platform_fee_lock.go`、`platform_fee_lock_views.go`、`platform_fee_alert.go`、`internal/httpapi/platform_fee_gate.go`（规则 W69，PRICING_CHECK.md 的 FW12–FW14）
+- 平台服务费（docs/PLATFORM_FEE_DESIGN.md）：商户的服务费账（`fee_due`、`fee_charged`）、订单完成时记、退款退回、费率表 `fee_rates`、`order_fees`、`order_fee_returns`；文件 `internal/app/platform_fee.go`、`platform_fee_views.go`、`web/src/fees.ts`。同时要走 PRICING_CHECK.md 第 2.3a 节（FW 规则）。**付服务费**（第二批）：商家提交的付款 `fee_payments`、平台确认和撤销、平台记收款、减免、更正、退预存、平台券月结款抵服务费（`platform_settlements.fee_offset`）、收款账户 `fee_pay_accounts`、月账单；文件 `internal/app/platform_fee_pay.go`、`platform_fee_pay_check.go`、`platform_fee_notes.go`、`bills.go` 里的月结款。**收尾**（第四批）不加账户、不加凭证：总部后台的平台服务费页和付款（`internal/app/platform_fee_hq.go`、`internal/httpapi/platform_fee_hq.go`）、明细 / 月账单 / 付款记录导出（`platform_fee_export.go`），读和提交的还是同一本账。**欠费停用**（第三批）不加账户、不加凭证，但它读 `fee_due` 决定商户能不能用，所以也算：上限 `fee_limits`、商户单独上限 `fee_merchant_limits`、每本账的状态 `fee_book_states`、临时放行、只读拦截；文件 `internal/app/platform_fee_lock.go`、`platform_fee_lock_views.go`、`platform_fee_alert.go`、`internal/httpapi/platform_fee_gate.go`（规则 W69，PRICING_CHECK.md 的 FW12–FW14）
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -53,6 +53,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 平台服务费第一批：计费和记账 | `internal/app/platform_fee_test.go`、`balance_check_test.go`（`TestBalanceSamplePlatformFee`）、`internal/pricing/fee_test.go`、`internal/httpapi/platform_fee_test.go` | 第 4 节 B-S73 逐分相等（两张记、两张退回，每张凭证、每个账户、记完后欠多少）；PRICING_CHECK.md 的 FW-S1–FW-S6、FW-S10–FW-S14；改坏 `order_fees`、凭证挂错订单、账户余额对不上能被 FW3、FW5、FW6、FW7、W63、W64 抓到（`TestPlatformFeeChecksAndBoard`）；数据库拒绝改删服务费明细和凭证、别的凭证记到服务费账户、不平的凭证、别的商户的门店、改账本时区、改删费率（W68）；接口的权限、幂等键和各页的数（`TestPlatformFeeOverHTTP`） |
 | 平台服务费第二批：付款 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeePay`、`…FeePayTakenBack`、`…FeeChanges`、`…FeeOffset`）、`platform_fee_pay_test.go`、`internal/httpapi/platform_fee_pay_test.go` | 第 4 节 B-S74–B-S77 逐分相等（每张凭证、五个账户、记完后欠多少）；提交、退回、撤回不记账；确认的金额可以和提交的不一样；同一个键再按一次不重记；减免、更正、退预存、撤销各自的上限（多一分就拒绝）；月结款只抵一次、全抵自动结清、预存的不抵；明细和月账单读的就是账本（`TestPlatformFeePayLinesAndStatement`）；涨价通知每个商户只发一次（`TestPlatformFeeRateNote`）；接口的权限（只有店主能提交和撤回）、幂等键（`TestPlatformFeePayOverHTTP`） |
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78 逐分相等（8 张凭证、每一步欠多少、哪一步提醒、停用、恢复）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
+| 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -183,7 +184,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `platform_adjust` | 平台后台调整平台余额/奖励金 | 平台余额或奖励金 ±x，`platform_issued` ∓x |
 | `fee_charge` | 订单完成时记这张单的平台服务费（平台服务费第一批，`chargeOrderFee`，PRICING_CHECK.md FW5、FW6；固定幂等键 `fee_charge:订单id`，一张单最多一张）。x = 计费金额 × 下单时存下的费率，四舍五入、封顶；x = 0 不记。凭证的门店是订单的门店，币种是订单的币种，操作人是系统 | `fee_due` +x，`fee_charged` −x |
 | `fee_return` | 订单完成后按商品退款，服务费跟着少了（`refundOrderFee`，FW7；固定幂等键 `fee_return:订单id:退款id`，一次退款最多一张，挂在这次退款上）。x = 退款前的服务费 − 退款后的服务费；x = 0 不记。操作人是办退款的人 | `fee_due` −x，`fee_charged` +x |
-| `fee_pay` | 平台确认一笔服务费付款到账（平台服务费第二批，`ConfirmFeePayment`、平台自己记的收款 `RecordFeeReceipt`；固定幂等键 `fee_pay:付款id`，一笔付款最多一张）。x = 确认到账的金额（可以和商家提交的不一样，不一样要写原因）。**商家提交、平台退回、商家撤回都不记账**（截图可以造假，到账才算）。x 比欠的多，多的就是预存。操作人是确认的管理员 | `fee_due` −x，`fee_received` +x |
+| `fee_pay` | 平台确认一笔服务费付款到账（平台服务费第二批，`ConfirmFeePayment`、平台自己记的收款 `RecordFeeReceipt`；固定幂等键 `fee_pay:付款id`，一笔付款最多一张）。x = 确认到账的金额（可以和商家提交的不一样，不一样要写原因）。**商家提交、平台退回、商家撤回都不记账**（截图可以造假，到账才算）。连锁店的总部老板在总部后台提交的付款（第四批）是同一张付款单：经总部管得到的第一家门店办理，凭证写那家门店、记在商户账本，哪家门店的页面都看得到。x 比欠的多，多的就是预存。操作人是确认的管理员 | `fee_due` −x，`fee_received` +x |
 | `fee_pay_revoke` | 确认错了，撤销（`RevokeFeePayment`；固定幂等键 `fee_pay_revoke:付款id`，`reverses` 指向那张 `fee_pay`，必写原因）。x = 当初确认的金额，全额撤；`fee_received` 不够 x（一部分后来退给商户了）就拒绝 `FEE_REVOKE_SHORT`。原来那张不动 | `fee_due` +x，`fee_received` −x |
 | `fee_offset` | 写平台券月结单时，拿平台欠门店的月结款抵这个商户欠的服务费（`offsetSettlement`；固定幂等键 `fee_offset:月结单id`，一张月结单只看一次）。x = min(月结单金额, 这时欠的)，欠的 ≤ 0（没欠或有预存）不抵、不记。月结单上写 `fee_offset` = x，平台实际转 月结单金额 − x；全抵了月结单直接结清。操作人是系统 | `fee_due` −x，`fee_offset` +x |
 | `fee_waive` | 平台减免一部分欠费（`WaiveFee`，必写原因）。x ≤ 现在欠的，多了拒绝 `FEE_WAIVE_OVER`（减免不会减出预存）。幂等键 `fee_waive:商户id:按钮的键` | `fee_due` −x，`fee_waived` +x |
@@ -1545,6 +1546,23 @@ ZL-S4 找纸币那张（430.00 给 500.00，找 50.00、存 20.00）：
 - 停用期间交付的单 5、单 6 照常记服务费，订单的应付、分摊、流水不变（每单 `checked`，FW9）
 - 商户收到的事件依次是 `warn1`、`warn2`、`locked:limit`、`unlocked:paid`，各一次；恢复后欠 19.50（39%），提示条什么都不写
 - 最后全账本检查通过（`walletClean`，含 W69：停用着的账一定欠着、欠到上限的一定停用着）
+
+### B-S79 连锁店：两家门店一本账，总部付服务费（`TestBalanceSampleFeeHeadOffice`，凭证 `fee_charge`、`fee_pay`，规则 W63–W65；docs/PLATFORM_FEE_DESIGN.md 第 13.4 节）
+
+一个菲律宾的商户，两家门店：总店、二店。商城单 5%，店铺链接单 0.5%。服务费账是商户的一本，不分门店。
+
+| 步骤 | 凭证 | 写在哪家门店 | `fee_due` | `fee_charged` | `fee_received` | 记完后欠 |
+|---|---|---|---|---|---|---|
+| 总店：商城自取单 200.00 取走，200.00 × 5% | `fee_charge` | 总店 | +10.00 | −10.00 | | **10.00** |
+| 二店：店铺链接自取单 300.00 取走，300.00 × 0.5%；10.00 + 1.50 | `fee_charge` | 二店 | +1.50 | −1.50 | | **11.50** |
+| 总部老板在总部后台提交 11.50（经总店办理） | 不记 | | | | | 11.50（1 笔等确认） |
+| 平台确认 11.50：11.50 − 11.50 | `fee_pay` | 总店 | −11.50 | | +11.50 | **0** |
+
+- 最后 `fee_due` = **0**，`fee_charged` = **−11.50**（10.00 + 1.50），`fee_received` = **+11.50**，相加 0（W63）。一共 3 张凭证：2 张 `fee_charge`（键 `fee_charge:订单id`）、1 张 `fee_pay`（键 `fee_pay:付款id`）
+- 经总店读、经二店读，都是这一本：2 家门店、欠 11.50；付款单在总店和二店的“付款记录”里都是同一张
+- 总部管全部门店的人读到 3 行（新的在前）：付款 −11.50（之后欠 0）、二店的 1.50（之后欠 11.50）、总店的 10.00（之后欠 10.00）；选“二店”只有二店的 1.50 和付款
+- 只管得到二店的人：读到二店的 1.50 和付款两行，读不到总店的 10.00；指名要总店的明细回 404；“记完后欠”是商户那一刻的欠费（11.50），不是二店自己的
+- 两张订单 `checked`，最后全账本检查通过（`walletClean`）
 
 ## 5. 运行时的保护（不靠测试也成立的）
 
