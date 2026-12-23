@@ -409,6 +409,13 @@ func (s *Server) customerChangeTo(c *gin.Context) {
 	s.customerPage(c, o, err)
 }
 
+// customerChangeDispute is the customer saying the change stored for them
+// from an order is not right ("不是我同意的", §4.9).
+func (s *Server) customerChangeDispute(c *gin.Context) {
+	o, err := s.App.DisputeChange(c, c.Param("token"))
+	s.customerPage(c, o, err)
+}
+
 // customerOrders lists the logged-in customer's orders.
 func (s *Server) customerOrders(c *gin.Context) {
 	cu, err := s.customer(c)
@@ -1549,6 +1556,100 @@ func (s *Server) reconcile(c *gin.Context) {
 	c.JSON(200, out)
 }
 
+// cashScope reads the collection named by the path and checks the caller
+// may count the store's cash.
+func (s *Server) cashScope(c *gin.Context) (int64, bool) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return 0, false
+	}
+	bid, err := s.App.CashBranch(c, id)
+	if err != nil {
+		fail(c, err)
+		return 0, false
+	}
+	return id, allowed(c, bid, pCash)
+}
+
+// changeFix corrects what the rider wrote down as handed over at the door
+// and how the change was given, before the cash is counted
+// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.10, W61); changeFixPreview says what
+// that would come to and does nothing.
+func (s *Server) changeFix(c *gin.Context) {
+	id, ok := s.cashScope(c)
+	var in app.ChangeFixInput
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.FixChange(c, id, c.GetHeader("Idempotency-Key"), in, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+func (s *Server) changeFixPreview(c *gin.Context) {
+	id, ok := s.cashScope(c)
+	var in app.ChangeFixInput
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.PreviewChangeFix(c, id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+func (s *Server) changeFixes(c *gin.Context) {
+	id, ok := s.cashScope(c)
+	if !ok {
+		return
+	}
+	out, err := s.App.ChangeFixes(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": out})
+}
+
+// changeDisputeDone: the store looked into what the customer said about
+// their change, and says what it found (§4.9).
+func (s *Server) changeDisputeDone(c *gin.Context) {
+	id, ok := s.cashScope(c)
+	var in struct {
+		Note string `json:"note"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.CloseChangeDispute(c, id, in.Note, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+// staffChangeTo is the desk writing down what the customer pays the rider
+// with and how they want the change, until the rider leaves (§4.4).
+func (s *Server) staffChangeTo(c *gin.Context) {
+	id, ok := s.orderScope(c, pChangeTo)
+	var in app.StaffChangeInput
+	if !ok || !bind(c, &in) {
+		return
+	}
+	o, err := s.App.StaffSetChange(c, id, in, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
 // ---- kitchen ----
 
 func (s *Server) kitchenBoard(c *gin.Context) {
@@ -1722,6 +1823,9 @@ func (s *Server) riderAction(c *gin.Context) {
 		// out from it, and the change stored when the customer chose so
 		Given    *int64 `json:"given"`
 		ChangeTo string `json:"change_to"`
+		// Agreed: the customer said yes at the door to a way that stores
+		// more than they chose when they ordered (§4.5, Q6)
+		Agreed bool `json:"agreed"`
 		// CheckDigits: the last 3 digits of the ticket, typed and checked on
 		// a phone without signal (docs/HANDOFF_CHECK_DESIGN.md Q9); Digits:
 		// typed on the delivery's page (§5.3)
@@ -1763,7 +1867,8 @@ func (s *Server) riderAction(c *gin.Context) {
 			break
 		}
 		if in.Given != nil && (in.Pay == nil || in.Pay.Type == "cash") {
-			o, err = s.App.RiderDeliverGiven(c, taskID, riderID, app.DoorCash{Given: *in.Given, ChangeTo: in.ChangeTo}, *in.ExpectDue)
+			o, err = s.App.RiderDeliverGiven(c, taskID, riderID, app.DoorCash{Given: *in.Given, ChangeTo: in.ChangeTo, Agreed: in.Agreed},
+				*in.ExpectDue)
 			break
 		}
 		o, err = s.App.RiderDeliverChecked(c, taskID, riderID, in.CollectedAmount, in.Pay, *in.ExpectDue)

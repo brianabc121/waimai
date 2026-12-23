@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -212,6 +214,10 @@ func setChangeTo(ctx context.Context, tx pgx.Tx, orderID int64, to string) error
 type DoorCash struct {
 	Given    int64  `json:"given"`
 	ChangeTo string `json:"change_to"`
+	// Agreed: the customer said yes at the door to a way that stores more
+	// than they chose when they ordered (§4.5, Q6); the rider vouches for
+	// it, the customer is told at once and may say it was not so.
+	Agreed bool `json:"agreed"`
 }
 
 func (d *DoorCash) check() error {
@@ -257,15 +263,22 @@ type doorChange struct {
 	Cap         *int64
 	Customer    int64
 	Chosen      string // what the customer chose when they ordered
+	// Agreed: given a way that stores more than chosen, on the customer's
+	// yes at the door
+	Agreed bool
 }
 
 // changeAtDoor works out how change (what the customer handed over less
 // what was due; none: nothing is given either way) of the locked order is
 // given: the way the
-// customer chose when they ordered, or doorTo when the door gives it a way
-// that stores no more (CHANGE_NOT_ASKED otherwise). The customer's row is
-// locked first, so what they hold stands still until it is stored.
-func changeAtDoor(ctx context.Context, tx pgx.Tx, o *lockedOrder, change int64, doorTo string) (*doorChange, error) {
+// customer chose when they ordered, or doorTo when the door gives it
+// another way: one that stores no more, or one that stores more when the
+// customer said yes to it at the door (agreed; CHANGE_NOT_ASKED otherwise).
+// Storing more than was chosen is a new choice: the store's switch counts,
+// and a customer known by the order's number alone gets their account now.
+// The customer's row is locked first, so what they hold stands still until
+// it is stored.
+func (a *App) changeAtDoor(ctx context.Context, tx pgx.Tx, o *lockedOrder, change int64, doorTo string, agreed bool) (*doorChange, error) {
 	var chosen *string
 	var cust *int64
 	if err := tx.QueryRow(ctx, `SELECT change_to, customer_id FROM orders WHERE id=$1`, o.ID).Scan(&chosen, &cust); err != nil {
@@ -277,8 +290,11 @@ func changeAtDoor(ctx context.Context, tx pgx.Tx, o *lockedOrder, change int64, 
 	}
 	if doorTo != "" {
 		if changeWays[doorTo] > changeWays[d.Chosen] {
-			return nil, ErrD(http.StatusConflict, "CHANGE_NOT_ASKED", "the customer did not ask for this much of the change to be stored",
-				map[string]any{"chosen": d.Chosen})
+			if !agreed {
+				return nil, ErrD(http.StatusConflict, "CHANGE_NOT_ASKED", "the customer did not ask for this much of the change to be stored",
+					map[string]any{"chosen": d.Chosen})
+			}
+			d.Agreed = true
 		}
 		d.To = doorTo
 	}
@@ -286,11 +302,18 @@ func changeAtDoor(ctx context.Context, tx pgx.Tx, o *lockedOrder, change int64, 
 		d.Customer = *cust
 	}
 	if change <= 0 {
+		d.Agreed = false
 		return d, nil
 	}
 	if d.To == pricing.ChangeCash {
 		d.Back = change
 		return d, nil
+	}
+	if d.Customer == 0 && d.Agreed {
+		var err error
+		if d.Customer, err = a.changeCustomer(ctx, tx, o.ID); err != nil {
+			return nil, err
+		}
 	}
 	if d.Customer == 0 {
 		return nil, errChangeOff("customer")
@@ -298,7 +321,7 @@ func changeAtDoor(ctx context.Context, tx pgx.Tx, o *lockedOrder, change int64, 
 	if err := lockCustomer(ctx, tx, d.Customer); err != nil {
 		return nil, err
 	}
-	r, err := changeRuleOf(ctx, tx, o.BranchID, d.Customer, true)
+	r, err := changeRuleOf(ctx, tx, o.BranchID, d.Customer, !d.Agreed)
 	if err != nil {
 		return nil, err
 	}
@@ -369,6 +392,26 @@ func (a *App) storeChange(ctx context.Context, tx pgx.Tx, o *lockedOrder, d *doo
 	saidEn := fmt.Sprintf("Order %s: the rider wrote down %s handed over for %s due, %s given back in cash, %s put into your balance.",
 		no, args["given"], args["due"], args["back"], args["amount"])
 	m := Message{Kind: "wallet", Link: fmt.Sprintf("/me/store-credit/%d", o.BranchID), Args: args}
+	if d.Agreed && d.Store > 0 {
+		// stored at the door on the customer's yes, more than they chose
+		// when they ordered: said so, with the way to say it was not so
+		// (the order's page, §4.9)
+		var rider string
+		var nonce []byte
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT u.display_name FROM cash_collections c JOIN users u ON u.id = c.rider_id
+			WHERE c.order_id = o.id), ''), o.token_nonce FROM orders o WHERE o.id=$1`, o.ID).Scan(&rider, &nonce); err != nil {
+			return err
+		}
+		args["rider"] = rider
+		if args["_body"] == "" {
+			args["_body"] = "msg.store_change_in.body_door"
+		} else {
+			args["_body"] = "msg.store_change_in.body_door_chain"
+		}
+		m.Link = "/o/" + a.orderToken(nonce)
+		said += fmt.Sprintf("骑手 %s 在门口改成了存余额（你当面同意的）；不是你同意的，请打开订单点“不是我同意的”。", rider)
+		saidEn += fmt.Sprintf(" The rider %s changed it to your balance at the door (you said yes there); if you did not, open the order and tap \"I did not agree\".", rider)
+	}
 	if d.Store > 0 {
 		m.Key = "store_change_in"
 		m.Title = fmt.Sprintf("找零 %s 已存进你在 %s 的余额", args["amount"], store)
@@ -402,13 +445,29 @@ type TenderChange struct {
 	Back  int64       `json:"back"`
 	Store int64       `json:"store"`
 	Done  bool        `json:"done"`
+	// Once taken: Agreed says the door stored more than the customer chose,
+	// on their yes there; Fixed that the store corrected what the rider
+	// wrote down. Disputed: the customer said it is not right (DisputeOpen:
+	// they still may say so), and what the store found once it looked
+	// (DisputeDone, DisputeNote) (§4.9, §4.10).
+	Agreed      bool       `json:"agreed,omitempty"`
+	Fixed       bool       `json:"fixed,omitempty"`
+	DisputeOpen bool       `json:"dispute_open,omitempty"`
+	DisputedAt  *time.Time `json:"disputed_at,omitempty"`
+	DisputeDone bool       `json:"dispute_done,omitempty"`
+	DisputeNote string     `json:"dispute_note,omitempty"`
 }
 
 // ForRider leaves the rider what the door needs of the rule: the most this
 // order stores is no more than the customer has room for, without saying
 // what they hold; nothing of what they chose before.
 func (c *TenderChange) ForRider() {
-	if c == nil || c.Rule == nil {
+	if c == nil {
+		return
+	}
+	// what the customer said afterwards is between them and the store
+	c.DisputeOpen, c.DisputedAt, c.DisputeDone, c.DisputeNote = false, nil, false, ""
+	if c.Rule == nil {
 		return
 	}
 	r := *c.Rule
@@ -434,19 +493,29 @@ func loadTenderChange(ctx context.Context, q Querier, byID map[int64]*Order, ids
 		doorTo     *string
 		taken      bool
 		shown      bool
+		agreed     bool
+		fixed      bool
+		recent     bool
+		disputed   *time.Time
+		done       bool
+		note       string
 	}
 	rows, err := q.Query(ctx, `SELECT o.id, o.branch_id, o.change_to, o.customer_id, c.amount_given, COALESCE(c.change_in, 0),
 			COALESCE(c.change_cash, 0), c.change_to, c.amount_given IS NOT NULL,
 			c.amount_given IS NOT NULL OR (o.change_to IN ('credit', 'notes') AND c.id IS NULL
-				AND o.payment_status = 'unpaid' AND o.acceptance_status NOT IN ('rejected', 'cancelled'))
+				AND o.payment_status = 'unpaid' AND o.acceptance_status NOT IN ('rejected', 'cancelled')),
+			COALESCE(c.change_agreed, false), EXISTS (SELECT 1 FROM cash_change_fixes f WHERE f.collection_id = c.id),
+			COALESCE(c.created_at >= now() - make_interval(days => $2), false), c.change_disputed_at,
+			c.change_dispute_done_at IS NOT NULL, COALESCE(c.change_dispute_note, '')
 		FROM orders o LEFT JOIN cash_collections c ON c.order_id = o.id
-		WHERE o.id = ANY($1) AND (c.amount_given IS NOT NULL OR o.change_to IS NOT NULL)`, ids)
+		WHERE o.id = ANY($1) AND (c.amount_given IS NOT NULL OR o.change_to IS NOT NULL)`, ids, changeDisputeDays)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
-		return x, r.Scan(&x.id, &x.branch, &x.to, &x.cust, &x.given, &x.in, &x.back, &x.doorTo, &x.taken, &x.shown)
+		return x, r.Scan(&x.id, &x.branch, &x.to, &x.cust, &x.given, &x.in, &x.back, &x.doorTo, &x.taken, &x.shown,
+			&x.agreed, &x.fixed, &x.recent, &x.disputed, &x.done, &x.note)
 	})
 	if err != nil {
 		return err
@@ -470,6 +539,12 @@ func loadTenderChange(ctx context.Context, q Querier, byID map[int64]*Order, ids
 			if x.doorTo != nil {
 				c.To = *x.doorTo
 			}
+			c.Agreed, c.Fixed, c.DisputedAt, c.DisputeDone = x.agreed, x.fixed, x.disputed, x.done
+			// a correction closes it with its reason, which is the store's own
+			if x.done && !strings.HasPrefix(x.note, "fix:") {
+				c.DisputeNote = x.note
+			}
+			c.DisputeOpen = x.disputed == nil && x.recent && (x.in > 0 || x.agreed || x.fixed)
 			continue
 		}
 		var cust int64
@@ -549,14 +624,16 @@ func changeToCarry(ctx context.Context, q Querier, orderID, branchID, due int64,
 func checkOrderChange(ctx context.Context, q Querier, orderID int64) []string {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	var has bool
-	var due, collected, in, cash, booked, storeSide int64
+	var has, agreed bool
+	var due, collected, in, cash, lost, booked, storeSide int64
 	var given, cap, cust *int64
-	var to *string
+	var to, chosen *string
 	var service, otype string
-	var journals, others int
+	var journals, others, fixes int
 	err := q.QueryRow(ctx, `SELECT c.id IS NOT NULL, COALESCE(c.amount_due, 0), COALESCE(c.amount_collected, 0), c.amount_given,
 			COALESCE(c.change_in, 0), COALESCE(c.change_cash, 0), c.change_to, c.change_cap, o.customer_id, o.service_type, o.order_type,
+			COALESCE(c.change_lost, 0), COALESCE(c.change_agreed, false), o.change_to,
+			(SELECT count(*) FROM cash_change_fixes f WHERE f.order_id = o.id),
 			COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 				JOIN wallet_accounts w ON w.id = p.account_id
 				WHERE j.order_id = o.id AND j.kind IN ('change_in', 'change_revoke') AND w.kind = 'stored_principal'), 0)::bigint,
@@ -570,17 +647,20 @@ func checkOrderChange(ctx context.Context, q Querier, orderID int64) []string {
 					AND (j.branch_id <> o.branch_id OR w.currency <> o.currency
 						OR (w.customer_id IS NOT NULL AND w.customer_id IS DISTINCT FROM o.customer_id)))
 		FROM orders o LEFT JOIN cash_collections c ON c.order_id = o.id WHERE o.id=$1`, orderID).
-		Scan(&has, &due, &collected, &given, &in, &cash, &to, &cap, &cust, &service, &otype, &booked, &storeSide, &journals, &others)
+		Scan(&has, &due, &collected, &given, &in, &cash, &to, &cap, &cust, &service, &otype, &lost, &agreed, &chosen, &fixes,
+			&booked, &storeSide, &journals, &others)
 	if err != nil {
 		return []string{"LQ13 read: " + err.Error()}
 	}
-	// LQ13 what was handed over is what was taken, stored and given back
+	// LQ13 what was handed over is what was taken, stored and given back;
+	// what a correction could not take back from the customer stays stored
+	// and is no part of what they handed over
 	switch {
-	case given == nil && (in != 0 || cash != 0):
+	case given == nil && (in != 0 || cash != 0 || lost != 0):
 		fail("LQ13 nothing written down as handed over, yet %d stored and %d given back", in, cash)
-	case given != nil && *given >= due && (collected != due || *given != collected+in+cash):
-		fail("LQ13 handed over %d for %d due: taken %d, stored %d, given back %d", *given, due, collected, in, cash)
-	case given != nil && *given < due && (collected != *given || in != 0 || cash != 0):
+	case given != nil && *given >= due && (collected != due || *given+lost != collected+in+cash || lost > in):
+		fail("LQ13 handed over %d for %d due: taken %d, stored %d (%d of it not taken back), given back %d", *given, due, collected, in, lost, cash)
+	case given != nil && *given < due && (collected != *given || in != 0 || cash != 0 || lost != 0):
 		fail("LQ13 handed over %d, short of %d due: taken %d, stored %d, given back %d", *given, due, collected, in, cash)
 	}
 	// LQ14 the way it was given at the door
@@ -588,19 +668,35 @@ func checkOrderChange(ctx context.Context, q Querier, orderID int64) []string {
 		switch {
 		case to == nil:
 			fail("LQ14 change given (%d stored, %d back) and no way written down", in, cash)
-		case *to == pricing.ChangeCash && in != 0:
-			fail("LQ14 change given back in cash, yet %d stored", in)
+		case *to == pricing.ChangeCash && in != lost:
+			fail("LQ14 change given back in cash, yet %d stored", in-lost)
 		case *to == pricing.ChangeCredit && cash != 0:
 			fail("LQ14 change all stored, yet %d given back", cash)
 		}
+	}
+	// LQ14 more is stored than the way the customer chose only on their yes
+	// at the door, or by a correction of the store's (each in its row)
+	was := pricing.ChangeCash
+	if chosen != nil {
+		was = *chosen
+	}
+	if to != nil && in > lost && changeWays[*to] > changeWays[was] && !agreed && fixes == 0 {
+		fail("LQ14 change stored the way %s, the customer chose %s and no yes at the door is written down", *to, was)
+	}
+	if agreed && (to == nil || changeWays[*to] <= changeWays[was]) && fixes == 0 {
+		way := ""
+		if to != nil {
+			way = *to
+		}
+		fail("LQ14 a yes at the door written down for the way %q, which stores no more than the %s chosen", way, was)
 	}
 	// W60 only a delivery's customer stores change, no more than one order could
 	if in > 0 {
 		if service != "delivery" || otype == TypePlatform || cust == nil {
 			fail("W60 %d of change stored for a %s order (%s) of customer %v", in, service, otype, cust)
 		}
-		if cap == nil || in > *cap {
-			fail("W60 %d of change stored, one order could store %v", in, cap)
+		if in > lost && (cap == nil || in-lost > *cap) {
+			fail("W60 %d of change stored, one order could store %v", in-lost, cap)
 		}
 	}
 	// W59 the books hold what the collection says, for the order's customer at its store
@@ -613,6 +709,106 @@ func checkOrderChange(ctx context.Context, q Querier, orderID int64) []string {
 	}
 	if others != 0 {
 		fail("W59 %d postings of change at another store, in another currency or for another customer", others)
+	}
+	if fixes > 0 || journals > 1 {
+		bad = append(bad, checkOrderFixes(ctx, q, orderID)...)
+	}
+	return bad
+}
+
+// checkOrderFixes checks the corrections of one order's change (W61): each
+// moved the books by exactly what it says (a change_revoke taking back, a
+// second change_in adding, none when nothing moved), one follows from the
+// one before, the last is what the collection says now, every journal of
+// the order's change but the first is a correction's, and all were made
+// before the cash was counted.
+func checkOrderFixes(ctx context.Context, q Querier, orderID int64) []string {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	type fix struct {
+		seq                                int
+		givenFrom                          *int64
+		givenTo, inFrom, inTo              int64
+		cashFrom, cashTo, lostFrom, lostTo int64
+		wayFrom, wayTo                     string
+		kind                               string
+		moved, due                         int64
+		sameOrder, late                    bool
+	}
+	rows, err := q.Query(ctx, `SELECT f.seq, f.given_from, f.given_to, f.in_from, f.in_to, f.cash_from, f.cash_to, f.lost_from, f.lost_to,
+			COALESCE(f.way_from, ''), COALESCE(f.way_to, ''), COALESCE(j.kind, ''),
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = j.id AND w.kind = 'stored_principal'), 0)::bigint,
+			j.id IS NULL OR j.order_id = f.order_id,
+			c.reconciled_at IS NOT NULL AND f.created_at > c.reconciled_at, c.amount_due
+		FROM cash_change_fixes f JOIN cash_collections c ON c.id = f.collection_id
+			LEFT JOIN wallet_journals j ON j.id = f.journal_id
+		WHERE f.order_id = $1 ORDER BY f.seq`, orderID)
+	if err != nil {
+		return []string{"W61 read: " + err.Error()}
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (fix, error) {
+		var x fix
+		return x, r.Scan(&x.seq, &x.givenFrom, &x.givenTo, &x.inFrom, &x.inTo, &x.cashFrom, &x.cashTo, &x.lostFrom, &x.lostTo,
+			&x.wayFrom, &x.wayTo, &x.kind, &x.moved, &x.sameOrder, &x.late, &x.due)
+	})
+	if err != nil {
+		return []string{"W61 read: " + err.Error()}
+	}
+	for i, x := range list {
+		want := ""
+		switch {
+		case x.inTo > x.inFrom:
+			want = "change_in"
+		case x.inTo < x.inFrom:
+			want = "change_revoke"
+		}
+		if x.moved != x.inTo-x.inFrom || x.kind != want || !x.sameOrder {
+			fail("W61 correction %d: stored %d → %d, its journal (%s) moved %d", x.seq, x.inFrom, x.inTo, x.kind, x.moved)
+		}
+		if x.lostTo > x.inTo || x.givenTo+x.lostTo != x.due+x.inTo+x.cashTo {
+			fail("W61 correction %d: handed over %d for %d due, stored %d (%d of it not taken back), given back %d",
+				x.seq, x.givenTo, x.due, x.inTo, x.lostTo, x.cashTo)
+		}
+		if x.late {
+			fail("W61 correction %d was made after the cash was counted", x.seq)
+		}
+		if i > 0 {
+			p := list[i-1]
+			if x.seq != p.seq+1 || x.givenFrom == nil || *x.givenFrom != p.givenTo || x.inFrom != p.inTo || x.cashFrom != p.cashTo ||
+				x.lostFrom != p.lostTo || x.wayFrom != p.wayTo {
+				fail("W61 correction %d does not start where correction %d ended", x.seq, p.seq)
+			}
+		}
+	}
+	var given *int64
+	var in, cash, lost int64
+	var way string
+	var more int
+	if err := q.QueryRow(ctx, `SELECT c.amount_given, c.change_in, c.change_cash, c.change_lost, COALESCE(c.change_to, ''),
+			(SELECT count(*) FROM wallet_journals j WHERE j.order_id = c.order_id AND (j.kind = 'change_revoke'
+				OR (j.kind = 'change_in' AND j.idem_key <> 'change_in:' || c.order_id))
+				AND NOT EXISTS (SELECT 1 FROM cash_change_fixes f WHERE f.journal_id = j.id))
+		FROM cash_collections c WHERE c.order_id=$1`, orderID).Scan(&given, &in, &cash, &lost, &way, &more); err != nil {
+		if isNoRows(err) {
+			if len(list) > 0 {
+				fail("W61 %d corrections and no cash taken at the door", len(list))
+			}
+			return bad
+		}
+		return append(bad, "W61 read: "+err.Error())
+	}
+	if n := len(list); n > 0 {
+		l := list[n-1]
+		if given == nil || *given != l.givenTo || in != l.inTo || cash != l.cashTo || lost != l.lostTo || way != l.wayTo {
+			fail("W61 the collection says handed over %v, stored %d, given back %d (%s), its last correction %d, %d, %d (%s)",
+				given, in, cash, way, l.givenTo, l.inTo, l.cashTo, l.wayTo)
+		}
+	} else if lost != 0 {
+		fail("W61 %d of change not taken back and no correction", lost)
+	}
+	if more != 0 {
+		fail("W61 %d journals of the order's change belong to no correction", more)
 	}
 	return bad
 }
@@ -650,6 +846,22 @@ func checkChangeBooks(ctx context.Context, q Querier) ([]string, error) {
 				return err
 			}
 			bad = append(bad, fmt.Sprintf("W59 journal %d (%s) belongs to no order with cash taken at the door", id, kind))
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// W61 every taking back, and every storing after an order's first, is a
+	// correction's
+	if err := rowsEach(ctx, q, `SELECT j.id, j.kind FROM wallet_journals j WHERE (j.kind = 'change_revoke'
+			OR (j.kind = 'change_in' AND j.idem_key <> 'change_in:' || j.order_id))
+		AND NOT EXISTS (SELECT 1 FROM cash_change_fixes f WHERE f.journal_id = j.id)`, nil,
+		func(r pgx.Rows) error {
+			var id int64
+			var kind string
+			if err := r.Scan(&id, &kind); err != nil {
+				return err
+			}
+			bad = append(bad, fmt.Sprintf("W61 journal %d (%s) belongs to no correction", id, kind))
 			return nil
 		}); err != nil {
 		return nil, err

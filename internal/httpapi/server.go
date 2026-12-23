@@ -280,9 +280,12 @@ var (
 	// a ticket to upload gives nothing by itself: what is done with the file is checked where it is used
 	pUpload = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermChatReply, app.PermSupport, app.PermPostWrite,
 		app.PermParcelInbound, app.PermParcelPack, app.PermChecklistManage, needWarehouse, app.PermTrainingManage)
-	pPromo       = need(app.PermPromo)
-	pMall        = need(app.PermMall)
-	pCash        = need(app.PermCash)
+	pPromo = need(app.PermPromo)
+	pMall  = need(app.PermMall)
+	pCash  = need(app.PermCash)
+	// how the customer wants their change, said for them: whoever takes or
+	// handles the store's orders
+	pChangeTo    = need(app.PermOrderHandle, app.PermOrderManual)
 	pBills       = need(app.PermBills)
 	pMap         = need(app.PermDeliveryMap)
 	pStaffView   = need(app.PermStaffView)
@@ -554,6 +557,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/customer/orders/:token/cancel", s.limit(s.publicWrites), s.customerCancel)
 	api.POST("/customer/orders/:token/redeliver", s.limit(s.publicWrites), s.customerRedeliver)
 	api.POST("/customer/orders/:token/change-to", s.limit(s.publicWrites), s.customerChangeTo)
+	api.POST("/customer/orders/:token/change-dispute", s.limit(s.publicWrites), s.customerChangeDispute)
 	api.POST("/customer/orders/:token/append/quote", s.limit(s.publicWrites), s.customerAddonQuote)
 	api.POST("/customer/orders/:token/append", s.limit(s.publicWrites), s.customerAddon)
 	api.DELETE("/customer/orders/:token/append/:seq", s.limit(s.publicWrites), s.customerAddonCancel)
@@ -769,6 +773,11 @@ func (s *Server) Router() *gin.Engine {
 	auth.GET("/merchant/branches/:bid/cash-collections", s.listCash)
 	auth.POST("/merchant/cash-collections/:id/reconcile", s.reconcile)
 	auth.POST("/merchant/cash-collections/:id/settle-short", s.settleShort)
+	auth.POST("/merchant/cash-collections/:id/change-fix", s.changeFix)
+	auth.POST("/merchant/cash-collections/:id/change-fix/preview", s.changeFixPreview)
+	auth.GET("/merchant/cash-collections/:id/change-fixes", s.changeFixes)
+	auth.POST("/merchant/cash-collections/:id/change-dispute/done", s.changeDisputeDone)
+	auth.POST("/merchant/orders/:id/change-to", s.staffChangeTo)
 
 	// kitchen and packing
 	auth.GET("/kitchen/branches/:bid/board", s.kitchenBoard)

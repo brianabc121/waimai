@@ -872,7 +872,7 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		}
 		if door != nil {
 			collected, given = min(door.Given, due), &door.Given
-			if change, err = changeAtDoor(ctx, tx, o, door.Given-due, door.ChangeTo); err != nil {
+			if change, err = a.changeAtDoor(ctx, tx, o, door.Given-due, door.ChangeTo, door.Agreed); err != nil {
 				return err
 			}
 			if door.Given > due {
@@ -880,9 +880,9 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 			}
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO cash_collections (order_id, branch_id, rider_id, amount_due,
-			amount_collected, amount_given, change_in, change_cash, change_to, change_cap)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (order_id) DO NOTHING`,
-			o.ID, o.BranchID, riderID, due, collected, given, change.Store, change.Back, way, cap)
+			amount_collected, amount_given, change_in, change_cash, change_to, change_cap, change_agreed)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (order_id) DO NOTHING`,
+			o.ID, o.BranchID, riderID, due, collected, given, change.Store, change.Back, way, cap, change.Agreed)
 		if err != nil {
 			return err
 		}
@@ -937,6 +937,9 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		if change.To != change.Chosen {
 			detail["change_chosen"] = change.Chosen
 		}
+		if change.Agreed {
+			detail["change_agreed"] = true
+		}
 	}
 	if actor.Type != "rider" && riderID != 0 {
 		detail["rider_id"] = riderID
@@ -990,7 +993,9 @@ func queryCash(ctx context.Context, q Querier, where string, args ...any) ([]*Ca
 		c.amount_collected, c.reconcile_status, c.amount_returned, c.reconciled_at, c.note, c.created_at,
 		CASE WHEN o.payment_status = 'unpaid' AND o.fulfillment_status = 'delivered'
 			THEN GREATEST(0, c.amount_due - c.amount_collected) ELSE 0 END, o.late_cash, o.short_waived,
-		c.amount_given, c.change_in, c.change_cash, COALESCE(c.change_to, '')
+		c.amount_given, c.change_in, c.change_cash, COALESCE(c.change_to, ''), c.change_lost, c.change_agreed,
+		c.change_disputed_at, c.change_dispute_done_at, c.change_dispute_note,
+		(SELECT count(*) FROM cash_change_fixes f WHERE f.collection_id = c.id)::int, COALESCE(o.change_to, '')
 		FROM cash_collections c JOIN users u ON u.id = c.rider_id JOIN orders o ON o.id = c.order_id
 		WHERE `+where, args...)
 	if err != nil {
@@ -1002,7 +1007,8 @@ func queryCash(ctx context.Context, q Querier, where string, args ...any) ([]*Ca
 		c := &CashCollection{}
 		if err := rows.Scan(&c.ID, &c.OrderID, &c.PublicNo, &c.RiderID, &c.RiderName, &c.AmountDue,
 			&c.AmountCollected, &c.ReconcileStatus, &c.AmountReturned, &c.ReconciledAt, &c.Note, &c.CreatedAt,
-			&c.Short, &c.LateCash, &c.Waived, &c.AmountGiven, &c.ChangeIn, &c.ChangeCash, &c.ChangeTo); err != nil {
+			&c.Short, &c.LateCash, &c.Waived, &c.AmountGiven, &c.ChangeIn, &c.ChangeCash, &c.ChangeTo, &c.ChangeLost, &c.ChangeAgreed,
+			&c.ChangeDisputedAt, &c.ChangeDisputeDoneAt, &c.ChangeDisputeNote, &c.ChangeFixes, &c.ChangeChosen); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
