@@ -14,6 +14,7 @@ import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { shopPhone } from '../phoneText'
 import { cashKeys, cashRule, type CashRule } from '../cash'
+import { apiChangeError, changeChoices, planError, type ChangeTo } from '../change'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
 import { isPhoneCheck, phoneApiText } from '../phoneMsg'
@@ -1258,6 +1259,8 @@ const orderBody = () => ({
   note: orderNote.value, note_tag_ids: orderTags.value, staff_note: staffNote.value, accept: accept.value,
   adjust: adjust.value, pay: payChannel.value ? { type: 'online', channel_id: payChannel.value } : null,
   force_stock: force.value, cash_tender: service.value === 'delivery' && !payChannel.value && tender.value && (collect.value ?? 0) > 0 ? tender.value : null,
+  // how the change of that note is given, when the desk had the three buttons (below)
+  change_to: changeWay.value?.to,
 })
 
 // ---------- discount at checkout, paid online (docs/CHECKOUT_DISCOUNT_DESIGN.md §5, §6.2) ----------
@@ -1273,6 +1276,18 @@ const tender = ref(0)
 const cashTable = ref<CashRule | null>(null)
 watch(() => store.value?.branch.id, async b => { if (b) cashTable.value = await cashRule(b) }, { immediate: true })
 const tenderKeys = computed(() => cashKeys(collect.value ?? 0, cashTable.value))
+// The change of that note may go into the customer's balance at the store (docs/CHANGE_TO_BALANCE_DESIGN.md §4.4):
+// the desk taps for them what they said on the phone or in the chat, three buttons with what each comes to. No
+// code is asked (money goes in, none comes out) and the customer is told, by the order's number. The quote says
+// whether it can be done (quote.change: the country and the store allow it, and the number is a whole one, which
+// the balance is kept under); the server works it out again from what is handed over at the door.
+const changeTo = ref<ChangeTo>('cash')
+const tenderChange = computed(() => { const d = collect.value ?? 0; return service.value === 'delivery' && !payChannel.value && d > 0 && tender.value > d ? tender.value - d : 0 })
+const changeWays = computed(() => changeChoices(tenderChange.value, quote.value?.change))
+// the way tapped while it can be done, cash otherwise (the first)
+const changeWay = computed(() => changeWays.value.find(c => c.to === changeTo.value && !c.err) ?? changeWays.value[0] ?? null)
+// a note with change and no whole number: said why the buttons are not there
+const changeNeedsPhone = computed(() => tenderChange.value > 0 && !!quote.value?.change && !quote.value.change.allowed && quote.value.change.why === 'customer')
 
 // ---------- the store balance first (docs/BALANCE_FIRST_DESIGN.md §4.6, Q1, Q3) ----------
 // The number's balance shows under the member once it is a whole number (or
@@ -1557,7 +1572,8 @@ async function draftPicture(): Promise<Blob> {
   return drawOrderPicture({
     ...picHead(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
     rows,
-    fees: q ? [...totalLines(q.totals, delivery, m, t, appliedPromoName.value), ...creditLines(creditNow.value, collect.value ?? 0, delivery)]
+    fees: q ? [...totalLines(q.totals, delivery, m, t, appliedPromoName.value), ...creditLines(creditNow.value, collect.value ?? 0, delivery),
+      ...changeLines(tender.value, changeWay.value)]
       : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
     total: { label: t('vo.total'), value: q ? m(q.totals.total) : '—' },
     pay: t(payChannel.value ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
@@ -1567,6 +1583,14 @@ async function draftPicture(): Promise<Blob> {
 // the balance's lines under the amounts: what it paid, what is left to collect
 function creditLines(paid: number, left: number, delivery: boolean) {
   return paid > 0 ? [{ label: t('bf.balance'), value: '−' + m(paid) }, { label: t(delivery ? 'bf.mo.rider' : 'bf.mo.counter'), value: m(left) }] : []
+}
+// the change kept as a balance, under them (docs/CHANGE_TO_BALANCE_DESIGN.md
+// §4.4): the note the customer pays with, what comes back, what is kept.
+// Nothing when all of it comes back in cash, as before.
+function changeLines(given: number | null | undefined, c: { back: number; store: number } | null | undefined) {
+  if (!given || !c || c.store <= 0) return []
+  return [{ label: t('zl.pic.tender'), value: m(given) }, ...(c.back ? [{ label: t('zl.pic.back'), value: m(c.back) }] : []),
+    { label: t('zl.pic.store'), value: m(c.store) }]
 }
 // whose picture it is: the store with its logo (a brand of several: its
 // name's first character in the circle), the columns
@@ -1596,7 +1620,8 @@ function placedPicture(o: Order, token: string): Promise<Blob> {
       opts: savedRows(i, rowWords()) })),
     fees: [...totalLines(o.totals, delivery, m, t, pick(o.totals.promotion_name, o.totals.promotion_name_en)),
       ...creditLines(o.credit_paid ?? 0, Math.max(0, o.totals.total - (o.credit_paid ?? 0)), delivery),
-      ...(creditPending(o) ? [{ label: t('bf.pending', { s: '' }).trim(), value: m(o.credit_wanted ?? 0) }] : [])],
+      ...(creditPending(o) ? [{ label: t('bf.pending', { s: '' }).trim(), value: m(o.credit_wanted ?? 0) }] : []),
+      ...changeLines(o.cash_tender, o.tender_change && !o.tender_change.why ? o.tender_change : null)],
     total: { label: t('vo.total'), value: m(o.totals.total) },
     pay: t(paid ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
     info,
@@ -1726,6 +1751,8 @@ async function placeNew(): Promise<void> {
       error.value = e.code === 'CREDIT_NONE' ? creditErr(e) : t('bf.mo.changed', { s: m(Number(e.details?.credit ?? 0)) })
       try { bal.value = await deskBalance(bid, balFor, true) } catch { /* as it was */ }
     } else if (e instanceof ApiError && /^(CREDIT_|OTP_)/.test(e.code)) error.value = creditErr(e)
+    // the change cannot go into the balance the way tapped any more (the store or the platform turned it off meanwhile)
+    else if (e instanceof ApiError && apiChangeError(e.code, e.details, cur.value)) error.value = apiChangeError(e.code, e.details, cur.value)
     else error.value = errText(e)
   }
 }
@@ -1812,7 +1839,7 @@ function next() {
   done.value = null
   clearMember(true)
   when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
-  adjust.value = null; payChannel.value = 0; tender.value = 0; approvedNote.value = ''
+  adjust.value = null; payChannel.value = 0; tender.value = 0; changeTo.value = 'cash'; approvedNote.value = ''
   resetCredit()
   // An approval only applies to the previous customer's order.
   approval.value = ''
@@ -2280,6 +2307,20 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                   <option v-for="v in tenderKeys" :key="v" :value="v">{{ m(v) }}</option>
                 </select>
               </div>
+              <div v-if="changeWays.length && changeWay" class="sec top" data-testid="mo-change" :data-change="tenderChange"><span class="k">{{ t('zl.mo.label', { s: m(tenderChange) }) }}</span>
+                <div class="grow mo-change">
+                  <div class="mo-cways">
+                    <button v-for="c in changeWays" :key="c.to" type="button" class="mo-cway" :class="{ on: changeWay.to === c.to }" :disabled="!!c.err"
+                      :data-testid="'mo-change-' + c.to" :data-store="c.store" :data-back="c.back" @click="changeTo = c.to">
+                      {{ c.to === 'cash' ? t('zl.mo.cash') : c.to === 'credit' ? t('zl.mo.credit') : t('zl.mo.notes', { b: m(c.back) }) }}</button>
+                  </div>
+                  <div v-for="c in changeWays.filter(x => x.err)" :key="c.to" class="muted small" data-testid="mo-change-why">{{ planError(c, cur) }}</div>
+                  <div v-if="changeWay.store" class="small mo-csum" data-testid="mo-change-sum">
+                    {{ changeWay.back ? t('zl.mo.sum_notes', { p: phoneE164, b: m(changeWay.back), s: m(changeWay.store) }) : t('zl.mo.sum', { p: phoneE164, s: m(changeWay.store) }) }}</div>
+                  <div v-else class="muted small" data-testid="mo-change-sum">{{ t('zl.mo.sum_cash', { s: m(tenderChange) }) }}</div>
+                </div>
+              </div>
+              <div v-else-if="changeNeedsPhone" class="sec"><span class="k"></span><span class="muted small" data-testid="mo-change-phone">{{ t('zl.mo.need_phone') }}</span></div>
               <div class="sec"><span class="k">{{ t('ck.adj') }}</span>
                 <button class="inp adjbtn" :class="{ set: !!adjust }" data-testid="mo-adj" @click="openAdjust"><span>{{ adjLabel }}</span><span class="field-chevron" aria-hidden="true"></span></button>
               </div>
@@ -2705,6 +2746,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
 .sec .k.auto { width: auto; }
 .inp { flex: 1; border: 1px solid var(--field-line); border-radius: 7px; padding: 6px 9px; background: var(--field-bg); min-height: 34px; display: flex; align-items: center; gap: 6px; min-width: 0; font: inherit; }
 .inp::placeholder, .inp input::placeholder { color: var(--muted); opacity: 1; }
+.mo-change { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mo-cways { display: flex; flex-wrap: wrap; gap: 6px; }
+.mo-cway { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.mo-cway.on { border-color: #e8c97a; background: #fdf3d6; color: #8a5a12; font-weight: 600; }
+.mo-cway:disabled { opacity: .5; cursor: not-allowed; }
+.mo-csum { color: var(--brand-dark); font-weight: 600; }
 .adjbtn { justify-content: space-between; cursor: pointer; color: var(--muted); text-align: start; }
 .adjbtn.set { border-style: solid; border-color: #e8c97a; background: #fdf3d6; color: #8a5a12; font-weight: 600; }
 .field-chevron { width: 6px; height: 6px; flex: none; margin-inline-end: 3px; border-block-start: 1px solid; border-inline-end: 1px solid; transform: rotate(45deg); }

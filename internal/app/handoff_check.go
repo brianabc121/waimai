@@ -130,6 +130,11 @@ func riderCheckable(o *Order) bool {
 // still at the counter of a store that checks loses the last 3 digits of
 // its number and gets what the phone checks typed digits with.
 func (a *App) ForRider(ctx context.Context, orders ...*Order) error {
+	// and the rule for change stored at the door on the customer's yes
+	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.4)
+	if err := a.doorRules(ctx, orders); err != nil {
+		return err
+	}
 	var branches []int64
 	for _, o := range orders {
 		if riderCheckable(o) {

@@ -393,6 +393,20 @@ export interface Cash {
   // what the customer handed over, and of the change what went into their balance and what came back in cash
   // (docs/CHANGE_TO_BALANCE_DESIGN.md §4.6); the rider owes amount_collected + change_in (LQ16)
   amount_given?: number; change_in?: number; change_cash?: number; change_to?: string
+  // change_chosen: the way the customer chose when they ordered; change_agreed: the door stored more on their yes
+  // there; change_disputed_at: they said it is not what they agreed to, change_dispute_done_at (and _note) what the
+  // store found; change_fixes: how many times the store corrected it before counting the cash; change_lost: what a
+  // correction could not take back from the customer, the rider's to make good (§4.9, §4.10)
+  change_chosen?: string; change_agreed?: boolean; change_lost?: number; change_fixes?: number
+  change_disputed_at?: string; change_dispute_done_at?: string; change_dispute_note?: string
+}
+// What a correction of the change comes to (app.ChangeFix): the collection after it, what moves in the customer's
+// balance (moved: + added, − taken back), what cannot be taken back (lost), and their stored cash after it.
+export interface ChangeFix { cash: Cash; given: number; back: number; store: number; moved: number; lost: number; balance: number }
+// A rider's change stored on a customer's yes at the door, over a period (app.ChangeRider)
+export interface ChangeRider {
+  rider_id: number; rider: string; branch_id: number; store: string; currency: string
+  orders: number; stored: number; agreed: number; disputed: number; fixed: number
 }
 export interface Order {
   // order_no: the platform-wide order number, 20 digits (docs/ORDER_NO_DESIGN.md); public_no: the store's own
@@ -443,6 +457,9 @@ export interface Order {
   // rest stored; tender_change what that comes to and what was done at the door; change_open, on the customer's own
   // page: they may still choose another way, under this rule (docs/CHANGE_TO_BALANCE_DESIGN.md §4.2, §4.3)
   change_to?: ChangeTo; tender_change?: TenderChange | null; change_open?: ChangeRule | null
+  // for the order's rider, while it is still to be paid for at the door: the rule for change stored on the
+  // customer's yes there, when they chose less or nothing and it can be done (§4.4)
+  door_rule?: ChangeRule | null
   // what is left to take in cash once rounded to the country's smallest unit, when not due; by how much (docs/CASH_CHANGE_DESIGN.md §5.2)
   cash_due?: number; cash_off?: number
   pay_method?: string; table_tags?: string[]

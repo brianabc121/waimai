@@ -28,7 +28,7 @@ import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
 import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
-import { apiChangeError, changeSplit, planAtDoor, riderChangeLine, type ChangeTo } from '../../change'
+import { apiChangeError, changeSplit, planAtDoor, riderChangeLine, storesMore, type ChangeTo } from '../../change'
 import { seqText } from '../../seq'
 import '../../seqWords'
 import '../../riderFloat'
@@ -269,8 +269,31 @@ const diff = computed(() => cur.value ? got.value - collect(cur.value) : 0)
 const chosen = (o: Order) => o.change_to ?? 'cash'
 const stores = (o: Order) => due(o) && chosen(o) !== 'cash'
 const doorWay = ref<ChangeTo | ''>('')
-watch(() => cur.value?.id, () => { doorWay.value = '' })
-const plan = computed(() => cur.value ? planAtDoor(got.value, collect(cur.value), chosen(cur.value), doorWay.value, cur.value.tender_change?.rule) : null)
+// More than they chose (or any of it, when they chose nothing) is stored only on the customer's yes at the door
+// (§4.4, LQ14): the rider asks them, taps the way and confirms; the customer is told at once, with the rider's
+// name, and may say "不是我同意的". door_rule is the rule for that, on the orders where it can be done.
+const yes = ref(false)
+watch(() => cur.value?.id, () => { doorWay.value = ''; yes.value = false })
+const plan = computed(() => cur.value ? planAtDoor(got.value, collect(cur.value), chosen(cur.value), doorWay.value, cur.value.tender_change?.rule,
+  yes.value, cur.value.door_rule) : null)
+function pickWay(o: Order, to: ChangeTo | '') {
+  const more = !!to && storesMore(to, chosen(o))
+  if (more && !(yes.value && doorWay.value === to) && !confirm(t('zl.r.yes_ask'))) return
+  doorWay.value = to; yes.value = more
+}
+// what the door may offer on a yes: all of it stored, and (for a customer who chose nothing) the notes back with
+// the rest stored, when the notes make a part of the change
+const moreWays = computed<ChangeTo[]>(() => {
+  const o = cur.value, r = o?.door_rule, p = plan.value
+  if (!o || !due(o) || !r?.allowed || !p || p.change <= 0 || chosen(o) === 'credit') return []
+  const out: ChangeTo[] = ['credit']
+  if (chosen(o) === 'cash' && r.notes.length) {
+    const n = changeSplit(p.change, 'notes', r.notes)
+    if (n.back > 0 && n.store > 0) out.push('notes')
+  }
+  return out
+})
+watch(moreWays, ws => { if (yes.value && doorWay.value && !ws.includes(doorWay.value)) { doorWay.value = ''; yes.value = false } })
 // the notes back and the rest stored is offered when the customer chose to store it all and the notes make a part of it
 const canNotes = computed(() => {
   const o = cur.value, r = o?.tender_change?.rule
@@ -322,7 +345,7 @@ async function deliver(o: Order) {
   // given: what the customer handed over, by which the server works out the change that goes into their balance
   // and what comes back in cash; change_to when the way was changed at the door
   if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel }, expect_due }
-    : due(o) ? { collected_amount: kept, expect_due, given: got.value, change_to: doorWay.value || undefined }
+    : due(o) ? { collected_amount: kept, expect_due, given: got.value, change_to: doorWay.value || undefined, agreed: plan.value?.agreed || undefined }
       : { collected_amount: 0, expect_due })) void back()
 }
 
@@ -578,16 +601,20 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
                 <button :class="{ on: diff === 0 }" @click="cash.value = String(toMajor(collect(cur)))">{{ t('wk.exact', { amt: money(collect(cur), cur.currency) }) }}</button>
                 <button v-for="v in quick" :key="v" :class="{ on: got === toMinor(v) }" :data-quick="v" @click="cash.value = String(v)">{{ money(toMinor(v), cur.currency) }}</button>
               </div>
-              <template v-if="stores(cur) && plan && diff > 0">
+              <template v-if="(stores(cur) || moreWays.length) && plan && diff > 0">
                 <div v-if="planBlock" class="banner bad small" data-testid="rider-way-block">{{ planBlock }}</div>
-                <div v-else-if="plan.store > 0" class="small wk-keep" data-testid="rider-way-plan" :data-store="plan.store" :data-back="plan.back">
-                  {{ plan.back > 0 ? t('zl.r.plan_notes', { b: money(plan.back, cur.currency), s: money(plan.store, cur.currency) }) : t('zl.r.plan_credit', { s: money(plan.store, cur.currency) }) }}</div>
-                <div v-else class="muted small" data-testid="rider-way-plan" data-store="0" :data-back="plan.back">{{ t('zl.r.plan_cash', { b: money(plan.back, cur.currency) }) }}</div>
-                <div class="small muted">{{ t('zl.r.way') }}</div>
+                <div v-else-if="plan.store > 0" class="small wk-keep" data-testid="rider-way-plan" :data-store="plan.store" :data-back="plan.back" :data-agreed="plan.agreed ? 1 : 0">
+                  {{ plan.back > 0 ? t('zl.r.plan_notes', { b: money(plan.back, cur.currency), s: money(plan.store, cur.currency) }) : t('zl.r.plan_credit', { s: money(plan.store, cur.currency) }) }}
+                  <span v-if="plan.agreed" class="tag" data-testid="rider-way-agreed">{{ t('zl.r.agreed') }}</span></div>
+                <div v-else-if="stores(cur)" class="muted small" data-testid="rider-way-plan" data-store="0" :data-back="plan.back">{{ t('zl.r.plan_cash', { b: money(plan.back, cur.currency) }) }}</div>
+                <div v-else class="muted small" data-testid="change">{{ t('wk.change', { got: money(got, cur.currency), change: money(diff, cur.currency) }) }}</div>
+                <div class="small muted">{{ t(stores(cur) ? 'zl.r.way' : 'zl.r.offer') }}</div>
                 <div class="quick" data-testid="rider-way-pick">
-                  <button :class="{ on: plan.to === chosen(cur) }" data-way="" @click="doorWay = ''">{{ t('zl.r.to_chosen') }}</button>
-                  <button v-if="canNotes" :class="{ on: plan.to === 'notes' && chosen(cur) !== 'notes' }" data-way="notes" @click="doorWay = 'notes'">{{ t('zl.r.to_notes') }}</button>
-                  <button :class="{ on: plan.to === 'cash' }" data-way="cash" @click="doorWay = 'cash'">{{ t('zl.r.to_cash') }}</button>
+                  <button :class="{ on: plan.to === chosen(cur) }" data-way="" @click="pickWay(cur, '')">{{ t(stores(cur) ? 'zl.r.to_chosen' : 'zl.r.keep_cash') }}</button>
+                  <button v-if="canNotes" :class="{ on: plan.to === 'notes' && chosen(cur) !== 'notes' }" data-way="notes" @click="pickWay(cur, 'notes')">{{ t('zl.r.to_notes') }}</button>
+                  <button v-if="stores(cur)" :class="{ on: plan.to === 'cash' }" data-way="cash" @click="pickWay(cur, 'cash')">{{ t('zl.r.to_cash') }}</button>
+                  <button v-for="w in moreWays" :key="w" :class="{ on: yes && plan.to === w }" :data-way="w" data-more="1" @click="pickWay(cur, w)">
+                    {{ t(w === 'credit' ? 'zl.r.more_credit' : 'zl.r.more_notes') }}</button>
                 </div>
               </template>
               <div v-else-if="diff > 0" class="muted small" data-testid="change">{{ t('wk.change', { got: money(got, cur.currency), change: money(diff, cur.currency) }) }}</div>

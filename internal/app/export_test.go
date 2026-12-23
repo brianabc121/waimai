@@ -716,3 +716,6 @@ func (a *App) SetMedia(w media.Worker) func() {
 
 // MediaWorker 现在用的媒体服务。
 func (a *App) MediaWorker() media.Worker { return a.media }
+
+// OrderToken is the customer's link to an order, minted anew from its nonce.
+func (a *App) OrderToken(nonce []byte) string { return a.orderToken(nonce) }

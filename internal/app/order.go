@@ -232,6 +232,20 @@ type CashCollection struct {
 	ChangeIn    int64  `json:"change_in"`
 	ChangeCash  int64  `json:"change_cash"`
 	ChangeTo    string `json:"change_to,omitempty"`
+	// ChangeChosen is the way the customer chose when they ordered ("":
+	// none said); ChangeAgreed: the door stored more than that on their yes
+	// there. ChangeDisputedAt: they said what was stored is not right;
+	// done once the store looked into it (the note is what it found).
+	// ChangeFixes counts the corrections made before the cash was counted,
+	// ChangeLost what they could not take back from the customer: it is
+	// part of ChangeIn, the rider's to make good (§4.9, §4.10, W61).
+	ChangeChosen        string     `json:"change_chosen,omitempty"`
+	ChangeAgreed        bool       `json:"change_agreed,omitempty"`
+	ChangeLost          int64      `json:"change_lost,omitempty"`
+	ChangeDisputedAt    *time.Time `json:"change_disputed_at,omitempty"`
+	ChangeDisputeDoneAt *time.Time `json:"change_dispute_done_at,omitempty"`
+	ChangeDisputeNote   string     `json:"change_dispute_note,omitempty"`
+	ChangeFixes         int        `json:"change_fixes,omitempty"`
 }
 
 // Order is the full staff-facing view. Customer and rider views are trimmed
@@ -364,6 +378,10 @@ type Order struct {
 	// the door (docs/CHANGE_TO_BALANCE_DESIGN.md §4.2; change_balance.go).
 	ChangeTo     string        `json:"change_to,omitempty"`
 	TenderChange *TenderChange `json:"tender_change,omitempty"`
+	// DoorRule, for the order's rider while it is still to be paid for at
+	// the door: the rule for change stored on the customer's yes there,
+	// when they chose less (or nothing) and it can be done (doorRules).
+	DoorRule *ChangeRule `json:"door_rule,omitempty"`
 	// ChangeOpen, on the customer's own page: they may still choose another
 	// way for the change of the note they said (the order is not with a
 	// rider yet), under this rule.

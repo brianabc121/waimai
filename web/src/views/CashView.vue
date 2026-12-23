@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
 import { currentRole, session } from '../session'
-import type { Cash, OverpaidOrder, RiderFloat } from '../types'
+import type { Cash, ChangeFix, OverpaidOrder, RiderFloat } from '../types'
 import { refused, stableKey } from '../retry'
 import '../riderFloat'
 import { seqText } from '../seq'
@@ -13,6 +13,7 @@ import '../dispatch'
 import '../change'
 import { methodText } from '../overpaid'
 import OverpaidSheet from './OverpaidSheet.vue'
+import ChangeFixSheet from './ChangeFixSheet.vue'
 
 const bid = session.branchId!
 const cur = currentRole()?.currency ?? 'PHP'
@@ -39,6 +40,31 @@ async function load() {
 // their balance at the store instead of back to them (docs/CHANGE_TO_BALANCE_DESIGN.md §4.6, LQ16). The server
 // compares what came back with this; the page shows and asks by the same amount.
 const owed = (r: Cash) => r.amount_collected + (r.change_in ?? 0)
+
+// What the rider wrote down at the door is corrected here while the cash is not counted yet (§4.10, W61): where
+// change was given or the customer chose to have it stored, and wherever the customer said "不是我同意的" (§4.9).
+// Once counted, the record is closed: the customer is paid back from their balance on the balance page instead.
+const changed = (r: Cash) => (r.change_in ?? 0) > 0 || (r.change_cash ?? 0) > 0 || (!!r.change_chosen && r.change_chosen !== 'cash') || (r.change_fixes ?? 0) > 0
+const disputed = (r: Cash) => !!r.change_disputed_at && !r.change_dispute_done_at
+const canFix = (r: Cash) => r.reconcile_status === 'pending' && r.amount_collected >= r.amount_due && (changed(r) || disputed(r))
+const fixing = ref<Cash | null>(null), fixNote = ref('')
+async function fixed(f: ChangeFix) {
+  const no = fixing.value?.public_no ?? ''
+  fixing.value = null
+  fixNote.value = no + ' · ' + t('zl.f.done', { g: money(f.given, cur), b: money(f.back, cur), s: money(f.store, cur) }) +
+    (f.lost > 0 ? ' · ' + t('zl.f.done_lost', { s: money(f.lost, cur) }) : '')
+  // the box follows what is to hand in now
+  delete input[f.cash.id]
+  await load()
+}
+// the customer questioned it and the store found it right (or settled it another way): said what was found
+async function disputeDone(r: Cash) {
+  error.value = ''; fixNote.value = ''
+  const note = (prompt(t('zl.f.done_q')) ?? '').trim()
+  if (!note) return
+  try { await post(`/merchant/cash-collections/${r.id}/change-dispute/done`, { note }) } catch (e) { error.value = (e as Error).message }
+  await load()
+}
 onMounted(load)
 
 // The change the store gives riders, one order at a time (docs/RIDER_FINISH_DESIGN.md §4.5, LQ8, LQ9, PS8): given on
@@ -222,6 +248,7 @@ async function settle() {
       </aside>
       <section class="ox-panel">
         <!-- rows already on the page and the read after a step failed: they are old, said so (review R11 F03-15) -->
+        <div v-if="fixNote" class="banner ok small" data-testid="cash-fix-note">{{ fixNote }}</div>
         <div v-if="failed && rows.length > 0" class="banner bad row between" data-testid="cash-stale">{{ t('cs.load_failed') }}
           <button type="button" class="btn small" @click="load">{{ t('retry') }}</button></div>
         <div v-if="failed && rows.length === 0" class="ox-empty" data-testid="cash-failed">{{ t('cs.load_failed') }}
@@ -246,7 +273,19 @@ async function settle() {
                   <div v-else-if="r.waived" class="small muted">{{ t('cs.waived_done', { m: money(r.waived, cur) }) }}</div>
                   <div v-if="r.change_in" class="small cs-kept" data-testid="cash-change" :data-owed="owed(r)">
                     {{ t('zl.d.done', { g: money(r.amount_given ?? 0, cur), b: money(r.change_cash ?? 0, cur), s: money(r.change_in, cur) }) }}
-                    · {{ t('dsp.fin.owed') }} <b class="ox-money">{{ money(owed(r), cur) }}</b></div></td>
+                    · {{ t('dsp.fin.owed') }} <b class="ox-money">{{ money(owed(r), cur) }}</b></div>
+                  <div v-if="r.change_agreed || r.change_fixes || r.change_lost" class="cs-marks">
+                    <span v-if="r.change_agreed" class="tag" data-testid="cash-change-agreed">{{ t('zl.r.agreed') }}</span>
+                    <span v-if="r.change_fixes" class="tag" data-testid="cash-change-fixed">{{ t('zl.f.fixed_n', { n: r.change_fixes }) }}</span>
+                    <span v-if="r.change_lost" class="tag bad" data-testid="cash-change-lost">{{ t('zl.f.lost_tag', { s: money(r.change_lost, cur) }) }}</span>
+                  </div>
+                  <div v-if="disputed(r)" class="cs-short" data-testid="cash-dispute">
+                    <span class="small">{{ t('zl.f.dispute_open') }}</span>
+                    <button class="btn small" data-testid="cash-dispute-done" @click="disputeDone(r)">{{ t('zl.f.done_btn') }}</button>
+                  </div>
+                  <div v-else-if="r.change_dispute_done_at" class="small muted" data-testid="cash-dispute-closed">{{ t('zl.f.dispute_done') }}
+                    <template v-if="r.change_dispute_note && !r.change_dispute_note.startsWith('fix:')"> · {{ r.change_dispute_note }}</template></div>
+                  <button v-if="canFix(r)" type="button" class="btn link small" data-testid="cash-fix" @click="fixNote = ''; error = ''; fixing = r">{{ t('zl.f.btn') }}</button></td>
                 <td style="width:170px">
                   <input v-if="r.reconcile_status === 'pending'" type="number" min="0" step="0.01" v-model="input[r.id]" data-testid="cash-back" />
                   <span v-else class="ox-money">{{ money(r.amount_returned ?? 0, cur) }}</span>
@@ -265,6 +304,7 @@ async function settle() {
   </div>
   <OverpaidSheet v-if="giving" :order-id="giving.order_id" :public-no="giving.public_no" :owed="giving.owed" :currency="cur" :pay-type="giving.pay_type"
     :method="giving.method" :branch-id="bid" @done="gave" @close="giving = null" />
+  <ChangeFixSheet v-if="fixing" :row="fixing" :currency="cur" @done="fixed" @close="fixing = null" />
   <div v-if="settling" class="sheet-mask" @click.self="settling = null">
     <form class="sheet center" data-testid="cash-short-sheet" @submit.prevent="settle">
       <div class="sheet-head"><h2>{{ t(settling.action === 'collected' ? 'cs.short_collected' : 'cs.short_waived') }}</h2></div>
@@ -287,5 +327,6 @@ async function settle() {
 .op-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .op-h .grow { flex: 1 1 240px; min-width: 0; }
 .cs-kept { margin-top: 4px; color: var(--brand-dark); }
+.cs-marks { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; margin-top: 4px; }
 .cs-short { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; margin-top: 4px; color: var(--bad); }
 </style>

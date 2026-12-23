@@ -88,6 +88,38 @@ test('at the door: what was really handed over', () => {
   assert.equal(storesMore('cash', 'cash'), false)
 })
 
+test('more than the customer chose, on their yes at the door', () => {
+  // the rule for a new choice at the door; the order's customer chose cash, so the order came with no rule of its own
+  const door = rule(PH)
+  // ₱430 with ₱1,000, chose cash, says at the door "keep it": ₱570 stored, on their yes
+  assert.deepEqual(planAtDoor(100000, 43000, 'cash', 'credit', undefined, true, door),
+    { kept: 43000, change: 57000, to: 'credit', agreed: true, back: 0, store: 57000 })
+  // the notes back on a yes: ₱550 back, ₱20 stored
+  assert.deepEqual(planAtDoor(100000, 43000, undefined, 'notes', undefined, true, door),
+    { kept: 43000, change: 57000, to: 'notes', agreed: true, back: 55000, store: 2000 })
+  // chose the notes back, says "keep all of it": ₱570 stored
+  assert.deepEqual(planAtDoor(100000, 43000, 'notes', 'credit', rule(PH), true, door),
+    { kept: 43000, change: 57000, to: 'credit', agreed: true, back: 0, store: 57000 })
+  // exactly ₱430: no change, nothing rests on the yes
+  assert.deepEqual(planAtDoor(43000, 43000, 'cash', 'credit', undefined, true, door),
+    { kept: 43000, change: 0, to: 'credit', agreed: false, back: 0, store: 0 })
+  // a way that stores no more than chosen is not a yes: the rule the customer chose by
+  assert.deepEqual(planAtDoor(50000, 43000, 'credit', 'notes', rule(PH), true, door),
+    { kept: 43000, change: 7000, to: 'notes', back: 5000, store: 2000 })
+  // the store turned its switch off: no new choice, at the door either
+  assert.deepEqual(planAtDoor(100000, 43000, 'cash', 'credit', undefined, true, { ...door, allowed: false, why: 'store' }),
+    { kept: 43000, change: 57000, to: 'credit', agreed: true, back: 57000, store: 0, err: 'CHANGE_OFF', why: 'store' })
+  // no rule at all (the customer has no whole number to keep a balance under)
+  assert.deepEqual(planAtDoor(100000, 43000, 'cash', 'credit', undefined, true, undefined),
+    { kept: 43000, change: 57000, to: 'credit', agreed: true, back: 57000, store: 0, err: 'CHANGE_OFF', why: 'country' })
+  // a ₱2,000 note: ₱1,570 is more than one order stores
+  assert.deepEqual(planAtDoor(200000, 43000, 'cash', 'credit', undefined, true, door),
+    { kept: 43000, change: 157000, to: 'credit', agreed: true, back: 157000, store: 0, err: 'CHANGE_TOO_BIG', max: 99900 })
+  // the customer has room for ₱300 more: the door's rule has it as the most
+  assert.deepEqual(planAtDoor(100000, 43000, 'cash', 'credit', undefined, true, rule(PH, { max: 30000 })),
+    { kept: 43000, change: 57000, to: 'credit', agreed: true, back: 57000, store: 0, err: 'CHANGE_TOO_BIG', max: 30000 })
+})
+
 test('what the checkout page offers', () => {
   // ₱570: all three
   assert.deepEqual(changeChoices(57000, rule(PH)), [
