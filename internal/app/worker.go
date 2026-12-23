@@ -48,6 +48,7 @@ var workerTasks = []struct {
 	// the platform's fees: last month's statement told to each merchant, a
 	// rate that goes up told before it starts (docs/PLATFORM_FEE_DESIGN.md §4.5, §4.1)
 	{"fee_notes", cleanupInterval},
+	{"fee_watch", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
@@ -366,6 +367,9 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		// nothing there keeps them from being written (review 2e50bcc M03)
 		w.runTask(ctx, "settlements", a.MakeSettlements)
 		w.runTask(ctx, "fee_notes", a.FeeNotes)
+		// who is stopped for what it owes, as far as time decides it: a pass
+		// that ended, an oldest fee standing too long (FW12)
+		w.runTask(ctx, "fee_watch", a.FeeWatch)
 		w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)

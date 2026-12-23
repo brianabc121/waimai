@@ -875,6 +875,10 @@ func (a *App) staffBookTx(ctx context.Context, tx pgx.Tx, branchID int64, idemKe
 	if b.Suspended {
 		return errStoreClosed
 	}
+	// no new booking while the merchant can only look for its fees (FW13)
+	if err := feeLockedStore(ctx, tx, b); err != nil {
+		return err
+	}
 	scope := fmt.Sprintf("staff-book:%d", b.ID)
 	var rec bookedRecord
 	replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &rec)

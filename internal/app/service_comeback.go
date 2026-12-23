@@ -31,7 +31,7 @@ func (a *App) RemindComebacks(ctx context.Context) (int, error) {
 	if err := rowsEach(ctx, a.DB, `SELECT b.id, (b.booking_settings->>'comeback_weeks')::int, b.name, b.slug
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		WHERE COALESCE((b.booking_settings->>'comeback_weeks')::int, 0) > 0
-			AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status <> 'suspended'
+			AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status <> 'suspended' AND fee_locked(m.id) IS NULL
 			AND EXISTS (SELECT 1 FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived)`,
 		nil, func(r pgx.Rows) error {
 			var s store

@@ -258,6 +258,11 @@ func (a *App) placedOut(ctx context.Context, q Querier, orderID int64) (*ParcelP
 func (a *App) requestPacking(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, m *Member, phone string, in PackRequest,
 	actor Actor) (int64, error) {
 	customer := actor.Type == "customer"
+	// no new shipment while the merchant can only look for its fees (FW13);
+	// the customer is not told why
+	if b.FeeLocked {
+		return 0, errStoreClosed
+	}
 	in.Note, in.Name, in.StaffNote = strings.TrimSpace(in.Note), strings.TrimSpace(in.Name), strings.TrimSpace(in.StaffNote)
 	if len([]rune(in.Note)) > 300 || len([]rune(in.Name)) > 80 || len([]rune(in.StaffNote)) > 300 {
 		return 0, ErrValidation("text too long")

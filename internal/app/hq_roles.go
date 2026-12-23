@@ -89,6 +89,10 @@ type HQRole struct {
 	// Branches is the stores the role reaches; Stores how many the merchant has.
 	Branches []int64 `json:"branches"`
 	Stores   int     `json:"stores"`
+	// FeeLock: the merchant can only look for what it owes the platform
+	// (docs/PLATFORM_FEE_DESIGN.md §4.9); nil while it works.
+	FeeLock   *FeeLock `json:"fee_lock,omitempty"`
+	feeLocked bool
 	// Groups names the area manager's groups, for "总部 · 区域经理（马尼拉区）".
 	Groups []string `json:"groups"`
 	// AllStores: an open API key's (Role "api") that reaches every store
@@ -102,13 +106,14 @@ type HQRole struct {
 func loadHQRoles(ctx context.Context, q Querier, userID int64) ([]HQRole, error) {
 	out := []HQRole{}
 	err := rowsEach(ctx, q, `SELECT m.merchant_id, mm.name, m.role, m.perms, m.group_ids,
-			(SELECT count(*) FROM branches b WHERE b.merchant_id = m.merchant_id AND b.deleted_at IS NULL), mm.hq_kept
+			(SELECT count(*) FROM branches b WHERE b.merchant_id = m.merchant_id AND b.deleted_at IS NULL), mm.hq_kept,
+			fee_locked(m.merchant_id) IS NOT NULL
 		FROM merchant_roles m JOIN merchants mm ON mm.id = m.merchant_id
 		WHERE m.user_id = $1 AND mm.deleted_at IS NULL ORDER BY m.merchant_id`, []any{userID}, func(r pgx.Rows) error {
 		var h HQRole
 		var ticked []string
 		var kept bool
-		if err := r.Scan(&h.MerchantID, &h.MerchantName, &h.Role, &ticked, &h.GroupIDs, &h.Stores, &kept); err != nil {
+		if err := r.Scan(&h.MerchantID, &h.MerchantName, &h.Role, &ticked, &h.GroupIDs, &h.Stores, &kept, &h.feeLocked); err != nil {
 			return err
 		}
 		// a chain closed down to one store keeps it: what it locked there is

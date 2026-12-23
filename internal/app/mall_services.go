@@ -125,7 +125,8 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.branch_id = b.id
 			AND r.created_at >= `+sinceP+`), 0)::float8
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.mall_listed AND NOT b.mall_hidden
+		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND fee_locked(m.id) IS NULL
+			AND b.mall_listed AND NOT b.mall_hidden
 			AND b.opened_at IS NOT NULL AND b.service_modes && ARRAY['visit', 'home'] AND `+licensedSQL+`
 			AND ($1 = '' OR b.business_type = $1) AND `+where+`
 			-- something to book and someone to do it, before the 200 are

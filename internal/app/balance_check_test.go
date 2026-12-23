@@ -2163,3 +2163,117 @@ func TestBalanceSampleFeeOffset(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S78 (FW-S7): owing up to the limit stops the merchant, and only paying
+// off lets it work again (FW12–FW14, W69). The merchant's own limit is
+// 50.00: the first reminder at 70% = 35.00, the second at 90% = 45.00.
+// Mall pickup orders at 5%: 390.00 → 19.50, 130.00 → 6.50.
+//
+//	order 1  390.00   owed 19.50   under 35.00: nothing said
+//	order 2  390.00   owed 39.00   ≥ 35.00: the first reminder
+//	order 3  130.00   owed 45.50   ≥ 45.00: the second reminder; under 50.00 it works
+//	orders 5 and 6 (390.00 each) are placed and wait at the counter
+//	order 4  390.00   owed 65.00   ≥ 50.00: stopped on the spot
+//	stopped: a new order is refused; order 5 is handed over, owed 84.50
+//	60.00 paid and confirmed: owed 24.50, under the limit and not paid off: still stopped
+//	the owner sends in 24.50 (all that is owed then); order 6 is handed over, owed 44.00
+//	the 24.50 is confirmed: no less than was owed when it was sent in, so it
+//	works again; 19.50 stays owed, under the first reminder
+//
+//	fee_due +19.50, fee_charged −104.00 (19.50 × 5 + 6.50), fee_received +84.50: 0
+func TestBalanceSampleFeeLock(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	owner, admin := hireOwner(t, s.store), adminActor(t)
+	acc := feePayAccount(t)
+	s.ownFeeLimit(t, 5000)
+	stopped := func(step string, want bool) {
+		t.Helper()
+		l, err := a.FeeLockOf(ctx, s.merchantID)
+		noErr(t, err)
+		if (l != nil) != want {
+			t.Fatalf("B-S78 %s: stopped %v, want %v", step, l != nil, want)
+		}
+	}
+	said := func(step string, want ...string) {
+		t.Helper()
+		if got := feeEvents(t, s.merchantID); !slices.Equal(got, want) {
+			t.Fatalf("B-S78 %s: told %v, want %v", step, got, want)
+		}
+	}
+
+	o1 := s.pickup(t, false, 39000)
+	s.book(t, "B-S78 order 1", feeAccts{Due: 1950, Charged: -1950})
+	said("19.50 of 50.00")
+	o2 := s.pickup(t, false, 39000)
+	s.book(t, "B-S78 order 2", feeAccts{Due: 3900, Charged: -3900})
+	said("39.00 of 50.00", "warn1")
+	o3 := s.pickup(t, false, 13000)
+	s.book(t, "B-S78 order 3", feeAccts{Due: 4550, Charged: -4550})
+	said("45.50 of 50.00", "warn1", "warn2")
+	stopped("45.50 of 50.00", false)
+
+	o5, o6 := s.waiting(t, 39000), s.waiting(t, 39000)
+	o4 := s.pickup(t, false, 39000)
+	s.book(t, "B-S78 order 4", feeAccts{Due: 6500, Charged: -6500})
+	said("65.00 of 50.00", "warn1", "warn2", "locked:limit")
+	l, err := a.FeeLockOf(ctx, s.merchantID)
+	noErr(t, err)
+	if l == nil || l.Currency != "PHP" || l.Due != 6500 || l.Limit != 5000 || l.Why != "limit" {
+		t.Fatalf("B-S78 stopped at 65.00 of 50.00: %+v", l)
+	}
+
+	// stopped: nothing new, what is in hand is finished and charged
+	_, phone := customer(t)
+	more := []app.QuoteLineInput{{ItemID: s.goods(t, uniq("g"), 39000), Qty: 1}}
+	_, err = a.CreateQuote(ctx, s.slug, app.QuoteInput{ServiceType: "pickup", Items: more}, phone)
+	wantCode(t, err, "STORE_CLOSED")
+	o5 = finishPickup(t, o5, s.staff)
+	checked(t, "B-S78 order 5, placed before, handed over while stopped", o5.ID)
+	s.book(t, "B-S78 order 5", feeAccts{Due: 8450, Charged: -8450})
+
+	// a part: under the limit again, and still stopped
+	p1 := s.say(t, owner, acc.ID, 6000)
+	_, err = a.ConfirmFeePayment(ctx, admin, p1.ID, 0, "", uniq("ok"))
+	noErr(t, err)
+	s.book(t, "B-S78 60.00 confirmed", feeAccts{Due: 2450, Charged: -8450, Received: 6000})
+	stopped("24.50 of 50.00 after a part", true)
+
+	// all that is owed is sent in; an order finished meanwhile adds to it
+	p2 := s.say(t, owner, acc.ID, 2450)
+	if p2.DueThen != 2450 {
+		t.Fatalf("B-S78 owed when the second payment was sent in: %+v", p2)
+	}
+	o6 = finishPickup(t, o6, s.staff)
+	checked(t, "B-S78 order 6, handed over while the payment waits", o6.ID)
+	s.book(t, "B-S78 order 6", feeAccts{Due: 4400, Charged: -10400, Received: 6000})
+	stopped("44.00 while the payment waits", true)
+	_, err = a.ConfirmFeePayment(ctx, admin, p2.ID, 0, "", uniq("ok"))
+	noErr(t, err)
+	s.book(t, "B-S78 24.50 confirmed", feeAccts{Due: 1950, Charged: -10400, Received: 8450})
+	stopped("paid what was owed when it was sent in", false)
+	said("at the end", "warn1", "warn2", "locked:limit", "unlocked:paid")
+	_, err = a.CreateQuote(ctx, s.slug, app.QuoteInput{ServiceType: "pickup", Items: more}, phone)
+	noErr(t, err)
+	if st := s.feeState(t); st.Locked || st.Stopped || len(st.Books) != 0 {
+		t.Fatalf("B-S78 19.50 of 50.00 says nothing: %+v", st)
+	}
+
+	want := []feeBookLine{
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o1.ID), 1950, "fee_charged", -1950, 1950},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o2.ID), 1950, "fee_charged", -1950, 3900},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o3.ID), 650, "fee_charged", -650, 4550},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o4.ID), 1950, "fee_charged", -1950, 6500},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o5.ID), 1950, "fee_charged", -1950, 8450},
+		{"fee_pay", fmt.Sprintf("fee_pay:%d", p1.ID), -6000, "fee_received", 6000, 2450},
+		{"fee_charge", fmt.Sprintf("fee_charge:%d", o6.ID), 1950, "fee_charged", -1950, 4400},
+		{"fee_pay", fmt.Sprintf("fee_pay:%d", p2.ID), -2450, "fee_received", 2450, 1950},
+	}
+	if got := feeJournals(t, s.merchantID); !slices.Equal(got, want) {
+		t.Fatalf("B-S78 the book:\n got %+v\nwant %+v", got, want)
+	}
+	for _, o := range []*app.Order{o1, o2, o3, o4, o5, o6} {
+		checked(t, "B-S78 an order at the end", o.ID)
+	}
+	walletClean(t)
+}

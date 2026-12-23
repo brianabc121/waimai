@@ -750,7 +750,7 @@ func shipCountries(ctx context.Context, q Querier) ([]ShipCountry, error) {
 }
 
 // parcelListedSQL is a forwarder (b, of the merchant m) the comparison lists.
-const parcelListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
+const parcelListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND fee_locked(m.id) IS NULL
 	AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND 'parcel' = ANY (b.service_modes)
 	AND ` + licensedSQL + ` AND ` + parcelCheckedSQL
 

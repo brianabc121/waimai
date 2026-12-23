@@ -129,6 +129,7 @@ extend({
   'oa.w.g.stock': ['库存', 'Stock'],
   'oa.w.g.review': ['评价', 'Reviews'],
   'oa.w.g.wallet': ['余额和储值', 'Balances and stored value'],
+  'oa.w.g.merchant': ['商户', 'Merchant'],
   'oa.w.t.order.created': ['新订单', 'New order'],
   'oa.w.t.order.status_changed': ['订单状态变了', 'Order status changed'],
   'oa.w.t.order.items_changed': ['订单商品变了（加单、退货）', 'Order items changed (add-ons, returns)'],
@@ -152,4 +153,6 @@ extend({
   'oa.w.t.stock.low': ['库存低于下限', 'Stock running low'],
   'oa.w.t.review.created': ['新评价', 'New review'], 'oa.w.t.review.deleted': ['评价被顾客删除', 'Review deleted by its customer'],
   'oa.w.t.wallet.changed': ['顾客在本店的余额或储值变了（不带手机号）', "A customer's balance or stored value at the store changed (no phone number)"],
+  'oa.w.t.merchant.fee_locked': ['商户欠平台服务费到了上限，只能查看（写接口回 402 FEE_LOCKED）', 'The merchant owes platform service fees up to its limit and is look-only (writes answer 402 FEE_LOCKED)'],
+  'oa.w.t.merchant.fee_unlocked': ['商户付清了平台服务费或被平台放行，恢复使用', 'The merchant paid off its platform service fees, or the platform let it through, and works again'],
 })

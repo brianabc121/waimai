@@ -52,6 +52,7 @@ import '../stockMake'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
+import FeeLockBar from './FeeLockBar.vue'
 import PhoneBindDialog from './prep/PhoneBindDialog.vue'
 import TwoStepDialog from './TwoStepDialog.vue'
 import './twoStepStrings'
@@ -569,6 +570,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
       <div v-if="chatNew" class="chat-toast" data-testid="chat-toast"><span>{{ t('ch.new_msg') }}</span>
         <router-link to="/merchant/messages" @click="chatNew = false">{{ t('ch.new_msg_go') }}</router-link>
         <button :aria-label="t('close')" @click="chatNew = false">×</button></div>
+      <FeeLockBar v-if="session.branchId" mode="store" />
       <div v-if="viewing" class="banner info no-print" style="border-radius:0" data-testid="admin-viewing">
         {{ t('admin_viewing') }} <button class="btn small" style="margin-inline-start:8px" @click="backToAdmin">{{ t('admin_back') }}</button></div>
       <div v-if="memberSoon" class="banner warn no-print mb-banner" data-testid="membership-banner">

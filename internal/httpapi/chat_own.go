@@ -236,8 +236,19 @@ func (s *Server) imMessages(c *gin.Context, self, peer string) {
 }
 
 func (s *Server) imSend(c *gin.Context, self, peer string, staff *app.ChatStaff) {
+	s.imSendText(c, self, peer, staff, nil)
+}
+
+// imSendText is imSend for a store that can only look for what it owes
+// the platform (lock): it answers its customers in text, and sends no card
+// (docs/PLATFORM_FEE_DESIGN.md §4.9).
+func (s *Server) imSendText(c *gin.Context, self, peer string, staff *app.ChatStaff, lock *app.FeeLock) {
 	var in app.ChatSendIn
 	if !bind(c, &in) {
+		return
+	}
+	if lock != nil && in.Data != "" {
+		fail(c, app.ErrFeeLocked(lock))
 		return
 	}
 	in.Lang = reqLang(c) // what the writer's page is in: the other side's translations start from it
@@ -280,7 +291,7 @@ func (s *Server) storeIMMessages(c *gin.Context) {
 
 func (s *Server) storeIMSend(c *gin.Context) {
 	if bid, peer, ok := s.storeIMPeer(c); ok {
-		s.imSend(c, app.StoreChatParty(bid), peer, app.ChatStaffOf(currentUser(c)))
+		s.imSendText(c, app.StoreChatParty(bid), peer, app.ChatStaffOf(currentUser(c)), currentUser(c).FeeLockIn(bid))
 	}
 }
 

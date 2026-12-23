@@ -613,6 +613,10 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 			orderID = rec.OrderID
 			return nil
 		}
+		// no new order while the merchant can only look for its fees (FW13)
+		if err := feeLockedStore(ctx, tx, b); err != nil {
+			return err
+		}
 		// one number of a platform is entered once a day: two staff typing the same order wait for each other
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
 			fmt.Sprintf("platform-no:%d:%d:%s", b.ID, in.PlatformID, strings.ToLower(in.PlatformNo))); err != nil {

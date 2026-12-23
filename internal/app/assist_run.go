@@ -135,7 +135,15 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 			return err
 		})
 	}
-	if over, err := a.assistOverTokens(ctx, a.DB, c.BranchID, w.cfg); err != nil || over || a.assistPaused(ctx, a.DB, c.BranchID) {
+	// a merchant that can only look for what it owes the platform is not
+	// answered for either: its people read and write back themselves
+	// (docs/PLATFORM_FEE_DESIGN.md §4.9)
+	var feeLocked bool
+	if err := a.DB.QueryRow(ctx, `SELECT fee_locked(merchant_id) IS NOT NULL FROM branches WHERE id=$1`, c.BranchID).Scan(&feeLocked); err != nil &&
+		!isNoRows(err) {
+		return err
+	}
+	if over, err := a.assistOverTokens(ctx, a.DB, c.BranchID, w.cfg); err != nil || over || feeLocked || a.assistPaused(ctx, a.DB, c.BranchID) {
 		if err != nil {
 			return err
 		}
