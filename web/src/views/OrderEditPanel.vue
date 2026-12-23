@@ -419,6 +419,7 @@ const close = () => { if (!busy.value) emit('close') }
                             <span><s class="muted">{{ cash(quote.money.collect_from) }}</s> → <b>{{ cash(quote.money.collect_to) }}</b></span></div>
                           <div v-if="quote.money.credit_back > 0" class="oe-m-row" data-testid="oe-m-credit"><span>{{ t('oe.m.credit_back') }}</span><b>{{ cash(quote.money.credit_back) }}</b></div>
                           <div v-if="quote.money.overpaid_to > quote.money.overpaid_from" class="oe-m-row warn" data-testid="oe-m-over"><span>{{ t('oe.m.overpaid') }}</span><b>{{ cash(quote.money.overpaid_to - quote.money.overpaid_from) }}</b></div>
+                          <div v-if="(quote.money.courier_over_to ?? 0) > (quote.money.courier_over_from ?? 0)" class="oe-m-row warn" data-testid="oe-m-courier-over"><span>{{ t('oe.m.courier_over') }}</span><b>{{ cash((quote.money.courier_over_to ?? 0) - (quote.money.courier_over_from ?? 0)) }}</b></div>
                         </template>
                         <div v-if="quote.money.short > 0" class="small" style="color:var(--warn)" data-testid="oe-m-short">{{ t('oe.m.short', { min: cash(quote.money.min_order), short: cash(quote.money.short) }) }}</div>
                       </template>

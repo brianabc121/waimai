@@ -42,6 +42,31 @@ extend({
   'op.rc.out': ['已退', 'Given back'],
   'op.rc.owed': ['还要退 {s}（{n} 单）', 'Still to give back {s} ({n} orders)'],
   'op.rc.cash': ['现金多收 − 现金已退', 'Cash taken in too much less cash given back'],
+  // what an outside courier handed over as it left beyond what the order came to afterwards (PS12): it goes back to
+  // the courier in cash once it delivered
+  'op.c.owed': ['跑腿多交了 {s}，要退给跑腿', 'The courier handed over {s} too much: give it back to the courier'],
+  'op.c.detail': ['{c} 出发时交了 {r} · 现在该交 {t} · 已退 {b}', '{c} handed over {r} as it left · needed now {t} · given back {b}'],
+  'op.c.courier': ['跑腿', 'The courier'],
+  'op.c.wait': ['跑腿送达后用现金退给跑腿；送达前地址和配送费还可能变', 'Give it back in cash once the courier delivered: the address and the fee may still change before that'],
+  'op.c.how': ['用现金退给跑腿后，点“已退给跑腿”记一笔', 'Give it back to the courier in cash, then press “Given back to courier” to record it'],
+  'op.c.btn': ['已退给跑腿', 'Given back to courier'],
+  'op.c.title': ['退跑腿多交的钱 · {no}', 'Give back what the courier overpaid · {no}'],
+  'op.c.hint': ['钱用现金从钱箱退给跑腿，这里记一笔，进对账。这是跑腿的钱，不用退给顾客。', 'Give the money back to the courier in cash from the drawer; this records it for the reconciliation. It is the courier’s money, not the customer’s.'],
+  'op.c.done': ['已记录退给跑腿 {s}', 'Recorded {s} given back to the courier'],
+  'op.c.row': ['已退跑腿 {s} · 现金 · {at}', 'Gave {s} back to the courier · cash · {at}'],
+  'op.c.err.NOT_OVERPAID': ['这张单没有要退给跑腿的钱了', 'This order owes the courier nothing more'],
+  'op.c.err.OVERPAID_NOT_YET': ['跑腿送达后才能记：送达前地址和配送费还可能变', 'Record it once the courier delivered: the address and the fee may still change before that'],
+  'op.c.cash_title': ['跑腿多交待退', 'Couriers overpaid, to give back'],
+  'op.c.cash_tip': ['外部跑腿出发时把门口要收的钱先交给店里；之后订单变少（路上改地址、配送费调低），多交的要用现金退给跑腿。退了点“已退给跑腿”。', 'An outside courier hands the store what is to collect at the door as it leaves. When the order comes to less afterwards (the address moved, a lower fee), give the difference back to the courier in cash, then press “Given back to courier”.'],
+  'op.c.col.courier': ['跑腿', 'Courier'],
+  'op.c.col.paid': ['跑腿交了', 'Handed over'],
+  'op.c.col.total': ['该交', 'Needed'],
+  'op.c.tag.wait': ['等跑腿送达', 'Waiting for the courier to deliver'],
+  'op.c.rc.title': ['跑腿多交（不算营业额）', 'Handed over by couriers beyond the amount (not takings)'],
+  'op.c.rc.in': ['跑腿多交', 'Handed over too much'],
+  'op.c.rc.out': ['已退跑腿', 'Given back to couriers'],
+  'op.c.rc.owed': ['还要退跑腿 {s}（{n} 单）', 'Still to give back to couriers {s} ({n} orders)'],
+  'op.c.rc.cash': ['跑腿多交 − 已退跑腿', 'Handed over too much by couriers less given back'],
 })
 
 // methodText says how the money goes back: the way it came in.
@@ -50,9 +75,11 @@ export function methodText(payType: string, method: string): string {
   return payText({ pay_type: payType, pay_method: method === payType ? '' : method }) || method
 }
 
-export function overpaidErr(e: unknown): string {
+// overpaidErr says why the money back was not recorded; courier: it was the courier's (PS12).
+export function overpaidErr(e: unknown, courier = false): string {
   if (e instanceof ApiError) {
-    const k = 'op.err.' + e.code
+    const c = 'op.c.err.' + e.code, k = 'op.err.' + e.code
+    if (courier && has(c)) return t(c)
     if (has(k)) return t(k)
     return e.message
   }

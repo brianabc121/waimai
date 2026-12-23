@@ -170,8 +170,9 @@ func (s *Server) moneyEvents(c *gin.Context) {
 }
 
 // refundOverpaid records that the staff gave back what an order paid in
-// advance took in beyond what it came to (docs/PRICING_CHECK.md P6): the same
-// people as refunds by dish.
+// advance took in beyond what it came to (docs/PRICING_CHECK.md P6), or, with
+// "to": "courier", what its outside courier handed over beyond it (PS12): the
+// same people as refunds by dish.
 func (s *Server) refundOverpaid(c *gin.Context) {
 	var in app.OverpaidInput
 	if !bind(c, &in) {

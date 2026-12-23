@@ -584,7 +584,12 @@ type EditMoney struct {
 	CreditBack   int64  `json:"credit_back"`
 	OverpaidFrom int64  `json:"overpaid_from"`
 	OverpaidTo   int64  `json:"overpaid_to"`
-	Currency     string `json:"currency"`
+	// CourierOverFrom, CourierOverTo: what the outside courier handed over
+	// as it left beyond what the order comes to, to give back to the courier
+	// once it delivered (PS12).
+	CourierOverFrom int64  `json:"courier_over_from"`
+	CourierOverTo   int64  `json:"courier_over_to"`
+	Currency        string `json:"currency"`
 }
 
 // errQuoted ends a quote's transaction: nothing of it is kept.
@@ -616,6 +621,13 @@ func paySide(ctx context.Context, tx pgx.Tx, orderID int64) (collect, credit, ov
 	err = tx.QueryRow(ctx, `SELECT CASE WHEN o.payment_status = 'paid' THEN 0
 			ELSE GREATEST(0, o.total - o.credit_paid - COALESCE(o.amount_received, 0)) END, o.credit_paid, `+overpaidSQL+`
 		FROM orders o WHERE o.id=$1`, orderID).Scan(&collect, &credit, &overpaid)
+	return
+}
+
+// courierOverOf is what the order's outside courier handed over as it left
+// beyond what the order comes to now (PS12).
+func courierOverOf(ctx context.Context, tx pgx.Tx, orderID int64) (over int64, err error) {
+	err = tx.QueryRow(ctx, `SELECT `+courierOverSQL+` FROM orders o WHERE o.id=$1`, orderID).Scan(&over)
 	return
 }
 
@@ -851,9 +863,12 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 		}
 		return Err(http.StatusUnprocessableEntity, "NOTHING_CHANGED", "nothing was changed")
 	}
-	var collect0, credit0, over0 int64
+	var collect0, credit0, over0, courier0 int64
 	if fm != nil {
 		if collect0, credit0, over0, err = paySide(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		if courier0, err = courierOverOf(ctx, tx, o.ID); err != nil {
 			return err
 		}
 	}
@@ -879,7 +894,8 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 		}
 		em := &EditMoney{ZoneFrom: fm.zoneFrom, ZoneTo: fm.zoneTo, FeeFrom: fm.feeFrom, FeeTo: fm.feeTo, FeeTyped: fm.typed,
 			TotalFrom: o.Total, TotalTo: o.Total, MinOrder: fm.minOrder, Short: max(0, fm.minOrder-n.subtotal),
-			CollectFrom: collect0, CollectTo: collect0, OverpaidFrom: over0, OverpaidTo: over0, Currency: n.currency}
+			CollectFrom: collect0, CollectTo: collect0, OverpaidFrom: over0, OverpaidTo: over0,
+			CourierOverFrom: courier0, CourierOverTo: courier0, Currency: n.currency}
 		if p != nil {
 			before, err := m.withFee(fm.feeFrom)
 			if err != nil {
@@ -892,6 +908,9 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 			}
 			var credit int64
 			if em.CollectTo, credit, em.OverpaidTo, err = paySide(ctx, tx, o.ID); err != nil {
+				return err
+			}
+			if em.CourierOverTo, err = courierOverOf(ctx, tx, o.ID); err != nil {
 				return err
 			}
 			em.CreditBack = credit0 - credit

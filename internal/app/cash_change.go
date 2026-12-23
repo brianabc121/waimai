@@ -130,6 +130,11 @@ type AdjustDoor struct {
 	// back once the customer has it (P6).
 	OverpaidFrom int64 `json:"overpaid_from"`
 	OverpaidTo   int64 `json:"overpaid_to"`
+	// CourierOverFrom, CourierOverTo: what the outside courier handed over
+	// as it left beyond what the order comes to, to give back to the courier
+	// once it delivered (PS12).
+	CourierOverFrom int64 `json:"courier_over_from"`
+	CourierOverTo   int64 `json:"courier_over_to"`
 	// RiderCash is the store's cash the rider holds (LQ10): taken at doors
 	// and not handed in, and the change float out (RiderFloat, LQ8).
 	RiderCash  int64 `json:"rider_cash"`
@@ -167,6 +172,9 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 		if _, credit0, d.OverpaidFrom, err = paySide(ctx, tx, o.ID); err != nil {
 			return err
 		}
+		if d.CourierOverFrom, err = courierOverOf(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		if d.CollectFrom, err = cashDoorDue(ctx, tx, o.ID); err != nil {
 			return err
 		}
@@ -178,6 +186,9 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 			return err
 		}
 		if _, credit1, d.OverpaidTo, err = paySide(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		if d.CourierOverTo, err = courierOverOf(ctx, tx, o.ID); err != nil {
 			return err
 		}
 		if d.CollectTo, err = cashDoorDue(ctx, tx, o.ID); err != nil {

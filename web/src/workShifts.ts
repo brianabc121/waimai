@@ -146,7 +146,10 @@ export interface ShiftTakings {
     packs_in?: number; packs_out?: number; tips?: number; claims_out?: number; staff_out?: number; staff_in?: number; supplier_out?: number; supplier_in?: number
     float_out?: number; float_in?: number
     // change customers kept as their balance, handed in by the riders (docs/CHANGE_TO_BALANCE_DESIGN.md §4.8)
-    change_in?: number }
+    change_in?: number
+    // money held beyond the takings: a prepaid order made smaller (P6) and what an
+    // outside courier handed over beyond the amount (PS12), each less what went back
+    overpaid?: number; courier_over?: number }
   stored?: { count: number; paid: number; change_in?: number; change_count?: number }
   // session cards sold and tips held for the staff (service orders): not takings
   packs?: { sold: number; sold_paid: number }; tips?: { count: number; total: number }

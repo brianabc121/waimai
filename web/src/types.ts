@@ -491,6 +491,11 @@ export interface Order {
   // paid in advance beyond what it came to, what of it went back and what is still owed (docs/PRICING_CHECK.md P6);
   // open: the order cannot change any more, so the staff can say it went back
   overpaid?: number; overpaid_back?: number; overpaid_owed?: number; overpaid_open?: boolean; overpaid_refunds?: OverpaidRefund[]
+  // what the outside courier handed over as it left beyond what the order comes to now, what of it went back to the
+  // courier and what is still owed (PS12); open: the courier delivered, so the staff can say it went back; cash and by:
+  // what that courier handed over and its platform as typed. Staff pages only.
+  courier_over?: number; courier_over_back?: number; courier_over_owed?: number; courier_over_open?: boolean
+  courier_over_refunds?: OverpaidRefund[] | null; courier_over_cash?: number; courier_over_by?: string
   // an order from a delivery platform (docs/ORDER_TYPES_DESIGN.md §7, §9): staff pages only
   platform?: PlatformInfo
   // its details changed after it was placed (docs/ORDER_EDIT_DESIGN.md §5.3): when last, that change (not on the customer's
@@ -522,6 +527,8 @@ export interface ChangeAmount { collect_from: number; collect_to: number; total_
 export interface AdjustDoor {
   departed: boolean; set_off_at?: string; rider?: string; total_from: number
   collect_from: number; collect_to: number; credit_back: number; overpaid_from: number; overpaid_to: number
+  // what the outside courier handed over beyond the amount, to give back to it once it delivered (PS12)
+  courier_over_from?: number; courier_over_to?: number
   // what the rider holds of the store's cash (LQ10): taken and not handed in, and the change out (rider_float, PS8)
   rider_cash: number; rider_float: number
 }
@@ -544,6 +551,8 @@ export interface EditMoney {
   zone_from: string; zone_to: string; fee_from: number; fee_to: number; fee_typed: boolean; fee_off_from: number; fee_off_to: number
   total_from: number; total_to: number; min_order: number; short: number; collect_from: number; collect_to: number
   credit_back: number; overpaid_from: number; overpaid_to: number; currency: string
+  // what the outside courier handed over beyond the amount, to give back to it once it delivered (PS12)
+  courier_over_from?: number; courier_over_to?: number
 }
 export interface EditQuote { changes: FieldChange[]; money?: EditMoney }
 // The customer's request to change their order once the store has it (§7): what it asks, the area
@@ -606,10 +615,13 @@ export interface OrderVoid {
 }
 // Money paid in advance given back by the staff, the way the customer paid (docs/PRICING_CHECK.md P6).
 export interface OverpaidRefund { id: number; amount: number; pay_type: string; method: string; note: string; by?: string; at: string }
-// An order on the cash page that still owes its customer money paid in advance.
+// An order on the cash page that still owes its customer money paid in advance, or (to "courier", PS12) its outside
+// courier what it handed over too much: received is then the courier's cash, total what of it the order needs, courier
+// its platform as typed.
 export interface OverpaidOrder {
   order_id: number; public_no: string; service_type: string; pay_type: string; method: string
   received: number; total: number; overpaid: number; back: number; owed: number; open: boolean; cancelled: boolean; paid_at: string
+  to?: 'customer' | 'courier'; courier?: string
 }
 export interface RefundLine { item_id: number; name: string; qty: number; amount: number }
 export interface OrderRefund { id: number; lines: RefundLine[]; amount: number; method: string; reason: string; reason_kind: string; by?: string; approved_by?: string; at: string

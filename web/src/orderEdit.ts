@@ -62,6 +62,7 @@ extend({
   'oe.m.collect': ['门口收', 'Collected at the door'],
   'oe.m.credit_back': ['退回顾客的店铺余额', "Back to the customer's store balance"],
   'oe.m.overpaid': ['多收了，送达后退给顾客', 'Paid too much: give it back once delivered'],
+  'oe.m.courier_over': ['跑腿多交了，送达后用现金退给跑腿', 'The courier handed over too much: give it back in cash once delivered'],
   'oe.m.short': ['新配送区起送 {min}，商品还差 {short}，照样能保存', "The new area's minimum is {min}, {short} short; it can still be saved"],
   'oe.m.fee_typed': ['新地址的配送费', 'Delivery fee for the new address'],
   'oe.m.fee_was': ['原来 {s}', 'was {s}'],

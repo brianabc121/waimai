@@ -370,6 +370,24 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if back > over {
 		fail("P6 gave back %d of %d taken in beyond the amount", back, over)
 	}
+	// PS12 what an outside courier handed over beyond what the order came
+	// to afterwards goes back to the courier, never more, and only once it
+	// delivered; it is no part of the order's top-up in cash (P1, P2)
+	var courierOver, courierBack int64
+	var acceptance, fulfillment string
+	if err := a.DB.QueryRow(ctx, `SELECT `+courierOverSQL+`, `+courierBackSQL+`, o.acceptance_status, o.fulfillment_status
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&courierOver, &courierBack, &acceptance, &fulfillment); err != nil {
+		return nil, err
+	}
+	if courierBack > courierOver {
+		fail("PS12 gave back %d of %d a courier handed over beyond the amount", courierBack, courierOver)
+	}
+	if courierBack > 0 && !courierOverFinal(acceptance, fulfillment) {
+		fail("PS12 gave %d back to a courier of an order %s, %s", courierBack, acceptance, fulfillment)
+	}
+	if topUp > 0 {
+		topUp = max(0, topUp-courierOver)
+	}
 	if topUp+late+waived > 0 {
 		// an order out with a courier that handed over the difference of an
 		// order paid in advance as it left, and more came to be due on the

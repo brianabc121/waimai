@@ -18,8 +18,10 @@ import ChangeFixSheet from './ChangeFixSheet.vue'
 const bid = session.branchId!
 const cur = currentRole()?.currency ?? 'PHP'
 const rows = ref<Cash[]>([])
-// orders paid in advance that still owe their customer money (docs/PRICING_CHECK.md P6)
+// orders paid in advance that still owe their customer money (docs/PRICING_CHECK.md P6), and those that owe an
+// outside courier what it handed over too much (PS12)
 const over = ref<OverpaidOrder[]>([])
+const courierOver = ref<OverpaidOrder[]>([])
 const input = reactive<Record<number, string>>({})
 const error = ref('')
 
@@ -30,7 +32,8 @@ async function load() {
   let r: { collections: Cash[]; overpaid?: OverpaidOrder[]; floats?: RiderFloat[] }
   try { r = await get(`/merchant/branches/${bid}/cash-collections`); failed.value = false } catch { failed.value = true; return }
   rows.value = r.collections
-  over.value = r.overpaid ?? []
+  over.value = (r.overpaid ?? []).filter(x => x.to !== 'courier')
+  courierOver.value = (r.overpaid ?? []).filter(x => x.to === 'courier')
   floats.value = r.floats ?? []
   for (const f of openFloats.value) if (firstOut(f) && floatBack[f.rider_id] === undefined)
     floatBack[f.rider_id] = String(toMajor(outOf(f.rider_id).reduce((n, x) => n + x.amount, 0)))
@@ -125,10 +128,14 @@ const sum = (xs: Cash[], f: (r: Cash) => number) => xs.reduce((n, r) => n + f(r)
 
 const giving = ref<OverpaidOrder | null>(null), gaveNote = ref('')
 async function gave(_: unknown, amount: number) {
-  gaveNote.value = t('op.done', { s: money(amount, cur) }) + (giving.value ? ' · ' + giving.value.public_no : '')
+  const courier = giving.value?.to === 'courier'
+  const note = t(courier ? 'op.c.done' : 'op.done', { s: money(amount, cur) }) + (giving.value ? ' · ' + giving.value.public_no : '')
+  gaveNote.value = courier ? '' : note
+  courierNote.value = courier ? note : ''
   giving.value = null
   await load()
 }
+const courierNote = ref('')
 
 // What came back is typed, and checked once: a record cannot be checked
 // again. An empty box is not "nothing came back", and an amount other than
@@ -202,6 +209,32 @@ async function settle() {
               <td class="right">
                 <button v-if="x.open" class="btn small primary" data-testid="overpaid-cash-btn" @click="gaveNote = ''; giving = x">{{ t('op.btn') }}</button>
                 <span v-else class="tag">{{ t('op.tag.wait') }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section v-if="courierOver.length || courierNote" class="ox-panel op-panel" data-testid="courier-over-list">
+      <div class="op-h"><b>{{ t('op.c.cash_title') }}</b><span v-if="courierOver.length" class="tag bad">{{ courierOver.length }}</span>
+        <span class="small muted grow">{{ t('op.c.cash_tip') }}</span></div>
+      <div v-if="courierNote" class="banner ok small">{{ courierNote }}</div>
+      <div v-if="courierOver.length" class="ox-scroll">
+        <table class="data">
+          <thead><tr><th>{{ t('order_no') }}</th><th>{{ t('op.c.col.courier') }}</th><th class="num">{{ t('op.c.col.paid') }}</th><th class="num">{{ t('op.c.col.total') }}</th>
+            <th class="num">{{ t('op.col.owed') }}</th><th class="right"></th></tr></thead>
+          <tbody>
+            <tr v-for="x in courierOver" :key="x.order_id" data-testid="courier-over-cash-row">
+              <td><b class="ox-code">{{ x.public_no }}</b>
+                <div class="muted small">{{ new Date(x.paid_at).toLocaleString() }}</div></td>
+              <td>{{ x.courier || t('op.c.courier') }}</td>
+              <td class="num"><span class="ox-money">{{ money(x.received, cur) }}</span></td>
+              <td class="num"><span class="ox-money">{{ money(x.total, cur) }}</span>
+                <div v-if="x.back" class="small muted">{{ t('op.c.rc.out') }} {{ money(x.back, cur) }}</div></td>
+              <td class="num"><b class="ox-money" style="color:var(--bad)">{{ money(x.owed, cur) }}</b></td>
+              <td class="right">
+                <button v-if="x.open" class="btn small primary" data-testid="courier-over-cash-btn" @click="courierNote = ''; giving = x">{{ t('op.c.btn') }}</button>
+                <span v-else class="tag">{{ t('op.c.tag.wait') }}</span></td>
             </tr>
           </tbody>
         </table>
@@ -302,8 +335,8 @@ async function settle() {
       </section>
     </div>
   </div>
-  <OverpaidSheet v-if="giving" :order-id="giving.order_id" :public-no="giving.public_no" :owed="giving.owed" :currency="cur" :pay-type="giving.pay_type"
-    :method="giving.method" :branch-id="bid" @done="gave" @close="giving = null" />
+  <OverpaidSheet v-if="giving" :key="giving.order_id + ':' + (giving.to ?? '')" :order-id="giving.order_id" :public-no="giving.public_no" :owed="giving.owed"
+    :currency="cur" :pay-type="giving.pay_type" :method="giving.method" :to="giving.to" :branch-id="bid" @done="gave" @close="giving = null" />
   <ChangeFixSheet v-if="fixing" :row="fixing" :currency="cur" @done="fixed" @close="fixing = null" />
   <div v-if="settling" class="sheet-mask" @click.self="settling = null">
     <form class="sheet center" data-testid="cash-short-sheet" @submit.prevent="settle">

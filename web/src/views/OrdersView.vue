@@ -595,6 +595,15 @@ const closedOrder = (o: Order) => o.acceptance_status === 'cancelled' || o.accep
 const prepaidCost = (o: Order) => closedOrder(o) ? 0 : o.totals.total
 // what was done on one order is not shown on the next one opened (review
 // 5b80f72 F02-6: "paid from the balance" stayed on an unpaid order)
+// what the outside courier handed over too much goes back to the courier in cash (PS12)
+const courierBacking = ref(false)
+const courierBackDone = ref('')
+async function courierBack(o: Order, amount: number) {
+  courierBacking.value = false
+  courierBackDone.value = t('op.c.done', { s: money(amount, o.currency) })
+  await refreshNow()
+}
+watch(() => selected.value?.id, () => { courierBackDone.value = ''; courierBacking.value = false })
 watch(() => selected.value?.id, () => { overpaidDone.value = ''; overpaying.value = false; spentNote.value = ''; refundDone.value = ''; changeNote.value = ''; changeWay.value = false })
 async function overpaidBack(o: Order, amount: number) {
   overpaying.value = false
@@ -672,7 +681,7 @@ function stepsOf(o: Order): Step[] | null {
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
-  (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || cardAt.value || cardMoments.value))))
+  (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || courierBacking.value || cardAt.value || cardMoments.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
 
@@ -1192,6 +1201,19 @@ const guideCard = computed(() => {
                 {{ t('op.row', { s: money(r.amount, selected.currency), m: methodText(r.pay_type, r.method), at: whenText(r.at, selected.timezone) }) }}<template v-if="r.by"> · {{ r.by }}</template><template v-if="r.note"> · {{ r.note }}</template></div>
               <div v-if="overpaidDone" class="banner ok small">{{ overpaidDone }}</div>
             </div>
+            <div v-if="selected.courier_over_owed || selected.courier_over_refunds?.length || courierBackDone" class="stack refunds" data-testid="courier-over">
+              <div v-if="selected.courier_over_owed" class="banner warn stack" data-testid="courier-over-owed">
+                <div><b>{{ t('op.c.owed', { s: money(selected.courier_over_owed, selected.currency) }) }}</b></div>
+                <div class="small">{{ t('op.c.detail', { c: selected.courier_over_by || t('op.c.courier'), r: money(selected.courier_over_cash ?? 0, selected.currency),
+                  t: money((selected.courier_over_cash ?? 0) - (selected.courier_over ?? 0), selected.currency), b: money(selected.courier_over_back ?? 0, selected.currency) }) }}</div>
+                <div class="small">{{ t(selected.courier_over_open ? 'op.c.how' : 'op.c.wait') }}</div>
+                <div v-if="selected.courier_over_open"><button class="btn primary small" data-testid="courier-over-btn" @click="courierBackDone = ''; courierBacking = true">
+                  {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ t('op.c.btn') }}</button></div>
+              </div>
+              <div v-for="r in selected.courier_over_refunds ?? []" :key="r.id" class="small" data-testid="courier-over-row">
+                {{ t('op.c.row', { s: money(r.amount, selected.currency), at: whenText(r.at, selected.timezone) }) }}<template v-if="r.by"> · {{ r.by }}</template><template v-if="r.note"> · {{ r.note }}</template></div>
+              <div v-if="courierBackDone" class="banner ok small">{{ courierBackDone }}</div>
+            </div>
             <div v-if="spentNote" class="banner ok small">{{ spentNote }}</div>
             <div v-if="selected.bags" class="row between"><span class="muted">{{ t('bags') }}</span><b>{{ selected.bags }}</b></div>
             <div v-if="selected.cash" class="row between"><span class="muted">{{ t('collected') }}</span>
@@ -1269,6 +1291,8 @@ const guideCard = computed(() => {
       <RefundSheet v-if="refunding && selected" :order="selected" :branch-id="bid" @done="refunded" @close="refunding = false" />
       <OverpaidSheet v-if="overpaying && selected" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.overpaid_owed ?? 0" :currency="selected.currency"
         :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />
+      <OverpaidSheet v-if="courierBacking && selected" to="courier" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.courier_over_owed ?? 0"
+        :currency="selected.currency" pay-type="cash" method="cash" :branch-id="bid" @done="courierBack" @close="courierBacking = false" />
       <div v-if="voidDone" class="vdone-mask" @click.self="voidDone = null">
         <div class="card stack vdone" data-testid="void-done">
           <h3 style="margin:0">{{ t('vd.done') }} · {{ voidDone.v.name }} ×{{ voidDone.v.qty }}</h3>

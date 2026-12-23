@@ -288,7 +288,14 @@ func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Ord
 			j.ID, actor.ID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, o.BranchID, o.ID, actor, "courier.done", map[string]any{"service": j.Service, "rider": j.Rider})
+		// what it handed over beyond what the order came to is to go back
+		// to it now (PS12)
+		over, err := courierOverOf(ctx, tx, o.ID)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, o.BranchID, o.ID, actor, "courier.done", map[string]any{"service": j.Service, "rider": j.Rider,
+			"over": over})
 	})
 }
 
