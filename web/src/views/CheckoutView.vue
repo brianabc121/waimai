@@ -29,6 +29,7 @@ import './storeStrings'
 import '../hqWallet'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { apiChangeError, changeChoices, doorDue, planError, type ChangeTo } from '../change'
+import '../groupOrderStrings'
 
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
 const CustomerMemoryManage = defineAsyncComponent(() => import('./CustomerMemoryManage.vue'))
@@ -36,7 +37,29 @@ const CouponSheet = defineAsyncComponent(() => import('./CouponSheet.vue'))
 
 const props = defineProps<{ slug: string }>()
 const router = useRouter(), route = useRoute()
-const cart = useCart(props.slug)
+// ?gorder=<id>: the starter of a group order of a group customers made orders
+// it (docs/USER_GROUP_DESIGN.md §11.2 step 4). Its lines are everyone's, read
+// by the server from the group order; its service is the one it was started
+// with; the page says what each person would owe. The customer's own cart
+// at the store is left as it is.
+const gorderId = Number(route.query.gorder) || 0
+const gorderPath = `/group-orders/${gorderId}`
+const cart = useCart(gorderId ? `${props.slug}#go:${gorderId}` : props.slug)
+const gorder = ref<{ group_name: string; people: number } | null>(null)
+// false: it is not this customer's to order now, and the page goes back to it
+async function loadGOrder(): Promise<boolean> {
+  if (!gorderId) return true
+  const m = await import('../groupOrders')
+  try {
+    const v = await m.groupOrder(gorderId)
+    // only its starter orders it, at its store, and only once it stopped taking goods
+    if (!v.starter || v.state !== 'closed' || v.slug !== props.slug) { void router.replace(gorderPath); return false }
+    gorder.value = { group_name: v.group_name, people: v.people }
+    cart.service = v.service_type
+    if (v.address_id && cart.addressId == null) cart.addressId = v.address_id
+    return true
+  } catch { void router.replace(gorderPath); return false }
+}
 // a relay joined from a group (docs/CUSTOMER_GROUP_DESIGN.md §10.5): its time and service, kept
 const relay = ref(relayOf(props.slug, Number(route.query.relay) || 0))
 function leaveRelay() { endRelay(props.slug); relay.value = null; scheduled.value = ''; void router.replace({ query: {} }); void requote() }
@@ -109,12 +132,12 @@ function bookChanged(list: Address[]) {
 // choices on this page), not to one price quote: asking the price again
 // after a lost answer, or reloading the page, keeps the key, so the server
 // finds the first try instead of making a second order.
-const keys = stableKey(keeper('session'), 'order-key:' + props.slug)
-const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: delivery.value ? cart.addressId : null, items: quoteItems(),
+const keys = stableKey(keeper('session'), 'order-key:' + props.slug + (gorderId ? '#go:' + gorderId : ''))
+const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: delivery.value ? cart.addressId : null, items: gorderId ? [] : quoteItems(), gorder: gorderId,
   when: scheduled.value || null, coupons: couponIds.value, name: delivery.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value, relay: relay.value?.id ?? 0 })
 // An order request that was never answered may have gone through. Its key
 // is kept until that is known.
-const pendingName = 'order-pending:' + props.slug
+const pendingName = 'order-pending:' + props.slug + (gorderId ? '#go:' + gorderId : '')
 function placed(token: string) {
   clearLines()
   customerMemoryStale()
@@ -153,6 +176,7 @@ function describe(e: unknown): string {
     case 'SCHEDULE_INVALID': return t('schedule_invalid')
     case 'RELAY_FULL': return e.details?.left ? t('co.e.RELAY_FULL', { n: e.details.left }) : t('co.e.RELAY_FULL_0')
     case 'RELAY_ENDED': case 'RELAY_CHANGED': case 'RELAY_EMPTY': case 'RELAY_NOT_FOUND': case 'GROUP_PERK_MEMBERS': return t('co.e.' + e.code)
+    case 'GORDER_TAKING': case 'GORDER_OVER': case 'GORDER_STARTER': case 'GORDER_CLOSED': return t('ug.go.e.' + e.code)
     case 'REQUIRED_MISSING': return t('required_missing_named', { names: ((e.details?.categories ?? []) as { name: string; name_en: string }[]).map(c => mn(c)).join('、') })
     case 'BELOW_MINIMUM': short.value = (e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0); return t('below_min', { amt: money((e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0), quote.value?.currency) })
     default: return e.message
@@ -177,7 +201,7 @@ async function requote() {
   error.value = ''; short.value = 0
   const mine = turn.next()
   quoting.value = false
-  if (cart.lines.length === 0) { router.replace(storePath(props.slug)); return }
+  if (!gorderId && cart.lines.length === 0) { router.replace(storePath(props.slug)); return }
   // Without an address there is nothing to price a delivery for yet.
   if (delivery.value && !address.value) { quote.value = null; return }
   if (mustSchedule.value && !scheduled.value) { quote.value = null; error.value = slots.value.length ? t('pick_time') : t('closed'); return }
@@ -190,7 +214,9 @@ async function requote() {
       zone_id: cart.service === 'delivery' ? cart.zoneId : null,
       // Stores that locate customers on a map decide the area from the address's pin.
       address_id: delivery.value ? cart.addressId : null,
-      items: quoteItems(),
+      items: gorderId ? [] : quoteItems(),
+      // a group order: its lines are read from it
+      group_cart: gorderId || undefined,
       scheduled_for: scheduled.value || null,
       relay_id: relay.value?.id || undefined,
       // null lets the server choose the coupons that save most
@@ -217,6 +243,7 @@ const toLogin = () => router.replace(loginRoute(checkoutPath(props.slug), props.
 onMounted(async () => {
   if (!(await loadCustomer(true))) { toLogin(); return }
   await loadStore()
+  if (!(await loadGOrder())) return
   await loadAddresses()
   await requote()
   loaded.value = true
@@ -238,12 +265,16 @@ const orderTagIds = computed(() => {
   return cart.noteTags.filter(id => live.has(id))
 })
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map((i): [number, Item] => [i.id, i])))
-interface Shown { item_id: number; name: string; rows: ItemRow[]; qty: number; total: number | null; basket: number; gift?: boolean }
+interface Shown { item_id: number; name: string; rows: ItemRow[]; qty: number; total: number | null; basket: number; gift?: boolean
+  // in a group order: who added it
+  by?: string }
+// a group order: what each of its people would owe the one ordering, as the server worked it out
+const split = computed(() => gorderId ? quote.value?.group ?? null : null)
 // The dishes as priced by the server; before there is a price (no address
 // yet), as the menu has them. Their choices as every page writes them (itemRows.ts).
 const lines = computed<Shown[]>(() => {
   if (quote.value) return quote.value.lines.map(l => ({ item_id: l.item_id, name: mn(l), rows: savedRows(l, customerWords(cur.value ?? undefined)),
-    qty: l.qty, total: l.line_total, basket: l.basket || 1, gift: l.gift }))
+    qty: l.qty, total: l.line_total, basket: l.basket || 1, gift: l.gift, by: l.who ? split.value?.people[l.who - 1]?.name : undefined }))
   const sent = quoteItems()
   return cart.lines.map((l, i) => {
     const it = items.value.get(l.item_id), unit = linePrice(l, items.value)
@@ -370,13 +401,13 @@ async function submit() {
 <template>
   <div class="phone wide co warm" :data-ready="loaded || undefined">
     <header class="co-top">
-      <router-link :to="storePath(slug)" :aria-label="t('back_to_menu')" class="co-back">
+      <router-link :to="gorderId ? gorderPath : storePath(slug)" :aria-label="t(gorderId ? 'ug.go.back_to' : 'back_to_menu')" class="co-back">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></router-link>
       <h1>{{ t('co.title') }}</h1><span></span>
     </header>
     <div class="section two-cols co-body">
       <div class="stack co-main">
-      <div v-if="bothServices && !relay" class="co-seg" role="tablist" data-testid="service-toggle">
+      <div v-if="bothServices && !relay && !gorderId" class="co-seg" role="tablist" data-testid="service-toggle">
         <button type="button" role="tab" :aria-selected="delivery" :class="{ on: delivery }" data-testid="service-delivery" @click="setService('delivery')">{{ t('co.svc_delivery') }}</button>
         <button type="button" role="tab" :aria-selected="!delivery" :class="{ on: !delivery }" data-testid="service-pickup" @click="setService('pickup')">{{ t('co.svc_pickup') }}</button>
       </div>
@@ -499,7 +530,7 @@ async function submit() {
             <div class="grow">
               <div class="co-nrow"><span class="n clamp2"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ l.name }}</span><b class="price" v-if="l.total != null">{{ money(l.total, cur) }}</b></div>
               <ItemRows :rows="l.rows" tid="co" />
-              <div class="qty">×{{ l.qty }}</div>
+              <div class="qty">×{{ l.qty }}<span v-if="l.by" class="co-by" data-testid="co-line-by">{{ l.by }}</span></div>
             </div>
           </div>
           <div v-if="baskets.length > 1" class="co-row"><span>{{ t('co.basket_subtotal') }}</span><b>{{ money(b.subtotal, cur) }}</b></div>
@@ -531,6 +562,20 @@ async function submit() {
             <div class="co-row small muted" v-if="quote.totals.tax_amount && quote.totals.tax_inclusive"><span>{{ t('tax_included') }} {{ quote.totals.tax_rate_bp / 100 }}%</span><span>{{ money(quote.totals.tax_amount, cur) }}</span></div>
           </template>
         </div>
+      </div>
+
+      <!-- a group order: what each person would owe the one ordering -->
+      <div v-if="gorderId && gorder" class="card co-card co-split" data-testid="co-split">
+        <div class="co-label" data-testid="co-split-from">{{ t('ug.go.co_from', { group: gorder.group_name, n: split?.people.length ?? gorder.people }) }}</div>
+        <h2>{{ t('ug.go.co_title') }}</h2>
+        <template v-if="split && !quoting">
+          <div v-for="(p, i) in split.people" :key="i" class="co-row co-who" data-testid="co-split-row">
+            <span><b>{{ p.starter ? t('ug.go.co_you') : p.name }}</b><small>{{ t('ug.go.split', { goods: money(p.goods, cur), share: money(p.share, cur) }) }}</small></span>
+            <b class="price" data-testid="co-split-due">{{ money(p.due, cur) }}</b>
+          </div>
+          <p class="sub">{{ t('ug.go.split_hint') }}</p>
+        </template>
+        <p class="sub">{{ t('ug.go.co_hint') }}</p>
       </div>
 
       <!-- the bar: the basket, what is due and saved, and the button -->
@@ -585,7 +630,7 @@ async function submit() {
   .co-body { display: flex; flex-direction: column; gap: 10px; }
   .co-main, .co-side { display: contents; }
   .co-body .co-main > *, .co-body .co-side > * { margin-top: 0; }
-  .co-seg { order: 1; } .co-msg { order: 2; } .co-where { order: 3; } .co-order { order: 4; } .co-note { order: 5; } .co-pay { order: 6; }
+  .co-seg { order: 1; } .co-msg { order: 2; } .co-where { order: 3; } .co-order { order: 4; } .co-split { order: 4; } .co-note { order: 5; } .co-pay { order: 6; }
   .co { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
@@ -627,6 +672,10 @@ async function submit() {
 .co-line .grow { flex: 1; min-width: 0; } .co-line .n { font-size: 15px; font-weight: 600; }
 .co-nrow { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .co-line .qty { color: var(--muted); font-size: 13px; margin-top: 3px; }
+.co-by { margin-inline-start: 8px; padding: 1px 7px; border-radius: 9px; background: var(--gold-soft); color: var(--ink); font-size: 12px; }
+.co-split h2 { margin-bottom: 4px; }
+.co-who { align-items: center; } .co-who > span { display: grid; min-width: 0; } .co-who small { color: var(--muted); font-size: 12px; }
+.co-split p.sub { margin: 8px 0 0; }
 .co-line .price { flex: none; min-width: 56px; text-align: end; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .co-thumb { width: 64px; height: 56px; border-radius: 8px; object-fit: cover; flex: none; }
 .co-thumb.none { display: grid; place-items: center; background: var(--gold-soft); color: var(--red); font-size: 20px; font-weight: 600; }

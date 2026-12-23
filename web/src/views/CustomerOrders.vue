@@ -20,6 +20,7 @@ import { bookPath } from '../site'
 import './parcel/parcelBrief'
 import { orderNoText } from '../orderNo'
 import '../orderNoWords'
+import '../groupOrderStrings'
 
 const router = useRouter(), route = useRoute()
 // ?no=<order number>: an order card's link (docs/CARD_MESSAGE_DESIGN.md §6.6.2),
@@ -138,6 +139,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
           <span v-else class="ol-status" :class="tone(o)" data-testid="card-status" :title="cardStatus(o)">{{ cardStatus(o) }}<ReviewStars
             v-if="o.reviewed && o.review_rating && !o.aftersale" class="ol-stars" :value="o.review_rating" :size="10" :gap="1" /></span>
         </div>
+        <div v-if="o.group_order" class="ol-gorder" data-testid="card-gorder">🛒 {{ t('ug.go.tag', { group: o.group_name ?? '' }) }}</div>
         <div v-if="o.service" class="ol-when" data-testid="card-when"><b>{{ svcWhen(o) }}</b><template v-if="o.service.staff.length"> · {{ o.service.staff.join(' / ') }}</template>
           <template v-if="o.service.guests > 1"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</template></div>
         <div v-if="o.parcel" class="ol-when" data-testid="card-parcel">
@@ -223,6 +225,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
 .ol-kinds button { flex: 1; border: 1px solid #e3d3bb; background: #fff; border-radius: 999px; padding: 7px 0; font: inherit; cursor: pointer; color: var(--muted); }
 .ol-kinds button.on { background: var(--red, #8f251b); border-color: var(--red, #8f251b); color: #fff; font-weight: 600; }
 .ol-when { font-size: 14px; margin: 2px 0 6px; }
+.ol-gorder { justify-self: start; display: inline-block; margin: 2px 0 6px; padding: 1px 8px; border-radius: 6px; background: var(--gold-soft); color: var(--red-deep); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .ol-when b { font-size: 16px; }
 .ol-card.ahead { border-inline-start: 3px solid var(--gold, #c9a24a); }
 .ol-items { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: grid; gap: 6px; align-content: center; }

@@ -122,6 +122,8 @@ export const router = createRouter({
         { path: '/groups/:id(\\d+)/requests', component: () => import('./views/groups/OwnGroupRequests.vue'), props: true },
         { path: '/groups/:id(\\d+)/log', component: () => import('./views/groups/OwnGroupLog.vue'), props: true },
         { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
+        // a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): who added what, and who owes what
+        { path: '/group-orders/:id(\\d+)', component: () => import('./views/groups/GroupOrderPage.vue'), props: true },
         // a group's home and its own posts (docs/PROFILE_MOMENTS_DESIGN.md §7)
         { path: '/groups/:id(\\d+)/home', component: () => import('./views/groups/GroupHome.vue'), props: true },
         { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },

@@ -73,6 +73,10 @@ export interface ShellApi {
   store: Ref<Storefront>
   // adding to an order (?append=): its link and the order
   append: { tok: string; order: Ref<Order | null> }
+  // adding to a group order of a group customers made (?gorder=, docs/USER_GROUP_DESIGN.md §11.2):
+  // its number (0: not adding to one), the group's name, whether it still
+  // takes goods, and whether the customer has goods in it already
+  gorder: { id: number; group: Ref<string>; open: Ref<boolean>; mine: Ref<boolean> }
   cart: typeof cartState
   items: ComputedRef<Map<number, Item>>
   currency: ComputedRef<string>

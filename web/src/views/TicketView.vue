@@ -13,6 +13,7 @@ import { addonNo } from '../addon'
 import './manualStrings'
 import '../voids'
 import '../orders'
+import { whoLetter } from '../groupOrderStrings'
 import QRCode from 'qrcode'
 import { couponTitle } from '../coupons'
 import { orderNoteText } from '../notes'
@@ -118,6 +119,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     </div>
     <p v-if="o.scheduled_for"><b>{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</b></p>
     <p v-if="o.relay_id" data-testid="ticket-relay"><b>{{ t('od.relay_from', { title: o.relay_title ?? '' }) }}</b></p>
+    <p v-if="o.group_cart_id" data-testid="ticket-gorder"><b>{{ t('ug.go.m_tag', { n: o.group_people ?? 1 }) }}</b></p>
     <p><b>{{ t(o.service_type) }}</b> · {{ new Date(o.created_at).toLocaleString(undefined, { timeZone: o.timezone || undefined }) }}</p>
     <p v-if="o.service_type === 'dine_in'" data-testid="ticket-table"><b>{{ t('table') }} {{ o.table_name }}</b><template v-if="o.table_tags?.length"> · {{ o.table_tags.join(' · ') }}</template></p>
     <p v-else>{{ contactName(o) }} · {{ shopPhone(contactPhone(o) || o.customer_phone_raw) }}
@@ -127,7 +129,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <hr />
     <div v-for="(it, i) in sorted" :key="it.id" class="line">
       <p v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="bk"><b>—— {{ t('basket_n', { n: it.basket }) }} ——</b></p>
-      <div :class="{ strike: it.prep_status === 'cancelled' }"><b>{{ it.qty }} × <template v-if="it.gift">【{{ t('gf.tag') }}】</template>{{ both(it.name, it.name_en) }}</b><span>{{ money(it.line_total, o.currency) }}</span></div>
+      <div :class="{ strike: it.prep_status === 'cancelled' }"><b>{{ it.qty }} × <template v-if="o.group_cart_id && it.who">[{{ whoLetter(it.who) }}] </template><template v-if="it.gift">【{{ t('gf.tag') }}】</template>{{ both(it.name, it.name_en) }}</b><span>{{ money(it.line_total, o.currency) }}</span></div>
       <ItemRows :rows="savedRows(it, kitchenWords(o.currency))" ink />
       <small v-if="it.prep_status === 'cancelled'" class="nt">✕ {{ t('dd.voided', { r: it.void_reason || '—' }) }}</small>
     </div>

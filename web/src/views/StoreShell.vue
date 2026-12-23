@@ -11,7 +11,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reacti
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get } from '../api'
 import { latest } from '../retry'
-import { addLine, linePrice, pruneNoteTags, useCart } from '../cart'
+import { addLine, lineKey, linePrice, pruneNoteTags, useCart } from '../cart'
 import { cartSums } from '../cartSums'
 import { hasChoices } from '../notes'
 import { locale, menuOriginal, pick, t, sn } from '../i18n'
@@ -20,6 +20,7 @@ import { customer, customerLogout, loadCustomer, loginRoute } from '../customer'
 import { termsAt, type DeliveryTerms } from '../addresses'
 import type { Item, Order, Storefront, StoreTheme } from '../types'
 import '../addon'
+import '../groupOrderStrings'
 import '../mallBrand'
 import './service/svcStrings'
 import { feedIsNew } from '../posts'
@@ -56,7 +57,29 @@ let openItem = Number(route.query.item) || 0
 // ?preview=<token>: the owner's link to look at a look before it is
 // published (docs/STORE_THEME_DESIGN.md §7.2); nothing can be ordered there
 const previewTok = typeof route.query.preview === 'string' ? route.query.preview : ''
-const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : props.slug)
+// ?gorder=<id> adds goods to that group order of a group customers made
+// (docs/USER_GROUP_DESIGN.md §11.2): a cart of its own that starts as what
+// the customer has in it, its service, no minimum and no required goods
+// (those are the whole order's, when its starter orders).
+const gorderId = Number(route.query.gorder) || 0
+const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : gorderId ? `${props.slug}#go:${gorderId}` : props.slug)
+const gorder = { id: gorderId, group: ref(''), open: ref(false), mine: ref(false) }
+// the rest of group orders (and of groups) is fetched only here
+const gorders = () => import('../groupOrders')
+if (gorderId) void gorders().then(async m => {
+  try {
+    const v = await m.groupOrder(gorderId)
+    gorder.group.value = v.group_name
+    // (a group order of another store takes nothing from this one)
+    gorder.open.value = v.state === 'open' && !!v.can_add && v.slug === props.slug
+    gorder.mine.value = v.my_items.length > 0
+    cart.service = v.service_type; cart.basket = 1
+    cart.lines = v.my_items.map(i => {
+      const ids = [...(i.option_ids ?? [])].sort((a, b) => a - b), note = (i.note ?? '').trim(), tags = [...(i.note_tag_ids ?? [])]
+      return { key: lineKey(1, i.item_id, ids, note, tags), item_id: i.item_id, qty: i.qty, option_ids: ids, note, basket: 1, note_tags: tags }
+    })
+  } catch (e) { toast(m.gorderError(e)) }
+})
 const appendOrder = ref<Order | null>(null)
 if (appendTok) void get<Order>(`/customer/orders/${appendTok}`).then(o => {
   appendOrder.value = o
@@ -215,10 +238,25 @@ async function checkout() {
   if (store.value?.preview) { toast(t('tm.pv.no_order')); return }
   themeCheckout()
   if (appendTok) { router.push(`/o/${appendTok}/append`); return }
+  if (gorderId) { await putGOrder(); return }
   const to = checkoutPath(props.slug)
   // Ordering needs an account; the cart is kept while the customer logs in.
   if (!(await loadCustomer())) router.push(loginRoute(to, props.slug))
   else router.push(to)
+}
+
+// What the customer chose goes into the group order (nothing chosen takes
+// theirs out), and they go back to its page.
+let putting = false
+async function putGOrder() {
+  if (putting) return
+  putting = true
+  const m = await gorders()
+  try {
+    await m.setMyGroupLines(gorderId, cart.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })))
+    cart.lines = []
+    router.push(`/group-orders/${gorderId}`)
+  } catch (e) { toast(m.gorderError(e)) } finally { putting = false }
 }
 
 // The account button: log in, or see who is logged in and log out.
@@ -263,7 +301,7 @@ const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c =
 const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_mode)
 // a merchant who only hires sells nothing: its page is its card and jobs
 const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
-const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || store.value.branch.open_now || store.value.slots.length > 0))
+const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || !!gorderId || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
 
 function orderable(it: Item) {
@@ -278,8 +316,8 @@ const livePromos = computed(() => promos.value.filter(p => p.live_now !== false)
 // is weighed with the fee of where the customer is.
 const deliveryFee = computed(() => cart.service === 'delivery' ? (mapMode.value ? terms.value?.fee : zone.value?.fee) ?? 0 : 0)
 const sums = computed(() => cartSums({ lines: cart.lines.map(l => ({ item_id: l.item_id, unit: linePrice(l, items.value), qty: l.qty })),
-  promos: livePromos.value, deliveryFee: deliveryFee.value, append: !!appendTok }))
-const minimum = computed(() => cart.service === 'delivery' && store.value && !appendTok
+  promos: livePromos.value, deliveryFee: deliveryFee.value, append: !!appendTok || !!gorderId }))
+const minimum = computed(() => cart.service === 'delivery' && store.value && !appendTok && !gorderId
   ? Math.max(store.value.branch.min_order_amount, (mapMode.value ? terms.value?.min_order : zone.value?.min_order) ?? 0) : 0)
 const hasUnavailable = computed(() => cart.lines.some(l => {
   const it = items.value.get(l.item_id)
@@ -287,9 +325,10 @@ const hasUnavailable = computed(() => cart.lines.some(l => {
 }))
 // categories the order must contain something from
 const onlineCats = computed(() => (store.value?.categories ?? []).map(c => ({ ...c, items: c.items.filter(i => i.kind !== 'service' && (i.delivery_available || i.pickup_available)) })))
-const missing = computed(() => onlineCats.value.filter(c => !appendTok && c.required && c.items.some(orderable)
+const missing = computed(() => onlineCats.value.filter(c => !appendTok && !gorderId && c.required && c.items.some(orderable)
   && !cart.lines.some(l => items.value.get(l.item_id)?.category_id === c.id)))
-const blocked = computed(() => !canOrder.value || hasUnavailable.value || minimum.value > sums.value.subtotal || sums.value.count === 0)
+const blocked = computed(() => gorderId ? !gorder.open.value || hasUnavailable.value || (sums.value.count === 0 && !gorder.mine.value)
+  : !canOrder.value || hasUnavailable.value || minimum.value > sums.value.subtotal || sums.value.count === 0)
 
 // ---- adding and taking away ----
 function add(id: number) {
@@ -333,6 +372,7 @@ onUnmounted(endTheme)
 const api: ShellApi = {
   slug: props.slug, channel: 'delivery', store: store as ShellApi['store'],
   append: { tok: appendTok, order: appendOrder },
+  gorder,
   cart, items, currency: cur, orderable, qtyOf, add, dec, show,
   promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, ahead,
   ui, checkout, toRequired, onCategory: fn => { showCategory = fn },
