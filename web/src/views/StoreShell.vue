@@ -442,8 +442,8 @@ onUnmounted(() => { if (active.value === api) active.value = null })
 .pv-badge { position: fixed; bottom: calc(132px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 200; padding: 4px 12px; border-radius: 999px;
   background: rgba(31, 35, 40, .88); color: #fff; font-size: 12px; line-height: 18px; pointer-events: none; max-width: calc(100% - 24px); text-align: center; }
 .pv-badge.expired { background: #8a5a00; }
-/* 拼单: the shell's, over the template, above where its cart bar sits on a phone */
-.go-pill { position: fixed; right: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 150; display: inline-flex; align-items: center; gap: 4px;
+/* 拼单: the shell's, over the template and its cart bar (30), under every sheet (60) and the opened cart (70) */
+.go-pill { position: fixed; right: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 40; display: inline-flex; align-items: center; gap: 4px;
   padding: 8px 14px; border-radius: 999px; border: 1px solid #a02c20; background: #fff; color: #a02c20; font: 600 14px/18px inherit; cursor: pointer;
   box-shadow: 0 4px 14px rgba(59, 29, 20, .18); max-width: calc(100% - 24px); }
 .go-sheet { z-index: 160; }
