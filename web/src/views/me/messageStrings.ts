@@ -50,6 +50,11 @@ extend({
   // the food was spoiled on the way: made again at the store (§4.9)
   'msg.order.rider_swap_remake': ['{why}，门店正在重新做，预计 {time} 送到', '{why}; the store is making it again, by {time}'],
   'msg.order.rider_swap_remake.body': ['{store} · {no} · 抱歉', '{store} · {no} · Sorry'],
+  // a store's 拼单 paid first: the store saw the transfer, or did not (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ45)
+  'msg.order.run_paid': ['商家收到你的转账了，拼单的订单已付清', 'The store received your transfer; your group order is paid'],
+  'msg.order.run_paid.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.order.run_pay_refused': ['商家说没有收到你的转账，请到订单页看看', 'The store did not receive your transfer; please see your order'],
+  'msg.order.run_pay_refused.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.ready_for_pickup': ['可以取餐了', 'Your order is ready for pickup'],
   'msg.order.ready_for_pickup.body': ['{store} · {no} · 取餐号 {code}', '{store} · {no} · pickup code {code}'],
   'msg.order.rejected': ['商家未能接单，订单已关闭', 'The store could not take your order'],

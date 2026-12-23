@@ -62,6 +62,8 @@ const CustomerEditSheet = defineAsyncComponent(() => import('./CustomerEditSheet
 // Only those who review, or delete their review, download these.
 const ReviewSheet = defineAsyncComponent(() => import('./review/ReviewSheet.vue'))
 const ReviewRemoveSheet = defineAsyncComponent(() => import('./review/ReviewRemoveSheet.vue'))
+// Only orders of a store's 拼单 download its card (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21–SJ24, SJ45).
+const OrderRun = defineAsyncComponent(() => import('./runs/OrderRun.vue'))
 
 const props = defineProps<{ token: string }>()
 const router = useRouter()
@@ -379,7 +381,7 @@ async function copyNo() {
                 <router-link v-if="order.group_cart_id" class="od-sched" :to="`/group-orders/${order.group_cart_id}`" data-testid="od-gorder">🛒 {{ t('ug.go.title') }} · {{ t('ug.go.back_to') }} ›</router-link>
               </div>
               <!-- the store's number of the day is the pickup number; a delivery has none to show (docs/ORDER_SEQ_DESIGN.md §5.3) -->
-              <div v-if="(order.service_type === 'pickup' || order.service_type === 'dine_in') && !closed && !finished" class="od-code" data-testid="pickup-seq">
+              <div v-if="(order.service_type === 'pickup' || order.service_type === 'dine_in') && !closed && !finished && !order.run" class="od-code" data-testid="pickup-seq">
                 <small>{{ t('sq.pickup_no') }}</small><b v-if="order.day_seq">{{ seqText(order) }}</b><span v-else class="wait">{{ t('sq.pickup_wait') }}</span>
               </div>
             </div>
@@ -418,6 +420,9 @@ async function copyNo() {
 
           <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
           <div v-if="error" class="banner bad">{{ error }}</div>
+
+          <!-- a store's 拼单: its 取餐号, where it is, and paying first -->
+          <OrderRun v-if="order.run" :order="order" :token="token" @update="o => { if (!order || o.version >= order.version) order = o }" />
 
           <button v-if="canAdd" class="od-card od-add" data-testid="act-addon" @click="addDishes">
             <b>{{ t('ao.c.add') }}</b><span>{{ t(order.service_type === 'pickup' ? 'ao.c.hint_p' : 'ao.c.hint_d') }}</span>

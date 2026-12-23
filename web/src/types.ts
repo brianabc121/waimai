@@ -458,6 +458,9 @@ export interface Order {
   relay_id?: number; relay_title?: string
   // a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): its number, and how many people have goods on it
   group_cart_id?: number; group_people?: number
+  // a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21–SJ24): its number in it (the 取餐号), the run, and, paid
+  // first, what is left to transfer and how (customer page only)
+  group_run_id?: number; run_no?: number; run?: import('./runs').RunBrief; run_pay?: import('./runs').RunPay
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
   // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
   cash_tender?: number

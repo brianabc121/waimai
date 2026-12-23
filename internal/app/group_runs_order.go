@@ -31,11 +31,13 @@ type GroupRunBrief struct {
 	MinOrder  int64     `json:"min_order"`
 	// Pay first: no paying at the door; a balance that covers it pays it (SJ44)
 	Pay string `json:"pay"`
+	// Status: open, closed, failed, cancelled or done
+	Status string `json:"status"`
 }
 
 func (r *runRow) brief() *GroupRunBrief {
 	return &GroupRunBrief{ID: r.id, Code: r.code, Mode: r.mode, PlaceName: r.placeName, ServeAt: r.serveAt, ClosesAt: r.closesAt,
-		Fee: r.fee, MinOrder: r.minOrder, Pay: r.pay}
+		Fee: r.fee, MinOrder: r.minOrder, Pay: r.pay, Status: r.status}
 }
 
 // line is the address an order to the run's place is sent to.
@@ -288,36 +290,40 @@ type GroupRunLine struct {
 
 // GroupRunPublic is a run as anyone with its link sees it.
 type GroupRunPublic struct {
-	Code        string         `json:"code"`
-	Slug        string         `json:"slug"`
-	Store       string         `json:"store"`
-	Logo        string         `json:"logo"`
-	Mode        string         `json:"mode"`
-	PlaceName   string         `json:"place_name,omitempty"`
-	PlaceLine   string         `json:"place_line,omitempty"`
-	PlaceLat    *float64       `json:"place_lat,omitempty"`
-	PlaceLng    *float64       `json:"place_lng,omitempty"`
-	ServeAt     time.Time      `json:"serve_at"`
-	ClosesAt    time.Time      `json:"closes_at"`
-	Fee         int64          `json:"fee"`
-	MinOrder    int64          `json:"min_order"`
-	Currency    string         `json:"currency"`
-	Timezone    string         `json:"timezone"`
-	NeedOrders  *int           `json:"need_orders,omitempty"`
-	NeedAmount  *int64         `json:"need_amount,omitempty"`
-	MaxOrders   *int           `json:"max_orders,omitempty"`
-	Orders      int            `json:"orders"`
-	Goods       int64          `json:"goods"`
-	Items       []GroupRunItem `json:"items"`
-	Note        string         `json:"note,omitempty"`
-	Status      string         `json:"status"`
-	EndReason   string         `json:"end_reason,omitempty"`
-	Lines       []GroupRunLine `json:"lines"`
-	MyOrder     int64          `json:"my_order,omitempty"`
-	MyRunNo     int            `json:"my_run_no,omitempty"`
-	BrandID     int64          `json:"brand_id"`
-	WaitMinutes int            `json:"wait_minutes"`
-	Pay         string         `json:"pay"`
+	// ID is what an order of it is quoted with (group_run)
+	ID         int64          `json:"id"`
+	Code       string         `json:"code"`
+	Slug       string         `json:"slug"`
+	Store      string         `json:"store"`
+	Logo       string         `json:"logo"`
+	Mode       string         `json:"mode"`
+	PlaceName  string         `json:"place_name,omitempty"`
+	PlaceLine  string         `json:"place_line,omitempty"`
+	PlaceLat   *float64       `json:"place_lat,omitempty"`
+	PlaceLng   *float64       `json:"place_lng,omitempty"`
+	ServeAt    time.Time      `json:"serve_at"`
+	ClosesAt   time.Time      `json:"closes_at"`
+	Fee        int64          `json:"fee"`
+	MinOrder   int64          `json:"min_order"`
+	Currency   string         `json:"currency"`
+	Timezone   string         `json:"timezone"`
+	NeedOrders *int           `json:"need_orders,omitempty"`
+	NeedAmount *int64         `json:"need_amount,omitempty"`
+	MaxOrders  *int           `json:"max_orders,omitempty"`
+	Orders     int            `json:"orders"`
+	Goods      int64          `json:"goods"`
+	Items      []GroupRunItem `json:"items"`
+	Note       string         `json:"note,omitempty"`
+	Status     string         `json:"status"`
+	EndReason  string         `json:"end_reason,omitempty"`
+	Lines      []GroupRunLine `json:"lines"`
+	MyOrder    int64          `json:"my_order,omitempty"`
+	MyRunNo    int            `json:"my_run_no,omitempty"`
+	// MyToken opens the customer's own order of it (/o/<token>, SJ20)
+	MyToken     string `json:"my_token,omitempty"`
+	BrandID     int64  `json:"brand_id"`
+	WaitMinutes int    `json:"wait_minutes"`
+	Pay         string `json:"pay"`
 }
 
 // GroupRunByCode is a run's page (SJ15): anyone may read it; a signed-in
@@ -347,7 +353,7 @@ func (a *App) GroupRunByCode(ctx context.Context, code string, customerID int64)
 	if err != nil {
 		return nil, err
 	}
-	v := &GroupRunPublic{Code: r.code, Slug: br.Slug, Store: br.Name, Mode: r.mode, PlaceName: r.placeName, PlaceLine: r.placeLine,
+	v := &GroupRunPublic{ID: id, Code: r.code, Slug: br.Slug, Store: br.Name, Mode: r.mode, PlaceName: r.placeName, PlaceLine: r.placeLine,
 		PlaceLat: r.lat, PlaceLng: r.lng, ServeAt: r.serveAt, ClosesAt: r.closesAt, Fee: r.fee, MinOrder: r.minOrder,
 		Currency: full.Currency, NeedOrders: r.needOrders, NeedAmount: r.needAmount, MaxOrders: r.maxOrders, Orders: full.Orders,
 		Goods: full.Goods, Items: full.Items, Note: r.note, Status: r.status, EndReason: r.endReason, BrandID: r.brandID,
@@ -359,10 +365,14 @@ func (a *App) GroupRunByCode(ctx context.Context, code string, customerID int64)
 		return nil, err
 	}
 	if customerID != 0 {
-		err := a.DB.QueryRow(ctx, `SELECT o.id, o.run_no FROM orders o WHERE o.group_run_id=$1 AND o.customer_id=$2 AND `+runLive+`
-			ORDER BY o.id DESC LIMIT 1`, id, customerID).Scan(&v.MyOrder, &v.MyRunNo)
+		var nonce []byte
+		err := a.DB.QueryRow(ctx, `SELECT o.id, o.run_no, o.token_nonce FROM orders o WHERE o.group_run_id=$1 AND o.customer_id=$2 AND `+runLive+`
+			ORDER BY o.id DESC LIMIT 1`, id, customerID).Scan(&v.MyOrder, &v.MyRunNo, &nonce)
 		if err != nil && !isNoRows(err) {
 			return nil, err
+		}
+		if v.MyOrder != 0 {
+			v.MyToken = a.orderToken(nonce)
 		}
 	}
 	return v, nil
@@ -410,5 +420,49 @@ func runList(ctx context.Context, q Querier, id, customerID int64) ([]GroupRunLi
 		goods = append(goods, item+" ×"+strconv.Itoa(qty))
 	}
 	flush()
+	return out, rows.Err()
+}
+
+// StoreRunStrip is a run the store shows on its page (SJ17): where and when,
+// and its link.
+type StoreRunStrip struct {
+	Code      string    `json:"code"`
+	Mode      string    `json:"mode"`
+	PlaceName string    `json:"place_name,omitempty"`
+	ServeAt   time.Time `json:"serve_at"`
+	ClosesAt  time.Time `json:"closes_at"`
+	Fee       int64     `json:"fee"`
+}
+
+// storeRunsShown is how many of a store's runs its page lists at most.
+const storeRunsShown = 3
+
+// StoreRuns are the runs still taking orders that a brand's page shows
+// (SJ10 on_page, SJ17), the soonest first; slug is the page's, of the store
+// or one of its brands, as for the storefront.
+func (a *App) StoreRuns(ctx context.Context, slug string) ([]StoreRunStrip, error) {
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if err != nil {
+		return nil, err
+	}
+	br, err := brandBySlug(ctx, a.DB, b.ID, slug)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT code, mode, place_name, serve_at, closes_at, fee FROM group_runs
+		WHERE branch_id=$1 AND brand_id=$2 AND status='open' AND on_page AND closes_at > now()
+		ORDER BY serve_at, id LIMIT $3`, b.ID, br.ID, storeRunsShown)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []StoreRunStrip{}
+	for rows.Next() {
+		var x StoreRunStrip
+		if err := rows.Scan(&x.Code, &x.Mode, &x.PlaceName, &x.ServeAt, &x.ClosesAt, &x.Fee); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
 	return out, rows.Err()
 }
