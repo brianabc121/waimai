@@ -381,6 +381,24 @@ type PlatformOrderInput struct {
 	CommissionReason string `json:"commission_reason"`
 	// ExpectedTotal is the amount the staff member saw.
 	ExpectedTotal *int64 `json:"expected_total"`
+	// Delivery is where an order the store delivers itself goes, and the
+	// delivery fee the customer paid the platform for it (a pushed order
+	// with Pickup store only: docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5,
+	// rule KF8); nil for every other platform order.
+	Delivery *platformDelivery `json:"-"`
+}
+
+// platformDelivery is the address of a store-delivered platform order as
+// the platform gave it, the store's delivery area it falls in when it gave
+// the point (none: the order is taken all the same, Q4), and the fee.
+type platformDelivery struct {
+	Line, Unit, Note string
+	Lat, Lng         *float64
+	ZoneID           *int64
+	ZoneName         string
+	ZoneDistanceM    *int
+	Pin              string
+	Fee              int64
 }
 
 // PlatformQuote is a platform order priced, before it is placed.
@@ -422,7 +440,9 @@ func (in *PlatformOrderInput) check() error {
 	if in.Pickup == "" {
 		in.Pickup = "rider"
 	}
-	if in.Pickup != "rider" && in.Pickup != "customer" {
+	// staff type in what the platform's rider or the customer comes for;
+	// an order the store delivers itself only comes pushed, with its address
+	if in.Pickup != "rider" && in.Pickup != "customer" || in.Delivery != nil {
 		return ErrValidation("pickup must be rider or customer")
 	}
 	if len([]rune(in.CustomerName)) > 60 || len([]rune(in.Note)) > 300 || len([]rune(in.StaffNote)) > 300 ||
@@ -508,10 +528,14 @@ func platformQuote(ctx context.Context, q Querier, b *Branch, in PlatformOrderIn
 }
 
 // platformMoney prices a platform order's lines: the platform's prices, tax
-// included, no service charge or delivery fee, the store's offer on the
-// whole order, the platform's after tax; and the commission. The lines come
-// at our platform prices (staff typing it in) or at the platform's own
-// (a pushed order, docs/OPEN_API_DESIGN.md rule KF1).
+// included, no service charge, the store's offer on the whole order, the
+// platform's after tax; and the commission. The lines come at our platform
+// prices (staff typing it in) or at the platform's own (a pushed order,
+// docs/OPEN_API_DESIGN.md rule KF1). A delivery fee only on an order the
+// store delivers itself: what the customer paid the platform for it (rule
+// KF8); it is in the total and so in what the platform owes the store, and
+// not in what the commission is worked out on (KF9: commissionBase reads
+// the goods).
 func platformMoney(b *Branch, bp *BranchPlatform, brand *Brand, pp *platformPricer, in PlatformOrderInput, lines []QuoteLine) (*PlatformQuote, error) {
 	var sub int64
 	for i := range lines {
@@ -523,6 +547,9 @@ func platformMoney(b *Branch, bp *BranchPlatform, brand *Brand, pp *platformPric
 	}
 	cfg := TaxConfig{TaxRateBP: b.TaxRateBP, TaxInclusive: true, PackagingFee: in.PackagingFee}
 	mi := moneyIn{Fees: cfg}
+	if in.Delivery != nil {
+		mi.Delivery = in.Delivery.Fee
+	}
 	for i, l := range lines {
 		mi.Lines = append(mi.Lines, pricing.Line{Key: strconv.Itoa(i), Amount: l.LineTotal})
 	}
@@ -677,20 +704,30 @@ func insertPlatformOrder(ctx context.Context, tx pgx.Tx, a *App, b *Branch, acto
 		return 0, nil, err
 	}
 	t := cur.Totals
+	// an order the store delivers itself is a delivery with its address (the
+	// platform's, never an address of a customer of ours: no address_id, no
+	// member); every other platform order is come for at the store
+	service, dv := "pickup", &platformDelivery{}
+	if in.Delivery != nil {
+		service, dv = "delivery", in.Delivery
+	}
 	var orderID int64
 	err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, note, currency,
 		subtotal, packaging_fee, delivery_fee, service_charge, service_charge_bp, tax_amount, tax_inclusive, tax_rate_bp,
 		discount, total, payment_method, payment_status, pay_type, amount_received, accept_deadline,
 		scheduled_for, release_at, placed_by, staff_note,
-		platform_id, platform_order_no, platform_pickup, platform_markup_bp, platform_round_step, brand_id, customer_phone_raw, contact_phone)
-		VALUES ($1,$2,$3,$4,$5,'staff','pickup',$6,'',$7,$8,$9,$10,0,0,0,$11,true,$12,$13,$14,'prepaid','paid','platform',$14,
+		platform_id, platform_order_no, platform_pickup, platform_markup_bp, platform_round_step, brand_id, customer_phone_raw, contact_phone,
+		address_line, address_unit, address_note, dest_lat, dest_lng, zone_id, zone_name, zone_distance_m, contact_pin)
+		VALUES ($1,$2,$3,$4,$5,'staff',$28,$6,'',$7,$8,$9,$10,$29,0,0,$11,true,$12,$13,$14,'prepaid','paid','platform',$14,
 			now() + make_interval(mins => $15), $16::timestamptz, $16::timestamptz - make_interval(mins => $17),
-			NULLIF($18, 0), $19, $20, $21, $22, $23, $24, $25, $26, $27)
+			NULLIF($18, 0), $19, $20, $21, $22, $23, $24, $25, $26, $27,
+			$30, $31, $32, $33, $34, $35, $36, $37, $38)
 		RETURNING id`,
 		b.MerchantID, b.ID, no.Public, hashToken(a.orderToken(nonce)), nonce, in.CustomerName, in.Note,
 		b.Currency, t.Subtotal, t.PackagingFee, t.TaxAmount, t.TaxRateBP, t.Discount, t.Total,
 		b.AcceptTimeoutMinutes, in.ScheduledFor, b.PrepMinutes, actor.ID, in.StaffNote,
-		bp.ID, in.PlatformNo, in.Pickup, cur.pricer.MarkupBP, cur.pricer.Step, cur.brand.ID, in.CustomerPhoneRaw, in.ContactPhone).Scan(&orderID)
+		bp.ID, in.PlatformNo, in.Pickup, cur.pricer.MarkupBP, cur.pricer.Step, cur.brand.ID, in.CustomerPhoneRaw, in.ContactPhone,
+		service, t.DeliveryFee, dv.Line, dv.Unit, dv.Note, dv.Lat, dv.Lng, dv.ZoneID, dv.ZoneName, dv.ZoneDistanceM, dv.Pin).Scan(&orderID)
 	if err != nil {
 		return 0, nil, wrap("insert platform order", err)
 	}

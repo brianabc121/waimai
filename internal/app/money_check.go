@@ -816,8 +816,14 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 func (a *App) checkPlatformOrder(ctx context.Context, orderID, sub, svc, ship, staff, round, merch, platf, total int64) []string {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	if svc != 0 || ship != 0 || staff != 0 || round != 0 {
-		fail("D10 platform order has service %d, delivery %d, checkout discount %d, round-off %d", svc, ship, staff, round)
+	// a delivery fee only on an order the store delivers itself: what the
+	// customer paid the platform for the delivery (rule KF8)
+	var pickup string
+	if err := a.DB.QueryRow(ctx, `SELECT platform_pickup FROM orders WHERE id=$1`, orderID).Scan(&pickup); err != nil {
+		return append(bad, err.Error())
+	}
+	if svc != 0 || staff != 0 || round != 0 || (ship != 0 && pickup != PickupStore) {
+		fail("D10 platform order (%s) has service %d, delivery %d, checkout discount %d, round-off %d", pickup, svc, ship, staff, round)
 	}
 	var others int64
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM order_discounts WHERE order_id=$1 AND kind NOT IN ($2, $3)`,
@@ -1087,6 +1093,18 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 		fail("KF1 lines add up to %d pieces for %d, pushed %d pieces for %d", orderQty, orderPrice, pushedQty, pushedPrice)
 	}
 	bad = append(bad, a.checkPushKF23(ctx, orderID)...)
+	// KF8 the delivery fee of an order the store delivers itself is the one
+	// the platform gave, never one worked out from the store's delivery
+	// areas; an order the platform's rider or the customer comes for has none
+	var shipFee, shipGiven int64
+	var pickup string
+	if err := a.DB.QueryRow(ctx, `SELECT o.delivery_fee, pp.delivery_fee, o.platform_pickup FROM orders o
+		JOIN platform_pushes pp ON pp.order_id = o.id WHERE o.id=$1`, orderID).Scan(&shipFee, &shipGiven, &pickup); err != nil {
+		return append(bad, "KF8 "+err.Error())
+	}
+	if shipFee != shipGiven || (pickup != PickupStore && shipGiven != 0) {
+		fail("KF8 delivery fee %d, the platform gave %d (delivered by: %s)", shipFee, shipGiven, pushDeliveryBy(pickup))
+	}
 	// KF4 a line not matched hangs on the store's 未对应商品, a matched one
 	// on an item of ours; the count on the order is theirs
 	var wrongHang, none, counted int

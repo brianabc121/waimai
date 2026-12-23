@@ -194,6 +194,10 @@ type BranchPlatform struct {
 	OwnCommission *int   `json:"own_commission_bp"`
 	OwnMarkup     *int   `json:"own_markup_bp"`
 	RoundStep     int64  `json:"round_step"`
+	// StoreDelivery: the store takes this platform's orders that it delivers
+	// itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4, Q2); set on the
+	// connection (SetStoreDelivery), off until the owner turns it on.
+	StoreDelivery bool `json:"store_delivery"`
 	// Effective terms.
 	Commission int `json:"effective_commission_bp"`
 	Markup     int `json:"effective_markup_bp"`
@@ -209,7 +213,7 @@ func (a *App) BranchPlatforms(ctx context.Context, q Querier, branchID, brandID 
 
 func branchPlatforms(ctx context.Context, q Querier, branchID, brandID int64, enabledOnly bool) ([]BranchPlatform, error) {
 	rows, err := q.Query(ctx, `SELECT `+platformCols+`, COALESCE(bp.enabled, false), COALESCE(bp.shop_ref, ''),
-		bp.commission_bp, bp.markup_bp, COALESCE(bp.round_step, 100)
+		bp.commission_bp, bp.markup_bp, COALESCE(bp.round_step, 100), COALESCE(bp.store_delivery, false)
 		FROM delivery_platforms p JOIN branches b ON b.id = $1
 		JOIN brands br ON br.branch_id = b.id AND (br.id = $2 OR $2 = 0 AND br.is_main)
 		LEFT JOIN branch_platforms bp ON bp.platform_id = p.id AND bp.brand_id = br.id
@@ -223,7 +227,7 @@ func branchPlatforms(ctx context.Context, q Querier, branchID, brandID int64, en
 	out := []BranchPlatform{}
 	for rows.Next() {
 		var bp BranchPlatform
-		p, err := scanPlatform(rows, &bp.Enabled, &bp.ShopRef, &bp.OwnCommission, &bp.OwnMarkup, &bp.RoundStep)
+		p, err := scanPlatform(rows, &bp.Enabled, &bp.ShopRef, &bp.OwnCommission, &bp.OwnMarkup, &bp.RoundStep, &bp.StoreDelivery)
 		if err != nil {
 			return nil, err
 		}

@@ -877,6 +877,7 @@ func (s *Server) platformBindingRoutes(auth *gin.RouterGroup) {
 	auth.GET(base, s.listPlatformBindings)
 	auth.POST(base+"/code", s.limit(s.openKeyLimit), s.newBindingCode)
 	auth.DELETE(base+"/:brand/:platform", s.limit(s.openKeyLimit), s.unbindPlatformShop)
+	auth.PUT(base+"/:brand/:platform/store-delivery", s.limit(s.openKeyLimit), s.setStoreDelivery)
 	// 未对应商品 and what was matched (§7.5); 金额不符 (§7.6)
 	auth.GET("/merchant/branches/:bid/platform-unmatched", s.platformUnmatched)
 	auth.GET("/merchant/branches/:bid/platform-item-maps", s.platformItemMaps)
@@ -993,4 +994,37 @@ func (s *Server) unbindPlatformShop(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// setStoreDelivery: the owner's switch 接这个平台由本店配送的单
+// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4).
+func (s *Server) setStoreDelivery(c *gin.Context) {
+	bid, ok := branchScope(c, pOwner)
+	if !ok {
+		return
+	}
+	brand, ok := idParam(c, "brand")
+	if !ok {
+		return
+	}
+	platform, ok := idParam(c, "platform")
+	if !ok {
+		return
+	}
+	var in struct {
+		On *bool `json:"on"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if in.On == nil {
+		fail(c, app.ErrValidation("on: true or false"))
+		return
+	}
+	if err := s.App.SetStoreDelivery(c, currentUser(c), bid, brand, platform, *in.On); err != nil {
+		fail(c, err)
+		return
+	}
+	l, err := s.App.PlatformBindings(c, bid)
+	reply(c, gin.H{"bindings": l}, err)
 }
