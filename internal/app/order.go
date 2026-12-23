@@ -34,6 +34,10 @@ type OrderItem struct {
 	LineTotal int64        `json:"line_total"`
 	Options   []LineOption `json:"options"`
 	Note      string       `json:"note"`
+	// Who: on a group order, whose line it is: the place of the one who
+	// added it among its people, from 1 (the one who ordered); the pages and
+	// the ticket say A, B, C so the store can pack each one's apart (HD2).
+	Who int `json:"who,omitempty"`
 	// NoteTags are the flavour notes chosen, as they were then.
 	NoteTags    []LineNoteTag `json:"note_tags"`
 	NeedsPrep   bool          `json:"needs_prep"`
@@ -284,6 +288,12 @@ type Order struct {
 	// (docs/CUSTOMER_GROUP_DESIGN.md §10.5); RelayTitle is its title.
 	RelayID    int64  `json:"relay_id,omitempty"`
 	RelayTitle string `json:"relay_title,omitempty"`
+	// GroupCartID: the order is a group order of a group customers made
+	// (docs/USER_GROUP_DESIGN.md §11.2), placed by the one who started it;
+	// GroupPeople is how many people have goods on it. The store sees that
+	// much and whose line is whose (OrderItem.Who), never the group.
+	GroupCartID int64 `json:"group_cart_id,omitempty"`
+	GroupPeople int   `json:"group_people,omitempty"`
 	// The brand the order was placed under (docs/MULTI_BRAND_DESIGN.md §6):
 	// its name then, and the tag colour back-office pages show.
 	BrandID       int64  `json:"brand_id"`
@@ -602,7 +612,9 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
 	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw,
-	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0)`
+	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0),
+	COALESCE(o.group_cart_id, 0), CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE GREATEST(1, (SELECT count(DISTINCT COALESCE(gi.added_by, gc.customer_id))
+		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -629,7 +641,8 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
 		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw,
-		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID)
+		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
+		&o.GroupCartID, &o.GroupPeople)
 	if err != nil {
 		return nil, err
 	}
@@ -707,7 +720,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		i.timed_id, CASE WHEN i.line_kind = 'service' THEN COALESCE((SELECT m.book_shape FROM menu_items m WHERE m.id = i.item_id), '')
 			ELSE '' END,
 		i.staff2_id, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff2_id), ''),
-		COALESCE((SELECT m.code FROM menu_items m WHERE m.id = i.item_id), '')
+		COALESCE((SELECT m.code FROM menu_items m WHERE m.id = i.item_id), ''),
+		CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE 1 + (SELECT count(*) FROM group_cart_payers me JOIN group_cart_payers p
+			ON p.cart_id = me.cart_id AND p.pos < me.pos WHERE me.cart_id = o.group_cart_id AND me.customer_id = i.added_by) END
 		FROM order_items i JOIN order_batches b ON b.id = i.batch_id JOIN orders o ON o.id = i.order_id
 		WHERE i.order_id = ANY($1) ORDER BY i.id`, ids)
 	if err != nil {
@@ -727,7 +742,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			&it.LineKind, &sv.StaffID, &sv.StaffName, &sv.StaffChosen, &sv.Guest, &sv.GuestName, &sv.ResourceID,
 			&sv.ResourceName, &sv.RoomKindID, &sv.StartsAt, &sv.WaitFrom, &sv.WaitTo, &sv.EndsAt, &sv.Status,
 			&sv.StartedAt, &sv.FinishedAt, &sv.BookedUnit, &sv.ExtendsID, &sv.LevelID, &sv.TidyTo, &sv.SoldBy,
-			&sv.PackName, &sv.PackValue, &sv.TimedID, &sv.Shape, &sv.Staff2ID, &sv.Staff2Name, &it.Code); err != nil {
+			&sv.PackName, &sv.PackValue, &sv.TimedID, &sv.Shape, &sv.Staff2ID, &sv.Staff2Name, &it.Code, &it.Who); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1067,6 +1082,14 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := a.forCustomers(b, quoted.Input.Try); err != nil {
 			return err
 		}
+		// a group order's cart stays as it is from here until its order is written
+		if id := quoted.Input.GroupCart; id != 0 {
+			if _, err := loadGroupCart(ctx, tx, id, true); err == ErrNotFound {
+				return errGOrderOver
+			} else if err != nil {
+				return err
+			}
+		}
 		// Re-price against the live menu; anything that moved needs a new confirmation.
 		a.forCustomer(b.forBrand(br))
 		cur, err := computeQuote(ctx, tx, b, quoted.Input, phone)
@@ -1204,11 +1227,12 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		for _, l := range cur.Lines {
 			opts, _ := json.Marshal(l.Options)
 			var lineID int64
+			// added_by: in a group order, who added the line (HD2); no amount reads it
 			if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name,
-				name_en, unit_price, qty, line_total, options, note, needs_prep, basket_no, name_customer, note_tags, base_name)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`, orderID, b.ID, batchID, l.ItemID, l.Name,
+				name_en, unit_price, qty, line_total, options, note, needs_prep, basket_no, name_customer, note_tags, base_name, added_by)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17::bigint, 0)) RETURNING id`, orderID, b.ID, batchID, l.ItemID, l.Name,
 				l.NameEn, l.UnitPrice, l.Qty, l.LineTotal, opts, l.Note, l.NeedsPrep, max(1, l.Basket), l.NameTr,
-				noteTagsJSON(l.NoteTags), l.BaseName).Scan(&lineID); err != nil {
+				noteTagsJSON(l.NoteTags), l.BaseName, l.AddedBy).Scan(&lineID); err != nil {
 				return wrap("insert order item", err)
 			}
 			lineIDs = append(lineIDs, lineID)
@@ -1222,6 +1246,13 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		}
 		if err := claimCoupons(ctx, tx, b, orderID, phone, cur, lineIDs); err != nil {
 			return err
+		}
+		// a group order: its cart is this order's, and what each one owes is
+		// read from the lines and shares just written (HD3–HD5)
+		if id := cur.Input.GroupCart; id != 0 {
+			if err := gorderPlaced(ctx, tx, id, orderID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE quotes SET used_order_id=$2 WHERE id::text=$1`, in.QuoteID, orderID); err != nil {
 			return err

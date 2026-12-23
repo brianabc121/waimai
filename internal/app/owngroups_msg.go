@@ -96,6 +96,10 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 	if in.Kind == "poll" {
 		said, lastKind, lastText = in.Poll.words(), "poll", cutText(in.Poll.Question, 80)
 	}
+	if in.Kind == "gorder" {
+		// the lists say the store's name once it is found (gorderStart)
+		said, lastKind = in.GOrder.Note, "gorder"
+	}
 	if in.Kind == "sticker" {
 		if err := a.checkStickerSend(ctx, "customer", 0, in.Body); err != nil {
 			return nil, err
@@ -199,6 +203,12 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 				return err
 			}
 		}
+		if in.Kind == "gorder" {
+			if err := a.gorderStart(ctx, tx, customerID, groupID, &in); err != nil {
+				return err
+			}
+			lastText = cutText(readGOrder(in.Body).S, 80)
+		}
 		// the message answered: one of the group's that is still there, no grey line
 		var replyID, replyCustomer int64
 		if in.ReplyTo > 0 {
@@ -269,6 +279,11 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 		msgID = id
 		if in.Kind == "poll" {
 			if err := ownPollStarted(ctx, tx, customerID, groupID, id, in.Poll); err != nil {
+				return err
+			}
+		}
+		if in.Kind == "gorder" {
+			if err := gorderStarted(ctx, tx, customerID, groupID, id, in.GOrder); err != nil {
 				return err
 			}
 		}

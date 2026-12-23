@@ -248,6 +248,9 @@ func (a *App) AdminOwnGroupOf(ctx context.Context, id int64) (*AdminOwnView, err
 			if x.MsgKind == "poll" {
 				x.Body = "[投票] " + pollWords(x.MsgKind, x.Body)
 			}
+			if x.MsgKind == "gorder" {
+				x.Body = "[拼单] " + pollWords(x.MsgKind, x.Body)
+			}
 			if x.Image != "" {
 				x.Image = groupImagePath + x.Image
 			}
@@ -348,6 +351,8 @@ func (a *App) AdminOwnContext(ctx context.Context, groupID, seq int64) ([]GroupA
 		switch x.Kind {
 		case "poll":
 			x.Body = "[投票] " + x.Body
+		case "gorder":
+			x.Body = "[拼单] " + x.Body
 		case "sticker":
 			x.Body = "[表情]"
 		case "image":

@@ -62,6 +62,15 @@ func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/own-polls/:id/vote", w, s.ownPollVote)
 	api.POST("/customer/own-polls/:id/end", w, s.ownPollEnd)
 	api.GET("/customer/own-polls/stores", s.ownPollStores)
+	// group orders (§11.2): one is started as a message of kind gorder; the
+	// order itself is quoted and placed on the store's page like any other
+	api.GET("/customer/own-groups/:id/group-orders", s.groupOrderCards)
+	api.GET("/customer/group-orders/:id", s.groupOrder)
+	api.PUT("/customer/group-orders/:id/mine", w, s.groupOrderMine)
+	api.POST("/customer/group-orders/:id/close", w, s.groupOrderClose)
+	api.POST("/customer/group-orders/:id/cancel", w, s.groupOrderCancel)
+	api.DELETE("/customer/group-orders/:id/lines/:line", w, s.groupOrderRemove)
+	api.POST("/customer/group-orders/:id/paid", w, s.groupOrderPaid)
 	api.POST("/customer/own-groups/:id/messages/:seq/delete", w, s.ownMsgDelete)
 	api.GET("/customer/own-groups/:id/requests", s.ownRequests)
 	api.POST("/customer/own-groups/:id/requests/:rid", w, s.ownRequestDecide)
@@ -318,6 +327,81 @@ func (s *Server) ownPollEnd(c *gin.Context) {
 		out, err := s.App.OwnPollEnd(c, cu.ID, id, reqLang(c))
 		reply(c, out, err)
 	}
+}
+
+func (s *Server) groupOrderCards(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	var ids []int64
+	for _, x := range strings.Split(c.Query("ids"), ",") {
+		if n, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64); err == nil && n > 0 {
+			ids = append(ids, n)
+		}
+	}
+	list, err := s.App.GroupOrderCards(c, cu.ID, id, ids, reqLang(c))
+	reply(c, gin.H{"group_orders": list}, err)
+}
+
+func (s *Server) groupOrder(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.GroupOrder(c, cu.ID, id, reqLang(c))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) groupOrderMine(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Items []app.QuoteLineInput `json:"items"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.GroupOrderMine(c, cu.ID, id, in.Items, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) groupOrderClose(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.GroupOrderClose(c, cu.ID, id, reqLang(c))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) groupOrderCancel(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.GroupOrderCancel(c, cu.ID, id, reqLang(c))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) groupOrderRemove(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	line, err := strconv.ParseInt(c.Param("line"), 10, 64)
+	if err != nil || line <= 0 {
+		fail(c, app.ErrNotFound)
+		return
+	}
+	out, err := s.App.GroupOrderRemove(c, cu.ID, id, line, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) groupOrderPaid(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Handle string `json:"handle"`
+		Paid   bool   `json:"paid"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.GroupOrderPaid(c, cu.ID, id, in.Handle, in.Paid, reqLang(c))
+	reply(c, out, err)
 }
 
 func (s *Server) ownUnban(c *gin.Context) {

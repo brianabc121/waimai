@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -28,7 +29,207 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 		return nil, err
 	}
 	more, err := checkOrderStock(ctx, a.DB, orderID)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	more, err = a.checkGroupOrder(ctx, orderID)
 	return append(bad, more...), err
+}
+
+// checkGroupOrder checks the order of a group order (拼单,
+// docs/USER_GROUP_DESIGN.md §12) against HD1–HD7 of docs/PRICING_CHECK.md
+// §2: who added each line is one of its people, and what each of them owes
+// the one who paid — as the pages read it (gorderSplitOf) — is their own
+// lines plus their part of the rest, adding up to what the order comes to,
+// to the cent. The sums are made again here from the stored lines, in SQL,
+// and by pricing.CheckGroupSplit on its own arithmetic. Any other order
+// names nobody on its lines.
+func (a *App) checkGroupOrder(ctx context.Context, orderID int64) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	var cart, customer, starter, cartOrder int64
+	var cartStatus, status string
+	var named, strangers int
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(o.group_cart_id, 0), coalesce(o.customer_id, 0), coalesce(c.customer_id, 0),
+			coalesce(c.order_id, 0), coalesce(c.status, ''), o.acceptance_status,
+			(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.added_by IS NOT NULL),
+			(SELECT count(*) FROM order_items i WHERE i.order_id = o.id AND i.added_by IS NOT NULL AND NOT EXISTS (
+				SELECT 1 FROM group_cart_payers p WHERE p.cart_id = o.group_cart_id AND p.customer_id = i.added_by))
+		FROM orders o LEFT JOIN group_carts c ON c.id = o.group_cart_id WHERE o.id = $1`, orderID).
+		Scan(&cart, &customer, &starter, &cartOrder, &cartStatus, &status, &named, &strangers); err != nil {
+		return nil, err
+	}
+	if cart == 0 {
+		// HD2 only a group order says who added a line
+		if named != 0 {
+			fail("HD2 %d lines name who added them, and the order is no group order", named)
+		}
+		return bad, nil
+	}
+	// HD1 it is the starter's own order, and the cart's one order
+	if customer != starter || cartOrder != orderID || cartStatus != "ordered" {
+		fail("HD1 the order is customer %d's, its group order is %d's with order %d (%s)", customer, starter, cartOrder, cartStatus)
+	}
+	// HD2 whoever added a line is one of the group order's people
+	if strangers != 0 {
+		fail("HD2 %d lines were added by someone who is not of the group order", strangers)
+	}
+	// HD3, HD7 what each one's portions still on the order come to, and
+	// whether they still count, from the stored lines: a line's amount less
+	// its discount share plus its service share (and its tax where tax is on
+	// top), for the portions not refunded
+	const lineCTE = `WITH l AS (
+			SELECT i.id, coalesce(i.added_by, c.customer_id) AS who, i.qty, i.is_gift,
+				i.line_total - i.discount_share + i.service_share + CASE WHEN o.tax_inclusive THEN 0 ELSE i.tax_share END AS share
+			FROM order_items i JOIN orders o ON o.id = i.order_id JOIN group_carts c ON c.id = o.group_cart_id
+			WHERE i.order_id = $1 AND i.prep_status <> 'cancelled'),
+		b AS (
+			SELECT r.id AS refund, r.amount, (x->>'item_id')::bigint AS line, (x->>'qty')::int AS n,
+				sum((x->>'qty')::int) OVER (PARTITION BY (x->>'item_id')::bigint ORDER BY r.id) AS upto
+			FROM order_refunds r, jsonb_array_elements(r.lines) x WHERE r.order_id = $1)`
+	// what kept of a line's qty portions come to: all, nothing, or the part rounded down
+	const part = `CASE WHEN l.share <= 0 OR %[1]s <= 0 THEN 0 WHEN %[1]s >= l.qty THEN l.share ELSE floor(l.share::numeric * (%[1]s) / l.qty) END`
+	rows, err := a.DB.Query(ctx, lineCTE+`
+		SELECT p.customer_id, coalesce(p.owed, -1),
+			coalesce((SELECT sum(`+fmt.Sprintf(part, "k.kept")+`) FROM l, LATERAL (SELECT greatest(0, l.qty
+				- coalesce((SELECT max(b.upto) FROM b WHERE b.line = l.id), 0)) AS kept) k WHERE l.who = p.customer_id), 0)::bigint,
+			EXISTS (SELECT 1 FROM l WHERE l.who = p.customer_id AND NOT l.is_gift
+				AND l.qty > coalesce((SELECT max(b.upto) FROM b WHERE b.line = l.id), 0))
+		FROM group_cart_payers p WHERE p.cart_id = $2 ORDER BY p.pos`, orderID, cart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var who, owed []int64
+	var people []pricing.GroupPerson
+	at := map[int64]int{}
+	for rows.Next() {
+		var id, was int64
+		var p pricing.GroupPerson
+		if err := rows.Scan(&id, &was, &p.Goods, &p.Head); err != nil {
+			return nil, err
+		}
+		at[id] = len(who)
+		who, owed, people = append(who, id), append(owed, was), append(people, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if len(who) == 0 || who[0] != starter {
+		fail("HD4 the group order's first person is not its starter (%d people)", len(who))
+		return bad, nil
+	}
+	s, err := gorderSplitOf(ctx, a.DB, cart, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.who) != len(who) {
+		fail("HD5 the pages read %d people, the group order has %d", len(s.who), len(who))
+		return bad, nil
+	}
+	dead := status == "rejected" || status == "cancelled"
+	var total int64
+	if err := a.DB.QueryRow(ctx, `SELECT o.total - coalesce((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0)
+		FROM orders o WHERE o.id = $1`, orderID).Scan(&total); err != nil {
+		return nil, err
+	}
+	if dead {
+		// an order refused or cancelled: nobody owes anything
+		for i := range s.due {
+			if s.due[i] != 0 || !s.dead {
+				fail("HD5 person %d owes %d for an order that was %s", i, s.due[i], status)
+			}
+		}
+	} else {
+		// HD6 each refund: what the portions it gave back came to (from the
+		// stored lines, portion by portion in the order of the refunds), and
+		// what of it came off each as the pages read it
+		rrows, err := a.DB.Query(ctx, lineCTE+`
+			SELECT b.refund, b.amount, l.id, l.who,
+				(`+fmt.Sprintf(part, "greatest(0, l.qty - (b.upto - b.n))")+` - `+fmt.Sprintf(part, "greatest(0, l.qty - b.upto)")+`)::bigint
+			FROM b JOIN l ON l.id = b.line WHERE b.n > 0 ORDER BY b.refund, l.id`, orderID)
+		if err != nil {
+			return nil, err
+		}
+		defer rrows.Close()
+		type back struct {
+			amount             int64
+			lines, by, portion []int64
+		}
+		var order []int64
+		refunds := map[int64]*back{}
+		for rrows.Next() {
+			var id, amount, line, by, portion int64
+			if err := rrows.Scan(&id, &amount, &line, &by, &portion); err != nil {
+				return nil, err
+			}
+			r := refunds[id]
+			if r == nil {
+				r = &back{amount: amount}
+				refunds[id], order = r, append(order, id)
+			}
+			r.lines, r.by, r.portion = append(r.lines, line), append(r.by, by), append(r.portion, portion)
+		}
+		if err := rrows.Err(); err != nil {
+			return nil, err
+		}
+		rrows.Close()
+		read := map[int64]gorderRefund{}
+		for _, r := range s.refunds {
+			if len(r.lines) > 0 {
+				read[r.id] = r
+			}
+		}
+		if len(read) != len(order) {
+			fail("HD6 the pages read %d refunds of its lines, the order has %d", len(read), len(order))
+		}
+		for _, id := range order {
+			r, got := refunds[id], read[id]
+			if !slices.Equal(got.lines, r.lines) || !slices.Equal(got.portions, r.portion) {
+				fail("HD6 refund %d: the pages read lines %v coming to %v, the lines give %v coming to %v", id,
+					got.lines, got.portions, r.lines, r.portion)
+				continue
+			}
+			for _, m := range pricing.CheckGroupRefund(r.amount, r.portion, got.off) {
+				fail("%s (refund %d)", m, id)
+			}
+			// what the refund did not give back for the portions stays with whoever added them
+			for i := range r.lines {
+				if k, ok := at[r.by[i]]; ok {
+					people[k].Goods += r.portion[i] - got.off[i]
+				}
+			}
+		}
+		if s.total != total {
+			fail("HD5 the pages share %d, the order comes to %d", s.total, total)
+		}
+		for i := range who {
+			if s.who[i] != who[i] || s.people[i] != people[i] {
+				fail("HD3 person %d: the pages read goods %d (head %v), the lines give %d (head %v)", i,
+					s.people[i].Goods, s.people[i].Head, people[i].Goods, people[i].Head)
+			}
+		}
+		bad = append(bad, pricing.CheckGroupSplit(total, people, s.due)...)
+	}
+	// HD5 what was written down when the order was placed: everyone has an
+	// amount, and they add up to what the order was then
+	var placed, sum int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT e.total FROM order_money_events e WHERE e.order_id = $1 AND e.kind = 'placed'
+		ORDER BY e.id DESC LIMIT 1), -1)`, orderID).Scan(&placed); err != nil {
+		return nil, err
+	}
+	for i, v := range owed {
+		if v < 0 {
+			fail("HD5 person %d has no amount from when the order was placed", i)
+		}
+		sum += max(0, v)
+	}
+	if sum != placed {
+		fail("HD5 when it was placed the people owed %d together, the order was %d", sum, placed)
+	}
+	return bad, nil
 }
 
 func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, error) {
