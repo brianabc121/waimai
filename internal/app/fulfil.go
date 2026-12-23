@@ -114,11 +114,16 @@ func (a *App) Accept(ctx context.Context, orderID int64, expectedVersion int, ac
 		if err := checkVersion(o, expectedVersion); err != nil {
 			return err
 		}
-		// a 商家拼单's orders are accepted together, at its deadline (SJ23)
-		if _, open, err := runOfOrder(ctx, tx, o.ID); err != nil {
+		// a 商家拼单's orders are accepted together, at its deadline (SJ23);
+		// of one paid first, only once paid (SJ47)
+		if run, open, err := runOfOrder(ctx, tx, o.ID); err != nil {
 			return err
 		} else if open {
 			return errRunWaits
+		} else if run != 0 {
+			if err := runMayAccept(ctx, tx, o.ID); err != nil {
+				return err
+			}
 		}
 		return a.acceptTx(ctx, tx, o, actor)
 	})

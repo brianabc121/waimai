@@ -315,6 +315,11 @@ func (a *App) CustomerOrderView(ctx context.Context, o *Order) error {
 	if err := changeOpenOf(ctx, a.DB, o); err != nil {
 		return err
 	}
+	if o.GroupRunID != 0 {
+		if o.RunPay, err = runPayOf(ctx, a.DB, o.ID); err != nil {
+			return err
+		}
+	}
 	ids := make([]int64, len(o.Items))
 	for i, it := range o.Items {
 		ids[i] = it.ItemID
