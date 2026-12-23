@@ -157,9 +157,10 @@ func TestPlatformFeeHQOverHTTP(t *testing.T) {
 		t.Fatalf("the boss's photo of the transfer, while stopped: %d %v", st, out)
 	}
 	owner.want(422, "VALIDATION", "POST", fees+"/payments", pay(out["id"])) // no key
-	key := uniq("k")
-	p := owner.want(200, "", "POST", fees+"/payments", pay(out["id"]), "Idempotency-Key", key)["payment"].(map[string]any)
-	again := owner.want(200, "", "POST", fees+"/payments", pay(out["id"]), "Idempotency-Key", key)["payment"].(map[string]any)
+	// the same request sent twice: one body, since pay() writes the time into it
+	key, sent := uniq("k"), pay(out["id"])
+	p := owner.want(200, "", "POST", fees+"/payments", sent, "Idempotency-Key", key)["payment"].(map[string]any)
+	again := owner.want(200, "", "POST", fees+"/payments", sent, "Idempotency-Key", key)["payment"].(map[string]any)
 	pid := p["id"].(float64)
 	if p["status"] != "submitted" || p["amount"].(float64) != 345 || p["due_then"].(float64) != 345 || again["id"] != p["id"] {
 		t.Fatalf("sent in at the head office: %v / %v", p, again)
