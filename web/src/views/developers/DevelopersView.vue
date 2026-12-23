@@ -368,6 +368,10 @@ onMounted(async () => {
 .dv table.tbl caption { text-align: left; font-weight: 600; padding: 4px 0; }
 .dv table.tbl th, .dv table.tbl td { border-bottom: 1px solid var(--dv-line); padding: 6px 8px; text-align: left; vertical-align: top; }
 .dv table.tbl th { background: var(--dv-soft); font-weight: 600; }
+/* What a row means is prose with names of codes and events in it
+   (merchant.fee_unlocked): a long name breaks before it pushes the table off
+   a phone's side. */
+.dv table.tbl td:last-child { overflow-wrap: anywhere; }
 .dv .ref-bar { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
 .dv .ref-bar input { flex: 1; max-width: 420px; padding: 6px 10px; border: 1px solid var(--dv-line); border-radius: 6px; font-size: 14px; }
 .dv .group h3 { margin-top: 20px; }
