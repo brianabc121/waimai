@@ -91,9 +91,14 @@ function edit(m: PromoMedia) {
   closeCrop()
   Object.assign(crop, { open: true, kind: m.kind, file: null, src: m.url, item: m, busy: false, error: '' })
 }
+// made: the cropping in hand already made its picture or video (its cover
+// then failed). Closing it without trying again still shows the one made:
+// unseen, it would be uploaded a second time (review 21f1e0c F04-7).
+let made = false
 function closeCrop() {
   if (crop.file && crop.src) URL.revokeObjectURL(crop.src)
   Object.assign(crop, { open: false, src: '', file: null, item: null })
+  if (made) { made = false; load().catch(e => { error.value = (e as Error).message }) }
 }
 onBeforeUnmount(closeCrop)
 
@@ -106,8 +111,10 @@ async function save(r: CropResult) {
       : await sendFile<PromoMedia>(`${base}?meta=${encodeURIComponent(JSON.stringify(meta))}`, 'media', crop.file!)
     // made: saving again (the cover failed) changes this one, not a second
     // copy (review 5b80f72 F04-8)
+    made = made || !crop.item
     crop.item = m
     if (r.poster) await sendFile(`${base}/${m.id}/poster`, 'poster', r.poster)
+    made = false
     closeCrop()
     await load()
   } catch (e) {

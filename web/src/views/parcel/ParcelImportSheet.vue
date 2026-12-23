@@ -7,6 +7,7 @@
 import { computed, ref } from 'vue'
 import { upload } from '../../api'
 import { has, t } from '../../i18n'
+import { latest } from '../../retry'
 import { kg, nodeText, parcelBase, type ParcelWarehouse } from '../../parcel'
 import './parcelTools'
 
@@ -24,19 +25,29 @@ const wh = ref(props.warehouses?.[0]?.id ?? 0)
 const good = computed(() => res.value ? res.value.rows.filter(r => r.result !== 'error' && r.result !== 'had').length : 0)
 const path = (apply: boolean) => `${parcelBase()}/import/${props.kind}?apply=${apply ? 1 : 0}${props.kind === 'inbound' && wh.value ? `&warehouse_id=${wh.value}` : ''}`
 
-// one request at a time; once in, the sheet is not read again for another
-// warehouse (review 5b80f72 F08-19)
+// one import at a time; once in, the sheet is not read again for another
+// warehouse (review 5b80f72 F08-19). A reading (the preview) is of the file
+// it was sent for: another file picked while the first is still read takes
+// its place, and the first one's rows are dropped when they come. They were
+// shown under the second file's name, and 导入 then sent the second file,
+// which nobody had looked at (review 21f1e0c F08+F09a+F09b-6). While rows
+// are going in, no other file is taken.
+const applying = ref(false), turn = latest()
 async function send(apply: boolean) {
-  if (!file.value || busy.value || res.value?.done) return
-  busy.value = true; error.value = ''
+  if (!file.value || applying.value || res.value?.done) return
+  if (apply && busy.value) return
+  const f = file.value, mine = turn.next()
+  busy.value = true; applying.value = apply; error.value = ''
   try {
-    res.value = await upload<Result>(path(apply), file.value)
-    if (apply) emit('done')
-  } catch (e) { error.value = (e as Error).message }
-  busy.value = false
+    const r = await upload<Result>(path(apply), f)
+    if (mine()) { res.value = r; if (apply) emit('done') }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
+  if (mine()) { busy.value = false; applying.value = false }
 }
 function pick(e: Event) {
-  file.value = (e.target as HTMLInputElement).files?.[0] ?? null
+  const el = e.target as HTMLInputElement
+  if (applying.value) { el.value = ''; return }
+  file.value = el.files?.[0] ?? null
   res.value = null
   if (file.value) void send(false)
 }
@@ -57,7 +68,7 @@ const when = (iso?: string) => iso ? iso.slice(0, 16).replace('T', ' ') : ''
           <a class="btn small" :href="`/api/v1${parcelBase()}/import/${kind}/template`" download data-testid="import-template">{{ t('jy.im.template') }}</a>
           <label v-if="kind === 'inbound' && (warehouses?.length ?? 0) > 1" class="field inline"><span>{{ t('jy.d.warehouse') }}</span>
             <select v-model.number="wh" :disabled="busy || !!res?.done" @change="file && send(false)"><option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }}</option></select></label>
-          <label class="btn small primary"><input type="file" accept=".xlsx" hidden data-testid="import-file" @change="pick" />{{ t('jy.im.choose') }}</label>
+          <label class="btn small primary"><input type="file" accept=".xlsx" hidden :disabled="applying" data-testid="import-file" @change="pick" />{{ t('jy.im.choose') }}</label>
           <span v-if="file" class="small muted">{{ file.name }}</span>
         </div>
         <div v-if="error" class="banner bad" data-testid="import-error">{{ error }}</div>

@@ -45,7 +45,7 @@ async function load() {
 let qTimer = 0
 watch(() => f.q, () => { clearTimeout(qTimer); qTimer = window.setTimeout(() => { f.page = 1; void load() }, 300) })
 watch(() => [f.status, f.group, f.customer, f.store, f.sort], () => { f.page = 1; void load() })
-watch(tab, () => { Object.assign(f, { group: 0, page: 1, store: '' }); picked.value = []; editing.value = 0; upOpen.value = false; ups.value = []; sheet.value = null; void load() })
+watch(tab, () => { Object.assign(f, { group: 0, page: 1, store: '' }); picked.value = []; editing.value = 0; upOpen.value = false; ups.value = []; upRun++; sheet.value = null; void load() })
 onMounted(() => {
   void loadGroups().catch(e => { error.value = (e as Error).message }); void load()
   // from the token usage page: the sticker a suggestion was for
@@ -83,6 +83,7 @@ interface Up {
   row?: StickerSheetRow; ai?: AIState
 }
 const upOpen = ref(false), ups = ref<Up[]>([]), upBusy = ref(false), dragging = ref(false)
+let upRun = 0 // goes up when another tab is picked: an upload under way stops
 const common = reactive({ tags: '', group: 0, cats: [] as number[], on: true })
 const fileName = (n: string) => n.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').slice(0, 30)
 // a file and a row of the sheet are the same when their names are, without the extension
@@ -149,12 +150,17 @@ function dropped(e: DragEvent) { dragging.value = false; add(e.dataTransfer?.fil
 async function startUpload() {
   if (upBusy.value) return
   upBusy.value = true
-  // the kind and the files as the upload started: another tab picked stops
-  // it, the rest never go as the other kind (review 5b80f72 F07a-6)
-  const k = kind.value, list = ups.value
-  for (const u of list) {
-    if (ups.value !== list || kind.value !== k) break
-    if (u.state !== 'wait') continue
+  // the kind as the upload started: another tab picked stops it, the rest
+  // never go as the other kind (review 5b80f72 F07a-6). The tab is told by
+  // upRun, not by the list being another: files dropped in while it goes put
+  // a new list in place, which read as another tab, and the rest stayed at
+  // "waiting" with nothing said (review 21f1e0c F06+F07a+F07b-7). Those go
+  // too now: the next file waiting is taken until none is.
+  const k = kind.value, run = upRun
+  for (;;) {
+    if (upRun !== run || kind.value !== k) break
+    const u = ups.value.find(x => x.state === 'wait')
+    if (!u) break
     u.state = 'busy'
     // what the sheet says for this file comes before what is set for all
     const r = u.row, tags = r?.tags.length ? r.tags : words(common.tags)

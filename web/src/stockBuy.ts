@@ -5,6 +5,8 @@
 import { extend, t } from './i18n'
 import { LANGS } from './langs'
 import { MILLI, qtyNum, type StockDoc, type StockDocLine } from './stock'
+import { ApiError } from './api'
+import { rowShown } from './sentRows'
 
 export type Chat = '' | 'whatsapp' | 'wechat' | 'line' | 'telegram' | 'viber'
 export const CHATS: Chat[] = ['whatsapp', 'wechat', 'line', 'telegram', 'viber']
@@ -141,6 +143,7 @@ extend({
   'kc.b.o.text': ['发给供应商的文字', 'The text for the supplier'],
   'kc.b.o.copy': ['复制到 WhatsApp / 微信 / LINE', 'Copy for WhatsApp / WeChat / LINE'],
   'kc.b.o.copied': ['已复制', 'Copied'],
+  'kc.b.o.copy_again': ['订货单已保存，再点一次“复制”', 'The order is saved: press Copy once more'],
   'kc.b.o.text_stale': ['改过还没保存：先保存，文字才会跟着改，再复制给供应商', 'Changed since it was saved: save it first so the text follows, then copy it'],
   'kc.b.o.save': ['保存草稿', 'Save the draft'],
   'kc.b.o.saved': ['已保存', 'Saved'],
@@ -347,5 +350,13 @@ extend({
   'kc.err.STOCK_FIX_LATE': ['入库单只能在 7 天内更正', 'A receipt can be corrected for 7 days only'],
   'kc.err.STOCK_AMOUNT_BIG': ['第 {n} 行的金额太大了，检查单价和数量', 'Line {n}: the amount is too large; check the price and the quantity'],
 })
+// amountBig: STOCK_AMOUNT_BIG said with the row as the page numbers it (the
+// server counts the rows sent, and the empty ones were not; sentRows.ts).
+// null when the error is another, or names no row that went.
+export function amountBig<T>(e: unknown, all: T[], sent: T[]): string | null {
+  if (!(e instanceof ApiError) || e.code !== 'STOCK_AMOUNT_BIG') return null
+  const n = rowShown(all, sent, (e.details as { line?: unknown } | undefined)?.line)
+  return n ? t('kc.err.STOCK_AMOUNT_BIG', { n }) : null
+}
 // a price above the last: 15 → "+15%"
 export const pctUp = (n: number) => `+${n}%`

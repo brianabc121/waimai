@@ -5,9 +5,12 @@ import '../styles/site.css'
 import { BRAND } from '../brand'
 import { LANGS, TAG, DEFAULT_LANG, copy, fill, href, signupHref, orderHref, brandName, brandShort, orgLd, type Lang } from '../i18n'
 import Wechat from '../components/Wechat.astro'
+import { standIn } from '../siteAddress'
 
 interface Props { lang: Lang; title: string; description: string; path?: string; page?: string; jsonld?: object[]; noindex?: boolean }
-const { lang, title, description, path = '', page = '', jsonld = [], noindex = false } = Astro.props
+const { lang, title, description, path = '', page = '', jsonld = [], noindex: own = false } = Astro.props
+// built without the website's own address: no page is for a search engine (siteAddress.ts)
+const noindex = own || standIn(Astro.site)
 const c = copy(lang)
 const f = (s: string) => fill(lang, s)
 const site = Astro.site!

@@ -19,6 +19,8 @@ async function load() {
     const r = await get<{ themes: AdminThemeRow[]; alerts: ThemeAlert[] }>('/admin/themes')
     rows.value = r.themes; alerts.value = r.alerts
     monitor.themesWaiting = waiting(r.themes, r.alerts)
+    // read: what failed before is over (review 21f1e0c F06+F07a+F07b-10: the red bar stayed until the page was loaded again)
+    error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
@@ -67,7 +69,7 @@ async function read(a: ThemeAlert) {
             <td class="small" data-testid="theme-week">
               <template v-if="r.week.opens">
                 <div>{{ t('ad.th.wk.opens', { n: r.week.opens }) }} · <span :class="{ 'bad-t': badLine(r.week) }">{{ t('ad.th.wk.bad', { p: pct(bad(r.week), r.week.opens) }) }}</span></div>
-                <div class="muted"><template v-if="r.week.adds">{{ t('ad.th.wk.conv', { p: pct(r.week.checkouts, r.week.adds) }) }} · </template>{{ t('ad.th.wk.p75', { s: seconds(r.week.p75_ms) }) }}</div>
+                <div class="muted"><template v-if="r.week.adds">{{ t('ad.th.wk.conv', { p: pct(r.week.checkouts, r.week.adds) }) }} · </template>{{ t('ad.th.wk.p75', { s: seconds(r.week.p75_ms) || '—' }) }}</div>
               </template>
               <span v-else class="muted">{{ t('ad.th.wk.none') }}</span>
             </td>

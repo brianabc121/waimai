@@ -68,11 +68,15 @@ onBeforeUnmount(() => clearTimeout(copyTimer))
 type Lim = { rate: number; burst: number }
 const keyLayers = ['read', 'write', 'heavy', 'quarter', 'concurrent', 'merchant', 'merchant_heavy', 'merchant_daily']
 const partnerLayers = ['push', 'push_store', 'calls', 'quarter', 'concurrent', 'catalog']
+// the layers the server counts by the minute (its rate over 60 a second);
+// the other buckets are by the second (review 21f1e0c F13-2)
+const PER_MINUTE = ['heavy', 'merchant_heavy', 'push_store', 'catalog']
 function limitText(layer: string, l: Lim | undefined): string {
   if (!l) return '—'
-  if (layer === 'quarter' || layer === 'merchant_daily') return t('dv.l.count', { n: l.rate.toLocaleString() })
+  // 0 on the two counted layers is no limit, not "0 calls" (F13-3)
+  if (layer === 'quarter' || layer === 'merchant_daily') return l.rate ? t('dv.l.count', { n: l.rate.toLocaleString() }) : t('dv.r.limit.none')
   if (layer === 'concurrent') return t('dv.l.at_once', { n: l.rate })
-  if (layer === 'catalog') return t('dv.l.per_min', { rate: l.rate })
+  if (PER_MINUTE.includes(layer)) return l.burst ? t('dv.l.bucket_min', { rate: l.rate, burst: l.burst }) : t('dv.l.per_min', { rate: l.rate })
   return t('dv.l.bucket', { rate: l.rate, burst: l.burst })
 }
 const keyLimits = computed<Record<string, Lim>>(() => spec.value?.['x-hippo-limits']?.key ?? {})
@@ -100,7 +104,8 @@ const eventTypes = computed(() => Object.keys(spec.value?.webhooks ?? {}).sort()
 const callbackTypes = computed(() => Object.keys(plat.value?.webhooks ?? {}))
 const sampleEvent = JSON.stringify({
   id: 'evt_1532', type: 'order.status_changed', created_at: '2026-12-15T09:30:00Z', store_id: '1001', brand_id: '12', api_version: 'v1',
-  data: { object_type: 'order', object_id: '88123', version: 4, object: { id: '88123', status: 'preparing', '…': '…' }, previous: { status: 'pending_acceptance' } },
+  // an order's id is its 20 digit order number (the changelog of 2026-12-17; review 21f1e0c F13-9)
+  data: { object_type: 'order', object_id: '20261215123541482912', version: 4, object: { id: '20261215123541482912', status: 'preparing', '…': '…' }, previous: { status: 'pending_acceptance' } },
 }, null, 2)
 const verify = computed(() => verifySample(lang.value))
 const firstCall = computed(() => {

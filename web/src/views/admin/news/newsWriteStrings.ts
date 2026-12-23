@@ -13,6 +13,7 @@ extend({
   'ad.nw.d.conflict': ['这篇在 {time} 被别人保存过，你这边的改动没有存上（已经留在这台设备上）。', 'Someone else saved this story at {time}; your changes were not saved (they are kept on this device).'],
   'ad.nw.d.conflict_short': ['别人刚保存过，你的改动没存上', 'Saved by someone else: yours is not saved'],
   'ad.nw.d.reload': ['打开最新的', 'Open the latest'],
+  'ad.nw.d.not_read': ['这篇稿子没有读出来，先点“再读一次”', 'This story was not read: press Read again first'], 'ad.nw.d.read_again': ['再读一次', 'Read again'],
   'ad.nw.d.restore': ['这台设备上有 {time} 没传上去的改动。', 'This device has changes from {time} that were not saved.'],
   'ad.nw.d.restore_use': ['用这些改动', 'Use them'], 'ad.nw.d.restore_drop': ['丢掉', 'Drop them'],
   'ad.nw.d.preview': ['预览', 'Preview'], 'ad.nw.d.more': ['更多', 'More'], 'ad.nw.d.comments': ['评论 {n}', 'Comments {n}'],

@@ -42,6 +42,14 @@ export interface ThemeContrast { fg: string; bg: string; min: number; ratio: num
 // PRESET_COLOURS are a scheme's colours, in the order the platform sets them
 export const PRESET_COLOURS = ['bg', 'surface', 'ink', 'muted', 'line', 'brand', 'on_brand', 'accent'] as const
 export const readable = (pairs: ThemeContrast[]) => pairs.length > 0 && pairs.every(p => p.ok)
+// hexColour reads a colour written by hand: "#a02c20", "#c00", either without
+// the "#", any case; as "#rrggbb" in lower case, '' when it is not a colour
+export function hexColour(text: string): string {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text.trim())
+  if (!m) return ''
+  const h = m[1].toLowerCase()
+  return '#' + (h.length === 3 ? [...h].map(c => c + c).join('') : h)
+}
 export interface TrialCandidate { branch_id: number; name: string; merchant_name: string; business_type: string; fits: boolean; trial: boolean; volunteer: boolean }
 
 export const stateTag = (s: ThemeState) => ({ new: 'warn', trial: 'info', listed: 'ok', blocked: 'bad', dev: '' })[s] ?? ''
@@ -85,6 +93,10 @@ export function mix(trades: string[]): { n: number; t: number } {
 
 // pct is part of whole as a percentage, one decimal ('' with no whole)
 export const pct = (part: number, whole: number) => (whole > 0 ? `${(Math.round(part * 1000 / whole) / 10).toFixed(1)}%` : '')
+// pctDown is pct for a share that passed a "below N%" line: rounded down, so
+// it reads below the line it passed. To the nearest, 10 of 2150 (0.465%) was
+// written "0.5%" beside a ✓ and "要低于 0.5%" (review 21f1e0c F06+F07a+F07b-14).
+export const pctDown = (part: number, whole: number) => (whole > 0 ? `${(Math.floor(part * 1000 / whole) / 10).toFixed(1)}%` : '')
 // bad is the opens that broke or gave way to classic: a template that throws
 // gives way, so on any but classic the errors are fallbacks too
 export const bad = (n: ThemeNumbers) => Math.max(n.errors, n.fallbacks)

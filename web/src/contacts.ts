@@ -19,9 +19,12 @@ export const MAX_PHONES = 3
 
 // Words that say Mr or Ms at the end of a name ("陈先生", "Lisa Wong (Ms)").
 // The Latin words only as a word of their own ("Lisa Ms"), never the end of
-// one: "Williams", "Adams" and "Amr" are names (review 5b80f72 F12-1).
-const MR = /(?:\s*(?:先生|\(mr\.?\))|\s+mr\.?)$/i
-const MS = /(?:\s*(?:女士|小姐|太太|\(ms\.?\)|\(mrs\.?\))|\s+(?:ms\.?|mrs\.?|miss))$/i
+// one: "Williams", "Adams" and "Amr" are names (review 5b80f72 F12-1). Right
+// after a name not written in Latin letters they are a word of their own
+// too: "陈Mr", "王Miss" (review 21f1e0c F12-16).
+const OWN = String.raw`(?:\s+|(?<![\p{Script=Latin}\s]))`
+const MR = new RegExp(String.raw`(?:\s*(?:先生|\(mr\.?\))|${OWN}mr\.?)$`, 'iu')
+const MS = new RegExp(String.raw`(?:\s*(?:女士|小姐|太太|\(ms\.?\)|\(mrs\.?\))|${OWN}(?:ms\.?|mrs\.?|miss))$`, 'iu')
 
 // A name as it is compared: full and half width alike, spaces squeezed, case ignored.
 export const bare = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()

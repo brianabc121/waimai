@@ -20,7 +20,7 @@ import { adminDeleteSupportMemory, adminSupportAssistAct, adminSupportMemories, 
 import { supportIntent, supportThreadRef } from './assistAdmin'
 import Pager from './Pager.vue'
 import { fmtDate, fmtDateTime } from './util'
-import { monitor } from './monitor'
+import { loadSupportUnread, monitor } from './monitor'
 import '../../brands'
 import { latest } from '../../retry'
 import './cardAdmin'
@@ -136,8 +136,16 @@ watch(party, p => void open(p), { immediate: true })
 // 21f1e0c F10a-10. A failure goes back to the pane, which reports again)
 async function seen(to: number, peer: string) {
   if (!peer) return
-  await adminSupportRead(peer, to)
-  monitor.supportUnread = Math.max(0, monitor.supportUnread - (list.value?.chats.find(c => c.party === peer)?.unread ?? 0))
+  const r = await adminSupportRead(peer, to)
+  // what is left unread of the open conversation, as the server has it now:
+  // the header's 标为未读 goes by it when its row is not on the list's page
+  // (review 21f1e0c F06+F07a+F07b-2: it kept the number of when it was opened)
+  if (loaded.value?.party === peer) loaded.value.unread = r.unread
+  // The menu's number is read again, not worked out here. It took the row's
+  // whole unread off at every report, and a report comes with each stretch
+  // read: 10 unread read in two goes took 16 off, and the menu said 0 with
+  // 5 left elsewhere (F06+F07a+F07b-12).
+  void loadSupportUnread().catch(() => undefined)
   void load()
 }
 async function activity() {

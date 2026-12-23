@@ -306,6 +306,10 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     if (r > 0 && editable(col, r)) {
       draft.value = null
+      // the cell holds the number above now: what was stuck in it is gone
+      // with its mark (review 21f1e0c F05a+F05b-12)
+      stuck.delete(key(r, c))
+      if (bad.value === key(r, c)) bad.value = ''
       col.set?.(props.rows[r], col.get(props.rows[r - 1], r - 1), r)
       void nextTick(() => focusCell(r, c))
     }
@@ -437,7 +441,7 @@ defineExpose({ focusAt, asText })
         <tr v-for="(row, i) in rows" :key="i" :class="{ cur: i === at.r, blank: blank(row) }" data-testid="grid-row" :data-row="i">
           <td class="rn">{{ i + 1 }}</td>
           <td v-for="(c, j) in shown" :key="c.key" :data-col="c.key"
-            :class="[c.mark?.(row, i) ?? '', { right: c.right, ro: !editable(c, i), bad: isBad(i, j) }]">
+            :class="[c.mark?.(row, i) ?? '', { right: c.right, ro: !editable(c, i), bad: isBad(i, j) }]" :data-stuck="isBad(i, j) || undefined">
             <span v-if="!editable(c, i)" class="rot" :data-testid="c.test">{{ roText(c, row, i) }}</span>
             <input v-else-if="c.kind === 'check'" type="checkbox" :checked="!!c.get(row, i)" :data-r="i" :data-c="j" :data-testid="c.test"
               @change="c.set?.(row, ($event.target as HTMLInputElement).checked, i)" />

@@ -11,7 +11,7 @@ import { currentHQ } from '../../session'
 import { hqErr } from '../../hqMenu'
 import { mark, markColor } from '../../hq'
 import { channelName } from '../../checkout'
-import { SETTING_GROUPS, fmtSetting, themeChannel } from '../../hqSettings'
+import { SETTING_GROUPS, THEME_KEYS, fmtSetting, themeChannel } from '../../hqSettings'
 import { themeShot } from '../themes/catalog'
 import type { ThemeLook } from '../../types'
 import type { HQAssistFAQ, HQAssistFAQs, HQSettingLine, HQSettingRecord, HQSettings, HQSettingsPlan, SettingKey, SettingMode, SettingValue } from '../../hqSettings'
@@ -89,7 +89,17 @@ function lookChoices(k: SettingKey) {
 const lookAt = (k: SettingKey) => lookChoices(k).findIndex(c => lookKey(c.look) === lookKey(row(k).look))
 function pickLook(k: SettingKey, i: number) { row(k).look = lookChoices(k)[i]?.look ?? null }
 
+// A page's look set to 建议 or 锁定 with no look picked: said here, by the
+// row's name. Sent, the server refused it in its own English ("pick the look
+// to hand down") without saying which of the three rows (review 21f1e0c
+// F06+F07a+F07b-21).
+function lookMissing(): string {
+  const r = form.value.find(x => (THEME_KEYS as readonly string[]).includes(x.key) && x.mode && !x.look)
+  return r ? t('ls.st.theme_pick', { row: t('ls.st.k.' + r.key) }) : ''
+}
 async function save() {
+  const miss = lookMissing()
+  if (miss) { error.value = miss; notice.value = ''; return }
   busy.value = true; error.value = ''; notice.value = ''
   try {
     await put(`${base.value}/settings`, { rows: rows() })
@@ -107,6 +117,8 @@ const override = ref(false)
 // previewed and handed down as the old 12%, and the change was lost).
 async function preview() {
   error.value = ''; notice.value = ''
+  const miss = JSON.stringify(rows()) !== stored.value ? lookMissing() : ''
+  if (miss) { plan.value = null; error.value = miss; return }
   try {
     if (JSON.stringify(rows()) !== stored.value) {
       await put(`${base.value}/settings`, { rows: rows() })

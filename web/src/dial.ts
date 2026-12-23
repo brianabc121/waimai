@@ -39,6 +39,44 @@ export function splitPhone(p: string): { dial: string; local: string } | null {
   return null
 }
 
+// A number as a visitor typed it beside a country box, for a form that
+// leaves the reading to the server (the site's demo form: internal/phone
+// Check reads a number as written, with the box's country for one written
+// without its code). The form used to take the 0 off the front and put the
+// box's code before whatever was typed: a country whose 0 is part of the
+// number (Côte d'Ivoire's 07…) could not send one, and "+63 917…" typed
+// under a box that said Malaysia went as +60 63917… (review 21f1e0c X1-3,
+// X1-10).
+//   text: what goes to the server, as typed
+//   intl: written with a country code ("+63 917…", "0063 917…")
+//   digits: its digits (after the + or the 00)
+//   country: for one written with a code, the one country that code is of
+//            ('' when several share it, or none has it): the box follows it
+export function typedNumber(typed: string): { text: string; intl: boolean; digits: string; country: string } {
+  const text = typed.normalize('NFKC').trim()
+  const plus = text.startsWith('+'), zeros = !plus && /^00\s*[1-9]/.test(text)
+  const all = text.replace(/\D/g, ''), digits = zeros ? all.slice(2) : all
+  const intl = plus || zeros
+  let country = ''
+  if (intl) {
+    const s = splitPhone('+' + digits)
+    const of = s ? Object.keys(CODES).filter(c => CODES[c] === s.dial) : []
+    if (of.length === 1) country = of[0]
+  }
+  return { text, intl, digits, country }
+}
+
+// The region a language tag names by itself ("en-MY" → "MY", "zh-Hant-TW" →
+// "TW"), '' when it names none: "my" is Burmese, not Malaysia, and in
+// "th-u-nu-thai" the nu is a numbering system, not Niue (review 21f1e0c X1-7:
+// the first two-letter part after the language was taken for the region).
+export function tagRegion(tag: string): string {
+  try { return new Intl.Locale(tag).region ?? '' } catch { /* not a tag, or a browser without Intl.Locale */ }
+  // by hand: the parts before the first one-letter part, where an extension begins
+  const parts = tag.split('-').slice(1), stop = parts.findIndex(p => p.length === 1)
+  return (stop < 0 ? parts : parts.slice(0, stop)).find(p => /^[a-z]{2}$/i.test(p))?.toUpperCase() ?? ''
+}
+
 // Numbers are read, checked and tidied in phone.ts (libphonenumber, the same
 // rules as the server's internal/phone); here are only the codes.
 
@@ -88,11 +126,17 @@ export function groupNational(dial: string, digits: string): string {
   return out.join(' ')
 }
 
-// Countries whose numbers are written at home without a 0 in front: the
-// codes shared with North America, Singapore, Hong Kong, Macau, Brunei,
-// Italy (its 0 is part of the number), Spain, Portugal, the Nordics, Greece,
-// the Gulf, Mexico, Russia (8, not 0); China only for mobiles (1…).
-const NO_TRUNK = new Set(['1', '65', '852', '853', '673', '39', '34', '351', '45', '47', '46', '30', '974', '965', '973', '968', '352', '354', '356', '52', '7'])
+// The codes of the countries that write a 0 in front of a number at home.
+// Every other country writes the number as it is: no prefix at all
+// (Singapore, Hong Kong, Italy, whose 0 is part of the number, Spain, Poland,
+// Chile …) or one that is not a 0, left out here (North America's 1,
+// Russia's 8, Hungary's 06). A list of who does, not of who does not: a
+// country missed is shown without a 0 nobody dials, never with one (review
+// 21f1e0c F12-10). tests/dial.test.mjs holds it against libphonenumber's data.
+const ZERO_TRUNK = new Set(('20 27 31 32 33 40 41 43 44 46 49 51 53 54 55 57 58 60 61 62 63 64 66 81 82 84 86 90 91 92 93 94 95 98 '
+  + '211 212 213 218 231 232 233 234 243 249 250 251 252 254 255 256 260 261 262 263 264 265 291 353 355 358 359 370 373 374 377 '
+  + '380 381 382 383 385 386 387 389 421 423 590 591 593 594 595 596 598 686 850 855 856 880 886 961 962 963 964 966 967 970 971 '
+  + '972 976 977 994 995 996').split(' '))
 
 // "+639668029171" → "+63 966 802 9171": the number as anyone anywhere reads
 // it (the customer's own, the platform's pages); not a number, as it is.
@@ -106,7 +150,9 @@ export function prettyPhone(p: string): string {
 export function localPhone(p: string, home: string): string {
   const s = splitPhone(p)
   if (!s || !s.local || s.dial !== dialOf(home)) return ''
-  const trunk = NO_TRUNK.has(s.dial) || (s.dial === '86' && s.local.startsWith('1')) ? '' : '0'
+  // a Chinese mobile (1 and ten digits) is written without the 0; a Beijing
+  // landline (area code 10) starts with 1 too and keeps it (review 21f1e0c F12-2)
+  const trunk = ZERO_TRUNK.has(s.dial) && !(s.dial === '86' && /^1\d{10}$/.test(s.local)) ? '0' : ''
   return trunk + groupNational(s.dial, s.local)
 }
 

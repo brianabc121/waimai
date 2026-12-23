@@ -23,6 +23,7 @@ import ItemStock from './stock/ItemStock.vue'
 import '../stock'
 import './training/itemStrings'
 import { hqErr } from '../hqMenu'
+import { imeKey } from '../ime'
 
 // services: the store sells services, so a new item may be one; kind: what a new item is.
 const props = defineProps<{ item: Item | null; categoryId?: number; cats: { id: number; name: string }[]; stations: Station[]; cur: string; base: string; platforms?: BranchPlatform[]
@@ -197,6 +198,28 @@ function overrides(): OptionOverride[] {
   return Object.entries(ov).filter(([id, v]) => on.has(Number(id)) && (v.price !== '' || v.hidden))
     .map(([id, v]) => ({ template_item_id: Number(id), price: v.price === '' ? null : toMinor(Number(v.price)), hidden: v.hidden }))
 }
+// What the form holds, to tell whether anything was changed since it opened
+// (an override row nobody filled in is not a change).
+const held = () => JSON.stringify([f, isService.value, svc.value, pp, Object.entries(ov).filter(([, v]) => v.price !== '' || v.hidden)])
+const opened = held()
+// Closing by accident (Esc, a click outside) asks first when something was
+// changed; the form's own Cancel and × close as before (review 21f1e0c F04-1, F04-6).
+function leave() {
+  if (props.tabbed && busy.value) return
+  if (held() !== opened && !confirm(t('tp.unsaved'))) return
+  emit('close')
+}
+// Esc: not the one that ends an input method's word, nor one a box over the
+// form (the picture cropper) already took.
+function onEsc(e: KeyboardEvent) {
+  if (!props.tabbed || imeKey(e) || e.defaultPrevented) return
+  leave()
+}
+// A click outside closes only when it began outside: text selected by
+// dragging and let go beyond the form's edge lands on the mask too.
+let downOnMask = false
+function maskDown(e: PointerEvent) { downOnMask = e.target === e.currentTarget }
+function maskClick() { if (downOnMask) leave() }
 const adding = ref(false)
 function addTemplate(id: number) { if (f.template_ids.length < MAX_TEMPLATES && !f.template_ids.includes(id)) f.template_ids.push(id); adding.value = false }
 function moveTemplate(i: number, d: number) {
@@ -259,10 +282,10 @@ async function save() {
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="(!tabbed || !busy) && emit('close')">
+  <div class="sheet-mask" @pointerdown="maskDown" @click.self="maskClick">
     <form ref="editorForm" class="sheet center" :class="{ 'item-editor': tabbed }" data-testid="item-form" :novalidate="tabbed"
       :role="tabbed ? 'dialog' : undefined" :aria-modal="tabbed || undefined" :aria-labelledby="`${editorId}-title`"
-      @submit.prevent="save" @keydown.tab="keepFocus" @keydown.esc="tabbed && !busy && emit('close')">
+      @submit.prevent="save" @keydown.tab="keepFocus" @keydown.esc="onEsc">
       <div class="sheet-head row between">
         <div class="item-heading">
           <h2 :id="`${editorId}-title`">{{ f.id ? t(tabbed ? 'mx.editor.edit' : 'edit') : t('new_item') }}</h2>

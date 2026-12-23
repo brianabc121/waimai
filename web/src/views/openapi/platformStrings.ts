@@ -34,6 +34,7 @@ extend({
   // the orders pushed
   'oa.p.pushes': ['最近推来的单', 'Orders pushed lately'],
   'oa.p.pushes_n': ['{from} ~ {to} · {n} 张', '{from} ~ {to} · {n}'],
+  'oa.p.pushes_cut': ['只列出最近 {n} 张', 'the latest {n} are listed'],
   'oa.p.w.all': ['全部', 'All'], 'oa.p.w.mismatch': ['金额不符', 'Amounts differ'], 'oa.p.w.unmatched': ['有未对应商品', 'Items not matched'],
   'oa.p.col.time': ['时间', 'Time'], 'oa.p.col.no': ['平台单号', 'Platform order'], 'oa.p.col.ours': ['我们算的实付', 'Paid, by us'],
   'oa.p.col.theirs': ['平台说的', 'Paid, by the platform'], 'oa.p.col.check': ['核对', 'Check'],

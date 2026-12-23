@@ -95,8 +95,26 @@ async function copy() {
     // its categories and goods only: this brand's own head office state and
     // saved names stay, nothing copied is locked (review 5b80f72 F04-12)
     const was = named.value
+    // Where the head office sets this brand's catalog, its rows and categories
+    // stay exactly as they are and only the store's own goods of the other
+    // brand are copied: a head office good that is not on this brand cannot
+    // be put on from here, and copied as the store's own it was on, hidden,
+    // and refused at the save (review 21f1e0c F04-3).
+    const hqCats: Menu['categories'] = [], hqItems: Menu['items'] = []
+    if (hqMenu.value) {
+      for (const c of cats.value) if (c.hq && c.key.startsWith('c')) hqCats.push({ id: Number(c.key.slice(1)), name: c.name, name_en: c.name_en, hq: true })
+      for (const i of order.value) {
+        const r = rows[i]
+        if (r?.hq) hqItems.push({ item_id: i, category_id: r.cat.startsWith('c') ? Number(r.cat.slice(1)) : null, name: r.name, name_en: r.name_en,
+          image_url: r.image_url, price: r.price === '' ? null : toMinor(r.price), published: r.published, hq: true })
+      }
+    }
+    const copiedCats = m.categories.filter(c => !hqMenu.value || !c.hq).map(c => ({ ...c, hq: false }))
+    const catIds = new Set(copiedCats.map(c => c.id))
+    const copied = m.items.filter(i => !hqMenu.value || localOK.value && !byId.value.get(i.item_id)?.hq && !rows[i.item_id]?.hq)
+      .map(i => ({ ...i, hq: false, category_id: i.category_id != null && catIds.has(i.category_id) ? i.category_id : null }))
     fill({ own_menu: true, hq: hqMenu.value, outlet_local: localOK.value, published_at: hqAt.value,
-      categories: m.categories.map(c => ({ ...c, hq: false })), items: m.items.map(i => ({ ...i, hq: false })) })
+      categories: [...hqCats, ...copiedCats], items: [...hqItems, ...copied] })
     named.value = was
     notice.value = t('bm.copied')
   } catch (e) { error.value = (e as Error).message }

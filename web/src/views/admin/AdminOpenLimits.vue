@@ -48,11 +48,16 @@ function edit(scope: string, scopeId: number, layer: string) {
     burst: BUCKETS.includes(layer) ? String(r?.burst ?? now?.burst ?? '') : '', note: r?.note ?? '' })
   editing.value = true; saved.value = ''
 }
+// whole numbers only: "5,000" or "5k" read with Number() is NaN, sent as null
+// and kept as 0, which is "no limit" on two of the layers (review 21f1e0c F13-1)
+const whole = (s: string) => /^\d+$/.test(s.trim())
 async function save() {
-  busy.value = true; error.value = ''; saved.value = ''
+  saved.value = ''
+  if (!whole(f.rate) || BUCKETS.includes(f.layer) && f.burst.trim() !== '' && !whole(f.burst)) { error.value = t('ad.ol.bad_number'); return }
+  busy.value = true; error.value = ''
   try {
     page.value = await put<Page>('/admin/open-limits', { scope: f.scope, scope_id: Number(f.scope_id) || 0, layer: f.layer,
-      rate: Number(f.rate), burst: BUCKETS.includes(f.layer) ? Number(f.burst) || 0 : 0, note: f.note })
+      rate: Number(f.rate.trim()), burst: BUCKETS.includes(f.layer) ? Number(f.burst.trim()) || 0 : 0, note: f.note })
     editing.value = false; saved.value = t('saved')
   } catch (e) { error.value = (e as Error).message }
   busy.value = false
@@ -63,7 +68,10 @@ async function remove(r: { scope: string; scope_id: number; layer: string }) {
   try { page.value = await del<Page>('/admin/open-limits' + qs({ scope: r.scope, scope_id: r.scope_id, layer: r.layer })) } catch (e) { error.value = (e as Error).message }
   busy.value = false
 }
-const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `${count(l.rate)} / ${count(l.burst)}` : count(l.rate)
+// (0 on the two counted layers is "no limit", not "none allowed": review 21f1e0c F13-3)
+const NO_LIMIT_AT_0 = ['quarter', 'merchant_daily']
+const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `${count(l.rate)} / ${count(l.burst)}`
+  : !l.rate && NO_LIMIT_AT_0.includes(layer) ? t('ad.ol.nolimit') : count(l.rate)
 </script>
 
 <template>
@@ -112,7 +120,7 @@ const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `
         <div class="head"><h2>{{ t('ad.ol.overrides') }}</h2>
           <button class="btn small" data-testid="ol-add" @click="Object.assign(f, { scope: 'key', scope_id: '', layer: 'read', rate: '', burst: '', note: '' }); editing = true">{{ t('ad.ol.add') }}</button></div>
         <table class="data" data-testid="ol-rules">
-          <thead><tr><th>{{ t('ad.oa.col.state') }}</th><th></th><th></th><th class="right">{{ t('ad.ol.rate') }}</th><th>{{ t('ad.ol.note') }}</th><th></th></tr></thead>
+          <thead><tr><th>{{ t('ad.ol.scope') }}</th><th></th><th>{{ t('ad.ol.which') }}</th><th class="right">{{ t('ad.ol.rate') }}</th><th>{{ t('ad.ol.note') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="r in overrides" :key="r.scope + r.scope_id + r.layer" :data-rule="`${r.scope}:${r.scope_id}:${r.layer}`">
               <td>{{ t('ad.ol.scope.' + r.scope) }} <span class="muted">#{{ r.scope_id }}</span></td>
@@ -134,17 +142,17 @@ const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `
       <aside class="adm-drawer" role="dialog" aria-modal="true" data-testid="ol-form">
         <div class="dh row"><b class="grow">{{ t(f.scope === 'default' ? 'ad.ol.defaults' : 'ad.ol.add') }}</b><button class="btn small" @click="editing = false">×</button></div>
         <form class="db olf" @submit.prevent="save">
-          <label v-if="f.scope !== 'default'">{{ t('ad.oa.col.state') }}
+          <label v-if="f.scope !== 'default'">{{ t('ad.ol.scope') }}
             <select v-model="f.scope" data-testid="ol-scope"><option value="merchant">{{ t('ad.ol.scope.merchant') }}</option><option value="key">{{ t('ad.ol.scope.key') }}</option>
               <option value="partner">{{ t('ad.ol.scope.partner') }}</option></select></label>
           <label v-if="f.scope !== 'default'">{{ t('ad.ol.scope_id') }}<input v-model="f.scope_id" inputmode="numeric" required data-testid="ol-scope-id" /></label>
-          <label>{{ t('ad.oa.r.layer') }}
+          <label>{{ t('ad.ol.which') }}
             <select v-model="f.layer" data-testid="ol-layer"><option v-for="l in layersOf(f.scope)" :key="l" :value="l">{{ t('ad.ol.layer.' + l) }}</option></select></label>
           <label>{{ t('ad.ol.rate') }}<input v-model="f.rate" inputmode="numeric" required data-testid="ol-rate" /></label>
           <p v-if="f.layer === 'quarter' || f.layer === 'merchant_daily'" class="small muted" data-testid="ol-zero-hint">{{ t('ad.ol.zero_hint') }}</p>
           <p v-else-if="f.layer === 'concurrent'" class="small muted" data-testid="ol-zero-hint">{{ t('ad.ol.conc_hint') }}</p>
           <label v-if="BUCKETS.includes(f.layer)">{{ t('ad.ol.burst') }}<input v-model="f.burst" inputmode="numeric" data-testid="ol-burst" /></label>
-          <p class="small muted">{{ t('ad.ol.burst_hint') }}</p>
+          <p v-if="BUCKETS.includes(f.layer)" class="small muted" data-testid="ol-burst-hint">{{ t('ad.ol.burst_hint') }}</p>
           <label>{{ t('ad.ol.note') }}<input v-model="f.note" maxlength="200" data-testid="ol-note" /></label>
           <div v-if="error" class="banner bad small">{{ error }}</div>
           <div class="row" style="gap:8px"><button class="btn primary" :disabled="busy" data-testid="ol-save">{{ t('ad.ol.save') }}</button></div>

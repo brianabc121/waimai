@@ -290,13 +290,18 @@ export function fitView(points: LatLng[], size: Size, maxZoom = 17): View {
 }
 
 // Small areas keep their tens (or ones): a 40 m² strip is not "0 m²" (review 5b80f72 F12-19).
+// The unit is chosen by the number as it will be written: 99,960 m² rounds
+// to 100,000 and is "0.1 km²", not "100000 m²" (review 21f1e0c F12-15).
 export function fmtArea(m2: number): string {
-  if (m2 >= 1e5) return (m2 / 1e6).toFixed(m2 >= 1e7 ? 0 : 1) + ' km²'
   const step = m2 >= 1000 ? 100 : m2 >= 100 ? 10 : 1
-  return Math.round(m2 / step) * step + ' m²'
+  const r = Math.round(m2 / step) * step
+  if (r < 1e5) return r + ' m²'
+  const km = m2 / 1e6, one = km.toFixed(1)
+  return (Number(one) >= 10 ? km.toFixed(0) : one) + ' km²'
 }
 export function fmtDist(m: number): string {
-  return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m'
+  const r = Math.round(m)
+  return r >= 1000 ? (m / 1000).toFixed(1) + ' km' : r + ' m'
 }
 
 // The latitude `px` screen pixels north of `lat` on a web map at `zoom`

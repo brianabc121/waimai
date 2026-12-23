@@ -95,6 +95,8 @@ await owner.fill(tid('crop-title'), '招牌牛肉面')
 await shot(owner, 'pm1-cropper')
 await owner.click(tid('crop-save'))
 await owner.waitForSelector(tid('cropper'), { state: 'detached' })
+// the list is read again once the cropper has closed: wait for it, as below
+await owner.waitForFunction(() => document.querySelectorAll('[data-testid=media-card]').length === 1)
 expect(await cards(owner).count(), 1, 'cards after the picture')
 expect(await cards(owner).first().getAttribute('data-kind'), 'image', 'kind of the picture')
 step('a picture is uploaded with the crop the merchant chose')

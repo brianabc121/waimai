@@ -1,12 +1,14 @@
 # Nginx with the built company website (site/, docs/WEBSITE_DESIGN.md).
-# Build context is the repository root: the form uses web/src/dial.ts.
+# Build context is the repository root: the form uses web/src/dial.ts and
+# web/src/leadPage.ts.
 FROM node:22-alpine AS build
 WORKDIR /repo/site
 COPY site/package.json site/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY web/src/dial.ts /repo/web/src/dial.ts
+COPY web/src/dial.ts web/src/leadPage.ts /repo/web/src/
 COPY site ./
 # The website's own address and the ordering system's (sign-in, marketplace).
+# Built with the stand-in address, every page says noindex (site/src/siteAddress.ts).
 ARG SITE_URL=https://example.com
 ARG ORDER_URL=https://order.example.com
 ARG PUBLIC_UMAMI_SRC=

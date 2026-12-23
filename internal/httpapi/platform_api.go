@@ -937,7 +937,12 @@ func (s *Server) platformPushes(c *gin.Context) {
 		return
 	}
 	l, from, to, err := s.App.PlatformPushes(c, bid, c.Query("what"), c.Query("from"), c.Query("to"))
-	reply(c, gin.H{"pushes": l, "from": from, "to": to}, err)
+	// total: how many there are, of which a full list is only the latest
+	total := len(l)
+	if err == nil && total >= app.PlatformPushesMax {
+		total, err = s.App.PlatformPushTotal(c, bid, c.Query("what"), from, to)
+	}
+	reply(c, gin.H{"pushes": l, "from": from, "to": to, "total": total}, err)
 }
 
 func (s *Server) listPlatformBindings(c *gin.Context) {

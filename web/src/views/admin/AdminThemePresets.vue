@@ -5,12 +5,13 @@
 // started from one there is, its eight colours set while a sample is
 // painted with them and MB11 is checked pair by pair; added only when
 // every pair reads well.
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { post, put } from '../../api'
 import { intlTag, t } from '../../i18n'
+import { latest } from '../../retry'
 import type { Channel } from '../../types'
 import { presetName, takesColours } from '../themes/catalog'
-import { PRESET_COLOURS, readable, type AdminThemeDetail, type AdminThemePreset, type ThemeContrast } from './themeAdmin'
+import { hexColour, PRESET_COLOURS, readable, type AdminThemeDetail, type AdminThemePreset, type ThemeContrast } from './themeAdmin'
 import './themeAdminStrings'
 
 const props = defineProps<{ d: AdminThemeDetail }>()
@@ -39,22 +40,46 @@ const adding = ref(false), from = ref(''), tokens = ref<Record<string, string | 
 const fresh = reactive({ zh: '', en: '' })
 function start() {
   adding.value = true; fresh.zh = ''; fresh.en = ''
+  for (const k of Object.keys(badHex)) delete badHex[k]
   from.value = own.value[0]?.key ?? ''
   tokens.value = { ...(own.value[0]?.tokens ?? {}) }
 }
-watch(from, k => { const p = props.d.def.presets.find(x => x.key === k); if (p) tokens.value = { ...p.tokens } })
+watch(from, k => { const p = props.d.def.presets.find(x => x.key === k); if (p) { tokens.value = { ...p.tokens }; for (const b of Object.keys(badHex)) delete badHex[b] } })
+// The pairs shown are of the colours checked last. A colour changed: they
+// are of the colours before (stale, shown pale, and 加上 waits) until the
+// answer for these colours is in, and only the last check's answer is taken.
+// Two checks answered out of order left ✗ under colours that read well, or
+// all ✓ under ones the server then refused (review 21f1e0c F06+F07a+F07b-6).
 let timer: ReturnType<typeof setTimeout> | undefined
+const stale = ref(false), checkTurn = latest()
 watch(tokens, tk => {
   clearTimeout(timer)
+  const mine = checkTurn.next()
   if (!adding.value) return
+  stale.value = true
   timer = setTimeout(async () => {
-    try { pairs.value = (await post<{ pairs: ThemeContrast[] }>(`/admin/themes/${props.d.key}/presets/check`, { tokens: tk })).pairs; error.value = '' }
-    catch (e) { pairs.value = []; error.value = (e as Error).message }
+    try {
+      const r = await post<{ pairs: ThemeContrast[] }>(`/admin/themes/${props.d.key}/presets/check`, { tokens: tk })
+      if (mine()) { pairs.value = r.pairs; stale.value = false; error.value = '' }
+    } catch (e) { if (mine()) { pairs.value = []; stale.value = false; error.value = (e as Error).message } }
   }, 250)
 }, { deep: true })
-const setColour = (k: string, v: string) => { if (/^#[0-9a-f]{6}$/i.test(v)) tokens.value = { ...tokens.value, [k]: v.toLowerCase() } }
+onUnmounted(() => { clearTimeout(timer); checkTurn.next() })
+// A colour written by hand: #a02c20, #c00 or either without the #. What is
+// not a colour is marked and said, and nothing is added while a box holds
+// one: the box kept "#c00" and the colour stayed the one before, which is
+// what was then saved (review 21f1e0c F06+F07a+F07b-15).
+const badHex = reactive<Record<string, boolean>>({})
+const setColour = (k: string, v: string) => { delete badHex[k]; tokens.value = { ...tokens.value, [k]: v.toLowerCase() } }
+function setHex(k: string, el: HTMLInputElement) {
+  const c = hexColour(el.value)
+  if (!c) { badHex[k] = true; return }
+  setColour(k, c)
+  el.value = c
+}
+const anyBadHex = computed(() => Object.keys(badHex).length > 0)
 const tok = (k: string) => String(tokens.value[k] ?? '')
-const canAdd = computed(() => readable(pairs.value) && fresh.zh.trim() && fresh.en.trim() && !busy.value)
+const canAdd = computed(() => !stale.value && !anyBadHex.value && readable(pairs.value) && fresh.zh.trim() && fresh.en.trim() && !busy.value)
 const add = () => run(() => post(`/admin/themes/${props.d.key}/presets`, { name: { ...fresh }, tokens: tokens.value }), t('ad.th.done.preset'))
   .then(() => { if (!error.value) adding.value = false })
 </script>
@@ -104,15 +129,16 @@ const add = () => run(() => post(`/admin/themes/${props.d.key}/presets`, { name:
           <label v-for="k in PRESET_COLOURS" :key="k" class="pr-colour">
             <input type="color" :value="tok(k)" :data-token="k" @input="setColour(k, ($event.target as HTMLInputElement).value)" />
             <span class="small">{{ t('ad.th.tok.' + k) }}</span>
-            <input class="pr-hex" :value="tok(k)" maxlength="7" :data-hex="k" @change="setColour(k, ($event.target as HTMLInputElement).value)" />
+            <input class="pr-hex" :class="{ bad: badHex[k] }" :value="tok(k)" maxlength="7" :data-hex="k" :aria-invalid="badHex[k] || undefined" @change="setHex(k, $event.target as HTMLInputElement)" />
           </label>
         </div>
+        <div v-if="anyBadHex" class="small bad-t" data-testid="preset-bad-hex">{{ t('ad.th.pr.bad_hex') }}</div>
         <div class="small muted">{{ t('ad.th.pr.keep', { n: presetName(d.key, from) }) }}</div>
         <div class="row wrap" style="gap:8px">
           <input v-model="fresh.zh" class="pr-name" :placeholder="t('ad.th.pr.name_zh')" maxlength="20" data-testid="preset-zh" />
           <input v-model="fresh.en" class="pr-name" :placeholder="t('ad.th.pr.name_en')" maxlength="20" data-testid="preset-en" />
         </div>
-        <div class="pr-pairs small" data-testid="preset-pairs">
+        <div class="pr-pairs small" :class="{ stale }" :data-stale="stale || undefined" data-testid="preset-pairs">
           <b>{{ t('ad.th.pr.contrast') }}</b>
           <div v-for="p in pairs" :key="p.fg + p.bg" :class="{ 'bad-t': !p.ok }" :data-ok="p.ok">{{ p.ok ? '✓' : '✗' }}
             {{ t('ad.th.pr.pair', { fg: t('ad.th.tok.' + p.fg), bg: t('ad.th.tok.' + p.bg), r: p.ratio.toFixed(2), min: p.min }) }}</div>
@@ -155,6 +181,8 @@ const add = () => run(() => post(`/admin/themes/${props.d.key}/presets`, { name:
 .pr-colour input[type=color] { grid-row: span 2; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line, #e5e7eb); border-radius: 6px; background: none; cursor: pointer; }
 .pr-hex { width: 90px; padding: 2px 6px; font-family: ui-monospace, monospace; font-size: 12px; min-height: 0; }
 .pr-pairs { display: grid; gap: 2px; }
+.pr-pairs.stale { opacity: .5; }
+.pr-hex.bad { border-color: var(--bad); color: var(--bad); }
 .pr-sample { border: 1px solid; border-radius: 12px; padding: 16px; }
 .pr-card { display: flex; gap: 10px; border: 1px solid; border-radius: 10px; padding: 10px; }
 .pr-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }

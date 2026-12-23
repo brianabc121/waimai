@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -272,19 +273,21 @@ type PlatformPushRow struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
-// PlatformPushes lists the store's pushed orders made on its days
-// from..to (YYYY-MM-DD, at most 31 days; the last 7 when not given), the
-// latest first, at most 500: what (mismatch: 金额不符; unmatched: 有未对应
-// 商品; "": all). The days are returned as used.
-func (a *App) PlatformPushes(ctx context.Context, branchID int64, what, fromDay, toDay string) ([]PlatformPushRow, string, string, error) {
+// PlatformPushesMax is how many pushed orders one list holds.
+const PlatformPushesMax = 500
+
+// platformPushDays reads what a list of pushes asks for: the filter, and the
+// store's days as instants (to is the end of the last day) and as used.
+func (a *App) platformPushDays(ctx context.Context, branchID int64, what, fromDay, toDay string) (time.Time, time.Time, string, string, error) {
+	var none time.Time
 	switch what {
 	case "", "mismatch", "unmatched":
 	default:
-		return nil, "", "", ErrValidation("show mismatch, unmatched or all")
+		return none, none, "", "", ErrValidation("show mismatch, unmatched or all")
 	}
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
-		return nil, "", "", err
+		return none, none, "", "", err
 	}
 	loc := b.location()
 	if toDay == "" {
@@ -293,16 +296,44 @@ func (a *App) PlatformPushes(ctx context.Context, branchID int64, what, fromDay,
 	if fromDay == "" {
 		t, err := time.ParseInLocation("2006-01-02", toDay, loc)
 		if err != nil {
-			return nil, "", "", ErrValidation("to is a day, YYYY-MM-DD")
+			return none, none, "", "", ErrValidation("to is a day, YYYY-MM-DD")
 		}
 		fromDay = t.AddDate(0, 0, -6).Format("2006-01-02")
 	}
 	if err := openDays(fromDay, toDay); err != nil {
-		return nil, "", "", err
+		return none, none, "", "", err
 	}
 	from, _ := time.ParseInLocation("2006-01-02", fromDay, loc)
 	to, _ := time.ParseInLocation("2006-01-02", toDay, loc)
-	to = to.AddDate(0, 0, 1)
+	return from, to.AddDate(0, 0, 1), fromDay, toDay, nil
+}
+
+// PlatformPushTotal is how many pushed orders PlatformPushes would list were
+// it not cut at PlatformPushesMax: the page says the true number and that
+// only the latest are listed (review 21f1e0c F13-12).
+func (a *App) PlatformPushTotal(ctx context.Context, branchID int64, what, fromDay, toDay string) (int, error) {
+	from, to, _, _, err := a.platformPushDays(ctx, branchID, what, fromDay, toDay)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
+		JOIN delivery_platforms d ON d.id = pp.platform_id
+		WHERE pp.branch_id=$1 AND pp.created_at >= $2 AND pp.created_at < $3
+			AND ($4 = '' OR ($4 = 'mismatch' AND pp.amount_check = 'mismatch') OR ($4 = 'unmatched' AND pp.unmatched_lines > 0))`,
+		branchID, from, to, what).Scan(&n)
+	return n, err
+}
+
+// PlatformPushes lists the store's pushed orders made on its days
+// from..to (YYYY-MM-DD, at most 31 days; the last 7 when not given), the
+// latest first, at most 500: what (mismatch: 金额不符; unmatched: 有未对应
+// 商品; "": all). The days are returned as used.
+func (a *App) PlatformPushes(ctx context.Context, branchID int64, what, fromDay, toDay string) ([]PlatformPushRow, string, string, error) {
+	from, to, fromDay, toDay, err := a.platformPushDays(ctx, branchID, what, fromDay, toDay)
+	if err != nil {
+		return nil, "", "", err
+	}
 	out := []PlatformPushRow{}
 	err = rowsEach(ctx, a.DB, `SELECT pp.order_id, o.public_no, d.name, COALESCE(br.name, ''), pp.platform_order_no, pp.shop_ref,
 			pp.platform_paid, pp.our_total, pp.amount_check, pp.unmatched_lines,
@@ -312,7 +343,7 @@ func (a *App) PlatformPushes(ctx context.Context, branchID int64, what, fromDay,
 		LEFT JOIN brands br ON br.id = o.brand_id
 		WHERE pp.branch_id=$1 AND pp.created_at >= $2 AND pp.created_at < $3
 			AND ($4 = '' OR ($4 = 'mismatch' AND pp.amount_check = 'mismatch') OR ($4 = 'unmatched' AND pp.unmatched_lines > 0))
-		ORDER BY pp.created_at DESC LIMIT 500`, []any{branchID, from, to, what}, func(r pgx.Rows) error {
+		ORDER BY pp.created_at DESC LIMIT `+fmt.Sprint(PlatformPushesMax), []any{branchID, from, to, what}, func(r pgx.Rows) error {
 		var p PlatformPushRow
 		var acc, ful, pack string
 		err := r.Scan(&p.OrderID, &p.PublicNo, &p.Platform, &p.Brand, &p.PlatformOrderNo, &p.ShopRef, &p.PlatformPaid, &p.OurTotal,

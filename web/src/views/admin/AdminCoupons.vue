@@ -91,7 +91,10 @@ async function give() {
   const res = r as Issued | null
   if (!ok || !res) return
   note.value = t('apc.issued', { given: res.given, skipped: res.skipped }) + (res.not_found.length ? ' ' + t('apc.not_found', { list: res.not_found.join(', ') }) : '')
-  bad.value = (res.bad ?? []).map(x => ({ line: x.line, text: x.text,
+  // The box keeps only the lines that were not numbers, so each is told by
+  // its line in the box as it is now, not in the list as it was sent ("第 7
+  // 行" of a box with two lines; review 21f1e0c F06+F07a+F07b-16).
+  bad.value = (res.bad ?? []).map((x, i) => ({ line: i + 1, text: x.text,
     why: phoneApiText({ code: x.code, details: { need: x.need, country: x.country } }, 'contact', b.country_code) || x.code }))
   if (bad.value.length) { g.phones = bad.value.map(x => x.text).join('\n'); return }
   giving.value = null; g.phones = ''; g.all = false

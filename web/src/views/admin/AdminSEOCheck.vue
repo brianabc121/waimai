@@ -38,7 +38,9 @@ function show(v: View, o: { done?: Question; settings?: boolean } = {}) {
   const was = view.value
   if (!was || o.settings || Number(cap.value) === was.settings.cap_usd) cap.value = String(v.settings.cap_usd)
   view.value = v
-  const kept = drafts.value.filter(q => q.dirty && q !== o.done)
+  // the one just saved is told by its id too: the list may have been put in
+  // place again since it was sent, and the row is then another object
+  const kept = drafts.value.filter(q => q.dirty && q !== o.done && !(o.done?.id && q.id === o.done.id))
   drafts.value = [...v.questions.map(q => ({ ...(kept.find(k => k.id && k.id === q.id) ?? q) })), ...kept.filter(k => !k.id)]
   clearTimeout(timer)
   // while a run goes on, look again
@@ -50,15 +52,29 @@ const say = (e: unknown) => {
   const x = e as ApiError
   return ERRS.includes(x.code) ? t('ad.gc.e_' + x.code) : x.message
 }
+// writes counts the saves sent and answered. A look again (every 4 seconds
+// while a run goes on) that was asked before a save went out, or while it
+// was on its way, shows the page as it was before the save: its answer is
+// dropped, and the next look is set. Taken, it put the old text back under
+// "saved", or kept the saved question marked as not saved (review 21f1e0c
+// F06+F07a+F07b-18).
+let writes = 0
 async function load() {
-  try { show(await get<View>('/admin/seo/check')) } catch (e) { error.value = say(e) }
+  const w = writes
+  const again = () => { if (view.value?.run?.status === 'running') { clearTimeout(timer); timer = window.setTimeout(() => void load(), 4000) } }
+  try {
+    const v = await get<View>('/admin/seo/check')
+    if (w !== writes) { again(); return }
+    show(v)
+  } catch (e) { if (w === writes) error.value = say(e); else again() }
 }
 onMounted(load)
 onUnmounted(() => clearTimeout(timer))
 
 async function act(fn: () => Promise<View>, o: { done?: Question; settings?: boolean } = {}) {
   busy.value = true; error.value = ''; saved.value = false
-  try { show(await fn(), o); saved.value = true } catch (e) { error.value = say(e) }
+  writes++
+  try { const v = await fn(); writes++; show(v, o); saved.value = true } catch (e) { writes++; error.value = say(e) }
   busy.value = false
 }
 const saveSettings = (patch: Partial<View['settings']> = {}) => act(() => put<View>('/admin/seo/check', {

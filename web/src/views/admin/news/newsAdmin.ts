@@ -463,6 +463,7 @@ extend({
   'ad.nw.topics': ['专题', 'Topics'], 'ad.nw.style': ['写法词表', 'Style'],
   'ad.nw.tp.intro': ['把同一件事的稿子串起来，如“2026 年度报告怎么办”。在写稿页选专题；进行中的专题显示在新闻频道“专题”里，满 3 篇才让搜索引擎收录专题页。', 'Strings stories of one subject together. Pick the topic on the writing page; running topics show in the channel, and a topic page is indexed from 3 stories.'],
   'ad.nw.tp.new': ['新专题', 'New topic'], 'ad.nw.tp.name': ['名称', 'Name'], 'ad.nw.tp.slug': ['网址短名', 'Address'], 'ad.nw.tp.slug_hint': ['小写字母、数字和横线，如 annual-report-2026', 'Lower-case letters, digits and dashes, like annual-report-2026'],
+  'ad.nw.tp.slug_bad': ['网址短名只能用小写字母、数字和横线，横线不放在开头和结尾、不连着两个，最多 60 个字符，如 annual-report-2026', 'The address takes lower-case letters, digits and dashes; no dash first or last, no two together; 60 at most, like annual-report-2026'],
   'ad.nw.tp.intro_f': ['简介', 'About'], 'ad.nw.tp.cover': ['封面', 'Cover'], 'ad.nw.tp.starts': ['开始', 'From'], 'ad.nw.tp.ends': ['结束', 'Until'],
   'ad.nw.tp.active': ['启用', 'On'], 'ad.nw.tp.articles': ['稿件', 'Stories'], 'ad.nw.tp.none': ['还没有专题', 'No topics yet'], 'ad.nw.tp.page': ['专题页', 'Topic page'],
   'ad.nw.f.topic': ['专题', 'Topic'], 'ad.nw.f.license': ['授权记录', 'Licence'], 'ad.nw.f.link': ['原文网址', 'Original’s address'],

@@ -16,7 +16,7 @@ import './moneyStrings'
 // calls: the approver's word on each receipt, keyed by the receipt; the
 // page sends them with "批准"
 const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; calls?: Record<number, ReceiptCall>; busy?: boolean }>()
-const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File]
+const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File, sent: () => void]
   supplier: []; unsupplier: [pay: SupplierPay] }>()
 const office = computed(() => props.side === 'office')
 const cur = computed(() => props.r.money?.currency || props.r.currency)
@@ -40,23 +40,28 @@ const dueText = (v: number) => v < 0 ? t('jc.b.owes', { n: m(-v) }) : v > 0 ? t(
 
 // the receipts' photos: fetched with the session, shown as object URLs
 const urls = ref<Record<number, string>>({})
-// a receipt shot again keeps its id: its picture is read again when the
-// request comes back, not the one kept here (review 5b80f72 F09b-6)
-const reshot = new Set<number>()
+// A receipt shot again keeps its id: its picture is read again, not the one
+// kept here (review 5b80f72 F09b-6). It is read again when the page above
+// says the new photo is up (`sent`, below), not at the next change of the
+// request: a comment or another receipt read the request again while the
+// photo was still going up, the old picture was fetched once more as "the
+// new one", and it then stayed (review 21f1e0c F08+F09a+F09b-12).
+let alive = true
+async function loadPhoto(id: number, again = false) {
+  if (urls.value[id] && !again) return
+  const path = office.value ? `/merchant/branches/${props.r.branch_id}/receipts/${id}/photo` : `/work/receipts/${id}/photo`
+  try {
+    const u = await blob(path), old = urls.value[id]
+    if (!alive) { URL.revokeObjectURL(u); return }
+    urls.value[id] = u
+    if (old) URL.revokeObjectURL(old)
+  } catch { /* gone */ }
+}
 async function loadPhotos() {
-  for (const x of receipts.value) {
-    if (!x.photo || (urls.value[x.id] && !reshot.has(x.id))) continue
-    reshot.delete(x.id)
-    const path = office.value ? `/merchant/branches/${props.r.branch_id}/receipts/${x.id}/photo` : `/work/receipts/${x.id}/photo`
-    try {
-      const u = await blob(path), old = urls.value[x.id]
-      urls.value[x.id] = u
-      if (old) URL.revokeObjectURL(old)
-    } catch { /* gone */ }
-  }
+  for (const x of receipts.value) if (x.photo) await loadPhoto(x.id)
 }
 watch(receipts, loadPhotos, { immediate: true })
-onBeforeUnmount(() => { for (const u of Object.values(urls.value)) URL.revokeObjectURL(u) })
+onBeforeUnmount(() => { alive = false; for (const u of Object.values(urls.value)) URL.revokeObjectURL(u) })
 const big = ref<string | null>(null)
 // the person adds a photo to a receipt of a claim not decided yet
 const mayShoot = computed(() => !office.value && props.r.mine && (props.r.status === 'pending' || props.r.status === 'returned'))
@@ -64,7 +69,8 @@ function shoot(id: number, e: Event) {
   const input = e.target as HTMLInputElement
   const f = input.files?.[0]
   input.value = ''
-  if (f) { reshot.add(id); emit('shoot', id, f) }
+  // sent: called by the page above once the photo is up (or was refused)
+  if (f) emit('shoot', id, f, () => { if (alive) void loadPhoto(id, true) })
 }
 const moveState = (x: StaffMove) => x.cancelled_at ? 'cancelled' : x.kind === 'receive' ? '' : x.received_at ? 'got' : x.disputed_at ? 'disputed' : 'waiting'
 const mayAnswer = (x: StaffMove) => !office.value && props.r.mine && x.kind !== 'receive' && !x.received_at && !x.disputed_at && !x.cancelled_at

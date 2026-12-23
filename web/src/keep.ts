@@ -20,9 +20,22 @@ export function keepDrop(k: string, kind: Kind = 'local') {
   try { store(kind)?.removeItem(k) } catch { /* nothing kept */ }
 }
 
-// keepJSON reads a kept value as JSON: anything unreadable is fallback.
+// keepJSON reads a kept value as JSON: anything unreadable is fallback. So is
+// a kept null, and something that is not a list where the fallback is one (or
+// not an object where it is one): the caller goes on to .length or a field of
+// it (review 21f1e0c F12-14). A caller that takes anything passes null or a
+// plain value as the fallback and looks at what it got.
 export function keepJSON<T>(k: string, fallback: T, kind: Kind = 'local'): T {
-  try { const v = keepGet(k, kind); return v === null ? fallback : JSON.parse(v) as T } catch { return fallback }
+  try {
+    const v = keepGet(k, kind)
+    if (v === null) return fallback
+    const got = JSON.parse(v) as unknown
+    if (fallback === null || fallback === undefined) return got as T
+    if (got === null) return fallback
+    if (Array.isArray(fallback)) return Array.isArray(got) ? got as T : fallback
+    if (typeof fallback === 'object') return typeof got === 'object' && !Array.isArray(got) ? got as T : fallback
+    return got as T
+  } catch { return fallback }
 }
 
 // keeper is a Storage-like object that never throws, for stableKey().

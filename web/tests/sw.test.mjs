@@ -30,15 +30,24 @@ function worker({ net, windows = [], putFails = false } = {}) {
       async delete(r) { return m.delete(k(r)) },
     }
   }
-  const clients = windows.map(w => ({
+  // acts: the window actions of a click, in order (Chrome allows one of
+  // focus and openWindow for a click; review 21f1e0c X1-2)
+  const acts = []
+  const clients = windows.map((w, i) => ({
+    id: 'c' + i,
     url: ORIGIN + w.path,
     focused: 0,
     went: [],
-    async focus() { this.focused++; return this },
+    asked: [],
+    uncontrolled: !!w.uncontrolled,
+    async focus() { acts.push('focus'); this.focused++; return this },
     async navigate(to) {
       if (w.uncontrolled) throw new TypeError('not controlled')
       this.went.push(to); this.url = new URL(to, ORIGIN).href; return this
     },
+    // routes: the page has src/swGo.ts and goes there itself; silent: a page
+    // of a build before it, which takes the message and says nothing
+    ...(w.routes || w.silent ? { postMessage(m, ports) { this.asked.push(m.to); if (w.routes) ports[0].postMessage('ok'); ports[0].close() } } : {}),
   }))
   const self = {
     addEventListener: (type, fn) => { handlers[type] = fn },
@@ -46,20 +55,20 @@ function worker({ net, windows = [], putFails = false } = {}) {
     registration: { async showNotification(title, opts) { shown.push({ title, ...opts }) } },
     navigator: {},
     clients: {
-      async matchAll() { return clients },
-      async openWindow(to) { opened.push(to) },
+      async matchAll(o = {}) { return o.includeUncontrolled ? clients : clients.filter(c => !c.uncontrolled) },
+      async openWindow(to) { acts.push('open'); opened.push(to) },
       async claim() {},
     },
   }
   const ctx = {
-    self, location: { origin: ORIGIN }, URL, Response, Promise, Math,
+    self, location: { origin: ORIGIN }, URL, Response, Promise, Math, MessageChannel, setTimeout, clearTimeout,
     caches: { open: async name => cacheOf(name), keys: async () => [...store.keys()], delete: async n => store.delete(n) },
     fetch: async req => net(new URL(req.url).pathname),
   }
   vm.createContext(ctx)
   vm.runInContext(source, ctx)
   const html = path => cacheOf('work-shell-v1').match(path).then(r => r && r.text())
-  return { handlers, clients, shown, opened, html, store }
+  return { handlers, clients, shown, opened, acts, html, store }
 }
 
 // dispatch a fetch: the answer, or undefined when the worker leaves it alone
@@ -167,11 +176,61 @@ test('X1-4, X1-6: the workbench in a language is found and stays in it', async (
   assert.deepEqual(w2.opened, ['/merchant/stock/receive'])
 })
 
-test('X1-9: a window the worker does not control: a new one opens', async () => {
+// Review 21f1e0c X1-2: the window that cannot be sent on is not brought
+// forward first. Chrome allows one window action for a click; forward and
+// then a new window was two, and the second was refused.
+test('X1-9, R11 X1-2: a window the worker does not control: a new one opens, and nothing else is done', async () => {
   const w = worker({ windows: [{ path: '/chat', uncontrolled: true }] })
   await click(w, '/chat?c=12')
-  assert.equal(w.clients[0].focused, 1)
+  assert.equal(w.clients[0].focused, 0)
   assert.deepEqual(w.opened, ['/chat?c=12'])
+  assert.deepEqual(w.acts, ['open'])
+  // one it controls beside it is the one that goes
+  const w2 = worker({ windows: [{ path: '/chat', uncontrolled: true }, { path: '/me' }] })
+  await click(w2, '/chat?c=12')
+  assert.deepEqual(w2.clients.map(c => [c.focused, c.went]), [[0, []], [1, ['/chat?c=12']]])
+  assert.deepEqual(w2.acts, ['focus'])
+  // and one that shows the place already comes forward, controlled or not
+  const w3 = worker({ windows: [{ path: '/chat?c=12', uncontrolled: true }] })
+  await click(w3, '/chat?c=12')
+  assert.deepEqual(w3.acts, ['focus'])
+})
+
+// Review 21f1e0c X1-1: a reminder for the app (its home, no more) does not
+// load the open window again.
+test('R11 X1-1: a reminder that names the app comes forward where the window is', async () => {
+  // a rider on a call in a chat, an order's reminder for /work
+  const w = worker({ windows: [{ path: '/work/chat/88', routes: true }] })
+  await click(w, '/work')
+  assert.deepEqual([w.clients[0].focused, w.clients[0].went, w.clients[0].asked], [1, [], []])
+  // in a language, and the customers' app at its home
+  const w2 = worker({ windows: [{ path: '/th/work/chat/88' }, { path: '/checkout/abc' }] })
+  await click(w2, '/work')
+  assert.deepEqual(w2.clients.map(c => [c.focused, c.went.length]), [[1, 0], [0, 0]])
+  await click(w2, '/')
+  assert.deepEqual(w2.clients.map(c => [c.focused, c.went.length]), [[1, 0], [1, 0]])
+  // /work is not /workshop, and a place with a question is a place to go to
+  const w3 = worker({ windows: [{ path: '/merchant/menu' }] })
+  await click(w3, '/merchant/messages')
+  assert.deepEqual(w3.clients[0].went, ['/merchant/messages'])
+  const w4 = worker({ windows: [{ path: '/work/chat/88' }] })
+  await click(w4, '/work?tab=me')
+  assert.deepEqual(w4.clients[0].went, ['/work?tab=me'])
+})
+
+test('R11 X1-1: the page goes to a more precise place by itself; one that does not answer is sent', async () => {
+  // the back office with a form half written: asked, not loaded again
+  const w = worker({ windows: [{ path: '/merchant/menu', routes: true }] })
+  await click(w, '/merchant/messages?c=3')
+  assert.deepEqual([w.clients[0].focused, w.clients[0].asked, w.clients[0].went], [1, ['/merchant/messages?c=3'], []])
+  // in a language the page's router has the language already: asked without it
+  const w2 = worker({ windows: [{ path: '/th/work/training/3', routes: true }] })
+  await click(w2, '/work?tab=me&ledger=1')
+  assert.deepEqual([w2.clients[0].asked, w2.clients[0].went], [['/work?tab=me&ledger=1'], []])
+  // a page of a build before this one takes the message and says nothing: sent on after a second
+  const w3 = worker({ windows: [{ path: '/th/work/training/3', silent: true }] })
+  await click(w3, '/work?tab=me&ledger=1')
+  assert.deepEqual([w3.clients[0].asked, w3.clients[0].went], [['/work?tab=me&ledger=1'], ['/th/work?tab=me&ledger=1']])
 })
 
 // X1-15: a lang cookie that does not decode (another app's on the parent

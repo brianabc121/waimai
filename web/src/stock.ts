@@ -696,6 +696,8 @@ extend({
   'kc.ct.r.scan_not_here': ['“{name}”不在这张盘点表上', '“{name}” is not on this count sheet'],
   'kc.ct.r.recounting': ['经理让你复盘这几行（也是盲的），别的行不用动', 'A manager asked for these lines again (blind too); leave the others'],
   'kc.ct.r.recount_tag': ['复盘', 'Again'],
+  'kc.ws.asked_gone': ['要看的那张报损单找不到了', 'The write-off asked for is no longer there'],
+  'kc.ct.r.kept': ['{n} 行还存在这台手机上、没交上去（原因见上面），不会丢，过一会儿自动再试', '{n} rows are still kept on this phone, not sent yet (see above). They are not lost and are tried again shortly'],
   'kc.ct.r.offline': ['没网：写下的已存在这台手机上，联网后自动补交', 'Offline: what you wrote is kept on this phone and sent when back online'],
   'kc.ct.r.drop': ['作废这张', 'Drop this count'],
   'kc.ct.r.drop_confirm': ['作废 {no}？写下的数都不要了', 'Drop {no}? What was written is thrown away'],

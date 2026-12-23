@@ -327,10 +327,10 @@ watch(tab, (v, was) => {
         <div class="ox-panel-h row between wrap"><h2>{{ t('oa.use_h') }}</h2>
           <select v-model.number="useKey" data-testid="oa-use-key"><option v-for="k in usedKeys" :key="k.id" :value="k.id">{{ k.name }} · {{ k.hint }}</option></select></div>
         <div class="oa-bars">
-          <span>{{ t('oa.use.quarter', { n: use.limits.quarter.rate.toLocaleString() }) }}</span>
+          <span>{{ use.limits.quarter.rate ? t('oa.use.quarter', { n: use.limits.quarter.rate.toLocaleString() }) : t('oa.use.quarter_none') }}</span>
           <span class="oa-bar"><i :style="{ width: bar(use.quarter_used, use.limits.quarter.rate) }"></i></span>
           <b data-testid="oa-use-quarter">{{ use.quarter_used.toLocaleString() }}</b>
-          <span>{{ t('oa.use.day', { n: use.limits.merchant_daily.rate.toLocaleString() }) }}</span>
+          <span>{{ use.limits.merchant_daily.rate ? t('oa.use.day', { n: use.limits.merchant_daily.rate.toLocaleString() }) : t('oa.use.day_none') }}</span>
           <span class="oa-bar"><i class="day" :style="{ width: bar(use.merchant_day_used, use.limits.merchant_daily.rate) }"></i></span>
           <b data-testid="oa-use-day">{{ use.merchant_day_used.toLocaleString() }}</b>
         </div>

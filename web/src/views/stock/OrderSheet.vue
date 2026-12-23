@@ -13,7 +13,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { locale, money, t, toMinor, whenText } from '../../i18n'
 import { haveOf, MILLI, qtyNum, stockError, toMilli, type StockDoc, type StockItem, type StockOverview, unitLabel } from '../../stock'
-import { dayText, LANG_CHOICES, leftOf, orderPill, supplierName, type Supplier } from '../../stockBuy'
+import { amountBig, dayText, LANG_CHOICES, leftOf, orderPill, supplierName, type Supplier } from '../../stockBuy'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import { useGridTools } from '../../stockGridTools'
 import StockGrid from './StockGrid.vue'
@@ -141,7 +141,7 @@ async function saveNow(): Promise<StockDoc | null> {
     emit('changed', d)
     await loadText()
     return d
-  } catch (e) { error.value = stockError(e); return null } finally { busy.value = false }
+  } catch (e) { error.value = amountBig(e, f.lines, lines) ?? stockError(e); return null } finally { busy.value = false }
 }
 
 // the text for the supplier, in its language unless another is picked
@@ -164,8 +164,15 @@ watch(() => doc.value?.id, async id => {
 async function copy() {
   // changed since it was saved: saved first, so what is copied is the order
   // as it will go (review 5b80f72 F05a-8)
-  if (stale.value && !(await save())) return
-  try { await navigator.clipboard.writeText(text.value); copied2.value = true; setTimeout(() => { copied2.value = false }, 2000) } catch { /* select it by hand */ }
+  const saved = stale.value
+  if (saved && !(await save())) return
+  try { await navigator.clipboard.writeText(text.value); copied2.value = true; setTimeout(() => { copied2.value = false }, 2000) } catch {
+    // Safari writes to the clipboard only within the press itself, and after
+    // the save the press is over: the order is saved and nothing was copied.
+    // Said, so the next press (nothing to save now) copies (review 21f1e0c
+    // F05a+F05b-8: nothing happened and nothing was said)
+    if (saved) notice.value = t('kc.b.o.copy_again')
+  }
 }
 
 async function act(what: 'send' | 'close' | 'drop') {

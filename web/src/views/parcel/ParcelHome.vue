@@ -14,6 +14,7 @@ import { computed, ref, watch } from 'vue'
 import { get } from '../../api'
 import { money, t } from '../../i18n'
 import { withTry } from '../../tryMode'
+import { latest } from '../../retry'
 import { wide } from '../../wide'
 import { mapsKey } from '../../maps'
 import { staticMap } from '../../locations'
@@ -29,10 +30,26 @@ const props = defineProps<{ slug: string; info?: ParcelStoreInfo | null; join?: 
 const emit = defineEmits<{ reviews: [] }>()
 const loaded = ref<ParcelStoreInfo | null>(null), error = ref('')
 const s = computed(() => props.info ?? loaded.value)
-watch(() => [props.slug, !!props.info], async () => {
+// Another store on this same page (the template's block gave up and this one
+// reads for itself): nothing of the store before stays, and an answer is
+// used only while it is still the last asked for. Before, a failure or a
+// late answer left the store before's lines, prices and quote under the
+// new store's address (review 21f1e0c F08+F09a+F09b-9).
+const loadTurn = latest()
+watch(() => [props.slug, !!props.info] as const, async ([slug], was) => {
+  const mine = loadTurn.next()
+  if (was && was[0] !== slug) otherStore()
   if (props.info) return
-  try { loaded.value = await get<ParcelStoreInfo>(withTry(props.slug, `/stores/${props.slug}/parcel`)) } catch (e) { error.value = (e as Error).message }
+  try {
+    const r = await get<ParcelStoreInfo>(withTry(slug, `/stores/${slug}/parcel`))
+    if (mine()) { loaded.value = r; error.value = '' }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }, { immediate: true })
+function otherStore() {
+  loaded.value = null; error.value = ''
+  quoteTurn.next(); quote.value = null; asked.value = ''; ownErr.value = ''; ownBusy.value = false
+  open.value = null; rule.value = ''
+}
 const cur = computed(() => s.value?.currency ?? 'PHP')
 const m = (v: number) => money(v, cur.value)
 const me = computed(() => s.value?.me ?? null)
@@ -49,7 +66,13 @@ const rows = computed(() => {
   const lines = s.value?.lines ?? [], r = pickRows(lines, w.value, quote.value?.quotes, quote.value ? quote.value.sized : true)
   return lines.map((l, i) => ({ l, r: r[i] }))
 })
-function pickW(g: number) { w.value = g; quote.value = null; asked.value = '' }
+// The quote on the page is the last thing asked for: a weight picked after
+// 估一下 was pressed drops the answer still on its way, and a quote that
+// failed takes the one before with it. A slow answer for 3 kg came over the
+// 10 kg picked since, and a refusal left the 3 kg prices beside its error
+// (review 21f1e0c F08+F09a+F09b-8).
+const quoteTurn = latest()
+function pickW(g: number) { quoteTurn.next(); ownBusy.value = false; w.value = g; quote.value = null; asked.value = '' }
 const own = ref({ kg: '', sides: '', l: '', w: '', h: '' })
 const ownOpen = ref(false), ownErr = ref(''), ownBusy = ref(false)
 // estimate asks the server for the parcel typed: on a computer the sides are one box
@@ -61,11 +84,18 @@ async function estimate(oneBox: boolean) {
   const q = new URLSearchParams()
   if (Number(p.kg) > 0) q.set('kg', p.kg)
   if (Number(p.l) > 0) { q.set('l', p.l); q.set('w', p.w); q.set('h', p.h) }
+  const mine = quoteTurn.next()
   ownBusy.value = true
   try {
-    quote.value = await get<StoreQuote>(withTry(props.slug, `/stores/${props.slug}/parcel/quote?${q}`))
+    const r = await get<StoreQuote>(withTry(props.slug, `/stores/${props.slug}/parcel/quote?${q}`))
+    if (!mine()) return
+    quote.value = r
     asked.value = [Number(p.kg) > 0 ? kg(Math.round(Number(p.kg) * 1000)) : '', Number(p.l) > 0 ? `${p.l}×${p.w}×${p.h} cm` : ''].filter(Boolean).join(' · ')
-  } catch (e) { ownErr.value = (e as Error).message }
+  } catch (e) {
+    if (!mine()) return
+    quote.value = null; asked.value = ''
+    ownErr.value = (e as Error).message
+  }
   ownBusy.value = false
 }
 

@@ -17,7 +17,7 @@ import '../rota/strings'
 // by the shift; calls: the word on each receipt of a claim (§7.2); the page
 // sends them with "批准". The money's moves are the page's (MoneyBlock).
 const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; choices?: Record<number, ShiftChoice>; calls?: Record<number, ReceiptCall>; busy?: boolean }>()
-const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File]
+const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File, sent: () => void]
   supplier: []; unsupplier: [pay: SupplierPay] }>()
 const office = computed(() => props.side === 'office')
 const l = computed(() => props.r.leave)
@@ -190,7 +190,7 @@ const dueText = (v: number, cur: string) => v < 0 ? t('jc.b.owes', { n: money(-v
 
     <!-- borrowing, claims and purchases (§7) -->
     <MoneyBlock v-if="r.kind === 'advance' || r.kind === 'expense' || r.kind === 'purchase'" :r="r" :side="side" :calls="calls" :busy="busy"
-      @pay="emit('pay')" @cancel="x => emit('cancel', x)" @answer="(x, got) => emit('answer', x, got)" @shoot="(id, f) => emit('shoot', id, f)"
+      @pay="emit('pay')" @cancel="x => emit('cancel', x)" @answer="(x, got) => emit('answer', x, got)" @shoot="(id, f, sent) => emit('shoot', id, f, sent)"
       @supplier="emit('supplier')" @unsupplier="x => emit('unsupplier', x)" />
 
     <!-- leaving (§7.7) -->

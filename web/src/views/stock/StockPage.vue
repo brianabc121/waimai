@@ -58,9 +58,12 @@ function onKey(e: KeyboardEvent) {
 }
 // a sum that makes no number is still in a cell of the grid (it is marked
 // there): it is put right first, the document is not sent with the number
-// the cell had before it (review 5b80f72 F05b-20)
+// the cell had before it (review 5b80f72 F05b-20). Only such a cell
+// (data-stuck): "bad" is also how a column paints a cell that is fine to
+// send, a rejected quantity or more than is in stock (review 21f1e0c
+// F05a+F05b-1).
 function trySend() {
-  const x = document.querySelector<HTMLElement>('.rpage .sgrid td.bad input')
+  const x = document.querySelector<HTMLElement>('.rpage .sgrid td[data-stuck] input')
   if (x) { x.focus(); return }
   emit('send')
 }

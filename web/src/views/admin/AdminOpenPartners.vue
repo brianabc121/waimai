@@ -148,15 +148,24 @@ async function loadMine() {
     await loadCallbacks()
   } catch (e) { if (n === askedMine) dErr.value = (e as Error).message }
 }
+// The next page is asked only when nothing is on its way (its button is off
+// then): asked while another filter's first page is coming, it would be
+// joined to the old filter's rows and the new first page dropped (review
+// 21f1e0c F13-4). A list that could not be read says so (F13-8).
+const cbBusy = ref(false)
 async function loadCallbacks(more = false) {
-  if (!sel.value) return
+  if (!sel.value || more && cbBusy.value) return
   const n = ++askedCb
   const page = more ? cb.page + 1 : 1
-  const r = await get<{ callbacks: Callback[]; more: boolean; waits_seconds: number[] }>(`/admin/open-api/partners/${sel.value.id}/callbacks` + qs({ status: cb.status, page }))
-  if (n !== askedCb) return
-  cb.page = page
-  cb.items = more ? [...cb.items, ...r.callbacks] : r.callbacks
-  cb.more = r.more; cb.waits = r.waits_seconds
+  cbBusy.value = true
+  try {
+    const r = await get<{ callbacks: Callback[]; more: boolean; waits_seconds: number[] }>(`/admin/open-api/partners/${sel.value.id}/callbacks` + qs({ status: cb.status, page }))
+    if (n !== askedCb) return
+    cb.page = page
+    cb.items = more ? [...cb.items, ...r.callbacks] : r.callbacks
+    cb.more = r.more; cb.waits = r.waits_seconds
+  } catch (e) { if (n === askedCb) dErr.value = (e as Error).message }
+  if (n === askedCb) cbBusy.value = false
 }
 watch(() => cb.status, () => { void loadCallbacks() })
 async function resend(c: Callback) {
@@ -295,7 +304,7 @@ const limitText = computed(() => {
               <tr v-if="!cb.items.length"><td colspan="6" class="muted">{{ t('ad.op.cb_empty') }}</td></tr>
             </tbody>
           </table>
-          <div v-if="cb.more" class="row center"><button class="btn small" @click="loadCallbacks(true)">{{ t('ad.oa.w.d.more') }}</button></div>
+          <div v-if="cb.more" class="row center"><button class="btn small" :disabled="cbBusy" data-testid="op-cb-more" @click="loadCallbacks(true)">{{ t('ad.oa.w.d.more') }}</button></div>
           <p class="small muted op-pad">{{ t('ad.oa.w.d.waits') }}: {{ waits(cb.waits) }} · {{ t('ad.op.cb_paused') }}</p>
         </div>
       </div>

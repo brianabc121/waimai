@@ -172,6 +172,15 @@ func TestPartnerCallbacksAPI(t *testing.T) {
 	if len(l) != 1 || l[0].(map[string]any)["ref"] != "g-9" || out["days"].(float64) != 30 {
 		t.Fatalf("unmatched %v", out)
 	}
+	// how many there are is said with the list, and counted the same way
+	// when the list is cut (review 21f1e0c F13-12)
+	for _, what := range []string{"", "unmatched"} {
+		pl := owner.want(200, "", "GET", "/merchant/branches/"+bid+"/platform-pushes?what="+what, nil)
+		n, err := a.PlatformPushTotal(ctx, f.branchID, what, "", "")
+		if err != nil || n != 1 || pl["total"].(float64) != 1 || len(pl["pushes"].([]any)) != 1 {
+			t.Fatalf("pushes %q: counted %d %v, listed %v", what, n, err, pl)
+		}
+	}
 	brand := int64(l[0].(map[string]any)["brand_id"].(float64))
 	maps := "/merchant/branches/" + bid + "/platform-item-maps"
 	login(t, f.cashier).want(403, "FORBIDDEN", "POST", maps, map[string]any{"brand_id": brand, "platform_id": grab, "ref": "g-9",

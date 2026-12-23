@@ -44,6 +44,13 @@ export interface CkPage {
   lists: Checklist[]; stores: CkStore[]; stations: string[]; custom_posts: PostName[]; shifts: string[]; staff: CkPerson[]; manage: boolean
 }
 
+// awayOf is how far from the store a piece of work was done, when the server
+// marked it "not in the store" (farther than the store's own away_m; flag
+// `away`): null for work done in the store. The pages said "离店 N 米" for
+// every tick that carried a position, 12 m from the fryer too (review 21f1e0c
+// F08+F09a+F09b-11); a fixed 300 m before that was not the store's line.
+export const awayOf = (m: { distance_m: number | null; flags?: string[] | null }): number | null =>
+  m.distance_m !== null && (m.flags ?? []).includes('away') ? m.distance_m : null
 export type CkState = 'upcoming' | 'todo' | 'soon' | 'late' | 'done' | 'late_done' | 'missed' | 'skipped' | 'abnormal' | 'returned'
 export interface CkMark {
   id: number; item_id: number | null; name: string; note: string; method: CkMethod; min_photos: number; max_photos: number

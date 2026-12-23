@@ -418,7 +418,8 @@ async function save() {
   for (const k of FIELDS) miss[k] = w.includes(k)
   if (w.length) {
     const onlyPhone = w.length === 1 && w[0] === 'phone' && f.phone.trim()
-    if (w.includes('phone')) phoneBox.value?.check()
+    // the page goes to the first field missing; the number box only when it is that one (review 21f1e0c F12-17)
+    if (w.includes('phone')) phoneBox.value?.check(w[0] !== 'phone')
     say(onlyPhone ? phoneApiText({ code: 'PHONE_' + (phoneRes.value?.error ?? 'EMPTY'), details: phoneRes.value ?? undefined }, 'contact', props.country)
       : t('af.missing', { n: w.length, what: w.map(k => t('af.l.' + k)).join(t('af.c.and')) }), true)
     rowsEl[w[0]]?.scrollIntoView({ block: 'center', behavior: 'smooth' })

@@ -85,6 +85,7 @@ extend({
   'dv.l.catalog': ['每家店读商品目录', "Each store's catalog reads"],
   'dv.l.bucket': ['每秒 {rate} 次，最多连发 {burst} 次', '{rate} a second, bursts of {burst}'],
   'dv.l.per_min': ['每分钟 {rate} 次', '{rate} a minute'],
+  'dv.l.bucket_min': ['每分钟 {rate} 次，最多连发 {burst} 次', '{rate} a minute, bursts of {burst}'],
   'dv.l.count': ['{n} 次', '{n} calls'],
   'dv.l.at_once': ['{n} 个', '{n}'],
   'dv.l.test': ['测试密钥（hm_test_）和测试接入方每一层减半。', 'Test keys (hm_test_) and test partners get half of each.'],

@@ -18,13 +18,19 @@ test("a picture is read again after no signal or the server's trouble, not after
 })
 
 test('a long name is cut between characters, never inside an emoji', () => {
-  const name = 'a'.repeat(119) + '🎬' + 'tail.mp4'
-  assert.equal(name.slice(0, 120).length, 120) // the old cut: half the emoji
-  assert.throws(() => encodeURIComponent(name.slice(0, 120)))
+  // the ending stays (review 21f1e0c F12-18): of 120, ".mp4" takes 4 and the
+  // name keeps 116, the last of them the emoji
+  const name = 'a'.repeat(115) + '🎬' + 'tail.mp4'
+  assert.equal(name.slice(0, 116).length, 116) // the old cut: half the emoji
+  assert.throws(() => encodeURIComponent(name.slice(0, 116)))
   const cut = fileName(name)
   assert.equal([...cut].length, 120)
-  assert.equal(cut, 'a'.repeat(119) + '🎬')
+  assert.equal(cut, 'a'.repeat(115) + '🎬' + '.mp4')
   assert.doesNotThrow(() => encodeURIComponent(cut))
+  // a name with no ending: 120 characters of it
+  const bare = fileName('a'.repeat(119) + '🎬' + 'tail')
+  assert.equal(bare, 'a'.repeat(119) + '🎬')
+  assert.doesNotThrow(() => encodeURIComponent(bare))
   assert.equal(fileName('menu.pdf'), 'menu.pdf')
 })
 

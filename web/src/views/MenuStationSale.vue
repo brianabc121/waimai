@@ -31,13 +31,20 @@ const byDefault = (g: StationGood) => mode.value === 'unpublish' || g.off_here
 // confirm); only a new one is ticked as the mode has it (review 5b80f72
 // F04-1). Only the latest answer is shown: a slower one of the stations
 // picked before is dropped (F04-2).
+// A reset whose answer was dropped for a later load is still owed: the next
+// answer shown resets (the mode changed, then a station was ticked before the
+// goods came back; review 21f1e0c F04-2).
 const turn = latest()
+let resetOwed = false
 async function load(reset: boolean) {
+  if (reset) resetOwed = true
   const mine = turn.next()
   try {
     const got = await get<StationGoods>(`${props.base}/items/station-goods?ids=${[...picked.value].join(',')}`)
     if (!mine()) return
-    const was = new Map(reset ? [] : (v.value?.goods ?? []).map(g => [g.id, ticked.value.has(g.id)] as const))
+    const fresh = resetOwed
+    resetOwed = false
+    const was = new Map(fresh ? [] : (v.value?.goods ?? []).map(g => [g.id, ticked.value.has(g.id)] as const))
     v.value = got
     ticked.value = new Set(got.goods.filter(g => tickable(g) && (was.has(g.id) ? was.get(g.id) : byDefault(g))).map(g => g.id))
     error.value = ''

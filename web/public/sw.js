@@ -136,14 +136,43 @@ self.addEventListener('notificationclick', e => {
     // whole address is compared, so /me/deals/12 is not /me/deals/1 and
     // /chat/abc-2 not /chat/abc (review 5b80f72 X1-6, X1-4).
     const shown = c => { const u = new URL(c.url); return bare(u.pathname) + u.search === place }
-    const same = open.find(shown) || open.find(c => appOf(bare(new URL(c.url).pathname)) === app)
+    const inApp = c => appOf(bare(new URL(c.url).pathname)) === app
+    // A reminder that names a place and nothing more (/work, no ?query, no
+    // #part) asks for the app, not for that page: a window of the app at
+    // that place or below it comes forward where it is. Sent to /work, the
+    // rider on a call in /work/chat/88 lost the call to a page loaded again,
+    // and a form half written in the back office went the same way (review
+    // 21f1e0c X1-1).
+    const root = bare(want.pathname).replace(/\/$/, '')
+    const below = c => { const p = bare(new URL(c.url).pathname); return !want.search && !want.hash && inApp(c) && (p === root || p.startsWith(root + '/')) }
+    const front = open.find(shown) || open.find(below)
+    if (front) return front.focus().catch(() => {})
+    // Otherwise a window of the app goes there. Only one this worker
+    // controls can be sent on, and a click allows one window action: coming
+    // forward first used it up, and the new window for a page not
+    // controlled (review 5b80f72 X1-9) was then refused by Chrome. So which
+    // it is is settled before anything is touched: no window to send on, a
+    // new one opens (review 21f1e0c X1-2).
+    const mine = await self.clients.matchAll({ type: 'window' })
+    const same = open.find(c => inApp(c) && mine.some(x => x.id === c.id))
     if (!same) return self.clients.openWindow(target)
     await same.focus().catch(() => {})
-    if (shown(same)) return
-    // a window this worker does not control cannot be sent on: a new one
-    // opens instead (review 5b80f72 X1-9)
-    const there = langOf(new URL(same.url).pathname) + place + want.hash
-    const went = await same.navigate(there).catch(() => null)
-    if (!went) return self.clients.openWindow(target)
+    // The page goes there by its own router when it answers (nothing is
+    // loaded again: a call goes on, a form asks before it is left); a page
+    // of a build before this one does not answer, and is sent on.
+    if (await askPage(same, place + want.hash)) return
+    await same.navigate(langOf(new URL(same.url).pathname) + place + want.hash).catch(() => null)
   })())
 })
+// askPage asks a window to go to a place of the app by itself (src/swGo.ts
+// answers); false when it has not answered within a second
+function askPage(client, to) {
+  return new Promise(resolve => {
+    let ch
+    try { ch = new MessageChannel() } catch { resolve(false); return }
+    const done = ok => { clearTimeout(timer); ch.port1.onmessage = null; ch.port1.close(); resolve(ok) }
+    const timer = setTimeout(() => done(false), 1000)
+    ch.port1.onmessage = () => done(true)
+    try { client.postMessage({ type: 'hm-go', to }, [ch.port2]) } catch { done(false) }
+  })
+}

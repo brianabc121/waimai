@@ -98,12 +98,22 @@ async function join(c: Call) {
 // the front, unless the app shows a "call in progress" notice for as long as
 // the call lasts (mobile/…/CallService.java). An older build of the app has
 // no such notice and just fails here.
-let held = false
+// Android starts no service for an app that is behind another (8 to 11
+// refuse it; the call may get its microphone after the rider has switched to
+// the map): the start is refused, and the notice is then put up when the app
+// is in front again (holdAgain). `held` used to stay true after a refusal, so
+// nothing tried again and the microphone stayed cut for the rest of the call
+// (review 21f1e0c X1-4).
+let held = false, heldFor: Call | undefined, holdSeq = 0
 function hold(on: boolean, c?: Call) {
   if (!native || platform !== 'android' || on === held) return
   held = on
-  void plugin('Call').then(p => on ? p.start({ title: `${t('rc.call')} · ${c?.peer ?? ''}` }) : p.stop()).catch(() => null)
+  if (on) heldFor = c
+  const n = ++holdSeq
+  void plugin('Call').then(p => on ? p.start({ title: `${t('rc.call')} · ${c?.peer ?? ''}` }) : p.stop())
+    .catch(() => { if (on && n === holdSeq) held = false })
 }
+const holdAgain = () => { if (document.visibilityState === 'visible' && calls.media === 'on' && !held) hold(true, heldFor) }
 function leave() {
   hold(false)
   const r = room
@@ -212,7 +222,7 @@ function schedule() {
   const wait = live ? 3000 : !calls.enabled ? 10 * 60000 : watch && document.visibilityState === 'visible' ? 6000 : 60000
   timer = window.setTimeout(() => void ask(), wait)
 }
-const hint = () => { if (calls.side) void ask() }
+const hint = () => { holdAgain(); if (calls.side) void ask() }
 
 // watchCalls starts (or, with '', stops) looking for calls for whoever is signed in.
 export function watchCalls(side: RiderSide | '') {

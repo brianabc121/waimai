@@ -12,7 +12,7 @@
 //   again as it is typed, and turns green once right.
 // - check() is what a form calls before it sends: it shows the line and
 //   says whether the number can be sent (yellow can).
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import DialPicker from './DialPicker.vue'
 import { CODES, dialOf } from '../dial'
 import { asciiDigits, checkPhone, groupDigits, groupTyped, mainCountry, plainDigits, samplePhone, splitE164 } from '../phone'
@@ -54,8 +54,10 @@ const box = ref<HTMLInputElement | null>(null)
 const dial = ref(dialOf(props.country))
 const region = ref((props.country || mainCountry(dial.value)).toUpperCase())
 const text = ref('')
-// the line under the box: set when the box is left or the form is sent
-const shown = ref<PhoneResult | null>(null)
+// the line under the box: set when the box is left or the form is sent. Kept
+// as the result itself (not a reactive copy), so the green tick's timer can
+// tell it is still the one shown (review 21f1e0c F12-5).
+const shown = shallowRef<PhoneResult | null>(null)
 const took = ref('')
 const good = ref('')
 let emitted: string | null = null
@@ -72,6 +74,9 @@ function regionFor(d: string, cc?: string): string {
   return mainCountry(d) || Object.keys(CODES).find(c => CODES[c] === d) || ''
 }
 
+// A business number's extension, written after it ("2 8123 4567 ext. 12").
+const withExt = (num: string, ext?: string) => num + (ext ? (isZh() ? ' 转 ' : ' ext. ') + ext : '')
+
 // load shows a number set from outside (a saved one, or "" to clear).
 function load(v: string) {
   took.value = ''; good.value = ''; shown.value = null
@@ -84,7 +89,7 @@ function load(v: string) {
   const sp = s.startsWith('+') ? splitE164(s) : null
   if (sp) {
     dial.value = sp.dial; region.value = regionFor(sp.dial, sp.country)
-    text.value = groupDigits(sp.dial, sp.national) + (props.ext ? (isZh() ? ' 转 ' : ' ext. ') + props.ext : '')
+    text.value = withExt(groupDigits(sp.dial, sp.national), props.ext)
     return
   }
   // something kept before numbers were tidied: shown as it is, checked when left
@@ -106,11 +111,16 @@ watch(() => props.country, c => {
   region.value = c.toUpperCase(); dial.value = dialOf(c)
 })
 
+// What the form holds for what is in the box. Text with no digits to keep
+// ("0", "abc") is that text, not "": the form then holds something while the
+// box shows something, so a form that clears its number clears the box too,
+// and one that sends without check() is told by the server (review 21f1e0c
+// F12-9).
 function value(r: PhoneResult | null): string {
   if (!r) return ''
   if (r.e164) return r.e164
   const d = asciiDigits(text.value).replace(/^0+/, '')
-  return d ? '+' + dial.value + d : ''
+  return d ? '+' + dial.value + d : text.value.trim()
 }
 
 function send() {
@@ -130,24 +140,26 @@ function takeCode(raw: string): boolean {
   if (!sp) return false
   const before = dial.value
   dial.value = sp.dial; region.value = regionFor(sp.dial, r.country)
-  text.value = groupDigits(sp.dial, sp.national)
+  // the extension pasted with it stays (review 21f1e0c F12-1)
+  text.value = withExt(groupDigits(sp.dial, sp.national), r.ext)
   took.value = before !== sp.dial && region.value ? tookText(region.value, sp.dial) : ''
   return true
 }
 
-let lastDigits = ''
 function onInput(e: Event) {
   const el = e.target as HTMLInputElement
   let raw = el.value
   const ie = e as InputEvent
+  // the digits before this key: those of the text as it was shown, whoever
+  // set it (a number loaded, tidied on leaving or fixed, review 21f1e0c F12-8)
+  const lastDigits = asciiDigits(text.value)
   if (takeCode(raw)) {
     el.value = text.value
-    lastDigits = asciiDigits(text.value)
     after()
     return
   }
   took.value = ''
-  if (!plainDigits(raw)) { text.value = raw; lastDigits = asciiDigits(raw); after(); return }
+  if (!plainDigits(raw)) { text.value = raw; after(); return }
   const caret = el.selectionStart ?? raw.length
   let before = asciiDigits(raw.slice(0, caret)).length
   let digits = asciiDigits(raw)
@@ -158,7 +170,6 @@ function onInput(e: Event) {
   }
   const shownText = /^\s*\+/.test(raw) ? '+' + groupTyped(dial.value, region.value, digits).trim() : groupTyped(dial.value, region.value, digits)
   text.value = shownText
-  lastDigits = digits
   el.value = shownText
   // the caret after as many digits as before it
   let pos = 0, n = 0
@@ -172,6 +183,9 @@ function after() {
   send()
   if (!shown.value) return
   const wasBad = !!(shown.value.error || shown.value.warn)
+  // a box that was right says nothing while it is typed in again: what it
+  // said was about the number as it was left (review 21f1e0c F12-6)
+  if (!wasBad) { shown.value = null; good.value = ''; clearTimeout(goodTimer); return }
   const r = result.value
   shown.value = r
   if (wasBad && r && !r.error && !r.warn) {
@@ -203,7 +217,7 @@ function onBlur() {
       const changed = sp.dial !== dial.value
       dial.value = sp.dial; region.value = regionFor(sp.dial, r.country)
       if (changed && region.value) took.value = tookText(region.value, sp.dial)
-      if (plainDigits(text.value) || r.ext) text.value = groupDigits(sp.dial, sp.national) + (r.ext ? (isZh() ? ' 转 ' : ' ext. ') + r.ext : '')
+      if (plainDigits(text.value) || r.ext) text.value = withExt(groupDigits(sp.dial, sp.national), r.ext)
     }
   }
   send()
@@ -231,12 +245,17 @@ const lines = computed<PhoneLine[]>(() => {
 const state = computed(() => good.value ? 'good' : lines.value.some(l => l.tone === 'bad') ? 'bad' : lines.value.some(l => l.tone === 'warn') ? 'warn' : '')
 const hint = computed(() => props.placeholder ?? samplePhone(region.value))
 
-// check: for the form, before it sends. Shows the line; false when red.
-function check(): boolean {
+// check: for the form, before it sends. Shows the line; false when red. The
+// form is given the number as it is kept first: one loaded in an older
+// writing ("09668029171") and never touched is otherwise sent as it was
+// (review 21f1e0c F12-7). stay: the page is not moved to the box, for a form
+// that goes to another field first (F12-17).
+function check(stay = false): boolean {
+  if (text.value.trim()) send()
   const r = text.value.trim() ? result.value : props.required ? { error: 'EMPTY' as const } : null
   shown.value = r
   good.value = ''
-  if (r?.error) void nextTick(() => { box.value?.scrollIntoView({ block: 'center', behavior: 'smooth' }); box.value?.focus() })
+  if (r?.error && !stay) void nextTick(() => { box.value?.scrollIntoView({ block: 'center', behavior: 'smooth' }); box.value?.focus() })
   return !r?.error
 }
 // showError: a number the server refused, with the words for its code.

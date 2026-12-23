@@ -10,7 +10,6 @@ function audio(): AudioContext | null {
     const AC = window.AudioContext ?? w.webkitAudioContext
     if (!AC) return null
     ctx ??= new AC()
-    if (ctx.state === 'suspended') void ctx.resume()
     return ctx
   } catch { return null }
 }
@@ -19,9 +18,24 @@ function audio(): AudioContext | null {
 // how loud it starts (it fades out over its length).
 export type Note = [freq: number, at: number, len: number, vol: number]
 
+// A chime asked for while the context is still asleep (nobody has tapped the
+// page yet) is not left scheduled on it: its clock stands still, so every
+// chime of the morning would sound in one burst at the first tap (review
+// 21f1e0c F12-4). The context is asked to wake, and the chime plays only if
+// it wakes at once; later it is old news and is dropped.
+const LATE_MS = 1500
+
 export function tones(notes: Note[]) {
   const c = audio()
   if (!c) return
+  if (c.state === 'running') { play(c, notes); return }
+  const asked = Date.now()
+  try {
+    void c.resume().then(() => { if (c.state === 'running' && Date.now() - asked <= LATE_MS) play(c, notes) }, () => { /* still not allowed */ })
+  } catch { /* no sound on this device */ }
+}
+
+function play(c: AudioContext, notes: Note[]) {
   try {
     const now = c.currentTime
     for (const [f, at, len, vol] of notes) {

@@ -125,26 +125,44 @@ const stateTone = (s: string) => ({ active: 'ok', paused: 'warn', expired: '', r
 const routes = ref<RouteRow[]>([])
 
 // ---- requests ----
-const rf = reactive({ request_id: '', key_id: '', merchant_id: '', route: '', code: '', status: '', range: '7d', page: 1 })
+const rf = reactive({ request_id: '', key_id: '', merchant_id: '', route: '', method: '', code: '', status: '', range: '7d', page: 1 })
 const reqs = reactive<{ items: Req[]; total: number; more: boolean }>({ items: [], total: 0, more: false })
 const openReq = ref<number | null>(null)
 function reqQuery() {
   return qs({ request_id: rf.request_id.trim(), key_id: Number(rf.key_id) || 0, merchant_id: Number(rf.merchant_id) || 0, route: rf.route.trim(),
-    code: rf.code.trim(), status: Number(rf.status) || 0, range: rf.range, page: rf.page, page_size: SIZE })
+    method: rf.method, code: rf.code.trim(), status: Number(rf.status) || 0, range: rf.range, page: rf.page, page_size: SIZE })
 }
 
+// Only the answer to what was asked last is shown: the 15 second poll and a
+// new search cross, and a slow poll of the old filter would be drawn under
+// the new one (review 21f1e0c F13-5).
+let asked = 0
 async function load() {
   if (tab.value === 'webhooks' || tab.value === 'pushes') return // the tab loads its own
+  const n = ++asked
   try {
     if (tab.value === 'overview') {
       const [o, al] = await Promise.all([get<Overview>('/admin/open-api/overview' + qs({ range: range.value })), get<Alerts>('/admin/open-api/alerts')])
+      if (n !== asked) return
       ov.value = o; alerts.value = al; monitor.openAlerts = al.unread
     }
-    else if (tab.value === 'callers') Object.assign(callers, await get('/admin/open-api/callers' + qs({ range: range.value, q: cf.q.trim(), state: cf.state, page: cf.page, page_size: SIZE })))
-    else if (tab.value === 'routes') routes.value = (await get<{ routes: RouteRow[] }>('/admin/open-api/routes' + qs({ range: range.value }))).routes
-    else Object.assign(reqs, await get('/admin/open-api/requests' + reqQuery()))
+    else if (tab.value === 'callers') {
+      const r = await get<typeof callers>('/admin/open-api/callers' + qs({ range: range.value, q: cf.q.trim(), state: cf.state, page: cf.page, page_size: SIZE }))
+      if (n !== asked) return
+      Object.assign(callers, r)
+    }
+    else if (tab.value === 'routes') {
+      const r = (await get<{ routes: RouteRow[] }>('/admin/open-api/routes' + qs({ range: range.value }))).routes
+      if (n !== asked) return
+      routes.value = r
+    }
+    else {
+      const r = await get<typeof reqs>('/admin/open-api/requests' + reqQuery())
+      if (n !== asked) return
+      Object.assign(reqs, r)
+    }
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (n !== asked) return; error.value = (e as Error).message }
   loading.value = false
 }
 let stop = () => {}
@@ -160,8 +178,10 @@ function findCallers() { cf.page = 1; void load() }
 function findReqs() { rf.page = 1; openReq.value = null; void load() }
 // the request log for one caller or one route: a new search from page 1,
 // not the old page or the other filters (review a8647ba G-3)
-function reqsBy(f: { key_id?: string; route?: string }, extra: Record<string, string> = {}) {
-  Object.assign(rf, { request_id: '', key_id: '', merchant_id: '', route: '', code: '', status: '', page: 1 }, f)
+// A line of the routes table is a method and a route over the time the table
+// shows: the log opens on exactly those (review 21f1e0c F13-7).
+function reqsBy(f: { key_id?: string; route?: string; method?: string; range?: string }, extra: Record<string, string> = {}) {
+  Object.assign(rf, { request_id: '', key_id: '', merchant_id: '', route: '', method: '', code: '', status: '', page: 1 }, f)
   openReq.value = null
   if (tab.value === 'requests') { loading.value = true; void load() }
   go('requests', extra)
@@ -188,6 +208,8 @@ async function act(action: 'pause' | 'resume' | 'revoke') {
   busy.value = false
 }
 const bar = (used: number, limit: number) => limit ? Math.min(100, Math.round(used / limit * 100)) : 0
+// the 15 minutes and the merchant's day at 0 are not limited (review 21f1e0c F13-3)
+const lim0 = (rate: number) => rate ? count(rate) : t('ad.ol.nolimit')
 function webhooksOf(mid: number) { detail.value = null; go('webhooks', { merchant_id: String(mid) }) }
 function requestsOf(id: number) { detail.value = null; reqsBy({ key_id: String(id) }, { key_id: String(id) }) }
 const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy.value) detail.value = null }
@@ -301,7 +323,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <th class="right">429</th><th class="right">5xx</th><th class="right">P50</th><th class="right">P95</th><th class="right">{{ t('ad.r.slowest') }}</th>
             <th class="right">{{ t('ad.oa.col.callers') }}</th></tr></thead>
           <tbody>
-            <tr v-for="r in routes" :key="r.method + r.route" class="click" :data-route="r.method + ' ' + r.route" @click="reqsBy({ route: r.route })">
+            <tr v-for="r in routes" :key="r.method + r.route" class="click" :data-route="r.method + ' ' + r.route" @click="reqsBy({ route: r.route, method: r.method, range })">
               <td><span class="tag" :class="r.method === 'GET' ? 'info' : ''">{{ r.method }}</span></td>
               <td class="mono">{{ r.route }}</td>
               <td class="right num">{{ count(r.calls) }}</td><td class="right num">{{ count(r.c4) }}</td><td class="right num">{{ count(r.limited) }}</td>
@@ -322,7 +344,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <input v-model="rf.request_id" :placeholder="t('ad.oa.r.request_id')" style="width:170px" data-testid="oa-req-id" />
             <input v-model="rf.key_id" :placeholder="t('ad.oa.r.key_id')" inputmode="numeric" style="width:100px" data-testid="oa-req-key" />
             <input v-model="rf.merchant_id" :placeholder="t('ad.oa.r.merchant_id')" inputmode="numeric" style="width:100px" />
-            <input v-model="rf.route" :placeholder="t('ad.oa.r.route')" style="width:240px" />
+            <select v-model="rf.method" style="width:100px" data-testid="oa-req-method" @change="findReqs">
+              <option value="">{{ t('ad.oa.r.method.all') }}</option>
+              <option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']" :key="m" :value="m">{{ m }}</option>
+            </select>
+            <input v-model="rf.route" :placeholder="t('ad.oa.r.route')" style="width:240px" data-testid="oa-req-route" />
             <input v-model="rf.code" :placeholder="t('ad.oa.r.code')" style="width:150px" data-testid="oa-req-code" />
             <select v-model="rf.status" style="width:140px" data-testid="oa-req-status" @change="findReqs">
               <option value="">{{ t('ad.oa.r.status.all') }}</option>
@@ -386,9 +412,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <h3>{{ t('ad.oa.d.use') }}</h3>
           <div class="use" data-testid="oa-caller-use">
             <div>{{ t('ad.oa.d.quarter') }}</div><div class="track"><i :style="{ width: bar(detail.use.quarter_used, detail.use.limits.quarter.rate) + '%' }"></i></div>
-            <div class="num">{{ count(detail.use.quarter_used) }} / {{ count(detail.use.limits.quarter.rate) }}</div>
+            <div class="num">{{ count(detail.use.quarter_used) }} / {{ lim0(detail.use.limits.quarter.rate) }}</div>
             <div>{{ t('ad.oa.d.day') }}</div><div class="track"><i :style="{ width: bar(detail.use.merchant_day_used, detail.use.limits.merchant_daily.rate) + '%' }"></i></div>
-            <div class="num">{{ count(detail.use.merchant_day_used) }} / {{ count(detail.use.limits.merchant_daily.rate) }}</div>
+            <div class="num">{{ count(detail.use.merchant_day_used) }} / {{ lim0(detail.use.limits.merchant_daily.rate) }}</div>
           </div>
           <p class="small muted">{{ t('ad.oa.d.buckets', { r: detail.use.limits.read.rate, rb: detail.use.limits.read.burst, w: detail.use.limits.write.rate,
             wb: detail.use.limits.write.burst, h: detail.use.limits.heavy.rate, c: detail.use.limits.concurrent.rate, m: detail.use.limits.merchant.rate }) }}
