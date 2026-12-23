@@ -410,6 +410,10 @@ func (a *App) ownModContent(ctx context.Context, kind string, id int64, out *gro
 			// what it asks and its answers; who chose what is nobody's to read here
 			c.Body = "[投票] " + pollWords(msgKind, c.Body)
 		}
+		if msgKind == "gorder" {
+			// its store and its starter's words; who added what is nobody's to read here
+			c.Body = "[拼单] " + pollWords(msgKind, c.Body)
+		}
 		if msgKind == "voice" {
 			// the one reported is the platform's to play (owngroups_voice.go)
 			c.Body = "[语音]"

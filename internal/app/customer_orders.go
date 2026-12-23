@@ -58,6 +58,10 @@ type OrderCard struct {
 	// Kind is goods or service; Service is a service order's booking.
 	Kind    string       `json:"kind"`
 	Service *ServiceCard `json:"service,omitempty"`
+	// GroupOrder: the order is a group order the customer placed for a group
+	// of theirs (docs/USER_GROUP_DESIGN.md §11.2), GroupName that group's name
+	GroupOrder int64  `json:"group_order,omitempty"`
+	GroupName  string `json:"group_name,omitempty"`
 	// Parcel is a parcel order's shipment (docs/PARCEL_DESIGN.md §4.9).
 	Parcel *ParcelCard `json:"parcel,omitempty"`
 	id     int64
@@ -163,7 +167,9 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		o.fulfillment_status, o.release_at, o.completed_at, o.created_at, o.total, o.currency,
 		br.slug, br.name, br.name_en, b.phone, b.address, b.timezone, COALESCE(NULLIF(br.logo_url, ''), b.logo_url),
 		COALESCE((SELECT r.rating FROM reviews r WHERE r.order_id = o.id), 0), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END,
-		o.kind, o.service_status, o.starts_at, o.ends_at, o.guests, EXISTS (SELECT 1 FROM review_removals x WHERE x.order_id = o.id)
+		o.kind, o.service_status, o.starts_at, o.ends_at, o.guests, EXISTS (SELECT 1 FROM review_removals x WHERE x.order_id = o.id),
+		COALESCE(o.group_cart_id, 0), COALESCE((SELECT g.name FROM group_carts gc JOIN chat_groups g ON g.id = gc.group_id
+			WHERE gc.id = o.group_cart_id), '')
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN brands br ON br.id = o.brand_id
 		LEFT JOIN order_aftersales s ON s.order_id = o.id
 		WHERE o.customer_id = $1 AND o.service_type <> 'dine_in' AND (`+cond+`)
@@ -188,7 +194,7 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		if err := rows.Scan(&c.id, &nonce, &c.OrderNo, &c.PublicNo, &c.ServiceType, &acceptance, &fulfillment, &releaseAt,
 			&completedAt, &c.CreatedAt, &c.Total, &c.Currency, &c.Store.Slug, &c.Store.Name, &c.Store.NameEn,
 			&c.Store.Phone, &c.Store.Address, &c.Timezone, &c.Store.LogoURL, &c.ReviewRating, &c.Aftersale, &c.branchID,
-			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests, &c.ReviewRemoved); err != nil {
+			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests, &c.ReviewRemoved, &c.GroupOrder, &c.GroupName); err != nil {
 			rows.Close()
 			return nil, err
 		}

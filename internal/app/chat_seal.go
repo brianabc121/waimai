@@ -32,7 +32,7 @@ func sealsWords(kind string) bool { return kind == "text" }
 // words, where someone was (a location message, the place a location card
 // names), and what a poll of a group customers made asks (owngroups_poll.go).
 func sealsBody(kind string) bool {
-	return sealsWords(kind) || kind == "location" || kind == "card:loc" || kind == "poll"
+	return sealsWords(kind) || kind == "location" || kind == "card:loc" || kind == "poll" || kind == "gorder"
 }
 
 // hasLink: the words carry a link (the page of a conversation's links),

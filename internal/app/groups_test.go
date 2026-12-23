@@ -415,6 +415,12 @@ func TestGroupSpeaking(t *testing.T) {
 	wantCode(t, err, "VALIDATION")
 	_, err = a.GroupStaffSend(ctx, s.branchID, owner, gid, app.GroupSendIn{Kind: "poll", Poll: members})
 	wantCode(t, err, "VALIDATION")
+	// nor a group order (group_orders.go): those are of the customers' own groups
+	together := &app.GOrderIn{Store: mainBrand(t, s.branchID), ServiceType: "pickup"}
+	_, err = a.GroupSend(ctx, ann, gid, app.GroupSendIn{Kind: "gorder", GOrder: together})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.GroupStaffSend(ctx, s.branchID, owner, gid, app.GroupSendIn{Kind: "gorder", GOrder: together})
+	wantCode(t, err, "VALIDATION")
 	staffSay(t, s, owner, gid, app.GroupSendIn{Kind: "sticker", Body: strconv.FormatInt(thanks, 10)})
 
 	// what leads off the platform: not for customers; the store's phone is fine

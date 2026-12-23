@@ -163,6 +163,11 @@ func (k *ownPollKept) cards() []CardRef {
 // as a list says them: a poll's question and its answers in lines, anything
 // else as it is.
 func pollWords(kind, body string) string {
+	if kind == "gorder" {
+		// a group order: its store and what its starter wrote with it
+		k := readGOrder(body)
+		return strings.TrimSpace(k.S + "\n" + k.N)
+	}
 	if kind != "poll" {
 		return body
 	}
@@ -176,6 +181,9 @@ func pollWords(kind, body string) string {
 
 // pollLast: what the lists say of a message that is the group's last one.
 func pollLast(kind, body string) string {
+	if kind == "gorder" {
+		return readGOrder(body).S
+	}
 	if kind != "poll" {
 		return body
 	}

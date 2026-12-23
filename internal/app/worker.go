@@ -382,7 +382,12 @@ func (w *Worker) tickSlow(ctx context.Context) {
 				return n, err
 			}
 			m, err := a.OwnGroupSweep(ctx)
-			return n + m, err
+			if err != nil {
+				return n + m, err
+			}
+			// and their group orders nobody placed in time (ZQ29)
+			k, err := a.GroupOrderSweep(ctx)
+			return n + m + k, err
 		})
 		w.runTask(ctx, "geo_city", func(ctx context.Context) (int, error) {
 			n, err := a.MakeCityLists(ctx)

@@ -63,6 +63,12 @@ type QuoteInput struct {
 	// RelayID: the order joins this relay of the brand's groups
 	// (docs/CUSTOMER_GROUP_DESIGN.md §10.5); nothing else changes with it.
 	RelayID int64 `json:"relay_id,omitempty"`
+	// GroupCart: the order is this group order of a group customers made
+	// (docs/USER_GROUP_DESIGN.md §11.2, group_orders.go), placed by the one
+	// who started it. Its lines are the cart's, read again each time it is
+	// priced, whatever Items says; the amounts are worked out as for any
+	// other order (HD1).
+	GroupCart int64 `json:"group_cart,omitempty"`
 	// feeOverride replaces the zone's delivery fee (an order placed by staff).
 	feeOverride *int64
 }
@@ -129,6 +135,12 @@ type QuoteLine struct {
 	GiftFor     int   `json:"gift_for,omitempty"`
 	GiftPer     int   `json:"gift_per,omitempty"`
 	GiftValue   int64 `json:"gift_value,omitempty"`
+	// AddedBy: in a group order, the customer who added the line (HD2). It
+	// takes no part in any amount, and no page is told it: Who says it there.
+	AddedBy int64 `json:"-"`
+	// Who: in a group order, whose line it is: the place of the one who
+	// added it among its people, from 1 (the starter).
+	Who int `json:"who,omitempty"`
 	// force: staff sell it although it sold out by its stock (仍然卖)
 	force bool
 }
@@ -186,6 +198,9 @@ type Quote struct {
 	Change    *ChangeRule `json:"change,omitempty"`
 	ExpiresAt time.Time   `json:"expires_at"`
 	Input     QuoteInput  `json:"input"`
+	// Group: of a group order, what each of its people would owe the one who
+	// orders it, were it placed as quoted (group_orders.go)
+	Group *QuoteGroup `json:"group,omitempty"`
 	// address is the saved address named by Input.AddressID, as it is now.
 	address *Address
 	// promo is the promotion applied, nil when none; pr the engine's pricing.
@@ -289,9 +304,22 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 	}
 	in.BrandID = brand.ID
 	quote.Input.BrandID = brand.ID
+	// a group order's lines are its cart's as it is now (group_orders.go):
+	// only its starter orders it, and who added each line stays next to it
+	var addedBy []int64
+	if in.GroupCart != 0 {
+		if in.Items, addedBy, err = gorderQuote(ctx, q, in.GroupCart, phone, b.ID, brand.ID, in.ServiceType); err != nil {
+			return nil, err
+		}
+		quote.Input.Items = in.Items
+	}
 	lines, subtotal, err := priceLinesOn(ctx, q, b.ID, brand, in.ServiceType, in.Items, nil)
 	if err != nil {
 		return nil, err
+	}
+	// one line for each of the cart's, in its order
+	for i := range addedBy {
+		lines[i].AddedBy = addedBy[i]
 	}
 	if !b.BasketsEnabled {
 		for i := range lines {
@@ -326,6 +354,12 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 	// is bought
 	if lines, err = withGifts(ctx, q, b, brand.ID, brand, in.ServiceType, in.Lang, lines); err != nil {
 		return nil, err
+	}
+	// what comes free with a line is whose line it is
+	for i := range lines {
+		if f := lines[i].GiftFor; in.GroupCart != 0 && lines[i].Gift && f >= 1 && f <= len(lines) {
+			lines[i].AddedBy = lines[f-1].AddedBy
+		}
 	}
 	quote.Lines = lines
 	promos, err := loadPromotions(ctx, q, b.ID, "p.status='active' AND "+notLimitSQL+" AND p.scope='delivery' AND "+brandPromoSQL(brand.ID), phone)
@@ -625,6 +659,11 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 	quote.Credit = min(quote.StoreCredit, quote.Totals.Total)
 	if quote.CreditChain, err = chainWalletOf(ctx, a.DB, b.ID); err != nil {
 		return nil, err
+	}
+	if in.GroupCart != 0 {
+		if quote.Group, err = a.gorderQuoted(ctx, quote); err != nil {
+			return nil, err
+		}
 	}
 	if quote.ServiceType == "delivery" {
 		if quote.Change, err = quoteChange(ctx, a.DB, b.ID, phone); err != nil {
