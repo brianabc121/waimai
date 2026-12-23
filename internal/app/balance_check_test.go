@@ -2491,3 +2491,155 @@ func TestBalanceSampleGroupRun(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S81 and SJ-S5 (docs/BALANCE_CHECK.md §4, docs/PRICING_CHECK.md §4): a
+// 商家拼单 paid first, to Ayala Tower One at 10.00 each, 满300减30. D pays
+// 280.00 by GCash, E's balance pays 190.00 by itself, F's 50.00 is too
+// little and F pays nothing, G's transfer is not looked at by the
+// deadline. Then the store calls the run off: E's 190.00 goes back into the
+// balance, D's 280.00 is to be given back by the store. Worked out by hand.
+func TestBalanceSampleGroupRunPayFirst(t *testing.T) {
+	r := newRunShop(t)
+	ctx, a := context.Background(), testApp
+	gc := r.payCode(t)
+	dID, dPhone := customer(t)
+	eID, ePhone := customer(t)
+	fID, fPhone := customer(t)
+	gID, gPhone := customer(t)
+
+	// E holds 300.00 of balance (300.00 of an order of 360.00 given back), F 50.00 (of 90.00)
+	pre, err := r.placeAs(t, ePhone, "pickup", []app.QuoteLineInput{runLine(r.noodles, 2)}, false, nil)
+	noErr(t, err)
+	pre = finishPickup(t, pre, r.staff)
+	_, _, err = a.Refund(ctx, pre.ID, app.RefundInput{Lines: refundLines(itemByName(pre, "牛肉面").ID, 2), Reason: "凉了", ToCredit: true,
+		Amount: i64(30000), Consent: "in_person", IdemKey: uniq("i")}, r.staff)
+	noErr(t, err)
+	pre, err = r.placeAs(t, fPhone, "pickup", []app.QuoteLineInput{runLine(r.tea, 1)}, false, nil)
+	noErr(t, err)
+	pre = finishPickup(t, pre, r.staff)
+	_, _, err = a.Refund(ctx, pre.ID, app.RefundInput{Lines: refundLines(itemByName(pre, "珍珠奶茶").ID, 1), Reason: "洒了", ToCredit: true,
+		Amount: i64(5000), Consent: "in_person", IdemKey: uniq("i")}, r.staff)
+	noErr(t, err)
+	if e, f := creditAt(t, eID, r.branchID), creditAt(t, fID, r.branchID); e != 30000 || f != 5000 {
+		t.Fatalf("before: E %d, F %d; by hand 300.00 and 50.00", e, f)
+	}
+	walletClean(t)
+	r.promo(t, app.PromotionInput{Name: "满300减30", Kind: "amount_off", Threshold: 30000, Value: 3000})
+	run := r.drop(t, func(in *app.GroupRunIn) { in.Pay = "first" })
+
+	// D: rice × 2 = 300.00 − 30.00 + 10.00 = 280.00, all of it by transfer
+	q, err := r.runQuote(t, run, dPhone, nil, runLine(r.rice, 2))
+	noErr(t, err)
+	if q.Totals.Total != 28000 || q.Totals.PromotionDiscount != 3000 || q.Totals.DeliveryFee != 1000 {
+		t.Fatalf("SJ-S5 D: %+v; by hand 280.00", q.Totals)
+	}
+	od, err := r.order(t, q, dPhone, false, nil)
+	noErr(t, err)
+	dTok := r.token
+	if od.CreditPaid != 0 || od.Due != 28000 {
+		t.Fatalf("SJ-S5 D placed: balance %d, due %d", od.CreditPaid, od.Due)
+	}
+	_, err = a.ClaimRunPay(ctx, dTok, dID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, dTok, dID), Ref: "GC-1001", Amount: i64(28000)})
+	noErr(t, err)
+	od, err = a.DecideRunPay(ctx, r.branchID, run.ID, od.ID, true, r.owner)
+	noErr(t, err)
+	var received int64
+	var method string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT amount_received, payment_method FROM orders WHERE id=$1`, od.ID).Scan(&received, &method))
+	if od.PaymentStatus != "paid" || received != 28000 || method != "prepaid" {
+		t.Fatalf("SJ-S5 D paid: %s, received %d, %s; by hand 280.00 paid in advance", od.PaymentStatus, received, method)
+	}
+	checked(t, "SJ-S5 D paid by transfer", od.ID)
+
+	// E: noodles 180.00 + 10.00 = 190.00; 300.00 of balance covers it: paid without asking, 110.00 left
+	q, err = r.runQuote(t, run, ePhone, nil, runLine(r.noodles, 1))
+	noErr(t, err)
+	if q.Totals.Total != 19000 || q.Credit != 19000 {
+		t.Fatalf("SJ-S5 E: %+v, credit %d; by hand 190.00", q.Totals, q.Credit)
+	}
+	oe, err := r.order(t, q, ePhone, false, nil)
+	noErr(t, err)
+	if oe.CreditPaid != 19000 || oe.Due != 0 || creditAt(t, eID, r.branchID) != 11000 {
+		t.Fatalf("SJ-S5 E placed: balance paid %d, due %d, E holds %d; by hand 190.00, 0, 110.00", oe.CreditPaid, oe.Due, creditAt(t, eID, r.branchID))
+	}
+	walletClean(t)
+
+	// F: tea 90.00 + 10.00 = 100.00; 50.00 does not cover it, so nothing is taken; F pays nothing
+	q, err = r.runQuote(t, run, fPhone, nil, runLine(r.tea, 1))
+	noErr(t, err)
+	if q.Totals.Total != 10000 || q.Credit != 5000 {
+		t.Fatalf("SJ-S5 F: %+v, credit %d; by hand 100.00, 50.00", q.Totals, q.Credit)
+	}
+	of, err := r.order(t, q, fPhone, false, nil)
+	noErr(t, err)
+	if of.CreditPaid != 0 || of.Due != 10000 || creditAt(t, fID, r.branchID) != 5000 {
+		t.Fatalf("SJ-S5 F placed: balance paid %d, due %d, F holds %d", of.CreditPaid, of.Due, creditAt(t, fID, r.branchID))
+	}
+
+	// G: rice 150.00 + 10.00 = 160.00 (below 300.00, no discount), a transfer the store has not looked at
+	q, err = r.runQuote(t, run, gPhone, nil, runLine(r.rice, 1))
+	noErr(t, err)
+	if q.Totals.Total != 16000 || q.Totals.Discount != 0 {
+		t.Fatalf("SJ-S5 G: %+v; by hand 160.00", q.Totals)
+	}
+	og, err := r.order(t, q, gPhone, false, nil)
+	noErr(t, err)
+	gTok := r.token
+	_, err = a.ClaimRunPay(ctx, gTok, gID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, gTok, gID), Ref: "GC-1002", Amount: i64(16000)})
+	noErr(t, err)
+
+	// the deadline (SJ47): D and E paid, accepted; F cancelled, nothing of its balance moved; G waits
+	_, err = a.CloseGroupRunNow(ctx, r.branchID, run.ID, r.owner)
+	noErr(t, err)
+	for _, x := range []struct {
+		o          *app.Order
+		state, why string
+	}{{od, "accepted", ""}, {oe, "accepted", ""}, {of, "cancelled", "拼单要先付款：截单时还没付"}, {og, "pending", ""}} {
+		if st, why := orderState(t, x.o.ID); st != x.state || why != x.why {
+			t.Fatalf("SJ-S5 at the deadline, order %d: %s %q; want %s %q", x.o.ID, st, why, x.state, x.why)
+		}
+		checked(t, "SJ-S5 at the deadline", x.o.ID)
+	}
+	if f := creditAt(t, fID, r.branchID); f != 5000 {
+		t.Fatalf("SJ-S5 F after: %d; by hand 50.00", f)
+	}
+	og, err = a.DecideRunPay(ctx, r.branchID, run.ID, og.ID, false, r.owner)
+	noErr(t, err)
+	if st, why := orderState(t, og.ID); st != "cancelled" || why != "拼单要先付款：商家没收到转账" {
+		t.Fatalf("SJ-S5 G: %s %q", st, why)
+	}
+	checked(t, "SJ-S5 G not seen", og.ID)
+	walletClean(t)
+
+	// B-S81: the store calls the run off. E's 190.00 goes back: 110.00 + 190.00 = 300.00; D's 280.00
+	// came by transfer, outside the balances: the order shows 280.00 for the store to give back (P6)
+	_, err = a.CancelGroupRun(ctx, r.branchID, run.ID, r.owner, "厨房停电")
+	noErr(t, err)
+	for _, o := range []*app.Order{od, oe} {
+		if st, why := orderState(t, o.ID); st != "cancelled" || why != "拼单取消：厨房停电" {
+			t.Fatalf("B-S81 order %d: %s %q", o.ID, st, why)
+		}
+		checked(t, "B-S81 called off", o.ID)
+	}
+	if e := creditAt(t, eID, r.branchID); e != 30000 {
+		t.Fatalf("B-S81 E after: %d; by hand 300.00", e)
+	}
+	var paid, back int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT -coalesce(sum(p.amount) FILTER (WHERE j.kind = 'spend'), 0), coalesce(sum(p.amount) FILTER (WHERE j.kind = 'return'), 0)
+		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+		WHERE j.order_id = $1 AND w.kind = 'store_credit'`, oe.ID).Scan(&paid, &back))
+	if paid != 19000 || back != 19000 {
+		t.Fatalf("B-S81 the journals of E's order: paid %d, back %d; by hand 190.00 and 190.00", paid, back)
+	}
+	var journals int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM wallet_journals WHERE order_id = ANY($1)`, []int64{od.ID, of.ID, og.ID}).Scan(&journals))
+	if journals != 0 {
+		t.Fatalf("B-S81: D's, F's and G's orders have %d journals; by hand none", journals)
+	}
+	d, err := a.GetOrder(ctx, od.ID)
+	noErr(t, err)
+	if d.Overpaid != 28000 || d.OverpaidOwed != 28000 || !d.OverpaidOpen {
+		t.Fatalf("B-S81 D: overpaid %d owed %d open %v; by hand 280.00 to give back", d.Overpaid, d.OverpaidOwed, d.OverpaidOpen)
+	}
+	walletClean(t)
+}

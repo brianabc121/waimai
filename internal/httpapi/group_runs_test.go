@@ -1,7 +1,11 @@
 package httpapi_test
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"testing"
 	"time"
 )
@@ -58,4 +62,82 @@ func TestGroupRunOverHTTP(t *testing.T) {
 	}
 	owner.want(409, "RUN_CLOSED", "POST", one+"/close", nil)
 	owner.want(409, "RUN_CLOSED", "PATCH", one, start)
+}
+
+// A run paid first over HTTP (SJ42–SJ47): the store puts up its GCash code,
+// the customer reads it on the order's link, sends a screenshot, and the
+// store says the transfer came.
+func TestGroupRunPayOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	owner, cashier, cust, other := login(t, f.owner), login(t, f.cashier), verifiedCustomer(t), verifiedCustomer(t)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='PH' WHERE id=$1`, f.branchID)
+	noErr(t, err)
+	var gcash int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM pay_channels WHERE country='PH' AND name='GCash'`).Scan(&gcash))
+	var pic bytes.Buffer
+	noErr(t, jpeg.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 24, 24)), nil))
+	codes := fmt.Sprintf("/merchant/branches/%d/pay-codes", f.branchID)
+	if st, _ := cashier.postFile(codes+"/files", pic.Bytes()); st != 403 {
+		t.Fatalf("a cashier put up a code: %d", st)
+	}
+	st, up := owner.postFile(codes+"/files", pic.Bytes())
+	if st != 200 {
+		t.Fatalf("the code's picture: %d %v", st, up)
+	}
+	saved := owner.want(200, "", "PUT", fmt.Sprintf("%s/%d", codes, gcash), map[string]any{"file_id": up["id"], "holder": "河马小馆"})
+	if c := list(saved, "codes"); len(c) == 0 {
+		t.Fatalf("the codes: %v", saved)
+	}
+	if st, _, body := owner.raw(fmt.Sprintf("/merchant/branches/%d/pay-files/%.0f", f.branchID, up["id"])); st != 200 || !bytes.Equal(body, pic.Bytes()) {
+		t.Fatalf("the code's picture back: %d", st)
+	}
+
+	base := fmt.Sprintf("/merchant/branches/%d/group-runs", f.branchID)
+	serve := time.Now().Add(3 * time.Hour).Truncate(time.Minute).UTC().Format(time.RFC3339)
+	run := owner.want(200, "", "POST", base, map[string]any{"mode": "pickup", "serve_at": serve, "pay": "first"}, "Idempotency-Key", uniq("k"))
+	id := int64(run["id"].(float64))
+	if run["pay"] != "first" {
+		t.Fatalf("started: %v", run)
+	}
+	q := cust.want(200, "", "POST", "/stores/"+f.slug+"/quotes", map[string]any{"group_run": id,
+		"items": []any{map[string]any{"item_id": f.itemID, "qty": 1}}})
+	if q["run"].(map[string]any)["pay"] != "first" {
+		t.Fatalf("the quote: %v", q["run"])
+	}
+	out := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"], "customer_name": "Ann"}, "Idempotency-Key", uniq("k"))
+	tok := out["access_token"].(string)
+	o := cust.want(200, "", "GET", "/customer/orders/"+tok, nil)
+	rp, _ := o["run_pay"].(map[string]any)
+	if rp == nil || rp["due"] != o["totals"].(map[string]any)["total"] || len(rp["ways"].([]any)) != 1 {
+		t.Fatalf("the order's link: %v", o["run_pay"])
+	}
+	pay := "/customer/orders/" + tok + "/run-pay"
+	if st, _, body := cust.raw(fmt.Sprintf("%s/codes/%d", pay, gcash)); st != 200 || !bytes.Equal(body, pic.Bytes()) {
+		t.Fatalf("the code on the order's link: %d", st)
+	}
+	if st, _, _ := other.raw(fmt.Sprintf("%s/codes/%d", pay, gcash)); st != 403 {
+		t.Fatalf("someone else read the code: %d", st)
+	}
+	st, shot := cust.postFile(pay+"/proofs", pic.Bytes())
+	if st != 200 {
+		t.Fatalf("the screenshot: %d %v", st, shot)
+	}
+	o = cust.want(200, "", "POST", pay, map[string]any{"channel_id": gcash, "proof_id": shot["id"], "ref": "GC-1", "amount": rp["due"]})
+	if c := o["run_pay"].(map[string]any)["claim"].(map[string]any); c["status"] != "submitted" || c["method"] != "GCash" {
+		t.Fatalf("sent: %v", c)
+	}
+	rows := list(owner.want(200, "", "GET", fmt.Sprintf("%s/%d/orders", base, id), nil), "orders")
+	row := rows[0].(map[string]any)
+	claim := row["claim"].(map[string]any)
+	if st, _, body := owner.raw(fmt.Sprintf("/merchant/branches/%d/pay-files/%.0f", f.branchID, claim["file_id"])); st != 200 || !bytes.Equal(body, pic.Bytes()) {
+		t.Fatalf("the screenshot to the store: %d", st)
+	}
+	oid := int64(row["order_id"].(float64))
+	cashier.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/%d/orders/%d/pay", base, id, oid), map[string]any{"ok": true})
+	after := list(owner.want(200, "", "POST", fmt.Sprintf("%s/%d/orders/%d/pay", base, id, oid), map[string]any{"ok": true}), "orders")
+	if r := after[0].(map[string]any); r["paid"] != true || r["claim"].(map[string]any)["status"] != "confirmed" {
+		t.Fatalf("seen: %v", r)
+	}
+	owner.want(200, "", "DELETE", fmt.Sprintf("%s/%d", codes, gcash), nil)
 }

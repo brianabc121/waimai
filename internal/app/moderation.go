@@ -2414,8 +2414,10 @@ var communityCleanup = []string{
 	`DELETE FROM store_media m WHERE m.purpose = 'post' AND m.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('media', m.id)))`,
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
-	// the raw marks behind the posts' numbers (post_stats.go)
-	`DELETE FROM post_seen WHERE day < current_date - 7`,
+	// the raw marks behind the posts' numbers (post_stats.go); who opened
+	// and shared a post is kept for its heat and the heat's "试算" (post_heat.go)
+	`DELETE FROM post_seen WHERE kind NOT IN ('open', 'share') AND day < current_date - 7`,
+	fmt.Sprintf(`DELETE FROM post_seen WHERE day < current_date - %d`, heatSeenDays),
 	`DELETE FROM post_touches WHERE at < now() - interval '7 days'`,
 	`DELETE FROM post_writes WHERE day < current_date - 7`,
 	// whom a store opened, kept the day only; how many, 90 days (docs/PROFILE_MOMENTS_DESIGN.md §8.4)

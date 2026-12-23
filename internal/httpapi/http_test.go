@@ -562,8 +562,10 @@ func TestSSE(t *testing.T) {
 	if stats.Streams.Store < 2 {
 		t.Fatalf("two store streams are open, counted %d", stats.Streams.Store)
 	}
+	// (a stream is read: POST /posts/events, the marks of who saw a post, is
+	// an ordinary request and is counted, review 5b80f72 B31-6)
 	for _, r := range stats.Routes {
-		if strings.HasSuffix(r.Route, "/events") {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.Route, "/events") {
 			t.Fatalf("an event stream was counted as a request: %+v", r)
 		}
 	}

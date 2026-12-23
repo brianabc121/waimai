@@ -15,7 +15,9 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { ackStep, dismissGuide, guide, hasTips, loadGuide, skipStep, stepLink, type GuideStep } from '../../onboarding'
 import { newTryLink, openStore, prep, restoreStore } from '../../prep'
-import { post } from '../../api'
+import { get, post } from '../../api'
+import { rateText } from '../../fees'
+import '../mapStrings'
 import { can, session } from '../../session'
 import { storeURL } from '../../site'
 import { tryLink } from '../../tryMode'
@@ -52,7 +54,13 @@ const todo = (s: GuideStep) => {
   const d = (ho.value && hoText('d', s.key)) || t('og.d.' + s.key)
   return d === 'og.d.' + s.key ? [] : d.split('|')
 }
-const go = (key: string, again = false) => stepLink(key, again, ho.value, svc.value, pcl.value)
+// what the store is, for the links: a store that delivers nothing only checks
+// its pin on the map. So does anyone on a phone: the map draws areas on a
+// computer or tablet only (DeliveryMapView's narrow), and the step says so
+const phoneMap = window.matchMedia('(max-width: 767px)').matches
+const drawElsewhere = computed(() => phoneMap && !pinOnly.value && !ho.value)
+const kind = computed(() => ({ hireOnly: ho.value, services: svc.value, parcels: pcl.value, pinOnly: pinOnly.value || phoneMap }))
+const go = (key: string, again = false) => stepLink(key, again, kind.value)
 const moreName = (s: GuideStep) => s.key === 'tables' ? t('og.s.tables_more') : t('og.s.' + s.key)
 const left = computed(() => info.value ? info.value.steps.filter(s => (s.required || ho.value) && !s.done).length : 0)
 const pct = computed(() => info.value ? Math.round(info.value.done / info.value.total * 100) : 0)
@@ -96,6 +104,15 @@ const approval = computed(() => !!info.value?.prep.needs_approval)
 const asked = computed(() => !!info.value?.prep.open_requested_at)
 // a store archived because it never opened (§8.7)
 const restore = () => run(async () => { await restoreStore(bid); await loadGuide(bid) })
+// the platform's fee by where an order comes from (docs/PLATFORM_FEE_DESIGN.md
+// §4.6), said where the owner chooses the mall and where the link is shared
+// (the link's line is the store link page's own, fw.sl.fee): the rates are
+// the server's; without them the lines are left out
+const fee = ref<{ mall_bp: number; web_bp: number } | null>(null)
+onMounted(async () => { try { fee.value = await get(`/merchant/branches/${bid}/fees/rates`) } catch { /* the page without the lines */ } })
+const feeVars = computed(() => fee.value ? { mall: rateText(fee.value.mall_bp), web: rateText(fee.value.web_bp) } : null)
+const mallFee = computed(() => sells.value && feeVars.value && fee.value!.mall_bp > 0 ? t('og.mall_fee', feeVars.value) : '')
+const linkFee = computed(() => sells.value && feeVars.value && fee.value!.web_bp < fee.value!.mall_bp ? t('fw.sl.fee', feeVars.value) : '')
 // the limits of its time as a new store (§8.2)
 const limits = computed(() => {
   const n = info.value?.prep.new_store
@@ -185,6 +202,8 @@ async function poster() {
             <button v-if="canShare" class="btn" @click="share">{{ t('og.share') }}</button>
           </div>
           <p class="small muted" style="margin:0">{{ t('og.wechat_hint') }}</p>
+          <p v-if="linkFee" class="small" style="margin:0" data-testid="start-link-fee">{{ linkFee }}
+            <router-link v-if="can('bills')" to="/merchant/fees">{{ t('fw.nav') }} ›</router-link></p>
         </div>
       </section>
 
@@ -224,6 +243,9 @@ async function poster() {
               <div v-else-if="s.done" class="banner ok small">{{ tryText('og.try_done') }}</div>
             </template>
 
+            <!-- the delivery area on a phone: drawn on a computer or tablet (the map's own words) -->
+            <div v-if="s.key === 'place' && drawElsewhere && !s.done" class="banner info small" data-testid="start-place-phone">{{ t('mz.narrow') }}</div>
+
             <!-- the platform's check of a forwarder: sent, waiting -->
             <div v-if="s.key === 'check' && s.waiting && !s.done" class="banner warn small" data-testid="start-check-wait">{{ t('og.check_wait') }}</div>
 
@@ -246,7 +268,7 @@ async function poster() {
                 @click="examples(s.key)">{{ t('og.examples') }}</button>
               <button v-if="s.confirm && !s.done" class="btn" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
               <button v-if="!s.done" class="btn" :disabled="busy" :data-testid="'start-later-' + s.key" @click="later(s)">{{ s.skipped ? t('og.now') : t('og.later') }}</button>
-              <router-link v-if="hasTips(s.key, ho, svc, pcl) && info.seen.length" class="btn link small" :to="go(s.key, true)!">{{ t('og.again') }}</router-link>
+              <router-link v-if="hasTips(s.key, kind) && info.seen.length" class="btn link small" :to="go(s.key, true)!">{{ t('og.again') }}</router-link>
             </div>
           </div>
         </li>
@@ -271,9 +293,9 @@ async function poster() {
         <div class="ox-panel-h"><h2>{{ t('og.more') }}</h2><span class="muted small">{{ t('og.more_hint') }}</span></div>
         <div v-for="s in info.more" :key="s.key" class="st-more" :class="{ done: s.done }" :data-step="s.key">
           <span class="st-dot small">{{ s.done ? '✓' : '·' }}</span>
-          <div class="grow" style="min-width:0"><b>{{ moreName(s) }}</b>
+          <div class="grow st-more-text"><b>{{ moreName(s) }}</b>
             <div class="small muted">{{ t('og.w.' + s.key) }}<template v-if="s.key === 'app'"> <a href="/work" target="_blank" rel="noopener">{{ workUrl }}</a></template></div></div>
-          <div class="row" style="gap:6px;flex:none">
+          <div class="row st-more-btns" style="gap:6px;flex:none">
             <button v-if="s.confirm && !s.done" class="btn small" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
             <router-link v-if="stepLink(s.key)" class="btn small" :to="stepLink(s.key)!">{{ t('og.go') }}</router-link>
           </div>
@@ -288,7 +310,8 @@ async function poster() {
       <h2>{{ t('op.open_title') }}</h2>
       <p class="muted small" style="margin:0">{{ t('op.open_hint') }}</p>
       <label v-if="sells" class="st-mall"><input v-model="mall" type="checkbox" data-testid="start-mall" />
-        <span><b>{{ t('op.mall') }}</b><small>{{ t('op.mall_hint') }}</small></span></label>
+        <span><b>{{ t('op.mall') }}</b><small>{{ t('op.mall_hint') }}</small>
+          <small v-if="mallFee" data-testid="start-mall-fee">{{ mallFee }}</small></span></label>
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div class="row" style="justify-content:flex-end;gap:8px">
         <button class="btn" @click="opening = false">{{ t('cancel') }}</button>
@@ -331,6 +354,7 @@ async function poster() {
 .st-more { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px dashed var(--line); }
 .st-more:first-of-type { border-top: 0; }
 .st-more.done b { color: var(--muted); }
+.st-more-text { min-width: 0; }
 .st-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 40; }
 .st-dialog { position: fixed; left: 50%; top: 10vh; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); z-index: 41; }
 .st-dialog h2 { margin: 0; font-size: 17px; }
@@ -344,6 +368,9 @@ async function poster() {
   .st-party { flex-direction: column; align-items: stretch; }
   .st-party .st-qr { align-self: center; }
   .st-more { flex-wrap: wrap; }
+  /* a phone: a line with two buttons puts them under its words, which keep the width to be read */
+  .st-more-text { min-width: 180px; }
+  .st-more-btns { margin-left: auto; }
 }
 .st-google { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .st-google h2 { margin: 0; font-size: 16px; }

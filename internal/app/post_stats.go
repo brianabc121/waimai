@@ -22,7 +22,9 @@ const postEventsMax = 50
 // is the post's (§5.3).
 const postTouchHours = 24
 
-var postEventKinds = []string{"view", "open", "enter"}
+// "share" is only who passed a post on, for its heat (docs/PLAZA_HEAT_DESIGN.md
+// §5.1): no number of the store's counts it.
+var postEventKinds = []string{"view", "open", "enter", "share"}
 
 // postEventSources: where it happened. The plaza and a person's page are
 // the plaza; a post opened from a link is neither; group is a fans' group's home
@@ -33,7 +35,7 @@ var deviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
 // PostEvent is one thing a person did with a post: saw it on the screen for
 // a second (view), opened it or its pictures (open), went to the store from
-// it (enter).
+// it (enter), passed it on (share).
 type PostEvent struct {
 	ID  int64  `json:"id"`
 	K   string `json:"k"`
@@ -113,6 +115,9 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 				e.ID, e.K, who)
 			if err != nil {
 				return err
+			}
+			if e.K == "share" {
+				continue
 			}
 			if tag.RowsAffected() == 1 {
 				one := func(k string, pz bool) int {

@@ -20,6 +20,127 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/group-runs/:id/close", s.closeGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/cancel", s.cancelGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/postpone", s.postponeGroupRun)
+	// paid first (SJ42–SJ47): the store's codes, the screenshots, saying a
+	// transfer came
+	auth.POST("/merchant/branches/:bid/group-runs/:id/orders/:oid/pay", s.decideRunPay)
+	auth.GET("/merchant/branches/:bid/pay-codes", s.withBranch(pPayCodesRead, func(c *gin.Context, bid int64) {
+		out, err := s.App.StorePayCodes(c, bid)
+		reply(c, gin.H{"codes": out}, err)
+	}))
+	auth.POST("/merchant/branches/:bid/pay-codes/files", s.withBranch(pSettings, func(c *gin.Context, bid int64) {
+		up, ok := incoming(c, uploadActor(c, "staff"), app.ProofMaxBytes, "the picture is larger than 600 KB")
+		if !ok {
+			return
+		}
+		id, err := s.App.AddStorePayFile(c, bid, currentUser(c).ID, 0, up)
+		reply(c, gin.H{"id": id}, err)
+	}))
+	auth.PUT("/merchant/branches/:bid/pay-codes/:cid", s.withBranch(pSettings, func(c *gin.Context, bid int64) {
+		cid, ok := idParam(c, "cid")
+		var in app.StorePayCodeIn
+		if !ok || !bind(c, &in) {
+			return
+		}
+		out, err := s.App.SaveStorePayCode(c, bid, cid, currentUser(c), in)
+		reply(c, gin.H{"codes": out}, err)
+	}))
+	auth.DELETE("/merchant/branches/:bid/pay-codes/:cid", s.withBranch(pSettings, func(c *gin.Context, bid int64) {
+		if cid, ok := idParam(c, "cid"); ok {
+			out, err := s.App.RemoveStorePayCode(c, bid, cid, currentUser(c))
+			reply(c, gin.H{"codes": out}, err)
+		}
+	}))
+	// a code's picture, or a customer's screenshot of a transfer to the store
+	auth.GET("/merchant/branches/:bid/pay-files/:id", s.withBranch(pPayCodesRead, func(c *gin.Context, bid int64) {
+		if id, ok := idParam(c, "id"); ok {
+			f, err := s.App.StorePayFile(c, bid, id)
+			sendFile(c, f, err, "private, max-age=300", "private, no-store")
+		}
+	}))
+}
+
+// pPayCodesRead: the codes and the screenshots are read by who sets the
+// store up and who runs its group orders.
+var pPayCodesRead = need(app.PermSettings, app.PermGroupManage)
+
+// customerRunPayRoutes are the customer's side of a run paid first, under
+// the order's link: the store's code to transfer to, the screenshot, and
+// saying it was sent (SJ45).
+func (s *Server) customerRunPayRoutes(api *gin.RouterGroup) {
+	o := "/customer/orders/:token/run-pay"
+	api.GET(o+"/codes/:cid", func(c *gin.Context) {
+		cu, err := s.customer(c)
+		cid, ok := idParam(c, "cid")
+		if !ok {
+			return
+		}
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		f, err := s.App.RunPayCode(c, c.Param("token"), cu.ID, cid)
+		sendFile(c, f, err, "private, max-age=300", "private, no-store")
+	})
+	api.POST(o+"/proofs", s.limit(s.publicWrites), func(c *gin.Context) {
+		cu, err := s.customer(c)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		up, ok := incoming(c, app.UploadActor{Type: "customer", ID: cu.ID}, app.ProofMaxBytes, "the screenshot is larger than 600 KB")
+		if !ok {
+			return
+		}
+		id, err := s.App.AddRunPayProof(c, c.Param("token"), cu.ID, up)
+		reply(c, gin.H{"id": id}, err)
+	})
+	api.GET(o+"/proofs/:fid", func(c *gin.Context) {
+		cu, err := s.customer(c)
+		fid, ok := idParam(c, "fid")
+		if !ok {
+			return
+		}
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		f, err := s.App.RunPayProof(c, c.Param("token"), cu.ID, fid)
+		sendFile(c, f, err, "private, max-age=300", "private, no-store")
+	})
+	api.POST(o, s.limit(s.publicWrites), func(c *gin.Context) {
+		var in app.RunPayIn
+		if !bind(c, &in) {
+			return
+		}
+		cu, err := s.customer(c)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		o, err := s.App.ClaimRunPay(c, c.Param("token"), cu.ID, in)
+		s.customerPage(c, o, err)
+	})
+}
+
+func (s *Server) decideRunPay(c *gin.Context) {
+	bid, id, ok := storeGroupScope(c, pGroupManage)
+	var in struct {
+		OK bool `json:"ok"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	oid, ok := idParam(c, "oid")
+	if !ok {
+		return
+	}
+	_, err := s.App.DecideRunPay(c, bid, id, oid, in.OK, currentUser(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	list, err := s.App.GroupRunOrders(c, bid, id, currentUser(c))
+	reply(c, gin.H{"orders": list}, err)
 }
 
 func (s *Server) groupRuns(c *gin.Context) {

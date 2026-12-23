@@ -29,11 +29,13 @@ type GroupRunBrief struct {
 	ClosesAt  time.Time `json:"closes_at"`
 	Fee       int64     `json:"fee"`
 	MinOrder  int64     `json:"min_order"`
+	// Pay first: no paying at the door; a balance that covers it pays it (SJ44)
+	Pay string `json:"pay"`
 }
 
 func (r *runRow) brief() *GroupRunBrief {
 	return &GroupRunBrief{ID: r.id, Code: r.code, Mode: r.mode, PlaceName: r.placeName, ServeAt: r.serveAt, ClosesAt: r.closesAt,
-		Fee: r.fee, MinOrder: r.minOrder}
+		Fee: r.fee, MinOrder: r.minOrder, Pay: r.pay}
 }
 
 // line is the address an order to the run's place is sent to.
@@ -202,7 +204,27 @@ func checkOrderRun(ctx context.Context, q Querier, orderID int64, lines []QuoteL
 	if err != nil {
 		return err
 	}
+	if err := runPaidTakesNoMore(ctx, q, r, orderID); err != nil {
+		return err
+	}
 	return checkRun(ctx, q, r, "", orderID, lines)
+}
+
+// runPaidTakesNoMore: an order of a run paid first takes no more lines once
+// paid or while its transfer is looked at (SJ46): what came in was for what
+// it was.
+func runPaidTakesNoMore(ctx context.Context, q Querier, r *runRow, orderID int64) error {
+	if r.pay != "first" {
+		return nil
+	}
+	paid, waits, err := runPaidAtLock(ctx, q, orderID)
+	if err != nil {
+		return err
+	}
+	if paid || waits {
+		return errRunPaid
+	}
+	return nil
 }
 
 // runOfOrder is the run an order is of and whether it still takes orders
@@ -295,6 +317,7 @@ type GroupRunPublic struct {
 	MyRunNo     int            `json:"my_run_no,omitempty"`
 	BrandID     int64          `json:"brand_id"`
 	WaitMinutes int            `json:"wait_minutes"`
+	Pay         string         `json:"pay"`
 }
 
 // GroupRunByCode is a run's page (SJ15): anyone may read it; a signed-in
@@ -328,7 +351,7 @@ func (a *App) GroupRunByCode(ctx context.Context, code string, customerID int64)
 		PlaceLat: r.lat, PlaceLng: r.lng, ServeAt: r.serveAt, ClosesAt: r.closesAt, Fee: r.fee, MinOrder: r.minOrder,
 		Currency: full.Currency, NeedOrders: r.needOrders, NeedAmount: r.needAmount, MaxOrders: r.maxOrders, Orders: full.Orders,
 		Goods: full.Goods, Items: full.Items, Note: r.note, Status: r.status, EndReason: r.endReason, BrandID: r.brandID,
-		WaitMinutes: r.wait}
+		WaitMinutes: r.wait, Pay: r.pay}
 	if err := a.DB.QueryRow(ctx, `SELECT timezone, logo_url FROM branches WHERE id=$1`, r.branchID).Scan(&v.Timezone, &v.Logo); err != nil {
 		return nil, err
 	}

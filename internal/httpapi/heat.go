@@ -1,0 +1,76 @@
+package httpapi
+
+import (
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// The heat of posts in the plaza (docs/PLAZA_HEAT_DESIGN.md): the
+// platform's rules, their "试算" and the posts with a heat; the writer's own.
+func (s *Server) heatRoutes(api, admin *gin.RouterGroup) {
+	api.GET("/customer/community/heat", s.myHeat)
+
+	admin.GET("/community/heat/rules", s.heatRules)
+	admin.PUT("/community/heat/rules", s.saveHeatRules)
+	admin.POST("/community/heat/try", s.tryHeatRules)
+	admin.POST("/community/heat/run", s.runHeat)
+	admin.GET("/community/heat/posts", s.heatPosts)
+	admin.GET("/community/heat/posts/:id", s.heatPost)
+}
+
+func (s *Server) myHeat(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	out, err := s.App.MyHeatOf(c, cu.ID)
+	reply(c, out, err)
+}
+
+func (s *Server) heatRules(c *gin.Context) {
+	out, err := s.App.HeatRulesOf(c)
+	reply(c, out, err)
+}
+
+func (s *Server) saveHeatRules(c *gin.Context) {
+	var in app.HeatRules
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.SaveHeatRules(c, adminActor(c), in)
+	reply(c, r, err)
+}
+
+func (s *Server) tryHeatRules(c *gin.Context) {
+	var in app.HeatRules
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.TryHeatRules(c, in)
+	reply(c, out, err)
+}
+
+// runHeat works the heat out now, as the worker does every five minutes:
+// for the platform after it changed the rules.
+func (s *Server) runHeat(c *gin.Context) {
+	n, err := s.App.RunPostHeat(c)
+	reply(c, gin.H{"changed": n}, err)
+}
+
+func (s *Server) heatPosts(c *gin.Context) {
+	out, err := s.App.HeatPosts(c, app.HeatPostQuery{Country: strings.ToUpper(strings.TrimSpace(c.Query("country"))),
+		Tier: int(queryInt(c, "tier")), Page: queryPage(c)})
+	reply(c, out, err)
+}
+
+func (s *Server) heatPost(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HeatPostOf(c, id)
+	reply(c, out, err)
+}

@@ -285,9 +285,10 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       </div>
       <h3>{{ t('ox.set.switches') }}</h3>
       <div class="grid2 checks">
-        <label class="check"><input type="checkbox" v-model="s.paused" />{{ t('pause_orders') }}</label>
+        <!-- delivery and pickup side by side: the opening guide's tip lights up the two (web/src/guide.ts) -->
         <label class="check" data-guide="set-modes"><input type="checkbox" v-model="s.delivery_enabled" />{{ t('delivery') }}</label>
         <label class="check" data-guide="set-modes"><input type="checkbox" v-model="s.pickup_enabled" />{{ t('pickup') }}</label>
+        <label class="check"><input type="checkbox" v-model="s.paused" />{{ t('pause_orders') }}</label>
         <label class="check"><input type="checkbox" v-model="s.notify_sms" />{{ t('notify_sms') }}</label>
         <label class="check"><input type="checkbox" v-model="s.scheduling_enabled" />{{ t('scheduling_enabled') }}</label>
         <label class="check"><input type="checkbox" name="baskets_enabled" v-model="s.baskets_enabled" />{{ t('set.baskets') }}</label>
