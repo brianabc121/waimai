@@ -167,7 +167,10 @@ type openContext struct {
 	replayed  bool
 	// refused is the key of ours that may not be used now (revoked, …)
 	refused *app.KeyRefusal
-	done    func()
+	// heavy: a report or an export, slow by what it is; it says nothing of
+	// how busy the server is (openBusy)
+	heavy bool
+	done  func()
 }
 
 func openCtx(c *gin.Context) *openContext {
@@ -224,7 +227,9 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 	c.Set("open", oc)
 	oc.done = func() {
 		d := time.Since(start)
-		s.open.latency.observe(start, d)
+		if !oc.heavy {
+			s.open.latency.observe(start, d)
+		}
 		rec := app.OpenRequest{At: start, RequestID: c.GetString("request_id"), Method: c.Request.Method, Route: route,
 			Status: c.Writer.Status(), Code: c.GetString(errorCodeKey), Field: c.GetString(errorFieldKey),
 			DurationMS: int(d.Milliseconds()), IP: c.ClientIP(), IdemKey: truncateRunes(c.GetHeader("Idempotency-Key"), 100),
@@ -289,6 +294,7 @@ func bearer(c *gin.Context) string {
 // the order of §8.1; it answers and returns false when the call may not go
 // on. release ends the call's place among those at work.
 func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string, start time.Time) (release func(), ok bool) {
+	oc.heavy = class == classHeavy
 	// 1. who: the key, unless this address guessed too often
 	ip := c.ClientIP()
 	if wait := s.open.fails.locked(ip, start); wait > 0 {
@@ -405,7 +411,8 @@ func (s *Server) touchKey(ctx context.Context, keyID int64, ip string, now time.
 }
 
 // openBusy says the server is busy: the database's connections nearly all
-// in use, or the last minute's calls slow (§8.5).
+// in use, or the last minute's calls slow (§8.5): their 95th percentile
+// over a second, and openBusySlow of them at least that slow.
 func (s *Server) openBusy() bool {
 	if s.open.forceBusy.Load() {
 		return true
@@ -414,8 +421,16 @@ func (s *Server) openBusy() bool {
 	if max := st.MaxConns(); max > 0 && float64(st.AcquiredConns()) >= 0.9*float64(max) {
 		return true
 	}
-	return s.open.latency.p95(time.Now()) > time.Second
+	return s.open.latency.slowOver(time.Now(), time.Second)
 }
+
+// openBusySlow is how many of the last minute's calls must have been slow
+// before the open API, or a platform's pushes, wait for it. The 95th
+// percentile alone made everybody wait for one caller's two slow calls
+// among twenty: that is a caller's work, not a busy server (评估 96a6f25
+// 第 4 批). Reports and exports, slow by what they are, are not counted
+// at all (openContext.heavy).
+const openBusySlow = 10
 
 // openLimit takes the call from the key's quotas and buckets; it answers 429
 // and returns false when one is used up. It also writes the RateLimit headers.
@@ -704,13 +719,11 @@ func (w *latencyWindow) observe(at time.Time, d time.Duration) {
 	s.counts[i]++
 }
 
-// p95 is the 95th percentile of the last minute, at the upper bound of its
-// bucket; 0 with fewer than 20 calls (too few to say).
-func (w *latencyWindow) p95(now time.Time) time.Duration {
+// lastMinute is the last minute's calls by bucket, and how many.
+func (w *latencyWindow) lastMinute(now time.Time) (counts [len(app.LatencyBuckets) + 1]int, total int) {
 	cur := now.Unix() / 10
-	var counts [len(app.LatencyBuckets) + 1]int
-	total := 0
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	for _, s := range w.slots {
 		if cur-s.at < 6 {
 			for i, n := range s.counts {
@@ -719,7 +732,30 @@ func (w *latencyWindow) p95(now time.Time) time.Duration {
 			}
 		}
 	}
-	w.mu.Unlock()
+	return counts, total
+}
+
+// slowOver says the last minute's calls were slow: their 95th percentile
+// over d, and at least openBusySlow of them in the buckets over d (as p95
+// reads a bucket, at its upper bound).
+func (w *latencyWindow) slowOver(now time.Time, d time.Duration) bool {
+	if w.p95(now) <= d {
+		return false
+	}
+	counts, _ := w.lastMinute(now)
+	slow := 0
+	for i, n := range counts {
+		if i >= len(app.LatencyBuckets) || time.Duration(app.LatencyBuckets[i])*time.Millisecond > d {
+			slow += n
+		}
+	}
+	return slow >= openBusySlow
+}
+
+// p95 is the 95th percentile of the last minute, at the upper bound of its
+// bucket; 0 with fewer than 20 calls (too few to say).
+func (w *latencyWindow) p95(now time.Time) time.Duration {
+	counts, total := w.lastMinute(now)
 	if total < 20 {
 		return 0
 	}

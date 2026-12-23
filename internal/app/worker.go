@@ -114,6 +114,8 @@ var workerTasks = []struct {
 	{"open_api_roll", cleanupInterval},
 	// the open API's alerts looked at each minute (§9.5)
 	{"open_alerts", openAlertsInterval},
+	// keys about to expire and keys nobody uses told to the owner (§5.2)
+	{"open_key_remind", cleanupInterval},
 	// the store templates stores show, watched (docs/STORE_THEME_DESIGN.md §9)
 	{"theme_watch", themeWatchInterval},
 }
@@ -419,6 +421,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
 		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) })
+		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

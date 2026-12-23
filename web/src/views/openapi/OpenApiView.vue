@@ -29,6 +29,8 @@ interface Key {
   all_branches: boolean; branch_ids: number[]; perms: string[]; hq_perms: string[]; money: boolean; money_caps: Record<string, number>; money_today?: Record<string, number>; pii: boolean
   allowed_ips: string[]; expires_at: string | null; created_by: string; created_at: string; revoked_at?: string; revoke_reason?: string
   paused_at?: string; pause_reason?: string; last_used_at: string | null; last_used_ip: string; state: string; can_manage: boolean; stranded?: boolean
+  // it expires within 14 days; nobody used it for 90 days (the owner is told of each once)
+  expires_soon?: boolean; unused?: boolean
 }
 interface PermDef { code: string; group: string; requires?: string[] }
 interface Limit { rate: number; burst: number }
@@ -107,6 +109,8 @@ const capsText = (k: Key) => Object.entries(k.money_caps).map(([cur, v]) => mone
 const usedText = (k: Key) => Object.keys(k.money_caps).map(cur => money(k.money_today?.[cur] ?? 0, cur)).join(' + ')
 const stateTone: Record<string, string> = { active: 'ok', paused: 'warn', expired: 'plain', revoked: 'bad' }
 const dateOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA')
+// the days a key has left, the last one counted whole
+const daysLeft = (iso: string) => Math.max(1, Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000))
 
 // ---- the form ----
 interface Form { id: number; name: string; all: boolean; branches: number[]; perms: string[]; hq: string[]; money: boolean; caps: Record<string, string>; pii: boolean
@@ -287,7 +291,8 @@ watch(tab, (v, was) => {
             <tbody>
               <tr v-for="k in keys" :key="k.id" :data-key="k.id" :data-state="k.state">
                 <td><b class="ox-strong">{{ k.name }}</b>
-                  <div class="muted small">{{ k.expires_at ? t('oa.expires', { at: dateOf(k.expires_at) }) : t('oa.no_expiry') }}</div></td>
+                  <div class="muted small">{{ k.expires_at ? t('oa.expires', { at: dateOf(k.expires_at) }) : t('oa.no_expiry') }}</div>
+                  <span v-if="k.expires_soon && k.expires_at" class="ox-tag gold" data-testid="oa-expiring" :title="t('oa.expiring_tip')">{{ t('oa.expiring', { n: daysLeft(k.expires_at) }) }}</span></td>
                 <td><code class="oa-hint" data-testid="oa-hint">{{ k.hint }}</code> <span class="ox-tag" :class="k.mode === 'test' ? 'blue' : 'brand'">{{ t('oa.mode.' + k.mode) }}</span>
                   <div v-if="k.old_hint" class="muted small" data-testid="oa-old">{{ t('oa.old_until', { hint: k.old_hint, at: whenText(k.old_until!) }) }}</div></td>
                 <td class="small">{{ storesText(k) }}</td>
@@ -300,7 +305,8 @@ watch(tab, (v, was) => {
                 <td><span class="tag ox-pill" :class="stateTone[k.state]" data-testid="oa-state">{{ t('oa.st.' + k.state) }}</span>
                   <div v-if="k.state === 'paused' && k.pause_reason" class="muted small" data-testid="oa-pause-why">{{ t('oa.paused_why', { why: k.pause_reason }) }}</div>
                   <div v-if="k.state === 'revoked' && k.revoke_reason" class="muted small">{{ t('oa.revoked_why', { why: k.revoke_reason }) }}</div></td>
-                <td class="small">{{ k.last_used_at ? whenText(k.last_used_at) : t('oa.never') }}<div v-if="k.last_used_ip" class="muted">{{ k.last_used_ip }}</div></td>
+                <td class="small">{{ k.last_used_at ? whenText(k.last_used_at) : t('oa.never') }}<div v-if="k.last_used_ip" class="muted">{{ k.last_used_ip }}</div>
+                  <span v-if="k.unused" class="ox-tag gold" data-testid="oa-unused" :title="t('oa.unused_tip')">{{ t('oa.unused') }}</span></td>
                 <td class="right">
                   <span class="ox-ops">
                     <button class="op" data-testid="oa-calls" @click="seeCalls(k)">{{ t('oa.tab.records') }}</button>

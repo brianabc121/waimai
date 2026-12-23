@@ -151,7 +151,11 @@ type OpenKey struct {
 	LastUsedAt *time.Time       `json:"last_used_at"`
 	LastUsedIP string           `json:"last_used_ip"`
 	State      string           `json:"state"`
-	CanManage  bool             `json:"can_manage"`
+	// ExpiresSoon: it expires within 14 days; Unused: nobody used it for
+	// 90 days (§5.2). The owner is told of each once (RemindOpenKeys).
+	ExpiresSoon bool `json:"expires_soon,omitempty"`
+	Unused      bool `json:"unused,omitempty"`
+	CanManage   bool `json:"can_manage"`
 	// Stranded: it reaches no store now (the one who set it for every store
 	// owns none): it calls nothing, and any owner may revoke it.
 	Stranded    bool  `json:"stranded,omitempty"`
@@ -217,6 +221,7 @@ func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 		k.AllowedIPs = []string{}
 	}
 	k.State = k.state(now)
+	k.ExpiresSoon, k.Unused = k.expiresSoon(now), k.unused(now)
 	return k, nil
 }
 
