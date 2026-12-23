@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>商家发起拼单、拼单链接和二维码 · 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="mgo.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 商家发起拼单、拼单链接和二维码（docs/MERCHANT_GROUP_ORDER_DESIGN.md）· 效果图原型。?s=1..9 每一张图。
+// 示意：马尼拉马卡蒂的“马卡蒂小馆”今天（12-23 周三）中午 12:00 送到 Ayala Tower One 一楼大堂，11:00 截单，
+// 每人配送费 ₱10（这个地点平时 ₱49）。现在 10:22。店名、地点、人名、价格都是示意。
+const P = n => `../../../web/public/demo/${n}.jpg`
+const bg = n => `style="background-image:url(${P(n)})"`
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  smile: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8h.01M15 9.8h.01" stroke-width="2.4"/>', s, 1.8),
+  mic: (s = 22) => sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', s, 1.9),
+  plus: (s = 22) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', s, 1.8),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  share: (s = 18) => sv('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/>', s, 1.9),
+  copy: (s = 18) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 1.9),
+  dl: (s = 18) => sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', s, 1.9),
+  people: (s = 18) => sv('<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.6"/><path d="M16 14.2A5 5 0 0 1 21 19"/>', s, 1.9),
+  chat: (s = 18) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 1.9),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  lock: (s = 13) => sv('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', s, 2),
+  cart: (s = 22) => sv('<path d="M3 4h2.5l2.2 11h10.6L20.5 8H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>', s, 1.9),
+  check: (s = 14) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.6),
+  chev: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2.2),
+  pin: (s = 16) => sv('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 1.9),
+  moto: (s = 14) => sv('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M9 17h6l-3-7H8M14 7h3l1 4M15 10l-3 7"/>', s, 1.9),
+  user: (s = 16) => sv('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>', s, 2),
+  bag: (s = 22) => sv('<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s, 1.9),
+  print: (s = 16) => sv('<path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><rect x="7" y="14" width="10" height="6"/>', s, 1.9),
+  cam: (s = 16) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 1.9),
+  bell: (s = 16) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 1.9),
+  gift: (s = 16) => sv('<rect x="4" y="9" width="16" height="11" rx="1"/><path d="M12 9v11M4 13h16M12 9c-2-4-6-4-6-1.5S10 9 12 9c2 0 6 0 6-1.5S14 5 12 9"/>', s, 1.8),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+
+const U = {
+  jie: { name: '阿杰', c: '#2f6b4f', l: '杰' },
+  maria: { name: 'Maria', c: '#7a4a8c', l: 'M' },
+  lina: { name: 'Lina', c: '#b5532a', l: 'L' },
+  me: { name: '小周', c: '#3b5b8c', l: '周' },
+  ken: { name: 'Ken', c: '#4f6d7a', l: 'K' },
+}
+const av = (u, cls = '', st = '') => `<span class="av ${cls}" style="background:${u.c};${st}">${u.l}</span>`
+const bav = (cls = '', g = false) => `<span class="bav ${cls}">马${g ? '<i class="g">群</i>' : ''}</span>`
+const sbar = (cls = 'qibao', t = '10:22') => `<div class="cbar-s ${cls}"><span>${t}</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const phone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const wbar = (t, r = '', cls = 'cream', time = '10:22') => `${sbar(cls, time)}<div class="wbar"><span class="ic">${I.back()}</span><b>${t}</b>${r}</div>`
+
+// 示意二维码（不是真码）
+function qr(seed = 7) {
+  let s = seed, cells = ''
+  const N = 29, rnd = () => (s = (s * 16807) % 2147483647) / 2147483647
+  const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#2f1810"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#2f1810"/>`
+  const inF = (x, y) => (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!inF(x, y) && rnd() > 0.52) cells += `<rect x="${x}" y="${y}" width="1" height="1" fill="#2f1810"/>`
+  const c = `<rect x="11.5" y="11.5" width="6" height="6" rx="1.2" fill="#fff"/>`
+  return `<svg viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${cells}${finder(0, 0)}${finder(N - 7, 0)}${finder(0, N - 7)}${c}</svg>`
+}
+
+// 商家后台左侧菜单
+const nav = act => `<div class="nav"><div class="store">马卡蒂小馆</div><div class="who"><i>店主</i> owner1 · Makati</div>
+  <a>订单</a><a>点单</a><a>消息</a><a>客户管理</a><a>商品</a><a>店铺装修</a>
+  <a class="${act === 'mk' ? 'on' : ''}">市场营销</a>
+  ${act === 'mk' ? '<a class="sub">优惠活动</a><a class="sub">商品营销</a><a class="sub">优惠券</a><a class="sub" style="color:#fff;font-weight:700">拼单<i class="new">新</i></a>' : ''}
+  <a>财务</a><a class="${act === 'ps' ? 'on' : ''}">配送管理</a>
+  ${act === 'ps' ? '<a class="sub" style="color:#fff;font-weight:700">配送调度</a><a class="sub">骑手</a><a class="sub">配送地图</a>' : ''}
+  <a>员工</a><a>设置</a></div>`
+
+// 群里的拼单卡
+const rcard = (st = 'open') => `<div class="m-rcard"><div class="img" ${bg('braised-pork-rice')}><span class="tg">拼单<i>商家发起 · 各付各的</i></span></div><div class="bd">
+  <b class="big">12:00 送到 Ayala Tower One 一楼大堂</b>
+  ${st === 'open'
+    ? `<div class="ln">${I.clock(13)}11:00 截单 · <em>还剩 38 分钟</em></div>
+       <div class="ln">${I.moto(14)}每人配送费 <em>₱10</em> <s>平时 ₱49</s></div>
+       <div class="go"><small>已有 14 单 · <b>已成团</b><br>还能接 26 单</small><span>我也要</span></div>`
+    : `<div class="ln">${I.check(13)}已截单 · 18 单 · 正在做</div><div class="go"><small>你的取餐号 <b style="color:var(--red)">15</b></small><span style="background:#fff;color:var(--red);border:1.5px solid var(--red)">看进度</span></div>`}
+  </div></div>`
+
+// ================= 第 1 张：商家发起 =================
+function s1() {
+  const ck = (on, t) => `<span class="m-ck ${on ? 'on' : ''}"><i>${on ? I.check(12) : ''}</i>${t}</span>`
+  const form = `<div class="m-box" style="flex:1;gap:12px">
+    <div class="m-crumb">拼单 / <b>发起拼单</b></div>
+    <div class="m-form">
+      <label>怎么拿</label><div class="m-row"><div class="m-seg"><span class="on">送到一个地点<small>大家下楼拿</small></span><span>到店自取<small>同一个时间来拿</small></span><span>送到各自地址<small>原来的预订接龙</small></span></div></div>
+      <label>品牌</label><div class="m-row"><span class="m-in w3">马卡蒂小馆（外卖）<span class="dd">▾</span></span></div>
+      <label>地点 <i>*</i></label><div class="m-row" style="align-items:flex-start;flex-wrap:nowrap"><div class="m-map"><span class="pin">${I.pin(26)}</span></div><div style="display:grid;gap:7px">
+        <div class="m-row"><span class="m-in w2">常用地点<span class="dd">▾</span></span><span class="m-hint">或者在地图上选点</span></div>
+        <div class="m-row"><span class="m-in w3">Ayala Tower One 一楼大堂</span><span class="m-hint">顾客看到的地点名</span></div>
+        <div class="m-row"><span class="m-in w3">大堂前台左边的架子</span><span class="m-hint">放餐处：没人来取时放这里</span></div>
+        <span class="m-hint">距离 1.2 公里 · 在配送范围里 · 这里平时配送费 <b>₱49</b>、起送 ₱150</span></div></div>
+      <label>送达时间 <i>*</i></label><div class="m-row"><span class="m-in" style="width:210px">今天 12-23（周三）<span class="dd">▾</span></span><span class="m-in w1">12:00</span><span class="m-hint ok">在营业时间里，能接预约单</span></div>
+      <label>截单</label><div class="m-row"><span class="m-in w1">11:00</span><span class="m-hint">送达前 60 分钟。截单后不能再下单；成团就自动接单、整批进后厨</span></div>
+      <label>每人配送费</label><div class="m-row"><span class="m-in w1"><span class="u">₱</span>10</span><span class="m-hint">每张单收这么多（这里平时 ₱49）；有人下单以后不能改</span></div>
+      <label>每单起送</label><div class="m-row"><span class="m-in w1"><span class="u">₱</span>0</span><span class="m-hint">不看店铺和区域的起送</span></div>
+      <label>成团</label><div class="m-row">${ck(true, '截单时至少')}<span class="m-in w1">5 单</span><span class="m-hint am">不够就所有单自动取消，付过的照拒单退回</span></div>
+      <label>最多</label><div class="m-row"><span class="m-in w1">40 单</span><span class="m-hint">按厨房做得过来的填；满了顾客就下不了单</span></div>
+      <label>卖什么</label><div class="m-row"><div class="m-seg"><span class="on">全部外卖商品</span><span>只卖这几样</span></div><span class="m-hint">只卖这几样时，每样可以限份数</span></div>
+      <label>一句话</label><div><span class="m-in ta" style="width:100%">中午 12 点送到大堂，每人配送费只要 ₱10，11 点截单～</span></div>
+      <label>发到哪</label><div style="display:grid;gap:8px">
+        <div class="m-row">${ck(true, '马卡蒂小馆粉丝福利群 <small>今天还能发 2 条优惠</small>')}${ck(true, 'Ayala 写字楼午餐群 <small>还能发 3 条</small>')}</div>
+        <div class="m-row">${ck(false, '在店铺页显示')}<span class="m-hint">不勾也有链接和海报，发出后马上能拿</span></div></div>
+    </div>
+    <div class="m-ok">${I.check(15)}<span>检查过了：12:00 在营业时间里，能接预约单；两个群今天都还没满 3 条优惠，现在也不在晚上 9 点到早上 9 点。</span></div>
+    <div class="m-foot"><span class="btn">存成草稿</span><span class="btn pri">发出拼单</span></div>
+  </div>`
+
+  const preview = `<div class="m-box" style="width:420px;flex:none;align-items:center">
+    <h3 style="align-self:stretch">顾客看到的样子 <small>粉丝群里的一张卡</small></h3>
+    <div style="background:#f4ece0;border-radius:14px;padding:12px;align-self:stretch;display:grid;gap:8px">
+      <div class="gsys">10:05</div>
+      <div class="gm">${bav()}<div><span class="nm">马卡蒂小馆 · 小林 <span class="mbadge">店员</span></span><span class="bb">中午 12 点送到大堂，每人配送费只要 ₱10，11 点截单～</span></div></div>
+      <div class="gm">${bav()}<div><span class="nm">&nbsp;</span>${rcard()}</div></div>
+    </div>
+    <div class="m-box" style="align-self:stretch;background:#fff;box-shadow:none">
+      <h3>发出以后 <small>不管发不发群都有</small></h3>
+      <div class="m-kv"><span>链接</span><b>67891.abcfood.com/go/K7Q2M9XA</b><span>海报</span><b>店名、地点、送达和截单时间、每人配送费、二维码，能下载打印</b><span>谁能下单</span><b>拿到链接的人登录就能下，不用进粉丝群</b></div>
+    </div>
+  </div>`
+
+  return board('商家后台：市场营销 → 拼单 → 发起拼单（客户群“福利 → 拼单”是同一张表）',
+    '先定“怎么拿、送到哪、几点到”，再定每人配送费、成团、最多多少单、卖什么、发到哪。每个人下的是自己的一张普通预约单、自己付；有人下单以后地点、配送费、起送、成团不能改（只能推迟送达、提前或延长截单、取消整个拼单）。',
+    `<div class="screenwrap" style="width:max-content;margin:0 auto"><div class="desk" style="height:940px">${nav('mk')}<div class="main"><div class="phead"><h1>拼单</h1><span class="sub">大家各点各的、各付各的，到点一起做、一起送</span></div>
+      <div style="flex:1;min-height:0;display:flex;gap:14px">${form}${preview}</div></div></div></div>`)
+}
+
+// ================= 第 2 张：拼单列表和详情 =================
+function s2() {
+  const row = (on, t, s, n, st, stc) => `<tr class="${on ? 'on' : ''}"><td><b>${t}</b><small>${s}</small></td><td class="num">${n}</td><td><span class="m-tag ${stc}">${st}</span></td></tr>`
+  const list = `<div class="m-box" style="width:470px;flex:none;padding:0;overflow:hidden">
+    <div class="tabs"><span class="on">进行中 <b class="qt">4</b></span><span>已截单 <b class="qt">1</b></span><span>已结束</span><span>已取消</span></div>
+    <table class="m-tb"><thead><tr><th>拼单</th><th class="num">单数</th><th>状态</th></tr></thead><tbody>
+      ${row(true, '今天 12:00 · Ayala Tower One 一楼大堂', '送到一个地点 · 11:00 截单 · 每人配送费 ₱10', '14 / 40', '已成团 · 等截单', 'ok')}
+      ${row(false, '今天 12:30 · PBCom Tower 大堂', '送到一个地点 · 11:30 截单 · 每人配送费 ₱0', '3', '还差 2 单成团', 'am')}
+      ${row(false, '今天 18:30 · 到店自取', '年夜饭套餐预订 · 16:00 截单', '9', '等截单', 'gr')}
+      ${row(false, '明天 12:00 · 送到各自地址', '剁椒鱼头限量 20 份 · 今天 20:00 截单（原预订接龙）', '11 份', '等截单', 'gr')}
+      ${row(false, '今天 11:30 · Greenbelt 5 服务台', '送到一个地点 · 10:30 截单', '7', '已截单 · 做好 7/7', 'bl')}
+    </tbody></table>
+    <div style="padding:10px 14px" class="m-hint">一个门店同时最多 10 个没截单的拼单；同一个地点同一个时间只能有一个。</div></div>`
+
+  const r = (no, name, items, due, pay, note, cls = '') => `<tr class="${cls}"><td><span class="m-no">${no}</span></td><td><b>${name}</b><small>${note}</small></td><td>${items}</td><td class="num"><b>₱${due}</b></td><td>${pay}</td></tr>`
+  const cash = '<span class="m-tag am">到了付现金</span>', bal = '<span class="m-tag ok">余额已付</span>'
+  const detail = `<div class="m-box" style="flex:1">
+    <h3 style="font-size:17px">今天 12:00 送到 Ayala Tower One 一楼大堂 <span class="m-tag ok">已成团</span><span class="r"><span class="btn pri">现在截单</span><span class="btn">推迟送达</span><span class="btn">改</span><span class="btn">${I.share(14)}分享</span><span class="btn" style="color:var(--bad);border-color:#f0c2b9">取消拼单</span></span></h3>
+    <div class="m-row" style="gap:14px;font-size:13px;color:var(--muted)"><span>${I.clock(13)}</span><span style="margin-left:-10px">11:00 截单 · <b style="color:var(--red)">还剩 38 分钟</b></span><span>每人配送费 ₱10</span><span>每单起送 ₱0</span><span>至少 5 单成团</span><span>最多 40 单</span><span>放餐处：大堂前台左边的架子</span></div>
+    <div class="m-stat"><div class="ok"><b>14</b><span>单（已成团，至少 5 单）</span></div><div><b>26</b><span>还能接</span></div><div><b>₱2,580</b><span>商品合计</span></div><div><b>9 单 · ₱1,560</b><span>到了要收现金</span></div></div>
+    <div class="m-bar"><i style="width:35%"></i><em style="left:12.5%"></em></div>
+    <div style="display:flex;gap:14px;min-height:0;flex:1">
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+        <div class="tabs" style="padding:0"><span class="on">名单 <b class="qt">14</b></span><span>备餐汇总</span><span>袋子标签</span></div>
+        <table class="m-tb"><thead><tr><th>取餐号</th><th>顾客 · 怎么找你</th><th>商品</th><th class="num">应付</th><th>付款</th></tr></thead><tbody>
+          ${r('01', '阿杰', '卤肉饭 大份 · 加卤蛋 ×1', '160', cash, '15 楼 Globe 前台旁')}
+          ${r('02', 'Maria', '牛肉面 特辣 ×1', '190', bal, '9 楼')}
+          ${r('03', 'Ken', '珍珠奶茶 少糖 ×2', '190', cash, '—')}
+          ${r('04', 'Lina', '鸡排便当 ×1、柠檬茶 ×1', '240', bal, '22 楼 BPO 门口')}
+          ${r('05', 'Ana', '卤肉饭 ×2 <span class="m-tag red">满 300 减 30</span>', '280', cash, '—')}
+          ${r('06', '波波', '盐酥鸡 ×1、地瓜薯条 ×1', '210', cash, '7 楼')}
+          ${r('07', '雨桐', '牛肉面 ×1', '190', bal, '—')}
+          ${r('08', 'Jay', '珍珠奶茶 ×1', '100', cash, '大堂保安亭')}
+        </tbody></table>
+        <div class="m-hint" style="text-align:center">还有 6 单（09–14） · 取消了的号不补、不重排</div>
+      </div>
+      <div style="width:290px;flex:none;display:grid;gap:10px;align-content:start">
+        <div class="m-box" style="background:#fff;box-shadow:none;padding:12px"><h3 style="font-size:14px">备餐汇总 <small>到现在 14 单</small><span class="r"><span class="btn" style="height:28px">${I.print(14)}打印</span></span></h3>
+          <div class="m-sum"><div><span>卤肉饭 <small>大份 1 · 标准 4</small></span><b>×5</b></div><div><span>牛肉面 <small>特辣 1</small></span><b>×3</b></div><div><span>珍珠奶茶 <small>少糖 3</small></span><b>×5</b></div><div><span>鸡排便当</span><b>×2</b></div><div><span>盐酥鸡</span><b>×2</b></div><div><span>柠檬茶</span><b>×2</b></div><div><span>地瓜薯条</span><b>×1</b></div></div></div>
+        <div class="m-amb">${I.info(15)}<span>截单前这些单<b>不进“待接单”、不响铃</b>。11:00 截单：够 5 单就全部自动接单、整批进后厨，响一次；不够就全部自动取消。</span></div>
+      </div>
+    </div>
+  </div>`
+
+  return board('商家后台：拼单列表和一个拼单的详情',
+    '左边是进行中的拼单（原来的预订接龙就是“送到各自地址”那一种）。右边是一个拼单：实时名单按取餐号排、每单应付和付款方式、“怎么找你”；备餐汇总随时看、能打印。商品订单列表里，截单前的拼单只占一行“拼单 · Ayala Tower One 一楼大堂 · 等截单 · 14 单”。',
+    `<div class="screenwrap" style="width:max-content;margin:0 auto"><div class="desk" style="height:960px">${nav('mk')}<div class="main"><div class="phead"><h1>拼单</h1><span class="sub">进行中 4 · 今天已送 2 批</span><span class="sp"></span><span class="hbtn">常用地点</span><span class="hbtn">拼单码</span><span class="btn pri" style="height:34px">+ 发起拼单</span></div>
+      <div class="m-strip"><span class="m-hint">商品订单列表里显示成一行：</span><span class="m-tag gd">拼单</span><span class="t">Ayala Tower One 一楼大堂 · 12:00 送达</span><span class="m-tag gr">等截单 · 11:00</span><span>14 单</span><span class="sp"></span><span class="m-hint">点开到这一页</span></div>
+      <div style="flex:1;min-height:0;display:flex;gap:14px">${list}${detail}</div></div></div></div>`)
+}
+
+// ================= 第 3 张：发出去 =================
+function s3() {
+  const chat = `${sbar()}<div class="cbar qibao"><span class="ic">${I.back()}</span>${bav('', true)}<span class="t"><b>马卡蒂小馆粉丝福利群</b><small>486 人</small></span><span class="ic">${I.dots(20)}</span></div>
+  <div class="gchat">
+    <div class="gsys">10:05</div>
+    <div class="gm">${bav()}<div><span class="nm">马卡蒂小馆 · 小林 <span class="mbadge">店员</span></span><span class="bb">中午 12 点送到 Ayala Tower One 大堂，每人配送费只要 ₱10，11 点截单～</span></div></div>
+    <div class="gm">${bav()}<div><span class="nm">马卡蒂小馆 · 小林 <span class="mbadge">店员</span></span>${rcard()}</div></div>
+    <div class="gm">${av(U.maria)}<div><span class="nm">Maria</span><span class="bb">冲！我要牛肉面 🙋</span></div></div>
+    <div class="gm">${av(U.ken)}<div><span class="nm">Ken</span><span class="bb">我们 7 楼也在 Ayala，转给同事了</span></div></div>
+  </div>
+  <div class="gbox"><span class="ic">${I.mic(22)}</span><span class="in">说点什么…</span><span class="ic">${I.smile(22)}</span><span class="ic">${I.plus(22)}</span></div>`
+
+  const page = `${sbar()}<div class="pg"><div class="m-hero qibao">
+      <div class="st">${bav()}<div><b>马卡蒂小馆</b><small>拼单 · 商家发起 · 各付各的</small></div></div>
+      <span class="tg">今天 12:00 送到</span>
+      <h3>Ayala Tower One<br>一楼大堂</h3>
+      <span class="cd">${I.clock(13)} 11:00 截单 · 还剩 38 分钟</span></div>
+    <div class="m-pb">
+      <div class="card"><div class="m-icn">${I.moto(16)}每人配送费 <b style="color:var(--red)">₱10</b><small>平时 ₱49 · 起送 ₱0</small></div>
+        <div class="m-icn">${I.people(16)}已有 <b>14</b> 单 · <b style="color:var(--ok)">已成团</b><small>最多 40 单</small></div>
+        <div class="m-bar"><i style="width:35%"></i></div>
+        <div class="tip">每人下自己的一张单、自己付（到了付现金或店铺余额）；到点一起做，一个骑手一起送到大堂，凭取餐号拿。</div></div>
+      <div class="card"><h5>已经下单的 <small>14 单</small></h5><div class="m-ul">
+        <div><i>1.</i>阿** · 卤肉饭 ×1</div><div><i>2.</i>M** · 牛肉面 ×1</div><div><i>3.</i>K** · 珍珠奶茶 ×2</div><div><i>4.</i>L** · 鸡排便当 ×1、柠檬茶 ×1</div><div class="more">还有 10 单</div></div></div>
+    </div>
+    <div class="m-bot"><span class="cbtn" style="padding:0 14px">进粉丝群</span><span class="cbtn pri wide">我也要</span></div></div>`
+
+  const share = `${wbar('分享拼单', '', 'cream', '10:06')}<div class="pg"><div class="pgb" style="justify-items:center">
+    <div class="m-poster"><div class="top qibao"><div class="st">${bav()}马卡蒂小馆</div><small>今天 12-23（周三）中午</small><h4>12:00 送到</h4><span class="pl">Ayala Tower One 一楼大堂</span></div>
+      <div class="mid"><div class="tx"><b>11:00 截单</b><span>每人配送费 <em>₱10</em></span><span>各点各的、各付各的，到点一起送到，凭取餐号拿</span></div><div class="qr">${qr(11)}</div></div>
+      <div class="ft"><span>扫码拼单 · 不用进群</span><span>67891.abcfood.com</span></div></div>
+    <div class="btn3" style="width:100%"><span class="pri">${I.share()}分享到…</span><span>${I.copy()}复制链接</span><span>${I.dl()}保存图片</span></div>
+    <div class="card" style="width:100%"><div class="srow" style="border:0;padding:2px 0">已发到 2 个粉丝群<span class="r">再发一个 ${I.chev()}</span></div>
+      <div class="tip">海报可以打印贴在大堂；链接发到 WhatsApp、微信群、Facebook 都行。拿到的人登录就能下单，不用进粉丝群。</div></div>
+  </div></div>`
+
+  return board('发出去：粉丝群里的拼单卡、链接和二维码都到同一个拼单页',
+    '群里的卡写清“商家发起 · 各付各的”、地点、送达时间、截单倒计时、每人配送费、几单和成团。点卡、点链接、扫海报都到拼单页：谁都能看，下单要登录，不用进粉丝群。名单只写名字第一个字和商品，不写电话、楼层、金额。',
+    `<div class="phones3">${phone(chat, '① 粉丝群里的拼单卡。算当天 1 条优惠消息，夜里不发；群友能转发到自己的群聊，也能复制链接发给同事')}${phone(page, '② 点卡、点链接或扫码打开的拼单页：地点、时间、倒计时、每人配送费、成团进度、名单。底部“我也要”去点单；想进群可以顺手进')}${phone(share, '③ 商家（手机上也能发）拿海报和链接：保存图片打印贴大堂，或分享到 WhatsApp、微信群。海报和链接都是店铺专属网址')}</div>`)
+}
+
+// ================= 第 4 张：顾客下单 =================
+function s4() {
+  const item = (img, n, d, p, q) => `<div class="m-it"><span class="th" ${bg(img)}></span><div><b>${n}</b><small>${d}</small><div class="pr"><em>₱${p}</em>${q ? `<span class="q"><i class="m">−</i>${q}<i class="p">+</i></span>` : '<span class="q"><i class="p">+</i></span>'}</div></div></div>`
+  const store = `<div class="m-shead" ${bg('beef-noodle-soup')}>${sbar('onimg')}<div class="nm">${bav()}<div><b>马卡蒂小馆</b><small>4.8 分 · 月售 1200+</small></div></div></div>
+    <div class="m-runbar"><b>${I.people(14)}拼单 <i>商家发起</i> 12:00 送到 Ayala Tower One 一楼大堂</b><span>11:00 截单（还剩 38 分钟）· 地址和时间已经定好，不用选</span></div>
+    <div class="m-menu"><div class="m-cats"><span class="on">招牌饭</span><span>面</span><span>便当</span><span>小吃</span><span>饮品</span></div>
+      <div class="m-items">${item('braised-pork-rice', '卤肉饭', '台式卤肉 · 配卤蛋', 150, 1)}${item('beef-noodle-soup', '牛肉面', '台式红烧', 180, 0)}${item('chicken-cutlet', '鸡排便当', '配三样小食', 160, 0)}${item('bubble-milk-tea', '珍珠奶茶', '少糖 · 少冰', 90, 1)}</div></div>
+    <div style="background:var(--sheet);padding-top:8px"><div class="m-cartbar"><span class="bag">${I.bag(22)}<i>2</i></span><span class="t"><b>₱240</b><small>每人配送费 ₱10 · 起送 ₱0 · 差 ₱60 满 300 减 30</small></span><span class="go">去结算</span></div></div>`
+
+  const checkout = `${wbar('确认订单')}<div class="pg"><div class="pgb">
+    <div class="card"><div class="m-lock">${I.pin(18)}<div><b>Ayala Tower One 一楼大堂</b><small>拼单的地点 · 到了凭取餐号拿</small></div><span class="lk">${I.lock()}拼单定的</span></div>
+      <div class="m-lock">${I.clock(18)}<div><b>今天 12:00 送到</b><small>11:00 截单后开始做</small></div><span class="lk">${I.lock()}拼单定的</span></div>
+      <div class="m-lock">${I.user(18)}<div><b>小周 · +63 917 *** 4521</b><small>你自己的名字和电话</small></div></div>
+      <div class="inp ph" style="font-size:13.5px">怎么找你（选填）：比如 15 楼 Globe 前台旁</div>
+      <div class="tip" style="margin-top:-4px">只有商家和骑手看得到。</div></div>
+    <div class="card"><h5>马卡蒂小馆 <small>2 件</small></h5><div class="m-money">
+      <div><span>卤肉饭 ×1</span><span>₱150.00</span></div><div><span>珍珠奶茶 · 少糖 · 少冰 ×1</span><span>₱90.00</span></div>
+      <div><span>配送费 <small>拼单每人</small></span><span>₱10.00 <small><s>₱49</s></small></span></div>
+      <div><span>满 300 减 30</span><small>还差 ₱60</small></div>
+      <div class="t"><span>应付</span><span>₱250.00</span></div></div></div>
+    <div class="card"><h5>付款</h5><div class="m-pay"><div class="on"><i></i>到了付现金<small>可以选“找零存余额”</small></div><div><i></i>店铺余额<small>余额 ₱0</small></div></div></div>
+    </div><div class="m-bot"><div class="l">应付<br><b>₱250.00</b></div><span class="cbtn pri">下单</span></div></div>`
+
+  const done = `${wbar('我的拼单')}<div class="pg"><div class="pgb">
+    <div class="m-pick"><small>你的取餐号</small><b class="n">15</b><span class="pl">12:00 送到 Ayala Tower One 一楼大堂</span><small>到了按号拿 · 袋子上也印着 15</small></div>
+    <div class="card"><div class="m-steps"><div class="done"><i></i><span>已下单<small>卤肉饭 ×1、珍珠奶茶 ×1 · ₱250 到了付现金</small></span><time>10:24</time></div><div class="now"><i></i><span>等截单<small>截单前还能加单，也能自己取消</small></span><time>11:00</time></div><div><i></i><span>做好了、骑手出发</span><time></time></div><div><i></i><span>到了，凭 15 来拿</span><time>12:00</time></div></div>
+      <div class="m-row" style="gap:8px"><span class="cbtn" style="flex:1;height:36px;font-size:14px">加单</span><span class="cbtn" style="flex:1;height:36px;font-size:14px;color:#8a7a6c;border-color:#d9cdbd">取消订单</span></div></div>
+    <div class="card"><h5>拼单 <small>已有 15 单 · 已成团</small></h5><div class="m-ul">
+      <div><i>13.</i>R** · 盐酥鸡 ×1</div><div><i>14.</i>雨** · 牛肉面 ×1</div><div class="me"><i>15.</i>小** · 卤肉饭 ×1、珍珠奶茶 ×1（我）</div></div></div>
+  </div></div>`
+
+  return board('顾客：点“我也要”→ 店铺页拼单模式 → 结算 → 拿到取餐号',
+    '下的是自己的一张普通预约单：活动、券、余额、货到付款都和平时一样，只有配送费是拼单定的“每人配送费”、起送是拼单的“每单起送”，地址和送达时间锁住。下面的数就是方案第 12 节手算样例 SJ-S4 那张单：₱150 + ₱90 + 每人配送费 ₱10 = ₱250（满 300 减 30 还差 ₱60；这里平时配送费 ₱49、起送 ₱150）。',
+    `<div class="phones3">${phone(store, '① 店铺页拼单模式：顶上一条写清送到哪、几点、还剩多久截单；用单独的购物篮，不动自己平时的购物车；底部写每人配送费和起送')}${phone(checkout, '② 结算页：地点、送达时间锁住，名字电话用自己的，“怎么找你”选填只给商家和骑手看；配送费 ₱10（平时 ₱49）；付款照常')}${phone(done, '③ 下单后：大字取餐号 15，截单前能加单、能自己取消；拼单名单里自己那一行标红。一个人在一个拼单里只下一张单')}</div>`)
+}
+
+// ================= 第 5 张：截单和送到 =================
+function s5() {
+  const cust = `${wbar('我的拼单', '', 'cream', '11:58')}<div class="m-push">${bav()}<div><b>马卡蒂小馆 <time>现在</time></b>已到 Ayala Tower One 一楼大堂，凭取餐号 <b style="display:inline;color:var(--red)">15</b> 来拿。15 分钟内没来，要收现金的单会被带回。</div></div>
+    <div class="pg"><div class="pgb" style="padding-top:80px">
+    <div class="m-pick"><small>你的取餐号</small><b class="n">15</b><span class="pl">骑手 Jun 在一楼大堂</span><small>到了付现金 ₱250 · 没人取时放在：大堂前台左边的架子</small></div>
+    <div class="card"><div class="m-steps"><div class="done"><i></i><span>已截单<small>18 单，已成团，自动接单</small></span><time>11:00</time></div><div class="done"><i></i><span>做好了</span><time>11:40</time></div><div class="done"><i></i><span>骑手 Jun 出发</span><time>11:45</time></div><div class="now"><i></i><span>到了，凭 15 来拿</span><time>11:58</time></div><div><i></i><span>拿到了</span><time></time></div></div></div>
+    <div class="tip" style="text-align:center">拼单页和订单页同时显示；店铺开了订单短信的也发短信。</div>
+  </div></div>`
+
+  const nums = Array.from({ length: 18 }, (_, i) => i + 1).map(n => `<span class="${n === 7 || n === 12 ? 'miss' : 'on'}">${String(n).padStart(2, '0')}</span>`).join('')
+  const check = `${sbar('', '11:44').replace('class="cbar-s "', 'class="cbar-s" style="background:#1f2a37"')}<div class="m-wk"><div class="m-wkh"><small>拼单 · 出发前核对</small><b>Ayala Tower One 一楼大堂</b><div class="chips"><span>18 单</span><span>12:00 送达</span><span>要收现金 11 单 ₱2,090</span></div></div>
+    <div class="m-wkb"><div class="m-wcard"><h5>对着袋子上的大字，一个个点 <small>16 / 18</small></h5><div class="m-nums">${nums}</div></div>
+      <div class="m-wbtn dis">还差 2 袋：07、12</div>
+      <div class="m-wbtn sec">少一袋？先把那单拿出来</div>
+      <div class="m-wtip">全部勾完才能出发，不用每袋输订单号。<b>少一袋</b>的可以先拿出来，店里改成下一趟或联系顾客。店员在后台“派单并出发”时也是逐个勾。</div></div></div>`
+
+  const hand = (no, n, it, pay, st) => `<div class="${st === 'gone' ? 'gone' : ''}"><span class="m-no">${no}</span><div><b>${n}</b><small>${it}</small></div><span class="r">${pay}${st === 'done' ? '<span class="bt done">交了 ✓</span>' : st === 'gone' ? '' : '<span class="bt">交了</span>'}</span></div>`
+  const at = `${sbar('', '12:02').replace('class="cbar-s "', 'class="cbar-s" style="background:#1f2a37"')}<div class="m-wk"><div class="m-wkh"><small>拼单 · 11:58 到了，已通知 18 人</small><b>Ayala Tower One 一楼大堂</b><div class="chips"><span>已交 12 / 18</span><span>现金已收 ₱1,580 / ₱2,090</span></div></div>
+    <div class="m-wkb"><div class="m-wcard"><h5>按取餐号交 <small>还没来的在前</small></h5><div class="m-hand">
+      ${hand('15', '小**', '卤肉饭、珍珠奶茶 · 15 楼 Globe 前台旁', '<span class="pay">收 ₱250</span>', '')}
+      ${hand('09', 'R**', '盐酥鸡 ×1', '<span class="pay">收 ₱130</span>', '')}
+      ${hand('04', 'L**', '鸡排便当、柠檬茶 · 22 楼 BPO 门口', '<span class="paid">已付</span>', '')}
+      ${hand('11', 'T**', '牛肉面 ×1 · 大堂保安亭', '<span class="pay">收 ₱190</span>', '')}
+      ${hand('01', '阿**', '卤肉饭 大份 · 加卤蛋', '<span class="paid">收了 ₱160</span>', 'done')}
+      ${hand('02', 'M**', '牛肉面 特辣', '<span class="paid">已付</span>', 'done')}</div></div>
+      <div class="m-wtip"><b>12:13 以后</b>（到了 15 分钟）还没人来：<b>已付的</b>放到“大堂前台左边的架子”、拍照、点“放好了”，算送达；<b>要收现金的</b>带回店里，走“送失败”。</div>
+      <div class="m-row" style="gap:8px"><span class="m-wbtn sec" style="flex:1">${I.cam(16)} 放好了（已付的）</span><span class="m-wbtn sec" style="flex:1">带回</span></div></div></div>`
+
+  return board('截单、出发、到了：顾客按取餐号拿',
+    '11:00 截单（够 5 单成团），18 张单自动接单、整批进后厨。骑手出发前对着袋子上的大字逐个点取餐号（代替每袋输订单号后 3 位）；到了点“到了”，每个人收到“凭取餐号来拿”；按号交、要收现金的照常收、找零照常。',
+    `<div class="phones3">${phone(cust, '① 顾客收到“已到一楼大堂，凭取餐号 15 来拿”，订单页大字 15、骑手名字、要付多少、没人取时放哪；进度一步步写清')}${phone(check, '② 骑手出发前核对：18 个取餐号对着袋子点，全部勾完才能出发；少一袋可以先把那单拿出来')}${phone(at, '③ 到了：按号交，要收现金的写“收 ₱250”，已付的写“已付”；15 分钟没人来，已付的放到放餐处拍照算送达，要收现金的带回')}</div>`)
+}
+
+// ================= 第 6 张：调度和打印 =================
+function s6() {
+  const nos = (n, w = []) => `<div class="nos">${Array.from({ length: n }, (_, i) => i + 1).map(k => `<i class="${w.includes(k) ? 'w' : ''}">${String(k).padStart(2, '0')}</i>`).join('')}</div>`
+  const cols = `<div class="m-cols">
+    <div class="m-col"><h4>待配送 <small>还在做</small><span class="n">4</span></h4><div class="bd">
+      <div class="m-batch"><div class="t"><span class="m-tag gd">拼单</span>PBCom Tower 大堂<span class="m-tag am">做好 2/5</span></div><div class="s"><span>12:30 送达</span><span>5 单</span><span>要收现金 3 单</span></div>${nos(5, [3, 4, 5])}<div class="m-hint">全部做好才能派</div></div>
+      <div class="m-ord"><b>MAK000041 · #1552</b><small>Salcedo Village · 2/3 做好</small></div>
+      <div class="m-ord"><b>Hippo-22 · #1553</b><small>Legaspi · 0/2 做好</small></div></div></div>
+    <div class="m-col"><h4>等待配送 <small>做好了等骑手</small><span class="n">3</span></h4><div class="bd">
+      <div class="m-batch hl"><div class="t"><span class="m-tag gd">拼单</span>Ayala Tower One 一楼大堂<span class="m-tag ok">做好 18/18</span></div>
+        <div class="s"><span>12:00 送达 · 还有 16 分钟</span><span>18 单</span><span>要收现金 11 单 ₱2,090</span><span>放餐处：大堂前台左边的架子</span></div>${nos(18)}
+        <div class="acts"><span class="btn">Jun ▾</span><span class="btn pri">派单并出发</span><span class="btn">拆给两个骑手</span></div></div>
+      <div class="m-ord"><b>MAK000038 · #1549</b><small>The Residences · 门牌 12B · ₱396</small></div>
+      <div class="m-ord"><b>Online-9 · #1550</b><small>Rockwell · 已付</small></div></div></div>
+    <div class="m-col"><h4>配送中 <small>骑手在路上</small><span class="n">2</span></h4><div class="bd">
+      <div class="m-batch"><div class="t"><span class="m-tag gd">拼单</span>Greenbelt 5 服务台<span class="m-tag bl">Mark · 已到 3 分钟</span></div><div class="s"><span>11:30 送达</span><span>已交 5/7</span></div>${nos(7)}</div>
+      <div class="m-ord"><b>BBQ000031 · #1540</b><small>Valero Tower · Mark</small></div></div></div></div>`
+
+  const ticket = `<div class="m-ticket"><h6>备餐汇总 · 拼单</h6><div class="c">Ayala Tower One 一楼大堂<br>12:00 送达 · 18 单 · 11:00 截单</div><hr>
+    <div class="r"><span>卤肉饭</span><b>×7</b></div><small>　大份 2 · 加卤蛋 3</small>
+    <div class="r"><span>牛肉面</span><b>×4</b></div><small>　特辣 1</small>
+    <div class="r"><span>珍珠奶茶</span><b>×6</b></div><small>　少糖 4 · 少冰 3</small>
+    <div class="r"><span>鸡排便当</span><b>×3</b></div><div class="r"><span>盐酥鸡</span><b>×2</b></div><div class="r"><span>柠檬茶</span><b>×2</b></div><div class="r"><span>地瓜薯条</span><b>×1</b></div><hr>
+    <small>备注：03 不要葱 · 11 多放辣</small></div>`
+  const label = (no, n, where, it, pay) => `<div class="m-label"><span class="no">${no}</span><b>${n}</b><span>${where}</span><span style="color:#555">Ayala 一楼大堂 12:00</span><span class="it">${it}</span><span class="pay">${pay}</span></div>`
+  const prints = `<div class="m-box" style="width:468px;flex:none"><h3>打印 <small>截单后一次打完这一批</small></h3>
+    <div style="display:flex;gap:16px;align-items:flex-start">${ticket}<div style="display:grid;gap:10px"><div class="m-hint">袋子标签（每单一张，大字取餐号）</div><div class="m-labels" style="grid-template-columns:190px">
+      ${label('15', '小**', '15 楼 Globe 前台旁', '卤肉饭 ×1<br>珍珠奶茶 少糖少冰 ×1', '到了收 ₱250')}
+      ${label('04', 'L**', '22 楼 BPO 门口', '鸡排便当 ×1<br>柠檬茶 ×1', '已付')}
+      ${label('11', 'T**', '大堂保安亭', '牛肉面 多放辣 ×1', '到了收 ₱190')}</div></div></div>
+    <div class="m-hint">后厨屏和烹饪进度里，这一批也有一张同样的汇总；每单照常一张小票，小票上印取餐号。</div></div>`
+
+  return board('商家后台：配送调度里的拼单批次、备餐汇总和袋子标签',
+    '一个拼单在调度里是一张卡：取餐号一排小方块，没做好的灰着。沿用“没做好不能派”：全部做好才出现“派单并出发”，一次派给一个骑手，袋子多可以按取餐号拆给两个。截单后一次打印备餐汇总和每单的袋子标签（大字取餐号、名字、怎么找你、要收多少）。',
+    `<div class="screenwrap" style="width:max-content;margin:0 auto"><div class="desk" style="height:900px">${nav('ps')}<div class="main"><div class="phead"><h1>配送调度</h1><span class="sub">外卖单从做好到送到，一屏看完 · 实时刷新</span></div>
+      <div style="flex:1;min-height:0;display:flex;gap:14px">${cols}${prints}</div></div></div></div>`)
+}
+
+// ================= 第 7 张：顾客拼单走出群 =================
+function s7() {
+  const item = (img, n, p) => `<div class="m-it"><span class="th" ${bg(img)}></span><div><b>${n}</b><small>&nbsp;</small><div class="pr"><em>₱${p}</em><span class="q"><i class="p">+</i></span></div></div></div>`
+  const start = `<div class="m-shead" ${bg('beef-noodle-soup')}>${sbar('onimg', '11:02')}<div class="nm">${bav()}<div><b>马卡蒂小馆</b><small>4.8 分 · 月售 1200+</small></div></div></div>
+    <div class="m-menu"><div class="m-cats"><span class="on">招牌饭</span><span>面</span><span>饮品</span></div><div class="m-items">${item('braised-pork-rice', '卤肉饭', 150)}${item('beef-noodle-soup', '牛肉面', 180)}</div></div>
+    <div class="mask"></div><div class="sheet"><span class="grip"></span><h4>发起拼单</h4>
+      <div class="sublbl">送到哪</div>
+      <div class="stline" style="padding:9px 10px"><span style="color:var(--red)">${I.pin(18)}</span><div><b>Ayala Tower One 15 楼</b><small>你的地址 · 拿链接的人只看到楼名</small></div><span class="r">${I.chev()}</span></div>
+      <div class="sublbl">几点截止</div><div class="chips2"><span>30 分钟后</span><span class="on">11:30</span><span>12:00</span><span>自己选</span></div>
+      <div class="sublbl">谁付钱</div>
+      <div style="display:grid;gap:7px"><div class="opt1" style="border-color:var(--line);background:#fff"><span class="rd" style="background:#fff;border-color:#cbb9a3;box-shadow:none"></span><div><b>我先付，大家把自己那份给我</b><small>下单后每个人看到自己该给你多少</small></div></div>
+        <div class="opt1"><span class="rd"></span><div><b>我请客，大家不用给钱</b><small>每人最多 <span class="m-in" style="height:26px;padding:0 8px;font-size:13px">₱200</span> （按商品原价，不含配送费）</small></div></div></div>
+      <span class="cbtn pri">发起拼单</span></div>`
+
+  const invite = `${wbar('邀请大家一起点', '', 'cream', '11:03')}<div class="pg"><div class="pgb">
+    <div class="qrcard"><span class="th" ${bg('braised-pork-rice')} style="width:52px;height:52px;border-radius:12px"></span><b>阿杰的拼单 · 马卡蒂小馆</b><small>11:30 截止 · 我请客 · 每人最多 ₱200</small><div class="qr">${qr(23)}</div><small>用手机相机或微信扫一扫，加入拼单</small></div>
+    <div class="btn3"><span class="pri">${I.share()}分享到…</span><span>${I.copy()}复制链接</span><span>${I.dl()}保存图片</span></div>
+    <div class="card"><div class="srow" style="border:0;padding:2px 0">${I.chat(18)}<div>发到我的群聊<small>发出去就是群里的拼单卡</small></div><span class="r">周五同事饭搭子 ${I.chev()}</span></div></div>
+    <div class="card ls"><h5>链接设置</h5>
+      <div class="srow"><div>拿到链接的人能加入<small>关了只有群友（或只有你自己）能加</small></div><span class="sw"></span></div>
+      <div class="srow">换一个链接<span class="r">旧的马上不能用 ${I.chev()}</span></div></div>
+    <div class="tip">拿链接的人要用手机号登录、起一个拼单昵称；<b>不会进你的群</b>，看不到群聊。一张拼单最多 20 人，你能删任何人的商品、把人移出。</div>
+  </div></div>`
+
+  const join = `${sbar()}<div class="ocart"><div class="ohead qibao"><span style="display:flex;align-items:center;gap:8px">${I.back()}<b>拼单 · 马卡蒂小馆</b></span><small>阿杰发起 · 我请客 · 送到 Ayala Tower One</small><span class="cd">${I.clock()} 11:30 截止 · 还剩 26 分钟</span></div>
+    <div class="pgb"><div class="pbox">
+      <div class="pwho">${av(U.jie)}阿杰 <em>发起人</em><span class="sum">₱150</span></div>
+      <div class="pline"><span class="th" ${bg('braised-pork-rice')}></span><div><b>卤肉饭</b><small>大份 · 加卤蛋</small></div><span class="pr">₱150 × 1</span></div>
+      <div class="pwho">${av(U.maria)}Maria<span class="sum">₱180</span></div>
+      <div class="pline"><span class="th" ${bg('beef-noodle-soup')}></span><div><b>牛肉面</b><small>特辣</small></div><span class="pr">₱180 × 1</span></div></div></div>
+    <div class="mask"></div><div class="sheet"><span class="grip"></span><h4>你在这张拼单里叫什么</h4>
+      <div class="inp">Lina<span class="c">4/12</span></div>
+      <div class="tip">默认用你的社区昵称，只在这张拼单里显示。你<b>不会进群</b>，看不到群聊；只能改自己加的商品。阿杰请客，每人最多 ₱200，你不用给钱。</div>
+      <span class="cbtn pri">好，去加商品</span></div></div>`
+
+  return board('顾客拼单走出群：店铺页发起、链接和二维码、拿链接的人不进群也能加',
+    '店铺页购物篮旁多一个“拼单”，不在群里也能发起；发起后直接到邀请页：二维码、分享、复制链接、保存图片、发到我的群聊。“我请客”可以设每人上限。拿到链接的人登录、起一个拼单昵称就能加，不进群、看不到群聊。金额照 HD 规则一分不改（我请客见 HD8、样例 HD-S11）。',
+    `<div class="phones3">${phone(start, '① 店铺页点“拼单”：送到哪（自己的地址，拿链接的人只看到楼名）、几点截止、谁付钱。“我请客”可以设每人上限，超了加不进去')}${phone(invite, '② 邀请页：二维码当面扫、分享到 WhatsApp / 微信 / LINE、复制链接、发到我的群聊；能关掉链接或换一个。一张拼单最多 20 人')}${phone(join, '③ Lina 点链接打开：登录后先起拼单昵称（默认社区昵称），然后就和群友一样加自己的；不进群。我请客的拼单页上不写“每人应给”')}</div>`)
+}
+
+// ================= 第 8 张：拼单码和常用地点 =================
+function s8() {
+  const code = `<div class="m-box" style="width:360px;flex:none;align-items:center">
+    <h3 style="align-self:stretch">店铺拼单码 <small>扫了在本店发起拼单</small></h3>
+    <div class="m-poster sm"><div class="top qibao"><div class="st">${bav()}马卡蒂小馆</div><h4>扫码一起点</h4><small>叫上同事朋友：一个人发起，大家各加各的，一张单一起送</small></div>
+      <div class="mid"><div class="tx"><b>中午拼单更划算</b><span>一起凑满减，配送费大家分</span></div><div class="qr">${qr(31)}</div></div><div class="ft"><span>67891.abcfood.com</span><span>马卡蒂小馆</span></div></div>
+    <div class="m-acts" style="align-self:stretch"><span class="btn">${I.dl(14)}下载海报</span><span class="btn">换一个码</span></div>
+    <div class="m-row" style="align-self:stretch;justify-content:space-between"><span class="m-ck">印在小票上</span><span class="sw"></span></div>
+    <div class="m-hint" style="align-self:stretch">最近 30 天：扫码 64 次，发起 23 张拼单，下单 17 单。一个品牌一张码，贴在店里桌上或写字楼都行。</div></div>`
+
+  const places = `<div class="m-box"><h3>常用地点 <small>发起时直接选；每个地点有一张长期的地点码</small><span class="r"><span class="btn pri">+ 加地点</span></span></h3>
+    <table class="m-tb"><thead><tr><th>地点</th><th>放餐处</th><th>每周自动发</th><th class="num">关注的人</th><th class="num">最近 4 周平均</th><th>地点码</th></tr></thead><tbody>
+      <tr class="on"><td><b>Ayala Tower One 一楼大堂</b><small>1.2 公里 · 平时配送费 ₱49</small></td><td>大堂前台左边的架子</td><td><span class="m-tag ok">周一到周五</span><small>12:00 送 · 11:00 截单 · 9:00 发</small></td><td class="num">126</td><td class="num">16 单</td><td><span class="btn" style="height:28px">${I.dl(13)}海报</span></td></tr>
+      <tr><td><b>PBCom Tower 大堂</b><small>1.6 公里 · 平时 ₱59</small></td><td>保安亭</td><td><span class="m-tag ok">周二、周四</span><small>12:30 送 · 11:30 截单</small></td><td class="num">41</td><td class="num">7 单</td><td><span class="btn" style="height:28px">${I.dl(13)}海报</span></td></tr>
+      <tr><td><b>Greenbelt 5 服务台</b><small>0.8 公里 · 平时 ₱39</small></td><td>—</td><td><span class="m-tag gr">不自动发</span></td><td class="num">12</td><td class="num">7 单</td><td><span class="btn" style="height:28px">${I.dl(13)}海报</span></td></tr>
+    </tbody></table></div>`
+
+  const day = (d, on) => `<span style="width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:700;${on ? 'background:var(--brand);color:#fff' : 'background:#fff;border:1px solid var(--line);color:#8a7a6c'}">${d}</span>`
+  const plan = `<div style="display:flex;gap:14px;align-items:flex-start"><div class="m-box" style="flex:1"><h3>Ayala Tower One · 每周自动发</h3>
+    <div class="m-form" style="grid-template-columns:96px 1fr">
+      <label>星期</label><div class="m-row">${['一', '二', '三', '四', '五'].map(d => day(d, true)).join('')}${day('六', false)}${day('日', false)}</div>
+      <label>时间</label><div class="m-row"><span class="m-in w1">12:00</span><span class="m-hint">送达</span><span class="m-in w1">60 分钟</span><span class="m-hint">前截单</span><span class="m-in w1">09:00</span><span class="m-hint">自动发出</span></div>
+      <label>发到</label><div class="m-row"><span class="m-ck on"><i>${I.check(12)}</i>粉丝福利群</span><span class="m-ck on"><i>${I.check(12)}</i>Ayala 写字楼午餐群</span><span class="m-ck on"><i>${I.check(12)}</i>提醒关注这里的 126 人</span></div>
+      <label>其余</label><div class="m-row"><span class="m-hint">每人配送费 <b>₱10</b> · 起送 ₱0 · 至少 <b>5</b> 单成团 · 最多 40 单 · 全部外卖商品</span><span class="btn" style="height:28px">改</span></div>
+      <label>跳过</label><div class="m-row"><span class="m-tag gr">12-25 圣诞</span><span class="m-tag gr">12-30</span><span class="m-tag gr">01-01 元旦</span><span class="btn" style="height:28px">+ 跳过一天</span><span class="btn" style="height:28px">暂停</span></div>
+    </div>
+    <div class="m-amb">${I.info(15)}<span>每天 9:00 系统照这些设置建当天的拼单、发到群里、推送给关注的人；建好的和手动发的一样，能改能取消。发群仍然算当天 1 条优惠。</span></div></div>
+    <div class="m-box" style="width:270px;flex:none;align-items:center"><h3 style="align-self:stretch">地点码 <small>贴在大堂</small></h3>
+      <div class="m-poster sm"><div class="top qibao"><div class="st">${bav()}马卡蒂小馆</div><h4>每个工作日中午<br>送到这里</h4><small>Ayala Tower One 一楼大堂</small></div>
+        <div class="mid"><div class="tx"><b>扫码看今天的拼单</b><span>没有的话可以“有拼单时提醒我”</span></div><div class="qr">${qr(41)}</div></div></div></div></div>`
+
+  return board('商家后台：店铺拼单码、常用地点、地点码和每周自动发',
+    '店铺拼单码是“扫码发起”：顾客扫了，在这家店发起一个顾客拼单（大家往一张单里加）。常用地点是商家拼单用的：每个地点一张长期地点码，贴在写字楼大堂，扫了看今天送这里的拼单，没有就能关注；还能设每周几自动发。',
+    `<div class="screenwrap" style="width:max-content;margin:0 auto"><div class="desk" style="height:900px">${nav('mk')}<div class="main"><div class="phead"><h1>拼单码和常用地点</h1><span class="sub">拼单 / 拼单码和常用地点</span></div>
+      <div style="flex:1;min-height:0;display:flex;gap:14px">${code}<div style="flex:1;min-width:0;display:grid;gap:14px;align-content:start">${places}${plan}</div></div></div></div></div>`)
+}
+
+// ================= 第 9 张：流程 =================
+function s9() {
+  const p = (u, t) => `<span class="p">${av(u)}${t}</span>`
+  const kinds = `<div class="m-kinds">
+    <div class="m-kind c"><h4>顾客拼单 <span class="m-tag bl">已有，加链接</span></h4><div class="who">顾客发起：自建群“+”、店铺页“拼单”、扫店铺拼单码</div>
+      <div class="dia"><div class="ppl">${p(U.jie, '阿杰 发起')}${p(U.maria, 'Maria')}${p(U.lina, 'Lina（链接）')}</div><span class="ar">→</span><div class="box"><b>一张单</b>阿杰付</div><span class="ar">→</span><div class="box"><b>送到阿杰的地址</b>一次</div></div>
+      <ul><li><b>一张单</b>，发起人付；页面算每人应给多少（HD1–HD7）</li><li>新：<b>链接和二维码</b>，拿链接的人不进群也能加</li><li>新：<b>我请客</b>（每人上限），拼单昵称、移出</li><li>配送费店铺规则，大家平分</li></ul></div>
+    <div class="m-kind"><h4>商家拼单 · 送到一个地点 <span class="m-tag red">新</span></h4><div class="who">商家发起：后台“拼单”、客户群“福利”、每周自动发</div>
+      <div class="dia"><div class="ppl">${p(U.maria, 'Maria 一张')}${p(U.ken, 'Ken 一张')}${p(U.me, '小周 一张')}</div><span class="ar">→</span><div class="box"><b>截单一起做</b>18 单一批</div><span class="ar">→</span><div class="box"><b>一个骑手</b>送到大堂</div></div>
+      <ul><li><b>每人一张单、自己付</b>（到了付现金或店铺余额）</li><li>配送费是商家定的<b>每人配送费</b>，起送是<b>每单起送</b></li><li>可选<b>成团</b>，不够截单时全部取消退回</li><li><b>取餐号</b>、备餐汇总、袋子标签，到了按号交</li></ul></div>
+    <div class="m-kind o"><h4>商家拼单 · 到店自取 / 送到各自地址</h4><div class="who">同一张发起表，“怎么拿”选另外两种</div>
+      <div class="dia"><div class="box"><b>到店自取</b>同一个时间来店里拿，凭取餐号</div><div class="box"><b>送到各自地址</b>原来的预订接龙：只卖这几样、限量</div></div>
+      <ul><li>都是每人一张预约单、自己付</li><li>到店自取：没有配送费</li><li>送到各自地址：配送费、起送<b>照店铺规则</b>，一单一单送</li><li>后台和顾客端只剩一个“拼单”</li></ul></div></div>`
+
+  const tl = `<div class="m-time"><h4>商家拼单（送到一个地点）从发起到交到顾客手里</h4><div class="m-tl">
+    <div><time>09:00</time><span class="dot">1</span><b>发出去</b><p>粉丝群拼单卡、链接、海报、地点码；每周自动发的到点自己发</p></div>
+    <div><time>09:00–11:00</time><span class="dot">2</span><b>各点各的</b><p>拼单页“我也要”→ 店铺页拼单模式 → 结算（地点时间锁住）→ 取餐号；截单前能加单、能取消</p></div>
+    <div><time>11:00</time><span class="dot">3</span><b>截单</b><p><em>够 5 单</em>：全部自动接单、整批进后厨，响一次<br><i>不够</i>：全部自动取消，付过的退回</p></div>
+    <div><time>11:00–11:40</time><span class="dot">4</span><b>出餐</b><p>备餐汇总、每单袋子标签（大字取餐号）</p></div>
+    <div><time>11:45</time><span class="dot">5</span><b>出发</b><p>全部做好才能派；骑手对着袋子逐个点取餐号，勾完才能出发</p></div>
+    <div><time>11:58</time><span class="dot">6</span><b>到了</b><p>每人收到“凭取餐号来拿”；粉丝群一条灰字</p></div>
+    <div><time>12:13</time><span class="dot g">7</span><b>交完</b><p>按号交、收现金；15 分钟没人来：<em>已付的</em>放放餐处拍照，<i>要收现金的</i>带回</p></div></div>
+    <div class="m-money2"><div><b>钱（SJ34–SJ41）</b>：每张单就是普通预约单，金额照计价引擎算，活动、券、余额、找零都按这张单自己算；只换了两样：配送费 = 拼单的每人配送费，起送 = 拼单的每单起送。</div><div><b>不成团、整个取消</b>：每张单照拒单处理，券退回、店铺余额退回、不算营业额、不记平台服务费。推迟送达时间不改钱。</div><div><b>没改的</b>：计价引擎、顾客拼单的分账 HD1–HD7、没做好不能派、粉丝群每天 3 条优惠。</div></div></div>`
+
+  return board('三种拼单，和商家拼单的一天',
+    '顾客拼单是“一张单、一个人付”，商家拼单是“每人一张单、各付各的、一起做一起送”。商家拼单的三种拿法用同一张发起表；原来的预订接龙就是“送到各自地址”。',
+    `<div class="m-flow">${kinds}${tl}</div>`)
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8, s9]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[n - 1]()
+</script>
+</body>
+</html>
