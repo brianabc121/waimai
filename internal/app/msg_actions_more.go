@@ -297,7 +297,7 @@ func groupReacts(ctx context.Context, q Querier, r groupReader, ms []*GroupMsg) 
 
 // groupMsgOf finds a message a member can act on, by its number in the group.
 func groupMsgOf(ctx context.Context, tx pgx.Tx, customerID, groupID, seq int64) (*chatGroup, int64, error) {
-	g, err := loadGroup(ctx, tx, groupID, false)
+	g, err := anyGroup(ctx, tx, groupID, false)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -326,15 +326,15 @@ func (a *App) GroupRecall(ctx context.Context, customerID, groupID, seq int64) e
 			return err
 		}
 		var author *int64
-		var status string
+		var status, kind string
 		var at time.Time
 		var recalled bool
-		if err := tx.QueryRow(ctx, `SELECT customer_id, status, created_at, recalled_at IS NOT NULL FROM chat_group_messages WHERE id=$1 FOR UPDATE`, id).
-			Scan(&author, &status, &at, &recalled); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT customer_id, status, created_at, recalled_at IS NOT NULL, kind FROM chat_group_messages WHERE id=$1 FOR UPDATE`, id).
+			Scan(&author, &status, &at, &recalled, &kind); err != nil {
 			return err
 		}
 		switch {
-		case author == nil || *author != customerID:
+		case author == nil || *author != customerID || kind == "sys": // a grey line of an own group is nobody's to take back
 			return errNotYours
 		case recalled:
 			return nil
@@ -366,7 +366,7 @@ func (a *App) GroupReactTo(ctx context.Context, customerID, groupID, seq int64, 
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE chat_group_messages SET changed_at=now() WHERE id=$1 AND status='published' AND kind <> 'perk'`, id)
+		tag, err := tx.Exec(ctx, `UPDATE chat_group_messages SET changed_at=now() WHERE id=$1 AND status='published' AND kind NOT IN ('perk', 'sys')`, id)
 		if err != nil {
 			return err
 		}
@@ -388,15 +388,15 @@ func (a *App) GroupChanged(ctx context.Context, customerID, groupID, after int64
 	if m, err := loadMember(ctx, a.DB, groupID, customerID); err != nil || !m.in() {
 		return out, err
 	}
-	g, err := loadGroup(ctx, a.DB, groupID, false)
+	g, err := anyGroup(ctx, a.DB, groupID, false)
 	if err != nil {
 		return nil, err
 	}
-	rules, err := a.groupRules(ctx)
+	days, err := a.historyDays(ctx, g)
 	if err != nil {
 		return nil, err
 	}
-	ms, err := a.queryGroupMsgs(ctx, a.DB, customerSees(rules.HistoryDays)+` AND m.seq <= $3 AND m.changed_at > $4 ORDER BY m.seq LIMIT 100`,
+	ms, err := a.queryGroupMsgs(ctx, a.DB, customerSees(days)+` AND m.seq <= $3 AND m.changed_at > $4 ORDER BY m.seq LIMIT 100`,
 		groupID, customerID, after, since)
 	if err != nil {
 		return nil, err

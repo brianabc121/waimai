@@ -491,7 +491,7 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 				WHERE n.id IN (SELECT DISTINCT article_id FROM news_comments WHERE customer_id=$1)`,
 			// and what they said in the stores' groups, which they leave (below)
 			`UPDATE chat_group_messages SET status='deleted', deleted_by='self', gone_at=now() WHERE customer_id=$1
-				AND status NOT IN ('deleted', 'removed')`,
+				AND status NOT IN ('deleted', 'removed') AND kind <> 'sys'`,
 			`UPDATE moderation_cases SET status='closed', closed_at=now(), note='账号已注销' WHERE customer_id=$1 AND status='open'`,
 			`DELETE FROM customer_blocks WHERE customer_id=$1 OR blocked_id=$1`,
 			`DELETE FROM customer_hidden_brands WHERE customer_id=$1`,
@@ -530,6 +530,13 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			return err
 		}
 		for _, g := range groups {
+			// a group customers made: one they own goes to its next owner, or
+			// closes with them (owngroups_members.go, ZQ16)
+			if done, err := a.ownGroupQuit(ctx, tx, g, customerID); err != nil {
+				return err
+			} else if done {
+				continue
+			}
 			if err := leaveGroup(ctx, tx, g, customerID, "self", 0); err != nil {
 				return err
 			}

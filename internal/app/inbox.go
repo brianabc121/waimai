@@ -240,6 +240,12 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 		if g.Alert != "" { // an @, an answer, a rush they asked about: red (§8.5); the rest grey
 			r.red = 1
 		}
+		// a group customers made, where the member hears of every message (a
+		// small one, or by their choice): all of it counts, as friends' words do
+		// (docs/USER_GROUP_DESIGN.md ZQ15)
+		if g.Kind == "own" && g.NotifyMode == "all" && g.Unread > 0 {
+			r.red = g.Unread
+		}
 		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, nil, false)
 	}
 	for _, d := range deals {
@@ -601,7 +607,8 @@ func (a *App) inboxOwns(ctx context.Context, customerID int64, kind string, conv
 	case InboxRider:
 		sql = `SELECT EXISTS (SELECT 1 FROM rider_threads WHERE customer_id=$1 AND order_id=$2)`
 	case InboxGroup:
-		sql = `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE customer_id=$1 AND group_id=$2 AND left_at IS NULL)`
+		// and a group customers made that was closed, which stays on the list for a while to be read
+		sql = `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE customer_id=$1 AND group_id=$2 AND (left_at IS NULL OR left_how = 'dissolved'))`
 	case InboxDeal:
 		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='listing' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
 	case InboxJob:

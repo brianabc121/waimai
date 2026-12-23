@@ -203,12 +203,33 @@ func (a *App) RiderMediaPosterFor(ctx context.Context, token string, v FileViewe
 func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (File, error) {
 	var group, branch, brand int64
 	var sender *int64
-	err := a.DB.QueryRow(ctx, `SELECT i.group_id, g.branch_id, g.brand_id, i.customer_id FROM chat_group_images i JOIN chat_groups g ON g.id = i.group_id
-		WHERE i.token=$1`, token).Scan(&group, &branch, &brand, &sender)
+	var kind, avatar string
+	err := a.DB.QueryRow(ctx, `SELECT i.group_id, coalesce(g.branch_id, 0), coalesce(g.brand_id, 0), i.customer_id, g.kind, g.avatar
+		FROM chat_group_images i JOIN chat_groups g ON g.id = i.group_id
+		WHERE i.token=$1`, token).Scan(&group, &branch, &brand, &sender, &kind, &avatar)
 	if isNoRows(err) {
 		return File{}, ErrNotFound
 	} else if err != nil {
 		return File{}, err
+	}
+	if kind == "own" {
+		// a group customers made (docs/USER_GROUP_DESIGN.md ZQ26): its
+		// picture is shown with its name on the page of a link; the pictures
+		// said in it are its members' alone, no store's and not the platform's
+		if token == avatar {
+			return a.GroupImageFile(ctx, token)
+		}
+		ok := v.CustomerID != 0 && sender != nil && *sender == v.CustomerID
+		if !ok && v.CustomerID != 0 {
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
+				group, v.CustomerID).Scan(&ok); err != nil {
+				return File{}, err
+			}
+		}
+		if !ok {
+			return File{}, errNotTheirFile
+		}
+		return a.GroupImageFile(ctx, token)
 	}
 	// staff kept to some brands: the groups of those brands (as the groups'
 	// pages, and the rider chats' files: review 5b80f72 B19-13)

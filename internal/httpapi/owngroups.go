@@ -1,0 +1,285 @@
+package httpapi
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// Groups customers make themselves (internal/app/owngroups*.go,
+// docs/USER_GROUP_DESIGN.md §14.3). Reading a group, sending, taking back,
+// reacting, pictures, leaving and the stream are the fan groups' routes
+// (/customer/groups/:id/…), which go the kind's way; here is what own
+// groups alone have. People are named by the numbers of their community
+// pages (:handle), never by a customer's id.
+
+func (s *Server) ownGroupRoutes(api, admin *gin.RouterGroup) {
+	w := s.limit(s.publicWrites)
+	api.GET("/own-groups/join-info", s.ownJoinInfo)
+	api.GET("/customer/own-groups/quota", s.ownQuota)
+	api.POST("/customer/own-groups", w, s.createOwnGroup)
+	api.POST("/customer/own-groups/join", w, s.joinOwnGroup)
+	api.PATCH("/customer/own-groups/:id", w, s.updateOwnGroup)
+	api.POST("/customer/own-groups/:id/avatar", w, s.ownAvatar)
+	api.POST("/customer/own-groups/:id/mute-all", w, s.ownMuteAll)
+	api.POST("/customer/own-groups/:id/nick", w, s.ownNick)
+	api.GET("/customer/own-groups/:id/link", s.ownLink)
+	api.POST("/customer/own-groups/:id/links/reset", w, s.ownLinksReset)
+	api.POST("/customer/own-groups/:id/links/revoke", w, s.ownLinkRevoke)
+	api.GET("/customer/own-groups/:id/members", s.ownMembers)
+	api.POST("/customer/own-groups/:id/members/:handle/role", w, s.ownMemberRole)
+	api.POST("/customer/own-groups/:id/members/:handle/mute", w, s.ownMemberMute)
+	api.POST("/customer/own-groups/:id/members/:handle/remove", w, s.ownMemberRemove)
+	api.GET("/customer/own-groups/:id/bans", s.ownBans)
+	api.POST("/customer/own-groups/:id/bans/:handle/unban", w, s.ownUnban)
+	api.POST("/customer/own-groups/:id/messages/:seq/delete", w, s.ownMsgDelete)
+	api.GET("/customer/own-groups/:id/requests", s.ownRequests)
+	api.POST("/customer/own-groups/:id/requests/:rid", w, s.ownRequestDecide)
+	api.POST("/customer/own-groups/:id/transfer", w, s.ownTransfer)
+	api.POST("/customer/own-groups/:id/transfer/answer", w, s.ownTransferAnswer)
+	api.POST("/customer/own-groups/:id/dissolve", w, s.ownDissolve)
+
+	admin.GET("/community/own-group-rules", s.ownGroupRules)
+	admin.PUT("/community/own-group-rules", s.saveOwnGroupRules)
+	admin.PUT("/community/own-group-countries", s.setOwnGroupCountry)
+}
+
+func (s *Server) ownJoinInfo(c *gin.Context) {
+	var cid int64
+	if cu, err := s.customer(c); err == nil {
+		cid = cu.ID
+	}
+	out, err := s.App.OwnJoinInfoOf(c, c.Query("code"), cid)
+	reply(c, out, err)
+}
+
+func (s *Server) ownQuota(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.OwnGroupQuota(c, cu.ID, c.Query("country"))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) createOwnGroup(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.OwnGroupIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	id, err := s.App.CreateOwnGroup(c, cu.ID, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) joinOwnGroup(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.OwnJoinIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.JoinOwnGroup(c, cu.ID, in)
+	reply(c, out, err)
+}
+
+func (s *Server) updateOwnGroup(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in app.OwnGroupPatch
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.UpdateOwnGroup(c, cu.ID, id, in))
+}
+
+func (s *Server) ownAvatar(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	if body, ok := pictureBody(c, app.UploadActor{Type: "customer", ID: cu.ID}); ok {
+		url, err := s.App.SetOwnAvatar(c, cu.ID, id, body)
+		reply(c, gin.H{"avatar": url}, err)
+	}
+}
+
+func (s *Server) ownMuteAll(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Minutes int `json:"minutes"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.OwnMuteAll(c, cu.ID, id, in.Minutes))
+}
+
+func (s *Server) ownNick(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Nick string `json:"nick"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetOwnNick(c, cu.ID, id, in.Nick))
+}
+
+func (s *Server) ownLink(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.OwnGroupLink(c, cu.ID, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) ownLinksReset(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.ResetOwnLinks(c, cu.ID, id))
+	}
+}
+
+func (s *Server) ownLinkRevoke(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Handle string `json:"handle"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.RevokeOwnLink(c, cu.ID, id, in.Handle))
+}
+
+func (s *Server) ownMembers(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		out, err := s.App.OwnGroupMembers(c, cu.ID, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) ownMemberRole(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Role string `json:"role"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetOwnRole(c, cu.ID, id, c.Param("handle"), in.Role))
+}
+
+func (s *Server) ownMemberMute(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Minutes int `json:"minutes"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.MuteOwnMember(c, cu.ID, id, c.Param("handle"), in.Minutes))
+}
+
+func (s *Server) ownMemberRemove(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Ban bool `json:"ban"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.RemoveOwnMember(c, cu.ID, id, c.Param("handle"), in.Ban))
+}
+
+func (s *Server) ownBans(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		list, err := s.App.OwnGroupBans(c, cu.ID, id)
+		reply(c, gin.H{"bans": list}, err)
+	}
+}
+
+func (s *Server) ownUnban(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.UnbanOwnMember(c, cu.ID, id, c.Param("handle")))
+	}
+}
+
+func (s *Server) ownMsgDelete(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	if seq, ok := idParam(c, "seq"); ok {
+		reply(c, gin.H{"ok": true}, s.App.DeleteOwnMsg(c, cu.ID, id, seq))
+	}
+}
+
+func (s *Server) ownRequests(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		list, err := s.App.OwnGroupRequests(c, cu.ID, id)
+		reply(c, gin.H{"requests": list}, err)
+	}
+}
+
+func (s *Server) ownRequestDecide(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Approve bool `json:"approve"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if rid, ok := idParam(c, "rid"); ok {
+		reply(c, gin.H{"ok": true}, s.App.DecideOwnRequest(c, cu.ID, id, rid, in.Approve))
+	}
+}
+
+func (s *Server) ownTransfer(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Handle string `json:"handle"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.OfferOwnGroup(c, cu.ID, id, in.Handle))
+}
+
+func (s *Server) ownTransferAnswer(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Accept bool `json:"accept"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.AnswerOwnOffer(c, cu.ID, id, in.Accept))
+}
+
+func (s *Server) ownDissolve(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.DissolveOwnGroup(c, cu.ID, id))
+	}
+}
+
+// ---- the platform ----
+
+func (s *Server) ownGroupRules(c *gin.Context) {
+	r, err := s.App.OwnGroupRulesOf(c)
+	reply(c, r, err)
+}
+
+func (s *Server) saveOwnGroupRules(c *gin.Context) {
+	var in app.OwnRules
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.SaveOwnGroupRules(c, adminActor(c), in)
+	reply(c, r, err)
+}
+
+func (s *Server) setOwnGroupCountry(c *gin.Context) {
+	var in struct {
+		CountryCode string `json:"country_code"`
+		OwnMode     string `json:"own_mode"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetOwnGroupCountry(c, adminActor(c), in.CountryCode, in.OwnMode))
+}
